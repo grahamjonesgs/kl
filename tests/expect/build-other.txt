@@ -3107,6 +3107,16 @@ status 0
 == build tests/klctest/none.kl test x86_64-linux -g
 status 0
 
+== build tests/klctest/parts/main.kl test x86_64-linux --checked
+status 1
+err| klc: {tmp}/catch-clang.sh failed (exit status: 1)
+ir 3d11f8198678ecac
+
+== build tests/klctest/parts/main.kl test x86_64-linux -g
+status 1
+err| klc: {tmp}/catch-clang.sh failed (exit status: 1)
+ir 9591b7b444764801
+
 == build tests/klctest/select.kl test x86_64-linux --checked
 status 1
 err| klc: {tmp}/catch-clang.sh failed (exit status: 1)

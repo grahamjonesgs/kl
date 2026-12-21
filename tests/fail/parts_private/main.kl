@@ -8,7 +8,8 @@ fn main() {
 
 // error: main.kl:6:17: error: the function `code` is private to module `vault`
 // error: vault_code.kl:4:4: note: `code` is declared here, without `pub`
-// error: = help: if other modules should use it, add `pub` in vault_code.kl: `pub fn code`
+// error: = help: if other modules should use it, add `pub` in
+// error: vault_code.kl: `pub fn code`
 // error: vault_code.kl:8:8: error: function `vault.open` is defined twice
 // error: vault.kl:3:8: note: first defined here
 // error: 2 errors found

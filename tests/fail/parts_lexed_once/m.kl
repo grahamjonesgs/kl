@@ -1,0 +1,7 @@
+// Module `m` lists `a`; its `part of;` names no module (an error, not a part named `of`).
+part a;
+part of;
+
+pub fn f() -> i64 {
+    g()
+}

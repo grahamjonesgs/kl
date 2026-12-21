@@ -1,0 +1,6 @@
+part of z;
+part main;
+
+pub fn f() -> i64 {
+    1
+}

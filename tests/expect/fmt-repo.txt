@@ -2321,6 +2321,18 @@ same
 == fmt tests/doc/outcomes/spins.kl
 same
 
+== fmt tests/doc/parts/m.kl
+same
+
+== fmt tests/doc/parts/main.kl
+same
+
+== fmt tests/doc/parts/mp.kl
+same
+
+== fmt tests/doc/parts/z.kl
+same
+
 == fmt tests/doc/sample/main.kl
 same
 
@@ -6139,6 +6151,15 @@ same
 == fmt tests/fail/packed_views.kl
 same
 
+== fmt tests/fail/parts_closure/a.kl
+same
+
+== fmt tests/fail/parts_closure/m.kl
+same
+
+== fmt tests/fail/parts_closure/main.kl
+same
+
 == fmt tests/fail/parts_errors/a.kl
 same
 
@@ -6166,10 +6187,45 @@ same
 == fmt tests/fail/parts_errors/other.kl
 same
 
+== fmt tests/fail/parts_lexed_once/a.kl
+status 1
+err| klc fmt: <stdin> has syntax errors; it is left as it is
+err| <stdin>:4:13: error: unterminated string literal
+err| 4 |     let s = "unterminated;
+err|   |             ^
+err| 1 error found
+
+== fmt tests/fail/parts_lexed_once/m.kl
+status 1
+err| klc fmt: <stdin> has syntax errors; it is left as it is
+err| <stdin>:3:1: error: `part of;` names no module
+err| 3 | part of;
+err|   | ^^^^^^^^
+err|   = help: a part's file starts `part of MODULE;`; a module lists a part as `part NAME;`
+err| 1 error found
+
+== fmt tests/fail/parts_lexed_once/main.kl
+same
+
+== fmt tests/fail/parts_main_in_part/a.kl
+same
+
+== fmt tests/fail/parts_main_in_part/m.kl
+same
+
+== fmt tests/fail/parts_main_in_part/main.kl
+same
+
 == fmt tests/fail/parts_not_listed/main.kl
 same
 
 == fmt tests/fail/parts_not_listed/own.kl
+same
+
+== fmt tests/fail/parts_owner_is_part/m.kl
+same
+
+== fmt tests/fail/parts_owner_is_part/main.kl
 same
 
 == fmt tests/fail/parts_private/main.kl
@@ -8246,6 +8302,15 @@ same
 same
 
 == fmt tests/klctest/none.kl
+same
+
+== fmt tests/klctest/parts/m.kl
+same
+
+== fmt tests/klctest/parts/main.kl
+same
+
+== fmt tests/klctest/parts/mt.kl
 same
 
 == fmt tests/klctest/select.kl
@@ -11140,6 +11205,15 @@ same
 same
 
 == fmt tests/run/parts_given/main.kl
+same
+
+== fmt tests/run/parts_lint/a.kl
+same
+
+== fmt tests/run/parts_lint/m.kl
+same
+
+== fmt tests/run/parts_lint/main.kl
 same
 
 == fmt tests/run/parts_program/main.kl

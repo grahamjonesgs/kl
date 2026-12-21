@@ -1,0 +1,7 @@
+// Module `m`: a lint `--fix` can fix in its own file, and one in its part `a`.
+part a;
+
+pub fn f() -> i64 {
+    let x = g() + 1;
+    x
+}

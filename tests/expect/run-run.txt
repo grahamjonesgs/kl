@@ -2571,6 +2571,9 @@ err| leak check: 0 allocations outstanding (23 allocated, 23 freed)
 == run tests/run/parts_given/main.kl
 exit 0
 
+== run tests/run/parts_lint/main.kl
+exit 0
+
 == run tests/run/parts_program/main.kl
 exit 0
 

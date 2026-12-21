@@ -444,7 +444,8 @@ fn fences(text: &str) -> Vec<(usize, Vec<&str>, String)> {
                 body.push('\n');
             }
             None => {
-                if let Some(info) = l.strip_prefix("```") {
+                // (CommonMark: a backtick fence's info has no backtick, as tests/guide/mod.rs `blocks`.)
+                if let Some(info) = l.strip_prefix("```").filter(|_| !l.trim_start_matches('`').contains('`')) {
                     cur = Some((i + 1, info.split_whitespace().collect(), String::new()));
                 }
             }

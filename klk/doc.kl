@@ -1824,8 +1824,14 @@ fn build(ld: Loaded, opts: *const Options) -> Set {
         var ftext: String = [];
         var files: [dyn]PageFile = [];
         if b.set.mods.list[m].parts.len == 0 {
-            if m < b.src.files.len {
-                ftext = b.src.files[m].text.clone();
+            // The file at the module's base: an earlier module's parts (P8b) come before it in
+            // `b.src.files`, so its index there needn't be `m`.
+            let mb = b.set.mods.list[m].base;
+            if b.src.files.len > 0 {
+                let k = b.src.file_at(mb as u32);
+                if b.src.files[k].base == mb {
+                    ftext = b.src.files[k].text.clone();
+                }
             }
         } else {
             module_text(&b, m, base[..], &ftext, &files);

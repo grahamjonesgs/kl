@@ -4711,6 +4711,18 @@ Open:
   names it can't see.
 - `klc build part.kl` builds the module the part belongs to (the executable is named after the
   part's file, as for any file given); a part never builds alone.
+- From the review (§110.5), left as they are:
+  - `sync_item` stops at a whole `part X;` line, so a broken file whose recovery used to swallow
+    such a line now also reports its part ("no file `x.kl`"; NIT 2, probe p12). The text has a
+    part line, so this is arguably right; §110.1's "a broken one gets the same diagnostics" holds
+    for texts without one.
+  - A part named like a built-in library (`part fmt;`) makes `use fmt;` ambiguous anywhere in that
+    directory, with the existing "rename `fmt.kl` (a module is named after its file)" help (NIT
+    7, probe p3b): the "file beside" rule, consistent; the guide could say so.
+  - Not stored as tests (checked by hand in the review): `-g`'s DIFile and line per part
+    (shapes.ll: `total` at shapes_area.kl:19, `name_of` at shapes_show.kl:14; an IR record is
+    a digest), and a disk change to a closed part seen by R2's `check_disk` at the next batch
+    (needs a session that writes a file between messages, which the replayed logs can't).
 
 ## 2. Open: the language
 

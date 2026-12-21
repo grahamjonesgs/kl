@@ -1,0 +1,12 @@
+// A part given as the program's file (P8b) whose module's file is itself a part: `m.kl` lists
+// this file, but starts `part of z;`, so it isn't a module and can't have parts.
+part of m;
+
+fn main() {}
+
+// error: main.kl:3:9: error: `
+// error: m.kl` is a part of module `z`, not a module: it can't have parts
+// error: m.kl` starts with `part of z;`
+// error: = help: start this file with `part of z;`, and list `part main;` in `
+// error: z.kl`
+// error: 1 error found

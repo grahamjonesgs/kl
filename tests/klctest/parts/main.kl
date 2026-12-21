@@ -1,0 +1,11 @@
+// Tests in a module's part (P8b): `klc test main.kl` runs them as `m.NAME`, and a failure is
+// named by the part's file and line.
+use m;
+
+test fn doubles() {
+    assert_eq(m.double(21), 42);
+}
+
+fn main() {
+    panic("main ran");
+}

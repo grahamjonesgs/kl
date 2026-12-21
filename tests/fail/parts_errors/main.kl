@@ -8,14 +8,17 @@ fn main() {
 }
 
 // error: main.kl:4:5: error: `a` is a part of module `m`, not a module: it can't be used on its own
-// error: a.kl:1:1: note: `a.kl` starts with `part of m;`
+// error: a.kl` starts with `part of m;`
 // error: = help: write `use m;`: a part's items are its module's
 // error: m.kl:4:6: error: `part a;` is listed twice
 // error: m.kl:2:1: note: the first is here
-// error: m.kl:5:6: error: no file `missing.kl` for `part missing;`
+// error: m.kl:5:6: error: no file `
+// error: missing.kl` for `part missing;`
 // error: = note: a module's parts are files beside its own, each starting with `part of m;`
-// error: m.kl:6:6: error: `notpart.kl` isn't a part of module `m`: it doesn't start with `part of m;`
-// error: = help: start `notpart.kl` with `part of m;`, or make it a module of its own (`use notpart;`)
+// error: m.kl:6:6: error: `
+// error: notpart.kl` isn't a part of module `m`: it doesn't start with `part of m;`
+// error: = help: start `
+// error: notpart.kl` with `part of m;`, or make it a module of its own (`use notpart;`)
 // error: b.kl:3:1: error: a part can't `use` a module: it shares module `m`'s `use`s
 // error: = help: write `use os;` in module `m`'s file
 // error: b.kl:8:1: error: `part of m;` must come first in its file

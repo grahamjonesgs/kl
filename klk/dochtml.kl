@@ -987,9 +987,6 @@ fn pages_nav(set: *const Set, current: str) -> String {
     out
 }
 
-/// A whole page: dochtml_data.kl's PAGE with its `{{...}}` placeholders filled (the title, the
-/// style sheets, the logo, the subtitle `sub`, the sidebar `nav`, the search `index`, the script
-/// and `content`); an unknown placeholder stays as it is.
 /// The source page `name` of a module's file `path` (its page's, or a part's: P8b).
 fn src_page(set: *const Set, page: *const doc.Page, path: str, name: str, body: str, sub: str, index: str) -> SiteFile {
     var s: String = [];
@@ -1003,6 +1000,9 @@ fn src_page(set: *const Set, page: *const doc.Page, path: str, name: str, body: 
     SiteFile { name: format(name), html: document(format(path, " (source)")[..], sub, pages_nav(set, "")[..], s[..], index) }
 }
 
+/// A whole page: dochtml_data.kl's PAGE with its `{{...}}` placeholders filled (the title, the
+/// style sheets, the logo, the subtitle `sub`, the sidebar `nav`, the search `index`, the script
+/// and `content`); an unknown placeholder stays as it is.
 fn document(title: str, sub: str, nav: str, content: str, index: str) -> String {
     let logo = format("data:image/png;base64,", docb.LOGO_B64);
     // One pass over the template: what is put in is never read again for placeholders (a doc

@@ -387,3 +387,37 @@ tree| prog/long.kl file 644 n1 6a951433deb005ad
 status 1
 err| klc: can't read missing.kl: no such file
 tree| help file 644 n1 da69f286f03c0d21
+
+== doc tests/doc/parts/main.kl (read)
+status 0
+out| klc doc: wrote out (3 modules, 3 items, 9 files); open out/index.html
+tree| out dir 755
+tree| prog dir 755
+tree| out/builtins.html file 644 n1 8300c9c6131c5bb0
+tree| out/index.html file 644 n1 0dde86e91da0b7d5
+tree| out/m.html file 644 n1 cecccdb25fd46f1d
+tree| out/m.kl.html file 644 n1 edc63c8b8c59f606
+tree| out/m.mp.kl.html file 644 n1 35ef0c4ab1946914
+tree| out/main.html file 644 n1 8a10b8e956d9f4a3
+tree| out/main.kl.html file 644 n1 1aa65e370659b94a
+tree| out/z.html file 644 n1 d66ee9f1c197b013
+tree| out/z.kl.html file 644 n1 5b5f3bb6c7bbd0a2
+tree| prog/m.kl file 644 n1 f81665141cfcfd1d
+tree| prog/main.kl file 644 n1 58e33540f9a568f7
+tree| prog/mp.kl file 644 n1 9c40f96430a4b0c1
+tree| prog/z.kl file 644 n1 0567b4ff803e1340
+read| builtins.html: Built-ins (Kl)
+read| index.html: main: documentation
+read| m.html: m (Kl)
+read| m.kl.html: prog/m.kl (source): line 1 `//! Module m: the helpers, in two files.`
+read| m.mp.kl.html: prog/mp.kl (source): line 1 `part of m;`
+read| main.html: main (Kl)
+read| main.kl.html: prog/main.kl (source): line 1 `//! Module parts in `klc doc` and `klc test --doc` (P8b): module `m` is two files, and module `z`,`
+read| z.html: z (Kl)
+read| z.kl.html: prog/z.kl (source): line 1 `//! Module z: the zeds, documented here.`
+read| index ["main", "program", "prog/main.kl", "main.html", "Module parts in klc doc and klc test --doc (P8b): module m is two files, and module z, which comes after it, is one."]
+read| index ["m", "module", "prog/m.kl", "m.html", "Module m: the helpers, in two files."]
+read| index ["m.f", "function", "m", "m.html#fn.f", "F, from its part's g."]
+read| index ["m.g", "function", "m", "m.html#fn.g", "G, which is one: this example fails, at mp.kl's line 5."]
+read| index ["z", "module", "prog/z.kl", "z.html", "Module z: the zeds, documented here."]
+read| index ["z.z", "function", "z", "z.html#fn.z", "Z, which is two."]

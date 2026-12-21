@@ -101,7 +101,10 @@ fn blocks(text: &str) -> Vec<Block> {
             } else {
                 b.body.push(l.to_string());
             }
-        } else if let Some(info) = l.strip_prefix("```") {
+        } else if let Some(info) = l.strip_prefix("```").filter(|_| !l.trim_start_matches('`').contains('`')) {
+            // (CommonMark, as klk's markdown.kl `fence_open` and expect.py's `guide_blocks`: a
+            // backtick fence's info has no backtick, so 13-modules.md's "```` ```kl,no_run ````"
+            // line opens nothing.)
             cur = Some(Block { info: info.trim().to_string(), line: i + 1, body: Vec::new() });
         }
     }

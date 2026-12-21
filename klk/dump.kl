@@ -17,6 +17,7 @@ use ast.{Ast, AttrArg, BinOp, BoundRef, ExprKind, FnAbi, ForIter, Ident, Item, L
 use diag.{Diags, Source, Span};
 use lexer.{Tok, Token};
 use modules.{Loaded, ModInfo};
+use modules;
 use merge.{Merged};
 use merge;
 use symtab.{Syms};
@@ -1475,7 +1476,9 @@ pub fn loaded(o: *String, c: Ctx, l: *const Loaded, src: *const Source, digest: 
         append(o, "\n");
         var found = false;
         for f in src.files.iter() {
-            if !found && f.base == info.base && f.path == info.path {
+            // (Its own file, from its base on but not a part's: module 0's base is the given file
+            // when that is a part, P8b.)
+            if !found && f.base >= info.base && f.path == info.path && modules.part_at(info, f.base).is_none() {
                 found = true;
                 append(o, "text ");
                 hex16(o, fnv(f.text[..]));

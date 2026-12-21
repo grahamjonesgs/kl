@@ -2559,7 +2559,8 @@ fn fmt_repository() -> Result<(), String> {
         let lines: Vec<&str> = text.lines().collect();
         let mut i = 0;
         while i < lines.len() {
-            let Some(info) = lines[i].strip_prefix("```") else {
+            // (CommonMark: a backtick fence's info has no backtick, as tests/guide/mod.rs `blocks`.)
+            let Some(info) = lines[i].strip_prefix("```").filter(|_| !lines[i].trim_start_matches('`').contains('`')) else {
                 i += 1;
                 continue;
             };

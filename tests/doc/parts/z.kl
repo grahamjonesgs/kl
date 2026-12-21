@@ -1,0 +1,11 @@
+//! Module z: the zeds, documented here.
+//!
+//! ```kl
+//! use z;
+//! fn main() { assert(z.z() == 3); }
+//! ```
+
+/// Z, which is two.
+pub fn z() -> i64 {
+    2
+}

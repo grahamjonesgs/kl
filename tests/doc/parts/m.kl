@@ -1,0 +1,12 @@
+//! Module m: the helpers, in two files.
+//!
+//! ```kl
+//! use m;
+//! fn main() { assert(m.f() == 1); }
+//! ```
+part mp;
+
+/// F, from its part's `g`.
+pub fn f() -> i64 {
+    g()
+}

@@ -3304,6 +3304,13 @@ msgs 7 e07d7f21587ec510
 blk 0 e07d7f21587e
 tree 0 e3b0c44298fc1c14
 
+== live sessions parts_rename_closed.log
+status 1
+ran-to-end 1
+msgs 9 db39d56343781ece
+blk 0 db39d5634378
+tree 0 e3b0c44298fc1c14
+
 == live sessions quick_fix_add_use.2.log
 status 1
 ran-to-end 1

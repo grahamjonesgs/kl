@@ -1,0 +1,9 @@
+part of m;
+
+test fn doubles_two() {
+    assert_eq(double(2), 4);
+}
+
+test fn fails_in_the_part() {
+    assert_eq(double(2), 5);
+}

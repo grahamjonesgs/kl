@@ -2290,6 +2290,9 @@ f228e3f0b2ce0bbf x86_64-linux tests/run/partition_unzip.kl
 a80a07c261fcb7aa x86_64-linux tests/run/parts_given/main.kl
 8ed20db20b8ac7dc klausscpu-linux tests/run/parts_given/main.kl
 45b9d48a921b6e60 klausscpu-none tests/run/parts_given/main.kl
+adf32cce0cec04ed x86_64-linux tests/run/parts_lint/main.kl
+dc33725cf1ebefc3 klausscpu-linux tests/run/parts_lint/main.kl
+07e6d9245dff4e29 klausscpu-none tests/run/parts_lint/main.kl
 3a3b80c9ae711448 x86_64-linux tests/run/parts_program/main.kl
 7a34d69de59aafe2 klausscpu-linux tests/run/parts_program/main.kl
 58cfc218908542ca klausscpu-none tests/run/parts_program/main.kl

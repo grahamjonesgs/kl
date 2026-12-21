@@ -17844,3 +17844,68 @@ Gates (build/klc from bootstrap/build.sh at the final sources):
   after the parser's whole-shape rule (a generated edit leaves `part of own` without `;`).
 Not run (the supervisor's batch): the full expect build/run families, the probes and ownmut,
 unitgold, gates.sh, the board.
+
+### 110.5 Review fix-ups (2026-12-21)
+
+The ordinary review (~/.cache/kl-p8b-review/review.md, probes beside it) found two MAJOR, two
+MINOR and eight NITs. Fixed:
+- **M1** (`klc doc`, `klc test --doc`: a module after one with parts read another file's text):
+  doc.kl `build` took a module without parts as `b.src.files[m]`, the module index used as a
+  file index. It now takes the file at the module's base (`src.file_at(mods.list[m].base)`, the
+  file's base checked), as `module_text` does. No other `files[` is indexed by a module (each is
+  a `file_at`, a `loc.file` or file 0). The pages of parts_shapes (`fmt.kl.html` showed
+  `shapes_area.kl`), parts_program (`tally.kl.html`) and parts_given (`helper.kl.html`) are now
+  their own files' (read), and their doc records stored again (8). New tests in tests/doc/parts:
+  module `m` (with part `mp`) then module `z`, whose `//!` example fails. expect.py's new
+  `doc tests/doc/parts/main.kl (read)` record reads the site (`doc_read`: each page's title, a
+  source page's line 1, the search index's entries but the built-ins'), so a wrong page shows as
+  text; doctest's `test --doc tests/doc/parts/main.kl` gives `FAIL z (z.kl:3)` and status 1 (before:
+  `z.z (z.kl:5)` running mp.kl's example), and `... mp.kl` (the part given) `FAIL m.g (mp.kl:5)`.
+- **M2** (the suite's guide extractor without the CommonMark fence rule): tests/guide/mod.rs
+  `blocks`, tests/suite.rs `fmt_repository` and tests/fmtunit.rs `fences` now refuse a backtick
+  fence whose info has a backtick, as expect.py and markdown.kl do. Checked with copies of the old
+  and new scanners over docs/guide/*.md: at 1cda8576 the same blocks (890), but for the suite's
+  bogus unterminated fence at 13-modules.md:623 (first word "`", so never formatted); at p8b they
+  differ only by the recovered `kl module=shapes` fence (13-modules.md:643). `cargo test --test
+  suite -- 13-modules` 63 passed (was 57 and 6 FAILs); `-- guide` 1,753 passed, `-- "klc fmt"` 3,
+  `-- "fmt unit"` 45.
+- **m1** (a part also `use`d: its lexer errors twice): modules.kl `find` takes `before` ahead of
+  `lex_file`, so the refused part's lexer problems are dropped too. tests/fail/parts_lexed_once.
+- **m2** (claims checked only by hand), stored now: `test --doc` FILE:LINE in a part (above);
+  `test fn` in a part, tests/klctest/parts (`m.doubles_two`, and `FAIL m.fails_in_the_part
+  (mt.kl:8:5: ...)`, plain, --checked, --leak-check); a closure named from a part,
+  tests/fail/parts_closure (`{closure@a.kl:5:13}`); `lint --fix` across files, tests/run/parts_lint
+  (the lintrun record: `m.kl: fixed 1 (let_and_return 1)`, `a.kl: fixed 1 (needless_return 1)`,
+  the run as stored); a rename editing closed parts, tests/lsp/sessions/parts_rename_closed.log
+  (only shapes.kl open: `name_of` edits shapes_show.kl, `Kind` shapes_area.kl and
+  shapes_show.kl). `-g`'s DIFiles and a disk change to a closed part: OPEN_ITEMS.
+- **NITs**: 1, `part of;` is an error ("`part of;` names no module", parser.kl `part_decl` gives
+  None), not a part named `of` (tests/fail/parts_lexed_once's m.kl); 3, a given part's module
+  whose file is itself a part says so ("`m.kl` is a part of module `z`, not a module: it can't
+  have parts", with its `part of z;` line; tests/fail/parts_owner_is_part); 4, `fn main` in a part
+  of a used module names the part ("`a.kl` is a part of module `m`, which it uses"; merge.kl
+  `merge_item` takes the `ModInfo`; tests/fail/parts_main_in_part); 5, parser.kl `at_part`'s stale
+  paragraph removed, dochtml.kl `document`'s comment back on it, modules.kl's header line split; 6,
+  dump.kl `loaded` finds a module's own file from its base on, not a part's (module 0 of a given
+  part had "text none"); 8, a comment at `find`'s internal path (no `load_parts`). 2 and 7:
+  OPEN_ITEMS.
+- **Found here, not in the review: the suite's fail family failed P8b's own tests.** The suite
+  (`fail_test`) builds `tests/fail/X/main.kl` by its absolute path, so a message naming a file
+  (`` `a.kl` starts with ``, `no file `missing.kl``, `in `own.kl``, `add `pub` in vault_code.kl`)
+  names it absolutely, and parts_errors, parts_not_listed and parts_private (with three of the
+  new tests) lacked their `// error:` lines: `cargo test --test suite -- parts_` gave 6 FAILs.
+  Their lines now stop or start at such a path, as modules_same_file's and modules_private's do
+  (expect.py runs in the directory, so it never saw this); `-- parts_` 42 passed.
+
+Gates (build/klc from bootstrap/build.sh at the final sources): the fixed point holds at both
+targets; klk's IR (`main.kl` at both targets, `tools.kl`) is byte-identical between the review's
+klc and this one. expect.py default families over parts_, /parts/, 13-modules, 21-reference,
+tests/fail/, tests/fmt/ (5,469 jobs), doc and doctest in full (6,075), lint/lintfix/lintrun over
+parts_, the two chapters and tests/lint/ (146); lspgold over parts_ and /parts/ (53); frozen.py
+fmtmut and mdmut (4,753): 0 differences after storing. The suite: `-- 13-modules`, `-- guide`,
+`-- "klc fmt"`, `-- "fmt unit"`, `-- parts_` (above). `sh6.py sites` rewritten: only line numbers
+moved. `klc fmt --check klk/*.kl` clean. Stored by name, each read: 66 expect records (8 changed
+doc records, 52 new, then 6 doc-fail fragments again after the `// error:` edits) and 3
+tests/ir.sums lines, 24 lsp (22 new; 2 again after the edits), 25 frozen fmtmut (21 new, 4 again).
+Not run (the supervisor's batch): the full expect build/run families, lspgold in full, unitgold,
+gates.sh, the board.

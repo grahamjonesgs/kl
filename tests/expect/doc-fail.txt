@@ -7134,6 +7134,14 @@ tree| frag.html file 644 n1 e49b5f30f981a74f
 tree| prog dir 755
 tree| prog/packed_views.kl file 644 n1 edd2369081290d32
 
+== doc tests/fail/parts_closure/main.kl --fragment
+status 0
+tree| frag.html file 644 n1 c6dd652d1634e766
+tree| prog dir 755
+tree| prog/a.kl file 644 n1 786c48336211e460
+tree| prog/m.kl file 644 n1 776d95f615d35c83
+tree| prog/main.kl file 644 n1 77d0da67126dcc7e
+
 == doc tests/fail/parts_errors/main.kl --fragment
 status 1
 err| prog/main.kl:4:5: error: `a` is a part of module `m`, not a module: it can't be used on its own
@@ -7180,10 +7188,45 @@ tree| prog dir 755
 tree| prog/a.kl file 644 n1 bc3f8a533d34f1cf
 tree| prog/b.kl file 644 n1 12e80eb0dd88ed91
 tree| prog/m.kl file 644 n1 5e921155aac67f3d
-tree| prog/main.kl file 644 n1 ffa9cfb19dfbf198
+tree| prog/main.kl file 644 n1 091ad2236ae9836d
 tree| prog/nested.kl file 644 n1 66d1b0151916c2a3
 tree| prog/notpart.kl file 644 n1 29c036e7f9435e21
 tree| prog/other.kl file 644 n1 5dbf89a67c3a6af9
+
+== doc tests/fail/parts_lexed_once/main.kl --fragment
+status 1
+err| prog/main.kl:3:5: error: `a` is a part of module `m`, not a module: it can't be used on its own
+err| 3 | use a;
+err|   |     ^
+err| prog/a.kl:1:1: note: `prog/a.kl` starts with `part of m;`
+err| 1 | part of m;
+err|   | ^^^^^^^^^^
+err|   = help: write `use m;`: a part's items are its module's
+err| prog/m.kl:3:1: error: `part of;` names no module
+err| 3 | part of;
+err|   | ^^^^^^^^
+err|   = help: a part's file starts `part of MODULE;`; a module lists a part as `part NAME;`
+err| prog/a.kl:4:13: error: unterminated string literal
+err| 4 |     let s = "unterminated;
+err|   |             ^
+err| 3 errors found
+tree| prog dir 755
+tree| prog/a.kl file 644 n1 f3b30c1255f59528
+tree| prog/m.kl file 644 n1 7247573cdec7fb19
+tree| prog/main.kl file 644 n1 de3bae3f32fc458f
+
+== doc tests/fail/parts_main_in_part/main.kl --fragment
+status 1
+err| prog/a.kl:3:4: error: `fn main` must be in the program's file, not in module `m`
+err| 3 | fn main() {}
+err|   |    ^^^^
+err|   = note: the program starts at the `main` of the file given to klc; `prog/a.kl` is a part of module `m`, which it uses
+err|   = help: rename this function, or build this file as a program of its own
+err| 1 error found
+tree| prog dir 755
+tree| prog/a.kl file 644 n1 887228ab2e22008f
+tree| prog/m.kl file 644 n1 fb78b3fb7dffff40
+tree| prog/main.kl file 644 n1 43df55882453eb98
 
 == doc tests/fail/parts_not_listed/main.kl --fragment
 status 1
@@ -7193,8 +7236,22 @@ err|   |         ^^^
 err|   = help: write `part main;` in `prog/own.kl`
 err| 1 error found
 tree| prog dir 755
-tree| prog/main.kl file 644 n1 180330db5e49e96b
+tree| prog/main.kl file 644 n1 a46d3e90489b4a57
 tree| prog/own.kl file 644 n1 b24cfbe4c78dd16e
+
+== doc tests/fail/parts_owner_is_part/main.kl --fragment
+status 1
+err| prog/main.kl:3:9: error: `prog/m.kl` is a part of module `z`, not a module: it can't have parts
+err| 3 | part of m;
+err|   |         ^
+err| prog/m.kl:1:1: note: `prog/m.kl` starts with `part of z;`
+err| 1 | part of z;
+err|   | ^^^^^^^^^^
+err|   = help: start this file with `part of z;`, and list `part main;` in `prog/z.kl`
+err| 1 error found
+tree| prog dir 755
+tree| prog/m.kl file 644 n1 3bf955863478adc5
+tree| prog/main.kl file 644 n1 a6ae056c08974b13
 
 == doc tests/fail/parts_private/main.kl --fragment
 status 1
@@ -7207,7 +7264,7 @@ err|   |    ^^^^
 err|   = help: if other modules should use it, add `pub` in prog/vault_code.kl: `pub fn code`
 err| 1 error found
 tree| prog dir 755
-tree| prog/main.kl file 644 n1 fe334b7e3d3e4ece
+tree| prog/main.kl file 644 n1 b56c3132f9afc707
 tree| prog/vault.kl file 644 n1 f4387f973379dcd9
 tree| prog/vault_code.kl file 644 n1 396df43365da346f
 

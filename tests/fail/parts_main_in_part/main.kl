@@ -1,0 +1,12 @@
+// `fn main` in a part of a module the program uses (P8b): the note names the part's file.
+use m;
+
+fn main() {
+    print(m.f(), "\n");
+}
+
+// error: a.kl:3:4: error: `fn main` must be in the program's file, not in module `m`
+// error: = note: the program starts at the `main` of the file given to klc; `
+// error: a.kl` is a part of module `m`, which it uses
+// error: = help: rename this function, or build this file as a program of its own
+// error: 1 error found

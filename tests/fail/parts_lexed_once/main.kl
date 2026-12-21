@@ -1,0 +1,16 @@
+// A part `use`d before its module (P8b): its lexer's error is reported once, by its module.
+// And `m.kl`'s `part of;` names no module: an error, not a part named `of`.
+use a;
+use m;
+
+fn main() {
+    print(m.f(), "\n");
+}
+
+// error: main.kl:3:5: error: `a` is a part of module `m`, not a module: it can't be used on its own
+// error: a.kl` starts with `part of m;`
+// error: = help: write `use m;`: a part's items are its module's
+// error: m.kl:3:1: error: `part of;` names no module
+// error: = help: a part's file starts `part of MODULE;`; a module lists a part as `part NAME;`
+// error: a.kl:4:13: error: unterminated string literal
+// error: 3 errors found

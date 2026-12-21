@@ -1,0 +1,5 @@
+part of m;
+
+fn g() -> i64 {
+    return 41;
+}

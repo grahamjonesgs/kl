@@ -27825,6 +27825,39 @@ ir a614a494a194c506
 status 0
 ir 10c5b3d4b142501c
 
+== build tests/run/parts_lint/main.kl klausscpu-linux
+status 0
+
+== build tests/run/parts_lint/main.kl klausscpu-linux --checked
+status 0
+ir 8e848b569c970c53
+
+== build tests/run/parts_lint/main.kl klausscpu-linux -g
+status 0
+ir b6b08defdeb6ff1d
+
+== build tests/run/parts_lint/main.kl klausscpu-none
+status 0
+
+== build tests/run/parts_lint/main.kl klausscpu-none -g
+status 0
+ir cfa529fe24a70eac
+
+== build tests/run/parts_lint/main.kl x86_64-linux
+status 0
+
+== build tests/run/parts_lint/main.kl x86_64-linux --checked
+status 0
+ir 664d9d11f75688b1
+
+== build tests/run/parts_lint/main.kl x86_64-linux -g
+status 0
+ir f2a1b00613cc7f27
+
+== build tests/run/parts_lint/main.kl x86_64-linux -g --checked
+status 0
+ir e85eab63bb749cb7
+
 == build tests/run/parts_program/main.kl klausscpu-linux
 status 0
 

@@ -1,0 +1,6 @@
+part of m;
+
+pub fn g() -> i64 {
+    let s = "unterminated;
+    1
+}

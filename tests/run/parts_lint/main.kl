@@ -1,0 +1,9 @@
+// Module parts and `klc lint --fix` (P8b): one run fixes both files of module `m`, its own
+// (`let_and_return`) and its part's (`needless_return`).
+use m;
+
+fn main() {
+    print(m.f(), "\n");
+}
+
+// out: 42

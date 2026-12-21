@@ -635,7 +635,8 @@ impl Parser {
             if self.at_part() {
                 let first = items.len == 0 && uses.len == 0 && parts.len == 0 && broken.len == 0;
                 match self.part_decl(first) {
-                    Ok(pd) => parts.push(pd),
+                    Ok(Some(pd)) => parts.push(pd),
+                    Ok(None) => {}
                     Err(()) => self.sync_item(),
                 }
                 continue;
@@ -1153,8 +1154,6 @@ impl Parser {
         Ok(ast.Use { name: name, names: l, listed: listed, span: start.to(end) })
     }
 
-    /// `part NAME;` or `part of NAME;` at item level (P8b): `part`, an identifier and not a word
-    /// of Kl's, followed by a name.
     /// At `part NAME;` or `part of NAME;`, the whole shape: anything else starting with the word
     /// `part` is parsed as before parts (P8b), so no text without them reads differently.
     fn at_part(self) -> bool {
@@ -1166,8 +1165,9 @@ impl Parser {
         }
     }
 
-    /// `part NAME;`, or `part of NAME;` (`first`: nothing came before it in the file).
-    fn part_decl(var self, first: bool) -> Result<ast.Part, ()> {
+    /// `part NAME;`, or `part of NAME;` (`first`: nothing came before it in the file); None after
+    /// `part of;`, which names no module (reported).
+    fn part_decl(var self, first: bool) -> Result<Option<ast.Part>, ()> {
         let start = self.bump().span; // `part`
         var of = false;
         if let Tok.Ident(n) = self.peek() {
@@ -1178,11 +1178,15 @@ impl Parser {
         }
         let name = self.ident("a module name")?;
         let end = self.expect(Tok.Semi, "`;`")?;
+        if !of && self.name(name.name) == "of" {
+            self.push(Diag.error(start.to(end), format("`part of;` names no module")).help(format("a part's file starts `part of MODULE;`; a module lists a part as `part NAME;`")));
+            return Ok(None);
+        }
         if of && !first {
             let n = format(self.name(name.name));
             self.push(Diag.error(start.to(end), format("`part of ", n, ";` must come first in its file")).note(None, format("a part's file starts by naming its module, before any item")));
         }
-        Ok(ast.Part { name: name, of: of, span: start.to(end) })
+        Ok(Some(ast.Part { name: name, of: of, span: start.to(end) }))
     }
 
     /// After an error at item level: skip to the next item outside any

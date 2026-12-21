@@ -21,7 +21,9 @@
 //! items join its module's parse (after the module's own, in order): one namespace, the
 //! module's `use`s, its visibility and its types' methods. A part has no `use`s and no parts,
 //! and can't be `use`d. A part given as the program's file stands for its module: the module's
-//! file is read from beside it and loaded as module 0, with the given file as its part. The prelude, `ops` and `num` are loaded with every program under
+//! file is read from beside it and loaded as module 0, with the given file as its part.
+//!
+//! The prelude, `ops` and `num` are loaded with every program under
 //! internal names (`$prelude`, ...), and the library regions (jlib.kl) are kept or
 //! blanked.
 //!
@@ -645,6 +647,8 @@ impl Loader {
             self.infos.push(ModInfo { name: iname, path: path, disk: None, builtin: true, own_library: false, base: base, uses: [], via: via, parts: [] });
             self.parsed.push(parsed);
             self.ids.push(IdEntry { key: key, id: id });
+            // (No `load_parts` here, P8b: klc's embedded libraries list no parts. A built-in
+            // library's `part` line is refused only on the path below.)
             self.visit(id);
             return Some(id);
         }
@@ -759,6 +763,8 @@ impl Loader {
             }
             return Some(id);
         }
+        // (Before the lexer's problems too: a part's are its module's to report, below.)
+        let before = self.diags.list.len;
         let base = self.src.add(format(path), text);
         let fi = self.src.files.len - 1;
         let tokens = self.lex_file(fi);
@@ -770,7 +776,6 @@ impl Loader {
             self.named.e = self.named.e || w.e;
             self.named.v = self.named.v || w.v;
         }
-        let before = self.diags.list.len;
         var parsed = self.parse(tokens);
         let id = self.infos.len;
         let via = self.via(from, u.span);
@@ -953,6 +958,17 @@ impl Loader {
         if !listed || part_of(&o).is_some() {
             // (Its text keeps its place, its problems unreported: it isn't loaded.)
             self.diags.list.truncate(before);
+            if let Some(oo) = part_of(&o) {
+                // (Its file is itself a part: a part's module is a module.)
+                let z = format(self.sy.text(oo.name.name));
+                let zp = paths.join(dir_name(path)[..], format(z, ".kl")[..]);
+                self.diags.push(
+                    Diag.error(po.name.span, format("`", op, "` is a part of module `", z, "`, not a module: it can't have parts"))
+                    .note(Some(oo.span), format("`", op, "` starts with `part of ", z, ";`"))
+                    .help(format("start this file with `part of ", z, ";`, and list `part ", me, ";` in `", zp, "`")),
+                );
+                return None;
+            }
             self.diags.push(
                 Diag.error(po.name.span, format("module `", oname, "` doesn't list this file as a part"))
                 .help(format("write `part ", me, ";` in `", op, "`")),
