@@ -5044,13 +5044,34 @@ Open:
     the `published:` fault, would make it a gate over the fault families too (§92.6).
   - **A fault form of the two-programs fixture** (the R2 review's MINOR 4) would also cover R3's
     path: a death in the program analysis `program_of` makes for a skipped module during `publish`.
-  - **Decision 9 (b)'s fallback (§92.8) costs memory and one cold keystroke** while the program's
-    file has an error: the five open, the worker keeps main.kl's analysis and the four modules' own
-    (535 MB, against 215 MB), and the keystroke that first breaks main.kl takes 4.4 U (the four
-    module analyses; later ones are kept, since they don't read main.kl). R4 (module answers from
-    the program) and R7's peak targets should count it. The alternative that removes it is a
-    checker change: carry on into the ownership and borrow checks for the modules whose own
-    earlier phases are clean, so the program's analysis itself shows their errors.
+  - **Decision 9 (b)'s fallback (§92.8, §92.10) costs memory and one cold keystroke** once the
+    program's file has had an error: with the five open, the keystroke that first breaks main.kl
+    analyses the four modules on their own (12.5 s, about 4.4 U), and the worker keeps them, about
+    470 MB against 165 MB, **after main.kl is fixed too**, until a module or what it reads changes
+    (they don't read main.kl; later breaks reuse them, 0.5 s). Dropping them gives back only about
+    20 MB of RSS (glibc keeps the freed heap), so in practice the worker stays near 470 to 490 MB
+    for the rest of the session (R3 clean 210 MB, lspA2 545 MB). Since §92.10 the fallback runs only
+    when the program's pre-mono errors are all in its own file, so a module's own error (the
+    common case while typing in it) costs nothing extra. R4 (module answers from the program) and
+    R7's peak targets should be measured over a session that breaks main.kl. Options: the runtime
+    calling `malloc_trim` after dropping analyses (untested), or the checker change that removes
+    the fallback: carry on into the ownership and borrow checks for the modules whose own earlier
+    phases are clean, so the program's analysis itself shows their errors.
+  - **The fallback names the module's items bare** (§92.10): its diagnostics come from the
+    module's own analysis, so a message reads "box Cell" / "W<...>" while the program's file is
+    broken and "box m1.Cell" / "m1.W<...>" once it is fixed (never two copies: the phase cut and
+    the other analyses' check keep them apart). A module analysis naming its root from the
+    program would remove the flip.
+  - **The fallback misses context-dependent errors** (the 9 (b) review's MINOR 2, §92.10; recorded,
+    not fixed): `hides` assumes a module with an error of its own in the program's analysis has
+    its own analysis stop at that phase too. Not so for an error that depends on the program's
+    file: a module's variable used by main.kl's `every` handler and by the main program "must be
+    `shared`" (contexts.kl, a front-end error in the module's text), which the module's own
+    analysis (no handler) doesn't report. While that error stands, the module's later errors (a
+    borrow error) stay hidden: R2 showed both, K0 and R3 the shared-var error alone (sc7.py
+    `shared`; `klc check` of the module agrees with R3). Not a regression from K0, rare, and the
+    module isn't shown clean. Since §92.10 `falls_back` also skips such a program (its error is
+    in a module), so the class stays out of the fallback anyway.
 
 ## 5. Checks still to run
 

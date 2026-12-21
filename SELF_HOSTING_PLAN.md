@@ -15192,10 +15192,10 @@ analysis, and its fix clears it. program-first: "in `main`" where K0 said "in `b
    | session | K0 (36d20cb1, stored specs) | K (the fallback, respecced) |
    |---|---|---|
    | fault fixture mature | 23 analyses (19 at a publish); publish: crlf.kl x5, main.kl x4; request: m.kl x1 | 24 (22 at a publish: m.kl's fallback at 2, 5, 7); publish: crlf.kl x4, main.kl x4; request: m.kl x2 |
-   | fault gen modules_borrow | 20 analyses (19 at a publish); publish: main.kl x7, store.kl x5; request: store.kl x1 | 25 (all at a publish: store.kl's fallback at 3, 5, 7, 18, 20, 22, 24, 25); publish: main.kl x7, store.kl x6 (two of them, `analysis:3,...` and `analysis:25`, the fallback's) |
+   | fault gen modules_borrow | 20 analyses (19 at a publish); publish: main.kl x7, store.kl x5; request: store.kl x1 | 25 (all at a publish: store.kl's fallback at 3, 5, 7, 18, 20, 22, 24, 25); publish: main.kl x7, store.kl x6 (one of them, `analysis:3,...`, the fallback's; corrected in 92.10: 18 and 25 are store.kl as a module of no open program, main.kl closed) |
 
    Every death point is kept, with one new (a publish's analysis of a module of an open program,
-   the fallback's, which R3 had removed: modules_borrow `analysis:3` and `analysis:25`), and one
+   the fallback's, which R3 had removed: modules_borrow `analysis:3`, 92.10's NIT 1), and one
    gone from modules_borrow: a request's analysis of store.kl (its hover now reuses the
    fallback's kept analysis). That point stays covered by mature (request: m.kl x2) and by the R3
    sessions of 92.5. Spec counts per kind are unchanged (27 and 39).
@@ -15232,7 +15232,9 @@ corpus lock, started at load 1.5, U 2.59 s, drift -1.0%; log and JSON
   read main.kl). The keystroke that first breaks main.kl pays the four module analyses (11.4 s,
   4.4 U); each run takes the error out and puts it back, and the later breaks reuse the kept
   module analyses (0.5 s). The worker then keeps five whole-program analyses, 535 MB, against 215
-  MB clean: the fallback's cost, while main.kl has the error (OPEN_ITEMS, R3 follow-ups).
+  MB clean: the fallback's cost. (Not only while main.kl has the error, as first written here: the
+  module analyses are kept after main.kl is fixed, until a module or what it reads changes, and
+  the worker's RSS doesn't come back down even when they are dropped; 92.10, MINOR 3.)
 
 ### 92.9 Decision 9 (b)'s gates
 
@@ -15261,6 +15263,114 @@ every gate but the suite, which didn't start: `GATES_CARGO` was given the slot w
 | refactor_check's verdict | **PASS**: this tree, a whole run, every count reconciled |
 
 This section is a docs-only commit after the run, so the log is of 04d90ef5, not of the head.
+
+### 92.10 Review 2 fix-ups (2026-12-21)
+
+The decision 9 (b) review (~/.cache/kl-lspA3-review2/review.md: hold on 2 MAJOR; 3 MINOR, 2 NIT).
+Branch `lspA3b` from int7 4748b630 (main with phB1, kf19/kf19b, phB2 and lspA3 3793fc7b). Commits:
+the fixes ae87d5c8, a link's text 3e2fac64, the stored answers bde7ae98 (kept apart), this write-up.
+Graham's decisions stand: 9 (a), a module of an open program shows what its program's analysis
+says; 9 (b), when main.kl's analysis stops early its open modules are analysed on their own.
+
+**MAJOR 1, duplicates.** The fallback's analysis is rooted at the module, so it names the
+module's own items bare (`a box Cell`) where every other analysis qualifies them (`a box
+m1.Cell`), and the dedup key (range, severity, message) missed. Both of the review's parts,
+which together remove the class rather than its three shapes:
+- **Phase cut** (pipeline.kl `Analyzed.ends`, lsp_base.kl `Analysis.ends`): the diagnostics'
+  count at the end of each phase that ran. `own_diagnostics(a, after)` gives only the module's
+  diagnostics of the phases after `after`, which the program's analysis never ran, so nothing it
+  showed comes back renamed (sc9: the raw-view warning once).
+- **Other analyses** (lsp_server.kl `publish`, now two passes): the programs and the modules of
+  no open program are analysed first, then each module of an open program is decided. The
+  fallback is skipped when another of those analyses loads the module and shows all it has
+  (doesn't `hide` it: it reached its last phase, or shows an error in the module), and otherwise
+  starts after the last phase any of them reached (sc6 `two_progs` and `orphan`: one copy).
+- A link (3e2fac64, lsp_base.kl `checked_text`): when an analysis found the module by its file's
+  identity but checked another open text as it (tests/fail/modules_same_file: b.kl a link to
+  a.kl, module `a`), that analysis shows nothing of the module's own text, so it moves no cut and
+  the program's starts at -1 (all). That kept 92.8's record for modules_same_file (b.kl's
+  "unknown name `md_nope`"), which the cut alone had taken back to K0's.
+
+What stays: the fallback's own diagnostics name the module's items bare, so a message's text
+flips between "W" while main.kl is broken and "m1.W" once it is fixed (sc6 `alone`, sc8). That is
+a naming difference, never a second copy: removing it would need a module analysis that names
+its root from the program.
+
+**MAJOR 2, a useless fallback** (lsp_base.kl `falls_back`): the fallback runs only when every
+error of the program's analysis from the phases before mono is in the program's own file (module
+0, the one file a module's own analysis doesn't load). An error in a module (a sibling's type
+error, check.kl's borrow error) is in every module's own analysis too, so it would stop there and
+find nothing. mono's errors are let through wherever they are: an instance error shows in the
+generic's module but is made by its caller (MINOR 1's sc8), which the module's own analysis may
+never instantiate. Graham's case (an error in main.kl) is unchanged (sc5, sc1
+`main_type_errs`). New bench scenarios five-check-error and five-check-borrow (below), with
+targets in [R3] and [R7].
+
+**MINOR 1, mono's gates** (mono.kl `MonoOut.steps`): each step of `run_handled` (the instances
+with LT2u's checks, `parts_too_large`, the handlers' rules, the lost types, the last) records the
+diagnostics' count when it ends, and pipeline.kl gives it a phase: `REACHED_INSTANCES`,
+`REACHED_PARTS`, `REACHED_HANDLERS`, `REACHED_LOST`, then `REACHED_ALL` (7) only when
+`MonoOut.reached` (checked: a mismatch panics). `run_handled`'s behaviour is unchanged (the same
+returns; the fixed point holds). sc8: m1.kl's "type W<[1099511627779]u8> is too large" is shown
+while main.kl's instance error stops mono, as R2 showed it (R2 named it `m1.W`, from aa.kl's
+sibling analysis; K0 and R3 showed nothing).
+
+**MINOR 2** (context-dependent errors, sc7 `shared`): recorded in OPEN_ITEMS (R3 follow-ups) and in
+`hides`' doc, not fixed. `falls_back` now skips that program anyway (its error is in a module).
+
+**MINOR 3, memory: the truth.** mem2.py (the review's, on this build; RSS of the worker):
+
+| step | time | RSS |
+|---|---|---|
+| the five opened | 4.0 s | 150 MB |
+| clean keystroke in main.kl | 2.9 s | 163 MB |
+| main.kl broken (the four modules analysed alone) | 12.5 s | 464 MB |
+| keystroke, error kept | 0.5 s | 474 MB |
+| main.kl fixed | 3.1 s | 476 MB |
+| three clean keystrokes in main.kl | 3.0 to 5.1 s | 473 to 474 MB |
+| clean keystroke in check.kl (the four module analyses dropped) | 3.2 s | **456 MB** |
+| main.kl broken again (cold) | 12.4 s | 487 MB |
+
+The fallback's analyses outlive the error (kept until a module or what it reads changes), and
+dropping them gives back about 20 MB of RSS: the allocator (glibc's) keeps the freed heap. So
+dropping them when main.kl's analysis next reaches all phases was not done: it would not lower
+RSS, it would make every later break cold (12.5 s, not 0.5 s), and it would change the
+supervisor's restore state (`state_line`'s analyses) and so the fault records. Once main.kl has
+broken with the five open, the worker stays near 470 to 490 MB for the session (R3 clean: 210 MB;
+lspA2: 545 MB). R7's peak targets should be measured over a session that breaks main.kl. Giving
+the memory back would need the runtime to call `malloc_trim` after a drop (untested: OPEN_ITEMS).
+
+**NIT 1**: 92.8's death-point table corrected (only modules_borrow `analysis:3` is the fallback's;
+18 and 25 are store.kl as a module of no open program). **NIT 2**: the order within a document
+(by analysis, each by position) is now in `publish`'s doc; not sorted (VS Code sorts).
+
+**The review's probes** (copies in ~/.cache/kl-lspA3b-tmp/probes, rv.py's builds: R2 = lspA2's
+build3, K0 = 36d20cb1's, R3 = this build, with `KLK_LSP_NOCACHE=1` and `KLK_LSP_CACHECHECK=1`;
+logs probes-final.log):
+
+| probe | R2 | K0 | this build (= NOCACHE = CACHECHECK unless said) |
+|---|---|---|---|
+| sc6 two_progs | one copy | one copy | **one copy**; m1.kl's error also after main.kl closes (the fallback) |
+| sc6 orphan | one copy | one copy | **one copy** (= R2) |
+| sc6 alone | m1 hidden while main.kl broken | the same | m1's error shown (one copy; "box Cell" until main.kl is fixed) |
+| sc9 warning only / and borrow error | one warning | one warning | **one warning**; the borrow error shown while main.kl is broken |
+| sc8 aa, m1, main | m1 "m1.W too large" | none | **"W too large"** (the bare name) |
+| sc8 m1, main (no aa.kl) | none | none | "W too large" (main.kl's front error: the fallback) |
+| sc7 sibling (m2's type error) | m1 hidden | the same | **the same (no fallback now)** |
+| sc7 shared | both errors | shared-var error | shared-var error (MINOR 2) |
+| sc5, sc1 main_type_errs | m1 shown | hidden | = R2 |
+| sc1 others, sc3, sc4, sc10, sc11 | | | as the review found R3 (sc10: "checker failed" on m1.kl; sc11: R2 but for m1 alone with main.kl; sc3 `published:1` under CACHECHECK dies as R3's did, the cache check under faults, OPEN_ITEMS) |
+
+**The stored answers (bde7ae98)**: `lspgold.py --only fault,batch,multidoc --explain`: 1,050
+jobs, 3 differ, all new (multidoc `fixture fallback-two`: the two-programs and orphan shapes with a
+note naming `m1.Cell`; `fixture fallback-warning`: sc9; `fixture fallback-mono`: sc8 then a
+sibling's type error); **no fault or batch record changed** (the new analysis order in `publish`
+moved no death point). Stored by name after reading each; `--twice` 0 unstable; multidoc
+`--nocache` 0 differ.
+
+BENCH_TBD
+
+GATES_TBD
 
 ## 93. KF20: views held by format's arguments (2026-12-19)
 
