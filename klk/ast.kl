@@ -115,6 +115,16 @@ pub struct Use {
     span: Span,
 }
 
+/// A module part's declaration (P8b, SELF_HOSTING_PLAN §110): `part NAME;` in the module's own
+/// file, which lists its parts in order, or `part of NAME;` first in a part's file, which names
+/// its module. `part` and `of` are words only there (modules.kl loads the parts).
+pub struct Part {
+    name: Ident,
+    /// `part of NAME;`.
+    of: bool,
+    span: Span,
+}
+
 pub enum Item {
     Fn(FnDecl),
     Struct(StructDecl),
@@ -739,6 +749,9 @@ pub struct Module {
     lt_cuts: [dyn]SpanPair,
     /// Each item, method, `impl` and `trait` written with attributes (L1b).
     attributed: [dyn]Attributed,
+    /// The file's `part NAME;` and `part of NAME;` declarations, in order (P8b). modules.kl
+    /// joins the parts' items to their module's and empties this.
+    parts: [dyn]Part,
 }
 
 /// An item, a method, an `impl` or a `trait` written with attributes (L1b, SELF_HOSTING_PLAN

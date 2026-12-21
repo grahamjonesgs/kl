@@ -1,0 +1,2 @@
+// A module of its own, not a part.
+pub fn z() {}

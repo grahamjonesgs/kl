@@ -107,6 +107,10 @@ syn match klContext "\<every\ze\s\+[0-9]"
 syn match klContext "\<\(every\s\+[0-9][0-9_]*\s*\)\@<=m\?s\>"
 syn match klContext "\<critical\ze\s*{"
 syn match klContext "\<use\ze\s\+\h"
+" P8b: `part NAME;` and `part of NAME;`, words only there (at a line's start)
+syn match klContext "^\s*\zspart\ze\s\+\h\w*\s*;"
+syn match klContext "^\s*\zspart\ze\s\+of\s\+\h\w*\s*;"
+syn match klContext "^\s*part\s\+\zsof\ze\s\+\h\w*\s*;"
 syn match klContext "\<pub\ze\s\+\(fn\|struct\|enum\|union\|let\|var\|shared\|extern\|export\|unsafe\|trait\)\>"
 " impl Type { ... }: a type's methods; self, a method's receiver; a
 " generic impl<T> Type<T> (milestone U)

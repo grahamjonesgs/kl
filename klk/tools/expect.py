@@ -35,7 +35,7 @@ sorted by key; tests/expect/README says how to read them):
             fmt_cli scenarios (output and the files left)
   doc       `doc` trees (each file's digest) of --lib, the sample, examples, tests/run
             and tests/lsp, the fragments of tests/fail, the usage errors; `doc
-            --markdown` on tests/doc/md (digests)
+            --markdown` on tests/doc/md (digests); tests/doc/parts's pages read (`doc_read`)
   doctest   `test --doc` transcripts (sh6.py's doctest cases), the directory left
             unchanged
   cli       the command line: usage, unknown commands and options, the environment
@@ -81,6 +81,8 @@ import concurrent.futures as cf
 import ctypes
 import difflib
 import hashlib
+import html
+import json
 import os
 import re
 import resource
@@ -471,7 +473,9 @@ def guide_blocks(text):
                 cur = None
             else:
                 cur[2].append(ln)
-        elif ln.startswith('```'):
+        elif ln.startswith('```') and '`' not in ln.lstrip('`'):
+            # (CommonMark, as klk's markdown.kl `fence_open`: a backtick fence's info has no
+            # backtick, so 13-modules.md's "```` ```kl,no_run ````" line opens nothing.)
             cur = (ln[3:].strip(), i + 1, [])
     return v
 
@@ -1097,7 +1101,7 @@ def guide_fences():
             lines.pop()
         i = 0
         while i < len(lines):
-            if not lines[i].startswith('```'):
+            if not lines[i].startswith('```') or '`' in lines[i].lstrip('`'):
                 i += 1
                 continue
             info = lines[i][3:]
@@ -1243,6 +1247,28 @@ def doc_programs():
     return out
 
 
+def doc_read(out):
+    """Readable lines of the site in OUT (P8b's review, M1: a digest can't be read): each page's
+    title, a source page's first line, and the search index's entries but the built-ins'."""
+    lines = []
+    for f in sorted(os.listdir(out)):
+        if not f.endswith('.html'):
+            continue
+        h = open(os.path.join(out, f), encoding='utf-8').read()
+        t = re.search(r'<title>(.*?)</title>', h)
+        ln = f'read| {f}: {html.unescape(t.group(1)) if t else "(no title)"}'
+        if f.endswith('.kl.html'):
+            m = re.search(r'<span class="line" id="L1"><a class="ln" href="#L1">1</a>(.*?)(<span class="line" id="L2"|</code></pre>)', h, re.S)
+            first = html.unescape(re.sub(r'<[^>]*>', '', m.group(1))).rstrip('\n') if m else '(no line 1)'
+            ln += f': line 1 `{first}`'
+        lines.append(ln)
+    m = re.search(r'var KLDOC_INDEX = (\[.*?\]);\n', open(os.path.join(out, 'index.html'), encoding='utf-8').read(), re.S)
+    for e in json.loads(m.group(1)) if m else []:
+        if e[2] != 'built-ins':
+            lines.append('read| index ' + json.dumps(e, ensure_ascii=False))
+    return lines
+
+
 def long_sum(n):
     return '/// A long sum.\npub fn f() -> i64 {\n    ' + ' + '.join(['1'] * n) + '\n}\n\nfn main() {}\n'
 
@@ -1289,9 +1315,16 @@ def doc_jobs(ctx):
     for n in (8000, 16000):
         cases.append(('doc', f'doc long sum {n}', text_of('long.kl', long_sum(n)), ['doc', 'prog/long.kl', '-o', 'out']))
         cases.append(('doc', f'doc long sum {n} --fragment', text_of('long.kl', long_sum(n)), ['doc', 'prog/long.kl', '--fragment', '-']))
+    # (P8b's review, M1: module `z` after module `m`, which has a part; its pages read.)
+    parts = os.path.join(REPO, 'tests/doc/parts/main.kl')
+    cases.append(('doc', 'doc tests/doc/parts/main.kl (read)', copy_of(parts), ['doc', 'prog/main.kl', '-o', 'out']))
     for shard, key, build, args in cases:
-        def fn(ctx, jd, build=build, args=args):
-            return scenario(ctx, jd, build, args, None)
+        def fn(ctx, jd, build=build, args=args, key=key):
+            res = scenario(ctx, jd, build, args, None)
+            if key.endswith('(read)'):
+                out = os.path.join(jd, 's', 'out')
+                res.lines += doc_read(out) if os.path.isdir(out) else ['read| no site']
+            return res
         jobs.append(Job('doc', shard, key, fn))
     # `doc --markdown` (hidden) on tests/doc/md: digests.
     md = os.path.join(REPO, 'tests/doc/md')
@@ -1345,6 +1378,11 @@ def doctest_jobs(ctx):
     cases.append(('test --doc tests/doc/outcomes/doctest_0.kl --filter two', copy(outcomes), ['test', '--doc', 'doctest_0.kl', '--filter', 'two']))
     cases.append(('test --doc tests/doc/outcomes/spins.kl --timeout 0.5', copy(outcomes), ['test', '--doc', 'spins.kl', '--timeout', '0.5']))
     cases.append(('test --doc deep.kl (an 8,000-term sum)', deep, ['test', '--doc', 'deep.kl']))
+    # (P8b's review, M1: a failing example of module `z`, after module `m` with a part, and a part's
+    # example named by its file and line; the program and the part given.)
+    parts = os.path.join(REPO, 'tests/doc/parts')
+    cases.append(('test --doc tests/doc/parts/main.kl', copy(parts), ['test', '--doc', 'main.kl']))
+    cases.append(('test --doc tests/doc/parts/mp.kl', copy(parts), ['test', '--doc', 'mp.kl']))
     for key, build, args in cases:
         def fn(ctx, jd, build=build, args=args):
             made = os.path.join(jd, 'made')

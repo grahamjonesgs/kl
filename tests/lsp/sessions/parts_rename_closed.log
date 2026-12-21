@@ -1,0 +1,15 @@
+klc-lsp-log 1
+> 75
+{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"capabilities":{}}}
+> 52
+{"jsonrpc":"2.0","method":"initialized","params":{}}
+p
+> 973
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file://$REPO/tests/run/parts_shapes/shapes.kl","languageId":"kl","version":1,"text":"//! Shapes, in three files: this one, the module's own, lists its parts, which share its names,\n//! its `use`s and its types' methods (P8b).\nuse fmt;\n\npart shapes_area;\npart shapes_show;\n\n/// A rectangle, `w` by `h`.\npub struct Rect {\n    w: i64,\n    h: i64,\n}\n\npub enum Kind {\n    Tall,\n    Wide,\n    Square,\n}\n\nimpl Rect {\n    pub fn new(w: i64, h: i64) -> Rect {\n        Rect { w: w, h: h }\n    }\n}\n\n/// How many times a shape was scaled, across the parts.\nvar scaled: i64 = 0;\n\n/// The area of `r`, and a part's private helper.\npub fn describe(r: *const Rect) -> String {\n    var s = format(name_of(kind(r)), \" \", r.area(), \" \");\n    fmt.hex(&s, r.area() as u64, 4);\n    s\n}\n\nfn grow(r: *Rect, by: i64) {\n    r.w *= by;\n    r.h *= by;\n    scaled += 1;\n}\n"}}}
+p
+> 196
+{"jsonrpc":"2.0","id":2,"method":"textDocument/rename","params":{"textDocument":{"uri":"file://$REPO/tests/run/parts_shapes/shapes.kl"},"position":{"line":30,"character":20},"newName":"label_of"}}
+p
+> 192
+{"jsonrpc":"2.0","id":3,"method":"textDocument/rename","params":{"textDocument":{"uri":"file://$REPO/tests/run/parts_shapes/shapes.kl"},"position":{"line":13,"character":10},"newName":"Sort"}}
+p

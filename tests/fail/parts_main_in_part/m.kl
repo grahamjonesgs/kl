@@ -1,0 +1,6 @@
+// Module `m`, with its part `a`.
+part a;
+
+pub fn f() -> i64 {
+    1
+}

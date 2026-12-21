@@ -1,0 +1,9 @@
+// A part given as the program's file stands for its module (P8b): `klc run main.kl` builds
+// module `app`, whose file lists this one as a part, so `main` may sit in a part.
+part of app;
+
+fn main() {
+    print(greeting(), " ", NAME, " ", helper.twice(LEVEL), "\n");
+}
+
+// out: hello from app 6

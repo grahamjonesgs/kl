@@ -6104,6 +6104,41 @@ ir 27c1a020ccaf58c3
 status 0
 ir ee121ab400268639
 
+== build guide/guide-13-modules-L667/main.kl klausscpu-linux
+status 0
+ir 00204c3103b7decc
+
+== build guide/guide-13-modules-L667/main.kl klausscpu-linux --checked
+status 0
+ir aa482de7548590d5
+
+== build guide/guide-13-modules-L667/main.kl klausscpu-linux -g
+status 0
+ir 9d23a87775b3cd15
+
+== build guide/guide-13-modules-L667/main.kl x86_64-linux
+status 0
+ir bcfadc202864f7c6
+
+== build guide/guide-13-modules-L667/main.kl x86_64-linux --checked
+status 0
+ir d9d063e34f8912ab
+
+== build guide/guide-13-modules-L667/main.kl x86_64-linux -g
+status 0
+ir 341e04f32c1091ef
+
+== build guide/guide-13-modules-L713/main.kl x86_64-linux
+status 1
+err| guide-13-modules-L713/main.kl:1:5: error: `tools_more` is a part of module `tools`, not a module: it can't be used on its own
+err| 1 | use tools_more;
+err|   |     ^^^^^^^^^^
+err| guide-13-modules-L713/tools_more.kl:1:1: note: `guide-13-modules-L713/tools_more.kl` starts with `part of tools;`
+err| 1 | part of tools;
+err|   | ^^^^^^^^^^^^^^
+err|   = help: write `use tools;`: a part's items are its module's
+err| 1 error found
+
 == build guide/guide-13-modules-L94/main.kl x86_64-linux
 status 1
 err| guide-13-modules-L94/main.kl:4:17: error: the function `code` is private to module `vault`
@@ -8042,83 +8077,83 @@ ir 853d30278e56918a
 status 0
 ir 22042df8f07d1e3e
 
-== build guide/guide-21-reference-L1293.kl klausscpu-linux
+== build guide/guide-21-reference-L1300.kl klausscpu-linux
 status 0
-ir cb1bc1c6423ea649
+ir 2f9ad4e3c2246e8a
 
-== build guide/guide-21-reference-L1293.kl klausscpu-linux --checked
+== build guide/guide-21-reference-L1300.kl klausscpu-linux --checked
 status 0
-ir b28d6fb3580cd858
+ir 4f00a86bea387207
 
-== build guide/guide-21-reference-L1293.kl klausscpu-linux -g
+== build guide/guide-21-reference-L1300.kl klausscpu-linux -g
 status 0
-ir 29aa1465d6320a22
+ir 2861c1ec04dcdaf6
 
-== build guide/guide-21-reference-L1293.kl x86_64-linux
+== build guide/guide-21-reference-L1300.kl x86_64-linux
 status 0
-ir 192a54d09a2f385b
+ir c64f5f3a7315aa30
 
-== build guide/guide-21-reference-L1293.kl x86_64-linux --checked
+== build guide/guide-21-reference-L1300.kl x86_64-linux --checked
 status 0
-ir e8c44b4e4d73ede2
+ir a4448f3d0a8f2d7d
 
-== build guide/guide-21-reference-L1293.kl x86_64-linux -g
+== build guide/guide-21-reference-L1300.kl x86_64-linux -g
 status 0
-ir bf38578244bdad4c
+ir 1f272dd645c511d8
 
-== build guide/guide-21-reference-L1534.kl x86_64-linux
+== build guide/guide-21-reference-L1541.kl x86_64-linux
 status 1
-err| guide-21-reference-L1534.kl:8:13: error: mismatched types for `+`: i32 and i64 (convert one with `as`)
+err| guide-21-reference-L1541.kl:8:13: error: mismatched types for `+`: i32 and i64 (convert one with `as`)
 err| 8 |     let c = a + b;
 err|   |             ^^^^^
-err| guide-21-reference-L1534.kl:10:5: error: cannot assign to `n`, which is not declared with `var`
+err| guide-21-reference-L1541.kl:10:5: error: cannot assign to `n`, which is not declared with `var`
 err| 10 |     n = 2;
 err|    |     ^
-err| guide-21-reference-L1534.kl:9:9: note: `n` is declared here; use `var` to make it mutable
+err| guide-21-reference-L1541.kl:9:9: note: `n` is declared here; use `var` to make it mutable
 err| 9 |     let n = 1;
 err|   |         ^
-err| guide-21-reference-L1534.kl:11:21: error: literal 256 is out of range for u8 (0..=255)
+err| guide-21-reference-L1541.kl:11:21: error: literal 256 is out of range for u8 (0..=255)
 err| 11 |     let small: u8 = 256;
 err|    |                     ^^^
-err| guide-21-reference-L1534.kl:12:5: error: non-exhaustive match: `i64.MIN..=0`, `2..=i64.MAX` not covered
+err| guide-21-reference-L1541.kl:12:5: error: non-exhaustive match: `i64.MIN..=0`, `2..=i64.MAX` not covered
 err| 12 |     match n {
 err|    |     ^
 err|   = note: add arms for them, or a `_` arm
-err| guide-21-reference-L1534.kl:15:5: error: `add` takes 2 arguments but 1 was given
+err| guide-21-reference-L1541.kl:15:5: error: `add` takes 2 arguments but 1 was given
 err| 15 |     add(1);
 err|    |     ^^^^^^
-err| guide-21-reference-L1534.kl:3:4: note: the function is declared here
+err| guide-21-reference-L1541.kl:3:4: note: the function is declared here
 err| 3 | fn add(a: i32, b: i32) -> i32 { a + b }
 err|   |    ^^^
-err| guide-21-reference-L1534.kl:16:11: error: unknown name `undefined_name`
+err| guide-21-reference-L1541.kl:16:11: error: unknown name `undefined_name`
 err| 16 |     print(undefined_name);
 err|    |           ^^^^^^^^^^^^^^
-err| guide-21-reference-L1534.kl:17:14: error: cannot take the address of a temporary value; store it in a `var` first
+err| guide-21-reference-L1541.kl:17:14: error: cannot take the address of a temporary value; store it in a `var` first
 err| 17 |     let r = &5;
 err|    |              ^
-err| guide-21-reference-L1534.kl:18:18: error: mismatched types: expected i32, found str
+err| guide-21-reference-L1541.kl:18:18: error: mismatched types: expected i32, found str
 err| 18 |     let s: i32 = "text";
 err|    |                  ^^^^^^
-err| guide-21-reference-L1534.kl:19:13: error: missing field `y` in `P` literal
+err| guide-21-reference-L1541.kl:19:13: error: missing field `y` in `P` literal
 err| 19 |     let q = P { x: 1 };
 err|    |             ^^^^^^^^^^
-err| guide-21-reference-L1534.kl:20:24: error: `if` without `else` can't produce a value (found i64)
+err| guide-21-reference-L1541.kl:20:24: error: `if` without `else` can't produce a value (found i64)
 err| 20 |     let v = if n > 0 { 1 };
 err|    |                        ^
-err| guide-21-reference-L1534.kl:21:5: error: unknown function `nope`
+err| guide-21-reference-L1541.kl:21:5: error: unknown function `nope`
 err| 21 |     nope();
 err|    |     ^^^^
-err| guide-21-reference-L1534.kl:22:21: error: comparison operators cannot be chained (`<` after `<`); use parentheses
+err| guide-21-reference-L1541.kl:22:21: error: comparison operators cannot be chained (`<` after `<`); use parentheses
 err| 22 |     let bad = 3 < 4 < 5;
 err|    |                     ^
-err| guide-21-reference-L1534.kl:23:13: error: unknown name `Dir`
+err| guide-21-reference-L1541.kl:23:13: error: unknown name `Dir`
 err| 23 |     let t = Dir.North;
 err|    |             ^^^
-err| guide-21-reference-L1534.kl:24:13: error: cannot cast str to bool (`as` converts between integers and f64, bools and C-like enums to integers, and integers to bools and C-like enums)
+err| guide-21-reference-L1541.kl:24:13: error: cannot cast str to bool (`as` converts between integers and f64, bools and C-like enums to integers, and integers to bools and C-like enums)
 err| 24 |     let u = "1" as bool;
 err|    |             ^^^^^^^^^^^
 err|   = note: `as` also makes a raw pointer of the same type from a view or an owner (`p as *raw T`, `xs as []raw T`), and, in `unsafe`, a view or owner back from one; and a raw pointer of any type from another (`p as *raw u8`)
-err| guide-21-reference-L1534.kl:25:21: error: mismatched types: expected [3]i64, found [2]i64
+err| guide-21-reference-L1541.kl:25:21: error: mismatched types: expected [3]i64, found [2]i64
 err| 25 |     let w: [3]i64 = [1, 2];
 err|    |                     ^^^^^^
 err| 15 errors found

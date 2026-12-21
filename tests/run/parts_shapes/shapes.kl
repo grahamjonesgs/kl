@@ -1,0 +1,40 @@
+//! Shapes, in three files: this one, the module's own, lists its parts, which share its names,
+//! its `use`s and its types' methods (P8b).
+use fmt;
+
+part shapes_area;
+part shapes_show;
+
+/// A rectangle, `w` by `h`.
+pub struct Rect {
+    w: i64,
+    h: i64,
+}
+
+pub enum Kind {
+    Tall,
+    Wide,
+    Square,
+}
+
+impl Rect {
+    pub fn new(w: i64, h: i64) -> Rect {
+        Rect { w: w, h: h }
+    }
+}
+
+/// How many times a shape was scaled, across the parts.
+var scaled: i64 = 0;
+
+/// The area of `r`, and a part's private helper.
+pub fn describe(r: *const Rect) -> String {
+    var s = format(name_of(kind(r)), " ", r.area(), " ");
+    fmt.hex(&s, r.area() as u64, 4);
+    s
+}
+
+fn grow(r: *Rect, by: i64) {
+    r.w *= by;
+    r.h *= by;
+    scaled += 1;
+}

@@ -2492,6 +2492,20 @@ unchanged
 == lintrun tests/run/partition_unzip.kl
 unchanged
 
+== lintrun tests/run/parts_given/main.kl
+unchanged
+
+== lintrun tests/run/parts_lint/main.kl
+klc lint: tests/run/parts_lint/m.kl: fixed 1 (let_and_return 1)
+klc lint: tests/run/parts_lint/a.kl: fixed 1 (needless_return 1)
+run as stored
+
+== lintrun tests/run/parts_program/main.kl
+unchanged
+
+== lintrun tests/run/parts_shapes/main.kl
+unchanged
+
 == lintrun tests/run/pointers.kl
 unchanged
 

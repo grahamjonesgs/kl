@@ -4766,6 +4766,47 @@ Open:
 - `stress close after 67108864 bytes` was UNSTABLE again in C2's all-families `--twice` (5.86 MB
   read, then 12.9 MB, as in C1's fix-up): the same race, untouched by C2; watch for it in the gates.
 
+## P8b: module parts (2026-12-21; SELF_HOSTING_PLAN §110)
+
+Branch `p8b` from int9 1cda8576; Graham's decision 5 (a), the post-h2 design's §3.2 and N5.
+- **Done:** `part NAME;` in a module's file lists its parts, in order; each part's file
+  (`NAME.kl` beside it) starts `part of MODULE;`. The parts share the module's namespace, its
+  private items, its `use`s and its types' methods. The loader reads only the paths the listing
+  names, right after the module's file, so each module's files are one run of the position space.
+  A part has no `use`s and no parts, can't be `use`d, and given as the program's file (or open in
+  the editor) stands for its module. The language server, doc, `test --doc`, fmt, lint, the
+  dumps, debug info and rename treat parts as files of their module. klk's own source uses no
+  part (the seed can't parse one): RS reseeds, then P8c splits check.kl.
+
+Open:
+- `use` completion lists every .kl file beside the document, parts included (it doesn't read
+  them); naming a part there gives the "is a part of module" error.
+- Go to definition on `part NAME;` (or `part of NAME;`) goes nowhere: the index records no
+  module or file names, as for `use NAME;`.
+- Rename's safety net counts the `part NAME;` lines as syntax, not a part's own `part of NAME;`:
+  renaming an item to or from a name that only a `part of` line holds is refused as "in code klc
+  didn't check" (needs an item named like a module).
+- The fallback of R3 (decision 9 (b)) treats an open part of a module as the module: when the
+  program's analysis hides the module, the part's own analysis (its module rooted at itself)
+  gives the phases after the program's, on the part's text only.
+- A part listed by a module that fails to load (a missing or refused owner of the program's
+  file) is checked as a module of its own after the error, so further errors may follow from
+  names it can't see.
+- `klc build part.kl` builds the module the part belongs to (the executable is named after the
+  part's file, as for any file given); a part never builds alone.
+- From the review (§110.5), left as they are:
+  - `sync_item` stops at a whole `part X;` line, so a broken file whose recovery used to swallow
+    such a line now also reports its part ("no file `x.kl`"; NIT 2, probe p12). The text has a
+    part line, so this is arguably right; §110.1's "a broken one gets the same diagnostics" holds
+    for texts without one.
+  - A part named like a built-in library (`part fmt;`) makes `use fmt;` ambiguous anywhere in that
+    directory, with the existing "rename `fmt.kl` (a module is named after its file)" help (NIT
+    7, probe p3b): the "file beside" rule, consistent; the guide could say so.
+  - Not stored as tests (checked by hand in the review): `-g`'s DIFile and line per part
+    (shapes.ll: `total` at shapes_area.kl:19, `name_of` at shapes_show.kl:14; an IR record is
+    a digest), and a disk change to a closed part seen by R2's `check_disk` at the next batch
+    (needs a session that writes a file between messages, which the replayed logs can't).
+
 ## 2. Open: the language
 
 - **klc's borrowing iterators' private field is readable** (found by

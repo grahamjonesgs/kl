@@ -1,0 +1,11 @@
+part of m;
+
+/// G, which is one: this example fails, at mp.kl's line 5.
+///
+/// ```kl
+/// use m;
+/// fn main() { assert(m.g() == 2); }
+/// ```
+pub fn g() -> i64 {
+    1
+}

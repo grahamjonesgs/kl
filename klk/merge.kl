@@ -410,14 +410,14 @@ impl Merger {
     }
 
     fn run(var self, parsed: [dyn]Module, infos: [dyn]ModInfo) -> Merged {
-        var out = Module { items: [], uses: [], broken: [], impls: [], move_names: [], lt_cuts: [], attributed: [] };
+        var out = Module { items: [], uses: [], broken: [], impls: [], move_names: [], lt_cuts: [], attributed: [], parts: [] };
         var uses_of: [dyn][dyn]ast.Use = [];
         var parsed = parsed;
         for m in 0..parsed.len {
             let mname = format(infos[m].name);
             var pm = take(&parsed[m]);
             for it in pm.items.iter() {
-                self.merge_item(m, mname[..], infos[m].path[..], *it, &out);
+                self.merge_item(m, mname[..], &infos[m], *it, &out);
             }
             for b in pm.broken.iter() {
                 let key = qualify(m, mname[..], *b);
@@ -531,7 +531,7 @@ impl Merger {
     }
 
     /// One item of module `m`: its key, the tables (merge's first loop).
-    fn merge_item(var self, m: i64, mname: str, mpath: str, item: Item, out: *Module) {
+    fn merge_item(var self, m: i64, mname: str, info: *const ModInfo, item: Item, out: *Module) {
         match item {
             Item.Device(d) => {
                 self.mods.devices.insert(d.name.name);
@@ -575,9 +575,12 @@ impl Merger {
                     return;
                 }
                 if m != 0 && self.sy.text(f.name.name) == "main" {
+                    // (In a part, P8b: named, with its module.)
+                    let fp = info.file_path(f.name.span.lo as i64);
+                    let what = if fp == info.path { format("`", fp, "` is a module it uses") } else { format("`", fp, "` is a part of module `", mname, "`, which it uses") };
                     self.push(
                         Diag.error(f.name.span, format("`fn main` must be in the program's file, not in module `", mname, "`"))
-                        .note(None, format("the program starts at the `main` of the file given to klc; `", mpath, "` is a module it uses"))
+                        .note(None, format("the program starts at the `main` of the file given to klc; ", what))
                         .help(format("rename this function, or build this file as a program of its own")),
                     );
                 }
@@ -753,7 +756,8 @@ impl Merger {
             if it.public {
                 return true;
             }
-            let path = format(self.mods.list[dep].path);
+            // (The file declaring it: a part's, P8b.)
+            let path = self.mods.list[dep].file_path(it.span.lo as i64);
             let what = match it.kind {
                 Kind.Function => "fn",
                 Kind.Struct => "struct",

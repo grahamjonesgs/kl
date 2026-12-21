@@ -27792,6 +27792,138 @@ ir 71d8fd18dc120ce5
 status 0
 ir 03d7e043bca7055f
 
+== build tests/run/parts_given/main.kl klausscpu-linux
+status 0
+
+== build tests/run/parts_given/main.kl klausscpu-linux --checked
+status 0
+ir ca11064a98d1cfc7
+
+== build tests/run/parts_given/main.kl klausscpu-linux -g
+status 0
+ir d626ffe35fba0fa8
+
+== build tests/run/parts_given/main.kl klausscpu-none
+status 0
+
+== build tests/run/parts_given/main.kl klausscpu-none -g
+status 0
+ir 7caa3743b65bad9f
+
+== build tests/run/parts_given/main.kl x86_64-linux
+status 0
+
+== build tests/run/parts_given/main.kl x86_64-linux --checked
+status 0
+ir c383faae87f96a41
+
+== build tests/run/parts_given/main.kl x86_64-linux -g
+status 0
+ir a614a494a194c506
+
+== build tests/run/parts_given/main.kl x86_64-linux -g --checked
+status 0
+ir 10c5b3d4b142501c
+
+== build tests/run/parts_lint/main.kl klausscpu-linux
+status 0
+
+== build tests/run/parts_lint/main.kl klausscpu-linux --checked
+status 0
+ir 8e848b569c970c53
+
+== build tests/run/parts_lint/main.kl klausscpu-linux -g
+status 0
+ir b6b08defdeb6ff1d
+
+== build tests/run/parts_lint/main.kl klausscpu-none
+status 0
+
+== build tests/run/parts_lint/main.kl klausscpu-none -g
+status 0
+ir cfa529fe24a70eac
+
+== build tests/run/parts_lint/main.kl x86_64-linux
+status 0
+
+== build tests/run/parts_lint/main.kl x86_64-linux --checked
+status 0
+ir 664d9d11f75688b1
+
+== build tests/run/parts_lint/main.kl x86_64-linux -g
+status 0
+ir f2a1b00613cc7f27
+
+== build tests/run/parts_lint/main.kl x86_64-linux -g --checked
+status 0
+ir e85eab63bb749cb7
+
+== build tests/run/parts_program/main.kl klausscpu-linux
+status 0
+
+== build tests/run/parts_program/main.kl klausscpu-linux --checked
+status 0
+ir ad553481c825c9ec
+
+== build tests/run/parts_program/main.kl klausscpu-linux -g
+status 0
+ir 7de39f9b1bec10e6
+
+== build tests/run/parts_program/main.kl klausscpu-none
+status 0
+
+== build tests/run/parts_program/main.kl klausscpu-none -g
+status 0
+ir ac85c8240ba994da
+
+== build tests/run/parts_program/main.kl x86_64-linux
+status 0
+
+== build tests/run/parts_program/main.kl x86_64-linux --checked
+status 0
+ir 95eb6f7a91f43046
+
+== build tests/run/parts_program/main.kl x86_64-linux -g
+status 0
+ir 9ed9a64c9af49b28
+
+== build tests/run/parts_program/main.kl x86_64-linux -g --checked
+status 0
+ir 12fd2a9e3bc3b2e2
+
+== build tests/run/parts_shapes/main.kl klausscpu-linux
+status 0
+
+== build tests/run/parts_shapes/main.kl klausscpu-linux --checked
+status 0
+ir a89690edbf341536
+
+== build tests/run/parts_shapes/main.kl klausscpu-linux -g
+status 0
+ir 2b788a451d1bef28
+
+== build tests/run/parts_shapes/main.kl klausscpu-none
+status 0
+
+== build tests/run/parts_shapes/main.kl klausscpu-none -g
+status 0
+ir e3ac6753ac90f52d
+
+== build tests/run/parts_shapes/main.kl x86_64-linux
+status 0
+
+== build tests/run/parts_shapes/main.kl x86_64-linux --checked
+status 0
+ir 6498ce240a14e700
+
+== build tests/run/parts_shapes/main.kl x86_64-linux -g
+status 0
+ir 8c4da5f96584a2e2
+
+== build tests/run/parts_shapes/main.kl x86_64-linux -g --checked
+status 0
+ir 0cec7bb34b50f8cf
+
 == build tests/run/pointers.kl klausscpu-linux
 status 0
 

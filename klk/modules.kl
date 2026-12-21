@@ -11,7 +11,19 @@
 //! `use NAME;` finds NAME.kl in the importing file's directory, else the built-in
 //! library NAME.kl (a built-in library finds only built-in ones); both is an error.
 //! Modules may use other modules, but not in a cycle, and each is read once however
-//! many use it. The prelude, `ops` and `num` are loaded with every program under
+//! many use it.
+//!
+//! Module parts (P8b, SELF_HOSTING_PLAN §110): a module's file may list parts, `part NAME;`,
+//! each the file NAME.kl beside it, which starts `part of MODULE;`. A module's parts are read
+//! right after its own file, in the listing's order, before the modules it uses, so each
+//! module's files are one run of the position space (its own, then its parts'), and the module
+//! at a position (merge.kl `Modules.at`, lsp_base.kl `mod_at`) is found as before. A part's
+//! items join its module's parse (after the module's own, in order): one namespace, the
+//! module's `use`s, its visibility and its types' methods. A part has no `use`s and no parts,
+//! and can't be `use`d. A part given as the program's file stands for its module: the module's
+//! file is read from beside it and loaded as module 0, with the given file as its part.
+//!
+//! The prelude, `ops` and `num` are loaded with every program under
 //! internal names (`$prelude`, ...), and the library regions (jlib.kl) are kept or
 //! blanked.
 //!
@@ -20,7 +32,7 @@
 //!
 //! Relies on: lexer.kl, parser.kl, jlib.kl, paths.kl, libtext.kl, ast.kl, diag.kl, symtab.kl.
 //! Called from pipeline.kl (check_file, compile_link), main.kl and the tools.
-use ast.{Ast, Ident, Module, Use};
+use ast.{Ast, Ident, Module, Part, Use};
 use diag.{Diag, Diags, Source, Span};
 use jlib.{Want};
 use lexer.{Token};
@@ -54,8 +66,10 @@ pub struct ModUse {
     span: Span,
 }
 
-/// One module: a file of the program (modules.rs's `ModInfo`; `imports`,
-/// which `merge` fills, is left out).
+/// One module: a file of the program and its parts' (modules.rs's `ModInfo`; `imports`,
+/// which `merge` fills, is left out). `path` and `disk` are the module's own file's; `base` is
+/// where the module's run of the position space starts (its own file's base, or 0 for module 0
+/// when the program's file is one of its parts).
 pub struct ModInfo {
     name: String,
     path: String,
@@ -65,6 +79,39 @@ pub struct ModInfo {
     base: i64,
     uses: [dyn]ModUse,
     via: Option<Span>,
+    /// Its parts, in the order its file lists them (P8b); none for most modules.
+    parts: [dyn]PartInfo,
+}
+
+/// A part of a module (P8b): its name, its file (as `path` names a module's file), the file's
+/// positions (`base` to `hi`, its text's end), and the `part NAME;` in the module's file that
+/// lists it.
+pub struct PartInfo {
+    name: String,
+    path: String,
+    base: i64,
+    hi: i64,
+    span: Span,
+}
+
+/// The part of module `m` whose file holds position `pos`, if one does (lsp_base.kl `file_uri`).
+pub fn part_at(m: *const ModInfo, pos: i64) -> Option<i64> {
+    for i in 0..m.parts.len {
+        if m.parts[i].base <= pos && pos <= m.parts[i].hi {
+            return Some(i);
+        }
+    }
+    None
+}
+
+impl ModInfo {
+    /// The path of the module's file that holds position `pos`: a part's (P8b), else its own.
+    pub fn file_path(self, pos: i64) -> String {
+        match part_at(self, pos) {
+            Some(i) => self.parts[i].path.clone(),
+            None => self.path.clone(),
+        }
+    }
 }
 
 /// A loaded module's identity: `D:` and its canonical path, or `L:` and a
@@ -194,6 +241,29 @@ fn listed(words: []const str, s: str) -> bool {
         }
     }
     false
+}
+
+/// The `part of NAME;` of a file's parse, if it has one (P8b).
+fn part_of(m: *const Module) -> Option<Part> {
+    for p in m.parts.iter() {
+        if p.of {
+            return Some(*p);
+        }
+    }
+    None
+}
+
+/// A module with nothing in it.
+fn empty_module() -> Module {
+    Module { items: [], uses: [], broken: [], impls: [], move_names: [], lt_cuts: [], attributed: [], parts: [] }
+}
+
+/// The directory of the file `path` ("" if it has none).
+fn dir_name(path: str) -> String {
+    match paths.parent(path) {
+        Some(p) => format(p),
+        None => format(""),
+    }
 }
 
 /// A file's identity.
@@ -339,16 +409,29 @@ impl Loader {
     }
 
     fn load(var self) {
-        let root_path = format(self.src.files[0].path);
+        var root_path = format(self.src.files[0].path);
+        let given_path = root_path.clone();
         let tokens = self.lex_file(0);
         self.named = jlib.tokens_names(tokens[..], &self.sy);
-        let root = self.parse(tokens);
+        var root = self.parse(tokens);
+        // P8b: a part given as the program's file stands for its module, whose file is then
+        // module 0's, with the given file (file 0) one of its parts.
+        var given: Option<Module> = None;
+        if let Some(po) = part_of(&root) {
+            if let Some(o) = self.owner_of(given_path[..], po) {
+                given = Some(root);
+                root = o;
+                root_path = paths.join(dir_name(given_path[..])[..], format(self.sy.text(po.name.name), ".kl")[..]);
+            }
+        }
         let rstem = stem(root_path[..]);
         var own_library = false;
-        if let Some(lt) = self.env.library(rstem[..]) {
-            own_library = lt == self.src.files[0].text;
+        if given.is_none() {
+            if let Some(lt) = self.env.library(rstem[..]) {
+                own_library = lt == self.src.files[0].text;
+            }
         }
-        self.infos.push(ModInfo { name: format(rstem), path: format(root_path), disk: Some(format(root_path)), builtin: false, own_library: own_library, base: 0, uses: [], via: None });
+        self.infos.push(ModInfo { name: format(rstem), path: format(root_path), disk: Some(format(root_path)), builtin: false, own_library: own_library, base: 0, uses: [], via: None, parts: [] });
         self.parsed.push(root);
         self.ids.push(IdEntry { key: identity(root_path[..]), id: 0 });
         // `klc test lib/cmp.kl` in klc's checkout: the file is klc's `cmp`
@@ -356,6 +439,7 @@ impl Loader {
         if own_library && internal_lib(rstem[..]) {
             self.ids.push(IdEntry { key: format("L:$", rstem), id: 0 });
         }
+        self.load_parts(0, given, given_path[..]);
         self.visit(0);
         // The context's modules: loaded, not used (their problems are the
         // program's).
@@ -564,9 +648,11 @@ impl Loader {
                 self.blanked.push(Blanked { id: id, file: fi, text: whole, kept: want });
             }
             let via = self.via(from, u.span);
-            self.infos.push(ModInfo { name: iname, path: path, disk: None, builtin: true, own_library: false, base: base, uses: [], via: via });
+            self.infos.push(ModInfo { name: iname, path: path, disk: None, builtin: true, own_library: false, base: base, uses: [], via: via, parts: [] });
             self.parsed.push(parsed);
             self.ids.push(IdEntry { key: key, id: id });
+            // (No `load_parts` here, P8b: klc's embedded libraries list no parts. A built-in
+            // library's `part` line is refused only on the path below.)
             self.visit(id);
             return Some(id);
         }
@@ -681,6 +767,8 @@ impl Loader {
             }
             return Some(id);
         }
+        // (Before the lexer's problems too: a part's are its module's to report, below.)
+        let before = self.diags.list.len;
         let base = self.src.add(format(path), text);
         let fi = self.src.files.len - 1;
         let tokens = self.lex_file(fi);
@@ -692,18 +780,209 @@ impl Loader {
             self.named.e = self.named.e || w.e;
             self.named.v = self.named.v || w.v;
         }
-        let parsed = self.parse(tokens);
+        var parsed = self.parse(tokens);
         let id = self.infos.len;
         let via = self.via(from, u.span);
         var disk: Option<String> = None;
         if !builtin {
             disk = Some(format(path));
         }
-        self.infos.push(ModInfo { name: name, path: path, disk: disk, builtin: builtin, own_library: false, base: base, uses: [], via: via });
+        // P8b: a part isn't a module. Its file keeps its place (and a module entry, so that a
+        // position in it has one), with nothing in it; its own problems are its module's to
+        // report. Each `use` of it says so.
+        var refused = false;
+        if let Some(po) = part_of(&parsed) {
+            self.diags.list.truncate(before);
+            let owner = format(self.sy.text(po.name.name));
+            self.diags.push(
+                Diag.error(u.name.span, format("`", name, "` is a part of module `", owner, "`, not a module: it can't be used on its own"))
+                .note(Some(po.span), format("`", path, "` starts with `part of ", owner, ";`"))
+                .help(format("write `use ", owner, ";`: a part's items are its module's")),
+            );
+            parsed = empty_module();
+            refused = true;
+        }
+        self.infos.push(ModInfo { name: name, path: path, disk: disk, builtin: builtin, own_library: false, base: base, uses: [], via: via, parts: [] });
         self.parsed.push(parsed);
+        if refused {
+            return None;
+        }
         self.ids.push(IdEntry { key: key, id: id });
+        self.load_parts(id, None, "");
         self.visit(id);
         Some(id)
+    }
+
+    /// Module `id`'s parts (P8b), in the order its file lists them: each read from beside the
+    /// module's file, checked, and its items joined to the module's parse, right after the
+    /// module's own file (the run of positions, the module's doc). `given`: the program's file
+    /// (file 0, `given_path`) when it is one of module 0's parts, parsed already.
+    fn load_parts(var self, id: i64, given: Option<Module>, given_path: str) {
+        var given = given;
+        let decls = take(&self.parsed[id].parts);
+        let mname = self.infos[id].name.clone();
+        let dir = self.dir_of(id);
+        for i in 0..decls.len {
+            let d = decls[i];
+            if d.of {
+                // (Its own `part of`: the program's file whose module couldn't be loaded, already
+                // reported.)
+                continue;
+            }
+            let pname = format(self.sy.text(d.name.name));
+            var twice = false;
+            for j in 0..i {
+                if !decls[j].of && decls[j].name.name == d.name.name && !twice {
+                    twice = true;
+                    self.diags.push(Diag.error(d.name.span, format("`part ", pname, ";` is listed twice")).note(Some(decls[j].span), format("the first is here")));
+                }
+            }
+            if twice {
+                continue;
+            }
+            if self.infos[id].builtin {
+                self.diags.push(Diag.error(d.span, format("a built-in library has no parts")));
+                continue;
+            }
+            let path = paths.join(dir[..], format(pname, ".kl")[..]);
+            var pm = empty_module();
+            var base = 0;
+            var hi = self.src.files[0].text.len;
+            if given.is_some() && identity(path[..]) == identity(given_path) {
+                if let Some(g) = take(&given) {
+                    pm = g;
+                }
+            } else {
+                var text: String = [];
+                match self.env.read_disk(path[..]) {
+                    Read.Text(t) => text = t,
+                    Read.Failed(why) => {
+                        self.diags.push(Diag.error(d.name.span, format("can't read `", path, "`: ", why)).note(None, format("`part ", pname, ";` names the file `", path, "`")));
+                        continue;
+                    }
+                    Read.Missing => {
+                        self.diags.push(
+                            Diag.error(d.name.span, format("no file `", path, "` for `part ", pname, ";`"))
+                            .note(None, format("a module's parts are files beside its own, each starting with `part of ", mname, ";`")),
+                        );
+                        continue;
+                    }
+                }
+                hi = text.len;
+                base = self.src.add(format(path), text);
+                hi += base;
+                let fi = self.src.files.len - 1;
+                let tokens = self.lex_file(fi);
+                let w = jlib.tokens_names(tokens[..], &self.sy);
+                self.named.j = self.named.j || w.j;
+                self.named.e = self.named.e || w.e;
+                self.named.v = self.named.v || w.v;
+                pm = self.parse(tokens);
+            }
+            // Its `part of`: first, and naming this module.
+            let Some(po) = part_of(&pm) else {
+                self.diags.push(
+                    Diag.error(d.name.span, format("`", path, "` isn't a part of module `", mname, "`: it doesn't start with `part of ", mname, ";`"))
+                    .help(format("start `", path, "` with `part of ", mname, ";`, or make it a module of its own (`use ", pname, ";`)")),
+                );
+                continue;
+            };
+            let oname = format(self.sy.text(po.name.name));
+            if oname != mname {
+                self.diags.push(
+                    Diag.error(po.span, format("this file is a part of module `", oname, "`, but module `", mname, "` lists it"))
+                    .note(Some(d.span), format("listed here")),
+                );
+                continue;
+            }
+            for q in pm.parts.iter() {
+                if !q.of {
+                    self.diags.push(Diag.error(q.span, format("a part can't have parts of its own")).help(format("list `part ", self.sy.text(q.name.name), ";` in module `", mname, "`'s file, with its other parts")));
+                }
+            }
+            for u in pm.uses.iter() {
+                let un = format(self.sy.text(u.name.name));
+                self.diags.push(
+                    Diag.error(u.span, format("a part can't `use` a module: it shares module `", mname, "`'s `use`s"))
+                    .help(format("write `use ", un, ";` in module `", mname, "`'s file")),
+                );
+            }
+            var m = take(&self.parsed[id]);
+            for it in pm.items.iter() {
+                m.items.push(*it);
+            }
+            m.broken.extend_from_slice(pm.broken[..]);
+            m.impls.extend_from_slice(pm.impls[..]);
+            m.move_names.extend_from_slice(pm.move_names[..]);
+            m.lt_cuts.extend_from_slice(pm.lt_cuts[..]);
+            m.attributed.extend_from_slice(pm.attributed[..]);
+            self.parsed[id] = m;
+            self.infos[id].parts.push(PartInfo { name: pname, path: path, base: base, hi: hi, span: d.span });
+        }
+    }
+
+    /// The module of the program's file `path`, a part (`part of NAME;`, `po`), P8b: NAME.kl
+    /// beside it, read and parsed (its file after file 0), if it lists the file as a part; else
+    /// None, reported, and the file is loaded as a module.
+    fn owner_of(var self, path: str, po: Part) -> Option<Module> {
+        let oname = format(self.sy.text(po.name.name));
+        let op = paths.join(dir_name(path)[..], format(oname, ".kl")[..]);
+        let me = stem(path);
+        if identity(op[..]) == identity(path) {
+            self.diags.push(Diag.error(po.name.span, format("`part of ", oname, ";` names this file's own module")).note(None, format("a part's file starts by naming the module whose file lists it")));
+            return None;
+        }
+        var text: String = [];
+        match self.env.read_disk(op[..]) {
+            Read.Text(t) => text = t,
+            Read.Failed(why) => {
+                self.diags.push(Diag.error(po.name.span, format("can't read `", op, "`: ", why)).note(None, format("`part of ", oname, ";` names module `", oname, "`, the file `", op, "`")));
+                return None;
+            }
+            Read.Missing => {
+                self.diags.push(
+                    Diag.error(po.name.span, format("no file `", op, "` for `part of ", oname, ";`"))
+                    .note(None, format("a part's module is the file beside it that lists it: `part ", me, ";` in `", op, "`")),
+                );
+                return None;
+            }
+        }
+        let before = self.diags.list.len;
+        self.src.add(format(op), text);
+        let fi = self.src.files.len - 1;
+        let tokens = self.lex_file(fi);
+        let w = jlib.tokens_names(tokens[..], &self.sy);
+        let o = self.parse(tokens);
+        var listed = false;
+        for q in o.parts.iter() {
+            if !q.of && self.sy.text(q.name.name) == me[..] {
+                listed = true;
+            }
+        }
+        if !listed || part_of(&o).is_some() {
+            // (Its text keeps its place, its problems unreported: it isn't loaded.)
+            self.diags.list.truncate(before);
+            if let Some(oo) = part_of(&o) {
+                // (Its file is itself a part: a part's module is a module.)
+                let z = format(self.sy.text(oo.name.name));
+                let zp = paths.join(dir_name(path)[..], format(z, ".kl")[..]);
+                self.diags.push(
+                    Diag.error(po.name.span, format("`", op, "` is a part of module `", z, "`, not a module: it can't have parts"))
+                    .note(Some(oo.span), format("`", op, "` starts with `part of ", z, ";`"))
+                    .help(format("start this file with `part of ", z, ";`, and list `part ", me, ";` in `", zp, "`")),
+                );
+                return None;
+            }
+            self.diags.push(
+                Diag.error(po.name.span, format("module `", oname, "` doesn't list this file as a part"))
+                .help(format("write `part ", me, ";` in `", op, "`")),
+            );
+            return None;
+        }
+        self.named.j = self.named.j || w.j;
+        self.named.e = self.named.e || w.e;
+        self.named.v = self.named.v || w.v;
+        Some(o)
     }
 
     /// The `use` in the program's file through which a module reached from

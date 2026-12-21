@@ -846,6 +846,33 @@ out| ok    quick (spins.kl:13)
 out| 1 passed, 1 failed
 dir unchanged
 
+== test --doc tests/doc/parts/main.kl
+status 1
+out| ok    m (m.kl:3)
+out| FAIL  m.g (mp.kl:5) (panic at doctest_1.kl:2:13: assertion failed: m.g() == 2)
+out|       panic at doctest_1.kl:2:13: assertion failed: m.g() == 2
+out|       --- the example as compiled
+out|         1 use m;
+out|         2 fn main() { assert(m.g() == 2); }
+out| FAIL  z (z.kl:3) (panic at doctest_2.kl:2:13: assertion failed: z.z() == 3)
+out|       panic at doctest_2.kl:2:13: assertion failed: z.z() == 3
+out|       --- the example as compiled
+out|         1 use z;
+out|         2 fn main() { assert(z.z() == 3); }
+out| 1 passed, 2 failed
+dir unchanged
+
+== test --doc tests/doc/parts/mp.kl
+status 1
+out| ok    m (m.kl:3)
+out| FAIL  m.g (mp.kl:5) (panic at doctest_1.kl:2:13: assertion failed: m.g() == 2)
+out|       panic at doctest_1.kl:2:13: assertion failed: m.g() == 2
+out|       --- the example as compiled
+out|         1 use m;
+out|         2 fn main() { assert(m.g() == 2); }
+out| 1 passed, 1 failed
+dir unchanged
+
 == test --doc tests/doc/sample/main.kl
 status 0
 out| ok    total (main.kl:14)

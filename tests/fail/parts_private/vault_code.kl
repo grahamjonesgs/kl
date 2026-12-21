@@ -1,0 +1,10 @@
+part of vault;
+
+/// Private to module `vault`, which reaches it from its own file.
+fn code() -> i64 {
+    42
+}
+
+pub fn open() -> bool {
+    false
+}

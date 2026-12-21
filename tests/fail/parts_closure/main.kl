@@ -1,0 +1,9 @@
+// A closure's type is named by the file and line that hold it (P8b): here a part's, `a.kl`.
+use m;
+
+fn main() {
+    print(m.f(), "\n");
+}
+
+// error: a.kl:6:19: error: mismatched types: expected bool, found {closure@a.kl:5:13}
+// error: 1 error found

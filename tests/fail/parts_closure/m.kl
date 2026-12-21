@@ -1,0 +1,6 @@
+// Module `m`, whose part `a` holds a closure.
+part a;
+
+pub fn f() -> i64 {
+    g()
+}

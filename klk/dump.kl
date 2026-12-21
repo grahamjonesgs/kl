@@ -17,6 +17,7 @@ use ast.{Ast, AttrArg, BinOp, BoundRef, ExprKind, FnAbi, ForIter, Ident, Item, L
 use diag.{Diags, Source, Span};
 use lexer.{Tok, Token};
 use modules.{Loaded, ModInfo};
+use modules;
 use merge.{Merged};
 use merge;
 use symtab.{Syms};
@@ -233,6 +234,14 @@ fn tree_rest(o: *String, c: Ctx, m: *const Module) {
         append(o, "broken ");
         dstr(o, *b);
         append(o, "\n");
+    }
+    // (P8b: a file's `part` declarations; modules.kl empties the list as it loads the parts.)
+    for p in m.parts.iter() {
+        append(o, "part Part { name: ");
+        ident(o, c, p.name);
+        append(o, ", of: ", p.of, ", span: ");
+        dspan(o, p.span);
+        append(o, " }\n");
     }
     for h in m.impls.iter() {
         append(o, "impl ImplHeader { ty: ");
@@ -1467,7 +1476,9 @@ pub fn loaded(o: *String, c: Ctx, l: *const Loaded, src: *const Source, digest: 
         append(o, "\n");
         var found = false;
         for f in src.files.iter() {
-            if !found && f.base == info.base && f.path == info.path {
+            // (Its own file, from its base on but not a part's: module 0's base is the given file
+            // when that is a part, P8b.)
+            if !found && f.base >= info.base && f.path == info.path && modules.part_at(info, f.base).is_none() {
                 found = true;
                 append(o, "text ");
                 hex16(o, fnv(f.text[..]));
@@ -1530,6 +1541,24 @@ fn mod_info(o: *String, m: *const ModInfo) {
     }
     append(o, "], imports: {}, via: ");
     opt_span(o, m.via);
+    // (P8b: the parts, only when there are some, so a dump without parts is as before.)
+    if m.parts.len > 0 {
+        append(o, ", parts: [");
+        for i in 0..m.parts.len {
+            if i > 0 {
+                append(o, ", ");
+            }
+            let p = &m.parts[i];
+            append(o, "(");
+            dstr(o, p.name[..]);
+            append(o, ", ");
+            dstr(o, p.path[..]);
+            append(o, ", ", p.base, ", ", p.hi, ", ");
+            dspan(o, p.span);
+            append(o, ")");
+        }
+        append(o, "]");
+    }
     append(o, " }");
 }
 

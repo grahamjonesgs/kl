@@ -1,0 +1,28 @@
+klc-lsp-log 1
+> 75
+{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"capabilities":{}}}
+> 52
+{"jsonrpc":"2.0","method":"initialized","params":{}}
+p
+> 836
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file://$REPO/tests/run/parts_shapes/shapes_show.kl","languageId":"kl","version":1,"text":"part of shapes;\n\n/// Something with a name.\npub trait Named {\n    fn name(self) -> str;\n}\n\nimpl Named for Kind {\n    fn name(self) -> str {\n        name_of(*self)\n    }\n}\n\nfn name_of(k: Kind) -> str {\n    match k {\n        Kind.Tall => \"tall\",\n        Kind.Wide => \"wide\",\n        Kind.Square => \"square\",\n    }\n}\n\n/// The first of `xs` with the largest key.\npub fn largest<T: Copy>(xs: []const T, key: fn(T) -> i64) -> Option<T> {\n    var best: Option<T> = None;\n    var at = 0;\n    for x in xs {\n        if best.is_none() || key(x) > at {\n            best = Some(x);\n            at = key(x);\n        }\n    }\n    best\n}\n"}}}
+p
+> 178
+{"jsonrpc":"2.0","id":2,"method":"textDocument/hover","params":{"textDocument":{"uri":"file://$REPO/tests/run/parts_shapes/shapes_show.kl"},"position":{"line":7,"character":15}}}
+> 183
+{"jsonrpc":"2.0","id":3,"method":"textDocument/definition","params":{"textDocument":{"uri":"file://$REPO/tests/run/parts_shapes/shapes_show.kl"},"position":{"line":15,"character":8}}}
+> 221
+{"jsonrpc":"2.0","id":4,"method":"textDocument/references","params":{"textDocument":{"uri":"file://$REPO/tests/run/parts_shapes/shapes_show.kl"},"position":{"line":13,"character":3},"context":{"includeDeclaration":true}}}
+> 150
+{"jsonrpc":"2.0","id":5,"method":"textDocument/documentSymbol","params":{"textDocument":{"uri":"file://$REPO/tests/run/parts_shapes/shapes_show.kl"}}}
+> 183
+{"jsonrpc":"2.0","id":6,"method":"textDocument/completion","params":{"textDocument":{"uri":"file://$REPO/tests/run/parts_shapes/shapes_show.kl"},"position":{"line":9,"character":12}}}
+> 832
+{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file://$REPO/tests/run/parts_shapes/shapes_show.kl","version":2},"contentChanges":[{"text":"part of shapes;\n\n/// Something with a name.\npub trait Named {\n    fn name(self) -> str;\n}\n\nimpl Named for Kind {\n    fn name(self) -> str {\n        name_of(*self)\n    }\n}\n\nfn name_of(k: Kind) -> str {\n    match k {\n        Kind.Tall => \"tall\",\n        Kind.Wide => \"wide\",\n        Kind.Square => 3,\n    }\n}\n\n/// The first of `xs` with the largest key.\npub fn largest<T: Copy>(xs: []const T, key: fn(T) -> i64) -> Option<T> {\n    var best: Option<T> = None;\n    var at = 0;\n    for x in xs {\n        if best.is_none() || key(x) > at {\n            best = Some(x);\n            at = key(x);\n        }\n    }\n    best\n}\n"}]}}
+p
+> 973
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file://$REPO/tests/run/parts_shapes/shapes.kl","languageId":"kl","version":1,"text":"//! Shapes, in three files: this one, the module's own, lists its parts, which share its names,\n//! its `use`s and its types' methods (P8b).\nuse fmt;\n\npart shapes_area;\npart shapes_show;\n\n/// A rectangle, `w` by `h`.\npub struct Rect {\n    w: i64,\n    h: i64,\n}\n\npub enum Kind {\n    Tall,\n    Wide,\n    Square,\n}\n\nimpl Rect {\n    pub fn new(w: i64, h: i64) -> Rect {\n        Rect { w: w, h: h }\n    }\n}\n\n/// How many times a shape was scaled, across the parts.\nvar scaled: i64 = 0;\n\n/// The area of `r`, and a part's private helper.\npub fn describe(r: *const Rect) -> String {\n    var s = format(name_of(kind(r)), \" \", r.area(), \" \");\n    fmt.hex(&s, r.area() as u64, 4);\n    s\n}\n\nfn grow(r: *Rect, by: i64) {\n    r.w *= by;\n    r.h *= by;\n    scaled += 1;\n}\n"}}}
+p
+> 137
+{"jsonrpc":"2.0","method":"textDocument/didClose","params":{"textDocument":{"uri":"file://$REPO/tests/run/parts_shapes/shapes_show.kl"}}}
+p

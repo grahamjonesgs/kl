@@ -18166,3 +18166,239 @@ Five small errors, about 7%, all fixed (comments only):
 Checks: `refactor_check.py --comments-only --no-gates --base 1b3e831a --klc
 ~/Documents/src/kl-int8/build/klc` PASS; `klc fmt --check` clean on the 4 files edited.
 
+
+## 110. P8b: module parts (2026-12-21)
+
+Branch `p8b` from int9 1cda8576 (main b7fd48c8 with p1b and p1c). Graham's decision 5 (a): a
+module may be several files, owner-declared as in Dart (the post-h2 design's §3.2, P8b's row and
+N5; the design review's M3 and M4). klk's own source doesn't use parts: seed 1 can't parse them.
+RS reseeds from a klk that has this step, then P8c splits check.kl.
+
+### 110.1 The language, as built
+
+```kl
+// check.kl, the module's own file
+use names;
+part check_exprs;
+part check_calls;
+```
+
+```kl
+// check_exprs.kl
+part of check;
+```
+
+- **The owner lists its parts**, `part NAME;`, at item level, anywhere in its file and in the
+  order wanted. Each is the file `NAME.kl` beside the module's file, which must start (before
+  any item, `use` or `part`; comments may come first) with `part of MODULE;`.
+- **A part is its module.** Its items join the module's parse (after the module's own items, in
+  the listing's order): one namespace, the module's keys (`check.f`), its private items, its
+  `use`s, its visibility to other modules, and its types' methods (a part may write `impl T` for
+  the module's `T`, which no other module can). Other modules see one module. `fn main`,
+  `interrupt` and `every` may be in a part of the program's module.
+- **The loader reads only the paths named** (modules.kl `load_parts`): a module's parts right
+  after its own file, through the same reader (`READ_HOOK` in the server, `no_disk`), before the
+  modules it uses. There is no directory scan, the order is the listing's, and R2's `reads`
+  record each part's path like a module's.
+- **`part` and `of` are words only there** (the parser's `at_part`: at item level, the whole
+  shape `part NAME;` or `part of NAME;`; anything else starting with `part` is parsed as before
+  and gets the same error). They are not in symtab.kl's `WORDS`, so no symbol id moves. Every text
+  that parsed before parses the same, and a broken one gets the same diagnostics: a first version
+  took `part` before any name as a declaration, and frozen.py's fmtmut caught a mutant
+  (`... { x } part of a temporary view instance`, a comment joined to code) whose error moved.
+  `sync_item` stops at a whole `part` line too.
+- **What a part can't do**, each an error: have a `use` ("a part can't `use` a module: it shares
+  module `m`'s `use`s", help: write it in the module's file), have parts ("a part can't have parts
+  of its own"), write `part of` anywhere but first (a parse error, so `klc fmt` leaves such a file
+  alone). A listing can't name a file twice ("`part a;` is listed twice"), a missing file ("no
+  file `x.kl` for `part x;`"), a file that doesn't start `part of THIS;` ("isn't a part of module
+  `m`" with a help, or "this file is a part of module `zz`, but module `m` lists it"). A built-in
+  library has no parts.
+- **A part can't be `use`d**: "`a` is a part of module `m`, not a module: it can't be used on its
+  own", noting its `part of` line, help "write `use m;`". Its file keeps a place in the position
+  space and a module entry with no items (so that a position in it has a module), the problems of
+  its own text are dropped (its module reports them), and each `use` of it says so.
+- **A part given as the program's file stands for its module** (modules.kl `owner_of`): `klc
+  check|build|run|test part.kl`, `klc doc part.kl`, and the language server's analysis of an open
+  part all read `MODULE.kl` beside it and load it as module 0, with the given file (file 0) one of
+  its parts. The module must list the file ("module `own` doesn't list this file as a part", help
+  "write `part main;` in `own.kl`"), else the file is checked as a module after the error. A part
+  can't name its own file as its module.
+
+### 110.2 Choices (mine, for review)
+
+- **Contiguous files** are the step's main choice: a module's parts are read right after its file,
+  so its files are one run of the position space (`ModInfo.base` to the next module's base). Every
+  "module at a position" lookup (merge.kl `Modules.at`, lsp_base.kl `mod_at`, hir.kl
+  `drop_is_prelude`, pipeline.kl's `mods.at(f.base)`) works unchanged, as do item keys, `via`
+  spans, merge's qualified names and the handlers' rules. Nothing that asks "which module" changed;
+  only what asks "which file" did (below).
+- **`ModInfo`** keeps one `path`/`disk` (the module's own file) and gains `parts: [dyn]PartInfo`
+  (name, path, the file's positions `base`..`hi`, the `part` line's span). `base` stays the start
+  of the module's run: 0 for module 0 also when the program's file is a part (it then precedes
+  the module's own file). `modules.part_at(info, pos)` and `ModInfo.file_path(pos)` give the file
+  of a position. `ast.Module` gains `parts: [dyn]Part` (the file's declarations; emptied as the
+  parts load), `ast.Part` {name, of, span}.
+- **Items of the parts follow the module's own**, in the listing's order (not spliced at the
+  `part` line): the order the checker and mono meet them. P8c's moved blocks therefore change
+  klk's function order, as the design says (its normalising diff).
+- **The program's file as a part** stands for its module everywhere, not only in the editor: it is
+  one rule, and an editor task building the current file works from a part. (A part never builds
+  alone.)
+- **Diagnostics**: spans in a part render with the part's path (diag.kl's `Source` was already
+  per file). Two messages named the module's file where the declaration's file is meant, and now
+  name the part's: "add `pub` in FILE" (merge.kl `check_ref`, check.kl `method_visible`). The
+  closure names `{closure@FILE:L:C}` take the file holding the closure (check.kl
+  `closure_shown`), so a closure in a part has its own file's name with its own line.
+- **The language server** (lsp_base.kl, lsp_rename.kl, lsp_fix.kl; super.kl and lsp_server.kl
+  unchanged):
+  - `file_uri` gives a part's own URI (its open document's, else its path's), so locations,
+    definitions, references, rename edits and diagnostics land in the right file;
+  - `module_index` finds a part's path as its module (0 for a part of the program's module), so an
+    open part is "a module of an open program" (R3): its problems are those its program's analysis
+    shows; `checked_text` accepts a part's text for the fallback;
+  - a problem in a part that isn't open is shown at its `part NAME;` line when that line is in the
+    document (else, as before, at the module's `use`, or 0:0);
+  - `own_file(a, m)`: the file of module `m`'s own text. The "add `use m;`" quick fix inserts into
+    the module's own file, never into a part (a part can't have one);
+  - rename: `file_path` now takes a file index and resolves a part's path (it took a module index
+    and read `mods[k].disk`, the same thing without parts); `edits_of`, `fix_checks`, `decl_path`
+    and `same_def` give it the file of the span; `programs_using` is given the module's own file
+    (`own_file`), so the programs that load the module are found from any of its files;
+    `file_builtin` replaces two `mods[k].builtin` reads of a file index; the `part NAME;` lines
+    count as syntax for the safety net;
+  - the outline of a part is its own items (it was already "the items in file 0").
+- **Doc**: a module's page documents all its items; a module with parts gets a source page per file
+  (`shapes.kl.html`, `shapes.shapes_area.kl.html`), and each item's source link and title name its
+  own file and line. Inside doc.kl a module's text is its files in order (`Page.text`, `Page.files`)
+  and an item's line counts in it (`line_of` adds a part's offset, `PART_LINES`); `doc.place(page,
+  line)` gives the file and its line back (dochtml.kl `src_href`, `src_link`, `src_page`;
+  doctest.kl's `FILE:LINE` of an example). A module without parts is exactly as before
+  (`Page.files` empty).
+- **fmt** is per file and needed nothing; **lint** keys by file and needed nothing; **debug info**
+  takes each function's file from its span (a part's DIFile, checked); the hidden dumps print a
+  module's `parts` and a file's `part` lines only when there are some.
+- **The guide**: chapter 13's new last section, "A module in several files: parts" (a module and
+  its part, a program using it, and the error for `use` of a part, all tested), and chapter 21's
+  Modules lines. The section is last so that no tested example's key moves; there, expect.py's
+  guide scanners (`guide_blocks`, `guide_fences`) opened a fence on the chapter's
+  "```` ```kl,no_run ````" line, which hid the section's first fence. They now follow CommonMark
+  (a backtick fence's info has no backtick), as klk's markdown.kl does; their extraction of the
+  guide before this step is the same with both. Chapter 21's two added syntax lines and rules move
+  two examples' keys (L1293 to L1300, L1534 to L1541): the same records but for the file name in
+  the IR and messages (checked), the old keys removed by name.
+- **Not done**: go to definition on a `part` line; `use` completion still offers a part's file
+  (OPEN_ITEMS). The editors' grammars (VS Code, vim) colour `part NAME;` and `part of NAME;` at a
+  line's start.
+
+### 110.3 What RS and P8c must know
+
+- **RS**: seed 2 from a klk with this step. Nothing in klk/*.kl may use `part` before the new seed
+  is in (bootstrap/build.sh's c1 is built by the seed). klk's IR is unchanged by this step (below),
+  so the new seed is this step's klk at both targets.
+- **P8c**: `part check_exprs;` etc. in check.kl, `part of check;` atop each new file; the `use`
+  lines all stay in check.kl (a part has none). The parts' items come after check.kl's own, in the
+  listing's order. Two things in the tools assume a file is a module:
+  - **sh6.py `site_problems`** wants each key `KIND/F:FUNCTION#K` with F the file's stem: moved
+    blocks keep `check:FN` keys while their file is `check_exprs.kl`. Teach it that a part's file
+    (its `part of check;`) stands for its module, so the keys (and `dump-ide`'s records) don't
+    change; `klk_places` scans every klk/*.kl and needs nothing.
+  - **Closures** in moved code are named from their new file and line (`{closure@check_exprs.kl:..}`),
+    which shows in instance names and so in klk's IR: the normalising diff must mask file:line
+    there too (the design already plans to mask file:line).
+  - `fixedpoint.sh`, libpin.py (`LIBRARY_NAMES`) and `sources_digest.py` read klk/*.kl or named
+    files; a new klk/check_*.kl is picked up by the digest's glob (to be checked when P8c runs).
+
+### 110.4 Tests and gates
+
+Tests: tests/run/parts_shapes (methods, a trait and a generic in parts, private items across
+files, the module's `use fmt` used in a part), parts_program (the program's module in three
+files), parts_given (the program's file is a part, holding `fn main`); tests/fail/parts_errors
+(eight errors: `use` of a part, listed twice, missing, not a part, `use` in a part, `part of` not
+first, another module's part, nested parts), parts_not_listed, parts_private (the `pub` help names
+the part's file; a function defined in the module and a part). Sessions tests/lsp/sessions/parts_*
+(across_files: hover, definition, references, rename of a function, a method and a type across
+program, module and part, a part's outline and diagnostics; part_alone: a part open alone stands
+for its module, completion with the module's private items; closed_parts: a closed part's problems
+at its `part` line, the `use os;` fix into the module's file; quick_fix_use: the same from an open
+part). The guide's two examples.
+
+Gates (build/klc from bootstrap/build.sh at the final sources):
+- bootstrap/build.sh: the fixed point holds at both targets; klk's IR (`main.kl` at both
+  targets, `tools.kl`) byte-identical to int8's klc's.
+- expect.py, default families over parts_, 13-modules, 21-reference, tests/fail/, tests/fmt/
+  (5,419 jobs) and doc, doctest, test in full (6,142 jobs); lint, lintrun, lintfix over parts_,
+  the two chapters and tests/lint/ (144): 0 differences after storing.
+- lspgold.py sessions in full (228) and every family over parts_ (31): 0 differences after storing.
+- frozen.py fmtmut, genboard, mdmut (4,941): 0 differences after storing (the mutant above).
+- `sh6.py sites` rewritten: only line numbers moved. `klc fmt --check klk/*.kl` clean.
+- Stored by name, each read: 102 + 12 expect records (92 + 10 new, 12 stale keys removed: chapter
+  21's moved examples), 25 lsp, 23 frozen fmtmut; the two lsp records of parts_not_listed again
+  after the parser's whole-shape rule (a generated edit leaves `part of own` without `;`).
+Not run (the supervisor's batch): the full expect build/run families, the probes and ownmut,
+unitgold, gates.sh, the board.
+
+### 110.5 Review fix-ups (2026-12-21)
+
+The ordinary review (~/.cache/kl-p8b-review/review.md, probes beside it) found two MAJOR, two
+MINOR and eight NITs. Fixed:
+- **M1** (`klc doc`, `klc test --doc`: a module after one with parts read another file's text):
+  doc.kl `build` took a module without parts as `b.src.files[m]`, the module index used as a
+  file index. It now takes the file at the module's base (`src.file_at(mods.list[m].base)`, the
+  file's base checked), as `module_text` does. No other `files[` is indexed by a module (each is
+  a `file_at`, a `loc.file` or file 0). The pages of parts_shapes (`fmt.kl.html` showed
+  `shapes_area.kl`), parts_program (`tally.kl.html`) and parts_given (`helper.kl.html`) are now
+  their own files' (read), and their doc records stored again (8). New tests in tests/doc/parts:
+  module `m` (with part `mp`) then module `z`, whose `//!` example fails. expect.py's new
+  `doc tests/doc/parts/main.kl (read)` record reads the site (`doc_read`: each page's title, a
+  source page's line 1, the search index's entries but the built-ins'), so a wrong page shows as
+  text; doctest's `test --doc tests/doc/parts/main.kl` gives `FAIL z (z.kl:3)` and status 1 (before:
+  `z.z (z.kl:5)` running mp.kl's example), and `... mp.kl` (the part given) `FAIL m.g (mp.kl:5)`.
+- **M2** (the suite's guide extractor without the CommonMark fence rule): tests/guide/mod.rs
+  `blocks`, tests/suite.rs `fmt_repository` and tests/fmtunit.rs `fences` now refuse a backtick
+  fence whose info has a backtick, as expect.py and markdown.kl do. Checked with copies of the old
+  and new scanners over docs/guide/*.md: at 1cda8576 the same blocks (890), but for the suite's
+  bogus unterminated fence at 13-modules.md:623 (first word "`", so never formatted); at p8b they
+  differ only by the recovered `kl module=shapes` fence (13-modules.md:643). `cargo test --test
+  suite -- 13-modules` 63 passed (was 57 and 6 FAILs); `-- guide` 1,753 passed, `-- "klc fmt"` 3,
+  `-- "fmt unit"` 45.
+- **m1** (a part also `use`d: its lexer errors twice): modules.kl `find` takes `before` ahead of
+  `lex_file`, so the refused part's lexer problems are dropped too. tests/fail/parts_lexed_once.
+- **m2** (claims checked only by hand), stored now: `test --doc` FILE:LINE in a part (above);
+  `test fn` in a part, tests/klctest/parts (`m.doubles_two`, and `FAIL m.fails_in_the_part
+  (mt.kl:8:5: ...)`, plain, --checked, --leak-check); a closure named from a part,
+  tests/fail/parts_closure (`{closure@a.kl:5:13}`); `lint --fix` across files, tests/run/parts_lint
+  (the lintrun record: `m.kl: fixed 1 (let_and_return 1)`, `a.kl: fixed 1 (needless_return 1)`,
+  the run as stored); a rename editing closed parts, tests/lsp/sessions/parts_rename_closed.log
+  (only shapes.kl open: `name_of` edits shapes_show.kl, `Kind` shapes_area.kl and
+  shapes_show.kl). `-g`'s DIFiles and a disk change to a closed part: OPEN_ITEMS.
+- **NITs**: 1, `part of;` is an error ("`part of;` names no module", parser.kl `part_decl` gives
+  None), not a part named `of` (tests/fail/parts_lexed_once's m.kl); 3, a given part's module
+  whose file is itself a part says so ("`m.kl` is a part of module `z`, not a module: it can't
+  have parts", with its `part of z;` line; tests/fail/parts_owner_is_part); 4, `fn main` in a part
+  of a used module names the part ("`a.kl` is a part of module `m`, which it uses"; merge.kl
+  `merge_item` takes the `ModInfo`; tests/fail/parts_main_in_part); 5, parser.kl `at_part`'s stale
+  paragraph removed, dochtml.kl `document`'s comment back on it, modules.kl's header line split; 6,
+  dump.kl `loaded` finds a module's own file from its base on, not a part's (module 0 of a given
+  part had "text none"); 8, a comment at `find`'s internal path (no `load_parts`). 2 and 7:
+  OPEN_ITEMS.
+- **Found here, not in the review: the suite's fail family failed P8b's own tests.** The suite
+  (`fail_test`) builds `tests/fail/X/main.kl` by its absolute path, so a message naming a file
+  (`` `a.kl` starts with ``, `no file `missing.kl``, `in `own.kl``, `add `pub` in vault_code.kl`)
+  names it absolutely, and parts_errors, parts_not_listed and parts_private (with three of the
+  new tests) lacked their `// error:` lines: `cargo test --test suite -- parts_` gave 6 FAILs.
+  Their lines now stop or start at such a path, as modules_same_file's and modules_private's do
+  (expect.py runs in the directory, so it never saw this); `-- parts_` 42 passed.
+
+Gates (build/klc from bootstrap/build.sh at the final sources): the fixed point holds at both
+targets; klk's IR (`main.kl` at both targets, `tools.kl`) is byte-identical between the review's
+klc and this one. expect.py default families over parts_, /parts/, 13-modules, 21-reference,
+tests/fail/, tests/fmt/ (5,469 jobs), doc and doctest in full (6,075), lint/lintfix/lintrun over
+parts_, the two chapters and tests/lint/ (146); lspgold over parts_ and /parts/ (53); frozen.py
+fmtmut and mdmut (4,753): 0 differences after storing. The suite: `-- 13-modules`, `-- guide`,
+`-- "klc fmt"`, `-- "fmt unit"`, `-- parts_` (above). `sh6.py sites` rewritten: only line numbers
+moved. `klc fmt --check klk/*.kl` clean. Stored by name, each read: 66 expect records (8 changed
+doc records, 52 new, then 6 doc-fail fragments again after the `// error:` edits) and 3
+tests/ir.sums lines, 24 lsp (22 new; 2 again after the edits), 25 frozen fmtmut (21 new, 4 again).
+Not run (the supervisor's batch): the full expect build/run families, lspgold in full, unitgold,
+gates.sh, the board.

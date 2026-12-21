@@ -608,6 +608,37 @@ status 0
 out| no tests: none.kl has no `test fn`
 out| 0 passed, 0 failed
 
+== test tests/klctest/parts/main.kl --checked --timeout 3
+status 1
+out| ok    doubles
+out| ok    m.doubles_two
+out| FAIL  m.fails_in_the_part (mt.kl:8:5: assertion failed: left == right)
+out|         left: 4
+out|        right: 5
+out|       --- output
+out|       leak check: 0 allocations outstanding (0 allocated, 0 freed)
+out| 2 passed, 1 failed
+
+== test tests/klctest/parts/main.kl --leak-check --timeout 3
+status 1
+out| ok    doubles
+out| ok    m.doubles_two
+out| FAIL  m.fails_in_the_part (mt.kl:8:5: assertion failed: left == right)
+out|         left: 4
+out|        right: 5
+out|       --- output
+out|       leak check: 0 allocations outstanding (0 allocated, 0 freed)
+out| 2 passed, 1 failed
+
+== test tests/klctest/parts/main.kl --timeout 3
+status 1
+out| ok    doubles
+out| ok    m.doubles_two
+out| FAIL  m.fails_in_the_part (mt.kl:8:5: assertion failed: left == right)
+out|         left: 4
+out|        right: 5
+out| 2 passed, 1 failed
+
 == test tests/klctest/select.kl
 status 1
 out| FAIL  one (select.kl:5:5: one ran)

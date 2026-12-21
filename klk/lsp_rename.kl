@@ -40,6 +40,7 @@ use symtab.{Syms};
 use ast;
 use ast.{Item};
 use merge;
+use modules;
 use names;
 use types;
 use types.{Tys};
@@ -502,22 +503,43 @@ fn occurrences(a: *const Analysis, def: *const Def, name: str) -> [dyn]Span {
 }
 
 /// The file `k` of an analysis on disk (the document's path for 0), made canonical if it can be;
-/// None for klc's library (klc's `file_path`).
+/// None for klc's library (klc's `file_path`). `k` is an index in `a.src.files`: its module's file,
+/// or a part's (P8b; without parts, file `k` is module `k`'s).
 fn file_path(a: *const Analysis, k: i64) -> Option<String> {
     var p: String = [];
     if k == 0 {
         p = lsp_base.uri_to_path(a.uri[..]);
     } else {
-        if k < 0 || k >= a.mm.list.len {
+        if k < 0 || k >= a.src.files.len {
             return None;
         }
-        let Some(d) = a.mm.list[k].disk.clone() else { return None };
-        p = d;
+        let base = a.src.files[k].base;
+        let m = lsp_common.mod_at(a, base);
+        if m < 0 || m >= a.mm.list.len {
+            return None;
+        }
+        match modules.part_at(&a.mm.list[m], base) {
+            Some(pi) => p = a.mm.list[m].parts[pi].path.clone(),
+            None => {
+                let Some(d) = a.mm.list[m].disk.clone() else { return None };
+                p = d;
+            }
+        }
     }
     match lsp_base.canonical(p[..]) {
         Some(c) => Some(c),
         None => Some(p),
     }
+}
+
+/// Is file `k` of analysis `a` one of klc's library's (an index in `a.src.files`; without parts
+/// (P8b), file `k` is module `k`'s)?
+fn file_builtin(a: *const Analysis, k: i64) -> bool {
+    if k < 0 || k >= a.src.files.len {
+        return false;
+    }
+    let m = lsp_common.mod_at(a, a.src.files[k].base);
+    m < a.mm.list.len && a.mm.list[m].builtin
 }
 
 /// One edit (klc's `Edit`): the file, the byte range in it, the new text; for a shorthand field
@@ -586,9 +608,8 @@ fn edits_of(a: *const Analysis, kind: i64, spans: []const Span, old: str, new: s
     let short = if kind > 0 { shorthands(a) } else { [] };
     var out: [dyn]Edit = [];
     for sp in spans.iter() {
-        let k = lsp_common.mod_at(a, sp.lo as i64);
         let fi = a.src.file_at(sp.lo);
-        let Some(path) = file_path(a, k) else {
+        let Some(path) = file_path(a, fi) else {
             return Err(format("klc would have to change its library (", a.src.files[fi].path, ") to rename this"));
         };
         let base = a.src.files[fi].base;
@@ -1233,6 +1254,10 @@ fn syntax_spans(a: *const Analysis, want: []const bool) -> [dyn]Span {
         for u in a.mm.list[k].uses.iter() {
             out.push(u.span);
         }
+        // (P8b: the `part NAME;` lines.)
+        for p in a.mm.list[k].parts.iter() {
+            out.push(p.span);
+        }
         if k < a.mm.imports.len {
             for n in a.mm.imports[k].keys() {
                 out.push(a.mm.imports[k].get(&n).unwrap().span);
@@ -1303,7 +1328,7 @@ fn unchecked_names(a: *const Analysis, edits: []const Edit, old: str, new: str) 
     }
     var want: [dyn]bool = [];
     for k in 0..a.src.files.len {
-        let lib = k < a.mm.list.len && a.mm.list[k].builtin;
+        let lib = file_builtin(a, k);
         want.push(!lib && (diag.contains(a.src.files[k].text[..], old) || diag.contains(a.src.files[k].text[..], new)));
     }
     let syn = syntax_spans(a, want[..]);
@@ -1668,7 +1693,7 @@ fn norm_closures(m: str) -> String {
 pub fn fix_checks(a: *const Analysis, edits: []const diag.Edit, fixed: *const Diag, target: str) -> bool {
     var es: [dyn]Edit = [];
     for x in edits.iter() {
-        let k = lsp_common.mod_at(a, x.span.lo as i64);
+        let k = a.src.file_at(x.span.lo);
         let Some(path) = file_path(a, k) else { return false };
         if k < 0 || k >= a.src.files.len {
             return false;
@@ -2229,7 +2254,7 @@ fn decl_path(a: *const Analysis, w: *const What) -> Option<String> {
     if let What.Def(def) = *w {
         if !is_local(def) {
             let Some(decl) = def_span(a, def) else { return None };
-            return file_path(a, lsp_common.mod_at(a, decl.lo as i64));
+            return file_path(a, a.src.file_at(decl.lo));
         }
     }
     None
@@ -2284,7 +2309,8 @@ fn rename_in(sv: *Server, p: *const Json) -> Result<Json, String> {
         if !is_local(def) {
             let Some(decl) = def_span(&an[0], def) else { return Err(format("klc can't find the declaration")) };
             let k = lsp_common.mod_at(&an[0], decl.lo as i64);
-            let Some(decl_file) = file_path(&an[0], k) else { return Err(format("the declaration is in klc's library")) };
+            // (The module's own file, a part's declaration too: P8b.)
+            let Some(decl_file) = file_path(&an[0], lsp_base.own_file(&an[0], k)) else { return Err(format("the declaration is in klc's library")) };
             var doc_is_program = false;
             for it in an[0].m.items.iter() {
                 if let Item.Fn(f) = *it {
@@ -2315,7 +2341,7 @@ fn rename_in(sv: *Server, p: *const Json) -> Result<Json, String> {
     // The program must parse: what doesn't parse isn't searched.
     for i in first..an.len {
         for k in 0..an[i].src.files.len {
-            if k < an[i].mm.list.len && an[i].mm.list[k].builtin {
+            if file_builtin(&an[i], k) {
                 continue;
             }
             var d = Diags.new();
@@ -2624,7 +2650,8 @@ fn def_tag(d: *const Def) -> i64 {
 /// file; klc's `same_def`).
 pub fn same_def(a: *const Analysis, def: *const Def, b: *const Analysis) -> Option<Def> {
     let Some(decl) = def_span(a, def) else { return None };
-    let k = lsp_common.mod_at(a, decl.lo as i64);
+    // (The file holding it: a part's, P8b; without parts, file `k` is module `k`'s.)
+    let k = a.src.file_at(decl.lo);
     let Some(path) = file_path(a, k) else { return None };
     var kb = -1;
     for j in 0..b.src.files.len {

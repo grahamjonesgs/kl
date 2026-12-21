@@ -4573,6 +4573,31 @@ status 0
 == lint tests/run/partition_unzip.kl
 status 0
 
+== lint tests/run/parts_given/main.kl
+status 0
+
+== lint tests/run/parts_lint/main.kl
+status 0
+err| tests/run/parts_lint/m.kl:6:5: warning: `x` is returned right after it is bound
+err| 6 |     x
+err|   |     ^
+err| tests/run/parts_lint/m.kl:5:9: note: bound here
+err| 5 |     let x = g() + 1;
+err|   |         ^
+err|   = help: write its value as the block's last expression
+err|   = note: lint `let_and_return` (style)
+err| tests/run/parts_lint/a.kl:4:5: warning: `return` at the end of a function: the body's value is returned anyway
+err| 4 |     return 41;
+err|   |     ^^^^^^^^^
+err|   = help: write the value alone, as the body's last expression
+err|   = note: lint `needless_return` (style)
+
+== lint tests/run/parts_program/main.kl
+status 0
+
+== lint tests/run/parts_shapes/main.kl
+status 0
+
 == lint tests/run/pointers.kl
 status 0
 

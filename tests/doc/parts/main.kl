@@ -1,0 +1,9 @@
+//! Module parts in `klc doc` and `klc test --doc` (P8b): module `m` is two files, and module `z`,
+//! which comes after it, is one. Each page shows its own file's text, `test --doc` runs `z`'s
+//! failing example, and a part's example is named by the part's file and line.
+use m;
+use z;
+
+fn main() {
+    print(m.f(), " ", z.z(), "\n");
+}

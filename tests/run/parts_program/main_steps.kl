@@ -1,0 +1,27 @@
+part of main;
+
+enum Step {
+    Add(i64),
+    Double,
+}
+
+fn add(n: i64) {
+    steps.push(Step.Add(n));
+    tally.bump();
+}
+
+fn double() {
+    steps.push(Step.Double);
+    tally.bump();
+}
+
+fn value() -> i64 {
+    var v = 0;
+    for i in 0..steps.len {
+        match steps[i] {
+            Step.Add(n) => v += n,
+            Step.Double => v *= 2,
+        }
+    }
+    v
+}

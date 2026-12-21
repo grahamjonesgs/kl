@@ -583,13 +583,15 @@ pub fn doc_tests(set: *const doc.Set, all: bool, builtins: bool, prelude: str, w
         let docs = page_docs(p);
         for od in docs.iter() {
             let bs = markdown.code_blocks(od.doc.text[..]);
-            // (The file as klc's messages name it: its text with U+FFFD, KF12.)
-            let file = shown(p.path[..]);
             for b in bs.iter() {
-                var fence = 0;
+                var line = 0;
                 if b.line >= 1 && b.line - 1 < od.doc.lines.len {
-                    fence = od.doc.lines[b.line - 1];
+                    line = od.doc.lines[b.line - 1];
                 }
+                // (The file as klc's messages name it: its text with U+FFFD, KF12; a part's, and
+                // the line in it, for a module with parts: P8b.)
+                let (path, _, fence) = doc.place(p, line);
+                let file = shown(path[..]);
                 if let Some(w) = b.suspicious() {
                     warnings.push(format(file, ":", fence, ": ", w));
                 }

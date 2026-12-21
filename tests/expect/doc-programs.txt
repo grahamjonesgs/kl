@@ -24283,6 +24283,180 @@ tree| out/partition_unzip.html file 644 n1 5aca771b00eb6fe5
 tree| out/partition_unzip.kl.html file 644 n1 8024de5bdeb1f0c8
 tree| prog/partition_unzip.kl file 644 n1 ad3e01e0ab634f91
 
+== doc tests/run/parts_given/main.kl
+status 0
+out| klc doc: wrote out (2 modules, 1 items, 7 files); open out/index.html
+tree| out dir 755
+tree| prog dir 755
+tree| out/app.html file 644 n1 6851c72eea9ec474
+tree| out/app.kl.html file 644 n1 46f701ad2a3c259d
+tree| out/app.main.kl.html file 644 n1 ea544ab8a0bd7413
+tree| out/builtins.html file 644 n1 04743b9156db1993
+tree| out/helper.html file 644 n1 abd9fdea2162407f
+tree| out/helper.kl.html file 644 n1 ed63dcc3919bf8f1
+tree| out/index.html file 644 n1 93f63568949d1572
+tree| prog/app.kl file 644 n1 61139928a484450c
+tree| prog/helper.kl file 644 n1 111a30843831b70f
+tree| prog/main.kl file 644 n1 b590641830e9cb22
+
+== doc tests/run/parts_given/main.kl --fragment
+status 0
+tree| frag.html file 644 n1 92c6c0de32e89901
+tree| prog dir 755
+tree| prog/app.kl file 644 n1 61139928a484450c
+tree| prog/helper.kl file 644 n1 111a30843831b70f
+tree| prog/main.kl file 644 n1 b590641830e9cb22
+
+== doc tests/run/parts_given/main.kl --private
+status 0
+out| klc doc: wrote out (2 modules, 5 items, 7 files); open out/index.html
+tree| out dir 755
+tree| prog dir 755
+tree| out/app.html file 644 n1 a8b9ad8f80ae4b06
+tree| out/app.kl.html file 644 n1 85ae1cc443bfa5c0
+tree| out/app.main.kl.html file 644 n1 775b27b13d2828fc
+tree| out/builtins.html file 644 n1 c4fb99882c797165
+tree| out/helper.html file 644 n1 d80afc502e8c4bff
+tree| out/helper.kl.html file 644 n1 94490b472529f7bf
+tree| out/index.html file 644 n1 09f425acfd33021c
+tree| prog/app.kl file 644 n1 61139928a484450c
+tree| prog/helper.kl file 644 n1 111a30843831b70f
+tree| prog/main.kl file 644 n1 b590641830e9cb22
+
+== doc tests/run/parts_lint/main.kl
+status 0
+out| klc doc: wrote out (2 modules, 1 items, 7 files); open out/index.html
+tree| out dir 755
+tree| prog dir 755
+tree| out/builtins.html file 644 n1 bafaaf127ea00280
+tree| out/index.html file 644 n1 fa59e67c38216849
+tree| out/m.a.kl.html file 644 n1 90453d9c30d3df0c
+tree| out/m.html file 644 n1 02fe86d82af842d3
+tree| out/m.kl.html file 644 n1 691b8859baea013a
+tree| out/main.html file 644 n1 b14347b6163a04aa
+tree| out/main.kl.html file 644 n1 0e153ea8adcc93ba
+tree| prog/a.kl file 644 n1 d0c912dfe15f8a3e
+tree| prog/m.kl file 644 n1 0626cb4db58f0ac0
+tree| prog/main.kl file 644 n1 b61945eff39e8b56
+
+== doc tests/run/parts_lint/main.kl --fragment
+status 0
+tree| frag.html file 644 n1 3ffaaf9a67107c18
+tree| prog dir 755
+tree| prog/a.kl file 644 n1 d0c912dfe15f8a3e
+tree| prog/m.kl file 644 n1 0626cb4db58f0ac0
+tree| prog/main.kl file 644 n1 b61945eff39e8b56
+
+== doc tests/run/parts_lint/main.kl --private
+status 0
+out| klc doc: wrote out (2 modules, 3 items, 7 files); open out/index.html
+tree| out dir 755
+tree| prog dir 755
+tree| out/builtins.html file 644 n1 2dd51351fd421be1
+tree| out/index.html file 644 n1 7cebad80fd9c6711
+tree| out/m.a.kl.html file 644 n1 ff5e9d95d3892ea8
+tree| out/m.html file 644 n1 647a8902d033bf5a
+tree| out/m.kl.html file 644 n1 5a937af87c1cecfc
+tree| out/main.html file 644 n1 9c3771cf988456ca
+tree| out/main.kl.html file 644 n1 1067805505e29189
+tree| prog/a.kl file 644 n1 d0c912dfe15f8a3e
+tree| prog/m.kl file 644 n1 0626cb4db58f0ac0
+tree| prog/main.kl file 644 n1 b61945eff39e8b56
+
+== doc tests/run/parts_program/main.kl
+status 0
+out| klc doc: wrote out (2 modules, 2 items, 8 files); open out/index.html
+tree| out dir 755
+tree| prog dir 755
+tree| out/builtins.html file 644 n1 8621f4f0109f5ace
+tree| out/index.html file 644 n1 60c1c7c695e43070
+tree| out/main.html file 644 n1 ad67592a75295358
+tree| out/main.kl.html file 644 n1 635600de349b81aa
+tree| out/main.main_report.kl.html file 644 n1 45c92efce790abf7
+tree| out/main.main_steps.kl.html file 644 n1 79b8597fe2d07431
+tree| out/tally.html file 644 n1 3308a83127d3ac68
+tree| out/tally.kl.html file 644 n1 f0025ceeab265c76
+tree| prog/main.kl file 644 n1 b373126d50032724
+tree| prog/main_report.kl file 644 n1 2d38eadffa4713a7
+tree| prog/main_steps.kl file 644 n1 0473b2b4de1d798a
+tree| prog/tally.kl file 644 n1 9cdd2fa235483438
+
+== doc tests/run/parts_program/main.kl --fragment
+status 0
+tree| frag.html file 644 n1 1a99dd7d18b71a5a
+tree| prog dir 755
+tree| prog/main.kl file 644 n1 b373126d50032724
+tree| prog/main_report.kl file 644 n1 2d38eadffa4713a7
+tree| prog/main_steps.kl file 644 n1 0473b2b4de1d798a
+tree| prog/tally.kl file 644 n1 9cdd2fa235483438
+
+== doc tests/run/parts_program/main.kl --private
+status 0
+out| klc doc: wrote out (2 modules, 10 items, 8 files); open out/index.html
+tree| out dir 755
+tree| prog dir 755
+tree| out/builtins.html file 644 n1 0e66391b9754abfb
+tree| out/index.html file 644 n1 d92fbf472d8af28e
+tree| out/main.html file 644 n1 b4482562ca6118bf
+tree| out/main.kl.html file 644 n1 f6bd5f4642a30523
+tree| out/main.main_report.kl.html file 644 n1 fd40fb91cd1ff94b
+tree| out/main.main_steps.kl.html file 644 n1 d2563d380aaa5550
+tree| out/tally.html file 644 n1 04382d2e518b1599
+tree| out/tally.kl.html file 644 n1 a555af3292d424c7
+tree| prog/main.kl file 644 n1 b373126d50032724
+tree| prog/main_report.kl file 644 n1 2d38eadffa4713a7
+tree| prog/main_steps.kl file 644 n1 0473b2b4de1d798a
+tree| prog/tally.kl file 644 n1 9cdd2fa235483438
+
+== doc tests/run/parts_shapes/main.kl
+status 0
+out| klc doc: wrote out (3 modules, 31 items, 10 files); open out/index.html
+tree| out dir 755
+tree| prog dir 755
+tree| out/builtins.html file 644 n1 d0ff26b9738328ed
+tree| out/fmt.html file 644 n1 cb0f8a14c4fedabd
+tree| out/fmt.kl.html file 644 n1 3ed6cc2aed029f01
+tree| out/index.html file 644 n1 f2313114df526642
+tree| out/main.html file 644 n1 130df7dd53b024dd
+tree| out/main.kl.html file 644 n1 704d2dbc2a4e63bb
+tree| out/shapes.html file 644 n1 49a6fd158ba1f852
+tree| out/shapes.kl.html file 644 n1 eaa7a18b33b58c3d
+tree| out/shapes.shapes_area.kl.html file 644 n1 4ced18823ca0fcc4
+tree| out/shapes.shapes_show.kl.html file 644 n1 a3ee3b209cde8a19
+tree| prog/main.kl file 644 n1 3937346244b5edfe
+tree| prog/shapes.kl file 644 n1 915b63b9fdbdb6e2
+tree| prog/shapes_area.kl file 644 n1 a3b15ddb61a919fb
+tree| prog/shapes_show.kl file 644 n1 0d819500bae57f9c
+
+== doc tests/run/parts_shapes/main.kl --fragment
+status 0
+tree| frag.html file 644 n1 d44fef6c60a0f46d
+tree| prog dir 755
+tree| prog/main.kl file 644 n1 3937346244b5edfe
+tree| prog/shapes.kl file 644 n1 915b63b9fdbdb6e2
+tree| prog/shapes_area.kl file 644 n1 a3b15ddb61a919fb
+tree| prog/shapes_show.kl file 644 n1 0d819500bae57f9c
+
+== doc tests/run/parts_shapes/main.kl --private
+status 0
+out| klc doc: wrote out (3 modules, 46 items, 10 files); open out/index.html
+tree| out dir 755
+tree| prog dir 755
+tree| out/builtins.html file 644 n1 967542d93e31f501
+tree| out/fmt.html file 644 n1 9f548d83545cea5f
+tree| out/fmt.kl.html file 644 n1 2711b53d1532f7a0
+tree| out/index.html file 644 n1 53b0a36d6c406235
+tree| out/main.html file 644 n1 f38998783bd97b4c
+tree| out/main.kl.html file 644 n1 a1b06b53b5193b77
+tree| out/shapes.html file 644 n1 1db6a91fe66f7ebd
+tree| out/shapes.kl.html file 644 n1 558b19f18211f924
+tree| out/shapes.shapes_area.kl.html file 644 n1 48f10d5728b8f71e
+tree| out/shapes.shapes_show.kl.html file 644 n1 20463d31cf93313e
+tree| prog/main.kl file 644 n1 3937346244b5edfe
+tree| prog/shapes.kl file 644 n1 915b63b9fdbdb6e2
+tree| prog/shapes_area.kl file 644 n1 a3b15ddb61a919fb
+tree| prog/shapes_show.kl file 644 n1 0d819500bae57f9c
+
 == doc tests/run/pointers.kl
 status 0
 out| klc doc: wrote out (1 modules, 0 items, 4 files); open out/index.html

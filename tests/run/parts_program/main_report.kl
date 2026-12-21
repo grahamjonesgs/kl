@@ -1,0 +1,15 @@
+part of main;
+
+fn report() {
+    var line: String = [];
+    for i in 0..steps.len {
+        if i > 0 {
+            append(&line, ", ");
+        }
+        match steps[i] {
+            Step.Add(n) => append(&line, "add ", n),
+            Step.Double => append(&line, "double"),
+        }
+    }
+    print(line, ": ", value(), "\n");
+}

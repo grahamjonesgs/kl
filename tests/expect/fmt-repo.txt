@@ -933,6 +933,24 @@ same
 == fmt docs/guide/13-modules.md:560
 same
 
+== fmt docs/guide/13-modules.md:643
+same
+
+== fmt docs/guide/13-modules.md:654
+same
+
+== fmt docs/guide/13-modules.md:667
+same
+
+== fmt docs/guide/13-modules.md:701
+same
+
+== fmt docs/guide/13-modules.md:707
+same
+
+== fmt docs/guide/13-modules.md:713
+same
+
 == fmt docs/guide/13-modules.md:90
 same
 
@@ -1209,10 +1227,10 @@ same
 == fmt docs/guide/21-reference.md:10
 same
 
-== fmt docs/guide/21-reference.md:1293
+== fmt docs/guide/21-reference.md:1300
 same
 
-== fmt docs/guide/21-reference.md:1534
+== fmt docs/guide/21-reference.md:1541
 status 1
 err| klc fmt: <stdin> has syntax errors; it is left as it is
 err| <stdin>:22:21: error: comparison operators cannot be chained (`<` after `<`); use parentheses
@@ -2301,6 +2319,18 @@ same
 same
 
 == fmt tests/doc/outcomes/spins.kl
+same
+
+== fmt tests/doc/parts/m.kl
+same
+
+== fmt tests/doc/parts/main.kl
+same
+
+== fmt tests/doc/parts/mp.kl
+same
+
+== fmt tests/doc/parts/z.kl
 same
 
 == fmt tests/doc/sample/main.kl
@@ -6121,6 +6151,92 @@ same
 == fmt tests/fail/packed_views.kl
 same
 
+== fmt tests/fail/parts_closure/a.kl
+same
+
+== fmt tests/fail/parts_closure/m.kl
+same
+
+== fmt tests/fail/parts_closure/main.kl
+same
+
+== fmt tests/fail/parts_errors/a.kl
+same
+
+== fmt tests/fail/parts_errors/b.kl
+status 1
+err| klc fmt: <stdin> has syntax errors; it is left as it is
+err| <stdin>:8:1: error: `part of m;` must come first in its file
+err| 8 | part of m;
+err|   | ^^^^^^^^^^
+err|   = note: a part's file starts by naming its module, before any item
+err| 1 error found
+
+== fmt tests/fail/parts_errors/m.kl
+same
+
+== fmt tests/fail/parts_errors/main.kl
+same
+
+== fmt tests/fail/parts_errors/nested.kl
+same
+
+== fmt tests/fail/parts_errors/notpart.kl
+same
+
+== fmt tests/fail/parts_errors/other.kl
+same
+
+== fmt tests/fail/parts_lexed_once/a.kl
+status 1
+err| klc fmt: <stdin> has syntax errors; it is left as it is
+err| <stdin>:4:13: error: unterminated string literal
+err| 4 |     let s = "unterminated;
+err|   |             ^
+err| 1 error found
+
+== fmt tests/fail/parts_lexed_once/m.kl
+status 1
+err| klc fmt: <stdin> has syntax errors; it is left as it is
+err| <stdin>:3:1: error: `part of;` names no module
+err| 3 | part of;
+err|   | ^^^^^^^^
+err|   = help: a part's file starts `part of MODULE;`; a module lists a part as `part NAME;`
+err| 1 error found
+
+== fmt tests/fail/parts_lexed_once/main.kl
+same
+
+== fmt tests/fail/parts_main_in_part/a.kl
+same
+
+== fmt tests/fail/parts_main_in_part/m.kl
+same
+
+== fmt tests/fail/parts_main_in_part/main.kl
+same
+
+== fmt tests/fail/parts_not_listed/main.kl
+same
+
+== fmt tests/fail/parts_not_listed/own.kl
+same
+
+== fmt tests/fail/parts_owner_is_part/m.kl
+same
+
+== fmt tests/fail/parts_owner_is_part/main.kl
+same
+
+== fmt tests/fail/parts_private/main.kl
+same
+
+== fmt tests/fail/parts_private/vault.kl
+same
+
+== fmt tests/fail/parts_private/vault_code.kl
+same
+
 == fmt tests/fail/pattern_errors.kl
 same
 
@@ -8186,6 +8302,15 @@ same
 same
 
 == fmt tests/klctest/none.kl
+same
+
+== fmt tests/klctest/parts/m.kl
+same
+
+== fmt tests/klctest/parts/main.kl
+same
+
+== fmt tests/klctest/parts/mt.kl
 same
 
 == fmt tests/klctest/select.kl
@@ -11161,6 +11286,48 @@ same
 same
 
 == fmt tests/run/partition_unzip.kl
+same
+
+== fmt tests/run/parts_given/app.kl
+same
+
+== fmt tests/run/parts_given/helper.kl
+same
+
+== fmt tests/run/parts_given/main.kl
+same
+
+== fmt tests/run/parts_lint/a.kl
+same
+
+== fmt tests/run/parts_lint/m.kl
+same
+
+== fmt tests/run/parts_lint/main.kl
+same
+
+== fmt tests/run/parts_program/main.kl
+same
+
+== fmt tests/run/parts_program/main_report.kl
+same
+
+== fmt tests/run/parts_program/main_steps.kl
+same
+
+== fmt tests/run/parts_program/tally.kl
+same
+
+== fmt tests/run/parts_shapes/main.kl
+same
+
+== fmt tests/run/parts_shapes/shapes.kl
+same
+
+== fmt tests/run/parts_shapes/shapes_area.kl
+same
+
+== fmt tests/run/parts_shapes/shapes_show.kl
 same
 
 == fmt tests/run/pointers.kl
