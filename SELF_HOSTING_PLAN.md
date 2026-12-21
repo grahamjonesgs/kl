@@ -18648,3 +18648,117 @@ Checks, build/ from `bootstrap/build.sh` (the fixed point holds at both targets)
   digests above, stored by key, then 0; `--only lint,lintfix` (1,663 jobs) and `--only lintrun`
   of the five chapters (76) 0 differ.
 - `sh6.py sites`: 308 sites, the same keys, check.kl's places moved.
+
+## 113. int9: merging p1c, p1b, lint3, lspC2, p8b, lint5 (2026-12-21)
+
+Branch `int9` from main (b7fd48c8, §108's int8), in ~/Documents/src/kl-int9: P1c's doc-tool and
+tools-program comments (§109), P1b's ownership and front-end comments (§106), L3 with its review
+fix-ups (§104), C2, the watchdog, with its review fix-ups (§107), P8b's module parts with its
+review fix-ups (§110), and L5, lint-clean, with its review fix-ups (§111).
+
+### 113.1 The merges
+
+| step | commit | conflicts and how they were resolved |
+|---|---|---|
+| merge `p1c` (8899ca2d, from int8 1b3e831a) | 85065472 | SELF_HOSTING_PLAN.md: §109 after §108 |
+| merge `p1b` (2753e3f8, from int7 e1a4dc4f) | 1cda8576 | SELF_HOSTING_PLAN.md: §106 placed between §105 and §108 |
+| merge `lint3` (5d6db176, from int7 fbdbaea4) | 785ca226 | SELF_HOSTING_PLAN.md: §104 between §103 and §105; OPEN_ITEMS.md: L3's entry kept; sh6-sites.txt: int9's copy (int8's 303 sites; L3's 5 `ide.wrote` sites came in with L5's regeneration, §111.4) |
+| merge `lspC2` (47e970e2, from int8 3d478fe9) | f78bafc7 | SELF_HOSTING_PLAN.md: §107 between §106 and §108; OPEN_ITEMS.md: L3's entry first, C2's after |
+| merge `p8b` (b1b27a99, from int9 1cda8576) | caeef7d2 | OPEN_ITEMS.md: C2's entry first, P8b's after |
+| merge `lint5` (e166f360, from int9 785ca226) | 2ecb034c | SELF_HOSTING_PLAN.md: §111 after §110; OPEN_ITEMS.md: P8b's entry first, L5's after; tests/expect/build-guide.txt and fmt-repo.txt: 21-reference's error program's key (int9's L1541, lint5's L1546), int9's side, re-keyed below; sh6-sites.txt: int9's, regenerated below |
+
+No other file conflicted. Each merge's result differs from git's automatic merge only in
+SELF_HOSTING_PLAN.md, OPEN_ITEMS.md, sh6-sites.txt (lint3's, lint5's) and lint5's two record
+files (`git merge-tree` of each merge's parents against the merge commit), and each branch's
+plan section is byte for byte the branch's (§104, §106, §107, §109, §110, §111). Only L5 adds a
+gate (`lintrepo`, klk/tools/lint-repo.sh, in gates.sh's `GATES` and refactor_check.py's); no
+other branch touches either file.
+
+**L5's replay (§111.5).** No klk/*.kl file conflicted: git merged L5's edits into the 11 klk
+files that lspC2 or p8b also changed (check.kl, doc.kl, dochtml.kl, doctest.kl, lsp_base.kl,
+lsp_fix.kl, lsp_log.kl, lsp_rename.kl, lsp_server.kl, parser.kl, super.kl). To see that nothing the other branches added escaped L5, the replay was run
+from scratch on int9's klk before L5 (caeef7d2, a scratch worktree): 7bfbe834's hand edits
+(rm_dead.py's 18 functions, the five unread `let`s, broken_root's `false`; they applied
+cleanly), klk/.kllint, `build/klc lint --fix klk/main.kl klk/tools.kl` with the merged tree's
+klc, the two markdown.kl tails `unreachable_code` then reported, and fixups.py (a second run:
+"already done"). Its edits are exactly L5's (the same 698 removed and added lines, as a
+multiset), and its klk/*.kl are byte for byte the merge's. So **lspC2's and p8b's code needed no
+new `--fix` edit and no new hand edit**, and klk/.kllint needed no new allowance. On the merge:
+`build/klc lint -D warnings klk/main.kl klk/tools.kl` is silent, a second `--fix` changes
+nothing, and lint-repo.sh is clean over 298 programs (L5's 297 and P8b's chapter 13 program,
+which is lint-clean as written).
+
+**sh6-sites.txt (22ee09c5).** `sh6.py sites` on the merged tree: exit 0, 308 sites
+(did_you_mean 37, fix 92, ide 169, lspfix 10), the same keys as lint5's; 198 places moved
+against lint5's copy (lspC2's and p8b's lines), 245 against int9's (which lacked L3's 5
+`ide.wrote` sites).
+
+### 113.2 The records
+
+The record files compared as in §108.2 (~/.cache/kl-int9-tmp/reccheck.py, int8's script with
+int9's branches, each against the commit it was branched from: p8b against 1cda8576, lint5
+against 785ca226, the others against their merge base with main; a branch built on another's
+merge supersedes that branch's change to a key). P1c and P1b change no record (comments only);
+L3 changes 446 (124 new), C2 72 (71 new), P8b 270 (257 new, 12 re-keyed away), L5 126. The only
+keys two branches touch are L3's 15 guide lint and lintrun records that L5 then changed again
+(L5 is built on L3: the hits L3 added in the guide, L5's edits removed) and 21-reference's error
+program, which both P8b and L5 re-keyed. Composed, the merged tree's 882 changed records are the
+branches' except in four, each read and stored by key:
+
+- **21-reference's error program** (bff539de): `build guide/guide-21-reference-L1553.kl
+  x86_64-linux` and `fmt docs/guide/21-reference.md:1553`, stored; P8b's L1541 and L5's L1546
+  are gone (stale). The merged chapter has the program 19 lines lower than at main (L1534):
+  P8b's 7 lines and L5's 12 (the klc section's `klc lint`) are both above it. The new records
+  are the old ones but the file name's line number.
+- **tests/run/parts_shapes/main.kl's `lint` and `lintrun`** (ba040c59): L3's `unused_import`
+  meets P8b's new test. `use shapes.{Named, total};` beside `use shapes;`: the plain `use`
+  already lets the file see the trait whose method `main` calls (L3's `saw_trait`, §104), so the
+  listed `Named` is unused, and `--fix` removes it, after which the program runs as stored. P8b,
+  branched before L3, recorded no hit. It is not a parts question: a one-file module with the
+  same two `use`s gets the same warning from this klc and none from main's or p8b's. The test (a
+  listed item of a part) is kept as written; tests/run is the false-positive net. This one the
+  first full run found (113.3).
+
+The compositions looked for and not found: L5's klk edits reach no stored record but its own
+(no record's input is a klk source but fmt-repo's `same` and the self-builds; klc's output is
+unchanged, §111.4); P8b's new guide section and tests and C2's new language-server records are
+of their own inputs; in the guide, P8b's edits are chapter 13's new section and 21-reference's
+lines, L5's touch other programs of 21-reference, and they meet only in the line shift above. **No record was stored with `--update-all`.**
+
+### 113.3 Gates
+
+`bootstrap/build.sh` at 22ee09c5 (the merged code; the commits after it touch no source,
+BUILD-INFO's `sources` 9f75e3ed... is the tree's): the fixed point holds (IR_b == IR_c:
+x86_64-linux 84,366,020 bytes, klausscpu-linux 84,366,729, identical); klc-tools built.
+
+Full `klk/tools/gates.sh`, under the corpus lock and kl-heavy.sh, the cargo slot. The first run,
+at bff539de (logs ~/.cache/kl-int9-tmp/gates-run1): FAIL, lint and lintrun 1 differ each,
+parts_shapes above; every other gate passed. The second, at ba040c59 (a clean tree; logs
+~/.cache/kl-int9-tmp/gates): **PASS**, all 16 gates; `refactor_check.py --base main --from-log`
+accepts it, with nothing to classify (every gate passes: L5's guide, examples and libtests
+records were stored on its branch, §111.6). Since the gate log is per tree, this section's
+commit comes after the run; it changes only this file.
+
+| gate | result |
+|---|---|
+| build-info, corpus | current, the stored corpus |
+| expect | 25,938 jobs, 0 differ, 0 stale |
+| lint (lint, lintfix) | 1,668 jobs, 0 differ |
+| lintrepo | clean: no lint attribute in klk, klk silent, 298 programs |
+| lintrun | 1,412 jobs, 0 differ |
+| unitgold | 777 programs (453 clean, 324 refused), 0 differ |
+| unittests | klk/main.kl 22 passed, klk/tools.kl 33 passed |
+| lspgold | 5,470 jobs, 0 differ, 0 stale, 0 unstable |
+| lspnocache | 1,043 jobs (sampled), 0 differ |
+| frozen | 52,642 jobs, 0 differ, 0 property failures |
+| selfcheck | 10,184 jobs, 10,164 clean, 20 skipped |
+| props | 21,408 jobs, 0 differ |
+| applyfix | 3,774 jobs, 513 fixes, 0 differ; the known 6 met |
+| fixedpoint (`--dumps`) | holds; peaks 114,228 / 115,432 KiB (x86_64 / klausscpu-linux; ceiling 123,904, 121 MiB) |
+| suite | 16,645 passed, 0 failed; 0 categories skipped |
+
+The new jobs are the branches' new tests and records (L3's lint tests, C2's fixtures, P8b's
+parts programs and guide section). lspgold's `stress close after 67108864 bytes` was stable in
+both runs (0 unstable). The stage-2 peaks are about 2.4 / 1.8 MB above int8's (111,856 / 113,676
+KiB; the first run 114,436 / 115,376): L3's facts, C2 and P8b add code, and L5's module order
+costs checking klk about 3 MB (§111.7); the larger is 8,472 KiB under the ceiling.
