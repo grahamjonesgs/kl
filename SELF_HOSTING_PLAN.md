@@ -18216,14 +18216,18 @@ the eager restore would have made, read for read.
 - `changed` drops it as a made analysis (its own document changed, or one of its reads would now find
   something else: `reads_hold` on `rreads`), and `check_disk` reads its disk reads as a made
   analysis' (`stale_reads`, shared), dropping it and marking every document dirty exactly when the
-  eager restore's analysis would have been dropped and the documents published again;
+  eager restore's analysis would have been dropped and the documents published again (and, since
+  the review's MAJOR-1 fix-up, 112.6, also at its first use when one of its reads changed inside
+  that batch: the eager restore's next `check_disk` would have, a batch later);
 - `invalidate`, `set_target`, a didOpen of the document and the cache check's `set_aside` (which sets
   it aside and puts it back) treat it as an analysis.
 
 **Its first use** (`analysed`): the analysis is made then, with `program_of` asked again as for any
 new analysis, told `R` as the restore's analyses are (counted in `restores`, klk's `restore:N`, not
-in `analyses`), so `analysis:N` counts what it counted with the eager restore. Its `a` line carries
-again.
+in `analyses`), so `analysis:N` counts what it counted with the eager restore. (As first built, not
+when a module's program or context changed after the restore: the eager restore's analysis was then
+remade by R2's check at its next use, an `A`, while C3 told the first use `R`; the review's MINOR-2,
+fixed in 112.6: such a first use is told `A`.) Its `a` line carries again.
 
 **A death in it** (super.kl `recover`): an `R` line outside the restore is a restored analysis made
 at its first use, in a request, a probe's `program_of` or a publish; a death there (or a watchdog
@@ -18259,7 +18263,8 @@ fault:restore,batch:analysis,batch:restore` (all families, under the corpus lock
 lspgold-explain1.log): 5,425 jobs, **0 differ**, only the new fixture's two bases NEW, `--explain:
 PASS`. The design expected `analysis:` and `restore:` records of the fault and batch families to
 change; none did. `analysis:N` counts what it counted (a restored analysis made at its first use is
-an `R`, as it was in the eager restore), and the 6 stored `restore:` records give the same
+an `R`, as it was in the eager restore; but see 112.6 for a module whose program changed after the
+restore, which no stored record reaches), and the 6 stored `restore:` records give the same
 transcripts, traced (the lockstep forms) with K0 and this build (probe/fxtrace.py): hang's `hang:1,restore:1` dies in the
 restore as before (the stopped document is failed, so made there); lost's
 `notify:textDocument/didChange,restore:1,notify:textDocument/didChange:2` dies in the second
@@ -18318,7 +18323,8 @@ and hover `null`. Each poisons exactly the document of the Nth `R`, and the sess
   module's analysis made with one program, the program edited not to use it, a death: the restore's
   `program_of` chooses the other program); E (an open module read by a restored analysis changed,
   then closed). **Every run without a `restore:` part gives K0's transcript and stderr** (46 of
-  52), also under `KLK_LSP_NOCACHE=1`; the 6 that differ are `restore:` deaths poisoning another
+  52), also under `KLK_LSP_NOCACHE=1` (not so in the review's scenario F, a module's program changed
+  after the restore, until the MINOR-2 fix-up: 112.6); the 6 that differ are `restore:` deaths poisoning another
   document, as in 112.4. Under `KLK_LSP_CACHECHECK=1` this build's runs report no difference but
   where a document is poisoned (the cache check's known artefact under faults, §92.6).
 - **A watchdog stop of a restored analysis made at its first use** (probe/rpath3.py, by hand: a
@@ -18346,9 +18352,113 @@ and hover `null`. Each poisons exactly the document of the Nth `R`, and the sess
   | five-check-error / five-check-borrow | 0.18 U / 0.65 U | 0.3 U / 1.0 U |
 
   The restore is now main.kl's analysis alone (made in the restore by the four modules'
-  `program_of`), which the hover needs anyway; the four modules' own analyses are given back. The
+  `program_of`), which the hover needs anyway; the four modules' own analyses are given back.
+  So 1.00 U is C3's best case (the review's MINOR-4): the timed request needs the one analysis the
+  restore makes anyway; a first request in a module costs about 2 U (main.kl's analysis and the
+  module's own), each later module's first request about 1 U more, the same total work as K0's
+  spread over the first uses, and the `[C3] restore 1.3 U` target holds for program-only requests. The
   other scenarios are C2's (§107.5) within noise: C3 adds to the hot path the carried JSON on each
-  good analysis' `a` line (about 11 KB for main.kl) and, per document, a flag test in `changed` and
+  good analysis' `a` line (7.3 to 8.0 KB for klk's main.kl, check.kl and lsp_server.kl, as the review
+  measured; first given here as about 11 KB) and, per document, a flag test in `changed` and
   `check_disk`. The restore scenario's peak (454 MB; K0 461 MB) is the five's analyses held before
   the kill, not the restore's.
 - Not run: gates.sh and refactor_check (the supervisor batches the full gates).
+
+### 112.6 Review fix-ups
+
+The review (~/.cache/kl-lspC3-review/review.md: one MAJOR, four MINOR, five NIT; probes beside it)
+against 41e84714. Scratch and logs: ~/.cache/kl-lspC3-tmp/fix.
+
+- **MAJOR-1, stale published diagnostics after a disk change inside the batch of a given-back
+  analysis' first use.** The eager restore made the analysis at the restore; a file it read that
+  changed later was seen by the next batch's `check_disk`, which marked every document dirty. C3
+  makes it at its first use, after that batch's `check_disk`: a change between the two was read by
+  the new analysis, but nothing was dirty, and no later `check_disk` saw a difference. Fixed in
+  `analysed`: a restored analysis' carried reads (`rreads`) are kept across `unrestore`, and after
+  the analysis is made `stale_reads` reads them against the disk; one that changed marks every
+  document dirty, which is what the eager restore's next `check_disk` would have done, a batch
+  sooner. Nothing is dropped and `check_disk` isn't called there (callers hold documents' analyses
+  across `analysed`: `publish`'s `made`, `program_of`). The review's `midbatch.py KLC 20000 0.5`
+  (fix/midbatch-*.log): K0 publishes x.kl with "module `f` has no item `g`" (and big.kl) in the
+  next batch; the C3 build before the fix publishes nothing for x.kl; this build publishes the same
+  diagnostics at the end of the batch of the first use, a batch sooner.
+  **No record of it**: it needs a disk change between a batch's `check_disk` and the first use's
+  read, inside one batch, which only timing gives (a slow first step). A fixture changes the disk
+  between batches only, and `check_disk` sees that at the next batch's start; a deterministic one
+  would need a test hook in the worker (a pause before the first use, or a disk write in it), not
+  added. midbatch.py is the regression check, by hand (OPEN_ITEMS).
+- **MINOR-2, `analysis:N` after a module's program changed since the restore** (the review's
+  scenario F). The eager restore's analysis was then remade by R2's program check at its next use
+  (an `A`); C3 told its first use `R`. Fixed: a restored analysis keeps its carried program and
+  context (`Doc.rprogram`, `rcontext`; set aside and put back with it by the cache check), and a
+  first use whose `program_of` differs (a module's) is told `A`, counted and faulted as an analysis
+  (`analysis:N`, `hang:N`), as the remake was. So 112.2's and 112.4's "`analysis:N` counts what it
+  counted with the eager restore" now holds there too. The review's c3scen.py (A to F, K0 against
+  this build, both forms; fix/c3scen-fix.log): 56 runs give K0's transcript and stderr, F's
+  `request:textDocument/hover,analysis:5` among them (it differed before); the 8 that differ are
+  `restore:` specs (C, D, E and F, each in both forms), the expected class (the Nth `R` is another
+  analysis, 112.4).
+- **MINOR-1, the records didn't test `changed` and `check_disk` on a restored analysis.**
+  - c3scen's B and C are now multidoc fixtures with fault specs (sh6.py `md_c3_sessions`,
+    `MD_FAULTS`; lspgold.py's multidoc family runs a session of MD_FAULTS also in lockstep, `NAME
+    lockstep`, and each spec in both forms, `NAME | SPEC` and `NAME lockstep | SPEC`; the files in
+    the job's own directory, as the multidoc fixtures' are, since the sessions change the disk).
+    `fixture c3-disk-after`: m1 and m2 (no program; m2 uses d.kl, on the disk only), a hover's
+    death gives both back, d.kl changed, then m2's documentSymbol; specs `request:textDocument/hover`,
+    `,restore:1`, `,restore:2` (doesn't fire: `check_disk` drops m2's given-back analysis before its
+    use) and `,request:textDocument/documentSymbol:3`. `fixture c3-disk-before`: d.kl changed, then
+    the death (the restore finds m2's reads changed and makes it there); specs
+    `request:textDocument/hover`, `,restore:1`. 16 records (2 sessions, 2 forms, base and specs).
+    Against K0 (probe mdcmp.py, fix/mdcmp-k0-fix.log): 12 of 16 equal; the 4 that differ are
+    `restore:` specs (a death at another `R`: K0's restore makes m1's and m2's, this build m2's alone
+    in c3-disk-before and m1's alone at its first use in c3-disk-after).
+  - `request:textDocument/hover:2,analysis:6` added to the `lazy` fixture's specs (the 6th `A` is
+    ZM2's analysis after ZM1's edit dropped its restored one): K0's transcript in both forms.
+  - **The review's mutants, rebuilt from this tree** (m1: `check_disk` ignores restored analyses;
+    m2: `changed` never drops one; fix/mut/, each with its `lsp_server.kl`), against the stored
+    new sessions and specs, run with this build and with each mutant (probes mdcmp.py and the
+    review's fxcmp.py; fix/mdcmp-fix-m1.log, mdcmp-fix-m2.log): **m1 differs in 8 runs**, every
+    c3-disk-after run with a death (all four specs, both forms: `check_disk` misses m2's stale
+    given-back analysis, so the documents aren't published again with d.kl's error in the batch
+    after the change; MAJOR-1's first-use check then publishes them one batch later, at m2's
+    documentSymbol, and `restore:2` fires there); **m2 differs in
+    `request:textDocument/hover:2,analysis:6`, both forms** (the 6th `A` falls elsewhere when ZM1's
+    edit doesn't drop ZM2's restored analysis). m1 passes the `lazy` specs and m2 the disk
+    sessions, as expected: each is killed by the records aimed at it.
+- **MINOR-3:** `notify:textDocument/didChange,restore:1` added to the `lazy` fixture's specs: it
+  dies in ZM1's didChange, and the restore after it dies in ZP's analysis (made through ZM1's
+  `program_of`) with the redelivered didChange pending (the C1 review's path, super.kl's
+  `restoring` branch; traced with the review's fxtrace.py in both forms). K0's transcript in both
+  forms; `same-as base`.
+- **MINOR-4:** 112.5 says that 1.00 U is C3's best case and a first request in a module costs about
+  2 U.
+- **NITs.** NIT-2: the carry is tied to the text and target it was made at: super.kl's `Carry` keeps
+  the digest of its `A` or `R` line (`text_digest`), the restore gives it (`"h"`), and
+  `restore_analyses` gives the analysis back only when the document's text and target have that
+  digest now (else it is made at the restore). NIT-3: `carried_of` returns None for any malformed
+  part (`p` neither a string nor null, `x` not a list of strings, no digest), as for `r`. NIT-5:
+  the carry's size corrected (7.3 to 8.0 KB, 112.5 and OPEN_ITEMS). NIT-4 (P8b's part files through
+  `READ_HOOK`, and the restore's module identification of a part document) is an OPEN_ITEMS note
+  for the integration, P8b having landed separately; so are the review's two pre-existing asides
+  (a 0xFF byte in the directory name, and R2's identity blind spot). NIT-1 (two `lazy` batch specs
+  that never fire their `restore:` part) is left: recorded in OPEN_ITEMS.
+- **Checks.** `bootstrap/build.sh`: the fixed point holds at both targets. `klc fmt --check` of
+  lsp_server.kl, lsp.kl, super.kl: clean. Lint: this branch predates L5, so its own `klc lint`
+  isn't clean anywhere; a trial merge of this branch (with these fix-ups) into int9 (bff539de, L5
+  merged; one conflict, the `use lsp_base` list, L5 having dropped `Shown`) gives `klc lint -D
+  warnings klk/main.kl klk/tools.kl` clean and fmt clean with int9's klc. lspgold_test.py passes.
+  lspgold, all families, before storing (fix/check1.log): 5,509 jobs, the 20 new records NEW, 0
+  differ otherwise, 0 unstable. `--respec` of the `lazy` sessions (fix/respec.log): 32 to 34 specs
+  each, the two added, none gone. The 20 new records stored by name, each read first
+  (fix/store.log). Then all families `--twice` (fix/twice.log): 5,509 jobs, 0 differ, 0 unstable,
+  0 harness failures (the known flake `stress close after 67108864 bytes` didn't show this time);
+  `--nocache` (fix/nocache.log): 1,048 jobs, 0 differ (405 records whose spec counts analyses left
+  out, the new multidoc ones with a `restore:` part among them: `counts_analyses` now judges a
+  multidoc record with a spec as a fault one).
+- **The bench** (`bench.py --check targets.txt --phase C3 --force-load`, under the corpus lock;
+  fix/bench-c3.log, .json; load 15.0 at the start, 0.7 at the end; U 2.38 s, drift -3.1%): every
+  [C3] target met, as before the fix-ups: restore 0.99 U (2.43 s), five-one-main / five-one-check
+  0.98 / 0.98 U (peaks 199 / 206 MB), five-editor-check 2.00 U, five-burst / five-burst-vscode 1.95 /
+  2.78 U, five-open 0.99 U, two-programs 1.05 x tools-one, five-check-error / five-check-borrow
+  0.18 / 0.65 U.
+- Not run: gates.sh and refactor_check.

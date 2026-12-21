@@ -137,6 +137,8 @@ request:textDocument/hover:2,restore:3
 request:textDocument/hover:3
 request:textDocument/hover:3,restore:3
 request:textDocument/hover:3,restore:4
+request:textDocument/hover:2,analysis:6
+notify:textDocument/didChange,restore:1
 answered:textDocument/documentSymbol:3
 answered:textDocument/documentSymbol:6
 answered:textDocument/hover:2
@@ -669,6 +671,8 @@ request:textDocument/hover:2,restore:3
 request:textDocument/hover:3
 request:textDocument/hover:3,restore:3
 request:textDocument/hover:3,restore:4
+request:textDocument/hover:2,analysis:6
+notify:textDocument/didChange,restore:1
 answered:textDocument/documentSymbol:3
 answered:textDocument/documentSymbol:6
 answered:textDocument/hover:2

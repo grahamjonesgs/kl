@@ -781,20 +781,20 @@ fn restore(sv: *Server, c: *const Json) {
         }
         sv.docs[i].dirty = on;
         sv.docs[i].analysis = None;
-        sv.docs[i].restored = false;
-        sv.docs[i].rreads = [];
+        sv.unrestore(i);
     }
     // C3 (lazy restore, SELF_HOSTING_PLAN §112): what the supervisor carried for the analyses
-    // (`r`: each document's last good analysis' reads, program and context, from its `a` line);
-    // an analysis it shows the same now is given back without being made (lsp_server.kl
-    // `restore_analyses`).
+    // (`r`: each document's last good analysis' reads, program and context, from its `a` line,
+    // and the digest of the text and target it was made at, `h`); an analysis it shows the same
+    // now is given back without being made (lsp_server.kl `restore_analyses`).
     var carried: [dyn]lsp_server.Carried = [];
     if let Some(rj) = c.get("r") {
         if let Some(list) = rj.arr() {
             for x in list.iter() {
                 let u = x.str_at(["u"][..]).unwrap_or("");
+                let h = x.str_at(["h"][..]).unwrap_or("");
                 if let Some(a) = x.get("a") {
-                    if let Some(one) = lsp_server.carried_of(u, a) {
+                    if let Some(one) = lsp_server.carried_of(u, h, a) {
                         carried.push(one);
                     }
                 }

@@ -189,9 +189,12 @@ struct Timed {
 }
 
 /// C3 (lazy restore, SELF_HOSTING_PLAN §112): what a document's last good analysis carries to a
-/// restore (its `a` line's JSON after the time: lsp_server.kl `carried`), kept as text.
+/// restore (its `a` line's JSON after the time: lsp_server.kl `carried`), kept as text, with the
+/// digest of the text and target it was made at (its `A` or `R` line's: the C3 review's NIT-2,
+/// so that the worker gives it back only at that text and target).
 struct Carry {
     uri: String,
+    digest: String,
     text: String,
 }
 
@@ -958,6 +961,7 @@ impl Super {
         } else if tag == 'a' {
             // (C2: a good analysis' time, `a MS`: the document's for the adaptive budget.)
             // (C3: then, after a space, what the analysis carries to a restore: `Carry`.)
+            let h = if self.open_a.is_some() { self.open_ah.clone() } else { self.open_rh.clone() };
             let uri = if self.open_a.is_some() { take(&self.open_a) } else { take(&self.open_r) };
             if let Some(u) = uri {
                 let rest = if line.len > 2 { line[2..] } else { "" };
@@ -971,7 +975,7 @@ impl Super {
                 if let Some(ms) = lsp_log.parse_usize(rest[..sp]) {
                     self.timed(u[..], ms);
                 }
-                self.carried(u[..], if sp < rest.len { rest[sp + 1..] } else { "" });
+                self.carried(u[..], h[..], if sp < rest.len { rest[sp + 1..] } else { "" });
             }
             self.open_a = None;
             self.open_r = None;
@@ -1028,20 +1032,22 @@ impl Super {
         self.times.push(Timed { uri: format(uri), ms: ms });
     }
 
-    /// C3: document `uri`'s analysis carries `text` to a restore (empty: nothing, a failed one).
-    fn carried(var self, uri: str, text: str) {
+    /// C3: document `uri`'s analysis, made at the text and target of digest `digest`, carries
+    /// `text` to a restore (empty: nothing, a failed one).
+    fn carried(var self, uri: str, digest: str, text: str) {
         for i in 0..self.carry.len {
             if self.carry[i].uri[..] == uri {
                 if text.len == 0 {
                     self.carry.remove(i);
                 } else {
+                    self.carry[i].digest = format(digest);
                     self.carry[i].text = format(text);
                 }
                 return;
             }
         }
         if text.len > 0 {
-            self.carry.push(Carry { uri: format(uri), text: format(text) });
+            self.carry.push(Carry { uri: format(uri), digest: format(digest), text: format(text) });
         }
     }
 
@@ -1115,7 +1121,7 @@ impl Super {
             // (C2 review, MINOR-4: closing a document drops its stopped analysis, as the worker does.)
             self.slow = lsp_server.slow_without(take(&self.slow), m.uri[..]);
             // (C3: a closed document's analysis is gone: nothing to carry.)
-            self.carried(m.uri[..], "");
+            self.carried(m.uri[..], "", "");
             if self.is_open(m.uri[..]) {
                 self.drop_entries(m.uri[..], false);
             }
@@ -1438,7 +1444,7 @@ impl Super {
         for x in self.carry.iter() {
             if has(self.cached[..], x.uri[..]) {
                 if let Ok(j) = json.parse(x.text[..]) {
-                    rs.push(Obj.new().put("u", Json.Str(x.uri.clone())).put("a", j).done());
+                    rs.push(Obj.new().put("u", Json.Str(x.uri.clone())).put("h", Json.Str(x.digest.clone())).put("a", j).done());
                 }
             }
         }

@@ -61,8 +61,9 @@
 //!    has `analysis` None, and its reads are those an analysis made now would record: checked
 //!    against the open documents and the disk at the restore, with its program and context
 //!    (`restore_analyses`), then kept by `changed` and `check_disk` exactly as a made analysis'
-//!    reads (established here, relied on by the claim that every answer and publish equals an
-//!    eager restore's).
+//!    reads, and checked again at its first use, where one that changed since the batch's
+//!    `check_disk` marks every document dirty (established here, relied on by the claim that
+//!    every answer and publish equals an eager restore's, that publish one batch sooner: §112.6).
 use os;
 use child;
 use diag;
@@ -98,9 +99,14 @@ pub struct Doc {
     /// a restore's analysis is. `rreads` are its reads (the dead worker's analysis', checked at
     /// the restore: the same a new analysis would make), which `changed` and `check_disk` judge
     /// as a made analysis' reads, so that it is dropped, and the documents published again,
-    /// exactly when the analysis an eager restore made would have been.
+    /// exactly when the analysis an eager restore made would have been. `rprogram` and
+    /// `rcontext` are the program and context it was made with (the C3 review's MINOR-2: at its
+    /// first use a different `program_of` makes it an R2 remake, told `A`, as the eager restore's
+    /// analysis would have been remade there).
     restored: bool,
     rreads: [dyn]ReadRec,
+    rprogram: Option<String>,
+    rcontext: [dyn]String,
 }
 
 pub struct Server {
@@ -462,9 +468,9 @@ impl Server {
             let k = self.find(uri[..]);
             let u = uri.clone();
             if k >= 0 {
-                self.docs[k] = Doc { uri: uri, text: text, version: version, analysis: None, dirty: true, main: -1, checked: -1, restored: false, rreads: [] };
+                self.docs[k] = Doc { uri: uri, text: text, version: version, analysis: None, dirty: true, main: -1, checked: -1, restored: false, rreads: [], rprogram: None, rcontext: [] };
             } else {
-                self.docs.push(Doc { uri: uri, text: text, version: version, analysis: None, dirty: true, main: -1, checked: -1, restored: false, rreads: [] });
+                self.docs.push(Doc { uri: uri, text: text, version: version, analysis: None, dirty: true, main: -1, checked: -1, restored: false, rreads: [], rprogram: None, rcontext: [] });
             }
             self.changed(u[..]);
         } else if method == "textDocument/didChange" {
@@ -475,7 +481,7 @@ impl Server {
                 // it (as super.kl `keep` logs it).
                 self.lost = without(take(&self.lost), uri[..]);
                 self.lost_open = without(take(&self.lost_open), uri[..]);
-                self.docs.push(Doc { uri: uri.clone(), text: [], version: None, analysis: None, dirty: true, main: -1, checked: -1, restored: false, rreads: [] });
+                self.docs.push(Doc { uri: uri.clone(), text: [], version: None, analysis: None, dirty: true, main: -1, checked: -1, restored: false, rreads: [], rprogram: None, rcontext: [] });
                 k = self.docs.len - 1;
             }
             if k < 0 {
@@ -537,9 +543,11 @@ impl Server {
     }
 
     /// C3: document `i`'s restored analysis (not made yet) dropped.
-    fn unrestore(var self, i: i64) {
+    pub fn unrestore(var self, i: i64) {
         self.docs[i].restored = false;
         self.docs[i].rreads = [];
+        self.docs[i].rprogram = None;
+        self.docs[i].rcontext = [];
     }
 
     /// Document `uri` was opened, changed or closed (R2, SELF_HOSTING_PLAN §89). Dropped: its own
@@ -629,7 +637,14 @@ impl Server {
     pub fn set_aside(var self) -> [dyn]Kept {
         var out: [dyn]Kept = [];
         for i in 0..self.docs.len {
-            out.push(Kept { analysis: take(&self.docs[i].analysis), checked: self.docs[i].checked, restored: self.docs[i].restored, rreads: take(&self.docs[i].rreads) });
+            out.push(Kept {
+                analysis: take(&self.docs[i].analysis),
+                checked: self.docs[i].checked,
+                restored: self.docs[i].restored,
+                rreads: take(&self.docs[i].rreads),
+                rprogram: take(&self.docs[i].rprogram),
+                rcontext: take(&self.docs[i].rcontext),
+            });
             self.docs[i].restored = false;
         }
         self.checking = true;
@@ -645,6 +660,8 @@ impl Server {
                 self.docs[i].checked = ks[i].checked;
                 self.docs[i].restored = ks[i].restored;
                 self.docs[i].rreads = take(&ks[i].rreads);
+                self.docs[i].rprogram = take(&ks[i].rprogram);
+                self.docs[i].rcontext = take(&ks[i].rcontext);
             }
         }
         self.checking = false;
@@ -692,10 +709,17 @@ impl Server {
             // C3: a restored analysis not made yet is made now, told and counted as the restore's
             // (`R`, klk's `restore:N`): a death in it poisons its document, as in the restore.
             let lazy = self.docs[k].restored && !self.checking;
+            let rreads = take(&self.docs[k].rreads);
+            let rprogram = take(&self.docs[k].rprogram);
+            let rcontext = take(&self.docs[k].rcontext);
             self.unrestore(k);
             let (context, program) = self.program_of(uri);
             // (program_of may have analysed others, never opened or closed one.)
             k = self.find(uri);
+            // (The C3 review's MINOR-2: a module whose program or context changed since the
+            // restore is what R2's check would have remade the eager restore's analysis for: an
+            // analysis (`A`, `analysis:N`), as it was then.)
+            let told_r = self.restoring || (lazy && (self.main_of(k) || (same_program(&rprogram, &program) && same_strs(rcontext[..], context[..]))));
             let open = self.open_docs();
             var failed = false;
             // (The URI JSON-quoted: a client's URI may hold a line end. C2: then the text's
@@ -703,7 +727,7 @@ impl Server {
             let quoted = Json.Str(format(uri)).text();
             let digest = text_digest(self.docs[k].text[..], self.target[..]);
             var hang = false;
-            if self.restoring || lazy {
+            if told_r {
                 self.tell(format("R ", quoted, " ", digest, "\n")[..]);
                 // (klk's own `restore:N`, for the supervisor's tests: no klc counterpart.)
                 if self.faults.restore() {
@@ -779,6 +803,21 @@ impl Server {
             self.docs[k].analysis = Some(a);
             self.docs[k].checked = self.gen;
             self.tell(end[..]);
+            // (The C3 review's MAJOR-1: a disk file its reads found at the restore changed since
+            // this batch's `check_disk`, so this analysis read the new one. The eager restore's
+            // analysis, made at the restore, would have been found stale by the next batch's
+            // `check_disk`, and every document published again: they are dirty now instead (this
+            // batch's publish, or the next's). Nothing is dropped here: callers hold documents'
+            // analyses across `analysed`, `publish`'s `made` and `program_of`'s.)
+            if lazy {
+                var seen: [dyn]String = [];
+                var found: [dyn]lsp_base.Found = [];
+                if stale_reads(rreads[..], &seen, &found) {
+                    for i in 0..self.docs.len {
+                        self.docs[i].dirty = true;
+                    }
+                }
+            }
         }
         k
     }
@@ -817,6 +856,11 @@ impl Server {
                 }
             }
             var lazy = j >= 0 && !holds(self.poisoned[..], u[..]) && !holds(self.lost[..], u[..]) && !self.slow_has(u[..]);
+            // (The C3 review's NIT-2: carried for this text and target, else a bookkeeping slip, a
+            // redelivery or a lost edit, say: made now.)
+            if lazy {
+                lazy = cs[j].digest[..] == text_digest(self.docs[k].text[..], self.target[..])[..];
+            }
             if lazy {
                 lazy = reads_now(&cs[j].reads, open[..], &seen, &found, &opens);
             }
@@ -828,6 +872,8 @@ impl Server {
             if lazy && self.docs[k].analysis.is_none() {
                 self.docs[k].restored = true;
                 self.docs[k].rreads = take(&cs[j].reads);
+                self.docs[k].rprogram = take(&cs[j].program);
+                self.docs[k].rcontext = take(&cs[j].context);
             } else {
                 let _ = self.analysed(u[..]);
             }
@@ -1228,6 +1274,8 @@ pub struct Kept {
     /// C3: a restored analysis not made yet (`Doc.restored`), set aside too.
     restored: bool,
     rreads: [dyn]ReadRec,
+    rprogram: Option<String>,
+    rcontext: [dyn]String,
 }
 
 /// Would each of analysis `a`'s reads of the file `path` find what it found (R2), the open
@@ -1307,9 +1355,11 @@ fn reads_now(reads: *[dyn]ReadRec, open: []const OpenRef, seen: *[dyn]String, fo
 
 /// C3 (SELF_HOSTING_PLAN §112): what a restore needs to give a document's analysis back without
 /// making it, read back from the restore (`carried_of`): its reads, and the program and context
-/// it was made with.
+/// it was made with; and the digest of the text and target it was made at (`text_digest`, from
+/// its `A` or `R` line: the supervisor's, the C3 review's NIT-2).
 pub struct Carried {
     uri: String,
+    digest: String,
     reads: [dyn]ReadRec,
     program: Option<String>,
     context: [dyn]String,
@@ -1346,9 +1396,10 @@ pub fn carried(a: *const Analysis) -> Json {
     Obj.new().put("r", Json.Arr(rs)).put("p", p).put("x", Json.Arr(xs)).done()
 }
 
-/// C3: `carried`'s JSON `j` of document `uri`, read back (None if it isn't that shape: the
-/// document's analysis is then made at the restore).
-pub fn carried_of(uri: str, j: *const Json) -> Option<Carried> {
+/// C3: `carried`'s JSON `j` of document `uri`, made at the text and target of digest `digest`,
+/// read back (None if it isn't exactly that shape, any part of it: the document's analysis is then
+/// made at the restore).
+pub fn carried_of(uri: str, digest: str, j: *const Json) -> Option<Carried> {
     var reads: [dyn]ReadRec = [];
     let rs = match j.get("r") {
         Some(x) => x,
@@ -1378,22 +1429,35 @@ pub fn carried_of(uri: str, j: *const Json) -> Option<Carried> {
         let got = lsp_base.Found { kind: kind.unwrap() as i64, why: format(why.unwrap()), len: len.unwrap() as i64, h: h.unwrap(), g: g.unwrap() };
         reads.push(ReadRec { path: format(path.unwrap()), open: false, got: got });
     }
-    let program = match j.get("p") {
-        Some(p) => match p.str() {
-            Some(u) => Some(format(u)),
-            None => None,
+    // (The C3 review's NIT-3: `p` a string or null, `x` a list of strings, as strictly as `r`.)
+    let pj = match j.get("p") {
+        Some(p) => p,
+        None => return None,
+    };
+    var program: Option<String> = None;
+    if let Some(u) = pj.str() {
+        program = Some(format(u));
+    } else if !pj.is_null() {
+        return None;
+    }
+    let xl = match j.get("x") {
+        Some(xj) => match xj.arr() {
+            Some(l) => l,
+            None => return None,
         },
-        None => None,
+        None => return None,
     };
     var context: [dyn]String = [];
-    if let Some(xj) = j.get("x") {
-        if let Some(xl) = xj.arr() {
-            for x in xl.iter() {
-                context.push(format(x.str().unwrap_or("")));
-            }
+    for x in xl.iter() {
+        match x.str() {
+            Some(t) => context.push(format(t)),
+            None => return None,
         }
     }
-    Some(Carried { uri: format(uri), reads: reads, program: program, context: context })
+    if digest.len == 0 {
+        return None;
+    }
+    Some(Carried { uri: format(uri), digest: format(digest), reads: reads, program: program, context: context })
 }
 
 /// 16 lowercase hexadecimal digits (`textfmt.hex16`'s) as their u64.

@@ -1255,11 +1255,16 @@ FIXTURE_FAULTS = {
     # and the restore gives nothing back: the restore deaths don't fire); after the second, ZP's
     # in the restore (ZM1's `program_of`), ZM1's in its documentSymbol, ZU's in the publish after
     # ZM1's edit; after the third, ZM2's in the restore (its program changed: made there) and ZU's
-    # at its first use (its documentSymbol; the batch form's publish).
+    # at its first use (its documentSymbol; the batch form's publish). The C3 review's fix-ups
+    # (§112.6): `hover:2,analysis:6` counts across ZM1's edit (the 6th `A` is ZM2's analysis, made
+    # because the edit dropped its restored one: MINOR-1, `changed`); `notify:...didChange,
+    # restore:1` dies in ZM1's didChange, and the restore after it dies in ZP's analysis (made
+    # through ZM1's `program_of`) with the redelivered didChange pending (MINOR-3: the C1 review's
+    # path, super.kl's `restoring` branch).
     'lazy': ['request:textDocument/hover', 'request:textDocument/hover,restore:1', 'request:textDocument/hover,restore:2',
              'request:textDocument/hover:2', 'request:textDocument/hover:2,restore:1', 'request:textDocument/hover:2,restore:2',
              'request:textDocument/hover:2,restore:3', 'request:textDocument/hover:3', 'request:textDocument/hover:3,restore:3',
-             'request:textDocument/hover:3,restore:4'],
+             'request:textDocument/hover:3,restore:4', 'request:textDocument/hover:2,analysis:6', 'notify:textDocument/didChange,restore:1'],
 }
 
 
@@ -1506,7 +1511,84 @@ def md_fixture_sessions():
     s.groups += [[s.disk('extra.kl', None)], [s.change('types.kl', T['types.kl'] + '// y\n')] + s.hovers()]
     s.groups += [[s.disk('types.kl', T['types.kl'])], [s.close('types.kl')], s.hovers()]
     out.append(('fixture disk-edit', s.end()))
-    return out + md_fallback_sessions()
+    return out + md_fallback_sessions() + md_c3_sessions()
+
+
+# C3 (the lazy restore, SELF_HOSTING_PLAN §112; its review's MINOR-1, §112.6): disk changes around
+# a restore that gives analyses back unmade. m1.kl and m2.kl are modules of no open program; m2.kl
+# uses d.kl, on the disk only. Each session's deaths are MD_FAULTS' specs (a hover's death, the
+# restore after it giving m1's and m2's analyses back), run as its groups (each one batch) and in
+# lockstep (`md_lockstep`).
+C3_FILES = {
+    'm1.kl': 'pub fn f(x: i64) -> i64 {\n    x + 1\n}\n',
+    'm2.kl': 'use d;\n\npub fn g(x: i64) -> i64 {\n    d.h(x) * 2\n}\n',
+    'd.kl': 'pub fn h(x: i64) -> i64 {\n    x\n}\n',
+}
+C3_BAD_D = 'pub fn h(x: i64) -> i64 {\n    x + bad_d\n}\n'
+
+
+def md_c3_sessions():
+    """C3's disk sessions (c3scen.py's B and C, the C3 review's MINOR-1): [(name, groups)]."""
+    def uri(n):
+        return 'file://' + MD_ROOT + '/' + n
+    st = [0]
+
+    def disk(n, t):
+        return {MD_DISK: MD_ROOT + '/' + n, 'text': t}
+
+    def ds(n):
+        return fx_req(st, 'textDocument/documentSymbol', fx_td(uri(n)))
+
+    def hv(n, line, ch):
+        return fx_req(st, 'textDocument/hover', {**fx_td(uri(n)), 'position': {'line': line, 'character': ch}})
+
+    def start():
+        st[0] = 0
+        return [[disk(n, C3_FILES[n]) for n in sorted(C3_FILES)], [fx_req(st, 'initialize', {'capabilities': {}}), fx_note('initialized', {})],
+                [fx_open(uri('m1.kl'), C3_FILES['m1.kl']), fx_open(uri('m2.kl'), C3_FILES['m2.kl'])], [ds('m1.kl'), ds('m2.kl')]]
+
+    def end():
+        return [[fx_req(st, 'shutdown', None)], [fx_note('exit', None)]]
+    out = []
+    # After the restore, before the first use: d.kl changed on the disk once m1's and m2's analyses
+    # were given back; the next batch's `check_disk` must read m2's restored reads (drop it, and
+    # publish every document again), and the change back again.
+    g = start()
+    g += [[hv('m1.kl', 0, 8)], [ds('m1.kl')], [disk('d.kl', C3_BAD_D)], [hv('m1.kl', 0, 8)], [ds('m2.kl')], [disk('d.kl', C3_FILES['d.kl'])],
+          [ds('m1.kl')]]
+    out.append(('fixture c3-disk-after', g + end()))
+    # Before the restore: d.kl changed on the disk, then a death in the next batch's first message
+    # (the dead worker's `check_disk` saw the change, its `S` line didn't come): the restore finds
+    # m2's carried reads changed and makes its analysis there.
+    g = start()
+    g += [[disk('d.kl', C3_BAD_D)], [hv('m1.kl', 0, 8), ds('m2.kl')], [disk('d.kl', C3_FILES['d.kl'])], [ds('m2.kl')]]
+    out.append(('fixture c3-disk-before', g + end()))
+    return out
+
+
+# The fault specs of the multidoc sessions that have them (lspgold.py's multidoc family: each run
+# as the session's groups and in lockstep, `md_lockstep`). `restore:N` counts from the death's
+# restore. In c3-disk-after the first `R` is m1's analysis, given back, made at its documentSymbol;
+# `restore:2` doesn't fire, since `check_disk` drops m2's given-back analysis before its use (with
+# a `check_disk` blind to it, the C3 review's mutant m1, it fires in m2's documentSymbol). In
+# c3-disk-before the restore makes m2's analysis (its reads changed): `restore:1` poisons m2.
+MD_FAULTS = {
+    'fixture c3-disk-after': ['request:textDocument/hover', 'request:textDocument/hover,restore:1', 'request:textDocument/hover,restore:2',
+                              'request:textDocument/hover,request:textDocument/documentSymbol:3'],
+    'fixture c3-disk-before': ['request:textDocument/hover', 'request:textDocument/hover,restore:1'],
+}
+
+
+def md_lockstep(groups):
+    """A multidoc session's groups, each message its own batch (a group of disk changes kept
+    whole)."""
+    out = []
+    for g in groups:
+        if g and all(MD_DISK in m for m in g):
+            out.append(g)
+        else:
+            out += [[m] for m in g]
+    return out
 
 
 # R3's fallback (Graham's decision 9 (b), SELF_HOSTING_PLAN §92.8): m1.kl is clean up to the

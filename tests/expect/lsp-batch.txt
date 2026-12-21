@@ -695,6 +695,9 @@ status 0
 msgs 24 dbb6b90718df890b
 blk 0 64d5246b3316 a7c06fa39634
 
+== batch fixture lazy | notify:textDocument/didChange,restore:1
+same-as base
+
 == batch fixture lazy | published:1
 same-as base
 
@@ -735,6 +738,13 @@ panics 0
 status 0
 msgs 24 71095a1cfe92376e
 blk 0 25aa833371c2 a7c06fa39634
+err| <panic>
+
+== batch fixture lazy | request:textDocument/hover:2,analysis:6
+status 0
+msgs 24 4675f7748c88930a
+blk 0 c00c7b07680f a7c06fa39634
+err| <panic>
 err| <panic>
 
 == batch fixture lazy | request:textDocument/hover:2,restore:1

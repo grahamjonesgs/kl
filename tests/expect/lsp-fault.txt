@@ -837,6 +837,9 @@ msgs 57 5fd52df40d10aa6b
 blk 0 dac63aeba5e1 ebb669f41167 5025b83c2630 8748191b0ba7
 tree 0 e3b0c44298fc1c14
 
+== fault fixture lazy | notify:textDocument/didChange,restore:1
+same-as base
+
 == fault fixture lazy | published:1
 same-as base
 
@@ -890,6 +893,15 @@ status 0
 ran-to-end 1
 msgs 57 9e3add7d22172166
 blk 0 dac63aeba5e1 27d193d8b688 5025b83c2630 8748191b0ba7
+err| <panic>
+tree 0 e3b0c44298fc1c14
+
+== fault fixture lazy | request:textDocument/hover:2,analysis:6
+status 0
+ran-to-end 1
+msgs 57 09dcef3840011776
+blk 0 dac63aeba5e1 27d193d8b688 6f7d11bd6721 8748191b0ba7
+err| <panic>
 err| <panic>
 tree 0 e3b0c44298fc1c14
 

@@ -681,6 +681,104 @@ status 0
 msgs 45 06fcb5b582de8bc2
 blk 0 5388cb848189 46e99973c8b7 7aae49e5b722
 
+== multidoc fixture c3-disk-after
+status 0
+msgs 15 596b1e36310a3ca8
+blk 0 596b1e36310a
+
+== multidoc fixture c3-disk-after lockstep
+status 0
+msgs 16 312d364dace917e0
+blk 0 312d364dace9
+
+== multidoc fixture c3-disk-after lockstep | request:textDocument/hover
+status 0
+msgs 16 0791b5ba0652fe06
+blk 0 0791b5ba0652
+err| <panic>
+
+== multidoc fixture c3-disk-after lockstep | request:textDocument/hover,request:textDocument/documentSymbol:3
+status 0
+msgs 16 bdc27b1d6e0cb3f0
+blk 0 bdc27b1d6e0c
+err| <panic>
+err| <panic>
+
+== multidoc fixture c3-disk-after lockstep | request:textDocument/hover,restore:1
+status 0
+msgs 16 ddd338a5b3b2c991
+blk 0 ddd338a5b3b2
+err| <panic>
+err| <panic>
+
+== multidoc fixture c3-disk-after lockstep | request:textDocument/hover,restore:2
+status 0
+msgs 16 0791b5ba0652fe06
+blk 0 0791b5ba0652
+err| <panic>
+
+== multidoc fixture c3-disk-after | request:textDocument/hover
+status 0
+msgs 15 e09719eb6845a3c4
+blk 0 e09719eb6845
+err| <panic>
+
+== multidoc fixture c3-disk-after | request:textDocument/hover,request:textDocument/documentSymbol:3
+status 0
+msgs 15 215eacb9b956bd73
+blk 0 215eacb9b956
+err| <panic>
+err| <panic>
+
+== multidoc fixture c3-disk-after | request:textDocument/hover,restore:1
+status 0
+msgs 15 3f7c42c52f740c00
+blk 0 3f7c42c52f74
+err| <panic>
+err| <panic>
+
+== multidoc fixture c3-disk-after | request:textDocument/hover,restore:2
+status 0
+msgs 15 e09719eb6845a3c4
+blk 0 e09719eb6845
+err| <panic>
+
+== multidoc fixture c3-disk-before
+status 0
+msgs 13 254a3f41e1e74a08
+blk 0 254a3f41e1e7
+
+== multidoc fixture c3-disk-before lockstep
+status 0
+msgs 14 f4c34e22db8e942d
+blk 0 f4c34e22db8e
+
+== multidoc fixture c3-disk-before lockstep | request:textDocument/hover
+status 0
+msgs 12 37a1e2ebc1133002
+blk 0 37a1e2ebc113
+err| <panic>
+
+== multidoc fixture c3-disk-before lockstep | request:textDocument/hover,restore:1
+status 0
+msgs 10 ab0d4ad93b3e4516
+blk 0 ab0d4ad93b3e
+err| <panic>
+err| <panic>
+
+== multidoc fixture c3-disk-before | request:textDocument/hover
+status 0
+msgs 11 b15e2101e99bcd89
+blk 0 b15e2101e99b
+err| <panic>
+
+== multidoc fixture c3-disk-before | request:textDocument/hover,restore:1
+status 0
+msgs 9 741d218bf5e0b156
+blk 0 741d218bf5e0
+err| <panic>
+err| <panic>
+
 == multidoc fixture disk-edit
 status 0
 msgs 26 716aaa708b19b0ba
