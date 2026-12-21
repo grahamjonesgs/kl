@@ -1,12 +1,14 @@
-//! Recursive generic types that hold views (ported from lt2u.rs's
-//! `recursive_views`; milestones LT2u and SH5f). Stage: check, run once after
+//! Recursive generic types that hold views (milestones LT2u and SH5f). Stage: check, run once after
 //! `expand.expansion` (pipeline.kl `check_file`).
 //!
 //! Each concrete instance of a generic struct or enum that holds views and
 //! holds itself (`List<str>` with `next: Option<box List<str>>`, `Tree<str>`
-//! with `kids: [dyn]Tree<str>`) is refused, failing closed: the view rules do
-//! not follow a view instance through an owner of itself. The error is
-//! reported at the template's declaration, once per template.
+//! with `kids: [dyn]Tree<str>`, a generic view struct's `L<i64>` with
+//! `[dyn]L<i64>`) is refused, failing closed: the view rules do not follow a
+//! view instance through an owner of itself (types.kl's `lts_elem` says no to
+//! any instance), so such a type's inner views would be ones the checker
+//! doesn't see. The error is reported at the template's declaration, once per
+//! template.
 //!
 //! Entry points: `recursive_views(g, diags)`, over the instances the checked
 //! bodies made (pipeline.kl); `recursive_views_in(tys, struct_spans,
@@ -44,7 +46,7 @@ fn concrete(tys: *Tys, args: i64) -> bool {
     true
 }
 
-/// `reaches`: does a value of type `from` hold a value of type `target`
+/// Does a value of type `from` hold a value of type `target`
 /// (through fields, payloads, `Option`s and `Result`s, tuples, owners and
 /// views; not raw pointers)? (`seen` is an exact cut.)
 fn reaches(tys: *Tys, from: i64, target: i64) -> bool {
@@ -119,7 +121,7 @@ fn variant_parts(tys: *Tys, id: i64, parts: *[dyn]Part) {
     }
 }
 
-/// `recursive_views`: the errors into `diags`.
+/// The test over the checker's instances (`g.tys`): the errors into `diags`.
 pub fn recursive_views(g: *Names, diags: *Diags) {
     recursive_views_in(&g.tys, g.struct_spans[..], g.enum_spans[..], diags);
 }

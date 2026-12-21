@@ -1,6 +1,5 @@
-//! Moved-value and escape checks on the graph (ported from borrow.rs's `Moves`,
-//! `overwrites` and `escape_warnings`). Stage: ownership, over the graphs
-//! graph.kl builds, before the loans.
+//! Moved-value and escape checks on the graph. Stage: ownership, over the
+//! graphs graph.kl builds, before the loans.
 //!
 //! `moves_run` finds the use of a path that was (or may have been) moved, by a
 //! dataflow over the graph, into `out`. `overwrites` gives the overwrite
@@ -32,8 +31,10 @@ use drops;
 
 // ---- paths ----------------------------------------------------------------------
 
-/// A projection's place in borrow.rs's `Proj` order: `Field(k)` < `Index` <
-/// `Deref` < `Payload(v, k)` < `Union`.
+/// A projection's sort key (graph.kl's numbers): fields by index, then
+/// `P_INDEX`, `P_DEREF`, payloads by (variant, field), then `P_UNION`.
+/// `path_cmp` orders paths by it, so the sorted path sets and what is
+/// reported from them follow this order.
 fn proj_key(x: i64) -> i64 {
     let r = x % 8;
     if r == 0 {
@@ -45,7 +46,8 @@ fn proj_key(x: i64) -> i64 {
     r * 1099511627776
 }
 
-/// `Path`'s `Ord` (the root, then the projections): -1, 0 or 1.
+/// The order of paths (the root's kind and id, then the projections by
+/// `proj_key`): -1, 0 or 1.
 pub fn path_cmp(ps: *const Paths, a: i64, b: i64) -> i64 {
     if a == b {
         return 0;
@@ -90,7 +92,7 @@ fn elem_or_error(b: *Bd, t: i64) -> i64 {
     }
 }
 
-/// borrow.rs's `path_ty`: the type of the place a path names.
+/// The type of the place a path names.
 pub fn path_ty(b: *Bd, p: i64) -> i64 {
     let rk = b.paths.recs[p].rk;
     let id = b.paths.recs[p].rid;
@@ -115,7 +117,10 @@ pub fn path_ty(b: *Bd, p: i64) -> i64 {
     t
 }
 
-/// borrow.rs's `held_text`: `Root::Held(id, k)`'s text (milestone V-b).
+/// The text of a held root (`R_HELD`: local `id`, lifetime `k`; milestone
+/// V-b): the view fields of the view struct the view parameter (or a
+/// closure's capture, at `proj`'s field) points to, as source writes them:
+/// `self.src`, `p.{a, b}`.
 fn held_text(b: *Bd, id: i64, k: i64, proj: []const i64) -> String {
     let f = b.f;
     let lt = b.lty(id);
@@ -183,8 +188,8 @@ fn held_text(b: *Bd, id: i64, k: i64, proj: []const i64) -> String {
                 }
                 None => have = false,
             },
-            // (Not a struct, a `*VS` view parameter: on with the local's
-            // type, as klc's `(_, t)` arm; the SH5a2 built review's MINOR 5.)
+            // (Not a struct (a `*VS` view parameter): on with the local's
+            // name and type; the SH5a2 built review's MINOR 5.)
             _ => {}
         }
     }
@@ -229,7 +234,7 @@ fn parts_text(name: str, parts: []const String) -> String {
     s
 }
 
-/// borrow.rs's `path_text`: a path as source (`p.next`, `*p`, `xs`).
+/// A path as source (`p.next`, `*p`, `xs`).
 pub fn path_text(b: *Bd, p: i64) -> String {
     let f = b.f;
     let rk = b.paths.recs[p].rk;
@@ -499,8 +504,9 @@ struct MvE {
     ids: [dyn]i64,
 }
 
-/// `MoveState`: each (maybe) moved path with its moves, by path id; the
-/// paths moved on every way here.
+/// What is (maybe) moved at a point: each moved path with the moves that
+/// moved it (`may`, sorted by path id); and the paths moved on every way
+/// here (`must`).
 struct MState {
     may: [dyn]MvE,
     must: [dyn]i64,
@@ -575,7 +581,10 @@ struct MInfo {
     free: bool,
 }
 
-/// How a place is used (`Use`).
+/// How a place is used, for the check against moved paths: all of it (a
+/// read, a move, a borrow), its own bytes (`.len`, `== null`), `free` (what
+/// was moved out of it doesn't matter), or an assignment (it gets a new
+/// value, but what holds it must be there).
 let U_DEEP: i64 = 0;
 let U_SHALLOW: i64 = 1;
 let U_FREE: i64 = 2;
@@ -600,7 +609,9 @@ fn is_local_path(b: *Bd, pl: Place) -> i64 {
     }
 }
 
-/// `Moves::run`: the uses of moved paths, into `out`.
+/// The uses of moved paths, into `out`: a forward dataflow of what is
+/// (maybe) moved at each point (`MState`), joined at the blocks' starts,
+/// then each event checked against it.
 pub fn moves_run(b: *Bd, out: *[dyn]Diag) {
     var mv = Moves { info: collections.HashMap.new(), loops: [] };
     for bl in b.blocks.iter() {
@@ -768,9 +779,13 @@ impl Moves {
         false
     }
 
-    /// `check_use`: a use of `p` that touches a moved path.
+    /// Reports a use of `p`, used as `u`, if it touches a (maybe) moved path:
+    /// for a deep use a path either is a prefix of the other, for a shallow
+    /// use or a `free` a moved prefix of `p`, for an assignment a moved
+    /// proper prefix.
     fn check_use(self, b: *Bd, st: *const MState, p: i64, u: i64, deep_verb: str, span: Span, dfr: Option<Span>, out: *[dyn]Diag) {
-        // (The first hit in `Path` order, as the BTreeMap's `find`.)
+        // (The first hit in `path_cmp`'s order: `may` is sorted by path
+        // id, not by that order.)
         var hit = -1;
         for k in 0..st.may.len {
             let q = st.may[k].p;
@@ -903,8 +918,8 @@ impl Moves {
                     let n = b.p.tys.params[pp].name.clone();
                     let bn = b.p.tys.trait_name(bd);
                     var d2 = d.note(Some(b.p.tys.params[pp].span), format("`", n, "` isn't `Copy`, so ", types.a_code(n[..]), " may own memory (a String, a `[dyn]` array), and using it moves it"));
-                    // (On the parameter, not the moved path's type: klc's
-                    // `Type::Param(p)`, the SH5a2 review's MAJOR 1.)
+                    // (The parameter's own type, `tys.param(pp)`, not the
+                    // moved path's type: the SH5a2 review's MAJOR 1.)
                     let pty = b.p.tys.param(pp);
                     if let Some(note) = own_where_note(b, pty) {
                         d2 = d2.note(None, note);
@@ -1010,10 +1025,14 @@ fn box_dyn_in(b: *Bd, t: i64, seen: *[dyn]i64) -> bool {
     }
 }
 
-/// types.rs's `own_where_note` (milestone I-b): another method's own
-/// `where` on the type.
+/// The note for a type that another method's own `where` bounds
+/// (milestone I-b, IB13, IB41): a projection `I.A` or a type holding one,
+/// `Bx<I.A>`. The bounds are `Program.own_wheres` (the type, "`Tr.twice`'s
+/// `where Self.A: Copy`"). Such a `where` binds only its method, as in
+/// Rust; I-a let every method of the trait or `impl` rely on it.
 fn own_where_note(b: *Bd, ty0: i64) -> Option<String> {
-    // (A method's own copies of shared parameters stand for those.)
+    // (A method's own copies of shared parameters, in its body after the
+    // check, stand for those: `copy_of`.)
     var ps: [dyn]i64 = [];
     b.p.tys.params_in(ty0, &ps);
     var back: [dyn]types.Sub = [];
@@ -1092,7 +1111,7 @@ fn own_where_note(b: *Bd, ty0: i64) -> Option<String> {
     Some(own_where_tail(first[..], them, whole[..]))
 }
 
-/// The end of `own_where_note`'s text (types.rs, after `whole`).
+/// The end of `own_where_note`'s text, after `whole` is chosen.
 fn own_where_tail(first: str, them: str, whole: str) -> String {
     format(first, ", as in Rust (Kl before I-b let every method rely on ", them, "): write the `where` on this method too, or, ", whole)
 }
@@ -1204,8 +1223,11 @@ fn str_has(st: []const String, k: str) -> bool {
     false
 }
 
-/// borrow.rs's `overwrites`: the overwrite warnings, except at a place
-/// `take` emptied on every path to it.
+/// The overwrite warnings (`Ev.Overwrite`), but at a place `take` has
+/// emptied on every path to it with no write or call since (`ov_step`: a
+/// dataflow of "must be empty", keys joined by intersection; the review's
+/// m1: `let old = take(&p.a); p.a = v;` is the idiom chapter 6
+/// recommends, and drops nothing).
 pub fn overwrites(b: *Bd, out: *[dyn]Diag) {
     var any = false;
     for bl in b.blocks.iter() {
@@ -1296,9 +1318,14 @@ pub fn overwrites(b: *Bd, out: *[dyn]Diag) {
 
 // ---- escape warnings --------------------------------------------------------------
 
-/// borrow.rs's `escape_warnings` (milestone A, plan §27.6): an automatic
-/// drop of a local a raw pointer was made from, with the fixes `forget`
-/// and `drop` where the drop is sure.
+/// The escape warning (milestone A, plan §27.6, AD10): an automatic drop of
+/// a local a raw pointer was made from (drops.kl's `FnDrops.escapes`), once
+/// per local and place. The fixes `forget(x);` and `drop(x);` go before the
+/// drop where they compile as written: the drop is sure, no other local of
+/// the function has the local's name nor is named `drop` or `forget`, no
+/// `defer` reads it; at a block's end the block gives no value; at a
+/// `return`, `break` or `continue`, it is a statement of its own and its
+/// value reads neither the local nor a view (the review's MINOR 1).
 pub fn escape_warnings(b: *Bd, fd: *const drops.FnDrops, out: *[dyn]Diag) {
     // (Nothing to warn of: the body isn't walked; SH6e's review, NIT 2.)
     if fd.escapes.len == 0 {
@@ -1306,8 +1333,8 @@ pub fn escape_warnings(b: *Bd, fd: *const drops.FnDrops, out: *[dyn]Diag) {
     }
     var done: [dyn]IdLo = [];
     // The locals a deferred statement uses, the blocks by their closing
-    // brace and the exits' values by where they start (the last of each
-    // place, as klc's maps keep).
+    // brace and the exits' values by where they start (for a place held by
+    // two, `last_at` takes the one recorded last: the inner, in pre-order).
     var deferred: [dyn]i64 = [];
     var blocks: [dyn]IdLo = [];
     var exits: [dyn]IdLo = [];
@@ -1473,14 +1500,15 @@ fn last_nl(s: str) -> i64 {
     -1
 }
 
-/// borrow.rs `DropFix`: a drop warning's fix, one edit.
+/// A drop warning's fix (`forget(x);` or `drop(x);`, the prelude's): its
+/// title and one edit.
 pub struct DropFix {
     title: String,
     span: Span,
     text: String,
 }
 
-/// borrow.rs `call_before`: `verb(name);` inserted before the statement
+/// `verb(name);` inserted before the statement
 /// starting at `at` (on a line of its own when the statement starts its
 /// line).
 fn call_before(b: *Bd, verb: str, name: str, at: u32) -> DropFix {
@@ -1491,7 +1519,7 @@ fn call_before(b: *Bd, verb: str, name: str, at: u32) -> DropFix {
     DropFix { title: format("insert `", verb, "(", name, ");`"), span: Span { lo: at, hi: at }, text: t }
 }
 
-/// borrow.rs `call_at_end`: `verb(name);` inserted as the last statement
+/// `verb(name);` inserted as the last statement
 /// of a block whose closing brace is at `close`.
 fn call_at_end(b: *Bd, verb: str, name: str, close: u32) -> DropFix {
     let before = b.p.text_before(close as i64);

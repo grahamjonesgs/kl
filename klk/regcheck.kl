@@ -1,5 +1,4 @@
-//! The checker's free functions about device registers and interrupts
-//! (ported from check.rs's "device registers" section).
+//! The checker's free functions about device registers and interrupts.
 //!
 //! Stage: check. Pure walks over the Hir: `consuming_reads` and `most_per_reg` find
 //! the reads of a register whose read has an effect (`RegSpan`), for the "consuming
@@ -20,7 +19,7 @@ use types;
 use device.{RegDef};
 use names.{Names};
 
-/// A read of a consuming register (`(RegId, Span)`).
+/// A read of a consuming register: the register's id and the read's span.
 pub struct RegSpan {
     reg: i64,
     span: Span,
@@ -199,9 +198,9 @@ fn list(h: *const Hir, regs: []const RegDef, l: ast.List, out: *[dyn]RegSpan) {
     }
 }
 
-/// `most_per_reg`: the reads of alternative ways, for each register those
-/// of the way that reads it most often (the last of equals, as Rust's
-/// `max_by_key`), the registers in order.
+/// The reads of alternative ways: for each register those of the way that
+/// reads it most often (of equals the last, a choice inherited from the
+/// retired Rust klc), the registers in order.
 pub fn most_per_reg(ways: *const [dyn][dyn]RegSpan, out: *[dyn]RegSpan) {
     var regs: [dyn]i64 = [];
     for w in ways.iter() {
@@ -350,8 +349,8 @@ pub fn reads_c_global(h: *const Hir, g: *const Names, e: i64) -> bool {
 test fn most_per_reg_takes_the_last_of_equals_and_the_most() {
     let at = |lo: u32| Span { lo: lo, hi: lo + 1 };
     var ways: [dyn][dyn]RegSpan = [];
-    // Register 1: once in each way (equal: Rust's `max_by_key` takes the
-    // last); register 0: twice in the first way.
+    // Register 1: once in each way (equal: the last is taken); register 0:
+    // twice in the first way.
     var a: [dyn]RegSpan = [];
     a.push(RegSpan { reg: 1, span: at(1) });
     a.push(RegSpan { reg: 0, span: at(2) });

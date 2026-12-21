@@ -1,6 +1,8 @@
-//! Attributes: `#[repr(...)]`, `#[link_section]`, `#[align]`, `#[derive]`, and the lint
-//! attributes `#[allow]`, `#[warn]` and `#[deny]` (ported from names/attrs.rs; the lint
-//! attributes from L1b, SELF_HOSTING_PLAN §90).
+//! Attributes: `#[repr(...)]` on a struct, `#[unsafe(link_section = ".name")]` and `#[align(N)]`
+//! on a top-level variable, `#[intrinsic]` on a function of the library (lib/cpu.kl,
+//! lib/atomic.kl), `#[derive]`, and the lint attributes `#[allow]`, `#[warn]` and `#[deny]` (L1b,
+//! SELF_HOSTING_PLAN §90). Rust's syntax and, where Rust has one, its spelling. The parser keeps
+//! them as written (ast.kl `Attr`); this module checks them and says what they mean.
 //!
 //! Stage: names (declaration collection). Reads attribute lists out of the Ast and
 //! checks them, reporting through `Diags`.
@@ -11,7 +13,7 @@
 //! `block_attrs` (a method's, an `impl`'s or a trait's: only the lint attributes), `derives`,
 //! `lint_attrs` (the lint attributes' names checked against lintnames.kl; whether
 //! `all_zero_drop` is allowed), `lint_scopes` (the program's lint attributes as klc reads them,
-//! L7), `shown` (an attribute as written, for messages).
+//! L7), `shown` (an attribute as written, for `klc doc` and the language server's index).
 //!
 //! The lint attributes go on every item (a function, struct, enum or top-level variable), on an
 //! `impl` or `trait` block and on a method. Each names lints, their groups or `all`, from the
@@ -32,14 +34,20 @@ use symtab.{Syms};
 use wide.{Wide};
 use lintnames;
 
+/// The largest alignment `#[repr(align(N))]` and `#[align(N)]` take: 64 KiB (a page of the
+/// board's Linux; Rust allows up to 2^29, but a local of such a type realigns the stack by up
+/// to N bytes).
 pub let MAX_ALIGN: i64 = 65536;
 
-/// `Repr`: `packed`, `align` (0 for none).
+/// What a struct's `#[repr(...)]` says: `packed` (Some(1)) or `packed(N)` (Some(N)), and
+/// `align(N)`; None where it says nothing.
 pub struct Repr {
     packed: Option<i64>,
     align: Option<i64>,
 }
 
+/// What a top-level variable's attributes say: its section and alignment, None where they say
+/// nothing.
 pub struct GlobalAttrs {
     section: Option<String>,
     align: Option<i64>,
@@ -62,7 +70,8 @@ fn known_word(k: str) -> String {
     format(k[i..j])
 }
 
-/// (`site`: klc's caller, its `#[track_caller]`.)
+/// `unknown attribute` on `on`, with what `on` takes and a did-you-mean (`site`: the quick
+/// fix's key in the site map, the caller's, as `Diag.fix` takes it).
 fn unknown(syms: *const Syms, a: *const Attr, on: str, known: []const str, diags: *Diags, site: str) {
     let n = name_of(syms, a);
     var list: String = [];
@@ -91,7 +100,12 @@ fn not_unsafe(syms: *const Syms, a: *const Attr, diags: *Diags) {
     }
 }
 
-/// `RESERVED_SECTIONS`: a name (with `*`: any section it starts) and why.
+/// Sections the loader, the C runtime or the linker give a meaning to: a variable put in one
+/// would run as code (`.init_array`, `.text`, `.init`), become thread-local (`.tdata`), be made
+/// read-only after relocation (`.data.rel.ro`) or break the program's linking (`.got`,
+/// `.eh_frame`, `.debug_info`), whatever Kl's checks say. A name ending in `*` is refused with
+/// any suffix (`.init_array.100`, `.text.hot`, `.eh_frame_hdr`); another as written or followed
+/// by `.` and more (`.init.x`). Each name's why is `reserved_why`'s, at the same index.
 fn reserved_list() -> [32]str {
     [".init_array*", ".fini_array*", ".preinit_array*", ".ctors*", ".dtors*", ".init", ".fini", ".text*", ".tdata*", ".tbss*", ".data.rel.ro*", ".got*", ".plt*", ".eh_frame*", ".gcc_except_table*", ".dynamic*", ".dynsym*", ".dynstr*", ".hash", ".gnu.hash*", ".gnu.version*", ".rel", ".rela", ".interp*", ".note*", ".debug*", ".zdebug*", ".stab*", ".comment", ".symtab", ".strtab", ".shstrtab"]
 }
@@ -144,7 +158,7 @@ fn named_after(name: str, p: str) -> bool {
     name == p || (starts_with(name, p) && name.len > p.len && name[p.len] == '.')
 }
 
-/// `reserved_section`: the reserved stem and why.
+/// Is `name` one of `reserved_list`'s sections? Its pattern (without `*`) and why.
 pub fn reserved_section(name: str) -> Option<Reserved> {
     let ps = reserved_list();
     for i in 0..ps.len {
@@ -166,6 +180,9 @@ pub struct Reserved {
     why: str,
 }
 
+/// Does LLVM make a section of this name NOBITS (zero-filled at load, so it can't hold a
+/// non-zero initial value)? `.bss`, `.sbss`, `.lbss` and names after them (`.bss.x`), as
+/// LLVM's `getELFKindForNamedSection`.
 pub fn nobits_section(name: str) -> bool {
     named_after(name, ".bss") || named_after(name, ".sbss") || named_after(name, ".lbss")
 }
@@ -180,6 +197,8 @@ fn wide_text(n: Wide) -> String {
     s
 }
 
+/// `N` of `align(N)` or `packed(N)`: a power of two from 1 to `MAX_ALIGN`; None, with an
+/// error, otherwise (none for a 0 whose literal already has an error).
 fn align_arg(tree: *const Ast, name: str, args: List, span: Span, diags: *Diags) -> Option<i64> {
     if args.len == 1 {
         if let AttrArg.Int(n, at) = tree.attr_args[tree.ids[args.start]] {
@@ -206,7 +225,8 @@ fn is_int_name(n: str) -> bool {
     n == "u8" || n == "u16" || n == "u32" || n == "u64" || n == "i8" || n == "i16" || n == "i32" || n == "i64"
 }
 
-/// `struct_repr`: a struct's `#[repr(...)]`.
+/// A struct's attributes: `#[repr(C)]`, `#[repr(packed)]`, `#[repr(packed(N))]`,
+/// `#[repr(align(N))]` and their lists (`#[repr(C, packed)]`), and the lint attributes.
 pub fn struct_repr(tree: *const Ast, syms: *const Syms, attrs: List, diags: *Diags) -> Repr {
     var r = Repr { packed: None, align: None };
     var seen_repr: Option<Span> = None;
@@ -324,7 +344,8 @@ fn graphic_name(t: str) -> bool {
     true
 }
 
-/// `global_attrs`: a top-level variable's attributes.
+/// A top-level variable's attributes: `#[unsafe(link_section = ".name")]`, `#[align(N)]` and
+/// the lint attributes.
 pub fn global_attrs(tree: *const Ast, syms: *const Syms, attrs: List, diags: *Diags) -> GlobalAttrs {
     var g = GlobalAttrs { section: None, align: None };
     var seen: [dyn]i64 = [];
@@ -400,7 +421,8 @@ pub fn global_attrs(tree: *const Ast, syms: *const Syms, attrs: List, diags: *Di
     g
 }
 
-/// `fn_attrs`: is the function `#[intrinsic]` (klc's libraries only)?
+/// A function's attributes: `#[intrinsic]`, only in the library (`library`), and the
+/// lint attributes. True for an intrinsic.
 pub fn fn_attrs(tree: *const Ast, syms: *const Syms, attrs: List, library: bool, diags: *Diags) -> bool {
     var intrinsic = false;
     for k in 0..attrs.len {
@@ -470,7 +492,8 @@ fn args_text(tree: *const Ast, syms: *const Syms, xs: List, out: *String) {
     }
 }
 
-/// `attrs::shown`: an attribute as written, `#[repr(C, packed)]`.
+/// An attribute as written, in the formatter's spacing (`#[repr(C, packed)]`,
+/// `#[unsafe(link_section = ".dma")]`): for `klc doc` and the language server's index.
 pub fn shown(tree: *const Ast, syms: *const Syms, a: *const Attr) -> String {
     var s = format(syms.text(a.name.name));
     if let Some(xs) = a.args {
@@ -489,7 +512,9 @@ pub fn shown(tree: *const Ast, syms: *const Syms, a: *const Attr) -> String {
     format("#[", s, "]")
 }
 
-/// `derives`: the traits `#[derive(...)]` names.
+/// The traits `#[derive(A, B)]` names on a struct or an enum (milestone W), in order, once
+/// each (a repeat is an error); the other attributes of an enum (`on`) are reported (a
+/// struct's are `struct_repr`'s).
 pub fn derives(tree: *const Ast, syms: *const Syms, attrs: List, on: str, diags: *Diags) -> [dyn]Ident {
     var out: [dyn]Ident = [];
     for k in 0..attrs.len {

@@ -1,11 +1,12 @@
-//! Recursive-descent parser: tokens to the syntax tree (ported from the Rust klc's parser.rs).
+//! Recursive-descent parser: tokens to the syntax tree.
 //!
 //! Stage: front end, after the lexer. `parse(tokens, diags, table, tree)` appends
 //! a file's items to the arenas of `Ast` (ast.kl) and returns its `Module`.
 //! `parse_with_roles` also records each token's role (`Role`, for `klc fmt`, klfmt.kl);
 //! `parse` keeps none. `type_text` and `bound_text` print a type or bound as written;
-//! `move_scan` finds a `move` closure token; `set_height` / `MAX_HEIGHT` set the
-//! nesting limit (see Invariants).
+//! `move_scan` decides whether `move` starts a closure in a file (else the first
+//! `move` that makes it an ordinary name); `set_height` / `MAX_HEIGHT` set the
+//! chain height limit (see Invariants).
 //!
 //! Errors are pushed to the diagnostics list and the failing rule returns `Err(())`.
 //! Statement and item rules then resynchronise (skip to the next `;`, `}` or item
@@ -19,11 +20,12 @@
 //! Shape: the nodes go in the arenas of an `Ast`, which the parser owns while it
 //! runs, as it does the diagnostics and the symbol table (moved in and out by `parse`).
 //!
-//! Invariants: the nesting height limit is set once at start-up by main.kl from
-//! `stacklimit.height_for` (klc's formula, sized to the stack klk got); the parser
-//! refuses deeper expressions exactly where klc does, and later recursive stages
-//! rely on that bound to stay within the stack. Word ids (`W_PUB`, ...) are
-//! symtab.kl's fixed ids, so the symbol table must be created by `Syms.new`.
+//! Invariants: the chain height limit is set once at start-up by main.kl (tools.kl in
+//! klc-tools) from `stacklimit.height_for`, sized to the stack klk got (the retired Rust
+//! klc's formula, so a chain is refused where it refused it); the parser refuses deeper
+//! expressions there, and later recursive stages rely on that bound to stay within the
+//! stack. Word ids (`W_PUB`, ...) are symtab.kl's fixed ids, so the symbol table must be
+//! created by `Syms.new`.
 //!
 //! Relies on: lexer.kl, ast.kl, symtab.kl, diag.kl, wide.kl.
 //! Called from modules.kl (`load_files`); also the tools and regions.kl.
@@ -35,27 +37,34 @@ use symtab.{Syms};
 use wide.{Wide};
 use text;
 
-/// How deeply expressions, blocks, types, prefix operators and `else if`s
-/// may nest (klc's MAX_NESTING).
+/// How deeply expressions, blocks, types, patterns (KF1), prefix operators
+/// and `else if`s may nest, together. The parser and the stages after it
+/// recurse that deep, and a file of 100,000 nested parentheses would
+/// overflow the stack: 512 levels is far beyond real code.
 let MAX_NESTING: i64 = 512;
 
-/// How long an expression's chains may be (klc's MAX_HEIGHT, KF2, with
-/// klc's full stack): a chain's links (binary operators, casts, and a call,
+/// How long an expression's chains may be (KF2), with klk's full stack
+/// (stacklimit.kl): a chain's links (binary operators, casts, and a call,
 /// method call, field, index, `?` or type arguments after an operand) each
-/// count one, and so do the levels nested in its operands below its last
-/// link. Less with less stack: `HEIGHT`.
+/// count one, and so do the levels nested in its operands (`enter`) below
+/// its last link; up to MAX_NESTING levels may be nested above that. A chain
+/// doesn't nest, so MAX_NESTING doesn't bound it, but every pass after the
+/// parser recurses down it, and 12,000 `+`s or method calls overflowed the
+/// Rust klc's stack. 16,384 is far beyond real code. With less stack (an
+/// address space limit, `ulimit -v`) the limit is less (`HEIGHT`), so that a
+/// long chain is refused, not a crash.
 pub let MAX_HEIGHT: i64 = 16384;
 
 /// Where the attributes go (the note of a misplaced one; L1b).
 let ATTR_PLACES: str = "`#[repr(...)]` goes on a struct, `#[unsafe(link_section = \"...\")]` and `#[align(N)]` on a top-level variable; the lint attributes `#[allow(...)]`, `#[warn(...)]` and `#[deny(...)]` on any item, `impl`, trait or method";
 
-/// This run's limit on a chain's height (klc's thread-local `HEIGHT`):
-/// MAX_HEIGHT unless klk's stack is smaller than klc's (stacklimit.kl
-/// `height_for`, set by main.kl before anything is parsed; KF9).
+/// This run's limit on a chain's height: MAX_HEIGHT unless klk's stack is
+/// smaller than the full one (stacklimit.kl `height_for`, set by main.kl
+/// before anything is parsed; KF9).
 var HEIGHT: i64 = 16384;
 
-/// Sets this run's limit on a chain's height (klc's `set_height`): at
-/// most MAX_HEIGHT.
+/// Sets this run's limit on a chain's height, from the stack klk has (main.kl,
+/// tools.kl): at most MAX_HEIGHT.
 pub fn set_height(h: i64) {
     HEIGHT = if h < MAX_HEIGHT { h } else { MAX_HEIGHT };
 }
@@ -101,7 +110,7 @@ struct QualParts {
 }
 
 /// What the parser decided a token is, where its spelling alone doesn't
-/// say (klc's `parser::Role`): `klc fmt` (klfmt.kl) spaces tokens by it.
+/// say: `klc fmt` (klfmt.kl) spaces tokens by it.
 /// Indexed like the tokens.
 pub enum Role {
     None,
@@ -143,7 +152,7 @@ pub enum Role {
     ClosureClose,
 }
 
-/// A role's name, as klc's `{:?}` prints it (`klc dump-ast --roles`).
+/// A role's name, the variant's (`klc dump-ast --roles`).
 pub fn role_name(r: Role) -> str {
     match r {
         Role.None => "None",
@@ -172,8 +181,8 @@ pub fn parse(tokens: [dyn]Token, diags: *Diags, table: *Syms, tree: *Ast) -> Mod
     parse_roles(tokens, diags, table, tree, &roles, false)
 }
 
-/// `parse`, and each token's role into `roles` (klc's `parse_with_roles`;
-/// for `klc fmt` and `dump-ast --roles`).
+/// `parse`, and each token's role into `roles` (for `klc fmt` and `dump-ast
+/// --roles`).
 pub fn parse_with_roles(tokens: [dyn]Token, diags: *Diags, table: *Syms, tree: *Ast, roles: *[dyn]Role) -> Module {
     parse_roles(tokens, diags, table, tree, roles, true)
 }
@@ -308,11 +317,9 @@ struct Parser {
     depth: i64,
     /// The nesting limit was reported (once per file).
     too_deep: bool,
-    /// The height of the parts parsed so far at this level (klc's
-    /// `height`, KF2).
+    /// The height of the parts parsed so far at this level (KF2).
     height: i64,
-    /// The `height` of each level `enter`ed, for `leave` (klc's `nested`
-    /// keeps it in a local).
+    /// The `height` of each level `enter`ed, for `leave`.
     beside: [dyn]i64,
     /// The chain limit was reported (once per file).
     too_long: bool,
@@ -371,15 +378,15 @@ impl Parser {
     }
 
     /// One level deeper, or false with an error if that is more than
-    /// MAX_NESTING levels (klc's `nested`; the caller steps back out).
+    /// MAX_NESTING levels; the caller steps back out with `leave`.
     ///
-    /// (A choice, not a Kl limit: klc's `nested(|p| p.rule())` closure form
-    /// works in Kl (design probe p7), but each level would add a closure's
-    /// frames on the recursion's path, which is what bounds klk's depth
-    /// (OPEN_ITEMS §1h item 21). The price: every caller must do `self.depth
-    /// -= 1` before any `?` that leaves it. The same goes for the explicit
-    /// save and restore of `no_struct` and `in_cast`, klc's `with_no_struct`
-    /// and `with_cast`.)
+    /// (A choice, not a Kl limit: a closure form, `nested(|p| p.rule())` as
+    /// the retired Rust klc wrote it, works in Kl (design probe p7), but each
+    /// level would add a closure's frames on the recursion's path, which is
+    /// what bounds klk's depth (OPEN_ITEMS §1h item 21). The price: every
+    /// caller must `leave` before any `?` that leaves it. The same goes for
+    /// the explicit save and restore of `no_struct` and `in_cast` around a
+    /// rule.)
     fn enter(var self) -> bool {
         if self.depth >= MAX_NESTING {
             if !self.too_deep {
@@ -395,8 +402,8 @@ impl Parser {
         true
     }
 
-    /// Back out of a level `enter`ed (klc's `nested`, after its rule):
-    /// the level is one taller than its parts, beside those before it.
+    /// Back out of a level `enter`ed: the level is one taller than its
+    /// parts, beside those before it.
     fn leave(var self) {
         self.depth -= 1;
         let b = self.beside[self.beside.len - 1];
@@ -408,15 +415,18 @@ impl Parser {
         }
     }
 
-    /// The start of a chain (klc's `chain_start`, KF2): the height of the
-    /// parts beside it.
+    /// The start of a chain (KF2): the height of the parts beside it, for
+    /// `chain_end`; its first operand's is counted from 0.
     fn chain_start(var self) -> i64 {
         let b = self.height;
         self.height = 0;
         b
     }
 
-    /// One more link of a chain of height `h` (klc's `chain_link`).
+    /// One more link of a chain of height `h` (KF2), whose new part (an
+    /// operand, the arguments, an index), parsed since the last link, is
+    /// `self.height` tall; `at` is its operator. Fails, with an error, past
+    /// this run's limit (`HEIGHT`).
     fn chain_link(var self, h: i64, at: Span) -> Result<i64, ()> {
         var n = h;
         if self.height > n {
@@ -435,8 +445,8 @@ impl Parser {
         Ok(n)
     }
 
-    /// A part of a chain that isn't a link of its own (klc's
-    /// `chain_join`: a method call's arguments).
+    /// A part of a chain of height `h` that isn't a link of its own (KF2: a
+    /// method call's arguments), `self.height` tall.
     fn chain_join(var self, h: i64) -> i64 {
         var n = h;
         if self.height > n {
@@ -446,7 +456,8 @@ impl Parser {
         n
     }
 
-    /// The end of a chain (klc's `chain_end`).
+    /// The end of a chain of height `h` (KF2), beside parts of height
+    /// `beside` (`chain_start`).
     fn chain_end(var self, beside: i64, h: i64) {
         if h > beside {
             self.height = h;
@@ -459,7 +470,7 @@ impl Parser {
         self.peek() == t
     }
 
-    /// Marks the next token's role (klc's `mark`; nothing for `parse`).
+    /// Marks the next token's role (nothing for `parse`, which keeps none).
     fn mark(var self, r: Role) {
         if self.pos < self.roles.len {
             self.roles[self.pos] = r;
@@ -1511,7 +1522,8 @@ impl Parser {
     }
 
     /// The type the `impl` block `c` is for, written at its name: `Stack`,
-    /// or `Stack<T>` with the `impl`'s parameters (klc's `own_type`).
+    /// or `Stack<T>` with the `impl`'s parameters; a trait's `impl`, a copy
+    /// of its written type (`head`).
     fn own_type(var self, c: ImplCtx) -> i64 {
         if let Some(h) = c.head {
             return self.tree.clone_type(h);
@@ -1664,7 +1676,8 @@ impl Parser {
     /// A list of type parameters, `<T, U: Ord + Copy>` (`<` is next), and
     /// the lifetimes before them, which go in `lts`. For a struct's or
     /// enum's declaration (`marked`) its view mark, a lifetime first in the
-    /// list, goes in `views` too (klc's `generic_params_marked`).
+    /// list, goes in `views` too (milestone V-b, VB25: `struct Lexer<'a>`,
+    /// `struct Window<'a, T>`).
     fn generic_params(var self, marked: bool, views: *Option<Ident>, lts: *[dyn]i64) -> Result<List, ()> {
         self.mark(Role.AngleOpen);
         let open = self.bump().span;
@@ -3460,10 +3473,10 @@ impl Parser {
         lts.push(self.new_ident(Ident { name: l, span: at }));
     }
 
-    /// klc's `item_cut` (KF16): what deleting the tokens `k0` to `k1`
-    /// deletes so that what is left still parses: after a `+` (`dyn Tr +
-    /// 'a`) the `+` too; alone in a `<...>` list the `<>` too; one of
-    /// several its comma; else the tokens.
+    /// What deleting the tokens `k0` to `k1` deletes so that what is left
+    /// still parses (KF16): after a `+` (`dyn Tr + 'a`) the `+` too; alone in
+    /// a `<...>` list the `<>` too; one of several its comma; else the
+    /// tokens.
     fn item_cut(self, k0: i64, k1: i64) -> Span {
         let last = self.toks.len - 1;
         let lo = self.toks[k0].span.lo;
@@ -4699,7 +4712,7 @@ impl Parser {
         self.expect(Tok.FatArrow, "`=>`")?;
         let block_like = self.at_block_like();
         // A block-like body ends the arm (as in Rust). A bare `match` as
-        // the body is one level deeper, as `expr` is (klc's `nested`, KF2);
+        // the body is one level deeper, as `expr` is (`enter`, KF2);
         // the other block-like bodies have their block's level.
         var body = 0;
         if block_like && !self.at(Tok.Match) {
@@ -4746,7 +4759,7 @@ impl Parser {
 
     /// A pattern without `|` at its top: one of `pattern_atom`'s, or a
     /// range `a..=b`, `a..b`, `a..`, `..=b`, `..b`, or the `..` of a tuple
-    /// or variant pattern. One level deeper (klc's `nested`, KF1): with no
+    /// or variant pattern. One level deeper (`enter`, KF1): with no
     /// limit, klk died with a bare SIGSEGV ~2,800 levels deep on 8 MB
     /// (OPEN_ITEMS §1h, item 21).
     fn pattern(var self) -> Result<i64, ()> {
@@ -5081,9 +5094,12 @@ impl Parser {
 
     // ---- types as text -------------------------------------------------
 
-    /// klc's `strip_spans`: a written type's text for `same_type_expr`. A
-    /// kind klc shows with its spans (`{:?}`) can only equal itself, and two
-    /// types compared here are never the same node: it is shown by its id.
+    /// A written type's text without its spans, for `is_self` to compare two
+    /// written types (`self: T` in a trait's `impl` for `T`). The kinds not
+    /// spelt out (arrays, function types other than `fn()`, qualified types)
+    /// are shown by their node id, so they never compare equal: the two types
+    /// compared are never the same node (the retired Rust klc printed these
+    /// with their spans, to the same effect).
     fn strip_spans(self, t: i64) -> String {
         let x = self.tree.types[t];
         var out: String = [];
@@ -5122,18 +5138,19 @@ impl Parser {
         out
     }
 
-    /// A type as Kl writes it (klc's `type_text`).
+    /// A type as Kl writes it (`type_text`).
     fn type_text(self, t: i64) -> String {
         type_text(&self.tree, &self.sy, t)
     }
 
-    /// A bound as Kl writes it (klc's `bound_text`).
+    /// A bound as Kl writes it (`bound_text`).
     fn bound_text(self, b: BoundRef) -> String {
         bound_text(&self.tree, &self.sy, b)
     }
 }
 
-/// A type as Kl writes it (klc's `type_text`).
+/// A type as Kl writes it (milestone I): for messages, the fixes that move a
+/// written type, `klc doc` and the language server.
 pub fn type_text(tree: *const Ast, sy: *const Syms, t: i64) -> String {
     let x = tree.types[t];
     var out: String = [];
@@ -5235,7 +5252,7 @@ fn types_text(tree: *const Ast, sy: *const Syms, out: *String, l: List) {
     }
 }
 
-/// A bound as Kl writes it (klc's `bound_text`).
+/// A bound as Kl writes it (milestone I).
 pub fn bound_text(tree: *const Ast, sy: *const Syms, b: BoundRef) -> String {
     var out: String = [];
     append(&out, sy.text(b.name.name));

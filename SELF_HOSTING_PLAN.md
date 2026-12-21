@@ -17323,6 +17323,130 @@ the name; mono.kl `reached`, `unique_symbols`, `all_zero_warnings`, `scalar`, `n
 lower.rs; small fixes in device, build, debuginfo, dynobj, instreg and regions. Checks then:
 `refactor_check --comments-only` PASS, `klc fmt --check` clean.
 
+## 106. P1b: ownership and front-end comments (2026-12-21)
+
+P1, family 2: the comments of the ownership stages and the front end rewritten in klk's own terms
+(branch `p1b`, from e1a4dc4f), done the way §105.1 ended P1a: every comment that pointed to the
+retired Rust sources (`x.rs`'s `name`, `Mod::name`, `Type::Variant`, "ported from", "klc's" for the
+Rust compiler, Rust types and closures) was paired with the Rust doc at `seed-1` (src/*.rs; an
+adapted pairing script, plus a grep of the seed for `impl` methods it misses). What still holds is
+ported in klk's terms (klk modules and functions, Kl types, no Rust paths), what doesn't is
+corrected, and every statement was checked against the klk code. Comments only, in the 26 files of
+the family; no other file is touched. A historical note stays only where it explains a choice,
+phrased "inherited from the retired Rust klc" or "as the retired Rust klc ...": regcheck.kl
+`most_per_reg` (the last of equals), paths.kl (Rust's `Path` rules and OS error texts, which the
+stored answers hold), lexer.kl `char_at` (`?` inside a character), parser.kl (the chain height
+formula and `MAX_HEIGHT`'s 12,000-link overflow, `enter`'s missing closure form), ast.kl (`dump-ast`
+prints the old field names), loans.kl `Ev.Activate`'s dead `check_it`, ownstage.kl `xp_text` (the
+retired comparison's line).
+
+| file | hunks | comment lines (new) | | file | hunks | comment lines (new) |
+|---|---|---|---|---|---|---|
+| graph.kl | 246 | 699 | | attrs.kl | 15 | 38 |
+| loans.kl | 97 | 331 | | paths.kl | 10 | 30 |
+| ast.kl | 94 | 157 | | callonly.kl | 8 | 20 |
+| ownstage.kl | 36 | 106 | | viewparams.kl | 7 | 14 |
+| parser.kl | 31 | 75 | | lt2x.kl | 4 | 12 |
+| holders.kl | 34 | 74 | | recviews.kl | 4 | 9 |
+| moves.kl | 22 | 61 | | lexer.kl | 4 | 8 |
+| cover.kl | 22 | 58 | | regcheck.kl | 4 | 7 |
+| traits.kl | 21 | 56 | | r9walk.kl, f8walk.kl, collect.kl | 2, 4, 5 | 5 each |
+| drops.kl | 27 | 55 | | flow.kl, constfold.kl, uses.kl, symtab.kl | 1, 3, 1, 1 | 3, 3, 1, 1 |
+
+25 files, 1,833 lines in, 819 out. unicode.kl is unchanged (below).
+
+**Docs ported** (about 330): graph.kl about 130 (every `Ev` variant and side table, the `R_*`,
+`P_*`, `O_*`, `WK_*` and other codes, `Place`, about 45 `Bd` fields, about 80 functions whose doc
+was empty or a bare name); loans.kl about 70 (a header that says what a loan is, how it is live and
+what conflicts; `LState` and its entries; the transfer, `classify`, the apartness and element
+rules, `reseed`'s audit of where a split value's records are seeded); ast.kl the header and every
+variant of `Stmt`, `ExprKind` and `PatKind`, `Closure`, `Module` and about 25 more; holders.kl about
+18 (`HolderInfo`, `Ss`, the R9 and F8 tests, `own_run`, `SC_OWNING`'s owning iterators); traits.kl
+14 (each step's rules: `collect_traits`, `impl_heads`, `impl_signatures`, `view_targets`,
+`bound_instances`, `impl_args`, `lang_traits`, `dispatch` ...); cover.kl 14 and a header with
+coverage.rs's account of the constructors, integer splitting, reachability and the step limit;
+ownstage.kl 12 (`Classes`, `held_classes`' fixpoint, `view_items`, the xpart gates and
+`xpart_what`, `hidden_names`, `held_value_gates`); drops.kl 11 (`State`, `FnDrops`, `Point`,
+`rpo`, `apply`, `number_exits` ...); moves.kl 9 (`overwrites`' must-be-empty dataflow,
+`escape_warnings`' fix conditions, `own_where_note`, `check_use`); parser.kl, attrs.kl, recviews.kl,
+lt2x.kl, r9walk.kl, callonly.kl the rest.
+
+**Corrected**, where the comment was wrong or stale:
+- graph.kl header: the `klk stage own` dump and cfgdump.kl (deleted at P3) named as users, and
+  drops.kl as a builder of graphs (only ownstage.kl and instcheck.kl build them); `Bd.class_read`
+  is written only since P3 (its "own form's replay" reader is gone); `Bd`'s doc no longer describes
+  cfgdump.kl's printout.
+- loans.kl: holders.kl listed under "Relies on" (unused); `NO_VAL` named a field `LState.vid` (it
+  is `vids` and `vbid`); `roots_of` carried `owner_roots`' doc.
+- drops.kl header: `number_exits` numbers only `return` (a `?` too), `break` and `continue`, not
+  block ends.
+- callonly.kl header: the invariant "runs only when no function is pending" (nothing pends since
+  SH5h-2): it runs after the checker has checked every body.
+- ownstage.kl: `run_checked`'s order (`held_value_gates` and `view_items` come after pass 2 and the
+  flow passes, not with pass 1); `held_classes` says what is lowered and why it is sound;
+  `xp_set_w`'s caller is instcheck.kl.
+- holders.kl: `init`'s doc sat on `owning`; `own_run` said "not mono's recheck", but `SC_OWNING`
+  applies in it.
+- flow.kl header named `referenced` in ownstage.kl, which doesn't exist; parser.kl's header said
+  `move_scan` finds a `move` closure token and `set_height` sets the nesting limit (it decides
+  whether `move` starts closures, and sets the chain height limit); ast.kl `TOutlives` (regions.kl
+  reads it too), `Module.impls`, `ExprKind.Break` (a labeled block takes a value too); attrs.kl
+  `unknown`'s `site` (the quick fix's site key, not a `#[track_caller]`).
+- traits.kl header: `dispatch` decides how a trait object may call each method, not "which calls
+  are static or `dyn`".
+
+**Left:**
+- unicode.kl: generated by klk/tools/unicode_tables.rs, and checked against Rust's char functions
+  by design, so its Rust names stay. Its lines 8 ("klc's are Rust `str`s") and 11 ("the toolchain
+  that builds klc") are stale; the fix belongs in the generator, outside this family.
+- String literals, which are output: drops.kl 660's panic names "drops.rs AD35"; "klc's library",
+  "klc's iterator", "klc's prelude", "klc's `FromIterator` rule" and the like in holders.kl
+  (1103-1332), viewparams.kl 619, r9walk.kl 354, 371, traits.kl 348-351, 507-508, 1823, 1853-1887,
+  loans.kl 2322, 4072-4073, 6769, 6976-7134, graph.kl 4666-4941, 7737 (these mean the compiler
+  that runs, so they read true); Rust comparisons in messages (traits.kl 538, 1781, 1813, 1861,
+  1977, moves.kl 1116, attrs.kl 326, 376, parser.kl 1503-4813, graph.kl 6231): Kl's rules said
+  against Rust's, kept.
+- Comparisons with Rust that describe Kl's rules stay in comments ("as Rust refuses ... E0499",
+  Rust 2024 temporaries, rustc's integer splitting).
+- Outside the family: selfcheck.kl still says "loans.rs `Loans::new`" (904) and "loans.rs's" (929);
+  pipeline.kl's `checked_parts` still says "check.rs's parts" (another branch edits it).
+- parser.kl's 450 comment lines were not each re-read: every Rust pointer, the header and the
+  docs of the functions touched were.
+
+Checks: `refactor_check.py --comments-only --no-gates --base e1a4dc4f --klc
+~/Documents/src/kl-int7/build/klc`: PASS (every file's tokens the same); `klc fmt --check` clean on
+the 26 files. No gates run (comment-only).
+
+### 106.1 Spot review (2026-12-21)
+
+Every correction listed above was checked against the code and holds, with one placement slip: the
+`roots_of` / `owner_roots` fix is in graph.kl, not loans.kl. A sample of 64 changed comments
+(graph.kl 25, loans.kl 17, parser.kl 10, others 12: drops, callonly, ownstage, holders, flow,
+attrs, traits, r9walk, f8walk, paths, regcheck, lexer) was read against klk's code and the seed's
+Rust docs. The ported docs are faithful to the Rust and hold in klk, LD and AD references
+included. 5 of the 64 were wrong or misleading (about 8%), all fixed here. One more fix is in the
+ownstage.kl header, which wasn't in the sample. Comments only; `refactor_check.py
+--comments-only` PASS, `klc fmt --check` clean.
+
+- graph.kl header: lt2x.kl was named as a reader of the graphs (it uses none). The readers are
+  drops.kl, moves.kl and loans.kl, and selfcheck.kl through `SC_GRAPH`.
+- ownstage.kl `run_checked`: the new doc put the graphs and the drops' analysis under the
+  borrow-check condition. They run for every function with a body, and only `held_classes` and
+  `check_run` are gated. The header (not in the sample) had the signature wrong: it named
+  `whole` and `borrow_whole`, which don't exist. It also had the old order
+  (`held_value_gates` before the xpart steps), no `held_classes`, and "mono.kl via
+  `check_run`" where it means instcheck.kl. It is rewritten to match `run_checked`.
+- loans.kl `U32MAX`: `U32MAX - id` is also a parameter's held placeholder's site. The
+  `- 1000000 - id * 1024 - field` site is `Ev.ParamPart`'s capture loan as well as
+  `Ev.ParamHeld`'s with a field, not only "a held loan's".
+- holders.kl `SC_OWNING`: "Release builds never set it" is a Rust build-mode idea. It now says
+  klk's `klc` never sets it (klc-tools only).
+- parser.kl `strip_spans`: "function types with parameters". Every function type but `fn()`
+  is shown by its id, including one with a result and no parameters.
+- Small: loans.kl's "Relies on" gains check.kl (`shown_j`, `postfix_operand`). Three lines over
+  100 characters (graph.kl `BF_*`, `expr`; loans.kl `Skip`) are rewrapped, as is parser.kl's
+  header, which was cut mid-sentence.
+
 ## 108. int8: merging phB4, p1a, lspC1 (2026-12-21)
 
 Branch `int8` from main (e1a4dc4f, §103's int7), in ~/Documents/src/kl-int8: phase B4's D2 and

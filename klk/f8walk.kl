@@ -1,4 +1,4 @@
-//! F8 view walk (ported from src/check/f8walk.rs; milestone LT1+, SH5f).
+//! F8 view walk (milestone LT1+, SH5f).
 //! Stage: ownership, a pass over the bridged `Program` before the graphs
 //! (pipeline.kl runs it after `r9walk`, only when `p.f8` is set).
 //!
@@ -38,7 +38,7 @@ use types;
 use hir.{Program, ExprKind, Stmt, IdPair};
 use hir;
 
-/// How a value is used by what contains it (f8walk.rs's `Ctx`).
+/// How a value is used by what contains it.
 enum Ctx {
     /// Read through: `*e`, `e[i]`.
     Through,
@@ -56,8 +56,8 @@ enum Ctx {
     Other,
 }
 
-/// The regions of function `g`'s template (klc's `regions.as_deref()`,
-/// whatever `by_regions`).
+/// The regions of function `g`'s template, whether or not they route its
+/// calls (`by_regions`; `Program.regions_of` gives them only when they do).
 fn tmpl_regions(p: *const Program, g: i64) -> Option<*const hir.FnRegions> {
     let t = match p.funcs[g].inst {
         Some(i) => i.tm,
@@ -664,7 +664,7 @@ pub fn walk(p: *Program, diags: *Diags) {
     out.sort_by(|a: *const Diag, b: *const Diag| if a.span.lo != b.span.lo { a.span.lo.cmp(&b.span.lo) } else { a.span.hi.cmp(&b.span.hi) });
     var keep: [dyn]bool = [];
     for k in 0..out.len {
-        // (`dedup_by`: the same span and message as the one before.)
+        // (Dropped: the same span and message as the one before.)
         keep.push(!(k > 0 && out[k].span.lo == out[k - 1].span.lo && out[k].span.hi == out[k - 1].span.hi && out[k].msg == out[k - 1].msg));
     }
     for k in 0..out.len {

@@ -10,7 +10,7 @@
 //!
 //! Folding follows Kl's run-time semantics: integers wrap, a shift amount is masked to the
 //! width, a signed `MIN / -1` is `MIN`, an `f64` operation is IEEE's (`%` is C's `fmod`), an
-//! `f64` cast to an integer is Rust's `as` (toward zero, saturating, NaN to 0). Err gives the
+//! `f64` cast to an integer is Kl's `as` (toward zero, saturating, NaN to 0). Err gives the
 //! span of what isn't constant and a reason (often empty; check.kl and mono.kl word the
 //! message around it).
 //!
@@ -201,7 +201,7 @@ pub trait ConstEnv {
                             _ => false,
                         };
                         if t.signed() {
-                            // (Rust's wrapping_div/rem: MIN / -1 is MIN, MIN % -1 is 0.)
+                            // (As at run time: MIN / -1 is MIN, MIN % -1 is 0.)
                             if sb == -1 {
                                 let z: u64 = 0;
                                 v = if div { z - a } else { 0 };
@@ -328,7 +328,7 @@ fn const_int(k: ExprKind) -> Option<u64> {
     }
 }
 
-/// `x as T` for an integer type T (Rust's `as`: toward zero, saturating, NaN to 0), the bit
+/// `x as T` for an integer type T (Kl's `as`: toward zero, saturating, NaN to 0), the bit
 /// pattern for T.
 fn f64_to_int(x: f64, t: IntTy) -> u64 {
     match t {

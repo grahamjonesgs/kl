@@ -1,5 +1,4 @@
-//! Which str holders may hold non-static text (ported from own.rs's
-//! `StaticStrs` and `holder_info`, plus parts of plainargs.rs and f8walk.rs).
+//! Which str holders may hold non-static text, and the static-string rule.
 //! Stage: ownership, before the graphs: graph.kl asks it as it builds, and the
 //! own-run is the first per-function check.
 //!
@@ -33,13 +32,19 @@ use text;
 use hir;
 use lt2x;
 
-/// `klc --self-check`'s recheck mode (SH6i; mono.rs's debug recheck, own.rs's `recheck`): set by
-/// selfcheck.kl while it rechecks the instances, None otherwise. Is a function klc's owning
-/// iterators' `next` (whose strs are static there, LT3b's G)?
+/// `klc --self-check`'s recheck mode (SH6i; milestone LT3b, G, LD472): set by selfcheck.kl
+/// while it rechecks mono's instances, None otherwise. Is a function (an instance) `next` or
+/// `next_back` of the library's owning iterators (`IntoIter<str>`, `BoxIter<str>`)? A str they
+/// give is static there: an element of the `[dyn]str` or `box []str` the program gave by value
+/// (E3′). klk's `klc` never sets it (klc-tools only).
 pub var SC_OWNING: Option<fn(*const Program, i64) -> bool> = None;
 
-/// `own::HolderInfo`: the dynamic str holder locals, and the expressions
-/// (by span) judged dynamic or non-static.
+/// What the static-string rule judges of a function's str holders
+/// (milestone LT2x, plan §38.36.2, X4, LD557, LD587): its `[dyn]str`/`[N]str`
+/// locals that may hold a str that isn't static (`dynamic`); the spans of the
+/// holder-typed expressions it judges so (a dynamic local, a `collect`, a
+/// literal: `dyn_exprs`); and the spans of the strs stored into a holder
+/// local that aren't static (`nonstatic`: graph.kl's W4 joins only those).
 pub struct HolderInfo {
     dynamic: [dyn]i64,
     dyn_exprs: collections.HashSet<IdPair>,
@@ -52,7 +57,7 @@ impl HolderInfo {
     }
 }
 
-/// `[(lo, hi), ...]`, sorted (the B dump's form).
+/// `[(lo, hi), ...]`, sorted (graph.kl's `inputs_line`).
 pub fn pairs(o: *String, xs: []const IdPair) {
     var v: [dyn]IdPair = [];
     for x in xs.iter() {
@@ -72,8 +77,8 @@ pub fn pairs(o: *String, xs: []const IdPair) {
     append(o, "]");
 }
 
-/// `str_binds`' answer for one local: the whole value (None), read from
-/// storage (Some(None)), or not static (Some(why)).
+/// `str_binds`' answer for one local: the whole value (`B_WHOLE`), read
+/// from storage, so static (`B_STATIC`), or not static (`B_DYN`, with why).
 let B_WHOLE: i64 = 0;
 let B_STATIC: i64 = 1;
 let B_DYN: i64 = 2;
@@ -92,31 +97,37 @@ struct SetRec {
     x: i64,
 }
 
-/// `StaticStrs` (recheck off).
+/// The static-string rule for one function. A `str` local is static when
+/// every value it is given is (worked out for the whole function at once,
+/// not per program point); a parameter isn't, unless it is a `str<'static>`
+/// (LT1, LD32: its callers give it only static text).
 struct Ss<'a> {
     p: *'a Program,
     f: i64,
     dynamic: [dyn]bool,
     raws: [dyn]bool,
     /// Why, for the locals that may hold a str that isn't static (the
-    /// first value found that isn't static; own.rs's `whys`).
+    /// first value found that isn't static; `has_why`: one is set).
     whys: [dyn]String,
     has_why: [dyn]bool,
     whole: [dyn]SetRec,
-    /// The function's walk (`own::walk_block`): expressions, and
+    /// The function's body in pre-order (`pre_block`): expressions, and
     /// statements as `-1 - s`.
     order: [dyn]i64,
-    /// The R9 parameters (`admitted.r9`).
+    /// The R9 parameters (`admitted.r9`), if it is an admitted closure's
+    /// body (milestone LT2, LD232): a str read through one is never static.
     r9: [dyn]i64,
     /// The F8 locals (`f8_locals` of the template), and whether the
     /// function is an F8 one.
     f8l: [dyn]i64,
     f8on: bool,
-    /// The texts (`whys`) are kept: own.rs's run, not `holder_info`.
+    /// The texts (`whys`) are kept: `own_run`, not `holder_info`.
     texts: bool,
 }
 
-/// `own::holder_info` (not the recheck mode).
+/// The judgement of function `f`'s str holders, for graph.kl's builder
+/// (milestone LT2x): `Ss` without its texts, and nothing to walk in a
+/// function without a str holder (most have none).
 pub fn holder_info(p: *Program, f: i64) -> HolderInfo {
     var h = HolderInfo.new();
     var order: [dyn]i64 = [];
@@ -141,9 +152,10 @@ pub fn holder_info(p: *Program, f: i64) -> HolderInfo {
     h
 }
 
-/// `plainargs::r9_root`: the R9 parameter (of `r9`) a place expression
-/// reads through (-1). One function, as klc's: own.rs's `why` (here) and
-/// borrow.rs's builder (graph.kl) share it (the SH5a1 built review's NIT 1).
+/// The R9 parameter (of `r9`) a place expression reads through (`*x`,
+/// `**x`, `(*x).0`, `x[i]` of a `*const str`): the local at its root, -1 if
+/// none. One function: `why` (here), graph.kl's builder and r9walk.kl share
+/// it (the SH5a1 built review's NIT 1).
 pub fn r9_root(p: *const Program, r9: []const i64, e: i64) -> i64 {
     match p.hir.exprs[e].kind {
         ExprKind.Deref(x) => match p.hir.exprs[x].kind {
@@ -204,10 +216,8 @@ impl<'a> Ss<'a> {
         false
     }
 
-    /// `with_mode`: the parameters, the F8 forms' locals and the strs a
-    /// `match` binds.
-    /// The recheck's `owning_iter_next` (`SC_OWNING`): in every function `own_run` judges, in an
-    /// instance only in `holder_info` (borrow.rs's `f.inst.is_some()`).
+    /// The recheck's owning-iterator test (`SC_OWNING`): in every function `own_run` judges,
+    /// and in `holder_info` only for an instance.
     fn owning(self, g: i64) -> bool {
         match SC_OWNING {
             Some(h) => (self.texts || self.p.funcs[self.f].inst.is_some()) && h(self.p, g),
@@ -215,6 +225,8 @@ impl<'a> Ss<'a> {
         }
     }
 
+    /// The start: the parameters, the F8 forms' locals and the strs a
+    /// `match` binds.
     fn init(var self) {
         let f = self.f;
         let n = self.p.funcs[f].locals.len;
@@ -308,9 +320,9 @@ impl<'a> Ss<'a> {
         }
     }
 
-    /// `str_binds`: the str bindings of pattern `q` matching a value of
-    /// type `t`; `through`: an `Option`, `Result`, tuple or view type on
-    /// the way.
+    /// The str bindings of pattern `q` (matching a value of type `t`),
+    /// each with its answer (`BindRec`); `through`: the first `Option`,
+    /// `Result`, tuple or view type on the way, if any.
     fn str_binds(var self, q: i64, t: i64, through: i64, out: *[dyn]BindRec) {
         match self.p.hir.pats[q] {
             Pat.Bind(id, _) => out.push(BindRec { id: id, k: B_WHOLE, why: [] }),
@@ -379,7 +391,8 @@ impl<'a> Ss<'a> {
         []
     }
 
-    /// `holder_stores`: (holder local, str expression) pairs.
+    /// The strs stored into a holder local: (holder local, str expression)
+    /// pairs.
     fn holder_stores(self) -> [dyn]SetRec {
         var vecs: [dyn]SetRec = [];
         for e in self.order.iter() {
@@ -512,7 +525,10 @@ impl<'a> Ss<'a> {
         }
     }
 
-    /// `raw_of`: is the str `e` made from raw memory?
+    /// Is the str `e` text made from raw memory, or read through a raw
+    /// pointer or a raw slice (milestone LT2x, LD587, the built review's
+    /// MAJOR 4: by the expression, not by `why`'s text)? It never enters a
+    /// holder: graph.kl gives what is reached through raw memory no loan.
     fn raw_of(self, e: i64) -> bool {
         match self.p.hir.exprs[e].kind {
             ExprKind.Local(id) => id < self.raws.len && self.raws[id],
@@ -553,8 +569,8 @@ impl<'a> Ss<'a> {
         }
     }
 
-    /// `why_holder`: may the str holder value `e` hold a str that isn't
-    /// static?
+    /// May the str holder value `e` (`[dyn]str`, `[N]str`) hold a str that
+    /// isn't static (milestone LT2x, X4)?
     fn why_holder(var self, e: i64) -> bool {
         match self.p.hir.exprs[e].kind {
             ExprKind.Local(id) => self.dynamic[id],
@@ -598,7 +614,7 @@ impl<'a> Ss<'a> {
         }
     }
 
-    /// `why`: may the str value `e` view what isn't static?
+    /// May the str value `e` view what isn't static?
     fn why(var self, e: i64) -> bool {
         // A str read through an R9 parameter (LT2, LD232), or through an F8
         // view (LT1+, F9): never static.
@@ -752,8 +768,7 @@ impl<'a> Ss<'a> {
         true
     }
 
-    /// `fixpoint`: the locals given a value that isn't static, until
-    /// nothing changes.
+    /// The locals given a value that isn't static, until nothing changes.
     fn fixpoint(var self) {
         let stores = self.holder_stores();
         var sets: [dyn]SetRec = [];
@@ -838,7 +853,7 @@ impl<'a> Ss<'a> {
         }
     }
 
-    /// `info`: the judgement once `fixpoint` has run.
+    /// The holders' judgement once `fixpoint` has run (milestone LT2x).
     fn info(var self, h: *HolderInfo) {
         let n = self.dynamic.len;
         for i in 0..n {
@@ -885,7 +900,8 @@ fn has_i(xs: []const i64, x: i64) -> bool {
 }
 
 impl<'a> Ss<'a> {
-    /// own.rs's `through_f8`: a place read through an F8 view.
+    /// Is `e` a place read through an F8 view (milestone LT1+, F9): `*q`,
+    /// a field or element of one, with `q` an F8 view (`is_f8`)?
     fn through_f8(var self, e: i64) -> bool {
         if !self.f8on {
             return false;
@@ -899,7 +915,8 @@ impl<'a> Ss<'a> {
         }
     }
 
-    /// f8walk.rs's `is_f8` (through `f8_value`).
+    /// Is `e`'s value an F8 view? Fail closed (LT1p-c7): any view of an F8
+    /// pointee's type that isn't recognisably static storage (`storage`).
     fn is_f8(var self, e: i64) -> bool {
         let t = self.ety(e);
         if !self.f8on || !self.p.tys.f8_ptr(t) {
@@ -912,7 +929,8 @@ impl<'a> Ss<'a> {
         !self.storage(e)
     }
 
-    /// f8walk.rs's `storage`: a view of static storage (LD542, LD722).
+    /// Is `e`'s value (of an F8 pointee's view type) recognisably a view of
+    /// static storage (LD542, LD722)? A join: all of its values.
     fn storage(var self, e: i64) -> bool {
         match self.p.hir.exprs[e].kind {
             ExprKind.Temp(x, _) => self.storage(x),
@@ -975,7 +993,8 @@ impl<'a> Ss<'a> {
     }
 }
 
-/// f8walk.rs's `ret_f8(..).is_some()`: does `g` return an F8 view?
+/// Is function `g`'s result at an F8 position (a view of an F8 pointee
+/// whose lifetime isn't `'static`)? f8walk.kl's `ret_f8` is Some.
 pub fn ret_f8(p: *Program, g: i64) -> bool {
     if !p.tys.f8_ptr(p.funcs[g].ret) {
         return false;
@@ -998,8 +1017,9 @@ pub fn ret_f8(p: *Program, g: i64) -> bool {
     false
 }
 
-/// f8walk.rs's `param_f8(..).is_some()`: is parameter `k` of `g` at an F8
-/// position?
+/// Is parameter `k` of function `g` at an F8 position (a top-level view
+/// of an F8 pointee whose lifetime isn't `'static`)? f8walk.kl's
+/// `param_f8` is Some.
 pub fn param_f8(p: *Program, g: i64, k: i64) -> bool {
     if k >= p.funcs[g].params.len {
         return false;
@@ -1032,9 +1052,10 @@ pub fn param_f8(p: *Program, g: i64, k: i64) -> bool {
     false
 }
 
-// ---- own.rs's run (SH5a2) -----------------------------------------------------------
+// ---- the rule's errors (SH5a2) -----------------------------------------------------
 
-/// own.rs's `Why`: what a str value may view, and where that is declared.
+/// Why a str value isn't static, for messages: what it views, and where
+/// that is declared.
 struct WhyT {
     what: String,
     at: Option<Span>,
@@ -1072,8 +1093,8 @@ impl<'a> Ss<'a> {
         Some(WhyT { what: what, at: Some(l.span) })
     }
 
-    /// own.rs's `why` with its texts: None if the str value `e` is
-    /// static, else what it may view.
+    /// `why` with its texts: None if the str value `e` is static, else what
+    /// it may view.
     fn why_text(var self, e: i64) -> Option<WhyT> {
         if self.r9.len > 0 {
             let q = r9_root(self.p, self.r9[..], e);
@@ -1284,7 +1305,8 @@ impl<'a> Ss<'a> {
         Some(WhyT { what: format("what `", name, "` returns (it may view what an argument views)"), at: None })
     }
 
-    /// own.rs's `why_holder` with its texts.
+    /// `why_holder` with its texts: None if the str holder value `e` holds
+    /// only static strs, else what one may view.
     fn why_holder_text(var self, e: i64) -> Option<WhyT> {
         match self.p.hir.exprs[e].kind {
             ExprKind.Local(id) => {
@@ -1348,8 +1370,7 @@ impl<'a> Ss<'a> {
         }
     }
 
-    /// `stores_in`: the str values `e` stores somewhere other than a
-    /// local, and where.
+    /// The str values `e` stores somewhere other than a local, and where.
     fn stores_in(var self, e: i64, out: *[dyn]StoreRec) {
         let t = self.ety(e);
         match self.p.hir.exprs[e].kind {
@@ -1449,7 +1470,7 @@ impl<'a> Ss<'a> {
         }
     }
 
-    /// `place_name`: a place's description.
+    /// A place's description: "the field `P.name`".
     fn place_name(var self, q: i64) -> String {
         match self.p.hir.exprs[q].kind {
             ExprKind.Field(b, i) => {
@@ -1535,8 +1556,10 @@ fn name_head(s: str) -> String {
     format(s[..i])
 }
 
-/// own.rs's `StaticStrs::run` for function `f` (not mono's recheck):
-/// its errors into `out`.
+/// The static-string rule on function `f` (`Ss` with its texts): a `str`
+/// stored anywhere but a local (a field, an element, a global, the target
+/// of a `*str`) must be static, so it can never outlive the bytes it views.
+/// Its errors into `out`.
 pub fn own_run(p: *Program, f: i64, out: *[dyn]Diag) {
     var order: [dyn]i64 = [];
     p.hir.pre_block(p.funcs[f].body, &order);
@@ -1649,7 +1672,7 @@ pub fn own_run(p: *Program, f: i64, out: *[dyn]Diag) {
             any_raw = true;
         }
     }
-    // (SH5g: `active_basic`'s case, LT2x's, as klc's run asks it.)
+    // (SH5g: in an active function (lt2x.kl `active_basic`) too, LT2x.)
     if any_raw && (dyn_holder || lt2x.active_basic(p, f)) {
         for r in lits.iter() {
             if me.raw_of(r.x) {

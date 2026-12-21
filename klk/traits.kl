@@ -1,14 +1,14 @@
 //! Trait steps of the names stage: traits, impls, derives, bound instances.
 //!
 //! Stage: names (called from collect.kl's `collect`, between type collection and
-//! signature checking). Ported from the Rust klc's names/traits.rs.
+//! signature checking).
 //!
 //! Entry points, in the order collect.kl runs them: `collect_traits` (the trait
 //! table; the prelude's traits first), `collect_impls` and `impl_methods`
 //! (the `impl` items, their methods against the trait's), `collect_derives`,
 //! `impl_heads` (heads, orphan rule, overlap), `lang_traits` (the language items
 //! the checker looks up), `bound_instances` (generic traits' instances and
-//! bounds), `view_targets`, `dispatch` (which calls are static or `dyn`),
+//! bounds), `view_targets`, `dispatch` (how a trait object may call each method),
 //! `impl_signatures`, `impl_clashes`; also `builtin_methods`, `impl_word` and
 //! `module_of_head`, which check.kl calls. `clear_ctx` resets the per-step
 //! context between steps.
@@ -48,8 +48,10 @@ fn has_i64(xs: []const i64, x: i64) -> bool {
     false
 }
 
-/// `collect_traits` (step 1t): registered, the prelude's nine first; then
-/// their supertraits, without cycles, and each `Self`'s bounds.
+/// The traits (step 1t, before the functions' names): registered, the
+/// prelude's nine first (ids 0 to 8, whatever the module order), each with
+/// its `Self`; then their supertraits, without cycles, and each `Self`'s
+/// bounds.
 pub fn collect_traits(g: *Names, diags: *Diags) {
     var decls: [dyn]i64 = [];
     for want in 0..9 {
@@ -264,8 +266,9 @@ pub fn collect_impls(g: *Names, diags: *Diags) {
     }
 }
 
-/// `impl_methods`: each `impl`'s functions matched to its trait's
-/// methods by name; the required ones it doesn't write kept (`missing`).
+/// Each `impl`'s functions matched to its trait's methods by name (after
+/// step 1b): one the trait doesn't have is reported; the required ones the
+/// `impl` doesn't write are kept (`Names.missing`) for their error.
 pub fn impl_methods(g: *Names, diags: *Diags) {
     for item_idx in 0..g.m.items.len {
         let Item.Impl(i) = g.m.items[item_idx] else { continue };
@@ -331,7 +334,7 @@ pub fn impl_methods(g: *Names, diags: *Diags) {
     }
 }
 
-/// `impl_word`: an `impl`'s keyword.
+/// The word `impl` of an `impl` spanning `span`.
 pub fn impl_word(span: Span) -> Span {
     Span.new(span.lo as i64, span.lo as i64 + 4)
 }
@@ -350,7 +353,7 @@ fn head_mod_name(g: *const Names, m: i64) -> String {
     format("module `", n, "`")
 }
 
-/// `builtin_methods`: the built-in methods of a head.
+/// The built-in methods of a head (plan §25.7).
 pub fn builtin_methods(head: Head) -> [dyn]str {
     var v: [dyn]str = [];
     match head {
@@ -411,7 +414,11 @@ pub fn builtin_methods(head: Head) -> [dyn]str {
     v
 }
 
-/// `impl_heads` (step 4): the `impl`s' types resolved and checked.
+/// The `impl`s' types (step 4, before the signatures): resolved, then
+/// checked: an allowed head applied to the `impl`'s parameters, each once,
+/// in order (D13); the orphan rule; one `impl` per (trait, head); the
+/// prelude's traits' own rules (no `impl Copy`, no `Drop` on a union); a
+/// user trait's methods can't take a built-in method's name on its head.
 pub fn impl_heads(g: *Names, diags: *Diags) {
     for item_idx in 0..g.m.items.len {
         let Item.Impl(i) = g.m.items[item_idx] else { continue };
@@ -621,7 +628,7 @@ fn recv_written(r: Option<ast.Recv>) -> String {
     }
 }
 
-/// `prelude_named`: one of the prelude's nine traits by name.
+/// One of the prelude's nine traits by name: its id (0 to 8).
 fn prelude_named(n: str) -> Option<i64> {
     for t in 0..9 {
         if types.prelude_name(t) == n {
@@ -631,8 +638,10 @@ fn prelude_named(n: str) -> Option<i64> {
     None
 }
 
-/// `collect_derives` (step 2c'): `PartialOrd` and `Ord` recorded as
-/// implementations; the automatic traits' kept for their check.
+/// The derives of the structs and enums (step 2c'): `PartialOrd` and `Ord`
+/// recorded as implementations (the order is generated, plan §25.4); the
+/// automatic traits' kept for their check; `Display`, `Drop`, user traits
+/// and unknown names refused.
 pub fn collect_derives(g: *Names, diags: *Diags) {
     for idx in 0..g.m.items.len {
         match g.m.items[idx] {
@@ -753,7 +762,10 @@ fn record(g: *Names, ds: []const Ident, name: Ident, head: Head, union: bool, di
     }
 }
 
-/// `impl_signatures`: each `impl`'s methods against the trait's.
+/// The signatures of each `impl`'s methods against the trait's (after step
+/// 4, plan §25.2, WD13): the trait's with `Self` the `impl`'s type and the
+/// trait method's own parameters the `impl` method's, exactly: the same
+/// receiver, parameters, result, type parameters and bounds.
 pub fn impl_signatures(g: *Names, diags: *Diags) {
     for idx in 0..g.tys.traits.impls.len {
         let tr = g.tys.traits.impls[idx].trait_;
@@ -882,7 +894,8 @@ fn bounds_differ(g: *const Names, a: []const i64, b: []const i64) -> bool {
     false
 }
 
-/// `impl_clashes`: a written method named like a field or variant.
+/// A written method named like a field of its struct or a variant of its
+/// enum (plan §25.8: R's rule, for the methods an `impl` writes).
 pub fn impl_clashes(g: *Names, diags: *Diags) {
     for idx in 0..g.tys.traits.impls.len {
         let tr = g.tys.traits.impls[idx].trait_;
@@ -926,8 +939,11 @@ pub fn impl_clashes(g: *Names, diags: *Diags) {
     }
 }
 
-/// `view_targets`: each trait's view targets, then each trait method's
-/// one-input rule.
+/// Each trait's view targets (plan §25.10): for each method with a view
+/// receiver whose result holds a view, the types that result views (a
+/// method's own type parameter there stands for every type); then each
+/// trait method's one-input rule, which a `Self` reaching those targets
+/// takes part in (`fn tag(self, s: str) -> str` is refused at the trait).
 pub fn view_targets(g: *Names, diags: *Diags) {
     for t in 0..g.tys.traits.defs.len {
         var out: [dyn]Option<i64> = [];
@@ -1113,14 +1129,14 @@ fn expr_has_projection(tree: *const Ast, sy: *const symtab.Syms, t: i64) -> bool
     }
 }
 
-/// `ImplDef::inst`: an `impl`'s trait instance.
+/// An `impl`'s trait instance: its trait with its trait arguments.
 fn impl_inst(g: *Names, i: i64) -> i64 {
     let tr = g.tys.traits.impls[i].trait_;
     let ta = g.tys.traits.impls[i].trait_args;
     g.tys.inst(tr, ta, types.NIL)
 }
 
-/// `TraitDef::own_inst`: the trait over its own parameters.
+/// Trait `t`'s instance over its own parameters.
 fn own_inst(g: *Names, t: i64) -> i64 {
     let ps = g.tys.traits.defs[t].params.clone();
     let l = g.tys.param_list(ps[..]);
@@ -1153,9 +1169,10 @@ fn has_assoc_bound(g: *Names, p: i64) -> bool {
     false
 }
 
-/// `bound_instances` (step 4t'): the bounds with arguments, the traits'
-/// defaults, supertraits and associated items, the `where` clauses and the
-/// `impl`s' trait arguments and associated values.
+/// The bounds with arguments, the traits' parameters' defaults, supertraits
+/// and associated items, the `where` clauses and the `impl`s' trait
+/// arguments and associated values (milestone I; step 4t', after the `impl`
+/// heads, before the signatures).
 pub fn bound_instances(g: *Names, diags: *Diags) {
     // 1. The traits' defaults.
     for idx in 0..g.m.items.len {
@@ -1224,8 +1241,9 @@ pub fn bound_instances(g: *Names, diags: *Diags) {
         g.tys.traits.defs[tid].super_insts = supers;
         for a in 0..t.assoc.len {
             let at = g.tree.assoc_types[g.tree.ids[t.assoc.start + a]];
-            // klc's placeholder for a trait's default `Self` in the bounds,
-            // the projection `Self.U`, kept only when a bound uses it (KF1).
+            // A placeholder parameter for a trait's default `Self` in the
+            // bounds, the projection `Self.U`, kept only when a bound uses
+            // it (KF1).
             let ph = g.tys.params.len;
             let own = own_inst(g, tid);
             let sp = g.tys.traits.defs[tid].self_param;
@@ -1434,7 +1452,7 @@ pub fn bound_instances(g: *Names, diags: *Diags) {
             if waited < remaining + 1 && remaining > 0 {
                 let sc = mk_scope(g, scope[..], self_ty);
                 var quiet = Diags.new();
-                // (A trial: not recorded, klc's `ide::unrecorded`.)
+                // (A trial: the editor's recorder is off for it.)
                 let was = g.rec.on;
                 g.rec.on = false;
                 let rt = g.resolve_in(w.ty, sc, &quiet);
@@ -1736,9 +1754,10 @@ fn multi_push(g: *Names, k: i64, idx: i64) {
     }
 }
 
-/// `impl_args`: the `impl`s' trait arguments, then the generic traits'
-/// table with its overlap check, the orphan rule's case (c) and the
-/// rules' refusals.
+/// The `impl`s' trait arguments (milestone I): resolved with the defaults
+/// (`Self` the `impl`'s type), then the generic traits' table with its
+/// overlap check (by unification, plan §28.3.6), the orphan rule's case (c)
+/// (§28.3.7), and the rules' refusals (§28.4).
 fn impl_args(g: *Names, diags: *Diags) {
     for item_idx in 0..g.m.items.len {
         let Item.Impl(i) = g.m.items[item_idx] else { continue };
@@ -1894,7 +1913,8 @@ fn impl_args(g: *Names, diags: *Diags) {
     }
 }
 
-/// `impl_assoc`: the `impl`s' associated types' values and constants.
+/// The `impl`s' associated types' values and constants (milestone I): each
+/// of the trait's, once; resolved in the `impl`'s scope.
 fn impl_assoc(g: *Names, diags: *Diags) {
     for pass in 0..2 {
         for item_idx in 0..g.m.items.len {
@@ -2209,7 +2229,9 @@ fn opt_func(g: *Names, k: str) -> Option<i64> {
     }
 }
 
-/// `lang_traits`: klc's traits the operations reach by identity.
+/// The library's traits (and a few structs and functions) the operations
+/// reach by identity (milestone I, plan §28.3.9): `$ops`'s, the prelude's
+/// and `$iter`'s, found by their keys, never by the names a file sees.
 pub fn lang_traits(g: *Names) -> types.LangTraits {
     let ns: [10]str = ["Add", "Sub", "Mul", "Div", "Rem", "BitAnd", "BitOr", "BitXor", "Shl", "Shr"];
     var l = types.LangTraits.new();
@@ -2262,8 +2284,11 @@ fn type_args(k: ast.TypeKind) -> List {
     }
 }
 
-/// `dyntrait::dispatch`: how each trait method is called (the trait
-/// tables'; a `dyn` call's check is SH4b's).
+/// How each trait method can be called through a trait object (plan
+/// §36.5.2), once the signatures are resolved: by its receiver, or not at
+/// all (no receiver, its own type parameters, its own bounds or `where`s,
+/// `Self` in its other parameters or result). A `dyn` call's check reads
+/// it (SH4b).
 pub fn dispatch(g: *Names) {
     for t in 0..g.tys.traits.defs.len {
         let me = g.tys.traits.defs[t].self_param;

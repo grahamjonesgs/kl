@@ -1,17 +1,20 @@
-//! Paths and file reading as klc does them with Rust's `std::path::Path` and `std::fs`
-//! (only the parts the module loader uses).
+//! Paths and file reading, the parts the module loader and the commands use: `/`-separated
+//! paths taken apart by Rust's `std::path::Path` rules, and a file's text with the reasons it
+//! can't be had (both inherited from the retired Rust klc; the stored answers hold its
+//! messages).
 //!
-//! Stage: support. `read_module` and `read_to_string` read a file and report why not
-//! as klc's messages do (`Read`, `os_error`); `valid_up_to` finds how much of a byte
-//! string is valid UTF-8 (a source file must be all of it), `utf8_error` where it stops
-//! (`FILE:LINE:COL: invalid UTF-8 (byte 0xNN)`, D3); `parent`, `file_stem` and `join` are
-//! `Path`'s.
+//! Stage: support. `read_module` and `read_to_string` read a file and say why not (`Read`;
+//! `os_error`, an OS error's text); `valid_up_to` finds how much of a byte string is valid
+//! UTF-8 (a source file must be all of it), `utf8_error` where it stops
+//! (`FILE:LINE:COL: invalid UTF-8 (byte 0xNN)`, D3); `parent`, `file_stem` and `join` take a
+//! path apart and put one together.
 //!
 //! Relies on: os. Called from modules.kl, merge.kl, pipeline.kl, main.kl and the tools.
 use os;
 
-/// How far `s` is valid UTF-8 (Rust's `Utf8Error::valid_up_to`): its length if
-/// it all is.
+/// How far `s` is valid UTF-8: the offset of the first byte that doesn't
+/// start a whole, valid character (no overlong form, surrogate or code point
+/// past U+10FFFF); its length if it all is.
 pub fn valid_up_to(s: str) -> i64 {
     var i = 0;
     while i < s.len {
@@ -57,8 +60,8 @@ pub fn valid_up_to(s: str) -> i64 {
     s.len
 }
 
-/// Rust's `io::Error` display of an OS error: `No such file or directory (os
-/// error 2)`.
+/// An OS error's text, as the retired Rust klc displayed it: `No such file or
+/// directory (os error 2)`.
 pub fn os_error(e: os.Error) -> String {
     format(e.message(), " (os error ", e.code(), ")")
 }
@@ -72,8 +75,9 @@ pub enum Read {
     Text(String),
 }
 
-/// driver.rs `read_file`: a module's text; a file that isn't UTF-8 is an
-/// error, "it isn't UTF-8 text (a bad byte at offset N)".
+/// A module's text, from the disk: `Missing` if there is no such file, else
+/// the text or why it can't be read; a file that isn't UTF-8 can't be, "it
+/// isn't UTF-8 text (a bad byte at offset N)".
 pub fn read_module(p: str) -> Read {
     match os.read_file(p) {
         Err(e) => match e.kind() {
@@ -121,8 +125,9 @@ pub fn utf8_error(shown: str, t: str) -> Option<String> {
     Some(format(shown, ":", line, ":", col, ": invalid UTF-8 (byte 0x", hex[..] as str, ")"))
 }
 
-/// `std::fs::read_to_string`, as klc reads the program's file: its error
-/// texts (an OS error's; a file that isn't UTF-8: `utf8_error`'s, D3).
+/// A file's text, or why it can't be had: an OS error's text (`os_error`), or
+/// for a file that isn't UTF-8, `utf8_error`'s (D3). The commands' way to read
+/// an input file other than a module.
 pub fn read_to_string(p: str) -> Result<String, String> {
     match os.read_file(p) {
         Err(e) => Err(os_error(e)),
@@ -134,8 +139,8 @@ pub fn read_to_string(p: str) -> Result<String, String> {
 }
 
 /// Where the last component of `p` starts, past trailing `/`s; and where the
-/// components before it end (Rust's `Path::parent` and `file_name` on
-/// `/`-separated paths, `.` components left as they are).
+/// components before it end (as Rust's `Path::parent` and `file_name` take
+/// a `/`-separated path apart; `.` components are left to `parent`).
 fn last_component(p: str) -> (i64, i64, i64) {
     // Trailing separators belong to no component.
     var end = p.len;
@@ -154,8 +159,9 @@ fn last_component(p: str) -> (i64, i64, i64) {
     (start, end, pend)
 }
 
-/// `Path::new(p).parent()`, as text (`""` for a plain file name; None for `/`
-/// or an empty path).
+/// The directory part of `p`, as Rust's `Path::parent` gives it: `""` for a
+/// plain file name, `/` for a file at the root, a trailing `/` and `.`
+/// components after the first ignored; None for `/` or an empty path.
 pub fn parent(p: str) -> Option<str> {
     if p.len == 0 || p == "/" {
         return None;
@@ -180,8 +186,9 @@ pub fn parent(p: str) -> Option<str> {
     Some(p[..e])
 }
 
-/// `Path::new(p).file_stem()`: the last component without its last `.` and
-/// what follows (a name starting with its only `.` is kept whole).
+/// The last component of `p` without its last `.` and what follows, as Rust's
+/// `Path::file_stem` (a name starting with its only `.` is kept whole); None
+/// for an empty path, `.`, `..` or `/`.
 pub fn file_stem(p: str) -> Option<str> {
     let (start, end, _) = last_component(p);
     let name = p[start..end];
@@ -198,8 +205,8 @@ pub fn file_stem(p: str) -> Option<str> {
     Some(name[..dot])
 }
 
-/// `dir.join(name)` displayed, for a relative `name` (Rust adds a `/` unless
-/// `dir` is empty or already ends with one).
+/// `name` (relative) in directory `dir`, as Rust's `Path::join` displays it:
+/// a `/` between them unless `dir` is empty or already ends with one.
 pub fn join(dir: str, name: str) -> String {
     if dir.len == 0 {
         return format(name);

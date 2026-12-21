@@ -1,4 +1,4 @@
-//! The lexer: source text to tokens (ported from the Rust klc's lexer.rs).
+//! The lexer: source text to tokens.
 //!
 //! Stage: front end, first. `lex(source, base, diags, table)` returns the
 //! `[dyn]Token` of one file; `base` is the file's offset in the shared position
@@ -288,7 +288,8 @@ fn is_alnum(c: u8) -> bool {
     is_alpha(c) || is_digit(c)
 }
 
-/// `c`'s value as a digit of base `radix`, as Rust's `char::to_digit`.
+/// `c`'s value as a digit of base `radix` (`0`-`9`, then `a`-`z` or `A`-`Z` from 10); None if
+/// it isn't one.
 fn digit_of(c: u8, radix: u64) -> Option<u64> {
     var d: u64 = 99;
     if is_digit(c) {
@@ -340,9 +341,10 @@ impl Lexer {
         self.diags.error(Span.new(self.base + lo, self.base + hi), msg);
     }
 
-    /// The character at byte `i` as `std::str::from_utf8(&src[i..])` gives
-    /// it: the text from a character's start is valid UTF-8, but from inside
-    /// one it isn't, and klc then shows `?` (one byte).
+    /// The character at byte `i`, for a message: the whole UTF-8 character
+    /// starting there (cut short at the end of the text); `?` past the end or
+    /// inside a character (a continuation byte), as the retired Rust klc
+    /// showed it.
     fn char_at(self, i: i64) -> str {
         if i >= self.src.len || diag.is_continuation(self.src[i]) {
             return "?";
@@ -668,7 +670,7 @@ impl Lexer {
                 }
             }
             _ => {
-                // The whole character (klc's KF1 fix: a non-ASCII one's
+                // The whole character (KF1's fix: a non-ASCII one's
                 // first byte was shown as Latin-1, and lexing went on inside
                 // it).
                 let ch = self.char_at(at + 1);

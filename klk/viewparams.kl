@@ -1,6 +1,6 @@
-//! Type parameters that admit views (ported from the Rust klc's check/viewparams.rs;
-//! milestone V-a, SH5b). Stage: check, run after every body is checked and
-//! after callonly.kl's `analyse`, before the ownership stages.
+//! Type parameters that admit views (milestone V-a, SH5b). Stage: check, run
+//! after every body is checked and after callonly.kl's `analyse`, before the
+//! ownership stages.
 //!
 //! A parameter `P` *admits views* when a view (a borrow) may be given as its
 //! type argument. It is worked out from the templates, as call-only verdicts
@@ -44,8 +44,8 @@ use callonly.{Bodies, SpanParam, JWhy, has, same_span};
 use callonly;
 use expand;
 
-/// How a type mentions the parameter judged (klc's `C`): not at all; in a
-/// carrier position; anywhere else.
+/// How a type mentions the parameter judged: not at all; in a carrier
+/// position; anywhere else.
 let C_NO: i64 = 0;
 let C_CAR: i64 = 1;
 let C_BAD: i64 = 2;
@@ -71,7 +71,8 @@ fn okey(is_enum: bool, id: i64) -> IdPair {
 struct Model {
     bx: Bodies,
     inner: collections.HashMap<i64, [dyn]i64>,
-    /// J's call-only (function, parameter) pairs (klc's `jv`).
+    /// J's call-only (function, parameter) pairs (from callonly.kl's
+    /// verdicts, `jv`).
     co: collections.HashMap<IdPair, bool>,
     /// An `impl`'s parameter → the functions of its `impl`.
     impl_fns: collections.HashMap<i64, [dyn]i64>,
@@ -120,7 +121,7 @@ fn new_model(g: *Names, fs: []const check.Done, jv: *const Verdicts) -> Model {
     let inner = callonly.closures_by_root(g, &bx);
     var impl_fns: collections.HashMap<i64, [dyn]i64> = collections.HashMap.new();
     var owner_impls: collections.HashMap<IdPair, [dyn]OwnerImpl> = collections.HashMap.new();
-    // (The inherent `impl`s, by their parameters: klc's map, visited in the
+    // (The inherent `impl`s, grouped by their parameters, the groups in the
     // order first seen here.)
     var inh_keys: [dyn]Ps = [];
     var inh_owner: [dyn]IdPair = [];
@@ -899,8 +900,9 @@ fn decl_any(g: *Names, fs: []const check.Done, m: *const Model, f: i64, q: i64) 
                 return false;
             }
         } else if !g.tys.traits.defs[t].methods[mi].provided {
-            // klc's own (`Sum` and `Product` of the number types call
-            // `sum_of`/`product_of`, judged as functions).
+            // A built-in `impl` (`Sum` and `Product` of the number types
+            // call the library's `sum_of`/`product_of`, judged as
+            // functions).
             if let Some(hb) = builtin_body(g, t) {
                 let hps = callonly.own_params(g, hb);
                 for qq in hps.iter() {
@@ -2197,7 +2199,7 @@ pub fn rule_instance_why(p: *hir.Program, v0: i64, a0: i64) -> Option<String> {
     }
 }
 
-/// viewparams.rs `closures_written` (SH6e): does the program write a
+/// Does the program write a
 /// closure or an `Fn` bound (JD53's gate for the tools' verdict lines)?
 /// (The library's own aren't counted.)
 pub fn closures_written(g: *const Names) -> bool {
@@ -2221,8 +2223,8 @@ pub fn closures_written(g: *const Names) -> bool {
     false
 }
 
-/// viewparams.rs `verdicts` (SH6e): the verdicts for every parameter, for
-/// the language server.
+/// The verdicts for every parameter, for the language server's hover
+/// (SH6e).
 pub fn verdicts_of(g: *Names, h: *const Hir, fs: []const check.Done, jv: *const Verdicts) -> ViewVerdicts {
     var m = new_model(g, fs, jv);
     run(g, h, fs, &m);

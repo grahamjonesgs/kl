@@ -1,5 +1,4 @@
-//! A body's uses of the variables declared before a point (ported from
-//! check/closures.rs `uses_in` and `writes_through`).
+//! A body's uses of the variables declared before a point.
 //!
 //! Stage: check (bodies). `uses_in(h, tys, b, start, lt)` walks block `b` of the Hir
 //! and lists each use (`UseAt`, of kind `Use`: `Read`, `Write`, `WriteThrough` or `Move`) of a
