@@ -247,6 +247,12 @@ instance with `type_name` from structured parts; `unique_symbols` renames any th
 instcheck.kl rechecks the admitted instances (those with a plain-view type argument) against the
 ownership rules as concrete code.
 
+constfold.kl folds a constant (a global's or an associated constant's initial value, a constant
+index) into a tree of literals, for the checker and for mono: its `fold_const` is a provided method
+of the trait `ConstEnv`, which `Ck` (the checker's tree while bodies are checked) and `Mono` (the
+program's tree after it) implement with a few accessors. It is compiled once for each (static
+dispatch, no `dyn`), so both fold by the same code.
+
 lower.kl writes LLVM IR as text, function by function (a spill file keeps memory down, spill.kl).
 Conventions: all `alloca`s in the entry block, scalars as SSA values, aggregates by address and
 `llvm.memcpy`, Kl functions `internal` and named `kl.NAME`, an aggregate argument a pointer to the

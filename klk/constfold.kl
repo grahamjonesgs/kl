@@ -1,0 +1,364 @@
+//! Constant folding: a constant's value as a tree of literals (a global's or an associated
+//! constant's initial value, a length, a constant index).
+//!
+//! Stage: support (check and mono). `ConstEnv` is what folding needs of the tree it folds in:
+//! the expressions, lists and strings of a `hir.Hir`, the types, a way to make a node, and a
+//! named constant's value. Two types implement it: the checker's `Ck` (check.kl, its `Hir`
+//! while bodies are checked, a `let` constant by its own folded value) and mono's `Mono`
+//! (mono.kl, the program's `Hir` after the checker). `fold_const` is the trait's provided
+//! method, so each caller gets its own copy (static dispatch; there is no `dyn` here).
+//!
+//! Folding follows Kl's run-time semantics: integers wrap, a shift amount is masked to the
+//! width, a signed `MIN / -1` is `MIN`, an `f64` operation is IEEE's (`%` is C's `fmod`), an
+//! `f64` cast to an integer is Rust's `as` (toward zero, saturating, NaN to 0). Err gives the
+//! span of what isn't constant and a reason (often empty; check.kl and mono.kl word the
+//! message around it).
+//!
+//! Relies on: hir.kl, types.kl, ast.kl, diag.kl. A leaf below check.kl and mono.kl.
+use diag.{Span};
+use types.{Type, View, IntTy};
+use types;
+use ast.{List};
+use ast;
+use hir.{Expr, ExprKind};
+
+/// What `fold_const` needs of the tree it folds in. The required methods are accessors; the
+/// provided ones are the folding.
+pub trait ConstEnv {
+    /// Expression `e` of the tree.
+    fn cexpr(self, e: i64) -> Expr;
+    /// Element `i` of the tree's pool of list elements (a `List`'s `start + k`).
+    fn cid(self, i: i64) -> i64;
+    /// A new list of `xs` in the tree's pool.
+    fn clist(var self, xs: []const i64) -> List;
+    /// The length of string literal `s`.
+    fn cstr_len(self, s: i64) -> i64;
+    /// Byte `at` of string literal `s`.
+    fn cstr_byte(self, s: i64, at: i64) -> u8;
+    /// Type `t`.
+    fn ctype(self, t: i64) -> Type;
+    /// The value (the low 64 bits) of variant `vi` of enum `id`.
+    fn cvariant(self, id: i64, vi: i64) -> u64;
+    /// A new expression node.
+    fn cmk(var self, kind: ExprKind, ty: i64, span: Span) -> i64;
+    /// The value of `let` constant `k`, as a new node at `span`, or why it has none.
+    fn cconst(var self, k: i64, span: Span) -> Result<i64, (Span, String)>;
+
+    /// The type of expression `x`.
+    fn cty(self, x: i64) -> i64 {
+        self.cexpr(x).ty
+    }
+
+    /// Type `t` as an integer type, if it is one.
+    fn cint(self, t: i64) -> Option<IntTy> {
+        match self.ctype(t) {
+            Type.Int(i) => Some(i),
+            _ => None,
+        }
+    }
+
+    /// A constant tree folded: integer arithmetic and casts become literals, with Kl's
+    /// run-time semantics (wrapping, masked shift amounts). Err gives the span of what isn't
+    /// constant and a reason.
+    fn fold_const(var self, e: i64) -> Result<i64, (Span, String)> {
+        let x = self.cexpr(e);
+        let span = x.span;
+        let ty = x.ty;
+        match x.kind {
+            ExprKind.Int(_) | ExprKind.Float(_) | ExprKind.Bool(_) | ExprKind.Str(_) | ExprKind.Null | ExprKind.EmptyGrowable | ExprKind.FuncRef(_, _) => Ok(e),
+            ExprKind.Variant(id, vi, vals) => {
+                if vals.len > 0 {
+                    return Err((span, format(" (a variant holding values isn't one; only one without, such as `None`)")));
+                }
+                Ok(self.cmk(ExprKind.Variant(id, vi, vals), ty, span))
+            }
+            ExprKind.ArrayLit(xs) => {
+                var out: [dyn]i64 = [];
+                for i in 0..xs.len {
+                    out.push(self.fold_const(self.cid(xs.start + i))?);
+                }
+                let l = self.clist(out[..]);
+                Ok(self.cmk(ExprKind.ArrayLit(l), ty, span))
+            }
+            ExprKind.ArrayRepeat(y, n) => {
+                let f = self.fold_const(y)?;
+                Ok(self.cmk(ExprKind.ArrayRepeat(f, n), ty, span))
+            }
+            ExprKind.StructLit(is, xs) => {
+                var out: [dyn]i64 = [];
+                for i in 0..xs.len {
+                    out.push(self.fold_const(self.cid(xs.start + i))?);
+                }
+                let l = self.clist(out[..]);
+                Ok(self.cmk(ExprKind.StructLit(is, l), ty, span))
+            }
+            ExprKind.Cast(y) => {
+                let from = self.cty(y);
+                let fy = self.fold_const(y)?;
+                let fk = self.cexpr(fy).kind;
+                match fk {
+                    ExprKind.Float(b) => {
+                        if ty == types.F64 {
+                            return Ok(self.cmk(ExprKind.Float(b), ty, span));
+                        }
+                        if let Some(t) = self.cint(ty) {
+                            return Ok(self.cmk(ExprKind.Int(f64_to_int(f64.from_bits(b), t)), ty, span));
+                        }
+                    }
+                    ExprKind.Int(v) => {
+                        if ty == types.F64 {
+                            if let Some(f) = self.cint(from) {
+                                let fv = if f.signed() { v as i64 as f64 } else { v as f64 };
+                                return Ok(self.cmk(ExprKind.Float(fv.to_bits()), ty, span));
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+                let v: u64 = match fk {
+                    ExprKind.Int(v) => v,
+                    ExprKind.Bool(b) => if b { 1 } else { 0 },
+                    ExprKind.Variant(id, vi, _) => self.cvariant(id, vi),
+                    _ => return Err((span, [])),
+                };
+                match self.ctype(ty) {
+                    Type.Int(t) => Ok(self.cmk(ExprKind.Int(norm(v, t)), ty, span)),
+                    Type.Bool => Ok(self.cmk(ExprKind.Bool(v != 0), ty, span)),
+                    Type.Ptr(_, View.Raw) => Ok(self.cmk(ExprKind.Cast(fy), ty, span)),
+                    _ => Err((span, [])),
+                }
+            }
+            ExprKind.Unary(op, y) => {
+                let fy = self.fold_const(y)?;
+                let fk = self.cexpr(fy).kind;
+                match op {
+                    ast.UnOp.Not => match fk {
+                        ExprKind.Bool(b) => return Ok(self.cmk(ExprKind.Bool(!b), ty, span)),
+                        ExprKind.Int(v) => if let Some(t) = self.cint(ty) {
+                            return Ok(self.cmk(ExprKind.Int(norm(!v, t)), ty, span));
+                        },
+                        _ => {}
+                    },
+                    ast.UnOp.Neg => match fk {
+                        ExprKind.Int(v) => if let Some(t) = self.cint(ty) {
+                            let z: u64 = 0;
+                            return Ok(self.cmk(ExprKind.Int(norm(z - v, t)), ty, span));
+                        },
+                        ExprKind.Float(b) => if ty == types.F64 {
+                            return Ok(self.cmk(ExprKind.Float(b ^ (1 << 63)), ty, span));
+                        },
+                        _ => {}
+                    },
+                }
+                Err((span, []))
+            }
+            ExprKind.Binary(op, l, r) => {
+                let lt = self.cty(l);
+                let fl = self.fold_const(l)?;
+                let fr = self.fold_const(r)?;
+                let lk = self.cexpr(fl).kind;
+                let rk = self.cexpr(fr).kind;
+                if let ExprKind.Float(a) = lk {
+                    if let ExprKind.Float(b) = rk {
+                        let Some(k) = fold_f64(op, f64.from_bits(a), f64.from_bits(b)) else { return Err((span, [])) };
+                        return Ok(self.cmk(k, ty, span));
+                    }
+                }
+                let Some(a) = const_int(lk) else { return Err((span, [])) };
+                let Some(b) = const_int(rk) else { return Err((span, [])) };
+                if lt == types.BOOL {
+                    let v = match op {
+                        ast.BinOp.LogAnd | ast.BinOp.And => a & b,
+                        ast.BinOp.LogOr | ast.BinOp.Or => a | b,
+                        ast.BinOp.Xor | ast.BinOp.Ne => a ^ b,
+                        ast.BinOp.Eq => !(a ^ b) & 1,
+                        _ => return Err((span, [])),
+                    };
+                    return Ok(self.cmk(ExprKind.Bool(v != 0), ty, span));
+                }
+                let Some(t) = self.cint(lt) else { return Err((span, [])) };
+                let bits = t.bits() as u64;
+                let sa = a as i64;
+                let sb = b as i64;
+                let sh = b & (bits - 1);
+                var c: Option<bool> = None;
+                var v: u64 = 0;
+                match op {
+                    ast.BinOp.Add => v = a + b,
+                    ast.BinOp.Sub => v = a - b,
+                    ast.BinOp.Mul => v = a * b,
+                    ast.BinOp.And => v = a & b,
+                    ast.BinOp.Or => v = a | b,
+                    ast.BinOp.Xor => v = a ^ b,
+                    ast.BinOp.Shl => v = a << sh,
+                    ast.BinOp.Shr => v = if t.signed() { (sa >> sh) as u64 } else { a >> sh },
+                    ast.BinOp.Div | ast.BinOp.Rem => {
+                        if b == 0 {
+                            return Err((span, format(" (it divides by zero)")));
+                        }
+                        let div = match op {
+                            ast.BinOp.Div => true,
+                            _ => false,
+                        };
+                        if t.signed() {
+                            // (Rust's wrapping_div/rem: MIN / -1 is MIN, MIN % -1 is 0.)
+                            if sb == -1 {
+                                let z: u64 = 0;
+                                v = if div { z - a } else { 0 };
+                            } else {
+                                v = if div { (sa / sb) as u64 } else { (sa % sb) as u64 };
+                            }
+                        } else {
+                            v = if div { a / b } else { a % b };
+                        }
+                    }
+                    ast.BinOp.Eq => c = Some(a == b),
+                    ast.BinOp.Ne => c = Some(a != b),
+                    ast.BinOp.Lt => c = Some(if t.signed() { sa < sb } else { a < b }),
+                    ast.BinOp.Le => c = Some(if t.signed() { sa <= sb } else { a <= b }),
+                    ast.BinOp.Gt => c = Some(if t.signed() { sa > sb } else { a > b }),
+                    ast.BinOp.Ge => c = Some(if t.signed() { sa >= sb } else { a >= b }),
+                    ast.BinOp.LogAnd | ast.BinOp.LogOr => return Err((span, [])),
+                }
+                if let Some(cv) = c {
+                    return Ok(self.cmk(ExprKind.Bool(cv), ty, span));
+                }
+                Ok(self.cmk(ExprKind.Int(norm(v, t)), ty, span))
+            }
+            // A `let` constant (evaluated when it was named).
+            ExprKind.Global(k) => self.cconst(k, span),
+            ExprKind.AssocConst(_, _, _) => Err((span, format(" (a trait's associated constant isn't one here; an inherent constant, `impl P { let A: i64 = 3; }`, is)"))),
+            ExprKind.Len(y) => {
+                let n = match self.ctype(self.cty(y)) {
+                    Type.Array(_, n) => Some(n),
+                    _ => None,
+                };
+                let fy = self.fold_const(y)?;
+                if let Some(m) = n {
+                    return Ok(self.cmk(ExprKind.Int(m), ty, span));
+                }
+                if let ExprKind.Str(s) = self.cexpr(fy).kind {
+                    let len = self.cstr_len(s) as u64;
+                    return Ok(self.cmk(ExprKind.Int(len), ty, span));
+                }
+                Err((span, []))
+            }
+            ExprKind.Field(y, i) => {
+                let fy = self.fold_const(y)?;
+                if let ExprKind.StructLit(is, xs) = self.cexpr(fy).kind {
+                    for j in 0..is.len {
+                        if self.cid(is.start + j) == i {
+                            return Ok(self.cid(xs.start + j));
+                        }
+                    }
+                }
+                Err((span, []))
+            }
+            ExprKind.Index(b, i) => {
+                let signed = match self.cint(self.cty(i)) {
+                    Some(t) => t.signed(),
+                    None => false,
+                };
+                let fb = self.fold_const(b)?;
+                let fi = self.fold_const(i)?;
+                let ExprKind.Int(raw) = self.cexpr(fi).kind else { return Err((span, [])) };
+                // A negative index is out of bounds.
+                let at: u64 = if signed && (raw as i64) < 0 { u64.MAX } else { raw };
+                var len: u64 = 0;
+                var item: Option<i64> = None;
+                match self.cexpr(fb).kind {
+                    ExprKind.ArrayLit(xs) => {
+                        len = xs.len as u64;
+                        if at < len {
+                            item = Some(self.cid(xs.start + at as i64));
+                        }
+                    }
+                    ExprKind.ArrayRepeat(y, n) => {
+                        len = n;
+                        if at < n {
+                            item = Some(y);
+                        }
+                    }
+                    ExprKind.Str(s) => {
+                        len = self.cstr_len(s) as u64;
+                        if at < len {
+                            let c = self.cstr_byte(s, at as i64) as u64;
+                            item = Some(self.cmk(ExprKind.Int(c), ty, span));
+                        }
+                    }
+                    _ => return Err((span, [])),
+                }
+                match item {
+                    Some(it) => {
+                        let ix = self.cexpr(it);
+                        Ok(self.cmk(ix.kind, ix.ty, span))
+                    }
+                    None => {
+                        var shown: String = [];
+                        if signed {
+                            append(&shown, raw as i64);
+                        } else {
+                            append(&shown, raw);
+                        }
+                        Err((span, format(" (index out of bounds: the len is ", len, " but the index is ", shown, ")")))
+                    }
+                }
+            }
+            _ => Err((span, [])),
+        }
+    }
+}
+
+/// `v` (a bit pattern) as the canonical pattern of integer type `t`: sign- or zero-extended
+/// from its width.
+fn norm(v: u64, t: IntTy) -> u64 {
+    let shift = 64 - t.bits();
+    if shift == 0 {
+        return v;
+    }
+    if t.signed() { ((v << shift) as i64 >> shift) as u64 } else { (v << shift) >> shift }
+}
+
+/// An integer or a bool constant's bits.
+fn const_int(k: ExprKind) -> Option<u64> {
+    match k {
+        ExprKind.Int(v) => Some(v),
+        ExprKind.Bool(b) => Some(if b { 1 } else { 0 }),
+        _ => None,
+    }
+}
+
+/// `x as T` for an integer type T (Rust's `as`: toward zero, saturating, NaN to 0), the bit
+/// pattern for T.
+fn f64_to_int(x: f64, t: IntTy) -> u64 {
+    match t {
+        IntTy.I8 => x as i8 as i64 as u64,
+        IntTy.I16 => x as i16 as i64 as u64,
+        IntTy.I32 => x as i32 as i64 as u64,
+        IntTy.I64 => x as i64 as u64,
+        IntTy.U8 => x as u8 as u64,
+        IntTy.U16 => x as u16 as u64,
+        IntTy.U32 => x as u32 as u64,
+        IntTy.U64 => x as u64,
+    }
+}
+
+/// `a op b` on two f64 constants (IEEE, `%` is C's fmod), a NaN result as `f64.NAN`; None for
+/// an operator f64 hasn't.
+fn fold_f64(op: ast.BinOp, a: f64, b: f64) -> Option<ExprKind> {
+    let v = match op {
+        ast.BinOp.Add => a + b,
+        ast.BinOp.Sub => a - b,
+        ast.BinOp.Mul => a * b,
+        ast.BinOp.Div => a / b,
+        ast.BinOp.Rem => a % b,
+        ast.BinOp.Eq => return Some(ExprKind.Bool(a == b)),
+        ast.BinOp.Ne => return Some(ExprKind.Bool(a != b)),
+        ast.BinOp.Lt => return Some(ExprKind.Bool(a < b)),
+        ast.BinOp.Le => return Some(ExprKind.Bool(a <= b)),
+        ast.BinOp.Gt => return Some(ExprKind.Bool(a > b)),
+        ast.BinOp.Ge => return Some(ExprKind.Bool(a >= b)),
+        _ => return None,
+    };
+    Some(ExprKind.Float(if v.is_nan() { f64.NAN.to_bits() } else { v.to_bits() }))
+}
