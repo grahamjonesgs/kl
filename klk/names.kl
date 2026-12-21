@@ -39,7 +39,7 @@ use collections;
 use diag.{Diag, Diags, Span, starts_with, contains, find_from, suggest};
 use diag;
 use ide;
-use markdown;
+use trimtext;
 use ast.{Ast, Module, Item, FnAbi, Recv, Ident, List, GenericParam};
 use ast;
 use symtab.{Syms};
@@ -940,7 +940,7 @@ impl Names {
     /// between), if it is there as a word (quick fixes).
     pub fn word_before(self, pos: u32, word: str) -> Option<Span> {
         let before = self.text_before(pos);
-        let t = markdown.trim_end(before);
+        let t = trimtext.trim_end(before);
         if t.len < word.len || t[t.len - word.len..] != word {
             return None;
         }

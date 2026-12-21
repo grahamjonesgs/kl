@@ -38,7 +38,7 @@ use ast.{FnDecl, FnAbi, Item, TraitPart, Recv};
 use ast;
 use types.{Tys, Type, View, IntTy, Why, Sub, TyInst};
 use types;
-use markdown;
+use trimtext;
 use hir.{Hir, Func, Local, FnRegions};
 use hir;
 use names.{Names, CheckOptions};
@@ -3510,9 +3510,9 @@ impl Ck {
             var d = Diag.error(span, format("`", ns, "` is a type, not a value")).help(format("its variants are written bare: ", vs));
             // `Option.Some(x)`: the quick fix leaves out `Option.`.
             let after = self.text_after(span.hi);
-            let dot = after.len - markdown.trim_start(after).len;
+            let dot = after.len - trimtext.trim_start(after).len;
             if dot < after.len && after[dot] == '.' {
-                let rest = markdown.trim_start(after[dot + 1..]);
+                let rest = trimtext.trim_start(after[dot + 1..]);
                 let skip = after.len - rest.len;
                 var j = 0;
                 while j < rest.len && ((rest[j] >= 'a' && rest[j] <= 'z') || (rest[j] >= 'A' && rest[j] <= 'Z') || (rest[j] >= '0' && rest[j] <= '9') || rest[j] == '_') {
@@ -11166,7 +11166,7 @@ impl Ck {
             while ls > 0 && before[ls - 1] != '\n' {
                 ls -= 1;
             }
-            let lead = if markdown.trim(before[ls..]).len == 0 { "" } else { "\n" };
+            let lead = if trimtext.trim(before[ls..]).len == 0 { "" } else { "\n" };
             needs.sort();
             var uniq: [dyn]String = [];
             for i in 0..needs.len {
@@ -11914,17 +11914,17 @@ impl Ck {
         } else if let Some(a) = self.text_of_chars(Span { lo: sp.hi, hi: sp.hi + 1 }) {
             after = a;
         }
-        let trimmed = markdown.trim_end(before);
-        let rest = markdown.trim_start(after);
+        let trimmed = trimtext.trim_end(before);
+        let rest = trimtext.trim_start(after);
         let comma = rest.len > 0 && rest[0] == ',';
-        let after_comma = if comma { markdown.trim_start(rest[1..]) } else { rest };
+        let after_comma = if comma { trimtext.trim_start(rest[1..]) } else { rest };
         let opens = after_comma.len > 0 && (after_comma[0] == '{' || after_comma[0] == ';');
         if ends_with(trimmed, "where") {
             let w = trimmed[..trimmed.len - 5];
             let c = if w.len > 0 { w[w.len - 1] } else { ' ' };
             let word = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_';
             if !word && opens {
-                let lo = markdown.trim_end(w).len as u32 + (sp.lo - before.len as u32);
+                let lo = trimtext.trim_end(w).len as u32 + (sp.lo - before.len as u32);
                 let hi = sp.hi + (after.len - after_comma.len) as u32;
                 let tail = if after_comma[0] == '{' { " " } else { "" };
                 return d.fix(format("remove the `where`"), diag.edit1(Span { lo: lo, hi: hi }, format(tail)), "fix/check:where_fix#1");
@@ -14703,7 +14703,7 @@ impl Ck {
         };
         // The quick fix wraps the call; in parentheses when a postfix
         // follows (`(unsafe { mk() }).show()`).
-        let after = markdown.trim_start(self.text_after(call.hi));
+        let after = trimtext.trim_start(self.text_after(call.hi));
         let postfix = (starts_with(after, ".") && !starts_with(after, "..")) || starts_with(after, "[") || starts_with(after, "?");
         let open = if postfix { "(unsafe { " } else { "unsafe { " };
         let close = if postfix { " })" } else { " }" };

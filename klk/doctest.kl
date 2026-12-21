@@ -25,6 +25,7 @@ use diag.{Diags};
 use symtab.{Syms};
 use lexer.{Token, Tok};
 use markdown;
+use trimtext;
 use docb;
 use doc;
 use modules;
@@ -325,7 +326,7 @@ fn lines(s: str) -> [dyn]String {
 fn blank(s: str) -> bool {
     var i = 0;
     while i < s.len {
-        let n = markdown.ws_at(s, i);
+        let n = trimtext.ws_at(s, i);
         if n == 0 {
             return false;
         }

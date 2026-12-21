@@ -45,20 +45,20 @@ by a signal kills `klc` with the same signal, so a caller sees one program.
 
 What lives where:
 
-- `klc` (klk/main.kl and what it `use`s, transitively: 64 modules): the whole compiler: the front
+- `klc` (klk/main.kl and what it `use`s, transitively: 65 modules): the whole compiler: the front
   end, names, the checker, the ownership stages, mono, instcheck, lower, debuginfo, build,
   cheader, testrun, pipeline and the hidden dumps.
-- `klc-tools` (klk/tools.kl, 99 modules): every module of `klc` but main.kl (it reaches them by
+- `klc-tools` (klk/tools.kl, 101 modules): every module of `klc` but main.kl (it reaches them by
   `use`, through the tools' own modules and pipeline.kl), plus the tools-only modules: klfmt (the
-  formatter), doc, docb, dochtml, dochtml_data, docfs, docmain, doctest (`klc doc`, `klc test
+  formatter), doc, docb, markdown (Markdown and Kl's colouring in HTML), dochtml, dochtml_data, docfs, docmain, doctest (`klc doc`, `klc test
   --doc`), genboard (`gen-board`), lsp, the lsp_* family and super (the language server and its
   supervisor), unicode (the language server's character tables), json, selfcheck (the debug
   checks), lint, lint_rules, lint_fix and lint_scope (`klc lint`, SELF_HOSTING_PLAN §86 and §90;
   invariant 37). lintnames.kl, the registry of lint names that attrs.kl checks `#[allow(NAME)]`
   against, is in both (a leaf: invariant 38).
-- markdown.kl is in both: the compiler uses its `trim` helpers for the text around a place (quick
-  fixes and messages in names.kl, check.kl and moves.kl), and `doc` renders with it (invariant
-  33).
+- trimtext.kl is in both: its `trim` helpers serve the text around a place (quick fixes and
+  messages in names.kl, check.kl and moves.kl) and `doc` (markdown.kl, doc.kl, doctest.kl). It uses
+  nothing (P7: the compiler loaded all of markdown.kl for these helpers before).
 
 Hidden commands (`dump-ast`, `dump-hir`, `dump-ide`, `build --dump-at` and its `--sh5` section,
 `check --diag-keys`, `--fixes`, `--record`) were built as comparison tooling against the Rust
@@ -677,10 +677,9 @@ violation looks like. The references name klk modules; the plans' wording is in 
     stays None and those fields are empty. A type id is valid only with the type table of the
     analysis that made it (probe analyses have their own).
 
-33. **markdown.kl stays a leaf.**
-    Established: its `use` list (os, text, paths, spill, ascii, diag). Relied on: names.kl,
-    check.kl and moves.kl load it for the `trim`, `trim_start` and `trim_end` helpers in their
-    quick-fix and message texts, so anything it pulls in joins the compiler.
+33. *(Deleted at P7, SELF_HOSTING_PLAN §99: the compiler's `trim` helpers moved from markdown.kl
+    to trimtext.kl, which uses nothing, so markdown.kl is the tools' alone. The number is kept so
+    that the invariants after it keep theirs.)*
 
 34. **Module-level `var`s are per process, not per compilation.** Several carry state from one
     compilation to the next in the same process: `check.PRE`, `jlib.ALL`, `graph.GQUIET`,

@@ -4,11 +4,10 @@
 //!
 //! Entry points: `to_html` (a doc comment's text as HTML), `inline`, `summary` (first
 //! paragraph), `code_blocks` (the fenced examples `test --doc` runs), `tokens`, `highlight`
-//! and `highlight_lines` (Kl source as coloured HTML), `class_name`, and the character helpers
-//! `trim`, `trim_start`, `trim_end`, `ws_at`, `ws_before`, `escape`. `markdown_main` is a
-//! test driver. Called by doc.kl, dochtml.kl, docmain.kl and doctest.kl; and `trim`,
-//! `trim_start` and `trim_end` by names.kl, check.kl and moves.kl (their fix texts), which is
-//! why klk's own compiler loads this module.
+//! and `highlight_lines` (Kl source as coloured HTML), `class_name`, and `escape` (the `trim`
+//! helpers and `ws_at`, `ws_before` are trimtext.kl's). `markdown_main` is a
+//! test driver. Called by doc.kl, dochtml.kl, docmain.kl and doctest.kl (the tools only: the
+//! compiler's `trim` helpers are trimtext.kl's, P7).
 //!
 //! A small subset of CommonMark, written for safety first: every character
 //! of the input is escaped. Blocks: paragraphs, fenced and indented code,
@@ -25,17 +24,17 @@
 //!   byte range of the text in the source given.
 //! - **Unicode:** the text is bytes; where Rust asks `char::is_whitespace`
 //!   or `is_control` (trim, blank lines, rules, a link's characters) the
-//!   helpers `ws_at` and `ws_before` know White_Space, which is all of it
-//!   that these sites use.
+//!   helpers `ws_at` and `ws_before` (trimtext.kl) know White_Space, which is
+//!   all of it that these sites use.
 //!
-//! Relies on: os, text, ascii, paths, spill and diag only. It is a leaf and must stay one: the
-//! compiler loads it (for the `trim` helpers), so it must not use doc.kl or a compiler pass.
+//! Relies on: os, text, ascii, paths, spill, diag and trimtext.
 use os;
 use text;
 use paths;
 use spill;
 use ascii;
 use diag;
+use trimtext.{ws_at, ws_before, trim_start, trim_end, trim};
 
 /// Rust's `MAX_NESTING`: how deep blocks and inline spans may nest.
 pub let MAX_NESTING: i64 = 64;
@@ -74,94 +73,6 @@ fn is_aws(c: u8) -> bool {
 
 fn is_hex(c: u8) -> bool {
     is_digit(c) || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')
-}
-
-/// The length of the White_Space character starting at byte `i` of `s`
-/// (`char::is_whitespace`), or 0.
-pub fn ws_at(s: str, i: i64) -> i64 {
-    if i >= s.len {
-        return 0;
-    }
-    let b = s[i];
-    if b < 0x80 {
-        if b == ' ' || (b >= 9 && b <= 13) {
-            return 1;
-        }
-        return 0;
-    }
-    if b == 0xC2 {
-        if i + 1 < s.len && (s[i + 1] == 0x85 || s[i + 1] == 0xA0) {
-            return 2;
-        }
-        return 0;
-    }
-    if i + 2 >= s.len {
-        return 0;
-    }
-    let b1 = s[i + 1];
-    let b2 = s[i + 2];
-    if b == 0xE1 && b1 == 0x9A && b2 == 0x80 {
-        return 3;
-    }
-    if b == 0xE2 && b1 == 0x80 && ((b2 >= 0x80 && b2 <= 0x8A) || b2 == 0xA8 || b2 == 0xA9 || b2 == 0xAF) {
-        return 3;
-    }
-    if b == 0xE2 && b1 == 0x81 && b2 == 0x9F {
-        return 3;
-    }
-    if b == 0xE3 && b1 == 0x80 && b2 == 0x80 {
-        return 3;
-    }
-    0
-}
-
-/// The length of the White_Space character ending just before byte `i`, or 0.
-pub fn ws_before(s: str, i: i64) -> i64 {
-    if i <= 0 {
-        return 0;
-    }
-    let b = s[i - 1];
-    if b < 0x80 {
-        if b == ' ' || (b >= 9 && b <= 13) {
-            return 1;
-        }
-        return 0;
-    }
-    if i >= 2 && ws_at(s, i - 2) == 2 {
-        return 2;
-    }
-    if i >= 3 && ws_at(s, i - 3) == 3 {
-        return 3;
-    }
-    0
-}
-
-pub fn trim_start(s: str) -> str {
-    var a = 0;
-    while true {
-        let n = ws_at(s, a);
-        if n == 0 {
-            break;
-        }
-        a += n;
-    }
-    s[a..]
-}
-
-pub fn trim_end(s: str) -> str {
-    var b = s.len;
-    while true {
-        let n = ws_before(s, b);
-        if n == 0 {
-            break;
-        }
-        b -= n;
-    }
-    s[..b]
-}
-
-pub fn trim(s: str) -> str {
-    trim_end(trim_start(s))
 }
 
 /// `s.trim().is_empty()`.

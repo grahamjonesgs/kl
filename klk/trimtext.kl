@@ -1,0 +1,101 @@
+//! Trimming text: White_Space at the ends of a string (Rust's `str::trim`, `trim_start`,
+//! `trim_end`), and the length of a White_Space character at a byte (`ws_at`, `ws_before`).
+//!
+//! Stage: support. The text is bytes, read as UTF-8; White_Space is Unicode's property, as
+//! Rust's `char::is_whitespace` has it: the ASCII spaces (tab to carriage return, the space),
+//! U+0085, U+00A0, U+1680, U+2000 to U+200A, U+2028, U+2029, U+202F, U+205F and U+3000.
+//!
+//! Used by the compiler (check.kl, names.kl, moves.kl: the text around a place, in quick fixes
+//! and messages) and by the doc tools (markdown.kl, doc.kl, doctest.kl). Relies on nothing: a
+//! leaf, so the compiler gets these helpers without the Markdown renderer (P7).
+
+/// The length of the White_Space character starting at byte `i` of `s`
+/// (`char::is_whitespace`), or 0.
+pub fn ws_at(s: str, i: i64) -> i64 {
+    if i >= s.len {
+        return 0;
+    }
+    let b = s[i];
+    if b < 0x80 {
+        if b == ' ' || (b >= 9 && b <= 13) {
+            return 1;
+        }
+        return 0;
+    }
+    if b == 0xC2 {
+        if i + 1 < s.len && (s[i + 1] == 0x85 || s[i + 1] == 0xA0) {
+            return 2;
+        }
+        return 0;
+    }
+    if i + 2 >= s.len {
+        return 0;
+    }
+    let b1 = s[i + 1];
+    let b2 = s[i + 2];
+    if b == 0xE1 && b1 == 0x9A && b2 == 0x80 {
+        return 3;
+    }
+    if b == 0xE2 && b1 == 0x80 && ((b2 >= 0x80 && b2 <= 0x8A) || b2 == 0xA8 || b2 == 0xA9 || b2 == 0xAF) {
+        return 3;
+    }
+    if b == 0xE2 && b1 == 0x81 && b2 == 0x9F {
+        return 3;
+    }
+    if b == 0xE3 && b1 == 0x80 && b2 == 0x80 {
+        return 3;
+    }
+    0
+}
+
+/// The length of the White_Space character ending just before byte `i`, or 0.
+pub fn ws_before(s: str, i: i64) -> i64 {
+    if i <= 0 {
+        return 0;
+    }
+    let b = s[i - 1];
+    if b < 0x80 {
+        if b == ' ' || (b >= 9 && b <= 13) {
+            return 1;
+        }
+        return 0;
+    }
+    if i >= 2 && ws_at(s, i - 2) == 2 {
+        return 2;
+    }
+    if i >= 3 && ws_at(s, i - 3) == 3 {
+        return 3;
+    }
+    0
+}
+
+/// `s` without the White_Space at its start.
+pub fn trim_start(s: str) -> str {
+    var a = 0;
+    while true {
+        let n = ws_at(s, a);
+        if n == 0 {
+            break;
+        }
+        a += n;
+    }
+    s[a..]
+}
+
+/// `s` without the White_Space at its end.
+pub fn trim_end(s: str) -> str {
+    var b = s.len;
+    while true {
+        let n = ws_before(s, b);
+        if n == 0 {
+            break;
+        }
+        b -= n;
+    }
+    s[..b]
+}
+
+/// `s` without the White_Space at either end.
+pub fn trim(s: str) -> str {
+    trim_end(trim_start(s))
+}

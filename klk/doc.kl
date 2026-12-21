@@ -36,6 +36,7 @@ use parser;
 use diag.{Diags, Source};
 use text;
 use markdown;
+use trimtext;
 use docb;
 use collect;
 use names;
@@ -251,7 +252,7 @@ fn lines_of(t: str) -> Lines {
 
 /// `///`'s text if `l` is a doc comment line (not `////`).
 fn doc_line(l: str) -> Option<str> {
-    let t = markdown.trim_start(l);
+    let t = trimtext.trim_start(l);
     if !text.starts_with(t, "///") {
         return None;
     }
@@ -266,7 +267,7 @@ fn doc_line(l: str) -> Option<str> {
 }
 
 fn is_doc_line(l: str) -> bool {
-    let t = markdown.trim_start(l);
+    let t = trimtext.trim_start(l);
     if !text.starts_with(t, "///") {
         return false;
     }
@@ -276,7 +277,7 @@ fn is_doc_line(l: str) -> bool {
 /// The `///` lines just above line `line` (1-based), past the attributes between them and the item.
 fn doc_above(t: str, ls: *const Lines, line: i64) -> Doc {
     var end = if line > 0 { line - 1 } else { 0 };
-    while end > 0 && end - 1 < ls.st.len && text.starts_with(markdown.trim_start(t[ls.st[end - 1]..ls.en[end - 1]]), "#[") {
+    while end > 0 && end - 1 < ls.st.len && text.starts_with(trimtext.trim_start(t[ls.st[end - 1]..ls.en[end - 1]]), "#[") {
         end -= 1;
     }
     var k = end;
@@ -308,7 +309,7 @@ fn intro_of(t: str, ls: *const Lines) -> Doc {
     var gap = false;
     for j in 0..ls.st.len {
         let l = t[ls.st[j]..ls.en[j]];
-        let tr = markdown.trim_start(l);
+        let tr = trimtext.trim_start(l);
         if text.starts_with(tr, "//!") {
             let r = tr[3..];
             if gap && d.lines.len > 0 {
@@ -560,7 +561,7 @@ impl Set {
     /// What a code span in module `m`'s doc comments (`m` -1: the built-ins page's) names: an item,
     /// a type's member, a module's item, a built-in.
     pub fn resolve(self, m: i64, tx: str) -> Option<Link> {
-        let tt = markdown.trim(tx);
+        let tt = trimtext.trim(tx);
         let t = if text.ends_with(tt, "()") { tt[..tt.len - 2] } else { tt };
         if !dotted_name(t) {
             return match builtin_link(t) {
@@ -1273,7 +1274,7 @@ fn collapse_ws(s: str) -> String {
     var i = 0;
     var pending = false;
     while i < s.len {
-        let n = markdown.ws_at(s, i);
+        let n = trimtext.ws_at(s, i);
         if n > 0 {
             pending = out.len > 0;
             i += n;
@@ -1365,7 +1366,7 @@ fn decl_text(t: str, ls: *const Lines, ml: i64) -> String {
         } else if c == ')' || c == ']' {
             d -= 1;
         } else if c == ',' && d == 0 {
-            parts.push(format(markdown.trim(cur[..])));
+            parts.push(format(trimtext.trim(cur[..])));
             cur = [];
             prev = c;
             continue;
@@ -1373,8 +1374,8 @@ fn decl_text(t: str, ls: *const Lines, ml: i64) -> String {
         diag.push_byte(&cur, c);
         prev = c;
     }
-    if markdown.trim(cur[..]).len > 0 {
-        parts.push(format(markdown.trim(cur[..])));
+    if trimtext.trim(cur[..]).len > 0 {
+        parts.push(format(trimtext.trim(cur[..])));
     }
     var out = format(head, "\nwhere\n");
     for p in 0..parts.len {
@@ -1414,7 +1415,7 @@ fn init_pieces(tx: str) -> [dyn]Piece {
         let class = markdown.class_name(tk.class);
         let raw = tx[tk.lo..tk.hi];
         if class == "com" {
-            more = markdown.trim(tx[tk.hi..]).len > 0;
+            more = trimtext.trim(tx[tk.hi..]).len > 0;
             break;
         }
         var t: String = [];
@@ -1423,7 +1424,7 @@ fn init_pieces(tx: str) -> [dyn]Piece {
         } else {
             var i = 0;
             while i < raw.len {
-                let n = markdown.ws_at(raw, i);
+                let n = trimtext.ws_at(raw, i);
                 if n > 0 {
                     if t.len == 0 || t[t.len - 1] != ' ' {
                         diag.push_byte(&t, ' ');
@@ -1442,7 +1443,7 @@ fn init_pieces(tx: str) -> [dyn]Piece {
                 let head = take_chars(t[..], room);
                 out.push(piece(format(head, "...\"")[..], "str", None));
             } else {
-                out.push(piece(format(markdown.trim_end(take_chars(t[..], room)), " ...")[..], class, None));
+                out.push(piece(format(trimtext.trim_end(take_chars(t[..], room)), " ...")[..], class, None));
             }
             break;
         }
@@ -1452,7 +1453,7 @@ fn init_pieces(tx: str) -> [dyn]Piece {
     // No space before the `;` the signature adds.
     while out.len > 0 {
         let n = out.len;
-        let trimmed = format(markdown.trim_end(out[n - 1].text[..]));
+        let trimmed = format(trimtext.trim_end(out[n - 1].text[..]));
         if trimmed.len == 0 {
             out.pop();
         } else {
@@ -1552,7 +1553,7 @@ fn device_doc(b: *const B, d: ast.DeviceDecl, t: str, ls: *const Lines) -> Devic
             let l = t[ls.st[rl - 1]..ls.en[rl - 1]];
             let k = diag.find_from(l, "//", 0);
             if k >= 0 {
-                let n = markdown.trim(l[k + 2..]);
+                let n = trimtext.trim(l[k + 2..]);
                 if n.len > 0 && n[0] != '/' {
                     note = Some(format(n));
                 }
@@ -1579,12 +1580,12 @@ fn device_doc(b: *const B, d: ast.DeviceDecl, t: str, ls: *const Lines) -> Devic
     var skipped: [dyn]String = [];
     var k = line;
     while k < ls.st.len {
-        let tr = markdown.trim(t[ls.st[k]..ls.en[k]]);
+        let tr = trimtext.trim(t[ls.st[k]..ls.en[k]]);
         if tr == "}" || text.starts_with(tr, "device ") {
             break;
         }
         if text.starts_with(tr, "// not generated:") {
-            skipped.push(format(markdown.trim(tr[17..])));
+            skipped.push(format(trimtext.trim(tr[17..])));
         }
         k += 1;
     }
