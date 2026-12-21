@@ -19809,3 +19809,144 @@ above int9's (114,228 / 115,432 KiB): C3 adds code, and L6's `?`s add a fallback
 noise). The larger is 4,756 KiB under the ceiling (int9: 8,472): a branch that adds
 much code to klk should expect to meet it.
 
+
+## 121. P8c: check.kl in parts (2026-12-21)
+
+Branch `p8c` from int11 f8e092a2 (main bcd614f3 with RS, seed 2, which reads `part`). The
+post-h2 design's P8c row: module `check`, about 30,700 lines in one file, split into module parts
+(P8b, §110) by domain, the blocks moved without edits. P1d (§114) had labelled each `// ---- ...
+----` section header with its domain's word for this.
+
+### 121.1 The parts
+
+| file | lines | sections (domain words) |
+|---|---|---|
+| check.kl | 3,292 | the header, the `use`s, the `part` lines; the state types (`Ck`, `Fs`, `Frame`, `Done`, ...); items: the functions, locals, the entry, the `impl` passes, private types in an interface, handlers', associated constants' and closures' bodies; consts: the top-level variables and array lengths (`give_lens`), constfold's `ConstEnv`, a type's inherent constants |
+| check_exprs.kl | 3,939 | exprs: the HIR's nodes, types expected and found, conversions, literals, small checks, blocks and statements, expressions, control flow, `if`/indexing/slicing, array literals, struct literals, tuples and labelled blocks, `Option` and `Result`, variants as values |
+| check_ops.kl | 2,207 | the exprs sections of operators: on built-in types, the number types' items, `n as E`, `as`, `box e`/`size_of`, f64's tables, the `ops` traits, `ops.Index`, `op=` |
+| check_places.kl | 1,973 | places: writable or not, assignment, read-only views, `&`/`*`/`alloc`, places a view can't take; exprs: fields and `Type.item` read as a field |
+| check_calls.kl | 2,824 | calls: `f(...)`, C variadic arguments, `assert`, the free helpers (ranges' struct error, the i128 arithmetic), `assert`'s text, `free`/`take`/`swap`/...; trait objects: their table, `DynOutlined`'s entries, calls through a trait object |
+| check_methods.kl | 2,745 | calls: the method lists, `x.m(...)`, trait method calls, type arguments written, `Trait.m(...)`, `[dyn]`'s methods through lib/slice.kl, no method `m` |
+| check_closures.kl | 1,678 | closures (four sections) |
+| check_iter.kl | 2,977 | iter: `for x in it`, `into_iter` and the sorts, the combinators, `collect`, `for`, `for` over a range with adapters, a range's fields and methods |
+| check_patterns.kl | 2,278 | patterns (one section) |
+| check_traits.kl | 2,474 | traits: a trait function only other instances have, a generic call's bounds, a function's own `where`, `require`/`Into` by `From`, trait functions as values, an unmet bound's messages and fixes, `#[derive]` fixes, qualified paths, `ambiguous`, `Type.NAME`/`Type.f` through a trait, `check_bounds`' messages |
+| check_infer.kl | 3,011 | infer: generic calls and admissions, the W tier, admissions of `Self`, instances, `Fn`-bound hints, generic traits' candidates, LT2u's sites, `infer`'s hint rounds, LT2's sets and helpers, the expansive-cycle edges |
+| check_machine.kl | 1,348 | machine: types, device registers, consuming registers, `wait until`/`critical`, atomics, handlers |
+| total | 30,746 | was 30,661 (+85: 11 × 4 part lines, 11 × 2 `impl` lines, headers) |
+
+`part` lines in check.kl's order: exprs, ops, places, calls, methods, closures, iter, patterns,
+traits, infer, machine. Every part has the form `part of check;`, a `//` line or three saying what
+it holds, then its blocks in their original order.
+
+**Choices, against the design's table:**
+- **exprs was 6,547 lines** under its word: its operator sections went to **check_ops** (2,207),
+  and fields to check_places (a field is a place).
+- **calls was 4,786 lines**: methods (`x.m(...)` and the trait and type method calls) are
+  **check_methods**; the trait-object sections, which P1d left without a word ("they span exprs,
+  calls and closures"), went to check_calls with the `dyn` calls they serve.
+- **No check_consts** (740 lines in all, too small for a part): the top-level variables and array
+  lengths are item-level, so they stay in check.kl with the items. **No check_fixes**: the quick
+  fixes have no section of their own (§114), each sits with its error.
+- **check_machine** is a part (1,348 lines), for the `machine:` word the design had no part for.
+- **11 `impl Ck` blocks are split** at a mid-`impl` section header where the domain changes: the
+  `for` impl (iter | consts | ops | calls | ops | calls | iter: 6 splits), the generic calls' impl
+  (infer | traits | infer | traits | infer: 4) and the machine's (places | machine: 1). The
+  blank line above the header becomes `}`, and `impl Ck {` opens the next piece. No block
+  inside is touched. The trait-objects impl (`static_object`, then two trait-object sections,
+  then `dyn` calls) isn't split: all of it is check_calls.
+- **Ten small items moved to their users' part** (P1d's "left for P8c" list and the like):
+  `ORDER_NOTE`, `op_index`, `OP_NAMES` to check_ops; `owner_of` (every method lookup's),
+  `receiver_owner`, `add_answer` to check_methods; `NamedField`, `ascii_alpha` (the `impl`
+  passes') to check.kl; `lib_name` to check_exprs; `same_param_of`, `fn_kind_rank` to check_traits.
+  `Cap`, `Compound` and `NamePair` were already in their users' part. Generic helpers used across
+  parts (`i64_in`, `copy_spans`, `trim_both`, `mutable_view`, ...) stay where they sat.
+
+### 121.2 How, and the proof
+
+The scripts are in ~/.cache/kl-p8c-tmp (not committed: they replay only on the base's check.kl):
+items.py (top-level items, by brace depth outside strings, characters, labels and comments),
+plan.py (each item, or piece of a split `impl`, to a part: the governing header's word, a
+header map, the name moves above), split.py (writes the files). **split.py asserts** that every
+line of the base check.kl is in exactly one output, in its original order within it, but for
+the 21 blank lines it drops (11 above a split's header, 10 leading a part's first block), and that
+each other line is one of the added kinds (`part of check;`, `part NAME;`, a part's `//` header,
+a blank line between blocks that weren't adjacent, `}`, `impl Ck {`). Replayed on the base, its
+output is the tree's but for check.kl's header paragraph (comment: what the parts hold, 14 lines
+for 19).
+
+- **Tokens** (~/.cache/kl-p8c-tmp/tokproof.py, `klc-tools dump-ast --tokens` without spans):
+  check.kl before, 284,075 tokens; the twelve files after, 284,196: the same multiset but for the
+  121 added (11 × `part of check ;`, 11 × `part NAME ;`, 11 × `} impl Ck {`). PASS.
+- **klk's IR** by the normalising diff, **klk/tools/irnorm.py** (new): functions sorted by name;
+  `@.str.N`, `@.strv.N`, `@.loc.N` named by their contents and the helpers `@kl.drop.N`,
+  `@kl.clone.N`, `@kl.eq.N`, ... by their bodies (all are numbered in order of first use, which
+  the function order changes: the raw diff of `main.kl` is thousands of lines of renumbered
+  `@kl.drop.312` -> `.311`); and `--mask 'check(?:_[a-z]+)?\.kl'` masks those files' places.
+  The base's klc (int11's sources), on the base tree and on the split tree, at both targets:
+  **main.kl and tools.kl normalise to the same text** (99,972,656 / 99,973,365 and 139,898,466 /
+  139,899,687 bytes). A seeded change (`params.len + 1` -> `+ 2` in check_ops.kl) shows as one
+  block only in each. The raw IR is 13,584 bytes smaller (84,392,143 -> 84,378,559 at x86_64:
+  check's line numbers have fewer digits). No type or function name in klk's IR names check.kl or
+  a part (its closures' names don't reach the IR): only the files' name strings (1 before, 12 after).
+- **The fixed point** (`bootstrap/build.sh` from seed 2): holds at both targets (84,378,559 /
+  84,379,268 bytes). And the split klc compiles klk (main.kl, tools.kl, both targets) to the
+  same bytes as the base's klc: the two compilers behave alike.
+- **Every record**: the gates below (expect, unitgold, lint and the rest unchanged but for the
+  parts' 11 new fmt-repo `same` records).
+
+### 121.3 Tooling
+
+- **sh6.py**: `module_of(path)`, a file's module: its stem, or for a part (first code line `part
+  of NAME;`) NAME; `site_problems` wants `KIND/MODULE:FUNCTION#K` with it, so the moved sites
+  keep their `check:FN` keys. `sh6.py sites` rewrote sh6-sites.txt: the 308 keys the same (as a
+  multiset), 212 lines changed (places, and the order: by file).
+- **The sources digest** (bootstrap/sources_digest.py) lists klk/*.kl by `os.listdir`: the parts
+  are in it (BUILD-INFO's `sources` from build.sh covers them; build-info PASS below). So are
+  board-run.sh's `cp klk/*.kl`, sh6.py `klk_places` and expect.py's fmt-repo (`repo_kl_files`).
+- **fmt-repo**: 11 NEW `same` records, stored by key (`expect.py --only fmt --update 'fmt
+  klk/check_X.kl'` ×11). frozen.py fmtmut reads its frozen copies (tests/fmtmut/klk-sources.txt),
+  so nothing changes there. `klc fmt --check klk/check*.kl` clean.
+- **lint**: `klc lint -D warnings klk/main.kl klk/tools.kl` silent (the parts are in the program);
+  lint-repo.sh and klk/.kllint need nothing.
+- **gates.sh**: no file glob names check.kl; build-info's module count stays 63 (a part isn't a
+  module: `dump-ast --modules` lists check once). fixedpoint.sh, libpin.py: nothing. The language
+  server's module lookup is P8b's (`module_index` finds a part's path as its module).
+- **Docs**: check.kl's header paragraph (the parts), ARCHITECTURE §2.3 (the table above) and its
+  "adding a feature" and "finding things" greps (`klk/check*.kl`), README's module line (the same
+  line count: README's programs are keyed by line), klk/tools/README (irnorm.py), OPEN_ITEMS.
+  Older mentions of "check.kl" in prose mean the module and stay.
+
+### 121.4 Speed and memory
+
+`klc check klk/main.kl`, the base's klc on the base tree against the split's on the split tree,
+interleaved, 7 runs each (load about 3 to 5): median **1.69 s against 1.69 s**. Peak RSS:
+**114,548 -> 109,356 KiB** (median). Stage 2's `build --pinned --emit-ll klk/main.kl` (the
+fixedpoint ratchet's measure), 3 runs: x86_64-linux 116,372 -> 112,748 KiB, klausscpu-linux
+119,112 -> 113,092 KiB; time 2.29 -> 2.28 s. The saving is the input's, not the compiler's: the
+split klc on the base tree peaks as the base's (114,532 / 116,868 / 119,260) and the base's klc on
+the split tree as the split's (109,268 / 112,564 / 112,908). Something kept per file grows with
+the largest file (not looked into). No name in the IR grew (above).
+The fixedpoint gate's ratchet (below): **112,468 / 113,100 KiB** against the ceiling 123,904,
+so 10,804 KiB of headroom (int10 had 4,756): the split gives about 6 MB back.
+
+### 121.5 Gates
+
+Targeted, at 2d322fc1 (a clean tree; this section's commit changes only this file), build/klc from
+`bootstrap/build.sh` at those sources, under the corpus lock (`flock -o
+~/.cache/kl-oracle-full.lock timeout 5400 ~/.cache/kl-heavy.sh env TMPDIR=... GATES_CARGO=...
+klk/tools/gates.sh --only build-info,fixedpoint,expect,unitgold,unittests,lintrepo,lint`; logs
+~/.cache/kl-p8c-tmp/gates):
+
+| gate | result |
+|---|---|
+| build-info | **PASS**: current, the build ID the sources' digest (the parts in it); 63 klk modules |
+| fixedpoint (`--dumps`) | **PASS** (207 s): holds, dumps identical; peaks 112,468 / 113,100 KiB (ceiling 123,904) |
+| expect | **PASS**: 25,949 jobs, 0 differ (the parts' 11 fmt-repo records stored before, by key) |
+| lint | **PASS**: 1,668 jobs, 0 differ |
+| lintrepo | **PASS**: klk lint-clean, 298 programs |
+| unitgold | **PASS**: 777 programs, 0 differ |
+| unittests | **PASS**: 33 passed |
+
+Not run (the supervisor's batch): corpus, lintrun, lspgold, lspnocache, frozen, selfcheck, props,
+applyfix, suite.
