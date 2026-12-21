@@ -4918,6 +4918,27 @@ Open:
 - `stress close after 67108864 bytes` was UNSTABLE again in C3's all-families `--twice` (5.86 MB,
   then 12.9 MB): the known race, untouched by C3.
 
+## Phase A: R7, a cheaper analysis (2026-12-21; SELF_HOSTING_PLAN §118)
+
+Branch `lspR7` from int10 4bdb5f5f; the post-h2 plan's R7.
+- **Done:** R7a, `KLK_PHASES=1` marks the server's analysis (`lsp.*` in pipeline.kl
+  `analyze_text_m`); R7c, the drops' hover texts find a line by a binary search in a per-analysis
+  newline table (drops.kl `HoverLines`, `hover_texts_all`) instead of counting from the file's
+  start: 0.71 s to 0.04 s of klk/main.kl's analysis (2.69 to 2.12 s), the texts byte for byte the
+  same. bench.py `--base-klc K0` (`U-base`), targets.txt `[R7]` (`U 0.8 x U-base` and C3's), the
+  design's after-R4-and-R7 column renamed `[R4]`.
+- **Not done:** R7b (lazy held and drop texts): after R7c they cost 40 ms (2%), and keeping the
+  post-ownership program for them costs about 39 MB per held analysis (mono consumes it, so a
+  copy). Reopen only if the drop texts grow costly again.
+
+Open:
+- The server's ownership stage is 1.33 to 1.46 s for klk/main.kl against the build path's 1.13 s:
+  the same borrow check, slower in a heap that holds the recorded index (perf: mostly malloc and
+  free). Making the index smaller, or recording it after the borrow check, would be its own step;
+  malloc tunables gave 2 to 4%, within the noise.
+- The incremental borrow check stays deferred (the design: whole-program sets and function order
+  are part of the result).
+
 ## 2. Open: the language
 
 - **klc's borrowing iterators' private field is readable** (found by

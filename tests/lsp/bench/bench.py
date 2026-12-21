@@ -3,7 +3,7 @@
 `klc-tools lsp` takes to settle after what an editor sends, on klk's own sources, in units of U.
 
   tests/lsp/bench/bench.py [--klc K] [--only S,S...] [--runs N] [--json OUT] [--check TARGETS
-                           [--phase P]] [--max-load L | --force-load] [--docs TREE]
+                           [--phase P]] [--max-load L | --force-load] [--docs TREE] [--base-klc K0]
 
 U is one analysis of klk/main.kl: the median of 3 times from opening klk/main.kl alone (a new
 server each time) to its first publish, measured in the same run, so that each scenario's time in
@@ -89,6 +89,12 @@ The server is K's klc-tools (default build/klc's, beside it), in a fresh XDG_CAC
 documents are this tree's klk/*.kl and tests/lsp/sample.kl (`--docs TREE`: another checkout's,
 as refactor_check.py --speed gives a base build its own). `--only=` (no scenario) measures U
 alone. Only this process's own servers are ever killed, by PID.
+
+`--base-klc K0` (R7, SELF_HOSTING_PLAN §118: a cheaper analysis is judged against the build before
+it, not in U): U is measured with K0's klc-tools too, on the same documents, alternating with K's
+(each the median of 3), and reported as `U-base`. A target names them as scenarios: `U 0.8 x
+U-base` (K's U at most 0.8 times K0's; U itself is this alternating median then, and the scenarios'
+ratios use it), judged with a 5% margin (BASE_MARGIN: the pair is measured together), not 25%.
 """
 import argparse
 import json
@@ -121,6 +127,9 @@ TYPING = 0.1
 MARGIN = 1.25
 # The worker's peak is steadier than a time: its targets' margin.
 PEAK_MARGIN = 1.05
+# A time against U-base (`--base-klc`): the two are measured alternating in one run, so this
+# margin, not MARGIN.
+BASE_MARGIN = 1.05
 # The 1-minute load above which a run is refused (--max-load), and U's drift that is flagged.
 MAX_LOAD = 2.0
 DRIFT = 0.05
@@ -575,6 +584,22 @@ def calibrate(tools, xdg):
     return statistics.median(ts), ts, peak
 
 
+def calibrate_pair(tools, base, xdg, xdg_base):
+    """`calibrate` of K's tools and K0's (`--base-klc`), alternating, 3 each: (K's U, times, peak,
+    K0's U, times, peak)."""
+    ts, tb, peak, pb = [], [], 0, 0
+    for _ in range(3):
+        for (tl, x, out) in ((tools, xdg, ts), (base, xdg_base, tb)):
+            s, t, _ = opened(tl, x, ['main.kl'])
+            s.stop()
+            out.append(t)
+            if tl == tools:
+                peak = max(peak, s.peak)
+            else:
+                pb = max(pb, s.peak)
+    return statistics.median(ts), ts, peak, statistics.median(tb), tb, pb
+
+
 # ---- targets -----------------------------------------------------------------------------------
 
 def read_targets(path, phase):
@@ -612,7 +637,7 @@ def read_targets(path, phase):
 
 def check(results, u, upeak, targets):
     bad = 0
-    say(f'\ntargets (a {MARGIN:.2f} margin for times, {PEAK_MARGIN:.2f} for peaks):')
+    say(f'\ntargets (a {MARGIN:.2f} margin for times, {BASE_MARGIN:.2f} against U-base, {PEAK_MARGIN:.2f} for peaks):')
     for (name, what), (lim, unit, ref) in targets.items():
         if name not in results:
             continue
@@ -633,10 +658,11 @@ def check(results, u, upeak, targets):
             got, limit, shown = med, lim, f'{med:.3f} s'
         else:
             if ref not in results:
-                say(f'  {name:<18} (needs {ref}: not run)')
+                say(f'  {name:<18} (needs {ref}: not measured)  FAIL')
+                bad += 1
                 continue
             got, limit, shown = med / results[ref]['median'], lim, f'{med / results[ref]["median"]:.2f} x {ref}'
-        ok = got <= limit * MARGIN
+        ok = got <= limit * (BASE_MARGIN if ref == 'U-base' else MARGIN)
         bad += not ok
         say(f'  {name:<18} {shown:>16}  limit {lim:g} {unit if unit != "x" else "x " + ref}  {"ok" if ok else "OVER"}')
     return bad
@@ -660,6 +686,7 @@ def main():
     ap.add_argument('--max-load', type=float, default=MAX_LOAD, help=f'refuse to start above this 1-minute load (default {MAX_LOAD:g})')
     ap.add_argument('--force-load', action='store_true', help='run even above --max-load')
     ap.add_argument('--docs', default=REPO, metavar='TREE', help='the checkout whose klk/ and tests/lsp/sample.kl are opened')
+    ap.add_argument('--base-klc', default=None, metavar='K0', help="U measured with K0's klc-tools too, alternating (`U-base`)")
     a = ap.parse_args()
     global DOCS, KLK
     DOCS = os.path.abspath(a.docs)
@@ -668,12 +695,21 @@ def main():
     if not os.access(tools, os.X_OK):
         say(f'bench: no klc-tools at {tools}')
         return 2
+    base = None
+    if a.base_klc:
+        base = os.path.join(os.path.dirname(os.path.abspath(a.base_klc)), 'klc-tools')
+        if not os.access(base, os.X_OK):
+            say(f'bench: no klc-tools at {base} (--base-klc)')
+            return 2
     only = [x for x in a.only.split(',') if x]
     for x in only:
         if x not in SCENARIOS + EXTRA:
             say(f'bench: no scenario {x} ({", ".join(SCENARIOS + EXTRA)})')
             return 2
     targets = read_targets(a.check, a.phase) if a.check else None
+    if targets and not base and any(t[2] == 'U-base' for t in targets.values()):
+        say(f'bench: section [{a.phase}] of {a.check} judges against U-base: give --base-klc (the build before it)')
+        return 2
     l0 = load1()
     cpus = os.cpu_count() or 1
     if l0 > a.max_load and not a.force_load:
@@ -685,10 +721,20 @@ def main():
         info = ' '.join(ln.strip() for ln in open(bi) if ln.startswith(('commit', 'sources')))
     say(f'bench: {tools} ({info}); load {l0:.1f} on {cpus} cpus; {a.runs} runs')
     xdg = tempfile.mkdtemp(prefix='kl-lspbench-')
+    xdg_base = tempfile.mkdtemp(prefix='kl-lspbench-base-')
     try:
-        u, us, upeak = calibrate(tools, xdg)
-        say(f'U = {u:.2f} s (main.kl alone, open to publish: {", ".join(f"{x:.2f}" for x in us)}; worker peak {upeak} MB)')
         results = {}
+        if base:
+            u, us, upeak, ub, ubs, ubpeak = calibrate_pair(tools, base, xdg, xdg_base)
+            bi0 = os.path.join(os.path.dirname(base), 'BUILD-INFO')
+            binfo = ' '.join(ln.strip() for ln in open(bi0) if ln.startswith(('commit', 'sources'))) if os.path.exists(bi0) else ''
+            say(f'U-base = {ub:.2f} s ({base} ({binfo}), alternating with this build: {", ".join(f"{x:.2f}" for x in ubs)}; worker peak {ubpeak} MB)')
+            results['U-base'] = {'median': ub, 'max': max(ubs), 'times': ubs, 'peak_mb': ubpeak, 'note': 'K0', 'load': l0}
+        else:
+            u, us, upeak = calibrate(tools, xdg)
+        say(f'U = {u:.2f} s (main.kl alone, open to publish: {", ".join(f"{x:.2f}" for x in us)}; worker peak {upeak} MB)'
+            + (f': {u / ub:.2f} x U-base' if base else ''))
+        results['U'] = {'median': u, 'max': max(us), 'times': us, 'peak_mb': upeak, 'note': '', 'load': l0}
         say(f'\n{"scenario":<18} {"median":>8} {"max":>8} {"med U":>7} {"max U":>7} {"peak MB":>8}  runs')
         for name in only:
             ls = load1()
@@ -713,6 +759,7 @@ def main():
         return 0
     finally:
         shutil.rmtree(xdg, ignore_errors=True)
+        shutil.rmtree(xdg_base, ignore_errors=True)
 
 
 if __name__ == '__main__':
