@@ -19499,3 +19499,115 @@ M1; corrected at the merge, §119).
 
 Not run: the speed check (`refactor_check.py --speed`: the machine's load stayed at 18 to 20,
 and the bench refuses above 2), and the full gates (the supervisor's batch).
+
+## 119. int10: merging p1d, p1e, lspC3, lint6 (2026-12-21)
+
+Branch `int10` from main (af3c746c, §113's int9), in ~/Documents/src/kl-int10: P1d's check.kl
+comments (§114), P1e's middle-end and driver comments (§115), C3, lazy restore, with its review
+fix-ups (§112), and L6, klk's style lints (§116).
+
+### 119.1 The merges
+
+| step | commit | conflicts and how they were resolved |
+|---|---|---|
+| merge `p1d` (953d7aa7, from int9 bff539de) | be0e1402 | SELF_HOSTING_PLAN.md: §114 after §113 |
+| merge `p1e` (89bcbe55, from int9 bff539de) | fa2363a1 | SELF_HOSTING_PLAN.md: §115 after §114 |
+| merge `lspC3` (d254eb11, from int9 f78bafc7) | 4bdb5f5f | SELF_HOSTING_PLAN.md: §112 between §111 and §113; OPEN_ITEMS.md: both entries; klk/lsp_server.kl's `use` line: L5 dropped `Shown`, C3 added `ReadRec` (both kept) |
+| merge `lint6` (391f1f18, from int9 bff539de) | 60936e1e | SELF_HOSTING_PLAN.md: §116 after §115; klk/check.kl and klk/names.kl: replayed (below) |
+| L6 on C3's code | 4f408fee | lsp_server.kl `carried_of`: 5 `question_mark` sites by hand (below) |
+| the L6 review's write-up fixes | d4206122 | below |
+
+No other file conflicted, and each branch's plan section is byte for byte the branch's (§112,
+§114, §115; §116 but for the write-up fixes below). No branch adds a gate: gates.sh's `GATES`
+and refactor_check.py's are unchanged.
+
+**L6's replay (§116.2).** check.kl and names.kl conflicted where P1d and P1e rewrote comments
+beside L6's code edits. Every klk/*.kl was taken from int10 (4bdb5f5f) and L6 replayed with
+int10's build/klc (bootstrap at 4bdb5f5f): `needless_var_self` off klk/.kllint's `allow`, `klc
+lint --fix klk/main.kl klk/tools.kl` twice, `var self` -> `self` on the 25 lines the lint still
+reports (~/.cache/kl-int10-tmp/replay.py, which checks each method's name is on its line); then
+`question_mark` off, `--fix` twice, L6's four hand edits (mono.kl, doc.kl). The lint then
+reported 5 more `question_mark` sites, all C3's (lsp_server.kl `carried_of`, after L6's base:
+`match j.get("r") { Some(x) => x, None => return None }` and the like, the match form `--fix`
+doesn't take); each was given the lint's own help (`j.get("r")?`, `rs.arr()?`, `x.arr()?`,
+`j.get("p")?`, and `xj.arr()?` inside the `x` match; `carried_of` returns `Option`), as its own
+commit. The checks:
+- In every klk file that merged cleanly, the replay is byte for byte git's automatic merge (but
+  lsp_server.kl, which L6 didn't touch: the 5 edits). In check.kl (138 lines) and names.kl (22)
+  its removed and added lines are exactly L6's, as a multiset; over klk, L6's 555 plus the 5
+  sites' 25.
+- No comment changed: every comment line of the 31 edited files is as at 4bdb5f5f.
+- P1d's and P1e's files are still comments only: `refactor_check.py --comments-only --no-gates`
+  against a scratch commit (a0966f70: the merged tree with the 14 .kl files P1d and P1e touch at
+  lint6's version) PASS, each file's tokens the same. So those files are L6's code with P1d's and
+  P1e's comments.
+- `build/klc lint -D warnings klk/main.kl klk/tools.kl` silent, a second `--fix` changes nothing,
+  `klc fmt --check` clean on the edited files, lint-repo.sh clean (298 programs).
+
+**The L6 review's write-up fixes (d4206122).** M1: §116.3 and OPEN_ITEMS's L6 entry said the
+parts_shapes `lint`/`lintrun` difference was unstored; int9's ba040c59 stored it (§113.2), so
+both now say so, and the `unused_import` question it raises is an OPEN_ITEMS entry of its own.
+N1: "25 `pub` methods" is 23 `pub` methods plus 2 private callers (types.kl `any_param`,
+check.kl `formatter_operand`), in §116.1 and §116.2. N3: klk/ARCHITECTURE.md's 125-column line
+reflowed. N2: `?`'s extra tag check (a fallback `kl_panic_tag` arm that let-else lacks) is in
+OPEN_ITEMS as a possible codegen improvement.
+
+**sh6-sites.txt (1a77d2fb).** `sh6.py sites` on the merged tree: exit 0, 308 sites
+(did_you_mean 37, fix 92, ide 169, lspfix 10), the same keys as main's; 244 places moved
+(check.kl 198, names.kl 34, pipeline.kl 10, contexts.kl 1, merge.kl 1: P1d's, P1e's and L6's
+lines; int10 had not regenerated it after P1d and P1e).
+
+### 119.2 The records
+
+The record files compared as in §113.2 (~/.cache/kl-int10-tmp/reccheck.py, int9's script with
+int10's branches, each against its merge base with main). P1d, P1e and L6 change no record; C3
+adds 88, all new keys (lsp-batch 35, lsp-fault 35, lsp-multidoc 16, lsp-specs 2: its lazy and
+`c3-disk-*` fixtures). **No key changed on two branches, no duplicate, no record lost or
+unexpected** (0 problems), and the full run below found no record that differs, so none was
+read or stored at the merge.
+
+The compositions looked for and not found: L6's klk edits and C3's 5 sites reach no stored
+record (klc's output is unchanged: L6 is IR-neutral for what klc does, §116 and its review; the
+only records whose input is a klk source are fmt-repo's `same`, which stay `same`, and the
+self-builds); P1d and P1e are comments only (above); C3's new records are of its own fixtures.
+lspgold's `stress close after 67108864 bytes` was stable (0 unstable), so no `--twice` rerun.
+**No record was stored, and none with `--update-all`.**
+
+### 119.3 Gates
+
+`bootstrap/build.sh` at d4206122 (the merged code; the sites commit after it touches no source,
+BUILD-INFO's `sources` c24bdae6... is the tree's): the fixed point holds (IR_b == IR_c:
+x86_64-linux 84,392,143 bytes, klausscpu-linux 84,392,852, identical); klc-tools built. (The
+first try failed writing klc-tools' IR: `Disk quota exceeded` on /tmp, whose per-user quota the
+session's scratch files fill; the build and the gates were run with
+`TMPDIR=~/.cache/kl-int10-tmp/tmp`. No stored answer names the temporary directory: expect.py
+sets each job's own.)
+
+Full `klk/tools/gates.sh` at 1a77d2fb (a clean tree), under the corpus lock and kl-heavy.sh, the
+cargo slot (logs ~/.cache/kl-int10-tmp/gates): **PASS**, all 16 gates; `refactor_check.py --base
+main --from-log` accepts it. Since the gate log is per tree, this section's commit comes after
+the run; it changes only this file.
+
+| gate | result |
+|---|---|
+| build-info, corpus | current, the stored corpus |
+| expect | 25,938 jobs, 0 differ, 0 stale |
+| lint (lint, lintfix) | 1,668 jobs, 0 differ |
+| lintrepo | clean: no lint attribute in klk, klk silent, 298 programs |
+| lintrun | 1,412 jobs, 0 differ |
+| unitgold | 777 programs (453 clean, 324 refused), 0 differ |
+| unittests | klk/main.kl 22 passed, klk/tools.kl 33 passed |
+| lspgold | 5,556 jobs, 0 differ, 0 stale, 0 unstable |
+| lspnocache | 1,089 jobs (sampled), 0 differ |
+| frozen | 52,642 jobs, 0 differ, 0 property failures |
+| selfcheck | 10,184 jobs, 10,164 clean, 20 skipped |
+| props | 21,411 jobs, 0 differ |
+| applyfix | 3,774 jobs, 513 fixes, 0 differ; the known 6 met |
+| fixedpoint (`--dumps`) | holds; peaks 116,560 / 119,148 KiB (x86_64 / klausscpu-linux; ceiling 123,904, 121 MiB) |
+| suite | 16,645 passed, 0 failed; 0 categories skipped |
+
+lspgold's 86 new jobs are C3's fixtures (5,470 at int9). The stage-2 peaks are 2.3 / 3.7 MB
+above int9's (114,228 / 115,432 KiB): C3 adds code, and L6's `?`s add a fallback arm each
+(N2 above; L6's review measured no change in peak RSS checking klk, so part of this may be
+noise). The larger is 4,756 KiB under the ceiling (int9: 8,472): a branch that adds
+much code to klk should expect to meet it.
