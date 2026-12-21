@@ -1,17 +1,18 @@
 //! Types: the type interner and the tables of the program's definitions.
 //!
-//! Stage: support, used by every stage from names on (the Rust klc's types.rs, less the
-//! lowering's layouts, as plain data).
+//! Stage: support, used by every stage from names on; plain data. The layouts
+//! of types are here (`size_align`); the lowering's LLVM layouts are lower.kl's
+//! (`Ll`).
 //!
 //! A type is a `Ty`, an `i64`: the id of a node in one interner (`Tys.nodes`),
 //! so two types are equal when their ids are. `Tys.ty(t)` reads a node back as
-//! a `Type` (the enum with ids where Rust has `Box<Type>`); `Tys.mk` makes one.
+//! a `Type` (the enum with ids for its parts); `Tys.mk` makes one.
 //! Lists of types are interned cons cells (`NIL`, `Tg.Cons`), and so are a trait
 //! instance (`TraitInst`), its bindings and a `dyn` type's traits (`DynTrait`):
 //! each is an id too, equal when equal.
 //!
 //! The tables (`Structs`, `Enums`, type parameters, closures, traits, impls)
-//! are `Tys`'s and every query takes the `Tys` (`Defs` in Rust). Main items:
+//! are `Tys`'s and every query takes the `Tys`. Main items:
 //! `Tg` and `TyNode` (node tags), `Type`, `View`, `IntTy`, `Builtin`,
 //! `BuiltinStruct`, `StructDef`, `EnumDef`, `ClosureDef`, `ParamDef`, `TraitDef`,
 //! `ImplDef`, `TyInst`, `Head`, `Impls`, `LangTraits`, `Traits`, `Form`.
@@ -141,7 +142,7 @@ impl IntTy {
         }
     }
 
-    /// Rust's `{:?}`.
+    /// The debug text (inherited from the retired Rust klc's `{:?}`).
     pub fn debug(self: Self) -> str {
         match self {
             IntTy.I8 => "I8",
@@ -182,13 +183,13 @@ impl View {
         }
     }
 
-    /// The order of Rust's derived `Ord`.
+    /// The order of the variants (inherited from the retired Rust klc's derived `Ord`).
     pub fn rank(self: Self) -> i64 {
         self as i64
     }
 }
 
-/// A node read back: types.rs's `Type`, with the ids of its parts.
+/// A node read back: `Type`, with the ids of its parts.
 pub enum Type {
     Int(IntTy),
     F64,
@@ -324,7 +325,7 @@ pub struct ClosureDef {
     enc: Option<i64>,
 }
 
-/// `(StructId, Vec<Type>)`: a template and its arguments (a list).
+/// A template and its arguments (a list).
 pub struct InstOf {
     tm: i64,
     args: i64,
@@ -363,7 +364,7 @@ pub struct StructDef {
     align: Option<i64>,
     generic: Option<RangeOf>,
     union: bool,
-    /// Each field's width, -1 for none (`Vec<Option<u32>>`).
+    /// Each field's width, -1 for none.
     bits: [dyn]i64,
     pads: [dyn]Pad,
     allow_zero: bool,
@@ -439,7 +440,7 @@ pub enum ParamOf {
     Projection(i64),
 }
 
-/// `(Type, TraitInst, usize)`: an associated type's projection.
+/// An associated type's projection.
 pub struct Proj {
     owner: i64,
     inst: i64,
@@ -462,13 +463,13 @@ pub struct ParamDef {
     copy_of: Option<i64>,
 }
 
-/// `ParamDef::bound_edit`'s result: where the bound goes, and the text.
+/// `bound_edit`'s result: where the bound goes, and the text.
 pub struct BoundEdit {
     a: Span,
     b: String,
 }
 
-/// `ParamDef::bound_edit` (KF16): where a quick fix adds the bound `bound`
+/// `bound_edit` (KF16): where a quick fix adds the bound `bound`
 /// to parameter `pd`, and the text (not a projection's, whose bound is a
 /// `where`): after its bounds in its `<...>`, else `: bound` after its name
 /// there (bounds in a `where` stay as they are); a trait's `Self` after the
@@ -510,7 +511,7 @@ pub fn prelude_name(t: i64) -> str {
     "?"
 }
 
-/// `TraitId::implies`.
+/// The prelude traits trait `t` implies directly (its supertraits).
 pub fn implies(t: i64) -> [dyn]i64 {
     var out: [dyn]i64 = [];
     if t == COPY {
@@ -759,7 +760,7 @@ pub struct Impls {
     list: [dyn]i64,
 }
 
-/// A call of `view_targets` open (klc's `Frame`, KF3): the view structs
+/// A call of `view_targets` open (KF3): the view structs
 /// its walk entered, those it cut (met on the stack), whether it used an
 /// answer kept only for an empty stack, and whether it is a view
 /// struct's.
@@ -770,7 +771,7 @@ pub struct VtFrame {
     vs: bool,
 }
 
-/// An answer `view_targets` kept (klc's memo entry, KF3): the targets;
+/// An answer `view_targets` kept (a memo entry, KF3): the targets;
 /// whether it holds wherever no view struct its walk entered is on the
 /// stack and every one it cut below its depth is (`kept`: those two
 /// sets), or only where the stack is empty.
@@ -781,7 +782,7 @@ pub struct VtKept {
     cut: [dyn]u64,
 }
 
-// ---- A set of small numbers (klc's `Bits`, KF3: `view_targets`' view
+// ---- A set of small numbers (KF3: `view_targets`' view
 // structs) ----
 
 fn bits_set(b: *[dyn]u64, i: i64) {
@@ -862,8 +863,8 @@ pub enum Form {
     Linkage,
 }
 
-/// A size and alignment (types.rs's `(u128, u128)`): sizes are 128-bit, as
-/// klc's, capped at 2^100; alignments are powers of two.
+/// A size and alignment: sizes are 128-bit (`Wide`), capped at 2^100;
+/// alignments are powers of two.
 pub struct Lay {
     size: Wide,
     align: i64,
@@ -923,7 +924,7 @@ pub struct Tys {
     /// An enum's (`at`, `n`) when promoted out of `j_only`: a `Key`.
     promoted: collections.HashMap<i64, i64>,
     n_promoted: i64,
-    /// `memo_layout`'s.
+    /// The layout memo's (`memo_enter`).
     lay_depth: i64,
     lay_memo: collections.HashMap<i64, Lay>,
     lay_owns: collections.HashMap<i64, bool>,
@@ -932,8 +933,8 @@ pub struct Tys {
     /// depth, KF9's review).
     owns_busy_s: [dyn]bool,
     owns_busy_e: [dyn]bool,
-    /// `view_targets`' walk during its outermost call (klc's
-    /// `ViewTargets`, KF2 and KF3; ported by KF13): a frame for each call
+    /// `view_targets`' walk during its outermost call (KF2
+    /// and KF3, KF13): a frame for each call
     /// open; the answers kept, each with the view structs its walk entered
     /// and those it cut below its depth (or none kept: found with no view
     /// struct on the stack, where only it holds); the view structs met,
@@ -945,10 +946,9 @@ pub struct Tys {
     vt_stack: [dyn]i64,
     vt_on: [dyn]u64,
     /// The elements `lts_elem` is deciding, each with the number of view
-    /// structs `view_targets` had open when it was asked (klc's
-    /// `LTS_OPEN`, KF15).
+    /// structs `view_targets` had open when it was asked (KF15).
     lts_open: [dyn]Pair,
-    /// `view_writes`' walk (klc's `ViewWrites`, KF3; ported by KF13): the
+    /// `view_writes`' walk (KF3, KF13): the
     /// types it met in the outermost call, and the calls open.
     vw_seen: collections.HashSet<i64>,
     vw_open: i64,
@@ -1160,7 +1160,7 @@ impl Tys {
         }
     }
 
-    /// `Type::enum_id`: an enum's id, tagged or not.
+    /// The enum of a C-like enum or a tagged union (its id).
     pub fn enum_id(self, t: i64) -> Option<i64> {
         let n = self.nodes[t];
         match n.tag {
@@ -1305,7 +1305,8 @@ impl Tys {
         out
     }
 
-    /// `DynTrait::types`: every argument and binding of its instances.
+    /// Every type dyn type `dt` names: its instances' arguments and
+    /// bindings.
     pub fn dyn_types(self, dt: i64) -> [dyn]i64 {
         var out: [dyn]i64 = [];
         for i in self.dyn_insts(dt) {
@@ -1325,7 +1326,7 @@ impl Tys {
         self.structs.len
     }
 
-    /// `Structs::get`: none for an id reserved but not yet made.
+    /// Is the struct made? No for an id reserved but not yet made.
     pub fn has_struct(self, id: i64) -> bool {
         id >= 0 && id < self.structs.len && !self.s_reserved.contains_key(&id)
     }
@@ -1362,7 +1363,7 @@ impl Tys {
         self.e_lt2u.insert(id);
     }
 
-    /// `EnumDef::ty`.
+    /// The type of enum `id`.
     pub fn enum_ty(var self, id: i64) -> i64 {
         if self.enums[id].tagged {
             return self.node(Tg.Tagged, id, 0, 0);
@@ -1434,7 +1435,7 @@ pub fn view_of(k: i64) -> View {
     View.Raw
 }
 
-// ---- names of types (types.rs's `type_name`, `write_type`) -------------------
+// ---- names of types (`type_name`, `write_type`) -------------------
 
 /// A template and its arguments (`generic_parts`): an enum's or a struct's.
 pub struct GenParts {
@@ -1506,19 +1507,21 @@ fn contains_str(s: str, needle: str) -> bool {
 }
 
 impl Tys {
+    /// A type's name, in form `form`: an instance's name is made here from
+    /// its template and arguments (milestone U, plan §23.6).
     pub fn type_name(var self, t: i64, form: Form) -> String {
         var out: String = [];
         self.wt(&out, t, form, false);
         out
     }
 
-    /// `TypeDisplay`: the form messages show.
+    /// A type's name in the form messages show (`Form.Shown`).
     pub fn show(var self, t: i64) -> String {
         self.type_name(t, Form.Shown)
     }
 
-    /// As `type_name` with `no_traits()` for the traits (types.rs names an
-    /// `Option`'s and a tuple's so).
+    /// As `type_name` with `no_traits()` for the traits: the names of a
+    /// tuple's elements and an `Option`'s or `Result`'s arguments are made so.
     pub fn type_name_nt(var self, t: i64, form: Form) -> String {
         var out: String = [];
         self.wt(&out, t, form, true);
@@ -1895,7 +1898,7 @@ impl Tys {
         Some(ClosureSig { kind: kind, params: pl, ret: self.subst(ret, map[..]) })
     }
 
-    /// viewparams.rs `rule_parts`'s `V`: of an `Option<V>` or a
+    /// The `V` of an `Option<V>` or a
     /// `Result<V, E>` (milestone E's `FromIterator` rules).
     pub fn rule_v(self, t: i64) -> Option<i64> {
         let Type.Tagged(id) = self.ty(t) else { return None };
@@ -2259,7 +2262,8 @@ impl Tys {
         self.cons(h, rest)
     }
 
-    /// `TraitInst::subst`.
+    /// Trait instance `i` with its types (arguments and bindings)
+    /// substituted by `map`.
     pub fn subst_inst(var self, i: i64, map: []const Sub) -> i64 {
         if map.len == 0 {
             return i;
@@ -2276,7 +2280,7 @@ impl Tys {
         self.inst(n.a, args, bl)
     }
 
-    /// `DynTrait::map` with `subst`.
+    /// A `dyn` type with `map` substituted.
     pub fn subst_dyn(var self, dt: i64, map: []const Sub) -> i64 {
         let n = self.nodes[dt];
         let i = self.subst_inst(n.a, map);
@@ -2413,7 +2417,9 @@ impl Tys {
         out
     }
 
-    /// `Enums::intern`: `Option<T>` or `Result<T, E>` (`args` a list).
+    /// The instantiation `b<args>` (`Option<i64>`; `args` a list): the same id
+    /// each time. Its variants hold the arguments as they are (an `Option` of
+    /// a view is allowed: the option is then a view itself).
     pub fn intern_enum(var self, b: Builtin, args: i64) -> i64 {
         let key = self.key(K_ENUM, b as i64, args);
         if let Some(idp) = self.e_generic.get(&key) {
@@ -2473,7 +2479,10 @@ impl Tys {
         self.j_only.contains(&id)
     }
 
-    /// `Enums::order_key`.
+    /// Where enum `id` goes in the IR's list of types: by its id, but one
+    /// the regions made first (`j_only`, then promoted) goes where something
+    /// else first asked for it, as it would have been made there without
+    /// them.
     pub fn order_key(self, id: i64) -> [3]i64 {
         match self.promoted.get(&id) {
             Some(k) => {
@@ -2484,7 +2493,8 @@ impl Tys {
         }
     }
 
-    /// `Structs::tuple`: the struct of a tuple's elements (a list).
+    /// The tuple type of `elems` (a list; milestone Q): the same id each time.
+    /// Its name is as messages show it, `(i64, str)`.
     pub fn tuple(var self, elems: i64) -> i64 {
         if let Some(id) = self.tuples.get(&elems) {
             return *id;
@@ -2514,7 +2524,8 @@ impl Tys {
         id
     }
 
-    /// `Structs::range`.
+    /// The range type `b<t>` (milestone Q2; `t` an integer type): the same id
+    /// each time. Its name is as messages show it, `Range<i64>`.
     pub fn range(var self, b: BuiltinStruct, t: i64) -> i64 {
         let key = self.key(K_RANGE, b as i64, t);
         if let Some(id) = self.tuples.get(&key) {
@@ -2536,7 +2547,7 @@ impl Tys {
         id
     }
 
-    // ---- traits: what types.rs asks of the tables ----------------------------
+    // ---- traits: what the type queries ask of the tables ----------------------------
 
     pub fn head_of(self, t: i64) -> Option<Head> {
         match self.ty(t) {
@@ -2592,7 +2603,8 @@ impl Tys {
         self.key(K_HEAD, tr, hk)
     }
 
-    /// `Traits::impl_for`.
+    /// The `impl` of trait `tr` for the head of type `t` (its index), if
+    /// any.
     pub fn impl_for(var self, tr: i64, t: i64) -> Option<i64> {
         let Some(h) = self.head_of(t) else { return None };
         let k = self.head_key(tr, h);
@@ -2685,7 +2697,8 @@ impl Tys {
         }
     }
 
-    /// `Type::elem`: an array's, slice's or `[dyn]`'s element; a string's byte.
+    /// The element type when indexing or iterating: an array's, slice's or
+    /// `[dyn]`'s element; a string's byte.
     pub fn elem(self, t: i64) -> Option<i64> {
         let n = self.nodes[t];
         match n.tag {
@@ -2825,12 +2838,14 @@ impl Tys {
 
     // ---- owning, dropping, iterators -------------------------------------------
 
-    /// The memo of types.rs's `memo_layout` (what 3: a struct owns, 4: an
-    /// enum does): kept while a query nests, cleared when the outermost ends.
-    /// A caller asking each struct's layout in turn enters it around its
-    /// loop (types.rs's `layout_scope`, KF9), so that a chain of nested
-    /// structs is laid out once, not again for each; the layouts mustn't
-    /// change meanwhile (`memo_forget` where they do).
+    /// The memo of layout queries (`K_LAYOUT` keys, what 0: a struct's size
+    /// and alignment, 1: a tagged enum's; 3 and 4: whether a struct or an
+    /// enum owns memory): kept while a query nests, cleared when the
+    /// outermost ends. A caller asking each struct's layout in turn enters
+    /// it around its loop (KF9): without it a chain of nested structs was
+    /// laid out again for each, quadratic in its length. The layouts mustn't
+    /// change meanwhile: where the caller changes a struct's or enum's
+    /// fields, it calls `memo_forget`.
     pub fn memo_enter(var self) {
         self.lay_depth += 1;
     }
@@ -2842,7 +2857,8 @@ impl Tys {
         }
     }
 
-    /// types.rs's `layout_forget`: a struct's or enum's fields changed.
+    /// Forgets the layouts memoised so far (inside `memo_enter`, after a
+    /// struct's or enum's fields changed).
     pub fn memo_forget(var self) {
         self.memo_clear();
     }
@@ -2889,8 +2905,8 @@ impl Tys {
                 }
                 // (One already being asked holds itself by value, which the
                 // containment check refuses, but names' collection asks
-                // before that check cuts it: it owns nothing there, as
-                // types.rs `owns_busy`; KF9b.)
+                // before that check cuts it: it owns nothing there
+                // (`busy_owns`, KF9b).)
                 if self.busy_owns(false, id) {
                     return false;
                 }
@@ -2952,8 +2968,8 @@ impl Tys {
     }
 
     pub fn owns_heap(var self, t: i64) -> bool {
-        // (Each type that owns none is walked once, klc's KF3 (ported by
-        // KF13): `W<T> { a: T, b: T }` nested, `W<W<...>>`, was walked
+        // (Each type that owns none is walked once, KF3 (KF13):
+        // `W<T> { a: T, b: T }` nested, `W<W<...>>`, was walked
         // 2^depth times.)
         var none: collections.HashSet<i64> = collections.HashSet.new();
         self.owns_heap_in(t, &none)
@@ -3000,8 +3016,8 @@ impl Tys {
         if self.traits.lang.iterator.is_none() {
             return None;
         }
-        // (Each type that holds none is walked once, klc's KF3 (ported by
-        // KF13), as `owns_heap`: the walk is by value, which doesn't cycle,
+        // (Each type that holds none is walked once, KF3 (KF13),
+        // as `owns_heap`: the walk is by value, which doesn't cycle,
         // and the answer is the first part found in the same order.)
         var none: collections.HashSet<i64> = collections.HashSet.new();
         self.iterator_part_in(t, &none)
@@ -3053,8 +3069,8 @@ impl Tys {
         if self.traits.impls.len == 0 {
             return None;
         }
-        // (Each type that holds none is walked once, klc's KF3 (ported by
-        // KF13), as `iterator_part`.)
+        // (Each type that holds none is walked once, KF3 (KF13),
+        // as `iterator_part`.)
         var none: collections.HashSet<i64> = collections.HashSet.new();
         self.drop_part_in(t, &none)
     }
@@ -3440,13 +3456,13 @@ impl Tys {
 
     pub fn view_targets(var self, t: i64) -> [dyn]i64 {
         // (A type whose answer asks nothing further: answered here, with no
-        // memo and no frame, klc's KF3.)
+        // memo and no frame, KF3.)
         if self.leaf_walk(t) {
             return self.view_targets_in(t);
         }
         let vs = (self.nodes[t].tag == Tg.Struct || self.nodes[t].tag == Tg.Tagged) && self.view_struct(t);
         // (Each type's answer is kept for the rest of the outermost call,
-        // klc's KF2 and KF3 (ported by KF13): an answer found with no view
+        // KF2 and KF3 (KF13): an answer found with no view
         // struct on the stack holds wherever none is on it; any other
         // wherever no view struct its walk entered is on the stack and every
         // one it cut below its own depth is. `W<T> { a: T, b: T }` nested,
@@ -3536,7 +3552,7 @@ impl Tys {
     }
 
     /// `leaf_walk`: does `view_targets`' or `view_writes`' answer for `t`
-    /// ask nothing further (klc's KF3): not a struct, an enum or an owner?
+    /// ask nothing further (KF3): not a struct, an enum or an owner?
     fn leaf_walk(self, t: i64) -> bool {
         !(self.nodes[t].tag == Tg.Struct || self.nodes[t].tag == Tg.Tagged) && self.owner_elem(t).is_none()
     }
@@ -3732,7 +3748,7 @@ impl Tys {
         self.drop_runs_go(t, &seen)
     }
 
-    /// plainargs.rs `drop_code` (R6, LD230, LD247): `drop_runs_code`, but a
+    /// Like `drop_runs_code` (R6, LD230, LD247), but a
     /// type parameter counts as none (it never stands for a plain view).
     pub fn lt2_drop_code(var self, t: i64) -> bool {
         if self.traits.impls.len == 0 {
@@ -4112,8 +4128,8 @@ impl Tys {
     }
 
     pub fn view_writes(var self, t: i64) -> bool {
-        // (Each type is walked once in the outermost call, klc's KF3
-        // (ported by KF13): the answer is reachability, and a type met again
+        // (Each type is walked once in the outermost call, KF3
+        // (KF13): the answer is reachability, and a type met again
         // answers `false`: on the path it is the cut, and done it answered
         // `false`, as a `true` ends the walk. Dropped when the outermost
         // call returns.)
@@ -4513,7 +4529,7 @@ impl Tys {
     }
 }
 
-/// `names::a_type`: a type's name with its article ("an Option<str>"; `u8`
+/// A type's name with its article ("an Option<str>"; `u8`
 /// is said "you eight": "a u8").
 pub fn a_type(t: str) -> String {
     let v = t.len > 0 && (t[0] == 'A' || t[0] == 'E' || t[0] == 'I' || t[0] == 'O' || t[0] == 'U' || t[0] == 'a' || t[0] == 'e' || t[0] == 'i' || t[0] == 'o' || t[0] == 'u');
@@ -4524,7 +4540,7 @@ pub fn a_type(t: str) -> String {
     format("a ", t)
 }
 
-/// `names::a_code`: "an `Option<T>`", "a `T`"; a one-letter name is said as
+/// "an `Option<T>`", "a `T`"; a one-letter name is said as
 /// its letter ("an `E`"), and "an `f64`".
 pub fn a_code(t: str) -> String {
     var an = false;
@@ -4544,9 +4560,10 @@ pub fn a_code(t: str) -> String {
     format(if an { "an" } else { "a" }, " `", t, "`")
 }
 
-// ---- layouts (types.rs's `size_align` and its kin; sizes are `Wide`) --------------
+// ---- layouts (`size_align` and its kin; sizes are `Wide`) --------------
 
-/// types.rs's `MAX_SIZE`: 1 TiB.
+/// The largest size a type may have, 1 TiB: a bigger one can't be
+/// allocated anyway, and LLVM's size arithmetic overflows near 2^63 bytes.
 pub fn max_size() -> Wide {
     Wide.of(1 << 40)
 }
@@ -4575,6 +4592,11 @@ fn imin(a: i64, b: i64) -> i64 {
 }
 
 impl Tys {
+    /// Size and alignment in bytes, the same on both targets (LP64, natural
+    /// alignment). Saturates far above `max_size()`, at `wide.huge()`: every
+    /// size is at most that and every alignment at most `attrs.MAX_ALIGN`,
+    /// so the sums and roundings stay inside 128 bits; an array's product is
+    /// capped (`wide.mul_cap`).
     pub fn size_align(var self, t: i64) -> Lay {
         match self.ty(t) {
             Type.Int(i) => Lay { size: Wide.of((i.bits() / 8) as u64), align: i.bits() / 8 },
@@ -4629,7 +4651,8 @@ impl Tys {
         self.size_align(t).size
     }
 
-    /// `EnumDef::payload_layout`.
+    /// The layout of enum `id`'s payload area: the largest payload, aligned
+    /// for the most aligned one.
     pub fn payload_layout(var self, id: i64) -> Lay {
         var size = Wide.zero();
         var align = 1;
@@ -4858,19 +4881,25 @@ test fn types_generic_instances() {
     assert_eq(s2, "36893488147419103232");
 }
 
-// ---- plainargs.rs's predicates and LT2u's mark (R1's a1 decisions) -------------
+// ---- plain view arguments' predicates and LT2u's mark (R1's a1 decisions) -------------
 
 fn lib_def(name: str) -> bool {
     name.len > 0 && name[0] == '$'
 }
 
 impl Tys {
-    /// plainargs.rs's `is_pva`: a plain view argument.
+    /// Is `t` a plain view argument (LD201): view-like, not only
+    /// closure-held?
     pub fn is_pva(var self, t: i64) -> bool {
         self.view_like(t) && !self.closure_held(t)
     }
 
-    /// plainargs.rs's `pva_writable`.
+    /// R1 (LD202): does plain view argument `t` hold a writable view at any
+    /// depth: `holds_writable`'s, and, through owners, views of view-like
+    /// targets, structs' fields and enums' payloads (a generic enum's
+    /// arguments), a type parameter or any trait object view (`*const dyn`
+    /// too: its content can't be judged from its type, LD37)? A closure's
+    /// captures are judged by V-a's verdict (LD27), not here.
     pub fn pva_writable(var self, t: i64) -> bool {
         if self.holds_writable(t) {
             return true;
@@ -4927,14 +4956,16 @@ impl Tys {
         }
     }
 
-    /// lt2u.rs's `ro_pva`: a read-only plain view argument.
+    /// A read-only plain view argument: LT2u's admission (G1) and mark (G4)
+    /// take only these (a writable one is U's, or LT2w's).
     pub fn ro_pva(var self, a: i64) -> bool {
         self.is_pva(a) && !self.pva_writable(a) && !self.closure_held(a)
     }
 
-    /// lt2u.rs's `holds_marked` (SH5h-1, `lt2u_admitted`'s seeds): does
+    /// For `lt2u_admitted`'s seeds (SH5h-1): does
     /// `t` hold an instance LT2u marked (G4), through type arguments,
-    /// tuples' elements, owners, views and function types?
+    /// tuples' elements, owners, views and function types? Such a type
+    /// exists only by LT2u's admissions.
     pub fn holds_marked(var self, t: i64) -> bool {
         match self.ty(t) {
             Type.Struct(id) => {
@@ -5000,8 +5031,10 @@ impl Tys {
         }
     }
 
-    /// lt2u.rs's `mark`: the instances of the program's generic types a
-    /// read-only plain view argument makes view types (LT2u).
+    /// G4 (plan §38.37.2, LD608): marks every instance in `t` of a program's
+    /// generic struct or enum given a read-only plain view as a type argument
+    /// a view struct (enum), as concrete code would declare it `<'a>`; then
+    /// its fields and arguments in turn.
     pub fn lt2u_mark(var self, t: i64) {
         match self.ty(t) {
             Type.Struct(id) => {
@@ -5071,7 +5104,8 @@ impl Tys {
 }
 
 impl Tys {
-    /// ops.rs's `storable_arg`: 0 ok, 1 valueless, 2 a view.
+    /// What a type argument may be (milestone U, plan §23.4): 0 storable,
+    /// 1 valueless (`()`, `!`), 2 a view or a type holding one.
     pub fn storable_arg(var self, t: i64) -> i64 {
         if t == UNIT || t == NEVER {
             return 1;
@@ -5082,7 +5116,10 @@ impl Tys {
         0
     }
 
-    /// plainargs.rs's `holds_trait_object`.
+    /// Does a value of type `t` hold a trait object (a `DynPtr`: `box dyn`,
+    /// `*dyn`, `*const dyn`) outside closures, at any depth (LD671), through
+    /// owners, views' targets, structs' fields, enums' payloads and
+    /// instances' arguments? Deeper than 16 counts as yes.
     pub fn holds_trait_object(var self, t: i64) -> bool {
         self.hto_go(t, 0)
     }
@@ -5131,7 +5168,9 @@ impl Tys {
         }
     }
 
-    /// plainargs.rs's `w2_elem`.
+    /// W2's element (LD654): a non-generic view struct or enum holding no
+    /// writable view and no trait object (`Rest { s: str, n: i64 }`), whose
+    /// `*Rest` items are what concrete `&rs[i]` gives.
     pub fn w2_elem(var self, x: i64) -> bool {
         let plain = match self.ty(x) {
             Type.Struct(id) => self.structs[id].inst.is_none() && self.structs[id].params.len == 0,
@@ -5148,7 +5187,7 @@ impl Tys {
     }
 
     /// `iter_fn_help`: the help for a borrowing iterator given where a
-    /// storable type is wanted (`storable`: ops.rs's `storable_arg`).
+    /// storable type is wanted (`storable`: `storable_arg`).
     pub fn iter_fn_help(var self, t: i64) -> Option<String> {
         let its = self.borrowing_iters_all(t);
         if its.len == 0 {
@@ -5224,9 +5263,9 @@ impl Tys {
     }
 }
 
-// ---- check/ops.rs: the shared predicates (SH2a2: what `satisfies` asks) -----------
+// ---- the shared predicates (SH2a2: what `satisfies` asks) -----------
 
-/// `ops::Why`: why a type fails a predicate.
+/// Why a type fails a predicate.
 pub enum Why {
     Owns,
     View,
@@ -5261,7 +5300,7 @@ fn seen_has(seen: []const i64, t: i64) -> bool {
 
 impl Tys {
     /// The fields of a struct, or every variant's fields of a tagged enum,
-    /// that a predicate walks (`Type::Struct`, `Type::Tagged`); none else.
+    /// that a predicate walks (`Type.Struct`, `Type.Tagged`); none else.
     fn walk_parts(self, t: i64) -> Option<[dyn]i64> {
         match self.ty(t) {
             Type.Struct(id) => Some(self.sfields(id)),
@@ -5299,8 +5338,10 @@ impl Tys {
         }
     }
 
-    /// `ops::impl_holds`: do `t`'s arguments meet the bounds of `impl` `idx`
-    /// of its head?
+    /// Do the type `t`'s arguments meet the bounds and `where` clauses of
+    /// the `impl` `idx` of its head (milestone W)? A derived one: each field
+    /// (payload) has the trait, and an `Ord` its `Eq` (plan §25.4:
+    /// structural bounds).
     pub fn impl_holds(var self, idx: i64, t: i64, os: bool) -> Result<(), Why> {
         if self.traits.impls[idx].derived {
             let tr = self.traits.impls[idx].trait_;
@@ -5366,7 +5407,8 @@ impl Tys {
         Err(Why.Bound(p, b))
     }
 
-    /// `ops::copies` (`Copy`).
+    /// `Copy`: a value of the type is plain data, used and kept (`owns` is
+    /// false); a type parameter needs `Copy`.
     pub fn copies(var self, t: i64) -> Result<(), Why> {
         if let Type.Param(p) = self.ty(t) {
             return self.bound_of(p, COPY);
@@ -5444,7 +5486,10 @@ impl Tys {
         }
     }
 
-    /// `ops::clonable` (`Clone`).
+    /// `Clone`: what `clone` accepts. A type with its own `impl Clone` by
+    /// that `impl`'s bounds; else no view (assignment copies one), no `Drop`
+    /// type without its own `Clone`, no `box dyn`, and, when the program uses
+    /// `os` (`os`), no `os.File` inside; a type parameter needs `Clone`.
     pub fn clonable(var self, t: i64, os: bool) -> Result<(), Why> {
         if let Some(i) = self.user_impl_of(t, CLONE) {
             return self.impl_holds(i, t, os);
@@ -5605,7 +5650,14 @@ impl Tys {
         self.holds_union_go(t, self.traits.impls.len > 0, &seen)
     }
 
-    /// `ops::comparable` (`PartialEq`).
+    /// `PartialEq`: what `==` accepts for two operands of type `t` outside
+    /// `unsafe`. A type with its own `impl PartialEq` by that `impl`'s
+    /// bounds; else no closure, no union held by value (nothing to compare),
+    /// no raw slice compared by value at any depth (it reads memory the
+    /// program can't vouch for: `Why.RawSlice`, which `unsafe` allows;
+    /// milestone U's M1, D29), and each type parameter compared by value
+    /// `PartialEq`. Behind a pointer or a `box` nothing counts: they compare
+    /// by address.
     pub fn comparable(var self, t: i64) -> Result<(), Why> {
         if let Some(i) = self.user_impl_of(t, PARTIAL_EQ) {
             return self.impl_holds(i, t, false);
@@ -5623,7 +5675,9 @@ impl Tys {
         self.eq_walk(t, PARTIAL_EQ, &seen)
     }
 
-    /// `ops::comparable_total` (`Eq`).
+    /// `Eq`: `comparable`, and no f64 compared by value (an f64 may be NaN,
+    /// not equal to itself); a type parameter needs `Eq`. A type with its own
+    /// `PartialEq` is `Eq` only by its `impl Eq` (milestone W).
     pub fn comparable_total(var self, t: i64) -> Result<(), Why> {
         let own = self.user_impl_of(t, PARTIAL_EQ).is_some();
         if !own {
@@ -5675,7 +5729,11 @@ impl Tys {
         Ok(())
     }
 
-    /// `ops::orderable` (`PartialOrd`).
+    /// `PartialOrd`: what `<` accepts outside `unsafe`: integers, f64, bool,
+    /// and sequences of an integer type (str, String, arrays, slices,
+    /// `[dyn]`s, `box []`s; a raw slice needs `unsafe`: `Why.RawSlice`); a
+    /// type parameter needs `PartialOrd`; a struct or enum its own
+    /// `PartialOrd`. No sequence holding a parameter.
     pub fn orderable(var self, t: i64) -> Result<(), Why> {
         match self.ty(t) {
             Type.Param(p) => return self.bound_of(p, PARTIAL_ORD),
@@ -5701,7 +5759,8 @@ impl Tys {
         }
     }
 
-    /// `ops::orderable_total` (`Ord`).
+    /// `Ord`: `orderable`, without f64 (NaN isn't ordered); a type parameter
+    /// needs `Ord`; a struct or enum its derived or own `Ord`.
     pub fn orderable_total(var self, t: i64) -> Result<(), Why> {
         match self.ty(t) {
             Type.Param(p) => return self.bound_of(p, ORD),
@@ -5719,7 +5778,10 @@ impl Tys {
         self.orderable(t)
     }
 
-    /// `ops::printable_top` (`Display`).
+    /// `Display`: what `print`, `os.eprint`, `format` and `append` to a String
+    /// accept at the top: any value (milestone P); a type parameter at the
+    /// top (or at the end of views and boxes) needs `Display`, one inside a
+    /// value `Debug` (`printable_inside`).
     pub fn printable_top(var self, t: i64) -> Result<(), Why> {
         let own = self.user_impl_of(t, DISPLAY);
         if own.is_none() {
@@ -5735,7 +5797,10 @@ impl Tys {
         }
     }
 
-    /// `ops::printable_inside` (`Debug`).
+    /// `Debug`: a value printed inside another (`print(Some(x))`, a struct's
+    /// field, `assert_eq`'s values, an `Err(e)` that `unwrap` prints): any
+    /// value; a type parameter needs `Debug`. Behind a raw pointer or in a
+    /// function type nothing is printed.
     pub fn printable_inside(var self, t: i64) -> Result<(), Why> {
         if self.user_impl_of(t, DEBUG).is_none() {
             if let Some(c) = self.holds_closure(t) {
@@ -5769,7 +5834,7 @@ impl Tys {
         Ok(())
     }
 
-    /// `ops::storable_arg` as a `Why`.
+    /// `storable_arg` as a `Why`.
     pub fn storable_why(var self, t: i64) -> Result<(), Why> {
         let k = self.storable_arg(t);
         if k == 1 {
@@ -5781,8 +5846,10 @@ impl Tys {
         Ok(())
     }
 
-    /// `ops::satisfies`: does `t` have trait `b` (a trait without
-    /// parameters)?
+    /// Does `t` have trait `b` (a trait without parameters; milestone U):
+    /// a `where` assumption, a type parameter's bound, or else the predicate
+    /// of the operation the trait stands for (`os`: the program uses `os`,
+    /// whose File isn't `Clone`); a program's trait by its `impl`s.
     pub fn satisfies(var self, t: i64, b: i64, os: bool) -> Result<(), Why> {
         let is_param = match self.ty(t) {
             Type.Param(_) => true,
@@ -5826,7 +5893,8 @@ impl Tys {
         self.implements(t, b)
     }
 
-    /// `ops::trait_implies`: is `b` `t` or one of its supertraits?
+    /// Does having trait `t` mean having `b`: is `b` `t` or one of its
+    /// supertraits, at any depth?
     pub fn trait_implies(self, t: i64, b: i64) -> bool {
         var todo: [dyn]i64 = [];
         todo.push(t);
@@ -5850,7 +5918,8 @@ impl Tys {
         false
     }
 
-    /// `ops::implements`: a program's trait `b`, by its `impl`s.
+    /// Does `t` have the program's trait `b` (milestone W): an `impl` for
+    /// its head, whose bounds its arguments meet?
     pub fn implements(var self, t: i64, b: i64) -> Result<(), Why> {
         if b >= 0 && b < self.traits.defs.len && self.traits.defs[b].params.len > 0 {
             return Err(Why.NoImpl);
@@ -5866,9 +5935,10 @@ impl Tys {
     }
 }
 
-// ---- gtraits.rs: generic traits at the level of types (SH2a2) -----------------------
+// ---- generic traits at the level of types (SH2a2) -----------------------
 
-/// gtraits' `MAX_DEPTH`.
+/// How deep normalization may go (milestone U's backstop's number, plan
+/// §28.3.3).
 pub let MAX_DEPTH: i64 = 32;
 
 /// `impl_for_inst`'s answer: the `impl` and its substitution.
@@ -5883,7 +5953,7 @@ struct Parts {
     xs: [dyn]i64,
 }
 
-/// `dynobj::closed`'s working instance.
+/// A working instance of `dyn_closed`.
 struct DynCl {
     tr: i64,
     args: i64,
@@ -5905,7 +5975,7 @@ fn sort_binds(bs: *[dyn]Pair) {
     }
 }
 
-/// gtraits' `lossless`: Rust's lossless conversions, `From<s> for t`.
+/// The lossless integer conversions, `From<s> for t`.
 fn lossless_int(a: IntTy, b: IntTy) -> bool {
     if a as i64 == b as i64 {
         return false;
@@ -5917,7 +5987,7 @@ fn lossless_int(a: IntTy, b: IntTy) -> bool {
 }
 
 impl Tys {
-    /// `names::head_args`: the arguments of `t`'s head.
+    /// A type's arguments as an `impl`'s head takes them (D13).
     pub fn head_args(var self, t: i64) -> [dyn]i64 {
         match self.ty(t) {
             Type.Array(_, _) | Type.Dyn(_) | Type.Ptr(_, _) | Type.Slice(_, _) => {
@@ -6529,7 +6599,7 @@ impl Tys {
         false
     }
 
-    /// Rust's lossless conversions: `From<s> for t` built in.
+    /// The built-in lossless conversions: `From<s> for t`.
     pub fn lossless(self, s: i64, t: i64) -> bool {
         match self.ty(s) {
             Type.Bool => match self.ty(t) {
@@ -6582,7 +6652,7 @@ impl Tys {
         out
     }
 
-    // ---- dynobj.rs: the trait instances of a dyn type -------------------------------
+    // ---- the trait instances of a dyn type -------------------------------
 
     fn dyn_visit(var self, i: DynCl, me: i64, out: *[dyn]DynCl, depth: i64) {
         if depth > 32 {
@@ -6670,8 +6740,10 @@ impl Tys {
         self.list(ps[..])
     }
 
-    /// `dynobj::closed`: every trait instance dyn type `dt` has, with
-    /// the bindings it fixes.
+    /// The trait instances dyn type `dt` has, supertraits first (depth first:
+    /// the instances a trait's header names, then its other supertraits),
+    /// each instance once, then the trait's own; each with every binding
+    /// `dt` and the supertraits' headers give (§36.5.3, §36.6.2).
     pub fn dyn_closed(var self, dt: i64) -> [dyn]i64 {
         let me = self.node(Tg.Erased, dt, 0, 0);
         var out: [dyn]DynCl = [];
@@ -6709,7 +6781,8 @@ impl Tys {
         res
     }
 
-    /// `dynobj::binding`.
+    /// The binding dyn type `dt` gives associated type `a` of trait
+    /// instance `inst` (`Self.Item` of `dyn Iterator<Item = i64>`), if any.
     pub fn dyn_binding(var self, dt: i64, inst: i64, a: i64) -> Option<i64> {
         for x in self.dyn_closed(dt) {
             if self.same_trait(x, inst) {
@@ -6719,7 +6792,7 @@ impl Tys {
         None
     }
 
-    /// `dynobj::has_trait`.
+    /// Does dyn type `dt` have trait `t` (at any arguments)?
     pub fn dyn_has_trait(var self, dt: i64, t: i64) -> bool {
         for x in self.dyn_closed(dt) {
             if self.inst_trait(x) == t {
@@ -6855,7 +6928,8 @@ impl Tys {
 }
 
 impl Tys {
-    /// `Bounds::with_supers`: the set with trait `b` and its supertraits.
+    /// Adds trait `b` and its supertraits (a prelude trait's from `implies`,
+    /// a program's from its definition) to the sorted set `bs`.
     pub fn with_supers(self, bs: *[dyn]i64, b: i64) {
         for x in bs.iter() {
             if *x == b {
@@ -6928,10 +7002,15 @@ impl Tys {
 }
 
 impl Tys {
-    // ---- SH2c2b: lt2u.rs's `formable` (G2a on a literal's instance) ----
+    // ---- SH2c2b: `formable` (G2a on a literal's instance) ----
 
-    /// lt2u.rs's `literal_formable`: for a marked instance, the reason its
-    /// fields can't be formed with a plain view, if any.
+    /// G2a at G1's literal site in concrete code: a struct literal or variant
+    /// of a type LT2u marked (`H<str>`) forms that type there, so its fields
+    /// must be ones concrete code could declare (`formable`), as in an
+    /// instance, where G2a judges every expression's type. Without it,
+    /// `H { v: s[..], kids: [] }` with `kids: [dyn]W<T>` made a
+    /// `[dyn]W<str>` no rule follows, and a `push` into it outlived the text.
+    /// The reason, if refused; none for a type not marked.
     pub fn literal_formable(var self, t: i64) -> Option<String> {
         let marked = match self.ty(t) {
             Type.Struct(id) => self.s_lt2u.contains(&id),
@@ -6948,8 +7027,13 @@ impl Tys {
         self.formable_in(t, &seen)
     }
 
-    /// lt2u.rs's `formable` (G2a, plan §38.37.2): may concrete code form
-    /// type `t`? The reason, if not (SH5h-1: `check_instances`' `Shapes`).
+    /// G2a (plan §38.37.2, LD609, LD633): may concrete code form type `t`?
+    /// A view of a view only of a `str`, a held target or a view instance;
+    /// an owner's element that is a view only a `str` or one the lifetimes
+    /// follow (`lts_elem`); nothing holding a view under a raw pointer; no
+    /// function type taking or returning a view; no generic type of the
+    /// program holding a plain view unmarked (`holds_unmarked_instance`).
+    /// The reason, if not (SH5h-1: `check_instances`' `Shapes`).
     pub fn formable(var self, t: i64) -> Option<String> {
         var seen: collections.HashSet<i64> = collections.HashSet.new();
         self.formable_in(t, &seen)
@@ -7047,7 +7131,8 @@ impl Tys {
         }
     }
 
-    /// lt2u.rs's `holds_view`: a view at any depth, a function type's too.
+    /// Does `t` hold a view (`view_like`), a function type's parameters and
+    /// result included?
     pub fn holds_view_fn(var self, t: i64) -> bool {
         match self.ty(t) {
             Type.Str => true,
@@ -7063,8 +7148,10 @@ impl Tys {
         }
     }
 
-    /// lt2u.rs's `holds_unmarked_instance`: an instance of a generic type
-    /// of the program's given a plain view and not marked, at any depth.
+    /// Is `t` (or does it hold, through tuples, `Option`s, `Result`s, views
+    /// and owners) an instance of a program's generic struct or enum given a
+    /// plain view that isn't a view type (neither declared one nor marked by
+    /// G4)? That instance, if so.
     pub fn holds_unmarked_instance(var self, t: i64) -> Option<i64> {
         match self.ty(t) {
             Type.Struct(id) => {
@@ -7149,8 +7236,10 @@ fn fm_kind(v: View) -> i64 {
 }
 
 impl Tys {
-    /// lt2u.rs's `writable_dest`: does `t` hold a writable view (a
-    /// destination a call may store through), each type walked once?
+    /// Does a template parameter's type reach a writable view (an F4
+    /// destination, LT2u-c: `*X`, `[]X`, `*dyn`), at any depth through
+    /// by-value aggregates, instances' arguments, owners and read-only views?
+    /// A type parameter doesn't count; each type is walked once.
     pub fn writable_dest(var self, t: i64) -> bool {
         var seen: collections.HashSet<i64> = collections.HashSet.new();
         self.wd_go(t, &seen)

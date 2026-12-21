@@ -1,12 +1,12 @@
-//! Debug information for `klk build -g` (ported from the Rust klc's debuginfo.rs): the
+//! Debug information for `klk build -g`: the
 //! DWARF metadata of the IR. Stage: lower (a helper of lower.kl).
 //!
 //! `Di` is the metadata writer. lower.kl asks it for the nodes it needs (`file`,
 //! `subprogram` per function, `lexical_block`, `loc` per statement and
 //! expression, `local_var` per local, `global_var`, `vtable_var`, `ty` for a
 //! type), and this module numbers them and keeps the `!N = ...` text in
-//! `Di.nodes`, which lower.kl writes at the end of the module, node for node as
-//! klc does. Types are interned, so each type's node is made once.
+//! `Di.nodes`, which lower.kl writes at the end of the module.
+//! Types are interned, so each type's node is made once.
 //!
 //! How Kl's types appear to a debugger (DWARF, so lldb and gdb read them as C
 //! types):
@@ -51,7 +51,7 @@ pub struct Di {
     /// DIFile of each source file, by its index in the Source.
     files: collections.HashMap<i64, i64>,
     /// The type nodes made so far, by type id (types are interned: one id
-    /// per type, as klc keys them by `{t:?}`).
+    /// per type).
     types: collections.HashMap<i64, i64>,
     /// DILocations made so far, by line, column and scope.
     locs: collections.StrMap<i64>,
@@ -119,8 +119,8 @@ fn join(xs: []const String) -> String {
 
 impl Di {
     pub fn new(dir: str) -> Di {
-        // !0 is the compile unit, written by `finish`. (The directory as
-        // klc's `display()` shows it: each invalid UTF-8 sequence U+FFFD.)
+        // !0 is the compile unit, written by `finish`. (The directory with
+        // each invalid UTF-8 sequence shown as U+FFFD.)
         let (d, _) = textfmt.lossy(dir);
         Di { nodes: [], next: 1, cu: 0, dir: d, files: collections.HashMap.new(), types: collections.HashMap.new(), locs: collections.StrMap.new(), globals: [] }
     }

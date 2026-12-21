@@ -1,4 +1,4 @@
-//! The lifetimes a signature writes (ported from names/regions.rs).
+//! The lifetimes a signature writes.
 //!
 //! Stage: names (declaration collection). Resolves the lifetime names in struct,
 //! enum and function signatures into regions and their outlives relation, so the
@@ -1942,7 +1942,7 @@ fn every_ty(at: Span, ty: str) -> Diag {
     Diag.error(at, format("a trait `impl` is for every `", ty, "`: put the constraint on the method")).note(None, format("a trait's `impl` applies to every lifetime its type is used with (the checker never chooses an `impl` by lifetimes)"))
 }
 
-/// regions.rs's `trait_impl`: a trait's `impl`: its header (LD50), its
+/// A trait's `impl`: its header (LD50), its
 /// associated types' values (E7: the self type's lifetime), and "not yet"
 /// elsewhere.
 fn trait_impl(g: *Names, dl: *const DeclLts, im: ast.ImplDecl, out: *[dyn]Diag) {

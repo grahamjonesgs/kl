@@ -1,11 +1,11 @@
-//! Lowering to LLVM IR text (ported from the Rust klc's lower.rs, lower/float.rs,
-//! lower/print.rs, lower/traits.rs' helpers and cabi.rs's classifier). Stage:
+//! Lowering to LLVM IR text: functions, `f64` operations, printing, the trait
+//! helpers and the C ABI classifier. Stage:
 //! lower, after mono.kl (and its instance checks, instcheck.kl) and before
 //! build.kl, which hands the IR to clang.
 //!
 //! `lower_ir(p, src, target, mmio, test, file, cg)` takes a program as
 //! mono leaves it (monomorphised, with the drop plans applied and symbols made
-//! unique) and writes the IR for it byte for byte as klc does: every function,
+//! unique) and writes the IR for it: every function,
 //! the globals (string constants, panic locations), trait objects (`dyn`, the
 //! vtables and their shims), registers, atomics, `wait`, `critical`, intrinsics
 //! and interrupt handlers (with machine.kl's module-level pieces). `lower`
@@ -17,7 +17,7 @@
 //! go through the runtime's `kl.rt.check`) and `debug` (`-g`: debuginfo.kl writes the DWARF metadata;
 //! `dir` is the directory the compilation runs in). `plain()` is neither.
 //!
-//! Conventions of the generated code (lower.rs's module doc): allocas in the
+//! Conventions of the generated code: allocas in the
 //! entry block, scalars as SSA values, aggregates by address and `llvm.memcpy`,
 //! Kl functions `internal` and named `kl.NAME`, an aggregate argument a pointer
 //! to the caller's copy, an aggregate result through a hidden first pointer,
@@ -56,22 +56,29 @@ use debuginfo;
 
 // ---- constants ------------------------------------------------------------------
 
-/// A library's start-up (`klc build --lib`): `kl.lib.init` runs before C's
-/// `main` (lower.rs's LIB_INIT).
+/// A library's start-up (`klc build --lib`, milestone Q2): `kl.lib.init` runs
+/// before the C program's `main` (LLVM's `@llvm.global_ctors`, an ELF
+/// `.init_array` entry, which glibc and musl run) and does what Kl's `main`
+/// does first, `kl_rt_init`: the checked build's stack bounds, the leak report
+/// at exit, the mock's registers.
 let LIB_INIT: str = "define internal void @kl.lib.init() #0 {\nentry:\n  call void @kl_rt_init()\n  ret void\n}\n\n@llvm.global_ctors = appending global [1 x { i32, ptr, ptr }] [{ i32, ptr, ptr } { i32 65535, ptr @kl.lib.init, ptr null }]\n\n";
 
 /// `[dyn]T` and String: `{ data, len, cap }`.
 let DYN_TY: str = "{ ptr, i64, i64 }";
 
-/// The C runtime's declarations (lower.rs's RUNTIME_DECLS).
+/// The C runtime's declarations (runtime/klrt.c). A panic location is a
+/// pointer to a `{ file ptr, file len, line, col }` constant (`loc`).
 let RUNTIME_DECLS: str = "\ndeclare void @kl_print_str(ptr, i64) #0\ndeclare void @kl_print_i64(i64) #0\ndeclare void @kl_print_u64(i64) #0\ndeclare void @kl_print_bool(i64) #0\ndeclare void @kl_panic(ptr, i64, ptr) #1\ndeclare void @kl_panic_bounds(i64, i64, i64, ptr) #1\ndeclare void @kl_panic_slice(i64, i64, i64, i64, ptr) #1\ndeclare void @kl_panic_null(ptr) #1\ndeclare void @kl_panic_call_null(ptr) #1\ndeclare void @kl_panic_tag(i64, i64, ptr, i64, ptr) #1\ndeclare void @kl_rt_init() #0\ndeclare void @kl_rt_exit(i64) #1\ndeclare i64 @kl_mmio_read(i64, ptr, i64, ptr) #0\ndeclare void @kl_mmio_write(i64, i64, ptr, i64, ptr) #0\ndeclare i64 @kl_mmio_wait(i64, i64, i64, i64, i64, i64, ptr, ptr, i64, ptr) #0\ndeclare ptr @kl_alloc(i64, i64, ptr) #0\ndeclare void @kl_free(ptr) #0\ndeclare void @kl_dyn_reserve(ptr, i64, i64, ptr) #0\ndeclare void @kl_string_append_parts(ptr, ptr, i64, ptr) #0\ndeclare i64 @kl_irq_disable() #0\ndeclare void @kl_irq_restore(i64) #0\ndeclare void @kl_irq_wait(i64) #0\ndeclare void @kl_every_start(i64, ptr) #0\ndeclare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1)\ndeclare i32 @memcmp(ptr, ptr, i64)\n";
 
-/// The checked build's runtime (runtime/klrt.c, KL_CHECKED; lower.rs's
-/// CHECKED_DECLS).
+/// The checked build's runtime (runtime/klrt.c, KL_CHECKED).
 let CHECKED_DECLS: str = "declare void @kl_check_slow(ptr, i64, ptr, ptr) #0\ndeclare void @kl_free_at(ptr, ptr) #0\ndeclare ptr @llvm.stacksave.p0()\n@kl_heap_lo = external global i64\n@kl_heap_hi = external global i64\n@kl_stack_lo = external global i64\n@kl_check_cache = external global [4096 x { i64, i64 }]\n";
 
-/// `@kl.rt.check(addr, size, sp, loc)`: the fast path of a checked access
-/// (lower.rs's CHECK_FN).
+/// `@kl.rt.check(addr, size, sp, loc)`: the fast path of a checked access.
+/// Only an address on the heap (between the lowest and highest heap
+/// addresses ever allocated) or in a dead stack frame (between the lowest the
+/// stack can reach and the caller's stack pointer) needs the runtime, and on
+/// the heap not when the runtime's cache of live blocks (by 64-byte granule)
+/// has the block.
 let CHECK_FN: str = "define internal void @kl.rt.check(ptr %a, i64 %n, ptr %sp, ptr %loc) #0 {\nentry:\n  %ai = ptrtoint ptr %a to i64\n  %lo = load i64, ptr @kl_heap_lo\n  %hi = load i64, ptr @kl_heap_hi\n  %off = sub i64 %ai, %lo\n  %span = sub i64 %hi, %lo\n  %heap = icmp ult i64 %off, %span\n  br i1 %heap, label %cache, label %stack\ncache:\n  %gran = lshr i64 %ai, 6\n  %slot = and i64 %gran, 4095\n  %cs = getelementptr inbounds [4096 x { i64, i64 }], ptr @kl_check_cache, i64 0, i64 %slot, i32 0\n  %start = load i64, ptr %cs\n  %ce = getelementptr inbounds [4096 x { i64, i64 }], ptr @kl_check_cache, i64 0, i64 %slot, i32 1\n  %end = load i64, ptr %ce\n  %from = icmp uge i64 %ai, %start\n  %before = icmp ult i64 %ai, %end\n  %room = sub i64 %end, %ai\n  %fits = icmp ule i64 %n, %room\n  %in = and i1 %from, %before\n  %hit = and i1 %in, %fits\n  br i1 %hit, label %ok, label %slow\nstack:\n  %slo = load i64, ptr @kl_stack_lo\n  %spi = ptrtoint ptr %sp to i64\n  %above = icmp uge i64 %ai, %slo\n  %below = icmp ult i64 %ai, %spi\n  %dead = and i1 %above, %below\n  br i1 %dead, label %slow, label %ok\nslow:\n  call void @kl_check_slow(ptr %a, i64 %n, ptr %sp, ptr %loc)\n  br label %ok\nok:\n  ret void\n}\n\n";
 
 /// No types (an empty list of parameters).
@@ -248,7 +255,7 @@ fn func_sym(f: *const Func) -> String {
     }
 }
 
-/// `s` without its quotes (Rust's `trim_matches('"')`).
+/// `s` without its quotes.
 fn trim_quotes(s: str) -> str {
     var a = 0;
     var b = s.len;
@@ -300,11 +307,21 @@ fn replace_name(s: str, from: str, to: str) -> String {
     o
 }
 
-// ---- how structs and tagged unions are written (types.rs's LlLayouts) -----------------
+// ---- how structs and tagged unions are written (`Ll`) -----------------
 
-/// types.rs's `LlLayouts`: per struct, None for a natural one, else each
-/// field's LLVM element index (an explicit one); per enum, an explicit
-/// tagged union; per struct, LLVM's alignment of its type.
+/// How the IR writes each struct and tagged union (milestone H). Most are
+/// LLVM's natural layout of their fields, which is Kl's (`record_layout`). A
+/// `packed(1)` struct is a packed LLVM struct `<{ ... }>`. LLVM has no aligned
+/// struct type, so a struct whose layout differs from LLVM's natural one (an
+/// `#[repr(align(N))]` struct, a `packed(N)` one with N > 1, a union or one
+/// with C bitfields, or one holding such a type: `struct_explicit`) is
+/// "explicit": a packed LLVM struct with every padding byte written as
+/// `[k x i8]`, and its fields at Kl's offsets; a tagged union holding one, or
+/// whose payload is aligned past 8, is too, as
+/// `<{ tag, [pad x i8], [payload x i8], [tail x i8] }>`. Per struct: whether
+/// it is explicit and, if so, each field's LLVM element index (`maps`); per
+/// enum, whether it is an explicit tagged union; per struct, LLVM's alignment
+/// of its type.
 struct Ll {
     explicit: [dyn]bool,
     maps: [dyn][dyn]i64,
@@ -575,7 +592,7 @@ fn align_with(tys: *Tys, l: *const Ll, t: i64, sa: *[dyn]i64) -> i64 {
     }
 }
 
-/// `LlLayouts::align`: LLVM's ABI alignment of the type klc writes for `t`.
+/// LLVM's ABI alignment of the type written for `t`.
 fn ll_align_of(tys: *Tys, l: *const Ll, t: i64) -> i64 {
     match tys.ty(t) {
         Type.Struct(id) => l.struct_align[id],
@@ -587,8 +604,8 @@ fn ll_align_of(tys: *Tys, l: *const Ll, t: i64) -> i64 {
 
 // ---- the lowerer --------------------------------------------------------------------
 
-/// A helper's kind (lower.rs's `EqKind`, and the others sharing its
-/// numbering): the key of `Lw.helper_names`.
+/// A helper's kind (equality, order, comparison and drop share one
+/// numbering): the first part of `helper_key`, the key of `Lw.eq_fns`.
 let HK_REC: i64 = 0;
 let HK_SEQ: i64 = 1;
 let HK_ORD: i64 = 2;
@@ -596,7 +613,10 @@ let HK_CMP: i64 = 3;
 let HK_CMP_TOTAL: i64 = 4;
 let HK_DROP: i64 = 5;
 
-/// What runs at a scope's exits (lower.rs's `LItem`).
+/// What runs at a scope's exits (milestone A, plan §27.8): a deferred
+/// statement, or an automatic drop of the value at `addr` (a local's slot, a
+/// temporary's memory) by its plan for the exit taken, or a matched
+/// temporary's remainder.
 enum LItem {
     /// A deferred statement (a `Hir.stmts` id).
     Defer(i64),
@@ -648,7 +668,7 @@ struct Taken {
     ty: i64,
 }
 
-/// The value of an expression in the generated code (lower.rs's `Val`).
+/// The value of an expression in the generated code.
 enum Val {
     /// A scalar's SSA operand.
     S(String),
@@ -690,13 +710,13 @@ impl Val {
 }
 
 /// A located instruction (`-g`): the body's offset where its line starts,
-/// and its DILocation (lower.rs's `FnLower::dbg` when it was emitted).
+/// and its DILocation (when it was emitted).
 struct Tag {
     at: i64,
     loc: i64,
 }
 
-/// The current function's state (lower.rs's `FnLower`).
+/// The current function's state.
 struct Fl {
     fid: i64,
     allocas: String,
@@ -726,7 +746,7 @@ struct Fl {
     /// inside it, innermost last (empty without `-g`).
     scopes: [dyn]i64,
     /// The current location's node, 0 for none: every instruction emitted
-    /// gets it (lower.rs's `dbg`, `!N` or empty).
+    /// gets it (`!N` or empty).
     dbg: i64,
     /// The located instructions, in order (`body_text` writes their
     /// `, !dbg !N`).
@@ -767,8 +787,6 @@ fn fl_new(fid: i64) -> Fl {
     }
 }
 
-/// The lowerer: lower.rs's `Module` and `FnLower` in one owner. It owns
-/// the program (types.kl's queries memoize, so they take `var self`).
 /// The methods off the recursion's paths that LLVM would inline into a
 /// method on them (each is called once), making its frame, which every
 /// level of the recursion holds, their size too: called through these
@@ -835,13 +853,16 @@ struct MState {
     saved_local: Option<i64>,
 }
 
+/// The lowerer: the module's state (what all its functions share) and the
+/// function being lowered (`f`) in one owner. It owns the program (types.kl's
+/// queries memoize, so they take `var self`).
 struct Lw {
     o: Outlined,
     p: Program,
     src: Source,
     target: String,
     baremetal: bool,
-    /// How registers are reached (target.rs's `Mmio`): `direct` (bare
+    /// How registers are reached: `direct` (bare
     /// metal), `linux` or `mock`.
     mmio: String,
     test: bool,
@@ -849,7 +870,7 @@ struct Lw {
     globals: String,
     locs: collections.StrMap<String>,
     str_values: collections.StrMap<String>,
-    /// The comparison and drop helpers' names (lower.rs's `eq_fns`), by
+    /// The comparison and drop helpers' names, by
     /// kind and type: `[kind, type]` as a string key.
     eq_fns: collections.StrMap<String>,
     clone_fns: collections.StrMap<String>,
@@ -860,7 +881,7 @@ struct Lw {
     drop_todo: [dyn]HTodo,
     print_todo: [dyn]HTodo,
     /// The vtables used (`vt_used`, by id) and those whose constants are
-    /// still to make; the shims made; klc's own errors found (`bugs`).
+    /// still to make; the shims made; the compiler's own errors found (`bugs`).
     vt_used: [dyn]bool,
     vt_todo: [dyn]i64,
     shims_done: collections.StrSet,
@@ -935,7 +956,7 @@ impl Lw {
         if shared.len == 0 {
             return;
         }
-        // (Sorted as Rust sorts `Vec<Vec<(bool, usize)>>`.)
+        // (Sorted by `cmp_groups`.)
         shared.sort_by(|x, y| cmp_groups(x, y));
         var taken = collections.StrSet.new();
         for i in 0..self.struct_names.len {
@@ -1182,8 +1203,7 @@ impl Lw {
         name
     }
 
-    /// The sink constant for standard output (1) or error (2) (print.rs's
-    /// `sink`).
+    /// The sink constant for standard output (1) or error (2).
     fn sink(var self, fd: i64) -> String {
         let name = format("@kl.sink.", fd);
         for i in 0..self.sinks.len {
@@ -1219,7 +1239,9 @@ impl Lw {
         name
     }
 
-    /// traits.rs's `cmp_fn`: `@kl.cmp.N`.
+    /// `@kl.cmp.N`, the comparison helper of type `t` (`i32 (ptr a, ptr b[,
+    /// ptr loc])`: -1, 0, 1, or 2 when the values are unordered; with
+    /// `total`, `Ord`'s order, never 2), its body made later.
     fn cmp_fn(var self, t: i64, total: bool) -> String {
         let key = self.helper_key(if total { HK_CMP_TOTAL } else { HK_CMP }, t);
         if let Some(n) = self.eq_fns.get(key[..]) {
@@ -1231,7 +1253,8 @@ impl Lw {
         name
     }
 
-    /// traits.rs's `drop_fn`: `@kl.drop.N`.
+    /// `@kl.drop.N`, the helper that drops the value of type `t` at its
+    /// first argument (`void (ptr p, ptr loc)`), its body made later.
     fn drop_fn(var self, t: i64) -> String {
         let key = self.helper_key(HK_DROP, t);
         if let Some(n) = self.eq_fns.get(key[..]) {
@@ -1256,7 +1279,7 @@ impl Lw {
     }
 }
 
-/// Rust's order of `Vec<(bool, usize)>`s.
+/// The order of groups of pairs (inherited from the retired Rust klc's sort of `Vec<(bool, usize)>`s).
 fn cmp_groups(x: *const [dyn]IdPair, y: *const [dyn]IdPair) -> cmp.Ordering {
     var i = 0;
     while i < x.len && i < y.len {
@@ -1381,7 +1404,7 @@ impl Trie {
         self.ends[n] = id;
     }
 
-    /// Each name of the trie found in `s` (klc's substring test, `contains`)
+    /// Each name of the trie found in `s` (a substring test)
     /// gets `found[id] = true`; the newly found go on `fresh`.
     fn scan(self, s: str, found: *[dyn]bool, fresh: *[dyn]i64) {
         for p in 0..s.len {
@@ -1513,7 +1536,7 @@ pub fn lower_ir(p: Program, src: Source, target: str, mmio: str, test: bool, fil
     }
     if lw.bugs.len > 0 {
         out.remove();
-        // (klc's `finished`: its own errors, deduplicated where adjacent.)
+        // (The compiler's own errors, deduplicated where adjacent.)
         var last: String = [];
         for i in 0..lw.bugs.len {
             if i > 0 && lw.bugs[i] == last {
@@ -1669,7 +1692,7 @@ impl Ir {
     /// The module, to `path` ("-": standard output): the head, the
     /// functions, the tail. A file is written through one descriptor
     /// opened once (truncated, not appended to), so two builds writing the
-    /// same output at once leave one whole module, as klc's one write does
+    /// same output at once leave one whole module, as one write does
     /// (the SH4-4 review's MINOR 1).
     pub fn write_to(self, path: str) -> Result<(), String> {
         if self.err.len > 0 {
@@ -1677,7 +1700,7 @@ impl Ir {
         }
         if path == "-" {
             // (Checked: the SH4-4 fix check's MINOR 3. A failed write ends
-            // klk with status 1, saying nothing, as klc's: `spill.out`, KF12.)
+            // klk with status 1, saying nothing: `spill.out`, KF12.)
             spill.out(self.head[..]);
             self.copy_spill(None, "standard output", self.globals[..])?;
             spill.out(self.mid[..]);
@@ -1813,7 +1836,7 @@ fn bytes_str(b: []const u8) -> str {
 
 impl Lw {
     /// The module's type definitions' names, in its order (every struct,
-    /// then the tagged unions in klc's order), and which are lazy:
+    /// then the tagged unions in their order), and which are lazy:
     /// `module`'s, without their text (SHM3).
     fn ty_heads(var self) -> [dyn]TyHead {
         var hs: [dyn]TyHead = [];
@@ -1954,9 +1977,9 @@ impl Lw {
         append(&out, "; generated by klc from ", mp, "\nsource_filename = \"");
         escape_to(&out, mp[..]);
         append(&out, "\"\ntarget datalayout = \"", datalayout(self.target[..]), "\"\ntarget triple = \"", triple(self.target[..]), "\"\n\n");
-        // The types: every struct, then the tagged unions in klc's order;
+        // The types: every struct, then the tagged unions in their order;
         // a lazy one only where the IR names it.
-        // (lower.rs's `types`: the module `types` takes the name, §1h 29.)
+        // (Not a list named `types`: the module `types` takes the name, §1h 29.)
         // (SHM3: the spilled runs were scanned with `heads0`'s trie; if
         // the heads changed since, never seen, the file is read back.)
         let heads = self.ty_heads();
@@ -1994,7 +2017,7 @@ impl Lw {
             tdefs.push(TyDef { name: name, def: def, lazy: lazy });
         }
         // SH3D8: the lazy names in one trie, the IR scanned once, then each
-        // definition kept (klc's fixpoint of substring tests).
+        // definition kept (a fixpoint of substring tests).
         var trie = Trie.new();
         var keep: [dyn]bool = [];
         for i in 0..tdefs.len {
@@ -2321,7 +2344,7 @@ impl Lw {
     }
 }
 
-// ---- emitting a function's code (lower.rs's FnLower) ---------------------------------
+// ---- emitting a function's code ---------------------------------
 
 impl Lw {
     fn x(self, id: i64) -> Expr {
@@ -2340,7 +2363,7 @@ impl Lw {
         self.p.funcs[self.f.fid].ret
     }
 
-    /// `borrow::strip`: through `Temp` and `MoveOut`.
+    /// The expression under any `Temp` and `MoveOut` around `id`.
     fn strip(self, id: i64) -> i64 {
         match self.p.hir.exprs[id].kind {
             // (Arms apart: a `|` pattern can't bind names, OPEN_ITEMS §1h 24.)
@@ -2409,7 +2432,7 @@ impl Lw {
         format(what, ".", self.f.tmp)
     }
 
-    /// Starts an instruction's line (lower.rs's `emit`, its text then
+    /// Starts an instruction's line (its text then
     /// appended to `f.body` by the caller, with its newline): code after a
     /// terminator goes into a fresh, unreachable block.
     fn line(var self) {
@@ -2425,7 +2448,7 @@ impl Lw {
     }
 
     /// The function's body with each located instruction's `, !dbg !N`
-    /// (`-g`; lower.rs's `emit` writes it with the line). Takes the body.
+    /// (`-g`). Takes the body.
     fn body_text(var self) -> String {
         let body = take(&self.f.body);
         if self.f.tags.len == 0 {
@@ -2486,7 +2509,7 @@ impl Lw {
         }
         let fid = self.f.fid;
         let local = self.p.funcs[fid].locals[id].clone();
-        // A local klc made that the program can't name (a method call's
+        // A local the compiler made that the program can't name (a method call's
         // temporary receiver, `self$`): no variable for the debugger.
         if text.find_char(local.name[..], '$').is_some() {
             return;
@@ -2644,8 +2667,8 @@ impl Lw {
         name
     }
 
-    /// lower.rs's `align_of_addr`: `, align 1` for an address that may be
-    /// misaligned (a packed struct's field), else nothing.
+    /// `, align 1` for a load or store at an address that may be misaligned
+    /// (`f.under`: a packed struct's field, milestone H), else nothing.
     fn align_of_addr(self, addr: str) -> str<'static> {
         if self.f.under.contains(addr) { ", align 1" } else { "" }
     }
@@ -2866,7 +2889,7 @@ impl Lw {
 
     // ---- functions --------------------------------------------------------------
 
-    /// Lowers function `fid` into `self.f` (lower.rs's `FnLower::function`).
+    /// Lowers function `fid` into `self.f`.
     fn function(var self, fid: i64) {
         self.f = fl_new(fid);
         let f = self.p.funcs[fid].clone();
@@ -3100,7 +3123,7 @@ impl Lw {
             }
             let s = stmts[i];
             self.stmt(s);
-            // A `let` of the empty value (hoist.rs's hidden temporaries,
+            // A `let` of the empty value (hoist.kl's hidden temporaries,
             // which a branch may fill) isn't live until it gets a value.
             var empty = false;
             if self.checked {
@@ -3685,7 +3708,7 @@ impl Lw {
         p
     }
 
-    // ---- drops (traits.rs's FnLower part) ------------------------------------------
+    // ---- drops ------------------------------------------
 
     /// `drop_plan`: the code of plan `plan` on the `t` at `addr`.
     fn drop_plan(var self, plan: i64, t: i64, addr: str, span: Span) {
@@ -4110,7 +4133,7 @@ impl Lw {
         self.load_v(e.ty, addr, vol)
     }
 
-    // ---- trait objects (SH4b2: lower/dyn_.rs) ----------------------------------------
+    // ---- trait objects (SH4b2) ----------------------------------------
 
     fn ex_unsize(var self, id: i64) -> Val {
         let e = self.x(id);
@@ -4250,7 +4273,7 @@ impl Lw {
     }
 
     /// Every vtable of dyn type `dt` has slot `slot` filled (a view-like
-    /// type's by-value slots aside): an empty one is klc's error.
+    /// type's by-value slots aside): an empty one is a compiler error.
     fn slot_filled(var self, dt: i64, slot: i64) {
         let ss = dynobj.slots(&self.p.tys, dt);
         var value = false;
@@ -5253,7 +5276,7 @@ impl Lw {
         Val.M(tmp)
     }
 
-    /// A bool's `fetch_nand`, as Rust's AtomicBool does it: `!(old & true)`
+    /// A bool's `fetch_nand`, as `AtomicBool` does it: `!(old & true)`
     /// is an `xor` with 1 and `!(old & false)` a swap of 1.
     fn atomic_bool_nand(var self, ptr: String, given: String, o: str) -> Val {
         let yes = self.new_label("nand.true");
@@ -6241,7 +6264,7 @@ fn push_all(v: *[dyn]i64, xs: []const i64) {
     }
 }
 
-// ---- generated straight-line code spliced into a function (lower.rs's Gen) ----------
+// ---- generated straight-line code spliced into a function ----------
 
 let ERRNO_DECL: str = "declare void @kl_put_errno(ptr, i64, i64) #0";
 let PUT_DECLS: [6]str = ["declare void @kl_put_str(ptr, ptr, i64) #0", "declare void @kl_put_quoted(ptr, ptr, i64) #0", "declare void @kl_put_i64(ptr, i64) #0", "declare void @kl_put_u64(ptr, i64) #0", "declare void @kl_put_bool(ptr, i64) #0", "declare void @kl_put_hex(ptr, i64) #0"];
@@ -6373,7 +6396,7 @@ impl Gen {
 
 impl Lw {
     /// `splice`: `g`'s code into the function, each `%vN` a fresh value
-    /// (the last first, as lower.rs numbers them); `result` renamed.
+    /// (the last first); `result` renamed.
     fn splice(var self, g: Gen, result: String) -> String {
         var from: [dyn]String = [];
         var to: [dyn]String = [];
@@ -6406,7 +6429,7 @@ impl Lw {
         r
     }
 
-    // ---- the program's implementations (traits.rs) ----------------------------------
+    // ---- the program's implementations ----------------------------------
 
     /// `user_fn`: `@SYM` of the program's implementation of trait `tr`'s
     /// method `m` for `t`, if there is one.
@@ -7422,7 +7445,7 @@ impl Lw {
         }
     }
 
-    // ---- printing (print.rs's FnLower part; the helpers' bodies are further on) ----
+    // ---- printing (the helpers' bodies are further on) ----
 
     fn need_put(var self) {
         for i in 0..6 {
@@ -7551,8 +7574,8 @@ impl Lw {
         }
     }
 
-    /// print.rs's `os_error`: the `errno` field's index of `os.Error`
-    /// (-1: not that).
+    /// The `errno` field's index if `t` is the library's `os.Error` (-1: not
+    /// that): an `os.Error` prints as its message.
     fn os_error(self, t: i64) -> i64 {
         let Type.Struct(id) = self.p.tys.ty(t) else { return -1 };
         if !self.p.os || self.p.tys.structs[id].name != "os.Error" {
@@ -7592,7 +7615,8 @@ impl Lw {
         }
     }
 
-    /// print.rs's `print_fn`: `@kl.print.N` of `kind` (`PK_*`) and `t`.
+    /// The name `@kl.print.N` of the printing function of `kind` (`PK_*`) and
+    /// `t`, its body made later (`print_todo`).
     fn print_fn(var self, kind: i64, t: i64) -> String {
         self.need_put();
         var key: String = [];
@@ -7607,8 +7631,13 @@ impl Lw {
         name
     }
 
-    /// print.rs's `print_key`, as text: a view's `const` is `mut` (one
-    /// helper prints both), through views, slices, arrays and `[dyn]`.
+    /// The print helper's key, as text: a type as the printing helpers tell
+    /// types apart. `const` makes no difference (`*const T` prints as `*T`
+    /// does: one helper prints both), but a raw pointer or slice prints its
+    /// address where a view or box prints what it points to, so `Raw` stays
+    /// apart; through views, slices, arrays and `[dyn]`, and any other type by
+    /// its id (a function value prints its type, so a function type is kept
+    /// exactly as written).
     fn print_key_to(self, o: *String, t: i64) {
         match self.p.tys.ty(t) {
             Type.Ptr(x, v) => {
@@ -7860,13 +7889,13 @@ impl Lw {
     // ---- the recursion of nested `match`es ----------------------------------------
     //
     // expr -> match_expr -> arm -> expr is a recursion as deep as the
-    // program's `match`es nest in arm bodies (klc lowers 6,000 levels). Kl's
+    // program's `match`es nest in arm bodies (up to 510, the parser's limit). Kl's
     // frames hold every local of every path (no lifetime markers, OPEN_ITEMS
     // §1h 22), and LLVM inlines a method called once, so the work off that
     // path is done by methods called through `self.o` (§1h 38), and the
     // match's state is on the heap (`f.ms`): match_expr and arm keep only
     // what the recursion needs. (SH3d1's built review, MINOR 2;
-    // stage-edge/match6000.kl.)
+    // stage-edge/match510.kl.)
 
     fn match_expr(var self, scrut: i64, arms: List, ty: i64, span: Span) -> Val {
         let b = self.o.match_begin;
@@ -8097,7 +8126,7 @@ impl Lw {
         let name = diag.shown_key(self.p.tys.enums[id].name[..]);
         let tg = self.p.tys.enums[id].tag;
         let it = self.p.tys.int(tg);
-        // (lower.rs's `wide`: klk's module `wide` takes the name, §1h 29.)
+        // (`w64`, not `wide`: the module `wide` takes the name, §1h 29.)
         let w64 = self.widen_i64(tag, it);
         let np = self.bytes(name[..]);
         let loc = self.loc(span);
@@ -8746,7 +8775,7 @@ impl Lw {
         append(&self.f.body, "icmp eq ptr ", p, ", null\n");
         let some = self.vline();
         append(&self.f.body, "icmp ne i64 ", n, ", 0\n");
-        // (lower.rs's `null`: a keyword in Kl, OPEN_ITEMS §1h 40.)
+        // (`isnul`, not `null`: a keyword in Kl, OPEN_ITEMS §1h 40.)
         let isnul = self.vline();
         append(&self.f.body, "and i1 ", isnull, ", ", some, "\n");
         let ok2 = self.new_label("ptr.ok");
@@ -8764,7 +8793,7 @@ impl Lw {
     }
 }
 
-// ---- f64 operations (lower/float.rs) -----------------------------------------------------
+// ---- f64 operations -----------------------------------------------------
 
 let POWI: str = "define internal double @kl.f64.powi(double %a, i32 %b) {\nentry:\n  br label %loop\nloop:\n  %x = phi double [ %a, %entry ], [ %x2, %next ]\n  %n = phi i32 [ %b, %entry ], [ %n2, %next ]\n  %r = phi double [ 1.0, %entry ], [ %r2, %next ]\n  %odd = and i32 %n, 1\n  %isodd = icmp ne i32 %odd, 0\n  %rx = fmul double %r, %x\n  %r2 = select i1 %isodd, double %rx, double %r\n  %n2 = sdiv i32 %n, 2\n  %done = icmp eq i32 %n2, 0\n  br i1 %done, label %end, label %next\nnext:\n  %x2 = fmul double %x, %x\n  br label %loop\nend:\n  %neg = icmp slt i32 %b, 0\n  %inv = fdiv double 1.0, %r2\n  %res = select i1 %neg, double %inv, double %r2\n  ret double %res\n}\n\n";
 
@@ -8962,13 +8991,14 @@ impl Lw {
     }
 }
 
-// ---- C's data: unions and bitfields (lower/cdata.rs) ------------------------------------
+// ---- C's data: unions and bitfields ------------------------------------
 
 fn mask(w: i64) -> u64 {
     if w >= 64 { 0xffffffffffffffff } else { (1 << w as u64) - 1 }
 }
 
-/// cdata.rs's `BitAccess`.
+/// What reading or writing a bitfield needs (`bit_access`): where it lives
+/// (its byte, shift and width) and how it is loaded.
 struct BitAccess {
     byte: i64,
     shift: i64,
@@ -9127,7 +9157,8 @@ impl Lw {
         append(&self.f.body, "call void @llvm.memset.p0.i64(ptr ", addr, ", i8 0, i64 ", size, ", i1 false)\n");
     }
 
-    /// cdata.rs's `const_bytes`: `e`'s bytes at `out[at..]`.
+    /// The bytes of a constant (a folded global value) of a type a union may
+    /// hold, plain data, little-endian: `id`'s bytes at `out[at..]`.
     fn const_bytes(var self, id: i64, out: *[dyn]u8, at: i64) {
         let e = self.x(id);
         match e.kind {
@@ -9293,9 +9324,9 @@ test fn lower_names_and_constants() {
     assert_eq(replace_name("%v1 %v12 %v1.x", "%v1", "%t9"), "%t9 %v12 %v1.x");
 }
 
-// ---- the helpers' bodies (SH3d2): lower.rs's comparison and copying functions, traits.rs ----
+// ---- the helpers' bodies (SH3d2): the comparison and copying functions ----
 
-/// A helper registered, its body still to make (lower.rs's `eq_todo`,
+/// A helper registered, its body still to make (`eq_todo`,
 /// `clone_todo`, `drop_todo`, `print_todo`): `kind` is an `HK_*` (or a
 /// `PK_*` for printing), `t` its type.
 struct HTodo {
@@ -9304,13 +9335,13 @@ struct HTodo {
     name: String,
 }
 
-/// print.rs's `PrintKind`: `Val`, `Top`, `Seq`.
+/// The kinds of print helper: `Val`, `Top`, `Seq`.
 let PK_VAL: i64 = 0;
 let PK_TOP: i64 = 1;
 let PK_SEQ: i64 = 2;
 
 impl Gen {
-    /// A label `what.N` (its number from the value counter, as lower.rs's).
+    /// A label `what.N` (its number from the value counter).
     fn label(var self, what: str) -> String {
         self.tmp += 1;
         format(what, ".", self.tmp)
@@ -9326,7 +9357,7 @@ impl Gen {
 }
 
 impl Lw {
-    /// The helpers the functions use, and those they use (lower.rs's
+    /// The helpers the functions use, and those they use (the
     /// drain of the todo lists after the functions; each list is a stack).
     fn helper_bodies(var self) {
         while self.eq_todo.len > 0 {
@@ -9673,9 +9704,10 @@ impl Lw {
         self.add_helper(name, out);
     }
 
-    /// traits.rs's `cmp_helper`: a derived order on `t`, a struct's
-    /// fields in order (the first pair not equal deciding), a tagged
-    /// enum's variants by discriminant, then the payload's values.
+    /// Generates the comparison function `name` of a derived order on `t`
+    /// (plan §25.4): a struct's fields in order, the first pair that isn't
+    /// equal deciding (unordered included); a tagged enum's variants by
+    /// discriminant, then the payload's values.
     fn cmp_helper(var self, t: i64, total: bool, name: str) {
         var g = Gen.new();
         var out: String = [];
@@ -9812,7 +9844,8 @@ impl Lw {
         t
     }
 
-    /// cdata.rs's `bit_read` in a helper: a bitfield's value at `base`.
+    /// The IR reading a bitfield of the struct at `base`: its value as the
+    /// field's type.
     fn gen_bit_read(var self, g: *Gen, a: *const BitAccess, base: str) -> String {
         var p = format(base);
         if a.byte != 0 {
@@ -9870,10 +9903,11 @@ impl Lw {
     }
 }
 
-// ---- copying and dropping helpers (lower.rs's clone_helper, traits.rs's drop_helper) ----
+// ---- copying and dropping helpers ----
 
-/// traits.rs's `Step`: a struct's field (`b` -1) or variant `a`'s value
-/// `b`.
+/// One step on the way from a list's node to the box of the next node
+/// (milestone A, AD37; `self_part`): a struct's field `b` (`a` -1), or
+/// variant `a`'s value `b`.
 struct Step {
     a: i64,
     b: i64,
@@ -9895,6 +9929,9 @@ impl Lw {
 
     /// `clone_helper`: the copying function `name` of `t`, which makes a
     /// bitwise copy at `%p` a deep one.
+    /// Generates the copying function `name` for type `t` (`clone_fn`):
+    /// `void (ptr p, ptr loc)`, which makes the copy from the bitwise one at
+    /// `%p`, in place.
     fn clone_helper(var self, t: i64, name: str) {
         var g = Gen.new();
         var out: String = [];
@@ -10067,6 +10104,12 @@ impl Lw {
     /// `drop` first, unless its bytes are all zero; then each part, depth
     /// first, in declaration order; a String's, `[dyn]`'s or box's memory
     /// freed.
+    /// Generates the drop function `name` of type `t` (`void (ptr p, ptr
+    /// loc)`): its `Drop`'s `drop` first, unless its bytes are all zero (the
+    /// state `take` and `alloc` leave); then each part, depth first, in
+    /// declaration order; a String's, `[dyn]`'s or box's memory freed
+    /// (nothing through a view or a raw pointer). A list (AD37) is dropped in
+    /// a loop (`list_drop_helper`).
     fn drop_helper(var self, t: i64, name: str) {
         let user = self.user_fn(types.DROP, "drop", t);
         // A list (milestone A, AD37): dropped in a loop.
@@ -10192,7 +10235,9 @@ impl Lw {
         self.gen_free(g, data[..]);
     }
 
-    /// dyn_.rs's `dyn_drop`: a `box dyn Tr` through its vtable's drop.
+    /// The drop of a `box dyn Tr` at `%p` (plan §36.6.6): nothing when its
+    /// vtable word is null; else the drop slot on the data when it isn't
+    /// null, then the block freed.
     fn dyn_drop(var self, g: *Gen) {
         let vp = g.v();
         append(&g.body, "getelementptr inbounds { ptr, ptr }, ptr %p, i32 0, i32 1\n");
@@ -10547,10 +10592,15 @@ impl Lw {
         g.start(done[..]);
     }
 
-    // ---- traits.rs's `gen_zero` -------------------------------------------------
+    // ---- all-zero tests -------------------------------------------------
 
     /// An i1: are the values of type `t` at `p` all zero bytes, padding
-    /// aside?
+    /// aside (milestone W's zero test before a `Drop`)? A struct field by
+    /// field (a packed one's fields as they may lie, misaligned: `under`; a
+    /// bitfield by its value), a tagged enum's tag and the values of the
+    /// variant whose discriminant is 0, an array of structs or enums element
+    /// by element (their padding aside too); a union and anything else byte
+    /// by byte.
     fn gen_zero(var self, g: *Gen, t: i64, p: str, under: bool) -> String {
         let al = if under { ", align 1" } else { "" };
         match self.p.tys.ty(t) {
@@ -10733,9 +10783,9 @@ fn innermost(tys: *Tys, t: i64) -> i64 {
     }
 }
 
-// ---- printing helpers (print.rs's Module part) ---------------------------------------
+// ---- printing helpers ---------------------------------------
 
-/// print.rs's `short`: a struct's or enum's name without its module.
+/// The name users see of a struct or enum: without its module.
 fn short_name(name: str) -> str {
     var i = name.len - 1;
     while i >= 0 {
@@ -11168,7 +11218,7 @@ impl Lw {
         self.put_lit(g, "null");
         g.emit("br label %done");
         g.start("some");
-        // (`gen_size`: values made, as print.rs's, even unchecked.)
+        // (`gen_size`: values made, even unchecked.)
         let ll = self.llty(target);
         let size = self.gen_size_ll(g, ll[..]);
         if self.checked {
@@ -11235,7 +11285,7 @@ impl Lw {
     }
 }
 
-// ---- C interop (SH3d2): cabi.rs's classification, lower.rs's C declarations, calls and export wrappers ----
+// ---- C interop (SH3d2): the C ABI classification, C declarations, calls and export wrappers ----
 
 /// One part of a struct passed in registers: its LLVM type, at this offset.
 struct CPart {
@@ -11243,7 +11293,7 @@ struct CPart {
     off: i64,
 }
 
-/// cabi.rs's `Pass` and `Ret` in one: `kind` a `CK_*`; a scalar's `ll`
+/// A parameter's or result's passing: `kind` a `CK_*`; a scalar's `ll`
 /// and `attr`; a direct struct's `parts`; an indirect one's byval
 /// alignment (`align`, 0 for KlaussCPU's plain pointer).
 struct CPass {
@@ -11260,7 +11310,7 @@ let CK_DIRECT: i64 = 2;
 let CK_INDIRECT: i64 = 3;
 let CK_SRET: i64 = 4;
 
-/// cabi.rs's `Sig`.
+/// A C function's signature as the target passes it.
 struct CSig {
     params: [dyn]CPass,
     ret: CPass,
@@ -11282,7 +11332,8 @@ fn cpass(kind: i64) -> CPass {
     CPass { kind: kind, ll: [], attr: [], parts: [], align: 0 }
 }
 
-/// lower.rs's `direct_ty`: the part's type, or a literal struct of the two.
+/// The LLVM type of a struct passed in registers: the part's type, or a
+/// literal struct of the two.
 fn direct_ty(parts: []const CPart) -> String {
     if parts.len == 1 {
         return parts[0].ll.clone();
@@ -11298,7 +11349,7 @@ fn direct_ty(parts: []const CPart) -> String {
     out
 }
 
-/// `s` without `suffix` at its end (lower.rs's `trim_end_matches`; a
+/// `s` without `suffix` at its end (a
 /// parameter's attribute is written once). The result views `s` only.
 fn trim_suffix<'a>(s: str<'a>, suffix: str) -> str<'a> {
     if text.ends_with(s, suffix) {
@@ -11324,7 +11375,7 @@ impl Lw {
         self.target[..] == "x86_64-linux"
     }
 
-    /// cabi.rs's `scalar_ll`.
+    /// The LLVM type of a scalar passed to C.
     fn c_scalar_ll(self, t: i64) -> String {
         match self.p.tys.ty(t) {
             Type.Int(i) => format("i", i.bits()),
@@ -11335,7 +11386,7 @@ impl Lw {
         }
     }
 
-    /// cabi.rs's `ext`: a scalar's extension attribute.
+    /// The extension attribute of a scalar of type `t` on the target.
     fn c_ext(self, t: i64) -> String {
         var bits = 0;
         var signed = false;
@@ -11360,7 +11411,10 @@ impl Lw {
         format("zeroext")
     }
 
-    /// cabi.rs's `vararg_ext`.
+    /// The extension attribute of a value passed through a C function's `...`
+    /// (milestone Q2), whose type the checker has promoted (an `i32` at least,
+    /// an f64 or a pointer), as clang's: x86_64 extends nothing of 32 bits or
+    /// more; KlaussCPU sign-extends an `i32` and a `u32` alike.
     fn c_vararg_ext(self, t: i64) -> str<'static> {
         match self.p.tys.ty(t) {
             Type.Int(i) => if i.bits() == 32 && !self.x86() {
@@ -11371,8 +11425,9 @@ impl Lw {
         ""
     }
 
-    /// cabi.rs's `direct_parts`: a struct of `size` bytes (at most 16) in
-    /// registers.
+    /// The parts of an aggregate of `size` bytes (at most 16) in registers;
+    /// `sse0` and `sse1` say which of its eightbytes are one f64 each (x86_64's
+    /// class SSE, a `double`).
     fn direct_parts(self, size: i64, sse0: bool, sse1: bool) -> [dyn]CPart {
         var v: [dyn]CPart = [];
         if self.x86() {
@@ -11392,7 +11447,9 @@ impl Lw {
         v
     }
 
-    /// cabi.rs's `leaves`: the scalars of a value of type `t` at `offset`.
+    /// The scalars a value of type `t` at `offset` is made of, at their
+    /// offsets, and whether each is an f64 (the fields of structs, the
+    /// elements of arrays).
     fn leaves(var self, t: i64, offset: i64, out: *[dyn]Leaf) {
         match self.p.tys.ty(t) {
             Type.Struct(id) => {
@@ -11429,8 +11486,7 @@ impl Lw {
         self.direct_parts(size, sse0, sse1)
     }
 
-    /// cabi.rs's `classify`, of function `fid`'s signature (lower.rs's
-    /// `c_sig`).
+    /// Function `fid`'s signature as the target passes it to C.
     fn c_sig(var self, fid: i64) -> CSig {
         let x86 = self.x86();
         let rt = self.p.funcs[fid].ret;
@@ -11517,7 +11573,8 @@ impl Lw {
         CSig { params: out, ret: ret }
     }
 
-    /// lower.rs's `c_decl_parts`.
+    /// The result and the parameters (types and attributes) of C function
+    /// `fid`'s declaration or definition, as clang writes them.
     fn c_decl_parts(var self, fid: i64, sig: *const CSig) -> CDecl {
         var params: [dyn]String = [];
         var ret: String = [];
@@ -11566,8 +11623,9 @@ impl Lw {
         append(funcs, "declare ", d.ret, " @", sym, "(", comma_join(d.params[..]), ") #0\n\n");
     }
 
-    /// lower.rs's `export_wrapper`: the C function that an `export fn` is
-    /// to C, calling the Kl function.
+    /// The C function that an `export fn` is to C: `@NAME`, with C's calling
+    /// convention, calling the Kl function (`@kl.NAME`, which Kl code calls
+    /// directly).
     fn export_wrapper(var self, fid: i64) -> String {
         let sig = self.c_sig(fid);
         let dp = self.c_decl_parts(fid, &sig);
@@ -11665,8 +11723,9 @@ impl Lw {
         out
     }
 
-    /// lower.rs's `c_call`: a call of C function `fid` (`extern fn`) with
-    /// C's calling convention.
+    /// A call of C function `fid` (`extern fn`) with C's calling convention
+    /// (`c_sig`): the arguments are evaluated in order, as for a Kl call, then
+    /// each is passed as the target's C compiler would.
     fn c_call(var self, fid: i64, args: List, ret: i64) -> Val {
         let sig = self.c_sig(fid);
         let dp = self.c_decl_parts(fid, &sig);
@@ -11777,8 +11836,9 @@ impl Lw {
     }
 }
 
-/// cabi.rs's `sse_eightbytes`, eightbyte `k`: is every scalar in it an
-/// f64 (and is there one)?
+/// x86_64's class SSE for eightbyte `k` of a struct of at most 16 bytes: is
+/// every scalar in it an f64 (and is there one)? Then it is exactly one,
+/// 8-aligned.
 fn sse_class(ls: []const Leaf, k: i64) -> bool {
     var any = false;
     for i in 0..ls.len {
@@ -11792,8 +11852,8 @@ fn sse_class(ls: []const Leaf, k: i64) -> bool {
     any
 }
 
-/// lower.rs's `load_direct`: a struct's parts from memory at `tmp` into one
-/// value.
+/// A struct's parts (`direct_ty`) from memory at `tmp` (at least 16 bytes,
+/// 8-aligned) into one value.
 fn gen_load_direct(g: *Gen, parts: []const CPart, tmp: str) -> String {
     if parts.len == 1 {
         let r = g.v();
@@ -11814,8 +11874,8 @@ fn gen_load_direct(g: *Gen, parts: []const CPart, tmp: str) -> String {
     v
 }
 
-/// klc's `can't write PATH: ERROR` for the IR's file (driver.rs: the path as `display()` shows it,
-/// a byte that isn't UTF-8 as U+FFFD, and Rust's `io::Error` text; the KF10 review).
+/// The `can't write PATH: ERROR` text for the IR's file (the path with a byte that isn't UTF-8 shown
+/// as U+FFFD, and the OS error's text; the KF10 review).
 fn write_err(path: str, e: os.Error) -> String {
     let (shown, _) = textfmt.lossy(path);
     format("can't write ", shown, ": ", e.message(), " (os error ", e.code(), ")")

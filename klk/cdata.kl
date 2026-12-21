@@ -1,4 +1,4 @@
-//! C data layouts: bitfields, unions and packed structs (ported from cdata.rs).
+//! C data layouts: bitfields, unions and packed structs.
 //!
 //! Stage: names (struct collection). `bit_width` checks a bitfield's width against
 //! its type, `union_fields` checks a `union`'s fields, `packed_bits` checks a

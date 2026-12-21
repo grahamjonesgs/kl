@@ -1,8 +1,8 @@
 //! The machine's module-level lowering: handlers, trampolines and starts.
 //!
 //! Stage: lower (a helper of lower.kl). It produces the parts of a program with
-//! interrupt or `every` handlers that aren't a function's body, ported from
-//! lower.rs: the handlers' linkage names, the `every` dispatcher, per-handler
+//! interrupt or `every` handlers that aren't a function's body:
+//! the handlers' linkage names, the `every` dispatcher, per-handler
 //! trampolines and the start-up code that arms them.
 //!
 //! Entry points: `handler_body_name` (the symbol a handler's body gets),
@@ -16,7 +16,7 @@
 //! `handler_body_name`), with the `baremetal` flag of the target.
 use hir.{Program, HandlerKind};
 
-/// The hardware's addresses (target.rs).
+/// The hardware's addresses.
 let INT_MASK: u64 = 0xF00F_0000;
 /// INT_VEC0; source n's vector is at `INT_VEC0 + 8 * n`.
 let INT_VEC0: u64 = 0xF00F_0010;
@@ -134,8 +134,21 @@ pub fn every_dispatcher(p: *Program, baremetal: bool, sp: str, call_dbg: []const
 }
 
 /// The entry of interrupt source `n` (module asm): INT_VECn points here.
-/// It saves all sixteen registers around the call of the body, with
-/// interrupts off from the `di` on (lower.rs's `trampoline`: why).
+///
+/// The hardware has pushed one doubleword (the resume PC, the flags Z/S/C/V,
+/// INT_MASK and the DI bit; CPU_ARCHITECTURE.md §13.1) and cleared
+/// INT_MASK[n]; it saves no register. So this saves all sixteen general
+/// registers (the body follows the C ABI, which would preserve R4-R7 and
+/// R15 itself; saving them too costs ten instructions and leaves nothing
+/// to the body). SP is the interrupted code's and stays balanced; the code
+/// the back end generates keeps nothing below SP, so the pushes clobber
+/// nothing. The hardware leaves interrupts enabled, so another unmasked
+/// source can still come before the `di` (after the first push): it nests,
+/// runs to its `iret` (which restores everything it saved) and is harmless.
+/// From the `di` on, nothing nests; `iret` restores the enable bit from the
+/// frame, so the interrupted code runs enabled again. The body is a normal
+/// function; SP is 8-aligned at the call (the frame and every push are 8
+/// bytes).
 pub fn trampoline(n: i64) -> String {
     var lines: [dyn]String = [];
     lines.push(format("\t.text"));

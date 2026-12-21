@@ -193,7 +193,7 @@ pub fn to_stdout(bytes: []const u8) -> Result<(), os.Error> {
 /// `to_stdout` for a command's output (KF12): true if it was written.
 /// SIGPIPE is ignored first, so a closed pipe is a failed write, not the
 /// end of klk. On a failed write (a closed pipe, a full disk) the command
-/// stops with exit status 1 and says nothing, as klc's.
+/// stops with exit status 1 and says nothing.
 pub fn put(bytes: []const u8) -> bool {
     child.ignore_sigpipe();
     to_stdout(bytes).is_ok()

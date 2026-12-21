@@ -1,4 +1,4 @@
-//! The C header of a library for C (`klk build --lib`): ported from cheader.rs.
+//! The C header of a library for C (`klk build --lib`).
 //!
 //! Stage: build (output). `header(p, path)` writes the prototypes of the program's
 //! `export fn`s, in the C types cabi.kl says they cross as, and the definitions
@@ -190,7 +190,7 @@ pub fn header(p: *Program, path: str) -> String {
         i -= 1;
     }
     let file = path[i..];
-    // Rust's `file_stem`: before the last `.`, unless it starts the name.
+    // The file stem: before the last `.`, unless it starts the name.
     var stem = file;
     var j = file.len;
     while j > 0 && file[j - 1] != '.' {
@@ -201,7 +201,7 @@ pub fn header(p: *Program, path: str) -> String {
     }
     var guard: String = [];
     append(&guard, "KL_");
-    // (Rust's `to_uppercase`, then one `_` per character that isn't ASCII
+    // (Unicode upper-casing, then one `_` per character that isn't ASCII
     // alphanumeric: a UTF-8 sequence is one character; `ß` is `SS`.)
     var k = 0;
     while k < stem.len {

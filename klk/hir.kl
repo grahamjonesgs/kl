@@ -2,11 +2,10 @@
 //!
 //! Stage: support / pipeline interface. Everything from check.kl onward (drops,
 //! graphs, loans, mono, instcheck, lower) reads or rewrites these arenas.
-//! Ported from the Rust klc's hir.rs.
 //!
 //! Every node lives in an arena of `Hir` and is named by its index, so an
 //! expression's id and an arm's id are stable (tables for drops and mono are
-//! keyed by these ids). A `Box<Expr>` is an expression id, a `Vec<Expr>` a `List`
+//! keyed by these ids). A child expression is an expression id, a list of them a `List`
 //! of ids in `Hir.ids`; types are `Ty` ids (types.kl). A drop `Plan` is an `i64`
 //! into an interned table (`DropPlans`), so two plans are equal exactly when
 //! their ids are.
@@ -39,7 +38,9 @@ use device.{RegDef};
 
 // ---- drop plans -----------------------------------------------------------------
 
-/// hir.rs's `Plan` and the cells of its lists.
+/// The tags of a drop plan (how an automatic drop drops a value at one point,
+/// milestone A, plan §27.4: what is still held there) and of the cells of its
+/// lists.
 pub enum PlanTag {
     None,
     Whole,
@@ -84,7 +85,7 @@ pub let PLAN_NONE: i64 = 0;
 pub let PLAN_WHOLE: i64 = 1;
 pub let PLAN_NIL: i64 = 2;
 
-/// `(i64, Plan)`.
+/// An exit (its expression id) and the plan there.
 pub struct ExitPlan {
     exit: i64,
     plan: i64,
@@ -101,7 +102,8 @@ impl DropPlans {
         DropPlans { end: PLAN_NONE, exits: [] }
     }
 
-    /// `DropPlans::at`.
+    /// The plan at the scope's end (`None`) or at exit `x` (`PLAN_NONE`
+    /// for an exit with none: it drops nothing).
     pub fn at(self, x: Option<i64>) -> i64 {
         match x {
             None => self.end,
@@ -148,7 +150,7 @@ pub struct ScopeDrop {
     temp: bool,
 }
 
-/// `Block.drops`'s `(usize, ScopeDrop)`.
+/// An entry of `Block.drops`: a position and a `ScopeDrop`.
 pub struct StmtDrop {
     at: i64,
     drop: ScopeDrop,
@@ -443,8 +445,8 @@ pub enum BindMode {
 
 // ---- registers --------------------------------------------------------------------
 
-/// `RegAccess`: `field` is `(lo, width)`, the field's lowest bit and
-/// width, when `has_field` (klc's order).
+/// `RegAccess`: register `reg`, or, when `has_field`, its field at bit
+/// `lo`, `width` bits wide; `ty` the value's type.
 pub struct RegAccess {
     reg: i64,
     has_field: bool,
@@ -453,9 +455,9 @@ pub struct RegAccess {
     ty: i64,
 }
 
-/// `RegWait`: `old` an expression id; klc's `within: Option<(Expr, u64,
-/// Block)>` as `within` (the timeout, an expression id), `within_ms`
-/// (klc's `scale`: the timeout's unit in ms, 1 or 1000, not a time) and
+/// `RegWait`: `old` an expression id; the timeout is
+/// `within` (an expression id), `within_ms`
+/// (the timeout's unit in ms, 1 or 1000, not a time) and
 /// `within_block` (a block id).
 pub struct RegWait {
     acc: RegAccess,
@@ -705,7 +707,8 @@ impl Hir {
         self.stmts.len - 1
     }
 
-    /// `Block::new`.
+    /// A block the compiler makes (a desugaring): no closing brace, no
+    /// drops yet; its id.
     pub fn block(var self, stmts: List, tail: Option<i64>, ty: i64) -> i64 {
         self.blocks.push(Block { stmts: stmts, tail: tail, ty: ty, end: Span.new(0, 0), drops: [] });
         self.blocks.len - 1
@@ -829,7 +832,7 @@ impl Hir {
         }
     }
 
-    /// `Pat::binds`: the locals a pattern binds, in order.
+    /// The locals a pattern binds, at any depth, in order.
     pub fn binds(self, p: i64) -> [dyn]i64 {
         var out: [dyn]i64 = [];
         self.each_bind(p, &out);
@@ -880,7 +883,7 @@ impl Hir {
 
     // ---- walkers (SH3's request §4) ----
 
-    /// `own::children`: an expression's direct children in evaluation
+    /// An expression's direct children in evaluation
     /// order, each an expression id (`kids`) or, where `is_block`, a block
     /// id.
     pub fn children(self, e: i64, kids: *[dyn]i64, is_block: *[dyn]bool) {
@@ -1123,7 +1126,7 @@ impl Hir {
         is_block.push(false);
     }
 
-    /// mono.rs's `walk_block_mut`: every expression of a block, children
+    /// Every expression of a block, children
     /// first (post-order); `Assign`'s target before its value. `out`
     /// gets the expression ids in visiting order.
     pub fn post_block(self, b: i64, out: *[dyn]i64) {
@@ -1186,7 +1189,7 @@ impl Hir {
         out.push(e);
     }
 
-    /// own.rs's `walk_block`: pre-order, a statement before what it holds,
+    /// Pre-order, a statement before what it holds,
     /// an assignment's value before its target. `exprs` and `stmts` get
     /// the ids in visiting order; `order` interleaves them (an expression
     /// id `e` as `e`, a statement id `s` as `-1 - s`).
@@ -1279,14 +1282,14 @@ impl PartialEq for IdPair {
 
 impl Eq for IdPair {}
 
-/// `Admitted.closure_structs`'s `(StructId, Vec<usize>)`.
+/// An entry of `Admitted.closure_structs`: a struct and its fields.
 pub struct ClosureAdmit {
     st: i64,
     fields: [dyn]i64,
 }
 
 /// `Admitted` (milestone LT2, plan §38.29.12.2): call ids are i64s, 0 for
-/// none (`CallId::NONE`).
+/// none (`CallId.NONE`).
 pub struct Admitted {
     calls: collections.HashSet<i64>,
     closures: collections.HashMap<i64, [dyn]i64>,
@@ -1335,7 +1338,7 @@ impl Admitted {
         id != 0 && self.w_calls.contains(&id)
     }
 
-    /// klc's `lt2x_now`: may any function be active (milestone LT2x,
+    /// May any function be active (milestone LT2x,
     /// T1-T3)? Without the `lt2x_any` cache (the raw dump's answer, and
     /// SH3b's gate; the SH3a1 built review's NIT 2).
     pub fn lt2x_now(self, funcs: []const Func, regions: []const FnRegions) -> bool {
@@ -1477,14 +1480,12 @@ pub struct TOutlive {
     lt: String,
 }
 
-/// hir.rs's `Program`. Its types, structs, enums, type parameters and
-/// traits are `tys`'s; its nodes `hir`'s. (`verdicts` and `view_verdicts`
-/// are the checker's, SH2b's; the regions' tables come with names/regions.)
-// ---- names/regions.rs's `FnRegions` (SH2a1; regions.kl computes them) ------
+// ---- `FnRegions` (SH2a1; regions.kl computes them) ------
 
 /// A label: an index into `FnRegions.names`; 0 is `'static`.
 pub let STATIC: i64 = 0;
-/// borrow.rs's `VARIANT`: a path's variant step.
+/// A variant's step in a part's path, apart from a field's index: `VARIANT |
+/// v`, then the value's index `k` (`[VARIANT | v, k]`).
 pub let VARIANT: i64 = 2147483648;
 
 /// `Split`: a parameter of a two-lifetime type, by value or behind a view.
@@ -1704,13 +1705,15 @@ pub fn copy_leaves(xs: []const Leaf) -> [dyn]Leaf {
     out
 }
 
-/// An edge of the expansive-cycle test's graph of type parameters
-/// (names.rs `Edge`, the part `may_grow_of` reads).
+/// An edge of the expansive-cycle test's graph of type parameters (milestone
+/// U, D11): a type argument holding parameter `from` given to parameter `to`,
+/// growing unless the argument is `from` itself (the part `may_grow_of`
+/// reads).
 pub struct GrowEdge {
     from: i64,
     to: i64,
     growing: bool,
-    /// Left out of the expansive-cycle test (names.rs `Edge.undecided`):
+    /// Left out of the expansive-cycle test (`undecided`):
     /// in the raw dumps since SH2d3's built review, MINOR 3.
     undecided: bool,
 }
@@ -1812,12 +1815,15 @@ impl ViewVerdicts {
     }
 }
 
-/// `klc --self-check` (SH6i; selfcheck.kl `at`): a whole-program check of klc's debug build at
+/// `klc --self-check` (SH6i; selfcheck.kl `at`): a whole-program check of the debug build at
 /// point `at` (1 the bridge's, 2 the borrow check's start, 3 LT2u's routed calls in `ids`, 4
 /// lowering's start), installed by klc-tools only: elsewhere None, one load and branch.
 pub var SC_AT: Option<fn(*Program, i64, []const i64)> = None;
 pub let NO_IDS: [0]i64 = [];
 
+/// The program. Its types, structs, enums, type parameters and
+/// traits are `tys`'s; its nodes `hir`'s. (`verdicts` and `view_verdicts`
+/// are the checker's, SH2b's; the regions' tables come with regions.kl.)
 pub struct Program {
     tys: Tys,
     hir: Hir,
@@ -1837,7 +1843,7 @@ pub struct Program {
     /// Expression ids, by `Traits.values` index.
     assoc_values: [dyn]Option<i64>,
     may_grow: [dyn]Option<i64>,
-    /// The expansive-cycle test's static edges (check.rs `static_edges`;
+    /// The expansive-cycle test's static edges (`static_edges`;
     /// the raw dump's, SH3c-fix): `may_grow` is recomputed from them with
     /// the automatic drops' edges after hook C.
     static_edges: [dyn]GrowEdge,
@@ -1865,13 +1871,13 @@ pub struct Program {
     inst_regions: collections.HashMap<IdPair, FnRegions>,
     /// The two-lifetime declarations' leaves, by owner code (`DeclKey`).
     lt_leaves: collections.HashMap<i64, [dyn]Leaf>,
-    /// The devices' registers (hir.rs's `Program.regs`; SH4b's).
+    /// The devices' registers (SH4b's).
     regs: [dyn]RegDef,
     /// J's call-only and result-only verdicts (callonly.kl; SH5b).
     verdicts: Verdicts,
     /// V-a's, when worked out (viewparams.kl; SH5b).
     view_verdicts: Option<ViewVerdicts>,
-    /// Is `texts[i]` one of klc's library's files (mono_traits.rs
+    /// Is `texts[i]` one of the embedded library's files (mono.kl
     /// `in_library`; SH5b)?
     texts_lib: [dyn]bool,
 }
@@ -2029,7 +2035,7 @@ impl Program {
         }
     }
 
-    /// loans.rs's `raw_regions` (milestone LT1+): `f`'s own regions, an
+    /// `f`'s own regions (milestone LT1+): an
     /// instance given a plain view its own (LT2u G3), else its template's,
     /// routed by regions or not.
     pub fn raw_regions_of(self, f: i64) -> Option<*const FnRegions> {
@@ -2123,7 +2129,7 @@ impl Program {
         }
     }
 
-    /// `unvouched_result` (own.rs, OWNFIX, LD351): can't the callee `f`'s
+    /// `unvouched_result` (OWNFIX, LD351): can't the callee `f`'s
     /// declaration vouch for what a view result of its call (type `ty`,
     /// arguments `args`, expression ids) views?
     pub fn unvouched_result(var self, f: i64, ty: i64, args: []const i64) -> bool {
@@ -2519,9 +2525,9 @@ pub struct Pair2 {
     at: i64,
 }
 
-/// `names::shown`: a `Type::name` key is `Type.name`.
-/// names.rs's `shown_msg`: `shown` for a message, milestone I's libraries
+/// `shown` for a message, milestone I's libraries
 /// as they are written (`iter.Peekable.peek` for `$iter.Peekable::peek`).
+/// Symbols and debug names keep `shown`'s.
 pub fn shown_msg(key: str) -> String {
     var s = shown(key);
     for pre in ["$iter.", "$ops.", "$num.", "$slice."] {
@@ -2530,6 +2536,7 @@ pub fn shown_msg(key: str) -> String {
     s
 }
 
+/// A name key as it is shown: `Type::name` is `Type.name`.
 pub fn shown(key: str) -> String {
     let i = diag.find_from(key, "::", 0);
     if i < 0 {

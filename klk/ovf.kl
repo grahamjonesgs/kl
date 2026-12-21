@@ -1,5 +1,5 @@
-//! Checked and saturating 64-bit arithmetic, and klc's `i128` values (an enum's
-//! variant values, `IntTy::range`) as two's-complement `Wide`s: Kl has neither
+//! Checked and saturating 64-bit arithmetic, and the compiler's `i128` values (an enum's
+//! variant values, `IntTy.range`) as two's-complement `Wide`s: Kl has neither
 //! `checked_*` nor 128-bit integers (OPEN_ITEMS §1h, 23).
 //!
 //! Stage: support (names and check). `add_u64`, `mul_u64` (-> `Option`), `sat_sub`;
@@ -62,7 +62,7 @@ pub fn same(a: Wide, b: Wide) -> bool {
     a.hi == b.hi && a.lo == b.lo
 }
 
-/// `a + 1` on i128s (wrapping, as klc's never overflows: values are at
+/// `a + 1` on i128s (wrapping; it never overflows: values are at
 /// most u64's).
 pub fn inc(a: Wide) -> Wide {
     let lo = a.lo + 1;
@@ -81,7 +81,7 @@ pub fn of_i64(v: i64) -> Wide {
     Wide { hi: 0, lo: v as u64 }
 }
 
-/// `IntTy::range`: the type's least and greatest values.
+/// The type's least and greatest values.
 pub fn range_lo(t: IntTy) -> Wide {
     let b = t.bits();
     if !t.signed() {
