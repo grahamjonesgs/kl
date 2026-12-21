@@ -4318,6 +4318,15 @@ status 0
 == lint tests/run/partition_unzip.kl
 status 0
 
+== lint tests/run/parts_given/main.kl
+status 0
+
+== lint tests/run/parts_program/main.kl
+status 0
+
+== lint tests/run/parts_shapes/main.kl
+status 0
+
 == lint tests/run/pointers.kl
 status 0
 

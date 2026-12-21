@@ -7134,6 +7134,83 @@ tree| frag.html file 644 n1 e49b5f30f981a74f
 tree| prog dir 755
 tree| prog/packed_views.kl file 644 n1 edd2369081290d32
 
+== doc tests/fail/parts_errors/main.kl --fragment
+status 1
+err| prog/main.kl:4:5: error: `a` is a part of module `m`, not a module: it can't be used on its own
+err| 4 | use a;
+err|   |     ^
+err| prog/a.kl:1:1: note: `prog/a.kl` starts with `part of m;`
+err| 1 | part of m;
+err|   | ^^^^^^^^^^
+err|   = help: write `use m;`: a part's items are its module's
+err| prog/m.kl:4:6: error: `part a;` is listed twice
+err| 4 | part a;
+err|   |      ^
+err| prog/m.kl:2:1: note: the first is here
+err| 2 | part a;
+err|   | ^^^^^^^
+err| prog/m.kl:5:6: error: no file `prog/missing.kl` for `part missing;`
+err| 5 | part missing;
+err|   |      ^^^^^^^
+err|   = note: a module's parts are files beside its own, each starting with `part of m;`
+err| prog/m.kl:6:6: error: `prog/notpart.kl` isn't a part of module `m`: it doesn't start with `part of m;`
+err| 6 | part notpart;
+err|   |      ^^^^^^^
+err|   = help: start `prog/notpart.kl` with `part of m;`, or make it a module of its own (`use notpart;`)
+err| prog/b.kl:3:1: error: a part can't `use` a module: it shares module `m`'s `use`s
+err| 3 | use os;
+err|   | ^^^^^^^
+err|   = help: write `use os;` in module `m`'s file
+err| prog/b.kl:8:1: error: `part of m;` must come first in its file
+err| 8 | part of m;
+err|   | ^^^^^^^^^^
+err|   = note: a part's file starts by naming its module, before any item
+err| prog/other.kl:1:1: error: this file is a part of module `zz`, but module `m` lists it
+err| 1 | part of zz;
+err|   | ^^^^^^^^^^^
+err| prog/m.kl:7:1: note: listed here
+err| 7 | part other;
+err|   | ^^^^^^^^^^^
+err| prog/nested.kl:3:1: error: a part can't have parts of its own
+err| 3 | part deeper;
+err|   | ^^^^^^^^^^^^
+err|   = help: list `part deeper;` in module `m`'s file, with its other parts
+err| 8 errors found
+tree| prog dir 755
+tree| prog/a.kl file 644 n1 bc3f8a533d34f1cf
+tree| prog/b.kl file 644 n1 12e80eb0dd88ed91
+tree| prog/m.kl file 644 n1 5e921155aac67f3d
+tree| prog/main.kl file 644 n1 ffa9cfb19dfbf198
+tree| prog/nested.kl file 644 n1 66d1b0151916c2a3
+tree| prog/notpart.kl file 644 n1 29c036e7f9435e21
+tree| prog/other.kl file 644 n1 5dbf89a67c3a6af9
+
+== doc tests/fail/parts_not_listed/main.kl --fragment
+status 1
+err| prog/main.kl:3:9: error: module `own` doesn't list this file as a part
+err| 3 | part of own;
+err|   |         ^^^
+err|   = help: write `part main;` in `prog/own.kl`
+err| 1 error found
+tree| prog dir 755
+tree| prog/main.kl file 644 n1 180330db5e49e96b
+tree| prog/own.kl file 644 n1 b24cfbe4c78dd16e
+
+== doc tests/fail/parts_private/main.kl --fragment
+status 1
+err| prog/main.kl:6:17: error: the function `code` is private to module `vault`
+err| 6 |     print(vault.code(), " ", vault.open(), "\n");
+err|   |                 ^^^^
+err| prog/vault_code.kl:4:4: note: `code` is declared here, without `pub`
+err| 4 | fn code() -> i64 {
+err|   |    ^^^^
+err|   = help: if other modules should use it, add `pub` in prog/vault_code.kl: `pub fn code`
+err| 1 error found
+tree| prog dir 755
+tree| prog/main.kl file 644 n1 fe334b7e3d3e4ece
+tree| prog/vault.kl file 644 n1 f4387f973379dcd9
+tree| prog/vault_code.kl file 644 n1 396df43365da346f
+
 == doc tests/fail/pattern_errors.kl --fragment
 status 0
 tree| frag.html file 644 n1 4b42c91f6b64a204

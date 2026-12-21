@@ -2568,6 +2568,15 @@ err| panic at tests/run/panic_builtin.kl:5:9: x is too big
 exit 0
 err| leak check: 0 allocations outstanding (23 allocated, 23 freed)
 
+== run tests/run/parts_given/main.kl
+exit 0
+
+== run tests/run/parts_program/main.kl
+exit 0
+
+== run tests/run/parts_shapes/main.kl
+exit 0
+
 == run tests/run/pointers.kl
 exit 0
 

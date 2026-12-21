@@ -198,93 +198,6 @@ String takes it, one that takes a view borrows, and a view it returns (by
 the one-input rule) keeps what it views borrowed, exactly as for the
 program's own functions.
 
-## A module in several files: parts
-
-A module that has grown too large for one file can be split into **parts**:
-files that hold some of its items. The module's own file lists its parts, in
-order, with `part NAME;`, and each part, the file `NAME.kl` beside it,
-starts with `part of MODULE;`:
-
-```kl module=shapes
-// shapes.kl
-part shapes_area;
-
-pub struct Rect { w: i64, h: i64 }
-
-pub fn describe(r: *const Rect) -> i64 {
-    r.area() + margin()
-}
-```
-
-```kl module=shapes_area
-// shapes_area.kl
-part of shapes;
-
-impl Rect {
-    pub fn area(self) -> i64 {
-        self.w * self.h
-    }
-}
-
-fn margin() -> i64 { 1 }
-```
-
-```kl
-use shapes;
-
-fn main() {
-    let r = shapes.Rect { w: 3, h: 4 };
-    print(r.area(), " ", shapes.describe(&r), "\n");
-}
-```
-```text output
-12 13
-```
-
-A module and its parts are one module: the parts see the module's items
-and each other's, private ones too, by their plain names; they use the
-modules the module's file `use`s; and a part may write methods of the
-module's types (`impl Rect` above), which no other module can. Other
-modules see one module, `shapes`, whatever file an item is in.
-
-- A part has no `use` of its own (write it in the module's file) and no
-  parts of its own.
-- A part isn't a module: `use shapes_area;` is an error that names its
-  module.
-- klc reads a module's parts because its file lists them, from the
-  module's directory, right after the module's file and in the listing's
-  order. It never looks for parts in a directory.
-- `part` and `of` are words only in these two declarations: elsewhere they
-  are ordinary names.
-
-A part given to klc (`klc check shapes_area.kl`), or open in the editor,
-stands for its module: klc reads the module's file beside it and checks the
-whole module. In the editor, hover, going to a definition, references and
-renaming see the whole module from whichever of its files you are in, and a
-problem in a part that isn't open is shown at its `part` line.
-
-```kl module=tools
-part tools_more;
-
-pub fn one() -> i64 { two() - 1 }
-```
-
-```kl module=tools_more
-part of tools;
-
-fn two() -> i64 { 2 }
-```
-
-```kl fail
-use tools_more;
-
-fn main() {}
-```
-```text error
-error: `tools_more` is a part of module `tools`, not a module: it can't be used on its own
-= help: write `use tools;`: a part's items are its module's
-```
-
 ## Devices are global
 
 A device names one piece of hardware, so a device, and its interrupt
@@ -719,3 +632,90 @@ summary; `--filter` and `--timeout` work as for `klc test`, and `klc test
 
 `klc lsp` shows the same doc comments when you hover over an item, and in
 completion (chapter 22).
+
+## A module in several files: parts
+
+A module that has grown too large for one file can be split into **parts**:
+files that hold some of its items. The module's own file lists its parts, in
+order, with `part NAME;`, and each part, the file `NAME.kl` beside it,
+starts with `part of MODULE;`:
+
+```kl module=shapes
+// shapes.kl
+part shapes_area;
+
+pub struct Rect { w: i64, h: i64 }
+
+pub fn describe(r: *const Rect) -> i64 {
+    r.area() + margin()
+}
+```
+
+```kl module=shapes_area
+// shapes_area.kl
+part of shapes;
+
+impl Rect {
+    pub fn area(self) -> i64 {
+        self.w * self.h
+    }
+}
+
+fn margin() -> i64 { 1 }
+```
+
+```kl
+use shapes;
+
+fn main() {
+    let r = shapes.Rect { w: 3, h: 4 };
+    print(r.area(), " ", shapes.describe(&r), "\n");
+}
+```
+```text output
+12 13
+```
+
+A module and its parts are one module: the parts see the module's items
+and each other's, private ones too, by their plain names; they use the
+modules the module's file `use`s; and a part may write methods of the
+module's types (`impl Rect` above), which no other module can. Other
+modules see one module, `shapes`, whatever file an item is in.
+
+- A part has no `use` of its own (write it in the module's file) and no
+  parts of its own.
+- A part isn't a module: `use shapes_area;` is an error that names its
+  module.
+- klc reads a module's parts because its file lists them, from the
+  module's directory, right after the module's file and in the listing's
+  order. It never looks for parts in a directory.
+- `part` and `of` are words only in these two declarations: elsewhere they
+  are ordinary names.
+
+A part given to klc (`klc check shapes_area.kl`), or open in the editor,
+stands for its module: klc reads the module's file beside it and checks the
+whole module. In the editor, hover, going to a definition, references and
+renaming see the whole module from whichever of its files you are in, and a
+problem in a part that isn't open is shown at its `part` line.
+
+```kl module=tools
+part tools_more;
+
+pub fn one() -> i64 { two() - 1 }
+```
+
+```kl module=tools_more
+part of tools;
+
+fn two() -> i64 { 2 }
+```
+
+```kl fail
+use tools_more;
+
+fn main() {}
+```
+```text error
+error: `tools_more` is a part of module `tools`, not a module: it can't be used on its own
+= help: write `use tools;`: a part's items are its module's
+```

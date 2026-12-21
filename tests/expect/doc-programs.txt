@@ -24283,6 +24283,140 @@ tree| out/partition_unzip.html file 644 n1 5aca771b00eb6fe5
 tree| out/partition_unzip.kl.html file 644 n1 8024de5bdeb1f0c8
 tree| prog/partition_unzip.kl file 644 n1 ad3e01e0ab634f91
 
+== doc tests/run/parts_given/main.kl
+status 0
+out| klc doc: wrote out (2 modules, 1 items, 7 files); open out/index.html
+tree| out dir 755
+tree| prog dir 755
+tree| out/app.html file 644 n1 3b07476413b3ffaa
+tree| out/app.kl.html file 644 n1 f316820cdfdcc66d
+tree| out/app.main.kl.html file 644 n1 355fe729b7454e83
+tree| out/builtins.html file 644 n1 5ef046c07d39a28b
+tree| out/helper.html file 644 n1 d432c733952ce200
+tree| out/helper.kl.html file 644 n1 9998ee3d108ad06f
+tree| out/index.html file 644 n1 cfd66c813f71eb7e
+tree| prog/app.kl file 644 n1 61139928a484450c
+tree| prog/helper.kl file 644 n1 111a30843831b70f
+tree| prog/main.kl file 644 n1 b590641830e9cb22
+
+== doc tests/run/parts_given/main.kl --fragment
+status 0
+tree| frag.html file 644 n1 a66b61f5e0814d55
+tree| prog dir 755
+tree| prog/app.kl file 644 n1 61139928a484450c
+tree| prog/helper.kl file 644 n1 111a30843831b70f
+tree| prog/main.kl file 644 n1 b590641830e9cb22
+
+== doc tests/run/parts_given/main.kl --private
+status 0
+out| klc doc: wrote out (2 modules, 5 items, 7 files); open out/index.html
+tree| out dir 755
+tree| prog dir 755
+tree| out/app.html file 644 n1 41a401a05b2a6d87
+tree| out/app.kl.html file 644 n1 7a7e91fadc5c4a30
+tree| out/app.main.kl.html file 644 n1 e209a5499df6eb9e
+tree| out/builtins.html file 644 n1 2768575bac676006
+tree| out/helper.html file 644 n1 deca65fca6a8b679
+tree| out/helper.kl.html file 644 n1 0e859381d8c858b2
+tree| out/index.html file 644 n1 81814030cfc36260
+tree| prog/app.kl file 644 n1 61139928a484450c
+tree| prog/helper.kl file 644 n1 111a30843831b70f
+tree| prog/main.kl file 644 n1 b590641830e9cb22
+
+== doc tests/run/parts_program/main.kl
+status 0
+out| klc doc: wrote out (2 modules, 2 items, 8 files); open out/index.html
+tree| out dir 755
+tree| prog dir 755
+tree| out/builtins.html file 644 n1 8621f4f0109f5ace
+tree| out/index.html file 644 n1 60c1c7c695e43070
+tree| out/main.html file 644 n1 ad67592a75295358
+tree| out/main.kl.html file 644 n1 635600de349b81aa
+tree| out/main.main_report.kl.html file 644 n1 45c92efce790abf7
+tree| out/main.main_steps.kl.html file 644 n1 79b8597fe2d07431
+tree| out/tally.html file 644 n1 3308a83127d3ac68
+tree| out/tally.kl.html file 644 n1 54d232cf186b2081
+tree| prog/main.kl file 644 n1 b373126d50032724
+tree| prog/main_report.kl file 644 n1 2d38eadffa4713a7
+tree| prog/main_steps.kl file 644 n1 0473b2b4de1d798a
+tree| prog/tally.kl file 644 n1 9cdd2fa235483438
+
+== doc tests/run/parts_program/main.kl --fragment
+status 0
+tree| frag.html file 644 n1 1a99dd7d18b71a5a
+tree| prog dir 755
+tree| prog/main.kl file 644 n1 b373126d50032724
+tree| prog/main_report.kl file 644 n1 2d38eadffa4713a7
+tree| prog/main_steps.kl file 644 n1 0473b2b4de1d798a
+tree| prog/tally.kl file 644 n1 9cdd2fa235483438
+
+== doc tests/run/parts_program/main.kl --private
+status 0
+out| klc doc: wrote out (2 modules, 10 items, 8 files); open out/index.html
+tree| out dir 755
+tree| prog dir 755
+tree| out/builtins.html file 644 n1 0e66391b9754abfb
+tree| out/index.html file 644 n1 d92fbf472d8af28e
+tree| out/main.html file 644 n1 b4482562ca6118bf
+tree| out/main.kl.html file 644 n1 f6bd5f4642a30523
+tree| out/main.main_report.kl.html file 644 n1 fd40fb91cd1ff94b
+tree| out/main.main_steps.kl.html file 644 n1 d2563d380aaa5550
+tree| out/tally.html file 644 n1 04382d2e518b1599
+tree| out/tally.kl.html file 644 n1 59fcaf9ec2bf962f
+tree| prog/main.kl file 644 n1 b373126d50032724
+tree| prog/main_report.kl file 644 n1 2d38eadffa4713a7
+tree| prog/main_steps.kl file 644 n1 0473b2b4de1d798a
+tree| prog/tally.kl file 644 n1 9cdd2fa235483438
+
+== doc tests/run/parts_shapes/main.kl
+status 0
+out| klc doc: wrote out (3 modules, 31 items, 10 files); open out/index.html
+tree| out dir 755
+tree| prog dir 755
+tree| out/builtins.html file 644 n1 2299129e3a04f38b
+tree| out/fmt.html file 644 n1 402e0f9109d27900
+tree| out/fmt.kl.html file 644 n1 22a2f2af5478cefb
+tree| out/index.html file 644 n1 61e6a72be976e4e3
+tree| out/main.html file 644 n1 21cc0b006af90d24
+tree| out/main.kl.html file 644 n1 fefa00af85ed288c
+tree| out/shapes.html file 644 n1 177c91e7d01eaffb
+tree| out/shapes.kl.html file 644 n1 7f148dc2f9d981ed
+tree| out/shapes.shapes_area.kl.html file 644 n1 535e113befbc33fd
+tree| out/shapes.shapes_show.kl.html file 644 n1 aa23586e8e8daca0
+tree| prog/main.kl file 644 n1 3937346244b5edfe
+tree| prog/shapes.kl file 644 n1 915b63b9fdbdb6e2
+tree| prog/shapes_area.kl file 644 n1 a3b15ddb61a919fb
+tree| prog/shapes_show.kl file 644 n1 0d819500bae57f9c
+
+== doc tests/run/parts_shapes/main.kl --fragment
+status 0
+tree| frag.html file 644 n1 be19f19e1510dcf5
+tree| prog dir 755
+tree| prog/main.kl file 644 n1 3937346244b5edfe
+tree| prog/shapes.kl file 644 n1 915b63b9fdbdb6e2
+tree| prog/shapes_area.kl file 644 n1 a3b15ddb61a919fb
+tree| prog/shapes_show.kl file 644 n1 0d819500bae57f9c
+
+== doc tests/run/parts_shapes/main.kl --private
+status 0
+out| klc doc: wrote out (3 modules, 46 items, 10 files); open out/index.html
+tree| out dir 755
+tree| prog dir 755
+tree| out/builtins.html file 644 n1 9f2072c0fe417da5
+tree| out/fmt.html file 644 n1 565aacaf1db2d63b
+tree| out/fmt.kl.html file 644 n1 66ef8577199f67ed
+tree| out/index.html file 644 n1 cebfae8045b69f3a
+tree| out/main.html file 644 n1 50c56f37205fb6f4
+tree| out/main.kl.html file 644 n1 ccf20bcc8b3f4682
+tree| out/shapes.html file 644 n1 a6c28c27b78cccf8
+tree| out/shapes.kl.html file 644 n1 61688552a6e78b21
+tree| out/shapes.shapes_area.kl.html file 644 n1 65a21c7fa22a1b64
+tree| out/shapes.shapes_show.kl.html file 644 n1 2708d31b7f2b0355
+tree| prog/main.kl file 644 n1 3937346244b5edfe
+tree| prog/shapes.kl file 644 n1 915b63b9fdbdb6e2
+tree| prog/shapes_area.kl file 644 n1 a3b15ddb61a919fb
+tree| prog/shapes_show.kl file 644 n1 0d819500bae57f9c
+
 == doc tests/run/pointers.kl
 status 0
 out| klc doc: wrote out (1 modules, 0 items, 4 files); open out/index.html

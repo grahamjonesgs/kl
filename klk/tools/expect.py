@@ -471,7 +471,9 @@ def guide_blocks(text):
                 cur = None
             else:
                 cur[2].append(ln)
-        elif ln.startswith('```'):
+        elif ln.startswith('```') and '`' not in ln.lstrip('`'):
+            # (CommonMark, as klk's markdown.kl `fence_open`: a backtick fence's info has no
+            # backtick, so 13-modules.md's "```` ```kl,no_run ````" line opens nothing.)
             cur = (ln[3:].strip(), i + 1, [])
     return v
 
@@ -1097,7 +1099,7 @@ def guide_fences():
             lines.pop()
         i = 0
         while i < len(lines):
-            if not lines[i].startswith('```'):
+            if not lines[i].startswith('```') or '`' in lines[i].lstrip('`'):
                 i += 1
                 continue
             info = lines[i][3:]

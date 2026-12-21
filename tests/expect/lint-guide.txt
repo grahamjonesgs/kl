@@ -706,6 +706,9 @@ status 0
 == lint guide/guide-13-modules-L560/main.kl
 status 0
 
+== lint guide/guide-13-modules-L667/main.kl
+status 0
+
 == lint guide/guide-14-programs-on-linux-L145.kl
 status 0
 err| guide-14-programs-on-linux-L145.kl:13:24: warning: `w` is never read
@@ -940,7 +943,7 @@ err| 68 |     print(s, " ", h.x, " ", zeros[3], " ", fresh, " ", safe >= 0, " ",
 err|    |                                                        ^^^^^^^^^
 err|   = note: lint `absurd_compare` (correctness)
 
-== lint guide/guide-21-reference-L1293.kl
+== lint guide/guide-21-reference-L1300.kl
 status 0
 
 == lint guide/guide-22-editing-and-debugging-L550.kl

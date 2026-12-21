@@ -2444,6 +2444,15 @@ unchanged
 == lintrun tests/run/partition_unzip.kl
 unchanged
 
+== lintrun tests/run/parts_given/main.kl
+unchanged
+
+== lintrun tests/run/parts_program/main.kl
+unchanged
+
+== lintrun tests/run/parts_shapes/main.kl
+unchanged
+
 == lintrun tests/run/pointers.kl
 unchanged
 

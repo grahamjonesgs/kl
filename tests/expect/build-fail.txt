@@ -21037,6 +21037,74 @@ err|   = note: a pointer or slice to a Inner must be 4-aligned, and KlaussCPU's 
 err|   = help: copy it into a local first (`let v = x.inner;`), and write it back with an assignment
 err| 6 errors found
 
+== build tests/fail/parts_errors/main.kl
+status 1
+err| tests/fail/parts_errors/main.kl:4:5: error: `a` is a part of module `m`, not a module: it can't be used on its own
+err| 4 | use a;
+err|   |     ^
+err| tests/fail/parts_errors/a.kl:1:1: note: `tests/fail/parts_errors/a.kl` starts with `part of m;`
+err| 1 | part of m;
+err|   | ^^^^^^^^^^
+err|   = help: write `use m;`: a part's items are its module's
+err| tests/fail/parts_errors/m.kl:4:6: error: `part a;` is listed twice
+err| 4 | part a;
+err|   |      ^
+err| tests/fail/parts_errors/m.kl:2:1: note: the first is here
+err| 2 | part a;
+err|   | ^^^^^^^
+err| tests/fail/parts_errors/m.kl:5:6: error: no file `tests/fail/parts_errors/missing.kl` for `part missing;`
+err| 5 | part missing;
+err|   |      ^^^^^^^
+err|   = note: a module's parts are files beside its own, each starting with `part of m;`
+err| tests/fail/parts_errors/m.kl:6:6: error: `tests/fail/parts_errors/notpart.kl` isn't a part of module `m`: it doesn't start with `part of m;`
+err| 6 | part notpart;
+err|   |      ^^^^^^^
+err|   = help: start `tests/fail/parts_errors/notpart.kl` with `part of m;`, or make it a module of its own (`use notpart;`)
+err| tests/fail/parts_errors/b.kl:3:1: error: a part can't `use` a module: it shares module `m`'s `use`s
+err| 3 | use os;
+err|   | ^^^^^^^
+err|   = help: write `use os;` in module `m`'s file
+err| tests/fail/parts_errors/b.kl:8:1: error: `part of m;` must come first in its file
+err| 8 | part of m;
+err|   | ^^^^^^^^^^
+err|   = note: a part's file starts by naming its module, before any item
+err| tests/fail/parts_errors/other.kl:1:1: error: this file is a part of module `zz`, but module `m` lists it
+err| 1 | part of zz;
+err|   | ^^^^^^^^^^^
+err| tests/fail/parts_errors/m.kl:7:1: note: listed here
+err| 7 | part other;
+err|   | ^^^^^^^^^^^
+err| tests/fail/parts_errors/nested.kl:3:1: error: a part can't have parts of its own
+err| 3 | part deeper;
+err|   | ^^^^^^^^^^^^
+err|   = help: list `part deeper;` in module `m`'s file, with its other parts
+err| 8 errors found
+
+== build tests/fail/parts_not_listed/main.kl
+status 1
+err| tests/fail/parts_not_listed/main.kl:3:9: error: module `own` doesn't list this file as a part
+err| 3 | part of own;
+err|   |         ^^^
+err|   = help: write `part main;` in `tests/fail/parts_not_listed/own.kl`
+err| 1 error found
+
+== build tests/fail/parts_private/main.kl
+status 1
+err| tests/fail/parts_private/main.kl:6:17: error: the function `code` is private to module `vault`
+err| 6 |     print(vault.code(), " ", vault.open(), "\n");
+err|   |                 ^^^^
+err| tests/fail/parts_private/vault_code.kl:4:4: note: `code` is declared here, without `pub`
+err| 4 | fn code() -> i64 {
+err|   |    ^^^^
+err|   = help: if other modules should use it, add `pub` in tests/fail/parts_private/vault_code.kl: `pub fn code`
+err| tests/fail/parts_private/vault_code.kl:8:8: error: function `vault.open` is defined twice
+err| 8 | pub fn open() -> bool {
+err|   |        ^^^^
+err| tests/fail/parts_private/vault.kl:3:8: note: first defined here
+err| 3 | pub fn open() -> bool {
+err|   |        ^^^^
+err| 2 errors found
+
 == build tests/fail/pattern_errors.kl
 status 1
 err| tests/fail/pattern_errors.kl:11:9: error: mismatched types: the value is (i64, bool), a tuple of 2, but this pattern has 3
