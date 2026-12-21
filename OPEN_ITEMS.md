@@ -4514,10 +4514,25 @@ Branch `phB2` from int7 9c8c1cb1; the post-h2 plan's P2, P5 and P7.
   markdown.kl and lib's ascii leave `klc`; invariant 33 deleted (number kept).
 
 Open:
-- Four sites stay unreached by the corpus and are allowed in sh6-unreached.txt without being dead:
-  attrs `fn_attrs#2` and `block_attrs#1` (a near-miss attribute name on a function, method, `impl`
-  block or trait), check `inherent_const#3` and `type_base#3`. A program in tests/lsp/sites for
-  each would make them reached (new records, so not in a refactor).
+- Four sites stay unreached by the corpus and are allowed in sh6-unreached.txt (phB2 review, fixed up):
+  - attrs `fn_attrs#2` and `block_attrs#1` are reachable but untested. The reviewer's probe reaches
+    both (new records, so not in a refactor; a test would need its answers stored):
+    ```
+    #[alow(unused)]
+    fn f() {}
+    struct P { x: i64 }
+    #[alow(unused)]
+    impl P {
+        #[alow(unused)]
+        fn g(self) -> i64 { self.x }
+    }
+    fn main() { f(); }
+    ```
+  - check `inherent_const#3` can never print: `inherent_const#1`'s `unuse` (same span, same
+    `Def.Global`) takes its record back.
+  - **klk slip found during self-hosting:** check `type_base#3` is dead code, already so at the
+    base (`expr_inner#3`): in the `ast.ExprKind.TypeArgs(_, _)` arm, `self.trait_name_expr(base)`
+    always returns None (it needs a `Name`). Was the inner name meant? Behaviour left unchanged.
 - `const_panic` (mono.kl) and `assoc_panic` (check.kl) are near twins over `fold_const` (mono's
   also gives the divisor's place); they could join constfold.kl as provided methods.
 - The design's "klc's module count 64 to 63" for P7: klk's modules in `klc` are 65 after P5 and

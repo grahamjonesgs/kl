@@ -1691,6 +1691,25 @@ KLK_KEY = re.compile(r'"((?:ide\.\w+|fix|did_you_mean|lspfix)/\w+:\w+#\d+)"')
 KEY_IN_OUTPUT = re.compile(rb'(?:ide\.\w+|fix|did_you_mean|lspfix)/\w+:\w+#\d+')
 
 
+KEY_LIKE = re.compile(r'"((?:ide\.\w+|fix|did_you_mean|lspfix)/[^"\s]*)"')
+
+
+def klk_malformed(root=REPO):
+    """Each string literal in klk's sources (outside comments) that looks
+    like a site key (KIND/...) but isn't KIND/MODULE:FUNCTION#K: an old-style
+    `.rs:` key, a key without its #K. (key, klk/F.kl, LINE)."""
+    out = []
+    d = os.path.join(root, 'klk')
+    for f in sorted(os.listdir(d)):
+        if not f.endswith('.kl'):
+            continue
+        for i, ln in enumerate(open(os.path.join(d, f), errors='replace').read().split('\n'), 1):
+            for k in KEY_LIKE.findall(kl_code(ln)):
+                if not KLK_KEY.fullmatch('"' + k + '"'):
+                    out.append((k, f'klk/{f}', i))
+    return out
+
+
 def kl_code(ln):
     """A line of Kl without its `//` comment (a `//` in a string or after a
     character literal's quote is code)."""
@@ -1817,6 +1836,12 @@ def form_sites(a):
     --count, klk's own reach by site (klk_reach)."""
     places = klk_places()
     bad = site_problems(places)
+    for k, f, i in klk_malformed():
+        bad.append(f'MALFORMED KEY {k} {f}:{i} (a site key is KIND/MODULE:FUNCTION#K)')
+    ours = {k for k, _, _ in places}
+    for k, _ in LSPFIX:
+        if k not in ours:
+            bad.append(f'LSPFIX SITE NOT IN KLK {k} (drop it from LSPFIX, or klk lost the site)')
     for x in bad:
         print(x)
     if not a.count:

@@ -1,6 +1,6 @@
-//! Markdown for doc comments, and Kl's syntax colouring in HTML (ported from klc's
-//! the Rust klc's markdown.rs). Stage: tools (doc). Also support: some of its text helpers are used by
-//! the compiler itself.
+//! Markdown for doc comments, and Kl's syntax colouring in HTML (ported from the Rust
+//! klc's markdown.rs). Stage: tools (doc). Not part of the compiler: the text helpers
+//! the compiler uses are in trimtext.kl (P7).
 //!
 //! Entry points: `to_html` (a doc comment's text as HTML), `inline`, `summary` (first
 //! paragraph), `code_blocks` (the fenced examples `test --doc` runs), `tokens`, `highlight`

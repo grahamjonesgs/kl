@@ -15633,3 +15633,18 @@ markdown;` and 8 calls, moves.kl's `use` and 4 calls; and ARCHITECTURE (§1, §5
 33) and tools/README.md (sh6.py's row) are shared with lspA3 and kf19. `git merge-tree` of phB2
 with each: klk/ merges cleanly with all three; only the plan and OPEN_ITEMS conflict (appended
 sections).
+
+### 99.6 Review fix-ups
+
+The phB2 review (APPROVE; 0 blocker, 0 major, 3 minor, 3 nit) applied:
+- **MINOR 1:** sh6-sites.txt regenerated (`sh6.py sites`; P5 had moved check.kl's lines).
+- **MINOR 2:** `sites` fails with `MALFORMED KEY` (exit 1) on a string literal that starts like a
+  site key (`ide.X/`, `fix/`, `did_you_mean/`, `lspfix/`) but isn't `KIND/MODULE:FUNCTION#K`, an
+  old-style `.rs:` key or one without `#K`. Tested on a scratch copy of the tree (both planted
+  forms reported, exit 1); the real tree passes.
+- **MINOR 3:** sh6-unreached.txt and OPEN_ITEMS corrected: `fn_attrs#2` and `block_attrs#1` are
+  reachable (the probe is in OPEN_ITEMS, not a test), `inherent_const#3` can never print,
+  `type_base#3` is dead code at the base (recorded as a klk slip; behaviour unchanged).
+- **NITs:** markdown.kl's header; `sites` also fails on an `LSPFIX` entry no klk literal has
+  (`LSPFIX SITE NOT IN KLK`, tested the same way); ARCHITECTURE's constfold paragraph names array
+  lengths.
