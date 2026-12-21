@@ -124,6 +124,13 @@ pub struct Found {
 
 /// What the last `hook` found, in the order the rules ran.
 pub var FOUND: [dyn]Found = [];
+/// Which of `FOUND` are `unused_import`'s whole-`use` removals (indexes), for lint.kl to judge
+/// across the roots (the L3 review's M1).
+pub var WHOLE_USES: [dyn]i64 = [];
+/// Set by lint.kl: whether a diagnostic of lint `k` (lint.kl's index) at `pos` would be left
+/// unshown, so `--fix` leaves it (its level is allow there, or its file is skipped). None: none
+/// is (the L3 review's M2).
+pub var LEFT: Option<fn(i64, u32, *const Source) -> bool> = None;
 /// How long the last `hook` took (ms; `KLK_LINT_TIMES`).
 pub var TIME_MS: u64 = 0;
 
@@ -198,6 +205,7 @@ pub fn hook(p: *const Program, ix: *const ide.Index, iu: *const merge.ImportUses
     }
     dead_code(&c, p, ix, src);
     unused_variables(&c, p, ix, src);
+    WHOLE_USES = [];
     unused_imports(&c, iu, src);
     unused_params(&c, p, ix, src);
     needless_vars(&c, ix, src);
@@ -3971,37 +3979,63 @@ fn needless_var_selfs(c: *Cx, p: *const Program, ix: *const ide.Index, src: *con
     }
     // The fixed point: a method needs `var self` if a callee does (one not a candidate does).
     let need_all = fixed_need(need[..], from[..], to[..], n);
-    // For `--fix`: a `pub` method stays as it is, so its callers keep needing `var self`.
+    // Each method's `var self` (from `var` to `self`), where it is reported; -1 where it isn't
+    // (no `var` found before `self`, not in the program's own files).
+    var kw_lo: [dyn]i64 = [];
+    for f in 0..n {
+        var lo = -1;
+        if self_lo[f] >= 0 {
+            let l = var_self_local(p, ix, f);
+            let s = p.funcs[f].locals[l].span;
+            if own_span(c, src, s) {
+                let k = src.file_at(s.lo);
+                let file = &src.files[k];
+                let v = var_before(file.text[..], s.lo as i64 - file.base);
+                if v >= 0 {
+                    lo = v + file.base;
+                }
+            }
+        }
+        kw_lo.push(lo);
+    }
+    // For `--fix`: a `pub` method stays as it is, so its callers keep needing `var self`; so does
+    // one `--fix` leaves for another reason (the L3 review's M2): not reported, or not shown (an
+    // `#[allow]`, a `.kllint`'s allow or `skip`: lint.kl's `LEFT`).
     var need_pub: [dyn]bool = [];
+    var need_left: [dyn]bool = [];
     for f in 0..n {
         need_pub.push(need[f] || public[f]);
+        var left = false;
+        if self_lo[f] >= 0 && !need_all[f] {
+            left = kw_lo[f] < 0;
+            if !left {
+                if let Some(h) = LEFT {
+                    left = h(NEEDLESS_VAR_SELF, kw_lo[f] as u32, src);
+                }
+            }
+        }
+        need_left.push(need_pub[f] || left);
     }
     let need_fix = fixed_need(need_pub[..], from[..], to[..], n);
+    let need_kept = fixed_need(need_left[..], from[..], to[..], n);
     for f in 0..n {
-        if self_lo[f] < 0 || need_all[f] {
+        if self_lo[f] < 0 || need_all[f] || kw_lo[f] < 0 {
             continue;
         }
         let l = var_self_local(p, ix, f);
         let s = p.funcs[f].locals[l].span;
-        if !own_span(c, src, s) {
-            continue;
-        }
-        let k = src.file_at(s.lo);
-        let file = &src.files[k];
-        let v = var_before(file.text[..], s.lo as i64 - file.base);
-        if v < 0 {
-            continue;
-        }
-        let kw = Span { lo: (v + file.base) as u32, hi: s.hi };
+        let kw = Span { lo: kw_lo[f] as u32, hi: s.hi };
         let name = method_name(p.funcs[f].name[..]);
         var d = Diag.new_warning(kw, format("`", name, "` takes `var self` but never changes `self`")).help(format("take `self`: callers that hold only a read-only view can call it too"));
         if public[f] {
             d = d.note(None, format("`", name, "` is `pub`: a caller that names it as a value of type `fn(*T, ...)` must change too, so `klc lint --fix` leaves it"));
         } else if need_fix[f] {
             d = d.note(None, format("it calls a `pub` method that takes `var self` but needn't: `klc lint --fix` leaves both"));
+        } else if need_kept[f] {
+            d = d.note(None, format("it calls a method on `self` that keeps `var self` under `klc lint --fix` (its own report is allowed, in a skipped file, or not made): `--fix` leaves this one too"));
         }
         let edit = diag.edit1(Span { lo: kw.lo, hi: s.lo }, format(""));
-        push(c, src, NEEDLESS_VAR_SELF, d.fix(format("take `self`"), edit, "lint/needless_var_self#1"), !need_fix[f]);
+        push(c, src, NEEDLESS_VAR_SELF, d.fix(format("take `self`"), edit, "lint/needless_var_self#1"), !need_kept[f]);
     }
 }
 
@@ -4092,11 +4126,14 @@ fn unused_params(c: *Cx, p: *const Program, ix: *const ide.Index, src: *const So
 
 /// `unused_import` (3.8): a `use m;` that no qualified `m.x` resolves through, or a name in `use
 /// m.{a, b}` that no bare name resolves through (merge.kl's records: `USE_RECS`, `NAME_MARKS`,
-/// `QUAL_MARKS`). A `use m.{..}` whose names all go but that a qualified `m.x` needs (no `use m;`
-/// beside it) becomes `use m;`. A whole `use` is kept, and not reported, when dropping it could
-/// change what the program loads (`UseRec.loads`: the module, or one it uses, has a device, a
-/// handler, an `export fn`, a `test fn` or a trait `impl` for a type defined elsewhere) and no
-/// other `use` of the module stays in the file. Fix (machine-applicable): the names, or the line.
+/// `QUAL_MARKS`; a `use` that lets the file see a trait whose method, function or constant it
+/// calls is marked as qualified, check.kl `saw_trait`). A `use m.{..}` whose names all go but
+/// that a qualified `m.x` needs (no `use m;` beside it) becomes `use m;`. A whole `use` is kept,
+/// and not reported, when dropping it, with the whole `use`s reported before it, would unload a
+/// module that adds to the program by being loaded (`merge.ADDS`: a device, a handler, an
+/// `export fn`, a `test fn` or a trait `impl` for a type defined elsewhere): `removable`. This
+/// judges one program; lint.kl keeps a removal only if every root that loads the file reports it
+/// (`WHOLE_USES`). Fix (machine-applicable): the names, or the line.
 fn unused_imports(c: *Cx, iu: *const merge.ImportUses, src: *const Source) {
     if !iu.on {
         return;
@@ -4147,18 +4184,24 @@ fn unused_imports(c: *Cx, iu: *const merge.ImportUses, src: *const Source) {
         // of the module is in the file to carry it.)
         whole[i] = !any && !(qual[i] && !plain_beside(us[..], mname[..], i));
     }
+    var own: [dyn]bool = [];
+    for i in 0..us.len {
+        own.push(own_span(c, src, us[i].span));
+    }
+    let gone = removable(us[..], iu.adds[..], whole[..], own[..]);
     for i in 0..us.len {
         let u = &us[i];
-        if !own_span(c, src, u.span) {
+        if !own[i] {
             continue;
         }
         let m = mname[i][..];
         if whole[i] {
-            // (Kept when the module adds to the program by being loaded and no other `use` of it
-            // stays in the file.)
-            if u.loads && !stays_beside(us[..], mname[..], whole[..], i) {
+            // (Kept when removing it, with the whole `use`s before it that go, would unload a
+            // module that adds to the program by being loaded.)
+            if !gone[i] {
                 continue;
             }
+            WHOLE_USES.push(c.out.len);
             let what = if u.listed { format("`", text_of(src, u.span), "` brings in nothing that is used") } else { format("module `", m, "` is never used") };
             let d = Diag.new_warning(u.span, what).help(format("remove the `use`")).fix(format("remove the `use`"), diag.edit1(line_span(src, u.span), format("")), "lint/unused_import#1");
             push(c, src, UNUSED_IMPORT, d, true);
@@ -4228,14 +4271,71 @@ fn plain_beside(us: []const merge.UseRec, mname: []const String, i: i64) -> bool
     false
 }
 
-/// Does another `use` of `i`'s module stay in its file (not going whole)?
-fn stays_beside(us: []const merge.UseRec, mname: []const String, whole: []const bool, i: i64) -> bool {
+/// The whole `use`s (`whole`, in the program's own files: `own`) that can go together: each, in
+/// order, if removing it and those taken before it leaves loaded every module that adds to the
+/// program by being loaded (`adds`). A module is loaded from the root (module 0),
+/// or by klc itself if no `use` names it (the prelude), along the edges of the `use`s that stay.
+/// Judged one by one, two `use`s that each load a module the other also loads were both removed
+/// (the L3 review's M1).
+fn removable(us: []const merge.UseRec, adds: []const bool, whole: []const bool, own: []const bool) -> [dyn]bool {
+    let n = adds.len;
+    var gone: [dyn]bool = [];
+    var named: [dyn]bool = [];
+    var out_of: [dyn][dyn]i64 = [];
+    for _ in 0..n {
+        named.push(false);
+        out_of.push([]);
+    }
     for j in 0..us.len {
-        if j != i && us[j].module == us[i].module && mname[j] == mname[i] && !whole[j] {
-            return true;
+        gone.push(false);
+        let x = us[j].module;
+        let y = us[j].dep;
+        if x >= 0 && x < n && y >= 0 && y < n && y != x {
+            named[y] = true;
+            out_of[x].push(j);
         }
     }
-    false
+    for i in 0..us.len {
+        if !whole[i] || !own[i] || us[i].dep < 0 {
+            continue;
+        }
+        gone[i] = true;
+        if !all_loaded(us, adds, named[..], out_of[..], gone[..]) {
+            gone[i] = false;
+        }
+    }
+    gone
+}
+
+/// Is every module that adds (`adds`) loaded along the `use`s not `gone`?
+fn all_loaded(us: []const merge.UseRec, adds: []const bool, named: []const bool, out_of: []const [dyn]i64, gone: []const bool) -> bool {
+    let n = adds.len;
+    var seen: [dyn]bool = [];
+    var work: [dyn]i64 = [];
+    for x in 0..n {
+        seen.push(false);
+        if x == 0 || !named[x] {
+            work.push(x);
+        }
+    }
+    while work.len > 0 {
+        let x = work.pop().unwrap();
+        if seen[x] {
+            continue;
+        }
+        seen[x] = true;
+        for j in out_of[x].iter() {
+            if !gone[*j] && !seen[us[*j].dep] {
+                work.push(us[*j].dep);
+            }
+        }
+    }
+    for x in 0..n {
+        if adds[x] && !seen[x] {
+            return false;
+        }
+    }
+    true
 }
 
 /// The `{...}` of the `use` at `s`, when it is on one line and holds only names, commas and

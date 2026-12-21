@@ -1,0 +1,10 @@
+// klc lint's `unused_import`: two `use`s that each load `x`, which has a `test fn`. Each alone
+// can go (the other still loads `x`), but not both: the whole `use`s are judged together, so
+// only the first is reported (the L3 review's M1, within one program).
+// lint-run
+use m;
+use x; // lint: unused_import
+
+fn main() {
+    print(m.f(), "\n");
+}

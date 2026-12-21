@@ -16810,10 +16810,12 @@ what they did (invariant 15; 104.5 checks it).
     when `Env.imports` is (set from `record` in pipeline.kl; false in dumpcmd, doc, genboard):
     a name marked where it resolves (`Modules.key`'s two import branches, names.kl
     `hides_prelude`, contexts.kl `written`), a module marked where `m.x` resolves (`path`,
-    `field`). Each `use` records whether removing it would unload a module that adds to the
-    program by being loaded (`drops_adding`: a device, an `interrupt` or `every` handler, an
-    `export fn`, a `test fn`, an `impl` for another module's type), counting a module loaded
-    while any other path from the root, or from klc itself, still loads it.
+    `field`). Each `use` records the module it names (`UseRec.dep`), and `ADDS` which modules add
+    to the program by being loaded (a device, an `interrupt` or `every` handler, an `export fn`,
+    a `test fn`, an `impl` for another module's type); lint_rules.kl `removable` judges the
+    removals against them (104.9; at first each `use` alone, merge.kl's `drops_adding`). A `use`
+    through which the file sees a trait whose method, function or constant it calls is marked
+    as qualified (check.kl `saw_trait`, 104.9).
 - **pipeline.kl**: `LINT_HOOK` takes the import records as a third read-only argument.
 
 ### 104.2 The rules
@@ -16885,9 +16887,13 @@ Nothing dropped; four rules as the design has them, with these choices:
   counted every writable `&x`, `x[..]` and writable `match` when made, found 23 of the oracle's
   38 `var` lines and 54 of its 129 `var self`s; deciding views by their final type, passing
   pattern- and `let`-bound views' needs on to their writes, and the fixed point over `var self`
-  calls brought both to the oracle's sets. Each narrowing stays conservative: what can't be
-  traced counts as a write, so a miss is possible, a wrong report isn't (the fix-and-check of
-  104.2 found none).
+  calls brought both to the oracle's sets. Each narrowing keeps what it can't decide as a write
+  (a view whose final type is writable, raw or owning; a bare use of a bound view that stays
+  writable), so a miss is possible. What makes a wrong report impossible is that every write
+  reaches a place kind `needs_of` and `view_needs` know: a write to any other kind would record
+  nothing (their `_ => {}` arms), but the HIR puts an explicit `Deref` on every write through a
+  view, so none reaches them (corrected after the review's n1; the fix-and-check of 104.2 and
+  the review's ~90 probes found no wrong report).
 - **`unused_import`'s loading exemption is per edge**, not per module: a `use` of a module that
   loads a `test fn` module is reported if the program still loads it some other way. The first
   cut exempted every `use` whose module reached such a module transitively, which in klk is
@@ -16972,3 +16978,74 @@ Run on build/ (bootstrap/build.sh, the fixed point holds): tests/lint, `lint` an
 onoff` and `applyfix` and a fifth of `build` (104.5), `sh6.py sites` regenerated (5 new record
 sites: `ide.wrote` at `wrote_place`, `wrote_view`, `wrote_recv`, `views_wrote`, `ide.wrote_call`
 at `wrote_recv`). The full gates.sh is left to the int8 merge.
+
+### 104.9 Review fix-ups (2026-12-21)
+
+The L3 review (~/.cache/kl-lint3-review/review.md, its probes in t/ and harness lt.sh): one
+BLOCKER, two MAJORs, one MINOR, two NITs. The write facts were sound and are unchanged.
+
+- **B1: a `use` that lets the file see a trait.** A trait's methods are found only in a file
+  that `use`s its module (check.kl `traits_visible`), and nothing marked that use, so `unused_import`
+  reported it and its fix broke the program (t/trait_seen, trait_seen2, trait_seen3). check.kl
+  `saw_trait` now marks it, as a qualified use (merge.kl `mark_qual`: a listed `use x.{Twice};`
+  becomes `use x;` rather than going), wherever a trait from `traits_visible` gives the code a
+  method, function or constant: `generic_trait_cands`, `trait_method_call`, `type_trait_call`,
+  `type_trait_value`, `const_cands` and `has_trait_fn` (the seventh user, `no_method`'s note,
+  is an error path). Not for the file's own traits or the prelude's. Recording only
+  (`merge.IMPORTS_ON`).
+- **M1: removals judged together, and across roots.** Each whole `use` was judged alone ("would
+  removing it unload a module that adds"), so two `use`s that each load the same `test fn` module
+  were both reported and both removed, within one program as well as across two (a case the
+  review's t/sh shows across roots; within one root it was found while fixing). merge.kl now
+  records each `use`'s module (`UseRec.dep`) and the modules that add (`ADDS`) instead of a
+  per-`use` `loads`; lint_rules.kl `removable` takes the whole `use`s in order, each only if,
+  with those taken before it, every module that adds is still loaded (merge.kl's `loads_adding`
+  and `drops_adding` are gone). Across roots, lint.kl keeps a whole-`use` removal only if every
+  other root that loads its file reports it too (`RootUses`: each root's loaded files and its
+  removals, keyed by file, the `use`'s text and its ordinal); so that the first root knows the
+  later ones', every root after the first is analysed once first, and a root's own final run
+  (after its fixes) replaces that. A subset of each program's own jointly safe set is safe for
+  it, so the intersection is. `klc lint --fix main.kl progb.kl` on t/sh now leaves m.kl's `use
+  x;` (progb's `x_works` still runs), in either order. `--explain unused_import` says a run
+  judges only the programs given. Cost: klk's main.kl + tools.kl lint 5.2 to 7.7 s (one more
+  analysis); one root unchanged (2.05/2.12 s); skipped when the command line sets
+  `unused_import` to allow.
+- **M2: a callee `--fix` leaves.** `needless_var_self`'s `--fix` fixed point counted every
+  candidate callee as changeable; one kept at `var self` by `#[allow]`, a `.kllint` allow or
+  `skip`, or not reported (no `var` found) made its caller's machine-applicable fix fail to
+  compile (t/nvs2.kl). Such callees now seed the fixed point as `pub` ones do (`need_kept`;
+  lint.kl gives lint_rules `LEFT`, the root's levels, the attributes' scopes and skipped files);
+  the caller is reported, not machine-applicable, with the note "it calls a method on `self`
+  that keeps `var self` under `klc lint --fix` ...". The `pub` note is unchanged.
+- **m1** (removing a `use` can reorder `klc test`'s output): noted in `--explain` and
+  OPEN_ITEMS, not exempted.
+- **n1:** 104.3's "what can't be traced counts as a write" corrected (what makes a wrong report
+  impossible is that every write reaches a known place kind). **n2:** tests/lint/unused_import's
+  `use extra;` comment gives both reasons (it is also the trait's `use` now).
+
+**Tests** (tests/lint, each file a root): trait_seen/, trait_seen2/, trait_seen3/ (the review's
+probes; trait_seen2's fix writes `use x;`); unused_import_shared/ (t/sh: main.kl and progb.kl
+each name the other as a second root in `// lint-args:`, so `lint` and `lintfix` run both
+orders, and lintfix's "only the root's file changes" fails if m.kl's `use` goes);
+unused_import_paths/ (two `use`s loading one `test fn` module: only the first reported);
+needless_var_self_left.kl (`#[allow]` on a method and on an `impl`) and needless_var_self_cli.kl
+(`-A` on the command line, `#[warn]` on the caller).
+
+**Probes:** lt.sh on all of the review's t/ (nv1-6, nvs1-3, up1, ui1-3, sh, sh2, ord, trait_seen,
+trait_seen2, trait_seen3): each lints, fixes, checks and runs the same before and after, no
+fix refused (t/gi, a scratch program that doesn't compile, fails the same before and after).
+B1's three no longer report the trait's `use` (trait_seen2: `use x;`), sh2's main.kl `use x;`
+neither; nvs2's `twice` is no longer machine-applicable. **klk** (main.kl + tools.kl, the four
+rules at warn): the same hits as before, byte for byte (162 / 58 / 120 / 21 at -W); `--fix` of
+all three warn rules together on a copy: 162 + 58 + 94 fixes, both roots check clean.
+
+**Gates** (build/ from bootstrap/build.sh, the fixed point holds at both targets): `expect.py
+--only lint` 1,577 jobs, 23 differ: the 20 new tests' records, tests/lint/unused_import/main.kl
+(its lines moved by one, n2's header) and `--explain unused_import` / `needless_var_self`; no
+corpus record changed (the hits of tests/run, tests/hw, examples, libtests and the guide are
+the same). `lintfix` 86, 21 differ (the new tests', unused_import/main.kl's lines); `lintrun`
+1,407, 0 differ; `sh6.py onoff` 6,836 jobs, 0 differ; `applyfix` 3,733, 0 differ; `sh6.py
+sites` regenerated (lines moved; no site added or gone). New and changed records, each read,
+stored by key: lint, lintfix, fmt-repo and frozen fmtmut of the 20 new files, lint and lintfix
+and fmtmut of tests/lint/unused_import/main.kl, and the two `--explain`s. The full gates.sh is
+left to the supervisor's batch.

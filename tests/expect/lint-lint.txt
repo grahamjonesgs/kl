@@ -844,6 +844,40 @@ err|   = note: it calls a `pub` method that takes `var self` but needn't: `klc l
 err|   = help: take `self`: callers that hold only a read-only view can call it too
 err|   = note: lint `needless_var_self` (clarity)
 
+== lint tests/lint/needless_var_self_cli.kl
+status 0
+err| tests/lint/needless_var_self_cli.kl:16:14: warning: `twice` takes `var self` but never changes `self`
+err| 16 |     fn twice(var self) -> i64 { // lint: needless_var_self
+err|    |              ^^^^^^^^
+err|   = note: it calls a method on `self` that keeps `var self` under `klc lint --fix` (its own report is allowed, in a skipped file, or not made): `--fix` leaves this one too
+err|   = help: take `self`: callers that hold only a read-only view can call it too
+err|   = note: lint `needless_var_self` (clarity)
+
+== lint tests/lint/needless_var_self_left.kl
+status 0
+err| tests/lint/needless_var_self_left.kl:17:14: warning: `twice` takes `var self` but never changes `self`
+err| 17 |     fn twice(var self) -> i64 { // lint: needless_var_self
+err|    |              ^^^^^^^^
+err|   = note: it calls a method on `self` that keeps `var self` under `klc lint --fix` (its own report is allowed, in a skipped file, or not made): `--fix` leaves this one too
+err|   = help: take `self`: callers that hold only a read-only view can call it too
+err|   = note: lint `needless_var_self` (clarity)
+err| tests/lint/needless_var_self_left.kl:21:13: warning: `get2` takes `var self` but never changes `self`
+err| 21 |     fn get2(var self) -> i64 { // lint: needless_var_self
+err|    |             ^^^^^^^^
+err|   = help: take `self`: callers that hold only a read-only view can call it too
+err|   = note: lint `needless_var_self` (clarity)
+err| tests/lint/needless_var_self_left.kl:25:15: warning: `twice2` takes `var self` but never changes `self`
+err| 25 |     fn twice2(var self) -> i64 { // lint: needless_var_self
+err|    |               ^^^^^^^^
+err|   = help: take `self`: callers that hold only a read-only view can call it too
+err|   = note: lint `needless_var_self` (clarity)
+err| tests/lint/needless_var_self_left.kl:38:14: warning: `sixth` takes `var self` but never changes `self`
+err| 38 |     fn sixth(var self) -> i64 { // lint: needless_var_self
+err|    |              ^^^^^^^^
+err|   = note: it calls a method on `self` that keeps `var self` under `klc lint --fix` (its own report is allowed, in a skipped file, or not made): `--fix` leaves this one too
+err|   = help: take `self`: callers that hold only a read-only view can call it too
+err|   = note: lint `needless_var_self` (clarity)
+
 == lint tests/lint/question_mark.kl
 status 0
 err| tests/lint/question_mark.kl:31:5: warning: this let-else returns `None` when there is none: that is what `?` does
@@ -1233,6 +1267,44 @@ err|    |     ^^^^^^^^^^^
 err|   = help: write `if let PATTERN = ... { .. }`
 err|   = note: lint `single_match` (style)
 
+== lint tests/lint/trait_seen/m.kl
+status 0
+
+== lint tests/lint/trait_seen/main.kl
+status 0
+
+== lint tests/lint/trait_seen/x.kl
+status 0
+
+== lint tests/lint/trait_seen/y.kl
+status 0
+
+== lint tests/lint/trait_seen2/m.kl
+status 0
+
+== lint tests/lint/trait_seen2/main.kl
+status 0
+err| tests/lint/trait_seen2/main.kl:6:5: warning: none of the names `use x.{Twice};` brings in is used
+err| 6 | use x.{Twice}; // lint: unused_import
+err|   |     ^^^^^^^^^^
+err|   = help: write `use x;`: only qualified names `x.x` use the module
+err|   = note: lint `unused_import` (unused)
+
+== lint tests/lint/trait_seen2/x.kl
+status 0
+
+== lint tests/lint/trait_seen2/y.kl
+status 0
+
+== lint tests/lint/trait_seen3/m.kl
+status 0
+
+== lint tests/lint/trait_seen3/main.kl
+status 0
+
+== lint tests/lint/trait_seen3/x.kl
+status 0
+
 == lint tests/lint/unreachable_code.kl
 status 0
 err| tests/lint/unreachable_code.kl:5:5: warning: unreachable statement
@@ -1277,28 +1349,28 @@ status 0
 
 == lint tests/lint/unused_import/main.kl
 status 0
-err| tests/lint/unused_import/main.kl:7:23: warning: `K` is brought in from `shapes` but never used
-err| 7 | use shapes.{Sq, area, K, Tri}; // lint: unused_import, unused_import
+err| tests/lint/unused_import/main.kl:8:23: warning: `K` is brought in from `shapes` but never used
+err| 8 | use shapes.{Sq, area, K, Tri}; // lint: unused_import, unused_import
 err|   |                       ^
 err|   = help: remove it from the list
 err|   = note: lint `unused_import` (unused)
-err| tests/lint/unused_import/main.kl:7:26: warning: `Tri` is brought in from `shapes` but never used
-err| 7 | use shapes.{Sq, area, K, Tri}; // lint: unused_import, unused_import
+err| tests/lint/unused_import/main.kl:8:26: warning: `Tri` is brought in from `shapes` but never used
+err| 8 | use shapes.{Sq, area, K, Tri}; // lint: unused_import, unused_import
 err|   |                          ^^^
 err|   = help: remove it from the list
 err|   = note: lint `unused_import` (unused)
-err| tests/lint/unused_import/main.kl:8:1: warning: module `plain` is never used
-err| 8 | use plain; // lint: unused_import
+err| tests/lint/unused_import/main.kl:9:1: warning: module `plain` is never used
+err| 9 | use plain; // lint: unused_import
 err|   | ^^^^^^^^^^
 err|   = help: remove the `use`
 err|   = note: lint `unused_import` (unused)
-err| tests/lint/unused_import/main.kl:11:1: warning: `use listed.{Never};` brings in nothing that is used
-err| 11 | use listed.{Never}; // lint: unused_import
+err| tests/lint/unused_import/main.kl:12:1: warning: `use listed.{Never};` brings in nothing that is used
+err| 12 | use listed.{Never}; // lint: unused_import
 err|    | ^^^^^^^^^^^^^^^^^^^
 err|   = help: remove the `use`
 err|   = note: lint `unused_import` (unused)
-err| tests/lint/unused_import/main.kl:12:5: warning: none of the names `use quals.{Q1};` brings in is used
-err| 12 | use quals.{Q1}; // lint: unused_import
+err| tests/lint/unused_import/main.kl:13:5: warning: none of the names `use quals.{Q1};` brings in is used
+err| 13 | use quals.{Q1}; // lint: unused_import
 err|    |     ^^^^^^^^^^^
 err|   = help: write `use quals;`: only qualified names `quals.x` use the module
 err|   = note: lint `unused_import` (unused)
@@ -1313,6 +1385,32 @@ status 0
 status 0
 
 == lint tests/lint/unused_import/tested.kl
+status 0
+
+== lint tests/lint/unused_import_paths/m.kl
+status 0
+
+== lint tests/lint/unused_import_paths/main.kl
+status 0
+err| tests/lint/unused_import_paths/main.kl:6:1: warning: module `x` is never used
+err| 6 | use x; // lint: unused_import
+err|   | ^^^^^^
+err|   = help: remove the `use`
+err|   = note: lint `unused_import` (unused)
+
+== lint tests/lint/unused_import_paths/x.kl
+status 0
+
+== lint tests/lint/unused_import_shared/m.kl
+status 0
+
+== lint tests/lint/unused_import_shared/main.kl
+status 0
+
+== lint tests/lint/unused_import_shared/progb.kl
+status 0
+
+== lint tests/lint/unused_import_shared/x.kl
 status 0
 
 == lint tests/lint/unused_param.kl

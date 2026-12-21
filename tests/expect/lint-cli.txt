@@ -219,7 +219,8 @@ out| (the trait fixes the receiver; `Drop.drop` always takes `var self`), and a 
 out| as a value (`P.sum` as a `fn(*P) -> i64`: function types must match exactly). The fix
 out| deletes `var `; for a `pub` method it is an API change (a caller holding the method as a
 out| value of a written `fn(*T)` type stops compiling), so `--fix` applies it only to private
-out| methods (not to one calling such a `pub` method), and the editor offers it for the others.
+out| methods (not to one calling such a `pub` method, or a method whose own report is allowed,
+out| skipped or not made), and the editor offers it for the others.
 out|
 out|     fn is_aggregate(var self, t: i64) -> bool {      // before
 out|     fn is_aggregate(self, t: i64) -> bool {          // after
@@ -374,13 +375,17 @@ status 0
 out| lint `unused_import` (unused, warn by default; --fix applies its fix)
 out|
 out| A `use m;` that no qualified name `m.x` goes through, or a name in `use m.{a, b}` that no
-out| name of the file resolves to. The fix removes the name from the list, or the whole `use`; a
-out| list whose names all go but whose module a qualified `m.x` still needs becomes `use m;`.
+out| name of the file resolves to. A `use` that lets the file see a trait whose method it calls
+out| is used. The fix removes the name from the list, or the whole `use`; a list whose names all
+out| go but whose module a qualified `m.x` (or a trait) still needs becomes `use m;`.
 out| A module can add to a program just by being loaded: a device, an `interrupt` or `every`
 out| handler, an `export fn`, a `test fn` (`klc test` runs those of every loaded module), or a
-out| trait `impl` for a type defined elsewhere (an operator, a `Drop`). A `use` that loads such a
-out| module (itself or through the modules it uses) is reported as a whole only if the module
-out| stays loaded without it: removing it could change what the program does with no error.
+out| trait `impl` for a type defined elsewhere (an operator, a `Drop`). Whole `use`s are reported
+out| only as many as can go together with every such module still loaded: removing one could
+out| change what the program does with no error. That judges the programs given: a module shared
+out| with a program not named on the command line is judged without it (name every program that
+out| uses the module; a whole `use` goes only if each of them can do without it). Removing a `use`
+out| of a module still loaded another way can change the order `klc test` runs the tests in.
 out|
 out|     use json.{Json, Obj};       // before: `Obj` is never used
 out|     use json.{Json};            // after (--fix)

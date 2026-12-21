@@ -8308,6 +8308,12 @@ same
 == fmt tests/lint/needless_var_self.kl
 same
 
+== fmt tests/lint/needless_var_self_cli.kl
+same
+
+== fmt tests/lint/needless_var_self_left.kl
+same
+
 == fmt tests/lint/question_mark.kl
 same
 
@@ -8341,6 +8347,39 @@ same
 == fmt tests/lint/single_match.kl
 same
 
+== fmt tests/lint/trait_seen/m.kl
+same
+
+== fmt tests/lint/trait_seen/main.kl
+same
+
+== fmt tests/lint/trait_seen/x.kl
+same
+
+== fmt tests/lint/trait_seen/y.kl
+same
+
+== fmt tests/lint/trait_seen2/m.kl
+same
+
+== fmt tests/lint/trait_seen2/main.kl
+same
+
+== fmt tests/lint/trait_seen2/x.kl
+same
+
+== fmt tests/lint/trait_seen2/y.kl
+same
+
+== fmt tests/lint/trait_seen3/m.kl
+same
+
+== fmt tests/lint/trait_seen3/main.kl
+same
+
+== fmt tests/lint/trait_seen3/x.kl
+same
+
 == fmt tests/lint/unreachable_code.kl
 same
 
@@ -8363,6 +8402,27 @@ same
 same
 
 == fmt tests/lint/unused_import/tested.kl
+same
+
+== fmt tests/lint/unused_import_paths/m.kl
+same
+
+== fmt tests/lint/unused_import_paths/main.kl
+same
+
+== fmt tests/lint/unused_import_paths/x.kl
+same
+
+== fmt tests/lint/unused_import_shared/m.kl
+same
+
+== fmt tests/lint/unused_import_shared/main.kl
+same
+
+== fmt tests/lint/unused_import_shared/progb.kl
+same
+
+== fmt tests/lint/unused_import_shared/x.kl
 same
 
 == fmt tests/lint/unused_param.kl

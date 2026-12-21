@@ -231,10 +231,10 @@ pub fn explain(k: i64) -> str {
         17 => "`let Some(x) = e else { return None };` in a function returning an `Option` is\n`let x = e?;` (`var` stays `var`). `match e { Ok(v) => v, Err(err) => return Err(err) }` (or\nwith `Some` and `None`) is `e?`. Not in a closure, not in a deferred statement, and not when\n`x` is a view of an owner reached through a view, an index or a global (`?` would take it out,\nwhich klc refuses). The let-else fix is applied by --fix (the same drops in the same order);\nthe `match` one is offered by the editor when the edited program checks.\n\n    let Some(w) = word_at(info, k) else { return None };      // before\n    let w = word_at(info, k)?;                                 // after (--fix)\n",
         18 => "`for i in 0..xs.len` where `i` is only used to read `xs[i]` (or view it, `&xs[i]`), and\nnothing in the loop writes `xs` (no assignment into it, no writable view of it, no `append`,\n`take` or `var self` method on it or on what holds it). `for x in xs` (or `xs.iter()`) says\nthe same with no index to get wrong and no bounds check. Off by default: turn it on with\n`-W needless_range_loop`. No fix yet (the editor's, which needs a fresh name and the borrows\nchecked, is L2's).\n\n    for i in 0..xs.len { total += xs[i]; }    // before\n    for x in xs { total += x; }               // after\n",
         // L3's: on the compiler's facts.
-        19 => "A `use m;` that no qualified name `m.x` goes through, or a name in `use m.{a, b}` that no\nname of the file resolves to. The fix removes the name from the list, or the whole `use`; a\nlist whose names all go but whose module a qualified `m.x` still needs becomes `use m;`.\nA module can add to a program just by being loaded: a device, an `interrupt` or `every`\nhandler, an `export fn`, a `test fn` (`klc test` runs those of every loaded module), or a\ntrait `impl` for a type defined elsewhere (an operator, a `Drop`). A `use` that loads such a\nmodule (itself or through the modules it uses) is reported as a whole only if the module\nstays loaded without it: removing it could change what the program does with no error.\n\n    use json.{Json, Obj};       // before: `Obj` is never used\n    use json.{Json};            // after (--fix)\n",
+        19 => "A `use m;` that no qualified name `m.x` goes through, or a name in `use m.{a, b}` that no\nname of the file resolves to. A `use` that lets the file see a trait whose method it calls\nis used. The fix removes the name from the list, or the whole `use`; a list whose names all\ngo but whose module a qualified `m.x` (or a trait) still needs becomes `use m;`.\nA module can add to a program just by being loaded: a device, an `interrupt` or `every`\nhandler, an `export fn`, a `test fn` (`klc test` runs those of every loaded module), or a\ntrait `impl` for a type defined elsewhere (an operator, a `Drop`). Whole `use`s are reported\nonly as many as can go together with every such module still loaded: removing one could\nchange what the program does with no error. That judges the programs given: a module shared\nwith a program not named on the command line is judged without it (name every program that\nuses the module; a whole `use` goes only if each of them can do without it). Removing a `use`\nof a module still loaded another way can change the order `klc test` runs the tests in.\n\n    use json.{Json, Obj};       // before: `Obj` is never used\n    use json.{Json};            // after (--fix)\n",
         20 => "A parameter the function's body never reads. Off by default: a function often takes a\nparameter it doesn't need because of what calls it (a table of handlers of one type). Not\nreported: `self`, names starting with `_`, functions without a body, `extern` and `export`\nfunctions, closures, trait methods and their `impl`s, and functions named as values (a\nfunction type fixes their parameters). The fix renames it `_name`, which says it is unused\non purpose (no fix when `_name` is taken in the function).\n\n    fn add_helper(name: str, f: i64) -> i64 { f + 1 }      // before\n    fn add_helper(_name: str, f: i64) -> i64 { f + 1 }     // after (--fix)\n",
         21 => "A local declared `var` that nothing ever changes: no assignment to it or into it, no writable\nview of it (`&x`, `x[..]`, a `var self` method called on it, a lend to a `*T` or `[]T`\nparameter), no `append`, `push` or other change of a `[dyn]` in it, no closure writing it,\nno `FnMut` call of it. In Kl `var` does more than allow assignment: `&x` of a `var` is a\nwritable view, which keeps everyone else off `x` while it lives. So a needless `var` misleads\nthe reader and makes borrows stricter than they need be. A `&x` or `x[..]` given where a\nread-only view is wanted needs nothing, nor does a view held in a `let` and only read; a\nraw pointer made from `x` counts (C may write through it). A local never used at all is\n`unused_variable`'s. The fix writes `let` for `var` (for a let-else's pattern, when none of\nits bindings is changed).\n\n    var has_recv = caps.len > 0;    // before: never changed\n    let has_recv = caps.len > 0;    // after (--fix)\n",
-        22 => "A method takes `var self` but never needs it: nothing writes through `self`, takes a writable\nview of a place in it, calls a `var self` method on it that needs it, or uses `self` as a\nwritable pointer (returns it, passes it, captures it in a closure). A method it calls on\n`self` that needn't take `var self` either needs nothing: methods that call only each other\nare reported together. `var self` makes every call take a writable view of the receiver: it\nneeds a `var` receiver and shuts out every other view of it during the call; `self` lets\nread-only callers in. Not reported: trait methods and their `impl`s\n(the trait fixes the receiver; `Drop.drop` always takes `var self`), and a method ever named\nas a value (`P.sum` as a `fn(*P) -> i64`: function types must match exactly). The fix\ndeletes `var `; for a `pub` method it is an API change (a caller holding the method as a\nvalue of a written `fn(*T)` type stops compiling), so `--fix` applies it only to private\nmethods (not to one calling such a `pub` method), and the editor offers it for the others.\n\n    fn is_aggregate(var self, t: i64) -> bool {      // before\n    fn is_aggregate(self, t: i64) -> bool {          // after\n",
+        22 => "A method takes `var self` but never needs it: nothing writes through `self`, takes a writable\nview of a place in it, calls a `var self` method on it that needs it, or uses `self` as a\nwritable pointer (returns it, passes it, captures it in a closure). A method it calls on\n`self` that needn't take `var self` either needs nothing: methods that call only each other\nare reported together. `var self` makes every call take a writable view of the receiver: it\nneeds a `var` receiver and shuts out every other view of it during the call; `self` lets\nread-only callers in. Not reported: trait methods and their `impl`s\n(the trait fixes the receiver; `Drop.drop` always takes `var self`), and a method ever named\nas a value (`P.sum` as a `fn(*P) -> i64`: function types must match exactly). The fix\ndeletes `var `; for a `pub` method it is an API change (a caller holding the method as a\nvalue of a written `fn(*T)` type stops compiling), so `--fix` applies it only to private\nmethods (not to one calling such a `pub` method, or a method whose own report is allowed,\nskipped or not made), and the editor offers it for the others.\n\n    fn is_aggregate(var self, t: i64) -> bool {      // before\n    fn is_aggregate(self, t: i64) -> bool {          // after\n",
         23 => "klc's own warning (every command reports it). A struct or enum literal of a type with a\n`Drop` whose value can be all zero while it is live. Kl takes an all-zero value as \"not live\"\n(what a move leaves behind), so its `drop` would never run. Give the type a field that is\nnon-zero in every value you make (`live: bool`, `true` in each literal), or, for an enum, put a\nvariant that is never live first. If an all-zero value is meant to be \"not live\", say so with\n`#[allow(all_zero_drop)]` on the type: that silences it for every literal of the type.\n\n    struct Indent { prev: i64 }     // impl Drop for Indent { ... }\n    let g = Indent { prev: 0 };     // all zero: a `drop` never runs on it\n",
         24 => "klc's own warning (every command reports it). An owner is dropped (at the end of its block,\nor a temporary at the end of its statement) while a raw pointer made from it may still be\nused: the memory is freed, or its `Drop` runs, under the pointer. If anything still uses the\npointer (C code, a structure of raw pointers), keep the memory alive with `forget(x)`; if\nnothing does, say so with `drop(x)` before that point. For a temporary, keep the value in a\nvariable and make the pointer from that.\n\n    let buf = format(\"q6\");\n    keep(&buf[0] as *raw u8);       // a raw pointer made from `buf`\n}                                   // `buf` is dropped here, freeing that memory\n",
         25 => "klc's own warning (every command reports it). `free` of a `box T` whose `T` is a type\nparameter frees the box only (`free` is shallow): for a `T` that owns memory (a `String`, a\n`[dyn]` array) that leaks. Return or store the value, give it back to the caller, require\n`T: Copy`, or use `drop`, which frees the box and what it holds.\n\n    fn done<T>(b: box T) { free(b); }     // a `T` that owns memory leaks\n    fn done<T>(b: box T) { drop(b); }     // frees both\n",
@@ -374,6 +374,33 @@ pub fn run(args: []const str) -> i64 {
     var status = 0;
     var seen: collections.StrSet = collections.StrSet.new();
     var canon: collections.StrMap<String> = collections.StrMap.new();
+    // (The L3 review's M1: with more than one root, a whole `use` goes only if every root that
+    // loads its file reports it, `unused_import` judging each program alone. So that the first
+    // root knows the others', every root after it is analysed once first; a root's own run, once
+    // done and fixed, replaces that. Not when the command line turns `unused_import` off.)
+    ALLOWS = [];
+    var imports_off = false;
+    for i in 0..o.lv.len {
+        if o.id[i] == lint_rules.UNUSED_IMPORT {
+            imports_off = o.lv[i] == ALLOW;
+        }
+    }
+    for _ in 0..o.files.len {
+        let none = RootUses { known: false, files: collections.StrSet.new(), ok: collections.StrSet.new() };
+        ALLOWS.push(none);
+    }
+    if o.files.len > 1 && !imports_off {
+        CUR_BASE = [];
+        CUR_SKIP = [];
+        for fi in 1..o.files.len {
+            CUR_ROOT = fi;
+            if let Ok(r) = analyze(o.files[fi][..], &o) {
+                if !r.a.failed {
+                    note_root(fi, &r);
+                }
+            }
+        }
+    }
     for fi in 0..o.files.len {
         let path = o.files[fi][..];
         let cfg = match config_for(path, &o) {
@@ -384,6 +411,9 @@ pub fn run(args: []const str) -> i64 {
             }
         };
         let lv = levels(&o, &cfg);
+        CUR_ROOT = fi;
+        CUR_BASE = lv.base.clone();
+        CUR_SKIP = cfg.skip.clone();
         let r = if o.fix { fix_root(path, &o, &cfg, &lv, &canon) } else { analyze(path, &o) };
         let run = match r {
             Ok(x) => x,
@@ -397,6 +427,7 @@ pub fn run(args: []const str) -> i64 {
             os.eprint("error: internal error in klk: the analysis of ", path, " failed (please report this)\n");
             return 70;
         }
+        note_root(fi, &run);
         let out = report(&run, &cfg, &lv, &seen, &canon);
         os.eprint(out.text);
         if out.errors > 0 {
@@ -639,6 +670,8 @@ fn words(s: str) -> [dyn]String {
 struct Run {
     a: pipeline.Analyzed,
     found: [dyn]Found,
+    /// The keys (`use_key`) of `unused_import`'s whole-`use` removals in `found`.
+    keys: [dyn]String,
     /// The lint attributes' scopes (lint_scope.kl, L1b).
     scopes: [dyn]lint_scope.Scope,
     ms: u64,
@@ -659,12 +692,137 @@ fn analyze(path: str, o: *const Opts) -> Result<Run, String> {
         Some(m) => Some(m[..]),
         None => None,
     };
+    lint_rules.LEFT = Some(left);
     let a = pipeline.analyze_text_m(path, text, o.target[..], mmio, os.getenv("KLK_LIB"), [], false);
     pipeline.LINT_HOOK = None;
     pipeline.LINT_FRONT_HOOK = None;
-    let found = take(&lint_rules.FOUND);
+    lint_rules.LEFT = None;
+    var found = take(&lint_rules.FOUND);
+    let whole = take(&lint_rules.WHOLE_USES);
+    var keys: [dyn]String = [];
+    if whole.len > 0 {
+        // (The L3 review's M1: a whole `use` goes only if every other root that loads its file
+        // reports it too.)
+        var is_whole: [dyn]bool = [];
+        for _ in 0..found.len {
+            is_whole.push(false);
+        }
+        for w in whole.iter() {
+            is_whole[*w] = true;
+        }
+        var kept: [dyn]Found = [];
+        for i in 0..found.len {
+            if is_whole[i] {
+                let file = canonical(path_at(&a.src, found[i].d.span.lo));
+                let key = use_key(&a.src, found[i].d.span, file[..]);
+                if !others_allow(file[..], key[..]) {
+                    continue;
+                }
+                keys.push(key);
+            }
+            kept.push(take(&found[i]));
+        }
+        found = kept;
+    }
     let scopes = take(&lint_scope.SCOPES);
-    Ok(Run { a: a, found: found, scopes: scopes, ms: os.now_ms() - t0 })
+    Ok(Run { a: a, found: found, keys: keys, scopes: scopes, ms: os.now_ms() - t0 })
+}
+
+// ---- what the other roots allow (the L3 review's M1 and M2) ----------------------------------
+
+/// A root's say on the whole-`use` removals: the files its program loads (canonical) and the
+/// removals (`use_key`) its own run reports. `known` is false until it has run.
+struct RootUses {
+    known: bool,
+    files: collections.StrSet,
+    ok: collections.StrSet,
+}
+
+/// Every root's (by the command line's order), and the root being linted.
+var ALLOWS: [dyn]RootUses = [];
+var CUR_ROOT: i64 = -1;
+/// The root being linted: its levels before the attributes (`Lv.base`) and the files it skips
+/// (canonical), for `left`.
+var CUR_BASE: [dyn]i64 = [];
+var CUR_SKIP: [dyn]String = [];
+
+/// A whole `use`'s key, the same in every root's run and after edits elsewhere in its file: the
+/// file, the `use`'s text, and how often that text comes before it in the file.
+fn use_key(src: *const Source, s: Span, file: str) -> String {
+    let k = src.file_at(s.lo);
+    let t = src.files[k].text[..];
+    let lo = s.lo as i64 - src.files[k].base;
+    let hi = s.hi as i64 - src.files[k].base;
+    let u = t[lo..hi];
+    var n = 0;
+    var i = 0;
+    while i + u.len <= lo {
+        if t[i..i + u.len] == u {
+            n += 1;
+        }
+        i += 1;
+    }
+    format(file, ":", u, ":", n)
+}
+
+/// Does every other root that has run and loads `file` report the removal `key`?
+fn others_allow(file: str, key: str) -> bool {
+    let al = take(&ALLOWS);
+    var yes = true;
+    for j in 0..al.len {
+        if j != CUR_ROOT && al[j].known && al[j].files.contains(file) && !al[j].ok.contains(key) {
+            yes = false;
+        }
+    }
+    ALLOWS = al;
+    yes
+}
+
+/// The root `fi`'s say, from its run `r` (a program that doesn't check allows no removal in its
+/// files).
+fn note_root(fi: i64, r: *const Run) {
+    var files = collections.StrSet.new();
+    for f in r.a.src.files.iter() {
+        let c = canonical(f.path[..]);
+        files.insert(c[..]);
+    }
+    var ok = collections.StrSet.new();
+    if !r.a.failed && !r.a.diags.has_errors() {
+        for k in r.keys.iter() {
+            ok.insert(k[..]);
+        }
+    }
+    ALLOWS[fi] = RootUses { known: true, files: files, ok: ok };
+}
+
+/// lint_rules' `LEFT`: is a diagnostic of lint `k` at `pos` left unshown in the root being linted
+/// (its level allow there, or its file skipped), so that `--fix` leaves it?
+fn left(k: i64, pos: u32, src: *const Source) -> bool {
+    if k < 0 || k >= CUR_BASE.len {
+        return false;
+    }
+    let nm = name(k);
+    let gr = group(k);
+    let base = CUR_BASE[k];
+    let sc = take(&lint_scope.SCOPES);
+    let lvl = lint_scope.level(sc[..], pos, nm, gr, base);
+    lint_scope.SCOPES = sc;
+    if lvl == ALLOW {
+        return true;
+    }
+    if CUR_SKIP.len == 0 {
+        return false;
+    }
+    let full = canonical(path_at(src, pos));
+    let sk = take(&CUR_SKIP);
+    var yes = false;
+    for x in sk.iter() {
+        if *x == full {
+            yes = true;
+        }
+    }
+    CUR_SKIP = sk;
+    yes
 }
 
 /// The file `pos` is in: its path as the analysis read it.

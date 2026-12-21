@@ -1,0 +1,10 @@
+// lint-args: tests/lint/unused_import_shared/main.kl
+// The second program of unused_import_shared's test (main.kl): it loads `x` only through `m`.
+// Linted with main.kl as the first root (the lint-args): main.kl alone would drop m.kl's
+// `use x;`, but this program, analysed first, needs it.
+// lint-run
+use m;
+
+fn main() {
+    print(m.f(), "\n");
+}

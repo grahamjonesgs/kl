@@ -4619,8 +4619,22 @@ Open:
 - A writable view held in a struct field, a closure capture or a call's result (not a `let` or
   pattern binding) still counts as a write when made: a few `var`s and `var self`s may be missed
   (never reported wrongly).
-- `unused_import` decides "loads a module that adds" per program; a module shared by two roots
-  (klk's main.kl and tools.kl) is judged in each and reported if either reports it.
+- ~~`unused_import` decides "loads a module that adds" per program; a module shared by two roots
+  (klk's main.kl and tools.kl) is judged in each and reported if either reports it.~~ Fixed
+  (§104.9, the review's M1): a whole `use` goes only if every root given that loads its file
+  reports it, and a program's whole-`use` removals are judged together. Still open: a run
+  judges only the roots it is given (`--explain` says so); a module shared with a program not
+  named on the command line can lose that program's `test fn`s.
+- Removing an unused `use` of a module still loaded another way can change the load order, and
+  with it the order `klc test` runs and prints the tests (the L3 review's m1; its t/ord: `use
+  xx; use yy;` with `yy` using `xx`, the lint reports `use xx;`, and the tests go from `xx`'s
+  first to `yy`'s first). Pass and fail are the same unless tests share global state; a
+  program's run can't change (top-level initialisers are constants). Not exempted: noted in
+  `--explain` and §104.9. If it matters, exempt a `use` whose removal changes the relative order
+  of modules holding `test fn`s.
+- Multi-root `klc lint` analyses every root after the first once more first (§104.9): klk's
+  main.kl + tools.kl lint takes ~7.7 s against ~5.2 s. Skipped when the command line turns
+  `unused_import` off.
 
 ## 2. Open: the language
 

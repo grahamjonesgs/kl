@@ -1,0 +1,8 @@
+// A module of unused_import_paths's test (main.kl): it has a `test fn`.
+pub fn g() -> i64 {
+    2
+}
+
+test fn x_works() {
+    assert(g() == 2);
+}

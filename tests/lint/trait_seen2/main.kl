@@ -1,0 +1,12 @@
+// klc lint's `unused_import` and trait visibility (the L3 review's B1): `use x.{Twice};` names
+// the trait, but only `t.twice()` uses it, which needs the file to see the trait, not its name:
+// the list goes and `use x;` stays (--fix), rather than the whole `use`.
+// lint-run
+use m;
+use x.{Twice}; // lint: unused_import
+use y;
+
+fn main() {
+    let t = y.T { v: 2 };
+    print(m.f(), " ", t.twice(), "\n");
+}

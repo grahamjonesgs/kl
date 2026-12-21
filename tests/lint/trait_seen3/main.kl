@@ -1,0 +1,11 @@
+// klc lint's `unused_import` and trait visibility (the L3 review's B1): `use x;` lets `v.size()`
+// see the trait `x.Sized2`. `x`'s `impl` is for its own type, so loading `x` adds nothing by
+// itself, and `m` loads it anyway: only the trait's visibility keeps the `use`.
+// lint-run
+use m;
+use x; // ok: the file sees `x.Sized2` through it
+
+fn main() {
+    let v = m.make();
+    print(v.size(), "\n");
+}

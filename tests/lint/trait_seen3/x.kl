@@ -1,0 +1,14 @@
+// A module of trait_seen3's test (main.kl): a trait and its `impl` for the module's own type.
+pub struct X {
+    n: i64,
+}
+
+pub trait Sized2 {
+    fn size(self) -> i64;
+}
+
+impl Sized2 for X {
+    fn size(self) -> i64 {
+        self.n
+    }
+}

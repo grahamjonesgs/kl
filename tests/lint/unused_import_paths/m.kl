@@ -1,0 +1,6 @@
+// A module of unused_import_paths's test (main.kl).
+use x; // ok: once main.kl's `use x;` goes, this one loads `x`
+
+pub fn f() -> i64 {
+    1
+}

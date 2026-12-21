@@ -1,0 +1,7 @@
+// A module of unused_import_shared's test (main.kl): its `use x;` loads `x`'s `test fn` for
+// progb.kl.
+use x; // ok: progb.kl's tests need it
+
+pub fn f() -> i64 {
+    1
+}

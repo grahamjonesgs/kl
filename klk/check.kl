@@ -21846,6 +21846,7 @@ impl Ck {
             let k = self.g.tys.head_key(*t, head);
             if self.g.tys.traits.table.get(&k).is_some() && self.trait_has_method(*t, m[..]) {
                 out.push(*t);
+                self.saw_trait(name.span, *t);
             }
         }
         if out.len > 0 {
@@ -23002,6 +23003,33 @@ impl Ck {
         out
     }
 
+    /// L3 (`unused_import`; the L3 review's B1): the trait `t`, one of `traits_visible(at)`, gave
+    /// the code at `at` a method, function or constant. When the file sees it through a `use` of
+    /// its module (not its own trait, not the prelude's), that `use` is needed: marked as a
+    /// qualified use (merge.kl `mark_qual`), so the lint keeps it, a listed one as `use m;`.
+    /// Recording only (`merge.IMPORTS_ON`).
+    fn saw_trait(self, at: Span, t: i64) {
+        if !merge.IMPORTS_ON || t < 9 || t >= self.g.tys.traits.defs.len {
+            return;
+        }
+        let l = self.g.tys.traits.lang;
+        if l.from == Some(t) || l.into == Some(t) || l.try_from == Some(t) || l.try_into == Some(t) || l.iterator == Some(t) || l.from_iterator == Some(t) || l.double_ended == Some(t) {
+            return;
+        }
+        let m = self.g.mods.at(at.lo as i64);
+        let d = self.g.tys.traits.defs[t].module;
+        if m < 0 || m >= self.g.mods.list.len || d == m {
+            return;
+        }
+        for u in self.g.mods.list[m].uses.iter() {
+            if u.dep == Some(d) {
+                let x = merge.Used { dep: u.dep, span: u.span };
+                merge.mark_qual(&x);
+                return;
+            }
+        }
+    }
+
     /// `has_trait`: has type `st` trait `t` (for some arguments)?
     fn has_trait(var self, st: i64, t: i64, builtin: bool) -> bool {
         let lang = self.g.tys.traits.lang.is_lang(t);
@@ -23200,6 +23228,7 @@ impl Ck {
                     return Some(self.err(span));
                 }
             }
+            self.saw_trait(name.span, cands[0].a);
             return Some(self.trait_call_on(cands[0].a, cands[0].b, st, lv.a, b, bspan, name, args, own, expected, span));
         }
         // A trait seen here whose `impl` for the type has bounds that its
@@ -24433,6 +24462,7 @@ impl Ck {
             self.exprs_none(args);
             return Some(self.err(span));
         }
+        self.saw_trait(name.span, t);
         let fid = self.g.tys.traits.defs[t].methods[mi].func;
         // (A generic trait's: once its arguments are known, below.)
         if self.g.rec.on && self.g.tys.traits.defs[t].params.len == 0 {
@@ -26873,6 +26903,7 @@ impl Ck {
             self.ambiguous(cands[..], st, name, None, span);
             return Some(self.err(span));
         }
+        self.saw_trait(name.span, cands[0].a);
         Some(self.trait_fn_value(cands[0].a, cands[0].b, Some(st), name, expected, span))
     }
 
@@ -26904,6 +26935,9 @@ impl Ck {
                         continue;
                     }
                     let impls = self.g.tys.impls_of(*t, h);
+                    if impls.len > 0 {
+                        self.saw_trait(at, *t);
+                    }
                     for i in impls.iter() {
                         let map = self.g.tys.impl_map(*i, st);
                         let ta = self.g.tys.traits.impls[*i].trait_args;
@@ -28043,7 +28077,11 @@ impl Ck {
         let ty = if is_struct { self.g.tys.struct_ty(id) } else { self.g.tys.enum_ty(id) };
         let vis = self.traits_visible(name.span);
         let mn = format(self.text(name.name));
-        self.candidates(ty, mn[..], vis[..]).len > 0
+        let cands = self.candidates(ty, mn[..], vis[..]);
+        for c in cands.iter() {
+            self.saw_trait(name.span, c.a);
+        }
+        cands.len > 0
     }
 
     /// traits.rs `assoc_args_error`: the type arguments written on `o`'s

@@ -578,6 +578,27 @@ diff| @@ -61 +61 @@
 diff| -    fn odd(var self, k: i64) -> bool { // lint: needless_var_self
 diff| +    fn odd(self, k: i64) -> bool { // lint: needless_var_self
 
+== lintfix tests/lint/needless_var_self_cli.kl
+status 0
+run status 0
+run| 1 2
+run: the same before and after --fix
+run-checked: the same before and after --fix
+
+== lintfix tests/lint/needless_var_self_left.kl
+status 0
+klc lint: tests/lint/needless_var_self_left.kl: fixed 2 (needless_var_self 2)
+run status 0
+run| 1 2 4 6
+run: the same before and after --fix
+run-checked: the same before and after --fix
+diff| @@ -21 +21 @@
+diff| -    fn get2(var self) -> i64 { // lint: needless_var_self
+diff| +    fn get2(self) -> i64 { // lint: needless_var_self
+diff| @@ -25 +25 @@
+diff| -    fn twice2(var self) -> i64 { // lint: needless_var_self
+diff| +    fn twice2(self) -> i64 { // lint: needless_var_self
+
 == lintfix tests/lint/question_mark.kl
 status 0
 klc lint: tests/lint/question_mark.kl: fixed 4 (question_mark 4)
@@ -854,6 +875,55 @@ diff| -        _ => {}
 diff| -    }
 diff| +    if let Some(d) = mk(k) { print("got ", d.k, "\n"); } // lint: single_match
 
+== lintfix tests/lint/trait_seen/m.kl
+status 0
+
+== lintfix tests/lint/trait_seen/main.kl
+status 0
+run status 0
+run| 1 4
+run: the same before and after --fix
+run-checked: the same before and after --fix
+
+== lintfix tests/lint/trait_seen/x.kl
+status 0
+
+== lintfix tests/lint/trait_seen/y.kl
+status 0
+
+== lintfix tests/lint/trait_seen2/m.kl
+status 0
+
+== lintfix tests/lint/trait_seen2/main.kl
+status 0
+klc lint: tests/lint/trait_seen2/main.kl: fixed 1 (unused_import 1)
+run status 0
+run| 1 4
+run: the same before and after --fix
+run-checked: the same before and after --fix
+diff| @@ -6 +6 @@
+diff| -use x.{Twice}; // lint: unused_import
+diff| +use x; // lint: unused_import
+
+== lintfix tests/lint/trait_seen2/x.kl
+status 0
+
+== lintfix tests/lint/trait_seen2/y.kl
+status 0
+
+== lintfix tests/lint/trait_seen3/m.kl
+status 0
+
+== lintfix tests/lint/trait_seen3/main.kl
+status 0
+run status 0
+run| 3
+run: the same before and after --fix
+run-checked: the same before and after --fix
+
+== lintfix tests/lint/trait_seen3/x.kl
+status 0
+
 == lintfix tests/lint/unreachable_code.kl
 status 0
 klc lint: tests/lint/unreachable_code.kl: fixed 1 (question_mark 1)
@@ -874,12 +944,12 @@ run status 0
 run| 9 4 2 2
 run: the same before and after --fix
 run-checked: the same before and after --fix
-diff| @@ -7,2 +7,2 @@
+diff| @@ -8,2 +8,2 @@
 diff| -use shapes.{Sq, area, K, Tri}; // lint: unused_import, unused_import
 diff| -use plain; // lint: unused_import
 diff| +use shapes.{Sq, area}; // lint: unused_import, unused_import
 diff| +// lint: unused_import
-diff| @@ -11,2 +11,2 @@
+diff| @@ -12,2 +12,2 @@
 diff| -use listed.{Never}; // lint: unused_import
 diff| -use quals.{Q1}; // lint: unused_import
 diff| +// lint: unused_import
@@ -895,6 +965,43 @@ status 0
 status 0
 
 == lintfix tests/lint/unused_import/tested.kl
+status 0
+
+== lintfix tests/lint/unused_import_paths/m.kl
+status 0
+
+== lintfix tests/lint/unused_import_paths/main.kl
+status 0
+klc lint: tests/lint/unused_import_paths/main.kl: fixed 1 (unused_import 1)
+run status 0
+run| 1
+run: the same before and after --fix
+run-checked: the same before and after --fix
+diff| @@ -6 +6 @@
+diff| -use x; // lint: unused_import
+diff| +// lint: unused_import
+
+== lintfix tests/lint/unused_import_paths/x.kl
+status 0
+
+== lintfix tests/lint/unused_import_shared/m.kl
+status 0
+
+== lintfix tests/lint/unused_import_shared/main.kl
+status 0
+run status 0
+run| 1 2
+run: the same before and after --fix
+run-checked: the same before and after --fix
+
+== lintfix tests/lint/unused_import_shared/progb.kl
+status 0
+run status 0
+run| 1
+run: the same before and after --fix
+run-checked: the same before and after --fix
+
+== lintfix tests/lint/unused_import_shared/x.kl
 status 0
 
 == lintfix tests/lint/unused_param.kl

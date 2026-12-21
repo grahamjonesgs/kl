@@ -1,0 +1,13 @@
+// lint-args: tests/lint/unused_import_shared/progb.kl
+// klc lint's `unused_import` with two programs sharing a module (the L3 review's M1): this one
+// loads `x` itself, so for it alone m.kl's `use x;` is unused; progb.kl loads `x` only through
+// `m`, and for it that `use` loads `x`'s `test fn`. Linted together (the lint-args name progb.kl
+// as a root too), the `use` stays: a whole `use` goes only if every program loading its file
+// can do without it (lintfix: --fix leaves m.kl as it is).
+// lint-run
+use m;
+use x;
+
+fn main() {
+    print(m.f(), " ", x.g(), "\n");
+}
