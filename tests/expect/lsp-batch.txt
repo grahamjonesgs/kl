@@ -418,6 +418,211 @@ msgs 29 8627cae7a88a472e
 blk 0 9045dbd4f4aa 721a53f311ef
 err| <panic>
 
+== batch fixture hang | analysis:1,analysis:5
+status 0
+msgs 17 3f8ffa7e03a26179
+blk 0 84820f85fa4e d7febb7427d8
+err| <panic>
+err| <panic>
+
+== batch fixture hang | analysis:2
+status 0
+msgs 17 7248cc7af254a3a6
+blk 0 4b21deb22870 d7febb7427d8
+err| <panic>
+
+== batch fixture hang | analysis:2,analysis:3
+status 0
+msgs 17 7248cc7af254a3a6
+blk 0 4b21deb22870 d7febb7427d8
+err| <panic>
+err| <panic>
+
+== batch fixture hang | analysis:2,request:textDocument/documentSymbol:4
+status 0
+msgs 17 219bdf1a360ae762
+blk 0 fbf4923861c6 d7febb7427d8
+err| <panic>
+err| <panic>
+
+== batch fixture hang | analysis:2,request:textDocument/hover:3
+status 0
+msgs 17 1532d27e0220f539
+blk 0 f74d8b4b0159 d7febb7427d8
+err| <panic>
+err| <panic>
+
+== batch fixture hang | analysis:3
+status 0
+msgs 17 b93c494f6296f89f
+blk 0 ee2699098ec0 d7febb7427d8
+err| <panic>
+
+== batch fixture hang | analysis:5
+status 0
+msgs 17 f13f130999be2b60
+blk 0 02214f928f08 d7febb7427d8
+err| <panic>
+
+== batch fixture hang | answered:shutdown
+same-as base
+
+== batch fixture hang | answered:textDocument/documentSymbol:2
+same-as base
+
+== batch fixture hang | answered:textDocument/documentSymbol:4
+same-as base
+
+== batch fixture hang | answered:textDocument/hover:2
+same-as base
+
+== batch fixture hang | answered:textDocument/hover:3
+same-as base
+
+== batch fixture hang | base
+status 0
+msgs 17 fc08bf37c2de5558
+blk 0 04f706fa5068 d7febb7427d8
+
+== batch fixture hang | hang:1
+status 0
+msgs 17 637440a37939192c
+blk 0 02c9c53ac6e1 d7febb7427d8
+err| <panic>
+err| klc lsp: stopped its worker after 2 s without progress (an analysis of $TMP/fx/h/hang.kl)
+
+== batch fixture hang | hang:1,analysis:3
+status 0
+msgs 17 828c6dcf759fd933
+blk 0 36948b68fa12 d7febb7427d8
+err| <panic>
+err| klc lsp: stopped its worker after 2 s without progress (an analysis of $TMP/fx/h/hang.kl)
+err| <panic>
+
+== batch fixture hang | hang:1,hang:6
+status 0
+msgs 17 637440a37939192c
+blk 0 02c9c53ac6e1 d7febb7427d8
+err| <panic>
+err| klc lsp: stopped its worker after 2 s without progress (an analysis of $TMP/fx/h/hang.kl)
+
+== batch fixture hang | hang:1,hang:7
+status 0
+msgs 17 11098607019d46bf
+blk 0 d587bb46f734 d7febb7427d8
+err| <panic>
+err| klc lsp: stopped its worker after 2 s without progress (an analysis of $TMP/fx/h/hang.kl)
+err| <panic>
+err| klc lsp: stopped its worker after 2 s without progress (an analysis of $TMP/fx/h/hang.kl)
+
+== batch fixture hang | hang:1,hang:8
+status 0
+msgs 17 b30d9d7c895cb3f4
+blk 0 8d3d17297ce7 e799d442b182
+err| <panic>
+err| klc lsp: stopped its worker after 2 s without progress (an analysis of $TMP/fx/h/hang.kl)
+err| <panic>
+err| klc lsp: stopped its worker after 2 s without progress (an analysis of $TMP/fx/h/hangp.kl)
+
+== batch fixture hang | hang:1,restore:1
+status 0
+msgs 17 637440a37939192c
+blk 0 02c9c53ac6e1 d7febb7427d8
+err| <panic>
+err| klc lsp: stopped its worker after 2 s without progress (an analysis of $TMP/fx/h/hang.kl)
+err| <panic>
+
+== batch fixture hang | hang:3
+status 0
+msgs 17 704b214ac93344a4
+blk 0 b9c931d96514 d7febb7427d8
+err| <panic>
+err| klc lsp: stopped its worker after 2 s without progress (an analysis of $TMP/fx/h/hangm.kl)
+
+== batch fixture hang | hang:textDocument/didChange
+status 0
+msgs 17 fc08bf37c2de5558
+blk 0 04f706fa5068 d7febb7427d8
+err| <panic>
+err| klc lsp: stopped its worker after 2 s without progress (`textDocument/didChange`)
+
+== batch fixture hang | hang:textDocument/didChange,hang:textDocument/didChange:2
+status 0
+msgs 18 a6f215910d8b3346
+blk 0 70bb60c3c086 e112733c836b
+err| <panic>
+err| klc lsp: stopped its worker after 2 s without progress (`textDocument/didChange`)
+err| <panic>
+err| klc lsp: stopped its worker after 2 s without progress (`textDocument/didChange`)
+
+== batch fixture hang | hang:textDocument/didOpen:2
+status 0
+msgs 17 fc08bf37c2de5558
+blk 0 04f706fa5068 d7febb7427d8
+err| <panic>
+err| klc lsp: stopped its worker after 2 s without progress (`textDocument/didOpen`)
+
+== batch fixture hang | hang:textDocument/hover
+status 0
+msgs 17 40fda805135b5116
+blk 0 a421f9e42857 d7febb7427d8
+err| <panic>
+err| klc lsp: stopped its worker after 2 s without progress (`textDocument/hover`)
+
+== batch fixture hang | published:1
+same-as base
+
+== batch fixture hang | published:2
+same-as base
+
+== batch fixture hang | request:textDocument/documentSymbol:2
+status 0
+msgs 17 7526bdf78926b66f
+blk 0 a13125408889 d7febb7427d8
+err| <panic>
+
+== batch fixture hang | request:textDocument/documentSymbol:4
+status 0
+msgs 17 ecd188eae8b05154
+blk 0 f743ba08e4fd d7febb7427d8
+err| <panic>
+
+== batch fixture hang | request:textDocument/hover:2
+status 0
+msgs 17 12a5b559409f81bd
+blk 0 cf9e6c47da09 d7febb7427d8
+err| <panic>
+
+== batch fixture hang | request:textDocument/hover:3
+status 0
+msgs 17 25b977fe810268e1
+blk 0 39a0c15b2edf d7febb7427d8
+err| <panic>
+
+== batch fixture hang | write:textDocument/documentSymbol:2
+status 0
+msgs 17 7526bdf78926b66f
+blk 0 a13125408889 d7febb7427d8
+err| <panic>
+
+== batch fixture hang | write:textDocument/documentSymbol:4
+status 0
+msgs 17 ecd188eae8b05154
+blk 0 f743ba08e4fd d7febb7427d8
+err| <panic>
+
+== batch fixture hang | write:textDocument/hover:2
+status 0
+msgs 17 12a5b559409f81bd
+blk 0 cf9e6c47da09 d7febb7427d8
+err| <panic>
+
+== batch fixture hang | write:textDocument/hover:3
+status 0
+msgs 17 25b977fe810268e1
+blk 0 39a0c15b2edf d7febb7427d8
+err| <panic>
+
 == batch fixture lost | analysis:1,analysis:6
 status 0
 msgs 23 5b16e59814472bf5

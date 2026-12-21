@@ -4683,6 +4683,42 @@ Open:
 - Still covered by hand only: the incremental-sync client (the review's (c)), a lost
   `workspace/didChangeConfiguration`, and NIT-2's server exit at the sixth death (tD.py).
 
+## Phase A: C2, the watchdog (2026-12-21; SELF_HOSTING_PLAN §107)
+
+Branch `lspC2` from int8 3d478fe9; the post-h2 plan's C2 (design §2.2, decision 6 (b)).
+- **Done:** super.kl stops a worker that makes no progress for a step's budget (SIGKILL by PID):
+  `KLK_LSP_WATCHDOG`, else `initializationOptions.watchdogSeconds` (VS Code `kl.watchdogSeconds`),
+  else max(60 s, 10 x the document's last good analysis), off on a KlaussCPU host. A stopped
+  analysis is failed at that text and target ("klc's checker took more than N s on this file and
+  was stopped") with no new attempt until the text changes (the restore's `slow` list); a stopped
+  request is answered -32803 ("klc lsp stopped `METHOD` after N s"). New faults `hang:N`,
+  `hang:METHOD[:N]`; new fixture `hang` (fault and batch) and the SIGSTOP fixture (`fault watchdog
+  sigstop`); every harness server runs with `KLK_LSP_WATCHDOG=0` (lspgold `--watchdog`).
+
+Open:
+- **N12 is not done:** the board test is build.kl `host()`, which calls every non-x86_64 machine
+  klausscpu-linux, so an AArch64 Linux or a Mac gets the watchdog off by default (the safe side).
+  N12's exact host detection fixes both.
+- A stopped probe (completion, signature help, rename's analyses) is failed as a dead probe is, with
+  klc's "checker failed" text, and has no `slow` entry: a request whose probe hangs costs one stop
+  each time it is asked.
+- A stopped notification takes C1's path: given again once, then dropped, its message saying
+  "after an internal error".
+- A stop in a restore's replay, in a publish's own work or between messages counts toward the hard
+  limit (5 in a minute), as a death there does; a worker that hangs at every start ends the server
+  after five budgets.
+- The adaptive budget's base is the document's last good analysis, kept per URI for the session; a
+  document never analysed gets the 60 s floor. A real tenfold slowdown (a huge paste) is stopped, as
+  the design accepts; the next different text tries again.
+- The `slow` entry is keyed by text and target, not by a module's program or context: a module whose
+  analysis was stopped under one program stays failed under another until its text changes.
+- The restore-path stop (`R`) is checked by hand only (~/.cache/kl-lspC2-tmp/rpath.py: a SIGSTOP of
+  the new worker during its restore's analysis); no fault spec reaches it. So are the policy cases
+  (policy.py: the client option, the variable over it, the 60 s floor, 10 x a 16 s analysis = 162 s,
+  `KLC_HOST=klausscpu-linux` and `watchdogSeconds: 0` off).
+- `stress close after 67108864 bytes` was UNSTABLE again in C2's all-families `--twice` (5.86 MB
+  read, then 12.9 MB, as in C1's fix-up): the same race, untouched by C2; watch for it in the gates.
+
 ## 2. Open: the language
 
 - **klc's borrowing iterators' private field is readable** (found by
