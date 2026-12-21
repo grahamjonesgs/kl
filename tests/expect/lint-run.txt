@@ -4597,6 +4597,11 @@ status 0
 
 == lint tests/run/parts_shapes/main.kl
 status 0
+err| tests/run/parts_shapes/main.kl:3:13: warning: `Named` is brought in from `shapes` but never used
+err| 3 | use shapes.{Named, total};
+err|   |             ^^^^^
+err|   = help: remove it from the list
+err|   = note: lint `unused_import` (unused)
 
 == lint tests/run/pointers.kl
 status 0

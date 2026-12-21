@@ -2504,7 +2504,8 @@ run as stored
 unchanged
 
 == lintrun tests/run/parts_shapes/main.kl
-unchanged
+klc lint: tests/run/parts_shapes/main.kl: fixed 1 (unused_import 1)
+run as stored
 
 == lintrun tests/run/pointers.kl
 unchanged
