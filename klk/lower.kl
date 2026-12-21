@@ -56,20 +56,29 @@ use debuginfo;
 
 // ---- constants ------------------------------------------------------------------
 
-/// A library's start-up (`klc build --lib`): `kl.lib.init` runs before C's
-/// `main`.
+/// A library's start-up (`klc build --lib`, milestone Q2): `kl.lib.init` runs
+/// before the C program's `main` (LLVM's `@llvm.global_ctors`, an ELF
+/// `.init_array` entry, which glibc and musl run) and does what Kl's `main`
+/// does first, `kl_rt_init`: the checked build's stack bounds, the leak report
+/// at exit, the mock's registers.
 let LIB_INIT: str = "define internal void @kl.lib.init() #0 {\nentry:\n  call void @kl_rt_init()\n  ret void\n}\n\n@llvm.global_ctors = appending global [1 x { i32, ptr, ptr }] [{ i32, ptr, ptr } { i32 65535, ptr @kl.lib.init, ptr null }]\n\n";
 
 /// `[dyn]T` and String: `{ data, len, cap }`.
 let DYN_TY: str = "{ ptr, i64, i64 }";
 
-/// The C runtime's declarations.
+/// The C runtime's declarations (runtime/klrt.c). A panic location is a
+/// pointer to a `{ file ptr, file len, line, col }` constant (`loc`).
 let RUNTIME_DECLS: str = "\ndeclare void @kl_print_str(ptr, i64) #0\ndeclare void @kl_print_i64(i64) #0\ndeclare void @kl_print_u64(i64) #0\ndeclare void @kl_print_bool(i64) #0\ndeclare void @kl_panic(ptr, i64, ptr) #1\ndeclare void @kl_panic_bounds(i64, i64, i64, ptr) #1\ndeclare void @kl_panic_slice(i64, i64, i64, i64, ptr) #1\ndeclare void @kl_panic_null(ptr) #1\ndeclare void @kl_panic_call_null(ptr) #1\ndeclare void @kl_panic_tag(i64, i64, ptr, i64, ptr) #1\ndeclare void @kl_rt_init() #0\ndeclare void @kl_rt_exit(i64) #1\ndeclare i64 @kl_mmio_read(i64, ptr, i64, ptr) #0\ndeclare void @kl_mmio_write(i64, i64, ptr, i64, ptr) #0\ndeclare i64 @kl_mmio_wait(i64, i64, i64, i64, i64, i64, ptr, ptr, i64, ptr) #0\ndeclare ptr @kl_alloc(i64, i64, ptr) #0\ndeclare void @kl_free(ptr) #0\ndeclare void @kl_dyn_reserve(ptr, i64, i64, ptr) #0\ndeclare void @kl_string_append_parts(ptr, ptr, i64, ptr) #0\ndeclare i64 @kl_irq_disable() #0\ndeclare void @kl_irq_restore(i64) #0\ndeclare void @kl_irq_wait(i64) #0\ndeclare void @kl_every_start(i64, ptr) #0\ndeclare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1)\ndeclare i32 @memcmp(ptr, ptr, i64)\n";
 
 /// The checked build's runtime (runtime/klrt.c, KL_CHECKED).
 let CHECKED_DECLS: str = "declare void @kl_check_slow(ptr, i64, ptr, ptr) #0\ndeclare void @kl_free_at(ptr, ptr) #0\ndeclare ptr @llvm.stacksave.p0()\n@kl_heap_lo = external global i64\n@kl_heap_hi = external global i64\n@kl_stack_lo = external global i64\n@kl_check_cache = external global [4096 x { i64, i64 }]\n";
 
 /// `@kl.rt.check(addr, size, sp, loc)`: the fast path of a checked access.
+/// Only an address on the heap (between the lowest and highest heap
+/// addresses ever allocated) or in a dead stack frame (between the lowest the
+/// stack can reach and the caller's stack pointer) needs the runtime, and on
+/// the heap not when the runtime's cache of live blocks (by 64-byte granule)
+/// has the block.
 let CHECK_FN: str = "define internal void @kl.rt.check(ptr %a, i64 %n, ptr %sp, ptr %loc) #0 {\nentry:\n  %ai = ptrtoint ptr %a to i64\n  %lo = load i64, ptr @kl_heap_lo\n  %hi = load i64, ptr @kl_heap_hi\n  %off = sub i64 %ai, %lo\n  %span = sub i64 %hi, %lo\n  %heap = icmp ult i64 %off, %span\n  br i1 %heap, label %cache, label %stack\ncache:\n  %gran = lshr i64 %ai, 6\n  %slot = and i64 %gran, 4095\n  %cs = getelementptr inbounds [4096 x { i64, i64 }], ptr @kl_check_cache, i64 0, i64 %slot, i32 0\n  %start = load i64, ptr %cs\n  %ce = getelementptr inbounds [4096 x { i64, i64 }], ptr @kl_check_cache, i64 0, i64 %slot, i32 1\n  %end = load i64, ptr %ce\n  %from = icmp uge i64 %ai, %start\n  %before = icmp ult i64 %ai, %end\n  %room = sub i64 %end, %ai\n  %fits = icmp ule i64 %n, %room\n  %in = and i1 %from, %before\n  %hit = and i1 %in, %fits\n  br i1 %hit, label %ok, label %slow\nstack:\n  %slo = load i64, ptr @kl_stack_lo\n  %spi = ptrtoint ptr %sp to i64\n  %above = icmp uge i64 %ai, %slo\n  %below = icmp ult i64 %ai, %spi\n  %dead = and i1 %above, %below\n  br i1 %dead, label %slow, label %ok\nslow:\n  call void @kl_check_slow(ptr %a, i64 %n, ptr %sp, ptr %loc)\n  br label %ok\nok:\n  ret void\n}\n\n";
 
 /// No types (an empty list of parameters).
@@ -300,9 +309,19 @@ fn replace_name(s: str, from: str, to: str) -> String {
 
 // ---- how structs and tagged unions are written (`Ll`) -----------------
 
-/// Per struct, None for a natural one, else each
-/// field's LLVM element index (an explicit one); per enum, an explicit
-/// tagged union; per struct, LLVM's alignment of its type.
+/// How the IR writes each struct and tagged union (milestone H). Most are
+/// LLVM's natural layout of their fields, which is Kl's (`record_layout`). A
+/// `packed(1)` struct is a packed LLVM struct `<{ ... }>`. LLVM has no aligned
+/// struct type, so a struct whose layout differs from LLVM's natural one (an
+/// `#[repr(align(N))]` struct, a `packed(N)` one with N > 1, a union or one
+/// with C bitfields, or one holding such a type: `struct_explicit`) is
+/// "explicit": a packed LLVM struct with every padding byte written as
+/// `[k x i8]`, and its fields at Kl's offsets; a tagged union holding one, or
+/// whose payload is aligned past 8, is too, as
+/// `<{ tag, [pad x i8], [payload x i8], [tail x i8] }>`. Per struct: whether
+/// it is explicit and, if so, each field's LLVM element index (`maps`); per
+/// enum, whether it is an explicit tagged union; per struct, LLVM's alignment
+/// of its type.
 struct Ll {
     explicit: [dyn]bool,
     maps: [dyn][dyn]i64,
@@ -594,7 +613,10 @@ let HK_CMP: i64 = 3;
 let HK_CMP_TOTAL: i64 = 4;
 let HK_DROP: i64 = 5;
 
-/// What runs at a scope's exits.
+/// What runs at a scope's exits (milestone A, plan §27.8): a deferred
+/// statement, or an automatic drop of the value at `addr` (a local's slot, a
+/// temporary's memory) by its plan for the exit taken, or a matched
+/// temporary's remainder.
 enum LItem {
     /// A deferred statement (a `Hir.stmts` id).
     Defer(i64),
@@ -765,8 +787,6 @@ fn fl_new(fid: i64) -> Fl {
     }
 }
 
-/// The lowerer: the module and the function being lowered in one owner. It owns
-/// the program (types.kl's queries memoize, so they take `var self`).
 /// The methods off the recursion's paths that LLVM would inline into a
 /// method on them (each is called once), making its frame, which every
 /// level of the recursion holds, their size too: called through these
@@ -833,6 +853,9 @@ struct MState {
     saved_local: Option<i64>,
 }
 
+/// The lowerer: the module's state (what all its functions share) and the
+/// function being lowered (`f`) in one owner. It owns the program (types.kl's
+/// queries memoize, so they take `var self`).
 struct Lw {
     o: Outlined,
     p: Program,
@@ -2644,8 +2667,8 @@ impl Lw {
         name
     }
 
-    /// `, align 1` for an address that may be
-    /// misaligned (a packed struct's field), else nothing.
+    /// `, align 1` for a load or store at an address that may be misaligned
+    /// (`f.under`: a packed struct's field, milestone H), else nothing.
     fn align_of_addr(self, addr: str) -> str<'static> {
         if self.f.under.contains(addr) { ", align 1" } else { "" }
     }
@@ -7551,8 +7574,8 @@ impl Lw {
         }
     }
 
-    /// The `errno` field's index of `os.Error`
-    /// (-1: not that).
+    /// The `errno` field's index if `t` is the library's `os.Error` (-1: not
+    /// that): an `os.Error` prints as its message.
     fn os_error(self, t: i64) -> i64 {
         let Type.Struct(id) = self.p.tys.ty(t) else { return -1 };
         if !self.p.os || self.p.tys.structs[id].name != "os.Error" {
@@ -7592,7 +7615,8 @@ impl Lw {
         }
     }
 
-    /// The name `@kl.print.N` of `kind` (`PK_*`) and `t`.
+    /// The name `@kl.print.N` of the printing function of `kind` (`PK_*`) and
+    /// `t`, its body made later (`print_todo`).
     fn print_fn(var self, kind: i64, t: i64) -> String {
         self.need_put();
         var key: String = [];
@@ -7607,8 +7631,13 @@ impl Lw {
         name
     }
 
-    /// The print helper's key, as text: a view's `const` is `mut` (one
-    /// helper prints both), through views, slices, arrays and `[dyn]`.
+    /// The print helper's key, as text: a type as the printing helpers tell
+    /// types apart. `const` makes no difference (`*const T` prints as `*T`
+    /// does: one helper prints both), but a raw pointer or slice prints its
+    /// address where a view or box prints what it points to, so `Raw` stays
+    /// apart; through views, slices, arrays and `[dyn]`, and any other type by
+    /// its id (a function value prints its type, so a function type is kept
+    /// exactly as written).
     fn print_key_to(self, o: *String, t: i64) {
         match self.p.tys.ty(t) {
             Type.Ptr(x, v) => {
@@ -8968,7 +8997,8 @@ fn mask(w: i64) -> u64 {
     if w >= 64 { 0xffffffffffffffff } else { (1 << w as u64) - 1 }
 }
 
-/// Where a bitfield lives: its byte, shift and width.
+/// What reading or writing a bitfield needs (`bit_access`): where it lives
+/// (its byte, shift and width) and how it is loaded.
 struct BitAccess {
     byte: i64,
     shift: i64,
@@ -9127,7 +9157,8 @@ impl Lw {
         append(&self.f.body, "call void @llvm.memset.p0.i64(ptr ", addr, ", i8 0, i64 ", size, ", i1 false)\n");
     }
 
-    /// `e`'s bytes at `out[at..]`.
+    /// The bytes of a constant (a folded global value) of a type a union may
+    /// hold, plain data, little-endian: `id`'s bytes at `out[at..]`.
     fn const_bytes(var self, id: i64, out: *[dyn]u8, at: i64) {
         let e = self.x(id);
         match e.kind {
@@ -9673,9 +9704,10 @@ impl Lw {
         self.add_helper(name, out);
     }
 
-    /// A derived order on `t`, a struct's
-    /// fields in order (the first pair not equal deciding), a tagged
-    /// enum's variants by discriminant, then the payload's values.
+    /// Generates the comparison function `name` of a derived order on `t`
+    /// (plan §25.4): a struct's fields in order, the first pair that isn't
+    /// equal deciding (unordered included); a tagged enum's variants by
+    /// discriminant, then the payload's values.
     fn cmp_helper(var self, t: i64, total: bool, name: str) {
         var g = Gen.new();
         var out: String = [];
@@ -9812,7 +9844,8 @@ impl Lw {
         t
     }
 
-    /// A bitfield's value at `base`.
+    /// The IR reading a bitfield of the struct at `base`: its value as the
+    /// field's type.
     fn gen_bit_read(var self, g: *Gen, a: *const BitAccess, base: str) -> String {
         var p = format(base);
         if a.byte != 0 {
@@ -9872,8 +9905,9 @@ impl Lw {
 
 // ---- copying and dropping helpers ----
 
-/// A step: a struct's field (`b` -1) or variant `a`'s value
-/// `b`.
+/// One step on the way from a list's node to the box of the next node
+/// (milestone A, AD37; `self_part`): a struct's field `b` (`a` -1), or
+/// variant `a`'s value `b`.
 struct Step {
     a: i64,
     b: i64,
@@ -9895,6 +9929,9 @@ impl Lw {
 
     /// `clone_helper`: the copying function `name` of `t`, which makes a
     /// bitwise copy at `%p` a deep one.
+    /// Generates the copying function `name` for type `t` (`clone_fn`):
+    /// `void (ptr p, ptr loc)`, which makes the copy from the bitwise one at
+    /// `%p`, in place.
     fn clone_helper(var self, t: i64, name: str) {
         var g = Gen.new();
         var out: String = [];
@@ -10067,6 +10104,12 @@ impl Lw {
     /// `drop` first, unless its bytes are all zero; then each part, depth
     /// first, in declaration order; a String's, `[dyn]`'s or box's memory
     /// freed.
+    /// Generates the drop function `name` of type `t` (`void (ptr p, ptr
+    /// loc)`): its `Drop`'s `drop` first, unless its bytes are all zero (the
+    /// state `take` and `alloc` leave); then each part, depth first, in
+    /// declaration order; a String's, `[dyn]`'s or box's memory freed
+    /// (nothing through a view or a raw pointer). A list (AD37) is dropped in
+    /// a loop (`list_drop_helper`).
     fn drop_helper(var self, t: i64, name: str) {
         let user = self.user_fn(types.DROP, "drop", t);
         // A list (milestone A, AD37): dropped in a loop.
@@ -10192,7 +10235,9 @@ impl Lw {
         self.gen_free(g, data[..]);
     }
 
-    /// A `box dyn Tr` through its vtable's drop.
+    /// The drop of a `box dyn Tr` at `%p` (plan §36.6.6): nothing when its
+    /// vtable word is null; else the drop slot on the data when it isn't
+    /// null, then the block freed.
     fn dyn_drop(var self, g: *Gen) {
         let vp = g.v();
         append(&g.body, "getelementptr inbounds { ptr, ptr }, ptr %p, i32 0, i32 1\n");
@@ -10550,7 +10595,12 @@ impl Lw {
     // ---- all-zero tests -------------------------------------------------
 
     /// An i1: are the values of type `t` at `p` all zero bytes, padding
-    /// aside?
+    /// aside (milestone W's zero test before a `Drop`)? A struct field by
+    /// field (a packed one's fields as they may lie, misaligned: `under`; a
+    /// bitfield by its value), a tagged enum's tag and the values of the
+    /// variant whose discriminant is 0, an array of structs or enums element
+    /// by element (their padding aside too); a union and anything else byte
+    /// by byte.
     fn gen_zero(var self, g: *Gen, t: i64, p: str, under: bool) -> String {
         let al = if under { ", align 1" } else { "" };
         match self.p.tys.ty(t) {
@@ -10735,7 +10785,7 @@ fn innermost(tys: *Tys, t: i64) -> i64 {
 
 // ---- printing helpers ---------------------------------------
 
-/// A struct's or enum's name without its module.
+/// The name users see of a struct or enum: without its module.
 fn short_name(name: str) -> str {
     var i = name.len - 1;
     while i >= 0 {
@@ -11260,7 +11310,7 @@ let CK_DIRECT: i64 = 2;
 let CK_INDIRECT: i64 = 3;
 let CK_SRET: i64 = 4;
 
-/// A C function's signature, classified.
+/// A C function's signature as the target passes it.
 struct CSig {
     params: [dyn]CPass,
     ret: CPass,
@@ -11282,7 +11332,8 @@ fn cpass(kind: i64) -> CPass {
     CPass { kind: kind, ll: [], attr: [], parts: [], align: 0 }
 }
 
-/// The part's type, or a literal struct of the two.
+/// The LLVM type of a struct passed in registers: the part's type, or a
+/// literal struct of the two.
 fn direct_ty(parts: []const CPart) -> String {
     if parts.len == 1 {
         return parts[0].ll.clone();
@@ -11335,7 +11386,7 @@ impl Lw {
         }
     }
 
-    /// A scalar's extension attribute.
+    /// The extension attribute of a scalar of type `t` on the target.
     fn c_ext(self, t: i64) -> String {
         var bits = 0;
         var signed = false;
@@ -11360,7 +11411,10 @@ impl Lw {
         format("zeroext")
     }
 
-    /// The extension attribute of a variadic argument.
+    /// The extension attribute of a value passed through a C function's `...`
+    /// (milestone Q2), whose type the checker has promoted (an `i32` at least,
+    /// an f64 or a pointer), as clang's: x86_64 extends nothing of 32 bits or
+    /// more; KlaussCPU sign-extends an `i32` and a `u32` alike.
     fn c_vararg_ext(self, t: i64) -> str<'static> {
         match self.p.tys.ty(t) {
             Type.Int(i) => if i.bits() == 32 && !self.x86() {
@@ -11371,8 +11425,9 @@ impl Lw {
         ""
     }
 
-    /// A struct of `size` bytes (at most 16) in
-    /// registers.
+    /// The parts of an aggregate of `size` bytes (at most 16) in registers;
+    /// `sse0` and `sse1` say which of its eightbytes are one f64 each (x86_64's
+    /// class SSE, a `double`).
     fn direct_parts(self, size: i64, sse0: bool, sse1: bool) -> [dyn]CPart {
         var v: [dyn]CPart = [];
         if self.x86() {
@@ -11392,7 +11447,9 @@ impl Lw {
         v
     }
 
-    /// The scalars of a value of type `t` at `offset`.
+    /// The scalars a value of type `t` at `offset` is made of, at their
+    /// offsets, and whether each is an f64 (the fields of structs, the
+    /// elements of arrays).
     fn leaves(var self, t: i64, offset: i64, out: *[dyn]Leaf) {
         match self.p.tys.ty(t) {
             Type.Struct(id) => {
@@ -11516,7 +11573,8 @@ impl Lw {
         CSig { params: out, ret: ret }
     }
 
-    /// The parts of C function `fid`'s declaration.
+    /// The result and the parameters (types and attributes) of C function
+    /// `fid`'s declaration or definition, as clang writes them.
     fn c_decl_parts(var self, fid: i64, sig: *const CSig) -> CDecl {
         var params: [dyn]String = [];
         var ret: String = [];
@@ -11565,8 +11623,9 @@ impl Lw {
         append(funcs, "declare ", d.ret, " @", sym, "(", comma_join(d.params[..]), ") #0\n\n");
     }
 
-    /// The C function that an `export fn` is
-    /// to C, calling the Kl function.
+    /// The C function that an `export fn` is to C: `@NAME`, with C's calling
+    /// convention, calling the Kl function (`@kl.NAME`, which Kl code calls
+    /// directly).
     fn export_wrapper(var self, fid: i64) -> String {
         let sig = self.c_sig(fid);
         let dp = self.c_decl_parts(fid, &sig);
@@ -11664,8 +11723,9 @@ impl Lw {
         out
     }
 
-    /// A call of C function `fid` (`extern fn`) with
-    /// C's calling convention.
+    /// A call of C function `fid` (`extern fn`) with C's calling convention
+    /// (`c_sig`): the arguments are evaluated in order, as for a Kl call, then
+    /// each is passed as the target's C compiler would.
     fn c_call(var self, fid: i64, args: List, ret: i64) -> Val {
         let sig = self.c_sig(fid);
         let dp = self.c_decl_parts(fid, &sig);
@@ -11776,8 +11836,9 @@ impl Lw {
     }
 }
 
-/// Eightbyte `k`: is every scalar in it an
-/// f64 (and is there one)?
+/// x86_64's class SSE for eightbyte `k` of a struct of at most 16 bytes: is
+/// every scalar in it an f64 (and is there one)? Then it is exactly one,
+/// 8-aligned.
 fn sse_class(ls: []const Leaf, k: i64) -> bool {
     var any = false;
     for i in 0..ls.len {
@@ -11791,8 +11852,8 @@ fn sse_class(ls: []const Leaf, k: i64) -> bool {
     any
 }
 
-/// A struct's parts from memory at `tmp` into one
-/// value.
+/// A struct's parts (`direct_ty`) from memory at `tmp` (at least 16 bytes,
+/// 8-aligned) into one value.
 fn gen_load_direct(g: *Gen, parts: []const CPart, tmp: str) -> String {
     if parts.len == 1 {
         let r = g.v();

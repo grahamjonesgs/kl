@@ -38,7 +38,9 @@ use device.{RegDef};
 
 // ---- drop plans -----------------------------------------------------------------
 
-/// The tags of a drop `Plan` and of the cells of its lists.
+/// The tags of a drop plan (how an automatic drop drops a value at one point,
+/// milestone A, plan §27.4: what is still held there) and of the cells of its
+/// lists.
 pub enum PlanTag {
     None,
     Whole,
@@ -830,7 +832,7 @@ impl Hir {
         }
     }
 
-    /// The locals a pattern binds, in order.
+    /// The locals a pattern binds, at any depth, in order.
     pub fn binds(self, p: i64) -> [dyn]i64 {
         var out: [dyn]i64 = [];
         self.each_bind(p, &out);
@@ -1482,7 +1484,8 @@ pub struct TOutlive {
 
 /// A label: an index into `FnRegions.names`; 0 is `'static`.
 pub let STATIC: i64 = 0;
-/// A path's variant step.
+/// A variant's step in a part's path, apart from a field's index: `VARIANT |
+/// v`, then the value's index `k` (`[VARIANT | v, k]`).
 pub let VARIANT: i64 = 2147483648;
 
 /// `Split`: a parameter of a two-lifetime type, by value or behind a view.
@@ -1702,8 +1705,10 @@ pub fn copy_leaves(xs: []const Leaf) -> [dyn]Leaf {
     out
 }
 
-/// An edge of the expansive-cycle test's graph of type parameters
-/// (the part `may_grow_of` reads).
+/// An edge of the expansive-cycle test's graph of type parameters (milestone
+/// U, D11): a type argument holding parameter `from` given to parameter `to`,
+/// growing unless the argument is `from` itself (the part `may_grow_of`
+/// reads).
 pub struct GrowEdge {
     from: i64,
     to: i64,
@@ -2522,6 +2527,7 @@ pub struct Pair2 {
 
 /// `shown` for a message, milestone I's libraries
 /// as they are written (`iter.Peekable.peek` for `$iter.Peekable::peek`).
+/// Symbols and debug names keep `shown`'s.
 pub fn shown_msg(key: str) -> String {
     var s = shown(key);
     for pre in ["$iter.", "$ops.", "$num.", "$slice."] {

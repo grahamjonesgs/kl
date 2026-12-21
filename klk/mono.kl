@@ -64,7 +64,11 @@ let INSTANCE_COST: i64 = 8;
 
 // ---- the persistent map of the recursion budget (`PNode`, `PMap`) -------------------
 
-/// A node of a 16-way trie: kids are node ids, -1 for none.
+/// A node of the recursion budget's persistent map, from a small key (below
+/// 2^16; a larger one shares a slot with another, which only counts more) to
+/// a count: a 16-way trie, copied along one path on insert (`pinsert`), so
+/// a child's map shares its parent's (the per-function counts, O(1) per
+/// instance). Kids are node ids, -1 for none.
 pub struct PNode {
     kids: [16]i64,
     val: i64,
@@ -369,6 +373,9 @@ impl Mono {
 
     // ---- the chain of instances (`chain`, `chain_from`) ----
 
+    /// Notes on `d0` naming the chain of calls that made instance `id0`
+    /// ("`f` is made here, in `g`"), as Rust's post-monomorphization errors:
+    /// up to a top-level variable's value, at most nine notes.
     fn chain(var self, id0: i64, d0: Diag) -> Diag {
         var id = id0;
         var d = d0;
@@ -403,8 +410,9 @@ impl Mono {
         d
     }
 
-    /// Is `span` in one of the embedded library's
-    /// files?
+    /// Is `span` in one of the embedded library's files? Its module's flag
+    /// (`texts_lib`), not its text: a library loaded with regions blanked is
+    /// the library too (KF8b).
     fn in_library(self, span: Span) -> bool {
         var k = self.p.texts.len - 1;
         while k >= 0 {
@@ -714,7 +722,10 @@ impl Mono {
         self.ex(kind, old.ty, old.span)
     }
 
-    /// Substitutes the type arguments into the copy `e` (its children done).
+    /// Substitutes the type arguments `map` into the copy `e` (its children
+    /// done; a type made over 1 TiB is an error), and chooses again the nodes
+    /// a generic body left to the instance (`normalize`, plan §23.6): `==`
+    /// and `<` of scalars, `size_of(T)` and its kin.
     fn subst_expr(var self, e: i64, map: []const Sub) {
         let t0 = self.p.hir.exprs[e].ty;
         let generic = self.p.tys.has_param(t0);
@@ -787,8 +798,8 @@ impl Mono {
         self.normalize(e);
     }
 
-    /// The block an expression holds directly (`blocks_of`), else
-    /// -1.
+    /// The block an expression holds directly (a `RegWait`'s `within`
+    /// block too), else -1.
     fn blocks_of(self, e: i64) -> i64 {
         match self.p.hir.exprs[e].kind {
             ExprKind.If(_, t, _) => t,
@@ -828,8 +839,11 @@ impl Mono {
     }
 
     /// The nodes a generic body chooses for its instances (plan §23.6),
-    /// chosen again for `e` after its types were substituted: an `Equal`
-    /// of scalars becomes a `Binary`, and so on.
+    /// chosen again for `e` after its types were substituted: an `Equal` of
+    /// scalars without the program's `PartialEq` becomes a `Binary` (`Eq` or
+    /// `Ne`), an `Order` of integers, f64, bools or a C-like enum with a
+    /// derived order a `Binary`, a `LayoutOf` the integer, checked against
+    /// its type's range (D25).
     fn normalize(var self, e: i64) {
         let span = self.p.hir.exprs[e].span;
         match self.p.hir.exprs[e].kind {
@@ -919,6 +933,10 @@ impl Mono {
         o
     }
 
+    /// An instance's name: the template's key (`f`, `m.f`, `T::f`, `m.T::f`:
+    /// no `<`, so splitting it is safe) with the `impl`'s `k` arguments after
+    /// the type and the function's own after its name: `max<i64>`,
+    /// `Stack<i64>.push`, `util.max<geo.Point>`, `Pair<i64,str>.map_a<String>`.
     fn inst_name(var self, key: str, k: i64, targs: []const i64, form: Form) -> String {
         let i = diag.find_from(key, "::", 0);
         if i >= 0 {
@@ -930,6 +948,10 @@ impl Mono {
         format(key, a)
     }
 
+    /// An instance's symbol (quoted; D16): `"kl::max<i64>"`,
+    /// `"kl.util::max<geo.Point>"`, `"kl::Stack<i64>.push"`,
+    /// `"kl.coll::Stack<i64>.push"` (`form`: `Form.Symbol`, or `Form.Linkage`
+    /// for `unique_symbols`).
     fn instance_symbol(var self, key: str, k: i64, targs: []const i64, form: Form) -> String {
         let i = diag.find_from(key, "::", 0);
         let head = if i >= 0 { key[0..i] } else { key };
@@ -942,6 +964,12 @@ impl Mono {
         format("\"kl::", name, "\"")
     }
 
+    /// The names of closure body `g` (milestone J, plan §30.7) for its type
+    /// arguments `targs`: the enclosing function's (its instance's, with the
+    /// closure's arguments for the parameters it uses and the others' names)
+    /// followed by `.{closure#N}`: the symbol `"kl.main.{closure#0}"`,
+    /// `"kl::largest<i64>.{closure#1}"`, and the debug name
+    /// `main.{closure#0}`. None for any other function.
     fn closure_names(var self, g: i64, targs: []const i64) -> Option<Names2> {
         var sid = -1;
         var c = -1;
@@ -1021,10 +1049,20 @@ impl Mono {
         Some(Names2 { sym: format("\"", sym, suffix, "\""), shown: format(shown, suffix) })
     }
 
+    /// The names of a trait `impl`'s method (`g` its template) or of a
+    /// provided body's instance (`g` the trait's declaration) for `targs`
+    /// (milestone W, plan §25.11, WD17): its symbol,
+    /// `"kl::Shape<Square>.area"` (the trait's module in front: one
+    /// implementation per (trait, type) makes it unique), and its debug name,
+    /// `Shape<Square>.area`. None for any other function.
     fn trait_fn_names(var self, g: i64, targs: []const i64) -> Option<Names2> {
         self.trait_fn_names_in(g, targs, Form.Symbol)
     }
 
+    /// `trait_fn_names` with the types written in `form`: in `Form.Linkage`
+    /// the symbol keeps the library's internal modules
+    /// (`"kl.$prelude::Iterator<..>"`, `$iter.Take<..>`), for one that would
+    /// collide (`unique_symbols`).
     fn trait_fn_names_in(var self, g: i64, targs: []const i64, form: Form) -> Option<Names2> {
         var t = -1;
         var mi = -1;
@@ -1213,6 +1251,10 @@ impl Mono {
         n
     }
 
+    /// The instance of function `g` for type arguments `targs` (a list), made
+    /// in `at` (a function, or `-1 - k` for global `k`'s value): found, or made
+    /// (and queued) when new; None after an error (reported) or once mono
+    /// stopped. Each reach is recorded in `reach`.
     fn instance(var self, g: i64, targs: i64, at: i64, span: Span) -> Option<i64> {
         let r = self.instance_made(g, targs, at, span);
         // (Every reach, made now or before: the admitted flag's edges,
@@ -1389,7 +1431,9 @@ impl Mono {
         self.p.tys.traits.defs[t].methods[mi].name.clone()
     }
 
-    /// The function (or built-in operation) a method `mi` of trait `t` runs on `targs`.
+    /// The method `mi` of trait `t` for `Self` = `targs[0]`: the function
+    /// (with its type arguments) of its `impl` or the trait's provided body,
+    /// or the built-in operation in its place (plan §25.11).
     fn resolve_method(var self, t: i64, mi: i64, targs: []const i64) -> Res {
         let st = targs[0];
         let decl = self.p.tys.traits.defs[t].methods[mi].func;
@@ -1466,7 +1510,10 @@ impl Mono {
         self.ex(ExprKind.Deref(x), st, span)
     }
 
-    /// A built-in operation of a trait: the receiver first in `args`.
+    /// The built-in operation a call of the prelude's method `name` of trait
+    /// `t` on `Self` = `st` is, with the call's arguments (the receiver, a
+    /// `*const Self`, first): `*a == *b`, `*a < *b`, the comparison, `clone`,
+    /// printing to the formatter.
     fn builtin_op(var self, t: i64, name: str, st: i64, args: []const i64, ty: i64, span: Span) -> i64 {
         let g = self.tag(st);
         let scalar = g == Tg.Int || g == Tg.Bool || g == Tg.Ptr || g == Tg.Fn || g == Tg.F64 || (g == Tg.Enum && self.p.tys.user_impl_of(st, types.PARTIAL_EQ).is_none());
@@ -1511,7 +1558,11 @@ impl Mono {
         panic("klk: no built-in operation for this trait method");
     }
 
-    /// Resolves the trait call `e` (made in function `at`) to its function or operation.
+    /// A call (or function value) `e` of a trait's method in a body being made
+    /// concrete (function `at`): rewritten to the function its `Self`
+    /// resolves to, with its type arguments, or to the built-in operation in
+    /// its place (plan §25.11); a trait object's through its vtable. A `Self`
+    /// still holding a parameter is left alone.
     fn resolve_trait_call(var self, e: i64, at: i64) {
         var g = -1;
         var tl = types.NIL;
@@ -1665,7 +1716,13 @@ impl Mono {
         }
     }
 
-    /// A call through a function value or closure of kind `k`.
+    /// The call of `Self` = `st`'s `Fn` trait of kind `k` (its method's
+    /// receiver `recv`: `*const Self`, `*Self` or `Self`) with the arguments
+    /// `args` (milestone J): a closure's body with the receiver its body takes
+    /// (by value if it takes no view of itself; a `call_once` of one that
+    /// does: the closure lent from a local and dropped after), a function
+    /// value's indirect call, a trait object's through its vtable, or through
+    /// a view `*G` the view itself as `G`'s receiver (JD39).
     fn fn_call(var self, k: FnKind, st: i64, recv: i64, args: [dyn]i64, ty: i64, span: Span, at: i64) -> i64 {
         if self.p.tys.closure_sig(st).is_some() {
             let sid = self.p.tys.nodes[st].a;
@@ -1771,8 +1828,9 @@ impl Mono {
         self.ex(ExprKind.Bool(false), ty, span)
     }
 
-    /// A built-in implementation's method as a
-    /// value.
+    /// A function for a built-in implementation's method used as a value
+    /// (`PartialEq.eq` at `i64`), made once per (method, type arguments) and
+    /// queued (plan §25.11).
     fn builtin_fn(var self, decl: i64, t: i64, name: str, tl: i64) -> i64 {
         let key = IdPair { a: decl, b: tl };
         if let Some(f) = self.builtins.get(&key) {
@@ -1841,7 +1899,11 @@ impl Mono {
         id
     }
 
-    /// Marks the `impl`s that the lowering's helpers call for `e`.
+    /// The program's implementations node `e`'s lowering helper calls
+    /// (milestone W, plan §25.11: `==`, `<`, the comparisons, `clone`, a drop,
+    /// printing): for each part of the operand's type it visits that has one,
+    /// the function (made, if an instance), recorded in `Program.impl_fns`
+    /// for the lowering (`need`).
     fn helper_impls(var self, e: i64, at: i64) {
         if self.p.tys.traits.impls.len == 0 {
             return;
@@ -1905,7 +1967,10 @@ impl Mono {
         self.need(types.DROP, ["drop"][..], ty, span, at);
     }
 
-    /// Marks `methods` of the `impl`s needed for type `ty`, and for the types it holds.
+    /// The functions of trait `t`'s `methods` for each part of `ty` with the
+    /// program's own implementation of `t` (a derived one: its fields'; a
+    /// `Drop`'s parts too), made and recorded in `impl_fns`; a printed trait
+    /// object's `Display` or `Debug` slot.
     fn need(var self, t: i64, methods: []const str, ty: i64, span: Span, at: i64) {
         var todo = vec_of([ty][..]);
         var seen: [dyn]i64 = [];
@@ -2077,8 +2142,14 @@ impl Mono {
         0
     }
 
-    /// The built-in operation of a lang trait (`func`: the function whose body holds the
-    /// call, -1 for none).
+    /// The built-in operation for a call of one of I's traits on a built-in
+    /// type (milestone I, plan §28.5.2, §28.6): the operator itself (a
+    /// `Binary`, a `Unary`, a compound assignment), a conversion's cast, a
+    /// checked conversion's range test, a range's `next`, `next_back` and
+    /// `nth`, a `from_iter` into an `Option` or a `Result`; lowered as the
+    /// same code written for the type would be.
+    /// `func`: the function whose body holds the call (for hidden locals), -1
+    /// for none.
     fn lang_op(var self, t: i64, targs: []const i64, args0: [dyn]i64, ty: i64, span: Span, func: i64) -> i64 {
         var args = args0;
         let st = targs[0];
@@ -2209,7 +2280,10 @@ impl Mono {
         self.st(Stmt.Assign(pl, v, hir.PLAN_NONE))
     }
 
-    /// A range's `next`.
+    /// A range's `next` (plan §28.7.4), `r0` the `*Range<T>` receiver:
+    /// `if r.start < r.end { let v = r.start; r.start = v + 1; Some(v) } else
+    /// { None }`; a `RangeInclusive` (`<=`) left as `1..=0` after its end, as
+    /// its two fields hold no "done".
     fn range_next(var self, r0: i64, st: i64, ty: i64, span: Span, func: i64) -> i64 {
         let ri = self.p.tys.range_of(st).unwrap();
         let t = self.p.tys.int(ri.int);
@@ -2280,7 +2354,11 @@ impl Mono {
         self.field_of(r, st, 0, t, span)
     }
 
-    /// A range's `next_back`.
+    /// A range's `next_back` (milestone E, plan §35.5.3), `r0` the
+    /// `*Range<T>` receiver: `if r.start < r.end { r.end -= 1; Some(r.end) }
+    /// else { None }`; a `RangeInclusive`: `if r.start <= r.end { let v =
+    /// r.end; if r.start == v { r = 1..=0 } else { r.end = v - 1 }; Some(v) }
+    /// else { None }` (`1..=0` for "done", from either end).
     fn range_next_back(var self, r0: i64, st: i64, ty: i64, span: Span, func: i64) -> i64 {
         let ri = self.p.tys.range_of(st).unwrap();
         let t = self.p.tys.int(ri.int);
@@ -2370,7 +2448,11 @@ impl Mono {
         vec_of([self.assign(d0, f1)][..])
     }
 
-    /// A range's `nth`.
+    /// A range's `nth(n)` (O(1)), `r0` the `*Range<T>` receiver: `None` if
+    /// `n < 0`; else, with `w` the width `end - start` in u64 (two's
+    /// complement), value `start + n` if `n < w` (`<=` for `..=`), the range
+    /// then starting after it (`1..=0` after an inclusive range's end), else
+    /// `None` and the range left empty (`start = end`, or `1..=0`).
     fn range_nth(var self, r0: i64, n0: i64, st: i64, ty: i64, span: Span, func: i64) -> i64 {
         let u64t = self.p.tys.int(IntTy.U64);
         let ri = self.p.tys.range_of(st).unwrap();
@@ -2454,7 +2536,9 @@ impl Mono {
         self.ex(ExprKind.Block(outer), ty, span)
     }
 
-    /// An integer conversion that may fail (`try_from`).
+    /// `T.try_from(x)` between integer types (plan §28.6): `Ok(x as T)` when
+    /// `x` is in `T`'s range, else `Err(num.TryFromIntError {})`; always `Ok`
+    /// where every value fits.
     fn try_from_int(var self, x: i64, target: i64, ty: i64, span: Span, func: i64) -> i64 {
         let xt = self.p.hir.exprs[x].ty;
         let s = match self.p.tys.ty(xt) {
@@ -2533,6 +2617,11 @@ impl Mono {
 
     // ---- associated constants (`resolve_assoc_const`) ----
 
+    /// An associated constant in a body being made concrete (milestone I,
+    /// plan §28.8): the value its `impl` gives (or its trait's default), its
+    /// types substituted, the constants it names worked out the same way, at
+    /// most `types.MAX_DEPTH` deep (a constant defined through itself). Left
+    /// while its type arguments hold a parameter.
     fn resolve_assoc_const(var self, e: i64) {
         let (t, tl, k) = match self.p.hir.exprs[e].kind {
             ExprKind.AssocConst(t, tl, k) => (t, tl, k),
@@ -2810,7 +2899,8 @@ impl Mono {
     /// The first part of a constant's value (in
     /// the ownership walk's order) that would panic when worked out: a division by
     /// zero or an index out of bounds, with `fold_const`'s reason and, for
-    /// a division, the divisor's place.
+    /// a division, the divisor's place. (Milestone I: an associated constant
+    /// is inlined, not folded, so its value is checked here.)
     fn const_panic(var self, x: i64) -> Option<Panic> {
         var order: [dyn]i64 = [];
         self.p.hir.pre_expr(x, &order);
@@ -2878,7 +2968,11 @@ impl Mono {
         }
     }
 
-    /// The types and places of function `f`'s automatic drops (`emitted`'s).
+    /// The types function `f`'s automatic drops may drop (milestone A, plan
+    /// §27.8): its parameters', locals' and bindings' with a plan, an
+    /// assignment's place's, a temporary's, a matched temporary's (its
+    /// remainder); each with where, for messages. `instantiate` makes the
+    /// `Drop`s they run.
     pub fn dropped_types(self, f: i64) -> [dyn]Dropped {
         var out: [dyn]Dropped = [];
         let fu = &self.p.funcs[f];
@@ -2971,7 +3065,13 @@ impl Mono {
         }
     }
 
-    /// Makes the instances (`instantiate`), its kept parts.
+    /// Makes the instances of the generic functions the program reaches from
+    /// its roots (every non-generic function, the tests' too, and the
+    /// globals' values), each `(function, type arguments)` once, in the order
+    /// first reached (plan §23.6): a copy of the template with its types
+    /// substituted and the nodes that depend on them chosen again. Calls of
+    /// generic functions become calls of instances. Nothing to do without a
+    /// type parameter.
     fn instantiate(var self) {
         if self.p.tys.params.len == 0 {
             return;
@@ -3359,7 +3459,16 @@ impl Mono {
         }
     }
 
-    /// Every laid-out type is at most 1 TiB (KF1).
+    /// A type over the size limit (`types.max_size()`, 1 TiB) wherever one is
+    /// laid out, not only as a value (KF1): behind a pointer, a slice, a
+    /// `[dyn]`, a function type or an array, in a field, a global, a local,
+    /// a signature or an expression, of the program's own types and of every
+    /// instance. No value of such a type can exist, but every type named is
+    /// laid out: a tagged enum's payload size and debug info's sizes in bits
+    /// went into the IR past LLVM's range, and clang refused the IR. One
+    /// rule, here after the instances, covers every path that prints a size.
+    /// Each such type is reported once, where it is first met: the
+    /// declarations, then the globals, then the functions.
     fn parts_too_large(var self) {
         // (Each struct's layout once, KF9.)
         self.p.tys.memo_enter();
@@ -3841,9 +3950,10 @@ impl Mono {
         }
     }
 
-    /// The backstop (milestone LT2, LD226, LD244): an admitted
-    /// instance of the library's with a plain view type argument for a parameter
-    /// its template doesn't admit (or, writable, fails LT2w's tier) is
+    /// The backstop (milestone LT2, LD226, LD244): an admitted instance with
+    /// a plain view type argument for a parameter its template doesn't admit
+    /// (a template outside the library's audited set: a program's, reached
+    /// through a bound), or a writable one that fails LT2w's tier, is
     /// refused; the first only.
     fn backstop(var self, admitted: *const collections.HashSet<i64>, lt2u: bool) {
         var ids: [dyn]i64 = [];
@@ -4002,7 +4112,11 @@ impl Mono {
     /// The instances `unaccounted` for (the backstop's default, plan §38.37.16): an
     /// instance given a plain view that isn't admitted nor LT2u's must be
     /// taken by an earlier milestone's route, or be made or reached by an
-    /// instance that is (LD244's reach); else refused, the first only.
+    /// instance that is (LD244's reach); else refused, the first only. The
+    /// routes, per parameter given a plain view (`unrouted`): J's call-only
+    /// or result-only verdict or V-a's view verdict on it; the library's
+    /// `$slice` functions given a `str` or an LT-S element (JD36, LT-S's
+    /// rule 8); the library's template in LT2's set with it listed.
     fn unaccounted(var self, admitted: *const collections.HashSet<i64>, own: []const i64) {
         var ok: collections.HashSet<i64> = collections.HashSet.new();
         for x in admitted.as_slice() {
@@ -4287,8 +4401,9 @@ impl Mono {
         }
     }
 
-    /// The automatic `Drop`'s edges: the edges of each
-    /// part of `ty` with the program's own `Drop` or a bare parameter.
+    /// The automatic `Drop`'s edges on a value of type `ty`, at the parts a
+    /// drop visits: a part with the program's own `Drop` (its parts too), and
+    /// a part that is a bare parameter (`drop_edges_of`).
     fn parts_edges(var self, ty: i64, edges: *[dyn]GrowEdge) {
         if !self.p.tys.has_param(ty) {
             return;
@@ -4337,9 +4452,10 @@ impl Mono {
         }
     }
 
-    /// What each generic function's drop plan
-    /// drops, the `Drop`s it runs as `drop(x)` would. None without a
-    /// program's own `Drop`.
+    /// The expansive-cycle test's edges of the automatic drops (milestone A):
+    /// what each generic function's drop plan drops (`dropped_types`), the
+    /// `Drop`s it runs as `drop(x)` would. None without a program's own
+    /// `Drop`.
     fn auto_drop_edges(var self) -> [dyn]GrowEdge {
         var edges: [dyn]GrowEdge = [];
         var own = false;
@@ -4958,8 +5074,9 @@ impl Mono {
         call
     }
 
-    /// The `Option`s, `Result`s and tuples of
-    /// trait objects named again with the traits' table.
+    /// The names of the `Option`s, `Result`s and tuples of trait objects
+    /// (milestone Y), made where the traits' table wasn't at hand (`dyn ?`):
+    /// named again with it.
     fn name_dyn_enums(var self) {
         for id in 0..self.p.tys.enums.len {
             if self.p.tys.enums[id].generic.is_some() && text.find(self.p.tys.enums[id].name[..], "dyn ?").is_some() {
@@ -4982,7 +5099,8 @@ struct Pair2 {
     b: String,
 }
 
-/// The functions a vtable's filled slots name.
+/// The functions a vtable's filled slots name (plan §36.6.3): `reached`
+/// keeps them with the function whose coercion made the vtable.
 fn slot_funcs(vt: *hir.Vtable) -> [dyn]i64 {
     var out: [dyn]i64 = [];
     for s in vt.slots.iter() {

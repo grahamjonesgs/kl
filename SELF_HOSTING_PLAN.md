@@ -16880,3 +16880,82 @@ Left, because the code is a string literal (not a comment) or the meaning is not
   layouts, as plain data": the intended contrast was not clear, so only "as plain data" stays.
 - `types.kl` `order_key`, `implies`, `impl_for` and a few others had only a Rust path as
   their comment; the new one-line descriptions are read from the code and want a second look.
+
+### 105.1 Docs ported from the retired Rust sources
+
+P1a-docs (branch `p1a`, after 28758c4c): P1a's rewrite turned the old "`x.rs`'s `name`" pointers
+into one-liners read from the code. The spot review's pairing script (rustdoc.py) paired each
+changed comment with the doc comments of the Rust names it cited (tag `seed-1`, src/*.rs). Each
+pair was read against the klk function: where the Rust doc still holds it is ported in klk's
+terms (klk modules and functions, Kl types, no Rust paths), where it partly holds what holds is
+ported and the rest corrected, where it no longer applies the comment stays. Every statement was
+checked against the klk code. Comments only, in the four files.
+
+| file | spots | ported or corrected | already ported by the spot review | kept |
+|---|---|---|---|---|
+| types.kl | 61 | 39 | 9 | 13 |
+| mono.kl | 56 | 31 | 4 | 21 |
+| lower.kl | 48 | 30 | 5 | 13 |
+| hir.kl | 14 | 5 | 3 | 6 |
+| total | 179 | 105 | 21 | 53 |
+
+Where the pairing was a section header, the doc went onto the functions the header names: mono.kl
+`inst_name`, `instance_symbol`, `closure_names`, `trait_fn_names`, `trait_fn_names_in`,
+`instance`, `chain`, `resolve_assoc_const`; lower.kl `clone_helper`, `drop_helper`; types.kl
+`type_name`, `size_align`.
+
+Corrected, where the Rust doc no longer holds for klk or the klk comment was wrong:
+- types.kl: the trait predicates (`clonable`, `comparable`, `orderable` and their kin) also take
+  a type's own `impl` and refuse closures, and `orderable` takes bool; `writable_dest` also walks
+  read-only views and instances' arguments; `formable`'s rules are written in klk's terms (view
+  instances, `lts_elem`, function types); `type_name_nt`'s garbled parenthesis; `show` lost
+  `TypeDisplay` (a Rust name).
+- mono.kl: `resolve_method` is not shared with the checker (the Rust doc's "the one function the
+  checker and mono share"); `resolve_trait_call` leaves a `Self` that holds a parameter alone
+  (the Rust doc: templates are never walked); `backstop` refuses any admitted instance whose
+  template doesn't admit the plain view (a program's template, reached through a bound, is the
+  case it is for), not only "the library's" as P1a wrote; `instance_symbol` drops "no other
+  symbol has a `<`" (closures' and trait methods' symbols have one); `blocks_of` no longer cites
+  itself.
+- lower.kl: `Step`'s comment had its fields swapped since before P1a (a struct's field is `a` -1,
+  `b` its index); "The lowerer: ..." sat on `Outlined` and now heads `Lw`; `Ll`'s comment called a
+  `bool` "None for a natural one", and the Rust rule for explicit layouts is extended to klk's
+  (`packed(N)` with N > 1, unions and C bitfields; a tagged union whose payload is aligned past
+  8); `c_vararg_ext` decides itself rather than through `c_ext`.
+
+Left, with the current comment:
+- false pairings: the script matched a name to an unrelated Rust item (`has_struct` to json.rs
+  `get`, `type_name_nt` to ast.rs `names`, `lt2u_checks` to lsp_log.rs `after`, the section
+  headers, the `types` and `wide` module notes);
+- comments already as full as the Rust doc in klk's terms (`rule_v`, `a_type`, `a_code`,
+  `lt2_drop_code`, `admitted_instances`, `lt2u_admitted`, `check_instances`, `pre_block`,
+  `post_block`, `children`, and others);
+- Rust docs about Rust-only structure (`DynState`, `Module`, `Mmio`, the Rust
+  architecture's invariant numbers, check/generic.rs's callers), and claims not checkable in klk:
+  `lib_template` as "the one test for the library" (selfcheck.kl has its own), a type name
+  "never parsed back".
+
+Checks: `refactor_check.py --comments-only --no-gates --base e1a4dc4f`: PASS (every file's tokens
+the same); `klc fmt --check` clean on the four files.
+
+### 105.2 The spot review's corrections (28758c4c)
+
+The spot review of P1a (93a942ff) fixed its errors in 28758c4c, comments only, and answers §105's
+two open notes:
+- the `types.kl` header: the "Stage" lines were garbled (a stray half-line left by the edit). They
+  now say what the contrast was: types.kl is plain data and holds the layouts of types
+  (`size_align`); the lowering's LLVM layouts are lower.kl's (`Ll`).
+- the one-liners that wanted a second look: `order_key`, `implies`, `impl_for`, `dyn_binding`,
+  `dyn_has_trait`, `w2_elem`, `MAX_DEPTH`, `max_size`, `storable_arg` and `implements` got the
+  retired Rust docs they used to point to; `bound_edit` its KF16 tag back; `Lay`'s unbalanced
+  parenthesis closed.
+
+The other corrections: hir.kl `DropPlans.at`, the `Block` maker, `ExitPlan`, `RegAccess` (its
+"klc's order" was the old tuple's order, not declaration order), `raw_regions_of`'s broken start,
+"The program." moved onto `Program` and `shown`'s doc off `shown_msg`; lower.kl the nested-match
+depth (510, the parser's limit, stage-edge/match510.kl, not 6,000), the helper kinds (there is no
+`Lw.helper_names`), `strip`, `cmp_fn`, `drop_fn`, `c_sig`, and the three name-clash notes naming
+the name; mono.kl `reached`, `unique_symbols`, `all_zero_warnings`, `scalar`, `normalize`,
+`copy_block` (klk has no `walk_block_mut`); machine.kl `trampoline`'s why, from the retired
+lower.rs; small fixes in device, build, debuginfo, dynobj, instreg and regions. Checks then:
+`refactor_check --comments-only` PASS, `klc fmt --check` clean.
