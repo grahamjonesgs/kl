@@ -16852,3 +16852,31 @@ under the ceiling.
 
 Pending after the merge: the supervisor's confirmation that KF19's delta board run is empty by
 construction (OPEN_ITEMS, KF19: no program's IR or verdict changed).
+
+## 105. P1a: back-end comments (2026-12-21)
+
+P1, family 1: the comments of the back end rewritten in klk's own terms (branch `p1a`, from
+e1a4dc4f). Comments only: references to the retired Rust sources (`lower.rs`, `mono_traits.rs`,
+`own.rs`, `Type::enum_id`-style paths, `Vec<..>`/`Box<..>` types, "ported from X", "klc's" for
+the Rust compiler) became plain descriptions, or the klk module that does the job now. A
+historical note stays only where it explains a choice (`types.kl` debug text and `Ord` order,
+`lower.kl` `cmp_groups`, `wide.kl` negation, `instreg.kl` `resize`, `hoist.kl` ids, `build.kl`
+driver texts), phrased "inherited from the retired Rust klc".
+
+Lines of comment changed (the new lines): types 101, lower 93, mono 89, hir 29, build 16,
+instcheck 16, expand 11, wide 7, debuginfo 5, cabi 4, device 4, hoist 4, instreg 4, machine 4,
+ovf 4, cheader 3, dynobj 3, regions 2, cdata 1, spill 1: 401 lines in the 20 files. No other
+file is touched.
+
+Checks: `refactor_check.py --comments-only --no-gates --base e1a4dc4f`: PASS (every file's
+tokens the same); `klc fmt --check` clean on the 20 files. No gates run (comment-only).
+
+Left, because the code is a string literal (not a comment) or the meaning is not clear:
+- User-visible text that still says "klc's library", "klc's templates" and "dyn_.rs's gate"
+  (`mono.kl` 3911-3929, 4065, 4633; `instcheck.kl` 295-350, 537, 620; `types.kl` 6996) and
+  "Rust's E0261/E0107/E0496" (`regions.kl` notes): diagnostics, so changing them changes
+  stored answers (a behaviour change, not P1).
+- `types.kl` header "Stage: support ..." lost "the Rust klc's types.rs, less the lowering's
+  layouts, as plain data": the intended contrast was not clear, so only "as plain data" stays.
+- `types.kl` `order_key`, `implies`, `impl_for` and a few others had only a Rust path as
+  their comment; the new one-line descriptions are read from the code and want a second look.

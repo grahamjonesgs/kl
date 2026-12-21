@@ -1,4 +1,4 @@
-//! Memory-mapped devices: their registers, fields and interrupts (ported from device.rs).
+//! Memory-mapped devices: their registers, fields and interrupts.
 //!
 //! Stage: names. `collect` turns the `device` declarations of the Ast into
 //! `Devices` (`DeviceDef`, `RegDef`, `FieldDef`, `IrqDef`): register widths and
@@ -40,7 +40,7 @@ pub struct DeviceDef {
     irqs: [dyn]IrqDef,
 }
 
-/// `FieldEnum`'s `(Type, IntTy, Vec<i128>, String)`.
+/// A field's `as E` enum: its type, tag type, values and name.
 pub struct FieldEnum {
     ty: i64,
     tag: IntTy,
@@ -156,8 +156,8 @@ fn resolve_side(tree: *const Ast, syms: *const Syms, te: i64, diags: *Diags) -> 
     None
 }
 
-/// `device::collect`: the devices and their registers; `enum_type`
-/// resolves a field's `as E` (names.rs's closure).
+/// `collect`: the devices and their registers; `enum_type`
+/// resolves a field's `as E` (given by the caller).
 pub fn collect<F: FnMut(i64, *Diags) -> Option<FieldEnum>>(tree: *const Ast, syms: *const Syms, decls: []const DeviceDecl, enum_type: F, diags: *Diags) -> Devices {
     var enum_type = enum_type;
     var devices: [dyn]DeviceDef = [];

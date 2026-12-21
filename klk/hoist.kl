@@ -2,7 +2,7 @@
 //!
 //! Stage: ownership, hook B to C: `hoist_lends` runs first in drops.kl's and
 //! ownstage.kl's hook-B-to-C sequence, before regions are filled in (instreg.kl)
-//! and the graphs are built. Ported from the Rust klc's hoist.rs.
+//! and the graphs are built.
 //!
 //! An `if`, `match` or block whose value is a view, and whose branches make an
 //! owner and lend it, would drop that owner at the end of its branch, before the
@@ -15,9 +15,9 @@
 //! construct: read in place), `Dropped` (a local the construct declares, or part
 //! of a temporary), `Fresh` (a value made there) or `Nothing` (owns nothing).
 //!
-//! klc rewrites the tree in place (by address); here a node that moves goes to
-//! a new id and its old id holds what replaced it, so the sets keyed by id answer
-//! as klc's keyed by address do.
+//! A node that moves goes to a new id and its old id holds what replaced it,
+//! so the sets keyed by id answer for it as the sets keyed by address did in the
+//! retired Rust klc, which rewrote the tree in place.
 //!
 //! Relies on: hir.kl, types.kl. Used by: drops.kl, graph.kl, ownstage.kl.
 //!

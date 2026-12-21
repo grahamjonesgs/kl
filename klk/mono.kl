@@ -9,7 +9,7 @@
 //! `parts_too_large`, `reached`, the "can't work out a type" check,
 //! `unique_symbols` and `all_zero_warnings`. Before them, `may_grow` is
 //! recomputed with the automatic drops' edges (from the static edges, expand.kl;
-//! `static_may_grow`). Ported from the Rust klc's mono.rs, mono_traits.rs and mono_dyn.rs.
+//! `static_may_grow`).
 //!
 //! Trait objects (`dyn_nodes`, vtables and their slots via dynobj.kl,
 //! `dyn_forward` for a closure call through a `dyn`, `name_dyn_enums`) are
@@ -18,9 +18,9 @@
 //! admitted instances, and the handlers' rules after mono (contexts.kl
 //! `handler_checks`, from `run_handled`).
 //!
-//! klc takes a body out of its function while it walks it; klk's bodies are in
-//! the arenas, so a walk replaces a node by writing its id. An instance's tree
-//! is copied with an explicit stack (an expression's depth is klc's chain limit,
+//! A body stays in its arenas while it is walked (it isn't taken out of its function), so
+//! a walk replaces a node by writing its id. An instance's tree
+//! is copied with an explicit stack (an expression's depth is limited to
 //! 16,384).
 //!
 //! Relies on: hir.kl, types.kl, check.kl, constfold.kl, dynobj, instreg, instcheck, contexts,
@@ -62,7 +62,7 @@ let MAX_RECURSION_DEPTH: i64 = 128;
 let MAX_RECURSIVE_COST: i64 = 400000;
 let INSTANCE_COST: i64 = 8;
 
-// ---- the persistent map of the recursion budget (mono.rs `PMap`) -------------------
+// ---- the persistent map of the recursion budget (`PNode`, `PMap`) -------------------
 
 /// A node of a 16-way trie: kids are node ids, -1 for none.
 pub struct PNode {
@@ -77,7 +77,7 @@ pub struct MadeBy {
     span: Span,
 }
 
-/// An instance made or reached (milestone LT2, mono.rs `reach`): by
+/// An instance made or reached (milestone LT2): by
 /// function `by` (-1: a top-level variable's value), whether by an
 /// admitted call.
 pub struct Reach {
@@ -87,7 +87,7 @@ pub struct Reach {
 }
 
 /// `instantiate`'s state.
-/// `klc --self-check` (SH6i; selfcheck.kl `mono_recheck`): mono.rs's debug recheck of the instances
+/// `klc --self-check` (SH6i; selfcheck.kl `mono_recheck`): the debug recheck of the instances
 /// made from `first` (LT2u's admitted ones given) and `recheck_drops`. None but in klc-tools.
 pub var SC_MONO: Option<fn(*Mono, i64, []const i64)> = None;
 
@@ -115,7 +115,7 @@ pub struct Mono {
     made: [dyn]i64,
     /// `subst_expr`'s errors for the instance being made.
     errs: [dyn]Diag,
-    /// Trait objects (mono_dyn.rs `DynState`): (concrete type, dyn type)
+    /// Trait objects (concrete type, dyn type)
     /// to its vtable; the slots called per dyn type.
     dyn_index: collections.HashMap<IdPair, i64>,
     dyn_called: [dyn]Called,
@@ -128,7 +128,7 @@ pub struct Mono {
     /// The whole program's xpart and flowing sets, which the instance
     /// check is seeded with (SH5d, SH5h-2).
     xseed: instcheck.Seed,
-    /// mono's five passes' ranges, `from, to` each in klc's order, indexes
+    /// mono's five passes' ranges, `from, to` each in the order the passes run, indexes
     /// into `diags` (`klk check --diag-keys`, SH5h-2).
     marks: [dyn]i64,
 }
@@ -367,7 +367,7 @@ impl Mono {
         }
     }
 
-    // ---- the chain of instances (mono.rs `chain`, `chain_from`) ----
+    // ---- the chain of instances (`chain`, `chain_from`) ----
 
     fn chain(var self, id0: i64, d0: Diag) -> Diag {
         var id = id0;
@@ -403,7 +403,7 @@ impl Mono {
         d
     }
 
-    /// mono_traits.rs `in_library`: is `span` in one of klc's library
+    /// Is `span` in one of the embedded library's
     /// files?
     fn in_library(self, span: Span) -> bool {
         var k = self.p.texts.len - 1;
@@ -416,8 +416,8 @@ impl Mono {
         false
     }
 
-    /// mono_traits.rs `at_program_call`: a monomorphization error whose
-    /// primary span is in klc's library, put at the first call of the
+    /// A monomorphization error whose
+    /// primary span is in the embedded library, put at the first call of the
     /// program's that leads there (the chain's notes), the library's line
     /// kept as a note (the E verification's NIT 1).
     fn at_program_call(self, d: Diag) -> Diag {
@@ -472,7 +472,7 @@ let W_STMT_OUT: i64 = 5;
 impl Mono {
     /// A copy of block `b` into new ids, each expression's types
     /// substituted by `map` and its node chosen again (`subst_expr`) in
-    /// mono.rs's post-order (`walk_block_mut`), its errors in `errs`.
+    /// post-order (`walk_block_mut`), its errors in `errs`.
     fn copy_block(var self, b: i64, map: []const Sub) -> i64 {
         self.copy_tree(W_BLOCK, b, map, true)
     }
@@ -482,7 +482,7 @@ impl Mono {
         self.copy_tree(W_EXPR, e, map, true)
     }
 
-    /// A plain copy of expression `e` (klc's `clone()` of a node).
+    /// A plain copy of expression `e` (a deep copy of a node).
     fn dup(var self, e: i64) -> i64 {
         let none: [dyn]Sub = [];
         self.copy_tree(W_EXPR, e, none[..], false)
@@ -714,7 +714,7 @@ impl Mono {
         self.ex(kind, old.ty, old.span)
     }
 
-    /// mono.rs `subst_expr` on the copy `e` (its children done).
+    /// Substitutes the type arguments into the copy `e` (its children done).
     fn subst_expr(var self, e: i64, map: []const Sub) {
         let t0 = self.p.hir.exprs[e].ty;
         let generic = self.p.tys.has_param(t0);
@@ -787,7 +787,7 @@ impl Mono {
         self.normalize(e);
     }
 
-    /// The block an expression holds directly (mono.rs `blocks_of`), else
+    /// The block an expression holds directly (`blocks_of`), else
     /// -1.
     fn blocks_of(self, e: i64) -> i64 {
         match self.p.hir.exprs[e].kind {
@@ -809,7 +809,7 @@ impl Mono {
         }
     }
 
-    /// check.rs `equality`'s scalars.
+    /// The scalar types an `==` or `<` compares as machine values.
     fn scalar(self, t: i64) -> bool {
         let g = self.tag(t);
         g == Tg.Int || g == Tg.Bool || g == Tg.Ptr || g == Tg.Fn || g == Tg.Enum || g == Tg.F64
@@ -825,7 +825,7 @@ impl Mono {
         }
     }
 
-    /// mono.rs `normalize`.
+    /// Chooses `e`'s node again after its types were substituted.
     fn normalize(var self, e: i64) {
         let span = self.p.hir.exprs[e].span;
         match self.p.hir.exprs[e].kind {
@@ -876,8 +876,8 @@ impl Mono {
     }
 }
 
-// ---- names (mono.rs `inst_name`, `instance_symbol`, `closure_names`;
-// mono_traits.rs `trait_fn_names_in`) --------------------------------------------
+// ---- names (`inst_name`, `instance_symbol`, `closure_names`;
+// `trait_fn_names_in`) --------------------------------------------
 
 /// A symbol's or name's pair: (symbol, shown).
 struct Names2 {
@@ -1126,10 +1126,10 @@ impl Mono {
     }
 }
 
-// ---- the instances (mono.rs `instance_made`) --------------------------------------
+// ---- the instances (`instance_made`) --------------------------------------
 
 impl Mono {
-    /// How deeply type `t` nests (mono.rs `depth`).
+    /// How deeply type `t` nests.
     fn depth(var self, t: i64) -> i64 {
         let n = self.p.tys.nodes[t];
         if n.tag == Tg.Array || n.tag == Tg.Slice || n.tag == Tg.Ptr || n.tag == Tg.Dyn {
@@ -1363,9 +1363,9 @@ impl Mono {
     }
 }
 
-// ---- trait calls (mono_traits.rs) --------------------------------------------------
+// ---- trait calls (`resolve_method` and its kin) --------------------------------------------------
 
-/// `Resolved`: a function and its type arguments, or klc's operation.
+/// `Resolved`: a function and its type arguments, or a built-in operation.
 struct Res {
     builtin: bool,
     f: i64,
@@ -1385,7 +1385,7 @@ impl Mono {
         self.p.tys.traits.defs[t].methods[mi].name.clone()
     }
 
-    /// mono_traits.rs `resolve_method`.
+    /// The function (or built-in operation) a method `mi` of trait `t` runs on `targs`.
     fn resolve_method(var self, t: i64, mi: i64, targs: []const i64) -> Res {
         let st = targs[0];
         let decl = self.p.tys.traits.defs[t].methods[mi].func;
@@ -1462,7 +1462,7 @@ impl Mono {
         self.ex(ExprKind.Deref(x), st, span)
     }
 
-    /// mono_traits.rs `builtin_op`: the receiver first in `args`.
+    /// A built-in operation of a trait: the receiver first in `args`.
     fn builtin_op(var self, t: i64, name: str, st: i64, args: []const i64, ty: i64, span: Span) -> i64 {
         let g = self.tag(st);
         let scalar = g == Tg.Int || g == Tg.Bool || g == Tg.Ptr || g == Tg.Fn || g == Tg.F64 || (g == Tg.Enum && self.p.tys.user_impl_of(st, types.PARTIAL_EQ).is_none());
@@ -1507,7 +1507,7 @@ impl Mono {
         panic("klk: no built-in operation for this trait method");
     }
 
-    /// mono_traits.rs `resolve_trait_call`.
+    /// Resolves the trait call `e` (made in function `at`) to its function or operation.
     fn resolve_trait_call(var self, e: i64, at: i64) {
         var g = -1;
         var tl = types.NIL;
@@ -1661,7 +1661,7 @@ impl Mono {
         }
     }
 
-    /// mono_traits.rs `fn_call`.
+    /// A call through a function value or closure of kind `k`.
     fn fn_call(var self, k: FnKind, st: i64, recv: i64, args: [dyn]i64, ty: i64, span: Span, at: i64) -> i64 {
         if self.p.tys.closure_sig(st).is_some() {
             let sid = self.p.tys.nodes[st].a;
@@ -1767,7 +1767,7 @@ impl Mono {
         self.ex(ExprKind.Bool(false), ty, span)
     }
 
-    /// mono_traits.rs `builtin_fn`: a built-in implementation's method as a
+    /// A built-in implementation's method as a
     /// value.
     fn builtin_fn(var self, decl: i64, t: i64, name: str, tl: i64) -> i64 {
         let key = IdPair { a: decl, b: tl };
@@ -1837,7 +1837,7 @@ impl Mono {
         id
     }
 
-    /// mono_traits.rs `helper_impls`.
+    /// Marks the `impl`s that the lowering's helpers call for `e`.
     fn helper_impls(var self, e: i64, at: i64) {
         if self.p.tys.traits.impls.len == 0 {
             return;
@@ -1901,7 +1901,7 @@ impl Mono {
         self.need(types.DROP, ["drop"][..], ty, span, at);
     }
 
-    /// mono_traits.rs `need`.
+    /// Marks `methods` of the `impl`s needed for type `ty`, and for the types it holds.
     fn need(var self, t: i64, methods: []const str, ty: i64, span: Span, at: i64) {
         var todo = vec_of([ty][..]);
         var seen: [dyn]i64 = [];
@@ -2011,7 +2011,7 @@ impl Mono {
     }
 }
 
-// ---- klc's operations for I's traits (mono_traits.rs `lang_op` and its kin) --------
+// ---- built-in operations for I's traits (`lang_op` and its kin) --------
 
 let OPS: [10]BinOp = [BinOp.Add, BinOp.Sub, BinOp.Mul, BinOp.Div, BinOp.Rem, BinOp.And, BinOp.Or, BinOp.Xor, BinOp.Shl, BinOp.Shr];
 
@@ -2073,7 +2073,7 @@ impl Mono {
         0
     }
 
-    /// mono_traits.rs `lang_op` (`func`: the function whose body holds the
+    /// The built-in operation of a lang trait (`func`: the function whose body holds the
     /// call, -1 for none).
     fn lang_op(var self, t: i64, targs: []const i64, args0: [dyn]i64, ty: i64, span: Span, func: i64) -> i64 {
         var args = args0;
@@ -2205,7 +2205,7 @@ impl Mono {
         self.st(Stmt.Assign(pl, v, hir.PLAN_NONE))
     }
 
-    /// mono_traits.rs `range_next`.
+    /// A range's `next`.
     fn range_next(var self, r0: i64, st: i64, ty: i64, span: Span, func: i64) -> i64 {
         let ri = self.p.tys.range_of(st).unwrap();
         let t = self.p.tys.int(ri.int);
@@ -2276,7 +2276,7 @@ impl Mono {
         self.field_of(r, st, 0, t, span)
     }
 
-    /// mono_traits.rs `range_next_back`.
+    /// A range's `next_back`.
     fn range_next_back(var self, r0: i64, st: i64, ty: i64, span: Span, func: i64) -> i64 {
         let ri = self.p.tys.range_of(st).unwrap();
         let t = self.p.tys.int(ri.int);
@@ -2366,7 +2366,7 @@ impl Mono {
         vec_of([self.assign(d0, f1)][..])
     }
 
-    /// mono_traits.rs `range_nth`.
+    /// A range's `nth`.
     fn range_nth(var self, r0: i64, n0: i64, st: i64, ty: i64, span: Span, func: i64) -> i64 {
         let u64t = self.p.tys.int(IntTy.U64);
         let ri = self.p.tys.range_of(st).unwrap();
@@ -2450,7 +2450,7 @@ impl Mono {
         self.ex(ExprKind.Block(outer), ty, span)
     }
 
-    /// mono_traits.rs `try_from_int`.
+    /// An integer conversion that may fail (`try_from`).
     fn try_from_int(var self, x: i64, target: i64, ty: i64, span: Span, func: i64) -> i64 {
         let xt = self.p.hir.exprs[x].ty;
         let s = match self.p.tys.ty(xt) {
@@ -2527,7 +2527,7 @@ impl Mono {
         self.ex(ExprKind.Variant(rid, ok_i, l), ty, span)
     }
 
-    // ---- associated constants (mono_traits.rs `resolve_assoc_const`) ----
+    // ---- associated constants (`resolve_assoc_const`) ----
 
     fn resolve_assoc_const(var self, e: i64) {
         let (t, tl, k) = match self.p.hir.exprs[e].kind {
@@ -2748,8 +2748,8 @@ impl Mono {
     }
 }
 
-/// The program as constant folding's environment (constfold.kl, check.rs's `ConstEnv` for
-/// `hir::Program`): its `Hir` and types after the checker, and a `let` constant by its
+/// The program as constant folding's environment (constfold.kl's `ConstEnv`):
+/// its `Hir` and types after the checker, and a `let` constant by its
 /// initial value.
 impl constfold.ConstEnv for Mono {
     fn cexpr(self, e: i64) -> Expr {
@@ -2784,7 +2784,7 @@ impl constfold.ConstEnv for Mono {
         self.p.hir.expr(kind, ty, span)
     }
 
-    /// check.rs `ConstEnv::constant` for `hir::Program`: a `let`
+    /// `ConstEnv.cconst`: a `let`
     /// constant's value, at `span`.
     fn cconst(var self, k: i64, span: Span) -> Result<i64, (Span, String)> {
         if k < 0 || k >= self.p.globals.len {
@@ -2803,8 +2803,8 @@ impl constfold.ConstEnv for Mono {
 }
 
 impl Mono {
-    /// check.rs `const_panic`: the first part of a constant's value (in
-    /// own.rs's walk order) that would panic when worked out: a division by
+    /// The first part of a constant's value (in
+    /// the ownership walk's order) that would panic when worked out: a division by
     /// zero or an index out of bounds, with `fold_const`'s reason and, for
     /// a division, the divisor's place.
     fn const_panic(var self, x: i64) -> Option<Panic> {
@@ -2844,9 +2844,9 @@ struct Panic {
     divisor: Option<Span>,
 }
 
-// ---- the walk (mono.rs `instantiate`, `calls_in`) ----------------------------------
+// ---- the walk (`instantiate`, `calls_in`) ----------------------------------
 
-/// A type an automatic drop drops, and where (drops.rs `dropped_types`).
+/// A type an automatic drop drops, and where (`dropped_types`).
 pub struct Dropped {
     ty: i64,
     span: Span,
@@ -2874,7 +2874,7 @@ impl Mono {
         }
     }
 
-    /// drops.rs `dropped_types` (`emitted`'s types and places).
+    /// The types and places of function `f`'s automatic drops (`emitted`'s).
     pub fn dropped_types(self, f: i64) -> [dyn]Dropped {
         var out: [dyn]Dropped = [];
         let fu = &self.p.funcs[f];
@@ -2967,7 +2967,7 @@ impl Mono {
         }
     }
 
-    /// mono.rs `instantiate`, its kept parts.
+    /// Makes the instances (`instantiate`), its kept parts.
     fn instantiate(var self) {
         if self.p.tys.params.len == 0 {
             return;
@@ -3016,7 +3016,7 @@ impl Mono {
     }
 }
 
-// ---- after the instances (check.rs, mono.rs `reached`, `unique_symbols`) -----------
+// ---- after the instances (`reached`, `unique_symbols`) -----------
 
 impl Mono {
     fn called(self, e: i64, out: *[dyn]i64) {
@@ -3027,7 +3027,7 @@ impl Mono {
         }
     }
 
-    /// mono.rs `reached`.
+    /// The functions reachable from the program's entry points.
     fn reached(var self, test: bool) -> [dyn]bool {
         let n = self.p.funcs.len;
         var keep: [dyn]bool = [];
@@ -3098,7 +3098,7 @@ impl Mono {
         keep
     }
 
-    /// check.rs: a type klc couldn't work out, in a reached function: an
+    /// A type that could not be worked out, in a reached function: an
     /// error (true).
     fn lost_types(var self) -> bool {
         for i in 0..self.p.funcs.len {
@@ -3150,7 +3150,7 @@ impl Mono {
         false
     }
 
-    /// The vtables' symbols (mono.rs `unique_symbols`'s first part): in
+    /// The vtables' symbols (the first part of `unique_symbols`): in
     /// the linkage form where two share one, then numbered `#N`.
     fn vtable_symbols(var self) {
         var by: collections.StrMap<[dyn]i64> = collections.StrMap.new();
@@ -3169,7 +3169,7 @@ impl Mono {
                 shared.push(bv[k].clone());
             }
         }
-        // (Ascending ids in disjoint groups: klc's sort is by the first.)
+        // (Ascending ids in disjoint groups: sorted by the first.)
         shared.sort_by(|x, y| x[0].cmp(&y[0]));
         for ids in shared.iter() {
             for i in ids.iter() {
@@ -3193,7 +3193,7 @@ impl Mono {
         }
     }
 
-    /// mono.rs `unique_symbols`.
+    /// Gives each function a unique symbol: numbered `#N` where two share one.
     fn unique_symbols(var self) {
         self.vtable_symbols();
         var by: collections.StrMap<[dyn]i64> = collections.StrMap.new();
@@ -3211,7 +3211,7 @@ impl Mono {
             }
             by.get_mut(s[..]).unwrap().push(id);
         }
-        // (Each group's ids ascend, so klc's sort of the groups is by
+        // (Each group's ids ascend, so the sort of the groups is by
         // their first id.)
         var shared: [dyn][dyn]i64 = [];
         let bv = by.values();
@@ -3349,7 +3349,7 @@ impl Mono {
         }
     }
 
-    /// check.rs `parts_too_large` (KF1): every laid-out type at most 1 TiB.
+    /// Every laid-out type is at most 1 TiB (KF1).
     fn parts_too_large(var self) {
         // (Each struct's layout once, KF9.)
         self.p.tys.memo_enter();
@@ -3410,7 +3410,7 @@ impl Mono {
     }
 }
 
-// ---- live values that are all zero (drops.rs `all_zero_warnings`, AD30) ------------
+// ---- live values that are all zero (`all_zero_warnings`, AD30) ------------
 
 struct Zero {
     lits: [dyn]i64,
@@ -3586,7 +3586,7 @@ impl Mono {
         r
     }
 
-    /// drops.rs `all_zero_warnings`.
+    /// Warns of a live value that is all zero (AD30).
     fn all_zero_warnings(var self) {
         var any = false;
         for im in self.p.tys.traits.impls.iter() {
@@ -3659,7 +3659,7 @@ pub struct MonoOut {
     steps: [dyn]i64,
 }
 
-/// generic.rs `expansion`'s `may_grow` (`klk build`, at hook B): the
+/// The `may_grow` flags (`klk build`, at hook B): the
 /// parameters in a cycle of the static edges that may grow.
 pub fn static_may_grow(p: Program) -> Program {
     var m = Mono.new(p);
@@ -3670,7 +3670,7 @@ pub fn static_may_grow(p: Program) -> Program {
 
 impl Mono {
     /// The mixed rule on the instances' types (milestone V-a, VA29;
-    /// mono.rs, after `instantiate`'s other checks).
+    /// after `instantiate`'s other checks).
     fn mixed_in_instances(var self, first: i64) {
         if self.diags.has_errors() {
             return;
@@ -3687,9 +3687,9 @@ impl Mono {
 }
 
 impl Mono {
-    // ---- LT2's and LT2u's checks on the instances (mono.rs 168-222; SH5h-1) ----
+    // ---- LT2's and LT2u's checks on the instances (SH5h-1) ----
 
-    /// mono.rs after the instances are made: `recursive_views` on the
+    /// After the instances are made: `recursive_views` on the
     /// types mono made, the admitted instances (LT2's, `admitted_instances`;
     /// LT2u's, `lt2u_admitted`), `backstop`, `unaccounted`,
     /// `check_instances` and the mixed rule, each after nothing refused.
@@ -3729,7 +3729,7 @@ impl Mono {
         n0 = self.diags.list.len;
         self.mixed_in_instances(first);
         self.range(n0); // mixed_inst
-        // (`--self-check`, SH6i: mono.rs's debug recheck and `recheck_drops`.)
+        // (`--self-check`, SH6i: the debug recheck and `recheck_drops`.)
         if let Some(h) = SC_MONO {
             if !self.diags.has_errors() {
                 h(self, first, admitted.as_slice());
@@ -3769,7 +3769,7 @@ impl Mono {
         }
     }
 
-    /// mono.rs `admitted_instances` (milestone LT2, LD244): those an
+    /// The admitted instances (milestone LT2, LD244): those an
     /// admitted call made or reached, and those an admitted instance made or
     /// reached, to a fixpoint.
     fn admitted_instances(self) -> collections.HashSet<i64> {
@@ -3786,9 +3786,9 @@ impl Mono {
         set
     }
 
-    /// mono.rs `lt2u_admitted` (plan §38.37.16): `flagged` and the seeds
+    /// The instances LT2u admits (plan §38.37.16): `flagged` and the seeds
     /// (every instance of a program's template given a read-only plain
-    /// view, every instance of klc's whose type arguments hold a type LT2u
+    /// view, every instance of the library's whose type arguments hold a type LT2u
     /// marked), then all they reach. (The checked ones, `own_ids`, are the
     /// program's templates' instances in it given a plain view.)
     fn lt2u_admitted(var self, flagged: collections.HashSet<i64>) -> collections.HashSet<i64> {
@@ -3828,8 +3828,8 @@ impl Mono {
         }
     }
 
-    /// mono.rs `backstop` (milestone LT2, LD226, LD244): an admitted
-    /// instance of klc's with a plain view type argument for a parameter
+    /// The backstop (milestone LT2, LD226, LD244): an admitted
+    /// instance of the library's with a plain view type argument for a parameter
     /// its template doesn't admit (or, writable, fails LT2w's tier) is
     /// refused; the first only.
     fn backstop(var self, admitted: *const collections.HashSet<i64>, lt2u: bool) {
@@ -3986,7 +3986,7 @@ impl Mono {
         none
     }
 
-    /// mono.rs `unaccounted` (the backstop's default, plan §38.37.16): an
+    /// The instances `unaccounted` for (the backstop's default, plan §38.37.16): an
     /// instance given a plain view that isn't admitted nor LT2u's must be
     /// taken by an earlier milestone's route, or be made or reached by an
     /// instance that is (LD244's reach); else refused, the first only.
@@ -4067,7 +4067,7 @@ impl Mono {
         self.diags.push(dd);
     }
 
-    /// mono.rs's call of lt2u.rs `check_instances` (milestone LT2u, G2):
+    /// The instance check (milestone LT2u, G2):
     /// the instances `own` given their regions (G3) and recorded as
     /// `own_instances`, then checked as concrete code (instcheck.kl), each
     /// error with the chain of where its instance was made.
@@ -4086,7 +4086,7 @@ impl Mono {
         for id in own {
             self.p.own_instances.insert(id);
         }
-        // (LD636: those reached from klc's library instances, whose callers
+        // (LD636: those reached from the library's instances, whose callers
         // route no flow.)
         var lt2_reached: collections.HashSet<i64> = collections.HashSet.new();
         var oset: collections.HashSet<i64> = collections.HashSet.new();
@@ -4110,7 +4110,7 @@ impl Mono {
             }
             return;
         }
-        // G2c and G2d: own.rs and borrow.rs, as on concrete code.
+        // G2c and G2d: the ownership and borrow checks, as on concrete code.
         var inner = instcheck.Inner.new();
         self.p = instcheck.own_borrow(take(&self.p), own, first, &self.xseed, &inner);
         for d in inner.diags.iter() {
@@ -4137,17 +4137,17 @@ impl Mono {
     }
 }
 
-/// check.rs from hook C to hook D, the instance check seeded with the whole program's xpart set
+/// From hook C to hook D, the instance check seeded with the whole program's xpart set
 /// (`seed`, SH5d), with the handlers' rules (`contexts.handler_checks`, given
-/// `hinfo`) where `handlers`: klc runs them after `parts_too_large`, before
+/// `hinfo`) where `handlers`: they run after `parts_too_large`, before
 /// `reached`, the lost types and `all_zero_warnings`, each step returning on
-/// errors (check.rs 640-655; `klk check` and `klk build`: the SH5h-2
+/// errors (`klk check` and `klk build`: the SH5h-2
 /// review's MAJOR 1).
 pub fn run_handled(p: Program, test: bool, seed: instcheck.Seed, handlers: bool, hinfo: []const contexts.HInfo) -> MonoOut {
     var m = Mono.new(p);
     m.xseed = seed;
     var steps: [dyn]i64 = [];
-    // (check.rs: the automatic drops' edges, from what each body drops,
+    // (The automatic drops' edges, from what each body drops,
     // join `may_grow` after hook C; only for the budget.)
     let auto = m.auto_drop_edges();
     if auto.len > 0 {
@@ -4155,7 +4155,7 @@ pub fn run_handled(p: Program, test: bool, seed: instcheck.Seed, handlers: bool,
     }
     let first = m.p.funcs.len;
     m.instantiate();
-    // mono.rs 168-222 (SH5h-1): LT2u's `recursive_views` on mono's types,
+    // (SH5h-1) LT2u's `recursive_views` on mono's types,
     // LT2's and LT2u's admitted instances, `backstop`, `unaccounted`,
     // `check_instances`, then the mixed rule on the instances.
     m.lt2u_checks(first);
@@ -4189,7 +4189,7 @@ pub fn run_handled(p: Program, test: bool, seed: instcheck.Seed, handlers: bool,
 }
 
 impl Mono {
-    /// generic.rs `params_of`: the type parameters `t` holds, in order.
+    /// The type parameters `t` holds, in order.
     fn params_of(var self, t: i64, out: *[dyn]i64) {
         match self.p.tys.ty(t) {
             Type.Param(p) => {
@@ -4231,7 +4231,7 @@ impl Mono {
         }
     }
 
-    /// traits.rs `trait_edges_of` for `Drop` and no method (an automatic
+    /// The edges of `Drop` with no method (an automatic
     /// drop of a value of type `st`): the edges a `drop(x)` would get.
     fn drop_edges_of(var self, st: i64, edges: *[dyn]GrowEdge) {
         let sp = self.p.tys.traits.defs[types.DROP].self_param;
@@ -4274,7 +4274,7 @@ impl Mono {
         }
     }
 
-    /// traits.rs `parts_edges` for `Drop` (automatic): the edges of each
+    /// The automatic `Drop`'s edges: the edges of each
     /// part of `ty` with the program's own `Drop` or a bare parameter.
     fn parts_edges(var self, ty: i64, edges: *[dyn]GrowEdge) {
         if !self.p.tys.has_param(ty) {
@@ -4324,7 +4324,7 @@ impl Mono {
         }
     }
 
-    /// traits.rs `auto_drop_edges`: what each generic function's drop plan
+    /// What each generic function's drop plan
     /// drops, the `Drop`s it runs as `drop(x)` would. None without a
     /// program's own `Drop`.
     fn auto_drop_edges(var self) -> [dyn]GrowEdge {
@@ -4359,7 +4359,7 @@ impl Mono {
         edges
     }
 
-    /// generic.rs `may_grow_of` over the static edges then `auto`
+    /// The parameters that may grow, over the static edges then `auto`
     /// (`expansion_auto`): each parameter's strongly connected component
     /// of the graph of parameters (plus a projection's owner to the
     /// projection parameter), if that component holds a growing or a
@@ -4420,9 +4420,9 @@ impl Mono {
     }
 }
 
-/// generic.rs `components`: the strongly connected components of a graph
+/// The strongly connected components of a graph
 /// given by its out-edges, a component number per node (Tarjan's
-/// algorithm, without recursion; klc's numbering).
+/// algorithm, without recursion).
 fn components(out: [][dyn]i64) -> [dyn]i64 {
     let n = out.len;
     var index: [dyn]i64 = [];
@@ -4495,7 +4495,7 @@ fn components(out: [][dyn]i64) -> [dyn]i64 {
     comp
 }
 
-// ---- trait objects (SH4b2: mono_dyn.rs) -------------------------------------------
+// ---- trait objects (SH4b2) -------------------------------------------
 
 /// The slots called through a dyn type, in the order first called.
 pub struct Called {
@@ -4572,8 +4572,8 @@ impl Mono {
         []
     }
 
-    /// lt2u.rs `lib_template`: is generic function `g` klc's library's
-    /// (by its key, or its `impl`'s identity, plainargs.rs `identity`)?
+    /// Is generic function `g` the library's
+    /// (by its key, or its `impl`'s identity: instcheck.kl `identity`)?
     fn lib_template(self, g: i64) -> bool {
         let n = self.p.funcs[g].name.clone();
         if text.starts_with(n[..], "$") {
@@ -4945,7 +4945,7 @@ impl Mono {
         call
     }
 
-    /// check.rs `name_dyn_enums`: the `Option`s, `Result`s and tuples of
+    /// The `Option`s, `Result`s and tuples of
     /// trait objects named again with the traits' table.
     fn name_dyn_enums(var self) {
         for id in 0..self.p.tys.enums.len {
@@ -4969,7 +4969,7 @@ struct Pair2 {
     b: String,
 }
 
-/// mono_dyn.rs `slot_funcs`: the functions a vtable's filled slots name.
+/// The functions a vtable's filled slots name.
 fn slot_funcs(vt: *hir.Vtable) -> [dyn]i64 {
     var out: [dyn]i64 = [];
     for s in vt.slots.iter() {

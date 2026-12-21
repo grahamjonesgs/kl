@@ -2,8 +2,7 @@
 //!
 //! Stage: check / names support (hook A to B). Detects generic code whose
 //! instantiation grows without bound (a type parameter feeding a larger type
-//! through a cycle of calls or trait uses). Ported from check/generic.rs and
-//! check/traits.rs.
+//! through a cycle of calls or trait uses).
 //!
 //! Entry points: `params_of` (a type's parameters), `call_edges` and
 //! `trait_edges`/`trait_edges_of` (edges recorded as the checker resolves calls
@@ -30,7 +29,7 @@ use hir.{Hir, ExprKind, Stmt, PrintTo};
 use hir;
 use ast.{BinOp};
 
-/// generic.rs `params_of`: the type parameters `t` holds, in order, each
+/// The type parameters `t` holds, in order, each
 /// once.
 pub fn params_of(tys: *Tys, t: i64, out: *[dyn]i64) {
     match tys.ty(t) {
@@ -73,7 +72,7 @@ pub fn params_of(tys: *Tys, t: i64, out: *[dyn]i64) {
     }
 }
 
-/// generic.rs `call_edges`: a call at `span` gives the parameters of
+/// A call at `span` gives the parameters of
 /// function `id` the types `targs`. (`x.into()` is `U.from(x)` by rule:
 /// that call's edges too.)
 pub fn call_edges(g: *Names, id: i64, targs: []const i64, span: Span) {
@@ -115,7 +114,7 @@ pub fn call_edges(g: *Names, id: i64, targs: []const i64, span: Span) {
     }
 }
 
-/// traits.rs `FnChecker::trait_edges`: a call of trait `t`'s method `mi`
+/// A call of trait `t`'s method `mi`
 /// on `Self` = `st`.
 pub fn trait_edges(g: *Names, t: i64, mi: Option<i64>, st: i64, span: Span) {
     let what = g.trait_name(t);
@@ -130,7 +129,7 @@ fn edge(from: i64, to: i64, growing: bool, span: Span, what: str, arg: i64, unde
     Edge { from: from, to: to, growing: growing, span: span, what: format(what), arg: arg, undecided: undecided, auto: false }
 }
 
-/// traits.rs `trait_edges_of`: with `Self` of a known head, the `impl`'s
+/// With `Self` of a known head, the `impl`'s
 /// parameters get the head's arguments (growing where an argument isn't a
 /// bare parameter), and a provided body's `Self` the parameters `st`
 /// holds where no `impl` writes the method; on a bare parameter `U`,
@@ -200,7 +199,7 @@ fn copy(xs: []const i64) -> [dyn]i64 {
     out
 }
 
-/// traits.rs `parts_edges`: the edges of operation `t` (said `w`) on a
+/// The edges of operation `t` (said `w`) on a
 /// value of type `ty`, at the parts its helper visits: a part with the
 /// program's `impl` (a `Drop`'s parts too) and a bare parameter.
 fn parts_edges(tys: *Tys, t: i64, w: str, ty: i64, span: Span, edges: *[dyn]Edge) {
@@ -256,7 +255,7 @@ fn parts_edges(tys: *Tys, t: i64, w: str, ty: i64, span: Span, edges: *[dyn]Edge
     }
 }
 
-/// own.rs `walk_block`'s order: each statement's expressions (an
+/// The ownership walk's order: each statement's expressions (an
 /// assignment's value before its place), then the tail; an expression
 /// before its children.
 fn walk_block(h: *const Hir, b: i64, out: *[dyn]i64) {
@@ -299,11 +298,11 @@ fn walk_expr(h: *const Hir, e: i64, out: *[dyn]i64) {
     }
 }
 
-/// traits.rs `operation_edges`: `==`, `<`, `cmp`, `clone`, `drop`,
+/// `==`, `<`, `cmp`, `clone`, `drop`,
 /// printing and `append` on a value of a type holding a type parameter
 /// make instances as trait calls do, so they get a trait call's edges at
 /// each part their helper visits, for a trait the program implements
-/// itself. `bodies`: each checked function's body, in klc's `funcs` order
+/// itself. `bodies`: each checked function's body, in the program's `funcs` order
 /// (the functions as checked, the handlers, the closures).
 pub fn operation_edges(g: *Names, h: *const Hir, bodies: []const i64) {
     var written: [dyn]bool = [];
@@ -392,11 +391,11 @@ fn mk_op(t: i64, w: str, ty: i64) -> Op {
     Op { t: t, w: format(w), ty: ty }
 }
 
-/// generic.rs `expansion`: each growing edge (decided) on a cycle of the
+/// Each growing edge (decided) on a cycle of the
 /// decided edges is an error, once per place.
 pub fn expansion(g: *Names, diags: *Diags) {
     let n = g.expansion_edges.len;
-    // (The decided edges by where they start: klc's `from`.)
+    // (The decided edges by where they start: `from`.)
     var from: [dyn][dyn]i64 = [];
     for _ in 0..g.tys.params.len {
         from.push([]);

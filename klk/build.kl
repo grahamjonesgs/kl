@@ -1,9 +1,9 @@
-//! From IR to an executable (ported from driver.rs's build steps). Stage:
+//! From IR to an executable. Stage:
 //! build, the last step of `klk build`, after lower.kl.
 //!
 //! `link(opts, ir, klrt, process_, header)` writes the program's IR (an
-//! `lower.Ir`, from lower.kl) to a temporary directory and runs clang as `klc
-//! build` does: for the hosted targets (x86_64-linux on the PC, klausscpu-linux
+//! `lower.Ir`, from lower.kl) to a temporary directory and runs clang:
+//! for the hosted targets (x86_64-linux on the PC, klausscpu-linux
 //! through klausscpu-runtime's `klausscpu-clang` wrapper) `hosted`; clang and
 //! ld.lld with klausscpu-runtime's start-up code and picolibc for bare metal
 //! (klausscpu-none) `baremetal`; and `--lib`'s archive and C header (`library`,
@@ -11,7 +11,7 @@
 //! libraries, `libdir`); `host`, `checkout` and the `repo`/`runtime_dir`/
 //! `llvm_bin` lookups find the toolchain and runtime checkouts. `Tmp` is the
 //! temporary directory, removed at the end. The commands, their order, their
-//! options and the error messages are klc's (`klk:` for `klc:`).
+//! options and the error messages are those of the retired Rust klc's driver.
 //!
 //! Callers: pipeline.kl (`link`, `host`, `LIB_BAREMETAL`), testrun.kl. Relies on: lower.kl
 //! (`Ir`, whose `double` and `atomics` flags say which runtime pieces are
@@ -23,7 +23,7 @@ use lower;
 use textfmt;
 use fs;
 
-/// klc's `BuildOptions` (the fields `klk build` takes).
+/// The build's options (the fields `klk build` takes).
 pub struct Opts {
     input: String,
     output: String,
@@ -44,7 +44,7 @@ pub struct Opts {
 }
 
 /// The temporary directory and the files written in it, removed at the
-/// end (klc's `TempDir`; `mkdtemp`, so new and 0700).
+/// end (`mkdtemp`, so new and 0700).
 struct Tmp {
     dir: String,
     files: [dyn]String,
@@ -76,7 +76,7 @@ impl Tmp {
 /// The machine klk runs on: `x86_64-linux` or `klausscpu-linux` (the
 /// kernel's `arch`, else `uname -m`).
 pub fn host() -> String {
-    // (target.rs: `KLC_HOST` pretends to be the other host. SH6c.)
+    // (`KLC_HOST` pretends to be the other host. SH6c.)
     if let Some(h) = os.getenv("KLC_HOST") {
         if h == "x86_64-linux" || h == "klausscpu-linux" {
             return format(h);
@@ -104,7 +104,7 @@ fn on_board() -> bool {
     host() == "klausscpu-linux"
 }
 
-/// The kl checkout this klc belongs to, in place of klc's `CARGO_MANIFEST_DIR` (SH6's design
+/// The kl checkout this klc belongs to, in place of the retired Rust klc's `CARGO_MANIFEST_DIR` (SH6's design
 /// §6.3; a path baked in at build time would make the PC's and the board's IR differ): the parent
 /// of a library directory a developer named (`--libdir`, KLK_LIB), else `<repo>` when this
 /// executable is `<repo>/build/NAME` and `<repo>/lib/prelude.kl` is there; "." if neither.
@@ -184,7 +184,7 @@ fn dir_of(p: str) -> String {
     if i == 0 { [] } else { format(p[0..i - 1]) }
 }
 
-/// clang for a hosted target (driver.rs `clang_for`).
+/// clang for a hosted target.
 fn clang_for(o: *const Opts) -> Result<String, String> {
     if o.target == host() {
         return Ok(format(os.getenv("KLC_CLANG").unwrap_or("clang")));
@@ -209,18 +209,18 @@ fn absolute(p: str) -> String {
     format(cwd, "/", p)
 }
 
-/// Rust's `ExitStatus` display: `exit status: 3`, `signal: 9 (SIGKILL)`.
+/// An exit status as text (the retired Rust klc's wording): `exit status: 3`, `signal: 9 (SIGKILL)`.
 fn status_text(s: process.ExitStatus) -> String {
     format(s)
 }
 
-/// Rust's `io::Error` display of an OS error: `No such file or directory
+/// An OS error as text (the retired Rust klc's wording): `No such file or directory
 /// (os error 2)` (paths.kl's `os_error`).
 fn io_text(e: os.Error) -> String {
     format(e.message(), " (os error ", e.code(), ")")
 }
 
-/// A path as klc's `display()` shows it: a byte that isn't UTF-8 is U+FFFD (the KF10 review).
+/// A path as text: a byte that isn't UTF-8 is U+FFFD (the KF10 review).
 fn shown(p: str) -> String {
     let (s, _) = textfmt.lossy(p);
     s
@@ -241,7 +241,7 @@ fn no_checkout_hint(prog: str) -> str {
     ""
 }
 
-/// Run a hosted build's clang; an error names it (driver.rs `run_clang`).
+/// Run a hosted build's clang; an error names it.
 fn run_clang(cmd: process.Command, clang: str) -> Result<(), String> {
     match cmd.status() {
         Ok(s) => {
@@ -382,7 +382,7 @@ fn hosted(o: *const Opts, t: *Tmp, clang: str, ll: str, rt: str, process_: bool,
     cmd = args_of(cmd, runtime_defines(o, process_)[..]);
     if o.target == "klausscpu-linux" {
         // (KF4: a section per function, so that lld can place the thunks
-        // of short calls, ±512 KiB, between them; driver.rs.)
+        // of short calls, ±512 KiB, between them.)
         cmd = cmd.arg("-static").arg("-ffunction-sections");
     }
     var has_m = false;
@@ -506,8 +506,7 @@ fn cflags(cmd: process.Command) -> process.Command {
 }
 
 /// A bare-metal ELF, linked as klausscpu-runtime's baremetal/Makefile
-/// links its programs (driver.rs `build_baremetal`). (klc runs these
-/// commands in the temporary directory; klk names each object's path.)
+/// links its programs. (Each object is named by its path.)
 fn baremetal(o: *const Opts, t: *Tmp, ll: str, klrt: str, double: bool, atomics: bool) -> Result<(), String> {
     let Some(rt0) = runtime_dir(o) else { return Err(format(BOARD_BAREMETAL)) };
     let rt = absolute(rt0[..]);
@@ -579,7 +578,7 @@ fn baremetal(o: *const Opts, t: *Tmp, ll: str, klrt: str, double: bool, atomics:
     let prog = t.path("prog.o");
     run(cflags(process.Command.new(clang[..])).arg("-Wno-override-module").arg(format("-O", o.opt)[..]).arg("-c").arg(ll).arg("-o").arg(prog[..]), clang[..])?;
     var cmd = process.Command.new(lld[..]).arg("-T").arg(format(rt, "/klausscpu.ld")[..]).arg("--gc-sections").arg("-o").arg(absolute(o.output[..])[..]);
-    // (klc's order: the glue's objects, klrt.o, prog.o, the C files'.)
+    // (The order: the glue's objects, klrt.o, prog.o, the C files'.)
     for i in 1..objs.len {
         cmd = cmd.arg(objs[i][..]);
     }

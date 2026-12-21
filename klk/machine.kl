@@ -1,8 +1,8 @@
 //! The machine's module-level lowering: handlers, trampolines and starts.
 //!
 //! Stage: lower (a helper of lower.kl). It produces the parts of a program with
-//! interrupt or `every` handlers that aren't a function's body, ported from
-//! lower.rs: the handlers' linkage names, the `every` dispatcher, per-handler
+//! interrupt or `every` handlers that aren't a function's body:
+//! the handlers' linkage names, the `every` dispatcher, per-handler
 //! trampolines and the start-up code that arms them.
 //!
 //! Entry points: `handler_body_name` (the symbol a handler's body gets),
@@ -16,7 +16,7 @@
 //! `handler_body_name`), with the `baremetal` flag of the target.
 use hir.{Program, HandlerKind};
 
-/// The hardware's addresses (target.rs).
+/// The hardware's addresses.
 let INT_MASK: u64 = 0xF00F_0000;
 /// INT_VEC0; source n's vector is at `INT_VEC0 + 8 * n`.
 let INT_VEC0: u64 = 0xF00F_0010;
@@ -135,7 +135,7 @@ pub fn every_dispatcher(p: *Program, baremetal: bool, sp: str, call_dbg: []const
 
 /// The entry of interrupt source `n` (module asm): INT_VECn points here.
 /// It saves all sixteen registers around the call of the body, with
-/// interrupts off from the `di` on (lower.rs's `trampoline`: why).
+/// interrupts off from the `di` on.
 pub fn trampoline(n: i64) -> String {
     var lines: [dyn]String = [];
     lines.push(format("\t.text"));

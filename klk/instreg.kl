@@ -3,7 +3,7 @@
 //! Stage: ownership/borrow (between hook B and the graphs). For each call, or
 //! function value, whose callee has an `Own` admission, this computes the regions
 //! the callee instance names, so the borrow graphs can treat the call exactly
-//! (loans.kl's call-region handling reads them). Ported from src/lt2u.rs.
+//! (loans.kl's call-region handling reads them).
 //!
 //! Entry points: `fill_call_regions(p)` fills `Program.inst_regions` for every
 //! such call and returns how many instances it filled (`own_keys` lists the keys
@@ -57,7 +57,7 @@ fn pos(xs: []const i64, x: i64) -> i64 {
 }
 
 /// `params_in_of`: the type parameters `t` mentions (a projection's
-/// owner's too), lt2u.rs's walk (not types.rs's `params_in`).
+/// owner's too), (not types.kl's `params_in`).
 fn params_in(p: *Program, t: i64, out: *[dyn]i64) {
     params_in_t(&p.tys, t, out);
 }
@@ -337,8 +337,8 @@ pub fn inst_regions(p: *Program, g: i64, targs: []const i64) -> FnRegions {
     while r.split.len < np {
         r.split.push(None);
     }
-    // (klc's `resize` also cuts: a template's regions have one entry per
-    // parameter, so it never does.)
+    // (The retired Rust klc's `resize` also cut: a template's regions have one entry per
+    // parameter, so it never did.)
     let cls = classes(p, tps[..]);
     var label: [dyn]i64 = [];
     for _ in 0..tps.len {

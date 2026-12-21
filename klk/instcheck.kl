@@ -17,7 +17,7 @@
 //!
 //! Relies on: hir.kl, types.kl, check.kl, graph, holders, drops, ownstage, moves,
 //! text, diag. Used by: mono.kl (`run_handled`), pipeline.kl,
-//! selfcheck.kl. Ported from lt2u.rs's `check_instances`.
+//! selfcheck.kl.
 //!
 //! Invariants:
 //! - Needs the whole-program ownership run first: `Seed` carries its xpart and
@@ -47,7 +47,7 @@ pub struct Bad {
     msg: String,
 }
 
-/// What `own_borrow` found: the diagnostics in klc's order (own.rs's, else
+/// What `own_borrow` found: the diagnostics in the order of checking (the ownership check's, else
 /// the borrow check's, deduplicated, warnings too), and, for a seed not
 /// given only (no caller since P3), the borrow check not run where the whole
 /// program's sets (not given) could matter (`unseeded`: `sh5-lt1x` or
@@ -71,8 +71,8 @@ fn shown(p: *Program, t: i64) -> String {
     p.tys.type_name(t, Form.Shown)
 }
 
-/// plainargs.rs `identity`: a function's identity for LT2's set, by its
-/// key: the key, or for a function of one of klc's libraries' trait
+/// A function's identity for LT2's set, by its
+/// key: the key, or for a function of one of the embedded library's trait
 /// `impl`s, "TRAIT for HEAD::m"; a closure's body is its enclosing
 /// function's. None for a function of a program's `impl`. (Of function
 /// `f`, by its key.)
@@ -261,7 +261,7 @@ impl Shapes {
         }
     }
 
-    /// One node (`Shapes::node`).
+    /// One node (`Shapes.node`).
     fn node(var self, p: *Program, e: i64) {
         let et = p.hir.exprs[e].ty;
         let span = p.hir.exprs[e].span;
@@ -545,8 +545,8 @@ fn set_call(p: *Program, callee: i64) -> SetCall {
     SetCall.Admit
 }
 
-/// `check_instances` up to own.rs and borrow.rs: the marks (G4), `Shapes`,
-/// LD636 (`lt2_reached`: the instances klc's library instances reach) and
+/// `check_instances` up to the ownership and borrow checks: the marks (G4), `Shapes`,
+/// LD636 (`lt2_reached`: the instances the library's instances reach) and
 /// `set_call` on each of `ids`; the errors, each place and reason told
 /// once (whichever instance found it). The admitted set calls get fresh
 /// ids above `last_call_id`, recorded in `admitted.calls`.
@@ -591,7 +591,7 @@ pub fn shapes(p: *Program, ids: []const i64, lt2_reached: *const collections.Has
             errs.push(b.clone());
         }
     }
-    // LD636: an instance a call of klc's library reaches may store only
+    // LD636: an instance a call of the library reaches may store only
     // through a lone `var self`.
     for id in ids {
         if !lt2_reached.contains(&id) {
@@ -652,7 +652,7 @@ pub fn shapes(p: *Program, ids: []const i64, lt2_reached: *const collections.Has
         p.admitted.calls.insert(*c);
     }
     p.last_call_id = next;
-    // (`--self-check`, SH6i: lt2u.rs's `assert_routed`.)
+    // (`--self-check`, SH6i: `assert_routed`.)
     if let Some(h) = hir.SC_AT {
         h(p, 3, ids);
     }
@@ -700,7 +700,7 @@ fn has_errors(ds: *const [dyn]Diag) -> bool {
 }
 
 /// The whole program's check's xpart functions and flowing ones
-/// (borrow.rs `LAST_XPART`, `LAST_FLOWING`), which klc seeds the
+/// (`LAST_XPART`, `LAST_FLOWING`), which the whole program's check seeds the
 /// instances' check with (milestone LT1x, R5, LD163; LT1+, LD522).
 /// `given`: known (`klk build` and `klk check`: run_checked's; every caller since P3); else the
 /// borrow check isn't run where it would read them (`unseeded`, which `--self-check` fails).
@@ -717,8 +717,8 @@ impl Seed {
     }
 }
 
-/// G2c and G2d: own.rs's run on each of `ids`, then (no error) the borrow
-/// check on them as borrow.rs's `check_funcs` runs it: pass 1, the xpart
+/// G2c and G2d: the ownership check on each of `ids`, then (no error) the borrow
+/// check on them as the whole program's check runs it: pass 1, the xpart
 /// set seeded with the whole program's (`seed`) and every instance whose
 /// template is in it, closed under the instances' direct calls (R2), the
 /// gates (R3), and pass 2 on the instances calling an xpart function
@@ -771,13 +771,13 @@ pub fn own_borrow(p: Program, ids: []const i64, first: i64, seed: *const Seed, r
     let quiet = graph.GQUIET;
     graph.GQUIET = true;
     var bd = Bd.new(q);
-    // (borrow.rs `check_funcs`: the held results' classes, the instances'
+    // (as the whole program's check: the held results' classes, the instances'
     // too, before any instance is checked: SH5c's `held_classes`.)
     let cls = ownstage.held_classes(&bd);
     bd.classes = cls.m.clone();
     bd.xpart = collections.HashSet.new();
     bd.flowing = collections.HashSet.new();
-    // (borrow.rs `check_funcs`: the whole program's xpart functions, and
+    // (as the whole program's check: the whole program's xpart functions, and
     // every instance whose template is one, LD163; likewise its flowing
     // ones, LD522.)
     var xp: [dyn]ownstage.XP = [];
@@ -830,8 +830,8 @@ pub fn own_borrow(p: Program, ids: []const i64, first: i64, seed: *const Seed, r
             ownstage.xpart_close(&xp, fns[..], &calls);
             ownstage.xpart_gates(&bd.p, fns[..], &xp, &gates);
             bd.xpart = ownstage.xp_set(&xp);
-            // (Pass 2 with the flowing set, growing: klc's `check_one(..,
-            // &set, &flowing)`.)
+            // (Pass 2 with the flowing set, growing: as the whole program's check does
+            // (`check_one` with the xpart set and the flowing set).)
             bd.flowing = collections.HashSet.new();
             for g in flowing.iter() {
                 bd.flowing.insert(*g);
