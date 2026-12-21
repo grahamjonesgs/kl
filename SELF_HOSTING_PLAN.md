@@ -15487,13 +15487,20 @@ runs with `--match` before the updates, logs in ~/.cache/kl-kf19-tmp):
   `p-4fb8c9ccb066e32a` (latin.kl, `2:4`, 0xff), `p-fb96ddfb625120be` (bad.kl, `2:4`, 0xff): their
   stderr digest, `klc: can't read FILE: stream did not contain valid UTF-8` before, the new line
   now; status 1 both ways.
+- frozen, 1 changed (D3, found by the first full gates run): genboard `mut085`, a gen-board
+  mutant of MMIO_MAP.md that cuts a character short: `klc gen-board: can't read MMIO_MAP.md:
+  stream did not contain valid UTF-8` before, `... can't read MMIO_MAP.md: MMIO_MAP.md:1653:47:
+  invalid UTF-8 (byte 0xe2)` now (gen-board reads through `read_to_string`, 98.6); status 1 both
+  ways.
 - unitgold: nothing (no unit program is affected).
 
 ### 98.8 Gates
 
 `bootstrap/build.sh` (the tree of 4d6129e, the code of both steps): c0, c1, c2; the fixed point
 holds (IR_b == IR_c: x86_64-linux 93,258,996 bytes, klausscpu-linux 93,259,705, identical);
-klc-tools built. The full `klk/tools/gates.sh` runs on this section's commit under the corpus lock
+klc-tools built. The first full `klk/tools/gates.sh` run (on 7485fdd, logs
+~/.cache/kl-kf19-tmp/gates): every gate PASS but frozen, whose one difference was genboard
+`mut085` (98.7), not yet stored. The full `klk/tools/gates.sh` runs again on this section's commit under the corpus lock
 and kl-heavy.sh (gates.sh, not refactor_check.py: KF19 and D3 add records, which the refactor gate
 refuses by design); its results are in the step's report, since a commit after the run would
 invalidate its log. KF19 and D3 change no program's IR or verdict: the delta board run is empty by
