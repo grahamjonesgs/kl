@@ -15368,9 +15368,37 @@ sibling's type error); **no fault or batch record changed** (the new analysis or
 moved no death point). Stored by name after reading each; `--twice` 0 unstable; multidoc
 `--nocache` 0 differ.
 
-BENCH_TBD
+**The benchmark** (`--check targets.txt --phase R3`, this build 2c86f681, under the corpus lock
+but `--force-load`: the load was 14.5 at the start (other sessions' work) and 1.6 to 2.8 from
+five-burst-vscode on; U 2.53 s, drift +9.5%, so the earlier scenarios' ratios are uncertain by
+about that much; log and JSON ~/.cache/kl-lspA3b-tmp/logs/bench-r2fix.*):
 
-GATES_TBD
+| scenario | 92.8 | now | target [R3] |
+|---|---|---|---|
+| five-one-main | 0.99 U | 1.10 U (2.77 s), peak 204 MB | 1.3 U, 450 MB: ok |
+| five-one-check | 1.01 U | 1.08 U (2.74 s), peak 224 MB | 1.3 U, 450 MB: ok |
+| five-editor-check | 2.04 U | 2.27 U | 2.3 U: ok |
+| five-burst | 2.00 U | 2.19 U | 2.3 U: ok |
+| five-burst-vscode | 2.88 U | 3.16 U | 3.3 U: ok |
+| five-hover | 7 ms | 7 ms | |
+| five-main-error | 0.19 U (0.48 s), break 11.4 s, peak 535 MB | 0.19 U (0.48 s), break 12.2 s the first time then 0.48 s, peak 516 MB | none |
+| **five-check-error** (new) | (1.90 s per the review) | **0.18 U (0.46 s)**, peak 211 MB | 0.3 U: ok |
+| **five-check-borrow** (new) | (8.8 to 9.0 s per the review) | **0.75 U (1.89 s)**, peak 215 MB | 1.0 U: ok |
+| five-open | 1.02 U | 1.10 U | 2 U: ok |
+| tools-one | 1.19 U | 1.35 U | |
+| two-programs | 1.06 x tools-one | 1.05 x tools-one | 1.5 x: ok |
+| restore | | 1.09 U | 5.2 U: ok |
+
+Every R3 target is met. The new scenarios are back at K0's (the review's modbreak/modborrow on K0:
+0.51 s and 2.0 s; on this build at load 8 to 9: 0.46 to 0.50 s and 1.9 to 2.0 s, RSS 170 to
+177 MB throughout). The higher ratios of the first scenarios are the start's load (14.5), not
+the change: those scenarios make no fallback.
+
+**Gates**: not run on lspA3b (the supervisor merges lspA3b into int7 and runs one combined full
+gate there). This branch's checks: `bootstrap/build.sh` on the clean tree 2c86f681 (the fixed
+point holds at both targets), `lspgold.py --only fault,batch,multidoc` (1,050 jobs: only the 3
+new records, stored), `--twice` (0 unstable), multidoc `--nocache` (0 differ), and the review's
+probes (above).
 
 ## 93. KF20: views held by format's arguments (2026-12-19)
 
