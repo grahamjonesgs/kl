@@ -1,0 +1,85 @@
+// klc lint's `needless_var_self` (lint-design.md 3.12): a method taking `var self` that never
+// needs it. A method that only calls such methods on `self` needs nothing either (the fixed
+// point): `--fix` changes both. A `pub` one is reported but left by `--fix` (an API change), and
+// so is a private one that calls it. Trait methods and methods named as values are left out.
+// Each `// lint: NAME` line must be reported, nothing else. lintfix runs the program before and
+// after `--fix`.
+// lint-run
+struct C {
+    n: i64,
+    xs: [dyn]i64,
+}
+
+trait Count {
+    fn count(var self) -> i64;
+}
+
+impl Count for C {
+    fn count(var self) -> i64 { // ok: the trait fixes the receiver
+        self.n
+    }
+}
+
+fn poke(c: *C) {
+    c.n += 100;
+}
+
+impl C {
+    fn get(var self) -> i64 { // lint: needless_var_self
+        self.n
+    }
+
+    fn get_twice(var self) -> i64 { // lint: needless_var_self
+        self.get() + self.get()
+    }
+
+    fn set(var self, n: i64) { // ok: assigns a field
+        self.n = n;
+    }
+
+    fn set_twice(var self) { // ok: calls a method that writes
+        self.set(1);
+        self.set(2);
+    }
+
+    fn push(var self, x: i64) { // ok: changes a `[dyn]` in `self`
+        self.xs.push(x);
+    }
+
+    fn give(var self) { // ok: gives `self` as a writable view
+        poke(self);
+    }
+
+    fn first(var self) -> i64 { // lint: needless_var_self
+        if self.xs.len > 0 { self.xs[0] } else { -1 }
+    }
+
+    fn even(var self, k: i64) -> bool { // lint: needless_var_self
+        if k == 0 { true } else { self.odd(k - 1) }
+    }
+
+    fn odd(var self, k: i64) -> bool { // lint: needless_var_self
+        if k == 0 { false } else { self.even(k - 1) }
+    }
+
+    pub fn peek(var self) -> i64 { // lint: needless_var_self
+        self.n
+    }
+
+    fn peek_more(var self) -> i64 { // lint: needless_var_self
+        self.peek() + 1
+    }
+
+    fn as_value(var self) -> i64 { // ok: named as a value below
+        self.n
+    }
+}
+
+fn main() {
+    var c = C { n: 1, xs: [] };
+    c.set_twice();
+    c.push(5);
+    c.give();
+    let f: fn(*C) -> i64 = C.as_value;
+    print(c.get(), " ", c.get_twice(), " ", c.first(), " ", c.even(4), " ", c.peek_more(), " ", c.count(), " ", f(&c), "\n");
+}

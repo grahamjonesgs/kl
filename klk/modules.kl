@@ -105,6 +105,10 @@ pub struct Env {
     /// checks a module that is open with the other modules of an open
     /// program that uses it.
     context: [dyn]String,
+    /// Keep the import records (merge.kl `USE_RECS` and the marks; L3, `klc lint`'s
+    /// `unused_import`): the ide recorder's switch, off in `klc build`, `run`, `test` and
+    /// `check`. Recording only.
+    imports: bool,
 }
 
 /// The language server's reader of a module's file (SH6f1; klc's `Files.read`, lsp.rs

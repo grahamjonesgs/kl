@@ -1,0 +1,24 @@
+// lint-args: -A needless_var_self
+// klc lint's `needless_var_self` when `--fix` leaves the method called (the L3 review's M2): at
+// allow on the command line (or in a `.kllint`), `get` keeps `var self`, so `twice`, turned back
+// to warn by its attribute, is reported but left by `--fix`.
+// lint-run
+struct C {
+    n: i64,
+}
+
+impl C {
+    fn get(var self) -> i64 { // ok: -A needless_var_self
+        self.n
+    }
+
+    #[warn(needless_var_self)]
+    fn twice(var self) -> i64 { // lint: needless_var_self
+        self.get() * 2
+    }
+}
+
+fn main() {
+    var c = C { n: 1 };
+    print(c.get(), " ", c.twice(), "\n");
+}

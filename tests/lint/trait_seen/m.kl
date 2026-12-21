@@ -1,0 +1,6 @@
+// A module of trait_seen's test (main.kl): it loads `x` too.
+use x;
+
+pub fn f() -> i64 {
+    x.one()
+}

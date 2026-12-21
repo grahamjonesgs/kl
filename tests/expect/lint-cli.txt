@@ -186,6 +186,45 @@ out|
 out|     fn f(x: i64) -> i64 { let y = x + 1; return y; }    // before
 out|     fn f(x: i64) -> i64 { let y = x + 1; y }           // after (--fix)
 
+== lint-cli --explain needless_var
+status 0
+out| lint `needless_var` (clarity, warn by default; --fix applies its fix)
+out|
+out| A local declared `var` that nothing ever changes: no assignment to it or into it, no writable
+out| view of it (`&x`, `x[..]`, a `var self` method called on it, a lend to a `*T` or `[]T`
+out| parameter), no `append`, `push` or other change of a `[dyn]` in it, no closure writing it,
+out| no `FnMut` call of it. In Kl `var` does more than allow assignment: `&x` of a `var` is a
+out| writable view, which keeps everyone else off `x` while it lives. So a needless `var` misleads
+out| the reader and makes borrows stricter than they need be. A `&x` or `x[..]` given where a
+out| read-only view is wanted needs nothing, nor does a view held in a `let` and only read; a
+out| raw pointer made from `x` counts (C may write through it). A local never used at all is
+out| `unused_variable`'s. The fix writes `let` for `var` (for a let-else's pattern, when none of
+out| its bindings is changed).
+out|
+out|     var has_recv = caps.len > 0;    // before: never changed
+out|     let has_recv = caps.len > 0;    // after (--fix)
+
+== lint-cli --explain needless_var_self
+status 0
+out| lint `needless_var_self` (clarity, warn by default; --fix applies its fix)
+out|
+out| A method takes `var self` but never needs it: nothing writes through `self`, takes a writable
+out| view of a place in it, calls a `var self` method on it that needs it, or uses `self` as a
+out| writable pointer (returns it, passes it, captures it in a closure). A method it calls on
+out| `self` that needn't take `var self` either needs nothing: methods that call only each other
+out| are reported together. `var self` makes every call take a writable view of the receiver: it
+out| needs a `var` receiver and shuts out every other view of it during the call; `self` lets
+out| read-only callers in. Not reported: trait methods and their `impl`s
+out| (the trait fixes the receiver; `Drop.drop` always takes `var self`), and a method ever named
+out| as a value (`P.sum` as a `fn(*P) -> i64`: function types must match exactly). The fix
+out| deletes `var `; for a `pub` method it is an API change (a caller holding the method as a
+out| value of a written `fn(*T)` type stops compiling), so `--fix` applies it only to private
+out| methods (not to one calling such a `pub` method, or a method whose own report is allowed,
+out| skipped or not made), and the editor offers it for the others.
+out|
+out|     fn is_aggregate(var self, t: i64) -> bool {      // before
+out|     fn is_aggregate(self, t: i64) -> bool {          // after
+
 == lint-cli --explain noop_drop
 status 0
 out| lint `noop_drop` (clarity, warn by default)
@@ -331,6 +370,40 @@ out|         match next() { None => return false, Some(x) => use(x) }
 out|     }
 out|     false                       // unreachable: the loop only ends by `return`
 
+== lint-cli --explain unused_import
+status 0
+out| lint `unused_import` (unused, warn by default; --fix applies its fix)
+out|
+out| A `use m;` that no qualified name `m.x` goes through, or a name in `use m.{a, b}` that no
+out| name of the file resolves to. A `use` that lets the file see a trait whose method it calls
+out| is used. The fix removes the name from the list, or the whole `use`; a list whose names all
+out| go but whose module a qualified `m.x` (or a trait) still needs becomes `use m;`.
+out| A module can add to a program just by being loaded: a device, an `interrupt` or `every`
+out| handler, an `export fn`, a `test fn` (`klc test` runs those of every loaded module), or a
+out| trait `impl` for a type defined elsewhere (an operator, a `Drop`). Whole `use`s are reported
+out| only as many as can go together with every such module still loaded: removing one could
+out| change what the program does with no error. That judges the programs given: a module shared
+out| with a program not named on the command line is judged without it (name every program that
+out| uses the module; a whole `use` goes only if each of them can do without it). Removing a `use`
+out| of a module still loaded another way can change the order `klc test` runs the tests in.
+out|
+out|     use json.{Json, Obj};       // before: `Obj` is never used
+out|     use json.{Json};            // after (--fix)
+
+== lint-cli --explain unused_param
+status 0
+out| lint `unused_param` (unused, allow by default; --fix applies its fix)
+out|
+out| A parameter the function's body never reads. Off by default: a function often takes a
+out| parameter it doesn't need because of what calls it (a table of handlers of one type). Not
+out| reported: `self`, names starting with `_`, functions without a body, `extern` and `export`
+out| functions, closures, trait methods and their `impl`s, and functions named as values (a
+out| function type fixes their parameters). The fix renames it `_name`, which says it is unused
+out| on purpose (no fix when `_name` is taken in the function).
+out|
+out|     fn add_helper(name: str, f: i64) -> i64 { f + 1 }      // before
+out|     fn add_helper(_name: str, f: i64) -> i64 { f + 1 }     // after (--fix)
+
 == lint-cli --explain unused_result
 status 0
 out| lint `unused_result` (correctness, warn by default; --fix applies its fix)
@@ -474,6 +547,10 @@ out| match_bool                  style        warn  fix  `match b { true => .., 
 out| single_match                style        warn       a `match` with one arm and `_ => {}` is an `if let`
 out| question_mark               style        warn  fix  `let Some(x) = e else { return None };` is `let x = e?;`
 out| needless_range_loop         style        allow      `for i in 0..xs.len` that only reads `xs[i]`: iterate over `xs`
+out| unused_import               unused       warn  fix  a `use` (or a name in `use m.{...}`) that nothing needs or loads
+out| unused_param                unused       allow fix  a parameter the body never reads; fix: `_name`
+out| needless_var                clarity      warn  fix  a `var` that is never changed: make it `let`
+out| needless_var_self           clarity      warn  fix  a method takes `var self` but never changes `self`
 out| all_zero_drop               correctness  warn       klc: a value of a type with a `Drop` that can be all zero while live
 out| raw_outlives_owner          correctness  warn       klc: an owner dropped while a raw pointer made from it may be used
 out| free_box_not_content        correctness  warn       klc: `free` of a box of a `T` frees the box, not the `T`
@@ -530,6 +607,10 @@ out| recursive_fmt correctness warn
 out| wait_without_timeout correctness warn
 out| consuming_read_twice correctness warn
 out| useless_critical clarity warn
+out| unused_import unused warn
+out| unused_param unused allow
+out| needless_var clarity warn
+out| needless_var_self clarity warn
 
 == lint-cli --target z80 x.kl
 status 2

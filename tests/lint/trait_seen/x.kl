@@ -1,0 +1,16 @@
+// A module of trait_seen's test (main.kl): a trait, and its `impl` for another module's type.
+use y;
+
+pub trait Twice {
+    fn twice(self) -> i64;
+}
+
+impl Twice for y.T {
+    fn twice(self) -> i64 {
+        self.v * 2
+    }
+}
+
+pub fn one() -> i64 {
+    1
+}

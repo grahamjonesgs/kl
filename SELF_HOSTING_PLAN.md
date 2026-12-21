@@ -17216,6 +17216,286 @@ under the ceiling.
 Pending after the merge: the supervisor's confirmation that KF19's delta board run is empty by
 construction (OPEN_ITEMS, KF19: no program's IR or verdict changed).
 
+## 104. L3: the compiler's facts and four rules (2026-12-21)
+
+The lint design's step L3 (~/.cache/kl-posth2-tmp/lint-design.md 2.6, 3.8, 3.10 to 3.12, the L3
+row, appendix A): the checker and the loader record what `klc lint` needs to know about writes
+and imports, and four rules read it. Branch `lint3`, from `int7` (fbdbaea4). Graham: "You decide
+the rules for this first pass".
+
+### 104.1 The facts (recording only)
+
+Everything below is recorded only while the ide index records (`rec.on`: the language server,
+`dump-ide`, `check --record`, `klc lint`), so `klc build`, `run`, `test` and `check` do exactly
+what they did (invariant 15; 104.5 checks it).
+
+- **ide.kl**: `Index.wrote` (the declarations a write needed writable: a `var` local's name, or
+  a method's `self`) and `Index.wrote_calls` (a receiver of a `var self` method, with the method:
+  needed only as long as that method needs `var self`). Neither is printed by `dump-ide`; with
+  `--sites` they are `call wrote` / `call wrote_call` lines, so `sh6.py sites --count` sees the
+  sites reached.
+- **check.kl**, at the mutability sites (15 calls in `lend`, `check_assignable`, `slice`, the
+  three `AddrOf`s of `addr_of`, `mut_receiver`, `seq_method`, `slice_method`, `dyn_recv`,
+  `receiver`, `receiver_place`, `dyn_method`, `writable_place`): `needs_of` walks the place to
+  the `var` local it is rooted in, or through a writable view to `self` (`view_needs`; a `box
+  []T` owns its elements as an array does). Four refinements, each found by comparing with the
+  oracle:
+  - **A view counts by its final type.** `&x` and `x[..]` are recorded when made but decided
+    after every body is checked (`views_made`, `views_wrote`): an argument of a `*const T` or
+    `[]const T` parameter is retyped read-only in place, and then needed nothing. A raw or owning
+    final type (`&x as *raw T`, an `extern`'s `*u8`) counts: C may write through it.
+  - **A view held in a binding counts when it is written through.** A `match`, `if let`, `while
+    let` or `let` pattern binding owner parts through a writable view, and a `let q = &x`
+    (`Fs.view_locals`), pass their needs on to the bound local: a write through it records
+    them, and so does a bare use of it whose final type is still writable (not an operand of
+    `*`, `[]` or `.`). Before this, every writable `match` on `self` counted, and 40 of the
+    oracle's `var self` methods were missed.
+  - **A `var self` receiver names the callee** (`wrote_call`, `recv_fid` set around `receiver`
+    by `method_call`), so the rule can take a fixed point.
+  - **merge.kl's import records** (`UseRec`, `NAME_MARKS`, `QUAL_MARKS`, `take_imports`), on
+    when `Env.imports` is (set from `record` in pipeline.kl; false in dumpcmd, doc, genboard):
+    a name marked where it resolves (`Modules.key`'s two import branches, names.kl
+    `hides_prelude`, contexts.kl `written`), a module marked where `m.x` resolves (`path`,
+    `field`). Each `use` records the module it names (`UseRec.dep`), and `ADDS` which modules add
+    to the program by being loaded (a device, an `interrupt` or `every` handler, an `export fn`,
+    a `test fn`, an `impl` for another module's type); lint_rules.kl `removable` judges the
+    removals against them (104.9; at first each `use` alone, merge.kl's `drops_adding`). A `use`
+    through which the file sees a trait whose method, function or constant it calls is marked
+    as qualified (check.kl `saw_trait`, 104.9).
+- **pipeline.kl**: `LINT_HOOK` takes the import records as a third read-only argument.
+
+### 104.2 The rules
+
+| rule | group, level | fix | klk (main.kl + tools.kl) |
+|---|---|---|---|
+| `unused_import` | unused, warn | drop the name, the whole `use` (a trailing comment stays), or the list (`use m;`); machine-applicable | 162 |
+| `unused_param` | unused, **allow** | `_name` | 23 |
+| `needless_var` | clarity, warn | `let`; machine-applicable | 58 |
+| `needless_var_self` | clarity, warn | delete `var `; machine-applicable for a private method whose callees `--fix` changes too | 120 (23 `pub`, 3 private ones calling those) |
+
+- `needless_var_self` is a fixed point: a method needs `var self` if something writes through
+  `self`, takes a writable view in it, uses `self` bare as a writable view, or calls a method on
+  `self` that needs it. `even`/`odd` calling each other are reported together. For `--fix` the
+  `pub` ones count as needing it, so a private caller of one is reported with a note and left.
+  lint.kl's `dropped` judges this rule by position (the fixed edit's offset mapped through the
+  other edits), not by count: fixing `get` makes `get_twice` a new hit, which the count rule
+  refused.
+- `needless_var` leaves out a local never used at all (that is `unused_variable`'s; reporting
+  both was noise).
+- Not reported, per the design: trait methods and their `impl`s, methods and functions named as
+  values, `main`, tests, closures, non-Kl ABIs (`unused_param`); `_` names.
+
+**Against the corrected oracle (appendix A, measured at 9f5449bf; klk has changed since, so the
+comparison is by file and name):**
+- `needless_var`: klk 58, the oracle's 58. By distinct line text, 37 of its 38; the other is
+  stacklimit.kl's `mallopt`, written through `&mallopt as *raw ...`, which the oracle counted
+  only because its raw-pointer exclusion missed a function value: the rule is right.
+- `needless_var_self`: all 118 of fp_self's 129 that still exist (hirio.kl's 11 `e_*` and
+  `params_list` are gone from klk), and 2 more (graph.kl `outer_root` and `tail_places`, which
+  only read and call `strip`; correct). 23 `pub`, as 3.12 says.
+- `unused_import`: every oracle hit still in the tree found (cfgdump.kl is gone); klk has 162
+  now (it was 119 names in 89 `use`s), mostly lsp_*.kl and hirio.kl.
+- `unused_param`: 23, the design's "about 20 real ones" (its 47 included the dispatch tables,
+  excluded here as functions named as values); every hit read, each genuine (f8_place_ok's
+  `top`, add_helper's `name`, fn_slot's `dt`, viewparams.kl's unused `fs`, ...).
+- **Verified by applying them:** each rule's fixes applied to a copy of klk (`--fix` with only
+  that rule at warn) and `klc check klk/main.kl` and `klk/tools.kl` both clean: 162 import
+  removals, 58 `let`s, 94 `var self`s (the other 26 are the `pub` ones and their callers).
+
+**The corpus** (expect.py's `lint` family, distinct positions; tests/run's modules may be seen
+from more than one root):
+
+| | lib | klk | tests/run | examples + guide | hw + libtests |
+|---|---|---|---|---|---|
+| `needless_var` (oracle 3.11: 0/58/157/6/2) | 0 | 58 | 155 | 6 | 3 |
+| `needless_var_self` (3.12: klk 129, tests/run 11) | 0 | 120 | 8 | 0 | 0 |
+| `unused_import` (3.8: 119 klk, 1 guide) | 0 | 162 | 1 | 1 (guide 5, `use cmp;`) | 1 |
+| `unused_param` (3.10: 0/47/211/3/0, at -W) | | 23 | 213 fixed by lintrun | | |
+
+Read: every `var self` and import hit, and the `var` hits by kind (50 of tests/run's are `var k =
+1;` captured by `move` closures in the generated lifetime probes; the rest locals read only).
+The three corpus imports: tests/run/gtraits_every `use big;` (its `impl ops.Add for Big` is for
+its own type and `Big` is never used: the program runs the same without it), tests/hw
+random_hardware `use board;` (lib/random.kl uses `board` itself), the guide's `use cmp;` (3.8's).
+tests/run's `var self`: 8 of the oracle's 11. The three missed are closures_capture_workarounds
+`j3`, `j4`, `j7`, whose closures capture `self` (a capture counts as a writable use of `self`,
+2.6), and lifetimes_xpart_g04 `m2`, whose `self.sv.touch()` reads a `*S` field through `self`
+as a receiver, counted as a bare writable use rather than a call edge (OPEN_ITEMS). `lintrun`
+(every run program, `--fix -W all`) applies 165 `needless_var`, 9 `needless_var_self`, 3
+`unused_import` and 213 `unused_param` fixes and every program still runs as stored.
+
+### 104.3 Tuning (Graham's "you decide")
+
+Nothing dropped; four rules as the design has them, with these choices:
+- **`needless_var` skips a local nobody uses** (`unused_variable` reports it, with its own fix):
+  reporting both on `var c = 3;` was the first noise found in tests/lint.
+- **The view facts were narrowed until the oracle matched** (104.1): the first cut, which
+  counted every writable `&x`, `x[..]` and writable `match` when made, found 23 of the oracle's
+  38 `var` lines and 54 of its 129 `var self`s; deciding views by their final type, passing
+  pattern- and `let`-bound views' needs on to their writes, and the fixed point over `var self`
+  calls brought both to the oracle's sets. Each narrowing keeps what it can't decide as a write
+  (a view whose final type is writable, raw or owning; a bare use of a bound view that stays
+  writable), so a miss is possible. What makes a wrong report impossible is that every write
+  reaches a place kind `needs_of` and `view_needs` know: a write to any other kind would record
+  nothing (their `_ => {}` arms), but the HIR puts an explicit `Deref` on every write through a
+  view, so none reaches them (corrected after the review's n1; the fix-and-check of 104.2 and
+  the review's ~90 probes found no wrong report).
+- **`unused_import`'s loading exemption is per edge**, not per module: a `use` of a module that
+  loads a `test fn` module is reported if the program still loads it some other way. The first
+  cut exempted every `use` whose module reached such a module transitively, which in klk is
+  nearly all of them (133 against 162 hits, main.kl's nine missed).
+- **`unused_import`'s whole-line removal keeps a trailing `//` comment** (in its place, at the
+  line's start) rather than deleting it: tests/lint's marks are such comments, and a real one
+  says something about the file.
+- **`needless_var_self` with `pub`:** reported (3.12), `--fix` leaves it, with a note; a private
+  method calling one is left too, with its own note (the fixed point for `--fix` counts `pub`
+  methods as needing `var self`).
+- `unused_param` stays off by default (3.10).
+
+### 104.4 Tests
+
+- **tests/lint/needless_var.kl** (`// lint-run`): six hits (a plain `var`, `&p` to a `*const`
+  parameter, `xs[..]` to a `[]const` one, a view in a `let` only read, a writable `match` binding
+  only read, a `var` only read through `.len`) beside nine near misses (assignment, `&q` to a `*T`
+  parameter, a `var self` method, a writable slice, a write through a `let`-held view and
+  through a `match` binding, a raw pointer written through, `push`).
+- **tests/lint/needless_var_self.kl** (`// lint-run`): seven hits (a getter, a method calling
+  only it, one reading `self.xs`, `even`/`odd` calling each other, a `pub` one and a private one
+  calling it) beside a trait `impl`, a method named as a value, and methods that assign, call a
+  writer, `push` and pass `self` on. `--fix` changes five; the run is the same before and after.
+- **tests/lint/unused_param.kl** (`-W unused_param`, `// lint-run`): two hits beside `_b`, a trait
+  `impl` and a function named as a value.
+- **tests/lint/unused_import/** (main.kl and six modules, each also a root): two names of a
+  list, a whole `use`, a list with nothing used, a list whose module is used qualified (fixed to
+  `use quals;`); not reported: a `test fn` module, a module with an `impl` of its trait for
+  another module's type. `--fix` removes five; the run is the same before and after.
+- Changed marks: tests/lint/redundant_format_later.kl:59 `var v = &r;` (`needless_var` too), and
+  tests/lint/let_and_return.kl's `owner` gets `#[allow(needless_var)]`, so the mark's comment
+  doesn't keep `let_and_return`'s fix out.
+- tests/lint/registry.txt: the four names appended (`unused_import unused warn`, `unused_param
+  unused allow`, `needless_var clarity warn`, `needless_var_self clarity warn`).
+
+### 104.5 On and off
+
+- `sh6.py onoff` (every `dump-ide` against `--off`, and `check --record --diag-keys` against
+  `check --diag-keys`): 6,809 jobs, 0 differ.
+- `expect.py --only build --every 5` (the IR digests and diagnostics of every fifth build record
+  against int7's): 2,782 jobs, 0 differ. The bootstrap's fixed point holds (IR_b == IR_c).
+- `sh6.py applyfix`: 3,708 jobs, 0 differ.
+
+### 104.6 Speed
+
+`klc check klk/main.kl` and `klc-tools lint klk/main.kl`, build/ against int7's (base), median of
+5 interleaved, load 6 to 10 of 24 (other sessions' gates):
+
+| | base | L3 |
+|---|---|---|
+| `check` | 1.95 s, 111 MB | 1.78 s, 111 MB |
+| `check --record` (the hooks on) | 2.91 s, 148 MB | 2.77 s, 149 MB |
+| `lint` | 2.14 s, 150 MB | 2.18 s, 152 MB |
+
+`lint` is 1.22x `check` (the bound 1.6x) and its peak under `check --record`'s 160 MB bound;
+the hooks cost nothing measurable in `check --record` (the noise is larger). `KLK_LINT_TIMES=1`:
+the rules take 61 ms of 2.18 s (base 41-55 ms), 2.8%, under the 10% bound; the analysis is the
+same 2.16-2.19 s.
+
+### 104.7 Records
+
+Changed, each read and stored by name (`--update KEY`):
+
+| record | why |
+|---|---|
+| lint of 147 corpus programs (tests/run, tests/hw, tests/libtests, the guide's) | new `needless_var`, `needless_var_self` and `unused_import` warnings added (104.2); lines added only |
+| lint of tests/lint/let_and_return.kl | its lines moved by three (the `#[allow]` and its comment) |
+| lint of tests/lint/redundant_format_later.kl | `needless_var` at line 59, marked |
+| lintfix of tests/lint/l4_crlf.kl, l4_crlf_format.kl, self_assign.kl, redundant_format_later.kl | once `self_assign`'s fix deletes `a = a;` the `var` is needless, so the second round makes it `let` (and the marked one) |
+| lintfix of tests/lint/let_and_return.kl | the lines moved |
+| lint-cli `--list`, `--names` | the four rules in the table (before klc's thirteen) and the registry |
+| lintrun of 165 programs | the fixed counts gain `needless_var` (165), `needless_var_self` (9), `unused_import` (3) and `unused_param` (213, at `-W all`); every one still "run as stored" |
+| frozen fmtmut tests/lint/redundant_format_later.kl | the file changed |
+
+New: the tests' lint, lintfix, fmt-repo and frozen fmtmut records, and `lint-cli --explain` of
+the four names (expect.py's `LINT_NAMES` gains them).
+
+### 104.8 Gates
+
+Run on build/ (bootstrap/build.sh, the fixed point holds): tests/lint, `lint` and `lintfix`
+(all 1,619 jobs: the differences above, each read), `lintrun` (1,407: the 165 above), `sh6.py
+onoff` and `applyfix` and a fifth of `build` (104.5), `sh6.py sites` regenerated (5 new record
+sites: `ide.wrote` at `wrote_place`, `wrote_view`, `wrote_recv`, `views_wrote`, `ide.wrote_call`
+at `wrote_recv`). The full gates.sh is left to the int8 merge.
+
+### 104.9 Review fix-ups (2026-12-21)
+
+The L3 review (~/.cache/kl-lint3-review/review.md, its probes in t/ and harness lt.sh): one
+BLOCKER, two MAJORs, one MINOR, two NITs. The write facts were sound and are unchanged.
+
+- **B1: a `use` that lets the file see a trait.** A trait's methods are found only in a file
+  that `use`s its module (check.kl `traits_visible`), and nothing marked that use, so `unused_import`
+  reported it and its fix broke the program (t/trait_seen, trait_seen2, trait_seen3). check.kl
+  `saw_trait` now marks it, as a qualified use (merge.kl `mark_qual`: a listed `use x.{Twice};`
+  becomes `use x;` rather than going), wherever a trait from `traits_visible` gives the code a
+  method, function or constant: `generic_trait_cands`, `trait_method_call`, `type_trait_call`,
+  `type_trait_value`, `const_cands` and `has_trait_fn` (the seventh user, `no_method`'s note,
+  is an error path). Not for the file's own traits or the prelude's. Recording only
+  (`merge.IMPORTS_ON`).
+- **M1: removals judged together, and across roots.** Each whole `use` was judged alone ("would
+  removing it unload a module that adds"), so two `use`s that each load the same `test fn` module
+  were both reported and both removed, within one program as well as across two (a case the
+  review's t/sh shows across roots; within one root it was found while fixing). merge.kl now
+  records each `use`'s module (`UseRec.dep`) and the modules that add (`ADDS`) instead of a
+  per-`use` `loads`; lint_rules.kl `removable` takes the whole `use`s in order, each only if,
+  with those taken before it, every module that adds is still loaded (merge.kl's `loads_adding`
+  and `drops_adding` are gone). Across roots, lint.kl keeps a whole-`use` removal only if every
+  other root that loads its file reports it too (`RootUses`: each root's loaded files and its
+  removals, keyed by file, the `use`'s text and its ordinal); so that the first root knows the
+  later ones', every root after the first is analysed once first, and a root's own final run
+  (after its fixes) replaces that. A subset of each program's own jointly safe set is safe for
+  it, so the intersection is. `klc lint --fix main.kl progb.kl` on t/sh now leaves m.kl's `use
+  x;` (progb's `x_works` still runs), in either order. `--explain unused_import` says a run
+  judges only the programs given. Cost: klk's main.kl + tools.kl lint 5.2 to 7.7 s (one more
+  analysis); one root unchanged (2.05/2.12 s); skipped when the command line sets
+  `unused_import` to allow.
+- **M2: a callee `--fix` leaves.** `needless_var_self`'s `--fix` fixed point counted every
+  candidate callee as changeable; one kept at `var self` by `#[allow]`, a `.kllint` allow or
+  `skip`, or not reported (no `var` found) made its caller's machine-applicable fix fail to
+  compile (t/nvs2.kl). Such callees now seed the fixed point as `pub` ones do (`need_kept`;
+  lint.kl gives lint_rules `LEFT`, the root's levels, the attributes' scopes and skipped files);
+  the caller is reported, not machine-applicable, with the note "it calls a method on `self`
+  that keeps `var self` under `klc lint --fix` ...". The `pub` note is unchanged.
+- **m1** (removing a `use` can reorder `klc test`'s output): noted in `--explain` and
+  OPEN_ITEMS, not exempted.
+- **n1:** 104.3's "what can't be traced counts as a write" corrected (what makes a wrong report
+  impossible is that every write reaches a known place kind). **n2:** tests/lint/unused_import's
+  `use extra;` comment gives both reasons (it is also the trait's `use` now).
+
+**Tests** (tests/lint, each file a root): trait_seen/, trait_seen2/, trait_seen3/ (the review's
+probes; trait_seen2's fix writes `use x;`); unused_import_shared/ (t/sh: main.kl and progb.kl
+each name the other as a second root in `// lint-args:`, so `lint` and `lintfix` run both
+orders, and lintfix's "only the root's file changes" fails if m.kl's `use` goes);
+unused_import_paths/ (two `use`s loading one `test fn` module: only the first reported);
+needless_var_self_left.kl (`#[allow]` on a method and on an `impl`) and needless_var_self_cli.kl
+(`-A` on the command line, `#[warn]` on the caller).
+
+**Probes:** lt.sh on all of the review's t/ (nv1-6, nvs1-3, up1, ui1-3, sh, sh2, ord, trait_seen,
+trait_seen2, trait_seen3): each lints, fixes, checks and runs the same before and after, no
+fix refused (t/gi, a scratch program that doesn't compile, fails the same before and after).
+B1's three no longer report the trait's `use` (trait_seen2: `use x;`), sh2's main.kl `use x;`
+neither; nvs2's `twice` is no longer machine-applicable. **klk** (main.kl + tools.kl, the four
+rules at warn): the same hits as before, byte for byte (162 / 58 / 120 / 21 at -W); `--fix` of
+all three warn rules together on a copy: 162 + 58 + 94 fixes, both roots check clean.
+
+**Gates** (build/ from bootstrap/build.sh, the fixed point holds at both targets): `expect.py
+--only lint` 1,577 jobs, 23 differ: the 20 new tests' records, tests/lint/unused_import/main.kl
+(its lines moved by one, n2's header) and `--explain unused_import` / `needless_var_self`; no
+corpus record changed (the hits of tests/run, tests/hw, examples, libtests and the guide are
+the same). `lintfix` 86, 21 differ (the new tests', unused_import/main.kl's lines); `lintrun`
+1,407, 0 differ; `sh6.py onoff` 6,836 jobs, 0 differ; `applyfix` 3,733, 0 differ; `sh6.py
+sites` regenerated (lines moved; no site added or gone). New and changed records, each read,
+stored by key: lint, lintfix, fmt-repo and frozen fmtmut of the 20 new files, lint and lintfix
+and fmtmut of tests/lint/unused_import/main.kl, and the two `--explain`s. The full gates.sh is
+left to the supervisor's batch.
+
 ## 105. P1a: back-end comments (2026-12-21)
 
 P1, family 1: the comments of the back end rewritten in klk's own terms (branch `p1a`, from

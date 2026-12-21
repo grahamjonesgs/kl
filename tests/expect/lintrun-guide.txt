@@ -21,7 +21,8 @@ unchanged
 unchanged
 
 == lintrun guide/guide-02-values-and-types-L166.kl
-unchanged
+klc lint: guide-02-values-and-types-L166.kl: fixed 1 (needless_var 1)
+run as stored
 
 == lintrun guide/guide-02-values-and-types-L188.kl
 unchanged
@@ -127,13 +128,15 @@ unchanged
 unchanged
 
 == lintrun guide/guide-05-structs-arrays-slices-strings-L132.kl
-unchanged
+klc lint: guide-05-structs-arrays-slices-strings-L132.kl: fixed 1 (needless_var 1)
+run as stored
 
 == lintrun guide/guide-05-structs-arrays-slices-strings-L161.kl
 unchanged
 
 == lintrun guide/guide-05-structs-arrays-slices-strings-L229.kl
-unchanged
+klc lint: guide-05-structs-arrays-slices-strings-L229.kl: fixed 1 (unused_import 1)
+run as stored
 
 == lintrun guide/guide-05-structs-arrays-slices-strings-L284.kl
 unchanged
@@ -193,7 +196,8 @@ unchanged
 unchanged
 
 == lintrun guide/guide-06-ownership-and-borrowing-L130.kl
-unchanged
+klc lint: guide-06-ownership-and-borrowing-L130.kl: fixed 1 (needless_var 1)
+run as stored
 
 == lintrun guide/guide-06-ownership-and-borrowing-L1397.kl
 unchanged
@@ -226,7 +230,8 @@ unchanged
 unchanged
 
 == lintrun guide/guide-06-ownership-and-borrowing-L2048.kl
-unchanged
+klc lint: guide-06-ownership-and-borrowing-L2048.kl: fixed 1 (unused_param 1)
+run as stored
 
 == lintrun guide/guide-06-ownership-and-borrowing-L206.kl
 unchanged
@@ -443,10 +448,12 @@ unchanged
 unchanged
 
 == lintrun guide/guide-10-generics-L304.kl
-unchanged
+klc lint: guide-10-generics-L304.kl: fixed 1 (needless_var 1)
+run as stored
 
 == lintrun guide/guide-10-generics-L338.kl
-unchanged
+klc lint: guide-10-generics-L338.kl: fixed 1 (unused_param 1)
+run as stored
 
 == lintrun guide/guide-10-generics-L358.kl
 unchanged
@@ -461,7 +468,8 @@ unchanged
 unchanged
 
 == lintrun guide/guide-10-generics-L580.kl
-unchanged
+klc lint: guide-10-generics-L580.kl: fixed 2 (unused_param 1, needless_var 1)
+run as stored
 
 == lintrun guide/guide-10-generics-L59.kl
 unchanged
@@ -773,7 +781,8 @@ unchanged
 unchanged
 
 == lintrun guide/guide-18-bare-metal-L85.kl
-unchanged
+klc lint: guide-18-bare-metal-L85.kl: fixed 1 (needless_var 1)
+run as stored
 
 == lintrun guide/guide-19-interrupts-and-time-L171.kl
 klc lint: guide-19-interrupts-and-time-L171.kl: fixed 1 (unused_variable 1)

@@ -1,0 +1,46 @@
+// klc lint's `needless_var_self` when `--fix` leaves the method called (the L3 review's M2): a
+// method kept at `var self` by `#[allow(needless_var_self)]` (on it, or on its `impl`) needs
+// `var self` from its callers on `self`, as a `pub` one does. They are reported, with a note,
+// but `--fix` leaves them: their fix alone wouldn't compile. A private method calling one that
+// `--fix` does change is changed with it.
+// lint-run
+struct C {
+    n: i64,
+}
+
+impl C {
+    #[allow(needless_var_self)]
+    fn get(var self) -> i64 { // ok: allowed
+        self.n
+    }
+
+    fn twice(var self) -> i64 { // lint: needless_var_self
+        self.get() * 2
+    }
+
+    fn get2(var self) -> i64 { // lint: needless_var_self
+        self.n + 1
+    }
+
+    fn twice2(var self) -> i64 { // lint: needless_var_self
+        self.get2() * 2
+    }
+}
+
+#[allow(needless_var_self)]
+impl C {
+    fn third(var self) -> i64 { // ok: allowed on the `impl`
+        self.n * 3
+    }
+}
+
+impl C {
+    fn sixth(var self) -> i64 { // lint: needless_var_self
+        self.third() * 2
+    }
+}
+
+fn main() {
+    var c = C { n: 1 };
+    print(c.get(), " ", c.twice(), " ", c.twice2(), " ", c.sixth(), "\n");
+}

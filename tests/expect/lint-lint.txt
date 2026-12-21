@@ -399,43 +399,43 @@ err| 30 |     let n = mk(k + 10).k + local.k;
 err|    |         ^
 err|   = help: write its value as the block's last expression
 err|   = note: lint `let_and_return` (style)
-err| tests/lint/let_and_return.kl:37:5: warning: `d` is returned right after it is bound
-err| 37 |     d // lint: let_and_return
+err| tests/lint/let_and_return.kl:40:5: warning: `d` is returned right after it is bound
+err| 40 |     d // lint: let_and_return
 err|    |     ^
-err| tests/lint/let_and_return.kl:36:9: note: bound here
-err| 36 |     var d = mk(k + 1);
+err| tests/lint/let_and_return.kl:39:9: note: bound here
+err| 39 |     var d = mk(k + 1);
 err|    |         ^
 err|   = help: write its value as the block's last expression
 err|   = note: lint `let_and_return` (style)
-err| tests/lint/let_and_return.kl:43:9: warning: `t` is returned right after it is bound
-err| 43 |         t // lint: let_and_return
+err| tests/lint/let_and_return.kl:46:9: warning: `t` is returned right after it is bound
+err| 46 |         t // lint: let_and_return
 err|    |         ^
-err| tests/lint/let_and_return.kl:42:13: note: bound here
-err| 42 |         let t = format("yes");
+err| tests/lint/let_and_return.kl:45:13: note: bound here
+err| 45 |         let t = format("yes");
 err|    |             ^
 err|   = help: write its value as the block's last expression
 err|   = note: lint `let_and_return` (style)
-err| tests/lint/let_and_return.kl:47:5: warning: `s` is returned right after it is bound
-err| 47 |     s // lint: let_and_return
+err| tests/lint/let_and_return.kl:50:5: warning: `s` is returned right after it is bound
+err| 50 |     s // lint: let_and_return
 err|    |     ^
-err| tests/lint/let_and_return.kl:41:9: note: bound here
-err| 41 |     let s = if c {
+err| tests/lint/let_and_return.kl:44:9: note: bound here
+err| 44 |     let s = if c {
 err|    |         ^
 err|   = help: write its value as the block's last expression
 err|   = note: lint `let_and_return` (style)
-err| tests/lint/let_and_return.kl:68:5: warning: `y` is returned right after it is bound
-err| 68 |     y // lint: let_and_return
+err| tests/lint/let_and_return.kl:71:5: warning: `y` is returned right after it is bound
+err| 71 |     y // lint: let_and_return
 err|    |     ^
-err| tests/lint/let_and_return.kl:66:9: note: bound here
-err| 66 |     let y = k * 3;
+err| tests/lint/let_and_return.kl:69:9: note: bound here
+err| 69 |     let y = k * 3;
 err|    |         ^
 err|   = help: write its value as the block's last expression
 err|   = note: lint `let_and_return` (style)
-err| tests/lint/let_and_return.kl:95:9: warning: `x` is returned right after it is bound
-err| 95 |         x // lint: let_and_return
+err| tests/lint/let_and_return.kl:98:9: warning: `x` is returned right after it is bound
+err| 98 |         x // lint: let_and_return
 err|    |         ^
-err| tests/lint/let_and_return.kl:94:13: note: bound here
-err| 94 |         let x = mk(20).k;
+err| tests/lint/let_and_return.kl:97:13: note: bound here
+err| 97 |         let x = mk(20).k;
 err|    |             ^
 err|   = help: write its value as the block's last expression
 err|   = note: lint `let_and_return` (style)
@@ -771,6 +771,113 @@ err|    |     ^^^^^^^^
 err|   = help: write the value alone, as the body's last expression
 err|   = note: lint `needless_return` (style)
 
+== lint tests/lint/needless_var.kl
+status 0
+err| tests/lint/needless_var.kl:48:9: warning: `a` is never changed, so it needn't be a `var`
+err| 48 |     var a = 1; // lint: needless_var
+err|    |         ^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
+err| tests/lint/needless_var.kl:51:9: warning: `p` is never changed, so it needn't be a `var`
+err| 51 |     var p = P { x: 1, y: 2 }; // lint: needless_var
+err|    |         ^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
+err| tests/lint/needless_var.kl:57:9: warning: `xs` is never changed, so it needn't be a `var`
+err| 57 |     var xs = [1, 2, 3]; // lint: needless_var
+err|    |         ^^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
+err| tests/lint/needless_var.kl:64:9: warning: `t` is never changed, so it needn't be a `var`
+err| 64 |     var t = P { x: 1, y: 1 }; // lint: needless_var
+err|    |         ^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
+err| tests/lint/needless_var.kl:72:9: warning: `o2` is never changed, so it needn't be a `var`
+err| 72 |     var o2 = [Some(B { v: [] })]; // lint: needless_var
+err|    |         ^^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
+err| tests/lint/needless_var.kl:81:9: warning: `unread` is never changed, so it needn't be a `var`
+err| 81 |     var unread = [0; 2]; // lint: needless_var
+err|    |         ^^^^^^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
+
+== lint tests/lint/needless_var_self.kl
+status 0
+err| tests/lint/needless_var_self.kl:28:12: warning: `get` takes `var self` but never changes `self`
+err| 28 |     fn get(var self) -> i64 { // lint: needless_var_self
+err|    |            ^^^^^^^^
+err|   = help: take `self`: callers that hold only a read-only view can call it too
+err|   = note: lint `needless_var_self` (clarity)
+err| tests/lint/needless_var_self.kl:32:18: warning: `get_twice` takes `var self` but never changes `self`
+err| 32 |     fn get_twice(var self) -> i64 { // lint: needless_var_self
+err|    |                  ^^^^^^^^
+err|   = help: take `self`: callers that hold only a read-only view can call it too
+err|   = note: lint `needless_var_self` (clarity)
+err| tests/lint/needless_var_self.kl:53:14: warning: `first` takes `var self` but never changes `self`
+err| 53 |     fn first(var self) -> i64 { // lint: needless_var_self
+err|    |              ^^^^^^^^
+err|   = help: take `self`: callers that hold only a read-only view can call it too
+err|   = note: lint `needless_var_self` (clarity)
+err| tests/lint/needless_var_self.kl:57:13: warning: `even` takes `var self` but never changes `self`
+err| 57 |     fn even(var self, k: i64) -> bool { // lint: needless_var_self
+err|    |             ^^^^^^^^
+err|   = help: take `self`: callers that hold only a read-only view can call it too
+err|   = note: lint `needless_var_self` (clarity)
+err| tests/lint/needless_var_self.kl:61:12: warning: `odd` takes `var self` but never changes `self`
+err| 61 |     fn odd(var self, k: i64) -> bool { // lint: needless_var_self
+err|    |            ^^^^^^^^
+err|   = help: take `self`: callers that hold only a read-only view can call it too
+err|   = note: lint `needless_var_self` (clarity)
+err| tests/lint/needless_var_self.kl:65:17: warning: `peek` takes `var self` but never changes `self`
+err| 65 |     pub fn peek(var self) -> i64 { // lint: needless_var_self
+err|    |                 ^^^^^^^^
+err|   = note: `peek` is `pub`: a caller that names it as a value of type `fn(*T, ...)` must change too, so `klc lint --fix` leaves it
+err|   = help: take `self`: callers that hold only a read-only view can call it too
+err|   = note: lint `needless_var_self` (clarity)
+err| tests/lint/needless_var_self.kl:69:18: warning: `peek_more` takes `var self` but never changes `self`
+err| 69 |     fn peek_more(var self) -> i64 { // lint: needless_var_self
+err|    |                  ^^^^^^^^
+err|   = note: it calls a `pub` method that takes `var self` but needn't: `klc lint --fix` leaves both
+err|   = help: take `self`: callers that hold only a read-only view can call it too
+err|   = note: lint `needless_var_self` (clarity)
+
+== lint tests/lint/needless_var_self_cli.kl
+status 0
+err| tests/lint/needless_var_self_cli.kl:16:14: warning: `twice` takes `var self` but never changes `self`
+err| 16 |     fn twice(var self) -> i64 { // lint: needless_var_self
+err|    |              ^^^^^^^^
+err|   = note: it calls a method on `self` that keeps `var self` under `klc lint --fix` (its own report is allowed, in a skipped file, or not made): `--fix` leaves this one too
+err|   = help: take `self`: callers that hold only a read-only view can call it too
+err|   = note: lint `needless_var_self` (clarity)
+
+== lint tests/lint/needless_var_self_left.kl
+status 0
+err| tests/lint/needless_var_self_left.kl:17:14: warning: `twice` takes `var self` but never changes `self`
+err| 17 |     fn twice(var self) -> i64 { // lint: needless_var_self
+err|    |              ^^^^^^^^
+err|   = note: it calls a method on `self` that keeps `var self` under `klc lint --fix` (its own report is allowed, in a skipped file, or not made): `--fix` leaves this one too
+err|   = help: take `self`: callers that hold only a read-only view can call it too
+err|   = note: lint `needless_var_self` (clarity)
+err| tests/lint/needless_var_self_left.kl:21:13: warning: `get2` takes `var self` but never changes `self`
+err| 21 |     fn get2(var self) -> i64 { // lint: needless_var_self
+err|    |             ^^^^^^^^
+err|   = help: take `self`: callers that hold only a read-only view can call it too
+err|   = note: lint `needless_var_self` (clarity)
+err| tests/lint/needless_var_self_left.kl:25:15: warning: `twice2` takes `var self` but never changes `self`
+err| 25 |     fn twice2(var self) -> i64 { // lint: needless_var_self
+err|    |               ^^^^^^^^
+err|   = help: take `self`: callers that hold only a read-only view can call it too
+err|   = note: lint `needless_var_self` (clarity)
+err| tests/lint/needless_var_self_left.kl:38:14: warning: `sixth` takes `var self` but never changes `self`
+err| 38 |     fn sixth(var self) -> i64 { // lint: needless_var_self
+err|    |              ^^^^^^^^
+err|   = note: it calls a method on `self` that keeps `var self` under `klc lint --fix` (its own report is allowed, in a skipped file, or not made): `--fix` leaves this one too
+err|   = help: take `self`: callers that hold only a read-only view can call it too
+err|   = note: lint `needless_var_self` (clarity)
+
 == lint tests/lint/question_mark.kl
 status 0
 err| tests/lint/question_mark.kl:31:5: warning: this let-else returns `None` when there is none: that is what `?` does
@@ -913,6 +1020,11 @@ err| 56 |     let u = format(format(t, "!"), grow(&t)); // lint: redundant_forma
 err|    |                    ^^^^^^^^^^^^^^
 err|   = help: the inner `format` copies its arguments before the outer one's later arguments run; passed to the outer `format`, they would be read only after those ran (which may change them): compute the later arguments first, then pass the inner arguments on
 err|   = note: lint `redundant_format` (perf)
+err| tests/lint/redundant_format_later.kl:59:13: warning: `v` is never changed, so it needn't be a `var`
+err| 59 |         var v = &r; // lint: needless_var
+err|    |             ^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
 err| tests/lint/redundant_format_later.kl:60:24: warning: `format` inside `format`: its arguments can go straight into the outer one
 err| 60 |         let d = format(format(v.s), " ", reset(v)); // lint: redundant_format
 err|    |                        ^^^^^^^^^^^
@@ -1155,6 +1267,44 @@ err|    |     ^^^^^^^^^^^
 err|   = help: write `if let PATTERN = ... { .. }`
 err|   = note: lint `single_match` (style)
 
+== lint tests/lint/trait_seen/m.kl
+status 0
+
+== lint tests/lint/trait_seen/main.kl
+status 0
+
+== lint tests/lint/trait_seen/x.kl
+status 0
+
+== lint tests/lint/trait_seen/y.kl
+status 0
+
+== lint tests/lint/trait_seen2/m.kl
+status 0
+
+== lint tests/lint/trait_seen2/main.kl
+status 0
+err| tests/lint/trait_seen2/main.kl:6:5: warning: none of the names `use x.{Twice};` brings in is used
+err| 6 | use x.{Twice}; // lint: unused_import
+err|   |     ^^^^^^^^^^
+err|   = help: write `use x;`: only qualified names `x.x` use the module
+err|   = note: lint `unused_import` (unused)
+
+== lint tests/lint/trait_seen2/x.kl
+status 0
+
+== lint tests/lint/trait_seen2/y.kl
+status 0
+
+== lint tests/lint/trait_seen3/m.kl
+status 0
+
+== lint tests/lint/trait_seen3/main.kl
+status 0
+
+== lint tests/lint/trait_seen3/x.kl
+status 0
+
 == lint tests/lint/unreachable_code.kl
 status 0
 err| tests/lint/unreachable_code.kl:5:5: warning: unreachable statement
@@ -1190,6 +1340,91 @@ err| 47 |     let Some(w) = o else { return None }; // ok: only the `else` retur
 err|    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 err|   = help: write `let w = o?`
 err|   = note: lint `question_mark` (style)
+
+== lint tests/lint/unused_import/extra.kl
+status 0
+
+== lint tests/lint/unused_import/listed.kl
+status 0
+
+== lint tests/lint/unused_import/main.kl
+status 0
+err| tests/lint/unused_import/main.kl:8:23: warning: `K` is brought in from `shapes` but never used
+err| 8 | use shapes.{Sq, area, K, Tri}; // lint: unused_import, unused_import
+err|   |                       ^
+err|   = help: remove it from the list
+err|   = note: lint `unused_import` (unused)
+err| tests/lint/unused_import/main.kl:8:26: warning: `Tri` is brought in from `shapes` but never used
+err| 8 | use shapes.{Sq, area, K, Tri}; // lint: unused_import, unused_import
+err|   |                          ^^^
+err|   = help: remove it from the list
+err|   = note: lint `unused_import` (unused)
+err| tests/lint/unused_import/main.kl:9:1: warning: module `plain` is never used
+err| 9 | use plain; // lint: unused_import
+err|   | ^^^^^^^^^^
+err|   = help: remove the `use`
+err|   = note: lint `unused_import` (unused)
+err| tests/lint/unused_import/main.kl:12:1: warning: `use listed.{Never};` brings in nothing that is used
+err| 12 | use listed.{Never}; // lint: unused_import
+err|    | ^^^^^^^^^^^^^^^^^^^
+err|   = help: remove the `use`
+err|   = note: lint `unused_import` (unused)
+err| tests/lint/unused_import/main.kl:13:5: warning: none of the names `use quals.{Q1};` brings in is used
+err| 13 | use quals.{Q1}; // lint: unused_import
+err|    |     ^^^^^^^^^^^
+err|   = help: write `use quals;`: only qualified names `quals.x` use the module
+err|   = note: lint `unused_import` (unused)
+
+== lint tests/lint/unused_import/plain.kl
+status 0
+
+== lint tests/lint/unused_import/quals.kl
+status 0
+
+== lint tests/lint/unused_import/shapes.kl
+status 0
+
+== lint tests/lint/unused_import/tested.kl
+status 0
+
+== lint tests/lint/unused_import_paths/m.kl
+status 0
+
+== lint tests/lint/unused_import_paths/main.kl
+status 0
+err| tests/lint/unused_import_paths/main.kl:6:1: warning: module `x` is never used
+err| 6 | use x; // lint: unused_import
+err|   | ^^^^^^
+err|   = help: remove the `use`
+err|   = note: lint `unused_import` (unused)
+
+== lint tests/lint/unused_import_paths/x.kl
+status 0
+
+== lint tests/lint/unused_import_shared/m.kl
+status 0
+
+== lint tests/lint/unused_import_shared/main.kl
+status 0
+
+== lint tests/lint/unused_import_shared/progb.kl
+status 0
+
+== lint tests/lint/unused_import_shared/x.kl
+status 0
+
+== lint tests/lint/unused_param.kl
+status 0
+err| tests/lint/unused_param.kl:21:29: warning: the parameter `unused` is never read
+err| 21 |     fn scaled(self, k: i64, unused: i64) -> i64 { // lint: unused_param
+err|    |                             ^^^^^^
+err|   = help: name it `_unused` to say so, or remove it
+err|   = note: lint `unused_param` (unused)
+err| tests/lint/unused_param.kl:26:24: warning: the parameter `c` is never read
+err| 26 | fn add(a: i64, b: i64, c: i64) -> i64 { // lint: unused_param
+err|    |                        ^
+err|   = help: name it `_c` to say so, or remove it
+err|   = note: lint `unused_param` (unused)
 
 == lint tests/lint/unused_result.kl
 status 0

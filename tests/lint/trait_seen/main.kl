@@ -1,0 +1,12 @@
+// klc lint's `unused_import` and trait visibility (the L3 review's B1): `use x;` is what lets
+// `t.twice()` see the trait `x.Twice` (a trait's methods are found only where the trait is
+// seen), though nothing names `x` here and `m` loads `x` anyway. It is used: not reported.
+// lint-run
+use m;
+use x; // ok: the file sees `x.Twice` through it
+use y;
+
+fn main() {
+    let t = y.T { v: 2 };
+    print(m.f(), " ", t.twice(), "\n");
+}
