@@ -305,13 +305,36 @@ checker would otherwise end a session that should survive it.
   would now find something else there, and every failed one (lsp_server.kl `changed`); the disk
   files read are read again at each batch's start (`check_disk`); a module's program is chosen
   again, and `open` refreshed, at the first use after a change (`analysed`). Every document is
-  still published after each change, so a kept analysis gives the same bytes. `KLK_LSP_NOCACHE=1`
-  drops every analysis at every change, as before R2: lspgold.py `--nocache` (gate lspnocache)
-  runs the stored sessions so, and `KLK_LSP_CACHECHECK=1` answers each request and publish twice,
-  from the kept analyses and with every analysis dropped (sh6.py props, part `cache`). The one input not recorded is a module's identity through a symlink (modules.kl `identity`, lsp_base.kl `canonical`'s memo): a link retargeted to a file with the same text keeps the stale identity, as before R2 and under `KLK_LSP_NOCACHE=1` (OPEN_ITEMS, R2 review follow-ups). Request families are in lsp_hover, lsp_nav, lsp_complete (+ lsp_complete_traits),
-  lsp_symbols, lsp_tokens, lsp_sig, lsp_rename, lsp_fix and lsp_qfix, with shared helpers in lsp_base,
-  lsp_common, lsp_iter, lsp_lifetimes, lsp_traits, and lsp_log (session logs and the fault injection
-  `KLK_LSP_FAULT` used by the tests).
+  still published after each change, so a kept analysis gives the same bytes.
+- A module of an open program is not analysed to publish (R3, lazy publish; SELF_HOSTING_PLAN
+  §92): its diagnostics are those its program's analysis shows on it, then those of the analyses
+  of the other open programs and of modules of no open program, in their URIs' order (the first
+  copy of a key kept). Its own analysis (a module checked with its program's other modules as
+  `context`, a whole-program analysis) is made for a request about it, and read by `publish` only
+  for the fallback below. So an edit in a module redoes its program's analysis alone, and what is
+  published doesn't depend on which requests were asked. Before R3 every document was analysed
+  to publish, and a module's sibling analyses added what their module-rooted view saw (a
+  duplicate that can't see the program's items, a generic instance's maker named from the
+  sibling, a cycle through the program's file); Graham's decision 9 (a) took the program's view
+  (SELF_HOSTING_PLAN §92.3).
+- The fallback (decision 9 (b), SELF_HOSTING_PLAN §92.8): an error stops the checker's later
+  phases for every module of the program (pipeline.kl `Analyzed.reached`: the front end, the
+  ownership check, the borrow check, the instance check), so while the program's file has, say,
+  an unknown name, its analysis can't show a module's borrow errors. When the program's analysis
+  stopped before its last phase and shows no error in a module (lsp_base.kl `hides`), `publish`
+  analyses that module on its own and shows that analysis' diagnostics in the module's own text
+  on it, after its program's. The extra analyses are made only then (and kept: they don't read
+  the program's file).
+- `KLK_LSP_NOCACHE=1` drops every analysis at every change, as before R2: lspgold.py `--nocache`
+  (gate lspnocache) runs the stored sessions so, and `KLK_LSP_CACHECHECK=1` answers each request
+  and publish twice, from the kept analyses and with every analysis dropped (sh6.py props, part
+  `cache`). The one input not recorded is a module's identity through a symlink (modules.kl
+  `identity`, lsp_base.kl `canonical`'s memo): a link retargeted to a file with the same text
+  keeps the stale identity, as before R2 and under `KLK_LSP_NOCACHE=1` (OPEN_ITEMS, R2 review
+  follow-ups). Request families are in lsp_hover, lsp_nav, lsp_complete (+ lsp_complete_traits),
+  lsp_symbols, lsp_tokens, lsp_sig, lsp_rename, lsp_fix and lsp_qfix, with shared helpers in
+  lsp_base, lsp_common, lsp_iter, lsp_lifetimes, lsp_traits, and lsp_log (session logs and the
+  fault injection `KLK_LSP_FAULT` used by the tests).
 - `klc-tools lsp --replay FILE` runs a session log through the server in one process.
 
 ## 7. Bootstrap, the embedded library, and how klk builds itself

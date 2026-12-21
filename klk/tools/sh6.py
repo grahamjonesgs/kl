@@ -1253,6 +1253,78 @@ def md_fixture_sessions():
     s.groups += [[s.disk('extra.kl', None)], [s.change('types.kl', T['types.kl'] + '// y\n')] + s.hovers()]
     s.groups += [[s.disk('types.kl', T['types.kl'])], [s.close('types.kl')], s.hovers()]
     out.append(('fixture disk-edit', s.end()))
+    return out + md_fallback_sessions()
+
+
+# R3's fallback (Graham's decision 9 (b), SELF_HOSTING_PLAN §92.8): m1.kl is clean up to the
+# ownership check and has a borrow error; m2.kl uses m1; main.kl uses both.
+FB_BORROW = ('pub fn mf(x: i64) -> i64 {\n    x + 1\n}\n\npub struct B {\n    v: [dyn]i64,\n}\n\n'
+             'pub fn hold() -> i64 {\n    var b = B { v: [] };\n    let r = &b.v;\n    b.v = [];\n    r.len\n}\n')
+FB_M2 = 'use m1;\n\npub fn g() -> i64 {\n    m1.mf(2)\n}\n'
+FB_MAIN = 'use m1;\nuse m2;\n\nfn main() {\n    print(m1.mf(1) + m2.g());\n}\n'
+# main.kl's earlier-phase errors: (a) an unknown name, (b) a type error, (c) a second `fn main`,
+# (d) a parse error; and (e) an ownership error (a use after a move), which stops the borrow
+# check of every module.
+FB_ERRORS = [
+    ('unknown name', FB_MAIN.replace('m2.g()', 'm2.g() + fb_nope')),
+    ('type error', FB_MAIN.replace('m1.mf(1)', 'm1.mf(true)')),
+    ('second fn main', FB_MAIN + '\nfn main() {\n}\n'),
+    ('parse error', FB_MAIN.replace('m2.g());', 'm2.g();')),
+    ('use after move', FB_MAIN.replace('fn main() {\n', 'fn main() {\n    let a: [dyn]i64 = [];\n    let b = a;\n    print(a.len + b.len);\n')),
+]
+# MINOR 1's shape (the R3 review): a generic module's instance error, made by main.kl and by
+# ab.kl, a module of no open program that sorts before main.kl.
+FB_FILL = 'pub fn fill<T>() -> u8 {\n    size_of(T)\n}\n'
+FB_AB = 'use aa;\n\npub fn b() -> u8 {\n    aa.fill.<[300]u8>()\n}\n'
+FB_AMAIN = 'use aa;\n\nfn main() {\n    print(aa.fill.<[300]u8>(), "\\n");\n}\n'
+
+
+def md_fallback_sessions():
+    """R3's fallback's sessions (SELF_HOSTING_PLAN §92.8), in their own files (written by the
+    first group): [(name, groups)]."""
+    def uri(n):
+        return 'file://' + MD_ROOT + '/' + n
+
+    def start(files):
+        s = MdSession(uri)
+        s.groups.append([s.disk(n, files[n]) for n in sorted(files)])
+        s.init()
+        return s
+    files = {'main.kl': FB_MAIN, 'm1.kl': FB_BORROW, 'm2.kl': FB_M2}
+    out = []
+    # main.kl, m1.kl and m2.kl open: each of main.kl's errors, then main.kl fixed; m1.kl's borrow
+    # error is shown throughout. Requests after the unknown name (a module's own analysis made for
+    # a request is not what publishes it).
+    s = start(files)
+    s.groups += [[s.open('main.kl', FB_MAIN), s.open('m1.kl', FB_BORROW), s.open('m2.kl', FB_M2)]]
+    for i, (_, bad) in enumerate(FB_ERRORS):
+        s.groups += [[s.change('main.kl', bad)]]
+        if i == 0:
+            s.groups += [s.hovers()]
+        s.groups += [[s.change('main.kl', FB_MAIN)]]
+    # m1.kl edited while main.kl has the error (its own analysis redone), and fixed.
+    s.groups += [[s.change('main.kl', FB_ERRORS[0][1])]]
+    s.groups += [[s.change('m1.kl', FB_BORROW + '\npub fn more() -> i64 {\n    2\n}\n')]]
+    s.groups += [[s.change('m1.kl', FB_BORROW.replace('    b.v = [];\n', ''))]]
+    s.groups += [[s.change('main.kl', FB_MAIN)]]
+    out.append(('fixture fallback', s.end()))
+    # main.kl and m1.kl alone open (m2.kl on the disk; before R3 no sibling showed m1.kl's
+    # error either): each of main.kl's errors, then fixed.
+    s = start(files)
+    s.groups += [[s.open('main.kl', FB_MAIN), s.open('m1.kl', FB_BORROW)]]
+    for _, bad in FB_ERRORS:
+        s.groups += [[s.change('main.kl', bad)], [s.change('main.kl', FB_MAIN)]]
+    s.groups += [[s.close('main.kl')], [s.open('main.kl', FB_ERRORS[1][1])], [s.close('m1.kl')]]
+    out.append(('fixture fallback-alone', s.end()))
+    # MINOR 1: aa.kl with main.kl, then ab.kl opened (it sorts before main.kl), edited, closed:
+    # aa.kl's instance error names its maker in `main` throughout (the program's analysis first).
+    s = start({'aa.kl': FB_FILL, 'ab.kl': FB_AB, 'main.kl': FB_AMAIN})
+    s.groups += [[s.open('aa.kl', FB_FILL), s.open('main.kl', FB_AMAIN)]]
+    s.groups += [[s.open('ab.kl', FB_AB)]]
+    s.groups += [[s.change('ab.kl', FB_AB + '// x\n')]]
+    s.groups += [[s.change('aa.kl', FB_FILL + '// y\n')]]
+    s.groups += [[s.close('ab.kl')]]
+    out.append(('fixture program-first', s.end()))
     return out
 
 

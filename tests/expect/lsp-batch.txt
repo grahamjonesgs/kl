@@ -256,28 +256,28 @@ err| <panic>
 
 == batch fixture crash | analysis:5
 status 0
-msgs 29 6297bba1a662c493
-blk 0 849c1e7c6a78 1130f6f9ca83
+msgs 29 31b8ce6c2ae73f52
+blk 0 3b9aa28a160c 1130f6f9ca83
 err| <panic>
 
 == batch fixture crash | analysis:5,analysis:6
 status 0
-msgs 29 2a07f6b7bd0f45d9
-blk 0 962fe35b208f 1130f6f9ca83
+msgs 29 10a7f99c3028f0a5
+blk 0 635c0c51473e 1130f6f9ca83
 err| <panic>
 err| <panic>
 
 == batch fixture crash | analysis:5,request:textDocument/documentSymbol:8
 status 0
-msgs 29 414b52b4d0b7f180
-blk 0 849c1e7c6a78 721a53f311ef
+msgs 29 3e76661bf3fcc42e
+blk 0 3b9aa28a160c 721a53f311ef
 err| <panic>
 err| <panic>
 
 == batch fixture crash | analysis:5,request:textDocument/formatting:1
 status 0
-msgs 29 69a734a99ddc790a
-blk 0 934e4569f4f9 1130f6f9ca83
+msgs 29 de0936d34af6a00c
+blk 0 cfe813f41a54 1130f6f9ca83
 err| <panic>
 err| <panic>
 
@@ -325,7 +325,6 @@ err| <panic>
 err| <panic>
 err| <panic>
 err| <panic>
-err| <panic>
 
 == batch fixture crash | crash:CRASHME,analysis:9
 status 0
@@ -343,9 +342,6 @@ err| <panic>
 status 0
 msgs 29 fa9d7e02c448bd98
 blk 0 e7def8b72c5b 3e8f33fbad4d
-err| <panic>
-err| <panic>
-err| <panic>
 err| <panic>
 err| <panic>
 err| <panic>
@@ -384,18 +380,11 @@ msgs 29 ac5c7441d78be2f1
 blk 0 e6e5f1726dc4 39735034d818
 err| <panic>
 err| <panic>
-err| <panic>
-err| <panic>
-err| <panic>
 
 == batch fixture crash | crash:CRASHMOD,request:textDocument/hover
 status 0
 msgs 29 713c28b5c5b1118c
 blk 0 e424269b86bd 39735034d818
-err| <panic>
-err| <panic>
-err| <panic>
-err| <panic>
 err| <panic>
 err| <panic>
 
@@ -429,7 +418,7 @@ msgs 29 8627cae7a88a472e
 blk 0 9045dbd4f4aa 721a53f311ef
 err| <panic>
 
-== batch fixture mature | analysis:1,analysis:18
+== batch fixture mature | analysis:1,analysis:17
 status 0
 msgs 34 d634552c081002c2
 blk 0 9515b94b71ec 398c517a9247 3ed3f0949e51
@@ -443,13 +432,13 @@ blk 0 239005630ce0 133074d1247f 3ed3f0949e51
 err| <panic>
 err| <panic>
 
-== batch fixture mature | analysis:13
+== batch fixture mature | analysis:12
 status 0
 msgs 34 31a1a1d17778002c
 blk 0 239005630ce0 17dacec3d61f 3ed3f0949e51
 err| <panic>
 
-== batch fixture mature | analysis:18
+== batch fixture mature | analysis:17
 status 0
 msgs 34 43268d5d95deeb29
 blk 0 239005630ce0 398c517a9247 3ed3f0949e51
@@ -461,30 +450,30 @@ msgs 34 31a1a1d17778002c
 blk 0 239005630ce0 17dacec3d61f 3ed3f0949e51
 err| <panic>
 
-== batch fixture mature | analysis:9
+== batch fixture mature | analysis:8
 status 0
-msgs 34 18accb753602ba01
-blk 0 239005630ce0 686a4ff4e3a7 3ed3f0949e51
+msgs 34 b2ae15b03405c562
+blk 0 0f917f783f4b 17dacec3d61f 3ed3f0949e51
 err| <panic>
 
-== batch fixture mature | analysis:9,analysis:10
+== batch fixture mature | analysis:8,analysis:9
 status 0
-msgs 34 a82feb2d80a794bb
-blk 0 239005630ce0 01c8eec4a131 3ed3f0949e51
-err| <panic>
-err| <panic>
-
-== batch fixture mature | analysis:9,request:textDocument/documentSymbol:6
-status 0
-msgs 34 ea0e359c942a02c2
-blk 0 239005630ce0 fdad4bc31092 3ed3f0949e51
+msgs 34 931b69f223f668b8
+blk 0 0f917f783f4b 686a4ff4e3a7 3ed3f0949e51
 err| <panic>
 err| <panic>
 
-== batch fixture mature | analysis:9,request:textDocument/formatting:3
+== batch fixture mature | analysis:8,request:textDocument/documentSymbol:6
 status 0
-msgs 34 da47a21d1ab82b73
-blk 0 239005630ce0 51aa51cdd7b3 3ed3f0949e51
+msgs 34 97d6dc9d0cbc9036
+blk 0 0f917f783f4b dcefcfab14f5 3ed3f0949e51
+err| <panic>
+err| <panic>
+
+== batch fixture mature | analysis:8,request:textDocument/formatting:3
+status 0
+msgs 34 fbf7d1f96ab2f59e
+blk 0 0f917f783f4b 10e56703c270 3ed3f0949e51
 err| <panic>
 err| <panic>
 

@@ -85,10 +85,10 @@ printed first (SELF_HOSTING_PLAN §81.7); a session with no spec list gets one c
 `--twice`: every job twice, reporting the records that differ between the runs.
 
 `--nocache` (R2's reference, §89; gates.sh's lspnocache): the server with KLK_LSP_NOCACHE=1, which
-drops every analysis at every change as the server did before R2, judged against the stored
-records (made with the cache): every one must match but the fault and batch records whose spec
-counts analyses (`analysis:`, `restore:`, `crash:`: the cache makes fewer analyses, so their deaths
-fall elsewhere), which are left out. Nothing is stored, and no record is stale.
+drops every analysis at every change as the server did before R2 (and publishes as R3 does, §92),
+judged against the stored records (made with the cache): every one must match but the fault and
+batch records whose spec counts analyses (`analysis:`, `restore:`, `crash:`: the cache makes fewer
+analyses, so their deaths fall elsewhere), which are left out. Nothing is stored, and no record is stale.
 
 `--explain` (SELF_HOSTING_PLAN §87, the post-h2 design's 1.4, for a step that changes the
 server's behaviour): after the run, the records that differ, counted by class: new, changed,
@@ -1440,7 +1440,8 @@ def main():
 
 # The kinds of fault whose death point is an analysis' number (`analysis:N`, `restore:N`) or
 # every analysis of a text (`crash:MARK`): with R2's cache (§89) the server makes fewer analyses,
-# so these records are the cached server's, and the --nocache run leaves them out.
+# so these records are the cached server's, and the --nocache run leaves them out. (R3's lazy
+# publish, §92, makes fewer analyses too, but the same with KLK_LSP_NOCACHE=1.)
 NOCACHE_KINDS = ('analysis', 'restore', 'crash')
 
 

@@ -36,6 +36,11 @@ The scenarios:
                      answer: the per-batch cost of R2's check_disk (the review's MINOR 2: a
                      request-only batch, which the keystroke scenarios don't see; at least 15 hovers
                      a run, the medians in ms: 0.7 ms on lspA1, 6.6 to 7.8 ms on R2)
+  five-main-error    the five open, main.kl given an error (an unknown name, in a function added
+                     at its end: the program's analysis stops in the front end, so R3's fallback,
+                     SELF_HOSTING_PLAN §92.8, analyses the four modules on their own) and settled:
+                     a keystroke in main.kl with the error kept. The keystroke that adds the error
+                     (the first, its median) is in the notes.
   five-open          a new server: opening the five, until all five are published
   tools-one          klk/tools.kl alone: a keystroke (two-programs' reference)
   two-programs       main.kl, tools.kl, lsp_server.kl and super.kl open (two programs sharing
@@ -80,7 +85,7 @@ KLK = os.path.join(DOCS, 'klk')
 FIVE = ['main.kl', 'check.kl', 'types.kl', 'parser.kl', 'lower.kl']
 TWO = ['main.kl', 'tools.kl', 'lsp_server.kl', 'super.kl']
 SCENARIOS = ['small', 'five-one-main', 'five-one-check', 'five-editor-check', 'five-burst', 'five-burst-vscode',
-             'five-hover', 'five-open', 'tools-one', 'two-programs', 'restore']
+             'five-hover', 'five-main-error', 'five-open', 'tools-one', 'two-programs', 'restore']
 # How long one wait for the server may take before the run is abandoned (s).
 WAIT = 1800
 QUIET = 1.0
@@ -277,14 +282,14 @@ def lsp_pos(text, off):
     return {'line': line, 'character': col}
 
 
-def keystrokes(s, doc, runs, extra=None):
-    """`runs` keystrokes (a comment line added at the end, each its own version), each settled
-    before the next: their times. `extra(s, path, text)` sends the requests that follow a
+def keystrokes(s, doc, runs, extra=None, v0=2):
+    """`runs` keystrokes (a comment line added at the end, each its own version, from `v0`), each
+    settled before the next: their times. `extra(s, path, text)` sends the requests that follow a
     keystroke and returns how many."""
     path, text = doc
     out = []
     for r in range(runs):
-        v = 2 + r
+        v = v0 + r
         new = comment_edit(text, v)
         t0 = time.time()
         s.change(path, new, v)
@@ -349,6 +354,35 @@ def burst(s, doc, runs, vscode):
         if s.settle(0, want=(path, v)) is None:
             raise SystemExit('bench: the server ended or hung after a burst')
     return out
+
+
+# five-main-error's error in main.kl: an unknown name, so its analysis stops in the front end.
+MAIN_ERROR = '\nfn bench_error() -> i64 {\n    bench_nope\n}\n'
+
+
+def main_error(s, doc, runs):
+    """five-main-error: `runs` times, main.kl given the error (timed: the breaking keystroke) and
+    then a keystroke with it kept (timed: the scenario's), and the error taken back out (settled,
+    not timed), so each run starts alike: (the kept-error keystrokes' times, the breaking ones')."""
+    path, text = doc
+    bad = text + MAIN_ERROR
+    out, breaks = [], []
+    v = 1
+    for r in range(runs):
+        v += 1
+        t0 = time.time()
+        s.change(path, bad, v)
+        t = s.settle(0, want=(path, v), t0=t0)
+        if t is None:
+            raise SystemExit('bench: five-main-error: the server ended or hung adding the error')
+        breaks.append(t)
+        s.sample_peak()
+        out += keystrokes(s, (path, bad), 1, v0=v + 1)
+        v += 2
+        s.change(path, text, v)
+        if s.settle(0, want=(path, v)) is None:
+            raise SystemExit('bench: five-main-error: the server ended or hung taking the error out')
+    return out, breaks
 
 
 def restore(s, docs, runs):
@@ -428,13 +462,16 @@ def run_scenario(name, tools, xdg, runs):
             times = burst(s, docs['check.kl'], runs, True)
         elif name == 'five-hover':
             times = hovers(s, docs, runs)
+        elif name == 'five-main-error':
+            times, breaks = main_error(s, docs['main.kl'], runs)
+            t_open = f'{t_open:.2f} s; adding the error {statistics.median(breaks):.2f} s median, ' + ' '.join(f'{b:.2f}' for b in breaks)
         elif name == 'restore':
             times = restore(s, docs, runs)
         else:
             raise SystemExit(f'bench: no scenario {name}')
     finally:
         s.stop()
-    return times, s.peak, f'opened in {t_open:.2f} s'
+    return times, s.peak, f'opened in {t_open:.2f} s' if isinstance(t_open, float) else f'opened in {t_open}'
 
 
 def calibrate(tools, xdg):

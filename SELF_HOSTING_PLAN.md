@@ -14840,6 +14840,428 @@ built. Then the full `klk/tools/gates.sh` (flock'd, through kl-heavy.sh, the car
 | fixedpoint | holds |
 | suite | 16,479 passed, 0 failed; 0 categories skipped |
 
+## 92. Phase A3: R3, lazy publish (2026-12-19)
+
+Branch `lspA3` from lspA2 2f5a3e5 (§89; §90 and §91 are other branches'): step R3 of the post-h2
+design (~/.cache/kl-posth2-tmp/posth2-design.md, revision 1, "R3. The program supplies its
+modules' diagnostics", with the design review's m4). The parity check found published
+diagnostics that differ (92.2), so the step stopped for decision 9; **Graham chose (a), accept
+R3's answers** (92.3), and the step was finished. Commits: the implementation and the stop report
+d4c985ae, the benchmark 8ab39bc0, the stored answers 61665ce9 (kept apart), `KLK_LSP_NOCACHE` back
+to R2's meaning b825633d (92.1), this write-up. The review (~/.cache/kl-lspA3-review/review.md)
+found a class the parity check had missed (its MAJOR 1: a module's ownership errors hidden while
+the program's file has an earlier-phase error), and **Graham chose "fall back", 2026-12-20**
+(decision 9 (b), 92.8): main 190aca65 merged in (36d20cb1), then the fallback, its sessions and
+records, and the review's MINOR 1 and NITs.
+
+### 92.1 The design as built
+
+lsp_server.kl `publish`:
+- For each open document in URI order, a document without `fn main` whose `program_of` is an open
+  program is **not analysed**, and its own analysis (one a request made) is **not read**: it
+  supplies no diagnostics, to itself or to others (but for decision 9 (b)'s fallback, 92.8).
+  `program_of` analyses the candidate programs in the order `analysed` did, so the programs'
+  analyses come in the same order as before.
+- Every other document (a program, a module of no open program) is analysed as before. As first
+  built, the dirty loop was unchanged: a document's diagnostics were the ones the made analyses
+  show on it, deduped by key, the first kept, in `found`'s order re-sorted (stably, cumulatively)
+  with the document's own analysis first. Since 92.8 the program's analysis comes first.
+- So an edit in a module redoes its program's analysis alone; a module's own analysis (a
+  whole-program analysis, with its program's other modules as `context`) is made only for a request
+  about it (R4 removes those); and what is published doesn't depend on which requests were asked
+  (the review's m4).
+- **`KLK_LSP_NOCACHE=1` keeps R2's meaning** (every change drops every analysis) and publishes
+  lazily too, so lspnocache compares cache on and off under one publish rule. The first build
+  (d4c985ae) made it publish eagerly as well, the reference of the parity check (92.2); once
+  decision 9 accepted R3's answers, that reference differs from the stored records by design (the
+  two multidoc records of 92.2, at every lspnocache run), so b825633d took it back out, with
+  `publish`'s now-dead per-document `programs` vector. **No eager (pre-R3) publish is left in the
+  tree: the eager reference is the lspA2 build, ~/.cache/kl-lspA2-tmp/build3 (2f5a3e5b's
+  sources)**, as 92.2 used it; a later step that needs R3's parity again uses that build.
+- Documented in lsp_server.kl's header and `publish`, klk/ARCHITECTURE.md §6, lspgold.py's
+  `--nocache` text.
+
+### 92.2 The parity check
+
+**Stored records** (`lspgold.py --explain --against` the lspA2 build, ~/.cache/kl-lspA2-tmp/build3,
+under the corpus lock; log ~/.cache/kl-lspA3-tmp/logs/lspgold-explain1.log): 5,175 jobs, **41
+differ**, 0 stale, 3 harness failures.
+- 39 are fault and batch records of five sessions (fault and batch fixture crash, fault and batch
+  fixture mature, fault gen tests/fail/modules_borrow/main.kl), all of kind `analysis:` or
+  `crash:` (alone or with `request:`/`probe:`): the lazy publish makes fewer analyses, so the deaths
+  fall elsewhere, or (`crash:CRASHMOD`, a crash in a module's text) no longer at publish. The 3
+  harness failures are `analysis:N` past the new count. These are the design's expected class and
+  are `--respec`'d (92.5); each kind keeps its count with K0 and K.
+- **2 are replies outside every allowed class:** the multidoc records `corpus
+  tests/fail/modules_unknown_types/main.kl modules-first` and `program-first`. In both, the
+  publish of m.kl loses a duplicate:
+
+  | m.kl's diagnostics, program open | lspA2 (eager) | R3 (lazy) |
+  |---|---|---|
+  | 2:13 `unknown type \`Rect\`` + help | yes | yes |
+  | 2:13 `unknown type \`Point\`` + `= help: move it into a module that both use`, related: main.kl:7:8 "the program's file defines a struct `Point`, but a module can't see the program's items" (main.kl's analysis) | yes | yes |
+  | 2:13 `unknown type \`Point\`` (bare: shapes.kl's module-rooted analysis, which doesn't load main.kl) | yes | **no** |
+
+  The keys differ (the message carries the help), so dedup kept both before.
+- **The eager build reproduced the stored records** (d4c985ae's `KLK_LSP_NOCACHE=1`, which then
+  published eagerly): the five sessions above and modules_unknown_types, `--nocache --nocache-all`,
+  89 jobs, 0 differ. The difference is the lazy publish alone.
+
+**Constructed sessions** (~/.cache/kl-lspA3-tmp/probes/r3scen.py, from the R2 review's harness:
+each session run with the lspA2 build, with this build, with this build under
+`KLK_LSP_CACHECHECK=1` and under `KLK_LSP_NOCACHE=1` (eager then); each once with publishes alone and once with
+hover, definition, symbols and `use ` completion after every step). 20 sessions: **14 equal** (the
+program with a parse error, a type error, a missing module, a second `fn main`; ownership errors
+in a module; a module only a sibling uses; two programs sharing modules, one with a parse error);
+**6 differ**, in three classes. In every one the lazy server's answers equal its cache check's
+(no `KLK_LSP_CACHECHECK` line), eager equals lspA2 byte for byte, and only publishes differ (every
+request's answer is the same):
+
+1. **A generic module's instance error: the maker named.** aa.kl `pub fn fill<T>() -> u8 {
+   size_of(T) }`, made `fill.<[300]u8>` by main.kl and by ab.kl's `b` (aa < ab < main):
+   - before: "`aa.fill<[300]u8>` is made here, in `b`" (at ab.kl: ab.kl's analysis sorts before
+     main.kl's, and is rooted at ab, so it names its own function bare);
+   - R3: "... is made here, in `main`" (at main.kl), or "in `ab.b`" when only ab makes it;
+   - with two instances at the one `size_of` (300 and 400), their order flips too: equal `span.lo`,
+     broken by each analysis' list order.
+2. **Order** of a module's diagnostics: before, the first analysis in the stable re-sorts' order
+   supplied them (m1.kl: `m1_nope` at line 6, then the cycle at line 0); R3, the program's (line
+   0, then line 6).
+3. **A cycle through the program's file** (m1.kl `use main;`): before, m1.kl's and m2.kl's
+   module-rooted analyses load main.kl as a module and add, on main.kl, "`use m1;` makes a cycle of
+   modules: m1 -> main -> m1", the m2 one, and "`fn main` must be in the program's file, not in
+   module `main`"; and on m2.kl a cycle "m1 -> main -> m2 -> m1". R3 publishes none of these:
+   main.kl's own analysis reports the cycle on m1.kl only ("`use main;` makes a cycle of modules:
+   main -> m1 -> main"), which both show.
+
+R3 only removes sources (a subset of the analyses), so it never shows a diagnostic the eager
+publish didn't, but the first copy of a key can change (class 1) and the order can (class 2).
+
+### 92.3 Decision 9: Graham chose (a), 2026-12-19, and "fall back", 2026-12-20
+
+The options, as put to Graham:
+
+- **(a) Accept R3's answers.** A module of an open program then shows exactly what its program's
+  analysis says (what `klc check main.kl` says), independent of the URIs' sort order and of which
+  sibling modules happen to be open. What goes: a duplicate that contradicts the program's view
+  (`Point` "unknown" without the help), a maker named from a sibling's root (bare `b`), and, for a
+  module that uses the program's file, cycle errors repeated on main.kl and m2.kl plus a "`fn main`
+  must be in the program's file" error shown on the program itself (misleading: main.kl is the
+  program). The cycle is still reported, on the module that closes it.
+- **(b) Reject.** Keep the eager publish; R3's gain (92.4) is then not available until R4, which
+  would face the same question.
+
+The recommendation was (a): every removed or changed line came from a module-rooted analysis whose
+view of the program is partial; none is information the program's analysis lacks, except the
+repeated cycle report. **Graham chose (a), 2026-12-19.** The two multidoc records were stored
+(92.5), and the three classes of 92.2 are R3's behaviour.
+
+Two claims above were not true of the code as first built (the review's MAJOR 1 and MINOR 1):
+- "None is information the program's analysis lacks" fails for a fourth class the parity check
+  never met: **a module's later-phase errors hidden by an earlier-phase error in the program**.
+  An error stops the checker's later phases for every module of the program, so while main.kl has
+  an unknown name, a type error or a second `fn main`, its analysis can't show a module's borrow
+  errors; before R3 a sibling's module-rooted analysis (which doesn't load main.kl) showed them,
+  under R3 they vanished and came back at each keystroke that broke or fixed main.kl. `klc check
+  main.kl` agrees with R3, so the class is inside (a)'s wording but not its rationale. The
+  constructed sessions had no clean-until-ownership module beside an erroneous program file.
+- "Independent of the URIs' sort order" failed where a module of no open program sorts before the
+  program and makes the same diagnostic (a generic instance's maker named `b`, from ab.kl): the
+  dirty loop's sort put only the document's own analysis first.
+
+Put to Graham as decision 9 (b) (the addendum), with the options keep (a) as is, or fall back.
+**Graham chose "fall back", 2026-12-20**: when an open program's analysis stops before reaching the
+phase that would report a module's errors, the editor analyses that program's open modules on
+their own, as before R3, so their errors stay visible; the extra work is paid only while the
+program has such an error, and the normal case keeps R3's speed. Built as 92.8, with MINOR 1
+fixed: a module's diagnostics are its program's analysis' first. So with both, a module of an open
+program shows what its program's analysis says, then (only while that analysis stopped early)
+the errors in its own text that its own analysis finds, then what the other open programs and
+modules of no open program say.
+
+### 92.4 The benchmark
+
+tests/lsp/bench/bench.py, under the corpus lock and kl-heavy.sh, both runs on an idle machine.
+Before: the lspA2 build (build3, sources adc68869, 2f5a3e5's) on this tree, started at load 1.2
+(each scenario 0.8 to 1.2). After: d4c985ae's build (build/, bootstrap/build.sh, sources e2199ec6:
+d4c985ae but for one comment of `publish`; b825633d changes only the `KLK_LSP_NOCACHE` path and
+removes dead code, so its publish is the same), started at load 1.8 (each scenario 0.7 to 1.6), after another
+session's gates released the lock. Logs and JSON in ~/.cache/kl-lspA3-tmp/bench (before, after).
+
+| scenario | lspA2 (before) | R3 (after) | change, seconds |
+|---|---|---|---|
+| U | 2.81 s (2.55 s at the end: drift -9.4%, flagged) | 2.56 s (2.55 s at the end) | |
+| **five-one-check** | 4.87 U (13.70 s) | **1.01 U (2.59 s)** | **-81%** |
+| **five-editor-check** | 4.83 U (13.61 s) | **2.06 U (5.29 s)** | **-61%** |
+| **five-burst** | 9.65 U (27.18 s; one run 34.9) | **1.99 U (5.11 s)** | **-81%** |
+| **five-burst-vscode** | 9.45 U (26.61 s) | **2.86 U (7.34 s)** | **-72%** |
+| five-hover | 8 ms | 7 ms | |
+| five-one-main | 0.99 U (2.79 s) | 1.00 U (2.55 s) | |
+| **five-open** | 4.79 U (13.48 s) | **1.02 U (2.61 s)** | **-81%** |
+| tools-one | 1.07 U (3.02 s) | 1.18 U (3.03 s) | 0 |
+| **two-programs** | 3.51 U (9.87 s), 3.27 x tools-one | **1.25 U (3.21 s), 1.06 x tools-one** | **-67%** |
+| worker peak: five-one-main / five-one-check | 509 / 545 MB | **211 / 210 MB** | |
+| worker peak: five-editor-check / five-burst-vscode / five-open / two-programs | 554 / 558 / 486 / 483 MB | 299 / 302 / 179 / 319 MB | |
+
+- A keystroke in a module now redoes its program's analysis alone (five-one-check = one U, as
+  five-one-main); five-editor-check adds check.kl's own analysis, made for its documentSymbol,
+  semanticTokens and codeAction (R4 removes it); five-burst-vscode adds it for the last
+  completion. Opening the five analyses main.kl alone. two-programs redoes tools.kl alone.
+- The worker keeps one whole-program analysis instead of five: 210 MB, not 545.
+- `--check targets.txt --phase R3`: **every target met** (five-one-main 1.00 U against 1.3,
+  five-one-check 1.01 against 1.3, five-editor-check 2.06 against 2.3, five-burst 1.99 against
+  2.3, five-burst-vscode 2.86 against 3.3, five-open 1.02 against 2, two-programs 1.06 x against
+  1.5 x; the peaks 211 and 210 MB against 450). `restore` and `small` were not run (R3 doesn't
+  change the restore; C3 does).
+
+### 92.5 The stored answers (61665ce9)
+
+The design's 1.4 procedure, with the lspA2 build as K0 (logs in ~/.cache/kl-lspA3-tmp/logs):
+1. `lspgold.py --explain --against` K0 `--allow fault:analysis,fault:restore,fault:crash,
+   batch:analysis,batch:restore,batch:crash,multidoc --respec 'SESSION=the lazy publish (R3) makes
+   fewer analyses'` for the five sessions: **`--explain: PASS`**. 41 records differ (92.2), every
+   changed one in the allowed classes, no base record changed. `--explain` judged the five
+   sessions by spec counts per kind (each kind kept its count), which can't show a death point
+   that moved or vanished; the review traced the **death points** instead (the worker's control
+   lines under strace for each session's base run, each spec's first `analysis:N` mapped to the
+   N-th analysis; ~/.cache/kl-lspA3-review/classify.py; approximate for `crash:CRASHME,analysis:N`,
+   where the crash can come first):
+
+   | session | lspA2 death points of `analysis:` specs | R3 |
+   |---|---|---|
+   | fault fixture crash | publish: x.kl (program) x8, prog.kl (program) x1, q.kl (module) x1 | publish: x.kl x9; request: q.kl x1 |
+   | batch fixture crash | publish: prog.kl x2, q.kl x2; request: x.kl x6 | publish: prog.kl x6, x.kl x2; request: x.kl x2 |
+   | fault fixture mature | publish: main.kl x8, m.kl x2 | publish: main.kl x4, crlf.kl x5; request: m.kl x1 |
+   | batch fixture mature | request: main.kl x8; publish: crlf.kl x1 | request: main.kl x4, crlf.kl x4; publish: crlf.kl x1 |
+   | fault gen modules_borrow | publish: store.kl x6, main.kl x7 | publish: store.kl x5, main.kl x7; request: store.kl x1 |
+
+   Family-wide every death point R3 can produce stays covered: a program's analysis at a publish
+   (direct, and made inside `program_of`), a module of no open program at a publish, a request's
+   analysis of a program, and of a module (new). Only "a publish's analysis of a module of an open
+   program" went, by design (92.8 brings it back as the fallback's). `crash:CRASHMOD` (a crash in a
+   module's text) now fires only at a request about the module. Death points are what 92.8
+   reports.
+2. `--respec` of the five (lsp-specs.txt): mature's and modules_borrow's quartile `analysis:N` specs
+   renumbered (e.g. modules_borrow `analysis:12` -> `analysis:10`, `analysis:25` -> `analysis:20`).
+   The hand-written fixture specs it names as dropped are the ones R2 already dropped (§89.3:
+   mature's `analysis:3,analysis:30`, batch mature's `analysis:20,request:...formatting:3`).
+3. `--update` of the respec's 173 keys and the two multidoc records: 151 jobs, 70 stored (46
+   changed or new), 24 stale removed.
+4. `--only fault,batch,multidoc --twice`: 1,044 jobs, 0 differ, 0 unstable.
+
+### 92.6 Verification
+
+On b825633d's build (bootstrap/build.sh, the fixed point held at both targets; sources f8b25205):
+
+| run | result |
+|---|---|
+| `lspgold.py` (every family) | 5,175 jobs, 0 differ, 0 stale |
+| `lspgold.py --nocache --nocache-all` (cache off, every record) | 4,876 jobs, 0 differ (299 analysis-counting fault and batch records left out) |
+| `sh6.py props --parts cache` (sessions generated for this tree; 8ab39bc0's build, the same publish) | 911 jobs (89 multi-document, 675 of 6,747 single-document, the fixtures, 140 multidoc), 0 differ, 0 harness failures |
+| the cache check on fault, batch and multidoc (below) | multidoc 0 differ; fault/batch: the faults' own artefact, as on lspA2 |
+| the constructed sessions (92.2) | lazy = its cache check = `KLK_LSP_NOCACHE=1` in all 20; against lspA2 the 6 of decision 9 |
+
+**The cache check on the fault families.** sh6.py props runs the cache check on the supervisor's
+fixtures without faults. To run it on every fault and batch record, lspgold was given a klc that
+sets `KLK_LSP_CACHECHECK=1` and execs build/klc (a wrapper; lspgold removes the variable from the
+server's environment), so a `KLK_LSP_CACHECHECK` line in a record's stderr makes it differ:
+- multidoc (140): 0 differ.
+- fault and batch: 415 of 904 differ; lspA2's build, the same way against its own records: 413.
+  All of it is the cache check meeting the faults, not the cache: in a record with an `analysis:`,
+  `probe:` or `crash:` death the kept answer comes from the failed or poisoned analysis ("klc's
+  checker failed", or an empty answer) while the fresh pass, which ignores faults and poison by
+  design, makes a real one; in a `published:N` record (65) the worker dies while the cache check
+  holds the publish captured, so the record loses it, with no `KLK_LSP_CACHECHECK` line. No record
+  whose faults don't fail an analysis or a probe (base, `request:`, `write:`, `answered:`) differs.
+  A cache check that skips faulted analyses would make this a usable gate (OPEN_ITEMS).
+
+### 92.7 Gates
+
+On dff5d8c2 (the write-up above; the tree clean, sources f8b25205, b825633d's build by
+`bootstrap/build.sh`, the fixed point held at both targets): `refactor_check.py --base 2f5a3e5b
+--log ~/.cache/kl-lspA3-tmp/logs/gates` under kl-heavy.sh, GATES_CARGO through kl-cargo-slot.sh, the
+corpus lock held by its caller outside the timeout (refactor_check saw it held).
+
+| gate | result |
+|---|---|
+| gates.sh, full | **PASS**, every gate; summary `flags none`, `exit 0`, head dff5d8c2, clean |
+| expect | 25,511 jobs, 0 differ, 0 stale |
+| unitgold | 777 programs (453 clean, 324 refused), 0 differ |
+| unittests | 27 and 35 passed |
+| lspgold | 5,175 jobs, 0 differ, 0 stale |
+| lspnocache | 858 jobs (sampled), 0 differ |
+| frozen | 52,363 jobs, 0 differ, 0 property failures |
+| selfcheck | 10,102 jobs, 10,084 clean, 18 skipped |
+| props | 20,943 jobs (the cache part 911), 0 differ |
+| applyfix | 3,607 jobs, 0 differ |
+| fixedpoint | holds; dumps C and D identical |
+| suite | 16,464 passed, 0 failed |
+| refactor_check's verdict | **PASS**: this tree, a whole run, every count reconciled |
+
+This section is a docs-only commit after the run, so the log is of dff5d8c2, not of the head.
+
+### 92.8 Decision 9 (b): the fallback (Graham chose "fall back", 2026-12-20)
+
+The review's MAJOR 1 (92.3): a module's later-phase errors hidden while its program's file has an
+earlier-phase error. Graham chose "fall back", 2026-12-20. Branch lspA3, after main 190aca65 was
+merged in (36d20cb1; one conflict, this file's §90/§92/§94 order). Commits: the implementation
+b7763f42, the stored answers a3b15975 (kept apart), this write-up.
+
+**How far an analysis went.** pipeline.kl `analyze_text_m` records `Analyzed.reached`, the last
+phase it ran: `REACHED_FRONT` (the front end refused: parsing, loading, names, types and the
+checker's own passes found an error, so no bridge, ownership, borrow or instance check),
+`REACHED_OWN` (the ownership check ran; an error before the borrow check stopped it),
+`REACHED_BORROW` (the borrow check ran, `Checked.ran`; an error stopped mono's instance check),
+`REACHED_ALL` (mono ran, whatever it found). lsp_base.kl `Analysis.reached` keeps it
+(`REACHED_FRONT` for a failed analysis). These are exactly the analysis' gates: each later phase
+runs only if no error came before it, for the whole program at once.
+
+**When the fallback applies** (lsp_base.kl `hides(program's analysis, module)`): the program's
+analysis is not failed, its `reached` is below `REACHED_ALL`, and it shows **no error in the
+module** (no non-warning diagnostic whose start is in the module's text, by `mod_at`; the module
+found by `module_index`, program_of's search, now shared). Why per module and not "the program has
+errors": an error stops the later phases for every module, so a clean module's later errors may be
+hidden; but a module the program's analysis already shows an error in has its own analysis stop
+at that phase or earlier too (the phases run in the same order, and its error is in its own
+text), so its own analysis would find nothing the program's misses. This also keeps decision 9
+(a)'s classes away: modules_unknown_types's m.kl has its "unknown type" errors, so it isn't
+analysed alone and the bare duplicate (92.2) doesn't come back; its record is unchanged.
+
+**What publish does** (lsp_server.kl `publish`): for each module of an open program, as before R3
+is not analysed, unless `hides`: then `analysed(module)` (a module checked with its program's other
+modules as `context`, the same analysis a request makes, and the one before R3) gives the
+diagnostics **in the module's own text** (lsp_base.kl `own_diagnostics`), to the module alone.
+Not its context modules' or used modules' errors: those are the program's analysis' to show (at
+the program's `use`, or on their open documents). A module analysis doesn't read the program's
+file, so R2 keeps it across edits of main.kl: while main.kl stays broken, a keystroke there redoes
+main.kl's analysis alone.
+
+**The order (MINOR 1)**: for each dirty document, the found diagnostics in three passes, the first
+copy of a key kept: its program's analysis (its own, for a program or a module of none), then its
+own (the fallback's), then every other in `found`'s order (the analysed documents' URIs, each
+analysis in its order). `found` is no longer re-sorted in place per document (the stable sort
+cumulated across the dirty documents, so a document's order depended on which were published
+before it). So a module of an open program shows its program's view first whatever the URIs'
+order: in MINOR 1's shape (aa.kl's instance error made by main.kl and by ab.kl, a module of no
+open program sorting before main.kl) aa.kl now names the maker in `main` throughout, not `b`
+while ab.kl is open. No stored record changed by it but the new session's.
+
+**Checked against the review's probes** (copies in ~/.cache/kl-lspA3-tmp/probes9b, run against
+lspA2's build3 and this build): sc5.py, both variants (m2 uses m1, or not): lspA2 = this build =
+this build under `KLK_LSP_NOCACHE=1` = under `KLK_LSP_CACHECHECK=1`, m1.kl's borrow error shown at
+every step; sc1.py `main_type_errs` (resolve error, type error, second `fn main`): equal to lspA2;
+sc4.py: "in `main`" throughout.
+
+**New multidoc sessions** (sh6.py `md_fallback_sessions`, so lspgold's multidoc family and sh6.py
+props' cache part run them):
+- `fixture fallback`: main.kl, m1.kl (clean up to the ownership check, a borrow error) and m2.kl
+  (uses m1) open; main.kl given (a) an unknown name, (b) a type error, (c) a second `fn main`,
+  (d) a parse error, (e) a use after a move, each then fixed; hovers after (a) (a module analysis
+  a request made); then, with (a) kept, m1.kl edited (still the error) and fixed (none), and
+  main.kl fixed.
+- `fixture fallback-alone`: main.kl and m1.kl alone open (m2.kl on the disk: before R3 no sibling
+  showed m1.kl's error either), (a) to (e) and fixes; main.kl closed and reopened with the type
+  error; m1.kl closed.
+- `fixture program-first`: MINOR 1's shape, ab.kl opened, edited, aa.kl edited, ab.kl closed.
+
+Their publishes against 36d20cb1's build (R3 without the fallback, K0; ~/.cache/kl-lspA3-tmp/
+mdcmp): m1.kl's borrow error is now shown at (a), (b) and (c) and at the edits, where K0 published
+nothing; at (d) and (e) K0 already showed it (a parse error leaves the program no modules, so
+`program_of` gives none and m1.kl is analysed as a module of no open program; the use after a move
+is the borrow check's, which ran). With (a) kept, m1.kl's edit republishes its error from its own
+analysis, and its fix clears it. program-first: "in `main`" where K0 said "in `b`".
+
+**The stored answers (a3b15975)**, the 1.4 procedure with K0 = 36d20cb1's build:
+1. Full lspgold first (log lspgold-9b-1.log): 5,200 jobs, 23 differ. `--explain --against K0
+   --allow fault:analysis,...,multidoc --respec` for the two fault sessions: **PASS**; no base
+   record changed. The changes:
+   - **fault fixture mature** (10) and **fault gen tests/fail/modules_borrow/main.kl** (9): the
+     fallback analyses the modules while main.kl has an error (mature's main.kl has one;
+     modules_borrow's main.kl has borrow errors, `REACHED_BORROW`, and store.kl none), so the
+     `analysis:N` deaths fall elsewhere: respecced.
+   - **multidoc corpus tests/fail/modules_same_file/main.kl program-first** (1): b.kl is a link
+     to a.kl, so the program's analysis loads one module `a` and never b.kl's open text; given
+     `md_nope` (MD_ERROR), b.kl published nothing under K0 though its own text has an unknown name.
+     Now main.kl's same-file error stops the later phases, `module_index` finds b.kl's file as
+     module `a`, which has no error, so b.kl is analysed alone and shows "unknown name
+     `md_nope`". Correct, and better than K0.
+   - The three new sessions above.
+2. **Death points** (the review's NIT 1: traced, not counted; the base runs under strace,
+   ~/.cache/kl-lspA3-tmp/wrap/classify.py, each spec's first `analysis:N` mapped):
+
+   | session | K0 (36d20cb1, stored specs) | K (the fallback, respecced) |
+   |---|---|---|
+   | fault fixture mature | 23 analyses (19 at a publish); publish: crlf.kl x5, main.kl x4; request: m.kl x1 | 24 (22 at a publish: m.kl's fallback at 2, 5, 7); publish: crlf.kl x4, main.kl x4; request: m.kl x2 |
+   | fault gen modules_borrow | 20 analyses (19 at a publish); publish: main.kl x7, store.kl x5; request: store.kl x1 | 25 (all at a publish: store.kl's fallback at 3, 5, 7, 18, 20, 22, 24, 25); publish: main.kl x7, store.kl x6 (two of them, `analysis:3,...` and `analysis:25`, the fallback's) |
+
+   Every death point is kept, with one new (a publish's analysis of a module of an open program,
+   the fallback's, which R3 had removed: modules_borrow `analysis:3` and `analysis:25`), and one
+   gone from modules_borrow: a request's analysis of store.kl (its hover now reuses the
+   fallback's kept analysis). That point stays covered by mature (request: m.kl x2) and by the R3
+   sessions of 92.5. Spec counts per kind are unchanged (27 and 39).
+3. `--update` by name: the respec's 85 keys, the modules_same_file record and the three new: 72
+   jobs, 24 stored (17 new fault keys, 3 kept fault keys whose deaths moved, 1 changed and 3 new
+   multidoc), 17 stale removed.
+4. `--only fault,batch,multidoc --twice`: 1,047 jobs, 0 differ, 0 unstable.
+
+The two-programs, module-of-one and disk-edit fixtures (main.kl and tools.kl with an unknown name
+each, MD_FILES) run in the fallback state throughout; their records are unchanged (their modules
+have no errors of their own to show).
+
+**The benchmark** (`--check targets.txt --phase R3`, this build, sources 75081a87, under the
+corpus lock, started at load 1.5, U 2.59 s, drift -1.0%; log and JSON
+~/.cache/kl-lspA3-tmp/logs/bench-9b.*):
+
+| scenario | R3 (92.4) | with the fallback | target |
+|---|---|---|---|
+| five-one-main | 1.00 U | 0.99 U (2.57 s), peak 215 MB | 1.3 U, 450 MB: ok |
+| five-one-check | 1.01 U | 1.01 U (2.61 s), peak 223 MB | 1.3 U, 450 MB: ok |
+| five-editor-check | 2.06 U | 2.04 U | 2.3 U: ok |
+| five-burst | 1.99 U | 2.00 U | 2.3 U: ok |
+| five-burst-vscode | 2.86 U | 2.88 U | 3.3 U: ok |
+| five-hover | 7 ms | 7 ms | |
+| five-open | 1.02 U | 1.02 U | 2 U: ok |
+| tools-one | 1.18 U | 1.19 U | |
+| two-programs | 1.06 x tools-one | 1.06 x tools-one | 1.5 x: ok |
+| **five-main-error** (new) | | **0.19 U (0.48 s)**; adding the error: 11.37 s (4.4 U) the first time, then 0.48 to 0.55 s; peak **535 MB** | none |
+
+- The normal case is unchanged: every R3 target met.
+- five-main-error: the five open, main.kl given an unknown name (a function added at its end) and
+  settled, then a keystroke in main.kl with the error kept: 0.48 s, cheaper than a clean keystroke
+  (main.kl's analysis stops in the front end, and the four module analyses are kept: they don't
+  read main.kl). The keystroke that first breaks main.kl pays the four module analyses (11.4 s,
+  4.4 U); each run takes the error out and puts it back, and the later breaks reuse the kept
+  module analyses (0.5 s). The worker then keeps five whole-program analyses, 535 MB, against 215
+  MB clean: the fallback's cost, while main.kl has the error (OPEN_ITEMS, R3 follow-ups).
+
+### 92.9 Decision 9 (b)'s gates
+
+On 04d90ef5 (92.8 above; the tree clean, sources 75081a87, its build by `bootstrap/build.sh`,
+the fixed point held at both targets): `refactor_check.py --log ~/.cache/kl-lspA3-tmp/logs/gates-9b2`
+(base: the merge base with main, 190aca65) under kl-heavy.sh, `GATES_CARGO="kl-cargo-slot.sh
+cargo"`, the corpus lock held by its caller outside the timeout. (A first run, gates-9b, passed
+every gate but the suite, which didn't start: `GATES_CARGO` was given the slot wrapper without
+`cargo`.)
+
+| gate | result |
+|---|---|
+| gates.sh, full | **PASS**, every gate; summary `flags none`, `exit 0`, head 04d90ef5, clean |
+| expect | 25,660 jobs, 0 differ, 0 stale |
+| lint, lintrun | 1,529 and 1,403 jobs, pass |
+| unitgold | 777 programs (453 clean, 324 refused), 0 differ |
+| unittests | 28 and 38 passed |
+| lspgold | 5,200 jobs, 0 differ, 0 stale |
+| lspnocache | 863 jobs (sampled), 0 differ |
+| frozen | 52,465 jobs, 0 differ, 0 property failures |
+| selfcheck | 10,130 jobs, 10,112 clean, 18 skipped |
+| props | 20,971 jobs (the cache part 915: 89 multi-document, the new sessions among them), 0 differ |
+| applyfix | 3,660 jobs, 0 differ |
+| fixedpoint | holds |
+| suite | 16,533 passed, 0 failed |
+| refactor_check's verdict | **PASS**: this tree, a whole run, every count reconciled |
+
+This section is a docs-only commit after the run, so the log is of 04d90ef5, not of the head.
+
 ## 93. KF20: views held by format's arguments (2026-12-19)
 
 The L4 lint review (~/.cache/kl-lint4-review/review.md, BLOCKER 1 and its "klc bug too" note)

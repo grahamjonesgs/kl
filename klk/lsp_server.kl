@@ -18,10 +18,17 @@
 //! file would now find something else (`reads_hold`) and every failed one; `check_disk` reads the
 //! disk files the analyses read again at each batch's start; `analysed` chooses a module's program
 //! again, and refreshes the analysis' open documents, at its first use after a change.
+//! A module of an open program is not analysed to publish its diagnostics: its program's analysis
+//! (with the other open documents') gives them (R3, lazy publish, SELF_HOSTING_PLAN §92), and its
+//! own analysis is made only for a request about it, and not read by `publish`, but for the
+//! fallback: while its program's analysis stopped before its last phase and shows no error in the
+//! module (an error in the program's file, say), `publish` analyses the module on its own and
+//! shows that analysis' diagnostics in the module's text, after its program's (decision 9 (b),
+//! §92.8).
 //! `KLK_LSP_NOCACHE=1` drops every analysis at every change (`invalidate`, the server before R2:
-//! R2's reference); `KLK_LSP_CACHECHECK=1` makes each publish (and each request, lsp.kl) twice,
-//! from the kept analyses and with every analysis set aside (`set_aside`), and reports a
-//! difference.
+//! R2's reference; it publishes as R3 does).
+//! `KLK_LSP_CACHECHECK=1` makes each publish (and each request, lsp.kl) twice, from the kept
+//! analyses and with every analysis set aside (`set_aside`), and reports a difference.
 //!
 //! Invariants:
 //!  - An analysis kept (not dropped by `changed` or `check_disk`) equals what a fresh analysis
@@ -607,15 +614,7 @@ impl Server {
                 continue;
             }
             let a = self.analysis_of(j);
-            var mine = -1;
-            for i in 1..a.mods.len {
-                if let Some(d) = a.mods[i].disk.clone() {
-                    if lsp_base.same_file(d[..], me[..]) {
-                        mine = i;
-                        break;
-                    }
-                }
-            }
+            let mine = lsp_base.module_index(a, me[..]);
             if mine < 0 {
                 continue;
             }
@@ -671,8 +670,29 @@ impl Server {
         }
     }
 
-    /// Each changed document's own problems, and those its modules' open documents show for it
-    /// (klc's `publish`).
+    /// Each changed document's own problems, and those the other open documents' analyses show
+    /// for it (klc's `publish`).
+    ///
+    /// Lazy publish (R3, SELF_HOSTING_PLAN §92): a document that is a module of an open program
+    /// (`program_of`) is not analysed here, and its own analysis, if a request made one, is not
+    /// read here: its diagnostics are those its program's analysis shows on it, then those the
+    /// analyses of the open documents that aren't modules of an open program (the programs, the
+    /// modules of none) show on it, in their URIs' order; the first copy of a key is kept. So
+    /// what is published doesn't depend on which requests were asked, and an edit in a module
+    /// redoes its program's analysis alone, not every module's. Before R3 every document was
+    /// analysed, a module with its program's other modules as `context`, and a module's own
+    /// analysis was left out of its own diagnostics but gave its siblings'. The two differ where
+    /// a sibling's module-rooted analysis said something the program's doesn't (§92: a duplicate
+    /// that can't see the program's items, a generic instance's maker, a cycle through the
+    /// program's file): Graham's decision 9 (a) accepted the program's view.
+    ///
+    /// The fallback (Graham's decision 9 (b), §92.8): when the program's analysis stopped before
+    /// its last phase and shows no error in the module (lsp_base.kl `hides`: an error in the
+    /// program's file, say, stops the ownership check for every module), the module is analysed
+    /// on its own, as before R3, and that analysis gives the diagnostics in the module's own text
+    /// (`own_diagnostics`), after its program's. So a module's later-phase errors stay shown
+    /// while its program has an earlier-phase error, and the extra analyses are made only then
+    /// (and kept across edits of the program's file, which they don't read).
     fn publish(var self) {
         var dirty: [dyn]String = [];
         for d in self.docs.iter() {
@@ -687,7 +707,39 @@ impl Server {
         let uris = self.uris();
         // (the document shown on, the one analysed, where, the diagnostic)
         var found: [dyn]Found = [];
+        // Each open document's program, as `uris`: the open program it is a module of, else
+        // itself.
+        var progs: [dyn]String = [];
         for u in uris.iter() {
+            let i = self.find(u[..]);
+            var program: Option<String> = None;
+            if i >= 0 && !self.main_of(i) {
+                // (`program_of` analyses the candidate programs, in the order `analysed` would.)
+                let (_, p) = self.program_of(u[..]);
+                program = p;
+            }
+            if let Some(p) = program {
+                // A module of an open program (R3): not analysed, unless its program's analysis
+                // can hide its errors (the fallback), and then its diagnostics on itself alone.
+                progs.push(p.clone());
+                let j = self.find(p[..]);
+                let me = lsp_base.uri_to_path(u[..]);
+                if j < 0 || !lsp_base.hides(self.analysis_of(j), lsp_base.module_index(self.analysis_of(j), me[..])) {
+                    continue;
+                }
+                let k = self.analysed(u[..]);
+                if k < 0 {
+                    continue;
+                }
+                let list = lsp_base.own_diagnostics(self.analysis_of(k));
+                for x in list.iter() {
+                    if x.on == *u {
+                        found.push(Found { on: x.on.clone(), from: u.clone(), at: x.key.clone(), d: x.d.clone() });
+                    }
+                }
+                continue;
+            }
+            progs.push(u.clone());
             let k = self.analysed(u[..]);
             if k < 0 {
                 continue;
@@ -697,35 +749,42 @@ impl Server {
                 found.push(Found { on: x.on.clone(), from: u.clone(), at: x.key.clone(), d: x.d.clone() });
             }
         }
-        var programs: [dyn]Option<String> = [];
-        for d in self.docs.iter() {
-            programs.push(match d.analysis {
-                Some(a) => a.program.clone(),
-                None => None,
-            });
-        }
         let libdir = lsp_base.library_dir();
         for uri in dirty.iter() {
             let k = self.find(uri[..]);
-            let program = programs[k].clone();
-            // (Stable: the document's own analysis first.)
-            found.sort_by_key(|f| f.from != *uri);
+            var program = uri.clone();
+            for q in 0..uris.len {
+                if uris[q] == *uri {
+                    program = progs[q].clone();
+                    break;
+                }
+            }
+            // Its program's analysis first (its own, for a program or a module of none), then
+            // its own (a module's, the fallback's), then the others, each in `found`'s order (the
+            // analysed documents' URIs'): `found` itself isn't reordered, so no document's
+            // order depends on which others were published before it.
             var seen: [dyn]String = [];
             var out: [dyn]Json = [];
-            for f in found.iter() {
-                if f.on != *uri || (program.is_some() && f.from == *uri) {
-                    continue;
-                }
-                var dup = false;
-                for s in seen.iter() {
-                    if *s == f.at {
-                        dup = true;
-                        break;
+            for pass in 0..3 {
+                for f in found.iter() {
+                    if f.on != *uri {
+                        continue;
                     }
-                }
-                if !dup {
-                    seen.push(f.at.clone());
-                    out.push(f.d.clone());
+                    let rank = if f.from == program { 0 } else if f.from == *uri { 1 } else { 2 };
+                    if rank != pass {
+                        continue;
+                    }
+                    var dup = false;
+                    for s in seen.iter() {
+                        if *s == f.at {
+                            dup = true;
+                            break;
+                        }
+                    }
+                    if !dup {
+                        seen.push(f.at.clone());
+                        out.push(f.d.clone());
+                    }
                 }
             }
             // klc's own copy of a library: checked as part of every program, not as one of its

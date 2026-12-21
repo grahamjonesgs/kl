@@ -5035,6 +5035,23 @@ Open:
     (no mtime or inode in the library); or skip it when the previous one is under, say, 100 ms old.
     The bench's `hover-only` scenario (§89.6) tracks it for R3 to R7.
 
+- **R3 follow-ups (phase A3, 2026-12-19; SELF_HOSTING_PLAN §92):**
+  - **The cache check under faults:** `KLK_LSP_CACHECHECK=1` on the fault and batch records (lspgold
+    given a klc that sets it) differs on 415 of 904 records (413 on lspA2): the kept answer comes
+    from a failed or poisoned analysis or probe while the fresh pass ignores faults and poison, and a
+    `published:N` death loses the publish the check holds captured. Skipping the comparison for a
+    request or publish that read a failed analysis or probe, and emitting the captured publish before
+    the `published:` fault, would make it a gate over the fault families too (§92.6).
+  - **A fault form of the two-programs fixture** (the R2 review's MINOR 4) would also cover R3's
+    path: a death in the program analysis `program_of` makes for a skipped module during `publish`.
+  - **Decision 9 (b)'s fallback (§92.8) costs memory and one cold keystroke** while the program's
+    file has an error: the five open, the worker keeps main.kl's analysis and the four modules' own
+    (535 MB, against 215 MB), and the keystroke that first breaks main.kl takes 4.4 U (the four
+    module analyses; later ones are kept, since they don't read main.kl). R4 (module answers from
+    the program) and R7's peak targets should count it. The alternative that removes it is a
+    checker change: carry on into the ownership and borrow checks for the modules whose own
+    earlier phases are clean, so the program's analysis itself shows their errors.
+
 ## 5. Checks still to run
 
 - **JTAG debugging: tried on 2026-11-23**, with the CPU session's debug
