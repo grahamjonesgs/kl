@@ -15812,3 +15812,123 @@ The phB2 review (APPROVE; 0 blocker, 0 major, 3 minor, 3 nit) applied:
 - **NITs:** markdown.kl's header; `sites` also fails on an `LSPFIX` entry no klk literal has
   (`LSPFIX SITE NOT IN KLK`, tested the same way); ARCHITECTURE's constfold paragraph names array
   lengths.
+
+## 100. Phase B3: P4 (2026-12-21)
+
+Branch `phB3` from int7 9e655a8f (main with phase B1, KF19/D3 and phase B2), in
+~/Documents/src/kl-phB3: the post-h2 plan's phase B, step 3 (~/.cache/kl-posth2-tmp/posth2-design.md
+§3.4, the row P4). The remaining debug dumps leave `klc` for klc-tools; no stored answer changed
+but the two new files' fmt-repo records (`same`).
+
+### 100.1 What moved
+
+| what | from | to |
+|---|---|---|
+| `dump-ast` (tokens, roles, tree, `--modules`, `--merged`, `--fixes`) | main.kl `klk_main` | dumpcmd.kl `dump_ast` |
+| `dump-hir` (`--sigs`, `--layouts`, `--digest-builtin`) | main.kl `dump_hir` | dumpcmd.kl `dump_hir` |
+| `dump-ide` (`IDE_USAGE`, `ide_cmd`) | pipeline.kl | dumpcmd.kl |
+| `dump-ide`'s and `check --fixes`' output | pipeline.kl `check_file` | dumpcmd.kl `check_out` |
+| `--dump-at`'s raw dump (`raw_dump`, `dump_out`) | pipeline.kl | dumpcmd.kl `raw` |
+| `--sh5`'s section (`records_a`, `verdict_records`, `graph_records`, `reason_text`, `leaf_key_after`, `views_section`) | pipeline.kl | dumpcmd.kl (`records_a`, `records_b`, `section`, the rest unchanged) |
+| dump.kl's helpers `klc` uses (`fnv`, `hex16`, `lossy`, `dstr` with `uhex`, `utf8_len` and its test, `escaped`, `diagnostics`) | dump.kl | textfmt.kl (in both programs) |
+
+dump.kl keeps the printers (`dbytes`, `dspan`, `dtok`, `tokens`, `roles`, `fixes`, the syntax
+tree, `loaded`, `merged`). It, dumphir.kl, dumpide.kl, hirio.kl and the new dumpcmd.kl are in
+klc-tools only. klk's modules in `klc` (klk/main.kl's `use` closure): 65 → 62 (dump, dumphir,
+dumpide and hirio out, textfmt in); in `klc-tools` 101 → 103 (dumpcmd and textfmt in). klk/*.kl:
+dumpcmd.kl 634 lines (all moved code but `run`, `install`, `records_b` and the header),
+textfmt.kl 234; main.kl 448 → 229, pipeline.kl 2,671 → 2,424, dump.kl 1,857 → 1,636; the 18
+callers of dump.kl's helpers say `textfmt.` (a mechanical rename, one line each).
+
+**How the passes print.** `build --dump-at`, `--sh5`, `dump-ide` and `check --fixes` are made
+inside pipeline.kl's commands (`compile_link` stops at the hook; `checked_parts` records hook A's
+obligations before its passes take them; `check_file` runs the analysis). So pipeline.kl, which
+both programs use, keeps the commands and the stopping points and prints only through five hooks
+(`pub var`s, the selfcheck pattern, invariant 14): `DUMP_RAW`, `SH5_A`, `SH5_B`, `SH5_SECTION` and
+`CHECK_DUMP`. dumpcmd.kl `install` sets them before it runs a dump; in `klc` they are None, and a
+dump reaching one there would be a klk bug: `no_printer`, an internal error (exit 70). A side
+effect: `checked_parts` no longer writes hook A's records on every build and check (only with
+`SH5_A` set); they were printed only under `--sh5`.
+
+**Routing, and the callers.** The design says "routed by `is_tool`", and that is the choice: `klc`
+forwards every dump to klc-tools, as it does `fmt`, so no caller changed (unitgold.py, sh6.py,
+oracle.py, tags.py, refactor_check.py, fixedpoint.sh, spilltest.sh, tests/suite.rs all still run
+`klc dump-...` or `klc build --dump-at`). The rule is one function both programs call,
+pipeline.kl `is_dump`: `dump-ast`, `dump-hir`, `dump-ide`, or `build`, `test` or `run` with
+`--dump-at`, or `check` with `--fixes`, before any `--`. main.kl `is_tool` sends what it accepts,
+and tools.kl `tools_main` runs it (dumpcmd.kl `run`, after `lint` and before `selfcheck.compiler`).
+`is_dump` counts the word even as an option's value: such a command, sent to klc-tools, runs
+through the same pipeline.kl functions with the same result, while the reverse (a dump left in
+`klc`) has no printer. `check --diag-keys` and `--record` stay in `klc` (`--diag-keys` prints
+with textfmt.kl `diagnostics`). selfcheck.kl `compiler` lost its `dump-ide` arm: with
+`--self-check`, dumpcmd.kl runs every dump with the checks installed (before P4 `--self-check
+dump-ast` and `dump-hir` ended in `klc-tools: not built yet`).
+
+**Two scripts changed**, because they run a klc they built without its klc-tools beside it:
+- fixedpoint.sh: klk1 needs a klc-tools for the library check (`klk1 dump-ast --modules
+  --digest-builtin`) and `--dumps`. With `--dumps` it builds klk/tools.kl with `--klc` beside klk1
+  (`klc-tools1`, about 75 s), so klk1's dumps are its own pair's, as before P4 they were klk1's;
+  without, `$OUT/klc-tools` is a link to `--klc`'s, which refuses klk1 unless both embed the same
+  library (the library check still fails a stale klc); with `--klk KLK1`, the klc-tools beside
+  KLK1 if there is one.
+- oracle.sh builds klc-tools beside the klk it builds. spilltest.sh's usage says its `--klk` needs
+  one.
+
+ARCHITECTURE: §1 (the table, the module counts and lists, the hidden commands' paragraph), §2's
+hooks, §7's `--dumps`, §8's test modules, invariant 13 (the compiler loads no dump printer;
+`is_dump` is the one rule) and invariant 20 (debugesc is textfmt's). tools/README.md's fixedpoint
+row.
+
+### 100.2 Neutrality
+
+- **The corpus, every dump form** (~/.cache/kl-phB3-tmp/dumps_check.py): the base klc (9e655a8f,
+  bootstrapped) against this branch's `klc` (forwarding to its klc-tools), exit status, stdout and
+  stderr byte for byte: `dump-ide` on sh6.py's ide jobs (6,798), and on every program at its
+  targets (6,474 each) `check --fixes`, `dump-hir --sigs --layouts`, `dump-hir --digest-builtin`,
+  `build --pinned --dump-at B -o -`, `--dump-at C`, `--dump-at D --sh5`; on every .kl file but
+  klk's own (3,844 each) `dump-ast`, `--tokens`, `--roles`, `--fixes`, `--modules
+  --digest-builtin`, `--merged --digest-builtin`: **68,706 jobs, 0 differ** (12.1 GB of output).
+- `unitgold.py check`: 777 programs, 0 differ (hook D's dump digests and `sh5|`).
+- `klc test klk/main.kl`: 22 passed (23 at the base: hirio's `lossy_as_rust` is klc-tools' now);
+  `klc test klk/tools.kl`: 33 passed. `klc fmt --check klk/*.kl`: clean; expect `--only fmt`: 0
+  differ after storing the new files' fmt-repo records (`same`).
+- `bootstrap/build.sh`: the fixed point holds (IR x86_64-linux 89,647,397 → 83,626,891 bytes,
+  klausscpu-linux 89,648,106 → 83,627,600).
+
+### 100.3 Measurements
+
+Base: 9e655a8f bootstrapped into ~/.cache/kl-phB3-tmp/base, run on its own tree; P4: this
+branch's build/, on this tree; interleaved, 5 runs each, at load 6 to 11
+(~/.cache/kl-phB3-tmp/measure1.txt):
+
+| | base | P4 | |
+|---|---|---|---|
+| klc's size | 7,984,984 bytes | 7,414,288 bytes | −570,696 (−7.1%) |
+| klc-tools' size | 9,806,032 | 10,097,408 | +291,376 (+3.0%) |
+| klk's IR (x86_64-linux) | 89,647,397 bytes | 83,626,891 | −6.7% |
+| `klc check klk/main.kl`, peak | 115,772 to 116,356 KiB | 109,092 to 110,060 KiB | −6.4 MiB |
+| stage 2 (`build --pinned --emit-ll`), peak, x86_64 | 117,396 to 118,104 KiB | 110,692 to 111,496 KiB | −6.7 MiB |
+| the same, klausscpu-linux | 117,972 to 118,556 KiB | 109,076 to 110,080 KiB | −8.2 MiB |
+| bootstrap's c1 and c2, peak | 686 MB, 685 MB | 654 MB, 654 MB | −32 MB |
+
+The times (`check` 2.0 to 4.2 s either way) are the load's. **The peaks follow the input**, as in
+§96.3: the P4 klc on the base tree peaks at the base's figures (check 114.8 to 115.5 MB, stage 2
+117.3 to 118.2 MB), the base klc on this tree at P4's (109.6 to 109.7, 111.4 to 112.2): klk/main.kl's
+program lost four modules (dump, dumphir, dumpide, hirio: 6,548 lines) and main.kl's and
+pipeline.kl's dump code, which every stage carried.
+
+**The peak ceiling** (klk/tools/peak-ceiling.txt) is re-recorded: 127 → 121 MiB (123,904 KiB),
+about 12 MiB over stage 2's larger peak, the headroom it had (11.2 MiB at the base).
+
+### 100.4 Other branches' files
+
+lspA3, lint7 and kf19b were in flight. `git merge-tree` of this branch with each: klk/ merges
+cleanly with all three (lspA3's pipeline.kl hunks are in `analyze_text_m`, far from the dumps;
+lint7's check.kl hunks miss its three `textfmt.` lines and its header; the lsp_*.kl renames are
+one line each); only SELF_HOSTING_PLAN.md conflicts (appended sections). None of them adds a call
+of a moved helper (`git diff` of each for `dump.`, `hirio`, `dumphir`, `dumpide`: none).
+
+### 100.5 Gates
+
+`refactor_check.py --base 9e655a8f` (the whole gates.sh under the corpus lock and kl-heavy.sh) on
+the commit with this text: its result is in the step's hand-off report.
