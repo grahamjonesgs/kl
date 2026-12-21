@@ -110,7 +110,7 @@ def changed_files(base):
 # ---- 1. the gates, classified ----------------------------------------------------------------
 
 # gates.sh's gates (a summary must list each PASS or FAIL: a partial run is no verdict).
-GATES = ['build-info', 'corpus', 'expect', 'lint', 'lintrun', 'unitgold', 'unittests', 'lspgold', 'lspnocache', 'frozen', 'selfcheck',
+GATES = ['build-info', 'corpus', 'expect', 'lint', 'lintrepo', 'lintrun', 'unitgold', 'unittests', 'lspgold', 'lspnocache', 'frozen', 'selfcheck',
          'props', 'applyfix', 'fixedpoint', 'suite']
 LOCK = os.path.expanduser('~/.cache/kl-oracle-full.lock')
 

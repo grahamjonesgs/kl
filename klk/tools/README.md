@@ -37,6 +37,7 @@ exit status; refactor_check.py refuses a summary that isn't a whole run of the t
 | corpus | frozen.py --ensure-corpus | the probe corpus is the archived one (tests/frozen) |
 | expect | expect.py | the repository's corpus: status, diagnostics, IR digests, run output, fmt, doc, the command line (tests/expect/*.txt, tests/ir.sums) |
 | lint | expect.py --only lint,lintfix | `klc lint` on tests/lint (its `// lint:` marks) and the corpus; tests/lint's `--fix` on copies (checks, formatted, a fixed point) (tests/expect/lint-*.txt, lintfix-*.txt) |
+| lintrepo | lint-repo.sh | the repository is lint-clean: `klc lint -D warnings` over klk (klk/.kllint), examples, tests/libtests and the guide's programs (docs/guide/.kllint), and no lint attribute in klk/*.kl (SELF_HOSTING_PLAN §111) |
 | lintrun | expect.py --only lintrun | each run program with `klc lint --fix -W all` applied still gives its stored `run` record (tests/expect/lintrun-*.txt) |
 | unitgold | unitgold.py | the Rust checker unit tests' programs at hook D (tests/expect/unit-*.txt) |
 | unittests | `klc test klk/main.kl`, `klk/tools.kl` | klk's own `test fn`s |

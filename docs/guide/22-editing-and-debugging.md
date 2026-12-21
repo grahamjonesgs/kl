@@ -838,6 +838,149 @@ client and for vim-lsp, untested. Without one, `:w | !klc fmt %` and then
 and Vim would replace the buffer with that.) Debugging needs no editor: the
 lldb commands above work in any terminal.
 
+## Lints
+
+`klc lint` checks a program as `klc check` does, then looks for code that
+compiles but is probably a mistake, or that says in a roundabout way what
+Kl says directly. It never changes what `klc build` makes: the lints run
+only in `klc lint` (and, later, in the editor). Each warning is in klc's
+usual format, and its last line names the lint and its group:
+
+```text
+$ klc lint sum.kl
+sum.kl:3:9: warning: `i` is never read
+3 |     for i in 0..3 {
+  |         ^
+  = help: name it `_i` to keep it
+  = note: lint `unused_variable` (unused)
+```
+
+```text
+klc lint [-A NAME|GROUP]... [-W NAME|GROUP]... [-D NAME|GROUP|warnings]... [--fix]
+         [--config FILE] [--target T] [--mmio linux|mock] FILE.kl...
+klc lint --list            the lints: name, group, default level, one line each
+klc lint --explain NAME    what a lint flags and why, with an example
+klc lint --names           every name klc accepts in an attribute
+```
+
+Each FILE.kl is a program, linted with its own modules (klc's libraries
+are not); a module two programs share is reported once. A program that
+doesn't compile gets its errors and no lints. The exit status is 0 when
+the programs compile and no lint is at `deny`, 1 when one doesn't or one
+is, and 2 for a usage error.
+
+**Levels and groups.** Each lint is at `allow` (not reported), `warn` or
+`deny` (an error, counted in `N errors found`). The lints come in five
+groups, `correctness` (probably a bug), `unused`, `clarity` (says less
+than it seems to), `perf` and `style`, and `all` names every lint; a group
+works wherever a name does. The level is decided in this order, each
+step over the one before:
+
+1. the lint's default (the table below);
+2. the nearest `.kllint` file (below), or `--config FILE`;
+3. `-A`, `-W` and `-D` on the command line, left to right;
+4. the attributes `#[allow(NAME)]`, `#[warn(NAME)]` and `#[deny(NAME)]`
+   on a function, struct, enum, top-level `let` or `var`, `impl`, trait or
+   method; the innermost wins (a method's over its `impl`'s);
+5. `-D warnings`, which makes every lint still at `warn` an error.
+
+`klc build` and `klc check` read the attributes too, but only for klc's
+own warnings (the `klc:` lines of the table), and only to silence one:
+`#[allow(noop_drop)]` on a function silences that warning inside it. A
+name klc doesn't know is an error with a did-you-mean, in `klc build` as
+in `klc lint`. Names are never removed once a klc has shipped them, so a
+program that names a lint keeps building; a newer lint's name in an
+attribute fails on an older klc, though, and a `.kllint` doesn't (only
+`klc lint` reads it).
+
+**`.kllint`.** A file named `.kllint` in a program's directory, or the
+nearest parent that has one, sets levels for every file under it. A
+child's file replaces its parent's: they are not merged. One directive per
+line, and `#` starts a comment:
+
+```text
+# levels for this directory's programs
+allow single_match needless_var_self
+deny correctness
+skip generated.kl
+attributes no
+```
+
+`allow`, `warn` and `deny` take lint and group names; `skip` names files
+(relative to the `.kllint`) in which nothing is reported or fixed;
+`attributes no` makes a lint attribute in those files an error. An unknown
+name or directive is `klc lint`'s usage error. The repository's own:
+klk/.kllint (klc's sources, which take no lint attributes: the seed
+compiler that builds them can't read them) and docs/guide/.kllint (this
+guide's programs).
+
+**`--fix`.** Most lints have a fix that keeps what the program does, its
+output and the order of its drops included: `--fix` applies them, file by
+file, keeping a file's fixes only if the program still compiles and the
+fixed warnings are gone, and repeats until nothing more changes (at most
+four rounds: turning `while true` into `loop` can make code after it
+unreachable). It prints `klc lint: FILE: fixed N (NAME K, ...)` for each
+file it changed, then what is left. It never applies the fix of a lint at
+`allow`, nor in a skipped file.
+
+**`_name`.** A binding that is never read but must live, a guard whose
+`Drop` does its work at the end of the block, is named with a leading `_`
+(`let _guard = Noisy { id: 1 };`): `unused_variable` skips it, and it is
+dropped where `guard` would be. Plain `_` is different: it binds nothing
+(chapter 21's `let _ = e`: a temporary is dropped at once, a place isn't
+moved), which can change when a drop runs, so the fix never writes it.
+
+The lints (`klc lint --list`; "fix": `--fix` has a machine fix):
+
+| lint | group | default | fix | what it flags |
+|---|---|---|---|---|
+| `unused_result` | correctness | warn | fix | a `Result` from a call thrown away unread (`let _ = f();` drops it on purpose) |
+| `unreachable_code` | correctness | warn | | a statement after a `return`, `break`, `continue`, `panic` or endless `loop` |
+| `absurd_compare` | correctness | warn | | `u >= 0` on an unsigned value, `xs.len < 0`: the types decide the answer |
+| `same_operands` | correctness | warn | | `x == x`, `a - a`, `c && c`: both sides are the same place |
+| `self_assign` | correctness | warn | fix | `x = x;` |
+| `if_same_then_else` | correctness | warn | | both branches of an `if` are the same code |
+| `unused_variable` | unused | warn | fix | a `let`, `var`, `for` or pattern binding never read; fix: `_name` |
+| `unused_import` | unused | warn | fix | a `use`, or a name in `use m.{...}`, that nothing needs or loads |
+| `dead_code` | unused | warn | | a private function nothing calls or names |
+| `unused_param` | unused | allow | fix | a parameter the body never reads; fix: `_name` |
+| `redundant_cast` | clarity | warn | fix | `x as T` where `x` is already a `T` |
+| `bool_compare` | clarity | warn | fix | `x == true`, `done != false` |
+| `needless_var` | clarity | warn | fix | a `var` that is never changed: make it `let` |
+| `needless_var_self` | clarity | warn | fix | a method takes `var self` but never changes `self` |
+| `redundant_format` | perf | warn | fix | `format` inside `format`, or a call-free `format` inside `print` |
+| `while_true` | style | warn | fix | `while true { ... }` is `loop { ... }` |
+| `collapsible_else_if` | style | warn | fix | `else { if c { .. } }` is `else if c { .. }` |
+| `needless_return` | style | warn | fix | `return x;` as a function's last statement |
+| `let_and_return` | style | warn | fix | `let x = e; x` at the end of a block |
+| `match_bool` | style | warn | fix | `match b { true => .., false => .. }` is an `if` |
+| `single_match` | style | warn | | a `match` with one arm and `_ => {}` is an `if let` |
+| `question_mark` | style | warn | fix | `let Some(x) = e else { return None };` is `let x = e?;` |
+| `needless_range_loop` | style | allow | | `for i in 0..xs.len` that only reads `xs[i]`: iterate over `xs` |
+
+klc's own warnings have names too, and `klc lint` reports them with the
+others (no `--fix`):
+
+| lint | group | what klc warns about |
+|---|---|---|
+| `all_zero_drop` | correctness | a value of a type with a `Drop` that can be all zero while live (chapter 11) |
+| `raw_outlives_owner` | correctness | an owner dropped while a raw pointer made from it may be used (chapter 6) |
+| `free_box_not_content` | correctness | `free` of a box of a `T` frees the box, not the `T` |
+| `closure_never_called` | unused | a closure made as a statement and never called |
+| `unused_unsafe` | unused | an `unsafe` block with nothing in it that needs `unsafe` |
+| `writable_view_from_raw` | correctness | a writable view made from a raw pointer to a value that owns memory |
+| `large_closure_copy` | perf | a closure holding views, copied at each call, that is large |
+| `noop_drop` | clarity | `drop` or `forget` of a value that owns nothing |
+| `overlapping_range_endpoints` | correctness | two range patterns that share an endpoint |
+| `recursive_fmt` | correctness | a `fmt` that prints `self` the same way, calling itself |
+| `wait_without_timeout` | correctness | `wait change` with no timeout while interrupts are off (chapter 19) |
+| `consuming_read_twice` | correctness | a `consuming` register read twice in one statement (chapter 17) |
+| `useless_critical` | clarity | `critical` in a handler, where interrupts are off already (chapter 19) |
+
+A handler (`interrupt`, `every`) and a `test fn` take no attributes, so
+`klc build` can't silence the warnings inside them; `klc lint` can, with
+`-A` or a `.kllint`.
+
 ## Exercises
 
 1. Hover over `Board.switches` and `Board.leds` in a program that uses
@@ -853,3 +996,6 @@ lldb commands above work in any terminal.
 5. Write `fn main(){let x=-1;if x<0{print(x*-2,"\n");}}` on one line, run
    `klc fmt --diff` on it, then `klc fmt`. Which spaces did it add, and
    which didn't it? Now put a line break after `{` and format again.
+6. Lint a program of your own with `klc lint -W all`. Which warnings are
+   style, and which found something? Run `klc lint --fix` on a copy, then
+   `diff` the two: did the fixes change what the program prints?
