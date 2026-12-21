@@ -131,6 +131,9 @@ pub var WHOLE_USES: [dyn]i64 = [];
 /// unshown, so `--fix` leaves it (its level is allow there, or its file is skipped). None: none
 /// is (the L3 review's M2).
 pub var LEFT: Option<fn(i64, u32, *const Source) -> bool> = None;
+/// Set by lint.kl for `klc lint --lib` (L8): the embedded library's files are the ones linted,
+/// and the root (only `use` lines) isn't.
+pub var LIB: bool = false;
 /// How long the last `hook` took (ms; `KLK_LINT_TIMES`).
 pub var TIME_MS: u64 = 0;
 
@@ -174,7 +177,8 @@ pub fn hook(p: *const Program, ix: *const ide.Index, iu: *const merge.ImportUses
     let t0 = os.now_ms();
     var c = Cx { lib: [], out: [], kids: [], blk: [], cur: -1, quiet: false, in_defer: 0, from: [], to: [], inits: collections.HashMap.new(), nested: collections.HashMap.new(), values: collections.HashSet.new(), based: collections.HashSet.new(), self_id: -1, self_used: collections.HashSet.new(), first_arg: collections.HashMap.new(), recv_from: [], recv_to: [] };
     for k in 0..src.files.len {
-        c.lib.push(k < p.texts_lib.len && p.texts_lib[k]);
+        let is_lib = k < p.texts_lib.len && p.texts_lib[k];
+        c.lib.push(is_lib != LIB);
     }
     for f in 0..p.funcs.len {
         if own_fn(&c, p, src, f) {

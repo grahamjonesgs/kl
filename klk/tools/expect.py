@@ -1687,7 +1687,8 @@ def lint_jobs(ctx):
             return transcript(ctx, kl(ctx, ['lint', '--target', lint_target(e), name], cwd))
         jobs.append(Job('lint', shard, key, fn))
     cases = [['--list'], ['--help'], [], ['--frobnicate', 'x.kl'], ['--explain'], ['--explain', 'unused_varable'],
-             ['-W', 'warnings', 'x.kl'], ['--target', 'z80', 'x.kl'], ['--mmio', 'none', 'x.kl'], ['no_such_file.kl']]
+             ['-W', 'warnings', 'x.kl'], ['--target', 'z80', 'x.kl'], ['--mmio', 'none', 'x.kl'], ['no_such_file.kl'],
+             ['--lib'], ['-D', 'warnings', '--lib', '--target', 'klausscpu-none'], ['--lib', 'x.kl'], ['--lib', '--fix']]
     cases += [['--explain', n] for n in LINT_NAMES]
     for args in cases:
         def fn(ctx, jd, args=args):

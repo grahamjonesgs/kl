@@ -3,14 +3,19 @@
 //! `is_tool` hands `lint` over, and `klc` never loads this module, invariant 13).
 //!
 //!   klc lint [-A NAME|GROUP]... [-W NAME|GROUP]... [-D NAME|GROUP|warnings]... [--fix]
-//!            [--config FILE] [--target TARGET] [--mmio linux|mock] FILE.kl...
+//!            [--config FILE] [--target TARGET] [--mmio linux|mock] (FILE.kl... | --lib)
 //!   klc lint --list | --explain NAME | --names
 //!
 //! Each FILE is a program root, checked as the editor checks a document (pipeline.kl
 //! `analyze_text`, the ide recorder on) with lint_rules.kl's `hook` installed as
 //! `pipeline.LINT_HOOK`: the rules read the program at hook B and never change it, so a
 //! program's diagnostics are `klc check`'s and the lints are added to them. A compile error
-//! shows the errors and no lint. A module reached from two roots is reported once.
+//! shows the errors and no lint. A module reached from two roots is reported once. The
+//! embedded library is not linted, but with `--lib` (L8, SELF_HOSTING_PLAN §122): then the roots
+//! are made up, one program for each library (`lib_root`: `use NAME;` and nothing else; at
+//! klausscpu-none not the Linux ones), and only the library's files are linted (its `test fn`s
+//! too). No `.kllint` is looked for (the library has no directory): `--config FILE` gives one.
+//! `--fix` is refused (the library is klc's text; lib/ is edited and klc rebuilt).
 //!
 //! The rules' table here (`name`, `auto_fix`, `summary`, `explain`) is klc-tools'; each name, its
 //! group and its default level are klc's registry's, klk/lintnames.kl (L1b), which also holds
@@ -67,6 +72,7 @@ use paths;
 use diag.{Diag, Source, Span};
 use diag;
 use pipeline;
+use modules;
 use lint_rules.{Found};
 use lint_rules;
 use lint_fix.{FileEdit};
@@ -81,7 +87,7 @@ pub let DENY: i64 = lintnames.DENY;
 /// `--help`'s text after the usage (the usage errors print the usage alone).
 let HELP: str = "\nLevels, weakest first: each lint's default; the nearest `.kllint` (in the file's directory,\nelse the nearest parent's, up to `/`), or --config FILE; -A/-W/-D left to right; the\nattributes #[allow(NAME)], #[warn(NAME)] and #[deny(NAME)] on an item, `impl`, trait or\nmethod (the innermost wins); then -D warnings, which denies the lints still at warn (the\ncompiler's own warnings too).\n.kllint: `allow|warn|deny NAME|GROUP...`, `skip FILE...` (relative to it), `attributes\nno|yes`, `#` comments. A child directory's .kllint replaces its parent's: they are not merged.\n--names lists every lint name klc accepts in an attribute (its own warnings' too): name,\ngroup, default level. klc's own warnings (all_zero_drop, raw_outlives_owner, ...: --list\nshows them last) are lints like the others here; `klc build` and `check` read only the\nattributes, and only to silence one: #[allow(NAME)] around it (or on the type, for\nall_zero_drop) silences it there, and #[warn] or #[deny] inside undoes that but leaves it a\nwarning.\n";
 
-let USAGE: str = "usage: klc lint [-A NAME|GROUP]... [-W NAME|GROUP]... [-D NAME|GROUP|warnings]... [--fix]\n                [--config FILE] [--target TARGET] [--mmio linux|mock] FILE.kl...\n       klc lint --list            the lints: name, group, default level, one line each\n       klc lint --explain NAME    what a lint flags and why, with an example\n";
+let USAGE: str = "usage: klc lint [-A NAME|GROUP]... [-W NAME|GROUP]... [-D NAME|GROUP|warnings]... [--fix]\n                [--config FILE] [--target TARGET] [--mmio linux|mock] (FILE.kl... | --lib)\n       klc lint --list            the lints: name, group, default level, one line each\n       klc lint --explain NAME    what a lint flags and why, with an example\n";
 
 // ---- the registry ------------------------------------------------------------------------------
 
@@ -290,6 +296,8 @@ struct Opts {
     target: String,
     mmio: Option<String>,
     files: [dyn]String,
+    /// `--lib`: the embedded library linted as the program (L8).
+    lib: bool,
 }
 
 fn usage_error(msg: str) -> i64 {
@@ -299,7 +307,7 @@ fn usage_error(msg: str) -> i64 {
 
 /// `klc lint ARGS` (the arguments after `lint`): the exit status.
 pub fn run(args: []const str) -> i64 {
-    var o = Opts { lv: [], id: [], deny_warnings: false, fix: false, config: None, target: format("klausscpu-linux"), mmio: None, files: [] };
+    var o = Opts { lv: [], id: [], deny_warnings: false, fix: false, config: None, target: format("klausscpu-linux"), mmio: None, files: [], lib: false };
     var i = 0;
     while i < args.len {
         let a = args[i];
@@ -327,6 +335,8 @@ pub fn run(args: []const str) -> i64 {
             return usage_error(unknown(w)[..]);
         } else if a == "--fix" {
             o.fix = true;
+        } else if a == "--lib" {
+            o.lib = true;
         } else if a == "-A" || a == "-W" || a == "-D" || a == "--config" || a == "--target" || a == "--mmio" {
             if i >= args.len {
                 return usage_error(format(a, " needs a value")[..]);
@@ -368,8 +378,26 @@ pub fn run(args: []const str) -> i64 {
             o.files.push(format(a));
         }
     }
+    if o.lib {
+        if o.files.len > 0 {
+            return usage_error("--lib lints klc's embedded library: give no file with it");
+        }
+        if o.fix {
+            return usage_error("--fix can't edit klc's embedded library (edit lib/, then rebuild klc)");
+        }
+        // (A root for each library: a program that uses it alone, in a directory that isn't
+        // there, so no file on disk is taken for a library. A `use` of one library in another
+        // is then judged in every program that loads it, as `unused_import` judges several
+        // roots. Bare metal can't use the Linux ones.)
+        for n in modules.LIBRARY_NAMES {
+            if o.target == "klausscpu-none" && (n == "os" || n == "process" || n == "fs" || n == "child") {
+                continue;
+            }
+            o.files.push(format(LIB_DIR, "/lib_", n, ".kl"));
+        }
+    }
     if o.files.len == 0 {
-        return usage_error("no files given");
+        return usage_error("no files given (or --lib)");
     }
     var status = 0;
     var seen: collections.StrSet = collections.StrSet.new();
@@ -536,13 +564,16 @@ fn canonical(p: str) -> String {
 }
 
 /// The configuration of the root `path`: `--config`'s, else the nearest `.kllint` in its
-/// directory or a parent, else none.
+/// directory or a parent, else none (none for `--lib`: the embedded library has no directory).
 fn config_for(path: str, o: *const Opts) -> Result<Config, String> {
     if let Some(c) = o.config {
         if !process.is_file(c[..]) {
             return Err(format("no configuration file ", c));
         }
         return read_config(c[..]);
+    }
+    if o.lib {
+        return Ok(Config { path: [], lv: [], id: [], skip: [], attributes: true });
     }
     let full = canonical(path);
     var dir = format(paths.parent(full[..]).unwrap_or("/"));
@@ -678,9 +709,13 @@ struct Run {
 }
 
 fn analyze(path: str, o: *const Opts) -> Result<Run, String> {
-    let text = match paths.read_to_string(path) {
-        Ok(t) => t,
-        Err(e) => return Err(format("can't read ", path, ": ", e)),
+    let text = if o.lib {
+        lib_root(path)
+    } else {
+        match paths.read_to_string(path) {
+            Ok(t) => t,
+            Err(e) => return Err(format("can't read ", path, ": ", e)),
+        }
     };
     let t0 = os.now_ms();
     pipeline.LINT_HOOK = Some(lint_rules.hook);
@@ -693,10 +728,14 @@ fn analyze(path: str, o: *const Opts) -> Result<Run, String> {
         None => None,
     };
     lint_rules.LEFT = Some(left);
+    lint_rules.LIB = o.lib;
+    lint_scope.LIB = o.lib;
     let a = pipeline.analyze_text_m(path, text, o.target[..], mmio, os.getenv("KLK_LIB"), [], false);
     pipeline.LINT_HOOK = None;
     pipeline.LINT_FRONT_HOOK = None;
     lint_rules.LEFT = None;
+    lint_rules.LIB = false;
+    lint_scope.LIB = false;
     var found = take(&lint_rules.FOUND);
     let whole = take(&lint_rules.WHOLE_USES);
     var keys: [dyn]String = [];
@@ -726,6 +765,17 @@ fn analyze(path: str, o: *const Opts) -> Result<Run, String> {
     }
     let scopes = take(&lint_scope.SCOPES);
     Ok(Run { a: a, found: found, keys: keys, scopes: scopes, ms: os.now_ms() - t0 })
+}
+
+/// `--lib`'s roots (L8): `LIB_DIR/lib_NAME.kl`, in a directory that isn't there (a `use` finds no
+/// file of the program's, only the embedded libraries, whose files are `lib/NAME.kl`), each with
+/// the text `use NAME;` (the prelude, `iter` and `slice` come with it, every region loaded, as
+/// the editor loads them). The rules lint the library's files, not these (lint_rules.kl `LIB`).
+let LIB_DIR: str = "<klc's libraries>";
+
+fn lib_root(path: str) -> String {
+    let at = LIB_DIR.len + 5;
+    format("use ", path[at..path.len - 3], ";\n")
 }
 
 // ---- what the other roots allow (the L3 review's M1 and M2) ----------------------------------

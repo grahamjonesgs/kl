@@ -4814,19 +4814,14 @@ docs/guide/.kllint, klk/tools/lint-repo.sh as gates.sh's `lintrepo` gate, the gu
 "Lints" (chapter 22) and `klc lint` in chapter 21, ARCHITECTURE §7 and invariant 39.
 
 Open:
-- **lib/ is neither fixed nor gated** (§111.2). There is no `klc lint --lib` (L1a left it out),
-  so lint-repo.sh can't lint the library. Its hits (found with a scratch build that treats the
-  library as the program's own): lib/os.kl:191, 448, 452 `unused_result` (`rest_from(...)`,
-  `f.close()` twice), random.kl's tests `for i` x2 and `var c`, child.kl's `pub fn kill(var
-  self)` (L6's kind). Fixing os.kl's with `let _ =` changes the IR of every program that reads
-  standard input or a file (`let _ =` of a `Result` lowers through an alloca; a panic
-  location's column moves): about 330 records (ir.sums, build, doc pages). A `--lib` step
-  takes both, with those records classified together, or decides that `let _ =` and a bare call
-  statement lower alike first (then the fix moves no IR digest).
+- **lib/ is neither fixed nor gated** (§111.2): **done in L8** (§122): `klc lint --lib`, lib's
+  six hits fixed (os.kl's three by `let _ =`, a records route: §122.3), lint-repo.sh lints the
+  library at klausscpu-linux and klausscpu-none.
 - **tests/hw outside lint-repo.sh** (the design listed it): klc's warning tests live there
-  since L7. A `--config` with their allowances would bring its real hits (unused `i`, `t`, `var
-  lv`, `var v`, random_hardware's `use board;`) under the gate, at the cost of those programs'
-  records.
+  since L7. Its real hits (unused `i` x2 and `t`, `var lv`, `var v`, random_hardware's `use
+  board;`, irq_ack's `critical`) are left: editing a tests/hw program calls for a board run of
+  it (the delta board rule), and a `--config` that allowed them would gate little (L8 looked,
+  §122.4).
 - **No tests/run/.kllint** (the design's, for the editor's noise): `klc lint` would read it and
   every tests/run `lint` record would change. For L2.
 - **L6** (§116, merged in int10, §119): `needless_var_self` (118) and `question_mark` (148) done
@@ -4851,6 +4846,27 @@ Open:
   sentence of prose after them. Keys by fence line make any line added before a program
   re-key all its records (21-reference's L1534 became L1546 here); keying guide programs by
   chapter and ordinal would end that.
+
+## L8: the library linted (2026-12-21; SELF_HOSTING_PLAN §122)
+
+Branch `lint8` from main f8e092a2. Done: `klc lint --lib` (one made-up program per library),
+lib/ lint-clean (os.kl's three `unused_result`s by `let _ =`, random.kl's tests, child.kl's
+`kill(self)`), lint-repo.sh's `--lib` runs.
+
+Open:
+- **`let _ = e;` of a value that owns nothing lowers through a slot** (an alloca and a copy the
+  statement `e;` doesn't make; the checker turns an owner's into `e;` already). Lowering it as
+  `e;` is sound (no drop either way; guide 21: `let _ = e` binds nothing), and L8 built it
+  (lower.kl, a walk of the functions that have such a local), but took it back: it didn't
+  spare a record here, since os.kl:191's `let _ =` moves the panic location of
+  `stdin_ahead[..]` (column 18 to 26) in every program that uses `os`, and it moved the IR of
+  the 7 corpus programs with such a `let _` (dyn_iter, print_os_error, closures_atomic,
+  dyn_shadow_where; tests/hw closures_irq_lib, mock_devices, mock_uart_timing: register reads
+  kept). A codegen step of its own if wanted (§122.2).
+- **A per-site allowance.** `.kllint` allows a lint for a whole program; a lint attribute on
+  the function's own line (`#[allow(unused_result)] pub fn read_all() ...`, which klfmt keeps)
+  is the only way to allow one site without moving lines, and it moves the `-g` IR (the
+  function's location column). Neither was needed here.
 
 ## Phase A: C3, lazy restore (2026-12-21; SELF_HOSTING_PLAN §112)
 
