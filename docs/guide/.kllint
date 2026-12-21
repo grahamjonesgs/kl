@@ -1,0 +1,12 @@
+# docs/guide/.kllint: the guide's programs' lint levels (lint design 5.3; SELF_HOSTING_PLAN §111).
+# klk/tools/lint-repo.sh extracts the programs to a temporary directory and names this file with
+# `klc lint --config docs/guide/.kllint`. Only what a chapter shows on purpose is allowed; the
+# guide's other hits are fixed.
+
+# Chapter 1 teaches `return` with `return 3;` as a body's last statement; chapter 7 shows a
+# `match` on a `bool`.
+allow needless_return match_bool
+
+# klc's own warnings, shown with their text: raw_outlives_owner (chapter 6's raw pointers),
+# all_zero_drop (chapter 11's "The all-zero warning"), consuming_read_twice (chapter 17).
+allow raw_outlives_owner all_zero_drop consuming_read_twice

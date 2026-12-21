@@ -15,7 +15,7 @@
 use diag.{Diag, Diags, Span, push_byte};
 use ast.{Ast, DeviceDecl, RegDecl, Mode, Ident, TypeKind};
 use symtab.{Syms};
-use types.{Tys, IntTy};
+use types.{IntTy};
 use types;
 use wide.{Wide};
 use wide;

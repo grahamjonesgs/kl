@@ -2319,9 +2319,9 @@ tests/klctest/parts/m.kl	s 0	o ca131c6c441c	e -
 tests/klctest/parts/main.kl	s 1	o -	e 5d8675c9b5ce
 tests/klctest/parts/mt.kl	s 1	o -	e c880b22e0147
 tests/klctest/select.kl	s 1	o -	e a1495f9b97aa
-tests/libtests/child_tests.kl	s 1	o -	e 5e376c32a54c
+tests/libtests/child_tests.kl	s 1	o -	e 2e47e6013f58
 tests/libtests/collections_tests.kl	s 1	o -	e 5c4754f30cba
-tests/libtests/fs_tests.kl	s 1	o -	e 29293e42cebb
+tests/libtests/fs_tests.kl	s 0	o 712ddda2005a	e -
 tests/libtests/process_tests.kl	s 0	o f9051eef1ad3	e -
 tests/lint/absurd_compare.kl	s 0	o dfa9128b10a0	e -
 tests/lint/bool_compare.kl	s 1	o -	e 80cc72ac9e5d

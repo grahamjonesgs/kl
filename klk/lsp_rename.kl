@@ -1869,7 +1869,7 @@ pub struct Verified {
 /// what it did (klc's `verify_with`; None when no edit is in `a`'s files). `rename`: for messages.
 fn verify_with(a: *const Analysis, edits: []const Edit, target: str, rename: str) -> Result<Option<Verified>, String> {
     let Some(e) = edited(a, edits)? else { return Ok(None) };
-    var b = analyse_edited(a, e, target);
+    let b = analyse_edited(a, e, target);
     let mapper = mapper_to(a, &b, edits, rename)?;
     let fps = paths_of(a);
     // No new errors.

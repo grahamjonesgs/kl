@@ -966,7 +966,7 @@ impl Drop for Conn {
 fn main() {
     var conns: [dyn]Conn = [];
     append(&conns, Conn { fd: 0, open: true }, Conn { fd: 7, open: true });
-    let first = take(&conns[0]);
+    let _first = take(&conns[0]);
     print("first taken\n");
 }
 ```
@@ -976,7 +976,7 @@ closing 0
 closing 7
 ```
 
-At the end of `main`, `first` is dropped, then `conns`, whose first
+At the end of `main`, `_first` is dropped, then `conns`, whose first
 element `take` emptied (nothing runs for it) and whose second is `7`. The
 order is that of chapter 6: locals in reverse order of declaration, and the
 fields of a struct in declaration order, each after the outer type's own
@@ -1031,7 +1031,7 @@ impl Drop for Indent {
 }
 
 fn nest() {
-    let a = Indent { prev: DEPTH };
+    let _a = Indent { prev: DEPTH };
     DEPTH += 2;
     print("inside ", DEPTH, "\n");
 }
@@ -1058,7 +1058,7 @@ literal. The fixes are a field that is non-zero in every value you make
 never live), or, if an all-zero value *is* meant as "not live", `#[allow(all_zero_drop)]`
 on the struct or enum, which silences the warning for the type. A checked
 build (chapter 6) also reports the skipped drop when it happens: ``klc
-checked: a live `Indent` is all zero (dropping `a`) at f.kl:16:1, so its
+checked: a live `Indent` is all zero (dropping `_a`) at f.kl:16:1, so its
 `drop` doesn't run``. Neither looks at a value `alloc` made (above).
 
 `drop` is an ordinary name that a program may define itself (`pub fn

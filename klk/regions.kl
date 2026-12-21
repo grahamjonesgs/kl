@@ -19,7 +19,7 @@
 //! loans.kl, lt2x.kl and the other ownership stages read.
 
 use collections;
-use diag.{Diag, Diags, Span, find_from};
+use diag.{Diag, Diags, Span};
 use diag;
 use ast.{Ast, Item, Ident, List, TypeKind, ViewKw, FnDecl, Recv};
 use ast;

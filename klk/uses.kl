@@ -11,10 +11,8 @@
 //! Called only from check.kl.
 
 use types.{Type, View, Tys, FnKind};
-use types;
 use diag;
 use hir.{Hir, ExprKind, Stmt, Pat, BindMode};
-use hir;
 use ast.{List};
 
 /// How a body uses a variable.

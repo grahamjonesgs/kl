@@ -29,7 +29,6 @@ use os;
 use c;
 use collections;
 use process;
-use child;
 use fs;
 use diag;
 use diag.{Diag, Source, Span};
@@ -45,7 +44,6 @@ use paths;
 use json;
 use json.{Json, Obj};
 use merge;
-use types;
 use types.{Tys};
 use lsp_log;
 

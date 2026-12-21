@@ -800,7 +800,7 @@ impl<'a> Ss<'a> {
                 }
             }
         }
-        while true {
+        loop {
             var changed = false;
             for r in sets.iter() {
                 let id = r.id;

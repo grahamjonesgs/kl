@@ -75,7 +75,7 @@ fn main() {
     let safe = critical { ticks };           // interrupts off
     calls += 1;
     print(big, " ", d, " ", total, " ", area(Shape.Circle(2)), " ", apply(twice, 4), "\n");
-    print(s, " ", h.x, " ", zeros[3], " ", fresh, " ", safe >= 0, " ", LIMIT, "\n");
+    print(s, " ", h.x, " ", zeros[3], " ", fresh, " ", safe <= ticks.load(), " ", LIMIT, "\n");
     print(first, " ", s == "n=2", " ", zeros == [0, 0, 0, 0], "\n");   // == by content
     print(unsafe { labs(-7) }, " ", kl_half(9), "\n");   // calling C needs unsafe
     var q = Point.new(3, 4);                 // an associated function
@@ -1037,8 +1037,8 @@ is a leak, which `--leak-check` reports, unless something else gives it
 back). It resolves as `drop` does: a local, parameter, item or import
 named `forget` hides it; it can't be a function value.
 
-**`#[allow(all_zero_drop)]`** on a struct or enum silences the all-zero
-warning for the type (chapter 11).
+**`#[allow(NAME)]`** silences klc's warning `NAME` (chapter 22's lints) in its item,
+`impl`, trait or method; `#[allow(all_zero_drop)]` on a struct or enum, for the type.
 
 **Programs from before automatic drop.** Some programs that compiled
 before owners were dropped automatically are refused now (a view that
@@ -1070,17 +1070,17 @@ free when the write replaced a String the other viewed): chapter 6's
 | `` cannot move `g.name` out of `g`: `G` has a `Drop` `` (E0509) | `take(&g.name)` or `swap` |
 | `` the `every` handler drops `s` when the function returns (a `String`), and that frees memory `` | `forget(s)`, move it out, or keep it out of the handler |
 
-**Warnings.**
+**Warnings** (with their lint names, chapter 22: `#[allow(NAME)]` silences one).
 
 | Message | What to do |
 |---|---|
-| `` `buf` is dropped here, freeing the memory a raw pointer was made from `` (for a value that owns no memory, only a `Drop`: "`` `t` is dropped here, running its `Drop`, and a raw pointer was made from it ``") | `forget(buf);` if something still uses the pointer, `drop(buf);` before it if not (both are quick fixes where they compile as written) |
-| `this temporary is dropped at the end of the statement, and the raw pointer made from it would point at freed memory` | keep the value in a variable |
-| `` this `T` can be all zero while it is live, and a `drop` never runs on an all-zero value `` | a field that is non-zero in every value you make, or `#[allow(all_zero_drop)]` |
-| `` a writable view made from a raw pointer: assigning through it drops the old value, so this memory must already hold a valid `T` `` (at `r as *T`, `&*r`, `&(*r).f`, `r as []T`, a `var self` method called on `*r`, when `T` owns something) | write uninitialised memory through the raw pointer (`*r = v` drops nothing), and make the view after that; `take(&*r)` and `swap` get no warning |
+| `` `buf` is dropped here, freeing the memory a raw pointer was made from `` (for a value that owns no memory, only a `Drop`: "`` `t` is dropped here, running its `Drop`, and a raw pointer was made from it ``") (`raw_outlives_owner`) | `forget(buf);` if something still uses the pointer, `drop(buf);` before it if not (both are quick fixes where they compile as written) |
+| `this temporary is dropped at the end of the statement, and the raw pointer made from it would point at freed memory` (`raw_outlives_owner`) | keep the value in a variable |
+| `` this `T` can be all zero while it is live, and a `drop` never runs on an all-zero value `` (`all_zero_drop`) | a field that is non-zero in every value you make, or `#[allow(all_zero_drop)]` |
+| `` a writable view made from a raw pointer: assigning through it drops the old value, so this memory must already hold a valid `T` `` (at `r as *T`, `&*r`, `&(*r).f`, `r as []T`, a `var self` method called on `*r`, when `T` owns something) (`writable_view_from_raw`) | write uninitialised memory through the raw pointer (`*r = v` drops nothing), and make the view after that; `take(&*r)` and `swap` get no warning |
 
 A checked build also reports a live all-zero value at its drop (``klc
-checked: a live `T` is all zero (dropping `a`) at f.kl:12:1, so its `drop`
+checked: a live `T` is all zero (dropping `_a`) at f.kl:12:1, so its `drop`
 doesn't run``), and names what a drop was dropping in its panics (`double
 free (dropping `b`)`).
 
@@ -1360,6 +1360,8 @@ klc doc   --lib [-o DIR] [--private]           (klc's libraries and the built-in
 klc test  --doc (FILE.kl | --lib) [--filter TEXT [--exact]] [--timeout SECONDS] [--leak-check] [--checked]
 klc gen-board MMIO_MAP.md OVERRIDES            (writes lib/board.kl to stdout)
 klc lsp                                        (a language server on stdin/stdout; chapter 22)
+klc lint  [-A|-W|-D NAME]... [--fix] [--config FILE] [--target T] [--mmio linux|mock] FILE.kl...   (lints; chapter 22)
+klc lint  --list | --explain NAME | --names
 ```
 
 | Option | |
@@ -1458,10 +1460,20 @@ compiled; `no_run` and `kl,no_run` work as in rustdoc; `targets=x86,baremetal`
 prints `ok`, `FAIL` or `skip` per example and `N passed, M failed` (and
 `, K skipped`), and exits with 0 only if none failed.
 
+`klc lint` (chapter 22) checks each FILE.kl as `klc check` does, then
+reports the lints at `warn` as warnings and those at `deny` as errors,
+each naming its lint and group. The level is the lint's default, then the
+nearest `.kllint` (or `--config FILE`), then `-A`, `-W` and `-D` (a lint
+or group; `-D warnings` denies what is left at `warn`), then the
+attributes `#[allow(NAME)]`, `#[warn(NAME)]` and `#[deny(NAME)]` around
+it. `--fix` applies the fixes that keep what the program does; `--list`,
+`--explain NAME` and `--names` describe the lints.
+
 Exit statuses of klc itself: 0 success, 1 a compile error or build failure
 (or, for `klc test`, a failed test; for `klc fmt`, a file that would
-change with `--check` or `--diff`, or one it couldn't format), 2 a usage
-error, 128 for `klc run` when the program was killed by a signal.
+change with `--check` or `--diff`, or one it couldn't format; for `klc
+lint`, a lint at `deny`), 2 a usage error, 128 for `klc run` when the
+program was killed by a signal.
 
 ### Toolchains
 

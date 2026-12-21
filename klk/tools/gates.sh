@@ -22,6 +22,9 @@
 #   lint        expect.py --only lint,lintfix: `klc lint` on tests/lint (the `// lint:` marks
 #               checked) and the corpus, the usage; tests/lint's fixes on copies (checked,
 #               formatted, a fixed point) (§86)
+#   lintrepo    klk/tools/lint-repo.sh --klc K: the repository is lint-clean, `klc lint -D warnings`
+#               over klk (klk/.kllint), examples, tests/libtests and the guide's programs
+#               (docs/guide/.kllint), and no lint attribute in klk (§111; lint-design.md 5.3)
 #   lintrun     expect.py --only lintrun: every run program with `klc lint --fix -W all`
 #               applied must still give its stored `run` record (§86; lint-design.md 5.2)
 #   unitgold    klk/tools/unitgold.py --compiler K: the checker unit tests' golden dumps (§75)
@@ -90,7 +93,7 @@ want() {
     { [ -z "$ONLY" ] || [[ $ONLY == *",$1,"* ]]; } && [[ $SKIP != *",$1,"* ]]
 }
 
-GATES=(build-info corpus expect lint lintrun unitgold unittests lspgold lspnocache frozen selfcheck props applyfix fixedpoint suite)
+GATES=(build-info corpus expect lint lintrepo lintrun unitgold unittests lspgold lspnocache frozen selfcheck props applyfix fixedpoint suite)
 RESULTS=()
 NOTES=()
 FLAGS=()
@@ -306,6 +309,7 @@ elif want frozen || want selfcheck || want props || want corpus; then
 fi
 gate expect python3 klk/tools/expect.py --compiler "$K" --every $EVERY --tmp "$WORK/expect"
 gate lint python3 klk/tools/expect.py --compiler "$K" --only lint,lintfix --every $EVERY --tmp "$WORK/lint"
+gate lintrepo klk/tools/lint-repo.sh --klc "$K" --tmp "$WORK/lintrepo"
 gate lintrun python3 klk/tools/expect.py --compiler "$K" --only lintrun --every $EVERY --tmp "$WORK/lintrun"
 gate unitgold python3 klk/tools/unitgold.py --compiler "$K" --tmp "$WORK/unitgold"
 gate unittests unittests

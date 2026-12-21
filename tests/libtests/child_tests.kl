@@ -397,8 +397,8 @@ test fn a_big_write_to_a_slow_reader() -> Result<(), os.Error> {
     // A megabyte through a pipe whose reader is another process: the writer must wait for room.
     var c = sh("wc -c").stdin(Stdio.Piped).stdout(Stdio.Piped).spawn()?;
     child.set_nonblocking(c.stdin, true)?;
-    var chunk: [10000]u8 = ['x'; 10000];
-    for i in 0..100 {
+    let chunk: [10000]u8 = ['x'; 10000];
+    for _i in 0..100 {
         child.write_all(c.stdin, chunk[..])?;
     }
     child.close_fd(c.stdin);

@@ -39,10 +39,10 @@ use text;
 use diag.{Span, Source};
 use diag;
 use ast;
-use ast.{BinOp, UnOp, LayoutOp, FnAbi, List};
-use types.{Tys, Type, View, IntTy, StructDef, EnumDef, Lay, Form, Dispatch, CaptureMode};
+use ast.{BinOp, UnOp, FnAbi, List};
+use types.{Tys, Type, View, IntTy, StructDef, Form, Dispatch, CaptureMode};
 use types;
-use hir.{Program, Hir, Expr, ExprKind, Stmt, Block, Arm, Pat, Local, Func, PlanTag, DropPlans, ScopeDrop, StmtDrop, PrintTo, BindMode, Global, HandlerKind, IdPair, PLAN_NONE, PLAN_WHOLE, PLAN_NIL, AtomicOp};
+use hir.{Program, Expr, ExprKind, Stmt, Pat, Func, PlanTag, ScopeDrop, PrintTo, BindMode, Global, IdPair, PLAN_NONE, AtomicOp};
 use hir;
 use wide.{Wide};
 use names;
@@ -700,13 +700,6 @@ impl Val {
             }
         }
     }
-
-    fn is_none(self: Self) -> bool {
-        match self {
-            Val.None => true,
-            _ => false,
-        }
-    }
 }
 
 /// A located instruction (`-g`): the body's offset where its line starts,
@@ -913,10 +906,6 @@ impl Lw {
             }
         }
         self.decls.push(format(d));
-    }
-
-    fn defs_has_param(var self, t: i64) -> bool {
-        self.p.tys.has_param(t)
     }
 
     /// `type_names`: each struct's and tagged union's LLVM name, unique.
@@ -1735,10 +1724,8 @@ impl Ir {
                 if let Err(e) = f.write(self.funcs[..]) {
                     r = Err(write_err(path, e));
                 }
-            } else {
-                if let Err(e) = self.copy_spill(Some(&f), path, self.fruns[..]) {
-                    r = Err(e);
-                }
+            } else if let Err(e) = self.copy_spill(Some(&f), path, self.fruns[..]) {
+                r = Err(e);
             }
         }
         if r.is_ok() {
@@ -2910,17 +2897,15 @@ impl Lw {
                 name = f.name.clone();
                 linkage = machine.handler_body_name(&self.p, self.f.handler, self.baremetal);
                 local = false;
-            } else {
-                if f.sym.is_some() {
-                    // An instance: its name in the symbol form, without a
-                    // linkage name (as a module's function).
-                    if let Some(fs) = f.sym.clone() {
-                        name = fs.shown;
-                    }
-                } else {
-                    name = hir.shown(f.name[..]);
-                    linkage = format(trim_quotes(func_sym(&f)[..]));
+            } else if f.sym.is_some() {
+                // An instance: its name in the symbol form, without a
+                // linkage name (as a module's function).
+                if let Some(fs) = f.sym.clone() {
+                    name = fs.shown;
                 }
+            } else {
+                name = hir.shown(f.name[..]);
+                linkage = format(trim_quotes(func_sym(&f)[..]));
             }
             var pts: [dyn]i64 = [];
             for k in 0..f.params.len {
@@ -4103,7 +4088,6 @@ impl Lw {
     }
 
     fn ex_layout_of(var self, id: i64) -> Val {
-        let e = self.x(id);
         os.eprint("klk: lower: a layout or associated constant reached lowering\n");
         os.exit(70)
     }
@@ -4682,7 +4666,7 @@ impl Lw {
                 let base = self.mmio_load(acc.reg, e.span);
                 Val.S(self.reg_value(acc, base, false))
             }
-            ExprKind.RegWrite(acc, v) => {
+            ExprKind.RegWrite(acc, _v) => {
                 if self.f.terminated {
                     return Val.None;
                 }
@@ -6637,30 +6621,28 @@ impl Lw {
                 append(&g.body, "sext ", rll, " ", o, " to i32\n");
                 return r;
             }
-        } else {
-            if let Some(fid) = self.user_fn_id(types.PARTIAL_ORD, "partial_cmp", t) {
-                let f = format("@", func_sym(&self.p.funcs[fid]));
-                let ret = self.p.funcs[fid].ret;
-                let rll = self.llty(ret);
-                let r = g.v();
-                append(&g.body, "alloca ", rll, "\n");
-                append(&g.body, "  call void ", f, "(ptr ", r, ", ptr ", pa, ", ptr ", pb, ")\n");
-                let Type.Tagged(oid) = self.p.tys.ty(ret) else { return format("poison") };
-                let tag = g.v();
-                append(&g.body, "load i8, ptr ", r, "\n");
-                let pi = self.payload_idx(oid);
-                let pp = g.v();
-                append(&g.body, "getelementptr inbounds ", rll, ", ptr ", r, ", i32 0, i32 ", pi, "\n");
-                let o = g.v();
-                append(&g.body, "load i8, ptr ", pp, "\n");
-                let o2 = g.v();
-                append(&g.body, "sext i8 ", o, " to i32\n");
-                let none = g.v();
-                append(&g.body, "icmp eq i8 ", tag, ", 0\n");
-                let res = g.v();
-                append(&g.body, "select i1 ", none, ", i32 2, i32 ", o2, "\n");
-                return res;
-            }
+        } else if let Some(fid) = self.user_fn_id(types.PARTIAL_ORD, "partial_cmp", t) {
+            let f = format("@", func_sym(&self.p.funcs[fid]));
+            let ret = self.p.funcs[fid].ret;
+            let rll = self.llty(ret);
+            let r = g.v();
+            append(&g.body, "alloca ", rll, "\n");
+            append(&g.body, "  call void ", f, "(ptr ", r, ", ptr ", pa, ", ptr ", pb, ")\n");
+            let Type.Tagged(oid) = self.p.tys.ty(ret) else { return format("poison") };
+            let tag = g.v();
+            append(&g.body, "load i8, ptr ", r, "\n");
+            let pi = self.payload_idx(oid);
+            let pp = g.v();
+            append(&g.body, "getelementptr inbounds ", rll, ", ptr ", r, ", i32 0, i32 ", pi, "\n");
+            let o = g.v();
+            append(&g.body, "load i8, ptr ", pp, "\n");
+            let o2 = g.v();
+            append(&g.body, "sext i8 ", o, " to i32\n");
+            let none = g.v();
+            append(&g.body, "icmp eq i8 ", tag, ", 0\n");
+            let res = g.v();
+            append(&g.body, "select i1 ", none, ", i32 2, i32 ", o2, "\n");
+            return res;
         }
         match self.p.tys.ty(t) {
             Type.Int(_) | Type.Bool | Type.Enum(_) => {
@@ -10271,7 +10253,7 @@ impl Lw {
     /// `self_part`: the way from a `t` to its one box of a `t` (empty:
     /// none, or a tree, or the order would change).
     fn self_part(var self, t: i64) -> [dyn]Step {
-        var none: [dyn]Step = [];
+        let none: [dyn]Step = [];
         match self.p.tys.ty(t) {
             Type.Tagged(_) => {}
             Type.Struct(id) => if self.p.tys.structs[id].union {

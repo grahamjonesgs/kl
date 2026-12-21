@@ -7,14 +7,11 @@
 //! Relies on: lsp_base.kl (`Analysis`, locations), lsp_common.kl, the index (ide.kl `Def`, `Use`),
 //! lsp_traits.kl (trait methods, operations), lsp_iter.kl (built-in iterator methods) and
 //! lsp_lifetimes.kl (lifetimes and labels).
-use diag;
 use diag.{Span};
 use ide;
 use ide.{Def, Use};
-use types;
 use types.{Type};
 use merge;
-use json;
 use json.{Json};
 use lsp_base;
 use lsp_base.{Analysis};

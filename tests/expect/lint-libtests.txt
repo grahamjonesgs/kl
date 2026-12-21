@@ -3,27 +3,12 @@
 
 == lint tests/libtests/child_tests.kl
 status 0
-err| tests/libtests/child_tests.kl:400:9: warning: `chunk` is never changed, so it needn't be a `var`
-err| 400 |     var chunk: [10000]u8 = ['x'; 10000];
-err|     |         ^^^^^
-err|   = help: declare it with `let`
-err|   = note: lint `needless_var` (clarity)
-err| tests/libtests/child_tests.kl:401:9: warning: `i` is never read
-err| 401 |     for i in 0..100 {
-err|     |         ^
-err|   = help: name it `_i` to keep it
-err|   = note: lint `unused_variable` (unused)
 
 == lint tests/libtests/collections_tests.kl
 status 0
 
 == lint tests/libtests/fs_tests.kl
 status 0
-err| tests/libtests/fs_tests.kl:29:4: warning: function `same` is never used
-err| 29 | fn same(a: str, b: str) -> bool {
-err|    |    ^^^^
-err|   = help: remove it, or call it
-err|   = note: lint `dead_code` (unused)
 
 == lint tests/libtests/process_tests.kl
 status 0

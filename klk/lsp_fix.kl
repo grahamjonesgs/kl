@@ -20,7 +20,6 @@ use diag.{Span, Diags, Diag, Edit};
 use lexer;
 use symtab.{Syms};
 use modules;
-use types;
 use types.{Type};
 use json;
 use json.{Json, Obj};

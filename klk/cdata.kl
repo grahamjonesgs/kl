@@ -9,7 +9,7 @@
 //! wide.kl (widths are `Wide`), diag.kl.
 //! Called from names.kl (struct collection) and main.kl.
 
-use diag.{Diag, Diags, Span};
+use diag.{Diag, Diags};
 use ast.{Ast, FieldDecl, StructDecl};
 use symtab.{Syms};
 use types.{Tys, Type, View};

@@ -424,6 +424,17 @@ checker would otherwise end a session that should survive it.
   klk/main.kl's modules. klk's lint levels go in a `.kllint` file (`klk/.kllint`, with
   `attributes no`, which makes `klc lint` refuse a lint attribute there), never in attributes;
   otherwise each lint added after a seed would need a new seed before klk could name it.
+- **klk is lint-clean** (L5, SELF_HOSTING_PLAN §111): `klc lint -D warnings klk/main.kl
+  klk/tools.kl` reports nothing, under klk/.kllint (L6's three style lints, `single_match`,
+  `question_mark` and `needless_var_self`, allowed until their clean-ups; libtext.kl, unicode.kl and
+  debugesc.kl skipped as generated). klk/tools/lint-repo.sh checks it, with examples,
+  tests/libtests and the guide's programs, as gates.sh's `lintrepo` gate. After an edit, `klc lint
+  --fix klk/main.kl klk/tools.kl` makes the mechanical fixes (an unused `use`, a `var` that needn't
+  be one, ...), which change klk's IR but not what klc does; what has no fix (dead code, code after
+  an endless `loop`) is removed by hand. Removing a `use` can reorder klk's modules (and so its
+  IR and `klc test klk/main.kl`'s order), and unload a module only if nothing in it adds to the
+  program (`unused_import` keeps a `use` whose module has a `test fn`, an `impl` for another
+  module's type or a handler); L5's 161 removals left both programs' module sets as they were.
 
 Consequence: klk's own source is also its own largest test program. A change that alters how klk
 compiles klk shows at once as an IR difference. Output must never depend on an address, the time,
@@ -817,6 +828,13 @@ violation looks like. The references name klk modules; the plans' wording is in 
     `#[allow(NAME)]` keeps building with every later klc (`klc build` refuses an unknown name), and
     `klc` loads no tool's module through it (invariant 13). A lint that goes stays as retired; a
     rename keeps the old name as an alias.
+39. **klk, examples, tests/libtests and the guide's programs are lint-clean.** Established: L5
+    (SELF_HOSTING_PLAN §111): klk/.kllint and docs/guide/.kllint list the only allowances, and
+    klk/tools/lint-repo.sh (gates.sh's `lintrepo`) runs `klc lint -D warnings` over them. Relied
+    on: a new warning there is a regression the gate names, so a change fixes it (`klc lint
+    --fix`) or argues for an allowance in a `.kllint`, never in an attribute in klk (§7). tests/run,
+    tests/fail and tests/hw are outside it (odd on purpose; the `lint` records cover them), and so
+    is lib/ until `klc lint --lib` (OPEN_ITEMS).
 
 ## 10. Where to start
 

@@ -1,0 +1,13 @@
+# klk/.kllint: klk's lint levels (lint design 2.3, 2.4; SELF_HOSTING_PLAN §111). They live here
+# for good, never in `#[allow]` attributes: the seed compiler that builds klk/main.kl's modules
+# can't read lint attributes (ARCHITECTURE §7), so `attributes no` refuses them in klk.
+# klk/tools/lint-repo.sh runs `klc lint -D warnings klk/main.kl klk/tools.kl` under this file.
+
+# Port-era style, left for the L6 clean-ups (each L6 step removes its name from this line).
+allow single_match question_mark needless_var_self
+
+# Generated: libtext.kl by klk/tools/libpin.py, unicode.kl by unicode_tables.rs, debugesc.kl by
+# esc_ranges.rs.
+skip libtext.kl unicode.kl debugesc.kl
+
+attributes no

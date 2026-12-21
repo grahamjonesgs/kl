@@ -4698,10 +4698,9 @@ import records (recording only, `check --record` against `check` the same), `unu
 reproduced where klk still has the code (§104.2).
 
 Open:
-- klk itself has the hits (162 imports, 58 `var`s, 120 `var self`s of which 26 stay for `pub`,
+- ~~klk itself has the hits (162 imports, 58 `var`s, 120 `var self`s of which 26 stay for `pub`,
   23 parameters at -W): each rule's `--fix` on a copy checks clean, but nothing applied them to
-  klk (a separate clean-up step: they touch 60-odd modules, and main.kl's nine unnamed `use`s
-  of §100's note among them).
+  klk.~~ Done in L5 (§111) for the imports and `var`s; the `var self`s are L6's (klk/.kllint).
 - `needless_var` counts a `var self` method called on a local as a write even when the method
   needn't take `var self` (only `needless_var_self` takes the fixed point); after that rule's
   fixes a second `--fix` round can find more.
@@ -4806,6 +4805,37 @@ Open:
     (shapes.ll: `total` at shapes_area.kl:19, `name_of` at shapes_show.kl:14; an IR record is
     a digest), and a disk change to a closed part seen by R2's `check_disk` at the next batch
     (needs a session that writes a file between messages, which the replayed logs can't).
+
+## L5: lint-clean (2026-12-21; SELF_HOSTING_PLAN §111)
+
+Branch `lint5` from int9 785ca226. Done: klk/.kllint, `klc lint --fix` over klk (261 fixes),
+klk's dead code and unread `let`s by hand, examples, tests/libtests and the guide clean,
+docs/guide/.kllint, klk/tools/lint-repo.sh as gates.sh's `lintrepo` gate, the guide's
+"Lints" (chapter 22) and `klc lint` in chapter 21, ARCHITECTURE §7 and invariant 39.
+
+Open:
+- **lib/ is neither fixed nor gated** (§111.2). There is no `klc lint --lib` (L1a left it out),
+  so lint-repo.sh can't lint the library. Its hits (found with a scratch build that treats the
+  library as the program's own): lib/os.kl:191, 448, 452 `unused_result` (`rest_from(...)`,
+  `f.close()` twice), random.kl's tests `for i` x2 and `var c`, child.kl's `pub fn kill(var
+  self)` (L6's kind). Fixing os.kl's with `let _ =` changes the IR of every program that reads
+  standard input or a file (`let _ =` of a `Result` lowers through an alloca; a panic
+  location's column moves): about 330 records (ir.sums, build, doc pages). A `--lib` step
+  takes both, with those records classified together, or decides that `let _ =` and a bare call
+  statement lower alike first (then the fix moves no IR digest).
+- **tests/hw outside lint-repo.sh** (the design listed it): klc's warning tests live there
+  since L7. A `--config` with their allowances would bring its real hits (unused `i`, `t`, `var
+  lv`, `var v`, random_hardware's `use board;`) under the gate, at the cost of those programs'
+  records.
+- **No tests/run/.kllint** (the design's, for the editor's noise): `klc lint` would read it and
+  every tests/run `lint` record would change. For L2.
+- **L6** (klk/.kllint's `allow`): `single_match` 259, `question_mark` 148, `needless_var_self`
+  118 (23 `pub`). Off by default and untouched: `unused_param` 21, `needless_range_loop` 314.
+- **Guide line-count compensation.** L5's guide fixes kept each chapter's line count, so no
+  guide program's key moved: three shortened programs (chapters 5, 12, 14) each gained a
+  sentence of prose after them. Keys by fence line make any line added before a program
+  re-key all its records (21-reference's L1534 became L1546 here); keying guide programs by
+  chapter and ordinal would end that.
 
 ## 2. Open: the language
 

@@ -165,7 +165,7 @@ message with the source position on stderr and exits with status 101:
 
 ```kl exit=101
 fn main() {
-    var d = 0;
+    let d = 0;
     print("before\n");
     print(10 / d, "\n");
 }

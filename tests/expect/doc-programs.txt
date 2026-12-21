@@ -7,7 +7,7 @@ out| klc doc: wrote out (4 modules, 50 items, 10 files); open out/index.html
 tree| out dir 755
 tree| prog dir 755
 tree| out/atomic_ticks.html file 644 n1 b8fc02f591910975
-tree| out/atomic_ticks.kl.html file 644 n1 17b8e241d8256f21
+tree| out/atomic_ticks.kl.html file 644 n1 6da2de1495ad019e
 tree| out/board.html file 644 n1 57b077d854f12830
 tree| out/board.kl.html file 644 n1 97fe69d3ac13d59e
 tree| out/builtins.html file 644 n1 a2edb3163829e58c
@@ -16,13 +16,13 @@ tree| out/cpu.kl.html file 644 n1 3267eb3014226878
 tree| out/display.html file 644 n1 5eb15472a3dc1fc6
 tree| out/display.kl.html file 644 n1 f525321d37362ae6
 tree| out/index.html file 644 n1 567443a78a28a77d
-tree| prog/atomic_ticks.kl file 644 n1 b4a9d5c07607a90f
+tree| prog/atomic_ticks.kl file 644 n1 8291978f47b7029e
 
 == doc examples/atomic_ticks.kl --fragment
 status 0
 tree| frag.html file 644 n1 4bff28bd816bc0bb
 tree| prog dir 755
-tree| prog/atomic_ticks.kl file 644 n1 b4a9d5c07607a90f
+tree| prog/atomic_ticks.kl file 644 n1 8291978f47b7029e
 
 == doc examples/atomic_ticks.kl --private
 status 0
@@ -30,7 +30,7 @@ out| klc doc: wrote out (4 modules, 54 items, 10 files); open out/index.html
 tree| out dir 755
 tree| prog dir 755
 tree| out/atomic_ticks.html file 644 n1 e841f52e0a4a98ee
-tree| out/atomic_ticks.kl.html file 644 n1 68ba5cb3b1d05545
+tree| out/atomic_ticks.kl.html file 644 n1 27e574921cdb7076
 tree| out/board.html file 644 n1 59307256466bdaca
 tree| out/board.kl.html file 644 n1 bdaf5447592f5048
 tree| out/builtins.html file 644 n1 a93a72dd6d64abf6
@@ -39,7 +39,7 @@ tree| out/cpu.kl.html file 644 n1 08b023b44f373183
 tree| out/display.html file 644 n1 266c0eae7e7390c3
 tree| out/display.kl.html file 644 n1 e779f927da98bc0f
 tree| out/index.html file 644 n1 ac7ec672340735ed
-tree| prog/atomic_ticks.kl file 644 n1 b4a9d5c07607a90f
+tree| prog/atomic_ticks.kl file 644 n1 8291978f47b7029e
 
 == doc examples/display_art.kl
 status 0

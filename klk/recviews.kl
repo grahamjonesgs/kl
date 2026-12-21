@@ -20,7 +20,6 @@
 
 use diag.{Span, Diag, Diags};
 use types.{Type, View, Tys};
-use types;
 use names.{Names};
 
 /// An instance found: an enum's or a struct's, its template, its type.

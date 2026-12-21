@@ -11,25 +11,23 @@
 //!
 //! Relies on: lsp_base.kl, lsp_common.kl, lexer.kl, ide.kl, types.kl, dynobj.kl, docb.kl.
 use diag;
-use diag.{Span, Diags};
+use diag.{Diags};
 use symtab.{Syms};
 use lexer;
 use lexer.{Tok, Token};
 use ast;
-use ide;
 use ide.{Def};
 use types;
-use types.{Tys, Type, Sub};
+use types.{Sub};
 use dynobj;
-use docb;
 use text;
 use unicode;
 use json;
 use json.{Json, Obj};
 use lsp_base;
-use lsp_base.{Analysis, OpenRef};
+use lsp_base.{Analysis};
 use lsp_common;
-use lsp_common.{item, show, is_ident, doc_comment, builtin_doc, trait_name, mod_at, CI_METHOD, CI_FUNCTION};
+use lsp_common.{item, show, is_ident, doc_comment, builtin_doc, trait_name, mod_at, CI_METHOD};
 
 // LSP's CompletionItemKind numbers (klc's `kind::CI_*`; METHOD and FUNCTION are lsp_common's).
 pub let CI_FIELD: i64 = 5;
@@ -191,15 +189,6 @@ fn split_trimmed(s: str, sep: u8) -> [dyn]String {
         }
     }
     out
-}
-
-fn listed(xs: []const str, s: str) -> bool {
-    for x in xs.iter() {
-        if *x == s {
-            return true;
-        }
-    }
-    false
 }
 
 /// A trait's completion item where its name goes: the prelude's with klc's text, the program's
@@ -381,7 +370,7 @@ pub fn trait_name_completion(a: *Analysis, uri: str, tk: *const Toks, start: i64
     if !generics_closed || !item_start {
         return None;
     }
-    var p = without_line(a, uri, start, target);
+    let p = without_line(a, uri, start, target);
     var out = trait_items_seen(&p, start, true);
     let te = lsp_base.end(&p);
     for st in te.structs.iter() {

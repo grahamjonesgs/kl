@@ -31,12 +31,11 @@
 //! hoist.kl, instreg.kl, ide.kl, check.kl.
 
 use collections;
-use diag.{Span};
-use hir.{Program, IdPair};
+use hir.{Program};
 use hir;
 use hoist;
 use drops;
-use graph.{Bd, ClassRec, HC_PLACE, HC_CHILD, HC_COPY};
+use graph.{Bd, ClassRec, HC_CHILD, HC_COPY};
 use graph;
 use instreg;
 use moves;
@@ -189,7 +188,7 @@ fn class_run(bd: *Bd, i: i64, cls: *Classes) -> bool {
         src = bd.p.funcs[i].params[srcs[0]];
     }
     let old8 = bd.p.f8_enter(i);
-    var nolive: [dyn]i64 = [];
+    let nolive: [dyn]i64 = [];
     var lv = loans.Loans.new(bd, nolive[..]);
     let c = lv.classify(bd, src);
     bd.p.f8_leave(old8);
@@ -1052,7 +1051,7 @@ fn hidden(t: str) -> bool {
 fn hidden_fix(s: str) -> String {
     var out: String = [];
     var rest = s;
-    while true {
+    loop {
         let Some(i) = text.find(rest, "`self$") else {
             break
         };
@@ -1086,7 +1085,7 @@ fn hidden_fix(s: str) -> String {
     append(&out, rest);
     for k in 0..11 {
         let quoted = format("`", HIDDEN_N[k], "`");
-        while true {
+        loop {
             let Some(i) = text.find(out[..], quoted[..]) else {
                 break
             };
@@ -1094,7 +1093,7 @@ fn hidden_fix(s: str) -> String {
             out = n;
         }
         let start = format("`", HIDDEN_N[k]);
-        while true {
+        loop {
             let Some(i) = text.find(out[..], start[..]) else {
                 break
             };
@@ -1150,13 +1149,13 @@ test fn xpart_closes_under_direct_calls() {
     xp_put(&xp, 1, -1);
     let fns: [5]i64 = [1, 2, 3, 4, 5];
     var calls: [dyn][dyn]i64 = [];
-    var c1: [dyn]i64 = [];
+    let c1: [dyn]i64 = [];
     var c2: [dyn]i64 = [];
     c2.push(1);
     var c3: [dyn]i64 = [];
     c3.push(2);
     c3.push(5);
-    var c4: [dyn]i64 = [];
+    let c4: [dyn]i64 = [];
     var c5: [dyn]i64 = [];
     c5.push(1);
     calls.push(c1);

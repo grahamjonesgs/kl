@@ -20,10 +20,9 @@
 //!   any function's graph is built. Established in drops.kl/ownstage.kl, relied
 //!   on by graph.kl and loans.kl.
 
-use collections;
 use types.{Type, View, Sub};
 use types;
-use hir.{Program, ExprKind, IdPair, FnRegions, TOut, STATIC, RET_NOT_VIEW, RET_LABELS, RET_E6};
+use hir.{Program, ExprKind, IdPair, FnRegions, TOut, STATIC, RET_NOT_VIEW, RET_LABELS};
 use hir;
 
 /// `fill_call_regions`: `Program.inst_regions` for every call with an

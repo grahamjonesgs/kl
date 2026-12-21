@@ -27,12 +27,9 @@ use diag.{Span};
 use diag;
 use types.{Type, View};
 use types;
-use ast;
-use hir.{Program, Expr, ExprKind, Stmt, Pat, BindMode, IdPair, PLAN_NONE, PLAN_WHOLE};
+use hir.{Program, Expr, ExprKind, Stmt, Pat, BindMode, PLAN_NONE, PLAN_WHOLE};
 use hir;
-use text;
-use graph;
-use graph.{Bd, Ev, Paths, Place, MoveSite, Rest, TempRec, MS_BIND, MS_EXPR, MS_TEMP, O_ASSIGN, O_LOCAL, O_TEMP, P_DEREF, P_INDEX, P_UNION, R_LOCAL, R_TEMP, BF_WRITE, p_field, p_payload};
+use graph.{Bd, Ev, Place, MoveSite, Rest, MS_BIND, MS_EXPR, MS_TEMP, O_ASSIGN, O_LOCAL, O_TEMP, P_DEREF, P_INDEX, P_UNION, R_LOCAL, R_TEMP, BF_WRITE, p_field, p_payload};
 
 // ---- the analysis (plan §27.4) ----
 
@@ -745,7 +742,7 @@ pub fn analyse(dx: *Bd) -> FnDrops {
     }
     queued[order[0]] = true;
     var low = order[0];
-    while true {
+    loop {
         while low < n && !queued[low] {
             low += 1;
         }

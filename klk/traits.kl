@@ -23,13 +23,13 @@
 //!   heads before `bound_instances`); collect.kl fixes the order.
 
 use collections;
-use diag.{Diag, Diags, Span, starts_with, contains, find_from};
+use diag.{Diag, Diags, Span, contains, find_from};
 use diag;
-use ast.{Ast, Module, Item, FnAbi, Ident, List};
+use ast.{Ast, Item, Ident, List};
 use ast;
-use types.{Tys, Type, View, IntTy, Head, TraitDef, ImplDef, TraitMethod, TyInst, Sub, Why, ParamOf, ParamDef, AssocType, AssocConst};
+use types.{Type, View, Head, TraitDef, ImplDef, TyInst, Sub, ParamOf, ParamDef, AssocType, AssocConst};
 use types;
-use names.{Names, TraitFn, BRef, Missing, Asserted, bare, is_builtin_type, drop_bound, rfind, is_prelude};
+use names.{Names, TraitFn, Missing, Asserted, bare, is_builtin_type, drop_bound, is_prelude};
 use names;
 use attrs;
 use symtab;

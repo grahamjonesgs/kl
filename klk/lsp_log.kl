@@ -56,7 +56,6 @@ use process;
 use diag;
 use textfmt;
 use paths;
-use json;
 use json.{Json};
 use child;
 

@@ -29,9 +29,8 @@ use hir;
 use types.{Tys, Type, View};
 use types;
 use device.{RegDef};
-use names.{Names, TraitFn};
+use names.{TraitFn};
 use check;
-use collections;
 use dynobj;
 use device;
 use wide;
@@ -1596,7 +1595,6 @@ pub fn linux_library_uses(ck: *check.Ck) {
     if ck.linux_lib.len == 0 {
         return;
     }
-    let nf = ck.g.funcs.len;
     // Each tainted function: the register and where it is used.
     var tf: [dyn]i64 = [];
     var tr: [dyn]i64 = [];

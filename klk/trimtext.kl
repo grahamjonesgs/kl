@@ -72,7 +72,7 @@ pub fn ws_before(s: str, i: i64) -> i64 {
 /// `s` without the White_Space at its start.
 pub fn trim_start(s: str) -> str {
     var a = 0;
-    while true {
+    loop {
         let n = ws_at(s, a);
         if n == 0 {
             break;
@@ -85,7 +85,7 @@ pub fn trim_start(s: str) -> str {
 /// `s` without the White_Space at its end.
 pub fn trim_end(s: str) -> str {
     var b = s.len;
-    while true {
+    loop {
         let n = ws_before(s, b);
         if n == 0 {
             break;

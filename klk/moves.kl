@@ -22,11 +22,10 @@ use diag;
 use trimtext;
 use types.{Type, View, CaptureMode};
 use types;
-use hir.{Program, ExprKind, Stmt};
+use hir.{ExprKind, Stmt};
 use hir;
 use text;
-use graph.{Bd, Ev, Paths, Place, VL, R_LOCAL, R_GLOBAL, R_TEMP, R_PARAM, R_HELD, R_VIEW, P_INDEX, P_DEREF, P_UNION, WK_ASSIGN, WK_REBIND, WK_GUARDEND, WK_REMAKE, WK_DROP};
-use graph;
+use graph.{Bd, Ev, Paths, Place, R_LOCAL, R_GLOBAL, R_TEMP, R_PARAM, R_HELD, P_INDEX, P_DEREF, P_UNION, WK_ASSIGN, WK_REBIND, WK_GUARDEND, WK_REMAKE, WK_DROP};
 use drops;
 
 // ---- paths ----------------------------------------------------------------------
@@ -664,7 +663,7 @@ pub fn moves_run(b: *Bd, out: *[dyn]Diag) {
     queued[order[0]] = true;
     var low = order[0];
     var none: [dyn]Diag = [];
-    while true {
+    loop {
         while low < n && !queued[low] {
             low += 1;
         }
@@ -1262,7 +1261,7 @@ pub fn overwrites(b: *Bd, out: *[dyn]Diag) {
     queued[order[0]] = true;
     var low = order[0];
     var none: [dyn]Diag = [];
-    while true {
+    loop {
         while low < n && !queued[low] {
             low += 1;
         }

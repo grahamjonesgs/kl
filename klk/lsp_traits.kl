@@ -11,18 +11,15 @@
 //!
 //! Relies on: lsp_base.kl (`Analysis`), lsp_common.kl, the index (ide.kl `Def`, `Use`, `OpRec`,
 //! `Answer`) and types.kl.
-use diag;
 use diag.{Span};
 use ide;
-use ide.{Def, Use, OpRec, Answer};
+use ide.{Def, Answer};
 use types;
-use types.{Tys, Type, Sub};
-use json;
-use json.{Json};
+use types.{Type};
 use lsp_base;
 use lsp_base.{Analysis};
 use lsp_common;
-use lsp_common.{md_code, show, contains, same, trait_name, TraitFnOf};
+use lsp_common.{md_code, show, contains, same, trait_name};
 
 /// The type a use at `span` gives the trait `t`'s `Self` (from the type arguments the checker
 /// recorded there), if any (klc's `self_at`).

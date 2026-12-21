@@ -129,7 +129,7 @@ dereference is checked, so dereferencing null panics instead of crashing:
 
 ```kl exit=101
 fn main() {
-    var p: *i64 = null;
+    let p: *i64 = null;
     print(p == null, "\n");
     print(*p, "\n");
 }
@@ -530,10 +530,10 @@ impl Drop for Noisy {
 }
 
 fn main() {
-    let a = Noisy { id: 1 };
-    let b = Noisy { id: 2 };
+    let _a = Noisy { id: 1 };
+    let _b = Noisy { id: 2 };
     defer print("deferred\n");
-    let c = Noisy { id: 3 };
+    let _c = Noisy { id: 3 };
     print("end of main\n");
 }
 ```
@@ -545,9 +545,9 @@ drop 2
 drop 1
 ```
 
-(`Noisy` has a `Drop` only to show when a drop happens; its `id` is never
-zero, for a reason chapter 11 explains.) A function with several ways out
-drops what is live at each:
+(`Noisy` has a `Drop` only to show drops; its `id` is never zero, for a
+reason chapter 11 explains. The `_` of `_a` only tells `klc lint` that the
+name is unread on purpose.) A function drops what is live at each way out:
 
 ```kl
 struct Noisy { id: i64 }
@@ -559,9 +559,9 @@ impl Drop for Noisy {
 }
 
 fn find(n: i64) -> i64 {
-    let guard = Noisy { id: 1 };
+    let _guard = Noisy { id: 1 };
     for i in 0..5 {
-        let item = Noisy { id: 2 };
+        let _item = Noisy { id: 2 };
         if i == n { return i; }
         if i == 1 { continue; }
         print("pass ", i, "\n");
@@ -582,8 +582,8 @@ drop 1
 2
 ```
 
-The `item` of each pass is dropped at the end of the pass, at the
-`continue`, and at the `return`, where `guard` follows it.
+The `_item` of each pass is dropped at the end of the pass, at `continue`
+and at `return`, where `_guard` follows (`let _ =` would drop it at once).
 
 ### Moves cancel the drop
 
@@ -2923,7 +2923,7 @@ How it works, and what it costs:
   follows many pointers.
 - It also reports a **live all-zero value** of a type with a `Drop` at its
   automatic drop, where the `Drop` is skipped (chapter 11): ``klc checked:
-  a live `Indent` is all zero (dropping `a`) at f.kl:12:1, so its `drop`
+  a live `Indent` is all zero (dropping `_a`) at f.kl:12:1, so its `drop`
   doesn't run``.
 
 Use it for tests and while developing, as with `--leak-check`. An owner
@@ -2934,7 +2934,7 @@ owners of one block, and its second drop is a double free:
 fn main() {
     let a = alloc(i64);
     let r = a as *raw i64;
-    let b = unsafe { r as box i64 };     // b owns it too
+    let _b = unsafe { r as box i64 };    // _b owns it too
     print("two owners\n");
 }
 ```

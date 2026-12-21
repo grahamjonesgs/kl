@@ -304,7 +304,7 @@ fn main() {
     }
     print("\n");
     var n = 0;
-    for i in 3..=1 { n += 1; }      // empty
+    for _ in 3..=1 { n += 1; }      // empty
     print(n, "\n");
 }
 ```

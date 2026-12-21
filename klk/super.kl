@@ -121,7 +121,6 @@ use os;
 use fs;
 use child;
 use child.{PollFd};
-use process;
 use diag;
 use unicode;
 use paths;
@@ -1276,8 +1275,8 @@ impl Super {
         if !absorbed {
             self.hard.push(now);
         }
-        if (self.hard.len as i64) > HARD_LIMIT || (self.deaths.len as i64) > ALL_LIMIT {
-            let n = if (self.hard.len as i64) > HARD_LIMIT { HARD_LIMIT } else { ALL_LIMIT };
+        if (self.hard.len) > HARD_LIMIT || (self.deaths.len) > ALL_LIMIT {
+            let n = if (self.hard.len) > HARD_LIMIT { HARD_LIMIT } else { ALL_LIMIT };
             os.eprint(format("klc lsp: its worker died more than ", n, " times in a minute (an internal error); please report it\n")[..]);
             return false;
         }

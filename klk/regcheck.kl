@@ -13,9 +13,7 @@
 use diag.{Span};
 use ast;
 use hir.{Hir, ExprKind, AtomicOp};
-use hir;
 use types.{Tys, Type};
-use types;
 use device.{RegDef};
 use names.{Names};
 

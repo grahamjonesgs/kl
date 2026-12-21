@@ -36,16 +36,16 @@
 //!   produces, hence `dyn_pending`.
 
 use collections;
-use diag.{Diag, Diags, Span, starts_with, contains, find_from, suggest};
+use diag.{Diag, Diags, Span, starts_with, contains, find_from};
 use diag;
 use ide;
 use trimtext;
-use ast.{Ast, Module, Item, FnAbi, Recv, Ident, List, GenericParam};
+use ast.{Ast, Module, Item, FnAbi, Recv, Ident, List};
 use ast;
 use symtab.{Syms};
 use merge.{Modules};
 use merge;
-use types.{Tys, Type, View, IntTy, Builtin, BuiltinStruct, ParamOf, ParamDef, StructDef, EnumDef, VariantDef, Form, Head, TraitDef, ImplDef, TraitMethod, TyInst, Sub, Why};
+use types.{Tys, Type, View, IntTy, Builtin, BuiltinStruct, ParamOf, ParamDef, StructDef, EnumDef, VariantDef, Head, TraitMethod, TyInst, Sub, Why};
 use cdata;
 use types;
 use dynobj;
@@ -1598,7 +1598,7 @@ pub fn rename_lifetime(s: str, from: str, to: str) -> String {
     let pat = format("'", from);
     var out: String = [];
     var at = 0;
-    while true {
+    loop {
         let i = find_from(s, pat[..], at);
         if i < 0 {
             break;

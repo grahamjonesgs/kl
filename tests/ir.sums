@@ -3297,7 +3297,7 @@ d493802e771bd208 klausscpu-linux tests/hw/wait_trigger.kl
 f20b5a6749c02cfb x86_64-linux tests/hw/whole_registers.kl
 5faafd69e4546ead klausscpu-linux tests/hw/whole_registers.kl
 e5e08832a01733b9 klausscpu-none tests/hw/whole_registers.kl
-1fd39c01392717d3 klausscpu-none examples/atomic_ticks.kl
+d2eebdd41c7096f6 klausscpu-none examples/atomic_ticks.kl
 6a37ffcac232f324 x86_64-linux examples/display_art.kl
 2b10b521aa7bdc7e klausscpu-linux examples/display_art.kl
 e1f391a0e1370cd6 klausscpu-none examples/display_art.kl
