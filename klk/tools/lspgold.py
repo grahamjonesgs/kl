@@ -67,7 +67,11 @@ The families (each its shard, tests/expect/lsp-FAMILY.txt):
             klk's shape in the job's own directory (`fixture NAME`: two programs sharing a module,
             the one that sorts first opened later; a module of one program; an unsaved new file
             and `use` completion; the disk changed between batches): digests. Stored with the
-            server's cache; `--nocache` must give the same
+            server's cache; `--nocache` must give the same. A session with fault specs (sh6.py
+            MD_FAULTS: C3's disk changes around a lazy restore, §112.6) runs also in lockstep
+            (`NAME lockstep`), and under each spec in both forms (`NAME | SPEC`, `NAME lockstep |
+            SPEC`): its record holds stderr's panics; `--nocache` leaves out those whose spec
+            counts analyses, as the fault family's
 
 The fault and batch sessions' spec lists are tests/expect/lsp-specs.txt (one entry a session).
 
@@ -775,16 +779,20 @@ def multidoc_sessions():
     return sh6.md_sessions(gen_programs())
 
 
-def multidoc_job(ctx, jd, groups):
+def multidoc_job(ctx, jd, groups, spec=''):
     """A multidoc session (R2, SELF_HOSTING_PLAN §89) through the live server, each group one
     batch (sh6.py `live_groups`; its disk changes made between them), in the job's own directory
-    (`$JOB/md`): a digest record."""
+    (`$JOB/md`), with the fault spec `spec` if any (sh6.py MD_FAULTS: C3's review, MINOR-1): a
+    digest record (stderr's panics in it)."""
     root = os.path.join(jd, 'md')
     os.makedirs(root, exist_ok=True)
     g = sh6.md_resolve(groups, root)
     xdg = os.path.join(jd, 'xdg')
     sh6.fresh(xdg)
-    st, tr, err = sh6.live_groups(ctx.k, g, jd, sh6.env_of({'XDG_CACHE_HOME': xdg}))
+    e = {'XDG_CACHE_HOME': xdg}
+    if spec:
+        e[ctx.var] = spec
+    st, tr, err = sh6.live_groups(ctx.k, g, jd, sh6.env_of(e))
     msgs = [ctx.mask(x, jd, xdg) for x in tr.split(b'\n')] if tr else []
     rec = digest_record(st, msgs, ctx.mask(err, jd, xdg), '', client=client_of(g, jd))
     if not gold.full():
@@ -793,8 +801,20 @@ def multidoc_job(ctx, jd, groups):
 
 
 def jobs_multidoc(ctx):
-    return [Job('multidoc', 'multidoc ' + name, lambda c, jd, groups=groups: multidoc_job(c, jd, groups), 1, src=lambda g=groups: g)
-            for name, groups in multidoc_sessions()]
+    """Each session as its groups; one with fault specs (sh6.py MD_FAULTS) also in lockstep
+    (`NAME lockstep`), and each spec in both forms (`NAME | SPEC`, `NAME lockstep | SPEC`)."""
+    out = []
+    for name, groups in multidoc_sessions():
+        out.append(Job('multidoc', 'multidoc ' + name, lambda c, jd, groups=groups: multidoc_job(c, jd, groups), 1, src=lambda g=groups: g))
+        if name not in sh6.MD_FAULTS:
+            continue
+        lock = sh6.md_lockstep(groups)
+        out.append(Job('multidoc', f'multidoc {name} lockstep', lambda c, jd, groups=lock: multidoc_job(c, jd, groups), 1, src=lambda g=lock: g))
+        for spec in sh6.MD_FAULTS[name]:
+            for form, gs in (('', groups), (' lockstep', lock)):
+                out.append(Job('multidoc', f'multidoc {name}{form} | {spec}', lambda c, jd, groups=gs, spec=spec: multidoc_job(c, jd, groups, spec), 1,
+                               src=lambda g=gs: g))
+    return out
 
 
 # -- stress --
@@ -954,7 +974,7 @@ def class_of(key, shard, job):
     points joined by `+` (`base` for its base record), else `-`."""
     fam = shard[4:]
     kind = '-'
-    if fam in ('fault', 'batch') and ' | ' in key:
+    if fam in ('fault', 'batch', 'multidoc') and ' | ' in key:
         spec = key.rsplit(' | ', 1)[1]
         kind = 'base' if spec == 'base' else '+'.join(spec_kinds(spec))
     return fam, kind, n_docs(job)
@@ -1488,8 +1508,9 @@ NOCACHE_KINDS = ('analysis', 'restore', 'crash')
 
 
 def counts_analyses(j):
-    """Is job J a fault or batch record whose spec has a part of NOCACHE_KINDS?"""
-    if j.family not in ('fault', 'batch'):
+    """Is job J a fault or batch record (or a multidoc one with a spec, sh6.py MD_FAULTS) whose
+    spec has a part of NOCACHE_KINDS?"""
+    if j.family not in ('fault', 'batch') and not (j.family == 'multidoc' and ' | ' in j.key):
         return False
     spec = j.key.rsplit(' | ', 1)[-1]
     # (C2's `hang:N` counts analyses as `analysis:N` does; `hang:METHOD[:N]` doesn't.)

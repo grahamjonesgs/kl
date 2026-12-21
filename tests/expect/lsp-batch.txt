@@ -623,6 +623,196 @@ msgs 17 25b977fe810268e1
 blk 0 39a0c15b2edf d7febb7427d8
 err| <panic>
 
+== batch fixture lazy | analysis:1,analysis:9
+status 0
+msgs 24 184833f060ecaf98
+blk 0 95651b40a3dd 25e4378dfb2b
+err| <panic>
+err| <panic>
+
+== batch fixture lazy | analysis:2
+status 0
+msgs 24 14bb53556894d4cf
+blk 0 e149f7792c9a a7c06fa39634
+err| <panic>
+
+== batch fixture lazy | analysis:4
+status 0
+msgs 24 d49be7a68211928b
+blk 0 da72f3f105cf a7c06fa39634
+err| <panic>
+
+== batch fixture lazy | analysis:4,analysis:5
+status 0
+msgs 24 54c85f183eb73aed
+blk 0 439d5056c21c a7c06fa39634
+err| <panic>
+err| <panic>
+
+== batch fixture lazy | analysis:4,request:textDocument/documentSymbol:6
+status 0
+msgs 24 2ffa82eabd6b08e6
+blk 0 da72f3f105cf c2a4cd8ede6b
+err| <panic>
+err| <panic>
+
+== batch fixture lazy | analysis:4,request:textDocument/hover:4
+status 0
+msgs 24 e14e90a3991ba5c3
+blk 0 da72f3f105cf 38f0eeca85d4
+err| <panic>
+err| <panic>
+
+== batch fixture lazy | analysis:6
+status 0
+msgs 24 bb29113a21ce86c6
+blk 0 ea19a45e8bcb a7c06fa39634
+err| <panic>
+
+== batch fixture lazy | analysis:9
+status 0
+msgs 24 d93f864905954eab
+blk 0 86d9c81d737e ddb4f2b8800e
+err| <panic>
+
+== batch fixture lazy | answered:shutdown
+same-as base
+
+== batch fixture lazy | answered:textDocument/documentSymbol:3
+same-as base
+
+== batch fixture lazy | answered:textDocument/documentSymbol:6
+same-as base
+
+== batch fixture lazy | answered:textDocument/hover:2
+same-as base
+
+== batch fixture lazy | answered:textDocument/hover:4
+same-as base
+
+== batch fixture lazy | base
+status 0
+msgs 24 dbb6b90718df890b
+blk 0 64d5246b3316 a7c06fa39634
+
+== batch fixture lazy | notify:textDocument/didChange,restore:1
+same-as base
+
+== batch fixture lazy | published:1
+same-as base
+
+== batch fixture lazy | published:2
+same-as base
+
+== batch fixture lazy | request:textDocument/documentSymbol:3
+status 0
+msgs 24 78ecaa19ff41dc19
+blk 0 a003c961453a a7c06fa39634
+err| <panic>
+
+== batch fixture lazy | request:textDocument/documentSymbol:6
+status 0
+msgs 24 542a0df9bdfbcaac
+blk 0 64d5246b3316 c2a4cd8ede6b
+err| <panic>
+
+== batch fixture lazy | request:textDocument/hover
+status 0
+msgs 24 4c6852ab6ebf505c
+blk 0 af80ff88878a a7c06fa39634
+err| <panic>
+
+== batch fixture lazy | request:textDocument/hover,restore:1
+status 0
+msgs 24 4c6852ab6ebf505c
+blk 0 af80ff88878a a7c06fa39634
+panics 0
+
+== batch fixture lazy | request:textDocument/hover,restore:2
+status 0
+msgs 24 4c6852ab6ebf505c
+blk 0 af80ff88878a a7c06fa39634
+panics 0
+
+== batch fixture lazy | request:textDocument/hover:2
+status 0
+msgs 24 71095a1cfe92376e
+blk 0 25aa833371c2 a7c06fa39634
+err| <panic>
+
+== batch fixture lazy | request:textDocument/hover:2,analysis:6
+status 0
+msgs 24 4675f7748c88930a
+blk 0 c00c7b07680f a7c06fa39634
+err| <panic>
+err| <panic>
+
+== batch fixture lazy | request:textDocument/hover:2,restore:1
+status 0
+msgs 24 71095a1cfe92376e
+blk 0 25aa833371c2 a7c06fa39634
+panics 1
+
+== batch fixture lazy | request:textDocument/hover:2,restore:2
+status 0
+msgs 24 c09cfbbb66f4d4ca
+blk 0 69bd78c13ee9 a7c06fa39634
+panics 1
+
+== batch fixture lazy | request:textDocument/hover:2,restore:3
+status 0
+msgs 24 d06cbfdde85eac5c
+blk 0 3522ae9c5d33 a7c06fa39634
+panics 1
+
+== batch fixture lazy | request:textDocument/hover:3
+status 0
+msgs 24 57395d646504b64c
+blk 0 f102916c9830 a7c06fa39634
+err| <panic>
+
+== batch fixture lazy | request:textDocument/hover:3,restore:3
+status 0
+msgs 24 add6363f3ad16c7b
+blk 0 b1fc51fe84e3 ddb4f2b8800e
+panics 1
+
+== batch fixture lazy | request:textDocument/hover:3,restore:4
+status 0
+msgs 24 d8421707485ba17e
+blk 0 f102916c9830 0aa9bf584601
+panics 1
+
+== batch fixture lazy | request:textDocument/hover:4
+status 0
+msgs 24 bd784eb43fe0e82c
+blk 0 64d5246b3316 38f0eeca85d4
+err| <panic>
+
+== batch fixture lazy | write:textDocument/documentSymbol:3
+status 0
+msgs 24 78ecaa19ff41dc19
+blk 0 a003c961453a a7c06fa39634
+err| <panic>
+
+== batch fixture lazy | write:textDocument/documentSymbol:6
+status 0
+msgs 24 542a0df9bdfbcaac
+blk 0 64d5246b3316 c2a4cd8ede6b
+err| <panic>
+
+== batch fixture lazy | write:textDocument/hover:2
+status 0
+msgs 24 71095a1cfe92376e
+blk 0 25aa833371c2 a7c06fa39634
+err| <panic>
+
+== batch fixture lazy | write:textDocument/hover:4
+status 0
+msgs 24 bd784eb43fe0e82c
+blk 0 64d5246b3316 38f0eeca85d4
+err| <panic>
+
 == batch fixture lost | analysis:1,analysis:6
 status 0
 msgs 23 5b16e59814472bf5

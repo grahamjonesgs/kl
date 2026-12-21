@@ -47,6 +47,24 @@ five-check-borrow 1.0 U
 five-one-main peak 450 MB
 five-one-check peak 450 MB
 
+# After C3 (lazy restore, SELF_HOSTING_PLAN §112): R3's targets, and the design's restore target
+# (at most 1.3 U with C3: the five documents' analyses held, a hover in main.kl after the kill,
+# which needs main.kl's analysis alone).
+[C3]
+small 0.05 s
+five-one-main 1.3 U
+five-one-check 1.3 U
+five-editor-check 2.3 U
+five-burst 2.3 U
+five-burst-vscode 3.3 U
+five-open 2 U
+two-programs 1.5 x tools-one
+restore 1.3 U
+five-check-error 0.3 U
+five-check-borrow 1.0 U
+five-one-main peak 450 MB
+five-one-check peak 450 MB
+
 # After R4 and R7 (module answers from the program, a cheaper analysis), and C3 (lazy restore).
 [R7]
 small 0.05 s

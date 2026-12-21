@@ -4837,6 +4837,72 @@ Open:
   re-key all its records (21-reference's L1534 became L1546 here); keying guide programs by
   chapter and ordinal would end that.
 
+## Phase A: C3, lazy restore (2026-12-21; SELF_HOSTING_PLAN §112)
+
+Branch `lspC3` from int9 f78bafc7; the post-h2 plan's C3.
+- **Done:** a good analysis' `a` line carries its reads, program and context (lsp_server.kl
+  `carried`), kept by the supervisor per document and given in the restore (`r`). The new worker
+  gives an analysis back without making it when its reads find the same now and (a module's)
+  `program_of` chooses the same program and context (`restore_analyses`, `Doc.restored`); it is made
+  at its first use, told `R` (`restore:N`), and a death or stop there is an analysis death
+  (super.kl `open_r`). `changed` and `check_disk` judge it by its reads as a made analysis. New
+  fixture `lazy` (fault and batch, 2 bases and 64 records); the bench's `restore` scenario now holds
+  the five's analyses (documentSymbol of each first); targets.txt `[C3]`.
+- **Review fix-ups (§112.6):** a given-back analysis' first use re-reads its carried reads and marks
+  every document dirty when one changed inside the batch (MAJOR-1); a first use whose module's
+  program or context changed since the restore is told `A` (MINOR-2); the carry is tied to its text
+  and target digest and `carried_of` is strict (NIT-2, NIT-3). New records: the multidoc fixtures
+  `c3-disk-after` and `c3-disk-before` with fault specs (lspgold.py's multidoc family runs sh6.py
+  `MD_FAULTS` in both forms; 16 records) and two `lazy` specs (`hover:2,analysis:6`,
+  `notify:textDocument/didChange,restore:1`); the review's two mutants now fail.
+
+Open:
+- A module's analysis is given back only after `program_of` is asked in the restore, which makes
+  its candidate programs' analyses there (112.3 item 1). With several programs open and a restore
+  whose next use is a program-free request this is more than needed; giving the program check to
+  the first use would need `check_disk` and `changed` to know the eager restore's context.
+- The carried reads ride on the `a` line: about 100 bytes a read, 7.3 to 8.0 KB (71 to 76 reads)
+  for klk's main.kl, check.kl and lsp_server.kl (the review's measurement, NIT-5; the first count,
+  "main.kl's about 11 KB", was wrong); the supervisor keeps the last per open document. No concern:
+  it reads 64 KB chunks, and the restore control is one framed message.
+- An on-demand restored analysis stopped by the watchdog (`R` outside the restore) is checked by
+  hand only (probe/rpath3.py); no fault spec reaches it (`hang:N` counts `A` analyses).
+- A disk change between the dead worker's last read and the restore is seen by the restore (the
+  analysis is made there, fresh), but, as before C3, nothing marks the documents dirty for it: the
+  publish keeps the dead worker's diagnostics until the next change (pre-existing; C3 keeps the
+  eager restore's behaviour). The same change *after* the restore, inside the batch of a given-back
+  analysis' first use (the review's MAJOR-1), is fixed (§112.6): the first use marks every document
+  dirty.
+- MAJOR-1's case has no record: it needs a disk change between a batch's `check_disk` and the first
+  use's read, inside one batch, which only timing gives (the review's midbatch.py: a ~1 s analysis
+  of a 20,000-function program first, f.kl rewritten 0.5 s in). A fixture changes the disk between
+  batches only, and `check_disk` sees that at the next batch's start. A deterministic one would need
+  a test hook in the worker (a pause before the first use, or a disk write at it); not added.
+  midbatch.py is the regression check, run by hand (§112.6).
+- lost's `notify:textDocument/didChange,restore:1` (C1's "a death in the restore with the
+  redelivery pending") no longer dies in the restore: D is given back and the redelivered change
+  drops it (its record, `same-as base`, holds). The C1 review's path is now the `lazy` fixture's
+  `notify:textDocument/didChange,restore:1` (the review's MINOR-3: the restore after ZM1's
+  didChange death dies in ZP's analysis); its `restore:` specs cover deaths in the restore and in
+  restored analyses made at first use (request, publish).
+- Two `lazy` batch specs never fire their `restore:` part (`request:textDocument/hover,restore:1`
+  and `,restore:2`: in the batch form the hover shares its batch with the opens; the review's
+  NIT-1): records that add nothing, kept (112.4 says so).
+- **P8b (module parts), at the integration** (the review's NIT-4; P8b landed separately): part files
+  must be read through modules.kl's `READ_HOOK`, so that they are in an analysis' `reads` and so in
+  the carry; and the restore's `program_of` check must identify a part document's module the way
+  the carry recorded it. To check when lspC3 and p8b meet.
+- Pre-existing, the same in K0 (asides of the review, not C3's):
+  - in a directory whose name has a 0xFF byte, a hover on `d.h` in m2.kl answers `i64` over the
+    whole expression instead of `fn d.h`: something in klk's module path handling isn't 8-bit
+    clean (the review's oddpath.py);
+  - a symlinked module replaced by an identical copy (another file, the same text) keeps a stale
+    "same file" diagnostic: an analysis' reads record what was found, not the file's canonical
+    identity (R2's blind spot; the review's disk2.py J). C3's first use sees such an identity
+    change where the eager restore's analysis, made at the restore, didn't.
+- `stress close after 67108864 bytes` was UNSTABLE again in C3's all-families `--twice` (5.86 MB,
+  then 12.9 MB): the known race, untouched by C3.
+
 ## 2. Open: the language
 
 - **klc's borrowing iterators' private field is readable** (found by

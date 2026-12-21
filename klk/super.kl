@@ -39,7 +39,10 @@
 //! `A "URI" DIGEST` a document's analysis starts (counted for `KLK_LSP_FAULT`'s `analysis:N`; the
 //! URI JSON-quoted, as every free text on these lines; DIGEST its text's, lsp_server.kl
 //! `text_digest`), `a MS` it ended (MS its time, for a good analysis; `a` alone for a failed one);
-//! `R "URI" DIGEST` an analysis a restore makes again starts (`a` its end);
+//! `R "URI" DIGEST` an analysis a restore gives back starts (in the restore, or, C3, at its first
+//! use: `a` its end); `a MS CARRY`, a good analysis' end, also carries what the next restore needs
+//! to give it back without making it (C3: its reads, program and context, lsp_server.kl
+//! `carried`, kept here per document, `Carry`);
 //! `S {"d":[...],"c":[...],"f":[...]}` after each message,
 //! each publish and a restore, the open documents that are dirty, those whose analysis is made,
 //! and those whose analysis is the failed one; `Q N` and `q` a probe (an analysis that isn't a
@@ -83,10 +86,17 @@
 //!   didClose's empty publish was relayed relays it twice: harmless.)
 //! - Then a new worker (`--worker --again`) is given the log (`replay`: it sends nothing and
 //!   counts nothing), and a `restore`: the dirty flags and made analyses of the last `S` (plus
-//!   the analyses since; the poisoned ones are the failed analyses), the lost documents, and the
-//!   fault counts (requests' and notifications' by method); then the rest of the batch. A death
-//!   in the restore, in an analysis it makes again (`R`), poisons that document too, and the
-//!   restore is given again.
+//!   the analyses since; the poisoned ones are the failed analyses), what each analysis carried
+//!   (`r`), the lost documents, and the fault counts (requests' and notifications' by method);
+//!   then the rest of the batch. A death in the restore, in an analysis it makes again (`R`),
+//!   poisons that document too, and the restore is given again.
+//! - The lazy restore (C3, SELF_HOSTING_PLAN §112): the worker gives an analysis back without
+//!   making it when what it carried shows it would be the same now (lsp_server.kl
+//!   `restore_analyses`), and makes it at its first use, told `R` as the restore's: a death or a
+//!   stop in it is one in an analysis (`open_r`, as `open_a`: the document poisoned, or failed at
+//!   its text, and the request or publish given again). So a restore makes only the analyses it
+//!   can't give back (failed, poisoned, changed) and the programs its modules' `program_of`
+//!   needs.
 //! **The watchdog** (C2, SELF_HOSTING_PLAN §107). While the worker has a batch (from its dispatch
 //! to its next `B`), each step, from the dispatch or the worker's last control line to the next,
 //! has a budget: `KLK_LSP_WATCHDOG` (whole seconds; 0 off), else the client's
@@ -175,6 +185,16 @@ let STOP_LIMIT: i64 = 5;
 struct Timed {
     uri: String,
     ms: i64,
+}
+
+/// C3 (lazy restore, SELF_HOSTING_PLAN §112): what a document's last good analysis carries to a
+/// restore (its `a` line's JSON after the time: lsp_server.kl `carried`), kept as text, with the
+/// digest of the text and target it was made at (its `A` or `R` line's: the C3 review's NIT-2,
+/// so that the worker gives it back only at that text and target).
+struct Carry {
+    uri: String,
+    digest: String,
+    text: String,
 }
 
 /// A request method's count of the faults (`KLK_LSP_FAULT`'s `request:`).
@@ -281,6 +301,10 @@ struct Super {
     /// when an analysis of the document starts at another text (as the worker drops it).
     times: [dyn]Timed,
     slow: [dyn]lsp_server.Slow,
+    /// C3: each document's last good analysis' reads, program and context (its `a` line), given
+    /// in a restore for the analyses it gives back (`r`), so that the new worker makes them only
+    /// when they are used.
+    carry: [dyn]Carry,
     /// The watchdog stopped the worker after this budget (s): its death is a timeout.
     stopped: Option<i64>,
     /// The stops since the worker's last `B` (C2 review, MINOR-2).
@@ -355,6 +379,7 @@ pub fn run(args: []const str) -> i64 {
         open_ah: [],
         open_rh: [],
         times: [],
+        carry: [],
         slow: [],
         stopped: None,
         stop_run: 0,
@@ -916,8 +941,10 @@ impl Super {
             self.open_a = Some(uri);
             self.open_ah = h;
         } else if tag == 'R' {
+            // (In the restore, or, C3, a restored analysis made at its first use, in any step.)
             let (uri, h) = quoted_and_digest(line);
             self.restores += 1;
+            self.since.push(uri.clone());
             self.unslow(uri[..], h[..]);
             self.open_r = Some(uri);
             self.open_rh = h;
@@ -932,11 +959,22 @@ impl Super {
             self.open_q = None;
         } else if tag == 'a' {
             // (C2: a good analysis' time, `a MS`: the document's for the adaptive budget.)
+            // (C3: then, after a space, what the analysis carries to a restore: `Carry`.)
+            let h = if self.open_a.is_some() { self.open_ah.clone() } else { self.open_rh.clone() };
             let uri = if self.open_a.is_some() { take(&self.open_a) } else { take(&self.open_r) };
             if let Some(u) = uri {
-                if let Some(ms) = lsp_log.parse_usize(if line.len > 2 { line[2..] } else { "" }) {
+                let rest = if line.len > 2 { line[2..] } else { "" };
+                var sp = rest.len;
+                for i in 0..rest.len {
+                    if rest[i] == ' ' {
+                        sp = i;
+                        break;
+                    }
+                }
+                if let Some(ms) = lsp_log.parse_usize(rest[..sp]) {
                     self.timed(u[..], ms);
                 }
+                self.carried(u[..], h[..], if sp < rest.len { rest[sp + 1..] } else { "" });
             }
             self.open_a = None;
             self.open_r = None;
@@ -991,6 +1029,25 @@ impl Super {
             }
         }
         self.times.push(Timed { uri: format(uri), ms: ms });
+    }
+
+    /// C3: document `uri`'s analysis, made at the text and target of digest `digest`, carries
+    /// `text` to a restore (empty: nothing, a failed one).
+    fn carried(var self, uri: str, digest: str, text: str) {
+        for i in 0..self.carry.len {
+            if self.carry[i].uri[..] == uri {
+                if text.len == 0 {
+                    self.carry.remove(i);
+                } else {
+                    self.carry[i].digest = format(digest);
+                    self.carry[i].text = format(text);
+                }
+                return;
+            }
+        }
+        if text.len > 0 {
+            self.carry.push(Carry { uri: format(uri), digest: format(digest), text: format(text) });
+        }
     }
 
     /// C2: an analysis of `uri` starts at the text of digest `h`: an entry of the watchdog's at
@@ -1062,6 +1119,8 @@ impl Super {
         if method[..] == "textDocument/didClose" {
             // (C2 review, MINOR-4: closing a document drops its stopped analysis, as the worker does.)
             self.slow = lsp_server.slow_without(take(&self.slow), m.uri[..]);
+            // (C3: a closed document's analysis is gone: nothing to carry.)
+            self.carried(m.uri[..], "", "");
             if self.is_open(m.uri[..]) {
                 self.drop_entries(m.uri[..], false);
             }
@@ -1165,13 +1224,15 @@ impl Super {
                     cached.push(u.clone());
                 }
             }
-            let dying = take(&self.open_a);
+            // (C3: or in a restored analysis made at its first use, `R`: the same.)
+            let from_r = self.open_a.is_none() && self.open_r.is_some();
+            let dying = if from_r { take(&self.open_r) } else { take(&self.open_a) };
             if let Some(u) = dying.clone() {
                 if let Some(secs) = stopped {
                     // C2: stopped in an analysis: failed at this text, with the reason, until an
                     // analysis of the document starts at another text (it is in `cached`, so the
                     // restore makes the failed analysis again).
-                    let h = self.open_ah.clone();
+                    let h = if from_r { self.open_rh.clone() } else { self.open_ah.clone() };
                     if self.slow_put(u[..], h[..], secs) {
                         absorbed = true;
                     }
@@ -1376,6 +1437,17 @@ impl Super {
             sl.push(Obj.new().put("u", Json.Str(x.uri.clone())).put("h", Json.Str(x.digest.clone())).put("s", json.n(x.secs)).done());
         }
         o.add("slow", Json.Arr(sl));
+        // C3: what the analyses given back carry (the worker makes each at its first use when it
+        // shows the analysis would be the same; one whose text doesn't parse is made at once).
+        var rs: [dyn]Json = [];
+        for x in self.carry.iter() {
+            if has(self.cached[..], x.uri[..]) {
+                if let Ok(j) = json.parse(x.text[..]) {
+                    rs.push(Obj.new().put("u", Json.Str(x.uri.clone())).put("h", Json.Str(x.digest.clone())).put("a", j).done());
+                }
+            }
+        }
+        o.add("r", Json.Arr(rs));
         o.add("analyses", json.n(self.analyses));
         o.add("restores", json.n(self.restores));
         o.add("pubs", json.n(self.pubs));
