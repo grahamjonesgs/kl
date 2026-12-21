@@ -1,44 +1,38 @@
 //! klk, the Kl compiler written in Kl: the executable's entry point and command dispatch.
-//! Stage: driver (it runs no pass itself except the dump commands below).
+//! Stage: driver (it runs no pass itself).
 //!
 //! `main` starts `klk_main` on a thread with a large stack (stacklimit.kl, which also sets the
 //! parser's nesting limit). `klk_main` refuses an unknown `KLC_HOST`, then dispatches on the first
 //! argument:
-//!  - `build`, `test`, `run`, `check`, `dump-ide` go to pipeline.kl (`build_cmd`, `test_cmd`,
-//!    `run_prog_cmd`, `check_cmd`, `ide_cmd`), which runs the passes; `--help-klk` prints its
-//!    `KLK_USAGE`, and `USAGE` (klc's) is the usage `klk --help` prints;
-//!  - `dump-ast` (tokens, modules, merged module) and `dump-hir` (`--sigs`, `--layouts`,
-//!    `--digest-builtin`) run the front end and collect/check here (lexer, parser, modules,
-//!    merge, collect, check; dumphir.kl prints the table); they print what klc's hidden dumps
-//!    print, which is how klk/tools/oracle.sh compares the two compilers;
-//!  - `fmt`, `doc`, `lsp`, `gen-board`, `lint`, `test --doc` and any command with `--self-check`
-//!    (`is_tool`) are run by `run_tools`: it starts `klc-tools` (tools.kl, a second program built
-//!    from the same front end) beside this executable with the same arguments and standard streams,
-//!    so that the compiler never loads a tool's module. The child dies with klk
-//!    (`KLC_TOOLS_PARENT`), and a child killed by a signal kills klk the same way.
+//!  - `build`, `test`, `run`, `check` go to pipeline.kl (`build_cmd`, `test_cmd`, `run_prog_cmd`,
+//!    `check_cmd`), which runs the passes; `--help-klk` prints its `KLK_USAGE`, and `USAGE`
+//!    (klc's) is the usage `klk --help` prints;
+//!  - `fmt`, `doc`, `lsp`, `gen-board`, `lint`, `test --doc`, the hidden dumps (`dump-ast`,
+//!    `dump-hir`, `dump-ide`, and `build`, `test` or `run` with `--dump-at` or `check` with
+//!    `--fixes`: pipeline.kl `is_dump`; P4, SELF_HOSTING_PLAN §100) and any command with
+//!    `--self-check` (`is_tool`) are run by `run_tools`: it starts `klc-tools` (tools.kl, a second
+//!    program built from the same front end) beside this executable with the same arguments and
+//!    standard streams, so that the compiler never loads a tool's module or a dump's printer. The
+//!    child dies with klk (`KLC_TOOLS_PARENT`), and a child killed by a signal kills klk the same
+//!    way.
 //!
-//! Relies on: pipeline.kl (everything that builds or checks), the front end and collect/check for
-//! the dumps, modules.kl `version` (`KLC_TOOLS_VERSION`, which klc-tools compares with its own
-//! library digest).
+//! Relies on: pipeline.kl (everything that builds or checks, and `is_dump`), modules.kl `version`
+//! (`KLC_TOOLS_VERSION`, which klc-tools compares with its own library digest).
 //!
 //! Invariants:
 //!  - `is_tool` and tools.kl `tools_main` must name the same commands: a command `is_tool` sends
 //!    that `tools_main` doesn't know ends in `klc-tools: not built yet` (established in main.kl
-//!    `is_tool`, relied on in tools.kl `tools_main`).
+//!    `is_tool`, relied on in tools.kl `tools_main`; the dumps by one rule, pipeline.kl
+//!    `is_dump`, which both call).
 use os;
 use child;
 use fs;
 use spill;
-use diag.{Diags, Source};
-use symtab.{Syms};
 use paths;
 use graph;
-use lexer;
-use dump;
-use ast;
+use textfmt;
 use parser;
 use modules;
-use merge;
 use types;
 use hir;
 use ovf;
@@ -46,117 +40,11 @@ use attrs;
 use cdata;
 use cabi;
 use device;
-use names;
 use regions;
-use collect;
-use check;
-use dumphir;
 use pipeline;
 use stacklimit;
 
 use pipeline.{USAGE};
-
-fn usage() -> ! {
-    os.eprint(USAGE);
-    os.exit(2)
-}
-
-/// `klk dump-hir --sigs`: names::collect's table, as `klc dump-hir --sigs`
-/// prints it (SH2a1; dumphir.kl). The libraries and the runtime's C text, whose names an
-/// `extern` can't take, are the embedded ones (libtext.kl); `--libdir` (else `KLK_LIB`) only
-/// checks a directory against them.
-fn dump_hir(args: []const str) {
-    var sigs = false;
-    var layouts = false;
-    var digest = false;
-    var test = false;
-    var c_library = false;
-    var target = "klausscpu-linux";
-    var mmio: Option<str> = None;
-    var file: Option<str> = None;
-    var lib: Option<str> = os.getenv("KLK_LIB");
-    var i = 2;
-    while i < args.len {
-        let a = args[i];
-        if a == "--sigs" {
-            sigs = true;
-        } else if a == "--layouts" {
-            layouts = true;
-        } else if a == "--digest-builtin" {
-            digest = true;
-        } else if a == "--test" {
-            test = true;
-        } else if a == "--lib" {
-            c_library = true;
-        } else if a == "--target" || a == "--mmio" || a == "--libdir" {
-            i += 1;
-            if i >= args.len {
-                usage();
-            }
-            if a == "--target" {
-                target = args[i];
-            } else if a == "--mmio" {
-                mmio = Some(args[i]);
-            } else {
-                lib = Some(args[i]);
-            }
-        } else if a.len > 0 && a[0] == '-' {
-            os.eprint(format("klk dump-hir: unknown option `", a, "`\n", USAGE));
-            os.exit(2);
-        } else {
-            file = Some(a);
-        }
-        i += 1;
-    }
-    if (sigs && digest) || (target != "x86_64-linux" && target != "klausscpu-linux" && target != "klausscpu-none") {
-        usage();
-    }
-    let Some(path) = file else { usage() };
-    let m = match mmio {
-        Some(x) => x,
-        None => if target == "x86_64-linux" { "mock" } else if target == "klausscpu-linux" { "linux" } else { "direct" },
-    };
-    let text = match paths.read_to_string(path) {
-        Ok(t) => t,
-        Err(why) => {
-            spill.say(format("error: klc: can't read ", path, ": ", why, "\n"));
-            os.exit(1);
-        }
-    };
-    let libdir = format(lib.unwrap_or(""));
-    let klrt = modules.klrt();
-    var out: String = [];
-    append(&out, "file ", path, "\n");
-    var src = Source.new();
-    src.add(format(path), text);
-    var diags = Diags.new();
-    var sy = Syms.new();
-    let env = modules.Env { lib: libdir, no_i: os.getenv("KLC_NO_I_LIBS").is_some(), no_j: os.getenv("KLC_NO_J_LIBS").is_some(), no_disk: false, context: [] };
-    if let Err(why) = modules.check_lib(&env) {
-        os.eprint(format(why, "\n"));
-        os.exit(2);
-    }
-    var tree = ast.Ast.new();
-    let env2 = modules.Env { lib: format(env.lib), no_i: env.no_i, no_j: env.no_j, no_disk: false, context: env.context.clone() };
-    let l = modules.load_files(env, &src, &diags, &sy, &tree);
-    let g = merge.merge(l, &env2, &diags, &sy, &tree);
-    let opts = names.CheckOptions { linux_mmio: m == "linux", baremetal: target == "klausscpu-none", user_mode: target == "klausscpu-linux", library: false, test: test, c_library: c_library, force_views: false, record: false, record_sites: false };
-    var c = collect.collect(take(&tree), take(&sy), g.m, g.mods, opts, klrt[..], Some(check.len_hook), &diags);
-    if sigs {
-        append(&out, "sigs\n");
-        dumphir.sigs(&out, &c, layouts);
-        dump.diagnostics(&out, &diags, &src);
-        spill.say(out);
-        return;
-    }
-    // (SH2b1: the checker to hook A.)
-    var ck = check.check(c, take(&diags), take(&src));
-    dumphir.hook_a(&out, &ck, digest);
-    let ds = take(&ck.diags);
-    dump.diagnostics(&out, &ds, &ck.g.src);
-    dumphir.items(&out, &ck);
-    spill.say(out);
-}
 
 /// klk on a thread of its own with klc's stack (stacklimit.kl, KF9), or,
 /// if none can be had, on the main thread with its soft stack limit
@@ -176,7 +64,7 @@ export fn klk_thread(size: u64) -> u64 {
 }
 
 /// Is it a command of klc's tools (`klc-tools`, tools.kl; SH6's design section 3.1): `fmt`,
-/// `doc`, `lsp`, `gen-board`, `lint`, any command with `--self-check` (not as an option's value), or `test` with `--doc` as an option (before any `--`; the value
+/// `doc`, `lsp`, `gen-board`, `lint`, a hidden dump (pipeline.kl `is_dump`), any command with `--self-check` (not as an option's value), or `test` with `--doc` as an option (before any `--`; the value
 /// after `--filter`, `--timeout`, `-o`, `--target`, `--mmio` or `-l` is skipped, as klc's option
 /// loop takes it: `klc test t.kl --filter --doc` filters by the text `--doc`)?
 fn is_tool(args: []const str) -> bool {
@@ -185,6 +73,10 @@ fn is_tool(args: []const str) -> bool {
     }
     let c = args[1];
     if c == "fmt" || c == "doc" || c == "lsp" || c == "gen-board" || c == "lint" {
+        return true;
+    }
+    // (The hidden dumps: their printers are klc-tools', P4, SELF_HOSTING_PLAN §100.)
+    if pipeline.is_dump(args) {
         return true;
     }
     // (`--self-check` before any `--`, hidden: klc-tools runs the command with klc's debug checks, SH6i.)
@@ -288,7 +180,7 @@ fn klk_main(stack0: u64) {
     if let Some(h) = os.getenv("KLC_HOST") {
         if h != "x86_64-linux" && h != "klausscpu-linux" {
             // (Shown as klc's `to_string_lossy`.)
-            let (hs, _) = dump.lossy(h);
+            let (hs, _) = textfmt.lossy(h);
             os.eprint(format("klc: KLC_HOST is `", hs, "`; it can be x86_64-linux or klausscpu-linux\n", USAGE, "\n"));
             os.exit(2);
         }
@@ -317,14 +209,6 @@ fn klk_main(stack0: u64) {
         pipeline.check_cmd(args[..]);
         return;
     }
-    if args.len >= 2 && args[1] == "dump-ide" {
-        pipeline.ide_cmd(args[..]);
-        return;
-    }
-    if args.len >= 2 && args[1] == "dump-hir" {
-        dump_hir(args[..]);
-        return;
-    }
     // (As klc: no command, or one it doesn't have, is a usage error; the
     // usage asked for goes to stdout. KF9.)
     if args.len < 2 {
@@ -338,111 +222,8 @@ fn klk_main(stack0: u64) {
         }
         return;
     }
-    if args[1] != "dump-ast" {
-        // (Shown as klc's `to_string_lossy`, KF12.)
-        let (shown, _) = dump.lossy(args[1]);
-        os.eprint(format("klc: unknown command `", shown, "`\n", USAGE, "\n"));
-        os.exit(2);
-    }
-    var tokens = false;
-    var roles = false;
-    var mods = false;
-    var merged = false;
-    var digest = false;
-    var with_fixes = false;
-    var file: Option<str> = None;
-    var lib: Option<str> = os.getenv("KLK_LIB");
-    var i = 2;
-    while i < args.len {
-        let a = args[i];
-        if a == "--tokens" {
-            tokens = true;
-        } else if a == "--fixes" {
-            // (Hidden, SH6e: each diagnostic's fixes, as klc's.)
-            with_fixes = true;
-        } else if a == "--roles" {
-            roles = true;
-        } else if a == "--modules" {
-            mods = true;
-        } else if a == "--merged" {
-            merged = true;
-        } else if a == "--digest-builtin" {
-            digest = true;
-        } else if a == "--lib" {
-            i += 1;
-            if i >= args.len {
-                usage();
-            }
-            lib = Some(args[i]);
-        } else if a.len > 0 && a[0] == '-' {
-            os.eprint(format("klk dump-ast: unknown option `", a, "`\n", USAGE));
-            os.exit(2);
-        } else {
-            file = Some(a);
-        }
-        i += 1;
-    }
-    let Some(path) = file else { usage() };
-    var forms = 0;
-    for f in [tokens, roles, mods, merged] {
-        if f {
-            forms += 1;
-        }
-    }
-    if forms > 1 || (digest && !mods && !merged) {
-        usage();
-    }
-    // As `klc build` reads the program's file.
-    let text = match paths.read_to_string(path) {
-        Ok(t) => t,
-        Err(why) => {
-            spill.say(format("error: klc: can't read ", path, ": ", why, "\n"));
-            os.exit(1);
-        }
-    };
-    var out: String = [];
-    append(&out, "file ", path, "\n");
-    var src = Source.new();
-    src.add(format(path), text);
-    var diags = Diags.new();
-    var sy = Syms.new();
-    if tokens {
-        let toks = lexer.lex(src.files[0].text, 0, &diags, &sy);
-        dump.tokens(&out, toks[..], &sy);
-    } else if roles {
-        // (The tokens as lexed: the parse splits a `<<` or a `>>` in its
-        // own copy.)
-        let toks = lexer.lex(src.files[0].text, 0, &diags, &sy);
-        var tree = ast.Ast.new();
-        var rs: [dyn]parser.Role = [];
-        let _ = parser.parse_with_roles(toks.clone(), &diags, &sy, &tree, &rs);
-        dump.roles(&out, toks[..], rs[..], &sy);
-    } else if !mods && !merged {
-        let toks = lexer.lex(src.files[0].text, 0, &diags, &sy);
-        var tree = ast.Ast.new();
-        let m = parser.parse(toks, &diags, &sy, &tree);
-        dump.tree_lines(&out, dump.Ctx { a: &tree, sy: &sy }, &m);
-    } else {
-        // (The embedded library, libtext.kl; `--lib DIR`, else `KLK_LIB`, only checks a
-        // directory against it.)
-        let env = modules.Env { lib: format(lib.unwrap_or("")), no_i: os.getenv("KLC_NO_I_LIBS").is_some(), no_j: os.getenv("KLC_NO_J_LIBS").is_some(), no_disk: false, context: [] };
-        if let Err(why) = modules.check_lib(&env) {
-            os.eprint(format(why, "\n"));
-            os.exit(2);
-        }
-        var tree = ast.Ast.new();
-        let env2 = modules.Env { lib: format(env.lib), no_i: env.no_i, no_j: env.no_j, no_disk: false, context: env.context.clone() };
-        let l = modules.load_files(env, &src, &diags, &sy, &tree);
-        if merged {
-            let g = merge.merge(l, &env2, &diags, &sy, &tree);
-            dump.merged(&out, dump.Ctx { a: &tree, sy: &sy }, &g, digest);
-        } else {
-            dump.loaded(&out, dump.Ctx { a: &tree, sy: &sy }, &l, &src, digest);
-        }
-    }
-    dump.diagnostics(&out, &diags, &src);
-    if with_fixes {
-        dump.fixes(&out, &diags);
-    }
-    spill.say(out);
+    // (Shown as klc's `to_string_lossy`, KF12.)
+    let (shown, _) = textfmt.lossy(args[1]);
+    os.eprint(format("klc: unknown command `", shown, "`\n", USAGE, "\n"));
+    os.exit(2);
 }

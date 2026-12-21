@@ -1,6 +1,6 @@
 //! `klk dump-ide` (hidden): the index ide.kl records, printed as klc's
-//! the Rust klc's dump_hir/ide.rs prints it. Stage: driver, a hidden dump in both
-//! programs (`klc dump-ide`, pipeline.kl `ide_cmd`); the oracle of sh6.py's
+//! the Rust klc's dump_hir/ide.rs prints it. Stage: tools, a hidden dump of klc-tools
+//! (`klc dump-ide`, dumpcmd.kl `ide_cmd`); the oracle of sh6.py's
 //! `ide` form for the language server's data.
 //!
 //! `index_lines(o, ix, fin)` writes the tables by id (raw), then each list in
@@ -8,9 +8,9 @@
 //! records. Each site is the site map's key, `KIND/MODULE:FUNCTION#K`
 //! (klk/tools/sh6-sites.txt).
 //!
-//! Caller: pipeline.kl (`ide_cmd`, via `klk dump-ide`). Relies on: ide.kl
-//! (`Index` and its debug writers), dumphir.kl, hirio.kl (type writers),
-//! dump.kl, types.kl.
+//! Caller: dumpcmd.kl (`check_out`, for `klc dump-ide`; klc-tools only since P4,
+//! SELF_HOSTING_PLAN §100). Relies on: ide.kl (`Index` and its debug writers), dumphir.kl,
+//! hirio.kl (type writers), textfmt.kl, types.kl.
 
 use diag.{Span};
 use types.{Tys, ParamOf, BuiltinStruct, Builtin, CaptureMode, FnKind};
@@ -19,8 +19,7 @@ use ast.{FnAbi};
 use names;
 use ide.{Index, type_debug, types_debug, types_list_debug, inst_debug, insts_debug, str_debug, int_debug, view_debug, def_debug};
 use ide;
-use dump.{escaped};
-use dump;
+use textfmt.{escaped};
 use dumphir;
 use hirio.{wty, wtys, winst};
 use hirio;

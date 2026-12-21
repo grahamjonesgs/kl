@@ -1,20 +1,17 @@
-//! `klk dump-ast` and shared dump helpers (ported from the Rust klc's dump.rs). Stage:
-//! tools (the oracle's text forms of the front end).
+//! `klc dump-ast`'s printers (ported from the Rust klc's dump.rs), in klc-tools only since P4
+//! (SELF_HOSTING_PLAN §100). Stage: tools (the text forms of the front end).
 //!
-//! `klk dump-ast` prints the same text as klc's hidden `klc dump-ast`, which
-//! prints each node as Rust's `{:?}` does, so that klk/tools/oracle.sh can
-//! compare the two compilers line for line. This file writes that text for klk's
-//! tokens (`tokens`, `dtok`), parser roles (`roles`), syntax tree (`tree_lines`
-//! with a `Ctx`, `bound`), modules (`loaded`) and merged module (`merged`), and
-//! the diagnostics and their fixes (`diagnostics`, `fixes`). The small writers
-//! (`dstr`, `dbytes`, `dspan`, `escaped`, `lossy`, `fnv`, `hex16`, `binop_name`)
-//! mimic Rust's `Debug` output and are shared by dumphir.kl, dumpide.kl,
-//! hirio.kl and the other dump forms.
+//! `klc dump-ast` (dumpcmd.kl) prints each node as Rust's `{:?}` does, the text the Rust klc's
+//! hidden `dump-ast` printed. This file writes that text for klk's tokens (`tokens`, `dtok`),
+//! parser roles (`roles`), syntax tree (`tree_lines` with a `Ctx`, `bound`), modules (`loaded`)
+//! and merged module (`merged`), and the diagnostics' fixes (`fixes`). The small writers
+//! (`dbytes`, `dspan`, `binop_name`) mimic Rust's `Debug` output and are shared by dumphir.kl,
+//! dumpide.kl and hirio.kl; the ones `klc` uses too (`dstr`, `escaped`, `lossy`, `fnv`,
+//! `hex16`, `diagnostics`) are textfmt.kl's.
 //!
-//! Callers: main.kl (`dump-ast`), dumphir.kl, dumpide.kl, hirio.kl
-//! and other dump modules; lower.kl, debuginfo.kl and build.kl (`lossy`).
-//! Relies on: ast.kl, lexer.kl, parser.kl (`Role`), modules.kl, merge.kl,
-//! symtab.kl, diag.kl, debugesc.kl (generated tables for Rust's escaping).
+//! Callers: dumpcmd.kl (`dump-ast`, `--fixes`), dumphir.kl, dumpide.kl, hirio.kl, klfmt.kl
+//! (`dtok`). Relies on: ast.kl, lexer.kl, parser.kl (`Role`), modules.kl, merge.kl, symtab.kl,
+//! diag.kl, textfmt.kl.
 use ast.{Ast, AttrArg, BinOp, BoundRef, ExprKind, FnAbi, ForIter, Ident, Item, LayoutOp, List, Mode, Module, NumSpan, PatKind, RangeOp, Recv, Stmt, TraitPart, TypeKind, UnOp, ViewKw};
 use diag.{Diags, Source, Span};
 use lexer.{Tok, Token};
@@ -22,180 +19,8 @@ use modules.{Loaded, ModInfo};
 use merge.{Merged};
 use merge;
 use symtab.{Syms};
-use debugesc;
+use textfmt.{dstr, escaped, fnv, hex16};
 use parser;
-
-/// FNV-1a, 64 bits, of `bytes`.
-pub fn fnv(bytes: str) -> u64 {
-    var h: u64 = 0xcbf2_9ce4_8422_2325;
-    for b in bytes {
-        h = h ^ b as u64;
-        h = h * 0x0000_0100_0000_01b3;
-    }
-    h
-}
-
-/// `{:016x}`.
-pub fn hex16(out: *String, v: u64) {
-    let digits = "0123456789abcdef";
-    var i = 60;
-    while i >= 0 {
-        diag.push_byte(out, digits[((v >> i as u64) & 15) as i64]);
-        i -= 4;
-    }
-}
-
-/// `String::from_utf8_lossy`: each maximal invalid sequence one U+FFFD;
-/// and whether `b` was valid UTF-8.
-pub fn lossy(b: str) -> (String, bool) {
-    var out: String = [];
-    var valid = true;
-    var i = 0;
-    while i < b.len {
-        let c = b[i];
-        if c < 0x80 {
-            diag.push_byte(&out, c);
-            i += 1;
-            continue;
-        }
-        var n = 0;
-        var lo: u8 = 0x80;
-        var hi: u8 = 0xbf;
-        if c >= 0xc2 && c <= 0xdf {
-            n = 2;
-        } else if c >= 0xe0 && c <= 0xef {
-            n = 3;
-            if c == 0xe0 {
-                lo = 0xa0;
-            } else if c == 0xed {
-                hi = 0x9f;
-            }
-        } else if c >= 0xf0 && c <= 0xf4 {
-            n = 4;
-            if c == 0xf0 {
-                lo = 0x90;
-            } else if c == 0xf4 {
-                hi = 0x8f;
-            }
-        }
-        var k = 1;
-        if n > 0 {
-            while k < n && i + k < b.len {
-                let d = b[i + k];
-                let ok = if k == 1 { d >= lo && d <= hi } else { d >= 0x80 && d <= 0xbf };
-                if !ok {
-                    break;
-                }
-                k += 1;
-            }
-        }
-        if n > 0 && k == n {
-            append(&out, b[i..i + n]);
-        } else {
-            valid = false;
-            append(&out, "�");
-        }
-        i += k;
-    }
-    (out, valid)
-}
-
-/// Rust's `{:?}` of a `str`: quoted, with `\"`, `\\`, `\n`, `\r`, `\t`, `\0`, and
-/// `\u{..}` for the other control characters and for the non-ASCII ones Rust
-/// doesn't print as they are (debugesc.kl). Bytes that aren't UTF-8 are
-/// written as they are (klc's strings are UTF-8).
-pub fn dstr(out: *String, s: str) {
-    append(out, "\"");
-    var i = 0;
-    while i < s.len {
-        let c = s[i];
-        if c >= 0x80 {
-            let n = utf8_len(s, i);
-            if n == 0 {
-                diag.push_byte(out, c);
-                i += 1;
-                continue;
-            }
-            var cp = (c as u32) & (0x7f >> n as u32);
-            for k in 1..n {
-                cp = (cp << 6) | (s[i + k] as u32 & 0x3f);
-            }
-            if debugesc.escaped(cp) {
-                uhex(out, cp);
-            } else {
-                append(out, s[i..i + n]);
-            }
-            i += n;
-            continue;
-        }
-        if c == '"' {
-            append(out, "\\\"");
-        } else if c == '\\' {
-            append(out, "\\\\");
-        } else if c == '\n' {
-            append(out, "\\n");
-        } else if c == '\r' {
-            append(out, "\\r");
-        } else if c == '\t' {
-            append(out, "\\t");
-        } else if c == 0 {
-            append(out, "\\0");
-        } else if c < 0x20 || c == 0x7f {
-            uhex(out, c as u32);
-        } else {
-            diag.push_byte(out, c);
-        }
-        i += 1;
-    }
-    append(out, "\"");
-}
-
-/// `\u{hex}`, lowercase, without leading zeros.
-fn uhex(out: *String, cp: u32) {
-    let digits = "0123456789abcdef";
-    append(out, "\\u{");
-    var shift = 20;
-    while shift > 0 && (cp >> shift as u32) == 0 {
-        shift -= 4;
-    }
-    while shift >= 0 {
-        diag.push_byte(out, digits[((cp >> shift as u32) & 15) as i64]);
-        shift -= 4;
-    }
-    append(out, "}");
-}
-
-/// The length of the UTF-8 sequence at `s[i]` (a byte >= 0x80), or 0 if it
-/// isn't one.
-fn utf8_len(s: str, i: i64) -> i64 {
-    let c = s[i];
-    var n = 0;
-    if c >= 0xc2 && c <= 0xdf {
-        n = 2;
-    } else if c >= 0xe0 && c <= 0xef {
-        n = 3;
-    } else if c >= 0xf0 && c <= 0xf4 {
-        n = 4;
-    }
-    if n == 0 || i + n > s.len {
-        return 0;
-    }
-    for k in 1..n {
-        if (s[i + k] & 0xc0) != 0x80 {
-            return 0;
-        }
-    }
-    n
-}
-
-test fn debug_strings() {
-    var o: String = [];
-    dstr(&o, "a\"b\\c\n\t\x01\x7f");
-    assert_eq(o, "\"a\\\"b\\\\c\\n\\t\\u{1}\\u{7f}\"");
-    o = [];
-    dstr(&o, "nb\xc2\xa0sp cmb\xcc\x81 \xc3\xa9 \xe4\xb8\xad \xc2\xad");
-    assert_eq(o, "\"nb\\u{a0}sp cmb\\u{301} \xc3\xa9 \xe4\xb8\xad \\u{ad}\"");
-}
 
 /// `{:?}` of a `Vec<u8>`: `[104, 105]`.
 pub fn dbytes(out: *String, s: str) {
@@ -349,52 +174,6 @@ pub fn roles(out: *String, toks: []const Token, roles: []const parser.Role, sy: 
     if roles.len != toks.len {
         append(out, "roles ", roles.len, " tokens ", toks.len, "\n");
     }
-}
-
-/// A message on one line: `\` and line ends escaped.
-pub fn escaped(out: *String, s: str) {
-    for c in s {
-        if c == '\\' {
-            append(out, "\\\\");
-        } else if c == '\n' {
-            append(out, "\\n");
-        } else if c == '\r' {
-            append(out, "\\r");
-        } else {
-            diag.push_byte(out, c);
-        }
-    }
-}
-
-/// The diagnostics: the list as pushed (every span), then rendered.
-pub fn diagnostics(out: *String, diags: *const Diags, src: *const Source) {
-    append(out, "diagnostics\n");
-    for d in diags.list.iter() {
-        append(out, "diag ", d.span.lo, " ", d.span.hi, " ");
-        if d.warning {
-            append(out, "warning ");
-        } else {
-            append(out, "error ");
-        }
-        escaped(out, d.msg);
-        append(out, "\n");
-        for n in d.notes.iter() {
-            match n.span {
-                Some(s) => append(out, "  note ", s.lo, " ", s.hi, " "),
-                None => append(out, "  note - - "),
-            }
-            escaped(out, n.msg);
-            append(out, "\n");
-        }
-        for h in d.helps.iter() {
-            append(out, "  help ");
-            escaped(out, *h);
-            append(out, "\n");
-        }
-    }
-    append(out, "rendered\n");
-    let r = diags.render_all(src);
-    append(out, r);
 }
 
 /// `--fixes` (SH6e): each fix of each diagnostic, in the list's order, with

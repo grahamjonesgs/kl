@@ -10,4 +10,8 @@
 # Lowered to 127 MiB on 2026-12-20 (§96, P3): deleting the comparison
 # forms took stage 2's larger peak from 121,016 to 119,812 KiB; the
 # ceiling keeps the headroom it had.
-130048
+# Lowered to 121 MiB on 2026-12-21 (§100, P4): the dumps' printers left
+# klc's sources, which took stage 2's larger peak from about 118,600 to
+# about 111,500 KiB (it follows the input: klk/main.kl's program is 4
+# modules smaller); the ceiling keeps about the headroom it had.
+123904

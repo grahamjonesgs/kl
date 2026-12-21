@@ -1,6 +1,7 @@
 #!/bin/bash
 # spilltest.sh --klk KLK [--src FILE] [--target T] [--keep]: the spill file's hygiene
 # (SELF_HOSTING_PLAN §37, SH4-4's review: MAJOR 1, MINORs 1-2). Run from the repo root.
+# KLK is a klc with its klc-tools beside it (its `--dump-at` is klc-tools', P4, §100).
 #
 # klk build spills the functions' IR to an unlinked file of its own (klk/spill.kl). This checks:
 #   1. where it goes: --spill-dir, beside -o FILE, $TMPDIR for -o - and -o /dev/null, else the

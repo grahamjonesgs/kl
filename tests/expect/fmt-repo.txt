@@ -1343,6 +1343,9 @@ same
 == fmt klk/dump.kl
 same
 
+== fmt klk/dumpcmd.kl
+same
+
 == fmt klk/dumphir.kl
 same
 
@@ -1548,6 +1551,9 @@ same
 same
 
 == fmt klk/testrun.kl
+same
+
+== fmt klk/textfmt.kl
 same
 
 == fmt klk/tools.kl

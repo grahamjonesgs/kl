@@ -20,7 +20,7 @@ use os;
 use fs;
 use child;
 use diag;
-use dump;
+use textfmt;
 use klfmt;
 use json;
 use json.{Json, Obj};
@@ -403,7 +403,7 @@ pub fn replay(path: str) -> i64 {
     let data = match os.read_file(path) {
         Ok(t) => t,
         Err(e) => {
-            let (shown, _) = dump.lossy(path);
+            let (shown, _) = textfmt.lossy(path);
             os.eprint(format("klc lsp: can't read ", shown, ": ", fs_text(e), "\n")[..]);
             return 2;
         }
@@ -411,7 +411,7 @@ pub fn replay(path: str) -> i64 {
     let events = match lsp_log.read(data[..]) {
         Ok(e) => e,
         Err(e) => {
-            let (shown, _) = dump.lossy(path);
+            let (shown, _) = textfmt.lossy(path);
             os.eprint(format("klc lsp: ", shown, ": ", e, "\n")[..]);
             return 2;
         }

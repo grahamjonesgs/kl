@@ -29,8 +29,8 @@ Contents
 
 | program | main file | commands | built as |
 |---|---|---|---|
-| `klc` | klk/main.kl | `build`, `run`, `test`, `check`, hidden dumps (`dump-ast`, `dump-hir`, `dump-ide`, `build --dump-at`), the usage | `klc build klk/main.kl` |
-| `klc-tools` | klk/tools.kl | `fmt`, `doc`, `test --doc`, `gen-board`, `lsp`, `lint`, and any command given `--self-check` | `klc build klk/tools.kl` |
+| `klc` | klk/main.kl | `build`, `run`, `test`, `check`, the usage | `klc build klk/main.kl` |
+| `klc-tools` | klk/tools.kl | `fmt`, `doc`, `test --doc`, `gen-board`, `lsp`, `lint`, the hidden dumps (`dump-ast`, `dump-hir`, `dump-ide`, `check --fixes`, `build --dump-at` and its `--sh5` section), and any command given `--self-check` | `klc build klk/tools.kl` |
 
 The split exists to keep the compiler small. `klc` is what runs on the board (the memory ceiling of
 the self build is a ratchet in klk/tools/peak-ceiling.txt), so it never loads the tools' modules.
@@ -38,24 +38,30 @@ The tools program shares the whole compiler by `use`, not by copying: klk/pipeli
 place where the compiler's commands are made of passes, and klc-tools calls the same functions.
 
 `klc` finds `klc-tools` beside its own executable and hands it any command in the tools' set
-(main.kl `is_tool` decides; `run_tools` runs the child with the arguments as given, sets
+(main.kl `is_tool` decides, with pipeline.kl `is_dump` for the dumps; `run_tools` runs the child with the arguments as given, sets
 `KLC_TOOLS_PARENT` to its own pid so the child dies with it, and `KLC_TOOLS_VERSION` to
 `libtext.VERSION`; a `klc-tools` built with another embedded library refuses to run). A child killed
 by a signal kills `klc` with the same signal, so a caller sees one program.
 
 What lives where:
 
-- `klc` (klk/main.kl and what it `use`s, transitively: 65 modules): the whole compiler: the front
+- `klc` (klk/main.kl and what it `use`s, transitively: 62 modules): the whole compiler: the front
   end, names, the checker, the ownership stages, mono, instcheck, lower, debuginfo, build,
-  cheader, testrun, pipeline and the hidden dumps.
-- `klc-tools` (klk/tools.kl, 101 modules): every module of `klc` but main.kl (it reaches them by
-  `use`, through the tools' own modules and pipeline.kl), plus the tools-only modules: klfmt (the
+  cheader, testrun and pipeline.
+- `klc-tools` (klk/tools.kl, 103 modules): every module of `klc` but main.kl (it reaches them by
+  `use`, through the tools' own modules and pipeline.kl), plus the tools-only modules: the hidden
+  dumps (dumpcmd, which runs them; dump, the syntax tree's printer; dumphir, names' table and hook
+  A; dumpide, the language server's index; hirio, the program at hooks B to D), klfmt (the
   formatter), doc, docb, markdown (Markdown and Kl's colouring in HTML), dochtml, dochtml_data, docfs, docmain, doctest (`klc doc`, `klc test
   --doc`), genboard (`gen-board`), lsp, the lsp_* family and super (the language server and its
   supervisor), unicode (the language server's character tables), json, selfcheck (the debug
   checks), lint, lint_rules, lint_fix and lint_scope (`klc lint`, SELF_HOSTING_PLAN §86 and §90;
   invariant 37). lintnames.kl, the registry of lint names that attrs.kl checks `#[allow(NAME)]`
   against, is in both (a leaf: invariant 38).
+- textfmt.kl is in both: `lossy`, `dstr`, `fnv`, `hex16`, `escaped` and `diagnostics` serve the
+  compiler (an argument or path shown as the Rust klc showed it, match witnesses, `check
+  --diag-keys`) and the printers (P4 split dump.kl into it and the printers, which stay in
+  dump.kl).
 - trimtext.kl is in both: its `trim` helpers serve the text around a place (quick fixes and
   messages in names.kl, check.kl and moves.kl) and `doc` (markdown.kl, doc.kl, doctest.kl). It uses
   nothing (P7: the compiler loaded all of markdown.kl for these helpers before).
@@ -67,8 +73,13 @@ compiler. Since h2 the stored expected results (section 8) are the reference. P3
 `dump-hir --raw --from-dump` and `--scramble` (hirio.kl's reader of klc's dumps), ownstage.kl's
 replay of klc's runs (`cfg_runs`) with cfgdump.kl, and `--diag-keys`' harness lines (its `key`
 lines stay). What is left is used by stored records and tools (unitgold.py's hook D dump and
-`sh5|` section, `fixedpoint.sh --dumps`, `sh6.py onoff`, oracle.py's front-end dumps); P4 of the
-post-h2 plan moves those dumps into klc-tools.
+`sh5|` section, `fixedpoint.sh --dumps`, `sh6.py onoff` and `sites`, oracle.py's front-end dumps).
+P4 (SELF_HOSTING_PLAN §100) moved the dumps into klc-tools: `dump-ast`, `dump-hir`, `dump-ide`,
+`check --fixes` and `build --dump-at` (with `--sh5`) run there (dumpcmd.kl), the callers
+unchanged (`klc` forwards them, as it does `fmt`), their output byte for byte what `klc` printed.
+The compiler's passes print a dump only through pipeline.kl's hooks (`DUMP_RAW`, `SH5_A`, `SH5_B`,
+`SH5_SECTION`, `CHECK_DUMP`), which dumpcmd.kl sets and which are None in `klc`. `check
+--diag-keys` and `--record` stay in `klc` (sh6.py `onoff`; `--diag-keys` prints with textfmt.kl).
 
 ## 2. The pipeline, from source to executable
 
@@ -108,7 +119,8 @@ source text
   v  executable / library / .ll
 ```
 
-Hooks A to D are the points where the hidden `--dump-at` form can stop and print the program. They are not extension points: there is nothing to register.
+Hooks A to D are the points where the hidden `--dump-at` form (klc-tools', through pipeline.kl's
+`DUMP_RAW`) can stop and print the program. They are not extension points: there is nothing to register.
 
 ### 2.1 Front end
 
@@ -353,7 +365,8 @@ checker would otherwise end a session that should survive it.
   builds klk (stage 2), and stage 2's IR must equal the IR of the klc that built stage 1 (`--klc`,
   default build/klc) at both targets (`--quick` stops
   there; without it stage 3 must equal stage 2 and the executables must be equal). `--dumps` also
-  compares the program at hooks B, C and D. A peak-memory ratchet (peak-ceiling.txt) fails the
+  compares the program at hooks B, C and D (the dumps are klc-tools', so klk1's come from
+  klk/tools.kl built by klc beside it: P4). A peak-memory ratchet (peak-ceiling.txt) fails the
   gate if the self build needs more than the recorded ceiling.
 - build-tools.sh builds a matching `klc` and `klc-tools` pair with a `BUILD-INFO` (the sources'
   digest), because `klc` runs `klc-tools` from its own directory.
@@ -396,9 +409,9 @@ iterate in insertion order, so their order is such a function: invariant 12).
    load and branch. A few one-line checks are inline under `diag.SELF_CHECK` (invariant 14).
    `KLK_SELFCHECK_TRACE` reports which checks ran, so a check that never meets its case shows.
 3. `klc test klk/main.kl` and `klc test klk/tools.kl` run the unit tests written in the klk modules
-   themselves (`test fn`s in hirio, hir, types, wide, paths, pipeline, diag, ovf, device,
-   dump, symtab, lower, machine, ownstage, regcheck, debugesc, and, in klc-tools only, klfmt, json,
-   docfs, dochtml, doctest, unicode).
+   themselves (`test fn`s in hir, types, wide, paths, pipeline, diag, ovf, device,
+   textfmt, symtab, lower, machine, ownstage, regcheck, debugesc, and, in klc-tools only, hirio,
+   klfmt, json, docfs, dochtml, doctest, unicode).
 4. The fixed point and `--dumps` (section 7).
 5. The Rust klc's answers on generated and outside inputs, stored: lspgold.py (the language
    server's sessions) and frozen.py (the probe corpus; mutants of programs, of the formatter's and
@@ -541,11 +554,15 @@ violation looks like. The references name klk modules; the plans' wording is in 
     an address, the clock or the environment that feeds output is a bug even when every test
     passes today. (Under `-g`, debuginfo records the compilation directory.)
 
-13. **The compiler never loads a tool module, and klc-tools' command set equals `is_tool`.**
-    Established: main.kl `use` list (no klfmt, doc*, lsp*, lint*, selfcheck) and `is_tool`. Relied on:
-    the memory ceiling (peak-ceiling.txt) and the board's capacity; a command added to tools.kl
-    without `is_tool` is unreachable from `klc`, and one added to `is_tool` without tools.kl exits
-    with the tools' usage.
+13. **The compiler never loads a tool module or a dump's printer, and klc-tools' command set
+    equals `is_tool`.** Established: main.kl's `use` list and pipeline.kl's (no klfmt, doc*, lsp*,
+    lint*, selfcheck, nor dumpcmd, dump, dumphir, dumpide, hirio: the printers are reached only
+    through pipeline.kl's dump hooks, None in `klc`, P4) and `is_tool`, whose dumps are pipeline.kl
+    `is_dump`, the rule tools.kl's dispatch (dumpcmd.kl `run`) uses too. Relied on: the memory
+    ceiling (peak-ceiling.txt) and the board's capacity; a command added to tools.kl without
+    `is_tool` is unreachable from `klc`, and one added to `is_tool` without tools.kl exits with the
+    tools' usage. A dump `klc` kept would have no printer: pipeline.kl `no_printer`, an internal
+    error (exit 70).
 
 14. **Debug checks are hooks that are None in `klc`.** Established: selfcheck.kl `install`
     (klc-tools only, from tools.kl) sets `hir.SC_AT`, `mono.SC_MONO`, `graph.SC_GRAPH`,
@@ -600,7 +617,7 @@ violation looks like. The references name klk modules; the plans' wording is in 
 20. **Character tables match the toolchain whose text they reproduce.** Established: debugesc.kl
     (generated by klk/tools/esc_ranges.rs) and unicode.kl (generated, header included, by
     klk/tools/unicode_tables.rs), both from the char tables of the rustc that built the Rust
-    compiler (the generators need only rustc). Relied on: debugesc by dump.kl's `{:?}`-style escaping (match-witness diagnostics,
+    compiler (the generators need only rustc). Relied on: debugesc by textfmt.kl's `{:?}`-style escaping (match-witness diagnostics,
     the dumps); unicode by the language server (lsp_*.kl, super.kl: trimming, white space,
     lower-casing). klfmt.kl does not use it. Regenerate both when the toolchain changes, and check
     unicode.kl with klk/tools/unicode_check.sh.

@@ -15,12 +15,12 @@
 //!
 //! Callers: pipeline.kl (`link`, `host`, `LIB_BAREMETAL`), testrun.kl. Relies on: lower.kl
 //! (`Ir`, whose `double` and `atomics` flags say which runtime pieces are
-//! needed), process.kl and fs.kl, paths.kl, dump.kl.
+//! needed), process.kl and fs.kl, paths.kl, textfmt.kl.
 use os;
 use process;
 use paths;
 use lower;
-use dump;
+use textfmt;
 use fs;
 
 /// klc's `BuildOptions` (the fields `klk build` takes).
@@ -222,7 +222,7 @@ fn io_text(e: os.Error) -> String {
 
 /// A path as klc's `display()` shows it: a byte that isn't UTF-8 is U+FFFD (the KF10 review).
 fn shown(p: str) -> String {
-    let (s, _) = dump.lossy(p);
+    let (s, _) = textfmt.lossy(p);
     s
 }
 

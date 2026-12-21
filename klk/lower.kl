@@ -27,7 +27,7 @@
 //!
 //! Callers: pipeline.kl (`lower_ir`, `plain`), mono.kl (`func_symbol`). Relies on: hir.kl `Program`, types.kl,
 //! cabi.kl (`in_list`, `f64_libm`; the classifier itself is here, `c_sig`), machine.kl, dynobj.kl, wide.kl (128-bit ints),
-//! debuginfo.kl, spill.kl, names.kl, dump.kl.
+//! debuginfo.kl, spill.kl, names.kl, textfmt.kl.
 //!
 //! Invariants: every drop plan, instance and region the lowering reads was
 //! written earlier (ownstage.kl `run_checked` applied the plans, mono.kl
@@ -51,7 +51,7 @@ use cabi;
 use machine;
 use dynobj;
 use spill;
-use dump;
+use textfmt;
 use debuginfo;
 
 // ---- constants ------------------------------------------------------------------
@@ -11817,6 +11817,6 @@ fn gen_load_direct(g: *Gen, parts: []const CPart, tmp: str) -> String {
 /// klc's `can't write PATH: ERROR` for the IR's file (driver.rs: the path as `display()` shows it,
 /// a byte that isn't UTF-8 as U+FFFD, and Rust's `io::Error` text; the KF10 review).
 fn write_err(path: str, e: os.Error) -> String {
-    let (shown, _) = dump.lossy(path);
+    let (shown, _) = textfmt.lossy(path);
     format("can't write ", shown, ": ", e.message(), " (os error ", e.code(), ")")
 }

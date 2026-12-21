@@ -29,7 +29,7 @@ use os;
 use fs;
 use cmp;
 use paths;
-use dump;
+use textfmt;
 use unicode;
 use diag;
 use diag.{Span, Diags, Diag};
@@ -1601,7 +1601,7 @@ fn edited(a: *const Analysis, edits: []const Edit) -> Result<Option<Edited>, Str
             }
         }
         if !found {
-            let (shown, _) = dump.lossy(p[..]);
+            let (shown, _) = textfmt.lossy(p[..]);
             open.push(OpenRef { path: p.clone(), uri: lsp_base.path_to_uri(shown[..]), text: texts[k].clone() });
         }
     }
@@ -2065,7 +2065,7 @@ fn loads(a: *const Analysis, decl: str) -> bool {
 /// or doesn't parse while not loading it.
 fn programs_using(sv: *Server, decl: str) -> Result<[dyn]Analysis, String> {
     let stem = format(paths.file_stem(decl).unwrap_or(""));
-    let (stem_shown, _) = dump.lossy(stem[..]);
+    let (stem_shown, _) = textfmt.lossy(stem[..]);
     let open = sv.open_docs();
     var ps: [dyn]String = [];
     let dir = format(paths.parent(decl).unwrap_or(""));
@@ -2085,7 +2085,7 @@ fn programs_using(sv: *Server, decl: str) -> Result<[dyn]Analysis, String> {
         }
     }
     if ps.len > MAX_SCAN {
-        let (d, _) = dump.lossy(dir[..]);
+        let (d, _) = textfmt.lossy(dir[..]);
         return Err(format(d, " has more than ", MAX_SCAN, " .kl files: klc doesn't analyse them all to find what uses ", stem_shown, ".kl, so it won't rename its items (rename them by hand)"));
     }
     ps.sort_by(|x: *const String, y: *const String| path_cmp(x[..], y[..]));
@@ -2108,7 +2108,7 @@ fn programs_using(sv: *Server, decl: str) -> Result<[dyn]Analysis, String> {
         if lsp_base.same_file(p[..], decl) {
             continue;
         }
-        let (name, _) = dump.lossy(lsp_base.last_part(p[..]));
+        let (name, _) = textfmt.lossy(lsp_base.last_part(p[..]));
         var uri: String = [];
         var text: String = [];
         var is_open = false;
@@ -2125,12 +2125,12 @@ fn programs_using(sv: *Server, decl: str) -> Result<[dyn]Analysis, String> {
                 Some(c) => c,
                 None => p.clone(),
             };
-            let (cs, _) = dump.lossy(c[..]);
+            let (cs, _) = textfmt.lossy(c[..]);
             uri = lsp_base.path_to_uri(cs[..]);
             match os.read_file(p[..]) {
                 Ok(bytes) => {
                     if paths.valid_up_to(bytes[..]) != bytes.len {
-                        let (l, _) = dump.lossy(bytes[..]);
+                        let (l, _) = textfmt.lossy(bytes[..]);
                         if has_word(l[..], stem[..]) {
                             return Err(format(name, " mentions `", stem_shown, "` but isn't UTF-8 text, so klc can't tell whether it uses ", stem_shown, ".kl: rename by hand"));
                         }
@@ -2386,7 +2386,7 @@ fn edits_json(sv: *Server, all0: [dyn]Edit) -> Result<Json, String> {
             }
         }
         if !is_open {
-            let (shown, _) = dump.lossy(e.path[..]);
+            let (shown, _) = textfmt.lossy(e.path[..]);
             uri = lsp_base.path_to_uri(shown[..]);
             match os.read_file(e.path[..]) {
                 Ok(b) => {

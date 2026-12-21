@@ -15,7 +15,7 @@
 //! trait step, run in a fixed order), types.kl,
 //! ast, merge, symtab, regions, cabi, hir.
 //! Used by: pipeline.kl (`check_file`), check.kl (`check` takes a `Collected`),
-//! doc.kl, genboard.kl, dumphir.kl and main.kl (names dumps).
+//! doc.kl, genboard.kl, dumphir.kl and dumpcmd.kl (names dumps).
 //! Ported from names.rs's `collect`.
 //!
 //! Invariants:

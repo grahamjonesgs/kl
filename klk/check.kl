@@ -19,8 +19,8 @@
 //!
 //! Relies on: names.kl, collect.kl, traits.kl, types.kl, hir.kl, cover.kl,
 //! constfold.kl, expand.kl, dynobj.kl, wide, ovf, cabi, regcheck, uses, device, attrs, jlib,
-//! process, ide, dump.
-//! Used by: pipeline.kl (`front_rec`), main.kl, doc.kl, genboard.kl, lsp_*,
+//! process, ide, textfmt.
+//! Used by: pipeline.kl (`front_rec`), dumpcmd.kl, doc.kl, genboard.kl, lsp_*,
 //! dumphir.kl, and later stages that call its helpers (mono, instcheck, graph,
 //! loans, ownstage, viewparams, callonly, contexts).
 //! Ported from the Rust klc's check.rs and check/*.rs.
@@ -53,7 +53,7 @@ use ovf;
 use attrs;
 use uses;
 use cover;
-use dump;
+use textfmt;
 use traits;
 use dynobj;
 use jlib;
@@ -16107,7 +16107,7 @@ fn condition_text(src: str) -> String {
     while b > a && (out[b - 1] == ' ' || out[b - 1] == '\t' || out[b - 1] == '\n' || out[b - 1] == '\r') {
         b -= 1;
     }
-    let (t, _) = dump.lossy(out[a..b] as str);
+    let (t, _) = textfmt.lossy(out[a..b] as str);
     t
 }
 
@@ -17798,9 +17798,9 @@ impl Ck {
             return format(a, "..=", b);
         }
         if c.k == cover.C_STR {
-            let (txt, _) = dump.lossy(self.cov.str_text(c.s));
+            let (txt, _) = textfmt.lossy(self.cov.str_text(c.s));
             var out: String = [];
-            dump.dstr(&out, txt[..]);
+            textfmt.dstr(&out, txt[..]);
             return out;
         }
         let ts = self.cov.ctor_tys(&self.g.tys, t, c);

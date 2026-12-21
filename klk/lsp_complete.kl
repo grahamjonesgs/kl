@@ -14,7 +14,7 @@
 //! lsp_complete_traits.kl (tokens, probes, item building), docb.kl (built-ins), dynobj.kl, names,
 //! check and ide for what the index recorded.
 use diag;
-use dump;
+use textfmt;
 use lexer;
 use lexer.{Tok};
 use ide;
@@ -1353,7 +1353,7 @@ fn module_names(a: *const Analysis) -> [dyn]Json {
             for e in es.iter() {
                 // (A name that isn't UTF-8 is read lossily, U+FFFD for each bad sequence, as klc's
                 // `to_string_lossy` on the stem and the file name: the answer stays valid JSON.)
-                let (nm, _) = dump.lossy(e.name[..]);
+                let (nm, _) = textfmt.lossy(e.name[..]);
                 let p = if dir[dir.len - 1] == '/' { format(dir, nm[..]) } else { format(dir, "/", nm[..]) };
                 near(p[..], dir[..], me[..], &found);
             }

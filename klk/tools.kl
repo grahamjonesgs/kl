@@ -2,11 +2,13 @@
 //! (main.kl) never loads a tool's module. Stage: tools (it shares klk's front end).
 //!
 //! klk's main.kl `run_tools` starts it beside klk's executable for `fmt`, `doc`, `lsp`,
-//! `gen-board`, `lint`, `test --doc` and any command given `--self-check`; `tools_main` dispatches:
+//! `gen-board`, `lint`, `test --doc`, the hidden dumps (pipeline.kl `is_dump`) and any command
+//! given `--self-check`; `tools_main` dispatches:
 //! `klfmt.run` (klfmt.kl), `docmain.run` (docmain.kl), `lsp.run` for the hidden `lsp --replay`
 //! and `lsp --worker` and `super.run` (the supervisor, super.kl) for plain `lsp`,
 //! `doctest.test_doc_main` (doctest.kl), `genboard.run` (genboard.kl), `lint.run` (lint.kl, `klc
-//! lint`, SELF_HOSTING_PLAN §86), and `selfcheck.compiler`
+//! lint`, SELF_HOSTING_PLAN §86), `dumpcmd.run` (dumpcmd.kl: `dump-ast`, `dump-hir`, `dump-ide`,
+//! `check --fixes`, `build --dump-at`; P4, §100), and `selfcheck.compiler`
 //! for any other command (selfcheck.kl: the compiler's own command run with the debug checks
 //! installed). The module unicode.kl (Rust's char tables, for the tools' Unicode sites) is
 //! tested by `klc test klk/tools.kl`.
@@ -24,7 +26,7 @@
 use os;
 use c;
 use child;
-use dump;
+use textfmt;
 use klfmt;
 use unicode;
 use docmain;
@@ -37,6 +39,7 @@ use super;
 use selfcheck;
 use modules;
 use lint;
+use dumpcmd;
 
 let USAGE: str = "usage: klc-tools fmt ARGS | klc-tools doc ARGS | klc-tools test --doc ARGS | klc-tools gen-board ARGS | klc-tools lsp\n";
 
@@ -101,7 +104,7 @@ fn tools_main() {
     // (klc's main refuses an unknown host before any command.)
     if let Some(h) = os.getenv("KLC_HOST") {
         if h != "x86_64-linux" && h != "klausscpu-linux" {
-            let (shown, _) = dump.lossy(h);
+            let (shown, _) = textfmt.lossy(h);
             os.eprint("klc: KLC_HOST is `", shown, "`; it can be x86_64-linux or klausscpu-linux\n", doctest.USAGE, "\n");
             os.exit(2);
         }
@@ -132,6 +135,10 @@ fn tools_main() {
     }
     if a[1] == "lint" {
         os.exit(lint.run(rest[..]));
+    }
+    // (The hidden dumps, klc-tools' since P4: dumpcmd.kl; SELF_HOSTING_PLAN §100.)
+    if dumpcmd.run(a[..], STACK0) {
+        return;
     }
     if selfcheck.compiler(a[..], STACK0) {
         return;
@@ -165,7 +172,7 @@ fn same_version() {
     let Some(v) = os.getenv("KLC_TOOLS_VERSION") else { return };
     let mine = modules.version();
     let same = v == mine[..];
-    let (shown, _) = dump.lossy(v);
+    let (shown, _) = textfmt.lossy(v);
     let name = c.string("KLC_TOOLS_VERSION");
     let _ = unsafe { unsetenv(c.ptr(name)) };
     free(name);

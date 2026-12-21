@@ -12,10 +12,10 @@
 //! `kind_name` and others write Rust-`Debug`-shaped text and are shared with
 //! hirio.kl and dumpide.kl.
 //!
-//! Callers: main.kl (`dump-hir`), collect.kl, check.kl, hirio.kl,
+//! Callers: dumpcmd.kl (`dump-hir`; klc-tools only since P4, SELF_HOSTING_PLAN §100), hirio.kl,
 //! dumpide.kl. Relies
 //! on: collect.kl (`Collected`), check.kl (`Ck`), names.kl, types.kl, hir.kl,
-//! device.kl, dump.kl.
+//! device.kl, dump.kl, textfmt.kl.
 
 use collections;
 use diag.{Span};
@@ -32,6 +32,7 @@ use collect.{Collected};
 use check;
 use ast;
 use dump;
+use textfmt;
 
 pub fn sp(o: *String, s: Span) {
     append(o, s.lo, "-", s.hi);
@@ -270,7 +271,7 @@ fn strs(o: *String, xs: []const String) {
         if i > 0 {
             append(o, ", ");
         }
-        dump.dstr(o, xs[i][..]);
+        textfmt.dstr(o, xs[i][..]);
     }
     append(o, "]");
 }
@@ -438,7 +439,7 @@ fn type_debug(t: *const Tys, o: *String, x: i64) {
 
 pub fn device_debug(o: *String, d: *const DeviceDef) {
     append(o, "DeviceDef { name: ");
-    dump.dstr(o, d.name[..]);
+    textfmt.dstr(o, d.name[..]);
     append(o, ", regs: ");
     i64s(o, d.regs[..]);
     append(o, ", irqs: [");
@@ -448,9 +449,9 @@ pub fn device_debug(o: *String, d: *const DeviceDef) {
         }
         let q = &d.irqs[i];
         append(o, "IrqDef { name: ");
-        dump.dstr(o, q.name[..]);
+        textfmt.dstr(o, q.name[..]);
         append(o, ", full_name: ");
-        dump.dstr(o, q.full_name[..]);
+        textfmt.dstr(o, q.full_name[..]);
         append(o, ", source: ", q.source, ", ack: ");
         if q.has_ack {
             append(o, "Some((", q.ack_reg, ", ", q.ack_value, "))");
@@ -466,9 +467,9 @@ pub fn device_debug(o: *String, d: *const DeviceDef) {
 
 pub fn reg_debug(t: *const Tys, o: *String, r: *const RegDef) {
     append(o, "RegDef { full_name: ");
-    dump.dstr(o, r.full_name[..]);
+    textfmt.dstr(o, r.full_name[..]);
     append(o, ", name: ");
-    dump.dstr(o, r.name[..]);
+    textfmt.dstr(o, r.name[..]);
     append(o, ", addr: ", r.addr, ", readable: ", r.readable, ", writable: ", r.writable, ", read: ");
     side_debug(o, r.read);
     append(o, ", write: ");
@@ -480,7 +481,7 @@ pub fn reg_debug(t: *const Tys, o: *String, r: *const RegDef) {
         }
         let f = &r.fields[i];
         append(o, "FieldDef { name: ");
-        dump.dstr(o, f.name[..]);
+        textfmt.dstr(o, f.name[..]);
         append(o, ", lo: ", f.lo, ", width: ", f.width, ", ty: ");
         type_debug(t, o, f.ty);
         append(o, " }");
@@ -507,7 +508,7 @@ pub fn sigs(o: *String, c: *Collected, layouts: bool) {
     for id in 0..t.structs.len {
         let name = t.structs[id].name.clone();
         append(o, "struct ", cn.struct_name(t, id), " name ");
-        dump.dstr(o, name[..]);
+        textfmt.dstr(o, name[..]);
         append(o, " fields [");
         for i in 0..t.structs[id].fields.len {
             if i > 0 {
@@ -573,7 +574,7 @@ pub fn sigs(o: *String, c: *Collected, layouts: bool) {
     for id in 0..t.enums.len {
         let name = t.enums[id].name.clone();
         append(o, "enum ", cn.enum_name(t, id), " name ");
-        dump.dstr(o, name[..]);
+        textfmt.dstr(o, name[..]);
         append(o, " tag ", int_debug(t.enums[id].tag), " variants [");
         for i in 0..t.enums[id].variants.len {
             if i > 0 {
@@ -628,7 +629,7 @@ pub fn sigs(o: *String, c: *Collected, layouts: bool) {
     for k in 0..g.funcs.len {
         let f = &g.funcs[k];
         append(o, "fnsig ", k, " ");
-        dump.dstr(o, f.key[..]);
+        textfmt.dstr(o, f.key[..]);
         append(o, " params (", cn.tys(t, f.params[..]), ") names ");
         strs(o, f.param_names[..]);
         append(o, " ret ", cn.ty(t, f.ret), " span ");
@@ -687,7 +688,7 @@ pub fn sigs(o: *String, c: *Collected, layouts: bool) {
         append(o, "\n");
         if let Some(ri) = f.regions {
             append(o, "fnregions ", k, " ");
-            dump.dstr(o, f.key[..]);
+            textfmt.dstr(o, f.key[..]);
             append(o, " ");
             regions_text(o, &c.regions[ri]);
             append(o, "\n");
@@ -699,7 +700,7 @@ pub fn sigs(o: *String, c: *Collected, layouts: bool) {
         let ow = if owner_is_enum(key.a) { cn.enum_name(t, owner_id(key.a)) } else { cn.struct_name(t, owner_id(key.a)) };
         var l: String = [];
         append(&l, "method ", ow, " ");
-        dump.dstr(&l, g.sy.text(key.b));
+        textfmt.dstr(&l, g.sy.text(key.b));
         append(&l, " ", cn.fname(fi));
         ms.push(l);
     }
@@ -707,7 +708,7 @@ pub fn sigs(o: *String, c: *Collected, layouts: bool) {
     for k in 0..g.globals.len {
         let gl = &g.globals[k];
         append(o, "globalsig ", k, " ");
-        dump.dstr(o, gl.name[..]);
+        textfmt.dstr(o, gl.name[..]);
         append(o, " ");
         match gl.ty {
             Some(x) => append(o, cn.ty(t, x)),
@@ -719,7 +720,7 @@ pub fn sigs(o: *String, c: *Collected, layouts: bool) {
         match gl.attrs.section {
             Some(s) => {
                 append(o, "Some(");
-                dump.dstr(o, s[..]);
+                textfmt.dstr(o, s[..]);
                 append(o, ")");
             }
             None => append(o, "None"),
@@ -745,7 +746,7 @@ pub fn sigs(o: *String, c: *Collected, layouts: bool) {
     for k in g.struct_ids.keys() {
         var l: String = [];
         append(&l, "struct-id ");
-        dump.dstr(&l, g.sy.text(k));
+        textfmt.dstr(&l, g.sy.text(k));
         append(&l, " ", *g.struct_ids.get(&k).unwrap());
         tables.push(l);
     }
@@ -754,7 +755,7 @@ pub fn sigs(o: *String, c: *Collected, layouts: bool) {
     for k in g.enum_ids.keys() {
         var l: String = [];
         append(&l, "enum-id ");
-        dump.dstr(&l, g.sy.text(k));
+        textfmt.dstr(&l, g.sy.text(k));
         append(&l, " ", *g.enum_ids.get(&k).unwrap());
         tables.push(l);
     }
@@ -763,7 +764,7 @@ pub fn sigs(o: *String, c: *Collected, layouts: bool) {
     for k in g.device_ids.keys() {
         var l: String = [];
         append(&l, "device-id ");
-        dump.dstr(&l, g.sy.text(k));
+        textfmt.dstr(&l, g.sy.text(k));
         append(&l, " ", *g.device_ids.get(&k).unwrap());
         tables.push(l);
     }
@@ -772,7 +773,7 @@ pub fn sigs(o: *String, c: *Collected, layouts: bool) {
     for k in g.func_ids.keys() {
         var l: String = [];
         append(&l, "func-id ");
-        dump.dstr(&l, g.sy.text(k));
+        textfmt.dstr(&l, g.sy.text(k));
         append(&l, " ", *g.func_ids.get(&k).unwrap());
         tables.push(l);
     }
@@ -781,7 +782,7 @@ pub fn sigs(o: *String, c: *Collected, layouts: bool) {
     for k in g.global_ids.keys() {
         var l: String = [];
         append(&l, "global-id ");
-        dump.dstr(&l, g.sy.text(k));
+        textfmt.dstr(&l, g.sy.text(k));
         append(&l, " ", *g.global_ids.get(&k).unwrap());
         tables.push(l);
     }
@@ -790,7 +791,7 @@ pub fn sigs(o: *String, c: *Collected, layouts: bool) {
     for k in g.trait_ids.keys() {
         var l: String = [];
         append(&l, "trait-id ");
-        dump.dstr(&l, g.sy.text(k));
+        textfmt.dstr(&l, g.sy.text(k));
         append(&l, " ", *g.trait_ids.get(&k).unwrap());
         tables.push(l);
     }
@@ -835,7 +836,7 @@ pub fn sigs(o: *String, c: *Collected, layouts: bool) {
                 append(&l, ", ");
             }
             append(&l, "(");
-            dump.dstr(&l, cn.trait_name(t, rs[i].tr)[..]);
+            textfmt.dstr(&l, cn.trait_name(t, rs[i].tr)[..]);
             append(&l, ", ");
             dump.bound(&l, dc, rs[i].b);
             append(&l, ")");
@@ -848,7 +849,7 @@ pub fn sigs(o: *String, c: *Collected, layouts: bool) {
     match g.main {
         Some(m) => {
             append(o, "Some(");
-            dump.dstr(o, cn.fname(m)[..]);
+            textfmt.dstr(o, cn.fname(m)[..]);
             append(o, ")");
         }
         None => append(o, "None"),
@@ -864,7 +865,7 @@ pub fn sigs(o: *String, c: *Collected, layouts: bool) {
         if i > 0 {
             append(o, ", ");
         }
-        dump.dstr(o, g.sy.text(g.broken[i]));
+        textfmt.dstr(o, g.sy.text(g.broken[i]));
     }
     append(o, "]\nlayouts_ready ", g.layouts_ready, " headers_ready ", g.headers_ready, " early_consts ");
     i64s(o, g.early_consts[..]);
@@ -885,7 +886,7 @@ pub fn sigs(o: *String, c: *Collected, layouts: bool) {
         var l: String = [];
         append(&l, if pm.b == 0 { "Some(Option)" } else { "Some(Result)" }, " (", cn.tys_list(t, pm.args), ") @");
         sp(&l, pm.span);
-        dump.dstr(o, l[..]);
+        textfmt.dstr(o, l[..]);
     }
     append(o, "] dyn_pending []\nwhere_spans [");
     for i in 0..g.where_spans.len {
@@ -905,7 +906,7 @@ pub fn sigs(o: *String, c: *Collected, layouts: bool) {
         let ps = &g.proj_stops[i];
         var l: String = [];
         append(&l, cn.param(t, ps.root), " ", cn.param(t, ps.last), " ", ps.limit);
-        dump.dstr(o, l[..]);
+        textfmt.dstr(o, l[..]);
     }
     append(o, "]\nasserted [");
     for i in 0..g.asserted.len {
@@ -918,7 +919,7 @@ pub fn sigs(o: *String, c: *Collected, layouts: bool) {
         append(&l, " ", cn.trait_name(t, a.tr), " @");
         sp(&l, a.span);
         append(&l, " ", cn.ty(t, a.ty));
-        dump.dstr(o, l[..]);
+        textfmt.dstr(o, l[..]);
     }
     append(o, "] missing [");
     for i in 0..g.missing.len {
@@ -940,9 +941,9 @@ pub fn sigs(o: *String, c: *Collected, layouts: bool) {
         append(&l, cn.param(t, e.from), " -> ", cn.param(t, e.to), " growing ", e.growing, " @");
         sp(&l, e.span);
         append(&l, " ");
-        dump.dstr(&l, e.what[..]);
+        textfmt.dstr(&l, e.what[..]);
         append(&l, " ", cn.ty(t, e.arg), " undecided ", e.undecided, " auto ", e.auto);
-        dump.dstr(o, l[..]);
+        textfmt.dstr(o, l[..]);
     }
     append(o, "]\n");
     var mss: [dyn]String = [];
@@ -983,7 +984,7 @@ pub fn sigs(o: *String, c: *Collected, layouts: bool) {
     // tell a library's diagnostics.)
     for m in g.mods.list.iter() {
         append(o, "module ");
-        dump.dstr(o, m.name[..]);
+        textfmt.dstr(o, m.name[..]);
         append(o, " ", m.base, if m.builtin { " lib" } else { " own" }, "\n");
     }
 }
@@ -1093,7 +1094,7 @@ fn traits_text(o: *String, cn: *const Canon, t: *const Tys) {
     for k in 0..tr.defs.len {
         let d = &tr.defs[k];
         append(o, "trait ", k, " ");
-        dump.dstr(o, d.name[..]);
+        textfmt.dstr(o, d.name[..]);
         append(o, " public ", d.public, " @");
         sp(o, d.span);
         append(o, " module ", d.module, " supers [");
@@ -1127,19 +1128,19 @@ fn traits_text(o: *String, cn: *const Canon, t: *const Tys) {
         append(o, "] super_insts [", insts_text(cn, t, d.super_insts[..]), "]\n");
         for m in d.methods.iter() {
             append(o, "  method ");
-            dump.dstr(o, m.name[..]);
+            textfmt.dstr(o, m.name[..]);
             append(o, " ", cn.fname(m.func), " provided ", m.provided, " recv ", m.recv, " ", dispatch_debug(m.dispatch), "\n");
         }
         for a in d.assoc.iter() {
             append(o, "  assoc ");
-            dump.dstr(o, a.name[..]);
+            textfmt.dstr(o, a.name[..]);
             append(o, " @");
             sp(o, a.span);
             append(o, " [", insts_text(cn, t, a.bounds[..]), "]\n");
         }
         for a in d.consts.iter() {
             append(o, "  const ");
-            dump.dstr(o, a.name[..]);
+            textfmt.dstr(o, a.name[..]);
             append(o, " @");
             sp(o, a.span);
             append(o, " ", cn.ty(t, a.ty), " ");
@@ -1214,7 +1215,7 @@ fn traits_text(o: *String, cn: *const Canon, t: *const Tys) {
     for k in 0..tr.values.len {
         let v = &tr.values[k];
         append(o, "value ", k, " ");
-        dump.dstr(o, v.name[..]);
+        textfmt.dstr(o, v.name[..]);
         append(o, " ", cn.ty(t, v.ty), " params [");
         for i in 0..v.params.len {
             if i > 0 {
@@ -1494,8 +1495,8 @@ fn pr_payload(o: *String, c: PrCtx, k: hir.ExprKind) {
         hir.ExprKind.Str(s) => {
             append(o, " ");
             let b = c.h.strs[s][..];
-            let (text, valid) = dump.lossy(b);
-            dump.dstr(o, text[..]);
+            let (text, valid) = textfmt.lossy(b);
+            textfmt.dstr(o, text[..]);
             if !valid {
                 append(o, " bytes");
                 u8s_debug(o, b);
@@ -1857,7 +1858,7 @@ fn u8s_debug(o: *String, b: str) {
 /// `Pr::func`: the header, the regions, the locals, the body by statement.
 fn pr_func(o: *String, c: PrCtx, regions: []const FnRegions, id: i64, f: *const hir.Func) {
     append(o, "fn ", id, " ");
-    dump.dstr(o, f.name[..]);
+    textfmt.dstr(o, f.name[..]);
     append(o, " params ");
     i64s(o, f.params[..]);
     append(o, " ret ", c.cn.ty(c.t, f.ret), " span ");
@@ -1887,7 +1888,7 @@ fn pr_func(o: *String, c: PrCtx, regions: []const FnRegions, id: i64, f: *const 
     for k in 0..f.locals.len {
         let l = &f.locals[k];
         append(o, "  local L", k, " ");
-        dump.dstr(o, l.name[..]);
+        textfmt.dstr(o, l.name[..]);
         append(o, " ", c.cn.ty(c.t, l.ty), " @");
         sp(o, l.span);
         append(o, " ", l.param, "\n");
@@ -1955,9 +1956,9 @@ pub fn hook_a(o: *String, ck: *check.Ck, digest: bool) {
                 let builtin = m >= 0 && m < g.mods.list.len && g.mods.list[m].builtin && f.span.lo != 0;
                 if digest && builtin {
                     append(o, "fn ", d.id, " ");
-                    dump.dstr(o, f.name[..]);
+                    textfmt.dstr(o, f.name[..]);
                     append(o, " digest ");
-                    dump.hex16(o, dump.fnv(t[..]));
+                    textfmt.hex16(o, textfmt.fnv(t[..]));
                     append(o, "\n");
                 } else {
                     append(o, t);
@@ -1971,14 +1972,14 @@ pub fn hook_a(o: *String, ck: *check.Ck, digest: bool) {
         match ck.globals_out[k] {
             Some(gl) => {
                 append(o, "global ", k, " ");
-                dump.dstr(o, gl.name[..]);
+                textfmt.dstr(o, gl.name[..]);
                 append(o, " ", c.cn.ty(c.t, gl.ty), " mutable ", gl.mutable, " shared ", gl.shared, " @");
                 sp(o, gl.span);
                 append(o, " section ");
                 match gl.section {
                     Some(sec) => {
                         append(o, "Some(");
-                        dump.dstr(o, sec[..]);
+                        textfmt.dstr(o, sec[..]);
                         append(o, ")");
                     }
                     None => append(o, "None"),
@@ -2002,7 +2003,7 @@ pub fn hook_a(o: *String, ck: *check.Ck, digest: bool) {
         match h.kind {
             hir.HandlerKind.Interrupt(n) => {
                 append(o, "interrupt ");
-                dump.dstr(o, n[..]);
+                textfmt.dstr(o, n[..]);
             }
             hir.HandlerKind.Every(ms) => append(o, "every ", ms),
         }
@@ -2015,7 +2016,7 @@ pub fn hook_a(o: *String, ck: *check.Ck, digest: bool) {
         append(o, " func ", cn.fname(h.func), " @");
         sp(o, ho.span);
         append(o, " ");
-        dump.dstr(o, ho.what[..]);
+        textfmt.dstr(o, ho.what[..]);
         append(o, "\n");
     }
 }

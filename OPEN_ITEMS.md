@@ -4574,6 +4574,28 @@ Open:
 - The design's "klc's module count 64 to 63" for P7: klk's modules in `klc` are 65 after P5 and
   P7 (constfold in, markdown out, trimtext in); lib's ascii also left (§99.3).
 
+## Phase B3: P4 (2026-12-21; SELF_HOSTING_PLAN §100)
+
+Branch `phB3` from int7 9e655a8f; the post-h2 plan's P4.
+- **P4, done:** `dump-ast`, `dump-hir`, `dump-ide`, `check --fixes` and `build --dump-at` with its
+  `--sh5` section run in klc-tools (dumpcmd.kl), forwarded by `klc` (main.kl `is_tool`, by
+  pipeline.kl `is_dump`, the one rule both programs use), so no caller changed. pipeline.kl prints
+  a dump only through five hooks None in `klc` (`DUMP_RAW`, `SH5_A`, `SH5_B`, `SH5_SECTION`,
+  `CHECK_DUMP`). dump.kl split: textfmt.kl (`lossy`, `dstr`, `fnv`, `hex16`, `escaped`,
+  `diagnostics`) stays in `klc`, the printers don't. klc's klk modules 65 → 62; klc 7,984,984 →
+  7,414,288 bytes; stage 2's peak about 118.6 → 111.5 MB (the input shrank); the peak ceiling 127
+  → 121 MiB. Every dump form on the corpus is byte-identical to the base's (68,706 jobs);
+  unitgold 0 differ. fixedpoint.sh builds klk1's klc-tools with `--dumps` (about 75 s more).
+
+Open:
+- modules.kl keeps its own copy of `fnv` (it predates textfmt.kl: dump.kl used modules.kl, so
+  modules.kl couldn't use dump.kl). textfmt.kl uses only diag and debugesc, so modules.kl could
+  call `textfmt.fnv` now; not done (not P4's, and a change to the loader).
+- main.kl still `use`s nine modules it never names (graph, types, hir, ovf, attrs, cdata, cabi,
+  device, regions; all in `klc` through pipeline.kl anyway): left as they were.
+- `klc --self-check dump-ast` and `dump-hir` now run (with the checks installed) where they ended
+  in `klc-tools: not built yet`; no record or tool uses them.
+
 ## 2. Open: the language
 
 - **klc's borrowing iterators' private field is readable** (found by
