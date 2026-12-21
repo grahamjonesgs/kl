@@ -31,6 +31,10 @@
 //! R2's reference; it publishes as R3 does).
 //! `KLK_LSP_CACHECHECK=1` makes each publish (and each request, lsp.kl) twice, from the kept
 //! analyses and with every analysis set aside (`set_aside`), and reports a difference.
+//! The watchdog (C2, SELF_HOSTING_PLAN §107; super.kl's header): each analysis' `A`/`R` line
+//! carries its text's digest (`text_digest`) and its `a` line its time; a document whose analysis
+//! the supervisor's watchdog stopped is failed at that text (`Server.slow`, `slow_text`) until
+//! an analysis of it starts at another text.
 //!
 //! Invariants:
 //!  - An analysis kept (not dropped by `changed` or `check_disk`) equals what a fresh analysis
@@ -60,6 +64,7 @@ use lsp_log.{Log, Faults};
 use lsp_base;
 use lsp_base.{Analysis, Lines, OpenRef, Shown};
 use paths;
+use textfmt;
 use lsp_symbols;
 use pipeline;
 
@@ -123,11 +128,46 @@ pub struct Server {
     /// `send` keeps what it would write in `captured` instead (the cache check).
     capturing: bool,
     captured: [dyn]String,
+    /// C2 (SELF_HOSTING_PLAN §107): the documents whose analysis the supervisor's watchdog
+    /// stopped, each with the digest of the text it was stopped at (given in every restore). An
+    /// analysis of that document at that text is the failed one at once, saying so (`slow_text`),
+    /// with no new attempt; an analysis at another text drops the entry (as super.kl does when it
+    /// reads the analysis' `A` line), and is made.
+    slow: [dyn]Slow,
+}
+
+/// C2: a document whose analysis the watchdog stopped: its URI, the digest of its text then
+/// (`text_digest`), and the time it was given (s).
+pub struct Slow {
+    uri: String,
+    digest: String,
+    secs: i64,
 }
 
 /// The message of a request klc caught a panic in (lsp.rs).
 pub fn failed_text(method: str) -> String {
     format("klc lsp failed on `", method, "` (an internal error); please report it")
+}
+
+/// C2: the failed analysis' message of a document whose analysis the watchdog stopped after
+/// `secs` seconds (`Server.slow`).
+pub fn slow_text(secs: i64) -> String {
+    format("klc's checker took more than ", secs, " s on this file and was stopped")
+}
+
+/// C2: the answer to a request the watchdog stopped after `secs` seconds (super.kl).
+pub fn stopped_text(method: str, secs: i64) -> String {
+    format("klc lsp stopped `", method, "` after ", secs, " s")
+}
+
+/// C2: the digest that the `A` and `R` lines carry of a document's text and the target it is
+/// analysed for (FNV-1a of each, 32 hex digits): a stopped analysis is tried again at another
+/// text, or for another target.
+pub fn text_digest(text: str, target: str) -> String {
+    var out: String = [];
+    textfmt.hex16(&out, textfmt.fnv(text));
+    textfmt.hex16(&out, textfmt.fnv(target));
+    out
 }
 
 /// C1: the failed analysis' message of a document whose edit was lost (`Server.lost`).
@@ -214,7 +254,7 @@ impl Server {
                 lsp_log.PROBES.specs.push(s.n);
             }
         }
-        Server { log: Log.from_env(), docs: [], target: format("x86_64-linux"), shutdown: false, doc_changes: false, faults: faults, ctl: ctl, replaying: false, restoring: false, poisoned: [], nocache: env_on("KLK_LSP_NOCACHE"), gen: 0, cachecheck: env_on("KLK_LSP_CACHECHECK"), checking: false, lost: [], lost_open: [], capturing: false, captured: [] }
+        Server { log: Log.from_env(), docs: [], target: format("x86_64-linux"), shutdown: false, doc_changes: false, faults: faults, ctl: ctl, replaying: false, restoring: false, poisoned: [], nocache: env_on("KLK_LSP_NOCACHE"), gen: 0, cachecheck: env_on("KLK_LSP_CACHECHECK"), checking: false, lost: [], lost_open: [], capturing: false, captured: [], slow: [] }
     }
 
     /// Tells the supervisor `line` (a worker's control line; nothing alone, or while replaying
@@ -624,10 +664,13 @@ impl Server {
             k = self.find(uri);
             let open = self.open_docs();
             var failed = false;
-            // (The URI JSON-quoted: a client's URI may hold a line end.)
+            // (The URI JSON-quoted: a client's URI may hold a line end. C2: then the text's
+            // digest, for the watchdog's `slow` entries.)
             let quoted = Json.Str(format(uri)).text();
+            let digest = text_digest(self.docs[k].text[..], self.target[..]);
+            var hang = false;
             if self.restoring {
-                self.tell(format("R ", quoted, "\n")[..]);
+                self.tell(format("R ", quoted, " ", digest, "\n")[..]);
                 // (klk's own `restore:N`, for the supervisor's tests: no klc counterpart.)
                 if self.faults.restore() {
                     lsp_log.report(format("KLK_LSP_FAULT: restore ", self.faults.restores)[..]);
@@ -636,7 +679,7 @@ impl Server {
                     }
                 }
             } else if !self.replaying && !self.checking {
-                self.tell(format("A ", quoted, "\n")[..]);
+                self.tell(format("A ", quoted, " ", digest, "\n")[..]);
                 if self.faults.analysis() {
                     lsp_log.report(format("KLK_LSP_FAULT: analysis ", self.faults.analyses)[..]);
                     if self.ctl >= 0 {
@@ -644,10 +687,15 @@ impl Server {
                     }
                     failed = true;
                 }
+                // (klk's own `hang:N`, C2: below, if the checker would run.)
+                hang = self.faults.hangs();
             }
             // C1: a document whose edit was lost: its text is stale, its analysis the failed
             // one with LOST_EDIT (no panic: the checker didn't fail).
             let lost = holds(self.lost[..], uri);
+            // C2: a document whose analysis the watchdog stopped at this text: the failed one,
+            // saying so (no panic, no new attempt); at another text the entry goes.
+            let slow = self.slow_at(uri, digest[..]);
             var poisoned = false;
             for i in 0..self.poisoned.len {
                 if self.poisoned[i][..] == uri {
@@ -658,32 +706,65 @@ impl Server {
             }
             // `crash:`, a checker that crashes on this text: whenever it is analysed (while a
             // worker restores too), unless the supervisor poisoned it.
-            if !failed && !poisoned && !lost && !self.checking && self.faults.crash(self.docs[k].text[..]) {
+            if !failed && !poisoned && !lost && slow.is_none() && !self.checking && self.faults.crash(self.docs[k].text[..]) {
                 lsp_log.report("KLK_LSP_FAULT: crash");
                 if self.ctl >= 0 {
                     lsp_log.die();
                 }
                 failed = true;
             }
-            if failed || poisoned {
+            if (failed || poisoned) && slow.is_none() {
                 failed = true;
                 self.panicked();
             }
-            var a = lsp_base.analyze(uri, self.docs[k].text.clone(), self.target[..], open, context[..], program, failed || lost);
+            let quiet = lost || slow.is_some();
+            if hang && !failed && !quiet && self.ctl >= 0 {
+                lsp_log.report(format("KLK_LSP_FAULT: hang ", self.faults.analyses)[..]);
+                lsp_log.hang();
+            }
+            let t0 = os.now_ms();
+            var a = lsp_base.analyze(uri, self.docs[k].text.clone(), self.target[..], open, context[..], program, failed || quiet);
+            let ms = os.now_ms() - t0;
             // (The bridge's internal error: klc's failed analysis, its panic caught.)
-            if a.failed && !failed && !lost {
+            if a.failed && !failed && !quiet {
                 self.panicked();
             }
             if lost {
                 var ds: [dyn]diag.Diag = [];
                 ds.push(diag.Diag.error(Span.new(0, 0), format(LOST_EDIT)));
                 a.diags = ds;
+            } else if let Some(secs) = slow {
+                var ds: [dyn]diag.Diag = [];
+                ds.push(diag.Diag.error(Span.new(0, 0), slow_text(secs)));
+                a.diags = ds;
             }
+            let good = !a.failed;
             self.docs[k].analysis = Some(a);
             self.docs[k].checked = self.gen;
-            self.tell("a\n");
+            // (C2: a good analysis' time, for the watchdog's adaptive budget.)
+            self.tell(if good { format("a ", ms, "\n") } else { format("a\n") }[..]);
         }
         k
+    }
+
+    /// C2: the time (s) of the watchdog's entry for document `uri` at the text of digest
+    /// `digest`, if it has one; an entry of `uri` at another text is dropped (not while the cache
+    /// check makes its second answer, which reads the same texts).
+    fn slow_at(var self, uri: str, digest: str) -> Option<i64> {
+        var out: Option<i64> = None;
+        var kept: [dyn]Slow = [];
+        for x in self.slow.iter() {
+            if x.uri[..] != uri {
+                kept.push(Slow { uri: x.uri.clone(), digest: x.digest.clone(), secs: x.secs });
+            } else if x.digest[..] == digest {
+                out = Some(x.secs);
+                kept.push(Slow { uri: x.uri.clone(), digest: x.digest.clone(), secs: x.secs });
+            } else if self.checking {
+                kept.push(Slow { uri: x.uri.clone(), digest: x.digest.clone(), secs: x.secs });
+            }
+        }
+        self.slow = kept;
+        out
     }
 
     /// The analysis of document `k` (made by `analysed`), writable (the methods' type table

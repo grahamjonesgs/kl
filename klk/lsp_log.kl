@@ -32,6 +32,12 @@
 //!    notification given again after one death is the next count: `notify:M:N` alone is one death
 //!    (the supervisor gives the message again: klc's transcript), `notify:M:N,notify:M:N+1` two
 //!    (the message is dropped, the lost path).
+//!  - `hang:N` and `hang:METHOD[:N]` (C2, the watchdog, SELF_HOSTING_PLAN §107; klk's own, under
+//!    the supervisor only): the worker stops making progress (it sleeps for ever, as a checker
+//!    that loops would) in its Nth document analysis (counted as `analysis:N` counts, and only
+//!    when the checker would run: not for a poisoned, lost or timed-out document's failed
+//!    analysis), or as the Nth METHOD request or notification starts (counted as `request:` and
+//!    `notify:` count). The supervisor's watchdog (`KLK_LSP_WATCHDOG`) stops it.
 //!  - Probes: `probe:N`, klc's hidden fault in its Nth probe (an analysis a request makes that
 //!    isn't a document's, `lsp_base.probe_analysis`), kills the worker there (alone: the probe is
 //!    the failed analysis, as klc's is). Under the supervisor each probe is told on fd 3 (`Q N`,
@@ -323,6 +329,9 @@ pub let F_PROBE: i64 = 7;
 /// klk's own `notify:METHOD[:N]` (C1): the Nth METHOD notification (counted across workers, in
 /// `requests` with the requests' methods).
 pub let F_NOTIFY: i64 = 8;
+/// klk's own `hang:N` (the Nth analysis: `method` empty) and `hang:METHOD[:N]` (C2): the worker
+/// hangs there (`hang`) until the supervisor's watchdog stops it.
+pub let F_HANG: i64 = 9;
 
 /// The probes (SH6g): the worker's fd 3 (-1 alone), the probes of the request being handled so
 /// far, those the supervisor said fail in it, whether one failed (klc's caught panic: the
@@ -407,12 +416,15 @@ pub struct Faults {
     writing: Option<String>,
     /// An `answered:` fault's request is being handled: its method.
     answering: Option<String>,
+    /// C2: a `hang:METHOD[:N]` names the request or notification whose count `request` or
+    /// `notify` just took: the worker hangs as its handling starts.
+    hanging: bool,
 }
 
 impl Faults {
     /// `KLK_LSP_FAULT`'s specs (lsp_log.rs's parse of `KLC_LSP_FAULT`).
     pub fn from_env() -> Faults {
-        var f = Faults { specs: [], analyses: 0, restores: 0, pubs: 0, requests: [], writing: None, answering: None };
+        var f = Faults { specs: [], analyses: 0, restores: 0, pubs: 0, requests: [], writing: None, answering: None, hanging: false };
         let spec = match os.getenv("KLK_LSP_FAULT") {
             Some(s) => s,
             None => return f,
@@ -452,13 +464,20 @@ impl Faults {
                 }
                 continue;
             }
+            if kind == "hang" {
+                // (C2: `hang:N` an analysis; `hang:METHOD[:N]` below, as `request:`.)
+                if let Some(n) = parse_usize(rest) {
+                    f.specs.push(Spec { kind: F_HANG, method: [], n: n });
+                    continue;
+                }
+            }
             if kind == "crash" {
                 if rest.len > 0 {
                     f.specs.push(Spec { kind: F_CRASH, method: format(rest), n: 0 });
                 }
                 continue;
             }
-            let fk = if kind == "request" { F_REQUEST } else if kind == "write" { F_WRITE } else if kind == "answered" { F_ANSWERED } else if kind == "notify" { F_NOTIFY } else { -1 };
+            let fk = if kind == "request" { F_REQUEST } else if kind == "write" { F_WRITE } else if kind == "answered" { F_ANSWERED } else if kind == "notify" { F_NOTIFY } else if kind == "hang" { F_HANG } else { -1 };
             if fk < 0 {
                 continue;
             }
@@ -487,6 +506,26 @@ impl Faults {
             }
         }
         false
+    }
+
+    /// C2: does `hang:N` name the analysis `analysis` just counted?
+    pub fn hangs(self) -> bool {
+        for s in self.specs.iter() {
+            if s.kind == F_HANG && s.method.len == 0 && s.n == self.analyses {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// C2: does `hang:METHOD[:N]` name METHOD's Nth request or notification (`n`)? (`hanging`)
+    fn hang_at(var self, method: str, n: i64) {
+        self.hanging = false;
+        for s in self.specs.iter() {
+            if s.kind == F_HANG && s.method.len > 0 && s.method[..] == method && s.n == n {
+                self.hanging = true;
+            }
+        }
     }
 
     /// An analysis is made again in a restore: is it the one `restore:N` kills?
@@ -545,6 +584,7 @@ impl Faults {
     pub fn notify(var self, method: str) -> bool {
         let n = self.count_of(method) + 1;
         self.set_count(method, n);
+        self.hang_at(method, n);
         for s in self.specs.iter() {
             if s.kind == F_NOTIFY && s.method[..] == method && s.n == n {
                 return true;
@@ -558,6 +598,7 @@ impl Faults {
     pub fn request(var self, method: str) -> bool {
         let n = self.count_of(method) + 1;
         self.set_count(method, n);
+        self.hang_at(method, n);
         var kind = -1;
         var answered = false;
         for s in self.specs.iter() {
@@ -581,6 +622,14 @@ pub fn report(msg: str) {
     // (Rust's note ends the report here as there; klc writes it once, which the harnesses
     // don't see.)
     os.eprint("\nthread '<unnamed>' panicked at klk/lsp_log.kl:\n", msg, "\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n");
+}
+
+/// C2's `hang:`: the worker makes no more progress, as a checker in an endless loop wouldn't,
+/// until the supervisor's watchdog stops it (SIGKILL).
+pub fn hang() -> ! {
+    loop {
+        os.sleep_ms(60000);
+    }
 }
 
 /// The worker dies at once, as a crash would end it (SIGKILL: nothing more is written).

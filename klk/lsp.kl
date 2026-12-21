@@ -101,6 +101,8 @@ fn handle_message(sv: *Server, m: *const Json, cancel: bool) -> Option<i64> {
             lsp_log.report(format("KLK_LSP_FAULT: notify ", method)[..]);
             lsp_log.die();
         }
+        // klk's own `hang:METHOD` (C2): the worker hangs as the notification starts.
+        hang_here(sv, method[..]);
         sv.notification(method[..], &p);
         if method[..] == "exit" {
             let code = if sv.shutdown { 0 } else { 1 };
@@ -125,6 +127,10 @@ fn handle_message(sv: *Server, m: *const Json, cancel: bool) -> Option<i64> {
         sv.panicked();
         sv.error(id, -32803, lsp_server.failed_text(method[..])[..]);
         return None;
+    }
+    // klk's own `hang:METHOD[:N]` (C2): the worker hangs as the request starts.
+    if !sv.replaying {
+        hang_here(sv, method[..]);
     }
     // Cancelled later in its batch (R1): answered so, nothing analysed. (After the request
     // fault, so that the fault counts are the supervisor's, which counts every request.)
@@ -154,6 +160,19 @@ fn handle_message(sv: *Server, m: *const Json, cancel: bool) -> Option<i64> {
         sv.panicked();
     }
     r
+}
+
+/// C2's `hang:METHOD[:N]`: under the supervisor, the worker hangs here if the spec names the
+/// request or notification whose count `Faults.request` or `notify` just took (alone, nothing).
+fn hang_here(sv: *Server, method: str) {
+    if sv.replaying || !sv.faults.hanging {
+        return;
+    }
+    sv.faults.hanging = false;
+    if sv.ctl >= 0 {
+        lsp_log.report(format("KLK_LSP_FAULT: hang ", method)[..]);
+        lsp_log.hang();
+    }
 }
 
 fn request(sv: *Server, method: str, id: Json, p0: *const Json) -> Option<i64> {
@@ -685,7 +704,8 @@ fn op_of(body: str) -> String {
 /// the counts of the faults so far, each document's dirty flag, and the analyses the dead worker
 /// had, made again (not counted; each told `R URI`, so that a death in one poisons its
 /// document); the poisoned documents' (`poison`, a list: the dead worker's failed analyses and
-/// the one it died in) are the failed ones.
+/// the one it died in) are the failed ones; C1's lost documents; C2's `slow` list (the documents
+/// whose analysis the watchdog stopped, each at a text: lsp_server.kl `Server.slow`).
 fn restore(sv: *Server, c: *const Json) {
     sv.faults.analyses = match c.num_at(["analyses"][..]) {
         Some(x) => x as i64,
@@ -727,6 +747,20 @@ fn restore(sv: *Server, c: *const Json) {
     // C1: the documents whose edit or didOpen the supervisor dropped (every restore gives them).
     sv.lost = strs_at(c, "lost");
     sv.lost_open = strs_at(c, "lost_open");
+    // C2: the documents whose analysis the supervisor's watchdog stopped, each at the text it was
+    // stopped at (the restore gives them all, every time).
+    sv.slow = [];
+    if let Some(j) = c.get("slow") {
+        if let Some(list) = j.arr() {
+            for x in list.iter() {
+                let secs = match x.num_at(["s"][..]) {
+                    Some(v) => v as i64,
+                    None => 0,
+                };
+                sv.slow.push(lsp_server.Slow { uri: format(x.str_at(["u"][..]).unwrap_or("")), digest: format(x.str_at(["h"][..]).unwrap_or("")), secs: secs });
+            }
+        }
+    }
     var dirty: [dyn]String = [];
     if let Some(d) = c.get("d") {
         if let Some(list) = d.arr() {
