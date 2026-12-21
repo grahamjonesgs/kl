@@ -964,12 +964,18 @@ def transcript(ctx, r, extra=(), cli=False):
 
 
 _USAGE = {}
+# (`--help` is the usage, then the section for klc's own build and tests, pipeline.kl
+# `HELP_MORE`, P9, which a usage error doesn't repeat.)
+_HELP_MORE = b"\n\n  For klc's own build and tests:\n"
 
 
 def usage(ctx):
     with _GUIDE_LOCK:
         if ctx.compiler not in _USAGE:
             st, out, _ = kl(ctx, ['--help'], ctx.tmp)
+            m = out.find(_HELP_MORE)
+            if m >= 0:
+                out = out[:m + 1]
             _USAGE[ctx.compiler] = named(ctx, out) if st == 0 and len(out) > 200 else None
         return _USAGE[ctx.compiler]
 

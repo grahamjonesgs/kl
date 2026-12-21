@@ -5,8 +5,8 @@
 //! limit on a chain's height for the stack it got (`stacklimit.height_for`). `klk_main` refuses an
 //! unknown `KLC_HOST`, then dispatches on the first argument:
 //!  - `build`, `test`, `run`, `check` go to pipeline.kl (`build_cmd`, `test_cmd`, `run_prog_cmd`,
-//!    `check_cmd`), which runs the passes; `--help-klk` prints its `KLK_USAGE` (klk's own
-//!    options), and `USAGE` (`klc`'s commands and options) is what `--help` prints;
+//!    `check_cmd`), which runs the passes; `--help` prints `USAGE` (`klc`'s commands and
+//!    options) and then `HELP_MORE` (`check` and the options for klc's own build and tests);
 //!  - `fmt`, `doc`, `lsp`, `gen-board`, `lint`, `test --doc`, the hidden dumps (`dump-ast`,
 //!    `dump-hir`, `dump-ide`, and `build`, `test` or `run` with `--dump-at` or `check` with
 //!    `--fixes`: pipeline.kl `is_dump`; P4, SELF_HOSTING_PLAN §100) and any command with
@@ -195,10 +195,6 @@ fn klk_main(stack0: u64) {
         pipeline.run_prog_cmd(args[..], stack0);
         return;
     }
-    if args.len >= 2 && args[1] == "--help-klk" {
-        print(pipeline.KLK_USAGE);
-        return;
-    }
     if args.len >= 2 && args[1] == "build" {
         pipeline.build_cmd(args[..], stack0);
         return;
@@ -219,7 +215,7 @@ fn klk_main(stack0: u64) {
     }
     if args[1] == "-h" || args[1] == "--help" || args[1] == "help" {
         // (A failed write to standard output: exit 1, nothing said, KF12.)
-        if !spill.put(USAGE) {
+        if !spill.put(USAGE) || !spill.put(pipeline.HELP_MORE) {
             os.exit(1);
         }
         return;
