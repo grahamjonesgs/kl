@@ -17322,3 +17322,121 @@ the name; mono.kl `reached`, `unique_symbols`, `all_zero_warnings`, `scalar`, `n
 `copy_block` (klk has no `walk_block_mut`); machine.kl `trampoline`'s why, from the retired
 lower.rs; small fixes in device, build, debuginfo, dynobj, instreg and regions. Checks then:
 `refactor_check --comments-only` PASS, `klc fmt --check` clean.
+
+## 109. P1c: doc tools and tools-program comments (2026-12-21)
+
+P1, family 3: the comments of the doc tools (docb, docfs, dochtml, docmain, doctest, markdown),
+the formatter (klfmt), the test runner (testrun), klc-tools and its dumps (tools, dumpcmd, dump,
+dumphir, dumpide, hirio, selfcheck) and the shared support (json, jlib, textfmt, debugesc,
+stacklimit, main) rewritten in klk's own terms (branch `p1c`, from int8 1b3e831a), by §106's
+method: each comment that pointed to the retired Rust sources was paired with the Rust doc at
+`seed-1` (p1b's pairing scripts). What still holds is ported in klk's terms, what doesn't is
+corrected, and each statement was checked against the klk code. Comments only. A historical note
+stays where it explains a choice, phrased "the retired Rust klc ...": the dumps' `{:?}` forms and
+sort orders (dump, dumphir, dumpide, hirio, dumpcmd), stacklimit.kl's constants and formula,
+SIGPIPE and the standard descriptors (main, tools), testrun.kl `MAX_SECONDS`, klfmt.kl's KF12 exit
+and line-buffered output, selfcheck.kl's MINOR 2 (the recheck ran over every function).
+
+| file | hunks | lines in | lines out | | file | hunks | lines in | lines out |
+|---|---|---|---|---|---|---|---|---|
+| selfcheck.kl | 37 | 96 | 69 | | dump.kl | 7 | 17 | 16 |
+| doctest.kl | 33 | 68 | 52 | | dumpide.kl | 7 | 12 | 11 |
+| markdown.kl | 32 | 79 | 43 | | hirio.kl | 7 | 15 | 12 |
+| testrun.kl | 23 | 49 | 26 | | docmain.kl | 5 | 13 | 11 |
+| dumphir.kl | 21 | 31 | 25 | | textfmt.kl | 3 | 10 | 9 |
+| dumpcmd.kl | 19 | 40 | 37 | | debugesc.kl | 1 | 4 | 3 |
+| jlib.kl | 16 | 40 | 20 | | dochtml_data.kl | 1 | 2 | 1 |
+| stacklimit.kl | 16 | 53 | 39 | | | | | |
+| klfmt.kl | 15 | 33 | 24 | | | | | |
+| json.kl | 14 | 24 | 20 | | | | | |
+| main.kl | 13 | 33 | 29 | | | | | |
+| docb.kl, dochtml.kl | 11, 11 | 21, 24 | 11, 12 | | | | | |
+| tools.kl | 8 | 18 | 16 | | | | | |
+
+21 files, 300 hunks, 682 lines in, 486 out. 20 file headers rewritten; 38 items that had no
+doc have one, 146 item docs rewritten.
+
+**Docs ported** (from the Rust at `seed-1`, checked against klk):
+- stacklimit.kl: the constants' sizing (STACK, STACK_RESERVE's ≤3.9 MB for 512-deep inputs,
+  THREAD_COST's 64 MB glibc reservation, HEIGHT_MIN, MAIN_STACK) and `height_for`'s formula, with
+  KF2's MINOR 2 and its values (3,699 at 64 MB, 528 at `STACK_MIN`, computed).
+- testrun.kl: what a failure's parentheses hold, PASSED (M2) and PANIC (`panic_head`, n2),
+  `find_panic` (the last panic), `leaked` (M3), `judge`, `run_limited` (m5; the 500 ms read after
+  the kill), `limit_ms`'s 10 s fallback, `TestOpts`' fields, where `klausscc` is looked for.
+- doctest.kl: the exclusions (`fragment`, `ignore`), host-only builds, DocTest's fields, `one`'s
+  failure and leak rules, `run_tests`' exit statuses, `push_test`, `doc_tests`, `status_text`.
+- markdown.kl: the subset the doc tools read (fences, headings, lists, the `-*_` breaks; indented
+  code is plain and never tested), MAX_NESTING (the review's m4), `Block`'s fields, FLAGS (rustdoc's
+  style), `fence_open`, `list_marker`, `code_blocks`, `safe_url` (C1 controls), `inline_at`,
+  `tokens`, `highlight_lines`.
+- jlib.kl: Want, ITER_METHODS, ADAPTER_TYPES, SLICE_METHODS, E_SCAN, V_METHODS, V_TYPES,
+  `scan_name`, START, `next_region`, `file_regions`.
+- json.kl: the 200 nesting limit, Json and Member, `same` (NaN is never the same), `write_num`,
+  `parse`'s messages with byte offsets. dochtml.kl: self-contained pages that fetch nothing, the
+  look of tools/build-guide-html.py, the sidebar and search; GroupDef, GROUP_DEFS, LEGEND,
+  `document`. docb.kl: PreludeMethod and PreludeTrait (W's review, T12), NGROUPS, NBUILTINS,
+  MAX_NAMES, GROUPS, LOGO_B64 (the icon's base64, checked equal).
+- selfcheck.kl: each check says what it checks, in klk's names (LT2's `lt2_params` admission
+  check, LT2u's active-record check and G8's routed calls, LD103's elision check, the recheck's
+  exemption `va_inst`, `laid_out`, the bindings' modes, `recheck_drops`, the TH event order,
+  `check_families`, F2 step 3, LD155), and `graph_check` and `loans_check` say what each `what`
+  is. dumphir.kl's header: what `sigs` and hook A print, from dump_hir.rs's.
+- docmain.kl: the hidden `--markdown FILE` form (SH6a0) and `run`'s exit statuses; klfmt.kl:
+  FmtError, `metadata`, `run`'s exit statuses, `fmt_stdin`.
+
+**Corrected**, where the comment was wrong or stale:
+- selfcheck.kl header: `at` was said to check "every expression's type, mode and record agree".
+  It dispatches by hook point: 1, the bridge (pipeline.kl: `recorded`, `own_recorded`); 2, the
+  borrow check's start (ownstage.kl: `elision_agrees`); 3, LT2u's routed calls (instcheck.kl:
+  `routed`); 4, lowering's start (pipeline.kl: `lowered`). `exprs_of` walks `Hir.pre_block`
+  (pre-order), not own.rs's `walk_block`. `recheck_drops` was pointed at traits.rs (it was
+  mono_traits.rs). `owning_iter_next` names the iterators (`iter.IntoIter`, `iter.BoxIter`). The
+  section headers named check.rs, borrow.rs, lt2u.rs, lower.rs, mono.rs and loans.rs; they now
+  name the hook points. This includes the loans.rs lines §106 left (`Loans::new`, "loans.rs's").
+- testrun.kl header: `run` is called by pipeline.kl `compile_link` and `seconds` by `run_cmd3`'s
+  option loop (it said both by `run_cmd3` and `test_cmd`). `trim` is ASCII white space without the
+  vertical tab, not "Rust's trim". `lines` also strips a last line's lone `\r`, unlike doctest.kl's.
+- doctest.kl: HOME is the private temp directory with `--lib` or for one of the library's own
+  files; `DocTest.run` means "run once built" (false for `no_run`).
+- main.kl header: the parser's chain height limit (`stacklimit.height_for`), not a nesting limit.
+- stacklimit.kl: the callers (main.kl and tools.kl: `run`, `height_for`, `main_stack`, `raise`;
+  pipeline.kl: `restore`).
+- klfmt.kl header: lsp.kl uses `Lines`, `Hunk`, `hunks` and `range_hunks`; `unified_diff` is
+  `--diff`'s. The module is named klfmt because lib/fmt.kl exists.
+- jlib.kl: lib/slice.kl also holds a `//# collect` region (the header said only prelude and iter);
+  `ALL` is set by doc.kl `load` and pipeline.kl `ide_begin`, and doc.kl reads V_METHODS too; the
+  garbled `iter_method` doc is rewritten.
+- markdown.kl: the `str::lines` doc sat on `Ln`; it is on `split_lines` now.
+- debugesc.kl: "the toolchain that builds klc" is the one that built the retired Rust klc (whose
+  `{:?}` texts the messages and dumps keep).
+- dumpcmd.kl: `dump_hir`'s doc described only `--sigs` (it also prints hook A); `klk dump-ide`
+  is `klc dump-ide`; the `--sh5` records named sh5.rs `at_a`/`at_b`, callonly.rs and viewparams.rs
+  (now names.kl's `obligations`, `view_obligations`); "klc returns before hook B" is the build
+  stopping. dumpide.kl's header was cut ("printed as klc's the Rust klc's ..."); its tables comment
+  names `tys_end`/`ide_enums` and `tys_top`/`top_level`. hirio.kl: "`klk stage`" is the `stage`
+  command (gone at P3). dumphir.kl's `Pr` struct is unused (the printer is the `pr_*` functions).
+- Small: Rust paths (`Tys::head_key`, `Pr::reg`, `Ev::Args`, types.rs's `proj_param`) in klk's
+  form; "klc's libraries" in comments is "the embedded libraries"; lines over 100 characters in
+  the touched comments are rewrapped (some were already long at the base).
+
+**Left:**
+- libtext.kl: generated by tools/libpin.py (its docs too). unicode.kl: generated. constfold.kl:
+  p1b edits the same 3 lines; left to it to avoid a conflict. trimtext.kl and buildid.kl: their
+  comments hold, unchanged.
+- Comparisons with Rust's standard library that say what klk mirrors stay: docfs.kl's `Path` and
+  `create_dir_all` rules, markdown.kl's and doctest.kl's `lines` and white space, json.kl's `{}`
+  numbers, trimtext.kl, textfmt.kl's `from_utf8_lossy` and `{:?}`, the dumps' `{:?}` forms. The
+  outputs keep them.
+- String literals, which are output: docb.kl's built-in docs compare Kl with Rust in about 55
+  entries (Kl's rules said against Rust's, kept); "klc's libraries" in dochtml.kl 1043 (the
+  `--lib` page's subtitle), docmain.kl `DOC_USAGE` (lines 25, 30: "klc's libraries", "klc's
+  built-in libraries") and 114, doctest.kl 1107 (`what`) and `USAGE` (the same text as
+  pipeline.kl's: "klc's libraries and built-ins", "klc's libraries"); klfmt.kl `USAGE` 1550
+  ("Cargo's target/", still true of Cargo). These mean the compiler that runs, so they read true.
+  tools.kl's `USAGE` doesn't list `lint` or the dumps.
+- dumphir.kl's and hirio.kl's bodies (about 4,300 lines of printers) were not each re-read: every
+  Rust pointer, the headers and the docs of the functions touched were.
+
+Checks: `refactor_check.py --comments-only --no-gates --base 1b3e831a --klc
+~/Documents/src/kl-int8/build/klc`: PASS (every file's tokens the same); `klc fmt --check` clean on
+the 21 files. No gates run (comment-only).

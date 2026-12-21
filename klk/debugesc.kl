@@ -2,9 +2,10 @@
 //! that aren't printable or that extend a grapheme (U+00A0, U+0301, ...).
 //!
 //! Stage: support, generated; don't edit. Made by klk/tools/esc_ranges.rs with
-//! rustc 1.99.1, the toolchain that builds klc (its Unicode tables decide): rerun
-//! it when the toolchain changes, `rustc -O klk/tools/esc_ranges.rs -o /tmp/e && /tmp/e`.
-//! `RANGES` is the table; `escaped(cp)` tests a code point.
+//! rustc 1.99.1, the toolchain that built the retired Rust klc, whose `{:?}` texts klk's
+//! messages and dumps keep (its Unicode tables decide which characters are escaped).
+//! `rustc -O klk/tools/esc_ranges.rs -o /tmp/e && /tmp/e` prints the ranges, one `lo hi`
+//! a line, from another rustc's tables. `RANGES` is the table; `escaped(cp)` tests a code point.
 //! Used by textfmt.kl (`dstr`), which prints strings as Rust's `{:?}` does.
 
 /// The ranges, `lo, hi` (inclusive), in order.

@@ -1,15 +1,17 @@
-//! The library regions the loader keeps or blanks (ported from the Rust klc's jlib.rs; only the
-//! parts the module loader uses).
+//! The library regions the loader keeps or blanks: J's (milestone J: the iterator methods that
+//! take closures, their adapters, the sorts), E's (milestone E: `collect`, `rev` and the rest
+//! `E_SCAN` names) and LT2's views region (the borrowing iterators).
 //!
-//! Stage: front end (module loading). lib/prelude.kl and lib/iter.kl hold regions,
-//! `//# closures`, `//# collect` and `//# views`, each to `//# end`. A region is
-//! loaded whole when a file of the program names one of its names (an identifier
-//! token), else blanked: its bytes replaced by spaces, line ends kept, so positions
-//! don't move. `tokens_names` finds which regions a file's tokens want (`Want`),
-//! `blank` blanks the others, `file_regions` lists the regions' spans, and
-//! `iter_method` / `ITER_METHODS` / `V_METHODS` name the iterator methods the regions
-//! define (check.kl uses them to recognise iterator calls). `ALL` is a global
-//! switch (pipeline.kl sets it for the IDE) that keeps every region.
+//! Stage: front end (module loading). lib/iter.kl, lib/prelude.kl and lib/slice.kl hold
+//! regions, `//# closures` (J), `//# collect` (E) and `//# views` (V), each to `//# end`.
+//! A region is loaded whole when a file of the program names one of its names (an
+//! identifier token), else blanked: its bytes replaced by spaces, line ends kept, so
+//! positions don't move. `tokens_names` finds which regions a file's tokens want (`Want`),
+//! `want_of` adds what those load in turn, `blank` blanks the others, `file_regions` lists
+//! the regions' spans, and `iter_method` / `ITER_METHODS` / `V_METHODS` name the iterator
+//! methods the regions define (check.kl and doc.kl use them to recognise iterator calls).
+//! `ALL` is a global switch that keeps every region (`klc doc`, doc.kl `load`, and the
+//! language server's analysis, pipeline.kl `ide_begin`, set it and restore it).
 //!
 //! Invariants: blanking preserves byte offsets and line ends; established here, relied
 //! on by every diagnostic and span (they index the original file text).
@@ -20,15 +22,16 @@ use diag.{File, Span};
 use lexer.{Tok, Token};
 use symtab.{Syms};
 
-/// Which region sets are wanted.
+/// Which region sets a program loads (plan §35.8, §38.29.4): J's, E's (E's names load J's too),
+/// LT2's views region (its names load E's and J's too: `want_of`).
 pub struct Want {
     j: bool,
     e: bool,
     v: bool,
 }
 
-/// Everything is loaded whatever the program names (`klc doc`'s and the language server's: klc's
-/// `jlib::with_all`).
+/// Everything is loaded whatever the program names (`klc doc`'s and the language server's
+/// analyses, which set it and give it back).
 pub var ALL: bool = false;
 
 pub fn none() -> Want {
@@ -51,20 +54,32 @@ pub fn want_of(named: Want, off: bool) -> Want {
     Want { j: named.j || named.e || named.v, e: named.e || named.v, v: named.v }
 }
 
+/// `Iterator`'s methods that take a function (plan §30.6.2): the 9 lazy adapters, then the 12
+/// consumers.
 pub let ITER_METHODS: [21]str = [
     "map", "filter", "filter_map", "take_while", "skip_while", "map_while", "inspect", "flat_map", "scan", "for_each", "fold", "reduce", "any", "all", "find", "find_map", "position", "max_by_key", "min_by_key", "max_by", "min_by",
 ];
 
+/// The 9 lazy adapters' types.
 let ADAPTER_TYPES: [9]str = ["Map", "Filter", "FilterMap", "TakeWhile", "SkipWhile", "MapWhile", "Inspect", "FlatMap", "Scan"];
 
+/// The writable sequences' methods of lib/slice.kl that load J (plan §30.6.4): the sorts and
+/// `retain`.
 let SLICE_METHODS: [7]str = ["sort", "sort_by", "sort_by_key", "sort_unstable", "sort_unstable_by", "sort_unstable_by_key", "retain"];
 
+/// Every name whose token loads E's library code (plan §35.8): the names a program can call or
+/// name in E's regions. `push` and `reserve` need no library, and a `rev` of a `for` loop over a
+/// range written in place (`for i in (0..n).rev() {`) isn't counted (`loop_rev`).
 let E_SCAN: [20]str = [
     "collect", "partition", "unzip", "from_iter", "FromIterator", "next_back", "rev", "nth_back", "rfind", "rfold", "DoubleEndedIterator", "Rev", "pop", "insert", "remove", "swap_remove", "truncate", "clear", "extend", "extend_from_slice",
 ];
 
+/// Milestone LT2's library (plan §38.29.4): the borrowing iterators' built-in methods, whose
+/// `. NAME (` loads lib/iter.kl's `//# views` region (and E's and J's: its `impl`s use E's
+/// `DoubleEndedIterator`).
 pub let V_METHODS: [5]str = ["iter", "iter_mut", "bytes", "copied", "cloned"];
 
+/// The views region's types, which load it when named after `iter .`.
 let V_TYPES: [5]str = ["Iter", "IterMut", "Bytes", "Copied", "Cloned"];
 
 fn listed(words: []const str, s: str) -> bool {
@@ -76,16 +91,18 @@ fn listed(words: []const str, s: str) -> bool {
     false
 }
 
-/// A name of J's region set.
-/// `iter_method`: one of J's 21 `Iterator` methods.
+/// Is `m` one of J's 21 `Iterator` methods that take a function (`ITER_METHODS`)?
 pub fn iter_method(m: str) -> bool {
     listed(ITER_METHODS[..], m)
 }
 
+/// Does name `s` load J's library code (plan §30.7): the 21 methods, the 9 adapters' types, the
+/// sorts and `retain`?
 fn scan_name(s: str) -> bool {
     listed(ITER_METHODS[..], s) || listed(ADAPTER_TYPES[..], s) || listed(SLICE_METHODS[..], s)
 }
 
+/// The regions' markers: J's, E's, LT2's views region, and their end.
 let START: str = "//# closures";
 let START_E: str = "//# collect";
 let START_V: str = "//# views";
@@ -98,7 +115,8 @@ struct Region {
     kind: i64,
 }
 
-/// The first region at or after `at`.
+/// The first region at or after `at`: from its marker to after its `//# end` (or the text's
+/// end).
 fn next_region(text: str, at: i64) -> Option<Region> {
     var lo = -1;
     var kind = 0;
@@ -141,8 +159,8 @@ pub fn blank(text: str, keep: Want) -> String {
     out
 }
 
-/// The regions of a built-in module's file `f` (all of lib/slice.kl,
-/// `slice`), added to `out`.
+/// The regions of a built-in module's file `f`, added to `out` as spans in the position space;
+/// with `slice` (lib/slice.kl), the whole file.
 pub fn file_regions(f: *const File, slice: bool, out: *[dyn]Span) {
     let base = f.base;
     if slice {
@@ -163,7 +181,9 @@ fn tok_at(toks: []const Token, k: i64) -> Tok {
     toks[k].tok
 }
 
-/// The region sets a file's tokens name.
+/// The region sets a file's tokens name (identifier tokens): J's names (`scan_name`), E's
+/// (`E_SCAN`, but not a `rev` that `loop_rev` takes), V's (`V_METHODS` called after a `.`, or
+/// `V_TYPES` after `iter .`). What each set loads in turn is `want_of`'s.
 pub fn tokens_names(toks: []const Token, sy: *const Syms) -> Want {
     var w = none();
     for i in 0..toks.len {

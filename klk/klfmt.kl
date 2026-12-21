@@ -1,11 +1,10 @@
-//! `klc fmt`: Kl's formatter, gofmt's way (ported from the Rust klc's fmt.rs; the module is klfmt,
-//! since `fmt` is a library of klc's). Stage: tools (fmt, and the language server's
-//! formatting).
+//! `klc fmt`: Kl's formatter, gofmt's way (the module is klfmt, since `fmt` is a library module,
+//! lib/fmt.kl). Stage: tools (fmt, and the language server's formatting).
 //!
 //! Entry points: `run` (`klc fmt ARGS`, the exit status; called by tools.kl `tools_main`),
 //! `format_text` and `format_with` (a text formatted, or `FmtError`), `uses_crlf`, and the line
-//! diff helpers `Lines`, `hunks`, `range_hunks`, `unified_diff` (lsp.kl's formatting reply uses
-//! them to send minimal edits).
+//! diff helpers `Lines`, `Hunk`, `hunks` and `range_hunks` (lsp.kl's formatting reply uses them
+//! to send minimal edits); `unified_diff` is `--diff`'s.
 //!
 //! The formatter works on tokens, never on the syntax tree: it re-emits the
 //! lexer's tokens, each spelt exactly as written, with canonical spaces
@@ -37,13 +36,14 @@
 //! and text) and comments (CR LF as LF) must be the input's, in order; if
 //! not, nothing is written and the caller gets `FmtError.Internal`.
 //!
-//! Kl's shape: a piece's token is `has` and `tok` (Rust's `Option<Tok>`);
-//! columns count characters as bytes that aren't UTF-8 continuation bytes
-//! (the text is UTF-8, checked before); a text's lines are their start
-//! offsets (`line_starts`), not views.
+//! Shape: a piece's token is `has` and `tok` (`tok` means nothing when `has`
+//! is false), not an `Option<Tok>`; columns count characters as bytes that
+//! aren't UTF-8 continuation bytes (the text is UTF-8, checked before); a
+//! text's lines are their start offsets (`line_starts`), not views.
 //!
 //! Relies on: lexer.kl (tokens and comments), parser.kl (`Role`, and only to refuse a file with
-//! syntax errors), dump.kl (`dtok`), textfmt.kl (lossy path text), paths/fs/process for the files `run` formats.
+//! syntax errors), dump.kl (`dtok`), textfmt.kl (lossy path text), paths/fs/process for the files
+//! `run` formats.
 use os;
 use child;
 use fs;
@@ -81,12 +81,13 @@ let O_EXCL: i32 = 128;
 let O_TRUNC: i32 = 512;
 let O_CLOEXEC: i32 = 524288;
 
+/// Why a text wasn't formatted (`format_text`, `format_with`).
 pub enum FmtError {
     /// The text doesn't lex or parse: the diagnostics, rendered. Nothing is
     /// formatted.
     Syntax(String),
-    /// The formatter's output failed its own check (a bug in klc): what
-    /// differed. Nothing is formatted.
+    /// The formatter's output failed its own check (`check`: a bug in klc
+    /// fmt): what differed. Nothing is formatted.
     Internal(String),
 }
 
@@ -379,7 +380,9 @@ fn elems(text: str, sy: *Syms) -> Result<[dyn]Elem, String> {
     Ok(out)
 }
 
-/// Rust's `{:?}` of an `Option<&Elem>`.
+/// Element `i` of `es` as `check`'s message shows it, in the form of Rust's
+/// `{:?}` of an `Option<&Elem>`: `Some(Tok(..., "text"))`, `Some(Comment("..."))`,
+/// or `None` past the end.
 fn elem_debug(out: *String, es: []const Elem, i: i64, sy: *const Syms) {
     if i >= es.len {
         append(out, "None");
@@ -1359,7 +1362,8 @@ pub struct Hunk {
     nb: i64,
 }
 
-/// The changes from `a` to `b` by lines.
+/// The changes from `a` to `b` by lines (`diff_ops`' steps, each run of
+/// changes one `Hunk`), in order.
 pub fn hunks(a: *const Lines, b: *const Lines) -> [dyn]Hunk {
     var out: [dyn]Hunk = [];
     var i = 0;
@@ -1572,8 +1576,8 @@ fn io_err(code: i64) -> String {
 }
 
 /// Writes all of `bytes` to standard output; false on an error, when the
-/// command stops with exit status 1, saying nothing, as klc's (KF12: klc's
-/// `print!` panicked there, exit 101).
+/// command stops with exit status 1, saying nothing (KF12: the retired Rust
+/// klc's `print!` panicked there, exit 101).
 fn write_out(bytes: []const u8) -> bool {
     if bytes.len == 0 {
         return true;
@@ -1581,8 +1585,9 @@ fn write_out(bytes: []const u8) -> bool {
     child.write_all(1, bytes).is_ok()
 }
 
-/// What `std::fs::metadata` (following links) says of `p`: its kind and
-/// permissions. `lstat`, and only for a symbolic link the path made canonical
+/// `p`'s kind and permissions, following links (as Rust's `std::fs::metadata`;
+/// the message as fs.kl `io_text` words it). `lstat`, and only for a symbolic
+/// link the path made canonical
 /// (which has no links left) and `lstat` again: so a path longer than
 /// PATH_MAX, which `realpath` can't make absolute, works as with `stat`
 /// (only a link at the end of such a path is refused).
@@ -1611,7 +1616,9 @@ fn shown(p: str) -> String {
     s
 }
 
-/// `klc fmt ARGS` (ARGS after `fmt`; klc's `fmt::main`): the exit status.
+/// `klc fmt ARGS` (ARGS after `fmt`, as given: a path needn't be UTF-8, KF12): the exit status,
+/// 2 for a usage error, 1 if a path or file failed (reported on stderr, the file left as it is)
+/// or if `--check` or `--diff` found a file that would change, else 0.
 pub fn run(args: []const str) -> i64 {
     var check_only = false;
     var diff = false;
@@ -1707,8 +1714,9 @@ pub fn run(args: []const str) -> i64 {
             continue;
         }
         changed = true;
-        // (Each name and diff written as it is made, as klc's line-buffered
-        // `println!` and `print!` do: the order with stderr is klc's.)
+        // (Each name and diff written as it is made, not at the end, so that
+        // they come in order with the reports on stderr, as the retired Rust
+        // klc's line-buffered output did.)
         if check_only {
             if !write_out(format(name, "\n")[..]) {
                 return 1;
@@ -1725,7 +1733,8 @@ pub fn run(args: []const str) -> i64 {
     if failed || ((check_only || diff) && changed) { 1 } else { 0 }
 }
 
-/// `klc fmt --stdin`.
+/// `klc fmt --stdin`: standard input formatted to standard output; 1, with nothing written,
+/// if it can't be read, isn't UTF-8 or doesn't format (`report`).
 fn fmt_stdin() -> i64 {
     var text: String = [];
     var buf: [65536]u8 = [0; 65536];
@@ -1852,7 +1861,7 @@ fn write_atomically(path: str, text: str, meta: *const fs.Meta) -> Result<(), St
         }
     }
     let dir = if slash < 0 { "." } else if slash == 0 { "/" } else { path[..slash] };
-    // (The name as Rust's `to_string_lossy` gives it.)
+    // (The name with U+FFFD for a byte that isn't UTF-8: `shown`.)
     let name = shown(path[slash + 1..]);
     let pid = unsafe { getpid() };
     let tmp = paths.join(dir, format(".", name, ".klc-fmt-", pid, ".tmp")[..]);
@@ -1885,7 +1894,7 @@ fn write_atomically(path: str, text: str, meta: *const fs.Meta) -> Result<(), St
     r
 }
 
-// ---- the language server's parts (fmt_tests.rs; SH6f's forms judge them whole) ----
+// ---- the language server's parts (from the retired fmt_tests.rs; SH6f's forms judge them) ----
 
 fn crlf_of(src: str) -> String {
     match format_with(src, "t.kl", true) {

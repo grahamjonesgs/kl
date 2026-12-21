@@ -1,11 +1,13 @@
-//! `klk dump-hir` text forms (ported from the Rust klc's dump_hir.rs): what klc's hidden
-//! `klc dump-hir` prints at each hook, for the oracle (klk/tools/oracle.py).
+//! `klc dump-hir`'s text forms (klc-tools only), in the forms the retired Rust klc's hidden
+//! `dump-hir` printed: the oracle's (klk/tools/oracle.py compares two compilers' `dump-hir
+//! --sigs` and `dump-hir --digest-builtin`), with types written by structure.
 //! Stage: tools (debug and oracle output of the names and check stages).
 //!
-//! `sigs` (`klk dump-hir --sigs`) prints, item by item, what `names::collect`
+//! `sigs` (`klc dump-hir --sigs`) prints, item by item, what collect.kl
 //! gathered (structs, enums, traits, impls, functions, devices, layouts), with
-//! each item's site. `hook_a` prints each checked function (hook A: the checker's result;
-//! `digest` gives a built-in module's functions as a digest), `items` the
+//! each item's site, then the tables, each sorted (`sorted_lines`), and where each module's text
+//! begins. `hook_a` prints each checked function, global and handler as S-expressions (hook A:
+//! the checker's result; `digest` gives a built-in module's functions as a digest), `items` the
 //! diagnostics pushed while each item was checked, and `layout_lines` the
 //! layouts. `Canon` makes the canonical type names; `regions_text`,
 //! `device_debug`, `reg_debug`, `head_debug`, `opt_debug`, `view_name`,
@@ -60,7 +62,8 @@ pub fn view_name(v: View) -> str {
     }
 }
 
-/// dump_hir.rs's `Canon`: the canonical names of types.
+/// What printing a type or an expression reads: the functions' names (keys) by id, for the
+/// canonical names of types (`ty`, `tys`) and of functions (`fname`).
 pub struct Canon {
     fns: [dyn]String,
 }
@@ -135,7 +138,7 @@ impl Canon {
             return format(base, "<", self.tys_list(t, i.args), ">");
         }
         if let Some(c) = t.structs[id].closure {
-            // By its body's key, `main.{closure#0}`, as dump_hir.rs:240 does
+            // By its body's key, `main.{closure#0}`, as the retired Rust klc's dump did
             // (`shown`, `{closure@main.kl:12:15}`, is the messages').
             return format("{closure ", t.closures[c].key, "}");
         }
@@ -496,7 +499,8 @@ fn sorted_lines(o: *String, xs: *[dyn]String) {
     }
 }
 
-/// `sigs`: the collected table, as dump_hir.rs's `sigs` prints it.
+/// `sigs` (`dump-hir --sigs`): what collect.kl gathered, each declaration on lines of its own,
+/// then the tables, each sorted; with `layouts` (and the layouts made) `layout_lines`.
 pub fn sigs(o: *String, c: *Collected, layouts: bool) {
     var g = &c.g;
     var fns: [dyn]String = [];
@@ -823,9 +827,9 @@ pub fn sigs(o: *String, c: *Collected, layouts: bool) {
     }
     sorted_lines(o, &tables);
     tables = [];
-    // (Each bound's trait and its written tree, as klc's `{:?}` of
-    // `(trait, BoundRef)`: which written bound, by its spans; the SH2a2
-    // review's NIT 4.)
+    // (Each bound's trait and its written tree, in the form of the retired
+    // Rust klc's `{:?}` of `(trait, BoundRef)`: which written bound, by its
+    // spans; the SH2a2 review's NIT 4.)
     let dc = dump.Ctx { a: &g.tree, sy: &g.sy };
     for k in g.bound_refs.keys() {
         var l: String = [];
@@ -989,7 +993,8 @@ pub fn sigs(o: *String, c: *Collected, layouts: bool) {
     }
 }
 
-/// A `usize` field that klk keeps as -1 for `usize::MAX`.
+/// A `usize` field that klk keeps as -1 where the retired Rust klc had `usize::MAX` (printed as
+/// that number).
 fn usize_text(o: *String, x: i64) {
     if x < 0 {
         append(o, "18446744073709551615");
@@ -1016,7 +1021,7 @@ fn opt_ty(cn: *const Canon, t: *const Tys, x: Option<i64>) -> String {
     }
 }
 
-/// A `Head` as Rust's `{:?}` shows it.
+/// A `Head` in the `{:?}` form.
 pub fn head_debug(o: *String, h: types.Head) {
     match h {
         types.Head.Struct(id) => append(o, "Struct(", id, ")"),
@@ -1038,7 +1043,7 @@ pub fn head_debug(o: *String, h: types.Head) {
     }
 }
 
-/// A `Traits.table` key's head (`Tys::head_key`'s second part).
+/// A `Traits.table` key's head (`Tys.head_key`'s second part).
 pub fn key_head_debug(o: *String, t: *const Tys, hk: i64) {
     let code = t.nodes[hk].a - 1000;
     let v = t.nodes[hk].b;
@@ -1088,7 +1093,7 @@ pub fn opt_debug(o: *String, x: Option<i64>, wrap: str) {
     }
 }
 
-/// dump_hir.rs's `traits`: the traits, the `impl`s and their tables.
+/// The traits, the `impl`s and their tables (`sigs`'s trait lines).
 fn traits_text(o: *String, cn: *const Canon, t: *const Tys) {
     let tr = &t.traits;
     for k in 0..tr.defs.len {
@@ -1308,7 +1313,8 @@ fn traits_text(o: *String, cn: *const Canon, t: *const Tys) {
 
 // ---- hook A (SH2b1): the functions as checking made them ----------------------
 
-/// dump_hir.rs's `Pr`: the typed tree as S-expressions.
+/// Unused: the typed tree's printer, as S-expressions, is the `pr_*` functions over a `PrCtx`
+/// (the retired Rust klc's `Pr`).
 struct Pr {
     o: String,
 }
@@ -1445,7 +1451,7 @@ fn pr_opt(o: *String, c: PrCtx, x: Option<i64>) {
     }
 }
 
-/// `Pr::expr`: `(Kind :TYPE @LO-HI payload...)`. A dispatcher only (the
+/// An expression: `(Kind :TYPE @LO-HI payload...)`. A dispatcher only (the
 /// frame rule): each payload is printed by `pr_payload`.
 fn pr_expr(o: *String, c: PrCtx, e: i64) {
     let x = c.h.exprs[e];
@@ -1455,11 +1461,11 @@ fn pr_expr(o: *String, c: PrCtx, e: i64) {
     append(o, ")");
 }
 
-/// klc's `AtomicOp` and `AtomicOrder` as `{:?}` prints them (SH4b4).
+/// The atomic operations' and orderings' names in the `{:?}` form, by their codes (SH4b4).
 let ATOMIC_OPS: [12]str = ["Load", "Store", "Swap", "CompareExchange", "FetchAdd", "FetchSub", "FetchAnd", "FetchOr", "FetchXor", "FetchMax", "FetchMin", "FetchNand"];
 let ORDERS: [5]str = ["Relaxed", "Release", "Acquire", "AcqRel", "SeqCst"];
 
-/// `Pr::reg`: ` regN FIELD TYPE`, the field `Some((lo, width))` or `None`.
+/// A register access: ` regN FIELD TYPE`, the field `Some((lo, width))` or `None`.
 fn pr_reg(o: *String, c: PrCtx, a: hir.RegAccess) {
     append(o, " reg", a.reg, " ");
     if a.has_field {
@@ -1598,7 +1604,7 @@ fn pr_payload(o: *String, c: PrCtx, k: hir.ExprKind) {
         hir.ExprKind.AssocConst(tr, ts, k) => append(o, " ", c.cn.trait_name(c.t, tr), " <", c.cn.tys(c.t, c.t.elems(ts)[..]), "> ", k),
         hir.ExprKind.Call(f, ts, xs, id) => {
             append(o, " ", c.cn.fname(f), " <", c.cn.tys(c.t, c.t.elems(ts)[..]), "> ");
-            // (klc's convention: c0 is none.)
+            // (A call id of 0 is none, the retired Rust klc's convention.)
             if id > 0 {
                 append(o, "id");
             } else {
@@ -1696,7 +1702,7 @@ fn pr_payload(o: *String, c: PrCtx, k: hir.ExprKind) {
         }
         hir.ExprKind.Continue(k, exit) => append(o, " ", k, " x", exit),
         hir.ExprKind.FloatOp(op, xs) => {
-            // (klc: the variant's Debug name, the method's name camel-cased.)
+            // (The variant's `{:?}` name: the method's name camel-cased.)
             append(o, " ");
             let n = op.name();
             var up = true;
@@ -1855,7 +1861,7 @@ fn u8s_debug(o: *String, b: str) {
     append(o, "]");
 }
 
-/// `Pr::func`: the header, the regions, the locals, the body by statement.
+/// A function: the header, the regions, the locals, the body by statement.
 fn pr_func(o: *String, c: PrCtx, regions: []const FnRegions, id: i64, f: *const hir.Func) {
     append(o, "fn ", id, " ");
     textfmt.dstr(o, f.name[..]);
@@ -1933,7 +1939,7 @@ pub fn hook_a(o: *String, ck: *check.Ck, digest: bool) {
     for i in 0..ck.funcs.len {
         order.push(i);
     }
-    // (By id, as klc sorts.)
+    // (By id, as the retired Rust klc sorted.)
     var i = 1;
     while i < order.len {
         var j = i;
@@ -1967,7 +1973,7 @@ pub fn hook_a(o: *String, ck: *check.Ck, digest: bool) {
             None => {}
         }
     }
-    // The top-level variables (`Pr::global`).
+    // The top-level variables.
     for k in 0..ck.globals_out.len {
         match ck.globals_out[k] {
             Some(gl) => {
@@ -2040,7 +2046,7 @@ fn wides(o: *String, ws: []const Wide) {
     append(o, "]");
 }
 
-/// klc's `--layouts` lines (SH3a0): each struct's and enum's size,
+/// `--layouts`' lines (SH3a0): each struct's and enum's size,
 /// alignment and offsets (a C-laid struct's bits, a tagged enum's payload
 /// and variants), in id order; a template's `generic`.
 pub fn layout_lines(o: *String, cn: *const Canon, t: *Tys) {

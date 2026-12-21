@@ -1,7 +1,7 @@
-//! `klc --self-check` (hidden): the internal consistency checks klc ran only in a debug build,
-//! kept so that they outlive klc (SELF_HOSTING_PLAN §75). A failed check is a compiler bug:
-//! `self-check: WHAT` on stderr and exit 70 (diag.kl `sc_fail`). Stage: tools (support for the
-//! compiler passes: hir, check, mono, graph, loans).
+//! `klc --self-check` (hidden): the internal consistency checks the retired Rust klc ran only in
+//! its debug builds, kept so that they outlive it (SELF_HOSTING_PLAN §75). A failed check is a
+//! compiler bug: `self-check: WHAT` on stderr and exit 70 (diag.kl `sc_fail`). Stage: tools
+//! (support for the compiler passes: hir, check, mono, graph, loans).
 //!
 //! klk's `klc` hands any command with `--self-check` to `klc-tools` (main.kl `is_tool`), whose
 //! `tools_main` calls `install` and then `compiler`, which runs the compiler's command (`build`,
@@ -9,27 +9,30 @@
 //! with `--self-check` goes to dumpcmd.kl `run` first, with these checks installed too).
 //! The checks live here, in klc-tools' program only; the compiler's passes reach them through
 //! hooks (`hir.SC_AT`, `graph.SC_GRAPH`, `loans.SC_LOANS`, `mono.SC_MONO`, and
-//! `holders.SC_OWNING` while `mono_recheck` runs) that are None in klk's `klc`, and a few one-line checks in place under `diag.SELF_CHECK`. klk's `klc` (klk/main.kl,
-//! whose self-build the fixed point's peak ratchet limits) carries only the hooks' calls: off,
-//! each is one load and branch. `KLK_SELFCHECK_TRACE` makes each check say once that it had
-//! something to check (`ran`), so that a check that never meets its case shows (stages.py
-//! selfcheck --trace).
+//! `holders.SC_OWNING` while `mono_recheck` runs) that are None in klk's `klc`, and a few
+//! one-line checks in place under `diag.SELF_CHECK`. klk's `klc` (klk/main.kl, whose self-build
+//! the fixed point's peak ratchet limits) carries only the hooks' calls: off, each is one load and
+//! branch. `KLK_SELFCHECK_TRACE` makes each check say once that it had something to check
+//! (`ran`), so that a check that never meets its case shows (stages.py selfcheck --trace; the
+//! names it counts are mostly the retired Rust assertions').
 //!
-//! Checks: after the checker (`at`: every expression's type, mode and record agree; `recorded`,
-//! `own_recorded`, `elision_agrees`), before lowering (`lowered`, `routed`), on each mono
-//! instance (`mono_recheck`, `recheck_drops`), and on the borrow check's graphs and loans
-//! (`graph_check`, `loans_check`).
+//! Checks, by hook: `hir.SC_AT` (`at`) at four points: 1, the bridge after the checker
+//! (pipeline.kl: `recorded`, `own_recorded`); 2, the borrow check's start (ownstage.kl:
+//! `elision_agrees`); 3, LT2u's routed calls (instcheck.kl: `routed`); 4, lowering's start
+//! (pipeline.kl: `lowered`). `mono.SC_MONO` after mono's passes (`mono_recheck`, then
+//! `recheck_drops`). `graph.SC_GRAPH` as the borrow check's graphs are built (`graph_check`), and
+//! `loans.SC_LOANS` as the loans flow (`loans_check`).
 //!
-//! Relies on: hir.kl's program tables and the types of types.kl, check.kl and instcheck.kl for
-//! recomputing what the passes recorded, holders/graph/loans for their states, pipeline.kl for
-//! the commands. Called from tools.kl only.
+//! Relies on: hir.kl's program tables and the types of types.kl, check.kl, instcheck.kl and
+//! mono.kl for recomputing what the passes recorded, holders/graph/loans for their states,
+//! pipeline.kl for the commands. Called from tools.kl only.
 //!
 //! Invariants:
-//!  - Each hook is a `pub var`: `install` sets the first four; `holders.SC_OWNING` is set
-//!    only for the duration of `mono_recheck`'s ownership run. The compiler's passes must call it at
-//!    the points the checks assume (established in hir.kl, graph.kl, loans.kl, mono.kl at each
-//!    `if let Some(h) = SC_...`; relied on here: a check meets the state its hook's caller
-//!    leaves, e.g. `mono_recheck` runs for the instances from `first`).
+//!  - Each hook is a `pub var`: `install` sets the first four; `holders.SC_OWNING` is set only for
+//!    the duration of `mono_recheck`'s ownership run. The compiler's passes must call them at the
+//!    points the checks assume (established in hir.kl, graph.kl, loans.kl, mono.kl at each
+//!    `if let Some(h) = SC_...`; relied on here: a check meets the state its hook's caller leaves,
+//!    e.g. `mono_recheck` runs for the instances from `first`).
 use os;
 use text;
 use collections;
@@ -108,7 +111,8 @@ fn fail(p: *Program, f: i64, span: Span, what: str) -> ! {
     diag.sc_fail(format(what, " (in `", n, "`, bytes ", span.lo, "..", span.hi, ")")[..])
 }
 
-/// The expressions of function `f`'s body, in own.rs's `walk_block` order.
+/// The expressions of function `f`'s body, in pre-order (`Hir.pre_block`: a statement before
+/// what it holds); none for a function without a body.
 fn exprs_of(p: *Program, f: i64) -> [dyn]i64 {
     var order: [dyn]i64 = [];
     var out: [dyn]i64 = [];
@@ -124,7 +128,7 @@ fn exprs_of(p: *Program, f: i64) -> [dyn]i64 {
     out
 }
 
-/// `hir.SC_AT`'s checks.
+/// `hir.SC_AT`'s checks at point `at` (see the header); `ids`: point 3's admitted instances.
 fn at(p: *Program, at: i64, ids: []const i64) {
     if at == 1 {
         recorded(p);
@@ -138,10 +142,11 @@ fn at(p: *Program, at: i64, ids: []const i64) {
     }
 }
 
-// ---- check.rs's: every admission recorded (plainargs.rs, lt2u.rs) ----------------------------
+// ---- after the checker (point 1): every admission recorded -----------------------------------
 
-/// plainargs.rs `assert_recorded` (LT2, §38.29.14 NIT 2): a call of a template of LT2's set given
-/// a plain view for a parameter the set admits there was admitted (recorded) or exempt.
+/// LT2's check (plan §38.29.14, NIT 2): a call of a template of LT2's set (check.kl
+/// `lt2_params`) given a plain view for a parameter the set admits there was admitted (recorded
+/// in `p.admitted`) or exempt.
 fn recorded(p: *Program) {
     for f in 0..p.funcs.len {
         for e in exprs_of(p, f) {
@@ -169,7 +174,8 @@ fn recorded(p: *Program) {
     }
 }
 
-/// lt2u.rs `unmarked_ro`: an instance whose type arguments hold a read-only plain view.
+/// Is `x` (an instance `holds_unmarked_instance` found) given a read-only plain view among its
+/// type arguments (what G4 marks)?
 fn unmarked_ro(p: *Program, x: i64) -> bool {
     var args = types.NIL;
     match p.tys.ty(x) {
@@ -198,7 +204,8 @@ fn unmarked_ro(p: *Program, x: i64) -> bool {
     false
 }
 
-/// `assert_own_recorded`'s test of a type formed at `span`.
+/// `own_recorded`'s test of type `t`, formed at `span` in function `f`: an unmarked instance it
+/// holds isn't given a read-only plain view (plan §38.37, G4, LD639).
 fn own_formed(p: *Program, f: i64, t: i64, span: Span) {
     if let Some(x) = p.tys.holds_unmarked_instance(t) {
         ran("assert_own_recorded.formed");
@@ -208,7 +215,9 @@ fn own_formed(p: *Program, f: i64, t: i64, span: Span) {
     }
 }
 
-/// lt2u.rs `lib_template` (mono.kl's): is generic function `g` klc's library's?
+/// Is generic function `g` the library's (a copy of mono.kl's `lib_template`): a library
+/// module's function (its key starts with `$`), or a function of a library `impl`, not derived,
+/// for a struct, an enum, `dyn` or `String` (by its `impl#K::` key)?
 fn lib_template(p: *Program, g: i64) -> bool {
     let n = p.funcs[g].name.clone();
     if text.starts_with(n[..], "$") {
@@ -248,10 +257,11 @@ fn lib_template(p: *Program, g: i64) -> bool {
     false
 }
 
-/// lt2u.rs `assert_own_recorded` (LT2u, the active-record check): what concrete code forms holds
-/// no unmarked instance given a read-only plain view (LD639), and every call or function value of
-/// a program's template with a plain view type argument has its `Own` record (or LT2's, or an
-/// exemption's).
+/// LT2u's active-record check: what concrete code forms (a literal, a variant, a part read out of
+/// a marked holder, a call LT2u admitted, a binding of a marked holder's `match`) holds no
+/// unmarked instance given a read-only plain view (LD639), and every call or function value of a
+/// program's template with a plain view type argument has its `Own` record (or LT2's, or an
+/// exemption's; a library template needs none).
 fn own_recorded(p: *Program) {
     for f in 0..p.funcs.len {
         if p.funcs[f].tparams.len > 0 {
@@ -328,10 +338,11 @@ fn own_recorded(p: *Program) {
     }
 }
 
-// ---- borrow.rs's `elision_agrees` (LD103) -------------------------------------------------
+// ---- at the borrow check's start (point 2): `elision_agrees` (LD103) --------------------------
 
-/// For every signature with no written lifetime, the elided routing `Regions` gives equals
-/// `sources_of`, and E6-pending exactly where `held_classes` judges the function.
+/// LD103 (milestone LT1, plan §38.25.4): for every signature with no written lifetime, the elided
+/// routing `Regions` gives equals `sources_of`, and E6-pending exactly where `held_classes`
+/// judges the function (one source, a viewed struct).
 fn elision_agrees(p: *Program) {
     for i in 0..p.funcs.len {
         let Some(ri) = p.funcs[i].regions else { continue };
@@ -361,10 +372,11 @@ fn elision_agrees(p: *Program) {
     }
 }
 
-// ---- lt2u.rs's `assert_routed` (G8, LD649) ------------------------------------------------
+// ---- LT2u's routed calls (point 3): `routed` (G8, LD649) -------------------------------------
 
 /// Every call inside an admitted instance (`ids`) of an instance given a plain view is routed by
-/// one of G8's arms: a checked instance's regions, LT2's record, or klc's other templates.
+/// one of G8's arms: a checked instance's regions (`own_instances`), LT2's record (`admitted`),
+/// or the library's templates (`lib_template`).
 fn routed(p: *Program, ids: []const i64) {
     for id in ids {
         for e in exprs_of(p, id) {
@@ -396,7 +408,7 @@ fn routed(p: *Program, ids: []const i64) {
     }
 }
 
-// ---- lower.rs's ---------------------------------------------------------------------------
+// ---- at lowering's start (point 4) -----------------------------------------------------------
 
 /// `()` reaches an instance only as a local, a result or an `Option`/`Result` payload (milestone
 /// J, plan §30.5.9): never a reached function's parameter, nor a laid-out struct's field or the
@@ -430,10 +442,12 @@ fn lowered(p: *Program) {
     }
 }
 
-// ---- mono.rs's debug recheck (milestone U, D19, D35) and traits.rs's `recheck_drops` --------
+// ---- after mono (`mono.SC_MONO`): the instances' recheck (milestone U, D19, D35) ------------
 
-/// mono.rs `recheck`'s exemption (V-a's instances, LT2's admitted ones given a plain view, LT2u's
-/// checked ones): instance `id` isn't checked as code written by hand.
+/// The recheck's exemption: is instance `id` one not checked as code written by hand: LT2's
+/// admitted ones (`admitted`) given a plain view, LT2u's checked ones (`own_instances`), V-a's
+/// (a type argument that holds a view instance, or a closure-held view other than a closure for
+/// a call-only parameter)?
 fn va_inst(p: *Program, id: i64, admitted: []const i64) -> bool {
     let Some(fi) = p.funcs[id].inst else { return false };
     let targs = p.tys.elems(fi.args);
@@ -465,8 +479,8 @@ fn va_inst(p: *Program, id: i64, admitted: []const i64) -> bool {
     false
 }
 
-/// own.rs `owning_iter_next` (holders.kl `SC_OWNING`): is function `f` `next` or `next_back` of
-/// klc's owning iterators (LT3b, G)?
+/// holders.kl `SC_OWNING` during the recheck: is function `f` `next` or `next_back` of the
+/// library's owning iterators, `iter.IntoIter` and `iter.BoxIter` (milestone LT3b, G)?
 fn owning_iter_next(p: *const Program, f: i64) -> bool {
     let n = p.funcs[f].name[..];
     if !(text.ends_with(n, "::next") || text.ends_with(n, "::next_back")) || p.funcs[f].params.len == 0 {
@@ -483,7 +497,8 @@ fn owning_iter_next(p: *const Program, f: i64) -> bool {
     }
 }
 
-/// mono.rs `laid_out`: no type parameter in `t`, nor in the fields and payloads it holds.
+/// Can type `t` be laid out: no type parameter in it, nor in the fields and payloads of the
+/// structs and enums it holds (`seen`: the types met, taken as laid out)?
 fn laid_out(p: *Program, t: i64, seen: *[dyn]i64) -> bool {
     for x in seen.iter() {
         if *x == t {
@@ -533,8 +548,9 @@ fn concrete(p: *Program, t: i64) -> bool {
     !p.tys.has_param(t) && laid_out(p, t, &seen)
 }
 
-/// mono.rs `check_modes`: a binding by address goes into a pointer to the value's own type, a
-/// binding by value into the value's type (pattern `q` of function `f` on a value of type `t`).
+/// The bindings of pattern `q` of function `f`, on a value of type `t`, by their modes
+/// (`mode_ok`): a binding by address goes into a pointer to the value's own type, a binding by
+/// value (or a take) into the value's type, a view binding only of an owner.
 fn modes(p: *Program, f: i64, q: i64, t: i64) {
     match p.hir.pats[q] {
         Pat.At(_, _, inner) => modes(p, f, inner, t),
@@ -596,7 +612,8 @@ fn mode_ok(p: *Program, f: i64, id: i64, mode: BindMode, part: i64) {
     }
 }
 
-/// mono.rs's scalars (`scalar`).
+/// The scalars, as mono.kl's `scalar` has them (integers, bools, pointers, function values,
+/// C-like enums, f64): an `==` of one without the program's `PartialEq` is normalized by mono.
 fn scalar(p: *Program, t: i64) -> bool {
     match p.tys.ty(t) {
         Type.Int(_) | Type.Bool | Type.Ptr(_, _) | Type.Fn(_, _) | Type.Enum(_) | Type.F64 => true,
@@ -604,8 +621,9 @@ fn scalar(p: *Program, t: i64) -> bool {
     }
 }
 
-/// mono.rs `recheck`'s shape checks of instance `id`: no type parameter left, `==`/`<` of
-/// scalars normalized, no layout query or type arguments left, bindings by their modes.
+/// The shape checks of instance `id` (its tree must be one lowering can take): no type parameter
+/// left, `==`/`<` of scalars normalized, no layout query or type arguments left, bindings by
+/// their modes.
 fn shapes(p: *Program, id: i64) {
     let bad = "the instance fails a check its generic body passed: ";
     ran("mono.shapes");
@@ -671,10 +689,11 @@ fn shapes(p: *Program, id: i64) {
     }
 }
 
-/// `mono.SC_MONO`: mono.rs's recheck, then `recheck_drops`. Each instance from `first` (and each
-/// function calling one) must pass own.rs and borrow.rs as code written by hand would (but V-a's,
-/// LT2's admitted ones given a plain view, LT2u's checked ones, and the functions calling those),
-/// and each instance's tree must be one lowering can take.
+/// `mono.SC_MONO`: the instances' recheck, then `recheck_drops`. Each instance from `first` (and
+/// each function calling one) must pass the ownership and borrow checks (instcheck.kl
+/// `own_borrow`) as code written by hand would (but `va_inst`'s, and the functions calling
+/// those), and each instance's tree must be one lowering can take (`shapes`). `admitted`: LT2's
+/// admitted instances.
 fn mono_recheck(m: *mono.Mono, first: i64, admitted: []const i64) {
     let n = m.p.funcs.len;
     var va: [dyn]bool = [];
@@ -709,8 +728,9 @@ fn mono_recheck(m: *mono.Mono, first: i64, admitted: []const i64) {
             all.push(id);
         }
     }
-    // (own.rs in its recheck mode; borrow.rs's `check_funcs`, as `check_instances` runs it, its
-    // editor notes off and its graphs quiet.)
+    // (holders.kl in its recheck mode, `SC_OWNING`; instcheck.kl `own_borrow`, as mono.kl's
+    // `check_instances` runs it, with the editor's recording off, `graph.REC`; `own_borrow`
+    // quiets the graphs, `graph.GQUIET`.)
     holders.SC_OWNING = Some(owning_iter_next);
     let rec = graph.REC;
     graph.REC = false;
@@ -718,15 +738,17 @@ fn mono_recheck(m: *mono.Mono, first: i64, admitted: []const i64) {
     m.p = instcheck.own_borrow(take(&m.p), all[..], first, &m.xseed, &inner);
     graph.REC = rec;
     holders.SC_OWNING = None;
-    // (klc's recheck always runs own.rs and borrow.rs over `all`; a run without the whole
-    // program's sets checked less than that, which a self-check must not let pass unseen: MINOR 2.)
+    // (The retired Rust klc's recheck always ran the ownership and borrow checks over `all`; a
+    // run without the whole program's sets (`unseeded`) checks less than that, which a self-check
+    // must not let pass unseen: MINOR 2.)
     if all.len > 0 && inner.unseeded.len > 0 {
         let at = all[0];
         fail(&m.p, at, m.p.funcs[at].span, format("the recheck of the instances wasn't seeded (", inner.unseeded, "): it checked less than klc's")[..]);
     }
     for d in inner.diags.iter() {
         if !d.warning {
-            // (NIT 4: the function of `all` holding the diagnostic's span, as mono.kl's chain finds it.)
+            // (NIT 4: the function of `all` holding the diagnostic's span, as mono.kl's chain finds
+            // it.)
             var at = -1;
             for i in all.iter() {
                 let f = &m.p.funcs[*i];
@@ -747,8 +769,9 @@ fn mono_recheck(m: *mono.Mono, first: i64, admitted: []const i64) {
     recheck_drops(m);
 }
 
-/// traits.rs `recheck_drops` (the review's M-2): each type with a `Drop` that a `drop` reaches
-/// (its parts, as the helper drops them) has its `drop` recorded in `Program.impl_fns`.
+/// The drop helpers' functions (the review's M-2): each type with a `Drop` that a drop reaches
+/// (a type mono's `dropped_types` gives, or a `drop(x)`'s, and its parts, as the helper drops
+/// them) has its `drop` recorded in `Program.impl_fns`, or the helper would skip it.
 fn recheck_drops(m: *mono.Mono) {
     if types.DROP >= m.p.tys.traits.defs.len {
         return;
@@ -828,7 +851,7 @@ fn recheck_drops(m: *mono.Mono) {
     }
 }
 
-// ---- borrow.rs's holder coverage (X7's walks, milestone LT2x) -----------------------------------
+// ---- the graph builder's holder coverage (X7's walks, milestone LT2x) --------------------------
 
 /// The holder-typed expressions of the function being built that `expr` reached, or a form covered
 /// (`SEEN[e] == GEN`), and those `place` reached in the statement under way (`PLACED`).
@@ -849,7 +872,9 @@ fn seen(e: i64) -> bool {
     e < SEEN.len && SEEN[e] == GEN
 }
 
-/// `graph.SC_GRAPH`.
+/// `graph.SC_GRAPH` (`what` as graph.kl's `SC_GRAPH` says): 1 and 5 cover nodes; 2 notes what
+/// `place` reached, 3 forgets it at a statement's end, 4 covers it; 6, at function `x`'s end,
+/// fails on any holder-typed node not covered; 7 checks the events' order for `Loans.new`.
 fn graph_check(b: *Bd, what: i64, x: i64) {
     if what == 1 {
         see(x);
@@ -901,7 +926,8 @@ fn graph_check(b: *Bd, what: i64, x: i64) {
         GEN += 1;
         PLACED = [];
     } else if what == 7 {
-        // loans.rs `Loans::new`: TH's events follow the `Copy` they belong to.
+        // (Called by loans.kl `Loans.new`.) Milestone TH: each `Part`, `Made` and `ElemAssign`
+        // event comes right after the `Copy` it belongs to.
         for k in 0..b.blocks.len {
             for i in 0..b.blocks[k].evs.len {
                 var d = -1;
@@ -926,13 +952,14 @@ fn graph_check(b: *Bd, what: i64, x: i64) {
     }
 }
 
-// ---- loans.rs's ------------------------------------------------------------------------------
+// ---- the loans' checks -----------------------------------------------------------------------
 
-/// `loans.SC_LOANS`.
+/// `loans.SC_LOANS` on state `st` (`what`, `a` and `c` as loans.kl's `SC_LOANS` says): 1
+/// `check_families`, 2 F2 step 3, 3 LD155's destination.
 fn loans_check(l: *const Loans, b: *Bd, st: *const LState, what: i64, a: []const i64, c: []const i64) {
     if what == 1 {
-        // `State::check_families` (the fourth verification's BLOCKER 1): each element's entry in
-        // `eloans` comes with its tuple's.
+        // `check_families` (the fourth verification's BLOCKER 1), after `parts_step`: each
+        // element's entry in `eloans` comes with its tuple's.
         for e in st.eloans.iter() {
             let p = l.hp(e.h);
             if p.len == 0 {
@@ -947,7 +974,7 @@ fn loans_check(l: *const Loans, b: *Bd, st: *const LState, what: i64, a: []const
         }
     } else if what == 2 {
         // F2 step 3 (LT1+, LD536): a new writable loan joins no marked holder that already holds a
-        // writable view of an overlapping place (`Ev::Args` kept them apart at the call).
+        // writable view of an overlapping place (`Ev.Args` kept them apart at the call).
         for v in a {
             let had = st.get(v);
             for n in c {

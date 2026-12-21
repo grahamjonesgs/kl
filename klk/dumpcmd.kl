@@ -93,8 +93,8 @@ fn install() {
 
 /// `klc dump-ast [--tokens | --roles | --modules | --merged] [--digest-builtin] [--fixes] [--lib
 /// DIR] FILE` (hidden; SH1, SH2a0): the tokens, each token's role in the parse, the syntax tree,
-/// or the modules loaded or merged, as the Rust klc's `dump-ast` printed them; then the
-/// diagnostics and, with `--fixes`, their fixes (SH6e).
+/// or the modules loaded or merged, in the forms the retired Rust klc's `dump-ast` printed; then
+/// the diagnostics and, with `--fixes`, their fixes (SH6e).
 fn dump_ast(args: []const str) {
     var tokens = false;
     var roles = false;
@@ -110,7 +110,7 @@ fn dump_ast(args: []const str) {
         if a == "--tokens" {
             tokens = true;
         } else if a == "--fixes" {
-            // (Hidden, SH6e: each diagnostic's fixes, as klc's.)
+            // (Hidden, SH6e: each diagnostic's fixes, `dump.fixes`.)
             with_fixes = true;
         } else if a == "--roles" {
             roles = true;
@@ -199,10 +199,12 @@ fn dump_ast(args: []const str) {
     spill.say(out);
 }
 
-/// `klk dump-hir --sigs`: names::collect's table, as `klc dump-hir --sigs`
-/// prints it (SH2a1; dumphir.kl). The libraries and the runtime's C text, whose names an
-/// `extern` can't take, are the embedded ones (libtext.kl); `--libdir` (else `KLK_LIB`) only
-/// checks a directory against them.
+/// `klc dump-hir [--sigs | --digest-builtin] [--layouts] [--test] [--target T] [--mmio M] [--lib]
+/// [--libdir DIR] FILE` (hidden), in the forms the retired Rust klc's `dump-hir` printed: with
+/// `--sigs`, collect.kl's table (`dumphir.sigs`, SH2a1); else the checker's result at hook A
+/// (`dumphir.hook_a`, then the diagnostics and `dumphir.items`, SH2b1). The libraries and the
+/// runtime's C text, whose names an `extern` can't take, are the embedded ones (libtext.kl);
+/// `--libdir` (else `KLK_LIB`) only checks a directory against them.
 fn dump_hir(args: []const str) {
     var sigs = false;
     var layouts = false;
@@ -297,7 +299,7 @@ fn dump_hir(args: []const str) {
 }
 
 /// `--dump-at`'s dump (pipeline.kl's `DUMP_RAW`): the program `p` at hook `at` in hirio's format,
-/// as the Rust klc's `dump-hir --raw` printed it without its tail (the drops' builder inputs and
+/// the retired Rust klc's `dump-hir --raw` form without its tail (the drops' builder inputs and
 /// the diagnostics). `n_diags`: the diagnostics' count at the hook; `regions`: the instance
 /// regions' (0 at B). Written to `out` (standard output without one) as it is made, not held
 /// whole (SH4-4: hook D's ~20 MB String, copied as it grew, held klk/main.kl's peak).
@@ -321,12 +323,12 @@ fn raw(p: Program, src: *const Source, at: str, target: str, mmio: str, n_diags:
 /// The usage of `klk dump-ide` (hidden, SH6e).
 let IDE_USAGE: str = "usage: klc dump-ide [--target TARGET] [--module] [--off] FILE\n";
 
-/// `klk dump-ide [--target T] [--module] [--off] FILE` (hidden, SH6e):
-/// klc's dump-ide (the Rust klc's dump_hir/ide.rs), the oracle of the recorder and
-/// the fixes: the front end as the language server's analysis runs it
-/// (every library of J's loaded, `--module` a file without `fn main` as a
-/// module), the index recorded (not with `--off`), then the diagnostics
-/// and their fixes.
+/// `klc dump-ide [--target T] [--module] [--off] FILE` (hidden, SH6e), in the
+/// form of the retired Rust klc's `dump-ide`, the oracle of the recorder and
+/// the fixes (sh6.py's ide form): the front end as the language server's
+/// analysis runs it (every library region loaded, `--module` a file without
+/// `fn main` as a module), the index recorded (not with `--off`), then the
+/// diagnostics and their fixes (`check_out`).
 fn ide_cmd(args: []const str) {
     var target = "x86_64-linux";
     var module_ok = false;
@@ -362,13 +364,13 @@ fn ide_cmd(args: []const str) {
         os.eprint(IDE_USAGE);
         os.exit(2)
     };
-    // (Unreadable: klc's line, on stdout, before anything else.)
+    // (Unreadable: the `error: klc: can't read` line, on stdout, before anything else.)
     if let Err(why) = paths.read_to_string(path) {
         spill.say(format("error: klc: can't read ", path, ": ", why, "\n"));
         os.exit(1);
     }
-    // (klc's `jlib::with_all`, as lsp.rs's `analyze`: `check_file`'s
-    // `ide_begin`.)
+    // (Every library region loaded, as in the language server's analysis:
+    // `check_file`'s `ide_begin` with `ide`.)
     let mode = pipeline.CheckMode { keys: false, fixes: false, record: !off, module_ok: module_ok, ide: true };
     pipeline.check_file(path, target, None, os.getenv("KLK_LIB"), os.getenv("KLK_PINNED").is_some(), false, false, mode);
 }
@@ -379,14 +381,14 @@ fn ide_cmd(args: []const str) {
 fn check_out(path: str, target: str, mode: *const pipeline.CheckMode, rec: *const ide.Index, fin: []const types.Tys, ds: *const Diags, src: *const Source) {
     var o: String = [];
     if mode.ide {
-        // `klk dump-ide` (SH6e): as the Rust klc's dump_hir/ide.rs prints it.
+        // `klc dump-ide` (SH6e), the retired Rust klc's form.
         append(&o, "file ", path, "\ntarget ", target, " module ", mode.module_ok, " record ", if mode.record { "on" } else { "off" }, "\n");
         if rec.on {
             dumpide.index_lines(&o, rec, &fin[0]);
         }
         textfmt.diagnostics(&o, ds, src);
-        // (klk keeps no diagnostic sites: sh6.py's ide form writes klc's
-        // `-` too, SH6e's decision.)
+        // (klk keeps no diagnostic sites: each is `-`, as sh6.py's ide form
+        // wrote the retired Rust klc's too, SH6e's decision.)
         append(&o, "sites\n");
         for k in 0..ds.list.len {
             append(&o, "site ", k, " -\n");
@@ -413,16 +415,17 @@ fn records_b(g: *const names.Names, vd: *const hir.Verdicts, vv: *const Option<h
     format(verdict_records(vd, vv), graph_records(g))
 }
 
-/// The records at B the graph reads (klc's section, sh5.rs `at_b`):
+/// The records at B the graph reads (the `--sh5` section's, SH5a1):
 /// `lt_leaves [(S3 [([0], 0), ([1, 2], 1)]) ...]` by declaration, structs
-/// first, and `t_outlives [(F3 [(P4 "a") ...]) ...]` by function (SH5a1).
+/// first, and `t_outlives [(F3 [(P4 "a") ...]) ...]` by function.
 fn graph_records(g: *const names.Names) -> String {
     var o: String = [];
     var ks: [dyn]i64 = [];
     for k in g.lt_leaves.keys() {
         ks.push(k);
     }
-    // (klc's `DeclKey` order: the structs by id, then the enums.)
+    // (The declarations' order, the retired Rust klc's `DeclKey` order: the structs by id, then
+    // the enums; a key is the id times 2, plus 1 for an enum.)
     var i = 1;
     while i < ks.len {
         var j = i;
@@ -482,11 +485,11 @@ fn graph_records(g: *const names.Names) -> String {
     o
 }
 
-/// klc's `--sh5` records at hook A (sh5.rs `at_a`): each obligation
-/// (callonly.rs `Obligation`, viewparams.rs `ViewObligation`) as pushed,
-/// types as the raw dumps print them. (`stmt -`: the views form doesn't
-/// compare klc's `stmt_lo`, which places only a quick fix, SH5b-2.)
-/// pipeline.kl's `SH5_A`.
+/// The `--sh5` records at hook A: each obligation (names.kl's `obligations`,
+/// which callonly.kl checks, and `view_obligations`, viewparams.kl's) as
+/// pushed, types as the raw dumps print them (hirio.kl `wty`). (`stmt -`: the
+/// views form never compared where the statement starts, which places only
+/// a quick fix, SH5b-2.) pipeline.kl's `SH5_A`.
 fn records_a(g: *const names.Names) -> String {
     var o: String = [];
     for ob in g.obligations.iter() {
@@ -530,7 +533,7 @@ fn records_a(g: *const names.Names) -> String {
     o
 }
 
-/// A verdict's reason as klc's section prints it: `ok`, or `LO-HI "WHAT"`.
+/// A verdict's reason as the section prints it: `ok`, or `LO-HI "WHAT"`.
 fn reason_text(o: *String, r: *const Option<hir.Reason>) {
     match *r {
         Some(x) => {
@@ -541,10 +544,9 @@ fn reason_text(o: *String, r: *const Option<hir.Reason>) {
     }
 }
 
-/// klc's `--sh5` verdict records at hook B (sh5.rs `at_b`): `verdicts
-/// call_only [(F3 P7 ok) ...]` and `result_only`, by (function, parameter),
-/// and `view_verdicts none` or `view_verdicts admits [(P7 ok) ...]` by
-/// parameter (SH5b-2).
+/// The `--sh5` verdict records at hook B: `verdicts call_only [(F3 P7 ok)
+/// ...]` and `result_only`, by (function, parameter), and `view_verdicts
+/// none` or `view_verdicts admits [(P7 ok) ...]` by parameter (SH5b-2).
 fn verdict_records(vd: *const hir.Verdicts, vv: *const Option<hir.ViewVerdicts>) -> String {
     var o: String = [];
     for w in 0..2 {
@@ -598,19 +600,20 @@ fn verdict_records(vd: *const hir.Verdicts, vv: *const Option<hir.ViewVerdicts>)
     o
 }
 
+/// Does declaration key `a` come after `b` (the structs by id, then the enums)?
 fn leaf_key_after(a: i64, b: i64) -> bool {
     a % 2 > b % 2 || (a % 2 == b % 2 && a / 2 > b / 2)
 }
 
 /// `klk build --dump-at X --sh5` (hidden; SH5a0, the views form, SH5's
-/// design §2.2): klk's `sh5` section, before the dump (klc's is inside its
-/// raw dump; unitgold.py stores klk's as `sh5|`, h2 review M1). klk has the diagnostics' count
+/// design §2.2): klk's `sh5` section, before the dump (the retired Rust klc's was inside its
+/// raw dump; unitgold.py stores this one as `sh5|`, h2 review M1). klk has the diagnostics' count
 /// at hook A and the ranges of the passes between A and B it runs
 /// (`linux`, `expansion`, `recursive_views`, `contexts`, and after the
 /// bridge `r9_walk` and `f8walk`: SH5f1); `recs`: the obligations at hook
 /// A, the verdicts (SH5b-2) and the graph's records (`records_a`, `records_b`); `r9`, `f8`:
 /// r9_walk's and f8walk's ranges, where klk ran them (not after the front
-/// end refused: klc returns before hook B; SH5f2, SH5e).
+/// end refused: the build stops before hook B; SH5f2, SH5e).
 /// pipeline.kl's `SH5_SECTION`.
 fn section(marks: *const [10]i64, recs: str, r9: Option<Range2>, f8: Option<Range2>) -> String {
     var o: String = [];
@@ -621,7 +624,7 @@ fn section(marks: *const [10]i64, recs: str, r9: Option<Range2>, f8: Option<Rang
     }
     append(&o, "pass linux ", marks[5], " ", marks[6], "\npass expansion ", marks[6], " ", marks[7], "\npass recursive_views ", marks[7], " ", marks[8], "\npass contexts ", marks[8], " ", marks[9], "\n");
     // (r9_walk and f8walk: SH5f1. After the front end's refusal neither is
-    // printed: klc returns before hook B and runs neither. SH5f2 for
+    // printed: the build stops before hook B and runs neither. SH5f2 for
     // f8walk, SH5e for r9_walk: plan §54.)
     if let Some(r) = r9 {
         append(&o, "pass r9_walk ", r.a, " ", r.b, "\n");

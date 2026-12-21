@@ -1,31 +1,40 @@
-//! Markdown for doc comments, and Kl's syntax colouring in HTML (ported from the Rust
-//! klc's markdown.rs). Stage: tools (doc). Not part of the compiler: the text helpers
-//! the compiler uses are in trimtext.kl (P7).
+//! Markdown for doc comments, and Kl's syntax colouring in HTML (milestone G, `klc doc`).
+//! Stage: tools (doc). Not part of the compiler: the text helpers the compiler uses are in
+//! trimtext.kl (P7).
 //!
 //! Entry points: `to_html` (a doc comment's text as HTML), `inline`, `summary` (first
 //! paragraph), `code_blocks` (the fenced examples `test --doc` runs), `tokens`, `highlight`
 //! and `highlight_lines` (Kl source as coloured HTML), `class_name`, and `escape` (the `trim`
-//! helpers and `ws_at`, `ws_before` are trimtext.kl's). `markdown_main` is a
-//! test driver. Called by doc.kl, dochtml.kl, docmain.kl and doctest.kl (the tools only: the
-//! compiler's `trim` helpers are trimtext.kl's, P7).
+//! helpers and `ws_at`, `ws_before` are trimtext.kl's). `markdown_main` is the hidden md form
+//! (`klc doc --markdown FILE`, SH6a0). Called by doc.kl, dochtml.kl, docmain.kl and doctest.kl
+//! (the tools only: the compiler's `trim` helpers are trimtext.kl's, P7).
 //!
-//! A small subset of CommonMark, written for safety first: every character
-//! of the input is escaped. Blocks: paragraphs, fenced and indented code,
-//! ATX headings, lists, block quotes, rules. Inline: code spans, backslash
-//! escapes, strong, emphasis, links and autolinks. See markdown.rs.
+//! A small subset of CommonMark, enough for doc comments, written for safety first: every
+//! character of the input is escaped, so no HTML in a doc comment (a `<script>`, an `onclick`)
+//! reaches the page as markup.
 //!
-//! Kl's shape:
-//! - **The resolver** (Rust's `Resolver<'a> = &dyn Fn(&str) -> Option<String>`)
-//!   is a `*const dyn Fn(str) -> Option<String>`: a caller passes `&f` of a
-//!   closure it made (`let f = |t: str| -> Option<String> {...}`), and it
-//!   gets the code span's text and answers the href, if any.
-//! - **Tokens** (`tokens`) are `Tok { class, lo, hi }`: a class number
-//!   (`CLS_*`; `class_name` gives Rust's text: "", "kw", "type", ...) and the
-//!   byte range of the text in the source given.
-//! - **Unicode:** the text is bytes; where Rust asks `char::is_whitespace`
-//!   or `is_control` (trim, blank lines, rules, a link's characters) the
-//!   helpers `ws_at` and `ws_before` (trimtext.kl) know White_Space, which is
-//!   all of it that these sites use.
+//! Blocks: paragraphs; fenced code blocks (```` ``` ```` or `~~~`, three or more; the info
+//! string's first word is the language, Kl for none or `kl`); indented code blocks (four
+//! spaces), shown as plain text; ATX headings (`#` to `######`); bullet lists (`-`, `*`, `+`) and
+//! ordered lists (`1.` or `1)`), nested by indentation; block quotes (`>`); thematic breaks
+//! (`---`, `***`, `___`). Inline: code spans (a run of N backticks ends at the next run of
+//! exactly N), backslash escapes, `**strong**`, `*emphasis*`, `[text](https://...)` links and
+//! `<https://...>` autolinks (http, https and mailto only: other URLs are shown as text). Not
+//! supported: raw HTML (escaped), setext headings, tables, reference links, hard line breaks.
+//!
+//! A code span whose text names an item (`trim`, `text.Split.next`, `Option`) links to it when
+//! the caller's resolver knows it.
+//!
+//! Shape:
+//! - **The resolver** is a `*const dyn Fn(str) -> Option<String>`: a caller passes `&f` of a
+//!   closure it made (`let f = |t: str| -> Option<String> {...}`), and it gets the code span's
+//!   text and answers the href, if any.
+//! - **Tokens** (`tokens`) are `Tok { class, lo, hi }`: a class number (`CLS_*`; `class_name`
+//!   gives its text, the guide's `tok-` class: "", "kw", "type", ...) and the byte range of the
+//!   text in the source given.
+//! - **Unicode:** the text is bytes, read as UTF-8; where Unicode matters (trim, blank lines,
+//!   rules, a link's characters) the helpers `ws_at` and `ws_before` (trimtext.kl) know
+//!   White_Space, and `safe_url` the C1 controls, which is all of it that these sites use.
 //!
 //! Relies on: os, text, ascii, paths, spill, diag and trimtext.
 use os;
@@ -36,7 +45,8 @@ use ascii;
 use diag;
 use trimtext.{ws_at, ws_before, trim_start, trim_end, trim};
 
-/// Rust's `MAX_NESTING`: how deep blocks and inline spans may nest.
+/// How deep blocks (quotes, lists) and inline spans (emphasis, links) may nest; deeper, the
+/// rest is text (the review's m4: 20 000 nested quotes overflowed the stack).
 pub let MAX_NESTING: i64 = 64;
 
 // ---- characters ----------------------------------------------------------------
@@ -66,7 +76,7 @@ fn is_punct(c: u8) -> bool {
     (c >= 33 && c <= 47) || (c >= 58 && c <= 64) || (c >= 91 && c <= 96) || (c >= 123 && c <= 126)
 }
 
-/// `u8::is_ascii_whitespace`: not the vertical tab.
+/// ASCII white space as Rust's `u8::is_ascii_whitespace` has it: not the vertical tab.
 fn is_aws(c: u8) -> bool {
     c == ' ' || c == '\t' || c == '\n' || c == 12 || c == '\r'
 }
@@ -75,7 +85,7 @@ fn is_hex(c: u8) -> bool {
     is_digit(c) || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')
 }
 
-/// `s.trim().is_empty()`.
+/// Is `s` only White_Space (Rust's `s.trim().is_empty()`)?
 fn blank(s: str) -> bool {
     var i = 0;
     while i < s.len {
@@ -112,7 +122,6 @@ fn id_prefix(s: str) -> i64 {
     n
 }
 
-/// Rust's `str::lines`: split at `\n`, one `\r` before it dropped, no last empty line.
 /// A line of the text: its bytes `lo..hi` (lines are kept as ranges, since a
 /// `[dyn]str` can hold only static text).
 struct Ln {
@@ -124,6 +133,8 @@ fn txt(md: str, l: Ln) -> str {
     md[l.lo..l.hi]
 }
 
+/// `md`'s lines onto `out`, as Rust's `str::lines` splits: at `\n`, one `\r` before it
+/// dropped, no last empty line.
 fn split_lines(md: str, out: *[dyn]Ln) {
     var start = 0;
     var i = 0;
@@ -217,10 +228,13 @@ pub let B_RULE: i64 = 5;
 /// A list item (the children of a list).
 pub let B_ITEM: i64 = 6;
 
-/// A block of a Markdown document, one struct for every kind (Rust's `Block`):
+/// A block of a Markdown document, one struct for every kind (`kind`, a `B_*`):
 /// `text` is a paragraph's or heading's text or a code block's text; `n` a
 /// heading's level or a list's start (-1: a bullet list); `kids` a quote's
-/// blocks, a list's items (`B_ITEM`s) or an item's blocks.
+/// blocks, a list's items (`B_ITEM`s) or an item's blocks. A code block has
+/// its info string (`info`, empty for an indented one), the line of its first
+/// line of code (`line`, 0-based, in the document) and whether it was fenced;
+/// a list whether it is tight (no blank line between its items).
 pub struct Block {
     kind: i64,
     text: String,
@@ -245,7 +259,8 @@ pub struct CodeBlock {
     line: i64,
 }
 
-/// The words of an info string after the language that `klc test --doc` knows.
+/// The words of an info string after the language that `klc test --doc` knows (rustdoc's
+/// style too: `no_run` alone, `kl,no_run`).
 pub let FLAGS: [3]str = ["no_run", "ignore", "fragment"];
 
 fn is_flag(w: str) -> bool {
@@ -253,7 +268,7 @@ fn is_flag(w: str) -> bool {
 }
 
 /// The `k`th word of an info string: split at white space and commas, but a
-/// `targets=A,B` word whole.
+/// `targets=A,B` word (the review of Q2, n5) whole.
 fn word_at(info: str, k: i64) -> Option<str> {
     var n = 0;
     var i = 0;
@@ -298,7 +313,8 @@ fn word_at(info: str, k: i64) -> Option<str> {
 }
 
 impl CodeBlock {
-    /// The machines a Kl example is for (`targets=x86,baremetal`), if it says.
+    /// The machines a Kl example is for (`targets=x86,baremetal`: `x86`, `linux`, `baremetal`,
+    /// as the guide's blocks say), if it says.
     pub fn targets(self) -> Option<[dyn]String> {
         var k = 0;
         while true {
@@ -327,7 +343,7 @@ impl CodeBlock {
     }
 
     /// The language: the info string's first word ("" for none, or when the
-    /// first word is a flag).
+    /// first word is a flag: ```` ```no_run ```` is Kl).
     pub fn lang(self) -> str {
         let info = self.info[..];
         let Some(w) = word_at(info, 0) else { return "" };
@@ -374,7 +390,9 @@ impl CodeBlock {
         false
     }
 
-    /// Why this fence may not be tested as meant, if so.
+    /// Why this fence may not be tested as meant, if so: a language that looks like a flag
+    /// (`norun`, `should_panic`, `kl-no_run`), or a Kl fence with a word `klc test --doc`
+    /// doesn't know.
     pub fn suspicious(self) -> Option<String> {
         let info = self.info[..];
         if self.is_kl() {
@@ -439,6 +457,7 @@ fn strip_off(l: str, n: i64) -> i64 {
     l.len
 }
 
+/// `l` without `n` columns of leading white space (or all it has).
 fn strip_indent(l: str, n: i64) -> str {
     l[strip_off(l, n)..]
 }
@@ -451,7 +470,8 @@ struct Fence {
     info: String,
 }
 
-/// A fence's opening, if `l` opens one (at most three spaces in).
+/// A fence's opening: its character, length, indentation and info string, if `l` opens one
+/// (at most three spaces in).
 fn fence_open(l: str) -> Fence {
     let none = Fence { ok: false, c: 0, n: 0, ind: 0, info: [] };
     let ind = indent_of(l);
@@ -570,7 +590,9 @@ struct Marker {
     rest: i64,
 }
 
-/// A list item's marker.
+/// A list item's marker, if `l` starts with one: the bullet char or the ordered delimiter
+/// (`kind`), the start number for an ordered one, the item's content column and where the
+/// content starts.
 fn list_marker(l: str) -> Marker {
     let none = Marker { ok: false, kind: 0, num: 0, col: 0, rest: 0 };
     let ind = indent_of(l);
@@ -857,7 +879,8 @@ fn walk(bs: []const Block, out: *[dyn]CodeBlock) {
     }
 }
 
-/// Every fenced code block of a document, in order (nested in lists and quotes too).
+/// Every fenced code block of a document, in order (nested in lists and quotes too); an
+/// indented one is never a doc test.
 pub fn code_blocks(md: str) -> [dyn]CodeBlock {
     var lines: [dyn]Ln = [];
     split_lines(md, &lines);
@@ -940,7 +963,8 @@ fn render(bs: []const Block, link: *const dyn Fn(str) -> Option<String>, h1: i64
     }
 }
 
-/// Is `url` one a link may have (http, https or mailto)?
+/// Is `url` one a link may have (http, https or mailto; never `javascript:` or another scheme;
+/// no white space, control, `<`, `>` or `"` in it)?
 fn safe_url(url: str) -> bool {
     if !(lower_eq_prefix(url, "https://") || lower_eq_prefix(url, "http://") || lower_eq_prefix(url, "mailto:")) {
         return false;
@@ -975,6 +999,8 @@ fn run_end(s: str, i: i64, c: u8) -> i64 {
     j
 }
 
+/// The last search for a code span's close, by its backtick run's length `n`: from `f`, found
+/// at `r` (-1: none).
 struct CodeEnt {
     n: i64,
     f: i64,
@@ -982,11 +1008,16 @@ struct CodeEnt {
 }
 
 /// Searches for closing delimiters, remembered so that a line of openers
-/// without closers costs linear time (Rust's `Closers`; -1 is `None`).
+/// without closers (`*a *a *a ...`) costs linear time, not quadratic; -1 is
+/// none.
 struct Closers {
+    /// Per backtick run length: the last search's start and result.
     code: [dyn]CodeEnt,
+    /// Per emphasis delimiter (`*`, `**`): a start from which none closes.
     no_close: [2]i64,
+    /// The last search's start for `]`, `)` and `>` (`find_next`)...
     nf: [3]i64,
+    /// ... and what it found (-1 with a start of 0: no search yet).
     nr: [3]i64,
 }
 
@@ -1142,7 +1173,9 @@ fn contains_byte(s: str, c: u8) -> bool {
     false
 }
 
-/// Inline Markdown at nesting `depth`; `links`: false inside a link's text.
+/// Inline Markdown at nesting `depth` (from MAX_NESTING on, emphasis and links are text);
+/// `links`: false inside a link's text (no link inside a link: code spans aren't linked, `[a](u)`
+/// and `<u>` are text).
 fn inline_at(s: str, link: *const dyn Fn(str) -> Option<String>, depth: i64, links: bool, out: *String) {
     var i = 0;
     // The start of the text not yet written (escaped when it is).
@@ -1339,7 +1372,7 @@ pub let CLS_ATTR: i64 = 7;
 pub let CLS_DEV: i64 = 8;
 pub let CLS_CONST: i64 = 9;
 
-/// Rust's class text: "", kw, type, num, str, com, fn, attr, dev, const.
+/// A class's text, the guide's `tok-` class: "", kw, type, num, str, com, fn, attr, dev, const.
 pub fn class_name(c: i64) -> str {
     if c == CLS_KW {
         return "kw";
@@ -1378,6 +1411,7 @@ pub struct Tok {
     hi: i64,
 }
 
+// The words the guide's page colours (tools/build-guide-html.py's KEYWORDS), by class.
 let KW = ["fn", "let", "var", "if", "else", "while", "loop", "for", "in", "break", "continue", "return", "struct", "enum", "match", "defer", "as", "const", "use", "device", "reg", "at", "interrupt", "shared", "critical", "every", "wait", "until", "change", "from", "within", "ack", "box", "unsafe", "raw", "pub", "extern", "export", "impl", "self", "Self", "test"];
 let CONSTS = ["true", "false", "null", "Some", "None", "Ok", "Err"];
 let TYPES = ["i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "f64", "bool", "str", "String", "dyn", "Option", "Result", "Copy", "Clone", "PartialEq", "Eq", "PartialOrd", "Ord", "Debug", "Display", "Drop", "Formatter", "From", "Into", "TryFrom", "TryInto", "Iterator", "Fn", "FnMut", "FnOnce"];
@@ -1485,7 +1519,8 @@ fn word_kw(src: str, w: str, start: i64, i: i64, before: str) -> bool {
     in_list(KW[..], w)
 }
 
-/// Kl source as pieces: the class (`CLS_NONE` for plain text) and the bytes.
+/// Kl source as pieces: the class (`CLS_NONE` for plain text, else one of the guide's `tok-`
+/// classes) and the bytes.
 pub fn tokens(src: str) -> [dyn]Tok {
     var out: [dyn]Tok = [];
     var i = 0;
@@ -1624,8 +1659,9 @@ pub fn highlight(src: str) -> String {
     out
 }
 
-/// Kl source as HTML, one string per line (a span that runs over lines is
-/// closed at each line's end and opened again on the next).
+/// Kl source as HTML, one string per line (a span that runs over lines, a
+/// block comment or a string, is closed at each line's end and opened again
+/// on the next).
 pub fn highlight_lines(src: str) -> [dyn]String {
     var lines: [dyn]String = [];
     lines.push([]);

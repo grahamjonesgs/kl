@@ -1,14 +1,14 @@
-//! `klc dump-ast`'s printers (ported from the Rust klc's dump.rs), in klc-tools only since P4
-//! (SELF_HOSTING_PLAN §100). Stage: tools (the text forms of the front end).
+//! `klc dump-ast`'s printers, in klc-tools only since P4 (SELF_HOSTING_PLAN §100). Stage: tools
+//! (the text forms of the front end).
 //!
-//! `klc dump-ast` (dumpcmd.kl) prints each node as Rust's `{:?}` does, the text the Rust klc's
-//! hidden `dump-ast` printed. This file writes that text for klk's tokens (`tokens`, `dtok`),
-//! parser roles (`roles`), syntax tree (`tree_lines` with a `Ctx`, `bound`), modules (`loaded`)
-//! and merged module (`merged`), and the diagnostics' fixes (`fixes`). The small writers
-//! (`dbytes`, `dspan`, `binop_name`) mimic Rust's `Debug` output and are shared by dumphir.kl,
-//! dumpide.kl and hirio.kl; the text helpers (`dstr`, `escaped`, `lossy` and `diagnostics`,
-//! which `klc` uses too, and `fnv` and `hex16`, which only the tools and dumps call) are
-//! textfmt.kl's.
+//! `klc dump-ast` (dumpcmd.kl) prints each node in the form of Rust's `{:?}`: the text the retired
+//! Rust klc's hidden `dump-ast` printed, which the dumps keep. This file writes that text for klk's
+//! tokens (`tokens`, `dtok`), parser roles (`roles`), syntax tree (`tree_lines` with a `Ctx`,
+//! `bound`), modules (`loaded`) and merged module (`merged`), and the diagnostics' fixes (`fixes`).
+//! The small writers (`dbytes`, `dspan`, `binop_name`) mimic Rust's `Debug` output and are shared
+//! by dumphir.kl, dumpide.kl and hirio.kl; the text helpers (`dstr`, `escaped`, `lossy` and
+//! `diagnostics`, which `klc` uses too, and `fnv` and `hex16`, which only the tools and dumps call)
+//! are textfmt.kl's.
 //!
 //! Callers: dumpcmd.kl (`dump-ast`, `--fixes`), dumphir.kl, dumpide.kl, hirio.kl, klfmt.kl
 //! (`dtok`). Relies on: ast.kl, lexer.kl, parser.kl (`Role`), modules.kl, merge.kl, symtab.kl,
@@ -68,7 +68,8 @@ pub fn dtok(out: *String, t: Tok, sy: *const Syms) {
     }
 }
 
-/// The name of a token kind without a value, as Rust spells the variant.
+/// The name of a token kind without a value, as `{:?}` spelled the retired Rust klc's variant
+/// (klk's `Tok` names are the same).
 fn tok_name(t: Tok) -> str {
     match t {
         Tok.Fn => "Fn",
@@ -179,8 +180,8 @@ pub fn roles(out: *String, toks: []const Token, roles: []const parser.Role, sy: 
 
 /// `--fixes` (SH6e): each fix of each diagnostic, in the list's order, with
 /// its site (the site map's key, `KIND/MODULE:FUNCTION#K`) and
-/// edits (spans in the position space of all files), as klc's dump.rs
-/// `fixes`.
+/// edits (spans in the position space of all files), in the retired Rust
+/// klc's form; sh6.py's forms read it.
 pub fn fixes(out: *String, diags: *const Diags) {
     append(out, "fixes\n");
     for i in 0..diags.list.len {
@@ -199,7 +200,7 @@ pub fn fixes(out: *String, diags: *const Diags) {
     }
 }
 
-// ---- the syntax tree, as Rust's `{:?}` of ast.rs's types ----------------
+// ---- the syntax tree (ast.kl's types), in the form of Rust's `{:?}` ----------------
 
 /// What printing a node reads: the arenas and the symbols.
 pub struct Ctx<'a> {
@@ -368,7 +369,7 @@ fn generics(o: *String, c: Ctx, l: List) {
     each(o, c, l, generic);
 }
 
-/// A bound, as `{:?}` of ast.rs's `BoundRef` (dumphir's `bound-refs` too).
+/// A bound (ast.kl's `BoundRef`) in the `{:?}` form (dumphir.kl's `bound-refs` lines too).
 pub fn bound(o: *String, c: Ctx, b: BoundRef) {
     append(o, "BoundRef { name: ");
     ident(o, c, b.name);
@@ -1626,7 +1627,7 @@ pub fn merged(o: *String, c: Ctx, g: *const Merged, digest: bool) {
     append(o, "]\n");
 }
 
-/// The indices of `texts` in byte order (as Rust's `String`s sort; stable).
+/// The indices of `texts` in byte order (as the retired Rust klc's `String`s sorted; stable).
 fn sorted(texts: []const String) -> [dyn]i64 {
     var v: [dyn]i64 = [];
     for i in 0..texts.len {

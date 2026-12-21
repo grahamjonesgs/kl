@@ -1,25 +1,28 @@
-//! klk's stack: it runs on a thread of its own with klc's stack size (see main.kl).
+//! klk's stack: `klc` and `klc-tools` run on a thread of their own with a large stack, and the
+//! parser's limit on a chain's height follows the stack they got (see main.kl).
 //!
-//! Stage: support (process start-up). klk recurses on an expression's depth, and the
-//! longest chains klc accepts (16,384 links) need ~31 MB of klk's frames, past the
-//! 8 MB a shell gives.
+//! Stage: support (process start-up). The parser, the checker and the constant evaluator
+//! recurse on an expression's depth, and the longest chains the parser takes (parser.kl
+//! `MAX_HEIGHT`, 16,384 links) need ~31 MB of klk's frames (SELF_HOSTING_PLAN §30), past
+//! the 8 MB a shell gives.
 //!
-//! As klc does (main.rs `on_klc_stack`), klk runs on a thread of its own (`run`): 256 MB
-//! of address space, or under an address space limit a quarter of what is left,
-//! halved while the thread can't be had. A thread's stack is a mapping, not the main
-//! thread's, so no `RLIMIT_STACK` caps it: under a hard 8 MB limit klk takes what klc
-//! takes.
+//! So klk runs on a thread of its own (`run`): STACK (256 MB) of address space, or under an
+//! address space limit a quarter of what is left beyond THREAD_COST (`wanted`), halved while
+//! the thread can't be had (the mapping refused: the board without swap), down to STACK_MIN.
+//! A thread's stack is a mapping, not the main thread's, so no `RLIMIT_STACK` caps it: a hard
+//! 8 MB limit doesn't shorten the chains klk takes (KF9, SELF_HOSTING_PLAN §63.1).
 //!
-//! Without a thread (none can be had), klk runs on the main thread with klc's limit
-//! for it (`height_for(8 MB)`), and raises its soft limit to min(hard, 128 MB)
-//! (`raise`), giving it back before clang and the tests run (`restore`). `main_stack`
-//! is that main-thread size. (Kl can't size its own stack or pass a function to C:
-//! OPEN_ITEMS §1h 21; `run` reads an `export fn`'s address from its function value,
-//! which is C's pointer to it.)
+//! Without a thread (none can be had, or the address space limit leaves too little), klk runs
+//! on the main thread with the parser's limit for an 8 MB stack (`height_for(main_stack())`),
+//! and raises its soft limit to min(hard, 128 MB) (`raise`), giving it back before clang and the
+//! tests run (`restore`). (Kl can't size its own stack or pass a function to C: OPEN_ITEMS §1h
+//! 21; `run` reads an `export fn`'s address from its function value, which is C's pointer to it.)
 //!
-//! Invariants: `height_for` is klc's formula for the parser's height limit; main.kl
-//! passes it to `parser.set_height` before any parse, so klk refuses a chain exactly
-//! where klc does. Called from main.kl, pipeline.kl and tools.kl.
+//! Invariants: `height_for` gives the parser's height limit for the stack klk runs on; main.kl
+//! and tools.kl pass it to `parser.set_height` before anything is parsed, so with less stack a
+//! long chain is refused, not a crash. The constants and the formula are the retired Rust klc's
+//! (its release build's), so the limits are the same as they were. Called from main.kl and
+//! tools.kl (`run`, `height_for`, `main_stack`, `raise`) and pipeline.kl (`restore`).
 
 /// C's `struct rlimit` (x86-64 glibc and klausscpu's musl: two 64-bit
 /// words).
@@ -55,7 +58,7 @@ pub fn raise() -> u64 {
 }
 
 /// Gives back the soft limit `raise` found (`first`), so that the programs
-/// klk runs (clang, the tests) get the stack klk was given, as klc's do.
+/// klk runs (clang, the tests) get the stack klk was given, not klk's own.
 /// A stack already grown past the restored limit can't grow again, so
 /// this is called where klk's stack is shallow, inside what it has used.
 pub fn restore(first: u64) {
@@ -117,25 +120,36 @@ fn one_arena() {
 /// musl).
 let RLIMIT_AS: i32 = 9;
 
-/// klc's STACK (a release build's): the stack klk asks for.
+/// The stack klk asks for, with which the parser takes its MAX_HEIGHT
+/// (`height_for`): room for the longest chain with MAX_NESTING levels
+/// around and in it, many times over (klk's frames need ~31 MB for it).
+/// Address space only: what isn't reached isn't used. Less under an address
+/// space limit (`wanted`), and the parser's limit with it.
 let STACK: u64 = 256 << 20;
-/// klc's STACK_MIN: the least stack klk's thread is given.
+/// The least stack klk's thread is given.
 let STACK_MIN: u64 = 16 << 20;
-/// klc's STACK_RESERVE: what a stack holds besides a chain.
+/// What a stack holds besides a chain, with room to spare: MAX_NESTING
+/// levels of the costliest nesting (klk's 512-deep inputs need at most
+/// 3.9 MB, SELF_HOSTING_PLAN §30). The rest is for a chain's links, in
+/// proportion (`height_for`).
 let STACK_RESERVE: u64 = 8 << 20;
-/// klc's THREAD_COST: what a thread costs the address space besides its
-/// stack (glibc's heap for it).
+/// What a thread of its own costs the address space besides its stack:
+/// the C library's heap for the thread (glibc reserves 64 MB).
 let THREAD_COST: u64 = 64 << 20;
-/// klc's HEAP_MIN: the least heap kept when STACK_MIN is taken.
+/// The least heap kept when STACK_MIN is taken.
 let HEAP_MIN: u64 = 64 << 20;
-/// klc's HEIGHT_MIN: the parser's least height limit.
+/// The parser's least height limit (`height_for`): a stack too small for
+/// even this much is the main thread's, or none.
 let HEIGHT_MIN: u64 = 64;
-/// The main thread's stack, as klc counts it (`height_for(8 << 20)`).
+/// The main thread's stack, as `height_for` counts it when no thread could
+/// be had (8 MB, a shell's).
 let MAIN_STACK: u64 = 8 << 20;
 
-/// The parser's limit on a chain's height for a stack of `size` bytes
-/// (klc's `height_for`): `max` (parser.kl's MAX_HEIGHT) with STACK, in
-/// proportion beyond STACK_RESERVE with less, at least HEIGHT_MIN.
+/// The parser's limit on a chain's height for a stack of `size` bytes:
+/// `max` (parser.kl's MAX_HEIGHT) with STACK, in proportion beyond
+/// STACK_RESERVE with less, at least HEIGHT_MIN (KF2's review, MINOR 2:
+/// with less stack a long chain is refused, not a crash). 3,699 with
+/// 64 MB, 528 with STACK_MIN.
 pub fn height_for(size: u64, max: i64) -> i64 {
     let per = STACK - STACK_RESERVE;
     let have = if size > STACK_RESERVE { size - STACK_RESERVE } else { 0 };
@@ -149,10 +163,10 @@ pub fn height_for(size: u64, max: i64) -> i64 {
     }
 }
 
-/// The stack klk asks for (klc's `stack_wanted`): STACK, or under an
-/// address space limit a quarter of what is left beyond THREAD_COST, but
-/// at least STACK_MIN while HEAP_MIN is left; 0, to stay on the main
-/// thread, if not even that.
+/// The stack klk asks for: STACK, or under an address space limit a
+/// quarter of what is left beyond THREAD_COST, so that the heap keeps the
+/// rest, but at least STACK_MIN while HEAP_MIN is left; 0, to stay on the
+/// main thread, if not even that.
 fn wanted() -> u64 {
     var r = Rlimit { cur: 0, max: 0 };
     if unsafe { getrlimit(RLIMIT_AS, &r) } != 0 || r.cur == 0xffffffffffffffff {
@@ -173,11 +187,11 @@ fn wanted() -> u64 {
 }
 
 /// Runs `body` (an `export fn`, whose function value is its C address) on
-/// a thread with klc's stack (`wanted`), or, if that thread can't be had,
-/// on one with half of it, and so on down to STACK_MIN (klc's
-/// `on_klc_stack`), and returns the stack it ran on once it has returned.
-/// 0 if no thread could be had: `body` hasn't run, and the caller runs
-/// it on the main thread (whose stack klc counts as MAIN_STACK).
+/// a thread with the stack `wanted` gives, or, if that thread can't be
+/// had, on one with half of it, and so on down to STACK_MIN, and returns
+/// the stack it ran on once it has returned (`body` is given it too, to set
+/// the parser's limit). 0 if no thread could be had: `body` hasn't run,
+/// and the caller runs it on the main thread (`main_stack`).
 pub fn run(body: fn(u64) -> u64) -> u64 {
     var size = wanted();
     if size == 0 {
