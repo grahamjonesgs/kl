@@ -8432,6 +8432,9 @@ same
 == fmt tests/lint/let_and_return.kl
 same
 
+== fmt tests/lint/let_and_return_brackets.kl
+same
+
 == fmt tests/lint/levels/attrs.kl
 same
 
@@ -8492,7 +8495,13 @@ same
 == fmt tests/lint/needless_return.kl
 same
 
+== fmt tests/lint/needless_return_brackets.kl
+same
+
 == fmt tests/lint/needless_var.kl
+same
+
+== fmt tests/lint/needless_var_batch.kl
 same
 
 == fmt tests/lint/needless_var_self.kl
@@ -8502,6 +8511,9 @@ same
 same
 
 == fmt tests/lint/needless_var_self_left.kl
+same
+
+== fmt tests/lint/needless_var_typed_view.kl
 same
 
 == fmt tests/lint/question_mark.kl
@@ -8630,6 +8642,9 @@ same
 == fmt tests/lint/unused_result_owned.kl
 same
 
+== fmt tests/lint/unused_result_temp.kl
+same
+
 == fmt tests/lint/unused_variable.kl
 same
 
@@ -8637,6 +8652,9 @@ same
 same
 
 == fmt tests/lint/unused_variable_raw_deref.kl
+same
+
+== fmt tests/lint/unused_variable_stored.kl
 same
 
 == fmt tests/lint/unused_variable_taken.kl

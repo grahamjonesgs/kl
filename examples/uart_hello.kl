@@ -6,12 +6,10 @@ use uart;
 
 fn main() {
     uart.puts("hello from Kl, byte by byte\n");
-    var n = 0;
     for i in 0..3 {
         uart.puts("tick ");
         uart.putc('0' + i as u8);
         uart.putc('\n');
-        n += 1;
     }
 }
 

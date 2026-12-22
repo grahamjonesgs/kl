@@ -1,0 +1,19 @@
+// klc lint's `needless_var` and a writable view held in a `let` with a written type (the third
+// review's m1): `let p: *i64 = &x;` asks for a writable view of `x`, so `x` must stay a `var`
+// though nothing writes through `p`. A view held in a `let` without a type and only read
+// needs nothing: `y` can be a `let` (`&y` is then a read-only view).
+// lint-run
+fn show(p: *i64) {
+    print(*p, "\n");
+}
+
+fn main() {
+    var x: i64 = 1;
+    let p: *i64 = &x;
+    print(*p, "\n");
+    var y: i64 = 2; // lint: needless_var
+    let q = &y;
+    print(*q, "\n");
+    var z: i64 = 3;
+    show(&z);
+}

@@ -513,14 +513,14 @@ tree| out/index.html file 644 n1 6847cad1637e0258
 tree| out/uart.html file 644 n1 ec4caa2b4731c1ee
 tree| out/uart.kl.html file 644 n1 9dd431186b60bd62
 tree| out/uart_hello.html file 644 n1 fadfb1b653a124ee
-tree| out/uart_hello.kl.html file 644 n1 4b8f6efdec5eb228
-tree| prog/uart_hello.kl file 644 n1 de76e910849d427f
+tree| out/uart_hello.kl.html file 644 n1 db933ad9b11afca5
+tree| prog/uart_hello.kl file 644 n1 3bfd1217da2fb892
 
 == doc examples/uart_hello.kl --fragment
 status 0
 tree| frag.html file 644 n1 6f6c05b4a5728bc2
 tree| prog dir 755
-tree| prog/uart_hello.kl file 644 n1 de76e910849d427f
+tree| prog/uart_hello.kl file 644 n1 3bfd1217da2fb892
 
 == doc examples/uart_hello.kl --private
 status 0
@@ -534,8 +534,8 @@ tree| out/index.html file 644 n1 1f1ce02b39f41a1b
 tree| out/uart.html file 644 n1 9546d853046bf9d0
 tree| out/uart.kl.html file 644 n1 694a4e3c0b455690
 tree| out/uart_hello.html file 644 n1 7cc0ba7e605b71e9
-tree| out/uart_hello.kl.html file 644 n1 b953d4a4093ab05c
-tree| prog/uart_hello.kl file 644 n1 de76e910849d427f
+tree| out/uart_hello.kl.html file 644 n1 c6be6dad1cb6345a
+tree| prog/uart_hello.kl file 644 n1 3bfd1217da2fb892
 
 == doc tests/doc/sample/main.kl
 status 0

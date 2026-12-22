@@ -5691,3 +5691,19 @@ host machine refused). Left:
 - **A method of a user type on a top-level owner** (`LOG.add(f(x))`, `var self`) is still
   refused, as `LOG.add(1)` is: the callee is given a view of the variable for its whole call, the
   rule m6's fix doesn't touch (the guide's "A `[dyn]` that is a top-level variable" says so).
+
+## KF21: lint --fix safety and lint edges (2026-12-22, SELF_HOSTING_PLAN §131)
+
+Left from the KF21 review (its fix-ups, §131.6, did the rest):
+
+- **Chained `let_and_return` is always refused** (the review's n5; it predates KF21, K0 does the
+  same). In `let x = c - 1; let y = x; y` the fix of `y` leaves `let x = ..; x`, a new
+  `let_and_return` at the same tail span; `dropped` counts it as the old one still there and
+  refuses the fix ("1 fix not applied" on every run). Since §131.6 `bisect`'s budget keeps it cheap
+  (200 such fixes: 0.4 s, was 7 s), but it is still never fixed. Judging a fixed diagnostic by
+  where its edits moved it (as `needless_var_self` is, `still_at`), or by its local, would fix it.
+- **Hard-linked files** are refused by `klc fmt` and `lint --fix` (§131.6, M1): a way to rewrite
+  one that keeps every name and can't be left cut short would need a copy and a restore, and still
+  can't survive a SIGKILL; not planned.
+- **The last-moment window**: an edit saved between `write_back`'s final read and its rename is
+  lost (`lint --fix`; `klc fmt` doesn't compare at all). Closing it needs locking (not planned).

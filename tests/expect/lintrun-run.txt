@@ -108,8 +108,8 @@ klc lint: tests/run/autodrop_generic.kl: fixed 2 (unused_variable 2)
 run as stored
 
 == lintrun tests/run/autodrop_generic_block_values.kl
-unchanged
-klc lint: tests/run/autodrop_generic_block_values.kl: 1 fix not applied (let_and_return 1)
+klc lint: tests/run/autodrop_generic_block_values.kl: fixed 1 (let_and_return 1)
+run as stored
 
 == lintrun tests/run/autodrop_handlers.kl
 klc lint: tests/run/autodrop_handlers.kl: fixed 3 (unused_variable 3)

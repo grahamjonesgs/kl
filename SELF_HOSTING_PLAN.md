@@ -21578,6 +21578,267 @@ selfcheck (10,184 jobs, 10,164 clean, 20 skipped), props (21,482), applyfix (3,7
 suite (16,645 passed, 0 failed): all pass, no flake. `refactor_check.py --base main --from-log`: PASS.
 Fixedpoint peaks: 113,340 KiB (x86_64-linux), 114,312 KiB (klausscpu-linux); ceiling 123,904.
 
+## 131. KF21: lint --fix safety and lint edges (2026-12-22)
+
+The lint findings of the third Fable review of klk (~/.cache/kl-fable3/review.md: **M1**, the
+minors m1 to m4, and the nit that `--fix` on a read-only file said "can't write" four times and
+exited 0; the repros in ~/.cache/kl-fable3/lint-probe/). Branch `kf21`, worktree
+~/Documents/src/kl-kf21, from main c228472c. Scratch, builds and logs: ~/.cache/kl-kf21-tmp (k0/
+int14's build, the base; probe/ the repros re-run; gates1-3/ the runs; keys-*.txt the stored
+keys). Only `klc lint`'s CLI path and the rules changed: the language server's publishing and
+code actions (L2, branch lint2, built beside this) are untouched.
+
+### 131.1 M1: `--fix` never damages the file
+
+**Before.** `fix_root`, `fix_file` and `try_fixes` wrote each trial text over the real file,
+analysed, and wrote the old text back on failure, through `os.write_file` (truncate, then write).
+The review's repros: Ctrl-C left a trial text that didn't compile, a file-size limit left a 35 KB
+file cut at 20,480 bytes, and a line saved during the run was lost.
+
+**Now** (lint.kl, "--fix's files: read once, fixed in memory, written once"):
+
+- **Read once, fixed in memory.** With `--fix` every analysis reads the program's files through
+  `fix_read`, installed as modules.kl `READ_HOOK` (the language server's hook; the hook before is
+  saved and put back) and used for the root too. A file's first read takes it from the disk
+  (`FIX_DISK`); from then on every analysis of the command reads `FIX_TEXT`, the trial text or
+  the fixes kept, so the whole run sees one snapshot. `try_fixes`, `fix_file` and `fix_root` set
+  texts (`set_text`); nothing writes until the root is done.
+- **Written once, whole.** `commit` writes each changed file with klfmt.kl `write_back` (now
+  `pub`), `klc fmt`'s writer: a temporary file created exclusively beside it, given its mode (and
+  owner, if allowed), synced and renamed over it; through a symbolic link, its target; a read-only
+  file refused. ~~**Decision**: a file with other hard links is rewritten in place, as `fmt` does
+  (a rename would cut the links); such a file is rare in a source tree, and one writer for both
+  commands keeps one rule.~~ Superseded by 131.6: the in-place rewrite could cut the file short
+  (the KF21 review's M1); a file with other hard links is now refused, by both commands.
+- **Refused if changed.** Before writing, `commit` reads the file again: if it isn't the text
+  read at first, nothing is written (since 131.6: none of the root's files, and the check is made
+  again just before each rename; a save between that check and the rename is still lost). A file that changed, or can't be written, gets one line
+  (`klc lint: FILE: it changed on the disk while klc lint ran; its fixes were not written (the
+  file is left as it is)`, or `can't write it: WHY; ...`) and no `fixed` line, its entry goes
+  back to the disk's text, the root is analysed again for the report, and the exit status is 1
+  (the nit).
+- **Interrupts.** Nothing is written before `commit`, which renames whole files: an interrupt
+  leaves each file as it was or as fixed. A SIGKILL or SIGXFSZ between a temporary file's creation
+  and its rename can leave that file (`.NAME.klc-fmt-PID.tmp`, hidden, beside it), never a damaged
+  source. `commit` is not one transaction across files: an interrupt between two renames leaves
+  the first fixed and the second not (each file's fixes were judged with the others'; none needs
+  another file's to check in today's rules, but this is not proved).
+- `KLK_LINT_PAUSE=1` (hidden, a test's): `--fix` says `paused before writing` and reads a line of
+  standard input before `commit` writes.
+
+**Tests** (expect.py, family `lint`, shard lint-cli, keys `lint-cli --fix safety CASE`): one
+program with one fix, padded past 16 KB, under KLK_LINT_PAUSE. At the pause the file must be as it
+was (so every trial was in memory); then `interrupt` (SIGINT to the process group: status -2, the
+file as it was), `changed` (a line saved meanwhile: status 1, refused, the line kept), `rodir`
+(the directory made 0555: status 1, `Permission denied`), `readonly` (the file 0444: status 1, `it
+is read-only`), `full` (RLIMIT_FSIZE 16 KB with SIGXFSZ ignored, a full disk's failed write as
+EFBIG: status 1, `File too large`), `link` (p.kl a symbolic link: fixed through it, still a link)
+and `ok` (fixed). Each job also fails if anything is left beside the file. On K0 all seven fail
+their own checks ("--fix wrote the file before it was done"; `full` leaves the file truncated).
+The review's three scripts on this build (probe/kill/): SIGINT 1 to 10.5 s into a 3.7 MB file's
+run leaves it as it was or fixed, nothing else; under `ulimit -f 20` the file is intact (killed by
+SIGXFSZ, the temporary file is left; with SIGXFSZ ignored, the error and nothing left); an edit
+appended 2 s in survives, and the run exits 1.
+
+### 131.2 The lint edges
+
+- **m1, `needless_var` on a typed writable view** (`var x: i64 = 1; let p: *i64 = &x;`, only
+  read through `p`). check_exprs.kl `let_stmt` (and check_patterns.kl `let_else`) moved a
+  writable view held in a `let` to the local's needs (`view_locals`: needed only when written
+  through) whatever the `let`; now only without a written type. `let p: *T = &x` asks for the
+  writable view itself, so it stays in `views_made` and `views_wrote` records the write.
+  Recording only (ARCHITECTURE invariant 15).
+- **m1, one bad fix blocked a batch past eight.** lint.kl `bisect` replaces `FIX_BY_FIX`: after
+  a file's fixes together fail, each lint's fixes are tried together, else each half in turn, down
+  to one (k bad fixes among n cost about 2k log2 n analyses; one by one cost n, and past eight
+  there was none). The review's batch: `fixed 9`, and with the false alarm gone, nothing refused.
+- **m2, `unused_result` on a temporary receiver** (`w().save();`). The checker holds `w()` in a
+  block around the call whose tail is the call, the same span; lint_rules.kl `peel` looks through
+  such blocks (and a retyping, `dyn` coercion or drop plan of the same span). A block the user
+  wrote, `{ w().save() };`, is still not this lint's.
+- **m3, fixes that couldn't compile** (`return if c { 10 } else { 20 } - 1;`, `let x = match n
+  {...} * 2; x`). `tail_needs_brackets`: a value whose text starts with a block-like expression
+  (`if`, `match`, `loop`, `while`, `for`, `unsafe`, `critical`, a label, `{`) that isn't the whole
+  value (its kind, through `peel`) is bracketed, `(if c { 10 } else { 20 } - 1)`. A character
+  (`'a' == c`) is not a label; a whole `if` is not bracketed. tests/run's
+  autodrop_generic_block_values.kl now gets its `let_and_return` fix (`({ let u = a; u } == {
+  let v = b; v })`), which `lintrun` ran: its output as stored.
+
+### 131.3 m4: a variable stored into and never read (the decision)
+
+**`unused_variable` extended; no new rule.** The guide and `--explain` already define it as
+"never read", and the rule counted any use as a read. Now a use that only stores into the local
+(the whole local the target of `=` or `op=`: `Cx.stores`, from the HIR's `Assign` and
+`CompoundAssign`) is not a read, and a local used only so is reported "`x` is assigned to, but
+never read", **without a fix**: the stores' values may have effects to keep, and a value stored
+and never read is more often a mistake than a name to silence. Conservative: `x = x + 1` reads it;
+a store into a field or element, a view, a method call or a use in a closure that isn't a plain
+store each count as a read; `_x` is exempt. **Only a local that holds nothing** (lint_rules.kl
+`holds_nothing`: `owns_nothing` and not a box): storing an owner keeps it until the next store or
+the block's end, which can be the point (guide 6's `head: box Node` owning a list walked through
+raw pointers; `v = Noisy { id: 5 }` showing the old value's drop), as a never-read guard is kept
+as `_guard`. A new name (`unused_assignment`) would have meant a registry entry and a second
+`--explain` for what the guide already calls `unused_variable`.
+
+**Noise.** Over the corpus the rule's new hits are 3 programs, each a real dead store:
+tests/run/uart_poll.kl (`waited += 1`), tests/hw/atomic_irq.kl (`swaps += 1`) and
+examples/uart_hello.kl (`n += 1`, a counter never printed); and one in klk, lower.kl's
+`copy_needed` (set in three arms, re-derived by the next `match`). The first try, counting owners
+too, had 3 more: tests/run/dyn_drop.kl's `n = null` on a `box dyn` and guide 6's two programs
+above, which led to the owner exemption. Fixed: lower.kl (a `let free_data = match`) and the
+example (the counter removed). tests/run and tests/hw keep theirs (odd on purpose; out of
+lintrepo).
+
+### 131.4 Records
+
+Every changed record was read; stored by key (~/.cache/kl-kf21-tmp/keys-*.txt), never
+`--update-all`:
+
+- **tests/lint** (lint-lint, lintfix-lint): new files needless_var_typed_view.kl (one true
+  `needless_var`, `lint-run`), needless_var_batch.kl (KLK_LINT_SPOIL on the first of ten: `fixed
+  9`, `1 fix not applied`), unused_result_temp.kl (`lint-run`), needless_return_brackets.kl (7
+  fixes, `lint-run`), let_and_return_brackets.kl (3, `lint-run`) and unused_variable_stored.kl
+  (two hits, no fix; owners and `_` not reported); unused_variable.kl's `var g = 0; g = 1;`, marked
+  `ok` before, now marked a hit; fix_fallback.kl's comment says "by halves" (same lines).
+- **lint-cli**: the seven `--fix safety` records (new) and `--explain unused_variable`.
+- **lint-run, lint-hw**: uart_poll.kl and atomic_irq.kl, the new warning.
+- **lintrun-run**: autodrop_generic_block_values.kl, `1 fix not applied` to `fixed 1`, run as
+  stored.
+- **examples/uart_hello.kl** (its counter removed): tests/ir.sums at x86_64-linux and
+  klausscpu-none, build-examples' 7 (`-g`, `--checked`, klausscpu-linux's refusal at the moved
+  line), doc-programs 3 (the source page and copy), frozen fmtmut 1 (the edited file's mutants),
+  lsp-gen 1 (`gen examples/uart_hello.kl`: the session generated from the edited text, 123
+  messages to 108, status 0, no stderr).
+
+### 131.5 Checks
+
+- `bootstrap/build.sh` at 230aeb24's sources (the last source change): **the fixed point holds**
+  at both targets (IR_b == IR_c, 84,374,197 and 84,374,906 bytes).
+- `klc lint -D warnings klk/main.kl klk/tools.kl`: silent. `klc fmt --check klk/*.kl tests/lint
+  examples`: clean; `fmt --check examples lib tests docs editors` reports only what the suite's
+  fmt_repository filters (tests/fail, tests/fmt, tests/lsp/sites), the suite's lint part.
+- The records above stored by key (lint 10, lintrun 1 in the lock run itself, which stored only
+  if exactly those keys differed), then, in the corpus lock under kl-heavy.sh, `gates.sh --only
+  build-info,lint,lintrun,lintrepo,unittests,applyfix` (logs ~/.cache/kl-kf21-tmp/gates3/gates):
+  **PASS**. build-info current; lint (lint, lintfix) 1,692 jobs, 0 differ; lintrun 1,412, 0
+  differ; lintrepo clean (klk silent, the library silent at both targets, 298 programs);
+  unittests 33/33; applyfix 3,780 jobs, 0 differ.
+- `sh6.py sites`: klk/tools/sh6-sites.txt rewritten, 21 sites moved by the new comment lines
+  (19 in check_exprs.kl, 2 in check_patterns.kl); no key added, removed or moved to another
+  function.
+- Targeted, for the edited example: expect.py, frozen.py and lspgold.py `--match uart_hello`, 0
+  differ after storing; lspgold `--nocache` has no job of it.
+
+Not run here (the full gates, the supervisor's batch): corpus, expect (the whole corpus),
+unitgold, lspgold, lspnocache, frozen, selfcheck, props, fixedpoint `--dumps`, suite. Expected
+there: nothing beyond 131.4. The checker's change is recording only, and klk's own IR changes only
+by lower.kl's dead store and the lint modules (klc-tools'); unitgold's hook D dump doesn't print
+`wrote`.
+
+**Left** (the review's other lint nits, not asked): `klc lint --explain unused` (a group),
+`#[allow(unused_import)]` on a `use`, `unused_result` under `defer f();`.
+
+### 131.6 Review fix-ups (the KF21 review)
+
+The review (~/.cache/kl-kf21-review/review.md, probes in p/): one major, five minors, seven nits.
+First main (fc9aa819: P6, P9b) merged in: only SELF_HOSTING_PLAN.md conflicted (both added
+sections; kept in order), and `rename_p9b.py` changed nothing (`--check`: renamed).
+
+- **M1, a hard-linked file cut short.** klfmt.kl `write_back` rewrote a file with `nlink > 1` in
+  place (truncate, then write): a failed write (the review's `ulimit -f 20` repro) left both names
+  cut at 20,480 bytes, and lint said "left as it is". **Decision: refused, not saved aside.** The
+  choice was (a) refuse the file, one line, exit 1, or (b) copy the old text beside it, rewrite in
+  place, and restore from the copy on a failed write. (b) still leaves a damaged source when the
+  process is killed (SIGKILL, an OOM kill, a power loss) between the truncation and the end of the
+  write, with the copy hidden beside it for the user to find; only (a) keeps the promise that a
+  source is never damaged, and it is the simpler code. A hard-linked source is rare, and the
+  fixes are one command away: give the file one name, or `klc fmt --stdin`. So `write_back`
+  (`target`) refuses it for both commands: `it has 2 names (hard links): klc writes a file by
+  renaming a new one over it, which would part them`; `klc fmt` says `can't write F: ...` and
+  exits 1 after the rest (as for a read-only file); `lint --fix` says `F: can't write it: ...; its
+  fixes were not written (the file is left as it is)`, now true, and exits 1. Updated: `klc fmt
+  --help`, guide 21's and 22's `klc fmt` paragraphs, guide 22's `--fix` paragraph, lint.kl's
+  header. Jobs: `lint-cli --fix safety hardlink` (p.kl with a second name h.kl, under the 16 KB
+  limit with SIGXFSZ ignored: status 1, the file as it was, h.kl still its name, nothing beside)
+  and `fmt safety hardlink` (the same for `klc fmt`); both fail on KF21's 230aeb24 build (the file
+  OTHER, i.e. cut short). fmt_cli's `files/h1.kl` (hard-linked to h2.kl) records change: refused.
+  **n1** (two hard-linked names as two roots) falls out: each root now says the true thing (both
+  names refused for their links), not "changed on the disk".
+- **m1, `?` after a block-like value.** `tail_needs_brackets` brackets a block-like value whose
+  text ends in `?`: the checker's `?` is a `match` (or block) of the whole value's span, which
+  looked like a whole `match`. The review's three cases (q0.kl) now fix to `(if c { .. } else {
+  .. }?)` and `(match n { .. }?)`, and the program prints as before; added to
+  tests/lint/needless_return_brackets.kl (`q`) and let_and_return_brackets.kl (`f`, `h`). The
+  test showed the same gap in `written_match` (`question_mark` reported `match n { .. }?` as a
+  written `match` to be made `?`, its help the text as written): a written `match` must also end
+  with `}` (used by `question_mark`, `single_match` and `match_bool`).
+- **m2, `bisect`'s budget.** A lint's fixes, after failing together: eight or fewer are tried one
+  by one (`FIX_BY_FIX`'s rule, cost at most n + 1), more are halved, parts of eight or fewer
+  one by one; each lint has about log2(n) + 2 failed trials (enough to find one bad fix), and a
+  root at most 64 trial analyses (`FIX_TRIAL_CAP`) over its rounds, files and lints; the fixes not
+  tried are not applied. The review's 200 chained `let_and_return` (p/bis/a0.kl, allbad.kl):
+  K0 0.17 s, KF21 11.4 s (7.2 s in the review, a quieter machine), now **0.36 s**, the same file
+  and `200 fixes not applied`. needless_var_batch.kl (one bad of ten): `fixed 9`, `1 fix not
+  applied`, as KF21.
+- **m3, the window and other files.** Documented (lint.kl's header, guide 22): the disk is
+  checked just before writing, and an edit saved between that check and the rename is lost.
+  Narrowed: `write_back(path, text, expect)` reads the file again after the temporary file's
+  sync, just before the rename, and refuses (`CHANGED`) if it no longer holds `expect` (`lint
+  --fix` passes the text it read; `fmt` passes none, as before). **Cross-file: refuse the whole
+  root.** `commit` now writes only the root's files (`FIX_USED`: the entries its analyses read),
+  all or none: if any file the root read (a module with no fixes too) no longer holds what was
+  read, or any file to write would be refused (`klfmt.can_write_back`: read-only, another's, hard
+  links), none is written, each saying why (`its fixes were judged with m.kl, which changed on the
+  disk while klc lint ran`); a write that still fails (a full disk) puts back the root's files
+  written before it (`its fixes were judged together with m.kl's, which weren't written; its
+  fixes were written, then taken back (the file is as it was)`; probe: a.kl small, m.kl past `ulimit
+  -f 20`). Re-judging was the other way; refusing is simpler and errs on leaving the files alone.
+  Job: `lint-cli --fix safety module` (p.kl uses m.kl, which gets a line at the pause: status 1,
+  p.kl as it was); fails on KF21's build (p.kl fixed). Not one transaction across files still:
+  an interrupt between two renames leaves the first fixed.
+- **m4, the store-only help.** When a stored value (or the first value) may have an effect
+  (`has_effect`: `total = compute();`), the help is ``remove it, but keep what its values do:
+  `total = f();` becomes `let _ = f();` (or use the value)``; otherwise as before. **n7**: a note
+  at the first store (`first stored into here`).
+- **m5, L2's `needs_parens`, for the integration.** `lint2` (L2, da29adac) adds `needs_parens`
+  at the same lines of `needless_return` and `let_and_return`, for the same problem (the third
+  review's m3). Whoever merges second: **keep KF21's `tail_needs_brackets` (it peels the
+  checker's wrappers, knows labels, `critical` and, since m1 here, a `?`) and drop L2's
+  `needs_parens`**, and keep one test file per lint (KF21's tests/lint/needless_return_brackets.kl
+  and let_and_return_brackets.kl; fold in any L2 case they lack). Both branches re-record lintrun's
+  tests/run/autodrop_generic_block_values.kl. After the merge, check that the language server
+  never runs with `FIX_ON` set (only `run` sets it) and that `analyze`'s save and restore of
+  `READ_HOOK` leaves the server's hook alone.
+- **n2**: the comment says the root is analysed again "with its files as they were read" (a
+  changed file is reported as read, not as it now is). **n3**: `fix_root` starts by putting every
+  entry back to its disk text (a trial text of a root that stopped early can't be written by a
+  later root), and `commit` writes only the root's own files. **n4**: `write_back` keeps the
+  0o222 test (a 0444 file is refused, even to root) and adds `access(W_OK)`: a 0644 file of
+  another user in a directory this user can write is refused (`Permission denied`), not replaced
+  with one this user owns. **n6**: `--explain unused_variable` names the types (a number, a
+  `bool`, a `str`, a view, a pointer or a function, or an array of those) and says a struct,
+  enum or tuple isn't reported. **n5**: left (it predates KF21), in OPEN_ITEMS. Not done: the
+  directory's fsync after the rename and ACLs/xattrs (`fmt`'s too, as before).
+
+**Records** (each read; stored by key, ~/.cache/kl-kf21-tmp/keys4-*.txt, in the lock run itself,
+which stored only if exactly those keys differed): lint 11: the brackets tests (lint, lintfix:
+the new cases, `fixed 5` and `fixed 8`, their runs `9 14 14 1 5` and `... true 2`), the store-only
+hits' new note and help (unused_variable.kl, unused_variable_stored.kl, uart_poll.kl,
+atomic_irq.kl), `--explain unused_variable`, and the new `--fix safety hardlink` and `module`;
+fmt 27: fmt_cli's hard-link scenarios (`files/h1.kl`, `files`, `.`: refused, h1/h2 unformatted),
+`--help`/`-h` and the usage errors that print the usage (`klc fmt --help`'s text), each plain and
+merged; `fmt safety hardlink` (new); and fmt-repo `same` for KF21's six new tests/lint files
+(their records were missing: KF21 didn't run the fmt family).
+
+**Checks.** `bootstrap/build.sh` at 4fd5b0ae: **the fixed point holds** (IR_b == IR_c, 84,305,811
+and 84,306,520 bytes). `klc lint -D warnings klk/main.kl klk/tools.kl`: silent; `klc fmt --check
+klk/*.kl tests/lint examples`: clean; `fmt --check examples lib tests docs editors`: as in
+131.5 (tests/fail, tests/fmt, tests/lsp/sites only). `sh6.py sites`: unchanged. In the corpus lock
+under kl-heavy.sh (logs ~/.cache/kl-kf21-tmp/gates5): `gates.sh --only build-info,lint,lintrun,
+lintrepo,unittests,applyfix` **PASS** (lint 1,694 jobs, 0 differ; lintrun 1,412, 0 differ; lintrepo
+clean, 298 programs; unittests 33/33; applyfix 3,780, 0 differ); expect `--only fmt,cli` 4,383
+jobs, 0 differ. Not run: the full gates (the supervisor's).
+
 ## 133. P9b: the deferred renames (2026-12-22)
 
 Branch `p9b` from main 2990d789 (P6 merged), in ~/Documents/src/kl-p9b: the three module renames
@@ -21686,6 +21947,15 @@ no flake hit.
 
 `refactor_check.py --base main --from-log`: PASS (30 files differ from main).
 Peaks (stage 2 RSS, ceiling 123,904 KiB): x86_64-linux 113,448 KiB, klausscpu-linux 114,272 KiB.
+
+### 131.7 Full gates
+
+2026-12-22: all 15 gates pass on kf21 (the full run passed 13; the two that failed were expectations, not the compiler, and were fixed as below, then `--only frozen,suite` rerun: frozen 52,648 jobs, 0 differ; suite 16,645 passed, 0 failed).
+
+- suite: "klc fmt: the command line", case "a hard link", expected status 0 and both names formatted. §131.6 made `klc fmt` refuse hard-linked files, so the case now expects status 1, the message "it has 2 names (hard links)", the file unchanged and both names still linked (tests/suite.rs).
+- frozen: 8 fmtmut keys under tests/lint/ stored by key (`frozen.py --update`, never update-all). Two changed because KF21 edited their inputs (fix_fallback.kl, unused_variable.kl); six are new files with no record (let_and_return_brackets, needless_return_brackets, needless_var_batch, needless_var_typed_view, unused_result_temp, unused_variable_stored). Some of their mutants give fmt syntax errors (status 1), as 2,264 of the stored fmtmut records already do.
+
+Peaks (stage 2 RSS): s2-x86_64-linux 111,528 KiB, s2-klausscpu-linux 113,972 KiB.
 
 ## 135. FX1: Fable compiler minors (2026-12-22)
 

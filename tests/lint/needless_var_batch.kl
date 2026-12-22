@@ -1,0 +1,18 @@
+// klc lint --fix with more than eight fixes of one lint, one of them bad (the third review's m1):
+// `KLK_LINT_SPOIL` (hidden) spoils the first `needless_var` fix, so the ten together fail; the
+// lint's fixes are halved until the bad one is found, and the nine others go in. (Past eight
+// fixes of a lint one bad fix used to block them all: "10 fixes not applied".)
+// lint-env: KLK_LINT_SPOIL=needless_var
+fn main() {
+    var v0 = 0; // lint: needless_var
+    var v1 = 1; // lint: needless_var
+    var v2 = 2; // lint: needless_var
+    var v3 = 3; // lint: needless_var
+    var v4 = 4; // lint: needless_var
+    var v5 = 5; // lint: needless_var
+    var v6 = 6; // lint: needless_var
+    var v7 = 7; // lint: needless_var
+    var v8 = 8; // lint: needless_var
+    var v9 = 9; // lint: needless_var
+    print(v0 + v1 + v2 + v3 + v4 + v5 + v6 + v7 + v8 + v9, "\n");
+}

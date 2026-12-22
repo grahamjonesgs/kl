@@ -814,10 +814,10 @@ err|   --diff       change nothing; show what would change as a unified diff,
 err|                and exit with 1 if anything would
 err|   --stdin      format standard input to standard output
 err|   A file is rewritten through a temporary file renamed over it (through a
-err|   symbolic link: its target; a file with other hard links is rewritten in
-err|   place instead, which isn't atomic). A file with syntax errors, a
-err|   read-only file, a missing path and anything that isn't a regular file
-err|   or directory are reported and left alone, and klc fmt exits with 1.
+err|   symbolic link: its target). A file with syntax errors, a read-only file,
+err|   a file with other hard links (a new file would part them), a missing
+err|   path and anything that isn't a regular file or directory are reported
+err|   and left alone, and klc fmt exits with 1.
 err|
 tree| -dash.kl file 644 n1 9dcbfadc3df1ba68
 tree| .hidden dir 755
@@ -867,10 +867,10 @@ out|   --diff       change nothing; show what would change as a unified diff,
 out|                and exit with 1 if anything would
 out|   --stdin      format standard input to standard output
 out|   A file is rewritten through a temporary file renamed over it (through a
-out|   symbolic link: its target; a file with other hard links is rewritten in
-out|   place instead, which isn't atomic). A file with syntax errors, a
-out|   read-only file, a missing path and anything that isn't a regular file
-out|   or directory are reported and left alone, and klc fmt exits with 1.
+out|   symbolic link: its target). A file with syntax errors, a read-only file,
+out|   a file with other hard links (a new file would part them), a missing
+out|   path and anything that isn't a regular file or directory are reported
+out|   and left alone, and klc fmt exits with 1.
 out|
 tree| -dash.kl file 644 n1 9dcbfadc3df1ba68
 tree| .hidden dir 755
@@ -910,6 +910,8 @@ err| ./bad.kl:2:11: error: expected an expression, found `;`
 err| 2 |   let x = ;
 err|   |           ^
 err| 1 error found
+err| klc fmt: can't write ./files/h1.kl: it has 2 names (hard links): klc writes a file by renaming a new one over it, which would part them
+err| klc fmt: can't write ./files/h2.kl: it has 2 names (hard links): klc writes a file by renaming a new one over it, which would part them
 err| klc fmt: can't write ./files/locked/l.kl: Permission denied (os error 13)
 err| klc fmt: can't write ./files/ro.kl: it is read-only
 err| klc fmt: ./lonecr.kl has syntax errors; it is left as it is
@@ -938,8 +940,8 @@ tree| .hidden/d.kl file 644 n1 9dcbfadc3df1ba68
 tree| cache/CACHEDIR.TAG file 644 n1 a6cadd53399872fa
 tree| cache/e.kl file 644 n1 9dcbfadc3df1ba68
 tree| files/after.kl file 644 n1 e238a7423d172526
-tree| files/h1.kl file 644 n2 e238a7423d172526
-tree| files/h2.kl file 644 n2 e238a7423d172526
+tree| files/h1.kl file 644 n2 9dcbfadc3df1ba68
+tree| files/h2.kl file 644 n2 9dcbfadc3df1ba68
 tree| files/link.kl link real.kl
 tree| files/locked dir 555
 tree| files/real.kl file 644 n1 e238a7423d172526
@@ -960,6 +962,8 @@ out| ./bad.kl:2:11: error: expected an expression, found `;`
 out| 2 |   let x = ;
 out|   |           ^
 out| 1 error found
+out| klc fmt: can't write ./files/h1.kl: it has 2 names (hard links): klc writes a file by renaming a new one over it, which would part them
+out| klc fmt: can't write ./files/h2.kl: it has 2 names (hard links): klc writes a file by renaming a new one over it, which would part them
 out| klc fmt: can't write ./files/locked/l.kl: Permission denied (os error 13)
 out| klc fmt: can't write ./files/ro.kl: it is read-only
 out| klc fmt: ./lonecr.kl has syntax errors; it is left as it is
@@ -988,8 +992,8 @@ tree| .hidden/d.kl file 644 n1 9dcbfadc3df1ba68
 tree| cache/CACHEDIR.TAG file 644 n1 a6cadd53399872fa
 tree| cache/e.kl file 644 n1 9dcbfadc3df1ba68
 tree| files/after.kl file 644 n1 e238a7423d172526
-tree| files/h1.kl file 644 n2 e238a7423d172526
-tree| files/h2.kl file 644 n2 e238a7423d172526
+tree| files/h1.kl file 644 n2 9dcbfadc3df1ba68
+tree| files/h2.kl file 644 n2 9dcbfadc3df1ba68
 tree| files/link.kl link real.kl
 tree| files/locked dir 555
 tree| files/real.kl file 644 n1 e238a7423d172526
@@ -1086,10 +1090,10 @@ err|   --diff       change nothing; show what would change as a unified diff,
 err|                and exit with 1 if anything would
 err|   --stdin      format standard input to standard output
 err|   A file is rewritten through a temporary file renamed over it (through a
-err|   symbolic link: its target; a file with other hard links is rewritten in
-err|   place instead, which isn't atomic). A file with syntax errors, a
-err|   read-only file, a missing path and anything that isn't a regular file
-err|   or directory are reported and left alone, and klc fmt exits with 1.
+err|   symbolic link: its target). A file with syntax errors, a read-only file,
+err|   a file with other hard links (a new file would part them), a missing
+err|   path and anything that isn't a regular file or directory are reported
+err|   and left alone, and klc fmt exits with 1.
 err|
 tree| -dash.kl file 644 n1 9dcbfadc3df1ba68
 tree| .hidden dir 755
@@ -1139,10 +1143,10 @@ out|   --diff       change nothing; show what would change as a unified diff,
 out|                and exit with 1 if anything would
 out|   --stdin      format standard input to standard output
 out|   A file is rewritten through a temporary file renamed over it (through a
-out|   symbolic link: its target; a file with other hard links is rewritten in
-out|   place instead, which isn't atomic). A file with syntax errors, a
-out|   read-only file, a missing path and anything that isn't a regular file
-out|   or directory are reported and left alone, and klc fmt exits with 1.
+out|   symbolic link: its target). A file with syntax errors, a read-only file,
+out|   a file with other hard links (a new file would part them), a missing
+out|   path and anything that isn't a regular file or directory are reported
+out|   and left alone, and klc fmt exits with 1.
 out|
 tree| -dash.kl file 644 n1 9dcbfadc3df1ba68
 tree| .hidden dir 755
@@ -1192,10 +1196,10 @@ err|   --diff       change nothing; show what would change as a unified diff,
 err|                and exit with 1 if anything would
 err|   --stdin      format standard input to standard output
 err|   A file is rewritten through a temporary file renamed over it (through a
-err|   symbolic link: its target; a file with other hard links is rewritten in
-err|   place instead, which isn't atomic). A file with syntax errors, a
-err|   read-only file, a missing path and anything that isn't a regular file
-err|   or directory are reported and left alone, and klc fmt exits with 1.
+err|   symbolic link: its target). A file with syntax errors, a read-only file,
+err|   a file with other hard links (a new file would part them), a missing
+err|   path and anything that isn't a regular file or directory are reported
+err|   and left alone, and klc fmt exits with 1.
 err|
 tree| -dash.kl file 644 n1 9dcbfadc3df1ba68
 tree| .hidden dir 755
@@ -1245,10 +1249,10 @@ out|   --diff       change nothing; show what would change as a unified diff,
 out|                and exit with 1 if anything would
 out|   --stdin      format standard input to standard output
 out|   A file is rewritten through a temporary file renamed over it (through a
-out|   symbolic link: its target; a file with other hard links is rewritten in
-out|   place instead, which isn't atomic). A file with syntax errors, a
-out|   read-only file, a missing path and anything that isn't a regular file
-out|   or directory are reported and left alone, and klc fmt exits with 1.
+out|   symbolic link: its target). A file with syntax errors, a read-only file,
+out|   a file with other hard links (a new file would part them), a missing
+out|   path and anything that isn't a regular file or directory are reported
+out|   and left alone, and klc fmt exits with 1.
 out|
 tree| -dash.kl file 644 n1 9dcbfadc3df1ba68
 tree| .hidden dir 755
@@ -1298,10 +1302,10 @@ err|   --diff       change nothing; show what would change as a unified diff,
 err|                and exit with 1 if anything would
 err|   --stdin      format standard input to standard output
 err|   A file is rewritten through a temporary file renamed over it (through a
-err|   symbolic link: its target; a file with other hard links is rewritten in
-err|   place instead, which isn't atomic). A file with syntax errors, a
-err|   read-only file, a missing path and anything that isn't a regular file
-err|   or directory are reported and left alone, and klc fmt exits with 1.
+err|   symbolic link: its target). A file with syntax errors, a read-only file,
+err|   a file with other hard links (a new file would part them), a missing
+err|   path and anything that isn't a regular file or directory are reported
+err|   and left alone, and klc fmt exits with 1.
 err|
 tree| -dash.kl file 644 n1 9dcbfadc3df1ba68
 tree| .hidden dir 755
@@ -1351,10 +1355,10 @@ out|   --diff       change nothing; show what would change as a unified diff,
 out|                and exit with 1 if anything would
 out|   --stdin      format standard input to standard output
 out|   A file is rewritten through a temporary file renamed over it (through a
-out|   symbolic link: its target; a file with other hard links is rewritten in
-out|   place instead, which isn't atomic). A file with syntax errors, a
-out|   read-only file, a missing path and anything that isn't a regular file
-out|   or directory are reported and left alone, and klc fmt exits with 1.
+out|   symbolic link: its target). A file with syntax errors, a read-only file,
+out|   a file with other hard links (a new file would part them), a missing
+out|   path and anything that isn't a regular file or directory are reported
+out|   and left alone, and klc fmt exits with 1.
 out|
 tree| -dash.kl file 644 n1 9dcbfadc3df1ba68
 tree| .hidden dir 755
@@ -1522,7 +1526,8 @@ tree| sub/notes.txt file 644 n1 9dcbfadc3df1ba68
 tree| sub/deeper/c.kl file 644 n1 9dcbfadc3df1ba68
 
 == fmt fmt_cli 18 files/h1.kl
-status 0
+status 1
+err| klc fmt: can't write files/h1.kl: it has 2 names (hard links): klc writes a file by renaming a new one over it, which would part them
 tree| -dash.kl file 644 n1 9dcbfadc3df1ba68
 tree| .hidden dir 755
 tree| a.kl file 640 n1 9dcbfadc3df1ba68
@@ -1539,8 +1544,8 @@ tree| .hidden/d.kl file 644 n1 9dcbfadc3df1ba68
 tree| cache/CACHEDIR.TAG file 644 n1 a6cadd53399872fa
 tree| cache/e.kl file 644 n1 9dcbfadc3df1ba68
 tree| files/after.kl file 644 n1 9dcbfadc3df1ba68
-tree| files/h1.kl file 644 n2 e238a7423d172526
-tree| files/h2.kl file 644 n2 e238a7423d172526
+tree| files/h1.kl file 644 n2 9dcbfadc3df1ba68
+tree| files/h2.kl file 644 n2 9dcbfadc3df1ba68
 tree| files/link.kl link real.kl
 tree| files/locked dir 555
 tree| files/real.kl file 644 n1 9dcbfadc3df1ba68
@@ -1555,7 +1560,8 @@ tree| sub/notes.txt file 644 n1 9dcbfadc3df1ba68
 tree| sub/deeper/c.kl file 644 n1 9dcbfadc3df1ba68
 
 == fmt fmt_cli 18 files/h1.kl (merged)
-status 0
+status 1
+out| klc fmt: can't write files/h1.kl: it has 2 names (hard links): klc writes a file by renaming a new one over it, which would part them
 tree| -dash.kl file 644 n1 9dcbfadc3df1ba68
 tree| .hidden dir 755
 tree| a.kl file 640 n1 9dcbfadc3df1ba68
@@ -1572,8 +1578,8 @@ tree| .hidden/d.kl file 644 n1 9dcbfadc3df1ba68
 tree| cache/CACHEDIR.TAG file 644 n1 a6cadd53399872fa
 tree| cache/e.kl file 644 n1 9dcbfadc3df1ba68
 tree| files/after.kl file 644 n1 9dcbfadc3df1ba68
-tree| files/h1.kl file 644 n2 e238a7423d172526
-tree| files/h2.kl file 644 n2 e238a7423d172526
+tree| files/h1.kl file 644 n2 9dcbfadc3df1ba68
+tree| files/h2.kl file 644 n2 9dcbfadc3df1ba68
 tree| files/link.kl link real.kl
 tree| files/locked dir 555
 tree| files/real.kl file 644 n1 9dcbfadc3df1ba68
@@ -1874,10 +1880,10 @@ err|   --diff       change nothing; show what would change as a unified diff,
 err|                and exit with 1 if anything would
 err|   --stdin      format standard input to standard output
 err|   A file is rewritten through a temporary file renamed over it (through a
-err|   symbolic link: its target; a file with other hard links is rewritten in
-err|   place instead, which isn't atomic). A file with syntax errors, a
-err|   read-only file, a missing path and anything that isn't a regular file
-err|   or directory are reported and left alone, and klc fmt exits with 1.
+err|   symbolic link: its target). A file with syntax errors, a read-only file,
+err|   a file with other hard links (a new file would part them), a missing
+err|   path and anything that isn't a regular file or directory are reported
+err|   and left alone, and klc fmt exits with 1.
 err|
 tree| -dash.kl file 644 n1 9dcbfadc3df1ba68
 tree| .hidden dir 755
@@ -1927,10 +1933,10 @@ out|   --diff       change nothing; show what would change as a unified diff,
 out|                and exit with 1 if anything would
 out|   --stdin      format standard input to standard output
 out|   A file is rewritten through a temporary file renamed over it (through a
-out|   symbolic link: its target; a file with other hard links is rewritten in
-out|   place instead, which isn't atomic). A file with syntax errors, a
-out|   read-only file, a missing path and anything that isn't a regular file
-out|   or directory are reported and left alone, and klc fmt exits with 1.
+out|   symbolic link: its target). A file with syntax errors, a read-only file,
+out|   a file with other hard links (a new file would part them), a missing
+out|   path and anything that isn't a regular file or directory are reported
+out|   and left alone, and klc fmt exits with 1.
 out|
 tree| -dash.kl file 644 n1 9dcbfadc3df1ba68
 tree| .hidden dir 755
@@ -2033,6 +2039,8 @@ tree| sub/deeper/c.kl file 644 n1 9dcbfadc3df1ba68
 
 == fmt fmt_cli 25 files
 status 1
+err| klc fmt: can't write files/h1.kl: it has 2 names (hard links): klc writes a file by renaming a new one over it, which would part them
+err| klc fmt: can't write files/h2.kl: it has 2 names (hard links): klc writes a file by renaming a new one over it, which would part them
 err| klc fmt: can't write files/locked/l.kl: Permission denied (os error 13)
 err| klc fmt: can't write files/ro.kl: it is read-only
 tree| -dash.kl file 644 n1 9dcbfadc3df1ba68
@@ -2051,8 +2059,8 @@ tree| .hidden/d.kl file 644 n1 9dcbfadc3df1ba68
 tree| cache/CACHEDIR.TAG file 644 n1 a6cadd53399872fa
 tree| cache/e.kl file 644 n1 9dcbfadc3df1ba68
 tree| files/after.kl file 644 n1 e238a7423d172526
-tree| files/h1.kl file 644 n2 e238a7423d172526
-tree| files/h2.kl file 644 n2 e238a7423d172526
+tree| files/h1.kl file 644 n2 9dcbfadc3df1ba68
+tree| files/h2.kl file 644 n2 9dcbfadc3df1ba68
 tree| files/link.kl link real.kl
 tree| files/locked dir 555
 tree| files/real.kl file 644 n1 e238a7423d172526
@@ -2068,6 +2076,8 @@ tree| sub/deeper/c.kl file 644 n1 9dcbfadc3df1ba68
 
 == fmt fmt_cli 25 files (merged)
 status 1
+out| klc fmt: can't write files/h1.kl: it has 2 names (hard links): klc writes a file by renaming a new one over it, which would part them
+out| klc fmt: can't write files/h2.kl: it has 2 names (hard links): klc writes a file by renaming a new one over it, which would part them
 out| klc fmt: can't write files/locked/l.kl: Permission denied (os error 13)
 out| klc fmt: can't write files/ro.kl: it is read-only
 tree| -dash.kl file 644 n1 9dcbfadc3df1ba68
@@ -2086,8 +2096,8 @@ tree| .hidden/d.kl file 644 n1 9dcbfadc3df1ba68
 tree| cache/CACHEDIR.TAG file 644 n1 a6cadd53399872fa
 tree| cache/e.kl file 644 n1 9dcbfadc3df1ba68
 tree| files/after.kl file 644 n1 e238a7423d172526
-tree| files/h1.kl file 644 n2 e238a7423d172526
-tree| files/h2.kl file 644 n2 e238a7423d172526
+tree| files/h1.kl file 644 n2 9dcbfadc3df1ba68
+tree| files/h2.kl file 644 n2 9dcbfadc3df1ba68
 tree| files/link.kl link real.kl
 tree| files/locked dir 555
 tree| files/real.kl file 644 n1 e238a7423d172526
@@ -2345,10 +2355,10 @@ out|   --diff       change nothing; show what would change as a unified diff,
 out|                and exit with 1 if anything would
 out|   --stdin      format standard input to standard output
 out|   A file is rewritten through a temporary file renamed over it (through a
-out|   symbolic link: its target; a file with other hard links is rewritten in
-out|   place instead, which isn't atomic). A file with syntax errors, a
-out|   read-only file, a missing path and anything that isn't a regular file
-out|   or directory are reported and left alone, and klc fmt exits with 1.
+out|   symbolic link: its target). A file with syntax errors, a read-only file,
+out|   a file with other hard links (a new file would part them), a missing
+out|   path and anything that isn't a regular file or directory are reported
+out|   and left alone, and klc fmt exits with 1.
 tree| -dash.kl file 644 n1 9dcbfadc3df1ba68
 tree| .hidden dir 755
 tree| a.kl file 640 n1 9dcbfadc3df1ba68
@@ -2396,10 +2406,10 @@ out|   --diff       change nothing; show what would change as a unified diff,
 out|                and exit with 1 if anything would
 out|   --stdin      format standard input to standard output
 out|   A file is rewritten through a temporary file renamed over it (through a
-out|   symbolic link: its target; a file with other hard links is rewritten in
-out|   place instead, which isn't atomic). A file with syntax errors, a
-out|   read-only file, a missing path and anything that isn't a regular file
-out|   or directory are reported and left alone, and klc fmt exits with 1.
+out|   symbolic link: its target). A file with syntax errors, a read-only file,
+out|   a file with other hard links (a new file would part them), a missing
+out|   path and anything that isn't a regular file or directory are reported
+out|   and left alone, and klc fmt exits with 1.
 tree| -dash.kl file 644 n1 9dcbfadc3df1ba68
 tree| .hidden dir 755
 tree| a.kl file 640 n1 9dcbfadc3df1ba68
@@ -2447,10 +2457,10 @@ out|   --diff       change nothing; show what would change as a unified diff,
 out|                and exit with 1 if anything would
 out|   --stdin      format standard input to standard output
 out|   A file is rewritten through a temporary file renamed over it (through a
-out|   symbolic link: its target; a file with other hard links is rewritten in
-out|   place instead, which isn't atomic). A file with syntax errors, a
-out|   read-only file, a missing path and anything that isn't a regular file
-out|   or directory are reported and left alone, and klc fmt exits with 1.
+out|   symbolic link: its target). A file with syntax errors, a read-only file,
+out|   a file with other hard links (a new file would part them), a missing
+out|   path and anything that isn't a regular file or directory are reported
+out|   and left alone, and klc fmt exits with 1.
 tree| -dash.kl file 644 n1 9dcbfadc3df1ba68
 tree| .hidden dir 755
 tree| a.kl file 640 n1 9dcbfadc3df1ba68
@@ -2498,10 +2508,10 @@ out|   --diff       change nothing; show what would change as a unified diff,
 out|                and exit with 1 if anything would
 out|   --stdin      format standard input to standard output
 out|   A file is rewritten through a temporary file renamed over it (through a
-out|   symbolic link: its target; a file with other hard links is rewritten in
-out|   place instead, which isn't atomic). A file with syntax errors, a
-out|   read-only file, a missing path and anything that isn't a regular file
-out|   or directory are reported and left alone, and klc fmt exits with 1.
+out|   symbolic link: its target). A file with syntax errors, a read-only file,
+out|   a file with other hard links (a new file would part them), a missing
+out|   path and anything that isn't a regular file or directory are reported
+out|   and left alone, and klc fmt exits with 1.
 tree| -dash.kl file 644 n1 9dcbfadc3df1ba68
 tree| .hidden dir 755
 tree| a.kl file 640 n1 9dcbfadc3df1ba68
@@ -2936,3 +2946,10 @@ tree| d/c.kl file 644 n1 b94db7397dc673dd
 tree| d/e.kl file 644 n1 e238a7423d172526
 tree| d/\xc3x\xe2\x82bad.kl file 644 n1 486e2b1bc9ba933a
 tree| d/\xffn.kl file 644 n1 9dcbfadc3df1ba68
+
+== fmt safety hardlink
+status 1
+err| klc fmt: can't write p.kl: it has 2 names (hard links): klc writes a file by renaming a new one over it, which would part them
+after: the file as it was
+h.kl: the same file, 2 names
+beside it: nothing

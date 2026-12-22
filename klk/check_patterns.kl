@@ -2115,8 +2115,9 @@ impl Ck {
         let ispan = self.ast_span(init);
         let (bind_view, m, ro) = self.scrutinee(s, ispan);
         var bn = self.bind_needs(s, bind_view);
-        // (`let q = &p;`: what the view needs is needed when `q` is used to write.)
-        if self.g.rec.on && bn.len == 0 && self.views_made.len > 0 && self.views_made[self.views_made.len - 1].e == s {
+        // (`let q = &p;`: what the view needs is needed when `q` is used to write; with a written
+        // type, as `let_stmt`, it is needed now.)
+        if self.g.rec.on && te.is_none() && bn.len == 0 && self.views_made.len > 0 && self.views_made[self.views_made.len - 1].e == s {
             if let Some(v) = self.views_made.pop() {
                 bn = v.decls;
             }

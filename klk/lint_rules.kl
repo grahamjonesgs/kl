@@ -170,12 +170,16 @@ struct Cx {
     /// L3: `self` given as the receiver of a call: the method walked (`from`) and the callee.
     recv_from: [dyn]i64,
     recv_to: [dyn]i64,
+    /// `unused_variable`: the uses of a local that only store into it, the whole local the target
+    /// of `=` or `op=` (by the use's offset): they don't read it (the third review's m4). Each
+    /// one's stored value (an expression), for the help: does what is stored have effects?
+    stores: collections.HashMap<i64, i64>,
 }
 
 /// pipeline.kl's `LINT_HOOK`: every rule on the program at hook B.
 pub fn hook(p: *const Program, ix: *const ide.Index, iu: *const merge.ImportUses, src: *const Source) {
     let t0 = os.now_ms();
-    var c = Cx { lib: [], out: [], kids: [], blk: [], cur: -1, quiet: false, in_defer: 0, from: [], to: [], inits: collections.HashMap.new(), nested: collections.HashMap.new(), values: collections.HashSet.new(), based: collections.HashSet.new(), self_id: -1, self_used: collections.HashSet.new(), first_arg: collections.HashMap.new(), recv_from: [], recv_to: [] };
+    var c = Cx { lib: [], out: [], kids: [], blk: [], cur: -1, quiet: false, in_defer: 0, from: [], to: [], inits: collections.HashMap.new(), nested: collections.HashMap.new(), values: collections.HashSet.new(), based: collections.HashSet.new(), self_id: -1, self_used: collections.HashSet.new(), first_arg: collections.HashMap.new(), recv_from: [], recv_to: [], stores: collections.HashMap.new() };
     for k in 0..src.files.len {
         let is_lib = k < p.texts_lib.len && p.texts_lib[k];
         c.lib.push(is_lib != LIB);
@@ -319,6 +323,16 @@ fn owns_nothing(p: *const Program, t: i64) -> bool {
     }
 }
 
+/// `owns_nothing`, and not a box either (`box T`, `box []T`, `box dyn T`: an owner, which
+/// `owns_nothing` lets through as a pointer).
+fn holds_nothing(p: *const Program, t: i64) -> bool {
+    match p.tys.ty(t) {
+        Type.Ptr(_, types.View.Own) | Type.Slice(_, types.View.Own) | Type.DynPtr(_, types.View.Own) => false,
+        Type.Array(e, _) => holds_nothing(p, e),
+        _ => owns_nothing(p, t),
+    }
+}
+
 /// May computing the expression have an effect: a call (a function, a method, `print`, an
 /// allocation), a register access (a `consuming` read pops a FIFO), or an operation that can
 /// panic or fault (indexing, slicing, `/` and `%` by anything but a non-zero literal, reading
@@ -408,10 +422,12 @@ fn walk_stmt(c: *Cx, p: *const Program, src: *const Source, s: i64, deferred: bo
         }
         Stmt.Assign(a, x, _) => {
             self_assign(c, p, src, a, x);
+            store(c, p, a, x);
             walk_expr(c, p, src, a);
             walk_expr(c, p, src, x);
         }
         Stmt.CompoundAssign(_, a, x) => {
+            store(c, p, a, x);
             walk_expr(c, p, src, a);
             walk_expr(c, p, src, x);
         }
@@ -420,6 +436,14 @@ fn walk_stmt(c: *Cx, p: *const Program, src: *const Source, s: i64, deferred: bo
             walk_stmt(c, p, src, inner, true);
             c.in_defer -= 1;
         }
+    }
+}
+
+/// The target `a` of an assignment of `x`: a store into the local itself, if it is one
+/// (`Cx.stores`).
+fn store(c: *Cx, p: *const Program, a: i64, x: i64) {
+    if let ExprKind.Local(_) = p.hir.exprs[a].kind {
+        c.stores.insert(p.hir.exprs[a].span.lo as i64, x);
     }
 }
 
@@ -583,7 +607,9 @@ fn unreachable(c: *Cx, p: *const Program, src: *const Source, why: Span, s: Span
 // ---- unused_result (3.1) -----------------------------------------------------------------------------
 
 fn unused_result(c: *Cx, p: *const Program, src: *const Source, x: i64) {
-    match p.hir.exprs[x].kind {
+    // (`w().save();`: the call whose receiver is a temporary is the tail of the block that holds
+    // it, the same span: the third review's m2.)
+    match p.hir.exprs[peel(p, x)].kind {
         ExprKind.Call(_, _, _, _) | ExprKind.DynCall(_, _, _, _) | ExprKind.CallIndirect(_, _) => {}
         _ => return,
     }
@@ -607,6 +633,65 @@ fn unused_result(c: *Cx, p: *const Program, src: *const Source, x: i64) {
         d = d.fix(format("drop it with `let _ =`"), diag.edit1(Span { lo: s.lo, hi: s.lo }, format("let _ = ")), "lint/unused_result#1");
     }
     push(c, src, UNUSED_RESULT, d, auto);
+}
+
+/// `x` without the wrappers the checker puts around a value that are the same text: the block
+/// holding a temporary (`w()` of `w().save()`: its hidden `let`, then the value, the block's
+/// tail), a retyping, a coercion to `dyn`, a temporary's drop plan.
+fn peel(p: *const Program, x: i64) -> i64 {
+    var y = x;
+    loop {
+        let s = p.hir.exprs[y].span;
+        let inner = match p.hir.exprs[y].kind {
+            ExprKind.Block(b) => match p.hir.blocks[b].tail {
+                Some(t) => t,
+                None => return y,
+            },
+            ExprKind.Retype(e) => e,
+            ExprKind.Unsize(e) => e,
+            ExprKind.Temp(e, _) => e,
+            _ => return y,
+        };
+        let si = p.hir.exprs[inner].span;
+        if si.lo != s.lo || si.hi != s.hi {
+            return y;
+        }
+        y = inner;
+    }
+}
+
+/// Must the value `x`, written `t`, be put in brackets to be a block's last expression? A
+/// statement that starts with a block-like expression (`if`, `match`, `loop`, `while`, `for`,
+/// `unsafe`, `critical`, a label, `{`) ends with it, so as a block's tail `if c { 10 } else { 20 }
+/// - 1` is the `if` and then `- 1`, an error: unless the block-like expression is the whole
+/// value, it is bracketed (the third review's m3). A value that ends in `?` is bracketed too:
+/// the checker's `?` is a `match` (or a block) of the whole value's span, so `if c { a } else { b
+/// }?` would look like a whole `match` (the KF21 review's m1).
+fn tail_needs_brackets(p: *const Program, x: i64, t: str) -> bool {
+    // (A label, `'outer: loop`; not a character, `'a'`.)
+    var label = false;
+    if t.len > 0 && t[0] == '\'' {
+        var i = 1;
+        while i < t.len && is_word(t[i]) {
+            i += 1;
+        }
+        label = i > 1 && i < t.len && t[i] == ':';
+    }
+    let block_like = label || t.len > 0 && t[0] == '{' || starts_word(t, "if") || starts_word(t, "match") || starts_word(t, "loop") || starts_word(t, "while") || starts_word(t, "for") || starts_word(t, "unsafe") || starts_word(t, "critical");
+    if !block_like {
+        return false;
+    }
+    var end = t.len;
+    while end > 0 && (t[end - 1] == ' ' || t[end - 1] == '\t' || t[end - 1] == '\n' || t[end - 1] == '\r') {
+        end -= 1;
+    }
+    if end > 0 && t[end - 1] == '?' {
+        return true;
+    }
+    match p.hir.exprs[peel(p, x)].kind {
+        ExprKind.If(_, _, _) | ExprKind.Match(_, _) | ExprKind.Loop(_) | ExprKind.While(_, _) | ExprKind.ForRange(_, _, _, _, _) | ExprKind.ForEach(_, _, _) | ExprKind.ForEachRef(_, _, _, _) | ExprKind.Block(_) => false,
+        _ => true,
+    }
 }
 
 /// What the character at `t[i]` is part of, read from the start of its line as the lexer reads
@@ -1501,13 +1586,37 @@ fn written_pub(src: *const Source, s: Span) -> bool {
 // ---- unused_variable (3.7) ---------------------------------------------------------------------------------------
 
 fn unused_variables(c: *Cx, p: *const Program, ix: *const ide.Index, src: *const Source) {
-    // A local is used if any use refers to it from elsewhere than its declaration.
+    // A local is used if any use refers to it from elsewhere than its declaration; read, if one
+    // of those uses is more than a store into it (`Cx.stores`: `x = e`, `x += e`).
     var used: collections.HashSet<i64> = collections.HashSet.new();
+    var read: collections.HashSet<i64> = collections.HashSet.new();
+    // (For a local only stored into: its first store, and whether a stored value has effects.)
+    var first_store: collections.HashMap<i64, Span> = collections.HashMap.new();
+    var effects: collections.HashSet<i64> = collections.HashSet.new();
     for u in ix.uses.iter() {
         match u.def {
             Def.Local(d) => {
                 if u.span.lo != d.lo || u.span.hi != d.hi {
                     used.insert(d.lo as i64);
+                    let at = u.span.lo as i64;
+                    match c.stores.get(&at) {
+                        None => {
+                            read.insert(d.lo as i64);
+                        }
+                        Some(x) => {
+                            let key = d.lo as i64;
+                            let earlier = match first_store.get(&key) {
+                                Some(f) => f.lo <= u.span.lo,
+                                None => false,
+                            };
+                            if !earlier {
+                                first_store.insert(key, u.span);
+                            }
+                            if has_effect(p, *x) {
+                                effects.insert(key);
+                            }
+                        }
+                    }
                 }
             }
             _ => {}
@@ -1516,7 +1625,7 @@ fn unused_variables(c: *Cx, p: *const Program, ix: *const ide.Index, src: *const
     var seen: collections.HashSet<i64> = collections.HashSet.new();
     for l in ix.locals.iter() {
         let key = l.decl.lo as i64;
-        if l.kind == "param" || used.contains(&key) || !seen.insert(key) {
+        if l.kind == "param" || read.contains(&key) || !seen.insert(key) {
             continue;
         }
         let name = l.name[..];
@@ -1524,6 +1633,30 @@ fn unused_variables(c: *Cx, p: *const Program, ix: *const ide.Index, src: *const
             continue;
         }
         if !own_span(c, src, l.decl) || text_of(src, l.decl) != name {
+            continue;
+        }
+        // (Only stored into, never read: the third review's m4. Reported without a fix: the
+        // stores' values may have effects to keep, and a value that is never read is more often
+        // a mistake than a name to silence. Only a local that owns nothing: storing an owner
+        // keeps it, to be dropped when the next store or the scope's end comes, which a program
+        // may want (guide 6's `head` holding a list that raw pointers walk, `v = Noisy {..}`
+        // showing the drop of the old value), as a never-read guard is kept with `_guard`.)
+        if used.contains(&key) {
+            if !holds_nothing(p, l.ty) {
+                continue;
+            }
+            // (What is stored, or the first value, may have effects (`total = compute();`, which
+            // prints): then the help keeps them (the KF21 review's m4).)
+            var kept = effects.contains(&key);
+            if let Some(x) = c.inits.get(&key) {
+                kept = kept || has_effect(p, *x);
+            }
+            let help = if kept { format("remove it, but keep what its values do: `", name, " = f();` becomes `let _ = f();` (or use the value)") } else { format("remove it and what is stored into it, or use the value") };
+            var d = Diag.new_warning(l.decl, format("`", name, "` is assigned to, but never read")).help(help);
+            if let Some(f) = first_store.get(&key) {
+                d = d.note(Some(*f), format("first stored into here"));
+            }
+            push(c, src, UNUSED_VARIABLE, d, false);
             continue;
         }
         // "Remove it" only for a `let` or `var` whose value has no effect and owns nothing.
@@ -2809,7 +2942,11 @@ fn needless_return(c: *Cx, p: *const Program, src: *const Source, f: i64) {
                 gap += 1;
             }
             if end > 0 && gap == xl && xs.hi as i64 - base == hi && !is_never(p, p.hir.exprs[x].ty) && !has_comment(t[hi..end]) {
-                let fix = if stmt { edits2(span_of(lo + base, xl + base), format(""), span_of(hi + base, end + base), format("")) } else { diag.edit1(span_of(lo + base, xl + base), format("")) };
+                // (`return if c { 10 } else { 20 } - 1;` becomes `(if c { 10 } else { 20 } - 1)`:
+                // tail_needs_brackets.)
+                let br = tail_needs_brackets(p, x, t[xl..hi]);
+                let (open, close) = if br { ("(", ")") } else { ("", "") };
+                let fix = if stmt || br { edits2(span_of(lo + base, xl + base), format(open), span_of(hi + base, end + base), format(close)) } else { diag.edit1(span_of(lo + base, xl + base), format("")) };
                 d = d.fix(format("remove `return`"), fix, "lint/needless_return#1");
                 auto = true;
             }
@@ -2891,7 +3028,10 @@ fn let_and_return(c: *Cx, p: *const Program, src: *const Source, b: i64) {
     }
     var auto = false;
     if t[semi] == ';' && v0 <= xs.lo as i64 - base && xs.hi as i64 - base <= v1 && v1 > v0 && !has_comment(t[kw..v0]) {
-        d = d.fix(format("return the value directly"), diag.edit1(span_of(kw + base, ts.hi as i64), format(t[v0..v1])), "lint/let_and_return#1");
+        // (Bracketed if it starts with a block-like expression that isn't all of it: the third
+        // review's m3.)
+        let value = if tail_needs_brackets(p, x, t[v0..v1]) { format("(", t[v0..v1], ")") } else { format(t[v0..v1]) };
+        d = d.fix(format("return the value directly"), diag.edit1(span_of(kw + base, ts.hi as i64), value), "lint/let_and_return#1");
         auto = true;
     }
     push(c, src, LET_AND_RETURN, d, auto);
@@ -2961,9 +3101,12 @@ fn arm_body(p: *const Program, arms: ast.List, k: i64) -> i64 {
     p.hir.arms[p.hir.ids[arms.start + k]].body
 }
 
-/// Is `e` a `match` as written (not one klc made: `if let`, `.unwrap()`, a let-else)?
+/// Is `e` a `match` as written (not one klc made: `if let`, `.unwrap()`, a let-else, nor the `?`
+/// of a written `match`, `match n { .. }?`, which has its span: a written one ends with `}`, the
+/// KF21 review's m1)?
 fn written_match(p: *const Program, src: *const Source, e: i64) -> bool {
-    starts_word(text_of(src, p.hir.exprs[e].span), "match")
+    let t = text_of(src, p.hir.exprs[e].span);
+    starts_word(t, "match") && t.len > 0 && t[t.len - 1] == '}'
 }
 
 /// Does computing `e` make no temporary that owns anything (one with a `Drop`, a box, a `[dyn]`

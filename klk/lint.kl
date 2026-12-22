@@ -48,9 +48,18 @@
 //! `--fix` applies the machine-applicable fixes (never those of a lint at allow, never in a
 //! skipped file), all of a root's files at once, then checks and lints again: the edits are kept
 //! only if the program still checks and each fixed diagnostic is gone (else each file is tried
-//! alone, then its fixes lint by lint, then one by one for a lint with few). Up to 4 rounds, to a
-//! fixed point (a fix can make another: `while true` into `loop` can make a dead tail
-//! unreachable). It prints `klc lint: FILE: fixed N (NAME K, ...)` for each file it changed, and
+//! alone, then its fixes lint by lint: eight or fewer one by one, more halved until the bad ones
+//! are found, within a budget: a lint's failed trials, about log2(n) + 2, and 64 trials a root;
+//! the fixes not tried are not applied). Up to 4 rounds, to a fixed point (a fix can make
+//! another: `while true` into `loop` can make a dead tail unreachable). The fixes are tried in
+//! memory: each file is read once, the analyses read the fixed texts (modules.kl `READ_HOOK`),
+//! and when the root is done its changed files are written, each once, whole (a temporary file
+//! beside it renamed over it, as `klc fmt` writes), all or none: only if every file the root read
+//! still holds what was read and each to write can be written (not read-only, not another
+//! user's, no other hard links); a failed write puts back those written before it. An
+//! interrupted run leaves the files as they were or fixed, and a file left unwritten is said so
+//! (exit 1). The disk is checked again just before each rename: an edit saved between that check
+//! and the rename is still lost. It prints `klc lint: FILE: fixed N (NAME K, ...)` for each file it changed, and
 //! `klc lint: FILE: N fixes not applied (NAME K, ...)` for the fixes it tried and refused, then
 //! the report of what is left.
 //!
@@ -59,10 +68,13 @@
 //! show the fixes that fail refused and the others kept. `KLK_LINT_PROBE=1` (hidden, a test's):
 //! `--fix` also applies the fixes the editor offers only as probes, of these two lints only:
 //! `single_match`'s and `question_mark`'s `match` form (L4, §91), kept only if the program still
-//! checks, so that tests/lint can check their text and run the fixed program.
+//! checks, so that tests/lint can check their text and run the fixed program. `KLK_LINT_PAUSE=1`
+//! (hidden, a test's): `--fix` says `paused before writing` and reads a line of standard input
+//! before it writes, so that a test can interrupt it there or change a file meanwhile.
 //!
 //! Relies on: pipeline.kl (`analyze_text_m`, `LINT_HOOK`, `LINT_FRONT_HOOK`), lint_rules.kl,
-//! lint_scope.kl, lint_fix.kl, lintnames.kl, diag.kl, paths.kl, process (canonical paths). Used by
+//! lint_scope.kl, lint_fix.kl, lintnames.kl, diag.kl, paths.kl, process (canonical paths), klfmt.kl
+//! (`write_back`), modules.kl (`READ_HOOK`). Used by
 //! tools.kl.
 
 use os;
@@ -73,6 +85,7 @@ use diag.{Diag, Source, Span};
 use diag;
 use pipeline;
 use modules;
+use klfmt;
 use lint_rules.{Found};
 use lint_rules;
 use lint_fix.{FileEdit};
@@ -220,7 +233,7 @@ pub fn explain(k: i64) -> str {
         0 => "A call's `Result` is evaluated as a statement and nobody looks at it. Kl has no\nexceptions: an `Err` dropped here is an error nobody will ever see. `let _ = e;` says it is\non purpose. A `defer`red call is not flagged (`defer` can't use the result), nor an `Option`.\n\n    f.close();                  // before\n    let _ = f.close();          // after (--fix), or handle the `Err`\n",
         1 => "A statement or block tail after one that never finishes (its type is `!`): a `return`,\n`break`, `continue` or `panic`, a call of a `-> !` function, a `loop` with no `break`. The\ncode can never run, so it is probably a mistake. No fix: what was meant is for you to say.\n\n    loop {\n        match next() { None => return false, Some(x) => use(x) }\n    }\n    false                       // unreachable: the loop only ends by `return`\n",
         2 => "A comparison whose answer the types decide: an unsigned value `>= 0` (always true) or\n`< 0` (never), `0 <= u`, `0 > u`, and the same for a `.len`. Unsigned arithmetic wraps, so\n`while i >= 0 { i -= 1; }` on a `u64` never ends. A value of a type parameter is not flagged\n(an instance may be signed).\n\n    let safe: u32 = ...;\n    if safe >= 0 { ... }        // always true\n",
-        3 => "A `let`, `var`, `for` or pattern binding that is never read. A name starting with `_` is\nexempt: that is how to keep a binding whose `Drop` must run at the end of its block. The fix\nrenames it to `_name` (`x: _x` in a struct pattern's shorthand), never to `_`: `_` binds\nnothing, so an owner it would have moved stays where it is and is dropped later, which\nchanges the program's drop order. No fix is offered when `_name` is already written in the\nfunction (the rename would take over its uses). The help says \"remove it\" only when computing\nthe value has no effect (no call, register access, indexing or division) and it owns nothing.\n\n    let from = self.diags.list.len;     // before: never read\n    let _from = self.diags.list.len;    // after (--fix)\n    Some(v) => {}                       // before\n    Some(_v) => {}                      // after: still moved out and dropped here\n",
+        3 => "A `let`, `var`, `for` or pattern binding that is never read. A name starting with `_` is\nexempt: that is how to keep a binding whose `Drop` must run at the end of its block. The fix\nrenames it to `_name` (`x: _x` in a struct pattern's shorthand), never to `_`: `_` binds\nnothing, so an owner it would have moved stays where it is and is dropped later, which\nchanges the program's drop order. No fix is offered when `_name` is already written in the\nfunction (the rename would take over its uses). The help says \"remove it\" only when computing\nthe value has no effect (no call, register access, indexing or division) and it owns nothing.\nA `var` of a number, a `bool`, a `str`, a view, a pointer or a function (or an array of\nthose) that is only stored into (`x = e`, `x += e`) is reported too, without a fix: a value\nstored and never read is more often a mistake than a name to keep. When a stored value has an\neffect (`x = f();`), the help says to keep it (`let _ = f();`). (A struct, enum or tuple isn't\nreported, and storing an owner keeps it until the next store or the block's end, which may be\nthe point.)\n\n    let from = self.diags.list.len;     // before: never read\n    let _from = self.diags.list.len;    // after (--fix)\n    Some(v) => {}                       // before\n    Some(_v) => {}                      // after: still moved out and dropped here\n",
         4 => "A private function or method (not `pub`, `main`, a `test`, `export` or `extern`, a trait's\nmethod or an `impl`'s) that nothing reaches from those, transitively: one called only by\nanother unused function is reported too, each at its own definition. Calls from `test fn`s\ncount. No fix.\n\n    fn helper() -> i64 { 3 }    // never called: function `helper` is never used\n",
         5 => "`x as T` where the checker typed `x` as `T` already. An operand that takes its type from\nthe cast's expectation is not flagged (a number literal, `[]`, `None`, a generic call): without\nthe cast it would get another type. A character literal is a `u8` already, so `'.' as u8` is\njust `'.'`. The fix removes ` as T`.\n\n    if name[i] == '.' as u8 {   // before\n    if name[i] == '.' {         // after\n",
         6 => "`while true { ... }` is `loop { ... }`. With `loop` the checker knows the loop ends only by\n`break` or `return`: it can give a value (`break v`), and code after an endless one is seen as\nunreachable instead of needing a dummy tail. The fix writes `loop`.\n\n    while true { ... }          // before\n    loop { ... }                // after\n",
@@ -401,6 +414,7 @@ pub fn run(args: []const str) -> i64 {
     if o.files.len == 0 {
         return usage_error("no files given (or --lib)");
     }
+    FIX_ON = o.fix;
     var status = 0;
     // (The lint errors reported, every root's: `--lib` counts them once, at the end.)
     var lint_errors = 0;
@@ -473,6 +487,9 @@ pub fn run(args: []const str) -> i64 {
     if o.lib && lint_errors > 0 {
         // (`--lib`'s roots are one library: one count, not one a root; the L8 review's n5.)
         os.eprint(found_line(lint_errors));
+    }
+    if FIX_UNWRITTEN {
+        status = 1;
     }
     status
 }
@@ -718,12 +735,16 @@ struct Run {
 }
 
 fn analyze(path: str, o: *const Opts) -> Result<Run, String> {
+    // (`--fix` reads each file once and analyses its fixes in memory: `fix_read`.)
     let text = if o.lib {
         lib_root(path)
     } else {
-        match paths.read_to_string(path) {
-            Ok(t) => t,
-            Err(e) => return Err(format("can't read ", path, ": ", e)),
+        match if FIX_ON { fix_read(path) } else { None } {
+            Some(t) => t,
+            None => match paths.read_to_string(path) {
+                Ok(t) => t,
+                Err(e) => return Err(format("can't read ", path, ": ", e)),
+            },
         }
     };
     let t0 = os.now_ms();
@@ -739,7 +760,12 @@ fn analyze(path: str, o: *const Opts) -> Result<Run, String> {
     lint_rules.LEFT = Some(left);
     lint_rules.LIB = o.lib;
     lint_scope.LIB = o.lib;
+    let saved = modules.READ_HOOK;
+    if FIX_ON {
+        modules.READ_HOOK = Some(fix_read);
+    }
     let a = pipeline.analyze_text_m(path, text, o.target[..], mmio, os.getenv("KLK_LIB"), [], false);
+    modules.READ_HOOK = saved;
     pipeline.LINT_HOOK = None;
     pipeline.LINT_FRONT_HOOK = None;
     lint_rules.LEFT = None;
@@ -1161,27 +1187,29 @@ fn still_at(before: *const Run, after: *const Run, x: *const FileFix, sel: []con
 
 /// The fixes `sel` (a subset of `x.keep`) alone in `x`'s file, over its old text, with the files
 /// before it as they are: kept (true) if the program checks and their diagnostics are gone, else
-/// the file's old text is written back.
+/// the file's old text is put back. All in memory (`set_text`): nothing is written until the
+/// root is done (`commit`).
 fn try_fixes(path: str, o: *const Opts, before: *const Run, x: *const FileFix, sel: []const i64) -> Result<bool, String> {
-    if !write(x.path[..], lint_fix.apply(x.old[..], x.edits[..], sel)[..]) {
+    // (The root's budget spent: refused untried.)
+    if FIX_TRIALS >= FIX_TRIAL_CAP {
         return Ok(false);
     }
+    FIX_TRIALS += 1;
+    set_text(x.path[..], lint_fix.apply(x.old[..], x.edits[..], sel));
     let after = analyze(path, o)?;
     if !after.a.failed && !after.a.diags.has_errors() && dropped(before, &after, x, sel) {
         return Ok(true);
     }
-    let _ = write(x.path[..], x.old[..]);
+    set_text(x.path[..], x.old.clone());
     Ok(false)
 }
 
-/// At most this many fixes of one lint are tried one by one, when the lint's fixes of a file
-/// together fail.
-let FIX_BY_FIX: i64 = 8;
-
-/// `x`'s file alone, its fixes all together, else lint by lint, else (for a lint with at most
-/// `FIX_BY_FIX` fixes) fix by fix, each step keeping what passed: the fixes kept (the L1a
-/// review's MINOR 5: one bad fix no longer throws away the file's good ones). `all_failed`: the
-/// fixes together are known to fail (a program of one file).
+/// `x`'s file alone, its fixes all together, else lint by lint, each lint's fixes halved until
+/// the bad ones are found (`bisect`), each step keeping what passed: the fixes kept (the L1a
+/// review's MINOR 5: one bad fix no longer throws away the file's good ones; the third review's
+/// m1: nor does it past eight fixes of a lint). `all_failed`: the fixes together are known to fail
+/// (a program of one file). Within the budget (`bisect`, `FIX_TRIAL_CAP`): the fixes not tried
+/// are not applied.
 fn fix_file(path: str, o: *const Opts, before: *const Run, x: *const FileFix, all_failed: bool) -> Result<[dyn]i64, String> {
     if !all_failed && try_fixes(path, o, before, x, x.keep[..])? {
         return Ok(x.keep.clone());
@@ -1194,43 +1222,291 @@ fn fix_file(path: str, o: *const Opts, before: *const Run, x: *const FileFix, al
                 of_l.push(*j);
             }
         }
-        if of_l.len == 0 {
-            continue;
-        }
-        var trial = acc.clone();
-        for j in of_l.iter() {
-            trial.push(*j);
-        }
-        if try_fixes(path, o, before, x, trial[..])? {
-            acc = trial;
-            continue;
-        }
-        if of_l.len > 1 && of_l.len <= FIX_BY_FIX {
-            for j in of_l.iter() {
-                var one = acc.clone();
-                one.push(*j);
-                if try_fixes(path, o, before, x, one[..])? {
-                    acc = one;
-                }
-            }
+        if of_l.len > 0 {
+            // (A lint's failed trials, past eight fixes: enough to find one bad fix, about
+            // log2(n) + 2; the KF21 review's m2.)
+            var fails = if of_l.len <= FEW { of_l.len + 1 } else { log2_up(of_l.len) + 2 };
+            bisect(path, o, before, x, &acc, of_l[..], &fails)?;
         }
     }
-    let _ = write(x.path[..], lint_fix.apply(x.old[..], x.edits[..], acc[..])[..]);
+    set_text(x.path[..], lint_fix.apply(x.old[..], x.edits[..], acc[..]));
     Ok(acc)
 }
 
-fn write(path: str, text: str) -> bool {
-    match os.write_file(path, text) {
-        Ok(_) => true,
-        Err(e) => {
-            os.eprint("klc lint: can't write ", path, ": ", paths.os_error(e), "\n");
-            false
+/// The fixes of `part` that go in with those of `acc`, added to it: all of them together, else
+/// (eight or fewer) each alone, else each half in turn. k bad fixes among n cost about 2k log2(n)
+/// analyses (one by one would cost n). `fails`: the failed trials the lint has left; none left,
+/// the rest of its fixes are not tried (not applied). When every fix fails (n5's chained
+/// `let_and_return`), halving all the way would cost 2n - 1 analyses (the KF21 review's m2: 200
+/// such fixes, 7 s; on klk, whose analysis takes 6 s, 40 minutes).
+fn bisect(path: str, o: *const Opts, before: *const Run, x: *const FileFix, acc: *[dyn]i64, part: []const i64, fails: *i64) -> Result<(), String> {
+    if *fails <= 0 {
+        return Ok(());
+    }
+    var trial = acc.clone();
+    for j in part {
+        trial.push(j);
+    }
+    if try_fixes(path, o, before, x, trial[..])? {
+        *acc = trial;
+        return Ok(());
+    }
+    *fails -= 1;
+    if part.len > FEW {
+        let h = part.len / 2;
+        bisect(path, o, before, x, acc, part[..h], fails)?;
+        bisect(path, o, before, x, acc, part[h..], fails)?;
+    } else if part.len > 1 {
+        for j in part {
+            if *fails <= 0 {
+                break;
+            }
+            var one = acc.clone();
+            one.push(j);
+            if try_fixes(path, o, before, x, one[..])? {
+                *acc = one;
+            } else {
+                *fails -= 1;
+            }
         }
     }
+    Ok(())
+}
+
+/// At most this many fixes of a lint are tried one by one (`bisect`), as `FIX_BY_FIX` did.
+let FEW: i64 = 8;
+
+/// The trial analyses (`try_fixes`) a root's `--fix` may spend, over its rounds, files and lints
+/// (`FIX_TRIALS`, reset by `fix_root`): past it, the fixes not yet tried are not applied.
+let FIX_TRIAL_CAP: i64 = 64;
+var FIX_TRIALS: i64 = 0;
+
+/// ceil(log2(n)), n >= 1.
+fn log2_up(n: i64) -> i64 {
+    var k = 0;
+    var m = 1;
+    while m < n {
+        m *= 2;
+        k += 1;
+    }
+    k
+}
+
+// ---- --fix's files: read once, fixed in memory, written once (the third review's M1) ---------
+
+/// Is `--fix` on (`run`)? Then every analysis reads the program's files through `fix_read`.
+var FIX_ON: bool = false;
+/// `--fix`'s files, one entry each (by canonical path, `FIX_FULL`): the path as first named
+/// (`FIX_SHOWN`), the text read from the disk (`FIX_DISK`: each file is read once, the first time
+/// an analysis needs it, and every later analysis of the command reads the same text) and the
+/// text the analyses read in its place (`FIX_TEXT`: the fixes being tried, then those kept).
+var FIX_FULL: [dyn]String = [];
+var FIX_SHOWN: [dyn]String = [];
+var FIX_DISK: [dyn]String = [];
+var FIX_TEXT: [dyn]String = [];
+/// Has the root being fixed read the file (`fix_entry`; reset by `fix_root`)? Its fixes were
+/// judged with these files' texts (`commit`).
+var FIX_USED: [dyn]bool = [];
+/// The names asked for and their entries (a name is made canonical once).
+var FIX_NAMES: [dyn]String = [];
+var FIX_OF: [dyn]i64 = [];
+/// Was a root's fixed file left unwritten (`commit`)? Then the exit status is 1.
+var FIX_UNWRITTEN: bool = false;
+
+/// The entry of the file `p`, read from the disk the first time: -1 if it isn't there or isn't
+/// text (the loader then reads it itself and says why).
+fn fix_entry(p: str) -> i64 {
+    for i in 0..FIX_NAMES.len {
+        if FIX_NAMES[i] == p {
+            FIX_USED[FIX_OF[i]] = true;
+            return FIX_OF[i];
+        }
+    }
+    let full = canonical(p);
+    var at = -1;
+    for i in 0..FIX_FULL.len {
+        if FIX_FULL[i] == full {
+            at = i;
+        }
+    }
+    if at < 0 {
+        let paths.Read.Text(t) = paths.read_module(p) else { return -1 };
+        FIX_FULL.push(full);
+        FIX_SHOWN.push(format(p));
+        FIX_DISK.push(format(t[..]));
+        FIX_TEXT.push(t);
+        FIX_USED.push(false);
+        at = FIX_FULL.len - 1;
+    }
+    FIX_NAMES.push(format(p));
+    FIX_OF.push(at);
+    FIX_USED[at] = true;
+    at
+}
+
+/// modules.kl's `READ_HOOK` while `--fix` analyses, and the root's reader: the file `p`'s text
+/// as `--fix` has it.
+fn fix_read(p: str) -> Option<String> {
+    let i = fix_entry(p);
+    if i < 0 {
+        return None;
+    }
+    Some(format(FIX_TEXT[i][..]))
+}
+
+/// The file `p` (read already: it is a file of the analysis) is to be analysed as `text`.
+fn set_text(p: str, text: String) {
+    let i = fix_entry(p);
+    if i >= 0 {
+        FIX_TEXT[i] = text;
+    }
+}
+
+/// Write the files the root's fixes changed (its `FIX_USED` entries whose text isn't the disk's):
+/// each once, whole (klfmt.kl `write_back`: a temporary file beside it, renamed over it; through a
+/// symbolic link, its target). The root's fixes were judged together, against the texts its
+/// analyses read, so they are written together or not at all (the KF21 review's m3): if a file
+/// the root read no longer holds what was read, or a file to write would be refused (read-only,
+/// another's, hard links: `can_write_back`), none is written; if a write still fails (a full
+/// disk, or the file saved again just before its rename, which `write_back` checks after the
+/// sync), the root's files written before it are put back as they were. Each file left
+/// unwritten is said so, with why, and its entry goes back to the text it was read as. The
+/// canonical paths of the files not written.
+fn commit() -> [dyn]String {
+    var not: [dyn]String = [];
+    var todo: [dyn]i64 = [];
+    for i in 0..FIX_FULL.len {
+        if FIX_USED[i] && FIX_TEXT[i] != FIX_DISK[i] {
+            todo.push(i);
+        }
+    }
+    if todo.len == 0 {
+        return not;
+    }
+    // (`KLK_LINT_PAUSE` (hidden, a test's): wait for a line on standard input before writing, so
+    // that a test can interrupt the command there, or change a file, or the directory.)
+    if os.getenv("KLK_LINT_PAUSE").is_some() {
+        os.eprint("klc lint: paused before writing\n");
+        var line: String = [];
+        let _ = os.read_line(&line);
+    }
+    // Every file the root read still as it was read, every file to write writable: else the
+    // first file that isn't (`blame`) keeps them all from being written.
+    var why: [dyn]String = [];
+    var blame = -1;
+    var blame_is: String = [];
+    for i in 0..FIX_FULL.len {
+        var w: String = [];
+        if FIX_USED[i] {
+            let full = format(FIX_FULL[i][..]);
+            match os.read_file(full[..]) {
+                Err(e) => {
+                    w = format("can't read it again: ", paths.os_error(e));
+                    if blame < 0 {
+                        blame_is = format("which can't be read again");
+                    }
+                }
+                Ok(now) => if now != FIX_DISK[i] {
+                    w = format("it changed on the disk while klc lint ran");
+                    if blame < 0 {
+                        blame_is = format("which changed on the disk while klc lint ran");
+                    }
+                } else if FIX_TEXT[i] != FIX_DISK[i] {
+                    if let Err(e) = klfmt.can_write_back(full[..]) {
+                        w = format("can't write it: ", e);
+                        if blame < 0 {
+                            blame_is = format("which can't be written");
+                        }
+                    }
+                },
+            }
+            if w.len > 0 && blame < 0 {
+                blame = i;
+            }
+        }
+        why.push(w);
+    }
+    if blame >= 0 {
+        for i in todo.iter() {
+            let w = if why[*i].len > 0 { format(why[*i][..]) } else { format("its fixes were judged with ", FIX_SHOWN[blame], ", ", blame_is) };
+            unwritten(*i, format(w[..], "; its fixes were not written (the file is left as it is)")[..], &not);
+        }
+        return not;
+    }
+    var failed = -1;
+    var failed_why: String = [];
+    var written: [dyn]i64 = [];
+    for i in todo.iter() {
+        let full = format(FIX_FULL[*i][..]);
+        let text = format(FIX_TEXT[*i][..]);
+        let disk = format(FIX_DISK[*i][..]);
+        match klfmt.write_back(full[..], text[..], Some(disk[..])) {
+            Ok(_) => written.push(*i),
+            Err(e) => {
+                failed = *i;
+                failed_why = if e == klfmt.CHANGED { format("it changed on the disk while klc lint ran") } else { format("can't write it: ", e) };
+                break;
+            }
+        }
+    }
+    if failed < 0 {
+        for i in todo.iter() {
+            FIX_DISK[*i] = format(FIX_TEXT[*i][..]);
+        }
+        return not;
+    }
+    for i in todo.iter() {
+        if *i == failed {
+            unwritten(*i, format(failed_why[..], "; its fixes were not written (the file is left as it is)")[..], &not);
+            continue;
+        }
+        var was = false;
+        for j in written.iter() {
+            if *j == *i {
+                was = true;
+            }
+        }
+        if !was {
+            unwritten(*i, format("its fixes were judged together with ", FIX_SHOWN[failed], "'s, which weren't written; its fixes were not written (the file is left as it is)")[..], &not);
+            continue;
+        }
+        // (Written already: put back as it was read, if it still holds what was written.)
+        let full = format(FIX_FULL[*i][..]);
+        let text = format(FIX_TEXT[*i][..]);
+        let disk = format(FIX_DISK[*i][..]);
+        match klfmt.write_back(full[..], disk[..], Some(text[..])) {
+            Ok(_) => unwritten(*i, format("its fixes were judged together with ", FIX_SHOWN[failed], "'s, which weren't written; its fixes were written, then taken back (the file is as it was)")[..], &not),
+            Err(e) => {
+                // (Left fixed: said so, and the exit status is 1.)
+                os.eprint("klc lint: ", FIX_SHOWN[*i], ": its fixes were written, but ", FIX_SHOWN[failed], "'s fixes, judged with them, weren't, and they couldn't be taken back: ", e, "\n");
+                FIX_DISK[*i] = format(FIX_TEXT[*i][..]);
+                FIX_UNWRITTEN = true;
+            }
+        }
+    }
+    not
+}
+
+/// The root's file `i` (a `FIX_*` entry) left unwritten: `line` said, the entry back to the text
+/// it was read as, the path added to `not`, and the exit status 1.
+fn unwritten(i: i64, line: str, not: *[dyn]String) {
+    os.eprint("klc lint: ", FIX_SHOWN[i], ": ", line, "\n");
+    FIX_TEXT[i] = format(FIX_DISK[i][..]);
+    not.push(format(FIX_FULL[i][..]));
+    FIX_UNWRITTEN = true;
 }
 
 /// `--fix` on the root `path`: the rounds, then the last analysis (for the report).
 fn fix_root(path: str, o: *const Opts, cfg: *const Config, lv: *const Lv, canon: *collections.StrMap<String>) -> Result<Run, String> {
+    // (A fresh root: its budget, the files it reads, and no trial text left by a root that
+    // stopped early, which `commit` would write (the KF21 review's n3).)
+    FIX_TRIALS = 0;
+    for i in 0..FIX_FULL.len {
+        FIX_USED[i] = false;
+        if FIX_TEXT[i] != FIX_DISK[i] {
+            FIX_TEXT[i] = format(FIX_DISK[i][..]);
+        }
+    }
     var r = analyze(path, o)?;
     var done_path: [dyn]String = [];
     var done_lint: [dyn]i64 = [];
@@ -1249,13 +1525,13 @@ fn fix_root(path: str, o: *const Opts, cfg: *const Config, lv: *const Lv, canon:
         // fix by fix: fix_file).
         var kept: [dyn][dyn]i64 = [];
         for x in ff.iter() {
-            let _ = write(x.path[..], x.new[..]);
+            set_text(x.path[..], x.new.clone());
             kept.push(x.keep.clone());
         }
         var after = analyze(path, o)?;
         if !fixed_ok(&r, &after, ff[..]) {
             for x in ff.iter() {
-                let _ = write(x.path[..], x.old[..]);
+                set_text(x.path[..], x.old.clone());
             }
             for i in 0..ff.len {
                 kept[i] = fix_file(path, o, &r, &ff[i], ff.len == 1)?;
@@ -1298,6 +1574,13 @@ fn fix_root(path: str, o: *const Opts, cfg: *const Config, lv: *const Lv, canon:
             break;
         }
     }
+    // The files written, once each, now (the third review's M1); a file that wasn't is reported
+    // so, and the root analysed again with its files as they were read (the KF21 review's n2:
+    // a file that changed meanwhile is reported as it was read, not as it is now).
+    let not = commit();
+    if not.len > 0 {
+        r = analyze(path, o)?;
+    }
     // What was fixed, and what wasn't, file by file in the order first fixed (or refused).
     var files: [dyn]String = [];
     for p in done_path.iter() {
@@ -1307,7 +1590,16 @@ fn fix_root(path: str, o: *const Opts, cfg: *const Config, lv: *const Lv, canon:
         add_once(&files, p[..]);
     }
     for p in files.iter() {
-        let (total, parts) = tally(done_path[..], done_lint[..], p[..]);
+        let (total0, parts) = tally(done_path[..], done_lint[..], p[..]);
+        var total = total0;
+        if not.len > 0 {
+            let full = canonical(p[..]);
+            for q in not.iter() {
+                if *q == full {
+                    total = 0;
+                }
+            }
+        }
         if total > 0 {
             os.eprint("klc lint: ", *p, ": fixed ", total, " (", parts, ")\n");
         }

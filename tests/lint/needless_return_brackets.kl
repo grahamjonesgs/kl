@@ -1,0 +1,41 @@
+// klc lint's `needless_return` when the value starts with a block-like expression (the third
+// review's m3): as a block's last expression `if c { 10 } else { 20 } - 1` is the `if`, then
+// `- 1` (an error), so the fix brackets the value. A value that is one `if` or `match`
+// whole isn't bracketed; one followed by `?` is (the KF21 review's m1: the checker's `?` is a
+// `match` of the whole value's span).
+// lint-run
+fn a(c: bool) -> i64 {
+    return if c { 10 } else { 20 } - 1; // lint: needless_return
+}
+
+fn b(n: i64) -> i64 {
+    return match n { 0 => 100, _ => 200 } * 2; // lint: needless_return
+}
+
+fn d(n: i64) -> i64 {
+    return { n } - 1; // lint: needless_return
+}
+
+fn e(c: bool) -> i64 {
+    return if c { 1 } else { 2 }; // lint: needless_return
+}
+
+fn f(n: i64) -> i64 {
+    return loop { break n; } + 1; // lint: needless_return
+}
+
+fn g(n: i64) -> i64 {
+    return 'out: loop { break 'out n; } + 1; // lint: needless_return
+}
+
+fn h(c: u8) -> bool {
+    return 'a' == c; // lint: needless_return
+}
+
+fn q(c: bool) -> Option<i64> {
+    return if c { Some(Some(2)) } else { None }?; // lint: needless_return
+}
+
+fn main() {
+    print(a(true), " ", b(0), " ", d(5), " ", e(false), " ", f(4), " ", g(1), " ", h('a'), " ", q(true).unwrap(), "\n");
+}
