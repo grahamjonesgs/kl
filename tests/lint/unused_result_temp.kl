@@ -1,0 +1,27 @@
+// klc lint's `unused_result` on a call whose receiver is a temporary (the third review's m2):
+// the checker holds `w()` of `w().save()` in a block around the call, which the rule looks
+// through. The fix is the same `let _ =`.
+// lint-run
+struct W {
+    live: bool,
+}
+
+impl W {
+    fn save(self) -> Result<i64, String> {
+        print("save\n");
+        if self.live { Err(format("disk full")) } else { Ok(1) }
+    }
+}
+
+fn w() -> W {
+    print("w\n");
+    W { live: true }
+}
+
+fn main() {
+    let a = w();
+    a.save(); // lint: unused_result
+    w().save(); // lint: unused_result
+    W { live: false }.save(); // lint: unused_result
+    print("end\n");
+}

@@ -953,8 +953,10 @@ impl Ck {
         }
         let static_str = !mutable && ty == types.STR && self.static_str_value(value);
         let id = self.declare(name.name, ty, mutable, name.span);
-        // (L3: `let q = &p;`: what the view needs is needed when `q` is used to write.)
-        if self.g.rec.on && self.views_made.len > 0 && self.views_made[self.views_made.len - 1].e == v0 && writable_view(&self.g.tys, ty) {
+        // (L3: `let q = &p;`: what the view needs is needed when `q` is used to write. Not with a
+        // written type, `let q: *T = &p;`: the type asks for the writable view, so it stays in
+        // `views_made` and is needed (`views_wrote`): the third review's m1.)
+        if self.g.rec.on && te.is_none() && self.views_made.len > 0 && self.views_made[self.views_made.len - 1].e == v0 && writable_view(&self.g.tys, ty) {
             if let Some(v) = self.views_made.pop() {
                 self.f.view_locals.insert(id, v.decls);
             }

@@ -5020,15 +5020,16 @@ Branch `p9` from main d0b2cdb0. Done: `Done.func` a plain `Func` (its `None` pat
 the compiler writes (decision 7), and expect.py and unitgold.py store klc's text as it is (no
 `klk`-to-`klc` reading; frozen.py keeps it for its digests).
 
+- **The renames deferred to after R4b: done in P9b** (SELF_HOSTING_PLAN §133): r9walk.kl is
+  inplaceparams.kl, f8walk.kl addrviews.kl, jlib.kl libregions.kl (and its unit tests
+  `libregions.tests`, tests/expect/unit-libregions.tests.txt). klk/tools/rename_p9b.py applies
+  them to any tree (a branch merged after P9b: take its side, run the script again).
+
 Open:
-- **Renames deferred to after R4b** (they edit pipeline.kl, and jlib also lsp_complete.kl and
-  lsp_nav.kl): r9walk.kl (R9's in-place walk of admitted closures), f8walk.kl (F8's view walk)
-  and jlib.kl (the library regions the loader keeps or blanks for milestones J, E and LT2).
-  Each is the same mechanical step as lt2x's (§125.2): the file, its `use` lines and calls, the
-  comments and ARCHITECTURE, fmt-repo's key, sh6-sites.txt, and for jlib the unit records'
-  file tests/expect/unit-jlib.tests.txt and tests/unit/programs.txt's `jlib.tests` names.
-  pipeline.kl's pass labels `"r9_walk"` and `"f8walk"` (`check --diag-keys`' `key` lines) are
-  output, not module names: renaming them is a separate, reviewed change.
+- pipeline.kl's pass labels `"r9_walk"` and `"f8walk"` (`check --diag-keys`' `key` lines,
+  `--sh5`'s `pass` lines) are output, not module names: renaming them is a separate, reviewed
+  change. Two corpus programs' comments name f8walk (tests/run/sh5f1_f8_return.kl,
+  tests/fail/sh5f1_f8_swap_never.kl): their text is their records', so they were left.
 - The language server's `Klk-Control`/`Klk-Mark` headers and the `KLK_*` variables keep klk's
   name (protocol and environment, not user text). lsp_log.kl's imitation of a Rust panic names
   klk/lsp_log.kl, a file.
@@ -5658,3 +5659,32 @@ Open:
 ## int13: the C2 watchdog fixture under load (2026-12-22)
 
 - **`fault watchdog sigstop` flakes under load** (§126). Under heavy parallel load the SIGSTOP fixture's stop is sometimes attributed to the request in flight (hover, `kl/sync`, `exit`) instead of "(a batch)", and the hover gets -32803. Seen in the lspnocache gate at int13 (1 of 1,089); reproduced on main's klc too (1 of 144 with 16 parallel replays), never alone (10 of 10 clean). The fixture or its record should not depend on timing: e.g. stop the worker only once it is known to be between requests, or judge the record by class.
+
+## P6: one pipeline driver (2026-12-22, SELF_HOSTING_PLAN §128)
+
+Left from the P6 review's nits (the review fixed n2, n4, n5 and n6):
+
+- **n1:** `Plan.ide` ("one analysis's module state") and `CheckMode.ide` ("`dump-ide`") mean different
+  things in `check_file`; a name such as `Plan.ide_state` would read without the comment.
+- **n3:** `Plan.header` is always `Plan.c_lib`; derive it, so that no plan can ask for a header for
+  a program that is not a library.
+- **n7:** `drive`, `Plan`, `Driven`, `Begun` and the `STOP_*`/`TYS_*`/`PHASES_*` constants are `pub`
+  with no caller outside pipeline.kl; make them private unless R5's merge or a later step needs them.
+- **The suite's 30 s limit** for `klausscpu-linux: a module of over 1 MiB of code links` is tight
+  for a loaded machine (§128.3).
+
+## KF21: lint --fix safety and lint edges (2026-12-22, SELF_HOSTING_PLAN §131)
+
+Left from the KF21 review (its fix-ups, §131.6, did the rest):
+
+- **Chained `let_and_return` is always refused** (the review's n5; it predates KF21, K0 does the
+  same). In `let x = c - 1; let y = x; y` the fix of `y` leaves `let x = ..; x`, a new
+  `let_and_return` at the same tail span; `dropped` counts it as the old one still there and
+  refuses the fix ("1 fix not applied" on every run). Since §131.6 `bisect`'s budget keeps it cheap
+  (200 such fixes: 0.4 s, was 7 s), but it is still never fixed. Judging a fixed diagnostic by
+  where its edits moved it (as `needless_var_self` is, `still_at`), or by its local, would fix it.
+- **Hard-linked files** are refused by `klc fmt` and `lint --fix` (§131.6, M1): a way to rewrite
+  one that keeps every name and can't be left cut short would need a copy and a restore, and still
+  can't survive a SIGKILL; not planned.
+- **The last-moment window**: an edit saved between `write_back`'s final read and its rename is
+  lost (`lint --fix`; `klc fmt` doesn't compare at all). Closing it needs locking (not planned).

@@ -1278,7 +1278,7 @@ impl Ck {
     /// R9 at an admitted call of `fid` (plan §38.29.13.1, LD239): at each of the set's
     /// positions (`lt2_r9`) that hands concrete code a view of an item, an `Fn` argument whose
     /// parameter is an R9 type must be a closure literal written here: recorded in
-    /// `admitted.closure_structs` (whose bodies r9walk.kl walks), else reported. `params` the
+    /// `admitted.closure_structs` (whose bodies inplaceparams.kl walks), else reported. `params` the
     /// call's, `args` and `vals` its arguments.
     fn r9_args(var self, fid: i64, params: []const i64, gens: []const i64, targs: []const i64, args: ast.List, vals: []const i64) -> bool {
         let Some(id) = self.lt2_identity(fid) else { return true };

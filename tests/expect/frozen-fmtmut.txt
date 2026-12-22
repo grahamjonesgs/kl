@@ -14,7 +14,7 @@ examples/rgb_cycle.kl	s 1	o -	e 1b0f10af8d0c
 examples/seg7_counter.kl	s 0	o 229e6412df15	e -
 examples/sensor_maths.kl	s 0	o 3d5bd4acf76b	e -
 examples/switch_watch.kl	s 1	o -	e c7bda1071f2c
-examples/uart_hello.kl	s 1	o -	e edb51fd884fe
+examples/uart_hello.kl	s 0	o d4ae4b76cc34	e -
 klk/ast.kl	s 1	o -	e 0d3a0bb84c2c
 klk/attrs.kl	s 1	o -	e 36ce38cd4556
 klk/build.kl	s 1	o -	e 307891842ca5

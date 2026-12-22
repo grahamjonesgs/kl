@@ -440,42 +440,56 @@ err|    |             ^
 err|   = help: write its value as the block's last expression
 err|   = note: lint `let_and_return` (style)
 
-== lint tests/lint/let_and_return_parens.kl
+== lint tests/lint/let_and_return_brackets.kl
 status 0
-err| tests/lint/let_and_return_parens.kl:9:5: warning: `r` is returned right after it is bound
-err| 9 |     r // lint: let_and_return
-err|   |     ^
-err| tests/lint/let_and_return_parens.kl:8:9: note: bound here
-err| 8 |     let r = { a } == { b };
+err| tests/lint/let_and_return_brackets.kl:10:5: warning: `x` is returned right after it is bound
+err| 10 |     x // lint: let_and_return
+err|    |     ^
+err| tests/lint/let_and_return_brackets.kl:9:9: note: bound here
+err| 9 |     let x = if c { 10 } else { 20 } - 1;
 err|   |         ^
 err|   = help: write its value as the block's last expression
 err|   = note: lint `let_and_return` (style)
-err| tests/lint/let_and_return_parens.kl:14:5: warning: `n` is returned right after it is bound
-err| 14 |     n // lint: let_and_return
+err| tests/lint/let_and_return_brackets.kl:15:5: warning: `r` is returned right after it is bound
+err| 15 |     r // lint: let_and_return
 err|    |     ^
-err| tests/lint/let_and_return_parens.kl:13:9: note: bound here
-err| 13 |     let n = match k { 0 => 1, _ => 2 } + 10;
+err| tests/lint/let_and_return_brackets.kl:14:9: note: bound here
+err| 14 |     let r = if c { Some(Some(1)) } else { None }?;
 err|    |         ^
 err|   = help: write its value as the block's last expression
 err|   = note: lint `let_and_return` (style)
-err| tests/lint/let_and_return_parens.kl:19:5: warning: `n` is returned right after it is bound
-err| 19 |     n // lint: let_and_return
+err| tests/lint/let_and_return_brackets.kl:20:5: warning: `r` is returned right after it is bound
+err| 20 |     r // lint: let_and_return
 err|    |     ^
-err| tests/lint/let_and_return_parens.kl:18:9: note: bound here
-err| 18 |     let n = if k > 0 { 1 } else { 2 };
+err| tests/lint/let_and_return_brackets.kl:19:9: note: bound here
+err| 19 |     let r = match n { 0 => Some(Some(5)), _ => None }?;
 err|    |         ^
 err|   = help: write its value as the block's last expression
 err|   = note: lint `let_and_return` (style)
-err| tests/lint/let_and_return_parens.kl:23:5: warning: `return` at the end of a function: the body's value is returned anyway
-err| 23 |     return { a } < { b }; // lint: needless_return
-err|    |     ^^^^^^^^^^^^^^^^^^^^
-err|   = help: write the value alone, as the body's last expression
-err|   = note: lint `needless_return` (style)
-err| tests/lint/let_and_return_parens.kl:27:5: warning: `return` at the end of a function: the body's value is returned anyway
-err| 27 |     return match k { 0 => 1, _ => 2 } * 3 // lint: needless_return
-err|    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-err|   = help: write the value alone, as the body's last expression
-err|   = note: lint `needless_return` (style)
+err| tests/lint/let_and_return_brackets.kl:25:5: warning: `r` is returned right after it is bound
+err| 25 |     r // lint: let_and_return
+err|    |     ^
+err| tests/lint/let_and_return_brackets.kl:24:9: note: bound here
+err| 24 |     let r = { a } == { b };
+err|    |         ^
+err|   = help: write its value as the block's last expression
+err|   = note: lint `let_and_return` (style)
+err| tests/lint/let_and_return_brackets.kl:31:9: warning: `y` is returned right after it is bound
+err| 31 |         y // lint: let_and_return
+err|    |         ^
+err| tests/lint/let_and_return_brackets.kl:30:13: note: bound here
+err| 30 |         let y = match 3 { 3 => 7, _ => 8 } * 2;
+err|    |             ^
+err|   = help: write its value as the block's last expression
+err|   = note: lint `let_and_return` (style)
+err| tests/lint/let_and_return_brackets.kl:35:9: warning: `z` is returned right after it is bound
+err| 35 |         z // lint: let_and_return
+err|    |         ^
+err| tests/lint/let_and_return_brackets.kl:34:13: note: bound here
+err| 34 |         let z = if v > 3 { v } else { 0 };
+err|    |             ^
+err|   = help: write its value as the block's last expression
+err|   = note: lint `let_and_return` (style)
 
 == lint tests/lint/levels/attrs.kl
 status 1
@@ -808,6 +822,59 @@ err|    |     ^^^^^^^^
 err|   = help: write the value alone, as the body's last expression
 err|   = note: lint `needless_return` (style)
 
+== lint tests/lint/needless_return_brackets.kl
+status 0
+err| tests/lint/needless_return_brackets.kl:9:5: warning: `return` at the end of a function: the body's value is returned anyway
+err| 9 |     return if c { 10 } else { 20 } - 1; // lint: needless_return
+err|   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+err|   = help: write the value alone, as the body's last expression
+err|   = note: lint `needless_return` (style)
+err| tests/lint/needless_return_brackets.kl:13:5: warning: `return` at the end of a function: the body's value is returned anyway
+err| 13 |     return match n { 0 => 100, _ => 200 } * 2; // lint: needless_return
+err|    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+err|   = help: write the value alone, as the body's last expression
+err|   = note: lint `needless_return` (style)
+err| tests/lint/needless_return_brackets.kl:17:5: warning: `return` at the end of a function: the body's value is returned anyway
+err| 17 |     return { n } - 1; // lint: needless_return
+err|    |     ^^^^^^^^^^^^^^^^
+err|   = help: write the value alone, as the body's last expression
+err|   = note: lint `needless_return` (style)
+err| tests/lint/needless_return_brackets.kl:21:5: warning: `return` at the end of a function: the body's value is returned anyway
+err| 21 |     return if c { 1 } else { 2 }; // lint: needless_return
+err|    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+err|   = help: write the value alone, as the body's last expression
+err|   = note: lint `needless_return` (style)
+err| tests/lint/needless_return_brackets.kl:25:5: warning: `return` at the end of a function: the body's value is returned anyway
+err| 25 |     return loop { break n; } + 1; // lint: needless_return
+err|    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+err|   = help: write the value alone, as the body's last expression
+err|   = note: lint `needless_return` (style)
+err| tests/lint/needless_return_brackets.kl:29:5: warning: `return` at the end of a function: the body's value is returned anyway
+err| 29 |     return 'out: loop { break 'out n; } + 1; // lint: needless_return
+err|    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+err|   = help: write the value alone, as the body's last expression
+err|   = note: lint `needless_return` (style)
+err| tests/lint/needless_return_brackets.kl:33:5: warning: `return` at the end of a function: the body's value is returned anyway
+err| 33 |     return 'a' == c; // lint: needless_return
+err|    |     ^^^^^^^^^^^^^^^
+err|   = help: write the value alone, as the body's last expression
+err|   = note: lint `needless_return` (style)
+err| tests/lint/needless_return_brackets.kl:37:5: warning: `return` at the end of a function: the body's value is returned anyway
+err| 37 |     return if c { Some(Some(2)) } else { None }?; // lint: needless_return
+err|    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+err|   = help: write the value alone, as the body's last expression
+err|   = note: lint `needless_return` (style)
+err| tests/lint/needless_return_brackets.kl:41:5: warning: `return` at the end of a function: the body's value is returned anyway
+err| 41 |     return { a } < { b }; // lint: needless_return
+err|    |     ^^^^^^^^^^^^^^^^^^^^
+err|   = help: write the value alone, as the body's last expression
+err|   = note: lint `needless_return` (style)
+err| tests/lint/needless_return_brackets.kl:45:5: warning: `return` at the end of a function: the body's value is returned anyway
+err| 45 |     return match k { 0 => 1, _ => 2 } * 3 // lint: needless_return
+err|    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+err|   = help: write the value alone, as the body's last expression
+err|   = note: lint `needless_return` (style)
+
 == lint tests/lint/needless_var.kl
 status 0
 err| tests/lint/needless_var.kl:48:9: warning: `a` is never changed, so it needn't be a `var`
@@ -838,6 +905,59 @@ err|   = note: lint `needless_var` (clarity)
 err| tests/lint/needless_var.kl:81:9: warning: `unread` is never changed, so it needn't be a `var`
 err| 81 |     var unread = [0; 2]; // lint: needless_var
 err|    |         ^^^^^^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
+
+== lint tests/lint/needless_var_batch.kl
+status 0
+err| tests/lint/needless_var_batch.kl:7:9: warning: `v0` is never changed, so it needn't be a `var`
+err| 7 |     var v0 = 0; // lint: needless_var
+err|   |         ^^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
+err| tests/lint/needless_var_batch.kl:8:9: warning: `v1` is never changed, so it needn't be a `var`
+err| 8 |     var v1 = 1; // lint: needless_var
+err|   |         ^^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
+err| tests/lint/needless_var_batch.kl:9:9: warning: `v2` is never changed, so it needn't be a `var`
+err| 9 |     var v2 = 2; // lint: needless_var
+err|   |         ^^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
+err| tests/lint/needless_var_batch.kl:10:9: warning: `v3` is never changed, so it needn't be a `var`
+err| 10 |     var v3 = 3; // lint: needless_var
+err|    |         ^^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
+err| tests/lint/needless_var_batch.kl:11:9: warning: `v4` is never changed, so it needn't be a `var`
+err| 11 |     var v4 = 4; // lint: needless_var
+err|    |         ^^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
+err| tests/lint/needless_var_batch.kl:12:9: warning: `v5` is never changed, so it needn't be a `var`
+err| 12 |     var v5 = 5; // lint: needless_var
+err|    |         ^^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
+err| tests/lint/needless_var_batch.kl:13:9: warning: `v6` is never changed, so it needn't be a `var`
+err| 13 |     var v6 = 6; // lint: needless_var
+err|    |         ^^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
+err| tests/lint/needless_var_batch.kl:14:9: warning: `v7` is never changed, so it needn't be a `var`
+err| 14 |     var v7 = 7; // lint: needless_var
+err|    |         ^^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
+err| tests/lint/needless_var_batch.kl:15:9: warning: `v8` is never changed, so it needn't be a `var`
+err| 15 |     var v8 = 8; // lint: needless_var
+err|    |         ^^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
+err| tests/lint/needless_var_batch.kl:16:9: warning: `v9` is never changed, so it needn't be a `var`
+err| 16 |     var v9 = 9; // lint: needless_var
+err|    |         ^^
 err|   = help: declare it with `let`
 err|   = note: lint `needless_var` (clarity)
 
@@ -914,6 +1034,14 @@ err|    |              ^^^^^^^^
 err|   = note: it calls a method on `self` that keeps `var self` under `klc lint --fix` (its own report is allowed, in a skipped file, or not made): `--fix` leaves this one too
 err|   = help: take `self`: callers that hold only a read-only view can call it too
 err|   = note: lint `needless_var_self` (clarity)
+
+== lint tests/lint/needless_var_typed_view.kl
+status 0
+err| tests/lint/needless_var_typed_view.kl:14:9: warning: `y` is never changed, so it needn't be a `var`
+err| 14 |     var y: i64 = 2; // lint: needless_var
+err|    |         ^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
 
 == lint tests/lint/question_mark.kl
 status 0
@@ -1535,6 +1663,24 @@ err|    |     ^^^^^^^^^^
 err|   = help: write `loop`: then the checker knows the loop ends only by `break` or `return`
 err|   = note: lint `while_true` (style)
 
+== lint tests/lint/unused_result_temp.kl
+status 0
+err| tests/lint/unused_result_temp.kl:23:5: warning: the `Result` of this call is never looked at
+err| 23 |     a.save(); // lint: unused_result
+err|    |     ^^^^^^^^
+err|   = help: an `Err` here is lost: handle it, or write `let _ = ...;` to drop it on purpose
+err|   = note: lint `unused_result` (correctness)
+err| tests/lint/unused_result_temp.kl:24:5: warning: the `Result` of this call is never looked at
+err| 24 |     w().save(); // lint: unused_result
+err|    |     ^^^^^^^^^^
+err|   = help: an `Err` here is lost: handle it, or write `let _ = ...;` to drop it on purpose
+err|   = note: lint `unused_result` (correctness)
+err| tests/lint/unused_result_temp.kl:25:5: warning: the `Result` of this call is never looked at
+err| 25 |     W { live: false }.save(); // lint: unused_result
+err|    |     ^^^^^^^^^^^^^^^^^^^^^^^^
+err|   = help: an `Err` here is lost: handle it, or write `let _ = ...;` to drop it on purpose
+err|   = note: lint `unused_result` (correctness)
+
 == lint tests/lint/unused_variable.kl
 status 0
 err| tests/lint/unused_variable.kl:31:9: warning: `a` is never read
@@ -1551,6 +1697,14 @@ err| tests/lint/unused_variable.kl:33:9: warning: `c` is never read
 err| 33 |     var c = 3; // lint: unused_variable
 err|    |         ^
 err|   = help: remove it, or name it `_c` to keep it
+err|   = note: lint `unused_variable` (unused)
+err| tests/lint/unused_variable.kl:37:9: warning: `g` is assigned to, but never read
+err| 37 |     var g = 0; // lint: unused_variable
+err|    |         ^
+err| tests/lint/unused_variable.kl:38:5: note: first stored into here
+err| 38 |     g = 1; // only stored into, never read: reported since KF21 (the third review's m4)
+err|    |     ^
+err|   = help: remove it and what is stored into it, or use the value
 err|   = note: lint `unused_variable` (unused)
 err| tests/lint/unused_variable.kl:39:9: warning: `i` is never read
 err| 39 |     for i in 0..2 { // lint: unused_variable
@@ -1627,6 +1781,25 @@ err| tests/lint/unused_variable_raw_deref.kl:10:9: warning: `through_raw` is nev
 err| 10 |     let through_raw = unsafe { *p }; // lint: unused_variable
 err|    |         ^^^^^^^^^^^
 err|   = help: name it `_through_raw` to keep it
+err|   = note: lint `unused_variable` (unused)
+
+== lint tests/lint/unused_variable_stored.kl
+status 0
+err| tests/lint/unused_variable_stored.kl:17:9: warning: `total` is assigned to, but never read
+err| 17 |     var total = 0; // lint: unused_variable
+err|    |         ^^^^^
+err| tests/lint/unused_variable_stored.kl:18:5: note: first stored into here
+err| 18 |     total = compute();
+err|    |     ^^^^^
+err|   = help: remove it, but keep what its values do: `total = f();` becomes `let _ = f();` (or use the value)
+err|   = note: lint `unused_variable` (unused)
+err| tests/lint/unused_variable_stored.kl:19:9: warning: `count` is assigned to, but never read
+err| 19 |     var count = 0; // lint: unused_variable
+err|    |         ^^^^^
+err| tests/lint/unused_variable_stored.kl:21:9: note: first stored into here
+err| 21 |         count += i;
+err|    |         ^^^^^
+err|   = help: remove it and what is stored into it, or use the value
 err|   = note: lint `unused_variable` (unused)
 
 == lint tests/lint/unused_variable_taken.kl

@@ -7,16 +7,16 @@
 //! `String`. `StaticStrs` computes, by a fixpoint over a function's locals,
 //! which holder locals may hold strs that are not static (`HolderInfo`:
 //! `dynamic` locals, `dyn_exprs`, `nonstatic`), reading R9 parameters
-//! (`r9_root`) and F8 views (`through_f8`, `param_f8`, `ret_f8`, f8walk.kl's
+//! (`r9_root`) and F8 views (`through_f8`, `param_f8`, `ret_f8`, addrviews.kl's
 //! tests) as they hold. `holder_info` returns only the judgements (a bool
 //! each) for graph.kl; `own_run` also keeps the `why` texts and reports the
 //! errors ("can't store this str in ...") with notes and fixes. The debug
 //! recheck mode (`SC_OWNING`) is set only by `--self-check` (selfcheck.kl).
 //!
 //! Callers: graph.kl (`holder_info`, `pairs`, `param_f8`, `r9_root`),
-//! ownstage.kl and instcheck.kl (`own_run`), r9walk.kl (`r9_root`).
+//! ownstage.kl and instcheck.kl (`own_run`), inplaceparams.kl (`r9_root`).
 //!
-//! Invariants: `Program.f8_locals`/`f8_fns` (f8walk.kl `walk`) and
+//! Invariants: `Program.f8_locals`/`f8_fns` (addrviews.kl `walk`) and
 //! `Program.admitted.r9` (the bridge) are read here and must be filled first;
 //! established in pipeline.kl before `ownstage.run_checked`.
 //!
@@ -154,7 +154,7 @@ pub fn holder_info(p: *Program, f: i64) -> HolderInfo {
 
 /// The R9 parameter (of `r9`) a place expression reads through (`*x`,
 /// `**x`, `(*x).0`, `x[i]` of a `*const str`): the local at its root, -1 if
-/// none. One function: `why` (here), graph.kl's builder and r9walk.kl share
+/// none. One function: `why` (here), graph.kl's builder and inplaceparams.kl share
 /// it (the SH5a1 built review's NIT 1).
 pub fn r9_root(p: *const Program, r9: []const i64, e: i64) -> i64 {
     match p.hir.exprs[e].kind {
@@ -994,7 +994,7 @@ impl<'a> Ss<'a> {
 }
 
 /// Is function `g`'s result at an F8 position (a view of an F8 pointee
-/// whose lifetime isn't `'static`)? f8walk.kl's `ret_f8` is Some.
+/// whose lifetime isn't `'static`)? addrviews.kl's `ret_f8` is Some.
 pub fn ret_f8(p: *Program, g: i64) -> bool {
     if !p.tys.f8_ptr(p.funcs[g].ret) {
         return false;
@@ -1018,7 +1018,7 @@ pub fn ret_f8(p: *Program, g: i64) -> bool {
 }
 
 /// Is parameter `k` of function `g` at an F8 position (a top-level view
-/// of an F8 pointee whose lifetime isn't `'static`)? f8walk.kl's
+/// of an F8 pointee whose lifetime isn't `'static`)? addrviews.kl's
 /// `param_f8` is Some.
 pub fn param_f8(p: *Program, g: i64, k: i64) -> bool {
     if k >= p.funcs[g].params.len {

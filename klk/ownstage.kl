@@ -22,7 +22,7 @@
 //! Callers: pipeline.kl (`run_checked`, `held_texts`, `hidden_names`),
 //! instcheck.kl (`held_classes`, `check_run`).
 //!
-//! Invariants: before `run_checked`, f8walk.kl and r9walk.kl have run (their
+//! Invariants: before `run_checked`, addrviews.kl and inplaceparams.kl have run (their
 //! results are read by holders.kl and graph.kl); the drop plans are written into
 //! the tree (`drops.apply`) only here, after every check passed, and mono.kl /
 //! lower.kl read them.

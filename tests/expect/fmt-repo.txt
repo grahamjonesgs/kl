@@ -1286,6 +1286,9 @@ same
 == fmt examples/uart_hello.kl
 same
 
+== fmt klk/addrviews.kl
+same
+
 == fmt klk/ast.kl
 same
 
@@ -1415,9 +1418,6 @@ same
 == fmt klk/expand.kl
 same
 
-== fmt klk/f8walk.kl
-same
-
 == fmt klk/flow.kl
 same
 
@@ -1442,13 +1442,13 @@ same
 == fmt klk/ide.kl
 same
 
+== fmt klk/inplaceparams.kl
+same
+
 == fmt klk/instcheck.kl
 same
 
 == fmt klk/instreg.kl
-same
-
-== fmt klk/jlib.kl
 same
 
 == fmt klk/json.kl
@@ -1458,6 +1458,9 @@ same
 same
 
 == fmt klk/lexer.kl
+same
+
+== fmt klk/libregions.kl
 same
 
 == fmt klk/libtext.kl
@@ -1575,9 +1578,6 @@ same
 same
 
 == fmt klk/pipeline.kl
-same
-
-== fmt klk/r9walk.kl
 same
 
 == fmt klk/recviews.kl
@@ -8403,6 +8403,9 @@ same
 == fmt tests/lint/let_and_return.kl
 same
 
+== fmt tests/lint/let_and_return_brackets.kl
+same
+
 == fmt tests/lint/levels/attrs.kl
 same
 
@@ -8463,7 +8466,13 @@ same
 == fmt tests/lint/needless_return.kl
 same
 
+== fmt tests/lint/needless_return_brackets.kl
+same
+
 == fmt tests/lint/needless_var.kl
+same
+
+== fmt tests/lint/needless_var_batch.kl
 same
 
 == fmt tests/lint/needless_var_self.kl
@@ -8473,6 +8482,9 @@ same
 same
 
 == fmt tests/lint/needless_var_self_left.kl
+same
+
+== fmt tests/lint/needless_var_typed_view.kl
 same
 
 == fmt tests/lint/question_mark.kl
@@ -8601,6 +8613,9 @@ same
 == fmt tests/lint/unused_result_owned.kl
 same
 
+== fmt tests/lint/unused_result_temp.kl
+same
+
 == fmt tests/lint/unused_variable.kl
 same
 
@@ -8608,6 +8623,9 @@ same
 same
 
 == fmt tests/lint/unused_variable_raw_deref.kl
+same
+
+== fmt tests/lint/unused_variable_stored.kl
 same
 
 == fmt tests/lint/unused_variable_taken.kl

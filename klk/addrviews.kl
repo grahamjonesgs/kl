@@ -1,6 +1,6 @@
 //! F8 view walk (milestone LT1+, SH5f).
 //! Stage: ownership, a pass over the bridged `Program` before the graphs
-//! (pipeline.kl runs it after `r9walk`, only when `p.f8` is set).
+//! (pipeline.kl runs it after `inplaceparams`, only when `p.f8` is set).
 //!
 //! An F8 view is a `&` form the checker lifted, an F8 parameter, the result of
 //! a call at an F8 result position, or a local given one. After checking, in a

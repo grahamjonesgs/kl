@@ -100,8 +100,8 @@ tree 4 be3fbe7d6bd34815
 
 == gen examples/uart_hello.kl
 status 0
-msgs 123 875942a2dea1dc71
-blk 0 18d179f89d69 6db23bfe0d2b 6bf51880846f d4404d089db6 c42aa8398ea2 6c1ee4c2263d 4e28f198006d 8ebca7f87760
+msgs 108 bea9c1f846f549f6
+blk 0 4f04ce98e3a0 0c1f007b965c 690b73d57384 47d4048e952f 77ea6035381f de89b1818bc7 32d1f3cf4aee
 tree 4 4112c4c14406d991
 
 == gen klk/tools/stage-edge/chain6000.kl

@@ -445,6 +445,12 @@ out| nothing, so an owner it would have moved stays where it is and is dropped l
 out| changes the program's drop order. No fix is offered when `_name` is already written in the
 out| function (the rename would take over its uses). The help says "remove it" only when computing
 out| the value has no effect (no call, register access, indexing or division) and it owns nothing.
+out| A `var` of a number, a `bool`, a `str`, a view, a pointer or a function (or an array of
+out| those) that is only stored into (`x = e`, `x += e`) is reported too, without a fix: a value
+out| stored and never read is more often a mistake than a name to keep. When a stored value has an
+out| effect (`x = f();`), the help says to keep it (`let _ = f();`). (A struct, enum or tuple isn't
+out| reported, and storing an owner keeps it until the next store or the block's end, which may be
+out| the point.)
 out|
 out|     let from = self.diags.list.len;     // before: never read
 out|     let _from = self.diags.list.len;    // after (--fix)
@@ -496,6 +502,108 @@ out| `(*r).f = v`), which drops nothing, and make the view after that.
 out|
 out|     let p: *Node = &*r;             // a writable view of what `r` points at
 out|     *p = Node { ... };              // drops the old `Node`: there must be one
+
+== lint-cli --fix safety changed
+status 1
+err| klc lint: paused before writing
+err| klc lint: p.kl: it changed on the disk while klc lint ran; its fixes were not written (the file is left as it is)
+err| p.kl:3:5: warning: `while true` is `loop`
+err| 3 |     while true {
+err|   |     ^^^^^^^^^^
+err|   = help: write `loop`: then the checker knows the loop ends only by `break` or `return`
+err|   = note: lint `while_true` (style)
+at the pause: the file as it was
+after: the file as it was, with the line saved meanwhile
+beside it: nothing
+
+== lint-cli --fix safety full
+status 1
+err| klc lint: paused before writing
+err| klc lint: p.kl: can't write it: File too large (os error 27); its fixes were not written (the file is left as it is)
+err| p.kl:3:5: warning: `while true` is `loop`
+err| 3 |     while true {
+err|   |     ^^^^^^^^^^
+err|   = help: write `loop`: then the checker knows the loop ends only by `break` or `return`
+err|   = note: lint `while_true` (style)
+at the pause: the file as it was
+after: the file as it was
+beside it: nothing
+
+== lint-cli --fix safety hardlink
+status 1
+err| klc lint: paused before writing
+err| klc lint: p.kl: can't write it: it has 2 names (hard links): klc writes a file by renaming a new one over it, which would part them; its fixes were not written (the file is left as it is)
+err| p.kl:3:5: warning: `while true` is `loop`
+err| 3 |     while true {
+err|   |     ^^^^^^^^^^
+err|   = help: write `loop`: then the checker knows the loop ends only by `break` or `return`
+err|   = note: lint `while_true` (style)
+at the pause: the file as it was
+after: the file as it was
+h.kl: the same file, 2 names
+beside it: nothing
+
+== lint-cli --fix safety interrupt
+status -2
+err| klc lint: paused before writing
+at the pause: the file as it was
+after: the file as it was
+beside it: nothing
+
+== lint-cli --fix safety link
+status 0
+err| klc lint: paused before writing
+err| klc lint: p.kl: fixed 1 (while_true 1)
+at the pause: the file as it was
+after: the file fixed
+beside it: nothing
+
+== lint-cli --fix safety module
+status 1
+err| klc lint: paused before writing
+err| klc lint: p.kl: its fixes were judged with m.kl, which changed on the disk while klc lint ran; its fixes were not written (the file is left as it is)
+err| p.kl:4:5: warning: `while true` is `loop`
+err| 4 |     while true {
+err|   |     ^^^^^^^^^^
+err|   = help: write `loop`: then the checker knows the loop ends only by `break` or `return`
+err|   = note: lint `while_true` (style)
+at the pause: the file as it was
+after: the file as it was
+beside it: nothing
+
+== lint-cli --fix safety ok
+status 0
+err| klc lint: paused before writing
+err| klc lint: p.kl: fixed 1 (while_true 1)
+at the pause: the file as it was
+after: the file fixed
+beside it: nothing
+
+== lint-cli --fix safety readonly
+status 1
+err| klc lint: paused before writing
+err| klc lint: p.kl: can't write it: it is read-only; its fixes were not written (the file is left as it is)
+err| p.kl:3:5: warning: `while true` is `loop`
+err| 3 |     while true {
+err|   |     ^^^^^^^^^^
+err|   = help: write `loop`: then the checker knows the loop ends only by `break` or `return`
+err|   = note: lint `while_true` (style)
+at the pause: the file as it was
+after: the file as it was
+beside it: nothing
+
+== lint-cli --fix safety rodir
+status 1
+err| klc lint: paused before writing
+err| klc lint: p.kl: can't write it: Permission denied (os error 13); its fixes were not written (the file is left as it is)
+err| p.kl:3:5: warning: `while true` is `loop`
+err| 3 |     while true {
+err|   |     ^^^^^^^^^^
+err|   = help: write `loop`: then the checker knows the loop ends only by `break` or `return`
+err|   = note: lint `while_true` (style)
+at the pause: the file as it was
+after: the file as it was
+beside it: nothing
 
 == lint-cli --frobnicate x.kl
 status 2

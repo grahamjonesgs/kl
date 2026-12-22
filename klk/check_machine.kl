@@ -72,7 +72,7 @@ impl Ck {
     /// The records of an F8 form, `&p` as a view with a held set (milestone
     /// LT1+, plan §38.35 F8, LD516, LD532): the program has F8 forms
     /// (`g.f8`), and this one's span (`g.f8_forms`). pipeline.kl hands both
-    /// to the `Program`: f8walk.kl runs only when the flag is set, and
+    /// to the `Program`: addrviews.kl runs only when the flag is set, and
     /// holders.kl reads the spans (SH5f).
     fn f8_form(var self, span: Span) {
         self.g.f8 = true;

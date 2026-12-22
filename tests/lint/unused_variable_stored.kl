@@ -1,0 +1,36 @@
+// klc lint's `unused_variable` on a `var` that is only stored into (the third review's m4):
+// `x = e` and `x += e` don't read it. Reported without a fix (the stores' effects stay, and a
+// value stored and never read is more often a mistake than a name to keep). A store that
+// reads it (`x = x + 1`) is a read, and so (conservatively) is a store into a field of it or
+// any other use; a name starting with `_` is exempt, as always. Only a local that owns nothing:
+// an owner stored into is held until the next store or the scope's end (`held`).
+struct P {
+    a: i64,
+}
+
+fn compute() -> i64 {
+    print("compute\n");
+    7
+}
+
+fn main() {
+    var total = 0; // lint: unused_variable
+    total = compute();
+    var count = 0; // lint: unused_variable
+    for i in 0..3 {
+        count += i;
+    }
+    var again = 0;
+    again = again + 1;
+    var p = P { a: 1 };
+    p.a = 2;
+    var _kept = 0;
+    _kept = compute();
+    var held = format("first");
+    held = format("second");
+    var boxed: box P = null;
+    boxed = box P { a: 3 };
+    var last = 0;
+    last = 1;
+    print(last, "\n");
+}

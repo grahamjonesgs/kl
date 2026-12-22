@@ -86,10 +86,21 @@ The compiler's passes print a dump only through pipeline.kl's hooks (`DUMP_RAW`,
 
 ## 2. The pipeline, from source to executable
 
-The real order is in klk/pipeline.kl: `front_rec` (everything up to and including the checker
-and its whole-program follow-ups: `checked_parts`, `linux_library_uses`, expand, recviews,
-contexts), `check_file` (`klc check`), and `compile_link` (`klc build`, `run`, `test`). Each
-stage below is one module family.
+The real order is in klk/pipeline.kl, in one place: `drive(plan)` (P6, SELF_HOSTING_PLAN §128).
+It runs `front` (everything up to and including the checker and its whole-program follow-ups:
+`checked_parts`, then `after_parts`: `linux_library_uses`, expand, recviews, contexts), the
+bridge, the walks of views, hook B, the ownership stages and mono, to hook D. A `Plan` says what
+differs between the commands: the program (a path, or a text given; `Plan.begun`, a program its
+caller checked through `checked_parts`), the recorder (`record`, `sites`, `module_ok`,
+`context`), one analysis's module state (`ide`, `all_libs`), the editor's records after hook B
+(`hover`), the lint pass (`lint`), `--sh5`'s section, `--lib`'s header, whether the bridge's bugs
+end the run at once, the hook whose program comes back (`prog_at`: B, C or D) and what is kept (the
+type tables, the modules, the flowing set). `drive` gives back a `Driven`: where it stopped
+(`STOP_FRONT`, `STOP_BRIDGE`, `STOP_B`, `STOP_C`, `STOP_D`), the diagnostics in one list, and what
+the plan kept. The commands are wrappers: `compile_link` (`klc build`, `run`, `test`, and
+klc-tools' doc tests; the lowering and link after hook D are its own), `check_file` (`klc check`,
+`dump-ide`, `check --fixes`), `analyze_text_m` (the language server's analysis and `klc lint`)
+and `flowing_of` (`klc doc`'s store-effect notes). Each stage below is one module family.
 
 ```
 source text
@@ -107,7 +118,7 @@ source text
   |  recviews.kl, contexts.kl (the handler rules)    (an error ends `klc build` here, before
   |                                                   the bridge)
   |  pipeline.bridge      the checker's state becomes a `hir.Program`
-  |  r9walk.kl, f8walk.kl whole-program walks of views (see section 4)
+  |  inplaceparams.kl, addrviews.kl whole-program walks of views (see section 4)
   v  hook B               (cheader.kl writes the `--lib` header here)
   |  ownstage.run_checked hoist, exit numbers, call regions; holders.own_run on every function;
   |                        then per function graph.kl (control-flow graph), drops.analyse and
@@ -198,8 +209,9 @@ regcheck.kl is called by check.kl during the bodies, boxviews.kl belongs to the 
 
 `pipeline.bridge` takes the checker's finished state and builds the `hir.Program` that all later
 stages read. Before it is called, a diagnostic of error severity from the checker or its
-follow-ups ends `klc build` with the diagnostics rendered (pipeline.kl `compile_link`; `check_file`
-and `analyze_text` stop there too), so no ownership stage runs on a refused program. The `Program`
+follow-ups ends the run there (pipeline.kl `drive`, `STOP_FRONT`: `klc build` renders the
+diagnostics, and every other command stops there too), so no ownership stage runs on a refused
+program. The `Program`
 carries `admitted`, the records of what the checker let pass with a plain view where the ownership
 stages would otherwise refuse (section 9, invariant 8), and `last_call_id` (invariant 35).
 
@@ -208,8 +220,10 @@ The bridge fails closed on a state the checker should never leave, as a hard int
 the lowering's own): `sh5-admitted` (a call or function value with a plain-view or `()` type
 argument and no admission record, invariant 8), `unchecked-function` and `unchecked-global` (an
 item the checker gave no result), `error-type` (an error type in a signature or a local with no
-error reported) and `test-missing`. `klk check` stops at once; `klc build` and `klc test` after the
-walks of views; the editor's analysis stops at the bridge and is the one klc gives when its checker
+error reported) and `test-missing`. `klk check` stops at once (`Plan.bugs_at_once`); `klc build`
+and `klc test` after the walks of views (`--dump-at B` and `--sh5`'s section come before the bugs only
+when the walks found an error; otherwise the header and the bugs come first, exit 70, no dump); the
+editor's analysis stops at the bridge and is the one klc gives when its checker
 panics (lsp_base.kl `FAILED` at 0:0, no index), and the server goes on. `KLK_BRIDGE_FAULT=REASON`
 (hidden) makes the bridge report REASON, for the tests of these paths.
 (Until SH6s-3 the checker could leave a function "pending", and every later stage had a matching
@@ -244,10 +258,10 @@ and 36). That is what lets the same input produce the same bytes (invariant 12).
 Kl has owners (values that drop), views (second-class references), and a borrow check that is
 decided per function from a control-flow graph. The stages, in order, after the bridge:
 
-1. `r9walk.kl` and `f8walk.kl`, two whole-program walks run by pipeline.kl after the bridge.
-   r9walk (when `Program.admitted.closures` is not empty): in an admitted
+1. `inplaceparams.kl` and `addrviews.kl`, two whole-program walks run by pipeline.kl after the bridge.
+   inplaceparams (when `Program.admitted.closures` is not empty): in an admitted
    closure's body, each R9 parameter (a view of an item that is itself a view) may only be read in
-   place. f8walk (when `Program.f8` is set): finds every function's F8 views flow-insensitively
+   place. addrviews (when `Program.f8` is set): finds every function's F8 views flow-insensitively
    (fills `Program.f8_locals` and `f8_fns`) and refuses one used outside the allowed positions. A
    walk's error skips the borrow check (the ownership run still runs) and refuses the program.
 2. `ownstage.run_checked` (ownstage.kl), in this fixed order: `hoist.hoist_lends`,
@@ -365,8 +379,8 @@ checker would otherwise end a session that should survive it.
   line carries, in every restore), and a request it stopped is answered -32803 ("klc lsp
   stopped `METHOD` after N s"). The harnesses run with the watchdog off but for its own
   fixtures (the `hang:N` and `hang:METHOD[:N]` faults, a SIGSTOPped worker).
-- An analysis is `pipeline.analyze_text` (front end, checker, ownership stages and mono, as `klc
-  check` runs them, with the ide recorder on; the program's modules are read from the open
+- An analysis is `pipeline.analyze_text` (front end, checker, ownership stages and mono, `drive`'s
+  run as `klc check`'s, with the ide recorder on; the program's modules are read from the open
   documents first, modules.kl `READ_HOOK`, set by lsp_base.kl `analyze`); ide.kl is the index the checker fills while it runs (definitions, types, scopes, hover
   lines).
 - Analyses are kept until an edit can change them (R2, exact invalidation; SELF_HOSTING_PLAN §89).
@@ -611,7 +625,7 @@ violation looks like. The references name klk modules; the plans' wording is in 
    only read them.** Established: check.kl at each admission, `pipeline.bridge` (the `exempt`
    calls, the closure records, `last_call_id`), and instcheck.kl `shapes` (fresh call ids above
    `last_call_id` for the admitted set's calls, invariant 35). Relied on: holders.kl, graph.kl,
-   r9walk.kl, boxviews.kl, instreg.kl and mono.kl (`boxed_views`, `lt2u_admitted`). `pipeline.bridge`'s
+   inplaceparams.kl, boxviews.kl, instreg.kl and mono.kl (`boxed_views`, `lt2u_admitted`). `pipeline.bridge`'s
    `admitting` fails closed: a call or function value with a plain-view or `()` type argument and
    no record is an internal error (`bridge sh5-admitted`, exit 70; section 2.4). A new admission rule in the checker
    needs its record, or the bridge refuses programs that used to build.
@@ -665,7 +679,7 @@ violation looks like. The references name klk modules; the plans' wording is in 
     `loans.SC_LOANS` and `diag.SELF_CHECK`; `mono_recheck` sets `holders.SC_OWNING` while it runs.
     Relied on: the passes call a hook if it is set (`graph.SC_GRAPH` is also called from loans.kl).
     A few one-line checks sit in place under `if diag.SELF_CHECK` (false in `klc`): lower, loans,
-    graph, mono, instcheck, ownstage, f8walk, check. A check of any size belongs behind a hook:
+    graph, mono, instcheck, ownstage, addrviews, check. A check of any size belongs behind a hook:
     inlined, it lands in `klc`'s IR and memory.
 
 15. **The ide recorder only records.** Established: each reporting site is written `if g.rec.on {
@@ -746,7 +760,7 @@ violation looks like. The references name klk modules; the plans' wording is in 
     ids and the count.
 
 25. **Blanked library regions keep their byte offsets and line ends.**
-    Established: jlib.kl `blank`. Relied on: every span and diagnostic after the loader, since the
+    Established: libregions.kl `blank`. Relied on: every span and diagnostic after the loader, since the
     library's text is one source among the program's files (modules.kl replaces a file's text in
     place after later files already have their bases).
 
@@ -777,23 +791,25 @@ violation looks like. The references name klk modules; the plans' wording is in 
     second program must call `check.clear_pre` first (`klc doc`, `build_text`, `ide_begin`).
 
 28. **The AST is freed once the checker is done; later stages hold no AST ids.**
-    Established: pipeline.kl `front_rec` (phase "ast", once `check.check` has checked every body);
+    Established: pipeline.kl `front` (phase "ast", once `check.check` has checked every body);
     a body's expressions go even earlier, as the checker finishes each function (ast.kl
     `Exprs.release`). Relied on: every pass from `checked_parts` on (an index into the freed arena
     panics). A pass that needs syntax must take what it needs first.
 
 29. **The walks of views run before the ownership stages.**
-    Established: pipeline.kl runs `r9walk.r9_walk` (when `p.admitted.closures` is not empty) and
-    `f8walk.walk` (when `p.f8`) after the bridge and before `ownstage.run_checked`. Relied on: holders.kl (`holder_info` reads `f8_locals` and `Program.f8_fn`,
+    Established: pipeline.kl `stages` (called by `drive`) runs `inplaceparams.r9_walk` (when `p.admitted.closures` is not
+    empty) and `addrviews.walk` (when `p.f8`) after the bridge and before `ownstage.run_checked`. Relied on: holders.kl (`holder_info` reads `f8_locals` and `Program.f8_fn`,
     which reads `f8_fns`), ownstage.kl (`Program.f8_enter` around each function's analysis), and
     through them the graph builder. r9_walk fills nothing: its errors make `run_checked` skip the
-    borrow check. Without f8walk the graphs are wrong rather than missing.
+    borrow check. Without addrviews the graphs are wrong rather than missing.
 
 30. **The whole-program checks' verdicts travel in `Program.verdicts` and `Program.view_verdicts`.**
-    Established: pipeline.kl `checked_parts` (callonly, viewparams, obligations) computes them, and
-    `compile_link`, `check_file` and `analyze_text` copy them into the `Program` after the bridge.
-    Relied on: mono.kl (`is_call_only`, `is_result_only`, the view verdicts, `mixed_in`) reads them
-    for instances.
+    Established: pipeline.kl `checked_parts` (callonly, viewparams, obligations) computes them
+    (called by `front`, and by doc.kl, which checks its program itself and gives it to `drive` as
+    `Plan.begun`), and `stages` (called by `drive`) copies them into the `Program` after the bridge: the one place every
+    command's passes run (P6, SELF_HOSTING_PLAN §128). Relied on: mono.kl (`is_call_only`,
+    `is_result_only`, the view verdicts, `mixed_in`) reads them for instances. A command that ran
+    the passes its own way would have to copy them too: add a `Plan` field instead.
 
 31. **The worker's control lines and the supervisor's parser change together.**
     Established: lsp.kl's worker loop (`B`, `M`, `P`, `p`, `X`, and `S` from
@@ -818,16 +834,17 @@ violation looks like. The references name klk modules; the plans' wording is in 
     that the invariants after it keep theirs.)*
 
 34. **Module-level `var`s are per process, not per compilation.** Several carry state from one
-    compilation to the next in the same process: `check.PRE`, `jlib.ALL`, `graph.GQUIET`,
+    compilation to the next in the same process: `check.PRE`, `libregions.ALL`, `graph.GQUIET`,
     `graph.REC`/`NOTES`, `modules.READ_HOOK`, `modules.BOARD_GIVEN`/`BOARD_TEXT`,
     `pipeline.LSP_FRONT_HOOK`, `pipeline.LINT_HOOK`/`LINT_FRONT_HOOK`, `lint_rules.FOUND`/`TIME_MS`,
     `lint_scope.SCOPES`, `lint.WARNED`
     (on purpose: a `.kllint` warning is printed once per `klc lint`),
     `lsp_base.FRONT`/`SYMBOLS`/`OPEN`, `lsp_log.PROBES`. Established:
     whoever runs several compilations resets or
-    restores them: `ide_begin`/`ide_end` (`jlib.ALL`, `graph.GQUIET`, `REC`, `NOTES`,
-    `check.clear_pre`), `check.clear_pre` in `build_text` and doc.kl, doc.kl saving and restoring
-    `jlib.ALL`, lsp_base `analyze` setting `OPEN` and `READ_HOOK` around the analysis and taking
+    restores them: `ide_begin`/`ide_end` (`libregions.ALL`, `graph.GQUIET`, `REC`, `NOTES`,
+    `check.clear_pre`; pipeline.kl `drive` with `Plan.ide`, which also leaves `graph.GQUIET` as it
+    found it in every run), `check.clear_pre` in `build_text` and doc.kl, doc.kl saving and restoring
+    `libregions.ALL`, lsp_base `analyze` setting `OPEN` and `READ_HOOK` around the analysis and taking
     `FRONT`/`SYMBOLS`, genboard clearing `BOARD_*`, lsp.kl resetting the probe count per request, lint.kl
     `analyze` setting `LINT_HOOK` and `LINT_FRONT_HOOK` and clearing `FOUND` and `SCOPES` around each
     analysis, and taking them.
@@ -849,7 +866,8 @@ violation looks like. The references name klk modules; the plans' wording is in 
     Hoist and mono's copies must keep each such expression's span, and two such expressions must not
     share one, or an admission is lost or given to another expression.
 
-37. **Lints only read.** Established: pipeline.kl `analyze_text_m` calls `LINT_HOOK` (None in
+37. **Lints only read.** Established: pipeline.kl `drive` calls `LINT_HOOK` with `Plan.lint` (the
+    analysis', `analyze_text_m`; None in
     `klc`, as invariant 14's hooks are; lint.kl sets it in klc-tools around each analysis) at hook B, after the
     walks of views and before `ownstage.run_checked` consumes the program, with the program, the
     index and the sources as `*const` views; lint_rules.kl writes only its own `FOUND`. Relied

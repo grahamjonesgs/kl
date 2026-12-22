@@ -31,10 +31,10 @@
 //! Invariants:
 //!  - The merged module and tree are captured while the front end has them: lsp_server.kl
 //!    `Server.new` sets pipeline.kl `LSP_FRONT_HOOK` to lsp_symbols.kl `outline`, which
-//!    `front_rec` calls after merge and before collect; `outline` calls `capture` here, filling
+//!    `front` calls after merge and before collect; `outline` calls `capture` here, filling
 //!    `FRONT`, which `analyze` takes. The tree has no
 //!    expressions: `capture` copies every arena of the tree but `exprs`, so no method may expect
-//!    a body's expressions in it. Established in pipeline.kl `front_rec`, relied on in `analyze` and every method that
+//!    a body's expressions in it. Established in pipeline.kl `front`, relied on in `analyze` and every method that
 //!    reads `a.m`, `a.tree` or `a.sy`.
 //!  - After a failed analysis (`failed`) every table is empty and the one diagnostic is `FAILED`;
 //!    every method must cope with empty `mods`, `index` and `tys` (established in `analyze`).

@@ -4415,20 +4415,10 @@ impl Lw {
         var callee: String = [];
         var call_ops: String = [];
         var after: String = [];
-        var copy_needed = false;
-        var free_data = false;
-        match sf {
-            hir.SlotFn.ByValue(_) => {
-                copy_needed = true;
-                free_data = true;
-            }
-            hir.SlotFn.CopyThen(_) => copy_needed = true,
-            hir.SlotFn.OnceRef(_) => {
-                copy_needed = true;
-                free_data = true;
-            }
-            _ => {}
-        }
+        let free_data = match sf {
+            hir.SlotFn.ByValue(_) | hir.SlotFn.OnceRef(_) => true,
+            _ => false,
+        };
         match sf {
             hir.SlotFn.ByValue(_) | hir.SlotFn.CopyThen(_) | hir.SlotFn.OnceRef(_) => {
                 let v = g.v();
