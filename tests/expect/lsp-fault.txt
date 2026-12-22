@@ -5510,6 +5510,46 @@ blk 16 af001a562e19 60ba25389501 5adac08eeb4a
 err| <panic>
 tree 0 e3b0c44298fc1c14
 
+== fault news borrow | stale:3:2
+status 0
+abandoned 1
+live: the base but 2 publishes dropped (base status 0)
+replay: the base but 2 publishes dropped (status 0, base status 0)
+msgs 25 eccd728d581b8ae2
+blk 0 25c3094bab4e 2c545df3adb6
+err| <panic>
+err| klc lsp: abandoned a publish's analysis of $JOB/stale/main.kl (in it): an edit of a file it reads is waiting
+
+== fault news borrow | stale:3:3
+status 0
+abandoned 1
+live: the base but 2 publishes dropped (base status 0)
+replay: the base but 2 publishes dropped (status 0, base status 0)
+msgs 25 eccd728d581b8ae2
+blk 0 25c3094bab4e 2c545df3adb6
+err| <panic>
+err| klc lsp: abandoned a publish's analysis of $JOB/stale/main.kl (in it): an edit of a file it reads is waiting
+
+== fault news borrow | stale:3:4
+status 0
+abandoned 1
+live: the base but 2 publishes dropped (base status 0)
+replay: the base but 2 publishes dropped (status 0, base status 0)
+msgs 25 eccd728d581b8ae2
+blk 0 25c3094bab4e 2c545df3adb6
+err| <panic>
+err| klc lsp: abandoned a publish's analysis of $JOB/stale/main.kl (in it): an edit of a file it reads is waiting
+
+== fault news unseen | stale:2
+status 0
+abandoned 1
+live: the base but 2 publishes dropped (base status 0)
+replay: the base but 2 publishes dropped (status 0, base status 0)
+msgs 23 cb4dfcf41ccb8f1d
+blk 0 c1280a7bed3b e990b18edc96
+err| <panic>
+err| klc lsp: abandoned a publish's analysis of $JOB/stale/main.kl (in it): an edit of a file it reads is waiting
+
 == fault news | stale:3
 status 0
 abandoned 1

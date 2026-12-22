@@ -36,6 +36,7 @@ import concurrent.futures as cf
 import hashlib
 import json
 import os
+import platform
 import random
 import resource
 import re
@@ -1197,14 +1198,25 @@ def task_files(pid, name):
     return out
 
 
+# `read`'s syscall number, as /proc/PID/task/TID/syscall gives it, by `platform.machine()`: x86_64's
+# own table, and asm-generic's (aarch64, riscv64, loongarch64, the board's klausscpu). Elsewhere
+# `worker_waits` raises (the R5 review's n3), so the fixture fails saying why, never drifts.
+READ_SYSCALL = {'x86_64': '0', 'aarch64': '63', 'riscv64': '63', 'loongarch64': '63', 'klausscpu': '63'}
+
+
 def worker_waits(pid):
     """Is the worker `pid` waiting for a batch: one of its threads blocked reading its input (fd
     0)? The worker reads fd 0 only after saying `B` (lsp.kl `worker`: a batch is written whole,
-    with its end), so then it has no batch, and a SIGSTOP lands between batches (§130)."""
+    with its end), so then it has no batch, and a SIGSTOP lands between batches (§130). Reading
+    `syscall` needs ptrace access to the worker (the test's grandchild: Yama's scope 1 allows it;
+    scope 2 or 3 make the wait fail, loudly, as `<the worker never waited for a batch>`)."""
+    nr = READ_SYSCALL.get(platform.machine())
+    if nr is None:
+        raise RuntimeError(f'sh6.py worker_waits: read\'s syscall number on {platform.machine()} is unknown (READ_SYSCALL)')
     for x in task_files(pid, 'syscall'):
         f = x.split()
-        # (x86_64's read is syscall 0; its first argument the descriptor.)
-        if len(f) >= 2 and f[0] == '0' and f[1] == '0x0':
+        # (The syscall's number, then its first argument: the descriptor.)
+        if len(f) >= 2 and f[0] == nr and f[1] == '0x0':
             return True
     return False
 
@@ -1290,44 +1302,62 @@ def sigstop_session(k, tmp, env):
     return status, b'\n'.join(out), err, seconds, workers
 
 
-# R5's fixture (SELF_HOSTING_PLAN §130): klk's own `stale:N` (abandoned in the analysis, at its
-# first phase's end) and `stale_start:N` (before it starts). The 3rd analysis a publish makes is
-# the program's after the module's edit to v2.
-STALE_SPECS = ['stale:3', 'stale_start:3']
+# R5's fixture (SELF_HOSTING_PLAN §130, §134): klk's own `stale:N[:K]` (abandoned in the analysis,
+# at its cancel point K: 1 after the front end, 2 after the walks, 3 in the ownership stages, after
+# their first function, 4 after them; `stale:N` is K 1) and `stale_start:N` (before it starts),
+# each in a variant of the fixture (`stale_groups`): (variant, spec). In 'plain' and 'borrow' the
+# 3rd analysis a publish makes is the program's after the module's edit to v2, whose last analysis
+# read the module (`Doc.seen`); in 'unseen' the 2nd is, its first, so only its own lookups
+# (lsp_base.kl `reading`) find the module's news.
+STALE_SPECS = [('plain', 'stale:3'), ('plain', 'stale_start:3'), ('borrow', 'stale:3:2'), ('borrow', 'stale:3:3'),
+               ('borrow', 'stale:3:4'), ('unseen', 'stale:2')]
 STALE_MARK = 'kl/stale-mark'
 
 
-def stale_groups(tmp):
+def stale_groups(tmp, variant='plain'):
     """R5's fixture's documents and messages: a module M (opened first, so its publish analyses it
-    alone) and its program P; M edited to v2 (an unknown name: the error the abandoned publish
-    would have shown) with a request needing no analysis (STALE_MARK, answered -32601) in the
-    same group; then M edited to v3 (the error gone); then requests about both. Each group one
-    batch. (groups, the index of the v2 group.)"""
+    alone) and its program P; M edited to v2 with a request needing no analysis (STALE_MARK,
+    answered -32601) in the same group; then M edited to v3 (the error gone); then requests about
+    both. Each group one batch. v2 holds the error the abandoned publish would have shown: in
+    'plain' an unknown name (the front end's), in 'borrow' a borrow error (the ownership stages':
+    every cancel point is reached). In 'unseen' P is opened in v2's group, so its analysis there
+    is its first. (groups, the index of the v2 group.)"""
     m_uri = 'file://' + os.path.join(tmp, 'stale', 'm.kl')
     p_uri = 'file://' + os.path.join(tmp, 'stale', 'main.kl')
     m1 = 'pub fn twice(x: i64) -> i64 {\n    x * 2\n}\n'
-    m2 = 'pub fn twice(x: i64) -> i64 {\n    x * 2 + nope_v2\n}\n'
+    if variant == 'borrow':
+        m2 = ('pub fn twice(x: i64) -> i64 {\n    x * 2 + held()\n}\n\nstruct Hold {\n    v: [dyn]i64,\n}\n\n'
+              'fn held() -> i64 {\n    var b = Hold { v: [] };\n    let r = &b.v;\n    b.v = [];\n    r.len\n}\n')
+    else:
+        m2 = 'pub fn twice(x: i64) -> i64 {\n    x * 2 + nope_v2\n}\n'
     m3 = 'pub fn twice(x: i64) -> i64 {\n    // v3\n    x * 2\n}\n'
     p1 = 'use m;\n\nfn main() {\n    print(m.twice(2));\n}\n'
     st = [0]
-    groups = [[fx_req(st, 'initialize', {'capabilities': {}})], [fx_note('initialized', {})], [fx_open(m_uri, m1)], [fx_open(p_uri, p1)],
-              [fx_change(m_uri, 2, {'text': m2}), fx_req(st, STALE_MARK, None)],
+    # (The requests' ids in the order they are sent: `initialize` first.)
+    init = [[fx_req(st, 'initialize', {'capabilities': {}})], [fx_note('initialized', {})]]
+    opens = [[fx_open(m_uri, m1)], [fx_open(p_uri, p1)]]
+    v2 = [fx_change(m_uri, 2, {'text': m2}), fx_req(st, STALE_MARK, None)]
+    if variant == 'unseen':
+        opens = [[fx_open(m_uri, m1)]]
+        v2 = [fx_open(p_uri, p1)] + v2
+    groups = init + opens + [
+              v2,
               [fx_change(m_uri, 3, {'text': m3})],
               [fx_req(st, 'textDocument/hover', {**fx_td(p_uri), 'position': {'line': 3, 'character': 14}})],
               [fx_req(st, 'textDocument/hover', {**fx_td(m_uri), 'position': {'line': 2, 'character': 4}})],
               [fx_req(st, 'textDocument/documentSymbol', fx_td(m_uri))], [fx_req(st, 'textDocument/documentSymbol', fx_td(p_uri))],
               [fx_req(st, 'shutdown', None)], [fx_note('exit', None)]]
-    return groups, 4
+    return groups, 2 + len(opens)
 
 
-def stale_session(k, tmp, env, spec):
+def stale_session(k, tmp, env, spec, variant='plain'):
     """R5's fixture live (SELF_HOSTING_PLAN §130), each group written at once. With a `stale` spec
     (KLK_LSP_FAULT), the v3 edit is sent as soon as the v2 group's mark is answered: the worker
     is then in that batch's publish, whose analysis (the 3rd) waits for the supervisor's news of
     the v3 edit and is abandoned, so v2 is never published. Without (`spec` ''), every group is
     followed by the syncs (lockstep): the base, which publishes v2. KLK_LSP_STATS=1 says each
     abandon on stderr. (status, transcript, stderr.)"""
-    groups, at = stale_groups(tmp)
+    groups, at = stale_groups(tmp, variant)
     os.makedirs(os.path.join(tmp, 'stale'), exist_ok=True)
     e = dict(env)
     e['KLK_LSP_STATS'] = '1'
@@ -1368,11 +1398,11 @@ def stale_session(k, tmp, env, spec):
     return status, b'\n'.join(out), err
 
 
-def stale_replay(k, tmp, env, spec):
+def stale_replay(k, tmp, env, spec, variant='plain'):
     """R5's fixture through `lsp --replay` (each group one logged batch), with `spec` ('' none):
-    alone, `stale:N` and `stale_start:N` make the Nth publish's analysis stale at once.
-    (status, the messages, stderr.)"""
-    groups, _ = stale_groups(tmp)
+    alone, `stale:N[:K]` and `stale_start:N` make the Nth publish's analysis stale at once (at
+    its cancel point K, or before it starts). (status, the messages, stderr.)"""
+    groups, _ = stale_groups(tmp, variant)
     os.makedirs(os.path.join(tmp, 'stale'), exist_ok=True)
     lf = os.path.join(tmp, 'stale-replay.log')
     open(lf, 'wb').write(groups_log(groups, False))

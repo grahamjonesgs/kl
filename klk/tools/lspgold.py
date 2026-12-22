@@ -667,10 +667,11 @@ def sigstop_job(ctx, jd):
     return Result(rec, msgs)
 
 
-def stale_job(ctx, jd, spec):
-    """R5's fixture (sh6.py `stale_session`, SELF_HOSTING_PLAN §130): a digest record of the live
-    transcript under `spec` (`stale:3`, abandoned in the analysis; `stale_start:3`, before it),
-    in which the module's v2 is never published; `abandoned N`, the abandons stderr says
+def stale_job(ctx, jd, spec, variant='plain'):
+    """R5's fixture (sh6.py `stale_session`, SELF_HOSTING_PLAN §130, §134), in `variant`
+    (sh6.py `stale_groups`): a digest record of the live transcript under `spec` (`stale:N:K`,
+    abandoned in the analysis at its cancel point K; `stale_start:N`, before it), in which the
+    module's v2 is never published; `abandoned N`, the abandons stderr says
     (KLK_LSP_STATS); and two checks against the base (the same session with nothing abandoned:
     live in lockstep, and `--replay` of its groups), live and through `--replay` under `spec`:
     each must be its base with publishDiagnostics notifications taken out and nothing else
@@ -684,10 +685,10 @@ def stale_job(ctx, jd, spec):
 
     def mask(ms):
         return [ctx.mask(sh6.norm_version(x), jd, xdg) for x in ms]
-    bst, btr, _ = sh6.stale_session(ctx.k, jd, env(), '')
-    rbst, rbase, _ = sh6.stale_replay(ctx.k, jd, env(), '')
-    rst, rgot, _ = sh6.stale_replay(ctx.k, jd, env(), spec)
-    st, tr, err = sh6.stale_session(ctx.k, jd, env(), spec)
+    bst, btr, _ = sh6.stale_session(ctx.k, jd, env(), '', variant)
+    rbst, rbase, _ = sh6.stale_replay(ctx.k, jd, env(), '', variant)
+    rst, rgot, _ = sh6.stale_replay(ctx.k, jd, env(), spec, variant)
+    st, tr, err = sh6.stale_session(ctx.k, jd, env(), spec, variant)
     msgs = mask(tr.split(b'\n')) if tr else []
     err = ctx.mask(err, jd, xdg)
 
@@ -705,8 +706,9 @@ def stale_job(ctx, jd, spec):
 
 def jobs_fault(ctx):
     out = [Job('fault', 'fault watchdog sigstop', sigstop_job, 1)]
-    for spec in sh6.STALE_SPECS:
-        out.append(Job('fault', f'fault news | {spec}', lambda c, jd, spec=spec: stale_job(c, jd, spec), 1))
+    for variant, spec in sh6.STALE_SPECS:
+        name = 'fault news' if variant == 'plain' else f'fault news {variant}'
+        out.append(Job('fault', f'{name} | {spec}', lambda c, jd, spec=spec, variant=variant: stale_job(c, jd, spec, variant), 1))
     for name, groups, extra in fault_sessions(ctx):
         have = spec_list(ctx, 'fault', name, lambda name=name, groups=groups, extra=extra: specs_of(ctx, name, groups, extra))
         out.append(Job('fault', f'fault {name} | base', lambda c, jd, name=name, groups=groups: fault_job(c, jd, name, groups, ''), 1, src=lambda g=groups: g))
