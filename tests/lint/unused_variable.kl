@@ -34,8 +34,8 @@ fn main() {
     let _d = 4; // ok: a name starting with `_` is kept on purpose
     let e = 5; // ok: read below
     print(e, "\n");
-    var g = 0; // ok: written (the index records a write as a use)
-    g = 1;
+    var g = 0; // lint: unused_variable
+    g = 1; // only stored into, never read: reported since KF21 (the third review's m4)
     for i in 0..2 { // lint: unused_variable
         print("loop\n");
     }
