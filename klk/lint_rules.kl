@@ -3101,9 +3101,12 @@ fn arm_body(p: *const Program, arms: ast.List, k: i64) -> i64 {
     p.hir.arms[p.hir.ids[arms.start + k]].body
 }
 
-/// Is `e` a `match` as written (not one klc made: `if let`, `.unwrap()`, a let-else)?
+/// Is `e` a `match` as written (not one klc made: `if let`, `.unwrap()`, a let-else, nor the `?`
+/// of a written `match`, `match n { .. }?`, which has its span: a written one ends with `}`, the
+/// KF21 review's m1)?
 fn written_match(p: *const Program, src: *const Source, e: i64) -> bool {
-    starts_word(text_of(src, p.hir.exprs[e].span), "match")
+    let t = text_of(src, p.hir.exprs[e].span);
+    starts_word(t, "match") && t.len > 0 && t[t.len - 1] == '}'
 }
 
 /// Does computing `e` make no temporary that owns anything (one with a `Drop`, a box, a `[dyn]`
