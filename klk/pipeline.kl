@@ -133,7 +133,7 @@ fn usage() -> ! {
 }
 
 /// The verdicts the checker's parts between hooks A and B work out (`checked_parts`).
-struct CheckedParts {
+pub struct CheckedParts {
     vd: hir.Verdicts,
     vv: Option<hir.ViewVerdicts>,
     /// The obligations as checking recorded them, before these parts take
@@ -147,7 +147,7 @@ struct CheckedParts {
 /// (callonly.kl), V-a's parameters that admit views and the closure-held
 /// views given for them (viewparams.kl), and the mixed rule on the
 /// concrete code's types.
-fn checked_parts(ck: *check.Ck, marks: *[10]i64) -> CheckedParts {
+pub fn checked_parts(ck: *check.Ck, marks: *[10]i64) -> CheckedParts {
     var out = CheckedParts { vd: hir.Verdicts.new(), vv: None, recs_a: [] };
     for k in 1..6 {
         marks[k] = marks[0];
@@ -879,24 +879,443 @@ pub fn trust_gone(cmd: str) -> String {
     format(cmd, ": --trust was removed: klc always checks ownership, borrowing and lifetimes, and no option waives them; drop the flag\n")
 }
 
-/// The front end and the checker (`front_rec`, recording nothing), then the whole-program passes
-/// between hooks A and B: the checker's parts that refuse (`checked_parts`), a library's register
-/// Linux refuses (`linux`), polymorphic recursion and expanding types (`expansion`), a recursive
-/// generic type holding views (`recursive_views`, SH5f1), the handlers' rules (`contexts`).
-/// `pinned` is kept for the callers and unused (the library is always the embedded one).
-/// `marks`: the diagnostics' count after the checker and after each pass (`klk check`'s keys,
-/// SH5a0); `rt`: the runtime's text, read once (the SH5f1 built review's NIT 4).
-fn front(path: str, given: Option<String>, target: str, m: str, lib: Option<str>, pinned: bool, test: bool, c_lib: bool, marks: *[10]i64, parts: *CheckedParts, rt: *String) -> check.Ck {
-    front_rec(path, given, target, m, lib, pinned, test, c_lib, false, false, false, [], marks, parts, rt)
+// ---- the driver: one plan, one run of the passes (P6, SELF_HOSTING_PLAN §128) -------------------
+
+/// Where `drive` stopped (`Driven.stage`), in the passes' order. The front end (the checker and its
+/// follow-ups) refused the program: nothing after it ran.
+pub let STOP_FRONT: i64 = 0;
+/// The bridge found a state only a klk bug makes (`Driven.bugs`): at once with
+/// `Plan.bugs_at_once`, else after the walks of views (the build's order).
+pub let STOP_BRIDGE: i64 = 1;
+/// Hook B, after the walks of views, as `Plan.prog_at` asked (`klc build --dump-at B`).
+pub let STOP_B: i64 = 2;
+/// After the ownership stages (hook C): an error there or before, or `Plan.prog_at` asked for C.
+pub let STOP_C: i64 = 3;
+/// After mono (hook D): every pass ran.
+pub let STOP_D: i64 = 4;
+
+/// `Plan.tys`: no type table kept.
+pub let TYS_NONE: i64 = 0;
+/// `Plan.tys`: a copy of the last type table (`Tys.snapshot`), when recording (`klc dump-ide`).
+pub let TYS_COPY: i64 = 1;
+/// `Plan.tys`: the last type table itself (the language server's analysis).
+pub let TYS_TAKE: i64 = 2;
+
+/// `Plan.phases`: `KLK_PHASES=1` names no step after the front end's (`klc check`, doc).
+pub let PHASES_NONE: i64 = 0;
+/// `Plan.phases`: the build's names (`bridge`, `drops`, `mono`).
+pub let PHASES_BUILD: i64 = 1;
+/// `Plan.phases`: the language server's (`lsp.*`, R7's profile, SELF_HOSTING_PLAN §118).
+pub let PHASES_LSP: i64 = 2;
+
+/// A program its caller has checked through `checked_parts` itself (doc.kl's store-effect notes,
+/// `flowing_of`): `drive` starts with the passes after those parts.
+pub struct Begun {
+    ck: check.Ck,
+    vd: hir.Verdicts,
+    vv: Option<hir.ViewVerdicts>,
 }
 
-/// `front`, recording what the language server learns (`record`, ide.kl; `sites`: each record's
-/// site kept, for `klc dump-ide`) and with a file without `fn main` checked as a module
-/// (`module_ok`, the library mode: lsp_base.kl `analyze`, `klc dump-ide --module`), and
-/// `context`, the other modules of the open program a module is checked for (modules.kl
-/// `Env.context`: loaded for their devices; the language server's).
-fn front_rec(path: str, given: Option<String>, target: str, m: str, lib: Option<str>, pinned: bool, test: bool, c_lib: bool, record: bool, sites: bool, module_ok: bool, context: [dyn]String, marks: *[10]i64, parts: *CheckedParts, rt: *String) -> check.Ck {
-    let text = match given {
+/// What `drive` runs and what it keeps: the program, how the front end reads it, and each way the
+/// entry points differ (SELF_HOSTING_PLAN §128.1). `Plan.new` gives a build's plan without
+/// output: every pass to hook D, nothing recorded, kept or named.
+pub struct Plan {
+    /// The root file's path, as given (shown as `text_arg` shows it).
+    path: String,
+    /// The root file's text, if not read from `path` (a doc test's example, an editor's document).
+    text: Option<String>,
+    target: String,
+    /// The MMIO model, resolved: `linux`, `mock` or `direct`.
+    mmio: String,
+    /// A library directory checked against the embedded one ("": none; `--libdir`, `$KLK_LIB`).
+    lib: String,
+    /// `klc test`'s and `check --test`'s program: the tests too.
+    test: bool,
+    /// `--lib`: a static library for a C program.
+    c_lib: bool,
+    /// The ide recorder on (ide.kl), each record's site kept with it (`sites`, `dump-ide`), and a
+    /// file without `fn main` checked as a module (`module_ok`, the library mode).
+    record: bool,
+    sites: bool,
+    module_ok: bool,
+    /// The other modules of the editor's open program a module is checked for (modules.kl
+    /// `Env.context`).
+    context: [dyn]String,
+    /// A program checked through `checked_parts` (doc.kl): no front end.
+    begun: Option<Begun>,
+    /// One analysis's module state around the run (`ide_begin(all_libs)`, `ide_end`), with the
+    /// graphs' notes drained into the index after the ownership stages and after mono: `klc check`
+    /// and the language server's analysis.
+    ide: bool,
+    all_libs: bool,
+    /// What only the editor shows after hook B, recorded when the recorder is on: the graphs'
+    /// notes (`graph.REC`), the held results' and the dropped values' texts (`klc lint` leaves it
+    /// off: invariant 15, the diagnostics are the same).
+    hover: bool,
+    /// `LINT_HOOK` at hook B (the analysis; lint.kl sets the hook around it).
+    lint: bool,
+    /// `--sh5`'s section (`SH5_A`, `SH5_B`, `SH5_SECTION`): at the front end's refusal, else after
+    /// the walks.
+    sh5: bool,
+    /// `--lib`'s C header (cheader.kl), from the program at hook B (`Driven.header`).
+    header: bool,
+    /// The bridge's bugs end the run at once (`klc check`, the analysis, doc), not after the walks
+    /// of views (the build, whose `--dump-at B` and `--sh5` come first).
+    bugs_at_once: bool,
+    /// The hook whose program `drive` gives back (`Driven.prog`): `STOP_B`, `STOP_C` or `STOP_D`
+    /// (0: none). The run stops there.
+    prog_at: i64,
+    /// The type tables kept (`Driven.tys`): `TYS_NONE`, `TYS_COPY` or `TYS_TAKE`.
+    tys: i64,
+    /// The modules kept (`Driven.mods`).
+    mods: bool,
+    /// The functions the borrow check finds to flow kept (`Driven.flowing`).
+    flowing: bool,
+    /// `KLK_PHASES`' names for the steps after the front end: `PHASES_NONE`, `PHASES_BUILD` or
+    /// `PHASES_LSP`.
+    phases: i64,
+}
+
+impl Plan {
+    /// A plan for `path` at `target` with MMIO model `mmio` (resolved).
+    pub fn new(path: str, target: str, mmio: str) -> Plan {
+        Plan { path: format(path), text: None, target: format(target), mmio: format(mmio), lib: [], test: false, c_lib: false, record: false, sites: false, module_ok: false, context: [], begun: None, ide: false, all_libs: false, hover: false, lint: false, sh5: false, header: false, bugs_at_once: false, prog_at: 0, tys: TYS_NONE, mods: false, flowing: false, phases: PHASES_NONE }
+    }
+}
+
+/// What `drive` gives back: where it stopped, the diagnostics, and what its plan kept.
+pub struct Driven {
+    /// `STOP_FRONT` .. `STOP_D`.
+    stage: i64,
+    /// The sources (the root file first).
+    src: Source,
+    /// Every diagnostic, in the order a build renders them: the checker's and its follow-ups',
+    /// the walks', the ownership stages' (`hidden_names` applied), mono's.
+    diags: Diags,
+    /// The bridge's reasons (`bridge_bugs`), empty if none.
+    bugs: [dyn]String,
+    /// The program at `Plan.prog_at`'s hook.
+    prog: Option<Program>,
+    /// What the recorder recorded (empty when it is off).
+    index: ide.Index,
+    /// The type table at the end (`Plan.tys`).
+    tys: [dyn]types.Tys,
+    /// The modules (`Plan.mods`; the root file is module 0).
+    mods: [dyn]modules.ModInfo,
+    /// The last phase run and each phase's end in `diags` (`Analyzed.reached` and `ends`).
+    reached: i64,
+    ends: [dyn]i64,
+    /// `klc check --diag-keys`' passes: the diagnostics' count after the checker and each
+    /// follow-up (`front`'s), after R9's and F8's walks, after the ownership stages' four lists,
+    /// where mono's start (-1: mono didn't run) and mono's passes' ranges.
+    marks: [10]i64,
+    walks: [2]i64,
+    post: [4]i64,
+    mono_at: i64,
+    mono_marks: [dyn]i64,
+    /// mono's own diagnostics' count, and whether it found no error and ran its last step.
+    mono_n: i64,
+    mono_ok: bool,
+    /// The instance regions' count (the ownership stage's, plus mono's at hook D).
+    regions: i64,
+    /// The runtime's text (klrt.c, read once by the front end), for the link.
+    rt: String,
+    /// `--lib`'s header (`Plan.header`).
+    header: String,
+    /// The functions the borrow check found to flow (`Plan.flowing`).
+    flowing: [dyn]i64,
+}
+
+impl Driven {
+    fn new() -> Driven {
+        Driven { stage: STOP_FRONT, src: Source.new(), diags: Diags.new(), bugs: [], prog: None, index: ide.Index.new(false, false), tys: [], mods: [], reached: REACHED_FRONT, ends: [], marks: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0], walks: [0, 0], post: [0, 0, 0, 0], mono_at: -1, mono_marks: [], mono_n: 0, mono_ok: false, regions: 0, rt: [], header: [], flowing: [] }
+    }
+}
+
+/// The one run of the passes (P6): the front end (or `Plan.begun`'s checked program), the
+/// checker's follow-ups, the bridge, R9's and F8's walks, hook B, the ownership stages and mono,
+/// as `plan` asks. The entry points (`compile_link`, `check_file`, `analyze_text_m`,
+/// `flowing_of`) are wrappers: a plan in, their outputs from `Driven` out. The lowering and the
+/// link are `compile_link`'s, after hook D. `graph.GQUIET` is as it was after the run.
+pub fn drive(plan: Plan) -> Driven {
+    var pl = plan;
+    var d = Driven.new();
+    let quiet0 = graph.GQUIET;
+    // (One analysis's module state: `ide_begin`, `ide_end`.)
+    var run: Option<IdeRun> = None;
+    if pl.ide {
+        run = Some(ide_begin(pl.all_libs));
+    }
+    step(&pl, "", "lsp.begin");
+    stages(&pl, &d);
+    graph.GQUIET = quiet0;
+    if let Some(r) = run {
+        ide_end(r);
+    }
+    step(&pl, "", "lsp.end");
+    if d.ends.len != d.reached + 1 {
+        panic("pipeline: an analysis' phase ends disagree with its last phase");
+    }
+    d
+}
+
+/// `KLK_PHASES`' line for the step just ended, by `pl.phases`' names (`as_build` or `as_lsp`; "":
+/// none).
+fn step(pl: *const Plan, as_build: str, as_lsp: str) {
+    let name = if pl.phases == PHASES_BUILD { as_build } else if pl.phases == PHASES_LSP { as_lsp } else { "" };
+    if name != "" {
+        phase(name);
+    }
+}
+
+/// The type table `t` into `d.tys`, as `pl.tys` asks (a copy only while recording).
+fn keep_tys(pl: *const Plan, d: *Driven, t: *Tys) {
+    if pl.tys == TYS_TAKE {
+        d.tys.push(take(t));
+    } else if pl.tys == TYS_COPY && d.index.on {
+        d.tys.push(t.snapshot());
+    }
+}
+
+/// `drive`'s passes, each step once; it returns where `d.stage` says it stopped.
+fn stages(pl: *Plan, d: *Driven) {
+    var parts = CheckedParts { vd: hir.Verdicts.new(), vv: None, recs_a: [] };
+    var ck = match take(&pl.begun) {
+        Some(b) => {
+            var c = b.ck;
+            parts.vd = b.vd;
+            parts.vv = b.vv;
+            after_parts(&c, &d.marks);
+            c
+        }
+        None => front(pl, &d.marks, &parts, &d.rt),
+    };
+    // (`--sh5`'s records: hook A's, the verdicts and the graph's, before the bridge takes `ck`.)
+    var recs: String = [];
+    if pl.sh5 {
+        // (Hook A's records are the section's too: without `SH5_A` they would be silently empty.)
+        if SH5_A.is_none() {
+            no_printer();
+        }
+        let Some(h) = SH5_B else { no_printer() };
+        recs = format(parts.recs_a, h(&ck.g, &parts.vd, &parts.vv));
+    }
+    d.diags = take(&ck.diags);
+    d.src = take(&ck.g.src);
+    if pl.mods {
+        d.mods = ck.g.mods.list.clone();
+    }
+    let n = d.diags.list.len;
+    d.ends.push(n);
+    d.walks = [n, n];
+    d.post = [n, n, n, n];
+    step(pl, "", "lsp.front");
+    // An error before the bridge ends the run there, so no ownership stage runs on a refused
+    // program.
+    if d.diags.has_errors() {
+        if pl.sh5 {
+            sh5_section(&d.marks, recs[..], None, None);
+        }
+        d.index = take(&ck.g.rec);
+        keep_tys(pl, d, &ck.g.tys);
+        return;
+    }
+    // The handlers' places and names, for their rules after mono (check.kl's `handlers_out`).
+    var hinfo: [dyn]contexts.HInfo = [];
+    for ho in ck.handlers_out.iter() {
+        hinfo.push(contexts.HInfo { span: ho.span, what: ho.what.clone() });
+    }
+    // Which source texts are the embedded libraries' (mono.kl `in_library`, for
+    // `at_program_call`).
+    let texts_lib = lib_texts(&d.src, &ck.g);
+    var b = bridge(ck);
+    d.index = take(&b.rec);
+    d.bugs = take(&b.bugs);
+    if d.bugs.len > 0 && pl.bugs_at_once {
+        d.stage = STOP_BRIDGE;
+        return;
+    }
+    var p = b.prog;
+    // (ARCHITECTURE invariant 30: the whole-program checks' verdicts, for mono.)
+    p.verdicts = parts.vd;
+    p.view_verdicts = parts.vv;
+    step(pl, "bridge", "lsp.bridge");
+    // The source texts (`Program.texts`, from the checker's `Source`: SH3e1's built review, NIT 2)
+    // and which are the libraries'.
+    for f in d.src.files.iter() {
+        p.texts.push(hir.SrcText { base: f.base, text: f.text.clone() });
+    }
+    for x in texts_lib.iter() {
+        p.texts_lib.push(*x);
+    }
+    // R9's in-place walk (r9walk.kl `r9_walk`, over the closures the bridge numbered) and LT1+'s
+    // F8 views (f8walk.kl: each function's F8 locals, and the functions where an F8 view may be,
+    // which the graph reads, `with_f8`), before hook B (SH5f1). Their errors don't stop the run:
+    // the ownership run still runs and the borrow check doesn't (`run_checked`'s `borrow` false).
+    let n0 = d.diags.list.len;
+    if p.admitted.closures.len() > 0 {
+        r9walk.r9_walk(&p, &d.diags);
+    }
+    d.walks[0] = d.diags.list.len;
+    if p.f8 {
+        f8walk.walk(&p, &d.diags);
+        // (T2: the hover's line on an F8 view, a local or a parameter.)
+        if d.index.on {
+            f8_notes(&p, &d.index);
+        }
+    }
+    d.walks[1] = d.diags.list.len;
+    // Hook B.
+    if pl.sh5 {
+        sh5_section(&d.marks, recs[..], Some(Range2 { a: n0, b: d.walks[0] }), Some(Range2 { a: d.walks[0], b: d.walks[1] }));
+    }
+    // (`klc lint`'s rules read the program before the ownership stages change it.)
+    if pl.lint {
+        if let Some(h) = LINT_HOOK {
+            let iu = merge.take_imports();
+            h(&p, &d.index, &iu, &d.src);
+        }
+    }
+    step(pl, "", "lsp.walks");
+    if pl.prog_at == STOP_B && d.diags.has_errors() {
+        d.stage = STOP_B;
+        d.prog = Some(p);
+        return;
+    }
+    // `--lib`'s header (cheader.kl), from the checked program.
+    if pl.header {
+        d.header = cheader.header(&p, d.src.files[0].path[..]);
+    }
+    if d.bugs.len > 0 {
+        d.stage = STOP_BRIDGE;
+        return;
+    }
+    if pl.prog_at == STOP_B {
+        d.stage = STOP_B;
+        d.prog = Some(p);
+        return;
+    }
+    // ownstage.kl `run_checked`: hoist, exits and the call regions, the ownership run and the
+    // borrow check (SH5a2), the drops' plans, applied (SH3b). An error before it skips the borrow
+    // check. (While recording, the borrow check's graphs keep the builder's notes, `graph.NOTES`,
+    // given to the index in order.)
+    graph.GQUIET = true;
+    var nreg = 0;
+    graph.REC = d.index.on && pl.hover;
+    var cd = ownstage.Checked.new();
+    var q = ownstage.run_checked(p, &nreg, &cd, !d.diags.has_errors(), true);
+    d.reached = if cd.ran { REACHED_BORROW } else { REACHED_OWN };
+    step(pl, "drops", "lsp.own");
+    if pl.ide {
+        graph_notes(&d.index);
+    }
+    step(pl, "", "lsp.graph_notes");
+    // The ownership run's diagnostics, then the borrow check's (its escape and overwrite
+    // warnings: SH5a2, the sh4b4-fix's MINOR 5), its gates', the view items'; `hidden_names`'
+    // texts over every diagnostic so far.
+    for x in cd.own.iter() {
+        d.diags.push(x.clone());
+    }
+    d.ends.push(d.diags.list.len);
+    d.post[0] = d.diags.list.len;
+    for x in cd.borrow.iter() {
+        d.diags.push(x.clone());
+    }
+    d.post[1] = d.diags.list.len;
+    for x in cd.gates.iter() {
+        d.diags.push(x.clone());
+    }
+    d.post[2] = d.diags.list.len;
+    for x in cd.items.iter() {
+        d.diags.push(x.clone());
+    }
+    d.post[3] = d.diags.list.len;
+    if cd.ran {
+        d.ends.push(d.diags.list.len);
+    }
+    ownstage.hidden_names(&d.diags.list);
+    step(pl, "", "lsp.diags");
+    // (The editor: what a view struct's methods return, milestone V-b, ownstage.kl `held_texts`,
+    // where the borrow check ran.)
+    if d.index.on && pl.hover && cd.ran {
+        var hl: [dyn]ownstage.HeldText = [];
+        ownstage.held_texts(&q, &cd, &hl);
+        for h in hl.iter() {
+            ide.held(&d.index, h.span, h.text.clone(), "ide.held_results/pipeline:stages#1");
+        }
+    }
+    step(pl, "", "lsp.held_texts");
+    // (The editor: where each owning local is dropped, drops.kl `hover_texts`, where the drops
+    // are applied: nothing refused.)
+    if d.index.on && pl.hover && cd.ran && !d.diags.has_errors() {
+        var hv: [dyn]drops.HoverText = [];
+        drops.hover_texts_all(&q, &hv);
+        for h in hv.iter() {
+            ide.dropped(&d.index, h.span, h.text.clone(), "ide.dropped/pipeline:stages#1");
+        }
+    }
+    step(pl, "", "lsp.hover_texts");
+    d.regions = nreg;
+    if pl.prog_at == STOP_C || d.diags.has_errors() {
+        d.stage = STOP_C;
+        if pl.prog_at == STOP_C {
+            d.prog = Some(q);
+        } else {
+            keep_tys(pl, d, &q.tys);
+            drop(q);
+        }
+        return;
+    }
+    // Mono (SH3c), from hook C: the instance check seeded with the whole program's xpart and
+    // flowing sets (SH5d, SH5h-2); the handlers' rules run in it, after `parts_too_large`, before
+    // `reached` (SH4b5, the SH5h-2 review's MAJOR 1).
+    var seed = instcheck.Seed.none();
+    seed.xp = take(&cd.xpart);
+    seed.given = true;
+    if pl.flowing {
+        d.flowing = cd.flowing.clone();
+    }
+    seed.flowing = take(&cd.flowing);
+    var r = mono.run_handled(q, pl.test, seed, true, hinfo[..]);
+    step(pl, "mono", "lsp.mono");
+    if pl.ide {
+        graph_notes(&d.index);
+    }
+    step(pl, "", "lsp.mono_notes");
+    d.mono_at = d.diags.list.len;
+    for x in r.diags.list.iter() {
+        d.diags.push(x.clone());
+    }
+    d.mono_n = r.diags.list.len;
+    d.mono_marks = take(&r.marks);
+    // (Each of mono's steps a phase: `REACHED_ALL` only when the last ran, the 9 (b) review's
+    // MINOR 1.)
+    for k in r.steps.iter() {
+        d.ends.push(d.mono_at + *k);
+    }
+    d.reached = REACHED_BORROW + r.steps.len;
+    if r.reached != (d.reached == REACHED_ALL) {
+        panic("pipeline: mono's steps disagree with MonoOut.reached");
+    }
+    d.mono_ok = !r.diags.has_errors() && r.reached;
+    d.regions = nreg + r.regions;
+    d.stage = STOP_D;
+    if pl.prog_at == STOP_D {
+        d.prog = Some(take(&r.prog));
+    } else {
+        keep_tys(pl, d, &r.prog.tys);
+    }
+}
+
+/// The front end and the checker, then the whole-program passes between hooks A and B
+/// (`checked_parts` and `after_parts`), for `pl`'s program. The file is read here (its text
+/// `pl.text` if given); an unreadable one or one not UTF-8 exits 1, a library directory unlike the
+/// embedded library exits 2. `marks`: the diagnostics' count after the checker and after each
+/// pass (`klc check`'s keys, SH5a0); `rt`: the runtime's text, read once (the SH5f1 built
+/// review's NIT 4).
+fn front(pl: *Plan, marks: *[10]i64, parts: *CheckedParts, rt: *String) -> check.Ck {
+    let path = pl.path[..];
+    let text = match take(&pl.text) {
         Some(t) => t,
         None => match os.read_file(path) {
             Ok(t) => {
@@ -914,17 +1333,15 @@ fn front_rec(path: str, given: Option<String>, target: str, m: str, lib: Option<
         },
     };
     // (The library is the embedded one; a directory named is checked against it, check_lib.)
-    let libdir = format(lib.unwrap_or(""));
     var klrt = modules.klrt();
     phase("read");
-    // The front end and the checker. (The file read by its path as given;
-    // named as `text_arg` shows it, as the retired Rust klc's `display()`
-    // did, KF12.)
+    // The front end and the checker. (The file read by its path as given; named as `text_arg`
+    // shows it, as the retired Rust klc's `display()` did, KF12.)
     var src = Source.new();
     src.add(text_arg(path), text);
     var diags = Diags.new();
     var sy = Syms.new();
-    let env = modules.Env { lib: libdir.clone(), no_i: os.getenv("KLC_NO_I_LIBS").is_some(), no_j: os.getenv("KLC_NO_J_LIBS").is_some(), no_disk: false, context: context, imports: record };
+    let env = modules.Env { lib: pl.lib.clone(), no_i: os.getenv("KLC_NO_I_LIBS").is_some(), no_j: os.getenv("KLC_NO_J_LIBS").is_some(), no_disk: false, context: take(&pl.context), imports: pl.record };
     if let Err(why) = modules.check_lib(&env) {
         os.eprint(format(why, "\n"));
         os.exit(2);
@@ -945,44 +1362,48 @@ fn front_rec(path: str, given: Option<String>, target: str, m: str, lib: Option<
     if let Some(h) = LINT_FRONT_HOOK {
         h(&g.m, &g.mods, &tree, &sy, src.files[0].text[..]);
     }
-    // (The library mode: a module checked without a program, which has
-    // no `fn main` to miss.)
-    let library = module_ok && !has_main(&g.m, &sy);
-    let opts = names.CheckOptions { linux_mmio: m == "linux", baremetal: target == "klausscpu-none", user_mode: target == "klausscpu-linux", library: library, test: test, c_library: c_lib, force_views: false, record: record, record_sites: record && sites };
+    // (The library mode: a module checked without a program, which has no `fn main` to miss.)
+    let library = pl.module_ok && !has_main(&g.m, &sy);
+    let m = pl.mmio[..];
+    let target = pl.target[..];
+    let opts = names.CheckOptions { linux_mmio: m == "linux", baremetal: target == "klausscpu-none", user_mode: target == "klausscpu-linux", library: library, test: pl.test, c_library: pl.c_lib, force_views: false, record: pl.record, record_sites: pl.record && pl.sites };
     let c = collect.collect(take(&tree), take(&sy), g.m, g.mods, opts, klrt[..], Some(check.len_hook), &diags);
     *rt = take(&klrt);
     phase("collect");
     var ck = check.check(c, take(&diags), take(&src));
     phase("check");
-    // (SH4-4, the SH4 design's S3, and SHM1: nothing from here on reads
-    // the AST. It
-    // would otherwise sit under the checker's later passes and the
-    // bridge's records. The checker gave most of its expressions back as
-    // it went (ast.kl `Exprs.release`). Indexing is bounds-checked, so a
-    // later reader would panic, not read freed memory.
-    // Since SHM1 the AST is gone here for every command that runs `front`,
-    // `klk check` included, and so for every pass after the checker:
-    // `checked_parts`, `linux_library_uses`, `expand`, `recviews`, the view
-    // walks and the ownership passes, `contexts` and the handlers' rules, the
-    // bridge and the rest. A later step that needs something of the AST (a
-    // written type's span, say) reads the HIR or takes it here, before the
-    // drop; a function body's expressions are gone even earlier, once the
-    // checker has checked the function.)
+    // (SH4-4, the SH4 design's S3, and SHM1: nothing from here on reads the AST. It would
+    // otherwise sit under the checker's later passes and the bridge's records. The checker gave
+    // most of its expressions back as it went (ast.kl `Exprs.release`). Indexing is
+    // bounds-checked, so a later reader would panic, not read freed memory. Since SHM1 the AST is
+    // gone here for every run of the front end, `klc check` included, and so for every pass after
+    // the checker: `checked_parts`, `linux_library_uses`, `expand`, `recviews`, the view walks and
+    // the ownership passes, `contexts` and the handlers' rules, the bridge and the rest. A later
+    // step that needs something of the AST (a written type's span, say) reads the HIR or takes it
+    // here, before the drop; a function body's expressions are gone even earlier, once the checker
+    // has checked the function.)
     phase_note(ck.g.tree.exprs.note()[..]);
     drop(take(&ck.g.tree));
     phase("ast");
     marks[0] = ck.diags.list.len;
-    // The checker's parts between hooks A and B that refuse (SH5b-1; marks
-    // 1 to 5: where each of the passes `callonly`, `impls_keep`,
-    // `viewparams`, `obligations` and `mixed` ends, `SH5B_PASSES`).
+    // The checker's parts between hooks A and B that refuse (SH5b-1; marks 1 to 5: where each of
+    // the passes `callonly`, `impls_keep`, `viewparams`, `obligations` and `mixed` ends,
+    // `SH5B_PASSES`).
     *parts = checked_parts(&ck, marks);
-    // A library's register Linux refuses, where the program calls it
-    // (SH4b5).
-    contexts.linux_library_uses(&ck);
+    after_parts(&ck, marks);
+    ck
+}
+
+/// The whole-program passes between hooks A and B after `checked_parts`: a library's register
+/// Linux refuses (`linux`), polymorphic recursion and expanding types (`expansion`), a recursive
+/// generic type holding views (`recursive_views`, SH5f1), the handlers' rules (`contexts`, only
+/// when nothing before them failed). `marks[6..10]`: the diagnostics' count after each.
+fn after_parts(ck: *check.Ck, marks: *[10]i64) {
+    // A library's register Linux refuses, where the program calls it (SH4b5).
+    contexts.linux_library_uses(ck);
     marks[6] = ck.diags.list.len;
-    // Polymorphic recursion and expanding types (milestone U, D11), also
-    // through the operations that run the program's `impl`s (expand.kl's
-    // `operation_edges` and `expansion`, SH2d3).
+    // Polymorphic recursion and expanding types (milestone U, D11), also through the operations
+    // that run the program's `impl`s (expand.kl's `operation_edges` and `expansion`, SH2d3).
     var bodies: [dyn]i64 = [];
     for d in ck.funcs.iter() {
         bodies.push(d.func.body);
@@ -990,17 +1411,15 @@ fn front_rec(path: str, given: Option<String>, target: str, m: str, lib: Option<
     expand.operation_edges(&ck.g, &ck.hir, bodies[..]);
     expand.expansion(&ck.g, &ck.diags);
     marks[7] = ck.diags.list.len;
-    // A recursive generic type holding views (recviews.kl, SH5f1):
-    // refused. (Over the instances the checked bodies made.)
+    // A recursive generic type holding views (recviews.kl, SH5f1): refused. (Over the instances
+    // the checked bodies made.)
     recviews.recursive_views(&ck.g, &ck.diags);
     marks[8] = ck.diags.list.len;
-    // The rules for handlers' code (SH4b5; only when checking found no
-    // error).
+    // The rules for handlers' code (SH4b5; only when checking found no error).
     if !ck.diags.has_errors() {
-        contexts.contexts(&ck);
+        contexts.contexts(ck);
     }
     marks[9] = ck.diags.list.len;
-    ck
 }
 
 /// `klk check [--target TARGET] [--mmio linux|mock] [--libdir DIR]
@@ -1236,181 +1655,55 @@ pub struct CheckMode {
     ide: bool,
 }
 
-/// `klk check` of `path` (or klc-tools' `dump-ide`, `mode.ide`, dumpcmd.kl `ide_cmd`, and `check
-/// --fixes`, their output `CHECK_DUMP`'s).
+/// `klc check` of `path` (or klc-tools' `dump-ide`, `mode.ide`, dumpcmd.kl `ide_cmd`, and `check
+/// --fixes`, their output `CHECK_DUMP`'s): `drive` to hook D with the recorder as `mode` asks, one
+/// analysis's module state (every library region loaded for `dump-ide`), the bridge's bugs at once
+/// (exit 70). `pinned` is kept for the callers and unused (the library is always the embedded one).
 pub fn check_file(path: str, target: str, mmio: Option<str>, lib: Option<str>, pinned: bool, test: bool, c_lib: bool, mode: CheckMode) {
-    let keys = mode.keys;
-    let fixes = mode.fixes;
     let m = match mmio {
         Some(x) => x,
         None => if target == "x86_64-linux" { "mock" } else if target == "klausscpu-linux" { "linux" } else { "direct" },
     };
-    var marks: [10]i64 = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
-    var ckd = CheckedParts { vd: hir.Verdicts.new(), vv: None, recs_a: [] };
-    var rt: String = [];
-    // (One analysis's module state: `ide_begin`, `ide_end`; `dump-ide` loads
-    // every library region.)
-    let run = ide_begin(mode.ide);
-    var ck = front_rec(path, None, target, m, lib, pinned, test, c_lib, mode.record, mode.ide, mode.module_ok, [], &marks, &ckd, &rt);
-    // (What was recorded, from the bridge on: the passes after the checker
-    // add to it.)
-    var rec = ide.Index.new(false, false);
-    // (`klc dump-ide`: the type tables at the end, which the index's types
-    // refer to.)
-    var fin: [dyn]types.Tys = [];
-    var out: String = [];
-    // Hooks A to C: R9's walk and F8's (SH5f1, as `klk build` runs them),
-    // then (SH5a2) ownstage.kl `run_checked` (the ownership run, the borrow
-    // check and its gates, `view_items`) and `hidden_names`, on a program
-    // the passes before them didn't refuse (an error before the bridge
-    // ends it there; a walk's error skips the borrow check only).
-    var ds = take(&ck.diags);
-    let csrc = take(&ck.g.src);
-    let front_refused = ds.has_errors();
-    if front_refused {
-        rec = take(&ck.g.rec);
-        if mode.ide && rec.on {
-            fin.push(ck.g.tys.snapshot());
-        }
+    var pl = Plan.new(path, target, m);
+    pl.lib = format(lib.unwrap_or(""));
+    pl.test = test;
+    pl.c_lib = c_lib;
+    pl.record = mode.record;
+    pl.sites = mode.ide;
+    pl.module_ok = mode.module_ok;
+    pl.ide = true;
+    pl.all_libs = mode.ide;
+    pl.hover = true;
+    pl.bugs_at_once = true;
+    // (`klc dump-ide`: the type tables at the end, which the index's types refer to.)
+    pl.tys = if mode.ide { TYS_COPY } else { TYS_NONE };
+    let d = drive(pl);
+    if d.bugs.len > 0 {
+        // (A state only a klk bug makes: an internal error, at once.)
+        var sink = Sink.new(false);
+        os.exit(bridge_bugs(d.bugs[..], &sink));
     }
-    // (The handlers' places and names, for the rules after mono, as `klk
-    // build` takes them.)
-    var hinfo: [dyn]contexts.HInfo = [];
-    for ho in ck.handlers_out.iter() {
-        hinfo.push(contexts.HInfo { span: ho.span, what: ho.what.clone() });
-    }
-    // (Which source texts are the embedded libraries', as `klk build` tells
-    // them.)
-    let texts_lib = lib_texts(&csrc, &ck.g);
-    var post: [4]i64 = [ds.list.len, ds.list.len, ds.list.len, ds.list.len];
-    // (The walks' diagnostics' ends.)
-    var walks: [2]i64 = [ds.list.len, ds.list.len];
-    var cd = ownstage.Checked.new();
-    // (SH5h-2: hook C to hook D, as `klk build` runs it: where mono's
-    // diagnostics start and its passes' ranges.)
-    var mono_at = -1;
-    var mono_marks: [dyn]i64 = [];
-    if !front_refused {
-        var b = bridge(ck);
-        rec = take(&b.rec);
-        let bugs = take(&b.bugs);
-        if bugs.len > 0 {
-            // (A state only a klk bug makes: an internal error, at once.)
-            var sink = Sink.new(false);
-            os.exit(bridge_bugs(bugs[..], &sink));
-        }
-        var p = b.prog;
-        p.verdicts = ckd.vd;
-        p.view_verdicts = ckd.vv;
-        for f in csrc.files.iter() {
-            p.texts.push(hir.SrcText { base: f.base, text: f.text.clone() });
-        }
-        // (Which texts are the embedded libraries', as `klk build` tells
-        // them: mono reads it, SH5h-2.)
-        for x in texts_lib.iter() {
-            p.texts_lib.push(*x);
-        }
-        if p.admitted.closures.len() > 0 {
-            r9walk.r9_walk(&p, &ds);
-        }
-        walks[0] = ds.list.len;
-        if p.f8 {
-            f8walk.walk(&p, &ds);
-            // T2: the hover's line on an F8 view (a local or a
-            // parameter).
-            if rec.on {
-                f8_notes(&p, &rec);
-            }
-        }
-        walks[1] = ds.list.len;
-        graph.GQUIET = true;
-        var nreg = 0;
-        // (The drops' plans applied where nothing refused, as a build applies
-        // them before hook C: mono copies them into the instances.)
-        // (The borrow check's graphs keep the builder's notes while
-        // recording: `graph.NOTES`, given to the index in order.)
-        graph.REC = rec.on;
-        var q = ownstage.run_checked(p, &nreg, &cd, !ds.has_errors(), true);
-        graph_notes(&rec);
-        for d in cd.own.iter() {
-            ds.push(d.clone());
-        }
-        post[0] = ds.list.len;
-        for d in cd.borrow.iter() {
-            ds.push(d.clone());
-        }
-        post[1] = ds.list.len;
-        for d in cd.gates.iter() {
-            ds.push(d.clone());
-        }
-        post[2] = ds.list.len;
-        for d in cd.items.iter() {
-            ds.push(d.clone());
-        }
-        post[3] = ds.list.len;
-        ownstage.hidden_names(&ds.list);
-        // (The editor: where each owning local is dropped, drops.kl
-        // `hover_texts`, where the drops are applied: nothing refused.)
-        // (The editor: what a view struct's methods return, milestone V-b,
-        // ownstage.kl `held_texts`, where the borrow check ran.)
-        if rec.on && cd.ran {
-            var hl: [dyn]ownstage.HeldText = [];
-            ownstage.held_texts(&q, &cd, &hl);
-            for h in hl.iter() {
-                ide.held(&rec, h.span, h.text.clone(), "ide.held_results/pipeline:check_file#1");
-            }
-        }
-        if rec.on && cd.ran && !ds.has_errors() {
-            var hv: [dyn]drops.HoverText = [];
-            drops.hover_texts_all(&q, &hv);
-            for h in hv.iter() {
-                ide.dropped(&rec, h.span, h.text.clone(), "ide.dropped/pipeline:check_file#1");
-            }
-        }
-        if !ds.has_errors() {
-            // Mono (from hook C): the instance check seeded with
-            // the whole program's xpart and flowing sets; then the
-            // handlers' rules.
-            var seed = instcheck.Seed.none();
-            seed.xp = take(&cd.xpart);
-            seed.given = true;
-            seed.flowing = cd.flowing.clone();
-            var r = mono.run_handled(q, test, seed, true, hinfo[..]);
-            graph_notes(&rec);
-            if mode.ide && rec.on {
-                fin.push(r.prog.tys.snapshot());
-            }
-            mono_at = ds.list.len;
-            for d in r.diags.list.iter() {
-                ds.push(d.clone());
-            }
-            mono_marks = take(&r.marks);
-        } else {
-            if mode.ide && rec.on {
-                fin.push(q.tys.snapshot());
-            }
-            drop(q);
-        }
-    }
-    ide_end(run);
+    let ds = &d.diags;
     let refused = ds.has_errors();
-    if keys {
-        textfmt.diagnostics(&out, &ds, &csrc);
+    if mode.keys {
+        var out: String = [];
+        textfmt.diagnostics(&out, ds, &d.src);
+        let marks = &d.marks;
         for k in 0..ds.list.len {
-            let pass = if k < marks[9] { pass_at(&marks, k) } else if k < walks[0] { "r9_walk" } else if k < walks[1] { "f8walk" } else if k < post[0] { "own" } else if k < post[1] { "borrow" } else if k < post[2] { "held_value_gates" } else if mono_at < 0 || k < mono_at { "view_items" } else { mono_pass(mono_marks[..], k - mono_at) };
+            let pass = if k < marks[9] { pass_at(marks, k) } else if k < d.walks[0] { "r9_walk" } else if k < d.walks[1] { "f8walk" } else if k < d.post[0] { "own" } else if k < d.post[1] { "borrow" } else if k < d.post[2] { "held_value_gates" } else if d.mono_at < 0 || k < d.mono_at { "view_items" } else { mono_pass(d.mono_marks[..], k - d.mono_at) };
             let x = &ds.list[k];
             append(&out, "key ", k, " ", pass, " - ", x.span.lo, " ", x.span.hi, " ", if x.warning { "warning" } else { "error" }, "\n");
         }
         print(out);
     }
     // (`dump-ide` and `--fixes`: printed by klc-tools' dumps, dumpcmd.kl `check_out`.)
-    if mode.ide || fixes {
+    if mode.ide || mode.fixes {
         let Some(h) = CHECK_DUMP else { no_printer() };
-        h(path, target, &mode, &rec, fin[..], &ds, &csrc);
+        h(path, target, &mode, &d.index, d.tys[..], ds, &d.src);
         os.exit(0);
     }
     if ds.list.len > 0 {
-        os.eprint(ds.render_all(&csrc));
+        os.eprint(ds.render_all(&d.src));
     }
     if refused {
         os.exit(1);
@@ -1778,178 +2071,75 @@ pub fn build_text(path: str, text: String, target: str, mmio: str, libdir: str, 
 }
 
 /// The build after the options (`run_cmd3`'s), shared by `klk build`, `klk
-/// test` and klc-tools' doc tests (`build_text`): the exit status, the messages of a failure said
-/// to `sink`. `text`: the program's text, if not `path`'s file (a doc test's example, whose path
-/// is beside the file documented but never written there).
+/// test` and klc-tools' doc tests (`build_text`): `drive` to hook D (or the hook `--dump-at`
+/// names), then the lowering and the link; the exit status, the messages of a failure said to
+/// `sink`. `text`: the program's text, if not `path`'s file (a doc test's example, whose path is
+/// beside the file documented but never written there). `pinned` is kept for the callers and
+/// unused.
 fn compile_link(path: str, text: Option<String>, target: str, m: str, lib: Option<str>, pinned: bool, test: bool, run: bool, c_lib: bool, opt: i64, leak_check: bool, checked_build: bool, debug: bool, emit_ll: bool, dump_at: str, sh5: bool, out_path: Option<str>, spill_dir: Option<str>, c_files: [dyn]String, libs: [dyn]String, filter: Option<String>, exact: bool, timeout: String, prog_args: [dyn]String, sink: *Sink, stack0: u64) -> i64 {
-    var marks: [10]i64 = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
-    var ckd = CheckedParts { vd: hir.Verdicts.new(), vv: None, recs_a: [] };
-    var klrt: String = [];
-    var ck = front(path, text, target, m, lib, pinned, test, c_lib, &marks, &ckd, &klrt);
     let libdir = format(lib.unwrap_or(""));
-    // (`--sh5`'s records: hook A's, the verdicts and the graph's, before
-    // the bridge takes `ck`.)
-    var recs: String = [];
-    if sh5 {
-        // (Hook A's records are the section's too: without `SH5_A` they would be silently empty.)
-        if SH5_A.is_none() {
-            no_printer();
-        }
-        let Some(h) = SH5_B else { no_printer() };
-        recs = format(ckd.recs_a, h(&ck.g, &ckd.vd, &ckd.vv));
-    }
-    var ds = take(&ck.diags);
-    let csrc = take(&ck.g.src);
-    if ds.has_errors() {
-        if sh5 {
-            sh5_section(&marks, recs[..], None, None);
-        }
-        sink.say(ds.render_all(&csrc)[..]);
+    var pl = Plan.new(path, target, m);
+    pl.text = text;
+    pl.lib = libdir.clone();
+    pl.test = test;
+    pl.c_lib = c_lib;
+    pl.sh5 = sh5;
+    pl.header = c_lib;
+    pl.prog_at = if dump_at == "B" { STOP_B } else if dump_at == "C" { STOP_C } else { STOP_D };
+    pl.phases = PHASES_BUILD;
+    var d = drive(pl);
+    // (The diagnostics' count at hook B, after the walks of views: the dumps' `at_diags`.)
+    let n_diags = d.walks[1];
+    if d.stage == STOP_FRONT {
+        sink.say(d.diags.render_all(&d.src)[..]);
         return 1;
     }
-    // The handlers' places and names, for the rules after
-    // monomorphization (check.kl's `handlers_out`).
-    var hinfo: [dyn]contexts.HInfo = [];
-    for ho in ck.handlers_out.iter() {
-        hinfo.push(contexts.HInfo { span: ho.span, what: ho.what.clone() });
-    }
-    // (The AST went in `front`, before the passes after the checker.)
-    // Which source texts are the embedded libraries' (mono.kl
-    // `in_library`, for `at_program_call`).
-    let texts_lib = lib_texts(&csrc, &ck.g);
-    let b = bridge(ck);
-    let bugs = b.bugs.clone();
-    var p = b.prog;
-    p.verdicts = ckd.vd;
-    p.view_verdicts = ckd.vv;
-    phase("bridge");
-    // R9's in-place walk (r9walk.kl `r9_walk`, over the closures the
-    // bridge numbered) and milestone LT1+'s F8 views (f8walk.kl: each
-    // function's F8 locals, and the functions where an F8 view may be,
-    // which the graph reads, `with_f8`), before hook B (SH5f1).
-    let n0 = ds.list.len;
-    if p.admitted.closures.len() > 0 {
-        r9walk.r9_walk(&p, &ds);
-    }
-    let r9_range = Range2 { a: n0, b: ds.list.len };
-    let n0 = ds.list.len;
-    if p.f8 {
-        f8walk.walk(&p, &ds);
-    }
-    let f8_range = Range2 { a: n0, b: ds.list.len };
-    if sh5 {
-        sh5_section(&marks, recs[..], Some(r9_range), Some(f8_range));
-    }
-    let n_diags = ds.list.len;
-    // The source texts (`Program.texts`, from the checker's `Source`,
-    // taken above: SH3e1's built review, NIT 2).
-    for f in csrc.files.iter() {
-        p.texts.push(hir.SrcText { base: f.base, text: f.text.clone() });
-    }
-    for x in texts_lib.iter() {
-        p.texts_lib.push(*x);
-    }
-    // (r9_walk's and f8walk's errors: hook B is reached, and the build
-    // refuses after it. Past B the ownership run still runs and the
-    // borrow check doesn't (`run_checked`'s `borrow` false), so they
-    // refuse with the ownership run's below.)
-    if ds.has_errors() && dump_at == "B" {
-        sink.say(ds.render_all(&csrc)[..]);
-        dump_raw(p, &csrc, "B", target, m, n_diags, test, c_lib, 0, out_path);
+    // (r9_walk's and f8walk's errors: hook B is reached, and the build refuses after it. Past B
+    // the ownership run still runs and the borrow check doesn't, so they refuse with the ownership
+    // run's below.)
+    if d.stage == STOP_B && d.diags.has_errors() {
+        sink.say(d.diags.render_all(&d.src)[..]);
+        dump_raw(take(&d.prog).unwrap(), &d.src, "B", target, m, n_diags, test, c_lib, 0, out_path);
         return 1;
     }
-    // `--lib`'s header (cheader.kl), from the checked program.
-    var header: String = [];
-    if c_lib {
-        header = cheader.header(&p, csrc.files[0].path[..]);
+    if d.bugs.len > 0 {
+        return bridge_bugs(d.bugs[..], sink);
     }
-    if bugs.len > 0 {
-        return bridge_bugs(bugs[..], sink);
-    }
-    if dump_at == "B" {
-        dump_raw(p, &csrc, "B", target, m, n_diags, test, c_lib, 0, out_path);
+    if d.stage == STOP_B {
+        dump_raw(take(&d.prog).unwrap(), &d.src, "B", target, m, n_diags, test, c_lib, 0, out_path);
         return 0;
     }
-    // ownstage.kl `run_checked`: hoist, exits and the call regions, the
-    // ownership run and the borrow check (SH5a2), the drops' plans,
-    // applied (SH3b). An error of r9_walk's or f8walk's skips the borrow
-    // check.
-    var nreg = 0;
-    graph.GQUIET = true;
-    var cd = ownstage.Checked.new();
-    p = ownstage.run_checked(p, &nreg, &cd, !ds.has_errors(), true);
-    phase("drops");
-    var checked = Diags.new();
-    for d in cd.own.iter() {
-        checked.push(d.clone());
-    }
-    for d in cd.borrow.iter() {
-        checked.push(d.clone());
-    }
-    for d in cd.gates.iter() {
-        checked.push(d.clone());
-    }
-    for d in cd.items.iter() {
-        checked.push(d.clone());
-    }
-    if cd.has_errors() || ds.has_errors() {
-        var all = Diags.new();
-        for d in ds.list.iter() {
-            all.push(d.clone());
+    // The diagnostics are one list, every phase's, rendered once in the order of their places:
+    // the checker's, the ownership run's and the borrow check's, `hidden_names`' texts, mono's
+    // and the after-mono rules'.
+    if d.stage == STOP_C {
+        if d.diags.has_errors() {
+            sink.say(d.diags.render_all(&d.src)[..]);
+            return 1;
         }
-        for d in checked.list.iter() {
-            all.push(d.clone());
-        }
-        ownstage.hidden_names(&all.list);
-        sink.say(all.render_all(&csrc)[..]);
-        return 1;
-    }
-    if dump_at == "C" {
-        dump_raw(p, &csrc, "C", target, m, n_diags, test, c_lib, nreg, out_path);
+        dump_raw(take(&d.prog).unwrap(), &d.src, "C", target, m, n_diags, test, c_lib, d.regions, out_path);
         return 0;
     }
-    // Mono (SH3c).
-    // (The instance check's seed: the whole program's xpart and flowing
-    // sets, SH5d, SH5h-2.)
-    var seed = instcheck.Seed.none();
-    seed.xp = take(&cd.xpart);
-    seed.given = true;
-    seed.flowing = take(&cd.flowing);
-    // (The handlers' rules run in mono: after `parts_too_large`, before
-    // `reached`; SH4b5, the SH5h-2 review's MAJOR 1.)
-    var r = mono.run_handled(p, test, seed, true, hinfo[..]);
-    phase("mono");
-    // The diagnostics are one list, every phase's, rendered once in the order
-    // of their places: the checker's, the ownership run's and the borrow
-    // check's (its escape and overwrite warnings: SH5a2, the sh4b4-fix's
-    // MINOR 5), `hidden_names`' texts, mono's and the after-mono rules'.
-    var all = Diags.new();
-    for d in ds.list.iter() {
-        all.push(d.clone());
-    }
-    for d in checked.list.iter() {
-        all.push(d.clone());
-    }
-    ownstage.hidden_names(&all.list);
-    for d in r.diags.list.iter() {
-        all.push(d.clone());
-    }
-    if r.diags.has_errors() || !r.reached {
-        sink.say(all.render_all(&csrc)[..]);
+    if !d.mono_ok {
+        sink.say(d.diags.render_all(&d.src)[..]);
         return 1;
     }
-    let warnings = all.render_all(&csrc);
+    let warnings = d.diags.render_all(&d.src);
+    var prog = take(&d.prog).unwrap();
     if dump_at == "D" {
-        dump_raw(r.prog, &csrc, "D", target, m, n_diags + r.diags.list.len, test, c_lib, nreg + r.regions, out_path);
+        dump_raw(prog, &d.src, "D", target, m, n_diags + d.mono_n, test, c_lib, d.regions, out_path);
         return 0;
     }
+    let csrc = take(&d.src);
+    let klrt = take(&d.rt);
+    let header = take(&d.header);
     // The lowering (SH3d).
-    let process_ = r.prog.process;
+    let process_ = prog.process;
     // The tests `klc test` runs: numbered among all, the built-in
     // libraries' left out.
     var tests: [dyn]testrun.TestInfo = [];
-    for k in 0..r.prog.tests.len {
-        let t = &r.prog.tests[k];
+    for k in 0..prog.tests.len {
+        let t = &prog.tests[k];
         if t.library {
             continue;
         }
@@ -1999,9 +2189,9 @@ fn compile_link(path: str, text: Option<String>, target: str, m: str, lib: Optio
     }
     // (`--self-check`, SH6i: selfcheck.kl's hook 4, the lowering's start.)
     if let Some(h) = hir.SC_AT {
-        h(&r.prog, 4, hir.NO_IDS[..]);
+        h(&prog, 4, hir.NO_IDS[..]);
     }
-    var ir = lower.lower_ir(r.prog, csrc, target, m, test, sf, cg);
+    var ir = lower.lower_ir(prog, csrc, target, m, test, sf, cg);
     phase("lower");
     // (The warnings are printed once the IR is made, `--emit-ll` too.)
     if emit_ll {
@@ -2194,79 +2384,21 @@ test fn trust_gone_names_the_command_and_the_flag() {
 }
 
 /// `klc doc`'s store-effect notes (SH6d; doc.kl `closure_notes`): the functions the borrow check
-/// finds to flow (`Checked.flowing`), for a program `ck` checked through `mixed` (the doc side
-/// runs the checker and `checked_parts`' passes to there itself). The retired Rust klc's `check`
-/// ran on to hook D and gave no program on any error, so neither does this (the review's MAJOR 2):
-/// the passes `front` runs after the checker, the bridge, R9's and F8's walks, `run_checked` (the
-/// ownership run and the borrow check), and mono with its rules, as `compile_link` runs them; None
-/// on an error.
+/// finds to flow (`Checked.flowing`), for a program `ck` checked through `checked_parts` (the doc
+/// side runs the checker and `checked_parts` itself, with verdicts `vd` and `vv`). The retired
+/// Rust klc's `check` ran on to hook D and gave no program on any error, so neither does this (the
+/// review's MAJOR 2): `drive` from the passes after `checked_parts` to hook D (`Plan.begun`); None
+/// on an error or a bug of the bridge's.
 pub fn flowing_of(ck: check.Ck, vd: hir.Verdicts, vv: Option<hir.ViewVerdicts>) -> Option<[dyn]i64> {
-    var c = ck;
-    contexts.linux_library_uses(&c);
-    var bodies: [dyn]i64 = [];
-    for d in c.funcs.iter() {
-        bodies.push(d.func.body);
-    }
-    expand.operation_edges(&c.g, &c.hir, bodies[..]);
-    expand.expansion(&c.g, &c.diags);
-    recviews.recursive_views(&c.g, &c.diags);
-    if c.diags.has_errors() {
+    var pl = Plan.new("", "", "");
+    pl.begun = Some(Begun { ck: ck, vd: vd, vv: vv });
+    pl.bugs_at_once = true;
+    pl.flowing = true;
+    let d = drive(pl);
+    if d.stage != STOP_D || !d.mono_ok {
         return None;
     }
-    contexts.contexts(&c);
-    if c.diags.has_errors() {
-        return None;
-    }
-    var hinfo: [dyn]contexts.HInfo = [];
-    for ho in c.handlers_out.iter() {
-        hinfo.push(contexts.HInfo { span: ho.span, what: ho.what.clone() });
-    }
-    var ds = take(&c.diags);
-    let csrc = take(&c.g.src);
-    let texts_lib = lib_texts(&csrc, &c.g);
-    let b = bridge(c);
-    if b.bugs.len > 0 {
-        return None;
-    }
-    var p = b.prog;
-    p.verdicts = vd;
-    p.view_verdicts = vv;
-    if p.admitted.closures.len() > 0 {
-        r9walk.r9_walk(&p, &ds);
-    }
-    if p.f8 {
-        f8walk.walk(&p, &ds);
-    }
-    if ds.has_errors() {
-        return None;
-    }
-    for f in csrc.files.iter() {
-        p.texts.push(hir.SrcText { base: f.base, text: f.text.clone() });
-    }
-    for x in texts_lib.iter() {
-        p.texts_lib.push(*x);
-    }
-    // (GQUIET as it was, for what runs after: the review's NIT 11.)
-    let quiet0 = graph.GQUIET;
-    graph.GQUIET = true;
-    var nreg = 0;
-    var cd = ownstage.Checked.new();
-    p = ownstage.run_checked(p, &nreg, &cd, true, true);
-    if !cd.ran || cd.has_errors() {
-        graph.GQUIET = quiet0;
-        return None;
-    }
-    let flowing = cd.flowing.clone();
-    var seed = instcheck.Seed.none();
-    seed.xp = take(&cd.xpart);
-    seed.given = true;
-    seed.flowing = take(&cd.flowing);
-    let r = mono.run_handled(p, false, seed, true, hinfo[..]);
-    graph.GQUIET = quiet0;
-    if r.diags.has_errors() || !r.reached {
-        return None;
-    }
-    Some(flowing)
+    Some(d.flowing)
 }
 
 // ---- the language server's analysis (SH6f1; on SH6e's recording front end since the merge) ----
@@ -2337,14 +2469,13 @@ pub let REACHED_LOST: i64 = 6;
 pub let REACHED_ALL: i64 = 7;
 
 /// The language server's analysis of `text` (the document at `path`), with every library region
-/// loaded: `check_file`'s sequence (`klc dump-ide --module`'s)
-/// without its outputs. One analysis's module state between `ide_begin(true)`
-/// and `ide_end` (plan §67.3 item 7): the index recorded (`record` on, sites
-/// off), `graph.REC` set before `run_checked`, the graphs' notes drained
-/// after it and after mono. A file without `fn main` is checked as a module
-/// (`module_ok`), with `context`, the other modules of the open program it
-/// belongs to (modules.kl `Env.context`). The modules are read from the open
-/// documents first (modules.kl `READ_HOOK`, which lsp_base.kl `analyze` sets).
+/// loaded: `check_file`'s run (`klc dump-ide --module`'s) without its outputs. One analysis's
+/// module state between `ide_begin(true)` and `ide_end` (plan §67.3 item 7): the index recorded
+/// (`record` on, sites off), `graph.REC` set before `run_checked`, the graphs' notes drained after
+/// it and after mono. A file without `fn main` is checked as a module (`module_ok`), with
+/// `context`, the other modules of the open program it belongs to (modules.kl `Env.context`). The
+/// modules are read from the open documents first (modules.kl `READ_HOOK`, which lsp_base.kl
+/// `analyze` sets).
 pub fn analyze_text(path: str, text: String, target: str, lib: Option<str>, context: [dyn]String) -> Analyzed {
     analyze_text_m(path, text, target, None, lib, context, true)
 }
@@ -2353,150 +2484,30 @@ pub fn analyze_text(path: str, text: String, target: str, lib: Option<str>, cont
 /// the target's), and `hover`: whether to record what only the editor shows after hook B (the
 /// graph's notes, held and dropped values); `klc lint` needs only the diagnostics there.
 /// Recording changes no verdict (ARCHITECTURE invariant 15), so the diagnostics are the same.
+/// `drive` to hook D, `LINT_HOOK` at hook B, the bridge's bugs a failed analysis (lsp_base.kl
+/// `FAILED`, no index), as if the checker had crashed; the server goes on.
 pub fn analyze_text_m(path: str, text: String, target: str, mmio: Option<str>, lib: Option<str>, context: [dyn]String, hover: bool) -> Analyzed {
     let m = match mmio {
         Some(x) => x,
         None => if target == "x86_64-linux" { "mock" } else if target == "klausscpu-linux" { "linux" } else { "direct" },
     };
-    var marks: [10]i64 = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
-    var ckd = CheckedParts { vd: hir.Verdicts.new(), vv: None, recs_a: [] };
-    var rt: String = [];
-    var fin: [dyn]types.Tys = [];
-    let run = ide_begin(true);
-    phase("lsp.begin");
-    var ck = front_rec(path, Some(text), target, m, lib, false, false, false, true, false, true, context, &marks, &ckd, &rt);
-    var rec = ide.Index.new(false, false);
-    var ds = take(&ck.diags);
-    let csrc = take(&ck.g.src);
-    let mods = ck.g.mods.list.clone();
-    let front_refused = ds.has_errors();
-    phase("lsp.front");
-    if front_refused {
-        rec = take(&ck.g.rec);
+    var pl = Plan.new(path, target, m);
+    pl.text = Some(text);
+    pl.lib = format(lib.unwrap_or(""));
+    pl.record = true;
+    pl.module_ok = true;
+    pl.context = context;
+    pl.ide = true;
+    pl.all_libs = true;
+    pl.hover = hover;
+    pl.lint = true;
+    pl.bugs_at_once = true;
+    pl.tys = TYS_TAKE;
+    pl.mods = true;
+    pl.phases = PHASES_LSP;
+    let d = drive(pl);
+    if d.bugs.len > 0 {
+        return Analyzed { src: d.src, diags: d.diags, mods: d.mods, index: ide.Index.new(false, false), tys: [], failed: true, reached: REACHED_FRONT, ends: [] };
     }
-    var hinfo: [dyn]contexts.HInfo = [];
-    for ho in ck.handlers_out.iter() {
-        hinfo.push(contexts.HInfo { span: ho.span, what: ho.what.clone() });
-    }
-    let texts_lib = lib_texts(&csrc, &ck.g);
-    var cd = ownstage.Checked.new();
-    var reached = REACHED_FRONT;
-    var ends: [dyn]i64 = [];
-    ends.push(ds.list.len);
-    if !front_refused {
-        var b = bridge(ck);
-        rec = take(&b.rec);
-        // (A state only a klk bug makes: the analysis is a failed one, as
-        // if the checker had crashed: it ends here, and lsp_base.kl
-        // `analyze` gives `FAILED` with no index; the server goes on.)
-        if b.bugs.len > 0 {
-            drop(b);
-            ide_end(run);
-            phase("lsp.end");
-            return Analyzed { src: csrc, diags: ds, mods: mods, index: ide.Index.new(false, false), tys: [], failed: true, reached: REACHED_FRONT, ends: [] };
-        }
-        phase("lsp.bridge");
-        var p = b.prog;
-        p.verdicts = ckd.vd;
-        p.view_verdicts = ckd.vv;
-        for f in csrc.files.iter() {
-            p.texts.push(hir.SrcText { base: f.base, text: f.text.clone() });
-        }
-        for x in texts_lib.iter() {
-            p.texts_lib.push(*x);
-        }
-        if p.admitted.closures.len() > 0 {
-            r9walk.r9_walk(&p, &ds);
-        }
-        if p.f8 {
-            f8walk.walk(&p, &ds);
-            if rec.on {
-                f8_notes(&p, &rec);
-            }
-        }
-        // (Hook B: `klc lint`'s rules read the program before the ownership stages change it.)
-        if let Some(h) = LINT_HOOK {
-            let iu = merge.take_imports();
-            h(&p, &rec, &iu, &csrc);
-        }
-        phase("lsp.walks");
-        graph.GQUIET = true;
-        var nreg = 0;
-        graph.REC = rec.on && hover;
-        var q = ownstage.run_checked(p, &nreg, &cd, !ds.has_errors(), true);
-        reached = if cd.ran { REACHED_BORROW } else { REACHED_OWN };
-        phase("lsp.own");
-        graph_notes(&rec);
-        phase("lsp.graph_notes");
-        for d in cd.own.iter() {
-            ds.push(d.clone());
-        }
-        ends.push(ds.list.len);
-        for d in cd.borrow.iter() {
-            ds.push(d.clone());
-        }
-        for d in cd.gates.iter() {
-            ds.push(d.clone());
-        }
-        for d in cd.items.iter() {
-            ds.push(d.clone());
-        }
-        if cd.ran {
-            ends.push(ds.list.len);
-        }
-        ownstage.hidden_names(&ds.list);
-        phase("lsp.diags");
-        if rec.on && hover && cd.ran {
-            var hl: [dyn]ownstage.HeldText = [];
-            ownstage.held_texts(&q, &cd, &hl);
-            for h in hl.iter() {
-                ide.held(&rec, h.span, h.text.clone(), "ide.held_results/pipeline:analyze_text_m#1");
-            }
-        }
-        phase("lsp.held_texts");
-        if rec.on && hover && cd.ran && !ds.has_errors() {
-            var hv: [dyn]drops.HoverText = [];
-            drops.hover_texts_all(&q, &hv);
-            for h in hv.iter() {
-                ide.dropped(&rec, h.span, h.text.clone(), "ide.dropped/pipeline:analyze_text_m#1");
-            }
-        }
-        phase("lsp.hover_texts");
-        if !ds.has_errors() {
-            var seed = instcheck.Seed.none();
-            seed.xp = take(&cd.xpart);
-            seed.given = true;
-            seed.flowing = cd.flowing.clone();
-            var r = mono.run_handled(q, false, seed, true, hinfo[..]);
-            phase("lsp.mono");
-            graph_notes(&rec);
-            phase("lsp.mono_notes");
-            let base = ds.list.len;
-            for d in r.diags.list.iter() {
-                ds.push(d.clone());
-            }
-            // (Each of mono's steps a phase: `REACHED_ALL` only when the last ran, the 9 (b)
-            // review's MINOR 1.)
-            for n in r.steps.iter() {
-                ends.push(base + *n);
-            }
-            reached = REACHED_BORROW + r.steps.len;
-            if r.reached != (reached == REACHED_ALL) {
-                panic("pipeline: mono's steps disagree with MonoOut.reached");
-            }
-            fin.push(take(&r.prog.tys));
-        } else {
-            fin.push(take(&q.tys));
-            drop(q);
-        }
-    } else {
-        fin.push(take(&ck.g.tys));
-        drop(ck);
-    }
-    ide_end(run);
-    phase("lsp.end");
-    if ends.len != reached + 1 {
-        panic("pipeline: an analysis' phase ends disagree with its last phase");
-    }
-    Analyzed { src: csrc, diags: ds, mods: mods, index: rec, tys: fin, failed: false, reached: reached, ends: ends }
+    Analyzed { src: d.src, diags: d.diags, mods: d.mods, index: d.index, tys: d.tys, failed: false, reached: d.reached, ends: d.ends }
 }

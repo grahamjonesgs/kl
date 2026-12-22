@@ -17,15 +17,15 @@
 //! returns a `Set` of `Page`s, each a module with its `Item`s (`Kind`), `Member`s, `Doc`s,
 //! signatures as `Piece`s (text with a class and an optional `Link`), and, for devices, `Device`,
 //! `Reg`, `RegField` and `Irq`. `libdir` is the library directory. docmain.kl (the command line),
-//! dochtml.kl (rendering) and doctest.kl (the examples) read the `Set`; pipeline.kl's `text_arg`
-//! and `flowing_of` are used for file names and for the closure notes.
+//! dochtml.kl (rendering) and doctest.kl (the examples) read the `Set`; pipeline.kl's `text_arg`,
+//! `checked_parts` and `flowing_of` are used for file names and for the closure notes.
 //!
 //! The program is parsed and its modules found as the compiler's front end does (modules.kl,
 //! merge.kl); signatures are shown as written. Only three things ask the checker: an item's
 //! "Automatic" traits (types.kl `satisfies`), a trait's `dyn` note (dynobj.kl), and a function's
 //! closure notes (the call-only, result-only and view parameters, the store effect), from a
-//! program checked whole (`closure_notes`: collect.kl, names.kl, check.kl, callonly.kl,
-//! viewparams.kl).
+//! program checked whole (`closure_notes`: collect.kl, names.kl, check.kl, then pipeline.kl's
+//! `checked_parts` and `flowing_of`, as a build runs them).
 //!
 //! The model in Kl (the pages are the retired Rust klc's, byte for byte): a `Piece`'s class is a
 //! static str; a link's page is an index into `Set.pages`, -1 for the built-ins page; the lookup
@@ -55,9 +55,7 @@ use check;
 use types.{Tys};
 use types;
 use dynobj;
-use callonly;
 use pipeline;
-use viewparams;
 use paths;
 use modules;
 use merge;
@@ -2203,22 +2201,15 @@ impl Knowledge {
         if ck.diags.has_errors() {
             return;
         }
-        let vd = callonly.analyse(&ck.g, &ck.hir, ck.funcs[..]);
-        callonly.impls_keep(&ck.g, &vd, &ck.diags);
-        var co = viewparams.check_views(&ck.g, &ck.hir, ck.funcs[..], &vd, &ck.diags);
-        callonly.check_obligations(&ck.g, &ck.hir, ck.funcs[..], &vd, co.rescued[..], co.j_why[..], &ck.diags);
-        let vv = take(&co.vv);
-        if !ck.diags.has_errors() {
-            var told: [dyn]i64 = [];
-            for d in ck.funcs.iter() {
-                if d.func.tparams.len == 0 {
-                    viewparams.mixed_in(&ck.g.tys, &ck.hir, &d.func, &vd, None, &told, &ck.diags);
-                }
-            }
-        }
+        // (The checker's parts between hooks A and B that refuse, as every build runs them:
+        // call-only, view parameters, obligations, the mixed rule.)
+        var marks: [10]i64 = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+        let parts = pipeline.checked_parts(&ck, &marks);
         if ck.diags.has_errors() {
             return;
         }
+        let vd = parts.vd;
+        let vv = parts.vv;
         let g = &ck.g;
         // The functions by key, then a trait's methods (the tools review's NIT 3: the declaration
         // decides for every `impl`), keyed `trait:Trait.method`.
