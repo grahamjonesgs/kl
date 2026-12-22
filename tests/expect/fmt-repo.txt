@@ -1481,6 +1481,9 @@ same
 == fmt klk/lintnames.kl
 same
 
+== fmt klk/listtext.kl
+same
+
 == fmt klk/loans.kl
 same
 
@@ -1578,6 +1581,9 @@ same
 same
 
 == fmt klk/pipeline.kl
+same
+
+== fmt klk/plainargs.kl
 same
 
 == fmt klk/recviews.kl
