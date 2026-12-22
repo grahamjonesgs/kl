@@ -5688,3 +5688,20 @@ Left from the KF21 review (its fix-ups, §131.6, did the rest):
   can't survive a SIGKILL; not planned.
 - **The last-moment window**: an edit saved between `write_back`'s final read and its rename is
   lost (`lint --fix`; `klc fmt` doesn't compare at all). Closing it needs locking (not planned).
+
+## L2 review fix-ups (2026-12-22, SELF_HOSTING_PLAN §129.9)
+
+- **The checker's fixes that reveal the next error.** sh6.py applyfix's `error` check (any new
+  error) is applied only to fixes of warnings and lints; for every fix it found 36 fixes of the
+  checker's errors that lead to another error (~/.cache/kl-lint2-tmp/work/af-anyerror-flood.log),
+  which guide 22 allows ("each fix only gets past its own problem"). A few may be worth a better
+  fix: `write \`move\`` then a move out of `self` (tests/fail/vareview_core_op35.kl, op35b, gx2,
+  gx3), "add the bound `B: Copy`" where the call gives a `String` (sh5m_move_loop_drop_closures_
+  infer.kl), "remove the bounds" where a method needs them (traits_review_a_drop_bounds.kl,
+  vareview_esc_d02.kl), and lib/iter.kl's "add the bound" on `Cloned`/`Copied`.
+- **N6, the fallback's levels**: a module's own analysis (the fallback) levels klc's own warnings
+  by the module's nearest `.kllint` and attributes, where the program (which has an error) would
+  show them unleveled (decision 2). Arguably better; left.
+- **N9's second half**: every module's own analysis runs the lint rules, whose results only the
+  fallback's leveling of klc's warnings uses (decision 5 drops them). A cost, not a fault.
+- pipeline.kl's `LINT_HOOK` doc still names only `klc lint` as its installer (§129.8).

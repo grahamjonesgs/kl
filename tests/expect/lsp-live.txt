@@ -1660,10 +1660,10 @@ tree 4 be3fbe7d6bd34815
 == live gen tests/klctest/baremetal.kl
 status 0
 ran-to-end 1
-msgs 330 0ed8415f9b0fd00c
-blk 0 f864a7efdcdb eaaa89ed11ce de4d5becc3a8 cccf29ef3d07 4fe0b4d5f508 fc8ccae94533 0bc6d7ee6721 0d2894836cc0
+msgs 330 1b8b7649782c352b
+blk 0 aca8eb5cbdee eaaa89ed11ce de4d5becc3a8 cccf29ef3d07 4fe0b4d5f508 fc8ccae94533 0bc6d7ee6721 0d2894836cc0
 blk 8 7693577914db 8464bc1316d4 6c6bc2ee8145 099ba904417c 8b188c5c3744 c5661c96a44c 41b785a19801 9e3441cd1688
-blk 16 86db8568aa8d d4d513835841 d64b6ceb9bf8 ca4afdc6883e 93ecb05264d0
+blk 16 86db8568aa8d ee2e238e7cfd d64b6ceb9bf8 14147c2ae77b 1e7e64a20480
 tree 0 e3b0c44298fc1c14
 
 == live gen tests/klctest/none.kl
@@ -3094,6 +3094,13 @@ msgs 18 b9ef879539c1f4e5
 blk 0 eb9e3cda71df 3ce194cb0db4
 tree 0 e3b0c44298fc1c14
 
+== live sessions lint_allow_crlf.log
+status 1
+ran-to-end 1
+msgs 7 241edeba61db10d3
+blk 0 241edeba61db
+tree 0 e3b0c44298fc1c14
+
 == live sessions lint_attribute_completion.log
 status 1
 ran-to-end 1
@@ -3111,8 +3118,8 @@ tree 0 e3b0c44298fc1c14
 == live sessions lint_bad_config.log
 status 1
 ran-to-end 1
-msgs 5 7f721fd8937e7d71
-blk 0 7f721fd8937e
+msgs 7 c46ccb36ff481b8e
+blk 0 c46ccb36ff48
 tree 0 e3b0c44298fc1c14
 
 == live sessions lint_error_hides_lints.log
@@ -3125,8 +3132,8 @@ tree 0 e3b0c44298fc1c14
 == live sessions lint_probe_fixes.log
 status 1
 ran-to-end 1
-msgs 21 450c2b2b38885252
-blk 0 79170c6c3dfa bb193419085b
+msgs 21 7ce5f6b9dd925035
+blk 0 79170c6c3dfa 1346ee814cdf
 tree 0 e3b0c44298fc1c14
 
 == live sessions lint_publish_and_fixes.log
@@ -3139,8 +3146,15 @@ tree 0 e3b0c44298fc1c14
 == live sessions lint_setting.log
 status 1
 ran-to-end 1
-msgs 12 4df944ca1aafcd20
-blk 0 4df944ca1aaf
+msgs 16 aca5acf635c1f94b
+blk 0 aca5acf635c1
+tree 0 e3b0c44298fc1c14
+
+== live sessions lint_var_self_group.log
+status 1
+ran-to-end 1
+msgs 21 26a46b8a8bff8c46
+blk 0 466e44b3a8ce e1cb5f13a9e7
 tree 0 e3b0c44298fc1c14
 
 == live sessions lt2_builtins_completion_hover.log

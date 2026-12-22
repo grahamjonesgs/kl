@@ -21830,13 +21830,30 @@ server never runs with `FIX_ON` set (only lint.kl `run` sets it; `editor_begin` 
   applies `d.fixes[0]`, each method's own edit, all of a round together (a bundle there would
   overlap its callees' fixes, and `lint_fix.choose` would refuse them). lint.kl `editor_end`
   puts `editor` in place of `fixes[0]`.
-- **The applyfix gap.** sh6.py applyfix now counts any error the server shows after the fix
-  that it didn't show before (more of its `(severity, first line)` than before): `scope` as
-  before for "isn't declared"/"unknown name", **`error`** for any other (applyfix-known.txt
-  takes `error` entries). On L2's build (fecc4774, the review's) over the review's files it
-  finds MAJOR-1 at every site: 11 `error`s ("the method `C.get` takes `var self`, a writable
-  view, but `self` is a read-only pointer": needless_var_self.kl's `get_twice`, `even`, `odd`,
-  `peek_more`... (FLOOD-RESULT)
+- **The applyfix gap.** sh6.py applyfix now judges a new error of any kind, not only "isn't
+  declared"/"unknown name" (`scope`, as before): **`error`**, any other error the server shows
+  after the fix that it didn't before (more of its `(severity, first line)`), for a fix of a
+  warning or a lint (the action's diagnostic a warning, or carrying a `code`: a lint at deny),
+  "allow on item" with them; applyfix-known.txt takes `error` entries. Counted for every fix
+  first, it **flooded**: 36 new `error`s over the corpus (log
+  ~/.cache/kl-lint2-tmp/work/af-anyerror-flood.log), every one a fix of the checker's *error*
+  that reveals the next error, which guide 22 says a fix may ("each fix only gets past its own
+  problem"): tests/lsp/sites' programs, made with several errors (`change \`Iten\` to
+  \`Item\`` then "mismatched types", `aera` → `area` then "two functions named `area`": 5),
+  gtraits_decl.kl's two placeholders (`= ...`, `TYPE`, on purpose), lib/iter.kl opened as a file
+  ("add the bound" on `Cloned`/`Copied`, then "cannot dereference `I.Item`": 4), and 24 tests/fail
+  programs and one tests/fmt program whose fix leads to the next refusal (`write \`move\`` then a
+  move out of `self`, "add the bound `B: Copy`" then "`String` isn't `Copy`", "remove the bounds"
+  then "needs `T: Shape`", a lifetime written then a borrow error, ...). None is a fix of a
+  warning or a lint, so the check is scoped to those, where the promise is a program that
+  compiles (decision 6) and the error cases are no failure; recording 36 entries for behaviour
+  guide 22 states would only hide them. (Whether some of the 36, the `move` and bound
+  suggestions, could do better is an OPEN_ITEMS note.) On L2's build (fecc4774, the review's)
+  the new check finds MAJOR-1 at every site: 11 `error`s over the review's files and the new
+  fixture ("the method `C.get` takes `var self`, a writable view, but `self` is a read-only
+  pointer": needless_var_self.kl's `get_twice`, `even`, `odd`; needless_var_self_left.kl's
+  `twice2`; needless_var_self_cli.kl's `twice`; t/chain's `a`; varself/prog.kl's `a`, `b`,
+  `even`, `odd`, `all`; log af-old-major1b.log); on this build, 0.
 - **MINOR-1, CR LF.** `allow_on_item` ends the inserted line as the item's own line ends
   (`\r\n` in a CR LF file). Session `lint_allow_crlf` (a CR LF document: the three allow
   offers end `\r\n`); the review's `fixcheck.py --crlf t/allow/main.kl`: no bare LF.
@@ -21875,9 +21892,33 @@ Tests: session `lint_var_self_group` (tests/lsp/lint/varself/prog.kl: `a` → `b
 tests/lint/needless_var_self_left.kl and needless_var_self_cli.kl), `lint_allow_crlf`;
 `lint_probe_fixes`, `lint_bad_config` and `lint_setting` changed (above).
 
-(RECORDS)
+**Records** (each read; stored by key, ~/.cache/kl-lint2-tmp/work/f-keys.txt, never
+`--update-all`). `lspgold.py --against` the merge's build (97d6dc68, built apart): 5,614 jobs, 15
+differ, 0 stale, 0 unstable. Ours (K0 and K differ): sessions `lint_probe_fixes` (the bundles:
+`get_twice` "here and in `C.get`", `even`/`odd`, `peek_more` "here and in `C.peek`"),
+`lint_bad_config` (the code actions: none), `lint_setting` (the flat settings: republished with
+lints, then without), new `lint_var_self_group` and `lint_allow_crlf`, each in `sessions` and
+`live` (10); gen tests/run/lifetimes_xpart_g02_a7_nested.kl (`m` calls `touch`: "take `self`
+here and in `S.touch`"). The merge's (K0 and K the same; KF21's m4, a variable only stored into
+now reported with its help and `first stored into here`): gen tests/klctest/baremetal.kl,
+failing.kl, tests/run/uart_poll.kl, live gen baremetal.kl (4). expect: lint and lintfix of
+let_and_return_brackets.kl and needless_return_brackets.kl (the merge's folded cases, then the
+review's MINOR-2 cases; 4, twice); frozen fmtmut of the same two files (their mutants' text:
+2, after main 0cae555c's merge, whose 8 fmtmut records were stored for KF21's copies).
 
-(CHECKS)
+**Checks** (bootstrapped at 97d6dc68 + these sources; the commits after change no klk source).
+`bootstrap/build.sh`: **the fixed point holds** (IR_b == IR_c, 84,305,811 and 84,306,520 bytes;
+klc-tools 868 MB). `klc lint -D warnings klk/main.kl klk/tools.kl`: silent; `klc fmt --check klk/*.kl
+tests/lint tests/lsp/lint examples`: clean. `sh6.py sites`: unchanged. In the corpus lock under
+kl-heavy.sh (logs ~/.cache/kl-lint2-tmp/work/f-gates, f-gates2): `gates.sh --only build-info,lint,
+lintrun,lintrepo,unittests,applyfix,lspnocache,props`: lint 1,694 jobs 0 differ, lintrepo clean
+(298 programs), lintrun 1,412 0 differ, unittests 34 passed, lspnocache 1,124 0 differ, props
+17,435 0 differ; applyfix with the check counted for every fix: the 36 above, then scoped (the
+rule above): **3,785 jobs, 0 differ** (known: scope 2, still 3, syntax 1, as before), PASS.
+`lspgold.py --twice` (all families): 5,614 jobs, 0 differ, **1 unstable**: `stress close after
+67108864 bytes` (read 5,857,696 then 12,947,390 bytes), the known flaky record (OPEN_ITEMS: C2,
+C3, R4b). The extension's JS: `--check` clean (VS Code's Electron as node). Not run: the full
+gates (the supervisor's).
 
 ## 131. KF21: lint --fix safety and lint edges (2026-12-22)
 

@@ -12529,9 +12529,9 @@ tree 4 39e927f98ad13e16
 
 == gen tests/klctest/baremetal.kl
 status 0
-msgs 161 cbe7fe97def65950
-blk 0 2ffebb9f1507 e621d9bcfda9 8b2802435f46 79d19001a25b 7f1f455b6af5 3f9b6d2d6502 d2eaf9c7e823 0b6ba02e8dee
-blk 8 02776a8ccc43 659c3f22cc65 a03045a98748
+msgs 161 9a8a6451996ef82a
+blk 0 b00a48f1d4ed e621d9bcfda9 8b2802435f46 79d19001a25b 7f1f455b6af5 3f9b6d2d6502 d2eaf9c7e823 0b6ba02e8dee
+blk 8 c25d6e2069bc a2408eb57089 a03045a98748
 tree 0 e3b0c44298fc1c14
 
 == gen tests/klctest/broken.kl
@@ -12556,9 +12556,9 @@ tree 4 7e00dc505b247019
 
 == gen tests/klctest/failing.kl
 status 0
-msgs 142 ccff7af1ab39f8a3
-blk 0 709bd2a7e18a a940e2ac3988 46426077eb6e 13b0dd50a4df 850871032036 05e6e738a66c 8d5b17ebea48 06f3e1eeb43b
-blk 8 fafe3aa050e2
+msgs 142 24d62af3a389e47e
+blk 0 ec9d1b6aac2b a940e2ac3988 46426077eb6e 13b0dd50a4df 850871032036 05e6e738a66c 8d5b17ebea48 cb9df68052fe
+blk 8 c601e579366a
 tree 0 e3b0c44298fc1c14
 
 == gen tests/klctest/modules/main.kl
@@ -15438,8 +15438,8 @@ tree 0 e3b0c44298fc1c14
 
 == gen tests/run/lifetimes_xpart_g02_a7_nested.kl
 status 1
-msgs 124 a1c0732e3e6afc73
-blk 0 ce2add380f9b 22303fbb9716 2dd7cdf6e456 0c221a58887c e0da1cee7507 b368ab259221 6d0882489e97 ceb0705bc70f
+msgs 124 1acb3b38397bdc32
+blk 0 1c061d75a28d 22303fbb9716 2dd7cdf6e456 0c221a58887c e0da1cee7507 45c2fc35fbcc 6d0882489e97 ceb0705bc70f
 tree 0 e3b0c44298fc1c14
 
 == gen tests/run/lifetimes_xpart_g03_a8_fnvalue.kl
@@ -19014,9 +19014,9 @@ tree 0 e3b0c44298fc1c14
 
 == gen tests/run/uart_poll.kl
 status 0
-msgs 188 052a6cc5484eeb92
-blk 0 45aef3c45469 13fe6b53c790 f7e4e02a324a fc944c114880 0cd6f81f8dd2 22272e3552f7 b6a9e8aadf6f 8d75723bcb07
-blk 8 0c398de47735 41d8c08d0c43 98568c574325 81da34344709
+msgs 188 64a5394ec8a7bb29
+blk 0 5a6c4d9eefab 13fe6b53c790 f7e4e02a324a fc944c114880 0cd6f81f8dd2 22272e3552f7 b6a9e8aadf6f 8d75723bcb07
+blk 8 c1793626fa5c 41d8c08d0c43 7040c56df025 fe1c1cfee221
 tree 4 4112c4c14406d991
 
 == gen tests/run/uart_shell.kl
