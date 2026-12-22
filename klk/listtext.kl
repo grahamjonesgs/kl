@@ -11,6 +11,7 @@
 
 use diag.{Span};
 
+/// A copy of a list of `i64`s.
 pub fn copy_i64s(xs: []const i64) -> [dyn]i64 {
     var out: [dyn]i64 = [];
     for x in xs {
@@ -19,6 +20,7 @@ pub fn copy_i64s(xs: []const i64) -> [dyn]i64 {
     out
 }
 
+/// Whether `x` is in `xs`.
 pub fn i64_in(xs: []const i64, x: i64) -> bool {
     for y in xs {
         if y == x {
@@ -28,6 +30,7 @@ pub fn i64_in(xs: []const i64, x: i64) -> bool {
     false
 }
 
+/// The index of the last `.` in `s`, if any.
 pub fn rfind_dot(s: str) -> Option<i64> {
     var i = s.len;
     while i > 0 {
@@ -39,6 +42,7 @@ pub fn rfind_dot(s: str) -> Option<i64> {
     None
 }
 
+/// `s` without leading ASCII white space (space, tab, `\n`, `\r`); trimtext.kl and unicode.kl's `trim_start` use Unicode White_Space.
 pub fn trim_start(s: str) -> str {
     var i = 0;
     while i < s.len && (s[i] == ' ' || s[i] == '\t' || s[i] == '\n' || s[i] == '\r') {
@@ -47,10 +51,12 @@ pub fn trim_start(s: str) -> str {
     s[i..]
 }
 
+/// Whether `s` begins with `t`.
 pub fn starts_with(s: str, t: str) -> bool {
     s.len >= t.len && s[..t.len] == t
 }
 
+/// The strings of `xs` joined with `sep` between them.
 pub fn join_strs(xs: []const str, sep: str) -> String {
     var out: String = [];
     for i in 0..xs.len {
@@ -71,6 +77,7 @@ pub fn copy_spans(xs: []const Span) -> [dyn]Span {
     out
 }
 
+/// Whether two lists of `i64`s have the same elements in order.
 pub fn same_i64s(a: []const i64, b: []const i64) -> bool {
     if a.len != b.len {
         return false;
@@ -83,6 +90,7 @@ pub fn same_i64s(a: []const i64, b: []const i64) -> bool {
     true
 }
 
+/// Whether `x` is in `xs`.
 pub fn str_in(xs: []const str, x: str) -> bool {
     for y in xs {
         if y == x {
@@ -92,14 +100,17 @@ pub fn str_in(xs: []const str, x: str) -> bool {
     false
 }
 
+/// "was" for 1, else "were".
 pub fn was_were(n: i64) -> str {
     if n == 1 { "was" } else { "were" }
 }
 
+/// Whether `s` ends with `t`.
 pub fn ends_with(s: str, t: str) -> bool {
     s.len >= t.len && s[s.len - t.len..] == t
 }
 
+/// Whether `t` occurs in `s`.
 pub fn contains(s: str, t: str) -> bool {
     if t.len > s.len {
         return false;

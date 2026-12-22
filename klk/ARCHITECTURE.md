@@ -170,7 +170,7 @@ parts, split by domain (P8c, SELF_HOSTING_PLAN §121; check.kl's header lists th
 
 | file | lines | holds |
 |---|---|---|
-| check.kl | 3,288 | the `use`s and `part` lines; the state types (`Ck`, `Fs`, `Frame`, `Done`, ...), the entry, the functions, locals, the item-level passes, the handlers', associated constants' and closures' bodies; the top-level variables, array lengths, `give_lens`, constant folding's environment, a type's inherent constants |
+| check.kl | 3,291 | the `use`s and `part` lines; the state types (`Ck`, `Fs`, `Frame`, `Done`, ...), the entry, the functions, locals, the item-level passes, the handlers', associated constants' and closures' bodies; the top-level variables, array lengths, `give_lens`, constant folding's environment, a type's inherent constants |
 | check_exprs.kl | 3,918 | types expected and found, conversions, literals, blocks and statements, control flow, `if`, indexing and slicing, arrays, struct literals, tuples and labelled blocks, range values, `Option` and `Result`, variants as values |
 | check_ops.kl | 2,207 | operators on built-in types and, through the `ops` traits, the program's (indexing and `op=` too); `as`, an integer to a C-like enum, the number types' items, f64's tables, `box e`, `size_of` |
 | check_places.kl | 1,957 | places: what can be written, read-only views, assignment, `&`, `*`, `alloc`, fields, places a view can't take |
@@ -178,7 +178,7 @@ parts, split by domain (P8c, SELF_HOSTING_PLAN §121; check.kl's header lists th
 | check_methods.kl | 2,732 | `x.m(...)` and `T.f(...)`, receivers, the vector's and built-in receivers' methods, trait method calls, `Trait.m(...)`, type arguments written, no method `m` |
 | check_closures.kl | 1,678 | the closure expression, its captures, struct and body function; calls of closures and `Fn`-bounded values |
 | check_iter.kl | 2,965 | `for`, `into_iter` and the adapters, `Option`'s and `Result`'s combinators, `collect`, a range's fields and methods |
-| check_patterns.kl | 2,278 | patterns, `match` and its coverage, `if let`, `while let`, let-else |
+| check_patterns.kl | 2,279 | patterns, `match` and its coverage, `if let`, `while let`, let-else |
 | check_traits.kl | 2,463 | bounds and their messages and fixes, a function's own `where`, `Into` by `From`, trait functions as values, qualified paths, `ambiguous` |
 | check_infer.kl | 2,454 | generic calls, type arguments, admissions (LT2w, R3′, R9), instances, generic traits' candidates, the expansive-cycle edges |
 | check_machine.kl | 1,348 | device registers, consuming reads, `wait until`, `critical`, atomics, `interrupt` and `every` handlers |
@@ -199,7 +199,7 @@ SELF_HOSTING_PLAN §137), which check.kl imports by name (`use plainargs.{...}`,
 listtext.{...}`), so its parts call them as before: plainargs.kl (LT2's audited sets of library
 templates that may take a plain view, `lt2_params`, `lt2_r9`, `pa_w_ok`'s W rows, and the tests on
 such an argument's type, `pa_drop_code`, `pa_w_ok`, `pa_hidden_owner`; mono.kl, instcheck.kl and
-selfcheck.kl use it, not `check`) and listtext.kl (small helpers on lists and ASCII text the parts
+selfcheck.kl use it, not `check` directly; they still reach `check` through contexts, viewparams, graph, ownstage, pipeline and loans) and listtext.kl (small helpers on lists and ASCII text the parts
 share: `i64_in`, `copy_i64s`, `starts_with`, `contains`, `trim_both`, `was_were`, ...).
 
 After every body is checked (hook A) and the AST is dropped, `front_rec` runs the checks that need

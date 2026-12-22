@@ -96,7 +96,10 @@ use ide.{Def};
 use instreg;
 use lexer;
 use symtab;
-use listtext.{copy_i64s, i64_in, rfind_dot, trim_start, starts_with, join_strs, copy_spans, same_i64s, str_in, was_were, ends_with, contains, trim_both};
+use listtext.{
+    copy_i64s, i64_in, rfind_dot, trim_start, starts_with, join_strs, copy_spans, same_i64s, str_in,
+    was_were, ends_with, contains, trim_both,
+};
 use plainargs.{lt2_r9, lt2_params, param_listed, pa_drop_code, pa_w_ok, pa_lib_template, pa_holds_trait_object, pa_hidden_owner};
 
 part check_exprs;

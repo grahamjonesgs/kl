@@ -21987,16 +21987,18 @@ The leaves, by what they are:
 | `vararg`'s 128-bit constant arithmetic (`vararg_const`, `i128_*`, `mul64`, `shl128`, `sar128`) | 172 | stay, for now: the `i128_*` functions are ovf.kl's domain (the compiler's `i128` values as `Wide`s), but ovf.kl is an existing module, not a new one below `check`, and only check_calls uses them; a candidate for a later step that moves them there |
 | the conversions over `Tys` (`coerces`, `lendable`, `const_for_mut`, `writable_view`, `outer_view`, `const_view`, `mutable_view`) | 109 | stay: the language's implicit conversions, the checker's own rules, used only by its parts |
 | `owner_of`, `shown_j`, `postfix_operand` | about 60 | stay: used by lsp_complete.kl, lsp_rename.kl, loans.kl and ownstage.kl (files other branches edit) |
-| **LT2's audited sets and the tests on a plain view argument's type** (check_infer.kl's two sections: `lt2_set`, `lt2_r9`, `lt2_params`, `param_listed`, `lt2_w_set`, `lt2_w_params`, `pa_drop_code`, `pa_w_ok`, `pa_hidden_owner` and their helpers) | 549 | **move**: one domain, already two contiguous sections; mono.kl, instcheck.kl and selfcheck.kl `use check` for these alone |
+| **LT2's audited sets and the tests on a plain view argument's type** (check_infer.kl's two sections: `lt2_set`, `lt2_r9`, `lt2_params`, `param_listed`, `lt2_w_set`, `lt2_w_params`, `pa_drop_code`, `pa_w_ok`, `pa_hidden_owner` and their helpers) | 548 | **move**: one domain, already two contiguous sections; mono.kl, instcheck.kl and selfcheck.kl `use check` for these alone |
 | **small generic helpers on lists and ASCII text the parts share** (`i64_in`, `copy_i64s`, `copy_spans`, `same_i64s`, `str_in`, `starts_with`, `ends_with`, `contains`, `trim_start`, `trim_both`, `rfind_dot`, `join_strs`, `was_were`) | 99 (13 functions) | **move**: two of them are LT2's helpers' dependencies, and the rest are the "generic helpers used across parts" P8c left "where they sat" (§121.1) |
 
 So the true leaves are about 2,200 lines, not the design's 3,000 to 5,000, and most of them belong
 where they are. **Worth doing, in a reduced form:** not for check.kl's size (P8c did that), but
-for one dependency the parts can't remove: **the back end loads the checker for LT2's rows.**
-mono.kl, instcheck.kl and selfcheck.kl named `check` only for `lt2_params`, `param_listed`,
-`lt2_r9`, `pa_w_ok`, `pa_drop_code` and `pa_hidden_owner`; after the move none of them `use`s
-`check`, and LT2's rows and tests, which the checker, mono and instcheck must agree on, are one
-module that all three read.
+for the module structure: LT2's rows and tests, which the checker, mono and instcheck must
+agree on, become one module that all of them read (selfcheck.kl too), and mono.kl, instcheck.kl
+and selfcheck.kl lose their direct `use check;` (three edges). That is all it buys. It does **not**
+decouple the back end from the checker: each of the three still reaches `check` through other
+modules (mono.kl through contexts.kl, `check.Ck`, and viewparams.kl, `check.Done` and `check.shown_j`;
+instcheck.kl through graph.kl and ownstage.kl, `check.shown_j`; selfcheck.kl through pipeline.kl,
+loans.kl and graph.kl).
 
 **Not worth doing:** the rest. The state types, the per-part message helpers and the conversions
 are the checker's own and would leave it only to come back as `use`s; the method tables and the
@@ -22010,10 +22012,10 @@ de-duplication, not a move, and not this step.
 
 | module | lines | what |
 |---|---|---|
-| **plainargs.kl** (new) | 574 (549 moved) | check_infer.kl's sections "LT2's audited sets" and "LT2's helpers on a `Tys`", whole and in order: `lt2_set`, `lt2_r9`, `lt2_params`, `param_listed`, `lt2_w_set`, `lt2_w_params`, `pa_drop_code`, `pa_drop_code_in`, `pa_w_ok`, `pa_lib_template`, `pa_holds_trait_object`, `pa_w2_elem`, `pa_w_elem_ok`, `pa_w_source`, `pa_w_item`, `pa_w_item_go`, `pa_hidden_owner` (17 functions). Named for its rule, as callonly.kl and viewparams.kl are: the plain view arguments the library's templates may take |
-| **listtext.kl** (new) | 124 (99 non-blank moved) | `copy_i64s` (check.kl), `i64_in`, `rfind_dot` (check_calls), `trim_start`, `starts_with`, `join_strs` (check_exprs), `copy_spans` (check_infer), `same_i64s` (check_iter), `str_in`, `was_were` (check_methods), `ends_with`, `contains` (check_places), `trim_both` (check_traits) |
+| **plainargs.kl** (new) | 574 (548 moved) | check_infer.kl's sections "LT2's audited sets" and "LT2's helpers on a `Tys`", whole and in order: `lt2_set`, `lt2_r9`, `lt2_params`, `param_listed`, `lt2_w_set`, `lt2_w_params`, `pa_drop_code`, `pa_drop_code_in`, `pa_w_ok`, `pa_lib_template`, `pa_holds_trait_object`, `pa_w2_elem`, `pa_w_elem_ok`, `pa_w_source`, `pa_w_item`, `pa_w_item_go`, `pa_hidden_owner` (17 functions). Named for its rule, as callonly.kl and viewparams.kl are: the plain view arguments the library's templates may take |
+| **listtext.kl** (new) | 135 (99 non-blank moved; 124 before the doc comments) | `copy_i64s` (check.kl), `i64_in`, `rfind_dot` (check_calls), `trim_start`, `starts_with`, `join_strs` (check_exprs), `copy_spans` (check_infer), `same_i64s` (check_iter), `str_in`, `was_were` (check_methods), `ends_with`, `contains` (check_places), `trim_both` (check_traits) |
 
-Module `check` is now 30,093 lines (was 30,749): check_infer.kl 3,011 -> 2,454, the others
+Module `check` is now 30,096 lines (was 30,749; 30,093 before the review's doc fix-ups): check_infer.kl 3,011 -> 2,454, the others
 by 4 to 23 lines each. klc's modules 63 -> 65, klc-tools' 104 -> 106.
 
 **Edits, beyond the blocks moved** (~/.cache/kl-p8a-tmp/move.py does all of it, on the base tree):
@@ -22023,7 +22025,7 @@ by 4 to 23 lines each. klc's modules 63 -> 65, klc-tools' 104 -> 106.
   every call in check.kl and its parts reads as before (P8b's parts share the owner's `use`s; `klc
   lint` agrees the imports are used);
 - mono.kl, instcheck.kl, selfcheck.kl: `use check;` -> `use plainargs;` and 12 calls `check.X` ->
-  `plainargs.X`. None of the three uses `check` any more;
+  `plainargs.X`. None of the three names `check` in a `use` any more (they still reach it through other modules, 137.1);
 - comments: the two new modules' headers; the moved sections' headers lose their `infer:` word;
   check.kl's and check_infer.kl's headers and check_calls.kl's `rfind_dot` section header; the
   three users' "Relies on" lines and selfcheck.kl's "check.kl `lt2_params`";
@@ -22086,6 +22088,8 @@ selfcheck, props, applyfix, suite. frozen's fmtmut records read the frozen copie
 - `vararg`'s `i128_*` arithmetic (check_calls.kl, 130 lines) belongs in ovf.kl beside the
   compiler's other `i128` values: a move into an existing module, left for a later step.
 - `owner_of`, `shown_j`, `postfix_operand` and the method tables read by lsp_complete.kl could
-  leave `check` once the language-server and FX1 branches have merged; graph.kl, loans.kl,
-  ownstage.kl and viewparams.kl would then not need `check` for `shown_j`.
+  leave `check` once the language-server and FX1 branches have merged; graph.kl, loans.kl and
+  ownstage.kl would then not need `check` for `shown_j`. viewparams.kl would still need
+  `check.Done` (and callonly.kl too), and contexts.kl `check.Ck`, so the back end keeps a
+  dependency on the checker after that follow-up as well.
 - De-duplicating the text helpers across klk (137.1).

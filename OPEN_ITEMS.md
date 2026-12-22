@@ -4983,9 +4983,10 @@ Open:
 - **No `check_fixes` or `check_consts` part**, though the design's table had them: the quick
   fixes sit with their errors (no section of their own, §114), and the constants' sections
   (740 lines) stay in check.kl with the items.
-- Free helpers used across parts (`i64_in`, `copy_spans`, `trim_both`, `builtin_range_struct`,
-  `mutable_view`, ...) stay in the part of the section they sat in; a later tidy could gather
-  them in check.kl.
+- Free helpers used across parts stay in the part of the section they sat in
+  (`builtin_range_struct`, `mutable_view`, ...). P8a (§137) moved the generic list and text ones
+  (`i64_in`, `copy_spans`, `trim_both`, and ten more) to listtext.kl and LT2's rows and tests to
+  plainargs.kl.
 - `unmet_value` (never called, §114) moved with its section to check_traits; still a deletion
   candidate.
 
@@ -5684,3 +5685,19 @@ Left from the KF21 review (its fix-ups, §131.6, did the rest):
   can't survive a SIGKILL; not planned.
 - **The last-moment window**: an edit saved between `write_back`'s final read and its rename is
   lost (`lint --fix`; `klc fmt` doesn't compare at all). Closing it needs locking (not planned).
+
+## P8a leftovers (2026-12-22; SELF_HOSTING_PLAN §137.4)
+
+- **`i128_*` arithmetic into ovf.kl.** `vararg`'s 128-bit constant arithmetic (`vararg_const`,
+  `i128_*`, `mul64`, `shl128`, `sar128`; check_calls.kl, about 130 lines) belongs beside the
+  compiler's other `i128` values in ovf.kl; only check_calls uses it.
+- **Helpers held by lsp and loans files.** `owner_of`, `shown_j`, `postfix_operand` and the method
+  tables lsp_complete.kl reads (`check.X`) could leave `check` once the language-server and FX1
+  branches (lsp_complete.kl, lsp_rename.kl, loans.kl, ownstage.kl) have merged. The back end
+  still needs `check.Done` (viewparams.kl, callonly.kl) and `check.Ck` (contexts.kl) afterwards.
+- **De-duplicate the text helpers, target listtext.kl.** `starts_with` is also in diag.kl (same
+  body; listtext already uses diag); `ends_with` is byte-identical to callonly.kl's; `contains`
+  is `pub` in listtext, diag and callonly; `trim_start` is ASCII-only in listtext.kl but Unicode
+  White_Space in trimtext.kl and unicode.kl, under the same name. Risk: importing `trim_start`
+  by name from the wrong module silently changes behaviour, so rename or merge with care and
+  check each caller's intent.

@@ -1,7 +1,7 @@
 //! The library's generic functions that may take a plain view argument (milestone LT2's
 //! audited sets), and the tests on such an argument's type at an admitted call.
 //!
-//! Stage: support (check, mono, instcheck). `lt2_set` (private) is the audited set, one row
+//! Stage: support (check, mono, instcheck, selfcheck). `lt2_set` (private) is the audited set, one row
 //! "identity|P1,P2" per template: the type parameters that may take a plain view; `lt2_params`
 //! reads a template's row and `param_listed` a parameter in it. `lt2_r9` lists the set's methods
 //! whose `Fn` argument must be a closure literal (R9). `lt2_w_set` (private, read by `pa_w_ok`)
@@ -12,8 +12,8 @@
 //!
 //! The checker (check_infer.kl, check_iter.kl) admits the calls; mono.kl and instcheck.kl judge
 //! the admitted instances again with the same rows and tests, and selfcheck.kl checks that every
-//! listed call was admitted. Moved from check_infer.kl (P8a, SELF_HOSTING_PLAN §137), so those
-//! stages don't load the checker for them.
+//! listed call was admitted. Moved from check_infer.kl (P8a, SELF_HOSTING_PLAN §137): the rows and
+//! tests are one module for the checker, mono.kl and instcheck.kl to share.
 //!
 //! Relies on: types.kl (`Tys`), listtext.kl. Used by: check (check_infer.kl, check_iter.kl),
 //! mono.kl, instcheck.kl, selfcheck.kl.
