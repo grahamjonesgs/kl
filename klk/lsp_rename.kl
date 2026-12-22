@@ -2104,12 +2104,251 @@ fn loads(a: *const Analysis, decl: str) -> bool {
     false
 }
 
-/// The analyses that see the file `decl` (a module; klc's `programs_using`): every file with
-/// `fn main` in its directory (and every open document) whose program loads it, and the modules
-/// there that use it but no such program reaches, each analysed as a module. Refused: a directory
-/// of more than `MAX_SCAN` `.kl` files, and a file that mentions the module but can't be analysed
-/// or doesn't parse while not loading it.
-fn programs_using(sv: *Server, decl: str) -> Result<[dyn]Analysis, String> {
+/// Does analysis `a` read the file `path` besides its program's own: a module's file (as `loads`),
+/// or a part of any of its modules (RN: a program covers its modules' parts too)?
+fn covers(a: *const Analysis, path: str) -> bool {
+    for k in 0..a.mm.list.len {
+        if k > 0 {
+            if let Some(d) = a.mm.list[k].disk.clone() {
+                if lsp_base.same_file(d[..], path) {
+                    return true;
+                }
+            }
+        }
+        for p in a.mm.list[k].parts.iter() {
+            if lsp_base.same_file(p.path[..], path) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+// ---- the module graph (RN) --------------------------------------------------------------------
+
+/// RN (SELF_HOSTING_PLAN §132): a file of the module graph a rename reads, as the loader would
+/// read it: its text (an open document's, else the disk's), lexed and parsed alone for its `fn
+/// main`, its `use`s and its parts.
+struct Node {
+    /// Its identity (`file_key`).
+    key: String,
+    path: String,
+    uri: String,
+    text: String,
+    /// It could be read (an open document, or a file on disk); its text isn't UTF-8.
+    read: bool,
+    not_utf8: bool,
+    main: bool,
+    parses: bool,
+    /// The modules its `use`s name and the parts it lists, then their files (NAME.kl beside it,
+    /// as the loader finds them: modules.kl `find`, `load_parts`), as nodes.
+    names: [dyn]String,
+    edges: [dyn]i64,
+    /// `part of NAME;`: NAME, and its module's file as a node (else -1). A part given as a
+    /// program's file stands for its module (modules.kl `load`).
+    of: String,
+    owner: i64,
+}
+
+/// RN: the module graph of the files a rename may analyse and of every file they reach; node 0
+/// is the module whose item is renamed.
+struct Graph {
+    nodes: [dyn]Node,
+}
+
+/// A file's identity, as `lsp_base.same_file` compares files: its canonical path, else its
+/// components.
+fn file_key(p: str) -> String {
+    if let Some(c) = lsp_base.canonical(p) {
+        return c;
+    }
+    var out: String = [];
+    let cs = components(p);
+    for c in cs.iter() {
+        if out.len > 0 && out[out.len - 1] != '/' {
+            append(&out, "/");
+        }
+        append(&out, c[..]);
+    }
+    out
+}
+
+/// A node's `fn main`, `use`s and parts, from its text parsed alone (as `lsp_base.has_main` and
+/// `parses` read a file).
+fn links(n: *Node) {
+    var d = Diags.new();
+    var sy = Syms.new();
+    let toks = lexer.lex(n.text[..], 0, &d, &sy);
+    var tree = ast.Ast.new();
+    let m = parser.parse(toks, &d, &sy, &tree);
+    n.parses = !d.has_errors();
+    for it in m.items.iter() {
+        if let Item.Fn(f) = *it {
+            if f.method.is_none() && sy.text(f.name.name) == "main" {
+                n.main = true;
+            }
+        }
+    }
+    for u in m.uses.iter() {
+        n.names.push(format(sy.text(u.name.name)));
+    }
+    for p in m.parts.iter() {
+        if p.of {
+            n.of = format(sy.text(p.name.name));
+        } else {
+            n.names.push(format(sy.text(p.name.name)));
+        }
+    }
+}
+
+impl Graph {
+    /// The node of the file `path`, read and parsed when it is new.
+    fn node(var self, path: str, open: []const OpenRef) -> i64 {
+        for i in 0..self.nodes.len {
+            if self.nodes[i].path[..] == path {
+                return i;
+            }
+        }
+        let key = file_key(path);
+        for i in 0..self.nodes.len {
+            if self.nodes[i].key == key {
+                return i;
+            }
+        }
+        var n = Node { key: key, path: format(path), uri: [], text: [], read: false, not_utf8: false, main: false, parses: true, names: [], edges: [], of: [], owner: -1 };
+        var is_open = false;
+        for d in open.iter() {
+            if lsp_base.same_file(d.path[..], path) {
+                n.uri = d.uri.clone();
+                n.text = d.text.clone();
+                n.read = true;
+                is_open = true;
+                break;
+            }
+        }
+        if !is_open {
+            let c = match lsp_base.canonical(path) {
+                Some(c) => c,
+                None => format(path),
+            };
+            let (cs, _) = textfmt.lossy(c[..]);
+            n.uri = lsp_base.path_to_uri(cs[..]);
+            if let Ok(bytes) = os.read_file(path) {
+                n.read = true;
+                n.not_utf8 = paths.valid_up_to(bytes[..]) != bytes.len;
+                n.text = bytes;
+            }
+        }
+        if n.read && !n.not_utf8 {
+            links(&n);
+        }
+        self.nodes.push(n);
+        self.nodes.len - 1
+    }
+
+    /// The nodes that reach node `to` through one or more `use`s and parts.
+    fn reaching(self, to: i64) -> [dyn]bool {
+        var on: [dyn]bool = [];
+        for _ in 0..self.nodes.len {
+            on.push(false);
+        }
+        var work: [dyn]i64 = [];
+        work.push(to);
+        var at = 0;
+        while at < work.len {
+            let t = work[at];
+            at += 1;
+            for j in 0..self.nodes.len {
+                if !on[j] && has_n(self.nodes[j].edges[..], t) {
+                    on[j] = true;
+                    work.push(j);
+                }
+            }
+        }
+        on
+    }
+
+    /// The nodes node `from` reaches through one or more `use`s, parts and `part of`s.
+    fn reached(self, from: i64) -> [dyn]bool {
+        var on: [dyn]bool = [];
+        for _ in 0..self.nodes.len {
+            on.push(false);
+        }
+        var work: [dyn]i64 = [];
+        work.push(from);
+        var at = 0;
+        while at < work.len {
+            let f = work[at];
+            at += 1;
+            var next = self.nodes[f].edges.clone();
+            if self.nodes[f].owner >= 0 {
+                next.push(self.nodes[f].owner);
+            }
+            for t in next.iter() {
+                if !on[*t] {
+                    on[*t] = true;
+                    work.push(*t);
+                }
+            }
+        }
+        on
+    }
+}
+
+fn has_n(xs: []const i64, x: i64) -> bool {
+    for y in xs {
+        if y == x {
+            return true;
+        }
+    }
+    false
+}
+
+/// RN: the graph of `decl` (node 0), the files `ps` and every file they reach, with each of
+/// `ps`'s nodes.
+fn graph_of(decl: str, ps: []const String, open: []const OpenRef) -> (Graph, [dyn]i64) {
+    var g = Graph { nodes: [] };
+    let _ = g.node(decl, open);
+    var ix: [dyn]i64 = [];
+    for p in ps.iter() {
+        ix.push(g.node(p[..], open));
+    }
+    var i = 0;
+    while i < g.nodes.len {
+        let dir = format(paths.parent(g.nodes[i].path[..]).unwrap_or(""));
+        let named = g.nodes[i].names.clone();
+        for nm in named.iter() {
+            let t = g.node(paths.join(dir[..], format(nm, ".kl")[..])[..], open);
+            g.nodes[i].edges.push(t);
+        }
+        if g.nodes[i].of.len > 0 {
+            let of = g.nodes[i].of.clone();
+            let t = g.node(paths.join(dir[..], format(of, ".kl")[..])[..], open);
+            g.nodes[i].owner = t;
+        }
+        i += 1;
+    }
+    (g, ix)
+}
+
+/// The analyses that see the file `decl` (a module; klc's `programs_using`): every program
+/// (`fn main`) among the `.kl` files of its directory and the open documents that loads it, and
+/// the modules there that load it but are loaded by no other such file, each analysed as a module.
+/// Refused: a directory of more than `MAX_SCAN` `.kl` files, a file that mentions the module but
+/// isn't UTF-8, a file analysed that can't be (an internal error), and one that mentions the
+/// module and doesn't parse but doesn't load it.
+///
+/// RN (SELF_HOSTING_PLAN §132): which files load `decl` is read from the module graph first
+/// (`Graph`: each file's `use`s and parts, resolved as the loader resolves them; a file that
+/// mentions the module and doesn't parse is taken too, for the refusal), and only those are
+/// analysed; a module that another of them reaches isn't, unless no analysis made loads it after
+/// all (`covers`). (klc analysed every program of the directory and every file that mentioned the
+/// module's name as a word: 73 of klk's 116 files for `check`.) `have`, `have_path`: the
+/// document's analysis when it is its open program's seen as the module (R4b's `fresh`), and that
+/// program's path: it is the analysis the scan would make of that program, so it is taken (its
+/// view cleared) in place of a new one; the second value is its index in the result (-1 if it
+/// wasn't taken: then it is left in `have`, as it was).
+fn programs_using(sv: *Server, decl: str, have: *Option<Analysis>, have_path: Option<String>) -> Result<([dyn]Analysis, i64), String> {
     let stem = format(paths.file_stem(decl).unwrap_or(""));
     let (stem_shown, _) = textfmt.lossy(stem[..]);
     let open = sv.open_docs();
@@ -2147,69 +2386,132 @@ fn programs_using(sv: *Server, decl: str) -> Result<[dyn]Analysis, String> {
             ps.push(d.path.clone());
         }
     }
+    let (g, ix) = graph_of(decl, ps[..], open[..]);
+    let reach = g.reaching(0);
+    // The candidates: the files that load `decl` by the graph (a part through its module, unless
+    // the module is `decl`'s: then `decl` is its program's own), the document's program, and the
+    // files that mention the module and don't parse (refused below unless they load it).
+    var cand: [dyn]bool = [];
+    var is_have: [dyn]bool = [];
+    for i in 0..ps.len {
+        let n = &g.nodes[ix[i]];
+        var h = false;
+        if let Some(hp) = have_path.clone() {
+            h = n.main && lsp_base.same_file(ps[i][..], hp[..]);
+        }
+        var c = false;
+        if lsp_base.same_file(ps[i][..], decl) || !n.read || n.not_utf8 {
+            c = false;
+        } else if h {
+            c = true;
+        } else {
+            c = reach[ix[i]] || (n.owner > 0 && reach[n.owner]) || (!n.parses && has_word(n.text[..], stem[..]));
+        }
+        cand.push(c);
+        is_have.push(h && c);
+    }
+    // A module another candidate reaches is analysed only if none of the analyses loads it.
+    var covered: [dyn]bool = [];
+    for _ in 0..ps.len {
+        covered.push(false);
+    }
+    for i in 0..ps.len {
+        if !cand[i] {
+            continue;
+        }
+        let fwd = g.reached(ix[i]);
+        for j in 0..ps.len {
+            if j != i && cand[j] && ix[j] != ix[i] && fwd[ix[j]] {
+                covered[j] = true;
+            }
+        }
+    }
     let t = sv.target.clone();
     var programs: [dyn]Analysis = [];
     var mods: [dyn]Analysis = [];
-    for p in ps.iter() {
-        if lsp_base.same_file(p[..], decl) {
-            continue;
-        }
-        let (name, _) = textfmt.lossy(lsp_base.last_part(p[..]));
-        var uri: String = [];
-        var text: String = [];
-        var is_open = false;
-        for d in open.iter() {
-            if lsp_base.same_file(d.path[..], p[..]) {
-                uri = d.uri.clone();
-                text = d.text.clone();
-                is_open = true;
-                break;
+    var mod_at: [dyn]i64 = [];
+    var have_at = -1;
+    var todo: [dyn]i64 = [];
+    for i in 0..ps.len {
+        todo.push(i);
+    }
+    var pass = 0;
+    while pass < 2 {
+        let list = take(&todo);
+        for x in list.iter() {
+            let i = *x;
+            let p = ps[i].clone();
+            if lsp_base.same_file(p[..], decl) {
+                continue;
             }
-        }
-        if !is_open {
-            let c = match lsp_base.canonical(p[..]) {
-                Some(c) => c,
-                None => p.clone(),
-            };
-            let (cs, _) = textfmt.lossy(c[..]);
-            uri = lsp_base.path_to_uri(cs[..]);
-            match os.read_file(p[..]) {
-                Ok(bytes) => {
-                    if paths.valid_up_to(bytes[..]) != bytes.len {
-                        let (l, _) = textfmt.lossy(bytes[..]);
-                        if has_word(l[..], stem[..]) {
-                            return Err(format(name, " mentions `", stem_shown, "` but isn't UTF-8 text, so klc can't tell whether it uses ", stem_shown, ".kl: rename by hand"));
-                        }
-                        continue;
-                    }
-                    text = bytes;
+            let n = &g.nodes[ix[i]];
+            let (name, _) = textfmt.lossy(lsp_base.last_part(p[..]));
+            if n.not_utf8 {
+                let (l, _) = textfmt.lossy(n.text[..]);
+                if has_word(l[..], stem[..]) {
+                    return Err(format(name, " mentions `", stem_shown, "` but isn't UTF-8 text, so klc can't tell whether it uses ", stem_shown, ".kl: rename by hand"));
                 }
-                Err(_) => continue,
+                continue;
+            }
+            if !cand[i] {
+                continue;
+            }
+            let program = n.main;
+            if pass == 0 && !program && covered[i] && !is_have[i] {
+                todo.push(i);
+                continue;
+            }
+            if pass == 1 {
+                // (The second pass: a module the graph said another candidate loads, that no
+                // analysis made loads after all.)
+                var loaded = false;
+                for a in programs.iter() {
+                    if covers(a, p[..]) {
+                        loaded = true;
+                    }
+                }
+                for a in mods.iter() {
+                    if covers(a, p[..]) {
+                        loaded = true;
+                    }
+                }
+                if loaded {
+                    continue;
+                }
+            }
+            let mentions = has_word(n.text[..], stem[..]);
+            var a = if is_have[i] {
+                take(have).unwrap()
+            } else {
+                let none: [dyn]String = [];
+                lsp_base.probe_analysis(n.uri[..], n.text.clone(), t[..], open.clone(), none[..], None)
+            };
+            for d in a.diags.iter() {
+                if starts(d.msg[..], "klc's checker failed") {
+                    return Err(format("klc can't analyse ", name, " (an internal error), so it can't tell whether it uses ", stem_shown, ".kl: rename by hand, and please report it"));
+                }
+            }
+            if !loads(&a, decl) {
+                if is_have[i] {
+                    *have = Some(a);
+                }
+                if mentions && !n.parses {
+                    return Err(format(name, " mentions `", stem_shown, "` and has a syntax error, so klc can't tell whether it uses ", stem_shown, ".kl: fix it first"));
+                }
+                continue;
+            }
+            if is_have[i] {
+                lsp_base.clear_view(&a);
+                have_at = programs.len;
+            }
+            if program {
+                programs.push(a);
+            } else {
+                mods.push(a);
+                mod_at.push(i);
             }
         }
-        let mentions = has_word(text[..], stem[..]);
-        let program = lsp_base.has_main(text[..]);
-        if !program && !mentions {
-            continue;
-        }
-        let none: [dyn]String = [];
-        let a = lsp_base.probe_analysis(uri[..], text.clone(), t[..], open.clone(), none[..], None);
-        for d in a.diags.iter() {
-            if starts(d.msg[..], "klc's checker failed") {
-                return Err(format("klc can't analyse ", name, " (an internal error), so it can't tell whether it uses ", stem_shown, ".kl: rename by hand, and please report it"));
-            }
-        }
-        if !loads(&a, decl) {
-            if mentions && !parses(text[..]) {
-                return Err(format(name, " mentions `", stem_shown, "` and has a syntax error, so klc can't tell whether it uses ", stem_shown, ".kl: fix it first"));
-            }
-            continue;
-        }
-        if program {
-            programs.push(a);
-        } else {
-            mods.push(a);
-        }
+        pass += 1;
     }
     // A module some kept analysis loads is renamed there.
     var keep: [dyn]bool = [];
@@ -2217,23 +2519,35 @@ fn programs_using(sv: *Server, decl: str) -> Result<[dyn]Analysis, String> {
         let me = lsp_base.uri_to_path(mods[i].uri[..]);
         var loaded = false;
         for j in 0..programs.len {
-            if loads(&programs[j], me[..]) {
+            if covers(&programs[j], me[..]) {
                 loaded = true;
             }
         }
         for j in 0..mods.len {
-            if j != i && loads(&mods[j], me[..]) {
+            if j != i && covers(&mods[j], me[..]) {
                 loaded = true;
             }
         }
         keep.push(!loaded);
     }
+    // (In the directory's order, the second pass's among the first's.)
+    var left: [dyn]i64 = [];
     for i in 0..mods.len {
         if keep[i] {
-            programs.push(take(&mods[i]));
+            left.push(i);
         }
     }
-    Ok(programs)
+    while left.len > 0 {
+        var best = 0;
+        for j in 1..left.len {
+            if mod_at[left[j]] < mod_at[left[best]] {
+                best = j;
+            }
+        }
+        programs.push(take(&mods[left[best]]));
+        left.remove(best);
+    }
+    Ok((programs, have_at))
 }
 
 /// `textDocument/prepareRename`: the name's range and text, null where nothing can be renamed, or
@@ -2298,7 +2612,7 @@ fn rename_in(sv: *Server, p: *const Json) -> Result<Json, String> {
     }
     let Some(doc) = fresh(sv, uri[..]) else { return Err(format("the document isn't open")) };
     // The analyses renamed in: the document first (`an[0]`, used when `first` is 0), then the
-    // programs using its module.
+    // programs using its module (RN: or those programs alone, the document's among them).
     var an: [dyn]Analysis = [];
     an.push(doc);
     let off = an[0].offset_at(line, col);
@@ -2324,8 +2638,15 @@ fn rename_in(sv: *Server, p: *const Json) -> Result<Json, String> {
         }
         return Ok(Obj.new().put("changes", Obj.new().done()).done());
     }
-    // The programs to rename in: the document's, or those using the module the definition is in.
+    let what = match *tw {
+        What.Def(d) => words(&an[0], d),
+        What.Label(_, _) => format("the label `'", t.name, "`"),
+        What.Lifetime(_) => format("the lifetime `'", t.name, "`"),
+    };
+    // The programs to rename in: the document's, or those using the module the definition is in;
+    // the target was found in `an[rf]` (RN: the document's own analysis, wherever it is).
     var first = 0;
+    var rf = 0;
     if let What.Def(def) = *tw {
         if !is_local(def) {
             let Some(decl) = def_span(&an[0], def) else { return Err(format("klc can't find the declaration")) };
@@ -2342,20 +2663,38 @@ fn rename_in(sv: *Server, p: *const Json) -> Result<Json, String> {
                 }
             }
             if !(doc_is_program && k == 0) {
-                // The document itself, when the scan has it, from the scan (it reads the same open
-                // text).
-                var others = programs_using(sv, decl_file[..])?;
-                var scanned = false;
-                for x in others.iter() {
-                    if x.uri == an[0].uri {
-                        scanned = true;
+                // RN: the document's analysis, when it is its open program's seen as the module
+                // (`fresh`, R4b), is the analysis the scan would make of that program: taken in
+                // its place, unviewed, and the reference (`rf`).
+                var have: Option<Analysis> = None;
+                var have_path: Option<String> = None;
+                if an[0].view.is_some() {
+                    have_path = Some(lsp_base.uri_to_path(an[0].root_uri()));
+                    have = Some(take(&an[0]));
+                }
+                let (got, at) = programs_using(sv, decl_file[..], &have, have_path)?;
+                var others = got;
+                if let Some(d) = take(&have) {
+                    an[0] = d;
+                }
+                if at >= 0 {
+                    an = others;
+                    rf = at;
+                } else {
+                    // The document itself, when the scan has it, from the scan (it reads the same
+                    // open text).
+                    var scanned = false;
+                    for x in others.iter() {
+                        if x.uri == an[0].uri {
+                            scanned = true;
+                        }
                     }
-                }
-                if !(!scanned && (doc_is_program || others.len == 0)) {
-                    first = 1;
-                }
-                for i in 0..others.len {
-                    an.push(take(&others[i]));
+                    if !(!scanned && (doc_is_program || others.len == 0)) {
+                        first = 1;
+                    }
+                    for i in 0..others.len {
+                        an.push(take(&others[i]));
+                    }
                 }
             }
         }
@@ -2378,11 +2717,6 @@ fn rename_in(sv: *Server, p: *const Json) -> Result<Json, String> {
             }
         }
     }
-    let what = match *tw {
-        What.Def(d) => words(&an[0], d),
-        What.Label(_, _) => format("the label `'", t.name, "`"),
-        What.Lifetime(_) => format("the lifetime `'", t.name, "`"),
-    };
     let rn = format("renaming ", what, " to `", shown_new, "`");
     var all: [dyn]Edit = [];
     for i in first..an.len {
@@ -2407,8 +2741,8 @@ fn rename_in(sv: *Server, p: *const Json) -> Result<Json, String> {
             What.Def(d0) => {
                 // The same definition in this analysis: by where it is declared.
                 var d: Def = (*d0).clone();
-                if i != 0 {
-                    match same_def(&an[0], d0, &an[i]) {
+                if i != rf {
+                    match same_def(&an[rf], d0, &an[i]) {
                         Some(x) => d = x,
                         None => return Err(format(rn, ": it isn't found in ", an[i].uri)),
                     }
@@ -2438,11 +2772,11 @@ fn rename_in(sv: *Server, p: *const Json) -> Result<Json, String> {
         var only = -1;
         if let What.Def(d) = *tw {
             if let Def.Local(sp) = *d {
-                only = an[0].src.file_at(sp.lo);
+                only = an[rf].src.file_at(sp.lo);
             }
         }
         for i in first..an.len {
-            unchecked_names(&an[i], all[..], t.name[..], new[..], if i == 0 { only } else { -1 })?;
+            unchecked_names(&an[i], all[..], t.name[..], new[..], if i == rf { only } else { -1 })?;
         }
     }
     let tg = sv.target.clone();
