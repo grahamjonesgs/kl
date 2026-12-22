@@ -3,7 +3,9 @@
 // as a block's last expression would otherwise be the `if` and then `- 1`. A value that is
 // one `if` whole isn't bracketed; one followed by `?` is (the KF21 review's m1: the checker's
 // `?` is a `match` of the whole value's span). `same`: a value starting with a block, L2's
-// applyfix case (tests/run/autodrop_generic_block_values.kl, SELF_HOSTING_PLAN §129.5).
+// applyfix case (tests/run/autodrop_generic_block_values.kl, SELF_HOSTING_PLAN §129.5). `g`
+// and `k`, the L2 review's (MINOR-2): a `match` over lines then `?`, and `if .. as i64`, both
+// bracketed.
 // lint-run
 fn a(c: bool) -> i64 {
     let x = if c { 10 } else { 20 } - 1;
@@ -25,6 +27,19 @@ fn same(a: i64, b: i64) -> bool {
     r // lint: let_and_return
 }
 
+fn g(o: Option<Option<i64>>) -> Option<i64> {
+    let r = match o {
+        Some(x) => Some(x),
+        None => None,
+    }?;
+    r // lint: let_and_return
+}
+
+fn k(c: bool) -> i64 {
+    let v = if c { 1 } else { 2 } as i64;
+    v // lint: let_and_return
+}
+
 fn main() {
     let v = {
         let y = match 3 { 3 => 7, _ => 8 } * 2;
@@ -34,5 +49,5 @@ fn main() {
         let z = if v > 3 { v } else { 0 };
         z // lint: let_and_return
     };
-    print(a(true), " ", v, " ", w, " ", f(true).unwrap(), " ", h(0).unwrap(), " ", same(1, 1), "\n");
+    print(a(true), " ", v, " ", w, " ", f(true).unwrap(), " ", h(0).unwrap(), " ", same(1, 1), " ", g(Some(Some(3))).unwrap_or(0), " ", k(true), "\n");
 }

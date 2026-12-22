@@ -1092,10 +1092,10 @@ pub fn analyze(uri: str, text: String, target: str, open: [dyn]OpenRef, context:
         let _ = lint.editor_begin(path[..]);
         // (The `.kllint` files it looked for, found or not, are reads of the analysis: a change
         // of one drops it, as a module's does.)
+        // (What `editor_begin` read, not read again: the record is of the text it parsed.)
         let crs = take(&lint.CONFIG_READS);
-        for cp in crs.iter() {
-            let got = paths.read_module(cp[..]);
-            let rec = ReadRec { path: cp.clone(), open: false, got: found_of(&got) };
+        for cr in crs.iter() {
+            let rec = ReadRec { path: cr.path.clone(), open: false, got: found_of(&cr.got) };
             READS.push(rec);
         }
     }

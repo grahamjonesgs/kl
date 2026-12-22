@@ -1,0 +1,30 @@
+klc-lsp-log 1
+> 107
+{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"processId":null,"rootUri":null,"capabilities":{}}}
+> 52
+{"jsonrpc":"2.0","method":"initialized","params":{}}
+p
+> 1768
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/lint/varself/prog.kl","languageId":"kl","version":1,"text":"// L2's fixture (the L2 review's MAJOR-1, SELF_HOSTING_PLAN \u00a7129.9): `needless_var_self`'s \"take\n// `self`\" in the editor. A method that calls reported methods on `self` checks only together\n// with their fixes, so the editor's fix changes the whole group it reaches (`a`: `b` and `c`;\n// `even` and `odd`, each other; `all`: four, named by their count); `c` and `p1`..`p4` reach\n// none, so their fix is their own. `kept` calls a method whose report is allowed: no fix (the\n// probe hides it). tests/lsp/sessions/lint_var_self_group.log opens it.\nstruct S {\n    x: i64,\n}\n\nimpl S {\n    fn a(var self) -> i64 {\n        self.b() + self.c()\n    }\n\n    fn b(var self) -> i64 {\n        self.c() * 2\n    }\n\n    fn c(var self) -> i64 {\n        self.x\n    }\n\n    fn even(var self, k: i64) -> bool {\n        if k == 0 { true } else { self.odd(k - 1) }\n    }\n\n    fn odd(var self, k: i64) -> bool {\n        if k == 0 { false } else { self.even(k - 1) }\n    }\n\n    fn all(var self) -> i64 {\n        self.p1() + self.p2() + self.p3() + self.p4()\n    }\n\n    fn p1(var self) -> i64 {\n        self.x + 1\n    }\n\n    fn p2(var self) -> i64 {\n        self.x + 2\n    }\n\n    fn p3(var self) -> i64 {\n        self.x + 3\n    }\n\n    fn p4(var self) -> i64 {\n        self.x + 4\n    }\n\n    #[allow(needless_var_self)]\n    fn held(var self) -> i64 {\n        self.x\n    }\n\n    fn kept(var self) -> i64 {\n        self.held() + 1\n    }\n}\n\nfn main() {\n    var s = S { x: 1 };\n    print(s.a(), \" \", s.even(4), \" \", s.all(), \" \", s.kept(), \"\\n\");\n}\n"}}}
+p
+> 263
+{"jsonrpc":"2.0","id":2,"method":"textDocument/codeAction","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/lint/varself/prog.kl"},"range":{"start":{"line":0,"character":0},"end":{"line":66,"character":0}},"context":{"diagnostics":[],"only":["quickfix"]}}}
+> 130
+{"jsonrpc":"2.0","method":"textDocument/didClose","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/lint/varself/prog.kl"}}}
+p
+> 1407
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file://$REPO/tests/lint/needless_var_self_left.kl","languageId":"kl","version":1,"text":"// klc lint's `needless_var_self` when `--fix` leaves the method called (the L3 review's M2): a\n// method kept at `var self` by `#[allow(needless_var_self)]` (on it, or on its `impl`) needs\n// `var self` from its callers on `self`, as a `pub` one does. They are reported, with a note,\n// but `--fix` leaves them: their fix alone wouldn't compile. A private method calling one that\n// `--fix` does change is changed with it.\n// lint-run\nstruct C {\n    n: i64,\n}\n\nimpl C {\n    #[allow(needless_var_self)]\n    fn get(var self) -> i64 { // ok: allowed\n        self.n\n    }\n\n    fn twice(var self) -> i64 { // lint: needless_var_self\n        self.get() * 2\n    }\n\n    fn get2(var self) -> i64 { // lint: needless_var_self\n        self.n + 1\n    }\n\n    fn twice2(var self) -> i64 { // lint: needless_var_self\n        self.get2() * 2\n    }\n}\n\n#[allow(needless_var_self)]\nimpl C {\n    fn third(var self) -> i64 { // ok: allowed on the `impl`\n        self.n * 3\n    }\n}\n\nimpl C {\n    fn sixth(var self) -> i64 { // lint: needless_var_self\n        self.third() * 2\n    }\n}\n\nfn main() {\n    var c = C { n: 1 };\n    print(c.get(), \" \", c.twice(), \" \", c.twice2(), \" \", c.sixth(), \"\\n\");\n}\n"}}}
+p
+> 269
+{"jsonrpc":"2.0","id":3,"method":"textDocument/codeAction","params":{"textDocument":{"uri":"file://$REPO/tests/lint/needless_var_self_left.kl"},"range":{"start":{"line":0,"character":0},"end":{"line":47,"character":0}},"context":{"diagnostics":[],"only":["quickfix"]}}}
+> 136
+{"jsonrpc":"2.0","method":"textDocument/didClose","params":{"textDocument":{"uri":"file://$REPO/tests/lint/needless_var_self_left.kl"}}}
+p
+> 824
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file://$REPO/tests/lint/needless_var_self_cli.kl","languageId":"kl","version":1,"text":"// lint-args: -A needless_var_self\n// klc lint's `needless_var_self` when `--fix` leaves the method called (the L3 review's M2): at\n// allow on the command line (or in a `.kllint`), `get` keeps `var self`, so `twice`, turned back\n// to warn by its attribute, is reported but left by `--fix`.\n// lint-run\nstruct C {\n    n: i64,\n}\n\nimpl C {\n    fn get(var self) -> i64 { // ok: -A needless_var_self\n        self.n\n    }\n\n    #[warn(needless_var_self)]\n    fn twice(var self) -> i64 { // lint: needless_var_self\n        self.get() * 2\n    }\n}\n\nfn main() {\n    var c = C { n: 1 };\n    print(c.get(), \" \", c.twice(), \"\\n\");\n}\n"}}}
+p
+> 268
+{"jsonrpc":"2.0","id":4,"method":"textDocument/codeAction","params":{"textDocument":{"uri":"file://$REPO/tests/lint/needless_var_self_cli.kl"},"range":{"start":{"line":0,"character":0},"end":{"line":25,"character":0}},"context":{"diagnostics":[],"only":["quickfix"]}}}
+> 135
+{"jsonrpc":"2.0","method":"textDocument/didClose","params":{"textDocument":{"uri":"file://$REPO/tests/lint/needless_var_self_cli.kl"}}}
+p

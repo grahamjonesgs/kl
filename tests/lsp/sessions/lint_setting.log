@@ -18,3 +18,9 @@ p
 > 105
 {"jsonrpc":"2.0","method":"workspace/didChangeConfiguration","params":{"settings":{"kl":{"lint":false}}}}
 p
+> 97
+{"jsonrpc":"2.0","method":"workspace/didChangeConfiguration","params":{"settings":{"lint":true}}}
+p
+> 101
+{"jsonrpc":"2.0","method":"workspace/didChangeConfiguration","params":{"settings":{"kl.lint":false}}}
+p

@@ -27,7 +27,8 @@
 //! module (an error in the program's file, say), `publish` analyses the module on its own and
 //! shows that analysis' diagnostics in the module's text, after its program's (decision 9 (b),
 //! §92.8), but no lint (L2: its program's analysis stopped at an error, which hides every lint).
-//! The client's `kl.lint` (`initializationOptions.lint`, a configuration's `settings.kl.lint`;
+//! The client's `kl.lint` (`initializationOptions.lint`, a configuration's `settings.kl.lint`,
+//! or without `settings.kl` a flat `settings.lint` or `settings["kl.lint"]`;
 //! `set_lint`, L2, SELF_HOSTING_PLAN §129) turns the documents' lints on (the default) or off,
 //! dropping every analysis as a new target does.
 //! `KLK_LSP_NOCACHE=1` drops every analysis at every change (`invalidate`, the server before R2:
@@ -215,7 +216,8 @@ pub fn text_digest(text: str, target: str) -> String {
 }
 
 /// L2: a client setting's `kl.lint` (`initializationOptions.lint`, a configuration's
-/// `settings.kl.lint`) at `keys`: a boolean, else None (unset: no change).
+/// `settings.kl.lint`, `settings.lint` or `settings["kl.lint"]`) at `keys`: a boolean, else None
+/// (unset: no change).
 pub fn lint_setting(p: *const Json, keys: []const str) -> Option<bool> {
     match p.at(keys) {
         Some(j) => match *j {
@@ -566,7 +568,17 @@ impl Server {
             let t = if p.null_at(["settings", "kl"][..]) { p.str_at(["settings", "target"][..]) } else { p.str_at(["settings", "kl", "target"][..]) };
             // (A target that isn't a string is no target: klc's `t.str()`.)
             self.set_target(t);
-            self.set_lint(lint_setting(p, ["settings", "kl", "lint"][..]));
+            // (`kl.lint` as the extension sends it, `settings.kl.lint`; without a `kl` object, a
+            // flat `settings.lint` or `settings["kl.lint"]`, as other clients send it: the L2
+            // review's N7.)
+            let lint_on = if !p.null_at(["settings", "kl"][..]) {
+                lint_setting(p, ["settings", "kl", "lint"][..])
+            } else if !p.null_at(["settings", "lint"][..]) {
+                lint_setting(p, ["settings", "lint"][..])
+            } else {
+                lint_setting(p, ["settings", "kl.lint"][..])
+            };
+            self.set_lint(lint_on);
         }
     }
 

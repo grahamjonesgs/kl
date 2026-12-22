@@ -437,12 +437,10 @@ class KlLanguageClient {
     }
   }
 
-  onRequest(method, params) {
+  // (No `workspace/configuration`: the client doesn't declare `workspace.configuration`, and
+  // klc lsp never asks; the settings go in initializationOptions and didChangeConfiguration.)
+  onRequest(method) {
     switch (method) {
-      case 'workspace/configuration':
-        return ((params && params.items) || []).map((it) =>
-          it.section === 'kl' ? { target: this.target(), lint: this.lint() } : it.section === 'kl.target' ? this.target()
-            : it.section === 'kl.lint' ? this.lint() : null);
       case 'window/workDoneProgress/create':
       case 'client/registerCapability':
       case 'client/unregisterCapability':

@@ -21632,7 +21632,8 @@ and `klc lint` saying the same.
 
 1. **The editor shows `klc lint FILE`'s view of the program**, FILE the program's root (the
    document's own, or its program's for a module, R4b): its defaults, its nearest `.kllint`, the
-   attributes. No `-A`/`-W`/`-D`. A module open under two programs shows each program's view of
+   attributes. No `-A`/`-W`/`-D`. At the editor's target (`kl.target`, x86_64-linux by default:
+   `klc lint --target T FILE`; `klc lint` alone checks for klausscpu-linux; 129.9). A module open under two programs shows each program's view of
    it (deduped by key, as R4b does), so a `.kllint` between the two roots can differ; accepted.
 2. **An error shows `klc check`'s view**: no rule lints, klc's own warnings unleveled (with their
    codes). This is `klc lint`'s own behaviour on a program with errors (the L7 review's NIT 4,
@@ -21645,10 +21646,11 @@ and `klc lint` saying the same.
 5. **A lint's warning in a module that isn't open is not shown at the `use`** (an error is, and so
    is a lint at deny, which is an error): it shows when the module is opened. A module's
    fallback analysis (9 (b)) runs only when its program's stopped early, so it shows no lint.
-6. **Probe fixes**: the non-automatic `lint/` fixes of `single_match`, `question_mark`,
-   `needless_range_loop` and `needless_var_self` (lint_rules' `Found.auto` false), each through
-   `fix_checks`, which compares the errors only. The automatic ones (what `--fix` applies) are
-   offered without a probe, as `lintrun` checks them over the corpus.
+6. **Probe fixes**: the non-automatic `lint/` fixes of `single_match`, `question_mark` and
+   `needless_var_self` (lint_rules' `Found.auto` false), each through `fix_checks`, which
+   compares the errors only. The automatic ones (what `--fix` applies) are offered without a
+   probe, as `lintrun` checks them over the corpus; `needless_var_self`'s with the edits of the
+   methods it reaches (`Found.editor`, 129.9: alone it didn't check).
 7. **Allow on item.** The innermost item that can take a lint attribute: a function or method, a
    struct, an enum, a top-level variable, a trait, an `impl` (not a `test fn`, handler or device,
    which the parser refuses attributes on; a diagnostic outside every such item, at a `use`
@@ -21664,7 +21666,8 @@ and `klc lint` saying the same.
    `skip` of a missing file is not warned about in the server (stderr isn't the user's).
 9. **`kl.lint` default on**; off, the server publishes exactly as before L2 (no codes, tags or
    allow offers). The flag enters the C3 digest only when off, so the digests (and the stored
-   fault records) of the default don't change.
+   fault records) of the default don't change. Completion is not "as before": `#[allow(` lists
+   every lint name either way (129.9, N1).
 10. **No tests/run/.kllint** (the design's item for the editor's noise): tests/run's `lint`
    records are the false-positive set, and allowing four lints there would drop them from it.
 11. **`applyfix --lint-cli` not built**: the editor's lint fixes are `Found`'s `Diag.fixes`,
@@ -21794,6 +21797,87 @@ The full gates are the supervisor's.
 - The `#[` completion still offers only `allow(all_zero_drop)` (unchanged; the argument
   completions are where the names are).
 - pipeline.kl's `LINT_HOOK` doc names only `klc lint` as its installer (P6's file, left alone).
+
+### 129.9 Review fix-ups (the L2 review)
+
+The review (~/.cache/kl-l2-review/review.md; scripts and programs beside it): no blocker, one
+major, two minors, nine nits. First `kf21` (62eead8e, with main fc9aa819: P6 and P9b) merged in
+(97d6dc68): SELF_HOSTING_PLAN.md, lint.kl's header, lint_rules.kl and the lint/lintfix records
+conflicted. Per §131.6 m5: KF21's `tail_needs_brackets` kept and L2's `needs_parens` dropped
+(lint_rules.kl is now kf21's), one test file per lint: tests/lint/let_and_return_parens.kl
+folded into let_and_return_brackets.kl (`same`) and needless_return_brackets.kl (`back`, and
+`back_tail`, a `return` that is the tail without `;`), their records stored by key.
+`rename_p9b.py`: 0 changes, `--check`: renamed. `sh6.py sites`: unchanged. m5's two checks: the
+server never runs with `FIX_ON` set (only lint.kl `run` sets it; `editor_begin` builds its own
+`Opts` with `fix: false`), and `analyze`'s save and restore of `READ_HOOK` is lint.kl's
+`analyze`, which the server never calls (lsp_base.kl sets and clears its own hook around
+`pipeline.analyze_text`).
+
+- **MAJOR-1, `needless_var_self`'s fix alone.** **Bundled, not probed.** lint_rules.kl's
+  `Found` gains `editor: Option<Fix>`: the fix the editor offers in place of `d.fixes[0]`.
+  `needless_var_selfs` gives each reported method that reaches other methods through calls on
+  `self` (the rule's own edges, `from`/`to`) one fix that takes `self` in all of them
+  (`self_group`): "take `self` here and in `C.get`", "... `S.b` and `S.c`", "... 4 other
+  methods". The closure is well defined: a method is reported only when it isn't `need_all`
+  (the fixed point), so every method it reaches is reported too, and the set closed under
+  callees checks (each calls only methods of the set on `self`; their callers outside it keep
+  passing a writable view where a read-only one is taken). For `even`/`odd` each offer is the
+  whole cycle, the same edits. When a method reached is left (its `var` not found, its report
+  allowed or skipped: `need_left` but not `pub`), no bundle: the user kept that method, the fix
+  stays its own and the probe (it is non-automatic, `need_kept`) hides it, as before. A `pub`
+  method reached is changed with it, and the fix is a probe as a `pub` method's own is (it
+  checks, so `peek_more` now gets "take `self` here and in `C.peek`"). `--fix` is unchanged: it
+  applies `d.fixes[0]`, each method's own edit, all of a round together (a bundle there would
+  overlap its callees' fixes, and `lint_fix.choose` would refuse them). lint.kl `editor_end`
+  puts `editor` in place of `fixes[0]`.
+- **The applyfix gap.** sh6.py applyfix now counts any error the server shows after the fix
+  that it didn't show before (more of its `(severity, first line)` than before): `scope` as
+  before for "isn't declared"/"unknown name", **`error`** for any other (applyfix-known.txt
+  takes `error` entries). On L2's build (fecc4774, the review's) over the review's files it
+  finds MAJOR-1 at every site: 11 `error`s ("the method `C.get` takes `var self`, a writable
+  view, but `self` is a read-only pointer": needless_var_self.kl's `get_twice`, `even`, `odd`,
+  `peek_more`... (FLOOD-RESULT)
+- **MINOR-1, CR LF.** `allow_on_item` ends the inserted line as the item's own line ends
+  (`\r\n` in a CR LF file). Session `lint_allow_crlf` (a CR LF document: the three allow
+  offers end `\r\n`); the review's `fixcheck.py --crlf t/allow/main.kl`: no bare LF.
+- **MINOR-2.** Gone with KF21's `tail_needs_brackets`: the review's t/parens/main.kl's four
+  fixes check and keep the output. Its cases added: let_and_return_brackets.kl `g` (a `match`
+  over lines, then `?`) and `k` (`if .. as i64`), needless_return_brackets.kl `m` (`?` then
+  `.max(1)` inside `Some(..)`) and `m2` (`match {..}.max(1)`).
+- **N1, completion with `kl.lint` off**: left; the names are valid attributes with lints off
+  too (`klc lint` reads them), so listing them is right. Decision 9 says so.
+- **N2**: `needless_range_loop` (no fix) dropped from the probe list (lint.kl `editor_end`,
+  `Linted.probes`' doc, decision 6).
+- **N3, the target**: decision 1 and the guide's "In the editor" say `klc lint --target T
+  FILE`, T the editor's `kl.target`.
+- **N4**: a refused `.kllint` gives no allow offer (`Linted.attributes` false there); session
+  `lint_bad_config` asks for the code actions: none.
+- **N5, `.kllint` read once.** In the editor, `config_for` reads each candidate with
+  `paths.read_module` once, parses that text (`parse_config`, split from `read_config`) and keeps
+  what it found (`CONFIG_READS`: `ConfigRead { path, got }`); lsp_base.kl records those reads
+  as they are, not reading again. An unreadable one is still refused with `klc lint`'s message
+  (read again by `read_config`; its record is the failed read).
+- **N6, the fallback's levels**: noted, left. A module's own analysis (the fallback, decision
+  5) shows no rule lints but levels klc's own warnings by the module's nearest `.kllint` and
+  attributes, where decision 2 would show the program's (which has an error) unleveled.
+- **N7, the extension**: the `workspace/configuration` handler removed (the client never
+  declared `workspace.configuration`, and klc lsp never asks); the server takes `kl.lint` as a
+  flat `settings.lint` or `settings["kl.lint"]` when there is no `settings.kl` (session
+  `lint_setting`: both, on then off).
+- **N8**: guide 22's two long lines re-wrapped, the line count before its first program kept
+  (the intro at 82 columns; "Did you mean"'s paragraph one line shorter).
+- **N9**: `attr_target` lexes a file once per request (`AttrLex`, made by `actions_in`, kept
+  for the next diagnostic in the same file). The modules' own analyses still run the rules
+  (only the fallback's leveling uses them): left.
+
+Tests: session `lint_var_self_group` (tests/lsp/lint/varself/prog.kl: `a` → `b` → `c`,
+`even`/`odd`, `all` with four callees, `kept` calling an allowed method; and
+tests/lint/needless_var_self_left.kl and needless_var_self_cli.kl), `lint_allow_crlf`;
+`lint_probe_fixes`, `lint_bad_config` and `lint_setting` changed (above).
+
+(RECORDS)
+
+(CHECKS)
 
 ## 131. KF21: lint --fix safety and lint edges (2026-12-22)
 

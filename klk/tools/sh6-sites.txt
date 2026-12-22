@@ -217,7 +217,7 @@ fix	graph:drop_warning#1	klk/graph.kl:5961
 fix	graph:drop_warning#2	klk/graph.kl:5969
 lspfix	lsp_fix:offers#1	klk/lsp_fix.kl:274
 lspfix	lsp_fix:offers#2	klk/lsp_fix.kl:316
-lspfix	lsp_fix:allow_on_item#1	klk/lsp_fix.kl:625
+lspfix	lsp_fix:allow_on_item#1	klk/lsp_fix.kl:633
 lspfix	lsp_qfix:name_it_fixes#1	klk/lsp_qfix.kl:328
 lspfix	lsp_qfix:name_it_fixes#2	klk/lsp_qfix.kl:329
 lspfix	lsp_qfix:name_it_fixes#3	klk/lsp_qfix.kl:331

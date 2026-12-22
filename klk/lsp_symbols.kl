@@ -609,7 +609,19 @@ fn upper_hex(out: *String, v: Wide) {
 /// top-level variable, a trait, an `impl`; not a `test fn`, a handler or a device), as its whole
 /// span (`full`, decision 7's: from its first token, its attributes and `pub` with it) and its
 /// name as the outline shows it (an `impl` as `impl TRAIT for TYPE`). None: no such item.
-pub fn attr_target(a: *const Analysis, pos: u32) -> Option<(Span, String)> {
+/// `attr_target`'s tokens and lines of one file of an analysis, made once for every diagnostic
+/// of a request in that file (the L2 review's N9): `attr_lex` gives an empty one.
+pub struct AttrLex {
+    file: i64,
+    toks: [dyn]Token,
+    lines: Lines,
+}
+
+pub fn attr_lex() -> AttrLex {
+    AttrLex { file: -1, toks: [], lines: Lines.new("") }
+}
+
+pub fn attr_target(a: *const Analysis, pos: u32, lx: *AttrLex) -> Option<(Span, String)> {
     if a.failed || a.src.files.len == 0 {
         return None;
     }
@@ -617,11 +629,22 @@ pub fn attr_target(a: *const Analysis, pos: u32) -> Option<(Span, String)> {
     let f = &a.src.files[k];
     let m = lsp_base.mod_at(a.mods[..], f.base);
     let pre = if m > 0 && m < a.mm.list.len { format(a.mm.list[m].name, ".") } else { format("") };
-    var d = Diags.new();
-    var sy = Syms.new();
-    let toks = lexer.lex(f.text[..], f.base, &d, &sy);
-    let lines = Lines.new(f.text[..]);
-    let c = Ctx { tree: &a.tree, sy: &a.sy, m: &a.m, text: f.text[..], lines: &lines, base: f.base, pre: pre, toks: toks };
+    if lx.file != k {
+        var d = Diags.new();
+        var sy = Syms.new();
+        lx.toks = lexer.lex(f.text[..], f.base, &d, &sy);
+        lx.lines = Lines.new(f.text[..]);
+        lx.file = k;
+    }
+    let toks = take(&lx.toks);
+    let c = Ctx { tree: &a.tree, sy: &a.sy, m: &a.m, text: f.text[..], lines: &lx.lines, base: f.base, pre: pre, toks: toks };
+    let got = attr_item(&c, pos);
+    lx.toks = c.toks;
+    got
+}
+
+/// `attr_target`'s search, in the file of `c`.
+fn attr_item(c: *const Ctx, pos: u32) -> Option<(Span, String)> {
     var found = false;
     var best = Span.new(0, 0);
     var best_name: String = [];
@@ -629,7 +652,7 @@ pub fn attr_target(a: *const Analysis, pos: u32) -> Option<(Span, String)> {
     // and shown as `TYPE.m`.)
     var impls: [dyn]Span = [];
     var impl_types: [dyn]String = [];
-    for it in a.m.items.iter() {
+    for it in c.m.items.iter() {
         var sp = Span.new(0, 0);
         var nm: String = [];
         match *it {

@@ -617,8 +617,19 @@ fn config_for(path: str, o: *const Opts) -> Result<Config, String> {
     loop {
         let cand = paths.join(dir[..], ".kllint");
         if EDITOR {
-            let c = cand.clone();
-            CONFIG_READS.push(c);
+            // (The language server's: read once, the record of the read being of the text
+            // parsed, the L2 review's N5. Unreadable: `klc lint`'s own error, read again.)
+            let got = paths.read_module(cand[..]);
+            let gp = &got;
+            let text = match *gp {
+                paths.Read.Text(t) => Some(format(t)),
+                _ => None,
+            };
+            let rec = ConfigRead { path: cand.clone(), got: got };
+            CONFIG_READS.push(rec);
+            if let Some(t) = text {
+                return parse_config(cand[..], t);
+            }
         }
         if process.is_file(cand[..]) {
             return read_config(cand[..]);
@@ -645,12 +656,17 @@ fn shown_path(p: str) -> String {
 }
 
 fn read_config(full: str) -> Result<Config, String> {
-    let shown = shown_path(full);
-    let path = shown[..];
     let text = match paths.read_to_string(full) {
         Ok(t) => t,
-        Err(e) => return Err(format("can't read ", path, ": ", e)),
+        Err(e) => return Err(format("can't read ", shown_path(full), ": ", e)),
     };
+    parse_config(full, text)
+}
+
+/// The configuration the `.kllint` at `full` says, its text `text`.
+fn parse_config(full: str, text: String) -> Result<Config, String> {
+    let shown = shown_path(full);
+    let path = shown[..];
     var cfg = Config { path: format(path), lv: [], id: [], skip: [], attributes: true };
     let dir = format(paths.parent(full).unwrap_or(""));
     var line = 0;
@@ -1123,8 +1139,8 @@ pub struct Linted {
     from: i64,
     /// For each of `diags[from..]`: are its fixes probes, offered only when the program with
     /// their edits checks (the lint design's 2.7: `single_match`, `question_mark`'s `match`
-    /// form, `needless_range_loop` and `needless_var_self` on a `pub` method: the fixes of these
-    /// that `--fix` doesn't apply)?
+    /// form, and `needless_var_self` on a `pub` method or one that reaches a method `--fix`
+    /// leaves: the fixes of these that `--fix` doesn't apply)?
     probes: [dyn]bool,
     /// May the program take lint attributes (its `.kllint` doesn't say `attributes no`)?
     attributes: bool,
@@ -1144,7 +1160,14 @@ var ED_ERR: String = [];
 /// while what it read stays the same (lsp_base.kl `ReadRec`, R2), sees a `.kllint` made,
 /// changed or removed.
 var EDITOR: bool = false;
-pub var CONFIG_READS: [dyn]String = [];
+pub var CONFIG_READS: [dyn]ConfigRead = [];
+
+/// A `.kllint` path the language server's `config_for` looked at, and what it found there (the
+/// text it parsed, if any).
+pub struct ConfigRead {
+    path: String,
+    got: paths.Read,
+}
 
 /// L2: before the language server analyses the program at `path`: its configuration read as
 /// `klc lint FILE` reads it (the nearest `.kllint`; no command line), and the lint pass
@@ -1201,7 +1224,9 @@ pub fn editor_end(src: *const Source, diags: [dyn]Diag, ends: *[dyn]i64) -> Lint
         ds.push(Diag.new_warning(Span.new(0, 0), format("klc lint: ", ED_ERR, ": the editor shows no lints for this program")));
         var none: [dyn]bool = [];
         none.push(false);
-        return Linted { diags: ds, from: from, probes: none, attributes: true, scopes: scopes };
+        // (No "allow on item" either: `klc lint` refuses the whole program, and the file may
+        // say `attributes no` after the line it refused: the L2 review's N4.)
+        return Linted { diags: ds, from: from, probes: none, attributes: false, scopes: scopes };
     };
     let attributes = cfg.attributes;
     for d in ds.iter() {
@@ -1258,12 +1283,19 @@ pub fn editor_end(src: *const Source, diags: [dyn]Diag, ends: *[dyn]i64) -> Lint
             continue;
         }
         var d = f.d.clone();
+        // (The editor offers a fix on its own: one that checks only with other diagnostics'
+        // fixes, as `--fix` applies them, is offered with their edits: `Found.editor`.)
+        if let Some(e) = f.editor {
+            if d.fixes.len > 0 {
+                d.fixes[0] = e.clone();
+            }
+        }
         d.lint = lintnames.find(name(f.lint));
         if level_in(scopes[..], f.lint, f.d.span.lo, lv) == DENY {
             d.warning = false;
         }
         out.push(d);
-        probes.push(!f.auto && (f.lint == lint_rules.SINGLE_MATCH || f.lint == lint_rules.QUESTION_MARK || f.lint == lint_rules.NEEDLESS_RANGE_LOOP || f.lint == lint_rules.NEEDLESS_VAR_SELF));
+        probes.push(!f.auto && (f.lint == lint_rules.SINGLE_MATCH || f.lint == lint_rules.QUESTION_MARK || f.lint == lint_rules.NEEDLESS_VAR_SELF));
     }
     Linted { diags: out, from: from, probes: probes, attributes: attributes, scopes: scopes }
 }

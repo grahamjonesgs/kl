@@ -496,6 +496,8 @@ fn text_edit(a: *const Analysis, sp0: Span, text: str) -> (String, Json) {
 /// The quick fixes of analysis `a` for the diagnostics shown on `uri` whose range meets (start,
 /// end) (klc's `actions_in`).
 fn actions_in(a: *Analysis, uri: str, start: LC, end: LC, target: str, out: *[dyn]Json) {
+    // ("Allow on item"'s tokens of a file, made once for the request's diagnostics in it.)
+    var lx = lsp_symbols.attr_lex();
     var order: [dyn]i64 = [];
     for i in 0..a.diags.len {
         order.push(i);
@@ -526,7 +528,7 @@ fn actions_in(a: *Analysis, uri: str, start: LC, end: LC, target: str, out: *[dy
             os = kept;
         }
         if a.linted && a.attributes && d.lint >= 0 {
-            if let Some(o) = allow_on_item(a, &d) {
+            if let Some(o) = allow_on_item(a, &d, &lx) {
                 os.push(o);
             }
         }
@@ -594,8 +596,8 @@ fn actions_in(a: *Analysis, uri: str, start: LC, end: LC, target: str, out: *[dy
 /// lsp_symbols.kl `attr_target`), at the item's indentation. None when there is none, when the
 /// item doesn't start its line, or when a lint attribute on the item, or inside it around the
 /// diagnostic, names the lint, its group or `all` (`Analysis.scopes`): it would undo the allow.
-fn allow_on_item(a: *const Analysis, d: *const Diag) -> Option<Offer> {
-    let (full, item) = lsp_symbols.attr_target(a, d.span.lo)?;
+fn allow_on_item(a: *const Analysis, d: *const Diag, lx: *lsp_symbols.AttrLex) -> Option<Offer> {
+    let (full, item) = lsp_symbols.attr_target(a, d.span.lo, lx)?;
     let fi = a.src.file_at(full.lo);
     let base = a.src.files[fi].base;
     let t = a.src.files[fi].text[..];
@@ -619,9 +621,15 @@ fn allow_on_item(a: *const Analysis, d: *const Diag) -> Option<Offer> {
             }
         }
     }
+    // (The item's line's own ending: a CR LF file gets `\r\n`, the L2 review's MINOR-1.)
+    var le = at;
+    while le < t.len && t[le] != '\n' {
+        le += 1;
+    }
+    let eol = if le < t.len && le > at && t[le - 1] == '\r' { "\r\n" } else { "\n" };
     var es: [dyn]Edit = [];
     let pos = (base + ls) as u32;
-    es.push(Edit { span: Span { lo: pos, hi: pos }, text: format(t[ls..at], "#[allow(", nm, ")]\n") });
+    es.push(Edit { span: Span { lo: pos, hi: pos }, text: format(t[ls..at], "#[allow(", nm, ")]", eol) });
     Some(Offer { title: format("allow `", nm, "` on `", item, "`"), edits: es, site: format("lspfix/lsp_fix:allow_on_item#1") })
 }
 

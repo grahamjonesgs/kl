@@ -3,7 +3,8 @@
 // `- 1` (an error), so the fix brackets the value. A value that is one `if` or `match`
 // whole isn't bracketed; one followed by `?` is (the KF21 review's m1: the checker's `?` is a
 // `match` of the whole value's span). `back` and `back_tail` (L2's: a block first; a `return`
-// that is the tail, with no `;`).
+// that is the tail, with no `;`). `m` and `m2`, the L2 review's (MINOR-2): a `match` over
+// lines then `?` inside a call, and then a method call.
 // lint-run
 fn a(c: bool) -> i64 {
     return if c { 10 } else { 20 } - 1; // lint: needless_return
@@ -45,6 +46,20 @@ fn back_tail(k: i64) -> i64 {
     return match k { 0 => 1, _ => 2 } * 3 // lint: needless_return
 }
 
+fn m(o: Option<i64>) -> Option<i64> {
+    return Some(match o { // lint: needless_return
+        Some(x) => Some(x + 1),
+        None => None,
+    }?.max(1));
+}
+
+fn m2(o: Option<i64>) -> i64 {
+    return match o { // lint: needless_return
+        Some(x) => x,
+        None => 0,
+    }.max(1);
+}
+
 fn main() {
-    print(a(true), " ", b(0), " ", d(5), " ", e(false), " ", f(4), " ", g(1), " ", h('a'), " ", q(true).unwrap(), " ", back(1, 2), " ", back_tail(1), "\n");
+    print(a(true), " ", b(0), " ", d(5), " ", e(false), " ", f(4), " ", g(1), " ", h('a'), " ", q(true).unwrap(), " ", back(1, 2), " ", back_tail(1), " ", m(Some(1)).unwrap_or(0), " ", m2(None), "\n");
 }

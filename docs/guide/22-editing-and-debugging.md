@@ -1,10 +1,10 @@
 # 22. Editing, building and debugging in VS Code
 
-The `editors/vscode` extension makes VS Code a Kl IDE: errors and lints as you type,
-hovers that show types and registers, go to definition, completion, an
-outline, rename, signature help, quick fixes, formatting, build and run commands for the PC, the emulator and the
-board, and source-level debugging on all three targets. Three pieces of klc
-do the work underneath, and all work without VS Code:
+The `editors/vscode` extension makes VS Code a Kl IDE: errors and lints as you
+type, hovers that show types and registers, go to definition, completion, an
+outline, rename, signature help, quick fixes, formatting, build and run commands
+for the PC, the emulator and the board, and source-level debugging on all three
+targets. Three pieces of klc do the work underneath, and all work without VS Code:
 
 - `klc lsp`, a language server: the editor sends it your text as you type,
   and it runs the whole compiler front end on it (types, ownership and
@@ -32,7 +32,8 @@ recording where this checkout's klc is, and installs it with
 `~/.vscode/extensions` by hand doesn't work: VS Code ignores an extension
 it didn't install. For Remote-SSH, install the same `.vsix` in the remote
 window with **Extensions: Install from VSIX...**.)
-Then run **Developer: Reload Window** from the Command Palette. Run the script again after pulling changes to the extension.
+Then run **Developer: Reload Window** from the Command Palette. Run the
+script again after pulling changes to the extension.
 
 The extension finds its tools without settings when the checkouts sit side
 by side, as on the PC: klc from the checkout the script ran from (or
@@ -348,11 +349,10 @@ it (Ctrl+. on the problem), and the fix is a precise edit:
 | a setter storing a parameter whose view lifetime isn't written ("can't store `t` in `self.f`", chapter 6) | name `t`'s lifetime: `t: str<'a>`, one offer per lifetime in scope, each only when the program then has no new error |
 
 "Did you mean" suggests only what fits there: a value where a value is
-needed (not a module or `print`), a constant in a constant's value, a
-module or type before a `.`, a method the calling module may call; of
-two equally close names, a swap of two letters first (`i46`: `i64`).
-Names of one or two letters get a suggestion only for a difference of
-case.
+needed (not a module or `print`), a constant in a constant's value, a module
+or type before a `.`, a method the calling module may call; of two equally
+close names, a swap of two letters first (`i46`: `i64`). Names of one or two
+letters get a suggestion only for a difference of case.
 
 Each fix only gets past its own problem: making `x` a `var` can't decide
 whether changing it was right. Fixes are offered on a module's file too,
@@ -987,10 +987,11 @@ A handler (`interrupt`, `every`) and a `test fn` take no attributes, so
 `-A` or a `.kllint`.
 
 **In the editor.** With `kl.lint` on (the default), the language server
-shows what `klc lint FILE` would report for the program you edit, as you
-type: each lint at its level (its default, the nearest `.kllint`, the
-attributes; no `-A`, `-W` or `-D`), with its name as the problem's code and
-`klc lint` as its source. Unused and unreachable code (`unused_variable`,
+shows what `klc lint --target T FILE` would report for the program you edit,
+as you type, T the editor's own target (`kl.target`, x86_64-linux unless you
+change it; `klc lint` alone checks for klausscpu-linux): each lint at its
+level (its default, the nearest `.kllint`, the attributes; no `-A`, `-W` or
+`-D`), with its name as the problem's code and `klc lint` as its source. Unused and unreachable code (`unused_variable`,
 `unused_import`, `unused_param`, `dead_code`, `unreachable_code`) is greyed
 out. klc's own warnings carry their names and follow the same levels. A
 program with an error shows no lint until it checks again, in every file of
@@ -1000,7 +1001,9 @@ is shown at the `use`). The light bulb offers each lint's fixes, those
 `--fix` leaves to you as well, but a fix that could break the program
 (`single_match`'s `if let`, `question_mark`'s `match` form,
 `needless_var_self` on a `pub` method) only when the program with it still
-checks. Every lint also offers "allow `NAME` on `ITEM`", which writes
+checks. `needless_var_self` on a method that calls others it reports, on
+`self`, takes `self` in all of them at once ("take `self` here and in
+`C.get`"): alone, the call would need the `var self` it took away. Every lint also offers "allow `NAME` on `ITEM`", which writes
 `#[allow(NAME)]` on its own line before the function, method, struct,
 enum, trait, `impl` or top-level variable around it; not under a `.kllint`
 that says `attributes no` (klk's), not inside a handler or a `test fn`, and

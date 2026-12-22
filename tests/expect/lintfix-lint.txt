@@ -319,32 +319,43 @@ diff| +        mk(20).k // lint: let_and_return
 
 == lintfix tests/lint/let_and_return_brackets.kl
 status 0
-klc lint: tests/lint/let_and_return_brackets.kl: fixed 6 (let_and_return 6)
+klc lint: tests/lint/let_and_return_brackets.kl: fixed 8 (let_and_return 8)
 run status 0
-run| 9 14 14 1 5 true
+run| 9 14 14 1 5 true 3 1
 run: the same before and after --fix
 run-checked: the same before and after --fix
-diff| @@ -9,2 +9 @@
+diff| @@ -11,2 +11 @@
 diff| -    let x = if c { 10 } else { 20 } - 1;
 diff| -    x // lint: let_and_return
 diff| +    (if c { 10 } else { 20 } - 1) // lint: let_and_return
-diff| @@ -14,2 +13 @@
+diff| @@ -16,2 +15 @@
 diff| -    let r = if c { Some(Some(1)) } else { None }?;
 diff| -    r // lint: let_and_return
 diff| +    (if c { Some(Some(1)) } else { None }?) // lint: let_and_return
-diff| @@ -19,2 +17 @@
+diff| @@ -21,2 +19 @@
 diff| -    let r = match n { 0 => Some(Some(5)), _ => None }?;
 diff| -    r // lint: let_and_return
 diff| +    (match n { 0 => Some(Some(5)), _ => None }?) // lint: let_and_return
-diff| @@ -24,2 +21 @@
+diff| @@ -26,2 +23 @@
 diff| -    let r = { a } == { b };
 diff| -    r // lint: let_and_return
 diff| +    ({ a } == { b }) // lint: let_and_return
-diff| @@ -30,2 +26 @@
+diff| @@ -31 +27 @@
+diff| -    let r = match o {
+diff| +    (match o {
+diff| @@ -34,2 +30 @@
+diff| -    }?;
+diff| -    r // lint: let_and_return
+diff| +    }?) // lint: let_and_return
+diff| @@ -39,2 +34 @@
+diff| -    let v = if c { 1 } else { 2 } as i64;
+diff| -    v // lint: let_and_return
+diff| +    (if c { 1 } else { 2 } as i64) // lint: let_and_return
+diff| @@ -45,2 +39 @@
 diff| -        let y = match 3 { 3 => 7, _ => 8 } * 2;
 diff| -        y // lint: let_and_return
 diff| +        (match 3 { 3 => 7, _ => 8 } * 2) // lint: let_and_return
-diff| @@ -34,2 +29 @@
+diff| @@ -49,2 +42 @@
 diff| -        let z = if v > 3 { v } else { 0 };
 diff| -        z // lint: let_and_return
 diff| +        if v > 3 { v } else { 0 } // lint: let_and_return
@@ -558,41 +569,53 @@ diff| +    mk(k) // lint: needless_return
 
 == lintfix tests/lint/needless_return_brackets.kl
 status 0
-klc lint: tests/lint/needless_return_brackets.kl: fixed 10 (needless_return 10)
+klc lint: tests/lint/needless_return_brackets.kl: fixed 12 (needless_return 12)
 run status 0
-run| 9 200 4 2 5 2 true 2 true 6
+run| 9 200 4 2 5 2 true 2 true 6 2 1
 run: the same before and after --fix
 run-checked: the same before and after --fix
-diff| @@ -9 +9 @@
+diff| @@ -10 +10 @@
 diff| -    return if c { 10 } else { 20 } - 1; // lint: needless_return
 diff| +    (if c { 10 } else { 20 } - 1) // lint: needless_return
-diff| @@ -13 +13 @@
+diff| @@ -14 +14 @@
 diff| -    return match n { 0 => 100, _ => 200 } * 2; // lint: needless_return
 diff| +    (match n { 0 => 100, _ => 200 } * 2) // lint: needless_return
-diff| @@ -17 +17 @@
+diff| @@ -18 +18 @@
 diff| -    return { n } - 1; // lint: needless_return
 diff| +    ({ n } - 1) // lint: needless_return
-diff| @@ -21 +21 @@
+diff| @@ -22 +22 @@
 diff| -    return if c { 1 } else { 2 }; // lint: needless_return
 diff| +    if c { 1 } else { 2 } // lint: needless_return
-diff| @@ -25 +25 @@
+diff| @@ -26 +26 @@
 diff| -    return loop { break n; } + 1; // lint: needless_return
 diff| +    (loop { break n; } + 1) // lint: needless_return
-diff| @@ -29 +29 @@
+diff| @@ -30 +30 @@
 diff| -    return 'out: loop { break 'out n; } + 1; // lint: needless_return
 diff| +    ('out: loop { break 'out n; } + 1) // lint: needless_return
-diff| @@ -33 +33 @@
+diff| @@ -34 +34 @@
 diff| -    return 'a' == c; // lint: needless_return
 diff| +    'a' == c // lint: needless_return
-diff| @@ -37 +37 @@
+diff| @@ -38 +38 @@
 diff| -    return if c { Some(Some(2)) } else { None }?; // lint: needless_return
 diff| +    (if c { Some(Some(2)) } else { None }?) // lint: needless_return
-diff| @@ -41 +41 @@
+diff| @@ -42 +42 @@
 diff| -    return { a } < { b }; // lint: needless_return
 diff| +    ({ a } < { b }) // lint: needless_return
-diff| @@ -45 +45 @@
+diff| @@ -46 +46 @@
 diff| -    return match k { 0 => 1, _ => 2 } * 3 // lint: needless_return
 diff| +    (match k { 0 => 1, _ => 2 } * 3) // lint: needless_return
+diff| @@ -50 +50 @@
+diff| -    return Some(match o { // lint: needless_return
+diff| +    Some(match o { // lint: needless_return
+diff| @@ -53 +53 @@
+diff| -    }?.max(1));
+diff| +    }?.max(1))
+diff| @@ -57 +57 @@
+diff| -    return match o { // lint: needless_return
+diff| +    (match o { // lint: needless_return
+diff| @@ -60 +60 @@
+diff| -    }.max(1);
+diff| +    }.max(1))
 
 == lintfix tests/lint/needless_var.kl
 status 0
