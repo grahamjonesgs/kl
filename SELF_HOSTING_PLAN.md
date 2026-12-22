@@ -19829,8 +19829,9 @@ lint-clean, and lint-repo.sh's gate over it. Branch `lint8`, from main f8e092a2 
   without it. With every library in one root, uart.kl's and random.kl's `use board;` were
   "removable" (the root loads board anyway): false positives. As separate roots, a `use` is
   removed only if every root that loads the file says so (L3's M1 rule, `others_allow`), so a
-  library is judged as a program's only one. Cost: 21 analyses, ~0.55 s at klausscpu-linux,
-  ~0.45 s at klausscpu-none, 17 MB peak.
+  library is judged as a program's only one. Cost: 41 analyses (21 roots, and L3's M1 pre-pass
+  analyses every root after the first once beforehand), ~0.55 s at klausscpu-linux, ~0.45 s at
+  klausscpu-none, 17 MB peak.
 - **What is linted.** lint_rules.kl `LIB` flips its file filter (`own_span`: the library's
   files, `Program.texts_lib`, are the program's own; the roots are not), and lint_scope.kl `LIB`
   takes the library modules' lint attributes instead of the program's (none in lib/ today). The
@@ -19937,12 +19938,14 @@ whose library L8 didn't change; stored with `--update KEY`, the keys in
    `--checked`, random.kl's tests). frozen: ownmut 157 (mutants of the same tests/run
    programs: status and errors as stored, only the IR digest) and probes 64 (SH5's probes that
    use the `os` family: all 64 checked by their text).
-2. **Doc pages showing the library's source**: doc-programs 67 and doc-fail 1 (the
-   `os.kl.html`, `random.kl.html` and `child.kl.html` source pages a program's documentation
-   carries; `process.html` in 10, whose `impl` anchors are named by their offset in the
-   libraries' text, which os.kl's +24 bytes move; `frag.html` for `--fragment`); doc 4 (`doc
-   --lib` and its forms: every page carries the search index, whose `impl` anchors move the same
-   way).
+2. **Doc pages showing the library's source**: doc-programs 67 (the pages that moved in them:
+   the `os.kl.html` and `random.kl.html` source pages a program's documentation carries, 56 and
+   6; `process.html`, 10, whose `impl` anchors are named by their offset in the libraries' text,
+   which os.kl's +24 bytes move; `frag.html`, 5, for `--fragment`; no documented program loads
+   `child`, so no `child.kl.html` moved) and doc-fail 1 (`tests/fail/child_baremetal.kl --fragment`: `kill(var
+   self` to `kill(self`, and process's `trait-impl.ExitStatus.42885` to `.42905`, +24 for os.kl
+   and -4 for child.kl; the L8 review's n3); doc 4 (`doc --lib` and its forms: every page carries
+   the search index, whose `impl` anchors move the same way).
 3. **unitgold 193** (mono.tests 188, jlib.tests 5): the hook D dump lists each library text's
    digest and the library's functions, so a program that loads os.kl gains the three `_` locals
    (3 lines more) and one that loads random.kl has its tests' `_` locals; the digests move.
@@ -19951,9 +19954,71 @@ whose library L8 didn't change; stored with `--update KEY`, the keys in
    and `-D warnings --lib --target klausscpu-none` (status 0, nothing said), `--lib x.kl` and
    `--lib --fix` (usage errors).
 5. **frozen fmtmut lib/child.kl** (1): the edited file's mutants.
+6. **The language server's records over the library** (lspgold 47 of 5,556: gen 40, live 5,
+   columns 1, compl 1; lspnocache's 5 of 1,088 are among them; stored in §122.6). Read in full:
+   each job run with main's klc on main's tree and with this klc on this tree, every message
+   compared (~/.cache/kl-lint8-tmp/full0, full1, lspcls/cmp.txt):
+   - **the library copies' directory** (40: gen 36, live 3, columns 1): the server writes each
+     library a program loads to `$XDG/klc/lib/<the text's digest>/NAME.kl`, which a definition or
+     reference into it names; os.kl's, random.kl's and child.kl's edits move the directory, and
+     the `tree` listing with it. Nothing else differs (the programs that use `os`, `random` or
+     `child`, and lib/fs.kl's and lib/process.kl's sessions, which load os.kl);
+   - **the library's text in an answer** (5): `compl uninoeol_lib_child.kl`, `Child.kill(var
+     self, ...)` to `kill(self, ...)` in three completions' detail; `gen` and `live gen
+     lib/random.kl`, a completion's local `i` to `_` (the test's `for _`); `gen` and `live gen
+     tests/fail/os_file_let.kl`, references to os.kl's `f` in `read_file` at column 14 to 22
+     (`let _ = f.close()`);
+   - **a session generated from an edited file** (2): `gen lib/os.kl` and `gen lib/child.kl`.
+     sh6.py `gen_program` seeds by the path, but its draws depend on the text (positions, its
+     length, the mutations), so a changed file gets another session and every message moves.
+     Checked as transcripts of the new sessions: no panic, no stderr, the same publishes (18 and
+     17), the errors rename refusals and unsupported methods at the new positions. child.kl's new session draws the generator's
+     "exit without shutdown, now and then" (its last line, 15%), so its status goes from 0 to 1
+     (LSP: `exit` without `shutdown` exits 1), and 132 messages become 123. That is by design,
+     not a quirk to fix: 421 of the 2,972 stored gen records are status 1 this way, and changing
+     the generator would move every gen record.
 
 After storing, the same gates again (logs ~/.cache/kl-lint8-tmp/gates2): **PASS**, expect 25,938
 jobs, lint 1,672, lintrun 1,412, frozen 52,642, unitgold 777, all 0 differ; lintrepo clean.
 
 Not run here (the supervisor's batch): lspgold (hover and definitions show lib's text: `kill`'s
-signature), suite, selfcheck, props, applyfix, unittests.
+signature), suite, selfcheck, props, applyfix, unittests. (The review ran lspgold: 47 records had
+moved, not one: class 6 above, stored in §122.6.)
+
+
+### 122.6 Review fix-ups
+
+The review (~/.cache/kl-lint8-review/review.md: no BLOCKER, 1 MAJOR, 1 MINOR, 7 NIT) and what was
+done:
+
+- **M1, lspgold and lspnocache**: the 47 records of §122.5's class 6, read as it says, stored with
+  `lspgold.py --update KEY...` (keys ~/.cache/kl-lint8-tmp/keys-lspgold.txt); `--nocache` stores
+  nothing and judges the stored records, so its 5 pass with them. The `gen lib/child.kl` status 1
+  is the generator's deliberate "exit without shutdown" draw, stored as it is.
+- **m1, `klc lint --help` and guide 22**: HELP gains a paragraph before the levels: `--lib` lints
+  the embedded libraries, each as a program's only library, not the Linux ones (`os`, `process`,
+  `fs`, `child`) at klausscpu-none; no FILE and no `--fix` with it; no `.kllint` read, only
+  `--config FILE`'s; and the levels' `.kllint` step says "none with --lib". Guide 22: the
+  paragraph after the synopsis says the same (6 lines for 5), the levels list's step 2 "(below;
+  none with `--lib`)", and the levels paragraph's last sentence is shorter by the line ("Each step
+  below overrides the one before"), so the chapter keeps its 1,001 lines. Records: lint-cli
+  `--help`.
+- **n1**: gates.sh's `lintrepo` comment names the library run.
+- **n2**: §122.1's cost is 41 analyses (the L3 M1 pre-pass).
+- **n3**: §122.5's class 2 corrected: no `child.kl.html` moved; child's one move is doc-fail's
+  `child_baremetal.kl --fragment`.
+- **n4**: lint.kl says where the Linux-only list comes from (names.kl `baremetal_uses`: `os` and
+  the process family) and that it must be kept in step. Not derived: names.kl holds it as code
+  (`baremetal_family` calls), not a list, and a library missing here fails `--lib --target
+  klausscpu-none` with its compile error rather than passing.
+- **n5**: `--lib` prints one `N errors found` for all its roots (lint.kl `report`'s `count`, the
+  total at the end; a compile error's report keeps its own line). New record lint-cli `-D
+  needless_range_loop --lib`: the library's 8 hits (hash.kl, process.kl, ascii.kl, child.kl), each
+  once, then `8 errors found` once, status 1. FILE roots are unchanged (one line a root).
+- **n6**: lint-repo.sh resolves `--klc` and `--tmp` against the caller's directory before its
+  `cd` (checked from /tmp with relative paths: clean).
+- **n7**: an OPEN_ITEMS note under L8 (klc's own warnings in library code reach every program
+  that loads it; moot while the `--lib` gate keeps lib/ free of them).
+
+build/ from `bootstrap/build.sh` (the fixed point holds at both targets). `klc lint -D warnings`
+on klk is silent; lint-repo.sh is clean (298 programs, the library at both targets).

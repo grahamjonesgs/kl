@@ -85,7 +85,7 @@ pub let WARN: i64 = lintnames.WARN;
 pub let DENY: i64 = lintnames.DENY;
 
 /// `--help`'s text after the usage (the usage errors print the usage alone).
-let HELP: str = "\nLevels, weakest first: each lint's default; the nearest `.kllint` (in the file's directory,\nelse the nearest parent's, up to `/`), or --config FILE; -A/-W/-D left to right; the\nattributes #[allow(NAME)], #[warn(NAME)] and #[deny(NAME)] on an item, `impl`, trait or\nmethod (the innermost wins); then -D warnings, which denies the lints still at warn (the\ncompiler's own warnings too).\n.kllint: `allow|warn|deny NAME|GROUP...`, `skip FILE...` (relative to it), `attributes\nno|yes`, `#` comments. A child directory's .kllint replaces its parent's: they are not merged.\n--names lists every lint name klc accepts in an attribute (its own warnings' too): name,\ngroup, default level. klc's own warnings (all_zero_drop, raw_outlives_owner, ...: --list\nshows them last) are lints like the others here; `klc build` and `check` read only the\nattributes, and only to silence one: #[allow(NAME)] around it (or on the type, for\nall_zero_drop) silences it there, and #[warn] or #[deny] inside undoes that but leaves it a\nwarning.\n";
+let HELP: str = "\n--lib lints klc's embedded libraries instead of FILEs, each as a program's only library\n(at klausscpu-none not the Linux ones: os, process, fs, child). It takes no FILE and no\n--fix (edit lib/ and rebuild klc), and reads no `.kllint`: only --config FILE's.\nLevels, weakest first: each lint's default; the nearest `.kllint` (in the file's directory,\nelse the nearest parent's, up to `/`; none with --lib), or --config FILE; -A/-W/-D left to\nright; the attributes #[allow(NAME)], #[warn(NAME)] and #[deny(NAME)] on an item, `impl`,\ntrait or method (the innermost wins); then -D warnings, which denies the lints still at warn\n(the compiler's own warnings too).\n.kllint: `allow|warn|deny NAME|GROUP...`, `skip FILE...` (relative to it), `attributes\nno|yes`, `#` comments. A child directory's .kllint replaces its parent's: they are not merged.\n--names lists every lint name klc accepts in an attribute (its own warnings' too): name,\ngroup, default level. klc's own warnings (all_zero_drop, raw_outlives_owner, ...: --list\nshows them last) are lints like the others here; `klc build` and `check` read only the\nattributes, and only to silence one: #[allow(NAME)] around it (or on the type, for\nall_zero_drop) silences it there, and #[warn] or #[deny] inside undoes that but leaves it a\nwarning.\n";
 
 let USAGE: str = "usage: klc lint [-A NAME|GROUP]... [-W NAME|GROUP]... [-D NAME|GROUP|warnings]... [--fix]\n                [--config FILE] [--target TARGET] [--mmio linux|mock] (FILE.kl... | --lib)\n       klc lint --list            the lints: name, group, default level, one line each\n       klc lint --explain NAME    what a lint flags and why, with an example\n";
 
@@ -388,7 +388,9 @@ pub fn run(args: []const str) -> i64 {
         // (A root for each library: a program that uses it alone, in a directory that isn't
         // there, so no file on disk is taken for a library. A `use` of one library in another
         // is then judged in every program that loads it, as `unused_import` judges several
-        // roots. Bare metal can't use the Linux ones.)
+        // roots. Bare metal can't use the Linux ones: the list below is names.kl
+        // `baremetal_uses`'s, `os` and the process family, and must be kept in step with it; a
+        // Linux library missing here fails `--lib --target klausscpu-none` with its error.)
         for n in modules.LIBRARY_NAMES {
             if o.target == "klausscpu-none" && (n == "os" || n == "process" || n == "fs" || n == "child") {
                 continue;
@@ -400,6 +402,8 @@ pub fn run(args: []const str) -> i64 {
         return usage_error("no files given (or --lib)");
     }
     var status = 0;
+    // (The lint errors reported, every root's: `--lib` counts them once, at the end.)
+    var lint_errors = 0;
     var seen: collections.StrSet = collections.StrSet.new();
     var canon: collections.StrMap<String> = collections.StrMap.new();
     // (The L3 review's M1: with more than one root, a whole `use` goes only if every root that
@@ -456,14 +460,19 @@ pub fn run(args: []const str) -> i64 {
             return 70;
         }
         note_root(fi, &run);
-        let out = report(&run, &cfg, &lv, &seen, &canon);
+        let out = report(&run, &cfg, &lv, &seen, &canon, !o.lib);
         os.eprint(out.text);
         if out.errors > 0 {
             status = 1;
         }
+        lint_errors += out.lints;
         if os.getenv("KLK_LINT_TIMES").is_some() {
             os.eprint("lint: ", path, ": analysis ", run.ms, " ms, rules ", lint_rules.TIME_MS, " ms\n");
         }
+    }
+    if o.lib && lint_errors > 0 {
+        // (`--lib`'s roots are one library: one count, not one a root; the L8 review's n5.)
+        os.eprint(found_line(lint_errors));
     }
     status
 }
@@ -919,15 +928,29 @@ fn shown_at(r: *const Run, k: i64, pos: u32, cfg: *const Config, lv: *const Lv, 
 struct Out {
     text: String,
     errors: i64,
+    /// The lint errors among `errors` (a compile error's report has its own count line).
+    lints: i64,
+}
+
+/// `N errors found`, the report's last line.
+fn found_line(errors: i64) -> String {
+    var out: String = [];
+    append(&out, errors, " error");
+    if errors != 1 {
+        append(&out, "s");
+    }
+    append(&out, " found\n");
+    out
 }
 
 /// The root's diagnostics: the compiler's, and (if it checked) the lints shown, by offset; a
 /// lint already reported for another root is left out. klc's own warnings are lints (L7): each
-/// is shown at its level, as a rule's diagnostic is, with the same note line.
-fn report(r: *const Run, cfg: *const Config, lv: *const Lv, seen: *collections.StrSet, canon: *collections.StrMap<String>) -> Out {
+/// is shown at its level, as a rule's diagnostic is, with the same note line. `N errors found`
+/// ends it if `count` (`--lib` prints one for all its roots).
+fn report(r: *const Run, cfg: *const Config, lv: *const Lv, seen: *collections.StrSet, canon: *collections.StrMap<String>, count: bool) -> Out {
     let src = &r.a.src;
     if r.a.diags.has_errors() {
-        return Out { text: r.a.diags.render_all(src), errors: 1 };
+        return Out { text: r.a.diags.render_all(src), errors: 1, lints: 0 };
     }
     // (Entries: a compiler diagnostic as its index, a lint as -1 - its index. The compiler's
     // diagnostics, and the lint attributes `attributes no` refuses.)
@@ -1004,14 +1027,10 @@ fn report(r: *const Run, cfg: *const Config, lv: *const Lv, seen: *collections.S
         }
         append(&out, "  = note: lint `", name(f.lint), "` (", group(f.lint), ")\n");
     }
-    if errors > 0 {
-        append(&out, errors, " error");
-        if errors != 1 {
-            append(&out, "s");
-        }
-        append(&out, " found\n");
+    if errors > 0 && count {
+        append(&out, found_line(errors));
     }
-    Out { text: out, errors: errors }
+    Out { text: out, errors: errors, lints: errors }
 }
 
 /// `attributes no` (L1b; the lint design's 2.3): each lint attribute of the root's program is an

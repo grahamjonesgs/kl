@@ -24,21 +24,24 @@
 # at the end. Exit 0 iff every run is clean and there are at least MIN_PROGRAMS programs (297 in
 # L5: an extraction that finds none must not pass). gates.sh's `lintrepo` gate runs it.
 set -u
-cd "$(dirname "$0")/../.." || exit 2
-REPO=$PWD
-K=$REPO/build/klc
+# (The paths given are resolved against the caller's directory, before the `cd`: the L8 review's
+# n6, where a relative --klc left K empty.)
+K=
 TMP=
 JOBS=$(nproc)
 MIN_PROGRAMS=250
 while [ $# -gt 0 ]; do
     case "$1" in
-        --klc) K=$(realpath "$2"); shift ;;
-        --tmp) TMP=$2; shift ;;
+        --klc) K=$(realpath -- "$2") || exit 2; shift ;;
+        --tmp) TMP=$(realpath -m -- "$2") || exit 2; shift ;;
         --jobs) JOBS=$2; shift ;;
         *) echo "usage: lint-repo.sh [--klc K] [--tmp DIR] [--jobs N]" >&2; exit 2 ;;
     esac
     shift
 done
+cd "$(dirname "$0")/../.." || exit 2
+REPO=$PWD
+[ -n "$K" ] || K=$REPO/build/klc
 OWN_TMP=0
 if [ -z "$TMP" ]; then
     TMP=$(mktemp -d "$HOME/.cache/kl-lint-repo.XXXXXX") || exit 2

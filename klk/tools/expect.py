@@ -1688,7 +1688,8 @@ def lint_jobs(ctx):
         jobs.append(Job('lint', shard, key, fn))
     cases = [['--list'], ['--help'], [], ['--frobnicate', 'x.kl'], ['--explain'], ['--explain', 'unused_varable'],
              ['-W', 'warnings', 'x.kl'], ['--target', 'z80', 'x.kl'], ['--mmio', 'none', 'x.kl'], ['no_such_file.kl'],
-             ['--lib'], ['-D', 'warnings', '--lib', '--target', 'klausscpu-none'], ['--lib', 'x.kl'], ['--lib', '--fix']]
+             ['--lib'], ['-D', 'warnings', '--lib', '--target', 'klausscpu-none'], ['--lib', 'x.kl'], ['--lib', '--fix'],
+             ['-D', 'needless_range_loop', '--lib']]
     cases += [['--explain', n] for n in LINT_NAMES]
     for args in cases:
         def fn(ctx, jd, args=args):

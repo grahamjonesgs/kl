@@ -4867,6 +4867,14 @@ Open:
   the function's own line (`#[allow(unused_result)] pub fn read_all() ...`, which klfmt keeps)
   is the only way to allow one site without moving lines, and it moves the `-g` IR (the
   function's location column). Neither was needed here.
+- **klc's own warnings in library code reach users** (the L8 review's n7; before L8). The L7
+  lints that are klc's own warnings (`unused_unsafe`, ...) are reported wherever the checker
+  meets them, library text included: `klc build`, `klc check` and `klc lint FILE` of any
+  program that loads the library show one in lib/ (the review planted `unsafe { 5 }` in
+  uart.kl: it showed for `use uart;` programs, examples/uart_hello.kl and two guide-18
+  programs). Guide 22's "linted with its own modules" holds for the rule lints only. Moot while
+  lint-repo.sh's `--lib` run keeps lib/ free of them; a filter (no klc warning in a library
+  file outside `--lib`) would be the fix if one ever has to stay.
 
 ## Phase A: C3, lazy restore (2026-12-21; SELF_HOSTING_PLAN §112)
 

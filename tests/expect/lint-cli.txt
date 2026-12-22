@@ -512,11 +512,14 @@ out|                 [--config FILE] [--target TARGET] [--mmio linux|mock] (FILE
 out|        klc lint --list            the lints: name, group, default level, one line each
 out|        klc lint --explain NAME    what a lint flags and why, with an example
 out|
+out| --lib lints klc's embedded libraries instead of FILEs, each as a program's only library
+out| (at klausscpu-none not the Linux ones: os, process, fs, child). It takes no FILE and no
+out| --fix (edit lib/ and rebuild klc), and reads no `.kllint`: only --config FILE's.
 out| Levels, weakest first: each lint's default; the nearest `.kllint` (in the file's directory,
-out| else the nearest parent's, up to `/`), or --config FILE; -A/-W/-D left to right; the
-out| attributes #[allow(NAME)], #[warn(NAME)] and #[deny(NAME)] on an item, `impl`, trait or
-out| method (the innermost wins); then -D warnings, which denies the lints still at warn (the
-out| compiler's own warnings too).
+out| else the nearest parent's, up to `/`; none with --lib), or --config FILE; -A/-W/-D left to
+out| right; the attributes #[allow(NAME)], #[warn(NAME)] and #[deny(NAME)] on an item, `impl`,
+out| trait or method (the innermost wins); then -D warnings, which denies the lints still at warn
+out| (the compiler's own warnings too).
 out| .kllint: `allow|warn|deny NAME|GROUP...`, `skip FILE...` (relative to it), `attributes
 out| no|yes`, `#` comments. A child directory's .kllint replaces its parent's: they are not merged.
 out| --names lists every lint name klc accepts in an attribute (its own warnings' too): name,
@@ -638,6 +641,50 @@ err| usage: klc lint [-A NAME|GROUP]... [-W NAME|GROUP]... [-D NAME|GROUP|warnin
 err|                 [--config FILE] [--target TARGET] [--mmio linux|mock] (FILE.kl... | --lib)
 err|        klc lint --list            the lints: name, group, default level, one line each
 err|        klc lint --explain NAME    what a lint flags and why, with an example
+
+== lint-cli -D needless_range_loop --lib
+status 1
+err| lib/hash.kl:162:9: error: the index is only used to read `self[..]`: iterate over `self` instead
+err| 162 |         for i in 0..self.len {
+err|     |         ^^^^^^^^^^^^^^^^^^^^
+err|   = help: write `for x in self` (or `self.iter()` for views of the elements): no index to get wrong, and no bounds check
+err|   = note: lint `needless_range_loop` (style)
+err| lib/process.kl:181:9: error: the index is only used to read `xs[..]`: iterate over `xs` instead
+err| 181 |         for i in 0..xs.len {
+err|     |         ^^^^^^^^^^^^^^^^^^
+err|   = help: write `for x in xs` (or `xs.iter()` for views of the elements): no index to get wrong, and no bounds check
+err|   = note: lint `needless_range_loop` (style)
+err| lib/process.kl:309:5: error: the index is only used to read `prefix[..]`: iterate over `prefix` instead
+err| 309 |     for i in 0..prefix.len {
+err|     |     ^^^^^^^^^^^^^^^^^^^^^^
+err|   = help: write `for x in prefix` (or `prefix.iter()` for views of the elements): no index to get wrong, and no bounds check
+err|   = note: lint `needless_range_loop` (style)
+err| lib/process.kl:314:5: error: the index is only used to read `suffix[..]`: iterate over `suffix` instead
+err| 314 |     for i in 0..suffix.len {
+err|     |     ^^^^^^^^^^^^^^^^^^^^^^
+err|   = help: write `for x in suffix` (or `suffix.iter()` for views of the elements): no index to get wrong, and no bounds check
+err|   = note: lint `needless_range_loop` (style)
+err| lib/ascii.kl:80:5: error: the index is only used to read `s[..]`: iterate over `s` instead
+err| 80 |     for i in 0..s.len {
+err|    |     ^^^^^^^^^^^^^^^^^
+err|   = help: write `for x in s` (or `s.iter()` for views of the elements): no index to get wrong, and no bounds check
+err|   = note: lint `needless_range_loop` (style)
+err| lib/child.kl:144:9: error: the index is only used to read `xs[..]`: iterate over `xs` instead
+err| 144 |         for i in 0..xs.len {
+err|     |         ^^^^^^^^^^^^^^^^^^
+err|   = help: write `for x in xs` (or `xs.iter()` for views of the elements): no index to get wrong, and no bounds check
+err|   = note: lint `needless_range_loop` (style)
+err| lib/child.kl:156:9: error: the index is only used to read `name[..]`: iterate over `name` instead
+err| 156 |         for i in 0..name.len {
+err|     |         ^^^^^^^^^^^^^^^^^^^^
+err|   = help: write `for x in name` (or `name.iter()` for views of the elements): no index to get wrong, and no bounds check
+err|   = note: lint `needless_range_loop` (style)
+err| lib/child.kl:174:9: error: the index is only used to read `name[..]`: iterate over `name` instead
+err| 174 |         for i in 0..name.len {
+err|     |         ^^^^^^^^^^^^^^^^^^^^
+err|   = help: write `for x in name` (or `name.iter()` for views of the elements): no index to get wrong, and no bounds check
+err|   = note: lint `needless_range_loop` (style)
+err| 8 errors found
 
 == lint-cli -D warnings --lib --target klausscpu-none
 status 0
