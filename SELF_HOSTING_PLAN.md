@@ -21514,7 +21514,7 @@ klc is main's build (int14's, sources 5cead23c..., the digest of c228472c), copi
 | selfcheck | 10,184 jobs, 10,164 clean, 20 skipped |
 | props | 21,483 jobs, 0 differ |
 | applyfix | 3,774 jobs, 513 fixes, 0 differ |
-| fixedpoint (`--dumps`) | holds; the dumps identical |
+| fixedpoint (`--dumps`) | holds; the dumps identical; stage-2 peaks 112,920 / 113,972 KiB (x86_64 / klausscpu-linux; ceiling 123,904; int14's 112,236 / 114,696) |
 | suite | 16,644 passed, **1 failed**: `klausscpu-linux: a module of over 1 MiB of code links`, "killed after 30 s"; alone afterwards (`cargo test ... -- "klausscpu-linux: a module of over 1 MiB"`): passed |
 
 **The suite's one failure is the machine's load.** The test builds a 1.3 MB program for
