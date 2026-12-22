@@ -989,10 +989,10 @@ attributes; no `-A`, `-W` or `-D`), with its name as the problem's code and
 `unused_import`, `unused_param`, `dead_code`, `unreachable_code`) is greyed
 out. klc's own warnings carry their names and follow the same levels. A
 program with an error shows no lint until it checks again, in every file of
-it that is open: the error comes first. A lint in a module that isn't open
-waits until you open it (an error there is shown at the `use`). The light
-bulb offers the lint's fixes: those `--fix` applies, and the others too
-(the editor's are yours to choose), but a fix that could break the program
+it that is open: the error comes first. A lint's warning in a module that
+isn't open waits until you open it (an error there, a lint at `deny` too,
+is shown at the `use`). The light bulb offers each lint's fixes, those
+`--fix` leaves to you as well, but a fix that could break the program
 (`single_match`'s `if let`, `question_mark`'s `match` form,
 `needless_var_self` on a `pub` method) only when the program with it still
 checks. Every lint also offers "allow `NAME` on `ITEM`", which writes

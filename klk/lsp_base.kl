@@ -1559,12 +1559,13 @@ fn diagnostics_of(a: *const Analysis, from: i64) -> [dyn]Shown {
     out
 }
 
-/// The `i`th diagnostic of `a` as published (`diagnostic`), or None: one of the lint pass's
-/// (L2: `Analysis.lints`) in a file that isn't open is not shown at its `use`, as an error is.
+/// The `i`th diagnostic of `a` as published (`diagnostic`), or None: a warning of the lint
+/// pass's (L2: `Analysis.lints`) in a file that isn't open is not shown at its `use`, as an
+/// error is (one at deny is an error, and is shown there).
 pub fn diagnostic_at(a: *const Analysis, i: i64) -> Option<Shown> {
     let d = &a.diags[i];
     let rule = i >= a.lints;
-    if rule && !a.in_main(d.span.lo) {
+    if rule && d.warning && !a.in_main(d.span.lo) {
         let file = file_uri(a, d.span.lo);
         var open = false;
         for o in a.open.iter() {

@@ -4823,7 +4823,9 @@ Open:
   it (the delta board rule), and a `--config` that allowed them would gate little (L8 looked,
   §122.4).
 - **No tests/run/.kllint** (the design's, for the editor's noise): `klc lint` would read it and
-  every tests/run `lint` record would change. For L2.
+  every tests/run `lint` record would change. For L2. L2 (§129) decided against it: tests/run's
+  `lint` records are the false-positive regression set, and the four lints the design would
+  allow there would drop out of it; in the editor, tests/run's programs show their lints.
 - **L6** (§116, merged in int10, §119): `needless_var_self` (118) and `question_mark` (148) done
   and off klk/.kllint's `allow`. `single_match` (259) stays allowed: `klc lint --fix` has no fix
   for it (the editor offers it); L2's applyfix, or a step of its own, can do it. Off by default
@@ -5429,12 +5431,14 @@ Open:
       - `klc lint` on a program with errors renders klc's own diagnostics as `klc check` does
         (`report` → `render_all`): a named warning there ignores `-A` and `.kllint` and has no
         `= note: lint` line. Since the run exits 1 for the errors anyway, it matters only for
-        what the user reads.
+        what the user reads. L2 (SELF_HOSTING_PLAN §129) kept it so in the editor too: a program
+        with an error shows klc's warnings as `klc check` does (with their names as codes).
       - The guide's reference (21-reference.md, about line 1033, and its warnings table) still
         presents `#[allow(all_zero_drop)]` on a type as the only allowance: it should name the
         thirteen and the item scopes (L5's documentation).
-      - The editor's `#[allow(` completion (lsp_complete_traits.kl, about line 238) offers only
-        `all_zero_drop` (L2's, as below).
+      - ~~The editor's `#[allow(` completion (lsp_complete_traits.kl, about line 238) offers only
+        `all_zero_drop` (L2's, as below).~~ Done in L2 (§129): `#[allow(`, `#[warn(` and
+        `#[deny(` offer every lint and group.
     - **The registry's format and its guard.** expect.py's `lint-cli --names` check is only as
       strong as tests/lint/registry.txt, which the same change can edit: removing a name from
       lintnames.kl and from registry.txt together passes. Check registry.txt against the merge
@@ -5446,8 +5450,8 @@ Open:
     any new corpus file reshuffles about 38% of it (L1b's tests/run/lint_attributes.kl swapped
     269 of 715 programs, and the count fell from 20,061 to 19,971 with no coverage lost). A
     sample keyed on each program's digest would keep the counts comparable between runs.
-  - The language server's completion after `#[allow(` still offers only `all_zero_drop`
-    (lsp_complete_traits.kl; L2's).
+  - ~~The language server's completion after `#[allow(` still offers only `all_zero_drop`
+    (lsp_complete_traits.kl; L2's).~~ Done in L2 (§129).
   - **The L1a review's NITs** (~/.cache/kl-lint1a-review/review.md, "New findings"; recorded at
     the int5 merge, SELF_HOSTING_PLAN §94):
     - **R1: a line comment between `let _ =` and the call is still a false positive.** `let _ =
