@@ -1597,9 +1597,15 @@ fn unused_variables(c: *Cx, p: *const Program, ix: *const ide.Index, src: *const
             continue;
         }
         // (Only stored into, never read: the third review's m4. Reported without a fix: the
-        // stores have effects to keep (the value's, a drop of the old one), and a value that is
-        // never read is more often a mistake than a name to silence.)
+        // stores' values may have effects to keep, and a value that is never read is more often
+        // a mistake than a name to silence. Only a local that owns nothing: storing an owner
+        // keeps it, to be dropped when the next store or the scope's end comes, which a program
+        // may want (guide 6's `head` holding a list that raw pointers walk, `v = Noisy {..}`
+        // showing the drop of the old value), as a never-read guard is kept with `_guard`.)
         if used.contains(&key) {
+            if !owns_nothing(p, l.ty) {
+                continue;
+            }
             let d = Diag.new_warning(l.decl, format("`", name, "` is assigned to, but never read")).help(format("remove it and what is stored into it, or use the value"));
             push(c, src, UNUSED_VARIABLE, d, false);
             continue;

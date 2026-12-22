@@ -2,7 +2,8 @@
 // `x = e` and `x += e` don't read it. Reported without a fix (the stores' effects stay, and a
 // value stored and never read is more often a mistake than a name to keep). A store that
 // reads it (`x = x + 1`) is a read, and so (conservatively) is a store into a field of it or
-// any other use; a name starting with `_` is exempt, as always.
+// any other use; a name starting with `_` is exempt, as always. Only a local that owns nothing:
+// an owner stored into is held until the next store or the scope's end (`held`).
 struct P {
     a: i64,
 }
@@ -25,6 +26,8 @@ fn main() {
     p.a = 2;
     var _kept = 0;
     _kept = compute();
+    var held = format("first");
+    held = format("second");
     var last = 0;
     last = 1;
     print(last, "\n");
