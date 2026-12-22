@@ -12,7 +12,9 @@ was a keystroke on main.kl alone. The ratios reproduce the design's all the same
 §87.1.) U is measured again at the end and the drift reported (flagged above 5%: the run's ratios
 are uncertain by about that much); the ratios use the first. Each scenario runs N times (default
 5) and reports its median and maximum, in seconds and in U, the worker's peak memory (VmHWM, the
-largest of its workers) and the 1-minute load when it started.
+largest of its workers) and the 1-minute load when it started; the notes count the publishes'
+analyses the server abandoned as stale (R5, SELF_HOSTING_PLAN §130; KLK_LSP_STATS, over the
+scenario's runs and the opening).
 
 "Settle" is the time from the scenario's clock start (the first message of the keystroke and the
 requests that follow it; a burst's last keystroke; a restore's kill) to the last message the
@@ -163,8 +165,13 @@ class Server:
             e.pop(v, None)
         # (C2 review, NIT-5: the watchdog is off, whatever the caller's environment says.)
         e['KLK_LSP_WATCHDOG'] = '0'
+        # (R5, SELF_HOSTING_PLAN §130: the server says each publish's analysis it abandons on
+        # stderr; `stop` counts them, `abandoned`. A server before R5 says nothing.)
+        e['KLK_LSP_STATS'] = '1'
+        self.err = tempfile.TemporaryFile()
+        self.abandoned = 0
         self.p = subprocess.Popen([tools, 'lsp'], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                  stderr=subprocess.DEVNULL, env=e)
+                                  stderr=self.err, env=e)
         self.buf = b''
         self.id = 0
         self.peak = 0
@@ -279,6 +286,9 @@ class Server:
         except OSError:
             pass
         self.p.wait()
+        self.err.seek(0)
+        self.abandoned = self.err.read().count(b"klc lsp: abandoned a publish's analysis")
+        self.err.close()
 
 
 # ---- the scenarios -----------------------------------------------------------------------------
@@ -541,12 +551,14 @@ def run_scenario(name, tools, xdg, runs):
     sample = os.path.join(DOCS, 'tests/lsp/sample.kl')
     if name == 'five-open':
         times, peak = [], 0
+        gone = 0
         for _ in range(runs):
             s, t, _ = opened(tools, xdg, FIVE)
             s.stop()
             times.append(t)
             peak = max(peak, s.peak)
-        return times, peak, ''
+            gone += s.abandoned
+        return times, peak, f'{gone} analyses abandoned'
     names = {'small': [sample], 'tools-one': ['tools.kl'], 'two-programs': TWO}.get(name, FIVE)
     s, t_open, docs = opened(tools, xdg, names)
     try:
@@ -578,7 +590,8 @@ def run_scenario(name, tools, xdg, runs):
             raise SystemExit(f'bench: no scenario {name}')
     finally:
         s.stop()
-    return times, s.peak, f'opened in {t_open:.2f} s' if isinstance(t_open, float) else f'opened in {t_open}'
+    gone = f'; {s.abandoned} analyses abandoned'
+    return times, s.peak, (f'opened in {t_open:.2f} s' if isinstance(t_open, float) else f'opened in {t_open}') + gone
 
 
 def calibrate(tools, xdg):
