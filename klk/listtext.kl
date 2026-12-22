@@ -1,0 +1,124 @@
+//! Small helpers on lists (of `i64`s, `Span`s, `str`s) and on ASCII text, shared by the
+//! checker's parts and plainargs.kl: a list copied or searched, a prefix, a suffix or a part of a
+//! `str`, ASCII white space trimmed, `was`/`were`.
+//!
+//! Stage: support. Moved from check.kl and its parts (P8a, SELF_HOSTING_PLAN §137); the checker
+//! imports them by name (check.kl's `use listtext.{...}`), so its calls read as before.
+//! `trim_start` and `trim_both` trim ASCII white space only (space, tab, `\n`, `\r`), unlike
+//! trimtext.kl's Unicode White_Space.
+//!
+//! Relies on: diag.kl (`Span`). Used by: check (its parts), plainargs.kl.
+
+use diag.{Span};
+
+pub fn copy_i64s(xs: []const i64) -> [dyn]i64 {
+    var out: [dyn]i64 = [];
+    for x in xs {
+        out.push(x);
+    }
+    out
+}
+
+pub fn i64_in(xs: []const i64, x: i64) -> bool {
+    for y in xs {
+        if y == x {
+            return true;
+        }
+    }
+    false
+}
+
+pub fn rfind_dot(s: str) -> Option<i64> {
+    var i = s.len;
+    while i > 0 {
+        i -= 1;
+        if s[i] == '.' {
+            return Some(i);
+        }
+    }
+    None
+}
+
+pub fn trim_start(s: str) -> str {
+    var i = 0;
+    while i < s.len && (s[i] == ' ' || s[i] == '\t' || s[i] == '\n' || s[i] == '\r') {
+        i += 1;
+    }
+    s[i..]
+}
+
+pub fn starts_with(s: str, t: str) -> bool {
+    s.len >= t.len && s[..t.len] == t
+}
+
+pub fn join_strs(xs: []const str, sep: str) -> String {
+    var out: String = [];
+    for i in 0..xs.len {
+        if i > 0 {
+            append(&out, sep);
+        }
+        append(&out, xs[i]);
+    }
+    out
+}
+
+/// A copy of a list of spans.
+pub fn copy_spans(xs: []const Span) -> [dyn]Span {
+    var out: [dyn]Span = [];
+    for x in xs.iter() {
+        out.push(*x);
+    }
+    out
+}
+
+pub fn same_i64s(a: []const i64, b: []const i64) -> bool {
+    if a.len != b.len {
+        return false;
+    }
+    for i in 0..a.len {
+        if a[i] != b[i] {
+            return false;
+        }
+    }
+    true
+}
+
+pub fn str_in(xs: []const str, x: str) -> bool {
+    for y in xs {
+        if y == x {
+            return true;
+        }
+    }
+    false
+}
+
+pub fn was_were(n: i64) -> str {
+    if n == 1 { "was" } else { "were" }
+}
+
+pub fn ends_with(s: str, t: str) -> bool {
+    s.len >= t.len && s[s.len - t.len..] == t
+}
+
+pub fn contains(s: str, t: str) -> bool {
+    if t.len > s.len {
+        return false;
+    }
+    for i in 0..s.len - t.len + 1 {
+        if s[i..i + t.len] == t {
+            return true;
+        }
+    }
+    false
+}
+
+/// `s` without white space at either end (`trim_start`'s, then spaces,
+/// tabs, `\n` and `\r` at the end).
+pub fn trim_both(s: str) -> str {
+    let t = trim_start(s);
+    var n = t.len;
+    while n > 0 && (t[n - 1] == ' ' || t[n - 1] == '\t' || t[n - 1] == '\n' || t[n - 1] == '\r') {
+        n -= 1;
+    }
+    t[..n]
+}

@@ -15,7 +15,7 @@
 //! Types: `Seed` (state carried from the whole-program run), `Item`,
 //! `Inner`, `Bad` (a refusal and its instance chain), `identity`.
 //!
-//! Relies on: hir.kl, types.kl, check.kl, graph, holders, drops, ownstage, moves,
+//! Relies on: hir.kl, types.kl, plainargs.kl, graph, holders, drops, ownstage, moves,
 //! text, diag. Used by: mono.kl (`run_handled`), pipeline.kl,
 //! selfcheck.kl.
 //!
@@ -31,7 +31,7 @@ use hir.{Program, ExprKind, Pat, BindMode};
 use hir;
 use types.{Type, View, Form};
 use types;
-use check;
+use plainargs;
 use graph.{Bd};
 use graph;
 use holders;
@@ -497,7 +497,7 @@ fn set_call(p: *Program, callee: i64) -> SetCall {
     let Some(fi) = p.funcs[callee].inst else { return SetCall.Not };
     let tm = fi.tm;
     let Some(ident) = identity(p, tm) else { return SetCall.Not };
-    let Some(listed) = check.lt2_params(ident[..]) else { return SetCall.Not };
+    let Some(listed) = plainargs.lt2_params(ident[..]) else { return SetCall.Not };
     let targs = p.tys.elems(fi.args);
     var any = false;
     for a in targs.iter() {
@@ -519,13 +519,13 @@ fn set_call(p: *Program, callee: i64) -> SetCall {
             continue;
         }
         let qn = p.tys.params[q].name.clone();
-        if !check.param_listed(listed.clone(), qn[..]) {
+        if !plainargs.param_listed(listed.clone(), qn[..]) {
             return SetCall.Refuse(format("not yet: `", what, "` takes no plain view for `", qn, "` (`", shown(p, a), "`) (plan §38.29.12.1)"));
         }
         if p.tys.pva_writable(a) {
             return SetCall.Refuse(format("`", shown(p, a), "` holds a writable view: it can't be a type argument yet"));
         }
-        if check.pa_drop_code(&p.tys, a) {
+        if plainargs.pa_drop_code(&p.tys, a) {
             return SetCall.Refuse(format("`", shown(p, a), "` holds a view and runs drop code: it can't go through an adapter yet"));
         }
         if ident[..] == "$iter.iter_of" && !viewable_elem(p, a) {
@@ -533,10 +533,10 @@ fn set_call(p: *Program, callee: i64) -> SetCall {
         }
     }
     var seen: [dyn]i64 = [];
-    if let Some(o) = check.pa_hidden_owner(&p.tys, p.funcs[callee].ret, &seen) {
+    if let Some(o) = plainargs.pa_hidden_owner(&p.tys, p.funcs[callee].ret, &seen) {
         return SetCall.Refuse(format("`", what, "` would put views in `", shown(p, o), "`, whose elements klc reads as static or untracked"));
     }
-    let r9 = check.lt2_r9();
+    let r9 = plainargs.lt2_r9();
     for i in 0..r9.len {
         if r9[i] == ident[..] {
             return SetCall.Refuse(format("not yet: `", what, "` hands its function a view of a plain view inside a template given one (plan §38.37, LD648 as built)"));
