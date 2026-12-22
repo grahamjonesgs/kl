@@ -63,6 +63,7 @@ use merge;
 use types.{Tys};
 use lsp_log;
 use lint;
+use lint_scope;
 use lintnames;
 
 extern fn mkdir(path: *const u8, mode: u32) -> i32;
@@ -465,11 +466,13 @@ pub struct Analysis {
     /// klc's own warnings at their levels and with their names, the lint pass's from `lints` on;
     /// `probes` says, for each of those, whether its fixes are offered only when the program
     /// with their edits checks; `attributes`, whether "allow on item" may be offered (not under
-    /// a `.kllint` that says `attributes no`). Not linted: `lints` is `diags.len`.
+    /// a `.kllint` that says `attributes no`), and `scopes`, the program's lint attributes
+    /// (where one would undo it). Not linted: `lints` is `diags.len`.
     linted: bool,
     lints: i64,
     probes: [dyn]bool,
     attributes: bool,
+    scopes: [dyn]lint_scope.Scope,
 }
 
 /// A program's analysis seen as its module's document (`set_view`). While it is set, `uri` and
@@ -1073,7 +1076,7 @@ pub fn analyze(uri: str, text: String, target: str, open: [dyn]OpenRef, context:
         src.add(path, text);
         var ds: [dyn]Diag = [];
         ds.push(Diag.error(Span.new(0, 0), format(FAILED)));
-        return Analysis { uri: format(uri), open: open, program: program, context: clone_strs(context), reads: [], src: src, lines: lines, mods: [], diags: ds, failed: true, reached: pipeline.REACHED_FRONT, ends: [], index: ide.Index.new(false, false), tys: Tys.new(), m: empty_module(), mm: empty_modules(), tree: ast.Ast.new(), sy: Syms.new(), labels: [], decls: [], view: None, linted: false, lints: 1, probes: [], attributes: true };
+        return Analysis { uri: format(uri), open: open, program: program, context: clone_strs(context), reads: [], src: src, lines: lines, mods: [], diags: ds, failed: true, reached: pipeline.REACHED_FRONT, ends: [], index: ide.Index.new(false, false), tys: Tys.new(), m: empty_module(), mm: empty_modules(), tree: ast.Ast.new(), sy: Syms.new(), labels: [], decls: [], view: None, linted: false, lints: 1, probes: [], attributes: true, scopes: [] };
     }
     OPEN = open;
     READS = [];
@@ -1101,12 +1104,12 @@ pub fn analyze(uri: str, text: String, target: str, open: [dyn]OpenRef, context:
     let open = take(&OPEN);
     let reads = take(&READS);
     var ends = r.ends.clone();
-    var ld = lint.Linted { diags: [], from: 0, probes: [], attributes: true };
+    var ld = lint.Linted { diags: [], from: 0, probes: [], attributes: true, scopes: [] };
     if linted {
         ld = lint.editor_end(&r.src, take(&r.diags.list), &ends);
     } else {
         let n = r.diags.list.len;
-        ld = lint.Linted { diags: take(&r.diags.list), from: n, probes: [], attributes: true };
+        ld = lint.Linted { diags: take(&r.diags.list), from: n, probes: [], attributes: true, scopes: [] };
     }
     if r.failed {
         // (The bridge's internal error: klc's failed analysis, as above.)
@@ -1116,8 +1119,8 @@ pub fn analyze(uri: str, text: String, target: str, open: [dyn]OpenRef, context:
     }
     let tys = if r.tys.len > 0 { take(&r.tys[0]) } else { Tys.new() };
     var a = match take(&FRONT) {
-        Some(f) => Analysis { uri: format(uri), open: open, program: program, context: clone_strs(context), reads: reads, src: r.src, lines: lines, mods: r.mods, diags: ld.diags, failed: false, reached: r.reached, ends: ends, index: take(&r.index), tys: tys, m: f.m, mm: f.mm, tree: f.tree, sy: f.sy, labels: f.labels, decls: [], view: None, linted: linted, lints: ld.from, probes: ld.probes, attributes: ld.attributes },
-        None => Analysis { uri: format(uri), open: open, program: program, context: clone_strs(context), reads: reads, src: r.src, lines: lines, mods: r.mods, diags: ld.diags, failed: false, reached: r.reached, ends: ends, index: take(&r.index), tys: tys, m: empty_module(), mm: empty_modules(), tree: ast.Ast.new(), sy: Syms.new(), labels: [], decls: [], view: None, linted: linted, lints: ld.from, probes: ld.probes, attributes: ld.attributes },
+        Some(f) => Analysis { uri: format(uri), open: open, program: program, context: clone_strs(context), reads: reads, src: r.src, lines: lines, mods: r.mods, diags: ld.diags, failed: false, reached: r.reached, ends: ends, index: take(&r.index), tys: tys, m: f.m, mm: f.mm, tree: f.tree, sy: f.sy, labels: f.labels, decls: [], view: None, linted: linted, lints: ld.from, probes: ld.probes, attributes: ld.attributes, scopes: ld.scopes },
+        None => Analysis { uri: format(uri), open: open, program: program, context: clone_strs(context), reads: reads, src: r.src, lines: lines, mods: r.mods, diags: ld.diags, failed: false, reached: r.reached, ends: ends, index: take(&r.index), tys: tys, m: empty_module(), mm: empty_modules(), tree: ast.Ast.new(), sy: Syms.new(), labels: [], decls: [], view: None, linted: linted, lints: ld.from, probes: ld.probes, attributes: ld.attributes, scopes: ld.scopes },
     };
     a.decls = declarations(&a);
     a

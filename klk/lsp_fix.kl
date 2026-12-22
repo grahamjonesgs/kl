@@ -606,6 +606,18 @@ fn allow_on_item(a: *const Analysis, d: *const Diag) -> Option<Offer> {
         }
     }
     let nm = lintnames.name(d.lint);
+    // (Not where an attribute on the item, or inside it around the diagnostic, sets the lint:
+    // it would undo the `#[allow]`, the innermost winning.)
+    let grp = lintnames.group(d.lint);
+    for sc in a.scopes.iter() {
+        if sc.lo <= d.span.lo && d.span.lo < sc.hi && full.lo <= sc.lo && sc.hi <= full.hi {
+            for st in sc.sets.iter() {
+                if st.word == "all" || st.word == nm || st.word == grp {
+                    return None;
+                }
+            }
+        }
+    }
     var es: [dyn]Edit = [];
     let pos = (base + ls) as u32;
     es.push(Edit { span: Span { lo: pos, hi: pos }, text: format(t[ls..at], "#[allow(", nm, ")]\n") });

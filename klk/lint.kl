@@ -1102,6 +1102,9 @@ pub struct Linted {
     probes: [dyn]bool,
     /// May the program take lint attributes (its `.kllint` doesn't say `attributes no`)?
     attributes: bool,
+    /// The program's lint attributes (lint_scope.kl's `SCOPES`): the language server offers
+    /// "allow on item" only where no attribute on the item or inside it would undo it.
+    scopes: [dyn]lint_scope.Scope,
 }
 
 /// The configuration and levels of the program `editor_begin` set up (None: its `.kllint` was
@@ -1172,13 +1175,13 @@ pub fn editor_end(src: *const Source, diags: [dyn]Diag, ends: *[dyn]i64) -> Lint
         ds.push(Diag.new_warning(Span.new(0, 0), format("klc lint: ", ED_ERR, ": the editor shows no lints for this program")));
         var none: [dyn]bool = [];
         none.push(false);
-        return Linted { diags: ds, from: from, probes: none, attributes: true };
+        return Linted { diags: ds, from: from, probes: none, attributes: true, scopes: scopes };
     };
     let attributes = cfg.attributes;
     for d in ds.iter() {
         if !d.warning {
             let n = ds.len;
-            return Linted { diags: ds, from: n, probes: [], attributes: attributes };
+            return Linted { diags: ds, from: n, probes: [], attributes: attributes, scopes: scopes };
         }
     }
     var canon: collections.StrMap<String> = collections.StrMap.new();
@@ -1236,7 +1239,7 @@ pub fn editor_end(src: *const Source, diags: [dyn]Diag, ends: *[dyn]i64) -> Lint
         out.push(d);
         probes.push(!f.auto && (f.lint == lint_rules.SINGLE_MATCH || f.lint == lint_rules.QUESTION_MARK || f.lint == lint_rules.NEEDLESS_RANGE_LOOP || f.lint == lint_rules.NEEDLESS_VAR_SELF));
     }
-    Linted { diags: out, from: from, probes: probes, attributes: attributes }
+    Linted { diags: out, from: from, probes: probes, attributes: attributes, scopes: scopes }
 }
 
 /// `shown_at` for the language server: is lint `k` at `pos` shown (not at allow there, its file

@@ -625,6 +625,10 @@ pub fn attr_target(a: *const Analysis, pos: u32) -> Option<(Span, String)> {
     var found = false;
     var best = Span.new(0, 0);
     var best_name: String = [];
+    // (The `impl`s around `pos` and their types: a trait's `impl`'s method is keyed `impl#N::m`,
+    // and shown as `TYPE.m`.)
+    var impls: [dyn]Span = [];
+    var impl_types: [dyn]String = [];
     for it in a.m.items.iter() {
         var sp = Span.new(0, 0);
         var nm: String = [];
@@ -670,6 +674,10 @@ pub fn attr_target(a: *const Analysis, pos: u32) -> Option<(Span, String)> {
                 }
                 sp = c.full(i.span, true);
                 nm = format("impl ", diag.shown_key(c.bound(i.trait_)[..]), " for ", c.type_text(i.head));
+                if sp.lo <= pos && pos < sp.hi {
+                    impls.push(sp);
+                    impl_types.push(c.type_text(i.head));
+                }
             }
             _ => continue,
         }
@@ -681,6 +689,15 @@ pub fn attr_target(a: *const Analysis, pos: u32) -> Option<(Span, String)> {
     }
     if !found {
         return None;
+    }
+    if best_name.len > 5 && best_name[..5] == "impl#" {
+        let dot = diag.find_from(best_name[..], ".", 0);
+        for j in 0..impls.len {
+            if dot > 0 && impls[j].lo <= best.lo && best.hi <= impls[j].hi {
+                best_name = format(impl_types[j], best_name[dot..]);
+                break;
+            }
+        }
     }
     Some((best, best_name))
 }
