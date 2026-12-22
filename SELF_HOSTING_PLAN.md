@@ -21379,3 +21379,23 @@ main --from-log` accepts it (every stored-answer gate classified clean). Neither
 The stage-2 peaks are 0.1 / 0.3 MB over int13's (112,088 / 114,364 KiB), noise: klk/main.kl
 reaches none of R4b's files and the self-compile's IR is int13's byte for byte; the larger is
 9,208 KiB under the ceiling.
+
+## 129. L2: lints in the editor (2026-12-22)
+
+Branch `lint2`, worktree ~/Documents/src/kl-lint2, from main c228472c (int14). The lint design's
+L2 row (~/.cache/kl-posth2-tmp/lint-design.md 2.7, 2.8, 5.2, section 6). Scratch, builds and
+logs: ~/.cache/kl-lint2-tmp.
+
+**Plan** (written first; the write-up below replaces it as the work lands):
+- The language server's document analyses run the lint pass as `klc lint FILE` does (lint.kl
+  `editor_begin`/`editor_end` around lsp_base.kl's `pipeline.analyze_text` call, the same
+  hooks), and keep what `klc lint` would report: klc's own warnings at their levels, the rules'
+  shown diagnostics after them. Probes never lint.
+- Publish: `code` (the lint's name), `source: "klc lint"` for the pass's own, `tags: [1]` for
+  the unused and unreachable ones. Quick fixes: the lints' fixes (probes through
+  `lsp_rename.fix_checks`), and "allow `NAME` on `ITEM`".
+- `kl.lint` in the extension (0.17.0) and the server (`initializationOptions.lint`,
+  `settings.kl.lint`).
+- Tests: lspgold sessions (publish, fixes, allow on item, the setting, completion, the churn
+  case); the stored records that change, by key, each class read; applyfix over tests/lint;
+  the R0 bench.
