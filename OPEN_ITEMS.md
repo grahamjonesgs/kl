@@ -5046,9 +5046,11 @@ Branch `lspR4b` from d0869336 (R4a + R7 on main bcd614f3); the post-h2 plan's R4
   a module 2 s to 0.02 s.
 
 Open:
-- five-burst stays at 2 U against [R4]'s 1.3 U (as before R4b): the first keystroke's analysis is
+- ~~five-burst stays at 2 U against [R4]'s 1.3 U (as before R4b): the first keystroke's analysis is
   under way when the burst's last arrives. An analysis abandoned for a newer text, or a short wait
-  before starting one, would meet it (R5/R6's ground).
+  before starting one, would meet it (R5/R6's ground).~~ Closed by R5 (§130): a publish's analysis
+  is abandoned when an edit of a file it reads is waiting; five-burst 2.03 to 1.02 U,
+  five-burst-vscode 1.81 to 1.04 U. R6 (debounce) not built: nothing left to gain (§130.3).
 - documentSymbol lexes the module per request (26 ms in check.kl, 16 before): keep the tokens
   with the captured tree if it matters.
 - sh6.py OWN_RECORDS has one entry (`fixture lazy`'s restore death, which now poisons ZU): the
@@ -5653,4 +5655,21 @@ Open:
 
 ## int13: the C2 watchdog fixture under load (2026-12-22)
 
-- **`fault watchdog sigstop` flakes under load** (§126). Under heavy parallel load the SIGSTOP fixture's stop is sometimes attributed to the request in flight (hover, `kl/sync`, `exit`) instead of "(a batch)", and the hover gets -32803. Seen in the lspnocache gate at int13 (1 of 1,089); reproduced on main's klc too (1 of 144 with 16 parallel replays), never alone (10 of 10 clean). The fixture or its record should not depend on timing: e.g. stop the worker only once it is known to be between requests, or judge the record by class.
+- **`fault watchdog sigstop` flakes under load** (§126). Under heavy parallel load the SIGSTOP fixture's stop is sometimes attributed to the request in flight (hover, `kl/sync`, `exit`) instead of "(a batch)", and the hover gets -32803. Seen in the lspnocache gate at int13 (1 of 1,089); reproduced on main's klc too (1 of 144 with 16 parallel replays), never alone (10 of 10 clean). ~~The fixture or its record should not depend on timing: e.g. stop the worker only once it is known to be between requests, or judge the record by class.~~ Fixed in R5's branch (§130.5): the cause was the worker's second thread (klk's), which a SIGSTOP stops only after the main thread takes it; sh6.py now stops the worker once one of its threads waits in `read(0, ...)` and sends the hover once every thread is stopped. The old fixture 107 of 480 differ at load 26, the fixed one 0 of 480 at load 29.
+
+## R5: abandoning stale analyses (2026-12-22)
+
+Branch `lspR5` from main c228472c; §130. Done: the supervisor's news of a didChange that waits for
+the next batch; a publish's analysis abandoned before it starts or at a phase boundary
+(`pipeline.CANCEL_HOOK`) when an edit of a file it reads is waiting; faults `stale:N` and
+`stale_start:N` and the records `fault news | stale:3`, `fault news | stale_start:3`; the bench
+counts the abandons. All [R4] targets met; R6 not built (§130.3).
+
+Open:
+- The hook asks only between phases (three asks in `analyze_text_m`), not between functions in the
+  checker and ownership loops as the design allowed: on a much larger program the abandoned
+  analysis' unfinished phase is still paid for. check.kl and ownstage.kl are untouched (`klc`'s own
+  code paths).
+- Only didChange is news: a didOpen with a text other than the disk's, or a didClose of a read
+  file with unsaved edits, doesn't abandon (today's behaviour, a full analysis wasted).
+- `--replay` has no supervisor, so no news: only the faults abandon there.
