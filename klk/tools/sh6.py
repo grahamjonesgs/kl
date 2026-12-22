@@ -2245,6 +2245,8 @@ LSPFIX = [
     ('lspfix/lsp_qfix:deref_twice#1', 'read through both views: `.*`'),
     ('lspfix/lsp_qfix:holder_param#1', "write `\\+ '[^`]*` on `[^`]*`'s parameter `[^`]*`"),
     ('lspfix/lsp_qfix:holder_result#1', "return `box dyn \\.\\. \\+ '[^`]*`, with `'[^`]*` on the parameter it holds views of"),
+    # (L2, SELF_HOSTING_PLAN §129: a lint's "allow on item".)
+    ('lspfix/lsp_fix:allow_on_item#1', 'allow `[^`]*` on `.*`'),
 ]
 
 
