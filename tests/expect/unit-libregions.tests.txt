@@ -1,8 +1,8 @@
-# Expected results (unit-jlib.tests): klk/tools/unitgold.py writes this file (--update) and checks it;
+# Expected results (unit-libregions.tests): klk/tools/unitgold.py writes this file (--update) and checks it;
 # SELF_HOSTING_PLAN.md §75 says what each record holds (the checker unit tests' programs,
 # tests/unit/programs.txt).
 
-== unit jlib.tests/libraries_need_no_region.1.kl
+== unit libregions.tests/libraries_need_no_region.1.kl
 status 0
 dump D 1103 53bd9af8de1735b2
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
@@ -24,7 +24,7 @@ sh5| view_verdicts none
 sh5| lt_leaves []
 sh5| t_outlives []
 
-== unit jlib.tests/libraries_need_no_region.10.kl
+== unit libregions.tests/libraries_need_no_region.10.kl
 status 0
 dump D 1053 8e28f9a0f8701e7a
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
@@ -46,7 +46,7 @@ sh5| view_verdicts none
 sh5| lt_leaves []
 sh5| t_outlives []
 
-== unit jlib.tests/libraries_need_no_region.11.kl
+== unit libregions.tests/libraries_need_no_region.11.kl
 status 0
 dump D 1381 58c735dfbbf7b738
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
@@ -68,7 +68,7 @@ sh5| view_verdicts none
 sh5| lt_leaves []
 sh5| t_outlives []
 
-== unit jlib.tests/libraries_need_no_region.12.kl
+== unit libregions.tests/libraries_need_no_region.12.kl
 status 0
 dump D 1053 a98e399ef45d7442
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
@@ -90,7 +90,7 @@ sh5| view_verdicts none
 sh5| lt_leaves []
 sh5| t_outlives []
 
-== unit jlib.tests/libraries_need_no_region.13.kl
+== unit libregions.tests/libraries_need_no_region.13.kl
 status 0
 dump D 2292 e3cc39267145bf22
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
@@ -112,7 +112,7 @@ sh5| view_verdicts none
 sh5| lt_leaves []
 sh5| t_outlives []
 
-== unit jlib.tests/libraries_need_no_region.14.kl
+== unit libregions.tests/libraries_need_no_region.14.kl
 status 0
 dump D 1053 3488f5e0984c6270
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
@@ -134,7 +134,7 @@ sh5| view_verdicts none
 sh5| lt_leaves []
 sh5| t_outlives []
 
-== unit jlib.tests/libraries_need_no_region.15.kl
+== unit libregions.tests/libraries_need_no_region.15.kl
 status 0
 dump D 1053 3817131f737b27f1
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
@@ -156,7 +156,7 @@ sh5| view_verdicts none
 sh5| lt_leaves []
 sh5| t_outlives []
 
-== unit jlib.tests/libraries_need_no_region.16.kl
+== unit libregions.tests/libraries_need_no_region.16.kl
 status 0
 dump D 2308 28efbc038db9cc5c
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
@@ -178,7 +178,7 @@ sh5| view_verdicts none
 sh5| lt_leaves []
 sh5| t_outlives []
 
-== unit jlib.tests/libraries_need_no_region.17.kl
+== unit libregions.tests/libraries_need_no_region.17.kl
 status 0
 dump D 1309 6d031ea5171677d1
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
@@ -200,7 +200,7 @@ sh5| view_verdicts none
 sh5| lt_leaves []
 sh5| t_outlives []
 
-== unit jlib.tests/libraries_need_no_region.18.kl
+== unit libregions.tests/libraries_need_no_region.18.kl
 status 0
 dump D 1065 a86e47e7465331f9
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
@@ -222,7 +222,7 @@ sh5| view_verdicts none
 sh5| lt_leaves []
 sh5| t_outlives []
 
-== unit jlib.tests/libraries_need_no_region.19.kl
+== unit libregions.tests/libraries_need_no_region.19.kl
 status 0
 dump D 1863 896b1dd430b7c5d2
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
@@ -244,7 +244,7 @@ sh5| view_verdicts none
 sh5| lt_leaves []
 sh5| t_outlives []
 
-== unit jlib.tests/libraries_need_no_region.2.kl
+== unit libregions.tests/libraries_need_no_region.2.kl
 status 0
 dump D 1519 6d1ce59a664307ea
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
@@ -266,7 +266,7 @@ sh5| view_verdicts none
 sh5| lt_leaves []
 sh5| t_outlives []
 
-== unit jlib.tests/libraries_need_no_region.20.kl
+== unit libregions.tests/libraries_need_no_region.20.kl
 status 0
 dump D 1452 16ccc6be1696d0f6
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
@@ -288,7 +288,7 @@ sh5| view_verdicts none
 sh5| lt_leaves []
 sh5| t_outlives []
 
-== unit jlib.tests/libraries_need_no_region.21.kl
+== unit libregions.tests/libraries_need_no_region.21.kl
 status 0
 dump D 1498 fedd5372ada75982
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
@@ -310,7 +310,7 @@ sh5| view_verdicts none
 sh5| lt_leaves []
 sh5| t_outlives []
 
-== unit jlib.tests/libraries_need_no_region.3.kl
+== unit libregions.tests/libraries_need_no_region.3.kl
 status 0
 dump D 1682 1ec9b92b869dc259
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
@@ -332,7 +332,7 @@ sh5| view_verdicts none
 sh5| lt_leaves []
 sh5| t_outlives []
 
-== unit jlib.tests/libraries_need_no_region.4.kl
+== unit libregions.tests/libraries_need_no_region.4.kl
 status 0
 dump D 1212 cf58d3039a46bc78
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
@@ -354,7 +354,7 @@ sh5| view_verdicts none
 sh5| lt_leaves []
 sh5| t_outlives []
 
-== unit jlib.tests/libraries_need_no_region.5.kl
+== unit libregions.tests/libraries_need_no_region.5.kl
 status 0
 dump D 1244 9786a5042ed1ff0f
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
@@ -376,7 +376,7 @@ sh5| view_verdicts none
 sh5| lt_leaves []
 sh5| t_outlives []
 
-== unit jlib.tests/libraries_need_no_region.6.kl
+== unit libregions.tests/libraries_need_no_region.6.kl
 status 0
 dump D 1235 63ce62b31812564c
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
@@ -398,7 +398,7 @@ sh5| view_verdicts none
 sh5| lt_leaves []
 sh5| t_outlives []
 
-== unit jlib.tests/libraries_need_no_region.7.kl
+== unit libregions.tests/libraries_need_no_region.7.kl
 status 0
 dump D 1368 39aa4ed5ee5319bc
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
@@ -420,7 +420,7 @@ sh5| view_verdicts none
 sh5| lt_leaves []
 sh5| t_outlives []
 
-== unit jlib.tests/libraries_need_no_region.8.kl
+== unit libregions.tests/libraries_need_no_region.8.kl
 status 0
 dump D 1129 6c20f2a1740aea70
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
@@ -442,7 +442,7 @@ sh5| view_verdicts none
 sh5| lt_leaves []
 sh5| t_outlives []
 
-== unit jlib.tests/libraries_need_no_region.9.kl
+== unit libregions.tests/libraries_need_no_region.9.kl
 status 0
 dump D 1186 2951a7e9d52e817a
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []

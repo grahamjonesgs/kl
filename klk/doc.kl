@@ -59,7 +59,7 @@ use pipeline;
 use paths;
 use modules;
 use merge;
-use jlib;
+use libregions;
 use attrs;
 use ascii;
 
@@ -661,7 +661,7 @@ impl Set {
         }
         // (LT2's built-in methods by their call form only, `iter()`: a bare `iter` is usually a
         // field, as `Enumerate`'s.)
-        for v in jlib.V_METHODS {
+        for v in libregions.V_METHODS {
             if v == t && !text.ends_with(tt, "()") {
                 return None;
             }
@@ -1692,7 +1692,7 @@ fn read_input(opts: *const Options) -> Result<(String, String), String> {
 }
 
 /// Load the program and its modules (the embedded libraries whole, whatever the program names:
-/// J's, E's and the views' regions, `jlib.ALL`).
+/// J's, E's and the views' regions, `libregions.ALL`).
 fn load(opts: *const Options, path: String, tx: String) -> Result<Loaded, String> {
     var src = Source.new();
     src.add(path, tx);
@@ -1706,11 +1706,11 @@ fn load(opts: *const Options, path: String, tx: String) -> Result<Loaded, String
     }
     let env2 = modules.Env { lib: ld.clone(), no_i: env.no_i, no_j: env.no_j, no_disk: env.no_disk, context: env.context.clone(), imports: false };
     // (As it was after: an analysis may have set it, SH6e's review MINOR 1.)
-    let all0 = jlib.ALL;
-    jlib.ALL = true;
+    let all0 = libregions.ALL;
+    libregions.ALL = true;
     let l = modules.load_files(env, &src, &diags, &sy, &tree);
     let g = merge.merge(l, &env2, &diags, &sy, &tree);
-    jlib.ALL = all0;
+    libregions.ALL = all0;
     if diags.has_errors() {
         return Err(diags.render_all(&src));
     }

@@ -9,7 +9,7 @@
 //! `check.check`, names then bodies, giving hir.kl's program; the AST dropped, `phase "ast"`; the
 //! checker's follow-ups, `checked_parts`: call-only, view parameters, obligations, the mixed rule;
 //! then `after_parts`: `linux_library_uses`, `expand`, `recviews`, `contexts`); `bridge` (the
-//! checker's result made into the `hir.Program`); `r9walk`/`f8walk` (the view walks); hook B;
+//! checker's result made into the `hir.Program`); `inplaceparams`/`addrviews` (the view walks); hook B;
 //! `ownstage.run_checked` (hoist, exits, call regions; holders, the graphs, the drops' analysis
 //! and the borrow check with moves and loans; `drops.apply`); `mono.run_handled` (with the
 //! instance checks, instcheck.kl), hook D. An error stops the run before the bridge, or before
@@ -43,7 +43,7 @@
 //!    `checked_parts` on, whose index into a freed arena panics.
 //!  - `Program.admitted` (the plain views a call may take: the checker's admissions, check.kl
 //!    `admit_param`, `admit_own`, `admit_value`) is recorded by the checker and read by holders,
-//!    graph, r9walk, boxviews, instreg and mono; a checked call that would admit a plain view without a
+//!    graph, inplaceparams, boxviews, instreg and mono; a checked call that would admit a plain view without a
 //!    record is refused (`bridge`, reason `sh5-admitted`).
 //!  - The passes run in one place, `drive` (ARCHITECTURE invariant 30): an entry point changes
 //!    what runs only through its `Plan`. `Driven.marks` (the diagnostics' count after the checker
@@ -54,7 +54,7 @@
 //!    no printer (dump.kl, dumphir.kl, dumpide.kl, hirio.kl), so `klc` loads none (ARCHITECTURE
 //!    invariant 13; P4, SELF_HOSTING_PLAN §100). Established in dumpcmd.kl `install`; relied on
 //!    by main.kl `is_tool`, which hands every dump (`is_dump`) to klc-tools.
-use jlib;
+use libregions;
 use os;
 use collections;
 use diag.{Diags, Source};
@@ -89,9 +89,9 @@ use cheader;
 use process;
 use stacklimit;
 use spill;
-use f8walk;
+use addrviews;
 use recviews;
-use r9walk;
+use inplaceparams;
 
 /// The bridge's internal errors (`Bridged.bugs`), as the lowering
 /// reports its own: on `sink`, exit 70.
@@ -213,7 +213,7 @@ fn bridge(ck: check.Ck) -> Bridged {
     var c = ck;
     var g = take(&c.g);
     var bugs: [dyn]String = [];
-    // (F8's records are f8walk.kl's, after the bridge, SH5f1; the
+    // (F8's records are addrviews.kl's, after the bridge, SH5f1; the
     // graph reads them, `with_f8`, SH5a1.)
     // Every method's own `where` bounds (`Program.own_wheres`), for the
     // moved-value check's notes (moves.kl `own_where_note`): read before `tys`
@@ -418,7 +418,7 @@ fn bridge(ck: check.Ck) -> Bridged {
         h(&p, 1, hir.NO_IDS[..]);
     }
     // R9's closures (after `name_dyn_enums`): by their bodies, now
-    // numbered; each one's parameters at R9's indexes. r9walk.kl reads
+    // numbered; each one's parameters at R9's indexes. inplaceparams.kl reads
     // them (`Admitted.closures`). (SH4-2, found on
     // tests/run/r9h_reads_ok.kl.)
     let cs = take(&p.admitted.closure_structs);
@@ -1159,17 +1159,17 @@ fn stages(pl: *Plan, d: *Driven) {
     for x in texts_lib.iter() {
         p.texts_lib.push(*x);
     }
-    // R9's in-place walk (r9walk.kl `r9_walk`, over the closures the bridge numbered) and LT1+'s
-    // F8 views (f8walk.kl: each function's F8 locals, and the functions where an F8 view may be,
+    // R9's in-place walk (inplaceparams.kl `r9_walk`, over the closures the bridge numbered) and LT1+'s
+    // F8 views (addrviews.kl: each function's F8 locals, and the functions where an F8 view may be,
     // which the graph reads, `with_f8`), before hook B (SH5f1). Their errors don't stop the run:
     // the ownership run still runs and the borrow check doesn't (`run_checked`'s `borrow` false).
     let n0 = d.diags.list.len;
     if p.admitted.closures.len() > 0 {
-        r9walk.r9_walk(&p, &d.diags);
+        inplaceparams.r9_walk(&p, &d.diags);
     }
     d.walks[0] = d.diags.list.len;
     if p.f8 {
-        f8walk.walk(&p, &d.diags);
+        addrviews.walk(&p, &d.diags);
         // (T2: the hover's line on an F8 view, a local or a parameter.)
         if d.index.on {
             f8_notes(&p, &d.index);
@@ -1556,18 +1556,18 @@ pub struct IdeRun {
 
 /// Starts one analysis (`drive` with `Plan.ide`: `check_file`'s, and the language server's, which
 /// runs many in one process): the module state the recording path uses starts clean, and
-/// `jlib.ALL` (every library region loaded, whatever the program names) is `all` until
+/// `libregions.ALL` (every library region loaded, whatever the program names) is `all` until
 /// `ide_end`. That state is:
 /// - `graph.REC` and `graph.NOTES`: the graph builder's notes for the editor, kept while the
 ///   borrow check's graphs are built. Between `ide_begin` and `ide_end`, `drive` sets `graph.REC`
 ///   (the recorder's `on`, with `Plan.hover`) before `ownstage.run_checked` (which narrows and
 ///   restores it) and calls `graph_notes` after `run_checked` and after mono;
-/// - `jlib.ALL`;
+/// - `libregions.ALL`;
 /// - `check.PRE`: what `len_hook`'s checker leaves for the next `new_ck`;
 /// - `graph.GQUIET`: no builder inputs lines (stderr only).
 pub fn ide_begin(all: bool) -> IdeRun {
-    let r = IdeRun { all0: jlib.ALL, quiet0: graph.GQUIET };
-    jlib.ALL = all;
+    let r = IdeRun { all0: libregions.ALL, quiet0: graph.GQUIET };
+    libregions.ALL = all;
     graph.REC = false;
     graph.NOTES = [];
     check.clear_pre();
@@ -1575,13 +1575,13 @@ pub fn ide_begin(all: bool) -> IdeRun {
 }
 
 /// Ends the analysis `ide_begin` started: the recording's module state
-/// cleared (notes not drained are dropped), `jlib.ALL` and `graph.GQUIET`
+/// cleared (notes not drained are dropped), `libregions.ALL` and `graph.GQUIET`
 /// as they were.
 pub fn ide_end(r: IdeRun) {
     graph.REC = false;
     graph.NOTES = [];
     check.clear_pre();
-    jlib.ALL = r.all0;
+    libregions.ALL = r.all0;
     graph.GQUIET = r.quiet0;
 }
 
@@ -1624,7 +1624,7 @@ fn f8_notes(p: *Program, rec: *ide.Index) {
     }
     for g in 0..p.funcs.len {
         for k in 0..p.funcs[g].params.len {
-            if f8walk.param_f8(p, g, k).is_some() {
+            if addrviews.param_f8(p, g, k).is_some() {
                 let x = &p.funcs[g].locals[p.funcs[g].params[k]];
                 sp.push(x.span);
                 ro.push(is_const_ptr(&p.tys, x.ty));
@@ -1748,7 +1748,7 @@ let CHECK_USAGE: str = "usage: klc check FILE.kl [--target TARGET] [--mmio linux
 
 /// Which source texts are the embedded libraries' (`Program.texts_lib`, which mono.kl `in_library`
 /// reads for `at_program_call`): each text's module's `builtin || own_library` (KF8b). A library
-/// loaded with J's, E's or V's regions blanked (`jlib.blank`) is an embedded library too, and so is
+/// loaded with J's, E's or V's regions blanked (`libregions.blank`) is an embedded library too, and so is
 /// the root file of `klk build lib/iter.kl` (its own library). (SH5h-2's 016bd0f compared the text
 /// with the library file, as the retired Rust klc did before KF8b; plan §56.2.)
 fn lib_texts(csrc: *const Source, g: *const names.Names) -> [dyn]bool {

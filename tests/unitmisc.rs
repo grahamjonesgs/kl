@@ -24,13 +24,13 @@ pub fn jobs(out_dir: &Path) -> Vec<Job> {
         ("generics_tests.gtraits_names_symbols", gtraits_names_symbols),
         ("generics_tests.too_deep_chain_reported_once", too_deep_chain_reported_once),
         ("generics_tests.traits_names_symbols", traits_names_symbols),
-        ("jlib.blank_keeps_offsets", blank_keeps_offsets),
-        ("jlib.collect_body_pinned", collect_body_pinned),
-        ("jlib.loop_rev_pattern", loop_rev_pattern),
-        ("jlib.regions_change_no_ir", regions_change_no_ir),
-        ("jlib.regions_define_the_scan_list", regions_define_the_scan_list),
-        ("jlib.scan_finds_names", scan_finds_names),
-        ("jlib.views_region", views_region),
+        ("libregions.blank_keeps_offsets", blank_keeps_offsets),
+        ("libregions.collect_body_pinned", collect_body_pinned),
+        ("libregions.loop_rev_pattern", loop_rev_pattern),
+        ("libregions.regions_change_no_ir", regions_change_no_ir),
+        ("libregions.regions_define_the_scan_list", regions_define_the_scan_list),
+        ("libregions.scan_finds_names", scan_finds_names),
+        ("libregions.views_region", views_region),
         ("json.round_trip", json_round_trip),
         ("kf10_tests.run_limited_takes_any_limit", run_limited_takes_any_limit),
         ("kf10_tests.z50_give_them_help", z50_give_them_help),
@@ -58,7 +58,7 @@ pub fn jobs(out_dir: &Path) -> Vec<Job> {
         ("generics_tests.own_where_chains_are_linear", own_where_chains_are_linear),
         ("generics_tests.root_atomic_ordering", root_atomic_ordering),
         ("generics_tests.unused_libraries_lower_nothing", unused_libraries_lower_nothing),
-        ("jlib.libraries_need_no_region", libraries_need_no_region),
+        ("libregions.libraries_need_no_region", libraries_need_no_region),
         ("lt2_tests.views_region_changes_nothing", views_region_changes_nothing),
     ];
     tests
@@ -527,7 +527,7 @@ impl Loaded {
     }
 }
 
-// The scan's lists (the Rust klc's jlib.rs, klk/jlib.kl): the names that load each region set.
+// The scan's lists (the Rust klc's jlib.rs, klk/libregions.kl): the names that load each region set.
 const ITER_METHODS: [&str; 21] = [
     "map", "filter", "filter_map", "take_while", "skip_while", "map_while", "inspect", "flat_map", "scan", "for_each", "fold", "reduce", "any", "all", "find", "find_map", "position", "max_by_key", "min_by_key", "max_by", "min_by",
 ];

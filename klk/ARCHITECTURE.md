@@ -118,7 +118,7 @@ source text
   |  recviews.kl, contexts.kl (the handler rules)    (an error ends `klc build` here, before
   |                                                   the bridge)
   |  pipeline.bridge      the checker's state becomes a `hir.Program`
-  |  r9walk.kl, f8walk.kl whole-program walks of views (see section 4)
+  |  inplaceparams.kl, addrviews.kl whole-program walks of views (see section 4)
   v  hook B               (cheader.kl writes the `--lib` header here)
   |  ownstage.run_checked hoist, exit numbers, call regions; holders.own_run on every function;
   |                        then per function graph.kl (control-flow graph), drops.analyse and
@@ -258,10 +258,10 @@ and 36). That is what lets the same input produce the same bytes (invariant 12).
 Kl has owners (values that drop), views (second-class references), and a borrow check that is
 decided per function from a control-flow graph. The stages, in order, after the bridge:
 
-1. `r9walk.kl` and `f8walk.kl`, two whole-program walks run by pipeline.kl after the bridge.
-   r9walk (when `Program.admitted.closures` is not empty): in an admitted
+1. `inplaceparams.kl` and `addrviews.kl`, two whole-program walks run by pipeline.kl after the bridge.
+   inplaceparams (when `Program.admitted.closures` is not empty): in an admitted
    closure's body, each R9 parameter (a view of an item that is itself a view) may only be read in
-   place. f8walk (when `Program.f8` is set): finds every function's F8 views flow-insensitively
+   place. addrviews (when `Program.f8` is set): finds every function's F8 views flow-insensitively
    (fills `Program.f8_locals` and `f8_fns`) and refuses one used outside the allowed positions. A
    walk's error skips the borrow check (the ownership run still runs) and refuses the program.
 2. `ownstage.run_checked` (ownstage.kl), in this fixed order: `hoist.hoist_lends`,
@@ -625,7 +625,7 @@ violation looks like. The references name klk modules; the plans' wording is in 
    only read them.** Established: check.kl at each admission, `pipeline.bridge` (the `exempt`
    calls, the closure records, `last_call_id`), and instcheck.kl `shapes` (fresh call ids above
    `last_call_id` for the admitted set's calls, invariant 35). Relied on: holders.kl, graph.kl,
-   r9walk.kl, boxviews.kl, instreg.kl and mono.kl (`boxed_views`, `lt2u_admitted`). `pipeline.bridge`'s
+   inplaceparams.kl, boxviews.kl, instreg.kl and mono.kl (`boxed_views`, `lt2u_admitted`). `pipeline.bridge`'s
    `admitting` fails closed: a call or function value with a plain-view or `()` type argument and
    no record is an internal error (`bridge sh5-admitted`, exit 70; section 2.4). A new admission rule in the checker
    needs its record, or the bridge refuses programs that used to build.
@@ -679,7 +679,7 @@ violation looks like. The references name klk modules; the plans' wording is in 
     `loans.SC_LOANS` and `diag.SELF_CHECK`; `mono_recheck` sets `holders.SC_OWNING` while it runs.
     Relied on: the passes call a hook if it is set (`graph.SC_GRAPH` is also called from loans.kl).
     A few one-line checks sit in place under `if diag.SELF_CHECK` (false in `klc`): lower, loans,
-    graph, mono, instcheck, ownstage, f8walk, check. A check of any size belongs behind a hook:
+    graph, mono, instcheck, ownstage, addrviews, check. A check of any size belongs behind a hook:
     inlined, it lands in `klc`'s IR and memory.
 
 15. **The ide recorder only records.** Established: each reporting site is written `if g.rec.on {
@@ -760,7 +760,7 @@ violation looks like. The references name klk modules; the plans' wording is in 
     ids and the count.
 
 25. **Blanked library regions keep their byte offsets and line ends.**
-    Established: jlib.kl `blank`. Relied on: every span and diagnostic after the loader, since the
+    Established: libregions.kl `blank`. Relied on: every span and diagnostic after the loader, since the
     library's text is one source among the program's files (modules.kl replaces a file's text in
     place after later files already have their bases).
 
@@ -797,11 +797,11 @@ violation looks like. The references name klk modules; the plans' wording is in 
     panics). A pass that needs syntax must take what it needs first.
 
 29. **The walks of views run before the ownership stages.**
-    Established: pipeline.kl `stages` (called by `drive`) runs `r9walk.r9_walk` (when `p.admitted.closures` is not
-    empty) and `f8walk.walk` (when `p.f8`) after the bridge and before `ownstage.run_checked`. Relied on: holders.kl (`holder_info` reads `f8_locals` and `Program.f8_fn`,
+    Established: pipeline.kl `stages` (called by `drive`) runs `inplaceparams.r9_walk` (when `p.admitted.closures` is not
+    empty) and `addrviews.walk` (when `p.f8`) after the bridge and before `ownstage.run_checked`. Relied on: holders.kl (`holder_info` reads `f8_locals` and `Program.f8_fn`,
     which reads `f8_fns`), ownstage.kl (`Program.f8_enter` around each function's analysis), and
     through them the graph builder. r9_walk fills nothing: its errors make `run_checked` skip the
-    borrow check. Without f8walk the graphs are wrong rather than missing.
+    borrow check. Without addrviews the graphs are wrong rather than missing.
 
 30. **The whole-program checks' verdicts travel in `Program.verdicts` and `Program.view_verdicts`.**
     Established: pipeline.kl `checked_parts` (callonly, viewparams, obligations) computes them
@@ -834,17 +834,17 @@ violation looks like. The references name klk modules; the plans' wording is in 
     that the invariants after it keep theirs.)*
 
 34. **Module-level `var`s are per process, not per compilation.** Several carry state from one
-    compilation to the next in the same process: `check.PRE`, `jlib.ALL`, `graph.GQUIET`,
+    compilation to the next in the same process: `check.PRE`, `libregions.ALL`, `graph.GQUIET`,
     `graph.REC`/`NOTES`, `modules.READ_HOOK`, `modules.BOARD_GIVEN`/`BOARD_TEXT`,
     `pipeline.LSP_FRONT_HOOK`, `pipeline.LINT_HOOK`/`LINT_FRONT_HOOK`, `lint_rules.FOUND`/`TIME_MS`,
     `lint_scope.SCOPES`, `lint.WARNED`
     (on purpose: a `.kllint` warning is printed once per `klc lint`),
     `lsp_base.FRONT`/`SYMBOLS`/`OPEN`, `lsp_log.PROBES`. Established:
     whoever runs several compilations resets or
-    restores them: `ide_begin`/`ide_end` (`jlib.ALL`, `graph.GQUIET`, `REC`, `NOTES`,
+    restores them: `ide_begin`/`ide_end` (`libregions.ALL`, `graph.GQUIET`, `REC`, `NOTES`,
     `check.clear_pre`; pipeline.kl `drive` with `Plan.ide`, which also leaves `graph.GQUIET` as it
     found it in every run), `check.clear_pre` in `build_text` and doc.kl, doc.kl saving and restoring
-    `jlib.ALL`, lsp_base `analyze` setting `OPEN` and `READ_HOOK` around the analysis and taking
+    `libregions.ALL`, lsp_base `analyze` setting `OPEN` and `READ_HOOK` around the analysis and taking
     `FRONT`/`SYMBOLS`, genboard clearing `BOARD_*`, lsp.kl resetting the probe count per request, lint.kl
     `analyze` setting `LINT_HOOK` and `LINT_FRONT_HOOK` and clearing `FOUND` and `SCOPES` around each
     analysis, and taking them.

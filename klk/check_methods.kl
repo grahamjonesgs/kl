@@ -1094,7 +1094,7 @@ impl Ck {
     /// Is `m` one of J's or E's methods of trait `t` (found last)?
     fn j_method(self, t: i64, m: str) -> bool {
         let l = self.g.tys.traits.lang;
-        if l.iterator == Some(t) && (jlib.iter_method(m) || m == "collect" || m == "partition" || m == "unzip") {
+        if l.iterator == Some(t) && (libregions.iter_method(m) || m == "collect" || m == "partition" || m == "unzip") {
             return true;
         }
         l.double_ended == Some(t) && (m == "next_back" || m == "rev" || m == "nth_back" || m == "rfind" || m == "rfold")
@@ -1170,7 +1170,7 @@ impl Ck {
             // missing-bound error; else that the argument isn't a function.
             let t = cands[0].a;
             if self.g.tys.traits.lang.iterator == Some(t) {
-                let fa = if mname == "fold" || mname == "scan" { 1 } else if jlib.iter_method(mname[..]) { 0 } else { -1 };
+                let fa = if mname == "fold" || mname == "scan" { 1 } else if libregions.iter_method(mname[..]) { 0 } else { -1 };
                 if fa >= 0 && fa < args.len && self.not_a_function(self.ids_at(args, fa)) {
                     var own_trait = false;
                     for v in visible.iter() {
@@ -2630,7 +2630,7 @@ impl Ck {
             ms.push(m.name.clone());
         }
         var extra: [dyn]str = [];
-        for m in jlib.ITER_METHODS {
+        for m in libregions.ITER_METHODS {
             extra.push(m);
         }
         extra.push("collect");
