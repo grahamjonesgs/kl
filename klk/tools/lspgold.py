@@ -8,7 +8,7 @@ lines; records sorted by key).
   klk/tools/lspgold.py [--compiler K] [--only F,...] [--match TEXT]...
                        [--every N] [--update KEY... | --update-all [--force]] [--against K0]
                        [--twice] [--jobs N] [--list] [--tmp DIR]
-                       [--explain [--allow CLASS,...] [--accept-base SESSION=REASON]...]
+                       [--explain [--allow CLASS,...] [--accept-base SESSION=REASON]... [--moved FILE]]
                        [--nocache [--nocache-all]] [--respec SESSION=REASON]...
                        [--watchdog SECONDS|default]
 
@@ -125,11 +125,15 @@ records are listed, not judged). Then, for each fault or batch session with a ch
   from K0 to K among the base record's, and the lines it lost among the same messages (an answer
   by its id: the old answer may differ under the fault), each answer substituted as in the base
   (a part: a fault can keep a changed answer from being made, R4b §123). Positions are dropped.
-  Such records are `explained`, and outside --allow's judgement. One that shows anything else (a
-  death that moved to another message, a recovery that changed, a fault that no longer fires)
-  exits 3, unless the session is also --respec'd (its deaths moved by design: such records are
-  then judged by --allow's classes and the death points by kind); so does an --accept-base whose
-  session's base didn't change.
+  An id the base changed that a record leaves out must not hold K0's base answer in K's output
+  (K back at K0's answer, not a fault keeping the answer from being made). Such records are
+  `explained`, and outside --allow's judgement. One that shows anything else (a death that moved
+  to another message, a recovery that changed, a fault that no longer fires) exits 3, and so does
+  an --accept-base whose session's base didn't change. In a session also --respec'd (its deaths
+  moved by design) such a record passes only when `--moved FILE` names it (its key, one a line:
+  each one read, R4b's review m2; R4b's are klk/tools/r4b-moved.txt); a listed key that isn't
+  such a record exits 3 too, so the list stays the run's exact judgement. Every unlisted one is
+  printed, so the list is made from a first run and read.
 - **Its death points' coverage**: its spec list is recomputed and the count of specs of each
   kind printed. With `--against K0`, recomputed with K0 and with K, by the same method (stored /
   K0 / K): a spec K0's list has and K's hasn't exits 3. Without it, stored against K's, and a
@@ -1025,7 +1029,7 @@ def answer_ident(x):
     return x
 
 
-def same_change(lines, want):
+def same_change(lines, want, base=None):
     """Does a fault record's change (LINES = K0's, K's) show the base's WANT (change_of), or a part
     of it, in order? Each line K added must be one of the base's added lines, each line K dropped
     one of the base's dropped (an answer by its id), and each answer substituted (dropped and
@@ -1034,11 +1038,24 @@ def same_change(lines, want):
     death before one of them). The only edit allowed is the base's substitution, at the position
     of the answer with that id: with each substituted answer (K0's by its id, K's if it is one of
     the base's added lines) replaced by one token, the two sequences must be equal (a reordering,
-    an answer before or after a publish, is not the base's change)."""
+    an answer before or after a publish, is not the base's change). With BASE (the base record's
+    full outputs, K0's and K's), an id of the base's change that the record left out must not
+    hold K0's base answer in K's output: that would be K going back to K0's answer, not a fault
+    keeping the answer from being made (R4b's review, n3)."""
     import collections
     got = change_of(lines)
     if got[0] - want[0] or got[1] - want[1]:
         return False
+    if base is not None:
+        old = {}
+        for x in base[0]:
+            i = answer_ident(x)
+            if i != x and i in want[1]:
+                old[i] = x
+        k_lines = set(lines[1])
+        for i in want[1]:
+            if i not in got[1] and i in old and old[i] in k_lines:
+                return False
     # (Each id the record dropped, it added again as the base did: one substitution per id.)
     added_ids = collections.Counter(answer_ident(x) for x in got[0].elements())
     if added_ids != got[1]:
@@ -1053,6 +1070,19 @@ def same_change(lines, want):
             out.append(i if i in ids and (not only_added or x in added) else x)
         return out
     return norm(k0, False) == norm(k, True)
+
+
+def moved_list(a):
+    """--moved FILE: the record keys (one a line; `#` comments) of the respecced sessions whose
+    change the base's doesn't explain, each read and accepted (a death that moved by design)."""
+    if not a.moved:
+        return set()
+    out = set()
+    for line in open(a.moved, encoding='utf-8'):
+        line = line.strip()
+        if line and not line.startswith('#'):
+            out.add(line)
+    return out
 
 
 def accepted_bases(a):
@@ -1147,6 +1177,12 @@ def explain(ctx, a, changes, stale, stored, job_of, all_jobs, raw):
         sessions.setdefault(sess, [])
     explained = set()
     verdicts = []
+    moved = moved_list(a)
+    moved_used = set()
+    for k in moved:
+        if k.rsplit(' | ', 1)[0] not in respec:
+            print(f'--explain: --moved names `{k}`, whose session is not --respec\'d', file=sys.stderr)
+            return False
     for sess in sorted(sessions):
         if not sessions[sess]:
             continue
@@ -1166,20 +1202,34 @@ def explain(ctx, a, changes, stale, stored, job_of, all_jobs, raw):
         for k in sessions[sess]:
             if k == bk:
                 continue
-            (same if k in raw and same_change(raw[k], want) else other).append(k)
+            (same if k in raw and same_change(raw[k], want, raw[bk]) else other).append(k)
         explained.update(same)
         shown = ('dropped ' + ', '.join(x[:100] for x in sorted(want[1])) + '; added ' + ', '.join(x[:100] for x in sorted(want[0])))[:400]
         verdicts.append(f'  {sess}: its BASE record changed, ACCEPTED ({accept[sess]}): the change {shown}')
         verdicts.append(f'      {len(same) - 1} of its {len(sessions[sess]) - 1} changed fault records show the base\'s change and nothing else')
-        if other and sess in respec:
-            # (A respecced session's deaths moved by design: its records not explained by the
-            # base's change are judged by --allow's classes and the death points by kind, below.)
-            verdicts.append(f'      {len(other)} show something else, left to --allow (the session is respecced: its deaths moved)')
-        elif other:
+        listed = [k for k in other if k in moved]
+        unlisted = [k for k in other if k not in moved]
+        if listed:
+            # (A respecced session's deaths moved by design: each of its records the base's change
+            # doesn't explain was read and named in --moved's list, R4b's review m2.)
+            explained.update(listed)
+            moved_used.update(listed)
+            verdicts.append(f'      {len(listed)} show something else and are named in --moved {a.moved} (read: deaths that moved by design)')
+        if unlisted and sess in respec:
+            ok = False
+            verdicts.append(f'      {len(unlisted)} show something else and are NOT named in --moved (the session is respecced: each such record '
+                            f'must be read and listed, one key a line):')
+            verdicts += [f'        {k}' for k in unlisted]
+        elif unlisted:
             ok = False
             verdicts.append(f'      {len(other)} show something else (a death that moved to another message, a recovery that changed, '
                             f'a fault that no longer fires): NOT explained by the base\'s change:')
-            verdicts += [f'        {k}' for k in other[:20]]
+            verdicts += [f'        {k}' for k in unlisted[:20]]
+    for k in sorted(moved):
+        if k not in moved_used:
+            ok = False
+            verdicts.append(f'  --moved {a.moved} names `{k}`, but it is not a changed record of a respecced session that the base\'s change '
+                            f'doesn\'t explain (a stale list: remake it from this run)')
     for sess in accept:
         if sess not in sessions or f'{sess} | base' not in changes:
             ok = False
@@ -1290,6 +1340,10 @@ def main():
                     help='classify the changed records (family, death points, documents) and check the fault and batch sessions\' coverage (§87)')
     ap.add_argument('--allow', default=None, metavar='CLASS,...',
                     help='with --explain: the classes that may change (FAMILY or FAMILY:KIND, e.g. fault:analysis,batch:restore); exit 3 if another changed')
+    ap.add_argument('--moved', default=None, metavar='FILE',
+                    help='with --explain, --respec and --accept-base: the respecced sessions\' changed records that the base\'s change '
+                         'doesn\'t explain, read and accepted (their deaths moved by design), one key a line; any other such record, '
+                         'or a listed key that isn\'t one, exits 3 (R4b\'s list: klk/tools/r4b-moved.txt)')
     ap.add_argument('--nocache', action='store_true',
                     help='R2\'s reference run (§89): the server with KLK_LSP_NOCACHE=1 (every change drops every analysis) against the '
                          'stored records, which the server with its cache made; the fault and batch records whose spec counts analyses '

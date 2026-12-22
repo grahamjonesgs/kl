@@ -284,6 +284,33 @@ pub fn probe_context(a: *const Analysis) -> [dyn]String {
     out
 }
 
+/// `probe_context` of module `m` of a program's analysis `a` (R4b, a probe under a view that
+/// falls back to the module's own, lsp_complete_traits.kl `probe`): the program's modules but `m`
+/// and those `m` uses, as the module's own analysis would have them.
+pub fn program_context(a: *const Analysis, m: i64) -> [dyn]String {
+    var out: [dyn]String = [];
+    if m <= 0 || m >= a.mm.list.len {
+        return out;
+    }
+    for k in 1..a.mm.list.len {
+        if k == m {
+            continue;
+        }
+        let n = a.mm.list[k].name[..];
+        var used = false;
+        for u in a.mm.list[m].uses.iter() {
+            if u.name[..] == n {
+                used = true;
+                break;
+            }
+        }
+        if !used {
+            out.push(format(n));
+        }
+    }
+    out
+}
+
 // ---- where definitions are -----------------------------------------------------------------------
 
 /// Where a definition is declared (klc's `def_span`).

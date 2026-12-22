@@ -49,6 +49,10 @@ pub let CI_TYPE: i64 = 25;
 /// &a.open, &probe_context(a), a.program.clone())`). Not a document analysis: no fault counts it.
 /// A module seen in its program's analysis (R4b): its program analysed with the module's open
 /// text `t`, seen as the module (its file's base is `a`'s: only the files after it can move).
+/// When that probe fails (a `probe:N` fault, or the checker's crash), a failed analysis of the
+/// module's text, made without a second probe: what the module's own probe gave before R4b,
+/// and the `probe:N` numbering kept (R4b's review, m4). When the program's probe no longer loads
+/// the module, the module's own probe with its context and program, as before R4b.
 pub fn probe(a: *const Analysis, uri: str, t: String, target: str) -> Analysis {
     if a.view.is_some() {
         let path = lsp_base.uri_to_path(uri);
@@ -60,12 +64,16 @@ pub fn probe(a: *const Analysis, uri: str, t: String, target: str) -> Analysis {
         }
         let none: [dyn]String = [];
         var p = lsp_base.probe_analysis(a.root_uri(), a.src.files[0].text.clone(), target, open, none[..], None);
+        let ctx = lsp_common.program_context(a, a.home());
+        let program = Some(format(a.root_uri()));
+        if p.failed {
+            return lsp_base.analyze(uri, t, target, a.open.clone(), ctx[..], program, true);
+        }
         let m = lsp_base.module_index(&p, path[..]);
         if lsp_base.set_view(&p, m, uri) {
             return p;
         }
-        // (The program no longer loads it as a module: the text alone.)
-        return lsp_base.probe_analysis(uri, t, target, a.open.clone(), none[..], None);
+        return lsp_base.probe_analysis(uri, t, target, a.open.clone(), ctx[..], program);
     }
     let ctx = lsp_common.probe_context(a);
     lsp_base.probe_analysis(uri, t, target, a.open.clone(), ctx[..], a.program.clone())

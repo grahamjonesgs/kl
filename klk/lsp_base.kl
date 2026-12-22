@@ -879,16 +879,11 @@ impl Analysis {
 /// (nothing set) when `m` has no file of its own or a view is set. The module's part file, if
 /// `uri` is one (P8b), is the document.
 pub fn set_view(a: *Analysis, m: i64, uri: str) -> bool {
-    if m <= 0 || m >= a.mods.len || a.view.is_some() {
+    if a.view.is_some() {
         return false;
     }
-    var k = own_file(a, m);
     let path = uri_to_path(uri);
-    for p in a.mods[m].parts.iter() {
-        if same_file(p.path[..], path[..]) {
-            k = a.src.file_at(p.base as u32);
-        }
-    }
+    let k = view_file(a, m, path[..]);
     if k <= 0 {
         return false;
     }
@@ -898,6 +893,29 @@ pub fn set_view(a: *Analysis, m: i64, uri: str) -> bool {
     a.uri = format(uri);
     a.view = Some(View { k: k, m: m, uri: puri, lines: lines });
     true
+}
+
+/// The file `set_view` sees as module `m`'s document at `path`: the part file whose path it is
+/// (P8b), else the module's own file; its index in `a.src.files`, or -1 (no module `m`).
+pub fn view_file(a: *const Analysis, m: i64, path: str) -> i64 {
+    if m <= 0 || m >= a.mods.len {
+        return -1;
+    }
+    var k = own_file(a, m);
+    for p in a.mods[m].parts.iter() {
+        if same_file(p.path[..], path) {
+            k = a.src.file_at(p.base as u32);
+        }
+    }
+    k
+}
+
+/// Did analysis `a` check `text` as the file `set_view` would see as module `m`'s document at
+/// `path` (`view_file`)? `checked_text` for one file: a part's text equal to another file of the
+/// module's doesn't count (R4b's review, n2).
+pub fn checked_view(a: *const Analysis, m: i64, path: str, text: str) -> bool {
+    let k = view_file(a, m, path);
+    k > 0 && a.src.files[k].text[..] == text
 }
 
 /// The program's analysis as its own again (no view set: nothing).

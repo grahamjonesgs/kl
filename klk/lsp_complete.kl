@@ -440,7 +440,7 @@ fn members(a: *Analysis, t: i64, pos: i64) -> [dyn]Json {
         for j in o.iter() {
             own_l.push(format(label_of(j)));
         }
-        let xs3 = trait_members(a, inner);
+        let xs3 = trait_members(a, inner, pos);
         for j in xs3.iter() {
             var dup = false;
             for x in own_l.iter() {
@@ -587,7 +587,7 @@ fn members(a: *Analysis, t: i64, pos: i64) -> [dyn]Json {
         }
         _ => {}
     }
-    let xs6 = trait_members(a, t2);
+    let xs6 = trait_members(a, t2, pos);
     for j in xs6.iter() {
         out.push(j.clone());
     }
@@ -664,7 +664,7 @@ fn with_kind(j: *const Json, k: i64) -> Json {
 /// The methods of the traits a value of type `t` has (milestone W), after its own: a type
 /// parameter's bounds', or for another type every trait it has. Not `Drop`'s `drop`, nor a `fmt`
 /// the type doesn't write; none on a view (klc's `trait_members`).
-fn trait_members(a: *Analysis, t: i64) -> [dyn]Json {
+fn trait_members(a: *Analysis, t: i64, pos: i64) -> [dyn]Json {
     var out: [dyn]Json = [];
     var seen: [dyn]String = [];
     var param = false;
@@ -679,9 +679,20 @@ fn trait_members(a: *Analysis, t: i64) -> [dyn]Json {
             }
         }
         _ => {
+            // Only the traits the code at `pos` sees (klc's `traits_visible`): a trait's methods
+            // are found only where the trait is seen, so another module's private trait (the
+            // program's, when the program's analysis answers about a module: R4b's review, M1)
+            // gives none here.
+            let vis = lsp_common.traits_seen(a, pos, true);
             let n = lsp_base.top(a).traits.defs.len;
             for tr in 0..n {
-                if tr != types.DROP && a.tys.satisfies(t, tr, true).is_ok() {
+                var seen_here = false;
+                for s in vis.iter() {
+                    if s.t == tr {
+                        seen_here = true;
+                    }
+                }
+                if seen_here && tr != types.DROP && a.tys.satisfies(t, tr, true).is_ok() {
                     trs.push(tr);
                 }
             }

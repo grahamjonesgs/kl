@@ -979,8 +979,10 @@ def lsp_fixtures(tmp):
     # (the module CRASH_MOD's), requests on all of them, the mark taken out and put back, a
     # close and reopen. (R4b, SELF_HOSTING_PLAN §123: the module has no error of its own until
     # its edit to `worse`, so that the program's error in its own file makes the module fall back
-    # to its own analysis, decision 9 (b), the one a request about it still makes; with an error
-    # of its own the program's analysis answers it and CRASH_MOD's death point is never reached.)
+    # to its own analysis, decision 9 (b), which publish makes as q.kl is opened, and dies in;
+    # with an error of its own the program's analysis answers it and CRASH_MOD's death point is
+    # never reached. A request that is the first to make the module's own analysis, and dies in
+    # it, is `crash_req`'s, below.)
     st[0] = 0
     X, P, Q = u('x.kl'), u('prog.kl'), u('q.kl')
     x_text = '// ' + CRASH_MARK + '\nfn main() {\n    let v = nope_x;\n}\n'
@@ -1004,6 +1006,29 @@ def lsp_fixtures(tmp):
           [fx_note('textDocument/didSave', fx_td(Q))],
           [R('shutdown', None)], [fx_note('exit', None)]]
     out['crash'] = g
+    # A request the first to make a module's own analysis, and dying in it (R4b's review, m3,
+    # SELF_HOSTING_PLAN §123.8): qr.kl (CRASH_MOD's) is a module of two open programs, pr.kl
+    # (its program: it sorts first) and pr2.kl. Both clean: qr.kl's requests are answered from
+    # pr.kl's analysis, viewed (a completion's probe too: the probe specs' failed probe under a
+    # view, the review's m4). pr.kl given an unknown name: its analysis stops early and shows
+    # nothing of qr.kl, but pr2.kl's shows qr.kl whole, so publish doesn't make qr.kl's own
+    # analysis (9 (b)'s fallback skipped); the hover after it is the first to make it (lsp_server
+    # `viewed`), and CRASH_MOD's death is there. Then pr.kl fixed: qr.kl viewed again.
+    st[0] = 0
+    PR, PR2, QR = u('pr.kl'), u('pr2.kl'), u('qr.kl')
+    qr_text = '// ' + CRASH_MOD + '\npub struct Q {\n    n: i64,\n}\n\npub fn three(q: Q) -> i64 {\n    q.n + 3\n}\n'
+    pr_text = 'use qr;\n\nfn main() {\n    print(qr.three(qr.Q { n: 1 }));\n}\n'
+    pr2_text = 'use qr;\n\nfn main() {\n    print(qr.three(qr.Q { n: 2 }) + 1);\n}\n'
+    pr_bad = pr_text.replace('}));\n}\n', '}));\n    let w = nope_p;\n}\n')
+    open(os.path.join(p, 'qr.kl'), 'w').write(qr_text)
+    hq = lambda: R('textDocument/hover', {**fx_td(QR), 'position': {'line': 5, 'character': 8}})  # noqa: E731
+    g = [[R('initialize', {'capabilities': {}})], [fx_note('initialized', {})],
+         [fx_open(PR, pr_text)], [fx_open(PR2, pr2_text)], [fx_open(QR, qr_text)],
+         [R('textDocument/completion', {**fx_td(QR), 'position': {'line': 6, 'character': 6}})], [hq()],
+         [fx_change(PR, 2, {'text': pr_bad})], [hq()], [R('textDocument/documentSymbol', fx_td(QR))],
+         [fx_change(PR, 3, {'text': pr_text})], [hq()],
+         [R('shutdown', None)], [fx_note('exit', None)]]
+    out['crash_req'] = g
     # C1 (SELF_HOSTING_PLAN §102): the Fable probe p10's sequence, a worker killed as it starts a
     # large didChange (`notify:`), and a didOpen and a didClose to kill in too. After one death the
     # message is given again (the base's transcript: documentSymbol shows added_in_v2); after two
@@ -1224,6 +1249,8 @@ FIXTURE_FAULTS = {
     'crash': ['crash:' + CRASH_MARK, 'crash:' + CRASH_MOD, f'crash:{CRASH_MARK},crash:{CRASH_MOD}', f'crash:{CRASH_MARK},analysis:3',
               f'crash:{CRASH_MARK},analysis:9', f'crash:{CRASH_MARK},request:textDocument/documentSymbol:2',
               f'crash:{CRASH_MARK},write:textDocument/documentSymbol:4', f'crash:{CRASH_MOD},request:textDocument/hover'],
+    # (m3: CRASH_MOD's death in the second hover's request, the first to make q.kl's own analysis.)
+    'crash_req': ['crash:' + CRASH_MOD],
     # C1: one death in each kind of document notification (the base's transcript), and two (the
     # lost edit, the lost didOpen, the didClose applied without the worker; D's and E's).
     'lost': ['notify:textDocument/didChange', 'notify:textDocument/didChange,notify:textDocument/didChange:2',
@@ -1514,7 +1541,43 @@ def md_fixture_sessions():
     s.groups += [[s.disk('extra.kl', None)], [s.change('types.kl', T['types.kl'] + '// y\n')] + s.hovers()]
     s.groups += [[s.disk('types.kl', T['types.kl'])], [s.close('types.kl')], s.hovers()]
     out.append(('fixture disk-edit', s.end()))
-    return out + md_fallback_sessions() + md_c3_sessions()
+    return out + md_fallback_sessions() + md_c3_sessions() + md_view_sessions()
+
+
+# R4b's review, M1 (SELF_HOSTING_PLAN §123.8): completion in a module, answered from its program's
+# analysis, offers only the methods of the traits the module sees. main.kl's private trait `Extra`
+# has an `impl` for counter.kl's `Counter`, which counter.kl can't call.
+VIEW_MAIN = ('use counter;\n\ntrait Extra {\n    fn bonus(self) -> i64;\n}\n\nimpl Extra for counter.Counter {\n'
+             '    fn bonus(self) -> i64 {\n        5\n    }\n}\n\nfn main() {\n    let c = counter.Counter { n: 0 };\n'
+             '    print(c.bonus(), counter.get(c), "\\n");\n}\n')
+VIEW_COUNTER = 'pub struct Counter { n: i64 }\n\npub fn get(c: Counter) -> i64 {\n    c.n\n}\n'
+# The corpus's two (the review's s5): in traits_names geo.kl `area` is shapes.Shape's (main.kl's
+# private `Named` has one too), in gtraits_iter_symbols_own counter.kl `next` and `nth` are the
+# prelude's `Iterator`'s (main.kl's own private `Iterator` hides the prelude's there alone).
+VIEW_CORPUS = [('traits-names', 'tests/run/traits_names', 'geo.kl', '        self.x * self.y', 'fn area'),
+               ('iter-symbols-own', 'tests/run/gtraits_iter_symbols_own', 'counter.kl', '        self.n += 1;', 'fn next')]
+
+
+def md_view_sessions():
+    """R4b's review fix-ups' sessions (M1): a module's completion after `x.` and a hover, with
+    its program open, in their own files (written by the first group): [(name, groups)]."""
+    def uri(n):
+        return 'file://' + MD_ROOT + '/' + n
+
+    def one(files, mod, at, hover_at):
+        s = MdSession(uri)
+        s.groups.append([s.disk(n, files[n]) for n in sorted(files)])
+        s.init()
+        s.groups += [[s.open('main.kl', files['main.kl'])], [s.open(mod, files[mod])]]
+        s.groups += [[s.at('textDocument/completion', mod, at), s.at('textDocument/hover', mod, hover_at)]]
+        return s.end()
+    out = [('fixture trait-private', one({'main.kl': VIEW_MAIN, 'counter.kl': VIEW_COUNTER}, 'counter.kl',
+                                         VIEW_COUNTER.index('c.n') + 2, VIEW_COUNTER.index('get')))]
+    for name, d, mod, needle, fn in VIEW_CORPUS:
+        files = {f: open(os.path.join(REPO, d, f), encoding='utf-8').read() for f in sorted(os.listdir(os.path.join(REPO, d))) if f.endswith('.kl')}
+        t = files[mod]
+        out.append(('fixture ' + name, one(files, mod, t.index(needle) + len('        self.'), t.index(fn) + 3)))
+    return out
 
 
 # C3 (the lazy restore, SELF_HOSTING_PLAN §112; its review's MINOR-1, §112.6): disk changes around
@@ -2898,7 +2961,7 @@ def rename_prop(a, rep, k, p, tmp):
                 # be exactly they, review m4.)
                 g.at('textDocument/references', uri_of(dp), dtext, o, {'context': {'includeDeclaration': True}})
                 g.at('textDocument/rename', uri_of(dp), dtext, o, {'newName': new})
-                tried.append((pre + kind, t, new, g.id, o > 0 and dtext[o - 1] == "'"))
+                tried.append((pre + kind, t, new, g.id, o > 0 and dtext[o - 1] == "'", dp))
     g.end()
     lf = os.path.join(tmp, 'ren-' + digest(p.encode()) + '.log')
     open(lf, 'wb').write(g.log())
@@ -2911,7 +2974,7 @@ def rename_prop(a, rep, k, p, tmp):
             continue
         if 'id' in j:
             answers[j['id']] = j
-    for kind, old, new, rid, mark in tried:
+    for kind, old, new, rid, mark, dp in tried:
         rep.n += 1
         ans = answers.get(rid)
         if ans is None or 'error' in ans or not ans.get('result'):
@@ -2950,7 +3013,7 @@ def rename_prop(a, rep, k, p, tmp):
             back, base = re.sub(rb'\d+', b'N', back), re.sub(rb'\d+', b'N', base_ir)
         else:
             base = base_ir
-        if back != base and (os.path.relpath(p, REPO), old) in RENAME_IR_KNOWN:
+        if back != base and (os.path.relpath(p, REPO), os.path.relpath(dp, REPO), old) in RENAME_IR_KNOWN:
             rep.count(f'rename {kind} known (IR)')
         elif back != base:
             rep.differ(f'rename {kind} {os.path.relpath(p, REPO)} {old}->{new}', first_difference(base, back))
@@ -2959,24 +3022,26 @@ def rename_prop(a, rep, k, p, tmp):
 
 
 # Renames whose IR, read back, differs from the original's though the rename
-# is right (program, name): the property's reading back can't tell them.
+# is right (program, the document renamed in, name): the property's reading
+# back can't tell them. (By document, R4b's review m1: an entry for a module's
+# rename doesn't excuse a rename of the same name in the program's file.)
 RENAME_IR_KNOWN = {
     # Two structs have a field `b` (`Pk.b`, `Pad.b`), and the derived `Debug`
     # of each prints ", b: ": one string constant, interned once. Renaming one
     # field splits it in two, so the constants after it are numbered anew
     # (found when KF20's review fix-ups moved `--every`'s sample onto it;
     # SELF_HOSTING_PLAN §93.7).
-    ('klk/tools/stage-edge/d2_helpers2.kl', 'b'),
+    ('klk/tools/stage-edge/d2_helpers2.kl', 'klk/tools/stage-edge/d2_helpers2.kl', 'b'),
     # The same with a type's name: main.kl's `Point` and geo.kl's both print as
     # "Point { x: ", one constant; geo's `Point` or its field `x` renamed (from
     # geo.kl, R4b's module renames, SELF_HOSTING_PLAN §123) splits it.
-    ('tests/run/traits_names/main.kl', 'Point'),
-    ('tests/run/traits_names/main.kl', 'x'),
+    ('tests/run/traits_names/main.kl', 'tests/run/traits_names/geo.kl', 'Point'),
+    ('tests/run/traits_names/main.kl', 'tests/run/traits_names/geo.kl', 'x'),
     # The program's own iter.kl has an `Enumerate`, as lib/iter.kl does: the library's types
     # made of it are named `$iter.Enumerate<..>` in LLVM to keep the two apart. Renaming the
     # program's (from iter.kl, R4b) ends the clash, so they are named `iter.Enumerate<..>` (and an
     # `<invalid Option<..>>` constant is made again): right, but not the same IR read back.
-    ('tests/run/gtraits_iter_types/main.kl', 'Enumerate'),
+    ('tests/run/gtraits_iter_types/main.kl', 'tests/run/gtraits_iter_types/iter.kl', 'Enumerate'),
 }
 
 
