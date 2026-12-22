@@ -516,8 +516,13 @@ pub struct Hov {
 /// `Self` under the cursor where the checker records nothing (milestone W's review): in a
 /// trait, the type implementing it; in an `impl`, its type (klc's `self_hover`).
 pub fn self_hover(a: *const Analysis, off: i64) -> Option<Hov> {
+    // (`lo` and `hi` offsets in the document's text, `span` at positions: R4b.)
     let t = a.text();
-    var lo = if off < t.len { off } else { t.len };
+    let b = a.base();
+    var lo = if off - b < t.len { off - b } else { t.len };
+    if lo < 0 {
+        lo = 0;
+    }
     var hi = lo;
     while lo > 0 && lsp_common.is_ident(t[lo - 1]) {
         lo -= 1;
@@ -528,7 +533,7 @@ pub fn self_hover(a: *const Analysis, off: i64) -> Option<Hov> {
     if t[lo..hi] != "Self" {
         return None;
     }
-    let span = Span.new(lo, hi);
+    let span = Span.new(b + lo, b + hi);
     if let Some(ty) = lsp_common.enclosing_impl(t, lo) {
         return Some(Hov { span: span, text: format(md_code(format("Self = ", ty)[..]), "\n\nthe type of the `impl` around") });
     }

@@ -3,11 +3,11 @@
 //! (lsp). Entry points: `document_symbols` and `workspace_items` (called by lsp.kl),
 //! `outline` (the front-end hook).
 //!
-//! The outline is made while the analysis has the merged module (pipeline.kl's
-//! `LSP_FRONT_HOOK`, before the checker): `outline` leaves it in `lsp_base.SYMBOLS` for the
-//! analysis, which keeps it (`Analysis.symbols`). A failed analysis has none. `outline` also
-//! calls `lsp_base.capture`, which keeps the merged module, tree and names for the other
-//! methods.
+//! The front end's hook (pipeline.kl's `LSP_FRONT_HOOK`, before the checker) is `outline`, which
+//! calls `lsp_base.capture`: the analysis keeps the merged module, tree (without the bodies'
+//! expressions) and names. The outline is made from them at each request, for the document's
+//! module (any module of its program's analysis, R4b): each item's range from its first token to
+//! its end (decision 7), found in the document's tokens. A failed analysis has none.
 //!
 //! Relies on: lsp_base.kl (`Analysis`, `capture`), ast.kl, merge.kl, parser.kl, hir.kl, json.kl.
 //! Called through the hook installed by lsp_server.kl `Server.new`; `document_symbols` and
@@ -18,7 +18,7 @@
 //!    the checker, on the unchecked tree: it must not read the checker's results (established in
 //!    pipeline.kl `front_rec`, relied on here).
 use diag;
-use diag.{Span};
+use diag.{Span, Diags};
 use ast;
 use ast.{Ast, Item, Module, Ident, FnDecl, BoundRef};
 use symtab.{Syms};
@@ -31,6 +31,9 @@ use json.{Json, Obj};
 use lsp_base;
 use unicode;
 use lsp_base.{Analysis, Lines};
+use lexer;
+use lexer.{Tok, Token};
+use symtab;
 
 // The LSP's SymbolKinds.
 let SYM_MODULE: i64 = 2;
@@ -48,9 +51,23 @@ let SYM_STRUCT: i64 = 23;
 let SYM_EVENT: i64 = 24;
 let SYM_TYPE_PARAMETER: i64 = 26;
 
-/// `textDocument/documentSymbol`: the outline of the document's items.
+/// `textDocument/documentSymbol`: the outline of the document's items (its module's, under a view:
+/// R4b), made from the merged module the analysis keeps (`lsp_base.capture`). A failed
+/// analysis has none.
 pub fn document_symbols(a: *const Analysis) -> Json {
-    a.symbols.clone()
+    let h = a.home();
+    // (A module's items are keyed with its name in its program's merged module: `shapes.Rect`
+    // there, `Rect` in its own outline.)
+    let pre = if h > 0 && h < a.mm.list.len { format(a.mm.list[h].name, ".") } else { format("") };
+    var d = Diags.new();
+    var sy = Syms.new();
+    let toks = lexer.lex(a.text(), a.base(), &d, &sy);
+    let c = Ctx { tree: &a.tree, sy: &a.sy, m: &a.m, text: a.text(), lines: &a.lines, base: a.base(), pre: pre, toks: toks };
+    var out: [dyn]Json = [];
+    for it in a.m.items.iter() {
+        c.item(it, &out);
+    }
+    Json.Arr(out)
 }
 
 /// A workspace symbol: a key of where it is declared (one per key is shown), and the
@@ -154,24 +171,126 @@ struct Ctx<'a> {
     tree: *const Ast,
     sy: *const Syms,
     m: *const Module,
+    /// The document's text, its Lines, and where it starts among the analysis' positions.
     text: str,
-    lines: Lines,
+    lines: *const Lines,
+    base: i64,
+    /// The document's module's prefix of its own items' names (`shapes.`; "" for a program).
+    pre: String,
+    /// The document's tokens, at the analysis' positions (without the names: `full`).
+    toks: [dyn]Token,
 }
 
 impl<'a> Ctx<'a> {
     fn in_main(self, pos: u32) -> bool {
-        (pos as i64) <= self.text.len
+        (pos as i64) >= self.base && (pos as i64) <= self.base + self.text.len
     }
 
     fn name(self, id: Ident) -> str {
-        self.sy.text(id.name)
+        self.own(self.sy.text(id.name))
+    }
+
+    /// A name of the document's own as the document writes it: without its module's prefix.
+    fn own<'b>(self, n: str<'b>) -> str<'b> {
+        if self.pre.len > 0 && n.len > self.pre.len && n[..self.pre.len] == self.pre[..] {
+            return n[self.pre.len..];
+        }
+        n
     }
 
     fn range(self, sp: Span) -> Json {
         let hi = if sp.hi > sp.lo { sp.hi } else { sp.lo };
-        let (l0, c0) = self.lines.pos(self.text, sp.lo as i64);
-        let (l1, c1) = self.lines.pos(self.text, hi as i64);
+        let (l0, c0) = self.lines.pos(self.text, sp.lo as i64 - self.base);
+        let (l1, c1) = self.lines.pos(self.text, hi as i64 - self.base);
         Obj.new().put("start", lsp_base.position(l0, c0)).put("end", lsp_base.position(l1, c1)).done()
+    }
+
+    /// The token at position `pos`, or the last before it (-1 if none).
+    fn tok_at(self, pos: i64) -> i64 {
+        var lo = 0;
+        var hi = self.toks.len - 1;
+        var best = -1;
+        while lo <= hi {
+            let mid = (lo + hi) / 2;
+            if (self.toks[mid].span.lo as i64) <= pos {
+                best = mid;
+                lo = mid + 1;
+            } else {
+                hi = mid - 1;
+            }
+        }
+        best
+    }
+
+    /// Does token `k` belong to an item's head before its name (a word such as `pub`, `fn`,
+    /// `extern`, `test`; not an attribute)?
+    fn head_word(self, k: i64) -> bool {
+        match self.toks[k].tok {
+            Tok.Fn | Tok.Let | Tok.Var | Tok.Struct | Tok.Enum | Tok.Unsafe | Tok.Const => true,
+            Tok.Ident(n) => n == symtab.W_PUB || n == symtab.W_EXTERN || n == symtab.W_EXPORT || n == symtab.W_TEST || n == symtab.W_UNION || n == symtab.W_SHARED || n == symtab.W_DEVICE || n == symtab.W_INTERRUPT || n == symtab.W_EVERY || n == symtab.W_TRAIT || n == symtab.W_IMPL,
+            _ => false,
+        }
+    }
+
+    /// An item's whole span (decision 7, R4b): from its first token (its attributes, then the
+    /// words before its name) to its end, the `}` closing its first `{` (`braces`: not a
+    /// variable's, whose initializer may be a block) or the first `;`, outside brackets. `at` is
+    /// a position in its head (its name). The name's span if `at` isn't at a token.
+    fn full(self, at: Span, braces: bool) -> Span {
+        let i = self.tok_at(at.lo as i64);
+        if i < 0 || self.toks[i].span.lo != at.lo {
+            return at;
+        }
+        var j = i;
+        loop {
+            if j > 0 && self.head_word(j - 1) {
+                j -= 1;
+                continue;
+            }
+            // `#[...]` before it.
+            if j > 0 && self.toks[j - 1].tok == Tok.RBracket {
+                var k = j - 1;
+                var depth = 0;
+                while k >= 0 {
+                    if self.toks[k].tok == Tok.RBracket {
+                        depth += 1;
+                    } else if self.toks[k].tok == Tok.LBracket {
+                        depth -= 1;
+                        if depth == 0 {
+                            break;
+                        }
+                    }
+                    k -= 1;
+                }
+                if k > 0 && self.toks[k - 1].tok == Tok.Hash {
+                    j = k - 1;
+                    continue;
+                }
+            }
+            break;
+        }
+        var depth = 0;
+        var e = i;
+        var hi = at.hi;
+        while e < self.toks.len {
+            let t = self.toks[e].tok;
+            if t == Tok.Eof {
+                break;
+            }
+            hi = self.toks[e].span.hi;
+            if t == Tok.LParen || t == Tok.LBracket || t == Tok.LBrace {
+                depth += 1;
+            } else if t == Tok.RParen || t == Tok.RBracket || t == Tok.RBrace {
+                depth -= 1;
+                if braces && t == Tok.RBrace && depth <= 0 {
+                    break;
+                }
+            } else if t == Tok.Semi && depth <= 0 {
+                break;
+            }
+            e += 1;
+        }
+        Span { lo: self.toks[j].span.lo, hi: hi }
     }
 
     fn symbol(self, name: str, detail: String, kind: i64, full: Span, sel: Span, children: [dyn]Json) -> Json {
@@ -188,16 +307,12 @@ impl<'a> Ctx<'a> {
     /// The text of a type as written (klc's `type_text`: the document's bytes at its span).
     fn type_text(self, t: i64) -> String {
         let sp = self.tree.types[t].span;
-        let lo = sp.lo as i64;
-        let hi = sp.hi as i64;
-        if lo > hi || hi > self.text.len || !boundary(self.text, lo) || !boundary(self.text, hi) {
+        let lo = sp.lo as i64 - self.base;
+        let hi = sp.hi as i64 - self.base;
+        if lo < 0 || lo > hi || hi > self.text.len || !boundary(self.text, lo) || !boundary(self.text, hi) {
             return [];
         }
         format(self.text[lo..hi])
-    }
-
-    fn span_of_block(self, b: i64) -> Span {
-        self.tree.blocks[b].span
     }
 
     fn bound(self, b: BoundRef) -> String {
@@ -270,9 +385,7 @@ impl<'a> Ctx<'a> {
             match *it {
                 Item.Fn(f) => {
                     if f.name.span == id.span {
-                        let body = self.span_of_block(f.body);
-                        let end = if body.hi > f.name.span.hi { body } else { f.name.span };
-                        return self.symbol(self.name(id), self.fn_detail(&f), SYM_METHOD, end, f.name.span, []);
+                        return self.symbol(self.name(id), self.fn_detail(&f), SYM_METHOD, self.full(f.name.span, true), f.name.span, []);
                     }
                 }
                 _ => {}
@@ -322,47 +435,39 @@ impl<'a> Ctx<'a> {
                     Some(t) => t.to(f.name.span),
                     None => f.name.span,
                 };
-                out.push(self.symbol(name[..], self.fn_detail(&f), k, self.span_of_block(f.body), at, []));
+                out.push(self.symbol(name[..], self.fn_detail(&f), k, self.full(f.name.span, true), at, []));
             }
             Item.Struct(sd) => {
                 if !self.in_main(sd.name.span.lo) {
                     return;
                 }
                 var ch: [dyn]Json = [];
-                var end = sd.name.span;
                 for i in 0..sd.fields.len {
                     let f = self.tree.fields[self.tree.at(sd.fields, i)];
                     let ty = self.tree.types[f.ty].span;
-                    end = match f.bits {
-                        Some(b) => b.span,
-                        None => ty,
-                    };
                     if self.name(f.name) != "_" || f.bits.is_none() {
                         ch.push(self.symbol(self.name(f.name), self.type_text(f.ty), SYM_FIELD, ty, f.name.span, []));
                     }
                 }
                 let word = if sd.union.is_some() { "union" } else { "struct" };
-                out.push(self.symbol(self.name(sd.name), format(word, self.written_generics(sd.generics)), SYM_STRUCT, end, sd.name.span, ch));
+                out.push(self.symbol(self.name(sd.name), format(word, self.written_generics(sd.generics)), SYM_STRUCT, self.full(sd.name.span, true), sd.name.span, ch));
             }
             Item.Enum(ed) => {
                 if !self.in_main(ed.name.span.lo) {
                     return;
                 }
                 var ch: [dyn]Json = [];
-                var end = ed.name.span;
                 for i in 0..ed.variants.len {
                     let v = self.tree.variants[self.tree.at(ed.variants, i)];
                     ch.push(self.symbol(self.name(v.name), [], SYM_ENUM_MEMBER, v.name.span, v.name.span, []));
-                    end = v.name.span;
                 }
-                out.push(self.symbol(self.name(ed.name), format("enum", self.written_generics(ed.generics)), SYM_ENUM, end, ed.name.span, ch));
+                out.push(self.symbol(self.name(ed.name), format("enum", self.written_generics(ed.generics)), SYM_ENUM, self.full(ed.name.span, true), ed.name.span, ch));
             }
             Item.Device(dd) => {
                 if !self.in_main(dd.name.span.lo) {
                     return;
                 }
                 var regs: [dyn]Json = [];
-                var end = dd.name.span;
                 for i in 0..dd.regs.len {
                     let r = self.tree.regs[self.tree.at(dd.regs, i)];
                     var fs: [dyn]Json = [];
@@ -373,7 +478,6 @@ impl<'a> Ctx<'a> {
                         last = f.span;
                     }
                     let rend = last.to(r.offset.span);
-                    end = end.to(rend);
                     var modes: String = [];
                     for j in 0..r.modes.len {
                         let md = self.tree.reg_modes[self.tree.at(r.modes, j)];
@@ -393,7 +497,7 @@ impl<'a> Ctx<'a> {
                 }
                 var hex: String = [];
                 upper_hex(&hex, dd.base.v);
-                out.push(self.symbol(self.name(dd.name), format("device at 0x", hex), SYM_MODULE, end, dd.name.span, regs));
+                out.push(self.symbol(self.name(dd.name), format("device at 0x", hex), SYM_MODULE, self.full(dd.name.span, true), dd.name.span, regs));
             }
             Item.Global(g) => {
                 if !self.in_main(g.name.span.lo) {
@@ -404,15 +508,14 @@ impl<'a> Ctx<'a> {
                     Some(t) => self.type_text(t),
                     None => [],
                 };
-                let init = self.tree.exprs.at(g.init).span;
-                out.push(self.symbol(hir.shown(self.name(g.name))[..], detail, k, init, g.name.span, []));
+                out.push(self.symbol(hir.shown(self.name(g.name))[..], detail, k, self.full(g.name.span, false), g.name.span, []));
             }
             Item.Interrupt(d) => {
                 if !self.in_main(d.span.lo) {
                     return;
                 }
                 let name = format("interrupt ", self.name(d.device), ".", self.name(d.source));
-                out.push(self.symbol(name[..], [], SYM_EVENT, self.span_of_block(d.body), d.span, []));
+                out.push(self.symbol(name[..], [], SYM_EVENT, self.full(d.span, true), d.span, []));
             }
             Item.Every(e) => {
                 if !self.in_main(e.span.lo) {
@@ -421,7 +524,7 @@ impl<'a> Ctx<'a> {
                 var name = format("every ");
                 e.period.v.udec(&name);
                 append(&name, " ", self.name(e.unit));
-                out.push(self.symbol(name[..], [], SYM_EVENT, self.span_of_block(e.body), e.span, []));
+                out.push(self.symbol(name[..], [], SYM_EVENT, self.full(e.span, true), e.span, []));
             }
             Item.Trait(t) => {
                 if !self.in_main(t.name.span.lo) {
@@ -452,7 +555,7 @@ impl<'a> Ctx<'a> {
                     let b = self.tree.bounds[self.tree.at(t.supers, j)];
                     append(&detail, self.bound(b));
                 }
-                out.push(self.symbol(self.name(t.name), detail, SYM_INTERFACE, t.span, t.name.span, ch));
+                out.push(self.symbol(self.name(t.name), detail, SYM_INTERFACE, self.full(t.name.span, true), t.name.span, ch));
             }
             Item.Impl(i) => {
                 if !self.in_main(i.span.lo) {
@@ -467,7 +570,7 @@ impl<'a> Ctx<'a> {
                 self.consts(i.consts, &ch);
                 self.methods(i.methods, &ch);
                 let name = format("impl ", diag.shown_key(self.bound(i.trait_)[..]), " for ", self.type_text(i.head));
-                out.push(self.symbol(name[..], self.written_generics(i.generics), SYM_CLASS, i.span, i.trait_.span, ch));
+                out.push(self.symbol(name[..], self.written_generics(i.generics), SYM_CLASS, self.full(i.span, true), i.trait_.span, ch));
             }
         }
     }
@@ -500,14 +603,10 @@ fn upper_hex(out: *String, v: Wide) {
     }
 }
 
-/// pipeline.kl's `LSP_FRONT_HOOK`: the outline of the document (module 0's items of the merged
-/// module), for the analysis being made.
+/// pipeline.kl's `LSP_FRONT_HOOK`: keeps the merged module for the analysis being made
+/// (`lsp_base.capture`), which `document_symbols` makes each module's outline from (R4b; `text`,
+/// file 0's, is not needed).
 pub fn outline(m: *const Module, mm: *const merge.Modules, tree: *const Ast, sy: *const Syms, text: str) {
-    lsp_base.capture(m, mm, tree, sy, text);
-    let c = Ctx { tree: tree, sy: sy, m: m, text: text, lines: Lines.new(text) };
-    var out: [dyn]Json = [];
-    for it in m.items.iter() {
-        c.item(it, &out);
-    }
-    lsp_base.SYMBOLS = Some(Json.Arr(out));
+    let _ = text;
+    lsp_base.capture(m, mm, tree, sy);
 }

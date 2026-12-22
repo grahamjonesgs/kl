@@ -34,7 +34,7 @@ use lsp_base;
 use lsp_base.{Analysis};
 use lsp_common;
 use lsp_common.{show, doc_comment, builtin_doc, generics_text, recv_written, join};
-use lsp_complete_traits.{Toks, tokens, probe};
+use lsp_complete_traits.{Toks, tokens_at, probe};
 use lsp_iter;
 
 /// A parameter's place in a signature's label (UTF-16 offsets).
@@ -589,19 +589,20 @@ fn eol_from(t: str, at: i64) -> i64 {
 
 /// Probes of the text with the call at `open` closed, so that its item parses: the rest of the
 /// line left out, or the rest of the item.
-fn probes(t: str, toks: []const Token, open: i64, off: i64, closers: str) -> [dyn]String {
-    let at = toks[open].span.hi as i64;
+fn probes(t: str, b: i64, toks: []const Token, open: i64, off: i64, closers: str) -> [dyn]String {
+    // (`toks` and `off` at positions, the text from `b`: R4b.)
+    let at = toks[open].span.hi as i64 - b;
     // In a `for`'s (or `if`'s, `while`'s, `match`'s) header the probe gives it a body (the tools
     // review of I-b, MINOR 2: `for x in it.take(`).
     let end = if in_header(t[..at]) { " {}" } else { ";" };
     let close = format(")", closers, end);
-    let eol = eol_from(t, off);
+    let eol = eol_from(t, off - b);
     var out: [dyn]String = [];
     out.push(format(t[..at], close, t[eol..]));
     // The braces open at the cursor, closed; then the next item.
     var braces = 0;
     var k = 0;
-    while k < toks.len && (toks[k].span.hi as i64) <= at {
+    while k < toks.len && (toks[k].span.hi as i64) - b <= at {
         let kk = kind(toks, k);
         if kk == K_LBRACE {
             braces += 1;
@@ -763,7 +764,7 @@ fn sigs_in(a: *Analysis, tk: *const Toks, open: i64, end: i64) -> Option<[dyn]Si
     let sp = u.span;
     let lo = sp.lo as i64;
     let hi = sp.hi as i64;
-    let name = if lo <= hi && hi <= a.text().len { format(a.text()[lo..hi]) } else { format("") };
+    let name = format(a.text_at(lo, hi));
     match u.def {
         Def.Func(id) => {
             if id < 0 || id >= a.index.funcs.len {
@@ -900,9 +901,11 @@ fn sigs_unrecorded(a: *Analysis, tk: *const Toks, open: i64, end: i64) -> Option
 /// `textDocument/signatureHelp` (klc's `signature_help`): the signatures of the call around the
 /// cursor, or `null`.
 pub fn signature_help(a: *Analysis, uri: str, off0: i64, target: str) -> Option<Json> {
+    // (The tokens and `off` at the analysis' positions, the text from `b`: R4b.)
     let t = format(a.text());
-    let off = if off0 < t.len { off0 } else { t.len };
-    let tk = tokens(t[..]);
+    let b = a.base();
+    let off = if off0 - b < t.len { off0 } else { b + t.len };
+    let tk = tokens_at(t[..], b);
     let toks = tk.toks[..];
     // Not inside a string, a character or a comment.
     for x in toks.iter() {
@@ -916,13 +919,13 @@ pub fn signature_help(a: *Analysis, uri: str, off0: i64, target: str) -> Option<
             }
         }
     }
-    var prev = 0;
+    var prev = b;
     var k = 0;
     while k < toks.len && (toks[k].span.hi as i64) <= off {
         prev = toks[k].span.hi as i64;
         k += 1;
     }
-    let gap = t[prev..off];
+    let gap = t[prev - b..off - b];
     if text.contains(gap, "//") || text.contains(gap, "/*") {
         return Some(Json.Null);
     }
@@ -932,14 +935,15 @@ pub fn signature_help(a: *Analysis, uri: str, off0: i64, target: str) -> Option<
     let end = toks[co - 1].span.hi as i64;
     var sigs = sigs_in(a, &tk, co, end);
     if sigs.is_none() {
-        let ps = probes(t[..], toks, c.open, off, c.closers[..]);
-        let open_lo = toks[c.open].span.lo;
+        let ps = probes(t[..], b, toks, c.open, off, c.closers[..]);
+        let open_lo = toks[c.open].span.lo as i64 - b;
         for pt in ps.iter() {
             var p = probe(a, uri, pt.clone(), target);
-            let ptk = tokens(p.text());
+            let pb = p.base();
+            let ptk = tokens_at(p.text(), pb);
             var popen = -1;
             for j in 0..ptk.toks.len {
-                if ptk.toks[j].span.lo == open_lo && kind(ptk.toks[..], j) == K_LPAREN {
+                if ptk.toks[j].span.lo as i64 - pb == open_lo && kind(ptk.toks[..], j) == K_LPAREN {
                     popen = j;
                     break;
                 }
@@ -947,7 +951,7 @@ pub fn signature_help(a: *Analysis, uri: str, off0: i64, target: str) -> Option<
             if popen < 0 {
                 continue;
             }
-            sigs = sigs_in(&p, &ptk, callee_open(ptk.toks[..], popen), end);
+            sigs = sigs_in(&p, &ptk, callee_open(ptk.toks[..], popen), end - b + pb);
             if sigs.is_some() {
                 break;
             }

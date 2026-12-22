@@ -918,6 +918,49 @@ impl Server {
         }
     }
 
+    /// The analysis a request about document `uri` reads (R4b, SELF_HOSTING_PLAN §123): its
+    /// index in `docs`, or -1 if `uri` isn't open. For a module of an open program (`program_of`)
+    /// whose analysis checked the module's open text, that program's analysis seen as the module
+    /// (lsp_base.kl `set_view`, until `unview`; decision 9 (a)), but in decision 9 (b)'s case:
+    /// when that analysis stopped early and shows no error in the module (`falls_back` and
+    /// `hides`, as `publish`), the module's own (`analysed`), as for any other document. That
+    /// one is made even where `publish` skipped the fallback because another document's analysis
+    /// shows the module whole (R4b's review, n1): a request needs an analysis that is complete and
+    /// of the module's own program, and that other one is another program's (its references and
+    /// renames would reach that program's files); `publish` needs only the diagnostics.
+    pub fn viewed(var self, uri: str) -> i64 {
+        self.unview();
+        let k = self.find(uri);
+        if k < 0 || self.main_of(k) {
+            return self.analysed(uri);
+        }
+        let (_, program) = self.program_of(uri);
+        if let Some(pu) = program {
+            let j = self.analysed(pu[..]);
+            let ku = self.find(uri);
+            if j >= 0 && ku >= 0 {
+                let path = lsp_base.uri_to_path(uri);
+                let a = self.analysis_of(j);
+                let m = lsp_base.module_index(a, path[..]);
+                let shows = m > 0 && lsp_base.checked_view(a, m, path[..], self.docs[ku].text[..]) && !(lsp_base.falls_back(a) && lsp_base.hides(a, m));
+                if shows && lsp_base.set_view(self.analysis_mut(j), m, uri) {
+                    return j;
+                }
+            }
+        }
+        self.analysed(uri)
+    }
+
+    /// Every analysis its own again (`viewed`'s view cleared): as a request ends (lsp.kl
+    /// `request`) and before the next view is set.
+    pub fn unview(var self) {
+        for i in 0..self.docs.len {
+            if let Some(a) = self.docs[i].analysis {
+                lsp_base.clear_view(a);
+            }
+        }
+    }
+
     /// The analysis of document `k` (made by `analysed`).
     pub fn analysis_of(self, k: i64) -> *const Analysis {
         match self.docs[k].analysis {

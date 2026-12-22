@@ -1,0 +1,72 @@
+# R4b's moved deaths (SELF_HOSTING_PLAN §123.8; R4b's review, m2): the changed fault and batch records
+# of the eight respecced sessions (`fixture crash`, `lazy`, `lost_r3`, `mature`, both families) that
+# the base record's change (decision 7's outline ranges, decision 9's module answers) doesn't explain,
+# against K0 = d0869336, each read. The module of an open program is answered from its program's
+# analysis and its own analysis is no longer made, so the sessions make fewer analyses and an
+# `analysis:N`, `restore:N` or `crash:` death falls in another analysis (or none: `not fired`, the
+# panic counts one fewer). What moves is which document the death poisons: its answers become []
+# or null and its diagnostics "klc's checker failed", where K0's were real, or the other way round;
+# no record shows an answer that is neither the base's change nor a poisoned document's.
+# `lspgold.py --explain --against K0 --respec ... --accept-base ... --moved klk/tools/r4b-moved.txt`
+# (in a tree with the base's stored records) passes only with exactly these; remade by
+# ~/.cache/kl-lspR4b-tmp/w2/heavy9.sh, read in w2/moved-read2.txt.
+batch fixture crash | analysis:11
+batch fixture crash | analysis:1,analysis:11
+batch fixture crash | crash:CRASHMOD
+batch fixture crash | crash:CRASHME,crash:CRASHMOD
+batch fixture crash | crash:CRASHMOD,request:textDocument/hover
+batch fixture lazy | analysis:4
+batch fixture lazy | analysis:6
+batch fixture lazy | analysis:9
+batch fixture lazy | analysis:4,analysis:5
+batch fixture lazy | analysis:1,analysis:9
+batch fixture lazy | analysis:4,request:textDocument/documentSymbol:6
+batch fixture lazy | analysis:4,request:textDocument/hover:4
+batch fixture lazy | request:textDocument/hover:2,restore:2
+batch fixture lazy | request:textDocument/hover:2,restore:3
+batch fixture lazy | request:textDocument/hover:3,restore:3
+batch fixture lazy | request:textDocument/hover:3,restore:4
+batch fixture lazy | request:textDocument/hover:2,analysis:6
+batch fixture lazy | notify:textDocument/didChange,restore:1
+batch fixture lost_r3 | analysis:2
+batch fixture lost_r3 | analysis:4
+batch fixture lost_r3 | analysis:6
+batch fixture lost_r3 | analysis:8
+batch fixture lost_r3 | analysis:4,analysis:5
+batch fixture lost_r3 | analysis:1,analysis:8
+batch fixture lost_r3 | analysis:4,request:textDocument/documentSymbol:5
+batch fixture lost_r3 | analysis:4,request:textDocument/formatting:2
+batch fixture lost_r3 | analysis:4,probe:8
+batch fixture lost_r3 | notify:textDocument/didChange,notify:textDocument/didChange:2
+batch fixture mature | analysis:17
+batch fixture mature | analysis:1,analysis:17
+fault fixture crash | analysis:18
+fault fixture crash | analysis:1,analysis:18
+fault fixture crash | crash:CRASHMOD
+fault fixture crash | crash:CRASHME,crash:CRASHMOD
+fault fixture crash | crash:CRASHMOD,request:textDocument/hover
+fault fixture lazy | analysis:4
+fault fixture lazy | analysis:6
+fault fixture lazy | analysis:9
+fault fixture lazy | analysis:4,analysis:5
+fault fixture lazy | analysis:1,analysis:9
+fault fixture lazy | analysis:4,request:textDocument/documentSymbol:6
+fault fixture lazy | analysis:4,request:textDocument/hover:4
+fault fixture lazy | request:textDocument/hover:2,restore:2
+fault fixture lazy | request:textDocument/hover:2,restore:3
+fault fixture lazy | request:textDocument/hover:3,restore:3
+fault fixture lazy | request:textDocument/hover:3,restore:4
+fault fixture lazy | request:textDocument/hover:2,analysis:6
+fault fixture lazy | notify:textDocument/didChange,restore:1
+fault fixture lost_r3 | analysis:5
+fault fixture lost_r3 | analysis:7
+fault fixture lost_r3 | analysis:10
+fault fixture lost_r3 | analysis:5,analysis:6
+fault fixture lost_r3 | analysis:1,analysis:10
+fault fixture lost_r3 | analysis:5,request:textDocument/documentSymbol:5
+fault fixture lost_r3 | analysis:5,request:textDocument/formatting:2
+fault fixture lost_r3 | analysis:5,probe:8
+fault fixture lost_r3 | notify:textDocument/didChange,notify:textDocument/didChange:2
+fault fixture mature | analysis:24
+fault fixture mature | analysis:1,analysis:24
+fault fixture mature | analysis:20,request:textDocument/formatting:3

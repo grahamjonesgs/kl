@@ -11,4 +11,4 @@ read 299996 9984cccfe63a117d
 
 == stress close after 67108864 bytes
 status 1
-read 5857696 630abfaf03e43457
+read 5857696 e0b54039c22af562

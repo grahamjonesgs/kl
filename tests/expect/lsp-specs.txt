@@ -51,10 +51,10 @@ published:2
 == batch fixture crash
 analysis:2
 analysis:5
-analysis:8
-analysis:11
+analysis:7
+analysis:10
 analysis:5,analysis:6
-analysis:1,analysis:11
+analysis:1,analysis:10
 request:textDocument/documentSymbol:4
 write:textDocument/documentSymbol:4
 request:textDocument/documentSymbol:8
@@ -72,6 +72,28 @@ crash:CRASHMOD,request:textDocument/hover
 answered:textDocument/documentSymbol:4
 answered:textDocument/documentSymbol:8
 answered:textDocument/formatting:1
+answered:shutdown
+published:1
+published:2
+
+== batch fixture crash_req
+analysis:2
+analysis:3
+analysis:5
+analysis:2,analysis:3
+analysis:1,analysis:5
+request:textDocument/hover:2
+write:textDocument/hover:2
+request:textDocument/hover:3
+write:textDocument/hover:3
+analysis:2,request:textDocument/hover:3
+analysis:2,request:textDocument/completion:1
+probe:1
+analysis:2,probe:1
+crash:CRASHMOD
+answered:textDocument/hover:2
+answered:textDocument/hover:3
+answered:textDocument/completion:1
 answered:shutdown
 published:1
 published:2
@@ -113,21 +135,20 @@ published:2
 
 == batch fixture lazy
 analysis:2
-analysis:4
-analysis:6
-analysis:9
-analysis:4,analysis:5
-analysis:1,analysis:9
+analysis:3
+analysis:5
+analysis:2,analysis:3
+analysis:1,analysis:5
 request:textDocument/documentSymbol:3
 write:textDocument/documentSymbol:3
 request:textDocument/documentSymbol:6
 write:textDocument/documentSymbol:6
-analysis:4,request:textDocument/documentSymbol:6
+analysis:2,request:textDocument/documentSymbol:6
 request:textDocument/hover:2
 write:textDocument/hover:2
 request:textDocument/hover:4
 write:textDocument/hover:4
-analysis:4,request:textDocument/hover:4
+analysis:2,request:textDocument/hover:4
 request:textDocument/hover
 request:textDocument/hover,restore:1
 request:textDocument/hover,restore:2
@@ -137,7 +158,6 @@ request:textDocument/hover:2,restore:3
 request:textDocument/hover:3
 request:textDocument/hover:3,restore:3
 request:textDocument/hover:3,restore:4
-request:textDocument/hover:2,analysis:6
 notify:textDocument/didChange,restore:1
 answered:textDocument/documentSymbol:3
 answered:textDocument/documentSymbol:6
@@ -184,25 +204,24 @@ published:1
 published:2
 
 == batch fixture lost_r3
-analysis:2
+analysis:3
 analysis:4
 analysis:6
-analysis:8
-analysis:4,analysis:5
-analysis:1,analysis:8
+analysis:3,analysis:4
+analysis:1,analysis:6
 request:textDocument/documentSymbol:3
 write:textDocument/documentSymbol:3
 request:textDocument/documentSymbol:5
 write:textDocument/documentSymbol:5
-analysis:4,request:textDocument/documentSymbol:5
+analysis:3,request:textDocument/documentSymbol:5
 request:textDocument/formatting:2
 write:textDocument/formatting:2
-analysis:4,request:textDocument/formatting:2
+analysis:3,request:textDocument/formatting:2
 probe:1
 probe:4
 probe:8
 probe:4,probe:5
-analysis:4,probe:8
+analysis:3,probe:8
 notify:textDocument/didChange,notify:textDocument/didChange:2
 notify:textDocument/didChange:2,notify:textDocument/didChange:3
 notify:textDocument/didChange:2
@@ -216,22 +235,22 @@ published:1
 published:2
 
 == batch fixture mature
-analysis:4
-analysis:8
-analysis:12
-analysis:17
-analysis:8,analysis:9
-analysis:1,analysis:17
+analysis:3
+analysis:7
+analysis:11
+analysis:15
+analysis:7,analysis:8
+analysis:1,analysis:15
 request:textDocument/documentSymbol:3
 write:textDocument/documentSymbol:3
 request:textDocument/documentSymbol:6
 write:textDocument/documentSymbol:6
-analysis:8,request:textDocument/documentSymbol:6
+analysis:7,request:textDocument/documentSymbol:6
 request:textDocument/formatting:2
 write:textDocument/formatting:2
 request:textDocument/formatting:3
 write:textDocument/formatting:3
-analysis:8,request:textDocument/formatting:3
+analysis:7,request:textDocument/formatting:3
 analysis:10,analysis:11
 request:shutdown
 request:initialize
@@ -584,17 +603,17 @@ published:2
 
 == fault fixture crash
 analysis:4
-analysis:9
-analysis:13
-analysis:18
-analysis:9,analysis:10
-analysis:1,analysis:18
+analysis:8
+analysis:12
+analysis:17
+analysis:8,analysis:9
+analysis:1,analysis:17
 request:textDocument/documentSymbol:4
 write:textDocument/documentSymbol:4
 request:textDocument/documentSymbol:8
 write:textDocument/documentSymbol:8
-analysis:9,request:textDocument/documentSymbol:8
-analysis:9,request:textDocument/formatting:1
+analysis:8,request:textDocument/documentSymbol:8
+analysis:8,request:textDocument/formatting:1
 crash:CRASHME
 crash:CRASHMOD
 crash:CRASHME,crash:CRASHMOD
@@ -606,6 +625,28 @@ crash:CRASHMOD,request:textDocument/hover
 answered:textDocument/documentSymbol:4
 answered:textDocument/documentSymbol:8
 answered:textDocument/formatting:1
+answered:shutdown
+published:1
+published:2
+
+== fault fixture crash_req
+analysis:2
+analysis:3
+analysis:5
+analysis:2,analysis:3
+analysis:1,analysis:5
+request:textDocument/hover:2
+write:textDocument/hover:2
+request:textDocument/hover:3
+write:textDocument/hover:3
+analysis:2,request:textDocument/hover:3
+analysis:2,request:textDocument/completion:1
+probe:1
+analysis:2,probe:1
+crash:CRASHMOD
+answered:textDocument/hover:2
+answered:textDocument/hover:3
+answered:textDocument/completion:1
 answered:shutdown
 published:1
 published:2
@@ -647,21 +688,20 @@ published:2
 
 == fault fixture lazy
 analysis:2
-analysis:4
-analysis:6
-analysis:9
-analysis:4,analysis:5
-analysis:1,analysis:9
+analysis:3
+analysis:5
+analysis:2,analysis:3
+analysis:1,analysis:5
 request:textDocument/documentSymbol:3
 write:textDocument/documentSymbol:3
 request:textDocument/documentSymbol:6
 write:textDocument/documentSymbol:6
-analysis:4,request:textDocument/documentSymbol:6
+analysis:2,request:textDocument/documentSymbol:6
 request:textDocument/hover:2
 write:textDocument/hover:2
 request:textDocument/hover:4
 write:textDocument/hover:4
-analysis:4,request:textDocument/hover:4
+analysis:2,request:textDocument/hover:4
 request:textDocument/hover
 request:textDocument/hover,restore:1
 request:textDocument/hover,restore:2
@@ -671,7 +711,6 @@ request:textDocument/hover:2,restore:3
 request:textDocument/hover:3
 request:textDocument/hover:3,restore:3
 request:textDocument/hover:3,restore:4
-request:textDocument/hover:2,analysis:6
 notify:textDocument/didChange,restore:1
 answered:textDocument/documentSymbol:3
 answered:textDocument/documentSymbol:6
@@ -719,24 +758,24 @@ published:2
 
 == fault fixture lost_r3
 analysis:2
-analysis:5
-analysis:7
-analysis:10
-analysis:5,analysis:6
-analysis:1,analysis:10
+analysis:4
+analysis:6
+analysis:8
+analysis:4,analysis:5
+analysis:1,analysis:8
 request:textDocument/documentSymbol:3
 write:textDocument/documentSymbol:3
 request:textDocument/documentSymbol:5
 write:textDocument/documentSymbol:5
-analysis:5,request:textDocument/documentSymbol:5
+analysis:4,request:textDocument/documentSymbol:5
 request:textDocument/formatting:2
 write:textDocument/formatting:2
-analysis:5,request:textDocument/formatting:2
+analysis:4,request:textDocument/formatting:2
 probe:1
 probe:4
 probe:8
 probe:4,probe:5
-analysis:5,probe:8
+analysis:4,probe:8
 notify:textDocument/didChange,notify:textDocument/didChange:2
 notify:textDocument/didChange:2,notify:textDocument/didChange:3
 notify:textDocument/didChange:2
@@ -750,22 +789,22 @@ published:1
 published:2
 
 == fault fixture mature
-analysis:6
-analysis:12
-analysis:18
-analysis:24
-analysis:12,analysis:13
-analysis:1,analysis:24
+analysis:5
+analysis:11
+analysis:16
+analysis:22
+analysis:11,analysis:12
+analysis:1,analysis:22
 request:textDocument/documentSymbol:3
 write:textDocument/documentSymbol:3
 request:textDocument/documentSymbol:6
 write:textDocument/documentSymbol:6
-analysis:12,request:textDocument/documentSymbol:6
+analysis:11,request:textDocument/documentSymbol:6
 request:textDocument/formatting:2
 write:textDocument/formatting:2
 request:textDocument/formatting:3
 write:textDocument/formatting:3
-analysis:12,request:textDocument/formatting:3
+analysis:11,request:textDocument/formatting:3
 analysis:10,analysis:11
 request:shutdown
 request:initialize

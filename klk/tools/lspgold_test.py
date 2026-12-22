@@ -60,5 +60,44 @@ class Dropped(unittest.TestCase):
         self.assertEqual(err.getvalue().count('DROPPED'), 1)
 
 
+class SameChange(unittest.TestCase):
+    """`same_change` (R4b, SELF_HOSTING_PLAN §123): a part of the base's change passes, a record
+    that goes back to K0's base answer for one of the base's ids doesn't (R4b's review, n3)."""
+    A1, B1 = '<| {"id": 1, "result": "old1"}', '<| {"id": 1, "result": "new1"}'
+    A2, B2 = '<| {"id": 2, "result": "old2"}', '<| {"id": 2, "result": "new2"}'
+    BASE = (['x', A1, A2, 'y'], ['x', B1, B2, 'y'])
+
+    def want(self):
+        return lspgold.change_of(self.BASE)
+
+    def test_the_whole_change(self):
+        self.assertTrue(lspgold.same_change((['x', self.A1, self.A2, 'y', 'z'], ['x', self.B1, self.B2, 'y', 'z']), self.want(), self.BASE))
+
+    def test_a_part_when_the_answer_isnt_made(self):
+        dead = '<| {"id": 2, "error": "died"}'
+        self.assertTrue(lspgold.same_change((['x', self.A1, dead, 'y'], ['x', self.B1, dead, 'y']), self.want(), self.BASE))
+
+    def test_not_a_part_that_goes_back_to_k0(self):
+        rec = (['x', self.A1, self.A2, 'y'], ['x', self.B1, self.A2, 'y'])
+        self.assertFalse(lspgold.same_change(rec, self.want(), self.BASE))
+        # (Without the base's outputs, as before the review.)
+        self.assertTrue(lspgold.same_change(rec, self.want()))
+
+    def test_not_another_change(self):
+        self.assertFalse(lspgold.same_change((['x', self.A1, self.A2, 'y'], ['x', self.B1, self.B2, 'w']), self.want(), self.BASE))
+
+
+class Moved(unittest.TestCase):
+    def test_reads_keys_and_skips_comments(self):
+        import tempfile
+        with tempfile.NamedTemporaryFile('w', suffix='.txt', delete=False) as f:
+            f.write('# why\n\nfault fixture lazy | analysis:3\n  batch fixture crash | probe:1  \n')
+        a = type('A', (), {'moved': f.name})()
+        try:
+            self.assertEqual(lspgold.moved_list(a), {'fault fixture lazy | analysis:3', 'batch fixture crash | probe:1'})
+        finally:
+            os.unlink(f.name)
+
+
 if __name__ == '__main__':
     unittest.main()

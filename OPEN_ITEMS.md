@@ -5032,8 +5032,49 @@ Open:
   klk/lsp_log.kl, a file.
 - drops.kl's "klc bug: ... (drops.rs AD35)" still names a file of the retired Rust klc.
 
+## Phase A: R4b, module answers from the program (2026-12-22; SELF_HOSTING_PLAN §123)
+
+Branch `lspR4b` from d0869336 (R4a + R7 on main bcd614f3); the post-h2 plan's R4b, after decisions
+9 (a), 9 (b) and 9 (c).
+- **Done:** a request about a module of an open program is answered from the program's analysis
+  through a document view (lsp_base.kl `View`: the module's file index, base and lines; no
+  padding); every module-0 site of klk/tools/r4a-sites.txt; the outline, labels and declarations
+  per module; the outline's full range (decision 7) and no module prefix in it; the document's own
+  places first; E1 (a local's rename checks its own file); R4a's `KLK_LSP_R4A` switch removed.
+  Parity against K0 falls under 9, 9 (b), 9 (c) and decision 7; lspgold stored by key (4,661); the
+  bench's five-editor-check 2.0 to 1.0 U, five-burst-vscode 2.8 to 1.8 U, the first request about
+  a module 2 s to 0.02 s.
+
+Open:
+- five-burst stays at 2 U against [R4]'s 1.3 U (as before R4b): the first keystroke's analysis is
+  under way when the burst's last arrives. An analysis abandoned for a newer text, or a short wait
+  before starting one, would meet it (R5/R6's ground).
+- documentSymbol lexes the module per request (26 ms in check.kl, 16 before): keep the tokens
+  with the captured tree if it matters.
+- sh6.py OWN_RECORDS has one entry (`fixture lazy`'s restore death, which now poisons ZU): the
+  C3 path it was written for (a death in ZP's analysis made through a module's own analysis) is
+  no longer reachable there.
+- **R4b's review fix-ups (§123.8):** done: completion offers only the methods of the traits the
+  code sees (M1: a module answered from its program no longer gets the program's private traits'
+  methods, and `x.not()`/`x.neg()` are no longer offered without `use ops;`: 3,501 records); RENAME_IR_KNOWN
+  by document (m1); lspgold `--moved` (the respecced sessions' unexplained records, each read and
+  listed: klk/tools/r4b-moved.txt, 60, m2); the fault fixture `crash_req` (m3);
+  a failed probe under a view gives a failed analysis of the module, no second probe (m4);
+  `checked_view` (n2), `same_change`'s reversion check (n3). Open: the gtraits_iter_types IR
+  naming (section 2, n4).
+
 ## 2. Open: the language
 
+- **klc's IR names a library type's argument by the program's module names** (found by R4b's
+  module renames, its review's n4; SELF_HOSTING_PLAN §123.8): in tests/run/gtraits_iter_types,
+  whose own iter.kl has an `Enumerate` as lib/iter.kl does, the LLVM type of the library's
+  `Take` of the library's `Enumerate` is `%"struct.$iter.Take<$iter.Enumerate<Range<i64>>>"`;
+  rename the program's iter.kl `Enumerate` and it becomes `$iter.Take<iter.Enumerate<..>>`, though
+  the library's types are the same (the inner struct stays `%"struct.$iter.Enumerate<..>"`). A type
+  argument is shown as the library's bare `iter.` unless a program module's item clashes with it,
+  so IR names depend on the program's own names. Harmless (the program is the same), but it is why
+  sh6.py's RENAME_IR_KNOWN has the gtraits_iter_types entry. For a klc naming fix: always the
+  `$iter.` form in IR type names (then drop the entry).
 - **klc's borrowing iterators' private field is readable** (found by
   LT3b's design review, NIT 2, ~/.cache/kl-lt3b-review/tools/s1.kl): a
   program can read `it.s` of an `iter.Iter<T>` and `"ab".bytes().s` (it
