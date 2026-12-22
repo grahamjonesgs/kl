@@ -21820,6 +21820,25 @@ sections; kept in order), and `rename_p9b.py` changed nothing (`--check`: rename
   enum or tuple isn't reported. **n5**: left (it predates KF21), in OPEN_ITEMS. Not done: the
   directory's fsync after the rename and ACLs/xattrs (`fmt`'s too, as before).
 
+**Records** (each read; stored by key, ~/.cache/kl-kf21-tmp/keys4-*.txt, in the lock run itself,
+which stored only if exactly those keys differed): lint 11: the brackets tests (lint, lintfix:
+the new cases, `fixed 5` and `fixed 8`, their runs `9 14 14 1 5` and `... true 2`), the store-only
+hits' new note and help (unused_variable.kl, unused_variable_stored.kl, uart_poll.kl,
+atomic_irq.kl), `--explain unused_variable`, and the new `--fix safety hardlink` and `module`;
+fmt 27: fmt_cli's hard-link scenarios (`files/h1.kl`, `files`, `.`: refused, h1/h2 unformatted),
+`--help`/`-h` and the usage errors that print the usage (`klc fmt --help`'s text), each plain and
+merged; `fmt safety hardlink` (new); and fmt-repo `same` for KF21's six new tests/lint files
+(their records were missing: KF21 didn't run the fmt family).
+
+**Checks.** `bootstrap/build.sh` at 4fd5b0ae: **the fixed point holds** (IR_b == IR_c, 84,305,811
+and 84,306,520 bytes). `klc lint -D warnings klk/main.kl klk/tools.kl`: silent; `klc fmt --check
+klk/*.kl tests/lint examples`: clean; `fmt --check examples lib tests docs editors`: as in
+131.5 (tests/fail, tests/fmt, tests/lsp/sites only). `sh6.py sites`: unchanged. In the corpus lock
+under kl-heavy.sh (logs ~/.cache/kl-kf21-tmp/gates5): `gates.sh --only build-info,lint,lintrun,
+lintrepo,unittests,applyfix` **PASS** (lint 1,694 jobs, 0 differ; lintrun 1,412, 0 differ; lintrepo
+clean, 298 programs; unittests 33/33; applyfix 3,780, 0 differ); expect `--only fmt,cli` 4,383
+jobs, 0 differ. Not run: the full gates (the supervisor's).
+
 ## 133. P9b: the deferred renames (2026-12-22)
 
 Branch `p9b` from main 2990d789 (P6 merged), in ~/Documents/src/kl-p9b: the three module renames

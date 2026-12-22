@@ -14,6 +14,9 @@ status 0
 err| tests/hw/atomic_irq.kl:29:9: warning: `swaps` is assigned to, but never read
 err| 29 |     var swaps: u64 = 0;
 err|    |         ^^^^^
+err| tests/hw/atomic_irq.kl:37:13: note: first stored into here
+err| 37 |             swaps += 1;
+err|    |             ^^^^^
 err|   = help: remove it and what is stored into it, or use the value
 err|   = note: lint `unused_variable` (unused)
 err| tests/hw/atomic_irq.kl:30:9: warning: `i` is never read
