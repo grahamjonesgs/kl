@@ -5671,19 +5671,24 @@ Left from the P6 review's nits (the review fixed n2, n4, n5 and n6):
 - **The suite's 30 s limit** for `klausscpu-linux: a module of over 1 MiB of code links` is tight
   for a loaded machine (§128.3).
 
-## R5: abandoning stale analyses (2026-12-22)
+## R5: abandoning stale analyses (2026-12-22; on P6, §134)
 
-Branch `lspR5` from main c228472c; §130. Done: the supervisor's news of a didChange that waits for
-the next batch; a publish's analysis abandoned before it starts or at a phase boundary
-(`pipeline.CANCEL_HOOK`) when an edit of a file it reads is waiting; faults `stale:N` and
-`stale_start:N` and the records `fault news | stale:3`, `fault news | stale_start:3`; the bench
-counts the abandons. All [R4] targets met; R6 not built (§130.3).
+Branch `lspR5` from main c228472c (§130), rebased onto P6 as `lspR5b` (§134). Done: the
+supervisor's news of a didChange that waits for the next batch; a publish's analysis abandoned
+before it starts or at a cancel point in `stages` (`Plan.cancel`, `STOP_ABANDONED`: after the front
+end, after the walks, after each function of the ownership stages, after them) when an edit of a
+file it reads is waiting; klk's own faults `stale:N[:K]` and `stale_start:N` and a record for each
+cancel point (`fault news | stale:3`, `| stale_start:3`, `fault news borrow | stale:3:2`,
+`stale:3:3`, `stale:3:4`, `fault news unseen | stale:2`); the bench counts the abandons. All [R4]
+targets met; the review's gap scenarios at 1.0 U from the walks on; R6 not built (§134.4).
 
 Open:
-- The hook asks only between phases (three asks in `analyze_text_m`), not between functions in the
-  checker and ownership loops as the design allowed: on a much larger program the abandoned
-  analysis' unfinished phase is still paid for. check.kl and ownstage.kl are untouched (`klc`'s own
-  code paths).
+- **No cancel point inside the front end.** News landing in it waits for its end (cancel point 1):
+  about 0.1 U measured with keystrokes 0.3 s apart, at most the front end's share of an analysis
+  (about 0.35 U on klk/main.kl). The lever, if that ever matters, is a cancel point between the
+  checker's functions behind `Plan.cancel`, not a debounce (§134.4).
 - Only didChange is news: a didOpen with a text other than the disk's, or a didClose of a read
   file with unsaved edits, doesn't abandon (today's behaviour, a full analysis wasted).
 - `--replay` has no supervisor, so no news: only the faults abandon there.
+- One stale analysis holds back the whole publish, also documents that don't read the edited
+  file (by design: they are published with the next batch's, from analyses kept meanwhile).
