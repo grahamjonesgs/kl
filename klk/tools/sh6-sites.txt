@@ -286,10 +286,10 @@ ide.view_verdicts	pipeline:checked_parts#2	klk/pipeline.kl:184
 ide.verdicts	pipeline:checked_parts#1	klk/pipeline.kl:201
 ide.enums	pipeline:checked_parts#1	klk/pipeline.kl:202
 ide.note	pipeline:bridge#1	klk/pipeline.kl:451
-ide.held_results	pipeline:stages#1	klk/pipeline.kl:1251
-ide.dropped	pipeline:stages#1	klk/pipeline.kl:1261
-ide.note	pipeline:graph_notes#1	klk/pipeline.kl:1587
-ide.note	pipeline:f8_notes#1	klk/pipeline.kl:1642
+ide.held_results	pipeline:stages#1	klk/pipeline.kl:1257
+ide.dropped	pipeline:stages#1	klk/pipeline.kl:1267
+ide.note	pipeline:graph_notes#1	klk/pipeline.kl:1593
+ide.note	pipeline:f8_notes#1	klk/pipeline.kl:1648
 fix	regions:decl#1	klk/regions.kl:864
 fix	regions:decl#2	klk/regions.kl:903
 fix	regions:pos#1	klk/regions.kl:1147

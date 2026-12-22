@@ -5654,3 +5654,16 @@ Open:
 ## int13: the C2 watchdog fixture under load (2026-12-22)
 
 - **`fault watchdog sigstop` flakes under load** (§126). Under heavy parallel load the SIGSTOP fixture's stop is sometimes attributed to the request in flight (hover, `kl/sync`, `exit`) instead of "(a batch)", and the hover gets -32803. Seen in the lspnocache gate at int13 (1 of 1,089); reproduced on main's klc too (1 of 144 with 16 parallel replays), never alone (10 of 10 clean). The fixture or its record should not depend on timing: e.g. stop the worker only once it is known to be between requests, or judge the record by class.
+
+## P6: one pipeline driver (2026-12-22, SELF_HOSTING_PLAN §128)
+
+Left from the P6 review's nits (the review fixed n2, n4, n5 and n6):
+
+- **n1:** `Plan.ide` ("one analysis's module state") and `CheckMode.ide` ("`dump-ide`") mean different
+  things in `check_file`; a name such as `Plan.ide_state` would read without the comment.
+- **n3:** `Plan.header` is always `Plan.c_lib`; derive it, so that no plan can ask for a header for
+  a program that is not a library.
+- **n7:** `drive`, `Plan`, `Driven`, `Begun` and the `STOP_*`/`TYS_*`/`PHASES_*` constants are `pub`
+  with no caller outside pipeline.kl; make them private unless R5's merge or a later step needs them.
+- **The suite's 30 s limit** for `klausscpu-linux: a module of over 1 MiB of code links` is tight
+  for a loaded machine (§128.3).

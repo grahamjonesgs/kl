@@ -888,6 +888,8 @@ pub fn trust_gone(cmd: str) -> String {
 
 // ---- the driver: one plan, one run of the passes (P6, SELF_HOSTING_PLAN §128) -------------------
 
+/// `Plan.prog_at`: no hook's program wanted (not a stop; `Driven.stage` is never this).
+pub let STOP_NONE: i64 = -1;
 /// Where `drive` stopped (`Driven.stage`), in the passes' order. The front end (the checker and its
 /// follow-ups) refused the program: nothing after it ran.
 pub let STOP_FRONT: i64 = 0;
@@ -967,10 +969,12 @@ pub struct Plan {
     /// `--lib`'s C header (cheader.kl), from the program at hook B (`Driven.header`).
     header: bool,
     /// The bridge's bugs end the run at once (`klc check`, the analysis, doc), not after the walks
-    /// of views (the build, whose `--dump-at B` and `--sh5` come first).
+    /// of views (the build). In the build, `--dump-at B` and `--sh5`'s section come before the
+    /// bugs only if the walks found an error; otherwise the header and the bugs come first and
+    /// there is no dump (exit 70).
     bugs_at_once: bool,
     /// The hook whose program `drive` gives back (`Driven.prog`): `STOP_B`, `STOP_C` or `STOP_D`
-    /// (0: none). The run stops there.
+    /// (`STOP_NONE`: none). The run stops there.
     prog_at: i64,
     /// The type tables kept (`Driven.tys`): `TYS_NONE`, `TYS_COPY` or `TYS_TAKE`.
     tys: i64,
@@ -986,7 +990,7 @@ pub struct Plan {
 impl Plan {
     /// A plan for `path` at `target` with MMIO model `mmio` (resolved).
     pub fn new(path: str, target: str, mmio: str) -> Plan {
-        Plan { path: format(path), text: None, target: format(target), mmio: format(mmio), lib: [], test: false, c_lib: false, record: false, sites: false, module_ok: false, context: [], begun: None, ide: false, all_libs: false, hover: false, lint: false, sh5: false, header: false, bugs_at_once: false, prog_at: 0, tys: TYS_NONE, mods: false, flowing: false, phases: PHASES_NONE }
+        Plan { path: format(path), text: None, target: format(target), mmio: format(mmio), lib: [], test: false, c_lib: false, record: false, sites: false, module_ok: false, context: [], begun: None, ide: false, all_libs: false, hover: false, lint: false, sh5: false, header: false, bugs_at_once: false, prog_at: STOP_NONE, tys: TYS_NONE, mods: false, flowing: false, phases: PHASES_NONE }
     }
 }
 
@@ -1061,7 +1065,7 @@ pub fn drive(plan: Plan) -> Driven {
     }
     step(&pl, "", "lsp.end");
     if d.ends.len != d.reached + 1 {
-        panic("pipeline: an analysis' phase ends disagree with its last phase");
+        panic("pipeline: the run's phase ends disagree with its last phase");
     }
     d
 }
@@ -1184,6 +1188,8 @@ fn stages(pl: *Plan, d: *Driven) {
         }
     }
     step(pl, "", "lsp.walks");
+    // The two `STOP_B` tests: B with a walk error stops first, as the build always did; B without
+    // one stops after the header and the bugs (the bugs, exit 70, win over the dump).
     if pl.prog_at == STOP_B && d.diags.has_errors() {
         d.stage = STOP_B;
         d.prog = Some(p);
@@ -1302,7 +1308,7 @@ fn stages(pl: *Plan, d: *Driven) {
     }
     d.reached = REACHED_BORROW + r.steps.len;
     if r.reached != (d.reached == REACHED_ALL) {
-        panic("pipeline: mono's steps disagree with MonoOut.reached");
+        panic("pipeline: the run's mono steps disagree with MonoOut.reached");
     }
     d.mono_ok = !r.diags.has_errors() && r.reached;
     d.regions = nreg + r.regions;
@@ -2396,6 +2402,7 @@ test fn trust_gone_names_the_command_and_the_flag() {
 /// review's MAJOR 2): `drive` from the passes after `checked_parts` to hook D (`Plan.begun`); None
 /// on an error or a bug of the bridge's.
 pub fn flowing_of(ck: check.Ck, vd: hir.Verdicts, vv: Option<hir.ViewVerdicts>) -> Option<[dyn]i64> {
+    // (Empty path, target and MMIO model: only `front` reads them, and `begun` skips `front`.)
     var pl = Plan.new("", "", "");
     pl.begun = Some(Begun { ck: ck, vd: vd, vv: vv });
     pl.bugs_at_once = true;

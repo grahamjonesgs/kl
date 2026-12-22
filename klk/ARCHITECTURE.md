@@ -221,7 +221,8 @@ the lowering's own): `sh5-admitted` (a call or function value with a plain-view 
 argument and no admission record, invariant 8), `unchecked-function` and `unchecked-global` (an
 item the checker gave no result), `error-type` (an error type in a signature or a local with no
 error reported) and `test-missing`. `klk check` stops at once (`Plan.bugs_at_once`); `klc build`
-and `klc test` after the walks of views (`--dump-at B` and `--sh5`'s section come first); the
+and `klc test` after the walks of views (`--dump-at B` and `--sh5`'s section come before the bugs only
+when the walks found an error; otherwise the header and the bugs come first, exit 70, no dump); the
 editor's analysis stops at the bridge and is the one klc gives when its checker
 panics (lsp_base.kl `FAILED` at 0:0, no index), and the server goes on. `KLK_BRIDGE_FAULT=REASON`
 (hidden) makes the bridge report REASON, for the tests of these paths.
@@ -796,7 +797,7 @@ violation looks like. The references name klk modules; the plans' wording is in 
     panics). A pass that needs syntax must take what it needs first.
 
 29. **The walks of views run before the ownership stages.**
-    Established: pipeline.kl `drive` runs `r9walk.r9_walk` (when `p.admitted.closures` is not
+    Established: pipeline.kl `stages` (called by `drive`) runs `r9walk.r9_walk` (when `p.admitted.closures` is not
     empty) and `f8walk.walk` (when `p.f8`) after the bridge and before `ownstage.run_checked`. Relied on: holders.kl (`holder_info` reads `f8_locals` and `Program.f8_fn`,
     which reads `f8_fns`), ownstage.kl (`Program.f8_enter` around each function's analysis), and
     through them the graph builder. r9_walk fills nothing: its errors make `run_checked` skip the
@@ -805,7 +806,7 @@ violation looks like. The references name klk modules; the plans' wording is in 
 30. **The whole-program checks' verdicts travel in `Program.verdicts` and `Program.view_verdicts`.**
     Established: pipeline.kl `checked_parts` (callonly, viewparams, obligations) computes them
     (called by `front`, and by doc.kl, which checks its program itself and gives it to `drive` as
-    `Plan.begun`), and `drive` copies them into the `Program` after the bridge: the one place every
+    `Plan.begun`), and `stages` (called by `drive`) copies them into the `Program` after the bridge: the one place every
     command's passes run (P6, SELF_HOSTING_PLAN §128). Relied on: mono.kl (`is_call_only`,
     `is_result_only`, the view verdicts, `mixed_in`) reads them for instances. A command that ran
     the passes its own way would have to copy them too: add a `Plan` field instead.

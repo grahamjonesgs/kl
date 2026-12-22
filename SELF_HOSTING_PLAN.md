@@ -21458,12 +21458,18 @@ four lists, `hidden_names`, the held and dropped texts (recorder on and `Plan.ho
 | `flowing_of` | `begun` (doc's checked program), `bugs_at_once`, `flowing` | `Some(flowing)` at `STOP_D` with mono clean, else None |
 
 **What moved and what didn't.** The callers' calls are unchanged (main.kl, selfcheck.kl,
-dumpcmd.kl, doctest.kl, lsp_base.kl, lint.kl): no lsp*.kl code changed, so L2's and R5's merges
-meet comments only. Four behaviours are new but invisible: the build's `graph.GQUIET` is put
+dumpcmd.kl, doctest.kl, lsp_base.kl, lint.kl): no lsp*.kl code changed, so L2's merge meets
+comments only. R5 (branch lspR5) does not: it puts three cancel points inside the old
+`analyze_text_m` body that P6 replaces. P6 merges first and R5 is rebased onto it: its cancel
+points go into `stages`, behind a `Plan` field with its own stop value (skipping `keep_tys`), with
+`analyze_text_m` mapping that stop to R5's `given_up` result; `given_up`'s own `ide_end` call goes,
+since `drive` runs `ide_end` on every path, and `drive`'s `ends.len == reached + 1` check must
+allow the abandoned run (it holds at each of R5's three points). No code here is for R5. Four behaviours are new but invisible: the build's `graph.GQUIET` is put
 back after its run (only klc-tools' doc tests run more than one build in a process, and every
 graph is built inside a run, which sets it again); `flowing_of` runs the ownership stage on a
-program whose walks found an error before returning None (the build's order; doc's answer is the
-same); `stages` sets `graph.REC` in every run (false without the recorder, as it already was in
+program whose walks found an error before returning None (the build's order; added work, a fraction of a second
+for a program with walk errors, and the same output: the review compared `klc doc` on the 56
+tests/fail programs with walk errors, main's against p6's, identical); `stages` sets `graph.REC` in every run (false without the recorder, as it already was in
 the build's and doc's); the `ends` check runs in every run (it holds by construction). `pinned`
 stays a parameter the wrappers ignore, as `front` ignored it.
 
