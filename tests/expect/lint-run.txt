@@ -5204,6 +5204,11 @@ status 0
 
 == lint tests/run/uart_poll.kl
 status 0
+err| tests/run/uart_poll.kl:22:9: warning: `waited` is assigned to, but never read
+err| 22 |     var waited = 0;
+err|    |         ^^^^^^
+err|   = help: remove it and what is stored into it, or use the value
+err|   = note: lint `unused_variable` (unused)
 
 == lint tests/run/uart_shell.kl
 status 0

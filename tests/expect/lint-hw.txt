@@ -11,6 +11,11 @@ err|   = note: lint `unused_variable` (unused)
 
 == lint tests/hw/atomic_irq.kl
 status 0
+err| tests/hw/atomic_irq.kl:29:9: warning: `swaps` is assigned to, but never read
+err| 29 |     var swaps: u64 = 0;
+err|    |         ^^^^^
+err|   = help: remove it and what is stored into it, or use the value
+err|   = note: lint `unused_variable` (unused)
 err| tests/hw/atomic_irq.kl:30:9: warning: `i` is never read
 err| 30 |     for i in 0..n {
 err|    |         ^
