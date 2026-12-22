@@ -21947,3 +21947,12 @@ no flake hit.
 
 `refactor_check.py --base main --from-log`: PASS (30 files differ from main).
 Peaks (stage 2 RSS, ceiling 123,904 KiB): x86_64-linux 113,448 KiB, klausscpu-linux 114,272 KiB.
+
+### 131.7 Full gates
+
+2026-12-22: all 15 gates pass on kf21 (the full run passed 13; the two that failed were expectations, not the compiler, and were fixed as below, then `--only frozen,suite` rerun: frozen 52,648 jobs, 0 differ; suite 16,645 passed, 0 failed).
+
+- suite: "klc fmt: the command line", case "a hard link", expected status 0 and both names formatted. §131.6 made `klc fmt` refuse hard-linked files, so the case now expects status 1, the message "it has 2 names (hard links)", the file unchanged and both names still linked (tests/suite.rs).
+- frozen: 8 fmtmut keys under tests/lint/ stored by key (`frozen.py --update`, never update-all). Two changed because KF21 edited their inputs (fix_fallback.kl, unused_variable.kl); six are new files with no record (let_and_return_brackets, needless_return_brackets, needless_var_batch, needless_var_typed_view, unused_result_temp, unused_variable_stored). Some of their mutants give fmt syntax errors (status 1), as 2,264 of the stored fmtmut records already do.
+
+Peaks (stage 2 RSS): s2-x86_64-linux 111,528 KiB, s2-klausscpu-linux 113,972 KiB.

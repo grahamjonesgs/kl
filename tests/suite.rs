@@ -2043,16 +2043,16 @@ fn fmt_cli(out_dir: &Path) -> Result<(), String> {
         problems.borrow_mut().push(format!("a symbolic link: link {}, target
 {}", is_link("files/link.kl"), r("files/real.kl")));
     }
-    // Hard links: both see the result, and stay links.
+    // Hard links: refused (KF21, §131.6), the file unchanged and both names still linked.
     w("files/h1.kl", messy);
     std::fs::hard_link(dir.join("files/h1.kl"), dir.join("files/h2.kl")).unwrap();
-    expect("a hard link", klc(&["files/h1.kl"], None), 0, "", "");
+    expect("a hard link", klc(&["files/h1.kl"], None), 1, "", "it has 2 names (hard links)");
     {
         use std::os::unix::fs::MetadataExt;
         let n = std::fs::metadata(dir.join("files/h1.kl")).unwrap().nlink();
-        if n != 2 || r("files/h2.kl") != tidy {
-            problems.borrow_mut().push(format!("a hard link: {n} links, the other
-{}", r("files/h2.kl")));
+        if n != 2 || r("files/h1.kl") != messy || r("files/h2.kl") != messy {
+            problems.borrow_mut().push(format!("a hard link: {n} links, h1 {}, the other
+{}", r("files/h1.kl"), r("files/h2.kl")));
         }
     }
     // A read-only file is refused, unchanged.
