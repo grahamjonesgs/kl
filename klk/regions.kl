@@ -16,7 +16,7 @@
 //! types.kl, parser.kl (type text), symtab.kl, diag.kl, collections.
 //! Called from collect.kl (`check_items`, `of_fn`, `around`, `f8_sig`), traits.kl and
 //! lsp_lifetimes.kl (`writes_lifetimes`). The regions it makes (`FnRegions`) are what
-//! loans.kl, lt2x.kl and the other ownership stages read.
+//! loans.kl, boxviews.kl and the other ownership stages read.
 
 use collections;
 use diag.{Diag, Diags, Span};

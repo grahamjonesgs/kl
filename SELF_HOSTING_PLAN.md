@@ -20169,3 +20169,108 @@ that differs. **No record was stored.**
 
 The peaks are 3.4 / 4.9 MB under int10's (116,560 / 119,148 KiB), R7's cheaper analysis; the
 larger is 9,652 KiB under the ceiling.
+
+
+## 125. P9: scaffolding and names (2026-12-22)
+
+Branch `p9` from main d0b2cdb0, in ~/Documents/src/kl-p9: the post-h2 plan's P9, with decision 7
+("klc" instead of "klk" in user-visible text). R4b (lsp*.kl, pipeline.kl) and L8 (lib/, lint)
+ran beside it, so P9 edits pipeline.kl only in place and no lsp*.kl file; `git merge-tree`
+against lspR4b and lint8 conflicts only in this file's new sections.
+
+### 125.1 The items
+
+| item | done | commit |
+|---|---|---|
+| `Done.func` without the `Option` | a plain `Func`: every `Done` the checker pushes has its function (a closure's placeholder body is replaced in place). The `None` paths went: callonly (`bodies`, `closure_body`, `callee_name`, `param_types`, `rule2`, `written_after`), viewparams `rule2`, contexts' fallback to `Names`' span and ABI, dumphir's names and hook A, doc's early return, pipeline's bridge and operation edges | 9e3d6e33 |
+| `trust_gone`'s text | reachable (exit 2 for `--trust`), so kept: "--trust was removed: klc always checks ownership, borrowing and lifetimes, and no option waives them; drop the flag" (it said "is gone (SH5h-3)"). No record passes `--trust` | 84446779 |
+| plan-code module names | lt2x.kl renamed **boxviews.kl** (boxed views and `+ 'a` object bounds: `active_basic`, `confine_diag`). r9walk.kl, f8walk.kl and jlib.kl deferred to after R4b (125.2) | 05c233d5 |
+| `--help-klk` into `--help` | `klc --help` (`-h`, `help`) prints the usage, then `HELP_MORE`: `check` and the options kept for klc's own build and tests (`--libdir`, `--spill-dir`, `--build-id`, `--pinned`, `--keep-going`) and where the dumps are. A usage error still shows the usage alone. `KLK_USAGE` and `--help-klk` are gone (an unknown command now). expect.py's `{usage}` is `--help`'s text before `HELP_MORE` | c8e185a5 |
+| "klc" in user text | the compiler's own messages: "internal error in klc" (diag.kl, the bridge's, the lowering's, lint's, the dumps' printer), `klc check`'s usage and errors, the dumps' unknown options, the lowering's, mono's, drops', ast's and debuginfo's impossible-state messages, the spill file's. Unchanged: file names (`.klk-spill-`, klk/lsp_log.kl in the server's panic imitation), `KLK_*` variables, the server's `Klk-Control`/`Klk-Mark` headers, comments. No language server message said klk | b0084b37, 1313d058 |
+
+The harness read klk's name as klc's: expect.py's `named` (the word `klk` on stderr, and on
+stdout for the usage) and unitgold.py's leading `klk:`. Both are gone, so the records hold what
+klc writes; the full expect run with them gone differed only in the records below, so no
+`klk` reaches a user on the corpus. frozen.py keeps the reading (its own `named`) for its
+digests: klc no longer writes `klk`, so it can only touch a program's own echoed text (the
+frozen copies of klk's sources hold `"klk ..."` strings).
+
+### 125.2 The rename, and what waits for R4b
+
+lt2x.kl → boxviews.kl: the file, `use` and calls in holders.kl and loans.kl, the comments naming
+it (graph, regions, pipeline's header), ARCHITECTURE (4 places). **Proof:** klk's IR (main.kl at
+both targets, tools.kl at x86_64-linux, by main's klc) before and after, through irnorm.py
+with `klk/(lt2x|boxviews)\.kl` masked and the symbol prefix `kl.lt2x::` mapped to
+`kl.boxviews::`: the same, but for one `@.loc` column (loans.kl:6766's call is 4 columns longer);
+with that mapped, `irnorm: the same` for all three. The other items change the IR only where
+meant: `Done.func` in the functions listed above and `Done`'s drop helpers; items 2, 4 and 5 in
+strings, `trust_gone`, `klk_main` and `HELP_MORE`.
+
+**Deferred to after R4b**, since each edits pipeline.kl's `use` lines and calls (and jlib also
+lsp_complete.kl and lsp_nav.kl): r9walk.kl, f8walk.kl, jlib.kl (OPEN_ITEMS, P9). The same
+mechanical step; jlib's also moves tests/expect/unit-jlib.tests.txt and tests/unit/programs.txt's
+`jlib.tests` names. The harness's sh5*/sh6* scripts and files keep their names (tools, not
+modules).
+
+### 125.3 Records
+
+Stored by key (`--update KEY`), each reviewed:
+
+| record | class |
+|---|---|
+| `cli --help`, `cli -h`, `cli help` | item 4: the same 17 lines of `HELP_MORE` after the usage, nothing else |
+| `fmt klk/boxviews.kl` (new), `fmt klk/lt2x.kl` (stale, removed) | item 3: the key renamed; the record `same` |
+
+Nothing else differed (25,949 expect jobs). sh6-sites.txt regenerated (`sh6.py sites` exit 0,
+308 sites, the same keys; 12 places moved).
+
+### 125.4 Gates
+
+`bootstrap/build.sh` at 1313d058: the fixed point holds (x86_64-linux 84,371,772 bytes,
+klausscpu-linux 84,372,481, identical). `klc lint -D warnings klk/main.kl klk/tools.kl` silent;
+`klc fmt --check klk/*.kl` clean. Targeted gates at 4ba447ea under the corpus lock and
+kl-heavy.sh (logs ~/.cache/kl-p9-tmp/gates): **PASS**, build-info, fixedpoint, expect (25,949
+jobs, 0 differ), lint (1,668), lintrun (1,412), lintrepo (clean), unitgold (777 programs, 0
+differ), unittests (33 passed), lspgold (5,556 jobs, 0 differ). Self-compile peaks 113,000 /
+114,528 KiB (x86_64 / klausscpu-linux; ceiling 123,904; int12's 113,148 / 114,252). The full
+gates are the supervisor's.
+
+### 125.5 Review fix-ups
+
+The review (~/.cache/kl-p9-review/review.md): one MAJOR, two MINORs, four NITs, all fixed in
+6354704b.
+
+- **M1.** tests/suite.rs `bridge_fault` still wanted "internal error in klk": the `suite` gate,
+  which 125.4's targeted gates left out, would have failed. It wants "klc" now (its doc comment
+  names `klc check`). No other harness compares klc's output with "klk": the rest are diff
+  labels (sigs.py, hirform.py, oracle.py: `klc:`/`klk:`), file paths, comments and job names.
+  stages.py's fake `badklk` echoes klc's text (n3; its case checks only exit 70).
+- **m1.** HELP_MORE: "--pinned (build, run, test, check) and --keep-going (build, run, test):
+  accepted, and do nothing". The parsers are unchanged (`klc check --keep-going` is still a
+  usage error).
+- **m2.** CHECK_USAGE in plain words: what `check` does (`klc build`'s checks without
+  generating code), the three exit statuses and each option; no "hook D". `klc check --help`
+  and `-h` print it on stdout and exit 0 (a failed write: exit 1, `spill.out`); a usage error
+  still prints it on stderr with exit 2. HELP_MORE's "(`klc check --help` says more)" now holds.
+- **n1, n2, n4.** frozen.py's docstring rewrapped; check's synopsis is `klc check FILE.kl
+  [--target TARGET] [--mmio linux|mock] [--libdir DIR] [--pinned] [--lib] [--test]` in both
+  texts; "The debug dumps ... are run by klc-tools, for klc's own tests".
+
+Records, stored by key, each reviewed:
+
+| record | class |
+|---|---|
+| `cli --help`, `cli -h`, `cli help` | HELP_MORE: the check synopsis (order, `--pinned`), the `--pinned`/`--keep-going` line (one line became two), "are run by klc-tools"; nothing else |
+| `cli check --help`, `cli check -h` (new) | CHECK_USAGE on stdout, status 0 |
+| `cli check` (new) | no file: CHECK_USAGE on stderr, status 2 |
+| `cli check hello.kl --pinned` (new) | status 0, nothing written |
+| `cli check hello.kl --keep-going` (new) | "klc check: unknown option `--keep-going`" and CHECK_USAGE on stderr, status 2 |
+
+The five new ones are expect.py's cli family's `klc check` cases (it had none). sh6-sites.txt
+regenerated (`sh6.py sites`, 308 sites, the same keys; 6 pipeline.kl places moved 2 lines).
+
+Gates at 6354704b: `bootstrap/build.sh`, the fixed point holds (x86_64-linux 84,372,492 bytes,
+klausscpu-linux 84,373,201, identical); `klc lint -D warnings klk/main.kl klk/tools.kl` silent;
+`klc fmt --check klk/*.kl` clean. `gates.sh --only suite,expect` under the corpus lock and
+kl-heavy.sh (logs ~/.cache/kl-p9-tmp/gates2): **PASS**, expect (25,954 jobs, 0 differ), suite
+(16,645 passed, 0 failed, the bridge guards among them).

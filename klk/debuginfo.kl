@@ -644,7 +644,7 @@ fn has_dot(s: str) -> bool {
 }
 
 fn os_fail(why: str) -> ! {
-    os.eprint(format("klk: debuginfo: ", why, "\n"));
+    os.eprint(format("klc: debuginfo: ", why, "\n"));
     os.exit(70)
 }
 

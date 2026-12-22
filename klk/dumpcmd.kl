@@ -127,7 +127,7 @@ fn dump_ast(args: []const str) {
             }
             lib = Some(args[i]);
         } else if a.len > 0 && a[0] == '-' {
-            os.eprint(format("klk dump-ast: unknown option `", a, "`\n", USAGE));
+            os.eprint(format("klc dump-ast: unknown option `", a, "`\n", USAGE));
             os.exit(2);
         } else {
             file = Some(a);
@@ -241,7 +241,7 @@ fn dump_hir(args: []const str) {
                 lib = Some(args[i]);
             }
         } else if a.len > 0 && a[0] == '-' {
-            os.eprint(format("klk dump-hir: unknown option `", a, "`\n", USAGE));
+            os.eprint(format("klc dump-hir: unknown option `", a, "`\n", USAGE));
             os.exit(2);
         } else {
             file = Some(a);

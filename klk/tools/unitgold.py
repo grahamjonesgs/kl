@@ -35,8 +35,7 @@ field lines) holds
 
 K is a klc (default build/klc) with its klc-tools beside it, a pair built from this tree's sources
 (klpaths.py `pair_problem`: BUILD-INFO's `sources` and sha256s; `--any-build` skips the sources;
-since P4 the dumps are klc-tools'; KLK_LIB is this tree's lib/, and the word `klk` that starts a
-line it writes on stderr is read as `klc`, as the records were stored). Exit 0 when every record matches, 1
+since P4 the dumps are klc-tools'; KLK_LIB is this tree's lib/). Exit 0 when every record matches, 1
 on a difference (each shown), 2 when the harness fails. `--update KEY...` (`unit FILE` or FILE)
 stores what K gives for those programs, `--update-all` for the changes (new records
 only: a changed one, or past --max-changes, is refused unless --force), each difference printed first (SELF_HOSTING_PLAN §81.7).
@@ -141,8 +140,6 @@ def own_records(ls):
 
 def text_lines(b, a):
     t = b.decode(errors='replace').replace(a.work, '{work}').replace(REPO, '{repo}')
-    # (NIT 7: only the program-name prefix, not `klk` quoted from a program.)
-    t = re.sub(r'^klk:', 'klc:', t, flags=re.M)
     ls = t.split('\n')
     if ls and ls[-1] == '':
         ls.pop()

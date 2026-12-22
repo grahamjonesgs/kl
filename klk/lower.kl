@@ -684,7 +684,7 @@ impl Val {
             Val.S(s) => s,
             Val.None => format("poison"),
             Val.M(_) => {
-                os.eprint("klk: lower: an aggregate used as a scalar\n");
+                os.eprint("klc: lower: an aggregate used as a scalar\n");
                 os.exit(70)
             }
         }
@@ -695,7 +695,7 @@ impl Val {
             Val.M(s) => s,
             Val.None => format("poison"),
             Val.S(_) => {
-                os.eprint("klk: lower: a scalar used as an aggregate\n");
+                os.eprint("klc: lower: a scalar used as an aggregate\n");
                 os.exit(70)
             }
         }
@@ -1034,7 +1034,7 @@ impl Lw {
             Type.Struct(id) => append(o, self.struct_names[id]),
             Type.Unit | Type.Never => append(o, "void"),
             Type.Param(_) | Type.Erased(_) | Type.Error => {
-                os.eprint("klk: lower: a type parameter, an erased type or an error reached lowering\n");
+                os.eprint("klc: lower: a type parameter, an erased type or an error reached lowering\n");
                 os.exit(70);
             }
         }
@@ -1519,7 +1519,7 @@ pub fn lower_ir(p: Program, src: Source, target: str, mmio: str, test: bool, fil
     var out = lw.module();
     lw.p.tys.memo_leave();
     if out.err.len > 0 {
-        os.eprint(format("klk: can't write the spill file ", out.file.name(), ": ", out.err, "\n"));
+        os.eprint(format("klc: can't write the spill file ", out.file.name(), ": ", out.err, "\n"));
         out.remove();
         os.exit(1);
     }
@@ -1531,7 +1531,7 @@ pub fn lower_ir(p: Program, src: Source, target: str, mmio: str, test: bool, fil
             if i > 0 && lw.bugs[i] == last {
                 continue;
             }
-            os.eprint(format("error: internal error in klk: ", lw.bugs[i], " (please report this)\n"));
+            os.eprint(format("error: internal error in klc: ", lw.bugs[i], " (please report this)\n"));
             last = lw.bugs[i].clone();
         }
         os.exit(70);
@@ -2258,7 +2258,7 @@ impl Lw {
             }
             ExprKind.StructLit(nums, vals) => self.struct_const(e.ty, nums, vals),
             _ => {
-                os.eprint("klk: lower: a global's initial value isn't a folded constant\n");
+                os.eprint("klc: lower: a global's initial value isn't a folded constant\n");
                 os.exit(70)
             }
         }
@@ -3578,7 +3578,7 @@ impl Lw {
                 a
             }
             _ => {
-                os.eprint("klk: lower: not a place\n");
+                os.eprint("klc: lower: not a place\n");
                 os.exit(70)
             }
         }
@@ -4088,7 +4088,7 @@ impl Lw {
     }
 
     fn ex_layout_of(self, id: i64) -> Val {
-        os.eprint("klk: lower: a layout or associated constant reached lowering\n");
+        os.eprint("klc: lower: a layout or associated constant reached lowering\n");
         os.exit(70)
     }
 
@@ -4242,7 +4242,7 @@ impl Lw {
         }
         if id < 0 {
             let sn = self.p.tys.type_name(s, Form.Shown);
-            os.eprint(format("klk: lower: no vtable for ", sn, "\n"));
+            os.eprint(format("klc: lower: no vtable for ", sn, "\n"));
             os.exit(70);
         }
         let name = format("@", self.p.vtables[id].sym);
@@ -5109,7 +5109,7 @@ impl Lw {
             append(&self.f.body, ")\n");
             return Val.S(r);
         }
-        os.eprint(format("klk: lower: no intrinsic `", name, "` in lib/cpu.kl\n"));
+        os.eprint(format("klc: lower: no intrinsic `", name, "` in lib/cpu.kl\n"));
         os.exit(70)
     }
 

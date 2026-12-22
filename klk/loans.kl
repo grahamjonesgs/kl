@@ -39,7 +39,7 @@
 //! for `held_classes`) and selfcheck.kl (the `--self-check` hook `SC_LOANS`).
 //!
 //! Relies on: graph.kl (`Bd`, `Ev`, `Paths`), moves.kl (path helpers, sorted
-//! sets), drops.kl (`FnDrops` live set), lt2x.kl (`confine_diag`), check.kl
+//! sets), drops.kl (`FnDrops` live set), boxviews.kl (`confine_diag`), check.kl
 //! (`shown_j`, `postfix_operand`), hir.kl, types.kl.
 
 use collections;
@@ -56,7 +56,7 @@ use graph;
 use moves.{s_has, s_insert, s_remove, s_same, s_union, s_add_all, path_text};
 use moves;
 use drops;
-use lt2x;
+use boxviews;
 
 /// An error's loan when it is about none (`HeldUnknown`'s, a store or a flow
 /// with no loan of its own): not an index into `Loans.loans`, so the rules
@@ -6763,7 +6763,7 @@ impl Loans {
                 what = format("a view of `", path_text(b, path), "`");
             }
             let site = self.site_span(b, l);
-            var d = lt2x.confine_diag(span, head, what[..]);
+            var d = boxviews.confine_diag(span, head, what[..]);
             if !(same_span(site, span) || site.hi <= site.lo) {
                 d = d.note(Some(site), format("the view is taken here"));
             }

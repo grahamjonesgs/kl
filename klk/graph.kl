@@ -10044,7 +10044,7 @@ impl Bd {
         self.lt2x_c == 1
     }
 
-    /// `active_fn`: is the function active (milestone LT2x, T1-T4)? (lt2x.kl's
+    /// `active_fn`: is the function active (milestone LT2x, T1-T4)? (boxviews.kl's
     /// `active_basic` is the same without T4; change them together.)
     fn active_fn(var self, f: i64) -> bool {
         if self.hinfo.dynamic.len > 0 || self.hinfo.dyn_exprs.len() > 0 {

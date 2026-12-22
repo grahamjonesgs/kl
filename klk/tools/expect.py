@@ -7,9 +7,8 @@ reference, then with klk since h2: §85) and checked against a klc with nothing 
                       [--update KEY... | --update-all [--force]] ...
 
 K is the compiler judged (default $KLC, else build/klc: bootstrap/build.sh's, with `klc-tools`
-beside it). KLK_LIB is set to this tree's lib/, and the word `klk` is read as `klc` in what K
-writes on stderr (on stdout too for the command-line usage): the records were stored with the
-Rust klc's name.
+beside it). KLK_LIB is set to this tree's lib/. What K writes is stored as it is (until P9 the
+word `klk` was read as `klc`, the records being the Rust klc's; klk says `klc` itself since).
 
 What is stored, under tests/expect/ (one text file per family and directory, records
 sorted by key; tests/expect/README says how to read them):
@@ -224,18 +223,6 @@ def run(cmd, cwd, inp=None, env=None, timeout=COMPILE_TIMEOUT, read=OUT_READ, me
 def kl(ctx, args, cwd, **kw):
     """The compiler judged, run with ARGS in CWD."""
     return run([ctx.compiler] + args, cwd, env=kw.pop('env', ctx.env), **kw)
-
-
-_QUOTED = re.compile(rb'^ *[0-9]* *\|')
-
-
-def named(ctx, b):
-    """klk's name read as klc's (the records are the Rust klc's): the word, not a path's
-    `klk/` (klk/tools/stage-edge's programs), and not in a diagnostic's quoted source
-    lines (`NNN | ...`), which are the program's own text (frozen.py's fmt mutant of
-    klk/main.kl quotes klk's `"klk stage ..."` strings)."""
-    return b''.join(ln if _QUOTED.match(ln) else re.sub(rb'(?<![/\w.-])klk(?![/\w-])', b'klc', ln)
-                    for ln in b.splitlines(keepends=True))
 
 
 # ---- FNV-1a, as tests/ir.sums ---------------------------------------------------------------
@@ -639,7 +626,7 @@ def ir_record(ctx, r, sums_key=None, extra=()):
     """A build's record: status, diagnostics, and the IR's digest (in tests/ir.sums
     when SUMS_KEY is given: not in the record then)."""
     st, out, err = r
-    res = Result([status(st)] + text('err', named(ctx, subs_of(ctx, err, extra))))
+    res = Result([status(st)] + text('err', subs_of(ctx, err, extra)))
     if st == 0 and out and gold.full():
         # (--against: the IR itself.)
         res.lines += text('ir', subs_of(ctx, out, extra))
@@ -782,7 +769,7 @@ def test_ir_record(ctx, jd, p, extra):
     out = os.path.join(jd, 'caught.ll')
     env = dict(ctx.env, KLC_CLANG=catcher, KLK_CATCH_LL=out)
     st, _, err = kl(ctx, ['test', os.path.basename(p), '--target', 'x86_64-linux'] + extra, os.path.dirname(p), env=env)
-    res = Result([status(st)] + text('err', named(ctx, mask_times(subs_of(ctx, err)))))
+    res = Result([status(st)] + text('err', mask_times(subs_of(ctx, err))))
     if os.path.exists(out):
         ir = subs_of(ctx, open(out, "rb").read())
         res.lines += text('ir', ir) if gold.full() else [f'ir {fnv1a(ir)}']
@@ -837,7 +824,7 @@ def run_program(ctx, jd, p, cwd, name):
         b = kl(ctx, args, cwd)
     extra = [(jd, '{job}')]
     if b[0] != 0:
-        return Result(['build ' + str(b[0])] + text('err', named(ctx, subs_of(ctx, b[2], extra))))
+        return Result(['build ' + str(b[0])] + text('err', subs_of(ctx, b[2], extra)))
     log = os.path.join(jd, 'mmio.log')
     mock = list(e.mock)
     if e.switches:
@@ -927,7 +914,7 @@ def checked_paths(ctx, jd):
     src = open(os.path.join(root, 'checked/paths.kl')).read()
     exe = os.path.join(jd, 'paths')
     b = kl(ctx, ['build', 'checked/paths.kl', '--target', 'x86_64-linux', '--checked', '-O0', '-o', exe], root)
-    res = Result([f'build {b[0]}'] + text('err', named(ctx, subs_of(ctx, b[2]))))
+    res = Result([f'build {b[0]}'] + text('err', subs_of(ctx, b[2])))
     if b[0] != 0:
         return res
     cases = [ln[len('// case '):].split(': ', 1)[0] for ln in src.split('\n') if ln.startswith('// case ') and ': ' in ln]
@@ -952,9 +939,8 @@ def udiff(a, b, n=40):
 def transcript(ctx, r, extra=(), cli=False):
     st, out, err = r
     f = lambda b: mask_times(subs_of(ctx, b, extra))
-    out, err = f(out), named(ctx, f(err))
+    out, err = f(out), f(err)
     if cli:
-        out = named(ctx, out)
         # The compiler's usage (its `--help`), where an error message repeats it whole
         # on stderr, is `{usage}`: `cli --help` (and `help`, `-h`) hold it on stdout.
         u = usage(ctx)
@@ -964,13 +950,19 @@ def transcript(ctx, r, extra=(), cli=False):
 
 
 _USAGE = {}
+# (`--help` is the usage, then the section for klc's own build and tests, pipeline.kl
+# `HELP_MORE`, P9, which a usage error doesn't repeat.)
+_HELP_MORE = b"\n\n  For klc's own build and tests:\n"
 
 
 def usage(ctx):
     with _GUIDE_LOCK:
         if ctx.compiler not in _USAGE:
             st, out, _ = kl(ctx, ['--help'], ctx.tmp)
-            _USAGE[ctx.compiler] = named(ctx, out) if st == 0 and len(out) > 200 else None
+            m = out.find(_HELP_MORE)
+            if m >= 0:
+                out = out[:m + 1]
+            _USAGE[ctx.compiler] = out if st == 0 and len(out) > 200 else None
         return _USAGE[ctx.compiler]
 
 
@@ -1332,7 +1324,7 @@ def doc_jobs(ctx):
         if f.endswith('.md'):
             def fn(ctx, jd, f=f):
                 st, out, err = kl(ctx, ['doc', '--markdown', os.path.join(md, f)], jd)
-                return Result([status(st)] + text('out', out, inline=False) + text('err', named(ctx, subs_of(ctx, err))))
+                return Result([status(st)] + text('out', out, inline=False) + text('err', subs_of(ctx, err)))
             jobs.append(Job('doc', 'doc-md', f'doc --markdown tests/doc/md/{f}', fn))
     return jobs
 
@@ -1431,6 +1423,10 @@ def cli_cases():
                 out.append((' '.join(args), args, {}))
     for top in ([], ['help'], ['-h'], ['--help'], ['frob']):
         out.append((' '.join(top) or '(none)', top, {}))
+    # `klc check`'s usage asked for (stdout, exit 0) and as a usage error (stderr, exit 2), and
+    # the option kept for scripts that it takes and the one it doesn't (the P9 review's MINORs).
+    for args in (['check', '--help'], ['check', '-h'], ['check'], ['check', 'hello.kl', '--pinned'], ['check', 'hello.kl', '--keep-going']):
+        out.append((' '.join(args), args, {}))
     for k, vals in [('KLC_HOST', ['x86_64-linux', 'klausscpu-linux', 'arm', '']), ('KLC_CLANG', ['/nonexistent/clang', 'false']), ('KLC_KLAUSSCPU_RUNTIME', ['/nonexistent']), ('KLAUSSCPU_LLVM_BIN', ['/nonexistent'])]:
         for v in vals:
             for args in (['build', 'hello.kl'], ['build', 'hello.kl', '--target', 'klausscpu-none'], ['build', 'hello.kl', '--target', 'klausscpu-linux'], ['run', 'hello.kl'], ['test', 'tests.kl']):
@@ -1548,7 +1544,7 @@ def driver_job(ctx, jd, t, mode):
         b = b.replace(kit.encode(), b'{kit}').replace(jd.encode(), b'{job}')
         return subs_of(ctx, re.sub(rb'\{job\}/t/klc-[^/\s]*|/tmp/klc-[^/\s]*', b'{ktmp}', b))
     cmds = open(log, 'rb').read() if os.path.exists(log) else b''
-    return Result([status(st)] + text('err', named(ctx, mask(err))) + text('cmd', mask(cmds), inline=True))
+    return Result([status(st)] + text('err', mask(err)) + text('cmd', mask(cmds), inline=True))
 
 
 def driver_jobs(ctx):

@@ -250,7 +250,7 @@ impl Ck {
         let nl = self.hir.list(none[..]);
         let pb = self.hir.block(nl, None, types.UNIT);
         let ph = Func { name: key.clone(), params: [], ret: types.UNIT, locals: [], body: pb, span: cl.head, end: cl.head, abi: FnAbi.Kl, variadic: false, tparams: [], impl_tparams: 0, inst: None, sym: None, trait_decl: None, param_drops: [], regions: None };
-        self.closure_funcs.push(Done { id: body_id, func: Some(ph), name: key.clone() });
+        self.closure_funcs.push(Done { id: body_id, func: ph, name: key.clone() });
         let (param_ids, pre, body, rt) = self.closure_body(cl, params[..], ret, key.clone(), start, expected, body_id);
         if self.g.tys.view_like(rt) {
             self.closure_returns_view(cl, rt);
@@ -1089,7 +1089,7 @@ impl Ck {
         };
         let slot = body_id - CLOSURE_BASE;
         if slot >= 0 && slot < self.closure_funcs.len {
-            self.closure_funcs[slot].func = Some(func);
+            self.closure_funcs[slot].func = func;
         }
         // The body's locals belong to the body function now.
         self.f.locals.truncate(start);

@@ -758,11 +758,11 @@ test fn suggestions() {
 pub var SELF_CHECK: bool = false;
 
 /// A state only a klk bug makes, met where there is no way to go on (names' `array_len`):
-/// `error: internal error in klk: WHAT (please report this)` on stderr, exit 70, as the bridge's
+/// `error: internal error in klc: WHAT (please report this)` on stderr, exit 70, as the bridge's
 /// and the lowering's internal errors. In the editor's worker it is a crash: the supervisor gives
 /// the failed analysis (lsp_base.kl `FAILED`).
 pub fn internal_error(what: str) -> ! {
-    os.eprint("error: internal error in klk: ", what, " (please report this)\n");
+    os.eprint("error: internal error in klc: ", what, " (please report this)\n");
     os.exit(70)
 }
 

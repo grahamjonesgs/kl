@@ -1292,6 +1292,9 @@ same
 == fmt klk/attrs.kl
 same
 
+== fmt klk/boxviews.kl
+same
+
 == fmt klk/build.kl
 same
 
@@ -1533,9 +1536,6 @@ same
 same
 
 == fmt klk/lsp_traits.kl
-same
-
-== fmt klk/lt2x.kl
 same
 
 == fmt klk/machine.kl

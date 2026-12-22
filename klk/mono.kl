@@ -1548,7 +1548,7 @@ impl Mono {
             let l = self.list([args[1], a][..]);
             return self.ex(ExprKind.Print(l, hir.PrintTo.Formatter(t == types.DEBUG)), types.UNIT, span);
         }
-        panic("klk: no built-in operation for this trait method");
+        panic("klc: no built-in operation for this trait method");
     }
 
     /// A call (or function value) `e` of a trait's method in a body being made
@@ -2256,7 +2256,7 @@ impl Mono {
             let al = self.list([it, start][..]);
             return self.ex(ExprKind.Call(f.unwrap(), tl, al, 0), st, span);
         }
-        panic("klk: no built-in implementation of this trait");
+        panic("klc: no built-in implementation of this trait");
     }
 
     fn field_of(var self, r: i64, st: i64, i: i64, t: i64, span: Span) -> i64 {
@@ -2536,11 +2536,11 @@ impl Mono {
         let xt = self.p.hir.exprs[x].ty;
         let s = match self.p.tys.ty(xt) {
             Type.Int(i) => i,
-            _ => panic("klk: try_from of a non-integer"),
+            _ => panic("klc: try_from of a non-integer"),
         };
         let tt = match self.p.tys.ty(target) {
             Type.Int(i) => i,
-            _ => panic("klk: try_from to a non-integer"),
+            _ => panic("klc: try_from to a non-integer"),
         };
         let rid = self.p.tys.nodes[ty].a;
         let ok_i = self.variant_index(rid, "Ok");

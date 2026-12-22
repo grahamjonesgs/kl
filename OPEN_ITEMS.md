@@ -4310,7 +4310,7 @@ Open from this step:
 - The generated lsp session for klk/main.kl needs more than 10 GB in klc (klk under 4 GiB); the stored answers leave the whole-compiler sessions out.
 - A generated session (probe a8a0e2cbf5b0fce6, f08_mixed_elem_sibling.kl) overflows the stack in both servers, klc and klk alike; predates this step. **Fixed by KF15** (§82.3): an infinite recursion in `lts_elem` on a view struct holding an owner of views of itself (`struct R<'a> { s: [dyn]*const R }`; `klc build` overflowed too), in both.
 - The SH5 cache's klc (7dbe4b3) is stale: `stages.py verdict` reports 75 harness failures on "no module" text; refresh with `sh5.py cache`.
-- `Done.func` stays an `Option` though every entry is `Some` (27 readers).
+- `Done.func` stays an `Option` though every entry is `Some` (27 readers). **Done in P9** (SELF_HOSTING_PLAN §125): a plain `Func`.
 
 ### KF15 (2026-12-18; SELF_HOSTING_PLAN §82)
 
@@ -4985,6 +4985,28 @@ Open:
   malloc tunables gave 2 to 4%, within the noise.
 - The incremental borrow check stays deferred (the design: whole-program sets and function order
   are part of the result).
+
+## P9: scaffolding and names (2026-12-22; SELF_HOSTING_PLAN §125)
+
+Branch `p9` from main d0b2cdb0. Done: `Done.func` a plain `Func` (its `None` paths gone);
+`trust_gone` worded for today; lt2x.kl renamed boxviews.kl; `--help-klk` merged into `--help`
+(`HELP_MORE`, after the usage; a usage error shows the usage alone); "klc", not "klk", in what
+the compiler writes (decision 7), and expect.py and unitgold.py store klc's text as it is (no
+`klk`-to-`klc` reading; frozen.py keeps it for its digests).
+
+Open:
+- **Renames deferred to after R4b** (they edit pipeline.kl, and jlib also lsp_complete.kl and
+  lsp_nav.kl): r9walk.kl (R9's in-place walk of admitted closures), f8walk.kl (F8's view walk)
+  and jlib.kl (the library regions the loader keeps or blanks for milestones J, E and LT2).
+  Each is the same mechanical step as lt2x's (§125.2): the file, its `use` lines and calls, the
+  comments and ARCHITECTURE, fmt-repo's key, sh6-sites.txt, and for jlib the unit records'
+  file tests/expect/unit-jlib.tests.txt and tests/unit/programs.txt's `jlib.tests` names.
+  pipeline.kl's pass labels `"r9_walk"` and `"f8walk"` (`check --diag-keys`' `key` lines) are
+  output, not module names: renaming them is a separate, reviewed change.
+- The language server's `Klk-Control`/`Klk-Mark` headers and the `KLK_*` variables keep klk's
+  name (protocol and environment, not user text). lsp_log.kl's imitation of a Rust panic names
+  klk/lsp_log.kl, a file.
+- drops.kl's "klc bug: ... (drops.rs AD35)" still names a file of the retired Rust klc.
 
 ## 2. Open: the language
 

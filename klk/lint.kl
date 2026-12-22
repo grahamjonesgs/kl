@@ -424,7 +424,7 @@ pub fn run(args: []const str) -> i64 {
             }
         };
         if run.a.failed {
-            os.eprint("error: internal error in klk: the analysis of ", path, " failed (please report this)\n");
+            os.eprint("error: internal error in klc: the analysis of ", path, " failed (please report this)\n");
             return 70;
         }
         note_root(fi, &run);

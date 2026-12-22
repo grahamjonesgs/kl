@@ -247,7 +247,7 @@ def fixedpoint_selftest(a):
                      f'{a.klk} "$@"; rc=$?\n[ $emit = 1 ] && [ -n "$out" ] && [ "$out" != - ] && echo "; extra" >> "$out"\nexit $rc\n',
             'marksklk': head + 'out=; prev=; dump=0\nfor a in "$@"; do [ "$prev" = -o ] && out=$a; [ "$a" = --dump-at ] && dump=1; prev=$a; done\n'
                         f'{a.klk} "$@"; rc=$?\n[ $dump = 1 ] && [ -n "$out" ] && [ "$out" != - ] && sed -i "0,/^marks /s/^marks /marks  /" "$out"\nexit $rc\n',
-            'badklk': head + 'for a in "$@"; do [ "$a" = --dump-at ] && { echo "error: internal error in klk: bridge fake (please report this)" >&2; exit 70; }; done\n'
+            'badklk': head + 'for a in "$@"; do [ "$a" = --dump-at ] && { echo "error: internal error in klc: bridge fake (please report this)" >&2; exit 70; }; done\n'
                       f'exec {a.klk} "$@"\n',
         }
         for n, t in fakes.items():

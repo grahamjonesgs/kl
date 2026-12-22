@@ -654,7 +654,7 @@ fn step(dx: *Bd, st: *State, ev: Ev, out: *FnDrops, record: bool) {
                     // (The dominance assertion, AD35: a temporary is
                     // dropped only where it was surely made.)
                     if dx.paths.recs[path].rk == R_TEMP && dx.paths.recs[path].proj.len == 0 && !sorted_has(st.made[..], dx.paths.recs[path].rid) {
-                        panic("klk bug: a temporary dropped where it may not have been made (drops.rs AD35)");
+                        panic("klc bug: a temporary dropped where it may not have been made (drops.rs AD35)");
                     }
                     let t = ty_of(dx, path);
                     plan = plan_of(dx, st, path, t, 0, &wb);

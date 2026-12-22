@@ -20,7 +20,7 @@
 //! `Program.admitted.r9` (the bridge) are read here and must be filled first;
 //! established in pipeline.kl before `ownstage.run_checked`.
 //!
-//! Relies on: hir.kl `Program`, types.kl, lt2x.kl (`active_basic`), diag.kl.
+//! Relies on: hir.kl `Program`, types.kl, boxviews.kl (`active_basic`), diag.kl.
 
 use collections;
 use types.{Type, View, CaptureMode, Sub};
@@ -30,7 +30,7 @@ use diag.{Span, Diag};
 use diag;
 use text;
 use hir;
-use lt2x;
+use boxviews;
 
 /// `klc --self-check`'s recheck mode (SH6i; milestone LT3b, G, LD472): set by selfcheck.kl
 /// while it rechecks mono's instances, None otherwise. Is a function (an instance) `next` or
@@ -1672,8 +1672,8 @@ pub fn own_run(p: *Program, f: i64, out: *[dyn]Diag) {
             any_raw = true;
         }
     }
-    // (SH5g: in an active function (lt2x.kl `active_basic`) too, LT2x.)
-    if any_raw && (dyn_holder || lt2x.active_basic(p, f)) {
+    // (SH5g: in an active function (boxviews.kl `active_basic`) too, LT2x.)
+    if any_raw && (dyn_holder || boxviews.active_basic(p, f)) {
         for r in lits.iter() {
             if me.raw_of(r.x) {
                 errs.push(StoreRec { x: r.x, dest: r.dest.clone() });

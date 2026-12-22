@@ -780,7 +780,7 @@ pub let ON_TRAIT: i64 = 3;
 let EXPR_SHIFT: i64 = 16;
 
 /// The message of a read (or a write) of a given-back expression.
-let RELEASED: str = "klk: an expression of a function's body read after the body was checked (ast.kl `Exprs.release`)";
+let RELEASED: str = "klc: an expression of a function's body read after the body was checked (ast.kl `Exprs.release`)";
 
 /// `KLK_EXPR_SHIFT`'s value if it is a number from 4 to 20, else
 /// `EXPR_SHIFT`.

@@ -763,31 +763,15 @@ pub fn contexts(ck: *check.Ck) {
             extern_.push(false);
             export.push(false);
         }
-        match d.func {
-            Some(f) => {
-                body[d.id] = f.body;
-                fname0[d.id] = f.name.clone();
-                fspan[d.id] = f.span;
-                extern_[d.id] = f.is_extern();
-                export[d.id] = match f.abi {
-                    FnAbi.Export(_) => true,
-                    _ => false,
-                };
-            }
-            None => {
-                if d.id < nf {
-                    fspan[d.id] = ck.g.funcs[d.id].span;
-                    extern_[d.id] = match ck.g.funcs[d.id].abi {
-                        FnAbi.Extern(_) => true,
-                        _ => false,
-                    };
-                    export[d.id] = match ck.g.funcs[d.id].abi {
-                        FnAbi.Export(_) => true,
-                        _ => false,
-                    };
-                }
-            }
-        }
+        let f = &d.func;
+        body[d.id] = f.body;
+        fname0[d.id] = f.name.clone();
+        fspan[d.id] = f.span;
+        extern_[d.id] = f.is_extern();
+        export[d.id] = match f.abi {
+            FnAbi.Export(_) => true,
+            _ => false,
+        };
     }
     let n = body.len;
     // The roots: `main`, the tests, a library for C's exports.

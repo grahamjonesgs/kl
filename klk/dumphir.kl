@@ -1926,11 +1926,7 @@ pub fn hook_a(o: *String, ck: *check.Ck, digest: bool) {
         while fns.len <= d.id {
             fns.push(format("#", fns.len));
         }
-        if let Some(f) = d.func {
-            fns[d.id] = f.name.clone();
-        } else if d.name.len > 0 {
-            fns[d.id] = d.name.clone();
-        }
+        fns[d.id] = d.func.name.clone();
     }
     let cn = Canon { fns: fns };
     let c = PrCtx { cn: &cn, t: &g.tys, h: &ck.hir };
@@ -1953,23 +1949,19 @@ pub fn hook_a(o: *String, ck: *check.Ck, digest: bool) {
     append(o, "hook A\n");
     for k in order.iter() {
         let d = &ck.funcs[*k];
-        match d.func {
-            Some(f) => {
-                var t: String = [];
-                pr_func(&t, c, ck.regions[..], d.id, f);
-                let m = g.mods.at(f.span.lo as i64);
-                let builtin = m >= 0 && m < g.mods.list.len && g.mods.list[m].builtin && f.span.lo != 0;
-                if digest && builtin {
-                    append(o, "fn ", d.id, " ");
-                    textfmt.dstr(o, f.name[..]);
-                    append(o, " digest ");
-                    textfmt.hex16(o, textfmt.fnv(t[..]));
-                    append(o, "\n");
-                } else {
-                    append(o, t);
-                }
-            }
-            None => {}
+        let f = &d.func;
+        var t: String = [];
+        pr_func(&t, c, ck.regions[..], d.id, f);
+        let m = g.mods.at(f.span.lo as i64);
+        let builtin = m >= 0 && m < g.mods.list.len && g.mods.list[m].builtin && f.span.lo != 0;
+        if digest && builtin {
+            append(o, "fn ", d.id, " ");
+            textfmt.dstr(o, f.name[..]);
+            append(o, " digest ");
+            textfmt.hex16(o, textfmt.fnv(t[..]));
+            append(o, "\n");
+        } else {
+            append(o, t);
         }
     }
     // The top-level variables.
