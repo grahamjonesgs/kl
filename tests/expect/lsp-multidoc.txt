@@ -909,6 +909,11 @@ status 0
 msgs 8 166f5e4e3fb4eada
 blk 0 166f5e4e3fb4
 
+== multidoc fixture iter-symbols-own
+status 0
+msgs 7 b0694238e7f5b58d
+blk 0 b0694238e7f5
+
 == multidoc fixture module-of-one
 status 0
 msgs 38 6d54fbbfbfdc294f
@@ -918,6 +923,16 @@ blk 0 91838a42247d b6e3d16a29d9 d40c3d697068
 status 0
 msgs 16 f692ff3bdb54a1ec
 blk 0 f692ff3bdb54
+
+== multidoc fixture trait-private
+status 0
+msgs 7 3f0931905d94fc17
+blk 0 3f0931905d94
+
+== multidoc fixture traits-names
+status 0
+msgs 7 991bdaf924ebe590
+blk 0 991bdaf924eb
 
 == multidoc fixture two-programs
 status 0
