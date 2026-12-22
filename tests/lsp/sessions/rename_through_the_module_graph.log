@@ -1,0 +1,34 @@
+klc-lsp-log 1
+> 75
+{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"capabilities":{}}}
+> 52
+{"jsonrpc":"2.0","method":"initialized","params":{}}
+p
+> 252
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/rngraph/a.kl","languageId":"kl","version":1,"text":"//! A program that uses `m` itself.\nuse m;\n\nfn main() {\n    print(m.f(), \"\\n\");\n}\n"}}}
+p
+> 181
+{"jsonrpc":"2.0","id":2,"method":"textDocument/rename","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/rngraph/a.kl"},"position":{"line":4,"character":12},"newName":"make"}}
+p
+> 263
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/rngraph/b.kl","languageId":"kl","version":1,"text":"//! A program that loads `m` through `n` only.\nuse n;\n\nfn main() {\n    print(n.g(), \"\\n\");\n}\n"}}}
+> 239
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/rngraph/n.kl","languageId":"kl","version":1,"text":"//! A module that uses `m`.\nuse m;\n\npub fn g() -> i64 {\n    m.f() + 1\n}\n"}}}
+p
+> 180
+{"jsonrpc":"2.0","id":3,"method":"textDocument/rename","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/rngraph/n.kl"},"position":{"line":4,"character":6},"newName":"make"}}
+p
+> 272
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/rngraph/r.kl","languageId":"kl","version":1,"text":"//! A program that loads `m` through `q` and its part.\nuse q;\n\nfn main() {\n    print(q.k0(), \"\\n\");\n}\n"}}}
+> 273
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/rngraph/q_x.kl","languageId":"kl","version":1,"text":"//! The part of `q` that uses `m` (its module's `use`).\npart of q;\n\npub fn k() -> i64 {\n    m.f() + 3\n}\n"}}}
+p
+> 182
+{"jsonrpc":"2.0","id":4,"method":"textDocument/rename","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/rngraph/q_x.kl"},"position":{"line":4,"character":6},"newName":"make"}}
+p
+> 180
+{"jsonrpc":"2.0","id":5,"method":"textDocument/rename","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/rngraph/q_x.kl"},"position":{"line":3,"character":7},"newName":"kk"}}
+p
+> 179
+{"jsonrpc":"2.0","id":6,"method":"textDocument/rename","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/rngraph/b.kl"},"position":{"line":4,"character":12},"newName":"gg"}}
+p

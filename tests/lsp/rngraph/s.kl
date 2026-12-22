@@ -1,0 +1,4 @@
+//! A module that names m in a comment but doesn't load it.
+pub fn z() -> i64 {
+    0
+}

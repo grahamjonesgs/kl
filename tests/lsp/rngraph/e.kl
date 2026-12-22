@@ -1,0 +1,4 @@
+//! A program that says m but doesn't load it.
+fn main() {
+    print("m is not used here\n");
+}

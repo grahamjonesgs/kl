@@ -69,7 +69,7 @@ fn handle_as(sv: *Server, m: *const Json, cancel: bool) -> Option<i64> {
     if let Some(method) = take(&sv.faults.answering) {
         if sv.ctl >= 0 && !sv.replaying {
             lsp_log.report(format("KLK_LSP_FAULT: answered ", method)[..]);
-            lsp_log.die();
+            lsp_log.die(sv.ctl);
         }
     }
     if let Some(l) = sv.log {
@@ -102,7 +102,7 @@ fn handle_message(sv: *Server, m: *const Json, cancel: bool) -> Option<i64> {
         // notification's handling starts (it gives it again once, then drops it).
         if !sv.replaying && sv.faults.notify(method[..]) && sv.ctl >= 0 {
             lsp_log.report(format("KLK_LSP_FAULT: notify ", method)[..]);
-            lsp_log.die();
+            lsp_log.die(sv.ctl);
         }
         // klk's own `hang:METHOD` (C2): the worker hangs as the notification starts.
         hang_here(sv, method[..]);
@@ -125,7 +125,7 @@ fn handle_message(sv: *Server, m: *const Json, cancel: bool) -> Option<i64> {
     if !sv.replaying && sv.faults.request(method[..]) {
         lsp_log.report(format("KLK_LSP_FAULT: request ", method)[..]);
         if sv.ctl >= 0 {
-            lsp_log.die();
+            lsp_log.die(sv.ctl);
         }
         sv.panicked();
         sv.error(id, -32803, lsp_server.failed_text(method[..])[..]);

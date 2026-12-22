@@ -1,0 +1,11 @@
+//! A part that its module q.kl doesn't list, a program that uses m.kl.
+part of q;
+use m;
+
+fn main() {
+    print(m.f() + own(), "\n");
+}
+
+fn own() -> i64 {
+    2
+}

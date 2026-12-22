@@ -22033,6 +22033,318 @@ lintrepo,unittests,applyfix` **PASS** (lint 1,694 jobs, 0 differ; lintrun 1,412,
 clean, 298 programs; unittests 33/33; applyfix 3,780, 0 differ); expect `--only fmt,cli` 4,383
 jobs, 0 differ. Not run: the full gates (the supervisor's).
 
+## 132. Phase A: RN, fast rename and server robustness (2026-12-22)
+
+Branch `lspRN`, worktree ~/Documents/src/kl-lspRN, from main c228472c: the language-server
+findings of the latest Fable review (~/.cache/kl-fable3/review.md): **M2** (a rename across klk's
+checker takes minutes, blocks the server and can't be cancelled) and two of m11's items (the
+supervisor's unbounded output buffer; a kill from outside reported as klc's internal error).
+Built beside L2 (lints in the server) and R5 (§130, stale analyses): the rename is lsp_rename.kl's
+alone; the supervisor changes are small and kept away from R5's hunks (super.kl's `recover`,
+`serve`, the poll and a new control line; none of R5's `news`, `told`, dispatch or framing).
+Scratch, builds and logs: ~/.cache/kl-lspRN-tmp (k0/ the base build K0 of c228472c, b1/ the
+rename alone, b3/ this step's K; probe/ the review's probes and RN's; work/ the logs).
+
+### 132.1 Summary
+
+- **M2, the rename**: a module's item is renamed by analysing only the files that load the module
+  (the module graph, read as the loader resolves `use` and `part`), not every program of the
+  directory and every file that mentions the module's name. Renaming `Ck.mk` (413 uses in check's
+  12 files): **97.6 s to 16.7 s**, the same 413 edits (the trees after the rename identical); 2
+  programs analysed (main.kl, tools.kl) where K0 analysed 73 files. A module's item renamed from
+  the module's document reuses the program's analysis R4b already made for it.
+- **Cancel**: a `$/cancelRequest` of a running rename stops the worker (as the watchdog does) and
+  is answered RequestCancelled at once: in the review's probe 5.0 s (the cancel's time) where K0
+  answered at the rename's end (168.5 s in the review); the hover behind it 7.2 s.
+- **The client's reading**: while more than 4 MiB wait for the client the supervisor stops reading
+  the worker (backpressure, nothing dropped): 3,000 unread outlines keep it at 12 MB (K0 488 MB,
+  then 1,278 MB as they were read).
+- **Kills from outside** (SIGKILL, SIGTERM, SIGINT, SIGHUP the supervisor didn't send) are named:
+  "killed by signal N (out of memory, or by another process)", in the log and to the client; idle
+  kills no longer end the server (K0 ended after 6 in a minute as "an internal error").
+- Every earlier record holds but 11, each explained (132.4); 7 new records.
+
+### 132.2 What was built
+
+**The module graph** (lsp_rename.kl, 4058d429). `programs_using(decl)` gave every `.kl` file of
+the declaration's directory (and the open documents) that has a `main` or mentions the module's
+name as a word (`has_word`): 73 of klk's 116 files for `check`, 4 of them programs, each analysed,
+then the kept ones analysed again with the edits (`verify_with`). Now:
+- `Graph` (`graph_of`): a node per file (the open document's text, else the disk's), each lexed
+  and parsed alone (no check) for its `use`s, `part`s and `part of` (`links`), each name resolved
+  as the loader does (NAME.kl beside the file that names it; a `part of M` file stands for M, its
+  owner). `reaching(decl)` is the reverse closure from the module's file.
+- `choose`: a candidate is a readable UTF-8 file that reaches the module (or is a part of one
+  that does), or that mentions the module and doesn't parse (kept for K0's refusal: klc can't tell
+  whether it loads the module). A candidate another candidate reaches is **covered**: it is
+  analysed (first pass) only if it isn't covered, or (second pass) if no analysis made in the first
+  loads it after all (`covers`: the module among an analysis's files or parts). So a module used
+  by a program is seen through the program's analysis alone.
+- The refusals stay K0's: a directory over `MAX_SCAN` files, a mentioning file that isn't UTF-8, a
+  checker failure, a mentioning file that doesn't parse and isn't loaded.
+- **Reuse**: a rename asked in a module's document is answered (R4b, §123) from its open program's
+  analysis, seen as the module; that analysis is the one the scan would make of the program, so
+  it is taken (its view cleared) in place of a new one. The server's other kept analyses aren't
+  reused: a rename's candidates are checked again with the edits and the clash checks read them
+  whole, so each would need a copy; the graph already removes the cost.
+- The test: `test fn rename_reads_the_module_graph` (tests/lsp/rngraph: a module m, programs
+  using it directly and through a module and a part, an orphan module using it, a file that only
+  mentions it in a comment or a string): 10 files listed, a.kl, b.kl, r.kl, t.kl analysed, n.kl,
+  q.kl, q_x.kl deferred (covered); and the lspgold session rename_through_the_module_graph.log
+  (five renames there, of an item, through a module and through a part), whose record K0 gives
+  too.
+
+**Cancel** (super.kl `cancel_running`, 4022a73a). Each loop, if the worker is running a
+`textDocument/rename` not yet answered and a `$/cancelRequest` naming its id waits for the next
+batch, the supervisor kills the worker (SIGKILL, as the watchdog's stop) and `recover` answers the
+rename -32800 "the request was cancelled" (as the worker answers a request cancelled in its batch);
+nothing is poisoned, no death counted, the rest of the batch given to the next worker. Only the
+rename: other requests are short, and a stop costs the next worker the analyses it makes again.
+Progress (`$/progress`, a work-done token) was considered and not done: declaring it changes every
+`initialize` answer, and with the graph the rename is seconds, not minutes.
+
+**Holding the worker** (super.kl `held`, `OUT_HIGH` 4 MiB). While more than OUT_HIGH bytes wait
+for the client, the worker's stdout isn't polled: its pipe fills and the worker waits in its
+write, as klc writing to a client that doesn't read. Nothing is dropped (a live client gets every
+message, in order); the watchdog doesn't time a held worker (its step starts again when the client
+reads). Bounding the buffer by dropping was rejected: every message is one a live client needs.
+
+**Kills from outside** (super.kl `serve`, `recover`, `outside`; lsp_server.kl `slow_text`,
+`killed_text`; lsp_log.kl `die`). The wait status's signal, when the worker had no exit code, the
+supervisor didn't stop it (watchdog, cancel) and it didn't say `Z` (new: lsp_log.kl `die`, a fault
+spec's simulated crash, writes `Z` on fd 3 before its SIGKILL), and is SIGHUP, SIGINT, SIGKILL or
+SIGTERM (a crash's SIGSEGV or SIGABRT stays klc's internal error):
+- logged: "klc lsp: its worker was killed by signal N (out of memory, or by another process) in
+  WHERE";
+- in an analysis: the document failed at that text, as the watchdog's `slow`, "klc's analysis of
+  this file was killed by signal N (out of memory, or by another process); edit the file to try
+  again" (a kernel's OOM kill would come again at that text);
+- in a request or its probe: answered -32803 "klc lsp's worker was killed by signal N while
+  answering `METHOD` (out of memory, or by another process)", not given again;
+- between messages: absorbed (not counted toward the 5 deaths a minute); the death limit's
+  message, if reached, names the signal instead of an internal error.
+
+### 132.3 Measurements
+
+On the 24-core PC, under the corpus lock (the load from other agents' runs as it was):
+
+| rename | K0 | K |
+|---|---|---|
+| `Ck.mk` in check.kl (413 uses, 12 files; the review's t_klkrename.py) | 97.6 s | 16.7 s |
+| `lsp_nav.import_at` with tools.kl open (3 uses, a module of tools.kl only) | 31.7 s | 13.2 s |
+| tests/lsp/rename `helper` (main.kl, 6 edits in 3 files), median of 5 | 0.104 s | 0.090 s |
+| tests/lsp/rngraph `m.f` from a.kl (5 files), median of 5 | 0.223 s | 0.220 s |
+| tests/lsp/rngraph `m.f` from n.kl, b.kl open, median of 5 | 0.249 s | 0.198 s |
+
+The edits are identical in each (the klk renames: the trees after them compared, `klc check`
+passing on main.kl and tools.kl); the review's rename probes t_rename1-3 give the same outputs.
+16.7 s is the two programs' analyses, each twice (the scan, then `verify_with`); the cancel covers
+it.
+
+| server robustness | K0 | K |
+|---|---|---|
+| cancel of a running rename (t_klkrename_block.py, cancel at 5 s) | at the rename's end (168.5 s in the review) | 5.0 s, RequestCancelled; the hover after it 7.2 s |
+| 3,000 outlines unread 5 s, then read (t_noread.py 3000): supervisor RSS | 488 MB, then 1,278 MB | 12 MB, then 16 MB; all answered (27.0 s to read, the worker waiting on its writes; K0 13.9 s) |
+| idle worker killed every few seconds (t_kill.py idle 40 1) | the server ended after 6: "an internal error; please report it" | 17 kills, every request answered, the server alive |
+| killed in a restore's analysis (t_restore_kill.py 2 0) | "klc's checker failed on this file (an internal error)" | "klc's analysis of this file was killed by signal 9 (...)" until the next edit |
+
+The R0 bench (`bench.py --check targets.txt --phase R4 --runs 5 --force-load`, K then K0 under
+the corpus lock; work/bench-k.log, bench-k0.log; U 1.79 s and 1.73 s): **unchanged** (the rename
+and the supervisor's new paths aren't in its scenarios; the poll's `held` test costs nothing
+measurable). Median seconds, K0 / K: five-one-main 1.753 / 1.752, five-one-check 1.748 / 1.776,
+five-editor-check 1.753 / 1.757, five-burst 3.540 / 3.511, five-burst-vscode 3.116 / 3.095,
+five-open 1.790 / 1.789, tools-one 2.463 / 2.480, two-programs 2.642 / 2.635, restore 2.033 /
+2.049, small 0.013 / 0.013; the peaks the same to 4 MB. Every [R4] target holds but five-burst
+(1.97 U for K, 2.04 U for K0, against 1.3 U), over for K0 as well: R5's (§130).
+
+### 132.4 The stored answers
+
+`lspgold.py --explain --against K0 --raw-out` (all families; work/lspgold1.log): 11 records
+differ, 7 new, 2 harness failures (the two `probe:8` specs below, which K never reaches):
+- **parts_errors** (gen; multidoc modules-first and program-first; 3 records): a rename refused
+  for b.kl's syntax error (b.kl is m's part, its second `part of m;` misplaced). K0 reached b.kl
+  first in its directory scan and said "b.kl mentions `m` and has a syntax error, so klc can't
+  tell whether it uses m.kl"; K reaches it through main.kl's analysis, which loads it as m's part
+  and knows the error: "b.kl has a syntax error (b.kl:8:1: `part of m;` must come first in its
+  file): fix it first, ...". The same refusal, more precise.
+- **lost_r3** (fault and batch, 4 records each): the fixture's two renames from lostp.kl no longer
+  analyse main.kl, the directory's other program, which doesn't load lostm: each makes one probe
+  fewer, so the probes after the first are renumbered. Respecced (`--respec`, §89.6): every kind
+  of death point kept (fault: probe 5 to 5, analysis 9 to 9; batch 5 to 5, 8 to 8); the specs
+  probe:4, probe:4,probe:5, probe:8 and analysis:N,probe:8 are now probe:3, probe:3,probe:4,
+  probe:6 and analysis:N,probe:6, and the four records each are the old ones under the new keys.
+- **New** (7): sessions and live rename_through_the_module_graph.log (K0 gives the same records:
+  the graph finds every use the text search did); stress `unread answers` (300 outlines unread for
+  6 s: answers 300 of 300 in order, the supervisor held under 40 MB), `worker killed analysis`,
+  `worker killed request`, `worker killed idle` (the harness kills the worker: the messages and log
+  lines above; idle: 7 kills, 7 hovers answered, alive), `rename cancelled` (a rename held by
+  `hang:textDocument/rename`, then its cancel: -32800, the hover after it answered, the log's
+  line). (lspgold.py's new fixtures `unread_job`, `killed_job`, with a small `LiveServer`.)
+
+Stored by key (79 keys: the two sessions' respec keys and the 10 above; 26 stored, 8 stale keys
+removed), 8cd948ad. Every rename session and probe record else is unchanged.
+
+### 132.5 Checks
+
+- `bootstrap/build.sh`: the fixed point holds at both targets (IR_b == IR_c: x86_64-linux
+  84,373,195 bytes, klausscpu-linux 84,373,904, as int14's: klk/main.kl reaches none of RN's
+  files). build/klc and build/klc-tools are b3's byte for byte.
+- `klc lint -D warnings klk/main.kl klk/tools.kl`: silent. `klc fmt --check klk/*.kl
+  tests/lsp/rngraph/*.kl`: clean.
+- `klc test`: klk/main.kl 22 passed, klk/tools.kl 34 passed (+1, `rename_reads_the_module_graph`).
+- lspgold, all families `--twice` after the update (132.4): **5,603 jobs, 0 differ**, 0 stale, 0
+  unstable, 0 harness failures. lspnocache (`--nocache`): 1,123 jobs, 0 differ.
+- props (`sh6.py sessions`, then `sh6.py props --klc build/klc --every 1`; work/props.log):
+  **21,494 jobs, 0 differ**, 0 harness failures; the renames among them: existing kept 290,
+  refused 947, longer kept 806, refused 431, module existing kept 4, refused 15, module longer
+  kept 15, refused 4, module same kept 15, refused 4 (the module renames are the ones whose
+  programs RN's graph chooses).
+- The R0 bench: unchanged (132.3).
+- The full gates were not run (stopped before them, as asked).
+
+### 132.6 Left open
+
+- A rename still analyses each program that loads the module twice (the scan, then with the
+  edits): 16.7 s for check's items. The verification could reuse the scan's front end, or check
+  only the edited files' functions.
+- The server's kept analyses (other open programs') aren't reused by a rename (each would need a
+  copy, 132.2).
+- Only a rename is cancelled by stopping the worker; a long request of another kind (a references
+  search is 0.1 s today) would need the same.
+- A kill from outside in a notification or a publish's writing is still counted as a death, as
+  before (rare: nothing long runs there).
+
+### 132.7 Review fix-ups (2026-12-22)
+
+The RN review (~/.cache/kl-rn-review/review.md: no blocker, no major; minors m1–m3, nits n1–n5,
+older gaps p1–p3), after main fc9aa819 (P6, P9b) was merged in (`rename_p9b.py`: 0 changes,
+`--check` clean; one conflict, the plan's sections, kept in number order).
+
+**m1, kills from outside between messages were never counted.** Chosen: both remedies. Kills from
+outside (`sig > 0`) have their own window, `OUTSIDE_LIMIT` = 30 in 60 s (super.kl), which ends the
+server with "klc lsp: its worker was killed from outside more than 30 times in a minute, the last by
+signal N (...)"; and at the third in 60 s the client is told once (`window/showMessage`, a warning:
+"klc lsp's worker was killed 3 times in a minute, the last by signal 9 (out of memory, or by another
+process): klc lsp starts it again each time, and stops after more than 30 in a minute"). Why both:
+the limit alone is either tight (a person's few kills, or the OOM killer's, would end an editor's
+server, which RN set out to stop) or loose (a killer slower than it loops for ever, as the review
+found); the message alone never ends a fast loop. 30 a minute leaves the absorbed kills absorbed for
+every case a person makes, and a fast killer (the review's `kill-fast`: 1001 kills in 28.7 s before)
+ends at its 31st kill; a slow one is told to the user, once a session. An outside kill in a restore
+with no analysis under way (the replay, or before the restore's batch) is absorbed too, as one
+between messages (it counted as a hard death before, so the review's `kill-fast` sometimes ended at
+HARD_LIMIT instead, by timing).
+
+**m2, the cancel races.**
+- (a) The kill landing late. `cancel_running` now reads the control lines that have arrived (a
+  0-timeout poll of fd 3) and finds the rename still running before it kills (`cancelled_rename`):
+  a worker whose rename's `S` is in has finished it and isn't stopped. The kill can still land
+  after the worker writes the answer, `S` and the next `M` in the moment between, so `recover`
+  never counts such a death: in a request, as before (given again: "gone on to another request");
+  in a notification, given again as it was, its `tries` unchanged (not the C1 path); in a publish,
+  absorbed.
+- (b) `cancel_running` disarms the watchdog, as `watch` does.
+- Placed deterministically by a fault spec of the supervisor's own, `cancel-late` (lsp_log.kl
+  `super_fault`; the worker's `Faults` skips it): a pending cancel of the batch's last rename kills
+  the worker even after it has gone on. Records below. Without the notification fix the `late
+  notification` record loses p.kl's edit (showMessage "lost an edit", the later rename refused): checked
+  with a build that left the fix out. (b) has no record: the window (the budget running out between the
+  cancel's kill and the pipes' EOF) can't be placed without a hook in `poll`.
+
+**m3, the record gaps.** New stress records (lspgold `cancel_job`, m.kl and its program p.kl in the
+job's directory; each record also lists the faults that fired):
+- `rename cancelled in analysis`: a didChange of p.kl and the rename of `m.f` in one batch, held in
+  the analysis the rename makes of p.kl (`hang:3`), then the cancel: -32800, then an outline, a
+  hover and a second rename of m.kl and p.kl's last diagnostics, the same as with no cancel (its new
+  text's, the second rename editing both files).
+- `rename cancelled late notification` (`cancel-late,hang:textDocument/didChange:1,
+  notify:textDocument/didChange:2`): the rename answered, the kill landing in the didChange, whose
+  next delivery dies too: given a third time, not lost.
+- `rename cancelled late request` (`cancel-late,hang:3`, the kill in the analysis a hover after a
+  didChange makes): the worker had gone on to another request: the hover given again and answered.
+  (A hang in the hover itself would come again: a request given again is counted once.)
+- `unread answers` now also records `worker blocked in its write 1`: the worker's thread seen in
+  `pipe_write` (/proc wchan, waited for up to 120 s) before the supervisor's peak is read; a
+  supervisor that read without bound would never block it.
+- `worker killed fast` (m1): each new worker killed as it starts, nothing open: 31 kills, the end's
+  line, one showMessage.
+
+**p1, a module that is itself a program.** `rename_in` skipped the scan for a program's own item.
+Now it scans when another file uses the program's file as a module (`used_elsewhere`: the directory's
+files and the open documents that mention the stem as a word, parsed alone for a `use` or `part` of
+it that resolves to the file). The cheap test keeps a program's own renames as they were where
+nothing uses it (klk's main.kl and tools.kl: measured below).
+
+**p2, a syntax error that swallows `use n`.** The candidates and the refusal key on `names_reaching`:
+the module's stem and each module that loads it by the graph (not a part, not a program): a file
+that doesn't parse and names one of them is refused, "p.kl mentions `n` (a module that uses m.kl)
+and has a syntax error, so klc can't tell whether it uses m.kl: fix it first" (K0's words when it is
+the module's own name). In a part (`part of NAME;`) only the module's own name counts, as in K0: a part
+can't `use` a module (the corpus differential found the wider test refusing renames in
+tests/fail/parts_errors, where the broken part b.kl names `m`, whose listing names notpart.kl).
+
+**p3, a part its owner doesn't list, given as the program.** The cause was not the refusal's: the
+loader keeps the owner's text in its place when it doesn't list the part (modules.kl `owner_of`),
+and `file_path` took that file for the module before it (module 0, the given file), so m.kl's edits
+were laid on q.kl's text ("the edits don't fit the files"). `file_path` now takes a file for a
+module's own only when the loader's path for it is the module's. With that the rename works: it edits
+m.kl and q_x.kl (from m.kl or from q_x.kl), and q_x.kl's own items rename too, verified as every
+rename is; the loader's error stays q_x.kl's diagnostic. (A refusal would have been the alternative;
+the rename the analysis supports is the one klc can check, as for any file with errors that parses.)
+
+Tests: tests/lsp/rnfix (used/, broken/, unlisted/), the session rename_review_fixups.log (sessions
+and live records), and `test fn rename_review_fixups_graph` (klk/tools.kl: 35 tests).
+
+**Nits.** n1 `stopped_in`'s doc line back on it; n2 "while waiting for a batch"; n3
+`lsp_server.killed_why`: "(out of memory, or by another process)" for SIGKILL alone, "(by another
+process)" for SIGHUP, SIGINT, SIGTERM (the `worker killed request` record, SIGTERM, changes so);
+n4 `lsp_log.die(ctl)`, each caller passing its checked fd (`Server.ctl`, `PROBES.ctl`); n5 a
+`$/cancelRequest`'s id read once, as it is framed (`Msg.cancels`).
+
+**Records** (`lspgold.py`, all families, against the stored records: 11 differ, each explained and
+stored by key; the --against K0 diffs read):
+- new: sessions and live `rename_review_fixups.log`; stress `worker killed fast`, `rename cancelled
+  in analysis`, `late notification`, `late request`;
+- `stress unread answers` (+ `worker blocked in its write 1`), `stress worker killed request` (n3:
+  SIGTERM's text "(by another process)"), `stress worker killed idle` (m1: the showMessage at the
+  third kill);
+- multidoc `corpus tests/fail/modules_root_only/main.kl modules-first` and `corpus
+  tests/fail/parts_main_in_part/main.kl modules-first`: p1. worker.kl (`fn main` in a module) and
+  m.kl (whose part has `fn main`) are programs to the document's analysis, so K0 renamed `work` and
+  `f` in them alone, losing main.kl's use; K edits main.kl too.
+
+**The review's rename harnesses** (K0 = c228472c's build, K this step's; under the lock):
+- klk (`klk_rdiff.py`, the review's 10 renames and two of a program's own items, main.kl `is_tool`
+  and tools.kl `same_version`, the p1 path): all 12 identical. K0 / K seconds: import_at 31.7 / 12.9
+  and with tools.kl 31.5 / 9.9, mod_at 39.6 / 12.6 and 39.3 / 9.9, file_stem 65.8 / 16.0 and 64.6 /
+  16.1, lossy 57.1 / 16.3, types `mk` 127.1 / 16.3, import_at from a use 32.7 / 13.0, `Ck.mk` (413
+  edits) 83.7 / 16.4; is_tool 7.1 / 6.3, same_version 10.7 / 9.7 (the p1 test costs nothing
+  measurable where no file uses the program).
+- The corpus differential (`rdiff.py`): the module and part directories (23, the review's subset):
+  1,254 renames, 1,233 identical; 20 refused by both in other words (parts_errors, the §132.4 case,
+  as in the review); 1 where K edits more (parts_main_in_part, p1 as above). A sample of 17 other
+  directories (tests/debug/modules, tests/fail/modules_private, modules_clash, generics_private,
+  traits_unseen, tests/klctest/modules, tests/lint/unused_import_shared, tests/lsp, rngraph,
+  methods, closures, tests/run/gtraits_modules, option_modules, traits_names, viewadapters_modules,
+  closures_modules, tests/hw): 1,236 renames, 0 differ. **No lost edit**: K's edits hold K0's in
+  every rename where both edit.
+
+**Checks** (TMPDIR ~/.cache/kl-lspRN-tmp/tmp; heavy runs under the corpus lock):
+- `bootstrap/build.sh` at 88b785d3: the fixed point holds at both targets (IR_b == IR_c: x86_64-linux
+  84,304,809 bytes, klausscpu-linux 84,305,518; P6's smaller IR, klk/main.kl reaching none of these
+  files).
+- `klc lint -D warnings klk/main.kl klk/tools.kl`: silent; `klc fmt --check` of klk/*.kl and the new
+  fixtures (but broken/p.kl, broken on purpose): clean.
+- `klc test`: klk/main.kl 22 passed, klk/tools.kl 35 passed (+1, `rename_review_fixups_graph`).
+- lspgold, all families `--twice` after storing the 11 records above by key: **5,609 jobs, 0
+  differ**, 0 stale, 0 unstable, 0 harness failures. lspnocache: 1,129 jobs, 0 differ.
+- props (`sh6.py sessions`, `sh6.py props --every 1`): **21,504 jobs, 0 differ**, 0 harness failures.
+- The full gates were not run (stopped before them, as asked).
+
+Left open (beside 132.6): m2 (b), the watchdog's disarming, has no record (see above); a kill that
+lands late in a publish's writing is absorbed by reading the code, with no record (no fault holds the
+worker in a publish's writing).
+
 
 ## 133. P9b: the deferred renames (2026-12-22)
 

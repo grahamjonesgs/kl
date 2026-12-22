@@ -1,0 +1,6 @@
+//! A program that loads `m` through `n` only.
+use n;
+
+fn main() {
+    print(n.g(), "\n");
+}

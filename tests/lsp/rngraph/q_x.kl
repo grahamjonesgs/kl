@@ -1,0 +1,6 @@
+//! The part of `q` that uses `m` (its module's `use`).
+part of q;
+
+pub fn k() -> i64 {
+    m.f() + 3
+}

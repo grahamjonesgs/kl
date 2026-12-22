@@ -38,6 +38,9 @@
 //!    when the checker would run: not for a poisoned, lost or timed-out document's failed
 //!    analysis), or as the Nth METHOD request or notification starts (counted as `request:` and
 //!    `notify:` count). The supervisor's watchdog (`KLK_LSP_WATCHDOG`) stops it.
+//!  - `cancel-late` (the RN review's m2, SELF_HOSTING_PLAN §132.7; the supervisor's own, read by
+//!    `super_fault`): a `$/cancelRequest` of the batch's last rename stops the worker even after
+//!    it has finished the rename and gone on, as a cancel's kill that lands late would.
 //!  - Probes: `probe:N`, klc's hidden fault in its Nth probe (an analysis a request makes that
 //!    isn't a document's, `lsp_base.probe_analysis`), kills the worker there (alone: the probe is
 //!    the failed analysis, as klc's is). Under the supervisor each probe is told on fd 3 (`Q N`,
@@ -385,7 +388,7 @@ pub fn probe_start() -> bool {
     if !failed && hit {
         report(format("KLK_LSP_FAULT: probe ", PROBES.count)[..]);
         if PROBES.ctl >= 0 {
-            die();
+            die(PROBES.ctl);
         }
         failed = true;
     }
@@ -669,6 +672,26 @@ impl Faults {
     }
 }
 
+/// The RN review's m2: does `KLK_LSP_FAULT` hold the supervisor's own spec `name` (`cancel-late`:
+/// a pending `$/cancelRequest` of the batch's last rename stops the worker even after it has gone
+/// on from the rename, placing the kill that lands late for the tests; super.kl
+/// `cancelled_rename`)? (The worker's `Faults` skips such a spec.)
+pub fn super_fault(name: str) -> bool {
+    let Some(spec) = os.getenv("KLK_LSP_FAULT") else { return false };
+    var i = 0;
+    while i <= spec.len {
+        var j = i;
+        while j < spec.len && spec[j] != ',' {
+            j += 1;
+        }
+        if spec[i..j] == name {
+            return true;
+        }
+        i = j + 1;
+    }
+    false
+}
+
 /// A fault's report on stderr, as Rust's panic hook writes klc's (`thread '...' panicked at
 /// ...:` and the message: the harnesses compare them as `<panic>`).
 pub fn report(msg: str) {
@@ -685,8 +708,14 @@ pub fn hang() -> ! {
     }
 }
 
-/// The worker dies at once, as a crash would end it (SIGKILL: nothing more is written).
-pub fn die() -> ! {
+/// The worker dies at once, as a crash would end it (SIGKILL: nothing more is written to the
+/// client). RN: it says `Z` on the supervisor's control pipe `ctl` first (the caller's checked
+/// one: `Server.ctl`, or `PROBES.ctl`; the RN review's n4), so that the supervisor knows the death
+/// for a fault's (a crash's), not a kill from outside (super.kl).
+pub fn die(ctl: i64) -> ! {
+    if ctl >= 0 {
+        let _ = child.write_all(ctl, "Z\n");
+    }
     let _ = unsafe { kill(getpid(), 9) };
     os.exit(137)
 }
