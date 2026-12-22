@@ -20043,8 +20043,9 @@ the logs, the bench JSON, the lspgold raw outputs and their classification).
   `pub`) to its end, the name as `selectionRange`. A module's own prefix is gone from its outline's
   names. The document's own places come first in lists of places.
 - **Parity** (K against K0, 139,237 requests in the corpus, 13,964 in klk's own): every class
-  falls under decisions 9, 9 (b), 9 (c), or decision 7 (123.3). No crash, no hang, no answer
-  about the program's file moved.
+  falls under decisions 9, 9 (b), 9 (c), or decision 7 (123.3), but six completions in clean
+  programs that offered the program's private traits' methods (the review's M1, fixed in 123.8).
+  No crash, no hang, no answer about the program's file moved.
 - **Speed**: the first request about a module no longer costs an analysis (check.kl 1.87 s to
   0.02 s; lsp_server.kl 2.67 s to 0.01 s); every later request costs what K0's does (R4a's
   prototype added 13 to 33 ms). five-editor-check 2.02 U to 1.02 U, five-burst-vscode 2.77 U to
@@ -20109,14 +20110,15 @@ in the program's file order.
 - lspgold.py: `--raw-out FILE` (with `--against`, every changed record's K0 and K lines, for a
   classifier); `same_change` accepts a *part* of an accepted base change (a fault can keep a
   changed answer from being made; each substituted answer as the base's); a respecced session's
-  records that the base change doesn't explain are judged by `--allow` and by kind, not failed
-  outright; sh6.py OWN_RECORDS (below) honoured in both families.
+  records that the base change doesn't explain were judged by `--allow` and by kind, not failed
+  outright (replaced by 123.8's `--moved` list, the review's m2); sh6.py OWN_RECORDS (below) honoured in both families.
 - r4b_classify.py (new): r4a_parity's classes for lspgold's raw output, by record and family, plus
   `notify` (a notification differs) and `lines` (the record's other lines); `--key-list`.
 - sh6.py: props' rename property also renames from the program's first used module (`module ...`
   counts), so a module rename's own recheck is exercised (123.4); RENAME_IR_KNOWN gains two
-  read-back cases; the `crash` fixture's module q.kl has no error of its own until its edit (else
-  CRASHMOD's death point is never reached: the program answers q.kl now); OWN_RECORDS.
+  read-back cases (by document since 123.8); the `crash` fixture's module q.kl has no error of its
+  own until its edit (else CRASHMOD's death point is never reached: the program answers q.kl now;
+  the death is publish's, 123.8); OWN_RECORDS.
 - bench.py: r4a-main's docstring (no switch).
 
 ### 123.3 Parity (r4a_parity.py against K0)
@@ -20154,13 +20156,16 @@ Each class, read (results.json has both answers of every differing request):
   in the program's file added).
 - **order** (4 corpus, 134 and 237 klk): the document's places come first now (R4a's 57 + 17 in
   the corpus); what remains is the order of the other files' places, the program's file order
-  rather than the module's own analysis's (dyn_modules rect.kl and square.kl `grow`; klk: json.kl
-  against lsp.kl and klfmt.kl, diag.kl against textfmt.kl, ...).
+  rather than the module's own analysis's. The corpus's 4 are `references` (dyn_modules rect.kl and
+  square.kl `grow`; R4a's 17 `implementation` rows are all `same` now); klk's: json.kl against
+  lsp.kl and klfmt.kl, diag.kl against textfmt.kl, ...
 - **poorer** (47), **location** (3), **other** (14): R4a's P1 (parts_errors, parts_lexed_once: a
   part file `use`d as a module), P2 (generics_private, traits_private, sh2c2b_pip: a privacy or
   ownership error only the program sees, hover's notes gone), P3 (modules_cycle),
-  modules_unknown_types' `Rect` (the program's resolution), and the six completions whose detail
-  names the program's trait (traits_names, gtraits_iter_symbols_own): decision 9 (c) and 9 (a).
+  modules_unknown_types' `Rect` (the program's resolution): decision 9 (c) and 9 (a). **Not** the
+  six completions whose detail names the program's trait (traits_names, gtraits_iter_symbols_own):
+  filed here under 9 at first, they are clean programs' wrong answers (the module was offered the
+  methods of main.kl's private traits), the review's M1, fixed in 123.8.
 - **error** (5): ffi_builtin_in_module (2 prepareRename, 1 rename: the program refuses an
   `extern fn`'s rename with its reason, as R4a), parts_errors a.kl (P1: "there is no name here",
   where K0 refused for b.kl's syntax error), and **gtraits_modules geo.kl `k`: K0 refused**
@@ -20202,7 +20207,9 @@ The design's procedure (1.4), with K0 the base build:
    - `crash:CRASHMOD` never fired: q.kl (the crash fixture's module) had an error of its own, so
      the program answers it and its own analysis, the one the mark kills, is never made. q.kl's
      text is now `3 + 10000` until its edit to `worse`: the program's error in its own file makes
-     q.kl fall back to its own analysis (9 (b)), where the death point is reached again.
+     q.kl fall back to its own analysis (9 (b)), where the death point is reached again. (That
+     fallback is made by publish, as q.kl is opened, not by a request about q.kl; a request that is
+     the first to make a module's own analysis, and dies in it, is the new `crash_req`'s, 123.8.)
    - `--accept-base` needed every fault record to show the whole base change; a death that keeps
      one changed outline from being made shows a part of it. `same_change` accepts a part (each
      substituted answer as the base's), and a respecced session's unexplained records go to
@@ -20210,6 +20217,8 @@ The design's procedure (1.4), with K0 the base build:
 3. `--explain --against K0 --only fault,batch --respec` (the eight) `--accept-base` (the 37
    sessions, "the outline's full range (decision 7) and a module's answers from its program
    (decision 9)") `--allow fault:analysis,...,batch:restore` (work/fb-explain3.log): **PASS**.
+   (That `--allow` named every fault and batch kind and `fault:-`, so the respecced sessions'
+   unexplained records passed on reading alone; 123.8 lists them.)
    The death points by kind with K0 and with K: every kind kept; `lazy`'s analysis specs 9 to 7
    and request 16 to 15 (two fewer analyses), `lost_r3`'s batch 9 to 8.
 4. `--respec` of the eight (work/respec.log; lsp-specs.txt): renumbered specs, the same
