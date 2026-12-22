@@ -21270,3 +21270,112 @@ not name the step).
 
 The stage-2 peaks are 1.1 MB under int12's (113,148 / 114,252 KiB) at x86_64 and 0.1 MB over at
 klausscpu-linux; the larger is 9,540 KiB under the ceiling.
+
+## 127. int14: merging lspR4b (2026-12-22)
+
+Branch `int14` from main (0ecd56d2, §126's int13), in ~/Documents/src/kl-int14: R4b, module
+answers from the program's analysis (§123, with its review fix-ups, §123.8), and with it R4a's
+parity report (§120). R4b was built from d0869336 (R4a merged with R7 on bcd614f3), before seed 2
+(§117), P8c (§121), int12, L8 (§122), P9 (§125) and int13. Scratch and logs: ~/.cache/kl-int14-tmp.
+
+### 127.1 The merge
+
+| step | commit | conflicts and how they were resolved |
+|---|---|---|
+| merge `lspR4b` (0cc0a4dd, from d0869336) | 17619dd6 | SELF_HOSTING_PLAN.md: §117 kept, §120 and §123 among §121-§126 (both kept, sections in numeric order); OPEN_ITEMS.md: P9's entry and R4b's both kept; lsp-gen, lsp-live, lsp-columns, lsp-compl: composed by key (127.2) |
+| the 47 records both changed | 7b2303e4 | stored by key with int14's build (127.2) |
+| sh6-sites.txt | | unchanged (below) |
+
+No klk source conflicted: R4b changes klk/lsp*.kl and the tools (lspgold.py, sh6.py, the r4a/r4b
+tools), none of which the other branches touched but P9's sh6.py lines and L8's lsp records; the
+other klk files in the two diffs are L6's and R7's, already on both sides. Each branch's plan
+section is byte for byte the branch's (§120, §123; §117, §121, §122, §124 to §126 main's); one
+doubled blank line before §126 became one.
+
+**The interactions looked for.**
+- *L8's 47 lspgold records against R4b's.* Every key L8 changed (gen 40, live 5, columns 1, compl
+  1: the library copies' directory, a digest of lib's text, and lib text in answers) R4b changed
+  too (outline ranges, M1's completions). Composed, regenerated and read (127.2).
+- *P9's pipeline.kl (`Done.func`, `trust_gone`, `KLK_USAGE`) and R4b's lsp changes.* R4b doesn't
+  touch pipeline.kl (its lsp_server.kl `viewed` and lsp_base.kl `View` call the analysis as R7 left
+  it); merged without conflict, and the build and the gates are the check.
+- *P8c's check_*.kl parts.* R4b's tools name no check.kl line: r4a-sites.txt lists lsp*.kl places
+  only (bcd614f3's lines, as its header says), r4a_parity.py and r4b_classify.py read none, and
+  R4b changed no check.kl file. Nothing to refresh.
+- *P9's removed `klk`-to-`klc` reading.* That reading was expect.py's and unitgold.py's; lspgold
+  never had one, and R4b's code adds no "klk" to what the server writes (lsp_log.kl's imitation
+  of a Rust panic, which names a file, is P9's kept exception). lspgold's full run (127.3) is the
+  check: no record differs.
+- *R4b's `--moved` list.* Judged again on the merged tree as R4b's review did (w2/heavy9.sh):
+  moved.sh, a copy of int14 whose lsp records are d0869336's, K = int14's build/klc, K0 =
+  d0869336's klc through a wrapper giving it its own library (`KLK_LIB` at lspR4b's lib/: K0
+  embeds its library and refuses L8's), the eight respecced sessions, the 37 accepted bases,
+  `--moved klk/tools/r4b-moved.txt`, no `--allow`: **PASS** (fb-explain.log; 1,177 jobs, 1,121
+  differ, rc 2 for the same 10 HARNESS lines as R4b's run: K0's renumbered `analysis:N` specs that
+  no longer fire).
+
+**sh6-sites.txt.** `sh6.py sites` on the merged tree (with int14's build): exit 0, 308 sites
+(did_you_mean 37, fix 92, ide 169, lspfix 10), the same keys, no place moved: main's file,
+unchanged, so nothing was committed (R4b's lsp edits hold no site).
+
+### 127.2 The records
+
+Per record (~/.cache/kl-int14-tmp/compose.py: main, plus lspR4b's changes since d0869336, each
+tests/expect file and ir.sums by key). R4b changes 4,574 lspgold records (4,418 changed, 99 new,
+57 gone: R4b's, M1's 3,501 and the fix-ups' fixtures); main since d0869336 changes 842 (L8 821,
+P9 10, int12 11). **47 keys changed on both sides**, all L8's lspgold records (gen 40, live 5,
+columns 1, compl 1); no other key, no duplicate, and every other record is the side's that
+changed it (0 unexpected).
+
+**The 47, read.** Each build's full outputs (`--against` itself, `--raw-out`), each in a copy of
+the tree with the library it embeds (rawruns.sh: K0 d0869336 and lspR4b's b2 with lspR4b's lib/,
+main's int13 build and int14's with L8's), after each reproduced its own stored records (0 differ
+of 47 each). Then:
+- **45 compose line by line** (compose4.py): every line of int14's output is main's where only
+  L8 changed it, R4b's where only R4b did, the base's where neither did; no line changed on both
+  sides. (Four records' digest blocks are changed on both sides, by different messages of one
+  8-message block.)
+- **gen lib/os.kl and gen lib/child.kl** are sessions over library files whose text L8 changed
+  (139 messages before, 130 after): composed as main's session with R4b's changes.
+- main's output to int14's, every changed message, all 47: **46 outlines differing in their
+  ranges alone** (decision 7) and **45 completions that lose items only, `ops.Not` 45 and
+  `ops.Neg` 44** (M1: no `use ops;`); nothing added or reordered. r4b_classify.py gives each key
+  the same class as d0869336 to lspR4b (gen 36 poorer+range, 4 range; live 5 poorer+range;
+  columns range; compl poorer).
+
+Stored with `--update` of the 47 keys (7b2303e4). **No other record was stored, and none with
+`--update-all`.** lspgold over all families `--twice` after it (lspgold-twice.log): 5,596 jobs,
+0 differ, 0 stale, 0 unstable.
+
+### 127.3 Gates
+
+`bootstrap/build.sh` at 17619dd6: the fixed point holds (IR_b == IR_c: x86_64-linux 84,373,195
+bytes, klausscpu-linux 84,373,904, identical, as int13: klk/main.kl reaches none of R4b's files);
+klc-tools built.
+
+Full `klk/tools/gates.sh` at 7b2303e4 (a clean tree), under the corpus lock, kl-heavy.sh and the
+cargo slot (logs ~/.cache/kl-int14-tmp/gates): **PASS**, all 16 gates; `refactor_check.py --base
+main --from-log` accepts it (every stored-answer gate classified clean). Neither known flake
+(lspgold's `stress close after 67108864 bytes`, lspnocache's `fault watchdog sigstop`) differed.
+
+| gate | result |
+|---|---|
+| build-info, corpus | current, the stored corpus |
+| expect | 25,954 jobs, 0 differ, 0 stale |
+| lint (lint, lintfix) | 1,673 jobs, 0 differ |
+| lintrepo | clean: klk, the library at both targets (`--lib`), 298 programs |
+| lintrun | 1,412 jobs, 0 differ |
+| unitgold | 777 programs (453 clean, 324 refused), 0 differ |
+| unittests | 33 passed |
+| lspgold | 5,596 jobs (+40: R4b's new fixtures and respecced sessions), 0 differ, 0 stale, 0 unstable |
+| lspnocache | 1,116 jobs (sampled), 0 differ |
+| frozen | 52,642 jobs, 0 differ, 0 property failures |
+| selfcheck | 10,184 jobs, 10,164 clean, 20 skipped |
+| props | 21,483 jobs (+61, with R4b's renames from a module), 0 differ |
+| applyfix | 3,774 jobs, 513 fixes, 0 differ |
+| fixedpoint (`--dumps`) | holds; peaks 112,236 / 114,696 KiB (x86_64 / klausscpu-linux; ceiling 123,904) |
+| suite | 16,645 passed, 0 failed; 0 categories skipped |
+
+The stage-2 peaks are 0.1 / 0.3 MB over int13's (112,088 / 114,364 KiB), noise: klk/main.kl
+reaches none of R4b's files and the self-compile's IR is int13's byte for byte; the larger is
+9,208 KiB under the ceiling.
