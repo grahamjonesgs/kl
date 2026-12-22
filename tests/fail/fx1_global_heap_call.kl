@@ -26,3 +26,6 @@ fn main() {
     print(slice_arg(), "\n");
     element_receiver();
 }
+
+// error: fx1_global_heap_call.kl:17:19: error: a view of `GG`, a top-level variable that owns memory, is in use across this call to `pure`
+// error: fx1_global_heap_call.kl:21:16: error: a view of `G2`, a top-level variable that owns memory, is in use across this call to `pure`

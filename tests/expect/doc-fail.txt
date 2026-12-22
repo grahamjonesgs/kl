@@ -915,7 +915,7 @@ tree| prog/function_errors.kl file 644 n1 5a817d75b6847806
 status 0
 tree| frag.html file 644 n1 137f7dfb9dfdaf7b
 tree| prog dir 755
-tree| prog/fx1_bom_column.kl file 644 n1 5e081bb4c1a99b32
+tree| prog/fx1_bom_column.kl file 644 n1 c12149a496bde5a1
 
 == doc tests/fail/fx1_control_echo.kl --fragment
 status 1
@@ -924,13 +924,13 @@ err| 5 |     let s = "\x1b[31m\x07"; let t = 1; \x00 print(s, t);
 err|   |                                        ^^^^
 err| 1 error found
 tree| prog dir 755
-tree| prog/fx1_control_echo.kl file 644 n1 33cc2ffe26152b0e
+tree| prog/fx1_control_echo.kl file 644 n1 d6a9d0fc0c47f3bf
 
 == doc tests/fail/fx1_global_heap_call.kl --fragment
 status 0
 tree| frag.html file 644 n1 8246dc3f55b4dc21
 tree| prog dir 755
-tree| prog/fx1_global_heap_call.kl file 644 n1 b33ee4863e671a44
+tree| prog/fx1_global_heap_call.kl file 644 n1 03b954fc3a821df3
 
 == doc tests/fail/fx1_lone_cr.kl --fragment
 status 1
@@ -939,13 +939,13 @@ err| 6 |     // a comment\x0d    print("not in the comment\n");
 err|   |                 ^^^^
 err| 1 error found
 tree| prog dir 755
-tree| prog/fx1_lone_cr.kl file 644 n1 b2cf46bf977d2097
+tree| prog/fx1_lone_cr.kl file 644 n1 791d63c9962ff11d
 
 == doc tests/fail/fx1_long_line.kl --fragment
 status 0
 tree| frag.html file 644 n1 2036954aa572d12e
 tree| prog dir 755
-tree| prog/fx1_long_line.kl file 644 n1 67ec18615c52b71f
+tree| prog/fx1_long_line.kl file 644 n1 2a9f4937119f3706
 
 == doc tests/fail/generics_bounds.kl --fragment
 status 0
