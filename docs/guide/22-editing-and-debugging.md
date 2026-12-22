@@ -499,10 +499,10 @@ directories, cache directories (Cargo's `target/`) and symbolic links are
 skipped. A file is rewritten through a new file renamed over it, so an
 interrupted run never leaves half a file; through a symbolic link named
 on the command line, the file it points to is rewritten and the link
-stays. A file with other hard links is rewritten in place instead, so
-every link sees the result (that isn't atomic). A read-only file isn't
-written: klc fmt says so and exits with 1, as it does for a missing path
-or a directory it can't read, after doing the rest.
+stays. A file with other hard links (a new file would part them; give it
+one name, or use `--stdin`), a read-only file and one you can't write are
+not written: klc fmt says so and exits with 1, as it does for a missing
+path or a directory it can't read, after doing the rest.
 
 ## Building and running
 
@@ -918,10 +918,15 @@ guide's programs).
 output and the order of its drops included: `--fix` keeps the fixes with
 which the program still compiles and the fixed warnings are gone, until
 nothing more changes (at most four rounds: `while true` made `loop` can
-make code after it unreachable), then writes each changed file once, whole;
-one changed meanwhile, or that can't be written, is left as it is (exit 1).
-It prints `klc lint: FILE: fixed N (NAME K, ...)` for each file it changed,
-then what is left. It never fixes a lint at `allow`, nor a skipped file.
+make code after it unreachable), then writes each changed file once, whole,
+as `klc fmt` does (above). A program's fixes are judged together, so they
+are written together: if one of its files changed meanwhile, or one to fix
+can't be written (read-only, or with other hard links), none is, and each
+is left as it is (exit 1). The check is made just before writing: an edit
+saved in the last moment, between that check and the rename, can still be
+lost, so don't edit the files while it runs. It prints `klc lint: FILE:
+fixed N (NAME K, ...)` for each file it changed, then what is left. It
+never fixes a lint at `allow`, nor a skipped file.
 
 **`_name`.** A binding that is never read but must live, a guard whose
 `Drop` does its work at the end of the block, is named with a leading `_`

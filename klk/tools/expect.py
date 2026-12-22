@@ -1131,7 +1131,43 @@ def fmt_jobs(ctx):
                 def fn(ctx, jd, build=build, args=args, inp=inp, merged=merged):
                     return scenario(ctx, jd, build, ['fmt'] + args, inp, merged=merged)
                 jobs.append(Job('fmt', 'fmt-cli', f'fmt {name} {i:02} {" ".join(args)}' + (' (merged)' if merged else ''), fn))
+    jobs.append(Job('fmt', 'fmt-cli', 'fmt safety hardlink', fmt_safety_hardlink))
     return jobs
+
+
+def fmt_safety_hardlink(ctx, jd):
+    """`klc fmt` on a file with a second name (the KF21 review's M1): under a 16 KB file-size
+    limit (SIGXFSZ ignored: a full disk's failed write as EFBIG) the in-place rewrite cut both
+    names short and said nothing; now the file is refused, both names as they were."""
+    d = os.path.join(jd, 'src')
+    os.makedirs(d)
+    orig = (MESSY + ''.join(f'// {i:03}: a line of a comment that makes the file larger than the limit\n' for i in range(300))).encode()
+    f = os.path.join(d, 'p.kl')
+    with open(f, 'wb') as o:
+        o.write(orig)
+    os.link(f, os.path.join(d, 'h.kl'))
+
+    def pre():
+        limits()
+        resource.setrlimit(resource.RLIMIT_FSIZE, (LINT_SAFETY_LIMIT, LINT_SAFETY_LIMIT))
+        signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
+    p = subprocess.run([ctx.compiler, 'fmt', 'p.kl'], cwd=d, env=ctx.env, stdin=subprocess.DEVNULL,
+                       capture_output=True, preexec_fn=pre, timeout=COMPILE_TIMEOUT)
+    res = Result([status(p.returncode)] + text('out', subs_of(ctx, p.stdout, [(d, '{src}')])) + text('err', subs_of(ctx, p.stderr, [(d, '{src}')])))
+    after = open(f, 'rb').read()
+    res.lines.append('after: the file ' + ('as it was' if after == orig else 'CHANGED'))
+    if after != orig:
+        res.problems.append('a file with other hard links was changed')
+    h = os.path.join(d, 'h.kl')
+    same = os.path.exists(h) and os.path.samefile(f, h)
+    res.lines.append('h.kl: ' + ('the same file' if same else 'NOT the same file') + f', {os.stat(f).st_nlink} names')
+    if not same:
+        res.problems.append('h.kl is no longer a name of p.kl')
+    left = sorted(x for x in os.listdir(d) if x not in ('p.kl', 'h.kl'))
+    res.lines.append('beside it: ' + (', '.join(left) if left else 'nothing'))
+    if left:
+        res.problems.append('klc fmt left files beside it: ' + ', '.join(left))
+    return res
 
 
 def scenario(ctx, jd, build, args, inp, env=None, merged=False, timeout=COMPILE_TIMEOUT, cli=False):
@@ -1720,9 +1756,12 @@ def lint_jobs(ctx):
 # SIGINT to the command there; `changed` saves a line to the file meanwhile; `rodir` makes the
 # directory read-only, `readonly` the file; `full` runs with a 16 KB file-size limit (SIGXFSZ
 # ignored: a full disk's ENOSPC as EFBIG); `link` fixes p.kl, a symbolic link to real/q.kl; `ok`
-# lets it write. The record: the status, stderr, the file's state and what else is left beside
-# it (a temporary file would be). The expected state is a problem when it isn't met.
-LINT_SAFETY = ['ok', 'interrupt', 'changed', 'rodir', 'readonly', 'full', 'link']
+# lets it write. The KF21 review's: `hardlink` gives p.kl a second name, h.kl, under `full`'s
+# limit (its M1: the in-place rewrite cut both names short; now refused, both as they were);
+# `module` has p.kl use m.kl, saved meanwhile (its m3: p.kl's fix was judged with m.kl's old text,
+# so p.kl isn't written either). The record: the status, stderr, the file's state and what else
+# is left beside it (a temporary file would be). The expected state is a problem when it isn't met.
+LINT_SAFETY = ['ok', 'interrupt', 'changed', 'rodir', 'readonly', 'full', 'link', 'hardlink', 'module']
 LINT_SAFETY_LIMIT = 16384
 LINT_SAFETY_TEXT = ('fn main() {\n    var n = 0;\n    while true {\n        n += 1;\n        if n == 3 {\n            break;\n'
                     '        }\n    }\n    print(n, "\\n");\n}\n'
@@ -1735,6 +1774,10 @@ def lint_safety(ctx, jd, case):
     d = os.path.join(jd, 'src')
     os.makedirs(d)
     orig = LINT_SAFETY_TEXT.encode()
+    if case == 'module':
+        orig = b'use m;\n' + orig.replace(b'print(n, "\\n");', b'print(n + m.g(), "\\n");', 1)
+        with open(os.path.join(d, 'm.kl'), 'wb') as o:
+            o.write(b'pub fn g() -> i64 {\n    7\n}\n')
     fixed = orig.replace(b'while true {', b'loop {', 1)
     saved = b'// saved while klc lint ran\n'
     f = os.path.join(d, 'p.kl')
@@ -1745,10 +1788,12 @@ def lint_safety(ctx, jd, case):
         os.symlink('real/q.kl', f)
     with open(real, 'wb') as o:
         o.write(orig)
+    if case == 'hardlink':
+        os.link(f, os.path.join(d, 'h.kl'))
 
     def pre():
         limits()
-        if case == 'full':
+        if case in ('full', 'hardlink'):
             resource.setrlimit(resource.RLIMIT_FSIZE, (LINT_SAFETY_LIMIT, LINT_SAFETY_LIMIT))
             signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
     env = dict(ctx.env or os.environ, KLK_LINT_PAUSE='1')
@@ -1775,6 +1820,9 @@ def lint_safety(ctx, jd, case):
             if case == 'changed':
                 with open(real, 'ab') as o:
                     o.write(saved)
+            elif case == 'module':
+                with open(os.path.join(d, 'm.kl'), 'ab') as o:
+                    o.write(saved)
             elif case == 'rodir':
                 os.chmod(d, 0o555)
             elif case == 'readonly':
@@ -1793,7 +1841,13 @@ def lint_safety(ctx, jd, case):
         res.problems.append(f'the file should be {"fixed" if want == fixed else "as it was"}, and it is {name}')
     if case == 'link' and not os.path.islink(f):
         res.problems.append('p.kl is no longer a symbolic link')
-    left = sorted(x for x in os.listdir(d) if x not in ('p.kl', 'real'))
+    if case == 'hardlink':
+        h = os.path.join(d, 'h.kl')
+        same = os.path.exists(h) and os.path.samefile(f, h)
+        res.lines.append('h.kl: ' + ('the same file' if same else 'NOT the same file') + f', {os.stat(f).st_nlink} names')
+        if not same:
+            res.problems.append('h.kl is no longer a name of p.kl')
+    left = sorted(x for x in os.listdir(d) if x not in ('p.kl', 'real', 'h.kl', 'm.kl'))
     left += sorted('real/' + x for x in (os.listdir(os.path.join(d, 'real')) if case == 'link' else []) if x != 'q.kl')
     res.lines.append('beside it: ' + (', '.join(left) if left else 'nothing'))
     if left:

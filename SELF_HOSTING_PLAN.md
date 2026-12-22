@@ -21606,11 +21606,13 @@ file cut at 20,480 bytes, and a line saved during the run was lost.
 - **Written once, whole.** `commit` writes each changed file with klfmt.kl `write_back` (now
   `pub`), `klc fmt`'s writer: a temporary file created exclusively beside it, given its mode (and
   owner, if allowed), synced and renamed over it; through a symbolic link, its target; a read-only
-  file refused. **Decision**: a file with other hard links is rewritten in place, as `fmt` does
+  file refused. ~~**Decision**: a file with other hard links is rewritten in place, as `fmt` does
   (a rename would cut the links); such a file is rare in a source tree, and one writer for both
-  commands keeps one rule.
+  commands keeps one rule.~~ Superseded by 131.6: the in-place rewrite could cut the file short
+  (the KF21 review's M1); a file with other hard links is now refused, by both commands.
 - **Refused if changed.** Before writing, `commit` reads the file again: if it isn't the text
-  read at first, nothing is written. A file that changed, or can't be written, gets one line
+  read at first, nothing is written (since 131.6: none of the root's files, and the check is made
+  again just before each rename; a save between that check and the rename is still lost). A file that changed, or can't be written, gets one line
   (`klc lint: FILE: it changed on the disk while klc lint ran; its fixes were not written (the
   file is left as it is)`, or `can't write it: WHY; ...`) and no `fixed` line, its entry goes
   back to the disk's text, the root is analysed again for the report, and the exit status is 1
@@ -21735,6 +21737,85 @@ by lower.kl's dead store and the lint modules (klc-tools'); unitgold's hook D du
 
 **Left** (the review's other lint nits, not asked): `klc lint --explain unused` (a group),
 `#[allow(unused_import)]` on a `use`, `unused_result` under `defer f();`.
+
+### 131.6 Review fix-ups (the KF21 review)
+
+The review (~/.cache/kl-kf21-review/review.md, probes in p/): one major, five minors, seven nits.
+First main (fc9aa819: P6, P9b) merged in: only SELF_HOSTING_PLAN.md conflicted (both added
+sections; kept in order), and `rename_p9b.py` changed nothing (`--check`: renamed).
+
+- **M1, a hard-linked file cut short.** klfmt.kl `write_back` rewrote a file with `nlink > 1` in
+  place (truncate, then write): a failed write (the review's `ulimit -f 20` repro) left both names
+  cut at 20,480 bytes, and lint said "left as it is". **Decision: refused, not saved aside.** The
+  choice was (a) refuse the file, one line, exit 1, or (b) copy the old text beside it, rewrite in
+  place, and restore from the copy on a failed write. (b) still leaves a damaged source when the
+  process is killed (SIGKILL, an OOM kill, a power loss) between the truncation and the end of the
+  write, with the copy hidden beside it for the user to find; only (a) keeps the promise that a
+  source is never damaged, and it is the simpler code. A hard-linked source is rare, and the
+  fixes are one command away: give the file one name, or `klc fmt --stdin`. So `write_back`
+  (`target`) refuses it for both commands: `it has 2 names (hard links): klc writes a file by
+  renaming a new one over it, which would part them`; `klc fmt` says `can't write F: ...` and
+  exits 1 after the rest (as for a read-only file); `lint --fix` says `F: can't write it: ...; its
+  fixes were not written (the file is left as it is)`, now true, and exits 1. Updated: `klc fmt
+  --help`, guide 21's and 22's `klc fmt` paragraphs, guide 22's `--fix` paragraph, lint.kl's
+  header. Jobs: `lint-cli --fix safety hardlink` (p.kl with a second name h.kl, under the 16 KB
+  limit with SIGXFSZ ignored: status 1, the file as it was, h.kl still its name, nothing beside)
+  and `fmt safety hardlink` (the same for `klc fmt`); both fail on KF21's 230aeb24 build (the file
+  OTHER, i.e. cut short). fmt_cli's `files/h1.kl` (hard-linked to h2.kl) records change: refused.
+  **n1** (two hard-linked names as two roots) falls out: each root now says the true thing (both
+  names refused for their links), not "changed on the disk".
+- **m1, `?` after a block-like value.** `tail_needs_brackets` brackets a block-like value whose
+  text ends in `?`: the checker's `?` is a `match` (or block) of the whole value's span, which
+  looked like a whole `match`. The review's three cases (q0.kl) now fix to `(if c { .. } else {
+  .. }?)` and `(match n { .. }?)`, and the program prints as before; added to
+  tests/lint/needless_return_brackets.kl (`q`) and let_and_return_brackets.kl (`f`, `h`).
+- **m2, `bisect`'s budget.** A lint's fixes, after failing together: eight or fewer are tried one
+  by one (`FIX_BY_FIX`'s rule, cost at most n + 1), more are halved, parts of eight or fewer
+  one by one; each lint has about log2(n) + 2 failed trials (enough to find one bad fix), and a
+  root at most 64 trial analyses (`FIX_TRIAL_CAP`) over its rounds, files and lints; the fixes not
+  tried are not applied. The review's 200 chained `let_and_return` (p/bis/a0.kl, allbad.kl):
+  K0 0.17 s, KF21 11.4 s (7.2 s in the review, a quieter machine), now **0.36 s**, the same file
+  and `200 fixes not applied`. needless_var_batch.kl (one bad of ten): `fixed 9`, `1 fix not
+  applied`, as KF21.
+- **m3, the window and other files.** Documented (lint.kl's header, guide 22): the disk is
+  checked just before writing, and an edit saved between that check and the rename is lost.
+  Narrowed: `write_back(path, text, expect)` reads the file again after the temporary file's
+  sync, just before the rename, and refuses (`CHANGED`) if it no longer holds `expect` (`lint
+  --fix` passes the text it read; `fmt` passes none, as before). **Cross-file: refuse the whole
+  root.** `commit` now writes only the root's files (`FIX_USED`: the entries its analyses read),
+  all or none: if any file the root read (a module with no fixes too) no longer holds what was
+  read, or any file to write would be refused (`klfmt.can_write_back`: read-only, another's, hard
+  links), none is written, each saying why (`its fixes were judged with m.kl, which changed on the
+  disk while klc lint ran`); a write that still fails (a full disk) puts back the root's files
+  written before it (`its fixes were judged together with m.kl's, which weren't written; its
+  fixes were written, then taken back (the file is as it was)`; probe: a.kl small, m.kl past `ulimit
+  -f 20`). Re-judging was the other way; refusing is simpler and errs on leaving the files alone.
+  Job: `lint-cli --fix safety module` (p.kl uses m.kl, which gets a line at the pause: status 1,
+  p.kl as it was); fails on KF21's build (p.kl fixed). Not one transaction across files still:
+  an interrupt between two renames leaves the first fixed.
+- **m4, the store-only help.** When a stored value (or the first value) may have an effect
+  (`has_effect`: `total = compute();`), the help is ``remove it, but keep what its values do:
+  `total = f();` becomes `let _ = f();` (or use the value)``; otherwise as before. **n7**: a note
+  at the first store (`first stored into here`).
+- **m5, L2's `needs_parens`, for the integration.** `lint2` (L2, da29adac) adds `needs_parens`
+  at the same lines of `needless_return` and `let_and_return`, for the same problem (the third
+  review's m3). Whoever merges second: **keep KF21's `tail_needs_brackets` (it peels the
+  checker's wrappers, knows labels, `critical` and, since m1 here, a `?`) and drop L2's
+  `needs_parens`**, and keep one test file per lint (KF21's tests/lint/needless_return_brackets.kl
+  and let_and_return_brackets.kl; fold in any L2 case they lack). Both branches re-record lintrun's
+  tests/run/autodrop_generic_block_values.kl. After the merge, check that the language server
+  never runs with `FIX_ON` set (only `run` sets it) and that `analyze`'s save and restore of
+  `READ_HOOK` leaves the server's hook alone.
+- **n2**: the comment says the root is analysed again "with its files as they were read" (a
+  changed file is reported as read, not as it now is). **n3**: `fix_root` starts by putting every
+  entry back to its disk text (a trial text of a root that stopped early can't be written by a
+  later root), and `commit` writes only the root's own files. **n4**: `write_back` keeps the
+  0o222 test (a 0444 file is refused, even to root) and adds `access(W_OK)`: a 0644 file of
+  another user in a directory this user can write is refused (`Permission denied`), not replaced
+  with one this user owns. **n6**: `--explain unused_variable` names the types (a number, a
+  `bool`, a `str`, a view, a pointer or a function, or an array of those) and says a struct,
+  enum or tuple isn't reported. **n5**: left (it predates KF21), in OPEN_ITEMS. Not done: the
+  directory's fsync after the rename and ACLs/xattrs (`fmt`'s too, as before).
 
 ## 133. P9b: the deferred renames (2026-12-22)
 

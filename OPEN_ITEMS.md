@@ -5668,3 +5668,19 @@ Left from the P6 review's nits (the review fixed n2, n4, n5 and n6):
   with no caller outside pipeline.kl; make them private unless R5's merge or a later step needs them.
 - **The suite's 30 s limit** for `klausscpu-linux: a module of over 1 MiB of code links` is tight
   for a loaded machine (§128.3).
+
+## KF21: lint --fix safety and lint edges (2026-12-22, SELF_HOSTING_PLAN §131)
+
+Left from the KF21 review (its fix-ups, §131.6, did the rest):
+
+- **Chained `let_and_return` is always refused** (the review's n5; it predates KF21, K0 does the
+  same). In `let x = c - 1; let y = x; y` the fix of `y` leaves `let x = ..; x`, a new
+  `let_and_return` at the same tail span; `dropped` counts it as the old one still there and
+  refuses the fix ("1 fix not applied" on every run). Since §131.6 `bisect`'s budget keeps it cheap
+  (200 such fixes: 0.4 s, was 7 s), but it is still never fixed. Judging a fixed diagnostic by
+  where its edits moved it (as `needless_var_self` is, `still_at`), or by its local, would fix it.
+- **Hard-linked files** are refused by `klc fmt` and `lint --fix` (§131.6, M1): a way to rewrite
+  one that keeps every name and can't be left cut short would need a copy and a restore, and still
+  can't survive a SIGKILL; not planned.
+- **The last-moment window**: an edit saved between `write_back`'s final read and its rename is
+  lost (`lint --fix`; `klc fmt` doesn't compare at all). Closing it needs locking (not planned).

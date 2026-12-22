@@ -1413,8 +1413,8 @@ is a read-only file, and a missing path or anything that isn't a regular
 file or directory is reported; klc fmt does the rest and exits with 1. A
 symbolic link named on the command line is formatted through (its target
 is rewritten, the link stays); a directory walk doesn't follow links. A
-file with other hard links is rewritten in place (every link sees it; not
-atomic). The result always has the input's tokens and comments, in order
+file with other hard links is left alone and reported (a new file would
+part the links). The result always has the input's tokens and comments, in order
 (klc fmt checks, and writes nothing if not: an internal error), and
 formatting it again changes nothing. Formatting can move a panic's
 position (its column, and its line when blank lines go or a `{` joins the

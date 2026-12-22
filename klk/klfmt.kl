@@ -67,6 +67,7 @@ extern fn fchmod(fd: i32, mode: u32) -> i32;
 extern fn fchown(fd: i32, uid: u32, gid: u32) -> i32;
 extern fn fsync(fd: i32) -> i32;
 extern fn getpid() -> i32;
+extern fn access(path: *const u8, mode: i32) -> i32;
 extern fn __errno_location() -> *raw i32;
 
 /// Spaces per indentation level.
@@ -78,7 +79,6 @@ let TAB: i64 = 4;
 let O_WRONLY: i32 = 1;
 let O_CREAT: i32 = 64;
 let O_EXCL: i32 = 128;
-let O_TRUNC: i32 = 512;
 let O_CLOEXEC: i32 = 524288;
 
 /// Why a text wasn't formatted (`format_text`, `format_with`).
@@ -1555,10 +1555,10 @@ pub let USAGE: str = "usage: klc fmt [--check | --diff] [--] PATH...
                and exit with 1 if anything would
   --stdin      format standard input to standard output
   A file is rewritten through a temporary file renamed over it (through a
-  symbolic link: its target; a file with other hard links is rewritten in
-  place instead, which isn't atomic). A file with syntax errors, a
-  read-only file, a missing path and anything that isn't a regular file
-  or directory are reported and left alone, and klc fmt exits with 1.
+  symbolic link: its target). A file with syntax errors, a read-only file,
+  a file with other hard links (a new file would part them), a missing
+  path and anything that isn't a regular file or directory are reported
+  and left alone, and klc fmt exits with 1.
 ";
 
 fn usage_error(msg: str) -> i64 {
@@ -1724,7 +1724,7 @@ pub fn run(args: []const str) -> i64 {
             if !write_out(unified_diff(text[..], formatted[..], name[..])[..]) {
                 return 1;
             }
-        } else if let Err(e) = write_back(path, formatted[..]) {
+        } else if let Err(e) = write_back(path, formatted[..], None) {
             os.eprint("klc fmt: can't write ", name, ": ", e, "\n");
             failed = true;
         }
@@ -1811,11 +1811,13 @@ fn walk(dir: str, out: *[dyn]String) -> bool {
     ok
 }
 
-/// Write the formatted `text` over the file `path`: through a symbolic link,
-/// its target; a read-only file is refused; a file with other hard links is
-/// rewritten in place (truncated and written: every link sees the result,
-/// but it isn't atomic); any other file atomically (`write_atomically`).
-pub fn write_back(path: str, text: str) -> Result<(), String> {
+/// The file `path` as `write_back` writes it: its canonical path (through a symbolic link, its
+/// target) and its metadata; or why it isn't written: no write permission for anyone (0o222),
+/// none for this user (`access`: someone else's file, a read-only file system), or other hard
+/// links. A file with other hard links is refused (the KF21 review's M1): a new file renamed over
+/// it would part the links, and rewriting it in place (truncated, then written) cuts it short if
+/// the write fails or is interrupted, which a source must never be.
+fn target(path: str) -> Result<(String, fs.Meta), String> {
     let real = match process.canonicalize(path) {
         Ok(r) => r,
         Err(e) => return Err(fs.io_text(e)),
@@ -1824,35 +1826,48 @@ pub fn write_back(path: str, text: str) -> Result<(), String> {
         Ok(m) => m,
         Err(e) => return Err(fs.io_text(e)),
     };
-    // (No write permission for anyone: 0o222.)
+    // (No write permission for anyone: 0o222; refused even to root, as before.)
     if meta.mode & 146 == 0 {
         return Err(format("it is read-only"));
     }
-    if meta.nlink > 1 {
-        let cp = c.string(real[..]);
-        let fd = unsafe { open(c.ptr(cp), O_WRONLY | O_TRUNC | O_CLOEXEC) };
-        let e0 = errno();
-        free(cp);
-        if fd < 0 {
-            return Err(io_err(e0));
-        }
-        var r: Result<(), String> = Ok(());
-        if let Err(e) = child.write_all(fd as i64, text) {
-            r = Err(fs.io_text(e));
-        } else if unsafe { fsync(fd) } < 0 {
-            r = Err(io_err(errno()));
-        }
-        child.close_fd(fd as i64);
-        return r;
+    // (W_OK: 2.)
+    let cp = c.string(real[..]);
+    let ok = unsafe { access(c.ptr(cp), 2) } == 0;
+    let e0 = errno();
+    free(cp);
+    if !ok {
+        return Err(io_err(e0));
     }
-    write_atomically(real[..], text, &meta)
+    if meta.nlink > 1 {
+        return Err(format("it has ", meta.nlink, " names (hard links): klc writes a file by renaming a new one over it, which would part them"));
+    }
+    Ok((real, meta))
+}
+
+/// Would `write_back` try to write the file `path` (`target`)? Else why not.
+pub fn can_write_back(path: str) -> Result<(), String> {
+    let _ = target(path)?;
+    Ok(())
+}
+
+/// `write_back`'s error when the file no longer holds the text given as `expect`.
+pub let CHANGED: str = "it changed on the disk meanwhile";
+
+/// Write `text` over the file `path` (`target`: through a symbolic link, its target; a read-only
+/// file, one this user can't write and one with other hard links are refused, untouched),
+/// atomically (`write_atomically`). `expect`: the text the file must still hold just before the
+/// rename (`klc lint --fix`), else nothing is written (`CHANGED`).
+pub fn write_back(path: str, text: str, expect: Option<str>) -> Result<(), String> {
+    let (real, meta) = target(path)?;
+    write_atomically(real[..], text, &meta, expect)
 }
 
 /// Write `text` to `path` through a new temporary file next to it (created
 /// exclusively, so nothing planted there is followed), given the file's
 /// permissions and, if it may, its owner and group, synced, then renamed over
-/// it. The temporary file is removed on an error.
-fn write_atomically(path: str, text: str, meta: *const fs.Meta) -> Result<(), String> {
+/// it, unless the file no longer holds `expect` (if given), read again after the sync. The
+/// temporary file is removed on an error.
+fn write_atomically(path: str, text: str, meta: *const fs.Meta, expect: Option<str>) -> Result<(), String> {
     var slash = -1;
     for i in 0..path.len {
         if path[i] == '/' {
@@ -1882,6 +1897,8 @@ fn write_atomically(path: str, text: str, meta: *const fs.Meta) -> Result<(), St
         let _ = unsafe { fchown(fd, meta.uid as u32, meta.gid as u32) };
         if unsafe { fsync(fd) } < 0 {
             r = Err(io_err(errno()));
+        } else if changed_from(path, expect) {
+            r = Err(format(CHANGED));
         } else if let Err(e) = fs.rename(tmp[..], path) {
             r = Err(fs.io_text(e));
         }
@@ -1891,6 +1908,17 @@ fn write_atomically(path: str, text: str, meta: *const fs.Meta) -> Result<(), St
         let _ = os.remove(tmp[..]);
     }
     r
+}
+
+/// Does the file `path` no longer hold `expect`, or can't it be read (None: not asked)?
+fn changed_from(path: str, expect: Option<str>) -> bool {
+    match expect {
+        None => false,
+        Some(t) => match os.read_file(path) {
+            Ok(now) => now[..] != t,
+            Err(_) => true,
+        },
+    }
 }
 
 // ---- the language server's parts (from the retired fmt_tests.rs; SH6f's forms judge them) ----
