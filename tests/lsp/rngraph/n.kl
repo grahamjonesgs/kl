@@ -1,0 +1,6 @@
+//! A module that uses `m`.
+use m;
+
+pub fn g() -> i64 {
+    m.f() + 1
+}

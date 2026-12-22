@@ -1203,6 +1203,28 @@ pub fn editor_begin(path: str) -> bool {
     true
 }
 
+/// L2 with R5: the analysis `editor_begin` prepared was abandoned (lsp_base.kl `analyze_asking`,
+/// a stale publish): the hooks removed and what the lint pass found dropped, as `editor_end`
+/// does, and nothing reported (the analysis has no sources to report against). Without it the
+/// next analysis, a probe's or one with lints off, would run the rules.
+pub fn editor_drop() {
+    pipeline.LINT_HOOK = None;
+    pipeline.LINT_FRONT_HOOK = None;
+    lint_rules.LEFT = None;
+    lint_rules.FOUND = [];
+    lint_rules.WHOLE_USES = [];
+    lint_scope.SCOPES = [];
+    CUR_BASE = [];
+    CUR_SKIP = [];
+    ED_CFG = None;
+}
+
+/// Is any of the lint pass' state installed or left (its hooks, what it found)? None between
+/// two analyses: lsp_base.kl's test of an abandoned analysis asks.
+pub fn editor_left() -> bool {
+    pipeline.LINT_HOOK.is_some() || pipeline.LINT_FRONT_HOOK.is_some() || lint_rules.LEFT.is_some() || lint_rules.FOUND.len > 0
+}
+
 /// L2: after the analysis `editor_begin` prepared, whose sources are `src`, diagnostics `diags`
 /// and phase ends `ends` (pipeline.kl `Analyzed`; an end moves back when a diagnostic before it
 /// is left out): the hooks removed, and what `klc lint` would report (`report`). A program with

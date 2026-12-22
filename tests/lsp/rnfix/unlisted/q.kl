@@ -1,0 +1,4 @@
+//! A module that doesn't list q_x.kl as its part.
+pub fn k0() -> i64 {
+    3
+}

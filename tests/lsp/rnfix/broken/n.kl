@@ -1,0 +1,6 @@
+//! A module that uses m.kl.
+use m;
+
+pub fn get() -> m.S {
+    m.make()
+}

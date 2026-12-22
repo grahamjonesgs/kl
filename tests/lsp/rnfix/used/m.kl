@@ -1,0 +1,13 @@
+//! A program whose file another program uses as a module (the RN review's p1): its item `f`,
+//! renamed here, is renamed in p.kl and n.kl too; its private `h` only here.
+pub fn f() -> i64 {
+    1
+}
+
+fn h() -> i64 {
+    2
+}
+
+fn main() {
+    print(f() + h(), "\n");
+}

@@ -1,0 +1,4 @@
+//! The module whose item `f` is renamed (the RN review's p3).
+pub fn f() -> i64 {
+    1
+}

@@ -12,7 +12,9 @@ was a keystroke on main.kl alone. The ratios reproduce the design's all the same
 §87.1.) U is measured again at the end and the drift reported (flagged above 5%: the run's ratios
 are uncertain by about that much); the ratios use the first. Each scenario runs N times (default
 5) and reports its median and maximum, in seconds and in U, the worker's peak memory (VmHWM, the
-largest of its workers) and the 1-minute load when it started.
+largest of its workers) and the 1-minute load when it started; the notes count the publishes'
+analyses the server abandoned as stale (R5, SELF_HOSTING_PLAN §130; KLK_LSP_STATS, over the
+scenario's runs and the opening).
 
 "Settle" is the time from the scenario's clock start (the first message of the keystroke and the
 requests that follow it; a burst's last keystroke; a restore's kill) to the last message the
@@ -57,6 +59,12 @@ The scenarios:
   five-check-borrow  the same with a borrow error in check.kl (a view in use across an
                      assignment): the program's analysis stops after the borrow check (2.0 s on
                      K0, 8.8 to 9.0 s when the fallback ran).
+  five-unrelated     the five open and x.kl, a standalone document opened in the editor and never
+                     saved (no file on the disk): a keystroke in check.kl, then 0.3 s later one in
+                     x.kl, which no analysis of the five reads (the R5b review's M1, SELF_HOSTING_PLAN
+                     §134.8: news that matches nothing; before its fix each of the ownership
+                     stages' thousands of cancel asks judged it again, +2.7 s; `abandoned` must
+                     stay 0)
   five-open          a new server: opening the five, until all five are published
   tools-one          klk/tools.kl alone: a keystroke (two-programs' reference)
   two-programs       main.kl, tools.kl, lsp_server.kl and super.kl open (two programs sharing
@@ -124,7 +132,8 @@ KLK = os.path.join(DOCS, 'klk')
 FIVE = ['main.kl', 'check.kl', 'types.kl', 'parser.kl', 'lower.kl']
 TWO = ['main.kl', 'tools.kl', 'lsp_server.kl', 'super.kl']
 SCENARIOS = ['small', 'five-one-main', 'five-one-check', 'five-editor-check', 'five-burst', 'five-burst-vscode',
-             'five-hover', 'five-main-error', 'five-check-error', 'five-check-borrow', 'five-open', 'tools-one', 'two-programs', 'restore']
+             'five-hover', 'five-main-error', 'five-check-error', 'five-check-borrow', 'five-unrelated', 'five-open', 'tools-one',
+             'two-programs', 'restore']
 # R4a's scenarios (SELF_HOSTING_PLAN §120): accepted by --only, not run by default.
 EXTRA = ['r4a-main', 'r4a-tools']
 # How long one wait for the server may take before the run is abandoned (s).
@@ -163,8 +172,13 @@ class Server:
             e.pop(v, None)
         # (C2 review, NIT-5: the watchdog is off, whatever the caller's environment says.)
         e['KLK_LSP_WATCHDOG'] = '0'
+        # (R5, SELF_HOSTING_PLAN §130: the server says each publish's analysis it abandons on
+        # stderr; `stop` counts them, `abandoned`. A server before R5 says nothing.)
+        e['KLK_LSP_STATS'] = '1'
+        self.err = tempfile.TemporaryFile()
+        self.abandoned = 0
         self.p = subprocess.Popen([tools, 'lsp'], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                  stderr=subprocess.DEVNULL, env=e)
+                                  stderr=self.err, env=e)
         self.buf = b''
         self.id = 0
         self.peak = 0
@@ -279,6 +293,9 @@ class Server:
         except OSError:
             pass
         self.p.wait()
+        self.err.seek(0)
+        self.abandoned = self.err.read().count(b"klc lsp: abandoned a publish's analysis")
+        self.err.close()
 
 
 # ---- the scenarios -----------------------------------------------------------------------------
@@ -399,6 +416,36 @@ def burst(s, doc, runs, vscode):
         s.change(path, text, v)
         if s.settle(0, want=(path, v)) is None:
             raise SystemExit('bench: the server ended or hung after a burst')
+    return out
+
+
+# five-unrelated's standalone document (never saved: no file on the disk) and the gap (s) between
+# the keystroke in check.kl and the one in it.
+UNRELATED = 'fn main() {\n    print(1, "\\n");\n}\n'
+UNRELATED_GAP = 0.3
+
+
+def unrelated(s, doc, runs, xdg):
+    """`runs` keystrokes in check.kl, each followed UNRELATED_GAP s later by a keystroke in x.kl,
+    a standalone document never saved, which check.kl's program doesn't read: timed from check.kl's
+    keystroke, each settled before the next (the R5b review's M1)."""
+    xp = os.path.join(xdg, 'unrelated-never-saved', 'x.kl')
+    s.open(xp, UNRELATED)
+    if s.settle(0, want=(xp, 1)) is None:
+        raise SystemExit('bench: five-unrelated: the server ended or hung opening x.kl')
+    path, text = doc
+    out = []
+    for r in range(runs):
+        v = 2 + r
+        t0 = time.time()
+        s.change(path, comment_edit(text, v), v)
+        time.sleep(UNRELATED_GAP)
+        s.change(xp, UNRELATED + f'// x {v}\n', v)
+        t = s.settle(0, want=(path, v), t0=t0)
+        if t is None:
+            raise SystemExit('bench: five-unrelated: the server ended or hung after a keystroke')
+        out.append(t)
+        s.sample_peak()
     return out
 
 
@@ -541,12 +588,14 @@ def run_scenario(name, tools, xdg, runs):
     sample = os.path.join(DOCS, 'tests/lsp/sample.kl')
     if name == 'five-open':
         times, peak = [], 0
+        gone = 0
         for _ in range(runs):
             s, t, _ = opened(tools, xdg, FIVE)
             s.stop()
             times.append(t)
             peak = max(peak, s.peak)
-        return times, peak, ''
+            gone += s.abandoned
+        return times, peak, f'{gone} analyses abandoned'
     names = {'small': [sample], 'tools-one': ['tools.kl'], 'two-programs': TWO}.get(name, FIVE)
     s, t_open, docs = opened(tools, xdg, names)
     try:
@@ -568,6 +617,8 @@ def run_scenario(name, tools, xdg, runs):
             times = burst(s, docs['check.kl'], runs, True)
         elif name == 'five-hover':
             times = hovers(s, docs, runs)
+        elif name == 'five-unrelated':
+            times = unrelated(s, docs['check.kl'], runs, xdg)
         elif name in ('five-main-error', 'five-check-error', 'five-check-borrow'):
             doc = docs['main.kl'] if name == 'five-main-error' else docs['check.kl']
             times, breaks = main_error(s, doc, runs, BORROW_ERROR if name == 'five-check-borrow' else MAIN_ERROR)
@@ -578,7 +629,8 @@ def run_scenario(name, tools, xdg, runs):
             raise SystemExit(f'bench: no scenario {name}')
     finally:
         s.stop()
-    return times, s.peak, f'opened in {t_open:.2f} s' if isinstance(t_open, float) else f'opened in {t_open}'
+    gone = f'; {s.abandoned} analyses abandoned'
+    return times, s.peak, (f'opened in {t_open:.2f} s' if isinstance(t_open, float) else f'opened in {t_open}') + gone
 
 
 def calibrate(tools, xdg):

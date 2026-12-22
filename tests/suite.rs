@@ -2541,8 +2541,10 @@ fn fmt_repository() -> Result<(), String> {
         problems.push(format!("klc fmt --check ended with {:?}:\n{err}", o.status.code()));
     }
     // (tests/fmt holds the fmt tests' inputs, unformatted and broken on
-    // purpose; tests/lsp/sites SH6's site programs, errors on purpose.)
-    let inputs = |l: &str| ["tests/fmt/", "tests/lsp/sites/"].iter().any(|d| l.starts_with(d) || l.starts_with(&format!("klc fmt: {d}")));
+    // purpose; tests/lsp/sites SH6's site programs, errors on purpose;
+    // tests/lsp/rnfix/broken RN's rename fixture with a syntax error on
+    // purpose, SELF_HOSTING_PLAN §132.7, §136.)
+    let inputs = |l: &str| ["tests/fmt/", "tests/lsp/sites/", "tests/lsp/rnfix/broken/"].iter().any(|d| l.starts_with(d) || l.starts_with(&format!("klc fmt: {d}")));
     let out: String = String::from_utf8_lossy(&o.stdout).lines().filter(|l| !inputs(l)).map(|l| format!("{l}\n")).collect();
     if !out.is_empty() {
         problems.push(format!("not formatted (run `klc fmt` on them):\n{out}"));

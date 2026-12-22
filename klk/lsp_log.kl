@@ -38,6 +38,9 @@
 //!    when the checker would run: not for a poisoned, lost or timed-out document's failed
 //!    analysis), or as the Nth METHOD request or notification starts (counted as `request:` and
 //!    `notify:` count). The supervisor's watchdog (`KLK_LSP_WATCHDOG`) stops it.
+//!  - `cancel-late` (the RN review's m2, SELF_HOSTING_PLAN §132.7; the supervisor's own, read by
+//!    `super_fault`): a `$/cancelRequest` of the batch's last rename stops the worker even after
+//!    it has finished the rename and gone on, as a cancel's kill that lands late would.
 //!  - Probes: `probe:N`, klc's hidden fault in its Nth probe (an analysis a request makes that
 //!    isn't a document's, `lsp_base.probe_analysis`), kills the worker there (alone: the probe is
 //!    the failed analysis, as klc's is). Under the supervisor each probe is told on fd 3 (`Q N`,
@@ -331,6 +334,19 @@ pub let F_NOTIFY: i64 = 8;
 /// klk's own `hang:N` (the Nth analysis: `method` empty) and `hang:METHOD[:N]` (C2): the worker
 /// hangs there (`hang`) until the supervisor's watchdog stops it.
 pub let F_HANG: i64 = 9;
+/// klk's own `stale:N[:K[:J]]` and `stale_start:N` (R5, SELF_HOSTING_PLAN §130, §134): the Nth
+/// analysis a publish is about to make (counted by each worker; not a lost, stopped or poisoned
+/// document's, which is never abandoned) is found stale, as if an edit of a file it reads were
+/// waiting: in it, at its cancel point K (pipeline.kl `CANCEL_FRONT` 1, `CANCEL_WALKS` 2,
+/// `CANCEL_OWN` 3, asked after each function of the ownership stages' three loops, `CANCEL_DIAGS`
+/// 4; `stale:N` is K 1) at its Jth ask there (J 1 without: point 3's first ask, after the
+/// ownership stages' first function; §134.8), or before it starts (`stale_start`). Alone
+/// (`--replay`) at once; under the supervisor once the supervisor's news of an edit the test sends
+/// has come, found stale through what the analysis reads (lsp_server.kl `stale_before`, `stale`),
+/// with every ask before that one answered no. The publish is abandoned, and the next batch's
+/// publishes. An analysis that ends before that ask is not abandoned (its record shows it).
+pub let F_STALE: i64 = 10;
+pub let F_STALE_START: i64 = 11;
 
 /// The probes (SH6g): the worker's fd 3 (-1 alone), the probes of the request being handled so
 /// far, those the supervisor said fail in it, whether one failed (klc's caught panic: the
@@ -372,7 +388,7 @@ pub fn probe_start() -> bool {
     if !failed && hit {
         report(format("KLK_LSP_FAULT: probe ", PROBES.count)[..]);
         if PROBES.ctl >= 0 {
-            die();
+            die(PROBES.ctl);
         }
         failed = true;
     }
@@ -389,11 +405,14 @@ pub fn probe_end() {
     }
 }
 
-/// One fault: its kind, method (requests and writes) and count.
+/// One fault: its kind, method (requests and writes) and count; `at`, `stale:N:K`'s cancel point,
+/// and `ask`, `stale:N:K:J`'s J (1 without; 0 for every other kind).
 pub struct Spec {
     kind: i64,
     method: String,
     n: i64,
+    at: i64,
+    ask: i64,
 }
 
 /// A request method's count so far.
@@ -418,12 +437,14 @@ pub struct Faults {
     /// C2: a `hang:METHOD[:N]` names the request or notification whose count `request` or
     /// `notify` just took: the worker hangs as its handling starts.
     hanging: bool,
+    /// R5: the analyses publishes have been about to make (`stale:N`).
+    stales: i64,
 }
 
 impl Faults {
     /// `KLK_LSP_FAULT`'s specs (lsp_log.rs's parse of `KLC_LSP_FAULT`).
     pub fn from_env() -> Faults {
-        var f = Faults { specs: [], analyses: 0, restores: 0, pubs: 0, requests: [], writing: None, answering: None, hanging: false };
+        var f = Faults { specs: [], analyses: 0, restores: 0, pubs: 0, requests: [], writing: None, answering: None, hanging: false, stales: 0 };
         let spec = match os.getenv("KLK_LSP_FAULT") {
             Some(s) => s,
             None => return f,
@@ -447,32 +468,56 @@ impl Faults {
             let rest = if k < s.len { s[k + 1..] } else { "" };
             if kind == "analysis" {
                 if let Some(n) = parse_usize(rest) {
-                    f.specs.push(Spec { kind: F_ANALYSIS, method: [], n: n });
+                    f.specs.push(Spec { kind: F_ANALYSIS, method: [], n: n, at: 0, ask: 0 });
                 }
                 continue;
             }
             if kind == "probe" {
                 if let Some(n) = parse_usize(rest) {
-                    f.specs.push(Spec { kind: F_PROBE, method: [], n: n });
+                    f.specs.push(Spec { kind: F_PROBE, method: [], n: n, at: 0, ask: 0 });
+                }
+                continue;
+            }
+            if kind == "stale" || kind == "stale_start" {
+                // (`stale:N:K[:J]`: K, the cancel point, 1 to 4, and J, its Jth ask, from 1;
+                // `stale:N` is K 1, J 1.)
+                var cut = 0;
+                while cut < rest.len && rest[cut] != ':' {
+                    cut += 1;
+                }
+                var cut2 = if cut < rest.len { cut + 1 } else { cut };
+                while cut2 < rest.len && rest[cut2] != ':' {
+                    cut2 += 1;
+                }
+                let at = if kind == "stale" && cut < rest.len { parse_usize(rest[cut + 1..cut2]) } else if kind == "stale" { Some(1) } else { Some(0) };
+                let ask = if kind == "stale" && cut2 < rest.len { parse_usize(rest[cut2 + 1..]) } else { Some(1) };
+                if let Some(n) = parse_usize(rest[..cut]) {
+                    if let Some(k) = at {
+                        if let Some(j) = ask {
+                            if (kind == "stale_start" || (k >= 1 && k <= 4)) && j >= 1 {
+                                f.specs.push(Spec { kind: if kind == "stale" { F_STALE } else { F_STALE_START }, method: [], n: n, at: k, ask: j });
+                            }
+                        }
+                    }
                 }
                 continue;
             }
             if kind == "restore" || kind == "published" {
                 if let Some(n) = parse_usize(rest) {
-                    f.specs.push(Spec { kind: if kind == "restore" { F_RESTORE } else { F_PUBLISHED }, method: [], n: n });
+                    f.specs.push(Spec { kind: if kind == "restore" { F_RESTORE } else { F_PUBLISHED }, method: [], n: n, at: 0, ask: 0 });
                 }
                 continue;
             }
             if kind == "hang" {
                 // (C2: `hang:N` an analysis; `hang:METHOD[:N]` below, as `request:`.)
                 if let Some(n) = parse_usize(rest) {
-                    f.specs.push(Spec { kind: F_HANG, method: [], n: n });
+                    f.specs.push(Spec { kind: F_HANG, method: [], n: n, at: 0, ask: 0 });
                     continue;
                 }
             }
             if kind == "crash" {
                 if rest.len > 0 {
-                    f.specs.push(Spec { kind: F_CRASH, method: format(rest), n: 0 });
+                    f.specs.push(Spec { kind: F_CRASH, method: format(rest), n: 0, at: 0, ask: 0 });
                 }
                 continue;
             }
@@ -487,11 +532,11 @@ impl Faults {
             }
             if cut > 0 {
                 if let Some(n) = parse_usize(rest[cut..]) {
-                    f.specs.push(Spec { kind: fk, method: format(rest[..cut - 1]), n: n });
+                    f.specs.push(Spec { kind: fk, method: format(rest[..cut - 1]), n: n, at: 0, ask: 0 });
                     continue;
                 }
             }
-            f.specs.push(Spec { kind: fk, method: format(rest), n: 1 });
+            f.specs.push(Spec { kind: fk, method: format(rest), n: 1, at: 0, ask: 0 });
         }
         f
     }
@@ -505,6 +550,18 @@ impl Faults {
             }
         }
         false
+    }
+
+    /// R5: a publish is about to make an analysis: does `stale:N:K[:J]` name it (K, its cancel
+    /// point, and J, the ask there) or `stale_start:N` (0)? (-1: neither.)
+    pub fn stale(var self) -> (i64, i64) {
+        self.stales += 1;
+        for s in self.specs.iter() {
+            if (s.kind == F_STALE || s.kind == F_STALE_START) && s.n == self.stales {
+                return (s.at, s.ask);
+            }
+        }
+        (-1, 0)
     }
 
     /// C2: does `hang:N` name the analysis `analysis` just counted?
@@ -615,6 +672,26 @@ impl Faults {
     }
 }
 
+/// The RN review's m2: does `KLK_LSP_FAULT` hold the supervisor's own spec `name` (`cancel-late`:
+/// a pending `$/cancelRequest` of the batch's last rename stops the worker even after it has gone
+/// on from the rename, placing the kill that lands late for the tests; super.kl
+/// `cancelled_rename`)? (The worker's `Faults` skips such a spec.)
+pub fn super_fault(name: str) -> bool {
+    let Some(spec) = os.getenv("KLK_LSP_FAULT") else { return false };
+    var i = 0;
+    while i <= spec.len {
+        var j = i;
+        while j < spec.len && spec[j] != ',' {
+            j += 1;
+        }
+        if spec[i..j] == name {
+            return true;
+        }
+        i = j + 1;
+    }
+    false
+}
+
 /// A fault's report on stderr, as Rust's panic hook writes klc's (`thread '...' panicked at
 /// ...:` and the message: the harnesses compare them as `<panic>`).
 pub fn report(msg: str) {
@@ -631,8 +708,14 @@ pub fn hang() -> ! {
     }
 }
 
-/// The worker dies at once, as a crash would end it (SIGKILL: nothing more is written).
-pub fn die() -> ! {
+/// The worker dies at once, as a crash would end it (SIGKILL: nothing more is written to the
+/// client). RN: it says `Z` on the supervisor's control pipe `ctl` first (the caller's checked
+/// one: `Server.ctl`, or `PROBES.ctl`; the RN review's n4), so that the supervisor knows the death
+/// for a fault's (a crash's), not a kill from outside (super.kl).
+pub fn die(ctl: i64) -> ! {
+    if ctl >= 0 {
+        let _ = child.write_all(ctl, "Z\n");
+    }
     let _ = unsafe { kill(getpid(), 9) };
     os.exit(137)
 }

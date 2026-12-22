@@ -1129,7 +1129,7 @@ blk 0 4d40979ac0c0 04baf2128963
 err| <panic>
 err| <panic>
 
-== batch fixture lost_r3 | analysis:3,probe:8
+== batch fixture lost_r3 | analysis:3,probe:6
 status 0
 msgs 22 3f55f7acaa5861ba
 blk 0 cc23843c2f49 0256fb2601a7
@@ -1212,20 +1212,20 @@ msgs 22 b8c0157b131f8626
 blk 0 d33808e31583 0256fb2601a7
 err| <panic>
 
-== batch fixture lost_r3 | probe:4
+== batch fixture lost_r3 | probe:3
 status 0
 msgs 22 31c7502f83e63104
 blk 0 5d8a6dd92f6a 0256fb2601a7
 err| <panic>
 
-== batch fixture lost_r3 | probe:4,probe:5
+== batch fixture lost_r3 | probe:3,probe:4
 status 0
 msgs 22 902bdfe6528a145f
 blk 0 85bf951e2bd0 0256fb2601a7
 err| <panic>
 err| <panic>
 
-== batch fixture lost_r3 | probe:8
+== batch fixture lost_r3 | probe:6
 status 0
 msgs 22 05b6901a22181a24
 blk 0 dcf6cb34ec59 0256fb2601a7

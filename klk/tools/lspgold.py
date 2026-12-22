@@ -61,7 +61,16 @@ The families (each its shard, tests/expect/lsp-FAMILY.txt):
             `lost_r3`'s (C1, §102). A spec of klk's own is `same-as base` (but `notify_lost`'s, as above); a klc fault with klk-only parts stores klc's panic count, and klk
             must report one more for each klk-only part that fires
   stress    sh6.py stress: a 5 MB didOpen during a large publish, the client closing after 100,
-            300,000 and all bytes: the status and the bytes read
+            300,000 and all bytes: the status and the bytes read. And RN's (SELF_HOSTING_PLAN
+            §132): `unread answers` (300 outlines sent unread for 6 s: all answered in order, the
+            supervisor under 40 MB meanwhile, the worker seen blocked in its write),
+            `worker killed analysis|request|idle|fast` (the worker killed from outside by this
+            harness: what the client and the log are told; `fast`, killed as each new one starts,
+            ends at the kills' own limit) and `rename cancelled` (a running rename's cancel stops
+            the worker); and the RN review's (§132.7) `rename cancelled in analysis|late
+            notification|late request` (`cancel_job`: a cancel in an analysis the rename makes, and
+            a cancel's kill placed after the worker has gone on, by the fault spec `cancel-late`),
+            and int15's `rename cancelled news` (§136: R5's news told to the next worker too)
   multidoc  sh6.py's multidoc sessions (R2, SELF_HOSTING_PLAN §89): several open documents that
             share modules, through the live server, each group one batch: every corpus program
             under tests/ with modules beside it, its modules and it opened and closed in two orders
@@ -667,8 +676,48 @@ def sigstop_job(ctx, jd):
     return Result(rec, msgs)
 
 
+def stale_job(ctx, jd, spec, variant='plain'):
+    """R5's fixture (sh6.py `stale_session`, SELF_HOSTING_PLAN §130, §134), in `variant`
+    (sh6.py `stale_groups`): a digest record of the live transcript under `spec` (`stale:N:K`,
+    abandoned in the analysis at its cancel point K; `stale_start:N`, before it), in which the
+    module's v2 is never published; `abandoned N`, the abandons stderr says
+    (KLK_LSP_STATS); and two checks against the base (the same session with nothing abandoned:
+    live in lockstep, and `--replay` of its groups), live and through `--replay` under `spec`:
+    each must be its base with publishDiagnostics notifications taken out and nothing else
+    changed, every document's last publish the same (sh6.py `only_publishes_dropped`), so the
+    later publish is right and no request's answer changed."""
+    xdg = os.path.join(jd, 'xdg')
+
+    def env():
+        sh6.fresh(xdg)
+        return sh6.env_of({'XDG_CACHE_HOME': xdg})
+
+    def mask(ms):
+        return [ctx.mask(sh6.norm_version(x), jd, xdg) for x in ms]
+    bst, btr, _ = sh6.stale_session(ctx.k, jd, env(), '', variant)
+    rbst, rbase, _ = sh6.stale_replay(ctx.k, jd, env(), '', variant)
+    rst, rgot, _ = sh6.stale_replay(ctx.k, jd, env(), spec, variant)
+    st, tr, err = sh6.stale_session(ctx.k, jd, env(), spec, variant)
+    msgs = mask(tr.split(b'\n')) if tr else []
+    err = ctx.mask(err, jd, xdg)
+
+    def verdict(base, got):
+        why, n = sh6.only_publishes_dropped(base, got)
+        return why or f'the base but {n} publishes dropped'
+    rec = digest_record(st, msgs, err, '')
+    if not gold.full():
+        rec = rec[:-1]  # (no tree)
+    rec.insert(1, f'abandoned {err.count(b"klc lsp: abandoned")}')
+    rec.insert(2, f'live: {verdict(mask(btr.split(b"\n")) if btr else [], msgs)} (base status {bst})')
+    rec.insert(3, f'replay: {verdict(mask(rbase), mask(rgot))} (status {rst}, base status {rbst})')
+    return Result(rec, msgs)
+
+
 def jobs_fault(ctx):
     out = [Job('fault', 'fault watchdog sigstop', sigstop_job, 1)]
+    for variant, spec in sh6.STALE_SPECS:
+        name = 'fault news' if variant == 'plain' else f'fault news {variant}'
+        out.append(Job('fault', f'{name} | {spec}', lambda c, jd, spec=spec, variant=variant: stale_job(c, jd, spec, variant), 1))
     for name, groups, extra in fault_sessions(ctx):
         have = spec_list(ctx, 'fault', name, lambda name=name, groups=groups, extra=extra: specs_of(ctx, name, groups, extra))
         out.append(Job('fault', f'fault {name} | base', lambda c, jd, name=name, groups=groups: fault_job(c, jd, name, groups, ''), 1, src=lambda g=groups: g))
@@ -878,13 +927,419 @@ def stress(k, tmp, close_after):
     return st, sh6.norm_version(bytes(got))
 
 
+# RN (SELF_HOSTING_PLAN §132): the supervisor's robustness, each a live server driven here.
+
+class LiveServer:
+    """A `klc lsp` with readers of its stdout (frames, parsed) and stderr (bytes), for the RN
+    fixtures."""
+
+    def __init__(self, k, tmp, extra=None):
+        self.p = subprocess.Popen([k, 'lsp'], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, cwd=tmp,
+                                  env=sh6.env_of(extra, tmp), preexec_fn=sh6.limit_out, start_new_session=True)
+        self.msgs, self.err, self.lock, self.reading = [], bytearray(), threading.Lock(), threading.Event()
+        self.reading.set()
+        self.nid = 0
+        # (int15, SELF_HOSTING_PLAN §136: `close` joins the readers, so that the record has the
+        # server's last stderr lines however late the reader runs under load.)
+        self.readers = [threading.Thread(target=self._out, daemon=True), threading.Thread(target=self._err, daemon=True)]
+        for t in self.readers:
+            t.start()
+
+    def _out(self):
+        buf = b''
+        fd = self.p.stdout.fileno()
+        while True:
+            self.reading.wait()
+            c = os.read(fd, 1 << 16)
+            if not c:
+                return
+            buf += c
+            while True:
+                i = buf.find(b'\r\n\r\n')
+                if i < 0:
+                    break
+                n = int(re.search(rb'Content-Length: *(\d+)', buf[:i]).group(1))
+                if len(buf) < i + 4 + n:
+                    break
+                with self.lock:
+                    self.msgs.append(json.loads(buf[i + 4:i + 4 + n]))
+                buf = buf[i + 4 + n:]
+
+    def _err(self):
+        while True:
+            c = os.read(self.p.stderr.fileno(), 1 << 16)
+            if not c:
+                return
+            with self.lock:
+                self.err.extend(c)
+
+    def send(self, *objs):
+        try:
+            self.p.stdin.write(b''.join(sh6.frame(json.dumps(o).encode()) for o in objs))
+            self.p.stdin.flush()
+        except OSError:
+            pass  # (the server ended: the record says so, `alive 0`)
+
+    def req(self, method, params):
+        self.nid += 1
+        return {'jsonrpc': '2.0', 'id': self.nid, 'method': method, 'params': params}
+
+    def wait(self, pred, secs=120):
+        end = time.time() + secs
+        while time.time() < end:
+            gone = self.p.poll() is not None
+            with self.lock:
+                for m in self.msgs:
+                    if pred(m):
+                        return m
+            if gone:
+                return None
+            time.sleep(0.02)
+        return None
+
+    def wait_err(self, text, secs=120):
+        end = time.time() + secs
+        while time.time() < end:
+            with self.lock:
+                if text in self.err:
+                    return True
+            time.sleep(0.02)
+        return False
+
+    def procs(self):
+        """The server's processes: [(pid, command line)], the supervisor's tree."""
+        out, todo = [], [self.p.pid]
+        while todo:
+            pid = todo.pop()
+            try:
+                cl = open(f'/proc/{pid}/cmdline', 'rb').read().replace(b'\0', b' ').decode('utf-8', 'replace')
+            except OSError:
+                continue
+            out.append((pid, cl))
+            for t in os.listdir(f'/proc/{pid}/task'):
+                try:
+                    todo += [int(x) for x in open(f'/proc/{pid}/task/{t}/children').read().split()]
+                except OSError:
+                    pass
+        return out
+
+    def worker(self):
+        return next((pid for pid, cl in self.procs() if '--worker' in cl), None)
+
+    def supervisor(self):
+        return next((pid for pid, cl in self.procs() if ' lsp' in cl and '--worker' not in cl and 'klc-tools' in cl), None)
+
+    def close(self):
+        try:
+            self.p.stdin.close()
+        except OSError:
+            pass
+        try:
+            st = self.p.wait(30)
+        except subprocess.TimeoutExpired:
+            st = 'timeout'
+        try:
+            os.killpg(self.p.pid, signal.SIGKILL)
+        except (ProcessLookupError, PermissionError):
+            pass
+        self.p.wait()
+        self.reading.set()
+        for t in self.readers:
+            t.join(30)
+        return st
+
+    def init(self):
+        self.send(self.req('initialize', {'capabilities': {}}), {'jsonrpc': '2.0', 'method': 'initialized', 'params': {}})
+        self.wait(lambda m: m.get('id') == 1)
+
+    def lsp_lines(self):
+        """stderr's `klc lsp:` lines (the supervisor's log), in order."""
+        with self.lock:
+            return [x for x in self.err.decode('utf-8', 'replace').split('\n') if x.startswith('klc lsp:')]
+
+
+def vm_hwm(pid):
+    """A process's peak resident memory (kB), or None."""
+    try:
+        for ln in open(f'/proc/{pid}/status'):
+            if ln.startswith('VmHWM:'):
+                return int(ln.split()[1])
+    except OSError:
+        pass
+    return None
+
+
+def wchan_write(pid):
+    """Is a thread of the process blocked writing to a pipe (its /proc wchan `pipe_write`,
+    `anon_pipe_write`)? (klk runs on a thread of its own, KF9.)"""
+    try:
+        for t in os.listdir(f'/proc/{pid}/task'):
+            try:
+                if open(f'/proc/{pid}/task/{t}/wchan').read().endswith('pipe_write'):
+                    return True
+            except OSError:
+                pass
+    except OSError:
+        pass
+    return False
+
+
+RN_DOC_URI = 'file:///kl-nowhere/rn.kl'
+
+
+def unread_job(c, jd):
+    """RN: the client sends 300 outline requests of a document of 1,000 items and reads nothing for
+    6 s, then reads: every request is answered, in order, and the supervisor's peak memory stays
+    under 40 MB while the client doesn't read (`held 1`; the worker's output isn't read past 4 MiB
+    waiting, super.kl `held`). Before RN it buffered every answer: about 75 MB here."""
+    text = ''.join(f'/// doc {i}\nfn function_number_{i}(a: i64) -> i64 {{ a + {i} }}\n' for i in range(1000)) + 'fn main() {}\n'
+    s = LiveServer(c.k, jd)
+    try:
+        s.init()
+        s.send({'jsonrpc': '2.0', 'method': 'textDocument/didOpen', 'params': {'textDocument': {'uri': RN_DOC_URI, 'languageId': 'kl', 'version': 1, 'text': text}}})
+        s.wait(lambda m: m.get('method') == 'textDocument/publishDiagnostics')
+        sup = s.supervisor()
+        s.reading.clear()
+        time.sleep(0.5)
+        ids = []
+        for _ in range(300):
+            r = s.req('textDocument/documentSymbol', {'textDocument': {'uri': RN_DOC_URI}})
+            ids.append(r['id'])
+            s.send(r)
+        # (The RN review's m3: the check sees the backpressure itself, the worker blocked in its
+        # write to the supervisor, which reads no more past OUT_HIGH; waited for, up to 120 s, since
+        # a loaded machine is slow to make 4 MiB of answers. A supervisor that buffered without
+        # bound would read every answer: the worker would never block, and `blocked 0`.)
+        w = s.worker()
+        blocked = False
+        end = time.time() + 120
+        while w and time.time() < end and not blocked:
+            blocked = wchan_write(w)
+            time.sleep(0.1)
+        time.sleep(1)
+        peak = vm_hwm(sup) if sup else None
+        s.reading.set()
+        last = s.wait(lambda m: m.get('id') == ids[-1], 300)
+        with s.lock:
+            got = [m['id'] for m in s.msgs if m.get('id') in set(ids) and isinstance(m.get('result'), list) and len(m['result']) == 1001]
+    finally:
+        st = s.close()
+    return Result([f'status {st}', f'answers {len(got)} of {len(ids)}, in order {int(got == ids)}', f'worker blocked in its write {int(blocked)}',
+                   f'held {int(peak is not None and peak < 40 * 1024)}' + ('' if last else ' (no last answer)')])
+
+
+def killed_job(c, jd, where):
+    """RN: the worker killed from outside (by this harness, as the kernel's out-of-memory killer
+    or a person would), and what the client and the log are told (super.kl `outside`):
+    - `analysis`: SIGKILL while it analyses the document for its publish (held there by the fault
+      `hang:1`): the document's analysis fails at that text, saying so, and a hover after it is
+      answered from it;
+    - `request`: SIGTERM while it answers a hover (held by `hang:textDocument/hover`): the hover is
+      answered -32803 saying so;
+    - `idle`: SIGKILL between messages, seven times in a minute, a hover after each: each is
+      answered, and the server goes on (before RN, six such deaths ended it as an internal error);
+      the client is told once, at the third (the RN review's m1);
+    - `fast` (the RN review's m1): SIGKILL of each new worker as soon as it starts, nothing open:
+      the server ends at the 31st kill in a minute (`OUTSIDE_LIMIT`), saying so, the client told
+      once at the third (before the fix only the 1000-a-minute backstop ended it).
+    And `cancel` (super.kl `cancel_running`): a rename held as it starts (`hang:textDocument/rename`),
+    then its `$/cancelRequest`: the supervisor stops the worker and answers RequestCancelled, and
+    a hover after it is answered (before RN the cancel waited for the rename's end).
+    The record holds the client's messages (positions and text as sent) and the log's lines."""
+    text = 'fn main() {\n    let x = 1;\n    print(x, "\\n");\n}\n'
+    spec = {'analysis': 'hang:1', 'request': 'hang:textDocument/hover:1', 'idle': '', 'fast': '', 'cancel': 'hang:textDocument/rename:1'}[where]
+    s = LiveServer(c.k, jd, {'KLK_LSP_FAULT': spec} if spec else None)
+    hover = {'textDocument': {'uri': RN_DOC_URI}, 'position': {'line': 2, 'character': 10}}
+    out = []
+    try:
+        s.init()
+        if where != 'fast':
+            s.send({'jsonrpc': '2.0', 'method': 'textDocument/didOpen', 'params': {'textDocument': {'uri': RN_DOC_URI, 'languageId': 'kl', 'version': 1, 'text': text}}})
+        if where == 'analysis':
+            ok = s.wait_err(b'KLK_LSP_FAULT: hang 1')
+            w = s.worker()
+            if ok and w:
+                os.kill(w, signal.SIGKILL)
+            s.wait(lambda m: m.get('method') == 'textDocument/publishDiagnostics')
+            r = s.req('textDocument/hover', hover)
+            s.send(r)
+            s.wait(lambda m: m.get('id') == r['id'])
+        elif where == 'request':
+            s.wait(lambda m: m.get('method') == 'textDocument/publishDiagnostics')
+            r = s.req('textDocument/hover', hover)
+            s.send(r)
+            ok = s.wait_err(b'KLK_LSP_FAULT: hang')
+            w = s.worker()
+            if ok and w:
+                os.kill(w, signal.SIGTERM)
+            s.wait(lambda m: m.get('id') == r['id'])
+        elif where == 'cancel':
+            s.wait(lambda m: m.get('method') == 'textDocument/publishDiagnostics')
+            r = s.req('textDocument/rename', dict(hover, newName='y'))
+            s.send(r)
+            if s.wait_err(b'KLK_LSP_FAULT: hang'):
+                s.send({'jsonrpc': '2.0', 'method': '$/cancelRequest', 'params': {'id': r['id']}})
+            s.wait(lambda m: m.get('id') == r['id'])
+            r = s.req('textDocument/hover', hover)
+            s.send(r)
+            s.wait(lambda m: m.get('id') == r['id'])
+        elif where == 'fast':
+            # (The RN review's m1: each new worker killed as it starts, with no document open: the
+            # server ends at the 31st kill in a minute, its client told once at the 3rd.)
+            end, old = time.time() + 120, None
+            while time.time() < end and s.p.poll() is None:
+                w = s.worker()
+                if w and w != old:
+                    try:
+                        os.kill(w, signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
+                    old = w
+                time.sleep(0.01)
+            try:
+                s.p.wait(30)
+            except subprocess.TimeoutExpired:
+                pass
+        else:
+            s.wait(lambda m: m.get('method') == 'textDocument/publishDiagnostics')
+            for _ in range(7):
+                time.sleep(0.3)
+                w = s.worker()
+                if w:
+                    os.kill(w, signal.SIGKILL)
+                r = s.req('textDocument/hover', hover)
+                s.send(r)
+                s.wait(lambda m: m.get('id') == r['id'])
+        with s.lock:
+            msgs = list(s.msgs)
+        out.append(f'alive {int(s.p.poll() is None)}')
+    finally:
+        st = s.close()
+    lines = [f'status {st}'] + out
+    for m in msgs:
+        if m.get('id') == 1:
+            continue
+        lines.append('<| ' + json.dumps(m, separators=(',', ':'), ensure_ascii=False))
+    err = s.lsp_lines()
+    if where in ('idle', 'fast'):
+        # (Where each kill landed is the machine's timing: counted, not listed.)
+        killed = sum(1 for x in err if x.startswith('klc lsp: its worker was killed by signal 9 '))
+        return Result(lines + [f'killed {killed}'] + ['err| ' + x for x in err if 'was killed by signal' not in x])
+    return Result(lines + ['err| ' + x for x in err])
+
+
+RN_M = 'pub fn f() -> i64 {\n    1\n}\n'
+RN_P = 'use m;\n\nfn main() {\n    print(m.f(), "\\n");\n}\n'
+
+
+def cancel_job(c, jd, where):
+    """The RN review's m2 and m3 (SELF_HOSTING_PLAN §132.7): a rename's cancel in the supervisor's
+    other branches, each placed by a fault spec, with the module m.kl and its program p.kl open in
+    the job's directory:
+    - `in analysis`: a didChange of p.kl and the rename of `m.f` from m.kl in one batch, the
+      analysis the rename makes of p.kl (for m.kl's view) held (`hang:3`), then the rename's
+      cancel: RequestCancelled, the stop told, and the session as it would be with no cancel (an
+      outline, a hover and a second rename of m.kl, p.kl's last diagnostics: its new text's);
+    - `late notification`: the rename and a didChange of p.kl in one batch; `cancel-late` places
+      the cancel's kill after the worker has answered the rename and gone on to the didChange
+      (held there, `hang:textDocument/didChange:1`), and the didChange's next delivery dies too
+      (`notify:textDocument/didChange:2`). The late kill isn't the didChange's death (m2 (a)): it
+      is given again with its tries unchanged, so the second death gives it a third delivery, not
+      the lost path (no showMessage), and p.kl's diagnostics are its new text's;
+    - `late request`: the same with the didChange and then a hover of p.kl after the rename, the
+      kill placed in the analysis the hover makes (`hang:3`; a hang in the hover itself would
+      come again, as a request given again is counted once): the worker had gone on to another
+      request, which is given again and answered from p.kl's new text;
+    - `news` (int15, SELF_HOSTING_PLAN §136): as `in analysis`, with a didOpen of q.kl (a second
+      program of m, with an error) before the rename in its batch, and the cancel sent with a
+      didChange of q.kl (v2) in one write. q.kl has no analysis yet (not in the
+      supervisor's `cached`), so the next worker's publish of the batch given again makes it:
+      R5's news of the waiting v2, told to the stopped worker, is told to the next one too
+      (super.kl `restore_batch`), so that analysis is abandoned (the abandon on stderr,
+      KLK_LSP_STATS) and q.kl's v1 is never published; its diagnostics are v2's. (A document
+      with an analysis is made again by the restore itself, which R5 never abandons.)
+    The record holds the client's messages (the job's directory `$JOB`), the log's lines and the
+    faults that fired, in order (the workers' `KLK_LSP_FAULT:` lines)."""
+    mp, pp = os.path.join(jd, 'm.kl'), os.path.join(jd, 'p.kl')
+    for path, text in ((mp, RN_M), (pp, RN_P)):
+        with open(path, 'w') as f:
+            f.write(text)
+    mu, pu = 'file://' + mp, 'file://' + pp
+    p2 = RN_P.replace('fn main() {', 'fn extra() -> i64 {\n    m.f() + nope\n}\n\nfn main() {')
+    qp = os.path.join(jd, 'q.kl')
+    q1 = 'use m;\n\nfn main() {\n    print(m.f() + nope, "\\n");\n}\n'
+    q2 = q1.replace('+ nope', '+ nope + nada')
+    if where == 'news':
+        with open(qp, 'w') as f:
+            f.write(q1)
+    qu = 'file://' + qp
+    spec = {'in analysis': 'hang:3', 'news': 'hang:3', 'late notification': 'cancel-late,hang:textDocument/didChange:1,notify:textDocument/didChange:2',
+            'late request': 'cancel-late,hang:3'}[where]
+    s = LiveServer(c.k, jd, dict({'KLK_LSP_FAULT': spec}, **({'KLK_LSP_STATS': '1'} if where == 'news' else {})))
+    out = []
+    at_f = {'textDocument': {'uri': mu}, 'position': {'line': 0, 'character': 7}}
+    change = {'jsonrpc': '2.0', 'method': 'textDocument/didChange', 'params': {'textDocument': {'uri': pu, 'version': 2}, 'contentChanges': [{'text': p2}]}}
+    try:
+        s.init()
+        s.send({'jsonrpc': '2.0', 'method': 'textDocument/didOpen', 'params': {'textDocument': {'uri': mu, 'languageId': 'kl', 'version': 1, 'text': RN_M}}})
+        s.wait(lambda m: m.get('method') == 'textDocument/publishDiagnostics' and m['params']['uri'] == mu)
+        s.send({'jsonrpc': '2.0', 'method': 'textDocument/didOpen', 'params': {'textDocument': {'uri': pu, 'languageId': 'kl', 'version': 1, 'text': RN_P}}})
+        s.wait(lambda m: m.get('method') == 'textDocument/publishDiagnostics' and m['params']['uri'] == pu)
+        r = s.req('textDocument/rename', dict(at_f, newName='g'))
+        if where == 'in analysis':
+            s.send(change, r)
+            if s.wait_err(b'KLK_LSP_FAULT: hang 3'):
+                s.send({'jsonrpc': '2.0', 'method': '$/cancelRequest', 'params': {'id': r['id']}})
+            s.wait(lambda m: m.get('id') == r['id'])
+        elif where == 'news':
+            s.send(change, {'jsonrpc': '2.0', 'method': 'textDocument/didOpen', 'params': {'textDocument': {'uri': qu, 'languageId': 'kl', 'version': 1, 'text': q1}}}, r)
+            if s.wait_err(b'KLK_LSP_FAULT: hang 3'):
+                qchange = {'jsonrpc': '2.0', 'method': 'textDocument/didChange', 'params': {'textDocument': {'uri': qu, 'version': 2}, 'contentChanges': [{'text': q2}]}}
+                s.send({'jsonrpc': '2.0', 'method': '$/cancelRequest', 'params': {'id': r['id']}}, qchange)
+            s.wait(lambda m: m.get('id') == r['id'])
+            s.wait(lambda m: m.get('method') == 'textDocument/publishDiagnostics' and m['params']['uri'] == qu and m['params'].get('version') == 2, 30)
+        else:
+            later = [change] if where == 'late notification' else [change, s.req('textDocument/hover', {'textDocument': {'uri': pu}, 'position': {'line': 7, 'character': 12}})]
+            s.send(r, *later)
+            s.wait(lambda m: m.get('id') == r['id'])
+            if s.wait_err(b'KLK_LSP_FAULT: hang'):
+                s.send({'jsonrpc': '2.0', 'method': '$/cancelRequest', 'params': {'id': r['id']}})
+            s.wait_err(b'to cancel')
+            if where == 'late request':
+                s.wait(lambda m: m.get('id') == later[1]['id'])
+        # The session after it: as with no cancel.
+        for q in () if where == 'news' else (s.req('textDocument/documentSymbol', {'textDocument': {'uri': mu}}), s.req('textDocument/hover', dict(at_f)),
+                  s.req('textDocument/rename', dict(at_f, newName='h'))):
+            s.send(q)
+            s.wait(lambda m, q=q: m.get('id') == q['id'])
+        if where != 'news':
+            s.wait(lambda m: m.get('method') == 'textDocument/publishDiagnostics' and m['params']['uri'] == pu and m['params'].get('version') == 2, 30)
+        with s.lock:
+            msgs = list(s.msgs)
+        out.append(f'alive {int(s.p.poll() is None)}')
+    finally:
+        st = s.close()
+    lines = [f'status {st}'] + out
+    for m in msgs:
+        if m.get('id') == 1:
+            continue
+        lines.append('<| ' + json.dumps(m, separators=(',', ':'), ensure_ascii=False).replace(jd, '$JOB'))
+    with s.lock:
+        fired = [x for x in s.err.decode('utf-8', 'replace').split('\n') if x.startswith('KLK_LSP_FAULT:')]
+    return Result(lines + ['err| ' + x.replace(jd, '$JOB') for x in s.lsp_lines()] + ['fault| ' + x for x in fired])
+
+
 def jobs_stress(ctx):
     def one(c, jd, n):
         st, got = stress(c.k, jd, n)
         if gold.full():
             return Result([f'status {st}'] + text_lines('read| ', got))
         return Result([f'status {st}', f'read {len(got)} {h(got)}'])
-    return [Job('stress', f'stress close after {n} bytes', lambda c, jd, n=n: one(c, jd, n), 3) for n in (100, 300000, sh6.LIVE_MAX)]
+    return ([Job('stress', f'stress close after {n} bytes', lambda c, jd, n=n: one(c, jd, n), 3) for n in (100, 300000, sh6.LIVE_MAX)]
+            + [Job('stress', 'stress unread answers', unread_job, 3)]
+            + [Job('stress', f'stress worker killed {w}', lambda c, jd, w=w: killed_job(c, jd, w), 1) for w in ('analysis', 'request', 'idle', 'fast')]
+            + [Job('stress', 'stress rename cancelled', lambda c, jd: killed_job(c, jd, 'cancel'), 1)]
+            + [Job('stress', f'stress rename cancelled {w}', lambda c, jd, w=w: cancel_job(c, jd, w), 1) for w in ('in analysis', 'late notification', 'late request', 'news')])
 
 
 JOBS = {'sessions': jobs_sessions, 'gen': jobs_gen, 'compl': jobs_compl, 'columns': jobs_columns, 'live': jobs_live, 'fault': jobs_fault, 'batch': jobs_batch, 'stress': jobs_stress, 'multidoc': jobs_multidoc}
@@ -1584,7 +2039,7 @@ def main():
 # every analysis of a text (`crash:MARK`): with R2's cache (§89) the server makes fewer analyses,
 # so these records are the cached server's, and the --nocache run leaves them out. (R3's lazy
 # publish, §92, makes fewer analyses too, but the same with KLK_LSP_NOCACHE=1.)
-NOCACHE_KINDS = ('analysis', 'restore', 'crash')
+NOCACHE_KINDS = ('analysis', 'restore', 'crash', 'stale', 'stale_start')
 
 
 def counts_analyses(j):

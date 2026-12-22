@@ -1,0 +1,8 @@
+//! A module in two parts whose part uses `m`.
+use m;
+
+part q_x;
+
+pub fn k0() -> i64 {
+    k()
+}
