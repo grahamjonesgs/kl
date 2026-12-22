@@ -21577,3 +21577,83 @@ lintrun (1,412), unitgold (777), unittests, lspgold (5,596), lspnocache (1,115),
 selfcheck (10,184 jobs, 10,164 clean, 20 skipped), props (21,482), applyfix (3,774), fixedpoint and
 suite (16,645 passed, 0 failed): all pass, no flake. `refactor_check.py --base main --from-log`: PASS.
 Fixedpoint peaks: 113,340 KiB (x86_64-linux), 114,312 KiB (klausscpu-linux); ceiling 123,904.
+
+## 133. P9b: the deferred renames (2026-12-22)
+
+Branch `p9b` from main 2990d789 (P6 merged), in ~/Documents/src/kl-p9b: the three module renames
+P9 deferred until after R4b (§125.2), the same mechanical step as lt2x.kl → boxviews.kl.
+
+### 133.1 The names
+
+| was | now | what the module does |
+|---|---|---|
+| r9walk.kl | **inplaceparams.kl** | R9: in an admitted closure's body, each parameter that views a view (`*const X`, `X` a plain view, from the bound) may only be read in place; any other use is refused (W4 for a writable item's). Named for its rule, as callonly.kl and viewparams.kl are |
+| f8walk.kl | **addrviews.kl** | F8: the views made by `&` of a view-holding place (and the parameters and results at F8 positions) are found in each function and allowed only on the direct-call path. Named like boxviews.kl, for its kind of view; not "views of views", which R9's parameters and instcheck's refusals are too |
+| jlib.kl | **libregions.kl** | the library regions (`//# closures`, `//# collect`, `//# views`) the loader keeps or blanks by what a program names; its first line already said so |
+
+Function names are kept (`r9_walk`, `walk`, `param_f8`, `blank`, ...), as P9 kept boxviews.kl's.
+The `--sh5` dump's and `check --diag-keys`' pass labels `"r9_walk"` and `"f8walk"` are output, not
+module names, and stay (OPEN_ITEMS, P9).
+
+### 133.2 The step, as a script
+
+klk/tools/rename_p9b.py applies it to any tree, re-runnably (a renamed tree is left alone;
+`--check` lists what it would change): lspR5, lint2, lspRN and kf21 edit some of the same files,
+so their integrations take the branch's side of a conflict and run the script again rather than
+resolve by hand. It was run on each of the four branches' heads (copies): each renamed, and a
+second run found nothing. What it does:
+- `git mv` of the three files and tests/expect/unit-jlib.tests.txt (refused when both an old and
+  a new file exist);
+- in klk/*.kl, ARCHITECTURE, klk/tools/README and tests/unitmisc.rs, the module names as words:
+  `use` lines, qualified names (`jlib.ALL`, `f8walk.walk`), file names, comments. Not the retired
+  Rust klc's (`jlib.rs`, `f8walk.rs`, `jlib::`, "klc's jlib" in lsp_nav.kl), and not `f8walk` on a
+  line that names the `r9_walk` pass rather than the r9walk module (dumpcmd.kl's `--sh5` comments,
+  pipeline.kl's pass ranges) or in a string (the labels). So lsp_complete.kl and lsp_nav.kl, which
+  name only the Rust klc's jlib.rs, are unchanged;
+- jlib's checker unit tests: tests/unit/programs.txt's `jlib.tests` names (the `== ` lines, not
+  the programs) and the records' file and keys become `libregions.tests`; unitmisc.rs's eight
+  `unit: jlib.*` jobs become `unit: libregions.*`, named after the module as the unit records are;
+- fmt-repo's three records re-keyed (`fmt klk/OLD.kl` → `fmt klk/NEW.kl`), written back in
+  expect.py's sorted order.
+
+Not touched: the plans and docs/design (history), the frozen archive (tests/fmtmut and
+frozen-fmtmut.txt name the Rust-era sources' files), and the comments of two corpus programs that
+name f8walk (tests/run/sh5f1_f8_return.kl, tests/fail/sh5f1_f8_swap_never.kl), whose text is
+their records'.
+
+### 133.3 Proof: klk's IR
+
+klk's IR before and after, by main's klc (2990d789's `bootstrap/build.sh`): main.kl at both
+targets and tools.kl at x86_64-linux, through irnorm.py with
+`(klk/)?(r9walk|f8walk|jlib|inplaceparams|addrviews|libregions)\.kl` masked and, in the before IR,
+the module names mapped (`kl.r9walk::` → `kl.inplaceparams::`, `f8walk.Ctx` → `addrviews.Ctx`,
+`kl.g.jlib.ALL` → `kl.g.libregions.ALL`, ...; the closures' names `{closure@r9walk.kl:..}` masked).
+Two kinds of difference, both the rename's:
+- **strings**: two panic tags name a type of the module (`f8walk.Ctx`, `Option<*const
+  f8walk.Src>`), so their constants and lengths change with the name (mapped with their lengths);
+- **`@.loc` columns**: 16 locations on the 11 lines whose qualified names grew, each a call
+  after the name: modules.kl (8 lines, `jlib.` → `libregions.`, +6), pipeline.kl:1168 (+7) and
+  :1172 (+3), check_methods.kl:1173 (+6). The renamed files' own places are unchanged (their
+  code lines didn't move).
+
+With those mapped (each column shifted by the growth of the names before it on its line):
+`irnorm: the same` at all three. The pass label `"f8walk"` is the same constant on both sides.
+
+### 133.4 Checks
+
+`bootstrap/build.sh` at 9849b799: the fixed point holds (x86_64-linux 84,304,809 bytes,
+klausscpu-linux 84,305,518, identical; main's 84,300,531 / 84,301,240: the longer names).
+`klc lint -D warnings klk/main.kl klk/tools.kl` silent; `klc fmt --check klk/*.kl` clean.
+`sh6.py sites`: regenerated, unchanged (306 sites; the rename moves no line).
+
+The record families that could hold a module name, under the corpus lock and kl-heavy.sh (logs
+~/.cache/kl-p9b-tmp/logs), each **0 differ, 0 stale, nothing stored**: the records were moved by
+the script, keys only:
+- unitgold: 777 programs (the 21 `libregions.tests` programs under their new keys);
+- expect `--only fmt,doc,cli,driver`: 10,477 jobs (fmt-repo's three re-keyed records among them);
+- frozen: 52,642 jobs;
+- lspgold: 5,596 jobs (no hover, outline or completion text names a klk module).
+
+Also: `klc test klk/main.kl` (22 passed) and `klk/tools.kl` (33 passed); the suite's eight
+`unit: libregions.*` jobs (`cargo test ... -- "unit: libregions"`, `$KLC` this build): 8 passed.
+The full gates are the supervisor's.

@@ -5018,15 +5018,16 @@ Branch `p9` from main d0b2cdb0. Done: `Done.func` a plain `Func` (its `None` pat
 the compiler writes (decision 7), and expect.py and unitgold.py store klc's text as it is (no
 `klk`-to-`klc` reading; frozen.py keeps it for its digests).
 
+- **The renames deferred to after R4b: done in P9b** (SELF_HOSTING_PLAN §133): r9walk.kl is
+  inplaceparams.kl, f8walk.kl addrviews.kl, jlib.kl libregions.kl (and its unit tests
+  `libregions.tests`, tests/expect/unit-libregions.tests.txt). klk/tools/rename_p9b.py applies
+  them to any tree (a branch merged after P9b: take its side, run the script again).
+
 Open:
-- **Renames deferred to after R4b** (they edit pipeline.kl, and jlib also lsp_complete.kl and
-  lsp_nav.kl): r9walk.kl (R9's in-place walk of admitted closures), f8walk.kl (F8's view walk)
-  and jlib.kl (the library regions the loader keeps or blanks for milestones J, E and LT2).
-  Each is the same mechanical step as lt2x's (§125.2): the file, its `use` lines and calls, the
-  comments and ARCHITECTURE, fmt-repo's key, sh6-sites.txt, and for jlib the unit records'
-  file tests/expect/unit-jlib.tests.txt and tests/unit/programs.txt's `jlib.tests` names.
-  pipeline.kl's pass labels `"r9_walk"` and `"f8walk"` (`check --diag-keys`' `key` lines) are
-  output, not module names: renaming them is a separate, reviewed change.
+- pipeline.kl's pass labels `"r9_walk"` and `"f8walk"` (`check --diag-keys`' `key` lines,
+  `--sh5`'s `pass` lines) are output, not module names: renaming them is a separate, reviewed
+  change. Two corpus programs' comments name f8walk (tests/run/sh5f1_f8_return.kl,
+  tests/fail/sh5f1_f8_swap_never.kl): their text is their records', so they were left.
 - The language server's `Klk-Control`/`Klk-Mark` headers and the `KLK_*` variables keep klk's
   name (protocol and environment, not user text). lsp_log.kl's imitation of a Rust panic names
   klk/lsp_log.kl, a file.
