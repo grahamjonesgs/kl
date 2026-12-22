@@ -21379,3 +21379,49 @@ main --from-log` accepts it (every stored-answer gate classified clean). Neither
 The stage-2 peaks are 0.1 / 0.3 MB over int13's (112,088 / 114,364 KiB), noise: klk/main.kl
 reaches none of R4b's files and the self-compile's IR is int13's byte for byte; the larger is
 9,208 KiB under the ceiling.
+
+## 128. P6: one pipeline driver (2026-12-22)
+
+Branch `p6` from main c228472c, in ~/Documents/src/kl-p6: the post-h2 plan's P6 (§3.4 of
+~/.cache/kl-posth2-tmp/posth2-design.md). L2 (lints in the language server) and R5 (abandoning a
+publish's analysis) run beside it, so P6 keeps to pipeline.kl and its callers, and the language
+server's and lint's calls (`analyze_text`, `analyze_text_m`) keep their signatures. Scratch and logs:
+~/.cache/kl-p6-tmp.
+
+### 128.1 The map (the plan, written first)
+
+Each entry point ran the passes its own way (pipeline.kl at c228472c):
+
+| entry point | callers | front end | passes | stop points | errors | recording, hooks |
+|---|---|---|---|---|---|---|
+| `compile_link` | `klc build`, `run`, `test` (main.kl, selfcheck.kl, dumpcmd.kl); `build_text` (doctest.kl) | `front` (records nothing) | to hook D, then the lowering, link and the tests' or the program's run (its own) | `--dump-at B`, `C`, `D` (`DUMP_RAW`); `--sh5`'s section at the front's refusal and after the walks | the front's refusal: rendered to the `Sink`, 1; the bridge's bugs after the walks (and a B dump with errors), 70; the ownership stages' or mono's errors, or mono not reached: 1 | `SH5_A`/`SH5_B`/`SH5_SECTION`, cheader at hook B (`--lib`); `phase` names `bridge`, `drops`, `mono`; `GQUIET` set and never restored; diagnostics in three lists (`ds`, `checked`, `all`) |
+| `check_file` | `klc check` (`--diag-keys`, `--record`, `--module`); klc-tools' `dump-ide` and `check --fixes` | `front_rec` (`record`, `sites`, `module_ok`) | to hook D | none | the bridge's bugs: exit 70 at once; any error stops mono, not the recording before it | `ide_begin(mode.ide)`/`ide_end`, `graph.REC`, the graphs' notes, `f8_notes`, the held and dropped values' texts; the type tables copied (`snapshot`) for `dump-ide`; the passes' marks for `--diag-keys`; `CHECK_DUMP` |
+| `analyze_text_m` (`analyze_text`) | the language server (lsp_base.kl `analyze`); `klc lint` (lint.kl) | `front_rec` (the document's text, `record`, `module_ok`, `context`) | to hook D | none | the bridge's bugs: a failed analysis; any error stops mono | `ide_begin(true)`/`ide_end`; `hover` gates `graph.REC` and the held and dropped texts; `LINT_HOOK` at hook B; `reached`/`ends`; the type tables taken; the modules cloned; `phase` names `lsp.*` |
+| `flowing_of` | `klc doc`'s store-effect notes (doc.kl) | doc.kl's own (its loads, collect with `force_views`, check), then a copy of `checked_parts`' five passes | `front_rec`'s tail (`linux_library_uses`, expand, recviews, contexts), then to hook D | none | None at any error, the bridge's bugs included | `GQUIET` saved and restored; the flowing set cloned before mono |
+
+Common to all four, written four times: the handlers' places (`hinfo`), `lib_texts`, the bridge,
+the verdicts copied into the `Program` (invariant 30), `Program.texts`/`texts_lib`, R9's and F8's
+walks, `run_checked` with the borrow check on only if nothing before it failed, the ownership
+stages' four diagnostic lists and `hidden_names`, the instance check's seed, `mono.run_handled`.
+
+Not converted, since they stop at or before the checker and share no pass after it: dumpcmd.kl's
+`dump-hir` (stops after collect or at hook A, reads the syntax tree, names the file as given and
+says an unreadable one on stdout, the retired Rust klc's form), genboard.kl `run_check` (a
+synthetic source, `check_lib`'s refusal as `Unable`, the checker alone) and doc.kl's own loads
+(collect only, for its declarations' notes).
+
+**The plan.** One `Plan` (what to run and what to keep), one `Driven` (what the run gives back),
+and `drive(plan)`: the front end (or a checked program given, `Plan.begun`, for doc), the
+checker's follow-ups, the bridge, the walks, hook B, the ownership stages and mono, each step once,
+in the order the four shared. What differed becomes the plan's fields: the module state of one
+analysis (`ide`, `all_libs`), the editor's records after hook B (`hover`), the lint pass at hook
+B (`lint`), `--sh5`'s section (`sh5`), `--lib`'s header (`header`), the bridge's bugs at once or
+after the walks (`bugs_at_once`), the hook whose program comes back and where the run stops
+(`prog_at`: B, C or D), the type tables kept (`tys`: none, copied, taken), the modules kept
+(`mods`), the flowing set kept (`flowing`) and the `phase` names (`phases`). The four entry points
+become wrappers: they parse nothing new, build a plan, call `drive` and turn `Driven` into their
+outputs (render, exit codes, dumps, `Analyzed`, `Option`); the lowering and link stay
+`compile_link`'s. `checked_parts` becomes doc.kl's too, so its copy goes. Invariant 30 names
+`drive`. Nothing a command prints, no IR, diagnostic, record or language server answer changes;
+the ide sites in the wrappers' copies (`held_results`, `dropped`) become one each, so
+`dump-ide`'s site keys name the driver (sh6-sites.txt and sh6-unreached.txt regenerated).
