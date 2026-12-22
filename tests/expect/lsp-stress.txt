@@ -21,9 +21,57 @@ alive 1
 <| {"jsonrpc":"2.0","id":3,"result":{"contents":{"kind":"markdown","value":"```kl\nlet x: i64\n```\n\nlocal variable"},"range":{"start":{"line":2,"character":10},"end":{"line":2,"character":11}}}}
 err| klc lsp: stopped its worker to cancel `textDocument/rename` (request 2)
 
+== stress rename cancelled in analysis
+status 1
+alive 1
+<| {"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{"uri":"file://$JOB/m.kl","diagnostics":[],"version":1}}
+<| {"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{"uri":"file://$JOB/m.kl","diagnostics":[],"version":1}}
+<| {"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{"uri":"file://$JOB/p.kl","diagnostics":[],"version":1}}
+<| {"jsonrpc":"2.0","id":2,"error":{"code":-32800,"message":"the request was cancelled"}}
+<| {"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{"uri":"file://$JOB/m.kl","diagnostics":[],"version":1}}
+<| {"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{"uri":"file://$JOB/p.kl","diagnostics":[{"range":{"start":{"line":3,"character":12},"end":{"line":3,"character":16}},"severity":1,"source":"klc","message":"unknown name `nope`"}],"version":2}}
+<| {"jsonrpc":"2.0","id":3,"result":[{"name":"f","kind":12,"range":{"start":{"line":0,"character":0},"end":{"line":2,"character":1}},"selectionRange":{"start":{"line":0,"character":7},"end":{"line":0,"character":8}},"detail":"fn() -> i64"}]}
+<| {"jsonrpc":"2.0","id":4,"result":{"contents":{"kind":"markdown","value":"```kl\nfn f() -> i64\n```"},"range":{"start":{"line":0,"character":7},"end":{"line":0,"character":8}}}}
+<| {"jsonrpc":"2.0","id":5,"result":{"changes":{"file://$JOB/m.kl":[{"range":{"start":{"line":0,"character":7},"end":{"line":0,"character":8}},"newText":"h"}],"file://$JOB/p.kl":[{"range":{"start":{"line":3,"character":6},"end":{"line":3,"character":7}},"newText":"h"},{"range":{"start":{"line":7,"character":12},"end":{"line":7,"character":13}},"newText":"h"}]}}}
+err| klc lsp: stopped its worker to cancel `textDocument/rename` (request 2)
+fault| KLK_LSP_FAULT: hang 3
+
+== stress rename cancelled late notification
+status 1
+alive 1
+<| {"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{"uri":"file://$JOB/m.kl","diagnostics":[],"version":1}}
+<| {"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{"uri":"file://$JOB/m.kl","diagnostics":[],"version":1}}
+<| {"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{"uri":"file://$JOB/p.kl","diagnostics":[],"version":1}}
+<| {"jsonrpc":"2.0","id":2,"result":{"changes":{"file://$JOB/m.kl":[{"range":{"start":{"line":0,"character":7},"end":{"line":0,"character":8}},"newText":"g"}],"file://$JOB/p.kl":[{"range":{"start":{"line":3,"character":12},"end":{"line":3,"character":13}},"newText":"g"}]}}}
+<| {"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{"uri":"file://$JOB/m.kl","diagnostics":[],"version":1}}
+<| {"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{"uri":"file://$JOB/p.kl","diagnostics":[{"range":{"start":{"line":3,"character":12},"end":{"line":3,"character":16}},"severity":1,"source":"klc","message":"unknown name `nope`"}],"version":2}}
+<| {"jsonrpc":"2.0","id":3,"result":[{"name":"f","kind":12,"range":{"start":{"line":0,"character":0},"end":{"line":2,"character":1}},"selectionRange":{"start":{"line":0,"character":7},"end":{"line":0,"character":8}},"detail":"fn() -> i64"}]}
+<| {"jsonrpc":"2.0","id":4,"result":{"contents":{"kind":"markdown","value":"```kl\nfn f() -> i64\n```"},"range":{"start":{"line":0,"character":7},"end":{"line":0,"character":8}}}}
+<| {"jsonrpc":"2.0","id":5,"result":{"changes":{"file://$JOB/m.kl":[{"range":{"start":{"line":0,"character":7},"end":{"line":0,"character":8}},"newText":"h"}],"file://$JOB/p.kl":[{"range":{"start":{"line":3,"character":6},"end":{"line":3,"character":7}},"newText":"h"},{"range":{"start":{"line":7,"character":12},"end":{"line":7,"character":13}},"newText":"h"}]}}}
+err| klc lsp: stopped its worker to cancel `textDocument/rename` (request 2)
+fault| KLK_LSP_FAULT: hang textDocument/didChange
+fault| KLK_LSP_FAULT: notify textDocument/didChange
+
+== stress rename cancelled late request
+status 1
+alive 1
+<| {"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{"uri":"file://$JOB/m.kl","diagnostics":[],"version":1}}
+<| {"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{"uri":"file://$JOB/m.kl","diagnostics":[],"version":1}}
+<| {"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{"uri":"file://$JOB/p.kl","diagnostics":[],"version":1}}
+<| {"jsonrpc":"2.0","id":2,"result":{"changes":{"file://$JOB/m.kl":[{"range":{"start":{"line":0,"character":7},"end":{"line":0,"character":8}},"newText":"g"}],"file://$JOB/p.kl":[{"range":{"start":{"line":3,"character":12},"end":{"line":3,"character":13}},"newText":"g"}]}}}
+<| {"jsonrpc":"2.0","id":3,"result":{"contents":{"kind":"markdown","value":"```kl\nfn m.f() -> i64\n```"},"range":{"start":{"line":7,"character":10},"end":{"line":7,"character":13}}}}
+<| {"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{"uri":"file://$JOB/m.kl","diagnostics":[],"version":1}}
+<| {"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{"uri":"file://$JOB/p.kl","diagnostics":[{"range":{"start":{"line":3,"character":12},"end":{"line":3,"character":16}},"severity":1,"source":"klc","message":"unknown name `nope`"}],"version":2}}
+<| {"jsonrpc":"2.0","id":4,"result":[{"name":"f","kind":12,"range":{"start":{"line":0,"character":0},"end":{"line":2,"character":1}},"selectionRange":{"start":{"line":0,"character":7},"end":{"line":0,"character":8}},"detail":"fn() -> i64"}]}
+<| {"jsonrpc":"2.0","id":5,"result":{"contents":{"kind":"markdown","value":"```kl\nfn f() -> i64\n```"},"range":{"start":{"line":0,"character":7},"end":{"line":0,"character":8}}}}
+<| {"jsonrpc":"2.0","id":6,"result":{"changes":{"file://$JOB/m.kl":[{"range":{"start":{"line":0,"character":7},"end":{"line":0,"character":8}},"newText":"h"}],"file://$JOB/p.kl":[{"range":{"start":{"line":3,"character":6},"end":{"line":3,"character":7}},"newText":"h"},{"range":{"start":{"line":7,"character":12},"end":{"line":7,"character":13}},"newText":"h"}]}}}
+err| klc lsp: stopped its worker to cancel `textDocument/rename` (request 2)
+fault| KLK_LSP_FAULT: hang 3
+
 == stress unread answers
 status 1
 answers 300 of 300, in order 1
+worker blocked in its write 1
 held 1
 
 == stress worker killed analysis
@@ -33,12 +81,20 @@ alive 1
 <| {"jsonrpc":"2.0","id":2,"result":null}
 err| klc lsp: its worker was killed by signal 9 (out of memory, or by another process) in an analysis of /kl-nowhere/rn.kl
 
+== stress worker killed fast
+status 1
+alive 0
+<| {"jsonrpc":"2.0","method":"window/showMessage","params":{"type":2,"message":"klc lsp's worker was killed 3 times in a minute, the last by signal 9 (out of memory, or by another process): klc lsp starts it again each time, and stops after more than 30 in a minute"}}
+killed 31
+err| klc lsp: its worker was killed from outside more than 30 times in a minute, the last by signal 9 (out of memory, or by another process)
+
 == stress worker killed idle
 status 1
 alive 1
 <| {"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{"uri":"file:///kl-nowhere/rn.kl","diagnostics":[],"version":1}}
 <| {"jsonrpc":"2.0","id":2,"result":{"contents":{"kind":"markdown","value":"```kl\nlet x: i64\n```\n\nlocal variable"},"range":{"start":{"line":2,"character":10},"end":{"line":2,"character":11}}}}
 <| {"jsonrpc":"2.0","id":3,"result":{"contents":{"kind":"markdown","value":"```kl\nlet x: i64\n```\n\nlocal variable"},"range":{"start":{"line":2,"character":10},"end":{"line":2,"character":11}}}}
+<| {"jsonrpc":"2.0","method":"window/showMessage","params":{"type":2,"message":"klc lsp's worker was killed 3 times in a minute, the last by signal 9 (out of memory, or by another process): klc lsp starts it again each time, and stops after more than 30 in a minute"}}
 <| {"jsonrpc":"2.0","id":4,"result":{"contents":{"kind":"markdown","value":"```kl\nlet x: i64\n```\n\nlocal variable"},"range":{"start":{"line":2,"character":10},"end":{"line":2,"character":11}}}}
 <| {"jsonrpc":"2.0","id":5,"result":{"contents":{"kind":"markdown","value":"```kl\nlet x: i64\n```\n\nlocal variable"},"range":{"start":{"line":2,"character":10},"end":{"line":2,"character":11}}}}
 <| {"jsonrpc":"2.0","id":6,"result":{"contents":{"kind":"markdown","value":"```kl\nlet x: i64\n```\n\nlocal variable"},"range":{"start":{"line":2,"character":10},"end":{"line":2,"character":11}}}}
@@ -50,5 +106,5 @@ killed 7
 status 1
 alive 1
 <| {"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{"uri":"file:///kl-nowhere/rn.kl","diagnostics":[],"version":1}}
-<| {"jsonrpc":"2.0","id":2,"error":{"code":-32803,"message":"klc lsp's worker was killed by signal 15 while answering `textDocument/hover` (out of memory, or by another process)"}}
-err| klc lsp: its worker was killed by signal 15 (out of memory, or by another process) in `textDocument/hover`
+<| {"jsonrpc":"2.0","id":2,"error":{"code":-32803,"message":"klc lsp's worker was killed by signal 15 while answering `textDocument/hover` (by another process)"}}
+err| klc lsp: its worker was killed by signal 15 (by another process) in `textDocument/hover`
