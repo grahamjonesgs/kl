@@ -317,6 +317,32 @@ diff| -        let x = mk(20).k;
 diff| -        x // lint: let_and_return
 diff| +        mk(20).k // lint: let_and_return
 
+== lintfix tests/lint/let_and_return_parens.kl
+status 0
+klc lint: tests/lint/let_and_return_parens.kl: fixed 5 (needless_return 2, let_and_return 3)
+run status 0
+run| true 11 1 true 6
+run: the same before and after --fix
+run-checked: the same before and after --fix
+diff| @@ -8,2 +8 @@
+diff| -    let r = { a } == { b };
+diff| -    r // lint: let_and_return
+diff| +    ({ a } == { b }) // lint: let_and_return
+diff| @@ -13,2 +12 @@
+diff| -    let n = match k { 0 => 1, _ => 2 } + 10;
+diff| -    n // lint: let_and_return
+diff| +    (match k { 0 => 1, _ => 2 } + 10) // lint: let_and_return
+diff| @@ -18,2 +16 @@
+diff| -    let n = if k > 0 { 1 } else { 2 };
+diff| -    n // lint: let_and_return
+diff| +    if k > 0 { 1 } else { 2 } // lint: let_and_return
+diff| @@ -23 +20 @@
+diff| -    return { a } < { b }; // lint: needless_return
+diff| +    ({ a } < { b }) // lint: needless_return
+diff| @@ -27 +24 @@
+diff| -    return match k { 0 => 1, _ => 2 } * 3 // lint: needless_return
+diff| +    (match k { 0 => 1, _ => 2 } * 3) // lint: needless_return
+
 == lintfix tests/lint/levels/attrs.kl
 status 1
 klc lint: tests/lint/levels/attrs.kl: fixed 5 (unused_variable 3, while_true 2)

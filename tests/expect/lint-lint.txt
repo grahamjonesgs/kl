@@ -440,6 +440,43 @@ err|    |             ^
 err|   = help: write its value as the block's last expression
 err|   = note: lint `let_and_return` (style)
 
+== lint tests/lint/let_and_return_parens.kl
+status 0
+err| tests/lint/let_and_return_parens.kl:9:5: warning: `r` is returned right after it is bound
+err| 9 |     r // lint: let_and_return
+err|   |     ^
+err| tests/lint/let_and_return_parens.kl:8:9: note: bound here
+err| 8 |     let r = { a } == { b };
+err|   |         ^
+err|   = help: write its value as the block's last expression
+err|   = note: lint `let_and_return` (style)
+err| tests/lint/let_and_return_parens.kl:14:5: warning: `n` is returned right after it is bound
+err| 14 |     n // lint: let_and_return
+err|    |     ^
+err| tests/lint/let_and_return_parens.kl:13:9: note: bound here
+err| 13 |     let n = match k { 0 => 1, _ => 2 } + 10;
+err|    |         ^
+err|   = help: write its value as the block's last expression
+err|   = note: lint `let_and_return` (style)
+err| tests/lint/let_and_return_parens.kl:19:5: warning: `n` is returned right after it is bound
+err| 19 |     n // lint: let_and_return
+err|    |     ^
+err| tests/lint/let_and_return_parens.kl:18:9: note: bound here
+err| 18 |     let n = if k > 0 { 1 } else { 2 };
+err|    |         ^
+err|   = help: write its value as the block's last expression
+err|   = note: lint `let_and_return` (style)
+err| tests/lint/let_and_return_parens.kl:23:5: warning: `return` at the end of a function: the body's value is returned anyway
+err| 23 |     return { a } < { b }; // lint: needless_return
+err|    |     ^^^^^^^^^^^^^^^^^^^^
+err|   = help: write the value alone, as the body's last expression
+err|   = note: lint `needless_return` (style)
+err| tests/lint/let_and_return_parens.kl:27:5: warning: `return` at the end of a function: the body's value is returned anyway
+err| 27 |     return match k { 0 => 1, _ => 2 } * 3 // lint: needless_return
+err|    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+err|   = help: write the value alone, as the body's last expression
+err|   = note: lint `needless_return` (style)
+
 == lint tests/lint/levels/attrs.kl
 status 1
 err| tests/lint/levels/attrs.kl:10:4: error: function `loud` is never used
