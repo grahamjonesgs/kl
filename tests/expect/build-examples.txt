@@ -683,8 +683,8 @@ err| 22 |     wait until !Uart.status.tx_busy;
 err|    |                 ^^^^^^^^^^^^^^^^^^^
 err|   = note: a klausscpu-linux program may use only the registers /dev/klausscpu-mmio whitelists: Rgb.led1, Rgb.led2, Seg7.low, Seg7.high, Seg7.all, Seg7.blank, Seg7.raw, Seg7.mode, Board.leds, Board.switches, Timer.count, Timer.clock_ms, Timer.cpu_features
 err|   = help: build for bare metal (`--target klausscpu-none`)
-err| examples/uart_hello.kl:12:9: error: `uart.putc` is for bare metal only: it uses `Uart.status` (0xF0010010), which Linux doesn't allow a program
-err| 12 |         uart.putc('0' + i as u8);
+err| examples/uart_hello.kl:11:9: error: `uart.putc` is for bare metal only: it uses `Uart.status` (0xF0010010), which Linux doesn't allow a program
+err| 11 |         uart.putc('0' + i as u8);
 err|    |         ^^^^^^^^^
 err| lib/uart.kl:22:17: note: module `uart` uses `Uart.status` here
 err| 22 |     wait until !Uart.status.tx_busy;
@@ -702,8 +702,8 @@ err| 22 |     wait until !Uart.status.tx_busy;
 err|    |                 ^^^^^^^^^^^^^^^^^^^
 err|   = note: a klausscpu-linux program may use only the registers /dev/klausscpu-mmio whitelists: Rgb.led1, Rgb.led2, Seg7.low, Seg7.high, Seg7.all, Seg7.blank, Seg7.raw, Seg7.mode, Board.leds, Board.switches, Timer.count, Timer.clock_ms, Timer.cpu_features
 err|   = help: build for bare metal (`--target klausscpu-none`)
-err| examples/uart_hello.kl:12:9: error: `uart.putc` is for bare metal only: it uses `Uart.status` (0xF0010010), which Linux doesn't allow a program
-err| 12 |         uart.putc('0' + i as u8);
+err| examples/uart_hello.kl:11:9: error: `uart.putc` is for bare metal only: it uses `Uart.status` (0xF0010010), which Linux doesn't allow a program
+err| 11 |         uart.putc('0' + i as u8);
 err|    |         ^^^^^^^^^
 err| lib/uart.kl:22:17: note: module `uart` uses `Uart.status` here
 err| 22 |     wait until !Uart.status.tx_busy;
@@ -721,8 +721,8 @@ err| 22 |     wait until !Uart.status.tx_busy;
 err|    |                 ^^^^^^^^^^^^^^^^^^^
 err|   = note: a klausscpu-linux program may use only the registers /dev/klausscpu-mmio whitelists: Rgb.led1, Rgb.led2, Seg7.low, Seg7.high, Seg7.all, Seg7.blank, Seg7.raw, Seg7.mode, Board.leds, Board.switches, Timer.count, Timer.clock_ms, Timer.cpu_features
 err|   = help: build for bare metal (`--target klausscpu-none`)
-err| examples/uart_hello.kl:12:9: error: `uart.putc` is for bare metal only: it uses `Uart.status` (0xF0010010), which Linux doesn't allow a program
-err| 12 |         uart.putc('0' + i as u8);
+err| examples/uart_hello.kl:11:9: error: `uart.putc` is for bare metal only: it uses `Uart.status` (0xF0010010), which Linux doesn't allow a program
+err| 11 |         uart.putc('0' + i as u8);
 err|    |         ^^^^^^^^^
 err| lib/uart.kl:22:17: note: module `uart` uses `Uart.status` here
 err| 22 |     wait until !Uart.status.tx_busy;
@@ -735,19 +735,19 @@ status 0
 
 == build examples/uart_hello.kl klausscpu-none -g
 status 0
-ir c5232420076cb63e
+ir 7f13d2aaa6538bdf
 
 == build examples/uart_hello.kl x86_64-linux
 status 0
 
 == build examples/uart_hello.kl x86_64-linux --checked
 status 0
-ir b0583dc60b6bd618
+ir c66e3483a99adbc9
 
 == build examples/uart_hello.kl x86_64-linux -g
 status 0
-ir 2b737d1651d03f07
+ir 276dcb06ba67e006
 
 == build examples/uart_hello.kl x86_64-linux -g --checked
 status 0
-ir 7c0c7b95d0a9f95c
+ir 2900af42e83369f6

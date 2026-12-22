@@ -1743,13 +1743,13 @@ err|   = note: lint `unused_variable` (unused)
 
 == lint tests/lint/unused_variable_stored.kl
 status 0
-err| tests/lint/unused_variable_stored.kl:16:9: warning: `total` is assigned to, but never read
-err| 16 |     var total = 0; // lint: unused_variable
+err| tests/lint/unused_variable_stored.kl:17:9: warning: `total` is assigned to, but never read
+err| 17 |     var total = 0; // lint: unused_variable
 err|    |         ^^^^^
 err|   = help: remove it and what is stored into it, or use the value
 err|   = note: lint `unused_variable` (unused)
-err| tests/lint/unused_variable_stored.kl:18:9: warning: `count` is assigned to, but never read
-err| 18 |     var count = 0; // lint: unused_variable
+err| tests/lint/unused_variable_stored.kl:19:9: warning: `count` is assigned to, but never read
+err| 19 |     var count = 0; // lint: unused_variable
 err|    |         ^^^^^
 err|   = help: remove it and what is stored into it, or use the value
 err|   = note: lint `unused_variable` (unused)

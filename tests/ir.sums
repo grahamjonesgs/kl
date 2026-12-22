@@ -3333,5 +3333,5 @@ e1071e3b91e0d87e klausscpu-none examples/sensor_maths.kl
 5b66f07db66fc81e x86_64-linux examples/switch_watch.kl
 006b53351330e114 klausscpu-linux examples/switch_watch.kl
 77dba66be85a841f klausscpu-none examples/switch_watch.kl
-7e19be8648c8104a x86_64-linux examples/uart_hello.kl
-6641aaed5f8c9226 klausscpu-none examples/uart_hello.kl
+a248743f2d90808d x86_64-linux examples/uart_hello.kl
+ba7f3d79ce582dc5 klausscpu-none examples/uart_hello.kl
