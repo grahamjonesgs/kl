@@ -31,7 +31,7 @@
 //! A directory given with `--libdir`/`--lib` or KLK_LIB is only checked against them.
 //!
 //! Relies on: lexer.kl, parser.kl, jlib.kl, paths.kl, libtext.kl, ast.kl, diag.kl, symtab.kl.
-//! Called from pipeline.kl (`front_rec`: every command's front end, and the language server's
+//! Called from pipeline.kl (`front`: every command's front end, and the language server's
 //! analysis), doc.kl, genboard.kl and klc-tools' `dump-ast` (dumpcmd.kl).
 use ast.{Ast, Ident, Module, Part, Use};
 use diag.{Diag, Diags, Source, Span};

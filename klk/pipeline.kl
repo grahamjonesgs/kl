@@ -2,46 +2,53 @@
 //! the entry points the language server, `doc`, `test --doc` and the hidden dumps use.
 //! Stage: driver for the whole compiler; main.kl and the tools call it.
 //!
-//! Order of the passes (`front_rec`, then `check_file` for a check or `compile_link` for a build):
-//! read; lexer and parser (ast.kl arenas); `modules.load_files`; `merge.merge`; `collect.collect`
-//! and `check.check` (names, then bodies, giving hir.kl's program); the AST dropped (`phase
-//! "ast"`); the checker's follow-ups (`checked_parts`: call-only, view parameters, obligations;
-//! then `linux_library_uses`, `expand`, `recviews`, `contexts`); `bridge` (the checker's result
-//! made into the `hir.Program`); `r9walk`/`f8walk` (the view walks); `ownstage.run_checked`
-//! (hoist, exits, call regions; holders, the graphs, the drops' analysis and the borrow check
-//! with moves and loans; `drops.apply`);
-//! `mono.run_handled` (with the instance checks, instcheck.kl); `lower.lower_ir` (LLVM IR text,
-//! spilled to a file function by function: spill.kl); `build.link` (clang). `klk check` stops
-//! before the lowering and judges the program. `KLK_PHASES=1` prints each stage's time and
-//! memory (`phase`); in the language server's analysis (`analyze_text_m`) also its own stages,
-//! named `lsp.*`: the front end and checker, the bridge, the walks, ownership, the graph's notes,
-//! the held results' and the drops' hover texts, mono (R7's profile, SELF_HOSTING_PLAN §118).
+//! One driver runs the passes (P6, SELF_HOSTING_PLAN §128): `drive(plan)`, with a `Plan` (the
+//! program, how the front end reads it, and what to record, keep, print and where to stop) and a
+//! `Driven` (where it stopped, the diagnostics, what the plan kept). Its order: `front` (read;
+//! lexer and parser, ast.kl arenas; `modules.load_files`; `merge.merge`; `collect.collect` and
+//! `check.check`, names then bodies, giving hir.kl's program; the AST dropped, `phase "ast"`; the
+//! checker's follow-ups, `checked_parts`: call-only, view parameters, obligations, the mixed rule;
+//! then `after_parts`: `linux_library_uses`, `expand`, `recviews`, `contexts`); `bridge` (the
+//! checker's result made into the `hir.Program`); `r9walk`/`f8walk` (the view walks); hook B;
+//! `ownstage.run_checked` (hoist, exits, call regions; holders, the graphs, the drops' analysis
+//! and the borrow check with moves and loans; `drops.apply`); `mono.run_handled` (with the
+//! instance checks, instcheck.kl), hook D. An error stops the run before the bridge, or before
+//! mono. The build goes on in `compile_link`: `lower.lower_ir` (LLVM IR text, spilled to a file
+//! function by function: spill.kl) and `build.link` (clang). `KLK_PHASES=1` prints each stage's
+//! time and memory (`phase`): the front end's in every run, the build's (`bridge`, `drops`,
+//! `mono`, `lower`, `link`) and, in the language server's analysis, its own stages, named `lsp.*`
+//! (R7's profile, SELF_HOSTING_PLAN §118).
 //!
-//! Main entry points: `build_cmd`, `test_cmd`, `run_prog_cmd`, `check_cmd` (all main.kl,
-//! selfcheck.kl and dumpcmd.kl), `check_file` (dumpcmd.kl's `dump-ide`), `ide_begin`/`ide_end` (the module state of one analysis),
-//! `build_text` (doctest.kl: a program given as text, built in memory), `analyze_text` and
-//! `LSP_FRONT_HOOK` (lsp_base.kl and lsp_server.kl: one analysis of a document, with what the
-//! index recorded), `flowing_of` and `text_arg` (doc.kl). `testrun.run` runs the built tests
-//! (testrun.kl).
+//! The entry points are wrappers of `drive`, each a plan in and its outputs out: `compile_link`
+//! (`build_cmd`, `test_cmd`, `run_prog_cmd`: main.kl, selfcheck.kl and dumpcmd.kl; `build_text`,
+//! doctest.kl: a program given as text, built in memory), `check_file` (`check_cmd`, and
+//! dumpcmd.kl's `dump-ide` and `check --fixes`), `analyze_text` and `analyze_text_m` (lsp_base.kl
+//! and lint.kl: one analysis of a document, with what the index recorded) and `flowing_of`
+//! (doc.kl, from a program it checked through `checked_parts` itself). Also: `ide_begin`/`ide_end`
+//! (the module state of one analysis), `LSP_FRONT_HOOK` (lsp_server.kl), `text_arg` (doc.kl).
+//! `testrun.run` runs the built tests (testrun.kl).
 //!
 //! Every check runs (ownership, borrowing, lifetimes; nothing is trusted). The bridge fails closed
 //! on a state only a klk bug makes (a function or global the checker gave no result, an error type
 //! no error explains, a plain-view admission without its record, a missing test): `bridge_bugs`,
 //! `error: internal error in klc: bridge REASON (please report this)`, exit 70, as the lowering's
-//! own (`klk check` at once; the editor's analysis as a failed one, lsp_base.kl `FAILED`;
+//! own (`klk check` at once, `Plan.bugs_at_once`; the build after the walks of views; the
+//! editor's analysis as a failed one, lsp_base.kl `FAILED`;
 //! `KLK_BRIDGE_FAULT=REASON`, hidden, reports REASON for the tests). `--trust` is refused with a
 //! message that says so (`trust_gone`); `--keep-going` is accepted and does nothing.
 //!
 //! Invariants:
-//!  - The AST is gone after `front_rec`'s `phase "ast"`: every later pass reads the HIR, or takes
-//!    what it needs from the AST before then. Established in `front_rec`;
-//!    relied on by every pass from `checked_parts` on, whose index into a freed arena panics.
+//!  - The AST is gone after `front`'s `phase "ast"`: every later pass reads the HIR, or takes what
+//!    it needs from the AST before then. Established in `front`; relied on by every pass from
+//!    `checked_parts` on, whose index into a freed arena panics.
 //!  - `Program.admitted` (the plain views a call may take: the checker's admissions, check.kl
 //!    `admit_param`, `admit_own`, `admit_value`) is recorded by the checker and read by holders,
 //!    graph, r9walk, boxviews, instreg and mono; a checked call that would admit a plain view without a
 //!    record is refused (`bridge`, reason `sh5-admitted`).
-//!  - `marks` (the diagnostics' count after the checker and after each follow-up pass) is filled
-//!    by `front_rec` and read by `check_file` for `klk check`'s per-pass keys.
+//!  - The passes run in one place, `drive` (ARCHITECTURE invariant 30): an entry point changes
+//!    what runs only through its `Plan`. `Driven.marks` (the diagnostics' count after the checker
+//!    and after each follow-up pass) is filled by `front` and `after_parts`, `walks`, `post` and
+//!    `mono_at` by `stages`; `check_file` reads them for `klk check`'s per-pass keys.
 //!  - The hidden dumps print only through the hooks `DUMP_RAW`, `SH5_A`, `SH5_B`, `SH5_SECTION` and
 //!    `CHECK_DUMP`, which klc-tools' dumpcmd.kl sets and which are None in `klc`: this module uses
 //!    no printer (dump.kl, dumphir.kl, dumpide.kl, hirio.kl), so `klc` loads none (ARCHITECTURE
@@ -1541,15 +1548,14 @@ pub struct IdeRun {
     quiet0: bool,
 }
 
-/// Starts one analysis (`check_file`; the language server's, which runs
-/// many in one process): the module state the recording path uses starts
-/// clean, and `jlib.ALL` (every library region loaded, whatever the
-/// program names) is `all` until `ide_end`. That state is:
-/// - `graph.REC` and `graph.NOTES`: the graph builder's notes for the
-///   editor, kept while the borrow check's graphs are built. Between `ide_begin` and
-///   `ide_end` the analysis sets `graph.REC = rec.on` before
-///   `ownstage.run_checked` (which narrows and restores it) and calls
-///   `graph_notes` after `run_checked` and after mono;
+/// Starts one analysis (`drive` with `Plan.ide`: `check_file`'s, and the language server's, which
+/// runs many in one process): the module state the recording path uses starts clean, and
+/// `jlib.ALL` (every library region loaded, whatever the program names) is `all` until
+/// `ide_end`. That state is:
+/// - `graph.REC` and `graph.NOTES`: the graph builder's notes for the editor, kept while the
+///   borrow check's graphs are built. Between `ide_begin` and `ide_end`, `drive` sets `graph.REC`
+///   (the recorder's `on`, with `Plan.hover`) before `ownstage.run_checked` (which narrows and
+///   restores it) and calls `graph_notes` after `run_checked` and after mono;
 /// - `jlib.ALL`;
 /// - `check.PRE`: what `len_hook`'s checker leaves for the next `new_ck`;
 /// - `graph.GQUIET`: no builder inputs lines (stderr only).
@@ -2414,11 +2420,12 @@ pub var LSP_FRONT_HOOK: Option<fn(*const ast.Module, *const merge.Modules, *cons
 /// `LSP_FRONT_HOOK`.
 pub var LINT_FRONT_HOOK: Option<fn(*const ast.Module, *const merge.Modules, *const ast.Ast, *const Syms, str)> = None;
 
-/// The lint pass (klc-tools' `lint`, lint_rules.kl `hook`; None in `klc`, so `build`, `run`,
-/// `test` and `check` never call it): `analyze_text` gives it the program at hook B, after the
-/// walks of views and before `ownstage.run_checked` consumes it, with the index, the import
-/// records (merge.kl `take_imports`, L3) and the sources, each read-only. Called only when the
-/// front end refused nothing (SELF_HOSTING_PLAN §86).
+/// The lint pass (klc-tools' `lint`, lint_rules.kl `hook`; None in `klc`, and called only with
+/// `Plan.lint`, so `build`, `run`, `test` and `check` never call it): `drive` gives it the
+/// analysis' (`analyze_text_m`'s) program at hook B, after the walks of views and before
+/// `ownstage.run_checked` consumes it, with the index, the import records (merge.kl
+/// `take_imports`, L3) and the sources, each read-only. Called only when the front end refused
+/// nothing and the bridge found no bug (SELF_HOSTING_PLAN §86).
 pub var LINT_HOOK: Option<fn(*const hir.Program, *const ide.Index, *const merge.ImportUses, *const Source)> = None;
 
 /// What the language server's analysis of a document found (the front end's result less the
