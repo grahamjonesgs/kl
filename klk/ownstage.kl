@@ -13,7 +13,9 @@
 //! `held_value_gates` and `view_items`; and `drops.apply` when `apply` and no
 //! error. The results are `Checked`: each pass's diagnostics, in the order
 //! pipeline.kl reports them (`own`, `borrow`, `gates`, `items`), `xpart`,
-//! `flowing`, and the held results' classes.
+//! `flowing`, and the held results' classes. `STOP_HOOK` (R5, the language
+//! server's publish analysis only) is asked after each function of its loops,
+//! and a yes ends the stage at once (`Checked.stopped`).
 //! Other entry points: `held_classes` / `Classes` (which view of a parameter a
 //! held result is: place, child or copy, graph.kl's `HC_*`), `view_items`
 //! (the rule for an `impl` whose associated type is a view), `held_texts` (the language server's hover), `hidden_names`
@@ -426,11 +428,14 @@ pub struct Checked {
     /// The held results' classes where the borrow check ran (`ran`;
     /// moved, not copied): the editor's `held_results` (SH6e).
     classes: collections.HashMap<i64, ClassRec>,
+    /// R5: `STOP_HOOK` ended the stage between two functions: what is
+    /// here is partial and is not to be read (pipeline.kl drops the run).
+    stopped: bool,
 }
 
 impl Checked {
     pub fn new() -> Checked {
-        Checked { own: [], borrow: [], gates: [], items: [], xpart: [], flowing: [], ran: false, classes: collections.HashMap.new() }
+        Checked { own: [], borrow: [], gates: [], items: [], xpart: [], flowing: [], ran: false, classes: collections.HashMap.new(), stopped: false }
     }
 
     pub fn has_errors(self) -> bool {
@@ -485,6 +490,9 @@ pub fn run_checked(p: Program, regions: *i64, c: *Checked, borrow: bool, apply: 
         holders.own_run(&q, k, &ds);
         for d in ds.iter() {
             c.own.push(d.clone());
+        }
+        if stop_asked(c) {
+            return q;
         }
     }
     if c.has_errors() {
@@ -542,6 +550,13 @@ pub fn run_checked(p: Program, regions: *i64, c: *Checked, borrow: bool, apply: 
         bd.p.f8_leave(old8);
         all.push(fd);
         per.push(r);
+        if stop_asked(c) {
+            break;
+        }
+    }
+    if c.stopped {
+        graph.REC = rec_was;
+        return take(&bd.p);
     }
     var gates: [dyn]Diag = [];
     if run_b && xp.len > 0 {
@@ -583,9 +598,16 @@ pub fn run_checked(p: Program, regions: *i64, c: *Checked, borrow: bool, apply: 
                 bd.p.f8_leave(old8);
                 all[j] = fd;
                 per[j] = r;
+                if stop_asked(c) {
+                    break;
+                }
             }
             bd.flowing = collections.HashSet.new();
         }
+    }
+    if c.stopped {
+        graph.REC = rec_was;
+        return take(&bd.p);
     }
     if run_b && flowing.len > 0 {
         // (SH5f2: LT1+'s flow passes and F6's gate, with the xpart set
@@ -632,6 +654,25 @@ pub fn run_checked(p: Program, regions: *i64, c: *Checked, borrow: bool, apply: 
     }
     graph.REC = rec_was;
     take(&bd.p)
+}
+
+/// R5 (SELF_HOSTING_PLAN §134): the language server's question whether the
+/// analysis under way is stale (pipeline.kl sets it only for a plan that asks,
+/// `Plan.cancel`: a publish's analysis in the server; None in `klc`, `klc
+/// lint`, requests, probes and restores). `run_checked` asks it after each
+/// function of its loops; on a yes it ends at once with `Checked.stopped` set,
+/// its lists partial and the drops' plans not applied, never read.
+pub var STOP_HOOK: Option<fn() -> bool> = None;
+
+/// R5: does `STOP_HOOK` say stop (`c.stopped` then set)? False without one.
+fn stop_asked(c: *Checked) -> bool {
+    if let Some(h) = STOP_HOOK {
+        if h() {
+            c.stopped = true;
+            return true;
+        }
+    }
+    false
 }
 
 /// One function's borrow check in `run_checked` (`check_run`): its
