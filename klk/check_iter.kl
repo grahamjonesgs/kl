@@ -2843,7 +2843,7 @@ impl Ck {
         }
         if !str_in(methods[..], m) {
             var d = Diag.error(name.span, format("`", tname, "` has no method `", m, "`")).note(None, format("its methods are: ", join_strs(methods[..], ", ")));
-            if jlib.iter_method(m) {
+            if libregions.iter_method(m) {
                 d = d.note(None, format("`", m, "` is a method of the prelude's `Iterator`, which this module's own `Iterator` hides here"));
             } else if let Some(n) = not_in_j(m) {
                 d = d.note(None, format("`", m, "`: ", n));

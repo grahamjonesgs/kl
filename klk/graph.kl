@@ -30,7 +30,7 @@
 //!
 //! Invariants: the program has had `hoist.hoist_lends`, `drops.number_exits` and
 //! `instreg.fill_call_regions` applied (ownstage.kl `run_checked`), and
-//! pipeline.kl has run f8walk.kl / r9walk.kl before it; the builder relies on those marks and on
+//! pipeline.kl has run addrviews.kl / inplaceparams.kl before it; the builder relies on those marks and on
 //! holders.kl's `holder_info`, `r9_root` and `param_f8`.
 //!
 //! Relies on: hir.kl (`Program`, expressions, patterns), types.kl, holders.kl,

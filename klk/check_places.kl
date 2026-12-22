@@ -1205,7 +1205,7 @@ impl Ck {
         }
         if self.is_f8_addr(p) {
             // (The program has F8 forms; each one's span is recorded, for
-            // f8walk.kl: `f8_form`, `Names.f8_forms`.)
+            // addrviews.kl: `f8_form`, `Names.f8_forms`.)
             let ff = self.mo.f8_form;
             ff(self, span);
             let a = self.place_access(p);
