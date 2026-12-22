@@ -1,0 +1,21 @@
+// klc lint's `let_and_return` when the value starts with a block-like expression (the third
+// review's m3): `let x = if c { 10 } else { 20 } - 1; x` becomes the value bracketed, which
+// as a block's last expression would otherwise be the `if` and then `- 1`. A value that is
+// one `if` whole isn't bracketed.
+// lint-run
+fn a(c: bool) -> i64 {
+    let x = if c { 10 } else { 20 } - 1;
+    x // lint: let_and_return
+}
+
+fn main() {
+    let v = {
+        let y = match 3 { 3 => 7, _ => 8 } * 2;
+        y // lint: let_and_return
+    };
+    let w = {
+        let z = if v > 3 { v } else { 0 };
+        z // lint: let_and_return
+    };
+    print(a(true), " ", v, " ", w, "\n");
+}

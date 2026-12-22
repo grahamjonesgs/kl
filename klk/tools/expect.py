@@ -1707,7 +1707,98 @@ def lint_jobs(ctx):
         res.problems += [f'{where}: a lint attribute in klk (klk/.kllint sets klk\'s levels)' for where in found]
         return res
     jobs.append(Job('lint', 'lint-cli', 'lint klk attributes', seed_attrs))
+    for case in LINT_SAFETY:
+        jobs.append(Job('lint', 'lint-cli', f'lint-cli --fix safety {case}', lambda ctx, jd, case=case: lint_safety(ctx, jd, case)))
     return jobs
+
+
+# ---- `klc lint --fix` never damages the file (the third review's M1, KF21, SELF_HOSTING_PLAN §131)
+#
+# Each case runs `klc lint --fix p.kl` on a program with one fix (`while true` to `loop`), padded
+# with a comment past 16 KB, under KLK_LINT_PAUSE=1: --fix stops before it writes, and the file
+# must still be as it was there (every trial was in memory). Then the case: `interrupt` sends
+# SIGINT to the command there; `changed` saves a line to the file meanwhile; `rodir` makes the
+# directory read-only, `readonly` the file; `full` runs with a 16 KB file-size limit (SIGXFSZ
+# ignored: a full disk's ENOSPC as EFBIG); `link` fixes p.kl, a symbolic link to real/q.kl; `ok`
+# lets it write. The record: the status, stderr, the file's state and what else is left beside
+# it (a temporary file would be). The expected state is a problem when it isn't met.
+LINT_SAFETY = ['ok', 'interrupt', 'changed', 'rodir', 'readonly', 'full', 'link']
+LINT_SAFETY_LIMIT = 16384
+LINT_SAFETY_TEXT = ('fn main() {\n    var n = 0;\n    while true {\n        n += 1;\n        if n == 3 {\n            break;\n'
+                    '        }\n    }\n    print(n, "\\n");\n}\n'
+                    + ''.join(f'// {i:03}: a line of a comment that makes the file larger than the limit\n' for i in range(300)))
+
+
+def lint_safety(ctx, jd, case):
+    if case in ('rodir', 'readonly') and os.geteuid() == 0:
+        return Result(skip='run as root: a read-only mode doesn\'t stop it')
+    d = os.path.join(jd, 'src')
+    os.makedirs(d)
+    orig = LINT_SAFETY_TEXT.encode()
+    fixed = orig.replace(b'while true {', b'loop {', 1)
+    saved = b'// saved while klc lint ran\n'
+    f = os.path.join(d, 'p.kl')
+    real = f
+    if case == 'link':
+        os.makedirs(os.path.join(d, 'real'))
+        real = os.path.join(d, 'real', 'q.kl')
+        os.symlink('real/q.kl', f)
+    with open(real, 'wb') as o:
+        o.write(orig)
+
+    def pre():
+        limits()
+        if case == 'full':
+            resource.setrlimit(resource.RLIMIT_FSIZE, (LINT_SAFETY_LIMIT, LINT_SAFETY_LIMIT))
+            signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
+    env = dict(ctx.env or os.environ, KLK_LINT_PAUSE='1')
+    p = subprocess.Popen([ctx.compiler, 'lint', '--fix', 'p.kl'], cwd=d, env=env, stdin=subprocess.PIPE,
+                         stdout=subprocess.PIPE, stderr=subprocess.PIPE, preexec_fn=pre, start_new_session=True)
+    watchdog = threading.Timer(COMPILE_TIMEOUT, lambda: os.killpg(p.pid, signal.SIGKILL))
+    watchdog.start()
+    res = Result()
+    err = b''
+    try:
+        while True:
+            ln = p.stderr.readline()
+            err += ln
+            if not ln or b'paused before writing' in ln:
+                break
+        here = open(real, 'rb').read()
+        res.lines.append('at the pause: the file ' + ('as it was' if here == orig else 'CHANGED'))
+        if here != orig:
+            res.problems.append('--fix wrote the file before it was done')
+        if case == 'interrupt':
+            os.killpg(p.pid, signal.SIGINT)
+            out, rest = p.communicate()
+        else:
+            if case == 'changed':
+                with open(real, 'ab') as o:
+                    o.write(saved)
+            elif case == 'rodir':
+                os.chmod(d, 0o555)
+            elif case == 'readonly':
+                os.chmod(real, 0o444)
+            out, rest = p.communicate(b'\n')
+    finally:
+        watchdog.cancel()
+        os.chmod(d, 0o755)
+    err += rest
+    res.lines = [status(p.returncode)] + text('out', subs_of(ctx, out, [(d, '{src}')])) + text('err', subs_of(ctx, err, [(d, '{src}')])) + res.lines
+    after = open(real, 'rb').read()
+    want = {'ok': fixed, 'link': fixed, 'changed': orig + saved}.get(case, orig)
+    name = {orig: 'as it was', fixed: 'fixed', orig + saved: 'as it was, with the line saved meanwhile'}.get(after, 'OTHER')
+    res.lines.append('after: the file ' + name)
+    if after != want:
+        res.problems.append(f'the file should be {"fixed" if want == fixed else "as it was"}, and it is {name}')
+    if case == 'link' and not os.path.islink(f):
+        res.problems.append('p.kl is no longer a symbolic link')
+    left = sorted(x for x in os.listdir(d) if x not in ('p.kl', 'real'))
+    left += sorted('real/' + x for x in (os.listdir(os.path.join(d, 'real')) if case == 'link' else []) if x != 'q.kl')
+    res.lines.append('beside it: ' + (', '.join(left) if left else 'nothing'))
+    if left:
+        res.problems.append('--fix left files beside it: ' + ', '.join(left))
+    return res
 
 
 LINT_ATTR = re.compile(r'#\[\s*(allow|warn|deny)\s*\(')

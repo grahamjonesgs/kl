@@ -1,0 +1,28 @@
+// klc lint's `needless_return` when the value starts with a block-like expression (the third
+// review's m3): as a block's last expression `if c { 10 } else { 20 } - 1` is the `if`, then
+// `- 1` (an error), so the fix brackets the value. A value that is one `if` or `match`
+// whole isn't bracketed.
+// lint-run
+fn a(c: bool) -> i64 {
+    return if c { 10 } else { 20 } - 1; // lint: needless_return
+}
+
+fn b(n: i64) -> i64 {
+    return match n { 0 => 100, _ => 200 } * 2; // lint: needless_return
+}
+
+fn d(n: i64) -> i64 {
+    return { n } - 1; // lint: needless_return
+}
+
+fn e(c: bool) -> i64 {
+    return if c { 1 } else { 2 }; // lint: needless_return
+}
+
+fn f(n: i64) -> i64 {
+    return loop { break n; } + 1; // lint: needless_return
+}
+
+fn main() {
+    print(a(true), " ", b(0), " ", d(5), " ", e(false), " ", f(4), "\n");
+}

@@ -1815,7 +1815,7 @@ fn walk(dir: str, out: *[dyn]String) -> bool {
 /// its target; a read-only file is refused; a file with other hard links is
 /// rewritten in place (truncated and written: every link sees the result,
 /// but it isn't atomic); any other file atomically (`write_atomically`).
-fn write_back(path: str, text: str) -> Result<(), String> {
+pub fn write_back(path: str, text: str) -> Result<(), String> {
     let real = match process.canonicalize(path) {
         Ok(r) => r,
         Err(e) => return Err(fs.io_text(e)),

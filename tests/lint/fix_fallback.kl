@@ -1,7 +1,7 @@
 // klc lint --fix when some of a file's fixes fail: `KLK_LINT_SPOIL` (hidden) spoils the file's
 // first `unused_variable` fix, so the fixes together fail; the file is then tried lint by lint,
-// then fix by fix, and the good fixes still go in, with "1 fix not applied" (the L1a review's
-// MINOR 5).
+// a lint's fixes by halves, and the good ones still go in, with "1 fix not applied" (the L1a
+// review's MINOR 5).
 // lint-env: KLK_LINT_SPOIL=unused_variable
 fn main() {
     let a = 1; // lint: unused_variable
