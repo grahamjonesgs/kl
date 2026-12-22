@@ -21523,8 +21523,9 @@ Every changed record was read; stored by key (~/.cache/kl-kf21-tmp/keys-*.txt), 
   **PASS**. build-info current; lint (lint, lintfix) 1,692 jobs, 0 differ; lintrun 1,412, 0
   differ; lintrepo clean (klk silent, the library silent at both targets, 298 programs);
   unittests 33/33; applyfix 3,780 jobs, 0 differ.
-- `sh6.py sites`: klk/tools/sh6-sites.txt rewritten, 21 sites of check_exprs.kl moved by two
-  lines (the comment at `let_stmt`'s view); no key added, removed or moved to another function.
+- `sh6.py sites`: klk/tools/sh6-sites.txt rewritten, 21 sites moved by the new comment lines
+  (19 in check_exprs.kl, 2 in check_patterns.kl); no key added, removed or moved to another
+  function.
 - Targeted, for the edited example: expect.py, frozen.py and lspgold.py `--match uart_hello`, 0
   differ after storing; lspgold `--nocache` has no job of it.
 
