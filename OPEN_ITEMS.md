@@ -4963,8 +4963,9 @@ Open:
   no longer reachable there.
 - **R4b's review fix-ups (§123.8):** done: completion offers only the methods of the traits the
   code sees (M1: a module answered from its program no longer gets the program's private traits'
-  methods); RENAME_IR_KNOWN by document (m1); lspgold `--moved` (the respecced sessions' unexplained
-  records, each read and listed: klk/tools/r4b-moved.txt, m2); the fault fixture `crash_req` (m3);
+  methods, and `x.not()`/`x.neg()` are no longer offered without `use ops;`: 3,501 records); RENAME_IR_KNOWN
+  by document (m1); lspgold `--moved` (the respecced sessions' unexplained records, each read and
+  listed: klk/tools/r4b-moved.txt, 60, m2); the fault fixture `crash_req` (m3);
   a failed probe under a view gives a failed analysis of the module, no second probe (m4);
   `checked_view` (n2), `same_change`'s reversion check (n3). Open: the gtraits_iter_types IR
   naming (section 2, n4).

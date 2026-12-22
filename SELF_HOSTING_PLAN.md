@@ -20323,3 +20323,112 @@ measured (R4b doesn't change the analysis).
 - A module's part file (P8b) is viewed by its own file index (`set_view` matches the document's
   path among the module's files); the corpus's part programs are in the parity above, but a part
   document's outline lists only that file's items, as before.
+
+### 123.8 Review fix-ups
+
+The R4b review (~/.cache/kl-r4b-review/review.md: no BLOCKER, one MAJOR, four MINORs, five NITs)
+and Graham's decisions (9 (a) the program view, 9 (b) the fallback, 9 (c) the disappearing answers
+in *erroneous* programs only, 7 the outline range; a poorer or wrong answer in a clean program is
+not covered). Scratch: ~/.cache/kl-lspR4b-tmp/w2 (b2/ the fix-ups' build).
+
+**M1 (MAJOR): completion offered the methods of traits the code can't see.** Under the view a
+module's `x.` listed every `impl` in the program's analysis, main.kl's private traits included,
+labelled by name alone (traits_names geo.kl `area` shown as main.kl's `Named`'s,
+gtraits_iter_symbols_own counter.kl `next`/`nth` as main.kl's private `Iterator`'s, without
+documentation; s6: a private `Extra`'s `bonus`, which klc refuses there). Fixed where the list is
+made: lsp_complete.kl `trait_members(a, t, pos)` keeps a trait only if `lsp_common.traits_seen(a,
+pos, true)` has it, klc's `traits_visible` (the prelude's unless hidden, the module's own, the `pub`
+traits of the modules it uses): klc finds a trait's method only where the trait is seen (check.kl
+`unseen_trait_method`). A type parameter's bounds are kept as they are. The rule is the one `T.`
+completion (`type_trait_items`) already had ("the operators' only with `use ops;`"), so it applies
+in every document, not only under a view, and it fixes an older wrong answer too: `x.not()` and
+`x.neg()` were offered on every integer, though without `use ops;` klc says "type i64 has no method
+`not`". Other request kinds: hover, definition, signature help, references and rename read the
+checker's resolved ids, not names (rename's ambiguity check reads every trait the type has, which is
+right: the program's call would be ambiguous); `type_trait_items`, `seen_named` and the
+`module.Trait.` lookup are already scoped; nothing else matches by name.
+- Parity (run2, b2 against K0): clean module completion 1,280 same, 1,946 view, 25 richer, 21 poorer,
+  8 other (R4b: 1,276 / 1,946 / 25 / 19 / 14). The six `other` rows of traits_names and
+  gtraits_iter_symbols_own are gone: `same` or `view` (the module's functions named `counter.total`,
+  decision 9 (a)); `area` is `(trait shapes.Shape)` again, `next`/`nth` the prelude's with their
+  documentation. The 8 `other` left are tests/fail/modules_cycle's (P3). The 2 new `poorer` are
+  tests/fail/modules_unknown_types m.kl dropping `neg` and `not` (no `use ops;`).
+- Regression records (multidoc, sh6.py `md_view_sessions`): `fixture trait-private` (s6),
+  `fixture traits-names` (geo.kl `self.` and a hover), `fixture iter-symbols-own` (counter.kl
+  `self.`).
+- lspgold (w2/lspgold10.log, raw10.json, against R4b's b1): 3,501 records changed, each checked by
+  a script (~/.cache/kl-lspR4b-tmp/adhoc2/m1class.py) over both builds' full outputs: every changed line is a completion answer equal to
+  b1's with some trait-method items removed, nothing added or reordered. Items removed, by trait:
+  `ops.Not` 3,835 and `ops.Neg` 3,803 (no `use ops;`), `Iterator` 36 (gtraits_shadow, whose own
+  `Iterator` struct hides the prelude's; the iter-symbols-own fixture), `hash.Hash` 9 (no `use
+  hash;`), `Ord` 8 and `Clone` 4 (traits_review_d's programs hiding the prelude's), `DoubleEndedIterator`
+  5 (rev_hidden_fail), `Extra` 1 (trait-private). Stored by key (w2/keys10.txt).
+
+**m1: RENAME_IR_KNOWN by document.** Entries are (program, document renamed in, name): traits_names'
+`Point` and `x` and gtraits_iter_types' `Enumerate` excuse a rename from geo.kl and iter.kl only,
+klk/tools/stage-edge/d2_helpers2.kl's `b` its own file's. adhoc2/rp.py over the three programs: 60
+renames, 0 differ, 8 known (IR), all from the named documents.
+
+**m2: no wildcard acceptance.** The respecced sessions' records that the base change doesn't explain
+no longer go to `--allow`. lspgold.py `--moved FILE` names them, one key a line; an unlisted one
+fails, and so does a listed key that isn't one (the list is the run's exact judgement). Every
+unlisted one is printed, to make the list from a first run. R4b's are klk/tools/r4b-moved.txt: 60
+records (crash 5 + 5, lazy 13 + 13, lost_r3 10 + 9, mature 2 + 3, batch + fault), computed against
+K0 in a copy of the tree with the base's records (w2/heavy9.sh; fb-explain1.log) and each read
+(w2/moved-read2.txt, the outline ranges dropped): an `analysis:`, `restore:` or `crash:` death that
+falls in another analysis or none, so another document is poisoned (its answers [] or null, its
+diagnostics "klc's checker failed") or none is; no other change. R4b's own run had the same count in
+each session.
+
+**m3: a request the first to make a module's own analysis, dying in it.** The `crash` fixture's
+CRASHMOD death is publish's (the 9 (b) fallback made as q.kl is opened): its comment and 123.2 and
+123.4 say so now. New fault and batch fixture `crash_req` (sh6.py): qr.kl (marked CRASHMOD) a
+module of two programs, pr.kl (its program) and pr2.kl, both clean, so qr.kl's completion (a probe)
+and hover are answered from pr.kl's analysis, viewed; pr.kl then given an unknown name: pr2.kl's
+analysis shows qr.kl whole, so publish skips the fallback, and the next hover on qr.kl is the first
+to make qr.kl's own analysis (`viewed`, 9 (b)) and dies there (`crash:CRASHMOD`: that hover null,
+the documentSymbol after it [], one panic); pr.kl fixed, qr.kl is viewed again. 20 specs in each
+family (computed: analysis, probe, request, write, answered, published, and the hand-written
+`crash:CRASHMOD`), 42 records with the bases.
+
+**m4: a failed probe under a view.** lsp_complete_traits.kl `probe`: when the program's probe fails
+(a `probe:N` fault, or the checker's crash on the edited text), a failed analysis of the module's
+text is returned, made without a second probe (`lsp_base.analyze(.., failed)`: no probe counted, so
+`probe:N` numbering is unchanged): what K0's own probe gave on failure. When the program's probe no
+longer loads the module (not met in the corpus), the module's own probe with its context
+(`lsp_common.program_context`: the program's modules but the module's own uses) and the program, K0's
+form. Tested by `crash_req`'s `probe:1` (the completion's probe in qr.kl, viewed: the worker dies,
+the redone request's probe fails, and the completion is answered as in the base).
+
+**NITs.**
+- n1 (kept): `viewed` still makes the module's own analysis where publish skipped the fallback
+  because another document's analysis shows the module whole: a request needs an analysis that is
+  complete and of the module's own program, and that other one is another program's (its references
+  and renames would reach that program's files). Said in `viewed`'s comment; `crash_req` runs it.
+- n2: lsp_base.kl `view_file(a, m, path)` (the file `set_view` sees: the part whose path is the
+  document's, else the module's own) and `checked_view`, which `viewed` uses: the document's text
+  must equal that file's, not any of the module's.
+- n3: `same_change(lines, want, base)`: an id of the base change that a record leaves out must not
+  hold K0's base answer in K's output (K back at K0's answer is not a fault keeping the answer from
+  being made). lspgold_test.py covers it (11 tests). The m2 run refused none.
+- n4: the `$iter.` naming is an OPEN_ITEMS klc item (section 2).
+- n5: 123.3's order text names the 4 corpus rows (`references`).
+
+**Checks** (b2, then build/klc):
+- `bootstrap/build.sh`: the fixed point holds at both targets (IR_b == IR_c: 84,413,051 and
+  84,413,760 bytes, as before: klk/main.kl reaches none of the changed files). build/klc is b2's
+  byte for byte (klc c2a5c8e790d52b9e, klc-tools 6ad21662cadbe74e).
+- `klc lint -D warnings klk/main.kl klk/tools.kl`: clean; `klc fmt --check klk/*.kl`: clean; `klc
+  test klk/tools.kl`: 33 passed; lspgold_test.py: 11 tests.
+- lspgold: the M1 records stored by key (3,506 with the 5 new), then crash_req's 40 spec records
+  (its spec lists computed, lsp-specs.txt); all families `--twice` (w2/twice.log): 5,596 jobs, 0
+  differ, 1 unstable (`stress close after 67108864 bytes`, the bytes read before the close, under
+  load); `--only stress --twice` again: 0 differ, 0 unstable.
+- m2's judgement (w2/heavy9.sh, fb-explain2.log): `--explain --against K0 --respec` (the eight)
+  `--accept-base` (the 37) `--moved klk/tools/r4b-moved.txt`, no `--allow`: **PASS** (its 10
+  HARNESS lines are K0's renumbered `analysis:N` specs that no longer fire, as in R4b's run).
+- props (`sh6.py sessions`, `sh6.py props --klc build/klc --every 1`; w2/props.log): **17,408 jobs,
+  0 differ**, 0 harness failures (the module renames: 34 kept, 23 refused, as R4b).
+- Parity rerun (run2, above) and the two M1 programs alone (w2/par-*): their completions `same`
+  or `view`.
+- The full gates were not run (stopped before them, as asked).
