@@ -20022,3 +20022,10 @@ done:
 
 build/ from `bootstrap/build.sh` (the fixed point holds at both targets). `klc lint -D warnings`
 on klk is silent; lint-repo.sh is clean (298 programs, the library at both targets).
+
+The targeted gates at b93c8eec, in the corpus lock under kl-heavy.sh (`gates.sh --only
+build-info,fixedpoint,expect,lint,lintrun,lintrepo,lspgold,lspnocache,unittests`, logs
+~/.cache/kl-lint8-tmp/gates3): **PASS**. build-info current; expect 25,938 jobs, lint 1,673 (1
+new), lintrun 1,412, lspgold 5,556, lspnocache 1,088, all 0 differ; unittests 33/33; lintrepo
+clean; fixedpoint holds, peaks 115,488 / 118,900 KiB (ceiling 123,904). Left for the
+supervisor's batch: corpus, unitgold, frozen, selfcheck, props, applyfix, suite.
