@@ -915,13 +915,13 @@ compiler that builds them can't read them) and docs/guide/.kllint (this
 guide's programs).
 
 **`--fix`.** Most lints have a fix that keeps what the program does, its
-output and the order of its drops included: `--fix` applies them, file by
-file, keeping a file's fixes only if the program still compiles and the
-fixed warnings are gone, and repeats until nothing more changes (at most
-four rounds: turning `while true` into `loop` can make code after it
-unreachable). It prints `klc lint: FILE: fixed N (NAME K, ...)` for each
-file it changed, then what is left. It never applies the fix of a lint at
-`allow`, nor in a skipped file.
+output and the order of its drops included: `--fix` keeps the fixes with
+which the program still compiles and the fixed warnings are gone, until
+nothing more changes (at most four rounds: `while true` made `loop` can
+make code after it unreachable), then writes each changed file once, whole;
+one changed meanwhile, or that can't be written, is left as it is (exit 1).
+It prints `klc lint: FILE: fixed N (NAME K, ...)` for each file it changed,
+then what is left. It never fixes a lint at `allow`, nor a skipped file.
 
 **`_name`.** A binding that is never read but must live, a guard whose
 `Drop` does its work at the end of the block, is named with a leading `_`
