@@ -335,7 +335,7 @@ fn render_one(out: *String, src: *const Source, span: Span, kind: str, msg: str)
 /// The most columns of a source line a diagnostic echoes. A longer line is shown as a window of
 /// it around the caret, `...` marking each end that is cut (a minified or generated file's line
 /// can be megabytes).
-pub let ECHO_CAP: i64 = 200;
+pub let ECHO_CAP: i64 = 400;
 
 /// A source line as a diagnostic echoes it, and its caret: `pad` columns, then `width` carets.
 pub struct Echo {
