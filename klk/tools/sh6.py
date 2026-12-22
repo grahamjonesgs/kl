@@ -1181,10 +1181,54 @@ def workers_of(pid):
     return out
 
 
+def task_files(pid, name):
+    """Each thread's /proc/PID/task/TID/NAME, read (a thread gone or unreadable: left out)."""
+    out = []
+    try:
+        tids = os.listdir(f'/proc/{pid}/task')
+    except OSError:
+        return out
+    for t in tids:
+        try:
+            with open(f'/proc/{pid}/task/{t}/{name}') as f:
+                out.append(f.read())
+        except OSError:
+            pass
+    return out
+
+
+def worker_waits(pid):
+    """Is the worker `pid` waiting for a batch: one of its threads blocked reading its input (fd
+    0)? The worker reads fd 0 only after saying `B` (lsp.kl `worker`: a batch is written whole,
+    with its end), so then it has no batch, and a SIGSTOP lands between batches (§130)."""
+    for x in task_files(pid, 'syscall'):
+        f = x.split()
+        # (x86_64's read is syscall 0; its first argument the descriptor.)
+        if len(f) >= 2 and f[0] == '0' and f[1] == '0x0':
+            return True
+    return False
+
+
+def all_stopped(pid):
+    """Has every thread of process `pid` stopped (state `T`)?"""
+    sts = [x[x.rindex(')') + 2] for x in task_files(pid, 'stat') if ')' in x]
+    return bool(sts) and all(c == 'T' for c in sts)
+
+
+def wait_for(cond, secs):
+    end = time.time() + secs
+    while time.time() < end:
+        if cond():
+            return True
+        time.sleep(0.002)
+    return cond()
+
+
 def sigstop_session(k, tmp, env):
     """C2's SIGSTOP fixture (SELF_HOSTING_PLAN §107): a live server with the watchdog at
     HANG_BUDGET s, a document opened and published (lockstep), then its worker stopped (SIGSTOP,
-    by its PID: the server's own child) while it waits for a batch, and a hover sent. The
+    by its PID: the server's own child) while it waits for a batch (`worker_waits`), and, once
+    every thread of it has stopped (`all_stopped`), a hover sent (§130). The
     watchdog must stop the worker (SIGKILL) and a new one answer the hover as the old one would
     have, within the budget and 2 s. Then a documentSymbol, shutdown and exit. (status,
     transcript, stderr, the hover's answer time in s or None, the number of workers seen.)"""
@@ -1206,7 +1250,17 @@ def sigstop_session(k, tmp, env):
         ws = workers_of(s.p.pid)
         workers = len(ws)
         if workers == 1:
+            # (§130, the int13 flake of §126: klk works on a thread of its own (stacklimit.kl),
+            # and a SIGSTOP stops that thread only once the main thread, which waits for it, has
+            # taken the signal. A hover sent at once could be read and begun first, under load,
+            # and the stop then taken for one in the hover (or in the sync's batch, if the
+            # worker hadn't finished it). So the worker is stopped only while it waits for a
+            # batch, and the hover sent only once every thread has stopped.)
+            if not wait_for(lambda: worker_waits(ws[0]), 30):
+                out.append(b'<the worker never waited for a batch>')
             os.kill(ws[0], signal.SIGSTOP)
+            if not wait_for(lambda: all_stopped(ws[0]), 30):
+                out.append(b'<the worker never stopped>')
             out.append(b'== SIGSTOP')
             hov = fx_req(st, 'textDocument/hover', {**fx_td(d), 'position': {'line': 6, 'character': 11}})
             out.append(b'== textDocument/hover')
