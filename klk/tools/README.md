@@ -67,7 +67,9 @@ record that changed; nothing is written unless asked:
   K0`) that its change is a named, explained one and every changed fault record of the session
   shows that change and nothing else, and that no death point stops being exercised (its spec
   list recomputed with K0 and K under --against; without it the check is weak, as it says), and
-  exits 3 for a change outside the step's classes (SELF_HOSTING_PLAN §87, §87.6).
+  exits 3 for a change outside the step's classes (SELF_HOSTING_PLAN §87, §87.6). With `--respec`,
+  a respecced session's records that the base change doesn't explain pass only when `--moved FILE`
+  lists them, each read (R4b's: r4b-moved.txt, §123.8).
 
 A change to a stored answer is a behaviour change: say why in the commit. tests/expect/README
 says how to read the records.
@@ -102,6 +104,7 @@ says how to read the records.
 
 Data: applyfix-known.txt, peak-ceiling.txt, sh5-corpus.lst (the probe corpus's digests),
 sh6-sites.txt and sh6-unreached.txt (the ide and fix site map), r4a-sites.txt (the language server's
-places that assume the document is file 0, by what R4b must do: §120.5), compl-progs/, fail-probes/,
+places that assume the document is file 0, by what R4b must do: §120.5), r4b-moved.txt (R4b's moved
+fault deaths, lspgold `--moved`: §123.8), compl-progs/, fail-probes/,
 stage-edge/ (corpus programs: build-other, lsp-gen and lsp-live records; the `klc stage` runner they
 were written for went at P3, §96).
