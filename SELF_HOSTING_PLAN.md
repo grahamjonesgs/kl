@@ -21548,3 +21548,32 @@ unchanged). A candidate for OPEN_ITEMS: the limit is tight for a loaded machine.
 113,100 / 113,552 to 113,968 KiB; noise, both about 10 MB under the ceiling (123,904). `klc check
 klk/main.kl`: 113,252 against 112,972 KiB. The board's self-build was not run (the design's P
 steps leave it to the batch's full board run; the IR klc makes is main's byte for byte).
+
+### 128.5 Review fix-ups
+
+(§128.4 is the speed check; the review's fix-ups follow it.) The review
+(~/.cache/kl-p6-review/review.md) approves P6 with no blocker. Fixed, with no change to what any
+command prints:
+
+- **M1:** §128.2's sentence about R5 corrected: R5's cancel points sit inside the old
+  `analyze_text_m` body, so P6 merges first and R5 is rebased onto it (a `Plan` field, its own
+  stop, `given_up`'s `ide_end` gone). No code for R5.
+- **m1:** §128.2 says `flowing_of`'s ownership run on a program with walk errors is added work with
+  the same output (56 programs checked by the review).
+- **m2:** the two consistency panics now say "the run's ..." (no stored record holds the text:
+  grep of tests/ and klk/tools found none).
+- **m3:** ARCHITECTURE §2.4 and `Plan.bugs_at_once`: `--dump-at B` and `--sh5`'s section come
+  before the bridge's bugs only when the walks found an error.
+- **n2:** `STOP_NONE` (-1) is `Plan.prog_at`'s "none", no longer `STOP_FRONT`'s 0. **n4:** a comment
+  at `flowing_of`'s empty plan. **n5:** invariants 29 and 30 name `stages` (called by `drive`).
+  **n6:** a comment over `stages`' two `STOP_B` tests.
+- **n1, n3, n7** and the suite's tight 30 s limit: OPEN_ITEMS, "P6".
+- sh6-sites.txt regenerated (306 sites, four lines moved).
+
+**Gates** at 98cad68e (a clean tree), the full `gates.sh` under the corpus lock: `bootstrap/build.sh`
+holds (IR 84,300,531 / 84,301,240 bytes); `klc lint -D warnings klk/main.kl klk/tools.kl` silent;
+`klc fmt --check klk/*.kl` clean; build-info, corpus, expect (25,954 jobs), lint (1,673), lintrepo,
+lintrun (1,412), unitgold (777), unittests, lspgold (5,596), lspnocache (1,115), frozen (52,642),
+selfcheck (10,184 jobs, 10,164 clean, 20 skipped), props (21,482), applyfix (3,774), fixedpoint and
+suite (16,645 passed, 0 failed): all pass, no flake. `refactor_check.py --base main --from-log`: PASS.
+Fixedpoint peaks: 113,340 KiB (x86_64-linux), 114,312 KiB (klausscpu-linux); ceiling 123,904.
