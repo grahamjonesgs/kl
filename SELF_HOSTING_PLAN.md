@@ -22074,4 +22074,22 @@ at 400 lines run again in full, `--against-lines 0`), the classes read:
 | frozen fmtmut | 121 | 12 new files (the ten fx1 tests, tests/lsp/bom's two); 87 the 4-wide caret under `\x0d` or `\x00`; 15 echo windows (with their carets); 4 a lone CR reported beside other lexer errors (one on the same line as the other error); 1 a raw CR echoed as `\x0d` (tests/fmt/a8f49771741cc2fe.kl, checked byte for byte: the display of both escapes it); 1 a lone CR at the end of the line kept (m2); 1 "unknown escape" of a newline quoted `\x0a` (m1: was split over two lines) |
 | frozen ownmut | 21 | 12 new (the mutants of fx1_global_call_arg.kl and fx1_long_local_names.kl, as the review found; its five accepted global ones are benign); 9 echo windows (their `check` lines follow the build's: each `check` digest is the new build record's) |
 | frozen probes | 245 | 244 echo windows (with their carets); 1 p-0b5c52505a9adcf8: refused for its real error now (the review's §1: "a trait object of `box str` would keep views ..." in place of the view of `keep` across `Boxit.boxit`), still status 1 |
-| lspgold | 229 (+20) | 18 new: the session bom_line_one (sessions, live), the gen sessions of the 11 new programs, columns (2) and multidoc (2) of tests/lsp/bom, the batch session of fx1_lone_cr_crcrlf.kl (its 28 specs computed into lsp-specs.txt); 211 FX1's lexer in the server's diagnostics (gen 124, fault 52, batch 20, live 14, columns 1): in every one a publish of K gains a lone-CR error or a control character quoted `\xHH` that K0's lacks, and each changed diagnostics list is K0's plus those (501) or a part of K0's plus those (32: the analysis stops at the lexer error, so its checker's errors go); 6 gen records' answers change with it (no drop line in a hover, no quick fix for a warning: the analysis of a file with a lexer error has none). The 20 more that differed are `same-as base` records (fault and batch), which follow their base: not stored, they match again |
+| lspgold | 257 (+20) | 18 new, and then the 28 spec records of the new batch session (its spec list was computed in the first update, so the gates' run made them: 4de9f3bf): the session bom_line_one (sessions, live), the gen sessions of the 11 new programs, columns (2) and multidoc (2) of tests/lsp/bom, the batch session of fx1_lone_cr_crcrlf.kl (its 28 specs computed into lsp-specs.txt); 211 FX1's lexer in the server's diagnostics (gen 124, fault 52, batch 20, live 14, columns 1): in every one a publish of K gains a lone-CR error or a control character quoted `\xHH` that K0's lacks, and each changed diagnostics list is K0's plus those (501) or a part of K0's plus those (32: the analysis stops at the lexer error, so its checker's errors go); 6 gen records' answers change with it (no drop line in a hover, no quick fix for a warning: the analysis of a file with a lexer error has none). The 20 more that differed are `same-as base` records (fault and batch), which follow their base: not stored, they match again |
+
+**Checks** (TMPDIR ~/.cache/kl-fx1-tmp/tmp; heavy runs under the corpus lock and kl-heavy.sh):
+
+- **The fixed point** (`bootstrap/build.sh` at 8f3ff9f0): holds, IR_b == IR_c, x86_64-linux
+  84,393,152 bytes, klausscpu-linux 84,393,861.
+- **klk's IR is unchanged but by its own source:** the klc before the fix-ups (aeb59097's build) and
+  the new one give byte-identical IR for this tree's klk/main.kl at both targets (`cmp`): no fix-up
+  changes code generation.
+- `klc lint -D warnings klk/main.kl klk/tools.kl`: silent; `klc fmt --check klk/*.kl
+  tests/lsp/bom`: clean (the new tests/fail files have the syntax errors they test).
+- `gates.sh --klc build/klc --only build-info,corpus,expect,unittests,lint,lintrun,frozen,lspgold,suite`
+  at 72ce2d80 (a clean tree; ~/.cache/kl-fx1-tmp/gates3): all pass but lspgold, whose 28 differences
+  were the new batch session's spec records (all NEW); stored by key (4de9f3bf), then
+  `--only build-info,lspgold` (gates4): **PASS**. expect 26,032 jobs, lint and lintrun 0 differ,
+  unittests 35 passed, frozen 52,672 jobs 0 differ, lspgold 5,642 jobs 0 differ, suite 16,685
+  passed, 0 failed.
+- Not run: the full gates (lintrepo, unitgold, lspnocache, selfcheck, props, applyfix,
+  fixedpoint) and the board.
