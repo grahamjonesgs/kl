@@ -175,7 +175,12 @@ pub fn failed_text(method: str) -> String {
 
 /// C2: the failed analysis' message of a document whose analysis the watchdog stopped after
 /// `secs` seconds (`Server.slow`).
+/// RN (SELF_HOSTING_PLAN §132): `secs` below 0 is minus the signal that killed the analysis from
+/// outside (super.kl `outside`), failed at its text as a stopped one is.
 pub fn slow_text(secs: i64) -> String {
+    if secs < 0 {
+        return format("klc's analysis of this file was killed by signal ", -secs, " (out of memory, or by another process); edit the file to try again");
+    }
     format("klc's checker took more than ", secs, " s on this file and was stopped (edit the file to try again)")
 }
 
@@ -193,6 +198,11 @@ pub fn slow_without(slow: [dyn]Slow, uri: str) -> [dyn]Slow {
 /// C2: the answer to a request the watchdog stopped after `secs` seconds (super.kl).
 pub fn stopped_text(method: str, secs: i64) -> String {
     format("klc lsp stopped `", method, "` after ", secs, " s")
+}
+
+/// RN: the answer to a request whose worker was killed from outside by signal `sig` (super.kl).
+pub fn killed_text(method: str, sig: i64) -> String {
+    format("klc lsp's worker was killed by signal ", sig, " while answering `", method, "` (out of memory, or by another process)")
 }
 
 /// C2: the digest that the `A` and `R` lines carry of a document's text and the target it is

@@ -2331,27 +2331,8 @@ fn graph_of(decl: str, ps: []const String, open: []const OpenRef) -> (Graph, [dy
     (g, ix)
 }
 
-/// The analyses that see the file `decl` (a module; klc's `programs_using`): every program
-/// (`fn main`) among the `.kl` files of its directory and the open documents that loads it, and
-/// the modules there that load it but are loaded by no other such file, each analysed as a module.
-/// Refused: a directory of more than `MAX_SCAN` `.kl` files, a file that mentions the module but
-/// isn't UTF-8, a file analysed that can't be (an internal error), and one that mentions the
-/// module and doesn't parse but doesn't load it.
-///
-/// RN (SELF_HOSTING_PLAN §132): which files load `decl` is read from the module graph first
-/// (`Graph`: each file's `use`s and parts, resolved as the loader resolves them; a file that
-/// mentions the module and doesn't parse is taken too, for the refusal), and only those are
-/// analysed; a module that another of them reaches isn't, unless no analysis made loads it after
-/// all (`covers`). (klc analysed every program of the directory and every file that mentioned the
-/// module's name as a word: 73 of klk's 116 files for `check`.) `have`, `have_path`: the
-/// document's analysis when it is its open program's seen as the module (R4b's `fresh`), and that
-/// program's path: it is the analysis the scan would make of that program, so it is taken (its
-/// view cleared) in place of a new one; the second value is its index in the result (-1 if it
-/// wasn't taken: then it is left in `have`, as it was).
-fn programs_using(sv: *Server, decl: str, have: *Option<Analysis>, have_path: Option<String>) -> Result<([dyn]Analysis, i64), String> {
-    let stem = format(paths.file_stem(decl).unwrap_or(""));
-    let (stem_shown, _) = textfmt.lossy(stem[..]);
-    let open = sv.open_docs();
+/// The `.kl` files of `decl`'s directory, in klc's order; refused past `MAX_SCAN`.
+fn listed(decl: str, stem_shown: str) -> Result<[dyn]String, String> {
     var ps: [dyn]String = [];
     let dir = format(paths.parent(decl).unwrap_or(""));
     // (Rust's `read_dir("")` fails, and so does a path without a parent.)
@@ -2374,19 +2355,19 @@ fn programs_using(sv: *Server, decl: str, have: *Option<Analysis>, have_path: Op
         return Err(format(d, " has more than ", MAX_SCAN, " .kl files: klc doesn't analyse them all to find what uses ", stem_shown, ".kl, so it won't rename its items (rename them by hand)"));
     }
     ps.sort_by(|x: *const String, y: *const String| path_cmp(x[..], y[..]));
-    for d in open.iter() {
-        var seen = false;
-        for p in ps.iter() {
-            if lsp_base.same_file(p[..], d.path[..]) {
-                seen = true;
-                break;
-            }
-        }
-        if !seen {
-            ps.push(d.path.clone());
-        }
-    }
-    let (g, ix) = graph_of(decl, ps[..], open[..]);
+    Ok(ps)
+}
+
+/// RN: which of the files `ps` (nodes `ix` of `g`) a rename of an item of `decl` (node 0)
+/// analyses: `cand` the candidates, `covered` those another candidate reaches (a module among them
+/// is analysed only if no analysis made loads it), `have` the document's program (`have_path`).
+struct Choice {
+    cand: [dyn]bool,
+    covered: [dyn]bool,
+    have: [dyn]bool,
+}
+
+fn choose(g: *const Graph, ix: []const i64, ps: []const String, decl: str, stem: str, have_path: Option<String>) -> Choice {
     let reach = g.reaching(0);
     // The candidates: the files that load `decl` by the graph (a part through its module, unless
     // the module is `decl`'s: then `decl` is its program's own), the document's program, and the
@@ -2426,6 +2407,48 @@ fn programs_using(sv: *Server, decl: str, have: *Option<Analysis>, have_path: Op
             }
         }
     }
+    Choice { cand: cand, covered: covered, have: is_have }
+}
+
+/// The analyses that see the file `decl` (a module; klc's `programs_using`): every program
+/// (`fn main`) among the `.kl` files of its directory and the open documents that loads it, and
+/// the modules there that load it but are loaded by no other such file, each analysed as a module.
+/// Refused: a directory of more than `MAX_SCAN` `.kl` files, a file that mentions the module but
+/// isn't UTF-8, a file analysed that can't be (an internal error), and one that mentions the
+/// module and doesn't parse but doesn't load it.
+///
+/// RN (SELF_HOSTING_PLAN §132): which files load `decl` is read from the module graph first
+/// (`Graph`: each file's `use`s and parts, resolved as the loader resolves them; a file that
+/// mentions the module and doesn't parse is taken too, for the refusal), and only those are
+/// analysed; a module that another of them reaches isn't, unless no analysis made loads it after
+/// all (`covers`). (klc analysed every program of the directory and every file that mentioned the
+/// module's name as a word: 73 of klk's 116 files for `check`.) `have`, `have_path`: the
+/// document's analysis when it is its open program's seen as the module (R4b's `fresh`), and that
+/// program's path: it is the analysis the scan would make of that program, so it is taken (its
+/// view cleared) in place of a new one; the second value is its index in the result (-1 if it
+/// wasn't taken: then it is left in `have`, as it was).
+fn programs_using(sv: *Server, decl: str, have: *Option<Analysis>, have_path: Option<String>) -> Result<([dyn]Analysis, i64), String> {
+    let stem = format(paths.file_stem(decl).unwrap_or(""));
+    let (stem_shown, _) = textfmt.lossy(stem[..]);
+    let open = sv.open_docs();
+    var ps = listed(decl, stem_shown[..])?;
+    for d in open.iter() {
+        var seen = false;
+        for p in ps.iter() {
+            if lsp_base.same_file(p[..], d.path[..]) {
+                seen = true;
+                break;
+            }
+        }
+        if !seen {
+            ps.push(d.path.clone());
+        }
+    }
+    let (g, ix) = graph_of(decl, ps[..], open[..]);
+    let ch = choose(&g, ix[..], ps[..], decl, stem[..], have_path);
+    let cand = ch.cand;
+    let covered = ch.covered;
+    let is_have = ch.have;
     let t = sv.target.clone();
     var programs: [dyn]Analysis = [];
     var mods: [dyn]Analysis = [];
@@ -3040,4 +3063,33 @@ pub fn same_def(a: *const Analysis, def: *const Def, b: *const Analysis) -> Opti
         }
     }
     None
+}
+
+/// RN (SELF_HOSTING_PLAN §132): a rename of `m.f` in tests/lsp/rngraph analyses the programs that
+/// load `m` (`a` itself, `b` through `n`, `r` through `q`'s part) and the module no program loads
+/// (`t`); `n`, `q` and `q_x` are covered by them; `e` and `s` say `m` but don't load it.
+test fn rename_reads_the_module_graph() {
+    let decl = "tests/lsp/rngraph/m.kl";
+    let ps = match listed(decl, "m") {
+        Ok(x) => x,
+        Err(_) => [],
+    };
+    assert(ps.len == 10);
+    let none: [dyn]OpenRef = [];
+    let (g, ix) = graph_of(decl, ps[..], none[..]);
+    let ch = choose(&g, ix[..], ps[..], decl, "m", None);
+    var made: String = [];
+    var later: String = [];
+    for i in 0..ps.len {
+        if ch.cand[i] {
+            let n = lsp_base.last_part(ps[i][..]);
+            if g.nodes[ix[i]].main || !ch.covered[i] {
+                append(&made, n, " ");
+            } else {
+                append(&later, n, " ");
+            }
+        }
+    }
+    assert(made == "a.kl b.kl r.kl t.kl ");
+    assert(later == "n.kl q.kl q_x.kl ");
 }

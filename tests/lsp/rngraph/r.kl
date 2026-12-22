@@ -1,0 +1,6 @@
+//! A program that loads `m` through `q` and its part.
+use q;
+
+fn main() {
+    print(q.k0(), "\n");
+}

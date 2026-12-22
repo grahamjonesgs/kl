@@ -1,0 +1,6 @@
+//! A program that uses `m` itself.
+use m;
+
+fn main() {
+    print(m.f(), "\n");
+}

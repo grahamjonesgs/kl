@@ -1,0 +1,5 @@
+//! The module whose item `f` is renamed (lsp_rename.kl, RN: the programs that load it are found
+//! from the module graph).
+pub fn f() -> i64 {
+    1
+}

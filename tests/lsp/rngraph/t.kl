@@ -1,0 +1,6 @@
+//! A module that uses `m` and no program loads: renamed in its own analysis.
+use m;
+
+pub fn t() -> i64 {
+    m.f() * 2
+}

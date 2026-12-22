@@ -631,8 +631,12 @@ pub fn hang() -> ! {
     }
 }
 
-/// The worker dies at once, as a crash would end it (SIGKILL: nothing more is written).
+/// The worker dies at once, as a crash would end it (SIGKILL: nothing more is written to the
+/// client). RN: it says `Z` on the supervisor's control pipe first, so that the supervisor knows
+/// the death for a fault's (a crash's), not a kill from outside (super.kl). (Every caller is the
+/// worker under the supervisor, `ctl >= 0`, whose control pipe is fd 3: lsp.kl `worker`.)
 pub fn die() -> ! {
+    let _ = child.write_all(3, "Z\n");
     let _ = unsafe { kill(getpid(), 9) };
     os.exit(137)
 }
