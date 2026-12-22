@@ -2063,10 +2063,10 @@ tree 0 e3b0c44298fc1c14
 == live gen tests/run/lifetimes_xpart_c01_local_view.kl
 status 1
 ran-to-end 1
-msgs 295 06b47e473a5de6d4
-blk 0 e3bdc3393b0b 3ac7212e9918 be9d44dcb27d ef2941b39f0b dfa672480c13 9122f7ffdbdd 81978702380e 6f5b0930e878
-blk 8 3429fafda684 38ee8ec2bd48 18280f1c31b5 7c6576059ab8 bbf1468897d7 898175ef0b0b c4c67af6fd6f dac39a106a71
-blk 16 e480ea797926 e550e31cbf5c 3c1447214ad9
+msgs 295 cfdb0625ab7f5ab9
+blk 0 8cdc073c4c62 3ac7212e9918 be9d44dcb27d ef2941b39f0b dfa672480c13 9122f7ffdbdd 81978702380e 6f5b0930e878
+blk 8 3429fafda684 38ee8ec2bd48 18280f1c31b5 95612bdf07cd bbf1468897d7 ad19f803981a bf6f6f64016b 5bb77cecefc9
+blk 16 e480ea797926 b721035a5b5a 670fa4d95bf6
 tree 0 e3b0c44298fc1c14
 
 == live gen tests/run/lifetimes_xpart_g01_a6_k7w.kl
