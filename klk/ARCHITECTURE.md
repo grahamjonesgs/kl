@@ -7,6 +7,7 @@ pieces fit, what each stage promises the next one, and where to start when you c
 It is written for someone who has never seen the Rust compiler klk was ported from, and doesn't
 need it: that compiler was retired at h2 (SELF_HOSTING_PLAN §85), and klk is the only klc.
 
+Start also with GLOSSARY.md (what the step codes mean) and ../DECISIONS.md (decisions that still bind).
 Companion documents: SELF_HOSTING_PLAN.md (history and decisions, by step code), KL_LANGUAGE_PLAN.md
 (the language, its rules and their design notes), and each module's header comment (`klk/NAME.kl`,
 the first lines of the file), which says what the module does, what it relies on, and its

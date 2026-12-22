@@ -1,5 +1,9 @@
 # Self-hosting: klc written in Kl
 
+> **This file is the project's archive**: the history of how klk was built, one section per step, kept for
+> reference. Start with DECISIONS.md (the decisions that still bind) and klk/ARCHITECTURE.md (how klk fits
+> together); klk/GLOSSARY.md decodes the step codes cited in klk's source.
+
 *Drafted 2026-12-07, during the LT1+/LT2u/LT2x/LT2w batch, to start after it.
 Status: **approved by Graham on 2026-12-07** (decisions in §6); the batch
 closed 2026-12-08 (main 5714a9e); SH0 is next.*
