@@ -331,6 +331,14 @@ pub let F_NOTIFY: i64 = 8;
 /// klk's own `hang:N` (the Nth analysis: `method` empty) and `hang:METHOD[:N]` (C2): the worker
 /// hangs there (`hang`) until the supervisor's watchdog stops it.
 pub let F_HANG: i64 = 9;
+/// klk's own `stale:N` and `stale_start:N` (R5, SELF_HOSTING_PLAN §130): the Nth analysis a
+/// publish is about to make (counted by each worker) is found stale, as if an edit of a file it
+/// reads were waiting: in it, at its first question (pipeline.kl `CANCEL_HOOK`), or before it
+/// starts (`stale_start`). Alone (`--replay`) at once; under the supervisor once the
+/// supervisor's news of an edit the test sends has come (lsp_server.kl `stale_before`, `stale`).
+/// The publish is abandoned, and the next batch's publishes.
+pub let F_STALE: i64 = 10;
+pub let F_STALE_START: i64 = 11;
 
 /// The probes (SH6g): the worker's fd 3 (-1 alone), the probes of the request being handled so
 /// far, those the supervisor said fail in it, whether one failed (klc's caught panic: the
@@ -418,12 +426,14 @@ pub struct Faults {
     /// C2: a `hang:METHOD[:N]` names the request or notification whose count `request` or
     /// `notify` just took: the worker hangs as its handling starts.
     hanging: bool,
+    /// R5: the analyses publishes have been about to make (`stale:N`).
+    stales: i64,
 }
 
 impl Faults {
     /// `KLK_LSP_FAULT`'s specs (lsp_log.rs's parse of `KLC_LSP_FAULT`).
     pub fn from_env() -> Faults {
-        var f = Faults { specs: [], analyses: 0, restores: 0, pubs: 0, requests: [], writing: None, answering: None, hanging: false };
+        var f = Faults { specs: [], analyses: 0, restores: 0, pubs: 0, requests: [], writing: None, answering: None, hanging: false, stales: 0 };
         let spec = match os.getenv("KLK_LSP_FAULT") {
             Some(s) => s,
             None => return f,
@@ -454,6 +464,12 @@ impl Faults {
             if kind == "probe" {
                 if let Some(n) = parse_usize(rest) {
                     f.specs.push(Spec { kind: F_PROBE, method: [], n: n });
+                }
+                continue;
+            }
+            if kind == "stale" || kind == "stale_start" {
+                if let Some(n) = parse_usize(rest) {
+                    f.specs.push(Spec { kind: if kind == "stale" { F_STALE } else { F_STALE_START }, method: [], n: n });
                 }
                 continue;
             }
@@ -505,6 +521,18 @@ impl Faults {
             }
         }
         false
+    }
+
+    /// R5: a publish is about to make an analysis: does `stale:N` (F_STALE) or `stale_start:N`
+    /// (F_STALE_START) name it? (-1: neither.)
+    pub fn stale(var self) -> i64 {
+        self.stales += 1;
+        for s in self.specs.iter() {
+            if (s.kind == F_STALE || s.kind == F_STALE_START) && s.n == self.stales {
+                return s.kind;
+            }
+        }
+        -1
     }
 
     /// C2: does `hang:N` name the analysis `analysis` just counted?

@@ -21,7 +21,7 @@
 //! selfcheck.kl and dumpcmd.kl), `check_file` (dumpcmd.kl's `dump-ide`), `ide_begin`/`ide_end` (the module state of one analysis),
 //! `build_text` (doctest.kl: a program given as text, built in memory), `analyze_text` and
 //! `LSP_FRONT_HOOK` (lsp_base.kl and lsp_server.kl: one analysis of a document, with what the
-//! index recorded), `flowing_of` and `text_arg` (doc.kl). `testrun.run` runs the built tests
+//! index recorded; `CANCEL_HOOK` ends a publish's stale analysis early, R5), `flowing_of` and `text_arg` (doc.kl). `testrun.run` runs the built tests
 //! (testrun.kl).
 //!
 //! Every check runs (ownership, borrowing, lifetimes; nothing is trusted). The bridge fails closed
@@ -2289,6 +2289,34 @@ pub var LINT_FRONT_HOOK: Option<fn(*const ast.Module, *const merge.Modules, *con
 /// front end refused nothing (SELF_HOSTING_PLAN §86).
 pub var LINT_HOOK: Option<fn(*const hir.Program, *const ide.Index, *const merge.ImportUses, *const Source)> = None;
 
+/// R5 (SELF_HOSTING_PLAN §130): the language server's question whether the analysis under way is
+/// stale already (lsp_server.kl `stale`: an edit of a file it reads is waiting for the next
+/// batch), set only while the server makes an analysis for a publish; None in `klc` and in `klc
+/// lint`, as invariant 14's hooks. `analyze_text_m` asks it after the front end, before the
+/// ownership stages and after them; on true it ends there with `ABANDONED` set, and what it gives
+/// is a failed analysis, never read.
+pub var CANCEL_HOOK: Option<fn() -> bool> = None;
+
+/// R5: the last `analyze_text_m` ended early at `CANCEL_HOOK`'s word.
+pub var ABANDONED: bool = false;
+
+/// R5: `CANCEL_HOOK`'s answer now (false without one).
+fn cancel_asked() -> bool {
+    if let Some(h) = CANCEL_HOOK {
+        return h();
+    }
+    false
+}
+
+/// R5: the analysis `analyze_text_m` gives when `CANCEL_HOOK` ended it early (`ABANDONED`): a
+/// failed one, the recording's module state cleared (`ide_end`).
+fn given_up(run: IdeRun, src: Source, ds: Diags, mods: [dyn]modules.ModInfo) -> Analyzed {
+    ide_end(run);
+    phase("lsp.end");
+    ABANDONED = true;
+    Analyzed { src: src, diags: ds, mods: mods, index: ide.Index.new(false, false), tys: [], failed: true, reached: REACHED_FRONT, ends: [] }
+}
+
 /// What the language server's analysis of a document found (the front end's result less the
 /// tree and the program, and the index recorded): the sources (the document first), every
 /// diagnostic in the order a build gives them, the modules, and what was recorded (ide.kl, for
@@ -2362,6 +2390,7 @@ pub fn analyze_text_m(path: str, text: String, target: str, mmio: Option<str>, l
     var ckd = CheckedParts { vd: hir.Verdicts.new(), vv: None, recs_a: [] };
     var rt: String = [];
     var fin: [dyn]types.Tys = [];
+    ABANDONED = false;
     let run = ide_begin(true);
     phase("lsp.begin");
     var ck = front_rec(path, Some(text), target, m, lib, false, false, false, true, false, true, context, &marks, &ckd, &rt);
@@ -2371,6 +2400,10 @@ pub fn analyze_text_m(path: str, text: String, target: str, mmio: Option<str>, l
     let mods = ck.g.mods.list.clone();
     let front_refused = ds.has_errors();
     phase("lsp.front");
+    if cancel_asked() {
+        drop(ck);
+        return given_up(run, csrc, ds, mods);
+    }
     if front_refused {
         rec = take(&ck.g.rec);
     }
@@ -2420,6 +2453,10 @@ pub fn analyze_text_m(path: str, text: String, target: str, mmio: Option<str>, l
             h(&p, &rec, &iu, &csrc);
         }
         phase("lsp.walks");
+        if cancel_asked() {
+            drop(p);
+            return given_up(run, csrc, ds, mods);
+        }
         graph.GQUIET = true;
         var nreg = 0;
         graph.REC = rec.on && hover;
@@ -2446,6 +2483,10 @@ pub fn analyze_text_m(path: str, text: String, target: str, mmio: Option<str>, l
         }
         ownstage.hidden_names(&ds.list);
         phase("lsp.diags");
+        if cancel_asked() {
+            drop(q);
+            return given_up(run, csrc, ds, mods);
+        }
         if rec.on && hover && cd.ran {
             var hl: [dyn]ownstage.HeldText = [];
             ownstage.held_texts(&q, &cd, &hl);

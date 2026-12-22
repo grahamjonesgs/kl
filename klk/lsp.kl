@@ -11,7 +11,9 @@
 //! lsp_rename.kl (prepareRename, rename) and lsp_fix.kl (code actions). A family's function
 //! returns None for a method it doesn't answer: answered -32601, as an unknown method is
 //! (`unsupported`). A request that a `$/cancelRequest` later in its batch names is answered
-//! RequestCancelled (-32800) without analysis (`cancelled`, SELF_HOSTING_PLAN §87).
+//! RequestCancelled (-32800) without analysis (`cancelled`, SELF_HOSTING_PLAN §87). In a
+//! publish the worker reads the supervisor's news of the didChanges waiting for the next batch
+//! (`read_news`), so that a publish's stale analysis is abandoned (R5, §130; lsp_server.kl).
 //!
 //! Relies on: lsp_server.kl (`Server`: documents, analyses, replies), lsp_base.kl (`Analysis`),
 //! lsp_log.kl (log, replay), json.kl, klfmt.kl and the families above. Its server state and
@@ -24,6 +26,7 @@ use textfmt;
 use klfmt;
 use json;
 use json.{Json, Obj};
+use child.{PollFd};
 use lsp_log;
 use lsp_base;
 use lsp_base.{Analysis, Lines};
@@ -584,29 +587,98 @@ impl Input {
 
     fn next(var self) -> Frame {
         loop {
-            // A header block: `NAME: N`, a blank line.
-            let h = diag.find_from(self.buf[..], "\r\n\r\n", self.at);
-            if h >= 0 {
-                let head = self.buf[self.at..h];
-                var colon = 0;
-                while colon < head.len && head[colon] != ':' {
-                    colon += 1;
-                }
-                let n = match lsp_log.parse_usize(head[colon + 2..]) {
-                    Some(v) => v,
-                    None => 0,
-                };
-                if self.buf.len >= h + 4 + n {
-                    let control = head[..colon] == "Klk-Control";
-                    let body = format(self.buf[h + 4..h + 4 + n]);
-                    self.at = h + 4 + n;
-                    return Frame { control: control, body: body, eof: false };
-                }
+            if let Some(f) = self.whole() {
+                return f;
             }
             if !self.fill() {
                 return Frame { control: false, body: [], eof: true };
             }
         }
+    }
+
+    /// The next frame if it is in the buffer whole (taken), else None (nothing read).
+    fn whole(var self) -> Option<Frame> {
+        // A header block: `NAME: N`, a blank line.
+        let h = diag.find_from(self.buf[..], "\r\n\r\n", self.at);
+        if h < 0 {
+            return None;
+        }
+        let head = self.buf[self.at..h];
+        var colon = 0;
+        while colon < head.len && head[colon] != ':' {
+            colon += 1;
+        }
+        let n = match lsp_log.parse_usize(head[colon + 2..]) {
+            Some(v) => v,
+            None => 0,
+        };
+        if self.buf.len < h + 4 + n {
+            return None;
+        }
+        let control = head[..colon] == "Klk-Control";
+        let body = format(self.buf[h + 4..h + 4 + n]);
+        self.at = h + 4 + n;
+        Some(Frame { control: control, body: body, eof: false })
+    }
+}
+
+/// The worker's input (`worker`; `read_news` reads the supervisor's news from it in a publish).
+var INPUT: Option<Input> = None;
+
+/// The worker's next frame (`Input.next`).
+fn next_frame() -> Frame {
+    var inp = match take(&INPUT) {
+        Some(i) => i,
+        None => Input { buf: [], at: 0 },
+    };
+    let f = inp.next();
+    INPUT = Some(inp);
+    f
+}
+
+/// R5 (SELF_HOSTING_PLAN §130): lsp_server.kl's `NEWS_POLL` in the worker. The supervisor's `news`
+/// controls that have come since the batch's end (`{"op":"news","u":URI}`: a didChange of URI
+/// is waiting for the next batch), read without waiting, their URIs into `lsp_server.NEWS`. Only
+/// news can follow a batch's end before the worker says `B` (the next batch is given after it);
+/// a frame that isn't news is left for the batch's read, as is the input's end.
+fn read_news() {
+    var inp = match take(&INPUT) {
+        Some(i) => i,
+        None => return,
+    };
+    var news: [dyn]String = [];
+    loop {
+        let at = inp.at;
+        match inp.whole() {
+            Some(f) => {
+                var taken = false;
+                if f.control {
+                    if let Ok(c) = json.parse(f.body[..]) {
+                        if c.str_at(["op"][..]).unwrap_or("") == "news" {
+                            news.push(format(c.str_at(["u"][..]).unwrap_or("")));
+                            taken = true;
+                        }
+                    }
+                }
+                if !taken {
+                    inp.at = at;
+                    break;
+                }
+            }
+            None => {
+                var fds: [dyn]PollFd = [];
+                fds.push(PollFd { fd: 0, events: child.POLLIN, revents: 0 });
+                let _ = child.poll(fds[..], 0);
+                if fds[0].revents == 0 || !inp.fill() {
+                    break;
+                }
+            }
+        }
+    }
+    INPUT = Some(inp);
+    for u in news.iter() {
+        let one = u.clone();
+        lsp_server.NEWS.push(one);
     }
 }
 
@@ -618,7 +690,7 @@ impl Input {
 /// `p`, `S`). Its exit, at `exit` or the end of its input, is `X`.
 pub fn worker() -> i64 {
     var sv = Server.new(3);
-    var input = Input { buf: [], at: 0 };
+    lsp_server.NEWS_POLL = Some(read_news);
     loop {
         sv.tell("B\n");
         // The batch, read whole before any of it is handled (R1): its frames up to the `batch`
@@ -626,7 +698,7 @@ pub fn worker() -> i64 {
         var frames: [dyn]Frame = [];
         var ended = false;
         loop {
-            let f = input.next();
+            let f = next_frame();
             if f.eof {
                 ended = true;
                 break;
@@ -636,6 +708,8 @@ pub fn worker() -> i64 {
             }
             frames.push(f);
         }
+        // (R5: the news since are the next batch's; those before it, among its frames, this one's.)
+        lsp_server.NEWS = [];
         var msgs: [dyn]Json = [];
         var parsed: [dyn]bool = [];
         for f in frames.iter() {

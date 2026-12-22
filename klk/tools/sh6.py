@@ -1290,6 +1290,129 @@ def sigstop_session(k, tmp, env):
     return status, b'\n'.join(out), err, seconds, workers
 
 
+# R5's fixture (SELF_HOSTING_PLAN §130): klk's own `stale:N` (abandoned in the analysis, at its
+# first phase's end) and `stale_start:N` (before it starts). The 3rd analysis a publish makes is
+# the program's after the module's edit to v2.
+STALE_SPECS = ['stale:3', 'stale_start:3']
+STALE_MARK = 'kl/stale-mark'
+
+
+def stale_groups(tmp):
+    """R5's fixture's documents and messages: a module M (opened first, so its publish analyses it
+    alone) and its program P; M edited to v2 (an unknown name: the error the abandoned publish
+    would have shown) with a request needing no analysis (STALE_MARK, answered -32601) in the
+    same group; then M edited to v3 (the error gone); then requests about both. Each group one
+    batch. (groups, the index of the v2 group.)"""
+    m_uri = 'file://' + os.path.join(tmp, 'stale', 'm.kl')
+    p_uri = 'file://' + os.path.join(tmp, 'stale', 'main.kl')
+    m1 = 'pub fn twice(x: i64) -> i64 {\n    x * 2\n}\n'
+    m2 = 'pub fn twice(x: i64) -> i64 {\n    x * 2 + nope_v2\n}\n'
+    m3 = 'pub fn twice(x: i64) -> i64 {\n    // v3\n    x * 2\n}\n'
+    p1 = 'use m;\n\nfn main() {\n    print(m.twice(2));\n}\n'
+    st = [0]
+    groups = [[fx_req(st, 'initialize', {'capabilities': {}})], [fx_note('initialized', {})], [fx_open(m_uri, m1)], [fx_open(p_uri, p1)],
+              [fx_change(m_uri, 2, {'text': m2}), fx_req(st, STALE_MARK, None)],
+              [fx_change(m_uri, 3, {'text': m3})],
+              [fx_req(st, 'textDocument/hover', {**fx_td(p_uri), 'position': {'line': 3, 'character': 14}})],
+              [fx_req(st, 'textDocument/hover', {**fx_td(m_uri), 'position': {'line': 2, 'character': 4}})],
+              [fx_req(st, 'textDocument/documentSymbol', fx_td(m_uri))], [fx_req(st, 'textDocument/documentSymbol', fx_td(p_uri))],
+              [fx_req(st, 'shutdown', None)], [fx_note('exit', None)]]
+    return groups, 4
+
+
+def stale_session(k, tmp, env, spec):
+    """R5's fixture live (SELF_HOSTING_PLAN §130), each group written at once. With a `stale` spec
+    (KLK_LSP_FAULT), the v3 edit is sent as soon as the v2 group's mark is answered: the worker
+    is then in that batch's publish, whose analysis (the 3rd) waits for the supervisor's news of
+    the v3 edit and is abandoned, so v2 is never published. Without (`spec` ''), every group is
+    followed by the syncs (lockstep): the base, which publishes v2. KLK_LSP_STATS=1 says each
+    abandon on stderr. (status, transcript, stderr.)"""
+    groups, at = stale_groups(tmp)
+    os.makedirs(os.path.join(tmp, 'stale'), exist_ok=True)
+    e = dict(env)
+    e['KLK_LSP_STATS'] = '1'
+    if spec:
+        e['KLK_LSP_FAULT'] = spec
+    s = Live(k, tmp, e)
+    s.ids = {}
+    out = []
+    ok = True
+    for gi, g in enumerate(groups):
+        for m in g:
+            out.append(b'== ' + m['method'].encode())
+        bodies = [json.dumps(m, ensure_ascii=False, separators=(',', ':')).encode() for m in g]
+        if not write_all(s.p.stdin.fileno(), b''.join(frame(b) for b in bodies), s.deadline):
+            out.append(b'<unsent>')
+            ok = False
+            break
+        if any(m.get('method') == 'exit' for m in g):
+            break
+        if spec and gi == at:
+            mark = g[-1]['id']
+            while True:
+                m = s.read(120)
+                if m is None or isinstance(m, str):
+                    out.append(f'<{m or "eof"}>'.encode())
+                    ok = False
+                    break
+                out.append(masked(norm_version(m), s.ids))
+                if json.loads(m).get('id') == mark:
+                    break
+            if not ok:
+                break
+            continue
+        if not s.sync(out):
+            ok = False
+            break
+    status, err, _ = s.finish(out, True)
+    return status, b'\n'.join(out), err
+
+
+def stale_replay(k, tmp, env, spec):
+    """R5's fixture through `lsp --replay` (each group one logged batch), with `spec` ('' none):
+    alone, `stale:N` and `stale_start:N` make the Nth publish's analysis stale at once.
+    (status, the messages, stderr.)"""
+    groups, _ = stale_groups(tmp)
+    os.makedirs(os.path.join(tmp, 'stale'), exist_ok=True)
+    lf = os.path.join(tmp, 'stale-replay.log')
+    open(lf, 'wb').write(groups_log(groups, False))
+    e = dict(env)
+    e['KLK_LSP_STATS'] = '1'
+    if spec:
+        e['KLK_LSP_FAULT'] = spec
+    st, out, err = run([k, 'lsp', '--replay', lf], tmp, env=e, timeout=600, read=OUT_MAX)
+    return st, split_frames(out)[0], err
+
+
+def only_publishes_dropped(base, got):
+    """R5's check (§130): `got`, a session's messages with a publish abandoned, is `base`'s (the
+    same session publishing everything) with publishDiagnostics notifications taken out and
+    nothing else changed, and each document's last publish is the same. (None, or what is
+    wrong; the number dropped.)"""
+    import difflib
+    sm = difflib.SequenceMatcher(a=base, b=got, autojunk=False)
+    dropped = 0
+    for op, i1, i2, j1, j2 in sm.get_opcodes():
+        if op == 'equal':
+            continue
+        if op != 'delete':
+            return f'{op} at message {i1} of the base', dropped
+        for m in base[i1:i2]:
+            if b'"method":"textDocument/publishDiagnostics"' not in m:
+                return f'a message other than a publish dropped at {i1}', dropped
+            dropped += 1
+
+    def last(ms):
+        out = {}
+        for m in ms:
+            if b'"method":"textDocument/publishDiagnostics"' in m:
+                out[json.loads(m)['params']['uri']] = m
+        return out
+    if last(base) != last(got):
+        return 'a document\'s last publish differs', dropped
+    return None, dropped
+
+
 # Each fixture's own fault specs (besides the late ones every session gets): the review's
 # reproductions, and the crash sessions.
 FIXTURE_FAULTS = {

@@ -1034,6 +1034,19 @@ fn read_open(p: str) -> Option<String> {
     out
 }
 
+/// R5 (SELF_HOSTING_PLAN §130): has the analysis under way looked up the file `p` (`READS`, as
+/// `same_file` compares paths)? Every module read is looked up when the front end loads them,
+/// before the checker runs.
+pub fn reading(p: str) -> bool {
+    for i in 0..READS.len {
+        let q = format(READS[i].path[..]);
+        if same_file(q[..], p) {
+            return true;
+        }
+    }
+    false
+}
+
 /// The message of an analysis klc's checker failed on (klc catches the panic).
 pub let FAILED: str = "klc's checker failed on this file (an internal error); please report it";
 
