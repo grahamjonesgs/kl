@@ -21768,7 +21768,10 @@ sections; kept in order), and `rename_p9b.py` changed nothing (`--check`: rename
   text ends in `?`: the checker's `?` is a `match` (or block) of the whole value's span, which
   looked like a whole `match`. The review's three cases (q0.kl) now fix to `(if c { .. } else {
   .. }?)` and `(match n { .. }?)`, and the program prints as before; added to
-  tests/lint/needless_return_brackets.kl (`q`) and let_and_return_brackets.kl (`f`, `h`).
+  tests/lint/needless_return_brackets.kl (`q`) and let_and_return_brackets.kl (`f`, `h`). The
+  test showed the same gap in `written_match` (`question_mark` reported `match n { .. }?` as a
+  written `match` to be made `?`, its help the text as written): a written `match` must also end
+  with `}` (used by `question_mark`, `single_match` and `match_bool`).
 - **m2, `bisect`'s budget.** A lint's fixes, after failing together: eight or fewer are tried one
   by one (`FIX_BY_FIX`'s rule, cost at most n + 1), more are halved, parts of eight or fewer
   one by one; each lint has about log2(n) + 2 failed trials (enough to find one bad fix), and a
