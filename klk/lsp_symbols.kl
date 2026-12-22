@@ -603,6 +603,87 @@ fn upper_hex(out: *String, v: Wide) {
     }
 }
 
+/// L2 (lsp_fix.kl's "allow `NAME` on `ITEM`"): the innermost item around position `pos` that
+/// takes a lint attribute (parser.kl `at_attr_target`: a function or method, a struct or enum, a
+/// top-level variable, a trait, an `impl`; not a `test fn`, a handler or a device), as its whole
+/// span (`full`, decision 7's: from its first token, its attributes and `pub` with it) and its
+/// name as the outline shows it (an `impl` as `impl TRAIT for TYPE`). None: no such item.
+pub fn attr_target(a: *const Analysis, pos: u32) -> Option<(Span, String)> {
+    if a.failed || a.src.files.len == 0 {
+        return None;
+    }
+    let k = a.src.file_at(pos);
+    let f = &a.src.files[k];
+    let m = lsp_base.mod_at(a.mods[..], f.base);
+    let pre = if m > 0 && m < a.mm.list.len { format(a.mm.list[m].name, ".") } else { format("") };
+    var d = Diags.new();
+    var sy = Syms.new();
+    let toks = lexer.lex(f.text[..], f.base, &d, &sy);
+    let lines = Lines.new(f.text[..]);
+    let c = Ctx { tree: &a.tree, sy: &a.sy, m: &a.m, text: f.text[..], lines: &lines, base: f.base, pre: pre, toks: toks };
+    var found = false;
+    var best = Span.new(0, 0);
+    var best_name: String = [];
+    for it in a.m.items.iter() {
+        var sp = Span.new(0, 0);
+        var nm: String = [];
+        match *it {
+            Item.Fn(fd) => {
+                if fd.test.is_some() || !c.in_main(fd.name.span.lo) {
+                    continue;
+                }
+                sp = c.full(fd.name.span, true);
+                nm = if fd.method.is_some() { hir.shown(c.name(fd.name)) } else { format(c.name(fd.name)) };
+            }
+            Item.Struct(sd) => {
+                if !c.in_main(sd.name.span.lo) {
+                    continue;
+                }
+                sp = c.full(sd.name.span, true);
+                nm = format(c.name(sd.name));
+            }
+            Item.Enum(ed) => {
+                if !c.in_main(ed.name.span.lo) {
+                    continue;
+                }
+                sp = c.full(ed.name.span, true);
+                nm = format(c.name(ed.name));
+            }
+            Item.Global(g) => {
+                if !c.in_main(g.name.span.lo) {
+                    continue;
+                }
+                sp = c.full(g.name.span, false);
+                nm = hir.shown(c.name(g.name));
+            }
+            Item.Trait(t) => {
+                if !c.in_main(t.name.span.lo) {
+                    continue;
+                }
+                sp = c.full(t.name.span, true);
+                nm = format(c.name(t.name));
+            }
+            Item.Impl(i) => {
+                if !c.in_main(i.span.lo) {
+                    continue;
+                }
+                sp = c.full(i.span, true);
+                nm = format("impl ", diag.shown_key(c.bound(i.trait_)[..]), " for ", c.type_text(i.head));
+            }
+            _ => continue,
+        }
+        if sp.lo <= pos && pos < sp.hi && (!found || sp.hi - sp.lo < best.hi - best.lo) {
+            found = true;
+            best = sp;
+            best_name = nm;
+        }
+    }
+    if !found {
+        return None;
+    }
+    Some((best, best_name))
+}
+
 /// pipeline.kl's `LSP_FRONT_HOOK`: keeps the merged module for the analysis being made
 /// (`lsp_base.capture`), which `document_symbols` makes each module's outline from (R4b; `text`,
 /// file 0's, is not needed).

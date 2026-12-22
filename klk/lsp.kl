@@ -203,6 +203,7 @@ fn request(sv: *Server, method: str, id: Json, p0: *const Json) -> Option<i64> {
     var result: Option<Json> = None;
     if method[..] == "initialize" {
         sv.set_target(p.str_at(["initializationOptions", "target"][..]));
+        sv.set_lint(lsp_server.lint_setting(&p, ["initializationOptions", "lint"][..]));
         sv.doc_changes = match p.at(["capabilities", "workspace", "workspaceEdit", "documentChanges"][..]) {
             Some(j) => match *j {
                 Json.Bool(b) => b,

@@ -55,6 +55,8 @@ use json.{Json, Obj};
 use merge;
 use types.{Tys};
 use lsp_log;
+use lint;
+use lintnames;
 
 extern fn mkdir(path: *const u8, mode: u32) -> i32;
 extern fn getpid() -> i32;
@@ -451,6 +453,16 @@ pub struct Analysis {
     /// SELF_HOSTING_PLAN §123: decision 9 (a); lsp_server.kl `viewed` sets it, `unview` clears it
     /// as the request ends): the module is then the document. None otherwise.
     view: Option<View>,
+    /// L2 (SELF_HOSTING_PLAN §129): the lints. An analysis made with lints on (`LINT`, not a
+    /// probe's) is `linted`: its diagnostics are what `klc lint` reports (lint.kl `editor_end`),
+    /// klc's own warnings at their levels and with their names, the lint pass's from `lints` on;
+    /// `probes` says, for each of those, whether its fixes are offered only when the program
+    /// with their edits checks; `attributes`, whether "allow on item" may be offered (not under
+    /// a `.kllint` that says `attributes no`). Not linted: `lints` is `diags.len`.
+    linted: bool,
+    lints: i64,
+    probes: [dyn]bool,
+    attributes: bool,
 }
 
 /// A program's analysis seen as its module's document (`set_view`). While it is set, `uri` and
@@ -1034,6 +1046,11 @@ fn read_open(p: str) -> Option<String> {
     out
 }
 
+/// L2: the server's `kl.lint` (lsp_server.kl `set_lint`; on in the server, off elsewhere): a
+/// document's analysis (`analyze`, never a probe's) runs the lint pass and shows what `klc lint`
+/// reports.
+pub var LINT: bool = false;
+
 /// The message of an analysis klc's checker failed on (klc catches the panic).
 pub let FAILED: str = "klc's checker failed on this file (an internal error); please report it";
 
@@ -1049,7 +1066,7 @@ pub fn analyze(uri: str, text: String, target: str, open: [dyn]OpenRef, context:
         src.add(path, text);
         var ds: [dyn]Diag = [];
         ds.push(Diag.error(Span.new(0, 0), format(FAILED)));
-        return Analysis { uri: format(uri), open: open, program: program, context: clone_strs(context), reads: [], src: src, lines: lines, mods: [], diags: ds, failed: true, reached: pipeline.REACHED_FRONT, ends: [], index: ide.Index.new(false, false), tys: Tys.new(), m: empty_module(), mm: empty_modules(), tree: ast.Ast.new(), sy: Syms.new(), labels: [], decls: [], view: None };
+        return Analysis { uri: format(uri), open: open, program: program, context: clone_strs(context), reads: [], src: src, lines: lines, mods: [], diags: ds, failed: true, reached: pipeline.REACHED_FRONT, ends: [], index: ide.Index.new(false, false), tys: Tys.new(), m: empty_module(), mm: empty_modules(), tree: ast.Ast.new(), sy: Syms.new(), labels: [], decls: [], view: None, linted: false, lints: 1, probes: [], attributes: true };
     }
     OPEN = open;
     READS = [];
@@ -1058,10 +1075,24 @@ pub fn analyze(uri: str, text: String, target: str, open: [dyn]OpenRef, context:
     for x in context.iter() {
         ctx.push(x.clone());
     }
+    // (L2: the lint pass, as `klc lint` runs it, in a document's analysis with lints on; a
+    // `.kllint` it refuses installs nothing, and `editor_end` says so.)
+    let linted = LINT;
+    if linted {
+        let _ = lint.editor_begin(path[..]);
+    }
     var r = pipeline.analyze_text(path[..], text, target, os.getenv("KLK_LIB"), ctx);
     modules.READ_HOOK = None;
     let open = take(&OPEN);
     let reads = take(&READS);
+    var ends = r.ends.clone();
+    var ld = lint.Linted { diags: [], from: 0, probes: [], attributes: true };
+    if linted {
+        ld = lint.editor_end(&r.src, take(&r.diags.list), &ends);
+    } else {
+        let n = r.diags.list.len;
+        ld = lint.Linted { diags: take(&r.diags.list), from: n, probes: [], attributes: true };
+    }
     if r.failed {
         // (The bridge's internal error: klc's failed analysis, as above.)
         drop(take(&FRONT));
@@ -1070,8 +1101,8 @@ pub fn analyze(uri: str, text: String, target: str, open: [dyn]OpenRef, context:
     }
     let tys = if r.tys.len > 0 { take(&r.tys[0]) } else { Tys.new() };
     var a = match take(&FRONT) {
-        Some(f) => Analysis { uri: format(uri), open: open, program: program, context: clone_strs(context), reads: reads, src: r.src, lines: lines, mods: r.mods, diags: r.diags.list, failed: false, reached: r.reached, ends: r.ends.clone(), index: take(&r.index), tys: tys, m: f.m, mm: f.mm, tree: f.tree, sy: f.sy, labels: f.labels, decls: [], view: None },
-        None => Analysis { uri: format(uri), open: open, program: program, context: clone_strs(context), reads: reads, src: r.src, lines: lines, mods: r.mods, diags: r.diags.list, failed: false, reached: r.reached, ends: r.ends.clone(), index: take(&r.index), tys: tys, m: empty_module(), mm: empty_modules(), tree: ast.Ast.new(), sy: Syms.new(), labels: [], decls: [], view: None },
+        Some(f) => Analysis { uri: format(uri), open: open, program: program, context: clone_strs(context), reads: reads, src: r.src, lines: lines, mods: r.mods, diags: ld.diags, failed: false, reached: r.reached, ends: ends, index: take(&r.index), tys: tys, m: f.m, mm: f.mm, tree: f.tree, sy: f.sy, labels: f.labels, decls: [], view: None, linted: linted, lints: ld.from, probes: ld.probes, attributes: ld.attributes },
+        None => Analysis { uri: format(uri), open: open, program: program, context: clone_strs(context), reads: reads, src: r.src, lines: lines, mods: r.mods, diags: ld.diags, failed: false, reached: r.reached, ends: ends, index: take(&r.index), tys: tys, m: empty_module(), mm: empty_modules(), tree: ast.Ast.new(), sy: Syms.new(), labels: [], decls: [], view: None, linted: linted, lints: ld.from, probes: ld.probes, attributes: ld.attributes },
     };
     a.decls = declarations(&a);
     a
@@ -1086,7 +1117,11 @@ pub fn analyze(uri: str, text: String, target: str, open: [dyn]OpenRef, context:
 /// klc's failed analysis.
 pub fn probe_analysis(uri: str, text: String, target: str, open: [dyn]OpenRef, context: []const String, program: Option<String>) -> Analysis {
     let failed = lsp_log.probe_start();
+    // (A probe is never linted: its diagnostics are only compared for errors.)
+    let was = LINT;
+    LINT = false;
     let a = analyze(uri, text, target, open, context, program, failed);
+    LINT = was;
     // (The bridge's internal error: klc's failed analysis, its panic caught.)
     if a.failed && !failed {
         lsp_log.PROBES.panicked = true;
@@ -1492,7 +1527,9 @@ pub fn own_diagnostics(a: *const Analysis, after: i64) -> [dyn]Shown {
 fn diagnostics_of(a: *const Analysis, from: i64) -> [dyn]Shown {
     var order: [dyn]i64 = [];
     for i in 0..a.diags.len {
-        if from < 0 || i >= from && a.in_main(a.diags[i].span.lo) {
+        // (L2: the fallback's own diagnostics, `from` >= 0, show no lint: its program's analysis
+        // stopped at an error, and an error hides every lint.)
+        if from < 0 || i >= from && i < a.lints && a.in_main(a.diags[i].span.lo) {
             order.push(i);
         }
     }
@@ -1500,15 +1537,50 @@ fn diagnostics_of(a: *const Analysis, from: i64) -> [dyn]Shown {
     order.sort_by_key(|i| a.diags[*i].span.lo as i64 * 4294967296 + *i);
     var out: [dyn]Shown = [];
     for i in order.iter() {
-        out.push(diagnostic(a, &a.diags[*i]));
+        if let Some(x) = diagnostic_at(a, *i) {
+            out.push(x);
+        }
     }
     out
+}
+
+/// The `i`th diagnostic of `a` as published (`diagnostic`), or None: one of the lint pass's
+/// (L2: `Analysis.lints`) in a file that isn't open is not shown at its `use`, as an error is.
+pub fn diagnostic_at(a: *const Analysis, i: i64) -> Option<Shown> {
+    let d = &a.diags[i];
+    let rule = i >= a.lints;
+    if rule && !a.in_main(d.span.lo) {
+        let file = file_uri(a, d.span.lo);
+        var open = false;
+        for o in a.open.iter() {
+            if o.uri == file {
+                open = true;
+            }
+        }
+        if !open {
+            return None;
+        }
+    }
+    Some(shown_diag(a, d, rule))
+}
+
+/// The lints whose code an editor greys out (L2: `tags: [1]`, Unnecessary): an unused binding,
+/// `use` or parameter, a function nothing calls, code nothing reaches.
+fn unnecessary(name: str) -> bool {
+    name == "unused_variable" || name == "unused_import" || name == "unused_param" || name == "dead_code" || name == "unreachable_code"
 }
 
 /// One diagnostic (`diagnostics`): a note with a place becomes relatedInformation, one without
 /// goes into the message as `= note: ...`; a problem of a module that isn't open is shown at the
 /// `use` that brings it in.
 pub fn diagnostic(a: *const Analysis, d: *const Diag) -> Shown {
+    shown_diag(a, d, false)
+}
+
+/// `diagnostic`; `rule`: the lint pass's (`source` "klc lint"). In a linted analysis a named
+/// warning (a rule's, or one of klc's own, L7) carries its name as its `code`, and tags as
+/// `unnecessary` says.
+fn shown_diag(a: *const Analysis, d: *const Diag, rule: bool) -> Shown {
     var msg = d.msg.clone();
     var related: [dyn]Json = [];
     for nt in d.notes.iter() {
@@ -1581,9 +1653,20 @@ pub fn diagnostic(a: *const Analysis, d: *const Diag) -> Shown {
     let r = range(a, span);
     let severity = if d.warning { 2 } else { 1 };
     let key = format(r.text(), " ", severity, " ", msg);
-    var o = Obj.new().put("range", r).put("severity", json.n(severity)).put("source", json.s("klc")).put("message", Json.Str(msg));
+    var o = Obj.new().put("range", r).put("severity", json.n(severity));
+    let named = a.linted && d.lint >= 0 && d.lint < lintnames.COUNT;
+    if named {
+        o.add("code", json.s(lintnames.name(d.lint)));
+    }
+    o.add("source", json.s(if rule { "klc lint" } else { "klc" }));
+    o.add("message", Json.Str(msg));
     if related.len > 0 {
         o.add("relatedInformation", Json.Arr(related));
+    }
+    if named && unnecessary(lintnames.name(d.lint)) {
+        var tags: [dyn]Json = [];
+        tags.push(json.n(1));
+        o.add("tags", Json.Arr(tags));
     }
     Shown { on: on, key: key, d: o.done() }
 }

@@ -72,6 +72,12 @@ function toDiagnostic(d) {
   const diag = new vscode.Diagnostic(toRange(d.range), d.message, sev);
   diag.source = d.source || 'klc';
   if (d.code !== undefined && d.code !== null) diag.code = d.code;
+  // A lint's tags (0.17.0): Unnecessary (1) greys the code out, Deprecated (2) strikes it through.
+  if (Array.isArray(d.tags)) {
+    const tags = d.tags.filter((t) => t === 1 || t === 2)
+      .map((t) => (t === 1 ? vscode.DiagnosticTag.Unnecessary : vscode.DiagnosticTag.Deprecated));
+    if (tags.length) diag.tags = tags;
+  }
   if (Array.isArray(d.relatedInformation)) {
     diag.relatedInformation = d.relatedInformation.map((ri) =>
       new vscode.DiagnosticRelatedInformation(toLocation(ri.location), ri.message));
@@ -228,7 +234,7 @@ class KlLanguageClient {
         workspace: { didChangeConfiguration: { dynamicRegistration: false }, workspaceEdit: { documentChanges: true } },
         textDocument: {
           synchronization: { didSave: true, willSave: false, dynamicRegistration: false },
-          publishDiagnostics: { relatedInformation: true },
+          publishDiagnostics: { relatedInformation: true, tagSupport: { valueSet: [1, 2] } },
           hover: { contentFormat: ['markdown', 'plaintext'] },
           definition: { linkSupport: false },
           references: {},
@@ -317,10 +323,16 @@ class KlLanguageClient {
     return util.TARGETS.includes(t) ? t : 'x86_64-linux';
   }
 
-  // The server's initializationOptions: the target, and kl.watchdogSeconds when it is set (a
-  // number of seconds, 0 off; unset, the server's own default: SELF_HOSTING_PLAN §107).
+  // kl.lint (0.17.0, SELF_HOSTING_PLAN §129): klc lint's warnings in the editor; on unless set
+  // false.
+  lint() {
+    return this.config().get('lint', true) !== false;
+  }
+
+  // The server's initializationOptions: the target, kl.lint, and kl.watchdogSeconds when it is
+  // set (a number of seconds, 0 off; unset, the server's own default: SELF_HOSTING_PLAN §107).
   initOptions() {
-    const o = { target: this.target() };
+    const o = { target: this.target(), lint: this.lint() };
     const w = this.config().get('watchdogSeconds');
     if (typeof w === 'number' && w >= 0) o.watchdogSeconds = w;
     return o;
@@ -429,7 +441,8 @@ class KlLanguageClient {
     switch (method) {
       case 'workspace/configuration':
         return ((params && params.items) || []).map((it) =>
-          it.section === 'kl' ? { target: this.target() } : it.section === 'kl.target' ? this.target() : null);
+          it.section === 'kl' ? { target: this.target(), lint: this.lint() } : it.section === 'kl.target' ? this.target()
+            : it.section === 'kl.lint' ? this.lint() : null);
       case 'window/workDoneProgress/create':
       case 'client/registerCapability':
       case 'client/unregisterCapability':
@@ -474,9 +487,10 @@ class KlLanguageClient {
     if (this.running) this.conn.notify('textDocument/didClose', { textDocument: { uri } });
   }
 
+  // kl.target or kl.lint changed: the server analyses every document again.
   targetChanged() {
     if (this.running) {
-      this.conn.notify('workspace/didChangeConfiguration', { settings: { kl: { target: this.target() } } });
+      this.conn.notify('workspace/didChangeConfiguration', { settings: { kl: { target: this.target(), lint: this.lint() } } });
     }
   }
 

@@ -32,6 +32,8 @@ use lsp_qfix.{Offer};
 use lsp_rename;
 use lsp_server;
 use lsp_server.{Server};
+use lsp_symbols;
+use lintnames;
 
 /// An LSP position: (line, character).
 struct LC {
@@ -495,7 +497,7 @@ fn actions_in(a: *Analysis, uri: str, start: LC, end: LC, target: str, out: *[dy
     order.sort_by_key(|i| a.diags[*i].span.lo as i64 * 4294967296 + *i);
     for i in order.iter() {
         let d = a.diags[*i].clone();
-        let shown = lsp_base.diagnostic(a, &d);
+        let Some(shown) = lsp_base.diagnostic_at(a, *i) else { continue };
         if shown.on[..] != uri {
             continue;
         }
@@ -504,7 +506,23 @@ fn actions_in(a: *Analysis, uri: str, start: LC, end: LC, target: str, out: *[dy
         if before(de, start) || before(end, ds) {
             continue;
         }
-        let os = offers(a, &d, target);
+        var os = offers(a, &d, target);
+        // L2: a lint's fixes; those that are probes only when the program with their edits
+        // checks; and "allow NAME on ITEM".
+        if *i >= a.lints && *i - a.lints < a.probes.len && a.probes[*i - a.lints] {
+            var kept: [dyn]Offer = [];
+            for o in os.iter() {
+                if !starts(o.site[..], "lint/") || lsp_rename.fix_checks(a, o.edits[..], &d, target) {
+                    kept.push(o.clone());
+                }
+            }
+            os = kept;
+        }
+        if a.linted && a.attributes && d.lint >= 0 {
+            if let Some(o) = allow_on_item(a, &d) {
+                os.push(o);
+            }
+        }
         for o in os.iter() {
             // Never klc's library.
             var lib = o.edits.len == 0;
@@ -561,6 +579,30 @@ fn actions_in(a: *Analysis, uri: str, start: LC, end: LC, target: str, out: *[dy
             out.push(action);
         }
     }
+}
+
+/// L2: "allow `NAME` on `ITEM`" for the lint diagnostic `d`: `#[allow(NAME)]` on its own line
+/// before the innermost item around it that takes a lint attribute (a function or method, a
+/// struct, enum, trait, `impl` or top-level variable; not a `test fn` or a handler:
+/// lsp_symbols.kl `attr_target`), at the item's indentation. None when there is none, or the
+/// item doesn't start its line.
+fn allow_on_item(a: *const Analysis, d: *const Diag) -> Option<Offer> {
+    let (full, item) = lsp_symbols.attr_target(a, d.span.lo)?;
+    let fi = a.src.file_at(full.lo);
+    let base = a.src.files[fi].base;
+    let t = a.src.files[fi].text[..];
+    let at = clamp(full.lo as i64 - base, t.len);
+    let ls = line_start(t, at);
+    for j in ls..at {
+        if t[j] != ' ' && t[j] != '\t' {
+            return None;
+        }
+    }
+    let nm = lintnames.name(d.lint);
+    var es: [dyn]Edit = [];
+    let pos = (base + ls) as u32;
+    es.push(Edit { span: Span { lo: pos, hi: pos }, text: format(t[ls..at], "#[allow(", nm, ")]\n") });
+    Some(Offer { title: format("allow `", nm, "` on `", item, "`"), edits: es, site: format("lspfix/lsp_fix:allow_on_item#1") })
 }
 
 /// `textDocument/codeAction`: the quick fixes of the diagnostics in the range, from the

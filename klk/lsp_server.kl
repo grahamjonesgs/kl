@@ -201,8 +201,26 @@ pub fn stopped_text(method: str, secs: i64) -> String {
 pub fn text_digest(text: str, target: str) -> String {
     var out: String = [];
     textfmt.hex16(&out, textfmt.fnv(text));
-    textfmt.hex16(&out, textfmt.fnv(target));
+    // (L2: an analysis with lints off is another analysis; with them on, as before L2.)
+    if lsp_base.LINT {
+        textfmt.hex16(&out, textfmt.fnv(target));
+    } else {
+        let t = format(target, " nolint");
+        textfmt.hex16(&out, textfmt.fnv(t[..]));
+    }
     out
+}
+
+/// L2: a client setting's `kl.lint` (`initializationOptions.lint`, a configuration's
+/// `settings.kl.lint`) at `keys`: a boolean, else None (unset: no change).
+pub fn lint_setting(p: *const Json, keys: []const str) -> Option<bool> {
+    match p.at(keys) {
+        Some(j) => match *j {
+            Json.Bool(b) => Some(b),
+            _ => None,
+        },
+        None => None,
+    }
 }
 
 /// C1: the failed analysis' message of a document whose edit was lost (`Server.lost`).
@@ -281,6 +299,8 @@ pub fn holds(xs: []const String, x: str) -> bool {
 impl Server {
     pub fn new(ctl: i64) -> Server {
         pipeline.LSP_FRONT_HOOK = Some(lsp_symbols.outline);
+        // (L2: lints on until the client says `kl.lint: false`.)
+        lsp_base.LINT = true;
         let faults = Faults.from_env();
         lsp_log.PROBES.ctl = ctl;
         lsp_log.PROBES.specs = [];
@@ -429,6 +449,21 @@ impl Server {
         }
     }
 
+    /// L2: the client's `kl.lint` (`lsp_base.LINT`): a change drops every analysis, as a new
+    /// target does, and every document is published again.
+    pub fn set_lint(var self, on: Option<bool>) {
+        let Some(v) = on else { return };
+        if v == lsp_base.LINT {
+            return;
+        }
+        lsp_base.LINT = v;
+        for i in 0..self.docs.len {
+            self.docs[i].analysis = None;
+            self.unrestore(i);
+            self.docs[i].dirty = true;
+        }
+    }
+
     /// C1 (the review's MAJOR-1): if the file at `path` is a document whose edit (`lost`) or
     /// didOpen (`lost_open`) was lost, the refusal of an edit to it (`lost_warning`). The server's
     /// copy of such a file is not the client's, so no edit may be computed from it.
@@ -528,6 +563,7 @@ impl Server {
             let t = if p.null_at(["settings", "kl"][..]) { p.str_at(["settings", "target"][..]) } else { p.str_at(["settings", "kl", "target"][..]) };
             // (A target that isn't a string is no target: klc's `t.str()`.)
             self.set_target(t);
+            self.set_lint(lint_setting(p, ["settings", "kl", "lint"][..]));
         }
     }
 
