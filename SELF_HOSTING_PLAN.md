@@ -22888,3 +22888,140 @@ harness/run-all2.sh; logs in checks2/):
 
 Not run (for after the review): the full gates and the board.
 
+
+## 136. int15: R5b and RN together (2026-12-23)
+
+Branch `int15`, worktree ~/Documents/src/kl-int15: main 0cae555c (KF21) merged with `lspR5b`
+5045ceef (R5 on P6, §134) and `lspRN` 43ee9787 (RN, §132). Logs in ~/.cache/kl-int15-tmp.
+
+### 136.1 What conflicted
+
+Only the documents: the plan's sections (kept in order) and OPEN_ITEMS (both sides kept). The code
+merged on its own, in super.kl, lsp.kl, lsp_log.kl, lsp_server.kl, lspgold.py, lsp-fault.txt and
+lsp-gen.txt. sh6-sites.txt merged to stale line numbers (R5b's pipeline.kl lines lost against
+main's file); `sh6.py sites` wrote it again (9 lines, line numbers only).
+
+### 136.2 The interactions checked
+
+Both branches change the supervisor and the worker. R5 sends the worker news of each didChange
+waiting for the next batch (`news`, after the batch's end, on the worker's stdin); RN stops the
+worker for a rename's cancel, holds the worker's output while the client is behind, and counts
+kills from outside.
+
+- **RN's `cancel_running` and R5's news.** `cancel_running` reads the worker's control lines (fd 3)
+  before it kills. The news goes the other way, on the worker's stdin, so nothing is consumed.
+  R5's new control line `a -` (an abandoned analysis) goes through the same `read_worker_ctl` as
+  every other line.
+- **The fault specs.** `stale:N:K:J`, `stale_start:N`, `cancel-late` and `hang:*` parse together.
+  The worker's `Faults.from_env` skips `cancel-late` (an unknown kind); RN's `super_fault` matches
+  only the whole spec `cancel-late`. Every `lsp_log.die` call, R5b's included, passes the control
+  fd (RN's `Z`).
+- **Backpressure and news.** `held` stops reading the worker's stdout only. News is written to
+  its stdin through the same non-blocking `write_worker`, so a held worker still gets it, and R5
+  never waits on the client.
+- **A worker killed for a cancel, and R5's state.** The worker's side (`NEWS`, the judgements in
+  `stale_now`) dies with the worker. The supervisor's `told` is cleared when the new worker's
+  first batch is given (`restore_batch`). The didChanges that came while the dead worker ran
+  stay in `pending`. They were told only to the dead worker, so the new one never heard of them.
+  Its publish of the batch given again therefore made, and published, an analysis that was
+  already stale. This is the one real interaction, **fixed** (below). It was in R5b alone too,
+  after a watchdog stop or a crash, but RN makes a restart an editor's everyday case: a cancelled
+  rename, usually with an edit waiting.
+- **The kill classification.** RN's `outside` excludes the watchdog's stops (`stopped`), a
+  cancel's (`cancelling`) and a fault's death (`Z`). R5 kills no worker, so nothing changes there.
+
+### 136.3 The fix
+
+super.kl `restore_batch`: after the batch's end, the new worker is told of each didChange in
+`pending` (`news`, once per document, as for any batch). The news comes after the `batch`
+control, where the worker's `read_news` looks for it.
+
+One limit stays, by R5's design (§130): an analysis made in the restore itself (a document with an
+analysis whose text changed, or one not carried) is never abandoned. So the fix helps only the
+documents that the new worker's publish analyses: those with no analysis when the worker died.
+
+**The record:** lspgold stress `rename cancelled news` (`cancel_job`, `news`), stored by key. It
+runs as `in analysis` (a didChange of p.kl and the rename in one batch, with `hang:3` holding the
+rename's analysis), plus a didOpen of q.kl (a second program of m, with an error) before the
+rename. The cancel and a didChange of q.kl (v2) then go in one write. The new worker's publish
+abandons q.kl's v1 analysis (`abandoned ... q.kl (before it)` on stderr, KLK_LSP_STATS), and
+q.kl is published only at v2.
+
+A negative check: a klc-tools built without the fix (build-tools.sh, in a scratch worktree, since
+removed) published q.kl at v1, then the whole publish again at v2, with no abandon.
+
+The first version of the record edited p.kl and found nothing to abandon, since the restore remade
+p.kl's analysis. That showed the limit above. Without the p.kl edit, the rename made no analysis
+and the hang fell in the publish.
+
+### 136.4 Found by the first full gates over RN (not interactions)
+
+§132 did not run the full gates. They found three things, each RN's own:
+- **expect, frozen:** RN's 19 new fixture files (tests/lsp/rngraph, tests/lsp/rnfix) had no
+  `fmt-repo` or `fmtmut` records. Stored by key (19 + 19), as §131.7 did for KF21's new files.
+- **suite:** tests/lsp/rnfix/broken/p.kl has a syntax error on purpose, so `klc fmt` refuses it.
+  Two cases failed on that: `klc fmt: every .kl file and guide fence is formatted` and
+  `fmt unit: repository_formats_idempotently`. The directory is now exempt beside tests/fmt and
+  tests/lsp/sites (tests/suite.rs `fmt_repository`, tests/fmtunit.rs).
+- **lspgold `stress worker killed fast`:** failed twice under the gates' load (`killed 30`, the
+  limit's message missing), and passed alone (3 of 3, 31 kills in 0.34 s, the message there). The
+  server had ended as it should (status 1, alive 0). `LiveServer.close` didn't join its reader
+  threads, so a stderr reader still behind under load lost the last two lines. `close` now joins
+  both readers (30 s each). lspgold then passed under the gates.
+
+### 136.5 Checks
+
+| check | result |
+|---|---|
+| bootstrap/build.sh | the fixed point holds (x86_64-linux 84,329,177 bytes, klausscpu-linux 84,329,886) |
+| rename_p9b.py --check | nothing to rename |
+| sh6.py sites | written again (136.1) |
+| lint, fmt | `klc lint -D warnings klk/main.kl klk/tools.kl` silent; `klc fmt --check klk/*.kl` clean |
+| lspgold `--twice`, all families | 5,619 jobs, only the new record differs (stored), 0 unstable; no record changed from the combination |
+| lspnocache | 1,129 jobs, 0 differ |
+| props, unittests | 21,509 jobs, 0 differ; main.kl 22, tools.kl 35 passed |
+
+The full gates (`flock -o ~/.cache/kl-oracle-full.lock timeout 14400 kl-heavy.sh gates.sh`,
+GATES_CARGO the cargo slot): 12 passed on the first run. expect, frozen and suite failed (136.4),
+and so did lspgold. After the records and the exemption, `--only expect,lspgold,frozen,suite`
+passed three of them; lspgold failed again on `worker killed fast`. After the harness fix,
+`--only lspgold,lspnocache` passed.
+
+| gate | jobs | result |
+|---|---|---|
+| build-info, corpus | | pass |
+| expect | 25,980 | pass, 0 differ (rerun) |
+| lint | 1,694 | pass |
+| lintrepo | 298 programs | pass |
+| lintrun | 1,412 | pass |
+| unitgold | 777 | pass, 0 differ |
+| unittests | 22 + 35 | pass |
+| lspgold | 5,619 | pass, 0 differ (rerun) |
+| lspnocache | 1,129 | pass |
+| frozen | 52,667 | pass, 0 differ (rerun) |
+| selfcheck | 10,184 (20 skipped) | pass |
+| props | 21,509 | pass, 0 differ |
+| applyfix | 3,799 | pass |
+| fixedpoint | | pass, held |
+| suite | 16,645 | pass, 0 failed (rerun) |
+
+Peaks (stage 2 RSS, ceiling 123,904 KiB): x86_64-linux 112,464 KiB, klausscpu-linux 113,352 KiB.
+
+**The R0 bench** (`bench.py --check targets.txt --phase R4 --runs 5`, all scenarios, under the
+lock; load 1.5 falling to 0.4, so U drifted -12.8%, 2.02 s to 1.76 s):
+
+| scenario | median | [R4] target |
+|---|---|---|
+| small | 0.013 s | 0.05 s |
+| five-one-main / five-one-check | 0.98 / 0.95 U | 1 U |
+| five-editor-check | 0.89 U | 1.3 U |
+| five-burst / five-burst-vscode | 0.87 / 0.91 U (5 abandoned each) | 1.3 / 2 U |
+| five-check-error / five-check-borrow | 0.21 / 0.78 U | 0.3 / 1 U |
+| five-unrelated | 0.90 U (0 abandoned) | 1 U |
+| five-open | 0.88 U | 1.3 U |
+| two-programs | 1.04 x tools-one | 1.1 x |
+| restore | 1.03 U | 1.3 U |
+| peaks five-one-main / five-one-check / five-burst-vscode | 1.25 / 1.26 / 1.27 x main | 1.3 / 1.3 / 2.2 x |
+
+Every [R4] target holds. Against the end's U (1.76 s) the largest ratios are five-one-main 1.12 U,
+five-one-check 1.08 U and restore 1.17 U. All are still inside the 1.25 margin.

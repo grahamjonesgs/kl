@@ -1667,6 +1667,14 @@ impl Super {
         self.gave = true;
         self.told = [];
         self.end_batch();
+        // (int15, SELF_HOSTING_PLAN §136: the didChanges waiting for the next batch were told to
+        // the dead worker only; the new one is told of them too, after the batch's end, so that
+        // its publish of the batch given again abandons a stale analysis as the dead one's would
+        // have. A rename's cancel (RN) makes such a restart an editor's everyday case.)
+        for i in 0..self.pending.len {
+            let m = self.pending[i].clone_msg();
+            self.news(&m);
+        }
     }
 
     /// RN: is the client behind, more than `OUT_HIGH` bytes waiting for it (the worker's output

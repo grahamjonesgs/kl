@@ -69,7 +69,8 @@ The families (each its shard, tests/expect/lsp-FAMILY.txt):
             ends at the kills' own limit) and `rename cancelled` (a running rename's cancel stops
             the worker); and the RN review's (§132.7) `rename cancelled in analysis|late
             notification|late request` (`cancel_job`: a cancel in an analysis the rename makes, and
-            a cancel's kill placed after the worker has gone on, by the fault spec `cancel-late`)
+            a cancel's kill placed after the worker has gone on, by the fault spec `cancel-late`),
+            and int15's `rename cancelled news` (§136: R5's news told to the next worker too)
   multidoc  sh6.py's multidoc sessions (R2, SELF_HOSTING_PLAN §89): several open documents that
             share modules, through the live server, each group one batch: every corpus program
             under tests/ with modules beside it, its modules and it opened and closed in two orders
@@ -938,8 +939,11 @@ class LiveServer:
         self.msgs, self.err, self.lock, self.reading = [], bytearray(), threading.Lock(), threading.Event()
         self.reading.set()
         self.nid = 0
-        threading.Thread(target=self._out, daemon=True).start()
-        threading.Thread(target=self._err, daemon=True).start()
+        # (int15, SELF_HOSTING_PLAN §136: `close` joins the readers, so that the record has the
+        # server's last stderr lines however late the reader runs under load.)
+        self.readers = [threading.Thread(target=self._out, daemon=True), threading.Thread(target=self._err, daemon=True)]
+        for t in self.readers:
+            t.start()
 
     def _out(self):
         buf = b''
@@ -1040,6 +1044,8 @@ class LiveServer:
             pass
         self.p.wait()
         self.reading.set()
+        for t in self.readers:
+            t.join(30)
         return st
 
     def init(self):
@@ -1243,7 +1249,15 @@ def cancel_job(c, jd, where):
     - `late request`: the same with the didChange and then a hover of p.kl after the rename, the
       kill placed in the analysis the hover makes (`hang:3`; a hang in the hover itself would
       come again, as a request given again is counted once): the worker had gone on to another
-      request, which is given again and answered from p.kl's new text.
+      request, which is given again and answered from p.kl's new text;
+    - `news` (int15, SELF_HOSTING_PLAN §136): as `in analysis`, with a didOpen of q.kl (a second
+      program of m, with an error) before the rename in its batch, and the cancel sent with a
+      didChange of q.kl (v2) in one write. q.kl has no analysis yet (not in the
+      supervisor's `cached`), so the next worker's publish of the batch given again makes it:
+      R5's news of the waiting v2, told to the stopped worker, is told to the next one too
+      (super.kl `restore_batch`), so that analysis is abandoned (the abandon on stderr,
+      KLK_LSP_STATS) and q.kl's v1 is never published; its diagnostics are v2's. (A document
+      with an analysis is made again by the restore itself, which R5 never abandons.)
     The record holds the client's messages (the job's directory `$JOB`), the log's lines and the
     faults that fired, in order (the workers' `KLK_LSP_FAULT:` lines)."""
     mp, pp = os.path.join(jd, 'm.kl'), os.path.join(jd, 'p.kl')
@@ -1252,9 +1266,16 @@ def cancel_job(c, jd, where):
             f.write(text)
     mu, pu = 'file://' + mp, 'file://' + pp
     p2 = RN_P.replace('fn main() {', 'fn extra() -> i64 {\n    m.f() + nope\n}\n\nfn main() {')
-    spec = {'in analysis': 'hang:3', 'late notification': 'cancel-late,hang:textDocument/didChange:1,notify:textDocument/didChange:2',
+    qp = os.path.join(jd, 'q.kl')
+    q1 = 'use m;\n\nfn main() {\n    print(m.f() + nope, "\\n");\n}\n'
+    q2 = q1.replace('+ nope', '+ nope + nada')
+    if where == 'news':
+        with open(qp, 'w') as f:
+            f.write(q1)
+    qu = 'file://' + qp
+    spec = {'in analysis': 'hang:3', 'news': 'hang:3', 'late notification': 'cancel-late,hang:textDocument/didChange:1,notify:textDocument/didChange:2',
             'late request': 'cancel-late,hang:3'}[where]
-    s = LiveServer(c.k, jd, {'KLK_LSP_FAULT': spec})
+    s = LiveServer(c.k, jd, dict({'KLK_LSP_FAULT': spec}, **({'KLK_LSP_STATS': '1'} if where == 'news' else {})))
     out = []
     at_f = {'textDocument': {'uri': mu}, 'position': {'line': 0, 'character': 7}}
     change = {'jsonrpc': '2.0', 'method': 'textDocument/didChange', 'params': {'textDocument': {'uri': pu, 'version': 2}, 'contentChanges': [{'text': p2}]}}
@@ -1270,6 +1291,13 @@ def cancel_job(c, jd, where):
             if s.wait_err(b'KLK_LSP_FAULT: hang 3'):
                 s.send({'jsonrpc': '2.0', 'method': '$/cancelRequest', 'params': {'id': r['id']}})
             s.wait(lambda m: m.get('id') == r['id'])
+        elif where == 'news':
+            s.send(change, {'jsonrpc': '2.0', 'method': 'textDocument/didOpen', 'params': {'textDocument': {'uri': qu, 'languageId': 'kl', 'version': 1, 'text': q1}}}, r)
+            if s.wait_err(b'KLK_LSP_FAULT: hang 3'):
+                qchange = {'jsonrpc': '2.0', 'method': 'textDocument/didChange', 'params': {'textDocument': {'uri': qu, 'version': 2}, 'contentChanges': [{'text': q2}]}}
+                s.send({'jsonrpc': '2.0', 'method': '$/cancelRequest', 'params': {'id': r['id']}}, qchange)
+            s.wait(lambda m: m.get('id') == r['id'])
+            s.wait(lambda m: m.get('method') == 'textDocument/publishDiagnostics' and m['params']['uri'] == qu and m['params'].get('version') == 2, 30)
         else:
             later = [change] if where == 'late notification' else [change, s.req('textDocument/hover', {'textDocument': {'uri': pu}, 'position': {'line': 7, 'character': 12}})]
             s.send(r, *later)
@@ -1280,11 +1308,12 @@ def cancel_job(c, jd, where):
             if where == 'late request':
                 s.wait(lambda m: m.get('id') == later[1]['id'])
         # The session after it: as with no cancel.
-        for q in (s.req('textDocument/documentSymbol', {'textDocument': {'uri': mu}}), s.req('textDocument/hover', dict(at_f)),
+        for q in () if where == 'news' else (s.req('textDocument/documentSymbol', {'textDocument': {'uri': mu}}), s.req('textDocument/hover', dict(at_f)),
                   s.req('textDocument/rename', dict(at_f, newName='h'))):
             s.send(q)
             s.wait(lambda m, q=q: m.get('id') == q['id'])
-        s.wait(lambda m: m.get('method') == 'textDocument/publishDiagnostics' and m['params']['uri'] == pu and m['params'].get('version') == 2, 30)
+        if where != 'news':
+            s.wait(lambda m: m.get('method') == 'textDocument/publishDiagnostics' and m['params']['uri'] == pu and m['params'].get('version') == 2, 30)
         with s.lock:
             msgs = list(s.msgs)
         out.append(f'alive {int(s.p.poll() is None)}')
@@ -1310,7 +1339,7 @@ def jobs_stress(ctx):
             + [Job('stress', 'stress unread answers', unread_job, 3)]
             + [Job('stress', f'stress worker killed {w}', lambda c, jd, w=w: killed_job(c, jd, w), 1) for w in ('analysis', 'request', 'idle', 'fast')]
             + [Job('stress', 'stress rename cancelled', lambda c, jd: killed_job(c, jd, 'cancel'), 1)]
-            + [Job('stress', f'stress rename cancelled {w}', lambda c, jd, w=w: cancel_job(c, jd, w), 1) for w in ('in analysis', 'late notification', 'late request')])
+            + [Job('stress', f'stress rename cancelled {w}', lambda c, jd, w=w: cancel_job(c, jd, w), 1) for w in ('in analysis', 'late notification', 'late request', 'news')])
 
 
 JOBS = {'sessions': jobs_sessions, 'gen': jobs_gen, 'compl': jobs_compl, 'columns': jobs_columns, 'live': jobs_live, 'fault': jobs_fault, 'batch': jobs_batch, 'stress': jobs_stress, 'multidoc': jobs_multidoc}

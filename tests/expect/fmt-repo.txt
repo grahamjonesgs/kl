@@ -8697,6 +8697,68 @@ same
 == fmt tests/lsp/rename/util.kl
 same
 
+== fmt tests/lsp/rnfix/broken/m.kl
+same
+
+== fmt tests/lsp/rnfix/broken/n.kl
+same
+
+== fmt tests/lsp/rnfix/broken/p.kl
+status 1
+err| klc fmt: <stdin> has syntax errors; it is left as it is
+err| <stdin>:3:12: error: expected a parameter name, found `{`
+err| 3 | fn broken( {
+err|   |            ^
+err| 1 error found
+
+== fmt tests/lsp/rnfix/unlisted/m.kl
+same
+
+== fmt tests/lsp/rnfix/unlisted/q.kl
+same
+
+== fmt tests/lsp/rnfix/unlisted/q_x.kl
+same
+
+== fmt tests/lsp/rnfix/used/m.kl
+same
+
+== fmt tests/lsp/rnfix/used/n.kl
+same
+
+== fmt tests/lsp/rnfix/used/p.kl
+same
+
+== fmt tests/lsp/rngraph/a.kl
+same
+
+== fmt tests/lsp/rngraph/b.kl
+same
+
+== fmt tests/lsp/rngraph/e.kl
+same
+
+== fmt tests/lsp/rngraph/m.kl
+same
+
+== fmt tests/lsp/rngraph/n.kl
+same
+
+== fmt tests/lsp/rngraph/q.kl
+same
+
+== fmt tests/lsp/rngraph/q_x.kl
+same
+
+== fmt tests/lsp/rngraph/r.kl
+same
+
+== fmt tests/lsp/rngraph/s.kl
+same
+
+== fmt tests/lsp/rngraph/t.kl
+same
+
 == fmt tests/lsp/sample.kl
 same
 

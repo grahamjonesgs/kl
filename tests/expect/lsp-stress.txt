@@ -68,6 +68,20 @@ alive 1
 err| klc lsp: stopped its worker to cancel `textDocument/rename` (request 2)
 fault| KLK_LSP_FAULT: hang 3
 
+== stress rename cancelled news
+status 1
+alive 1
+<| {"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{"uri":"file://$JOB/m.kl","diagnostics":[],"version":1}}
+<| {"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{"uri":"file://$JOB/m.kl","diagnostics":[],"version":1}}
+<| {"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{"uri":"file://$JOB/p.kl","diagnostics":[],"version":1}}
+<| {"jsonrpc":"2.0","id":2,"error":{"code":-32800,"message":"the request was cancelled"}}
+<| {"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{"uri":"file://$JOB/m.kl","diagnostics":[],"version":1}}
+<| {"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{"uri":"file://$JOB/p.kl","diagnostics":[{"range":{"start":{"line":3,"character":12},"end":{"line":3,"character":16}},"severity":1,"source":"klc","message":"unknown name `nope`"}],"version":2}}
+<| {"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{"uri":"file://$JOB/q.kl","diagnostics":[{"range":{"start":{"line":3,"character":18},"end":{"line":3,"character":22}},"severity":1,"source":"klc","message":"unknown name `nope`"},{"range":{"start":{"line":3,"character":25},"end":{"line":3,"character":29}},"severity":1,"source":"klc","message":"unknown name `nada`"}],"version":2}}
+err| klc lsp: stopped its worker to cancel `textDocument/rename` (request 2)
+err| klc lsp: abandoned a publish's analysis of $JOB/q.kl (before it): an edit of a file it reads is waiting
+fault| KLK_LSP_FAULT: hang 3
+
 == stress unread answers
 status 1
 answers 300 of 300, in order 1
