@@ -20493,3 +20493,101 @@ klausscpu-linux 84,373,201, identical); `klc lint -D warnings klk/main.kl klk/to
 kl-heavy.sh (logs ~/.cache/kl-p9-tmp/gates2): **PASS**, expect (25,954 jobs, 0 differ), suite
 (16,645 passed, 0 failed, the bridge guards among them).
 
+
+## 126. int13: merging p9, lint8 (2026-12-22)
+
+Branch `int13` from main (d0b2cdb0, §124's int12), in ~/Documents/src/kl-int13: P9's scaffolding
+and names (§125, with its review fix-ups) and L8, the library linted (§122, with its review
+fix-ups). L8 was built from f8e092a2, before int12.
+
+### 126.1 The merges
+
+| step | commit | conflicts and how they were resolved |
+|---|---|---|
+| merge `p9` (90535635, from d0b2cdb0) | f3a189be | none |
+| merge `lint8` (d1e2079b, from f8e092a2) | 0a168145 | SELF_HOSTING_PLAN.md: §122 between §121 and §124 (both kept, sections in numeric order) |
+| sh6-sites.txt | | unchanged (below) |
+
+OPEN_ITEMS.md, klk/ARCHITECTURE.md, klk/lint.kl, klk/lint_rules.kl and klk/tools/expect.py merged
+without conflict. Each branch's plan section is byte for byte the branch's (§122, §125); §87 keeps
+int12's edit, made after L8's base. No branch adds a gate.
+
+**The interactions looked for.**
+- *L8's lint-cli records and P9's dropped `klk`→`klc` reading.* L8 stored its 13 lint-cli
+  records while expect.py's `named` was still on; P9 removed it. klc's lint (lint.kl,
+  lint_rules.kl, lint_scope.kl, libtext.kl) has no `klk` in a string, L8's new text included, so
+  the records hold as stored: the `lint` gate, 1,673 jobs, 0 differ.
+- *`--lib`'s usage in P9's style.* klc lint's USAGE and HELP already say `klc` and are plain; the
+  main `--help` (USAGE, HELP_MORE) doesn't list `lint`, so nothing there names `--lib`. No edit.
+- *L8's lib/ edits and P9's renames.* P9 changed no lib/ file and L8 names no renamed module
+  (`lt2x` survives only as function names, lsp_qfix.kl's and `admitted.lt2x_now`, as on p9).
+- *L8 before int12.* L8 touches neither check.kl's parts (P8c) nor pipeline.kl (R7); int12
+  stored no record, so L8's records (computed on f8e092a2's code) meet no int12 change. L8's 47
+  lspgold records (the library copies' directory, a digest of lib's text, and lib text in
+  answers) hold with R7: lspgold 5,556 jobs, 0 differ.
+
+**sh6-sites.txt.** `sh6.py sites` on the merged tree (with int13's build): exit 0, 308 sites
+(did_you_mean 37, fix 92, ide 169, lspfix 10), the same keys, no place moved: the file is
+unchanged, so nothing was committed (L8's klk edits are in lint*.kl and libtext.kl, which hold no
+site; P9's sites moved on p9 and were regenerated there).
+
+### 126.2 The records
+
+Compared as in §119.2 (~/.cache/kl-int13-tmp/reccheck.py: each branch against its merge base
+with main, and main's int12 since L8's base, f8e092a2..d0b2cdb0, as a third branch, so that a key
+int12 and L8 both changed would show): **0 problems**. P9 changes 10 (cli 8: `--help`, `-h`,
+`help` and the 5 new `check` cases; fmt-repo 2: `klk/boxviews.kl` new, `klk/lt2x.kl` gone); L8
+changes 821 (IR of `os` users: ir.sums 56, build-run 138, build-guide 66, build-other 13, frozen
+ownmut 157 and probes 64, unit-mono 188, unit-jlib 5; doc 4, doc-programs 67, doc-fail 1;
+lint-cli 13 (5 new), lint-lint 1; frozen fmtmut 1; lspgold gen 40, live 5, columns 1, compl 1);
+int12 changed 11 fmt-repo records. No key changed on two of them, no duplicate, no record lost or
+unexpected, and the full run found no stored answer that differs (lspnocache's one difference is
+the fixture's timing, 126.3). **No record was stored, and none with `--update-all`.**
+
+### 126.3 Gates
+
+`bootstrap/build.sh` at 0a168145: the fixed point holds (IR_b == IR_c: x86_64-linux 84,373,195
+bytes, klausscpu-linux 84,373,904, identical); klc-tools built.
+
+Full `klk/tools/gates.sh` at 0a168145 (a clean tree), under the corpus lock, kl-heavy.sh and the
+cargo slot (logs ~/.cache/kl-int13-tmp/gates): 15 of 16 gates PASS; **lspnocache FAILED on one
+record**, `fault watchdog sigstop`, a timing race of C2's SIGSTOP fixture (below), and
+`refactor_check.py --base main --from-log` rejects the run for that gate alone (every
+stored-answer gate classified clean). The lspnocache family alone again, `lspgold.py --nocache
+--twice` under the lock and kl-heavy.sh (~/.cache/kl-int13-tmp/nocache-twice.log): 1,089 jobs, 0
+differ, 0 stale, 0 unstable.
+
+| gate | result |
+|---|---|
+| build-info, corpus | current, the stored corpus |
+| expect | 25,954 jobs, 0 differ, 0 stale |
+| lint (lint, lintfix) | 1,673 jobs, 0 differ |
+| lintrepo | clean: no lint attribute in klk, klk silent, the library at both targets (`--lib`), 298 programs |
+| lintrun | 1,412 jobs, 0 differ |
+| unitgold | 777 programs (453 clean, 324 refused), 0 differ |
+| unittests | 33 passed |
+| lspgold | 5,556 jobs, 0 differ, 0 stale, 0 unstable |
+| lspnocache | 1,089 jobs (sampled), **1 differ**: `fault watchdog sigstop` (below) |
+| frozen | 52,642 jobs, 0 differ, 0 property failures |
+| selfcheck | 10,184 jobs, 10,164 clean, 20 skipped |
+| props | 21,422 jobs, 0 differ |
+| applyfix | 3,774 jobs, 513 fixes, 0 differ |
+| fixedpoint (`--dumps`) | holds; peaks 112,088 / 114,364 KiB (x86_64 / klausscpu-linux; ceiling 123,904) |
+| suite | 16,645 passed, 0 failed; 0 categories skipped |
+
+**The SIGSTOP fixture's race.** `fault watchdog sigstop` (§107; sh6.py `sigstop_session`) stops
+the worker after the open's publish and sends a hover; the stored record's stderr line is the
+watchdog's `stopped its worker after 2 s without progress (a batch)`. In the lspnocache run it
+said ``(`textDocument/hover`)`` and the hover was failed with -32803 rather than answered by the
+new worker: the watchdog took the stop for one inside the hover. The run is 24 jobs at a time
+with the cache off. Neither branch touches the fixture, the supervisor (super.kl), lsp*.kl,
+sh6.py or lspgold.py. Rerun alone (`--only fault --match 'watchdog sigstop' --nocache`): 10 of
+10 clean; 16 at a time, alternating int13's build/klc and main's (int12's
+build, the same sources as d0b2cdb0): int13 4 differ of 128, **main's 1 of 144**, each the same
+kind (the stop reported in `textDocument/hover`, `kl/sync` or `exit`; once `exit` with status
+137). So it is main's, a fixture that depends on load; an OPEN_ITEMS candidate (the fixture
+should not let the stop land after the worker has taken the next batch, or the record should
+not name the step).
+
+The stage-2 peaks are 1.1 MB under int12's (113,148 / 114,252 KiB) at x86_64 and 0.1 MB over at
+klausscpu-linux; the larger is 9,540 KiB under the ceiling.

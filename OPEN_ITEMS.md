@@ -5609,3 +5609,7 @@ Open:
   pre-SHM3 code, unchanged. A forced run (an environment switch that makes
   `same_heads` false, in a gates.sh run or a fixedpoint.sh variant; `stages.py build`
   went at h2) would keep it honest.
+
+## int13: the C2 watchdog fixture under load (2026-12-22)
+
+- **`fault watchdog sigstop` flakes under load** (§126). Under heavy parallel load the SIGSTOP fixture's stop is sometimes attributed to the request in flight (hover, `kl/sync`, `exit`) instead of "(a batch)", and the hover gets -32803. Seen in the lspnocache gate at int13 (1 of 1,089); reproduced on main's klc too (1 of 144 with 16 parallel replays), never alone (10 of 10 clean). The fixture or its record should not depend on timing: e.g. stop the worker only once it is known to be between requests, or judge the record by class.
