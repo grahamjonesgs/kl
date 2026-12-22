@@ -21657,3 +21657,32 @@ the script, keys only:
 Also: `klc test klk/main.kl` (22 passed) and `klk/tools.kl` (33 passed); the suite's eight
 `unit: libregions.*` jobs (`cargo test ... -- "unit: libregions"`, `$KLC` this build): 8 passed.
 The full gates are the supervisor's.
+
+### 133.5 Full gates
+
+`bootstrap/build.sh` at 55e40e01: the fixed point holds (x86_64-linux 84,304,809 bytes,
+klausscpu-linux 84,305,518, identical). `klk/tools/gates.sh` on the clean tree at 55e40e01,
+under the oracle lock and kl-heavy.sh (logs ~/.cache/kl-p9b-tmp/gates-full): **gates: PASS**,
+no flake hit.
+
+| gate | jobs | result |
+|---|---|---|
+| build-info | | pass |
+| corpus | | pass |
+| expect | 25,954 | pass, 0 differ |
+| lint | 1,673 | pass |
+| lintrepo | 298 programs | pass |
+| lintrun | 1,412 | pass |
+| unitgold | 777 | pass, 0 differ |
+| unittests | 33 | pass |
+| lspgold | 5,596 | pass, 0 differ |
+| lspnocache | 1,115 | pass |
+| frozen | 52,642 | pass, 0 differ |
+| selfcheck | 10,184 (20 skipped) | pass |
+| props | 21,482 | pass, 0 differ |
+| applyfix | 3,774 | pass |
+| fixedpoint | | pass, held |
+| suite | 16,645 | pass, 0 failed |
+
+`refactor_check.py --base main --from-log`: PASS (30 files differ from main).
+Peaks (stage 2 RSS, ceiling 123,904 KiB): x86_64-linux 113,448 KiB, klausscpu-linux 114,272 KiB.
