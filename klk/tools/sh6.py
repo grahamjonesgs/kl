@@ -977,11 +977,14 @@ def lsp_fixtures(tmp):
     # A document the checker really crashes on (CRASH_MARK), edited many times (each edit
     # analyses it again: klc fails each analysis and goes on), with a program and its module
     # (the module CRASH_MOD's), requests on all of them, the mark taken out and put back, a
-    # close and reopen.
+    # close and reopen. (R4b, SELF_HOSTING_PLAN §123: the module has no error of its own until
+    # its edit to `worse`, so that the program's error in its own file makes the module fall back
+    # to its own analysis, decision 9 (b), the one a request about it still makes; with an error
+    # of its own the program's analysis answers it and CRASH_MOD's death point is never reached.)
     st[0] = 0
     X, P, Q = u('x.kl'), u('prog.kl'), u('q.kl')
     x_text = '// ' + CRASH_MARK + '\nfn main() {\n    let v = nope_x;\n}\n'
-    q_text = '// ' + CRASH_MOD + '\npub fn three() -> i64 {\n    3 + bad_q\n}\n'
+    q_text = '// ' + CRASH_MOD + '\npub fn three() -> i64 {\n    3 + 10000\n}\n'
     p_text = 'use q;\n\nfn main() {\n    print(q.three());\n    let w = nope_p;\n}\n'
     open(os.path.join(p, 'q.kl'), 'w').write(q_text)
     g = [[R('initialize', {'capabilities': {}})], [fx_note('initialized', {})],
@@ -1846,10 +1849,23 @@ def hangs(spec):
     return any(x.startswith('hang:') for x in spec.split(','))
 
 
-def own_record(spec):
+def own_record(spec, session=None):
     """Is a klk-only spec's transcript stored as klk's own digest, not `same-as base`: C1's lost
-    paths (`notify_lost`) and C2's stops (`hangs`)?"""
-    return notify_lost(spec) or hangs(spec)
+    paths (`notify_lost`), C2's stops (`hangs`), and OWN_RECORDS (a fault session, `fixture
+    lazy`, and its spec)?"""
+    return notify_lost(spec) or hangs(spec) or (session, spec) in OWN_RECORDS
+
+
+# Fault and batch specs of klk's own whose transcript is no longer the base's (stored as klk's own
+# digest): (session, spec).
+OWN_RECORDS = {
+    # The `lazy` fixture's death in the restore with ZM1's didChange pending (C3's MINOR-3,
+    # SELF_HOSTING_PLAN §112.6): it died in ZP's analysis, made through ZM1's own analysis's
+    # `program_of`, which R4b no longer makes (§123: a module of an open program is answered from
+    # the program's analysis). The restore's one analysis is now ZU's, so ZU is poisoned (C3: a
+    # death in a restore poisons its document), and its diagnostics say so.
+    ('fixture lazy', 'notify:textDocument/didChange,restore:1'),
+}
 
 
 def hang_env(spec, extra):
@@ -2854,23 +2870,35 @@ def rename_prop(a, rep, k, p, tmp):
         d = os.path.dirname(p)
         srcs += [open(os.path.join(d, f), encoding='utf-8', errors='replace').read() for f in sorted(os.listdir(d)) if f.endswith('.kl') and f != 'main.kl']
     words = [t.encode() for t in srcs] + [base_ir]
-    names = sorted({t for _, t in tokens(text) if re.match(r'[a-z_][a-z0-9_]*$', t) and len(t) > 1 and t not in KEYWORDS})
     g = Gen(1)
     g.init()
     g.open(uri_of(p), text)
+    # (R4b, SELF_HOSTING_PLAN §123: renames from a module of the program too, its first `use`d
+    # module beside it opened after the program, so the program's analysis answers them, the
+    # rename's own recheck included; their kinds counted as `module ...`.)
+    docs = [('', p, text, 16)]
+    if os.path.basename(p) == 'main.kl':
+        used = sorted(set(re.findall(r'^use\s+([a-z_][a-z0-9_]*)\s*;', text, re.M)))
+        mp = next((os.path.join(d, u + '.kl') for u in used if os.path.isfile(os.path.join(d, u + '.kl'))), None)
+        if mp is not None:
+            mtext = open(mp, encoding='utf-8', errors='replace').read()
+            g.open(uri_of(mp), mtext)
+            docs.append(('module ', mp, mtext, 8))
     tried = []
-    for o, t in tokens(text)[::7][:16]:
-        if not re.match(r'[A-Za-z_]\w*$', t) or t in KEYWORDS:
-            continue
-        others = [n for n in names if n != t]
-        for kind, new in (('same', fresh_name(len(t), words, t)), ('longer', fresh_name(len(t) + 3, words, t + '+')), ('existing', others[int(digest(t.encode()), 16) % len(others)] if others else None)):
-            if new is None:
+    for pre, dp, dtext, most in docs:
+        names = sorted({t for _, t in tokens(dtext) if re.match(r'[a-z_][a-z0-9_]*$', t) and len(t) > 1 and t not in KEYWORDS})
+        for o, t in tokens(dtext)[::7][:most]:
+            if not re.match(r'[A-Za-z_]\w*$', t) or t in KEYWORDS:
                 continue
-            # (The uses of what is renamed, first: the rename's edits must
-            # be exactly they, review m4.)
-            g.at('textDocument/references', uri_of(p), text, o, {'context': {'includeDeclaration': True}})
-            g.at('textDocument/rename', uri_of(p), text, o, {'newName': new})
-            tried.append((kind, t, new, g.id, o > 0 and text[o - 1] == "'"))
+            others = [n for n in names if n != t]
+            for kind, new in (('same', fresh_name(len(t), words, t)), ('longer', fresh_name(len(t) + 3, words, t + '+')), ('existing', others[int(digest(t.encode()), 16) % len(others)] if others else None)):
+                if new is None:
+                    continue
+                # (The uses of what is renamed, first: the rename's edits must
+                # be exactly they, review m4.)
+                g.at('textDocument/references', uri_of(dp), dtext, o, {'context': {'includeDeclaration': True}})
+                g.at('textDocument/rename', uri_of(dp), dtext, o, {'newName': new})
+                tried.append((pre + kind, t, new, g.id, o > 0 and dtext[o - 1] == "'"))
     g.end()
     lf = os.path.join(tmp, 'ren-' + digest(p.encode()) + '.log')
     open(lf, 'wb').write(g.log())
@@ -2909,16 +2937,16 @@ def rename_prop(a, rep, k, p, tmp):
         if ir is None:
             rep.differ(f'rename {kind} {os.path.relpath(p, REPO)} {old}->{new}', "the renamed program doesn't build")
             continue
-        if kind == 'existing':
+        if kind.endswith('existing'):
             # (lsp_tests' rule: a rename to a name in use, if made, compiles;
             # its program is another one.)
-            rep.count('rename existing kept')
+            rep.count(f'rename {kind} kept')
             continue
         back = replace_word(ir, new.encode(), old.encode())
         # (A shorthand field pattern renamed grows, `W { w }` to `W { q: w }`:
         # columns move then, as for a longer name.)
         grows = any(len(e['newText']) != e['range']['end']['character'] - e['range']['start']['character'] or e['range']['start']['line'] != e['range']['end']['line'] for es in changes.values() for e in es)
-        if kind == 'longer' or grows:
+        if kind.endswith('longer') or grows:
             back, base = re.sub(rb'\d+', b'N', back), re.sub(rb'\d+', b'N', base_ir)
         else:
             base = base_ir
@@ -2939,6 +2967,16 @@ RENAME_IR_KNOWN = {
     # (found when KF20's review fix-ups moved `--every`'s sample onto it;
     # SELF_HOSTING_PLAN §93.7).
     ('klk/tools/stage-edge/d2_helpers2.kl', 'b'),
+    # The same with a type's name: main.kl's `Point` and geo.kl's both print as
+    # "Point { x: ", one constant; geo's `Point` or its field `x` renamed (from
+    # geo.kl, R4b's module renames, SELF_HOSTING_PLAN §123) splits it.
+    ('tests/run/traits_names/main.kl', 'Point'),
+    ('tests/run/traits_names/main.kl', 'x'),
+    # The program's own iter.kl has an `Enumerate`, as lib/iter.kl does: the library's types
+    # made of it are named `$iter.Enumerate<..>` in LLVM to keep the two apart. Renaming the
+    # program's (from iter.kl, R4b) ends the clash, so they are named `iter.Enumerate<..>` (and an
+    # `<invalid Option<..>>` constant is made again): right, but not the same IR read back.
+    ('tests/run/gtraits_iter_types/main.kl', 'Enumerate'),
 }
 
 

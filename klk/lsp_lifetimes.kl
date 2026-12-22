@@ -177,13 +177,16 @@ fn item_end(toks: []const Token, from: i64) -> u32 {
 
 /// The text of an item's header from token `from` to its first `{`, `(` or `;`, its white space
 /// made single spaces.
-fn header_text(src: str, toks: []const Token, from: i64) -> String {
-    let lo = toks[from].span.lo as i64;
+fn header_text(a: *const Analysis, toks: []const Token, from: i64) -> String {
+    // (Offsets in the document's text; the tokens are at the analysis' positions: R4b.)
+    let src = a.text();
+    let b = a.base();
+    let lo = toks[from].span.lo as i64 - b;
     var hi = src.len;
     for i in from..toks.len {
         match toks[i].tok {
             Tok.LBrace | Tok.LParen | Tok.Semi | Tok.Eof => {
-                hi = toks[i].span.lo as i64;
+                hi = toks[i].span.lo as i64 - b;
                 break;
             }
             _ => {}
@@ -270,7 +273,7 @@ struct DeclAt {
 /// An `impl` block from token `start`: its own lifetimes, or its type's (LD6). (`writes`: its
 /// header writes a lifetime argument, `impl Lexer<'a>`: that one isn't the declaration's, LT3a2
 /// n1.)
-fn impl_block(a: *const Analysis, src: str, toks: []const Token, decls: []const DeclAt, start: i64, lps: ast.List, ty: str, trait_: bool, writes: bool, binders: *[dyn]Binder) {
+fn impl_block(a: *const Analysis, toks: []const Token, decls: []const DeclAt, start: i64, lps: ast.List, ty: str, trait_: bool, writes: bool, binders: *[dyn]Binder) {
     let item = Span { lo: toks[start].span.lo, hi: item_end(toks, start) };
     for b in binders.iter() {
         if same(b.item, item) {
@@ -305,7 +308,7 @@ fn impl_block(a: *const Analysis, src: str, toks: []const Token, decls: []const 
             }
         }
     } else {
-        let owner = Owner.Impl(header_text(src, toks, start), trait_);
+        let owner = Owner.Impl(header_text(a, toks, start), trait_);
         add(a, lps, item, &owner, binders);
     }
 }
@@ -320,12 +323,11 @@ fn writes_one(a: *const Analysis, l: ast.List) -> bool {
     false
 }
 
-/// Find the document's lifetimes and labels.
+/// Find the document's lifetimes and labels (at the analysis' positions).
 pub fn of(a: *const Analysis) -> Lifetimes {
-    let src = a.text();
     var d = Diags.new();
     var sy = Syms.new();
-    let toks = lexer.lex(src, 0, &d, &sy);
+    let toks = lexer.lex(a.text(), a.base(), &d, &sy);
     var binders: [dyn]Binder = [];
     // Structs and enums first: their `impl`s add to their scopes.
     var decls: [dyn]DeclAt = [];
@@ -356,7 +358,7 @@ pub fn of(a: *const Analysis) -> Lifetimes {
         let item = Span { lo: name.span.lo, hi: item_end(toks[..], i) };
         let tyname = format(a.sy.text(name.name));
         decls.push(DeclAt { name: tyname.clone(), first: binders.len });
-        let owner = Owner.Decl(format(kw, " ", header_text(src, toks[..], i)), tyname, lps.len);
+        let owner = Owner.Decl(format(kw, " ", header_text(a, toks[..], i)), tyname, lps.len);
         add(a, lps, item, &owner, &binders);
     }
     for h in a.m.impls.iter() {
@@ -382,7 +384,7 @@ pub fn of(a: *const Analysis) -> Lifetimes {
             continue;
         }
         let ty = format(a.sy.text(h.ty.name));
-        impl_block(a, src, toks[..], decls[..], start, h.lifetimes, ty[..], false, writes_one(a, h.arg_lts), &binders);
+        impl_block(a, toks[..], decls[..], start, h.lifetimes, ty[..], false, writes_one(a, h.arg_lts), &binders);
     }
     for it in a.m.items.iter() {
         let Item.Impl(im) = *it else { continue };
@@ -399,7 +401,7 @@ pub fn of(a: *const Analysis) -> Lifetimes {
             TypeKind.Generic(n, _) => format(a.sy.text(n.name)),
             _ => format(""),
         };
-        impl_block(a, src, toks[..], decls[..], start, im.lifetimes, ty[..], true, writes_one(a, head.lts), &binders);
+        impl_block(a, toks[..], decls[..], start, im.lifetimes, ty[..], true, writes_one(a, head.lts), &binders);
     }
     for it in a.m.items.iter() {
         let Item.Fn(f) = *it else { continue };
@@ -411,7 +413,7 @@ pub fn of(a: *const Analysis) -> Lifetimes {
             continue;
         }
         let item = Span { lo: f.name.span.lo, hi: item_end(toks[..], i) };
-        let owner = Owner.Fn(format("fn ", header_text(src, toks[..], i)));
+        let owner = Owner.Fn(format("fn ", header_text(a, toks[..], i)));
         add(a, f.lifetimes, item, &owner, &binders);
     }
     // The quoted names.
@@ -638,13 +640,12 @@ pub fn references(a: *Analysis, off: i64) -> Option<Json> {
 /// entries.
 pub fn semantic_tokens(a: *Analysis) -> Json {
     let lts = of(a);
-    let src = a.text();
     var data: [dyn]Json = [];
     var line0 = 0;
     var col0 = 0;
     for q in lts.quotes.iter() {
-        let (line, col) = a.lines.pos(src, q.span.lo as i64);
-        let (eline, ecol) = a.lines.pos(src, q.span.hi as i64);
+        let (line, col) = a.pos_at(q.span.lo as i64);
+        let (eline, ecol) = a.pos_at(q.span.hi as i64);
         if eline != line {
             continue;
         }
@@ -1104,7 +1105,7 @@ pub fn signature(a: *Analysis, f: i64) -> Option<SigLine> {
     }
     let fill_ok = view_ret && !trait_fn;
     let fresh = fresh_names(&r);
-    let own_module = lsp_common.mod_at(a, fd.name.span.lo as i64) == lsp_base.home(a);
+    let own_module = lsp_common.mod_at(a, fd.name.span.lo as i64) == a.home();
     if !own_module || (!fill_ok && !regions.writes_lifetimes(&a.tree, &a.sy, fd)) {
         let none: [dyn]i64 = [];
         let sig = lsp_common.signature(a, f);

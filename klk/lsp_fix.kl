@@ -188,7 +188,7 @@ fn module_exists(dir: *const Option<String>, m: str) -> bool {
 fn dir_of(a: *const Analysis, k: i64) -> Option<String> {
     var p: String = [];
     if k == 0 {
-        p = lsp_base.uri_to_path(lsp_base.root_uri(a));
+        p = lsp_base.uri_to_path(a.root_uri());
     } else {
         if k < 0 || k >= a.mm.list.len {
             return None;
@@ -564,7 +564,7 @@ fn actions_in(a: *Analysis, uri: str, start: LC, end: LC, target: str, out: *[dy
 }
 
 /// `textDocument/codeAction`: the quick fixes of the diagnostics in the range, from the
-/// document's analysis and its program's.
+/// document's analysis and its program's (one analysis: the program's, for a module seen in it).
 pub fn code_actions(sv: *Server, p: *const Json) -> Json {
     let uri = lsp_server.uri_of(p);
     if let Some(only) = p.get("context") {
@@ -600,10 +600,9 @@ pub fn code_actions(sv: *Server, p: *const Json) -> Json {
         return Json.Arr(out);
     }
     actions_in(sv.analysis_mut(k), uri[..], start, end, target[..], &out);
-    // (R4a's prototype: the program's analysis, seen as the document, gave them all.)
-    let viewed = sv.analysis_of(k).view.is_some();
-    lsp_base.clear_view(sv.analysis_mut(k));
-    let prog = if viewed { None } else { sv.analysis_of(k).program.clone() };
+    // (A module's own analysis, its program's too; its program's analysis seen as the module, R4b,
+    // gave them all.)
+    let prog = if sv.analysis_of(k).view.is_some() { None } else { sv.analysis_of(k).program.clone() };
     if let Some(pu) = prog {
         let j = sv.analysed(pu[..]);
         if j >= 0 {

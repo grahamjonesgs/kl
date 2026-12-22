@@ -44,7 +44,9 @@ The families (each its shard, tests/expect/lsp-FAMILY.txt):
             notify:M:N+1`, sh6.py `notify_lost`: C1's lost paths, §102) store klk's own digest,
             and so does a spec with a `hang:` part (C2's watchdog, §107: `hang:N` hangs the
             worker in its Nth analysis, `hang:METHOD[:N]` in a request or notification; run with
-            the watchdog at sh6.py HANG_BUDGET s, sh6.py `hang_env`). And `fault watchdog
+            the watchdog at sh6.py HANG_BUDGET s, sh6.py `hang_env`), and so do sh6.py
+            OWN_RECORDS' (a session's spec whose transcript is no longer the base's, R4b §123:
+            `fixture lazy`'s restore death). And `fault watchdog
             sigstop` (sh6.py `sigstop_session`): a worker stopped with SIGSTOP while it waits,
             then a hover, which must be answered within HANG_BUDGET + 2 s (`in-time 1`)
   batch     sh6.py batch's sessions (the generated sessions whose path hashes to one in
@@ -119,12 +121,15 @@ records are listed, not judged). Then, for each fault or batch session with a ch
 - **Its base record** must be unchanged, unless `--accept-base 'SESSION=REASON'` names the
   session (with `--against K0`, the step's base build): an explained change of the server's
   answers, as R1's four batch sessions (§87.3). Then every changed record of the session must
-  show the base's change and nothing else: the lines its full output gained from K0 to K the
-  same as the base record's, and the lines it lost the same messages (an answer by its id: the
-  old answer may differ under the fault). Positions are dropped. Such records are `explained`, and
-  outside --allow's judgement. One that shows anything else (a death that moved to another
-  message, a recovery that changed, a fault that no longer fires) exits 3, and so does an
-  --accept-base whose session's base didn't change.
+  show the base's change, or a part of it, and nothing else: the lines its full output gained
+  from K0 to K among the base record's, and the lines it lost among the same messages (an answer
+  by its id: the old answer may differ under the fault), each answer substituted as in the base
+  (a part: a fault can keep a changed answer from being made, R4b §123). Positions are dropped.
+  Such records are `explained`, and outside --allow's judgement. One that shows anything else (a
+  death that moved to another message, a recovery that changed, a fault that no longer fires)
+  exits 3, unless the session is also --respec'd (its deaths moved by design: such records are
+  then judged by --allow's classes and the death points by kind); so does an --accept-base whose
+  session's base didn't change.
 - **Its death points' coverage**: its spec list is recomputed and the count of specs of each
   kind printed. With `--against K0`, recomputed with K0 and with K, by the same method (stored /
   K0 / K): a spec K0's list has and K's hasn't exits 3. Without it, stored against K's, and a
@@ -609,7 +614,7 @@ def fault_run(ctx, jd, name, groups, spec):
 def fault_job(ctx, jd, name, groups, spec):
     if not spec:
         return live_result(ctx, jd, fault_run(ctx, jd, name, groups, ''), groups)
-    if sh6.klk_only(spec) and not sh6.own_record(spec):
+    if sh6.klk_only(spec) and not sh6.own_record(spec, name):
         r = fault_run(ctx, jd, name, groups, spec)
         fired = b'<panic>' in r[3]
         r = r[:3] + (r[3].replace(b'<panic>\n', b''),) + r[4:]
@@ -724,7 +729,7 @@ def batch_specs(ctx, name, groups, extra):
         shutil.rmtree(d, ignore_errors=True)
 
 
-def batch_job(ctx, jd, groups, spec):
+def batch_job(ctx, jd, groups, spec, name=None):
     """The live server, each group written at once (sh6.py `live_groups`); most records were the
     Rust klc's replay of the groups (a publish after each), the family's docstring says which
     were stored with klk."""
@@ -734,7 +739,7 @@ def batch_job(ctx, jd, groups, spec):
     if spec:
         e[ctx.var] = spec
     e = sh6.hang_env(spec, e)
-    lost = bool(spec) and sh6.own_record(spec)
+    lost = bool(spec) and sh6.own_record(spec, name)
     own = bool(spec) and sh6.klk_only(spec) and not lost
     st, tr, err = sh6.live_groups(ctx.k, groups, jd, sh6.env_of(e))
     panics = err.count(b'<panic>')
@@ -766,7 +771,7 @@ def jobs_batch(ctx):
     for name, groups, extra in batch_sessions(ctx):
         have = spec_list(ctx, 'batch', name, lambda name=name, groups=groups, extra=extra: batch_specs(ctx, name, groups, extra))
         for spec in [''] + have:
-            out.append(Job('batch', f'batch {name} | {spec or "base"}', lambda c, jd, groups=groups, spec=spec: batch_job(c, jd, groups, spec), 1,
+            out.append(Job('batch', f'batch {name} | {spec or "base"}', lambda c, jd, groups=groups, spec=spec, name=name: batch_job(c, jd, groups, spec, name), 1,
                            src=lambda g=groups: g))
     return out
 
@@ -1021,14 +1026,24 @@ def answer_ident(x):
 
 
 def same_change(lines, want):
-    """Does a fault record's change (LINES = K0's, K's) equal the base's WANT (change_of), in order?
-    The counters must equal, and the only edit allowed is the base's substitution, at the position
+    """Does a fault record's change (LINES = K0's, K's) show the base's WANT (change_of), or a part
+    of it, in order? Each line K added must be one of the base's added lines, each line K dropped
+    one of the base's dropped (an answer by its id), and each answer substituted (dropped and
+    added under the same id) as in the base; a part because a fault can keep a changed answer from
+    being made at all (R4b, SELF_HOSTING_PLAN §123: a step that changes every outline answer, a
+    death before one of them). The only edit allowed is the base's substitution, at the position
     of the answer with that id: with each substituted answer (K0's by its id, K's if it is one of
     the base's added lines) replaced by one token, the two sequences must be equal (a reordering,
     an answer before or after a publish, is not the base's change)."""
-    if change_of(lines) != want:
+    import collections
+    got = change_of(lines)
+    if got[0] - want[0] or got[1] - want[1]:
         return False
-    added, ids = want[0], want[1]
+    # (Each id the record dropped, it added again as the base did: one substitution per id.)
+    added_ids = collections.Counter(answer_ident(x) for x in got[0].elements())
+    if added_ids != got[1]:
+        return False
+    added, ids = got[0], got[1]
     k0, k = lines
 
     def norm(seq, only_added):
@@ -1156,7 +1171,11 @@ def explain(ctx, a, changes, stale, stored, job_of, all_jobs, raw):
         shown = ('dropped ' + ', '.join(x[:100] for x in sorted(want[1])) + '; added ' + ', '.join(x[:100] for x in sorted(want[0])))[:400]
         verdicts.append(f'  {sess}: its BASE record changed, ACCEPTED ({accept[sess]}): the change {shown}')
         verdicts.append(f'      {len(same) - 1} of its {len(sessions[sess]) - 1} changed fault records show the base\'s change and nothing else')
-        if other:
+        if other and sess in respec:
+            # (A respecced session's deaths moved by design: its records not explained by the
+            # base's change are judged by --allow's classes and the death points by kind, below.)
+            verdicts.append(f'      {len(other)} show something else, left to --allow (the session is respecced: its deaths moved)')
+        elif other:
             ok = False
             verdicts.append(f'      {len(other)} show something else (a death that moved to another message, a recovery that changed, '
                             f'a fault that no longer fires): NOT explained by the base\'s change:')
@@ -1284,6 +1303,9 @@ def main():
     ap.add_argument('--accept-base', action='append', default=[], metavar='SESSION=REASON',
                     help='with --explain and --against K0: a fault or batch session (e.g. `batch gen tests/fail/x.kl`) whose base record '
                          'may change, for REASON: its changed records must each show the base\'s change and nothing else')
+    ap.add_argument('--raw-out', default=None, metavar='FILE',
+                    help='with --against K0: write the changed records\' full outputs, K0\'s and K\'s, to FILE as JSON '
+                    '({key: [K0 lines, K lines]}; klk/tools/r4b_classify.py reads it)')
     ap.add_argument('--watchdog', default='0', metavar='SECONDS|default',
                     help='the language server\'s watchdog in every server run (KLK_LSP_WATCHDOG, C2, §107): 0 (the default: off, '
                          'so a loaded machine can\'t stop a worker a record expects to finish), SECONDS, or `default` (unset: the '
@@ -1446,6 +1468,10 @@ def main():
                              raw=raw)
         for k, t in texts.items():
             msgs[k] += '\n' + t
+        if a.raw_out:
+            # (R4b's classification, klk/tools/r4b_classify.py: K0's and K's full outputs.)
+            with open(a.raw_out, 'w') as f:
+                json.dump(raw, f)
     unstable_keys = {u.split('\n', 1)[0][len('UNSTABLE '):] for u in unstable}
     changed = [k for k in changes if k not in unstable_keys] + list(stale)
     accepted, refused = gold.decide(a, 'lspgold.py', changed, existing={k for recs in stored.values() for k in recs})

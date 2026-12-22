@@ -159,13 +159,7 @@ pub fn span_text(a: *const Analysis, sp: Span) -> String {
 
 /// The document's text at `sp` (Rust's `a.text().get(lo..hi)`), "" if out of it.
 pub fn doc_text(a: *const Analysis, sp: Span) -> str {
-    let t = a.text();
-    let lo = sp.lo as i64;
-    let hi = sp.hi as i64;
-    if lo > hi || hi > t.len {
-        return "";
-    }
-    t[lo..hi]
+    a.text_at(sp.lo as i64, sp.hi as i64)
 }
 
 // ---- the index's tables ------------------------------------------------------------------------

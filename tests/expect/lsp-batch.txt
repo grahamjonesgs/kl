@@ -3,62 +3,62 @@
 
 == batch fixture batch | analysis:1,analysis:5
 status 0
-msgs 16 cae1919d6568420d
-blk 0 cae1919d6568
+msgs 16 28b946b0c6787a5a
+blk 0 28b946b0c678
 err| <panic>
 err| <panic>
 
 == batch fixture batch | analysis:2
 status 0
-msgs 16 8232205b4dec87f6
-blk 0 8232205b4dec
+msgs 16 bbe8ddc96d909510
+blk 0 bbe8ddc96d90
 err| <panic>
 
 == batch fixture batch | analysis:2,analysis:3
 status 0
-msgs 16 4d311527f99df51d
-blk 0 4d311527f99d
+msgs 16 ed4b2cc3fe3fa9d4
+blk 0 ed4b2cc3fe3f
 err| <panic>
 err| <panic>
 
 == batch fixture batch | analysis:2,request:textDocument/documentSymbol:5
 status 0
-msgs 16 c605de1f6d514fa6
-blk 0 c605de1f6d51
+msgs 16 52df6baed813ccd3
+blk 0 52df6baed813
 err| <panic>
 err| <panic>
 
 == batch fixture batch | analysis:2,request:textDocument/hover:2
 status 0
-msgs 16 7789f8186e075828
-blk 0 7789f8186e07
+msgs 16 0fb2a1050599ce75
+blk 0 0fb2a1050599
 err| <panic>
 err| <panic>
 
 == batch fixture batch | analysis:3
 status 0
-msgs 16 011dd70d27021ffa
-blk 0 011dd70d2702
+msgs 16 4d50beea71165e9e
+blk 0 4d50beea7116
 err| <panic>
 
 == batch fixture batch | analysis:3,request:textDocument/documentSymbol:2
 status 0
-msgs 16 8694604282a432d2
-blk 0 8694604282a4
+msgs 16 66db488090cf97b1
+blk 0 66db488090cf
 err| <panic>
 err| <panic>
 
 == batch fixture batch | analysis:4,analysis:5
 status 0
-msgs 16 e83fe232f08ba7b5
-blk 0 e83fe232f08b
+msgs 16 1c4ecafe3fc98b0c
+blk 0 1c4ecafe3fc9
 err| <panic>
 err| <panic>
 
 == batch fixture batch | analysis:5
 status 0
-msgs 16 3fd959d6f55c01c4
-blk 0 3fd959d6f55c
+msgs 16 fbcda6cbbd43bafc
+blk 0 fbcda6cbbd43
 err| <panic>
 
 == batch fixture batch | answered:shutdown
@@ -78,8 +78,8 @@ same-as base
 
 == batch fixture batch | base
 status 0
-msgs 16 72731de937987b1c
-blk 0 72731de93798
+msgs 16 7de6005639986fe8
+blk 0 7de600563998
 
 == batch fixture batch | published:1
 same-as base
@@ -89,38 +89,38 @@ same-as base
 
 == batch fixture batch | request:textDocument/documentSymbol:3
 status 0
-msgs 16 a1a3ac94ec814e1d
-blk 0 a1a3ac94ec81
+msgs 16 ad957e76afbf5281
+blk 0 ad957e76afbf
 err| <panic>
 
 == batch fixture batch | request:textDocument/documentSymbol:5
 status 0
-msgs 16 9c6c98a5b7b541e7
-blk 0 9c6c98a5b7b5
+msgs 16 51047ff2752abdb1
+blk 0 51047ff2752a
 err| <panic>
 
 == batch fixture batch | request:textDocument/hover:2
 status 0
-msgs 16 15888255f3702638
-blk 0 15888255f370
+msgs 16 976b98f52e7d9f92
+blk 0 976b98f52e7d
 err| <panic>
 
 == batch fixture batch | write:textDocument/documentSymbol:3
 status 0
-msgs 16 a1a3ac94ec814e1d
-blk 0 a1a3ac94ec81
+msgs 16 ad957e76afbf5281
+blk 0 ad957e76afbf
 err| <panic>
 
 == batch fixture batch | write:textDocument/documentSymbol:5
 status 0
-msgs 16 9c6c98a5b7b541e7
-blk 0 9c6c98a5b7b5
+msgs 16 51047ff2752abdb1
+blk 0 51047ff2752a
 err| <panic>
 
 == batch fixture batch | write:textDocument/hover:2
 status 0
-msgs 16 15888255f3702638
-blk 0 15888255f370
+msgs 16 976b98f52e7d9f92
+blk 0 976b98f52e7d
 err| <panic>
 
 == batch fixture cancel | analysis:1,analysis:2
@@ -132,22 +132,22 @@ err| <panic>
 
 == batch fixture cancel | analysis:1,analysis:3
 status 0
-msgs 11 295fc15d568869c0
-blk 0 295fc15d5688
+msgs 11 c911cd75d4205c4a
+blk 0 c911cd75d420
 err| <panic>
 err| <panic>
 
 == batch fixture cancel | analysis:1,request:textDocument/completion:1
 status 0
-msgs 11 c3b6ba0955b08214
-blk 0 c3b6ba0955b0
+msgs 11 941aabdf9aace0b3
+blk 0 941aabdf9aac
 err| <panic>
 err| <panic>
 
 == batch fixture cancel | analysis:1,request:textDocument/hover:3
 status 0
-msgs 11 8172a21a040d2e70
-blk 0 8172a21a040d
+msgs 11 f023ed6f2f6821e6
+blk 0 f023ed6f2f68
 err| <panic>
 err| <panic>
 
@@ -166,8 +166,8 @@ err| <panic>
 
 == batch fixture cancel | analysis:3
 status 0
-msgs 11 3fb3a22285d3dc86
-blk 0 3fb3a22285d3
+msgs 11 f25b300a83de8209
+blk 0 f25b300a83de
 err| <panic>
 
 == batch fixture cancel | answered:shutdown
@@ -184,8 +184,8 @@ same-as base
 
 == batch fixture cancel | base
 status 0
-msgs 11 e73e0100c3f5b79e
-blk 0 e73e0100c3f5
+msgs 11 04e9bed28f44fe58
+blk 0 04e9bed28f44
 
 == batch fixture cancel | published:1
 same-as base
@@ -195,96 +195,96 @@ same-as base
 
 == batch fixture cancel | request:textDocument/completion
 status 0
-msgs 11 1763566a70184c0b
-blk 0 1763566a7018
+msgs 11 28ae54dc61fb5ee0
+blk 0 28ae54dc61fb
 err| <panic>
 
 == batch fixture cancel | request:textDocument/hover
 status 0
-msgs 11 d579de46c4a913e2
-blk 0 d579de46c4a9
+msgs 11 cc86d3be2d11e8c1
+blk 0 cc86d3be2d11
 err| <panic>
 
 == batch fixture cancel | request:textDocument/hover:2
 status 0
-msgs 11 e8b954ea0f64bf28
-blk 0 e8b954ea0f64
+msgs 11 071700a35e07cf1d
+blk 0 071700a35e07
 err| <panic>
 
 == batch fixture cancel | request:textDocument/hover:3
 status 0
-msgs 11 5fb8f38617971c20
-blk 0 5fb8f3861797
+msgs 11 acd3735560f23226
+blk 0 acd3735560f2
 err| <panic>
 
 == batch fixture cancel | write:textDocument/hover
 status 0
-msgs 11 d579de46c4a913e2
-blk 0 d579de46c4a9
+msgs 11 cc86d3be2d11e8c1
+blk 0 cc86d3be2d11
 err| <panic>
 
 == batch fixture cancel | write:textDocument/hover:2
 status 0
-msgs 11 e8b954ea0f64bf28
-blk 0 e8b954ea0f64
+msgs 11 071700a35e07cf1d
+blk 0 071700a35e07
 err| <panic>
 
 == batch fixture cancel | write:textDocument/hover:3
 status 0
-msgs 11 5fb8f38617971c20
-blk 0 5fb8f3861797
+msgs 11 acd3735560f23226
+blk 0 acd3735560f2
 err| <panic>
 
-== batch fixture crash | analysis:1,analysis:11
+== batch fixture crash | analysis:1,analysis:10
 status 0
-msgs 29 b58923523dea7eac
-blk 0 063de19b4c5e f7209df0f64c
+msgs 29 95c1905e6bad5441
+blk 0 74f077b08e4a 12bbf29bf8e2
 err| <panic>
 err| <panic>
 
-== batch fixture crash | analysis:11
+== batch fixture crash | analysis:10
 status 0
-msgs 29 9d14d1e3a7e5b9e8
-blk 0 9045dbd4f4aa f7209df0f64c
+msgs 29 a79ab408d2078f6d
+blk 0 c42fad3ebb75 12bbf29bf8e2
 err| <panic>
 
 == batch fixture crash | analysis:2
 status 0
-msgs 29 e5ce6a55c5f43a39
-blk 0 84d13f904452 1130f6f9ca83
+msgs 29 b9e2bb38cfc3025a
+blk 0 c096627cc0c9 1365a228dfde
 err| <panic>
 
 == batch fixture crash | analysis:5
 status 0
-msgs 29 31b8ce6c2ae73f52
-blk 0 3b9aa28a160c 1130f6f9ca83
+msgs 29 ef4433787b88bb72
+blk 0 461bc897df72 1365a228dfde
 err| <panic>
 
 == batch fixture crash | analysis:5,analysis:6
 status 0
-msgs 29 10a7f99c3028f0a5
-blk 0 635c0c51473e 1130f6f9ca83
+msgs 29 9edf737ec1ffcffb
+blk 0 85ef4a1de569 1365a228dfde
 err| <panic>
 err| <panic>
 
 == batch fixture crash | analysis:5,request:textDocument/documentSymbol:8
 status 0
-msgs 29 3e76661bf3fcc42e
-blk 0 3b9aa28a160c 721a53f311ef
+msgs 29 ac9af965f25fde54
+blk 0 461bc897df72 6639f74be102
 err| <panic>
 err| <panic>
 
 == batch fixture crash | analysis:5,request:textDocument/formatting:1
 status 0
-msgs 29 de0936d34af6a00c
-blk 0 cfe813f41a54 1130f6f9ca83
+msgs 29 c0b862a858017b9b
+blk 0 be96b4983523 1365a228dfde
 err| <panic>
 err| <panic>
 
-== batch fixture crash | analysis:8
+== batch fixture crash | analysis:7
 status 0
-msgs 29 dae3d1c430fa68e8
-blk 0 9045dbd4f4aa 74f777cbac42
+msgs 29 897062d9d97b904b
+blk 0 c5899818f7ba 1365a228dfde
 err| <panic>
 
 == batch fixture crash | answered:shutdown
@@ -301,13 +301,13 @@ same-as base
 
 == batch fixture crash | base
 status 0
-msgs 29 7d8f2e4f70753a0d
-blk 0 9045dbd4f4aa 1130f6f9ca83
+msgs 29 63b22d61255964eb
+blk 0 c42fad3ebb75 1365a228dfde
 
 == batch fixture crash | crash:CRASHME
 status 0
-msgs 29 12b4532e450d1356
-blk 0 e4cde37b49a4 8972f1aa300a
+msgs 29 daafda5001d0fd0d
+blk 0 62d50a024bf6 ce3d972941cf
 err| <panic>
 err| <panic>
 err| <panic>
@@ -317,8 +317,9 @@ err| <panic>
 
 == batch fixture crash | crash:CRASHME,analysis:3
 status 0
-msgs 29 12b4532e450d1356
-blk 0 e4cde37b49a4 8972f1aa300a
+msgs 29 82093908eb60630c
+blk 0 c15686d90819 ce3d972941cf
+err| <panic>
 err| <panic>
 err| <panic>
 err| <panic>
@@ -328,8 +329,8 @@ err| <panic>
 
 == batch fixture crash | crash:CRASHME,analysis:9
 status 0
-msgs 29 7983031cbf653227
-blk 0 e4cde37b49a4 4b205b19c58e
+msgs 29 bd166f1c0d4db5d5
+blk 0 62d50a024bf6 352871d1c3a0
 err| <panic>
 err| <panic>
 err| <panic>
@@ -340,8 +341,9 @@ err| <panic>
 
 == batch fixture crash | crash:CRASHME,crash:CRASHMOD
 status 0
-msgs 29 fa9d7e02c448bd98
-blk 0 e7def8b72c5b 3e8f33fbad4d
+msgs 29 44570c1ee4688501
+blk 0 893c652dba09 ce3d972941cf
+err| <panic>
 err| <panic>
 err| <panic>
 err| <panic>
@@ -353,8 +355,8 @@ err| <panic>
 
 == batch fixture crash | crash:CRASHME,request:textDocument/documentSymbol:2
 status 0
-msgs 29 32fd8f9251ea0fe1
-blk 0 6e66b4995799 8972f1aa300a
+msgs 29 b5bd252d660d6029
+blk 0 21680b0ab14c ce3d972941cf
 err| <panic>
 err| <panic>
 err| <panic>
@@ -364,8 +366,8 @@ err| <panic>
 
 == batch fixture crash | crash:CRASHME,write:textDocument/documentSymbol:4
 status 0
-msgs 29 8b4186d7235070d7
-blk 0 b9eba429411b 8972f1aa300a
+msgs 29 4c4fb84756aea16f
+blk 0 f27855942cbc ce3d972941cf
 err| <panic>
 err| <panic>
 err| <panic>
@@ -376,15 +378,18 @@ err| <panic>
 
 == batch fixture crash | crash:CRASHMOD
 status 0
-msgs 29 ac5c7441d78be2f1
-blk 0 e6e5f1726dc4 39735034d818
+msgs 29 04e240fa817aa34a
+blk 0 499041f28a58 1365a228dfde
+err| <panic>
 err| <panic>
 err| <panic>
 
 == batch fixture crash | crash:CRASHMOD,request:textDocument/hover
 status 0
-msgs 29 713c28b5c5b1118c
-blk 0 e424269b86bd 39735034d818
+msgs 29 0794d4a25ec1fed5
+blk 0 62bdebff4d62 1365a228dfde
+err| <panic>
+err| <panic>
 err| <panic>
 err| <panic>
 
@@ -396,72 +401,72 @@ same-as base
 
 == batch fixture crash | request:textDocument/documentSymbol:4
 status 0
-msgs 29 8683a30f96996372
-blk 0 5c061fa6205e 1130f6f9ca83
+msgs 29 3a19c2e99a04421f
+blk 0 491f7a3a2ba4 1365a228dfde
 err| <panic>
 
 == batch fixture crash | request:textDocument/documentSymbol:8
 status 0
-msgs 29 8627cae7a88a472e
-blk 0 9045dbd4f4aa 721a53f311ef
+msgs 29 eb7b9e21e4e2929c
+blk 0 c42fad3ebb75 6639f74be102
 err| <panic>
 
 == batch fixture crash | write:textDocument/documentSymbol:4
 status 0
-msgs 29 8683a30f96996372
-blk 0 5c061fa6205e 1130f6f9ca83
+msgs 29 3a19c2e99a04421f
+blk 0 491f7a3a2ba4 1365a228dfde
 err| <panic>
 
 == batch fixture crash | write:textDocument/documentSymbol:8
 status 0
-msgs 29 8627cae7a88a472e
-blk 0 9045dbd4f4aa 721a53f311ef
+msgs 29 eb7b9e21e4e2929c
+blk 0 c42fad3ebb75 6639f74be102
 err| <panic>
 
 == batch fixture hang | analysis:1,analysis:5
 status 0
-msgs 17 3f8ffa7e03a26179
-blk 0 84820f85fa4e d7febb7427d8
+msgs 17 0f500fc9c0f46298
+blk 0 e3e59a4f85e4 d7febb7427d8
 err| <panic>
 err| <panic>
 
 == batch fixture hang | analysis:2
 status 0
-msgs 17 7248cc7af254a3a6
-blk 0 4b21deb22870 d7febb7427d8
+msgs 17 94f29f4847997079
+blk 0 39c80879d68c d7febb7427d8
 err| <panic>
 
 == batch fixture hang | analysis:2,analysis:3
 status 0
-msgs 17 7248cc7af254a3a6
-blk 0 4b21deb22870 d7febb7427d8
+msgs 17 94f29f4847997079
+blk 0 39c80879d68c d7febb7427d8
 err| <panic>
 err| <panic>
 
 == batch fixture hang | analysis:2,request:textDocument/documentSymbol:4
 status 0
-msgs 17 219bdf1a360ae762
-blk 0 fbf4923861c6 d7febb7427d8
+msgs 17 d5f08cbd6cdebd07
+blk 0 821710723b63 d7febb7427d8
 err| <panic>
 err| <panic>
 
 == batch fixture hang | analysis:2,request:textDocument/hover:3
 status 0
-msgs 17 1532d27e0220f539
-blk 0 f74d8b4b0159 d7febb7427d8
+msgs 17 1c0dfc816aae8fbc
+blk 0 59d0b179b2dc d7febb7427d8
 err| <panic>
 err| <panic>
 
 == batch fixture hang | analysis:3
 status 0
-msgs 17 b93c494f6296f89f
-blk 0 ee2699098ec0 d7febb7427d8
+msgs 17 a3b9abe863fb85f1
+blk 0 9468798ff165 d7febb7427d8
 err| <panic>
 
 == batch fixture hang | analysis:5
 status 0
-msgs 17 f13f130999be2b60
-blk 0 02214f928f08 d7febb7427d8
+msgs 17 76cd9060ef872bad
+blk 0 e5b8b36be44e d7febb7427d8
 err| <panic>
 
 == batch fixture hang | answered:shutdown
@@ -481,35 +486,35 @@ same-as base
 
 == batch fixture hang | base
 status 0
-msgs 17 fc08bf37c2de5558
-blk 0 04f706fa5068 d7febb7427d8
+msgs 17 433d8b0d1aeecb5b
+blk 0 193141f23c62 d7febb7427d8
 
 == batch fixture hang | hang:1
 status 0
-msgs 17 5164340141d40d64
-blk 0 ba9f457495d3 d7febb7427d8
+msgs 17 40d15fe36a2d300c
+blk 0 8e22eb7de414 d7febb7427d8
 err| <panic>
 err| klc lsp: stopped its worker after 2 s without progress (an analysis of $TMP/fx/h/hang.kl)
 
 == batch fixture hang | hang:1,analysis:3
 status 0
-msgs 17 fbe0a419a7462ed1
-blk 0 aaaccd0469bc d7febb7427d8
+msgs 17 397eb19e39803b69
+blk 0 c5fcef9c96b1 d7febb7427d8
 err| <panic>
 err| klc lsp: stopped its worker after 2 s without progress (an analysis of $TMP/fx/h/hang.kl)
 err| <panic>
 
 == batch fixture hang | hang:1,hang:6
 status 0
-msgs 17 5164340141d40d64
-blk 0 ba9f457495d3 d7febb7427d8
+msgs 17 40d15fe36a2d300c
+blk 0 8e22eb7de414 d7febb7427d8
 err| <panic>
 err| klc lsp: stopped its worker after 2 s without progress (an analysis of $TMP/fx/h/hang.kl)
 
 == batch fixture hang | hang:1,hang:7
 status 0
-msgs 17 0cc3463ec5d342f6
-blk 0 7d8bc3adb858 d7febb7427d8
+msgs 17 4035c832e5436bf1
+blk 0 2b283ed925a4 d7febb7427d8
 err| <panic>
 err| klc lsp: stopped its worker after 2 s without progress (an analysis of $TMP/fx/h/hang.kl)
 err| <panic>
@@ -517,8 +522,8 @@ err| klc lsp: stopped its worker after 2 s without progress (an analysis of $TMP
 
 == batch fixture hang | hang:1,hang:8
 status 0
-msgs 17 70083bdfd12c6357
-blk 0 3d079bf480e0 04e04712d60c
+msgs 17 bcee67c06042d00b
+blk 0 88ae7dbc93b6 04e04712d60c
 err| <panic>
 err| klc lsp: stopped its worker after 2 s without progress (an analysis of $TMP/fx/h/hang.kl)
 err| <panic>
@@ -526,30 +531,30 @@ err| klc lsp: stopped its worker after 2 s without progress (an analysis of $TMP
 
 == batch fixture hang | hang:1,restore:1
 status 0
-msgs 17 5164340141d40d64
-blk 0 ba9f457495d3 d7febb7427d8
+msgs 17 40d15fe36a2d300c
+blk 0 8e22eb7de414 d7febb7427d8
 err| <panic>
 err| klc lsp: stopped its worker after 2 s without progress (an analysis of $TMP/fx/h/hang.kl)
 err| <panic>
 
 == batch fixture hang | hang:3
 status 0
-msgs 17 e4bb84058c2258b5
-blk 0 7a30b66ca944 d7febb7427d8
+msgs 17 3493dfaaf8028d7a
+blk 0 5f03d618815c d7febb7427d8
 err| <panic>
 err| klc lsp: stopped its worker after 2 s without progress (an analysis of $TMP/fx/h/hangm.kl)
 
 == batch fixture hang | hang:textDocument/didChange
 status 0
-msgs 17 fc08bf37c2de5558
-blk 0 04f706fa5068 d7febb7427d8
+msgs 17 433d8b0d1aeecb5b
+blk 0 193141f23c62 d7febb7427d8
 err| <panic>
 err| klc lsp: stopped its worker after 2 s without progress (`textDocument/didChange`)
 
 == batch fixture hang | hang:textDocument/didChange,hang:textDocument/didChange:2
 status 0
-msgs 18 a6f215910d8b3346
-blk 0 70bb60c3c086 e112733c836b
+msgs 18 2c319b9d9841c139
+blk 0 b835ca678429 e112733c836b
 err| <panic>
 err| klc lsp: stopped its worker after 2 s without progress (`textDocument/didChange`)
 err| <panic>
@@ -557,15 +562,15 @@ err| klc lsp: stopped its worker after 2 s without progress (`textDocument/didCh
 
 == batch fixture hang | hang:textDocument/didOpen:2
 status 0
-msgs 17 fc08bf37c2de5558
-blk 0 04f706fa5068 d7febb7427d8
+msgs 17 433d8b0d1aeecb5b
+blk 0 193141f23c62 d7febb7427d8
 err| <panic>
 err| klc lsp: stopped its worker after 2 s without progress (`textDocument/didOpen`)
 
 == batch fixture hang | hang:textDocument/hover
 status 0
-msgs 17 40fda805135b5116
-blk 0 a421f9e42857 d7febb7427d8
+msgs 17 73c80c944297c6fc
+blk 0 f698dd7b2336 d7febb7427d8
 err| <panic>
 err| klc lsp: stopped its worker after 2 s without progress (`textDocument/hover`)
 
@@ -577,102 +582,96 @@ same-as base
 
 == batch fixture hang | request:textDocument/documentSymbol:2
 status 0
-msgs 17 7526bdf78926b66f
-blk 0 a13125408889 d7febb7427d8
+msgs 17 b57dddedb79a679f
+blk 0 552611b15220 d7febb7427d8
 err| <panic>
 
 == batch fixture hang | request:textDocument/documentSymbol:4
 status 0
-msgs 17 ecd188eae8b05154
-blk 0 f743ba08e4fd d7febb7427d8
+msgs 17 f071d2914bff12ad
+blk 0 7a7a1da4c606 d7febb7427d8
 err| <panic>
 
 == batch fixture hang | request:textDocument/hover:2
 status 0
-msgs 17 12a5b559409f81bd
-blk 0 cf9e6c47da09 d7febb7427d8
+msgs 17 31b8a3a0b2996e51
+blk 0 af251a49a3f1 d7febb7427d8
 err| <panic>
 
 == batch fixture hang | request:textDocument/hover:3
 status 0
-msgs 17 25b977fe810268e1
-blk 0 39a0c15b2edf d7febb7427d8
+msgs 17 51ec12338b8ea05a
+blk 0 972c131df9c4 d7febb7427d8
 err| <panic>
 
 == batch fixture hang | write:textDocument/documentSymbol:2
 status 0
-msgs 17 7526bdf78926b66f
-blk 0 a13125408889 d7febb7427d8
+msgs 17 b57dddedb79a679f
+blk 0 552611b15220 d7febb7427d8
 err| <panic>
 
 == batch fixture hang | write:textDocument/documentSymbol:4
 status 0
-msgs 17 ecd188eae8b05154
-blk 0 f743ba08e4fd d7febb7427d8
+msgs 17 f071d2914bff12ad
+blk 0 7a7a1da4c606 d7febb7427d8
 err| <panic>
 
 == batch fixture hang | write:textDocument/hover:2
 status 0
-msgs 17 12a5b559409f81bd
-blk 0 cf9e6c47da09 d7febb7427d8
+msgs 17 31b8a3a0b2996e51
+blk 0 af251a49a3f1 d7febb7427d8
 err| <panic>
 
 == batch fixture hang | write:textDocument/hover:3
 status 0
-msgs 17 25b977fe810268e1
-blk 0 39a0c15b2edf d7febb7427d8
+msgs 17 51ec12338b8ea05a
+blk 0 972c131df9c4 d7febb7427d8
 err| <panic>
 
-== batch fixture lazy | analysis:1,analysis:9
+== batch fixture lazy | analysis:1,analysis:5
 status 0
-msgs 24 184833f060ecaf98
-blk 0 95651b40a3dd 25e4378dfb2b
+msgs 24 b0f1b9dae1bf29f4
+blk 0 c3b6037ae5af 78c95afe8c86
 err| <panic>
 err| <panic>
 
 == batch fixture lazy | analysis:2
 status 0
-msgs 24 14bb53556894d4cf
-blk 0 e149f7792c9a a7c06fa39634
+msgs 24 19173e85c6e4f5ab
+blk 0 c4924ad06f29 874148417fd9
 err| <panic>
 
-== batch fixture lazy | analysis:4
+== batch fixture lazy | analysis:2,analysis:3
 status 0
-msgs 24 d49be7a68211928b
-blk 0 da72f3f105cf a7c06fa39634
-err| <panic>
-
-== batch fixture lazy | analysis:4,analysis:5
-status 0
-msgs 24 54c85f183eb73aed
-blk 0 439d5056c21c a7c06fa39634
+msgs 24 e869d49871080ea9
+blk 0 a4c7dbe60934 874148417fd9
 err| <panic>
 err| <panic>
 
-== batch fixture lazy | analysis:4,request:textDocument/documentSymbol:6
+== batch fixture lazy | analysis:2,request:textDocument/documentSymbol:6
 status 0
-msgs 24 2ffa82eabd6b08e6
-blk 0 da72f3f105cf c2a4cd8ede6b
+msgs 24 474507eb73223db4
+blk 0 c4924ad06f29 c2a4cd8ede6b
 err| <panic>
 err| <panic>
 
-== batch fixture lazy | analysis:4,request:textDocument/hover:4
+== batch fixture lazy | analysis:2,request:textDocument/hover:4
 status 0
-msgs 24 e14e90a3991ba5c3
-blk 0 da72f3f105cf 38f0eeca85d4
+msgs 24 da4d6917d3165d4d
+blk 0 c4924ad06f29 a11726d2c9a8
 err| <panic>
 err| <panic>
 
-== batch fixture lazy | analysis:6
+== batch fixture lazy | analysis:3
 status 0
-msgs 24 bb29113a21ce86c6
-blk 0 ea19a45e8bcb a7c06fa39634
+msgs 24 5fe42ae4601cce84
+blk 0 a0c5d35bf538 874148417fd9
 err| <panic>
 
-== batch fixture lazy | analysis:9
+== batch fixture lazy | analysis:5
 status 0
-msgs 24 d93f864905954eab
-blk 0 86d9c81d737e ddb4f2b8800e
+msgs 24 b9d593996f31fa90
+blk 0 bc1d05a2a885 7e74c7d44ac2
 err| <panic>
 
 == batch fixture lazy | answered:shutdown
@@ -692,11 +691,15 @@ same-as base
 
 == batch fixture lazy | base
 status 0
-msgs 24 dbb6b90718df890b
-blk 0 64d5246b3316 a7c06fa39634
+msgs 24 57e0ec61d9211cf4
+blk 0 bc1d05a2a885 874148417fd9
 
 == batch fixture lazy | notify:textDocument/didChange,restore:1
-same-as base
+status 0
+msgs 24 2bc7d5e7c11f9b49
+blk 0 9532e10ba65f 874148417fd9
+err| <panic>
+err| <panic>
 
 == batch fixture lazy | published:1
 same-as base
@@ -706,164 +709,157 @@ same-as base
 
 == batch fixture lazy | request:textDocument/documentSymbol:3
 status 0
-msgs 24 78ecaa19ff41dc19
-blk 0 a003c961453a a7c06fa39634
+msgs 24 5e8ffab6663b3aca
+blk 0 d97afac23899 874148417fd9
 err| <panic>
 
 == batch fixture lazy | request:textDocument/documentSymbol:6
 status 0
-msgs 24 542a0df9bdfbcaac
-blk 0 64d5246b3316 c2a4cd8ede6b
+msgs 24 c6da604d51f60140
+blk 0 bc1d05a2a885 c2a4cd8ede6b
 err| <panic>
 
 == batch fixture lazy | request:textDocument/hover
 status 0
-msgs 24 4c6852ab6ebf505c
-blk 0 af80ff88878a a7c06fa39634
+msgs 24 7760183f4f3eb0f4
+blk 0 0554e3702f54 874148417fd9
 err| <panic>
 
 == batch fixture lazy | request:textDocument/hover,restore:1
 status 0
-msgs 24 4c6852ab6ebf505c
-blk 0 af80ff88878a a7c06fa39634
+msgs 24 7760183f4f3eb0f4
+blk 0 0554e3702f54 874148417fd9
 panics 0
 
 == batch fixture lazy | request:textDocument/hover,restore:2
 status 0
-msgs 24 4c6852ab6ebf505c
-blk 0 af80ff88878a a7c06fa39634
+msgs 24 7760183f4f3eb0f4
+blk 0 0554e3702f54 874148417fd9
 panics 0
 
 == batch fixture lazy | request:textDocument/hover:2
 status 0
-msgs 24 71095a1cfe92376e
-blk 0 25aa833371c2 a7c06fa39634
-err| <panic>
-
-== batch fixture lazy | request:textDocument/hover:2,analysis:6
-status 0
-msgs 24 4675f7748c88930a
-blk 0 c00c7b07680f a7c06fa39634
-err| <panic>
+msgs 24 856f25cf86c64950
+blk 0 38ed2d6c8808 874148417fd9
 err| <panic>
 
 == batch fixture lazy | request:textDocument/hover:2,restore:1
 status 0
-msgs 24 71095a1cfe92376e
-blk 0 25aa833371c2 a7c06fa39634
+msgs 24 856f25cf86c64950
+blk 0 38ed2d6c8808 874148417fd9
 panics 1
 
 == batch fixture lazy | request:textDocument/hover:2,restore:2
 status 0
-msgs 24 c09cfbbb66f4d4ca
-blk 0 69bd78c13ee9 a7c06fa39634
+msgs 24 5613a3ecd3af8657
+blk 0 a82c1e4f9a53 874148417fd9
 panics 1
 
 == batch fixture lazy | request:textDocument/hover:2,restore:3
 status 0
-msgs 24 d06cbfdde85eac5c
-blk 0 3522ae9c5d33 a7c06fa39634
-panics 1
+msgs 24 856f25cf86c64950
+blk 0 38ed2d6c8808 874148417fd9
+panics 0
 
 == batch fixture lazy | request:textDocument/hover:3
 status 0
-msgs 24 57395d646504b64c
-blk 0 f102916c9830 a7c06fa39634
+msgs 24 d7b49b5c1edb1b63
+blk 0 04d40cb95b07 874148417fd9
 err| <panic>
 
 == batch fixture lazy | request:textDocument/hover:3,restore:3
 status 0
-msgs 24 add6363f3ad16c7b
-blk 0 b1fc51fe84e3 ddb4f2b8800e
-panics 1
+msgs 24 d7b49b5c1edb1b63
+blk 0 04d40cb95b07 874148417fd9
+panics 0
 
 == batch fixture lazy | request:textDocument/hover:3,restore:4
 status 0
-msgs 24 d8421707485ba17e
-blk 0 f102916c9830 0aa9bf584601
-panics 1
+msgs 24 d7b49b5c1edb1b63
+blk 0 04d40cb95b07 874148417fd9
+panics 0
 
 == batch fixture lazy | request:textDocument/hover:4
 status 0
-msgs 24 bd784eb43fe0e82c
-blk 0 64d5246b3316 38f0eeca85d4
+msgs 24 6fa320be3cc4c4f0
+blk 0 bc1d05a2a885 a11726d2c9a8
 err| <panic>
 
 == batch fixture lazy | write:textDocument/documentSymbol:3
 status 0
-msgs 24 78ecaa19ff41dc19
-blk 0 a003c961453a a7c06fa39634
+msgs 24 5e8ffab6663b3aca
+blk 0 d97afac23899 874148417fd9
 err| <panic>
 
 == batch fixture lazy | write:textDocument/documentSymbol:6
 status 0
-msgs 24 542a0df9bdfbcaac
-blk 0 64d5246b3316 c2a4cd8ede6b
+msgs 24 c6da604d51f60140
+blk 0 bc1d05a2a885 c2a4cd8ede6b
 err| <panic>
 
 == batch fixture lazy | write:textDocument/hover:2
 status 0
-msgs 24 71095a1cfe92376e
-blk 0 25aa833371c2 a7c06fa39634
+msgs 24 856f25cf86c64950
+blk 0 38ed2d6c8808 874148417fd9
 err| <panic>
 
 == batch fixture lazy | write:textDocument/hover:4
 status 0
-msgs 24 bd784eb43fe0e82c
-blk 0 64d5246b3316 38f0eeca85d4
+msgs 24 6fa320be3cc4c4f0
+blk 0 bc1d05a2a885 a11726d2c9a8
 err| <panic>
 
 == batch fixture lost | analysis:1,analysis:6
 status 0
-msgs 23 5b16e59814472bf5
-blk 0 6d89df71d213 0386a83c5b9b
+msgs 23 0d518879c0d5d976
+blk 0 2e1492a8292b d4336245cc21
 err| <panic>
 err| <panic>
 
 == batch fixture lost | analysis:3
 status 0
-msgs 23 61abcfa379172834
-blk 0 7c39a8e722c8 53332a5d6f57
+msgs 23 65b5c404c8852108
+blk 0 b12f2895f9db 17863f68bbfd
 err| <panic>
 
 == batch fixture lost | analysis:3,analysis:4
 status 0
-msgs 23 f1d2d9778225210e
-blk 0 c1acc2c85a08 53332a5d6f57
+msgs 23 8dfe257b6a7c14e9
+blk 0 562808e2005d 17863f68bbfd
 err| <panic>
 err| <panic>
 
 == batch fixture lost | analysis:3,probe:2
 status 0
-msgs 23 78b104a9ad4f1cbb
-blk 0 563941aafe55 53332a5d6f57
+msgs 23 f2918ee6249979e3
+blk 0 ef0ae92a36f1 17863f68bbfd
 err| <panic>
 err| <panic>
 
 == batch fixture lost | analysis:3,request:textDocument/documentSymbol:9
 status 0
-msgs 23 86c86be34d0fb31c
-blk 0 7c39a8e722c8 ee0fbffc1225
+msgs 23 6db0bb17b70ad6eb
+blk 0 b12f2895f9db 77c939efd5dc
 err| <panic>
 err| <panic>
 
 == batch fixture lost | analysis:3,request:textDocument/formatting:1
 status 0
-msgs 23 c417b9fa281730da
-blk 0 7b7ee68b15eb 53332a5d6f57
+msgs 23 e41a5694c6e7ff82
+blk 0 c936ee17050d 17863f68bbfd
 err| <panic>
 err| <panic>
 
 == batch fixture lost | analysis:4
 status 0
-msgs 23 e512cc38cc61d65e
-blk 0 278cda631a81 53332a5d6f57
+msgs 23 94c4548cf54f749e
+blk 0 44cefb4cea7d 17863f68bbfd
 err| <panic>
 
 == batch fixture lost | analysis:6
 status 0
-msgs 23 52c93fd4a24628a1
-blk 0 b3b152d0489f 0386a83c5b9b
+msgs 23 f58620139cbbcd2e
+blk 0 2b93a171b909 d4336245cc21
 err| <panic>
 
 == batch fixture lost | answered:shutdown
@@ -880,23 +876,23 @@ same-as base
 
 == batch fixture lost | base
 status 0
-msgs 23 97792e54eaea857c
-blk 0 b3b152d0489f 53332a5d6f57
+msgs 23 e36a2835c738ead8
+blk 0 2b93a171b909 17863f68bbfd
 
 == batch fixture lost | notify:textDocument/didChange
 same-as base
 
 == batch fixture lost | notify:textDocument/didChange,notify:textDocument/didChange:2
 status 0
-msgs 24 98859fbdac529476
-blk 0 5b457823023f 0e25fbe10189
+msgs 24 a68d61f816c309c5
+blk 0 d0756af785aa adf1eb94ecb6
 err| <panic>
 err| <panic>
 
 == batch fixture lost | notify:textDocument/didChange,notify:textDocument/didChange:2,notify:textDocument/didChange:3,notify:textDocument/didChange:4
 status 0
-msgs 24 98859fbdac529476
-blk 0 5b457823023f 0e25fbe10189
+msgs 24 a68d61f816c309c5
+blk 0 d0756af785aa adf1eb94ecb6
 err| <panic>
 err| <panic>
 err| <panic>
@@ -907,8 +903,8 @@ same-as base
 
 == batch fixture lost | notify:textDocument/didChange,restore:1,notify:textDocument/didChange:2
 status 0
-msgs 24 98859fbdac529476
-blk 0 5b457823023f 0e25fbe10189
+msgs 24 a68d61f816c309c5
+blk 0 d0756af785aa adf1eb94ecb6
 err| <panic>
 err| <panic>
 err| <panic>
@@ -918,8 +914,8 @@ same-as base
 
 == batch fixture lost | notify:textDocument/didChange:3,notify:textDocument/didChange:4
 status 0
-msgs 24 8546f8634d122a23
-blk 0 b3b152d0489f ee39307eecef
+msgs 24 f5f5c37f40cca147
+blk 0 2b93a171b909 98c9d6a4656d
 err| <panic>
 err| <panic>
 
@@ -928,8 +924,8 @@ same-as base
 
 == batch fixture lost | notify:textDocument/didClose,notify:textDocument/didClose:2
 status 0
-msgs 23 97792e54eaea857c
-blk 0 b3b152d0489f 53332a5d6f57
+msgs 23 e36a2835c738ead8
+blk 0 2b93a171b909 17863f68bbfd
 err| <panic>
 err| <panic>
 
@@ -938,8 +934,8 @@ same-as base
 
 == batch fixture lost | notify:textDocument/didClose:2,notify:textDocument/didClose:3
 status 0
-msgs 23 97792e54eaea857c
-blk 0 b3b152d0489f 53332a5d6f57
+msgs 23 e36a2835c738ead8
+blk 0 2b93a171b909 17863f68bbfd
 err| <panic>
 err| <panic>
 
@@ -948,27 +944,27 @@ same-as base
 
 == batch fixture lost | notify:textDocument/didOpen:2,notify:textDocument/didOpen:3
 status 0
-msgs 21 c62c03ac22b040a0
-blk 0 ba4ba8eca8e3 ddb67bf72bcc
+msgs 21 174603f2319c76ab
+blk 0 107171ada36a 528eeb5b02d0
 err| <panic>
 err| <panic>
 
 == batch fixture lost | probe:1
 status 0
-msgs 23 5b3d0216f05a8ddf
-blk 0 0a6fd784a76d 53332a5d6f57
+msgs 23 7c21eacbe8780abb
+blk 0 12b035d3ae51 17863f68bbfd
 err| <panic>
 
 == batch fixture lost | probe:1,probe:2
 status 0
-msgs 23 5b3d0216f05a8ddf
-blk 0 0a6fd784a76d 53332a5d6f57
+msgs 23 7c21eacbe8780abb
+blk 0 12b035d3ae51 17863f68bbfd
 err| <panic>
 
 == batch fixture lost | probe:2
 status 0
-msgs 23 817834739e0eea34
-blk 0 5dd8d1fb6837 53332a5d6f57
+msgs 23 999913740f30338f
+blk 0 0e748bb0515e 17863f68bbfd
 err| <panic>
 
 == batch fixture lost | published:1
@@ -979,85 +975,79 @@ same-as base
 
 == batch fixture lost | request:textDocument/documentSymbol:5
 status 0
-msgs 23 91619ef0cb301045
-blk 0 a8a4a5dc8ec6 53332a5d6f57
+msgs 23 f8976bd6415799a4
+blk 0 37a2f5b64f4b 17863f68bbfd
 err| <panic>
 
 == batch fixture lost | request:textDocument/documentSymbol:9
 status 0
-msgs 23 1310e5a5adf48f4a
-blk 0 b3b152d0489f ee0fbffc1225
+msgs 23 fa7c73197f1d30b7
+blk 0 2b93a171b909 77c939efd5dc
 err| <panic>
 
 == batch fixture lost | write:textDocument/documentSymbol:5
 status 0
-msgs 23 91619ef0cb301045
-blk 0 a8a4a5dc8ec6 53332a5d6f57
+msgs 23 f8976bd6415799a4
+blk 0 37a2f5b64f4b 17863f68bbfd
 err| <panic>
 
 == batch fixture lost | write:textDocument/documentSymbol:9
 status 0
-msgs 23 1310e5a5adf48f4a
-blk 0 b3b152d0489f ee0fbffc1225
+msgs 23 fa7c73197f1d30b7
+blk 0 2b93a171b909 77c939efd5dc
 err| <panic>
 
-== batch fixture lost_r3 | analysis:1,analysis:8
+== batch fixture lost_r3 | analysis:1,analysis:6
 status 0
-msgs 22 9678bd031e02ce78
-blk 0 c377f4f740aa 8c561a12bd96
+msgs 22 e254d6e222f27579
+blk 0 c0be23f8496a 0256fb2601a7
 err| <panic>
 err| <panic>
 
-== batch fixture lost_r3 | analysis:2
+== batch fixture lost_r3 | analysis:3
 status 0
-msgs 22 d756b47d5496039c
-blk 0 8a59de2d6f9d 1efba7929d76
+msgs 22 5a0473d2320858ea
+blk 0 4d40979ac0c0 0256fb2601a7
+err| <panic>
+
+== batch fixture lost_r3 | analysis:3,analysis:4
+status 0
+msgs 22 a06b4f46a0a59b2c
+blk 0 4d40979ac0c0 04baf2128963
+err| <panic>
+err| <panic>
+
+== batch fixture lost_r3 | analysis:3,probe:8
+status 0
+msgs 22 3f55f7acaa5861ba
+blk 0 cc23843c2f49 0256fb2601a7
+err| <panic>
+err| <panic>
+
+== batch fixture lost_r3 | analysis:3,request:textDocument/documentSymbol:5
+status 0
+msgs 22 795e1b910eba213a
+blk 0 4d40979ac0c0 2ebbe1eb618b
+err| <panic>
+err| <panic>
+
+== batch fixture lost_r3 | analysis:3,request:textDocument/formatting:2
+status 0
+msgs 22 17e2fe555f66fad8
+blk 0 8698c1a8e487 0256fb2601a7
+err| <panic>
 err| <panic>
 
 == batch fixture lost_r3 | analysis:4
 status 0
-msgs 22 10fca157378cc4b7
-blk 0 d244c3860a33 1efba7929d76
-err| <panic>
-
-== batch fixture lost_r3 | analysis:4,analysis:5
-status 0
-msgs 22 21244cd2b7e4a131
-blk 0 c132fade7bdf 1efba7929d76
-err| <panic>
-err| <panic>
-
-== batch fixture lost_r3 | analysis:4,probe:8
-status 0
-msgs 22 1147e306e19bcf40
-blk 0 0e432b066bc7 1efba7929d76
-err| <panic>
-err| <panic>
-
-== batch fixture lost_r3 | analysis:4,request:textDocument/documentSymbol:5
-status 0
-msgs 22 aae4500b12592327
-blk 0 d244c3860a33 2ebbe1eb618b
-err| <panic>
-err| <panic>
-
-== batch fixture lost_r3 | analysis:4,request:textDocument/formatting:2
-status 0
-msgs 22 28c198ce74fd958e
-blk 0 8ff6ac8e8d40 1efba7929d76
-err| <panic>
+msgs 22 8a8d080cba0b26e9
+blk 0 af775d9be5d2 04baf2128963
 err| <panic>
 
 == batch fixture lost_r3 | analysis:6
 status 0
-msgs 22 e99f42e85332bc51
-blk 0 2a0fa11c8cd0 43bf0a666db4
-err| <panic>
-
-== batch fixture lost_r3 | analysis:8
-status 0
-msgs 22 b33e4898cc4b34b2
-blk 0 2a0fa11c8cd0 8c561a12bd96
+msgs 22 7c0e72f60dd01260
+blk 0 af775d9be5d2 8c561a12bd96
 err| <panic>
 
 == batch fixture lost_r3 | answered:shutdown
@@ -1077,13 +1067,13 @@ same-as base
 
 == batch fixture lost_r3 | base
 status 0
-msgs 22 627c744a5408141e
-blk 0 2a0fa11c8cd0 1efba7929d76
+msgs 22 692b6b1f1f952e1d
+blk 0 af775d9be5d2 0256fb2601a7
 
 == batch fixture lost_r3 | notify:textDocument/didChange,notify:textDocument/didChange:2
 status 0
-msgs 22 8d436b2a82c51e74
-blk 0 b801ccd8258d 1efba7929d76
+msgs 22 cc82eb4299ebd05e
+blk 0 b9383d94c85c 0256fb2601a7
 err| <panic>
 err| <panic>
 
@@ -1092,41 +1082,41 @@ same-as base
 
 == batch fixture lost_r3 | notify:textDocument/didChange:2,notify:textDocument/didChange:3
 status 0
-msgs 23 032bec6e2c67ef76
-blk 0 202a4da9a955 dfd4582cf3a2
+msgs 23 c76a83e045c09c4a
+blk 0 59cdd3fa9c7d ce67c0832075
 err| <panic>
 err| <panic>
 
 == batch fixture lost_r3 | notify:textDocument/didOpen:2,notify:textDocument/didOpen:3
 status 0
-msgs 22 7fe2406d95a8695f
-blk 0 88b33dfb6541 1efba7929d76
+msgs 22 b29c8e6a94fe53a2
+blk 0 30c94e16ca81 0256fb2601a7
 err| <panic>
 err| <panic>
 
 == batch fixture lost_r3 | probe:1
 status 0
-msgs 22 40e9a77e9c1fa8a5
-blk 0 9e5c49252037 1efba7929d76
+msgs 22 b8c0157b131f8626
+blk 0 d33808e31583 0256fb2601a7
 err| <panic>
 
 == batch fixture lost_r3 | probe:4
 status 0
-msgs 22 2cae81f37d4a49e6
-blk 0 0a7a3815885f 1efba7929d76
+msgs 22 31c7502f83e63104
+blk 0 5d8a6dd92f6a 0256fb2601a7
 err| <panic>
 
 == batch fixture lost_r3 | probe:4,probe:5
 status 0
-msgs 22 e8f54e9597d21822
-blk 0 5a18162f2c28 1efba7929d76
+msgs 22 902bdfe6528a145f
+blk 0 85bf951e2bd0 0256fb2601a7
 err| <panic>
 err| <panic>
 
 == batch fixture lost_r3 | probe:8
 status 0
-msgs 22 7b5d8412091b5971
-blk 0 dd1533f92996 1efba7929d76
+msgs 22 05b6901a22181a24
+blk 0 dcf6cb34ec59 0256fb2601a7
 err| <panic>
 
 == batch fixture lost_r3 | published:1
@@ -1137,96 +1127,96 @@ same-as base
 
 == batch fixture lost_r3 | request:textDocument/documentSymbol:3
 status 0
-msgs 22 1229bee599dd30a5
-blk 0 0e566d94869a 1efba7929d76
+msgs 22 15e979ff36debf3b
+blk 0 ede0ea55bbf7 0256fb2601a7
 err| <panic>
 
 == batch fixture lost_r3 | request:textDocument/documentSymbol:5
 status 0
-msgs 22 b49c456b71f2f86b
-blk 0 2a0fa11c8cd0 2ebbe1eb618b
+msgs 22 412754c81447df3f
+blk 0 af775d9be5d2 2ebbe1eb618b
 err| <panic>
 
 == batch fixture lost_r3 | request:textDocument/formatting:2
 status 0
-msgs 22 51baf6ab641f902a
-blk 0 1671175fa369 1efba7929d76
+msgs 22 eef3bd6d9d844484
+blk 0 3edf21be50fa 0256fb2601a7
 err| <panic>
 
 == batch fixture lost_r3 | write:textDocument/documentSymbol:3
 status 0
-msgs 22 1229bee599dd30a5
-blk 0 0e566d94869a 1efba7929d76
+msgs 22 15e979ff36debf3b
+blk 0 ede0ea55bbf7 0256fb2601a7
 err| <panic>
 
 == batch fixture lost_r3 | write:textDocument/documentSymbol:5
 status 0
-msgs 22 b49c456b71f2f86b
-blk 0 2a0fa11c8cd0 2ebbe1eb618b
+msgs 22 412754c81447df3f
+blk 0 af775d9be5d2 2ebbe1eb618b
 err| <panic>
 
 == batch fixture lost_r3 | write:textDocument/formatting:2
 status 0
-msgs 22 51baf6ab641f902a
-blk 0 1671175fa369 1efba7929d76
+msgs 22 eef3bd6d9d844484
+blk 0 3edf21be50fa 0256fb2601a7
 err| <panic>
 
-== batch fixture mature | analysis:1,analysis:17
+== batch fixture mature | analysis:1,analysis:15
 status 0
-msgs 34 d634552c081002c2
-blk 0 9515b94b71ec 398c517a9247 3ed3f0949e51
+msgs 34 2de5a0467dd28d84
+blk 0 f6c2f93ec76c 237ef3c3923c 3ed3f0949e51
 err| <panic>
 err| <panic>
 
 == batch fixture mature | analysis:10,analysis:11
 status 0
-msgs 34 1fb5de189d56d6ef
-blk 0 239005630ce0 133074d1247f 3ed3f0949e51
+msgs 34 c6ffca1b8c8ce49d
+blk 0 f90bbc9863bd bcc2fc9146e4 3ed3f0949e51
 err| <panic>
 err| <panic>
 
-== batch fixture mature | analysis:12
+== batch fixture mature | analysis:11
 status 0
-msgs 34 31a1a1d17778002c
-blk 0 239005630ce0 17dacec3d61f 3ed3f0949e51
+msgs 34 4a2a84f1b635659d
+blk 0 f90bbc9863bd 04501cf27eef 3ed3f0949e51
 err| <panic>
 
-== batch fixture mature | analysis:17
+== batch fixture mature | analysis:15
 status 0
-msgs 34 43268d5d95deeb29
-blk 0 239005630ce0 398c517a9247 3ed3f0949e51
+msgs 34 3c861ed1bc2649a8
+blk 0 f90bbc9863bd 237ef3c3923c 3ed3f0949e51
 err| <panic>
 
-== batch fixture mature | analysis:4
+== batch fixture mature | analysis:3
 status 0
-msgs 34 31a1a1d17778002c
-blk 0 239005630ce0 17dacec3d61f 3ed3f0949e51
+msgs 34 e1eea6aba7229833
+blk 0 cc8e213efde0 cc00c140d829 3ed3f0949e51
 err| <panic>
 
-== batch fixture mature | analysis:8
+== batch fixture mature | analysis:7
 status 0
-msgs 34 b2ae15b03405c562
-blk 0 0f917f783f4b 17dacec3d61f 3ed3f0949e51
+msgs 34 665795b21069e6a5
+blk 0 f90bbc9863bd cc00c140d829 3ed3f0949e51
 err| <panic>
 
-== batch fixture mature | analysis:8,analysis:9
+== batch fixture mature | analysis:7,analysis:8
 status 0
-msgs 34 931b69f223f668b8
-blk 0 0f917f783f4b 686a4ff4e3a7 3ed3f0949e51
-err| <panic>
-err| <panic>
-
-== batch fixture mature | analysis:8,request:textDocument/documentSymbol:6
-status 0
-msgs 34 97d6dc9d0cbc9036
-blk 0 0f917f783f4b dcefcfab14f5 3ed3f0949e51
+msgs 34 7d3f6223bf298781
+blk 0 b68558786bf9 cc00c140d829 3ed3f0949e51
 err| <panic>
 err| <panic>
 
-== batch fixture mature | analysis:8,request:textDocument/formatting:3
+== batch fixture mature | analysis:7,request:textDocument/documentSymbol:6
 status 0
-msgs 34 fbf7d1f96ab2f59e
-blk 0 0f917f783f4b 10e56703c270 3ed3f0949e51
+msgs 34 84cb51eab03063da
+blk 0 f90bbc9863bd a40188cf8826 3ed3f0949e51
+err| <panic>
+err| <panic>
+
+== batch fixture mature | analysis:7,request:textDocument/formatting:3
+status 0
+msgs 34 1971be9e146110d1
+blk 0 f90bbc9863bd 4af2756f2d58 3ed3f0949e51
 err| <panic>
 err| <panic>
 
@@ -1247,8 +1237,8 @@ same-as base
 
 == batch fixture mature | base
 status 0
-msgs 34 31a1a1d17778002c
-blk 0 239005630ce0 17dacec3d61f 3ed3f0949e51
+msgs 34 665795b21069e6a5
+blk 0 f90bbc9863bd cc00c140d829 3ed3f0949e51
 
 == batch fixture mature | published:1
 same-as base
@@ -1258,62 +1248,62 @@ same-as base
 
 == batch fixture mature | request:initialize
 status 0
-msgs 34 80299f2e1d8ed155
-blk 0 f8c3d08f6b8e 17dacec3d61f 3ed3f0949e51
+msgs 34 8d388f4cc25398bf
+blk 0 27eb47a85fa8 cc00c140d829 3ed3f0949e51
 err| <panic>
 
 == batch fixture mature | request:shutdown
 status 1
-msgs 34 a601556f031b6ed9
-blk 0 239005630ce0 c2a52d1d8658 3ed3f0949e51
+msgs 34 935c57ce98d8bac6
+blk 0 f90bbc9863bd ed662c5f45f7 3ed3f0949e51
 err| <panic>
 
 == batch fixture mature | request:textDocument/documentSymbol:3
 status 0
-msgs 34 349402685080c114
-blk 0 98482450db4e 17dacec3d61f 3ed3f0949e51
+msgs 34 eef9fed5eff873c0
+blk 0 1cc0ae796371 cc00c140d829 3ed3f0949e51
 err| <panic>
 
 == batch fixture mature | request:textDocument/documentSymbol:6
 status 0
-msgs 34 50034284a072e431
-blk 0 239005630ce0 dcefcfab14f5 3ed3f0949e51
+msgs 34 84cb51eab03063da
+blk 0 f90bbc9863bd a40188cf8826 3ed3f0949e51
 err| <panic>
 
 == batch fixture mature | request:textDocument/formatting:2
 status 0
-msgs 34 c18faad4b438f66e
-blk 0 75cfcc7bd0cd 17dacec3d61f 3ed3f0949e51
+msgs 34 6cc24737a032e72a
+blk 0 a42e4549de9e cc00c140d829 3ed3f0949e51
 err| <panic>
 
 == batch fixture mature | request:textDocument/formatting:3
 status 0
-msgs 34 68d0294f4929b543
-blk 0 239005630ce0 10e56703c270 3ed3f0949e51
+msgs 34 1971be9e146110d1
+blk 0 f90bbc9863bd 4af2756f2d58 3ed3f0949e51
 err| <panic>
 
 == batch fixture mature | write:textDocument/documentSymbol:3
 status 0
-msgs 34 349402685080c114
-blk 0 98482450db4e 17dacec3d61f 3ed3f0949e51
+msgs 34 eef9fed5eff873c0
+blk 0 1cc0ae796371 cc00c140d829 3ed3f0949e51
 err| <panic>
 
 == batch fixture mature | write:textDocument/documentSymbol:6
 status 0
-msgs 34 50034284a072e431
-blk 0 239005630ce0 dcefcfab14f5 3ed3f0949e51
+msgs 34 84cb51eab03063da
+blk 0 f90bbc9863bd a40188cf8826 3ed3f0949e51
 err| <panic>
 
 == batch fixture mature | write:textDocument/formatting:2
 status 0
-msgs 34 c18faad4b438f66e
-blk 0 75cfcc7bd0cd 17dacec3d61f 3ed3f0949e51
+msgs 34 6cc24737a032e72a
+blk 0 a42e4549de9e cc00c140d829 3ed3f0949e51
 err| <panic>
 
 == batch fixture mature | write:textDocument/formatting:3
 status 0
-msgs 34 68d0294f4929b543
-blk 0 239005630ce0 10e56703c270 3ed3f0949e51
+msgs 34 1971be9e146110d1
+blk 0 f90bbc9863bd 4af2756f2d58 3ed3f0949e51
 err| <panic>
 
 == batch fixture nluri | analysis:1,request:textDocument/documentSymbol:2
@@ -1325,8 +1315,8 @@ err| <panic>
 
 == batch fixture nluri | analysis:2
 status 0
-msgs 6 9dda56f3dd516099
-blk 0 9dda56f3dd51
+msgs 6 c41a160014a8e91e
+blk 0 c41a160014a8
 err| <panic>
 
 == batch fixture nluri | answered:shutdown
@@ -1340,8 +1330,8 @@ same-as base
 
 == batch fixture nluri | base
 status 0
-msgs 6 e8405d3766a370ce
-blk 0 e8405d3766a3
+msgs 6 232451800647faa5
+blk 0 232451800647
 
 == batch fixture nluri | published:1
 same-as base
@@ -1351,20 +1341,20 @@ same-as base
 
 == batch fixture nluri | request:textDocument/documentSymbol
 status 0
-msgs 6 50edf1190cfbb7d8
-blk 0 50edf1190cfb
+msgs 6 bc0bdb7621fd979a
+blk 0 bc0bdb7621fd
 err| <panic>
 
 == batch fixture nluri | request:textDocument/documentSymbol:2
 status 0
-msgs 6 c646244f095bf1de
-blk 0 c646244f095b
+msgs 6 99ae160ddd6715f6
+blk 0 99ae160ddd67
 err| <panic>
 
 == batch fixture nluri | write:textDocument/documentSymbol:2
 status 0
-msgs 6 c646244f095bf1de
-blk 0 c646244f095b
+msgs 6 99ae160ddd6715f6
+blk 0 99ae160ddd67
 err| <panic>
 
 == batch fixture poison2 | analysis:1,request:textDocument/documentSymbol:1
@@ -1376,8 +1366,8 @@ err| <panic>
 
 == batch fixture poison2 | analysis:2
 status 0
-msgs 5 f1e550b9cce88462
-blk 0 f1e550b9cce8
+msgs 5 04cdc80c6ed13a7d
+blk 0 04cdc80c6ed1
 err| <panic>
 
 == batch fixture poison2 | analysis:2,request:textDocument/documentSymbol
@@ -1395,8 +1385,8 @@ same-as base
 
 == batch fixture poison2 | base
 status 0
-msgs 5 025cc9426092e4e8
-blk 0 025cc9426092
+msgs 5 c24e0ab2b22e7a2c
+blk 0 c24e0ab2b22e
 
 == batch fixture poison2 | published:1
 same-as base
@@ -1461,61 +1451,61 @@ err| <panic>
 
 == batch gen tests/fail/collect_routes_fail.kl | analysis:13
 status 0
-msgs 135 adc9e4f778593920
-blk 0 35c67ef6039b 7c48c0881af6 7eef3deb4ac0 b0d718cfd68a e4c163f62ae5 b7dba13effd7 357b99404f51 da2908bebefb
+msgs 135 fd621157fe394b9b
+blk 0 35c67ef6039b 7c48c0881af6 7eef3deb4ac0 b0d718cfd68a e4c163f62ae5 ac8bb9bd81f0 357b99404f51 da2908bebefb
 blk 8 0739db7c9062
 err| <panic>
 
 == batch gen tests/fail/collect_routes_fail.kl | analysis:3
 status 0
-msgs 135 de3b97f009747c7a
-blk 0 35c67ef6039b 7c48c0881af6 7eef3deb4ac0 b0d718cfd68a e4c163f62ae5 b7dba13effd7 90e9b8f69b9b da2908bebefb
+msgs 135 1bb019a1afb1b5a5
+blk 0 35c67ef6039b 7c48c0881af6 7eef3deb4ac0 b0d718cfd68a e4c163f62ae5 ac8bb9bd81f0 90e9b8f69b9b da2908bebefb
 blk 8 9b10df02f951
 err| <panic>
 
 == batch gen tests/fail/collect_routes_fail.kl | analysis:6
 status 0
-msgs 135 27bc1f70992a06fd
-blk 0 35c67ef6039b 7c48c0881af6 7eef3deb4ac0 b0d718cfd68a e4c163f62ae5 b7dba13effd7 357b99404f51 da2908bebefb
+msgs 135 8b30837d7082ec3d
+blk 0 35c67ef6039b 7c48c0881af6 7eef3deb4ac0 b0d718cfd68a e4c163f62ae5 ac8bb9bd81f0 357b99404f51 da2908bebefb
 blk 8 9b10df02f951
 err| <panic>
 
 == batch gen tests/fail/collect_routes_fail.kl | analysis:6,analysis:7
 status 0
-msgs 135 1e64376368f8a8af
-blk 0 35c67ef6039b 7c48c0881af6 7eef3deb4ac0 b0d718cfd68a e4c163f62ae5 b7dba13effd7 357b99404f51 c5322db317a4
+msgs 135 a473468828825935
+blk 0 35c67ef6039b 7c48c0881af6 7eef3deb4ac0 b0d718cfd68a e4c163f62ae5 ac8bb9bd81f0 357b99404f51 c5322db317a4
 blk 8 9b10df02f951
 err| <panic>
 err| <panic>
 
 == batch gen tests/fail/collect_routes_fail.kl | analysis:6,probe:13
 status 0
-msgs 135 27bc1f70992a06fd
-blk 0 35c67ef6039b 7c48c0881af6 7eef3deb4ac0 b0d718cfd68a e4c163f62ae5 b7dba13effd7 357b99404f51 da2908bebefb
+msgs 135 8b30837d7082ec3d
+blk 0 35c67ef6039b 7c48c0881af6 7eef3deb4ac0 b0d718cfd68a e4c163f62ae5 ac8bb9bd81f0 357b99404f51 da2908bebefb
 blk 8 9b10df02f951
 err| <panic>
 err| <panic>
 
 == batch gen tests/fail/collect_routes_fail.kl | analysis:6,request:textDocument/completion:17
 status 0
-msgs 135 d664ce2a45820fa9
-blk 0 35c67ef6039b 7c48c0881af6 7eef3deb4ac0 b0d718cfd68a e4c163f62ae5 b7dba13effd7 357b99404f51 0eac7f5169ae
+msgs 135 5c828143afbdecb7
+blk 0 35c67ef6039b 7c48c0881af6 7eef3deb4ac0 b0d718cfd68a e4c163f62ae5 ac8bb9bd81f0 357b99404f51 0eac7f5169ae
 blk 8 9b10df02f951
 err| <panic>
 err| <panic>
 
 == batch gen tests/fail/collect_routes_fail.kl | analysis:6,request:textDocument/hover:17
 status 0
-msgs 135 58d7aae22395acb7
-blk 0 35c67ef6039b 7c48c0881af6 7eef3deb4ac0 b0d718cfd68a e4c163f62ae5 b7dba13effd7 357b99404f51 da2908bebefb
+msgs 135 2df9bf7a74acaaad
+blk 0 35c67ef6039b 7c48c0881af6 7eef3deb4ac0 b0d718cfd68a e4c163f62ae5 ac8bb9bd81f0 357b99404f51 da2908bebefb
 blk 8 c79f6edfda68
 err| <panic>
 err| <panic>
 
 == batch gen tests/fail/collect_routes_fail.kl | analysis:9
 status 0
-msgs 135 27bc1f70992a06fd
-blk 0 35c67ef6039b 7c48c0881af6 7eef3deb4ac0 b0d718cfd68a e4c163f62ae5 b7dba13effd7 357b99404f51 da2908bebefb
+msgs 135 8b30837d7082ec3d
+blk 0 35c67ef6039b 7c48c0881af6 7eef3deb4ac0 b0d718cfd68a e4c163f62ae5 ac8bb9bd81f0 357b99404f51 da2908bebefb
 blk 8 9b10df02f951
 err| <panic>
 
@@ -1536,65 +1526,65 @@ same-as base
 
 == batch gen tests/fail/collect_routes_fail.kl | base
 status 0
-msgs 135 27bc1f70992a06fd
-blk 0 35c67ef6039b 7c48c0881af6 7eef3deb4ac0 b0d718cfd68a e4c163f62ae5 b7dba13effd7 357b99404f51 da2908bebefb
+msgs 135 8b30837d7082ec3d
+blk 0 35c67ef6039b 7c48c0881af6 7eef3deb4ac0 b0d718cfd68a e4c163f62ae5 ac8bb9bd81f0 357b99404f51 da2908bebefb
 blk 8 9b10df02f951
 
 == batch gen tests/fail/collect_routes_fail.kl | probe:1
 status 0
-msgs 135 752d91ee3bc58066
-blk 0 35c67ef6039b 7c48c0881af6 03c799193b0a b0d718cfd68a e4c163f62ae5 b7dba13effd7 357b99404f51 da2908bebefb
+msgs 135 b5bd10151d402fba
+blk 0 35c67ef6039b 7c48c0881af6 03c799193b0a b0d718cfd68a e4c163f62ae5 ac8bb9bd81f0 357b99404f51 da2908bebefb
 blk 8 9b10df02f951
 err| <panic>
 
 == batch gen tests/fail/collect_routes_fail.kl | probe:1,answered:textDocument/completion:6
 status 0
-msgs 135 752d91ee3bc58066
-blk 0 35c67ef6039b 7c48c0881af6 03c799193b0a b0d718cfd68a e4c163f62ae5 b7dba13effd7 357b99404f51 da2908bebefb
+msgs 135 b5bd10151d402fba
+blk 0 35c67ef6039b 7c48c0881af6 03c799193b0a b0d718cfd68a e4c163f62ae5 ac8bb9bd81f0 357b99404f51 da2908bebefb
 blk 8 9b10df02f951
 panics 1
 
 == batch gen tests/fail/collect_routes_fail.kl | probe:1,write:textDocument/completion:6
 status 0
-msgs 135 a23993617c046e63
-blk 0 35c67ef6039b 7c48c0881af6 7706991b79c4 b0d718cfd68a e4c163f62ae5 b7dba13effd7 357b99404f51 da2908bebefb
+msgs 135 31a8ea2d04720fba
+blk 0 35c67ef6039b 7c48c0881af6 7706991b79c4 b0d718cfd68a e4c163f62ae5 ac8bb9bd81f0 357b99404f51 da2908bebefb
 blk 8 9b10df02f951
 err| <panic>
 err| <panic>
 
 == batch gen tests/fail/collect_routes_fail.kl | probe:13
 status 0
-msgs 135 27bc1f70992a06fd
-blk 0 35c67ef6039b 7c48c0881af6 7eef3deb4ac0 b0d718cfd68a e4c163f62ae5 b7dba13effd7 357b99404f51 da2908bebefb
+msgs 135 8b30837d7082ec3d
+blk 0 35c67ef6039b 7c48c0881af6 7eef3deb4ac0 b0d718cfd68a e4c163f62ae5 ac8bb9bd81f0 357b99404f51 da2908bebefb
 blk 8 9b10df02f951
 err| <panic>
 
 == batch gen tests/fail/collect_routes_fail.kl | probe:7
 status 0
-msgs 135 05a1b4d12b33bdf0
-blk 0 35c67ef6039b 7c48c0881af6 7eef3deb4ac0 b0d718cfd68a e249bae0d8e0 b7dba13effd7 357b99404f51 da2908bebefb
+msgs 135 6e7324ec9c90b80c
+blk 0 35c67ef6039b 7c48c0881af6 7eef3deb4ac0 b0d718cfd68a e249bae0d8e0 ac8bb9bd81f0 357b99404f51 da2908bebefb
 blk 8 9b10df02f951
 err| <panic>
 
 == batch gen tests/fail/collect_routes_fail.kl | probe:7,answered:textDocument/rename:3
 status 0
-msgs 135 05a1b4d12b33bdf0
-blk 0 35c67ef6039b 7c48c0881af6 7eef3deb4ac0 b0d718cfd68a e249bae0d8e0 b7dba13effd7 357b99404f51 da2908bebefb
+msgs 135 6e7324ec9c90b80c
+blk 0 35c67ef6039b 7c48c0881af6 7eef3deb4ac0 b0d718cfd68a e249bae0d8e0 ac8bb9bd81f0 357b99404f51 da2908bebefb
 blk 8 9b10df02f951
 panics 1
 
 == batch gen tests/fail/collect_routes_fail.kl | probe:7,probe:8
 status 0
-msgs 135 7f9461c4b8b5066a
-blk 0 35c67ef6039b 7c48c0881af6 7eef3deb4ac0 b0d718cfd68a 612728f6ad7a b7dba13effd7 357b99404f51 da2908bebefb
+msgs 135 5a4e90a81422adb5
+blk 0 35c67ef6039b 7c48c0881af6 7eef3deb4ac0 b0d718cfd68a 612728f6ad7a ac8bb9bd81f0 357b99404f51 da2908bebefb
 blk 8 9b10df02f951
 err| <panic>
 err| <panic>
 
 == batch gen tests/fail/collect_routes_fail.kl | probe:7,write:textDocument/rename:3
 status 0
-msgs 135 b43400a4db2c800f
-blk 0 35c67ef6039b 7c48c0881af6 7eef3deb4ac0 b0d718cfd68a 4cd810e52ee8 b7dba13effd7 357b99404f51 da2908bebefb
+msgs 135 7f2d04fbd83000c7
+blk 0 35c67ef6039b 7c48c0881af6 7eef3deb4ac0 b0d718cfd68a 4cd810e52ee8 ac8bb9bd81f0 357b99404f51 da2908bebefb
 blk 8 9b10df02f951
 err| <panic>
 err| <panic>
@@ -1607,57 +1597,57 @@ same-as base
 
 == batch gen tests/fail/collect_routes_fail.kl | request:textDocument/completion:17
 status 0
-msgs 135 d664ce2a45820fa9
-blk 0 35c67ef6039b 7c48c0881af6 7eef3deb4ac0 b0d718cfd68a e4c163f62ae5 b7dba13effd7 357b99404f51 0eac7f5169ae
+msgs 135 5c828143afbdecb7
+blk 0 35c67ef6039b 7c48c0881af6 7eef3deb4ac0 b0d718cfd68a e4c163f62ae5 ac8bb9bd81f0 357b99404f51 0eac7f5169ae
 blk 8 9b10df02f951
 err| <panic>
 
 == batch gen tests/fail/collect_routes_fail.kl | request:textDocument/completion:9
 status 0
-msgs 135 1bc29b5f07ca671a
-blk 0 35c67ef6039b 7c48c0881af6 7eef3deb4ac0 b0d718cfd68a 012b746b1a39 b7dba13effd7 357b99404f51 da2908bebefb
+msgs 135 db4e1272936b4e97
+blk 0 35c67ef6039b 7c48c0881af6 7eef3deb4ac0 b0d718cfd68a 012b746b1a39 ac8bb9bd81f0 357b99404f51 da2908bebefb
 blk 8 9b10df02f951
 err| <panic>
 
 == batch gen tests/fail/collect_routes_fail.kl | request:textDocument/hover:17
 status 0
-msgs 135 58d7aae22395acb7
-blk 0 35c67ef6039b 7c48c0881af6 7eef3deb4ac0 b0d718cfd68a e4c163f62ae5 b7dba13effd7 357b99404f51 da2908bebefb
+msgs 135 2df9bf7a74acaaad
+blk 0 35c67ef6039b 7c48c0881af6 7eef3deb4ac0 b0d718cfd68a e4c163f62ae5 ac8bb9bd81f0 357b99404f51 da2908bebefb
 blk 8 c79f6edfda68
 err| <panic>
 
 == batch gen tests/fail/collect_routes_fail.kl | request:textDocument/hover:9
 status 0
-msgs 135 625ff2357ca0dedf
-blk 0 35c67ef6039b 7c48c0881af6 7eef3deb4ac0 b0d718cfd68a 93fac8887f71 b7dba13effd7 357b99404f51 da2908bebefb
+msgs 135 e99d4f685fd01a57
+blk 0 35c67ef6039b 7c48c0881af6 7eef3deb4ac0 b0d718cfd68a 93fac8887f71 ac8bb9bd81f0 357b99404f51 da2908bebefb
 blk 8 9b10df02f951
 err| <panic>
 
 == batch gen tests/fail/collect_routes_fail.kl | write:textDocument/completion:17
 status 0
-msgs 135 d664ce2a45820fa9
-blk 0 35c67ef6039b 7c48c0881af6 7eef3deb4ac0 b0d718cfd68a e4c163f62ae5 b7dba13effd7 357b99404f51 0eac7f5169ae
+msgs 135 5c828143afbdecb7
+blk 0 35c67ef6039b 7c48c0881af6 7eef3deb4ac0 b0d718cfd68a e4c163f62ae5 ac8bb9bd81f0 357b99404f51 0eac7f5169ae
 blk 8 9b10df02f951
 err| <panic>
 
 == batch gen tests/fail/collect_routes_fail.kl | write:textDocument/completion:9
 status 0
-msgs 135 1bc29b5f07ca671a
-blk 0 35c67ef6039b 7c48c0881af6 7eef3deb4ac0 b0d718cfd68a 012b746b1a39 b7dba13effd7 357b99404f51 da2908bebefb
+msgs 135 db4e1272936b4e97
+blk 0 35c67ef6039b 7c48c0881af6 7eef3deb4ac0 b0d718cfd68a 012b746b1a39 ac8bb9bd81f0 357b99404f51 da2908bebefb
 blk 8 9b10df02f951
 err| <panic>
 
 == batch gen tests/fail/collect_routes_fail.kl | write:textDocument/hover:17
 status 0
-msgs 135 58d7aae22395acb7
-blk 0 35c67ef6039b 7c48c0881af6 7eef3deb4ac0 b0d718cfd68a e4c163f62ae5 b7dba13effd7 357b99404f51 da2908bebefb
+msgs 135 2df9bf7a74acaaad
+blk 0 35c67ef6039b 7c48c0881af6 7eef3deb4ac0 b0d718cfd68a e4c163f62ae5 ac8bb9bd81f0 357b99404f51 da2908bebefb
 blk 8 c79f6edfda68
 err| <panic>
 
 == batch gen tests/fail/collect_routes_fail.kl | write:textDocument/hover:9
 status 0
-msgs 135 625ff2357ca0dedf
-blk 0 35c67ef6039b 7c48c0881af6 7eef3deb4ac0 b0d718cfd68a 93fac8887f71 b7dba13effd7 357b99404f51 da2908bebefb
+msgs 135 e99d4f685fd01a57
+blk 0 35c67ef6039b 7c48c0881af6 7eef3deb4ac0 b0d718cfd68a 93fac8887f71 ac8bb9bd81f0 357b99404f51 da2908bebefb
 blk 8 9b10df02f951
 err| <panic>
 
@@ -1671,61 +1661,61 @@ err| <panic>
 
 == batch gen tests/fail/lt2_f_orphan5.kl | analysis:13
 status 0
-msgs 134 6cee17042bf28f11
-blk 0 660dce820095 6f7e2dc79dd2 6eb320ac18da c7f1f37579c1 548ad6b27321 706a34e151f3 24c2215f9e57 a220805f0608
+msgs 134 68f7fc7318c3ab79
+blk 0 660dce820095 6f7e2dc79dd2 6eb320ac18da c7f1f37579c1 da5960ae221c 706a34e151f3 24c2215f9e57 a220805f0608
 blk 8 e10e91ad36aa
 err| <panic>
 
 == batch gen tests/fail/lt2_f_orphan5.kl | analysis:3
 status 0
-msgs 134 991c41be0029a76e
-blk 0 660dce820095 6f7e2dc79dd2 6eb320ac18da c7f1f37579c1 548ad6b27321 706a34e151f3 a2a6b8d86dfc a220805f0608
+msgs 134 a417aeb3b8d73077
+blk 0 660dce820095 6f7e2dc79dd2 6eb320ac18da c7f1f37579c1 da5960ae221c 706a34e151f3 a2a6b8d86dfc a220805f0608
 blk 8 8b9ef83d3c8e
 err| <panic>
 
 == batch gen tests/fail/lt2_f_orphan5.kl | analysis:6
 status 0
-msgs 134 950468b84113ec29
-blk 0 660dce820095 6f7e2dc79dd2 6eb320ac18da c7f1f37579c1 548ad6b27321 706a34e151f3 24c2215f9e57 ee429c7cbcf2
+msgs 134 8ad802bb8b687f9d
+blk 0 660dce820095 6f7e2dc79dd2 6eb320ac18da c7f1f37579c1 da5960ae221c 706a34e151f3 24c2215f9e57 ee429c7cbcf2
 blk 8 8b9ef83d3c8e
 err| <panic>
 
 == batch gen tests/fail/lt2_f_orphan5.kl | analysis:6,analysis:7
 status 0
-msgs 134 950468b84113ec29
-blk 0 660dce820095 6f7e2dc79dd2 6eb320ac18da c7f1f37579c1 548ad6b27321 706a34e151f3 24c2215f9e57 ee429c7cbcf2
+msgs 134 8ad802bb8b687f9d
+blk 0 660dce820095 6f7e2dc79dd2 6eb320ac18da c7f1f37579c1 da5960ae221c 706a34e151f3 24c2215f9e57 ee429c7cbcf2
 blk 8 8b9ef83d3c8e
 err| <panic>
 err| <panic>
 
 == batch gen tests/fail/lt2_f_orphan5.kl | analysis:6,probe:11
 status 0
-msgs 134 5999c093dbdf2799
-blk 0 660dce820095 6f7e2dc79dd2 6eb320ac18da c7f1f37579c1 548ad6b27321 706a34e151f3 24c2215f9e57 cb4a76000bfb
+msgs 134 e3f827a1ae26e275
+blk 0 660dce820095 6f7e2dc79dd2 6eb320ac18da c7f1f37579c1 da5960ae221c 706a34e151f3 24c2215f9e57 cb4a76000bfb
 blk 8 8b9ef83d3c8e
 err| <panic>
 err| <panic>
 
 == batch gen tests/fail/lt2_f_orphan5.kl | analysis:6,request:textDocument/definition:17
 status 0
-msgs 134 bb6eddc57469b020
-blk 0 660dce820095 6f7e2dc79dd2 6eb320ac18da c7f1f37579c1 548ad6b27321 706a34e151f3 24c2215f9e57 e62ae9c335e7
+msgs 134 4bcecb36179b02e3
+blk 0 660dce820095 6f7e2dc79dd2 6eb320ac18da c7f1f37579c1 da5960ae221c 706a34e151f3 24c2215f9e57 e62ae9c335e7
 blk 8 8b9ef83d3c8e
 err| <panic>
 err| <panic>
 
 == batch gen tests/fail/lt2_f_orphan5.kl | analysis:6,request:textDocument/hover:17
 status 0
-msgs 134 55c5084ab1002cff
-blk 0 660dce820095 6f7e2dc79dd2 6eb320ac18da c7f1f37579c1 548ad6b27321 706a34e151f3 24c2215f9e57 ee429c7cbcf2
+msgs 134 5c430eb3a50e98cf
+blk 0 660dce820095 6f7e2dc79dd2 6eb320ac18da c7f1f37579c1 da5960ae221c 706a34e151f3 24c2215f9e57 ee429c7cbcf2
 blk 8 ba36290e8773
 err| <panic>
 err| <panic>
 
 == batch gen tests/fail/lt2_f_orphan5.kl | analysis:9
 status 0
-msgs 134 5d017f35a7dbafb2
-blk 0 660dce820095 6f7e2dc79dd2 6eb320ac18da c7f1f37579c1 548ad6b27321 706a34e151f3 24c2215f9e57 046268c919fb
+msgs 134 470331d3a3fb8b72
+blk 0 660dce820095 6f7e2dc79dd2 6eb320ac18da c7f1f37579c1 da5960ae221c 706a34e151f3 24c2215f9e57 046268c919fb
 blk 8 8b9ef83d3c8e
 err| <panic>
 
@@ -1746,65 +1736,65 @@ same-as base
 
 == batch gen tests/fail/lt2_f_orphan5.kl | base
 status 0
-msgs 134 454050622541e098
-blk 0 660dce820095 6f7e2dc79dd2 6eb320ac18da c7f1f37579c1 548ad6b27321 706a34e151f3 24c2215f9e57 a220805f0608
+msgs 134 366bebb1db728072
+blk 0 660dce820095 6f7e2dc79dd2 6eb320ac18da c7f1f37579c1 da5960ae221c 706a34e151f3 24c2215f9e57 a220805f0608
 blk 8 8b9ef83d3c8e
 
 == batch gen tests/fail/lt2_f_orphan5.kl | probe:1
 status 0
-msgs 134 454050622541e098
-blk 0 660dce820095 6f7e2dc79dd2 6eb320ac18da c7f1f37579c1 548ad6b27321 706a34e151f3 24c2215f9e57 a220805f0608
+msgs 134 366bebb1db728072
+blk 0 660dce820095 6f7e2dc79dd2 6eb320ac18da c7f1f37579c1 da5960ae221c 706a34e151f3 24c2215f9e57 a220805f0608
 blk 8 8b9ef83d3c8e
 err| <panic>
 
 == batch gen tests/fail/lt2_f_orphan5.kl | probe:1,answered:textDocument/completion:5
 status 0
-msgs 134 454050622541e098
-blk 0 660dce820095 6f7e2dc79dd2 6eb320ac18da c7f1f37579c1 548ad6b27321 706a34e151f3 24c2215f9e57 a220805f0608
+msgs 134 366bebb1db728072
+blk 0 660dce820095 6f7e2dc79dd2 6eb320ac18da c7f1f37579c1 da5960ae221c 706a34e151f3 24c2215f9e57 a220805f0608
 blk 8 8b9ef83d3c8e
 panics 1
 
 == batch gen tests/fail/lt2_f_orphan5.kl | probe:1,write:textDocument/completion:5
 status 0
-msgs 134 85d3236057f69cc0
-blk 0 660dce820095 6f7e2dc79dd2 50505294b2db c7f1f37579c1 548ad6b27321 706a34e151f3 24c2215f9e57 a220805f0608
+msgs 134 75c56c8b2f0e52c5
+blk 0 660dce820095 6f7e2dc79dd2 50505294b2db c7f1f37579c1 da5960ae221c 706a34e151f3 24c2215f9e57 a220805f0608
 blk 8 8b9ef83d3c8e
 err| <panic>
 err| <panic>
 
 == batch gen tests/fail/lt2_f_orphan5.kl | probe:11
 status 0
-msgs 134 78d6ec5f7ed3d81c
-blk 0 660dce820095 6f7e2dc79dd2 6eb320ac18da c7f1f37579c1 548ad6b27321 706a34e151f3 24c2215f9e57 8084a7bad162
+msgs 134 5c2bef3adb66f740
+blk 0 660dce820095 6f7e2dc79dd2 6eb320ac18da c7f1f37579c1 da5960ae221c 706a34e151f3 24c2215f9e57 8084a7bad162
 blk 8 8b9ef83d3c8e
 err| <panic>
 
 == batch gen tests/fail/lt2_f_orphan5.kl | probe:6
 status 0
-msgs 134 454050622541e098
-blk 0 660dce820095 6f7e2dc79dd2 6eb320ac18da c7f1f37579c1 548ad6b27321 706a34e151f3 24c2215f9e57 a220805f0608
+msgs 134 366bebb1db728072
+blk 0 660dce820095 6f7e2dc79dd2 6eb320ac18da c7f1f37579c1 da5960ae221c 706a34e151f3 24c2215f9e57 a220805f0608
 blk 8 8b9ef83d3c8e
 err| <panic>
 
 == batch gen tests/fail/lt2_f_orphan5.kl | probe:6,answered:textDocument/rename:4
 status 0
-msgs 134 454050622541e098
-blk 0 660dce820095 6f7e2dc79dd2 6eb320ac18da c7f1f37579c1 548ad6b27321 706a34e151f3 24c2215f9e57 a220805f0608
+msgs 134 366bebb1db728072
+blk 0 660dce820095 6f7e2dc79dd2 6eb320ac18da c7f1f37579c1 da5960ae221c 706a34e151f3 24c2215f9e57 a220805f0608
 blk 8 8b9ef83d3c8e
 panics 1
 
 == batch gen tests/fail/lt2_f_orphan5.kl | probe:6,probe:7
 status 0
-msgs 134 b1655fa50c16d173
-blk 0 660dce820095 6f7e2dc79dd2 6eb320ac18da c7f1f37579c1 8d9cd7b0eb95 706a34e151f3 24c2215f9e57 a220805f0608
+msgs 134 30ffa6c96b4af589
+blk 0 660dce820095 6f7e2dc79dd2 6eb320ac18da c7f1f37579c1 01e3ab260433 706a34e151f3 24c2215f9e57 a220805f0608
 blk 8 8b9ef83d3c8e
 err| <panic>
 err| <panic>
 
 == batch gen tests/fail/lt2_f_orphan5.kl | probe:6,write:textDocument/rename:4
 status 0
-msgs 134 53b4442fb774269d
-blk 0 660dce820095 6f7e2dc79dd2 6eb320ac18da c7f1f37579c1 8c8e70b21259 706a34e151f3 24c2215f9e57 a220805f0608
+msgs 134 57ac69db3c144bb8
+blk 0 660dce820095 6f7e2dc79dd2 6eb320ac18da c7f1f37579c1 6bd2d3777e2d 706a34e151f3 24c2215f9e57 a220805f0608
 blk 8 8b9ef83d3c8e
 err| <panic>
 err| <panic>
@@ -1817,57 +1807,57 @@ same-as base
 
 == batch gen tests/fail/lt2_f_orphan5.kl | request:textDocument/definition:17
 status 0
-msgs 134 cefae6144f70c2c4
-blk 0 660dce820095 6f7e2dc79dd2 6eb320ac18da c7f1f37579c1 548ad6b27321 706a34e151f3 24c2215f9e57 74f03714ac99
+msgs 134 9593ed1735096b95
+blk 0 660dce820095 6f7e2dc79dd2 6eb320ac18da c7f1f37579c1 da5960ae221c 706a34e151f3 24c2215f9e57 74f03714ac99
 blk 8 8b9ef83d3c8e
 err| <panic>
 
 == batch gen tests/fail/lt2_f_orphan5.kl | request:textDocument/definition:9
 status 0
-msgs 134 014c06367f29183b
-blk 0 660dce820095 6f7e2dc79dd2 6eb320ac18da c7f1f37579c1 3f560931c548 706a34e151f3 24c2215f9e57 a220805f0608
+msgs 134 1a024d065fbe8734
+blk 0 660dce820095 6f7e2dc79dd2 6eb320ac18da c7f1f37579c1 95ba14ab8dd1 706a34e151f3 24c2215f9e57 a220805f0608
 blk 8 8b9ef83d3c8e
 err| <panic>
 
 == batch gen tests/fail/lt2_f_orphan5.kl | request:textDocument/hover:17
 status 0
-msgs 134 2992aed90e0481e5
-blk 0 660dce820095 6f7e2dc79dd2 6eb320ac18da c7f1f37579c1 548ad6b27321 706a34e151f3 24c2215f9e57 a220805f0608
+msgs 134 4c155a3eb4bc0626
+blk 0 660dce820095 6f7e2dc79dd2 6eb320ac18da c7f1f37579c1 da5960ae221c 706a34e151f3 24c2215f9e57 a220805f0608
 blk 8 ba36290e8773
 err| <panic>
 
 == batch gen tests/fail/lt2_f_orphan5.kl | request:textDocument/hover:9
 status 0
-msgs 134 844ce58673ce56ca
-blk 0 660dce820095 6f7e2dc79dd2 6eb320ac18da c7f1f37579c1 a85215907dcf 706a34e151f3 24c2215f9e57 a220805f0608
+msgs 134 29972ae248f05822
+blk 0 660dce820095 6f7e2dc79dd2 6eb320ac18da c7f1f37579c1 8426cd5f3a09 706a34e151f3 24c2215f9e57 a220805f0608
 blk 8 8b9ef83d3c8e
 err| <panic>
 
 == batch gen tests/fail/lt2_f_orphan5.kl | write:textDocument/definition:17
 status 0
-msgs 134 cefae6144f70c2c4
-blk 0 660dce820095 6f7e2dc79dd2 6eb320ac18da c7f1f37579c1 548ad6b27321 706a34e151f3 24c2215f9e57 74f03714ac99
+msgs 134 9593ed1735096b95
+blk 0 660dce820095 6f7e2dc79dd2 6eb320ac18da c7f1f37579c1 da5960ae221c 706a34e151f3 24c2215f9e57 74f03714ac99
 blk 8 8b9ef83d3c8e
 err| <panic>
 
 == batch gen tests/fail/lt2_f_orphan5.kl | write:textDocument/definition:9
 status 0
-msgs 134 014c06367f29183b
-blk 0 660dce820095 6f7e2dc79dd2 6eb320ac18da c7f1f37579c1 3f560931c548 706a34e151f3 24c2215f9e57 a220805f0608
+msgs 134 1a024d065fbe8734
+blk 0 660dce820095 6f7e2dc79dd2 6eb320ac18da c7f1f37579c1 95ba14ab8dd1 706a34e151f3 24c2215f9e57 a220805f0608
 blk 8 8b9ef83d3c8e
 err| <panic>
 
 == batch gen tests/fail/lt2_f_orphan5.kl | write:textDocument/hover:17
 status 0
-msgs 134 2992aed90e0481e5
-blk 0 660dce820095 6f7e2dc79dd2 6eb320ac18da c7f1f37579c1 548ad6b27321 706a34e151f3 24c2215f9e57 a220805f0608
+msgs 134 4c155a3eb4bc0626
+blk 0 660dce820095 6f7e2dc79dd2 6eb320ac18da c7f1f37579c1 da5960ae221c 706a34e151f3 24c2215f9e57 a220805f0608
 blk 8 ba36290e8773
 err| <panic>
 
 == batch gen tests/fail/lt2_f_orphan5.kl | write:textDocument/hover:9
 status 0
-msgs 134 844ce58673ce56ca
-blk 0 660dce820095 6f7e2dc79dd2 6eb320ac18da c7f1f37579c1 a85215907dcf 706a34e151f3 24c2215f9e57 a220805f0608
+msgs 134 29972ae248f05822
+blk 0 660dce820095 6f7e2dc79dd2 6eb320ac18da c7f1f37579c1 8426cd5f3a09 706a34e151f3 24c2215f9e57 a220805f0608
 blk 8 8b9ef83d3c8e
 err| <panic>
 
@@ -1880,53 +1870,53 @@ err| <panic>
 
 == batch gen tests/fail/tuplehole_literal.kl | analysis:11
 status 0
-msgs 127 1f52b9f3ee9f4ccc
-blk 0 2e73e4ba74be bd9e5dd2597d d3199766106f 04ea6ccd7948 a59d57d62884 97f21bbd3612 2c7372d608b4 db32db083a97
+msgs 127 d93bc3314e48f2d6
+blk 0 2e73e4ba74be bd9e5dd2597d d3199766106f 04ea6ccd7948 ca067e0a0258 97f21bbd3612 2c7372d608b4 db32db083a97
 err| <panic>
 
 == batch gen tests/fail/tuplehole_literal.kl | analysis:15
 status 0
-msgs 127 8b536e75eba17b39
-blk 0 2e73e4ba74be bd9e5dd2597d d3199766106f 04ea6ccd7948 a59d57d62884 97f21bbd3612 2c7372d608b4 e92296ad9423
+msgs 127 fc08970f6c6badb5
+blk 0 2e73e4ba74be bd9e5dd2597d d3199766106f 04ea6ccd7948 ca067e0a0258 97f21bbd3612 2c7372d608b4 e92296ad9423
 err| <panic>
 
 == batch gen tests/fail/tuplehole_literal.kl | analysis:3
 status 0
-msgs 127 ad5c5847403599e1
-blk 0 2e73e4ba74be bd9e5dd2597d d3199766106f 04ea6ccd7948 a59d57d62884 6c70463d14ca 939520b2572a e38b57612e94
+msgs 127 f0ed5b004a10f36b
+blk 0 2e73e4ba74be bd9e5dd2597d d3199766106f 04ea6ccd7948 ca067e0a0258 6c70463d14ca 939520b2572a e38b57612e94
 err| <panic>
 
 == batch gen tests/fail/tuplehole_literal.kl | analysis:7
 status 0
-msgs 127 55ad96be023e7edd
-blk 0 2e73e4ba74be bd9e5dd2597d d3199766106f 04ea6ccd7948 a59d57d62884 97f21bbd3612 69d21f3f598a e38b57612e94
+msgs 127 27b6331dbceed946
+blk 0 2e73e4ba74be bd9e5dd2597d d3199766106f 04ea6ccd7948 ca067e0a0258 97f21bbd3612 69d21f3f598a e38b57612e94
 err| <panic>
 
 == batch gen tests/fail/tuplehole_literal.kl | analysis:7,analysis:8
 status 0
-msgs 127 13a50a3e6061433c
-blk 0 2e73e4ba74be bd9e5dd2597d d3199766106f 04ea6ccd7948 a59d57d62884 97f21bbd3612 38b846734966 e38b57612e94
+msgs 127 853d60b4e2e0325d
+blk 0 2e73e4ba74be bd9e5dd2597d d3199766106f 04ea6ccd7948 ca067e0a0258 97f21bbd3612 38b846734966 e38b57612e94
 err| <panic>
 err| <panic>
 
 == batch gen tests/fail/tuplehole_literal.kl | analysis:7,probe:14
 status 0
-msgs 127 ea1d462ff15c9a32
-blk 0 2e73e4ba74be bd9e5dd2597d d3199766106f 04ea6ccd7948 a59d57d62884 97f21bbd3612 69d21f3f598a ea27ed31eb93
+msgs 127 49da1d586c688d2a
+blk 0 2e73e4ba74be bd9e5dd2597d d3199766106f 04ea6ccd7948 ca067e0a0258 97f21bbd3612 69d21f3f598a ea27ed31eb93
 err| <panic>
 err| <panic>
 
 == batch gen tests/fail/tuplehole_literal.kl | analysis:7,request:textDocument/completion:17
 status 0
-msgs 127 ed9b804b8a360df7
-blk 0 2e73e4ba74be bd9e5dd2597d d3199766106f 04ea6ccd7948 a59d57d62884 97f21bbd3612 69d21f3f598a 12307c63e838
+msgs 127 162a3ffd23bf9d98
+blk 0 2e73e4ba74be bd9e5dd2597d d3199766106f 04ea6ccd7948 ca067e0a0258 97f21bbd3612 69d21f3f598a 12307c63e838
 err| <panic>
 err| <panic>
 
 == batch gen tests/fail/tuplehole_literal.kl | analysis:7,request:textDocument/hover:17
 status 0
-msgs 127 142332238bfebbba
-blk 0 2e73e4ba74be bd9e5dd2597d d3199766106f 04ea6ccd7948 a59d57d62884 97f21bbd3612 69d21f3f598a 7269f63d4ecc
+msgs 127 a42cb7f95ea33812
+blk 0 2e73e4ba74be bd9e5dd2597d d3199766106f 04ea6ccd7948 ca067e0a0258 97f21bbd3612 69d21f3f598a 7269f63d4ecc
 err| <panic>
 err| <panic>
 
@@ -1947,57 +1937,57 @@ same-as base
 
 == batch gen tests/fail/tuplehole_literal.kl | base
 status 0
-msgs 127 24d57c7d82a08618
-blk 0 2e73e4ba74be bd9e5dd2597d d3199766106f 04ea6ccd7948 a59d57d62884 97f21bbd3612 2c7372d608b4 e38b57612e94
+msgs 127 c397d581df3fc410
+blk 0 2e73e4ba74be bd9e5dd2597d d3199766106f 04ea6ccd7948 ca067e0a0258 97f21bbd3612 2c7372d608b4 e38b57612e94
 
 == batch gen tests/fail/tuplehole_literal.kl | probe:1
 status 0
-msgs 127 24d57c7d82a08618
-blk 0 2e73e4ba74be bd9e5dd2597d d3199766106f 04ea6ccd7948 a59d57d62884 97f21bbd3612 2c7372d608b4 e38b57612e94
+msgs 127 c397d581df3fc410
+blk 0 2e73e4ba74be bd9e5dd2597d d3199766106f 04ea6ccd7948 ca067e0a0258 97f21bbd3612 2c7372d608b4 e38b57612e94
 err| <panic>
 
 == batch gen tests/fail/tuplehole_literal.kl | probe:1,answered:textDocument/completion:4
 status 0
-msgs 127 24d57c7d82a08618
-blk 0 2e73e4ba74be bd9e5dd2597d d3199766106f 04ea6ccd7948 a59d57d62884 97f21bbd3612 2c7372d608b4 e38b57612e94
+msgs 127 c397d581df3fc410
+blk 0 2e73e4ba74be bd9e5dd2597d d3199766106f 04ea6ccd7948 ca067e0a0258 97f21bbd3612 2c7372d608b4 e38b57612e94
 panics 1
 
 == batch gen tests/fail/tuplehole_literal.kl | probe:1,write:textDocument/completion:4
 status 0
-msgs 127 650a0bdebf9b3ce8
-blk 0 2e73e4ba74be c422adc73f0d d3199766106f 04ea6ccd7948 a59d57d62884 97f21bbd3612 2c7372d608b4 e38b57612e94
+msgs 127 abdec484ef675bd3
+blk 0 2e73e4ba74be c422adc73f0d d3199766106f 04ea6ccd7948 ca067e0a0258 97f21bbd3612 2c7372d608b4 e38b57612e94
 err| <panic>
 err| <panic>
 
 == batch gen tests/fail/tuplehole_literal.kl | probe:14
 status 0
-msgs 127 46fc469885237d3d
-blk 0 2e73e4ba74be bd9e5dd2597d d3199766106f 04ea6ccd7948 a59d57d62884 97f21bbd3612 2c7372d608b4 ea27ed31eb93
+msgs 127 7a1340eab4403568
+blk 0 2e73e4ba74be bd9e5dd2597d d3199766106f 04ea6ccd7948 ca067e0a0258 97f21bbd3612 2c7372d608b4 ea27ed31eb93
 err| <panic>
 
 == batch gen tests/fail/tuplehole_literal.kl | probe:7
 status 0
-msgs 127 29d319b334d960a7
-blk 0 2e73e4ba74be bd9e5dd2597d d3199766106f 04ea6ccd7948 ec43441c3392 97f21bbd3612 2c7372d608b4 e38b57612e94
+msgs 127 800c87e09f16d67b
+blk 0 2e73e4ba74be bd9e5dd2597d d3199766106f 04ea6ccd7948 ac64205a11d4 97f21bbd3612 2c7372d608b4 e38b57612e94
 err| <panic>
 
 == batch gen tests/fail/tuplehole_literal.kl | probe:7,answered:textDocument/rename:4
 status 0
-msgs 127 29d319b334d960a7
-blk 0 2e73e4ba74be bd9e5dd2597d d3199766106f 04ea6ccd7948 ec43441c3392 97f21bbd3612 2c7372d608b4 e38b57612e94
+msgs 127 800c87e09f16d67b
+blk 0 2e73e4ba74be bd9e5dd2597d d3199766106f 04ea6ccd7948 ac64205a11d4 97f21bbd3612 2c7372d608b4 e38b57612e94
 panics 1
 
 == batch gen tests/fail/tuplehole_literal.kl | probe:7,probe:8
 status 0
-msgs 127 0302dc30b8bda03d
-blk 0 2e73e4ba74be bd9e5dd2597d d3199766106f 04ea6ccd7948 4a0de9fab791 97f21bbd3612 2c7372d608b4 e38b57612e94
+msgs 127 13aaca17fd98199e
+blk 0 2e73e4ba74be bd9e5dd2597d d3199766106f 04ea6ccd7948 582d0c61aa5d 97f21bbd3612 2c7372d608b4 e38b57612e94
 err| <panic>
 err| <panic>
 
 == batch gen tests/fail/tuplehole_literal.kl | probe:7,write:textDocument/rename:4
 status 0
-msgs 127 7278521b958435b0
-blk 0 2e73e4ba74be bd9e5dd2597d d3199766106f 04ea6ccd7948 1476d6732ef4 97f21bbd3612 2c7372d608b4 e38b57612e94
+msgs 127 94294e17f16348dd
+blk 0 2e73e4ba74be bd9e5dd2597d d3199766106f 04ea6ccd7948 8e7ec0b325b7 97f21bbd3612 2c7372d608b4 e38b57612e94
 err| <panic>
 err| <panic>
 
@@ -2009,50 +1999,50 @@ same-as base
 
 == batch gen tests/fail/tuplehole_literal.kl | request:textDocument/completion:17
 status 0
-msgs 127 e71babb27eb55f4e
-blk 0 2e73e4ba74be bd9e5dd2597d d3199766106f 04ea6ccd7948 a59d57d62884 97f21bbd3612 2c7372d608b4 12307c63e838
+msgs 127 b88bd3ff6fc397cd
+blk 0 2e73e4ba74be bd9e5dd2597d d3199766106f 04ea6ccd7948 ca067e0a0258 97f21bbd3612 2c7372d608b4 12307c63e838
 err| <panic>
 
 == batch gen tests/fail/tuplehole_literal.kl | request:textDocument/completion:9
 status 0
-msgs 127 efe054970235c1b6
-blk 0 2e73e4ba74be bd9e5dd2597d d3199766106f 04ea6ccd7948 a59d57d62884 5a0302e1984d 2c7372d608b4 e38b57612e94
+msgs 127 533fa99a13e63e9b
+blk 0 2e73e4ba74be bd9e5dd2597d d3199766106f 04ea6ccd7948 ca067e0a0258 5a0302e1984d 2c7372d608b4 e38b57612e94
 err| <panic>
 
 == batch gen tests/fail/tuplehole_literal.kl | request:textDocument/hover:17
 status 0
-msgs 127 992329580843f09b
-blk 0 2e73e4ba74be bd9e5dd2597d d3199766106f 04ea6ccd7948 a59d57d62884 97f21bbd3612 2c7372d608b4 7269f63d4ecc
+msgs 127 18224fe98ebb12fe
+blk 0 2e73e4ba74be bd9e5dd2597d d3199766106f 04ea6ccd7948 ca067e0a0258 97f21bbd3612 2c7372d608b4 7269f63d4ecc
 err| <panic>
 
 == batch gen tests/fail/tuplehole_literal.kl | request:textDocument/hover:9
 status 0
-msgs 127 1aed768354996b67
-blk 0 2e73e4ba74be bd9e5dd2597d d3199766106f 04ea6ccd7948 a59d57d62884 59789247b224 2c7372d608b4 e38b57612e94
+msgs 127 cb9393c541ba7d7f
+blk 0 2e73e4ba74be bd9e5dd2597d d3199766106f 04ea6ccd7948 ca067e0a0258 59789247b224 2c7372d608b4 e38b57612e94
 err| <panic>
 
 == batch gen tests/fail/tuplehole_literal.kl | write:textDocument/completion:17
 status 0
-msgs 127 e71babb27eb55f4e
-blk 0 2e73e4ba74be bd9e5dd2597d d3199766106f 04ea6ccd7948 a59d57d62884 97f21bbd3612 2c7372d608b4 12307c63e838
+msgs 127 b88bd3ff6fc397cd
+blk 0 2e73e4ba74be bd9e5dd2597d d3199766106f 04ea6ccd7948 ca067e0a0258 97f21bbd3612 2c7372d608b4 12307c63e838
 err| <panic>
 
 == batch gen tests/fail/tuplehole_literal.kl | write:textDocument/completion:9
 status 0
-msgs 127 efe054970235c1b6
-blk 0 2e73e4ba74be bd9e5dd2597d d3199766106f 04ea6ccd7948 a59d57d62884 5a0302e1984d 2c7372d608b4 e38b57612e94
+msgs 127 533fa99a13e63e9b
+blk 0 2e73e4ba74be bd9e5dd2597d d3199766106f 04ea6ccd7948 ca067e0a0258 5a0302e1984d 2c7372d608b4 e38b57612e94
 err| <panic>
 
 == batch gen tests/fail/tuplehole_literal.kl | write:textDocument/hover:17
 status 0
-msgs 127 992329580843f09b
-blk 0 2e73e4ba74be bd9e5dd2597d d3199766106f 04ea6ccd7948 a59d57d62884 97f21bbd3612 2c7372d608b4 7269f63d4ecc
+msgs 127 18224fe98ebb12fe
+blk 0 2e73e4ba74be bd9e5dd2597d d3199766106f 04ea6ccd7948 ca067e0a0258 97f21bbd3612 2c7372d608b4 7269f63d4ecc
 err| <panic>
 
 == batch gen tests/fail/tuplehole_literal.kl | write:textDocument/hover:9
 status 0
-msgs 127 1aed768354996b67
-blk 0 2e73e4ba74be bd9e5dd2597d d3199766106f 04ea6ccd7948 a59d57d62884 59789247b224 2c7372d608b4 e38b57612e94
+msgs 127 cb9393c541ba7d7f
+blk 0 2e73e4ba74be bd9e5dd2597d d3199766106f 04ea6ccd7948 ca067e0a0258 59789247b224 2c7372d608b4 e38b57612e94
 err| <panic>
 
 == batch gen tests/fail/vareview_esc_m04.kl | analysis:1,analysis:12
@@ -2064,54 +2054,54 @@ err| <panic>
 
 == batch gen tests/fail/vareview_esc_m04.kl | analysis:12
 status 0
-msgs 124 bd67d01888d5885d
-blk 0 388ff5e79e07 e81eef47cfeb 3b36d2ad0a32 fbbf4357e5fe f54aaeb2f310 72dccc064e89 0e8149278e44 db6af3bb14bd
+msgs 124 775485e73ae4d66e
+blk 0 388ff5e79e07 e81eef47cfeb 3b36d2ad0a32 fbbf4357e5fe d380f77e8262 72dccc064e89 0e8149278e44 db6af3bb14bd
 err| <panic>
 
 == batch gen tests/fail/vareview_esc_m04.kl | analysis:3
 status 0
-msgs 124 49290a2569daa49a
-blk 0 388ff5e79e07 e81eef47cfeb 3b36d2ad0a32 fbbf4357e5fe f54aaeb2f310 1bf71c2c7d54 0e8149278e44 0d8e11bc1fab
+msgs 124 fd01832626a0fec2
+blk 0 388ff5e79e07 e81eef47cfeb 3b36d2ad0a32 fbbf4357e5fe d380f77e8262 1bf71c2c7d54 0e8149278e44 0d8e11bc1fab
 err| <panic>
 
 == batch gen tests/fail/vareview_esc_m04.kl | analysis:6
 status 0
-msgs 124 78678c80312724a6
-blk 0 388ff5e79e07 e81eef47cfeb 3b36d2ad0a32 fbbf4357e5fe f54aaeb2f310 72dccc064e89 16fdfa90f951 0d8e11bc1fab
+msgs 124 a4aef77ad3b1d4fd
+blk 0 388ff5e79e07 e81eef47cfeb 3b36d2ad0a32 fbbf4357e5fe d380f77e8262 72dccc064e89 16fdfa90f951 0d8e11bc1fab
 err| <panic>
 
 == batch gen tests/fail/vareview_esc_m04.kl | analysis:6,analysis:7
 status 0
-msgs 124 c5ceb2d2c96a0394
-blk 0 388ff5e79e07 e81eef47cfeb 3b36d2ad0a32 fbbf4357e5fe f54aaeb2f310 72dccc064e89 2e98d204ba4f 0d8e11bc1fab
+msgs 124 c27b4fcd34a254ea
+blk 0 388ff5e79e07 e81eef47cfeb 3b36d2ad0a32 fbbf4357e5fe d380f77e8262 72dccc064e89 2e98d204ba4f 0d8e11bc1fab
 err| <panic>
 err| <panic>
 
 == batch gen tests/fail/vareview_esc_m04.kl | analysis:6,probe:10
 status 0
-msgs 124 a5d5dd7f007cfe03
-blk 0 388ff5e79e07 e81eef47cfeb 3b36d2ad0a32 fbbf4357e5fe f54aaeb2f310 72dccc064e89 16fdfa90f951 f3d2052e697b
+msgs 124 023b4d42266f13a2
+blk 0 388ff5e79e07 e81eef47cfeb 3b36d2ad0a32 fbbf4357e5fe d380f77e8262 72dccc064e89 16fdfa90f951 f3d2052e697b
 err| <panic>
 err| <panic>
 
 == batch gen tests/fail/vareview_esc_m04.kl | analysis:6,request:textDocument/completion:15
 status 0
-msgs 124 c91cf94248946501
-blk 0 388ff5e79e07 e81eef47cfeb 3b36d2ad0a32 fbbf4357e5fe f54aaeb2f310 72dccc064e89 16fdfa90f951 429e4dbb90af
+msgs 124 084c31524138b128
+blk 0 388ff5e79e07 e81eef47cfeb 3b36d2ad0a32 fbbf4357e5fe d380f77e8262 72dccc064e89 16fdfa90f951 429e4dbb90af
 err| <panic>
 err| <panic>
 
 == batch gen tests/fail/vareview_esc_m04.kl | analysis:6,request:textDocument/hover:16
 status 0
-msgs 124 8b9a88d1ebacfd19
-blk 0 388ff5e79e07 e81eef47cfeb 3b36d2ad0a32 fbbf4357e5fe f54aaeb2f310 72dccc064e89 16fdfa90f951 e7c23e9b4664
+msgs 124 cd5ba23f24878b68
+blk 0 388ff5e79e07 e81eef47cfeb 3b36d2ad0a32 fbbf4357e5fe d380f77e8262 72dccc064e89 16fdfa90f951 e7c23e9b4664
 err| <panic>
 err| <panic>
 
 == batch gen tests/fail/vareview_esc_m04.kl | analysis:9
 status 0
-msgs 124 f13c14d019a28abc
-blk 0 388ff5e79e07 e81eef47cfeb 3b36d2ad0a32 fbbf4357e5fe f54aaeb2f310 72dccc064e89 0e8149278e44 49689302ac95
+msgs 124 3c193fa37391a355
+blk 0 388ff5e79e07 e81eef47cfeb 3b36d2ad0a32 fbbf4357e5fe d380f77e8262 72dccc064e89 0e8149278e44 49689302ac95
 err| <panic>
 
 == batch gen tests/fail/vareview_esc_m04.kl | answered:shutdown
@@ -2131,64 +2121,64 @@ same-as base
 
 == batch gen tests/fail/vareview_esc_m04.kl | base
 status 0
-msgs 124 892083d4fce44416
-blk 0 388ff5e79e07 e81eef47cfeb 3b36d2ad0a32 fbbf4357e5fe f54aaeb2f310 72dccc064e89 0e8149278e44 0d8e11bc1fab
+msgs 124 cc2019447e462c29
+blk 0 388ff5e79e07 e81eef47cfeb 3b36d2ad0a32 fbbf4357e5fe d380f77e8262 72dccc064e89 0e8149278e44 0d8e11bc1fab
 
 == batch gen tests/fail/vareview_esc_m04.kl | probe:1
 status 0
-msgs 124 2afb17835d47e829
-blk 0 388ff5e79e07 e81eef47cfeb 3b36d2ad0a32 fbbf4357e5fe 01f926f0d46b 72dccc064e89 0e8149278e44 0d8e11bc1fab
+msgs 124 f1ef9494db02211e
+blk 0 388ff5e79e07 e81eef47cfeb 3b36d2ad0a32 fbbf4357e5fe 13d9430d6814 72dccc064e89 0e8149278e44 0d8e11bc1fab
 err| <panic>
 
 == batch gen tests/fail/vareview_esc_m04.kl | probe:1,answered:textDocument/rename:1
 status 0
-msgs 124 2afb17835d47e829
-blk 0 388ff5e79e07 e81eef47cfeb 3b36d2ad0a32 fbbf4357e5fe 01f926f0d46b 72dccc064e89 0e8149278e44 0d8e11bc1fab
+msgs 124 f1ef9494db02211e
+blk 0 388ff5e79e07 e81eef47cfeb 3b36d2ad0a32 fbbf4357e5fe 13d9430d6814 72dccc064e89 0e8149278e44 0d8e11bc1fab
 panics 1
 
 == batch gen tests/fail/vareview_esc_m04.kl | probe:1,probe:2
 status 0
-msgs 124 2afb17835d47e829
-blk 0 388ff5e79e07 e81eef47cfeb 3b36d2ad0a32 fbbf4357e5fe 01f926f0d46b 72dccc064e89 0e8149278e44 0d8e11bc1fab
+msgs 124 f1ef9494db02211e
+blk 0 388ff5e79e07 e81eef47cfeb 3b36d2ad0a32 fbbf4357e5fe 13d9430d6814 72dccc064e89 0e8149278e44 0d8e11bc1fab
 err| <panic>
 err| <panic>
 
 == batch gen tests/fail/vareview_esc_m04.kl | probe:1,write:textDocument/rename:1
 status 0
-msgs 124 0a4e0384e4499dca
-blk 0 388ff5e79e07 e81eef47cfeb 3b36d2ad0a32 fbbf4357e5fe 56355a235f22 72dccc064e89 0e8149278e44 0d8e11bc1fab
+msgs 124 194b85bc3bd059c7
+blk 0 388ff5e79e07 e81eef47cfeb 3b36d2ad0a32 fbbf4357e5fe 8f82d575cd55 72dccc064e89 0e8149278e44 0d8e11bc1fab
 err| <panic>
 err| <panic>
 
 == batch gen tests/fail/vareview_esc_m04.kl | probe:10
 status 0
-msgs 124 b875577fb372f600
-blk 0 388ff5e79e07 e81eef47cfeb 3b36d2ad0a32 fbbf4357e5fe f54aaeb2f310 72dccc064e89 0e8149278e44 f3d2052e697b
+msgs 124 af859477cd927723
+blk 0 388ff5e79e07 e81eef47cfeb 3b36d2ad0a32 fbbf4357e5fe d380f77e8262 72dccc064e89 0e8149278e44 f3d2052e697b
 err| <panic>
 
 == batch gen tests/fail/vareview_esc_m04.kl | probe:5
 status 0
-msgs 124 892083d4fce44416
-blk 0 388ff5e79e07 e81eef47cfeb 3b36d2ad0a32 fbbf4357e5fe f54aaeb2f310 72dccc064e89 0e8149278e44 0d8e11bc1fab
+msgs 124 cc2019447e462c29
+blk 0 388ff5e79e07 e81eef47cfeb 3b36d2ad0a32 fbbf4357e5fe d380f77e8262 72dccc064e89 0e8149278e44 0d8e11bc1fab
 err| <panic>
 
 == batch gen tests/fail/vareview_esc_m04.kl | probe:5,answered:textDocument/rename:4
 status 0
-msgs 124 892083d4fce44416
-blk 0 388ff5e79e07 e81eef47cfeb 3b36d2ad0a32 fbbf4357e5fe f54aaeb2f310 72dccc064e89 0e8149278e44 0d8e11bc1fab
+msgs 124 cc2019447e462c29
+blk 0 388ff5e79e07 e81eef47cfeb 3b36d2ad0a32 fbbf4357e5fe d380f77e8262 72dccc064e89 0e8149278e44 0d8e11bc1fab
 panics 1
 
 == batch gen tests/fail/vareview_esc_m04.kl | probe:5,probe:6
 status 0
-msgs 124 fa88685aa7137254
-blk 0 388ff5e79e07 e81eef47cfeb 3b36d2ad0a32 fbbf4357e5fe 44d0989f7c7a 72dccc064e89 0e8149278e44 0d8e11bc1fab
+msgs 124 bc2edc297b8ab977
+blk 0 388ff5e79e07 e81eef47cfeb 3b36d2ad0a32 fbbf4357e5fe 7fcb3010035e 72dccc064e89 0e8149278e44 0d8e11bc1fab
 err| <panic>
 err| <panic>
 
 == batch gen tests/fail/vareview_esc_m04.kl | probe:5,write:textDocument/rename:4
 status 0
-msgs 124 a46a313b6d096e29
-blk 0 388ff5e79e07 e81eef47cfeb 3b36d2ad0a32 fbbf4357e5fe 0157a396b308 72dccc064e89 0e8149278e44 0d8e11bc1fab
+msgs 124 253f9a980f92280a
+blk 0 388ff5e79e07 e81eef47cfeb 3b36d2ad0a32 fbbf4357e5fe 10c3950184d2 72dccc064e89 0e8149278e44 0d8e11bc1fab
 err| <panic>
 err| <panic>
 
@@ -2200,50 +2190,50 @@ same-as base
 
 == batch gen tests/fail/vareview_esc_m04.kl | request:textDocument/completion:15
 status 0
-msgs 124 677dff909af50b58
-blk 0 388ff5e79e07 e81eef47cfeb 3b36d2ad0a32 fbbf4357e5fe f54aaeb2f310 72dccc064e89 0e8149278e44 429e4dbb90af
+msgs 124 e7422aaa25d7603d
+blk 0 388ff5e79e07 e81eef47cfeb 3b36d2ad0a32 fbbf4357e5fe d380f77e8262 72dccc064e89 0e8149278e44 429e4dbb90af
 err| <panic>
 
 == batch gen tests/fail/vareview_esc_m04.kl | request:textDocument/completion:8
 status 0
-msgs 124 1048ed42a58a3296
-blk 0 388ff5e79e07 e81eef47cfeb 3b36d2ad0a32 32ec12ed2cad f54aaeb2f310 72dccc064e89 0e8149278e44 0d8e11bc1fab
+msgs 124 22a17ca1d2ee50e9
+blk 0 388ff5e79e07 e81eef47cfeb 3b36d2ad0a32 32ec12ed2cad d380f77e8262 72dccc064e89 0e8149278e44 0d8e11bc1fab
 err| <panic>
 
 == batch gen tests/fail/vareview_esc_m04.kl | request:textDocument/hover:16
 status 0
-msgs 124 9c459efbe4fe47a0
-blk 0 388ff5e79e07 e81eef47cfeb 3b36d2ad0a32 fbbf4357e5fe f54aaeb2f310 72dccc064e89 0e8149278e44 e7c23e9b4664
+msgs 124 c89282cc2097fe2c
+blk 0 388ff5e79e07 e81eef47cfeb 3b36d2ad0a32 fbbf4357e5fe d380f77e8262 72dccc064e89 0e8149278e44 e7c23e9b4664
 err| <panic>
 
 == batch gen tests/fail/vareview_esc_m04.kl | request:textDocument/hover:8
 status 0
-msgs 124 c03ba29ca7d7aa51
-blk 0 388ff5e79e07 e81eef47cfeb 3b36d2ad0a32 616f7c012af4 f54aaeb2f310 72dccc064e89 0e8149278e44 0d8e11bc1fab
+msgs 124 725f0f125477adbf
+blk 0 388ff5e79e07 e81eef47cfeb 3b36d2ad0a32 616f7c012af4 d380f77e8262 72dccc064e89 0e8149278e44 0d8e11bc1fab
 err| <panic>
 
 == batch gen tests/fail/vareview_esc_m04.kl | write:textDocument/completion:15
 status 0
-msgs 124 677dff909af50b58
-blk 0 388ff5e79e07 e81eef47cfeb 3b36d2ad0a32 fbbf4357e5fe f54aaeb2f310 72dccc064e89 0e8149278e44 429e4dbb90af
+msgs 124 e7422aaa25d7603d
+blk 0 388ff5e79e07 e81eef47cfeb 3b36d2ad0a32 fbbf4357e5fe d380f77e8262 72dccc064e89 0e8149278e44 429e4dbb90af
 err| <panic>
 
 == batch gen tests/fail/vareview_esc_m04.kl | write:textDocument/completion:8
 status 0
-msgs 124 1048ed42a58a3296
-blk 0 388ff5e79e07 e81eef47cfeb 3b36d2ad0a32 32ec12ed2cad f54aaeb2f310 72dccc064e89 0e8149278e44 0d8e11bc1fab
+msgs 124 22a17ca1d2ee50e9
+blk 0 388ff5e79e07 e81eef47cfeb 3b36d2ad0a32 32ec12ed2cad d380f77e8262 72dccc064e89 0e8149278e44 0d8e11bc1fab
 err| <panic>
 
 == batch gen tests/fail/vareview_esc_m04.kl | write:textDocument/hover:16
 status 0
-msgs 124 9c459efbe4fe47a0
-blk 0 388ff5e79e07 e81eef47cfeb 3b36d2ad0a32 fbbf4357e5fe f54aaeb2f310 72dccc064e89 0e8149278e44 e7c23e9b4664
+msgs 124 c89282cc2097fe2c
+blk 0 388ff5e79e07 e81eef47cfeb 3b36d2ad0a32 fbbf4357e5fe d380f77e8262 72dccc064e89 0e8149278e44 e7c23e9b4664
 err| <panic>
 
 == batch gen tests/fail/vareview_esc_m04.kl | write:textDocument/hover:8
 status 0
-msgs 124 c03ba29ca7d7aa51
-blk 0 388ff5e79e07 e81eef47cfeb 3b36d2ad0a32 616f7c012af4 f54aaeb2f310 72dccc064e89 0e8149278e44 0d8e11bc1fab
+msgs 124 725f0f125477adbf
+blk 0 388ff5e79e07 e81eef47cfeb 3b36d2ad0a32 616f7c012af4 d380f77e8262 72dccc064e89 0e8149278e44 0d8e11bc1fab
 err| <panic>
 
 == batch gen tests/fail/vareview_tools_w1.kl | analysis:1,analysis:13
@@ -2255,54 +2245,54 @@ err| <panic>
 
 == batch gen tests/fail/vareview_tools_w1.kl | analysis:13
 status 0
-msgs 124 49ccd4c03778cf1d
-blk 0 d83c757bee94 a43a96db9fc0 2070f3ea7b34 b2e167fe5cdd adf1dd2b6ec3 fcfbeb5751c1 f2c598ae4511 738efc23c6a9
+msgs 124 ccecaf7702d41ac2
+blk 0 d83c757bee94 a43a96db9fc0 2070f3ea7b34 b2e167fe5cdd c6346aa05ea7 fcfbeb5751c1 f2c598ae4511 738efc23c6a9
 err| <panic>
 
 == batch gen tests/fail/vareview_tools_w1.kl | analysis:3
 status 0
-msgs 124 fdc5a07baad3b150
-blk 0 d83c757bee94 a43a96db9fc0 2070f3ea7b34 b2e167fe5cdd adf1dd2b6ec3 2005021e6135 5aec94686acd 00277e821d20
+msgs 124 0c152c3a7ae15321
+blk 0 d83c757bee94 a43a96db9fc0 2070f3ea7b34 b2e167fe5cdd c6346aa05ea7 2005021e6135 5aec94686acd 00277e821d20
 err| <panic>
 
 == batch gen tests/fail/vareview_tools_w1.kl | analysis:6
 status 0
-msgs 124 d2cd5f6c90c923e6
-blk 0 d83c757bee94 a43a96db9fc0 2070f3ea7b34 b2e167fe5cdd adf1dd2b6ec3 fcfbeb5751c1 f2c598ae4511 00277e821d20
+msgs 124 a89b5dfcf35db05f
+blk 0 d83c757bee94 a43a96db9fc0 2070f3ea7b34 b2e167fe5cdd c6346aa05ea7 fcfbeb5751c1 f2c598ae4511 00277e821d20
 err| <panic>
 
 == batch gen tests/fail/vareview_tools_w1.kl | analysis:6,analysis:7
 status 0
-msgs 124 538c590dc579c2b1
-blk 0 d83c757bee94 a43a96db9fc0 2070f3ea7b34 b2e167fe5cdd adf1dd2b6ec3 fcfbeb5751c1 743cc3691d76 00277e821d20
+msgs 124 2e039809cd2b5545
+blk 0 d83c757bee94 a43a96db9fc0 2070f3ea7b34 b2e167fe5cdd c6346aa05ea7 fcfbeb5751c1 743cc3691d76 00277e821d20
 err| <panic>
 err| <panic>
 
 == batch gen tests/fail/vareview_tools_w1.kl | analysis:6,probe:10
 status 0
-msgs 124 03983463617d2c2e
-blk 0 d83c757bee94 a43a96db9fc0 2070f3ea7b34 b2e167fe5cdd adf1dd2b6ec3 fcfbeb5751c1 f2c598ae4511 48b084641c64
+msgs 124 068e0ed798c0af91
+blk 0 d83c757bee94 a43a96db9fc0 2070f3ea7b34 b2e167fe5cdd c6346aa05ea7 fcfbeb5751c1 f2c598ae4511 48b084641c64
 err| <panic>
 err| <panic>
 
 == batch gen tests/fail/vareview_tools_w1.kl | analysis:6,request:textDocument/definition:14
 status 0
-msgs 124 583f11c88f438e39
-blk 0 d83c757bee94 a43a96db9fc0 2070f3ea7b34 b2e167fe5cdd adf1dd2b6ec3 fcfbeb5751c1 b2749b22438b 00277e821d20
+msgs 124 e3a7beddcfd32664
+blk 0 d83c757bee94 a43a96db9fc0 2070f3ea7b34 b2e167fe5cdd c6346aa05ea7 fcfbeb5751c1 b2749b22438b 00277e821d20
 err| <panic>
 err| <panic>
 
 == batch gen tests/fail/vareview_tools_w1.kl | analysis:6,request:textDocument/hover:17
 status 0
-msgs 124 7697694530e54e67
-blk 0 d83c757bee94 a43a96db9fc0 2070f3ea7b34 b2e167fe5cdd adf1dd2b6ec3 fcfbeb5751c1 f2c598ae4511 0c025f01c8ff
+msgs 124 8fac75bd70e6fc55
+blk 0 d83c757bee94 a43a96db9fc0 2070f3ea7b34 b2e167fe5cdd c6346aa05ea7 fcfbeb5751c1 f2c598ae4511 0c025f01c8ff
 err| <panic>
 err| <panic>
 
 == batch gen tests/fail/vareview_tools_w1.kl | analysis:9
 status 0
-msgs 124 d2cd5f6c90c923e6
-blk 0 d83c757bee94 a43a96db9fc0 2070f3ea7b34 b2e167fe5cdd adf1dd2b6ec3 fcfbeb5751c1 f2c598ae4511 00277e821d20
+msgs 124 a89b5dfcf35db05f
+blk 0 d83c757bee94 a43a96db9fc0 2070f3ea7b34 b2e167fe5cdd c6346aa05ea7 fcfbeb5751c1 f2c598ae4511 00277e821d20
 err| <panic>
 
 == batch gen tests/fail/vareview_tools_w1.kl | answered:shutdown
@@ -2322,64 +2312,64 @@ same-as base
 
 == batch gen tests/fail/vareview_tools_w1.kl | base
 status 0
-msgs 124 d2cd5f6c90c923e6
-blk 0 d83c757bee94 a43a96db9fc0 2070f3ea7b34 b2e167fe5cdd adf1dd2b6ec3 fcfbeb5751c1 f2c598ae4511 00277e821d20
+msgs 124 a89b5dfcf35db05f
+blk 0 d83c757bee94 a43a96db9fc0 2070f3ea7b34 b2e167fe5cdd c6346aa05ea7 fcfbeb5751c1 f2c598ae4511 00277e821d20
 
 == batch gen tests/fail/vareview_tools_w1.kl | probe:1
 status 0
-msgs 124 6c9a94b4ff9be7fe
-blk 0 d83c757bee94 a43a96db9fc0 2070f3ea7b34 b2e167fe5cdd 98a66c66d87b fcfbeb5751c1 f2c598ae4511 00277e821d20
+msgs 124 be57bd524569d8f3
+blk 0 d83c757bee94 a43a96db9fc0 2070f3ea7b34 b2e167fe5cdd 25b0f59be701 fcfbeb5751c1 f2c598ae4511 00277e821d20
 err| <panic>
 
 == batch gen tests/fail/vareview_tools_w1.kl | probe:1,answered:textDocument/rename:1
 status 0
-msgs 124 6c9a94b4ff9be7fe
-blk 0 d83c757bee94 a43a96db9fc0 2070f3ea7b34 b2e167fe5cdd 98a66c66d87b fcfbeb5751c1 f2c598ae4511 00277e821d20
+msgs 124 be57bd524569d8f3
+blk 0 d83c757bee94 a43a96db9fc0 2070f3ea7b34 b2e167fe5cdd 25b0f59be701 fcfbeb5751c1 f2c598ae4511 00277e821d20
 panics 1
 
 == batch gen tests/fail/vareview_tools_w1.kl | probe:1,probe:2
 status 0
-msgs 124 ecd56e849d9cf94b
-blk 0 d83c757bee94 a43a96db9fc0 2070f3ea7b34 b2e167fe5cdd ea9e9605016e fcfbeb5751c1 f2c598ae4511 00277e821d20
+msgs 124 1457f7f70aea1532
+blk 0 d83c757bee94 a43a96db9fc0 2070f3ea7b34 b2e167fe5cdd 1437a0a85ebb fcfbeb5751c1 f2c598ae4511 00277e821d20
 err| <panic>
 err| <panic>
 
 == batch gen tests/fail/vareview_tools_w1.kl | probe:1,write:textDocument/rename:1
 status 0
-msgs 124 57cc7577aacd10be
-blk 0 d83c757bee94 a43a96db9fc0 2070f3ea7b34 b2e167fe5cdd da16ad45490a fcfbeb5751c1 f2c598ae4511 00277e821d20
+msgs 124 e0d8a2e39256af68
+blk 0 d83c757bee94 a43a96db9fc0 2070f3ea7b34 b2e167fe5cdd 52a4d589c36e fcfbeb5751c1 f2c598ae4511 00277e821d20
 err| <panic>
 err| <panic>
 
 == batch gen tests/fail/vareview_tools_w1.kl | probe:10
 status 0
-msgs 124 03983463617d2c2e
-blk 0 d83c757bee94 a43a96db9fc0 2070f3ea7b34 b2e167fe5cdd adf1dd2b6ec3 fcfbeb5751c1 f2c598ae4511 48b084641c64
+msgs 124 068e0ed798c0af91
+blk 0 d83c757bee94 a43a96db9fc0 2070f3ea7b34 b2e167fe5cdd c6346aa05ea7 fcfbeb5751c1 f2c598ae4511 48b084641c64
 err| <panic>
 
 == batch gen tests/fail/vareview_tools_w1.kl | probe:5
 status 0
-msgs 124 2da99fc0fe1e9375
-blk 0 d83c757bee94 a43a96db9fc0 2070f3ea7b34 b2e167fe5cdd 10c306195469 fcfbeb5751c1 f2c598ae4511 00277e821d20
+msgs 124 c3b10043bb59565b
+blk 0 d83c757bee94 a43a96db9fc0 2070f3ea7b34 b2e167fe5cdd a71db99050aa fcfbeb5751c1 f2c598ae4511 00277e821d20
 err| <panic>
 
 == batch gen tests/fail/vareview_tools_w1.kl | probe:5,answered:textDocument/rename:3
 status 0
-msgs 124 2da99fc0fe1e9375
-blk 0 d83c757bee94 a43a96db9fc0 2070f3ea7b34 b2e167fe5cdd 10c306195469 fcfbeb5751c1 f2c598ae4511 00277e821d20
+msgs 124 c3b10043bb59565b
+blk 0 d83c757bee94 a43a96db9fc0 2070f3ea7b34 b2e167fe5cdd a71db99050aa fcfbeb5751c1 f2c598ae4511 00277e821d20
 panics 1
 
 == batch gen tests/fail/vareview_tools_w1.kl | probe:5,probe:6
 status 0
-msgs 124 2da99fc0fe1e9375
-blk 0 d83c757bee94 a43a96db9fc0 2070f3ea7b34 b2e167fe5cdd 10c306195469 fcfbeb5751c1 f2c598ae4511 00277e821d20
+msgs 124 c3b10043bb59565b
+blk 0 d83c757bee94 a43a96db9fc0 2070f3ea7b34 b2e167fe5cdd a71db99050aa fcfbeb5751c1 f2c598ae4511 00277e821d20
 err| <panic>
 err| <panic>
 
 == batch gen tests/fail/vareview_tools_w1.kl | probe:5,write:textDocument/rename:3
 status 0
-msgs 124 3e83435e6a4a07b5
-blk 0 d83c757bee94 a43a96db9fc0 2070f3ea7b34 b2e167fe5cdd b27945b1fc20 fcfbeb5751c1 f2c598ae4511 00277e821d20
+msgs 124 01d7cf194ed7ab4f
+blk 0 d83c757bee94 a43a96db9fc0 2070f3ea7b34 b2e167fe5cdd 390b15a70c10 fcfbeb5751c1 f2c598ae4511 00277e821d20
 err| <panic>
 err| <panic>
 
@@ -2391,50 +2381,50 @@ same-as base
 
 == batch gen tests/fail/vareview_tools_w1.kl | request:textDocument/definition:14
 status 0
-msgs 124 583f11c88f438e39
-blk 0 d83c757bee94 a43a96db9fc0 2070f3ea7b34 b2e167fe5cdd adf1dd2b6ec3 fcfbeb5751c1 b2749b22438b 00277e821d20
+msgs 124 e3a7beddcfd32664
+blk 0 d83c757bee94 a43a96db9fc0 2070f3ea7b34 b2e167fe5cdd c6346aa05ea7 fcfbeb5751c1 b2749b22438b 00277e821d20
 err| <panic>
 
 == batch gen tests/fail/vareview_tools_w1.kl | request:textDocument/definition:7
 status 0
-msgs 124 121817c95a1112fa
-blk 0 d83c757bee94 a43a96db9fc0 2070f3ea7b34 db6fae7779a3 adf1dd2b6ec3 fcfbeb5751c1 f2c598ae4511 00277e821d20
+msgs 124 307a9a6e61ef290d
+blk 0 d83c757bee94 a43a96db9fc0 2070f3ea7b34 db6fae7779a3 c6346aa05ea7 fcfbeb5751c1 f2c598ae4511 00277e821d20
 err| <panic>
 
 == batch gen tests/fail/vareview_tools_w1.kl | request:textDocument/hover:17
 status 0
-msgs 124 7697694530e54e67
-blk 0 d83c757bee94 a43a96db9fc0 2070f3ea7b34 b2e167fe5cdd adf1dd2b6ec3 fcfbeb5751c1 f2c598ae4511 0c025f01c8ff
+msgs 124 8fac75bd70e6fc55
+blk 0 d83c757bee94 a43a96db9fc0 2070f3ea7b34 b2e167fe5cdd c6346aa05ea7 fcfbeb5751c1 f2c598ae4511 0c025f01c8ff
 err| <panic>
 
 == batch gen tests/fail/vareview_tools_w1.kl | request:textDocument/hover:9
 status 0
-msgs 124 53e93215ec59e4da
-blk 0 d83c757bee94 a43a96db9fc0 2070f3ea7b34 b2e167fe5cdd c708c59b02de fcfbeb5751c1 f2c598ae4511 00277e821d20
+msgs 124 b86e78675cd32dd7
+blk 0 d83c757bee94 a43a96db9fc0 2070f3ea7b34 b2e167fe5cdd b8b9b13fc763 fcfbeb5751c1 f2c598ae4511 00277e821d20
 err| <panic>
 
 == batch gen tests/fail/vareview_tools_w1.kl | write:textDocument/definition:14
 status 0
-msgs 124 583f11c88f438e39
-blk 0 d83c757bee94 a43a96db9fc0 2070f3ea7b34 b2e167fe5cdd adf1dd2b6ec3 fcfbeb5751c1 b2749b22438b 00277e821d20
+msgs 124 e3a7beddcfd32664
+blk 0 d83c757bee94 a43a96db9fc0 2070f3ea7b34 b2e167fe5cdd c6346aa05ea7 fcfbeb5751c1 b2749b22438b 00277e821d20
 err| <panic>
 
 == batch gen tests/fail/vareview_tools_w1.kl | write:textDocument/definition:7
 status 0
-msgs 124 121817c95a1112fa
-blk 0 d83c757bee94 a43a96db9fc0 2070f3ea7b34 db6fae7779a3 adf1dd2b6ec3 fcfbeb5751c1 f2c598ae4511 00277e821d20
+msgs 124 307a9a6e61ef290d
+blk 0 d83c757bee94 a43a96db9fc0 2070f3ea7b34 db6fae7779a3 c6346aa05ea7 fcfbeb5751c1 f2c598ae4511 00277e821d20
 err| <panic>
 
 == batch gen tests/fail/vareview_tools_w1.kl | write:textDocument/hover:17
 status 0
-msgs 124 7697694530e54e67
-blk 0 d83c757bee94 a43a96db9fc0 2070f3ea7b34 b2e167fe5cdd adf1dd2b6ec3 fcfbeb5751c1 f2c598ae4511 0c025f01c8ff
+msgs 124 8fac75bd70e6fc55
+blk 0 d83c757bee94 a43a96db9fc0 2070f3ea7b34 b2e167fe5cdd c6346aa05ea7 fcfbeb5751c1 f2c598ae4511 0c025f01c8ff
 err| <panic>
 
 == batch gen tests/fail/vareview_tools_w1.kl | write:textDocument/hover:9
 status 0
-msgs 124 53e93215ec59e4da
-blk 0 d83c757bee94 a43a96db9fc0 2070f3ea7b34 b2e167fe5cdd c708c59b02de fcfbeb5751c1 f2c598ae4511 00277e821d20
+msgs 124 b86e78675cd32dd7
+blk 0 d83c757bee94 a43a96db9fc0 2070f3ea7b34 b2e167fe5cdd b8b9b13fc763 fcfbeb5751c1 f2c598ae4511 00277e821d20
 err| <panic>
 
 == batch gen tests/run/closures_option_infer.kl | analysis:1,analysis:12
@@ -2447,61 +2437,61 @@ err| <panic>
 
 == batch gen tests/run/closures_option_infer.kl | analysis:12
 status 0
-msgs 143 3391e0ddd4c9dcb3
-blk 0 1fd2817de7b6 955d50bf88f3 dbdb656f0e36 98391f858718 887b3024fb6d 78490dd8609e 188734ea5111 ab3ab94221d3
+msgs 143 04a69f5a38bd4371
+blk 0 1fd2817de7b6 955d50bf88f3 dbdb656f0e36 98391f858718 887b3024fb6d 78490dd8609e 80e74c6780ab ab3ab94221d3
 blk 8 0384862f1b1e
 err| <panic>
 
 == batch gen tests/run/closures_option_infer.kl | analysis:3
 status 0
-msgs 143 149770f8822a4e2d
-blk 0 1fd2817de7b6 955d50bf88f3 dbdb656f0e36 98391f858718 887b3024fb6d 78490dd8609e 188734ea5111 598890d45c8c
+msgs 143 4b923219f292984c
+blk 0 1fd2817de7b6 955d50bf88f3 dbdb656f0e36 98391f858718 887b3024fb6d 78490dd8609e 80e74c6780ab 598890d45c8c
 blk 8 391e552eaecb
 err| <panic>
 
 == batch gen tests/run/closures_option_infer.kl | analysis:6
 status 0
-msgs 143 bf89eb1a7e298898
-blk 0 1fd2817de7b6 955d50bf88f3 dbdb656f0e36 98391f858718 887b3024fb6d 78490dd8609e 188734ea5111 ab3ab94221d3
+msgs 143 ea92ce201215c3ac
+blk 0 1fd2817de7b6 955d50bf88f3 dbdb656f0e36 98391f858718 887b3024fb6d 78490dd8609e 80e74c6780ab ab3ab94221d3
 blk 8 dafae97017bd
 err| <panic>
 
 == batch gen tests/run/closures_option_infer.kl | analysis:6,analysis:7
 status 0
-msgs 143 bf89eb1a7e298898
-blk 0 1fd2817de7b6 955d50bf88f3 dbdb656f0e36 98391f858718 887b3024fb6d 78490dd8609e 188734ea5111 ab3ab94221d3
+msgs 143 ea92ce201215c3ac
+blk 0 1fd2817de7b6 955d50bf88f3 dbdb656f0e36 98391f858718 887b3024fb6d 78490dd8609e 80e74c6780ab ab3ab94221d3
 blk 8 dafae97017bd
 err| <panic>
 err| <panic>
 
 == batch gen tests/run/closures_option_infer.kl | analysis:6,probe:12
 status 0
-msgs 143 a48f602115f1c5f1
-blk 0 1fd2817de7b6 955d50bf88f3 dbdb656f0e36 98391f858718 887b3024fb6d 78490dd8609e 188734ea5111 ab3ab94221d3
+msgs 143 155a67de1f1e1c60
+blk 0 1fd2817de7b6 955d50bf88f3 dbdb656f0e36 98391f858718 887b3024fb6d 78490dd8609e 80e74c6780ab ab3ab94221d3
 blk 8 f74cdbf4e6a6
 err| <panic>
 err| <panic>
 
 == batch gen tests/run/closures_option_infer.kl | analysis:6,request:textDocument/completion:18
 status 0
-msgs 143 8f7aca08ea3009f3
-blk 0 1fd2817de7b6 955d50bf88f3 dbdb656f0e36 98391f858718 887b3024fb6d 78490dd8609e 188734ea5111 ab3ab94221d3
+msgs 143 02f28ccaad4c4b0a
+blk 0 1fd2817de7b6 955d50bf88f3 dbdb656f0e36 98391f858718 887b3024fb6d 78490dd8609e 80e74c6780ab ab3ab94221d3
 blk 8 739a409acfe2
 err| <panic>
 err| <panic>
 
 == batch gen tests/run/closures_option_infer.kl | analysis:6,request:textDocument/hover:16
 status 0
-msgs 143 3d91d20646d56a55
-blk 0 1fd2817de7b6 955d50bf88f3 dbdb656f0e36 98391f858718 887b3024fb6d 78490dd8609e 188734ea5111 ab3ab94221d3
+msgs 143 f1f10c4ed06bfd29
+blk 0 1fd2817de7b6 955d50bf88f3 dbdb656f0e36 98391f858718 887b3024fb6d 78490dd8609e 80e74c6780ab ab3ab94221d3
 blk 8 be64e0751bb7
 err| <panic>
 err| <panic>
 
 == batch gen tests/run/closures_option_infer.kl | analysis:9
 status 0
-msgs 143 aa708fab7b98dd13
-blk 0 1fd2817de7b6 955d50bf88f3 dbdb656f0e36 98391f858718 887b3024fb6d 78490dd8609e 188734ea5111 ab3ab94221d3
+msgs 143 4e623407106123e4
+blk 0 1fd2817de7b6 955d50bf88f3 dbdb656f0e36 98391f858718 887b3024fb6d 78490dd8609e 80e74c6780ab ab3ab94221d3
 blk 8 3ce5dda5ba20
 err| <panic>
 
@@ -2522,65 +2512,65 @@ same-as base
 
 == batch gen tests/run/closures_option_infer.kl | base
 status 0
-msgs 143 0e47babe64a928bf
-blk 0 1fd2817de7b6 955d50bf88f3 dbdb656f0e36 98391f858718 887b3024fb6d 78490dd8609e 188734ea5111 ab3ab94221d3
+msgs 143 b81a7fbd229df836
+blk 0 1fd2817de7b6 955d50bf88f3 dbdb656f0e36 98391f858718 887b3024fb6d 78490dd8609e 80e74c6780ab ab3ab94221d3
 blk 8 391e552eaecb
 
 == batch gen tests/run/closures_option_infer.kl | probe:1
 status 0
-msgs 143 0e47babe64a928bf
-blk 0 1fd2817de7b6 955d50bf88f3 dbdb656f0e36 98391f858718 887b3024fb6d 78490dd8609e 188734ea5111 ab3ab94221d3
+msgs 143 b81a7fbd229df836
+blk 0 1fd2817de7b6 955d50bf88f3 dbdb656f0e36 98391f858718 887b3024fb6d 78490dd8609e 80e74c6780ab ab3ab94221d3
 blk 8 391e552eaecb
 err| <panic>
 
 == batch gen tests/run/closures_option_infer.kl | probe:1,answered:textDocument/completion:3
 status 0
-msgs 143 0e47babe64a928bf
-blk 0 1fd2817de7b6 955d50bf88f3 dbdb656f0e36 98391f858718 887b3024fb6d 78490dd8609e 188734ea5111 ab3ab94221d3
+msgs 143 b81a7fbd229df836
+blk 0 1fd2817de7b6 955d50bf88f3 dbdb656f0e36 98391f858718 887b3024fb6d 78490dd8609e 80e74c6780ab ab3ab94221d3
 blk 8 391e552eaecb
 panics 1
 
 == batch gen tests/run/closures_option_infer.kl | probe:1,write:textDocument/completion:3
 status 0
-msgs 143 ea6f3cea702110a0
-blk 0 1fd2817de7b6 5b5f9367096e dbdb656f0e36 98391f858718 887b3024fb6d 78490dd8609e 188734ea5111 ab3ab94221d3
+msgs 143 c337ad1c42c8a430
+blk 0 1fd2817de7b6 5b5f9367096e dbdb656f0e36 98391f858718 887b3024fb6d 78490dd8609e 80e74c6780ab ab3ab94221d3
 blk 8 391e552eaecb
 err| <panic>
 err| <panic>
 
 == batch gen tests/run/closures_option_infer.kl | probe:12
 status 0
-msgs 143 50ede81a0100df4b
-blk 0 1fd2817de7b6 955d50bf88f3 dbdb656f0e36 98391f858718 887b3024fb6d 78490dd8609e 188734ea5111 ab3ab94221d3
+msgs 143 8aa9b619f5d2b6c2
+blk 0 1fd2817de7b6 955d50bf88f3 dbdb656f0e36 98391f858718 887b3024fb6d 78490dd8609e 80e74c6780ab ab3ab94221d3
 blk 8 24d8ff8cf213
 err| <panic>
 
 == batch gen tests/run/closures_option_infer.kl | probe:6
 status 0
-msgs 143 dad0981cd15e484b
-blk 0 1fd2817de7b6 955d50bf88f3 dbdb656f0e36 98391f858718 887b3024fb6d a8a7355cc3f8 188734ea5111 ab3ab94221d3
+msgs 143 4dfce2a9b8f2993e
+blk 0 1fd2817de7b6 955d50bf88f3 dbdb656f0e36 98391f858718 887b3024fb6d a8a7355cc3f8 80e74c6780ab ab3ab94221d3
 blk 8 391e552eaecb
 err| <panic>
 
 == batch gen tests/run/closures_option_infer.kl | probe:6,answered:textDocument/rename:4
 status 0
-msgs 143 dad0981cd15e484b
-blk 0 1fd2817de7b6 955d50bf88f3 dbdb656f0e36 98391f858718 887b3024fb6d a8a7355cc3f8 188734ea5111 ab3ab94221d3
+msgs 143 4dfce2a9b8f2993e
+blk 0 1fd2817de7b6 955d50bf88f3 dbdb656f0e36 98391f858718 887b3024fb6d a8a7355cc3f8 80e74c6780ab ab3ab94221d3
 blk 8 391e552eaecb
 panics 1
 
 == batch gen tests/run/closures_option_infer.kl | probe:6,probe:7
 status 0
-msgs 143 6736aa9e3418e000
-blk 0 1fd2817de7b6 955d50bf88f3 dbdb656f0e36 98391f858718 887b3024fb6d 7823142d2e15 188734ea5111 ab3ab94221d3
+msgs 143 10cd84121c7cf401
+blk 0 1fd2817de7b6 955d50bf88f3 dbdb656f0e36 98391f858718 887b3024fb6d 7823142d2e15 80e74c6780ab ab3ab94221d3
 blk 8 391e552eaecb
 err| <panic>
 err| <panic>
 
 == batch gen tests/run/closures_option_infer.kl | probe:6,write:textDocument/rename:4
 status 0
-msgs 143 ad84191ffcb23ff7
-blk 0 1fd2817de7b6 955d50bf88f3 dbdb656f0e36 98391f858718 887b3024fb6d 0f2064d495e7 188734ea5111 ab3ab94221d3
+msgs 143 0a4434561baaf68a
+blk 0 1fd2817de7b6 955d50bf88f3 dbdb656f0e36 98391f858718 887b3024fb6d 0f2064d495e7 80e74c6780ab ab3ab94221d3
 blk 8 391e552eaecb
 err| <panic>
 err| <panic>
@@ -2593,57 +2583,57 @@ same-as base
 
 == batch gen tests/run/closures_option_infer.kl | request:textDocument/completion:18
 status 0
-msgs 143 c7b98d8bea255f1d
-blk 0 1fd2817de7b6 955d50bf88f3 dbdb656f0e36 98391f858718 887b3024fb6d 78490dd8609e 188734ea5111 ab3ab94221d3
+msgs 143 803c0cadf9120f1d
+blk 0 1fd2817de7b6 955d50bf88f3 dbdb656f0e36 98391f858718 887b3024fb6d 78490dd8609e 80e74c6780ab ab3ab94221d3
 blk 8 5e3cca00190a
 err| <panic>
 
 == batch gen tests/run/closures_option_infer.kl | request:textDocument/completion:9
 status 0
-msgs 143 7d6602851d33fad6
-blk 0 1fd2817de7b6 955d50bf88f3 dbdb656f0e36 98391f858718 fb04512dc252 78490dd8609e 188734ea5111 ab3ab94221d3
+msgs 143 bb5a557b67bd2e47
+blk 0 1fd2817de7b6 955d50bf88f3 dbdb656f0e36 98391f858718 fb04512dc252 78490dd8609e 80e74c6780ab ab3ab94221d3
 blk 8 391e552eaecb
 err| <panic>
 
 == batch gen tests/run/closures_option_infer.kl | request:textDocument/hover:16
 status 0
-msgs 143 7ae03deb3c203bf7
-blk 0 1fd2817de7b6 955d50bf88f3 dbdb656f0e36 98391f858718 887b3024fb6d 78490dd8609e 188734ea5111 ab3ab94221d3
+msgs 143 5b331e8609f3ec43
+blk 0 1fd2817de7b6 955d50bf88f3 dbdb656f0e36 98391f858718 887b3024fb6d 78490dd8609e 80e74c6780ab ab3ab94221d3
 blk 8 7ea98a60ccce
 err| <panic>
 
 == batch gen tests/run/closures_option_infer.kl | request:textDocument/hover:8
 status 0
-msgs 143 86225630bdf154ce
-blk 0 1fd2817de7b6 955d50bf88f3 dbdb656f0e36 8ce3a59906e6 887b3024fb6d 78490dd8609e 188734ea5111 ab3ab94221d3
+msgs 143 6e449bbd7450b0be
+blk 0 1fd2817de7b6 955d50bf88f3 dbdb656f0e36 8ce3a59906e6 887b3024fb6d 78490dd8609e 80e74c6780ab ab3ab94221d3
 blk 8 391e552eaecb
 err| <panic>
 
 == batch gen tests/run/closures_option_infer.kl | write:textDocument/completion:18
 status 0
-msgs 143 c7b98d8bea255f1d
-blk 0 1fd2817de7b6 955d50bf88f3 dbdb656f0e36 98391f858718 887b3024fb6d 78490dd8609e 188734ea5111 ab3ab94221d3
+msgs 143 803c0cadf9120f1d
+blk 0 1fd2817de7b6 955d50bf88f3 dbdb656f0e36 98391f858718 887b3024fb6d 78490dd8609e 80e74c6780ab ab3ab94221d3
 blk 8 5e3cca00190a
 err| <panic>
 
 == batch gen tests/run/closures_option_infer.kl | write:textDocument/completion:9
 status 0
-msgs 143 7d6602851d33fad6
-blk 0 1fd2817de7b6 955d50bf88f3 dbdb656f0e36 98391f858718 fb04512dc252 78490dd8609e 188734ea5111 ab3ab94221d3
+msgs 143 bb5a557b67bd2e47
+blk 0 1fd2817de7b6 955d50bf88f3 dbdb656f0e36 98391f858718 fb04512dc252 78490dd8609e 80e74c6780ab ab3ab94221d3
 blk 8 391e552eaecb
 err| <panic>
 
 == batch gen tests/run/closures_option_infer.kl | write:textDocument/hover:16
 status 0
-msgs 143 7ae03deb3c203bf7
-blk 0 1fd2817de7b6 955d50bf88f3 dbdb656f0e36 98391f858718 887b3024fb6d 78490dd8609e 188734ea5111 ab3ab94221d3
+msgs 143 5b331e8609f3ec43
+blk 0 1fd2817de7b6 955d50bf88f3 dbdb656f0e36 98391f858718 887b3024fb6d 78490dd8609e 80e74c6780ab ab3ab94221d3
 blk 8 7ea98a60ccce
 err| <panic>
 
 == batch gen tests/run/closures_option_infer.kl | write:textDocument/hover:8
 status 0
-msgs 143 86225630bdf154ce
-blk 0 1fd2817de7b6 955d50bf88f3 dbdb656f0e36 8ce3a59906e6 887b3024fb6d 78490dd8609e 188734ea5111 ab3ab94221d3
+msgs 143 6e449bbd7450b0be
+blk 0 1fd2817de7b6 955d50bf88f3 dbdb656f0e36 8ce3a59906e6 887b3024fb6d 78490dd8609e 80e74c6780ab ab3ab94221d3
 blk 8 391e552eaecb
 err| <panic>
 
@@ -2657,61 +2647,61 @@ err| <panic>
 
 == batch gen tests/run/lts_fu_for_held_local.kl | analysis:13
 status 0
-msgs 134 234f761ed160ce1a
-blk 0 877d1a17b45f b297e00d229c 5f2352cb6edd 192f33875be0 2f4d4eb72c97 1a54edb46f60 ba808a6ab4ea bc2548abe3cf
+msgs 134 a6f2d6e179db3fae
+blk 0 877d1a17b45f b297e00d229c 5f2352cb6edd 192f33875be0 15a06a4e376e 1a54edb46f60 ba808a6ab4ea bc2548abe3cf
 blk 8 3e3bc53122e7
 err| <panic>
 
 == batch gen tests/run/lts_fu_for_held_local.kl | analysis:3
 status 0
-msgs 134 e6f4643857e7c848
-blk 0 877d1a17b45f b297e00d229c 5f2352cb6edd 192f33875be0 2f4d4eb72c97 1a54edb46f60 b7351cd38894 bc2548abe3cf
+msgs 134 e47c21ef9b305009
+blk 0 877d1a17b45f b297e00d229c 5f2352cb6edd 192f33875be0 15a06a4e376e 1a54edb46f60 b7351cd38894 bc2548abe3cf
 blk 8 c5eed3cd8bbb
 err| <panic>
 
 == batch gen tests/run/lts_fu_for_held_local.kl | analysis:6
 status 0
-msgs 134 a892093451d499a8
-blk 0 877d1a17b45f b297e00d229c 5f2352cb6edd 192f33875be0 2f4d4eb72c97 1a54edb46f60 ba808a6ab4ea 154444326d6c
+msgs 134 b7bfdd851e7c7418
+blk 0 877d1a17b45f b297e00d229c 5f2352cb6edd 192f33875be0 15a06a4e376e 1a54edb46f60 ba808a6ab4ea 154444326d6c
 blk 8 c5eed3cd8bbb
 err| <panic>
 
 == batch gen tests/run/lts_fu_for_held_local.kl | analysis:6,analysis:7
 status 0
-msgs 134 a892093451d499a8
-blk 0 877d1a17b45f b297e00d229c 5f2352cb6edd 192f33875be0 2f4d4eb72c97 1a54edb46f60 ba808a6ab4ea 154444326d6c
+msgs 134 b7bfdd851e7c7418
+blk 0 877d1a17b45f b297e00d229c 5f2352cb6edd 192f33875be0 15a06a4e376e 1a54edb46f60 ba808a6ab4ea 154444326d6c
 blk 8 c5eed3cd8bbb
 err| <panic>
 err| <panic>
 
 == batch gen tests/run/lts_fu_for_held_local.kl | analysis:6,probe:14
 status 0
-msgs 134 e9966999671acfc1
-blk 0 877d1a17b45f b297e00d229c 5f2352cb6edd 192f33875be0 2f4d4eb72c97 1a54edb46f60 ba808a6ab4ea 5e48dc57c989
+msgs 134 bedf42b131797f56
+blk 0 877d1a17b45f b297e00d229c 5f2352cb6edd 192f33875be0 15a06a4e376e 1a54edb46f60 ba808a6ab4ea 5e48dc57c989
 blk 8 c5eed3cd8bbb
 err| <panic>
 err| <panic>
 
 == batch gen tests/run/lts_fu_for_held_local.kl | analysis:6,request:textDocument/completion:16
 status 0
-msgs 134 6d7a52c022d6aa89
-blk 0 877d1a17b45f b297e00d229c 5f2352cb6edd 192f33875be0 2f4d4eb72c97 1a54edb46f60 ba808a6ab4ea 10964d442631
+msgs 134 b2053c4f32e76172
+blk 0 877d1a17b45f b297e00d229c 5f2352cb6edd 192f33875be0 15a06a4e376e 1a54edb46f60 ba808a6ab4ea 10964d442631
 blk 8 c5eed3cd8bbb
 err| <panic>
 err| <panic>
 
 == batch gen tests/run/lts_fu_for_held_local.kl | analysis:6,request:textDocument/hover:17
 status 0
-msgs 134 9080a8cf935bfb82
-blk 0 877d1a17b45f b297e00d229c 5f2352cb6edd 192f33875be0 2f4d4eb72c97 1a54edb46f60 ba808a6ab4ea 154444326d6c
+msgs 134 841693e5b8956b38
+blk 0 877d1a17b45f b297e00d229c 5f2352cb6edd 192f33875be0 15a06a4e376e 1a54edb46f60 ba808a6ab4ea 154444326d6c
 blk 8 7fc36d8e501c
 err| <panic>
 err| <panic>
 
 == batch gen tests/run/lts_fu_for_held_local.kl | analysis:9
 status 0
-msgs 134 013f004246792dba
-blk 0 877d1a17b45f b297e00d229c 5f2352cb6edd 192f33875be0 2f4d4eb72c97 1a54edb46f60 ba808a6ab4ea 24658b2aec09
+msgs 134 8d1985116b68247e
+blk 0 877d1a17b45f b297e00d229c 5f2352cb6edd 192f33875be0 15a06a4e376e 1a54edb46f60 ba808a6ab4ea 24658b2aec09
 blk 8 c5eed3cd8bbb
 err| <panic>
 
@@ -2732,65 +2722,65 @@ same-as base
 
 == batch gen tests/run/lts_fu_for_held_local.kl | base
 status 0
-msgs 134 9a56baa7b0b5f4ed
-blk 0 877d1a17b45f b297e00d229c 5f2352cb6edd 192f33875be0 2f4d4eb72c97 1a54edb46f60 ba808a6ab4ea bc2548abe3cf
+msgs 134 78f4d3c061020383
+blk 0 877d1a17b45f b297e00d229c 5f2352cb6edd 192f33875be0 15a06a4e376e 1a54edb46f60 ba808a6ab4ea bc2548abe3cf
 blk 8 c5eed3cd8bbb
 
 == batch gen tests/run/lts_fu_for_held_local.kl | probe:1
 status 0
-msgs 134 9a56baa7b0b5f4ed
-blk 0 877d1a17b45f b297e00d229c 5f2352cb6edd 192f33875be0 2f4d4eb72c97 1a54edb46f60 ba808a6ab4ea bc2548abe3cf
+msgs 134 78f4d3c061020383
+blk 0 877d1a17b45f b297e00d229c 5f2352cb6edd 192f33875be0 15a06a4e376e 1a54edb46f60 ba808a6ab4ea bc2548abe3cf
 blk 8 c5eed3cd8bbb
 err| <panic>
 
 == batch gen tests/run/lts_fu_for_held_local.kl | probe:1,answered:textDocument/completion:5
 status 0
-msgs 134 9a56baa7b0b5f4ed
-blk 0 877d1a17b45f b297e00d229c 5f2352cb6edd 192f33875be0 2f4d4eb72c97 1a54edb46f60 ba808a6ab4ea bc2548abe3cf
+msgs 134 78f4d3c061020383
+blk 0 877d1a17b45f b297e00d229c 5f2352cb6edd 192f33875be0 15a06a4e376e 1a54edb46f60 ba808a6ab4ea bc2548abe3cf
 blk 8 c5eed3cd8bbb
 panics 1
 
 == batch gen tests/run/lts_fu_for_held_local.kl | probe:1,write:textDocument/completion:5
 status 0
-msgs 134 3ec1d0e816d3fa2a
-blk 0 877d1a17b45f b297e00d229c 871cfbbdb6cf 192f33875be0 2f4d4eb72c97 1a54edb46f60 ba808a6ab4ea bc2548abe3cf
+msgs 134 9f7fb4bd53c11ce1
+blk 0 877d1a17b45f b297e00d229c 871cfbbdb6cf 192f33875be0 15a06a4e376e 1a54edb46f60 ba808a6ab4ea bc2548abe3cf
 blk 8 c5eed3cd8bbb
 err| <panic>
 err| <panic>
 
 == batch gen tests/run/lts_fu_for_held_local.kl | probe:14
 status 0
-msgs 134 b0bdb36d1fdd577f
-blk 0 877d1a17b45f b297e00d229c 5f2352cb6edd 192f33875be0 2f4d4eb72c97 1a54edb46f60 ba808a6ab4ea 466744a67695
+msgs 134 3487f6fc2b31d1ce
+blk 0 877d1a17b45f b297e00d229c 5f2352cb6edd 192f33875be0 15a06a4e376e 1a54edb46f60 ba808a6ab4ea 466744a67695
 blk 8 c5eed3cd8bbb
 err| <panic>
 
 == batch gen tests/run/lts_fu_for_held_local.kl | probe:7
 status 0
-msgs 134 9a56baa7b0b5f4ed
-blk 0 877d1a17b45f b297e00d229c 5f2352cb6edd 192f33875be0 2f4d4eb72c97 1a54edb46f60 ba808a6ab4ea bc2548abe3cf
+msgs 134 78f4d3c061020383
+blk 0 877d1a17b45f b297e00d229c 5f2352cb6edd 192f33875be0 15a06a4e376e 1a54edb46f60 ba808a6ab4ea bc2548abe3cf
 blk 8 c5eed3cd8bbb
 err| <panic>
 
 == batch gen tests/run/lts_fu_for_held_local.kl | probe:7,answered:textDocument/rename:3
 status 0
-msgs 134 9a56baa7b0b5f4ed
-blk 0 877d1a17b45f b297e00d229c 5f2352cb6edd 192f33875be0 2f4d4eb72c97 1a54edb46f60 ba808a6ab4ea bc2548abe3cf
+msgs 134 78f4d3c061020383
+blk 0 877d1a17b45f b297e00d229c 5f2352cb6edd 192f33875be0 15a06a4e376e 1a54edb46f60 ba808a6ab4ea bc2548abe3cf
 blk 8 c5eed3cd8bbb
 panics 1
 
 == batch gen tests/run/lts_fu_for_held_local.kl | probe:7,probe:8
 status 0
-msgs 134 b996840841c74214
-blk 0 877d1a17b45f b297e00d229c 5f2352cb6edd 192f33875be0 c943531f0105 1a54edb46f60 ba808a6ab4ea bc2548abe3cf
+msgs 134 4be768bb515c5afa
+blk 0 877d1a17b45f b297e00d229c 5f2352cb6edd 192f33875be0 7f22f842b108 1a54edb46f60 ba808a6ab4ea bc2548abe3cf
 blk 8 c5eed3cd8bbb
 err| <panic>
 err| <panic>
 
 == batch gen tests/run/lts_fu_for_held_local.kl | probe:7,write:textDocument/rename:3
 status 0
-msgs 134 ce4eb9ce85447a1f
-blk 0 877d1a17b45f b297e00d229c 5f2352cb6edd 192f33875be0 ae1d113f59a2 1a54edb46f60 ba808a6ab4ea bc2548abe3cf
+msgs 134 3d4d9de2384ad9e9
+blk 0 877d1a17b45f b297e00d229c 5f2352cb6edd 192f33875be0 d49b54d32571 1a54edb46f60 ba808a6ab4ea bc2548abe3cf
 blk 8 c5eed3cd8bbb
 err| <panic>
 err| <panic>
@@ -2803,57 +2793,57 @@ same-as base
 
 == batch gen tests/run/lts_fu_for_held_local.kl | request:textDocument/completion:16
 status 0
-msgs 134 c64d13e0ff9eb46d
-blk 0 877d1a17b45f b297e00d229c 5f2352cb6edd 192f33875be0 2f4d4eb72c97 1a54edb46f60 ba808a6ab4ea c6d366922088
+msgs 134 10b4e438a7f8500f
+blk 0 877d1a17b45f b297e00d229c 5f2352cb6edd 192f33875be0 15a06a4e376e 1a54edb46f60 ba808a6ab4ea c6d366922088
 blk 8 c5eed3cd8bbb
 err| <panic>
 
 == batch gen tests/run/lts_fu_for_held_local.kl | request:textDocument/completion:8
 status 0
-msgs 134 268e17e2c3d66837
-blk 0 877d1a17b45f b297e00d229c 5f2352cb6edd 1014f0ca217a 2f4d4eb72c97 1a54edb46f60 ba808a6ab4ea bc2548abe3cf
+msgs 134 b85f347c029f4af3
+blk 0 877d1a17b45f b297e00d229c 5f2352cb6edd 1014f0ca217a 15a06a4e376e 1a54edb46f60 ba808a6ab4ea bc2548abe3cf
 blk 8 c5eed3cd8bbb
 err| <panic>
 
 == batch gen tests/run/lts_fu_for_held_local.kl | request:textDocument/hover:17
 status 0
-msgs 134 0812eb246908de65
-blk 0 877d1a17b45f b297e00d229c 5f2352cb6edd 192f33875be0 2f4d4eb72c97 1a54edb46f60 ba808a6ab4ea bc2548abe3cf
+msgs 134 ec04f14f691eae72
+blk 0 877d1a17b45f b297e00d229c 5f2352cb6edd 192f33875be0 15a06a4e376e 1a54edb46f60 ba808a6ab4ea bc2548abe3cf
 blk 8 7fc36d8e501c
 err| <panic>
 
 == batch gen tests/run/lts_fu_for_held_local.kl | request:textDocument/hover:9
 status 0
-msgs 134 09dbb84cb3eaafd8
-blk 0 877d1a17b45f b297e00d229c 5f2352cb6edd 192f33875be0 217c53e9912b 1a54edb46f60 ba808a6ab4ea bc2548abe3cf
+msgs 134 110d40242ce0012b
+blk 0 877d1a17b45f b297e00d229c 5f2352cb6edd 192f33875be0 5900cbb9a2ea 1a54edb46f60 ba808a6ab4ea bc2548abe3cf
 blk 8 c5eed3cd8bbb
 err| <panic>
 
 == batch gen tests/run/lts_fu_for_held_local.kl | write:textDocument/completion:16
 status 0
-msgs 134 c64d13e0ff9eb46d
-blk 0 877d1a17b45f b297e00d229c 5f2352cb6edd 192f33875be0 2f4d4eb72c97 1a54edb46f60 ba808a6ab4ea c6d366922088
+msgs 134 10b4e438a7f8500f
+blk 0 877d1a17b45f b297e00d229c 5f2352cb6edd 192f33875be0 15a06a4e376e 1a54edb46f60 ba808a6ab4ea c6d366922088
 blk 8 c5eed3cd8bbb
 err| <panic>
 
 == batch gen tests/run/lts_fu_for_held_local.kl | write:textDocument/completion:8
 status 0
-msgs 134 268e17e2c3d66837
-blk 0 877d1a17b45f b297e00d229c 5f2352cb6edd 1014f0ca217a 2f4d4eb72c97 1a54edb46f60 ba808a6ab4ea bc2548abe3cf
+msgs 134 b85f347c029f4af3
+blk 0 877d1a17b45f b297e00d229c 5f2352cb6edd 1014f0ca217a 15a06a4e376e 1a54edb46f60 ba808a6ab4ea bc2548abe3cf
 blk 8 c5eed3cd8bbb
 err| <panic>
 
 == batch gen tests/run/lts_fu_for_held_local.kl | write:textDocument/hover:17
 status 0
-msgs 134 0812eb246908de65
-blk 0 877d1a17b45f b297e00d229c 5f2352cb6edd 192f33875be0 2f4d4eb72c97 1a54edb46f60 ba808a6ab4ea bc2548abe3cf
+msgs 134 ec04f14f691eae72
+blk 0 877d1a17b45f b297e00d229c 5f2352cb6edd 192f33875be0 15a06a4e376e 1a54edb46f60 ba808a6ab4ea bc2548abe3cf
 blk 8 7fc36d8e501c
 err| <panic>
 
 == batch gen tests/run/lts_fu_for_held_local.kl | write:textDocument/hover:9
 status 0
-msgs 134 09dbb84cb3eaafd8
-blk 0 877d1a17b45f b297e00d229c 5f2352cb6edd 192f33875be0 217c53e9912b 1a54edb46f60 ba808a6ab4ea bc2548abe3cf
+msgs 134 110d40242ce0012b
+blk 0 877d1a17b45f b297e00d229c 5f2352cb6edd 192f33875be0 5900cbb9a2ea 1a54edb46f60 ba808a6ab4ea bc2548abe3cf
 blk 8 c5eed3cd8bbb
 err| <panic>
 

@@ -47,25 +47,25 @@ pub let CI_TYPE: i64 = 25;
 
 /// An analysis of the document as `a`'s, with text `t` (klc's `analyze(uri, &t, target,
 /// &a.open, &probe_context(a), a.program.clone())`). Not a document analysis: no fault counts it.
+/// A module seen in its program's analysis (R4b): its program analysed with the module's open
+/// text `t`, seen as the module (its file's base is `a`'s: only the files after it can move).
 pub fn probe(a: *const Analysis, uri: str, t: String, target: str) -> Analysis {
-    // R4a's prototype: under a view, its program with the module's text `t` (past the view's
-    // padding), seen as the module.
-    if let Some(v) = a.view {
+    if a.view.is_some() {
         let path = lsp_base.uri_to_path(uri);
         var open = a.open.clone();
-        let mt = format(t[a.src.files[v.k].base..]);
         for i in 0..open.len {
             if lsp_base.same_file(open[i].path[..], path[..]) {
-                open[i].text = mt.clone();
+                open[i].text = t.clone();
             }
         }
         let none: [dyn]String = [];
-        var p = lsp_base.probe_analysis(v.uri[..], a.src.files[0].text.clone(), target, open, none[..], None);
+        var p = lsp_base.probe_analysis(a.root_uri(), a.src.files[0].text.clone(), target, open, none[..], None);
         let m = lsp_base.module_index(&p, path[..]);
-        if m > 0 {
-            let _ = lsp_base.set_view(&p, m, uri);
+        if lsp_base.set_view(&p, m, uri) {
+            return p;
         }
-        return p;
+        // (The program no longer loads it as a module: the text alone.)
+        return lsp_base.probe_analysis(uri, t, target, a.open.clone(), none[..], None);
     }
     let ctx = lsp_common.probe_context(a);
     lsp_base.probe_analysis(uri, t, target, a.open.clone(), ctx[..], a.program.clone())
@@ -89,12 +89,12 @@ pub fn line_end(t: str, at: i64) -> i64 {
     i
 }
 
-/// An analysis of the document with the line holding `at` left empty (being typed, it may not
-/// parse): same offsets before it (klc's `without_line`).
+/// An analysis of the document with the line holding position `at` left empty (being typed, it
+/// may not parse): same positions before it (klc's `without_line`).
 pub fn without_line(a: *const Analysis, uri: str, at: i64, target: str) -> Analysis {
     let t = a.text();
-    let ls = line_start(t, at);
-    let le = line_end(t, at);
+    let ls = line_start(t, at - a.base());
+    let le = line_end(t, at - a.base());
     let p = format(t[..ls], t[le..]);
     probe(a, uri, p, target)
 }
@@ -108,9 +108,14 @@ pub struct Toks {
 }
 
 pub fn tokens(t: str) -> Toks {
+    tokens_at(t, 0)
+}
+
+/// `tokens` of a text that starts at position `base` (the document's: `a.base()`, R4b).
+pub fn tokens_at(t: str, base: i64) -> Toks {
     var d = Diags.new();
     var sy = Syms.new();
-    var toks = lexer.lex(t, 0, &d, &sy);
+    var toks = lexer.lex(t, base, &d, &sy);
     let _ = toks.pop();
     Toks { toks: toks, sy: sy }
 }
@@ -240,9 +245,10 @@ fn trait_items_seen(a: *const Analysis, start: i64, qualified: bool) -> [dyn]Jso
 /// supertraits); `#[` and `#[allow(`; after `box dyn `. None elsewhere (klc's
 /// `trait_name_completion`).
 pub fn trait_name_completion(a: *Analysis, uri: str, tk: *const Toks, start: i64, target: str) -> Option<[dyn]Json> {
+    // (`start` a position; `ls` and the line in the document's text: R4b.)
     let t = a.text();
-    let ls = line_start(t, start);
-    let line = t[ls..start];
+    let ls = line_start(t, start - a.base());
+    let line = t[ls..start - a.base()];
     // `#[` and `#[allow(` (milestone A): `allow(all_zero_drop)`.
     let doc = "`#[allow(all_zero_drop)]` on a struct or enum with a `Drop`: no warning for a value of it that may be all zero, whose `Drop` would never run (plan §27.4.1).";
     if text.ends_with(unicode.trim_end(line), "#[") {
@@ -326,7 +332,7 @@ pub fn trait_name_completion(a: *Analysis, uri: str, tk: *const Toks, start: i64
             }
             if tk.word(at) == "trait" && tk.word(at + 1).len > 0 && colon {
                 let p = without_line(a, uri, start, target);
-                return Some(trait_items_seen(&p, start, true));
+                return Some(trait_items_seen(&p, start - a.base() + p.base(), true));
             }
         }
     }
@@ -390,13 +396,14 @@ pub fn trait_name_completion(a: *Analysis, uri: str, tk: *const Toks, start: i64
         return None;
     }
     let p = without_line(a, uri, start, target);
-    var out = trait_items_seen(&p, start, true);
+    let pstart = start - a.base() + p.base();
+    var out = trait_items_seen(&p, pstart, true);
     let te = lsp_base.end(&p);
     for st in te.structs.iter() {
         if st.tuple || st.generic.is_some() || st.inst.is_some() {
             continue;
         }
-        if let Some(l) = impl_label(&p, st.name[..], start) {
+        if let Some(l) = impl_label(&p, st.name[..], pstart) {
             out.push(item(l[..], CI_STRUCT, format(if st.union { "union" } else { "struct" }), ""));
         }
     }
@@ -404,7 +411,7 @@ pub fn trait_name_completion(a: *Analysis, uri: str, tk: *const Toks, start: i64
         if e.generic.is_some() || e.inst.is_some() {
             continue;
         }
-        if let Some(l) = impl_label(&p, e.name[..], start) {
+        if let Some(l) = impl_label(&p, e.name[..], pstart) {
             out.push(item(l[..], CI_ENUM, format("enum"), ""));
         }
     }
@@ -475,18 +482,19 @@ fn impl_method_type(p: *Analysis, i: i64, t: i64) -> i64 {
 
 /// Inside `impl Trait for X {`, where an item starts: the trait's methods the `impl` doesn't
 /// write, each as its whole declaration with a body that panics; on an empty line its
-/// associated types and constants it doesn't give. `start`: the word being typed's start (klc's
-/// `missing_methods`).
+/// associated types and constants it doesn't give. `start`: the word being typed's start, `off`
+/// the cursor, positions (klc's `missing_methods`).
 pub fn missing_methods(a: *Analysis, uri: str, start: i64, off: i64, target: str) -> Option<[dyn]Json> {
+    // (Offsets in the document's text from here: R4b.)
     let t = a.text();
-    let ls = line_start(t, start);
-    let before = unicode.trim(t[ls..start]);
+    let ls = line_start(t, start - a.base());
+    let before = unicode.trim(t[ls..start - a.base()]);
     if !(before.len == 0 || before == "fn") {
         return None;
     }
     // Nothing after the cursor on its line: a new item is being written.
-    let le = line_end(t, off);
-    if unicode.trim(t[off..le]).len > 0 {
+    let le = line_end(t, off - a.base());
+    if unicode.trim(t[off - a.base()..le]).len > 0 {
         return None;
     }
     // Cheaply first: the innermost open brace is an `impl ... for ... {`.
@@ -534,7 +542,8 @@ pub fn missing_methods(a: *Analysis, uri: str, start: i64, off: i64, target: str
     let before_empty = before.len == 0;
     // The `impl` around: from an analysis of the text without this line.
     var p = without_line(a, uri, start, target);
-    let at = ls;
+    let pb = p.base();
+    let at = pb + ls;
     let tt = lsp_base.top(&p);
     var i = -1;
     for x in 0..tt.traits.impls.len {
@@ -555,7 +564,7 @@ pub fn missing_methods(a: *Analysis, uri: str, start: i64, off: i64, target: str
     // Directly in the `impl`'s braces, not in a method's body.
     let pt = p.text();
     var d = 0;
-    for x in (im.span.lo as i64)..ls {
+    for x in (im.span.lo as i64 - pb)..ls {
         if pt[x] == '{' {
             d += 1;
         } else if pt[x] == '}' {

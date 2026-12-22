@@ -20016,3 +20016,301 @@ request alone, timed to its answer. Logs and JSON: work/bench-r4a0.*, bench-r4a1
   clean.
 - The full gates were not run (stopped before them, as asked).
 
+
+## 123. Phase A: R4b, module answers from the program (2026-12-22)
+
+Branch `lspR4b`, worktree ~/Documents/src/kl-lspR4b, from d0869336 (R4a e4c01e59 merged with R7
+eafa2a2f, both on main bcd614f3; today's main not merged in, as asked): step R4b of the post-h2
+design (~/.cache/kl-posth2-tmp/posth2-design.md, R4, and decision 7's outline range), after R4a's
+report (§120) and Graham's decisions 9 (a), 9 (b) and **9 (c)** (2026-12-21: accept R4a's report,
+the answers that disappear in erroneous programs included; no fallback beyond 9 (b)). Scratch,
+builds and logs: ~/.cache/kl-lspR4b-tmp (k0/ the base build K0 of d0869336; b1/ this step's; snap1/
+the tree the parity and bench runs read; run1/, klk-tools/, klk-main/ the parity results; work/
+the logs, the bench JSON, the lspgold raw outputs and their classification).
+
+### 123.1 Summary
+
+- A request about module U of an open program P is now answered from P's analysis, the one
+  already made to publish, seen as U's document: **no padding, no copy**. R4a's prototype and its
+  `KLK_LSP_R4A` switch are gone; this is the behaviour.
+- All 123 module-0 sites of klk/tools/r4a-sites.txt are handled (its new header says how, by
+  group). The outline, the labels and the declarations are per module.
+- **E1 is fixed**: a local's rename checks only the local's own file. It fixes more than R4a's six
+  refusals: K0 refused some local renames in a module's *own* analysis too (a name in another
+  file it doesn't track), which R4b now makes (1 in the corpus, 1 in each of klk's own modules
+  sampled, and the bench's: see 123.5).
+- The outline has decision 7's **full range**: from the item's first token (its attributes and
+  `pub`) to its end, the name as `selectionRange`. A module's own prefix is gone from its outline's
+  names. The document's own places come first in lists of places.
+- **Parity** (K against K0, 139,237 requests in the corpus, 13,964 in klk's own): every class
+  falls under decisions 9, 9 (b), 9 (c), or decision 7 (123.3). No crash, no hang, no answer
+  about the program's file moved.
+- **Speed**: the first request about a module no longer costs an analysis (check.kl 1.87 s to
+  0.02 s; lsp_server.kl 2.67 s to 0.01 s); every later request costs what K0's does (R4a's
+  prototype added 13 to 33 ms). five-editor-check 2.02 U to 1.02 U, five-burst-vscode 2.77 U to
+  1.79 U. One [R4] target is not met: five-burst 2.02 U against 1.3 U, as K0 (123.5).
+- **Memory**: the worker keeps the program's analysis only: five-editor-check 281 to 210 MB,
+  five-burst-vscode 302 to 226 MB, r4a-tools 502 to 413 MB.
+
+### 123.2 What was built
+
+**The document view** (lsp_base.kl). `Analysis.view: Option<View>`, `View { k, m, uri, lines }`:
+U's file index k in P's `Source`, its module m, its URI and its `Lines`. `set_view(a, m, uri)`
+picks k (the module's own file, or the part file whose path is the document's), swaps in the
+document's URI and line table, and refuses m = 0, a library module or a view already set;
+`clear_view` restores. Under a view the analysis is read through methods that translate:
+`text()` (U's file, base-relative), `base()`, `in_main(pos)` (U's file: [base, base + len]),
+`home()` (the module answers count as "the document's own": m, else 0), `root_uri()` (file 0's
+URI, the program's), `offset_at(line, col)` and `pos_at(pos)` (the document's lines), `text_at(lo,
+hi)`. Positions stay global (spans as the analysis has them); a function that indexes the text
+converts to an offset there and back.
+
+**Choosing the analysis** (lsp_server.kl `viewed`, lsp.kl `request`). A request about a document
+that isn't a program, with an open program P (`program_of`), uses P's analysis when the module
+is in it (`module_index`), P's analysis checked the document's open text (`checked_text`), and
+9 (b) doesn't apply (`falls_back && hides`); else the module's own analysis, as before. The view
+is cleared as the request ends (`unview`, every document's analysis), so a later publish or a
+request about P sees P. `workspace/symbol` reads each analysis once. `codeAction` asks the
+program's analysis once when viewed (no second pass).
+
+**The sites** (r4a-sites.txt, 123 in 62 functions): E (the entry) as above; T (offsets into the
+text: lsp_complete.kl `complete`, `complete_member`, `use_list`; lsp_complete_traits.kl
+`trait_name_completion`, `missing_methods`, `tokens_at`; lsp_sig.kl `signature_help`, `probes`;
+lsp_lifetimes.kl `of` (lexes at `base()`), `header_text`, `semantic_tokens`; lsp_rename.kl
+`target_at`, `label_name_span`, `rename_lifetime`; lsp_traits.kl `self_hover`; lsp_common.kl
+`doc_text`); M (`in_main` alone, no call site changed); U (`root_uri()`: `file_path` and `dir_of`
+of file 0, `analyse_edited`, `file_uri` of file 0, a diagnostic's `on` for a module not open); H
+(labels captured for every module but the library's; the outline made per request from the
+captured tree, lsp_symbols.kl `document_symbols`, the front end's hook now only captures; the
+declarations were already every module's); R (`home()` for "module 0": uses, imports, `used`,
+`own_module`, `item_label`; rename's `doc_is_program` false under a view); P (probes: a completion
+probe re-analyses P with U's open text replaced and views it as U; `without_line` takes a position;
+rename's `fresh` makes P's fresh analysis viewed as U, and `analyse_edited` views the edited one
+the same way); S (E1, and `locations`' order).
+
+**E1** (lsp_rename.kl `unchecked_names(.., only)`): a `Def.Local` rename's last check reads only
+`file_at(local's span)`, the one file a local can be in; other renames read every file, as before.
+
+**The outline** (lsp_symbols.kl): `document_symbols(a)` walks the captured tree with a `Ctx` of
+U's text, lines, base, prefix and tokens (`lexer.lex(text(), base())`). `full(at, braces)`: back
+from the name over the item's head words (`pub`, `fn`, `struct`, `extern`, ...) and `#[...]`
+attributes, then forward to the `}` closing the item's first `{` (or a `;` at depth 0); a global
+ends at its `;`. Items, globals, `interrupt` and `every` blocks, traits, impls and methods all take
+it. `own(n)` strips U's `m.` prefix (`Rect`, not `shapes.Rect`). The `SYMBOLS` hook state and
+`Analysis.symbols` are gone.
+
+**Places** (lsp_nav.kl `locations`): under a view, the document's own places first, then the rest
+in the program's file order.
+
+**Tools.**
+- r4a_parity.py: `classify` gets the classes `range` and `range+view` for documentSymbol (the
+  answers equal once ranges are dropped, and names qualified otherwise); `--klc-today K0` is the
+  only form now.
+- lspgold.py: `--raw-out FILE` (with `--against`, every changed record's K0 and K lines, for a
+  classifier); `same_change` accepts a *part* of an accepted base change (a fault can keep a
+  changed answer from being made; each substituted answer as the base's); a respecced session's
+  records that the base change doesn't explain are judged by `--allow` and by kind, not failed
+  outright; sh6.py OWN_RECORDS (below) honoured in both families.
+- r4b_classify.py (new): r4a_parity's classes for lspgold's raw output, by record and family, plus
+  `notify` (a notification differs) and `lines` (the record's other lines); `--key-list`.
+- sh6.py: props' rename property also renames from the program's first used module (`module ...`
+  counts), so a module rename's own recheck is exercised (123.4); RENAME_IR_KNOWN gains two
+  read-back cases; the `crash` fixture's module q.kl has no error of its own until its edit (else
+  CRASHMOD's death point is never reached: the program answers q.kl now); OWN_RECORDS.
+- bench.py: r4a-main's docstring (no switch).
+
+### 123.3 Parity (r4a_parity.py against K0)
+
+`r4a_parity.py --klc b1/klc --klc-today k0/klc` (K0 = d0869336, the module's own analysis
+answering, as before R4b): the corpus (90 programs, 149 modules, 298 sessions; run1/), and klk's
+own (lsp_server.kl in tools.kl, every 8th token; check.kl in main.kl, every 200th; klk-tools/,
+klk-main/). About clean modules, by kind (R4a's prototype in brackets where it differs):
+
+| kind | same | order | view | richer | poorer | location | other | error | range |
+|---|---|---|---|---|---|---|---|---|---|
+| hover | 6,826 | | 2,536 | 4 | 21 | | | | |
+| definition | 9,381 | | | 4 | 2 | | | | |
+| implementation | 9,361 (9,344) | 0 (17) | | 26 | | | | | |
+| references | 8,381 (8,328) | 4 (57) | | 997 | 2 | 3 | | | |
+| prepareRename | 9,381 | | | 2 | 2 | | | 2 | |
+| rename | 1,138 (1,133) | | 1 | 1 | | | | 3 (8) | |
+| completion | 1,276 | | 1,946 | 25 | 19 | | 14 | | |
+| signatureHelp | 722 | | 64 | | | | | | |
+| documentSymbol | 3 (51) | | 0 (95) | | 1 | | 0 (2) | | 145 |
+| semanticTokens, codeAction (both forms) | 2,090 | | | | | | | | |
+| **all** | **48,559** | **4** | **4,547** | **1,059** | **47** | **3** | **14** | **5** | **145** |
+
+The broken variant (9 (b)'s: the program's file given an unknown name): 18,275 same, 468 view, 8
+richer, 23 poorer, as R4a (all in tests/fail programs whose module has an error of its own, where 9
+(b) doesn't fall back). Every answer about the program's own file: same (31,550 clean and 34,530
+broken in the corpus; 312 and 12 in klk's). klk's own: lsp_server.kl 6,737 requests (6,276 same, 134
+order, 308 view, 17 richer, 1 range, 1 error; R4a 272 order), check.kl 7,227 (6,647 same, 237 order,
+310 view, 31 richer, 1 range, 1 error; R4a 323 order).
+
+Each class, read (results.json has both answers of every differing request):
+- **range** (decision 7): the outline answers differ in their `range`s alone (and no name is
+  qualified any more: R4a's 95 `view` outlines are gone, the prefix stripped).
+- **view, richer** (decision 9): as R4a (a module's items named as the program names them; places
+  in the program's file added).
+- **order** (4 corpus, 134 and 237 klk): the document's places come first now (R4a's 57 + 17 in
+  the corpus); what remains is the order of the other files' places, the program's file order
+  rather than the module's own analysis's (dyn_modules rect.kl and square.kl `grow`; klk: json.kl
+  against lsp.kl and klfmt.kl, diag.kl against textfmt.kl, ...).
+- **poorer** (47), **location** (3), **other** (14): R4a's P1 (parts_errors, parts_lexed_once: a
+  part file `use`d as a module), P2 (generics_private, traits_private, sh2c2b_pip: a privacy or
+  ownership error only the program sees, hover's notes gone), P3 (modules_cycle),
+  modules_unknown_types' `Rect` (the program's resolution), and the six completions whose detail
+  names the program's trait (traits_names, gtraits_iter_symbols_own): decision 9 (c) and 9 (a).
+- **error** (5): ffi_builtin_in_module (2 prepareRename, 1 rename: the program refuses an
+  `extern fn`'s rename with its reason, as R4a), parts_errors a.kl (P1: "there is no name here",
+  where K0 refused for b.kl's syntax error), and **gtraits_modules geo.kl `k`: K0 refused**
+  ("`k` at conv.kl:4:20 is a name klc doesn't keep track of"), **R4b renames** (E1 in the module's
+  own analysis, fixed with it). klk's two errors are the same: K0 refused a local's rename for
+  `constfold.kl:45:25`'s `k`, R4b makes it. R4a's six E1 refusals (gtraits_shadow,
+  gtraits_iter_symbols_own) are `same` now.
+
+### 123.4 The stored answers
+
+The design's procedure (1.4), with K0 the base build:
+1. `lspgold.py --explain --against K0 --raw-out` (all families; work/lspgold.log): 4,609 records
+   differ. r4b_classify.py read every one by message pair (work/classify.txt, keys.json):
+
+   | family | records | classes |
+   |---|---|---|
+   | gen | 2,968 | range 2,932; other+range 35 (workspace symbols, below); error+range 1 (below) |
+   | live | 293 | range 288; other+range 4 (workspace symbols); range+richer+view 1 |
+   | fault | 606 | range 529, range+view 46; the other 31 in the four respecced sessions (below) |
+   | batch | 472 | range 399, range+view 41; the other 32 in the four respecced sessions |
+   | multidoc | 171 | view 66, range+richer+view 44, range+view 29, range 21, richer+view 9; poorer+view 1 and error+poorer+range+view 1 (parts_errors, P1) |
+   | columns | 95 | range 87, range+richer+view 8 |
+   | sessions | 3 | range 2, range+richer+view 1 |
+   | stress | 1 | the outline's range in a line the record keeps |
+
+   - **Workspace symbols** (47 `other`, gen and live): the same symbols, a module's named as the
+     program names them (`geo.Point`, container `geo`) where K0's module analysis said `Point`;
+     equal once the module's prefix is dropped (43), and the 4 parts' items (`m.g` in a.kl/mp.kl:
+     the module is `m`): decision 9's view. (adhoc/ws.py.)
+   - **gen gtraits_own_ops** (error+range): K0 refused renaming main.kl's local `o` for
+     ops.kl:5:24's untracked `o` (a trait's bodiless parameter); E1 reads main.kl alone, which
+     klc checked around it: the rename is made.
+   - **multidoc parts_errors**: P1 (decision 9 (c)).
+   - **fault and batch**: every session's base record changed (the outline's ranges; a module's
+     answers from its program). Eight sessions (`crash`, `lazy`, `lost_r3`, `mature`, both
+     families) make fewer analyses (a module's own is no longer made), so their `analysis:N`
+     deaths moved: their `lines`, `notify` and `poorer` records are those.
+2. Two harness changes came out of it:
+   - `crash:CRASHMOD` never fired: q.kl (the crash fixture's module) had an error of its own, so
+     the program answers it and its own analysis, the one the mark kills, is never made. q.kl's
+     text is now `3 + 10000` until its edit to `worse`: the program's error in its own file makes
+     q.kl fall back to its own analysis (9 (b)), where the death point is reached again.
+   - `--accept-base` needed every fault record to show the whole base change; a death that keeps
+     one changed outline from being made shows a part of it. `same_change` accepts a part (each
+     substituted answer as the base's), and a respecced session's unexplained records go to
+     `--allow` (their deaths moved by design).
+3. `--explain --against K0 --only fault,batch --respec` (the eight) `--accept-base` (the 37
+   sessions, "the outline's full range (decision 7) and a module's answers from its program
+   (decision 9)") `--allow fault:analysis,...,batch:restore` (work/fb-explain3.log): **PASS**.
+   The death points by kind with K0 and with K: every kind kept; `lazy`'s analysis specs 9 to 7
+   and request 16 to 15 (two fewer analyses), `lost_r3`'s batch 9 to 8.
+4. `--respec` of the eight (work/respec.log; lsp-specs.txt): renumbered specs, the same
+   hand-written ones dropped as before (`mature`'s `analysis:3,analysis:30`, `lazy`'s
+   `request:textDocument/hover:2,analysis:6`).
+5. `--update` of the 4,661 keys (the classified 4,609 and the respec's; never `--update-all`):
+   4,404 stored, 57 stale removed (renumbered specs).
+6. All families `--twice` (work/twice.log): 5,551 jobs, 0 unstable, 2 differ: `fault` and `batch
+   fixture lazy | notify:textDocument/didChange,restore:1`, stored `same-as base` but no longer
+   the base's transcript: C3's MINOR-3 death (in the restore, with ZM1's didChange pending) died
+   in ZP's analysis made through ZM1's own analysis's `program_of`, which R4b no longer makes; the
+   restore's one analysis is now ZU's, which the death poisons (C3's rule), so ZU's diagnostics
+   say the checker failed. A legitimate change of transcript: sh6.py OWN_RECORDS stores that
+   spec's own digest (both families), and the two were stored by key. `--only fault,batch
+   --twice`: 1,170 jobs, 0 differ, 0 unstable.
+
+**props and the module renames.** sh6.py props' rename property now also renames from a module
+(the program's first `use`d module beside main.kl, opened after it: 8 tokens), so the program's
+analysis answers, makes the edits and makes the rename's own recheck (its fresh analysis and the
+edited program's, both the program's, viewed as the module). Over the 83 corpus programs with
+modules beside them (adhoc/rp.py, work/modrename.log): 800 renames, module kinds kept 126,
+refused 131 (each refusal is a rename the server declines, which the property allows), and two
+read-back cases where the IR differs though the rename is right, now in RENAME_IR_KNOWN:
+traits_names (main.kl's and geo.kl's `Point` print as one interned "Point { x: " constant, which
+renaming geo's splits) and gtraits_iter_types (the program's iter.kl `Enumerate` clashes with
+lib/iter.kl's, so the library's types are named `$iter.Enumerate<..>`; renaming the program's
+ends the clash).
+
+### 123.5 The bench
+
+`bench.py --check targets.txt --phase R4 --runs 5 --force-load` with K (work/bench-k.log, .json),
+the same with K0 (bench-k0), `--only r4a-main,r4a-tools` both (bench-r4a-k, -k0), under the
+corpus lock. K's run drifted (U 1.76 s at the start, 1.98 s at the end), so the rows that looked
+slower were measured again, K and K0 alternating twice (heavy6, bench6-*; the first K pass
+disturbed by a run of mine, the second clean). Medians in U (U about 1.77 s):
+
+| scenario | K0 | K (R4b) | [R4] target | |
+|---|---|---|---|---|
+| small | 0.014 s | 0.013 s | 0.05 s | ok |
+| five-one-main | 0.99 | 1.00 | 1.0 | ok |
+| five-one-check | 0.98 | 1.00 | 1.0 | ok |
+| five-editor-check | 2.02 (2.05) | 1.02 (1.04) | 1.3 | **ok (was over)** |
+| five-burst | 1.97 (2.00) | 2.02 (2.03) | 1.3 | **over, as K0** |
+| five-burst-vscode | 2.77 | 1.79 | 2 | **ok (was over)** |
+| five-open | 1.01 (1.03) | 1.16 (1.03) | 1.3 | ok |
+| two-programs | 1.48 (1.50) x U, 1.07 x tools-one | 1.73 (1.51) x U, 1.08 x tools-one | 1.1 x tools-one | ok |
+| restore | 1.01 (1.02) | 1.30 (1.17) | 1.3 | ok |
+| five-check-error | 0.24 | 0.25 | 0.3 | ok |
+| five-check-borrow | 0.88 | 0.91 | 1.0 | ok |
+| tools-one | 1.38 (1.40) | 1.60 (1.42) | (today 1.2: over in both) | |
+| peaks (MB): five-one-main / five-one-check / five-editor-check / five-burst-vscode | 205 / 216 / 281 / 302 | 202 / 209 / 210 / 226 | 1.3, 1.3, -, 2.2 x main | ok |
+
+(In brackets: the clean alternating pass.) Every earlier phase's targets (today, R3, C3) hold but
+`today`'s tools-one (1.2 U), over for K0 as well; R7's own row needs `--base-klc` and was not
+measured (R4b doesn't change the analysis).
+
+- **five-editor-check and five-burst-vscode** are R4's gain: the documentSymbol, semanticTokens
+  and codeAction after a keystroke in check.kl, and the last completion of a burst, no longer
+  make check.kl's own analysis.
+- **five-burst** (p5c's: five keystrokes, each completion cancelled at once) stays at 2 U: the
+  first keystroke's analysis is under way when the others arrive, and the last waits for it and
+  then for its own. R4 removes no analysis there (K0 made none for the cancelled completions
+  either); 1.3 U needs an analysis abandoned for a newer text, or a short wait before starting
+  one (R5/R6's ground; OPEN_ITEMS).
+- **restore**: 1.17 U against K0's 1.02 U, within the target. Both make one analysis after the
+  kill (main.kl's, 1.99 s against 1.98 s, KLK_PHASES; adhoc/restore.py). K0's starts in the restore
+  (the carried module analyses ask for their program), K's when the hover asks for it, which the
+  bench sends 0.3 s after the kill: C3's laziness, now complete. The worker's peak after the
+  restore is 180 MB, not 462.
+- **r4a** (each request about the module timed alone, five servers; K0 / K): the first request about
+  check.kl 1.87 s / 0.02 s, about lsp_server.kl 2.67 s / 0.01 s. Later requests cost the same: hover
+  21 / 20 ms, definition 21 / 20, references 22 / 22, completion 10 / 10, signatureHelp 17 / 17,
+  semanticTokens 20 / 19, codeAction 8 / 8 (main); 14 to 18 ms both in tools. documentSymbol 16 / 26
+  ms in check.kl (15,000 lines): the outline is now made per request (lexing the module for the full
+  ranges); 15 / 15 ms in lsp_server.kl. The rename of a local: in check.kl 4.3 / 7.0 s, because **K0
+  refused** it (E1 in the module's own analysis: "`id` at constfold.kl:41:23 is a name klc doesn't
+  keep track of") after its fresh analysis, and K makes it (14 edits) and then the recheck of the
+  edited program (adhoc/ren.py, rentime.py); in lsp_server.kl, where both make it (the same 3
+  edits), 10.0 / 10.5 s. Peaks: 318 / 326 MB (main), 502 / 413 MB (tools).
+
+### 123.6 Checks
+
+- `bootstrap/build.sh`: the fixed point holds at both targets (IR_b == IR_c: 84,413,051 and
+  84,413,760 bytes). klk/main.kl reaches none of the files changed (the language server is
+  klc-tools', klk/tools.kl), so the self-compile and its 123,904 KiB ceiling are untouched.
+- `klc lint -D warnings klk/main.kl klk/tools.kl`: clean. `klc fmt --check klk/*.kl`: clean.
+- `klc test klk/tools.kl`: 33 passed.
+- lspgold: all families `--twice` after the update (123.4).
+- props (`sh6.py sessions`, then `sh6.py props --klc build/klc --every 1`, without SH5's probes;
+  work/props.log): **17,405 jobs, 0 differ**, 0 harness failures; the module renames among them
+  (kinds `module ...`: 34 kept, 23 refused). build/klc (bootstrap/build.sh) is b1's, byte for byte
+  (klc 0bf8da7451d236c7, klc-tools 6df7c63b09963c78).
+- The full gates were not run (stopped before them, as asked).
+
+### 123.7 Left open
+
+- five-burst's 1.3 U (123.5): an analysis abandoned when a newer text arrives, or a short wait
+  before starting one.
+- documentSymbol now lexes the module per request (26 ms in check.kl); the tokens could be kept
+  with the captured tree if it matters.
+- r4a-sites.txt's line numbers are bcd614f3's; its header says what R4b did with each group.
+- A module's part file (P8b) is viewed by its own file index (`set_view` matches the document's
+  path among the module's files); the corpus's part programs are in the parity above, but a part
+  document's outline lists only that file's items, as before.

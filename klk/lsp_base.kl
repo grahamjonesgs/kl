@@ -10,21 +10,30 @@
 //! an id of it: `top` and `end` give the tables at `top_level` and at `enums`), the merged module
 //! with its tree and names (`m`, `mm`, `tree`, `sy`), the loop labels and the declarations.
 //!
+//! A program's analysis also answers its modules' requests (R4b, decision 9 (a)): `set_view` sees
+//! it as module `m`'s document (`View`). Then the document's text (`text()`) is the module's file
+//! alone, base-relative: its offsets are the analysis' positions less `base()`, which `offset_at`,
+//! `pos_at` and `text_at` translate; `in_main` is that file, `home()` the module, `root_uri()`
+//! the program's file.
+//!
 //! The method families (lsp_hover.kl, lsp_nav.kl, ...) `use` this module (lsp_fix.kl and
 //! lsp_rename.kl also lsp_server.kl); the server (lsp.kl) uses them all. This module calls pipeline.kl `analyze_text` (the passes with
 //! recording on) and sets modules.kl `READ_HOOK`, so that modules are read from the open
 //! documents first.
 //!
 //! Invariants:
-//!  - The merged module, tree and outline are captured while the front end has them: lsp_server.kl
+//!  - The merged module and tree are captured while the front end has them: lsp_server.kl
 //!    `Server.new` sets pipeline.kl `LSP_FRONT_HOOK` to lsp_symbols.kl `outline`, which
 //!    `front_rec` calls after merge and before collect; `outline` calls `capture` here, filling
-//!    `FRONT` (and `outline` fills `SYMBOLS`), which `analyze` takes. The tree has no
+//!    `FRONT`, which `analyze` takes. The tree has no
 //!    expressions: `capture` copies every arena of the tree but `exprs`, so no method may expect
 //!    a body's expressions in it. Established in pipeline.kl `front_rec`, relied on in `analyze` and every method that
 //!    reads `a.m`, `a.tree` or `a.sy`.
 //!  - After a failed analysis (`failed`) every table is empty and the one diagnostic is `FAILED`;
 //!    every method must cope with empty `mods`, `index` and `tys` (established in `analyze`).
+//!  - A position in the document is an analysis position; an offset into `text()` is one less
+//!    `base()` (0 but under a view). Every method that indexes the document's text translates
+//!    (R4b; relied on wherever `text()` is read).
 use os;
 use c;
 use collections;
@@ -409,9 +418,6 @@ pub struct Analysis {
     /// The modules (the document is module 0); empty after a failed analysis.
     mods: [dyn]modules.ModInfo,
     diags: [dyn]Diag,
-    /// The document's outline (`textDocument/documentSymbol`), made from the merged module while
-    /// the analysis had it (lsp_symbols.kl).
-    symbols: Json,
     /// klc's failed analysis ("klc's checker failed"): the supervisor's poisoned documents keep
     /// it across a worker's restart (super.kl).
     failed: bool,
@@ -441,19 +447,21 @@ pub struct Analysis {
     labels: [dyn]LabelInfo,
     /// The declarations of the items, matched to the checker's ids (klc's `decls`).
     decls: [dyn]ide.Use,
-    /// R4a's prototype (`KLK_LSP_R4A=1`, SELF_HOSTING_PLAN §120): set while a request about one of
-    /// its modules reads this program's analysis (`set_view`); None otherwise, always without it.
+    /// Set while a request about one of this program's modules reads this analysis (R4b,
+    /// SELF_HOSTING_PLAN §123: decision 9 (a); lsp_server.kl `viewed` sets it, `unview` clears it
+    /// as the request ends): the module is then the document. None otherwise.
     view: Option<View>,
 }
 
-/// R4a's prototype: a program's analysis seen as its module `m`'s document. While it is set,
-/// `uri` and `lines` are the module's, `text()` is `text` (the module's file at its own positions:
-/// `base` spaces, then its text) and `in_main` is the module's file; `uri` and `lines` hold the
-/// program's, which `clear_view` puts back.
+/// A program's analysis seen as its module's document (`set_view`). While it is set, `uri` and
+/// `lines` are the module's (its file's own Lines: base-relative), `text()` is its file's text,
+/// `base()` that file's start among the analysis' positions, `in_main` that file and `home()` the
+/// module; the program's `uri` and `lines` wait here (`clear_view` puts them back).
 pub struct View {
+    /// The module's file, an index in `src.files` (never 0, the program's file).
     k: i64,
+    /// The module, an index in `mods` and `mm.list` (never 0).
     m: i64,
-    text: String,
     uri: String,
     lines: Lines,
 }
@@ -482,31 +490,31 @@ pub var FRONT: Option<Front> = None;
 
 /// Keep what the methods need of the merged module (pipeline.kl's `LSP_FRONT_HOOK`, through
 /// lsp_symbols.kl's `outline`): the module, its modules and names, the tree without the bodies'
-/// expressions, and the labels of the document's bodies.
-pub fn capture(m: *const ast.Module, mm: *const merge.Modules, tree: *const ast.Ast, sy: *const Syms, text: str) {
+/// expressions, and the labels of the program's bodies (not the library's).
+pub fn capture(m: *const ast.Module, mm: *const merge.Modules, tree: *const ast.Ast, sy: *const Syms) {
     var labels: [dyn]LabelInfo = [];
     var stack: [dyn]i64 = [];
-    // (R4a's prototype: every module's, for its views.)
-    let main_len = if r4a_on() { 1 << 40 } else { text.len };
+    // (Every module's but the library's: a module's document reads them in its program's
+    // analysis, R4b.)
     for it in m.items.iter() {
         match *it {
             ast.Item.Fn(f) => {
-                if (f.name.span.lo as i64) <= main_len {
+                if users(mm, f.name.span.lo as i64) {
                     label_block(tree, sy, f.body, &stack, &labels);
                 }
             }
             ast.Item.Interrupt(d) => {
-                if (d.span.lo as i64) <= main_len {
+                if users(mm, d.span.lo as i64) {
                     label_block(tree, sy, d.body, &stack, &labels);
                 }
             }
             ast.Item.Every(e) => {
-                if (e.span.lo as i64) <= main_len {
+                if users(mm, e.span.lo as i64) {
                     label_block(tree, sy, e.body, &stack, &labels);
                 }
             }
             ast.Item.Global(g) => {
-                if (g.name.span.lo as i64) <= main_len {
+                if users(mm, g.name.span.lo as i64) {
                     label_expr(tree, sy, g.init, &stack, &labels);
                 }
             }
@@ -547,6 +555,12 @@ pub fn capture(m: *const ast.Module, mm: *const merge.Modules, tree: *const ast.
     t.range_ops = tree.range_ops.clone();
     t.fors = tree.fors.clone();
     FRONT = Some(Front { m: m.clone(), mm: mm.clone(), tree: t, sy: sy.clone(), labels: labels });
+}
+
+/// Is position `pos` the program's (a module's, not klc's library's)?
+fn users(mm: *const merge.Modules, pos: i64) -> bool {
+    let i = mm.at(pos);
+    i < 0 || i >= mm.list.len || !mm.list[i].builtin
 }
 
 // ---- labels (klc's lsp_rename.rs `labels`) -------------------------------------------------
@@ -793,18 +807,26 @@ fn label_expr(tree: *const ast.Ast, sy: *const Syms, id: i64, stack: *[dyn]i64, 
     }
 }
 
-/// The outline the front end's hook made (lsp_symbols.kl), for the analysis being made.
-pub var SYMBOLS: Option<Json> = None;
-
 impl Analysis {
+    /// The document's text: file 0's, or under a view (`set_view`) the module's file's. Its
+    /// offsets are positions less `base()`.
     pub fn text(self) -> str {
         match self.view {
-            Some(v) => v.text[..],
+            Some(v) => self.src.files[v.k].text[..],
             None => self.src.files[0].text[..],
         }
     }
 
-    /// Is position `pos` in the document (not a library)?
+    /// Where the document's text starts among the analysis' positions: 0, or under a view the
+    /// module's file's `base` (R4b).
+    pub fn base(self) -> i64 {
+        match self.view {
+            Some(v) => self.src.files[v.k].base,
+            None => 0,
+        }
+    }
+
+    /// Is position `pos` in the document (not a library, not another module's file)?
     pub fn in_main(self, pos: u32) -> bool {
         match self.view {
             Some(v) => {
@@ -814,68 +836,75 @@ impl Analysis {
             None => (pos as i64) <= self.src.files[0].text.len,
         }
     }
-}
 
-/// R4a's prototype (SELF_HOSTING_PLAN §120): is `KLK_LSP_R4A=1` set?
-pub fn r4a_on() -> bool {
-    match os.getenv("KLK_LSP_R4A") {
-        Some(v) => v == "1",
-        None => false,
+    /// The document's module: 0, or under a view the module's index in `mods` and `mm.list`.
+    pub fn home(self) -> i64 {
+        match self.view {
+            Some(v) => v.m,
+            None => 0,
+        }
+    }
+
+    /// The URI of the analysis' file 0: the document's, or under a view its program's.
+    pub fn root_uri(self) -> str {
+        match self.view {
+            Some(v) => v.uri[..],
+            None => self.uri[..],
+        }
+    }
+
+    /// The position of the document's (line, UTF-16 column), clamped to the line.
+    pub fn offset_at(self, line: i64, col: i64) -> i64 {
+        self.base() + self.lines.offset(self.text(), line, col)
+    }
+
+    /// The document's (line, UTF-16 column) of position `pos` (clamped to the document).
+    pub fn pos_at(self, pos: i64) -> (i64, i64) {
+        self.lines.pos(self.text(), pos - self.base())
+    }
+
+    /// The document's text from position `lo` to `hi`, "" unless both are in it.
+    pub fn text_at(self, lo: i64, hi: i64) -> str {
+        let t = self.text();
+        let b = self.base();
+        if lo < b || lo > hi || hi - b > t.len {
+            return "";
+        }
+        t[lo - b..hi - b]
     }
 }
 
-/// R4a's prototype: see program analysis `a` as the document `uri`, its module `m` (`View`).
-/// False (nothing set) when `m` has no file of its own.
+/// See program analysis `a` as its module `m`'s document `uri` (`View`; R4b, SELF_HOSTING_PLAN
+/// §123): `uri` and `lines` become the module's, `text()` its file's, `in_main` its file. False
+/// (nothing set) when `m` has no file of its own or a view is set. The module's part file, if
+/// `uri` is one (P8b), is the document.
 pub fn set_view(a: *Analysis, m: i64, uri: str) -> bool {
+    if m <= 0 || m >= a.mods.len || a.view.is_some() {
+        return false;
+    }
     var k = own_file(a, m);
-    // (P8b: a part's file is its own document.)
     let path = uri_to_path(uri);
     for p in a.mods[m].parts.iter() {
         if same_file(p.path[..], path[..]) {
             k = a.src.file_at(p.base as u32);
         }
     }
-    if k <= 0 || a.view.is_some() {
+    if k <= 0 {
         return false;
     }
-    let f = &a.src.files[k];
-    var text: String = [];
-    diag.repeat(&text, " ", f.base);
-    append(&text, f.text[..]);
-    var starts: [dyn]i64 = [];
-    let own = Lines.new(f.text[..]);
-    for s in own.starts.iter() {
-        starts.push(*s + f.base);
-    }
     let lines = take(&a.lines);
-    a.lines = Lines { starts: starts };
+    a.lines = Lines { starts: a.src.files[k].line_starts.clone() };
     let puri = take(&a.uri);
     a.uri = format(uri);
-    a.view = Some(View { k: k, m: m, text: text, uri: puri, lines: lines });
+    a.view = Some(View { k: k, m: m, uri: puri, lines: lines });
     true
 }
 
-/// R4a's prototype: the program's analysis as its own again.
+/// The program's analysis as its own again (no view set: nothing).
 pub fn clear_view(a: *Analysis) {
     if let Some(v) = take(&a.view) {
         a.uri = v.uri;
         a.lines = v.lines;
-    }
-}
-
-/// The URI of the analysis' file 0 (its document's, but for R4a's prototype's `View`: its program's).
-pub fn root_uri(a: *const Analysis) -> str {
-    match a.view {
-        Some(v) => v.uri[..],
-        None => a.uri[..],
-    }
-}
-
-/// The module the document is (0, but for R4a's prototype's `View`).
-pub fn home(a: *const Analysis) -> i64 {
-    match a.view {
-        Some(v) => v.m,
-        None => 0,
     }
 }
 
@@ -1002,7 +1031,7 @@ pub fn analyze(uri: str, text: String, target: str, open: [dyn]OpenRef, context:
         src.add(path, text);
         var ds: [dyn]Diag = [];
         ds.push(Diag.error(Span.new(0, 0), format(FAILED)));
-        return Analysis { uri: format(uri), open: open, program: program, context: clone_strs(context), reads: [], src: src, lines: lines, mods: [], diags: ds, symbols: json.empty_arr(), failed: true, reached: pipeline.REACHED_FRONT, ends: [], index: ide.Index.new(false, false), tys: Tys.new(), m: empty_module(), mm: empty_modules(), tree: ast.Ast.new(), sy: Syms.new(), labels: [], decls: [], view: None };
+        return Analysis { uri: format(uri), open: open, program: program, context: clone_strs(context), reads: [], src: src, lines: lines, mods: [], diags: ds, failed: true, reached: pipeline.REACHED_FRONT, ends: [], index: ide.Index.new(false, false), tys: Tys.new(), m: empty_module(), mm: empty_modules(), tree: ast.Ast.new(), sy: Syms.new(), labels: [], decls: [], view: None };
     }
     OPEN = open;
     READS = [];
@@ -1015,10 +1044,6 @@ pub fn analyze(uri: str, text: String, target: str, open: [dyn]OpenRef, context:
     modules.READ_HOOK = None;
     let open = take(&OPEN);
     let reads = take(&READS);
-    let symbols = match take(&SYMBOLS) {
-        Some(j) => j,
-        None => json.empty_arr(),
-    };
     if r.failed {
         // (The bridge's internal error: klc's failed analysis, as above.)
         drop(take(&FRONT));
@@ -1027,8 +1052,8 @@ pub fn analyze(uri: str, text: String, target: str, open: [dyn]OpenRef, context:
     }
     let tys = if r.tys.len > 0 { take(&r.tys[0]) } else { Tys.new() };
     var a = match take(&FRONT) {
-        Some(f) => Analysis { uri: format(uri), open: open, program: program, context: clone_strs(context), reads: reads, src: r.src, lines: lines, mods: r.mods, diags: r.diags.list, symbols: symbols, failed: false, reached: r.reached, ends: r.ends.clone(), index: take(&r.index), tys: tys, m: f.m, mm: f.mm, tree: f.tree, sy: f.sy, labels: f.labels, decls: [], view: None },
-        None => Analysis { uri: format(uri), open: open, program: program, context: clone_strs(context), reads: reads, src: r.src, lines: lines, mods: r.mods, diags: r.diags.list, symbols: symbols, failed: false, reached: r.reached, ends: r.ends.clone(), index: take(&r.index), tys: tys, m: empty_module(), mm: empty_modules(), tree: ast.Ast.new(), sy: Syms.new(), labels: [], decls: [], view: None },
+        Some(f) => Analysis { uri: format(uri), open: open, program: program, context: clone_strs(context), reads: reads, src: r.src, lines: lines, mods: r.mods, diags: r.diags.list, failed: false, reached: r.reached, ends: r.ends.clone(), index: take(&r.index), tys: tys, m: f.m, mm: f.mm, tree: f.tree, sy: f.sy, labels: f.labels, decls: [], view: None },
+        None => Analysis { uri: format(uri), open: open, program: program, context: clone_strs(context), reads: reads, src: r.src, lines: lines, mods: r.mods, diags: r.diags.list, failed: false, reached: r.reached, ends: r.ends.clone(), index: take(&r.index), tys: tys, m: empty_module(), mm: empty_modules(), tree: ast.Ast.new(), sy: Syms.new(), labels: [], decls: [], view: None },
     };
     a.decls = declarations(&a);
     a
@@ -1338,10 +1363,9 @@ pub fn position(l: i64, ch: i64) -> Json {
 /// A span's Range, in the document or in the file holding it.
 pub fn range(a: *const Analysis, sp: Span) -> Json {
     if a.in_main(sp.lo) {
-        let t = a.text();
         let hi = if sp.hi > sp.lo { sp.hi } else { sp.lo };
-        let (l0, c0) = a.lines.pos(t, sp.lo as i64);
-        let (l1, c1) = a.lines.pos(t, hi as i64);
+        let (l0, c0) = a.pos_at(sp.lo as i64);
+        let (l1, c1) = a.pos_at(hi as i64);
         return Obj.new().put("start", position(l0, c0)).put("end", position(l1, c1)).done();
     }
     let k = a.src.file_at(sp.lo);
@@ -1377,10 +1401,9 @@ pub fn file_uri(a: *const Analysis, pos: u32) -> String {
         return a.uri.clone();
     }
     let m = mod_at(a.mods[..], pos as i64);
-    if m == 0 {
-        if let Some(v) = a.view {
-            return v.uri.clone();
-        }
+    if m == 0 && a.view.is_some() && a.src.file_at(pos) == 0 {
+        // (Under a view, the program's file: R4b.)
+        return format(a.root_uri());
     }
     if m < a.mods.len {
         // (P8b: a part's file is its own.)
@@ -1530,7 +1553,8 @@ pub fn diagnostic(a: *const Analysis, d: *const Diag) -> Shown {
             }
             k -= 1;
         }
-        on = a.uri.clone();
+        // (The program's document, as published, under a view: R4b.)
+        on = format(a.root_uri());
         span = match made {
             Some(sp) => sp,
             None => via,

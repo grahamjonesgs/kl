@@ -241,8 +241,7 @@ fn words(a: *const Analysis, def: *const Def) -> String {
 
 /// A label's name, without its quote (klc's `label_name_span`).
 fn label_name_span(a: *const Analysis, sp: Span) -> Span {
-    let t = a.text();
-    let quoted = (sp.lo as i64) < t.len && t[sp.lo as i64] == '\'';
+    let quoted = a.text_at(sp.lo as i64, sp.lo as i64 + 1) == "'";
     Span { lo: if quoted { sp.lo + 1 } else { sp.lo }, hi: sp.hi }
 }
 
@@ -275,11 +274,13 @@ pub fn target_at(a: *const Analysis, off: i64) -> Result<Option<Target>, String>
             }
         }
     }
-    // The word under the cursor (or just before it).
+    // The word under the cursor (or just before it). (`o` a position, `lo` and `hi` offsets in
+    // the document's text: R4b.)
     let text = a.text();
-    let o = if off < text.len { off } else { text.len };
-    var lo = o;
-    var hi = o;
+    let b = a.base();
+    let o = if off - b < text.len { off } else { b + text.len };
+    var lo = o - b;
+    var hi = o - b;
     while lo > 0 && is_ident(text[lo - 1]) {
         lo -= 1;
     }
@@ -300,7 +301,7 @@ pub fn target_at(a: *const Analysis, off: i64) -> Result<Option<Target>, String>
         return Ok(Some(Target { span: u.span, name: name, what: What.Def(u.def.clone()) }));
     }
     let Some(found) = def_at(a, o) else {
-        if word.len > 0 && a.mm.list.len > 0 && a.mm.used(a.mm.at(lo), word[..]).is_some() {
+        if word.len > 0 && a.mm.list.len > 0 && a.mm.used(a.mm.at(b + lo), word[..]).is_some() {
             return Err(module_refusal(word[..]));
         }
         return Ok(None);
@@ -508,7 +509,7 @@ fn occurrences(a: *const Analysis, def: *const Def, name: str) -> [dyn]Span {
 fn file_path(a: *const Analysis, k: i64) -> Option<String> {
     var p: String = [];
     if k == 0 {
-        p = lsp_base.uri_to_path(lsp_base.root_uri(a));
+        p = lsp_base.uri_to_path(a.root_uri());
     } else {
         if k < 0 || k >= a.src.files.len {
             return None;
@@ -1320,8 +1321,9 @@ fn syntax_spans(a: *const Analysis, want: []const bool) -> [dyn]Span {
 /// The safety net after the edits (klc's `unchecked_names`): every identifier `old` or `new` in
 /// the files of `a` must be one of the edits, or a name klc recorded (a use or declaration of
 /// anything, or syntax); else it is in code klc didn't check (after an error), and the rename is
-/// refused naming the place and the error.
-fn unchecked_names(a: *const Analysis, edits: []const Edit, old: str, new: str) -> Result<(), String> {
+/// refused naming the place and the error. `only`: that file of `a` alone (a local's, which can
+/// be in no other: R4b's E1, SELF_HOSTING_PLAN §120.4), or every file (-1).
+fn unchecked_names(a: *const Analysis, edits: []const Edit, old: str, new: str, only: i64) -> Result<(), String> {
     var covered: [dyn]Span = [];
     for k in 0..n_uses(a) {
         covered.push(use_at(a, k).span);
@@ -1329,7 +1331,7 @@ fn unchecked_names(a: *const Analysis, edits: []const Edit, old: str, new: str) 
     var want: [dyn]bool = [];
     for k in 0..a.src.files.len {
         let lib = file_builtin(a, k);
-        want.push(!lib && (diag.contains(a.src.files[k].text[..], old) || diag.contains(a.src.files[k].text[..], new)));
+        want.push(!lib && (only < 0 || k == only) && (diag.contains(a.src.files[k].text[..], old) || diag.contains(a.src.files[k].text[..], new)));
     }
     let syn = syntax_spans(a, want[..]);
     for s in syn.iter() {
@@ -1668,12 +1670,12 @@ fn analyse_edited(a: *const Analysis, e: Edited, target: str) -> Analysis {
     let ctx = lsp_common.probe_context(a);
     var ed = e;
     let t0 = take(&ed.texts[0]);
-    // (R4a's prototype: a view's file 0 is its program's.)
-    let u = match a.view {
-        Some(v) => v.uri.clone(),
-        None => a.uri.clone(),
-    };
-    lsp_base.probe_analysis(u[..], t0, target, take(&ed.open), ctx[..], a.program.clone())
+    // (File 0's URI: the program's, under a view, and the result seen as the same module.)
+    var b = lsp_base.probe_analysis(a.root_uri(), t0, target, take(&ed.open), ctx[..], a.program.clone());
+    if a.view.is_some() {
+        let _ = lsp_base.set_view(&b, a.home(), a.uri[..]);
+    }
+    b
 }
 
 /// `{closure@file:line:col}` read as `{closure}` (klc's `fix_checks`' `norm`).
@@ -2002,19 +2004,17 @@ fn fresh(sv: *Server, uri: str) -> Option<Analysis> {
     let (context, program) = sv.program_of(uri);
     let open = sv.open_docs();
     let t = sv.target.clone();
-    // R4a's prototype: the program's analysis made fresh, seen as the module (lsp_server.kl
-    // `viewed`'s rule, decision 9 (b)'s case kept).
-    if lsp_base.r4a_on() {
-        if let Some(pu) = program.clone() {
-            let j = sv.find(pu[..]);
-            if j >= 0 {
-                let ptext = sv.docs[j].text.clone();
-                let none: [dyn]String = [];
-                var a = lsp_base.probe_analysis(pu[..], ptext, t[..], open.clone(), none[..], None);
-                let m = lsp_base.module_index(&a, lsp_base.uri_to_path(uri)[..]);
-                if m > 0 && lsp_base.checked_text(&a, m, text[..]) && !(lsp_base.falls_back(&a) && lsp_base.hides(&a, m)) && lsp_base.set_view(&a, m, uri) {
-                    return Some(a);
-                }
+    // (A module of an open program: the program's analysis made fresh, seen as the module, as
+    // lsp_server.kl `viewed` does, decision 9 (b)'s case kept: R4b.)
+    if let Some(pu) = program.clone() {
+        let j = sv.find(pu[..]);
+        if j >= 0 {
+            let ptext = sv.docs[j].text.clone();
+            let none: [dyn]String = [];
+            var a = lsp_base.probe_analysis(pu[..], ptext, t[..], open.clone(), none[..], None);
+            let m = lsp_base.module_index(&a, lsp_base.uri_to_path(uri)[..]);
+            if m > 0 && lsp_base.checked_text(&a, m, text[..]) && !(lsp_base.falls_back(&a) && lsp_base.hides(&a, m)) && lsp_base.set_view(&a, m, uri) {
+                return Some(a);
             }
         }
     }
@@ -2250,13 +2250,11 @@ pub fn prepare_rename(sv: *Server, p: *const Json) -> Option<Result<Json, String
         return Some(Ok(Json.Null));
     }
     let a = sv.analysis_mut(k);
-    let off = a.lines.offset(a.text(), line, col);
-    let found = target_at(a, off);
-    match found {
+    let off = a.offset_at(line, col);
+    match target_at(a, off) {
         Ok(Some(t)) => {
             let decl = decl_path(a, &t.what);
             let j = Obj.new().put("range", lsp_base.range(a, t.span)).put("placeholder", Json.Str(t.name)).done();
-            lsp_base.clear_view(a);
             // (C1: and a name declared in a lost document: its rename edits that document. The
             // other documents it would edit are known only to the rename, which refuses them.)
             if let Some(path) = decl {
@@ -2266,14 +2264,8 @@ pub fn prepare_rename(sv: *Server, p: *const Json) -> Option<Result<Json, String
             }
             Some(Ok(j))
         }
-        Ok(None) => {
-            lsp_base.clear_view(a);
-            Some(Ok(Json.Null))
-        }
-        Err(e) => {
-            lsp_base.clear_view(a);
-            Some(Err(e))
-        }
+        Ok(None) => Some(Ok(Json.Null)),
+        Err(e) => Some(Err(e)),
     }
 }
 
@@ -2309,7 +2301,7 @@ fn rename_in(sv: *Server, p: *const Json) -> Result<Json, String> {
     // programs using its module.
     var an: [dyn]Analysis = [];
     an.push(doc);
-    let off = an[0].lines.offset(an[0].text(), line, col);
+    let off = an[0].offset_at(line, col);
     let Some(t) = target_at(&an[0], off)? else { return Err(format("there is no name here to rename")) };
     let tw = &t.what;
     if let What.Lifetime(decl) = *tw {
@@ -2343,7 +2335,8 @@ fn rename_in(sv: *Server, p: *const Json) -> Result<Json, String> {
             var doc_is_program = false;
             for it in an[0].m.items.iter() {
                 if let Item.Fn(f) = *it {
-                    if f.method.is_none() && an[0].sy.text(f.name.name) == "main" && (an[0].view.is_none() || an[0].in_main(f.name.span.lo)) {
+                    // (Never a module seen in its program's analysis: R4b.)
+                    if f.method.is_none() && an[0].sy.text(f.name.name) == "main" && an[0].view.is_none() {
                         doc_is_program = true;
                     }
                 }
@@ -2441,8 +2434,15 @@ fn rename_in(sv: *Server, p: *const Json) -> Result<Json, String> {
         }
     }
     if !label {
+        // (A local's own file alone: R4b's E1.)
+        var only = -1;
+        if let What.Def(d) = *tw {
+            if let Def.Local(sp) = *d {
+                only = an[0].src.file_at(sp.lo);
+            }
+        }
         for i in first..an.len {
-            unchecked_names(&an[i], all[..], t.name[..], new[..])?;
+            unchecked_names(&an[i], all[..], t.name[..], new[..], if i == 0 { only } else { -1 })?;
         }
     }
     let tg = sv.target.clone();
@@ -2578,12 +2578,12 @@ fn rename_lifetime(sv: *Server, doc: *Analysis, decl: Span, old: str, new0: str)
             return Err(format("can't rename `'", old, "` to `'", new, "`: `'", new, "` is written at ", place(doc, q.span.lo), ", where `'", old, "` is in scope"));
         }
     }
-    let Some(path) = file_path(doc, 0) else { return Err(format("the document has no file")) };
+    let Some(path) = file_path(doc, doc.src.file_at(doc.base() as u32)) else { return Err(format("the document has no file")) };
     var all: [dyn]Edit = [];
     let ob = lts.of_binder(b);
     for qi in ob.iter() {
         let sp = lts.quotes[*qi].span;
-        all.push(Edit { path: path.clone(), lo: sp.lo as i64 + 1, hi: sp.hi as i64, text: format(new), label: -1 });
+        all.push(Edit { path: path.clone(), lo: sp.lo as i64 - doc.base() + 1, hi: sp.hi as i64 - doc.base(), text: format(new), label: -1 });
     }
     let rn = format("renaming the lifetime `'", old, "` to `'", new, "`");
     let tg = sv.target.clone();

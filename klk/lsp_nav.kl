@@ -21,10 +21,22 @@ use lsp_traits;
 use lsp_iter;
 use lsp_lifetimes;
 
+/// Places as Locations, in their order; but a module seen in its program's analysis (R4b) lists
+/// its own places first, as its own analysis did (the program's file comes first by position).
 fn locations(a: *const Analysis, spans: []const Span) -> Json {
     var out: [dyn]Json = [];
+    let viewed = a.view.is_some();
     for sp in spans.iter() {
-        out.push(lsp_base.location(a, *sp));
+        if !viewed || a.in_main(sp.lo) {
+            out.push(lsp_base.location(a, *sp));
+        }
+    }
+    if viewed {
+        for sp in spans.iter() {
+            if !a.in_main(sp.lo) {
+                out.push(lsp_base.location(a, *sp));
+            }
+        }
     }
     Json.Arr(out)
 }
@@ -162,8 +174,8 @@ pub fn implementation(a: *Analysis, uri: str, off: i64, target: str) -> Option<J
 
 /// The item a `use m.{x}` entry of the document at `off` brings in (klc's rename `import_at`).
 pub fn import_at(a: *const Analysis, off: i64) -> Option<Use> {
-    // (R4a's prototype: the viewed module's.)
-    let h = lsp_base.home(a);
+    // (The document's module's: R4b.)
+    let h = a.home();
     if a.mm.imports.len <= h {
         return None;
     }

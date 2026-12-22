@@ -17,7 +17,8 @@ each of its modules U, one session: the program opened, then U, then requests ab
 The same requests about the program's own file follow (a control: they must not move). Each
 session is replayed (`klc lsp --replay`) twice, without and with `KLK_LSP_R4A=1`, and the answers
 are compared by request id (with --klc-today, today's way is that build's answers, without the
-variable: R4b's check of a build where the program's analysis answers by default). The broken variant (decision 9 (b)'s case) gives the program's file an
+variable: R4b's check of a build where the program's analysis answers by default; since R4b,
+SELF_HOSTING_PLAN §123, the variable is gone and --klc-today is the only form). The broken variant (decision 9 (b)'s case) gives the program's file an
 unknown name first, so its analysis stops early and the module falls back to its own analysis.
 
 Writes DIR/results.json (every request: kind, module, class, both answers when they differ) and
@@ -313,10 +314,26 @@ def items(r):
     return None
 
 
-def classify(a, b, mods):
-    """`a` today's reply, `b` the program's (whole JSON-RPC messages or None)."""
+def sans_ranges(r):
+    """An outline (documentSymbol's reply) without its symbols' `range`s (R4b's decision 7 gives
+    them the item's whole text; `selectionRange` kept)."""
+    if isinstance(r, dict):
+        return {k: sans_ranges(v) for k, v in r.items() if k != 'range'}
+    if isinstance(r, list):
+        return [sans_ranges(v) for v in r]
+    return r
+
+
+def classify(a, b, mods, kind=''):
+    """`a` today's reply, `b` the program's (whole JSON-RPC messages or None). `kind`: the
+    request's (documentSymbol's replies differing in their ranges alone are `range`)."""
     if a == b:
         return 'same'
+    if kind == 'documentSymbol' and a is not None and b is not None and 'result' in a and 'result' in b:
+        if sans_ranges(a['result']) == sans_ranges(b['result']):
+            return 'range'
+        if unqualify(sans_ranges(a['result']), mods) == unqualify(sans_ranges(b['result']), mods):
+            return 'range+view'
     if a is not None and b is not None and 'error' in a and 'error' in b and unqualify(a['error'], mods) == unqualify(b['error'], mods):
         return 'view'
     if a is None or b is None or 'error' in a or 'error' in b:
@@ -376,7 +393,7 @@ def run_one(a, name, prog, mod, broken, tmp):
     rows = []
     for i, meta in sorted(s.meta.items()):
         x, y = today[0].get(i), prog_way[0].get(i)
-        c = classify(x, y, mods)
+        c = classify(x, y, mods, meta.get('kind', ''))
         row = dict(meta, id=i, cls=c)
         if c != 'same':
             row['today'] = x
@@ -436,7 +453,7 @@ def main():
             k = ('broken' if r['broken'] else 'clean', row['who'], row['kind'])
             counts.setdefault(k, {}).setdefault(row['cls'], 0)
             counts[k][row['cls']] += 1
-    classes = ['same', 'order', 'view', 'richer', 'poorer', 'location', 'other', 'error']
+    classes = ['same', 'order', 'view', 'richer', 'poorer', 'location', 'other', 'error', 'range', 'range+view']
     print('variant who kind ' + ' '.join(classes))
     for k in sorted(counts):
         print(' '.join(k), ' '.join(str(counts[k].get(c, 0)) for c in classes))

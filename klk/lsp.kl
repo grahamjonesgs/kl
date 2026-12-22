@@ -86,10 +86,8 @@ fn at(sv: *Server, p: *const Json, f: fn(*Analysis, str, i64, str) -> Option<Jso
     }
     let t = sv.target.clone();
     let a = sv.analysis_mut(k);
-    let off = a.lines.offset(a.text(), line, col);
-    let r = f(a, uri[..], off, t[..]);
-    lsp_base.clear_view(a);
-    r
+    let off = a.offset_at(line, col);
+    f(a, uri[..], off, t[..])
 }
 
 fn handle_message(sv: *Server, m: *const Json, cancel: bool) -> Option<i64> {
@@ -193,6 +191,7 @@ fn request(sv: *Server, method: str, id: Json, p0: *const Json) -> Option<i64> {
         } else {
             Some(Ok(lsp_fix.code_actions(sv, &p)))
         };
+        sv.unview();
         match r {
             Some(Ok(j)) => sv.reply(id, j),
             // RequestFailed: the client shows the message.
@@ -235,17 +234,12 @@ fn request(sv: *Server, method: str, id: Json, p0: *const Json) -> Option<i64> {
         let uri = lsp_server.uri_of(&p);
         let k = sv.viewed(uri[..]);
         result = Some(if k < 0 { Json.Null } else { lsp_tokens.semantic_tokens(sv.analysis_mut(k)) });
-        if k >= 0 {
-            lsp_base.clear_view(sv.analysis_mut(k));
-        }
     } else if method[..] == "textDocument/documentSymbol" {
         let uri = lsp_server.uri_of(&p);
         let k = sv.viewed(uri[..]);
         result = Some(if k < 0 { json.empty_arr() } else { lsp_symbols.document_symbols(sv.analysis_of(k)) });
-        if k >= 0 {
-            lsp_base.clear_view(sv.analysis_mut(k));
-        }
     }
+    sv.unview();
     match result {
         Some(r) => sv.reply(id, r),
         None => unsupported(sv, id, method[..]),
@@ -373,17 +367,30 @@ fn formatting(sv: *Server, p: *const Json, range: bool) -> Json {
 }
 
 /// `workspace/symbol`: the declarations of every module of the open documents' last analyses
-/// (not klc's libraries) whose name contains the query, in any case; a generic item once.
+/// (not klc's libraries) whose name contains the query, in any case; a generic item once. A module
+/// of an open program is read in its program's analysis (`viewed`, R4b), once a program.
 fn workspace_symbols(sv: *Server, p: *const Json) -> Json {
     let query = unicode.to_lowercase(p.str_at(["query"][..]).unwrap_or(""));
     let uris = sv.uris();
     var seen: [dyn]String = [];
+    var read: [dyn]i64 = [];
     var out: [dyn]Json = [];
     for u in uris.iter() {
-        let k = sv.analysed(u[..]);
+        let k = sv.viewed(u[..]);
+        sv.unview();
         if k < 0 {
             continue;
         }
+        var again = false;
+        for r in read.iter() {
+            if *r == k {
+                again = true;
+            }
+        }
+        if again {
+            continue;
+        }
+        read.push(k);
         let found = lsp_symbols.workspace_items(sv.analysis_mut(k), query[..]);
         for it in found.iter() {
             var dup = false;

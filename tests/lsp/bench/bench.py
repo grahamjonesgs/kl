@@ -56,12 +56,13 @@ The scenarios:
                      most of klk): a keystroke in lsp_server.kl
   r4a-main           (not run by default; SELF_HOSTING_PLAN §120, R4a) main.kl and check.kl open
                      (a new server each run), settled; then requests about check.kl, each alone,
-                     timed to its answer: a hover first (`first`: today it makes check.kl's own
-                     analysis), then hover, definition, references, prepareRename, completion,
-                     signatureHelp, documentSymbol, semanticTokens/full, codeAction (the whole
-                     text) and a rename of a local. The times are every request's but the first;
-                     the note gives each kind's median. Run with KLK_LSP_R4A=1 in the environment
-                     for the program's way (R4a's prototype: the program's analysis answers).
+                     timed to its answer: a hover first (`first`: before R4b it made check.kl's
+                     own analysis; since R4b, §123, the program's analysis answers), then hover,
+                     definition, references, prepareRename, completion, signatureHelp,
+                     documentSymbol, semanticTokens/full, codeAction (the whole text) and a rename
+                     of a local. The times are every request's but the first; the note gives each
+                     kind's median. (R4a's prototype answered from the program only under
+                     KLK_LSP_R4A=1; R4b has no switch: compare with `--klc` a base build.)
   r4a-tools          the same with tools.kl and lsp_server.kl (its program: lsp_server.kl isn't
                      main.kl's module)
   restore            the five open, each one's documentSymbol asked (as VS Code does at an open:

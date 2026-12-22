@@ -4939,6 +4939,29 @@ Open:
 - The incremental borrow check stays deferred (the design: whole-program sets and function order
   are part of the result).
 
+## Phase A: R4b, module answers from the program (2026-12-22; SELF_HOSTING_PLAN §123)
+
+Branch `lspR4b` from d0869336 (R4a + R7 on main bcd614f3); the post-h2 plan's R4b, after decisions
+9 (a), 9 (b) and 9 (c).
+- **Done:** a request about a module of an open program is answered from the program's analysis
+  through a document view (lsp_base.kl `View`: the module's file index, base and lines; no
+  padding); every module-0 site of klk/tools/r4a-sites.txt; the outline, labels and declarations
+  per module; the outline's full range (decision 7) and no module prefix in it; the document's own
+  places first; E1 (a local's rename checks its own file); R4a's `KLK_LSP_R4A` switch removed.
+  Parity against K0 falls under 9, 9 (b), 9 (c) and decision 7; lspgold stored by key (4,661); the
+  bench's five-editor-check 2.0 to 1.0 U, five-burst-vscode 2.8 to 1.8 U, the first request about
+  a module 2 s to 0.02 s.
+
+Open:
+- five-burst stays at 2 U against [R4]'s 1.3 U (as before R4b): the first keystroke's analysis is
+  under way when the burst's last arrives. An analysis abandoned for a newer text, or a short wait
+  before starting one, would meet it (R5/R6's ground).
+- documentSymbol lexes the module per request (26 ms in check.kl, 16 before): keep the tokens
+  with the captured tree if it matters.
+- sh6.py OWN_RECORDS has one entry (`fixture lazy`'s restore death, which now poisons ZU): the
+  C3 path it was written for (a death in ZP's analysis made through a module's own analysis) is
+  no longer reachable there.
+
 ## 2. Open: the language
 
 - **klc's borrowing iterators' private field is readable** (found by

@@ -754,13 +754,16 @@ fn trait_members(a: *Analysis, t: i64) -> [dyn]Json {
 
 /// The completion items at offset `off` of the document (klc's `complete`).
 fn complete(a: *Analysis, uri: str, off0: i64, target: str) -> [dyn]Json {
+    // (`off` and `start` are offsets in the document's text, `b + off` and `ps` positions: R4b.)
     let text_s = format(a.text());
     let t = text_s[..];
-    let off = if off0 > t.len { t.len } else { off0 };
+    let b = a.base();
+    let off = if off0 - b > t.len { t.len } else if off0 < b { 0 } else { off0 - b };
     var start = off;
     while start > 0 && is_ident(t[start - 1]) {
         start -= 1;
     }
+    let ps = b + start;
     // `use NAME` and `use NAME.{a, b`.
     let line = t[line_start(t, start)..start];
     let words = words_of(line);
@@ -772,17 +775,17 @@ fn complete(a: *Analysis, uri: str, off0: i64, target: str) -> [dyn]Json {
         let rest = lt[4..];
         let k = diag.find_from(rest, ".{", 0);
         if k >= 0 && !has(rest[k + 2..], "}") {
-            return use_list(a, uri, unicode.trim(rest[..k]), off, target);
+            return use_list(a, uri, unicode.trim(rest[..k]), b + off, target);
         }
     }
     if start > 0 && t[start - 1] == '.' {
-        return complete_member(a, uri, start - 1, off, target);
+        return complete_member(a, uri, ps - 1, b + off, target);
     }
     // Inside `Trait<` (a bound, an `impl`'s header: milestone I-b): its associated types'
     // bindings first, `Item = `.
     if let Some(ota) = open_trait_args(t[..start]) {
         var tr = -1;
-        let xs7 = lsp_common.traits_seen(a, start, true);
+        let xs7 = lsp_common.traits_seen(a, ps, true);
         for s in xs7.iter() {
             if s.name[..] == ota.name[..] {
                 tr = s.t;
@@ -811,7 +814,7 @@ fn complete(a: *Analysis, uri: str, off0: i64, target: str) -> [dyn]Json {
             if td.params.len == 0 {
                 return out;
             }
-            let xs8 = complete_types(a, start);
+            let xs8 = complete_types(a, ps);
             for j in xs8.iter() {
                 out.push(j.clone());
             }
@@ -828,7 +831,7 @@ fn complete(a: *Analysis, uri: str, off0: i64, target: str) -> [dyn]Json {
             let d = builtin_doc(*bd);
             out.push(item(*bd, CI_INTERFACE, format("bound"), d[..]));
         }
-        let xs9 = lsp_common.traits_seen(a, start, true);
+        let xs9 = lsp_common.traits_seen(a, ps, true);
         for s in xs9.iter() {
             if s.t < 9 {
                 continue;
@@ -853,10 +856,10 @@ fn complete(a: *Analysis, uri: str, off0: i64, target: str) -> [dyn]Json {
     }
     // Milestone W's review: a trait's name after `impl `, in `#[derive(` and after `trait NAME:`;
     // an `impl`'s missing methods inside it.
-    if let Some(v) = lsp_complete_traits.trait_name_completion(a, uri, &tk, start, target) {
+    if let Some(v) = lsp_complete_traits.trait_name_completion(a, uri, &tk, ps, target) {
         return v;
     }
-    if let Some(v) = lsp_complete_traits.missing_methods(a, uri, start, off, target) {
+    if let Some(v) = lsp_complete_traits.missing_methods(a, uri, ps, b + off, target) {
         if v.len > 0 {
             return v;
         }
@@ -872,7 +875,7 @@ fn complete(a: *Analysis, uri: str, off0: i64, target: str) -> [dyn]Json {
     match closure_probe(t, start, off, "kl__complete") {
         Some(pt) => {
             let p = probe(a, uri, pt, target);
-            let xs12 = visible_locals(&p, start);
+            let xs12 = visible_locals(&p, p.base() + start);
             for k in xs12.iter() {
                 // (klc shows the probe's type by this analysis' tables: its ids, `{closure@..}`
                 // included, are this analysis'.)
@@ -882,7 +885,7 @@ fn complete(a: *Analysis, uri: str, off0: i64, target: str) -> [dyn]Json {
             }
         }
         None => {
-            let xs13 = visible_locals(a, start);
+            let xs13 = visible_locals(a, ps);
             for k in xs13.iter() {
                 let ty = a.index.locals[*k].ty;
                 let name = a.index.locals[*k].name.clone();
@@ -955,8 +958,8 @@ fn complete(a: *Analysis, uri: str, off0: i64, target: str) -> [dyn]Json {
         }
         out.push(item(l[..], CI_ENUM, format("enum"), doc[..]));
     }
-    // (R4a's prototype: the viewed module's `use`s.)
-    let h = lsp_base.home(a);
+    // (The document's module's `use`s: R4b.)
+    let h = a.home();
     if a.mm.list.len > h {
         for k in 0..a.mm.list[h].uses.len {
             var detail = format("module");
@@ -977,7 +980,7 @@ fn complete(a: *Analysis, uri: str, off0: i64, target: str) -> [dyn]Json {
         out.push(item(d.name[..], CI_MODULE, format("device"), ""));
     }
     // The program's traits the file sees by name (`Shape.area(&s)`), and the prelude's `drop`.
-    let xs14 = lsp_common.traits_seen(a, start, false);
+    let xs14 = lsp_common.traits_seen(a, ps, false);
     for s in xs14.iter() {
         if s.t < 9 {
             continue;
@@ -989,7 +992,7 @@ fn complete(a: *Analysis, uri: str, off0: i64, target: str) -> [dyn]Json {
         }
         out.push(item(s.name[..], CI_INTERFACE, format("trait"), doc[..]));
     }
-    let here = mod_at(a, start);
+    let here = mod_at(a, ps);
     if !lsp_common.hides_prelude(a, here, "drop") {
         let bd = builtin_doc("drop");
         out.push(item("drop", CI_FUNCTION, format("built-in"), bd[..]));
@@ -1045,11 +1048,11 @@ fn transplant(from: *const Tys, to: *Tys, t: i64) -> i64 {
 }
 
 /// The label an item keyed `key` has in the document: the key itself for the document's own (no
-/// `.`), else the name a `use m.{a}` of the document brings it in under (klc's `label`).
+/// `.`), else the name a `use m.{a}` of the document brings it in under (klc's `label`). A module
+/// seen in its program's analysis (R4b): its own are keyed `m.x`, and the program's file's
+/// (bare) it can't name.
 fn item_label(a: *const Analysis, key: str) -> Option<String> {
-    // (R4a's prototype: the viewed module's own are keyed `m.x`; the program's file's, bare, it
-    // can't name.)
-    let h = lsp_base.home(a);
+    let h = a.home();
     if h > 0 && h < a.mm.list.len {
         let pre = format(a.mm.list[h].name, ".");
         if key.len > pre.len && key[..pre.len] == pre[..] && !has(key[pre.len..], ".") {
@@ -1474,8 +1477,8 @@ fn global_type(a: *Analysis, key: str) -> String {
 /// found with `use NAME;` in its place (klc's `use_list`).
 fn use_list(a: *Analysis, uri: str, name: str, off: i64, target: str) -> [dyn]Json {
     let t = a.text();
-    let ls = line_start(t, off);
-    let le = line_end(t, off);
+    let ls = line_start(t, off - a.base());
+    let le = line_end(t, off - a.base());
     let pt = format(t[..ls], "use ", name, ";", t[le..]);
     var p = probe(a, uri, pt, target);
     var m = -1;
@@ -1635,9 +1638,13 @@ fn drop_into_iter(out: [dyn]Json) -> [dyn]Json {
 }
 
 /// Completion after the `.` at `dot` (klc's `complete_member`).
-fn complete_member(a: *Analysis, uri: str, dot: i64, off: i64, target: str) -> [dyn]Json {
+fn complete_member(a: *Analysis, uri: str, pdot: i64, poff: i64, target: str) -> [dyn]Json {
     let text_s = format(a.text());
     let t = text_s[..];
+    // (`dot` and `off` offsets in the document's text; `pdot` and `poff` positions: R4b.)
+    let b = a.base();
+    let dot = pdot - b;
+    let off = poff - b;
     // The receiver as written, if it is a chain of names: `Board.switches`. After written type
     // arguments (`Stack.<i64>.`, milestone U's review) the chain is the type's: they are skipped.
     var cend = dot;
@@ -1672,7 +1679,7 @@ fn complete_member(a: *Analysis, uri: str, dot: i64, off: i64, target: str) -> [
                 let tr = unicode.trim(inside[k + 4..]);
                 let lt = diag.find_from(tr, "<", 0);
                 let tname = unicode.trim(if lt >= 0 { tr[..lt] } else { tr });
-                let x = seen_named(a, dot, true, tname);
+                let x = seen_named(a, pdot, true, tname);
                 if x >= 0 {
                     return fns_and_consts(a, x);
                 }
@@ -1703,7 +1710,7 @@ fn complete_member(a: *Analysis, uri: str, dot: i64, off: i64, target: str) -> [
     let type_pos = in_type_position(t[..cstart]);
     if chain.len == 1 && chain[0][..] == "Self" && impl_ty.is_none() {
         if let Some(tn) = lsp_common.enclosing_trait(t, dot) {
-            let x = seen_named(a, dot, false, tn);
+            let x = seen_named(a, pdot, false, tn);
             if x >= 0 {
                 if type_pos {
                     return lsp_complete_traits.assoc_items(a, x, true);
@@ -1713,10 +1720,10 @@ fn complete_member(a: *Analysis, uri: str, dot: i64, off: i64, target: str) -> [
         }
     }
     let root = chain[0].clone();
-    let root_ok = root.len > 0 && local_named(a, dot, root[..]) < 0;
+    let root_ok = root.len > 0 && local_named(a, pdot, root[..]) < 0;
     if root_ok {
-        // (R4a's prototype: the viewed module's `use`s.)
-        if let Some(u) = a.mm.used(lsp_base.home(a), root[..]) {
+        // (The document's module's `use`s: R4b.)
+        if let Some(u) = a.mm.used(a.home(), root[..]) {
             if let Some(m) = u.dep {
                 // `module.`: its `pub` items; `module.Enum.`: the variants.
                 if chain.len == 1 {
@@ -1726,13 +1733,13 @@ fn complete_member(a: *Analysis, uri: str, dot: i64, off: i64, target: str) -> [
                 if chain.len == 2 {
                     let id = enum_named(a, key[..]);
                     if id >= 0 {
-                        return enum_items(a, id, dot);
+                        return enum_items(a, id, pdot);
                     }
                     let sid = struct_named(a, key[..]);
                     if sid >= 0 {
-                        var out = lsp_common.type_functions(a, sid * 2, false, dot);
+                        var out = lsp_common.type_functions(a, sid * 2, false, pdot);
                         let st = a.tys.mk(Type.Struct(sid));
-                        let xs21 = type_trait_items(a, st, dot);
+                        let xs21 = type_trait_items(a, st, pdot);
                         for j in xs21.iter() {
                             out.push(j.clone());
                         }
@@ -1772,7 +1779,7 @@ fn complete_member(a: *Analysis, uri: str, dot: i64, off: i64, target: str) -> [
                 }
                 let fb = builtin_doc("f64.from_bits");
                 out.push(item("from_bits", CI_FUNCTION, format("f64.from_bits(bits: u64) -> f64"), fb[..]));
-                let xs22 = number_trait_items(a, types.F64, dot);
+                let xs22 = number_trait_items(a, types.F64, pdot);
                 for j in xs22.iter() {
                     out.push(j.clone());
                 }
@@ -1786,7 +1793,7 @@ fn complete_member(a: *Analysis, uri: str, dot: i64, off: i64, target: str) -> [
                     out.push(item(*n, CI_CONSTANT, root.clone(), bd[..]));
                 }
                 let ty = a.tys.mk(Type.Int(it));
-                let xs23 = number_trait_items(a, ty, dot);
+                let xs23 = number_trait_items(a, ty, pdot);
                 for j in xs23.iter() {
                     out.push(j.clone());
                 }
@@ -1826,7 +1833,7 @@ fn complete_member(a: *Analysis, uri: str, dot: i64, off: i64, target: str) -> [
         }
         // `Shape.` and `T.` (milestone W): a trait's functions, a type parameter's bounds'.
         if chain.len == 1 {
-            let x = seen_named(a, dot, false, root[..]);
+            let x = seen_named(a, pdot, false, root[..]);
             if x >= 0 {
                 return lsp_common.trait_items(a, x);
             }
@@ -1839,7 +1846,7 @@ fn complete_member(a: *Analysis, uri: str, dot: i64, off: i64, target: str) -> [
                 }
             }
             if is_param {
-                if let Some(bs) = lsp_common.param_bounds(a, root[..], dot) {
+                if let Some(bs) = lsp_common.param_bounds(a, root[..], pdot) {
                     var out: [dyn]Json = [];
                     for b in bs.iter() {
                         // Milestone I: in a type, the bounds' associated types (`T.Item`); in an
@@ -1854,12 +1861,12 @@ fn complete_member(a: *Analysis, uri: str, dot: i64, off: i64, target: str) -> [
         // `Enum.` and `Struct.`: the variants, and the type's associated functions (milestone R).
         // A type brought in by `use m.{T}` is `m.T`.
         if chain.len == 1 {
-            let key = if a.mm.list.len > 0 { a.mm.key(&a.sy, root[..], dot) } else { root.clone() };
+            let key = if a.mm.list.len > 0 { a.mm.key(&a.sy, root[..], pdot) } else { root.clone() };
             let id = enum_named(a, key[..]);
             if id >= 0 {
-                var out = enum_items(a, id, dot);
+                var out = enum_items(a, id, pdot);
                 let et = a.tys.enum_ty(id);
-                let xs25 = type_trait_items(a, et, dot);
+                let xs25 = type_trait_items(a, et, pdot);
                 for j in xs25.iter() {
                     out.push(j.clone());
                 }
@@ -1867,9 +1874,9 @@ fn complete_member(a: *Analysis, uri: str, dot: i64, off: i64, target: str) -> [
             }
             let sid = struct_named(a, key[..]);
             if sid >= 0 {
-                var out = lsp_common.type_functions(a, sid * 2, false, dot);
+                var out = lsp_common.type_functions(a, sid * 2, false, pdot);
                 let st = a.tys.mk(Type.Struct(sid));
-                let xs26 = type_trait_items(a, st, dot);
+                let xs26 = type_trait_items(a, st, pdot);
                 for j in xs26.iter() {
                     out.push(j.clone());
                 }
@@ -1896,7 +1903,7 @@ fn complete_member(a: *Analysis, uri: str, dot: i64, off: i64, target: str) -> [
     var blen = 0;
     for k in 0..p.index.exprs.len {
         let x = p.index.exprs[k];
-        if (x.span.hi as i64) == dot && !p.tys.is_flexible(x.ty) {
+        if (x.span.hi as i64) == p.base() + dot && !p.tys.is_flexible(x.ty) {
             let len = x.span.hi as i64 - x.span.lo as i64;
             // (max_by_key: the last of the greatest.)
             if best < 0 || len >= blen {
@@ -1907,7 +1914,7 @@ fn complete_member(a: *Analysis, uri: str, dot: i64, off: i64, target: str) -> [
     }
     if best >= 0 {
         let ty = p.index.exprs[best].ty;
-        let out = members(&p, ty, dot);
+        let out = members(&p, ty, p.base() + dot);
         // `into_iter` only on what it can take.
         if !receiver_movable(a, chain[..], cstart, dot) {
             return drop_into_iter(out);
@@ -1923,11 +1930,11 @@ fn complete_member(a: *Analysis, uri: str, dot: i64, off: i64, target: str) -> [
         }
     }
     if recv.len > 0 && recv[0] >= '0' && recv[0] <= '9' && !starts_with(recv[..], "0x") && (has(recv[..], ".") || has(recv[..], "e") || has(recv[..], "E")) && text.parse_float(recv[..]).is_ok() {
-        return members(a, types.F64, dot);
+        return members(a, types.F64, pdot);
     }
     // Else by names: a local (or top-level variable) and its fields.
     var ty = -1;
-    let l = local_named(a, dot, chain[0][..]);
+    let l = local_named(a, pdot, chain[0][..]);
     if l >= 0 {
         ty = a.index.locals[l].ty;
     } else {
@@ -1963,7 +1970,7 @@ fn complete_member(a: *Analysis, uri: str, dot: i64, off: i64, target: str) -> [
     }
     var out: [dyn]Json = [];
     if ty >= 0 {
-        out = members(a, ty, dot);
+        out = members(a, ty, pdot);
     }
     if !receiver_movable(a, chain[..], cstart, dot) {
         return drop_into_iter(out);
@@ -1985,7 +1992,8 @@ fn in_header(before: str) -> bool {
     kw && count(line, '{') == count(line, '}')
 }
 
-/// Can a call on the receiver before `dot` (`chain`, its names from `cstart`) move it
+/// Can a call on the receiver before `dot` (`chain`, its names from `cstart`: offsets in the
+/// document's text) move it
 /// (`into_iter`): a local or a field of one not reached through a view, or a value made there;
 /// not an element (`v[0].`), `(*p).`, a top-level variable, or a field through a view (klc's
 /// `receiver_movable`).
@@ -2034,7 +2042,7 @@ fn receiver_movable(a: *const Analysis, chain: []const String, cstart: i64, dot:
     if cstart > 0 && t[cstart - 1] == '*' {
         return false;
     }
-    let l = local_named(a, dot, chain[0][..]);
+    let l = local_named(a, a.base() + dot, chain[0][..]);
     if l < 0 {
         // A top-level variable, a module's item: not moved out.
         return false;
