@@ -22298,3 +22298,140 @@ Peaks (stage 2 RSS, ceiling 123,904 KiB): x86_64-linux 113,448 KiB, klausscpu-li
 - frozen: 8 fmtmut keys under tests/lint/ stored by key (`frozen.py --update`, never update-all). Two changed because KF21 edited their inputs (fix_fallback.kl, unused_variable.kl); six are new files with no record (let_and_return_brackets, needless_return_brackets, needless_var_batch, needless_var_typed_view, unused_result_temp, unused_variable_stored). Some of their mutants give fmt syntax errors (status 1), as 2,264 of the stored fmtmut records already do.
 
 Peaks (stage 2 RSS): s2-x86_64-linux 111,528 KiB, s2-klausscpu-linux 113,972 KiB.
+
+## 137. P8a: check's leaves (2026-12-22)
+
+Branch `p8a` from main 0cae555c, in ~/Documents/src/kl-p8a: the post-h2 design's P8a row
+(§3.4 of ~/.cache/kl-posth2-tmp/posth2-design.md), "check.kl's leaves into modules below it".
+The design put P8a before P8b and P8c because, without module parts, only leaves could leave the
+30,000-line file. P8c (§121) has since split the file into parts, so the size problem P8a was
+for is gone. Scratch, scripts and logs: ~/.cache/kl-p8a-tmp.
+
+### 137.1 The assessment: what P8a still buys
+
+An inventory of module `check` at 0cae555c (~/.cache/kl-p8a-tmp/leaves.py: every top-level item
+of check.kl and its eleven parts; its identifiers outside comments and strings; the items that
+name `Ck`, `Fs` or `self`, or another item of `check` that does, removed until nothing changes):
+
+| kind | items | lines (with doc comments) |
+|---|---|---|
+| `impl Ck` blocks (and `ConstEnv for Ck`) | 96 | 27,918 |
+| free items that reach `Ck` or `Fs` (`Ck`, `check`, `new_ck`, `new_fs`, `top_level`, `move_notes`, `len_hook`, the outlined tables) | 12 | 544 |
+| **leaves**: free items that depend on nothing in `check` but other leaves | 163 | 2,168 |
+
+The leaves, by what they are:
+
+| group | lines | verdict |
+|---|---|---|
+| the checker's state types and their constructors (`Fs`, `LocalKind`, `LoopCtx`, `Partial`, `Dest`, `RootKind`, `ReadOnly`, `Access`, `Origin`, `HandlerOut`, `DynPos`, ...) | about 500 | stay: they are `Ck`'s and `Fs`'s field types, used only by the checker's methods; out of `check` they would be a module of types with no code |
+| one part's message and diagnostic helpers (`condition_text`, `builtin_range_struct`, `test_called`, `int_text`, `range_text`, `owner_words`, `closure_shape`, `fn_shown`, ...), each beside its only user | about 400 | stay: P8c put each with its user on purpose |
+| tables of built-in method names (`OPTION_METHODS`, `RESULT_J`, `DYN_METHODS`, `D_METHODS`, `ITERATOR_METHODS`, f64's tables, `OP_NAMES`) and the functions over them | about 150 | stay: lsp_complete.kl reads five of them as `check.X` (a language-server file: not edited here), and the rest are each one part's |
+| `vararg`'s 128-bit constant arithmetic (`vararg_const`, `i128_*`, `mul64`, `shl128`, `sar128`) | 172 | stay, for now: the `i128_*` functions are ovf.kl's domain (the compiler's `i128` values as `Wide`s), but ovf.kl is an existing module, not a new one below `check`, and only check_calls uses them; a candidate for a later step that moves them there |
+| the conversions over `Tys` (`coerces`, `lendable`, `const_for_mut`, `writable_view`, `outer_view`, `const_view`, `mutable_view`) | 109 | stay: the language's implicit conversions, the checker's own rules, used only by its parts |
+| `owner_of`, `shown_j`, `postfix_operand` | about 60 | stay: used by lsp_complete.kl, lsp_rename.kl, loans.kl and ownstage.kl (files other branches edit) |
+| **LT2's audited sets and the tests on a plain view argument's type** (check_infer.kl's two sections: `lt2_set`, `lt2_r9`, `lt2_params`, `param_listed`, `lt2_w_set`, `lt2_w_params`, `pa_drop_code`, `pa_w_ok`, `pa_hidden_owner` and their helpers) | 548 | **move**: one domain, already two contiguous sections; mono.kl, instcheck.kl and selfcheck.kl `use check` for these alone |
+| **small generic helpers on lists and ASCII text the parts share** (`i64_in`, `copy_i64s`, `copy_spans`, `same_i64s`, `str_in`, `starts_with`, `ends_with`, `contains`, `trim_start`, `trim_both`, `rfind_dot`, `join_strs`, `was_were`) | 99 (13 functions) | **move**: two of them are LT2's helpers' dependencies, and the rest are the "generic helpers used across parts" P8c left "where they sat" (§121.1) |
+
+So the true leaves are about 2,200 lines, not the design's 3,000 to 5,000, and most of them belong
+where they are. **Worth doing, in a reduced form:** not for check.kl's size (P8c did that), but
+for the module structure: LT2's rows and tests, which the checker, mono and instcheck must
+agree on, become one module that all of them read (selfcheck.kl too), and mono.kl, instcheck.kl
+and selfcheck.kl lose their direct `use check;` (three edges). That is all it buys. It does **not**
+decouple the back end from the checker: each of the three still reaches `check` through other
+modules (mono.kl through contexts.kl, `check.Ck`, and viewparams.kl, `check.Done` and `check.shown_j`;
+instcheck.kl through graph.kl and ownstage.kl, `check.shown_j`; selfcheck.kl through pipeline.kl,
+loans.kl and graph.kl).
+
+**Not worth doing:** the rest. The state types, the per-part message helpers and the conversions
+are the checker's own and would leave it only to come back as `use`s; the method tables and the
+three helpers the borrow checker and the language server read are held by files other branches
+edit (lsp_complete.kl, lsp_rename.kl, loans.kl, ownstage.kl), so moving them would be edits
+there. The generic text helpers are duplicated across klk (`contains`, `ends_with`, `starts_with`
+in callonly.kl, diag.kl, build.kl, lsp_complete.kl, lint_rules.kl, ...): merging those is a
+de-duplication, not a move, and not this step.
+
+### 137.2 What moved
+
+| module | lines | what |
+|---|---|---|
+| **plainargs.kl** (new) | 574 (548 moved) | check_infer.kl's sections "LT2's audited sets" and "LT2's helpers on a `Tys`", whole and in order: `lt2_set`, `lt2_r9`, `lt2_params`, `param_listed`, `lt2_w_set`, `lt2_w_params`, `pa_drop_code`, `pa_drop_code_in`, `pa_w_ok`, `pa_lib_template`, `pa_holds_trait_object`, `pa_w2_elem`, `pa_w_elem_ok`, `pa_w_source`, `pa_w_item`, `pa_w_item_go`, `pa_hidden_owner` (17 functions). Named for its rule, as callonly.kl and viewparams.kl are: the plain view arguments the library's templates may take |
+| **listtext.kl** (new) | 135 (99 non-blank moved; 124 before the doc comments) | `copy_i64s` (check.kl), `i64_in`, `rfind_dot` (check_calls), `trim_start`, `starts_with`, `join_strs` (check_exprs), `copy_spans` (check_infer), `same_i64s` (check_iter), `str_in`, `was_were` (check_methods), `ends_with`, `contains` (check_places), `trim_both` (check_traits) |
+
+Module `check` is now 30,096 lines (was 30,749; 30,093 before the review's doc fix-ups): check_infer.kl 3,011 -> 2,454, the others
+by 4 to 23 lines each. klc's modules 63 -> 65, klc-tools' 104 -> 106.
+
+**Edits, beyond the blocks moved** (~/.cache/kl-p8a-tmp/move.py does all of it, on the base tree):
+- visibility: `pub` on the moved functions the checker still calls (`pa_lib_template`,
+  `pa_holds_trait_object`, and eight of listtext's);
+- check.kl imports both by name (`use listtext.{...13 names}`, `use plainargs.{...8 names}`), so
+  every call in check.kl and its parts reads as before (P8b's parts share the owner's `use`s; `klc
+  lint` agrees the imports are used);
+- mono.kl, instcheck.kl, selfcheck.kl: `use check;` -> `use plainargs;` and 12 calls `check.X` ->
+  `plainargs.X`. None of the three names `check` in a `use` any more (they still reach it through other modules, 137.1);
+- comments: the two new modules' headers; the moved sections' headers lose their `infer:` word;
+  check.kl's and check_infer.kl's headers and check_calls.kl's `rfind_dot` section header; the
+  three users' "Relies on" lines and selfcheck.kl's "check.kl `lt2_params`";
+- gates.sh `KLC_MODULES` 63 -> 65 (invariant 13's count); ARCHITECTURE section 1 (the module
+  counts), section 2's map (the two modules under check), 2.3 (the table's line counts,
+  check_infer's row, and a paragraph on the two modules);
+- klk/tools/sh6-sites.txt regenerated (`sh6.py sites`): 306 sites, the keys the same as a
+  multiset, 99 places moved (lines in the check files that shifted).
+
+### 137.3 Checks
+
+Base: main's klc at 0cae555c (kf21's build, sources 6a8cb977..., the base's digest), copied to
+~/.cache/kl-p8a-tmp/base; the base tree from `git archive 0cae555c`. Heavy runs in one script
+under the corpus lock and kl-heavy.sh (~/.cache/kl-p8a-tmp/heavy1.sh, log heavy1.out), with
+`TMPDIR=~/.cache/kl-p8a-tmp/tmp`.
+
+- **klk's IR, normalised** (klk/tools/irnorm.py, ~/.cache/kl-p8a-tmp/irproof.sh): the base klc
+  on the base tree against the base klc on p8a's tree, main.kl at both targets and tools.kl at
+  x86_64-linux, with `(klk/)?(check(_[a-z]+)?|plainargs|listtext)\.kl` masked, the moved
+  functions' symbols mapped (`kl.plainargs::`, `kl.listtext::` -> `kl.check::`), and in the
+  base IR the columns of the 12 renamed calls' lines shifted by the 4 bytes `plainargs.` adds
+  per call before them (colmap.py: 15 locations at main.kl, 19 at tools.kl): **irnorm: the same**
+  at all three (6,047 / 6,047 / 8,361 functions). Before the column map the only differences
+  were those locations in mono.kl and instcheck.kl. Raw IR: 84,305,811 -> 84,306,835 bytes
+  (x86_64-linux; longer module names in symbols).
+- **The two compilers behave alike:** p8a's klc and the base klc give byte-identical IR for p8a's
+  main.kl (both targets) and tools.kl.
+- **Plain programs' IR, byte for byte:** every 8th tests/run program (130) at both targets, the
+  base klc against p8a's: 260 compiles, 0 differ (status and IR). The expect gate below covers
+  the corpus's IR sums.
+- **The fixed point** (`bootstrap/build.sh` at 5295ec12): holds, x86_64-linux 84,306,835 bytes,
+  klausscpu-linux 84,307,544, identical.
+- `klc lint -D warnings klk/main.kl klk/tools.kl`: silent. `klc fmt --check klk/*.kl`: clean.
+- **Speed** (`klc check klk/main.kl`, each on its own tree, 7 runs interleaved): median **1.64 s
+  (base) against 1.65 s (p8a)**: noise. Peak RSS median 111,524 -> 112,712 KiB (+1.1%).
+- **Fixed-point peaks** (the fixedpoint gate's ratchet): s2-x86_64-linux 112,868 KiB,
+  s2-klausscpu-linux 113,820 KiB, ceiling 123,904 (kf21's full gates on main: 111,528 / 113,972).
+- **Gates**, through `refactor_check.py --only build-info,corpus,expect,unittests,lint,lintrepo,fixedpoint
+  --allow-partial` (logs ~/.cache/kl-p8a-tmp/gates), with the two new files' fmt-repo records
+  stored first, by key (`expect.py --only fmt --update 'fmt klk/plainargs.kl' 'fmt
+  klk/listtext.kl'`: NEW `same`):
+
+| gate | result |
+|---|---|
+| build-info | PASS: current; 65 klk modules, no tool module (invariant 13) |
+| corpus | PASS |
+| expect | PASS: 25,963 jobs, 0 differ |
+| lint | PASS: 1,694 jobs, 0 differ |
+| lintrepo | PASS: klk lint-clean, 298 programs |
+| unittests | PASS: 33 passed |
+| fixedpoint | PASS (203 s): holds, `--dumps` identical |
+
+refactor_check: every record classified, 0 unexplained differences (PASS of a partial run). Not
+run (the full gates, the supervisor's): lintrun, unitgold, lspgold, lspnocache, frozen,
+selfcheck, props, applyfix, suite. frozen's fmtmut records read the frozen copies
+(tests/fmtmut/klk-sources.txt), so the edited files change none.
+
+### 137.4 Left
+
+- `vararg`'s `i128_*` arithmetic (check_calls.kl, 130 lines) belongs in ovf.kl beside the
+  compiler's other `i128` values: a move into an existing module, left for a later step.
+- `owner_of`, `shown_j`, `postfix_operand` and the method tables read by lsp_complete.kl could
+  leave `check` once the language-server and FX1 branches have merged; graph.kl, loans.kl and
+  ownstage.kl would then not need `check` for `shown_j`. viewparams.kl would still need
+  `check.Done` (and callonly.kl too), and contexts.kl `check.Ck`, so the back end keeps a
+  dependency on the checker after that follow-up as well.
+- De-duplicating the text helpers across klk (137.1).

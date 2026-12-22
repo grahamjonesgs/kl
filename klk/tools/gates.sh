@@ -170,7 +170,7 @@ gate() {
 }
 
 # klc's klk modules (invariant 13's count: update it deliberately when a compiler module is added or removed).
-KLC_MODULES=63
+KLC_MODULES=65
 
 build_info() {
     local want got

@@ -2033,17 +2033,6 @@ impl Ck {
     }
 }
 
-/// `s` without white space at either end (`trim_start`'s, then spaces,
-/// tabs, `\n` and `\r` at the end).
-fn trim_both(s: str) -> str {
-    let t = trim_start(s);
-    var n = t.len;
-    while n > 0 && (t[n - 1] == ' ' || t[n - 1] == '\t' || t[n - 1] == '\n' || t[n - 1] == '\r') {
-        n -= 1;
-    }
-    t[..n]
-}
-
 impl Ck {
     // ---- traits: `Type.NAME` and `Type.f` of a struct or enum, through a
     // trait when it has no function of its own of that name ----

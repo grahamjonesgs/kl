@@ -23,7 +23,7 @@
 //! `recheck_drops`). `graph.SC_GRAPH` as the borrow check's graphs are built (`graph_check`), and
 //! `loans.SC_LOANS` as the loans flow (`loans_check`).
 //!
-//! Relies on: hir.kl's program tables and the types of types.kl, check.kl, instcheck.kl and
+//! Relies on: hir.kl's program tables and the types of types.kl, plainargs.kl, instcheck.kl and
 //! mono.kl for recomputing what the passes recorded, holders/graph/loans for their states,
 //! pipeline.kl for the commands. Called from tools.kl only.
 //!
@@ -41,7 +41,7 @@ use hir;
 use hir.{Program, ExprKind, IdPair, Pat, BindMode, ImplFnKey};
 use types;
 use types.{Type};
-use check;
+use plainargs;
 use instcheck;
 use pipeline;
 use mono;
@@ -143,7 +143,7 @@ fn at(p: *Program, at: i64, ids: []const i64) {
 
 // ---- after the checker (point 1): every admission recorded -----------------------------------
 
-/// LT2's check (plan §38.29.14, NIT 2): a call of a template of LT2's set (check.kl
+/// LT2's check (plan §38.29.14, NIT 2): a call of a template of LT2's set (plainargs.kl
 /// `lt2_params`) given a plain view for a parameter the set admits there was admitted (recorded
 /// in `p.admitted`) or exempt.
 fn recorded(p: *Program) {
@@ -156,11 +156,11 @@ fn recorded(p: *Program) {
             }
             let done = p.admitted.call(cid) || p.admitted.exempt.contains(&cid);
             let Some(ident) = instcheck.identity(p, g) else { continue };
-            let Some(listed) = check.lt2_params(ident[..]) else { continue };
+            let Some(listed) = plainargs.lt2_params(ident[..]) else { continue };
             let tps = p.funcs[g].tparams.clone();
             var k = 0;
             while k < tps.len && k < targs.len {
-                if p.tys.is_pva(targs[k]) && check.param_listed(listed.clone(), p.tys.params[tps[k]].name[..]) {
+                if p.tys.is_pva(targs[k]) && plainargs.param_listed(listed.clone(), p.tys.params[tps[k]].name[..]) {
                     // (A plain view for a parameter the set admits: the case, recorded or not.)
                     ran("assert_recorded");
                     if !done {
