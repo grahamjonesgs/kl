@@ -21741,6 +21741,10 @@ stored with `--update KEY...` (the keys: ~/.cache/kl-fx1-tmp/run1/keys-*.txt):
 
 No cli record changed (the KLC_HOST matrix's `arm` is main.kl's usage error, as before).
 
+Then (c5160e37) the five new tests/fail programs got their `// error:` lines (suite.rs's
+`fail_test` wants at least one; the first gate run's 5 suite failures), appended after the code,
+so only their doc fragments' source digests changed: 5 more records stored by key.
+
 ### 135.4 Checks
 
 With `TMPDIR=~/.cache/kl-fx1-tmp/tmp`; heavy runs under the corpus lock and kl-heavy.sh. The base
@@ -21752,3 +21756,12 @@ klc is main's (kl-p9b's build at 55e40e01: the sources' digest 9bc4f861..., main
   klk/main.kl and for main's klk/main.kl, at both targets (`cmp`, no normalisation). The only IR
   change of the step is to names over 256 characters, which klk doesn't have.
 - `klc lint -D warnings klk/main.kl klk/tools.kl`: silent; `klc fmt --check klk/*.kl`: clean.
+- **The gates** at c5160e37 (a clean tree; logs ~/.cache/kl-fx1-tmp/gates2):
+  `gates.sh --klc build/klc --only build-info,corpus,expect,unittests,lint,lintrun,suite`:
+  **PASS**. build-info, corpus; expect 26,011 jobs, 0 differ, 0 stale; lint 1,676 jobs, 0 differ;
+  lintrun 1,415 jobs, 0 differ; unittests 34 passed; suite 16,683 passed, 0 failed, 0 categories
+  skipped (tests/kf10.rs's `kf12_stdout_failures` with the new message among them).
+- Not run: the full gates (lintrepo, unitgold, lspgold, lspnocache, frozen, selfcheck, props,
+  applyfix, fixedpoint) and the board. The lexer's lone-CR error and byte order mark reach the
+  language server's diagnostics (lspgold), and the echo change reaches any stored rendering of a
+  diagnostic: they are the supervisor's full gates.
