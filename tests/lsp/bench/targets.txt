@@ -100,6 +100,10 @@ two-programs 1.1 x tools-one
 restore 1.3 U
 five-check-error 0.3 U
 five-check-borrow 1.0 U
+# News that matches nothing (an edit of a never-saved document no analysis reads, 0.3 s after a
+# keystroke in check.kl) costs nothing: a keystroke's (SELF_HOSTING_PLAN §134.8, the R5b review's
+# M1).
+five-unrelated 1.0 U
 # The design's worker peaks: the five open, probes excluded (about 280 MB today); and during a
 # completion probe (the cached program analysis and a program-rooted probe side by side).
 five-one-main peak 1.3 x main

@@ -5677,10 +5677,15 @@ Branch `lspR5` from main c228472c (§130), rebased onto P6 as `lspR5b` (§134). 
 supervisor's news of a didChange that waits for the next batch; a publish's analysis abandoned
 before it starts or at a cancel point in `stages` (`Plan.cancel`, `STOP_ABANDONED`: after the front
 end, after the walks, after each function of the ownership stages, after them) when an edit of a
-file it reads is waiting; klk's own faults `stale:N[:K]` and `stale_start:N` and a record for each
-cancel point (`fault news | stale:3`, `| stale_start:3`, `fault news borrow | stale:3:2`,
-`stale:3:3`, `stale:3:4`, `fault news unseen | stale:2`); the bench counts the abandons. All [R4]
-targets met; the review's gap scenarios at 1.0 U from the walks on; R6 not built (§134.4).
+file it reads is waiting; klk's own faults `stale:N[:K[:J]]` and `stale_start:N` and a record for
+each cancel point (`fault news | stale:3`, `| stale_start:3`, `fault news borrow | stale:3:2`,
+`stale:3:3`, `stale:3:4`, `fault news unseen | stale:2`) and for stops in pass 1 and pass 2
+(`fault news loops | stale:3:3:215`, `stale:3:3:287`, `fault news loops_own | stale:3:3:215`,
+§134.8: J counts point 3's asks, so a change in the library's function count moves the stop; the
+record's stats line shows it, and J is chosen again); the bench counts the abandons and sends news
+that matches nothing (`five-unrelated`). Each news entry is judged once (§134.8, the R5b review's
+M1). All [R4] targets met; the review's gap scenarios at 1.0 U from the walks on; R6 not built
+(§134.4).
 
 Open:
 - **No cancel point inside the front end.** News landing in it waits for its end (cancel point 1):

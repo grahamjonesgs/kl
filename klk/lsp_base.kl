@@ -318,11 +318,24 @@ pub fn library_copy(name: str, text: str) -> String {
 var CANON_KEYS: [dyn]String = [];
 var CANON_VALS: [dyn]String = [];
 
+/// The paths that couldn't be made canonical, remembered only while an analysis runs
+/// (`analyze_asking`: an analysis sees one file system; the R5b review's M1). A path missing on
+/// the disk, such as a document never saved, cost a `realpath` at each `same_file` otherwise.
+var CANON_MISSING: [dyn]String = [];
+var CANON_MISSING_ON: bool = false;
+
 /// `p` made canonical (realpath), remembered.
 pub fn canonical(p: str) -> Option<String> {
     for i in 0..CANON_KEYS.len {
         if CANON_KEYS[i][..] == p {
             return Some(format(CANON_VALS[i][..]));
+        }
+    }
+    if CANON_MISSING_ON {
+        for i in 0..CANON_MISSING.len {
+            if CANON_MISSING[i][..] == p {
+                return None;
+            }
         }
     }
     match process.canonicalize(p) {
@@ -333,8 +346,69 @@ pub fn canonical(p: str) -> Option<String> {
             CANON_VALS.push(v);
             Some(x)
         }
-        Err(_) => None,
+        Err(_) => {
+            if CANON_MISSING_ON {
+                CANON_MISSING.push(format(p));
+            }
+            None
+        }
     }
+}
+
+/// A path as `same_file` compares it, worked out once (the R5b review's M1): the path, its
+/// components and its canonical path, if it has one.
+pub struct FileKey {
+    path: String,
+    parts: [dyn]String,
+    canon: Option<String>,
+}
+
+/// `p`'s `FileKey`.
+pub fn file_key(p: str) -> FileKey {
+    FileKey { path: format(p), parts: components(p), canon: canonical(p) }
+}
+
+/// `same_file(a.path, b.path)`, from the keys.
+pub fn same_key(a: *const FileKey, b: *const FileKey) -> bool {
+    if a.path == b.path || same_parts(a.parts[..], b.parts[..]) {
+        return true;
+    }
+    if let Some(x) = a.canon {
+        if let Some(y) = b.canon {
+            return x == y;
+        }
+    }
+    false
+}
+
+/// `same_file(a.path, q)`, with `a`'s side worked out already.
+fn same_key_as(a: *const FileKey, q: str) -> bool {
+    if a.path[..] == q {
+        return true;
+    }
+    let cq = components(q);
+    if same_parts(a.parts[..], cq[..]) {
+        return true;
+    }
+    if let Some(x) = a.canon {
+        if let Some(y) = canonical(q) {
+            return x == y;
+        }
+    }
+    false
+}
+
+/// Are two paths' components the same?
+fn same_parts(a: []const String, b: []const String) -> bool {
+    if a.len != b.len {
+        return false;
+    }
+    for i in 0..a.len {
+        if a[i] != b[i] {
+            return false;
+        }
+    }
+    true
 }
 
 /// Is `a` the file `b`? (As klc's: Rust's `Path` equality compares components, so `/d/./f`,
@@ -345,17 +419,8 @@ pub fn same_file(a: str, b: str) -> bool {
     }
     let ca = components(a);
     let cb = components(b);
-    if ca.len == cb.len {
-        var all = true;
-        for i in 0..ca.len {
-            if ca[i] != cb[i] {
-                all = false;
-                break;
-            }
-        }
-        if all {
-            return true;
-        }
+    if same_parts(ca[..], cb[..]) {
+        return true;
     }
     match (canonical(a), canonical(b)) {
         (Some(x), Some(y)) => x == y,
@@ -1034,17 +1099,26 @@ fn read_open(p: str) -> Option<String> {
     out
 }
 
-/// R5 (SELF_HOSTING_PLAN §130, §134): has the analysis under way looked up the file `p` (`READS`,
-/// as `same_file` compares paths)? Every module read is looked up when the front end loads them,
-/// before the checker runs.
-pub fn reading(p: str) -> bool {
-    for i in 0..READS.len {
-        let q = format(READS[i].path[..]);
-        if same_file(q[..], p) {
-            return true;
+/// R5 (SELF_HOSTING_PLAN §130, §134): has the analysis under way looked up the file `k` (`READS`,
+/// as `same_file` compares paths), in its lookups from the `from`th on? Every module read is
+/// looked up when the front end loads them, before the checker runs. (§134.8: lsp_server.kl
+/// `stale_now` asks each path once for the lookups so far, then only for those made since.)
+pub fn reading_from(k: *const FileKey, from: i64) -> bool {
+    let rs = take(&READS);
+    var found = false;
+    for i in from..rs.len {
+        if same_key_as(k, rs[i].path[..]) {
+            found = true;
+            break;
         }
     }
-    false
+    READS = rs;
+    found
+}
+
+/// How many lookups the analysis under way has made so far (`READS`).
+pub fn reads_made() -> i64 {
+    READS.len
 }
 
 /// The message of an analysis klc's checker failed on (klc catches the panic).
@@ -1077,6 +1151,8 @@ pub fn analyze_asking(uri: str, text: String, target: str, open: [dyn]OpenRef, c
     }
     OPEN = open;
     READS = [];
+    CANON_MISSING = [];
+    CANON_MISSING_ON = true;
     modules.READ_HOOK = Some(read_open);
     var ctx: [dyn]String = [];
     for x in context.iter() {
@@ -1086,6 +1162,8 @@ pub fn analyze_asking(uri: str, text: String, target: str, open: [dyn]OpenRef, c
     var r = pipeline.analyze_text(path[..], text, target, os.getenv("KLK_LIB"), ctx);
     pipeline.CANCEL_HOOK = None;
     modules.READ_HOOK = None;
+    CANON_MISSING_ON = false;
+    CANON_MISSING = [];
     let open = take(&OPEN);
     let reads = take(&READS);
     if r.abandoned {

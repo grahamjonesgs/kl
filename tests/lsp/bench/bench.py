@@ -59,6 +59,12 @@ The scenarios:
   five-check-borrow  the same with a borrow error in check.kl (a view in use across an
                      assignment): the program's analysis stops after the borrow check (2.0 s on
                      K0, 8.8 to 9.0 s when the fallback ran).
+  five-unrelated     the five open and x.kl, a standalone document opened in the editor and never
+                     saved (no file on the disk): a keystroke in check.kl, then 0.3 s later one in
+                     x.kl, which no analysis of the five reads (the R5b review's M1, SELF_HOSTING_PLAN
+                     §134.8: news that matches nothing; before its fix each of the ownership
+                     stages' thousands of cancel asks judged it again, +2.7 s; `abandoned` must
+                     stay 0)
   five-open          a new server: opening the five, until all five are published
   tools-one          klk/tools.kl alone: a keystroke (two-programs' reference)
   two-programs       main.kl, tools.kl, lsp_server.kl and super.kl open (two programs sharing
@@ -126,7 +132,8 @@ KLK = os.path.join(DOCS, 'klk')
 FIVE = ['main.kl', 'check.kl', 'types.kl', 'parser.kl', 'lower.kl']
 TWO = ['main.kl', 'tools.kl', 'lsp_server.kl', 'super.kl']
 SCENARIOS = ['small', 'five-one-main', 'five-one-check', 'five-editor-check', 'five-burst', 'five-burst-vscode',
-             'five-hover', 'five-main-error', 'five-check-error', 'five-check-borrow', 'five-open', 'tools-one', 'two-programs', 'restore']
+             'five-hover', 'five-main-error', 'five-check-error', 'five-check-borrow', 'five-unrelated', 'five-open', 'tools-one',
+             'two-programs', 'restore']
 # R4a's scenarios (SELF_HOSTING_PLAN §120): accepted by --only, not run by default.
 EXTRA = ['r4a-main', 'r4a-tools']
 # How long one wait for the server may take before the run is abandoned (s).
@@ -412,6 +419,36 @@ def burst(s, doc, runs, vscode):
     return out
 
 
+# five-unrelated's standalone document (never saved: no file on the disk) and the gap (s) between
+# the keystroke in check.kl and the one in it.
+UNRELATED = 'fn main() {\n    print(1, "\\n");\n}\n'
+UNRELATED_GAP = 0.3
+
+
+def unrelated(s, doc, runs, xdg):
+    """`runs` keystrokes in check.kl, each followed UNRELATED_GAP s later by a keystroke in x.kl,
+    a standalone document never saved, which check.kl's program doesn't read: timed from check.kl's
+    keystroke, each settled before the next (the R5b review's M1)."""
+    xp = os.path.join(xdg, 'unrelated-never-saved', 'x.kl')
+    s.open(xp, UNRELATED)
+    if s.settle(0, want=(xp, 1)) is None:
+        raise SystemExit('bench: five-unrelated: the server ended or hung opening x.kl')
+    path, text = doc
+    out = []
+    for r in range(runs):
+        v = 2 + r
+        t0 = time.time()
+        s.change(path, comment_edit(text, v), v)
+        time.sleep(UNRELATED_GAP)
+        s.change(xp, UNRELATED + f'// x {v}\n', v)
+        t = s.settle(0, want=(path, v), t0=t0)
+        if t is None:
+            raise SystemExit('bench: five-unrelated: the server ended or hung after a keystroke')
+        out.append(t)
+        s.sample_peak()
+    return out
+
+
 # five-main-error's error in main.kl: an unknown name, so its analysis stops in the front end.
 MAIN_ERROR = '\nfn bench_error() -> i64 {\n    bench_nope\n}\n'
 
@@ -580,6 +617,8 @@ def run_scenario(name, tools, xdg, runs):
             times = burst(s, docs['check.kl'], runs, True)
         elif name == 'five-hover':
             times = hovers(s, docs, runs)
+        elif name == 'five-unrelated':
+            times = unrelated(s, docs['check.kl'], runs, xdg)
         elif name in ('five-main-error', 'five-check-error', 'five-check-borrow'):
             doc = docs['main.kl'] if name == 'five-main-error' else docs['check.kl']
             times, breaks = main_error(s, doc, runs, BORROW_ERROR if name == 'five-check-borrow' else MAIN_ERROR)

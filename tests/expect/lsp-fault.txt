@@ -5540,6 +5540,39 @@ blk 0 25c3094bab4e 2c545df3adb6
 err| <panic>
 err| klc lsp: abandoned a publish's analysis of $JOB/stale/main.kl (in it): an edit of a file it reads is waiting
 
+== fault news loops | stale:3:3:215
+status 0
+abandoned 1
+live: the base but 2 publishes dropped (base status 0)
+replay: the base but 2 publishes dropped (status 0, base status 0)
+msgs 43 d8cf3d2fb2c155dc
+blk 0 77d13d445d90 e675e3138dd7 ca6761e44492
+err| <panic>
+err| klc lsp: klk's fault stale stops cancel point 3 at its ask 215 (pass 1, its ask 72)
+err| klc lsp: abandoned a publish's analysis of $JOB/stale/main.kl (in it): an edit of a file it reads is waiting
+
+== fault news loops | stale:3:3:287
+status 0
+abandoned 1
+live: the base but 2 publishes dropped (base status 0)
+replay: the base but 2 publishes dropped (status 0, base status 0)
+msgs 43 d8cf3d2fb2c155dc
+blk 0 77d13d445d90 e675e3138dd7 ca6761e44492
+err| <panic>
+err| klc lsp: klk's fault stale stops cancel point 3 at its ask 287 (pass 2, its ask 1)
+err| klc lsp: abandoned a publish's analysis of $JOB/stale/main.kl (in it): an edit of a file it reads is waiting
+
+== fault news loops_own | stale:3:3:215
+status 0
+abandoned 1
+live: the base but 2 publishes dropped (base status 0)
+replay: the base but 2 publishes dropped (status 0, base status 0)
+msgs 43 d8cf3d2fb2c155dc
+blk 0 77d13d445d90 e675e3138dd7 ca6761e44492
+err| <panic>
+err| klc lsp: klk's fault stale stops cancel point 3 at its ask 215 (pass 1, its ask 72)
+err| klc lsp: abandoned a publish's analysis of $JOB/stale/main.kl (in it): an edit of a file it reads is waiting
+
 == fault news unseen | stale:2
 status 0
 abandoned 1

@@ -491,7 +491,7 @@ pub fn run_checked(p: Program, regions: *i64, c: *Checked, borrow: bool, apply: 
         for d in ds.iter() {
             c.own.push(d.clone());
         }
-        if stop_asked(c) {
+        if stop_asked(c, STOP_OWN_RUN) {
             return q;
         }
     }
@@ -550,7 +550,7 @@ pub fn run_checked(p: Program, regions: *i64, c: *Checked, borrow: bool, apply: 
         bd.p.f8_leave(old8);
         all.push(fd);
         per.push(r);
-        if stop_asked(c) {
+        if stop_asked(c, STOP_PASS_1) {
             break;
         }
     }
@@ -598,7 +598,7 @@ pub fn run_checked(p: Program, regions: *i64, c: *Checked, borrow: bool, apply: 
                 bd.p.f8_leave(old8);
                 all[j] = fd;
                 per[j] = r;
-                if stop_asked(c) {
+                if stop_asked(c, STOP_PASS_2) {
                     break;
                 }
             }
@@ -660,14 +660,27 @@ pub fn run_checked(p: Program, regions: *i64, c: *Checked, borrow: bool, apply: 
 /// analysis under way is stale (pipeline.kl sets it only for a plan that asks,
 /// `Plan.cancel`: a publish's analysis in the server; None in `klc`, `klc
 /// lint`, requests, probes and restores). `run_checked` asks it after each
-/// function of its loops; on a yes it ends at once with `Checked.stopped` set,
+/// function of its loops, given the loop (`STOP_OWN_RUN`, `STOP_PASS_1`,
+/// `STOP_PASS_2`); on a yes it ends at once with `Checked.stopped` set,
 /// its lists partial and the drops' plans not applied, never read.
-pub var STOP_HOOK: Option<fn() -> bool> = None;
+pub var STOP_HOOK: Option<fn(i64) -> bool> = None;
 
-/// R5: does `STOP_HOOK` say stop (`c.stopped` then set)? False without one.
-fn stop_asked(c: *Checked) -> bool {
+/// R5: `run_checked`'s loops, as `STOP_HOOK` is told: the ownership run,
+/// pass 1 (the graphs, the drops' analysis, the borrow check), pass 2 (the
+/// callers of xpart functions).
+pub let STOP_OWN_RUN: i64 = 1;
+pub let STOP_PASS_1: i64 = 2;
+pub let STOP_PASS_2: i64 = 3;
+
+/// R5: does `STOP_HOOK` say stop in loop `at` (`c.stopped` then set)? False
+/// without one.
+fn stop_asked(c: *Checked, at: i64) -> bool {
     if let Some(h) = STOP_HOOK {
-        if h() {
+        // (§134.8: after a yes nothing more is asked: the loop's exit ends the run at once.)
+        if c.stopped {
+            panic("ownstage: asked again after the stop");
+        }
+        if h(at) {
             c.stopped = true;
             return true;
         }

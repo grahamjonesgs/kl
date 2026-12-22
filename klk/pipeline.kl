@@ -1242,6 +1242,11 @@ fn stages(pl: *Plan, d: *Driven) {
     var q = ownstage.run_checked(p, &nreg, &cd, !d.diags.has_errors(), true);
     ownstage.STOP_HOOK = None;
     if cd.stopped {
+        // (§134.8, the R5b review's m1: a stopped run ended at its stop, `ran` unset, nothing after
+        // it run, and put `graph.REC` back; klk's records `stale:N:3:J` hold it to that.)
+        if cd.ran || graph.REC != (d.index.on && pl.hover) {
+            panic("pipeline: the ownership stages, stopped, left their state behind");
+        }
         d.stage = STOP_ABANDONED;
         return;
     }
@@ -2503,10 +2508,16 @@ fn cancelled(pl: *const Plan, d: *Driven, at: i64) -> bool {
     false
 }
 
-/// R5: ownstage.kl's `STOP_HOOK` while a plan asks (`Plan.cancel`): cancel point `CANCEL_OWN`.
-fn own_asked() -> bool {
+/// R5: ownstage.kl's `STOP_HOOK` while a plan asks (`Plan.cancel`): cancel point `CANCEL_OWN`,
+/// asked in the ownership stages' loop `at` (`OWN_LOOP`).
+fn own_asked(at: i64) -> bool {
+    OWN_LOOP = at;
     cancel_asked(CANCEL_OWN)
 }
+
+/// R5 (§134.8): the ownership stages' loop cancel point `CANCEL_OWN` is asked in (ownstage.kl
+/// `STOP_OWN_RUN` .. `STOP_PASS_2`): klk's own fault `stale:N:3:J` says where it stopped.
+pub var OWN_LOOP: i64 = 0;
 
 /// What the language server's analysis of a document found (the front end's result less the
 /// tree and the program, and the index recorded): the sources (the document first), every

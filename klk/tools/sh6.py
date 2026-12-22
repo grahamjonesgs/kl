@@ -1308,10 +1308,78 @@ def sigstop_session(k, tmp, env):
 # each in a variant of the fixture (`stale_groups`): (variant, spec). In 'plain' and 'borrow' the
 # 3rd analysis a publish makes is the program's after the module's edit to v2, whose last analysis
 # read the module (`Doc.seen`); in 'unseen' the 2nd is, its first, so only its own lookups
-# (lsp_base.kl `reading`) find the module's news.
+# (lsp_base.kl `reading_from`) find the module's news.
+#
+# 'loops' (the R5b review's m1, §134.8): `stale:3:3:J` stops the program's analysis at point 3's
+# Jth ask, one in the ownership stages' pass 1 and one in pass 2 (the stderr line KLK_LSP_STATS
+# gives says which loop and which ask: if the library's functions change, the record shows the
+# stop moved and J is chosen again). Its program has an xpart function's callers (pass 2), held
+# results, a view struct and drops, and the requests after the abandon ask for the texts the
+# ownership stages make (held, dropped, the graphs' notes), then a later publish. pipeline.kl
+# `stages` holds a stopped run to its exits (nothing run after the stop, `graph.REC` put back): in
+# 'loops' v2's error is a borrow error, so the borrow check and pass 2 run; in 'loops_own' an
+# ownership run's error, so pass 1 runs without the borrow check, with `graph.REC` narrowed, and
+# there is no pass 2.
 STALE_SPECS = [('plain', 'stale:3'), ('plain', 'stale_start:3'), ('borrow', 'stale:3:2'), ('borrow', 'stale:3:3'),
-               ('borrow', 'stale:3:4'), ('unseen', 'stale:2')]
+               ('borrow', 'stale:3:4'), ('unseen', 'stale:2'), ('loops', 'stale:3:3:215'),
+               ('loops', 'stale:3:3:287'), ('loops_own', 'stale:3:3:215')]
 STALE_MARK = 'kl/stale-mark'
+
+# 'loops': the module M, its v2 (a borrow error) and v3, and the program P (the xpart fixture's
+# lexer, drops and a view; `use m`).
+LOOPS_M1 = 'pub fn twice(x: i64) -> i64 {\n    x * 2\n}\n\npub fn label(n: i64) -> String {\n    let s = format("n=", n);\n    s\n}\n'
+LOOPS_M2 = LOOPS_M1 + ('\nstruct Hold {\n    v: [dyn]i64,\n}\n\nfn held() -> i64 {\n    var b = Hold { v: [] };\n    let r = &b.v;\n'
+                       '    b.v = [];\n    r.len\n}\n')
+LOOPS_M3 = LOOPS_M1 + '// v3\n'
+LOOPS_OWN_M2 = LOOPS_M1 + '\nfn keep(v: *[dyn]str, s: str) {\n    v.push(s);\n}\n'
+LOOPS_P1 = '''use m;
+
+struct Lexer<'a> {
+    src: str,
+    pos: i64,
+    peeked: Option<str>,
+}
+
+impl Lexer {
+    fn next_word(var self) -> Option<str> {
+        if self.pos >= self.src.len {
+            return None;
+        }
+        let s = self.pos;
+        self.pos += 1;
+        Some(self.src[s..s + 1])
+    }
+
+    fn peek(var self) -> Option<str> {
+        if self.peeked.is_none() {
+            self.peeked = self.next_word();
+        }
+        self.peeked
+    }
+}
+
+fn first(lx: *Lexer) -> str {
+    lx.peek().unwrap()
+}
+
+fn names() -> i64 {
+    var v: [dyn]String = [];
+    v.push(format("a"));
+    let w = &v;
+    w.len
+}
+
+fn main() {
+    let t = format("ab");
+    var lx = Lexer { src: t, pos: 0, peeked: None };
+    let l = m.label(m.twice(2));
+    print(first(&lx), lx.peek().unwrap(), l, names(), "\\n");
+}
+'''
+# The positions 'loops' asks about after the abandon (line, character): in P the held results
+# (`peek`, `first`), the dropped values and the views (`names`, `main`); in M `label`'s.
+LOOPS_P_AT = [(19, 8), (26, 4), (27, 8), (33, 8), (34, 8), (39, 8), (40, 8), (41, 8), (10, 8)]
+LOOPS_M_AT = [(5, 8), (4, 8)]
 
 
 def stale_groups(tmp, variant='plain'):
@@ -1325,6 +1393,8 @@ def stale_groups(tmp, variant='plain'):
     m_uri = 'file://' + os.path.join(tmp, 'stale', 'm.kl')
     p_uri = 'file://' + os.path.join(tmp, 'stale', 'main.kl')
     m1 = 'pub fn twice(x: i64) -> i64 {\n    x * 2\n}\n'
+    if variant in ('loops', 'loops_own'):
+        return loops_groups(m_uri, p_uri, LOOPS_M2 if variant == 'loops' else LOOPS_OWN_M2)
     if variant == 'borrow':
         m2 = ('pub fn twice(x: i64) -> i64 {\n    x * 2 + held()\n}\n\nstruct Hold {\n    v: [dyn]i64,\n}\n\n'
               'fn held() -> i64 {\n    var b = Hold { v: [] };\n    let r = &b.v;\n    b.v = [];\n    r.len\n}\n')
@@ -1347,6 +1417,22 @@ def stale_groups(tmp, variant='plain'):
               [fx_req(st, 'textDocument/hover', {**fx_td(m_uri), 'position': {'line': 2, 'character': 4}})],
               [fx_req(st, 'textDocument/documentSymbol', fx_td(m_uri))], [fx_req(st, 'textDocument/documentSymbol', fx_td(p_uri))],
               [fx_req(st, 'shutdown', None)], [fx_note('exit', None)]]
+    return groups, 2 + len(opens)
+
+
+def loops_groups(m_uri, p_uri, m2):
+    """`stale_groups` for 'loops' and 'loops_own' (the R5b review's m1; M's v2 `m2`): as the
+    others', with the requests about the texts the ownership stages make, in one batch after
+    v3's."""
+    st = [0]
+    init = [[fx_req(st, 'initialize', {'capabilities': {}})], [fx_note('initialized', {})]]
+    opens = [[fx_open(m_uri, LOOPS_M1)], [fx_open(p_uri, LOOPS_P1)]]
+    v2 = [fx_change(m_uri, 2, {'text': m2}), fx_req(st, STALE_MARK, None)]
+    asks = [fx_req(st, 'textDocument/hover', {**fx_td(p_uri), 'position': {'line': ln, 'character': ch}}) for ln, ch in LOOPS_P_AT]
+    asks += [fx_req(st, 'textDocument/hover', {**fx_td(m_uri), 'position': {'line': ln, 'character': ch}}) for ln, ch in LOOPS_M_AT]
+    asks += [fx_req(st, 'textDocument/documentSymbol', fx_td(p_uri)), fx_req(st, 'textDocument/documentSymbol', fx_td(m_uri))]
+    groups = init + opens + [v2, [fx_change(m_uri, 3, {'text': LOOPS_M3})], asks,
+                             [fx_req(st, 'shutdown', None)], [fx_note('exit', None)]]
     return groups, 2 + len(opens)
 
 

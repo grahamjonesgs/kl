@@ -331,16 +331,17 @@ pub let F_NOTIFY: i64 = 8;
 /// klk's own `hang:N` (the Nth analysis: `method` empty) and `hang:METHOD[:N]` (C2): the worker
 /// hangs there (`hang`) until the supervisor's watchdog stops it.
 pub let F_HANG: i64 = 9;
-/// klk's own `stale:N[:K]` and `stale_start:N` (R5, SELF_HOSTING_PLAN §130, §134): the Nth
+/// klk's own `stale:N[:K[:J]]` and `stale_start:N` (R5, SELF_HOSTING_PLAN §130, §134): the Nth
 /// analysis a publish is about to make (counted by each worker; not a lost, stopped or poisoned
-/// document's, which is never abandoned) is found stale, as if an edit of
-/// a file it reads were waiting: in it, at its cancel point K (pipeline.kl `CANCEL_FRONT` 1,
-/// `CANCEL_WALKS` 2, `CANCEL_OWN` 3: its first ask, after the ownership stages' first function,
-/// `CANCEL_DIAGS` 4; `stale:N` is K 1), or before it starts (`stale_start`). Alone (`--replay`)
-/// at once; under the supervisor once the supervisor's news of an edit the test sends has come,
-/// found stale through what the analysis reads (lsp_server.kl `stale_before`, `stale`), with
-/// every ask before point K answered no. The publish is abandoned, and the next batch's
-/// publishes. An analysis that ends before point K is not abandoned (its record shows it).
+/// document's, which is never abandoned) is found stale, as if an edit of a file it reads were
+/// waiting: in it, at its cancel point K (pipeline.kl `CANCEL_FRONT` 1, `CANCEL_WALKS` 2,
+/// `CANCEL_OWN` 3, asked after each function of the ownership stages' three loops, `CANCEL_DIAGS`
+/// 4; `stale:N` is K 1) at its Jth ask there (J 1 without: point 3's first ask, after the
+/// ownership stages' first function; §134.8), or before it starts (`stale_start`). Alone
+/// (`--replay`) at once; under the supervisor once the supervisor's news of an edit the test sends
+/// has come, found stale through what the analysis reads (lsp_server.kl `stale_before`, `stale`),
+/// with every ask before that one answered no. The publish is abandoned, and the next batch's
+/// publishes. An analysis that ends before that ask is not abandoned (its record shows it).
 pub let F_STALE: i64 = 10;
 pub let F_STALE_START: i64 = 11;
 
@@ -401,13 +402,14 @@ pub fn probe_end() {
     }
 }
 
-/// One fault: its kind, method (requests and writes) and count; `at`, `stale:N:K`'s cancel point
-/// (0 for every other kind).
+/// One fault: its kind, method (requests and writes) and count; `at`, `stale:N:K`'s cancel point,
+/// and `ask`, `stale:N:K:J`'s J (1 without; 0 for every other kind).
 pub struct Spec {
     kind: i64,
     method: String,
     n: i64,
     at: i64,
+    ask: i64,
 }
 
 /// A request method's count so far.
@@ -463,27 +465,35 @@ impl Faults {
             let rest = if k < s.len { s[k + 1..] } else { "" };
             if kind == "analysis" {
                 if let Some(n) = parse_usize(rest) {
-                    f.specs.push(Spec { kind: F_ANALYSIS, method: [], n: n, at: 0 });
+                    f.specs.push(Spec { kind: F_ANALYSIS, method: [], n: n, at: 0, ask: 0 });
                 }
                 continue;
             }
             if kind == "probe" {
                 if let Some(n) = parse_usize(rest) {
-                    f.specs.push(Spec { kind: F_PROBE, method: [], n: n, at: 0 });
+                    f.specs.push(Spec { kind: F_PROBE, method: [], n: n, at: 0, ask: 0 });
                 }
                 continue;
             }
             if kind == "stale" || kind == "stale_start" {
-                // (`stale:N:K`: K, the cancel point, 1 to 4; `stale:N` is 1.)
+                // (`stale:N:K[:J]`: K, the cancel point, 1 to 4, and J, its Jth ask, from 1;
+                // `stale:N` is K 1, J 1.)
                 var cut = 0;
                 while cut < rest.len && rest[cut] != ':' {
                     cut += 1;
                 }
-                let at = if kind == "stale" && cut < rest.len { parse_usize(rest[cut + 1..]) } else if kind == "stale" { Some(1) } else { Some(0) };
+                var cut2 = if cut < rest.len { cut + 1 } else { cut };
+                while cut2 < rest.len && rest[cut2] != ':' {
+                    cut2 += 1;
+                }
+                let at = if kind == "stale" && cut < rest.len { parse_usize(rest[cut + 1..cut2]) } else if kind == "stale" { Some(1) } else { Some(0) };
+                let ask = if kind == "stale" && cut2 < rest.len { parse_usize(rest[cut2 + 1..]) } else { Some(1) };
                 if let Some(n) = parse_usize(rest[..cut]) {
                     if let Some(k) = at {
-                        if kind == "stale_start" || (k >= 1 && k <= 4) {
-                            f.specs.push(Spec { kind: if kind == "stale" { F_STALE } else { F_STALE_START }, method: [], n: n, at: k });
+                        if let Some(j) = ask {
+                            if (kind == "stale_start" || (k >= 1 && k <= 4)) && j >= 1 {
+                                f.specs.push(Spec { kind: if kind == "stale" { F_STALE } else { F_STALE_START }, method: [], n: n, at: k, ask: j });
+                            }
                         }
                     }
                 }
@@ -491,20 +501,20 @@ impl Faults {
             }
             if kind == "restore" || kind == "published" {
                 if let Some(n) = parse_usize(rest) {
-                    f.specs.push(Spec { kind: if kind == "restore" { F_RESTORE } else { F_PUBLISHED }, method: [], n: n, at: 0 });
+                    f.specs.push(Spec { kind: if kind == "restore" { F_RESTORE } else { F_PUBLISHED }, method: [], n: n, at: 0, ask: 0 });
                 }
                 continue;
             }
             if kind == "hang" {
                 // (C2: `hang:N` an analysis; `hang:METHOD[:N]` below, as `request:`.)
                 if let Some(n) = parse_usize(rest) {
-                    f.specs.push(Spec { kind: F_HANG, method: [], n: n, at: 0 });
+                    f.specs.push(Spec { kind: F_HANG, method: [], n: n, at: 0, ask: 0 });
                     continue;
                 }
             }
             if kind == "crash" {
                 if rest.len > 0 {
-                    f.specs.push(Spec { kind: F_CRASH, method: format(rest), n: 0, at: 0 });
+                    f.specs.push(Spec { kind: F_CRASH, method: format(rest), n: 0, at: 0, ask: 0 });
                 }
                 continue;
             }
@@ -519,11 +529,11 @@ impl Faults {
             }
             if cut > 0 {
                 if let Some(n) = parse_usize(rest[cut..]) {
-                    f.specs.push(Spec { kind: fk, method: format(rest[..cut - 1]), n: n, at: 0 });
+                    f.specs.push(Spec { kind: fk, method: format(rest[..cut - 1]), n: n, at: 0, ask: 0 });
                     continue;
                 }
             }
-            f.specs.push(Spec { kind: fk, method: format(rest), n: 1, at: 0 });
+            f.specs.push(Spec { kind: fk, method: format(rest), n: 1, at: 0, ask: 0 });
         }
         f
     }
@@ -539,16 +549,16 @@ impl Faults {
         false
     }
 
-    /// R5: a publish is about to make an analysis: does `stale:N:K` name it (K, its cancel point)
-    /// or `stale_start:N` (0)? (-1: neither.)
-    pub fn stale(var self) -> i64 {
+    /// R5: a publish is about to make an analysis: does `stale:N:K[:J]` name it (K, its cancel
+    /// point, and J, the ask there) or `stale_start:N` (0)? (-1: neither.)
+    pub fn stale(var self) -> (i64, i64) {
         self.stales += 1;
         for s in self.specs.iter() {
             if (s.kind == F_STALE || s.kind == F_STALE_START) && s.n == self.stales {
-                return s.at;
+                return (s.at, s.ask);
             }
         }
-        -1
+        (-1, 0)
     }
 
     /// C2: does `hang:N` name the analysis `analysis` just counted?
