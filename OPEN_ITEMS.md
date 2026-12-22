@@ -5668,3 +5668,26 @@ Left from the P6 review's nits (the review fixed n2, n4, n5 and n6):
   with no caller outside pipeline.kl; make them private unless R5's merge or a later step needs them.
 - **The suite's 30 s limit** for `klausscpu-linux: a module of over 1 MiB of code links` is tight
   for a loaded machine (§128.3).
+
+## FX1: the Fable compiler minors (2026-12-22, SELF_HOSTING_PLAN §135)
+
+Done: the third Fable review's m5 (long local names in IR), m6 (`G.push(f(x))`), m7 (a lone CR
+the compiler's error too) and m8's four compiler items (a byte order mark skipped, echoed lines
+capped and their control characters escaped, a failed write to standard output said, an unknown
+host machine refused). Left:
+
+- **The language server's watchdog default** (super.kl, `s.wd_board`) calls `build.host()`, which
+  now stops klc on a machine that is neither x86_64 nor klausscpu: there `klc lsp` would end at
+  its start with the message. `build.host_known() == Ok("klausscpu-linux")` is the one-line fix;
+  left for after the language server branches (lspR5b, lspRN) merge, since super.kl is theirs.
+- **Writes to standard output that are still unchecked:** `klc lint`'s report, usage and
+  `--explain` (lint.kl's `print`s: lint2's and kf21's area), and the hidden test hooks `check
+  --diag-keys` and `--sh5`'s section (pipeline.kl). They exit 0 on a full disk. `spill.put`
+  (which now says why) is the helper to use.
+- **Echoed lines:** only ASCII control characters are escaped; C1 controls and Unicode's
+  bidirectional controls (U+202A..U+202E, U+2066..U+2069) are echoed as they are, and the cap
+  counts characters, not terminal columns (a wide character is two). A cut window doesn't avoid
+  cutting inside a grapheme cluster.
+- **A method of a user type on a top-level owner** (`LOG.add(f(x))`, `var self`) is still
+  refused, as `LOG.add(1)` is: the callee is given a view of the variable for its whole call, the
+  rule m6's fix doesn't touch (the guide's "A `[dyn]` that is a top-level variable" says so).

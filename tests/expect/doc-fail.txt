@@ -911,6 +911,42 @@ tree| frag.html file 644 n1 9c09c2797e0863b9
 tree| prog dir 755
 tree| prog/function_errors.kl file 644 n1 5a817d75b6847806
 
+== doc tests/fail/fx1_bom_column.kl --fragment
+status 0
+tree| frag.html file 644 n1 137f7dfb9dfdaf7b
+tree| prog dir 755
+tree| prog/fx1_bom_column.kl file 644 n1 5e081bb4c1a99b32
+
+== doc tests/fail/fx1_control_echo.kl --fragment
+status 1
+err| prog/fx1_control_echo.kl:5:34: error: unexpected character `\x00`
+err| 5 |     let s = "\x1b[31m\x07"; let t = 1; \x00 print(s, t);
+err|   |                                        ^^^^
+err| 1 error found
+tree| prog dir 755
+tree| prog/fx1_control_echo.kl file 644 n1 33cc2ffe26152b0e
+
+== doc tests/fail/fx1_global_heap_call.kl --fragment
+status 0
+tree| frag.html file 644 n1 8246dc3f55b4dc21
+tree| prog dir 755
+tree| prog/fx1_global_heap_call.kl file 644 n1 b33ee4863e671a44
+
+== doc tests/fail/fx1_lone_cr.kl --fragment
+status 1
+err| prog/fx1_lone_cr.kl:6:17: error: a lone CR line ending (a CR without an LF after it); convert the file's line endings to LF or CR LF
+err| 6 |     // a comment\x0d    print("not in the comment\n");
+err|   |                 ^^^^
+err| 1 error found
+tree| prog dir 755
+tree| prog/fx1_lone_cr.kl file 644 n1 b2cf46bf977d2097
+
+== doc tests/fail/fx1_long_line.kl --fragment
+status 0
+tree| frag.html file 644 n1 2036954aa572d12e
+tree| prog dir 755
+tree| prog/fx1_long_line.kl file 644 n1 67ec18615c52b71f
+
 == doc tests/fail/generics_bounds.kl --fragment
 status 0
 tree| frag.html file 644 n1 161966c6475a2c0e
@@ -6778,15 +6814,18 @@ tree| prog/multiple_errors.kl file 644 n1 085f39c760ee25a6
 
 == doc tests/fail/nest_match_arm_deep.kl --fragment
 status 1
-err# 20862 bytes sha256 fbc3b35e1b8cb081
+err| prog/nest_match_arm_deep.kl:6:7674: error: this is nested too deeply: more than 512 levels of expressions, blocks, types, patterns or `else if`s
+err| 6 | ...1 => match c { 1 => match c { 1 => match c { 1 => match c { 1 => match c { 1 => match c { 1 => match c { 1 => match c { 1 => match c { 1 => match c { 1 => match c { 1 => match c { 1 => match c { 1 => match c { 1 => match c { 1 => match c { 1 => match c { 1 => match c { 1 => 7, _ => 0 }, _ => 0 }, _ => 0 }, _ => 0 }, _ => 0 }, _ => 0 }, _ => 0 }, _ => 0 }, _ => 0 }, _ => 0 }, _ => 0 }, _ => 0...
+err|   |                                                                                                                                       ^
+err| 1 error found
 tree| prog dir 755
 tree| prog/nest_match_arm_deep.kl file 644 n1 0fe9c54a711ca4bb
 
 == doc tests/fail/nest_pattern_deep.kl --fragment
 status 1
 err| prog/nest_pattern_deep.kl:7:519: error: this is nested too deeply: more than 512 levels of expressions, blocks, types, patterns or `else if`s
-err| 7 |         ((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((x)))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))) => x,
-err|   |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       ^
+err| 7 | ...(((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((x))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))...
+err|   |                                                                                                                                       ^
 err| 1 error found
 tree| prog dir 755
 tree| prog/nest_pattern_deep.kl file 644 n1 95d805152ccc130a

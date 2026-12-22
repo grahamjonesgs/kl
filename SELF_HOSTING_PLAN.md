@@ -21686,3 +21686,69 @@ no flake hit.
 
 `refactor_check.py --base main --from-log`: PASS (30 files differ from main).
 Peaks (stage 2 RSS, ceiling 123,904 KiB): x86_64-linux 113,448 KiB, klausscpu-linux 114,272 KiB.
+
+## 135. FX1: Fable compiler minors (2026-12-22)
+
+Branch `fx1` from main fc9aa819, in ~/Documents/src/kl-fx1: the compiler-side minors of the
+third Fable review (~/.cache/kl-fable3/review.md, snapshot c228472c): m5, m6, m7 and m8's four
+items. The lint edge cases (m1 to m4), `klc lint --fix` (kf21) and the language server (lspR5b,
+lspRN, lint2) are other branches' and were not touched. Scratch and logs: ~/.cache/kl-fx1-tmp.
+
+### 135.1 The findings, and what changed
+
+| # | the review found | what changed, and why |
+|---|---|---|
+| 1 (m5) | a local named with over 1,024 characters gives IR that clang refuses ("multiple definition of local value"): LLVM keeps a local value's first 1,024 bytes, so `%NAME.N` and `%NAME.M` collide | lower.kl: a local's IR name part is cut to 256 characters (`LOCAL_NAME_CAP`, `slot_hint` in `alloca`/`alloca_ll`: each slot keeps its unique `.N`); a parameter's incoming value is `%PREFIX.pI.arg`, `I` its index (`arg_value`), so two long parameters stay apart. Made to work rather than refused: a name is the user's, and a deterministic cut needs no new rule. A name of 256 or fewer is as before, so no plain program's IR changes |
+| 2 (m6) | `GG.push(f(x))` on a top-level `[dyn]` is always refused ("a view of `GG` ... in use across this call to `f`"), though `f` touches no global | A false refusal with a sound fix. The receiver's view is a reserved (two-phase) argument: nothing reads through it until its call. It views `GG` itself, a static location that never moves or goes away, so whatever `f` does to what `GG` owns, the argument still points at `GG` at the call. loans.kl `static_reserved`: `across_call` passes a live loan of a top-level variable that is still reserved, not held (made through another view), not `approx` (a call's view result may point into the heap), with no parents, on a path of fields and fixed arrays' elements only (no `P_DEREF`, no variant value, no union field: a call can free the first and make the others another type's bytes). Any view into what the variable owns stays refused (`takes(GG[..], f(x))`, `G2[0].push(f(x))` of a `[dyn][dyn]T`, `GS.b.push(f())` through a box, `set(&GG[0], grow())`). `LOG.add(f(x))`, a user method's `var self` on a top-level owner, stays refused as `LOG.add(1)` is: the callee holds the view for its whole call (OPEN_ITEMS) |
+| 3 (m7) | a lone CR is white space to the compiler but an error to `klc fmt`; in a `//` comment the comment runs on past it and swallows code (`cr2.kl`: "unclosed `{`") | The formatter is right: some editors show a lone CR as a line break, so the text a reader sees isn't the program the compiler reads. lexer.kl reports it (`LONE_CR`, fmt's words) in white space and in both kinds of comment, the first only, and goes on treating it as white space; a CR in a string or character literal is the literal's, CR LF is a line end. klfmt.kl's own `lone_cr` (same message, same span, first only) is gone: fmt gets the lexer's |
+| 4 (m8) | a UTF-8 byte order mark is "unexpected character" | Accepted: the lexer starts after it (`diag.bom_len`), `Source.locate` doesn't count it as a column and `line_text` doesn't echo it (so a column on line 1 is what an editor shows, in diagnostics, panic locations and `-g`), and `klc fmt` keeps it (it changes the layout, not the encoding) |
+| 5 (m8) | a diagnostic echoes the whole line: a 600 KB line gives 666 KB of output | diag.kl `echo`: a line over 400 columns (`ECHO_CAP`) is shown as a window that holds the caret's start (up to a third of it before), `...` marking each cut end; the caret is placed by columns of the echoed text, and stops at a cut end. 400, not less: the corpus's hand-written long lines (up to 344 columns) are still echoed whole; only generated ones (748 to 13,019) are cut |
+| 6 (m8) | a NUL byte is echoed raw | `echo` shows each ASCII control character but a tab (0x00-0x1f, 0x7f) as `\xHH`, four columns, the caret under the escape; a tab is still one space. The lexer's "unexpected character" quotes a control character the same way (`diag.controls_escaped`). A lone CR in an echoed line is now `\x0d` too (it moved the terminal's cursor back over the line) |
+| 7 (m8) | `klc build --emit-ll -o - FILE > /dev/full` exits 1 with no message (KF12's quiet exit 1) | spill.kl `unwritten`: a failed write of a command's output to standard output says `klc: can't write standard output: WHY` on standard error, still exit 1; a closed pipe (EPIPE: `klc ... | head`) stays quiet, since the reader has what it wanted. In `spill.put` (every command's output: the usage, `--emit-ll -o -`, `test`'s and `test --doc`'s reports, doc, gen-board) and klfmt.kl `write_out` (`fmt --stdin`, `--check`, `--diff`, `--help`). A file named by `-o` was already checked, close included |
+| 8 (m8) | a host that isn't x86_64 is taken to be the board (`build.kl:91`) | build.kl `host_of_machine`: `x86_64` is x86_64-linux, `klausscpu` (the board kernel's `uname -m`, tools/validate/linux.sh) klausscpu-linux, anything else neither; `host_known` returns the machine's name for that; `host` stops klc with "klc: this machine is `M`: klc runs on x86_64 Linux (the PC) and on the board's Linux (klausscpu); set KLC_HOST to ..." (exit 2). `KLC_HOST` and the detection order (`/proc/sys/kernel/arch`, then `uname -m`) are as before, so the PC and the board behave as before. doctest.kl's copy of `host` now calls build's |
+
+### 135.2 Tests
+
+- tests/run/fx1_long_local_names.kl: two parameters and two locals whose 1,100-character
+  names share their first 1,099, a closure capturing one; plain, `--checked` and
+  `-g` (the build family's IR).
+- tests/run/fx1_global_call_arg.kl: `GG.push(pure(1))`, `GG.push(grow())` where `grow` grows `GG`,
+  replaces it and grows it again (`--checked` clean), `GG.push(GG.len + pure(1))`, a field of a
+  top-level struct, an element of a top-level fixed array, `append(&TEXT, word())`. main's klc
+  refuses it at 7 places.
+- tests/fail/fx1_global_heap_call.kl: `takes(GG[..], pure(1))` and `G2[0].push(pure(1))`, still
+  refused.
+- tests/fail/fx1_lone_cr.kl (a lone CR in a `//` comment, CR LF lines and a CR in a string),
+  tests/run/fx1_bom.kl and tests/fail/fx1_bom_column.kl (a byte order mark; an error's column on
+  line 1), tests/fail/fx1_control_echo.kl (ESC, BEL and NUL; a tab), tests/fail/fx1_long_line.kl
+  (a 1,225-column line, the error in its middle).
+- build.kl `test fn machines_and_hosts` (klk's unit tests).
+- tests/kf10.rs `kf12_stdout_failures`: the ten commands to /dev/full now say why (the exact
+  line), to a closed pipe still nothing; klk/tools/spilltest.sh likewise.
+
+### 135.3 Records (stored by key, each explained)
+
+expect.py at aeb59097, against main's records: 26,011 jobs, 75 differ, all from the changes above,
+stored with `--update KEY...` (the keys: ~/.cache/kl-fx1-tmp/run1/keys-*.txt):
+
+| records | why |
+|---|---|
+| 57 new: the eight new programs' build (IR at each target, `-g`, `--checked`), run, fmt and doc records | the tests above |
+| 9 tests/ir.sums lines | the three new tests/run programs' IR digests (no existing digest changed) |
+| fmt-tests 790f10f018a7e5ea, cb0c2fcb14bd6fff; fmt-cli 05, 06, 11 and 26 (each plain and merged) | a lone CR in the echoed line was raw (a CR); it is `\x0d`, and the caret under it four wide |
+| build-fail, fmt-repo and doc-fail of tests/fail/nest_pattern_deep.kl and nest_match_arm_deep.kl; build-fail of the two kf17_closure_chain_over_the_limit files | lines of 748, 1,215 and 13,019 columns, echoed as a window now (the first two stored whole, the third as a digest) |
+| lint: tests/run/gtraits_drop_cycle_main.kl (lint-run); 3 new lint-run and 3 new lintrun-run | its 11,058-column line, echoed as a window in its warnings (36,769 bytes of stderr to 26,108); the new programs |
+
+No cli record changed (the KLC_HOST matrix's `arm` is main.kl's usage error, as before).
+
+### 135.4 Checks
+
+With `TMPDIR=~/.cache/kl-fx1-tmp/tmp`; heavy runs under the corpus lock and kl-heavy.sh. The base
+klc is main's (kl-p9b's build at 55e40e01: the sources' digest 9bc4f861..., main fc9aa819's).
+
+- **The fixed point** (`bootstrap/build.sh` at aeb59097): holds, IR_b == IR_c, x86_64-linux
+  84,385,677 bytes, klausscpu-linux 84,386,386.
+- **klk's IR is byte for byte main's**: main's klc and fx1's klc give identical IR for fx1's
+  klk/main.kl and for main's klk/main.kl, at both targets (`cmp`, no normalisation). The only IR
+  change of the step is to names over 256 characters, which klk doesn't have.
+- `klc lint -D warnings klk/main.kl klk/tools.kl`: silent; `klc fmt --check klk/*.kl`: clean.

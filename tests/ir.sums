@@ -630,6 +630,15 @@ d1ade24f34c68ef2 x86_64-linux tests/run/for_loops.kl
 ee6b963a24bb5836 x86_64-linux tests/run/format_early_return.kl
 bd1ca802ba2209a0 klausscpu-linux tests/run/format_early_return.kl
 47c40968984abf2c klausscpu-none tests/run/format_early_return.kl
+f91574dd84bba14d x86_64-linux tests/run/fx1_bom.kl
+e8c18bae3380668f klausscpu-linux tests/run/fx1_bom.kl
+e90b1d3b6bdc7319 klausscpu-none tests/run/fx1_bom.kl
+7c1df9f96391ac33 x86_64-linux tests/run/fx1_global_call_arg.kl
+5228722688e05931 klausscpu-linux tests/run/fx1_global_call_arg.kl
+e17ac9a2be6368db klausscpu-none tests/run/fx1_global_call_arg.kl
+20462270cc33fbef x86_64-linux tests/run/fx1_long_local_names.kl
+c43ae056197abee1 klausscpu-linux tests/run/fx1_long_local_names.kl
+1d1af8bd1ff6d94f klausscpu-none tests/run/fx1_long_local_names.kl
 da7ec8644577fc0a x86_64-linux tests/run/generics_basic.kl
 f2c7c176eb4ad714 klausscpu-linux tests/run/generics_basic.kl
 4cc7e12ab73bfd18 klausscpu-none tests/run/generics_basic.kl

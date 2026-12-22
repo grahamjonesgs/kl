@@ -741,6 +741,15 @@ run as stored
 == lintrun tests/run/format_early_return.kl
 unchanged
 
+== lintrun tests/run/fx1_bom.kl
+unchanged
+
+== lintrun tests/run/fx1_global_call_arg.kl
+unchanged
+
+== lintrun tests/run/fx1_long_local_names.kl
+unchanged
+
 == lintrun tests/run/generics_basic.kl
 klc lint: tests/run/generics_basic.kl: fixed 1 (unused_param 1)
 run as stored
