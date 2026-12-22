@@ -178,7 +178,8 @@ no npm, no build step.
   (some only when the program with the fix still checks) and "allow `NAME`
   on `ITEM`", which writes `#[allow(NAME)]` on its own line before the
   function, method, type, trait, `impl` or variable around the warning
-  (not under a `.kllint` that says `attributes no`, as klk's). Completion
+  (not under a `.kllint` that says `attributes no`, as klk's, nor where
+  that item's own attribute sets the lint). Completion
   after `#[allow(`, `#[warn(` and `#[deny(` lists the lints and groups.
   `kl.lint: false` turns lints off (`klc check`'s diagnostics alone). The
   server's part works with any extension version; the setting and the

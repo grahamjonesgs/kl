@@ -591,8 +591,9 @@ fn actions_in(a: *Analysis, uri: str, start: LC, end: LC, target: str, out: *[dy
 /// L2: "allow `NAME` on `ITEM`" for the lint diagnostic `d`: `#[allow(NAME)]` on its own line
 /// before the innermost item around it that takes a lint attribute (a function or method, a
 /// struct, enum, trait, `impl` or top-level variable; not a `test fn` or a handler:
-/// lsp_symbols.kl `attr_target`), at the item's indentation. None when there is none, or the
-/// item doesn't start its line.
+/// lsp_symbols.kl `attr_target`), at the item's indentation. None when there is none, when the
+/// item doesn't start its line, or when a lint attribute on the item, or inside it around the
+/// diagnostic, names the lint, its group or `all` (`Analysis.scopes`): it would undo the allow.
 fn allow_on_item(a: *const Analysis, d: *const Diag) -> Option<Offer> {
     let (full, item) = lsp_symbols.attr_target(a, d.span.lo)?;
     let fi = a.src.file_at(full.lo);

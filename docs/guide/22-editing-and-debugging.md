@@ -998,9 +998,10 @@ is shown at the `use`). The light bulb offers each lint's fixes, those
 checks. Every lint also offers "allow `NAME` on `ITEM`", which writes
 `#[allow(NAME)]` on its own line before the function, method, struct,
 enum, trait, `impl` or top-level variable around it; not under a `.kllint`
-that says `attributes no` (klk's), and not inside a handler or a `test fn`,
-which take no attributes. Completion after `#[allow(`, `#[warn(` and
-`#[deny(` lists every lint and group with what it flags.
+that says `attributes no` (klk's), not inside a handler or a `test fn`, and
+not where an attribute of that item, or one inside it, sets the lint (it
+would win). Completion after `#[allow(`, `#[warn(` and `#[deny(` lists
+every lint and group with what it flags.
 
 ## Exercises
 
