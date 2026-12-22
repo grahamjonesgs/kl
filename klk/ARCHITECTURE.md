@@ -417,6 +417,17 @@ checker would otherwise end a session that should survive it.
   is shown twice (the module's own analysis names its items bare, `Cell`, where the program's
   name them `m1.Cell`). The extra analyses are made only then, and kept (they don't read the
   program's file) until the module or what it reads changes.
+- A publish's analysis that is stale before it is sent is abandoned (R5, SELF_HOSTING_PLAN §130):
+  while the worker has a batch, the supervisor tells it of each didChange that comes for the next
+  batch (`{"op":"news","u":URI}` after the batch's end, once a document a batch). An analysis a
+  publish makes asks, before it starts (with its document's path and those its last analysis
+  read) and at pipeline.kl's `CANCEL_HOOK` between its phases (after the front end, before and
+  after the ownership stages; with the paths it has looked up), whether such an edit of a file
+  it reads is waiting (lsp_server.kl `stale`); if so it is dropped unread (`a -`), the publish
+  ends before its first notification, and every dirty document is published by the next batch.
+  Only a publish's analyses: never one a request (or a probe, a restore, the cache check) makes.
+  So answers don't change, only when a publish comes and how many analyses are made.
+  `CANCEL_HOOK` is None in `klc` and `klc lint`, as invariant 14's hooks are.
 - `KLK_LSP_NOCACHE=1` drops every analysis at every change, as before R2: lspgold.py `--nocache`
   (gate lspnocache) runs the stored sessions so, and `KLK_LSP_CACHECHECK=1` answers each request
   and publish twice, from the kept analyses and with every analysis dropped (sh6.py props, part

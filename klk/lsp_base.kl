@@ -1034,6 +1034,19 @@ fn read_open(p: str) -> Option<String> {
     out
 }
 
+/// R5 (SELF_HOSTING_PLAN §130, §134): has the analysis under way looked up the file `p` (`READS`,
+/// as `same_file` compares paths)? Every module read is looked up when the front end loads them,
+/// before the checker runs.
+pub fn reading(p: str) -> bool {
+    for i in 0..READS.len {
+        let q = format(READS[i].path[..]);
+        if same_file(q[..], p) {
+            return true;
+        }
+    }
+    false
+}
+
 /// The message of an analysis klc's checker failed on (klc catches the panic).
 pub let FAILED: str = "klc's checker failed on this file (an internal error); please report it";
 
@@ -1042,6 +1055,17 @@ pub let FAILED: str = "klc's checker failed on this file (an internal error); pl
 /// document is a module of, loaded for their devices (klc's `Files.context`). `failed`: the analysis
 /// klc gives when its checker panicked (the supervisor's poisoned analysis).
 pub fn analyze(uri: str, text: String, target: str, open: [dyn]OpenRef, context: []const String, program: Option<String>, failed: bool) -> Analysis {
+    match analyze_asking(uri, text, target, open, context, program, failed, None) {
+        Some(a) => a,
+        None => panic("lsp_base: an analysis with no cancel hook was abandoned"),
+    }
+}
+
+/// `analyze`, with `cancel` (R5, SELF_HOSTING_PLAN §134; lsp_server.kl `stale`, only for the
+/// analysis a publish makes) as pipeline.kl's `CANCEL_HOOK` while the analysis runs: None when it
+/// said the analysis is stale at one of its cancel points (`Analyzed.abandoned`), and nothing of
+/// it is kept.
+pub fn analyze_asking(uri: str, text: String, target: str, open: [dyn]OpenRef, context: []const String, program: Option<String>, failed: bool, cancel: Option<fn(i64) -> bool>) -> Option<Analysis> {
     let path = uri_to_path(uri);
     let lines = Lines.new(text[..]);
     if failed {
@@ -1049,7 +1073,7 @@ pub fn analyze(uri: str, text: String, target: str, open: [dyn]OpenRef, context:
         src.add(path, text);
         var ds: [dyn]Diag = [];
         ds.push(Diag.error(Span.new(0, 0), format(FAILED)));
-        return Analysis { uri: format(uri), open: open, program: program, context: clone_strs(context), reads: [], src: src, lines: lines, mods: [], diags: ds, failed: true, reached: pipeline.REACHED_FRONT, ends: [], index: ide.Index.new(false, false), tys: Tys.new(), m: empty_module(), mm: empty_modules(), tree: ast.Ast.new(), sy: Syms.new(), labels: [], decls: [], view: None };
+        return Some(Analysis { uri: format(uri), open: open, program: program, context: clone_strs(context), reads: [], src: src, lines: lines, mods: [], diags: ds, failed: true, reached: pipeline.REACHED_FRONT, ends: [], index: ide.Index.new(false, false), tys: Tys.new(), m: empty_module(), mm: empty_modules(), tree: ast.Ast.new(), sy: Syms.new(), labels: [], decls: [], view: None });
     }
     OPEN = open;
     READS = [];
@@ -1058,15 +1082,22 @@ pub fn analyze(uri: str, text: String, target: str, open: [dyn]OpenRef, context:
     for x in context.iter() {
         ctx.push(x.clone());
     }
+    pipeline.CANCEL_HOOK = cancel;
     var r = pipeline.analyze_text(path[..], text, target, os.getenv("KLK_LIB"), ctx);
+    pipeline.CANCEL_HOOK = None;
     modules.READ_HOOK = None;
     let open = take(&OPEN);
     let reads = take(&READS);
+    if r.abandoned {
+        // (R5: stale; dropped unread.)
+        drop(take(&FRONT));
+        return None;
+    }
     if r.failed {
         // (The bridge's internal error: klc's failed analysis, as above.)
         drop(take(&FRONT));
         let t = r.src.files[0].text.clone();
-        return analyze(uri, t, target, open, context, program, true);
+        return Some(analyze(uri, t, target, open, context, program, true));
     }
     let tys = if r.tys.len > 0 { take(&r.tys[0]) } else { Tys.new() };
     var a = match take(&FRONT) {
@@ -1074,7 +1105,7 @@ pub fn analyze(uri: str, text: String, target: str, open: [dyn]OpenRef, context:
         None => Analysis { uri: format(uri), open: open, program: program, context: clone_strs(context), reads: reads, src: r.src, lines: lines, mods: r.mods, diags: r.diags.list, failed: false, reached: r.reached, ends: r.ends.clone(), index: take(&r.index), tys: tys, m: empty_module(), mm: empty_modules(), tree: ast.Ast.new(), sy: Syms.new(), labels: [], decls: [], view: None },
     };
     a.decls = declarations(&a);
-    a
+    Some(a)
 }
 
 /// An analysis that isn't a document's (klc's `analyze` called outside `with_analysis`): a probe

@@ -21577,3 +21577,194 @@ lintrun (1,412), unitgold (777), unittests, lspgold (5,596), lspnocache (1,115),
 selfcheck (10,184 jobs, 10,164 clean, 20 skipped), props (21,482), applyfix (3,774), fixedpoint and
 suite (16,645 passed, 0 failed): all pass, no flake. `refactor_check.py --base main --from-log`: PASS.
 Fixedpoint peaks: 113,340 KiB (x86_64-linux), 114,312 KiB (klausscpu-linux); ceiling 123,904.
+
+## 130. Phase A: R5, abandoning stale analyses (and the watchdog fixture) (2026-12-22)
+
+Branch `lspR5`, worktree ~/Documents/src/kl-lspR5, from main c228472c (int14): step R5 of the
+post-h2 design (~/.cache/kl-posth2-tmp/posth2-design.md, "R5. Abandon work nobody will read"),
+for OPEN_ITEMS' "five-burst stays at 2 U against [R4]'s 1.3 U", and the int13 flake of C2's
+SIGSTOP fixture (§126). Scratch, builds and logs: ~/.cache/kl-lspR5-tmp (k0/ main's build K0,
+int14's, sources 5cead23c...; bench/ the two bench runs; flake/ the reproduction; checks/ the
+lspgold, lspnocache, props and unittests logs). Commits: the fixture f894974f, R5 08dbf100, the
+bench's count f400c9da, the new records 5c9cb94d, this write-up.
+
+### 130.1 The plan
+
+- **Why five-burst cost 2 U.** The first keystroke arrives alone and its batch's publish starts
+  main.kl's analysis; the burst's other keystrokes wait for it as the next batch, whose publish
+  makes the analysis again. The first analysis is read by nobody: its publish is of a text
+  already replaced.
+- **News.** While the worker has a batch, the supervisor tells it of each didChange that comes
+  for the next batch: a control `{"op":"news","u":URI}` on its stdin, after the batch's end (once
+  a document a batch). Nothing else can be there before the worker's `B`, so the worker reads it
+  without waiting, whenever it asks (lsp.kl `read_news`), and skips it in the next batch.
+- **Only didChange.** A didOpen usually gives the text the analysis read from the disk, which R2
+  keeps; a didClose of a read file gives the disk's text back. Both rare in a publish; a missed
+  one costs only today's behaviour.
+- **Stale.** A publish's analysis is stale when an edit is waiting of a file it reads: its own
+  document, one its document's last good analysis read (`Doc.seen`, kept after that analysis is
+  dropped), or one it has looked up so far (lsp_base.kl `reading`, the loader's `READS`).
+- **Where it asks.** Before the analysis starts (lsp_server.kl `stale_before`: nothing made, no
+  `A` line, no fault counted), and between its phases through `pipeline.CANCEL_HOOK` (after the
+  front end, before the ownership stages, after them; each early end is `given_up`, a failed
+  `Analyzed` with `pipeline.ABANDONED` set).
+- **Abandoned.** The analysis is dropped unread (the document keeps none), told `a -` when it
+  had started (the supervisor treats it as an analysis that carries nothing), `analysed` gives
+  -1, and `publish` ends at once: it makes every analysis before it sends its first notification,
+  so nothing is half-published. Every dirty document stays dirty, and the next batch (the news
+  guarantees one) publishes them.
+- **Never a request's.** Only analyses `publish` makes, told `A`: not a request's (it waits on
+  it), a probe's, a restore's (`R`), the cache check's (`KLK_LSP_CACHECHECK`: both publishes must
+  make the same analyses) or a failed, lost or stopped document's. So no answer changes; only when
+  a publish comes and how many analyses are made.
+- **Not polled inside the loops.** The design's "between functions in the checker and ownership
+  loops" would put calls in check.kl and ownstage.kl, which `klc` runs, and a loop left halfway
+  leaves state the later code isn't written for. Phase boundaries meet the targets (130.3), so the
+  loops are untouched: `klc`'s own code paths are unchanged, `CANCEL_HOOK` is read only by
+  `analyze_text_m` (the server's and `klc lint`'s, None in both but in a publish).
+- **R6** only if the bench shows something left (130.3: it doesn't).
+
+### 130.2 What was built
+
+- **super.kl**: `news` (a client's didChange framed while the worker has a batch: `!ready`,
+  `gave`, its stdin open), `told` (reset when a batch is given, `dispatch` and `restore_batch`);
+  the header's protocol (`news`, `a -`).
+- **lsp.kl**: the worker's input is a global (`INPUT`, `next_frame`), so that `read_news` (set as
+  lsp_server.kl `NEWS_POLL`) can read the frames that came after the batch's end: whole frames
+  in the buffer (`Input.whole`, split out of `next`), then a `poll` of fd 0 with no wait. A frame
+  that isn't news is left where it was. `NEWS` is cleared as each batch is read.
+- **lsp_server.kl**: `stale` (the hook), `stale_before`, `give_up`, `Doc.seen`, `Server.publishing`
+  (set by `publish_dirty` around `publish`, cleared before its first notification) and
+  `abandoned` (the publish's early `return`s after `program_of` and each `analysed`).
+  `KLK_LSP_STATS=1` (hidden) says each abandon on stderr: `klc lsp: abandoned a publish's analysis
+  of PATH (before it|in it): an edit of a file it reads is waiting`.
+- **pipeline.kl** (kept small for P6's merge): `CANCEL_HOOK`, `ABANDONED`, `cancel_asked`,
+  `given_up`, and three asks in `analyze_text_m`.
+- **lsp_base.kl**: `reading(path)`.
+- **lsp_log.kl**: klk's own faults `stale:N` and `stale_start:N`: the Nth analysis a publish is
+  about to make (per worker) is found stale, in it at the hook's first ask (`stale`) or before it
+  starts (`stale_start`). Alone (`--replay`, no supervisor) at once; under the supervisor once
+  the news of an edit the test sends has come (at most 60 s; past that the record shows the v2
+  publish, so a broken news path fails the record rather than hangs it).
+- **bench.py** runs the server with `KLK_LSP_STATS=1` and counts the abandons in each scenario's
+  note.
+- ARCHITECTURE §6 (a bullet), the headers of super.kl, lsp.kl, lsp_server.kl and pipeline.kl.
+
+### 130.3 The bench, and R6
+
+`bench.py --check targets.txt --phase R4`, all scenarios, each under the corpus lock on an idle
+machine (K0: load 0.3 at the start, U drift +6.3%; R5: load 1.4, drift +1.3%; logs and JSON
+~/.cache/kl-lspR5-tmp/bench/k0-all.* and r5-all.*):
+
+| scenario | K0 (main) | R5 | [R4] target |
+|---|---|---|---|
+| U (main.kl alone) | 1.74 s | 1.72 s | |
+| small | 0.014 s | 0.014 s | 0.05 s |
+| five-one-main / five-one-check | 1.00 / 1.01 U | 1.01 / 1.03 U | 1.0 U |
+| five-editor-check | 1.00 U | 1.02 U | 1.3 U |
+| **five-burst** | **2.03 U** (3.53 s) | **1.02 U** (1.75 s), 5 abandoned | 1.3 U (OVER on K0) |
+| **five-burst-vscode** | **1.81 U** (3.16 s) | **1.04 U** (1.79 s), 5 abandoned | 2 U |
+| five-hover | 0.009 s | 0.009 s | |
+| five-main-error / five-check-error / five-check-borrow | 0.26 / 0.24 / 0.90 U | 0.27 / 0.25 / 0.91 U | -, 0.3, 1.0 U |
+| five-open | 1.03 U | 1.03 U | 1.3 U |
+| tools-one / two-programs | 1.43 U / 1.09 x | 1.43 U / 1.07 x | 1.1 x tools-one |
+| restore | 1.19 U | 1.19 U | 1.3 U |
+| worker peak, five-one-main / five-burst-vscode | 199 / 209 MB | 201 / 197 MB | 1.3 / 2.2 x main |
+
+- **Every [R4] target is met**, five-burst's for the first time. Both bursts are one analysis
+  now: in each run the first keystroke's publish analysis is abandoned (one a run, 5 in 5 runs),
+  and the last text's is the only one made.
+- five-burst-vscode fell too (1.81 to 1.04 U), not expected: its first batch is the first
+  keystroke alone (the completion after it comes in the next read), so the publish analysis it
+  starts is abandoned once the next keystroke's news comes (at the hook's next ask). The
+  completions in between are cancelled by their next keystroke (R1), the last one answered from
+  the last text's analysis.
+- No other scenario abandoned anything, and none moved beyond the runs' spread.
+
+**R6 (debounce): not built.** Both bursts settle in one analysis of the last text (1.02 and 1.04
+U), the least any server can do without answering from a stale text: the only thing a debounce
+could save is what is left of the abandoned analysis (up to the hook's next ask), and that is
+already within the runs' spread (0.02 and 0.04 U over a single keystroke's 1.0 U). A debounce
+would add D ms (150 by default) to every single keystroke's publish (five-one-check would go
+from 1.03 U to about 1.12 U) to save nothing measurable here. The design's condition ("only if
+the trace bench shows a gain left after R1 to R5") isn't met; the `trace` scenario still waits
+for a timed recording.
+
+### 130.4 The tests and the records
+
+**The fixture** (sh6.py `stale_groups`, `stale_session`, `stale_replay`, `only_publishes_dropped`;
+lspgold.py `stale_job`): module M (`m.kl`, opened first, so its publish analyses it alone) and
+its program P (`main.kl`); M edited to v2 (an unknown name, the error the abandoned publish would
+have shown) with a request that needs no analysis (`kl/stale-mark`, -32601) in the same batch;
+then M edited to v3 (the error gone); then hovers in P and M, the outline of each, shutdown,
+exit. The third analysis a publish makes is P's after v2.
+- Under `stale:3` or `stale_start:3`, the v3 edit is sent as soon as the mark is answered: the
+  worker is then in v2's publish, whose analysis waits for the supervisor's news of v3 and is
+  abandoned in it or before it. v2 is never published; v3 is.
+- Each record holds: the live transcript's digest and stderr (`abandoned 1`, the `KLK_LSP_STATS`
+  line saying before or in it); `live:` the live transcript against the base (the same session in
+  lockstep, which publishes v2), and `replay:` `--replay` of the groups under the spec against
+  `--replay` without, each **"the base but 2 publishes dropped"**: sh6.py
+  `only_publishes_dropped` finds the session's messages equal to the base's with only
+  publishDiagnostics notifications taken out (a difflib edit script of deletions alone) and every
+  document's last publish the same. So the later publish is right and no answer changed, in the
+  live server (the supervisor's news, `a -`) and in the worker alone (`--replay`, where the fault
+  stands in for the news).
+- `--nocache` leaves the two out (`stale` and `stale_start` added to NOCACHE_KINDS: they count
+  analyses).
+
+**Stored** (5c9cb94d), by key, both new: `fault news | stale:3` and `fault news | stale_start:3`
+(lsp-fault.txt). No other record changed (130.6).
+
+### 130.5 The watchdog fixture's flake (§126)
+
+**The cause.** klk runs on a thread of its own (stacklimit.kl); the worker's main thread waits for
+it in a futex. A SIGSTOP to the worker's PID is taken by the main thread (the kernel's first
+choice), which then stops the others: under load that second step can come late. In the
+meantime the working thread, woken by the hover's bytes, reads and begins the hover, so the
+watchdog's stop is taken for one in the hover (-32803). And since the fixture stopped the worker
+as soon as the sync's last answer came, it could also stop it before it had finished that batch
+(its `S`, the publish, `B`): then the stop was in `kl/sync` or a publish. Seen with
+~/.cache/kl-lspR5-tmp/flake/probe.py: the worker's main thread in `futex_do_wait`.
+
+**The fix** (sh6.py `sigstop_session`, f894974f): the worker is stopped only once it waits for a
+batch (`worker_waits`: one of its threads blocked in `read(0, ...)`, /proc/PID/task/TID/syscall;
+the worker reads fd 0 only after saying `B`), and the hover is sent only once every thread has
+stopped (`all_stopped`: each task's state `T`). Either wait failing (30 s) puts a marker in the
+transcript, so the record fails rather than drifts. The stored record is unchanged.
+
+**Evidence** (~/.cache/kl-lspR5-tmp/flake/repro.py: `sigstop_session` N times, 16 at once, with
+8 busy-loop burners; main's build K0; logs before.log and after.log):
+- at load 0.6, without burners, the old fixture: 1 of 160 differed (the stop in the hover);
+- **the old fixture at load 26: 107 of 480 differ** (58 `kl/sync`, 23 `textDocument/hover`, 7
+  `exit` with status 137, 5 `a publish`, 4 `textDocument/documentSymbol`, 10 with no stop at all);
+- **the fixed fixture, the same load (29): 0 of 480 differ**, every one `(a batch)`, in time, one
+  worker;
+- the fixed fixture with this build: 130.6.
+
+### 130.6 Checks
+
+With `TMPDIR=~/.cache/kl-lspR5-tmp/tmp`, each heavy run in the corpus lock and kl-heavy.sh, the
+build of f400c9da (the sources of this branch's code; 5c9cb94d and this commit add records and
+text):
+
+| check | result |
+|---|---|
+| bootstrap/build.sh | the fixed point holds (IR_b == IR_c); x86_64 84,383,953 bytes, klausscpu-linux 84,384,662; sources f0ab61db... |
+| plain klc's IR of klk | build/klc `--emit-ll klk/main.kl` equals K0's of the same sources byte for byte (pipeline.kl's new globals and functions are emitted, as every reached module's are; nothing else moves but `.loc` lines) |
+| plain klc's speed | `klc check klk/main.kl`, 7 interleaved runs each: K0 1.641 s, R5 1.634 s (medians) |
+| lint, fmt | `klc lint -D warnings klk/main.kl klk/tools.kl` silent; `klc fmt --check klk/*.kl` clean |
+| lspgold `--twice` | 5,598 jobs, 0 differ, 0 stale, 0 unstable (after storing the two new records by key) |
+| lspnocache | 1,116 jobs, 0 differ |
+| props | 17,420 jobs, 0 differ, 0 harness failures |
+| unittests | main.kl 22 passed, tools.kl 33 passed |
+| bench, all scenarios | 130.3: every [R4] target ok |
+| the SIGSTOP fixture | 130.5: 0 of 480 at load 29 (main's build); `fault watchdog sigstop` matches its record with this build |
+
+Not run (for after the review): the full gates (expect, lint, lintrepo, lintrun, unitgold, frozen,
+selfcheck, applyfix, fixedpoint, the suite) and the board.
+
+### 130.7 Left open
+
+In OPEN_ITEMS ("R5: abandoning stale analyses"): the hook asks only between phases; only
+didChange is news; `--replay` abandons only under the faults.

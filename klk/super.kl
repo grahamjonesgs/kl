@@ -34,7 +34,10 @@
 //! reports that request as any other (`M`, `S`), so nothing here changes for it.
 //!
 //! **The protocol.** To the worker: a client's message as `Content-Length: N`, a control as
-//! `Klk-Control: N` (JSON: `{"op":"batch"}`, `{"op":"replay"}`, `{"op":"restore",...}`). From the
+//! `Klk-Control: N` (JSON: `{"op":"batch"}`, `{"op":"replay"}`, `{"op":"restore",...}`, and R5's
+//! `{"op":"news","u":URI}`, after a batch's end: a didChange of URI has come for the next batch,
+//! `news`; the worker reads it during a publish, lsp.kl `read_news`, and skips it in the next
+//! batch). From the
 //! worker, on fd 3, a line for each step: `B` ready for a batch; `M` a message's handling starts;
 //! `A "URI" DIGEST` a document's analysis starts (counted for `KLK_LSP_FAULT`'s `analysis:N`; the
 //! URI JSON-quoted, as every free text on these lines; DIGEST its text's, lsp_server.kl
@@ -42,7 +45,8 @@
 //! `R "URI" DIGEST` an analysis a restore gives back starts (in the restore, or, C3, at its first
 //! use: `a` its end); `a MS CARRY`, a good analysis' end, also carries what the next restore needs
 //! to give it back without making it (C3: its reads, program and context, lsp_server.kl
-//! `carried`, kept here per document, `Carry`);
+//! `carried`, kept here per document, `Carry`); `a -` an analysis a publish abandoned (R5: an
+//! edit of a file it reads was waiting, lsp_server.kl `stale`; nothing made, nothing carried);
 //! `S {"d":[...],"c":[...],"f":[...]}` after each message,
 //! each publish and a restore, the open documents that are dirty, those whose analysis is made,
 //! and those whose analysis is the failed one; `Q N` and `q` a probe (an analysis that isn't a
@@ -311,6 +315,9 @@ struct Super {
     stop_run: i64,
     /// The worker has been given a batch (not only started): its `B` is a batch done.
     gave: bool,
+    /// R5 (SELF_HOSTING_PLAN §130): the documents whose waiting didChange the worker has been
+    /// told of (`news`) since its batch was given.
+    told: [dyn]String,
     /// The client's framing so far (frame_client): the next header line's start, where the
     /// search for its end resumes, the length read, the body's start (-1: in the headers).
     fr_i: i64,
@@ -384,6 +391,7 @@ pub fn run(args: []const str) -> i64 {
         stopped: None,
         stop_run: 0,
         gave: false,
+        told: [],
         fr_i: 0,
         fr_j: 0,
         fr_len: None,
@@ -625,6 +633,7 @@ impl Super {
         // (C2: the worker's step starts at the dispatch; an idle worker's old `B` never counts.)
         self.arm();
         self.gave = true;
+        self.told = [];
         self.end_batch();
     }
 
@@ -766,9 +775,27 @@ impl Super {
             }
             self.frame_reset();
             if let Some(m) = message_of(body) {
+                self.news(&m);
                 self.pending.push(m);
             }
         }
+    }
+
+    /// R5 (SELF_HOSTING_PLAN §130): a client's message has come while the worker has a batch: if
+    /// it is a didChange, the worker is told (`{"op":"news","u":URI}`, once a document a batch),
+    /// so that a publish's analysis that reads that document is abandoned, its result stale
+    /// before it is sent (lsp_server.kl `stale`). Only didChange: a didOpen of a file usually
+    /// gives the text the analysis read from the disk, which R2 keeps.
+    fn news(var self, m: *const Msg) {
+        if m.method[..] != "textDocument/didChange" || m.uri.len == 0 || self.ready || !self.gave || self.w.stdin < 0 || self.w.close_in {
+            return;
+        }
+        if has(self.told[..], m.uri[..]) {
+            return;
+        }
+        self.told.push(m.uri.clone());
+        let c = Obj.new().put("op", json.s("news")).put("u", Json.Str(m.uri.clone())).done().text();
+        self.to_worker("Klk-Control", c[..]);
     }
 
     fn write_out(var self) {
@@ -1470,6 +1497,7 @@ impl Super {
         }
         self.arm();
         self.gave = true;
+        self.told = [];
         self.end_batch();
     }
 

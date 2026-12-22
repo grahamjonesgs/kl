@@ -25,7 +25,8 @@
 //! dumpcmd.kl's `dump-ide` and `check --fixes`), `analyze_text` and `analyze_text_m` (lsp_base.kl
 //! and lint.kl: one analysis of a document, with what the index recorded) and `flowing_of`
 //! (doc.kl, from a program it checked through `checked_parts` itself). Also: `ide_begin`/`ide_end`
-//! (the module state of one analysis), `LSP_FRONT_HOOK` (lsp_server.kl), `text_arg` (doc.kl).
+//! (the module state of one analysis), `LSP_FRONT_HOOK` (lsp_server.kl), `CANCEL_HOOK` (lsp_base.kl:
+//! a publish's stale analysis ends early, `STOP_ABANDONED`, R5), `text_arg` (doc.kl).
 //! `testrun.run` runs the built tests (testrun.kl).
 //!
 //! Every check runs (ownership, borrowing, lifetimes; nothing is trusted). The bridge fails closed
@@ -902,6 +903,10 @@ pub let STOP_B: i64 = 2;
 pub let STOP_C: i64 = 3;
 /// After mono (hook D): every pass ran.
 pub let STOP_D: i64 = 4;
+/// Not a pass (R5, SELF_HOSTING_PLAN §134): `CANCEL_HOOK` said the analysis under way is stale, at
+/// one of its asks (`Plan.cancel`), so it ended there. Nothing it found is given back (no
+/// diagnostic, no index, no type table): its caller drops the run whole.
+pub let STOP_ABANDONED: i64 = 5;
 
 /// `Plan.tys`: no type table kept.
 pub let TYS_NONE: i64 = 0;
@@ -985,18 +990,24 @@ pub struct Plan {
     /// `KLK_PHASES`' names for the steps after the front end: `PHASES_NONE`, `PHASES_BUILD` or
     /// `PHASES_LSP`.
     phases: i64,
+    /// R5: `CANCEL_HOOK` is asked at the analysis' cancel points (`CANCEL_FRONT` .. `CANCEL_DIAGS`),
+    /// and a yes ends the run
+    /// (`STOP_ABANDONED`). Set only by `analyze_text_m` while the language server makes an
+    /// analysis for a publish (the hook set); `klc`, `klc lint`, requests, probes and restores
+    /// never set it.
+    cancel: bool,
 }
 
 impl Plan {
     /// A plan for `path` at `target` with MMIO model `mmio` (resolved).
     pub fn new(path: str, target: str, mmio: str) -> Plan {
-        Plan { path: format(path), text: None, target: format(target), mmio: format(mmio), lib: [], test: false, c_lib: false, record: false, sites: false, module_ok: false, context: [], begun: None, ide: false, all_libs: false, hover: false, lint: false, sh5: false, header: false, bugs_at_once: false, prog_at: STOP_NONE, tys: TYS_NONE, mods: false, flowing: false, phases: PHASES_NONE }
+        Plan { path: format(path), text: None, target: format(target), mmio: format(mmio), lib: [], test: false, c_lib: false, record: false, sites: false, module_ok: false, context: [], begun: None, ide: false, all_libs: false, hover: false, lint: false, sh5: false, header: false, bugs_at_once: false, prog_at: STOP_NONE, tys: TYS_NONE, mods: false, flowing: false, phases: PHASES_NONE, cancel: false }
     }
 }
 
 /// What `drive` gives back: where it stopped, the diagnostics, and what its plan kept.
 pub struct Driven {
-    /// `STOP_FRONT` .. `STOP_D`.
+    /// `STOP_FRONT` .. `STOP_D`, or `STOP_ABANDONED`.
     stage: i64,
     /// The sources (the root file first).
     src: Source,
@@ -1121,6 +1132,10 @@ fn stages(pl: *Plan, d: *Driven) {
     d.walks = [n, n];
     d.post = [n, n, n, n];
     step(pl, "", "lsp.front");
+    // (R5's cancel point 1: after the front end, before the bridge.)
+    if cancelled(pl, d, CANCEL_FRONT) {
+        return;
+    }
     // An error before the bridge ends the run there, so no ownership stage runs on a refused
     // program.
     if d.diags.has_errors() {
@@ -1188,6 +1203,10 @@ fn stages(pl: *Plan, d: *Driven) {
         }
     }
     step(pl, "", "lsp.walks");
+    // (R5's cancel point 2: after the walks and hook B, before the ownership stages.)
+    if cancelled(pl, d, CANCEL_WALKS) {
+        return;
+    }
     // The two `STOP_B` tests: B with a walk error stops first, as the build always did; B without
     // one stops after the header and the bugs (the bugs, exit 70, win over the dump).
     if pl.prog_at == STOP_B && d.diags.has_errors() {
@@ -1248,6 +1267,10 @@ fn stages(pl: *Plan, d: *Driven) {
     }
     ownstage.hidden_names(&d.diags.list);
     step(pl, "", "lsp.diags");
+    // (R5's cancel point 4: after the ownership stages, before the held and hover texts and mono.)
+    if cancelled(pl, d, CANCEL_DIAGS) {
+        return;
+    }
     // (The editor: what a view struct's methods return, milestone V-b, ownstage.kl `held_texts`,
     // where the borrow check ran.)
     if d.index.on && pl.hover && cd.ran {
@@ -2435,6 +2458,40 @@ pub var LINT_FRONT_HOOK: Option<fn(*const ast.Module, *const merge.Modules, *con
 /// nothing and the bridge found no bug (SELF_HOSTING_PLAN §86).
 pub var LINT_HOOK: Option<fn(*const hir.Program, *const ide.Index, *const merge.ImportUses, *const Source)> = None;
 
+/// R5 (SELF_HOSTING_PLAN §130, on P6 §134): the language server's question whether the analysis
+/// under way is stale already (lsp_server.kl `stale`: an edit of a file it reads is waiting for
+/// the next batch), given the cancel point asking (`CANCEL_FRONT` .. `CANCEL_DIAGS`). lsp_base.kl
+/// sets it only around the analysis the server makes for a publish; None in `klc` and in `klc
+/// lint`, as invariant 14's hooks. `analyze_text_m` sets `Plan.cancel` when it is set, and
+/// `stages` asks it at its cancel points: on true the run ends there (`STOP_ABANDONED`), and the
+/// analysis given back is `Analyzed.abandoned`, with nothing in it.
+pub var CANCEL_HOOK: Option<fn(i64) -> bool> = None;
+
+/// R5's cancel points, in the run's order: after the front end (before the bridge); after the
+/// walks and hook B (before the ownership stages); after the ownership stages (their
+/// diagnostics merged, `hidden_names` applied; before the held and hover texts and mono).
+pub let CANCEL_FRONT: i64 = 1;
+pub let CANCEL_WALKS: i64 = 2;
+pub let CANCEL_DIAGS: i64 = 4;
+
+/// R5: does `CANCEL_HOOK` say, at cancel point `at`, that the run is stale (false without one)?
+fn cancel_asked(at: i64) -> bool {
+    if let Some(h) = CANCEL_HOOK {
+        return h(at);
+    }
+    false
+}
+
+/// R5: the run ends at cancel point `at` when its plan asks (`Plan.cancel`) and `CANCEL_HOOK`
+/// says it is stale: `d.stage` is `STOP_ABANDONED`, and nothing more is kept.
+fn cancelled(pl: *const Plan, d: *Driven, at: i64) -> bool {
+    if pl.cancel && cancel_asked(at) {
+        d.stage = STOP_ABANDONED;
+        return true;
+    }
+    false
+}
+
 /// What the language server's analysis of a document found (the front end's result less the
 /// tree and the program, and the index recorded): the sources (the document first), every
 /// diagnostic in the order a build gives them, the modules, and what was recorded (ide.kl, for
@@ -2451,6 +2508,9 @@ pub struct Analyzed {
     /// The bridge found a state only a klk bug makes (`Bridged.bugs`): the analysis is a failed
     /// one, as when the checker crashes (lsp_base.kl `FAILED`, no index).
     failed: bool,
+    /// R5: `CANCEL_HOOK` ended the analysis early (`STOP_ABANDONED`): nothing in it is to be read
+    /// (no diagnostic, no index); the server drops it whole.
+    abandoned: bool,
     /// The last phase the analysis ran (`REACHED_FRONT` .. `REACHED_ALL`): an error stops the
     /// phases after the one that found it, for every module (the language server's fallback,
     /// lsp_server.kl `publish`, SELF_HOSTING_PLAN §92.8 and §92.10).
@@ -2519,9 +2579,13 @@ pub fn analyze_text_m(path: str, text: String, target: str, mmio: Option<str>, l
     pl.tys = TYS_TAKE;
     pl.mods = true;
     pl.phases = PHASES_LSP;
+    pl.cancel = CANCEL_HOOK.is_some();
     let d = drive(pl);
-    if d.bugs.len > 0 {
-        return Analyzed { src: d.src, diags: d.diags, mods: d.mods, index: ide.Index.new(false, false), tys: [], failed: true, reached: REACHED_FRONT, ends: [] };
+    if d.stage == STOP_ABANDONED {
+        return Analyzed { src: Source.new(), diags: Diags.new(), mods: [], index: ide.Index.new(false, false), tys: [], failed: false, abandoned: true, reached: REACHED_FRONT, ends: [] };
     }
-    Analyzed { src: d.src, diags: d.diags, mods: d.mods, index: d.index, tys: d.tys, failed: false, reached: d.reached, ends: d.ends }
+    if d.bugs.len > 0 {
+        return Analyzed { src: d.src, diags: d.diags, mods: d.mods, index: ide.Index.new(false, false), tys: [], failed: true, abandoned: false, reached: REACHED_FRONT, ends: [] };
+    }
+    Analyzed { src: d.src, diags: d.diags, mods: d.mods, index: d.index, tys: d.tys, failed: false, abandoned: false, reached: d.reached, ends: d.ends }
 }
