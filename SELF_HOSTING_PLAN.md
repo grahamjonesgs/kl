@@ -21382,20 +21382,217 @@ reaches none of R4b's files and the self-compile's IR is int13's byte for byte; 
 
 ## 129. L2: lints in the editor (2026-12-22)
 
-Branch `lint2`, worktree ~/Documents/src/kl-lint2, from main c228472c (int14). The lint design's
-L2 row (~/.cache/kl-posth2-tmp/lint-design.md 2.7, 2.8, 5.2, section 6). Scratch, builds and
-logs: ~/.cache/kl-lint2-tmp.
+Branch `lint2`, worktree ~/Documents/src/kl-lint2, from main c228472c (int14): the lint design's
+L2 row (~/.cache/kl-posth2-tmp/lint-design.md 2.7, 2.8, 5.2, section 6). P6 (pipeline.kl) and R5
+(the worker and supervisor) ran beside it, so L2 touches pipeline.kl and super.kl not at all and
+lsp_server.kl only in `text_digest`, `set_lint` and the configuration's handling. Scratch,
+builds and logs: ~/.cache/kl-lint2-tmp.
 
-**Plan** (written first; the write-up below replaces it as the work lands):
-- The language server's document analyses run the lint pass as `klc lint FILE` does (lint.kl
-  `editor_begin`/`editor_end` around lsp_base.kl's `pipeline.analyze_text` call, the same
-  hooks), and keep what `klc lint` would report: klc's own warnings at their levels, the rules'
-  shown diagnostics after them. Probes never lint.
-- Publish: `code` (the lint's name), `source: "klc lint"` for the pass's own, `tags: [1]` for
-  the unused and unreachable ones. Quick fixes: the lints' fixes (probes through
-  `lsp_rename.fix_checks`), and "allow `NAME` on `ITEM`".
-- `kl.lint` in the extension (0.17.0) and the server (`initializationOptions.lint`,
-  `settings.kl.lint`).
-- Tests: lspgold sessions (publish, fixes, allow on item, the setting, completion, the churn
-  case); the stored records that change, by key, each class read; applyfix over tests/lint;
-  the R0 bench.
+### 129.1 What was built
+
+- **The lint pass in a document's analysis.** lsp_base.kl `analyze`, with `LINT` on (the
+  server's `kl.lint`), calls lint.kl `editor_begin(path)` before `pipeline.analyze_text` and
+  `editor_end` after. `editor_begin` reads the program's configuration as `klc lint FILE` does
+  (the nearest `.kllint` above the root's file; no command line) and installs the two hooks
+  `klc lint` uses (`LINT_HOOK`, `LINT_FRONT_HOOK`); `editor_end` removes them and turns the
+  analysis' diagnostics into what `klc lint FILE` reports: klc's own warnings at their levels
+  (allowed ones dropped, the phase ends `Analysis.ends` moved back with them; deny ones made
+  errors), then the rules' shown diagnostics, each with `Diag.lint` set to its lintnames index.
+  `Analysis.lints` is where the pass's own start, `probes` which of them have probe fixes,
+  `attributes` whether the `.kllint` allows lint attributes. Probes (`probe_analysis`) never
+  lint.
+- **Publish.** `diagnostic_at` and `shown_diag`: in a linted analysis a named warning (a rule's
+  or one of klc's own: `noop_drop`, `unused_variable`, ...) carries `code: NAME`; the pass's own
+  have `source: "klc lint"` (klc's own keep `"klc"`); `unused_variable`, `unused_import`,
+  `unused_param`, `dead_code` and `unreachable_code` carry `tags: [1]` (Unnecessary). The JSON's
+  order is range, severity, code, source, message, relatedInformation, tags.
+- **Fixes.** lsp_fix.kl `actions_in`: a lint's fixes are offered as the checker's; a probe
+  lint's (`probes`) `lint/` fixes only when `lsp_rename.fix_checks` says the program with their
+  edits checks. Every named diagnostic of a linted analysis whose `.kllint` allows attributes
+  offers **"allow `NAME` on `ITEM`"** (`allow_on_item`, site `lspfix/lsp_fix:allow_on_item#1`):
+  `#[allow(NAME)]` on its own line, at the item's indentation, before the innermost item around
+  the diagnostic that takes a lint attribute (lsp_symbols.kl `attr_target`).
+- **`kl.lint`.** The server: `initializationOptions.lint` and a configuration's
+  `settings.kl.lint` (a boolean; anything else changes nothing), `Server.set_lint` dropping
+  every analysis as a new target does. The extension 0.17.0: the `kl.lint` setting (default
+  on), sent at initialize, in `workspace/configuration`'s answers and at its change; the
+  diagnostics' tags mapped to VS Code's Unnecessary/Deprecated (and `tagSupport` declared).
+- **Completion.** `#[allow(`, `#[warn(` and `#[deny(` offer every lint and group name not yet
+  in the list (the OPEN_ITEMS L2 item), each with its group, default level and summary
+  (lint.kl `word_doc`).
+- **The `.kllint` files as reads.** Each `.kllint` path `editor_begin` looked at (found or not) is
+  one of the analysis' reads (`ReadRec`, R2): making, changing or removing one drops the
+  analyses that read it at the next batch, as a module's change does.
+- **Docs.** Module headers (lint.kl, lsp_base.kl, lsp_server.kl, lsp_fix.kl, lsp_symbols.kl,
+  lsp_complete_traits.kl); guide 22 (the `kl.lint` row, "In the editor", the intro), each in
+  the same line count before its programs (no guide key moves); the extension's README.
+
+### 129.2 Decisions
+
+Graham: "You decide the rules for this first pass." Each is the simplest that keeps the editor
+and `klc lint` saying the same.
+
+1. **The editor shows `klc lint FILE`'s view of the program**, FILE the program's root (the
+   document's own, or its program's for a module, R4b): its defaults, its nearest `.kllint`, the
+   attributes. No `-A`/`-W`/`-D`. A module open under two programs shows each program's view of
+   it (deduped by key, as R4b does), so a `.kllint` between the two roots can differ; accepted.
+2. **An error shows `klc check`'s view**: no rule lints, klc's own warnings unleveled (with their
+   codes). This is `klc lint`'s own behaviour on a program with errors (the L7 review's NIT 4,
+   OPEN_ITEMS), so the two still agree; and it is the design's "a checker error hides every
+   lint" (2.7).
+3. **`code` on every named warning of a linted analysis**, klc's own included (they are lints
+   now, L7); `source: "klc lint"` only for the pass's own, so a user can tell the two apart.
+4. **Tags.** Unnecessary for the five whose code is dead (above); not `unused_result` or
+   `unused_unsafe` (the code runs). No lint is Deprecated today.
+5. **A lint's warning in a module that isn't open is not shown at the `use`** (an error is, and so
+   is a lint at deny, which is an error): it shows when the module is opened. A module's
+   fallback analysis (9 (b)) runs only when its program's stopped early, so it shows no lint.
+6. **Probe fixes**: the non-automatic `lint/` fixes of `single_match`, `question_mark`,
+   `needless_range_loop` and `needless_var_self` (lint_rules' `Found.auto` false), each through
+   `fix_checks`, which compares the errors only. The automatic ones (what `--fix` applies) are
+   offered without a probe, as `lintrun` checks them over the corpus.
+7. **Allow on item.** The innermost item that can take a lint attribute: a function or method, a
+   struct, an enum, a top-level variable, a trait, an `impl` (not a `test fn`, handler or device,
+   which the parser refuses attributes on; a diagnostic outside every such item, at a `use`
+   say, gets none). Only when the item starts its line (else the edit would split a line);
+   inserted after its doc comment, before its other attributes and `pub`. Not where a lint
+   attribute on that item, or inside it around the diagnostic, names the lint, its group or
+   `all` (the innermost wins, so the allow would do nothing: applyfix found 15 such offers in
+   tests/lint/levels and tests/run/lint_klc_warnings.kl, the near misses). A trait `impl`'s
+   method is named `TYPE.m` (its key is `impl#N::m`). Offered for deny lints and klc's own
+   warnings too; never under `attributes no`.
+8. **A `.kllint` that `klc lint` refuses**: the program shows no lints, and a warning at its
+   start says why ("klc lint: PATH:LINE: ...: the editor shows no lints for this program"). A
+   `skip` of a missing file is not warned about in the server (stderr isn't the user's).
+9. **`kl.lint` default on**; off, the server publishes exactly as before L2 (no codes, tags or
+   allow offers). The flag enters the C3 digest only when off, so the digests (and the stored
+   fault records) of the default don't change.
+10. **No tests/run/.kllint** (the design's item for the editor's noise): tests/run's `lint`
+   records are the false-positive set, and allowing four lints there would drop them from it.
+11. **`applyfix --lint-cli` not built**: the editor's lint fixes are `Found`'s `Diag.fixes`,
+   copied by `editor_end`, the same values `--fix` applies (lint_fix.kl); a second comparison of
+   one source adds nothing that `lintrun` and applyfix don't check.
+
+### 129.3 Tests
+
+- **Sessions** (tests/lsp/sessions, each also in the `live` family), over the fixtures in
+  tests/lsp/lint (named prog.kl, so stages.py's corpus doesn't take them):
+  `lint_publish_and_fixes` (codes, sources, tags, a deny lint as an error, klc's `noop_drop`
+  with its code, a module's `dead_code` shown only once the module is open, the lint fixes and
+  "allow on item" offers, `.kllint`'s `allow while_true` and `deny needless_var` obeyed);
+  `lint_error_hides_lints` (the churn: an unknown name in geo.kl hides every lint in both files,
+  klc's own `noop_drop` stays; fixing it brings them back, each list published once);
+  `lint_setting` (`initializationOptions.lint: false`, then a configuration turning it on, one
+  without `lint` changing nothing, and off again); `lint_attributes_no` (the refused attribute
+  as an error, no allow offer); `lint_bad_config` (the warning at the program's start, no
+  lints); `lint_probe_fixes` (tests/lint's single_match, question_mark_match and
+  needless_var_self: the probe fixes offered once `fix_checks` passes them);
+  `lint_attribute_completion` (`#[allow(`, `#[deny(` with a name listed already).
+- **Unit**: lint.kl `editor_levels` (klc's own warning at allow dropped and the phase ends moved,
+  at deny an error; an error leaves everything; a refused `.kllint`'s warning).
+- **sh6.py**: LSPFIX gains `lspfix/lsp_fix:allow_on_item#1` (its title's pattern);
+  sh6-sites.txt regenerated (309 sites, the new key; lsp_fix.kl's other two places moved 9 lines).
+- By hand: a `.kllint` made and removed beside an open program re-publishes (the reads); the
+  editor's diagnostics of the three fixture programs equal `klc lint`'s; the extension's JS
+  passes `node --check` (VS Code's Electron as node).
+
+### 129.4 Records
+
+`lspgold.py --against K0 --raw-out` (K0: main's build, c228472c): 5,610 jobs, 980 differ (966
+changed, 14 new: the seven sessions, each in `sessions` and `live`), 0 stale, 0 unstable. Each
+record classified by a script (~/.cache/kl-lint2-tmp/work/l2_classify.py) that takes L2's
+additions out of K's output (diagnostics with `source: "klc lint"`, `code` and `tags`, quick
+fixes titled "allow ... on ..." or fixing a lint's diagnostic, completion items with detail
+`lint`/`lint group`, and the publishes made equal to the URI's last by that) and compares what
+is left with K0's; the 6 records with something left were read:
+
+| class | records | families |
+|---|---|---|
+| lint diagnostics added (with their fixes and allow offers; codes on klc's own) | 793 | gen 294, fault 157, batch 124, live 66, compl 62, sessions 35, multidoc 29, columns 26 |
+| codes only (klc's own named warnings) | 174 | gen 67, live 54, sessions 45, compl 3, multidoc 3, columns 2 |
+| completion only (`#[allow(` lists every lint; K0 listed `all_zero_drop`) | 7 | gen 3, live 2, sessions 2 |
+| read: a `#[warn(`/`#[deny(` or inner `#[allow(` position now completes lint names, not the general list | 4 | gen 2 (tests/fail/lint_attributes_close.kl, tests/run/lint_attributes.kl), sessions/live `lint_attribute_completion` |
+| read: `unused_unsafe` under `#[deny]` is an error, as `klc lint` makes it (tests/run/lint_klc_warnings.kl line 126) | 2 | gen, compl |
+
+Of them, 405 gain an allow offer and 306 a lint's fixes. The fault and batch sessions' death
+points are the same with K0 and K (every kind, every session: lints add no analysis, probe or
+control line); their base records changed with the lint diagnostics, so the bases were stored
+first, then the 194 death-point records still differing (77 matched once the base was stored).
+Stored with `--update KEY...` (709 + 194 keys), never `--update-all`.
+
+**Second round** (after applyfix, 129.5; `--against` b1): 10 records, each read and stored by
+key: 8 where an allow title named a trait `impl`'s method `impl#N.m` and now names it `TYPE.m`
+(`P.fmt`, `W<T>.drop`, `Token.clone`, ...: tests/fail/traits_formatter.kl and tests/run's
+gtraits_drop_unreached, gtraits_where_implied, gtraits_where_review3, traits_drop,
+traits_review_a_clone_drop, two of them in `live` too); tests/run/lint_klc_warnings.kl, whose
+allow offers under the near misses' own `#[warn]`/`#[deny]` went (`unsafe_loud`, `Heavy.loud`,
+`LoopB`'s `fmt`); tests/run/autodrop_generic_block_values.kl, its `let_and_return` fix's edit
+parenthesised. expect: `lint` and `lintfix` of tests/lint/let_and_return_parens.kl (new), and
+`lintrun tests/run/autodrop_generic_block_values.kl`: "1 fix not applied" (`--fix` undid the
+edit that didn't parse) became "fixed 1", the run as stored.
+
+### 129.5 applyfix
+
+`sh6.py applyfix` now applies the lints' fixes and "allow on item" too (tests/lint joins by
+itself: `kl_files` walks the repository). The first run (b1, 3,778 jobs) found 16:
+- 15 "still": "allow on item" offered where the item's own attribute (`#[warn(dead_code)]`,
+  `#[deny(unused_unsafe)]`, ...) undoes it; fixed by the rule in decision 7.
+- 1 "syntax": **a fix bug of L4's** `let_and_return` (and the same in `needless_return`):
+  tests/run/autodrop_generic_block_values.kl's `let r = { let u = a; u } == { let v = b; v }; r`
+  became `{ .. } == { .. }` as the block's last expression, which ends at the first `}`. Both
+  fixes now write such a value in parentheses (lint_rules.kl `needs_parens`: a value whose
+  text starts with `{`, `if`, `match`, `loop`, `while`, `for` or `unsafe` and that is not
+  itself one block-like expression). `--fix` applied it too (the fix is automatic); lintrun
+  doesn't run that file. New test tests/lint/let_and_return_parens.kl (`lint-run`: the
+  program's output is the same before and after `--fix`).
+After the fixes: 3,779 jobs, 0 differ (known: scope 2, still 3, syntax 1, as before).
+
+### 129.6 Speed
+
+The lint pass runs in every document analysis (decision 1), so a keystroke pays for the rules
+(lint_rules.kl over the checked program) and the levels: on klk/main.kl, about 60 ms of 1.8 s.
+
+- **Keystroke** (~/.cache/kl-lint2-tmp/work/keystroke.py: klk/main.kl alone, a new server for
+  each, `kl.lint` on and off alternating, 3 keystrokes each, median of the medians; under the
+  corpus lock): on 1.823 s, off 1.759 s: **+3.6%** (7 sessions each; the first measure, 5
+  each, +3.3%). The open: 1.818 s against 1.752 s.
+- **R0 bench** (tests/lsp/bench/bench.py, all scenarios, 5 runs, `--base-klc` main's K0, under
+  the lock; b1): the ratios in U are R4b's (§123: five-one-main 0.98, five-one-check 0.99,
+  five-editor-check 0.98, five-burst 1.96, five-burst-vscode 1.77, five-open 0.99, two-programs
+  1.47, restore 1.13, five-check-error 0.23, five-check-borrow 0.87, tools-one 1.41; small
+  0.014 s), since lints cost every analysis alike. U against U-base: 1.05 in that run, which
+  started at load 20.7 (U drifted -2.6% over it); three quiet `U-base` runs with b2 gave **1.02,
+  1.02, 1.02** (U 2.02 / 2.03 / 2.05 s against 1.98 / 2.00 / 2.02 s). Worker peaks +2 MB (161
+  against 159 MB).
+- The error cases: a front-end error runs no rule (pipeline.kl calls `LINT_HOOK` only when the
+  front end refused nothing): five-main-error / five-check-error 0.26 / 0.23 U, as before. A
+  borrow error comes after hook B, so the rules run and `editor_end` drops what they found
+  (decision 2): five-check-borrow 0.87 U (R4b's K 0.91, K0 0.88).
+
+### 129.7 Checks
+
+At fecc4774 (the records stored after it, 25e6f08f, change no source):
+- `bootstrap/build.sh`: **the fixed point holds** (x86_64-linux 84,373,195 bytes,
+  klausscpu-linux 84,373,904, identical). klc-tools 866 MB peak while built.
+- `klc lint -D warnings klk/main.kl klk/tools.kl` silent; `klc fmt --check klk/*.kl` clean.
+- `gates.sh --klc build/klc --only build-info,corpus,lint,lintrepo,lintrun,unittests,lspnocache,props,applyfix`
+  under the corpus lock and kl-heavy.sh (logs ~/.cache/kl-lint2-tmp/work/gates2): **PASS**;
+  lint 1,675 jobs 0 differ, lintrepo clean (298 programs), lintrun 1,412 0 differ, unittests
+  22 + 34 passed (`lint.editor_levels` among them), lspnocache 1,122 0 differ, props 21,491 0
+  differ, applyfix 3,779 0 differ.
+- `lspgold.py --twice` (all families): 5,610 jobs, 0 differ, 0 unstable.
+- The extension's JS: `--check` clean (VS Code's Electron as node); no other test of it exists.
+
+The full gates are the supervisor's.
+
+### 129.8 Left open
+
+- `applyfix --lint-cli` (the design's 5.2 second addition) not built (decision 11).
+- A module open under two programs whose `.kllint`s differ shows both programs' lints, deduped
+  (decision 1); `unused_import`'s whole-use rule isn't judged across the programs as `klc lint`'s
+  M1 pre-pass does (L3), so a `use` one program needs may show as unused in the other's view.
+- A program with an error still offers "allow on item" for klc's own warnings; the attribute
+  check (decision 7) sees the attributes only if the front end got that far (`SCOPES`).
+- The `#[` completion still offers only `allow(all_zero_drop)` (unchanged; the argument
+  completions are where the names are).
+- pipeline.kl's `LINT_HOOK` doc names only `klc lint` as its installer (P6's file, left alone).
