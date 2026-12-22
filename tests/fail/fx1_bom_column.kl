@@ -1,0 +1,6 @@
+﻿fn main() { let x: i64 = true; }
+// A byte order mark, then an error on the first line: its column doesn't count the mark, and the
+// echoed line doesn't show it (the third Fable review's m8).
+
+// error: fx1_bom_column.kl:1:26: error: mismatched types: expected i64, found bool
+// error: 1 | fn main() { let x: i64 = true; }

@@ -4521,6 +4521,75 @@ err| 20 |     nothing(2);
 err|    |     ^^^^^^^
 err| 10 errors found
 
+== build tests/fail/fx1_bom_column.kl
+status 1
+err| tests/fail/fx1_bom_column.kl:1:26: error: mismatched types: expected i64, found bool
+err| 1 | fn main() { let x: i64 = true; }
+err|   |                          ^^^^
+err| 1 error found
+
+== build tests/fail/fx1_control_echo.kl
+status 1
+err| tests/fail/fx1_control_echo.kl:5:34: error: unexpected character `\x00`
+err| 5 |     let s = "\x1b[31m\x07"; let t = 1; \x00 print(s, t);
+err|   |                                        ^^^^
+err| 1 error found
+
+== build tests/fail/fx1_global_heap_call.kl
+status 1
+err| tests/fail/fx1_global_heap_call.kl:17:19: error: a view of `GG`, a top-level variable that owns memory, is in use across this call to `pure`
+err| 17 |     takes(GG[..], pure(1))
+err|    |                   ^^^^^^^
+err| tests/fail/fx1_global_heap_call.kl:17:11: note: the view is taken here
+err| 17 |     takes(GG[..], pure(1))
+err|    |           ^^^^^^
+err| tests/fail/fx1_global_heap_call.kl:17:5: note: and used here, after the call
+err| 17 |     takes(GG[..], pure(1))
+err|    |     ^^^^^^^^^^^^^^^^^^^^^^
+err|   = note: a function can free or grow what a top-level variable owns (it can use `GG` too), which would leave the view pointing at freed memory; pass the function its own owner or a copy, use an index, or take the view after the call
+err| tests/fail/fx1_global_heap_call.kl:21:16: error: a view of `G2`, a top-level variable that owns memory, is in use across this call to `pure`
+err| 21 |     G2[0].push(pure(1));
+err|    |                ^^^^^^^
+err| tests/fail/fx1_global_heap_call.kl:21:5: note: the view is taken here
+err| 21 |     G2[0].push(pure(1));
+err|    |     ^^^^^
+err| tests/fail/fx1_global_heap_call.kl:21:5: note: and used here, after the call
+err| 21 |     G2[0].push(pure(1));
+err|    |     ^^^^^^^^^^^^^^^^^^^
+err|   = note: a function can free or grow what a top-level variable owns (it can use `G2` too), which would leave the view pointing at freed memory; pass the function its own owner or a copy, use an index, or take the view after the call
+err| 2 errors found
+
+== build tests/fail/fx1_lexer_quotes.kl
+status 1
+err| tests/fail/fx1_lexer_quotes.kl:5:15: error: unknown escape `\\x1b`
+err| 5 |     let s = "a\\x1b[2J b";
+err|   |               ^^^^^
+err| tests/fail/fx1_lexer_quotes.kl:6:15: error: a byte order mark (U+FEFF) is only allowed at the start of the file
+err| 6 |     let t = 1;﻿
+err|   |               ^
+err| 2 errors found
+
+== build tests/fail/fx1_lone_cr.kl
+status 1
+err| tests/fail/fx1_lone_cr.kl:6:17: error: a lone CR line ending (a CR without an LF after it); convert the file's line endings to LF or CR LF
+err| 6 |     // a comment\x0d    print("not in the comment\n");
+err|   |                 ^^^^
+err| 1 error found
+
+== build tests/fail/fx1_lone_cr_crcrlf.kl
+status 1
+err| tests/fail/fx1_lone_cr_crcrlf.kl:4:12: error: a lone CR line ending (a CR without an LF after it); convert the file's line endings to LF or CR LF
+err| 4 | fn main() {\x0d
+err|   |            ^^^^
+err| 1 error found
+
+== build tests/fail/fx1_long_line.kl
+status 1
+err| tests/fail/fx1_long_line.kl:4:618: error: unknown function `nope`
+err| 4 | ... + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + nope(1) + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1...
+err|   |                                                                                                                                       ^^^^
+err| 1 error found
+
 == build tests/fail/generics_bounds.kl
 status 1
 err| tests/fail/generics_bounds.kl:8:5: error: `==` on two values of type `T` needs `T: PartialEq`
@@ -7499,16 +7568,16 @@ err| 2 errors found
 == build tests/fail/kf17_closure_chain_over_the_limit.kl
 status 1
 err| tests/fail/kf17_closure_chain_over_the_limit.kl:14:14: error: this call would make an instance of `Iterator.filter` with a type argument nested too deeply (`iter.Filter<iter.Filter<iter.Filter<iter.Filter<iter.Filter<iter.Filter<iter.Fil...`)
-err| 14 |     for s in v.iter().filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0) { n += s.v; }
-err|    |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+err| 14 |     for s in v.iter().filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filt...
+err|    |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 err|   = note: type arguments may nest 32 levels deep and be 1024 characters long: a chain of generic calls that makes each type bigger never ends
 err| 1 error found
 
 == build tests/fail/kf17_closure_chain_over_the_limit_in_a_file_whose_name_is_long_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx.kl
 status 1
 err| tests/fail/kf17_closure_chain_over_the_limit_in_a_file_whose_name_is_long_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx.kl:14:14: error: this call would make an instance of `Iterator.filter` with a type argument nested too deeply (`iter.Filter<iter.Filter<iter.Filter<iter.Filter<iter.Filter<iter.Filter<iter.Fil...`)
-err| 14 |     for s in v.iter().filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0) { n += s.v; }
-err|    |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+err| 14 |     for s in v.iter().filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filt...
+err|    |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 err|   = note: type arguments may nest 32 levels deep and be 1024 characters long: a chain of generic calls that makes each type bigger never ends
 err| 1 error found
 
@@ -19897,13 +19966,16 @@ err| 5 errors found
 
 == build tests/fail/nest_match_arm_deep.kl
 status 1
-err# 20868 bytes sha256 b25d43d92870a80e
+err| tests/fail/nest_match_arm_deep.kl:6:7674: error: this is nested too deeply: more than 512 levels of expressions, blocks, types, patterns or `else if`s
+err| 6 | ...1 => match c { 1 => match c { 1 => match c { 1 => match c { 1 => match c { 1 => match c { 1 => match c { 1 => match c { 1 => match c { 1 => match c { 1 => match c { 1 => match c { 1 => match c { 1 => match c { 1 => match c { 1 => match c { 1 => match c { 1 => match c { 1 => 7, _ => 0 }, _ => 0 }, _ => 0 }, _ => 0 }, _ => 0 }, _ => 0 }, _ => 0 }, _ => 0 }, _ => 0 }, _ => 0 }, _ => 0 }, _ => 0...
+err|   |                                                                                                                                       ^
+err| 1 error found
 
 == build tests/fail/nest_pattern_deep.kl
 status 1
 err| tests/fail/nest_pattern_deep.kl:7:519: error: this is nested too deeply: more than 512 levels of expressions, blocks, types, patterns or `else if`s
-err| 7 |         ((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((x)))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))) => x,
-err|   |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       ^
+err| 7 | ...(((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((x))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))...
+err|   |                                                                                                                                       ^
 err| 1 error found
 
 == build tests/fail/nested_alternatives.kl

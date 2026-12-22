@@ -25,7 +25,7 @@
 //!   `}`, `(` or `[`;
 //! - white space ending a line goes (but inside a comment or a string
 //!   literal), CR LF becomes LF (but inside a string literal), and the file
-//!   ends with exactly one newline.
+//!   ends with exactly one newline (a byte order mark at its start is kept).
 //!
 //! What it keeps: every line break between tokens (but the two above), the
 //! text of every token, comments where they are (a trailing comment's column
@@ -43,14 +43,14 @@
 //!
 //! Relies on: lexer.kl (tokens and comments), parser.kl (`Role`, and only to refuse a file with
 //! syntax errors), dump.kl (`dtok`), textfmt.kl (lossy path text), paths/fs/process for the files
-//! `run` formats.
+//! `run` formats, spill.kl (`unwritten`: a failed write to standard output said).
 use os;
 use child;
 use fs;
 use process;
 use c;
 use diag;
-use diag.{Diags, Source, Span};
+use diag.{Diags, Source};
 use lexer;
 use lexer.{Tok, Token};
 use parser;
@@ -61,6 +61,7 @@ use ast;
 use dump;
 use textfmt;
 use paths;
+use spill;
 
 extern fn open(path: *const u8, flags: i32, ...) -> i32;
 extern fn fchmod(fd: i32, mode: u32) -> i32;
@@ -103,17 +104,19 @@ pub fn format_text(src: str, path: str) -> Result<String, FmtError> {
 pub fn format_with(src: str, path: str, crlf: bool) -> Result<String, FmtError> {
     var diags = Diags.new();
     var sy = Syms.new();
+    // (A lone CR is the lexer's error, `lexer.LONE_CR`, the compiler's too.)
     let toks = lexer.lex(src, 0, &diags, &sy);
-    if !diags.has_errors() {
-        lone_cr(src, toks[..], &diags);
-    }
     if !diags.has_errors() {
         var tree = ast.Ast.new();
         var roles: [dyn]Role = [];
         let _ = parser.parse_with_roles(toks.clone(), &diags, &sy, &tree, &roles);
         if !diags.has_errors() {
             let lay = new_layout(src, toks[..], roles[..])?;
-            let out = lay.emit(if crlf { "\r\n" } else { "\n" }, &sy);
+            var out = lay.emit(if crlf { "\r\n" } else { "\n" }, &sy);
+            // A UTF-8 byte order mark is kept: the formatter changes the layout, not the encoding.
+            if diag.bom_len(src) > 0 {
+                out = format(src[0..diag.bom_len(src)], out);
+            }
             check(src, out[..], &sy)?;
             return Ok(out);
         }
@@ -131,43 +134,6 @@ pub fn uses_crlf(text: str) -> bool {
         }
     }
     false
-}
-
-fn is_literal(t: Tok) -> bool {
-    match t {
-        Tok.Str(_) | Tok.Char(_) => true,
-        _ => false,
-    }
-}
-
-/// A CR not followed by LF outside a string or character literal: some
-/// editors show it as a line break, the lexer as white space, so the
-/// formatter would join the lines. Such a file is refused.
-fn lone_cr(src: str, toks: []const Token, diags: *Diags) {
-    // The next string or character literal that could hold a CR.
-    var k = 0;
-    for i in 0..src.len {
-        if src[i] != '\r' {
-            continue;
-        }
-        loop {
-            while k < toks.len && !is_literal(toks[k].tok) {
-                k += 1;
-            }
-            if k < toks.len && (toks[k].span.hi as i64) <= i {
-                k += 1;
-            } else {
-                break;
-            }
-        }
-        if k < toks.len && (toks[k].span.lo as i64) <= i {
-            continue;
-        }
-        if i + 1 >= src.len || src[i + 1] != '\n' {
-            diags.error(Span.new(i, i + 1), format("a lone CR line ending (a CR without an LF after it); convert the file's line endings to LF or CR LF"));
-            return;
-        }
-    }
 }
 
 // ---- pieces: tokens and comments --------------------------------------
@@ -553,8 +519,10 @@ fn new_layout(src: str, toks: []const Token, roles: []const Role) -> Result<Layo
     // The pieces, and the input's line breaks outside them.
     var pieces: [dyn]Piece = [];
     var breaks: [dyn]i64 = [];
-    var cols = Columns { pos: 0, col: 0, line_start: 0, ind_line: -1, ind_col: 0 };
-    var pos = 0;
+    // (A byte order mark is no piece: `format_with` puts it back.)
+    let bom = diag.bom_len(src);
+    var cols = Columns { pos: bom, col: 0, line_start: 0, ind_line: -1, ind_col: 0 };
+    var pos = bom;
     for i in 0..toks.len {
         let t = toks[i];
         let lo = t.span.lo as i64;
@@ -1576,13 +1544,20 @@ fn io_err(code: i64) -> String {
 }
 
 /// Writes all of `bytes` to standard output; false on an error, when the
-/// command stops with exit status 1, saying nothing (KF12: the retired Rust
-/// klc's `print!` panicked there, exit 101).
+/// command stops with exit status 1 (KF12: the retired Rust klc's `print!`
+/// panicked there, exit 101), saying why unless the pipe was closed
+/// (`spill.unwritten`).
 fn write_out(bytes: []const u8) -> bool {
     if bytes.len == 0 {
         return true;
     }
-    child.write_all(1, bytes).is_ok()
+    match child.write_all(1, bytes) {
+        Ok(_) => true,
+        Err(e) => {
+            spill.unwritten(e);
+            false
+        }
+    }
 }
 
 /// `p`'s kind and permissions, following links (as Rust's `std::fs::metadata`;

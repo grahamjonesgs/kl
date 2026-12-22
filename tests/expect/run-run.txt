@@ -823,6 +823,15 @@ exit 0
 exit 0
 err| leak check: 0 allocations outstanding (1 allocated, 1 freed)
 
+== run tests/run/fx1_bom.kl
+exit 0
+
+== run tests/run/fx1_global_call_arg.kl
+exit 0
+
+== run tests/run/fx1_long_local_names.kl
+exit 0
+
 == run tests/run/generics_basic.kl
 exit 0
 err| leak check: 0 allocations outstanding (2 allocated, 2 freed)

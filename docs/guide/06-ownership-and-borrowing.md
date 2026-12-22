@@ -1163,8 +1163,8 @@ The details:
 - A call's arguments are in use for the call: `swap(&x, &x)`, or
   `append(&s, s)` (a String appended to itself), is an error.
 - A view of a top-level variable's heap memory (an element of a global
-  `[dyn]` array, say) can't be in use across a call of a Kl function, which
-  could free or grow it.
+  `[dyn]` array) can't be in use across a call of a Kl function, which could
+  free or grow it. (`G.push(f(x))` is fine: its `&G` views `G` itself.)
 - A view argument is in use for its call, and a writable one lets the
   callee write: two arguments can't view the same place if one of them
   is writable, and a view made from a parameter can't be in use across a

@@ -475,9 +475,9 @@ text a failed `assert(c)` prints, which is the condition as written (only
 a line break and the next line's indentation become one space, so spaces
 the formatter adds or removes inside it show).
 
-A file whose lines end with a lone CR (old Mac line endings, no LF) isn't
-formatted: convert it to LF or CR LF first. Files with CR LF become LF on
-disk; in the editor a CR LF document keeps CR LF.
+A lone CR (old Mac line endings, no LF) is an error, for klc as for the
+formatter: convert to LF or CR LF first. Files with CR LF become LF on disk,
+a CR LF document in the editor keeps CR LF, and a byte order mark is kept.
 
 A `#[derive(...)]` goes on the line before its item: `#[derive(PartialOrd)]
 struct P { ... }` on one line becomes two (a comment after the attribute

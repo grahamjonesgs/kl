@@ -8317,6 +8317,105 @@ ir 36e185d0a801d4e5
 status 0
 ir 8fd3539a17dbcfbc
 
+== build tests/run/fx1_bom.kl klausscpu-linux
+status 0
+
+== build tests/run/fx1_bom.kl klausscpu-linux --checked
+status 0
+ir d285db9247e030b6
+
+== build tests/run/fx1_bom.kl klausscpu-linux -g
+status 0
+ir d3af5f6c83fc2d7f
+
+== build tests/run/fx1_bom.kl klausscpu-none
+status 0
+
+== build tests/run/fx1_bom.kl klausscpu-none -g
+status 0
+ir 4387f25fe16d824d
+
+== build tests/run/fx1_bom.kl x86_64-linux
+status 0
+
+== build tests/run/fx1_bom.kl x86_64-linux --checked
+status 0
+ir 9d8161705378266c
+
+== build tests/run/fx1_bom.kl x86_64-linux -g
+status 0
+ir 7faefc00b8e2e78d
+
+== build tests/run/fx1_bom.kl x86_64-linux -g --checked
+status 0
+ir b886647b3ebce616
+
+== build tests/run/fx1_global_call_arg.kl klausscpu-linux
+status 0
+
+== build tests/run/fx1_global_call_arg.kl klausscpu-linux --checked
+status 0
+ir b98b2189155d7092
+
+== build tests/run/fx1_global_call_arg.kl klausscpu-linux -g
+status 0
+ir fcf7d5f34000c6ac
+
+== build tests/run/fx1_global_call_arg.kl klausscpu-none
+status 0
+
+== build tests/run/fx1_global_call_arg.kl klausscpu-none -g
+status 0
+ir bc474854d747406c
+
+== build tests/run/fx1_global_call_arg.kl x86_64-linux
+status 0
+
+== build tests/run/fx1_global_call_arg.kl x86_64-linux --checked
+status 0
+ir f04ab95b968fe608
+
+== build tests/run/fx1_global_call_arg.kl x86_64-linux -g
+status 0
+ir e6271d29c508fa36
+
+== build tests/run/fx1_global_call_arg.kl x86_64-linux -g --checked
+status 0
+ir ea24081fec53fca1
+
+== build tests/run/fx1_long_local_names.kl klausscpu-linux
+status 0
+
+== build tests/run/fx1_long_local_names.kl klausscpu-linux --checked
+status 0
+ir 9615fd03c67c6489
+
+== build tests/run/fx1_long_local_names.kl klausscpu-linux -g
+status 0
+ir b0a467cd4125a1ca
+
+== build tests/run/fx1_long_local_names.kl klausscpu-none
+status 0
+
+== build tests/run/fx1_long_local_names.kl klausscpu-none -g
+status 0
+ir d8d6e958eb4fdfed
+
+== build tests/run/fx1_long_local_names.kl x86_64-linux
+status 0
+
+== build tests/run/fx1_long_local_names.kl x86_64-linux --checked
+status 0
+ir 4247b959978506b7
+
+== build tests/run/fx1_long_local_names.kl x86_64-linux -g
+status 0
+ir 992189900f8bce94
+
+== build tests/run/fx1_long_local_names.kl x86_64-linux -g --checked
+status 0
+ir c7b2b6200c5102e5
+
 == build tests/run/generics_basic.kl klausscpu-linux
 status 0
 

@@ -1,0 +1,12 @@
+// The lexer's messages quote a control character as `\xHH`, as the echo does (the FX1 review's
+// m1: "unknown escape" quoted it raw, an escape sequence reaching the terminal); a byte order
+// mark after the start of the file is named, not quoted (n3: it is invisible).
+fn main() {
+    let s = "a\[2J b";
+    let t = 1;﻿
+    print(s, t);
+}
+
+// error: fx1_lexer_quotes.kl:5:15: error: unknown escape `\\x1b`
+// error: 5 |     let s = "a\\x1b[2J b";
+// error: fx1_lexer_quotes.kl:6:15: error: a byte order mark (U+FEFF) is only allowed at the start of the file

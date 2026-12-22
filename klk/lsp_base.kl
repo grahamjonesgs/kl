@@ -72,7 +72,10 @@ extern fn unlink(path: *const u8) -> i32;
 
 // ---- UTF-16 positions --------------------------------------------------------------------
 
-/// Line starts of a text, for UTF-16 positions.
+/// Line starts of a text, for UTF-16 positions. A UTF-8 byte order mark opening the text is no
+/// column, as in klc's diagnostics (`Source.locate`): line 0 starts after it (`start`), for a file
+/// read from the disk and for an open document's text alike (editors don't show it, and VS Code
+/// drops it from the document).
 pub struct Lines {
     starts: [dyn]i64,
 }
@@ -109,7 +112,17 @@ impl Lines {
                 hi = mid - 1;
             }
         }
-        (lo, utf16_len(text[self.starts[lo]..o]))
+        let start = self.start(text, lo);
+        if o < start {
+            return (lo, 0);
+        }
+        (lo, utf16_len(text[start..o]))
+    }
+
+    /// The byte offset of line `line`'s column 0: after the byte order mark on line 0.
+    fn start(self, text: str, line: i64) -> i64 {
+        let b = if line == 0 { diag.bom_len(text) } else { 0 };
+        if self.starts[line] > b { self.starts[line] } else { b }
     }
 
     /// (line, UTF-16 column) to a byte offset, clamped to the line.
@@ -117,7 +130,7 @@ impl Lines {
         if line < 0 || line >= self.starts.len {
             return text.len;
         }
-        let start = self.starts[line];
+        let start = self.start(text, line);
         let end = if line + 1 < self.starts.len { self.starts[line + 1] - 1 } else { text.len };
         var units = 0;
         var i = start;

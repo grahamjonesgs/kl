@@ -107,6 +107,23 @@ fn lo(w: Wide) -> i64 {
     w.lo as i64
 }
 
+/// The longest name part a local's IR value is given (`%NAME.N`, `%NAME.arg`). LLVM keeps only
+/// the first 1,024 bytes of a local value's name, so two longer names that share those bytes
+/// collide and clang refuses the IR; a name over this cap is cut to it (each slot keeps its unique
+/// `.N`; a parameter gets `.pI`, its index). Names no longer than the cap are as written.
+let LOCAL_NAME_CAP: i64 = 256;
+
+/// An alloca's name hint, cut to `LOCAL_NAME_CAP` (`alloca` adds the unique `.N`).
+fn slot_hint(hint: str) -> str {
+    if hint.len > LOCAL_NAME_CAP { hint[0..LOCAL_NAME_CAP] } else { hint }
+}
+
+/// Parameter `i`'s incoming value, `%NAME.arg`; a name over `LOCAL_NAME_CAP` is cut and given
+/// the parameter's index, `%PREFIX.pI.arg`, so two long names stay apart.
+fn arg_value(name: str, i: i64) -> String {
+    if name.len > LOCAL_NAME_CAP { format("%", name[0..LOCAL_NAME_CAP], ".p", i, ".arg") } else { format("%", name, ".arg") }
+}
+
 /// `escape_bytes`: printable ASCII but `"` and `\` as itself, the rest `\XX`.
 fn escape_to(o: *String, b: []const u8) {
     for i in 0..b.len {
@@ -1689,7 +1706,7 @@ impl Ir {
         }
         if path == "-" {
             // (Checked: the SH4-4 fix check's MINOR 3. A failed write ends
-            // klk with status 1, saying nothing: `spill.out`, KF12.)
+            // klk with status 1, saying why but for a closed pipe: `spill.out`, KF12, FX1.)
             spill.out(self.head[..]);
             self.copy_spill(None, "standard output", self.globals[..])?;
             spill.out(self.mid[..]);
@@ -2642,14 +2659,14 @@ impl Lw {
         let ll = self.llty(t);
         let al = self.align_suffix(t);
         self.f.tmp += 1;
-        let name = format("%", hint, ".", self.f.tmp);
+        let name = format("%", slot_hint(hint), ".", self.f.tmp);
         append(&self.f.allocas, "  ", name, " = alloca ", ll, al, "\n");
         name
     }
 
     fn alloca_ll(var self, ll: str, hint: str) -> String {
         self.f.tmp += 1;
-        let name = format("%", hint, ".", self.f.tmp);
+        let name = format("%", slot_hint(hint), ".", self.f.tmp);
         append(&self.f.allocas, "  ", name, " = alloca ", ll, "\n");
         name
     }
@@ -2944,23 +2961,23 @@ impl Lw {
                 if params.len > 0 {
                     append(&params, ", ");
                 }
+                let an = arg_value(local.name[..], i);
                 if self.is_aggregate(local.ty) && self.checked {
                     // A checked build copies it into this frame, so that a
                     // pointer to it dies with the call.
-                    append(&params, "ptr %", local.name, ".arg");
+                    append(&params, "ptr ", an);
                     let slot = self.alloca(local.ty, local.name[..]);
-                    let an = format("%", local.name, ".arg");
                     self.copy(local.ty, slot[..], an[..]);
                     self.f.slots.push(slot);
                 } else if self.is_aggregate(local.ty) {
-                    append(&params, "ptr %", local.name, ".arg");
-                    self.f.slots.push(format("%", local.name, ".arg"));
+                    append(&params, "ptr ", an);
+                    self.f.slots.push(an);
                 } else {
                     let ll = self.llty(local.ty);
-                    append(&params, ll, " %", local.name, ".arg");
+                    append(&params, ll, " ", an);
                     let slot = self.alloca(local.ty, local.name[..]);
                     self.line();
-                    append(&self.f.body, "store ", ll, " %", local.name, ".arg, ptr ", slot, "\n");
+                    append(&self.f.body, "store ", ll, " ", an, ", ptr ", slot, "\n");
                     self.f.slots.push(slot);
                 }
             } else if local.ty == types.ERROR || local.ty == types.NEVER || local.ty == types.UNIT {

@@ -364,7 +364,7 @@ status 1
 err| klc fmt: <stdin> has syntax errors; it is left as it is
 err| <stdin>:1:12: error: a lone CR line ending (a CR without an LF after it); convert the file's line endings to LF or CR LF
 err| 1 | fn main() {\x0d}
-err|   |            ^
+err|   |            ^^^^
 err| 1 error found
 tree| -dash.kl file 644 n1 9dcbfadc3df1ba68
 tree| .hidden dir 755
@@ -402,7 +402,7 @@ status 1
 out| klc fmt: <stdin> has syntax errors; it is left as it is
 out| <stdin>:1:12: error: a lone CR line ending (a CR without an LF after it); convert the file's line endings to LF or CR LF
 out| 1 | fn main() {\x0d}
-out|   |            ^
+out|   |            ^^^^
 out| 1 error found
 tree| -dash.kl file 644 n1 9dcbfadc3df1ba68
 tree| .hidden dir 755
@@ -457,7 +457,7 @@ err| 1 error found
 err| klc fmt: ./lonecr.kl has syntax errors; it is left as it is
 err| ./lonecr.kl:1:12: error: a lone CR line ending (a CR without an LF after it); convert the file's line endings to LF or CR LF
 err| 1 | fn main() {\x0d    let x = 1;
-err|   |            ^
+err|   |            ^^^^
 err| 1 error found
 err| klc fmt: ./nbsp.kl has syntax errors; it is left as it is
 err| ./nbsp.kl:1:12: error: unexpected character ` `
@@ -514,7 +514,7 @@ out| ./files/ro.kl
 out| klc fmt: ./lonecr.kl has syntax errors; it is left as it is
 out| ./lonecr.kl:1:12: error: a lone CR line ending (a CR without an LF after it); convert the file's line endings to LF or CR LF
 out| 1 | fn main() {\x0d    let x = 1;
-out|   |            ^
+out|   |            ^^^^
 out| 1 error found
 out| klc fmt: ./nbsp.kl has syntax errors; it is left as it is
 out| ./nbsp.kl:1:12: error: unexpected character ` `
@@ -917,7 +917,7 @@ err| klc fmt: can't write ./files/ro.kl: it is read-only
 err| klc fmt: ./lonecr.kl has syntax errors; it is left as it is
 err| ./lonecr.kl:1:12: error: a lone CR line ending (a CR without an LF after it); convert the file's line endings to LF or CR LF
 err| 1 | fn main() {\x0d    let x = 1;
-err|   |            ^
+err|   |            ^^^^
 err| 1 error found
 err| klc fmt: ./nbsp.kl has syntax errors; it is left as it is
 err| ./nbsp.kl:1:12: error: unexpected character ` `
@@ -969,7 +969,7 @@ out| klc fmt: can't write ./files/ro.kl: it is read-only
 out| klc fmt: ./lonecr.kl has syntax errors; it is left as it is
 out| ./lonecr.kl:1:12: error: a lone CR line ending (a CR without an LF after it); convert the file's line endings to LF or CR LF
 out| 1 | fn main() {\x0d    let x = 1;
-out|   |            ^
+out|   |            ^^^^
 out| 1 error found
 out| klc fmt: ./nbsp.kl has syntax errors; it is left as it is
 out| ./nbsp.kl:1:12: error: unexpected character ` `
@@ -2116,7 +2116,7 @@ status 1
 err| klc fmt: lonecr.kl has syntax errors; it is left as it is
 err| lonecr.kl:1:12: error: a lone CR line ending (a CR without an LF after it); convert the file's line endings to LF or CR LF
 err| 1 | fn main() {\x0d    let x = 1;
-err|   |            ^
+err|   |            ^^^^
 err| 1 error found
 tree| -dash.kl file 644 n1 9dcbfadc3df1ba68
 tree| .hidden dir 755
@@ -2154,7 +2154,7 @@ status 1
 out| klc fmt: lonecr.kl has syntax errors; it is left as it is
 out| lonecr.kl:1:12: error: a lone CR line ending (a CR without an LF after it); convert the file's line endings to LF or CR LF
 out| 1 | fn main() {\x0d    let x = 1;
-out|   |            ^
+out|   |            ^^^^
 out| 1 error found
 tree| -dash.kl file 644 n1 9dcbfadc3df1ba68
 tree| .hidden dir 755
