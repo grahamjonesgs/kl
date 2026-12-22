@@ -8300,8 +8300,8 @@ tree 0 e3b0c44298fc1c14
 
 == gen tests/fail/parts_errors/main.kl
 status 0
-msgs 114 8d42a66fa1b505b4
-blk 0 7d37252185e2 6797876f7359 ade8a4d21d8f daacb8c8c42e cd2605830589 c44037d28da1 4b9a2fad9c38 422e71b5021b
+msgs 114 4c2c8e1002b9c93d
+blk 0 7d37252185e2 6797876f7359 190da2f41603 daacb8c8c42e cd2605830589 c44037d28da1 4b9a2fad9c38 422e71b5021b
 tree 0 e3b0c44298fc1c14
 
 == gen tests/fail/parts_lexed_once/main.kl

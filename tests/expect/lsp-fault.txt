@@ -1393,7 +1393,7 @@ err| <panic>
 err| <panic>
 tree 0 e3b0c44298fc1c14
 
-== fault fixture lost_r3 | analysis:4,probe:8
+== fault fixture lost_r3 | analysis:4,probe:6
 status 0
 ran-to-end 1
 msgs 50 9acf4fe201f4a3a6
@@ -1496,7 +1496,7 @@ blk 0 fbffc7c30e30 7c2030befa3e bbbd79af6f4d 3608502e4eea
 err| <panic>
 tree 0 e3b0c44298fc1c14
 
-== fault fixture lost_r3 | probe:4
+== fault fixture lost_r3 | probe:3
 status 0
 ran-to-end 1
 msgs 50 6491add1e131b0ad
@@ -1504,7 +1504,7 @@ blk 0 c2dc395d0c25 7c2030befa3e bbbd79af6f4d 3608502e4eea
 err| <panic>
 tree 0 e3b0c44298fc1c14
 
-== fault fixture lost_r3 | probe:4,probe:5
+== fault fixture lost_r3 | probe:3,probe:4
 status 0
 ran-to-end 1
 msgs 50 d7b4aad7372d7390
@@ -1513,7 +1513,7 @@ err| <panic>
 err| <panic>
 tree 0 e3b0c44298fc1c14
 
-== fault fixture lost_r3 | probe:8
+== fault fixture lost_r3 | probe:6
 status 0
 ran-to-end 1
 msgs 50 4a11f03c05ecde29

@@ -333,13 +333,13 @@ blk 0 aeeef5ed1eec 0e546d89c4fe
 
 == multidoc corpus tests/fail/parts_errors/main.kl modules-first
 status 0
-msgs 51 acd6dc02aaf4793d
-blk 0 1dbe871aad6d e406711af057 17ef795ad24f ba3bb56e8521
+msgs 51 22608a636be2ea51
+blk 0 1dbe871aad6d e406711af057 a5c588b654ca ba3bb56e8521
 
 == multidoc corpus tests/fail/parts_errors/main.kl program-first
 status 0
-msgs 45 cbb9c54240029663
-blk 0 4d9fb1183f9e 0c372413473c 75c2ea40b1ed
+msgs 45 b9c12cf9e2491646
+blk 0 4d9fb1183f9e 4a062f6573d6 75c2ea40b1ed
 
 == multidoc corpus tests/fail/parts_lexed_once/main.kl modules-first
 status 0

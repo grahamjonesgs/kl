@@ -4144,6 +4144,13 @@ msgs 13 89b65b3cbbbfbc34
 blk 0 89b65b3cbbbf
 tree 0 e3b0c44298fc1c14
 
+== live sessions rename_through_the_module_graph.log
+status 1
+ran-to-end 1
+msgs 33 a66f37073fe2ff13
+blk 0 d392b68a8e16 798530da3c36 daa68ca4de6f
+tree 0 e3b0c44298fc1c14
+
 == live sessions rename_to_a_longer_name_on_busy_lines.log
 status 1
 ran-to-end 1

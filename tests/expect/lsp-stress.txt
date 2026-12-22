@@ -12,3 +12,43 @@ read 299996 9984cccfe63a117d
 == stress close after 67108864 bytes
 status 1
 read 5857696 e0b54039c22af562
+
+== stress rename cancelled
+status 1
+alive 1
+<| {"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{"uri":"file:///kl-nowhere/rn.kl","diagnostics":[],"version":1}}
+<| {"jsonrpc":"2.0","id":2,"error":{"code":-32800,"message":"the request was cancelled"}}
+<| {"jsonrpc":"2.0","id":3,"result":{"contents":{"kind":"markdown","value":"```kl\nlet x: i64\n```\n\nlocal variable"},"range":{"start":{"line":2,"character":10},"end":{"line":2,"character":11}}}}
+err| klc lsp: stopped its worker to cancel `textDocument/rename` (request 2)
+
+== stress unread answers
+status 1
+answers 300 of 300, in order 1
+held 1
+
+== stress worker killed analysis
+status 1
+alive 1
+<| {"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{"uri":"file:///kl-nowhere/rn.kl","diagnostics":[{"range":{"start":{"line":0,"character":0},"end":{"line":0,"character":0}},"severity":1,"source":"klc","message":"klc's analysis of this file was killed by signal 9 (out of memory, or by another process); edit the file to try again"}],"version":1}}
+<| {"jsonrpc":"2.0","id":2,"result":null}
+err| klc lsp: its worker was killed by signal 9 (out of memory, or by another process) in an analysis of /kl-nowhere/rn.kl
+
+== stress worker killed idle
+status 1
+alive 1
+<| {"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{"uri":"file:///kl-nowhere/rn.kl","diagnostics":[],"version":1}}
+<| {"jsonrpc":"2.0","id":2,"result":{"contents":{"kind":"markdown","value":"```kl\nlet x: i64\n```\n\nlocal variable"},"range":{"start":{"line":2,"character":10},"end":{"line":2,"character":11}}}}
+<| {"jsonrpc":"2.0","id":3,"result":{"contents":{"kind":"markdown","value":"```kl\nlet x: i64\n```\n\nlocal variable"},"range":{"start":{"line":2,"character":10},"end":{"line":2,"character":11}}}}
+<| {"jsonrpc":"2.0","id":4,"result":{"contents":{"kind":"markdown","value":"```kl\nlet x: i64\n```\n\nlocal variable"},"range":{"start":{"line":2,"character":10},"end":{"line":2,"character":11}}}}
+<| {"jsonrpc":"2.0","id":5,"result":{"contents":{"kind":"markdown","value":"```kl\nlet x: i64\n```\n\nlocal variable"},"range":{"start":{"line":2,"character":10},"end":{"line":2,"character":11}}}}
+<| {"jsonrpc":"2.0","id":6,"result":{"contents":{"kind":"markdown","value":"```kl\nlet x: i64\n```\n\nlocal variable"},"range":{"start":{"line":2,"character":10},"end":{"line":2,"character":11}}}}
+<| {"jsonrpc":"2.0","id":7,"result":{"contents":{"kind":"markdown","value":"```kl\nlet x: i64\n```\n\nlocal variable"},"range":{"start":{"line":2,"character":10},"end":{"line":2,"character":11}}}}
+<| {"jsonrpc":"2.0","id":8,"result":{"contents":{"kind":"markdown","value":"```kl\nlet x: i64\n```\n\nlocal variable"},"range":{"start":{"line":2,"character":10},"end":{"line":2,"character":11}}}}
+killed 7
+
+== stress worker killed request
+status 1
+alive 1
+<| {"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{"uri":"file:///kl-nowhere/rn.kl","diagnostics":[],"version":1}}
+<| {"jsonrpc":"2.0","id":2,"error":{"code":-32803,"message":"klc lsp's worker was killed by signal 15 while answering `textDocument/hover` (out of memory, or by another process)"}}
+err| klc lsp: its worker was killed by signal 15 (out of memory, or by another process) in `textDocument/hover`
