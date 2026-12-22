@@ -36,6 +36,7 @@ import concurrent.futures as cf
 import hashlib
 import json
 import os
+import platform
 import random
 import resource
 import re
@@ -1181,10 +1182,65 @@ def workers_of(pid):
     return out
 
 
+def task_files(pid, name):
+    """Each thread's /proc/PID/task/TID/NAME, read (a thread gone or unreadable: left out)."""
+    out = []
+    try:
+        tids = os.listdir(f'/proc/{pid}/task')
+    except OSError:
+        return out
+    for t in tids:
+        try:
+            with open(f'/proc/{pid}/task/{t}/{name}') as f:
+                out.append(f.read())
+        except OSError:
+            pass
+    return out
+
+
+# `read`'s syscall number, as /proc/PID/task/TID/syscall gives it, by `platform.machine()`: x86_64's
+# own table, and asm-generic's (aarch64, riscv64, loongarch64, the board's klausscpu). Elsewhere
+# `worker_waits` raises (the R5 review's n3), so the fixture fails saying why, never drifts.
+READ_SYSCALL = {'x86_64': '0', 'aarch64': '63', 'riscv64': '63', 'loongarch64': '63', 'klausscpu': '63'}
+
+
+def worker_waits(pid):
+    """Is the worker `pid` waiting for a batch: one of its threads blocked reading its input (fd
+    0)? The worker reads fd 0 only after saying `B` (lsp.kl `worker`: a batch is written whole,
+    with its end), so then it has no batch, and a SIGSTOP lands between batches (§130). Reading
+    `syscall` needs ptrace access to the worker (the test's grandchild: Yama's scope 1 allows it;
+    scope 2 or 3 make the wait fail, loudly, as `<the worker never waited for a batch>`)."""
+    nr = READ_SYSCALL.get(platform.machine())
+    if nr is None:
+        raise RuntimeError(f'sh6.py worker_waits: read\'s syscall number on {platform.machine()} is unknown (READ_SYSCALL)')
+    for x in task_files(pid, 'syscall'):
+        f = x.split()
+        # (The syscall's number, then its first argument: the descriptor.)
+        if len(f) >= 2 and f[0] == nr and f[1] == '0x0':
+            return True
+    return False
+
+
+def all_stopped(pid):
+    """Has every thread of process `pid` stopped (state `T`)?"""
+    sts = [x[x.rindex(')') + 2] for x in task_files(pid, 'stat') if ')' in x]
+    return bool(sts) and all(c == 'T' for c in sts)
+
+
+def wait_for(cond, secs):
+    end = time.time() + secs
+    while time.time() < end:
+        if cond():
+            return True
+        time.sleep(0.002)
+    return cond()
+
+
 def sigstop_session(k, tmp, env):
     """C2's SIGSTOP fixture (SELF_HOSTING_PLAN §107): a live server with the watchdog at
     HANG_BUDGET s, a document opened and published (lockstep), then its worker stopped (SIGSTOP,
-    by its PID: the server's own child) while it waits for a batch, and a hover sent. The
+    by its PID: the server's own child) while it waits for a batch (`worker_waits`), and, once
+    every thread of it has stopped (`all_stopped`), a hover sent (§130). The
     watchdog must stop the worker (SIGKILL) and a new one answer the hover as the old one would
     have, within the budget and 2 s. Then a documentSymbol, shutdown and exit. (status,
     transcript, stderr, the hover's answer time in s or None, the number of workers seen.)"""
@@ -1206,7 +1262,17 @@ def sigstop_session(k, tmp, env):
         ws = workers_of(s.p.pid)
         workers = len(ws)
         if workers == 1:
+            # (§130, the int13 flake of §126: klk works on a thread of its own (stacklimit.kl),
+            # and a SIGSTOP stops that thread only once the main thread, which waits for it, has
+            # taken the signal. A hover sent at once could be read and begun first, under load,
+            # and the stop then taken for one in the hover (or in the sync's batch, if the
+            # worker hadn't finished it). So the worker is stopped only while it waits for a
+            # batch, and the hover sent only once every thread has stopped.)
+            if not wait_for(lambda: worker_waits(ws[0]), 30):
+                out.append(b'<the worker never waited for a batch>')
             os.kill(ws[0], signal.SIGSTOP)
+            if not wait_for(lambda: all_stopped(ws[0]), 30):
+                out.append(b'<the worker never stopped>')
             out.append(b'== SIGSTOP')
             hov = fx_req(st, 'textDocument/hover', {**fx_td(d), 'position': {'line': 6, 'character': 11}})
             out.append(b'== textDocument/hover')
@@ -1234,6 +1300,233 @@ def sigstop_session(k, tmp, env):
         s.send(json.dumps(fx_note('exit', None)).encode())
     status, err, _ = s.finish(out, True)
     return status, b'\n'.join(out), err, seconds, workers
+
+
+# R5's fixture (SELF_HOSTING_PLAN §130, §134): klk's own `stale:N[:K]` (abandoned in the analysis,
+# at its cancel point K: 1 after the front end, 2 after the walks, 3 in the ownership stages, after
+# their first function, 4 after them; `stale:N` is K 1) and `stale_start:N` (before it starts),
+# each in a variant of the fixture (`stale_groups`): (variant, spec). In 'plain' and 'borrow' the
+# 3rd analysis a publish makes is the program's after the module's edit to v2, whose last analysis
+# read the module (`Doc.seen`); in 'unseen' the 2nd is, its first, so only its own lookups
+# (lsp_base.kl `reading_from`) find the module's news.
+#
+# 'loops' (the R5b review's m1, §134.8): `stale:3:3:J` stops the program's analysis at point 3's
+# Jth ask, one in the ownership stages' pass 1 and one in pass 2 (the stderr line KLK_LSP_STATS
+# gives says which loop and which ask: if the library's functions change, the record shows the
+# stop moved and J is chosen again). Its program has an xpart function's callers (pass 2), held
+# results, a view struct and drops, and the requests after the abandon ask for the texts the
+# ownership stages make (held, dropped, the graphs' notes), then a later publish. pipeline.kl
+# `stages` holds a stopped run to its exits (nothing run after the stop, `graph.REC` put back): in
+# 'loops' v2's error is a borrow error, so the borrow check and pass 2 run; in 'loops_own' an
+# ownership run's error, so pass 1 runs without the borrow check, with `graph.REC` narrowed, and
+# there is no pass 2.
+STALE_SPECS = [('plain', 'stale:3'), ('plain', 'stale_start:3'), ('borrow', 'stale:3:2'), ('borrow', 'stale:3:3'),
+               ('borrow', 'stale:3:4'), ('unseen', 'stale:2'), ('loops', 'stale:3:3:215'),
+               ('loops', 'stale:3:3:287'), ('loops_own', 'stale:3:3:215')]
+STALE_MARK = 'kl/stale-mark'
+
+# 'loops': the module M, its v2 (a borrow error) and v3, and the program P (the xpart fixture's
+# lexer, drops and a view; `use m`).
+LOOPS_M1 = 'pub fn twice(x: i64) -> i64 {\n    x * 2\n}\n\npub fn label(n: i64) -> String {\n    let s = format("n=", n);\n    s\n}\n'
+LOOPS_M2 = LOOPS_M1 + ('\nstruct Hold {\n    v: [dyn]i64,\n}\n\nfn held() -> i64 {\n    var b = Hold { v: [] };\n    let r = &b.v;\n'
+                       '    b.v = [];\n    r.len\n}\n')
+LOOPS_M3 = LOOPS_M1 + '// v3\n'
+LOOPS_OWN_M2 = LOOPS_M1 + '\nfn keep(v: *[dyn]str, s: str) {\n    v.push(s);\n}\n'
+LOOPS_P1 = '''use m;
+
+struct Lexer<'a> {
+    src: str,
+    pos: i64,
+    peeked: Option<str>,
+}
+
+impl Lexer {
+    fn next_word(var self) -> Option<str> {
+        if self.pos >= self.src.len {
+            return None;
+        }
+        let s = self.pos;
+        self.pos += 1;
+        Some(self.src[s..s + 1])
+    }
+
+    fn peek(var self) -> Option<str> {
+        if self.peeked.is_none() {
+            self.peeked = self.next_word();
+        }
+        self.peeked
+    }
+}
+
+fn first(lx: *Lexer) -> str {
+    lx.peek().unwrap()
+}
+
+fn names() -> i64 {
+    var v: [dyn]String = [];
+    v.push(format("a"));
+    let w = &v;
+    w.len
+}
+
+fn main() {
+    let t = format("ab");
+    var lx = Lexer { src: t, pos: 0, peeked: None };
+    let l = m.label(m.twice(2));
+    print(first(&lx), lx.peek().unwrap(), l, names(), "\\n");
+}
+'''
+# The positions 'loops' asks about after the abandon (line, character): in P the held results
+# (`peek`, `first`), the dropped values and the views (`names`, `main`); in M `label`'s.
+LOOPS_P_AT = [(19, 8), (26, 4), (27, 8), (33, 8), (34, 8), (39, 8), (40, 8), (41, 8), (10, 8)]
+LOOPS_M_AT = [(5, 8), (4, 8)]
+
+
+def stale_groups(tmp, variant='plain'):
+    """R5's fixture's documents and messages: a module M (opened first, so its publish analyses it
+    alone) and its program P; M edited to v2 with a request needing no analysis (STALE_MARK,
+    answered -32601) in the same group; then M edited to v3 (the error gone); then requests about
+    both. Each group one batch. v2 holds the error the abandoned publish would have shown: in
+    'plain' an unknown name (the front end's), in 'borrow' a borrow error (the ownership stages':
+    every cancel point is reached). In 'unseen' P is opened in v2's group, so its analysis there
+    is its first. (groups, the index of the v2 group.)"""
+    m_uri = 'file://' + os.path.join(tmp, 'stale', 'm.kl')
+    p_uri = 'file://' + os.path.join(tmp, 'stale', 'main.kl')
+    m1 = 'pub fn twice(x: i64) -> i64 {\n    x * 2\n}\n'
+    if variant in ('loops', 'loops_own'):
+        return loops_groups(m_uri, p_uri, LOOPS_M2 if variant == 'loops' else LOOPS_OWN_M2)
+    if variant == 'borrow':
+        m2 = ('pub fn twice(x: i64) -> i64 {\n    x * 2 + held()\n}\n\nstruct Hold {\n    v: [dyn]i64,\n}\n\n'
+              'fn held() -> i64 {\n    var b = Hold { v: [] };\n    let r = &b.v;\n    b.v = [];\n    r.len\n}\n')
+    else:
+        m2 = 'pub fn twice(x: i64) -> i64 {\n    x * 2 + nope_v2\n}\n'
+    m3 = 'pub fn twice(x: i64) -> i64 {\n    // v3\n    x * 2\n}\n'
+    p1 = 'use m;\n\nfn main() {\n    print(m.twice(2));\n}\n'
+    st = [0]
+    # (The requests' ids in the order they are sent: `initialize` first.)
+    init = [[fx_req(st, 'initialize', {'capabilities': {}})], [fx_note('initialized', {})]]
+    opens = [[fx_open(m_uri, m1)], [fx_open(p_uri, p1)]]
+    v2 = [fx_change(m_uri, 2, {'text': m2}), fx_req(st, STALE_MARK, None)]
+    if variant == 'unseen':
+        opens = [[fx_open(m_uri, m1)]]
+        v2 = [fx_open(p_uri, p1)] + v2
+    groups = init + opens + [
+              v2,
+              [fx_change(m_uri, 3, {'text': m3})],
+              [fx_req(st, 'textDocument/hover', {**fx_td(p_uri), 'position': {'line': 3, 'character': 14}})],
+              [fx_req(st, 'textDocument/hover', {**fx_td(m_uri), 'position': {'line': 2, 'character': 4}})],
+              [fx_req(st, 'textDocument/documentSymbol', fx_td(m_uri))], [fx_req(st, 'textDocument/documentSymbol', fx_td(p_uri))],
+              [fx_req(st, 'shutdown', None)], [fx_note('exit', None)]]
+    return groups, 2 + len(opens)
+
+
+def loops_groups(m_uri, p_uri, m2):
+    """`stale_groups` for 'loops' and 'loops_own' (the R5b review's m1; M's v2 `m2`): as the
+    others', with the requests about the texts the ownership stages make, in one batch after
+    v3's."""
+    st = [0]
+    init = [[fx_req(st, 'initialize', {'capabilities': {}})], [fx_note('initialized', {})]]
+    opens = [[fx_open(m_uri, LOOPS_M1)], [fx_open(p_uri, LOOPS_P1)]]
+    v2 = [fx_change(m_uri, 2, {'text': m2}), fx_req(st, STALE_MARK, None)]
+    asks = [fx_req(st, 'textDocument/hover', {**fx_td(p_uri), 'position': {'line': ln, 'character': ch}}) for ln, ch in LOOPS_P_AT]
+    asks += [fx_req(st, 'textDocument/hover', {**fx_td(m_uri), 'position': {'line': ln, 'character': ch}}) for ln, ch in LOOPS_M_AT]
+    asks += [fx_req(st, 'textDocument/documentSymbol', fx_td(p_uri)), fx_req(st, 'textDocument/documentSymbol', fx_td(m_uri))]
+    groups = init + opens + [v2, [fx_change(m_uri, 3, {'text': LOOPS_M3})], asks,
+                             [fx_req(st, 'shutdown', None)], [fx_note('exit', None)]]
+    return groups, 2 + len(opens)
+
+
+def stale_session(k, tmp, env, spec, variant='plain'):
+    """R5's fixture live (SELF_HOSTING_PLAN §130), each group written at once. With a `stale` spec
+    (KLK_LSP_FAULT), the v3 edit is sent as soon as the v2 group's mark is answered: the worker
+    is then in that batch's publish, whose analysis (the 3rd) waits for the supervisor's news of
+    the v3 edit and is abandoned, so v2 is never published. Without (`spec` ''), every group is
+    followed by the syncs (lockstep): the base, which publishes v2. KLK_LSP_STATS=1 says each
+    abandon on stderr. (status, transcript, stderr.)"""
+    groups, at = stale_groups(tmp, variant)
+    os.makedirs(os.path.join(tmp, 'stale'), exist_ok=True)
+    e = dict(env)
+    e['KLK_LSP_STATS'] = '1'
+    if spec:
+        e['KLK_LSP_FAULT'] = spec
+    s = Live(k, tmp, e)
+    s.ids = {}
+    out = []
+    ok = True
+    for gi, g in enumerate(groups):
+        for m in g:
+            out.append(b'== ' + m['method'].encode())
+        bodies = [json.dumps(m, ensure_ascii=False, separators=(',', ':')).encode() for m in g]
+        if not write_all(s.p.stdin.fileno(), b''.join(frame(b) for b in bodies), s.deadline):
+            out.append(b'<unsent>')
+            ok = False
+            break
+        if any(m.get('method') == 'exit' for m in g):
+            break
+        if spec and gi == at:
+            mark = g[-1]['id']
+            while True:
+                m = s.read(120)
+                if m is None or isinstance(m, str):
+                    out.append(f'<{m or "eof"}>'.encode())
+                    ok = False
+                    break
+                out.append(masked(norm_version(m), s.ids))
+                if json.loads(m).get('id') == mark:
+                    break
+            if not ok:
+                break
+            continue
+        if not s.sync(out):
+            ok = False
+            break
+    status, err, _ = s.finish(out, True)
+    return status, b'\n'.join(out), err
+
+
+def stale_replay(k, tmp, env, spec, variant='plain'):
+    """R5's fixture through `lsp --replay` (each group one logged batch), with `spec` ('' none):
+    alone, `stale:N[:K]` and `stale_start:N` make the Nth publish's analysis stale at once (at
+    its cancel point K, or before it starts). (status, the messages, stderr.)"""
+    groups, _ = stale_groups(tmp, variant)
+    os.makedirs(os.path.join(tmp, 'stale'), exist_ok=True)
+    lf = os.path.join(tmp, 'stale-replay.log')
+    open(lf, 'wb').write(groups_log(groups, False))
+    e = dict(env)
+    e['KLK_LSP_STATS'] = '1'
+    if spec:
+        e['KLK_LSP_FAULT'] = spec
+    st, out, err = run([k, 'lsp', '--replay', lf], tmp, env=e, timeout=600, read=OUT_MAX)
+    return st, split_frames(out)[0], err
+
+
+def only_publishes_dropped(base, got):
+    """R5's check (§130): `got`, a session's messages with a publish abandoned, is `base`'s (the
+    same session publishing everything) with publishDiagnostics notifications taken out and
+    nothing else changed, and each document's last publish is the same. (None, or what is
+    wrong; the number dropped.)"""
+    import difflib
+    sm = difflib.SequenceMatcher(a=base, b=got, autojunk=False)
+    dropped = 0
+    for op, i1, i2, j1, j2 in sm.get_opcodes():
+        if op == 'equal':
+            continue
+        if op != 'delete':
+            return f'{op} at message {i1} of the base', dropped
+        for m in base[i1:i2]:
+            if b'"method":"textDocument/publishDiagnostics"' not in m:
+                return f'a message other than a publish dropped at {i1}', dropped
+            dropped += 1
+
+    def last(ms):
+        out = {}
+        for m in ms:
+            if b'"method":"textDocument/publishDiagnostics"' in m:
+                out[json.loads(m)['params']['uri']] = m
+        return out
+    if last(base) != last(got):
+        return 'a document\'s last publish differs', dropped
+    return None, dropped
 
 
 # Each fixture's own fault specs (besides the late ones every session gets): the review's

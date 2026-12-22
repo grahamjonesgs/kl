@@ -21578,6 +21578,200 @@ selfcheck (10,184 jobs, 10,164 clean, 20 skipped), props (21,482), applyfix (3,7
 suite (16,645 passed, 0 failed): all pass, no flake. `refactor_check.py --base main --from-log`: PASS.
 Fixedpoint peaks: 113,340 KiB (x86_64-linux), 114,312 KiB (klausscpu-linux); ceiling 123,904.
 
+## 130. Phase A: R5, abandoning stale analyses (and the watchdog fixture) (2026-12-22)
+
+(History: R5 as built on main c228472c, before P6. It reached main rebased onto P6, with its review's
+fix-ups and a fourth cancel point inside the ownership stages: §134.)
+
+Branch `lspR5`, worktree ~/Documents/src/kl-lspR5, from main c228472c (int14): step R5 of the
+post-h2 design (~/.cache/kl-posth2-tmp/posth2-design.md, "R5. Abandon work nobody will read"),
+for OPEN_ITEMS' "five-burst stays at 2 U against [R4]'s 1.3 U", and the int13 flake of C2's
+SIGSTOP fixture (§126). Scratch, builds and logs: ~/.cache/kl-lspR5-tmp (k0/ main's build K0,
+int14's, sources 5cead23c...; bench/ the two bench runs; flake/ the reproduction; checks/ the
+lspgold, lspnocache, props and unittests logs). Commits: the fixture f894974f, R5 08dbf100, the
+bench's count f400c9da, the new records 5c9cb94d, this write-up.
+
+### 130.1 The plan
+
+- **Why five-burst cost 2 U.** The first keystroke arrives alone and its batch's publish starts
+  main.kl's analysis; the burst's other keystrokes wait for it as the next batch, whose publish
+  makes the analysis again. The first analysis is read by nobody: its publish is of a text
+  already replaced.
+- **News.** While the worker has a batch, the supervisor tells it of each didChange that comes
+  for the next batch: a control `{"op":"news","u":URI}` on its stdin, after the batch's end (once
+  a document a batch). Nothing else can be there before the worker's `B`, so the worker reads it
+  without waiting, whenever it asks (lsp.kl `read_news`), and skips it in the next batch.
+- **Only didChange.** A didOpen usually gives the text the analysis read from the disk, which R2
+  keeps; a didClose of a read file gives the disk's text back. Both rare in a publish; a missed
+  one costs only today's behaviour.
+- **Stale.** A publish's analysis is stale when an edit is waiting of a file it reads: its own
+  document, one its document's last good analysis read (`Doc.seen`, kept after that analysis is
+  dropped), or one it has looked up so far (lsp_base.kl `reading`, the loader's `READS`).
+- **Where it asks.** Before the analysis starts (lsp_server.kl `stale_before`: nothing made, no
+  `A` line, no fault counted), and between its phases through `pipeline.CANCEL_HOOK` (after the
+  front end, before the ownership stages, after them; each early end is `given_up`, a failed
+  `Analyzed` with `pipeline.ABANDONED` set).
+- **Abandoned.** The analysis is dropped unread (the document keeps none), told `a -` when it
+  had started (the supervisor treats it as an analysis that carries nothing), `analysed` gives
+  -1, and `publish` ends at once: it makes every analysis before it sends its first notification,
+  so nothing is half-published. Every dirty document stays dirty, and the next batch (the news
+  guarantees one) publishes them.
+- **Never a request's.** Only analyses `publish` makes, told `A`: not a request's (it waits on
+  it), a probe's, a restore's (`R`), the cache check's (`KLK_LSP_CACHECHECK`: both publishes must
+  make the same analyses) or a failed, lost or stopped document's. So no answer changes; only when
+  a publish comes and how many analyses are made.
+- **Not polled inside the loops.** The design's "between functions in the checker and ownership
+  loops" would put calls in check.kl and ownstage.kl, which `klc` runs, and a loop left halfway
+  leaves state the later code isn't written for. Phase boundaries meet the targets (130.3), so the
+  loops are untouched: `klc`'s own code paths are unchanged, `CANCEL_HOOK` is read only by
+  `analyze_text_m` (the server's and `klc lint`'s, None in both but in a publish).
+- **R6** only if the bench shows something left (130.3: it doesn't).
+
+### 130.2 What was built
+
+- **super.kl**: `news` (a client's didChange framed while the worker has a batch: `!ready`,
+  `gave`, its stdin open), `told` (reset when a batch is given, `dispatch` and `restore_batch`);
+  the header's protocol (`news`, `a -`).
+- **lsp.kl**: the worker's input is a global (`INPUT`, `next_frame`), so that `read_news` (set as
+  lsp_server.kl `NEWS_POLL`) can read the frames that came after the batch's end: whole frames
+  in the buffer (`Input.whole`, split out of `next`), then a `poll` of fd 0 with no wait. A frame
+  that isn't news is left where it was. `NEWS` is cleared as each batch is read.
+- **lsp_server.kl**: `stale` (the hook), `stale_before`, `give_up`, `Doc.seen`, `Server.publishing`
+  (set by `publish_dirty` around `publish`, cleared before its first notification) and
+  `abandoned` (the publish's early `return`s after `program_of` and each `analysed`).
+  `KLK_LSP_STATS=1` (hidden) says each abandon on stderr: `klc lsp: abandoned a publish's analysis
+  of PATH (before it|in it): an edit of a file it reads is waiting`.
+- **pipeline.kl** (kept small for P6's merge): `CANCEL_HOOK`, `ABANDONED`, `cancel_asked`,
+  `given_up`, and three asks in `analyze_text_m`.
+- **lsp_base.kl**: `reading(path)`.
+- **lsp_log.kl**: klk's own faults `stale:N` and `stale_start:N`: the Nth analysis a publish is
+  about to make (per worker) is found stale, in it at the hook's first ask (`stale`) or before it
+  starts (`stale_start`). Alone (`--replay`, no supervisor) at once; under the supervisor once
+  the news of an edit the test sends has come (at most 60 s; past that the record shows the v2
+  publish, so a broken news path fails the record rather than hangs it).
+- **bench.py** runs the server with `KLK_LSP_STATS=1` and counts the abandons in each scenario's
+  note.
+- ARCHITECTURE §6 (a bullet), the headers of super.kl, lsp.kl, lsp_server.kl and pipeline.kl.
+
+### 130.3 The bench, and R6
+
+`bench.py --check targets.txt --phase R4`, all scenarios, each under the corpus lock on an idle
+machine (K0: load 0.3 at the start, U drift +6.3%; R5: load 1.4, drift +1.3%; logs and JSON
+~/.cache/kl-lspR5-tmp/bench/k0-all.* and r5-all.*):
+
+| scenario | K0 (main) | R5 | [R4] target |
+|---|---|---|---|
+| U (main.kl alone) | 1.74 s | 1.72 s | |
+| small | 0.014 s | 0.014 s | 0.05 s |
+| five-one-main / five-one-check | 1.00 / 1.01 U | 1.01 / 1.03 U | 1.0 U |
+| five-editor-check | 1.00 U | 1.02 U | 1.3 U |
+| **five-burst** | **2.03 U** (3.53 s) | **1.02 U** (1.75 s), 5 abandoned | 1.3 U (OVER on K0) |
+| **five-burst-vscode** | **1.81 U** (3.16 s) | **1.04 U** (1.79 s), 5 abandoned | 2 U |
+| five-hover | 0.009 s | 0.009 s | |
+| five-main-error / five-check-error / five-check-borrow | 0.26 / 0.24 / 0.90 U | 0.27 / 0.25 / 0.91 U | -, 0.3, 1.0 U |
+| five-open | 1.03 U | 1.03 U | 1.3 U |
+| tools-one / two-programs | 1.43 U / 1.09 x | 1.43 U / 1.07 x | 1.1 x tools-one |
+| restore | 1.19 U | 1.19 U | 1.3 U |
+| worker peak, five-one-main / five-burst-vscode | 199 / 209 MB | 201 / 197 MB | 1.3 / 2.2 x main |
+
+- **Every [R4] target is met**, five-burst's for the first time. Both bursts are one analysis
+  now: in each run the first keystroke's publish analysis is abandoned (one a run, 5 in 5 runs),
+  and the last text's is the only one made.
+- five-burst-vscode fell too (1.81 to 1.04 U), not expected: its first batch is the first
+  keystroke alone (the completion after it comes in the next read), so the publish analysis it
+  starts is abandoned once the next keystroke's news comes (at the hook's next ask). The
+  completions in between are cancelled by their next keystroke (R1), the last one answered from
+  the last text's analysis.
+- No other scenario abandoned anything, and none moved beyond the runs' spread.
+
+**R6 (debounce): not built.** Both bursts settle in one analysis of the last text (1.02 and 1.04
+U), the least any server can do without answering from a stale text: the only thing a debounce
+could save is what is left of the abandoned analysis (up to the hook's next ask), and that is
+already within the runs' spread (0.02 and 0.04 U over a single keystroke's 1.0 U). A debounce
+would add D ms (150 by default) to every single keystroke's publish (five-one-check would go
+from 1.03 U to about 1.12 U) to save nothing measurable here. The design's condition ("only if
+the trace bench shows a gain left after R1 to R5") isn't met; the `trace` scenario still waits
+for a timed recording.
+
+### 130.4 The tests and the records
+
+**The fixture** (sh6.py `stale_groups`, `stale_session`, `stale_replay`, `only_publishes_dropped`;
+lspgold.py `stale_job`): module M (`m.kl`, opened first, so its publish analyses it alone) and
+its program P (`main.kl`); M edited to v2 (an unknown name, the error the abandoned publish would
+have shown) with a request that needs no analysis (`kl/stale-mark`, -32601) in the same batch;
+then M edited to v3 (the error gone); then hovers in P and M, the outline of each, shutdown,
+exit. The third analysis a publish makes is P's after v2.
+- Under `stale:3` or `stale_start:3`, the v3 edit is sent as soon as the mark is answered: the
+  worker is then in v2's publish, whose analysis waits for the supervisor's news of v3 and is
+  abandoned in it or before it. v2 is never published; v3 is.
+- Each record holds: the live transcript's digest and stderr (`abandoned 1`, the `KLK_LSP_STATS`
+  line saying before or in it); `live:` the live transcript against the base (the same session in
+  lockstep, which publishes v2), and `replay:` `--replay` of the groups under the spec against
+  `--replay` without, each **"the base but 2 publishes dropped"**: sh6.py
+  `only_publishes_dropped` finds the session's messages equal to the base's with only
+  publishDiagnostics notifications taken out (a difflib edit script of deletions alone) and every
+  document's last publish the same. So the later publish is right and no answer changed, in the
+  live server (the supervisor's news, `a -`) and in the worker alone (`--replay`, where the fault
+  stands in for the news).
+- `--nocache` leaves the two out (`stale` and `stale_start` added to NOCACHE_KINDS: they count
+  analyses).
+
+**Stored** (5c9cb94d), by key, both new: `fault news | stale:3` and `fault news | stale_start:3`
+(lsp-fault.txt). No other record changed (130.6).
+
+### 130.5 The watchdog fixture's flake (§126)
+
+**The cause.** klk runs on a thread of its own (stacklimit.kl); the worker's main thread waits for
+it in a futex. A SIGSTOP to the worker's PID is taken by the main thread (the kernel's first
+choice), which then stops the others: under load that second step can come late. In the
+meantime the working thread, woken by the hover's bytes, reads and begins the hover, so the
+watchdog's stop is taken for one in the hover (-32803). And since the fixture stopped the worker
+as soon as the sync's last answer came, it could also stop it before it had finished that batch
+(its `S`, the publish, `B`): then the stop was in `kl/sync` or a publish. Seen with
+~/.cache/kl-lspR5-tmp/flake/probe.py: the worker's main thread in `futex_do_wait`.
+
+**The fix** (sh6.py `sigstop_session`, f894974f): the worker is stopped only once it waits for a
+batch (`worker_waits`: one of its threads blocked in `read(0, ...)`, /proc/PID/task/TID/syscall;
+the worker reads fd 0 only after saying `B`), and the hover is sent only once every thread has
+stopped (`all_stopped`: each task's state `T`). Either wait failing (30 s) puts a marker in the
+transcript, so the record fails rather than drifts. The stored record is unchanged.
+
+**Evidence** (~/.cache/kl-lspR5-tmp/flake/repro.py: `sigstop_session` N times, 16 at once, with
+8 busy-loop burners; main's build K0; logs before.log and after.log):
+- at load 0.6, without burners, the old fixture: 1 of 160 differed (the stop in the hover);
+- **the old fixture at load 26: 107 of 480 differ** (58 `kl/sync`, 23 `textDocument/hover`, 7
+  `exit` with status 137, 5 `a publish`, 4 `textDocument/documentSymbol`, 10 with no stop at all);
+- **the fixed fixture, the same load (29): 0 of 480 differ**, every one `(a batch)`, in time, one
+  worker;
+- the fixed fixture with this build: 130.6.
+
+### 130.6 Checks
+
+With `TMPDIR=~/.cache/kl-lspR5-tmp/tmp`, each heavy run in the corpus lock and kl-heavy.sh, the
+build of f400c9da (the sources of this branch's code; 5c9cb94d and this commit add records and
+text):
+
+| check | result |
+|---|---|
+| bootstrap/build.sh | the fixed point holds (IR_b == IR_c); x86_64 84,383,953 bytes, klausscpu-linux 84,384,662; sources f0ab61db... |
+| plain klc's IR of klk | build/klc `--emit-ll klk/main.kl` equals K0's of the same sources byte for byte (pipeline.kl's new globals and functions are emitted, as every reached module's are; nothing else moves but `.loc` lines) |
+| plain klc's speed | `klc check klk/main.kl`, 7 interleaved runs each: K0 1.641 s, R5 1.634 s (medians) |
+| lint, fmt | `klc lint -D warnings klk/main.kl klk/tools.kl` silent; `klc fmt --check klk/*.kl` clean |
+| lspgold `--twice` | 5,598 jobs, 0 differ, 0 stale, 0 unstable (after storing the two new records by key) |
+| lspnocache | 1,116 jobs, 0 differ |
+| props | 17,420 jobs, 0 differ, 0 harness failures |
+| unittests | main.kl 22 passed, tools.kl 33 passed |
+| bench, all scenarios | 130.3: every [R4] target ok |
+| the SIGSTOP fixture | 130.5: 0 of 480 at load 29 (main's build); `fault watchdog sigstop` matches its record with this build |
+
+Not run (for after the review): the full gates (expect, lint, lintrepo, lintrun, unitgold, frozen,
+selfcheck, applyfix, fixedpoint, the suite) and the board.
+
+### 130.7 Left open
+
+In OPEN_ITEMS ("R5: abandoning stale analyses"): the hook asks only between phases; only
+didChange is news; `--replay` abandons only under the faults.
+
 ## 131. KF21: lint --fix safety and lint edges (2026-12-22)
 
 The lint findings of the third Fable review of klk (~/.cache/kl-fable3/review.md: **M1**, the
@@ -21839,6 +22033,7 @@ lintrepo,unittests,applyfix` **PASS** (lint 1,694 jobs, 0 differ; lintrun 1,412,
 clean, 298 programs; unittests 33/33; applyfix 3,780, 0 differ); expect `--only fmt,cli` 4,383
 jobs, 0 differ. Not run: the full gates (the supervisor's).
 
+
 ## 133. P9b: the deferred renames (2026-12-22)
 
 Branch `p9b` from main 2990d789 (P6 merged), in ~/Documents/src/kl-p9b: the three module renames
@@ -21956,3 +22151,428 @@ Peaks (stage 2 RSS, ceiling 123,904 KiB): x86_64-linux 113,448 KiB, klausscpu-li
 - frozen: 8 fmtmut keys under tests/lint/ stored by key (`frozen.py --update`, never update-all). Two changed because KF21 edited their inputs (fix_fallback.kl, unused_variable.kl); six are new files with no record (let_and_return_brackets, needless_return_brackets, needless_var_batch, needless_var_typed_view, unused_result_temp, unused_variable_stored). Some of their mutants give fmt syntax errors (status 1), as 2,264 of the stored fmtmut records already do.
 
 Peaks (stage 2 RSS): s2-x86_64-linux 111,528 KiB, s2-klausscpu-linux 113,972 KiB.
+## 134. Phase A: R5 on P6, and its review fix-ups (2026-12-22)
+
+Branch `lspR5b`, worktree ~/Documents/src/kl-lspR5b, from main 2990d789 (P6, §128): R5 (§130,
+branch `lspR5`) brought over and its pipeline part redone in P6's form, as §128.5 asked, with the
+fix-ups of R5's review (~/.cache/kl-r5-review/review.md: no blocker or major; minors m1, m2; nits
+n1 to n5). §130 stays as R5's history. Scratch, builds, harnesses and logs:
+~/.cache/kl-lspR5b-tmp (k0/ main's build; before/ ce93bec5, the three phase-boundary points;
+after/ d1034ce3, with the ownership one; final/ bfaa7ad3, the merge with main, copied to the
+worktree's build/; harness/ the gap harness, the speed check, measure.sh
+and checks.sh; measure.log, checks/).
+
+### 134.1 The rebase
+
+| commit | what |
+|---|---|
+| ce93bec5 | the merge of lspR5: super.kl, lsp.kl, lsp_server.kl, lsp_log.kl, sh6.py's sigstop fixture, bench.py, the two records, §130 and OPEN_ITEMS as R5 had them; pipeline.kl redone (below); n1, n5 |
+| d1034ce3 | m1: the cancel point inside the ownership stages |
+| b90d331f | m2: a record for every cancel point; n3; ARCHITECTURE §6 |
+| bfaa7ad3 | main fc9aa819 merged (P9b's renames; `rename_p9b.py --check`: renamed, nothing of R5's names an old module) |
+| (this) | §134, §130's pointer, OPEN_ITEMS |
+
+**pipeline.kl in P6's form.** R5's three asks sat in the old `analyze_text_m` body, which P6
+replaced by a wrapper of `drive`. They are now in `stages`, each `cancelled(pl, d, POINT)`:
+- **Asked only when the plan asks:** `Plan.cancel` (false in `Plan.new`), which `analyze_text_m`
+  sets when `CANCEL_HOOK` is set. Only lsp_base.kl `analyze_asking` sets the hook, around the
+  analysis the server makes for a publish. `klc` never builds a plan with it, and `klc lint`,
+  requests, probes and restores reach `analyze_text_m` with the hook None.
+- **The stop is a value:** a yes sets `Driven.stage = STOP_ABANDONED` (5, not a pass) and
+  `stages` returns. No `keep_tys`, no program kept. `drive` then runs what it runs on every path:
+  `graph.GQUIET` put back, `ide_end`, the `lsp.end` phase. Its `ends.len == reached + 1` check
+  holds at each point (the ends are pushed with the phases that ran). `given_up`, its own
+  `ide_end` and the global `ABANDONED` are gone (the review's n5).
+- **What the server gets:** `analyze_text_m` turns `STOP_ABANDONED` into
+  `Analyzed { abandoned: true }`, with nothing in it. `analyze_asking` returns None on it, after
+  dropping the front end's outline (`FRONT`) and the reads; `analyze` is `analyze_asking` with no
+  hook. lsp_server.kl `analysed` tells `a -` and gives up as before. No failed analysis is made
+  for it any more, so nothing depends on checking a global before `panicked()`.
+- **The hook takes its point:** `CANCEL_HOOK: Option<fn(i64) -> bool>`, called with
+  `CANCEL_FRONT` (1, after the front end, before the bridge), `CANCEL_WALKS` (2, after the walks
+  and hook B, before the ownership stages), `CANCEL_OWN` (3, 134.2) or `CANCEL_DIAGS` (4, after
+  the ownership stages: diagnostics merged, `hidden_names` applied; before the held and hover
+  texts and mono). The three phase-boundary points are R5's, in the same places.
+
+**n1, "never a lost, stopped or poisoned document's".** `stale_before` now runs only when
+`quiet_or_poisoned` (reads only: C1's `lost`, C2's `slow` entry at this text, `poisoned`) says no,
+so the code matches the claim. The fault count `stale:N` counts only the analyses that can be
+abandoned. As the review found, poisoned documents are made under `restoring` (`R`), so that part
+was already true.
+
+**n2.** The headers (lsp_server.kl, ARCHITECTURE §6) say that one stale analysis holds back the
+whole publish, also documents that don't read the edited file; they are published with the next
+batch's, from the analyses kept meanwhile.
+
+**n3.** sh6.py `worker_waits` takes `read`'s number from `platform.machine()` (`READ_SYSCALL`:
+x86_64 0; aarch64, riscv64, loongarch64 and the board's klausscpu 63, asm-generic) and raises on
+any other machine. Its docstring says that it needs ptrace access (Yama scope 2 or 3 fails it,
+loudly).
+
+**n4.** The wait of klk's stale faults is `stale_wait` (60 s). Its comment, lsp_log.kl's and this
+section say what happens past it: the record shows the publish that was to be dropped, unless a
+shorter watchdog stops the worker first; either way the record fails.
+
+### 134.2 m1: a cancel point inside the ownership stages
+
+**The point.** ownstage.kl `STOP_HOOK: Option<fn() -> bool>`, set by `stages` around
+`run_checked` only when `Plan.cancel` (to `own_asked`, which asks `CANCEL_HOOK` with `CANCEL_OWN`),
+and None again right after. `run_checked` asks it (`stop_asked`) after each function of its three
+loops: holders.kl's ownership run, pass 1 (the graph, the drops' analysis, the borrow check) and
+pass 2 (the callers of xpart functions). On a yes it sets `Checked.stopped` and returns at once:
+- graph.kl's `REC` is put back (the notes left in `graph.NOTES` are dropped by `ide_end`);
+- the asks sit after `f8_leave`, so the F8 mode is left as it was;
+- nothing after the stopped loop runs (the flow passes, the gates, `view_items`, `drops.apply`).
+
+`stages` sees `cd.stopped` and ends with `STOP_ABANDONED` before it reads any of `cd`'s lists.
+So an abandoned analysis is dropped whole: no partial diagnostic list is ever given back.
+
+**Plain klc doesn't change.**
+- **The same source, two compilers:** K0 (main's klc) and this branch's klc give klk/main.kl
+  (this branch's sources) the same IR, byte for byte (84,320,581 bytes).
+- **What the sources change in klk's IR** (this branch's klc on main's sources and on this
+  branch's, function by function, with the panic sites' `@.loc.N` numbers and closure line
+  numbers normalised):
+  - new: the globals `ownstage.STOP_HOOK`, `pipeline.CANCEL_HOOK`, `CANCEL_*` and
+    `STOP_ABANDONED`; the functions `ownstage::stop_asked`, `pipeline::cancel_asked`,
+    `cancelled` and `own_asked`;
+  - changed: `stages`, `run_checked` and `analyze_text_m` (the asks, each a load and a branch
+    when the hook is None), `Plan.new` and `Checked.new` (the new fields), and drop glue
+    renumbered (`kl.drop.N`, which `own_borrow` and `flow_passes` call);
+  - nothing else.
+- **Speed:** `klc check klk/main.kl`, 7 runs each, interleaved (harness/speed.py, in the corpus
+  lock): K0 1.656 s, this branch 1.651 s (medians; ranges 1.645 to 1.673 and 1.634 to 1.691).
+
+### 134.3 The numbers
+
+Under the corpus lock (harness/measure.sh, measure.log): the review's gap scenarios and then the
+R0 bench, `before` (ce93bec5: R5's three phase-boundary points, in P6's form) against `final`
+(bfaa7ad3: with the ownership point, and main's P9b merged in). Load 17 at the start of the gap
+runs (work outside the lock), 0.9 to 1.4 during the bench.
+
+**The gap scenarios** (harness/gap.py, the review's: five open; two keystrokes in check.kl G s
+apart; the time from the second keystroke to its publish). Medians of 5, in two rounds, U = 1.75 s:
+
+| gap G | before (s) | final (s) | before (U) | final (U) |
+|---|---|---|---|---|
+| 0.3 s (news in the front end) | 1.92 / 1.91 | 1.97 / 1.91 | 1.10 | 1.11 |
+| 0.6 s (news early in the ownership stages) | 2.78 / 3.03 | 1.81 / 1.75 | **1.65** | **1.02** |
+| 0.9 s | 2.44 / 2.51 | 1.80 / 1.73 | **1.41** | **1.01** |
+| 1.2 s | 2.14 / 2.17 | 1.78 / 1.75 | 1.23 | 1.01 |
+| 1.5 s (news late in the ownership stages) | 1.87 / 1.85 | 1.79 / 1.75 | 1.06 | 1.01 |
+
+- **Before:** a keystroke landing in the ownership stages paid up to 0.65 U for the abandoned
+  analysis (the review's m1; its 0.9 s figure, 1.62 U, was on R5's build at a higher load).
+- **Final:** the second keystroke's publish is one analysis, 1.0 U, wherever its news lands
+  from the walks on.
+- **What is left:** news that lands in the front end (G 0.3) waits for the front end's end
+  (cancel point 1), about 0.1 U here, up to the front end's ~0.35 U at worst. This is the same
+  in both builds.
+
+**The bench** (`bench.py --check targets.txt --phase R4`, all scenarios, 5 runs each):
+
+| scenario | before | final | [R4] target |
+|---|---|---|---|
+| U (main.kl alone) | 1.74 s | 1.75 s (drift +4.7%) | |
+| small | 0.013 s | 0.014 s | 0.05 s |
+| five-one-main / five-one-check | 1.04 / 1.05 U | 1.00 / 0.99 U | 1.0 U |
+| five-editor-check | 1.06 U | 1.00 U | 1.3 U |
+| five-burst | 1.07 U, 5 abandoned | 1.00 U, 5 abandoned | 1.3 U |
+| five-burst-vscode | 1.10 U, 5 abandoned | 1.02 U, 5 abandoned | 2 U |
+| five-hover | 0.009 s | 0.009 s | |
+| five-main-error / five-check-error / five-check-borrow | 0.27 / 0.25 / 1.01 U | 0.26 / 0.24 / 0.89 U | -, 0.3, 1.0 U |
+| five-open | 1.12 U | 1.01 U | 1.3 U |
+| tools-one / two-programs | 1.59 U / 0.95 x | 1.60 U / 1.05 x | 1.1 x tools-one |
+| restore | 1.18 U | 1.28 U | 1.3 U |
+| worker peak, five-one-main / five-one-check / five-burst-vscode | 1.28 / 1.30 / 1.34 x main | 1.24 / 1.31 / 1.28 x main | 1.3 / 1.3 / 2.2 x main (bench.py's 1.05 margin) |
+
+- **Every [R4] target holds in both runs.**
+- **No scenario abandons more or less** with the ownership point: the bursts' news lands in the
+  front end (five-burst all at once, five-burst-vscode 0.1 s apart), as the review found.
+- **The differences are within the runs' spread and drift:**
+  - before's keystroke scenarios read about 0.05 U high;
+  - final's later scenarios (two-programs, restore) read high with its +4.7% U drift (U 1.83 s
+    at the end);
+  - five-check-borrow (0.89 against 1.01 U) is an error analysis that stops after the borrow
+    check, with no news;
+  - neither build's code differs in what these scenarios run, apart from the asks.
+
+### 134.4 R6
+
+**R6 (debounce): still not built**, now on numbers that are true of typing as well as of the
+bench. §130.3 said "nothing left" for a debounce to save. That was true only of the bench's
+timings: both bursts send their news within the front end, so every abandon there is at
+`stale_before` or cancel point 1. With a pause of 0.6 to 1.2 s between keystrokes, R5 alone left
+0.2 to 0.65 U (the review's m1, the table above).
+
+With the ownership point, a keystroke landing anywhere from the walks on costs nothing beyond
+its own analysis (1.01 to 1.02 U). What a debounce could still save is the rest of a front end
+under way when the news comes: about 0.1 U measured (G 0.3), at most the front end's share of an
+analysis (about 0.35 U on klk/main.kl) when the news lands at its very start.
+
+A debounce of D ms saves that only when the next keystroke comes within D. It adds D to every
+single keystroke's publish: at the default 150 ms, five-one-check would go from 0.99 U to about
+1.08 U. The design's condition for R6 ("only if the trace bench shows a gain left after R1 to
+R5") is still not met.
+
+If the front end's share ever matters, the lever is a cancel point inside it (between the
+checker's functions), behind the same `Plan.cancel`, rather than a delay on every keystroke.
+OPEN_ITEMS records it.
+
+### 134.5 m2: a record for every cancel point
+
+klk's own fault `stale:N:K` (lsp_log.kl; `stale:N` is K 1): the Nth analysis a publish is about
+to make is found stale at its cancel point K, and every ask before point K says no. So the test
+reaches point K whatever the timing of the news. Under the supervisor, point K waits for the
+news of the edit the test sends and finds it through what the analysis reads (`stale_now`).
+Alone (`--replay`), point K says stale at once. An analysis that ends before point K isn't
+abandoned, and its record shows that.
+
+The fixture (sh6.py `stale_groups`) has three variants:
+- **plain** (R5's): v2 is an unknown name, the front end's error.
+- **borrow:** v2 is a borrow error in M, which the ownership stages find, so every cancel point
+  is reached.
+- **unseen:** P is opened in v2's batch, so the program's analysis there is its first, with no
+  `Doc.seen`. M's news is found only through the analysis' own lookups (lsp_base.kl `reading`,
+  `READS`).
+
+Each record is judged as R5's are (`only_publishes_dropped`, live and through `--replay`), and
+all four new ones are stored by key in lsp-fault.txt:
+
+| record | cancel point |
+|---|---|
+| `fault news | stale:3` (R5's, unchanged) | 1, after the front end |
+| `fault news | stale_start:3` (R5's, unchanged) | before it starts |
+| `fault news borrow | stale:3:2` (new) | 2, after the walks |
+| `fault news borrow | stale:3:3` (new) | 3, in the ownership stages, after their first function |
+| `fault news borrow | stale:3:4` (new) | 4, after the ownership stages |
+| `fault news unseen | stale:2` (new) | 1, found through `reading` alone |
+
+Each new record says `abandoned 1`, and that live and `--replay` each give "the base but 2
+publishes dropped". The base publishes v2's error, the borrow variant's
+("cannot assign to `b.v` while a view of `b.v` is in use") included.
+
+**A negative check:** with `before`'s build (no ownership point), `fault news borrow | stale:3:3`
+differs: `abandoned 0`, live "insert at message 11 of the base", replay "the base but 0
+publishes dropped". So the record fails if the point is lost.
+
+A rebase that moves an ask now breaks a record.
+
+### 134.6 Checks
+
+With `TMPDIR=~/.cache/kl-lspR5b-tmp/tmp`. The heavy runs went in one corpus-lock slot under
+kl-heavy.sh (harness/run-all.sh: measure.sh, then checks.sh; logs in checks/), with final's
+build (bfaa7ad3, the branch's code; this commit adds text only).
+
+| check | result |
+|---|---|
+| bootstrap/build.sh | the fixed point holds at each build: d1034ce3 (x86_64 84,319,872 bytes, klausscpu-linux 84,320,581), ce93bec5 (84,310,080 / 84,310,789), bfaa7ad3 (84,324,150 / 84,324,859) |
+| plain klc's IR of klk | K0 and final give klk/main.kl (bfaa7ad3's) the same IR byte for byte; the source changes as 134.2 lists |
+| plain klc's speed | `klc check klk/main.kl`, 7 interleaved runs: K0 1.656 s, final 1.651 s |
+| lint, fmt | `klc lint -D warnings klk/main.kl klk/tools.kl` silent; `klc fmt --check klk/*.kl` clean |
+| lspgold `--twice` | 5,602 jobs, 0 differ, 0 stale, 0 unstable (after storing the four new records by key) |
+| lspnocache | 1,115 jobs, 0 differ (the stale records are left out: `stale`, `stale_start` in NOCACHE_KINDS) |
+| props | 21,482 jobs, 0 differ, 0 harness failures |
+| unittests | main.kl 22 passed, tools.kl 33 passed |
+| bench, all scenarios, and the gap scenarios | 134.3: every [R4] target ok |
+
+Not run (for after the review): the full gates and the board.
+
+### 134.7 Left open
+
+In OPEN_ITEMS ("R5: abandoning stale analyses", rewritten):
+- no cancel point inside the front end (134.4);
+- only didChange is news;
+- `--replay` abandons only under the faults;
+- one stale analysis holds back the whole publish (by design, n2).
+
+The review's m1, m2 and n1 to n5 are done.
+
+### 134.8 Review fix-ups
+
+The R5b review (~/.cache/kl-r5b-review/review.md: no blocker; one major M1, one minor m1, one nit
+n1) on 599fbb32. Builds and logs in ~/.cache/kl-lspR5b-tmp: fix3/ is this commit's build
+(harness/run-all2.sh: measure2.sh, then checks2.sh; logs measure2.log, checks2/). fix1/ and fix2/
+are earlier builds of the same work, used for the IR and the negative checks.
+
+**M1: news about a file the analysis doesn't read slowed the analysis.** The cancel point 3 of
+134.2 is asked after every function of the ownership stages: 8,898 times for klk/main.kl. Each
+ask with any news compared every news entry with every path of `STALE_FOR` and `READS`, each time
+through `same_file`: allocations, and a `realpath` for every path that isn't on the disk, since
+`canonical` never remembered a failure. News that matched cost nothing (the first ask ended the
+analysis), but news that matched nothing was judged again at every ask. That is an edit of
+another document while a big analysis runs: +0.86 s with the file on the disk, +2.74 s for an
+open document never saved.
+
+The fix: each news entry is judged once.
+- **lsp_server.kl `stale_now`:**
+  - `JUDGED` counts the news entries judged so far.
+  - A new entry is compared with `STALE_FOR` and with every lookup so far, then remembered if
+    nothing matches (`CLEAR`, each URI once).
+  - `STALE_FOR` doesn't change during an analysis. `READS` only grows, in the front end. So a
+    remembered entry is checked again only against the lookups made since its last check
+    (`READ_FROM`). This keeps the front end's asks right: an entry not stale yet becomes stale
+    when the analysis looks up its file.
+  - An ask with no new news and no new lookup costs a poll and two length compares.
+  - `judge_again` starts over at each analysis (`stale_before`) and when the worker empties
+    `NEWS` at a batch's start.
+- **lsp_base.kl:**
+  - `FileKey` (`file_key`, `same_key`): a path as `same_file` compares it (the path, its
+    components, its canonical path), worked out once. `STALE_FOR`'s keys are made once per
+    analysis, at its first news.
+  - `reading_from(key, from)` replaces `reading`: it checks the lookups from the `from`th on,
+    with the news side worked out once.
+  - `canonical` remembers its failures (`CANON_MISSING`), but only while an analysis runs
+    (`analyze_asking`). An analysis sees one file system, and a document saved later is found
+    by the next analysis.
+
+The numbers (measure2.log; the review's scripts, fix3 against final, alternating, medians of 6;
+two rounds):
+
+| build | x.kl | control | with the x.kl news | cost |
+|---|---|---|---|---|
+| final (before the fix) | on disk, G 0.3 | 1.769 / 1.770 s | 2.618 / 2.596 s | **+0.85 / +0.83 s** |
+| fix3 | on disk, G 0.3 | 1.768 / 1.782 s | 1.793 / 1.794 s | +0.03 / +0.01 s |
+| final | never saved, G 0.3 | 1.768 / 1.762 s | 4.457 / 4.424 s | **+2.69 / +2.66 s** |
+| fix3 | never saved, G 0.3 | 1.765 / 1.789 s | 1.785 / 1.774 s | +0.02 / -0.02 s |
+| final | on disk, G 1.2 | 1.766 s | 1.879 s | +0.11 s |
+| fix3 | on disk, G 1.2 | 1.766 s | 1.779 s | +0.01 s |
+
+The cost is back to the noise, and the review's figures reproduce on final. Every run says
+`abandoned 0`. Load was 1.3 at the start, falling from earlier work outside the lock.
+
+**The bench now sends news that matches nothing.** The new scenario `five-unrelated` opens the
+five and a standalone x.kl that was never saved. It makes a keystroke in check.kl, then one in
+x.kl 0.3 s later, and times check.kl's publish. Its [R4] target is 1.0 U, the same as a single
+keystroke.
+- fix3: 1.03 U (1.79 s), ok, 0 abandoned.
+- final (before the fix), `--only five-unrelated`: 2.63 U (4.50 s), OVER, exit 1.
+
+So the bench catches this regression now.
+
+**The related news still pays off as in 134.3.** These are the gap scenarios: medians of 5, in
+two rounds, alternating. U is 1.74 s (the bench's, just after).
+
+| gap G | final (s) | fix3 (s) | fix3 (U) |
+|---|---|---|---|
+| 0.3 | 1.88 / 1.92 | 1.90 / 1.89 | 1.09 |
+| 0.6 | 1.73 / 1.76 | 1.75 / 1.73 | 1.00 |
+| 0.9 | 1.75 / 1.73 | 1.74 / 1.76 | 1.00 |
+| 1.2 | 1.74 / 1.75 | 1.77 / 1.77 | 1.02 |
+| 1.5 | 1.73 / 1.76 | 1.76 / 1.76 | 1.01 |
+
+The two builds are the same within noise. Each run abandoned 25 (one per second keystroke), so
+news that matches is still found at once.
+
+**The R0 bench** (fix3, all scenarios, `--phase R4`, 5 runs; load 0.6 to 0.9; U 1.74 s, drift
+-0.8%):
+
+| scenario | median | [R4] target |
+|---|---|---|
+| small | 0.019 s | 0.05 s |
+| five-one-main / five-one-check | 1.00 / 1.00 U | 1.0 U |
+| five-editor-check | 1.02 U | 1.3 U |
+| five-burst / five-burst-vscode | 1.00 U / 1.03 U (5 abandoned each) | 1.3 U / 2 U |
+| five-hover | 0.009 s | |
+| five-main-error / five-check-error / five-check-borrow | 0.26 / 0.24 / 0.89 U | -, 0.3, 1.0 U |
+| five-unrelated (new) | 1.03 U | 1.0 U |
+| five-open | 1.02 U | 1.3 U |
+| tools-one / two-programs | 1.42 U / 1.06 x | 1.1 x tools-one |
+| restore | 1.17 U | 1.3 U |
+| worker peak, five-one-main / five-one-check / five-burst-vscode | 1.26 / 1.26 / 1.32 x main | 1.3 / 1.3 / 2.2 x main |
+
+Every [R4] target holds. The numbers match 134.3's final, or are a little lower (the load was
+lower).
+
+**m1: records that stop in pass 1 and pass 2.**
+- **The fault takes an ask index.** klk's `stale:N:K:J` stops at the Jth ask of cancel point K.
+  `stale:N:K` means J 1, as before.
+- **The stats line names the loop.** ownstage.kl's `STOP_HOOK` is now told which loop asks it
+  (`STOP_OWN_RUN`, `STOP_PASS_1`, `STOP_PASS_2`), and pipeline.kl keeps it in `OWN_LOOP`. Under
+  KLK_LSP_STATS, a fault given with its J says where it stopped, for example "at its ask 215
+  (pass 1, its ask 72)".
+- **The records:**
+  - The fixture's new variants, 'loops' and 'loops_own' (sh6.py `loops_groups`), use the review's
+    program: the xpart lexer, held results, a view struct and drops, `use m`.
+  - After the abandon, the same worker gets a later publish (v3), then 13 requests in one batch:
+    hovers that show held texts, the xpart texts, "dropped at", "moved on every path" and the
+    view-struct note, and both outlines.
+  - In 'loops', M's v2 is a borrow error, so pass 1 checks borrows and pass 2 runs.
+  - In 'loops_own', M's v2 is an error of the ownership run, so pass 1 runs without the borrow
+    check, `graph.REC` is narrowed to false, and there is no pass 2.
+
+| record | stops at |
+|---|---|
+| `fault news loops | stale:3:3:215` | ask 215: pass 1, its 72nd of 143 (the ownership run has 143) |
+| `fault news loops | stale:3:3:287` | ask 287: pass 2, its 1st of 2 |
+| `fault news loops_own | stale:3:3:215` | ask 215: pass 1, its 72nd; `graph.REC` narrowed |
+
+  J is an absolute count, so a change in the number of library functions moves the stop. The
+  stats line in the record shows this (the loop and the ask within it), so the record fails
+  instead of silently testing another loop. Choose J again then (sh6.py's comment says so).
+
+**The exits are now a checked contract.** As the review found, nothing outside `run_checked`
+could see a broken exit:
+- `stages` drops a stopped run whole.
+- `ide_end` resets `graph.REC`.
+- A pass-1 exit that falls through reaches pass 2's.
+
+The first negative builds showed it: with either exit deleted (n3, n4), every record still
+passed. Two cheap checks now hold the stop's contract. Both run only when the stop hook is set,
+so never in `klc`:
+- **pipeline.kl `stages`:** a stopped `Checked` must have `ran` unset (nothing after the stop
+  ran) and `graph.REC` as `stages` set it. Otherwise it panics.
+- **ownstage.kl `stop_asked`:** nothing may ask again after a yes, or it panics.
+
+**The negative checks** (klc-tools built from broken copies of ownstage.kl; harness/neg.sh,
+build2neg.sh, build3neg.sh; neg.log, neg2.log, neg3.log). Each broken copy was built from the fix
+as it stood then: n1 and n2 from fix1, n4 to n6 from fix2 (with `stages`' check), and n3 from
+fix2 and again from fix3 (with `stop_asked`'s check too). Each was run against the stored
+records:
+
+| broken | records that fail | how |
+|---|---|---|
+| n1: pass 1's ask removed | `loops` :215 and :287 | `abandoned 0`; live "insert at message 11", replay "0 publishes dropped" (ask 215 never comes in pass 1, and 287 lies past the run's last ask) |
+| n2: pass 2's ask removed | `loops` :287 | the same |
+| n3: pass 1's exit removed (falls through) | `loops` :215 | the worker panics in `stop_asked` ("asked again after the stop": pass 2 asked); replay status 101. Before that check (fix2) no record failed: pass 2's exit ended the run, after pass 2 had run for nothing |
+| n4: pass 2's exit removed | `loops` :287 | the worker panics in `stages` ("left their state behind": `ran` set); replay status 101 |
+| n5: pass 1's exit without `graph.REC = rec_was` | `loops_own` :215 | the same panic (`graph.REC` false) |
+| n6: pass 2's exit without `graph.REC = rec_was` | none, and none can | pass 2 runs only when the borrow check runs, and then `graph.REC` was never narrowed, so that restore never changes anything |
+
+**n1: `analysed` checks `self.abandoned` after its own `program_of` calls.**
+- In the R2 branch, it returns -1 and leaves the kept analysis as it is.
+- In the `is_none` branch, it returns -1 after putting the document's restore back (`restored`,
+  `rreads`, `rprogram`, `rcontext`), so a later use makes the analysis as it would have.
+
+**Plain klc.**
+- **The same compiler:** K0's klc and fix3's give klk/main.kl (this branch's sources) the same
+  IR, byte for byte (84,328,175 bytes).
+- **What the sources change in klk's IR** (final's klc on 599fbb32's sources against fix3's on
+  these, function by function, with the `@.loc`/`@.str`/`@.strv` numbers and the closures'
+  pipeline.kl line numbers normalised; harness/irdiff2.py):
+  - changed: `stages` (the hook's `Option<fn(i64) -> bool>` type, and its check behind the
+    stop), `own_asked`, `run_checked` and `stop_asked`;
+  - new globals: `STOP_OWN_RUN`, `STOP_PASS_1`, `STOP_PASS_2`, `OWN_LOOP`, and the two panics'
+    strings and locations;
+  - nothing else.
+- **Speed:** `klc check klk/main.kl`, by instruction counts, two runs each: K0 20,439,315,158 and
+  20,439,315,169; fix3 20,439,397,413 and 20,439,397,432. That is +82k (+0.0004%), the asks'
+  loads and branches, as in the review's figure for final.
+
+**Checks** (fix3, `TMPDIR=~/.cache/kl-lspR5b-tmp/tmp`, in one corpus-lock slot,
+harness/run-all2.sh; logs in checks2/):
+
+| check | result |
+|---|---|
+| bootstrap/build.sh | the fixed point holds at fix3 (x86_64 84,328,175 bytes, klausscpu-linux 84,328,884), and at fix1 and fix2 |
+| plain klc's IR of klk | K0 and fix3 give the same IR byte for byte; the source changes as above |
+| lint, fmt | `klc lint -D warnings klk/main.kl klk/tools.kl` silent; `klc fmt --check klk/*.kl` clean |
+| the fault-news records | 9 jobs, 0 differ (the three new ones stored by key: `fault news loops | stale:3:3:215`, `... | stale:3:3:287`, `fault news loops_own | stale:3:3:215`; the six old ones unchanged) |
+| lspgold `--twice` | 5,605 jobs, 0 differ, 0 stale, 0 unstable |
+| lspnocache | 1,116 jobs, 0 differ |
+| props | 21,483 jobs, 0 differ, 0 harness failures |
+| unittests | main.kl 22 passed, tools.kl 33 passed |
+| bench, all scenarios, the gap and the unrelated-news scenarios | above: every [R4] target ok |
+
+Not run (for after the review): the full gates and the board.
+

@@ -318,11 +318,24 @@ pub fn library_copy(name: str, text: str) -> String {
 var CANON_KEYS: [dyn]String = [];
 var CANON_VALS: [dyn]String = [];
 
+/// The paths that couldn't be made canonical, remembered only while an analysis runs
+/// (`analyze_asking`: an analysis sees one file system; the R5b review's M1). A path missing on
+/// the disk, such as a document never saved, cost a `realpath` at each `same_file` otherwise.
+var CANON_MISSING: [dyn]String = [];
+var CANON_MISSING_ON: bool = false;
+
 /// `p` made canonical (realpath), remembered.
 pub fn canonical(p: str) -> Option<String> {
     for i in 0..CANON_KEYS.len {
         if CANON_KEYS[i][..] == p {
             return Some(format(CANON_VALS[i][..]));
+        }
+    }
+    if CANON_MISSING_ON {
+        for i in 0..CANON_MISSING.len {
+            if CANON_MISSING[i][..] == p {
+                return None;
+            }
         }
     }
     match process.canonicalize(p) {
@@ -333,8 +346,69 @@ pub fn canonical(p: str) -> Option<String> {
             CANON_VALS.push(v);
             Some(x)
         }
-        Err(_) => None,
+        Err(_) => {
+            if CANON_MISSING_ON {
+                CANON_MISSING.push(format(p));
+            }
+            None
+        }
     }
+}
+
+/// A path as `same_file` compares it, worked out once (the R5b review's M1): the path, its
+/// components and its canonical path, if it has one.
+pub struct FileKey {
+    path: String,
+    parts: [dyn]String,
+    canon: Option<String>,
+}
+
+/// `p`'s `FileKey`.
+pub fn file_key(p: str) -> FileKey {
+    FileKey { path: format(p), parts: components(p), canon: canonical(p) }
+}
+
+/// `same_file(a.path, b.path)`, from the keys.
+pub fn same_key(a: *const FileKey, b: *const FileKey) -> bool {
+    if a.path == b.path || same_parts(a.parts[..], b.parts[..]) {
+        return true;
+    }
+    if let Some(x) = a.canon {
+        if let Some(y) = b.canon {
+            return x == y;
+        }
+    }
+    false
+}
+
+/// `same_file(a.path, q)`, with `a`'s side worked out already.
+fn same_key_as(a: *const FileKey, q: str) -> bool {
+    if a.path[..] == q {
+        return true;
+    }
+    let cq = components(q);
+    if same_parts(a.parts[..], cq[..]) {
+        return true;
+    }
+    if let Some(x) = a.canon {
+        if let Some(y) = canonical(q) {
+            return x == y;
+        }
+    }
+    false
+}
+
+/// Are two paths' components the same?
+fn same_parts(a: []const String, b: []const String) -> bool {
+    if a.len != b.len {
+        return false;
+    }
+    for i in 0..a.len {
+        if a[i] != b[i] {
+            return false;
+        }
+    }
+    true
 }
 
 /// Is `a` the file `b`? (As klc's: Rust's `Path` equality compares components, so `/d/./f`,
@@ -345,17 +419,8 @@ pub fn same_file(a: str, b: str) -> bool {
     }
     let ca = components(a);
     let cb = components(b);
-    if ca.len == cb.len {
-        var all = true;
-        for i in 0..ca.len {
-            if ca[i] != cb[i] {
-                all = false;
-                break;
-            }
-        }
-        if all {
-            return true;
-        }
+    if same_parts(ca[..], cb[..]) {
+        return true;
     }
     match (canonical(a), canonical(b)) {
         (Some(x), Some(y)) => x == y,
@@ -1034,6 +1099,28 @@ fn read_open(p: str) -> Option<String> {
     out
 }
 
+/// R5 (SELF_HOSTING_PLAN §130, §134): has the analysis under way looked up the file `k` (`READS`,
+/// as `same_file` compares paths), in its lookups from the `from`th on? Every module read is
+/// looked up when the front end loads them, before the checker runs. (§134.8: lsp_server.kl
+/// `stale_now` asks each path once for the lookups so far, then only for those made since.)
+pub fn reading_from(k: *const FileKey, from: i64) -> bool {
+    let rs = take(&READS);
+    var found = false;
+    for i in from..rs.len {
+        if same_key_as(k, rs[i].path[..]) {
+            found = true;
+            break;
+        }
+    }
+    READS = rs;
+    found
+}
+
+/// How many lookups the analysis under way has made so far (`READS`).
+pub fn reads_made() -> i64 {
+    READS.len
+}
+
 /// The message of an analysis klc's checker failed on (klc catches the panic).
 pub let FAILED: str = "klc's checker failed on this file (an internal error); please report it";
 
@@ -1042,6 +1129,17 @@ pub let FAILED: str = "klc's checker failed on this file (an internal error); pl
 /// document is a module of, loaded for their devices (klc's `Files.context`). `failed`: the analysis
 /// klc gives when its checker panicked (the supervisor's poisoned analysis).
 pub fn analyze(uri: str, text: String, target: str, open: [dyn]OpenRef, context: []const String, program: Option<String>, failed: bool) -> Analysis {
+    match analyze_asking(uri, text, target, open, context, program, failed, None) {
+        Some(a) => a,
+        None => panic("lsp_base: an analysis with no cancel hook was abandoned"),
+    }
+}
+
+/// `analyze`, with `cancel` (R5, SELF_HOSTING_PLAN §134; lsp_server.kl `stale`, only for the
+/// analysis a publish makes) as pipeline.kl's `CANCEL_HOOK` while the analysis runs: None when it
+/// said the analysis is stale at one of its cancel points (`Analyzed.abandoned`), and nothing of
+/// it is kept.
+pub fn analyze_asking(uri: str, text: String, target: str, open: [dyn]OpenRef, context: []const String, program: Option<String>, failed: bool, cancel: Option<fn(i64) -> bool>) -> Option<Analysis> {
     let path = uri_to_path(uri);
     let lines = Lines.new(text[..]);
     if failed {
@@ -1049,24 +1147,35 @@ pub fn analyze(uri: str, text: String, target: str, open: [dyn]OpenRef, context:
         src.add(path, text);
         var ds: [dyn]Diag = [];
         ds.push(Diag.error(Span.new(0, 0), format(FAILED)));
-        return Analysis { uri: format(uri), open: open, program: program, context: clone_strs(context), reads: [], src: src, lines: lines, mods: [], diags: ds, failed: true, reached: pipeline.REACHED_FRONT, ends: [], index: ide.Index.new(false, false), tys: Tys.new(), m: empty_module(), mm: empty_modules(), tree: ast.Ast.new(), sy: Syms.new(), labels: [], decls: [], view: None };
+        return Some(Analysis { uri: format(uri), open: open, program: program, context: clone_strs(context), reads: [], src: src, lines: lines, mods: [], diags: ds, failed: true, reached: pipeline.REACHED_FRONT, ends: [], index: ide.Index.new(false, false), tys: Tys.new(), m: empty_module(), mm: empty_modules(), tree: ast.Ast.new(), sy: Syms.new(), labels: [], decls: [], view: None });
     }
     OPEN = open;
     READS = [];
+    CANON_MISSING = [];
+    CANON_MISSING_ON = true;
     modules.READ_HOOK = Some(read_open);
     var ctx: [dyn]String = [];
     for x in context.iter() {
         ctx.push(x.clone());
     }
+    pipeline.CANCEL_HOOK = cancel;
     var r = pipeline.analyze_text(path[..], text, target, os.getenv("KLK_LIB"), ctx);
+    pipeline.CANCEL_HOOK = None;
     modules.READ_HOOK = None;
+    CANON_MISSING_ON = false;
+    CANON_MISSING = [];
     let open = take(&OPEN);
     let reads = take(&READS);
+    if r.abandoned {
+        // (R5: stale; dropped unread.)
+        drop(take(&FRONT));
+        return None;
+    }
     if r.failed {
         // (The bridge's internal error: klc's failed analysis, as above.)
         drop(take(&FRONT));
         let t = r.src.files[0].text.clone();
-        return analyze(uri, t, target, open, context, program, true);
+        return Some(analyze(uri, t, target, open, context, program, true));
     }
     let tys = if r.tys.len > 0 { take(&r.tys[0]) } else { Tys.new() };
     var a = match take(&FRONT) {
@@ -1074,7 +1183,7 @@ pub fn analyze(uri: str, text: String, target: str, open: [dyn]OpenRef, context:
         None => Analysis { uri: format(uri), open: open, program: program, context: clone_strs(context), reads: reads, src: r.src, lines: lines, mods: r.mods, diags: r.diags.list, failed: false, reached: r.reached, ends: r.ends.clone(), index: take(&r.index), tys: tys, m: empty_module(), mm: empty_modules(), tree: ast.Ast.new(), sy: Syms.new(), labels: [], decls: [], view: None },
     };
     a.decls = declarations(&a);
-    a
+    Some(a)
 }
 
 /// An analysis that isn't a document's (klc's `analyze` called outside `with_analysis`): a probe

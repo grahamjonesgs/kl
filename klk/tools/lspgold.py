@@ -667,8 +667,48 @@ def sigstop_job(ctx, jd):
     return Result(rec, msgs)
 
 
+def stale_job(ctx, jd, spec, variant='plain'):
+    """R5's fixture (sh6.py `stale_session`, SELF_HOSTING_PLAN §130, §134), in `variant`
+    (sh6.py `stale_groups`): a digest record of the live transcript under `spec` (`stale:N:K`,
+    abandoned in the analysis at its cancel point K; `stale_start:N`, before it), in which the
+    module's v2 is never published; `abandoned N`, the abandons stderr says
+    (KLK_LSP_STATS); and two checks against the base (the same session with nothing abandoned:
+    live in lockstep, and `--replay` of its groups), live and through `--replay` under `spec`:
+    each must be its base with publishDiagnostics notifications taken out and nothing else
+    changed, every document's last publish the same (sh6.py `only_publishes_dropped`), so the
+    later publish is right and no request's answer changed."""
+    xdg = os.path.join(jd, 'xdg')
+
+    def env():
+        sh6.fresh(xdg)
+        return sh6.env_of({'XDG_CACHE_HOME': xdg})
+
+    def mask(ms):
+        return [ctx.mask(sh6.norm_version(x), jd, xdg) for x in ms]
+    bst, btr, _ = sh6.stale_session(ctx.k, jd, env(), '', variant)
+    rbst, rbase, _ = sh6.stale_replay(ctx.k, jd, env(), '', variant)
+    rst, rgot, _ = sh6.stale_replay(ctx.k, jd, env(), spec, variant)
+    st, tr, err = sh6.stale_session(ctx.k, jd, env(), spec, variant)
+    msgs = mask(tr.split(b'\n')) if tr else []
+    err = ctx.mask(err, jd, xdg)
+
+    def verdict(base, got):
+        why, n = sh6.only_publishes_dropped(base, got)
+        return why or f'the base but {n} publishes dropped'
+    rec = digest_record(st, msgs, err, '')
+    if not gold.full():
+        rec = rec[:-1]  # (no tree)
+    rec.insert(1, f'abandoned {err.count(b"klc lsp: abandoned")}')
+    rec.insert(2, f'live: {verdict(mask(btr.split(b"\n")) if btr else [], msgs)} (base status {bst})')
+    rec.insert(3, f'replay: {verdict(mask(rbase), mask(rgot))} (status {rst}, base status {rbst})')
+    return Result(rec, msgs)
+
+
 def jobs_fault(ctx):
     out = [Job('fault', 'fault watchdog sigstop', sigstop_job, 1)]
+    for variant, spec in sh6.STALE_SPECS:
+        name = 'fault news' if variant == 'plain' else f'fault news {variant}'
+        out.append(Job('fault', f'{name} | {spec}', lambda c, jd, spec=spec, variant=variant: stale_job(c, jd, spec, variant), 1))
     for name, groups, extra in fault_sessions(ctx):
         have = spec_list(ctx, 'fault', name, lambda name=name, groups=groups, extra=extra: specs_of(ctx, name, groups, extra))
         out.append(Job('fault', f'fault {name} | base', lambda c, jd, name=name, groups=groups: fault_job(c, jd, name, groups, ''), 1, src=lambda g=groups: g))
@@ -1584,7 +1624,7 @@ def main():
 # every analysis of a text (`crash:MARK`): with R2's cache (§89) the server makes fewer analyses,
 # so these records are the cached server's, and the --nocache run leaves them out. (R3's lazy
 # publish, §92, makes fewer analyses too, but the same with KLK_LSP_NOCACHE=1.)
-NOCACHE_KINDS = ('analysis', 'restore', 'crash')
+NOCACHE_KINDS = ('analysis', 'restore', 'crash', 'stale', 'stale_start')
 
 
 def counts_analyses(j):

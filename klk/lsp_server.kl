@@ -35,6 +35,19 @@
 //! program and context (`carried`); a restore gives an analysis back without making it when they
 //! show it would be the same now (`restore_analyses`: `Doc.restored`, judged by `changed` and
 //! `check_disk` through its reads as a made one), and `analysed` makes it at its first use.
+//! A publish's analysis that is stale already is abandoned (R5, SELF_HOSTING_PLAN §130, on P6
+//! §134): the supervisor tells the worker of each didChange waiting for the next batch (`NEWS`,
+//! read by lsp.kl `read_news`); `analysed`, in a publish (`publishing`), asks before it starts an
+//! analysis (`stale_before`: its document and what its last analysis read, `Doc.seen`) and
+//! through pipeline.kl `CANCEL_HOOK` (`stale`, given to lsp_base.kl `analyze_asking`) at the
+//! analysis' cancel points (after the front end, after the walks, after each function of the
+//! ownership stages, after them; with what it has looked up, lsp_base.kl `reading_from`; each
+//! news entry judged once, §134.8); a stale one is dropped whole (`a -`), `analysed` gives -1 and
+//! `abandoned` ends the publish before its first notification, every dirty document left dirty
+//! for the next batch's: one stale analysis holds back the whole publish, also documents that
+//! don't read the edited file (they are published with the next batch's, from analyses kept
+//! meanwhile). A request's analysis (or a probe's, a
+//! restore's, a lost, stopped or poisoned document's) is never abandoned, so no answer changes.
 //! The watchdog (C2, SELF_HOSTING_PLAN §107; super.kl's header): each analysis' `A`/`R` line
 //! carries its text's digest (`text_digest`) and its `a` line its time; a document whose analysis
 //! the supervisor's watchdog stopped is failed at that text (`Server.slow`, `slow_text`) until
@@ -106,6 +119,10 @@ pub struct Doc {
     rreads: [dyn]ReadRec,
     rprogram: Option<String>,
     rcontext: [dyn]String,
+    /// R5 (SELF_HOSTING_PLAN §130): the paths its last good analysis read (`Analysis.reads`),
+    /// kept after that analysis is dropped: an edit of one of them waiting at the start of its
+    /// next analysis for a publish makes that analysis stale before it starts (`stale_before`).
+    seen: [dyn]String,
 }
 
 pub struct Server {
@@ -158,6 +175,14 @@ pub struct Server {
     /// with no new attempt; an analysis at another text drops the entry (as super.kl does when it
     /// reads the analysis' `A` line), and is made.
     slow: [dyn]Slow,
+    /// R5 (SELF_HOSTING_PLAN §130): a publish is making its analyses (`publish`, before its first
+    /// notification), so an analysis it makes may be abandoned when it is stale (`stale`); the
+    /// publish was abandoned so (`analysed` gave -1): it ends at once, every dirty document left
+    /// dirty for the next batch's publish. `KLK_LSP_STATS=1` (hidden): each abandoned analysis is
+    /// said on stderr (the bench counts them).
+    publishing: bool,
+    abandoned: bool,
+    stats: bool,
 }
 
 /// C2: a document whose analysis the watchdog stopped: its URI, the digest of its text then
@@ -278,6 +303,183 @@ pub fn holds(xs: []const String, x: str) -> bool {
     false
 }
 
+// ---- R5: abandoning a publish's stale analysis (SELF_HOSTING_PLAN §130) -------------------
+
+/// The documents whose didChange is waiting at the supervisor for the next batch (its `news`
+/// controls, read by `NEWS_POLL`), since this batch started (lsp.kl's worker clears it).
+pub var NEWS: [dyn]String = [];
+
+/// Reads the supervisor's news that has arrived into `NEWS` without waiting (lsp.kl's worker
+/// sets it; None alone, for `--replay`, which has no supervisor).
+pub var NEWS_POLL: Option<fn()> = None;
+
+/// klk's own `stale:N[:K]` and `stale_start:N`: how long the analysis waits for the news under the
+/// supervisor (ms).
+let STALE_WAIT_MS: i64 = 60000;
+
+/// klk's own `stale:N:K[:J]` names the analysis under way: its cancel point K (pipeline.kl
+/// `CANCEL_FRONT` .. `CANCEL_DIAGS`) waits for the news (alone: says stale at once) at its Jth ask
+/// (`STALE_ASK`: J - 1 asks there to answer no first), and every ask before it says no, so that
+/// the test reaches that ask whenever the news comes. 0: none.
+var STALE_FAULT: i64 = 0;
+var STALE_ASK: i64 = 0;
+/// A `stale:N:K:J` given with its J: the asks at point K so far (`STALE_ASKS`), and in the
+/// ownership stages' current loop (`STALE_LOOP`, `STALE_IN_LOOP`), said where it stops.
+var STALE_TELL: bool = false;
+var STALE_ASKS: i64 = 0;
+var STALE_LOOP: i64 = 0;
+var STALE_IN_LOOP: i64 = 0;
+
+/// The paths an analysis for a publish is stale for before it has read anything: its document's
+/// and those its document's last good analysis read (`Doc.seen`).
+var STALE_FOR: [dyn]String = [];
+
+/// R5b (the R5b review's M1, §134.8): `stale_now` is asked after every function of the ownership
+/// stages (thousands of times in klk's analysis), so it judges each news entry once. `STALE_KEYS`:
+/// `STALE_FOR` as `same_file` compares it, made once per analysis, at the first news
+/// (`STALE_KEYED`). `JUDGED`: the news entries judged so far; those found not stale are
+/// `CLEAR` (their keys; `CLEAR_URIS`, each URI once), checked again only against the lookups the
+/// analysis has made since (`READ_FROM`): `STALE_FOR` doesn't change in an analysis, and
+/// `READS` only grows, in the front end. An ask with no new news and no new lookup: a poll and two
+/// lengths compared.
+var STALE_KEYS: [dyn]lsp_base.FileKey = [];
+var STALE_KEYED: bool = false;
+var JUDGED: i64 = 0;
+var CLEAR: [dyn]lsp_base.FileKey = [];
+var CLEAR_URIS: [dyn]String = [];
+var READ_FROM: i64 = 0;
+
+/// Starts `stale_now`'s judgements again: a new analysis (`STALE_FOR` set), or `NEWS` emptied.
+fn judge_again() {
+    STALE_KEYS = [];
+    STALE_KEYED = false;
+    JUDGED = 0;
+    CLEAR = [];
+    CLEAR_URIS = [];
+    READ_FROM = 0;
+}
+
+/// pipeline.kl's `CANCEL_HOOK` while a publish's analysis runs (lsp_base.kl `analyze_asking`),
+/// asked at cancel point `at`: is the analysis stale (`stale_now`)? Under klk's own `stale:N:K:J`,
+/// only point K's Jth ask asks, and waits for the news (`stale_wait`).
+fn stale(at: i64) -> bool {
+    if STALE_FAULT > 0 {
+        if at != STALE_FAULT {
+            return false;
+        }
+        STALE_ASKS += 1;
+        if at == pipeline.CANCEL_OWN {
+            if pipeline.OWN_LOOP != STALE_LOOP {
+                STALE_LOOP = pipeline.OWN_LOOP;
+                STALE_IN_LOOP = 0;
+            }
+            STALE_IN_LOOP += 1;
+        }
+        if STALE_ASK > 1 {
+            STALE_ASK -= 1;
+            return false;
+        }
+        STALE_FAULT = 0;
+        if STALE_TELL {
+            let loops = ["", " (the ownership run", " (pass 1", " (pass 2"];
+            let place = if at == pipeline.CANCEL_OWN && STALE_LOOP >= 1 && STALE_LOOP <= 3 { format(loops[STALE_LOOP], ", its ask ", STALE_IN_LOOP, ")") } else { format("") };
+            os.eprint(format("klc lsp: klk's fault stale stops cancel point ", at, " at its ask ", STALE_ASKS, place, "\n")[..]);
+        }
+        if NEWS_POLL.is_none() {
+            return true;
+        }
+        return stale_wait();
+    }
+    stale_now()
+}
+
+/// Is a document whose edit is waiting (`NEWS`, the news read so far) one the analysis under way
+/// reads: its own, one its last analysis read (`STALE_FOR`), or one it has looked up (lsp_base.kl
+/// `reading_from`)? Then what it would publish is stale before it is sent. Each news entry is
+/// judged once (`JUDGED`, `CLEAR`: §134.8).
+fn stale_now() -> bool {
+    if let Some(poll) = NEWS_POLL {
+        poll();
+    }
+    if NEWS.len < JUDGED {
+        // (Emptied by lsp.kl's worker at a batch's start: never in an analysis.)
+        judge_again();
+    }
+    let reads = lsp_base.reads_made();
+    if reads < READ_FROM {
+        READ_FROM = 0;
+    }
+    if JUDGED == NEWS.len && (reads == READ_FROM || CLEAR.len == 0) {
+        READ_FROM = reads;
+        return false;
+    }
+    var clear = take(&CLEAR);
+    var uris = take(&CLEAR_URIS);
+    var keys = take(&STALE_KEYS);
+    let found = judged_stale(&clear, &uris, &keys, reads);
+    CLEAR = clear;
+    CLEAR_URIS = uris;
+    STALE_KEYS = keys;
+    if !found {
+        READ_FROM = reads;
+    }
+    found
+}
+
+/// `stale_now`'s judgements, given `CLEAR`, `CLEAR_URIS` and `STALE_KEYS` (`reads`, the lookups
+/// made so far): the news found not stale before, against the lookups made since (`READ_FROM`);
+/// then the news not judged yet, against `STALE_FOR` and every lookup.
+fn judged_stale(clear: *[dyn]lsp_base.FileKey, uris: *[dyn]String, keys: *[dyn]lsp_base.FileKey, reads: i64) -> bool {
+    if reads > READ_FROM {
+        for i in 0..clear.len {
+            if lsp_base.reading_from(&clear[i], READ_FROM) {
+                return true;
+            }
+        }
+    }
+    while JUDGED < NEWS.len {
+        let u = format(NEWS[JUDGED][..]);
+        JUDGED += 1;
+        if holds(uris[..], u[..]) {
+            continue;
+        }
+        if !STALE_KEYED {
+            for j in 0..STALE_FOR.len {
+                let q = format(STALE_FOR[j][..]);
+                keys.push(lsp_base.file_key(q[..]));
+            }
+            STALE_KEYED = true;
+        }
+        let k = lsp_base.file_key(lsp_base.uri_to_path(u[..])[..]);
+        for j in 0..keys.len {
+            if lsp_base.same_key(&keys[j], &k) {
+                return true;
+            }
+        }
+        if lsp_base.reading_from(&k, 0) {
+            return true;
+        }
+        clear.push(k);
+        uris.push(u);
+    }
+    false
+}
+
+/// klk's own faults under the supervisor: `stale_now` once the news of the edit the test sends
+/// has come, waiting at most STALE_WAIT_MS (then false: the record shows the publish that was to
+/// be dropped, unless the watchdog, with a shorter budget, stops the worker first; either way the
+/// record fails).
+fn stale_wait() -> bool {
+    let t0 = os.now_ms();
+    while ((os.now_ms() - t0) as i64) < STALE_WAIT_MS {
+        if stale_now() {
+            return true;
+        }
+        os.sleep_ms(5);
+    }
+    stale_now()
+}
+
 impl Server {
     pub fn new(ctl: i64) -> Server {
         pipeline.LSP_FRONT_HOOK = Some(lsp_symbols.outline);
@@ -289,7 +491,7 @@ impl Server {
                 lsp_log.PROBES.specs.push(s.n);
             }
         }
-        Server { log: Log.from_env(), docs: [], target: format("x86_64-linux"), shutdown: false, doc_changes: false, faults: faults, ctl: ctl, replaying: false, restoring: false, poisoned: [], nocache: env_on("KLK_LSP_NOCACHE"), gen: 0, cachecheck: env_on("KLK_LSP_CACHECHECK"), checking: false, lost: [], lost_open: [], capturing: false, captured: [], slow: [] }
+        Server { log: Log.from_env(), docs: [], target: format("x86_64-linux"), shutdown: false, doc_changes: false, faults: faults, ctl: ctl, replaying: false, restoring: false, poisoned: [], nocache: env_on("KLK_LSP_NOCACHE"), gen: 0, cachecheck: env_on("KLK_LSP_CACHECHECK"), checking: false, lost: [], lost_open: [], capturing: false, captured: [], slow: [], publishing: false, abandoned: false, stats: env_on("KLK_LSP_STATS") }
     }
 
     /// Tells the supervisor `line` (a worker's control line; nothing alone, or while replaying
@@ -467,9 +669,9 @@ impl Server {
             let k = self.find(uri[..]);
             let u = uri.clone();
             if k >= 0 {
-                self.docs[k] = Doc { uri: uri, text: text, version: version, analysis: None, dirty: true, main: -1, checked: -1, restored: false, rreads: [], rprogram: None, rcontext: [] };
+                self.docs[k] = Doc { uri: uri, text: text, version: version, analysis: None, dirty: true, main: -1, checked: -1, restored: false, rreads: [], rprogram: None, rcontext: [], seen: [] };
             } else {
-                self.docs.push(Doc { uri: uri, text: text, version: version, analysis: None, dirty: true, main: -1, checked: -1, restored: false, rreads: [], rprogram: None, rcontext: [] });
+                self.docs.push(Doc { uri: uri, text: text, version: version, analysis: None, dirty: true, main: -1, checked: -1, restored: false, rreads: [], rprogram: None, rcontext: [], seen: [] });
             }
             self.changed(u[..]);
         } else if method == "textDocument/didChange" {
@@ -480,7 +682,7 @@ impl Server {
                 // it (as super.kl `keep` logs it).
                 self.lost = without(take(&self.lost), uri[..]);
                 self.lost_open = without(take(&self.lost_open), uri[..]);
-                self.docs.push(Doc { uri: uri.clone(), text: [], version: None, analysis: None, dirty: true, main: -1, checked: -1, restored: false, rreads: [], rprogram: None, rcontext: [] });
+                self.docs.push(Doc { uri: uri.clone(), text: [], version: None, analysis: None, dirty: true, main: -1, checked: -1, restored: false, rreads: [], rprogram: None, rcontext: [], seen: [] });
                 k = self.docs.len - 1;
             }
             if k < 0 {
@@ -673,6 +875,10 @@ impl Server {
         if k < 0 {
             return -1;
         }
+        // (R5: an abandoned publish makes nothing more; it ends at once, `publish`.)
+        if self.abandoned {
+            return -1;
+        }
         // R2: an analysis kept across a change is checked at its first use after it. A module's
         // program is chosen again (a program opened, closed or edited may change it, or the
         // other modules it is checked with), and the open documents its requests read are
@@ -687,6 +893,11 @@ impl Server {
             }
             if !failed && !self.main_of(k) {
                 let (context, program) = self.program_of(uri);
+                // (The R5b review's n1: an analysis `program_of` made was abandoned; nothing more,
+                // the kept analysis left as it is.)
+                if self.abandoned {
+                    return -1;
+                }
                 k = self.find(uri);
                 match self.docs[k].analysis {
                     Some(a) => keep = same_program(&a.program, &program) && same_strs(a.context[..], context[..]),
@@ -707,7 +918,8 @@ impl Server {
         if self.docs[k].analysis.is_none() {
             // C3: a restored analysis not made yet is made now, told and counted as the restore's
             // (`R`, klk's `restore:N`): a death in it poisons its document, as in the restore.
-            let lazy = self.docs[k].restored && !self.checking;
+            let was_restored = self.docs[k].restored;
+            let lazy = was_restored && !self.checking;
             let rreads = take(&self.docs[k].rreads);
             let rprogram = take(&self.docs[k].rprogram);
             let rcontext = take(&self.docs[k].rcontext);
@@ -715,6 +927,15 @@ impl Server {
             let (context, program) = self.program_of(uri);
             // (program_of may have analysed others, never opened or closed one.)
             k = self.find(uri);
+            // (The R5b review's n1: an analysis `program_of` made was abandoned: nothing more,
+            // the document's restore put back as it was.)
+            if self.abandoned {
+                self.docs[k].restored = was_restored;
+                self.docs[k].rreads = rreads;
+                self.docs[k].rprogram = rprogram;
+                self.docs[k].rcontext = rcontext;
+                return -1;
+            }
             // (The C3 review's MINOR-2: a module whose program or context changed since the
             // restore is what R2's check would have remade the eager restore's analysis for: an
             // analysis (`A`, `analysis:N`), as it was then.)
@@ -726,6 +947,8 @@ impl Server {
             let quoted = Json.Str(format(uri)).text();
             let digest = text_digest(self.docs[k].text[..], self.target[..]);
             var hang = false;
+            // (R5: an analysis for a publish, which may be abandoned when it is stale.)
+            var watched = false;
             if told_r {
                 self.tell(format("R ", quoted, " ", digest, "\n")[..]);
                 // (klk's own `restore:N`, for the supervisor's tests: no klc counterpart.)
@@ -736,6 +959,17 @@ impl Server {
                     }
                 }
             } else if !self.replaying && !self.checking {
+                // R5 (SELF_HOSTING_PLAN §130, §134): a publish's analysis already stale (an edit
+                // of a file it reads is waiting) is not made: the publish ends, and the next
+                // batch's publishes the documents. Never a lost, stopped or poisoned document's
+                // (their failed analyses, below: the review's n1).
+                if self.publishing && !self.quiet_or_poisoned(uri, digest[..]) {
+                    if self.stale_before(k) {
+                        self.give_up(uri, false);
+                        return -1;
+                    }
+                    watched = true;
+                }
                 self.tell(format("A ", quoted, " ", digest, "\n")[..]);
                 if self.faults.analysis() {
                     lsp_log.report(format("KLK_LSP_FAULT: analysis ", self.faults.analyses)[..]);
@@ -780,8 +1014,22 @@ impl Server {
                 lsp_log.hang();
             }
             let t0 = os.now_ms();
-            var a = lsp_base.analyze(uri, self.docs[k].text.clone(), self.target[..], open, context[..], program, failed || quiet);
+            // (R5: a publish's analysis asks `stale` at its cancel points.)
+            var cancel: Option<fn(i64) -> bool> = None;
+            if watched && !failed && !quiet {
+                cancel = Some(stale);
+            }
+            let got = lsp_base.analyze_asking(uri, self.docs[k].text.clone(), self.target[..], open, context[..], program, failed || quiet, cancel);
+            STALE_FAULT = 0;
             let ms = os.now_ms() - t0;
+            // R5: it became stale: nothing of it is kept (the document keeps no analysis), its end
+            // told `a -`.
+            let Some(a0) = got else {
+                self.tell("a -\n");
+                self.give_up(uri, true);
+                return -1;
+            };
+            var a = a0;
             // (The bridge's internal error: klc's failed analysis, its panic caught.)
             if a.failed && !failed && !quiet {
                 self.panicked();
@@ -796,6 +1044,13 @@ impl Server {
                 a.diags = ds;
             }
             let good = !a.failed;
+            if good {
+                var seen: [dyn]String = [];
+                for r in a.reads.iter() {
+                    seen.push(r.path.clone());
+                }
+                self.docs[k].seen = seen;
+            }
             // (C2: a good analysis' time, for the watchdog's adaptive budget; C3: and what the
             // next restore needs to give it back without making it, `carried`.)
             let end = if good && self.ctl >= 0 && !self.checking { format("a ", ms, " ", carried(&a).text(), "\n") } else if good { format("a ", ms, "\n") } else { format("a\n") };
@@ -819,6 +1074,67 @@ impl Server {
             }
         }
         k
+    }
+
+    /// R5: is the analysis of document `k` for a publish stale before it starts (`stale_now`,
+    /// with `STALE_FOR` its document's path and its last analysis' reads)? klk's own faults (R5's
+    /// tests): `stale_start:N` makes the Nth such analysis stale here (under the supervisor once
+    /// the news of an edit the test sends has come, at most STALE_WAIT_MS; alone at once);
+    /// `stale:N:K` makes it stale at its cancel point K instead (`STALE_FAULT`), not here.
+    fn stale_before(var self, k: i64) -> bool {
+        var fors: [dyn]String = [];
+        fors.push(lsp_base.uri_to_path(self.docs[k].uri[..]));
+        for p in self.docs[k].seen.iter() {
+            fors.push(p.clone());
+        }
+        STALE_FOR = fors;
+        judge_again();
+        let (fault, ask) = self.faults.stale();
+        if fault >= 1 {
+            let at = if fault == 1 { format("") } else { format(":", fault) };
+            lsp_log.report(format("KLK_LSP_FAULT: stale ", self.faults.stales, at)[..]);
+            STALE_FAULT = fault;
+            STALE_ASK = ask;
+            STALE_TELL = ask > 1 && self.stats;
+            STALE_ASKS = 0;
+            STALE_LOOP = 0;
+            STALE_IN_LOOP = 0;
+            return false;
+        }
+        if fault == 0 {
+            lsp_log.report(format("KLK_LSP_FAULT: stale_start ", self.faults.stales)[..]);
+            if self.ctl < 0 {
+                return true;
+            }
+            return stale_wait();
+        }
+        stale_now()
+    }
+
+    /// R5 (the review's n1): is `uri` at the text of digest `digest` a document whose analysis
+    /// `analysed` makes a failed one, never abandoned: its edit lost (C1), its analysis stopped by
+    /// the watchdog at this text (C2, `slow_at`'s test, without its changes), or poisoned? Reads
+    /// only: the analysis' own checks, after it, change the lists.
+    fn quiet_or_poisoned(self, uri: str, digest: str) -> bool {
+        if holds(self.lost[..], uri) || holds(self.poisoned[..], uri) {
+            return true;
+        }
+        for x in self.slow.iter() {
+            if x.uri[..] == uri && x.digest[..] == digest {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// R5: the publish's analysis of `uri` is abandoned (`started`: in its phases, else before
+    /// it started): the publish ends at once (`publish`).
+    fn give_up(var self, uri: str, started: bool) {
+        self.abandoned = true;
+        if self.stats {
+            let (shown, _) = textfmt.lossy(lsp_base.uri_to_path(uri)[..]);
+            os.eprint(format("klc lsp: abandoned a publish's analysis of ", shown, if started { " (in it)" } else { " (before it)" }, ": an edit of a file it reads is waiting\n")[..]);
+        }
     }
 
     /// C3 (lazy restore, SELF_HOSTING_PLAN §112): the restore's analyses (lsp.kl `restore`: the
@@ -1036,7 +1352,12 @@ impl Server {
         if self.cachecheck && !self.replaying {
             self.checked_publish();
         } else {
+            // (R5: its analyses may be abandoned, but not under the cache check, whose two
+            // publishes must make the same analyses.)
+            self.publishing = true;
             self.publish();
+            self.publishing = false;
+            self.abandoned = false;
         }
         if let Some(l) = self.log {
             l.after();
@@ -1128,6 +1449,10 @@ impl Server {
                 // (`program_of` analyses the candidate programs, in the order `analysed` would.)
                 let (_, p) = self.program_of(u[..]);
                 program = p;
+                // (R5: an analysis abandoned: the publish ends, the documents still dirty.)
+                if self.abandoned {
+                    return;
+                }
             }
             if let Some(p) = program {
                 // A module of an open program (R3): not analysed, unless the fallback, below.
@@ -1137,6 +1462,9 @@ impl Server {
             }
             progs.push(u.clone());
             let k = self.analysed(u[..]);
+            if self.abandoned {
+                return;
+            }
             if k < 0 {
                 continue;
             }
@@ -1194,6 +1522,9 @@ impl Server {
                 continue;
             }
             let k = self.analysed(u[..]);
+            if self.abandoned {
+                return;
+            }
             if k < 0 {
                 continue;
             }
@@ -1204,6 +1535,8 @@ impl Server {
                 }
             }
         }
+        // (R5: from here the publish is sent; nothing is abandoned.)
+        self.publishing = false;
         let libdir = lsp_base.library_dir();
         for uri in dirty.iter() {
             let k = self.find(uri[..]);

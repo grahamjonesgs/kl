@@ -5047,9 +5047,11 @@ Branch `lspR4b` from d0869336 (R4a + R7 on main bcd614f3); the post-h2 plan's R4
   a module 2 s to 0.02 s.
 
 Open:
-- five-burst stays at 2 U against [R4]'s 1.3 U (as before R4b): the first keystroke's analysis is
+- ~~five-burst stays at 2 U against [R4]'s 1.3 U (as before R4b): the first keystroke's analysis is
   under way when the burst's last arrives. An analysis abandoned for a newer text, or a short wait
-  before starting one, would meet it (R5/R6's ground).
+  before starting one, would meet it (R5/R6's ground).~~ Closed by R5 (§130): a publish's analysis
+  is abandoned when an edit of a file it reads is waiting; five-burst 2.03 to 1.02 U,
+  five-burst-vscode 1.81 to 1.04 U. R6 (debounce) not built: nothing left to gain (§130.3).
 - documentSymbol lexes the module per request (26 ms in check.kl, 16 before): keep the tokens
   with the captured tree if it matters.
 - sh6.py OWN_RECORDS has one entry (`fixture lazy`'s restore death, which now poisons ZU): the
@@ -5654,7 +5656,7 @@ Open:
 
 ## int13: the C2 watchdog fixture under load (2026-12-22)
 
-- **`fault watchdog sigstop` flakes under load** (§126). Under heavy parallel load the SIGSTOP fixture's stop is sometimes attributed to the request in flight (hover, `kl/sync`, `exit`) instead of "(a batch)", and the hover gets -32803. Seen in the lspnocache gate at int13 (1 of 1,089); reproduced on main's klc too (1 of 144 with 16 parallel replays), never alone (10 of 10 clean). The fixture or its record should not depend on timing: e.g. stop the worker only once it is known to be between requests, or judge the record by class.
+- **`fault watchdog sigstop` flakes under load** (§126). Under heavy parallel load the SIGSTOP fixture's stop is sometimes attributed to the request in flight (hover, `kl/sync`, `exit`) instead of "(a batch)", and the hover gets -32803. Seen in the lspnocache gate at int13 (1 of 1,089); reproduced on main's klc too (1 of 144 with 16 parallel replays), never alone (10 of 10 clean). ~~The fixture or its record should not depend on timing: e.g. stop the worker only once it is known to be between requests, or judge the record by class.~~ Fixed in R5's branch (§130.5): the cause was the worker's second thread (klk's), which a SIGSTOP stops only after the main thread takes it; sh6.py now stops the worker once one of its threads waits in `read(0, ...)` and sends the hover once every thread is stopped. The old fixture 107 of 480 differ at load 26, the fixed one 0 of 480 at load 29.
 
 ## P6: one pipeline driver (2026-12-22, SELF_HOSTING_PLAN §128)
 
@@ -5684,3 +5686,30 @@ Left from the KF21 review (its fix-ups, §131.6, did the rest):
   can't survive a SIGKILL; not planned.
 - **The last-moment window**: an edit saved between `write_back`'s final read and its rename is
   lost (`lint --fix`; `klc fmt` doesn't compare at all). Closing it needs locking (not planned).
+
+## R5: abandoning stale analyses (2026-12-22; on P6, §134)
+
+Branch `lspR5` from main c228472c (§130), rebased onto P6 as `lspR5b` (§134). Done: the
+supervisor's news of a didChange that waits for the next batch; a publish's analysis abandoned
+before it starts or at a cancel point in `stages` (`Plan.cancel`, `STOP_ABANDONED`: after the front
+end, after the walks, after each function of the ownership stages, after them) when an edit of a
+file it reads is waiting; klk's own faults `stale:N[:K[:J]]` and `stale_start:N` and a record for
+each cancel point (`fault news | stale:3`, `| stale_start:3`, `fault news borrow | stale:3:2`,
+`stale:3:3`, `stale:3:4`, `fault news unseen | stale:2`) and for stops in pass 1 and pass 2
+(`fault news loops | stale:3:3:215`, `stale:3:3:287`, `fault news loops_own | stale:3:3:215`,
+§134.8: J counts point 3's asks, so a change in the library's function count moves the stop; the
+record's stats line shows it, and J is chosen again); the bench counts the abandons and sends news
+that matches nothing (`five-unrelated`). Each news entry is judged once (§134.8, the R5b review's
+M1). All [R4] targets met; the review's gap scenarios at 1.0 U from the walks on; R6 not built
+(§134.4).
+
+Open:
+- **No cancel point inside the front end.** News landing in it waits for its end (cancel point 1):
+  about 0.1 U measured with keystrokes 0.3 s apart, at most the front end's share of an analysis
+  (about 0.35 U on klk/main.kl). The lever, if that ever matters, is a cancel point between the
+  checker's functions behind `Plan.cancel`, not a debounce (§134.4).
+- Only didChange is news: a didOpen with a text other than the disk's, or a didClose of a read
+  file with unsaved edits, doesn't abandon (today's behaviour, a full analysis wasted).
+- `--replay` has no supervisor, so no news: only the faults abandon there.
+- One stale analysis holds back the whole publish, also documents that don't read the edited
+  file (by design: they are published with the next batch's, from analyses kept meanwhile).
