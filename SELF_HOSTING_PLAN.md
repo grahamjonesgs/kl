@@ -21425,3 +21425,120 @@ outputs (render, exit codes, dumps, `Analyzed`, `Option`); the lowering and link
 `drive`. Nothing a command prints, no IR, diagnostic, record or language server answer changes;
 the ide sites in the wrappers' copies (`held_results`, `dropped`) become one each, so
 `dump-ide`'s site keys name the driver (sh6-sites.txt and sh6-unreached.txt regenerated).
+
+### 128.2 As built
+
+| commit | what |
+|---|---|
+| 60bfbceb | 128.1, the plan |
+| c88fcfe7 | pipeline.kl: `Plan`, `Driven`, `Begun`, `drive`, `stages`, `front` (was `front_rec`; `front`, its no-record form, gone), `after_parts` (`front_rec`'s tail after `checked_parts`, which doc's run shares), `keep_tys`, `step`; `compile_link`, `check_file`, `analyze_text_m` and `flowing_of` rewritten as wrappers; `CheckedParts` and `checked_parts` public; doc.kl's copy of `checked_parts`' five passes replaced by a call (its `use callonly` and `use viewparams` gone) |
+| 0bfd7261 | pipeline.kl's header, ARCHITECTURE (section 2, 2.4, the analysis in section 6, invariants 28, 29, 30, 34, 37), the `front_rec` mentions in check.kl, modules.kl, lsp_base.kl and lsp_symbols.kl (comments only, one line each in the lsp files); sh6-sites.txt regenerated, sh6-unreached.txt without the analysis' two site copies |
+
+**How `drive` runs.** `drive` sets up one analysis's module state if `Plan.ide` asks
+(`ide_begin(all_libs)`), runs `stages`, puts `graph.GQUIET` back as it found it, ends the
+analysis (`ide_end`) and checks `ends`/`reached` (the language server's consistency check, now for
+every run). `stages` is the one sequence: `front` (or `after_parts` on `Plan.begun`'s checked
+program), `--sh5`'s records, the diagnostics and sources taken, **STOP_FRONT** on an error; the
+handlers' places, `lib_texts`, the bridge, **STOP_BRIDGE** on a bug with `bugs_at_once`; the
+verdicts into the `Program` (invariant 30), its texts, R9's and F8's walks (with `f8_notes` when
+recording), hook B (`--sh5`'s section, `LINT_HOOK` with `Plan.lint`), **STOP_B** (with
+`prog_at` B: at once if the walks found an error, else after the header and the bugs), `--lib`'s
+header, **STOP_BRIDGE** for the build's bugs; `run_checked`, the graphs' notes (`Plan.ide`), the
+four lists, `hidden_names`, the held and dropped texts (recorder on and `Plan.hover`),
+**STOP_C** on an error or with `prog_at` C; mono, its notes, its diagnostics, steps and marks,
+**STOP_D**. Each stop keeps what the plan asks (`keep_tys`, `prog_at`'s program).
+
+**The wrappers.**
+
+| entry point | its plan | what it does with `Driven` |
+|---|---|---|
+| `compile_link` | `text`, `lib`, `test`, `c_lib`, `sh5`, `header` = `c_lib`, `prog_at` from `--dump-at` (D without it), build phases | the front's refusal rendered, 1; at B with errors: rendered, dumped, 1; bugs: 70; B, C, D dumps; mono's errors: 1; else the lowering and link as before (on `Driven.prog`, `src`, `rt`, `header`) |
+| `check_file` | `record`, `sites` = `dump-ide`, `module_ok`, `ide`, `all_libs` = `dump-ide`, `hover`, `bugs_at_once`, `tys` copied for `dump-ide` | bugs: 70; `--diag-keys` from `marks`, `walks`, `post`, `mono_at`, `mono_marks`; `CHECK_DUMP`; render, 1 if refused |
+| `analyze_text_m` | `text`, `record`, `module_ok`, `context`, `ide`, `all_libs`, `hover` as given, `lint`, `bugs_at_once`, `tys` taken, `mods`, lsp phases | bugs: a failed `Analyzed`; else `Analyzed` from `Driven` (`analyze_text`, the server's call, unchanged) |
+| `flowing_of` | `begun` (doc's checked program), `bugs_at_once`, `flowing` | `Some(flowing)` at `STOP_D` with mono clean, else None |
+
+**What moved and what didn't.** The callers' calls are unchanged (main.kl, selfcheck.kl,
+dumpcmd.kl, doctest.kl, lsp_base.kl, lint.kl): no lsp*.kl code changed, so L2's and R5's merges
+meet comments only. Four behaviours are new but invisible: the build's `graph.GQUIET` is put
+back after its run (only klc-tools' doc tests run more than one build in a process, and every
+graph is built inside a run, which sets it again); `flowing_of` runs the ownership stage on a
+program whose walks found an error before returning None (the build's order; doc's answer is the
+same); `stages` sets `graph.REC` in every run (false without the recorder, as it already was in
+the build's and doc's); the `ends` check runs in every run (it holds by construction). `pinned`
+stays a parameter the wrappers ignore, as `front` ignored it.
+
+**Site keys.** `ide.held_results` and `ide.dropped` had a copy each in `check_file` and in
+`analyze_text_m`; they are one each, `pipeline:stages#1`. `dump-ide` prints the new key where it
+printed `pipeline:check_file#1` (no stored answer holds a key, as P2 found); sh6-sites.txt has 306
+sites (308 before: the two copies), the same keys otherwise, and sh6-unreached.txt loses the two
+copies' entries (only a session reached them; the one site now is `dump-ide`'s too).
+
+**Size.** pipeline.kl's code lines (not comments or blank) 1,930 to 1,886 with the new types, doc.kl
+2,811 to 2,800; klk's IR (main.kl, x86_64-linux) 84,373,195 to 84,300,421 bytes.
+
+### 128.3 Checks
+
+With `TMPDIR=~/.cache/kl-p6-tmp/tmp`; heavy runs under the corpus lock and kl-heavy.sh. The base
+klc is main's build (int14's, sources 5cead23c..., the digest of c228472c), copied to
+~/.cache/kl-p6-tmp/base.
+
+- **The fixed point.** `bootstrap/build.sh` at 0bfd7261: holds (IR_b == IR_c: x86_64-linux
+  84,300,421 bytes, klausscpu-linux 84,301,130, identical); klc-tools built.
+- **klk's IR, byte for byte.** p6's klc and main's give the same IR for the same source, no
+  normalisation needed: p6's klk/main.kl at both targets, main's klk/main.kl (c228472c, in
+  ~/Documents/src/kl-int14) at both targets (84,373,195 / 84,373,904 bytes), and p6's klk/tools.kl
+  at x86_64-linux.
+- **A differential of the entry points** (~/.cache/kl-p6-tmp/diff/cmds.py, 3 seeds, 6,720 jobs):
+  40 tests/run and 40 tests/fail programs a seed, each through `check`, `check --diag-keys`,
+  `check --record --diag-keys`, `check --test`, `check --fixes`, `dump-ide`, `dump-ide --module`,
+  `build --emit-ll`, `build --lib --emit-ll`, `build --dump-at B|C|D` and `--dump-at B|D --sh5`,
+  each with and without `KLK_BRIDGE_FAULT=error-type`: status, stdout and stderr equal to main's
+  klc's, `dump-ide`'s with `pipeline:check_file#1` read as `pipeline:stages#1`. 0 differ.
+- **lspgold `--twice`** (the p6 build from c88fcfe7, the same code): 5,596 jobs, 0 differ, 0
+  stale, 0 unstable.
+- `klc lint -D warnings klk/main.kl klk/tools.kl`: silent; `klc fmt --check klk/*.kl`: clean.
+- **The families**, `gates.sh --only build-info,corpus,expect,lint,lintrun,unitgold,unittests,lspgold,frozen,selfcheck,props,applyfix,fixedpoint,suite`
+  at 0bfd7261 (a clean tree; logs ~/.cache/kl-p6-tmp/gates). Not the merge gate: lspnocache and
+  lintrepo were left out (lint's own check is above), and the full gates are the supervisor's.
+
+| gate | result |
+|---|---|
+| build-info, corpus | current, the stored corpus |
+| expect | 25,954 jobs, 0 differ, 0 stale (doc's store-effect notes among them: `flowing_of`) |
+| lint (lint, lintfix) | 1,673 jobs, 0 differ |
+| lintrun | 1,412 jobs, 0 differ |
+| unitgold | 777 programs (453 clean, 324 refused), 0 differ (hook D dumps and `sh5|` sections) |
+| unittests | 33 passed |
+| lspgold | 5,596 jobs, 0 differ |
+| frozen | 52,642 jobs, 0 differ, 0 property failures |
+| selfcheck | 10,184 jobs, 10,164 clean, 20 skipped |
+| props | 21,483 jobs, 0 differ |
+| applyfix | 3,774 jobs, 513 fixes, 0 differ |
+| fixedpoint (`--dumps`) | holds; the dumps identical |
+| suite | 16,644 passed, **1 failed**: `klausscpu-linux: a module of over 1 MiB of code links`, "killed after 30 s"; alone afterwards (`cargo test ... -- "klausscpu-linux: a module of over 1 MiB"`): passed |
+
+**The suite's one failure is the machine's load.** The test builds a 1.3 MB program for
+klausscpu-linux at -O0 (klc, then the board's clang) within the suite's 30 s limit; the suite ran
+while the load average was about 35 (other sessions' runs). Timed alone at load 24 to 34, the same
+build takes 6.1 / 6.5 s with main's klc and 6.1 / 5.7 s with p6's (334 MB each, the same
+1,376,008-byte executable); the klc part is the same code as main's (`compile_link` after hook D is
+unchanged). A candidate for OPEN_ITEMS: the limit is tight for a loaded machine.
+
+### 128.4 The speed check
+
+`refactor_check.py --no-gates --speed --klc build/klc --base-klc ~/.cache/kl-p6-tmp/base/klc --runs 7`
+(base c228472c, under the corpus lock; load 6.7 at the start, 1.1 at the end): **PASS**.
+
+| measure | main | p6 | change | limit |
+|---|---|---|---|---|
+| `klc check klk/main.kl`, median of 7 | 1.621 s | 1.632 s | +0.7% | +5% |
+| U (the language server's bench) | 1.739 s | 1.727 s | -0.7% | +10% |
+| the worker's peak (main.kl alone) | 158 MB | 160 MB | +1.3% | +10% |
+| the self-build (`klc build klk/main.kl`), median of 3 | 41.50 s | 41.17 s | -0.8% | +10% |
+
+**Memory.** The self-compile's peak as fixedpoint.sh measures it (`KLK_PHASES=1 klc build --pinned
+--emit-ll klk/main.kl`, p6's sources, three runs each, VmHWM by /usr/bin/time): main's klc
+112,320 to 112,596 / 113,724 to 113,972 KiB (x86_64-linux / klausscpu-linux), p6's 111,632 to
+113,100 / 113,552 to 113,968 KiB; noise, both about 10 MB under the ceiling (123,904). `klc check
+klk/main.kl`: 113,252 against 112,972 KiB. The board's self-build was not run (the design's P
+steps leave it to the batch's full board run; the IR klc makes is main's byte for byte).
