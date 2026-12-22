@@ -18,10 +18,10 @@
 //! pipeline.kl `checked_parts` checks after the checker (callonly.kl, viewparams.kl); the
 //! generic calls' edges for the expansive-cycle test (`call_edges`, `trait_edges`,
 //! expand.kl); and the editor's records (`Names.rec`, ide.kl). After it, pipeline.kl
-//! `front_rec` runs the passes between hooks A and B (`checked_parts`, expand.kl's
-//! `operation_edges` and `expansion`, recviews.kl, contexts.kl); its callers then run the
-//! bridge to the program at hook B, the ownership stages (ownstage.kl: graphs, drops,
-//! loans; hook B to C), mono and instcheck.kl (C to D) and the lowering.
+//! `front` runs the passes between hooks A and B (`checked_parts`, then `after_parts`: expand.kl's
+//! `operation_edges` and `expansion`, recviews.kl, contexts.kl); pipeline.kl `drive` then runs
+//! the bridge to the program at hook B, the ownership stages (ownstage.kl: graphs, drops,
+//! loans; hook B to C), mono and instcheck.kl (C to D), and `compile_link` the lowering.
 //!
 //! The module is this file and eleven parts (the `part` lines below; P8c, SELF_HOSTING_PLAN
 //! §121), split by domain; each `// ---- ... ----` section header starts with its domain's
@@ -45,8 +45,8 @@
 //!
 //! Relies on: names.kl, collect.kl, traits.kl, types.kl, hir.kl, ast.kl, diag.kl, cover.kl,
 //! constfold.kl, expand.kl, dynobj.kl, instreg.kl, merge.kl, symtab.kl, lexer.kl, wide,
-//! ovf, cabi, regcheck, uses, device, attrs, jlib, process, ide, textfmt, trimtext.
-//! Used by: pipeline.kl (`front_rec`, `clear_pre`), dumpcmd.kl, doc.kl and genboard.kl
+//! ovf, cabi, regcheck, uses, device, attrs, libregions, process, ide, textfmt, trimtext.
+//! Used by: pipeline.kl (`front`, `clear_pre`), dumpcmd.kl, doc.kl and genboard.kl
 //! (`check`, with `len_hook` as names' hook), dumphir.kl, lsp_complete.kl, lsp_rename.kl,
 //! and the later stages that call its helpers (callonly, viewparams, contexts, graph,
 //! loans, ownstage, mono, instcheck, selfcheck).
@@ -84,7 +84,7 @@ use cover;
 use textfmt;
 use traits;
 use dynobj;
-use jlib;
+use libregions;
 use cabi;
 use process;
 use merge;
@@ -852,7 +852,7 @@ impl Ck {
     /// `declare`: a new local in the innermost scope.
     pub fn declare(var self, name: i64, ty0: i64, mutable: bool, span: Span) -> i64 {
         // (Milestone LT1+, LD723: a `let`'s written type in a body is
-        // main's reading, a view of static text; f8walk.kl refuses an F8
+        // main's reading, a view of static text; addrviews.kl refuses an F8
         // view given to it: `Names.f8_written`, the program's at hook B.)
         if self.let_written {
             self.let_written = false;

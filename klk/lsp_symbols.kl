@@ -16,7 +16,7 @@
 //! Invariants:
 //!  - `outline` runs only inside the language server (the hook is None elsewhere) and before
 //!    the checker, on the unchecked tree: it must not read the checker's results (established in
-//!    pipeline.kl `front_rec`, relied on here).
+//!    pipeline.kl `front`, relied on here).
 use diag;
 use diag.{Span, Diags};
 use ast;

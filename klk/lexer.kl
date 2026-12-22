@@ -16,7 +16,7 @@
 //! as a view.
 //!
 //! Relies on: diag.kl, symtab.kl, wide.kl, text.
-//! Called from modules.kl (`load_files`), jlib.kl (`tokens_names` takes its output),
+//! Called from modules.kl (`load_files`), libregions.kl (`tokens_names` takes its output),
 //! and the tools (klfmt, doc, lsp_*).
 use diag.{Diags, Span};
 use symtab.{Syms};
