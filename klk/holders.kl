@@ -995,7 +995,7 @@ impl<'a> Ss<'a> {
 
 /// Is function `g`'s result at an F8 position (a view of an F8 pointee
 /// whose lifetime isn't `'static`)? addrviews.kl's `ret_f8` is Some.
-pub fn ret_f8(p: *Program, g: i64) -> bool {
+fn ret_f8(p: *Program, g: i64) -> bool {
     if !p.tys.f8_ptr(p.funcs[g].ret) {
         return false;
     }

@@ -82,7 +82,7 @@ impl Bodies {
 }
 
 /// Does `s` contain `needle`?
-pub fn contains(s: str, needle: str) -> bool {
+fn contains(s: str, needle: str) -> bool {
     let n = needle.len;
     if n == 0 {
         return true;
@@ -139,7 +139,7 @@ fn closure_parts(g: *Names, t: i64) -> Option<CParts> {
 }
 
 /// The types `t` is made of (as `params_of` goes through them).
-pub fn parts(g: *Names, t: i64) -> [dyn]i64 {
+fn parts(g: *Names, t: i64) -> [dyn]i64 {
     var out: [dyn]i64 = [];
     match g.tys.ty(t) {
         Type.Array(e, _) => out.push(e),
@@ -311,7 +311,7 @@ fn closure_body(g: *const Names, fs: []const check.Done, bx: *const Bodies, f: i
     contains(fs[k].func.name[..], "{closure#")
 }
 
-pub fn callee_name(g: *const Names, fs: []const check.Done, bx: *const Bodies, f: i64) -> String {
+fn callee_name(g: *const Names, fs: []const check.Done, bx: *const Bodies, f: i64) -> String {
     if f >= 0 && f < g.funcs.len {
         return hir.shown_msg(g.funcs[f].key[..]);
     }
@@ -695,7 +695,7 @@ pub fn closures_by_root(g: *const Names, bx: *const Bodies) -> collections.HashM
     out
 }
 
-pub fn sort_i64s(v: *[dyn]i64) {
+fn sort_i64s(v: *[dyn]i64) {
     // (Insertion sort: the lists are short.)
     for i in 1..v.len {
         var j = i;
@@ -814,7 +814,7 @@ fn rule2(g: *Names, h: *const Hir, fs: []const check.Done, en: *const Env, c: *c
 
 /// Does an `Fn` bound's result of one of function `f`'s parameters name
 /// parameter `p`?
-pub fn in_fn_output(g: *Names, f: i64, p: i64) -> bool {
+fn in_fn_output(g: *Names, f: i64, p: i64) -> bool {
     let Some(once) = g.tys.traits.lang.fn_once else { return false };
     let gens = g.funcs[f].generics.clone();
     for q in gens.iter() {
@@ -1002,7 +1002,7 @@ fn sp_in(xs: []const SpanParam, span: Span, p: i64) -> bool {
 /// The lazy adapter of J's that function `f` is (the prelude's
 /// `Iterator.map`, ...), as its method's name and the struct it makes;
 /// None for any other function.
-pub fn adapter_fn(g: *const Names, f: i64) -> Option<(String, String)> {
+fn adapter_fn(g: *const Names, f: i64) -> Option<(String, String)> {
     if f < 0 || f >= g.funcs.len {
         return None;
     }
@@ -1283,7 +1283,7 @@ pub fn closure_helps(g: *Names, h: *const Hir, fs: []const check.Done, t0: i64, 
     d
 }
 
-pub fn join(xs: []const String, sep: str) -> String {
+fn join(xs: []const String, sep: str) -> String {
     var out: String = [];
     for i in 0..xs.len {
         if i > 0 {

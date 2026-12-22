@@ -27,7 +27,7 @@ use hir;
 
 /// `refused_prelude`: the prelude's traits that can't be `dyn` (§36.5.1
 /// rule 2), and the reason in words.
-pub fn refused_prelude(tys: *Tys, t: i64) -> Option<str> {
+fn refused_prelude(tys: *Tys, t: i64) -> Option<str> {
     if t == types.COPY {
         return Some("a copy needs the type's size, which a trait object doesn't know");
     }

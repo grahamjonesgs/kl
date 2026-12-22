@@ -97,6 +97,68 @@ out|   --pinned   (build, run, test, check) and --keep-going (build, run, test):
 out|              accepted, and do nothing (kept for scripts)
 out|   The debug dumps (dump-ast, dump-hir, dump-ide, check --fixes, build
 out|   --dump-at) are run by klc-tools, for klc's own tests.
+out|   `klc --help-env` lists the environment variables klc reads, and the
+out|   switches its tests set.
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli --help-env
+status 0
+out| Environment variables klc reads (klk/ARCHITECTURE.md section 8 says more):
+out|
+out|   KLC_HOST       the machine klc runs on, x86_64-linux or klausscpu-linux (by
+out|                  default the kernel's); any other value is a usage error
+out|   KLC_CLANG      clang for a build for the machine klc runs on (default:
+out|                  clang on PATH)
+out|   KLC_KLAUSSCPU_CLANG  clang for klausscpu-linux on the PC (default: the
+out|                  klausscpu-runtime checkout's linux/rustc/klausscpu-clang)
+out|   KLAUSSCPU_LLVM_BIN  the KlaussCPU LLVM's bin directory (default:
+out|                  klausscpu-llvm/build/bin beside the kl checkout; on the
+out|                  board the directory of clang)
+out|   KLC_AR         the archiver for --lib (default: the KlaussCPU LLVM's
+out|                  llvm-ar, else ar)
+out|   KLC_KLAUSSCPU_RUNTIME  the klausscpu-runtime checkout (default: beside the
+out|                  kl checkout)
+out|   KLC_KLAUSSCC   the emulator for `klc test --target klausscpu-none`
+out|   KLK_LIB        a library directory, checked against the embedded library
+out|                  (as --libdir)
+out|   TMPDIR         where a build spills its IR (as --spill-dir)
+out|   KLC_LSP_LOG, KLC_LSP_LOG_MAX  (lsp) a session log (a file, or a directory
+out|                  for one log a server) and its size limit in bytes
+out|   KLK_LSP_WATCHDOG  (lsp) the seconds one analysis may take before its
+out|                  worker is stopped (0: no limit; default: the larger of 60
+out|                  and 10 times the document's last analysis)
+out|   XDG_CACHE_HOME, HOME  (lsp) where the library's text is copied for the
+out|                  editor
+out|
+out|   Switches for klc's own tests: each changes what klc does, so leave them
+out|   unset.
+out|   KLK_BRIDGE_FAULT=REASON  the bridge reports REASON as an internal error
+out|   KLK_EXPR_SHIFT=N  the syntax tree in chunks of 2^N expressions (4 to 20;
+out|                  only the memory changes)
+out|   KLK_PHASES=1   (build) each phase's end, time and memory on stderr
+out|   KLC_NO_I_LIBS=1, KLC_NO_J_LIBS=1  load no ops, num, fixed or iter module;
+out|                  none of the library's iterator methods that take closures
+out|   KLK_LINT_SPOIL=NAME  (lint --fix) each file's first fix of lint NAME is
+out|                  spoilt, so that it fails
+out|   KLK_LINT_PROBE=1  (lint --fix) the editor's probe fixes too (single_match,
+out|                  question_mark)
+out|   KLK_LINT_PAUSE=1  (lint --fix) wait for a line on stdin before writing
+out|   KLK_LINT_TIMES=1  (lint) each root's analysis and rules times on stderr
+out|   KLK_LSP_FAULT=SPEC,...  (lsp) the worker fails at the point each SPEC
+out|                  names (lsp_log.kl `Faults`)
+out|   KLK_LSP_NOCACHE=1  (lsp) every analysis dropped at every change
+out|   KLK_LSP_CACHECHECK=1  (lsp) each answer made twice, from the kept analyses
+out|                  and fresh ones; a difference reported on stderr
+out|   KLK_LSP_STATS=1  (lsp) a line on stderr for each publish's analysis given
+out|                  up
+out|   KLK_SELFCHECK_TRACE=1  (--self-check) which checks ran, on stderr
+out|   KLK_PINNED     accepted, and does nothing (as --pinned)
+out|
+out|   Set by klc for the programs it starts: KLC_TOOLS_PARENT and
+out|   KLC_TOOLS_VERSION (klc-tools), KLC_TEST (a test program's test).
 tree| hello.kl file 644 n1 e2cc27ad65036302
 tree| other.kl file 644 n1 e2cc27ad65036302
 tree| tests.kl file 644 n1 19f9be2a057a7b3f
@@ -188,6 +250,8 @@ out|   --pinned   (build, run, test, check) and --keep-going (build, run, test):
 out|              accepted, and do nothing (kept for scripts)
 out|   The debug dumps (dump-ast, dump-hir, dump-ide, check --fixes, build
 out|   --dump-at) are run by klc-tools, for klc's own tests.
+out|   `klc --help-env` lists the environment variables klc reads, and the
+out|   switches its tests set.
 tree| hello.kl file 644 n1 e2cc27ad65036302
 tree| other.kl file 644 n1 e2cc27ad65036302
 tree| tests.kl file 644 n1 19f9be2a057a7b3f
@@ -1338,6 +1402,8 @@ out|   --pinned   (build, run, test, check) and --keep-going (build, run, test):
 out|              accepted, and do nothing (kept for scripts)
 out|   The debug dumps (dump-ast, dump-hir, dump-ide, check --fixes, build
 out|   --dump-at) are run by klc-tools, for klc's own tests.
+out|   `klc --help-env` lists the environment variables klc reads, and the
+out|   switches its tests set.
 tree| hello.kl file 644 n1 e2cc27ad65036302
 tree| other.kl file 644 n1 e2cc27ad65036302
 tree| tests.kl file 644 n1 19f9be2a057a7b3f

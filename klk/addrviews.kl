@@ -118,7 +118,7 @@ pub fn param_f8(p: *Program, g: i64, k: i64) -> Option<bool> {
 
 /// `ret_f8`: is function `g`'s result at an F8 position, and is it
 /// writable? (LT1p-c11, LD739: the pointee's lifetimes.)
-pub fn ret_f8(p: *Program, g: i64) -> Option<bool> {
+fn ret_f8(p: *Program, g: i64) -> Option<bool> {
     let t = p.funcs[g].ret;
     if !f8_ptr(p, t) {
         return None;

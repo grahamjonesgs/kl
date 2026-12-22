@@ -182,11 +182,6 @@ impl View {
             View.Raw => "Raw",
         }
     }
-
-    /// The order of the variants (inherited from the retired Rust klc's derived `Ord`).
-    pub fn rank(self: Self) -> i64 {
-        self as i64
-    }
 }
 
 /// A node read back: `Type`, with the ids of its parts.
@@ -719,7 +714,7 @@ impl LangTraits {
 
     /// The position of `t` among the binary operators' traits, else their
     /// `...Assign`s'.
-    pub fn binary_pos(self, t: i64) -> Option<i64> {
+    fn binary_pos(self, t: i64) -> Option<i64> {
         for k in 0..10 {
             if self.binary[k] == Some(t) {
                 return Some(k);
@@ -886,9 +881,9 @@ pub let I64: i64 = 12;
 pub let U8: i64 = 13;
 
 /// The keys' kinds (`Tg.Key`'s `a`).
-pub let K_SINST: i64 = 1;
-pub let K_EINST: i64 = 2;
-pub let K_ENUM: i64 = 3;
+let K_SINST: i64 = 1;
+let K_EINST: i64 = 2;
+let K_ENUM: i64 = 3;
 pub let K_RANGE: i64 = 4;
 let K_HEAD: i64 = 5;
 let K_LAYOUT: i64 = 6;
@@ -1213,7 +1208,7 @@ impl Tys {
 
     // ---- lists -----------------------------------------------------------
 
-    pub fn cons(var self, head: i64, tail: i64) -> i64 {
+    fn cons(var self, head: i64, tail: i64) -> i64 {
         self.node(Tg.Cons, head, tail, 0)
     }
 
@@ -1322,10 +1317,6 @@ impl Tys {
 
     // ---- the tables --------------------------------------------------------
 
-    pub fn n_structs(self) -> i64 {
-        self.structs.len
-    }
-
     /// Is the struct made? No for an id reserved but not yet made.
     pub fn has_struct(self, id: i64) -> bool {
         id >= 0 && id < self.structs.len && !self.s_reserved.contains_key(&id)
@@ -1341,7 +1332,7 @@ impl Tys {
         id
     }
 
-    pub fn push_enum(var self, d: EnumDef) -> i64 {
+    fn push_enum(var self, d: EnumDef) -> i64 {
         let id = self.enums.len;
         self.enums.push(d);
         id
@@ -1355,11 +1346,11 @@ impl Tys {
         (self.has_enum(id) && self.enums[id].views) || self.e_lt2u.contains(&id)
     }
 
-    pub fn mark_struct_views(var self, id: i64) {
+    fn mark_struct_views(var self, id: i64) {
         self.s_lt2u.insert(id);
     }
 
-    pub fn mark_enum_views(var self, id: i64) {
+    fn mark_enum_views(var self, id: i64) {
         self.e_lt2u.insert(id);
     }
 
@@ -1478,7 +1469,7 @@ fn head_code(h: Head) -> Pair {
 }
 
 /// `lib_name`: a library's `$num.`, `$ops.` or `$iter.` name without its `$`.
-pub fn lib_name(n: str) -> str {
+fn lib_name(n: str) -> str {
     if n.len > 1 && n[0] == '$' {
         let r = n[1..];
         if starts(r, "num.") || starts(r, "ops.") || starts(r, "iter.") {
@@ -1522,7 +1513,7 @@ impl Tys {
 
     /// As `type_name` with `no_traits()` for the traits: the names of a
     /// tuple's elements and an `Option`'s or `Result`'s arguments are made so.
-    pub fn type_name_nt(var self, t: i64, form: Form) -> String {
+    fn type_name_nt(var self, t: i64, form: Form) -> String {
         var out: String = [];
         self.wt(&out, t, form, true);
         out
@@ -1980,7 +1971,7 @@ impl Tys {
     }
 
     /// `(template's params, args)` as substitutions.
-    pub fn zip_map(self, ps: []const i64, args: i64) -> [dyn]Sub {
+    fn zip_map(self, ps: []const i64, args: i64) -> [dyn]Sub {
         var out: [dyn]Sub = [];
         let a = self.elems(args);
         var i = 0;
@@ -2281,7 +2272,7 @@ impl Tys {
     }
 
     /// A `dyn` type with `map` substituted.
-    pub fn subst_dyn(var self, dt: i64, map: []const Sub) -> i64 {
+    fn subst_dyn(var self, dt: i64, map: []const Sub) -> i64 {
         let n = self.nodes[dt];
         let i = self.subst_inst(n.a, map);
         var ss: [dyn]i64 = [];
@@ -3056,7 +3047,7 @@ impl Tys {
         out
     }
 
-    pub fn moves_for_iterator(var self, t: i64) -> Option<String> {
+    fn moves_for_iterator(var self, t: i64) -> Option<String> {
         let p = self.iterator_part(t)?;
         if p == t {
             return Some(format("is an `Iterator`"));
@@ -3269,7 +3260,7 @@ impl Tys {
     /// `view_inst_args`: an instance's arguments (a list), if it is a
     /// generic struct's (not a tuple's or closure's) or enum's (not an
     /// `Option`'s or `Result`'s).
-    pub fn view_inst_args(self, t: i64) -> Option<i64> {
+    fn view_inst_args(self, t: i64) -> Option<i64> {
         match self.ty(t) {
             Type.Struct(id) => {
                 let i = self.structs[id].inst?;
@@ -5529,7 +5520,7 @@ impl Tys {
         Ok(())
     }
 
-    pub fn holds_file(var self, t: i64) -> bool {
+    fn holds_file(var self, t: i64) -> bool {
         var seen: [dyn]i64 = [];
         self.holds_file_go(t, &seen)
     }
@@ -5832,18 +5823,6 @@ impl Tys {
         Ok(())
     }
 
-    /// `storable_arg` as a `Why`.
-    pub fn storable_why(var self, t: i64) -> Result<(), Why> {
-        let k = self.storable_arg(t);
-        if k == 1 {
-            return Err(Why.Valueless);
-        }
-        if k == 2 {
-            return Err(Why.View);
-        }
-        Ok(())
-    }
-
     /// Does `t` have trait `b` (a trait without parameters; milestone U):
     /// a `where` assumption, a type parameter's bound, or else the predicate
     /// of the operation the trait stands for (`os`: the program uses `os`,
@@ -5893,7 +5872,7 @@ impl Tys {
 
     /// Does having trait `t` mean having `b`: is `b` `t` or one of its
     /// supertraits, at any depth?
-    pub fn trait_implies(self, t: i64, b: i64) -> bool {
+    fn trait_implies(self, t: i64, b: i64) -> bool {
         var todo: [dyn]i64 = [];
         todo.push(t);
         var seen: [dyn]i64 = [];
@@ -5918,7 +5897,7 @@ impl Tys {
 
     /// Does `t` have the program's trait `b` (milestone W): an `impl` for
     /// its head, whose bounds its arguments meet?
-    pub fn implements(var self, t: i64, b: i64) -> Result<(), Why> {
+    fn implements(var self, t: i64, b: i64) -> Result<(), Why> {
         if b >= 0 && b < self.traits.defs.len && self.traits.defs[b].params.len > 0 {
             return Err(Why.NoImpl);
         }
@@ -6499,7 +6478,7 @@ impl Tys {
     }
 
     /// `fn_holds`: does `ty` have the `Fn` trait of kind `k` with `Args`?
-    pub fn fn_holds(var self, ty: i64, k: FnKind, args0: Option<i64>) -> bool {
+    fn fn_holds(var self, ty: i64, k: FnKind, args0: Option<i64>) -> bool {
         let Some(a0) = args0 else { return false };
         let Some(args) = self.fn_args(a0) else { return false };
         if let Some(cs) = self.closure_sig(ty) {
@@ -6580,7 +6559,7 @@ impl Tys {
     }
 
     /// The built-in implementation of binary operator trait `k`.
-    pub fn binary_builtin(self, k: i64, ty: i64, rhs0: Option<i64>) -> bool {
+    fn binary_builtin(self, k: i64, ty: i64, rhs0: Option<i64>) -> bool {
         let rhs = match rhs0 {
             Some(r) => r,
             None => ty,
@@ -6598,7 +6577,7 @@ impl Tys {
     }
 
     /// The built-in lossless conversions: `From<s> for t`.
-    pub fn lossless(self, s: i64, t: i64) -> bool {
+    fn lossless(self, s: i64, t: i64) -> bool {
         match self.ty(s) {
             Type.Bool => match self.ty(t) {
                 Type.Int(_) | Type.F64 => true,
@@ -6987,7 +6966,7 @@ impl Tys {
     /// a `[dyn]`'s or a box's element; 2 an array's, `[dyn]`'s, `box []`'s
     /// or box's; 3 an array's, any slice's or `[dyn]`'s; 4 an array's,
     /// `[dyn]`'s, or a non-raw slice's or pointer's.
-    pub fn inner_of(self, t: i64, mode: i64) -> Option<i64> {
+    fn inner_of(self, t: i64, mode: i64) -> Option<i64> {
         let n = self.nodes[t];
         let ok = match n.tag {
             Tg.Array | Tg.Dyn => true,

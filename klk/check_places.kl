@@ -6,7 +6,7 @@ part of check;
 // ---- places: whether a place can be written (`Access`, `ReadOnly`, `RootKind`) ----
 
 /// What declared the variable a read-only place is rooted in.
-pub enum RootKind {
+enum RootKind {
     Let,
     Global,
     Param,
@@ -15,7 +15,7 @@ pub enum RootKind {
 }
 
 /// Why a place is read-only (`ReadOnly.kind`).
-pub enum RoKind {
+enum RoKind {
     /// (Part of) a variable that isn't a `var` (`name`, `decl`, `root`;
     /// `through`: "box", "String", "[dyn] array", "box []T", or empty).
     Root,
@@ -37,7 +37,7 @@ pub struct Holder {
 }
 
 /// Why a place is read-only: `kind` says which of the other fields hold.
-pub struct ReadOnly {
+struct ReadOnly {
     kind: RoKind,
     name: String,
     decl: Span,
@@ -48,50 +48,43 @@ pub struct ReadOnly {
 }
 
 /// Whether a place can be written; `Temp`: not a place, a temporary value.
-pub enum AccessKind {
+enum AccessKind {
     Write,
     Read,
     Temp,
 }
 
 /// Whether a place can be written (`place_access`), and if not why (`ro`).
-pub struct Access {
+struct Access {
     kind: AccessKind,
     ro: ReadOnly,
 }
 
-pub fn ro_of(kind: RoKind) -> ReadOnly {
+fn ro_of(kind: RoKind) -> ReadOnly {
     ReadOnly { kind: kind, name: [], decl: Span.new(0, 0), root: RootKind.Let, through: "", holder: None, ty: 0 }
 }
 
-pub fn access(kind: AccessKind) -> Access {
+fn access(kind: AccessKind) -> Access {
     Access { kind: kind, ro: ro_of(RoKind.Str) }
 }
 
-pub fn read(ro: ReadOnly) -> Access {
+fn read(ro: ReadOnly) -> Access {
     Access { kind: AccessKind.Read, ro: ro }
 }
 
-pub fn is_write(a: *const Access) -> bool {
+fn is_write(a: *const Access) -> bool {
     match a.kind {
         AccessKind.Write => true,
         _ => false,
     }
 }
 
-pub fn copy_holder(h: *const Option<Holder>) -> Option<Holder> {
-    match *h {
-        Some(x) => Some(Holder { name: x.name.clone(), at: x.at }),
-        None => None,
-    }
-}
-
-pub fn copy_dest(d: *const Dest) -> Dest {
+fn copy_dest(d: *const Dest) -> Dest {
     Dest { kind: d.kind, a: d.a.clone(), b: d.b.clone(), ty: d.ty }
 }
 
 /// A headline, notes and a fix: `const_origin`'s answer.
-pub struct Origin {
+struct Origin {
     origin: String,
     notes: [dyn]diag.Note,
     fix: Option<String>,
@@ -100,7 +93,7 @@ pub struct Origin {
 impl Ck {
     // ---- places: writable or read-only, and what a write needs ----
 
-    pub fn kind_of(self, x: i64) -> hir.ExprKind {
+    fn kind_of(self, x: i64) -> hir.ExprKind {
         self.hir.exprs[x].kind
     }
 
@@ -111,7 +104,7 @@ impl Ck {
     /// What counts for a view is the constness of the pointer or slice value, not of the
     /// variable holding it; inline data (arrays, structs) and a `[dyn]` array's elements
     /// follow their variable. Not a place: `Temp`.
-    pub fn place_access(self, p: i64) -> Access {
+    fn place_access(self, p: i64) -> Access {
         match self.kind_of(p) {
             hir.ExprKind.Local(id) => {
                 if self.f.local_info[id].mutable {
@@ -219,7 +212,7 @@ impl Ck {
     /// `place_access` said `Write`: the `var` local it is rooted in, or the `self` whose writable
     /// view reaches it, needed that (`ide.wrote`). Recording only, when the index records
     /// (ARCHITECTURE invariant 15): the checker never reads it.
-    pub fn wrote_place(var self, p: i64) {
+    fn wrote_place(var self, p: i64) {
         if !self.g.rec.on {
             return;
         }
@@ -230,23 +223,10 @@ impl Ck {
         }
     }
 
-    /// L3: a writable view `v` is used where only a writable view will do (a `var self`
-    /// method's receiver): `self`, if it is reached through it, needed `var self`.
-    pub fn wrote_view(var self, v: i64) {
-        if !self.g.rec.on {
-            return;
-        }
-        var ds: [dyn]Span = [];
-        self.view_needs(v, &ds);
-        for d in ds.iter() {
-            ide.wrote(&self.g.rec, *d, "ide.wrote/check:wrote_view#1");
-        }
-    }
-
     /// L3: the receiver `r` of a `var self` method is a writable view of a place (`view`: of what
     /// the view `r` reaches): what it needed writable, needed by the callee (`ide.wrote_call`,
     /// when `method_call` names it: a method that needn't take `var self` would need nothing).
-    pub fn wrote_recv(var self, r: i64, view: bool) {
+    fn wrote_recv(var self, r: i64, view: bool) {
         if !self.g.rec.on {
             return;
         }
@@ -279,7 +259,7 @@ impl Ck {
 
     /// L3: the writable view `x` of a place (`&p`, `p[..]`) is made; whether it needed the
     /// place writable is known once its type is final (`views_wrote`).
-    pub fn view_made(var self, x: i64) {
+    fn view_made(var self, x: i64) {
         if !self.g.rec.on || !writable_view(&self.g.tys, self.ty_of(x)) {
             return;
         }
@@ -400,7 +380,7 @@ impl Ck {
 
     /// The view a place is reached through, described: "`xs`, a read-only slice
     /// ([]const i64)".
-    pub fn view_words(var self, holder: *const Option<Holder>, ty: i64) -> String {
+    fn view_words(var self, holder: *const Option<Holder>, ty: i64) -> String {
         let kind = match self.g.tys.ty(ty) {
             Type.Ptr(_, _) => "pointer",
             _ => "slice",
@@ -416,7 +396,7 @@ impl Ck {
     }
 
     /// The type of the variable the place `p` is rooted in.
-    pub fn p_root_ty(self, p: i64) -> i64 {
+    fn p_root_ty(self, p: i64) -> i64 {
         match self.kind_of(p) {
             hir.ExprKind.Field(b, _) => self.p_root_ty(b),
             hir.ExprKind.Index(b, _) => self.p_root_ty(b),
@@ -425,7 +405,7 @@ impl Ck {
     }
 
     /// Is `n` a parameter of the function being checked (in scope)?
-    pub fn is_param_named(self, n: str) -> bool {
+    fn is_param_named(self, n: str) -> bool {
         let Some(sym) = self.g.sy.find(n) else { return false };
         match self.lookup(sym) {
             Some(id) => match self.f.local_info[id].kind {
@@ -438,7 +418,7 @@ impl Ck {
 
     /// Reports that the place `p` can't be written (`what`: "assign to"), saying why (`ro`),
     /// with a quick fix where one applies (a `let` made a `var`).
-    pub fn report_read_only(var self, ro: *const ReadOnly, p: i64, span: Span, what: str) {
+    fn report_read_only(var self, ro: *const ReadOnly, p: i64, span: Span, what: str) {
         match ro.kind {
             RoKind.Root => {
                 let name = ro.name[..];
@@ -544,7 +524,7 @@ impl Ck {
     /// Why the value `x`, of a `*const T` or `[]const T` type (`kind`: "pointer" or
     /// "slice"), is read-only: a headline ("a slice of a `let` array is read-only"), notes,
     /// and a fix at the source ("declare `nums` with `var`").
-    pub fn const_origin(var self, x: i64, kind: str) -> Origin {
+    fn const_origin(var self, x: i64, kind: str) -> Origin {
         let other = Origin { origin: format("this ", kind, " is read-only"), notes: [], fix: None };
         match self.kind_of(x) {
             hir.ExprKind.Slice(b, _, _, _) => {
@@ -651,7 +631,7 @@ impl Ck {
         }
     }
 
-    pub fn holder_note(var self, h: *const Option<Holder>, ty: i64) -> [dyn]diag.Note {
+    fn holder_note(var self, h: *const Option<Holder>, ty: i64) -> [dyn]diag.Note {
         var out: [dyn]diag.Note = [];
         if let Some(x) = *h {
             if let Some(at) = x.at {
@@ -662,7 +642,7 @@ impl Ck {
     }
 
     /// `const_origin`'s notes and fix for a read-only root.
-    pub fn root_origin(self, ro: *const ReadOnly) -> Origin {
+    fn root_origin(self, ro: *const ReadOnly) -> Origin {
         let name = ro.name[..];
         var notes: [dyn]diag.Note = [];
         var fix: Option<String> = None;
@@ -679,7 +659,7 @@ impl Ck {
     }
 }
 
-pub fn owner_words(rk: RootKind) -> str {
+fn owner_words(rk: RootKind) -> str {
     match rk {
         RootKind.Let | RootKind.Global => "a `let`",
         RootKind.Param => "a parameter's",
@@ -771,7 +751,7 @@ impl Ck {
 
     /// A type whose operators and indexing may be the program's (`impl`s of the `ops`
     /// traits): a struct, an enum or a type parameter.
-    pub fn user_type(self, t: i64) -> bool {
+    fn user_type(self, t: i64) -> bool {
         match self.g.tys.ty(t) {
             Type.Struct(_) | Type.Tagged(_) | Type.Enum(_) | Type.Param(_) => true,
             _ => false,
@@ -779,7 +759,7 @@ impl Ck {
     }
 
     /// Is `e` a path `Dev.reg...` rooted in a device's name (not a local)?
-    pub fn device_path(self, e: i64) -> bool {
+    fn device_path(self, e: i64) -> bool {
         match self.ast_kind(e) {
             ast.ExprKind.Field(b, _) => self.device_path(b),
             ast.ExprKind.Name(n) => {
@@ -799,7 +779,7 @@ impl Ck {
 
     /// May `p` appear on the left of `=`? False when it isn't a place at all (reported). A
     /// place that can't be written is reported too.
-    pub fn check_assignable(var self, p: i64, span: Span) -> bool {
+    fn check_assignable(var self, p: i64, span: Span) -> bool {
         let pt = self.ty_of(p);
         let is_place = self.g.tys.is_flexible(pt) || match self.kind_of(p) {
             hir.ExprKind.Local(_) | hir.ExprKind.Global(_) | hir.ExprKind.Field(_, _) | hir.ExprKind.Index(_, _) | hir.ExprKind.Deref(_) => true,
@@ -820,7 +800,7 @@ impl Ck {
     }
 
     /// Where an assignment to the place `p` puts its value (for messages).
-    pub fn dest_of(self, p: i64) -> Dest {
+    fn dest_of(self, p: i64) -> Dest {
         match self.kind_of(p) {
             hir.ExprKind.Local(_) | hir.ExprKind.Global(_) => match self.holder(p) {
                 Some(h) => Dest { kind: DestKind.Var, a: h.name.clone(), b: [], ty: match self.kind_of(p) {
@@ -906,7 +886,7 @@ impl Ck {
     /// The read-only type of `t` (milestone V-b, plan §37.4.5, VB49): each writable view in
     /// it (`*T`, `[]T`, `*dyn Tr`), at any depth through arrays, boxes, tuples and generic
     /// enums (`Option`, `Result`), read-only.
-    pub fn ro_type(var self, t: i64) -> i64 {
+    fn ro_type(var self, t: i64) -> i64 {
         match self.g.tys.ty(t) {
             Type.Ptr(e, View.Mut) => self.g.tys.mk(Type.Ptr(e, View.Const)),
             Type.Slice(e, View.Mut) => self.g.tys.mk(Type.Slice(e, View.Const)),
@@ -963,7 +943,7 @@ impl Ck {
     /// through a read-only view gave it (LTSfu9, LD305): a struct's field's declared type, an
     /// array element of its base's declared type, a rule 1 owner's element type, a pointer's
     /// target. Anything else (a tuple's field included) keeps the type reading gave it.
-    pub fn declared_type(var self, p: i64) -> i64 {
+    fn declared_type(var self, p: i64) -> i64 {
         match self.kind_of(p) {
             hir.ExprKind.Field(b, i) => match self.g.tys.ty(self.ty_of(b)) {
                 Type.Struct(id) => if !self.g.tys.structs[id].tuple && i < self.g.tys.structs[id].fields.len {
@@ -1144,7 +1124,7 @@ impl Ck {
     /// owns something (milestone A, the core verification's M1-b, decided by Claude): an
     /// assignment through the view drops the old value, so the memory must already hold a
     /// valid `T`, which C's or recycled memory doesn't. A lint warning.
-    pub fn raw_view_warning(var self, span: Span, t: i64) {
+    fn raw_view_warning(var self, span: Span, t: i64) {
         if !self.g.tys.owns(t) || self.g.tys.view_like(t) {
             return;
         }
@@ -1686,7 +1666,7 @@ impl Ck {
     /// through views. With `call`, the field is called (`b.f(...)`), a method of that name having
     /// been looked for before: none here is an error. Without, a method named is refused (it
     /// must be called).
-    pub fn field_access(var self, b0: i64, base_span: Span, field: ast.Ident, span: Span, call: bool) -> i64 {
+    fn field_access(var self, b0: i64, base_span: Span, field: ast.Ident, span: Span, call: bool) -> i64 {
         let fname = format(self.text(field.name));
         if let Type.Ptr(_, View.Raw) = self.g.tys.ty(self.ty_of(b0)) {
             if !self.raw_needs_unsafe(base_span, "read a field through a raw pointer") {

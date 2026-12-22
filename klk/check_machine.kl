@@ -6,7 +6,7 @@ part of check;
 // ---- machine: the machine in bodies (registers, atomics, `wait`, `critical`) ----
 
 /// `RegPath`: what `Dev.reg` and `Dev.reg.field` name.
-pub enum RegPath {
+enum RegPath {
     No,
     Bad,
     /// The register and its field (-1: none).
@@ -48,7 +48,7 @@ pub struct MachOutlined {
     f8_form: fn(*Ck, Span),
 }
 
-pub fn mach_outlined() -> MachOutlined {
+fn mach_outlined() -> MachOutlined {
     MachOutlined {
         machine_expr: Ck.machine_expr,
         wait_until: Ck.wait_until,
@@ -1103,7 +1103,7 @@ impl Ck {
 /// The longest `every` period, in milliseconds: the largest `u32` / 100,000,
 /// as TIMER_PERIOD is a 32-bit count of 100 MHz cycles. The same limit
 /// applies on every target, so a program means the same everywhere.
-pub let EVERY_MAX_MS: u64 = 42949;
+let EVERY_MAX_MS: u64 = 42949;
 
 /// A handler as `handler_items` collects it: the handler, where it is, and its
 /// name for messages (`the interrupt handler `Timer.tick``).

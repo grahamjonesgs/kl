@@ -199,7 +199,7 @@ fn list(h: *const Hir, regs: []const RegDef, l: ast.List, out: *[dyn]RegSpan) {
 /// The reads of alternative ways: for each register those of the way that
 /// reads it most often (of equals the last, a choice inherited from the
 /// retired Rust klc), the registers in order.
-pub fn most_per_reg(ways: *const [dyn][dyn]RegSpan, out: *[dyn]RegSpan) {
+fn most_per_reg(ways: *const [dyn][dyn]RegSpan, out: *[dyn]RegSpan) {
     var regs: [dyn]i64 = [];
     for w in ways.iter() {
         for r in w.iter() {
@@ -299,7 +299,7 @@ fn all(h: *const Hir, g: *const Names, xs: ast.List, shared: *bool) -> bool {
 /// `has_view`: does a value of type `t` lead elsewhere in memory (a
 /// pointer, slice, string or `[dyn]`), so that comparing it reads memory
 /// other than its own?
-pub fn has_view(t: *const Tys, x: i64) -> bool {
+fn has_view(t: *const Tys, x: i64) -> bool {
     match t.ty(x) {
         Type.Array(e, _) => has_view(t, e),
         Type.Struct(id) => {

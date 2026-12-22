@@ -149,7 +149,7 @@ pub fn every_dispatcher(p: *Program, baremetal: bool, sp: str, call_dbg: []const
 /// frame, so the interrupted code runs enabled again. The body is a normal
 /// function; SP is 8-aligned at the call (the frame and every push are 8
 /// bytes).
-pub fn trampoline(n: i64) -> String {
+fn trampoline(n: i64) -> String {
     var lines: [dyn]String = [];
     lines.push(format("\t.text"));
     lines.push(format("\t.p2align 3"));
@@ -178,7 +178,7 @@ pub fn trampoline(n: i64) -> String {
 
 /// The handlers' interrupt sources, each once, in declaration order
 /// (several `every` handlers share source 0, milestone Q).
-pub fn sources(p: *Program) -> [dyn]i64 {
+fn sources(p: *Program) -> [dyn]i64 {
     var out: [dyn]i64 = [];
     for h in p.handlers.iter() {
         var seen = false;

@@ -60,7 +60,7 @@ use ide;
 /// parameter's parts (`cross`, LT1x: the function is xpart, and `run_checked` runs pass 2 on its
 /// callers), and whether a flow reached what a parameter points to (`flows`, LT1+'s F3: the
 /// function flows; SH5f2).
-pub fn check_with_xf(bd: *Bd, fd: *const drops.FnDrops, out: *[dyn]Diag, cross: *bool, flows: *bool) {
+fn check_with_xf(bd: *Bd, fd: *const drops.FnDrops, out: *[dyn]Diag, cross: *bool, flows: *bool) {
     for e in bd.errors.iter() {
         out.push(e.clone());
     }
@@ -108,7 +108,7 @@ fn top() -> ClassRec {
 /// function with a body returning a view, whose one view source's target
 /// is a view struct (an F8 pointee only in an F8 function), routed by its
 /// lifetimes only from that parameter's held ones (LD102, LD20).
-pub fn held_candidates(p: *Program) -> [dyn]i64 {
+fn held_candidates(p: *Program) -> [dyn]i64 {
     var out: [dyn]i64 = [];
     for i in 0..p.funcs.len {
         if p.funcs[i].bodiless() || !p.tys.view_like(p.funcs[i].ret) {
@@ -327,7 +327,7 @@ pub fn held_classes(bd: *Bd) -> Classes {
 /// (no view parameter). Else an item could view the iterator itself, and
 /// change when it advances (Rust has no lending iterators either). Its
 /// diagnostics into `out`.
-pub fn view_items(p: *Program, cls: *const Classes, out: *[dyn]Diag) {
+fn view_items(p: *Program, cls: *const Classes, out: *[dyn]Diag) {
     var any = false;
     let ni0 = p.tys.traits.impls.len;
     for ii in 0..ni0 {
@@ -668,9 +668,9 @@ pub var STOP_HOOK: Option<fn(i64) -> bool> = None;
 /// R5: `run_checked`'s loops, as `STOP_HOOK` is told: the ownership run,
 /// pass 1 (the graphs, the drops' analysis, the borrow check), pass 2 (the
 /// callers of xpart functions).
-pub let STOP_OWN_RUN: i64 = 1;
-pub let STOP_PASS_1: i64 = 2;
-pub let STOP_PASS_2: i64 = 3;
+let STOP_OWN_RUN: i64 = 1;
+let STOP_PASS_1: i64 = 2;
+let STOP_PASS_2: i64 = 3;
 
 /// R5: does `STOP_HOOK` say stop in loop `at` (`c.stopped` then set)? False
 /// without one.
@@ -829,7 +829,7 @@ pub fn xp_set(xs: *const [dyn]XP) -> collections.HashSet<i64> {
 
 /// An xpart list as text, `[(F<f> F<w>) ...]`, `-` for no witness (the
 /// unit test's; the retired comparison's `final xpart` line).
-pub fn xp_text(out: *String, xs: *const [dyn]XP) {
+fn xp_text(out: *String, xs: *const [dyn]XP) {
     append(out, "[");
     for j in 0..xs.len {
         if j > 0 {
@@ -929,7 +929,7 @@ pub fn calls_xpart(xp: *const [dyn]XP, calls: *const [dyn][dyn]i64, j: i64) -> b
 /// parameter's parts from another", or "calls `Lexer.peek`, which stores
 /// into one of its parameter's parts from another" (the fix round's MINOR
 /// 3: a function xpart by R2 alone may have no parameter).
-pub fn xpart_what(p: *Program, xp: *const [dyn]XP, g: i64) -> String {
+fn xpart_what(p: *Program, xp: *const [dyn]XP, g: i64) -> String {
     var chain: [dyn]i64 = [];
     var at = g;
     loop {

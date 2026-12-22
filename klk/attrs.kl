@@ -37,7 +37,7 @@ use lintnames;
 /// The largest alignment `#[repr(align(N))]` and `#[align(N)]` take: 64 KiB (a page of the
 /// board's Linux; Rust allows up to 2^29, but a local of such a type realigns the stack by up
 /// to N bytes).
-pub let MAX_ALIGN: i64 = 65536;
+let MAX_ALIGN: i64 = 65536;
 
 /// What a struct's `#[repr(...)]` says: `packed` (Some(1)) or `packed(N)` (Some(N)), and
 /// `align(N)`; None where it says nothing.
@@ -159,7 +159,7 @@ fn named_after(name: str, p: str) -> bool {
 }
 
 /// Is `name` one of `reserved_list`'s sections? Its pattern (without `*`) and why.
-pub fn reserved_section(name: str) -> Option<Reserved> {
+fn reserved_section(name: str) -> Option<Reserved> {
     let ps = reserved_list();
     for i in 0..ps.len {
         let p = ps[i];
@@ -175,7 +175,7 @@ pub fn reserved_section(name: str) -> Option<Reserved> {
     None
 }
 
-pub struct Reserved {
+struct Reserved {
     stem: str,
     why: str,
 }

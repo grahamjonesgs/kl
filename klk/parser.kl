@@ -234,7 +234,7 @@ fn parse_roles(tokens: [dyn]Token, diags: *Diags, table: *Syms, tree: *Ast, role
 /// other identifier token `move` is followed by `|` or `||`, "other" leaving
 /// out a `move` after `.`, after `fn` and before `(`. None when the file's
 /// `move`s allow closures; else the first other `move`.
-pub fn move_scan(toks: []const Token) -> Option<Span> {
+fn move_scan(toks: []const Token) -> Option<Span> {
     for i in 0..toks.len {
         if toks[i].tok != Tok.Ident(symtab.W_MOVE) {
             continue;

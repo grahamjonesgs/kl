@@ -21,7 +21,7 @@ use wide.{Wide};
 use wide;
 use ovf;
 
-pub let IRQ_SOURCES: i64 = 4;
+let IRQ_SOURCES: i64 = 4;
 
 pub struct IrqDef {
     name: String,
@@ -88,7 +88,7 @@ impl RegDef {
     }
 }
 
-pub fn uint_for(bits: i64) -> IntTy {
+fn uint_for(bits: i64) -> IntTy {
     if bits <= 8 {
         return IntTy.U8;
     }

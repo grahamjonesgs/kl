@@ -179,7 +179,7 @@ fn bit_len(v: u64) -> i64 {
     n
 }
 
-pub fn bits_of(a: Wide) -> i64 {
+fn bits_of(a: Wide) -> i64 {
     if a.hi != 0 {
         return 64 + bit_len(a.hi);
     }

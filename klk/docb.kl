@@ -5,7 +5,7 @@
 //! (`klc test --doc --lib`, doctest.kl). Stage: tools (doc and lsp), data.
 //!
 //! Entry points: `GROUPS` and `BUILTINS` (`Group`, `Builtin`: id, names, signature, Markdown
-//! text), `find_index`/`find` (a code span's text to its built-in), `first_paragraph`,
+//! text), `find_index` (a code span's text to its built-in), `first_paragraph`,
 //! `lsp` (`Lsp`: the editor's view of a built-in), `LOGO_B64` (dochtml.kl's logo),
 //! `prelude_trait`, `PreludeTrait` and `PreludeMethod` (the prelude's traits, parsed from
 //! lib/prelude.kl's text, which the caller passes: the embedded library's, docmain.kl
@@ -53,14 +53,6 @@ pub fn find_index(name: str) -> Option<i64> {
         }
     }
     None
-}
-
-/// The built-in that a code span's text names, if any.
-pub fn find(name: str) -> Option<Builtin> {
-    match find_index(name) {
-        Some(i) => Some(BUILTINS[i]),
-        None => None,
-    }
 }
 
 /// The first paragraph of a description.
@@ -241,8 +233,6 @@ pub fn prelude_trait(prelude: str, name: str) -> Option<PreludeTrait> {
 pub let NGROUPS: i64 = 12;
 /// `BUILTINS`' length.
 pub let NBUILTINS: i64 = 207;
-/// The most names a built-in has (`Builtin.names`' length).
-pub let MAX_NAMES: i64 = 12;
 
 /// The groups, in the built-ins page's order.
 pub let GROUPS: [12]Group = [

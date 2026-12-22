@@ -16,7 +16,7 @@ impl Ck {
         self.hir.expr(hir.ExprKind.Int(0), types.ERROR, span)
     }
 
-    pub fn ty_of(self, x: i64) -> i64 {
+    fn ty_of(self, x: i64) -> i64 {
         self.hir.exprs[x].ty
     }
 
@@ -32,26 +32,26 @@ impl Ck {
         self.g.sy.text(sym)
     }
 
-    pub fn ast_span(self, e: i64) -> Span {
+    fn ast_span(self, e: i64) -> Span {
         self.g.tree.exprs.at(e).span
     }
 
     // ---- exprs: types expected and found (`compatible`, `mismatch`, `fit`, `lend`) ----
 
     /// `coerces` (below) on this checker's types.
-    pub fn coerces(self, found: i64, want: i64) -> bool {
+    fn coerces(self, found: i64, want: i64) -> bool {
         coerces(&self.g.tys, found, want)
     }
 
     /// Can a value of type `found` be used where `want` is expected? It coerces (`coerces`),
     /// or `found` is still flexible, or either holds an error (already reported).
-    pub fn compatible(self, found: i64, want: i64) -> bool {
+    fn compatible(self, found: i64, want: i64) -> bool {
         self.coerces(found, want) || self.g.tys.is_flexible(found) || self.g.tys.contains_error(want) || self.g.tys.contains_error(found)
     }
 
     /// "mismatched types", with a note when the two differ only by a view's kind (raw, owner,
     /// `const`) or are function types, and a trait object's or closures' notes.
-    pub fn mismatch(var self, span: Span, want: i64, found: i64) {
+    fn mismatch(var self, span: Span, want: i64, found: i64) {
         let msg = format("mismatched types: expected ", self.show(want), ", found ", self.show(found));
         var d = Diag.error(span, msg);
         let fe = self.g.tys.erase_const(found);
@@ -77,13 +77,13 @@ impl Ck {
         self.diags.push(d);
     }
 
-    pub fn expr_as(var self, e: i64, want: i64) -> i64 {
+    fn expr_as(var self, e: i64, want: i64) -> i64 {
         self.expr_into(e, want, dest(DestKind.Other))
     }
 
     /// (Outlined: its callers on the recursive path would otherwise hold
     /// `d` across `expr`, for the position below.)
-    pub fn expr_into(var self, e: i64, want: i64, d: Dest) -> i64 {
+    fn expr_into(var self, e: i64, want: i64, d: Dest) -> i64 {
         let f = self.dy.expr_into;
         f(self, e, want, d)
     }
@@ -100,7 +100,7 @@ impl Ck {
     }
 
     /// Is `t` a trait object type (`Type.DynPtr`: `box dyn Tr`, `*dyn Tr`, `*const dyn Tr`)?
-    pub fn is_dyn_ptr(self, t: i64) -> bool {
+    fn is_dyn_ptr(self, t: i64) -> bool {
         self.g.tys.nodes[t].tag == types.Tg.DynPtr
     }
 
@@ -109,7 +109,7 @@ impl Ck {
     /// else checked compatible, a view retyped to the view expected. (Milestone U split it
     /// from `expr_into`: a generic call's arguments are checked before their parameters'
     /// types are known.)
-    pub fn fit(var self, x: i64, want: i64, span: Span, d: Dest) -> i64 {
+    fn fit(var self, x: i64, want: i64, span: Span, d: Dest) -> i64 {
         let xt = self.ty_of(x);
         if lendable(&self.g.tys, xt, want) {
             return self.lend(x, want, d);
@@ -132,7 +132,7 @@ impl Ck {
     /// String as `str` (or `[]const u8`), `box dyn Tr` as `*dyn Tr`. A value that comes from
     /// an `if`, `match` or block is lent where each branch produces it. A writable view
     /// needs a writable owner.
-    pub fn lend(var self, x: i64, want: i64, d: Dest) -> i64 {
+    fn lend(var self, x: i64, want: i64, d: Dest) -> i64 {
         let span = self.span_of(x);
         let k = self.hir.exprs[x].kind;
         match k {
@@ -199,7 +199,7 @@ impl Ck {
         v
     }
 
-    pub fn lend_block(var self, b: i64, want: i64, d: Dest) {
+    fn lend_block(var self, b: i64, want: i64, d: Dest) {
         if self.hir.blocks[b].ty == types.NEVER {
             return;
         }
@@ -212,7 +212,7 @@ impl Ck {
 
     /// The value `x` doesn't fit `want`: when it is the read-only form of the writable view
     /// expected, says why it is read-only (`const_origin`) and what needs it writable (`d`).
-    pub fn mismatch_value(var self, span: Span, want: i64, x: i64, d: Dest) {
+    fn mismatch_value(var self, span: Span, want: i64, x: i64, d: Dest) {
         let xt = self.ty_of(x);
         if !const_for_mut(&self.g.tys, xt, want) {
             self.mismatch(span, want, xt);
@@ -272,7 +272,7 @@ impl Ck {
 /// one implicit conversion: `*T` to `*const T`, `[]T` to `[]const T`, `*dyn Tr` to
 /// `*const dyn Tr`, and `str` to `[]const u8`, at the top only (`[]*T` doesn't become
 /// `[]*const T`, which would let a `*const T` be stored where a `*T` is read back).
-pub fn coerces(tys: *const Tys, found: i64, want: i64) -> bool {
+fn coerces(tys: *const Tys, found: i64, want: i64) -> bool {
     match tys.ty(found) {
         Type.Ptr(a, View.Mut | View.Const) => match tys.ty(want) {
             Type.Ptr(b, View.Const) => a == b,
@@ -297,7 +297,7 @@ pub fn coerces(tys: *const Tys, found: i64, want: i64) -> bool {
 /// Can an owner of type `found` lend a view of type `want` (an implicit borrow)? `box T`
 /// as `*T` or `*const T`, `box dyn Tr` as `*dyn Tr` or `*const dyn Tr`, `box []T` and
 /// `[dyn]T` as `[]T` or `[]const T`, String as `str` or `[]const u8`.
-pub fn lendable(tys: *const Tys, found: i64, want: i64) -> bool {
+fn lendable(tys: *const Tys, found: i64, want: i64) -> bool {
     match tys.ty(found) {
         Type.Ptr(a, View.Own) => match tys.ty(want) {
             Type.Ptr(b, View.Mut | View.Const) => a == b,
@@ -326,7 +326,7 @@ pub fn lendable(tys: *const Tys, found: i64, want: i64) -> bool {
 
 /// Is `found` the read-only form of `want` (`*const T` for `*T`, or `[]const T` for `[]T`),
 /// which never converts?
-pub fn const_for_mut(tys: *const Tys, found: i64, want: i64) -> bool {
+fn const_for_mut(tys: *const Tys, found: i64, want: i64) -> bool {
     match tys.ty(found) {
         Type.Ptr(a, View.Const) => match tys.ty(want) {
             Type.Ptr(b, View.Mut) => a == b,
@@ -341,7 +341,7 @@ pub fn const_for_mut(tys: *const Tys, found: i64, want: i64) -> bool {
 }
 
 /// Is `t` a writable view (`*T`, `[]T`, `*dyn T`)? (L3's `wrote_place` at a lend.)
-pub fn writable_view(tys: *const Tys, t: i64) -> bool {
+fn writable_view(tys: *const Tys, t: i64) -> bool {
     match tys.ty(t) {
         Type.Ptr(_, View.Mut) | Type.Slice(_, View.Mut) | Type.DynPtr(_, View.Mut) => true,
         _ => false,
@@ -349,7 +349,7 @@ pub fn writable_view(tys: *const Tys, t: i64) -> bool {
 }
 
 /// The outermost view's kind, as a number (-1: none).
-pub fn outer_view(tys: *const Tys, t: i64) -> i64 {
+fn outer_view(tys: *const Tys, t: i64) -> i64 {
     match tys.ty(t) {
         Type.Ptr(_, v) => v as i64,
         Type.Slice(_, v) => v as i64,
@@ -358,7 +358,7 @@ pub fn outer_view(tys: *const Tys, t: i64) -> i64 {
 }
 
 /// `*T` as `*const T`, `[]T` as `[]const T` (the outermost view only).
-pub fn const_view(tys: *Tys, t: i64) -> i64 {
+fn const_view(tys: *Tys, t: i64) -> i64 {
     match tys.ty(t) {
         Type.Ptr(e, _) => tys.mk(Type.Ptr(e, View.Const)),
         Type.Slice(e, _) => tys.mk(Type.Slice(e, View.Const)),
@@ -367,7 +367,7 @@ pub fn const_view(tys: *Tys, t: i64) -> i64 {
 }
 
 /// `*const T` as `*T`, `[]const T` as `[]T` (the outermost view only).
-pub fn mutable_view(tys: *Tys, t: i64) -> i64 {
+fn mutable_view(tys: *Tys, t: i64) -> i64 {
     match tys.ty(t) {
         Type.Ptr(e, _) => tys.mk(Type.Ptr(e, View.Mut)),
         Type.Slice(e, _) => tys.mk(Type.Slice(e, View.Mut)),
@@ -378,12 +378,12 @@ pub fn mutable_view(tys: *Tys, t: i64) -> i64 {
 // ---- exprs: literals, read from the tree (the AST) before they are checked ----
 
 impl Ck {
-    pub fn ast_kind(self, e: i64) -> ast.ExprKind {
+    fn ast_kind(self, e: i64) -> ast.ExprKind {
         self.g.tree.exprs.at(e).kind
     }
 
     /// `literal_value`: an integer literal's value, or `-literal`'s.
-    pub fn literal_value(self, e: i64) -> Option<Wide> {
+    fn literal_value(self, e: i64) -> Option<Wide> {
         match self.ast_kind(e) {
             ast.ExprKind.Int(w) => Some(w),
             ast.ExprKind.Unary(ast.UnOp.Neg, x) => match self.ast_kind(x) {
@@ -398,7 +398,7 @@ impl Ck {
     /// Then its type comes from the other operand of a binary operator: in `1 + x` the `1`
     /// takes `x`'s type. A shift is literal-like by its left operand; a comparison, `&&` or
     /// `||` never is.
-    pub fn literal_like(self, e: i64) -> bool {
+    fn literal_like(self, e: i64) -> bool {
         match self.ast_kind(e) {
             ast.ExprKind.Int(_) | ast.ExprKind.Null | ast.ExprKind.Layout(_, _, _) => true,
             ast.ExprKind.Unary(_, x) => self.literal_like(x),
@@ -411,7 +411,7 @@ impl Ck {
         }
     }
 
-    pub fn name_is(self, e: i64, n: str) -> bool {
+    fn name_is(self, e: i64, n: str) -> bool {
         match self.ast_kind(e) {
             ast.ExprKind.Name(s) => self.text(s) == n,
             _ => false,
@@ -420,7 +420,7 @@ impl Ck {
 
     /// Does `e` take its type from its context alone (milestone O): `None`, `Ok(x)`,
     /// `Err(e)`, `Some` of one of those, or a block ending in one?
-    pub fn needs_context(self, e: i64) -> bool {
+    fn needs_context(self, e: i64) -> bool {
         match self.ast_kind(e) {
             ast.ExprKind.Name(n) => self.text(n) == "None",
             ast.ExprKind.Call(f, args) => {
@@ -446,7 +446,7 @@ impl Ck {
 
     /// Is `e` only literals, with no type of its own: integers, or an array literal of them
     /// (`[1, 2]`, `[0; 4]`, `[]`)? In a comparison it takes the other operand's type.
-    pub fn untyped_literal(self, e: i64) -> bool {
+    fn untyped_literal(self, e: i64) -> bool {
         match self.ast_kind(e) {
             ast.ExprKind.ArrayLit(xs) => {
                 for i in 0..xs.len {
@@ -467,7 +467,7 @@ impl Ck {
     /// otherwise (literals, `[1, 2]`, `box x`, `Some(1)`: an `Option<i64>`, unless the
     /// other side is an `Option<u8>`); 2, it has none (`needs_context`). A block without
     /// statements and a tuple rank as their parts.
-    pub fn context_rank(self, e: i64) -> i64 {
+    fn context_rank(self, e: i64) -> i64 {
         if self.needs_context(e) {
             return 2;
         }
@@ -526,7 +526,7 @@ impl Ck {
     }
 
     /// `int_literal`: the literal `v` given type `t`, with a range check.
-    pub fn int_literal(var self, v: Wide, t: IntTy, span: Span) -> i64 {
+    fn int_literal(var self, v: Wide, t: IntTy, span: Span) -> i64 {
         let lo = ovf.range_lo(t);
         let hi = ovf.range_hi(t);
         if ovf.slt(v, lo) || ovf.slt(hi, v) {
@@ -543,7 +543,7 @@ impl Ck {
         self.mk(hir.ExprKind.Int(v.lo), ty, span)
     }
 
-    pub fn require_int(var self, x: i64, span: Span, what: str) {
+    fn require_int(var self, x: i64, span: Span, what: str) {
         let t = self.ty_of(x);
         if !self.g.tys.is_int(t) && !self.g.tys.is_flexible(t) {
             var d = Diag.error(span, format(what, " must be an integer, found ", self.show(t)));
@@ -562,7 +562,7 @@ impl Ck {
         }
     }
 
-    pub fn raw_needs_unsafe(var self, span: Span, what: str) -> bool {
+    fn raw_needs_unsafe(var self, span: Span, what: str) -> bool {
         if self.f.unsafe_depth > 0 {
             self.f.unsafe_used += 1;
             return true;
@@ -576,7 +576,7 @@ impl Ck {
 
     /// `auto_deref`: `p.field`, `p[i]` and `p[a..b]` look through a
     /// pointer (once).
-    pub fn auto_deref(var self, b: i64) -> i64 {
+    fn auto_deref(var self, b: i64) -> i64 {
         match self.g.tys.ty(self.ty_of(b)) {
             Type.Ptr(t, _) => {
                 let sp = self.span_of(b);
@@ -587,7 +587,7 @@ impl Ck {
     }
 
     /// `check_size`: a type's size is at most 1 TiB.
-    pub fn check_size(var self, ty: i64, span: Span) -> bool {
+    fn check_size(var self, ty: i64, span: Span) -> bool {
         if !self.g.layouts_ready {
             return true;
         }
@@ -626,7 +626,7 @@ impl Ck {
 
     /// Does an array length use no local variable? (Reported if it does: the constant
     /// evaluator would see a top-level name instead.)
-    pub fn local_free(var self, e: i64) -> bool {
+    fn local_free(var self, e: i64) -> bool {
         var ns: [dyn]i64 = [];
         self.expr_names(e, &ns);
         for k in ns.iter() {
@@ -651,7 +651,7 @@ impl Ck {
 
 impl Ck {
     /// `array_lens`: the array lengths written in a type.
-    pub fn array_lens(self, te: i64, out: *[dyn]i64) {
+    fn array_lens(self, te: i64, out: *[dyn]i64) {
         match self.g.tree.types[te].kind {
             ast.TypeKind.Array(n, t) => {
                 out.push(n);
@@ -700,7 +700,7 @@ impl Ck {
     }
 
     /// `expr_names`: the names an array length uses (their exprs).
-    pub fn expr_names(self, e: i64, out: *[dyn]i64) {
+    fn expr_names(self, e: i64, out: *[dyn]i64) {
         match self.ast_kind(e) {
             ast.ExprKind.Name(_) => out.push(e),
             ast.ExprKind.Unary(_, x) => self.expr_names(x, out),
@@ -736,7 +736,7 @@ impl Ck {
 impl Ck {
     // ---- exprs: blocks and statements ----
 
-    pub fn ids_at(self, l: ast.List, i: i64) -> i64 {
+    fn ids_at(self, l: ast.List, i: i64) -> i64 {
         self.g.tree.ids[l.start + i]
     }
 
@@ -843,7 +843,7 @@ impl Ck {
     }
 
     /// The innermost statement's start (the last of `stmt_los`; None outside a statement).
-    pub fn stmt_lo_now(self) -> Option<u32> {
+    fn stmt_lo_now(self) -> Option<u32> {
         if self.f.stmt_los.len == 0 {
             return None;
         }
@@ -984,7 +984,7 @@ impl Ck {
 
     /// Is the `str` value `x` static: a literal, a constant, or a `let` given one (milestone
     /// J: what a closure may copy as a static string, plan §30.5.2)?
-    pub fn static_str_value(self, x: i64) -> bool {
+    fn static_str_value(self, x: i64) -> bool {
         match self.kind_of(x) {
             hir.ExprKind.Str(_) => true,
             hir.ExprKind.Global(g) => !self.g.globals[g].mutable,
@@ -995,7 +995,7 @@ impl Ck {
 
     /// A local the code needs and the program can't name (`let$tmp`, a method call's
     /// temporary receiver): in no scope, and not recorded for the editor.
-    pub fn declare_hidden(var self, name: str, ty: i64, mutable: bool, span: Span) -> i64 {
+    fn declare_hidden(var self, name: str, ty: i64, mutable: bool, span: Span) -> i64 {
         let id = self.f.locals.len;
         self.f.locals.push(Local { name: format(name), ty: ty, span: span, param: false });
         self.f.local_info.push(LocalInfo { mutable: mutable, span: span, kind: LocalKind.Let, static_str: false });
@@ -1004,7 +1004,7 @@ impl Ck {
 
     /// `lent_root`: the place a view is lent from, through fields,
     /// elements and boxes.
-    pub fn lent_root(self, x: i64) -> i64 {
+    fn lent_root(self, x: i64) -> i64 {
         match self.kind_of(x) {
             hir.ExprKind.Field(b, _) => {
                 let bt = self.ty_of(b);
@@ -1036,7 +1036,7 @@ impl Ck {
     /// literal; a trait object view's parts; a block's last expression), lives in a hidden
     /// local `let$tmp` (milestone A, AD6) declared just before: its `let`s go to `out`, and
     /// `e` views that local instead. Returns the value, changed.
-    pub fn extend_temps(var self, e: i64, out: *[dyn]i64) -> i64 {
+    fn extend_temps(var self, e: i64, out: *[dyn]i64) -> i64 {
         match self.kind_of(e) {
             hir.ExprKind.Retype(x) => {
                 let r = self.lent_root(x);
@@ -1325,7 +1325,7 @@ impl Ck {
 
     /// Does an operand of `e` that is always evaluated have type Never? (Of `&&` and `||`,
     /// the left one only; of a `match`, the scrutinee.)
-    pub fn operands_diverge(self, e: i64) -> bool {
+    fn operands_diverge(self, e: i64) -> bool {
         match self.kind_of(e) {
             hir.ExprKind.Unary(_, x) => self.never(x),
             hir.ExprKind.Cast(x) => self.never(x),
@@ -1414,7 +1414,7 @@ impl Ck {
     }
 
     /// `expr_inner`'s other kinds.
-    pub fn expr_rest(var self, e: i64, expected: Option<i64>) -> i64 {
+    fn expr_rest(var self, e: i64, expected: Option<i64>) -> i64 {
         let span = self.ast_span(e);
         let kind = self.ast_kind(e);
         match kind {
@@ -1864,7 +1864,7 @@ impl Ck {
     }
 }
 
-pub fn sort_dedup(xs: *[dyn]String) {
+fn sort_dedup(xs: *[dyn]String) {
     xs.sort();
     var out: [dyn]String = [];
     for i in 0..xs.len {
@@ -1877,7 +1877,7 @@ pub fn sort_dedup(xs: *[dyn]String) {
 
 /// The error for a `test fn` (`n`, declared at `at`) called or named as a value: only
 /// `klc test` runs it.
-pub fn test_called(n: str, span: Span, at: Span) -> Diag {
+fn test_called(n: str, span: Span, at: Span) -> Diag {
     Diag.error(span, format("`", n, "` is a `test fn`: only `klc test` runs it"))
         .note(Some(at), format("it is declared here"))
         .note(None, format("a test's body is checked in every build but built only by `klc test`, so nothing else can call it"))
@@ -2250,11 +2250,11 @@ impl Ck {
     }
 }
 
-pub fn is_alpha(c: u8) -> bool {
+fn is_alpha(c: u8) -> bool {
     (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c >= 128
 }
 
-pub fn is_alnum(c: u8) -> bool {
+fn is_alnum(c: u8) -> bool {
     is_alpha(c) || (c >= '0' && c <= '9')
 }
 
@@ -2429,7 +2429,7 @@ impl Ck {
     }
 
     /// Can a value of type `t` be sliced (`x[a..b]`)? (An error or Never type too.)
-    pub fn sliceable(self, t: i64) -> bool {
+    fn sliceable(self, t: i64) -> bool {
         match self.g.tys.ty(t) {
             Type.Array(_, _) | Type.Slice(_, _) | Type.Str | Type.Dyn(_) | Type.String | Type.Error | Type.Never => true,
             _ => false,
@@ -2524,7 +2524,7 @@ impl Ck {
     /// LTSf-1): refused (reported, true) when the element holds views but is neither a view
     /// struct or enum nor a rule 1 owner (a tuple or `Option` of views, a plain view, a
     /// `*dyn`), as main refuses a view of one (`&v[i]`, VB7).
-    pub fn elem_view_refused(var self, elem: i64, span: Span, what: str, v: str, x: str) -> bool {
+    fn elem_view_refused(var self, elem: i64, span: Span, what: str, v: str, x: str) -> bool {
         if !self.g.tys.lts_elem(elem) || self.g.tys.held_target(elem) {
             return false;
         }
@@ -3548,7 +3548,7 @@ pub let RESULT_J: [11]str = ["map", "map_err", "map_or", "map_or_else", "and_the
 
 /// `Option`'s or `Result`'s own built-in methods (`builtin_method`'s; the combinators are
 /// `OPTION_J`/`RESULT_J`, the prelude's).
-pub fn builtin_methods(b: types.Builtin) -> [dyn]str {
+fn builtin_methods(b: types.Builtin) -> [dyn]str {
     var out: [dyn]str = [];
     match b {
         types.Builtin.Option => for m in OPTION_METHODS.iter() {
@@ -3562,7 +3562,7 @@ pub fn builtin_methods(b: types.Builtin) -> [dyn]str {
 }
 
 /// Is `m` one of `b`'s combinators (`OPTION_J`, `RESULT_J`: milestone J's, with closures)?
-pub fn is_combinator(b: types.Builtin, m: str) -> bool {
+fn is_combinator(b: types.Builtin, m: str) -> bool {
     match b {
         types.Builtin.Option => str_in(OPTION_J[..], m),
         types.Builtin.Result => str_in(RESULT_J[..], m),

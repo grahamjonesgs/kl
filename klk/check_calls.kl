@@ -60,22 +60,22 @@ pub struct DynPos {
     dyn_cast: bool,
 }
 
-pub fn dyn_outlined() -> DynOutlined {
+fn dyn_outlined() -> DynOutlined {
     DynOutlined { fit_dyn: Ck.fit_dyn, to_dyn_at: Ck.to_dyn_at, block_branch: Ck.block_branch, dyn_mismatch: Ck.dyn_mismatch_in, deref_dyn: Ck.deref_dyn, no_fields: Ck.dyn_no_fields, cast_dyn: Ck.cast_dyn, method_call: Ck.method_dyn, path_call: Ck.path_dyn, call_dyn: Ck.call_dyn, range_method: Ck.range_method, closure_dyn: Ck.closure_dyn, next_dyn: Ck.next_dyn, box_value: Ck.box_value, free_dyn: Ck.dyn_free, expr_into: Ck.expr_into_at, clone_dyn: Ck.dyn_clone, unify_dyn: Ck.unify_dyn }
 }
 
 /// `Dest.ty` for a `Var` (milestone LT2x: where the variable is): a global's, or unknown (0); a
 /// new local's (1); an assigned local's (2 + its id).
-pub let VAR_GLOBAL: i64 = 0;
-pub let VAR_NEW_LOCAL: i64 = 1;
+let VAR_GLOBAL: i64 = 0;
+let VAR_NEW_LOCAL: i64 = 1;
 
-pub fn var_local(id: i64) -> i64 {
+fn var_local(id: i64) -> i64 {
     2 + id
 }
 
 /// `Dest.ty` for an `Arg` of a direct call (milestone LT2x: the callee and its parameter, which
 /// `boxed_view_ok` reads): 1 + the function * 65536 + the parameter; 0, none.
-pub fn arg_callee(f: i64, k: i64) -> i64 {
+fn arg_callee(f: i64, k: i64) -> i64 {
     if f < 0 || k < 0 || k >= 65536 {
         return 0;
     }
@@ -1106,7 +1106,7 @@ impl Ck {
 }
 
 /// A name and a type's text (`copied_views`'s).
-pub struct NamePair {
+struct NamePair {
     a: String,
     b: String,
 }

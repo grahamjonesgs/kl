@@ -360,7 +360,7 @@ fn judge(t: *const TestInfo, passed: bool, why_not: String, tx: str, leaks: bool
 /// A time limit's bound, 2^64 seconds: what the retired Rust klc's
 /// `Duration` held (KF11: it took more and panicked when it ran the test),
 /// kept so that the same `--timeout`s are taken.
-pub let MAX_SECONDS: f64 = 18446744073709551616.0;
+let MAX_SECONDS: f64 = 18446744073709551616.0;
 
 /// Is `s` a time limit `--timeout` takes (a positive number of seconds, under
 /// `MAX_SECONDS`)?

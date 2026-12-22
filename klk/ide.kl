@@ -968,7 +968,7 @@ pub fn type_debug(o: *String, t: *const Tys, x: i64) {
 }
 
 /// `{:?}` of a list of types (a slice of type ids): `[A, B]`.
-pub fn types_debug(o: *String, t: *const Tys, xs: []const i64) {
+fn types_debug(o: *String, t: *const Tys, xs: []const i64) {
     append(o, "[");
     for i in 0..xs.len {
         if i > 0 {
@@ -1016,7 +1016,7 @@ pub fn insts_debug(o: *String, t: *const Tys, xs: []const i64) {
 
 /// `{:?}` of a trait object's traits (node `dt`: the instance and its supertraits), as the
 /// retired Rust klc's `DynTrait`.
-pub fn dyn_debug(o: *String, t: *const Tys, dt: i64) {
+fn dyn_debug(o: *String, t: *const Tys, dt: i64) {
     append(o, "DynTrait { inst: ");
     inst_debug(o, t, t.nodes[dt].a);
     append(o, ", supers: ");

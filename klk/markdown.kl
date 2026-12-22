@@ -47,7 +47,7 @@ use trimtext.{ws_at, trim_start, trim_end, trim};
 
 /// How deep blocks (quotes, lists) and inline spans (emphasis, links) may nest; deeper, the
 /// rest is text (the review's m4: 20 000 nested quotes overflowed the stack).
-pub let MAX_NESTING: i64 = 64;
+let MAX_NESTING: i64 = 64;
 
 // ---- characters ----------------------------------------------------------------
 
@@ -103,7 +103,7 @@ fn ends_with_byte(s: str, c: u8) -> bool {
 }
 
 /// The number of characters of `s`.
-pub fn char_count(s: str) -> i64 {
+fn char_count(s: str) -> i64 {
     var n = 0;
     for b in s {
         if b < 0x80 || b >= 0xC0 {
@@ -186,7 +186,7 @@ fn ascii_lower(s: str) -> String {
 // ---- escaping ------------------------------------------------------------------
 
 /// HTML-escape `s` onto `out`.
-pub fn escape_into(out: *String, s: str) {
+fn escape_into(out: *String, s: str) {
     var from = 0;
     for i in 0..s.len {
         let c = s[i];
@@ -219,14 +219,14 @@ pub fn escape(s: str) -> String {
 
 // ---- blocks --------------------------------------------------------------------
 
-pub let B_PARA: i64 = 0;
-pub let B_HEADING: i64 = 1;
-pub let B_CODE: i64 = 2;
-pub let B_LIST: i64 = 3;
-pub let B_QUOTE: i64 = 4;
-pub let B_RULE: i64 = 5;
+let B_PARA: i64 = 0;
+let B_HEADING: i64 = 1;
+let B_CODE: i64 = 2;
+let B_LIST: i64 = 3;
+let B_QUOTE: i64 = 4;
+let B_RULE: i64 = 5;
 /// A list item (the children of a list).
-pub let B_ITEM: i64 = 6;
+let B_ITEM: i64 = 6;
 
 /// A block of a Markdown document, one struct for every kind (`kind`, a `B_*`):
 /// `text` is a paragraph's or heading's text or a code block's text; `n` a
@@ -235,7 +235,7 @@ pub let B_ITEM: i64 = 6;
 /// its info string (`info`, empty for an indented one), the line of its first
 /// line of code (`line`, 0-based, in the document) and whether it was fenced;
 /// a list whether it is tight (no blank line between its items).
-pub struct Block {
+struct Block {
     kind: i64,
     text: String,
     info: String,
@@ -259,10 +259,8 @@ pub struct CodeBlock {
     line: i64,
 }
 
-/// The words of an info string after the language that `klc test --doc` knows (rustdoc's
-/// style too: `no_run` alone, `kl,no_run`).
-pub let FLAGS: [3]str = ["no_run", "ignore", "fragment"];
-
+/// Is `w` one of the words of an info string after the language that `klc test --doc` knows
+/// (rustdoc's style too: `no_run` alone, `kl,no_run`)?
 fn is_flag(w: str) -> bool {
     w == "no_run" || w == "ignore" || w == "fragment"
 }
@@ -1158,7 +1156,7 @@ pub fn inline(s: str, link: *const dyn Fn(str) -> Option<String>) -> String {
 }
 
 /// `inline`, onto `out`.
-pub fn inline_into(s: str, link: *const dyn Fn(str) -> Option<String>, out: *String) {
+fn inline_into(s: str, link: *const dyn Fn(str) -> Option<String>, out: *String) {
     inline_at(s, link, 0, true, out);
 }
 

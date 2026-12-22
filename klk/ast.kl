@@ -1131,7 +1131,7 @@ impl Ast {
         self.list(v[..])
     }
 
-    pub fn clone_types(var self, l: List) -> List {
+    fn clone_types(var self, l: List) -> List {
         var v: [dyn]i64 = [];
         for i in 0..l.len {
             let t = self.at(l, i);
@@ -1140,7 +1140,7 @@ impl Ast {
         self.list(v[..])
     }
 
-    pub fn clone_opt_type(var self, t: Option<i64>) -> Option<i64> {
+    fn clone_opt_type(var self, t: Option<i64>) -> Option<i64> {
         match t {
             Some(x) => Some(self.clone_type(x)),
             None => None,
@@ -1176,7 +1176,7 @@ impl Ast {
         self.ty(kind, x.span, lts)
     }
 
-    pub fn clone_bound(var self, b: BoundRef) -> BoundRef {
+    fn clone_bound(var self, b: BoundRef) -> BoundRef {
         let args = self.clone_types(b.args);
         var bs: [dyn]i64 = [];
         for i in 0..b.bindings.len {
@@ -1188,13 +1188,13 @@ impl Ast {
         BoundRef { name: b.name, paren: b.paren, args: args, bindings: bindings, span: b.span }
     }
 
-    pub fn clone_bound_id(var self, b: i64) -> i64 {
+    fn clone_bound_id(var self, b: i64) -> i64 {
         let x = self.bounds[b];
         let c = self.clone_bound(x);
         put(&self.bounds, c)
     }
 
-    pub fn clone_bounds(var self, l: List) -> List {
+    fn clone_bounds(var self, l: List) -> List {
         var v: [dyn]i64 = [];
         for i in 0..l.len {
             let b = self.at(l, i);
@@ -1332,7 +1332,7 @@ impl Ast {
     }
 
     /// A copy of expression `e` and everything under it.
-    pub fn clone_expr(var self, e: i64) -> i64 {
+    fn clone_expr(var self, e: i64) -> i64 {
         let x = self.exprs.at(e);
         let kind = match x.kind {
             ExprKind.AddrOf(a) => ExprKind.AddrOf(self.clone_expr(a)),

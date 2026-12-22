@@ -1426,7 +1426,7 @@ impl Ck {
 }
 
 /// A combinator's argument: a value (`want`) or a function given `ps`.
-pub struct CSpec {
+struct CSpec {
     func: bool,
     ps: [dyn]i64,
     ret: Option<i64>,
@@ -1442,7 +1442,7 @@ fn cfunc1(p: i64, ret: Option<i64>) -> CSpec {
 /// What `combinator`'s arms are built from: the arguments, their hidden
 /// locals, the value's and the error's types and locals (-1: none, or
 /// `()`), the variants' indexes.
-pub struct Comb {
+struct Comb {
     args: ast.List,
     vids: [dyn]i64,
     t: i64,
@@ -2633,7 +2633,7 @@ impl Ck {
 
 /// A range's built-in methods, for messages (a `Range`'s ends are its fields; a
 /// `RangeInclusive`'s are read by methods).
-pub fn range_methods(k: types.BuiltinStruct) -> [dyn]str {
+fn range_methods(k: types.BuiltinStruct) -> [dyn]str {
     var out: [dyn]str = [];
     if k == types.BuiltinStruct.RangeInclusive {
         out.push("start");
@@ -2646,12 +2646,12 @@ pub fn range_methods(k: types.BuiltinStruct) -> [dyn]str {
 }
 
 /// Iterator methods a range doesn't have, for `range_method`'s note.
-pub let ITERATOR_METHODS: [12]str = ["zip", "enumerate", "chain", "take", "skip", "cycle", "peekable", "into_iter", "iter", "next", "by_ref", "fuse"];
+let ITERATOR_METHODS: [12]str = ["zip", "enumerate", "chain", "take", "skip", "cycle", "peekable", "into_iter", "iter", "next", "by_ref", "fuse"];
 
 /// Rust's `Iterator` methods Kl doesn't have yet (milestone J, plan §30.6.2's "Not in J"):
 /// what each needs, for the "has no method" messages (`range_method`,
 /// `iterator_method_note`).
-pub fn not_in_j(m: str) -> Option<str> {
+fn not_in_j(m: str) -> Option<str> {
     if m == "try_fold" {
         return Some("it needs Rust's `Try` trait, which Kl doesn't have yet: use `fold` with a `match`, or a `for` loop with `?`");
     }

@@ -354,7 +354,7 @@ fn head_mod_name(g: *const Names, m: i64) -> String {
 }
 
 /// The built-in methods of a head (plan §25.7).
-pub fn builtin_methods(head: Head) -> [dyn]str {
+fn builtin_methods(head: Head) -> [dyn]str {
     var v: [dyn]str = [];
     match head {
         Head.Option => {

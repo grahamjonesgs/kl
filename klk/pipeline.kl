@@ -106,7 +106,7 @@ fn bridge_bugs(bugs: []const String, sink: *Sink) -> i64 {
 /// Where a build's messages go (`compile_link`): to stderr as they come (`klk build`, `klk
 /// test`), or kept (klc-tools' doc tests, `build_text`: the text a failed example reports). The
 /// warnings of a program that compiles go to stderr either way.
-pub struct Sink {
+struct Sink {
     keep: bool,
     text: String,
 }
@@ -133,7 +133,7 @@ pub let USAGE: str = "usage: klc build FILE.kl [FILE.c...] [-l NAME...] [-o OUT]
 
 /// The rest of `klc --help` (main.kl prints it after `USAGE`; a usage error shows `USAGE` only):
 /// `check` and the options kept for klc's own build and tests (P9; they were `--help-klk`'s).
-pub let HELP_MORE: str = "\n  For klc's own build and tests:\n       klc check FILE.kl [--target TARGET] [--mmio linux|mock] [--libdir DIR] [--pinned] [--lib] [--test]\n\n  check      klc's checks, all but the lowering: exit 0 if FILE.kl is\n             accepted, 1 if refused (`klc check --help` says more)\n  --libdir   (build, run, test, check) a library directory, checked against\n             the library klc embeds (with its ../runtime/klrt.c; also $KLK_LIB)\n  --spill-dir  (build, run, test) where the functions' IR is spilled while\n             building (default: beside OUT if it is a file, else $TMPDIR,\n             else the current directory)\n  --build-id (build) the build's identity (bootstrap/build.sh and\n             build-tools.sh give the sources' digest): klc-tools refuses a\n             klc whose non-empty ID isn't its own\n  --pinned   (build, run, test, check) and --keep-going (build, run, test):\n             accepted, and do nothing (kept for scripts)\n  The debug dumps (dump-ast, dump-hir, dump-ide, check --fixes, build\n  --dump-at) are run by klc-tools, for klc's own tests.\n";
+pub let HELP_MORE: str = "\n  For klc's own build and tests:\n       klc check FILE.kl [--target TARGET] [--mmio linux|mock] [--libdir DIR] [--pinned] [--lib] [--test]\n\n  check      klc's checks, all but the lowering: exit 0 if FILE.kl is\n             accepted, 1 if refused (`klc check --help` says more)\n  --libdir   (build, run, test, check) a library directory, checked against\n             the library klc embeds (with its ../runtime/klrt.c; also $KLK_LIB)\n  --spill-dir  (build, run, test) where the functions' IR is spilled while\n             building (default: beside OUT if it is a file, else $TMPDIR,\n             else the current directory)\n  --build-id (build) the build's identity (bootstrap/build.sh and\n             build-tools.sh give the sources' digest): klc-tools refuses a\n             klc whose non-empty ID isn't its own\n  --pinned   (build, run, test, check) and --keep-going (build, run, test):\n             accepted, and do nothing (kept for scripts)\n  The debug dumps (dump-ast, dump-hir, dump-ide, check --fixes, build\n  --dump-at) are run by klc-tools, for klc's own tests.\n  `klc --help-env` lists the environment variables klc reads, and the\n  switches its tests set.\n";
 
 fn usage() -> ! {
     os.eprint(USAGE);
@@ -883,48 +883,48 @@ fn sh5_section(marks: *const [10]i64, recs: str, r9: Option<Range2>, f8: Option<
 /// program in full, and no option waives a check. A caller still passing it is refused with this
 /// line, exit 2 (the exit for an option the command doesn't take), so that it learns the flag does
 /// nothing rather than believing it waives a check.
-pub fn trust_gone(cmd: str) -> String {
+fn trust_gone(cmd: str) -> String {
     format(cmd, ": --trust was removed: klc always checks ownership, borrowing and lifetimes, and no option waives them; drop the flag\n")
 }
 
 // ---- the driver: one plan, one run of the passes (P6, SELF_HOSTING_PLAN §128) -------------------
 
 /// `Plan.prog_at`: no hook's program wanted (not a stop; `Driven.stage` is never this).
-pub let STOP_NONE: i64 = -1;
+let STOP_NONE: i64 = -1;
 /// Where `drive` stopped (`Driven.stage`), in the passes' order. The front end (the checker and its
 /// follow-ups) refused the program: nothing after it ran.
-pub let STOP_FRONT: i64 = 0;
+let STOP_FRONT: i64 = 0;
 /// The bridge found a state only a klk bug makes (`Driven.bugs`): at once with
 /// `Plan.bugs_at_once`, else after the walks of views (the build's order).
-pub let STOP_BRIDGE: i64 = 1;
+let STOP_BRIDGE: i64 = 1;
 /// Hook B, after the walks of views, as `Plan.prog_at` asked (`klc build --dump-at B`).
-pub let STOP_B: i64 = 2;
+let STOP_B: i64 = 2;
 /// After the ownership stages (hook C): an error there or before, or `Plan.prog_at` asked for C.
-pub let STOP_C: i64 = 3;
+let STOP_C: i64 = 3;
 /// After mono (hook D): every pass ran.
-pub let STOP_D: i64 = 4;
+let STOP_D: i64 = 4;
 /// Not a pass (R5, SELF_HOSTING_PLAN §134): `CANCEL_HOOK` said the analysis under way is stale, at
 /// one of its asks (`Plan.cancel`), so it ended there. Nothing it found is given back (no
 /// diagnostic, no index, no type table): its caller drops the run whole.
-pub let STOP_ABANDONED: i64 = 5;
+let STOP_ABANDONED: i64 = 5;
 
 /// `Plan.tys`: no type table kept.
-pub let TYS_NONE: i64 = 0;
+let TYS_NONE: i64 = 0;
 /// `Plan.tys`: a copy of the last type table (`Tys.snapshot`), when recording (`klc dump-ide`).
-pub let TYS_COPY: i64 = 1;
+let TYS_COPY: i64 = 1;
 /// `Plan.tys`: the last type table itself (the language server's analysis).
-pub let TYS_TAKE: i64 = 2;
+let TYS_TAKE: i64 = 2;
 
 /// `Plan.phases`: `KLK_PHASES=1` names no step after the front end's (`klc check`, doc).
-pub let PHASES_NONE: i64 = 0;
+let PHASES_NONE: i64 = 0;
 /// `Plan.phases`: the build's names (`bridge`, `drops`, `mono`).
-pub let PHASES_BUILD: i64 = 1;
+let PHASES_BUILD: i64 = 1;
 /// `Plan.phases`: the language server's (`lsp.*`, R7's profile, SELF_HOSTING_PLAN §118).
-pub let PHASES_LSP: i64 = 2;
+let PHASES_LSP: i64 = 2;
 
 /// A program its caller has checked through `checked_parts` itself (doc.kl's store-effect notes,
 /// `flowing_of`): `drive` starts with the passes after those parts.
-pub struct Begun {
+struct Begun {
     ck: check.Ck,
     vd: hir.Verdicts,
     vv: Option<hir.ViewVerdicts>,
@@ -933,7 +933,7 @@ pub struct Begun {
 /// What `drive` runs and what it keeps: the program, how the front end reads it, and each way the
 /// entry points differ (SELF_HOSTING_PLAN §128.1). `Plan.new` gives a build's plan without
 /// output: every pass to hook D, nothing recorded, kept or named.
-pub struct Plan {
+struct Plan {
     /// The root file's path, as given (shown as `text_arg` shows it).
     path: String,
     /// The root file's text, if not read from `path` (a doc test's example, an editor's document).
@@ -1006,7 +1006,7 @@ impl Plan {
 }
 
 /// What `drive` gives back: where it stopped, the diagnostics, and what its plan kept.
-pub struct Driven {
+struct Driven {
     /// `STOP_FRONT` .. `STOP_D`, or `STOP_ABANDONED`.
     stage: i64,
     /// The sources (the root file first).
@@ -1059,7 +1059,7 @@ impl Driven {
 /// as `plan` asks. The entry points (`compile_link`, `check_file`, `analyze_text_m`,
 /// `flowing_of`) are wrappers: a plan in, their outputs from `Driven` out. The lowering and the
 /// link are `compile_link`'s, after hook D. `graph.GQUIET` is as it was after the run.
-pub fn drive(plan: Plan) -> Driven {
+fn drive(plan: Plan) -> Driven {
     var pl = plan;
     var d = Driven.new();
     let quiet0 = graph.GQUIET;
@@ -1586,7 +1586,7 @@ pub fn check_cmd(args: []const str) {
 
 /// The module state an analysis that records uses (SH6e's review, MINOR 1;
 /// plan §67.3), as it was before `ide_begin`, for `ide_end`.
-pub struct IdeRun {
+struct IdeRun {
     all0: bool,
     quiet0: bool,
 }
@@ -1602,7 +1602,7 @@ pub struct IdeRun {
 /// - `libregions.ALL`;
 /// - `check.PRE`: what `len_hook`'s checker leaves for the next `new_ck`;
 /// - `graph.GQUIET`: no builder inputs lines (stderr only).
-pub fn ide_begin(all: bool) -> IdeRun {
+fn ide_begin(all: bool) -> IdeRun {
     let r = IdeRun { all0: libregions.ALL, quiet0: graph.GQUIET };
     libregions.ALL = all;
     graph.REC = false;
@@ -1614,7 +1614,7 @@ pub fn ide_begin(all: bool) -> IdeRun {
 /// Ends the analysis `ide_begin` started: the recording's module state
 /// cleared (notes not drained are dropped), `libregions.ALL` and `graph.GQUIET`
 /// as they were.
-pub fn ide_end(r: IdeRun) {
+fn ide_end(r: IdeRun) {
     graph.REC = false;
     graph.NOTES = [];
     check.clear_pre();
@@ -1624,7 +1624,7 @@ pub fn ide_end(r: IdeRun) {
 
 /// The graph builder's notes the graphs kept (`graph.NOTES`, SH6e), into
 /// the index in order (between `ide_begin` and `ide_end`).
-pub fn graph_notes(rec: *ide.Index) {
+fn graph_notes(rec: *ide.Index) {
     let ns = take(&graph.NOTES);
     for n in ns.iter() {
         ide.note(rec, n.span, n.text.clone(), "ide.note/pipeline:graph_notes#1");
@@ -2485,10 +2485,10 @@ pub var CANCEL_HOOK: Option<fn(i64) -> bool> = None;
 /// walks and hook B (before the ownership stages); between the ownership stages' functions
 /// (ownstage.kl `STOP_HOOK`, asked after each function); after the ownership stages (their
 /// diagnostics merged, `hidden_names` applied; before the held and hover texts and mono).
-pub let CANCEL_FRONT: i64 = 1;
-pub let CANCEL_WALKS: i64 = 2;
+let CANCEL_FRONT: i64 = 1;
+let CANCEL_WALKS: i64 = 2;
 pub let CANCEL_OWN: i64 = 3;
-pub let CANCEL_DIAGS: i64 = 4;
+let CANCEL_DIAGS: i64 = 4;
 
 /// R5: does `CANCEL_HOOK` say, at cancel point `at`, that the run is stale (false without one)?
 fn cancel_asked(at: i64) -> bool {
@@ -2554,18 +2554,14 @@ pub struct Analyzed {
 pub let REACHED_FRONT: i64 = 0;
 /// The ownership check (R9's and F8's walks, then `ownstage.run_checked`'s own pass) ran and an
 /// error stopped the borrow check.
-pub let REACHED_OWN: i64 = 1;
+let REACHED_OWN: i64 = 1;
 /// The borrow check ran (its gates and view items with it) and an error stopped mono.
 pub let REACHED_BORROW: i64 = 2;
-/// mono's steps (`mono.run_handled`, `MonoOut.steps`), each a gate too: the instances (with
-/// LT2u's checks) ran and an error stopped `parts_too_large`;
-pub let REACHED_INSTANCES: i64 = 3;
-/// `parts_too_large` ran and an error stopped the handlers' rules;
-pub let REACHED_PARTS: i64 = 4;
-/// the handlers' rules ran and an error stopped the lost types' check;
-pub let REACHED_HANDLERS: i64 = 5;
-/// the lost types' check ran and found one.
-pub let REACHED_LOST: i64 = 6;
+// 3 to 6: mono's steps (`mono.run_handled`, `MonoOut.steps`; `REACHED_BORROW` + the steps that
+// ran), each a gate too: 3, the instances (with LT2u's checks) ran and an error stopped
+// `parts_too_large`; 4, `parts_too_large` ran and an error stopped the handlers' rules; 5, the
+// handlers' rules ran and an error stopped the lost types' check; 6, the lost types' check ran
+// and found one.
 /// Every phase ran (`MonoOut.reached`), whatever it found.
 pub let REACHED_ALL: i64 = 7;
 

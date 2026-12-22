@@ -1457,7 +1457,7 @@ def cli_cases():
             if o1 in os_ and o2 in os_:
                 args = base + [o1, o2] + (['klausscpu-none'] if o2 == '--target' else ['add'] if o2 == '--filter' else [])
                 out.append((' '.join(args), args, {}))
-    for top in ([], ['help'], ['-h'], ['--help'], ['frob']):
+    for top in ([], ['help'], ['-h'], ['--help'], ['--help-env'], ['frob']):
         out.append((' '.join(top) or '(none)', top, {}))
     # `klc check`'s usage asked for (stdout, exit 0) and as a usage error (stderr, exit 2), and
     # the option kept for scripts that it takes and the one it doesn't (the P9 review's MINORs).

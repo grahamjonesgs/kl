@@ -83,7 +83,7 @@ impl hash.Hash for PlanNode {
 /// the empty list are made first.
 pub let PLAN_NONE: i64 = 0;
 pub let PLAN_WHOLE: i64 = 1;
-pub let PLAN_NIL: i64 = 2;
+let PLAN_NIL: i64 = 2;
 
 /// An exit (its expression id) and the plan there.
 pub struct ExitPlan {
@@ -1134,11 +1134,6 @@ impl Hir {
         self.post_block_in(b, out, &w);
     }
 
-    pub fn post_stmt(self, s: i64, out: *[dyn]i64) {
-        var w = Walk { kids: [], blk: [] };
-        self.post_stmt_in(s, out, &w);
-    }
-
     pub fn post_expr(self, e: i64, out: *[dyn]i64) {
         var w = Walk { kids: [], blk: [] };
         self.post_expr_in(e, out, &w);
@@ -1570,7 +1565,7 @@ impl FnRegions {
         false
     }
 
-    pub fn routes(self, k: i64) -> bool {
+    fn routes(self, k: i64) -> bool {
         if self.ret_kind == RET_E6 {
             return self.ret_pending == k;
         }
@@ -1882,7 +1877,7 @@ pub struct Program {
     texts_lib: [dyn]bool,
 }
 
-pub fn gcd(a: u64, b: u64) -> u64 {
+fn gcd(a: u64, b: u64) -> u64 {
     if b == 0 {
         return a;
     }

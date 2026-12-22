@@ -7,6 +7,7 @@
 //!  - `build`, `test`, `run`, `check` go to pipeline.kl (`build_cmd`, `test_cmd`, `run_prog_cmd`,
 //!    `check_cmd`), which runs the passes; `--help` prints `USAGE` (`klc`'s commands and
 //!    options) and then `HELP_MORE` (`check` and the options for klc's own build and tests);
+//!    `--help-env` prints `HELP_ENV` (the environment variables, the tests' switches among them);
 //!  - `fmt`, `doc`, `lsp`, `gen-board`, `lint`, `test --doc`, the hidden dumps (`dump-ast`,
 //!    `dump-hir`, `dump-ide`, and `build`, `test` or `run` with `--dump-at` or `check` with
 //!    `--fixes`: pipeline.kl `is_dump`; P4, SELF_HOSTING_PLAN §100) and any command with
@@ -110,6 +111,11 @@ fn is_tool(args: []const str) -> bool {
     }
     false
 }
+
+/// `klc --help-env` (FX2, the Fable review's m9): every environment variable klc or klc-tools
+/// reads, and the switches klc's own tests set, which change what klc does (ARCHITECTURE.md
+/// section 8 has the same list, with where each is read).
+let HELP_ENV: str = "Environment variables klc reads (klk/ARCHITECTURE.md section 8 says more):\n\n  KLC_HOST       the machine klc runs on, x86_64-linux or klausscpu-linux (by\n                 default the kernel's); any other value is a usage error\n  KLC_CLANG      clang for a build for the machine klc runs on (default:\n                 clang on PATH)\n  KLC_KLAUSSCPU_CLANG  clang for klausscpu-linux on the PC (default: the\n                 klausscpu-runtime checkout's linux/rustc/klausscpu-clang)\n  KLAUSSCPU_LLVM_BIN  the KlaussCPU LLVM's bin directory (default:\n                 klausscpu-llvm/build/bin beside the kl checkout; on the\n                 board the directory of clang)\n  KLC_AR         the archiver for --lib (default: the KlaussCPU LLVM's\n                 llvm-ar, else ar)\n  KLC_KLAUSSCPU_RUNTIME  the klausscpu-runtime checkout (default: beside the\n                 kl checkout)\n  KLC_KLAUSSCC   the emulator for `klc test --target klausscpu-none`\n  KLK_LIB        a library directory, checked against the embedded library\n                 (as --libdir)\n  TMPDIR         where a build spills its IR (as --spill-dir)\n  KLC_LSP_LOG, KLC_LSP_LOG_MAX  (lsp) a session log (a file, or a directory\n                 for one log a server) and its size limit in bytes\n  KLK_LSP_WATCHDOG  (lsp) the seconds one analysis may take before its\n                 worker is stopped (0: no limit; default: the larger of 60\n                 and 10 times the document's last analysis)\n  XDG_CACHE_HOME, HOME  (lsp) where the library's text is copied for the\n                 editor\n\n  Switches for klc's own tests: each changes what klc does, so leave them\n  unset.\n  KLK_BRIDGE_FAULT=REASON  the bridge reports REASON as an internal error\n  KLK_EXPR_SHIFT=N  the syntax tree in chunks of 2^N expressions (4 to 20;\n                 only the memory changes)\n  KLK_PHASES=1   (build) each phase's end, time and memory on stderr\n  KLC_NO_I_LIBS=1, KLC_NO_J_LIBS=1  load no ops, num, fixed or iter module;\n                 none of the library's iterator methods that take closures\n  KLK_LINT_SPOIL=NAME  (lint --fix) each file's first fix of lint NAME is\n                 spoilt, so that it fails\n  KLK_LINT_PROBE=1  (lint --fix) the editor's probe fixes too (single_match,\n                 question_mark)\n  KLK_LINT_PAUSE=1  (lint --fix) wait for a line on stdin before writing\n  KLK_LINT_TIMES=1  (lint) each root's analysis and rules times on stderr\n  KLK_LSP_FAULT=SPEC,...  (lsp) the worker fails at the point each SPEC\n                 names (lsp_log.kl `Faults`)\n  KLK_LSP_NOCACHE=1  (lsp) every analysis dropped at every change\n  KLK_LSP_CACHECHECK=1  (lsp) each answer made twice, from the kept analyses\n                 and fresh ones; a difference reported on stderr\n  KLK_LSP_STATS=1  (lsp) a line on stderr for each publish's analysis given\n                 up\n  KLK_SELFCHECK_TRACE=1  (--self-check) which checks ran, on stderr\n  KLK_PINNED     accepted, and does nothing (as --pinned)\n\n  Set by klc for the programs it starts: KLC_TOOLS_PARENT and\n  KLC_TOOLS_VERSION (klc-tools), KLC_TEST (a test program's test).\n";
 
 extern fn getpid() -> i32;
 extern fn signal(sig: i32, handler: u64) -> u64;
@@ -216,6 +222,12 @@ fn klk_main(stack0: u64) {
     if args[1] == "-h" || args[1] == "--help" || args[1] == "help" {
         // (A failed write to standard output: exit 1, nothing said, KF12.)
         if !spill.put(USAGE) || !spill.put(pipeline.HELP_MORE) {
+            os.exit(1);
+        }
+        return;
+    }
+    if args[1] == "--help-env" {
+        if !spill.put(HELP_ENV) {
             os.exit(1);
         }
         return;

@@ -42,7 +42,7 @@ pub struct UseAt {
 
 /// The walk's state: the first local declared inside, the locals' types,
 /// the uses found.
-pub struct Walk {
+struct Walk {
     start: i64,
     lt: [dyn]i64,
     out: [dyn]UseAt,

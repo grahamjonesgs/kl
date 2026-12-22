@@ -54,7 +54,7 @@ pub let COVERAGE_LIMIT: i64 = 1000000;
 /// KF19: a `match`'s rows are indexed (`Top.indexed`) once there are this
 /// many; below it the first level's scans cost less than the index's upkeep
 /// (SELF_HOSTING_PLAN §98.9).
-pub let IX_MIN: i64 = 256;
+let IX_MIN: i64 = 256;
 
 /// Node kinds.
 pub let P_WILD: i64 = 0;
@@ -64,7 +64,7 @@ pub let P_OR: i64 = 2;
 /// Constructor kinds.
 pub let C_BOOL: i64 = 0;
 pub let C_VARIANT: i64 = 1;
-pub let C_SINGLE: i64 = 2;
+let C_SINGLE: i64 = 2;
 pub let C_RANGE: i64 = 3;
 pub let C_STR: i64 = 4;
 
@@ -106,7 +106,7 @@ fn ct_eq(x: Ct, y: Ct) -> bool {
 /// Does every value of `c` have constructor `d`? (For integers: is the
 /// range `c` inside `d`; after splitting, a piece is either inside a range
 /// of the column or apart from it.)
-pub fn covers(d: Ct, c: Ct) -> bool {
+fn covers(d: Ct, c: Ct) -> bool {
     if d.k == C_RANGE && c.k == C_RANGE {
         return wle(d.lo, c.lo) && wle(c.hi, d.hi);
     }
@@ -157,7 +157,7 @@ fn rows_copy(rows: []const Row) -> [dyn]Row {
 
 /// A sub-problem: the rows, the row `q` tested against them, and the
 /// types of its values.
-pub struct Sub {
+struct Sub {
     rows: [dyn]Row,
     q: [dyn]i64,
     tys: [dyn]i64,
@@ -310,10 +310,6 @@ impl Cov {
             self.nodes.push(PN { tag: tag, c: c, kids: copy(kids) });
         }
         i
-    }
-
-    pub fn wild(self) -> i64 {
-        0
     }
 
     pub fn ctor(var self, c: Ct, kids: []const i64) -> i64 {
@@ -609,7 +605,7 @@ impl Cov {
 
     /// Is row `q` (of values of types `tys`) useful against `rows`: is there
     /// a value it matches that none of them does?
-    pub fn useful(var self, ts: *const Tys, rows0: []const Row, q: []const i64, tys: []const i64) -> bool {
+    fn useful(var self, ts: *const Tys, rows0: []const Row, q: []const i64, tys: []const i64) -> bool {
         if q.len == 0 || rows0.len == 0 {
             return rows0.len == 0;
         }
@@ -825,7 +821,7 @@ impl Cov {
         self.pieces_or_ctors(ts, t, rows)
     }
 
-    pub fn spec(self, rows0: []const Row, c: Ct, n: i64) -> [dyn]Row {
+    fn spec(self, rows0: []const Row, c: Ct, n: i64) -> [dyn]Row {
         let or = self.or_head(rows0);
         let ex = if or { self.expand(rows0) } else { [] };
         let rows = if or { ex[..] } else { rows0 };
@@ -842,7 +838,7 @@ impl Cov {
 
     /// Puts the expanded row at `pos`, headed by node `h`, in `ix`: where
     /// (-1 `_`, -2 a wide range, else the key's number).
-    pub fn ix_add(self, ix: *Ix, pos: i64, h: i64) -> i64 {
+    fn ix_add(self, ix: *Ix, pos: i64, h: i64) -> i64 {
         let n = &self.nodes[h];
         if n.tag == P_WILD {
             ix.wild.push(pos);

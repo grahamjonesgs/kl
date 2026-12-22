@@ -52,7 +52,7 @@ fn print_err(msg: String) {
 }
 
 /// The prelude's text (`lib/prelude.kl`), whose trait declarations the built-ins page shows.
-pub fn prelude_text() -> String {
+fn prelude_text() -> String {
     modules.lib_text("prelude")
 }
 

@@ -63,7 +63,7 @@ pub fn view_name(v: View) -> str {
 
 /// What printing a type or an expression reads: the functions' names (keys) by id, for the
 /// canonical names of types (`ty`, `tys`) and of functions (`fname`).
-pub struct Canon {
+struct Canon {
     fns: [dyn]String,
 }
 
@@ -128,7 +128,7 @@ impl Canon {
         format("dyn ", self.inst(t, t.nodes[dt].a), " + [", names.join(ss[..], ", "), "]")
     }
 
-    pub fn struct_name(self, t: *const Tys, id: i64) -> String {
+    fn struct_name(self, t: *const Tys, id: i64) -> String {
         if id < 0 || id >= t.structs.len {
             return format("?struct", id);
         }
@@ -178,13 +178,13 @@ impl Canon {
         o
     }
 
-    pub fn tys_list(self, t: *const Tys, l: i64) -> String {
+    fn tys_list(self, t: *const Tys, l: i64) -> String {
         let xs = t.elems(l);
         self.tys(t, xs[..])
     }
 
     /// An enum's type by id: `E[...]`, or `T[...]` when tagged.
-    pub fn enum_type(self, t: *const Tys, id: i64) -> String {
+    fn enum_type(self, t: *const Tys, id: i64) -> String {
         if id < 0 || id >= t.enums.len {
             return format("{error}");
         }
@@ -1312,12 +1312,6 @@ fn traits_text(o: *String, cn: *const Canon, t: *const Tys) {
 
 // ---- hook A (SH2b1): the functions as checking made them ----------------------
 
-/// Unused: the typed tree's printer, as S-expressions, is the `pr_*` functions over a `PrCtx`
-/// (the retired Rust klc's `Pr`).
-struct Pr {
-    o: String,
-}
-
 fn print_to(o: *String, to: hir.PrintTo) {
     match to {
         hir.PrintTo.Out => append(o, "Out"),
@@ -2040,7 +2034,7 @@ fn wides(o: *String, ws: []const Wide) {
 /// `--layouts`' lines (SH3a0): each struct's and enum's size,
 /// alignment and offsets (a C-laid struct's bits, a tagged enum's payload
 /// and variants), in id order; a template's `generic`.
-pub fn layout_lines(o: *String, cn: *const Canon, t: *Tys) {
+fn layout_lines(o: *String, cn: *const Canon, t: *Tys) {
     for id in 0..t.structs.len {
         var generic = false;
         for i in 0..t.structs[id].fields.len {

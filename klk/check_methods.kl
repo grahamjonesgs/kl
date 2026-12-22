@@ -71,7 +71,7 @@ pub let DYN_METHODS: [10]str = ["push", "pop", "insert", "remove", "swap_remove"
 /// vector's: `seq_method` (`into_iter`, `iter`, `iter_mut`, `bytes`, `copied`, `cloned`),
 /// `slice_method` (the sorts, `retain`), then `d_rest` (`unzip`, `rev` and `next_back` of
 /// what isn't double-ended, `fetch_update`).
-pub let D_METHODS: [17]str = ["into_iter", "iter", "iter_mut", "bytes", "copied", "cloned", "sort", "sort_by", "sort_by_key", "sort_unstable", "sort_unstable_by", "sort_unstable_by_key", "retain", "unzip", "fetch_update", "rev", "next_back"];
+let D_METHODS: [17]str = ["into_iter", "iter", "iter_mut", "bytes", "copied", "cloned", "sort", "sort_by", "sort_by_key", "sort_unstable", "sort_unstable_by", "sort_unstable_by_key", "retain", "unzip", "fetch_update", "rev", "next_back"];
 
 fn str_in(xs: []const str, x: str) -> bool {
     for y in xs {

@@ -62,7 +62,7 @@ fn params_in(p: *Program, t: i64, out: *[dyn]i64) {
 }
 
 /// (On the types alone: the checker's IDE note, SH6e.)
-pub fn params_in_t(tys: *types.Tys, t: i64, out: *[dyn]i64) {
+fn params_in_t(tys: *types.Tys, t: i64, out: *[dyn]i64) {
     match tys.ty(t) {
         Type.Param(q) => {
             if !has(out[..], q) {
@@ -486,7 +486,7 @@ fn class_label(s: *const Inst, cls: []const i64, label: []const i64, q: i64) -> 
 
 /// `fill_call_regions`' keys, in its order: each callee and type arguments
 /// of a call with an `Own` admission, and each function value admitted so.
-pub fn own_keys(p: *Program) -> [dyn]IdPair {
+fn own_keys(p: *Program) -> [dyn]IdPair {
     var keys: [dyn]IdPair = [];
     if p.admitted.own.len() == 0 && p.admitted.own_values.len() == 0 {
         return keys;

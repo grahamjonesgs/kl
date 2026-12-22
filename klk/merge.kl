@@ -121,16 +121,16 @@ pub struct UseRec {
 /// reads them (ARCHITECTURE invariant 15).
 pub var IMPORTS_ON: bool = false;
 /// Every module's `use`s (`merge`).
-pub var USE_RECS: [dyn]UseRec = [];
+var USE_RECS: [dyn]UseRec = [];
 /// The listed names a bare name resolved through (each `Import.span.lo`, once or more).
-pub var NAME_MARKS: [dyn]u32 = [];
+var NAME_MARKS: [dyn]u32 = [];
 /// The `use`s a qualified `m.x` resolved through (each `Used.span.lo`: the module's first `use
 /// m`, once or more).
-pub var QUAL_MARKS: [dyn]u32 = [];
+var QUAL_MARKS: [dyn]u32 = [];
 /// Which modules add to the program by being loaded (`record_uses`: a device, an `interrupt` or
 /// `every` handler, an `export fn`, a `test fn`, or a trait `impl` for a type defined
 /// elsewhere), by module.
-pub var ADDS: [dyn]bool = [];
+var ADDS: [dyn]bool = [];
 
 /// L3: the import records, taken out for `klc lint` (pipeline.kl gives them to `LINT_HOOK`).
 pub struct ImportUses {
@@ -260,7 +260,7 @@ impl Modules {
     }
 
     /// Is the program's file its only module, the prelude's aside?
-    pub fn lone(self) -> bool {
+    fn lone(self) -> bool {
         for i in 1..self.list.len {
             if !internal(self.list[i].name[..]) {
                 return false;

@@ -513,7 +513,7 @@ impl Names {
 
     /// `library_of`: the module (its name) that a span is in, if not the
     /// program's.
-    pub fn library_of(self, sp: Span) -> Option<String> {
+    fn library_of(self, sp: Span) -> Option<String> {
         let m = self.mods.at(sp.lo as i64);
         if m == 0 {
             return None;
@@ -775,7 +775,7 @@ impl Names {
 
     /// The module of the built-in library `name` of the process family (`process`, `fs`, `child`),
     /// or the root file when it is that library itself (`own_library`: `klc test lib/fs.kl`).
-    pub fn family_module(self, name: str) -> Option<i64> {
+    fn family_module(self, name: str) -> Option<i64> {
         self.module_named(name, true)
     }
 
@@ -1647,7 +1647,7 @@ fn word_char(c: u8) -> bool {
 }
 
 /// `rename_lifetime`: `'from` written `'to`, not inside a longer name.
-pub fn rename_lifetime(s: str, from: str, to: str) -> String {
+fn rename_lifetime(s: str, from: str, to: str) -> String {
     let pat = format("'", from);
     var out: String = [];
     var at = 0;
@@ -1998,7 +1998,7 @@ pub struct Scope {
     behind_ptr: bool,
 }
 
-pub fn no_scope() -> Scope {
+fn no_scope() -> Scope {
     Scope { params: types.NIL, self_ty: -1, behind_ptr: false }
 }
 
@@ -2339,7 +2339,7 @@ impl Names {
         }
     }
 
-    pub fn ty_names(self, t: i64, names: []const String) -> bool {
+    fn ty_names(self, t: i64, names: []const String) -> bool {
         let te = self.tree.types[t];
         match te.kind {
             ast.TypeKind.Name(n) => {
@@ -3119,7 +3119,7 @@ impl Names {
     /// at `span` behind a pointer, or None after an error (reported). Its
     /// object-safety check (`check_dyn`) is made now if the traits' headers
     /// are known, else it waits in `dyn_pending` (`dyn_later`).
-    pub fn resolve_dyn(var self, bi: i64, span: Span, sc: Scope, diags: *Diags) -> Option<i64> {
+    fn resolve_dyn(var self, bi: i64, span: Span, sc: Scope, diags: *Diags) -> Option<i64> {
         let b = self.tree.bounds[bi];
         let tid = self.trait_ref(b.name, "trait", diags)?;
         let tname = self.trait_name(tid);
@@ -3334,7 +3334,7 @@ impl Names {
 
     /// `check_dyn`: the object-safety rules at a dyn type (§36.5.1,
     /// §36.5.5): false after an error (reported).
-    pub fn check_dyn(var self, dt: i64, span: Span, diags: *Diags) -> bool {
+    fn check_dyn(var self, dt: i64, span: Span, diags: *Diags) -> bool {
         let t = self.tys.inst_trait(self.tys.nodes[dt].a);
         let tname = self.trait_name(t);
         if let Some(r) = dynobj.trait_refusal(&self.tys, t) {
@@ -3500,7 +3500,7 @@ impl Names {
     }
 
     /// `tys.f8_pointee(t)` asked with `tys.f8` set, as in an F8 program.
-    pub fn f8_pointee_in_f8(var self, t: i64) -> bool {
+    fn f8_pointee_in_f8(var self, t: i64) -> bool {
         let old = self.tys.f8;
         self.tys.f8 = true;
         let r = self.tys.f8_pointee(t);
@@ -4959,13 +4959,13 @@ pub fn rfind(s: str, sep: str) -> i64 {
 pub let MAX_PROJ_DEPTH: i64 = 15;
 
 /// `projection_base`'s answer: the start and the associated types' names.
-pub struct ProjParts {
+struct ProjParts {
     base: String,
     rest: String,
 }
 
 /// `(TraitInst, usize)`.
-pub struct InstIdx {
+struct InstIdx {
     inst: i64,
     a: i64,
 }
@@ -5024,7 +5024,7 @@ fn count_dots(s: str) -> i64 {
 impl Names {
     /// `projection_base`: the dotted type `n` as a projection's start and
     /// the associated types' names after it.
-    pub fn projection_parts(var self, n: str, at: Span, sc: Scope) -> Option<ProjParts> {
+    fn projection_parts(var self, n: str, at: Span, sc: Scope) -> Option<ProjParts> {
         let d = find_from(n, ".", 0);
         if d < 0 {
             return None;
@@ -5308,7 +5308,7 @@ impl Names {
     }
 
     /// `resolve_qualified`: `<X as Trait<A>>.Name.More` in a type.
-    pub fn resolve_qualified(var self, x: i64, b: ast.BoundRef, ns: List, span: Span, sc: Scope, diags: *Diags) -> i64 {
+    fn resolve_qualified(var self, x: i64, b: ast.BoundRef, ns: List, span: Span, sc: Scope, diags: *Diags) -> i64 {
         let t = self.resolve_in(x, Scope { params: sc.params, self_ty: sc.self_ty, behind_ptr: false }, diags);
         if self.tys.contains_error(t) {
             return types.ERROR;

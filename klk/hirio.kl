@@ -129,7 +129,7 @@ pub fn wty(o: *String, t: *const Tys, x: i64) {
     }
 }
 
-pub fn wtys(o: *String, t: *const Tys, xs: []const i64) {
+fn wtys(o: *String, t: *const Tys, xs: []const i64) {
     for i in 0..xs.len {
         if i > 0 {
             append(o, ", ");
@@ -266,7 +266,7 @@ fn sorted_set(s: *const collections.HashSet<i64>) -> [dyn]i64 {
 
 // ---- the printer: drop plans --------------------------------------------------------
 
-pub fn wplan(o: *String, h: *const Hir, p: i64) {
+fn wplan(o: *String, h: *const Hir, p: i64) {
     let n = h.plans[p];
     match n.tag {
         PlanTag.None => append(o, "-"),
@@ -1402,7 +1402,7 @@ pub fn wtraits(o: *String, t: *const Tys, proj_count: i64) {
     wlang(o, &tr.lang);
 }
 
-pub fn wlang(o: *String, lg: *const LangTraits) {
+fn wlang(o: *String, lg: *const LangTraits) {
     append(o, "lang LangTraits { binary: [");
     for i in 0..10 {
         if i > 0 {

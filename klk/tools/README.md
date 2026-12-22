@@ -100,6 +100,7 @@ says how to read the records.
 | r4b_classify.py | R4b (§123): lspgold's changed records classified, each message pair of K0's and K's full outputs (`lspgold.py --against K0 --raw-out FILE`) by r4a_parity.py's classes, plus `notify` and `lines`; `--key-list` gives the keys by class for `--update KEY...` |
 | matchbench.py | `klc check` timed on `match`es of many arms (11 shapes, 100 to 60,000 arms), `--base K0` comparing the outputs byte for byte (KF19, §98) |
 | matchfuzz.py | random `match`es (the KF19 review's generators), two compilers' `klc check` compared byte for byte; with step-trace, limit and low-`IX_MIN` builds of klk (its docstring), the evidence of §98.5 and §98.9; not a gate |
+| unusedpub.py | klk's `pub` items no other module uses (module parts count as their module): `unused` (delete it), `local` (drop `pub`, unless a pub item shows the type: the compiler says so), `tool-` when a tool, test or document names it; text, not the compiler's index, so it errs on the side of keeping (FX2, §139); not a gate |
 | frames.py, stackmin.sh, spilltest.sh | klk's stack frames, its least stack per input, the spill file's hygiene |
 | board-run.sh, board-stage3.sh | the fixed point on the KlaussCPU board |
 | klpaths.py | the repository and the default klc, for every tool; `pair_problem`: a klc's klc-tools is beside it and the pair is its BUILD-INFO's (and this tree's, if asked), checked by unitgold.py, oracle.py, tags.py and sh6.py, whose dumps are klc-tools' (§101) |

@@ -6,7 +6,7 @@ part of check;
 
 /// The note on what `<` and `==` compare, for a comparison refused (`binary_error`,
 /// `order_seqs`).
-pub let ORDER_NOTE: str = "`<`, `<=`, `>` and `>=` compare integers, and strings, slices and arrays of integers (a str or String with a str or String, the others with one element type), in lexicographic order; `==` and `!=` compare any values";
+let ORDER_NOTE: str = "`<`, `<=`, `>` and `>=` compare integers, and strings, slices and arrays of integers (a str or String with a str or String, the others with one element type), in lexicographic order; `==` and `!=` compare any values";
 
 impl Ck {
     // ---- exprs: operators on built-in types (`-`, `!`, binary operators, `==`, `<`) ----
@@ -253,7 +253,7 @@ impl Ck {
     /// element type: str and String (bytes), or arrays, slices and `[dyn]` arrays of one
     /// element type, `const` aside (arrays of different lengths are different types, never
     /// equal, and rejected).
-    pub fn seq_elem(var self, a: i64, b: i64) -> Option<i64> {
+    fn seq_elem(var self, a: i64, b: i64) -> Option<i64> {
         let text_a = a == types.STR || a == types.STRING;
         let text_b = b == types.STR || b == types.STRING;
         if let Type.Array(_, n) = self.g.tys.ty(a) {

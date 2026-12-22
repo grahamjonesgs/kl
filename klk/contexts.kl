@@ -42,13 +42,13 @@ use merge;
 let INT_MASK: u64 = 0xF00F_0000;
 
 /// A top-level variable's read or write.
-pub struct GUse {
+struct GUse {
     id: i64,
     span: Span,
 }
 
 /// A use of the heap: the operation (shown) and where.
-pub struct HeapUse {
+struct HeapUse {
     op: String,
     span: Span,
 }
@@ -57,7 +57,7 @@ pub struct HeapUse {
 /// value: a function named as a value may be called from wherever the value goes), its uses of the
 /// heap, its reads and writes of top-level variables, its waits on `shared` variables and its
 /// writes of INT_MASK.
-pub struct Facts {
+struct Facts {
     calls: [dyn]i64,
     /// Calls (and function values) inside `critical`.
     crit_calls: [dyn]i64,
@@ -77,7 +77,7 @@ fn new_facts() -> Facts {
 }
 
 /// A vtable's slot functions (-1 for none), by its dyn type.
-pub struct VtFns {
+struct VtFns {
     dt: i64,
     slots: [dyn]i64,
 }
@@ -85,7 +85,7 @@ pub struct VtFns {
 /// What the walk reads besides the tree: which registers are INT_MASK, the
 /// functions each top-level variable's initial value names, the vtables
 /// (after monomorphization; none before).
-pub struct Cx {
+struct Cx {
     mask: [dyn]bool,
     refs: [dyn][dyn]i64,
     vt: [dyn]VtFns,
@@ -119,7 +119,7 @@ fn is_array(t: *Tys, ty: i64) -> bool {
 
 /// `global_root`: the top-level variable whose storage a place is part
 /// of (`g`, `g.f`, `g[i]` of an array), or -1.
-pub fn global_root(h: *const Hir, t: *Tys, p: i64) -> i64 {
+fn global_root(h: *const Hir, t: *Tys, p: i64) -> i64 {
     match h.exprs[p].kind {
         ExprKind.Global(id) => id,
         ExprKind.Field(b, _) => global_root(h, t, b),
@@ -135,7 +135,7 @@ pub fn global_root(h: *const Hir, t: *Tys, p: i64) -> i64 {
 }
 
 /// `func_refs`: the functions named as values in a constant.
-pub fn func_refs(h: *const Hir, e: i64, out: *[dyn]i64) {
+fn func_refs(h: *const Hir, e: i64, out: *[dyn]i64) {
     match h.exprs[e].kind {
         ExprKind.FuncRef(f, _) => out.push(f),
         ExprKind.ArrayLit(xs) => {
@@ -220,7 +220,7 @@ fn print_go(c: *const Cx, t: *Tys, ty: i64, seen: *[dyn]i64, out: *[dyn]i64) {
 /// bodies, for `ty` and its parts (not behind raw pointers); for a type parameter, every `impl`'s
 /// (the worst case, WD16). Derived `impl`s don't count, nor library ones for a type parameter;
 /// none at all if the program has no `impl` of `trs`.
-pub fn user_fns(t: *Tys, trs: []const i64, ty: i64) -> [dyn]i64 {
+fn user_fns(t: *Tys, trs: []const i64, ty: i64) -> [dyn]i64 {
     var out: [dyn]i64 = [];
     var any = false;
     for im in t.traits.impls.iter() {
@@ -423,7 +423,7 @@ fn place(h: *const Hir, t: *Tys, c: *const Cx, x: *Facts, p: i64) {
 
 /// The facts of a block, with `critical` (as the checker desugars it: a first `let` of
 /// `IrqDisable`) counted, so that calls inside it are also `crit_calls`.
-pub fn block(h: *const Hir, t: *Tys, c: *const Cx, x: *Facts, b: i64) {
+fn block(h: *const Hir, t: *Tys, c: *const Cx, x: *Facts, b: i64) {
     let bl = &h.blocks[b];
     var crit = false;
     if bl.stmts.len > 0 {
@@ -486,7 +486,7 @@ fn opt(h: *const Hir, t: *Tys, c: *const Cx, x: *Facts, e: Option<i64>) {
 }
 
 /// The facts of an expression and its children.
-pub fn expr(h: *const Hir, t: *Tys, c: *const Cx, x: *Facts, e: i64) {
+fn expr(h: *const Hir, t: *Tys, c: *const Cx, x: *Facts, e: i64) {
     let span = h.exprs[e].span;
     match h.exprs[e].kind {
         ExprKind.Global(id) => {
@@ -700,7 +700,7 @@ pub fn expr(h: *const Hir, t: *Tys, c: *const Cx, x: *Facts, e: i64) {
 }
 
 /// `reachable`: the functions reachable from `root` (itself included).
-pub fn reachable(facts: []const Facts, root: i64) -> [dyn]bool {
+fn reachable(facts: []const Facts, root: i64) -> [dyn]bool {
     var seen: [dyn]bool = [];
     for _ in 0..facts.len {
         seen.push(false);
@@ -1254,7 +1254,7 @@ fn callees(h: *const Hir, t: *Tys, c: *const Cx, e: i64, out: *[dyn]i64) {
 
 /// A drop the drops' plans put in the function (`emitted`): the type, where, and what is dropped,
 /// for a message ("`s` at the end of its block").
-pub struct Emitted {
+struct Emitted {
     ty: i64,
     span: Span,
     desc: String,
@@ -1293,7 +1293,7 @@ fn emit_block(h: *const Hir, f: *const hir.Func, b: i64, out: *[dyn]Emitted) {
 
 /// Every drop the drops' plans put in `f`: its parameters', each block's locals and temporaries,
 /// an assignment's old value, a `match` arm's bindings and what an arm leaves of its value.
-pub fn emitted(h: *const Hir, f: *const hir.Func) -> [dyn]Emitted {
+fn emitted(h: *const Hir, f: *const hir.Func) -> [dyn]Emitted {
     var out: [dyn]Emitted = [];
     for sd in f.param_drops.iter() {
         emit_local(f, sd.local, "when the function returns", &out);

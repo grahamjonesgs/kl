@@ -556,6 +556,39 @@ unicode_tables.rs); debugesc.kl's header is hand-written (esc_ranges.rs prints o
 docb.kl and dochtml_data.kl were transcribed from the Rust klc's tables; since h2 they are the
 master copies, edited by hand.
 
+**Environment variables and test switches** (FX2, SELF_HOSTING_PLAN §139). `klc --help-env`
+(main.kl `HELP_ENV`) prints the same list for a user; `klc --help` names it in its last line.
+Keep the three in step when a variable is added: this table, `HELP_ENV`, and the reader's own
+comment. A switch is read where it acts (a bare `os.getenv` at the site below), not gathered in
+one module, so that `klc` without it costs one lookup.
+
+The switches for klc's own tests change what klc does, so nothing but a test sets them:
+
+| switch | read in | what it does | set by |
+|---|---|---|---|
+| `KLK_BRIDGE_FAULT=REASON` | pipeline.kl `bridge` | the bridge reports REASON as if a guard had failed, so the internal error's paths (build, check, test, the editor) run | tests/suite.rs |
+| `KLK_EXPR_SHIFT=N` | ast.kl `expr_shift` | the syntax tree's expression chunks are 2^N (4 to 20; default 16): no output changes, only the memory | by hand (stages.py's retired `chunks` form) |
+| `KLK_PHASES=1` | pipeline.kl `phase`, `phase_note` | each phase's end, the clock and VmRSS/VmHWM on stderr (SH4-4's memory measurements) | by hand |
+| `KLC_NO_I_LIBS=1`, `KLC_NO_J_LIBS=1` | pipeline.kl, dumpcmd.kl, doc.kl, genboard.kl (modules.kl `Env.no_i`, `no_j`) | the loader leaves out milestone I's modules (ops, num, fixed, iter), or J's library regions (libregions.kl: the iterator methods that take closures) | oracle.py's loader forms |
+| `KLK_LINT_SPOIL=NAME` | lint.kl `round_fixes` | `lint --fix`: each file's first fix of lint NAME gets a stray `@`, so it fails and the others must still go in | tests/lint (`// lint-env:`) |
+| `KLK_LINT_PROBE=1` | lint.kl `round_fixes` | `lint --fix` also applies the editor's probe fixes (`single_match`'s and `question_mark`'s `match` form) | tests/lint |
+| `KLK_LINT_PAUSE=1` | lint.kl | `lint --fix` waits for a line on stdin before it writes | expect.py (`lint --fix` never damages the file: KF21, §131) |
+| `KLK_LINT_TIMES=1` | lint.kl | each root's analysis and rule times on stderr | by hand |
+| `KLK_LSP_FAULT=SPEC,...` | lsp_log.kl `Faults`, `super_fault` | the language server's worker fails where each SPEC says (`analysis:N`, `request:METHOD[:N]`, `write:METHOD[:N]`, `stale`, `answered`, `probe`, `cancel-late`; lsp_log.kl's header) | lspgold.py, sh6.py |
+| `KLK_LSP_NOCACHE=1` | lsp_server.kl `Server.new` | every analysis is dropped at every change (the server before R2) | gates.sh's `lspnocache` |
+| `KLK_LSP_CACHECHECK=1` | lsp_server.kl `Server.new` | each publish and request is made twice, from the kept analyses and fresh, and a difference reported | sh6.py `props` (`cache`) |
+| `KLK_LSP_STATS=1` | lsp_server.kl `Server.new` | a line on stderr for each publish's analysis given up (R5) | lspgold.py |
+| `KLK_SELFCHECK_TRACE=1` | selfcheck.kl `install` | with `--self-check`, which checks ran | stages.py `selfcheck` |
+| `KLK_PINNED` | pipeline.kl, dumpcmd.kl | nothing (as `--pinned`, kept for scripts) | old scripts |
+
+The variables a user may set: `KLC_HOST` (main.kl, tools.kl, build.kl, doctest.kl), `KLC_CLANG`,
+`KLC_KLAUSSCPU_CLANG`, `KLAUSSCPU_LLVM_BIN`, `KLC_AR` and `KLC_KLAUSSCPU_RUNTIME` (build.kl),
+`KLC_KLAUSSCC` (testrun.kl), `KLK_LIB` (modules.kl and its callers, as `--libdir`), `TMPDIR`
+(spill.kl, as `--spill-dir`), and for the language server `KLC_LSP_LOG` and `KLC_LSP_LOG_MAX`
+(lsp_log.kl), `KLK_LSP_WATCHDOG` (super.kl) and `XDG_CACHE_HOME`/`HOME` (lsp_base.kl
+`library_dir`). klc sets `KLC_TOOLS_PARENT` and `KLC_TOOLS_VERSION` for klc-tools (section 1)
+and `KLC_TEST` for a test program (testrun.kl, klrt.c).
+
 ## 9. Cross-stage invariants
 
 Each entry says what must stay true, where it is established, where it is relied on, and what a

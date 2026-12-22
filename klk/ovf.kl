@@ -15,7 +15,7 @@ use wide;
 use types.{IntTy};
 
 /// `a.checked_add(b)` on u64s.
-pub fn add_u64(a: u64, b: u64) -> Option<u64> {
+fn add_u64(a: u64, b: u64) -> Option<u64> {
     let s = a + b;
     if s < a {
         return None;
@@ -24,7 +24,7 @@ pub fn add_u64(a: u64, b: u64) -> Option<u64> {
 }
 
 /// `a.checked_mul(b)` on u64s.
-pub fn mul_u64(a: u64, b: u64) -> Option<u64> {
+fn mul_u64(a: u64, b: u64) -> Option<u64> {
     if a == 0 || b == 0 {
         return Some(0);
     }
@@ -36,7 +36,7 @@ pub fn mul_u64(a: u64, b: u64) -> Option<u64> {
 }
 
 /// `a.saturating_sub(b)` on u64s (and spans' u32s).
-pub fn sat_sub(a: u64, b: u64) -> u64 {
+fn sat_sub(a: u64, b: u64) -> u64 {
     if b > a {
         return 0;
     }
@@ -103,7 +103,7 @@ pub fn range_hi(t: IntTy) -> Wide {
 }
 
 /// Is `v` in `t`'s range?
-pub fn fits(v: Wide, t: IntTy) -> bool {
+fn fits(v: Wide, t: IntTy) -> bool {
     !slt(v, range_lo(t)) && !slt(range_hi(t), v)
 }
 

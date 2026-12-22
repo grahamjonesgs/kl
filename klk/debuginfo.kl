@@ -76,12 +76,6 @@ fn mstr_to(o: *String, s: str) {
     diag.push_byte(o, '"');
 }
 
-pub fn mstr(s: str) -> String {
-    var o: String = [];
-    mstr_to(&o, s);
-    o
-}
-
 fn bits(w: Wide) -> String {
     var o: String = [];
     wide.times8(w).udec(&o);

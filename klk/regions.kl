@@ -227,7 +227,7 @@ impl DeclLts {
         None
     }
 
-    pub fn key_of(self, g: *Names, n: str, at: Span) -> Option<i64> {
+    fn key_of(self, g: *Names, n: str, at: Span) -> Option<i64> {
         let key = g.key_sym(n, at);
         if let Some(id) = g.struct_ids.get(&key) {
             if self.structs.contains_key(id) {
@@ -499,7 +499,7 @@ struct KeyN {
 
 /// `written`: every lifetime a written type names (not `'_`, nor a trait
 /// object's `'static`).
-pub fn written(tree: *const Ast, sy: *const Syms, te: i64, out: *[dyn]Ident) {
+fn written(tree: *const Ast, sy: *const Syms, te: i64, out: *[dyn]Ident) {
     let x = tree.types[te];
     let object = match x.kind {
         TypeKind.Object(_) => true,
@@ -1031,9 +1031,9 @@ fn nested_counts(g: *Names, dl: *const DeclLts, te: i64, two: bool, out: *[dyn]D
 
 // ---- a function's regions ------------------------------------------------------
 
-pub let OWN: i64 = 0;
-pub let HELD: i64 = 1;
-pub let RET: i64 = 2;
+let OWN: i64 = 0;
+let HELD: i64 = 1;
+let RET: i64 = 2;
 
 struct EnvLt {
     name: String,

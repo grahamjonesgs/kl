@@ -268,9 +268,9 @@ pub enum CallArgs {
 /// Closure bodies get function ids from here while the program is being
 /// checked; `closure_bodies` gives them their places after the named functions
 /// and the handlers.
-pub let CLOSURE_BASE: i64 = 1099511627776;
+let CLOSURE_BASE: i64 = 1099511627776;
 
-pub fn new_fs(ret: i64) -> Fs {
+fn new_fs(ret: i64) -> Fs {
     Fs {
         locals: [],
         local_info: [],
@@ -668,7 +668,7 @@ impl Ck {
         }
     }
 
-    pub fn block_end(self, b: i64) -> Span {
+    fn block_end(self, b: i64) -> Span {
         let s = self.g.tree.blocks[b].span;
         var lo = s.hi as i64 - 1;
         if lo < s.lo as i64 {
@@ -850,7 +850,7 @@ impl Ck {
     // ---- items: locals, the body's scopes (`declare`, `lookup`) ----
 
     /// `declare`: a new local in the innermost scope.
-    pub fn declare(var self, name: i64, ty0: i64, mutable: bool, span: Span) -> i64 {
+    fn declare(var self, name: i64, ty0: i64, mutable: bool, span: Span) -> i64 {
         // (Milestone LT1+, LD723: a `let`'s written type in a body is
         // main's reading, a view of static text; addrviews.kl refuses an F8
         // view given to it: `Names.f8_written`, the program's at hook B.)
@@ -1048,7 +1048,7 @@ pub fn ide_enums(g: *Names, site: str) {
 
 /// The name users see for a function (milestone W: a trait `impl`'s method is
 /// `Square.area`, a trait's `Shape.area`; the prelude's bare).
-pub fn fn_shown(g: *Names, f: i64) -> String {
+fn fn_shown(g: *Names, f: i64) -> String {
     if let Some(names.TraitFn.Impl(i, mi)) = g.funcs[f].trait_fn {
         if i >= 0 && i < g.tys.traits.impls.len && g.tys.traits.impls[i].trait_ >= 0 {
             let tr = g.tys.traits.impls[i].trait_;
@@ -1222,11 +1222,11 @@ pub struct Dest {
     ty: i64,
 }
 
-pub fn dest(kind: DestKind) -> Dest {
+fn dest(kind: DestKind) -> Dest {
     Dest { kind: kind, a: [], b: [], ty: 0 }
 }
 
-pub fn dest_var(name: str) -> Dest {
+fn dest_var(name: str) -> Dest {
     Dest { kind: DestKind.Var, a: format(name), b: [], ty: 0 }
 }
 

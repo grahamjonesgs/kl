@@ -48,13 +48,8 @@ let VERSION: str = "0.1.0";
 /// LSP's RequestCancelled: the error a request the client cancelled is answered with.
 let REQUEST_CANCELLED: i64 = -32800;
 
-/// Handle one message; Some(code) to exit (klc's `Server::handle`).
-pub fn handle(sv: *Server, m: *const Json) -> Option<i64> {
-    handle_as(sv, m, false)
-}
-
-/// `handle`, for a message that is a request cancelled later in its batch (`cancel`, see
-/// `cancelled`): answered RequestCancelled, without its analysis.
+/// Handle one message; Some(code) to exit (klc's `Server::handle`). `cancel`: a request
+/// cancelled later in its batch (see `cancelled`), answered RequestCancelled, without its analysis.
 fn handle_as(sv: *Server, m: *const Json, cancel: bool) -> Option<i64> {
     let t = sv.target.clone();
     // (A restarted worker's replay of the session isn't logged again: lsp_log.kl `APPEND`.)
@@ -455,7 +450,7 @@ fn cancelled(ms: []const Json) -> [dyn]bool {
 /// `klc lsp --replay FILE`: the log's messages, batch ends, `d` and end given to the server on
 /// this process; what it sends goes to stdout; the exit status is the session's. A logged
 /// batch's cancelled requests are answered as the worker answers them (`cancelled`).
-pub fn replay(path: str) -> i64 {
+fn replay(path: str) -> i64 {
     let data = match os.read_file(path) {
         Ok(t) => t,
         Err(e) => {
@@ -688,7 +683,7 @@ fn read_news() {
 /// supervisor sent (`M` before each, the documents' state `S` after; a request cancelled later
 /// in the batch answered RequestCancelled, `cancelled`), and at the batch's end publishes (`P`,
 /// `p`, `S`). Its exit, at `exit` or the end of its input, is `X`.
-pub fn worker() -> i64 {
+fn worker() -> i64 {
     var sv = Server.new(3);
     lsp_server.NEWS_POLL = Some(read_news);
     loop {

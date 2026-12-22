@@ -135,7 +135,7 @@ fn edge(from: i64, to: i64, growing: bool, span: Span, what: str, arg: i64, unde
 /// holds where no `impl` writes the method; on a bare parameter `U`,
 /// edges from `U` to the provided bodies' `Self` and (undecided, for a
 /// method) to every `impl`'s parameters.
-pub fn trait_edges_of(tys: *Tys, t: i64, mi: Option<i64>, st: i64, span: Span, what: str, edges: *[dyn]Edge) {
+fn trait_edges_of(tys: *Tys, t: i64, mi: Option<i64>, st: i64, span: Span, what: str, edges: *[dyn]Edge) {
     let provided = match mi {
         None => true,
         Some(m) => m >= 0 && m < tys.traits.defs[t].methods.len && tys.traits.defs[t].methods[m].provided,

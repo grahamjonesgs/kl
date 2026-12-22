@@ -297,7 +297,7 @@ let HEX: str = "0123456789abcdef";
 
 /// `s` as a JSON string, escaped: `\"`, `\\`, `\n`, `\r`, `\t`, the other control characters
 /// as `\u00XX`; other bytes as they are.
-pub fn quote(out: *String, s: str) {
+fn quote(out: *String, s: str) {
     diag.push_byte(out, '"');
     var start = 0;
     for i in 0..s.len {
@@ -556,7 +556,7 @@ fn is_num_byte(c: u8) -> bool {
 }
 
 /// Appends the scalar value `c` in UTF-8.
-pub fn push_char(out: *String, c: u32) {
+fn push_char(out: *String, c: u32) {
     if c < 0x80 {
         diag.push_byte(out, c as u8);
     } else if c < 0x800 {

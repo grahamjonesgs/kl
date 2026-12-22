@@ -59,14 +59,12 @@ pub let W_ALLOW: i64 = 39;
 pub let W_REV: i64 = 40;
 pub let W_STEP_BY: i64 = 41;
 pub let W_ALLOC: i64 = 42;
-pub let W_STR: i64 = 43;
-pub let W_STRING: i64 = 44;
-pub let W_BOOL: i64 = 45;
+// 43 to 45: "str", "String", "bool" (no constant: nothing looks them up by id).
 pub let W_SOME: i64 = 46;
 pub let W_NONE: i64 = 47;
 pub let W_OK: i64 = 48;
 pub let W_ERR: i64 = 49;
-pub let W_ITER: i64 = 50;
+let W_ITER: i64 = 50;
 
 let WORDS: [51]str = [
     "pub", "impl", "use", "trait", "union", "device", "interrupt", "every", "shared", "extern",

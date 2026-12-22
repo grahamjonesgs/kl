@@ -5666,8 +5666,9 @@ Left from the P6 review's nits (the review fixed n2, n4, n5 and n6):
   things in `check_file`; a name such as `Plan.ide_state` would read without the comment.
 - **n3:** `Plan.header` is always `Plan.c_lib`; derive it, so that no plan can ask for a header for
   a program that is not a library.
-- **n7:** `drive`, `Plan`, `Driven`, `Begun` and the `STOP_*`/`TYS_*`/`PHASES_*` constants are `pub`
-  with no caller outside pipeline.kl; make them private unless R5's merge or a later step needs them.
+- ~~**n7:** `drive`, `Plan`, `Driven`, `Begun` and the `STOP_*`/`TYS_*`/`PHASES_*` constants are `pub`
+  with no caller outside pipeline.kl; make them private unless R5's merge or a later step needs them.~~
+  Done in FX2 (SELF_HOSTING_PLAN §139).
 - **The suite's 30 s limit** for `klausscpu-linux: a module of over 1 MiB of code links` is tight
   for a loaded machine (§128.3).
 
@@ -5713,3 +5714,40 @@ Open:
 - `--replay` has no supervisor, so no news: only the faults abandon there.
 - One stale analysis holds back the whole publish, also documents that don't read the edited
   file (by design: they are published with the next batch's, from analyses kept meanwhile).
+
+## FX2: unused pub items, test switches (2026-12-23, SELF_HOSTING_PLAN §139)
+
+Done: klk/tools/unusedpub.py; 20 unused items removed, 340 made private (with the P6 review's n7
+above); `klc --help-env` and ARCHITECTURE section 8's table of the environment variables and test
+switches.
+
+Open:
+- **The pub items in the files int16 edits** (§139.4): 85 items no other module uses, to delete
+  (1) or make private (84) once int16 is merged; run `klk/tools/unusedpub.py` again then, since
+  int16 adds and moves items (P8a's listtext.kl and plainargs.kl are new):
+  - build.kl (2): `HEADER_MARK`, `header_path`
+  - diag.kl (2): `suggest2`, `Source.line_text`
+  - doctest.kl (7): `TestOptions`, `DocTest`, `example_program`, `push_test`, `doc_tests`,
+    `run_tests`, `test_main`
+  - klfmt.kl (5): `format_text`, `same_tokens`, `line_starts`, `unified_diff`, `USAGE`
+  - lexer.kl (2): `text_of`, `utf8_len`
+  - lint.kl (10): `ALLOW`, `WARN`, `DENY`, `name`, `total`, `group`, `default_level`, `auto_fix`,
+    `summary`, `explain`
+  - lint_rules.kl (6): `UNREACHABLE_CODE`, `ABSURD_COMPARE`, `DEAD_CODE`, `SAME_OPERANDS`,
+    `IF_SAME_THEN_ELSE`, `NEEDLESS_RANGE_LOOP`
+  - loans.kl (1): `NO_LOAN`
+  - lsp_base.kl (7): `char_len`, `library_copy`, `Front`, `FRONT`, `view_file`, `FAILED`, `mod_at`
+  - lsp_common.kl (4): `last_segment`, `inst_text`, `inst_text_of`, `impl_trait_text`
+  - lsp_complete_traits.kl (2): `without_line`, `same_label`
+  - lsp_hover.kl (1): `describe`
+  - lsp_lifetimes.kl (4): `owner_eq`, `collapse`, `label_of`, `label_uses`
+  - lsp_log.kl (12): `F_ANALYSIS`, `F_REQUEST`, `F_WRITE`, `F_CRASH`, `F_RESTORE`, `F_ANSWERED`,
+    `F_PUBLISHED`, `F_NOTIFY`, `F_HANG`, `F_STALE`, `F_STALE_START`, `Faults.count_of`
+  - lsp_rename.kl (9): `What`, `Target`, `target_at`, `Shift`, `MapFile`, `Mapper`, `Edited`,
+    `Verified`, `same_def`
+  - lsp_server.kl (8): `slow_text`, `text_digest`, `LOST_EDIT`, `has_whole_text`, `carried`,
+    `Server.send`, `Server.invalidate`, `Server.main_of`
+  - lsp_sig.kl (1): `in_header`
+  - spill.kl (2): `none` (nothing uses it: delete), `create`
+- **unusedpub.py is not a gate.** A `pub` item that loses its last outside user shows only when
+  someone runs it; a lint (`dead_code` over pub items, for programs only) would be the lasting fix.

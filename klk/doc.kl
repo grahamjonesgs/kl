@@ -1662,7 +1662,7 @@ fn lib_root() -> String {
 }
 
 /// A library directory to check the embedded library against (`KLK_LIB`; "" if none).
-pub fn libdir() -> String {
+fn libdir() -> String {
     modules.lib_dir(None)
 }
 

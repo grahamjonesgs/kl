@@ -23025,3 +23025,138 @@ lock; load 1.5 falling to 0.4, so U drifted -12.8%, 2.02 s to 1.76 s):
 
 Every [R4] target holds. Against the end's U (1.76 s) the largest ratios are five-one-main 1.12 U,
 five-one-check 1.08 U and restore 1.17 U. All are still inside the 1.25 margin.
+
+## 139. FX2: unused pub items, test switches (2026-12-23)
+
+Two maintainability items from the Fable review's m9 (~/.cache/kl-fable3/review.md): klk's `pub`
+items that no other module uses, and the `KLK_*` switches that change what a user's klc does.
+Branch `fx2` from main 68ea8933. The files branch int16 (L2, P8a, docs, FX1) edits were left
+alone: lint*.kl, lsp_*.kl, super.kl, check_infer.kl, plainargs.kl, listtext.kl, lexer.kl, diag.kl,
+build.kl, doctest.kl, klfmt.kl, loans.kl, lower.kl and spill.kl.
+
+### 139.1 Finding them: klk/tools/unusedpub.py
+
+`dead_code` looks at private functions only; in a program an unused `pub` item is dead too. The
+new script reads klk/*.kl and lib/*.kl as text (comments and string contents blanked) and lists
+each `pub fn|struct|enum|let|var|trait` and each `pub fn` of an inherent `impl` that no other
+module names: `M.NAME` or a `use M.{.., NAME}` for an item, any `.NAME` anywhere for a method (so
+a method named like another is kept). A module's parts (`part of check;`) are the module. The
+verdicts: `unused` (no user: delete), `local` (only its own module: drop `pub`), `shown` (a struct
+or enum that a pub item of its module shows, in a signature, a field, a variant or a global's
+type: the compiler refuses a private type there, so it stays; computed to a fixed point), and a
+`tool-` prefix when a tool, test or document names it as `M.NAME`, `M:NAME` (a site key) or
+`.NAME`. Text, not the compiler's index (`dump-ide` records uses, but per program and with the
+library's noise): a collision keeps an item, never drops one, and the compiler judges every
+change (a `pub` dropped that another module needs is an error; a function left unused is
+`dead_code`; `klc check --test` for the unit tests' uses).
+
+On main 68ea8933 its first form (without `shown`) found 18 unused and 471 local outside the
+avoided files (the review counted 13 unused, by name). The first run that dropped every local `pub` met 125 "the pub struct `S`
+shows the private struct `T`" errors; those types got `pub` back, and the `shown` verdict now
+predicts exactly them (on 68ea8933: 344 local, 125 shown; 340 made private, `Cov.wild` removed
+once private, and the five kept below). A method of a type that isn't pub shows nothing (`Plan.new`
+names `Plan`, a private struct).
+
+### 139.2 What changed
+
+- **Removed (20):** `check.copy_holder`, `Ck.wrote_view` (with its never-reached `ide.wrote` site,
+  `check:wrote_view#1`), `debuginfo.mstr`, `docb.find`, `docb.MAX_NAMES`, `Hir.post_stmt`,
+  `lsp.handle` (its comment moved to `handle_as`), `markdown.FLAGS` (its comment to `is_flag`, which
+  holds the same three words), `pipeline.REACHED_INSTANCES`, `REACHED_PARTS`, `REACHED_HANDLERS`,
+  `REACHED_LOST` (a comment now says what 3 to 6 mean: `REACHED_BORROW` + mono's steps),
+  `symtab.W_STR`, `W_STRING`, `W_BOOL` (a comment keeps ids 43 to 45 in the word table),
+  `View.rank`, `Tys.n_structs`, `Tys.storable_why`; then cover.kl's `Cov.wild`, which
+  `dead_code` found once it was private, and dumphir.kl's `Pr`, a private struct its own comment
+  called unused.
+- **Made private (340):** every other item only its own module uses, but the 125 shown types
+  and the five below. Among them pipeline.kl's `drive`, `Plan`, `Driven`, `Begun` and the
+  `STOP_*`/`TYS_*`/`PHASES_*` constants, the P6 review's n7 (OPEN_ITEMS).
+- **Kept pub:** the 125 shown types; and five helpers only check uses today, `copy_i64s`,
+  `trim_start`, `starts_with`, `ends_with` and `contains`, because int16's P8a moves them to
+  listtext.kl, where the checker uses them from another module (dropping `pub` conflicted with
+  that move). Nothing was kept only because a test or tool names it: the unit tests are `test fn`s
+  in klk's modules (uses like any other), and the tools name sites and frames
+  (`check:wrote_view#1` above, frames.py's `field_access`), which a dropped `pub` doesn't rename.
+
+klk's IR changes only by the removed items (compared before 139.3's `--help-env`, which adds its
+text and its branch): the base and the new tree built by the same klc at both targets, compared
+with irnorm.py (`--mask` the 11 files whose lines moved), differ in the four functions that were
+lowered (`copy_holder`, `mstr`, and in klc-tools `docb.find`, `lsp.handle`),
+the removed globals, `Option<docb.Builtin>` and `dumphir.Pr`'s types, and nothing else. The 340
+dropped `pub`s change no byte. Plain programs' IR doesn't change (the expect gate's IR digests).
+
+### 139.3 The test switches
+
+Every environment variable klc or klc-tools reads is now listed in one place,
+ARCHITECTURE.md section 8 ("Environment variables and test switches": a table of the switches
+with where each is read, what it does and which test sets it, and the variables a user may set),
+and for a user in the new `klc --help-env` (main.kl `HELP_ENV`); `klc --help` ends with a line
+naming it. The switches: `KLK_BRIDGE_FAULT`, `KLK_EXPR_SHIFT`, `KLK_PHASES`, `KLC_NO_I_LIBS`,
+`KLC_NO_J_LIBS`, `KLK_LINT_SPOIL`, `KLK_LINT_PROBE`, `KLK_LINT_PAUSE`, `KLK_LINT_TIMES`,
+`KLK_LSP_FAULT`, `KLK_LSP_NOCACHE`, `KLK_LSP_CACHECHECK`, `KLK_LSP_STATS`, `KLK_SELFCHECK_TRACE`
+and `KLK_PINNED` (which does nothing). The user's: `KLC_HOST`, `KLC_CLANG`, `KLC_KLAUSSCPU_CLANG`,
+`KLAUSSCPU_LLVM_BIN`, `KLC_AR`, `KLC_KLAUSSCPU_RUNTIME`, `KLC_KLAUSSCC`, `KLK_LIB`, `TMPDIR`,
+`KLC_LSP_LOG`, `KLC_LSP_LOG_MAX`, `KLK_LSP_WATCHDOG`, `XDG_CACHE_HOME`/`HOME`; and klc's own to
+its children, `KLC_TOOLS_PARENT`, `KLC_TOOLS_VERSION`, `KLC_TEST`. No switch's behaviour changed;
+none moved behind a build flag (each costs one `getenv` where it acts, and the gates run the
+shipped binary). expect.py's `cli` records gain `--help-env`; `--help`'s records change by the
+new line.
+
+### 139.4 Deferred: the items in int16's files
+
+`unusedpub.py` on this branch lists 85 items in the files left alone (84 local, 1 unused); some
+of the types may turn out `shown` once their files' functions go private. For after int16:
+
+- build.kl (2): `HEADER_MARK`, `header_path`
+- diag.kl (2): `suggest2`, `Source.line_text`
+- doctest.kl (7): `TestOptions`, `DocTest`, `example_program`, `push_test`, `doc_tests`,
+  `run_tests`, `test_main`
+- klfmt.kl (5): `format_text`, `same_tokens`, `line_starts`, `unified_diff`, `USAGE`
+- lexer.kl (2): `text_of`, `utf8_len`
+- lint.kl (10): `ALLOW`, `WARN`, `DENY`, `name`, `total`, `group`, `default_level`, `auto_fix`,
+  `summary`, `explain`
+- lint_rules.kl (6): `UNREACHABLE_CODE`, `ABSURD_COMPARE`, `DEAD_CODE`, `SAME_OPERANDS`,
+  `IF_SAME_THEN_ELSE`, `NEEDLESS_RANGE_LOOP`
+- loans.kl (1): `NO_LOAN`
+- lsp_base.kl (7): `char_len`, `library_copy`, `Front`, `FRONT`, `view_file`, `FAILED`, `mod_at`
+- lsp_common.kl (4): `last_segment`, `inst_text`, `inst_text_of`, `impl_trait_text`
+- lsp_complete_traits.kl (2): `without_line`, `same_label`
+- lsp_hover.kl (1): `describe`
+- lsp_lifetimes.kl (4): `owner_eq`, `collapse`, `label_of`, `label_uses`
+- lsp_log.kl (12): `F_ANALYSIS`, `F_REQUEST`, `F_WRITE`, `F_CRASH`, `F_RESTORE`, `F_ANSWERED`,
+  `F_PUBLISHED`, `F_NOTIFY`, `F_HANG`, `F_STALE`, `F_STALE_START`, `Faults.count_of`
+- lsp_rename.kl (9): `What`, `Target`, `target_at`, `Shift`, `MapFile`, `Mapper`, `Edited`,
+  `Verified`, `same_def`
+- lsp_server.kl (8): `slow_text`, `text_digest`, `LOST_EDIT`, `has_whole_text`, `carried`,
+  `Server.send`, `Server.invalidate`, `Server.main_of`
+- lsp_sig.kl (1): `in_header`
+- spill.kl (2): `none` (nothing uses it: delete), `create`
+
+### 139.5 Checks
+
+| check | result |
+|---|---|
+| `bootstrap/build.sh` (under the lock) | the fixed point holds: IR_b == IR_c, x86_64-linux 84,328,575 bytes, klausscpu-linux 84,329,284 |
+| klk's IR against 68ea8933's (the same klc, irnorm.py, both programs and targets) | only the removed items (139.2) |
+| `klc check --test klk/main.kl`, `klk/tools.kl` | accepted |
+| `klc lint -D warnings klk/main.kl klk/tools.kl` | silent |
+| `klc fmt --check klk/*.kl` | clean |
+| `sh6.py sites` | written again: 16 sites' lines moved, `check:wrote_view#1` gone |
+| expect.py `--update` | `cli --help`, `cli -h`, `cli help` (the new last line) and `cli --help-env` (new), by key |
+| `git merge-tree` with int16 | conflicts only where main and int16 conflict already (OPEN_ITEMS.md, SELF_HOSTING_PLAN.md, lsp_base.kl); no privatised or removed item is named by int16's added lines; sh6-sites.txt merges but must be regenerated after the merge |
+
+gates.sh `--only build-info,corpus,expect,unittests,lint,lintrepo,fixedpoint,suite` under the lock
+(GATES_CARGO the cargo slot), at 31d058ef: every gate passed.
+
+| gate | jobs | result |
+|---|---|---|
+| build-info, corpus | | pass |
+| expect | 25,981 | pass, 0 differ |
+| lint | 1,694 | pass, 0 differ |
+| lintrepo | 298 programs and the library | pass |
+| unittests | 22 + 35 | pass |
+| fixedpoint | | pass, held (dumps identical) |
+| suite | 16,645 | pass, 0 failed |
+
+Peaks (stage 2 RSS, ceiling 123,904 KiB): x86_64-linux 112,228 KiB, klausscpu-linux 113,984 KiB.
+The full gates were not run (the brief stops before them).
