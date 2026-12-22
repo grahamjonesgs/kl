@@ -351,7 +351,7 @@ pub struct Names {
     /// The F8 forms' spans (`(lo, hi)`), and the locals declared with a
     /// written type that is an F8 view (`let p: *str = ..`, their names'
     /// spans; check.kl records them). The bridge moves both into the
-    /// `Program`: f8walk.kl reads them, and holders.kl the forms.
+    /// `Program`: addrviews.kl reads them, and holders.kl the forms.
     f8_forms: collections.HashSet<IdPair>,
     f8_written: collections.HashSet<IdPair>,
     /// `(trait, first argument)` of each type parameter's bound instances and
@@ -3493,7 +3493,7 @@ impl Names {
 
     /// The program has F8 forms. (Only `Names.f8`: the type table's own
     /// `tys.f8` stays false while names collects, set only around a
-    /// question (`f8_pointee_in_f8`, hir.kl, f8walk.kl); the HIR's is the
+    /// question (`f8_pointee_in_f8`, hir.kl, addrviews.kl); the HIR's is the
     /// program's.)
     pub fn set_f8(var self) {
         self.f8 = true;

@@ -1,5 +1,5 @@
 //! R9 in-place walk (milestone R9, SH5f). Stage: ownership, a pass over the
-//! bridged `Program`, run by pipeline.kl before `f8walk.walk` and the graphs
+//! bridged `Program`, run by pipeline.kl before `addrviews.walk` and the graphs
 //! (only when `p.admitted.closures` is not empty).
 //!
 //! In an admitted closure's body (a closure whose R9 parameters the checker

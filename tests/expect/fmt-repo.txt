@@ -1286,6 +1286,9 @@ same
 == fmt examples/uart_hello.kl
 same
 
+== fmt klk/addrviews.kl
+same
+
 == fmt klk/ast.kl
 same
 
@@ -1415,9 +1418,6 @@ same
 == fmt klk/expand.kl
 same
 
-== fmt klk/f8walk.kl
-same
-
 == fmt klk/flow.kl
 same
 
@@ -1442,13 +1442,13 @@ same
 == fmt klk/ide.kl
 same
 
+== fmt klk/inplaceparams.kl
+same
+
 == fmt klk/instcheck.kl
 same
 
 == fmt klk/instreg.kl
-same
-
-== fmt klk/jlib.kl
 same
 
 == fmt klk/json.kl
@@ -1458,6 +1458,9 @@ same
 same
 
 == fmt klk/lexer.kl
+same
+
+== fmt klk/libregions.kl
 same
 
 == fmt klk/libtext.kl
@@ -1575,9 +1578,6 @@ same
 same
 
 == fmt klk/pipeline.kl
-same
-
-== fmt klk/r9walk.kl
 same
 
 == fmt klk/recviews.kl

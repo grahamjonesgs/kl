@@ -411,87 +411,87 @@ trait D: B + C { fn d(self); }
 fn f(x: *const dyn D) {}
 fn main() {}
 
-== jlib.tests/libraries_need_no_region.1.kl	jlib.tests.libraries_need_no_region	--target x86_64-linux --mmio mock	20
+== libregions.tests/libraries_need_no_region.1.kl	libregions.tests.libraries_need_no_region	--target x86_64-linux --mmio mock	20
 use c;
 fn main() {}
 
-== jlib.tests/libraries_need_no_region.2.kl	jlib.tests.libraries_need_no_region	--target x86_64-linux --mmio mock	24
+== libregions.tests/libraries_need_no_region.2.kl	libregions.tests.libraries_need_no_region	--target x86_64-linux --mmio mock	24
 use fixed;
 fn main() {}
 
-== jlib.tests/libraries_need_no_region.3.kl	jlib.tests.libraries_need_no_region	--target x86_64-linux --mmio mock	21
+== libregions.tests/libraries_need_no_region.3.kl	libregions.tests.libraries_need_no_region	--target x86_64-linux --mmio mock	21
 use fs;
 fn main() {}
 
-== jlib.tests/libraries_need_no_region.4.kl	jlib.tests.libraries_need_no_region	--target x86_64-linux --mmio mock	24
+== libregions.tests/libraries_need_no_region.4.kl	libregions.tests.libraries_need_no_region	--target x86_64-linux --mmio mock	24
 use ascii;
 fn main() {}
 
-== jlib.tests/libraries_need_no_region.5.kl	jlib.tests.libraries_need_no_region	--target x86_64-linux --mmio mock	23
+== libregions.tests/libraries_need_no_region.5.kl	libregions.tests.libraries_need_no_region	--target x86_64-linux --mmio mock	23
 use uart;
 fn main() {}
 
-== jlib.tests/libraries_need_no_region.6.kl	jlib.tests.libraries_need_no_region	--target x86_64-linux --mmio mock	26
+== libregions.tests/libraries_need_no_region.6.kl	libregions.tests.libraries_need_no_region	--target x86_64-linux --mmio mock	26
 use display;
 fn main() {}
 
-== jlib.tests/libraries_need_no_region.7.kl	jlib.tests.libraries_need_no_region	--target x86_64-linux --mmio mock	22
+== libregions.tests/libraries_need_no_region.7.kl	libregions.tests.libraries_need_no_region	--target x86_64-linux --mmio mock	22
 use fmt;
 fn main() {}
 
-== jlib.tests/libraries_need_no_region.8.kl	jlib.tests.libraries_need_no_region	--target x86_64-linux --mmio mock	22
+== libregions.tests/libraries_need_no_region.8.kl	libregions.tests.libraries_need_no_region	--target x86_64-linux --mmio mock	22
 use cpu;
 fn main() {}
 
-== jlib.tests/libraries_need_no_region.9.kl	jlib.tests.libraries_need_no_region	--target x86_64-linux --mmio mock	24
+== libregions.tests/libraries_need_no_region.9.kl	libregions.tests.libraries_need_no_region	--target x86_64-linux --mmio mock	24
 use board;
 fn main() {}
 
-== jlib.tests/libraries_need_no_region.10.kl	jlib.tests.libraries_need_no_region	--target x86_64-linux --mmio mock	23
+== libregions.tests/libraries_need_no_region.10.kl	libregions.tests.libraries_need_no_region	--target x86_64-linux --mmio mock	23
 use iter;
 fn main() {}
 
-== jlib.tests/libraries_need_no_region.11.kl	jlib.tests.libraries_need_no_region	--target x86_64-linux --mmio mock	23
+== libregions.tests/libraries_need_no_region.11.kl	libregions.tests.libraries_need_no_region	--target x86_64-linux --mmio mock	23
 use text;
 fn main() {}
 
-== jlib.tests/libraries_need_no_region.12.kl	jlib.tests.libraries_need_no_region	--target x86_64-linux --mmio mock	22
+== libregions.tests/libraries_need_no_region.12.kl	libregions.tests.libraries_need_no_region	--target x86_64-linux --mmio mock	22
 use num;
 fn main() {}
 
-== jlib.tests/libraries_need_no_region.13.kl	jlib.tests.libraries_need_no_region	--target x86_64-linux --mmio mock	30
+== libregions.tests/libraries_need_no_region.13.kl	libregions.tests.libraries_need_no_region	--target x86_64-linux --mmio mock	30
 use collections;
 fn main() {}
 
-== jlib.tests/libraries_need_no_region.14.kl	jlib.tests.libraries_need_no_region	--target x86_64-linux --mmio mock	22
+== libregions.tests/libraries_need_no_region.14.kl	libregions.tests.libraries_need_no_region	--target x86_64-linux --mmio mock	22
 use ops;
 fn main() {}
 
-== jlib.tests/libraries_need_no_region.15.kl	jlib.tests.libraries_need_no_region	--target x86_64-linux --mmio mock	22
+== libregions.tests/libraries_need_no_region.15.kl	libregions.tests.libraries_need_no_region	--target x86_64-linux --mmio mock	22
 use cmp;
 fn main() {}
 
-== jlib.tests/libraries_need_no_region.16.kl	jlib.tests.libraries_need_no_region	--target x86_64-linux --mmio mock	24
+== libregions.tests/libraries_need_no_region.16.kl	libregions.tests.libraries_need_no_region	--target x86_64-linux --mmio mock	24
 use child;
 fn main() {}
 
-== jlib.tests/libraries_need_no_region.17.kl	jlib.tests.libraries_need_no_region	--target x86_64-linux --mmio mock	25
+== libregions.tests/libraries_need_no_region.17.kl	libregions.tests.libraries_need_no_region	--target x86_64-linux --mmio mock	25
 use random;
 fn main() {}
 
-== jlib.tests/libraries_need_no_region.18.kl	jlib.tests.libraries_need_no_region	--target x86_64-linux --mmio mock	25
+== libregions.tests/libraries_need_no_region.18.kl	libregions.tests.libraries_need_no_region	--target x86_64-linux --mmio mock	25
 use atomic;
 fn main() {}
 
-== jlib.tests/libraries_need_no_region.19.kl	jlib.tests.libraries_need_no_region	--target x86_64-linux --mmio mock	26
+== libregions.tests/libraries_need_no_region.19.kl	libregions.tests.libraries_need_no_region	--target x86_64-linux --mmio mock	26
 use process;
 fn main() {}
 
-== jlib.tests/libraries_need_no_region.20.kl	jlib.tests.libraries_need_no_region	--target x86_64-linux --mmio mock	23
+== libregions.tests/libraries_need_no_region.20.kl	libregions.tests.libraries_need_no_region	--target x86_64-linux --mmio mock	23
 use hash;
 fn main() {}
 
-== jlib.tests/libraries_need_no_region.21.kl	jlib.tests.libraries_need_no_region	--target x86_64-linux --mmio mock	21
+== libregions.tests/libraries_need_no_region.21.kl	libregions.tests.libraries_need_no_region	--target x86_64-linux --mmio mock	21
 use os;
 fn main() {}
 
