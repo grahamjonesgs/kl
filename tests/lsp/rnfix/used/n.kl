@@ -1,0 +1,6 @@
+//! A module that uses the program m.kl as a module, loaded by no program.
+use m;
+
+pub fn g() -> i64 {
+    m.f() + 1
+}

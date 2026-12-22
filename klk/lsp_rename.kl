@@ -11,7 +11,9 @@
 //! replaced (the last, in `m.x`). Labels (`'outer`) come from the analysis' labels (lsp_base.kl
 //! finds them while the bodies are there), lifetimes from lsp_lifetimes.kl.
 //!
-//! A module's item is renamed in every program that uses its file (`programs_using`). Refused,
+//! A module's item is renamed in every program that uses its file (`programs_using`), and so is a
+//! program's own item when another file uses the program's file as a module (`used_elsewhere`,
+//! the RN review's p1). Refused,
 //! with klc's messages: what isn't the program's own, `self`, `Self`, `main`, `extern fn` and
 //! `export fn`, modules, a program with syntax errors, a new name that isn't an identifier or is
 //! a keyword or built-in name, a new name that clashes (`clash`), a name in code klc didn't
@@ -522,6 +524,12 @@ fn file_path(a: *const Analysis, k: i64) -> Option<String> {
         match modules.part_at(&a.mm.list[m], base) {
             Some(pi) => p = a.mm.list[m].parts[pi].path.clone(),
             None => {
+                // (The RN review's p3: a file the loader read and didn't load, its text kept in
+                // its place (modules.kl `owner_of`: a part given as the program's file that its
+                // owner doesn't list), is no module's file, not the module's before it.)
+                if a.src.files[k].path[..] != a.mm.list[m].path[..] {
+                    return None;
+                }
                 let d = a.mm.list[m].disk.clone()?;
                 p = d;
             }
@@ -2358,6 +2366,103 @@ fn listed(decl: str, stem_shown: str) -> Result<[dyn]String, String> {
     Ok(ps)
 }
 
+/// The RN review's p2: the names a `use` of a file that loads `decl` (node 0 of `g`) may give:
+/// `decl`'s module (`stem`), then each module that loads it by the graph (not a part, which is
+/// named by `part`, and not a program, which is used rarely: a broken file that names one isn't
+/// refused for it). A file that doesn't parse may have lost its `use` of one of them to its
+/// syntax error, so klc can't tell whether it loads `decl`.
+fn names_reaching(g: *const Graph, stem: str) -> [dyn]String {
+    var out: [dyn]String = [];
+    out.push(format(stem));
+    let reach = g.reaching(0);
+    for j in 1..g.nodes.len {
+        let n = &g.nodes[j];
+        if reach[j] && n.read && !n.main && n.of.len == 0 {
+            if let Some(st) = paths.file_stem(n.path[..]) {
+                if !in_list_s(out[..], st) {
+                    out.push(format(st));
+                }
+            }
+        }
+    }
+    out
+}
+
+fn in_list_s(xs: []const String, n: str) -> bool {
+    for x in xs.iter() {
+        if x[..] == n {
+            return true;
+        }
+    }
+    false
+}
+
+/// The first of `users` (`names_reaching`) that `text` has as a word.
+fn mentioned(text: str, users: []const String) -> Option<String> {
+    for n in users.iter() {
+        if has_word(text, n[..]) {
+            return Some(n.clone());
+        }
+    }
+    None
+}
+
+/// The RN review's p1: does a `.kl` file of `decl`'s directory, or an open document, other than
+/// `decl` name `decl`'s module in a `use` or a `part` (read as the graph reads a file: its text
+/// parsed alone; only the files that mention the module as a word are parsed)? A program's own
+/// item is then renamed in the files that load the program's file as a module too.
+fn used_elsewhere(open: []const OpenRef, decl: str) -> bool {
+    let stem = format(paths.file_stem(decl).unwrap_or(""));
+    let dir = format(paths.parent(decl).unwrap_or(""));
+    var ps: [dyn]String = [];
+    if dir.len > 0 {
+        if let Ok(es) = fs.read_dir(dir[..]) {
+            for e in es.iter() {
+                let n = e.name[..];
+                if n.len > 3 && n[n.len - 3..] == ".kl" {
+                    ps.push(paths.join(dir[..], n));
+                }
+            }
+        }
+    }
+    for d in open.iter() {
+        ps.push(d.path.clone());
+    }
+    for p in ps.iter() {
+        if lsp_base.same_file(p[..], decl) {
+            continue;
+        }
+        var n = Node { key: [], path: p.clone(), uri: [], text: [], read: false, not_utf8: false, main: false, parses: true, names: [], edges: [], of: [], owner: -1 };
+        var is_open = false;
+        for d in open.iter() {
+            if lsp_base.same_file(d.path[..], p[..]) {
+                n.text = d.text.clone();
+                is_open = true;
+                break;
+            }
+        }
+        if !is_open {
+            match os.read_file(p[..]) {
+                Ok(b) => n.text = b,
+                Err(_) => continue,
+            }
+        }
+        if paths.valid_up_to(n.text[..]) != n.text.len || !has_word(n.text[..], stem[..]) {
+            continue;
+        }
+        // (Beside `decl`: a `use` resolves to NAME.kl beside the file that names it.)
+        let pd = format(paths.parent(p[..]).unwrap_or(""));
+        if !lsp_base.same_file(paths.join(pd[..], format(stem, ".kl")[..])[..], decl) {
+            continue;
+        }
+        links(&n);
+        if in_list_s(n.names[..], stem[..]) {
+            return true;
+        }
+    }
+    false
+}
+
 /// RN: which of the files `ps` (nodes `ix` of `g`) a rename of an item of `decl` (node 0)
 /// analyses: `cand` the candidates, `covered` those another candidate reaches (a module among them
 /// is analysed only if no analysis made loads it), `have` the document's program (`have_path`).
@@ -2367,11 +2472,12 @@ struct Choice {
     have: [dyn]bool,
 }
 
-fn choose(g: *const Graph, ix: []const i64, ps: []const String, decl: str, stem: str, have_path: Option<String>) -> Choice {
+fn choose(g: *const Graph, ix: []const i64, ps: []const String, decl: str, users: []const String, have_path: Option<String>) -> Choice {
     let reach = g.reaching(0);
     // The candidates: the files that load `decl` by the graph (a part through its module, unless
     // the module is `decl`'s: then `decl` is its program's own), the document's program, and the
-    // files that mention the module and don't parse (refused below unless they load it).
+    // files that mention the module, or a module that loads it (`users`, the RN review's p2), and
+    // don't parse (refused below unless they load it).
     var cand: [dyn]bool = [];
     var is_have: [dyn]bool = [];
     for i in 0..ps.len {
@@ -2386,7 +2492,7 @@ fn choose(g: *const Graph, ix: []const i64, ps: []const String, decl: str, stem:
         } else if h {
             c = true;
         } else {
-            c = reach[ix[i]] || (n.owner > 0 && reach[n.owner]) || (!n.parses && has_word(n.text[..], stem[..]));
+            c = reach[ix[i]] || (n.owner > 0 && reach[n.owner]) || (!n.parses && mentioned(n.text[..], users).is_some());
         }
         cand.push(c);
         is_have.push(h && c);
@@ -2415,7 +2521,8 @@ fn choose(g: *const Graph, ix: []const i64, ps: []const String, decl: str, stem:
 /// the modules there that load it but are loaded by no other such file, each analysed as a module.
 /// Refused: a directory of more than `MAX_SCAN` `.kl` files, a file that mentions the module but
 /// isn't UTF-8, a file analysed that can't be (an internal error), and one that mentions the
-/// module and doesn't parse but doesn't load it.
+/// module, or a module that loads it (the RN review's p2: `names_reaching`), and doesn't parse but
+/// doesn't load it.
 ///
 /// RN (SELF_HOSTING_PLAN §132): which files load `decl` is read from the module graph first
 /// (`Graph`: each file's `use`s and parts, resolved as the loader resolves them; a file that
@@ -2445,7 +2552,8 @@ fn programs_using(sv: *Server, decl: str, have: *Option<Analysis>, have_path: Op
         }
     }
     let (g, ix) = graph_of(decl, ps[..], open[..]);
-    let ch = choose(&g, ix[..], ps[..], decl, stem[..], have_path);
+    let users = names_reaching(&g, stem[..]);
+    let ch = choose(&g, ix[..], ps[..], decl, users[..], have_path);
     let cand = ch.cand;
     let covered = ch.covered;
     let is_have = ch.have;
@@ -2502,7 +2610,7 @@ fn programs_using(sv: *Server, decl: str, have: *Option<Analysis>, have_path: Op
                     continue;
                 }
             }
-            let mentions = has_word(n.text[..], stem[..]);
+            let mentions = mentioned(n.text[..], users[..]);
             var a = if is_have[i] {
                 take(have).unwrap()
             } else {
@@ -2518,8 +2626,15 @@ fn programs_using(sv: *Server, decl: str, have: *Option<Analysis>, have_path: Op
                 if is_have[i] {
                     *have = Some(a);
                 }
-                if mentions && !n.parses {
-                    return Err(format(name, " mentions `", stem_shown, "` and has a syntax error, so klc can't tell whether it uses ", stem_shown, ".kl: fix it first"));
+                if let Some(via) = mentions {
+                    if !n.parses {
+                        if via == stem {
+                            return Err(format(name, " mentions `", stem_shown, "` and has a syntax error, so klc can't tell whether it uses ", stem_shown, ".kl: fix it first"));
+                        }
+                        // (The RN review's p2: a module that loads `decl`.)
+                        let (via_shown, _) = textfmt.lossy(via[..]);
+                        return Err(format(name, " mentions `", via_shown, "` (a module that uses ", stem_shown, ".kl) and has a syntax error, so klc can't tell whether it uses ", stem_shown, ".kl: fix it first"));
+                    }
                 }
                 continue;
             }
@@ -2685,7 +2800,9 @@ fn rename_in(sv: *Server, p: *const Json) -> Result<Json, String> {
                     }
                 }
             }
-            if !(doc_is_program && k == 0) {
+            // (The RN review's p1: a program's own item is renamed in the files that load the
+            // program's file as a module too, when there are any.)
+            if !(doc_is_program && k == 0) || used_elsewhere(sv.open_docs()[..], decl_file[..]) {
                 // RN: the document's analysis, when it is its open program's seen as the module
                 // (`fresh`, R4b), is the analysis the scan would make of that program: taken in
                 // its place, unviewed, and the reference (`rf`).
@@ -3077,7 +3194,8 @@ test fn rename_reads_the_module_graph() {
     assert(ps.len == 10);
     let none: [dyn]OpenRef = [];
     let (g, ix) = graph_of(decl, ps[..], none[..]);
-    let ch = choose(&g, ix[..], ps[..], decl, "m", None);
+    let users = names_reaching(&g, "m");
+    let ch = choose(&g, ix[..], ps[..], decl, users[..], None);
     var made: String = [];
     var later: String = [];
     for i in 0..ps.len {
@@ -3092,4 +3210,31 @@ test fn rename_reads_the_module_graph() {
     }
     assert(made == "a.kl b.kl r.kl t.kl ");
     assert(later == "n.kl q.kl q_x.kl ");
+}
+
+/// The RN review's p1 and p2 (SELF_HOSTING_PLAN §132.7): tests/lsp/rnfix/used/m.kl, a program,
+/// is used as a module by p.kl and n.kl (p.kl by none); broken/p.kl doesn't parse and names `n`,
+/// a module that loads broken/m.kl, so it is a candidate (for the refusal) though it never
+/// names `m`.
+test fn rename_review_fixups_graph() {
+    let none: [dyn]OpenRef = [];
+    assert(used_elsewhere(none[..], "tests/lsp/rnfix/used/m.kl"));
+    assert(!used_elsewhere(none[..], "tests/lsp/rnfix/used/p.kl"));
+    let decl = "tests/lsp/rnfix/broken/m.kl";
+    let ps = match listed(decl, "m") {
+        Ok(x) => x,
+        Err(_) => [],
+    };
+    assert(ps.len == 3);
+    let (g, ix) = graph_of(decl, ps[..], none[..]);
+    let users = names_reaching(&g, "m");
+    assert(users.len == 2 && users[0] == "m" && users[1] == "n");
+    let ch = choose(&g, ix[..], ps[..], decl, users[..], None);
+    var cands: String = [];
+    for i in 0..ps.len {
+        if ch.cand[i] {
+            append(&cands, lsp_base.last_part(ps[i][..]), " ");
+        }
+    }
+    assert(cands == "n.kl p.kl ");
 }

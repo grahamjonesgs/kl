@@ -1,0 +1,14 @@
+//! The module whose method `mk` is renamed (the RN review's p2).
+pub struct S {
+    v: i64,
+}
+
+impl S {
+    pub fn mk(self) -> i64 {
+        self.v
+    }
+}
+
+pub fn make() -> S {
+    S { v: 1 }
+}

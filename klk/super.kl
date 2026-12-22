@@ -131,23 +131,39 @@
 //! **Kills from outside** (RN, SELF_HOSTING_PLAN §132). A worker ended by SIGKILL, SIGTERM, SIGINT
 //! or SIGHUP that this process didn't send (not the watchdog's, not a rename's cancel) and that
 //! didn't say `Z` (lsp_log.kl `die`: a fault spec's death, which stands for a crash) was killed
-//! from outside: the kernel out of memory, or a person. It is said so on stderr, with the signal,
-//! and recovered as above, but not as klc's internal error:
+//! from outside: the kernel out of memory (SIGKILL alone), or another process. It is said so on
+//! stderr, with the signal, and recovered as above, but not as klc's internal error (the texts
+//! say "(out of memory, or by another process)" for SIGKILL, "(by another process)" for the
+//! others: lsp_server.kl `killed_why`):
 //! - in an analysis: failed at that text, as the watchdog's (`slow`, with minus the signal for its
 //!   seconds: lsp_server.kl `slow_text`), "klc's analysis of this file was killed by signal N (out
 //!   of memory, or by another process); edit the file to try again";
 //! - in a request or one of its probes: answered -32803, "klc lsp's worker was killed by signal N
 //!   while answering `METHOD` (out of memory, or by another process)" (lsp_server.kl
 //!   `killed_text`), the request not given again;
-//! - between messages: absorbed (nothing was under way; the next worker takes the session over),
-//!   so idle kills don't end the server; in a notification or a publish's writing: as before.
+//! - between messages, or in a restore with no analysis under way: absorbed (nothing of the
+//!   session's was under way; the next worker takes it over), so idle kills don't end the server;
+//!   in a notification or a publish's writing: as before.
+//! Kills from outside have their own, looser limit (the RN review's m1, §132.7): each is absorbed,
+//! but more than `OUTSIDE_LIMIT` (30) in 60 seconds end the server ("its worker was killed from
+//! outside more than 30 times in a minute, the last by signal N ..."), and at the
+//! `OUTSIDE_TELL`th (3rd) in 60 seconds the client is told once (`window/showMessage`), since a
+//! killer slower than the limit would otherwise keep the server restarting without a word to the
+//! client.
 //!
 //! **Cancelling a rename** (RN). A `$/cancelRequest` of the `textDocument/rename` the worker is
 //! running (it can take seconds: every program that loads the module is analysed, twice) stops
 //! the worker as the watchdog does, and the rename is answered RequestCancelled (-32800) here
 //! unless its answer was relayed already; nothing is poisoned and the rest of the batch is given
 //! to the next worker. Other requests are short, and a stop costs the analyses the next worker
-//! makes again, so their cancels are the worker's, as before (only in their batch).
+//! makes again, so their cancels are the worker's, as before (only in their batch). The watchdog
+//! is disarmed at the stop, as at its own. (The RN review's m2, §132.7.) The control lines that
+//! have arrived are read first, so a rename the worker has finished isn't stopped; and a stop that
+//! lands after the worker has gone on anyway (it wrote the answer, its `S` and the next message's
+//! `M` in the moment before the kill) is never counted: the message it lands in (a request, a
+//! notification, a publish) is given again as if it hadn't been delivered (a notification's
+//! `tries` unchanged). The fault spec `cancel-late` (the supervisor's own, lsp_log.kl) places that
+//! kill for the tests.
 //!
 //! **The client's reading** (RN). While more than `OUT_HIGH` bytes wait for the client, the
 //! worker's output isn't read: its pipe fills and the worker waits in its write, as klc writing to
@@ -179,6 +195,13 @@ let F_SETFL: i32 = 4;
 let HARD_LIMIT: i64 = 5;
 let ALL_LIMIT: i64 = 1000;
 
+/// The RN review's m1 (§132.7): the kills from outside in 60 seconds that end the server, and the
+/// count at which the client is told (once). Looser than HARD_LIMIT, since each is absorbed: an
+/// editor's session may see a few (the kernel's OOM killer, a person), but a killer that never
+/// stops must end the server.
+let OUTSIDE_LIMIT: i64 = 30;
+let OUTSIDE_TELL: i64 = 3;
+
 /// RN: the bytes waiting for the client past which the worker's output isn't read (4 MiB).
 let OUT_HIGH: i64 = 4194304;
 
@@ -198,6 +221,9 @@ struct Msg {
     uri: String,
     /// A notification given again after a worker died in it (C1): 1. A second death drops it.
     tries: i64,
+    /// A `$/cancelRequest`'s `params.id` (else Null), read once as it is framed (the RN review's
+    /// n5: `cancel_running` compares it on every turn of the loop).
+    cancels: Json,
 }
 
 /// C2: the watchdog's floor, and its factor over a document's last good analysis (the adaptive
@@ -341,6 +367,14 @@ struct Super {
     stopped: Option<i64>,
     /// RN: the worker was stopped to cancel the request of this id (a rename): Null if not.
     cancelling: Json,
+    /// The RN review's m2: the fault spec `cancel-late` (lsp_log.kl `super_fault`): a pending
+    /// cancel of the batch's rename stops the worker even after it has gone on from the rename,
+    /// as a kill that lands late would.
+    cancel_late: bool,
+    /// The RN review's m1: the times of the kills from outside (`OUTSIDE_LIMIT`), and whether the
+    /// client was told of them (`OUTSIDE_TELL`).
+    outside: [dyn]u64,
+    told_outside: bool,
     /// The stops since the worker's last `B` (C2 review, MINOR-2).
     stop_run: i64,
     /// The worker has been given a batch (not only started): its `B` is a batch done.
@@ -417,6 +451,9 @@ pub fn run(args: []const str) -> i64 {
         slow: [],
         stopped: None,
         cancelling: Json.Null,
+        cancel_late: lsp_log.super_fault("cancel-late"),
+        outside: [],
+        told_outside: false,
         stop_run: 0,
         gave: false,
         fr_i: 0,
@@ -1239,8 +1276,9 @@ impl Super {
         let cancel = take(&self.cancelling);
         let cancelled = !cancel.is_null();
         if sig > 0 {
-            let at = if self.armed { self.stopped_in() } else { format("waiting for a batch") };
-            os.eprint(format("klc lsp: its worker was killed by signal ", sig, " (out of memory, or by another process) in ", at, "\n")[..]);
+            // (The RN review's n2: "while waiting for a batch", or "in" what it was doing.)
+            let at = if self.armed { format("in ", self.stopped_in()) } else { format("while waiting for a batch") };
+            os.eprint(format("klc lsp: its worker was killed by signal ", sig, " ", lsp_server.killed_why(sig), " ", at, "\n")[..]);
         }
         self.armed = false;
         if let Some(secs) = stopped {
@@ -1272,6 +1310,11 @@ impl Super {
                     poison.push(u);
                     absorbed = true;
                 }
+            } else if sig > 0 {
+                // (The RN review's m1: killed from outside in a restore with no analysis under
+                // way, its replay or before it: as between messages, absorbed; the kills from
+                // outside have their own limit below.)
+                absorbed = true;
             }
             for m in self.batch.iter() {
                 resend.push(m.clone_msg());
@@ -1368,6 +1411,12 @@ impl Super {
                         self.say(Obj.new().put("jsonrpc", json.s("2.0")).put("id", m.id.clone()).put("error", e).done());
                         absorbed = true;
                     }
+                } else if cancelled && dying.is_none() {
+                    // (The RN review's m2 (a): a rename's cancel whose kill landed after the
+                    // worker had gone on to this notification: not its death. Given again as it
+                    // was, its `tries` unchanged, and not counted.)
+                    from = k;
+                    absorbed = true;
                 } else if dying.is_none() {
                     // A notification death (C1): given again once (`tries`); after a second
                     // death, dropped (`lose`). Both count toward the limit.
@@ -1399,6 +1448,11 @@ impl Super {
                 // The batch's end is given again: the documents whose notifications were relayed
                 // aren't published again. (No request is given again.)
                 self.probe_fail = [];
+                if cancelled {
+                    // (The RN review's m2 (a): a rename's cancel whose kill landed in the batch's
+                    // publish: not the publish's death, not counted.)
+                    absorbed = true;
+                }
                 if self.w.mark == 'P' {
                     var left: [dyn]String = [];
                     for u in self.dirty.iter() {
@@ -1435,11 +1489,25 @@ impl Super {
         if (self.hard.len) > HARD_LIMIT || (self.deaths.len) > ALL_LIMIT {
             let n = if (self.hard.len) > HARD_LIMIT { HARD_LIMIT } else { ALL_LIMIT };
             if sig > 0 {
-                os.eprint(format("klc lsp: its worker died more than ", n, " times in a minute, the last killed by signal ", sig, " (out of memory, or by another process)\n")[..]);
+                os.eprint(format("klc lsp: its worker died more than ", n, " times in a minute, the last killed by signal ", sig, " ", lsp_server.killed_why(sig), "\n")[..]);
             } else {
                 os.eprint(format("klc lsp: its worker died more than ", n, " times in a minute (an internal error); please report it\n")[..]);
             }
             return false;
+        }
+        // The RN review's m1: the kills from outside, absorbed above, have their own limit, and
+        // the client is told once when they repeat.
+        self.outside = recent(self.outside[..], now);
+        if sig > 0 {
+            self.outside.push(now);
+            if (self.outside.len) > OUTSIDE_LIMIT {
+                os.eprint(format("klc lsp: its worker was killed from outside more than ", OUTSIDE_LIMIT, " times in a minute, the last by signal ", sig, " ", lsp_server.killed_why(sig), "\n")[..]);
+                return false;
+            }
+            if (self.outside.len) >= OUTSIDE_TELL && !self.told_outside {
+                self.told_outside = true;
+                self.warn(lsp_server.killed_warning(sig, self.outside.len, OUTSIDE_LIMIT));
+            }
         }
         self.batch = resend;
         self.started = 0;
@@ -1573,43 +1641,71 @@ impl Super {
         self.end_batch();
     }
 
-    /// C2: what the worker the watchdog stopped was doing (its stderr line).
     /// RN: is the client behind, more than `OUT_HIGH` bytes waiting for it (the worker's output
     /// isn't read meanwhile)?
     fn held(self) -> bool {
         !self.out_dead && self.out.len - self.out_at > OUT_HIGH
     }
 
+    /// RN: the batch's index of the `textDocument/rename` the worker is running, not answered
+    /// yet, if a `$/cancelRequest` waiting for the next batch names it. (`cancel-late`: the
+    /// batch's last rename the worker has started, even one it has gone on from.)
+    fn cancelled_rename(self) -> Option<i64> {
+        if self.w.pid < 0 || !self.cancelling.is_null() || self.stopped.is_some() || self.restoring || self.started > self.batch.len {
+            return None;
+        }
+        var k = -1;
+        if self.cancel_late {
+            var j = self.started - 1;
+            while j >= 0 && k < 0 {
+                if self.batch[j].request && self.batch[j].method[..] == "textDocument/rename" {
+                    k = j;
+                }
+                j -= 1;
+            }
+        } else if !self.in_pub && self.started > self.done && !(self.w.mark == 'M' && self.w.answered) {
+            k = self.started - 1;
+            if !self.batch[k].request || self.batch[k].method[..] != "textDocument/rename" {
+                return None;
+            }
+        }
+        if k < 0 {
+            return None;
+        }
+        for m in self.pending.iter() {
+            if m.cancels.same(&self.batch[k].id) {
+                return Some(k);
+            }
+        }
+        None
+    }
+
     /// RN: a `$/cancelRequest` waiting for the next batch that names the `textDocument/rename` the
     /// worker is running stops the worker (SIGKILL, as the watchdog does: `recover` answers the
     /// rename RequestCancelled).
+    /// The RN review's m2: the control lines that have arrived are read first, and the rename
+    /// found still running (a worker that has finished it isn't stopped); the watchdog is
+    /// disarmed, as `watch` disarms it, so that it can't stop the dying worker again.
     fn cancel_running(var self) {
-        if self.w.pid < 0 || !self.cancelling.is_null() || self.stopped.is_some() || self.restoring || self.in_pub || self.started <= self.done || self.started > self.batch.len {
+        if self.cancelled_rename().is_none() {
             return;
         }
-        let k = self.started - 1;
-        if !self.batch[k].request || self.batch[k].method[..] != "textDocument/rename" || (self.w.mark == 'M' && self.w.answered) {
-            return;
-        }
-        for m in self.pending.iter() {
-            if m.method[..] != "$/cancelRequest" {
-                continue;
-            }
-            if let Ok(j) = json.parse(m.body[..]) {
-                if let Some(id) = j.get("params") {
-                    if let Some(x) = id.get("id") {
-                        if x.same(&self.batch[k].id) {
-                            os.eprint(format("klc lsp: stopped its worker to cancel `textDocument/rename` (request ", x.text(), ")\n")[..]);
-                            self.cancelling = self.batch[k].id.clone();
-                            let _ = child.kill(self.w.pid, 9);
-                            return;
-                        }
-                    }
-                }
+        if !self.cancel_late && !self.w.ctl_eof {
+            var fds: [dyn]PollFd = [];
+            fds.push(PollFd { fd: self.w.ctl as i32, events: child.POLLIN, revents: 0 });
+            let _ = child.poll(fds[..], 0);
+            if fds[0].revents != 0 {
+                self.read_worker_ctl();
             }
         }
+        let Some(k) = self.cancelled_rename() else { return };
+        os.eprint(format("klc lsp: stopped its worker to cancel `textDocument/rename` (request ", self.batch[k].id.text(), ")\n")[..]);
+        self.cancelling = self.batch[k].id.clone();
+        self.armed = false;
+        let _ = child.kill(self.w.pid, 9);
     }
 
+    /// C2: what the worker the watchdog stopped was doing (its stderr line).
     fn stopped_in(self) -> String {
         if let Some(u) = self.open_a {
             return format("an analysis of ", lsp_base.uri_to_path(u[..]));
@@ -1635,7 +1731,7 @@ impl Super {
 
 impl Msg {
     fn clone_msg(self) -> Msg {
-        Msg { body: self.body.clone(), request: self.request, method: self.method.clone(), id: self.id.clone(), uri: self.uri.clone(), tries: self.tries }
+        Msg { body: self.body.clone(), request: self.request, method: self.method.clone(), id: self.id.clone(), uri: self.uri.clone(), tries: self.tries, cancels: self.cancels.clone() }
     }
 }
 
@@ -1781,7 +1877,8 @@ fn message_of(body: String) -> Option<Msg> {
     let id = m.clone_at(["id"][..]);
     let request = !id.is_null() && method.len > 0;
     let uri = format(m.str_at(["params", "textDocument", "uri"][..]).unwrap_or(""));
-    Some(Msg { body: body, request: request, method: method, id: id, uri: uri, tries: 0 })
+    let cancels = if !request && method[..] == "$/cancelRequest" { m.clone_at(["params", "id"][..]) } else { Json.Null };
+    Some(Msg { body: body, request: request, method: method, id: id, uri: uri, tries: 0, cancels: cancels })
 }
 
 /// Does `next`, the message after the notification `m` dropped (`lose`), make the dropped one

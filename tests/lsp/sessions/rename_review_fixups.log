@@ -1,0 +1,45 @@
+klc-lsp-log 1
+> 75
+{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"capabilities":{}}}
+> 52
+{"jsonrpc":"2.0","method":"initialized","params":{}}
+p
+> 448
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/rnfix/used/m.kl","languageId":"kl","version":1,"text":"//! A program whose file another program uses as a module (the RN review's p1): its item `f`,\n//! renamed here, is renamed in p.kl and n.kl too; its private `h` only here.\npub fn f() -> i64 {\n    1\n}\n\nfn h() -> i64 {\n    2\n}\n\nfn main() {\n    print(f() + h(), \"\\n\");\n}\n"}}}
+p
+> 183
+{"jsonrpc":"2.0","id":2,"method":"textDocument/rename","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/rnfix/used/m.kl"},"position":{"line":2,"character":7},"newName":"make"}}
+p
+> 185
+{"jsonrpc":"2.0","id":3,"method":"textDocument/rename","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/rnfix/used/m.kl"},"position":{"line":11,"character":10},"newName":"make"}}
+p
+> 181
+{"jsonrpc":"2.0","id":4,"method":"textDocument/rename","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/rnfix/used/m.kl"},"position":{"line":6,"character":3},"newName":"hh"}}
+p
+> 376
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/rnfix/broken/m.kl","languageId":"kl","version":1,"text":"//! The module whose method `mk` is renamed (the RN review's p2).\npub struct S {\n    v: i64,\n}\n\nimpl S {\n    pub fn mk(self) -> i64 {\n        self.v\n    }\n}\n\npub fn make() -> S {\n    S { v: 1 }\n}\n"}}}
+p
+> 185
+{"jsonrpc":"2.0","id":5,"method":"textDocument/rename","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/rnfix/broken/m.kl"},"position":{"line":6,"character":11},"newName":"mk2"}}
+p
+> 366
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/rnfix/broken/p.kl","languageId":"kl","version":1,"text":"//! A program whose syntax error swallows its `use n;`: it calls a method of the struct that\n//! n.get gives, and names no other module.\nuse n;\n\nfn main() {\n    print(n.get().mk(), \"\\n\");\n}\n"}}}
+p
+> 185
+{"jsonrpc":"2.0","id":6,"method":"textDocument/rename","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/rnfix/broken/m.kl"},"position":{"line":6,"character":11},"newName":"mk2"}}
+p
+> 263
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/rnfix/unlisted/m.kl","languageId":"kl","version":1,"text":"//! The module whose item `f` is renamed (the RN review's p3).\npub fn f() -> i64 {\n    1\n}\n"}}}
+p
+> 184
+{"jsonrpc":"2.0","id":7,"method":"textDocument/rename","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/rnfix/unlisted/m.kl"},"position":{"line":1,"character":7},"newName":"g"}}
+p
+> 348
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/rnfix/unlisted/q_x.kl","languageId":"kl","version":1,"text":"//! A part that its module q.kl doesn't list, a program that uses m.kl.\npart of q;\nuse m;\n\nfn main() {\n    print(m.f() + own(), \"\\n\");\n}\n\nfn own() -> i64 {\n    2\n}\n"}}}
+p
+> 187
+{"jsonrpc":"2.0","id":8,"method":"textDocument/rename","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/rnfix/unlisted/q_x.kl"},"position":{"line":5,"character":12},"newName":"g"}}
+p
+> 189
+{"jsonrpc":"2.0","id":9,"method":"textDocument/rename","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/rnfix/unlisted/q_x.kl"},"position":{"line":8,"character":3},"newName":"own2"}}
+p

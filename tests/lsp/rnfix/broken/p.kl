@@ -1,0 +1,8 @@
+//! A program whose syntax error swallows its `use n;`: it calls a method of the struct that
+//! n.get gives, and names no other module.
+fn broken( {
+use n;
+
+fn main() {
+    print(n.get().mk(), "\n");
+}

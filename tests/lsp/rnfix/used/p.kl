@@ -1,0 +1,6 @@
+//! A program that uses the program m.kl as a module.
+use m;
+
+fn main() {
+    print(m.f(), "\n");
+}
