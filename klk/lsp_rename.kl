@@ -2397,11 +2397,12 @@ fn in_list_s(xs: []const String, n: str) -> bool {
     false
 }
 
-/// The first of `users` (`names_reaching`) that `text` has as a word.
-fn mentioned(text: str, users: []const String) -> Option<String> {
-    for n in users.iter() {
-        if has_word(text, n[..]) {
-            return Some(n.clone());
+/// The first of `users` (`names_reaching`) that node `n`'s text has as a word. A part (`part of
+/// NAME;`) can't `use` a module, so for one only the module's own name counts (`users[0]`, as K0).
+fn mentioned(n: *const Node, users: []const String) -> Option<String> {
+    for i in 0..users.len {
+        if (i == 0 || n.of.len == 0) && has_word(n.text[..], users[i][..]) {
+            return Some(users[i].clone());
         }
     }
     None
@@ -2492,7 +2493,7 @@ fn choose(g: *const Graph, ix: []const i64, ps: []const String, decl: str, users
         } else if h {
             c = true;
         } else {
-            c = reach[ix[i]] || (n.owner > 0 && reach[n.owner]) || (!n.parses && mentioned(n.text[..], users).is_some());
+            c = reach[ix[i]] || (n.owner > 0 && reach[n.owner]) || (!n.parses && mentioned(n, users).is_some());
         }
         cand.push(c);
         is_have.push(h && c);
@@ -2610,7 +2611,7 @@ fn programs_using(sv: *Server, decl: str, have: *Option<Analysis>, have_path: Op
                     continue;
                 }
             }
-            let mentions = mentioned(n.text[..], users[..]);
+            let mentions = mentioned(n, users[..]);
             var a = if is_have[i] {
                 take(have).unwrap()
             } else {
