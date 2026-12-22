@@ -1706,7 +1706,7 @@ impl Ir {
         }
         if path == "-" {
             // (Checked: the SH4-4 fix check's MINOR 3. A failed write ends
-            // klk with status 1, saying nothing: `spill.out`, KF12.)
+            // klk with status 1, saying why but for a closed pipe: `spill.out`, KF12, FX1.)
             spill.out(self.head[..]);
             self.copy_spill(None, "standard output", self.globals[..])?;
             spill.out(self.mid[..]);

@@ -1,0 +1,9 @@
+﻿pub fn foo() -> i64 { 1 }
+
+// tests/lsp/sessions/bom_line_one.log: a module whose file starts with a byte order mark (FX1):
+// the columns of its line 1 (`foo`) don't count it, for the file read from the disk and open.
+
+/// Two.
+pub fn bar() -> i64 {
+    2
+}

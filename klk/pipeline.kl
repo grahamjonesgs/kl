@@ -1984,13 +1984,15 @@ fn run_cmd3(args: []const str, test: bool, run: bool, stack0: u64) {
     if c_lib && test && !doc_tests {
         usage_error("--lib goes with --doc: `klc test --doc --lib` runs the examples of klc's libraries");
     }
-    let host = build.host();
+    // (This machine, `build.host()`, is asked for only where it is needed: `run` and `test` run
+    // what they build here, and `test --doc`'s `--target` must be it. A plain build, for any
+    // target, doesn't stop klc on a machine that is neither host: the FX1 review's n4.)
     if doc_tests {
         if c_lib == file.is_some() {
             usage_error(if c_lib { "`klc test --doc --lib` takes no file" } else { "no input file (or --lib)" });
         }
         let other = match target_opt {
-            Some(t) => t != host,
+            Some(t) => t != build.host(),
             None => false,
         };
         if other || c_files.len > 0 || libs.len > 0 || debug || prog_args.len > 0 || opt >= 0 {
@@ -2006,6 +2008,10 @@ fn run_cmd3(args: []const str, test: bool, run: bool, stack0: u64) {
     let Some(path) = file else { usage_error("no input file") };
     if opt < 0 {
         opt = if debug { 0 } else { 2 };
+    }
+    var host: String = [];
+    if test || run {
+        host = build.host();
     }
     var target = "klausscpu-linux";
     if test {

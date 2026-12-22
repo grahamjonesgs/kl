@@ -3033,6 +3033,13 @@ impl Loans {
     /// same place after the call, whatever the call did to what the variable owns:
     /// `GG.push(f(x))` (the third Fable review's m6). Any view into what it owns stays refused
     /// (`takes(GG[..], f(x))`, `G2[0].push(f(x))` of a `[dyn][dyn]T`).
+    /// It depends on the lowering: a reserved receiver whose `Ev.Activate` has no `Ev.Call` after
+    /// it (the intrinsics `Append`, `push` and `append(&s, ...)`, and `Reserve`) must be read
+    /// through only at its call, after every argument has run (lower.kl `append_values`: the
+    /// receiver is an address, its data and length loaded afresh after the arguments). A future
+    /// intrinsic that reads through its receiver early (its length or data in a register before
+    /// the arguments), or runs user code after `Activate` without an `Ev.Call`, must stay out of
+    /// this rule (the FX1 review's n5).
     fn static_reserved(self, b: *Bd, st: *const LState, l: i64) -> bool {
         if !s_has(st.reserved[..], l) || st.held_at(l) >= 0 || self.loans[l].approx || self.loans[l].parents.len > 0 {
             return false;

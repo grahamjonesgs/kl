@@ -1,0 +1,7 @@
+// tests/lsp/sessions/bom_line_one.log: a program using a module whose file starts with a byte
+// order mark (bom/m.kl).
+use m;
+
+fn main() {
+    print(m.foo(), m.bar(), "\n");
+}

@@ -142,8 +142,14 @@ fn trim(s: str) -> str {
     s[0..n]
 }
 
+/// Is klc on the board? A machine that is neither host isn't: a build for an explicit target there
+/// doesn't stop klc (`host` would), only one that needs this machine's own toolchain does
+/// (`clang_for`).
 fn on_board() -> bool {
-    host() == "klausscpu-linux"
+    match host_known() {
+        Ok(h) => h == "klausscpu-linux",
+        Err(_) => false,
+    }
 }
 
 /// The kl checkout this klc belongs to, in place of the retired Rust klc's `CARGO_MANIFEST_DIR` (SH6's design
@@ -228,14 +234,16 @@ fn dir_of(p: str) -> String {
 
 /// clang for a hosted target.
 fn clang_for(o: *const Opts) -> Result<String, String> {
-    if o.target == host() {
-        return Ok(format(os.getenv("KLC_CLANG").unwrap_or("clang")));
-    }
-    if o.target == "klausscpu-linux" {
+    // (klausscpu-linux off the board first: only a build for this machine's own target needs to
+    // know the machine, `host`.)
+    if o.target == "klausscpu-linux" && !on_board() {
         return Ok(match os.getenv("KLC_KLAUSSCPU_CLANG") {
             Some(c) => format(c),
             None => format(runtime_dir(o).unwrap_or([]), "/linux/rustc/klausscpu-clang"),
         });
+    }
+    if o.target == host() {
+        return Ok(format(os.getenv("KLC_CLANG").unwrap_or("clang")));
     }
     Err(format("klc: this klc runs on the board, which has no x86_64 toolchain: build for `--target klausscpu-linux` (the default) or `klausscpu-none`"))
 }

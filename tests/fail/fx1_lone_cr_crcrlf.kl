@@ -1,0 +1,9 @@
+// A lone CR before a CR LF (CR CR LF) is shown in the echo as `\x0d`, the caret under it (the FX1
+// review's m2: `line_text` dropped every trailing CR, so the character the error is about was
+// cut from the echo). At the end of the file it is kept too (diag.kl `test fn line_ends`).
+fn main() {
+    print(1, "\n");
+}
+
+// error: fx1_lone_cr_crcrlf.kl:4:12: error: a lone CR line ending
+// error: 4 | fn main() {\x0d

@@ -136,8 +136,9 @@ impl Source {
         Loc { file: k, line: lo + 1, col: char_count(f.text[start..p]) + 1 }
     }
 
-    /// The text of file `k`'s 1-based line, without its newline (and a `\r`
-    /// before it), and the first line without a byte order mark.
+    /// The text of file `k`'s 1-based line, without its newline (and the one `\r`
+    /// of a CR LF), and the first line without a byte order mark. A lone CR (at the end of the
+    /// file, or before a CR LF) is kept: it is what a lexer error points at, and `echo` shows it.
     pub fn line_text(self, k: i64, line: i64) -> str {
         let f = &self.files[k];
         var start = f.line_starts[line - 1];
@@ -147,10 +148,9 @@ impl Source {
         var end = f.text.len;
         if line < f.line_starts.len {
             end = f.line_starts[line] - 1;
-        }
-        // `trim_end_matches('\r')`: every trailing `\r`.
-        while end > start && f.text[end - 1] == '\r' {
-            end -= 1;
+            if end > start && f.text[end - 1] == '\r' {
+                end -= 1;
+            }
         }
         f.text[start..end]
     }
@@ -896,6 +896,19 @@ test fn suggestions() {
     assert_eq(suggest("i46", c2[..]).unwrap_or(format("-")), "i64");
     let c3: [1]String = [format("zzzzzz")];
     assert(suggest("abc", c3[..]).is_none());
+}
+
+test fn line_ends() {
+    // `line_text`: the one CR of a CR LF goes, a lone CR stays (the FX1 review's m2), and line 1
+    // has no byte order mark.
+    var src = Source.new();
+    let _ = src.add(format("a.kl"), format("x\r\ny\r\r\nz\r"));
+    assert_eq(src.line_text(0, 1), "x");
+    assert_eq(src.line_text(0, 2), "y\r");
+    assert_eq(src.line_text(0, 3), "z\r");
+    let _ = src.add(format("b.kl"), format("\xef\xbb\xbffn f() {}\n"));
+    assert_eq(src.line_text(1, 1), "fn f() {}");
+    assert_eq(src.locate(src.files[1].base as u32 + 6).col, 4);
 }
 
 /// `klc --self-check` is on (SH6i, hidden): the internal checks run (those the retired Rust klc's

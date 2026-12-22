@@ -227,7 +227,8 @@ fn shown(s: str) -> String {
 }
 
 /// A line of the report on standard output, written as it is made (KF12): false if the write
-/// failed (a closed pipe, a full disk), when `test --doc` ends with status 1, saying nothing.
+/// failed (a closed pipe, a full disk), when `test --doc` ends with status 1 (`spill.put` says
+/// why on standard error, but for a closed pipe).
 fn say(s: String) -> bool {
     spill.put(s[..])
 }

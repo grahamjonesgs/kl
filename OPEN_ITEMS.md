@@ -5691,6 +5691,10 @@ host machine refused). Left:
 - **A method of a user type on a top-level owner** (`LOG.add(f(x))`, `var self`) is still
   refused, as `LOG.add(1)` is: the callee is given a view of the variable for its whole call, the
   rule m6's fix doesn't touch (the guide's "A `[dyn]` that is a top-level variable" says so).
+- **The number of errors isn't capped** (old behaviour; the FX1 review's n6): each unexpected
+  character is its own error, so a 20 KB line of NUL bytes gives 20,000 "unexpected character"
+  errors (12 MB of output; about 400 MB before FX1's echo cap). Coalescing a run of unexpected
+  characters into one error, or capping the errors reported, would bound it.
 
 ## KF21: lint --fix safety and lint edges (2026-12-22, SELF_HOSTING_PLAN §131)
 

@@ -18,6 +18,7 @@
 //! Shape: every renderer takes the set (`set`) and a `Ctx` (`c`: fragment or site, the source
 //! URL) apart, since a struct can't hold a view of the set; a page or module index is -1 for none
 //! (as in doc.kl).
+use diag;
 use diag.{contains};
 use wide.{Wide};
 use wide;
@@ -991,7 +992,8 @@ fn pages_nav(set: *const Set, current: str) -> String {
 fn src_page(set: *const Set, page: *const doc.Page, path: str, name: str, body: str, sub: str, index: str) -> SiteFile {
     var s: String = [];
     append(&s, "<p class=\"eyebrow\">source · <a href=\"", escape(page.file[..]), "\">", escape(page.name[..]), "</a></p>\n<h1 class=\"title\"><code>", escape(path), "</code></h1>\n<pre class=\"srcfile\"><code>");
-    let lines = markdown.highlight_lines(body);
+    // (Without a byte order mark: it is no character of line 1, as in klc's diagnostics.)
+    let lines = markdown.highlight_lines(body[diag.bom_len(body)..]);
     for k in 0..lines.len {
         let n = k + 1;
         append(&s, "<span class=\"line\" id=\"L", n, "\"><a class=\"ln\" href=\"#L", n, "\">", n, "</a>", lines[k], "</span>\n");
