@@ -28,6 +28,8 @@ fn main() {
     _kept = compute();
     var held = format("first");
     held = format("second");
+    var boxed: box P = null;
+    boxed = box P { a: 3 };
     var last = 0;
     last = 1;
     print(last, "\n");

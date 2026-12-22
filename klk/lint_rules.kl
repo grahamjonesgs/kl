@@ -322,6 +322,16 @@ fn owns_nothing(p: *const Program, t: i64) -> bool {
     }
 }
 
+/// `owns_nothing`, and not a box either (`box T`, `box []T`, `box dyn T`: an owner, which
+/// `owns_nothing` lets through as a pointer).
+fn holds_nothing(p: *const Program, t: i64) -> bool {
+    match p.tys.ty(t) {
+        Type.Ptr(_, types.View.Own) | Type.Slice(_, types.View.Own) | Type.DynPtr(_, types.View.Own) => false,
+        Type.Array(e, _) => holds_nothing(p, e),
+        _ => owns_nothing(p, t),
+    }
+}
+
 /// May computing the expression have an effect: a call (a function, a method, `print`, an
 /// allocation), a register access (a `consuming` read pops a FIFO), or an operation that can
 /// panic or fault (indexing, slicing, `/` and `%` by anything but a non-zero literal, reading
@@ -1603,7 +1613,7 @@ fn unused_variables(c: *Cx, p: *const Program, ix: *const ide.Index, src: *const
         // may want (guide 6's `head` holding a list that raw pointers walk, `v = Noisy {..}`
         // showing the drop of the old value), as a never-read guard is kept with `_guard`.)
         if used.contains(&key) {
-            if !owns_nothing(p, l.ty) {
+            if !holds_nothing(p, l.ty) {
                 continue;
             }
             let d = Diag.new_warning(l.decl, format("`", name, "` is assigned to, but never read")).help(format("remove it and what is stored into it, or use the value"));
