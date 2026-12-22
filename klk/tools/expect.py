@@ -1423,6 +1423,10 @@ def cli_cases():
                 out.append((' '.join(args), args, {}))
     for top in ([], ['help'], ['-h'], ['--help'], ['frob']):
         out.append((' '.join(top) or '(none)', top, {}))
+    # `klc check`'s usage asked for (stdout, exit 0) and as a usage error (stderr, exit 2), and
+    # the option kept for scripts that it takes and the one it doesn't (the P9 review's MINORs).
+    for args in (['check', '--help'], ['check', '-h'], ['check'], ['check', 'hello.kl', '--pinned'], ['check', 'hello.kl', '--keep-going']):
+        out.append((' '.join(args), args, {}))
     for k, vals in [('KLC_HOST', ['x86_64-linux', 'klausscpu-linux', 'arm', '']), ('KLC_CLANG', ['/nonexistent/clang', 'false']), ('KLC_KLAUSSCPU_RUNTIME', ['/nonexistent']), ('KLAUSSCPU_LLVM_BIN', ['/nonexistent'])]:
         for v in vals:
             for args in (['build', 'hello.kl'], ['build', 'hello.kl', '--target', 'klausscpu-none'], ['build', 'hello.kl', '--target', 'klausscpu-linux'], ['run', 'hello.kl'], ['test', 'tests.kl']):

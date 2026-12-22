@@ -37,9 +37,10 @@ The families (tests/expect/frozen-FAMILY.txt; one line a job: `KEY<TAB>FIELD<TAB
            mutants of the two, and the usage errors: `s`, `o`, `e`
 
 Digests are sha256's first 12 hex digits of the output with this checkout's path `{repo}` and
-the run's directory `{tmp}` masked, and the word `klk` read as `klc` (`named`). A difference prints the stored and the new line and the new stderr's and output's
-first lines; with `--against K0` (a previous build) the job run again with K0 and K in full (the
-stderr, the output, the IR themselves) as one diff. Exit 0 when everything matches, 1 on a
+the run's directory `{tmp}` masked, and the word `klk` read as `klc` (`named`). A difference
+prints the stored and the new line and the new stderr's and output's first lines; with
+`--against K0` (a previous build) the job run again with K0 and K in full (the stderr, the
+output, the IR themselves) as one diff. Exit 0 when everything matches, 1 on a
 difference, 2 when the harness fails. `--update KEY...` (KEY or `FAMILY KEY`) stores what the
 compiler gives for those records, `--update-all` for the run's changes (new records
 only: a changed one, or past --max-changes, is refused unless --force), each change printed first (SELF_HOSTING_PLAN §81.7).

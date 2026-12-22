@@ -1337,8 +1337,8 @@ fn dump_ast_cli() -> Result<(), String> {
 }
 
 /// klk's bridge guards (SH6s-3's review, MAJOR 2; SELF_HOSTING_PLAN §79.6): a state only a klk
-/// bug makes stops `klc build` and `klc test` (and klk's hidden `check`) with an internal error,
-/// exit 70. No program is known to reach one, so the hidden `KLK_BRIDGE_FAULT=REASON` makes the
+/// bug makes stops `klc build`, `klc test` and `klc check` with an internal error, exit 70 (which
+/// says "internal error in klc" since P9, §125). No program is known to reach one, so the hidden `KLK_BRIDGE_FAULT=REASON` makes the
 /// bridge report REASON as a guard would. (The editor: tests/lsp `bridge_fault`.)
 fn bridge_fault() -> Result<(), String> {
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("kl-tests/bridge-fault");
@@ -1362,7 +1362,7 @@ fn bridge_fault() -> Result<(), String> {
         ("test-missing", vec!["test", p]),
     ] {
         let o = Command::new(KLC).args(&args).current_dir(&dir).env("KLK_BRIDGE_FAULT", reason).output().expect("can't run klc");
-        let want = format!("error: internal error in klk: bridge {reason} (please report this)\n");
+        let want = format!("error: internal error in klc: bridge {reason} (please report this)\n");
         if o.status.code() != Some(70) || show(&o.stderr) != want {
             return Err(format!("{args:?} with KLK_BRIDGE_FAULT={reason}: status {:?}, stderr\n{}\nwanted 70 and\n{want}", o.status.code(), show(&o.stderr)));
         }

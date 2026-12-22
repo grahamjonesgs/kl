@@ -125,7 +125,7 @@ pub let USAGE: str = "usage: klc build FILE.kl [FILE.c...] [-l NAME...] [-o OUT]
 
 /// The rest of `klc --help` (main.kl prints it after `USAGE`; a usage error shows `USAGE` only):
 /// `check` and the options kept for klc's own build and tests (P9; they were `--help-klk`'s).
-pub let HELP_MORE: str = "\n  For klc's own build and tests:\n       klc check FILE.kl [--target TARGET] [--mmio linux|mock] [--lib] [--test] [--libdir DIR]\n\n  check      klc's checks, all but the lowering: exit 0 if FILE.kl is\n             accepted, 1 if refused (`klc check --help` says more)\n  --libdir   (build, run, test, check) a library directory, checked against\n             the library klc embeds (with its ../runtime/klrt.c; also $KLK_LIB)\n  --spill-dir  (build, run, test) where the functions' IR is spilled while\n             building (default: beside OUT if it is a file, else $TMPDIR,\n             else the current directory)\n  --build-id (build) the build's identity (bootstrap/build.sh and\n             build-tools.sh give the sources' digest): klc-tools refuses a\n             klc whose non-empty ID isn't its own\n  --pinned, --keep-going  accepted, and do nothing (kept for scripts)\n  The debug dumps (dump-ast, dump-hir, dump-ide, check --fixes, build\n  --dump-at) are klc-tools', for klc's own tests.\n";
+pub let HELP_MORE: str = "\n  For klc's own build and tests:\n       klc check FILE.kl [--target TARGET] [--mmio linux|mock] [--libdir DIR] [--pinned] [--lib] [--test]\n\n  check      klc's checks, all but the lowering: exit 0 if FILE.kl is\n             accepted, 1 if refused (`klc check --help` says more)\n  --libdir   (build, run, test, check) a library directory, checked against\n             the library klc embeds (with its ../runtime/klrt.c; also $KLK_LIB)\n  --spill-dir  (build, run, test) where the functions' IR is spilled while\n             building (default: beside OUT if it is a file, else $TMPDIR,\n             else the current directory)\n  --build-id (build) the build's identity (bootstrap/build.sh and\n             build-tools.sh give the sources' digest): klc-tools refuses a\n             klc whose non-empty ID isn't its own\n  --pinned   (build, run, test, check) and --keep-going (build, run, test):\n             accepted, and do nothing (kept for scripts)\n  The debug dumps (dump-ast, dump-hir, dump-ide, check --fixes, build\n  --dump-at) are run by klc-tools, for klc's own tests.\n";
 
 fn usage() -> ! {
     os.eprint(USAGE);
@@ -1050,9 +1050,11 @@ pub fn check_cmd(args: []const str) {
             // the library mode.)
             module_ok = true;
         } else if a == "--help" || a == "-h" {
-            // (SH5a0's built review, NIT 1.)
-            print(CHECK_USAGE);
-            os.exit(2);
+            // (SH5a0's built review, NIT 1. The usage asked for: stdout, exit
+            // 0, as `klc --help`; a failed write exits 1. The P9 review's
+            // MINOR 2.)
+            spill.out(CHECK_USAGE);
+            os.exit(0);
         } else if a == "--target" || a == "--mmio" || a == "--libdir" {
             i += 1;
             if i >= args.len {
@@ -1437,7 +1439,7 @@ fn mono_pass(marks: []const i64, k: i64) -> str {
     "mono"
 }
 
-let CHECK_USAGE: str = "usage: klc check [--target TARGET] [--mmio linux|mock] [--libdir DIR] [--pinned] [--lib] [--test] FILE\n  klc's checks to hook D (all but the lowering); exit 0: accepted, 1: refused, 2: usage\n";
+let CHECK_USAGE: str = "usage: klc check FILE.kl [--target TARGET] [--mmio linux|mock] [--libdir DIR] [--pinned] [--lib] [--test]\n\n  Checks FILE.kl and the modules it uses as `klc build` would, without\n  generating code, and prints the errors and warnings as a build prints\n  them. Exit status: 0 if the program is accepted (warnings allowed), 1 if\n  it is refused, 2 for a mistake on the command line.\n\n  --target   the target to check for, as build's (default: klausscpu-linux)\n  --mmio     linux or mock, as build's\n  --libdir   a library directory, checked against the library klc embeds\n  --pinned   accepted, and does nothing (kept for scripts)\n  --lib      check FILE.kl as `klc build --lib` would (a static library for\n             a C program)\n  --test     check FILE.kl's tests (its `test fn`s) too, as `klc test`\n             builds them\n";
 
 /// Which source texts are the embedded libraries' (`Program.texts_lib`, which mono.kl `in_library`
 /// reads for `at_program_call`): each text's module's `builtin || own_library` (KF8b). A library
