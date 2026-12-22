@@ -61,7 +61,11 @@ The families (each its shard, tests/expect/lsp-FAMILY.txt):
             `lost_r3`'s (C1, §102). A spec of klk's own is `same-as base` (but `notify_lost`'s, as above); a klc fault with klk-only parts stores klc's panic count, and klk
             must report one more for each klk-only part that fires
   stress    sh6.py stress: a 5 MB didOpen during a large publish, the client closing after 100,
-            300,000 and all bytes: the status and the bytes read
+            300,000 and all bytes: the status and the bytes read. And RN's (SELF_HOSTING_PLAN
+            §132): `unread answers` (300 outlines sent unread for 6 s: all answered in order, the
+            supervisor under 40 MB meanwhile), `worker killed analysis|request|idle` (the
+            worker killed from outside by this harness: what the client and the log are told) and
+            `rename cancelled` (a running rename's cancel stops the worker)
   multidoc  sh6.py's multidoc sessions (R2, SELF_HOSTING_PLAN §89): several open documents that
             share modules, through the live server, each group one batch: every corpus program
             under tests/ with modules beside it, its modules and it opened and closed in two orders
@@ -878,13 +882,265 @@ def stress(k, tmp, close_after):
     return st, sh6.norm_version(bytes(got))
 
 
+# RN (SELF_HOSTING_PLAN §132): the supervisor's robustness, each a live server driven here.
+
+class LiveServer:
+    """A `klc lsp` with readers of its stdout (frames, parsed) and stderr (bytes), for the RN
+    fixtures."""
+
+    def __init__(self, k, tmp, extra=None):
+        self.p = subprocess.Popen([k, 'lsp'], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, cwd=tmp,
+                                  env=sh6.env_of(extra, tmp), preexec_fn=sh6.limit_out, start_new_session=True)
+        self.msgs, self.err, self.lock, self.reading = [], bytearray(), threading.Lock(), threading.Event()
+        self.reading.set()
+        self.nid = 0
+        threading.Thread(target=self._out, daemon=True).start()
+        threading.Thread(target=self._err, daemon=True).start()
+
+    def _out(self):
+        buf = b''
+        fd = self.p.stdout.fileno()
+        while True:
+            self.reading.wait()
+            c = os.read(fd, 1 << 16)
+            if not c:
+                return
+            buf += c
+            while True:
+                i = buf.find(b'\r\n\r\n')
+                if i < 0:
+                    break
+                n = int(re.search(rb'Content-Length: *(\d+)', buf[:i]).group(1))
+                if len(buf) < i + 4 + n:
+                    break
+                with self.lock:
+                    self.msgs.append(json.loads(buf[i + 4:i + 4 + n]))
+                buf = buf[i + 4 + n:]
+
+    def _err(self):
+        while True:
+            c = os.read(self.p.stderr.fileno(), 1 << 16)
+            if not c:
+                return
+            with self.lock:
+                self.err.extend(c)
+
+    def send(self, *objs):
+        try:
+            self.p.stdin.write(b''.join(sh6.frame(json.dumps(o).encode()) for o in objs))
+            self.p.stdin.flush()
+        except OSError:
+            pass  # (the server ended: the record says so, `alive 0`)
+
+    def req(self, method, params):
+        self.nid += 1
+        return {'jsonrpc': '2.0', 'id': self.nid, 'method': method, 'params': params}
+
+    def wait(self, pred, secs=120):
+        end = time.time() + secs
+        while time.time() < end:
+            gone = self.p.poll() is not None
+            with self.lock:
+                for m in self.msgs:
+                    if pred(m):
+                        return m
+            if gone:
+                return None
+            time.sleep(0.02)
+        return None
+
+    def wait_err(self, text, secs=120):
+        end = time.time() + secs
+        while time.time() < end:
+            with self.lock:
+                if text in self.err:
+                    return True
+            time.sleep(0.02)
+        return False
+
+    def procs(self):
+        """The server's processes: [(pid, command line)], the supervisor's tree."""
+        out, todo = [], [self.p.pid]
+        while todo:
+            pid = todo.pop()
+            try:
+                cl = open(f'/proc/{pid}/cmdline', 'rb').read().replace(b'\0', b' ').decode('utf-8', 'replace')
+            except OSError:
+                continue
+            out.append((pid, cl))
+            for t in os.listdir(f'/proc/{pid}/task'):
+                try:
+                    todo += [int(x) for x in open(f'/proc/{pid}/task/{t}/children').read().split()]
+                except OSError:
+                    pass
+        return out
+
+    def worker(self):
+        return next((pid for pid, cl in self.procs() if '--worker' in cl), None)
+
+    def supervisor(self):
+        return next((pid for pid, cl in self.procs() if ' lsp' in cl and '--worker' not in cl and 'klc-tools' in cl), None)
+
+    def close(self):
+        try:
+            self.p.stdin.close()
+        except OSError:
+            pass
+        try:
+            st = self.p.wait(30)
+        except subprocess.TimeoutExpired:
+            st = 'timeout'
+        try:
+            os.killpg(self.p.pid, signal.SIGKILL)
+        except (ProcessLookupError, PermissionError):
+            pass
+        self.p.wait()
+        self.reading.set()
+        return st
+
+    def init(self):
+        self.send(self.req('initialize', {'capabilities': {}}), {'jsonrpc': '2.0', 'method': 'initialized', 'params': {}})
+        self.wait(lambda m: m.get('id') == 1)
+
+    def lsp_lines(self):
+        """stderr's `klc lsp:` lines (the supervisor's log), in order."""
+        with self.lock:
+            return [x for x in self.err.decode('utf-8', 'replace').split('\n') if x.startswith('klc lsp:')]
+
+
+def vm_hwm(pid):
+    """A process's peak resident memory (kB), or None."""
+    try:
+        for ln in open(f'/proc/{pid}/status'):
+            if ln.startswith('VmHWM:'):
+                return int(ln.split()[1])
+    except OSError:
+        pass
+    return None
+
+
+RN_DOC_URI = 'file:///kl-nowhere/rn.kl'
+
+
+def unread_job(c, jd):
+    """RN: the client sends 300 outline requests of a document of 1,000 items and reads nothing for
+    6 s, then reads: every request is answered, in order, and the supervisor's peak memory stays
+    under 40 MB while the client doesn't read (`held 1`; the worker's output isn't read past 4 MiB
+    waiting, super.kl `held`). Before RN it buffered every answer: about 75 MB here."""
+    text = ''.join(f'/// doc {i}\nfn function_number_{i}(a: i64) -> i64 {{ a + {i} }}\n' for i in range(1000)) + 'fn main() {}\n'
+    s = LiveServer(c.k, jd)
+    try:
+        s.init()
+        s.send({'jsonrpc': '2.0', 'method': 'textDocument/didOpen', 'params': {'textDocument': {'uri': RN_DOC_URI, 'languageId': 'kl', 'version': 1, 'text': text}}})
+        s.wait(lambda m: m.get('method') == 'textDocument/publishDiagnostics')
+        sup = s.supervisor()
+        s.reading.clear()
+        time.sleep(0.5)
+        ids = []
+        for _ in range(300):
+            r = s.req('textDocument/documentSymbol', {'textDocument': {'uri': RN_DOC_URI}})
+            ids.append(r['id'])
+            s.send(r)
+        time.sleep(6)
+        peak = vm_hwm(sup) if sup else None
+        s.reading.set()
+        last = s.wait(lambda m: m.get('id') == ids[-1], 300)
+        with s.lock:
+            got = [m['id'] for m in s.msgs if m.get('id') in set(ids) and isinstance(m.get('result'), list) and len(m['result']) == 1001]
+    finally:
+        st = s.close()
+    return Result([f'status {st}', f'answers {len(got)} of {len(ids)}, in order {int(got == ids)}', f'held {int(peak is not None and peak < 40 * 1024)}'
+                   + ('' if last else ' (no last answer)')])
+
+
+def killed_job(c, jd, where):
+    """RN: the worker killed from outside (by this harness, as the kernel's out-of-memory killer
+    or a person would), and what the client and the log are told (super.kl `outside`):
+    - `analysis`: SIGKILL while it analyses the document for its publish (held there by the fault
+      `hang:1`): the document's analysis fails at that text, saying so, and a hover after it is
+      answered from it;
+    - `request`: SIGTERM while it answers a hover (held by `hang:textDocument/hover`): the hover is
+      answered -32803 saying so;
+    - `idle`: SIGKILL between messages, seven times in a minute, a hover after each: each is
+      answered, and the server goes on (before RN, six such deaths ended it as an internal error).
+    And `cancel` (super.kl `cancel_running`): a rename held as it starts (`hang:textDocument/rename`),
+    then its `$/cancelRequest`: the supervisor stops the worker and answers RequestCancelled, and
+    a hover after it is answered (before RN the cancel waited for the rename's end).
+    The record holds the client's messages (positions and text as sent) and the log's lines."""
+    text = 'fn main() {\n    let x = 1;\n    print(x, "\\n");\n}\n'
+    spec = {'analysis': 'hang:1', 'request': 'hang:textDocument/hover:1', 'idle': '', 'cancel': 'hang:textDocument/rename:1'}[where]
+    s = LiveServer(c.k, jd, {'KLK_LSP_FAULT': spec} if spec else None)
+    hover = {'textDocument': {'uri': RN_DOC_URI}, 'position': {'line': 2, 'character': 10}}
+    out = []
+    try:
+        s.init()
+        s.send({'jsonrpc': '2.0', 'method': 'textDocument/didOpen', 'params': {'textDocument': {'uri': RN_DOC_URI, 'languageId': 'kl', 'version': 1, 'text': text}}})
+        if where == 'analysis':
+            ok = s.wait_err(b'KLK_LSP_FAULT: hang 1')
+            w = s.worker()
+            if ok and w:
+                os.kill(w, signal.SIGKILL)
+            s.wait(lambda m: m.get('method') == 'textDocument/publishDiagnostics')
+            r = s.req('textDocument/hover', hover)
+            s.send(r)
+            s.wait(lambda m: m.get('id') == r['id'])
+        elif where == 'request':
+            s.wait(lambda m: m.get('method') == 'textDocument/publishDiagnostics')
+            r = s.req('textDocument/hover', hover)
+            s.send(r)
+            ok = s.wait_err(b'KLK_LSP_FAULT: hang')
+            w = s.worker()
+            if ok and w:
+                os.kill(w, signal.SIGTERM)
+            s.wait(lambda m: m.get('id') == r['id'])
+        elif where == 'cancel':
+            s.wait(lambda m: m.get('method') == 'textDocument/publishDiagnostics')
+            r = s.req('textDocument/rename', dict(hover, newName='y'))
+            s.send(r)
+            if s.wait_err(b'KLK_LSP_FAULT: hang'):
+                s.send({'jsonrpc': '2.0', 'method': '$/cancelRequest', 'params': {'id': r['id']}})
+            s.wait(lambda m: m.get('id') == r['id'])
+            r = s.req('textDocument/hover', hover)
+            s.send(r)
+            s.wait(lambda m: m.get('id') == r['id'])
+        else:
+            s.wait(lambda m: m.get('method') == 'textDocument/publishDiagnostics')
+            for _ in range(7):
+                time.sleep(0.3)
+                w = s.worker()
+                if w:
+                    os.kill(w, signal.SIGKILL)
+                r = s.req('textDocument/hover', hover)
+                s.send(r)
+                s.wait(lambda m: m.get('id') == r['id'])
+        with s.lock:
+            msgs = list(s.msgs)
+        out.append(f'alive {int(s.p.poll() is None)}')
+    finally:
+        st = s.close()
+    lines = [f'status {st}'] + out
+    for m in msgs:
+        if m.get('id') == 1:
+            continue
+        lines.append('<| ' + json.dumps(m, separators=(',', ':'), ensure_ascii=False))
+    err = s.lsp_lines()
+    if where == 'idle':
+        # (Where each kill landed is the machine's timing: counted, not listed.)
+        killed = sum(1 for x in err if x.startswith('klc lsp: its worker was killed by signal 9 '))
+        return Result(lines + [f'killed {killed}'] + ['err| ' + x for x in err if 'was killed by signal' not in x])
+    return Result(lines + ['err| ' + x for x in err])
+
+
 def jobs_stress(ctx):
     def one(c, jd, n):
         st, got = stress(c.k, jd, n)
         if gold.full():
             return Result([f'status {st}'] + text_lines('read| ', got))
         return Result([f'status {st}', f'read {len(got)} {h(got)}'])
-    return [Job('stress', f'stress close after {n} bytes', lambda c, jd, n=n: one(c, jd, n), 3) for n in (100, 300000, sh6.LIVE_MAX)]
+    return ([Job('stress', f'stress close after {n} bytes', lambda c, jd, n=n: one(c, jd, n), 3) for n in (100, 300000, sh6.LIVE_MAX)]
+            + [Job('stress', 'stress unread answers', unread_job, 3)]
+            + [Job('stress', f'stress worker killed {w}', lambda c, jd, w=w: killed_job(c, jd, w), 1) for w in ('analysis', 'request', 'idle')]
+            + [Job('stress', 'stress rename cancelled', lambda c, jd: killed_job(c, jd, 'cancel'), 1)])
 
 
 JOBS = {'sessions': jobs_sessions, 'gen': jobs_gen, 'compl': jobs_compl, 'columns': jobs_columns, 'live': jobs_live, 'fault': jobs_fault, 'batch': jobs_batch, 'stress': jobs_stress, 'multidoc': jobs_multidoc}
