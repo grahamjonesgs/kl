@@ -20234,3 +20234,43 @@ jobs, 0 differ), lint (1,668), lintrun (1,412), lintrepo (clean), unitgold (777 
 differ), unittests (33 passed), lspgold (5,556 jobs, 0 differ). Self-compile peaks 113,000 /
 114,528 KiB (x86_64 / klausscpu-linux; ceiling 123,904; int12's 113,148 / 114,252). The full
 gates are the supervisor's.
+
+### 125.5 Review fix-ups
+
+The review (~/.cache/kl-p9-review/review.md): one MAJOR, two MINORs, four NITs, all fixed in
+6354704b.
+
+- **M1.** tests/suite.rs `bridge_fault` still wanted "internal error in klk": the `suite` gate,
+  which 125.4's targeted gates left out, would have failed. It wants "klc" now (its doc comment
+  names `klc check`). No other harness compares klc's output with "klk": the rest are diff
+  labels (sigs.py, hirform.py, oracle.py: `klc:`/`klk:`), file paths, comments and job names.
+  stages.py's fake `badklk` echoes klc's text (n3; its case checks only exit 70).
+- **m1.** HELP_MORE: "--pinned (build, run, test, check) and --keep-going (build, run, test):
+  accepted, and do nothing". The parsers are unchanged (`klc check --keep-going` is still a
+  usage error).
+- **m2.** CHECK_USAGE in plain words: what `check` does (`klc build`'s checks without
+  generating code), the three exit statuses and each option; no "hook D". `klc check --help`
+  and `-h` print it on stdout and exit 0 (a failed write: exit 1, `spill.out`); a usage error
+  still prints it on stderr with exit 2. HELP_MORE's "(`klc check --help` says more)" now holds.
+- **n1, n2, n4.** frozen.py's docstring rewrapped; check's synopsis is `klc check FILE.kl
+  [--target TARGET] [--mmio linux|mock] [--libdir DIR] [--pinned] [--lib] [--test]` in both
+  texts; "The debug dumps ... are run by klc-tools, for klc's own tests".
+
+Records, stored by key, each reviewed:
+
+| record | class |
+|---|---|
+| `cli --help`, `cli -h`, `cli help` | HELP_MORE: the check synopsis (order, `--pinned`), the `--pinned`/`--keep-going` line (one line became two), "are run by klc-tools"; nothing else |
+| `cli check --help`, `cli check -h` (new) | CHECK_USAGE on stdout, status 0 |
+| `cli check` (new) | no file: CHECK_USAGE on stderr, status 2 |
+| `cli check hello.kl --pinned` (new) | status 0, nothing written |
+| `cli check hello.kl --keep-going` (new) | "klc check: unknown option `--keep-going`" and CHECK_USAGE on stderr, status 2 |
+
+The five new ones are expect.py's cli family's `klc check` cases (it had none). sh6-sites.txt
+regenerated (`sh6.py sites`, 308 sites, the same keys; 6 pipeline.kl places moved 2 lines).
+
+Gates at 6354704b: `bootstrap/build.sh`, the fixed point holds (x86_64-linux 84,372,492 bytes,
+klausscpu-linux 84,373,201, identical); `klc lint -D warnings klk/main.kl klk/tools.kl` silent;
+`klc fmt --check klk/*.kl` clean. `gates.sh --only suite,expect` under the corpus lock and
+kl-heavy.sh (logs ~/.cache/kl-p9-tmp/gates2): **PASS**, expect (25,954 jobs, 0 differ), suite
+(16,645 passed, 0 failed, the bridge guards among them).
