@@ -61,9 +61,15 @@
 //! `single_match`'s and `question_mark`'s `match` form (L4, §91), kept only if the program still
 //! checks, so that tests/lint can check their text and run the fixed program.
 //!
+//! The language server (L2, SELF_HOSTING_PLAN §129) lints a document's analysis the same way:
+//! `editor_begin` before it (the root's `.kllint`, no command line; the hooks installed),
+//! `editor_end` after (what `report` would show, as diagnostics: klc's own warnings at their
+//! levels, then the rules' shown, `Diag.lint` naming each; nothing more after an error). `word_doc`
+//! describes an attribute's word for the server's completion.
+//!
 //! Relies on: pipeline.kl (`analyze_text_m`, `LINT_HOOK`, `LINT_FRONT_HOOK`), lint_rules.kl,
 //! lint_scope.kl, lint_fix.kl, lintnames.kl, diag.kl, paths.kl, process (canonical paths). Used by
-//! tools.kl.
+//! tools.kl, and by lsp_base.kl and lsp_complete_traits.kl (the language server).
 
 use os;
 use collections;
@@ -593,6 +599,10 @@ fn config_for(path: str, o: *const Opts) -> Result<Config, String> {
     var dir = format(paths.parent(full[..]).unwrap_or("/"));
     loop {
         let cand = paths.join(dir[..], ".kllint");
+        if EDITOR {
+            let c = cand.clone();
+            CONFIG_READS.push(c);
+        }
         if process.is_file(cand[..]) {
             return read_config(cand[..]);
         }
@@ -660,7 +670,7 @@ fn read_config(full: str) -> Result<Config, String> {
         } else if d == "skip" {
             for wi in 1..ws.len {
                 let at = paths.join(dir[..], ws[wi][..]);
-                if !process.is_file(at[..]) && !QUIET {
+                if !process.is_file(at[..]) && !EDITOR {
                     warn_once(format("klc lint: ", path, ":", line, ": warning: `skip ", ws[wi], "`: no such file"));
                 }
                 cfg.skip.push(canonical(at[..]));
@@ -1099,9 +1109,13 @@ pub struct Linted {
 var ED_CFG: Option<Config> = None;
 var ED_LV: Lv = Lv { base: [], dw: false };
 var ED_ERR: String = [];
-/// Set while the language server reads a `.kllint`: a `skip` of a missing file is not warned
-/// about (the server's stderr is not the user's terminal).
-var QUIET: bool = false;
+/// Set while the language server looks for a program's `.kllint` (`editor_begin`): a `skip` of
+/// a missing file is not warned about (the server's stderr is not the user's terminal), and
+/// each path looked at is kept in `CONFIG_READS`, so that the server, which keeps an analysis
+/// while what it read stays the same (lsp_base.kl `ReadRec`, R2), sees a `.kllint` made,
+/// changed or removed.
+var EDITOR: bool = false;
+pub var CONFIG_READS: [dyn]String = [];
 
 /// L2: before the language server analyses the program at `path`: its configuration read as
 /// `klc lint FILE` reads it (the nearest `.kllint`; no command line), and the lint pass
@@ -1109,9 +1123,10 @@ var QUIET: bool = false;
 /// refused (`editor_end` says so).
 pub fn editor_begin(path: str) -> bool {
     let o = Opts { lv: [], id: [], deny_warnings: false, fix: false, config: None, target: [], mmio: None, files: [], lib: false };
-    QUIET = true;
+    EDITOR = true;
+    CONFIG_READS = [];
     let got = config_for(path, &o);
-    QUIET = false;
+    EDITOR = false;
     let cfg = match got {
         Ok(c) => c,
         Err(e) => {

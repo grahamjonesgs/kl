@@ -10,8 +10,15 @@
 //! document whose range meets the request's, wherever it was found (the document's own analysis
 //! or its program's), and its edits may change other files (never klc's library).
 //!
+//! Lints (L2, SELF_HOSTING_PLAN §129): a lint's diagnostic (lsp_base.kl `Analysis.lints`) offers
+//! its fixes as the checker's are offered, but those that are probes (`Analysis.probes`) only
+//! when the program with their edits checks; and every named warning of a linted analysis (a
+//! rule's or one of klc's own) offers "allow `NAME` on `ITEM`" (`allow_on_item`), unless the
+//! program's `.kllint` says `attributes no`.
+//!
 //! Relies on: lsp_server.kl (`Server`, the analyses), lsp_base.kl, lsp_common.kl, lsp_qfix.kl,
-//! lsp_rename.kl (`fix_checks`), diag.kl (`Fix`, `Edit`), modules.kl and paths.kl for the files.
+//! lsp_rename.kl (`fix_checks`), lsp_symbols.kl (`attr_target`), lintnames.kl, diag.kl (`Fix`,
+//! `Edit`), modules.kl and paths.kl for the files.
 use process;
 use paths;
 use unicode;

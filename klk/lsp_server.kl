@@ -26,7 +26,10 @@
 //! fallback: while its program's analysis stopped before its last phase and shows no error in the
 //! module (an error in the program's file, say), `publish` analyses the module on its own and
 //! shows that analysis' diagnostics in the module's text, after its program's (decision 9 (b),
-//! §92.8).
+//! §92.8), but no lint (L2: its program's analysis stopped at an error, which hides every lint).
+//! The client's `kl.lint` (`initializationOptions.lint`, a configuration's `settings.kl.lint`;
+//! `set_lint`, L2, SELF_HOSTING_PLAN §129) turns the documents' lints on (the default) or off,
+//! dropping every analysis as a new target does.
 //! `KLK_LSP_NOCACHE=1` drops every analysis at every change (`invalidate`, the server before R2:
 //! R2's reference; it publishes as R3 does).
 //! `KLK_LSP_CACHECHECK=1` makes each publish (and each request, lsp.kl) twice, from the kept

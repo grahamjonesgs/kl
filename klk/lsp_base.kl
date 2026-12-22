@@ -10,6 +10,13 @@
 //! an id of it: `top` and `end` give the tables at `top_level` and at `enums`), the merged module
 //! with its tree and names (`m`, `mm`, `tree`, `sy`), the loop labels and the declarations.
 //!
+//! Lints (L2, SELF_HOSTING_PLAN §129): with `LINT` on (the server's `kl.lint`), a document's
+//! analysis runs the lint pass as `klc lint` does (lint.kl `editor_begin`, `editor_end`): its
+//! diagnostics are what `klc lint FILE` reports, the pass's from `Analysis.lints` on. `diagnostic_at`
+//! publishes a named warning with its `code`, the pass's with `source: "klc lint"`, the unused and
+//! unreachable ones tagged Unnecessary; one of the pass's in a file that isn't open is not shown.
+//! The `.kllint` files looked for are reads of the analysis. Probes are never linted.
+//!
 //! A program's analysis also answers its modules' requests (R4b, decision 9 (a)): `set_view` sees
 //! it as module `m`'s document (`View`). Then the document's text (`text()`) is the module's file
 //! alone, base-relative: its offsets are the analysis' positions less `base()`, which `offset_at`,
@@ -1080,6 +1087,14 @@ pub fn analyze(uri: str, text: String, target: str, open: [dyn]OpenRef, context:
     let linted = LINT;
     if linted {
         let _ = lint.editor_begin(path[..]);
+        // (The `.kllint` files it looked for, found or not, are reads of the analysis: a change
+        // of one drops it, as a module's does.)
+        let crs = take(&lint.CONFIG_READS);
+        for cp in crs.iter() {
+            let got = paths.read_module(cp[..]);
+            let rec = ReadRec { path: cp.clone(), open: false, got: found_of(&got) };
+            READS.push(rec);
+        }
     }
     var r = pipeline.analyze_text(path[..], text, target, os.getenv("KLK_LIB"), ctx);
     modules.READ_HOOK = None;

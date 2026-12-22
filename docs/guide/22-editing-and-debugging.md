@@ -1,6 +1,6 @@
 # 22. Editing, building and debugging in VS Code
 
-The `editors/vscode` extension makes VS Code a Kl IDE: errors as you type,
+The `editors/vscode` extension makes VS Code a Kl IDE: errors and lints as you type,
 hovers that show types and registers, go to definition, completion, an
 outline, rename, signature help, quick fixes, formatting, build and run commands for the PC, the emulator and the
 board, and source-level debugging on all three targets. Three pieces of klc
@@ -32,8 +32,7 @@ recording where this checkout's klc is, and installs it with
 `~/.vscode/extensions` by hand doesn't work: VS Code ignores an extension
 it didn't install. For Remote-SSH, install the same `.vsix` in the remote
 window with **Extensions: Install from VSIX...**.)
-Then run **Developer: Reload Window** from the Command Palette. Run the
-script again after pulling changes to the extension.
+Then run **Developer: Reload Window** from the Command Palette. Run the script again after pulling changes to the extension.
 
 The extension finds its tools without settings when the checkouts sit side
 by side, as on the PC: klc from the checkout the script ran from (or
@@ -46,6 +45,7 @@ search "kl"):
 | `kl.klcPath` | `klc` | klc; `klc` means the one on PATH, else the installing checkout's (its `build/klc`) |
 | `kl.restartOnKlcChange` | `true` | restart the language server when klc is rebuilt (with the default `kl.klcPath`) |
 | `kl.target` | `x86_64-linux` | the target for checking, building, running and debugging |
+| `kl.lint` | `true` | `klc lint`'s warnings as you type (below, "Lints"); `false`: `klc check`'s alone |
 | `kl.buildArgs` | `[]` | more klc arguments for every build: the program's C files and libraries (`["helpers.c", "-l", "m"]`; chapter 16) |
 | `kl.runArgs` | `[]` | the program's arguments |
 | `kl.board.host` | `root@192.168.68.59` | the board's ssh destination |
@@ -843,7 +843,7 @@ lldb commands above work in any terminal.
 `klc lint` checks a program as `klc check` does, then looks for code that
 compiles but is probably a mistake, or that says in a roundabout way what
 Kl says directly. It never changes what `klc build` makes: the lints run
-only in `klc lint` (and, later, in the editor). Each warning is in klc's
+only in `klc lint` and in the editor (below). Each warning is in klc's
 usual format, and its last line names the lint and its group:
 
 ```text
@@ -980,6 +980,27 @@ others (no `--fix`):
 A handler (`interrupt`, `every`) and a `test fn` take no attributes, so
 `klc build` can't silence the warnings inside them; `klc lint` can, with
 `-A` or a `.kllint`.
+
+**In the editor.** With `kl.lint` on (the default), the language server
+shows what `klc lint FILE` would report for the program you edit, as you
+type: each lint at its level (its default, the nearest `.kllint`, the
+attributes; no `-A`, `-W` or `-D`), with its name as the problem's code and
+`klc lint` as its source. Unused and unreachable code (`unused_variable`,
+`unused_import`, `unused_param`, `dead_code`, `unreachable_code`) is greyed
+out. klc's own warnings carry their names and follow the same levels. A
+program with an error shows no lint until it checks again, in every file of
+it that is open: the error comes first. A lint in a module that isn't open
+waits until you open it (an error there is shown at the `use`). The light
+bulb offers the lint's fixes: those `--fix` applies, and the others too
+(the editor's are yours to choose), but a fix that could break the program
+(`single_match`'s `if let`, `question_mark`'s `match` form,
+`needless_var_self` on a `pub` method) only when the program with it still
+checks. Every lint also offers "allow `NAME` on `ITEM`", which writes
+`#[allow(NAME)]` on its own line before the function, method, struct,
+enum, trait, `impl` or top-level variable around it; not under a `.kllint`
+that says `attributes no` (klk's), and not inside a handler or a `test fn`,
+which take no attributes. Completion after `#[allow(`, `#[warn(` and
+`#[deny(` lists every lint and group with what it flags.
 
 ## Exercises
 

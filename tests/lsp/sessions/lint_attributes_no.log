@@ -1,0 +1,11 @@
+klc-lsp-log 1
+> 107
+{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"processId":null,"rootUri":null,"capabilities":{}}}
+> 52
+{"jsonrpc":"2.0","method":"initialized","params":{}}
+p
+> 363
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/lint/noattrs/prog.kl","languageId":"kl","version":1,"text":"// L2's fixture: under `attributes no` a lint attribute is an error and no \"allow `NAME` on\n// `ITEM`\" is offered.\n#[allow(dead_code)]\nfn spare() {}\n\nfn main() {\n    let unused = 1;\n}\n"}}}
+p
+> 262
+{"jsonrpc":"2.0","id":2,"method":"textDocument/codeAction","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/lint/noattrs/prog.kl"},"range":{"start":{"line":0,"character":0},"end":{"line":9,"character":0}},"context":{"diagnostics":[],"only":["quickfix"]}}}

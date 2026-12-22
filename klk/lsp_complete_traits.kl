@@ -252,7 +252,8 @@ fn trait_items_seen(a: *const Analysis, start: i64, qualified: bool) -> [dyn]Jso
 
 /// Completion where a trait's name goes: after `impl ` (with the program's types, for an `impl` of
 /// a type's own), in `#[derive(` (the derivable ones), after `trait NAME: ` or `+` there (the
-/// supertraits); `#[` and `#[allow(`; after `box dyn `. None elsewhere (klc's
+/// supertraits); `#[`, and `#[allow(`, `#[warn(` and `#[deny(` (every lint and group name, L2); after
+/// `box dyn `. None elsewhere (klc's
 /// `trait_name_completion`).
 pub fn trait_name_completion(a: *Analysis, uri: str, tk: *const Toks, start: i64, target: str) -> Option<[dyn]Json> {
     // (`start` a position; `ls` and the line in the document's text: R4b.)

@@ -1,0 +1,4 @@
+// L2's fixture: its `.kllint` is refused, so the editor says so and shows no lint.
+fn main() {
+    let unused = 1;
+}

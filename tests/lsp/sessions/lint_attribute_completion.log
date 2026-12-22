@@ -1,0 +1,22 @@
+klc-lsp-log 1
+> 107
+{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"processId":null,"rootUri":null,"capabilities":{}}}
+> 52
+{"jsonrpc":"2.0","method":"initialized","params":{}}
+p
+> 181
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///kl-lint/main.kl","languageId":"kl","version":1,"text":"fn main() {\n    let x = 1;\n}\n"}}}
+p
+> 213
+{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file:///kl-lint/main.kl","version":2},"contentChanges":[{"text":"#[allow(unused_variable, \nfn main() {\n    let x = 1;\n}\n"}]}}
+p
+> 156
+{"jsonrpc":"2.0","id":2,"method":"textDocument/completion","params":{"textDocument":{"uri":"file:///kl-lint/main.kl"},"position":{"line":0,"character":25}}}
+> 195
+{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file:///kl-lint/main.kl","version":3},"contentChanges":[{"text":"#[deny(\nfn main() {\n    let x = 1;\n}\n"}]}}
+p
+> 155
+{"jsonrpc":"2.0","id":3,"method":"textDocument/completion","params":{"textDocument":{"uri":"file:///kl-lint/main.kl"},"position":{"line":0,"character":8}}}
+> 213
+{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file:///kl-lint/main.kl","version":4},"contentChanges":[{"text":"#[allow(unused_variable)]\nfn main() {\n    let x = 1;\n}\n"}]}}
+p

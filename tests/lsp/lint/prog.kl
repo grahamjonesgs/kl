@@ -1,0 +1,20 @@
+// L2's fixture (SELF_HOSTING_PLAN §129): lints in the language server. Its `.kllint` denies
+// `needless_var` and allows `while_true`; geo.kl, its module, has a lint of its own (`dead_code`),
+// shown only while geo.kl is open. tests/lsp/sessions/lint_*.log open it (named prog.kl, not
+// main.kl, so that it is no corpus program: stages.py `corpus`).
+use geo;
+
+fn twice(x: i64) -> i64 {
+    return x * 2;
+}
+
+fn main() {
+    let unused = 3;
+    var n = geo.area(2, 3);
+    let k: i64 = 4;
+    drop(k);
+    while true {
+        break;
+    }
+    print(twice(n), "\n");
+}

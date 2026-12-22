@@ -1,7 +1,8 @@
 //! The language server's symbols: the document's outline (from klc's lsp.rs `symbols`, for the
 //! stress form's `documentSymbol`) and the workspace's symbols (`workspace_items`). Stage: tools
 //! (lsp). Entry points: `document_symbols` and `workspace_items` (called by lsp.kl),
-//! `outline` (the front-end hook).
+//! `outline` (the front-end hook), `attr_target` (the item a lint attribute would go on: L2's
+//! "allow on item", lsp_fix.kl).
 //!
 //! The front end's hook (pipeline.kl's `LSP_FRONT_HOOK`, before the checker) is `outline`, which
 //! calls `lsp_base.capture`: the analysis keeps the merged module, tree (without the bodies'
