@@ -576,6 +576,41 @@ tree| out/text.kl.html file 644 n1 14beb60c4024795b
 tree| prog/main.kl file 644 n1 9c640dc3954fccd4
 tree| prog/shapes.kl file 644 n1 19c191952375aba2
 
+== doc tests/lsp/bom/main.kl
+status 0
+out| klc doc: wrote out (2 modules, 2 items, 6 files); open out/index.html
+tree| out dir 755
+tree| prog dir 755
+tree| out/builtins.html file 644 n1 5ee0bf6d224a45cb
+tree| out/index.html file 644 n1 ae1bc06e7565fb0d
+tree| out/m.html file 644 n1 d835abf4c0ac8b9f
+tree| out/m.kl.html file 644 n1 a13d02a08e9f267d
+tree| out/main.html file 644 n1 15f2d199d41da138
+tree| out/main.kl.html file 644 n1 8794dac9d3d136c3
+tree| prog/m.kl file 644 n1 00ba1f4fb9a5a215
+tree| prog/main.kl file 644 n1 307fb871ab9ad844
+
+== doc tests/lsp/bom/main.kl --fragment
+status 0
+tree| frag.html file 644 n1 79662c8417082e87
+tree| prog dir 755
+tree| prog/m.kl file 644 n1 00ba1f4fb9a5a215
+tree| prog/main.kl file 644 n1 307fb871ab9ad844
+
+== doc tests/lsp/bom/main.kl --private
+status 0
+out| klc doc: wrote out (2 modules, 3 items, 6 files); open out/index.html
+tree| out dir 755
+tree| prog dir 755
+tree| out/builtins.html file 644 n1 cd2d14c77353ec51
+tree| out/index.html file 644 n1 e2abe1988c2e2197
+tree| out/m.html file 644 n1 0d90d22c03229860
+tree| out/m.kl.html file 644 n1 fdb776351c652a41
+tree| out/main.html file 644 n1 59bcd2d497e27e82
+tree| out/main.kl.html file 644 n1 7e02251fdfe4b40d
+tree| prog/m.kl file 644 n1 00ba1f4fb9a5a215
+tree| prog/main.kl file 644 n1 307fb871ab9ad844
+
 == doc tests/lsp/closures/main.kl
 status 0
 out| klc doc: wrote out (1 modules, 0 items, 4 files); open out/index.html
@@ -8046,7 +8081,7 @@ tree| out dir 755
 tree| prog dir 755
 tree| out/builtins.html file 644 n1 2655b2a2d2ed9c6c
 tree| out/fx1_bom.html file 644 n1 527833e7f39e89ff
-tree| out/fx1_bom.kl.html file 644 n1 931e58ffecd60a2d
+tree| out/fx1_bom.kl.html file 644 n1 979ccbb5dffa616f
 tree| out/index.html file 644 n1 f4639731b5925e10
 tree| prog/fx1_bom.kl file 644 n1 e01c9a60f123b671
 
@@ -8063,7 +8098,7 @@ tree| out dir 755
 tree| prog dir 755
 tree| out/builtins.html file 644 n1 3cd32345c105d7a7
 tree| out/fx1_bom.html file 644 n1 13bf1c5ce41c514e
-tree| out/fx1_bom.kl.html file 644 n1 bbdf784d85a3f49f
+tree| out/fx1_bom.kl.html file 644 n1 c4d621f1a1b1ca69
 tree| out/index.html file 644 n1 f0b4ccff3b259867
 tree| prog/fx1_bom.kl file 644 n1 e01c9a60f123b671
 

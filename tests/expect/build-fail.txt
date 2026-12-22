@@ -4559,11 +4559,28 @@ err|    |     ^^^^^^^^^^^^^^^^^^^
 err|   = note: a function can free or grow what a top-level variable owns (it can use `G2` too), which would leave the view pointing at freed memory; pass the function its own owner or a copy, use an index, or take the view after the call
 err| 2 errors found
 
+== build tests/fail/fx1_lexer_quotes.kl
+status 1
+err| tests/fail/fx1_lexer_quotes.kl:5:15: error: unknown escape `\\x1b`
+err| 5 |     let s = "a\\x1b[2J b";
+err|   |               ^^^^^
+err| tests/fail/fx1_lexer_quotes.kl:6:15: error: a byte order mark (U+FEFF) is only allowed at the start of the file
+err| 6 |     let t = 1;﻿
+err|   |               ^
+err| 2 errors found
+
 == build tests/fail/fx1_lone_cr.kl
 status 1
 err| tests/fail/fx1_lone_cr.kl:6:17: error: a lone CR line ending (a CR without an LF after it); convert the file's line endings to LF or CR LF
 err| 6 |     // a comment\x0d    print("not in the comment\n");
 err|   |                 ^^^^
+err| 1 error found
+
+== build tests/fail/fx1_lone_cr_crcrlf.kl
+status 1
+err| tests/fail/fx1_lone_cr_crcrlf.kl:4:12: error: a lone CR line ending (a CR without an LF after it); convert the file's line endings to LF or CR LF
+err| 4 | fn main() {\x0d
+err|   |            ^^^^
 err| 1 error found
 
 == build tests/fail/fx1_long_line.kl

@@ -1275,60 +1275,60 @@ err| <panic>
 
 == batch fixture mature | analysis:1,analysis:15
 status 0
-msgs 34 2de5a0467dd28d84
-blk 0 f6c2f93ec76c 237ef3c3923c 3ed3f0949e51
+msgs 34 3fd65813bd5b95df
+blk 0 1aa5d218ff92 f2053b1579e3 3ed3f0949e51
 err| <panic>
 err| <panic>
 
 == batch fixture mature | analysis:10,analysis:11
 status 0
-msgs 34 c6ffca1b8c8ce49d
-blk 0 f90bbc9863bd bcc2fc9146e4 3ed3f0949e51
+msgs 34 5aa6f610c165febd
+blk 0 2b8bf2e6bb2a ec35261e0024 3ed3f0949e51
 err| <panic>
 err| <panic>
 
 == batch fixture mature | analysis:11
 status 0
-msgs 34 4a2a84f1b635659d
-blk 0 f90bbc9863bd 04501cf27eef 3ed3f0949e51
+msgs 34 9c2287a7f54a560d
+blk 0 2b8bf2e6bb2a b82408084ac6 3ed3f0949e51
 err| <panic>
 
 == batch fixture mature | analysis:15
 status 0
-msgs 34 3c861ed1bc2649a8
-blk 0 f90bbc9863bd 237ef3c3923c 3ed3f0949e51
+msgs 34 4c4c2922514f4b39
+blk 0 2b8bf2e6bb2a f2053b1579e3 3ed3f0949e51
 err| <panic>
 
 == batch fixture mature | analysis:3
 status 0
-msgs 34 e1eea6aba7229833
-blk 0 cc8e213efde0 cc00c140d829 3ed3f0949e51
+msgs 34 c2e098c083d9318c
+blk 0 93a70f8527c6 87399eebbc83 3ed3f0949e51
 err| <panic>
 
 == batch fixture mature | analysis:7
 status 0
-msgs 34 665795b21069e6a5
-blk 0 f90bbc9863bd cc00c140d829 3ed3f0949e51
+msgs 34 6855c5f363afb92c
+blk 0 2b8bf2e6bb2a 87399eebbc83 3ed3f0949e51
 err| <panic>
 
 == batch fixture mature | analysis:7,analysis:8
 status 0
-msgs 34 7d3f6223bf298781
-blk 0 b68558786bf9 cc00c140d829 3ed3f0949e51
+msgs 34 617763b7d806fa93
+blk 0 7a5f0f9bf2cb 87399eebbc83 3ed3f0949e51
 err| <panic>
 err| <panic>
 
 == batch fixture mature | analysis:7,request:textDocument/documentSymbol:6
 status 0
-msgs 34 84cb51eab03063da
-blk 0 f90bbc9863bd a40188cf8826 3ed3f0949e51
+msgs 34 7df00ab871f90228
+blk 0 2b8bf2e6bb2a 4a96ed272ac2 3ed3f0949e51
 err| <panic>
 err| <panic>
 
 == batch fixture mature | analysis:7,request:textDocument/formatting:3
 status 0
-msgs 34 1971be9e146110d1
-blk 0 f90bbc9863bd 4af2756f2d58 3ed3f0949e51
+msgs 34 9f39f1eee5b40110
+blk 0 2b8bf2e6bb2a 08d83e6b75fe 3ed3f0949e51
 err| <panic>
 err| <panic>
 
@@ -1349,8 +1349,8 @@ same-as base
 
 == batch fixture mature | base
 status 0
-msgs 34 665795b21069e6a5
-blk 0 f90bbc9863bd cc00c140d829 3ed3f0949e51
+msgs 34 6855c5f363afb92c
+blk 0 2b8bf2e6bb2a 87399eebbc83 3ed3f0949e51
 
 == batch fixture mature | published:1
 same-as base
@@ -1360,62 +1360,62 @@ same-as base
 
 == batch fixture mature | request:initialize
 status 0
-msgs 34 8d388f4cc25398bf
-blk 0 27eb47a85fa8 cc00c140d829 3ed3f0949e51
+msgs 34 0f77a5546bef58fc
+blk 0 b9203da38dbf 87399eebbc83 3ed3f0949e51
 err| <panic>
 
 == batch fixture mature | request:shutdown
 status 1
-msgs 34 935c57ce98d8bac6
-blk 0 f90bbc9863bd ed662c5f45f7 3ed3f0949e51
+msgs 34 38ac8092a2a7c532
+blk 0 2b8bf2e6bb2a a0b38f8922cb 3ed3f0949e51
 err| <panic>
 
 == batch fixture mature | request:textDocument/documentSymbol:3
 status 0
-msgs 34 eef9fed5eff873c0
-blk 0 1cc0ae796371 cc00c140d829 3ed3f0949e51
+msgs 34 b105ca4f06f94208
+blk 0 2642cd35ce08 87399eebbc83 3ed3f0949e51
 err| <panic>
 
 == batch fixture mature | request:textDocument/documentSymbol:6
 status 0
-msgs 34 84cb51eab03063da
-blk 0 f90bbc9863bd a40188cf8826 3ed3f0949e51
+msgs 34 7df00ab871f90228
+blk 0 2b8bf2e6bb2a 4a96ed272ac2 3ed3f0949e51
 err| <panic>
 
 == batch fixture mature | request:textDocument/formatting:2
 status 0
-msgs 34 6cc24737a032e72a
-blk 0 a42e4549de9e cc00c140d829 3ed3f0949e51
+msgs 34 b2467b40a8c63ddf
+blk 0 87472facf6f7 87399eebbc83 3ed3f0949e51
 err| <panic>
 
 == batch fixture mature | request:textDocument/formatting:3
 status 0
-msgs 34 1971be9e146110d1
-blk 0 f90bbc9863bd 4af2756f2d58 3ed3f0949e51
+msgs 34 9f39f1eee5b40110
+blk 0 2b8bf2e6bb2a 08d83e6b75fe 3ed3f0949e51
 err| <panic>
 
 == batch fixture mature | write:textDocument/documentSymbol:3
 status 0
-msgs 34 eef9fed5eff873c0
-blk 0 1cc0ae796371 cc00c140d829 3ed3f0949e51
+msgs 34 b105ca4f06f94208
+blk 0 2642cd35ce08 87399eebbc83 3ed3f0949e51
 err| <panic>
 
 == batch fixture mature | write:textDocument/documentSymbol:6
 status 0
-msgs 34 84cb51eab03063da
-blk 0 f90bbc9863bd a40188cf8826 3ed3f0949e51
+msgs 34 7df00ab871f90228
+blk 0 2b8bf2e6bb2a 4a96ed272ac2 3ed3f0949e51
 err| <panic>
 
 == batch fixture mature | write:textDocument/formatting:2
 status 0
-msgs 34 6cc24737a032e72a
-blk 0 a42e4549de9e cc00c140d829 3ed3f0949e51
+msgs 34 b2467b40a8c63ddf
+blk 0 87472facf6f7 87399eebbc83 3ed3f0949e51
 err| <panic>
 
 == batch fixture mature | write:textDocument/formatting:3
 status 0
-msgs 34 1971be9e146110d1
-blk 0 f90bbc9863bd 4af2756f2d58 3ed3f0949e51
+msgs 34 9f39f1eee5b40110
+blk 0 2b8bf2e6bb2a 08d83e6b75fe 3ed3f0949e51
 err| <panic>
 
 == batch fixture nluri | analysis:1,request:textDocument/documentSymbol:2
@@ -1762,6 +1762,11 @@ msgs 135 e99d4f685fd01a57
 blk 0 35c67ef6039b 7c48c0881af6 7eef3deb4ac0 b0d718cfd68a 93fac8887f71 ac8bb9bd81f0 357b99404f51 da2908bebefb
 blk 8 9b10df02f951
 err| <panic>
+
+== batch gen tests/fail/fx1_lone_cr_crcrlf.kl | base
+status 0
+msgs 70 242146736e925448
+blk 0 8d11b71b4670 2bc5dd6ce1b9 f5a89381c055 54238cbff33d ef359bb5c208
 
 == batch gen tests/fail/lt2_f_orphan5.kl | analysis:1,analysis:13
 status 0

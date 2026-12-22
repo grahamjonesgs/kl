@@ -3127,6 +3127,18 @@ status 1
 err| klc: {tmp}/catch-clang.sh failed (exit status: 1)
 ir e8a2f90bbadd9422
 
+== build tests/lsp/bom/main.kl klausscpu-linux
+status 0
+ir 8219d9e39b946c74
+
+== build tests/lsp/bom/main.kl klausscpu-none
+status 0
+ir 1fa00be4508bde48
+
+== build tests/lsp/bom/main.kl x86_64-linux
+status 0
+ir de622d58e25b65c2
+
 == build tests/lsp/closures/main.kl klausscpu-linux
 status 0
 ir 05630b91aa70684c

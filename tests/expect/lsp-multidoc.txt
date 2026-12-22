@@ -441,6 +441,16 @@ status 0
 msgs 28 a4659f6c5792e7ee
 blk 0 f8e60a683279 d1983c4f9b9c
 
+== multidoc corpus tests/lsp/bom/main.kl modules-first
+status 0
+msgs 33 06ef4942531688e9
+blk 0 9bee6b3d46e1 e953f31b13c7 ed7242a021a4
+
+== multidoc corpus tests/lsp/bom/main.kl program-first
+status 0
+msgs 28 d95187975882bb0b
+blk 0 711c05473fbe 5ee4032ac8fd
+
 == multidoc corpus tests/lsp/generics_instance/main.kl modules-first
 status 0
 msgs 33 95030ede95e66202

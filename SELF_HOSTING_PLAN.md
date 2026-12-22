@@ -22035,3 +22035,43 @@ klc is main's (kl-p9b's build at 55e40e01: the sources' digest 9bc4f861..., main
   applyfix, fixedpoint) and the board. The lexer's lone-CR error and byte order mark reach the
   language server's diagnostics (lspgold), and the echo change reaches any stored rendering of a
   diagnostic: they are the supervisor's full gates.
+
+### 135.5 Review fix-ups (the FX1 review)
+
+The review (~/.cache/kl-fx1-review/review.md, fx1 3d1cc671) found no blocker and no hole in
+`static_reserved`; two majors, two minors and six nits. Main 0cae555c (KF21) was merged first
+(7d657ea9: OPEN_ITEMS and this plan conflicted, both sides kept; `rename_p9b.py --check` clean).
+
+| # | the review found | what changed |
+|---|---|---|
+| M1 | the language server's `Lines` counted a byte order mark as a column of line 1, but the compiler doesn't (`Source.locate`): for a module not open in the editor, definition, references and rename were one column off on line 1, and a rename edited the wrong characters | lsp_base.kl `Lines.pos` and `offset`: line 0 starts after the mark (`diag.bom_len`, `Lines.start`; an offset inside the mark is column 0). One rule for every text the server has: a file read from the disk, and an open document whether the client sent its text with the mark or without it (VS Code drops it). Formatting's edits (lsp.kl) start at line starts, byte 0 included, so they are unchanged. Kept local to `Lines` (the language-server branches int15 and lint2 are in flight) |
+| M2 | the `frozen` gate wasn't run and would fail | run inside the lock, every difference classified (below), stored by key |
+| m1 | "unknown escape" quoted a control character raw | lexer.kl: `diag.controls_escaped(ch)`, as "unexpected character" |
+| m2 | `line_text` dropped every trailing CR, so a lone CR at the end of the file or before a CR LF wasn't in the echo | diag.kl `line_text`: only the one CR of a CR LF goes; a lone CR stays, shown `\x0d` with the caret under it |
+| n1 | stale "saying nothing" comments | doctest.kl `say`, lower.kl `write_to` |
+| n2 | `klc doc`'s source page put the mark at the start of line 1 | dochtml.kl `src_page`: the body without it |
+| n3 | a second mark read "unexpected character `﻿`" (invisible) | lexer.kl: "a byte order mark (U+FEFF) is only allowed at the start of the file" |
+| n4 | `build.host()` stopped klc on an unknown machine for every build, `--target` or `--emit-ll` too | pipeline.kl: the host is asked for only by `run` and `test` (they run what they build here) and `test --doc --target`; build.kl `on_board` uses `host_known` (a machine that is neither host isn't the board) and `clang_for` asks `host()` only for a link for a target that isn't klausscpu-linux off the board (this machine's own clang). `KLC_HOST` as before. The language server's watchdog (super.kl) is left as OPEN_ITEMS says. Not tried on an unknown machine (no user namespaces here to fake `/proc/sys/kernel/arch`); on the PC nothing changes |
+| n5 | `static_reserved` depends on the lowering, implicitly | its comment says so: a reserved receiver with no `Ev.Call` after its `Activate` (`Append`, `Reserve`) must be read through only at its call |
+| n6 | the number of errors isn't capped (old) | OPEN_ITEMS |
+
+Tests: tests/fail/fx1_lexer_quotes.kl (m1, n3), tests/fail/fx1_lone_cr_crcrlf.kl (m2),
+diag.kl `test fn line_ends` (m2 at the end of the file, the mark on line 1), tests/lsp/bom/
+(main.kl, and m.kl starting with the mark) and tests/lsp/sessions/bom_line_one.log (M1:
+definition, references and rename from main.kl with m.kl closed; then m.kl open with the mark:
+definition, references, rename and hover on its line 1; its text without the mark; with it again
+and a ranged edit of line 1; closed again). Main's server answers it at character 8..11 on m.kl's
+line 1 whenever the mark is in the text; now 7..10 throughout.
+
+**Records** (stored by key, never update-all; the keys and logs: ~/.cache/kl-fx1-tmp/run2). Each
+differing record was run again with main's klc (kl-kf21's build, the sources of main 0cae555c) as
+`--against K0` and classified by a script (run2/classify.py, classify_lsp.py; frozen's 8 diffs cut
+at 400 lines run again in full, `--against-lines 0`), the classes read:
+
+| gate | records | classes |
+|---|---|---|
+| expect | 18 | 14 new (tests/fail/fx1_lexer_quotes.kl, fx1_lone_cr_crcrlf.kl, tests/lsp/bom/: build, fmt, doc); 2 fmt-tests (790f10f018a7e5ea, e5373e8bffbde3cb): a lone CR at the end of the file now echoed as `\x0d`, the caret under it (m2); 2 doc-programs of tests/run/fx1_bom.kl (plain and `--private`): the source page without the mark (n2) |
+| frozen fmtmut | 121 | 12 new files (the ten fx1 tests, tests/lsp/bom's two); 87 the 4-wide caret under `\x0d` or `\x00`; 15 echo windows (with their carets); 4 a lone CR reported beside other lexer errors (one on the same line as the other error); 1 a raw CR echoed as `\x0d` (tests/fmt/a8f49771741cc2fe.kl, checked byte for byte: the display of both escapes it); 1 a lone CR at the end of the line kept (m2); 1 "unknown escape" of a newline quoted `\x0a` (m1: was split over two lines) |
+| frozen ownmut | 21 | 12 new (the mutants of fx1_global_call_arg.kl and fx1_long_local_names.kl, as the review found; its five accepted global ones are benign); 9 echo windows (their `check` lines follow the build's: each `check` digest is the new build record's) |
+| frozen probes | 245 | 244 echo windows (with their carets); 1 p-0b5c52505a9adcf8: refused for its real error now (the review's §1: "a trait object of `box str` would keep views ..." in place of the view of `keep` across `Boxit.boxit`), still status 1 |
+| lspgold | 229 (+20) | 18 new: the session bom_line_one (sessions, live), the gen sessions of the 11 new programs, columns (2) and multidoc (2) of tests/lsp/bom, the batch session of fx1_lone_cr_crcrlf.kl (its 28 specs computed into lsp-specs.txt); 211 FX1's lexer in the server's diagnostics (gen 124, fault 45, batch 27, live 14, columns 1): in every one a publish of K gains a lone-CR error or a control character quoted `\xHH` that K0's lacks, and each changed diagnostics list is K0's plus those (501) or a part of K0's plus those (32: the analysis stops at the lexer error, so its checker's errors go); 6 gen records' answers change with it (no drop line in a hover, no quick fix for a warning: the analysis of a file with a lexer error has none). The 20 more that differed are `same-as base` records (fault and batch), which follow their base: not stored, they match again |

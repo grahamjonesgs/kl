@@ -1,6 +1,34 @@
 # Expected results (lsp-sessions): klk/tools/lspgold.py writes this file (--update) and checks it;
 # its docstring and SELF_HOSTING_PLAN.md §81 say what each record holds.
 
+== sessions bom_line_one.log
+status 0
+<| {"jsonrpc":"2.0","id":1,"result":{"capabilities":{"textDocumentSync":{"openClose":true,"change":1,"save":{"includeText":false}},"hoverProvider":true,"definitionProvider":true,"implementationProvider":true,"referencesProvider":true,"completionProvider":{"triggerCharacters":["."]},"documentSymbolProvider":true,"workspaceSymbolProvider":true,"documentFormattingProvider":true,"documentRangeFormattingProvider":true,"renameProvider":{"prepareProvider":true},"signatureHelpProvider":{"triggerCharacters":["(",","],"retriggerCharacters":[")"]},"codeActionProvider":{"codeActionKinds":["quickfix"]},"semanticTokensProvider":{"legend":{"tokenTypes":["lifetime","label"],"tokenModifiers":["declaration","defaultLibrary"]},"full":true}},"serverInfo":{"name":"klc","version":"V"}}}
+<| {"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{"uri":"file://$REPO/tests/lsp/bom/main.kl","diagnostics":[],"version":1}}
+<| {"jsonrpc":"2.0","id":2,"result":{"uri":"file://$REPO/tests/lsp/bom/m.kl","range":{"start":{"line":0,"character":7},"end":{"line":0,"character":10}}}}
+<| {"jsonrpc":"2.0","id":3,"result":[{"uri":"file://$REPO/tests/lsp/bom/main.kl","range":{"start":{"line":5,"character":12},"end":{"line":5,"character":15}}},{"uri":"file://$REPO/tests/lsp/bom/m.kl","range":{"start":{"line":0,"character":7},"end":{"line":0,"character":10}}}]}
+<| {"jsonrpc":"2.0","id":4,"result":{"changes":{"file://$REPO/tests/lsp/bom/m.kl":[{"range":{"start":{"line":0,"character":7},"end":{"line":0,"character":10}},"newText":"first"}],"file://$REPO/tests/lsp/bom/main.kl":[{"range":{"start":{"line":5,"character":12},"end":{"line":5,"character":15}},"newText":"first"}]}}}
+<| {"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{"uri":"file://$REPO/tests/lsp/bom/m.kl","diagnostics":[],"version":1}}
+<| {"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{"uri":"file://$REPO/tests/lsp/bom/main.kl","diagnostics":[],"version":1}}
+<| {"jsonrpc":"2.0","id":5,"result":{"uri":"file://$REPO/tests/lsp/bom/m.kl","range":{"start":{"line":0,"character":7},"end":{"line":0,"character":10}}}}
+<| {"jsonrpc":"2.0","id":6,"result":[{"uri":"file://$REPO/tests/lsp/bom/m.kl","range":{"start":{"line":0,"character":7},"end":{"line":0,"character":10}}},{"uri":"file://$REPO/tests/lsp/bom/main.kl","range":{"start":{"line":5,"character":12},"end":{"line":5,"character":15}}}]}
+<| {"jsonrpc":"2.0","id":7,"result":{"changes":{"file://$REPO/tests/lsp/bom/m.kl":[{"range":{"start":{"line":0,"character":7},"end":{"line":0,"character":10}},"newText":"first"}],"file://$REPO/tests/lsp/bom/main.kl":[{"range":{"start":{"line":5,"character":12},"end":{"line":5,"character":15}},"newText":"first"}]}}}
+<| {"jsonrpc":"2.0","id":8,"result":{"contents":{"kind":"markdown","value":"```kl\nfn m.foo() -> i64\n```"},"range":{"start":{"line":0,"character":7},"end":{"line":0,"character":10}}}}
+<| {"jsonrpc":"2.0","id":9,"result":{"uri":"file://$REPO/tests/lsp/bom/m.kl","range":{"start":{"line":0,"character":7},"end":{"line":0,"character":10}}}}
+<| {"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{"uri":"file://$REPO/tests/lsp/bom/m.kl","diagnostics":[],"version":2}}
+<| {"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{"uri":"file://$REPO/tests/lsp/bom/main.kl","diagnostics":[],"version":1}}
+<| {"jsonrpc":"2.0","id":10,"result":[{"uri":"file://$REPO/tests/lsp/bom/m.kl","range":{"start":{"line":0,"character":7},"end":{"line":0,"character":10}}},{"uri":"file://$REPO/tests/lsp/bom/main.kl","range":{"start":{"line":5,"character":12},"end":{"line":5,"character":15}}}]}
+<| {"jsonrpc":"2.0","id":11,"result":{"changes":{"file://$REPO/tests/lsp/bom/m.kl":[{"range":{"start":{"line":0,"character":7},"end":{"line":0,"character":10}},"newText":"first"}],"file://$REPO/tests/lsp/bom/main.kl":[{"range":{"start":{"line":5,"character":12},"end":{"line":5,"character":15}},"newText":"first"}]}}}
+<| {"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{"uri":"file://$REPO/tests/lsp/bom/m.kl","diagnostics":[],"version":3}}
+<| {"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{"uri":"file://$REPO/tests/lsp/bom/main.kl","diagnostics":[],"version":1}}
+<| {"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{"uri":"file://$REPO/tests/lsp/bom/m.kl","diagnostics":[],"version":4}}
+<| {"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{"uri":"file://$REPO/tests/lsp/bom/main.kl","diagnostics":[{"range":{"start":{"line":5,"character":12},"end":{"line":5,"character":15}},"severity":1,"source":"klc","message":"module `m` has no item `foo`\n= note: its `pub` items are: `bar`, `one`"}],"version":1}}
+<| {"jsonrpc":"2.0","id":12,"result":{"contents":{"kind":"markdown","value":"```kl\nfn one() -> i64\n```"},"range":{"start":{"line":0,"character":7},"end":{"line":0,"character":10}}}}
+<| {"jsonrpc":"2.0","id":13,"result":[{"uri":"file://$REPO/tests/lsp/bom/m.kl","range":{"start":{"line":0,"character":7},"end":{"line":0,"character":10}}}]}
+<| {"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{"uri":"file://$REPO/tests/lsp/bom/m.kl","diagnostics":[]}}
+<| {"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{"uri":"file://$REPO/tests/lsp/bom/main.kl","diagnostics":[],"version":1}}
+<| {"jsonrpc":"2.0","id":14,"result":[{"uri":"file://$REPO/tests/lsp/bom/main.kl","range":{"start":{"line":5,"character":12},"end":{"line":5,"character":15}}},{"uri":"file://$REPO/tests/lsp/bom/m.kl","range":{"start":{"line":0,"character":7},"end":{"line":0,"character":10}}}]}
+
 == sessions cancel_answered.log
 status 0
 <| {"jsonrpc":"2.0","id":1,"result":{"capabilities":{"textDocumentSync":{"openClose":true,"change":1,"save":{"includeText":false}},"hoverProvider":true,"definitionProvider":true,"implementationProvider":true,"referencesProvider":true,"completionProvider":{"triggerCharacters":["."]},"documentSymbolProvider":true,"workspaceSymbolProvider":true,"documentFormattingProvider":true,"documentRangeFormattingProvider":true,"renameProvider":{"prepareProvider":true},"signatureHelpProvider":{"triggerCharacters":["(",","],"retriggerCharacters":[")"]},"codeActionProvider":{"codeActionKinds":["quickfix"]},"semanticTokensProvider":{"legend":{"tokenTypes":["lifetime","label"],"tokenModifiers":["declaration","defaultLibrary"]},"full":true}},"serverInfo":{"name":"klc","version":"V"}}}
