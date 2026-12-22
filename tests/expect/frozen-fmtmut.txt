@@ -2435,6 +2435,11 @@ tests/lsp/generics_instance/main.kl	s 1	o -	e b5f894accd08
 tests/lsp/generics_instance/util.kl	s 1	o -	e e9f737faca77
 tests/lsp/generics_review/main.kl	s 1	o -	e 09eb964b4e2c
 tests/lsp/gtraits/main.kl	s 0	o fcaf66eb9e9b	e -
+tests/lsp/lint/badconfig/prog.kl	s 0	o 7585e100a309	e -
+tests/lsp/lint/geo.kl	s 1	o -	e 6edcf1118dce
+tests/lsp/lint/noattrs/prog.kl	s 0	o 5b053c5f45b3	e -
+tests/lsp/lint/prog.kl	s 1	o -	e 9c490421b3a1
+tests/lsp/lint/varself/prog.kl	s 1	o -	e 2060205feb44
 tests/lsp/methods/geo.kl	s 1	o -	e b66072cc6ef8
 tests/lsp/methods/main.kl	s 1	o -	e 82688faccb41
 tests/lsp/mods/faulty.kl	s 0	o 576d34f502ab	e -
