@@ -23,6 +23,14 @@ fn f(n: i64) -> i64 {
     return loop { break n; } + 1; // lint: needless_return
 }
 
+fn g(n: i64) -> i64 {
+    return 'out: loop { break 'out n; } + 1; // lint: needless_return
+}
+
+fn h(c: u8) -> bool {
+    return 'a' == c; // lint: needless_return
+}
+
 fn main() {
-    print(a(true), " ", b(0), " ", d(5), " ", e(false), " ", f(4), "\n");
+    print(a(true), " ", b(0), " ", d(5), " ", e(false), " ", f(4), " ", g(1), " ", h('a'), "\n");
 }

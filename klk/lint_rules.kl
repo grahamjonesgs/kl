@@ -654,7 +654,16 @@ fn peel(p: *const Program, x: i64) -> i64 {
 /// - 1` is the `if` and then `- 1`, an error: unless the block-like expression is the whole
 /// value, it is bracketed (the third review's m3).
 fn tail_needs_brackets(p: *const Program, x: i64, t: str) -> bool {
-    let block_like = t.len > 0 && (t[0] == '{' || t[0] == '\'') || starts_word(t, "if") || starts_word(t, "match") || starts_word(t, "loop") || starts_word(t, "while") || starts_word(t, "for") || starts_word(t, "unsafe") || starts_word(t, "critical");
+    // (A label, `'outer: loop`; not a character, `'a'`.)
+    var label = false;
+    if t.len > 0 && t[0] == '\'' {
+        var i = 1;
+        while i < t.len && is_word(t[i]) {
+            i += 1;
+        }
+        label = i > 1 && i < t.len && t[i] == ':';
+    }
+    let block_like = label || t.len > 0 && t[0] == '{' || starts_word(t, "if") || starts_word(t, "match") || starts_word(t, "loop") || starts_word(t, "while") || starts_word(t, "for") || starts_word(t, "unsafe") || starts_word(t, "critical");
     if !block_like {
         return false;
     }
