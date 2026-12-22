@@ -2996,6 +2996,9 @@ impl Loans {
             if b.paths.recs[p].rk != R_GLOBAL {
                 continue;
             }
+            if self.static_reserved(b, st, l) {
+                continue;
+            }
             let g = b.paths.recs[p].rid;
             let gname = hir.shown(b.p.globals[g].name[..]);
             let callee = if text.starts_with(name[..], "the ") { name.clone() } else { format("`", name, "`") };
@@ -3018,6 +3021,28 @@ impl Loans {
             errs.push(Found { d: d, l: l, prio: 6 });
             return;
         }
+    }
+
+    /// Is loan `l`, a view of a top-level variable, one that a call made while it is live can't
+    /// leave dangling: a later call's argument, still reserved (two-phase: nothing reads through
+    /// it until its call, `Ev.Activate`), not made through another view, of the variable's own
+    /// storage (a path of fields and fixed arrays' elements only: never `P_DEREF`, what it owns
+    /// on the heap, nor a variant's value or a union's field, which a call can make another
+    /// type's bytes) and exactly that place (not `approx`: a call's view result may point into
+    /// the heap)? That storage never moves or goes away, so the argument still points at the
+    /// same place after the call, whatever the call did to what the variable owns:
+    /// `GG.push(f(x))` (the third Fable review's m6). Any view into what it owns stays refused
+    /// (`takes(GG[..], f(x))`, `G2[0].push(f(x))` of a `[dyn][dyn]T`).
+    fn static_reserved(self, b: *Bd, st: *const LState, l: i64) -> bool {
+        if !s_has(st.reserved[..], l) || st.held_at(l) >= 0 || self.loans[l].approx || self.loans[l].parents.len > 0 {
+            return false;
+        }
+        for x in b.paths.recs[self.loans[l].path].proj.iter() {
+            if *x != P_INDEX && *x % 8 != 0 {
+                return false;
+            }
+        }
+        true
     }
 
     // ---- milestone LT1 (SH5d): the regions ----

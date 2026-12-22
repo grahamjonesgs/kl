@@ -22,6 +22,7 @@ use os;
 use c;
 use process;
 use child;
+use fs;
 
 extern fn write(fd: i32, buf: *const u8, n: u64) -> i64;
 extern fn pread(fd: i32, buf: *u8, n: u64, off: i64) -> i64;
@@ -60,6 +61,7 @@ pub fn give_back(addr: u64, n: i64) {
 let O_CLOEXEC: i32 = 524288;
 let EINTR: i64 = 4;
 let EIO: i64 = 5;
+let EPIPE: i64 = 32;
 
 fn last_error() -> os.Error {
     os.Error { errno: unsafe { *__errno_location() } as i64 }
@@ -193,14 +195,29 @@ pub fn to_stdout(bytes: []const u8) -> Result<(), os.Error> {
 /// `to_stdout` for a command's output (KF12): true if it was written.
 /// SIGPIPE is ignored first, so a closed pipe is a failed write, not the
 /// end of klk. On a failed write (a closed pipe, a full disk) the command
-/// stops with exit status 1 and says nothing.
+/// stops with exit status 1, and `unwritten` says why.
 pub fn put(bytes: []const u8) -> bool {
     child.ignore_sigpipe();
-    to_stdout(bytes).is_ok()
+    match to_stdout(bytes) {
+        Ok(_) => true,
+        Err(e) => {
+            unwritten(e);
+            false
+        }
+    }
 }
 
-/// `put`, or klk stops: exit 1, saying nothing (KF12; it said why). For
-/// klk's output on standard output (the dumps).
+/// Says that standard output couldn't be written (`klc: can't write standard output: WHY`, on
+/// standard error), unless the error is a closed pipe: a reader that stopped early (`| head`)
+/// has what it wanted, so that exit 1 stays quiet, as KF12 made every one.
+pub fn unwritten(e: os.Error) {
+    if e.errno != EPIPE {
+        os.eprint("klc: can't write standard output: ", fs.io_text(e), "\n");
+    }
+}
+
+/// `put`, or klk stops with exit 1 (`put` has said why). For klk's output on standard output
+/// (the dumps).
 pub fn out(bytes: []const u8) {
     if !put(bytes) {
         os.exit(1);

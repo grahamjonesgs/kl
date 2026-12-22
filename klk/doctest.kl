@@ -38,6 +38,7 @@ use pipeline;
 use docfs;
 use textfmt;
 use spill;
+use build;
 
 // ---- the options ---------------------------------------------------------------------
 
@@ -50,21 +51,9 @@ fn usage_error(msg: str) -> i64 {
     2
 }
 
-/// The machine klc runs on, as build.kl's `host`: `$KLC_HOST` if it is a hosted target, else the
-/// kernel's architecture (`/proc/sys/kernel/arch`, else `uname -m`).
+/// The machine klc runs on: build.kl's `host` (which stops klc on a machine that is neither host).
 fn host() -> String {
-    if let Some(h) = os.getenv("KLC_HOST") {
-        if h == "x86_64-linux" || h == "klausscpu-linux" {
-            return format(h);
-        }
-    }
-    var arch: String = [];
-    if let Ok(t) = os.read_file("/proc/sys/kernel/arch") {
-        arch = t;
-    } else if let Ok(o) = process.Command.new("uname").arg("-m").output() {
-        arch = o.stdout;
-    }
-    if trim(arch[..]) == "x86_64" { format("x86_64-linux") } else { format("klausscpu-linux") }
+    build.host()
 }
 
 fn target_name(t: str) -> bool {

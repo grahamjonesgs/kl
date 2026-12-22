@@ -1,0 +1,7 @@
+﻿// A UTF-8 byte order mark opens this file (some Windows editors write one): the lexer skips
+// it, columns don't count it, and `klc fmt` keeps it (the third Fable review's m8).
+fn main() {
+    print("bom\n");
+}
+
+// out: bom

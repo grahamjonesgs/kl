@@ -62,7 +62,9 @@ fn kf11_timeout_past_a_duration() {
 }
 
 /// KF12: a failed write of klc's output to standard output (a full disk, a
-/// closed pipe) ends the command with status 1 and nothing said.
+/// closed pipe) ends the command with status 1. FX1 (the third Fable
+/// review's m8): a full disk is said (`klc: can't write standard output:
+/// ...`); a closed pipe, a reader that stopped early, stays quiet.
 #[test]
 fn kf12_stdout_failures() {
     let d = dir("kf12-out");
@@ -90,7 +92,11 @@ fn kf12_stdout_failures() {
             let o = klc(&d, &os(cmd), out);
             let err = String::from_utf8_lossy(&o.stderr);
             assert_eq!(o.status.code(), Some(1), "{cmd:?} {sink}: {err}");
-            assert!(err.is_empty(), "{cmd:?} {sink}: {err}");
+            if sink == "full" {
+                assert_eq!(err, "klc: can't write standard output: No space left on device (os error 28)\n", "{cmd:?} {sink}");
+            } else {
+                assert!(err.is_empty(), "{cmd:?} {sink}: {err}");
+            }
         }
     }
     let _ = std::fs::remove_dir_all(&d);

@@ -127,15 +127,23 @@ impl Source {
                 hi = mid - 1;
             }
         }
-        let start = f.line_starts[lo];
+        // (A byte order mark opening the file is no column: the lexer skips it, and editors don't
+        // show it.)
+        var start = f.line_starts[lo];
+        if lo == 0 && p >= bom_len(f.text[..]) {
+            start = bom_len(f.text[..]);
+        }
         Loc { file: k, line: lo + 1, col: char_count(f.text[start..p]) + 1 }
     }
 
     /// The text of file `k`'s 1-based line, without its newline (and a `\r`
-    /// before it).
+    /// before it), and the first line without a byte order mark.
     pub fn line_text(self, k: i64, line: i64) -> str {
         let f = &self.files[k];
-        let start = f.line_starts[line - 1];
+        var start = f.line_starts[line - 1];
+        if line == 1 {
+            start = bom_len(f.text[..]);
+        }
         var end = f.text.len;
         if line < f.line_starts.len {
             end = f.line_starts[line] - 1;
@@ -146,6 +154,13 @@ impl Source {
         }
         f.text[start..end]
     }
+}
+
+/// The length of the UTF-8 byte order mark (EF BB BF) that `text` starts with: 3, or 0 if it
+/// doesn't. A Kl file may start with one (some Windows editors write it): the lexer skips it, and
+/// columns don't count it.
+pub fn bom_len(text: str) -> i64 {
+    if text.len >= 3 && text[0] == 0xef && text[1] == 0xbb && text[2] == 0xbf { 3 } else { 0 }
 }
 
 /// A UTF-8 continuation byte (not a character's start).
@@ -308,19 +323,151 @@ fn render_one(out: *String, src: *const Source, span: Span, kind: str, msg: str)
     }
     let gutter = format(at.line);
     append(out, gutter, " | ");
-    for c in text {
-        if c == '\t' {
-            append(out, " ");
-        } else {
-            push_byte(out, c);
-        }
-    }
-    append(out, "\n");
+    let e = echo(text, at.col - 1, width);
+    append(out, e.text, "\n");
     repeat(out, " ", gutter.len);
     append(out, " | ");
-    repeat(out, " ", at.col - 1);
-    repeat(out, "^", width);
+    repeat(out, " ", e.pad);
+    repeat(out, "^", e.width);
     append(out, "\n");
+}
+
+/// The most columns of a source line a diagnostic echoes. A longer line is shown as a window of
+/// it around the caret, `...` marking each end that is cut (a minified or generated file's line
+/// can be megabytes).
+pub let ECHO_CAP: i64 = 200;
+
+/// A source line as a diagnostic echoes it, and its caret: `pad` columns, then `width` carets.
+pub struct Echo {
+    text: String,
+    pad: i64,
+    width: i64,
+}
+
+/// A control character (other than a tab), echoed as `\xHH`: echoed raw, a NUL or an escape
+/// sequence would reach the terminal, and a CR would move the cursor back over the line.
+fn is_control(c: u8) -> bool {
+    (c < 0x20 && c != '\t') || c == 0x7f
+}
+
+/// How many columns the character of `text` that starts at byte `at` takes when echoed.
+fn echo_cols(text: str, at: i64) -> i64 {
+    if is_control(text[at]) { 4 } else { 1 }
+}
+
+/// `text`, a source line, echoed with the caret under its characters `c0` to `c0 + width` (`c0`
+/// and `width` count characters, as `Loc.col` does; either may reach past the line's end, onto
+/// the line break): a tab as one space, a control character as `\xHH`, at most `ECHO_CAP`
+/// columns (a window that holds the caret's start). A line within the cap and without control
+/// characters is echoed as it is, the caret `c0` columns in.
+pub fn echo(text: str, c0: i64, width: i64) -> Echo {
+    // Each character's first byte.
+    var starts: [dyn]i64 = [];
+    for i in 0..text.len {
+        if !is_continuation(text[i]) {
+            starts.push(i);
+        }
+    }
+    let n = starts.len;
+    var total = 0;
+    for k in 0..n {
+        total += echo_cols(text, starts[k]);
+    }
+    // The window: characters `s..e`.
+    var s = 0;
+    var e = n;
+    if total > ECHO_CAP {
+        // Up to a third of the room before the caret, the rest after it (less before if the line
+        // ends sooner), and 6 columns for the two `...`.
+        let room = ECHO_CAP - 6;
+        s = if c0 < n { c0 } else { n };
+        var used = 0;
+        while s > 0 && used + echo_cols(text, starts[s - 1]) <= room / 3 {
+            s -= 1;
+            used += echo_cols(text, starts[s]);
+        }
+        used = 0;
+        e = s;
+        while e < n && used + echo_cols(text, starts[e]) <= room {
+            used += echo_cols(text, starts[e]);
+            e += 1;
+        }
+        while e == n && s > 0 && used + echo_cols(text, starts[s - 1]) <= room {
+            s -= 1;
+            used += echo_cols(text, starts[s]);
+        }
+    }
+    var o: String = [];
+    var cols = 0;
+    var pad = -1;
+    var end_col = -1;
+    if s > 0 {
+        append(&o, "...");
+        cols = 3;
+    }
+    for k in s..e {
+        if k == c0 {
+            pad = cols;
+        }
+        if k == c0 + width {
+            end_col = cols;
+        }
+        let at = starts[k];
+        let c = text[at];
+        if c == '\t' {
+            append(&o, " ");
+        } else if is_control(c) {
+            append(&o, controls_escaped(text[at..at + 1]));
+        } else {
+            let to = if k + 1 < n { starts[k + 1] } else { text.len };
+            append(&o, text[at..to]);
+        }
+        cols += echo_cols(text, at);
+    }
+    // Past the window: the caret's columns beyond the line's end count one each (the line break,
+    // a CR the line was cut before); a cut end's marker stops the caret.
+    if e < n {
+        append(&o, "...");
+        if pad < 0 {
+            pad = cols;
+        }
+        if end_col < 0 {
+            end_col = cols + 3;
+        }
+    } else {
+        if pad < 0 {
+            pad = cols + (c0 - n);
+        }
+        if end_col < 0 {
+            end_col = cols + (c0 + width - n);
+        }
+    }
+    var w = end_col - pad;
+    if w < 1 {
+        w = 1;
+    }
+    Echo { text: o, pad: pad, width: w }
+}
+
+/// `s` with each control character but a tab as `\xHH` (`echo`'s form), for a message that
+/// quotes source text.
+pub fn controls_escaped(s: str) -> String {
+    var o: String = [];
+    for c in s {
+        if is_control(c) {
+            append(&o, "\\x");
+            push_byte(&o, hex_digit(c / 16));
+            push_byte(&o, hex_digit(c % 16));
+        } else {
+            push_byte(&o, c);
+        }
+    }
+    o
+}
+
+/// A lower-case hex digit.
+fn hex_digit(d: u8) -> u8 {
+    if d < 10 { '0' + d } else { 'a' + d - 10 }
 }
 
 /// Appends one byte to a String.
