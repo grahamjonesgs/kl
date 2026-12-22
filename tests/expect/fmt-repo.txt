@@ -8676,6 +8676,21 @@ same
 == fmt tests/lsp/gtraits/main.kl
 same
 
+== fmt tests/lsp/lint/badconfig/prog.kl
+same
+
+== fmt tests/lsp/lint/geo.kl
+same
+
+== fmt tests/lsp/lint/noattrs/prog.kl
+same
+
+== fmt tests/lsp/lint/prog.kl
+same
+
+== fmt tests/lsp/lint/varself/prog.kl
+same
+
 == fmt tests/lsp/methods/geo.kl
 same
 
