@@ -467,7 +467,8 @@ checker would otherwise end a session that should survive it.
 - **klk is lint-clean** (L5, SELF_HOSTING_PLAN §111): `klc lint -D warnings klk/main.kl
   klk/tools.kl` reports nothing, under klk/.kllint (`single_match`, which has no `--fix`, allowed
   (L6, §116); libtext.kl, unicode.kl and debugesc.kl skipped as generated). klk/tools/lint-repo.sh
-  checks it, with examples, tests/libtests and the guide's programs, as gates.sh's `lintrepo` gate.
+  checks it, with examples, tests/libtests, the guide's programs and the embedded library (`klc
+  lint --lib`, L8, §122), as gates.sh's `lintrepo` gate.
   After an edit, `klc lint --fix klk/main.kl klk/tools.kl` makes the mechanical fixes (an unused
   `use`, a `var` that needn't be one, ...), which change klk's IR but not what klc does; what has
   no fix (dead code, code after an endless `loop`) is removed by hand. Removing a `use` can reorder
@@ -868,13 +869,14 @@ violation looks like. The references name klk modules; the plans' wording is in 
     `#[allow(NAME)]` keeps building with every later klc (`klc build` refuses an unknown name), and
     `klc` loads no tool's module through it (invariant 13). A lint that goes stays as retired; a
     rename keeps the old name as an alias.
-39. **klk, examples, tests/libtests and the guide's programs are lint-clean.** Established: L5
-    (SELF_HOSTING_PLAN §111): klk/.kllint and docs/guide/.kllint list the only allowances, and
+39. **klk, lib/, examples, tests/libtests and the guide's programs are lint-clean.**
+    Established: L5 (SELF_HOSTING_PLAN §111), lib/ by L8 (§122, `klc lint --lib`, with no
+    allowance): klk/.kllint and docs/guide/.kllint list the only allowances, and
     klk/tools/lint-repo.sh (gates.sh's `lintrepo`) runs `klc lint -D warnings` over them. Relied
     on: a new warning there is a regression the gate names, so a change fixes it (`klc lint
-    --fix`) or argues for an allowance in a `.kllint`, never in an attribute in klk (§7). tests/run,
-    tests/fail and tests/hw are outside it (odd on purpose; the `lint` records cover them), and so
-    is lib/ until `klc lint --lib` (OPEN_ITEMS).
+    --fix`; for lib/ by hand, then klc rebuilt) or argues for an allowance in a `.kllint`, never in
+    an attribute in klk (§7). tests/run, tests/fail and tests/hw are outside it (odd on purpose;
+    the `lint` records cover them).
 
 ## 10. Where to start
 

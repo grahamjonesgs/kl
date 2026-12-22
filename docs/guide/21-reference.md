@@ -1360,7 +1360,7 @@ klc doc   --lib [-o DIR] [--private]           (klc's libraries and the built-in
 klc test  --doc (FILE.kl | --lib) [--filter TEXT [--exact]] [--timeout SECONDS] [--leak-check] [--checked]
 klc gen-board MMIO_MAP.md OVERRIDES            (writes lib/board.kl to stdout)
 klc lsp                                        (a language server on stdin/stdout; chapter 22)
-klc lint  [-A|-W|-D NAME]... [--fix] [--config FILE] [--target T] [--mmio linux|mock] FILE.kl...   (lints; chapter 22)
+klc lint  [-A|-W|-D NAME]... [--fix] [--config FILE] [--target T] [--mmio linux|mock] (FILE.kl... | --lib)   (lints; chapter 22)
 klc lint  --list | --explain NAME | --names
 ```
 
@@ -1460,14 +1460,14 @@ compiled; `no_run` and `kl,no_run` work as in rustdoc; `targets=x86,baremetal`
 prints `ok`, `FAIL` or `skip` per example and `N passed, M failed` (and
 `, K skipped`), and exits with 0 only if none failed.
 
-`klc lint` (chapter 22) checks each FILE.kl as `klc check` does, then
-reports the lints at `warn` as warnings and those at `deny` as errors,
-each naming its lint and group. The level is the lint's default, then the
-nearest `.kllint` (or `--config FILE`), then `-A`, `-W` and `-D` (a lint
-or group; `-D warnings` denies what is left at `warn`), then the
-attributes `#[allow(NAME)]`, `#[warn(NAME)]` and `#[deny(NAME)]` around
-it. `--fix` applies the fixes that keep what the program does; `--list`,
-`--explain NAME` and `--names` describe the lints.
+`klc lint` (chapter 22) checks each FILE.kl (with `--lib`, klc's libraries)
+as `klc check` does, then reports the lints at `warn` as warnings and those
+at `deny` as errors, each naming its lint and group. The level is the lint's
+default, then the nearest `.kllint` (or `--config FILE`), then `-A`, `-W`
+and `-D` (a lint or group; `-D warnings` denies what is left at `warn`),
+then the attributes `#[allow(NAME)]`, `#[warn(NAME)]` and `#[deny(NAME)]`
+around it. `--fix` applies the fixes that keep what the program does;
+`--list`, `--explain NAME` and `--names` describe the lints.
 
 Exit statuses of klc itself: 0 success, 1 a compile error or build failure
 (or, for `klc test`, a failed test; for `klc fmt`, a file that would

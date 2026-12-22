@@ -857,27 +857,27 @@ sum.kl:3:9: warning: `i` is never read
 
 ```text
 klc lint [-A NAME|GROUP]... [-W NAME|GROUP]... [-D NAME|GROUP|warnings]... [--fix]
-         [--config FILE] [--target T] [--mmio linux|mock] FILE.kl...
+         [--config FILE] [--target T] [--mmio linux|mock] (FILE.kl... | --lib)
 klc lint --list            the lints: name, group, default level, one line each
 klc lint --explain NAME    what a lint flags and why, with an example
 klc lint --names           every name klc accepts in an attribute
 ```
 
-Each FILE.kl is a program, linted with its own modules (klc's libraries
-are not); a module two programs share is reported once. A program that
-doesn't compile gets its errors and no lints. The exit status is 0 when
-the programs compile and no lint is at `deny`, 1 when one doesn't or one
-is, and 2 for a usage error.
+Each FILE.kl is a program, linted with its own modules; a module two
+programs share is reported once. `--lib`, which takes no FILE or `--fix`,
+lints klc's libraries instead, each as a program's one library (at
+klausscpu-none, not the Linux ones). A program that doesn't compile gets its
+errors and no lints. The exit status is 0 when the programs compile and no
+lint is at `deny`, 1 when one doesn't or one is, 2 for a usage error.
 
 **Levels and groups.** Each lint is at `allow` (not reported), `warn` or
 `deny` (an error, counted in `N errors found`). The lints come in five
 groups, `correctness` (probably a bug), `unused`, `clarity` (says less
 than it seems to), `perf` and `style`, and `all` names every lint; a group
-works wherever a name does. The level is decided in this order, each
-step over the one before:
+works wherever a name does. Each step below overrides the one before:
 
 1. the lint's default (the table below);
-2. the nearest `.kllint` file (below), or `--config FILE`;
+2. the nearest `.kllint` file (below; none with `--lib`), or `--config FILE`;
 3. `-A`, `-W` and `-D` on the command line, left to right;
 4. the attributes `#[allow(NAME)]`, `#[warn(NAME)]` and `#[deny(NAME)]`
    on a function, struct, enum, top-level `let` or `var`, `impl`, trait or

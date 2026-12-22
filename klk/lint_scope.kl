@@ -9,7 +9,7 @@
 //! attributed thing's span (ast.kl `Attributed`, from its first token after the attributes to its
 //! last); attrs.kl has already refused an unknown name, so a program whose attributes are wrong
 //! never reaches the lints. The library's modules (embedded) are left out: no lint is reported
-//! there.
+//! there; with `klc lint --lib` (`LIB`, L8) only theirs are taken.
 //!
 //! `level`: a lint's level at an offset. The scopes nest as the text does (a method inside its
 //! `impl`), so those holding the offset are applied from the widest in: the innermost attribute
@@ -45,12 +45,14 @@ pub struct Scope {
 
 /// The last analysis's scopes (`front`).
 pub var SCOPES: [dyn]Scope = [];
+/// Set by lint.kl for `klc lint --lib`: the embedded library's modules are the ones linted.
+pub var LIB: bool = false;
 
 /// pipeline.kl's `LINT_FRONT_HOOK`: the scopes of the program's own modules.
 pub fn front(m: *const ast.Module, mods: *const merge.Modules, tree: *const ast.Ast, sy: *const Syms, text: str) {
     var out: [dyn]Scope = [];
     for b in m.attributed.iter() {
-        if mods.list.len > 0 && mods.list[mods.at(b.span.lo as i64)].builtin {
+        if mods.list.len > 0 && mods.list[mods.at(b.span.lo as i64)].builtin != LIB {
             continue;
         }
         var sets: [dyn]Setting = [];

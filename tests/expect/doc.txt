@@ -106,54 +106,54 @@ out|   doc comments' Kl examples.
 status 0
 out| klc doc: wrote out (21 modules, 374 items, 44 files); open out/index.html
 tree| out dir 755
-tree| out/ascii.html file 644 n1 558ade0696e032c3
-tree| out/ascii.kl.html file 644 n1 b808e1df2dab57ab
-tree| out/atomic.html file 644 n1 e4915fdbfa622c82
-tree| out/atomic.kl.html file 644 n1 87ef9ad7077e9141
-tree| out/board.html file 644 n1 a923914934183cab
-tree| out/board.kl.html file 644 n1 d5af27963254640e
-tree| out/builtins.html file 644 n1 ccb8fb66c1345600
-tree| out/c.html file 644 n1 4d2f3cfe66ab9173
-tree| out/c.kl.html file 644 n1 6064005dd386c81e
-tree| out/child.html file 644 n1 9a121d08c8afca7f
-tree| out/child.kl.html file 644 n1 a121462c24f2a3c9
-tree| out/cmp.html file 644 n1 f7f142f4e36ec75c
-tree| out/cmp.kl.html file 644 n1 febe2a01af960b9e
-tree| out/collections.html file 644 n1 72b6c058a2551f78
-tree| out/collections.kl.html file 644 n1 c67476a5804ed9a5
-tree| out/cpu.html file 644 n1 cfcc2982459614be
-tree| out/cpu.kl.html file 644 n1 67c996057da21beb
-tree| out/display.html file 644 n1 64628ff81bf6f66b
-tree| out/display.kl.html file 644 n1 69114544453e9546
-tree| out/fixed.html file 644 n1 a8a47b93147a931d
-tree| out/fixed.kl.html file 644 n1 8eb431dbf1153cce
-tree| out/fmt.html file 644 n1 bfaab2545654ace1
-tree| out/fmt.kl.html file 644 n1 b3c119e65761f5f0
-tree| out/fs.html file 644 n1 287405f410a5f694
-tree| out/fs.kl.html file 644 n1 a1a4a4ed453a8efd
-tree| out/hash.html file 644 n1 67adeb0fe5f6cbda
-tree| out/hash.kl.html file 644 n1 713db4ca8f81861c
-tree| out/index.html file 644 n1 2abd587e131f309d
-tree| out/iter.html file 644 n1 ebcc883a33cf8f54
-tree| out/iter.kl.html file 644 n1 5549aa56f2fdf20c
-tree| out/num.html file 644 n1 a2d8d28fb498e5e7
-tree| out/num.kl.html file 644 n1 1c91dacea6b1cd0b
-tree| out/ops.html file 644 n1 bbd05dbea3a2f272
-tree| out/ops.kl.html file 644 n1 ec7183f91562dc1d
-tree| out/os.html file 644 n1 8cad76699ddda92c
-tree| out/os.kl.html file 644 n1 3f5d76cdbba23a58
-tree| out/process.html file 644 n1 2dea9578fb636a97
-tree| out/process.kl.html file 644 n1 465251246b907daa
-tree| out/random.html file 644 n1 eb79197ae821907b
-tree| out/random.kl.html file 644 n1 78493357b433fdd2
-tree| out/text.html file 644 n1 03fa86547ca4171c
-tree| out/text.kl.html file 644 n1 be71916982c6ff99
-tree| out/uart.html file 644 n1 fa6fc0b6a83f830e
-tree| out/uart.kl.html file 644 n1 73321d2b6ce96461
+tree| out/ascii.html file 644 n1 2e54911f2f5e03c0
+tree| out/ascii.kl.html file 644 n1 156a03177568a468
+tree| out/atomic.html file 644 n1 99413d5dadec8310
+tree| out/atomic.kl.html file 644 n1 f57ae40c47c7984a
+tree| out/board.html file 644 n1 fe3a4b4d3234d3e7
+tree| out/board.kl.html file 644 n1 26e90bffa8035ec3
+tree| out/builtins.html file 644 n1 cb7919fa2778870e
+tree| out/c.html file 644 n1 af5665bc5a83d1dc
+tree| out/c.kl.html file 644 n1 4fbe636ac9135d9d
+tree| out/child.html file 644 n1 8676c1bfeb74c7cf
+tree| out/child.kl.html file 644 n1 bd5893c6db618fb2
+tree| out/cmp.html file 644 n1 9abbe34a36ceadd2
+tree| out/cmp.kl.html file 644 n1 ccff1ef8186971fd
+tree| out/collections.html file 644 n1 d7e744f3c43ddb00
+tree| out/collections.kl.html file 644 n1 06c92d1b5153241e
+tree| out/cpu.html file 644 n1 2daba3d980a923c9
+tree| out/cpu.kl.html file 644 n1 81ddf3526d3e61e1
+tree| out/display.html file 644 n1 5a80ec897fd9eef1
+tree| out/display.kl.html file 644 n1 ccfb1445436d6d8c
+tree| out/fixed.html file 644 n1 42b1b66f24200d15
+tree| out/fixed.kl.html file 644 n1 95699720b7614012
+tree| out/fmt.html file 644 n1 b42b8f2caae5bb53
+tree| out/fmt.kl.html file 644 n1 6178f974c2dcb484
+tree| out/fs.html file 644 n1 ec72a8d5add84611
+tree| out/fs.kl.html file 644 n1 601e9b6df4cb2f9a
+tree| out/hash.html file 644 n1 c5381218ebd0a91b
+tree| out/hash.kl.html file 644 n1 1bba1af04322102a
+tree| out/index.html file 644 n1 9690e2b9c6cc4e82
+tree| out/iter.html file 644 n1 3df3a1e9c00b2e84
+tree| out/iter.kl.html file 644 n1 60c180e0ae2ae650
+tree| out/num.html file 644 n1 c70de7dbc3bf251f
+tree| out/num.kl.html file 644 n1 42628b6df991948c
+tree| out/ops.html file 644 n1 7117505d951bf162
+tree| out/ops.kl.html file 644 n1 66e3e34642af1531
+tree| out/os.html file 644 n1 22fc6edadbcba337
+tree| out/os.kl.html file 644 n1 aa23601c0a23b2a6
+tree| out/process.html file 644 n1 95ab5474b68da105
+tree| out/process.kl.html file 644 n1 6835191304ad4651
+tree| out/random.html file 644 n1 626d688d0023d9c1
+tree| out/random.kl.html file 644 n1 76fa3ffd6e367de8
+tree| out/text.html file 644 n1 65caae12f02214da
+tree| out/text.kl.html file 644 n1 ce734e48fab4155a
+tree| out/uart.html file 644 n1 20ff974e3f438e91
+tree| out/uart.kl.html file 644 n1 e10d3359dd02b46e
 
 == doc --lib --fragment
 status 0
-out# 836659 bytes sha256 285bacc507cc5147
+out# 836627 bytes sha256 4eb8a0f45a4efdac
 
 == doc --lib --fragment f.html -o o
 status 2
@@ -185,50 +185,50 @@ tree| help file 644 n1 da69f286f03c0d21
 status 0
 out| klc doc: wrote out (21 modules, 496 items, 44 files); open out/index.html
 tree| out dir 755
-tree| out/ascii.html file 644 n1 1fdc77a4dfa5ff14
-tree| out/ascii.kl.html file 644 n1 d6b287b56fe68da6
-tree| out/atomic.html file 644 n1 651a495ea9acaf10
-tree| out/atomic.kl.html file 644 n1 b6990b67edaed990
-tree| out/board.html file 644 n1 4bc19d771abe77e6
-tree| out/board.kl.html file 644 n1 b1983e2471f36862
-tree| out/builtins.html file 644 n1 4bbc9940690e3694
-tree| out/c.html file 644 n1 4ebb2aeb0578b45d
-tree| out/c.kl.html file 644 n1 35291a5ad2df4d6c
-tree| out/child.html file 644 n1 464208f8b8442f6a
-tree| out/child.kl.html file 644 n1 99605603f71a4d54
-tree| out/cmp.html file 644 n1 35d9fd4ac157d4be
-tree| out/cmp.kl.html file 644 n1 78683eb7b353ca6b
-tree| out/collections.html file 644 n1 1d03c5b856a9905c
-tree| out/collections.kl.html file 644 n1 ab7013fd0e347dbb
-tree| out/cpu.html file 644 n1 88618daec4e1c75d
-tree| out/cpu.kl.html file 644 n1 329fce76eb8f24be
-tree| out/display.html file 644 n1 248ef8e47928a67d
-tree| out/display.kl.html file 644 n1 1f67150bbb79de64
-tree| out/fixed.html file 644 n1 c5cadc634cfd7875
-tree| out/fixed.kl.html file 644 n1 9f7efde46d2f6e36
-tree| out/fmt.html file 644 n1 3a45a02ab010b83d
-tree| out/fmt.kl.html file 644 n1 09d5c36df5549a70
-tree| out/fs.html file 644 n1 150b650617f5394a
-tree| out/fs.kl.html file 644 n1 065caf33e4803326
-tree| out/hash.html file 644 n1 34397bcca725315a
-tree| out/hash.kl.html file 644 n1 cd298b8d7d4d92eb
-tree| out/index.html file 644 n1 80d6cd99a37fd51d
-tree| out/iter.html file 644 n1 e4e923585986a5dc
-tree| out/iter.kl.html file 644 n1 0121acfff19a9d7b
-tree| out/num.html file 644 n1 a6d17f85f999cd6d
-tree| out/num.kl.html file 644 n1 554af9f15cd37a37
-tree| out/ops.html file 644 n1 9c49af5cc3b63b28
-tree| out/ops.kl.html file 644 n1 71942201b1b72271
-tree| out/os.html file 644 n1 1ed4e8907fdd2e66
-tree| out/os.kl.html file 644 n1 eebe9aff4192aec9
-tree| out/process.html file 644 n1 69a7705e4b442b21
-tree| out/process.kl.html file 644 n1 9d258ba9d4a1e37e
-tree| out/random.html file 644 n1 8f08b03099f15c6f
-tree| out/random.kl.html file 644 n1 f27483ff35ad93a4
-tree| out/text.html file 644 n1 b05bcf9d2a0bac4d
-tree| out/text.kl.html file 644 n1 d232937846b2ec38
-tree| out/uart.html file 644 n1 a3e4a6e81348e45c
-tree| out/uart.kl.html file 644 n1 93e18911687ad1f5
+tree| out/ascii.html file 644 n1 f4cfd3a463d1a291
+tree| out/ascii.kl.html file 644 n1 374ab8da1fae3fd4
+tree| out/atomic.html file 644 n1 0667a16979b4b716
+tree| out/atomic.kl.html file 644 n1 7deed6505068391b
+tree| out/board.html file 644 n1 5e97c90dfcc9908f
+tree| out/board.kl.html file 644 n1 f76899a7697b31c8
+tree| out/builtins.html file 644 n1 1cc9ec98493cc803
+tree| out/c.html file 644 n1 9e22055589feaf52
+tree| out/c.kl.html file 644 n1 ac5962ff81a0d1ea
+tree| out/child.html file 644 n1 7af2627c5752b57d
+tree| out/child.kl.html file 644 n1 41bc9ca3454823c7
+tree| out/cmp.html file 644 n1 0af9c90715a96d86
+tree| out/cmp.kl.html file 644 n1 06a3e0f92681bf70
+tree| out/collections.html file 644 n1 47ab7e02375dbd9a
+tree| out/collections.kl.html file 644 n1 9ba6bbd01169ea54
+tree| out/cpu.html file 644 n1 07309308a5dfbf1e
+tree| out/cpu.kl.html file 644 n1 aa8222e0f81c83ee
+tree| out/display.html file 644 n1 d77f657b67c04492
+tree| out/display.kl.html file 644 n1 73ca45254db7beda
+tree| out/fixed.html file 644 n1 b35a728b738dc9a2
+tree| out/fixed.kl.html file 644 n1 6529a832c5d1c9cb
+tree| out/fmt.html file 644 n1 37d046386a325574
+tree| out/fmt.kl.html file 644 n1 f018cbd2de09197b
+tree| out/fs.html file 644 n1 9e2ec40cb69aedce
+tree| out/fs.kl.html file 644 n1 8fba9fa10fe0d32e
+tree| out/hash.html file 644 n1 e3dc51f5a3c429d8
+tree| out/hash.kl.html file 644 n1 aece1f45ce0b6cce
+tree| out/index.html file 644 n1 fe6e4aba4b7f01b8
+tree| out/iter.html file 644 n1 f409d1aba38ea337
+tree| out/iter.kl.html file 644 n1 4eb39e628b38c5dc
+tree| out/num.html file 644 n1 b1046825bceb64c1
+tree| out/num.kl.html file 644 n1 50f58459d7a3b1c7
+tree| out/ops.html file 644 n1 71d772ee85cda58e
+tree| out/ops.kl.html file 644 n1 977e617f96d8f73c
+tree| out/os.html file 644 n1 22e5400539688591
+tree| out/os.kl.html file 644 n1 c6ac53df9104a564
+tree| out/process.html file 644 n1 b1ab4384d8009c25
+tree| out/process.kl.html file 644 n1 1bdeb9cbb157e5e0
+tree| out/random.html file 644 n1 4abdb9e027ea0831
+tree| out/random.kl.html file 644 n1 b3cf111da19492ea
+tree| out/text.html file 644 n1 c90b899d9b2603b5
+tree| out/text.kl.html file 644 n1 50c3685ab44bad68
+tree| out/uart.html file 644 n1 bcd1b892099b1735
+tree| out/uart.kl.html file 644 n1 5076fff4c05d9b9e
 
 == doc --lib --source-url u
 status 2
@@ -294,7 +294,7 @@ tree| help file 644 n1 da69f286f03c0d21
 
 == doc --lib with a collections.kl here
 status 0
-out# 763416 bytes sha256 dbc2efd8df9cfb0f
+out# 763384 bytes sha256 d9d74c88299dd27a
 tree| collections.kl file 644 n1 4bf5a51c679193a7
 
 == doc --lib x.kl

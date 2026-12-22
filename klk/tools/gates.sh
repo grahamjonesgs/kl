@@ -24,7 +24,9 @@
 #               formatted, a fixed point) (§86)
 #   lintrepo    klk/tools/lint-repo.sh --klc K: the repository is lint-clean, `klc lint -D warnings`
 #               over klk (klk/.kllint), examples, tests/libtests and the guide's programs
-#               (docs/guide/.kllint), and no lint attribute in klk (§111; lint-design.md 5.3)
+#               (docs/guide/.kllint), and the embedded library (`--lib` at klausscpu-linux and
+#               klausscpu-none, KLK_LIB=lib: L8, §122), and no lint attribute in klk (§111;
+#               lint-design.md 5.3)
 #   lintrun     expect.py --only lintrun: every run program with `klc lint --fix -W all`
 #               applied must still give its stored `run` record (§86; lint-design.md 5.2)
 #   unitgold    klk/tools/unitgold.py --compiler K: the checker unit tests' golden dumps (§75)

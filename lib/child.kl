@@ -360,7 +360,7 @@ impl Child {
 
     /// Sends it signal `sig` (`SIGTERM`, `SIGKILL`). Once it has been waited for, nothing is
     /// sent and the result is `Ok`, as with Rust's `Child.kill`.
-    pub fn kill(var self, sig: i64) -> Result<(), os.Error> {
+    pub fn kill(self, sig: i64) -> Result<(), os.Error> {
         if self.status.is_some() {
             return Ok(());
         }

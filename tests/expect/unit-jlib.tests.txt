@@ -158,7 +158,7 @@ sh5| t_outlives []
 
 == unit jlib.tests/libraries_need_no_region.16.kl
 status 0
-dump D 2305 abbcd96f8afda5f8
+dump D 2308 28efbc038db9cc5c
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "main" params [] ret () span 14-18 end 22-23 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   inst - sym - param_drops []
@@ -180,7 +180,7 @@ sh5| t_outlives []
 
 == unit jlib.tests/libraries_need_no_region.17.kl
 status 0
-dump D 1309 923c28770b7de922
+dump D 1309 6d031ea5171677d1
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "main" params [] ret () span 15-19 end 23-24 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   inst - sym - param_drops []
@@ -224,7 +224,7 @@ sh5| t_outlives []
 
 == unit jlib.tests/libraries_need_no_region.19.kl
 status 0
-dump D 1860 fc90e89f3f746345
+dump D 1863 896b1dd430b7c5d2
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "main" params [] ret () span 16-20 end 24-25 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   inst - sym - param_drops []
@@ -290,7 +290,7 @@ sh5| t_outlives []
 
 == unit jlib.tests/libraries_need_no_region.21.kl
 status 0
-dump D 1495 ac74e06524143978
+dump D 1498 fedd5372ada75982
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "main" params [] ret () span 11-15 end 19-20 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   inst - sym - param_drops []
@@ -312,7 +312,7 @@ sh5| t_outlives []
 
 == unit jlib.tests/libraries_need_no_region.3.kl
 status 0
-dump D 1679 44e6f83ae87a2c34
+dump D 1682 1ec9b92b869dc259
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "main" params [] ret () span 11-15 end 19-20 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   inst - sym - param_drops []

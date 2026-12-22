@@ -188,7 +188,7 @@ pub fn read_line(line: *String) -> bool {
 pub fn read_all() -> String {
     unsafe { kl_os_flush(); }
     var s: String = [];
-    rest_from(0, stdin_ahead[..], &stdin_have, &stdin_at, &s);
+    let _ = rest_from(0, stdin_ahead[..], &stdin_have, &stdin_at, &s);
     s
 }
 
@@ -445,11 +445,11 @@ pub fn read_file(path: str) -> Result<String, Error> {
     var s: String = [];
     match f.read_rest(&s) {
         Ok(()) => {
-            f.close();
+            let _ = f.close();
             Ok(s)
         }
         Err(e) => {
-            f.close();
+            let _ = f.close();
             free(s);
             Err(e)
         }

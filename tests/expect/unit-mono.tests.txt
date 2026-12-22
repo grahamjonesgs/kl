@@ -4,7 +4,7 @@
 
 == unit mono.tests/bound_docs_examples.1.kl
 status 0
-dump D 1516 ee778634970ef36f
+dump D 1519 90ebb9382ec115ce
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "probe" params [0] ret () span 199-204 end 228-229 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   regions trait_fn false by_regions false names ["static", "1"] own [[1]] held [[]] ret NotView out ["11", "01"] split [None] ret_split None t_out [] obj [None] obj_ret None ret_f8 [] sources [] all_static own [false] held [false] any_obj false
@@ -31,7 +31,7 @@ sh5| t_outlives []
 
 == unit mono.tests/bound_docs_examples.10.kl
 status 0
-dump D 1514 266c553c9773b403
+dump D 1517 083dbe360d979358
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "probe" params [0] ret () span 199-204 end 222-223 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   regions trait_fn false by_regions false names ["static", "1"] own [[1]] held [[]] ret NotView out ["11", "01"] split [None] ret_split None t_out [] obj [None] obj_ret None ret_f8 [] sources [] all_static own [false] held [false] any_obj false
@@ -58,7 +58,7 @@ sh5| t_outlives []
 
 == unit mono.tests/bound_docs_examples.11.kl
 status 0
-dump D 1514 efd38edacbafecd8
+dump D 1517 261da1f410437cbd
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "probe" params [0] ret () span 199-204 end 225-226 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   regions trait_fn false by_regions false names ["static", "1"] own [[1]] held [[]] ret NotView out ["11", "01"] split [None] ret_split None t_out [] obj [None] obj_ret None ret_f8 [] sources [] all_static own [false] held [false] any_obj false
@@ -85,7 +85,7 @@ sh5| t_outlives []
 
 == unit mono.tests/bound_docs_examples.12.kl
 status 0
-dump D 1514 cfc2eead5ce08f49
+dump D 1517 281bfd12cfb0dd38
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "probe" params [0] ret () span 199-204 end 225-226 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   regions trait_fn false by_regions false names ["static", "1"] own [[1]] held [[]] ret NotView out ["11", "01"] split [None] ret_split None t_out [] obj [None] obj_ret None ret_f8 [] sources [] all_static own [false] held [false] any_obj false
@@ -112,7 +112,7 @@ sh5| t_outlives []
 
 == unit mono.tests/bound_docs_examples.13.kl
 status 0
-dump D 1514 32aef784e7739d33
+dump D 1517 76453022b4a775bd
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "probe" params [0] ret () span 199-204 end 220-221 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   regions trait_fn false by_regions false names ["static", "1"] own [[1]] held [[]] ret NotView out ["11", "01"] split [None] ret_split None t_out [] obj [None] obj_ret None ret_f8 [] sources [] all_static own [false] held [false] any_obj false
@@ -139,7 +139,7 @@ sh5| t_outlives []
 
 == unit mono.tests/bound_docs_examples.14.kl
 status 0
-dump D 1514 6ceb3a3d7482b640
+dump D 1517 95f099fe0bf7694f
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "probe" params [0] ret () span 199-204 end 225-226 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   regions trait_fn false by_regions false names ["static", "1"] own [[1]] held [[]] ret NotView out ["11", "01"] split [None] ret_split None t_out [] obj [None] obj_ret None ret_f8 [] sources [] all_static own [false] held [false] any_obj false
@@ -166,7 +166,7 @@ sh5| t_outlives []
 
 == unit mono.tests/bound_docs_examples.15.kl
 status 0
-dump D 1516 11ac9a9a96387bdc
+dump D 1519 40243697190a7230
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "probe" params [0] ret () span 199-204 end 232-233 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   regions trait_fn false by_regions false names ["static", "1"] own [[1]] held [[]] ret NotView out ["11", "01"] split [None] ret_split None t_out [] obj [None] obj_ret None ret_f8 [] sources [] all_static own [false] held [false] any_obj false
@@ -193,7 +193,7 @@ sh5| t_outlives []
 
 == unit mono.tests/bound_docs_examples.16.kl
 status 0
-dump D 1516 a5ae1ce02679ad4b
+dump D 1519 a12bb9b7c500bc1c
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "probe" params [0] ret () span 199-204 end 228-229 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   regions trait_fn false by_regions false names ["static", "1"] own [[1]] held [[]] ret NotView out ["11", "01"] split [None] ret_split None t_out [] obj [None] obj_ret None ret_f8 [] sources [] all_static own [false] held [false] any_obj false
@@ -220,7 +220,7 @@ sh5| t_outlives []
 
 == unit mono.tests/bound_docs_examples.17.kl
 status 0
-dump D 1514 a25366b462d17be2
+dump D 1517 15ee4443da2ed90a
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "probe" params [0] ret () span 199-204 end 226-227 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   regions trait_fn false by_regions false names ["static", "1"] own [[1]] held [[]] ret NotView out ["11", "01"] split [None] ret_split None t_out [] obj [None] obj_ret None ret_f8 [] sources [] all_static own [false] held [false] any_obj false
@@ -247,7 +247,7 @@ sh5| t_outlives []
 
 == unit mono.tests/bound_docs_examples.18.kl
 status 0
-dump D 1514 8107e96bfb9a0da8
+dump D 1517 0aed0c5c63c25cb6
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "probe" params [0] ret () span 199-204 end 224-225 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   regions trait_fn false by_regions false names ["static", "1"] own [[1]] held [[]] ret NotView out ["11", "01"] split [None] ret_split None t_out [] obj [None] obj_ret None ret_f8 [] sources [] all_static own [false] held [false] any_obj false
@@ -274,7 +274,7 @@ sh5| t_outlives []
 
 == unit mono.tests/bound_docs_examples.19.kl
 status 0
-dump D 1514 731c942926026c00
+dump D 1517 3e9d33a6acf35248
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "probe" params [0] ret () span 199-204 end 223-224 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   regions trait_fn false by_regions false names ["static", "1"] own [[1]] held [[]] ret NotView out ["11", "01"] split [None] ret_split None t_out [] obj [None] obj_ret None ret_f8 [] sources [] all_static own [false] held [false] any_obj false
@@ -301,7 +301,7 @@ sh5| t_outlives []
 
 == unit mono.tests/bound_docs_examples.2.kl
 status 0
-dump D 1516 a69104e9065226f6
+dump D 1519 1c5eb55b11a58423
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "probe" params [0] ret () span 199-204 end 231-232 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   regions trait_fn false by_regions false names ["static", "1"] own [[1]] held [[]] ret NotView out ["11", "01"] split [None] ret_split None t_out [] obj [None] obj_ret None ret_f8 [] sources [] all_static own [false] held [false] any_obj false
@@ -328,7 +328,7 @@ sh5| t_outlives []
 
 == unit mono.tests/bound_docs_examples.3.kl
 status 0
-dump D 1514 9d3622e351f4cda1
+dump D 1517 2269c0ff69133a3f
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "probe" params [0] ret () span 199-204 end 221-222 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   regions trait_fn false by_regions false names ["static", "1"] own [[1]] held [[]] ret NotView out ["11", "01"] split [None] ret_split None t_out [] obj [None] obj_ret None ret_f8 [] sources [] all_static own [false] held [false] any_obj false
@@ -355,7 +355,7 @@ sh5| t_outlives []
 
 == unit mono.tests/bound_docs_examples.4.kl
 status 0
-dump D 1516 cd8adcf919c77cfa
+dump D 1519 75aa474ab3070428
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "probe" params [0] ret () span 199-204 end 229-230 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   regions trait_fn false by_regions false names ["static", "1"] own [[1]] held [[]] ret NotView out ["11", "01"] split [None] ret_split None t_out [] obj [None] obj_ret None ret_f8 [] sources [] all_static own [false] held [false] any_obj false
@@ -382,7 +382,7 @@ sh5| t_outlives []
 
 == unit mono.tests/bound_docs_examples.5.kl
 status 0
-dump D 1516 2198868466e2ac60
+dump D 1519 c13403977732e878
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "probe" params [0] ret () span 199-204 end 229-230 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   regions trait_fn false by_regions false names ["static", "1"] own [[1]] held [[]] ret NotView out ["11", "01"] split [None] ret_split None t_out [] obj [None] obj_ret None ret_f8 [] sources [] all_static own [false] held [false] any_obj false
@@ -409,7 +409,7 @@ sh5| t_outlives []
 
 == unit mono.tests/bound_docs_examples.6.kl
 status 0
-dump D 1514 3a79089377283bb1
+dump D 1517 0f1bee87a34f3075
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "probe" params [0] ret () span 199-204 end 224-225 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   regions trait_fn false by_regions false names ["static", "1"] own [[1]] held [[]] ret NotView out ["11", "01"] split [None] ret_split None t_out [] obj [None] obj_ret None ret_f8 [] sources [] all_static own [false] held [false] any_obj false
@@ -436,7 +436,7 @@ sh5| t_outlives []
 
 == unit mono.tests/bound_docs_examples.7.kl
 status 0
-dump D 1514 6de25773b583424d
+dump D 1517 e7d2d1755f735758
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "probe" params [0] ret () span 199-204 end 226-227 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   regions trait_fn false by_regions false names ["static", "1"] own [[1]] held [[]] ret NotView out ["11", "01"] split [None] ret_split None t_out [] obj [None] obj_ret None ret_f8 [] sources [] all_static own [false] held [false] any_obj false
@@ -463,7 +463,7 @@ sh5| t_outlives []
 
 == unit mono.tests/bound_docs_examples.8.kl
 status 0
-dump D 1514 7d39134adde5c058
+dump D 1517 58d1136ea78995f5
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "probe" params [0] ret () span 199-204 end 223-224 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   regions trait_fn false by_regions false names ["static", "1"] own [[1]] held [[]] ret NotView out ["11", "01"] split [None] ret_split None t_out [] obj [None] obj_ret None ret_f8 [] sources [] all_static own [false] held [false] any_obj false
@@ -490,7 +490,7 @@ sh5| t_outlives []
 
 == unit mono.tests/bound_docs_examples.9.kl
 status 0
-dump D 1514 4bf154d6d70094cf
+dump D 1517 896ddb1e4934081b
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "probe" params [0] ret () span 199-204 end 221-222 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   regions trait_fn false by_regions false names ["static", "1"] own [[1]] held [[]] ret NotView out ["11", "01"] split [None] ret_split None t_out [] obj [None] obj_ret None ret_f8 [] sources [] all_static own [false] held [false] any_obj false
@@ -543,7 +543,7 @@ sh5| t_outlives []
 
 == unit mono.tests/eq_and_ord_exclude_f64.1.kl
 status 0
-dump D 1514 3b90e8e675c35bbb
+dump D 1517 fc50872f5162d86b
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "probe" params [0] ret () span 199-204 end 223-224 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   regions trait_fn false by_regions false names ["static", "1"] own [[1]] held [[]] ret NotView out ["11", "01"] split [None] ret_split None t_out [] obj [None] obj_ret None ret_f8 [] sources [] all_static own [false] held [false] any_obj false
@@ -570,7 +570,7 @@ sh5| t_outlives []
 
 == unit mono.tests/eq_and_ord_exclude_f64.2.kl
 status 0
-dump D 1514 6a03828f22f09d94
+dump D 1517 621607976a4daa8f
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "probe" params [0] ret () span 199-204 end 221-222 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   regions trait_fn false by_regions false names ["static", "1"] own [[1]] held [[]] ret NotView out ["11", "01"] split [None] ret_split None t_out [] obj [None] obj_ret None ret_f8 [] sources [] all_static own [false] held [false] any_obj false
@@ -597,7 +597,7 @@ sh5| t_outlives []
 
 == unit mono.tests/eq_and_ord_exclude_f64.3.kl
 status 0
-dump D 1514 e8c0661e86654034
+dump D 1517 590ff9919ec56467
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "probe" params [0] ret () span 199-204 end 224-225 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   regions trait_fn false by_regions false names ["static", "1"] own [[1]] held [[]] ret NotView out ["11", "01"] split [None] ret_split None t_out [] obj [None] obj_ret None ret_f8 [] sources [] all_static own [false] held [false] any_obj false
@@ -624,7 +624,7 @@ sh5| t_outlives []
 
 == unit mono.tests/eq_and_ord_exclude_f64.4.kl
 status 0
-dump D 1514 14269401233c2551
+dump D 1517 af3173df2d966349
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "probe" params [0] ret () span 199-204 end 221-222 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   regions trait_fn false by_regions false names ["static", "1"] own [[1]] held [[]] ret NotView out ["11", "01"] split [None] ret_split None t_out [] obj [None] obj_ret None ret_f8 [] sources [] all_static own [false] held [false] any_obj false
@@ -651,7 +651,7 @@ sh5| t_outlives []
 
 == unit mono.tests/eq_and_ord_exclude_f64.5.kl
 status 0
-dump D 1516 4c0b88b8f600b825
+dump D 1519 38dd931b37ac3aa7
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "probe" params [0] ret () span 199-204 end 229-230 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   regions trait_fn false by_regions false names ["static", "1"] own [[1]] held [[]] ret NotView out ["11", "01"] split [None] ret_split None t_out [] obj [None] obj_ret None ret_f8 [] sources [] all_static own [false] held [false] any_obj false
@@ -678,7 +678,7 @@ sh5| t_outlives []
 
 == unit mono.tests/eq_and_ord_exclude_f64.6.kl
 status 0
-dump D 1514 73b99d1fb2a9399a
+dump D 1517 50ddc3bc08327d74
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "probe" params [0] ret () span 199-204 end 224-225 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   regions trait_fn false by_regions false names ["static", "1"] own [[1]] held [[]] ret NotView out ["11", "01"] split [None] ret_split None t_out [] obj [None] obj_ret None ret_f8 [] sources [] all_static own [false] held [false] any_obj false
@@ -7109,7 +7109,7 @@ sh5| t_outlives []
 
 == unit mono.tests/predicates_are_the_operations.1.kl
 status 0
-dump D 1517 3202e2d935a4f966
+dump D 1520 0c9ae679be5bdd41
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "op" params [0] ret () span 199-201 end 233-234 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   inst - sym - param_drops []
@@ -7139,7 +7139,7 @@ sh5| t_outlives []
 
 == unit mono.tests/predicates_are_the_operations.10.kl
 status 0
-dump D 1517 34f4c855ff25501f
+dump D 1520 d129fb42fabbdc4c
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "op" params [0] ret () span 199-201 end 239-240 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   inst - sym - param_drops []
@@ -7169,7 +7169,7 @@ sh5| t_outlives []
 
 == unit mono.tests/predicates_are_the_operations.100.kl
 status 0
-dump D 1514 ad7b08c2e43a5831
+dump D 1517 85f5c1f05fa77b5c
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "probe" params [0] ret () span 199-204 end 223-224 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   regions trait_fn false by_regions false names ["static", "1"] own [[1]] held [[]] ret NotView out ["11", "01"] split [None] ret_split None t_out [] obj [None] obj_ret None ret_f8 [] sources [] all_static own [false] held [false] any_obj false
@@ -7196,7 +7196,7 @@ sh5| t_outlives []
 
 == unit mono.tests/predicates_are_the_operations.101.kl
 status 0
-dump D 1517 772bfa91faea0781
+dump D 1520 7f39fa34b9ccb4dc
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "op" params [0] ret () span 199-201 end 245-246 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   inst - sym - param_drops []
@@ -7242,7 +7242,7 @@ sh5| t_outlives []
 
 == unit mono.tests/predicates_are_the_operations.103.kl
 status 0
-dump D 1516 acb9a6d2cb602dd6
+dump D 1519 0ed0ce829383549e
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "op" params [0, 1] ret () span 199-201 end 241-242 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   regions trait_fn false by_regions false names ["static", "1", "2"] own [[1], [2]] held [[], []] ret NotView out ["111", "010", "001"] split [None, None] ret_split None t_out [] obj [None, None] obj_ret None ret_f8 [] sources [] all_static own [false, false] held [false, false] any_obj false
@@ -7284,7 +7284,7 @@ sh5| t_outlives []
 
 == unit mono.tests/predicates_are_the_operations.105.kl
 status 0
-dump D 1514 196595ad8325e9fe
+dump D 1517 9f8cb2121863a304
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "probe" params [0] ret () span 199-204 end 221-222 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   regions trait_fn false by_regions false names ["static", "1"] own [[1]] held [[]] ret NotView out ["11", "01"] split [None] ret_split None t_out [] obj [None] obj_ret None ret_f8 [] sources [] all_static own [false] held [false] any_obj false
@@ -7353,7 +7353,7 @@ sh5| t_outlives []
 
 == unit mono.tests/predicates_are_the_operations.109.kl
 status 0
-dump D 1516 d1d4e45cf907d117
+dump D 1519 9ab63aa7c33483ea
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "op" params [0, 1] ret () span 199-201 end 246-247 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   regions trait_fn false by_regions false names ["static", "1", "2"] own [[1], [2]] held [[], []] ret NotView out ["111", "010", "001"] split [None, None] ret_split None t_out [] obj [None, None] obj_ret None ret_f8 [] sources [] all_static own [false, false] held [false, false] any_obj false
@@ -7382,7 +7382,7 @@ sh5| t_outlives []
 
 == unit mono.tests/predicates_are_the_operations.11.kl
 status 0
-dump D 1517 1ce314259468f31c
+dump D 1520 670c00c2d520550b
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "op" params [0, 1] ret () span 199-201 end 260-261 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   regions trait_fn false by_regions false names ["static", "1", "2"] own [[1], [2]] held [[], []] ret NotView out ["111", "010", "001"] split [None, None] ret_split None t_out [] obj [None, None] obj_ret None ret_f8 [] sources [] all_static own [false, false] held [false, false] any_obj false
@@ -7412,7 +7412,7 @@ sh5| t_outlives []
 
 == unit mono.tests/predicates_are_the_operations.110.kl
 status 0
-dump D 1518 e16c30d378b5a133
+dump D 1521 cb0df3507e905fc8
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "op" params [0, 1] ret () span 199-201 end 265-266 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   regions trait_fn false by_regions false names ["static", "1", "2"] own [[1], [2]] held [[], []] ret NotView out ["111", "010", "001"] split [None, None] ret_split None t_out [] obj [None, None] obj_ret None ret_f8 [] sources [] all_static own [false, false] held [false, false] any_obj false
@@ -7441,7 +7441,7 @@ sh5| t_outlives []
 
 == unit mono.tests/predicates_are_the_operations.111.kl
 status 0
-dump D 1514 991a2c08672071d8
+dump D 1517 6762073b142267c0
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "probe" params [0] ret () span 199-204 end 222-223 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   regions trait_fn false by_regions false names ["static", "1"] own [[1]] held [[]] ret NotView out ["11", "01"] split [None] ret_split None t_out [] obj [None] obj_ret None ret_f8 [] sources [] all_static own [false] held [false] any_obj false
@@ -7468,7 +7468,7 @@ sh5| t_outlives []
 
 == unit mono.tests/predicates_are_the_operations.112.kl
 status 0
-dump D 1517 e8ab15020d817101
+dump D 1520 ebc1295a38e23f7a
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "op" params [0, 1] ret () span 199-201 end 263-264 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   regions trait_fn false by_regions false names ["static", "1", "2"] own [[1], [2]] held [[], []] ret NotView out ["111", "010", "001"] split [None, None] ret_split None t_out [] obj [None, None] obj_ret None ret_f8 [] sources [] all_static own [false, false] held [false, false] any_obj false
@@ -7498,7 +7498,7 @@ sh5| t_outlives []
 
 == unit mono.tests/predicates_are_the_operations.113.kl
 status 0
-dump D 1514 7f0c1ccbf63d7b75
+dump D 1517 b1c44bea40d3b0cb
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "probe" params [0] ret () span 199-204 end 225-226 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   regions trait_fn false by_regions false names ["static", "1"] own [[1]] held [[]] ret NotView out ["11", "01"] split [None] ret_split None t_out [] obj [None] obj_ret None ret_f8 [] sources [] all_static own [false] held [false] any_obj false
@@ -7525,7 +7525,7 @@ sh5| t_outlives []
 
 == unit mono.tests/predicates_are_the_operations.114.kl
 status 0
-dump D 1517 f369641fac396b9b
+dump D 1520 6ef45903b598c8b1
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "op" params [0, 1] ret () span 199-201 end 249-250 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   regions trait_fn false by_regions false names ["static", "1", "2"] own [[1], [2]] held [[], []] ret NotView out ["111", "010", "001"] split [None, None] ret_split None t_out [] obj [None, None] obj_ret None ret_f8 [] sources [] all_static own [false, false] held [false, false] any_obj false
@@ -7568,7 +7568,7 @@ sh5| t_outlives []
 
 == unit mono.tests/predicates_are_the_operations.116.kl
 status 0
-dump D 1517 c9bce2c653e707f7
+dump D 1520 203d7be6b1a68608
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "op" params [0, 1] ret () span 199-201 end 257-258 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   regions trait_fn false by_regions false names ["static", "1", "2"] own [[1], [2]] held [[], []] ret NotView out ["111", "010", "001"] split [None, None] ret_split None t_out [] obj [None, None] obj_ret None ret_f8 [] sources [] all_static own [false, false] held [false, false] any_obj false
@@ -7612,7 +7612,7 @@ sh5| t_outlives []
 
 == unit mono.tests/predicates_are_the_operations.118.kl
 status 0
-dump D 1517 301fa446c415a374
+dump D 1520 3ab0d1d939376098
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "op" params [0, 1] ret () span 199-201 end 254-255 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   regions trait_fn false by_regions false names ["static", "1", "2"] own [[1], [2]] held [[], []] ret NotView out ["111", "010", "001"] split [None, None] ret_split None t_out [] obj [None, None] obj_ret None ret_f8 [] sources [] all_static own [false, false] held [false, false] any_obj false
@@ -7642,7 +7642,7 @@ sh5| t_outlives []
 
 == unit mono.tests/predicates_are_the_operations.119.kl
 status 0
-dump D 1516 a4cd25a2efec6eba
+dump D 1519 6d90987af764270f
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "op" params [0, 1] ret () span 199-201 end 258-259 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   regions trait_fn false by_regions false names ["static", "1", "2"] own [[1], [2]] held [[], []] ret NotView out ["111", "010", "001"] split [None, None] ret_split None t_out [] obj [None, None] obj_ret None ret_f8 [] sources [] all_static own [false, false] held [false, false] any_obj false
@@ -7685,7 +7685,7 @@ sh5| t_outlives []
 
 == unit mono.tests/predicates_are_the_operations.120.kl
 status 0
-dump D 1514 bfdb60cf13164058
+dump D 1517 1b82aeab635636e5
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "probe" params [0] ret () span 199-204 end 225-226 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   regions trait_fn false by_regions false names ["static", "1"] own [[1]] held [[]] ret NotView out ["11", "01"] split [None] ret_split None t_out [] obj [None] obj_ret None ret_f8 [] sources [] all_static own [false] held [false] any_obj false
@@ -7712,7 +7712,7 @@ sh5| t_outlives []
 
 == unit mono.tests/predicates_are_the_operations.121.kl
 status 0
-dump D 1516 27c925605a3d1519
+dump D 1519 7f29b5d29731750c
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "op" params [0, 1] ret () span 199-201 end 247-248 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   regions trait_fn false by_regions false names ["static", "1", "2"] own [[1], [2]] held [[], []] ret NotView out ["111", "010", "001"] split [None, None] ret_split None t_out [] obj [None, None] obj_ret None ret_f8 [] sources [] all_static own [false, false] held [false, false] any_obj false
@@ -7741,7 +7741,7 @@ sh5| t_outlives []
 
 == unit mono.tests/predicates_are_the_operations.122.kl
 status 0
-dump D 1514 e1df4dda3d9f4bb2
+dump D 1517 7dfda1c6e5f153c1
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "probe" params [0] ret () span 199-204 end 223-224 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   regions trait_fn false by_regions false names ["static", "1"] own [[1]] held [[]] ret NotView out ["11", "01"] split [None] ret_split None t_out [] obj [None] obj_ret None ret_f8 [] sources [] all_static own [false] held [false] any_obj false
@@ -7768,7 +7768,7 @@ sh5| t_outlives []
 
 == unit mono.tests/predicates_are_the_operations.123.kl
 status 0
-dump D 1518 de6c6eb1194c5861
+dump D 1521 ebef2a3fb95239f3
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "op" params [0, 1] ret () span 199-201 end 254-255 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   regions trait_fn false by_regions false names ["static", "1", "2"] own [[1], [2]] held [[], []] ret NotView out ["111", "010", "001"] split [None, None] ret_split None t_out [] obj [None, None] obj_ret None ret_f8 [] sources [] all_static own [false, false] held [false, false] any_obj false
@@ -7797,7 +7797,7 @@ sh5| t_outlives []
 
 == unit mono.tests/predicates_are_the_operations.124.kl
 status 0
-dump D 1516 b6e3c5d3a9012968
+dump D 1519 c3d685e25f115c1f
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "op" params [0, 1] ret () span 199-201 end 253-254 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   regions trait_fn false by_regions false names ["static", "1", "2"] own [[1], [2]] held [[], []] ret NotView out ["111", "010", "001"] split [None, None] ret_split None t_out [] obj [None, None] obj_ret None ret_f8 [] sources [] all_static own [false, false] held [false, false] any_obj false
@@ -7826,7 +7826,7 @@ sh5| t_outlives []
 
 == unit mono.tests/predicates_are_the_operations.125.kl
 status 0
-dump D 1516 e8a1183f184f0a7b
+dump D 1519 07be336a787d2883
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "op" params [0, 1] ret () span 199-201 end 254-255 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   regions trait_fn false by_regions false names ["static", "1", "2"] own [[1], [2]] held [[], []] ret NotView out ["111", "010", "001"] split [None, None] ret_split None t_out [] obj [None, None] obj_ret None ret_f8 [] sources [] all_static own [false, false] held [false, false] any_obj false
@@ -7855,7 +7855,7 @@ sh5| t_outlives []
 
 == unit mono.tests/predicates_are_the_operations.126.kl
 status 0
-dump D 1516 8a9975ca904e9e3a
+dump D 1519 fe0032112ae11a85
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "op" params [0, 1] ret () span 199-201 end 255-256 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   regions trait_fn false by_regions false names ["static", "1", "2"] own [[1], [2]] held [[], []] ret NotView out ["111", "010", "001"] split [None, None] ret_split None t_out [] obj [None, None] obj_ret None ret_f8 [] sources [] all_static own [false, false] held [false, false] any_obj false
@@ -7884,7 +7884,7 @@ sh5| t_outlives []
 
 == unit mono.tests/predicates_are_the_operations.127.kl
 status 0
-dump D 1514 03b0ec38bfb891c7
+dump D 1517 8a8a0741f65cedcb
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "probe" params [0] ret () span 199-204 end 220-221 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   regions trait_fn false by_regions false names ["static", "1"] own [[1]] held [[]] ret NotView out ["11", "01"] split [None] ret_split None t_out [] obj [None] obj_ret None ret_f8 [] sources [] all_static own [false] held [false] any_obj false
@@ -7911,7 +7911,7 @@ sh5| t_outlives []
 
 == unit mono.tests/predicates_are_the_operations.128.kl
 status 0
-dump D 1517 c8b9d8e2921c18cf
+dump D 1520 0515e22ec40efb84
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "op" params [0, 1] ret () span 199-201 end 251-252 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   regions trait_fn false by_regions false names ["static", "1", "2"] own [[1], [2]] held [[], []] ret NotView out ["111", "010", "001"] split [None, None] ret_split None t_out [] obj [None, None] obj_ret None ret_f8 [] sources [] all_static own [false, false] held [false, false] any_obj false
@@ -7941,7 +7941,7 @@ sh5| t_outlives []
 
 == unit mono.tests/predicates_are_the_operations.129.kl
 status 0
-dump D 1516 5f342136b4559798
+dump D 1519 1794ccb570e3d8b6
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "op" params [0, 1] ret () span 199-201 end 253-254 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   regions trait_fn false by_regions false names ["static", "1", "2"] own [[1], [2]] held [[], []] ret NotView out ["111", "010", "001"] split [None, None] ret_split None t_out [] obj [None, None] obj_ret None ret_f8 [] sources [] all_static own [false, false] held [false, false] any_obj false
@@ -7970,7 +7970,7 @@ sh5| t_outlives []
 
 == unit mono.tests/predicates_are_the_operations.13.kl
 status 0
-dump D 1519 a166c150e585beef
+dump D 1522 859350469d415395
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "op" params [0, 1] ret () span 199-201 end 259-260 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   regions trait_fn false by_regions false names ["static", "1", "2"] own [[1], [2]] held [[], []] ret NotView out ["111", "010", "001"] split [None, None] ret_split None t_out [] obj [None, None] obj_ret None ret_f8 [] sources [] all_static own [false, false] held [false, false] any_obj false
@@ -8000,7 +8000,7 @@ sh5| t_outlives []
 
 == unit mono.tests/predicates_are_the_operations.130.kl
 status 0
-dump D 1516 7ab27760ea16aaf5
+dump D 1519 66f655fbd758a0a3
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "op" params [0, 1] ret () span 199-201 end 253-254 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   regions trait_fn false by_regions false names ["static", "1", "2"] own [[1], [2]] held [[], []] ret NotView out ["111", "010", "001"] split [None, None] ret_split None t_out [] obj [None, None] obj_ret None ret_f8 [] sources [] all_static own [false, false] held [false, false] any_obj false
@@ -8029,7 +8029,7 @@ sh5| t_outlives []
 
 == unit mono.tests/predicates_are_the_operations.131.kl
 status 0
-dump D 1517 3fbd11c2ccaa334f
+dump D 1520 d8b8a74f6718efda
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "op" params [0, 1] ret () span 199-201 end 257-258 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   regions trait_fn false by_regions false names ["static", "1", "2"] own [[1], [2]] held [[], []] ret NotView out ["111", "010", "001"] split [None, None] ret_split None t_out [] obj [None, None] obj_ret None ret_f8 [] sources [] all_static own [false, false] held [false, false] any_obj false
@@ -8059,7 +8059,7 @@ sh5| t_outlives []
 
 == unit mono.tests/predicates_are_the_operations.132.kl
 status 0
-dump D 1517 619a8e0f4f510709
+dump D 1520 ebd76b5478f16df5
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "op" params [0, 1] ret () span 199-201 end 251-252 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   regions trait_fn false by_regions false names ["static", "1", "2"] own [[1], [2]] held [[], []] ret NotView out ["111", "010", "001"] split [None, None] ret_split None t_out [] obj [None, None] obj_ret None ret_f8 [] sources [] all_static own [false, false] held [false, false] any_obj false
@@ -8102,7 +8102,7 @@ sh5| t_outlives []
 
 == unit mono.tests/predicates_are_the_operations.134.kl
 status 0
-dump D 1517 b92394d7efa72fb7
+dump D 1520 3f679d85dfe3c053
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "op" params [0] ret () span 199-201 end 237-238 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   inst - sym - param_drops []
@@ -8132,7 +8132,7 @@ sh5| t_outlives []
 
 == unit mono.tests/predicates_are_the_operations.135.kl
 status 0
-dump D 1517 7d92284fd29bb362
+dump D 1520 0bb5e5ae8e4cbd42
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "op" params [0, 1] ret () span 199-201 end 261-262 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   regions trait_fn false by_regions false names ["static", "1", "2"] own [[1], [2]] held [[], []] ret NotView out ["111", "010", "001"] split [None, None] ret_split None t_out [] obj [None, None] obj_ret None ret_f8 [] sources [] all_static own [false, false] held [false, false] any_obj false
@@ -8162,7 +8162,7 @@ sh5| t_outlives []
 
 == unit mono.tests/predicates_are_the_operations.136.kl
 status 0
-dump D 1516 219326f9db237dcc
+dump D 1519 781d3731ada52f9d
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "probe" params [0] ret () span 199-204 end 237-238 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   regions trait_fn false by_regions false names ["static", "1"] own [[1]] held [[]] ret NotView out ["11", "01"] split [None] ret_split None t_out [] obj [None] obj_ret None ret_f8 [] sources [] all_static own [false] held [false] any_obj false
@@ -8189,7 +8189,7 @@ sh5| t_outlives []
 
 == unit mono.tests/predicates_are_the_operations.137.kl
 status 0
-dump D 1516 efb5d2ccad7866c5
+dump D 1519 e6eb1f971b700c4c
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "op" params [0, 1] ret () span 199-201 end 252-253 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   regions trait_fn false by_regions false names ["static", "1", "2"] own [[1], [2]] held [[], []] ret NotView out ["111", "010", "001"] split [None, None] ret_split None t_out [] obj [None, None] obj_ret None ret_f8 [] sources [] all_static own [false, false] held [false, false] any_obj false
@@ -8218,7 +8218,7 @@ sh5| t_outlives []
 
 == unit mono.tests/predicates_are_the_operations.138.kl
 status 0
-dump D 1516 29f0539d75f1142c
+dump D 1519 ed5df2e9195c9de9
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "op" params [0, 1] ret () span 199-201 end 244-245 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   regions trait_fn false by_regions false names ["static", "1", "2"] own [[1], [2]] held [[], []] ret NotView out ["111", "010", "001"] split [None, None] ret_split None t_out [] obj [None, None] obj_ret None ret_f8 [] sources [] all_static own [false, false] held [false, false] any_obj false
@@ -8247,7 +8247,7 @@ sh5| t_outlives []
 
 == unit mono.tests/predicates_are_the_operations.139.kl
 status 0
-dump D 1514 e5731b935956b89c
+dump D 1517 61eaed1bc2a16309
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "probe" params [0] ret () span 199-204 end 225-226 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   regions trait_fn false by_regions false names ["static", "1"] own [[1]] held [[]] ret NotView out ["11", "01"] split [None] ret_split None t_out [] obj [None] obj_ret None ret_f8 [] sources [] all_static own [false] held [false] any_obj false
@@ -8290,7 +8290,7 @@ sh5| t_outlives []
 
 == unit mono.tests/predicates_are_the_operations.140.kl
 status 0
-dump D 1517 a8eb9ab00a0fedd1
+dump D 1520 c1b7f728fcffaaf6
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "op" params [0, 1] ret () span 199-201 end 257-258 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   regions trait_fn false by_regions false names ["static", "1", "2"] own [[1], [2]] held [[], []] ret NotView out ["111", "010", "001"] split [None, None] ret_split None t_out [] obj [None, None] obj_ret None ret_f8 [] sources [] all_static own [false, false] held [false, false] any_obj false
@@ -8320,7 +8320,7 @@ sh5| t_outlives []
 
 == unit mono.tests/predicates_are_the_operations.141.kl
 status 0
-dump D 1516 63320bb0685e212f
+dump D 1519 b8797f5619c3057e
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "probe" params [0] ret () span 199-204 end 229-230 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   regions trait_fn false by_regions false names ["static", "1"] own [[1]] held [[]] ret NotView out ["11", "01"] split [None] ret_split None t_out [] obj [None] obj_ret None ret_f8 [] sources [] all_static own [false] held [false] any_obj false
@@ -8347,7 +8347,7 @@ sh5| t_outlives []
 
 == unit mono.tests/predicates_are_the_operations.142.kl
 status 0
-dump D 1517 73760a6b8eb8cac5
+dump D 1520 3126922c93d38011
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "op" params [0, 1] ret () span 199-201 end 259-260 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   regions trait_fn false by_regions false names ["static", "1", "2"] own [[1], [2]] held [[], []] ret NotView out ["111", "010", "001"] split [None, None] ret_split None t_out [] obj [None, None] obj_ret None ret_f8 [] sources [] all_static own [false, false] held [false, false] any_obj false
@@ -8377,7 +8377,7 @@ sh5| t_outlives []
 
 == unit mono.tests/predicates_are_the_operations.143.kl
 status 0
-dump D 1516 6de8dd414cbf1099
+dump D 1519 da83298097d35df2
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "op" params [0, 1] ret () span 199-201 end 252-253 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   regions trait_fn false by_regions false names ["static", "1", "2"] own [[1], [2]] held [[], []] ret NotView out ["111", "010", "001"] split [None, None] ret_split None t_out [] obj [None, None] obj_ret None ret_f8 [] sources [] all_static own [false, false] held [false, false] any_obj false
@@ -8420,7 +8420,7 @@ sh5| t_outlives []
 
 == unit mono.tests/predicates_are_the_operations.145.kl
 status 0
-dump D 1517 4075452a954549c1
+dump D 1520 dd4653bbbea2bdcc
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "op" params [0, 1] ret () span 199-201 end 262-263 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   regions trait_fn false by_regions false names ["static", "1", "2"] own [[1], [2]] held [[], []] ret NotView out ["111", "010", "001"] split [None, None] ret_split None t_out [] obj [None, None] obj_ret None ret_f8 [] sources [] all_static own [false, false] held [false, false] any_obj false
@@ -8450,7 +8450,7 @@ sh5| t_outlives []
 
 == unit mono.tests/predicates_are_the_operations.146.kl
 status 0
-dump D 1519 f35cad4825373788
+dump D 1522 1823d029f4987a22
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "op" params [0] ret () span 199-201 end 237-238 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   inst - sym - param_drops []
@@ -8493,7 +8493,7 @@ sh5| t_outlives []
 
 == unit mono.tests/predicates_are_the_operations.148.kl
 status 0
-dump D 1517 ecc1932ef0ed641c
+dump D 1520 860f95809e4cf306
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "op" params [0] ret () span 199-201 end 238-239 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   inst - sym - param_drops []
@@ -8523,7 +8523,7 @@ sh5| t_outlives []
 
 == unit mono.tests/predicates_are_the_operations.149.kl
 status 0
-dump D 1516 cb488f0fe7389bcd
+dump D 1519 d349c4e22a370a6d
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "op" params [0, 1] ret () span 199-201 end 248-249 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   regions trait_fn false by_regions false names ["static", "1", "2"] own [[1], [2]] held [[], []] ret NotView out ["111", "010", "001"] split [None, None] ret_split None t_out [] obj [None, None] obj_ret None ret_f8 [] sources [] all_static own [false, false] held [false, false] any_obj false
@@ -8552,7 +8552,7 @@ sh5| t_outlives []
 
 == unit mono.tests/predicates_are_the_operations.15.kl
 status 0
-dump D 1516 f1d8175884c91e83
+dump D 1519 cfdc8e202646efdf
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "op" params [0, 1] ret () span 199-201 end 270-271 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   regions trait_fn false by_regions false names ["static", "1", "2"] own [[1], [2]] held [[], []] ret NotView out ["111", "010", "001"] split [None, None] ret_split None t_out [] obj [None, None] obj_ret None ret_f8 [] sources [] all_static own [false, false] held [false, false] any_obj false
@@ -8581,7 +8581,7 @@ sh5| t_outlives []
 
 == unit mono.tests/predicates_are_the_operations.150.kl
 status 0
-dump D 1514 40e86587bd0754ab
+dump D 1517 da8745140a96e21c
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "probe" params [0] ret () span 199-204 end 221-222 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   regions trait_fn false by_regions false names ["static", "1"] own [[1]] held [[]] ret NotView out ["11", "01"] split [None] ret_split None t_out [] obj [None] obj_ret None ret_f8 [] sources [] all_static own [false] held [false] any_obj false
@@ -8608,7 +8608,7 @@ sh5| t_outlives []
 
 == unit mono.tests/predicates_are_the_operations.151.kl
 status 0
-dump D 1518 f01de34645262f5c
+dump D 1521 227b2548f2ce60e2
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "op" params [0, 1] ret () span 199-201 end 264-265 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   regions trait_fn false by_regions false names ["static", "1", "2"] own [[1], [2]] held [[], []] ret NotView out ["111", "010", "001"] split [None, None] ret_split None t_out [] obj [None, None] obj_ret None ret_f8 [] sources [] all_static own [false, false] held [false, false] any_obj false
@@ -8637,7 +8637,7 @@ sh5| t_outlives []
 
 == unit mono.tests/predicates_are_the_operations.152.kl
 status 0
-dump D 1518 06d6b3e1b1e97650
+dump D 1521 9af0a78b40ad6217
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "op" params [0, 1] ret () span 199-201 end 251-252 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   regions trait_fn false by_regions false names ["static", "1", "2"] own [[1], [2]] held [[], []] ret NotView out ["111", "010", "001"] split [None, None] ret_split None t_out [] obj [None, None] obj_ret None ret_f8 [] sources [] all_static own [false, false] held [false, false] any_obj false
@@ -8666,7 +8666,7 @@ sh5| t_outlives []
 
 == unit mono.tests/predicates_are_the_operations.153.kl
 status 0
-dump D 1516 2da788b3b74807d4
+dump D 1519 f89e36d4e6e21853
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "op" params [0, 1] ret () span 199-201 end 249-250 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   regions trait_fn false by_regions false names ["static", "1", "2"] own [[1], [2]] held [[], []] ret NotView out ["111", "010", "001"] split [None, None] ret_split None t_out [] obj [None, None] obj_ret None ret_f8 [] sources [] all_static own [false, false] held [false, false] any_obj false
@@ -8695,7 +8695,7 @@ sh5| t_outlives []
 
 == unit mono.tests/predicates_are_the_operations.154.kl
 status 0
-dump D 1514 b6c710004a739952
+dump D 1517 31d3a6cb48100e40
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "probe" params [0] ret () span 199-204 end 226-227 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   regions trait_fn false by_regions false names ["static", "1"] own [[1]] held [[]] ret NotView out ["11", "01"] split [None] ret_split None t_out [] obj [None] obj_ret None ret_f8 [] sources [] all_static own [false] held [false] any_obj false
@@ -8722,7 +8722,7 @@ sh5| t_outlives []
 
 == unit mono.tests/predicates_are_the_operations.155.kl
 status 0
-dump D 1514 8d91af75aa23ea10
+dump D 1517 59980cc174f3946b
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "probe" params [0] ret () span 199-204 end 219-220 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   regions trait_fn false by_regions false names ["static", "1"] own [[1]] held [[]] ret NotView out ["11", "01"] split [None] ret_split None t_out [] obj [None] obj_ret None ret_f8 [] sources [] all_static own [false] held [false] any_obj false
@@ -8749,7 +8749,7 @@ sh5| t_outlives []
 
 == unit mono.tests/predicates_are_the_operations.156.kl
 status 0
-dump D 1517 d34b8ffd1cfb17d1
+dump D 1520 8bc8cf145f746909
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "op" params [0] ret () span 199-201 end 234-235 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   inst - sym - param_drops []
@@ -8779,7 +8779,7 @@ sh5| t_outlives []
 
 == unit mono.tests/predicates_are_the_operations.157.kl
 status 0
-dump D 1517 6857643f74367299
+dump D 1520 6849863b435bd23c
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "op" params [0] ret () span 199-201 end 234-235 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   inst - sym - param_drops []
@@ -8809,7 +8809,7 @@ sh5| t_outlives []
 
 == unit mono.tests/predicates_are_the_operations.158.kl
 status 0
-dump D 1519 52f0df09e3970c0f
+dump D 1522 60343c5dca934e18
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "op" params [0, 1] ret () span 199-201 end 269-270 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   regions trait_fn false by_regions false names ["static", "1", "2"] own [[1], [2]] held [[], []] ret NotView out ["111", "010", "001"] split [None, None] ret_split None t_out [] obj [None, None] obj_ret None ret_f8 [] sources [] all_static own [false, false] held [false, false] any_obj false
@@ -8839,7 +8839,7 @@ sh5| t_outlives []
 
 == unit mono.tests/predicates_are_the_operations.159.kl
 status 0
-dump D 1516 bb9345a1a3b74d7d
+dump D 1519 525a3e1e0794a297
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "op" params [0, 1] ret () span 199-201 end 245-246 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   regions trait_fn false by_regions false names ["static", "1", "2"] own [[1], [2]] held [[], []] ret NotView out ["111", "010", "001"] split [None, None] ret_split None t_out [] obj [None, None] obj_ret None ret_f8 [] sources [] all_static own [false, false] held [false, false] any_obj false
@@ -8884,7 +8884,7 @@ sh5| t_outlives []
 
 == unit mono.tests/predicates_are_the_operations.160.kl
 status 0
-dump D 1517 428491b890031ea5
+dump D 1520 d84a8944b27f4bfc
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "op" params [0, 1] ret () span 199-201 end 252-253 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   regions trait_fn false by_regions false names ["static", "1", "2"] own [[1], [2]] held [[], []] ret NotView out ["111", "010", "001"] split [None, None] ret_split None t_out [] obj [None, None] obj_ret None ret_f8 [] sources [] all_static own [false, false] held [false, false] any_obj false
@@ -8914,7 +8914,7 @@ sh5| t_outlives []
 
 == unit mono.tests/predicates_are_the_operations.161.kl
 status 0
-dump D 1516 24f5c6f6a2b54334
+dump D 1519 32ceb9eb040cecb1
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "op" params [0, 1] ret () span 199-201 end 248-249 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   regions trait_fn false by_regions false names ["static", "1", "2"] own [[1], [2]] held [[], []] ret NotView out ["111", "010", "001"] split [None, None] ret_split None t_out [] obj [None, None] obj_ret None ret_f8 [] sources [] all_static own [false, false] held [false, false] any_obj false
@@ -8943,7 +8943,7 @@ sh5| t_outlives []
 
 == unit mono.tests/predicates_are_the_operations.162.kl
 status 0
-dump D 1519 4541e1125e589a56
+dump D 1522 b6b080805fcce363
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "op" params [0, 1] ret () span 199-201 end 258-259 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   regions trait_fn false by_regions false names ["static", "1", "2"] own [[1], [2]] held [[], []] ret NotView out ["111", "010", "001"] split [None, None] ret_split None t_out [] obj [None, None] obj_ret None ret_f8 [] sources [] all_static own [false, false] held [false, false] any_obj false
@@ -8973,7 +8973,7 @@ sh5| t_outlives []
 
 == unit mono.tests/predicates_are_the_operations.163.kl
 status 0
-dump D 1516 22510e8066eea828
+dump D 1519 589da098a162cf2c
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "op" params [0, 1] ret () span 199-201 end 258-259 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   regions trait_fn false by_regions false names ["static", "1", "2"] own [[1], [2]] held [[], []] ret NotView out ["111", "010", "001"] split [None, None] ret_split None t_out [] obj [None, None] obj_ret None ret_f8 [] sources [] all_static own [false, false] held [false, false] any_obj false
@@ -9002,7 +9002,7 @@ sh5| t_outlives []
 
 == unit mono.tests/predicates_are_the_operations.164.kl
 status 0
-dump D 1517 f773a58c76f1685b
+dump D 1520 a7249464c053373e
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "op" params [0] ret () span 199-201 end 236-237 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   inst - sym - param_drops []
@@ -9032,7 +9032,7 @@ sh5| t_outlives []
 
 == unit mono.tests/predicates_are_the_operations.165.kl
 status 0
-dump D 1516 22dd767fa697bf6c
+dump D 1519 128bb28601876bf7
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "op" params [0, 1] ret () span 199-201 end 251-252 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   regions trait_fn false by_regions false names ["static", "1", "2"] own [[1], [2]] held [[], []] ret NotView out ["111", "010", "001"] split [None, None] ret_split None t_out [] obj [None, None] obj_ret None ret_f8 [] sources [] all_static own [false, false] held [false, false] any_obj false
@@ -9061,7 +9061,7 @@ sh5| t_outlives []
 
 == unit mono.tests/predicates_are_the_operations.166.kl
 status 0
-dump D 1519 3d382bf3b3adc298
+dump D 1522 c1a17c16a2e22a09
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "op" params [0, 1] ret () span 199-201 end 268-269 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   regions trait_fn false by_regions false names ["static", "1", "2"] own [[1], [2]] held [[], []] ret NotView out ["111", "010", "001"] split [None, None] ret_split None t_out [] obj [None, None] obj_ret None ret_f8 [] sources [] all_static own [false, false] held [false, false] any_obj false
@@ -9091,7 +9091,7 @@ sh5| t_outlives []
 
 == unit mono.tests/predicates_are_the_operations.167.kl
 status 0
-dump D 1517 820a9a01ebc34b1c
+dump D 1520 49feb49c21295af6
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "op" params [0, 1] ret () span 199-201 end 253-254 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   regions trait_fn false by_regions false names ["static", "1", "2"] own [[1], [2]] held [[], []] ret NotView out ["111", "010", "001"] split [None, None] ret_split None t_out [] obj [None, None] obj_ret None ret_f8 [] sources [] all_static own [false, false] held [false, false] any_obj false
@@ -9121,7 +9121,7 @@ sh5| t_outlives []
 
 == unit mono.tests/predicates_are_the_operations.168.kl
 status 0
-dump D 1514 e0cd18bd70db86ff
+dump D 1517 7f283204b0a28aa1
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "probe" params [0] ret () span 199-204 end 224-225 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   regions trait_fn false by_regions false names ["static", "1"] own [[1]] held [[]] ret NotView out ["11", "01"] split [None] ret_split None t_out [] obj [None] obj_ret None ret_f8 [] sources [] all_static own [false] held [false] any_obj false
@@ -9148,7 +9148,7 @@ sh5| t_outlives []
 
 == unit mono.tests/predicates_are_the_operations.169.kl
 status 0
-dump D 1517 6bc4782d53d10649
+dump D 1520 f9c424d262a353c8
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "op" params [0, 1] ret () span 199-201 end 256-257 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   regions trait_fn false by_regions false names ["static", "1", "2"] own [[1], [2]] held [[], []] ret NotView out ["111", "010", "001"] split [None, None] ret_split None t_out [] obj [None, None] obj_ret None ret_f8 [] sources [] all_static own [false, false] held [false, false] any_obj false
@@ -9178,7 +9178,7 @@ sh5| t_outlives []
 
 == unit mono.tests/predicates_are_the_operations.17.kl
 status 0
-dump D 1519 ed755be171cf2de2
+dump D 1522 399193d79bb20672
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "op" params [0, 1] ret () span 199-201 end 268-269 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   regions trait_fn false by_regions false names ["static", "1", "2"] own [[1], [2]] held [[], []] ret NotView out ["111", "010", "001"] split [None, None] ret_split None t_out [] obj [None, None] obj_ret None ret_f8 [] sources [] all_static own [false, false] held [false, false] any_obj false
@@ -9224,7 +9224,7 @@ sh5| t_outlives []
 
 == unit mono.tests/predicates_are_the_operations.171.kl
 status 0
-dump D 1519 711178d526573607
+dump D 1522 6307ce164488d2b3
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "op" params [0, 1] ret () span 199-201 end 272-273 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   regions trait_fn false by_regions false names ["static", "1", "2"] own [[1], [2]] held [[], []] ret NotView out ["111", "010", "001"] split [None, None] ret_split None t_out [] obj [None, None] obj_ret None ret_f8 [] sources [] all_static own [false, false] held [false, false] any_obj false
@@ -9267,7 +9267,7 @@ sh5| t_outlives []
 
 == unit mono.tests/predicates_are_the_operations.173.kl
 status 0
-dump D 1516 9d72c87cc2699067
+dump D 1519 65f016dd8d0bf52c
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "probe" params [0] ret () span 199-204 end 224-225 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   regions trait_fn false by_regions false names ["static", "1"] own [[1]] held [[]] ret NotView out ["11", "01"] split [None] ret_split None t_out [] obj [None] obj_ret None ret_f8 [] sources [] all_static own [false] held [false] any_obj false
@@ -9294,7 +9294,7 @@ sh5| t_outlives []
 
 == unit mono.tests/predicates_are_the_operations.174.kl
 status 0
-dump D 1517 32a9c478fc8f632d
+dump D 1520 d21c4a9b0165380a
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "op" params [0, 1] ret () span 199-201 end 256-257 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   regions trait_fn false by_regions false names ["static", "1", "2"] own [[1], [2]] held [[], []] ret NotView out ["111", "010", "001"] split [None, None] ret_split None t_out [] obj [None, None] obj_ret None ret_f8 [] sources [] all_static own [false, false] held [false, false] any_obj false
@@ -9337,7 +9337,7 @@ sh5| t_outlives []
 
 == unit mono.tests/predicates_are_the_operations.176.kl
 status 0
-dump D 1516 95c006b01f9ae1e9
+dump D 1519 68285dd8448b4361
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "op" params [0, 1] ret () span 199-201 end 251-252 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   regions trait_fn false by_regions false names ["static", "1", "2"] own [[1], [2]] held [[], []] ret NotView out ["111", "010", "001"] split [None, None] ret_split None t_out [] obj [None, None] obj_ret None ret_f8 [] sources [] all_static own [false, false] held [false, false] any_obj false
@@ -9379,7 +9379,7 @@ sh5| t_outlives []
 
 == unit mono.tests/predicates_are_the_operations.178.kl
 status 0
-dump D 1517 63bb2b11601a7732
+dump D 1520 0a3cf56845103d7a
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "op" params [0, 1] ret () span 199-201 end 261-262 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   regions trait_fn false by_regions false names ["static", "1", "2"] own [[1], [2]] held [[], []] ret NotView out ["111", "010", "001"] split [None, None] ret_split None t_out [] obj [None, None] obj_ret None ret_f8 [] sources [] all_static own [false, false] held [false, false] any_obj false
@@ -9409,7 +9409,7 @@ sh5| t_outlives []
 
 == unit mono.tests/predicates_are_the_operations.179.kl
 status 0
-dump D 1517 56dcf0ceaa508a28
+dump D 1520 389e85c3293325af
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "op" params [0] ret () span 199-201 end 235-236 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   inst - sym - param_drops []
@@ -9439,7 +9439,7 @@ sh5| t_outlives []
 
 == unit mono.tests/predicates_are_the_operations.18.kl
 status 0
-dump D 1516 5725f3f4bf8d79b3
+dump D 1519 32055683d3885a74
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "op" params [0, 1] ret () span 199-201 end 252-253 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   regions trait_fn false by_regions false names ["static", "1", "2"] own [[1], [2]] held [[], []] ret NotView out ["111", "010", "001"] split [None, None] ret_split None t_out [] obj [None, None] obj_ret None ret_f8 [] sources [] all_static own [false, false] held [false, false] any_obj false
@@ -9468,7 +9468,7 @@ sh5| t_outlives []
 
 == unit mono.tests/predicates_are_the_operations.180.kl
 status 0
-dump D 1516 95db67d03d1a42f3
+dump D 1519 e05558ea90599fca
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "op" params [0, 1] ret () span 199-201 end 248-249 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   regions trait_fn false by_regions false names ["static", "1", "2"] own [[1], [2]] held [[], []] ret NotView out ["111", "010", "001"] split [None, None] ret_split None t_out [] obj [None, None] obj_ret None ret_f8 [] sources [] all_static own [false, false] held [false, false] any_obj false
@@ -9511,7 +9511,7 @@ sh5| t_outlives []
 
 == unit mono.tests/predicates_are_the_operations.182.kl
 status 0
-dump D 1517 8c815063cb9238dd
+dump D 1520 df62c95a127e713e
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "op" params [0, 1] ret () span 199-201 end 250-251 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   regions trait_fn false by_regions false names ["static", "1", "2"] own [[1], [2]] held [[], []] ret NotView out ["111", "010", "001"] split [None, None] ret_split None t_out [] obj [None, None] obj_ret None ret_f8 [] sources [] all_static own [false, false] held [false, false] any_obj false
@@ -9541,7 +9541,7 @@ sh5| t_outlives []
 
 == unit mono.tests/predicates_are_the_operations.19.kl
 status 0
-dump D 1516 600c6c08dcd15103
+dump D 1519 0e9960c499746085
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "op" params [0, 1] ret () span 199-201 end 267-268 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   regions trait_fn false by_regions false names ["static", "1", "2"] own [[1], [2]] held [[], []] ret NotView out ["111", "010", "001"] split [None, None] ret_split None t_out [] obj [None, None] obj_ret None ret_f8 [] sources [] all_static own [false, false] held [false, false] any_obj false
@@ -9570,7 +9570,7 @@ sh5| t_outlives []
 
 == unit mono.tests/predicates_are_the_operations.2.kl
 status 0
-dump D 1517 7e6ec273db963b14
+dump D 1520 dbe10b685f686638
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "op" params [0, 1] ret () span 199-201 end 275-276 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   regions trait_fn false by_regions false names ["static", "1", "2"] own [[1], [2]] held [[], []] ret NotView out ["111", "010", "001"] split [None, None] ret_split None t_out [] obj [None, None] obj_ret None ret_f8 [] sources [] all_static own [false, false] held [false, false] any_obj false
@@ -9600,7 +9600,7 @@ sh5| t_outlives []
 
 == unit mono.tests/predicates_are_the_operations.20.kl
 status 0
-dump D 1518 5e4995428d5690ba
+dump D 1521 4ea44fd2ebe9a647
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "op" params [0, 1] ret () span 199-201 end 280-281 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   regions trait_fn false by_regions false names ["static", "1", "2"] own [[1], [2]] held [[], []] ret NotView out ["111", "010", "001"] split [None, None] ret_split None t_out [] obj [None, None] obj_ret None ret_f8 [] sources [] all_static own [false, false] held [false, false] any_obj false
@@ -9629,7 +9629,7 @@ sh5| t_outlives []
 
 == unit mono.tests/predicates_are_the_operations.21.kl
 status 0
-dump D 1517 c8e02145bbbba082
+dump D 1520 93a8a6eb4c488209
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "op" params [0, 1] ret () span 199-201 end 259-260 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   regions trait_fn false by_regions false names ["static", "1", "2"] own [[1], [2]] held [[], []] ret NotView out ["111", "010", "001"] split [None, None] ret_split None t_out [] obj [None, None] obj_ret None ret_f8 [] sources [] all_static own [false, false] held [false, false] any_obj false
@@ -9659,7 +9659,7 @@ sh5| t_outlives []
 
 == unit mono.tests/predicates_are_the_operations.22.kl
 status 0
-dump D 1516 06ac25897f1ad63f
+dump D 1519 939cb376d8cac1eb
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "probe" params [0] ret () span 199-204 end 231-232 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   regions trait_fn false by_regions false names ["static", "1"] own [[1]] held [[]] ret NotView out ["11", "01"] split [None] ret_split None t_out [] obj [None] obj_ret None ret_f8 [] sources [] all_static own [false] held [false] any_obj false
@@ -9686,7 +9686,7 @@ sh5| t_outlives []
 
 == unit mono.tests/predicates_are_the_operations.23.kl
 status 0
-dump D 1516 d7142cb67bef99a7
+dump D 1519 3acb3450bff8269b
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "op" params [0, 1] ret () span 199-201 end 255-256 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   regions trait_fn false by_regions false names ["static", "1", "2"] own [[1], [2]] held [[], []] ret NotView out ["111", "010", "001"] split [None, None] ret_split None t_out [] obj [None, None] obj_ret None ret_f8 [] sources [] all_static own [false, false] held [false, false] any_obj false
@@ -9715,7 +9715,7 @@ sh5| t_outlives []
 
 == unit mono.tests/predicates_are_the_operations.24.kl
 status 0
-dump D 1517 11993800e5c9fe7f
+dump D 1520 3d6b2f95a4af799e
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "op" params [0, 1] ret () span 199-201 end 261-262 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   regions trait_fn false by_regions false names ["static", "1", "2"] own [[1], [2]] held [[], []] ret NotView out ["111", "010", "001"] split [None, None] ret_split None t_out [] obj [None, None] obj_ret None ret_f8 [] sources [] all_static own [false, false] held [false, false] any_obj false
@@ -9745,7 +9745,7 @@ sh5| t_outlives []
 
 == unit mono.tests/predicates_are_the_operations.25.kl
 status 0
-dump D 1517 4e36c25148e6db3d
+dump D 1520 f4ef6d8557a82d70
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "op" params [0, 1] ret () span 199-201 end 261-262 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   regions trait_fn false by_regions false names ["static", "1", "2"] own [[1], [2]] held [[], []] ret NotView out ["111", "010", "001"] split [None, None] ret_split None t_out [] obj [None, None] obj_ret None ret_f8 [] sources [] all_static own [false, false] held [false, false] any_obj false
@@ -9775,7 +9775,7 @@ sh5| t_outlives []
 
 == unit mono.tests/predicates_are_the_operations.26.kl
 status 0
-dump D 1517 a41a9303ea3eeff1
+dump D 1520 e7f9411596f1fcfa
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "op" params [0] ret () span 199-201 end 234-235 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   inst - sym - param_drops []
@@ -9805,7 +9805,7 @@ sh5| t_outlives []
 
 == unit mono.tests/predicates_are_the_operations.27.kl
 status 0
-dump D 1517 42a6a0fa30a86312
+dump D 1520 68fcbbd6be928df5
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "op" params [0, 1] ret () span 199-201 end 253-254 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   regions trait_fn false by_regions false names ["static", "1", "2"] own [[1], [2]] held [[], []] ret NotView out ["111", "010", "001"] split [None, None] ret_split None t_out [] obj [None, None] obj_ret None ret_f8 [] sources [] all_static own [false, false] held [false, false] any_obj false
@@ -9849,7 +9849,7 @@ sh5| t_outlives []
 
 == unit mono.tests/predicates_are_the_operations.29.kl
 status 0
-dump D 1516 0bc2014414a331d7
+dump D 1519 c6d2f04bf08987cd
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "op" params [0, 1] ret () span 199-201 end 255-256 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   regions trait_fn false by_regions false names ["static", "1", "2"] own [[1], [2]] held [[], []] ret NotView out ["111", "010", "001"] split [None, None] ret_split None t_out [] obj [None, None] obj_ret None ret_f8 [] sources [] all_static own [false, false] held [false, false] any_obj false
@@ -9878,7 +9878,7 @@ sh5| t_outlives []
 
 == unit mono.tests/predicates_are_the_operations.3.kl
 status 0
-dump D 1514 45bf35e42151cf32
+dump D 1517 d5482be9f9d943c3
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "probe" params [0] ret () span 199-204 end 223-224 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   regions trait_fn false by_regions false names ["static", "1"] own [[1]] held [[]] ret NotView out ["11", "01"] split [None] ret_split None t_out [] obj [None] obj_ret None ret_f8 [] sources [] all_static own [false] held [false] any_obj false
@@ -9905,7 +9905,7 @@ sh5| t_outlives []
 
 == unit mono.tests/predicates_are_the_operations.30.kl
 status 0
-dump D 1517 d27121483c358549
+dump D 1520 049c4312b385e801
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "op" params [0, 1] ret () span 199-201 end 249-250 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   regions trait_fn false by_regions false names ["static", "1", "2"] own [[1], [2]] held [[], []] ret NotView out ["111", "010", "001"] split [None, None] ret_split None t_out [] obj [None, None] obj_ret None ret_f8 [] sources [] all_static own [false, false] held [false, false] any_obj false
@@ -9949,7 +9949,7 @@ sh5| t_outlives []
 
 == unit mono.tests/predicates_are_the_operations.32.kl
 status 0
-dump D 1514 adad54f4211c1669
+dump D 1517 34f2a15c27c43081
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "probe" params [0] ret () span 199-204 end 221-222 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   regions trait_fn false by_regions false names ["static", "1"] own [[1]] held [[]] ret NotView out ["11", "01"] split [None] ret_split None t_out [] obj [None] obj_ret None ret_f8 [] sources [] all_static own [false] held [false] any_obj false
@@ -9976,7 +9976,7 @@ sh5| t_outlives []
 
 == unit mono.tests/predicates_are_the_operations.33.kl
 status 0
-dump D 1517 c05ec5d69cf0787a
+dump D 1520 31a79cc4c1870585
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "op" params [0, 1] ret () span 199-201 end 263-264 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   regions trait_fn false by_regions false names ["static", "1", "2"] own [[1], [2]] held [[], []] ret NotView out ["111", "010", "001"] split [None, None] ret_split None t_out [] obj [None, None] obj_ret None ret_f8 [] sources [] all_static own [false, false] held [false, false] any_obj false
@@ -10006,7 +10006,7 @@ sh5| t_outlives []
 
 == unit mono.tests/predicates_are_the_operations.34.kl
 status 0
-dump D 1517 8c263021ed2e133e
+dump D 1520 5d9ae2a2e8ce23ea
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "op" params [0, 1] ret () span 199-201 end 253-254 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   regions trait_fn false by_regions false names ["static", "1", "2"] own [[1], [2]] held [[], []] ret NotView out ["111", "010", "001"] split [None, None] ret_split None t_out [] obj [None, None] obj_ret None ret_f8 [] sources [] all_static own [false, false] held [false, false] any_obj false
@@ -10052,7 +10052,7 @@ sh5| t_outlives []
 
 == unit mono.tests/predicates_are_the_operations.36.kl
 status 0
-dump D 1517 e7f0fd2ba0ff3baf
+dump D 1520 69cad66c103f5963
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "op" params [0, 1] ret () span 199-201 end 253-254 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   regions trait_fn false by_regions false names ["static", "1", "2"] own [[1], [2]] held [[], []] ret NotView out ["111", "010", "001"] split [None, None] ret_split None t_out [] obj [None, None] obj_ret None ret_f8 [] sources [] all_static own [false, false] held [false, false] any_obj false
@@ -10082,7 +10082,7 @@ sh5| t_outlives []
 
 == unit mono.tests/predicates_are_the_operations.37.kl
 status 0
-dump D 1516 2cc978783195a3f8
+dump D 1519 45312569c25fedf9
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "op" params [0, 1] ret () span 199-201 end 249-250 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   regions trait_fn false by_regions false names ["static", "1", "2"] own [[1], [2]] held [[], []] ret NotView out ["111", "010", "001"] split [None, None] ret_split None t_out [] obj [None, None] obj_ret None ret_f8 [] sources [] all_static own [false, false] held [false, false] any_obj false
@@ -10111,7 +10111,7 @@ sh5| t_outlives []
 
 == unit mono.tests/predicates_are_the_operations.38.kl
 status 0
-dump D 1514 412e3a47fdffc4d5
+dump D 1517 d4f11fa717195e13
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "probe" params [0] ret () span 199-204 end 232-233 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   regions trait_fn false by_regions false names ["static", "1"] own [[1]] held [[]] ret NotView out ["11", "01"] split [None] ret_split None t_out [] obj [None] obj_ret None ret_f8 [] sources [] all_static own [false] held [false] any_obj false
@@ -10138,7 +10138,7 @@ sh5| t_outlives []
 
 == unit mono.tests/predicates_are_the_operations.39.kl
 status 0
-dump D 1517 4772d67440407033
+dump D 1520 4669e43e9034b42d
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "op" params [0, 1] ret () span 199-201 end 263-264 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   regions trait_fn false by_regions false names ["static", "1", "2"] own [[1], [2]] held [[], []] ret NotView out ["111", "010", "001"] split [None, None] ret_split None t_out [] obj [None, None] obj_ret None ret_f8 [] sources [] all_static own [false, false] held [false, false] any_obj false
@@ -10184,7 +10184,7 @@ sh5| t_outlives []
 
 == unit mono.tests/predicates_are_the_operations.40.kl
 status 0
-dump D 1517 4c86ee235fbd4e87
+dump D 1520 dacfbe582671f679
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "op" params [0, 1] ret () span 199-201 end 260-261 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   regions trait_fn false by_regions false names ["static", "1", "2"] own [[1], [2]] held [[], []] ret NotView out ["111", "010", "001"] split [None, None] ret_split None t_out [] obj [None, None] obj_ret None ret_f8 [] sources [] all_static own [false, false] held [false, false] any_obj false
@@ -10227,7 +10227,7 @@ sh5| t_outlives []
 
 == unit mono.tests/predicates_are_the_operations.42.kl
 status 0
-dump D 1518 cbc0f93906aed2cd
+dump D 1521 6cf95e1af8d32d5b
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "op" params [0, 1] ret () span 199-201 end 264-265 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   regions trait_fn false by_regions false names ["static", "1", "2"] own [[1], [2]] held [[], []] ret NotView out ["111", "010", "001"] split [None, None] ret_split None t_out [] obj [None, None] obj_ret None ret_f8 [] sources [] all_static own [false, false] held [false, false] any_obj false
@@ -10285,7 +10285,7 @@ sh5| t_outlives []
 
 == unit mono.tests/predicates_are_the_operations.45.kl
 status 0
-dump D 1517 4c62d8cd465ee70f
+dump D 1520 36a4a86433879bd6
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "op" params [0, 1] ret () span 199-201 end 255-256 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   regions trait_fn false by_regions false names ["static", "1", "2"] own [[1], [2]] held [[], []] ret NotView out ["111", "010", "001"] split [None, None] ret_split None t_out [] obj [None, None] obj_ret None ret_f8 [] sources [] all_static own [false, false] held [false, false] any_obj false
@@ -10315,7 +10315,7 @@ sh5| t_outlives []
 
 == unit mono.tests/predicates_are_the_operations.46.kl
 status 0
-dump D 1516 579698f2d19180b5
+dump D 1519 ccfcd42517d2dab3
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "op" params [0, 1] ret () span 199-201 end 256-257 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   regions trait_fn false by_regions false names ["static", "1", "2"] own [[1], [2]] held [[], []] ret NotView out ["111", "010", "001"] split [None, None] ret_split None t_out [] obj [None, None] obj_ret None ret_f8 [] sources [] all_static own [false, false] held [false, false] any_obj false
@@ -10344,7 +10344,7 @@ sh5| t_outlives []
 
 == unit mono.tests/predicates_are_the_operations.47.kl
 status 0
-dump D 1516 1cdb7461cbff1726
+dump D 1519 c4a3fcab2d4e420f
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "op" params [0, 1] ret () span 199-201 end 258-259 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   regions trait_fn false by_regions false names ["static", "1", "2"] own [[1], [2]] held [[], []] ret NotView out ["111", "010", "001"] split [None, None] ret_split None t_out [] obj [None, None] obj_ret None ret_f8 [] sources [] all_static own [false, false] held [false, false] any_obj false
@@ -10386,7 +10386,7 @@ sh5| t_outlives []
 
 == unit mono.tests/predicates_are_the_operations.49.kl
 status 0
-dump D 1514 e7dda954f7902cbf
+dump D 1517 4a1d64bee80db585
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "probe" params [0] ret () span 199-204 end 223-224 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   regions trait_fn false by_regions false names ["static", "1"] own [[1]] held [[]] ret NotView out ["11", "01"] split [None] ret_split None t_out [] obj [None] obj_ret None ret_f8 [] sources [] all_static own [false] held [false] any_obj false
@@ -10426,7 +10426,7 @@ sh5| t_outlives []
 
 == unit mono.tests/predicates_are_the_operations.50.kl
 status 0
-dump D 1519 728469f99191c08b
+dump D 1522 916c19f2410461e7
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "op" params [0, 1] ret () span 199-201 end 269-270 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   regions trait_fn false by_regions false names ["static", "1", "2"] own [[1], [2]] held [[], []] ret NotView out ["111", "010", "001"] split [None, None] ret_split None t_out [] obj [None, None] obj_ret None ret_f8 [] sources [] all_static own [false, false] held [false, false] any_obj false
@@ -10456,7 +10456,7 @@ sh5| t_outlives []
 
 == unit mono.tests/predicates_are_the_operations.51.kl
 status 0
-dump D 1518 0827fe1628ce1e27
+dump D 1521 03b4b6cdc7d8b5ae
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "op" params [0, 1] ret () span 199-201 end 268-269 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   regions trait_fn false by_regions false names ["static", "1", "2"] own [[1], [2]] held [[], []] ret NotView out ["111", "010", "001"] split [None, None] ret_split None t_out [] obj [None, None] obj_ret None ret_f8 [] sources [] all_static own [false, false] held [false, false] any_obj false
@@ -10498,7 +10498,7 @@ sh5| t_outlives []
 
 == unit mono.tests/predicates_are_the_operations.53.kl
 status 0
-dump D 1516 17c8a6fe2a1105e9
+dump D 1519 4d5ee4b27c61da68
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "op" params [0, 1] ret () span 199-201 end 256-257 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   regions trait_fn false by_regions false names ["static", "1", "2"] own [[1], [2]] held [[], []] ret NotView out ["111", "010", "001"] split [None, None] ret_split None t_out [] obj [None, None] obj_ret None ret_f8 [] sources [] all_static own [false, false] held [false, false] any_obj false
@@ -10527,7 +10527,7 @@ sh5| t_outlives []
 
 == unit mono.tests/predicates_are_the_operations.54.kl
 status 0
-dump D 1516 ede229743be7b022
+dump D 1519 4a98e1337cc6d249
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "op" params [0, 1] ret () span 199-201 end 254-255 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   regions trait_fn false by_regions false names ["static", "1", "2"] own [[1], [2]] held [[], []] ret NotView out ["111", "010", "001"] split [None, None] ret_split None t_out [] obj [None, None] obj_ret None ret_f8 [] sources [] all_static own [false, false] held [false, false] any_obj false
@@ -10556,7 +10556,7 @@ sh5| t_outlives []
 
 == unit mono.tests/predicates_are_the_operations.55.kl
 status 0
-dump D 1517 83b0a7662c8690f1
+dump D 1520 da2f333bc361e4f5
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "op" params [0] ret () span 199-201 end 232-233 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   inst - sym - param_drops []
@@ -10586,7 +10586,7 @@ sh5| t_outlives []
 
 == unit mono.tests/predicates_are_the_operations.56.kl
 status 0
-dump D 1516 c148aff2ecaf7824
+dump D 1519 29b7c4a732d014da
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "op" params [0, 1] ret () span 199-201 end 243-244 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   regions trait_fn false by_regions false names ["static", "1", "2"] own [[1], [2]] held [[], []] ret NotView out ["111", "010", "001"] split [None, None] ret_split None t_out [] obj [None, None] obj_ret None ret_f8 [] sources [] all_static own [false, false] held [false, false] any_obj false
@@ -10615,7 +10615,7 @@ sh5| t_outlives []
 
 == unit mono.tests/predicates_are_the_operations.57.kl
 status 0
-dump D 1518 ecdf6ab42ae2c960
+dump D 1521 a2d82fc9778ba641
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "op" params [0, 1] ret () span 199-201 end 261-262 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   regions trait_fn false by_regions false names ["static", "1", "2"] own [[1], [2]] held [[], []] ret NotView out ["111", "010", "001"] split [None, None] ret_split None t_out [] obj [None, None] obj_ret None ret_f8 [] sources [] all_static own [false, false] held [false, false] any_obj false
@@ -10644,7 +10644,7 @@ sh5| t_outlives []
 
 == unit mono.tests/predicates_are_the_operations.58.kl
 status 0
-dump D 1517 b6dc11689bb7cee8
+dump D 1520 945268cdd69883a0
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "op" params [0, 1] ret () span 199-201 end 274-275 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   regions trait_fn false by_regions false names ["static", "1", "2"] own [[1], [2]] held [[], []] ret NotView out ["111", "010", "001"] split [None, None] ret_split None t_out [] obj [None, None] obj_ret None ret_f8 [] sources [] all_static own [false, false] held [false, false] any_obj false
@@ -10674,7 +10674,7 @@ sh5| t_outlives []
 
 == unit mono.tests/predicates_are_the_operations.59.kl
 status 0
-dump D 1517 afe438ee508da624
+dump D 1520 a53e534f5483f56d
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "op" params [0, 1] ret () span 199-201 end 262-263 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   regions trait_fn false by_regions false names ["static", "1", "2"] own [[1], [2]] held [[], []] ret NotView out ["111", "010", "001"] split [None, None] ret_split None t_out [] obj [None, None] obj_ret None ret_f8 [] sources [] all_static own [false, false] held [false, false] any_obj false
@@ -10704,7 +10704,7 @@ sh5| t_outlives []
 
 == unit mono.tests/predicates_are_the_operations.6.kl
 status 0
-dump D 1517 4210c3ec3b139680
+dump D 1520 0023fccaaa3b81ea
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "op" params [0, 1] ret () span 199-201 end 256-257 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   regions trait_fn false by_regions false names ["static", "1", "2"] own [[1], [2]] held [[], []] ret NotView out ["111", "010", "001"] split [None, None] ret_split None t_out [] obj [None, None] obj_ret None ret_f8 [] sources [] all_static own [false, false] held [false, false] any_obj false
@@ -10734,7 +10734,7 @@ sh5| t_outlives []
 
 == unit mono.tests/predicates_are_the_operations.60.kl
 status 0
-dump D 1519 bee2e9c3e6e2ccac
+dump D 1522 2ab2a159f2e3875b
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "op" params [0, 1] ret () span 199-201 end 284-285 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   regions trait_fn false by_regions false names ["static", "1", "2"] own [[1], [2]] held [[], []] ret NotView out ["111", "010", "001"] split [None, None] ret_split None t_out [] obj [None, None] obj_ret None ret_f8 [] sources [] all_static own [false, false] held [false, false] any_obj false
@@ -10764,7 +10764,7 @@ sh5| t_outlives []
 
 == unit mono.tests/predicates_are_the_operations.61.kl
 status 0
-dump D 1514 bb9d57fae35f5faf
+dump D 1517 af3b306d31f87231
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "probe" params [0] ret () span 199-204 end 221-222 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   regions trait_fn false by_regions false names ["static", "1"] own [[1]] held [[]] ret NotView out ["11", "01"] split [None] ret_split None t_out [] obj [None] obj_ret None ret_f8 [] sources [] all_static own [false] held [false] any_obj false
@@ -10791,7 +10791,7 @@ sh5| t_outlives []
 
 == unit mono.tests/predicates_are_the_operations.62.kl
 status 0
-dump D 1516 927e3c0044027f08
+dump D 1519 148529ce70832d24
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "op" params [0, 1] ret () span 199-201 end 248-249 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   regions trait_fn false by_regions false names ["static", "1", "2"] own [[1], [2]] held [[], []] ret NotView out ["111", "010", "001"] split [None, None] ret_split None t_out [] obj [None, None] obj_ret None ret_f8 [] sources [] all_static own [false, false] held [false, false] any_obj false
@@ -10820,7 +10820,7 @@ sh5| t_outlives []
 
 == unit mono.tests/predicates_are_the_operations.63.kl
 status 0
-dump D 1517 5d24ef3d833fbf5e
+dump D 1520 eff22da60494eb11
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "op" params [0, 1] ret () span 199-201 end 257-258 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   regions trait_fn false by_regions false names ["static", "1", "2"] own [[1], [2]] held [[], []] ret NotView out ["111", "010", "001"] split [None, None] ret_split None t_out [] obj [None, None] obj_ret None ret_f8 [] sources [] all_static own [false, false] held [false, false] any_obj false
@@ -10863,7 +10863,7 @@ sh5| t_outlives []
 
 == unit mono.tests/predicates_are_the_operations.65.kl
 status 0
-dump D 1519 43a443be03bd161c
+dump D 1522 7e630dd3f6c389c8
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "op" params [0] ret () span 199-201 end 242-243 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   inst - sym - param_drops []
@@ -10893,7 +10893,7 @@ sh5| t_outlives []
 
 == unit mono.tests/predicates_are_the_operations.66.kl
 status 0
-dump D 1514 43a3c6075ab41a7d
+dump D 1517 4b099480c50ce8d8
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "probe" params [0] ret () span 199-204 end 219-220 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   regions trait_fn false by_regions false names ["static", "1"] own [[1]] held [[]] ret NotView out ["11", "01"] split [None] ret_split None t_out [] obj [None] obj_ret None ret_f8 [] sources [] all_static own [false] held [false] any_obj false
@@ -10920,7 +10920,7 @@ sh5| t_outlives []
 
 == unit mono.tests/predicates_are_the_operations.67.kl
 status 0
-dump D 1516 282cb11464ad516a
+dump D 1519 76bc6395b44557c5
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "op" params [0, 1] ret () span 199-201 end 256-257 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   regions trait_fn false by_regions false names ["static", "1", "2"] own [[1], [2]] held [[], []] ret NotView out ["111", "010", "001"] split [None, None] ret_split None t_out [] obj [None, None] obj_ret None ret_f8 [] sources [] all_static own [false, false] held [false, false] any_obj false
@@ -10963,7 +10963,7 @@ sh5| t_outlives []
 
 == unit mono.tests/predicates_are_the_operations.69.kl
 status 0
-dump D 1518 0907919b600fabd9
+dump D 1521 105d6125b030a9fd
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "op" params [0, 1] ret () span 199-201 end 277-278 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   regions trait_fn false by_regions false names ["static", "1", "2"] own [[1], [2]] held [[], []] ret NotView out ["111", "010", "001"] split [None, None] ret_split None t_out [] obj [None, None] obj_ret None ret_f8 [] sources [] all_static own [false, false] held [false, false] any_obj false
@@ -10992,7 +10992,7 @@ sh5| t_outlives []
 
 == unit mono.tests/predicates_are_the_operations.7.kl
 status 0
-dump D 1517 2956d28fea1a2b5d
+dump D 1520 ea17635656b60eb7
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "op" params [0, 1] ret () span 199-201 end 256-257 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   regions trait_fn false by_regions false names ["static", "1", "2"] own [[1], [2]] held [[], []] ret NotView out ["111", "010", "001"] split [None, None] ret_split None t_out [] obj [None, None] obj_ret None ret_f8 [] sources [] all_static own [false, false] held [false, false] any_obj false
@@ -11038,7 +11038,7 @@ sh5| t_outlives []
 
 == unit mono.tests/predicates_are_the_operations.71.kl
 status 0
-dump D 1516 e1bd4d0abc2670ed
+dump D 1519 3c4e1d2e1ff37eb1
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "probe" params [0] ret () span 199-204 end 229-230 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   regions trait_fn false by_regions false names ["static", "1"] own [[1]] held [[]] ret NotView out ["11", "01"] split [None] ret_split None t_out [] obj [None] obj_ret None ret_f8 [] sources [] all_static own [false] held [false] any_obj false
@@ -11065,7 +11065,7 @@ sh5| t_outlives []
 
 == unit mono.tests/predicates_are_the_operations.72.kl
 status 0
-dump D 1517 07b15632a5d0f05b
+dump D 1520 cab957064dfbc477
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "op" params [0, 1] ret () span 199-201 end 249-250 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   regions trait_fn false by_regions false names ["static", "1", "2"] own [[1], [2]] held [[], []] ret NotView out ["111", "010", "001"] split [None, None] ret_split None t_out [] obj [None, None] obj_ret None ret_f8 [] sources [] all_static own [false, false] held [false, false] any_obj false
@@ -11095,7 +11095,7 @@ sh5| t_outlives []
 
 == unit mono.tests/predicates_are_the_operations.73.kl
 status 0
-dump D 1516 b8f559f136f5e9c2
+dump D 1519 f487b3fad1a779ac
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "op" params [0, 1] ret () span 199-201 end 249-250 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   regions trait_fn false by_regions false names ["static", "1", "2"] own [[1], [2]] held [[], []] ret NotView out ["111", "010", "001"] split [None, None] ret_split None t_out [] obj [None, None] obj_ret None ret_f8 [] sources [] all_static own [false, false] held [false, false] any_obj false
@@ -11124,7 +11124,7 @@ sh5| t_outlives []
 
 == unit mono.tests/predicates_are_the_operations.74.kl
 status 0
-dump D 1517 ca73e5bdbea4e250
+dump D 1520 1885d3a80a3b411d
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "op" params [0, 1] ret () span 199-201 end 258-259 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   regions trait_fn false by_regions false names ["static", "1", "2"] own [[1], [2]] held [[], []] ret NotView out ["111", "010", "001"] split [None, None] ret_split None t_out [] obj [None, None] obj_ret None ret_f8 [] sources [] all_static own [false, false] held [false, false] any_obj false
@@ -11170,7 +11170,7 @@ sh5| t_outlives []
 
 == unit mono.tests/predicates_are_the_operations.76.kl
 status 0
-dump D 1517 1a036213d4cde51e
+dump D 1520 2a46a9c88f876f6c
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "op" params [0] ret () span 199-201 end 236-237 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   inst - sym - param_drops []
@@ -11200,7 +11200,7 @@ sh5| t_outlives []
 
 == unit mono.tests/predicates_are_the_operations.77.kl
 status 0
-dump D 1517 701aa8b065f7e5c0
+dump D 1520 a9709c92ea448dc7
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "op" params [0] ret () span 199-201 end 232-233 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   inst - sym - param_drops []
@@ -11230,7 +11230,7 @@ sh5| t_outlives []
 
 == unit mono.tests/predicates_are_the_operations.78.kl
 status 0
-dump D 1514 e6cbbcd01f9c0677
+dump D 1517 9a50f92ea6a53dc3
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "probe" params [0] ret () span 199-204 end 226-227 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   regions trait_fn false by_regions false names ["static", "1"] own [[1]] held [[]] ret NotView out ["11", "01"] split [None] ret_split None t_out [] obj [None] obj_ret None ret_f8 [] sources [] all_static own [false] held [false] any_obj false
@@ -11257,7 +11257,7 @@ sh5| t_outlives []
 
 == unit mono.tests/predicates_are_the_operations.79.kl
 status 0
-dump D 1516 71b1e32ce9900558
+dump D 1519 9e208574988b7b17
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "op" params [0, 1] ret () span 199-201 end 245-246 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   regions trait_fn false by_regions false names ["static", "1", "2"] own [[1], [2]] held [[], []] ret NotView out ["111", "010", "001"] split [None, None] ret_split None t_out [] obj [None, None] obj_ret None ret_f8 [] sources [] all_static own [false, false] held [false, false] any_obj false
@@ -11286,7 +11286,7 @@ sh5| t_outlives []
 
 == unit mono.tests/predicates_are_the_operations.8.kl
 status 0
-dump D 1517 983786d9108ba18a
+dump D 1520 092cc54977377f45
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "op" params [0, 1] ret () span 199-201 end 260-261 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   regions trait_fn false by_regions false names ["static", "1", "2"] own [[1], [2]] held [[], []] ret NotView out ["111", "010", "001"] split [None, None] ret_split None t_out [] obj [None, None] obj_ret None ret_f8 [] sources [] all_static own [false, false] held [false, false] any_obj false
@@ -11316,7 +11316,7 @@ sh5| t_outlives []
 
 == unit mono.tests/predicates_are_the_operations.80.kl
 status 0
-dump D 1517 1b7a460979db07b5
+dump D 1520 d56ca950e2e9ad8c
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "op" params [0, 1] ret () span 199-201 end 252-253 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   regions trait_fn false by_regions false names ["static", "1", "2"] own [[1], [2]] held [[], []] ret NotView out ["111", "010", "001"] split [None, None] ret_split None t_out [] obj [None, None] obj_ret None ret_f8 [] sources [] all_static own [false, false] held [false, false] any_obj false
@@ -11346,7 +11346,7 @@ sh5| t_outlives []
 
 == unit mono.tests/predicates_are_the_operations.81.kl
 status 0
-dump D 1517 c0e02af02ad2fb04
+dump D 1520 572b4d00e5f23132
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "op" params [0, 1] ret () span 199-201 end 255-256 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   regions trait_fn false by_regions false names ["static", "1", "2"] own [[1], [2]] held [[], []] ret NotView out ["111", "010", "001"] split [None, None] ret_split None t_out [] obj [None, None] obj_ret None ret_f8 [] sources [] all_static own [false, false] held [false, false] any_obj false
@@ -11376,7 +11376,7 @@ sh5| t_outlives []
 
 == unit mono.tests/predicates_are_the_operations.82.kl
 status 0
-dump D 1519 83ea378ee21740d2
+dump D 1522 cbd94f4dd54da370
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "op" params [0, 1] ret () span 199-201 end 285-286 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   regions trait_fn false by_regions false names ["static", "1", "2"] own [[1], [2]] held [[], []] ret NotView out ["111", "010", "001"] split [None, None] ret_split None t_out [] obj [None, None] obj_ret None ret_f8 [] sources [] all_static own [false, false] held [false, false] any_obj false
@@ -11406,7 +11406,7 @@ sh5| t_outlives []
 
 == unit mono.tests/predicates_are_the_operations.83.kl
 status 0
-dump D 1517 b8634effa7350de1
+dump D 1520 a4be812b09f6d15b
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "op" params [0, 1] ret () span 199-201 end 253-254 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   regions trait_fn false by_regions false names ["static", "1", "2"] own [[1], [2]] held [[], []] ret NotView out ["111", "010", "001"] split [None, None] ret_split None t_out [] obj [None, None] obj_ret None ret_f8 [] sources [] all_static own [false, false] held [false, false] any_obj false
@@ -11450,7 +11450,7 @@ sh5| t_outlives []
 
 == unit mono.tests/predicates_are_the_operations.85.kl
 status 0
-dump D 1517 cc4b62e2793e9849
+dump D 1520 a42bea652a4e07d4
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "op" params [0, 1] ret () span 199-201 end 258-259 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   regions trait_fn false by_regions false names ["static", "1", "2"] own [[1], [2]] held [[], []] ret NotView out ["111", "010", "001"] split [None, None] ret_split None t_out [] obj [None, None] obj_ret None ret_f8 [] sources [] all_static own [false, false] held [false, false] any_obj false
@@ -11480,7 +11480,7 @@ sh5| t_outlives []
 
 == unit mono.tests/predicates_are_the_operations.86.kl
 status 0
-dump D 1516 ca971a67ed64c976
+dump D 1519 4aa12f4667ae4751
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "op" params [0, 1] ret () span 199-201 end 252-253 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   regions trait_fn false by_regions false names ["static", "1", "2"] own [[1], [2]] held [[], []] ret NotView out ["111", "010", "001"] split [None, None] ret_split None t_out [] obj [None, None] obj_ret None ret_f8 [] sources [] all_static own [false, false] held [false, false] any_obj false
@@ -11509,7 +11509,7 @@ sh5| t_outlives []
 
 == unit mono.tests/predicates_are_the_operations.87.kl
 status 0
-dump D 1517 d39a9e00182aee5f
+dump D 1520 715d574166274b3f
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "op" params [0, 1] ret () span 199-201 end 252-253 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   regions trait_fn false by_regions false names ["static", "1", "2"] own [[1], [2]] held [[], []] ret NotView out ["111", "010", "001"] split [None, None] ret_split None t_out [] obj [None, None] obj_ret None ret_f8 [] sources [] all_static own [false, false] held [false, false] any_obj false
@@ -11539,7 +11539,7 @@ sh5| t_outlives []
 
 == unit mono.tests/predicates_are_the_operations.88.kl
 status 0
-dump D 1516 b25ce5bd0201862c
+dump D 1519 3ad7d54d741f91d9
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "op" params [0, 1] ret () span 199-201 end 245-246 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   regions trait_fn false by_regions false names ["static", "1", "2"] own [[1], [2]] held [[], []] ret NotView out ["111", "010", "001"] split [None, None] ret_split None t_out [] obj [None, None] obj_ret None ret_f8 [] sources [] all_static own [false, false] held [false, false] any_obj false
@@ -11568,7 +11568,7 @@ sh5| t_outlives []
 
 == unit mono.tests/predicates_are_the_operations.89.kl
 status 0
-dump D 1514 748691988dd79db2
+dump D 1517 08154e7c820aa190
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "probe" params [0] ret () span 199-204 end 224-225 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   regions trait_fn false by_regions false names ["static", "1"] own [[1]] held [[]] ret NotView out ["11", "01"] split [None] ret_split None t_out [] obj [None] obj_ret None ret_f8 [] sources [] all_static own [false] held [false] any_obj false
@@ -11595,7 +11595,7 @@ sh5| t_outlives []
 
 == unit mono.tests/predicates_are_the_operations.9.kl
 status 0
-dump D 1516 6203641e30407891
+dump D 1519 1bc819e0f6db61d8
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "op" params [0, 1] ret () span 199-201 end 249-250 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   regions trait_fn false by_regions false names ["static", "1", "2"] own [[1], [2]] held [[], []] ret NotView out ["111", "010", "001"] split [None, None] ret_split None t_out [] obj [None, None] obj_ret None ret_f8 [] sources [] all_static own [false, false] held [false, false] any_obj false
@@ -11624,7 +11624,7 @@ sh5| t_outlives []
 
 == unit mono.tests/predicates_are_the_operations.90.kl
 status 0
-dump D 1519 e82e5abe61f2d9ea
+dump D 1522 f82ae4ad2025b424
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "op" params [0] ret () span 199-201 end 242-243 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   inst - sym - param_drops []
@@ -11654,7 +11654,7 @@ sh5| t_outlives []
 
 == unit mono.tests/predicates_are_the_operations.91.kl
 status 0
-dump D 1516 72ecbfc427b79c1b
+dump D 1519 5fdaa302ac3118c4
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "op" params [0, 1] ret () span 199-201 end 241-242 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   regions trait_fn false by_regions false names ["static", "1", "2"] own [[1], [2]] held [[], []] ret NotView out ["111", "010", "001"] split [None, None] ret_split None t_out [] obj [None, None] obj_ret None ret_f8 [] sources [] all_static own [false, false] held [false, false] any_obj false
@@ -11683,7 +11683,7 @@ sh5| t_outlives []
 
 == unit mono.tests/predicates_are_the_operations.92.kl
 status 0
-dump D 1518 a697bf40c1fd4af9
+dump D 1521 5dc0735823c91c6a
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "op" params [0, 1] ret () span 199-201 end 261-262 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   regions trait_fn false by_regions false names ["static", "1", "2"] own [[1], [2]] held [[], []] ret NotView out ["111", "010", "001"] split [None, None] ret_split None t_out [] obj [None, None] obj_ret None ret_f8 [] sources [] all_static own [false, false] held [false, false] any_obj false
@@ -11712,7 +11712,7 @@ sh5| t_outlives []
 
 == unit mono.tests/predicates_are_the_operations.93.kl
 status 0
-dump D 1519 0099d811ce191e34
+dump D 1522 6cb4587d91460943
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "op" params [0, 1] ret () span 199-201 end 273-274 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   regions trait_fn false by_regions false names ["static", "1", "2"] own [[1], [2]] held [[], []] ret NotView out ["111", "010", "001"] split [None, None] ret_split None t_out [] obj [None, None] obj_ret None ret_f8 [] sources [] all_static own [false, false] held [false, false] any_obj false
@@ -11742,7 +11742,7 @@ sh5| t_outlives []
 
 == unit mono.tests/predicates_are_the_operations.94.kl
 status 0
-dump D 1516 fcae6b5b412d1963
+dump D 1519 dc000ec87165f7c2
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "op" params [0, 1] ret () span 199-201 end 245-246 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   regions trait_fn false by_regions false names ["static", "1", "2"] own [[1], [2]] held [[], []] ret NotView out ["111", "010", "001"] split [None, None] ret_split None t_out [] obj [None, None] obj_ret None ret_f8 [] sources [] all_static own [false, false] held [false, false] any_obj false
@@ -11771,7 +11771,7 @@ sh5| t_outlives []
 
 == unit mono.tests/predicates_are_the_operations.95.kl
 status 0
-dump D 1517 a8bb72c7370c3f08
+dump D 1520 77dec80378579b35
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "op" params [0, 1] ret () span 199-201 end 248-249 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   regions trait_fn false by_regions false names ["static", "1", "2"] own [[1], [2]] held [[], []] ret NotView out ["111", "010", "001"] split [None, None] ret_split None t_out [] obj [None, None] obj_ret None ret_f8 [] sources [] all_static own [false, false] held [false, false] any_obj false
@@ -11801,7 +11801,7 @@ sh5| t_outlives []
 
 == unit mono.tests/predicates_are_the_operations.96.kl
 status 0
-dump D 1514 b7f39e73a345bc7c
+dump D 1517 9ff3f0d60e42cc6e
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "probe" params [0] ret () span 199-204 end 226-227 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   regions trait_fn false by_regions false names ["static", "1"] own [[1]] held [[]] ret NotView out ["11", "01"] split [None] ret_split None t_out [] obj [None] obj_ret None ret_f8 [] sources [] all_static own [false] held [false] any_obj false
@@ -11828,7 +11828,7 @@ sh5| t_outlives []
 
 == unit mono.tests/predicates_are_the_operations.97.kl
 status 0
-dump D 1516 f614f624cd5f462d
+dump D 1519 7abbf958c80d2c2c
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "op" params [0, 1] ret () span 199-201 end 244-245 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   regions trait_fn false by_regions false names ["static", "1", "2"] own [[1], [2]] held [[], []] ret NotView out ["111", "010", "001"] split [None, None] ret_split None t_out [] obj [None, None] obj_ret None ret_f8 [] sources [] all_static own [false, false] held [false, false] any_obj false
@@ -11857,7 +11857,7 @@ sh5| t_outlives []
 
 == unit mono.tests/predicates_are_the_operations.98.kl
 status 0
-dump D 1517 767068139f084501
+dump D 1520 501b89084c3c3dca
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "op" params [0, 1] ret () span 199-201 end 251-252 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   regions trait_fn false by_regions false names ["static", "1", "2"] own [[1], [2]] held [[], []] ret NotView out ["111", "010", "001"] split [None, None] ret_split None t_out [] obj [None, None] obj_ret None ret_f8 [] sources [] all_static own [false, false] held [false, false] any_obj false
@@ -11887,7 +11887,7 @@ sh5| t_outlives []
 
 == unit mono.tests/predicates_are_the_operations.99.kl
 status 0
-dump D 1516 68fea182a985af8c
+dump D 1519 57b9ba27e853b049
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "op" params [0, 1] ret () span 199-201 end 250-251 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   regions trait_fn false by_regions false names ["static", "1", "2"] own [[1], [2]] held [[], []] ret NotView out ["111", "010", "001"] split [None, None] ret_split None t_out [] obj [None, None] obj_ret None ret_f8 [] sources [] all_static own [false, false] held [false, false] any_obj false
@@ -11929,7 +11929,7 @@ sh5| t_outlives []
 
 == unit mono.tests/type_names_both_forms.1.kl
 status 0
-dump D 1513 e1b469ae219e6bf9
+dump D 1516 780cd4529d0b80ad
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "probe" params [0] ret () span 199-204 end 218-219 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   inst - sym - param_drops [(L0 temp false (end W exits []))]
@@ -11955,7 +11955,7 @@ sh5| t_outlives []
 
 == unit mono.tests/type_names_both_forms.10.kl
 status 0
-dump D 1515 20d0b6455de9c20e
+dump D 1518 d66731d7619ce471
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "probe" params [0] ret () span 199-204 end 220-221 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   inst - sym - param_drops []
@@ -11981,7 +11981,7 @@ sh5| t_outlives []
 
 == unit mono.tests/type_names_both_forms.11.kl
 status 0
-dump D 1514 e2e6334f9a8def6d
+dump D 1517 b365345150f23cfa
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "probe" params [0] ret () span 199-204 end 221-222 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   regions trait_fn false by_regions false names ["static", "1"] own [[1]] held [[]] ret NotView out ["11", "01"] split [None] ret_split None t_out [] obj [None] obj_ret None ret_f8 [] sources [] all_static own [false] held [false] any_obj false
@@ -12008,7 +12008,7 @@ sh5| t_outlives []
 
 == unit mono.tests/type_names_both_forms.12.kl
 status 0
-dump D 1513 2de170ef2f0023c6
+dump D 1516 f3e877ed889d410f
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "probe" params [0] ret () span 199-204 end 216-217 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   inst - sym - param_drops []
@@ -12034,7 +12034,7 @@ sh5| t_outlives []
 
 == unit mono.tests/type_names_both_forms.13.kl
 status 0
-dump D 1514 505e0ba7e1d29bb3
+dump D 1517 4ec06fd3f0b7e086
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "probe" params [0] ret () span 199-204 end 215-216 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   regions trait_fn false by_regions false names ["static", "1"] own [[1]] held [[]] ret NotView out ["11", "01"] split [None] ret_split None t_out [] obj [None] obj_ret None ret_f8 [] sources [] all_static own [false] held [false] any_obj false
@@ -12061,7 +12061,7 @@ sh5| t_outlives []
 
 == unit mono.tests/type_names_both_forms.14.kl
 status 0
-dump D 1515 b32bd4297f2f0c86
+dump D 1518 a1311ecb71918826
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "probe" params [0] ret () span 199-204 end 217-218 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   inst - sym - param_drops []
@@ -12087,7 +12087,7 @@ sh5| t_outlives []
 
 == unit mono.tests/type_names_both_forms.2.kl
 status 0
-dump D 1513 162f43b2ed1eb403
+dump D 1516 00fb07676625be70
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "probe" params [0] ret () span 199-204 end 219-220 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   inst - sym - param_drops [(L0 temp false (end W exits []))]
@@ -12113,7 +12113,7 @@ sh5| t_outlives []
 
 == unit mono.tests/type_names_both_forms.3.kl
 status 0
-dump D 1514 9d1d0d1f12838d3c
+dump D 1517 c825392a221f33cb
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "probe" params [0] ret () span 199-204 end 221-222 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   regions trait_fn false by_regions false names ["static", "1"] own [[1]] held [[]] ret NotView out ["11", "01"] split [None] ret_split None t_out [] obj [None] obj_ret None ret_f8 [] sources [] all_static own [false] held [false] any_obj false
@@ -12140,7 +12140,7 @@ sh5| t_outlives []
 
 == unit mono.tests/type_names_both_forms.4.kl
 status 0
-dump D 1513 44673c979f81b5ce
+dump D 1516 697c88fb48ea6d53
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "probe" params [0] ret () span 199-204 end 219-220 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   inst - sym - param_drops []
@@ -12166,7 +12166,7 @@ sh5| t_outlives []
 
 == unit mono.tests/type_names_both_forms.5.kl
 status 0
-dump D 1513 09ca2080c62d3995
+dump D 1516 a77b5fe0ae0b01bb
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "probe" params [0] ret () span 199-204 end 225-226 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   inst - sym - param_drops []
@@ -12192,7 +12192,7 @@ sh5| t_outlives []
 
 == unit mono.tests/type_names_both_forms.6.kl
 status 0
-dump D 1513 0fd073ca70eb6db1
+dump D 1516 bab998a70cdefdff
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "probe" params [0] ret () span 199-204 end 218-219 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   inst - sym - param_drops []
@@ -12218,7 +12218,7 @@ sh5| t_outlives []
 
 == unit mono.tests/type_names_both_forms.7.kl
 status 0
-dump D 1514 d4eeb06d535664c1
+dump D 1517 08cc85688cc7c67e
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "probe" params [0] ret () span 199-204 end 215-216 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   regions trait_fn false by_regions false names ["static", "1"] own [[1]] held [[]] ret NotView out ["11", "01"] split [None] ret_split None t_out [] obj [None] obj_ret None ret_f8 [] sources [] all_static own [false] held [false] any_obj false
@@ -12245,7 +12245,7 @@ sh5| t_outlives []
 
 == unit mono.tests/type_names_both_forms.8.kl
 status 0
-dump D 1517 d9101d677ae8102b
+dump D 1520 751a3c6aaf49654a
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "probe" params [0] ret () span 199-204 end 228-229 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   inst - sym - param_drops []
@@ -12271,7 +12271,7 @@ sh5| t_outlives []
 
 == unit mono.tests/type_names_both_forms.9.kl
 status 0
-dump D 1513 686148d95a2a36ee
+dump D 1516 b2889ac49c38efdb
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "probe" params [0] ret () span 199-204 end 219-220 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   inst - sym - param_drops []

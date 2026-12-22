@@ -8,11 +8,15 @@
 #     `.kllint` within the repository, else an empty one (so none above the repository applies);
 #   - the guide's programs (expect.py's extraction, as the `lint` records' `guide/...`), with
 #     `--config docs/guide/.kllint` (they are linted in a temporary directory);
+#   - the embedded library, `klc lint --lib` (each library as a program's only one, at
+#     klausscpu-linux and at klausscpu-none, which leaves out the Linux ones; L8, §122), with
+#     `--config` an empty file (the library has no allowances) and KLK_LIB=lib, so that a klc
+#     whose embedded library isn't this tree's lib/ fails (modules.kl `check_lib`);
 # and no klk/*.kl line carries a lint attribute (expect.py's `klk_lint_attributes`): the seed
 # that builds klk/main.kl's modules can't read them (ARCHITECTURE §7), so this fails in seconds
 # what bootstrap/build.sh would fail minutes in.
 # Not here: tests/run, tests/fail and tests/hw (their programs are odd on purpose, klc's warnings
-# among them; the `lint` records cover them), and lib/ (no `klc lint --lib` yet: OPEN_ITEMS).
+# among them; the `lint` records cover them).
 #
 #   klk/tools/lint-repo.sh [--klc K] [--tmp DIR] [--jobs N]
 #
@@ -20,21 +24,24 @@
 # at the end. Exit 0 iff every run is clean and there are at least MIN_PROGRAMS programs (297 in
 # L5: an extraction that finds none must not pass). gates.sh's `lintrepo` gate runs it.
 set -u
-cd "$(dirname "$0")/../.." || exit 2
-REPO=$PWD
-K=$REPO/build/klc
+# (The paths given are resolved against the caller's directory, before the `cd`: the L8 review's
+# n6, where a relative --klc left K empty.)
+K=
 TMP=
 JOBS=$(nproc)
 MIN_PROGRAMS=250
 while [ $# -gt 0 ]; do
     case "$1" in
-        --klc) K=$(realpath "$2"); shift ;;
-        --tmp) TMP=$2; shift ;;
+        --klc) K=$(realpath -- "$2") || exit 2; shift ;;
+        --tmp) TMP=$(realpath -m -- "$2") || exit 2; shift ;;
         --jobs) JOBS=$2; shift ;;
         *) echo "usage: lint-repo.sh [--klc K] [--tmp DIR] [--jobs N]" >&2; exit 2 ;;
     esac
     shift
 done
+cd "$(dirname "$0")/../.." || exit 2
+REPO=$PWD
+[ -n "$K" ] || K=$REPO/build/klc
 OWN_TMP=0
 if [ -z "$TMP" ]; then
     TMP=$(mktemp -d "$HOME/.cache/kl-lint-repo.XXXXXX") || exit 2
@@ -59,9 +66,15 @@ sys.exit(1 if found else 0)
 echo "== klc lint -D warnings klk/main.kl klk/tools.kl"
 "$K" lint -D warnings klk/main.kl klk/tools.kl || FAIL=1
 
+# The embedded library (KLK_LIB: klc refuses to run unless it embeds this lib/).
+: > "$TMP/empty.kllint" || exit 2
+for t in klausscpu-linux klausscpu-none; do
+    echo "== klc lint -D warnings --lib --target $t"
+    KLK_LIB=$REPO/lib "$K" lint -D warnings --lib --target "$t" --config "$TMP/empty.kllint" || FAIL=1
+done
+
 # One line per program: DIR<TAB>TARGET<TAB>FILE<TAB>CONFIG (FILE relative to DIR, CONFIG a
 # .kllint), from expect.py's own lists, so this judges what the `lint` records cover.
-: > "$TMP/empty.kllint" || exit 2
 python3 -c '
 import os, sys
 sys.path.insert(0, "klk/tools")
