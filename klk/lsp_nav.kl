@@ -242,9 +242,10 @@ fn def_internal(a: *const Analysis, d: *const Def) -> bool {
     }
 }
 
-/// `textDocument/references`: every use and declaration of the definition under `off` (of a trait's
-/// method, of the whole family of it), an `impl` header of a type, and the `use m.{x}` entries,
-/// each narrowed to the name's own token.
+/// `textDocument/references`: a lifetime's or a label's places; else every use and declaration of
+/// the definition under `off` (or of the function an operator there runs; of a trait's method, of
+/// the whole family of it), the operations that run it, an `impl` header of a type, and the
+/// `use m.{x}` entries, each narrowed to the name's own token.
 pub fn references(a: *Analysis, uri: str, off: i64, target: str) -> Option<Json> {
     let _ = (uri, target);
     // A lifetime's, within its binder; a label's (milestone LT3a).

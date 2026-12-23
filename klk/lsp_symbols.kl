@@ -5,9 +5,10 @@
 //!
 //! The front end's hook (pipeline.kl's `LSP_FRONT_HOOK`, before the checker) is `outline`, which
 //! calls `lsp_base.capture`: the analysis keeps the merged module, tree (without the bodies'
-//! expressions) and names. The outline is made from them at each request, for the document's
-//! module (any module of its program's analysis): each item's range from its first token to
-//! its end, found in the document's tokens. A failed analysis has none.
+//! expressions) and names. The outline is made from them at each request, for the document's module
+//! (any module of its program's analysis): each item's range from its first token to its end
+//! (decision 7, SELF_HOSTING_PLAN §123), found in the document's tokens. A failed analysis has
+//! none.
 //!
 //! Relies on: lsp_base.kl (`Analysis`, `capture`), ast.kl, merge.kl, parser.kl, hir.kl, json.kl.
 //! Called through the hook installed by lsp_server.kl `Server.new`; `document_symbols` and
@@ -232,10 +233,10 @@ impl<'a> Ctx<'a> {
         }
     }
 
-    /// An item's whole span: from its first token (its attributes, then the
-    /// words before its name) to its end, the `}` closing its first `{` (`braces`: not a
-    /// variable's, whose initializer may be a block) or the first `;`, outside brackets. `at` is
-    /// a position in its head (its name). The name's span if `at` isn't at a token.
+    /// An item's whole span (decision 7): from its first token (its attributes, then the words
+    /// before its name) to its end, the `}` closing its first `{` (`braces`: not a variable's,
+    /// whose initializer may be a block) or the first `;`, outside brackets. `at` is a position in
+    /// its head (its name). The name's span if `at` isn't at a token.
     fn full(self, at: Span, braces: bool) -> Span {
         let i = self.tok_at(at.lo as i64);
         if i < 0 || self.toks[i].span.lo != at.lo {
@@ -603,13 +604,8 @@ fn upper_hex(out: *String, v: Wide) {
     }
 }
 
-/// For lsp_fix.kl's "allow `NAME` on `ITEM`": the innermost item around position `pos` that takes a
-/// lint attribute (parser.kl `at_attr_target`: a function or method, a struct or enum, a top-level
-/// variable, a trait, an `impl`; not a `test fn`, a handler or a device), as its whole span
-/// (`full`: from its first token, its attributes and `pub` with it) and its name as the outline
-/// shows it (an `impl` as `impl TRAIT for TYPE`). None: no such item. `attr_target`'s tokens and
-/// lines of one file of an analysis, made once for every diagnostic of a request in that file:
-/// `attr_lex` gives an empty one.
+/// `attr_target`'s tokens and lines of one file of an analysis, made once for every diagnostic of a
+/// request in that file: `attr_lex` gives an empty one.
 pub struct AttrLex {
     file: i64,
     toks: [dyn]Token,
@@ -620,6 +616,11 @@ pub fn attr_lex() -> AttrLex {
     AttrLex { file: -1, toks: [], lines: Lines.new("") }
 }
 
+/// For lsp_fix.kl's "allow `NAME` on `ITEM`": the innermost item around position `pos` that takes a
+/// lint attribute (parser.kl `at_attr_target`: a function or method, a struct or enum, a top-level
+/// variable, a trait, an `impl`; not a `test fn`, a handler or a device), as its whole span
+/// (`full`, decision 7's: from its first token, its attributes and `pub` with it) and its name as
+/// the outline shows it (an `impl` as `impl TRAIT for TYPE`). None: no such item.
 pub fn attr_target(a: *const Analysis, pos: u32, lx: *AttrLex) -> Option<(Span, String)> {
     if a.failed || a.src.files.len == 0 {
         return None;

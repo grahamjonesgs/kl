@@ -1,5 +1,5 @@
-//! The language server's supervisor (`klc-tools lsp`).
-//! Stage: tools (lsp). Entry point: `run`, called by tools.kl `tools_main`.
+//! The language server's supervisor (`klc-tools lsp`). Stage: tools (lsp). Entry point: `run`,
+//! called by tools.kl `tools_main`.
 //!
 //! A language server must go on after a fault in its checker or in a request (the retired Rust
 //! klc caught a panic and went on); klk has no unwinding, so its server runs in a worker process
@@ -26,14 +26,14 @@
 //! block (buffers, `poll`), and SIGPIPE is ignored: a client that stops reading doesn't stop the
 //! server.
 //!
-//! **Batches.** The server takes all the messages that are waiting, handles them and publishes
-//! the diagnostics (a batch; the retired Rust klc did the same, with a reader thread queueing
-//! the messages). Here the worker says when it is ready (`B`), and is sent every message
-//! received since, then a `batch` control (or, when the client's input has ended, its input is
-//! closed instead: the worker handles the messages before the end and exits without publishing).
-//! The worker reads a batch whole before handling it, and answers
-//! a request cancelled later in the batch RequestCancelled (lsp.kl `cancelled`); it marks and
-//! reports that request as any other (`M`, `S`), so nothing here changes for it.
+//! **Batches.** The server takes all the messages that are waiting, handles them and publishes the
+//! diagnostics (a batch; the retired Rust klc did the same, with a reader thread queueing the
+//! messages). Here the worker says when it is ready (`B`), and is sent every message received
+//! since, then a `batch` control (or, when the client's input has ended, its input is closed
+//! instead: the worker handles the messages before the end and exits without publishing). The
+//! worker reads a batch whole before handling it, and answers a request cancelled later in the
+//! batch RequestCancelled (lsp.kl `cancelled`); it marks and reports that request as any other
+//! (`M`, `S`), so nothing here changes for it.
 //!
 //! **The protocol.** To the worker: a client's message as `Content-Length: N`, a control as
 //! `Klk-Control: N` (JSON: `{"op":"batch"}`, `{"op":"replay"}`, `{"op":"restore",...}`, and R5's
@@ -76,9 +76,8 @@
 //! - Dying in a probe (`probe:N`, or a crash of the checker in an analysis a request makes that
 //!   isn't a document's): the request is given again with that probe failed (a `probes` control
 //!   before it): the answer of a failed analysis, its fault caught in that analysis. Each death
-//!   fails one more probe
-//!   of the request, so they can't loop. The failed probes are the request's own: a recovery
-//!   that doesn't give it again (it was answered, or a death after it) drops them.
+//!   fails one more probe of the request, so they can't loop. The failed probes are the request's
+//!   own: a recovery that doesn't give it again (it was answered, or a death after it) drops them.
 //! - Dying in a publish: the batch's end is given again, without the documents whose
 //!   notifications were relayed already (no notification twice).
 //! - Dying in a notification with no analysis under way (C1, SELF_HOSTING_PLAN §102): it is
@@ -123,17 +122,17 @@
 //!   stopped probe is failed as a dead one is, a failed analysis; a notification is given
 //!   again once, then dropped).
 //! `--replay` has no watchdog, and the harnesses run their servers with `KLK_LSP_WATCHDOG=0` but
-//! for the watchdog's own fixtures (sh6.py `env_of`). A worker held in a debugger is stopped
-//! too: set `KLK_LSP_WATCHDOG=0` to debug one.
-//! **The death limit.** A death recovery absorbs (one in an analysis, its document newly
-//! poisoned or, stopped, newly failed at its text; in a request; in a restore's analysis of a
-//! document not poisoned yet) is served as a caught fault is, and doesn't count: each such death
-//! moves the session on (a
-//! request answered, a document poisoned), so they can't loop. The others (in a notification,
-//! given again or dropped; a publish's writing, a replay, between messages, or a restore's
-//! analysis of a document already poisoned) count: more than 5 in 60 seconds end the server,
-//! with a message on stderr. The backstop: more than 1000 deaths of any kind in 60 seconds end
-//! it too.
+//! for the watchdog's own fixtures (sh6.py `env_of`). A worker held in a debugger is stopped too:
+//! set `KLK_LSP_WATCHDOG=0` to debug one.
+//!
+//! **The death limit.** A death recovery absorbs (one in an analysis, its document newly poisoned
+//! or, stopped, newly failed at its text; in a request; in a restore's analysis of a document not
+//! poisoned yet) is served as a caught fault is, and doesn't count: each such death moves the
+//! session on (a request answered, a document poisoned), so they can't loop. The others (in a
+//! notification, given again or dropped; a publish's writing, a replay, between messages, or a
+//! restore's analysis of a document already poisoned) count: more than 5 in 60 seconds end the
+//! server, with a message on stderr. The backstop: more than 1000 deaths of any kind in 60 seconds
+//! end it too.
 //!
 //! **Kills from outside** (RN, SELF_HOSTING_PLAN §132). A worker ended by SIGKILL, SIGTERM, SIGINT
 //! or SIGHUP that this process didn't send (not the watchdog's, not a rename's cancel) and that
@@ -175,9 +174,9 @@
 //! **The client's reading** (RN). While more than `OUT_HIGH` bytes wait for the client, the
 //! worker's output isn't read: its pipe fills and the worker waits in its write, as a server
 //! writing to a client that doesn't read would. Nothing is dropped, and the supervisor's memory
-//! stays near
-//! `OUT_HIGH` and one message (it grew without bound before: 184 MB for 3,000 unread outlines).
-//! The watchdog doesn't time a worker held so (its step starts again when the client reads).
+//! stays near `OUT_HIGH` and one message (it grew without bound before: 184 MB for 3,000 unread
+//! outlines). The watchdog doesn't time a worker held so (its step starts again when the client
+//! reads).
 use os;
 use fs;
 use child;
@@ -322,9 +321,9 @@ struct Super {
     since: [dyn]String,
     open_a: Option<String>,
     open_r: Option<String>,
-    /// The probes (the analyses a request makes besides a document's): the one under way (`Q N`,
-    /// its number in the request), the probes the request under way told, and those that fail in
-    /// it when it is given again (a death in each).
+    /// The probes (the analyses a request makes that aren't a document's): the one under way
+    /// (`Q N`, its number in the request), the probes the request under way told, and those that
+    /// fail in it when it is given again (a death in each).
     open_q: Option<i64>,
     req_probes: i64,
     probe_fail: [dyn]i64,
@@ -810,9 +809,9 @@ impl Super {
         self.fr_body = -1;
     }
 
-    /// Takes the whole messages read so far (what isn't whole waits for
-    /// more). The header lines read and the search for a line's end go on where they stopped
-    /// (`fr_*`), so a long header line arriving in pieces is scanned once.
+    /// Takes the whole messages read so far (what isn't whole waits for more). The header lines
+    /// read and the search for a line's end go on where they stopped (`fr_*`), so a long header
+    /// line arriving in pieces is scanned once.
     fn frame_client(var self) {
         loop {
             while self.fr_body < 0 {
@@ -1292,9 +1291,9 @@ impl Super {
 
     // ---- a worker's death ---------------------------------------------------------------------
 
-    /// The worker died: answer what klc would have, start another and give it the session.
-    /// False if the server must end (too many deaths, or no worker could be started). `sig`: the
-    /// signal of a kill from outside (RN), else 0.
+    /// The worker died: answer as a server that caught the fault would, start another and give it
+    /// the session. False if the server must end (too many deaths, or no worker could be started).
+    /// `sig`: the signal of a kill from outside (RN), else 0.
     fn recover(var self, sig: i64) -> bool {
         // Whether recovery absorbs the death (see the header: it moves the session on).
         var absorbed = false;
@@ -1434,8 +1433,7 @@ impl Super {
                         absorbed = true;
                     } else {
                         // A request death: the internal error (C2: or, stopped, the watchdog's; RN:
-                        // or,
-                        // killed from outside, saying so).
+                        // or, killed from outside, saying so).
                         let text = match stopped {
                             Some(secs) => lsp_server.stopped_text(m.method[..], secs),
                             None => if sig > 0 { lsp_server.killed_text(m.method[..], sig) } else { lsp_server.failed_text(m.method[..]) },

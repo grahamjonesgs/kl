@@ -1,17 +1,17 @@
-//! Named lifetimes and loop labels in the language server (plan §38.32): what each `'name` of the
-//! document is, hover on a lifetime, go to
-//! the definition and find the references of a lifetime or a label, semantic tokens, and a
-//! function's signature with its elided lifetimes named (the hover's). Stage: tools (lsp).
-//! Entry points: `of` (the document's quoted names, a `Lifetimes`), `hover`, `definition`,
-//! `references`, `label_of`, `label_uses`, `semantic_tokens` (lsp_tokens.kl), `signature`,
-//! `positions`. Called by lsp_hover.kl, lsp_nav.kl, lsp_tokens.kl, lsp_rename.kl and lsp_qfix.kl.
+//! Named lifetimes and loop labels in the language server (milestone LT3a, plan §38.32): what each
+//! `'name` of the document is, hover on a lifetime, go to the definition and find the references of
+//! a lifetime or a label, semantic tokens, and a function's signature with its elided lifetimes
+//! named (the hover's). Stage: tools (lsp). Entry points: `of` (the document's quoted names, a
+//! `Lifetimes`), `hover`, `definition`, `references`, `label_of`, `label_uses`, `semantic_tokens`
+//! (lsp_tokens.kl), `signature`, `positions`. Called by lsp_hover.kl, lsp_nav.kl, lsp_tokens.kl,
+//! lsp_rename.kl and lsp_qfix.kl.
 //!
 //! A quoted name (`'a`; `'a'` is a character, another token) is a loop label after `break` or
 //! `continue` and before `: loop`, `: while`, `: for` or `: {`; anywhere else it is a lifetime. A
 //! lifetime is bound by the innermost declaration of its name around it, found from the syntax
 //! tree: a function's `<'a>` (the function), an `impl`'s `impl<'a>` (the block), a struct's or
-//! enum's `<'a>` (the declaration, and every `impl` of the type that writes no lifetime of its
-//! own, which names the declared one). `'static` and `'_` are bound by nothing.
+//! enum's `<'a>` (the declaration, and every `impl` of the type that writes no lifetime of its own,
+//! which names the declared one: LD6, LD44). `'static` and `'_` are bound by nothing.
 //!
 //! The quoted names are found by lexing the document again (with a table of names of its own:
 //! the analysis' isn't written); the declarations from the merged module (`a.m`, `a.tree`,
@@ -270,8 +270,8 @@ struct DeclAt {
     first: i64,
 }
 
-/// An `impl` block from token `start`: its own lifetimes, or its type's. (`writes`: its header
-/// writes a lifetime argument, `impl Lexer<'a>`: that one isn't the declaration's.)
+/// An `impl` block from token `start`: its own lifetimes, or its type's (LD6). (`writes`: its
+/// header writes a lifetime argument, `impl Lexer<'a>`: that one isn't the declaration's.)
 fn impl_block(a: *const Analysis, toks: []const Token, decls: []const DeclAt, start: i64, lps: ast.List, ty: str, trait_: bool, writes: bool, binders: *[dyn]Binder) {
     let item = Span { lo: toks[start].span.lo, hi: item_end(toks, start) };
     for b in binders.iter() {
@@ -686,8 +686,8 @@ pub struct Pos {
     span: Span,
     pre: String,
     post: String,
-    /// A two-lifetime declaration's lifetime here, by its declared index; or
-    /// both of them at one place (`pair`: `Two` written with none, `<'a, 'b>` inserted).
+    /// A two-lifetime declaration's lifetime here, by its declared index; or both of them at one
+    /// place (`pair`: `Two` written with none, `<'a, 'b>` inserted).
     slot: Option<i64>,
     pair: bool,
 }
@@ -774,11 +774,11 @@ fn bare_str(a: *const Analysis, t: i64) -> bool {
     }
 }
 
-/// The lifetime positions of a written type (an id of `a.tree.types`), in the order
-/// regions.kl `Walk.walk` walks them: a view's (`*'a`, `[]'a`, but a raw one's), a
-/// `str`'s (but one kept in storage: behind a view, an element), a view struct's or enum's; none
-/// in a `fn` type or a trait object. `top_held`: `te` is a parameter's view of a view struct, whose
-/// target's positions are held.
+/// The lifetime positions of a written type (an id of `a.tree.types`), in the order regions.kl
+/// `Walk.walk` walks them: a view's (`*'a`, `[]'a`, but a raw one's), a `str`'s (but one kept in
+/// storage: behind a view, an element), a view struct's or enum's; none in a `fn` type or a trait
+/// object. `top_held`: `te` is a parameter's view of a view struct, whose target's positions are
+/// held.
 pub fn positions(a: *const Analysis, te: i64, top_held: bool) -> [dyn]Pos {
     var out: [dyn]Pos = [];
     walk(a, te, false, top_held, &out);
@@ -813,8 +813,8 @@ fn pos_at(a: *const Analysis, t: ast.TypeExpr, held: bool, at: u32, pre: str, po
     Pos { written: written(a, t), held: held, span: Span { lo: at, hi: at }, pre: format(pre), post: format(post), slot: None, pair: false }
 }
 
-/// The positions of a two-lifetime declaration's use at `te`: both written (or
-/// `'_`), one each; none written, one pair inserted at `at` (`pre`, `post` around it).
+/// The positions of a two-lifetime declaration's use at `te`: both written (or `'_`), one each;
+/// none written, one pair inserted at `at` (`pre`, `post` around it).
 fn pos_two(a: *const Analysis, t: ast.TypeExpr, held: bool, at: u32, pre: str, post: str, out: *[dyn]Pos) {
     if t.lts.len == 2 {
         for j in 0..2 {
@@ -866,14 +866,13 @@ fn walk(a: *const Analysis, id: i64, held: bool, top_held: bool, out: *[dyn]Pos)
             }
             let k = declared_lts(a, te.span);
             if k == 2 {
-                // (Both lifetimes of a two-lifetime one; `Self` stays as
-                // written.)
+                // (Both lifetimes of a two-lifetime one; `Self` stays as written.)
                 if tx[..] != "Self" {
                     pos_two(a, te, held, te.span.hi, "<", ">", out);
                 }
             } else if k == 1 {
                 if tx[..] == "Self" {
-                    // `Self` has its lifetime elided: write the type.
+                    // `Self` has its lifetime elided (LD136): write the type.
                     out.push(Pos { written: None, held: held, span: te.span, pre: format(nm, "<"), post: format(">"), slot: None, pair: false });
                 } else if te.lts.len == 0 {
                     out.push(pos_at(a, te, held, te.span.hi, "<", ">"));
@@ -1079,10 +1078,10 @@ pub fn signature(a: *Analysis, f: i64) -> Option<SigLine> {
     let r = s.regions.clone()?;
     let fd = fn_decl(a, s.span)?;
     let names = s.param_names.clone();
-    // Elided lifetimes are named only for a result that views something (else they say nothing
-    // to a caller) and outside a trait's methods (where Kl takes no written lifetime yet). A
-    // signature that names none then is shown as written (with the lifetimes it writes); one of
-    // another module by its types (written text there would lack the module's names).
+    // Elided lifetimes are named only for a result that views something (else they say nothing to a
+    // caller) and outside a trait's methods (where Kl takes no written lifetime yet). A signature
+    // that names none then is shown as written (with the lifetimes it writes); one of another
+    // module by its types (LD331: written text there would lack the module's names).
     let view_ret = if r.ret_kind == RET_E6 { true } else if r.ret_kind == RET_LABELS { r.ret_labels.len > 0 } else { false };
     var trait_fn = s.trait_fn.is_some();
     var recv: Option<ast.Recv> = None;
@@ -1126,8 +1125,13 @@ pub fn signature(a: *Analysis, f: i64) -> Option<SigLine> {
                 _ => false,
             };
             if is_view {
-                // (The F8 forms, views of storage that are not written lifetimes, are left out:
-                // only a written view struct is viewed here.)
+                // (`viewed_struct` is asked with `tys.f8` off: F8's pointee forms (types.kl
+                // `f8_pointee`: a `str`, a `*const` or `[]const` of a type that is neither a view
+                // nor a type parameter, a tuple or instance made of those) don't count here, so
+                // only a view struct or a lifetime owner (`lts_owner`) behind the view makes the
+                // parameter's target held. The answer must not depend on whether the program has F8
+                // forms (the `&` of a view-holding place) elsewhere, nor on how a pass left the
+                // switch; the retired Rust klc's index answered so.)
                 let f8 = a.tys.f8;
                 a.tys.f8 = false;
                 top_held = a.tys.viewed_struct(s.params[k]).is_some();
@@ -1171,9 +1175,9 @@ pub fn signature(a: *Analysis, f: i64) -> Option<SigLine> {
                         continue;
                     }
                 }
-                // (An unsplit two-lifetime use's elided
-                // lifetimes, in the order the elision made them: the parameter's one plain elided
-                // lifetime, and the pair's two, each made at its first position.)
+                // (An unsplit two-lifetime use's elided lifetimes, in the order the elision made
+                // them: the parameter's one plain elided lifetime, and the pair's two, each made at
+                // its first position.)
                 var elided: [dyn]i64 = [];
                 if pos.held {
                     if k < r.held.len {

@@ -424,10 +424,10 @@ fn is_open(k: i64) -> bool {
     k == K_LPAREN || k == K_LBRACKET || k == K_LBRACE
 }
 
-/// The call around the cursor: the index of its `(` in the tokens, the
-/// number of commas at its level before the cursor (in the argument the cursor's grouping
-/// parentheses or array are), and the closers of the brackets around the call that its statement
-/// leaves open (`)` or `]`, innermost first, concatenated).
+/// The call around the cursor: the index of its `(` in the tokens, the number of commas at its
+/// level before the cursor (in the argument the cursor's grouping parentheses or array are), and
+/// the closers of the brackets around the call that its statement leaves open (`)` or `]`,
+/// innermost first, concatenated).
 struct CallAt {
     open: i64,
     commas: i64,
@@ -899,8 +899,7 @@ fn sigs_unrecorded(a: *Analysis, tk: *const Toks, open: i64, end: i64) -> Option
     Some(one_sig(s))
 }
 
-/// `textDocument/signatureHelp`: the signatures of the call around the
-/// cursor, or `null`.
+/// `textDocument/signatureHelp`: the signatures of the call around the cursor, or `null`.
 pub fn signature_help(a: *Analysis, uri: str, off0: i64, target: str) -> Option<Json> {
     // (The tokens and `off` are at the analysis' positions; the text starts at `b`.)
     let t = format(a.text());

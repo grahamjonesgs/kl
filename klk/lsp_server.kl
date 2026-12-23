@@ -1,6 +1,6 @@
-//! The language server's state and its core: the open
-//! documents and their analyses, the notifications that change them, the diagnostics published
-//! after each batch, and the answers' framing. Stage: tools (lsp). Entry points: `Server`
+//! The language server's state and its core: the open documents and their analyses, the
+//! notifications that change them, the diagnostics published after each batch, and the answers'
+//! framing. Stage: tools (lsp). Entry points: `Server`
 //! (`new`, `notification`, `analysed`, `publish_dirty`, `reply`, `error`, `notify`), `Doc`, and the
 //! helpers `failed_text`, `uri_of`, `pos_of`, `to_usize`, and C1's (SELF_HOSTING_PLAN §102)
 //! `LOST_EDIT`, `lost_open_text`, `lost_warning`, `has_whole_text`, `without`, `holds`, which
@@ -9,9 +9,10 @@
 //! The server runs in a worker process under the supervisor (super.kl), or alone for a replay
 //! (`klc lsp --replay FILE`, lsp.kl). As a worker it tells the supervisor what it is doing on
 //! its control descriptor (`ctl`, fd 3; super.kl's header gives the protocol), and a fault
-//! (`KLK_LSP_FAULT`, lsp_log.kl) kills it as a crash would; alone it answers a fault with the
-//! internal-error answer (`failed_text`), as the supervisor does for a worker that died. Used by
-//! lsp.kl, super.kl, lsp_fix.kl and lsp_rename.kl.
+//! (`KLK_LSP_FAULT`, lsp_log.kl) kills it as a crash would; alone it answers a fault as the
+//! supervisor answers the death it stands for: a request or write fault with the internal error
+//! (`failed_text`), an analysis, crash or probe fault with the failed analysis. Used by lsp.kl,
+//! super.kl, lsp_fix.kl and lsp_rename.kl.
 //!
 //! Relies on: lsp_base.kl (`analyze`, `Analysis`), lsp_log.kl (`Log`, `Faults`), lsp_symbols.kl
 //! (`Server.new` sets pipeline.kl `LSP_FRONT_HOOK` to its `outline`), pipeline.kl, json.kl.
@@ -602,8 +603,9 @@ impl Server {
         }
     }
 
-    /// Sends a message, framed. A `write:` fault's answer: alone, replaced by the request
-    /// death's (klc); under the supervisor, the worker dies after the header and half the body.
+    /// Sends a message, framed. A `write:` fault's answer: alone, replaced by the internal error
+    /// (`failed_text`), as for a request's death; under the supervisor, the worker dies after the
+    /// header and half the body.
     pub fn send(var self, msg: Json) {
         if self.replaying {
             return;
@@ -661,7 +663,8 @@ impl Server {
         self.send(Obj.new().put("jsonrpc", json.s("2.0")).put("method", json.s(method)).put("params", params).done());
     }
 
-    /// An analysis failed (klc caught a panic): the log says so after the event.
+    /// Something failed as a caught fault would (a failed analysis or probe, or a fault answered
+    /// alone): the log says so after the event (`! panic`).
     pub fn panicked(var self) {
         if let Some(l) = self.log {
             l.panicked = true;
@@ -944,8 +947,8 @@ impl Server {
         self.checking = false;
     }
     /// Analyses document `uri` if its text changed: its index in `docs`, or -1 if it isn't open.
-    /// A document without `fn main` that an open program uses as a
-    /// module is checked with that program's other modules.
+    /// A document without `fn main` that an open program uses as a module is checked with that
+    /// program's other modules.
     pub fn analysed(var self, uri: str) -> i64 {
         var k = self.find(uri);
         if k < 0 {

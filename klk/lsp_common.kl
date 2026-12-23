@@ -10,11 +10,10 @@
 //! `enclosing_trait`). Also text helpers (`is_ident`, `contains`, `join`, `same`, `sort_dedup`)
 //! and the built-ins' hover text (`builtin_doc`, from docb.kl).
 //!
-//! The index's tables are ide.kl's `Index`'s: the functions, globals and devices as
-//! recorded, the parameters and traits as at `top_level` (`lsp_base.top`), the structs and enums
-//! as at `enums` (`lsp_base.end`); every type is an id of the analysis' end table
-//! (`Analysis.tys`), which names (and makes) them: so the helpers that show a type take the
-//! analysis writable.
+//! The index's tables are ide.kl's `Index`'s: the functions, globals and devices as recorded, the
+//! parameters and traits as at `top_level` (`lsp_base.top`), the structs and enums as at `enums`
+//! (`lsp_base.end`); every type is an id of the analysis' end table (`Analysis.tys`), which names
+//! (and makes) them: so the helpers that show a type take the analysis writable.
 //!
 //! Relies on: lsp_base.kl, ide.kl, types.kl, names.kl, device.kl, hir.kl, docb.kl,
 //! json.kl.
@@ -211,7 +210,7 @@ pub fn show(a: *Analysis, t: i64) -> String {
     diag.shown_key(s[..])
 }
 
-/// A type as `Form.Shown` writes it (without `shown_key`).
+/// A type written in `Form.Shown` (without `shown_key`).
 pub fn type_name(a: *Analysis, t: i64) -> String {
     a.tys.type_name(t, Form.Shown)
 }
@@ -531,8 +530,8 @@ pub fn sort_dedup(spans: [dyn]Span) -> [dyn]Span {
     out
 }
 
-/// References' spans: each narrowed to the token of `def`'s name in it
-/// (a span without it, `Self` or an operator, kept whole); sorted, without repeats.
+/// References' spans: each narrowed to the token of `def`'s name in it (a span without it, `Self`
+/// or an operator, kept whole); sorted, without repeats.
 pub fn name_tokens(a: *const Analysis, def: *const Def, spans: [dyn]Span) -> [dyn]Span {
     var has = false;
     var n: String = [];
@@ -726,9 +725,9 @@ pub fn bounds_text(a: *Analysis, p: i64) -> String {
     join(parts[..], " + ")
 }
 
-/// A trait instance as written (with its arguments and bindings):
-/// `ops.Add<Output = T>`, `Conv<i16>`; trailing arguments equal to their defaults (for `Self` =
-/// `self_ty`) left out, the bindings after.
+/// A trait instance as written (with its arguments and bindings): `ops.Add<Output = T>`,
+/// `Conv<i16>`; trailing arguments equal to their defaults (for `Self` = `self_ty`) left out, the
+/// bindings after.
 pub fn inst_text(a: *Analysis, inst: i64, self_ty: i64) -> String {
     let tr = a.tys.inst_trait(inst);
     let args = a.tys.elems(a.tys.inst_args(inst));
@@ -744,8 +743,8 @@ pub fn inst_text_of(a: *Analysis, tr: i64, args: [dyn]i64, binds: [dyn]types.Pai
     }
     let td = lsp_base.top(a).traits.defs[tr].clone();
     let lang = lsp_base.top(a).traits.lang;
-    // The `Fn` traits as written: `FnMut(i64) -> bool`, the result from the
-    // parameter's `FnOnce` binding.
+    // The `Fn` traits as written: `FnMut(i64) -> bool`, the result from the parameter's `FnOnce`
+    // binding.
     if lang.fn_kind(tr).is_some() && args.len > 0 {
         if let Some(ps) = a.tys.fn_args(args[0]) {
             var out: Option<i64> = None;
@@ -867,8 +866,8 @@ pub fn impl_words(a: *Analysis, i: i64) -> String {
     format("`impl ", impl_trait_text(a, i), " for ", ty, "`")
 }
 
-/// The trait an `impl` implements, with its arguments: `From<i16>`,
-/// `ops.Mul<i32>`; the trailing ones equal to their defaults left out.
+/// The trait an `impl` implements, with its arguments: `From<i16>`, `ops.Mul<i32>`; the trailing
+/// ones equal to their defaults left out.
 pub fn impl_trait_text(a: *Analysis, i: i64) -> String {
     if i < 0 || i >= lsp_base.top(a).traits.impls.len {
         return [];
@@ -878,8 +877,8 @@ pub fn impl_trait_text(a: *Analysis, i: i64) -> String {
     inst_text_of(a, im.trait_, args, [], im.ty)
 }
 
-/// An associated type's or constant's declaration as its trait writes it:
-/// `type Item: Copy;`, `let MIN: Self;`, from its source; and its name's span.
+/// An associated type's or constant's declaration as its trait writes it: `type Item: Copy;`,
+/// `let MIN: Self;`, from its source; and its name's span.
 pub struct AssocDecl {
     decl: String,
     span: Span,
@@ -1095,8 +1094,7 @@ fn inst_decl_in(a: *Analysis, m: i64, inst: i64, self_ty: i64, needs: *[dyn]Stri
 }
 
 /// A trait method's declaration as module `m` writes it, from the index's copy of its signature
-/// `f`: the text, and the modules it
-/// would need.
+/// `f`: the text, and the modules it would need.
 pub fn decl_in(a: *Analysis, f: i64, name: str, m: i64, needs: *[dyn]String) -> String {
     let s = a.index.funcs[f].clone();
     var ps: [dyn]String = [];

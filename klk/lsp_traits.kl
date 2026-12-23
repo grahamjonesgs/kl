@@ -1,9 +1,8 @@
 //! The language server on trait code (the hover and navigation parts): what answers a trait
-//! method's call and an operation (`==`, `<`, `print`, ...) for hover, go to definition,
-//! go to implementation and references; `x.into()`'s `From`; an associated item's use; `Self` where
-//! the checker records nothing; the family of a trait method. Stage: tools
-//! (lsp). The parts completion shares are lsp_common.kl's; completion's own are
-//! lsp_complete_traits.kl's.
+//! method's call and an operation (`==`, `<`, `print`, ...) for hover, go to definition, go to
+//! implementation and references; `x.into()`'s `From`; an associated item's use; `Self` where the
+//! checker records nothing; the family of a trait method. Stage: tools (lsp). The parts completion
+//! shares are lsp_common.kl's; completion's own are lsp_complete_traits.kl's.
 //!
 //! Entry points: `conversion_at`, `assoc_here`, `assoc_target`, `method_role`, `op_at`,
 //! `op_targets`, `op_hover`, `family`, `implementations`, `op_uses`, `self_hover`. Called by
@@ -510,8 +509,8 @@ pub struct Hov {
     text: String,
 }
 
-/// `Self` under the cursor where the checker records nothing: in a
-/// trait, the type implementing it; in an `impl`, its type.
+/// `Self` under the cursor where the checker records nothing: in a trait, the type implementing it;
+/// in an `impl`, its type.
 pub fn self_hover(a: *const Analysis, off: i64) -> Option<Hov> {
     // (`lo` and `hi` offsets in the document's text, `span` at positions: R4b.)
     let t = a.text();
