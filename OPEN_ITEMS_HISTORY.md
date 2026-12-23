@@ -2,7 +2,7 @@
 
 This is OPEN_ITEMS.md as it stood on 2026-12-23 (main 6acf13a3), verbatim, under its own headings
 and in its own order: what was chosen, what was done, and the text of the items then open. What is
-still open is in [OPEN_ITEMS.md](OPEN_ITEMS.md); nothing new is added here. Elsewhere in the
+still open is in [OPEN_ITEMS.md](OPEN_ITEMS.md); only entries closed since are added, at the end. Elsewhere in the
 repository (the plans' older text, comments, tests), a reference to OPEN_ITEMS by section number or
 heading ("OPEN_ITEMS §1h item 24", "OPEN_ITEMS KF19") means this file. Below, "open", "pending"
 and "for Graham" say how things stood when the entry was written.
@@ -5876,3 +5876,19 @@ OPEN_ITEMS.md only extended lifetimes or views and were dropped, not done. Their
 
 Of "costs of the view rules", the three limits of the borrow check itself (array elements one place,
 a global owner's view across a call, `for` over owning elements) stay in OPEN_ITEMS.md.
+
+## Checks done since the split
+
+The entry of OPEN_ITEMS.md, "Checks still to run", as it was:
+
+- **A full board run of the `klc` of today's main**: running 2026-12-23 on main 6acf13a3 (approved
+  by Graham; logs in ~/.cache/kl-fullboard-1223), result to be recorded. None is recorded after
+  the post-h2 steps before it (PLAN §128).
+
+Done: the run on main 6acf13a3 finished on 2026-12-23 at 15:25 and passed. The
+fixed point holds on the board at both targets (45 min for the step; digests klausscpu-linux
+3f3d4681, x86_64-linux 63484cec); Linux 2,206 of 2,206 programs plain and 2,206 of 2,206 checked;
+the board's own klc (native kit) 101 passed, 0 failed; bare metal 11 of 12, plain and checked
+(`reaction` needs a person at the switches, as always); `board-check --boot` 19 PASS, 0 FAIL.
+Installed on the board the same day: /usr/bin/klc and klc-tools of 6acf13a3; the Rust-built klc is
+kept as /usr/bin/klc-rust-20261208. Log: ~/.cache/kl-fullboard-1223/full.log.
