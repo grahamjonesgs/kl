@@ -315,12 +315,16 @@ test fn a_process_group_is_killed_whole() -> Result<(), os.Error> {
     Ok(())
 }
 
+/// Prints the shell's process group: from /proc, or where there is none (macOS) by `ps`, whose
+/// options busybox lacks.
+let OUR_GROUP: str = "if [ -r /proc/$$/stat ]; then read a b c d e rest < /proc/$$/stat; echo $e; else ps -o pgid= -p $$; fi";
+
 test fn without_a_group_the_child_shares_ours() -> Result<(), os.Error> {
-    var c = sh("read a b c d e rest < /proc/$$/stat; echo $e").stdout(Stdio.Piped).spawn()?;
+    var c = sh(OUR_GROUP).stdout(Stdio.Piped).spawn()?;
     let a = slurp(c.stdout);
     child.close_fd(c.stdout);
     c.wait()?;
-    var d = sh("read a b c d e rest < /proc/$$/stat; echo $e").process_group().stdout(Stdio.Piped).spawn()?;
+    var d = sh(OUR_GROUP).process_group().stdout(Stdio.Piped).spawn()?;
     let b = slurp(d.stdout);
     child.close_fd(d.stdout);
     d.wait()?;

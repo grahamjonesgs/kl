@@ -211,7 +211,8 @@ def ensure_corpus(log=print):
     tmp = tempfile.mkdtemp(prefix='kl-sh5-corpus.unpack-', dir=parent)
     try:
         with tarfile.open(archive, 'r:xz') as t:
-            t.extractall(tmp, filter='data')
+            # (Python before 3.12, a Mac's 3.9, may not know `filter`; the archive is the repository's own.)
+            t.extractall(tmp, **({'filter': 'data'} if hasattr(tarfile, 'data_filter') else {}))
         got = os.path.join(tmp, os.path.basename(SH5_CORPUS))
         n, dg = corpus_tree(got)
         if (n, dg) != (want_n, want_tree):

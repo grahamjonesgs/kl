@@ -214,6 +214,50 @@ HOST_FAMILIES = {'run', 'test', 'doctest', 'lintfix', 'lintrun'}
 MAC_SHARD = 'arm64-macos'
 
 
+_MAC_SKIP = {}
+
+
+def skipped_here(p, e):
+    """On a Mac: why it leaves this program out, as tests/suite.rs does (tests/macos-skip.txt, and
+    `--mmio linux`, Linux's driver); None: it doesn't."""
+    if not ON_MAC:
+        return None
+    if '--mmio linux' in ' '.join(e.flags):
+        return "--mmio linux is Linux's driver"
+    return mac_skip(rel(p))
+
+
+def mac_skip(p):
+    if not _MAC_SKIP:
+        for ln in open(os.path.join(REPO, 'tests/macos-skip.txt'), encoding='utf-8'):
+            if not ln.startswith('#') and '\t' in ln:
+                name, why = ln.rstrip('\n').split('\t')
+                _MAC_SKIP['tests/' + name] = f'{name} {why}'
+    return _MAC_SKIP.get(p)
+
+
+# A job's answer that says only what this Mac lacks (a job's own words, so nothing else is hidden).
+MAC_LACKS = [
+    (r'err\| klc: can\'t run \{repo\}/\.\./klausscpu-runtime/linux/rustc/klausscpu-clang: No such file', 'no KlaussCPU toolchain'),
+    (r'err\| klc: \{repo\}/\.\./klausscpu-llvm/build/bin/\S+ is missing \(', 'no KlaussCPU toolchain'),
+    (r'err\| klc: \S+ is missing \(bare metal needs ', 'no KlaussCPU toolchain'),
+    (r'err\| (clang: )?warning: overriding the module target triple with arm64-apple-macosx', 'they build for x86_64-linux with the host clang, here Apple\'s'),
+    (r'HARNESS OSError: \[Errno 92\] Illegal byte sequence: ', 'file names that aren\'t UTF-8, which APFS refuses'),
+]
+
+
+def mac_lacks(j, r):
+    """On a Mac: why job `j`'s answer `r` can't be judged there; None: it is."""
+    for ln in r.lines:
+        for pat, why in MAC_LACKS:
+            if re.match(pat, ln):
+                return why
+    # (The compile-only families: `build tests/fail/x/main.kl`, `doc ... --fragment`. A program that
+    # only its run excludes gives the same answers there.)
+    f = j.key.split(' ')
+    return mac_skip(f[1]) if len(f) > 1 and f[1].startswith('tests/fail/') else None
+
+
 def ctx_for(ctx, family):
     return ctx.pretend if ON_MAC and family not in HOST_FAMILIES else ctx
 
@@ -906,7 +950,9 @@ def run_program(ctx, jd, p, cwd, name):
         sout, want = sout.replace('\r\n', '\n'), e.uart
     if sout != want:
         res.problems.append('stdout differs from its `// out:` lines\n' + udiff(want, sout))
-    if code != e.exit:
+    # (klc's trap: SIGILL on x86_64, SIGTRAP on arm64.)
+    want_exit = 133 if ON_MAC and e.exit == 132 else e.exit
+    if code != want_exit:
         res.problems.append(f'exit status {code}, its `// exit:` says {e.exit}')
     serr = err.decode('utf-8', 'replace')
     for s in e.stderr:
@@ -925,7 +971,7 @@ def run_program(ctx, jd, p, cwd, name):
         if got != want2:
             res.problems.append('stdout and stderr in one file differ from its `// merged:` lines\n' + udiff(want2, got))
         code2 = st2 if isinstance(st2, int) and st2 >= 0 else (128 - st2 if isinstance(st2, int) else st2)
-        if code2 != e.exit:
+        if code2 != want_exit:
             res.problems.append(f'run again (merged): exit status {code2}, expected {e.exit}')
     return res
 
@@ -945,8 +991,9 @@ def run_jobs(ctx):
             continue
         key = f'run {name}' if cwd == REPO else f'run guide/{name}'
 
-        def fn(ctx, jd, p=p, cwd=cwd, name=name):
-            return run_program(ctx, jd, p, cwd, name)
+        def fn(ctx, jd, p=p, cwd=cwd, name=name, e=e):
+            why = skipped_here(p, e)
+            return Result([], skip=why) if why else run_program(ctx, jd, p, cwd, name)
         jobs.append(Job('run', shard, key, fn))
     jobs.append(Job('run', 'run-checked', 'run tests/checked/paths.kl', checked_paths))
     return jobs
@@ -2152,6 +2199,9 @@ def lintrun_jobs(ctx):
         key = 'lint' + run_key
 
         def fn(ctx, jd, p=p, cwd=cwd, name=name, group=group, e=e, run_key=run_key):
+            why = skipped_here(p, e)
+            if why:
+                return Result([], skip=why)
             src = os.path.join(jd, 'src')
             pdir = os.path.dirname(p)
             dst = os.path.join(src, os.path.dirname(name))
@@ -2417,6 +2467,8 @@ def main():
     jobs_by_key = {}
     for j, outs in zip(jobs, results):
         r = outs[0]
+        if ON_MAC and not r.skip:
+            r.skip = mac_lacks(j, r)
         if r.skip:
             skipped[r.skip] = skipped.get(r.skip, 0) + 1
             continue

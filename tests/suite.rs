@@ -115,6 +115,8 @@
 //!   driver (`wait change`'s KLMMIO_WAIT calls, retries and fallbacks).
 //! - the runtime's own functions for errno, the clock, signals and timers do
 //!   what lib/ expects of the host (tests/rt/host.c; also run by hand on a Mac).
+//! - on a Mac, "x86" runs are for the Mac itself (`HOST_TARGET`), and
+//!   tests/macos-skip.txt's are left out (`skip  ...`, SELF_HOSTING_PLAN §157).
 //! - Kl and C pass each other every shape of value as this machine's C ABI
 //!   says (tests/abi/abi.py; `-- abi`).
 //! - klc behaves as on the board with KLC_HOST=klausscpu-linux (K6: no
@@ -525,6 +527,15 @@ fn output_with_input(cmd: &mut Command, input: Option<Vec<u8>>, limit: std::time
     Ok(Output { status, stdout: out.join().unwrap(), stderr: err.join().unwrap() })
 }
 
+/// The tests of tests/macos-skip.txt that a Mac leaves out, each with its reason; None elsewhere.
+fn skipped_here(name: &str) -> Option<String> {
+    if !cfg!(target_os = "macos") {
+        return None;
+    }
+    let list = std::fs::read_to_string(crate::repo().join("tests/macos-skip.txt")).unwrap();
+    list.lines().filter(|l| !l.starts_with('#')).find_map(|l| l.split_once('\t').filter(|(n, _)| *n == name).map(|(_, why)| why.to_string()))
+}
+
 /// A program's exit status; killed by a signal: 128 + its number, as a
 /// shell says.
 fn exit_code(st: &std::process::ExitStatus) -> Option<i32> {
@@ -591,7 +602,12 @@ enum Build {
 fn run_test(path: &Path, out_dir: &Path, opt: &str, build: Build) -> Result<(), String> {
     let checked = build == Build::Checked;
     let src = std::fs::read_to_string(path).unwrap();
-    let exp = parse_expect(&src);
+    let mut exp = parse_expect(&src);
+    if cfg!(target_os = "macos") && exp.exit == 132 {
+        // klc's trap: SIGILL on x86_64 (ud2), SIGTRAP on arm64 (brk).
+        exp.exit = 133;
+    }
+    let exp = exp;
     let stem = stem(path);
     let chk = match build {
         Build::Plain => "",
@@ -1097,6 +1113,12 @@ fn board_host_in(dir: &Path) -> Result<(), String> {
     expect(&o, 2, "`run` builds for klausscpu-linux (this machine) only", "klc run --target x86_64-linux")?;
     let o = board(&["build", "hello.kl", "-o", "x"], &[("KLC_CLANG", "/nonexistent/clang")]);
     expect(&o, 1, "klc on the board runs the board's clang, /opt/llvm/bin/clang", "no clang")?;
+    // On a Mac too the default target is the board's Linux: without a KlaussCPU clang klc says so
+    // and how to build for the Mac (the user's decision, SELF_HOSTING_PLAN §157).
+    let mac = [("KLC_HOST", "arm64-macos"), ("KLC_KLAUSSCPU_CLANG", "/nonexistent/klausscpu-clang")];
+    let o = board(&["build", "hello.kl", "-o", "x"], &mac);
+    expect(&o, 1, "makes a program for the board's Linux (klausscpu-linux) on every machine, a Mac too", "klc build on a Mac without a KlaussCPU clang")?;
+    expect(&o, 1, "for this Mac: `klc build --target arm64-macos`", "klc build on a Mac without a KlaussCPU clang")?;
     // The IR needs no clang; the default target is the board's Linux.
     let o = board(&["build", "hello.kl", "--emit-ll", "-o", "-"], &[("KLC_CLANG", "/nonexistent/clang")]);
     if !o.status.success() || !show(&o.stdout).contains("target triple = \"klausscpu-unknown-linux-musl\"") {
@@ -1662,7 +1684,7 @@ fn runtime_symbols_reserved() -> Result<(), String> {
     // SELF_HOSTING_PLAN §152.2) are refused as exports at arm64-macos, the second list only in a
     // program that loads the process family, and free at x86_64-linux.
     {
-        let always = ["__error", "bzero", "getpid", "pthread_main_np", "pthread_threadid_np", "read"];
+        let always = ["__error", "__stack_chk_fail", "__stack_chk_guard", "__stderrp", "__stdoutp", "_tlv_bootstrap", "bzero", "getpid", "mmap", "pthread_main_np", "pthread_threadid_np", "read"];
         let process = ["_NSGetExecutablePath", "getppid", "kevent", "kqueue", "pthread_create", "pthread_detach", "pthread_sigmask", "realpath"];
         let body: String = always.iter().chain(&process).map(|s| format!("export fn {s}() {{}}\n")).collect::<String>() + "fn main() {}\n";
         let f = dir.join("exports-macos.kl");
@@ -2745,7 +2767,15 @@ fn main() {
     for (dir, path) in programs {
         for p in kl_files(&path, &filter) {
             let name = if dir.is_empty() { file_name(&p) } else { format!("{dir}/{}", file_name(&p)) };
+            if let Some(why) = skipped_here(&name) {
+                println!("skip  {name}: {why}");
+                continue;
+            }
             let exp = parse_expect(&std::fs::read_to_string(&p).unwrap());
+            if cfg!(target_os = "macos") && exp.flags.join(" ").contains("--mmio linux") {
+                println!("skip  {name}: --mmio linux is Linux's klausscpu-mmio driver");
+                continue;
+            }
             let targets = exp.targets.unwrap_or_else(|| ["x86", "linux", "baremetal"].map(String::from).to_vec());
             let on = |t: &str| targets.iter().any(|x| x == t);
             if let Some(kname) = exp.klc_test.clone() {
@@ -2962,8 +2992,10 @@ fn main() {
             jobs.push((format!("klc doc: every program of tests and examples, part {}", k + 1), Box::new(move || doc::every_program(&d, &files))));
         }
     }
-    if filter.is_none() {
+    if filter.as_ref().is_none_or(|f| "klc on the board (KLC_HOST)".contains(f.as_str())) {
         jobs.push(("klc on the board (KLC_HOST)".into(), Box::new(board_host)));
+    }
+    if filter.is_none() {
         jobs.push(("C files and -l on klc's command line".into(), Box::new(c_files_cli)));
         jobs.push(("klc dump-ast, the oracle of klk's front end (SH1)".into(), Box::new(dump_ast_cli)));
         jobs.push(("README.md's programs compile".into(), Box::new(readme_programs)));
@@ -2990,6 +3022,10 @@ fn main() {
     }
     for p in kl_files(&root.join("fail"), &filter) {
         let name = format!("fail/{}", file_name(&p));
+        if let Some(why) = skipped_here(&name) {
+            println!("skip  {name}: {why}");
+            continue;
+        }
         let d = out_dir.clone();
         jobs.push((name, Box::new(move || fail_test(&p, &d))));
     }

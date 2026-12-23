@@ -1972,15 +1972,54 @@ static void stack_init(void)
 }
 #endif
 
+#if defined(KL_CHECKED) && defined(__APPLE__)
+/* A checked build's blocks on macOS, whose malloc gives addresses in no
+ * order: block_add would move the table's upper part at every allocation
+ * (three million blocks took minutes). A checked build gives nothing back,
+ * so its blocks are cut one after another from one 64 GiB reservation (the
+ * pages come, zeroed, as they are touched), with 16 bytes or more between
+ * two, as malloc's header leaves on Linux. NULL when it is used up or
+ * can't be had: the caller then asks malloc. */
+#include <sys/mman.h>
+static char *arena_at, *arena_end;
+static void *arena_get(size_t bytes, size_t align)
+{
+	static int tried;
+	const size_t size = (size_t)64 << 30;
+	if (!tried) {
+		tried = 1;
+		void *m = mmap(NULL, size, PROT_READ | PROT_WRITE,
+			       MAP_PRIVATE | MAP_ANON | MAP_NORESERVE, -1, 0);
+		if (m != MAP_FAILED) {
+			arena_at = m;
+			arena_end = arena_at + size;
+		}
+	}
+	if (align < 16)
+		align = 16;
+	size_t left = (size_t)(arena_end - arena_at);
+	size_t skip = -(uintptr_t)arena_at & (align - 1);
+	if (skip > left || left - skip < 32 || bytes > left - skip - 32)
+		return NULL;
+	char *p = arena_at + skip;
+	arena_at = p + ((bytes + 31) & ~(size_t)15);
+	return p;
+}
+#else
+#define arena_get(bytes, align) NULL
+#endif
+
 /* A heap block of `bytes` (> 0) bytes, `align`-aligned (milestone Q2): the
  * C library's malloc for 8 or less (what every target's gives), else its
  * posix_memalign (glibc's, musl's and picolibc's), whose blocks free()
  * takes back as any other. NULL when there's no memory. */
 static void *heap_get(size_t bytes, int64_t align)
 {
+	void *p = arena_get(bytes, (size_t)align);
+	if (p)
+		return p;
 	if (align <= 8)
 		return malloc(bytes);
-	void *p = NULL;
 	if (posix_memalign(&p, (size_t)align, bytes) != 0)
 		return NULL;
 	return p;
@@ -1995,8 +2034,10 @@ static void *alloc_zeroed(int64_t n, int64_t size, int64_t align, const struct k
 	if (size < 0 || __builtin_mul_overflow(n, size, &bytes))
 		panic_msg("out of memory", loc);
 	/* At least one byte, so every alloc gives a distinct, freeable block. */
-	void *p;
-	if (align <= 8) {
+	void *p = arena_get(bytes > 0 ? (size_t)bytes : 1, (size_t)align);
+	if (p) {
+		/* zeroed already */
+	} else if (align <= 8) {
 		p = calloc(1, bytes > 0 ? (size_t)bytes : 1);
 	} else {
 		p = heap_get(bytes > 0 ? (size_t)bytes : 1, align);

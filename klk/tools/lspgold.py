@@ -708,7 +708,8 @@ def stale_job(ctx, jd, spec, variant='plain'):
     if not gold.full():
         rec = rec[:-1]  # (no tree)
     rec.insert(1, f'abandoned {err.count(b"klc lsp: abandoned")}')
-    rec.insert(2, f'live: {verdict(mask(btr.split(b"\n")) if btr else [], msgs)} (base status {bst})')
+    live = verdict(mask(btr.split(b'\n')) if btr else [], msgs)
+    rec.insert(2, f'live: {live} (base status {bst})')
     rec.insert(3, f'replay: {verdict(mask(rbase), mask(rgot))} (status {rst}, base status {rbst})')
     return Result(rec, msgs)
 

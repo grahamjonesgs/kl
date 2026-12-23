@@ -35,6 +35,19 @@ fn klc(args: &[&str], dir: Option<&Path>, env: &[(&str, &str)]) -> Output {
     crate::output_with_input(&mut c, None, std::time::Duration::from_secs(600)).unwrap_or_else(|e| panic!("klc {args:?}: {e}"))
 }
 
+/// An environment where klc finds no clang. (On a Mac klc runs /usr/bin/clang when `PATH` has none,
+/// so there it is told it is on the PC.)
+const NO_CLANG: [(&str, &str); if cfg!(target_os = "macos") { 2 } else { 1 }] = {
+    #[cfg(target_os = "macos")]
+    {
+        [("PATH", "/nonexistent"), ("KLC_HOST", "x86_64-linux")]
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        [("PATH", "/nonexistent")]
+    }
+};
+
 fn text(o: &[u8]) -> String {
     String::from_utf8_lossy(o).into_owned()
 }
@@ -296,7 +309,7 @@ fn example_programs(out_dir: &Path, codes: &[&str], module: Option<&str>) -> Vec
     }
     let file = format!("{name}.kl");
     std::fs::write(d.join(&file), &src).unwrap();
-    let r = klc(&["test", "--doc", &file], Some(&d), &[("PATH", "/nonexistent")]);
+    let r = klc(&["test", "--doc", &file], Some(&d), &NO_CLANG);
     let out = text(&r.stdout);
     let mut programs = Vec::new();
     let mut cur: Option<String> = None;
@@ -532,7 +545,7 @@ fn every_library_item_is_documented(o: &Path) {
 /// parses and checks: `klc test --doc --lib` with no clang on `PATH`, so that every example that
 /// checks fails only for want of clang. (doc::doc_tests runs them too, all passing.)
 fn every_library_example_checks(o: &Path) {
-    let r = klc(&["test", "--doc", "--lib"], Some(o), &[("PATH", "/nonexistent")]);
+    let r = klc(&["test", "--doc", "--lib"], Some(o), &NO_CLANG);
     let (out, err) = (text(&r.stdout), text(&r.stderr));
     assert!(err.trim().is_empty(), "warnings:\n{err}");
     let mut tests = 0;

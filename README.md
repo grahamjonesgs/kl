@@ -105,9 +105,9 @@ test fn adds() {                            // `klc test` runs it
 ```
 bootstrap/build.sh                   # build/klc and build/klc-tools, from the seed (about 6 minutes)
 
-build/klc run prog.kl                # build for this machine (x86_64) and run
+build/klc run prog.kl                # build for this machine and run
 build/klc build prog.kl -o prog --target x86_64-linux
-build/klc build prog.kl -o prog                   # for the board's Linux (the default target)
+build/klc build prog.kl -o prog                   # for the board's Linux (the default, on a Mac too)
 build/klc build prog.kl -o prog.elf --target klausscpu-none   # bare metal
 build/klc build prog.kl --emit-ll -o -            # print the LLVM IR
 build/klc run prog.kl helpers.c -l m              # with C files and a library (F)
@@ -3377,7 +3377,37 @@ scp target/kl-native.tar.gz root@board:/data/
 ssh root@board 'cd /data && tar xzf kl-native.tar.gz && sh kl-native/check.sh'
 ```
 
-Self-hosting (klc written in Kl) is not started.
+## klc on a Mac (Apple silicon)
+
+klc builds itself on a Mac (macOS 14 or later, Apple silicon) from a clean checkout, and makes
+programs for it (`arm64-macos`). It needs Apple's command-line tools (`xcode-select --install`: they
+have clang and python3) and nothing else; xz isn't needed.
+
+```
+bootstrap/build.sh                          # build/klc and build/klc-tools, from the seed (about 2 minutes)
+build/klc run prog.kl                       # build for the Mac and run
+build/klc test prog.kl                      # its `test fn`s, on the Mac
+build/klc build prog.kl --target arm64-macos -o prog
+build/klc build prog.kl                     # for the board's Linux, as on every machine
+```
+
+- **Plain `klc build` makes a program for the board** (klausscpu-linux), on a Mac as on the PC.
+  That needs a KlaussCPU clang: the klausscpu-runtime and klausscpu-llvm checkouts beside kl's, or
+  `KLC_KLAUSSCPU_CLANG`. Without one klc says so, and names `--target arm64-macos`.
+- **The clang** for `arm64-macos` is `clang` on PATH, else /usr/bin/clang; `KLC_CLANG` overrides.
+- **The seed** (bootstrap/SEED) must have a part for the Mac: `bootstrap/build.sh` says when it
+  has none. `bootstrap/reseed.sh`, run on the PC, makes one for all three targets.
+- **What macOS hasn't**: `--mmio linux` (the board's driver; `mock` is the default there), and
+  `ulimit -v`: the memory ceilings of the build and the tests are only for Linux.
+- **The tests** (they need cargo for the suite; nothing is downloaded):
+
+```
+klk/tools/gates.sh                          # the gates that make sense on a Mac; the others say why not
+cargo test --release --offline --manifest-path tests/Cargo.toml --no-fail-fast
+```
+
+  tests/macos-skip.txt lists the programs left out on a Mac, and tests/expect/arm64-macos.txt holds
+  the stored answers that are a Mac's own.
 
 ## Debug information
 

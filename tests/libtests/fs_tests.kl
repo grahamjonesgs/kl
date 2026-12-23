@@ -95,8 +95,8 @@ test fn lstat_kinds_and_numbers() -> Result<(), os.Error> {
     let s = fs.lstat(sub[..])?;
     assert(s.kind == fs.FileKind.Dir);
     assert_eq(s.mode, 0o750);
-    let uid = num(out(format("stat -c %u ", f)[..])[..]);
-    let gid = num(out(format("stat -c %g ", f)[..])[..]);
+    let uid = num(out(format("set -- $(ls -ldn ", f, ") && echo $3")[..])[..]);
+    let gid = num(out(format("set -- $(ls -ldn ", f, ") && echo $4")[..])[..]);
     assert_eq(a.uid, uid);
     assert_eq(a.gid, gid);
     let dev = fs.lstat("/dev/null")?;

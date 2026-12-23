@@ -61,6 +61,9 @@
 # caller must (`flock -o ~/.cache/kl-oracle-full.lock`, klk/tools/README.md; refactor_check.py takes
 # the corpus lock when it runs gates.sh). Exit 0 iff every gate run passed; the summary lists each.
 #
+# On a Mac every gate runs too: the stored answers are the PC's, but for tests/expect/arm64-macos.txt
+# and what tests/macos-skip.txt leaves out; the programs run are built for the Mac (§157).
+#
 # DIR/summary.txt (klk/tools/refactor_check.py --from-log DIR reads it; SELF_HOSTING_PLAN §87.6):
 # removed at the start, then written as the run ends, however it ends (an EXIT trap): `gates-summary
 # 2`; `klc K`; the tree judged, taken at the start (klk/tools/treeid.py: `head`, `dirty`,
@@ -92,6 +95,9 @@ while [ $# -gt 0 ]; do
     shift
 done
 [ -n "$LOG" ] || LOG=$(mktemp -d "${XDG_CACHE_HOME:-$HOME/.cache}/kl-gates.XXXXXX") || exit 2
+# (A Mac has no KlaussCPU toolchain or emulator: the suite's categories that need them are left out,
+# and counted, as with --allow-skips. SELF_HOSTING_PLAN §157 says what each gate judges there.)
+on_mac && ALLOW_SKIPS=1
 want() {
     { [ -z "$ONLY" ] || [[ $ONLY == *",$1,"* ]]; } && [[ $SKIP != *",$1,"* ]]
 }

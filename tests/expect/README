@@ -67,6 +67,13 @@ Field lines:
     dir unchanged          test --doc left its directory as it was
     case N ...             tests/checked/paths.kl, case N
 
+On a Mac (SELF_HOSTING_PLAN §157) the run, test, test --doc, lintfix and lintrun records are
+judged on programs built for the Mac (arm64-macos) in place of x86_64-linux, the others with
+KLC_HOST=x86_64-linux, as on the PC. The answers that are a Mac's own (signal numbers, the
+machine's name in a message) are in arm64-macos.txt, under the same keys: on a Mac they are read in
+place of the common ones, and an update there writes that file only. tests/macos-skip.txt lists the
+programs left out there.
+
 A run's stdout is not stored: tests/run programs carry it exactly in their own
 `// out:` lines (and `// exit:`, `// mmio:`, `// merged:`, `// stderr:`), which
 expect.py checks as tests/suite.rs does. This checkout's path is written {repo}, the
