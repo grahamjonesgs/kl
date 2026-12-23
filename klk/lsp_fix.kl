@@ -4,7 +4,7 @@
 //! Most fixes come with the diagnostics: the checker attaches a `Fix` (diag.kl) where the change
 //! is a precise text edit. Two need what only the language server knows, the files: `use m;` for
 //! a module that isn't used yet (one of klc's libraries or a file next to this one), and `pub`
-//! added to another module's item; and lsp_qfix.kl's are the server's own (lifetime fixes and
+//! added to another module's item or field; and lsp_qfix.kl's are the server's own (lifetime fixes and
 //! the iterator fixes), some offered only when the program with their edits checks
 //! (`lsp_rename.fix_checks`, a probe). A fix is offered for each diagnostic shown on the
 //! document whose range meets the request's, wherever it was found (the document's own analysis
@@ -28,6 +28,8 @@ use lexer;
 use symtab.{Syms};
 use modules;
 use types.{Type};
+use ide.{Def};
+use names;
 use json;
 use json.{Json, Obj};
 use lsp_base;
@@ -304,8 +306,10 @@ fn offers(a: *Analysis, d: *const Diag, target: str) -> [dyn]Offer {
         let r = clamp(decl.lo as i64 - dbase, dt.len);
         let ls = line_start(dt, r);
         let seg = dt[ls..r];
-        let start = ls + (seg.len - unicode.trim_start(seg).len);
-        if words_ok(dt[start..r]) && !is_builtin(a, dk) && !shows_private_type(a, decl) {
+        // (A field's `pub` goes before its name, wherever that is on the line: PF1.)
+        let field = field_type(a, decl).is_some();
+        let start = if field { r } else { ls + (seg.len - unicode.trim_start(seg).len) };
+        if (field || words_ok(dt[start..r])) && !is_builtin(a, dk) && !shows_private_type(a, decl) {
             let at = (dbase + start) as u32;
             var nh = decl.hi as i64 - dbase;
             if nh < 0 {
@@ -316,6 +320,9 @@ fn offers(a: *Analysis, d: *const Diag, target: str) -> [dyn]Offer {
             es.push(Edit { span: Span { lo: at, hi: at }, text: format("pub ") });
             out.push(Offer { title: format("make `", name, "` `pub`"), edits: es, site: format("lspfix/lsp_fix:offers#2") });
         }
+    }
+    if let Some(o) = open_fields(a, d) {
+        out.push(o);
     }
     // "name the lifetime the result lives for" (milestone LT3a, E2's help: the checker's help for a
     // result with no input to take a lifetime from).
@@ -341,13 +348,67 @@ fn offers(a: *Analysis, d: *const Diag, target: str) -> [dyn]Offer {
     out
 }
 
-/// Does the item declared at `decl` show a type of its module that isn't `pub` (in a function's
-/// parameters or result, a struct's fields, an enum's variants, a variable's type)? Then `pub`
-/// alone would be an error: no fix is offered.
+/// The type of the struct's or union's field whose name is declared at `decl`; None if that is no
+/// field's.
+fn field_type(a: *const Analysis, decl: Span) -> Option<i64> {
+    let te = lsp_base.end(a);
+    for u in a.decls.iter() {
+        if u.span.lo == decl.lo && u.span.hi == decl.hi {
+            if let Def.Field(id, i) = u.def {
+                return Some(te.structs[id].fields[i].ty);
+            }
+        }
+    }
+    None
+}
+
+/// "make `r` `pub`" on a struct literal refused for the struct's private fields (PF1): `pub` before
+/// each of them. None for the library's struct, or a field `pub` alone would make an error of.
+fn open_fields(a: *const Analysis, d: *const Diag) -> Option<Offer> {
+    if !diag.contains(d.msg[..], "` can't be built here: its field") {
+        return None;
+    }
+    var id = -1;
+    for u in a.index.uses.iter() {
+        if u.span.lo == d.span.lo && u.span.hi == d.span.hi {
+            if let Def.Struct(s) = u.def {
+                id = s;
+            }
+        }
+    }
+    if id < 0 {
+        return None;
+    }
+    var es: [dyn]Edit = [];
+    var list: String = [];
+    for u in a.decls.iter() {
+        let Def.Field(s, i) = u.def else { continue };
+        if s != id || lsp_common.field_seen(a, id, i, d.span.lo as i64) {
+            continue;
+        }
+        if is_builtin(a, lsp_common.mod_at(a, u.span.lo as i64)) || shows_private_type(a, u.span) {
+            return None;
+        }
+        es.push(Edit { span: Span { lo: u.span.lo, hi: u.span.lo }, text: format("pub ") });
+        append(&list, if list.len > 0 { ", " } else { "" }, "`", lsp_base.end(a).structs[id].fields[i].name, "`");
+    }
+    if es.len == 0 {
+        return None;
+    }
+    Some(Offer { title: format("make ", list, " `pub`"), edits: es, site: format("lspfix/lsp_fix:open_fields#1") })
+}
+
+/// Does the item or field declared at `decl` show a type of its module that isn't `pub` (in a
+/// function's parameters or result, a struct's `pub` fields, an enum's variants, a variable's
+/// type, the field's type)? Then `pub` alone would be an error: no fix is offered.
 fn shows_private_type(a: *const Analysis, decl: Span) -> bool {
     let te = lsp_base.end(a);
     var tys: [dyn]i64 = [];
     var done = false;
+    if let Some(t) = field_type(a, decl) {
+        tys.push(t);
+        done = true;
+    }
     for f in a.index.funcs.iter() {
         if f.span.lo == decl.lo && f.span.hi == decl.hi {
             for p in f.params.iter() {
@@ -363,8 +424,11 @@ fn shows_private_type(a: *const Analysis, decl: Span) -> bool {
             let sp = a.index.struct_spans[id];
             if sp.lo == decl.lo && sp.hi == decl.hi {
                 if id < te.structs.len {
-                    for fd in te.structs[id].fields.iter() {
-                        tys.push(fd.ty);
+                    for i in 0..te.structs[id].fields.len {
+                        // (A private field shows other modules nothing: PF1.)
+                        if te.structs[id].module < 0 || names.field_marked(te, id, i) {
+                            tys.push(te.structs[id].fields[i].ty);
+                        }
                     }
                 }
                 done = true;

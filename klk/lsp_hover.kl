@@ -483,8 +483,8 @@ fn describe_struct(a: *Analysis, id: i64) -> String {
             shown = show(a, st.fields[k].ty);
         }
         match st.bit_width(k) {
-            Some(w) => fields.push(format("    ", st.fields[k].name, ": ", shown, " bits ", w, ",")),
-            None => fields.push(format("    ", st.fields[k].name, ": ", shown, ",")),
+            Some(w) => fields.push(format("    ", lsp_common.field_mark(a, id, k), st.fields[k].name, ": ", shown, " bits ", w, ",")),
+            None => fields.push(format("    ", lsp_common.field_mark(a, id, k), st.fields[k].name, ": ", shown, ",")),
         }
     }
     for p in st.pads.iter() {
@@ -567,7 +567,7 @@ fn describe_field(a: *Analysis, id: i64, i: i64) -> String {
         None => format(""),
     };
     let what = if st.union { "field of union" } else if st.bit_width(i).is_some() { "bitfield of struct" } else { "field of struct" };
-    format(md_code(format(n, ": ", show(a, t), bits)[..]), "\n\n", what, " `", st.name, "`")
+    format(md_code(format(lsp_common.field_mark(a, id, i), n, ": ", show(a, t), bits)[..]), "\n\n", what, " `", st.name, "`")
 }
 
 fn describe_enum(a: *Analysis, id: i64) -> String {

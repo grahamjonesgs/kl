@@ -9,3 +9,4 @@ ide.use_ check:inherent_const#3  can never print: a global named through a type 
 ide.use_ check:type_base#3  dead code, already at the base (9c8c1cb1: expr_inner#3): in the `TypeArgs` arm `trait_name_expr(base)` is always None (it needs a Name); a klk slip, in OPEN_ITEMS; check:type_base#4 is reached
 ide.use_ check:closed_lit#1  a struct literal refused for its private fields (PF1, SELF_HOSTING_PLAN §148): only with KLC_PRIVATE_FIELDS=1, which this count doesn't set; tests/fail/private_fields reaches it there. Drop at the flag day (PF3)
 ide.use_ check:closed_lit#2  as closed_lit#1, a field the literal names
+fix check:struct_pattern#1  "end the pattern with `..`" on a pattern that leaves out private fields (PF2, §155): as closed_lit#1; tests/lsp/sessions/private_fields_patterns.log and applyfix reach it

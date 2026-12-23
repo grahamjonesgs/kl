@@ -66,7 +66,9 @@ outputs that vary from run to run are masked or left out by name below.
 A program's `// klc-env: NAME=VALUE` lines set the compiler's environment (a hidden switch of
 klc's: `KLC_PRIVATE_FIELDS=1`, PF1, SELF_HOSTING_PLAN §148) in the build and run families, as in
 tests/suite.rs; the build family also has a record of its x86_64-linux build without them, `...
-without klc-env`, and where both builds succeed their IR must be the same.
+without klc-env`, and where both builds succeed their IR must be the same. A tests/lint file's
+lines are set for its lint and lintfix records. The lint, lintrun and doc records of the other
+programs are without them, and each has a second record with them, `KEY with klc-env` (PF2, §155).
 
 The caller's KLC_*, KLK_*, KL_* and KLAUSSCPU_* variables are cleared (the toolchain's
 locations kept, but not for `cli`). A program that fails its own lines is a failure; only
@@ -653,6 +655,12 @@ def ir_record(ctx, r, sums_key=None, extra=()):
     elif sums_key:
         res.sums[sums_key] = None
     return res
+
+
+def both_envs(e):
+    """[(the key's ending, klc's own environment)] of a program's records without its `// klc-env:`
+    lines and, if it has some, with them."""
+    return [('', {})] + ([(' with klc-env', e.klc_env)] if e.klc_env else [])
 
 
 def without_env_job(shard, r, args, e):
@@ -1306,6 +1314,15 @@ def doc_programs():
     return out
 
 
+def doc_structs(frag):
+    """The text of a fragment's module `shapes`, the tags out, blank lines dropped: what
+    `klc doc` says of each struct's and union's fields."""
+    t = open(frag, encoding='utf-8').read()
+    t = t[t.index('id="kldoc-shapes-top">') + len('id="kldoc-shapes-top">'):]
+    t = t.split('<section class="module"', 1)[0]
+    return ['doc| ' + ln.rstrip() for ln in html.unescape(re.sub(r'<[^>]*>', '', t)).split('\n') if ln.strip()]
+
+
 def doc_read(out):
     """Readable lines of the site in OUT (P8b's review, M1: a digest can't be read): each page's
     title, a source page's first line, and the search index's entries but the built-ins'."""
@@ -1363,12 +1380,16 @@ def doc_jobs(ctx):
                 ['doc', '--lib', '--source-url', 'u'], ['doc', '--frob'], ['doc', 'missing.kl'], ['doc', 'a.kl', 'b.kl'],
                 ['doc', '--lib', '-o', '/dev/null/x'], ['doc', '--lib', '-o', 'help/y']):
         cases.append(('doc', ' '.join(bad), help_file, bad))
+    envs = {}  # (a key's `// klc-env:` lines, set in its record `with klc-env`)
     for p in doc_programs():
         base = os.path.basename(p)
         r = rel(p)
-        cases.append(('doc-programs', f'doc {r}', copy_of(p), ['doc', f'prog/{base}', '-o', 'out']))
-        cases.append(('doc-programs', f'doc {r} --private', copy_of(p), ['doc', f'prog/{base}', '--private', '-o', 'out']))
-        cases.append(('doc-programs', f'doc {r} --fragment', copy_of(p), ['doc', f'prog/{base}', '--fragment', 'frag.html', '--source-url', 'https://example.org/src/']))
+        for with_, own in both_envs(expect_of(p)):
+            mine = [('doc-programs', f'doc {r}{with_}', copy_of(p), ['doc', f'prog/{base}', '-o', 'out']),
+                    ('doc-programs', f'doc {r} --private{with_}', copy_of(p), ['doc', f'prog/{base}', '--private', '-o', 'out']),
+                    ('doc-programs', f'doc {r} --fragment{with_}', copy_of(p), ['doc', f'prog/{base}', '--fragment', 'frag.html', '--source-url', 'https://example.org/src/'])]
+            cases += mine
+            envs.update({x[1]: own for x in mine})
     for p in kl_files(os.path.join(REPO, 'tests/fail')):
         cases.append(('doc-fail', f'doc {rel(p)} --fragment', copy_of(p), ['doc', f'prog/{os.path.basename(p)}', '--fragment', 'frag.html', '--source-url', 'https://example.org/src/']))
     for n in (8000, 16000):
@@ -1377,9 +1398,18 @@ def doc_jobs(ctx):
     # (P8b's review, M1: module `z` after module `m`, which has a part; its pages read.)
     parts = os.path.join(REPO, 'tests/doc/parts/main.kl')
     cases.append(('doc', 'doc tests/doc/parts/main.kl (read)', copy_of(parts), ['doc', 'prog/main.kl', '-o', 'out']))
+    # (PF2: the structs' declarations and members, private fields left out and shown.)
+    priv = os.path.join(REPO, 'tests/doc/private/main.kl')
+    for with_, own in both_envs(expect_of(priv)):
+        for opt in ([], ['--private']):
+            key = ' '.join(['doc tests/doc/private/main.kl'] + opt) + f'{with_} (structs)'
+            cases.append(('doc', key, copy_of(priv), ['doc', 'prog/main.kl', '--fragment', 'frag.html'] + opt))
+            envs[key] = own
     for shard, key, build, args in cases:
         def fn(ctx, jd, build=build, args=args, key=key):
-            res = scenario(ctx, jd, build, args, None)
+            res = scenario(ctx, jd, build, args, None, env=dict(ctx.env, **envs.get(key, {})))
+            if key.endswith('(structs)'):
+                res.lines = [res.lines[0]] + doc_structs(os.path.join(jd, 's', 'frag.html'))
             if key.endswith('(read)'):
                 out = os.path.join(jd, 's', 'out')
                 res.lines += doc_read(out) if os.path.isdir(out) else ['read| no site']
@@ -1655,8 +1685,8 @@ def lint_args(p):
 
 def lint_env(ctx, p):
     """ctx.env with a tests/lint file's own `// lint-env: NAME=VALUE...` (e.g. lint.kl's hidden
-    KLK_LINT_SPOIL), or None for ctx.env."""
-    extra = []
+    KLK_LINT_SPOIL) and `// klc-env:` lines, or None for ctx.env."""
+    extra = list(expect_of(p).klc_env.items())
     for ln in open(p, encoding='utf-8').read().split('\n'):
         if ln.startswith(LINT_ENV):
             extra += [w.split('=', 1) for w in words(ln[len(LINT_ENV):]) if '=' in w]
@@ -1728,7 +1758,7 @@ def lint_jobs(ctx):
         name = rel(p)
 
         def fn(ctx, jd, p=p, name=name):
-            r = kl(ctx, ['lint'] + lint_args(p) + [name], REPO)
+            r = kl(ctx, ['lint'] + lint_args(p) + [name], REPO, env=klc_env(ctx, expect_of(p)))
             res = transcript(ctx, r)
             if r[0] in (0, 1):
                 res.problems += mark_problems(p, name, r[2])
@@ -1746,9 +1776,10 @@ def lint_jobs(ctx):
         if e.errors:
             continue
 
-        def fn(ctx, jd, cwd=cwd, name=name, e=e):
-            return transcript(ctx, kl(ctx, ['lint', '--target', lint_target(e), name], cwd))
-        jobs.append(Job('lint', shard, key, fn))
+        for with_, own in both_envs(e):
+            def fn(ctx, jd, cwd=cwd, name=name, e=e, own=own):
+                return transcript(ctx, kl(ctx, ['lint', '--target', lint_target(e), name], cwd, env=dict(ctx.env, **own)))
+            jobs.append(Job('lint', shard, key + with_, fn))
     cases = [['--list'], ['--help'], [], ['--frobnicate', 'x.kl'], ['--explain'], ['--explain', 'unused_varable'],
              ['-W', 'warnings', 'x.kl'], ['--target', 'z80', 'x.kl'], ['--mmio', 'none', 'x.kl'], ['no_such_file.kl'],
              ['--lib'], ['-D', 'warnings', '--lib', '--target', 'klausscpu-none'], ['--lib', 'x.kl'], ['--lib', '--fix'],
@@ -2135,7 +2166,7 @@ def lintrun_jobs(ctx):
         run_key = f'run {name}' if cwd == REPO else f'run guide/{name}'
         key = 'lint' + run_key
 
-        def fn(ctx, jd, p=p, cwd=cwd, name=name, group=group, e=e, run_key=run_key):
+        def fn(ctx, jd, p=p, cwd=cwd, name=name, group=group, e=e, run_key=run_key, own={}):
             src = os.path.join(jd, 'src')
             pdir = os.path.dirname(p)
             dst = os.path.join(src, os.path.dirname(name))
@@ -2148,7 +2179,7 @@ def lintrun_jobs(ctx):
                     if os.path.isfile(os.path.join(pdir, f)):
                         os.makedirs(os.path.dirname(os.path.join(dst, f)), exist_ok=True)
                         shutil.copyfile(os.path.join(pdir, f), os.path.join(dst, f))
-            r = kl(ctx, ['lint', '--fix', '-W', 'all', '--target', 'x86_64-linux', name], src)
+            r = kl(ctx, ['lint', '--fix', '-W', 'all', '--target', 'x86_64-linux', name], src, env=dict(ctx.env, **own))
             fixed = lint_fix_lines(ctx, r[2], [(src, '{copy}')])
             if r[0] not in (0, 1):
                 return Result([status(r[0])] + text('err', mask_times(subs_of(ctx, r[2], [(src, '{copy}')]))))
@@ -2179,7 +2210,8 @@ def lintrun_jobs(ctx):
             ok = lines == want and not own
             res.lines.append(('run as stored' if ok else 'run DIFFERS') + (' (with renamed bindings in drop messages)' if renamed else ''))
             return res
-        jobs.append(Job('lintrun', 'lintrun-' + group, key, fn))
+        for with_, own in both_envs(e):
+            jobs.append(Job('lintrun', 'lintrun-' + group, key + with_, lambda ctx, jd, fn=fn, own=own: fn(ctx, jd, own=own)))
     return jobs
 
 

@@ -84,6 +84,12 @@ The families (each its shard, tests/expect/lsp-FAMILY.txt):
             SPEC`): its record holds stderr's panics; `--nocache` leaves out those whose spec
             counts analyses, as the fault family's
 
+A program's `// klc-env: NAME=VALUE` lines (a hidden switch of klc's: `KLC_PRIVATE_FIELDS=1`,
+SELF_HOSTING_PLAN §148, §155) set the server's environment: a committed session whose documents have
+them runs with them (sessions, live), and also without (`sessions F without klc-env`); a gen, live
+gen or multidoc session of such a program runs without them, and also with them (`KEY with
+klc-env`). The fault, batch, compl and columns families don't read them.
+
 The fault and batch sessions' spec lists are tests/expect/lsp-specs.txt (one entry a session).
 
 A digest record holds `status S`, `msgs N SHA` (the messages and the digest of all), `blk I H H
@@ -420,12 +426,13 @@ def digest_record(status, msgs, err, tree, rest=b'', odd=(), client=None):
     return out
 
 
-def replay_job(ctx, jd, logf, full=False):
-    """A session log (with `$` placeholders or this checkout's paths) through `lsp --replay`."""
+def replay_job(ctx, jd, logf, full=False, own=None):
+    """A session log (with `$` placeholders or this checkout's paths) through `lsp --replay`; `own`:
+    the server's environment by the `// klc-env:` lines."""
     xdg = os.path.join(jd, 'xdg')
     sh6.fresh(xdg)
     lf = sh6.instantiate(logf, jd, xdg)
-    st, out, err = sh6.run([ctx.k, 'lsp', '--replay', lf], jd, env=sh6.env_of({'XDG_CACHE_HOME': xdg}), timeout=1800, read=sh6.OUT_MAX)
+    st, out, err = sh6.run([ctx.k, 'lsp', '--replay', lf], jd, env=sh6.env_of(dict(own or {}, XDG_CACHE_HOME=xdg)), timeout=1800, read=sh6.OUT_MAX)
     odd = []
     msgs, rest = sh6.split_frames(out, odd)
     msgs = [ctx.mask(sh6.norm_version(m), jd, xdg) for m in msgs]
@@ -507,13 +514,21 @@ def jobs_sessions(ctx):
     out = []
     for f in sorted(x for x in os.listdir(sh6.SESSIONS_DIR) if x.endswith('.log')):
         p = os.path.join(sh6.SESSIONS_DIR, f)
-        out.append(Job('sessions', 'sessions ' + f, lambda c, jd, p=p: replay_job(c, jd, p, full=True), src=lambda p=p: open(p, 'rb').read()))
+        own = sh6.session_env(p)
+        out.append(Job('sessions', 'sessions ' + f, lambda c, jd, p=p, own=own: replay_job(c, jd, p, full=True, own=own), src=lambda p=p: open(p, 'rb').read()))
+        if own:
+            out.append(Job('sessions', f'sessions {f} without klc-env', lambda c, jd, p=p: replay_job(c, jd, p, full=True), src=lambda p=p: open(p, 'rb').read()))
     return out
 
 
 def jobs_gen(ctx):
-    return [Job('gen', 'gen ' + rel, lambda c, jd, p=p, rel=rel: replay_job(c, jd, write_log(jd, rel, gen_session(p, rel))),
-                src=lambda p=p, rel=rel: gen_session(p, rel)) for rel, p in gen_programs()]
+    out = []
+    for rel, p in gen_programs():
+        own = sh6.file_env(p)
+        for with_, env in [('', None)] + ([(' with klc-env', own)] if own else []):
+            out.append(Job('gen', 'gen ' + rel + with_, lambda c, jd, p=p, rel=rel, env=env: replay_job(c, jd, write_log(jd, rel, gen_session(p, rel)), own=env),
+                           src=lambda p=p, rel=rel: gen_session(p, rel)))
+    return out
 
 
 def jobs_compl(ctx):
@@ -543,11 +558,13 @@ def live_job(ctx, jd, logf, extra):
 def jobs_live(ctx):
     out = []
     for rel, p in live_gen(gen_programs()):
-        out.append(Job('live', 'live gen ' + rel, lambda c, jd, p=p, rel=rel: live_job(c, jd, write_log(jd, rel, gen_session(p, rel)), {}), 1,
-                       src=lambda p=p, rel=rel: gen_session(p, rel)))
+        own = sh6.file_env(p)
+        for with_, env in [('', {})] + ([(' with klc-env', own)] if own else []):
+            out.append(Job('live', 'live gen ' + rel + with_, lambda c, jd, p=p, rel=rel, env=env: live_job(c, jd, write_log(jd, rel, gen_session(p, rel)), env), 1,
+                           src=lambda p=p, rel=rel: gen_session(p, rel)))
     for f in sorted(x for x in os.listdir(sh6.SESSIONS_DIR) if x.endswith('.log')):
         p = os.path.join(sh6.SESSIONS_DIR, f)
-        out.append(Job('live', 'live sessions ' + f, lambda c, jd, p=p: live_job(c, jd, p, {}), src=lambda p=p: open(p, 'rb').read()))
+        out.append(Job('live', 'live sessions ' + f, lambda c, jd, p=p: live_job(c, jd, p, sh6.session_env(p)), src=lambda p=p: open(p, 'rb').read()))
     return out
 
 
@@ -837,7 +854,15 @@ def multidoc_sessions():
     return sh6.md_sessions(gen_programs())
 
 
-def multidoc_job(ctx, jd, groups, spec=''):
+def groups_env(groups):
+    """`sh6.klc_env` of the documents the messages open."""
+    out = {}
+    for m in (m for g in groups for m in g if isinstance(m, dict) and m.get('method') == 'textDocument/didOpen'):
+        out.update(sh6.klc_env(m['params']['textDocument']['text']))
+    return out
+
+
+def multidoc_job(ctx, jd, groups, spec='', own=None):
     """A multidoc session (R2, SELF_HOSTING_PLAN §89) through the live server, each group one
     batch (sh6.py `live_groups`; its disk changes made between them), in the job's own directory
     (`$JOB/md`), with the fault spec `spec` if any (sh6.py MD_FAULTS: C3's review, MINOR-1): a
@@ -847,7 +872,7 @@ def multidoc_job(ctx, jd, groups, spec=''):
     g = sh6.md_resolve(groups, root)
     xdg = os.path.join(jd, 'xdg')
     sh6.fresh(xdg)
-    e = {'XDG_CACHE_HOME': xdg}
+    e = dict(own or {}, XDG_CACHE_HOME=xdg)
     if spec:
         e[ctx.var] = spec
     st, tr, err = sh6.live_groups(ctx.k, g, jd, sh6.env_of(e))
@@ -864,6 +889,9 @@ def jobs_multidoc(ctx):
     out = []
     for name, groups in multidoc_sessions():
         out.append(Job('multidoc', 'multidoc ' + name, lambda c, jd, groups=groups: multidoc_job(c, jd, groups), 1, src=lambda g=groups: g))
+        own = groups_env(groups)
+        if own:
+            out.append(Job('multidoc', f'multidoc {name} with klc-env', lambda c, jd, groups=groups, own=own: multidoc_job(c, jd, groups, own=own), 1, src=lambda g=groups: g))
         if name not in sh6.MD_FAULTS:
             continue
         lock = sh6.md_lockstep(groups)

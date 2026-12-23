@@ -140,6 +140,16 @@ pub fn mod_at(a: *const Analysis, pos: i64) -> i64 {
     a.mm.at(pos)
 }
 
+/// May the code at `pos` name field `i` of struct `id` (private fields, PF1)?
+pub fn field_seen(a: *const Analysis, id: i64, i: i64, pos: i64) -> bool {
+    names.field_open_in(lsp_base.end(a), &a.mm, id, i, mod_at(a, pos))
+}
+
+/// `pub ` before a field that says so, as the hovers write its declaration.
+pub fn field_mark(a: *const Analysis, id: i64, i: i64) -> String {
+    if names.field_marked(lsp_base.end(a), id, i) { format("pub ") } else { [] }
+}
+
 /// The text of span `sp` in its own file, "" if it isn't one.
 pub fn span_text(a: *const Analysis, sp: Span) -> String {
     if a.src.files.len == 0 {

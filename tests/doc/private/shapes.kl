@@ -1,0 +1,55 @@
+//! Shapes: `Circle.x` is a link, `Circle.r` only with `--private`.
+
+/// Some fields are private.
+pub struct Circle {
+    /// Where it is.
+    pub x: i64,
+    /// How big it is.
+    r: i64,
+    id: i64,
+}
+
+impl Circle {
+    /// A circle.
+    pub fn new(x: i64, r: i64) -> Circle {
+        Circle { x: x, r: r, id: 0 }
+    }
+
+    /// Its radius.
+    pub fn radius(self) -> i64 {
+        self.r + self.id
+    }
+}
+
+/// All its fields are `pub`: its padding is shown.
+pub struct Reg {
+    /// The mode.
+    pub mode: u32 bits 4,
+    _: u32 bits 12,
+    pub size: u32 bits 16,
+}
+
+/// One bitfield is private: its padding is left out too.
+pub struct Half {
+    pub mode: u32 bits 4,
+    _: u32 bits 12,
+    size: u32 bits 16,
+}
+
+/// All its fields are private.
+pub struct Closed<T> {
+    value: T,
+}
+
+/// A union, field by field.
+pub union Word {
+    pub u: u64,
+    f: f64,
+}
+
+/// No fields.
+pub struct Empty {}
+
+struct Own {
+    n: i64,
+}

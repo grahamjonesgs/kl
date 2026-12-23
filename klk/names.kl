@@ -447,6 +447,35 @@ pub struct DynPend {
     span: Span,
 }
 
+/// The template of struct `id` of `tys` if it is an instance, else `id`.
+fn template_of(tys: *const Tys, id: i64) -> i64 {
+    match tys.structs[id].inst {
+        Some(x) => x.tm,
+        None => id,
+    }
+}
+
+/// `Names.field_open`, for the language server too, which keeps the tables without a `Names`.
+pub fn field_open_in(tys: *const Tys, mods: *const Modules, id: i64, i: i64, here: i64) -> bool {
+    let d = &tys.structs[template_of(tys, id)];
+    if d.module < 0 || d.module == here || (i < d.pubs.len && d.pubs[i]) {
+        return true;
+    }
+    library_module(mods, d.module) && library_module(mods, here)
+}
+
+/// Is field `i` of struct `id` marked `pub`, where that means something: private fields are
+/// checked (PF1)?
+pub fn field_marked(tys: *const Tys, id: i64, i: i64) -> bool {
+    let d = &tys.structs[template_of(tys, id)];
+    d.module >= 0 && i < d.pubs.len && d.pubs[i]
+}
+
+/// `Names.of_library`.
+fn library_module(mods: *const Modules, m: i64) -> bool {
+    m >= 0 && m < mods.list.len && (mods.list[m].builtin || mods.list[m].own_library)
+}
+
 /// `bare`: a key without its module (`m.f` is `f`).
 pub fn bare(key: str) -> str {
     let i = find_from(key, ".", 0);
@@ -3900,27 +3929,20 @@ impl Names {
 
     /// The template struct `id` is an instance of, else `id`.
     pub fn struct_decl_of(self, id: i64) -> i64 {
-        match self.tys.structs[id].inst {
-            Some(x) => x.tm,
-            None => id,
-        }
+        template_of(&self.tys, id)
     }
 
     /// May module `here` name field `i` of struct `id` (PF1, private fields): the field is `pub`,
     /// or `here` declares the struct, or both are the library's (one crate: a library module may
     /// name another's private fields).
     pub fn field_open(self, id: i64, i: i64, here: i64) -> bool {
-        let d = &self.tys.structs[self.struct_decl_of(id)];
-        if d.module < 0 || d.module == here || (i < d.pubs.len && d.pubs[i]) {
-            return true;
-        }
-        self.of_library(d.module) && self.of_library(here)
+        field_open_in(&self.tys, &self.mods, id, i, here)
     }
 
     /// Is module `m` the library's: a built-in one, or the program's file when it is that
     /// library itself (`own_library`: `klc test lib/fs.kl`)?
     pub fn of_library(self, m: i64) -> bool {
-        m >= 0 && m < self.mods.list.len && (self.mods.list[m].builtin || self.mods.list[m].own_library)
+        library_module(&self.mods, m)
     }
 
     /// Field `i` of struct `id` as declared (messages only: a search of the items). Before the

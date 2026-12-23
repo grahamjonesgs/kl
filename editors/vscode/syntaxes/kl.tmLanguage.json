@@ -182,6 +182,11 @@
           "match": "\\bpub(?=\\s+(?:fn|struct|enum|union|let|var|shared|extern|export|unsafe|trait)\\b)"
         },
         {
+          "comment": "pub before a struct's or union's field (PF1); a field named pub (`pub: i64`) is a plain name",
+          "name": "storage.modifier.kl",
+          "match": "\\bpub(?=\\s+[A-Za-z_][A-Za-z0-9_]*\\s*:)"
+        },
+        {
           "comment": "impl Type { ... }: a type's methods (impl is a word only before a name), or a generic impl<T> Type<T> (milestone U)",
           "match": "\\b(impl)(?:\\s*<[^>]*>)?\\s+([A-Za-z_][A-Za-z0-9_]*)",
           "captures": {

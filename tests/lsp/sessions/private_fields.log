@@ -1,0 +1,96 @@
+klc-lsp-log 1
+> 162
+{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"processId":null,"rootUri":null,"capabilities":{"workspace":{"workspaceEdit":{"documentChanges":false}}}}}
+p
+> 52
+{"jsonrpc":"2.0","method":"initialized","params":{}}
+p
+> 892
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/private_fields/main.kl","languageId":"kl","version":1,"text":"// Private fields in the editor (PF2, SELF_HOSTING_PLAN §155): tests/lsp/sessions/private_fields.log.\n// klc-env: KLC_PRIVATE_FIELDS=1\nuse geo;\nuse geo.{Circle};\nuse process;\n\nfn lit() -> Circle {\n    Circle { x: 1, r: 2 }\n}\n\nfn read(c: *const Circle) -> i64 {\n    c.x + c.r\n}\n\nfn match_it(c: Circle) -> i64 {\n    let Circle { x } = c;\n    let geo.Pair { a, b } = geo.pair(1, 2);\n    x + a\n}\n\nfn library(e: process.ExitStatus) {\n    print(e.raw, \"\\n\");\n}\n\nfn main() {\n    let c = Circle.new(1, 2);\n    let l = geo.line();\n    let b = geo.box2();\n    print(l.to, l.tag.n, b.h, \"\\n\");\n    let p = geo.pair(1, 2);\n    let q = geo.Box2 { w: 1 };\n    print(p.b, c.radius(), \"\\n\");\n}\n"}}}
+p
+> 245
+{"jsonrpc":"2.0","id":2,"method":"textDocument/codeAction","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/private_fields/main.kl"},"range":{"start":{"line":0,"character":0},"end":{"line":33,"character":0}},"context":{"diagnostics":[]}}}
+p
+> 173
+{"jsonrpc":"2.0","id":3,"method":"textDocument/hover","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/private_fields/main.kl"},"position":{"line":11,"character":6}}}
+p
+> 174
+{"jsonrpc":"2.0","id":4,"method":"textDocument/hover","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/private_fields/main.kl"},"position":{"line":11,"character":12}}}
+p
+> 174
+{"jsonrpc":"2.0","id":5,"method":"textDocument/hover","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/private_fields/main.kl"},"position":{"line":14,"character":15}}}
+p
+> 173
+{"jsonrpc":"2.0","id":6,"method":"textDocument/hover","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/private_fields/main.kl"},"position":{"line":7,"character":13}}}
+p
+> 174
+{"jsonrpc":"2.0","id":7,"method":"textDocument/hover","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/private_fields/main.kl"},"position":{"line":15,"character":17}}}
+p
+> 174
+{"jsonrpc":"2.0","id":8,"method":"textDocument/hover","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/private_fields/main.kl"},"position":{"line":28,"character":18}}}
+p
+> 174
+{"jsonrpc":"2.0","id":9,"method":"textDocument/hover","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/private_fields/main.kl"},"position":{"line":28,"character":27}}}
+p
+> 175
+{"jsonrpc":"2.0","id":10,"method":"textDocument/hover","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/private_fields/main.kl"},"position":{"line":31,"character":12}}}
+p
+> 175
+{"jsonrpc":"2.0","id":11,"method":"textDocument/hover","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/private_fields/main.kl"},"position":{"line":21,"character":12}}}
+p
+> 175
+{"jsonrpc":"2.0","id":12,"method":"textDocument/hover","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/private_fields/main.kl"},"position":{"line":16,"character":33}}}
+p
+> 180
+{"jsonrpc":"2.0","id":13,"method":"textDocument/definition","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/private_fields/main.kl"},"position":{"line":11,"character":12}}}
+p
+> 218
+{"jsonrpc":"2.0","id":14,"method":"textDocument/references","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/private_fields/main.kl"},"position":{"line":11,"character":12},"context":{"includeDeclaration":true}}}
+p
+> 179
+{"jsonrpc":"2.0","id":15,"method":"textDocument/definition","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/private_fields/main.kl"},"position":{"line":11,"character":6}}}
+p
+> 217
+{"jsonrpc":"2.0","id":16,"method":"textDocument/references","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/private_fields/main.kl"},"position":{"line":11,"character":6},"context":{"includeDeclaration":true}}}
+p
+> 890
+{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/private_fields/main.kl","version":2},"contentChanges":[{"text":"// Private fields in the editor (PF2, SELF_HOSTING_PLAN §155): tests/lsp/sessions/private_fields.log.\n// klc-env: KLC_PRIVATE_FIELDS=1\nuse geo;\nuse geo.{Circle};\nuse process;\n\nfn lit() -> Circle {\n    Circle { x: 1, r: 2 }\n}\n\nfn read(c: *const Circle) -> i64 {\n    c.\n}\n\nfn match_it(c: Circle) -> i64 {\n    let Circle { x } = c;\n    let geo.Pair { a, b } = geo.pair(1, 2);\n    x + a\n}\n\nfn library(e: process.ExitStatus) {\n    print(e.raw, \"\\n\");\n}\n\nfn main() {\n    let c = Circle.new(1, 2);\n    let l = geo.line();\n    let b = geo.box2();\n    print(l.to, l.tag.n, b.h, \"\\n\");\n    let p = geo.pair(1, 2);\n    let q = geo.Box2 { w: 1 };\n    print(p.b, c.radius(), \"\\n\");\n}\n"}]}}
+p
+> 179
+{"jsonrpc":"2.0","id":17,"method":"textDocument/completion","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/private_fields/main.kl"},"position":{"line":11,"character":6}}}
+p
+> 894
+{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/private_fields/main.kl","version":3},"contentChanges":[{"text":"// Private fields in the editor (PF2, SELF_HOSTING_PLAN §155): tests/lsp/sessions/private_fields.log.\n// klc-env: KLC_PRIVATE_FIELDS=1\nuse geo;\nuse geo.{Circle};\nuse process;\n\nfn lit() -> Circle {\n    Circle { x: 1, r: 2 }\n}\n\nfn read(c: *const Circle) -> i64 {\n    c.x + c.r\n}\n\nfn match_it(c: Circle) -> i64 {\n    let Circle { x } = c;\n    let geo.Pair { a, b } = geo.pair(1, 2);\n    x + a\n}\n\nfn library(e: process.ExitStatus) {\n    print(e., \"\\n\");\n}\n\nfn main() {\n    let c = Circle.new(1, 2);\n    let l = geo.line();\n    let b = geo.box2();\n    print(l.to, l.tag.n, b.h, \"\\n\");\n    let p = geo.pair(1, 2);\n    let q = geo.Box2 { w: 1 };\n    print(p.b, c.radius(), \"\\n\");\n}\n"}]}}
+p
+> 180
+{"jsonrpc":"2.0","id":18,"method":"textDocument/completion","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/private_fields/main.kl"},"position":{"line":21,"character":12}}}
+p
+> 895
+{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/private_fields/main.kl","version":4},"contentChanges":[{"text":"// Private fields in the editor (PF2, SELF_HOSTING_PLAN §155): tests/lsp/sessions/private_fields.log.\n// klc-env: KLC_PRIVATE_FIELDS=1\nuse geo;\nuse geo.{Circle};\nuse process;\n\nfn lit() -> Circle {\n    Circle { x: 1, r: 2 }\n}\n\nfn read(c: *const Circle) -> i64 {\n    c.x + c.r\n}\n\nfn match_it(c: Circle) -> i64 {\n    let Circle { x } = c;\n    let geo.Pair { a, b } = geo.pair(1, 2);\n    x + a\n}\n\nfn library(e: process.ExitStatus) {\n    print(e.raw, \"\\n\");\n}\n\nfn main() {\n    let c = Circle.new(1, 2);\n    let l = geo.line();\n    let b = geo.box2();\n    print(l., l.tag.n, b.h, \"\\n\");\n    let p = geo.pair(1, 2);\n    let q = geo.Box2 { w: 1 };\n    print(p.b, c.radius(), \"\\n\");\n}\n"}]}}
+p
+> 180
+{"jsonrpc":"2.0","id":19,"method":"textDocument/completion","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/private_fields/main.kl"},"position":{"line":28,"character":12}}}
+p
+> 896
+{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/private_fields/main.kl","version":5},"contentChanges":[{"text":"// Private fields in the editor (PF2, SELF_HOSTING_PLAN §155): tests/lsp/sessions/private_fields.log.\n// klc-env: KLC_PRIVATE_FIELDS=1\nuse geo;\nuse geo.{Circle};\nuse process;\n\nfn lit() -> Circle {\n    Circle { x: 1, r: 2 }\n}\n\nfn read(c: *const Circle) -> i64 {\n    c.x + c.r\n}\n\nfn match_it(c: Circle) -> i64 {\n    let Circle { x } = c;\n    let geo.Pair { a, b } = geo.pair(1, 2);\n    x + a\n}\n\nfn library(e: process.ExitStatus) {\n    print(e.raw, \"\\n\");\n}\n\nfn main() {\n    let c = Circle.new(1, 2);\n    let l = geo.line();\n    let b = geo.box2();\n    print(l.to, l.tag.n, b.h, \"\\n\");\n    let p = geo.pair(1, 2);\n    let q = geo.Box2 { w: 1 };\n    print(p., c.radius(), \"\\n\");\n}\n"}]}}
+p
+> 180
+{"jsonrpc":"2.0","id":20,"method":"textDocument/completion","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/private_fields/main.kl"},"position":{"line":31,"character":12}}}
+p
+> 896
+{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/private_fields/main.kl","version":6},"contentChanges":[{"text":"// Private fields in the editor (PF2, SELF_HOSTING_PLAN §155): tests/lsp/sessions/private_fields.log.\n// klc-env: KLC_PRIVATE_FIELDS=1\nuse geo;\nuse geo.{Circle};\nuse process;\n\nfn lit() -> Circle {\n    Circle { x: 1, r: 2 }\n}\n\nfn read(c: *const Circle) -> i64 {\n    c.x + c.r\n}\n\nfn match_it(c: Circle) -> i64 {\n    let Circle { x } = c;\n    let geo.Pair { a, b } = geo.pair(1, 2);\n    x + a\n}\n\nfn library(e: process.ExitStatus) {\n    print(e.raw, \"\\n\");\n}\n\nfn main() {\n    let c = Circle.new(1, 2);\n    let l = geo.line();\n    let b = geo.box2();\n    print(l.to, l.tag., b.h, \"\\n\");\n    let p = geo.pair(1, 2);\n    let q = geo.Box2 { w: 1 };\n    print(p.b, c.radius(), \"\\n\");\n}\n"}]}}
+p
+> 180
+{"jsonrpc":"2.0","id":21,"method":"textDocument/completion","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/private_fields/main.kl"},"position":{"line":28,"character":22}}}
+p
+> 896
+{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/private_fields/main.kl","version":7},"contentChanges":[{"text":"// Private fields in the editor (PF2, SELF_HOSTING_PLAN §155): tests/lsp/sessions/private_fields.log.\n// klc-env: KLC_PRIVATE_FIELDS=1\nuse geo;\nuse geo.{Circle};\nuse process;\n\nfn lit() -> Circle {\n    Circle { x: 1, r: 2 }\n}\n\nfn read(c: *const Circle) -> i64 {\n    c.x + c.r\n}\n\nfn match_it(c: Circle) -> i64 {\n    let Circle { x } = c;\n    let geo.Pair { a, b } = geo.pair(1, 2);\n    x + a\n}\n\nfn library(e: process.ExitStatus) {\n    print(e.raw, \"\\n\");\n}\n\nfn main() {\n    let c = Circle.new(1, 2);\n    let l = geo.line();\n    let b = geo.box2();\n    print(l.to, l.tag.n, b., \"\\n\");\n    let p = geo.pair(1, 2);\n    let q = geo.Box2 { w: 1 };\n    print(p.b, c.radius(), \"\\n\");\n}\n"}]}}
+p
+> 180
+{"jsonrpc":"2.0","id":22,"method":"textDocument/completion","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/private_fields/main.kl"},"position":{"line":28,"character":27}}}
+p
+> 59
+{"jsonrpc":"2.0","id":23,"method":"shutdown","params":null}
+p
+> 47
+{"jsonrpc":"2.0","method":"exit","params":null}

@@ -264,6 +264,9 @@ pub struct Set {
     /// `--lib`: the embedded libraries.
     lib: bool,
     private: bool,
+    /// Private fields are checked (PF1, collect.kl `private_fields`): a field without `pub` is left
+    /// out unless `private`, and one with it shows it.
+    closed: bool,
     /// What each name (an item's, a type's member's `TYPE::name`) links to.
     targets: collections.StrMap<Link>,
     mods: Modules,
@@ -604,6 +607,11 @@ fn has_dot(t: str) -> bool {
 }
 
 impl Set {
+    /// Is field `f` documented (private fields, PF1)?
+    fn field_shown(self, f: *const ast.FieldDecl) -> bool {
+        !self.closed || self.private || f.public
+    }
+
     fn lookup(self, key: str) -> Option<Link> {
         match self.targets.get(key) {
             Some(l) => Some(Link { page: l.page, anchor: l.anchor.clone() }),
@@ -1787,7 +1795,7 @@ fn once(seen: *collections.StrSet, id: *String) {
 fn build(ld: Loaded, opts: *const Options) -> Set {
     PART_LINES = [];
     var l = ld;
-    var b = B { set: Set { base_dir: [], pages: [], lib: opts.lib, private: opts.private, targets: collections.StrMap.new(), mods: take(&l.mods), sy: take(&l.sy) }, tree: take(&l.tree), src: take(&l.src) };
+    var b = B { set: Set { base_dir: [], pages: [], lib: opts.lib, private: opts.private, closed: collect.private_fields(), targets: collections.StrMap.new(), mods: take(&l.mods), sy: take(&l.sy) }, tree: take(&l.tree), src: take(&l.src) };
     let module = take(&l.m);
     let main_here = has_main(&module, &b.set.sy);
     let first = if opts.lib { 1 } else { 0 };
@@ -1893,6 +1901,9 @@ fn build(ld: Loaded, opts: *const Options) -> Set {
                     b.set.targets.insert(key, link_of(p, format("struct.", n)[..]));
                     for fi in 0..s.fields.len {
                         let f = b.tree.fields[b.tree.at(s.fields, fi)];
+                        if !b.set.field_shown(&f) {
+                            continue;
+                        }
                         let fname = b.set.sy.text(f.name.name);
                         b.set.targets.insert(format(key, "::", fname)[..], link_of(p, format("field.", n, ".", fname)[..]));
                     }
@@ -2642,9 +2653,33 @@ fn build_item(b: *B, k: *const Knowledge, module: *const Module, it: ast.Item, p
             }
             var hi = s.name.span.hi as i64;
             var any_hi = false;
+            // The named fields shown and left out (private ones, PF1).
+            var shown = 0;
+            var hidden = 0;
+            for i in 0..s.fields.len {
+                let f = b.tree.fields[b.tree.at(s.fields, i)];
+                if f.bits.is_none() || b.set.sy.text(f.name.name) != "_" {
+                    if b.set.field_shown(&f) {
+                        shown += 1;
+                    } else {
+                        hidden += 1;
+                    }
+                }
+            }
             for i in 0..s.fields.len {
                 let f = b.tree.fields[b.tree.at(s.fields, i)];
                 let fname = b.set.sy.text(f.name.name);
+                let fh = b.tree.types[f.ty].span.hi as i64;
+                if !any_hi || fh > hi {
+                    hi = fh;
+                    any_hi = true;
+                }
+                // (A bitfield's padding, `_`, goes with the private ones: it says nothing alone.)
+                let padding = f.bits.is_some() && fname == "_";
+                let skip = if padding { hidden > 0 } else { !b.set.field_shown(&f) };
+                if skip {
+                    continue;
+                }
                 var ms: [dyn]Piece = [];
                 ms.push(piece(fname, "", None));
                 ms.push(piece(": ", "", None));
@@ -2658,20 +2693,23 @@ fn build_item(b: *B, k: *const Knowledge, module: *const Module, it: ast.Item, p
                     ms.push(piece(format(" ", ns)[..], "", None));
                 }
                 sig.push(piece("    ", "", None));
+                if b.set.closed && f.public {
+                    sig.push(piece("pub", "kw", None));
+                    sig.push(piece(" ", "", None));
+                }
                 for j in 0..ms.len {
                     sig.push(clone_piece(&ms[j]));
                 }
                 sig.push(piece(",\n", "", None));
-                let fh = b.tree.types[f.ty].span.hi as i64;
-                if !any_hi || fh > hi {
-                    hi = fh;
-                    any_hi = true;
-                }
-                if f.bits.is_some() && fname == "_" {
+                if padding {
                     continue;
                 }
                 let fl = line_of(&b.src, f.name.span);
                 members.push(member(fname, format("field.", name, ".", fname)[..], ms, member_doc(t, ls, fl, line), fl));
+            }
+            if hidden > 0 {
+                sig.push(piece(if shown > 0 { "    // some fields are private" } else { "    // its fields are private" }, "com", None));
+                sig.push(piece("\n", "", None));
             }
             if s.fields.len > 0 {
                 sig.push(piece("}", "", None));

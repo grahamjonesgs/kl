@@ -24912,3 +24912,98 @@ sites and `rename_p9b.py` are clean. gates.sh `--only` build-info, corpus, expec
 (1,699), lintrepo, unitgold (777), unittests, frozen (52,714), lspgold (5,707) and fixedpoint: all
 pass. No existing record changed; 109 were added, all of the new tests (tests/ir.sums has 6 lines
 more). suite.rs `private_fields` (23 jobs) and `klctest` (3) pass.
+
+## 155. PF2: private fields in the tools (2026-12-23)
+
+The language server, `klc doc`, the editors' grammars and the test tools for PF1's private fields
+(§148). Everything follows the hidden switch: without `KLC_PRIVATE_FIELDS=1` no answer changes.
+
+### 155.1 What was built
+
+- **One rule.** names.kl `field_open_in` is PF1's `field_open` as a function of the tables, which
+  the language server keeps (it has no `Names`); `field_marked` says that a field is `pub` and the
+  switch is on. collect.kl `private_fields` is the one place that reads the switch.
+- **Completion** after `.` leaves out the fields that the module of the cursor can't name, and a
+  path through one (`l.tag.`) offers nothing. The library is one crate, a part is its module.
+- **Hover** on a field or a struct shows `pub` before the fields that have it. A private field's
+  hover, definition and references work from a module that may not name it, since PF1 records the
+  use.
+- **"make `r` `pub`"** (lsp_fix.kl `offers`) edits the file that declares the field: `pub` goes
+  before the field's name wherever that is on its line, in the module, a part or the open buffer.
+  It is not offered for a type of the library, nor where the field's type is private to its module
+  (`pub` alone would be an error there).
+- **"make `h`, `d` `pub`"** (lsp_fix.kl `open_fields`, new) on a struct literal refused for its
+  private fields adds every missing `pub` in one edit.
+- **"end the pattern with `..`"** (check_patterns.kl `rest_edit`, new) on a pattern that leaves out
+  private fields: a checker's fix, so `klc check --fixes` and `klc lint --fix` have it too.
+- **Rename.** A trait's method can take the name of a field that is private to another module (rule
+  10); a public one still refuses it.
+- **`klc doc`** leaves private fields out of the declaration and of the members and says so in the
+  declaration: `// some fields are private`, or `// its fields are private`. A bitfield's padding
+  goes with them. `--private` shows all, `pub` before the public ones. A code span naming a left out
+  field is no link.
+- **Editors.** `pub` before a field is coloured in the VS Code and vim grammars; a field named
+  `pub` (`pub: i64`) is a plain name. vscode-test's test-pure.js checks the first; vim's was
+  checked by hand with vim's `synID`.
+- **unusedpub.py** lists `pub` fields that no other module names, by name alone as for methods.
+
+### 155.2 `// klc-env:` in the test tools
+
+No stored record changed its key or its meaning; a program with the line has more records.
+
+| tool | without the lines | with them |
+|---|---|---|
+| expect.py lint, lintrun, doc | the record there was | `KEY with klc-env` |
+| expect.py on tests/lint | | the file's lint and lintfix records (none has the line yet) |
+| lspgold.py gen, live gen, multidoc | the record there was | `KEY with klc-env` |
+| lspgold.py sessions | `sessions F without klc-env` | `sessions F`, `live sessions F` |
+| sh6.py applyfix, sites --count, props (replay, cache, rename) | | as the file or the session says |
+
+lspgold.py's fault, batch, compl and columns families don't read the lines.
+
+New tests: tests/lsp/private_fields and private_fields_names with four sessions (the fixes from
+disk; with the module and the part open and changed; the patterns; renames, references, semantic
+tokens, outline), tests/doc/private (`doc ... (structs)`: the text of every struct's page, both
+switches, with and without `--private`), tests/run and tests/fail/self_qualified (155.4).
+
+### 155.3 Departures
+
+- **No completion inside a struct literal or a pattern.** The server offers no field names there
+  today, for any struct. Adding that would change records with the switch off, so it is a feature
+  of its own, not part of PF2.
+- **No semantic token** for `pub`: the server sends tokens for lifetimes and labels only, and a new
+  type changes the legend in every `initialize`. The grammars colour `pub`. A lifetime in a `pub`
+  field keeps its token (tested).
+- **The outline** shows no `pub` on a field, as it shows none on an item.
+- Renaming a field onto a private field of the same struct is still refused, also from a module
+  that can't see it: a struct can't have both.
+
+### 155.4 `Self` in `impl Trait for m.Type`
+
+The bug §148.4 found was wider than `Self { .. }`: every use of `Self` as a value (`Self.new()`,
+`Self.V`, a pattern) was refused in an impl whose type is written with its module. The parser
+replaces `Self` by the header's type only when that has no `.`; the condition is gone (parser.kl),
+and merge.kl's `path` no longer repeats a bad header's error at each `Self` (the copies' spans are
+the `Self`s). In its own commit, with tests/run/self_qualified and tests/fail/self_qualified.
+Renaming the type leaves `Self` alone (private_fields_names.log).
+
+### 155.5 What the flag day (PF3) must do for the tools
+
+1. collect.kl `private_fields`: return true (`KLC_OPEN_FIELDS=1` off, if frozen.py needs it). The
+   checker, the language server and `klc doc` all follow. Then remove the function and `Set.closed`,
+   and `-1` as `StructDef.module`'s "unchecked", if no way back is kept.
+2. The `// klc-env: KLC_PRIVATE_FIELDS=1` lines go: tests/run/private_fields*, tests/fail/
+   private_fields*, tests/lsp/private_fields*, tests/doc/private, and the same line in the texts of
+   tests/lsp/sessions/private_fields*.log (each `> N` is its message's length: rewrite them with
+   sh6.py's `read_log` and `log_bytes`; removing the line also moves every position after it, so
+   blank it instead: `//`). With them go the records `... with klc-env` and `... without klc-env`
+   (they are reported stale; `--update-all` drops them) and expect.py's `without klc-env` builds.
+   The tools' support for `// klc-env:` can stay for the next switch.
+3. klk/tools/sh6-unreached.txt: drop `ide.use_ check:closed_lit#1`, `#2` and
+   `fix check:struct_pattern#1`; the count then fails if one is still unreached.
+4. Records that change with the default, to be looked at and stored: @RECORDS@
+5. `python3 klk/tools/unusedpub.py` after the script has added klk's `pub`s: no field may be
+   `unused` or `local` (on PF1's flagged copy: 1,607 used, none else).
+6. Rebuild and install the editor's klc and the grammars for Graham's VS Code and vim
+   (editors/install-vscode.sh; the vim file is copied by hand).
+7. klk/ARCHITECTURE.md section 8: drop the switch's row and the sentence before the table that names it.

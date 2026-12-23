@@ -598,7 +598,7 @@ The switches for klc's own tests change what klc does, so nothing but a test set
 | `KLK_EXPR_SHIFT=N` | ast.kl `expr_shift` | the syntax tree's expression chunks are 2^N (4 to 20; default 16): no output changes, only the memory | by hand (stages.py's retired `chunks` form) |
 | `KLK_PHASES=1` | pipeline.kl `phase`, `phase_note` | each phase's end, the clock and VmRSS/VmHWM on stderr (SH4-4's memory measurements) | fixedpoint.sh (stage 2), by hand |
 | `KLC_NO_I_LIBS=1`, `KLC_NO_J_LIBS=1` | pipeline.kl, dumpcmd.kl, doc.kl, genboard.kl (modules.kl `Env.no_i`, `no_j`) | the loader leaves out milestone I's modules (ops, num, fixed, iter), or J's library regions (libregions.kl: the iterator methods that take closures) | oracle.py's loader forms; `KLC_NO_J_LIBS` also tests/unitmisc.rs |
-| `KLC_PRIVATE_FIELDS=1` | collect.kl `collect` (names.kl `Names.closed_fields`) | private fields are checked: a field without `pub` can be named only in its struct's module (PF1, SELF_HOSTING_PLAN §148). Off, `pub` on a field is accepted and does nothing. Not in `HELP_ENV`: it goes at the flag day (PF3) | tests/run and tests/fail (`// klc-env:`) |
+| `KLC_PRIVATE_FIELDS=1` | collect.kl `private_fields`: `collect` (names.kl `Names.closed_fields`) and doc.kl `Set.closed` | private fields are checked: a field without `pub` can be named only in its struct's module (PF1, SELF_HOSTING_PLAN §148). Off, `pub` on a field is accepted and does nothing. Not in `HELP_ENV`: it goes at the flag day (PF3). The language server's hover, completion, rename and fixes, and `klc doc`, follow it (PF2, §155) | tests (`// klc-env:`: suite.rs, expect.py, lspgold.py, sh6.py) |
 | `KLK_LINT_SPOIL=NAME` | lint.kl `round_fixes` | `lint --fix`: each file's first fix of lint NAME gets a stray `@`, so it fails and the others must still go in | tests/lint (`// lint-env:`) |
 | `KLK_LINT_PROBE=1` | lint.kl `round_fixes` | `lint --fix` also applies the editor's probe fixes (`single_match`'s and `question_mark`'s `match` form) | tests/lint |
 | `KLK_LINT_PAUSE=1` | lint.kl | `lint --fix` waits for a line on stdin before it writes | expect.py (`lint --fix` never damages the file: KF21, §131) |
@@ -986,7 +986,9 @@ violation looks like. The references name klk modules; the plans' wording is in 
     `impl_clashes` ask so that a hidden field doesn't hide a method. Relied on: nothing after the
     checker, which works on field numbers; a missed place lets a program name a private field, and
     nothing worse. A new form that names a field needs the call, and a case in
-    tests/fail/private_fields.
+    tests/fail/private_fields. The tools ask the same rule, `names.field_open_in` (PF2, §155):
+    lsp_common.kl `field_seen` for a position in the editor (completion, rename, the fixes);
+    `klc doc` goes by the declaration's `pub` alone.
 
 ## 10. Where to start
 
