@@ -6892,14 +6892,14 @@ tree| out/builtins.html file 644 n1 4628874d9de868c2
 tree| out/index.html file 644 n1 4dfd2cc5943595fa
 tree| out/main.html file 644 n1 6ead345d9c6e34f6
 tree| out/main.kl.html file 644 n1 7341409bddf82e2a
-tree| prog/ext.c file 644 n1 15eb4165e83ee6ad
+tree| prog/ext.c file 644 n1 53b2f357920fde78
 tree| prog/main.kl file 644 n1 90f9dc38ba18872b
 
 == doc tests/run/ffi_ext/main.kl --fragment
 status 0
 tree| frag.html file 644 n1 440b477c31eed162
 tree| prog dir 755
-tree| prog/ext.c file 644 n1 15eb4165e83ee6ad
+tree| prog/ext.c file 644 n1 53b2f357920fde78
 tree| prog/main.kl file 644 n1 90f9dc38ba18872b
 
 == doc tests/run/ffi_ext/main.kl --private
@@ -6911,7 +6911,7 @@ tree| out/builtins.html file 644 n1 21b96e64caf7b425
 tree| out/index.html file 644 n1 43014f1e9b4a0284
 tree| out/main.html file 644 n1 15a90935798e96c7
 tree| out/main.kl.html file 644 n1 896fcd582946189d
-tree| prog/ext.c file 644 n1 15eb4165e83ee6ad
+tree| prog/ext.c file 644 n1 53b2f357920fde78
 tree| prog/main.kl file 644 n1 90f9dc38ba18872b
 
 == doc tests/run/ffi_float/main.kl
@@ -7188,6 +7188,37 @@ tree| out/main.html file 644 n1 3594e9279d69bfe0
 tree| out/main.kl.html file 644 n1 d29f8fcd2320dd40
 tree| prog/cdata.c file 644 n1 cc64f7336382868e
 tree| prog/main.kl file 644 n1 0087dc03c8c5650c
+
+== doc tests/run/ffi_unnamed_bits/main.kl
+status 0
+out| klc doc: wrote out (1 modules, 0 items, 4 files); open out/index.html
+tree| out dir 755
+tree| prog dir 755
+tree| out/builtins.html file 644 n1 4628874d9de868c2
+tree| out/index.html file 644 n1 4dfd2cc5943595fa
+tree| out/main.html file 644 n1 765742f6d4bf816a
+tree| out/main.kl.html file 644 n1 91b5d927f77e9a46
+tree| prog/ext.c file 644 n1 52f1dab656ebd6f7
+tree| prog/main.kl file 644 n1 311c25fdca351f7c
+
+== doc tests/run/ffi_unnamed_bits/main.kl --fragment
+status 0
+tree| frag.html file 644 n1 be2b6378cca8ba29
+tree| prog dir 755
+tree| prog/ext.c file 644 n1 52f1dab656ebd6f7
+tree| prog/main.kl file 644 n1 311c25fdca351f7c
+
+== doc tests/run/ffi_unnamed_bits/main.kl --private
+status 0
+out| klc doc: wrote out (1 modules, 28 items, 4 files); open out/index.html
+tree| out dir 755
+tree| prog dir 755
+tree| out/builtins.html file 644 n1 a06f4acb2ffbaf9d
+tree| out/index.html file 644 n1 f92d32fca7c4827c
+tree| out/main.html file 644 n1 8c2d85edeb6210eb
+tree| out/main.kl.html file 644 n1 192dd117b81849e3
+tree| prog/ext.c file 644 n1 52f1dab656ebd6f7
+tree| prog/main.kl file 644 n1 311c25fdca351f7c
 
 == doc tests/run/ffi_varargs/main.kl
 status 0

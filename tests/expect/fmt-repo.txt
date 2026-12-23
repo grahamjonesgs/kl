@@ -1610,6 +1610,9 @@ same
 == fmt klk/symtab.kl
 same
 
+== fmt klk/targets.kl
+same
+
 == fmt klk/testrun.kl
 same
 
@@ -9641,6 +9644,9 @@ same
 same
 
 == fmt tests/run/ffi_unions/main.kl
+same
+
+== fmt tests/run/ffi_unnamed_bits/main.kl
 same
 
 == fmt tests/run/ffi_varargs/main.kl

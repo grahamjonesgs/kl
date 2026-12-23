@@ -1811,6 +1811,9 @@ status 0
 == lint tests/run/ffi_unions/main.kl
 status 0
 
+== lint tests/run/ffi_unnamed_bits/main.kl
+status 0
+
 == lint tests/run/ffi_varargs/main.kl
 status 0
 

@@ -117,13 +117,13 @@ cmd| ld.lld -T {kit}/rt/klausscpu.ld --gc-sections -o {job}/w/out {ktmp}/crt0.o 
 
 == driver build klausscpu-none --lib
 status 1
-err| klc: a library for C (--lib) is for x86_64-linux and klausscpu-linux, not bare metal (klausscpu-none)
+err| klc: a library for C (--lib) is for x86_64-linux, klausscpu-linux and arm64-macos, not bare metal (klausscpu-none)
 err|   a bare-metal C program starts in klausscpu-runtime's crt0, which runs no constructors (Kl's runtime couldn't set itself up) and halts
 err|   when main returns (no leak report); a bare-metal Kl program calls C instead: build it with `fn main` and give klc the C files
 
 == driver build klausscpu-none --lib -O2 -g
 status 1
-err| klc: a library for C (--lib) is for x86_64-linux and klausscpu-linux, not bare metal (klausscpu-none)
+err| klc: a library for C (--lib) is for x86_64-linux, klausscpu-linux and arm64-macos, not bare metal (klausscpu-none)
 err|   a bare-metal C program starts in klausscpu-runtime's crt0, which runs no constructors (Kl's runtime couldn't set itself up) and halts
 err|   when main returns (no leak report); a bare-metal Kl program calls C instead: build it with `fn main` and give klc the C files
 

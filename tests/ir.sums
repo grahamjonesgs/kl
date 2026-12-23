@@ -546,6 +546,9 @@ db12f456c6a63580 klausscpu-linux tests/run/ffi_same_c/main.kl
 316222ca6834017e x86_64-linux tests/run/ffi_unions/main.kl
 75e01f12c0e29687 klausscpu-linux tests/run/ffi_unions/main.kl
 f9045d9f04cd91c5 klausscpu-none tests/run/ffi_unions/main.kl
+f4d9e136fbe2364a x86_64-linux tests/run/ffi_unnamed_bits/main.kl
+641a8f0e991f792c klausscpu-linux tests/run/ffi_unnamed_bits/main.kl
+b95582156b6af994 klausscpu-none tests/run/ffi_unnamed_bits/main.kl
 115b42033eadafe9 x86_64-linux tests/run/ffi_varargs/main.kl
 280936fdeda836b7 klausscpu-linux tests/run/ffi_varargs/main.kl
 07fda3408b072421 klausscpu-none tests/run/ffi_varargs/main.kl
