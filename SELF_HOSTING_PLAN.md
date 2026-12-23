@@ -24800,3 +24800,13 @@ So the plan is complete apart from those. What the steps left behind, and the ol
 and parked items, are in OPEN_ITEMS.md. Two checks are recorded there: a full board run of the klc of
 main 6acf13a3, running on 2026-12-23 (its result to be recorded), and the confirmation that KF19's
 board run is empty by construction.
+
+### 147.3 Checks
+
+On the first commit (f20e34eb): `bootstrap/build.sh` holds the fixed point (IR_b == IR_c, 84,414,078
+bytes x86_64-linux, 84,414,787 klausscpu-linux, the sizes of §145.6); `klc fmt --check klk/*.kl` and
+`klc lint -D warnings klk/main.kl klk/tools.kl` clean; `rename_p9b.py --check` renamed; `sh6.py
+sites` unchanged; build-guide-html.py builds. Each changed .kl file is main's with full-line comments
+removed, and keeps its line count. The full gates (inside the lock; ~/.cache/kl-docs2-tmp/
+gates-full.log): **PASS, all 16 gates**, first run, nothing stored (expect, frozen, lspgold, props,
+applyfix 0 differ; suite 16,685 passed).
