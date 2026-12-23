@@ -7,7 +7,7 @@
 //! name with a literal to mean "hosted" or "KlaussCPU".
 //!
 //! Entry points: `is_target` and `is_host_name` (the names `--target` and `KLC_HOST` take, `TARGET_LIST` and
-//! `HOST_LIST` in a message), `is_hosted`, `default_mmio`, `is_board_linux`, `arch_of`, `layout_of`, `triple_of`.
+//! `HOST_LIST` in a message), `is_hosted`, `default_mmio`, `is_board_linux`, `is_macos`, `no_driver`, `arch_of`, `layout_of`, `triple_of`.
 //!
 //! The functions are imported by name (`use targets.{is_hosted};`), and the module isn't `target`,
 //! which is a variable in most of its users.
@@ -41,7 +41,7 @@ struct Target {
     triple: str,
 }
 
-let TARGETS: [3]Target = [
+let TARGETS: [4]Target = [
     Target {
         name: "x86_64-linux",
         arch: Arch.X86_64,
@@ -54,12 +54,22 @@ let TARGETS: [3]Target = [
     },
     Target { name: "klausscpu-linux", arch: Arch.Klausscpu, hosted: true, host: true, mmio: "linux", macos: false, layout: "e-m:e-p:64:64-i64:64-n32:64", triple: "klausscpu-unknown-linux-musl" },
     Target { name: "klausscpu-none", arch: Arch.Klausscpu, hosted: false, host: false, mmio: "direct", macos: false, layout: "e-m:e-p:64:64-i64:64-n32:64", triple: "klausscpu-unknown-unknown-elf" },
+    Target {
+        name: "arm64-macos",
+        arch: Arch.Arm64,
+        hosted: true,
+        host: true,
+        mmio: "mock",
+        macos: true,
+        layout: "e-m:o-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-n32:64-S128-Fn32",
+        triple: "arm64-apple-macosx14.0.0",
+    },
 ];
 
 /// The targets' names, for a message.
-pub let TARGET_LIST: str = "x86_64-linux, klausscpu-linux or klausscpu-none";
+pub let TARGET_LIST: str = "x86_64-linux, klausscpu-linux, arm64-macos or klausscpu-none";
 /// The hosts' names, for a message.
-pub let HOST_LIST: str = "x86_64-linux or klausscpu-linux";
+pub let HOST_LIST: str = "x86_64-linux, klausscpu-linux or arm64-macos";
 
 /// The place of target `t` in `TARGETS`; -1 for a name that is no target.
 fn find(t: str) -> i64 {
@@ -114,6 +124,24 @@ pub fn is_macos(t: str) -> bool {
     TARGETS[at(t)].macos
 }
 
+/// Is `--mmio linux` (`linux`: it was given) refused for target `t`? macOS has no klausscpu-mmio
+/// driver (`NO_DRIVER`).
+pub fn no_driver(t: str, linux: bool) -> bool {
+    linux && is_macos(t)
+}
+
+/// The message for `no_driver`.
+pub let NO_DRIVER: str = "--mmio linux is Linux's klausscpu-mmio driver, which macOS hasn't: arm64-macos has only --mmio mock (the default)";
+
+/// The language server's target until the client names one, on `host` (build.kl `host_known`'s): a
+/// Mac's own; x86_64-linux elsewhere, on the board and an unknown machine too.
+pub fn editor_target(host: Result<String, String>) -> str<'static> {
+    match host {
+        Ok(h) if is_macos(h[..]) => "arm64-macos",
+        _ => "x86_64-linux",
+    }
+}
+
 pub fn arch_of(t: str) -> Arch {
     TARGETS[at(t)].arch
 }
@@ -127,7 +155,7 @@ pub fn triple_of(t: str) -> str<'static> {
 }
 
 test fn the_table() {
-    assert(is_target("x86_64-linux") && is_target("klausscpu-linux") && is_target("klausscpu-none"));
+    assert(is_target("x86_64-linux") && is_target("klausscpu-linux") && is_target("klausscpu-none") && is_target("arm64-macos"));
     assert(!is_target("") && !is_target("x86_64") && !is_target("klausscpu"));
     assert(is_host_name("x86_64-linux") && is_host_name("klausscpu-linux") && !is_host_name("klausscpu-none") && !is_host_name("sparc"));
     assert(is_hosted("x86_64-linux") && is_hosted("klausscpu-linux") && !is_hosted("klausscpu-none"));
@@ -135,6 +163,9 @@ test fn the_table() {
     assert_eq(default_mmio("x86_64-linux"), "mock");
     assert_eq(default_mmio("klausscpu-linux"), "linux");
     assert_eq(default_mmio("klausscpu-none"), "direct");
+    assert(is_host_name("arm64-macos") && is_hosted("arm64-macos") && is_macos("arm64-macos") && !is_board_linux("arm64-macos") && !is_macos("x86_64-linux"));
+    assert_eq(default_mmio("arm64-macos"), "mock");
+    assert(no_driver("arm64-macos", true) && !no_driver("arm64-macos", false) && !no_driver("x86_64-linux", true));
     // (The texts name every target, and every host.)
     for t in TARGETS.iter() {
         assert(names_in(TARGET_LIST, t.name));

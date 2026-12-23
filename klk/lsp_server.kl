@@ -97,7 +97,8 @@ use paths;
 use textfmt;
 use lsp_symbols;
 use pipeline;
-use targets.{is_target};
+use build;
+use targets.{is_target, editor_target};
 
 /// An open document.
 pub struct Doc {
@@ -543,7 +544,7 @@ impl Server {
                 lsp_log.PROBES.specs.push(s.n);
             }
         }
-        Server { log: Log.from_env(), docs: [], target: format("x86_64-linux"), shutdown: false, doc_changes: false, faults: faults, ctl: ctl, replaying: false, restoring: false, poisoned: [], nocache: env_on("KLK_LSP_NOCACHE"), gen: 0, cachecheck: env_on("KLK_LSP_CACHECHECK"), checking: false, lost: [], lost_open: [], capturing: false, captured: [], slow: [], publishing: false, abandoned: false, stats: env_on("KLK_LSP_STATS") }
+        Server { log: Log.from_env(), docs: [], target: format(editor_target(build.host_known())), shutdown: false, doc_changes: false, faults: faults, ctl: ctl, replaying: false, restoring: false, poisoned: [], nocache: env_on("KLK_LSP_NOCACHE"), gen: 0, cachecheck: env_on("KLK_LSP_CACHECHECK"), checking: false, lost: [], lost_open: [], capturing: false, captured: [], slow: [], publishing: false, abandoned: false, stats: env_on("KLK_LSP_STATS") }
     }
 
     /// Tells the supervisor `line` (a worker's control line; nothing alone, or while replaying

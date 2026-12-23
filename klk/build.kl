@@ -78,60 +78,73 @@ impl Tmp {
     }
 }
 
-/// The machine klk runs on: `x86_64-linux` or `klausscpu-linux` (`host_known`). On any other
+/// The machine klk runs on: `x86_64-linux`, `klausscpu-linux` or `arm64-macos` (`host_known`). On any other
 /// machine klk stops: a message naming the machine, exit status 2.
 pub fn host() -> String {
     match host_known() {
         Ok(h) => h,
         Err(m) => {
-            os.eprint("klc: this machine is `", m, "`: klc runs on x86_64 Linux (the PC) and on the board's Linux (klausscpu); set KLC_HOST to ", HOST_LIST, " to say which this is\n");
+            os.eprint("klc: this machine is `", m, "`: klc runs on x86_64 Linux (the PC), on the board's Linux (klausscpu) and on macOS (arm64); set KLC_HOST to ", HOST_LIST, " to say which this is\n");
             os.exit(2);
         }
     }
 }
 
 /// The machine klk runs on: `KLC_HOST` if it names a host (it pretends to be the other one,
-/// SH6c), else the kernel's `arch` (`/proc/sys/kernel/arch`, else `uname -m`) as
-/// `host_of_machine` reads it. Err: the machine's name (`unknown` if neither says), which is
-/// neither host.
+/// SH6c), else the kernel's name and `arch` (`/proc/sys/kernel/arch`, which only Linux has, else
+/// `uname -sm`) as `host_of_machine` reads them. Err: the machine's name (`unknown` if neither
+/// says; with the system's before it when that isn't Linux), which is no host.
 pub fn host_known() -> Result<String, String> {
     if let Some(h) = os.getenv("KLC_HOST") {
         if is_host_name(h) {
             return Ok(format(h));
         }
     }
+    var system = format("Linux");
     var arch: String = [];
     if let Ok(t) = os.read_file("/proc/sys/kernel/arch") {
         arch = t;
-    } else if let Ok(o) = process.Command.new("uname").arg("-m").output() {
-        arch = o.stdout;
+    } else if let Ok(o) = process.Command.new("uname").arg("-sm").output() {
+        let both = trim(o.stdout[..]);
+        var k = 0;
+        while k < both.len && both[k] != ' ' {
+            k += 1;
+        }
+        system = format(both[..k]);
+        arch = format(trim(both[if k < both.len { k + 1 } else { k }..]));
     }
     let m = trim(arch[..]);
-    match host_of_machine(m) {
+    match host_of_machine(system[..], m) {
         Some(h) => Ok(format(h)),
-        None => Err(if m.len == 0 { format("unknown") } else { format(m) }),
+        None => Err(if m.len == 0 { format("unknown") } else if system == "Linux" { format(m) } else { format(system, " ", m) }),
     }
 }
 
-/// The host a machine name (`uname -m`) means: `x86_64` the PC's x86_64-linux, `klausscpu` the
-/// board's klausscpu-linux; None for any other (an Arm or RISC-V machine was once taken for the
-/// board).
-fn host_of_machine(m: str) -> Option<str<'static>> {
-    if m == "x86_64" {
+/// The host a system's and a machine's name (`uname -s` and `-m`) mean: under Linux `x86_64` the
+/// PC's x86_64-linux and `klausscpu` the board's klausscpu-linux, under macOS (`Darwin`) `arm64`
+/// arm64-macos; None for any other (an Arm or RISC-V machine was once taken for the board; a Mac
+/// says x86_64 to a program Rosetta runs, which no klc is).
+fn host_of_machine(system: str, m: str) -> Option<str<'static>> {
+    if system == "Linux" && m == "x86_64" {
         Some("x86_64-linux")
-    } else if m == "klausscpu" {
+    } else if system == "Linux" && m == "klausscpu" {
         Some("klausscpu-linux")
+    } else if system == "Darwin" && m == "arm64" {
+        Some("arm64-macos")
     } else {
         None
     }
 }
 
 test fn machines_and_hosts() {
-    assert_eq(host_of_machine("x86_64"), Some("x86_64-linux"));
-    assert_eq(host_of_machine("klausscpu"), Some("klausscpu-linux"));
-    assert(host_of_machine("aarch64").is_none());
-    assert(host_of_machine("riscv64").is_none());
-    assert(host_of_machine("").is_none());
+    assert_eq(host_of_machine("Linux", "x86_64"), Some("x86_64-linux"));
+    assert_eq(host_of_machine("Linux", "klausscpu"), Some("klausscpu-linux"));
+    assert_eq(host_of_machine("Darwin", "arm64"), Some("arm64-macos"));
+    assert(host_of_machine("Darwin", "x86_64").is_none());
+    assert(host_of_machine("Linux", "arm64").is_none());
+    assert(host_of_machine("Linux", "aarch64").is_none());
+    assert(host_of_machine("Linux", "riscv64").is_none());
+    assert(host_of_machine("", "").is_none());
 }
 
 /// `s` without trailing white space.
@@ -371,7 +384,7 @@ fn c_object(k: i64, c: str) -> String {
     format("c", k, "-", stem, ".o")
 }
 
-pub let LIB_BAREMETAL: str = "klc: a library for C (--lib) is for x86_64-linux and klausscpu-linux, not bare metal (klausscpu-none)\n  a bare-metal C program starts in klausscpu-runtime's crt0, which runs no constructors (Kl's runtime couldn't set itself up) and halts\n  when main returns (no leak report); a bare-metal Kl program calls C instead: build it with `fn main` and give klc the C files";
+pub let LIB_BAREMETAL: str = "klc: a library for C (--lib) is for x86_64-linux, klausscpu-linux and arm64-macos, not bare metal (klausscpu-none)\n  a bare-metal C program starts in klausscpu-runtime's crt0, which runs no constructors (Kl's runtime couldn't set itself up) and halts\n  when main returns (no leak report); a bare-metal Kl program calls C instead: build it with `fn main` and give klc the C files";
 
 /// `klc build` from the IR on: the program's executable (or `--lib`'s
 /// archive and header) at `o.output`. `process_`: the program loads

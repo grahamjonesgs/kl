@@ -99,7 +99,7 @@ use lint_fix.{FileEdit};
 use lint_fix;
 use lint_scope;
 use lintnames;
-use targets.{TARGET_LIST, is_target, is_hosted};
+use targets.{TARGET_LIST, NO_DRIVER, no_driver, is_target, is_hosted};
 
 let ALLOW: i64 = lintnames.ALLOW;
 let WARN: i64 = lintnames.WARN;
@@ -308,6 +308,9 @@ pub fn run(args: []const str) -> i64 {
         } else {
             o.files.push(format(a));
         }
+    }
+    if no_driver(o.target[..], o.mmio == Some(format("linux"))) {
+        return usage_error(NO_DRIVER);
     }
     if o.lib {
         if o.files.len > 0 {
