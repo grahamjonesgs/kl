@@ -24815,6 +24815,7 @@ The full search covered errno, signals, open and fcntl flags, /proc, /dev, prctl
 **On the PC** at 2ee791c3 (log ~/.cache/kl-mac2c-tmp/run1.log): `bootstrap/build.sh`, the fixed point
 holds (84,432,433 and 84,433,222 bytes); `fmt --check` and `lint -D warnings` clean; `sh6.py sites`
 306, unchanged; `spilltest.sh` 0 failed; klc-tools killed by 12 signals (five times each), klc ends by
-the same one; with SIGTERM blocked, exit 143 as before, after 2 s (it was at once). `gates.sh --only
+the same one; the clang klc starts doesn't inherit the spill file, which klc holds open meanwhile;
+with SIGTERM blocked, exit 143 as before, after 2 s (it was at once). `gates.sh --only
 build-info,corpus,expect,lintrepo,unittests,lspgold,fixedpoint`: PASS, all 7, no record changed
 (expect 26,059 jobs and lspgold 5,683, 0 differ). The full gates and a board run weren't made.
