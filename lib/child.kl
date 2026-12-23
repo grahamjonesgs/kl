@@ -1,6 +1,6 @@
 //! Child processes with pipes (`use child;`): the part of `process` a server or a test runner
-//! needs and `process.Command` leaves out (SH6a). For the Linux targets only (x86_64-linux and
-//! klausscpu-linux), like `os` and `process`, whose `os.Error` and `process.ExitStatus` it uses.
+//! needs and `process.Command` leaves out (SH6a). For the hosted targets (x86_64-linux,
+//! klausscpu-linux, macOS), like `os` and `process`, whose `os.Error` and `process.ExitStatus` it uses.
 //!
 //! `Command.new(program)` takes the program's name (looked up in the `PATH` of this process)
 //! and its arguments one by one, with no shell in between. Each builder method **takes the

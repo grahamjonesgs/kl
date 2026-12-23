@@ -1658,6 +1658,26 @@ fn runtime_symbols_reserved() -> Result<(), String> {
             return Err(format!("the process helpers' C names must be free in a program that doesn't use `process`:\n{}", show(&o.stderr)));
         }
     }
+    // The names klrt.c calls on macOS only (its `__APPLE__` parts; `nm -u` of its object there,
+    // SELF_HOSTING_PLAN §152.2) are refused as exports at arm64-macos, the second list only in a
+    // program that loads the process family, and free at x86_64-linux.
+    {
+        let always = ["__error", "bzero", "getpid", "pthread_main_np", "pthread_threadid_np", "read"];
+        let process = ["_NSGetExecutablePath", "getppid", "kevent", "kqueue", "pthread_create", "pthread_detach", "pthread_sigmask", "realpath"];
+        let body: String = always.iter().chain(&process).map(|s| format!("export fn {s}() {{}}\n")).collect::<String>() + "fn main() {}\n";
+        let f = dir.join("exports-macos.kl");
+        for (lib, target) in [("", "arm64-macos"), ("process", "arm64-macos"), ("fs", "arm64-macos"), ("child", "arm64-macos"), ("", "x86_64-linux"), ("process", "x86_64-linux")] {
+            let head = if lib.is_empty() { String::new() } else { format!("use {lib};\n") };
+            std::fs::write(&f, head + &body).unwrap();
+            let o = klc(&["build", f.to_str().unwrap(), "--emit-ll", "-o", "-", "--target", target]);
+            let err = show(&o.stderr);
+            let mac = target == "arm64-macos";
+            let wrong: Vec<&&str> = always.iter().filter(|s| err.contains(&format!("error: `{s}` is")) != mac).chain(process.iter().filter(|s| err.contains(&format!("error: `{s}` is")) != (mac && !lib.is_empty()))).collect();
+            if o.status.success() == mac || !wrong.is_empty() {
+                return Err(format!("export fns of macOS's C names at {target}, `use {lib}`: {wrong:?} not as they should be:\n{err}"));
+            }
+        }
+    }
     // Milestone N's review: the functions klc's f64 code calls (libm's,
     // and compiler-rt's soft float on KlaussCPU), the undefined symbols of
     // f64 programs' objects at -O0 and -O2, can't be exported either.

@@ -66,10 +66,12 @@ round it, and Graham's decision.
 
 ### Modules and privacy
 
-- **open: directories of modules (`use a.b`), `pub use`, glob imports, mutual imports.** Modules
+- **open: directories of modules (`use a.b`), `pub use`, glob imports, mutual imports.** (Module
+  folders: in progress 2026-12-23, PLAN §148 to §157.) Modules
   can't use each other in a cycle; module parts (P8b) split one module over files, not this.
   History: §2, §1h items 26 and 41.
-- **open: private fields.** Every field of a `pub` struct is visible, so a library type can't keep
+- **open: private fields.** (In progress 2026-12-23, PLAN §148 to §157: the syntax and the check
+  are in, off until the flag day.) Every field of a `pub` struct is visible, so a library type can't keep
   an invariant its `unsafe` code needs; a program can read `it.s` of a borrowing iterator. History:
   §2, §1h item 13.
 - **open: methods of a type only in its own module** (module parts relax this within one module).
@@ -276,7 +278,11 @@ round it, and Graham's decision.
 
 ## Systems and hardware
 
-- **deferred: a native macOS ARM64 target** (steps M0 to M5): planned for later; needs a Mac with
+- **in progress: the interrupt check, a queue, and String's methods** (Graham, 2026-12-23; PLAN §148
+  to §157): refusing a program where `main` and a handler can overwrite each other's updates, a
+  queue between them, and a growable byte array's methods on String.
+- **in progress: a native macOS ARM64 target** (steps M0 to M5; 2026-12-23, PLAN §148 to §157; the
+  compiler's part, the runtime's and lib/'s are in). As it was planned: needs a Mac with
   SSH access and Homebrew's LLVM 21. Includes host detection for Darwin arm64 (today `klc` refuses
   any host but x86_64 and klausscpu) and decision 10 (the Linux library's clock and errno calls
   through runtime helpers), decided at step M0. PLAN §85.6; DECISIONS.md section 6.
@@ -318,9 +324,6 @@ round it, and Graham's decision.
 
 ## Checks still to run
 
-- **A full board run of the `klc` of today's main**: running 2026-12-23 on main 6acf13a3 (approved
-  by Graham; logs in ~/.cache/kl-fullboard-1223), result to be recorded. None is recorded after
-  the post-h2 steps before it (PLAN §128).
 - **The supervisor's confirmation that KF19's delta board run is empty by construction** (no
   program's IR or verdict changed). PLAN §103. Status not confirmed.
 
