@@ -26,14 +26,15 @@
 set -u
 # (The paths given are resolved against the caller's directory, before the `cd`: the L8 review's
 # n6, where a relative --klc left K empty.)
+. "$(dirname "$0")/../../bootstrap/host.sh" || exit 2
 K=
 TMP=
-JOBS=$(nproc)
+JOBS=$(cpus)
 MIN_PROGRAMS=250
 while [ $# -gt 0 ]; do
     case "$1" in
         --klc) K=$(realpath -- "$2") || exit 2; shift ;;
-        --tmp) TMP=$(realpath -m -- "$2") || exit 2; shift ;;
+        --tmp) mkdir -p -- "$2" && TMP=$(realpath -- "$2") || exit 2; shift ;;
         --jobs) JOBS=$2; shift ;;
         *) echo "usage: lint-repo.sh [--klc K] [--tmp DIR] [--jobs N]" >&2; exit 2 ;;
     esac

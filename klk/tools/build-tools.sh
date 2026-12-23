@@ -9,7 +9,8 @@
 # `ulimit -v 8000000`:
 #   KLC build --target T --build-id SOURCES klk/main.kl  -o DIR/klc
 #   KLC build --target T --build-id SOURCES klk/tools.kl -o DIR/klc-tools
-# KLC defaults to build/klc (bootstrap/build.sh's), T to x86_64-linux. SOURCES is the
+# KLC defaults to build/klc (bootstrap/build.sh's), T to this machine's target (x86_64-linux, or
+# arm64-macos on a Mac, where `ulimit -v` doesn't exist). SOURCES is the
 # sources' digest (`sources_digest` below: every klk/*.kl, lib/*.kl and runtime/klrt.c, by
 # name and contents): the pair's build ID (klk/buildid.kl), so that klc-tools refuses a klc
 # built from other sources (D2, SELF_HOSTING_PLAN §101; KLC must know `--build-id`). Then
@@ -26,9 +27,10 @@
 set -u
 cd "$(dirname "$0")/../.." || exit 2
 REPO=$PWD
+. bootstrap/host.sh || exit 2
 KLC=$REPO/build/klc
 OUT=
-TARGET=x86_64-linux
+TARGET=$HOST
 OPT=()
 while [ $# -gt 0 ]; do
     case "$1" in
@@ -40,6 +42,7 @@ while [ $# -gt 0 ]; do
     esac
     shift
 done
+[ -n "$TARGET" ] || { echo "build-tools.sh: --target T is needed on this machine ($(uname -sm))" >&2; exit 2; }
 [ -n "$OUT" ] || { echo "build-tools.sh: --out DIR is needed" >&2; exit 2; }
 # The digest sh6.py, tests/suite.rs and the editor recompute (bootstrap/sources_digest.py).
 sources_digest() {
@@ -51,7 +54,7 @@ ok=1
 for pair in "main.kl klc" "tools.kl klc-tools"; do
     set -- $pair
     start=$(date +%s)
-    if ! (ulimit -v 8000000; "$KLC" build --target "$TARGET" ${OPT[@]+"${OPT[@]}"} --build-id "$before" "klk/$1" -o "$OUT/$2"); then
+    if ! (limit_memory 8000000; "$KLC" build --target "$TARGET" ${OPT[@]+"${OPT[@]}"} --build-id "$before" "klk/$1" -o "$OUT/$2"); then
         echo "build-tools.sh: $KLC build klk/$1 failed" >&2
         ok=0
     else
@@ -68,9 +71,9 @@ fi
 {
     echo "commit $(git rev-parse HEAD)"
     if [ -z "$(git status --porcelain -- klk lib runtime)" ]; then echo "tree clean"; else echo "tree dirty"; fi
-    echo "klc $(sha256sum < "$OUT/klc" | cut -c1-16)"
-    echo "klc-tools $(sha256sum < "$OUT/klc-tools" | cut -c1-16)"
-    echo "builder $(sha256sum < "$KLC" | cut -c1-16) $KLC"
+    echo "klc $(sha256 < "$OUT/klc" | cut -c1-16)"
+    echo "klc-tools $(sha256 < "$OUT/klc-tools" | cut -c1-16)"
+    echo "builder $(sha256 < "$KLC" | cut -c1-16) $KLC"
     echo "target $TARGET"
     # (A -O0 pair: gates.sh and fixedpoint.sh refuse it.)
     [ ${#OPT[@]} = 0 ] || echo "build fast"

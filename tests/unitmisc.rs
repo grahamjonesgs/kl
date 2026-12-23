@@ -1028,7 +1028,7 @@ fn drop_walks_have_no_size_limit(d: &Path) {
         );
         let f = write(d, &format!("drop{n}.kl"), &text);
         let exe = d.join(format!("drop{n}"));
-        let o = klc_in(d, &["build", f.to_str().unwrap(), "--target", "x86_64-linux", "-o", exe.to_str().unwrap()], &[]);
+        let o = klc_in(d, &["build", f.to_str().unwrap(), "--target", crate::HOST_TARGET, "-o", exe.to_str().unwrap()], &[]);
         assert!(o.status.success(), "{n} deep: {}", show(&o.stderr));
         let r = output_within(&mut Command::new(&exe), FAIL_TIMEOUT).unwrap();
         assert_eq!(show(&r.stdout), "drop 7\nhe\ndrop 7\n", "{n} deep");

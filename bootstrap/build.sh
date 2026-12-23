@@ -5,15 +5,20 @@
 #   bootstrap/build.sh [--out DIR] [--keep] [--ir-out DIR] [--jobs N]
 #   bootstrap/build.sh --verify-seed [--rust-klc KLC]
 #
+# It runs on x86_64 Linux and on a Mac (arm64); --verify-seed on x86_64 Linux only. HOST below is
+# the machine's own target, x86_64-linux or arm64-macos (bootstrap/host.sh).
+#
 # The build, from the repository root (relative paths: klk/main.kl is the IR's source_filename),
-# under `ulimit -v 8000000`:
+# under `ulimit -v 8000000` (macOS has no such limit):
 #   c0  clang seed.bc + the seed's klrt.c        the seed's compiler (bootstrap/SEED's newest:
-#                                                bootstrap/klc-seed.bc.xz's x86_64-linux part)
+#                                                bootstrap/klc-seed.bc.xz's HOST part)
 #   c1  c0 build klk/main.kl                     this tree's compiler, built by the seed's
 #   c2  c1 build klk/main.kl, and IR_b:          this tree's compiler, built by itself
-#       c1 build --emit-ll at x86_64-linux and klausscpu-linux
-#   IR_c: c2 build --emit-ll at both targets
-#   the fixed point: IR_b == IR_c at both targets, byte for byte (two compilers built from this
+#       c1 build --emit-ll at x86_64-linux, klausscpu-linux and arm64-macos (TARGETS, on either
+#       machine: the IR doesn't depend on where klc runs, so BUILD-INFO's `ir` lines are the same
+#       on the PC and on a Mac)
+#   IR_c: c2 build --emit-ll at each target
+#   the fixed point: IR_b == IR_c at each target, byte for byte (two compilers built from this
 #       tree, one by the seed's compiler and one by itself, give the same IR)
 #   klc-tools: c2 build klk/tools.kl
 # c2 and klc-tools are built with `--build-id` the sources' digest (bootstrap/sources_digest.py:
@@ -30,9 +35,10 @@
 # one command from this tree back to the Rust klc, in checks that each end `holds` or `FAILS` in
 # the summary at the end:
 #   - the newest seed rebuilds itself: its own chain (this script's build, this bootstrap/) at its
-#     source commit gives the seed again;
+#     source commit gives the seed again (a Mac's own way in, the seed's arm64-macos part, is
+#     checked here too: it is klc's IR like the others, and needs no Mac to be rebuilt);
 #   - each seed in bootstrap/SEED, newest first, is rebuilt from its source commit and must be the
-#     seed's module, at both targets. How depends on SEED's `previous`:
+#     seed's module, at each target it has a part for. How depends on SEED's `previous`:
 #       - a later seed (`previous seed N-1`) by the previous seed: the commit's own
 #         bootstrap/build.sh (which holds the previous seed) gives IR_c, which must be the seed;
 #         and the commit's bootstrap/SEED must be this SEED's entries before it (SEED only grows);
@@ -65,15 +71,14 @@
 # (~/.cache/kl-verify-seed.*/pid), and `git worktree list` shows any left, which `git worktree
 # remove --force` removes.
 #
-# Needs: xz, python3 (libpin.py's check, the sources' digest), /usr/bin/time, a host clang
-# (KLC_CLANG, else clang) that reads the x86_64 seed's bitcode (its LLVM no older than SEED's
-# `llvm-x86_64-linux`); for --verify-seed git, cargo (seed 1's Rust klc, built at the tag seed-1;
+# Needs: xz (or python3's lzma), python3 (libpin.py's check, the sources' digest), /usr/bin/time, a
+# host clang (KLC_CLANG, else clang) that reads the seed's bitcode for HOST (its LLVM no older than
+# SEED's `llvm-HOST`; on a Mac Apple's command-line tools, version 21 or later, are enough); for --verify-seed git, cargo (seed 1's Rust klc, built at the tag seed-1;
 # not with --rust-klc) and, per target, an LLVM's llvm-as and llvm-dis (the
-# same directory) that read that target's seed: x86_64-linux's beside the host clang, or
+# same directory) that read that target's seed: x86_64-linux's and arm64-macos's beside the host clang, or
 # KLC_LLVM_AS_X86 (an llvm-as; llvm-dis beside it); klausscpu-linux's in
-# $KLAUSSCPU_LLVM_BIN (default ../klausscpu-llvm/build/bin), or KLC_LLVM_AS_KLAUSSCPU. Runs on
-# x86_64 Linux; the board takes klc and klc-tools cross-built by this klc
-# (tools/build-board-klc.sh).
+# $KLAUSSCPU_LLVM_BIN (default ../klausscpu-llvm/build/bin), or KLC_LLVM_AS_KLAUSSCPU. The board
+# takes klc and klc-tools cross-built by this klc (tools/build-board-klc.sh).
 # Space: klc and clang write their temporary files (a program's IR, ~85 MB for klc, and its
 # objects) in $TMPDIR; the build sets TMPDIR to DIR/.work/tmp when it is unset, and --verify-seed
 # to its own directory, so a small /tmp isn't used unless TMPDIR names it. The build needs about
@@ -100,13 +105,17 @@ while [ $# -gt 0 ]; do
     esac
     shift
 done
-TARGETS="x86_64-linux klausscpu-linux"
+# (Before `die`: its functions and HOST are used by all that follows.)
+. bootstrap/host.sh || exit 2
+TARGETS=$(ir_targets .)
 CLANG=${KLC_CLANG:-clang}
 
 die() { echo "bootstrap: $*" >&2; exit 1; }
 
-[ "$(uname -m)" = x86_64 ] || die "builds on x86_64 Linux only; the board takes klc cross-built by this one (tools/build-board-klc.sh)"
-for p in xz python3; do command -v $p >/dev/null || die "needs $p"; done
+[ -n "$HOST" ] || die "builds on x86_64 Linux and on a Mac (arm64) only, and this is $(uname -sm); the board takes klc cross-built by the PC's (tools/build-board-klc.sh)"
+command -v python3 >/dev/null || die "needs python3"
+command -v xz >/dev/null || python3 -c 'import lzma' 2>/dev/null || die "needs xz, or a python3 with lzma"
+command -v "$CLANG" >/dev/null || die "needs clang$(on_mac && echo ": \`xcode-select --install\` installs Apple's")"
 [ -x /usr/bin/time ] || die "needs /usr/bin/time (each step's time and peak memory)"
 
 # seed_field N KEY: the value of KEY in SEED's entry N (the rest of the line).
@@ -123,6 +132,12 @@ seed_entries() {
     awk -v n="$1" '$1 == "seed" { cur = $2 } cur != "" && (n == 0 || cur < n) && NF'
 }
 
+# seed_targets N: the targets seed N has a part for (arm64-macos since the first seed made from a
+# source that knows it).
+seed_targets() {
+    awk -v n="$1" '$1 == "seed" { cur = $2 } cur == n && sub(/^part-/, "", $1) { print $1 }' "$REPO/bootstrap/SEED"
+}
+
 # unpack_part N T DIR OUT: seed N's bitcode at target T from DIR's archive (SEED's `archive`) into
 # OUT, checked against SEED's sha256s (the archive's and the part's).
 unpack_part() {
@@ -132,10 +147,11 @@ unpack_part() {
     set -- "$1" "$2" "$3" "$4" $a $p
     # ($5 archive, $6 its sha256; $7 offset, $8 size, $9 sha256)
     [ -f "$3/$5" ] || { echo "bootstrap: no $3/$5" >&2; return 1; }
-    sha=$(sha256sum < "$3/$5" | cut -d' ' -f1)
+    sha=$(sha256 < "$3/$5")
     [ "$sha" = "$6" ] || { echo "bootstrap: $3/$5 isn't seed $1's (sha256 $sha, SEED says $6)" >&2; return 1; }
-    xz -dc "$3/$5" | tail -c "+$(( $7 + 1 ))" | head -c "$8" > "$4"
-    sha=$(sha256sum < "$4" | cut -d' ' -f1)
+    # (head closes the pipe at its size; what the unpacker says of that isn't an error of the seed's.)
+    unxz_cat "$3/$5" 2> /dev/null | tail -c "+$(( $7 + 1 ))" 2> /dev/null | head -c "$8" > "$4"
+    sha=$(sha256 < "$4")
     [ "$sha" = "$9" ] || { echo "bootstrap: seed $1's $2 part isn't SEED's (sha256 $sha, SEED says $9)" >&2; return 1; }
 }
 
@@ -143,7 +159,7 @@ unpack_part() {
 run() {
     local label=$1
     shift
-    /usr/bin/time -f '%e %M' -o "$W/$label.time" timeout --foreground 3600 "$@" > "$W/$label.out" 2> "$W/$label.err"
+    timed "$W/$label.time" 3600 "$@" > "$W/$label.out" 2> "$W/$label.err"
     local rc=$?
     local t m
     read -r t m < <(tail -n 1 "$W/$label.time")
@@ -162,14 +178,16 @@ BAD=0
 bg() {
     if [ ${#PIDS[@]} -ge "$JOBS" ]; then
         wait "${PIDS[0]}" || BAD=1
-        PIDS=("${PIDS[@]:1}")
+        # (bash 3.2, a Mac's: an empty array's "${PIDS[@]}" is an unbound variable.)
+        unset 'PIDS[0]'
+        PIDS=(${PIDS[@]+"${PIDS[@]}"})
     fi
     "$@" &
     PIDS+=($!)
 }
 wait_all() {
     local p bad
-    for p in "${PIDS[@]}"; do
+    for p in ${PIDS[@]+"${PIDS[@]}"}; do
         wait "$p" || BAD=1
     done
     PIDS=()
@@ -184,25 +202,28 @@ chain() {
     n=$(seed_last)
     [ -n "$n" ] || die "bootstrap/SEED has no seed"
     echo "bootstrap: seed $n (source $(seed_field "$n" commit | cut -c1-12)), in $W"
-    # The seed's bitcode (x86_64-linux's part of the archive) and runtime, checked against SEED.
-    unpack_part "$n" x86_64-linux "$REPO/bootstrap" "$W/seed.bc" || exit 1
+    # The seed's bitcode (HOST's part of the archive) and runtime, checked against SEED.
+    if ! seed_targets "$n" | grep -qx "$HOST"; then
+        die "seed $n has no $HOST part (bootstrap/SEED): it was made before klc had that target, so this checkout can't be built from it on this machine. Take a checkout with a newer seed, or make one on the PC: bootstrap/reseed.sh"
+    fi
+    unpack_part "$n" "$HOST" "$REPO/bootstrap" "$W/seed.bc" || exit 1
     f=$(seed_field "$n" klrt)
     set -- $f
-    xz -dc "$REPO/bootstrap/$1" > "$W/seed-klrt.c" || die "can't unpack bootstrap/$1"
-    sha=$(sha256sum < "$W/seed-klrt.c" | cut -d' ' -f1)
+    unxz_cat "$REPO/bootstrap/$1" > "$W/seed-klrt.c" || die "can't unpack bootstrap/$1"
+    sha=$(sha256 < "$W/seed-klrt.c")
     [ "$sha" = "$2" ] || die "bootstrap/$1 isn't SEED's (sha256 $sha, SEED says $2)"
     (
-        ulimit -v 8000000
-        ulimit -c 0
+        limit_memory 8000000
         echo "c0: the seed's compiler (clang)"
-        # (klc's own link of a hosted x86_64 program that uses lib/process.kl and f64: build.kl
-        # `hosted`.)
-        run c0 "$CLANG" -O2 -Wno-unknown-warning-option -Wno-gcc-install-dir-libstdcxx -Wno-override-module \
+        # (klc's own link of a hosted program that uses lib/process.kl and f64: build.kl `hosted`,
+        # MACOS_TARGET.)
+        on_mac && AS=(-target arm64-apple-macosx14) || AS=()
+        run c0 "$CLANG" ${AS[@]+"${AS[@]}"} -O2 -Wno-unknown-warning-option -Wno-gcc-install-dir-libstdcxx -Wno-override-module \
             "$W/seed.bc" "$W/seed-klrt.c" -o "$W/c0" -DKL_PROCESS -DKL_MMIO_MOCK -lm || exit 1
         echo "c1: this tree's compiler, by the seed's"
-        run c1 "$W/c0" build --target x86_64-linux klk/main.kl -o "$W/c1" || exit 1
+        run c1 "$W/c0" build --target "$HOST" klk/main.kl -o "$W/c1" || exit 1
         echo "c2 and IR_b: by c1"
-        bg run c2 "$W/c1" build --target x86_64-linux ${BID[@]+"${BID[@]}"} klk/main.kl -o "$W/c2"
+        bg run c2 "$W/c1" build --target "$HOST" ${BID[@]+"${BID[@]}"} klk/main.kl -o "$W/c2"
         for t in $TARGETS; do
             bg run "b-$t" "$W/c1" build --emit-ll --target "$t" klk/main.kl -o "$W/b-$t.ll"
         done
@@ -211,14 +232,14 @@ chain() {
         for t in $TARGETS; do
             bg run "c-$t" "$W/c2" build --emit-ll --target "$t" klk/main.kl -o "$W/c-$t.ll"
         done
-        bg run klc-tools "$W/c2" build --target x86_64-linux ${BID[@]+"${BID[@]}"} klk/tools.kl -o "$W/klc-tools"
+        bg run klc-tools "$W/c2" build --target "$HOST" ${BID[@]+"${BID[@]}"} klk/tools.kl -o "$W/klc-tools"
         wait_all || exit 1
     ) || return 1
     local bad=0
     echo "the fixed point: IR_b == IR_c"
     for t in $TARGETS; do
         if cmp -s "$W/b-$t.ll" "$W/c-$t.ll"; then
-            echo "  $t: identical ($(wc -c < "$W/c-$t.ll") bytes)"
+            echo "  $t: identical ($(($(wc -c < "$W/c-$t.ll"))) bytes)"
         else
             echo "  $t: DIFFER ($(cmp "$W/b-$t.ll" "$W/c-$t.ll" 2>&1 | head -n 1))"
             bad=1
@@ -227,10 +248,10 @@ chain() {
     return $bad
 }
 
-# llvm_as T: the llvm-as for target T's seed (SEED's LLVM: the host clang's for x86_64-linux,
-# klausscpu-llvm's for klausscpu-linux); llvm_dis T: the llvm-dis beside it.
+# llvm_as T: the llvm-as for target T's seed (SEED's LLVM: the host clang's for x86_64-linux and
+# arm64-macos, klausscpu-llvm's for klausscpu-linux); llvm_dis T: the llvm-dis beside it.
 llvm_as() {
-    if [ "$1" = x86_64-linux ]; then
+    if [ "$1" != klausscpu-linux ]; then
         if [ -n "${KLC_LLVM_AS_X86:-}" ]; then echo "$KLC_LLVM_AS_X86"; return; fi
         local d
         d=$(dirname "$(readlink -f "$(command -v "$CLANG")")")
@@ -290,10 +311,10 @@ if [ $VERIFY = 0 ]; then
             echo "commit $(git rev-parse HEAD 2>/dev/null || echo unknown)"
             if [ -z "$(git status --porcelain -- klk lib runtime 2>/dev/null)" ]; then echo "tree clean"; else echo "tree dirty"; fi
             echo "seed $(seed_last) $(seed_field "$(seed_last)" commit)"
-            echo "klc $(sha256sum < "$OUT/klc" | cut -c1-16)"
-            echo "klc-tools $(sha256sum < "$OUT/klc-tools" | cut -c1-16)"
-            for t in $TARGETS; do echo "ir $t $(sha256sum < "$W/c-$t.ll" | cut -c1-16)"; done
-            echo "target x86_64-linux"
+            echo "klc $(sha256 < "$OUT/klc" | cut -c1-16)"
+            echo "klc-tools $(sha256 < "$OUT/klc-tools" | cut -c1-16)"
+            for t in $TARGETS; do echo "ir $t $(sha256 < "$W/c-$t.ll" | cut -c1-16)"; done
+            echo "target $HOST"
             echo "sources $before"
         } > "$OUT/BUILD-INFO"
         echo "bootstrap: built $OUT/klc and $OUT/klc-tools; the fixed point holds"
@@ -305,6 +326,7 @@ fi
 
 # ---- --verify-seed -----------------------------------------------------------------------------
 
+[ "$HOST" = x86_64-linux ] || die "--verify-seed runs on x86_64 Linux: it needs each target's llvm-as and llvm-dis, and seed 1's Rust klc, which knows no Mac. It checks a seed's arm64-macos part there too"
 command -v git >/dev/null || die "--verify-seed needs git"
 command -v setsid >/dev/null || die "--verify-seed needs setsid (util-linux)"
 CACHE=${XDG_CACHE_HOME:-$HOME/.cache}
@@ -441,8 +463,8 @@ seed_klrt() {
     set -- "$1" "$2" "$3" $k
     # ($4 the file, $5 klrt.c's sha256, $6 its size)
     f=$(seed_file "$1" "$4" "$3") || { echo "  can't read seed $1's $4"; return 1; }
-    xz -dc "$f" > "$3/klrt.c" || { echo "  can't unpack seed $1's $4"; return 1; }
-    sha=$(sha256sum < "$3/klrt.c" | cut -d' ' -f1)
+    unxz_cat "$f" > "$3/klrt.c" || { echo "  can't unpack seed $1's $4"; return 1; }
+    sha=$(sha256 < "$3/klrt.c")
     if [ "$sha" != "$5" ]; then
         echo "  seed $1's $4 isn't SEED's (sha256 $sha, SEED says $5)"
         return 1
@@ -468,14 +490,14 @@ verdict() {
     if [ "$CF" = 0 ]; then SUMMARY+=("  holds  $1"); else SUMMARY+=("  FAILS  $1"); fi
 }
 
-# same_as_seed D WHAT N: is D/ir/klc-T.ll seed N's D/seed-T.bc, at each target? Through one LLVM
+# same_as_seed D WHAT N: is D/ir/klc-T.ll seed N's D/seed-T.bc, at each target seed N has? Through one LLVM
 # (the target's llvm_as and llvm_dis): llvm-dis of the seed's bitcode against llvm-as then llvm-dis
 # of the IR, the same text but for the first line (`; ModuleID = '<the file>'`). The bitcode's
 # bytes are compared too, for information only: they are the seed's only with the llvm-as build
 # that made it (SEED's `llvm-as-T`), which this may not be (the SH6h review's M1).
 same_as_seed() {
     local t as dis have want note
-    for t in $TARGETS; do
+    for t in $(seed_targets "$3"); do
         as=$(llvm_as "$t")
         dis=$(llvm_dis "$t")
         if ! "$dis" "$1/seed-$t.bc" -o "$1/seed-$t.dis"; then
@@ -519,9 +541,10 @@ chain_at() {
 newest=$(seed_last)
 [ -n "$newest" ] || die "bootstrap/SEED has no seed"
 
-# The tools, before any of the chain's minutes (the SH6h review's n9).
+# The tools, before any of the chain's minutes (the SH6h review's n9). (The newest seed has every
+# target an older one has.)
 echo "the LLVMs that decide (llvm-dis of the seed against llvm-as and llvm-dis of the IR):"
-for t in $TARGETS; do
+for t in $(seed_targets "$newest"); do
     for x in "$(llvm_as "$t")" "$(llvm_dis "$t")"; do
         [ -x "$x" ] || die "--verify-seed needs $x (for $t: see Needs in bootstrap/build.sh)"
     done
@@ -591,13 +614,13 @@ tag_of() {
     fi
 }
 
-# seed_files N COMMIT D: seed N's bitcode at both targets into D (seed_bc) and its runtime checked
+# seed_files N COMMIT D: seed N's bitcode at its targets into D (seed_bc) and its runtime checked
 # (seed_klrt); 1 if any of them isn't SEED's or its commit's. (Then the check fails and its
 # chain or Rust klc isn't run: nothing it gives could make the check hold, and a comparison with a
 # file that isn't there said only "llvm-dis can't read": the RS review's n1.)
 seed_files() {
     local t ok=0
-    for t in $TARGETS; do seed_bc "$1" "$t" "$3" || { ok=1; break; }; done
+    for t in $(seed_targets "$1"); do seed_bc "$1" "$t" "$3" || { ok=1; break; }; done
     seed_klrt "$1" "$2" "$3" || ok=1
     if [ $ok != 0 ]; then
         echo "  seed $1's files aren't SEED's or its commit's (above): not rebuilt"
@@ -607,7 +630,7 @@ seed_files() {
 }
 
 # 1. The newest seed rebuilds itself: this tree's bootstrap/ (the seed) at the seed's source
-#    commit gives the seed again, at both targets (c2's x86_64-linux and klausscpu-linux IR).
+#    commit gives the seed again, at each target it has (c2's IR).
 commit=$(seed_field "$newest" commit)
 echo "seed $newest (source $commit): it rebuilds itself"
 CF=0
@@ -658,7 +681,7 @@ while [ "$n" -ge 1 ]; do
             fi
             why=$(not_rust "$K")
             [ -z "$why" ] || die "the Rust klc: $why"
-            for t in $TARGETS; do
+            for t in $(seed_targets "$n"); do
                 spawn sh -c 'cd "$1" && ulimit -v 8000000 && exec "$2" build --emit-ll --target "$3" klk/main.kl -o "$4"' \
                     sh "$T" "$K" "$t" "$D/ir/klc-$t.ll" || { echo "  the Rust klc fails at $t"; fail; }
             done
