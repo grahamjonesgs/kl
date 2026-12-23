@@ -886,7 +886,7 @@ impl Ck {
                 if let ast.ExprKind.Closure(c) = self.ast_kind(e) {
                     if !self.g.tys.contains_error(t) {
                         let head = self.g.tree.closures[c].head;
-                        self.diags.push(Diag.lint_warning("closure_never_called", head, format("this closure is never called")).note(None, format("a closure runs only when it is called: `(|x| ...)(5)`, or give it to a function that calls it")));
+                        self.diags.push(Diag.lint_warning(lintnames.CLOSURE_NEVER_CALLED, head, format("this closure is never called")).note(None, format("a closure runs only when it is called: `(|x| ...)(5)`, or give it to a function that calls it")));
                     }
                 }
                 if !semi && t != types.UNIT && t != types.NEVER && t != types.ERROR {
@@ -2225,7 +2225,7 @@ impl Ck {
         self.f.unsafe_depth = depth;
         if self.f.unsafe_used == used && depth == 0 {
             self.diags.push(
-                Diag.lint_warning("unused_unsafe", span, format("this `unsafe` block does nothing that needs it"))
+                Diag.lint_warning(lintnames.UNUSED_UNSAFE, span, format("this `unsafe` block does nothing that needs it"))
                 .note(None, format("`unsafe` is for following raw pointers, converting them to views or owners, freeing them, and calling C functions; remove it"))
                 .fix(format("remove `unsafe`"), diag.edit1(Span { lo: span.lo, hi: self.g.tree.blocks[b].span.lo }, format("")), "fix/check:unsafe_block#1"),
             );

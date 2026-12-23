@@ -1740,7 +1740,7 @@ impl Ck {
                                 }
                             }
                             if let Some(v) = shared {
-                                self.diags.push(Diag.lint_warning("overlapping_range_endpoints", pspan, format("multiple patterns overlap on their endpoints: this range and one above both match `", int_text(v, it), "`"))
+                                self.diags.push(Diag.lint_warning(lintnames.OVERLAPPING_RANGE_ENDPOINTS, pspan, format("multiple patterns overlap on their endpoints: this range and one above both match `", int_text(v, it), "`"))
                                     .note(None, format("the value goes to the arm above"))
                                     .help(format("if the ranges are meant to be apart, end the one above with `..` (`a..b` leaves out b)")));
                             }

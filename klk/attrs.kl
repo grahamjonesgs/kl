@@ -569,7 +569,7 @@ fn is_lint(n: str) -> bool {
 /// `all_zero_drop` at allow, read left to right (mono.kl: an all-zero value of the type is meant
 /// to be "not live").
 pub fn lint_attrs(tree: *const Ast, syms: *const Syms, attrs: List, diags: *Diags) -> bool {
-    let zero = lintnames.find("all_zero_drop");
+    let zero = lintnames.ALL_ZERO_DROP;
     var on = false;
     for k in 0..attrs.len {
         let a = tree.attrs[tree.ids[attrs.start + k]];

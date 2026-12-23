@@ -1712,8 +1712,8 @@ pub fn diagnostic_at(a: *const Analysis, i: i64) -> Option<Shown> {
 
 /// The lints whose code an editor greys out (L2: `tags: [1]`, Unnecessary): an unused binding,
 /// `use` or parameter, a function nothing calls, code nothing reaches.
-fn unnecessary(name: str) -> bool {
-    name == "unused_variable" || name == "unused_import" || name == "unused_param" || name == "dead_code" || name == "unreachable_code"
+fn unnecessary(k: i64) -> bool {
+    k == lintnames.UNUSED_VARIABLE || k == lintnames.UNUSED_IMPORT || k == lintnames.UNUSED_PARAM || k == lintnames.DEAD_CODE || k == lintnames.UNREACHABLE_CODE
 }
 
 /// One diagnostic (`diagnostics`): a note with a place becomes relatedInformation, one without
@@ -1809,7 +1809,7 @@ fn shown_diag(a: *const Analysis, d: *const Diag, rule: bool) -> Shown {
     if related.len > 0 {
         o.add("relatedInformation", Json.Arr(related));
     }
-    if named && unnecessary(lintnames.name(d.lint)) {
+    if named && unnecessary(d.lint) {
         var tags: [dyn]Json = [];
         tags.push(json.n(1));
         o.add("tags", Json.Arr(tags));

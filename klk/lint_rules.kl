@@ -70,7 +70,8 @@
 //! library file's code for a report: `Found`s are only made in the program's own files.
 //!
 //! Relies on: hir.kl (`Program`, the tree), ide.kl (`Index`: locals, uses, signatures, writes),
-//! merge.kl (`ImportUses`), diag.kl (`Source`, `Diag`, `Edit`), types.kl. Used by lint.kl.
+//! merge.kl (`ImportUses`), diag.kl (`Source`, `Diag`, `Edit`), types.kl, lintnames.kl (each
+//! rule's lint). Used by lint.kl.
 
 use os;
 use collections;
@@ -85,40 +86,15 @@ use hir;
 use ide.{Def};
 use ide;
 use merge;
+// The rules' lints (lintnames.kl, the registry: LINTREG, SELF_HOSTING_PLAN §141).
+use lintnames.{UNUSED_RESULT, UNREACHABLE_CODE, ABSURD_COMPARE, UNUSED_VARIABLE, DEAD_CODE, REDUNDANT_CAST, WHILE_TRUE, COLLAPSIBLE_ELSE_IF, SAME_OPERANDS, SELF_ASSIGN, IF_SAME_THEN_ELSE, BOOL_COMPARE, REDUNDANT_FORMAT, NEEDLESS_RETURN, LET_AND_RETURN, MATCH_BOOL, SINGLE_MATCH, QUESTION_MARK, NEEDLESS_RANGE_LOOP, UNUSED_IMPORT, UNUSED_PARAM, NEEDLESS_VAR, NEEDLESS_VAR_SELF};
 
-// The registry's ids (lint.kl names them, in this order).
-pub let UNUSED_RESULT: i64 = 0;
-pub let UNREACHABLE_CODE: i64 = 1;
-pub let ABSURD_COMPARE: i64 = 2;
-pub let UNUSED_VARIABLE: i64 = 3;
-pub let DEAD_CODE: i64 = 4;
-pub let REDUNDANT_CAST: i64 = 5;
-pub let WHILE_TRUE: i64 = 6;
-pub let COLLAPSIBLE_ELSE_IF: i64 = 7;
-// L4's (SELF_HOSTING_PLAN §91).
-pub let SAME_OPERANDS: i64 = 8;
-pub let SELF_ASSIGN: i64 = 9;
-pub let IF_SAME_THEN_ELSE: i64 = 10;
-pub let BOOL_COMPARE: i64 = 11;
-pub let REDUNDANT_FORMAT: i64 = 12;
-pub let NEEDLESS_RETURN: i64 = 13;
-pub let LET_AND_RETURN: i64 = 14;
-pub let MATCH_BOOL: i64 = 15;
-pub let SINGLE_MATCH: i64 = 16;
-pub let QUESTION_MARK: i64 = 17;
-pub let NEEDLESS_RANGE_LOOP: i64 = 18;
-// L3's (SELF_HOSTING_PLAN §104): on the compiler's facts.
-pub let UNUSED_IMPORT: i64 = 19;
-pub let UNUSED_PARAM: i64 = 20;
-pub let NEEDLESS_VAR: i64 = 21;
-pub let NEEDLESS_VAR_SELF: i64 = 22;
-pub let COUNT: i64 = 23;
-
-/// One diagnostic of a rule: the lint's id, the diagnostic (a warning, its fixes), and whether
-/// its fix is machine-applicable (`--fix` may apply it). `editor`: the fix the language server
-/// offers in place of `d.fixes[0]` when that one checks only together with other diagnostics'
-/// fixes, as `--fix` applies them (`needless_var_self`'s: the edits of every reported method it
-/// reaches through calls on `self`, the review of L2's MAJOR-1); None: `d.fixes` as they are.
+/// One diagnostic of a rule: the lint (lintnames.kl's constant), the diagnostic (a warning, its
+/// fixes), and whether its fix is machine-applicable (`--fix` may apply it). `editor`: the fix the
+/// language server offers in place of `d.fixes[0]` when that one checks only together with other
+/// diagnostics' fixes, as `--fix` applies them (`needless_var_self`'s: the edits of every reported
+/// method it reaches through calls on `self`, the review of L2's MAJOR-1); None: `d.fixes` as
+/// they are.
 pub struct Found {
     lint: i64,
     d: Diag,
@@ -131,7 +107,7 @@ pub var FOUND: [dyn]Found = [];
 /// Which of `FOUND` are `unused_import`'s whole-`use` removals (indexes), for lint.kl to judge
 /// across the roots (the L3 review's M1).
 pub var WHOLE_USES: [dyn]i64 = [];
-/// Set by lint.kl: whether a diagnostic of lint `k` (lint.kl's index) at `pos` would be left
+/// Set by lint.kl: whether a diagnostic of lint `k` (lintnames.kl's) at `pos` would be left
 /// unshown, so `--fix` leaves it (its level is allow there, or its file is skipped). None: none
 /// is (the L3 review's M2).
 pub var LEFT: Option<fn(i64, u32, *const Source) -> bool> = None;

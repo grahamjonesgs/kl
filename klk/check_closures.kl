@@ -1153,7 +1153,7 @@ impl Ck {
                 let bn = if caps.len > 0 { caps[big].cp.name.clone() } else { format("") };
                 var ss: String = [];
                 size.udec(&ss);
-                self.diags.push(Diag.lint_warning("large_closure_copy", cl.head, format("this closure is ", ss, " bytes and is copied at each call: bind the part of `", bn, "` it needs to a `let` first"))
+                self.diags.push(Diag.lint_warning(lintnames.LARGE_CLOSURE_COPY, cl.head, format("this closure is ", ss, " bytes and is copied at each call: bind the part of `", bn, "` it needs to a `let` first"))
                     .note(None, format("it holds views, so it is passed to its body by copy; its largest capture is `", bn, "`")));
             }
         }

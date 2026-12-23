@@ -1730,7 +1730,7 @@ impl Ck {
                     if im < self.g.tys.traits.impls.len && self.g.tys.traits.impls[im].trait_ == want_t {
                         if let hir.ExprKind.Local(lid) = self.kind_of(p) {
                             if self.f.locals[lid].name == "self" {
-                                self.diags.push(Diag.lint_warning("recursive_fmt", aspan, format("this prints `self` with the `", if debug { "Debug" } else { "Display" }, "` being written, which calls this `fmt` again, without end"))
+                                self.diags.push(Diag.lint_warning(lintnames.RECURSIVE_FMT, aspan, format("this prints `self` with the `", if debug { "Debug" } else { "Display" }, "` being written, which calls this `fmt` again, without end"))
                                     .help(format("write its fields (`f.write(self.x)`), or print it the other way (`write_debug` in `Display`)")));
                             }
                         }
