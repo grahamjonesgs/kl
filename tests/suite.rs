@@ -2385,7 +2385,7 @@ fn adapter_chains(out_dir: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// Generic instances holding views nested deep in signatures (KF3, OPEN_ITEMS
+/// Generic instances holding views nested deep in signatures (KF3, OPEN_ITEMS_HISTORY
 /// §1h, found at SH2b1's follow-ups): `struct W<T> { a: T, b: T }` and
 /// `fn f(x: W<W<...<*const i64>...>>)` doubled klc's check per level
 /// (types.rs `view_writes`, and `view_targets` with LT2u's view-struct

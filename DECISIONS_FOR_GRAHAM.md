@@ -3,7 +3,8 @@
 Built 2026-12-15 from main 80b63db (SELF_HOSTING_PLAN.md, OPEN_ITEMS.md), the plan sections
 of three unmerged branches, and the SH4 and SH5 design documents. Newest step first.
 
-Abbreviations. PLAN = SELF_HOSTING_PLAN.md, OI = OPEN_ITEMS.md. "main" = on main 80b63db.
+Abbreviations. PLAN = SELF_HOSTING_PLAN.md, OI = OPEN_ITEMS.md as it was then (now
+OPEN_ITEMS_HISTORY.md; its "near line N" citations are approximate there). "main" = on main 80b63db.
 Branches: sh5a0-fix (PLAN section 41), sh5f1 (section 42), sh5a1 (section 43), none merged.
 Everything here is open unless it is in "Already approved" at the end. Your 2026-12-12
 "Approve all" covered the PLAN decisions up to and including section 16 (SH2c2a), so

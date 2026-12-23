@@ -15,8 +15,8 @@
 //! Without a thread (none can be had, or the address space limit leaves too little), klk runs
 //! on the main thread with the parser's limit for an 8 MB stack (`height_for(main_stack())`),
 //! and raises its soft limit to min(hard, 128 MB) (`raise`), giving it back before clang and the
-//! tests run (`restore`). (Kl can't size its own stack or pass a function to C: OPEN_ITEMS §1h
-//! 21; `run` reads an `export fn`'s address from its function value, which is C's pointer to it.)
+//! tests run (`restore`). (Kl can't size its own stack or pass a function to C:
+//! OPEN_ITEMS_HISTORY §1h 21; `run` reads an `export fn`'s address from its function value.)
 //!
 //! Invariants: `height_for` gives the parser's height limit for the stack klk runs on; main.kl
 //! and tools.kl pass it to `parser.set_height` before anything is parsed, so with less stack a

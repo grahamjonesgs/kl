@@ -515,7 +515,7 @@ pub struct ValueNames {
 /// The methods off the expression recursion's path that LLVM would inline
 /// into `call`, `expr` or `infer` (each is called once), making the frame
 /// every level of a chain holds their size too (Kl has no `noinline`,
-/// OPEN_ITEMS §1h 38; lower.kl's `Outlined`). What keeps them out is that
+/// OPEN_ITEMS_HISTORY §1h 38; lower.kl's `Outlined`). What keeps them out is that
 /// their address is taken here: a function with another use than its one
 /// call isn't inlined there, so the calls may as well go through these
 /// values. (The SH2c2a review's MINOR 1 mutants made the calls direct but

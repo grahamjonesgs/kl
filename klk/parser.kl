@@ -383,7 +383,7 @@ impl Parser {
     /// (A choice, not a Kl limit: a closure form, `nested(|p| p.rule())` as
     /// the retired Rust klc wrote it, works in Kl (design probe p7), but each
     /// level would add a closure's frames on the recursion's path, which is
-    /// what bounds klk's depth (OPEN_ITEMS §1h item 21). The price: every
+    /// what bounds klk's depth (OPEN_ITEMS_HISTORY §1h item 21). The price: every
     /// caller must `leave` before any `?` that leaves it. The same goes for
     /// the explicit save and restore of `no_struct` and `in_cast` around a
     /// rule.)
@@ -4861,7 +4861,7 @@ impl Parser {
     /// range `a..=b`, `a..b`, `a..`, `..=b`, `..b`, or the `..` of a tuple
     /// or variant pattern. One level deeper (`enter`, KF1): with no
     /// limit, klk died with a bare SIGSEGV ~2,800 levels deep on 8 MB
-    /// (OPEN_ITEMS §1h, item 21).
+    /// (OPEN_ITEMS_HISTORY §1h, item 21).
     fn pattern(var self) -> Result<i64, ()> {
         if !self.enter() {
             return Err(());
