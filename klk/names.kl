@@ -73,7 +73,8 @@ pub struct CheckOptions {
     /// The board's Linux (klausscpu-linux): the program runs in user mode, so the intrinsics that
     /// need supervisor mode are refused (milestone H, lib/cpu.kl).
     user_mode: bool,
-    /// macOS (arm64-macos): a `link_section` is a Mach-O section (attrs.kl `macho_section`).
+    /// macOS (arm64-macos): a `link_section` is a Mach-O section (attrs.kl `macho_section`), and the
+    /// runtime calls more C functions (cabi.kl `macos_libc`).
     macos: bool,
     /// A file without `fn main` checked as a module (the language server's analysis): no `main`
     /// is needed.

@@ -156,7 +156,7 @@ those variables.
 
 Testing, the merge gate and the stored answers: "Tests" below. Building klc needs no Rust, but running the full checks (`klk/tools/gates.sh`, whose `suite` gate is tests/suite.rs) also needs a Rust toolchain with cargo.
 
-Options: `--target x86_64-linux|klausscpu-linux|klausscpu-none` (default
+Options: `--target x86_64-linux|klausscpu-linux|arm64-macos|klausscpu-none` (default
 `klausscpu-linux`), `-o OUT` (default: the input's name without `.kl`, or
 `.ll` with `--emit-ll`), `--emit-ll` (write IR instead of an executable),
 `-O0`..`-O3` (clang's level, default `-O2`, or `-O0` with `-g`), `-g`
@@ -167,7 +167,7 @@ registers; see Hardware below), C files (`FILE.c`, compiled and linked
 with the program) and `-l NAME` (link libNAME; see "C interop (F)"),
 `--lib` (`klc build` only: a static library and C header for a C program,
 from a file without `main`; "Quick wins 2" below). `klc run` builds for the machine klc runs
-on (x86_64 on the PC, the board's Linux on the board) and exits with the
+on (x86_64 on the PC, the board's Linux on the board, arm64-macos on a Mac) and exits with the
 program's status.
 
 Toolchains (on the PC; klc on the board is below):
@@ -1907,7 +1907,7 @@ fn main() {
 
 ### The os module (S)
 
-`use os;` gives a program under Linux (x86_64-linux, klausscpu-linux) its
+`use os;` gives a program under Linux or macOS (every target but klausscpu-none) its
 surroundings; on bare metal `use os;` is an error that points to `uart`.
 The guide's chapter 14 is the manual.
 
@@ -1974,10 +1974,10 @@ fn main() -> Result<(), os.Error> {
   borrowing them read-only as the slice did.
 - **`klc run FILE.kl -- ARGS`** passes arguments.
 - **Under the hood**: lib/os.kl is Kl over the C library (`extern fn read`,
-  `write`, `close`, `unlink`, `access`, `clock_gettime`, `nanosleep`,
-  `__errno_location`); runtime/klrt.c adds only the `kl_os_` functions Kl
-  can't write (argv, `open` (variadic), exit through the runtime, a static
-  strerror, the open-file count), which only the os module may declare.
+  `write`, `close`, `unlink`, `access`); runtime/klrt.c adds only the `kl_os_`
+  functions Kl can't write (argv, `open` (variadic), exit through the runtime, a
+  static strerror, the open-file count) or that systems do differently (errno,
+  the clock, sleeping), which only the os module may declare.
 - Tests: tests/run/os_*, main_result_*, unit, bytes_str, extern_never;
   tests/fail/os_*, main_result_*, unit_errors, bytes_str*; tests/lsp
   (`os_module`); tests/debug/option (`Ok(())`); the suite's `// args:`,
@@ -2055,7 +2055,7 @@ test fn circles_differ() {
   ends. Options: `--filter TEXT` (`--exact`; matching no test is a
   failure), `--timeout SECONDS` (default 10), `--checked`, `-O`, `-g`, C
   files, `-- ARGS` (each test's arguments). The target is this machine's
-  (x86_64-linux on the PC, the board's Linux on the board) or bare metal.
+  (x86_64-linux on the PC, the board's Linux on the board, arm64-macos on a Mac) or bare metal.
 - **VS Code** 0.3.0: "Kl: Run tests", a "Run test" code lens above each
   `test fn`, failures in the Problems view (`$kl-test`).
 - Tests: tests/run/print_*, assert_*, unwrap_err_*, checked_print_freed,
@@ -2531,7 +2531,7 @@ fn main() {                                    // klc run main.kl helpers.c
   `interrupt`; a constructor (`@llvm.global_ctors`) runs `kl_rt_init`
   before C's `main`, so the leak report and checked builds work, `print`
   shares C's `stdout`, a panic exits with 101, and `os.args()` is empty.
-  x86_64-linux and klausscpu-linux; bare metal is refused (crt0 runs no
+  the hosted targets; bare metal is refused (crt0 runs no
   constructors and halts); one Kl library per C program.
 - Earlier programs keep their IR. Tests: tests/run/ffi_varargs (printf,
   snprintf and va.c's own `va_arg` readers, past the registers, on all
@@ -3364,8 +3364,8 @@ PC's klc behave the same way, for tests.
 - **x86_64-linux** isn't available on the board (there is no x86_64
   toolchain): an error. `--emit-ll` still writes the IR for any target.
 - `klc run` builds for the machine klc runs on: x86_64-linux on the PC,
-  klausscpu-linux on the board.
-- `KLC_HOST` (`x86_64-linux` or `klausscpu-linux`) is for tests only;
+  klausscpu-linux on the board, arm64-macos on a Mac.
+- `KLC_HOST` (`x86_64-linux`, `klausscpu-linux` or `arm64-macos`) is for tests only;
   any other value is an error.
 
 **Testing it.** `tests/board-native.sh` builds klc for the board and a

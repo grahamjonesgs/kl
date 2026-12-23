@@ -24795,9 +24795,16 @@ Fable minors, LINTREG, UT1, FX2 to FX4 (§93, §131, §132, §135, §139, §141 
 - **R7b, lazy hover and drop texts:** 40 ms after R7c (§118).
 
 So the plan is complete apart from those. What the steps left behind, and the older open, deferred
-and parked items, are in OPEN_ITEMS.md. Two checks are recorded there: a full board run of the klc of
-main 6acf13a3, running on 2026-12-23 (its result to be recorded), and the confirmation that KF19's
+and parked items, are in OPEN_ITEMS.md. One check is recorded there: the confirmation that KF19's
 board run is empty by construction.
+
+**The full board run of main 6acf13a3** finished on 2026-12-23 at 15:25 and passed. The
+fixed point holds on the board at both targets (45 min for the step; digests klausscpu-linux
+3f3d4681, x86_64-linux 63484cec); Linux 2,206 of 2,206 programs plain and 2,206 of 2,206 checked;
+the board's own klc (native kit) 101 passed, 0 failed; bare metal 11 of 12, plain and checked
+(`reaction` needs a person at the switches, as always); `board-check --boot` 19 PASS, 0 FAIL.
+Installed on the board the same day: /usr/bin/klc and klc-tools of 6acf13a3; the Rust-built klc is
+kept as /usr/bin/klc-rust-20261208. Log: ~/.cache/kl-fullboard-1223/full.log.
 
 ### 147.3 Checks
 

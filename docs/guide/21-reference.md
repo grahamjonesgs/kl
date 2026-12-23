@@ -385,7 +385,7 @@ enum       = "enum" NAME [ marked ] [ ":" TYPE ] "{" ...
 marked     = generics | "<" LIFETIME [ "," LIFETIME ] { "," gparam } [ "," ] ">"     (the view mark: one lifetime, or two, first; milestones V-b, LT1b-2)
 impl       = "impl" [ generics ] NAME [ "<" ( LIFETIME | NAME ) { "," NAME } ">" ] "{" ... "}"
 type      += "*" LIFETIME [ "const" ] TYPE  |  "[]" LIFETIME [ "const" ] TYPE  |  "str" "<" LIFETIME ">"
-           | NAME "<" LIFETIME { "," TYPE } ">"  |  "dyn" BOUND "+" "'static"      (outside a cast; another `+ 'a` is "not yet")
+           | NAME "<" LIFETIME { "," TYPE } ">"  |  "dyn" BOUND "+" LIFETIME      (outside a cast; `+ 'a` only at the top of a parameter or result)
 LIFETIME   = "'" NAME  |  "'static"  |  "'_"
 postfix   += "." "<" TYPE { "," TYPE } ">"       (explicit type arguments)
 ```
@@ -456,7 +456,7 @@ generics (`struct Lexer<'a> { src: str, pos: i64 }`, `struct Window<'a, T>
 `'static`) is a **view struct** (chapter 6). Its uses never repeat the
 mark (`Lexer`, `impl Lexer`, `*const Lexer`), or name its lifetime
 (`Lexer<'a>`, `impl<'a> Lexer<'a>`, named lifetimes below); two
-lifetimes are refused "not yet", and a marked struct holding no view is
+lifetimes may be declared (appendix A), and a marked struct holding no view is
 an error (Rust's E0392).
 
 - Its `str` fields may hold any str, and its fields may be any view
@@ -1810,7 +1810,7 @@ error: mismatched types: expected [3]i64, found [2]i64
   (not two in one place), none in a
   trait's methods, a global's type, a `fn` type or a `where` clause's type
   (`where T: 'a` is read and ignored; `'a: 'b` goes in the generics), no
-  `+ 'a` on a trait object (`+ 'static` only), no written lifetime on a
+  `+ 'a` on a trait object but at the top of a parameter's or result's type, no written lifetime on a
   `str` kept in storage (`*str<'a>` inside a tuple or a field); a view of a
   variable's text (`&x`) captured, put in a tuple or struct, or given to a
   parameter whose `str` is `'static`; no bound `'x: 'static`; a setter in
