@@ -1068,7 +1068,7 @@ fn run_check(lib: str, klrt: str) -> Checked {
     let env2 = modules.Env { lib: format(env.lib), no_i: env.no_i, no_j: env.no_j, no_disk: false, context: [], imports: false };
     let l = modules.load_files(env, &src, &diags, &sy, &tree);
     let g = merge.merge(l, &env2, &diags, &sy, &tree);
-    let opts = names.CheckOptions { linux_mmio: false, baremetal: false, user_mode: false, library: false, test: false, c_library: false, force_views: false, record: false, record_sites: false };
+    let opts = names.CheckOptions { linux_mmio: false, baremetal: false, user_mode: false, macos: false, library: false, test: false, c_library: false, force_views: false, record: false, record_sites: false };
     let c = collect.collect(take(&tree), take(&sy), g.m, g.mods, opts, klrt, Some(check.len_hook), &diags);
     var ck = check.check(c, take(&diags), take(&src));
     let ds = take(&ck.diags);

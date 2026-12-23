@@ -53,7 +53,8 @@ use dynobj;
 use spill;
 use textfmt;
 use debuginfo;
-use targets.{Arch, is_hosted, arch_of, layout_of, triple_of};
+use attrs;
+use targets.{Arch, is_hosted, is_macos, arch_of, layout_of, triple_of};
 
 // ---- constants ------------------------------------------------------------------
 
@@ -873,6 +874,7 @@ struct Lw {
     src: Source,
     target: String,
     arch: Arch,
+    macos: bool,
     baremetal: bool,
     /// How registers are reached: `direct` (bare
     /// metal), `linux` or `mock`.
@@ -1478,6 +1480,7 @@ pub fn lower_ir(p: Program, src: Source, target: str, mmio: str, test: bool, fil
         src: src,
         target: format(target),
         arch: arch_of(target),
+        macos: is_macos(target),
         baremetal: !is_hosted(target),
         mmio: if !is_hosted(target) { format("direct") } else if mmio == "linux" { format("linux") } else { format("mock") },
         test: test,
@@ -1903,7 +1906,7 @@ impl Lw {
             }
             var o: String = [];
             append(&o, global_sym(g.name[..]), " = internal ", kind, " ", ll, " ", v);
-            if let Some(s) = g.section {
+            if let Some(s) = self.section_of(&g) {
                 append(&o, ", section \"", s, "\"");
             }
             let a = self.p.tys.size_align(g.ty).align;
@@ -2098,10 +2101,7 @@ impl Lw {
             append(&out, CHECK_FN);
         }
         if self.p.c_library {
-            append(&out, LIB_INIT, "attributes #0 = { nounwind }\nattributes #1 = { noreturn nounwind }\n");
-            if self.checked {
-                append(&out, "attributes #2 = { noinline nounwind }\n");
-            }
+            append(&out, LIB_INIT, self.attr_groups());
             if self.debug {
                 let fin = self.di.finish(&self.src);
                 append(&out, fin);
@@ -2171,16 +2171,43 @@ impl Lw {
             each_line_dbg(&out, entry[..], loc, true);
             append(&out, "}\n\n");
         }
-        append(&out, "attributes #0 = { nounwind }\nattributes #1 = { noreturn nounwind }\n");
-        if self.checked {
-            append(&out, "attributes #2 = { noinline nounwind }\n");
-        }
+        append(&out, self.attr_groups());
         if self.debug {
             let fin = self.di.finish(&self.src);
             append(&out, fin);
         }
         ir.tail = out;
         ir
+    }
+
+    /// The attribute groups of the module's functions: `#0`, `#1` for those that don't return and,
+    /// in a checked build, `#2`. On macOS a function that calls another keeps the frame pointer, as
+    /// Apple's ABI asks (LLVM doesn't take it from the triple): backtraces and profilers follow it.
+    fn attr_groups(self) -> String {
+        let fp = if self.macos { " \"frame-pointer\"=\"non-leaf\"" } else { "" };
+        var out = format("attributes #0 = { nounwind", fp, " }\nattributes #1 = { noreturn nounwind", fp, " }\n");
+        if self.checked {
+            append(&out, "attributes #2 = { noinline nounwind", fp, " }\n");
+        }
+        out
+    }
+
+    /// The section a variable goes in by its `link_section`, as the target's object files name
+    /// it; None for the usual one.
+    fn section_of(self, g: *const Global) -> Option<String> {
+        let s = g.section.clone()?;
+        if !self.macos {
+            return Some(s);
+        }
+        // (Mach-O has one section filled with zeroes, where a variable that starts as zero goes by
+        // itself.)
+        if attrs.nobits_section(s[..]) {
+            return None;
+        }
+        match attrs.macho_section(s[..]) {
+            Ok(m) => Some(m),
+            Err(_) => None, // (attrs.kl `global_attrs` refused it)
+        }
     }
 
     /// `const_val`: a global's initial value (a folded constant).
@@ -2978,17 +3005,17 @@ impl Lw {
         }
         self.f.dbg = entry_loc;
         let ret_ll = if ret_agg { format("void") } else { self.llty(f.ret) };
-        var attrs: String = [];
-        append(&attrs, if self.checked { "#2" } else { "#0" });
+        var fattrs: String = [];
+        append(&fattrs, if self.checked { "#2" } else { "#0" });
         if self.f.scopes.len > 0 {
-            append(&attrs, " !dbg !", self.f.scopes[0]);
+            append(&fattrs, " !dbg !", self.f.scopes[0]);
         }
         var header: String = [];
         if self.f.handler >= 0 {
             // A handler's body: not internal, called from module asm or the
             // runtime.
             let name = machine.handler_body_name(&self.p, self.f.handler, self.baremetal);
-            append(&header, "define void @", name, "() ", attrs, " {\nentry:\n");
+            append(&header, "define void @", name, "() ", fattrs, " {\nentry:\n");
             let h = self.p.handlers[self.f.handler].clone();
             if h.has_ack {
                 // A level-triggered source's acknowledge, before the body: an
@@ -3004,7 +3031,7 @@ impl Lw {
                 self.reg_store(acc, v, None, span);
             }
         } else {
-            append(&header, "define internal ", ret_ll, " @", func_sym(&f), "(", params, ") ", attrs, " {\nentry:\n");
+            append(&header, "define internal ", ret_ll, " @", func_sym(&f), "(", params, ") ", fattrs, " {\nentry:\n");
         }
         self.f.frames.push(LFrame { items: [], temp: false });
         for i in 0..f.param_drops.len {

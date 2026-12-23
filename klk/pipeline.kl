@@ -93,7 +93,7 @@ use spill;
 use addrviews;
 use recviews;
 use inplaceparams;
-use targets.{is_target, is_hosted, is_board_linux, default_mmio};
+use targets.{is_target, is_hosted, is_board_linux, is_macos, default_mmio};
 
 /// The bridge's internal errors (`Bridged.bugs`), as the lowering
 /// reports its own: on `sink`, exit 70.
@@ -1417,7 +1417,7 @@ fn front(pl: *Plan, marks: *[10]i64, parts: *CheckedParts, rt: *String) -> check
     let library = pl.module_ok && !has_main(&g.m, &sy);
     let m = pl.mmio[..];
     let target = pl.target[..];
-    let opts = names.CheckOptions { linux_mmio: m == "linux", baremetal: !is_hosted(target), user_mode: is_board_linux(target), library: library, test: pl.test, c_library: pl.c_lib, force_views: false, record: pl.record, record_sites: pl.record && pl.sites };
+    let opts = names.CheckOptions { linux_mmio: m == "linux", baremetal: !is_hosted(target), user_mode: is_board_linux(target), macos: is_macos(target), library: library, test: pl.test, c_library: pl.c_lib, force_views: false, record: pl.record, record_sites: pl.record && pl.sites };
     let c = collect.collect(take(&tree), take(&sy), g.m, g.mods, opts, klrt[..], Some(check.len_hook), &diags);
     *rt = take(&klrt);
     phase("collect");

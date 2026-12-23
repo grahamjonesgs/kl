@@ -47,7 +47,7 @@ use hirio;
 use textfmt;
 use pipeline;
 use pipeline.{USAGE, Range2};
-use targets.{is_target, is_hosted, is_board_linux, default_mmio};
+use targets.{is_target, is_hosted, is_board_linux, is_macos, default_mmio};
 
 fn usage() -> ! {
     os.eprint(USAGE);
@@ -281,7 +281,7 @@ fn dump_hir(args: []const str) {
     let env2 = modules.Env { lib: format(env.lib), no_i: env.no_i, no_j: env.no_j, no_disk: false, context: env.context.clone(), imports: false };
     let l = modules.load_files(env, &src, &diags, &sy, &tree);
     let g = merge.merge(l, &env2, &diags, &sy, &tree);
-    let opts = names.CheckOptions { linux_mmio: m == "linux", baremetal: !is_hosted(target), user_mode: is_board_linux(target), library: false, test: test, c_library: c_library, force_views: false, record: false, record_sites: false };
+    let opts = names.CheckOptions { linux_mmio: m == "linux", baremetal: !is_hosted(target), user_mode: is_board_linux(target), macos: is_macos(target), library: false, test: test, c_library: c_library, force_views: false, record: false, record_sites: false };
     var c = collect.collect(take(&tree), take(&sy), g.m, g.mods, opts, klrt[..], Some(check.len_hook), &diags);
     if sigs {
         append(&out, "sigs\n");

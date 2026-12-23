@@ -8,7 +8,8 @@
 //! checks them, reporting through `Diags`.
 //!
 //! Entry points: `struct_repr` (-> `Repr`: packed / align), `global_attrs`
-//! (-> `GlobalAttrs`: section, align; `reserved_section`, `nobits_section`),
+//! (-> `GlobalAttrs`: section, align; `reserved_section`, `nobits_section`,
+//! `macho_section`),
 //! `fn_attrs` (the function attributes; true for an intrinsic), `method_attrs` and
 //! `block_attrs` (a method's, an `impl`'s or a trait's: only the lint attributes), `derives`,
 //! `lint_attrs` (the lint attributes' names checked against lintnames.kl; whether
@@ -331,13 +332,61 @@ pub fn struct_repr(tree: *const Ast, syms: *const Syms, attrs: List, diags: *Dia
     r
 }
 
-fn graphic_name(t: str) -> bool {
+/// The Mach-O name of the section `name`, `SEGMENT,SECTION`: a name with a comma is one already;
+/// any other is a section of `__DATA`, without the `.` an ELF name starts with (`.dma` is
+/// `__DATA,dma`). Err: why it can't be one.
+pub fn macho_section(name: str) -> Result<String, String> {
+    var comma = -1;
+    for i in 0..name.len {
+        if name[i] == ',' {
+            if comma >= 0 {
+                return Err(format("a Mach-O section's name is `SEGMENT,SECTION`, with one comma"));
+            }
+            comma = i;
+        }
+    }
+    var seg = "__DATA";
+    var sect = name;
+    if comma >= 0 {
+        seg = name[..comma];
+        sect = name[comma + 1..];
+    } else if starts_with(name, ".") {
+        sect = name[1..];
+    }
+    if seg.len == 0 || sect.len == 0 {
+        return Err(format("a Mach-O section's name is `SEGMENT,SECTION`, and one of the two is empty"));
+    }
+    if seg.len > 16 || sect.len > 16 {
+        let long = if seg.len > 16 { seg } else { sect };
+        return Err(format("the names of a Mach-O segment and section are at most 16 characters each, and `", long, "` is ", long.len));
+    }
+    if seg == "__TEXT" || seg == "__LINKEDIT" || seg == "__PAGEZERO" {
+        return Err(format("the segment `", seg, "` isn't writable, or isn't the program's"));
+    }
+    if starts_with(sect, "__") {
+        return Err(format("the sections whose names start with `__` are Apple's toolchain's"));
+    }
+    Ok(format(seg, ",", sect))
+}
+
+test fn macho_names() {
+    assert_eq(macho_section(".kl_dma"), Ok(format("__DATA,kl_dma")));
+    assert_eq(macho_section("dma.rx"), Ok(format("__DATA,dma.rx")));
+    assert_eq(macho_section("__DATA_CONST,mine"), Ok(format("__DATA_CONST,mine")));
+    assert_eq(macho_section(".a234567890123456"), Ok(format("__DATA,a234567890123456")));
+    for bad in [".", ",x", "__DATA,", "a,b,c", ".a2345678901234567", "a2345678901234567,x", "__TEXT,mine", "__DATA,__mod_init_func", ".__data"] {
+        assert(macho_section(bad).is_err());
+    }
+}
+
+/// Is `t` printable ASCII without spaces, quotes, backslashes or, unless `comma`, commas?
+fn graphic_name(t: str, comma: bool) -> bool {
     if t.len == 0 {
         return false;
     }
     for i in 0..t.len {
         let c = t[i];
-        if c < 0x21 || c > 0x7e || c == '"' || c == '\\' || c == ',' {
+        if c < 0x21 || c > 0x7e || c == '"' || c == '\\' || (c == ',' && !comma) {
             return false;
         }
     }
@@ -345,8 +394,8 @@ fn graphic_name(t: str) -> bool {
 }
 
 /// A top-level variable's attributes: `#[unsafe(link_section = ".name")]`, `#[align(N)]` and
-/// the lint attributes.
-pub fn global_attrs(tree: *const Ast, syms: *const Syms, attrs: List, diags: *Diags) -> GlobalAttrs {
+/// the lint attributes. `macos`: the target's sections are Mach-O's (`macho_section`).
+pub fn global_attrs(tree: *const Ast, syms: *const Syms, attrs: List, macos: bool, diags: *Diags) -> GlobalAttrs {
     var g = GlobalAttrs { section: None, align: None };
     var seen: [dyn]i64 = [];
     var seen_at: [dyn]Span = [];
@@ -380,13 +429,18 @@ pub fn global_attrs(tree: *const Ast, syms: *const Syms, attrs: List, diags: *Di
             match a.value {
                 Some(v) if a.args.is_none() => {
                     let text = syms.text(v.sym);
-                    if !graphic_name(text) {
+                    if !graphic_name(text, macos) {
                         diags.push(Diag.error(v.span, format("a section's name must be printable ASCII without spaces, quotes, backslashes or commas")).note(None, format("for example `#[unsafe(link_section = \".dma\")]`")));
                     } else if let Some(r) = reserved_section(text) {
                         diags.push(
                             Diag.error(v.span, format("a variable can't go in the section `", text, "`: ", r.why))
                             .note(None, format("`", r.stem, "` and the sections named after it are the toolchain's, even in `unsafe`"))
                             .help(format("give the section a name of its own, such as `.kl_dma`")),
+                        );
+                    } else if macos && !nobits_section(text) && macho_section(text).is_err() {
+                        diags.push(
+                            Diag.error(v.span, format("a variable can't go in the section `", text, "` on macOS: ", macho_section(text).unwrap_err()))
+                            .note(None, format("klc puts `.name` in Mach-O's `__DATA,name`, and takes `SEGMENT,SECTION` as it is")),
                         );
                     } else {
                         g.section = Some(format(text));

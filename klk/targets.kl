@@ -34,6 +34,8 @@ struct Target {
     host: bool,
     /// How its programs reach device registers without `--mmio`: `mock`, `linux` or `direct`.
     mmio: str,
+    /// macOS: Mach-O object files and Apple's rules for them.
+    macos: bool,
     /// LLVM's `target datalayout` and `target triple`.
     layout: str,
     triple: str,
@@ -46,11 +48,12 @@ let TARGETS: [3]Target = [
         hosted: true,
         host: true,
         mmio: "mock",
+        macos: false,
         layout: "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128",
         triple: "x86_64-pc-linux-gnu",
     },
-    Target { name: "klausscpu-linux", arch: Arch.Klausscpu, hosted: true, host: true, mmio: "linux", layout: "e-m:e-p:64:64-i64:64-n32:64", triple: "klausscpu-unknown-linux-musl" },
-    Target { name: "klausscpu-none", arch: Arch.Klausscpu, hosted: false, host: false, mmio: "direct", layout: "e-m:e-p:64:64-i64:64-n32:64", triple: "klausscpu-unknown-unknown-elf" },
+    Target { name: "klausscpu-linux", arch: Arch.Klausscpu, hosted: true, host: true, mmio: "linux", macos: false, layout: "e-m:e-p:64:64-i64:64-n32:64", triple: "klausscpu-unknown-linux-musl" },
+    Target { name: "klausscpu-none", arch: Arch.Klausscpu, hosted: false, host: false, mmio: "direct", macos: false, layout: "e-m:e-p:64:64-i64:64-n32:64", triple: "klausscpu-unknown-unknown-elf" },
 ];
 
 /// The targets' names, for a message.
@@ -104,6 +107,11 @@ pub fn default_mmio(t: str) -> str<'static> {
 pub fn is_board_linux(t: str) -> bool {
     let i = at(t);
     TARGETS[i].hosted && TARGETS[i].arch as i64 == Arch.Klausscpu as i64
+}
+
+/// Is `t` macOS (Mach-O, Apple's toolchain)?
+pub fn is_macos(t: str) -> bool {
+    TARGETS[at(t)].macos
 }
 
 pub fn arch_of(t: str) -> Arch {
