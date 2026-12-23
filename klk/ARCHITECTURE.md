@@ -615,7 +615,8 @@ The switches for klc's own tests change what klc does, so nothing but a test set
 | `KLK_PINNED` | pipeline.kl, dumpcmd.kl | nothing (as `--pinned`, kept for scripts) | old scripts |
 
 The variables a user may set: `KLC_HOST` (main.kl, tools.kl, build.kl, doctest.kl), `KLC_CLANG`,
-`KLC_KLAUSSCPU_CLANG`, `KLAUSSCPU_LLVM_BIN`, `KLC_AR` and `KLC_KLAUSSCPU_RUNTIME` (build.kl),
+`KLC_KLAUSSCPU_CLANG`, `KLAUSSCPU_LLVM_BIN`, `KLC_AR` and `KLC_KLAUSSCPU_RUNTIME` (build.kl;
+on a Mac `KLC_CLANG` defaults to PATH's clang, else the one `xcrun` finds),
 `KLC_KLAUSSCC` (testrun.kl; default target/release/klausscc of the klausscc checkout beside the kl checkout, else `klausscc` on PATH), `KLK_LIB` (modules.kl and its callers, as `--libdir`), `TMPDIR`
 (the scratch directory for every `klc-` temporary directory, lib/process.kl `tmp_dir`: absolute paths only, else /tmp; also spill.kl's, as `--spill-dir`, and the language server's last fallback in lsp_base.kl `library_dir`), `PATH` (build.kl `llvm_bin`, on the board: the first directory with a `clang`), and for the language server `KLC_LSP_LOG` and `KLC_LSP_LOG_MAX`
 (lsp_log.kl), `KLK_LSP_WATCHDOG` (super.kl) and `XDG_CACHE_HOME`/`HOME` (lsp_base.kl

@@ -24739,3 +24739,57 @@ unchanged (nothing to commit). `build/klc lint -D warnings klk/main.kl klk/tools
 
 The stage-2 peaks are within the range of the last runs (int17's 110,132 / 112,740, §144). The
 larger is 11 MB under the ceiling.
+
+## 150. MAC1: the compiler's part of the macOS ARM64 port (2026-12-23)
+
+Branch `mac1` from 6acf13a3: a fourth target, `arm64-macos`, and a Mac as a host. The runtime
+(klrt.c) and lib/ are M2's; until then a program links on a Mac only with a patched runtime.
+
+**1a, klk/targets.kl.** One table: each target's name, processor (`Arch`), hosted or not, host or not,
+default --mmio, macOS or not, data layout and triple. Every "not x86" that meant KlaussCPU is now a
+`match` on `Arch`. The module is `targets`, not `target`: a module's name can't be a variable's in
+a file that uses it, and `target` is one everywhere.
+
+**1b, the target.** The host is /proc/sys/kernel/arch's, else `uname -sm`'s (PATH's, else
+/usr/bin/uname). `--mmio linux` is a usage error for arm64-macos. `klc build`'s default target stays
+klausscpu-linux on every host; `run` and `test` build for the host, as before. On a Mac the
+language server starts with arm64-macos, and `test --doc` runs the examples marked `x86`.
+
+**1c, the C ABI** (lower.kl `c_sig`, `c_direct_of`), Apple's variant of AAPCS64:
+
+| a value | is passed |
+|---|---|
+| struct of 1 to 4 f64s, however nested | `[N x double]`, decided before the 16-byte limit |
+| other struct, up to 8 bytes | argument `i64`; result `iN`, N its bits |
+| other struct, 9 to 16 bytes | `[2 x i64]` |
+| larger | argument: `ptr` to the caller's copy, no `byval`; result: `sret` (x8) |
+| i8, i16, bool | `signext`/`zeroext`; 32 bits have neither |
+
+A struct holding an array of no elements isn't homogeneous (clang says so too). Bitfields: macOS
+lays them out as x86_64 does, so `c_layout` is right there; Linux on AArch64 does not, and a target
+for it would need its own.
+
+**1d.** Every function has `"frame-pointer"="non-leaf"`. `link_section = ".name"` is `__DATA,name`, and
+`.bss*` is no section (a variable that starts as zero is in `__bss` by itself). The checker refuses
+a name over 16 characters and Apple's own (`__` sections, `__TEXT`, `__LINKEDIT`, `__PAGEZERO`).
+
+**1e, the link.** `clang -target arm64-apple-macosx14`: KLC_CLANG, else PATH's clang, else
+`xcrun --find clang`. `-g` on the link makes OUTPUT.dSYM; `run` and `test` remove it with the program.
+`--lib` uses `ar`. Off a Mac the link is refused and `--emit-ll` works.
+
+**1f, tests/abi/abi.py** makes a Kl program and a C file from a seed: 2,080 signatures over 70 structs
+and unions and 12 scalars, Kl calling C and C calling Kl (variadic functions only the first way), each
+scalar of each argument and result checked at run time, and each caller's own values after the call.
+`--ll DIR` writes the files to link elsewhere. No gate runs it yet. 120,939 checks, 0 wrong:
+x86_64-linux at -O2; arm64-macos on the Mac at -O0 and -O2, plain and --checked. It was tried on
+classifiers broken on purpose: results as i64, homogeneous structs up to 16 bytes only, arrays of no
+elements ignored, i16 not extended, and x86_64's whole ABI. Each fails or crashes (i16 only at -O2).
+
+**On the Mac**, with M0's patched runtime and four libc names replaced in the IR: klc and klc-tools
+cross-emitted here link and run there; `build`, `run`, `test`, `-g`, `--lib` work; `klc check
+klk/main.kl` is clean; main.kl's unit tests: 91 passed; tools.kl's: 106 passed, 3 failed because the
+copy lacked tests/lint and tests/lsp. tests/run: 1,056 ok and 46 skipped; --checked 1,053 ok, 3 not
+linked (os_spawn_*_own define kl_os_spawn, which the scratch runner's --checked runtime also has).
+Breakpoints resolve to a file and line; stepping wasn't tried (macOS asks for a permission).
+
+**Changed records**: only texts that list the targets or the hosts.
