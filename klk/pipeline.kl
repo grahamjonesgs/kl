@@ -2287,7 +2287,7 @@ fn compile_link(path: str, text: Option<String>, target: str, m: str, lib: Optio
             return 1;
         }
         let code = testrun.run(&topts, tests[..], exe[..], dir[..]);
-        let _ = os.remove(exe[..]);
+        build.remove_program(exe[..]);
         let _ = process.remove_dir(dir[..]);
         return code;
     }
@@ -2306,7 +2306,7 @@ fn compile_link(path: str, text: Option<String>, target: str, m: str, lib: Optio
         let lr = build.link(&bo, &ir, klrt[..], process_, "");
         ir.remove();
         if let Err(e) = lr {
-            let _ = os.remove(exe[..]);
+            build.remove_program(exe[..]);
             let _ = process.remove_dir(dir[..]);
             os.eprint(format(e, "\n"));
             os.exit(1);
@@ -2316,7 +2316,7 @@ fn compile_link(path: str, text: Option<String>, target: str, m: str, lib: Optio
             c = c.arg(x[..]);
         }
         let st = c.status();
-        let _ = os.remove(exe[..]);
+        build.remove_program(exe[..]);
         let _ = process.remove_dir(dir[..]);
         match st {
             Ok(s) => match s.code() {
