@@ -1,6 +1,7 @@
 # klc's lint names (klk/lintnames.kl), as `klc lint --names` prints them: NAME GROUP DEFAULT.
 # Append-only (lint design 2.2): a name is never removed, renamed or moved; expect.py's `lint`
-# gate (lint-cli --names) checks this file is a prefix of the registry and holds all of it.
+# gate (lint-cli --names) checks this file is a prefix of the registry and holds all of it, and
+# lint.kl's `test fn registry_files` that it is the registry's table line for line (LINTREG, §141).
 all_zero_drop correctness warn
 unused_result correctness warn
 unreachable_code correctness warn

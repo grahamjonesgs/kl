@@ -361,7 +361,7 @@ impl Ck {
         // register, nothing can change it.
         if w.within.is_none() && self.g.regs[r].writable && (self.f.critical > 0 || self.f.handler.is_some()) {
             let here = if self.f.critical > 0 { format("inside `critical`") } else { format("in ", self.f.handler.clone().unwrap()) };
-            self.diags.push(Diag.lint_warning("wait_without_timeout", span, format("this `wait change` has no timeout and runs with interrupts off (", here, ")"))
+            self.diags.push(Diag.lint_warning(lintnames.WAIT_WITHOUT_TIMEOUT, span, format("this `wait change` has no timeout and runs with interrupts off (", here, ")"))
                 .note(None, format("`", full, "` can be written: if only the program changes it, no handler can run to do so, and the wait never ends"))
                 .note(None, format("add `within T ms else { ... }`, or wait outside")));
         }
@@ -818,7 +818,7 @@ impl Ck {
             }
             self.f.warned_at.push(WarnedAt { reg: r, lo: second.lo });
             let name = self.g.regs[r].full_name.clone();
-            self.diags.push(Diag.lint_warning("consuming_read_twice", second, format("`", name, "` is read twice here, and each read has a side effect (it is `consuming`)"))
+            self.diags.push(Diag.lint_warning(lintnames.CONSUMING_READ_TWICE, second, format("`", name, "` is read twice here, and each read has a side effect (it is `consuming`)"))
                 .note(Some(reads[i].span), format("the first read"))
                 .note(None, format("read it once into a variable: `let v = ", name, ";`")));
         }
@@ -868,7 +868,7 @@ impl Ck {
     fn critical(var self, b: i64, expected: Option<i64>, span: Span) -> i64 {
         if self.f.handler.is_some() && self.f.critical == 0 {
             let what = self.f.handler.clone().unwrap();
-            self.diags.push(Diag.lint_warning("useless_critical", span, format("`critical` has no effect here"))
+            self.diags.push(Diag.lint_warning(lintnames.USELESS_CRITICAL, span, format("`critical` has no effect here"))
                 .note(None, format(what, " already runs with interrupts off (under Linux, with the timer signal blocked)")));
         }
         self.f.critical += 1;

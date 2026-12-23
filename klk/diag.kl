@@ -16,9 +16,10 @@
 //! the flag is off unless klc-tools sets it and installs selfcheck.kl's hooks.
 //!
 //! The compiler's warnings are named lints (L7, the lint design's 2.9): `Diag.lint_warning` makes
-//! one with its name from lintnames.kl, kept in `Diag.lint`, never rendered. `LINT_SCOPES` holds the
-//! program's lint attributes (attrs.kl `lint_scopes`, set by merge.kl after each merge), and
-//! `Diags.push` drops a named warning that an `#[allow]` around it silences.
+//! one with its lint's constant from lintnames.kl, kept in `Diag.lint`, never rendered.
+//! `LINT_SCOPES` holds the program's lint attributes (attrs.kl `lint_scopes`, set by merge.kl
+//! after each merge), and `Diags.push` drops a named warning that an `#[allow]` around it
+//! silences.
 //!
 //! Relies on: os (file reads) and lintnames.kl (a leaf). Used by nearly every other module.
 use os;
@@ -241,13 +242,9 @@ impl Diag {
         Diag { span: span, warning: true, msg: msg, notes: [], helps: [], fixes: [], lint: -1 }
     }
 
-    /// A compiler warning that is the lint `name` (lintnames.kl; L7): `#[allow(name)]` around it
-    /// silences it (`Diags.push`).
-    pub fn lint_warning(name: str, span: Span, msg: String) -> Diag {
-        let k = lintnames.find(name);
-        if k < 0 {
-            panic("diag.kl: a warning names a lint that isn't in lintnames.kl");
-        }
+    /// A compiler warning that is the lint `k` (lintnames.kl's constant, one of klc's own; L7):
+    /// `#[allow(NAME)]` around it silences it (`Diags.push`).
+    pub fn lint_warning(k: i64, span: Span, msg: String) -> Diag {
         Diag { span: span, warning: true, msg: msg, notes: [], helps: [], fixes: [], lint: k }
     }
 

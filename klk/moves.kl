@@ -14,7 +14,7 @@
 //! helpers); instcheck.kl (the sorted-set helpers).
 //!
 //! Relies on: graph.kl (`Bd`, `Ev`, `Paths`, `Place`), drops.kl (`FnDrops`),
-//! hir.kl, types.kl, trimtext.kl (fix texts).
+//! hir.kl, types.kl, trimtext.kl (fix texts), lintnames.kl (its warnings' lints).
 
 use collections;
 use diag.{Span, Diag};
@@ -27,6 +27,7 @@ use hir;
 use text;
 use graph.{Bd, Ev, Paths, Place, R_LOCAL, R_GLOBAL, R_TEMP, R_PARAM, R_HELD, P_INDEX, P_DEREF, P_UNION, WK_ASSIGN, WK_REBIND, WK_GUARDEND, WK_REMAKE, WK_DROP};
 use drops;
+use lintnames;
 
 // ---- paths ----------------------------------------------------------------------
 
@@ -1387,11 +1388,11 @@ pub fn escape_warnings(b: *Bd, fd: *const drops.FnDrops, out: *[dyn]Diag) {
         let name = b.p.funcs[b.f].locals[x.l].name.clone();
         let lt = b.lty(x.l);
         var d = if b.p.tys.owns_heap(lt) {
-            Diag.lint_warning("raw_outlives_owner", x.at, format("`", name, "` is dropped here, freeing the memory a raw pointer was made from"))
+            Diag.lint_warning(lintnames.RAW_OUTLIVES_OWNER, x.at, format("`", name, "` is dropped here, freeing the memory a raw pointer was made from"))
                 .note(Some(x.made), format("the raw pointer is made here"))
                 .help(format("if anything still uses that pointer after this (C code, a structure of raw pointers), keep the memory alive with `forget(", name, ")`; if nothing does, say so with `drop(", name, ")` before this point"))
         } else {
-            Diag.lint_warning("raw_outlives_owner", x.at, format("`", name, "` is dropped here, running its `Drop`, and a raw pointer was made from it"))
+            Diag.lint_warning(lintnames.RAW_OUTLIVES_OWNER, x.at, format("`", name, "` is dropped here, running its `Drop`, and a raw pointer was made from it"))
                 .note(Some(x.made), format("the raw pointer is made here"))
                 .help(format("if anything still uses that pointer after this and needs `", name, "` not dropped, keep its `Drop` from running with `forget(", name, ")`; if nothing does, say so with `drop(", name, ")` before this point"))
         };

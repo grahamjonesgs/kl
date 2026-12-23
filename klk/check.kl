@@ -46,6 +46,7 @@
 //! Relies on: names.kl, collect.kl, traits.kl, types.kl, hir.kl, ast.kl, diag.kl, cover.kl,
 //! constfold.kl, expand.kl, dynobj.kl, instreg.kl, merge.kl, symtab.kl, lexer.kl, wide,
 //! ovf, cabi, regcheck, uses, device, attrs, libregions, process, ide, textfmt, trimtext,
+//! lintnames (the lints of klc's own warnings),
 //! listtext (small helpers on lists and text) and plainargs (LT2's audited sets and their
 //! tests on a type; P8a, SELF_HOSTING_PLAN §137).
 //! Used by: pipeline.kl (`front`, `clear_pre`), dumpcmd.kl, doc.kl and genboard.kl
@@ -96,6 +97,7 @@ use ide.{Def};
 use instreg;
 use lexer;
 use symtab;
+use lintnames;
 use listtext.{
     copy_i64s, i64_in, rfind_dot, trim_start, starts_with, join_strs, copy_spans, same_i64s, str_in,
     was_were, ends_with, contains, trim_both,

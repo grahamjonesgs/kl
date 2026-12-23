@@ -59,8 +59,10 @@ What lives where:
   --doc`), genboard (`gen-board`), lsp, the lsp_* family and super (the language server and its
   supervisor), unicode (the language server's character tables), json, selfcheck (the debug
   checks), lint, lint_rules, lint_fix and lint_scope (`klc lint`, SELF_HOSTING_PLAN §86 and §90;
-  invariant 37). lintnames.kl, the registry of lint names that attrs.kl checks `#[allow(NAME)]`
-  against, is in both (a leaf: invariant 38).
+  invariant 37). lintnames.kl, the registry of lints (one table: each lint's constant, name,
+  group, default level, fix and summary; LINTREG, SELF_HOSTING_PLAN §141) that attrs.kl checks
+  `#[allow(NAME)]` against and the checker names its own warnings from, is in both (a leaf:
+  invariant 38).
 - textfmt.kl is in both: `lossy`, `dstr`, `escaped` and `diagnostics` serve the compiler (an
   argument or path shown as the Rust klc showed it, match witnesses, `check --diag-keys`) and the
   printers; `fnv` and `hex16` (a digest) serve only the tools and the dumps (dump, lsp_base, dumphir,
@@ -937,12 +939,17 @@ violation looks like. The references name klk modules; the plans' wording is in 
     checker (L1b). `klc` changes only in what it accepts: the lint attributes on items, methods,
     `impl`s and traits, checked against lintnames.kl (no IR changes).
 
-38. **The registry of lint names is append-only, and a leaf.** Established: klk/lintnames.kl (no
-    `use`), tests/lint/registry.txt and expect.py's `lint-cli --names` record (the stored lines
-    must stay the registry's first lines, in order). Relied on: a program that names a lint in
-    `#[allow(NAME)]` keeps building with every later klc (`klc build` refuses an unknown name), and
-    `klc` loads no tool's module through it (invariant 13). A lint that goes stays as retired; a
-    rename keeps the old name as an alias.
+38. **The registry of lint names is append-only, one table, and a leaf.** Established:
+    klk/lintnames.kl (no `use`; LINTREG, SELF_HOSTING_PLAN §141: the only list of lints, each
+    row its named constant's, which every other module uses, never a bare number),
+    tests/lint/registry.txt and expect.py's `lint-cli --names` record (the stored lines must stay
+    the registry's first lines, in order), lintnames.kl's `test fn table_rows` (each row is its
+    constant's) and lint.kl's `registry_files` (registry.txt and the guide's tables of lints say
+    what the table says). Relied on: a program that names a lint in `#[allow(NAME)]` keeps
+    building with every later klc (`klc build` refuses an unknown name), and `klc` loads no
+    tool's module through it (invariant 13). A lint that goes stays as retired; a rename keeps
+    the old name as an alias. The numbers are internal (`Diag.lint`, `Found.lint`, the levels):
+    every output names the lint.
 39. **klk, lib/, examples, tests/libtests and the guide's programs are lint-clean.**
     Established: L5 (SELF_HOSTING_PLAN §111), lib/ by L8 (§122, `klc lint --lib`, with no
     allowance): klk/.kllint and docs/guide/.kllint list the only allowances, and
@@ -974,6 +981,26 @@ violation looks like. The references name klk modules; the plans' wording is in 
 8. Gates: `expect.py` (read each difference, `--against K0` for the digested ones, then
    `--update KEY...` only for the records you meant to change; SELF_HOSTING_PLAN §81.7),
    `fixedpoint.sh --quick --dumps`, `klc fmt --check klk/*.kl`, `klc test klk/main.kl`.
+
+### Adding a lint
+
+1. The registry, klk/lintnames.kl (LINTREG, SELF_HOSTING_PLAN §141): a constant at the end of the
+   list (the next number), `COUNT` one more, and its row at the end of `TABLE`: name, group,
+   default level, `own` (true for a warning the checker makes), `fix` (true if `--fix` applies a
+   fix) and a one-line summary (`klc: ` first for one of klc's own). Never insert or reorder: the
+   order is `--names`'s, append-only (invariant 38).
+2. Its `--explain` text: a row at the end of lint.kl's `EXPLAIN` (what it flags, why, an example).
+3. The rule: in lint_rules.kl, add the constant to its `use lintnames.{...}` and push `Found`s
+   with it (a fix's edits in the `Diag`, `auto` when `--fix` may apply it). One of klc's own
+   warnings instead: `Diag.lint_warning(lintnames.NAME, ...)` where the checker finds it.
+4. The records: its line at the end of tests/lint/registry.txt (as `klc lint --names` prints
+   it), its row in the guide's table (docs/guide/22-editing-and-debugging.md: the rules' or klc's
+   own warnings'), a tests/lint program with its `// lint:` marks (and `// lint-run` if it has a
+   fix). `klc test klk/tools.kl` (`registry_files`) fails until registry.txt and the guide agree
+   with the table; expect.py then shows the new records (`lint-cli --list`, `--names`, its
+   `--explain`, its tests/lint files) for `--update`.
+5. klk and the repository stay lint-clean (invariant 39): `klc lint -D warnings klk/main.kl
+   klk/tools.kl` and lint-repo.sh; a lint that fires there is fixed or argued for in a `.kllint`.
 
 ### Fixing a checker bug
 

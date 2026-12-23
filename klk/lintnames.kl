@@ -1,101 +1,183 @@
-//! The lint names `klc` knows (lint design 2.2, SELF_HOSTING_PLAN §90, step L1b): one table of
-//! name, group and default level. Stage: names (attrs.kl `lint_attrs` checks `#[allow(NAME)]`,
-//! `#[warn(NAME)]` and `#[deny(NAME)]` against it in every command, so a program that `klc lint`
-//! reads builds with `klc build` too). It names klc's own warnings too (L7, the lint design's
-//! 2.9: 0 and 20 to 31), which `Diag.lint_warning` makes and an `#[allow]` around silences
-//! (diag.kl `Diags.push`). The rules, their explanations and their fixes are klc-tools' (lint.kl,
-//! lint_rules.kl); this table holds only what `klc` needs to accept a name.
+//! klc's lint registry (lint design 2.2; SELF_HOSTING_PLAN §90, step L1b; one table since LINTREG,
+//! §141): every lint `klc` and `klc lint` know, one `Lint` a row, each with its named constant
+//! (`UNUSED_VARIABLE`, ...), the number every other module uses for it (`Diag.lint`,
+//! lint_rules.kl's `Found.lint`, lint.kl's levels; never shown: the name is). Stage: names
+//! (attrs.kl `lint_attrs` checks `#[allow(NAME)]`, `#[warn(NAME)]` and `#[deny(NAME)]` against
+//! it in every command, so a program that `klc lint` reads builds with `klc build` too). It
+//! names klc's own warnings too (L7, the lint design's 2.9: `own`), which `Diag.lint_warning`
+//! makes and an `#[allow]` around silences (diag.kl `Diags.push`). The rules themselves, their
+//! long explanations (`--explain`) and their fixes are klc-tools' (lint_rules.kl, lint.kl).
 //!
 //! Append-only: a shipped name is never removed or renamed, since `klc build` refuses an unknown
 //! lint name and a program naming it would stop building. A lint that goes stays here as retired
-//! (accepted, never reported); a rename keeps the old name as an alias. tests/lint/registry.txt
-//! holds the table as `klc lint --names` prints it, and expect.py's `lint` gate fails if a stored
-//! line is gone or moved.
+//! (accepted, never reported); a rename keeps the old name as an alias. The table's order is
+//! `klc lint --names`'s, which tests/lint/registry.txt holds (expect.py's `lint` gate fails if a
+//! stored line is gone or moved); `--list` shows the rules first, then klc's own warnings, each
+//! in this order. A new lint takes the next number: its constant, `COUNT` one more, its row at
+//! the end (lint.kl's `test fn registry_files` checks registry.txt and the guide's tables
+//! against this one; klk/ARCHITECTURE.md section 10, "Adding a lint").
 //!
 //! Groups: `correctness`, `unused`, `clarity`, `perf`, `style`; `all` names every lint. Levels:
 //! `ALLOW`, `WARN`, `DENY`.
 //!
-//! A leaf module (no `use`): attrs.kl and klc-tools' lint.kl read it.
+//! A leaf module (no `use`): attrs.kl, diag.kl, the checker's modules that make klc's own
+//! warnings, the language server and klc-tools' lint*.kl read it.
 
 pub let ALLOW: i64 = 0;
 pub let WARN: i64 = 1;
 pub let DENY: i64 = 2;
 
-/// How many names the table holds.
+// The lints, in the table's order (each its row's index).
+// klc's own warning (L7).
+pub let ALL_ZERO_DROP: i64 = 0;
+// L1a's rules.
+pub let UNUSED_RESULT: i64 = 1;
+pub let UNREACHABLE_CODE: i64 = 2;
+pub let ABSURD_COMPARE: i64 = 3;
+pub let UNUSED_VARIABLE: i64 = 4;
+pub let DEAD_CODE: i64 = 5;
+pub let REDUNDANT_CAST: i64 = 6;
+pub let WHILE_TRUE: i64 = 7;
+pub let COLLAPSIBLE_ELSE_IF: i64 = 8;
+// L4's.
+pub let SAME_OPERANDS: i64 = 9;
+pub let SELF_ASSIGN: i64 = 10;
+pub let IF_SAME_THEN_ELSE: i64 = 11;
+pub let BOOL_COMPARE: i64 = 12;
+pub let REDUNDANT_FORMAT: i64 = 13;
+pub let NEEDLESS_RETURN: i64 = 14;
+pub let LET_AND_RETURN: i64 = 15;
+pub let MATCH_BOOL: i64 = 16;
+pub let SINGLE_MATCH: i64 = 17;
+pub let QUESTION_MARK: i64 = 18;
+pub let NEEDLESS_RANGE_LOOP: i64 = 19;
+// L7: klc's own warnings.
+pub let RAW_OUTLIVES_OWNER: i64 = 20;
+pub let FREE_BOX_NOT_CONTENT: i64 = 21;
+pub let CLOSURE_NEVER_CALLED: i64 = 22;
+pub let UNUSED_UNSAFE: i64 = 23;
+pub let WRITABLE_VIEW_FROM_RAW: i64 = 24;
+pub let LARGE_CLOSURE_COPY: i64 = 25;
+pub let NOOP_DROP: i64 = 26;
+pub let OVERLAPPING_RANGE_ENDPOINTS: i64 = 27;
+pub let RECURSIVE_FMT: i64 = 28;
+pub let WAIT_WITHOUT_TIMEOUT: i64 = 29;
+pub let CONSUMING_READ_TWICE: i64 = 30;
+pub let USELESS_CRITICAL: i64 = 31;
+// L3's.
+pub let UNUSED_IMPORT: i64 = 32;
+pub let UNUSED_PARAM: i64 = 33;
+pub let NEEDLESS_VAR: i64 = 34;
+pub let NEEDLESS_VAR_SELF: i64 = 35;
+
+/// How many lints the table holds.
 pub let COUNT: i64 = 36;
 
-/// The `k`th name (0 <= k < COUNT).
+/// The groups, `all` aside.
+let GROUPS: [5]str = ["correctness", "unused", "clarity", "perf", "style"];
+
+/// One lint.
+struct Lint {
+    /// Its constant: the row's own index (`test fn table_rows` checks it).
+    id: i64,
+    /// Its name (append-only: never removed or renamed).
+    name: str,
+    /// One of `GROUPS`.
+    group: str,
+    /// Its level when nothing sets it.
+    level: i64,
+    /// klc's own warning (the checker makes it, L7), not a rule of `klc lint`'s.
+    own: bool,
+    /// Has a machine-applicable fix (`klc lint --fix` applies it, at least where `--explain`
+    /// says).
+    fix: bool,
+    /// The one-line summary (`klc lint --list`, the editor's completion); `klc: ` begins klc's
+    /// own warnings'.
+    summary: str,
+}
+
+let TABLE: [COUNT]Lint = [
+    // klc's own warning: an all-zero value of a type with a `Drop` (mono.kl). Like klc's other
+    // warnings (L7) an `#[allow]` on an item, method, `impl` or trait around it silences it in
+    // every command; on the struct or enum itself it also silences it for every literal of the type.
+    Lint { id: ALL_ZERO_DROP, name: "all_zero_drop", group: "correctness", level: WARN, own: true, fix: false, summary: "klc: a value of a type with a `Drop` that can be all zero while live" },
+    // klc lint's first rules (L1a, SELF_HOSTING_PLAN §86).
+    Lint { id: UNUSED_RESULT, name: "unused_result", group: "correctness", level: WARN, own: false, fix: true, summary: "a `Result` from a call is thrown away unread" },
+    Lint { id: UNREACHABLE_CODE, name: "unreachable_code", group: "correctness", level: WARN, own: false, fix: false, summary: "a statement after a `return`, `break`, `continue`, `panic` or endless `loop`" },
+    Lint { id: ABSURD_COMPARE, name: "absurd_compare", group: "correctness", level: WARN, own: false, fix: false, summary: "`u >= 0` on an unsigned value, `xs.len < 0`: the types decide the answer" },
+    Lint { id: UNUSED_VARIABLE, name: "unused_variable", group: "unused", level: WARN, own: false, fix: true, summary: "a `let`, `var`, `for` or pattern binding that is never read; fix: `_name`" },
+    Lint { id: DEAD_CODE, name: "dead_code", group: "unused", level: WARN, own: false, fix: false, summary: "a private function nothing calls or names" },
+    Lint { id: REDUNDANT_CAST, name: "redundant_cast", group: "clarity", level: WARN, own: false, fix: true, summary: "`x as T` where `x` is already a `T`" },
+    Lint { id: WHILE_TRUE, name: "while_true", group: "style", level: WARN, own: false, fix: true, summary: "`while true { ... }` is `loop { ... }`" },
+    Lint { id: COLLAPSIBLE_ELSE_IF, name: "collapsible_else_if", group: "style", level: WARN, own: false, fix: true, summary: "`else { if c { .. } }` is `else if c { .. }`" },
+    // L4's (§91): the remaining rules on the tree and the source.
+    Lint { id: SAME_OPERANDS, name: "same_operands", group: "correctness", level: WARN, own: false, fix: false, summary: "`x == x`, `a - a`, `c && c`: both sides are the same place" },
+    Lint { id: SELF_ASSIGN, name: "self_assign", group: "correctness", level: WARN, own: false, fix: true, summary: "`x = x;`: an assignment of a place to itself" },
+    Lint { id: IF_SAME_THEN_ELSE, name: "if_same_then_else", group: "correctness", level: WARN, own: false, fix: false, summary: "both branches of an `if` are the same code" },
+    Lint { id: BOOL_COMPARE, name: "bool_compare", group: "clarity", level: WARN, own: false, fix: true, summary: "`x == true`, `done != false`: a `bool` compared with a literal" },
+    Lint { id: REDUNDANT_FORMAT, name: "redundant_format", group: "perf", level: WARN, own: false, fix: true, summary: "`format` inside `format`, or a call-free `format` inside `print`" },
+    Lint { id: NEEDLESS_RETURN, name: "needless_return", group: "style", level: WARN, own: false, fix: true, summary: "`return x;` as a function's last statement" },
+    Lint { id: LET_AND_RETURN, name: "let_and_return", group: "style", level: WARN, own: false, fix: true, summary: "`let x = e; x` at the end of a block" },
+    Lint { id: MATCH_BOOL, name: "match_bool", group: "style", level: WARN, own: false, fix: true, summary: "`match b { true => .., false => .. }` is an `if`" },
+    Lint { id: SINGLE_MATCH, name: "single_match", group: "style", level: WARN, own: false, fix: false, summary: "a `match` with one arm and `_ => {}` is an `if let`" },
+    Lint { id: QUESTION_MARK, name: "question_mark", group: "style", level: WARN, own: false, fix: true, summary: "`let Some(x) = e else { return None };` is `let x = e?;`" },
+    // (Off by default until L6 shows its fix rate: lint design 3.23.)
+    Lint { id: NEEDLESS_RANGE_LOOP, name: "needless_range_loop", group: "style", level: ALLOW, own: false, fix: false, summary: "`for i in 0..xs.len` that only reads `xs[i]`: iterate over `xs`" },
+    // L7: klc's own warnings (lint design 2.9), each made with `Diag.lint_warning`. In `klc` an
+    // `#[allow]` around one silences it (diag.kl `Diags.push`); `#[warn]` and `#[deny]` undo an
+    // outer `#[allow]` but leave it a warning. `klc lint` gives them every level.
+    Lint { id: RAW_OUTLIVES_OWNER, name: "raw_outlives_owner", group: "correctness", level: WARN, own: true, fix: false, summary: "klc: an owner dropped while a raw pointer made from it may be used" },
+    Lint { id: FREE_BOX_NOT_CONTENT, name: "free_box_not_content", group: "correctness", level: WARN, own: true, fix: false, summary: "klc: `free` of a box of a `T` frees the box, not the `T`" },
+    Lint { id: CLOSURE_NEVER_CALLED, name: "closure_never_called", group: "unused", level: WARN, own: true, fix: false, summary: "klc: a closure made as a statement and never called" },
+    Lint { id: UNUSED_UNSAFE, name: "unused_unsafe", group: "unused", level: WARN, own: true, fix: false, summary: "klc: an `unsafe` block with nothing in it that needs `unsafe`" },
+    Lint { id: WRITABLE_VIEW_FROM_RAW, name: "writable_view_from_raw", group: "correctness", level: WARN, own: true, fix: false, summary: "klc: a writable view made from a raw pointer to a value that owns memory" },
+    Lint { id: LARGE_CLOSURE_COPY, name: "large_closure_copy", group: "perf", level: WARN, own: true, fix: false, summary: "klc: a closure holding views, copied at each call, that is large" },
+    Lint { id: NOOP_DROP, name: "noop_drop", group: "clarity", level: WARN, own: true, fix: false, summary: "klc: `drop` or `forget` of a value that owns nothing" },
+    Lint { id: OVERLAPPING_RANGE_ENDPOINTS, name: "overlapping_range_endpoints", group: "correctness", level: WARN, own: true, fix: false, summary: "klc: two range patterns that share an endpoint" },
+    Lint { id: RECURSIVE_FMT, name: "recursive_fmt", group: "correctness", level: WARN, own: true, fix: false, summary: "klc: a `fmt` that prints `self` the same way, calling itself" },
+    Lint { id: WAIT_WITHOUT_TIMEOUT, name: "wait_without_timeout", group: "correctness", level: WARN, own: true, fix: false, summary: "klc: `wait change` with no timeout while interrupts are off" },
+    Lint { id: CONSUMING_READ_TWICE, name: "consuming_read_twice", group: "correctness", level: WARN, own: true, fix: false, summary: "klc: a `consuming` register read twice in one statement" },
+    Lint { id: USELESS_CRITICAL, name: "useless_critical", group: "clarity", level: WARN, own: true, fix: false, summary: "klc: `critical` in a handler, where interrupts are off already" },
+    // L3's (§104): rules on the compiler's facts (which uses a `use`, which locals a write needs
+    // `var`, which methods `var self`).
+    Lint { id: UNUSED_IMPORT, name: "unused_import", group: "unused", level: WARN, own: false, fix: true, summary: "a `use` (or a name in `use m.{...}`) that nothing needs or loads" },
+    // (Off by default: dispatch tables take parameters on purpose, lint design 3.10.)
+    Lint { id: UNUSED_PARAM, name: "unused_param", group: "unused", level: ALLOW, own: false, fix: true, summary: "a parameter the body never reads; fix: `_name`" },
+    Lint { id: NEEDLESS_VAR, name: "needless_var", group: "clarity", level: WARN, own: false, fix: true, summary: "a `var` that is never changed: make it `let`" },
+    Lint { id: NEEDLESS_VAR_SELF, name: "needless_var_self", group: "clarity", level: WARN, own: false, fix: true, summary: "a method takes `var self` but never changes `self`" },
+];
+
+/// The `k`th lint's name (0 <= k < COUNT).
 pub fn name(k: i64) -> str {
-    match k {
-        // klc's own warning: an all-zero value of a type with a `Drop` (mono.kl). Like klc's other
-        // warnings (20 to 31, L7) an `#[allow]` on an item, method, `impl` or trait around it
-        // silences it in every command; on the struct or enum itself it also silences it for
-        // every literal of the type.
-        0 => "all_zero_drop",
-        // klc lint's first rules (L1a).
-        1 => "unused_result",
-        2 => "unreachable_code",
-        3 => "absurd_compare",
-        4 => "unused_variable",
-        5 => "dead_code",
-        6 => "redundant_cast",
-        7 => "while_true",
-        8 => "collapsible_else_if",
-        // L4's: the remaining rules on the tree and the source.
-        9 => "same_operands",
-        10 => "self_assign",
-        11 => "if_same_then_else",
-        12 => "bool_compare",
-        13 => "redundant_format",
-        14 => "needless_return",
-        15 => "let_and_return",
-        16 => "match_bool",
-        17 => "single_match",
-        18 => "question_mark",
-        19 => "needless_range_loop",
-        // L7: klc's own warnings (lint design 2.9), each made with `Diag.lint_warning`. In `klc`
-        // an `#[allow]` around one silences it (diag.kl `Diags.push`); `#[warn]` and `#[deny]`
-        // undo an outer `#[allow]` but leave it a warning. `klc lint` gives them every level.
-        20 => "raw_outlives_owner",
-        21 => "free_box_not_content",
-        22 => "closure_never_called",
-        23 => "unused_unsafe",
-        24 => "writable_view_from_raw",
-        25 => "large_closure_copy",
-        26 => "noop_drop",
-        27 => "overlapping_range_endpoints",
-        28 => "recursive_fmt",
-        29 => "wait_without_timeout",
-        30 => "consuming_read_twice",
-        31 => "useless_critical",
-        // L3's: rules on the compiler's facts (which uses a `use`, which locals a write needs
-        // `var`, which methods `var self`).
-        32 => "unused_import",
-        33 => "unused_param",
-        34 => "needless_var",
-        _ => "needless_var_self",
-    }
+    TABLE[k].name
 }
 
-/// The group of the `k`th name.
+/// The group of the `k`th lint.
 pub fn group(k: i64) -> str {
-    match k {
-        0 | 1 | 2 | 3 | 9 | 10 | 11 | 20 | 21 | 24 | 27 | 28 | 29 | 30 => "correctness",
-        4 | 5 | 22 | 23 | 32 | 33 => "unused",
-        6 | 12 | 26 | 31 | 34 | 35 => "clarity",
-        13 | 25 => "perf",
-        _ => "style",
-    }
+    TABLE[k].group
 }
 
-/// The level of the `k`th name when nothing sets it.
+/// The level of the `k`th lint when nothing sets it (ALLOW for a number that is no lint).
 pub fn default_level(k: i64) -> i64 {
-    // (`needless_range_loop` is off until L6 shows its fix rate: lint design 3.23; `unused_param`
-    // because dispatch tables take parameters on purpose: 3.10.)
-    if k < 0 || k >= COUNT || k == 19 || k == 33 {
+    if k < 0 || k >= COUNT {
         return ALLOW;
     }
-    WARN
+    TABLE[k].level
+}
+
+/// Is the `k`th lint one of klc's own warnings (L7), not a rule of `klc lint`'s?
+pub fn own(k: i64) -> bool {
+    TABLE[k].own
+}
+
+/// Has the `k`th lint a machine-applicable fix (`--fix`)?
+pub fn has_fix(k: i64) -> bool {
+    TABLE[k].fix
+}
+
+/// The `k`th lint's one-line summary.
+pub fn summary(k: i64) -> str {
+    TABLE[k].summary
 }
 
 /// The table's index of the lint `w`, or -1.
@@ -110,7 +192,15 @@ pub fn find(w: str) -> i64 {
 
 /// Is `w` a group's name (`all` included)?
 pub fn is_group(w: str) -> bool {
-    w == "all" || w == "correctness" || w == "unused" || w == "clarity" || w == "perf" || w == "style"
+    if w == "all" {
+        return true;
+    }
+    for g in GROUPS {
+        if w == g {
+            return true;
+        }
+    }
+    false
 }
 
 /// Does the word `w` (a lint, a group or `all`) name the `k`th lint?
@@ -118,13 +208,14 @@ pub fn covers(w: str, k: i64) -> bool {
     w == "all" || w == name(k) || w == group(k)
 }
 
-/// The names an attribute or a `.kllint` may give: every lint, then the groups.
+/// The names an attribute or a `.kllint` may give: every lint, then `all` and the groups.
 pub fn words() -> [dyn]String {
     var out: [dyn]String = [];
     for k in 0..COUNT {
         out.push(format(name(k)));
     }
-    for g in ["all", "correctness", "unused", "clarity", "perf", "style"] {
+    out.push(format("all"));
+    for g in GROUPS {
         out.push(format(g));
     }
     out
@@ -140,5 +231,26 @@ pub fn level_of_attr(n: str) -> i64 {
         DENY
     } else {
         -1
+    }
+}
+
+/// Each row is its constant's (so a constant and its name can't drift apart), the names are
+/// told apart, each group is one of `GROUPS`, and klc's own warnings (`klc: ` summaries) have no
+/// `--fix` and are at warn by default.
+test fn table_rows() {
+    for k in 0..COUNT {
+        assert(TABLE[k].id == k, TABLE[k].name);
+        assert(find(name(k)) == k, name(k));
+        var known = false;
+        for g in GROUPS {
+            if group(k) == g {
+                known = true;
+            }
+        }
+        assert(known, name(k));
+        let s = summary(k);
+        let says_klc = s.len > 5 && s[0..5] == "klc: ";
+        assert(own(k) == says_klc, name(k));
+        assert(!own(k) || !has_fix(k) && default_level(k) == WARN, name(k));
     }
 }

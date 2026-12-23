@@ -24007,3 +24007,83 @@ bytes, x86_64 / klausscpu-linux; §138.4's last, 84,417,520 / 84,418,229, plus 7
 | suite | 16,685 passed, 0 failed; 0 categories skipped |
 
 The stage-2 peaks are within int16's range (110,572 / 110,920 and 110,308 / 111,640, §138.4).
+
+## 141. LINTREG: one lint registry (2026-12-23)
+
+Branch `lintreg` from main 9c8bb185, in ~/Documents/src/kl-lintreg; scratch ~/.cache/kl-lintreg-tmp.
+The Fable review's (~/.cache/kl-fable3/review.md) "Two lint registries with different numbers",
+item 7 of its top list: lint.kl's `name` had `18 => "needless_range_loop"` where lintnames.kl's
+had `19 =>` (it starts with `all_zero_drop`), lint_rules.kl had a third list of constants, and a
+new lint meant bare integers in three files plus the guide's table and tests/lint/registry.txt.
+
+### 141.1 The design
+
+- **One table, in klk/lintnames.kl** (kept as the module's name: it is the registry klc already
+  loads, a leaf, invariant 38). One named constant per lint (`ALL_ZERO_DROP = 0` ...
+  `NEEDLESS_VAR_SELF = 35`), `COUNT`, and `TABLE: [COUNT]Lint`, a global array of one row per lint:
+  `id` (its constant), `name`, `group`, default `level`, `own` (klc's own warning, L7, rather than
+  a rule of `klc lint`'s), `fix` (has a machine-applicable fix) and `summary` (the `--list` line,
+  `klc: ` first for klc's own). The accessors (`name`, `group`, `default_level`, `own`, `has_fix`,
+  `summary`, `find`, `covers`, `words`, `is_group`) read it; the groups are one array `GROUPS`.
+  A row's length mismatch is a compile error (`[COUNT]Lint`), and `test fn table_rows` checks each
+  row's `id` is its index (so a constant and its row can't drift), names are distinct, each group is
+  one of `GROUPS`, and `own` agrees with the `klc: ` summary (own warnings: no fix, warn).
+- **Which numbering survives: lintnames.kl's** (the registry's order, `--names`'s and
+  registry.txt's, append-only). The numbers never leak: `Diag.lint` is never rendered, the
+  language server's `code` is the name, the `--fix` lines and notes name the lint, and the only
+  number-keyed text, `report`'s dedup key, is internal. The orders that are visible are kept:
+  `--names` is the table's order; `--list` and the editor's group completion (`word_doc`) show the
+  rules then klc's own warnings, each in the table's order (lint.kl `listed`), which is exactly
+  lint.kl's old numbering (its rules were lintnames 1..19, 32..35, its warnings 0, 20..31: the map
+  was monotone in each half). The `--fix` loops over lints (`dropped`, `fix_file`, `tally`, so the
+  trial order and the `fixed N (NAME K, ...)` lines) go over the registry in order; klc's own
+  warnings are never `Found`s, so they are skipped as before and the rules' order is the same.
+- **The long `--explain` texts stay in klc-tools**: lint.kl's `EXPLAIN: [lintnames.COUNT]Explain`,
+  each row with its `id` (checked in `registry_and_scopes`). klc carries the summaries now
+  (1,965 bytes of text; the design's 2.2 kept klc's part to names), not the 20 KB of explanations.
+- **No bare lint number or name lookup is left**: lint_rules.kl `use lintnames.{UNUSED_RESULT,
+  ...}` (its 23 constants and `COUNT` gone); lint.kl uses `lintnames.X` (its `name`, `total`,
+  `KLC_WARNINGS`, `group`, `default_level`, `auto_fix`, `summary` gone; `klc_lint` is
+  `d.lint` for an own warning; `editor_end` sets `d.lint = f.lint`); lint_scope.kl `level` takes
+  the lint (`lintnames.covers`) instead of its name and group; diag.kl `Diag.lint_warning` takes
+  the constant (no runtime `find`, no panic: a misspelt lint is now a compile error), and its 15
+  callers in check.kl's parts, graph.kl, moves.kl and mono.kl name `lintnames.X` (`use lintnames;`
+  in check.kl, graph.kl, moves.kl, mono.kl); attrs.kl's `all_zero_drop` is
+  `lintnames.ALL_ZERO_DROP`; the language server's `unnecessary` (lsp_base.kl) takes the lint, and
+  lsp_fix.kl's attribute check uses `covers`.
+- **The files agree with the table, by a test**: lint.kl's `test fn registry_files` (run by
+  gates.sh's `unittests`, from the repository root) checks tests/lint/registry.txt is the table as
+  `--names` prints it, line for line, and that the guide's two tables of lints
+  (docs/guide/22-editing-and-debugging.md: `| lint | group | default | fix |`, the rules', and
+  `| lint | group |`, klc's own) name each lint once, in the right table, with its group and, for
+  a rule, its default level and `fix` column. (The guide's texts are its own, shorter than the
+  summaries, so they are not compared.) expect.py's `LINT_NAMES` (one `--explain` record each) is
+  now read from registry.txt instead of a fourth hand list.
+
+### 141.2 How to add a lint now
+
+klk/ARCHITECTURE.md section 10, "Adding a lint": the constant at the end, `COUNT` + 1 and the row
+at the end of lintnames.kl's `TABLE`; the `EXPLAIN` row at the end of lint.kl's; the rule in
+lint_rules.kl (the constant in its `use`) or `Diag.lint_warning(lintnames.X, ...)` in the checker;
+registry.txt's line, the guide's row and tests/lint programs (`registry_files` fails until the
+first two agree). Invariant 38 now says the table is the only list.
+
+### 141.3 Checks
+
+Built with `bootstrap/build.sh` (seed 2 builds the new table; logs ~/.cache/kl-lintreg-tmp):
+**the fixed point holds** at both targets (IR_b == IR_c, 84,412,396 / 84,413,105 bytes).
+`klc lint -D warnings klk/main.kl klk/tools.kl` is silent; `klc fmt --check klk/*.kl` clean;
+`sh6.py sites` regenerated (19 sites moved by the new `use lintnames;` lines and the shorter
+functions; no key changed). `klc lint --names` is tests/lint/registry.txt byte for byte.
+`klc test`: klk/main.kl 25 passed (`lintnames.table_rows` new), klk/tools.kl 41 passed
+(`table_rows` and `lint.registry_files` new). `registry_files` was seen to fail on a copy of the
+guide with `single_match` marked `fix` and on a registry.txt with `unused_param` at warn.
+
+gates.sh `--only build-info,corpus,expect,lint,lintrun,lintrepo,unittests,lspgold,applyfix`
+(inside the lock; gates.log): **PASS, all 9, 0 differences**: expect 26,058 jobs, lint 1,697,
+lintrun 1,415, lspgold 5,683 (0 differ, 0 stale), applyfix 3,816 jobs (2,108 fixes, the known 2/3/1),
+lintrepo clean (klk, the library at both targets, 298 programs). So every lint, lintfix, lintrun,
+lspgold and expect record (the plain programs' IR digests among them) is as stored; only klk's own
+IR changed. The full gates (frozen, selfcheck, props, fixedpoint `--dumps`, suite, unitgold,
+lspnocache) are not run here.
+

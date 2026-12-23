@@ -611,11 +611,10 @@ fn allow_on_item(a: *const Analysis, d: *const Diag, lx: *lsp_symbols.AttrLex) -
     let nm = lintnames.name(d.lint);
     // (Not where an attribute on the item, or inside it around the diagnostic, sets the lint:
     // it would undo the `#[allow]`, the innermost winning.)
-    let grp = lintnames.group(d.lint);
     for sc in a.scopes.iter() {
         if sc.lo <= d.span.lo && d.span.lo < sc.hi && full.lo <= sc.lo && sc.hi <= full.hi {
             for st in sc.sets.iter() {
-                if st.word == "all" || st.word == nm || st.word == grp {
+                if lintnames.covers(st.word[..], d.lint) {
                     return None;
                 }
             }

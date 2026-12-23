@@ -77,10 +77,10 @@ pub fn front(m: *const ast.Module, mods: *const merge.Modules, tree: *const ast.
     SCOPES = out;
 }
 
-/// The level of the lint named `name` (group `group`) at offset `pos`: `base` (its default,
-/// `.kllint` and the command line) unless the attributes of a scope holding `pos` set it, the
-/// innermost scope winning.
-pub fn level(scopes: []const Scope, pos: u32, name: str, group: str, base: i64) -> i64 {
+/// The level of the lint `k` (lintnames.kl's) at offset `pos`: `base` (its default, `.kllint`
+/// and the command line) unless the attributes of a scope holding `pos` set it, the innermost
+/// scope winning.
+pub fn level(scopes: []const Scope, pos: u32, k: i64, base: i64) -> i64 {
     var holding: [dyn]i64 = [];
     for i in 0..scopes.len {
         if scopes[i].lo <= pos && pos < scopes[i].hi {
@@ -95,7 +95,7 @@ pub fn level(scopes: []const Scope, pos: u32, name: str, group: str, base: i64) 
     var lv = base;
     for i in holding.iter() {
         for s in scopes[*i].sets.iter() {
-            if s.word == "all" || s.word == name || s.word == group {
+            if lintnames.covers(s.word[..], k) {
                 lv = s.level;
             }
         }

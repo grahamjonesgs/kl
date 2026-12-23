@@ -1985,7 +1985,7 @@ impl Ck {
             if !self.g.tys.has_param(t) && !self.g.tys.owns(t) && !self.in_internal() {
                 let shown = self.show(t);
                 let nothing = if forget { "a value that owns nothing is copied, and nothing drops it" } else { "a value that owns nothing is copied, and nothing frees it" };
-                self.diags.push(Diag.lint_warning("noop_drop", span, format("`", what, "` of ", types.a_code(shown[..]), " does nothing: it owns no memory and has no `Drop`"))
+                self.diags.push(Diag.lint_warning(lintnames.NOOP_DROP, span, format("`", what, "` of ", types.a_code(shown[..]), " does nothing: it owns no memory and has no `Drop`"))
                     .note(None, format(nothing))
                     .help(format("remove the call")));
             }

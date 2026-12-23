@@ -17,13 +17,14 @@
 //! too). No `.kllint` is looked for (the library has no directory): `--config FILE` gives one.
 //! `--fix` is refused (the library is klc's text; lib/ is edited and klc rebuilt).
 //!
-//! The rules' table here (`name`, `auto_fix`, `summary`, `explain`) is klc-tools'; each name, its
-//! group and its default level are klc's registry's, klk/lintnames.kl (L1b), which also holds
-//! the names of klc's own warnings and is what `#[allow(NAME)]` is checked against in every
-//! command (`--names` prints it). After the rules (`lint_rules.COUNT`) the table holds klc's own
-//! warnings (L7, the lint design's 2.9: `all_zero_drop`, `raw_outlives_owner`, ...), which the
-//! checker reports (`Diag.lint` names them) and this command gives the same levels, note line,
-//! `--list` line and `--explain` text as its rules; they have no `--fix`. Levels are allow, warn and deny; groups
+//! Every lint is a row of klc's registry, klk/lintnames.kl (one table since LINTREG,
+//! SELF_HOSTING_PLAN §141): its constant (the number every module uses), name, group, default
+//! level, whether it has a `--fix` and its one-line summary; `#[allow(NAME)]` is checked against
+//! it in every command, and `--names` prints it. Only the `--explain` texts are here (`EXPLAIN`,
+//! in the registry's order). The registry holds klc's own warnings too (L7, the lint design's
+//! 2.9: `all_zero_drop`, `raw_outlives_owner`, ...), which the checker reports (`Diag.lint` names
+//! them) and this command gives the same levels, note line, `--list` line (after the rules:
+//! `listed`) and `--explain` text as its rules; they have no `--fix`. Levels are allow, warn and deny; groups
 //! correctness, unused, clarity, perf and style, and `all`. Precedence, weakest first: the
 //! default, the nearest `.kllint` (the root's directory, then its parents up to `/`; or
 //! `--config FILE`), the command line left to right, the lint attributes `#[allow]`, `#[warn]`
@@ -110,177 +111,87 @@ let USAGE: str = "usage: klc lint [-A NAME|GROUP]... [-W NAME|GROUP]... [-D NAME
 
 // ---- the registry ------------------------------------------------------------------------------
 
-/// A lint's name (append-only: a shipped name is never removed or renamed).
-pub fn name(k: i64) -> str {
-    match k {
-        0 => "unused_result",
-        1 => "unreachable_code",
-        2 => "absurd_compare",
-        3 => "unused_variable",
-        4 => "dead_code",
-        5 => "redundant_cast",
-        6 => "while_true",
-        7 => "collapsible_else_if",
-        8 => "same_operands",
-        9 => "self_assign",
-        10 => "if_same_then_else",
-        11 => "bool_compare",
-        12 => "redundant_format",
-        13 => "needless_return",
-        14 => "let_and_return",
-        15 => "match_bool",
-        16 => "single_match",
-        17 => "question_mark",
-        18 => "needless_range_loop",
-        // L3's: on the compiler's facts.
-        19 => "unused_import",
-        20 => "unused_param",
-        21 => "needless_var",
-        22 => "needless_var_self",
-        // klc's own warnings (L7), from `lint_rules.COUNT`: the checker's, not rules here.
-        23 => "all_zero_drop",
-        24 => "raw_outlives_owner",
-        25 => "free_box_not_content",
-        26 => "closure_never_called",
-        27 => "unused_unsafe",
-        28 => "writable_view_from_raw",
-        29 => "large_closure_copy",
-        30 => "noop_drop",
-        31 => "overlapping_range_endpoints",
-        32 => "recursive_fmt",
-        33 => "wait_without_timeout",
-        34 => "consuming_read_twice",
-        _ => "useless_critical",
-    }
-}
-
-/// How many klc warnings follow the rules in this table (L7).
-let KLC_WARNINGS: i64 = 13;
-
-/// How many lints the table holds: the rules, then klc's own warnings.
-pub fn total() -> i64 {
-    lint_rules.COUNT + KLC_WARNINGS
-}
-
-/// The table's index of the lint klc's diagnostic `d` names (`Diag.lint`, a lintnames.kl
-/// index), or -1: an error, or a warning with no name.
-fn klc_lint(d: *const Diag) -> i64 {
-    if d.lint < 0 || !d.warning {
-        return -1;
-    }
-    let w = lintnames.name(d.lint);
-    for k in lint_rules.COUNT..total() {
-        if name(k) == w {
-            return k;
+/// The lints in `--list`'s order: `klc lint`'s rules, then klc's own warnings (L7), each in the
+/// registry's order (lintnames.kl, which holds each lint's name, group, default level, fix and
+/// summary; LINTREG, SELF_HOSTING_PLAN §141).
+fn listed() -> [dyn]i64 {
+    var out: [dyn]i64 = [];
+    for own in [false, true] {
+        for k in 0..lintnames.COUNT {
+            if lintnames.own(k) == own {
+                out.push(k);
+            }
         }
     }
-    -1
+    out
 }
 
-/// The lint's group and default level: klc's registry's (lintnames.kl, L1b), which names every
-/// rule here (`registry_and_scopes`, a `test fn` below, checks it).
-pub fn group(k: i64) -> str {
-    lintnames.group(lintnames.find(name(k)))
-}
-
-pub fn default_level(k: i64) -> i64 {
-    lintnames.default_level(lintnames.find(name(k)))
-}
-
-/// Has the lint a machine-applicable fix (`--fix`), at least where its explanation says?
-pub fn auto_fix(k: i64) -> bool {
-    k == lint_rules.UNUSED_RESULT || k == lint_rules.UNUSED_VARIABLE || k == lint_rules.REDUNDANT_CAST || k == lint_rules.WHILE_TRUE || k == lint_rules.COLLAPSIBLE_ELSE_IF || k == lint_rules.SELF_ASSIGN || k == lint_rules.BOOL_COMPARE || k == lint_rules.REDUNDANT_FORMAT || k == lint_rules.NEEDLESS_RETURN || k == lint_rules.LET_AND_RETURN || k == lint_rules.MATCH_BOOL || k == lint_rules.QUESTION_MARK || k == lint_rules.UNUSED_IMPORT || k == lint_rules.UNUSED_PARAM || k == lint_rules.NEEDLESS_VAR || k == lint_rules.NEEDLESS_VAR_SELF
-}
-
-pub fn summary(k: i64) -> str {
-    match k {
-        0 => "a `Result` from a call is thrown away unread",
-        1 => "a statement after a `return`, `break`, `continue`, `panic` or endless `loop`",
-        2 => "`u >= 0` on an unsigned value, `xs.len < 0`: the types decide the answer",
-        3 => "a `let`, `var`, `for` or pattern binding that is never read; fix: `_name`",
-        4 => "a private function nothing calls or names",
-        5 => "`x as T` where `x` is already a `T`",
-        6 => "`while true { ... }` is `loop { ... }`",
-        7 => "`else { if c { .. } }` is `else if c { .. }`",
-        8 => "`x == x`, `a - a`, `c && c`: both sides are the same place",
-        9 => "`x = x;`: an assignment of a place to itself",
-        10 => "both branches of an `if` are the same code",
-        11 => "`x == true`, `done != false`: a `bool` compared with a literal",
-        12 => "`format` inside `format`, or a call-free `format` inside `print`",
-        13 => "`return x;` as a function's last statement",
-        14 => "`let x = e; x` at the end of a block",
-        15 => "`match b { true => .., false => .. }` is an `if`",
-        16 => "a `match` with one arm and `_ => {}` is an `if let`",
-        17 => "`let Some(x) = e else { return None };` is `let x = e?;`",
-        18 => "`for i in 0..xs.len` that only reads `xs[i]`: iterate over `xs`",
-        // L3's: on the compiler's facts.
-        19 => "a `use` (or a name in `use m.{...}`) that nothing needs or loads",
-        20 => "a parameter the body never reads; fix: `_name`",
-        21 => "a `var` that is never changed: make it `let`",
-        22 => "a method takes `var self` but never changes `self`",
-        23 => "klc: a value of a type with a `Drop` that can be all zero while live",
-        24 => "klc: an owner dropped while a raw pointer made from it may be used",
-        25 => "klc: `free` of a box of a `T` frees the box, not the `T`",
-        26 => "klc: a closure made as a statement and never called",
-        27 => "klc: an `unsafe` block with nothing in it that needs `unsafe`",
-        28 => "klc: a writable view made from a raw pointer to a value that owns memory",
-        29 => "klc: a closure holding views, copied at each call, that is large",
-        30 => "klc: `drop` or `forget` of a value that owns nothing",
-        31 => "klc: two range patterns that share an endpoint",
-        32 => "klc: a `fmt` that prints `self` the same way, calling itself",
-        33 => "klc: `wait change` with no timeout while interrupts are off",
-        34 => "klc: a `consuming` register read twice in one statement",
-        _ => "klc: `critical` in a handler, where interrupts are off already",
+/// The lint klc's diagnostic `d` is (`Diag.lint`, one of klc's own warnings), or -1: an error,
+/// or a warning with no name.
+fn klc_lint(d: *const Diag) -> i64 {
+    if d.lint < 0 || !d.warning || !lintnames.own(d.lint) {
+        return -1;
     }
+    d.lint
 }
 
-pub fn explain(k: i64) -> str {
-    match k {
-        0 => "A call's `Result` is evaluated as a statement and nobody looks at it. Kl has no\nexceptions: an `Err` dropped here is an error nobody will ever see. `let _ = e;` says it is\non purpose. A `defer`red call is not flagged (`defer` can't use the result), nor an `Option`.\n\n    f.close();                  // before\n    let _ = f.close();          // after (--fix), or handle the `Err`\n",
-        1 => "A statement or block tail after one that never finishes (its type is `!`): a `return`,\n`break`, `continue` or `panic`, a call of a `-> !` function, a `loop` with no `break`. The\ncode can never run, so it is probably a mistake. No fix: what was meant is for you to say.\n\n    loop {\n        match next() { None => return false, Some(x) => use(x) }\n    }\n    false                       // unreachable: the loop only ends by `return`\n",
-        2 => "A comparison whose answer the types decide: an unsigned value `>= 0` (always true) or\n`< 0` (never), `0 <= u`, `0 > u`, and the same for a `.len`. Unsigned arithmetic wraps, so\n`while i >= 0 { i -= 1; }` on a `u64` never ends. A value of a type parameter is not flagged\n(an instance may be signed).\n\n    let safe: u32 = ...;\n    if safe >= 0 { ... }        // always true\n",
-        3 => "A `let`, `var`, `for` or pattern binding that is never read. A name starting with `_` is\nexempt: that is how to keep a binding whose `Drop` must run at the end of its block. The fix\nrenames it to `_name` (`x: _x` in a struct pattern's shorthand), never to `_`: `_` binds\nnothing, so an owner it would have moved stays where it is and is dropped later, which\nchanges the program's drop order. No fix is offered when `_name` is already written in the\nfunction (the rename would take over its uses). The help says \"remove it\" only when computing\nthe value has no effect (no call, register access, indexing or division) and it owns nothing.\nA `var` of a number, a `bool`, a `str`, a view, a pointer or a function (or an array of\nthose) that is only stored into (`x = e`, `x += e`) is reported too, without a fix: a value\nstored and never read is more often a mistake than a name to keep. When a stored value has an\neffect (`x = f();`), the help says to keep it (`let _ = f();`). (A struct, enum or tuple isn't\nreported, and storing an owner keeps it until the next store or the block's end, which may be\nthe point.)\n\n    let from = self.diags.list.len;     // before: never read\n    let _from = self.diags.list.len;    // after (--fix)\n    Some(v) => {}                       // before\n    Some(_v) => {}                      // after: still moved out and dropped here\n",
-        4 => "A private function or method (not `pub`, `main`, a `test`, `export` or `extern`, a trait's\nmethod or an `impl`'s) that nothing reaches from those, transitively: one called only by\nanother unused function is reported too, each at its own definition. Calls from `test fn`s\ncount. No fix.\n\n    fn helper() -> i64 { 3 }    // never called: function `helper` is never used\n",
-        5 => "`x as T` where the checker typed `x` as `T` already. An operand that takes its type from\nthe cast's expectation is not flagged (a number literal, `[]`, `None`, a generic call): without\nthe cast it would get another type. A character literal is a `u8` already, so `'.' as u8` is\njust `'.'`. The fix removes ` as T`.\n\n    if name[i] == '.' as u8 {   // before\n    if name[i] == '.' {         // after\n",
-        6 => "`while true { ... }` is `loop { ... }`. With `loop` the checker knows the loop ends only by\n`break` or `return`: it can give a value (`break v`), and code after an endless one is seen as\nunreachable instead of needing a dummy tail. The fix writes `loop`.\n\n    while true { ... }          // before\n    loop { ... }                // after\n",
-        7 => "An `else` block that holds only an `if` (with its own `else`s), or an `if let`, is\n`else if`. The fix replaces the block with the `if`, one level less indented; it is not\noffered when the block holds a comment.\n\n    } else {                    // before\n        if c { a(); }\n    }\n    } else if c {               // after\n        a();\n    }\n",
-        8 => "Both sides of `==`, `!=`, `<`, `<=`, `>`, `>=`, `&&`, `||`, `&`, `|`, `^`, `-` or `/` are the\nsame place (a local, a global, a field, an element, a `.len`), read with no effect. The answer\nis known (`x == x` is `true`, `n - n` is `0`), so one side was probably meant to differ:\n`a.lo == a.lo` for `a.lo == b.lo`. Only integers, `bool`s and strings: not an `f64`\n(`x != x` is the NaN test), not a type parameter (an instance may be an `f64`), not a struct\nor an enum (its `==` may be a user's `impl`), not a call (`f() == f()`). No fix.\n\n    if p.span.lo == p.span.lo { ... }      // before: always true\n    if p.span.lo == q.span.lo { ... }      // after: what was meant\n",
-        9 => "`x = x;` or `self.f = self.f;` does nothing, so the right-hand side was probably meant to\ndiffer. The fix deletes the statement, only when the place owns nothing (no `Drop`), reads no\nelement (an index can panic) and the statement is alone on its line.\n\n    self.lo = self.lo;          // before\n    self.lo = other.lo;         // after: what was meant\n",
-        10 => "The `if` block and the `else` block are the same code (the same tokens, comments and\nlayout aside), so the condition decides nothing: probably a copy-paste slip. Two empty blocks\nare not flagged, nor an `else if`'s branches. No fix.\n\n    if wide { pad(4) } else { pad(4) }      // one branch was meant to differ\n",
-        11 => "`x == true` is `x`, `x == false` is `!x`, `x != false` is `x` and `x != true` is `!x`: a\n`bool` is a condition already. The fix writes the value (or `!` before it, with brackets\nwhen it is more than a name, a call, a field or an index).\n\n    if done == false { ... }    // before\n    if !done { ... }            // after (--fix)\n",
-        12 => "A `format(...)` as an argument of another `format`, or of `print` when its own arguments call\nnothing and can't panic (literals, locals, fields, `.len`, ranges, arithmetic other than `/`\nand `%`) and are printed by klc itself (numbers, `bool`s, strings, ranges): the inner `String`\nis built on the heap only to be formatted again. The fix passes its arguments to the outer\ncall. Not `os.eprint` (one write per argument: the message would stop being one write), not\n`panic` (it takes one argument), not a `print` whose inner `format` calls anything (`print`\nprints argument by argument, `format` evaluates all first, so the output would reorder).\nInto an outer `format` the fix needs the outer arguments after the inner one to call nothing,\nor the inner arguments to be numbers, `bool`s or literals: the outer `format` reads its\narguments only once all are evaluated, so a later `grow(&s)` could change (or free) the `s`\nthe inner one had already copied.\n\n    print(format(\"{\", lo, \"..\", hi, \"}\"), \"\\n\");      // before\n    print(\"{\", lo, \"..\", hi, \"}\", \"\\n\");              // after (--fix)\n",
-        13 => "`return x;` (or `return;`) as the last statement of a function's body: the body's value is\nreturned anyway. Only the body's top level is flagged, not a `return` inside an `if`, and not\na closure's. The fix removes `return` and the `;`.\n\n    fn f(x: i64) -> i64 { let y = x + 1; return y; }    // before\n    fn f(x: i64) -> i64 { let y = x + 1; y }           // after (--fix)\n",
-        14 => "`let x = e; x` at the end of a block is just `e`. Not when the `let` writes a type (it may be\nwhat makes `e` check: `let e: [dyn]i64 = []; e`), nor a pattern or a let-else. The fix is\nexact: a block's tail ends its own temporaries before the block's locals are dropped, as the\n`let` does.\n\n    let n = self.items.len + 1;     // before\n    n\n    self.items.len + 1              // after (--fix)\n",
-        15 => "`match b { true => A, false => B }` (or `_` for the second arm) is `if b { A } else { B }`.\nThe fix is applied only when the condition makes no temporary that owns something: a `match`\nkeeps its scrutinee's temporaries until the end of the statement, while an `if` drops its\ncondition's at once, so a `Drop` would run earlier. Otherwise bind the condition first.\n\n    match n > 0 { true => a(), false => b() }     // before\n    if n > 0 { a() } else { b() }                 // after (--fix)\n",
-        16 => "A `match` with two arms, the second `_ => {}`, is an `if let` of the first arm's pattern.\nNot with a guard (Kl has no `if let ... && g`). The fix is offered by the editor when the\nedited program checks; `--fix` doesn't apply it.\n\n    match self.peek() {                       // before\n        Tok.Comma => { self.bump(); }\n        _ => {}\n    }\n    if let Tok.Comma = self.peek() {          // after\n        self.bump();\n    }\n",
-        17 => "`let Some(x) = e else { return None };` in a function returning an `Option` is\n`let x = e?;` (`var` stays `var`). `match e { Ok(v) => v, Err(err) => return Err(err) }` (or\nwith `Some` and `None`) is `e?`. Not in a closure, not in a deferred statement, and not when\n`x` is a view of an owner reached through a view, an index or a global (`?` would take it out,\nwhich klc refuses). The let-else fix is applied by --fix (the same drops in the same order);\nthe `match` one is offered by the editor when the edited program checks.\n\n    let Some(w) = word_at(info, k) else { return None };      // before\n    let w = word_at(info, k)?;                                 // after (--fix)\n",
-        18 => "`for i in 0..xs.len` where `i` is only used to read `xs[i]` (or view it, `&xs[i]`), and\nnothing in the loop writes `xs` (no assignment into it, no writable view of it, no `append`,\n`take` or `var self` method on it or on what holds it). `for x in xs` (or `xs.iter()`) says\nthe same with no index to get wrong and no bounds check. Off by default: turn it on with\n`-W needless_range_loop`. No fix yet (the editor's, which needs a fresh name and the borrows\nchecked, is L2's).\n\n    for i in 0..xs.len { total += xs[i]; }    // before\n    for x in xs { total += x; }               // after\n",
-        // L3's: on the compiler's facts.
-        19 => "A `use m;` that no qualified name `m.x` goes through, or a name in `use m.{a, b}` that no\nname of the file resolves to. A `use` that lets the file see a trait whose method it calls\nis used. The fix removes the name from the list, or the whole `use`; a list whose names all\ngo but whose module a qualified `m.x` (or a trait) still needs becomes `use m;`.\nA module can add to a program just by being loaded: a device, an `interrupt` or `every`\nhandler, an `export fn`, a `test fn` (`klc test` runs those of every loaded module), or a\ntrait `impl` for a type defined elsewhere (an operator, a `Drop`). Whole `use`s are reported\nonly as many as can go together with every such module still loaded: removing one could\nchange what the program does with no error. That judges the programs given: a module shared\nwith a program not named on the command line is judged without it (name every program that\nuses the module; a whole `use` goes only if each of them can do without it). Removing a `use`\nof a module still loaded another way can change the order `klc test` runs the tests in.\n\n    use json.{Json, Obj};       // before: `Obj` is never used\n    use json.{Json};            // after (--fix)\n",
-        20 => "A parameter the function's body never reads. Off by default: a function often takes a\nparameter it doesn't need because of what calls it (a table of handlers of one type). Not\nreported: `self`, names starting with `_`, functions without a body, `extern` and `export`\nfunctions, closures, trait methods and their `impl`s, and functions named as values (a\nfunction type fixes their parameters). The fix renames it `_name`, which says it is unused\non purpose (no fix when `_name` is taken in the function).\n\n    fn add_helper(name: str, f: i64) -> i64 { f + 1 }      // before\n    fn add_helper(_name: str, f: i64) -> i64 { f + 1 }     // after (--fix)\n",
-        21 => "A local declared `var` that nothing ever changes: no assignment to it or into it, no writable\nview of it (`&x`, `x[..]`, a `var self` method called on it, a lend to a `*T` or `[]T`\nparameter), no `append`, `push` or other change of a `[dyn]` in it, no closure writing it,\nno `FnMut` call of it. In Kl `var` does more than allow assignment: `&x` of a `var` is a\nwritable view, which keeps everyone else off `x` while it lives. So a needless `var` misleads\nthe reader and makes borrows stricter than they need be. A `&x` or `x[..]` given where a\nread-only view is wanted needs nothing, nor does a view held in a `let` and only read; a\nraw pointer made from `x` counts (C may write through it). A local never used at all is\n`unused_variable`'s. The fix writes `let` for `var` (for a let-else's pattern, when none of\nits bindings is changed).\n\n    var has_recv = caps.len > 0;    // before: never changed\n    let has_recv = caps.len > 0;    // after (--fix)\n",
-        22 => "A method takes `var self` but never needs it: nothing writes through `self`, takes a writable\nview of a place in it, calls a `var self` method on it that needs it, or uses `self` as a\nwritable pointer (returns it, passes it, captures it in a closure). A method it calls on\n`self` that needn't take `var self` either needs nothing: methods that call only each other\nare reported together. `var self` makes every call take a writable view of the receiver: it\nneeds a `var` receiver and shuts out every other view of it during the call; `self` lets\nread-only callers in. Not reported: trait methods and their `impl`s\n(the trait fixes the receiver; `Drop.drop` always takes `var self`), and a method ever named\nas a value (`P.sum` as a `fn(*P) -> i64`: function types must match exactly). The fix\ndeletes `var `; for a `pub` method it is an API change (a caller holding the method as a\nvalue of a written `fn(*T)` type stops compiling), so `--fix` applies it only to private\nmethods (not to one calling such a `pub` method, or a method whose own report is allowed,\nskipped or not made), and the editor offers it for the others.\n\n    fn is_aggregate(var self, t: i64) -> bool {      // before\n    fn is_aggregate(self, t: i64) -> bool {          // after\n",
-        23 => "klc's own warning (every command reports it). A struct or enum literal of a type with a\n`Drop` whose value can be all zero while it is live. Kl takes an all-zero value as \"not live\"\n(what a move leaves behind), so its `drop` would never run. Give the type a field that is\nnon-zero in every value you make (`live: bool`, `true` in each literal), or, for an enum, put a\nvariant that is never live first. If an all-zero value is meant to be \"not live\", say so with\n`#[allow(all_zero_drop)]` on the type: that silences it for every literal of the type.\n\n    struct Indent { prev: i64 }     // impl Drop for Indent { ... }\n    let g = Indent { prev: 0 };     // all zero: a `drop` never runs on it\n",
-        24 => "klc's own warning (every command reports it). An owner is dropped (at the end of its block,\nor a temporary at the end of its statement) while a raw pointer made from it may still be\nused: the memory is freed, or its `Drop` runs, under the pointer. If anything still uses the\npointer (C code, a structure of raw pointers), keep the memory alive with `forget(x)`; if\nnothing does, say so with `drop(x)` before that point. For a temporary, keep the value in a\nvariable and make the pointer from that.\n\n    let buf = format(\"q6\");\n    keep(&buf[0] as *raw u8);       // a raw pointer made from `buf`\n}                                   // `buf` is dropped here, freeing that memory\n",
-        25 => "klc's own warning (every command reports it). `free` of a `box T` whose `T` is a type\nparameter frees the box only (`free` is shallow): for a `T` that owns memory (a `String`, a\n`[dyn]` array) that leaks. Return or store the value, give it back to the caller, require\n`T: Copy`, or use `drop`, which frees the box and what it holds.\n\n    fn done<T>(b: box T) { free(b); }     // a `T` that owns memory leaks\n    fn done<T>(b: box T) { drop(b); }     // frees both\n",
-        26 => "klc's own warning (every command reports it). A closure written as a statement and never\ncalled: making a closure runs nothing. Call it (`(|x| ...)(5)`), or give it to a function that\ncalls it.\n\n    |x: i64| x + 1;                 // made and dropped: nothing runs\n",
-        27 => "klc's own warning (every command reports it). An `unsafe` block holds nothing that needs\nit: `unsafe` is for following raw pointers, converting them to views or owners, freeing them,\nand calling C functions. Remove it (the editor's quick fix does).\n\n    for x in unsafe { xs } { ... }  // before\n    for x in xs { ... }             // after\n",
-        28 => "klc's own warning (every command reports it). A writable view (`*T`) made from a raw\npointer, of a `T` that owns memory: an assignment through the view drops the old value, so\nthe memory must already hold a valid `T`. Memory from C (`c.malloc`), or recycled, holds no\nvalue, only bytes. Write uninitialised memory through the raw pointer (`*r = v`,\n`(*r).f = v`), which drops nothing, and make the view after that.\n\n    let p: *Node = &*r;             // a writable view of what `r` points at\n    *p = Node { ... };              // drops the old `Node`: there must be one\n",
-        29 => "klc's own warning (every command reports it). A closure that holds views is passed to its\nbody by copy, so a large one (here, one holding a big array or tuple) is copied at each call.\nBind the part of the captured value it needs to a `let` first, so that it captures only that.\n\n    let t = (&acc, big);            // big: [9]i64\n    let heavy = |i: i64| *t.0 += t.1[i];    // 80 bytes, copied at each call\n",
-        30 => "klc's own warning (every command reports it). `drop(x)` or `forget(x)` of a value that owns\nno memory and has no `Drop`: the value is copied, and nothing frees or drops it, so the call\ndoes nothing. Remove it.\n\n    forget(n);                      // n: i64\n",
-        31 => "klc's own warning (every command reports it). Two range patterns of a `match` share an\nendpoint: the value at both ends goes to the arm above, which is often not what was meant.\nIf the ranges are meant to be apart, end the one above with `..` (`a..b` leaves out `b`).\n\n    0..=50 => \"low\",\n    50..=100 => \"mid\",              // 50 is \"low\"\n",
-        32 => "klc's own warning (every command reports it). A `Display` (or `Debug`) `fmt` that prints\n`self` with the trait it is writing calls this `fmt` again, without end. Write its fields\n(`f.write(self.x)`), or print it the other way (`write_debug` in `Display`).\n\n    impl Display for Loop { fn fmt(self, f: *Formatter) { f.write(self); } }\n",
-        33 => "klc's own warning (every command reports it). A `wait change` with no timeout inside\n`critical`, or in a handler, on a register the program can write: interrupts are off, so if\nonly the program changes it, no handler can run to do so and the wait never ends. Add\n`within T ms else { ... }`, or wait outside.\n\n    let v = critical { wait change Board.leds from 0 };\n",
-        34 => "klc's own warning (every command reports it). A `consuming` register (reading it has a\nside effect: a FIFO's next byte) read twice in one statement, where the order of the reads\nis easy to misjudge. Read it once into a variable: `let v = Uart.rx_data;`.\n\n    let a = pair(Uart.rx_data, Uart.rx_data);   // two reads, two bytes\n",
-        _ => "klc's own warning (every command reports it). `critical` in an `interrupt` or `every`\nhandler, which already runs with interrupts off (under Linux, with the timer signal blocked):\nit has no effect. A handler takes no attributes, so only `klc lint` (`-A useless_critical`, or\na `.kllint`) can allow it.\n\n    interrupt Ctl.beat { critical { Board.leds = 1; } }\n",
-    }
+/// One lint's `--explain` text.
+struct Explain {
+    /// The lint (lintnames.kl's constant): the row's own index (`test fn registry_and_scopes`).
+    id: i64,
+    text: str,
+}
+
+/// Each lint's `--explain` text, in the registry's order: klc-tools' alone (`klc` needs none of
+/// it), so not in lintnames.kl's table.
+let EXPLAIN: [lintnames.COUNT]Explain = [
+    Explain { id: lintnames.ALL_ZERO_DROP, text: "klc's own warning (every command reports it). A struct or enum literal of a type with a\n`Drop` whose value can be all zero while it is live. Kl takes an all-zero value as \"not live\"\n(what a move leaves behind), so its `drop` would never run. Give the type a field that is\nnon-zero in every value you make (`live: bool`, `true` in each literal), or, for an enum, put a\nvariant that is never live first. If an all-zero value is meant to be \"not live\", say so with\n`#[allow(all_zero_drop)]` on the type: that silences it for every literal of the type.\n\n    struct Indent { prev: i64 }     // impl Drop for Indent { ... }\n    let g = Indent { prev: 0 };     // all zero: a `drop` never runs on it\n" },
+    Explain { id: lintnames.UNUSED_RESULT, text: "A call's `Result` is evaluated as a statement and nobody looks at it. Kl has no\nexceptions: an `Err` dropped here is an error nobody will ever see. `let _ = e;` says it is\non purpose. A `defer`red call is not flagged (`defer` can't use the result), nor an `Option`.\n\n    f.close();                  // before\n    let _ = f.close();          // after (--fix), or handle the `Err`\n" },
+    Explain { id: lintnames.UNREACHABLE_CODE, text: "A statement or block tail after one that never finishes (its type is `!`): a `return`,\n`break`, `continue` or `panic`, a call of a `-> !` function, a `loop` with no `break`. The\ncode can never run, so it is probably a mistake. No fix: what was meant is for you to say.\n\n    loop {\n        match next() { None => return false, Some(x) => use(x) }\n    }\n    false                       // unreachable: the loop only ends by `return`\n" },
+    Explain { id: lintnames.ABSURD_COMPARE, text: "A comparison whose answer the types decide: an unsigned value `>= 0` (always true) or\n`< 0` (never), `0 <= u`, `0 > u`, and the same for a `.len`. Unsigned arithmetic wraps, so\n`while i >= 0 { i -= 1; }` on a `u64` never ends. A value of a type parameter is not flagged\n(an instance may be signed).\n\n    let safe: u32 = ...;\n    if safe >= 0 { ... }        // always true\n" },
+    Explain { id: lintnames.UNUSED_VARIABLE, text: "A `let`, `var`, `for` or pattern binding that is never read. A name starting with `_` is\nexempt: that is how to keep a binding whose `Drop` must run at the end of its block. The fix\nrenames it to `_name` (`x: _x` in a struct pattern's shorthand), never to `_`: `_` binds\nnothing, so an owner it would have moved stays where it is and is dropped later, which\nchanges the program's drop order. No fix is offered when `_name` is already written in the\nfunction (the rename would take over its uses). The help says \"remove it\" only when computing\nthe value has no effect (no call, register access, indexing or division) and it owns nothing.\nA `var` of a number, a `bool`, a `str`, a view, a pointer or a function (or an array of\nthose) that is only stored into (`x = e`, `x += e`) is reported too, without a fix: a value\nstored and never read is more often a mistake than a name to keep. When a stored value has an\neffect (`x = f();`), the help says to keep it (`let _ = f();`). (A struct, enum or tuple isn't\nreported, and storing an owner keeps it until the next store or the block's end, which may be\nthe point.)\n\n    let from = self.diags.list.len;     // before: never read\n    let _from = self.diags.list.len;    // after (--fix)\n    Some(v) => {}                       // before\n    Some(_v) => {}                      // after: still moved out and dropped here\n" },
+    Explain { id: lintnames.DEAD_CODE, text: "A private function or method (not `pub`, `main`, a `test`, `export` or `extern`, a trait's\nmethod or an `impl`'s) that nothing reaches from those, transitively: one called only by\nanother unused function is reported too, each at its own definition. Calls from `test fn`s\ncount. No fix.\n\n    fn helper() -> i64 { 3 }    // never called: function `helper` is never used\n" },
+    Explain { id: lintnames.REDUNDANT_CAST, text: "`x as T` where the checker typed `x` as `T` already. An operand that takes its type from\nthe cast's expectation is not flagged (a number literal, `[]`, `None`, a generic call): without\nthe cast it would get another type. A character literal is a `u8` already, so `'.' as u8` is\njust `'.'`. The fix removes ` as T`.\n\n    if name[i] == '.' as u8 {   // before\n    if name[i] == '.' {         // after\n" },
+    Explain { id: lintnames.WHILE_TRUE, text: "`while true { ... }` is `loop { ... }`. With `loop` the checker knows the loop ends only by\n`break` or `return`: it can give a value (`break v`), and code after an endless one is seen as\nunreachable instead of needing a dummy tail. The fix writes `loop`.\n\n    while true { ... }          // before\n    loop { ... }                // after\n" },
+    Explain { id: lintnames.COLLAPSIBLE_ELSE_IF, text: "An `else` block that holds only an `if` (with its own `else`s), or an `if let`, is\n`else if`. The fix replaces the block with the `if`, one level less indented; it is not\noffered when the block holds a comment.\n\n    } else {                    // before\n        if c { a(); }\n    }\n    } else if c {               // after\n        a();\n    }\n" },
+    Explain { id: lintnames.SAME_OPERANDS, text: "Both sides of `==`, `!=`, `<`, `<=`, `>`, `>=`, `&&`, `||`, `&`, `|`, `^`, `-` or `/` are the\nsame place (a local, a global, a field, an element, a `.len`), read with no effect. The answer\nis known (`x == x` is `true`, `n - n` is `0`), so one side was probably meant to differ:\n`a.lo == a.lo` for `a.lo == b.lo`. Only integers, `bool`s and strings: not an `f64`\n(`x != x` is the NaN test), not a type parameter (an instance may be an `f64`), not a struct\nor an enum (its `==` may be a user's `impl`), not a call (`f() == f()`). No fix.\n\n    if p.span.lo == p.span.lo { ... }      // before: always true\n    if p.span.lo == q.span.lo { ... }      // after: what was meant\n" },
+    Explain { id: lintnames.SELF_ASSIGN, text: "`x = x;` or `self.f = self.f;` does nothing, so the right-hand side was probably meant to\ndiffer. The fix deletes the statement, only when the place owns nothing (no `Drop`), reads no\nelement (an index can panic) and the statement is alone on its line.\n\n    self.lo = self.lo;          // before\n    self.lo = other.lo;         // after: what was meant\n" },
+    Explain { id: lintnames.IF_SAME_THEN_ELSE, text: "The `if` block and the `else` block are the same code (the same tokens, comments and\nlayout aside), so the condition decides nothing: probably a copy-paste slip. Two empty blocks\nare not flagged, nor an `else if`'s branches. No fix.\n\n    if wide { pad(4) } else { pad(4) }      // one branch was meant to differ\n" },
+    Explain { id: lintnames.BOOL_COMPARE, text: "`x == true` is `x`, `x == false` is `!x`, `x != false` is `x` and `x != true` is `!x`: a\n`bool` is a condition already. The fix writes the value (or `!` before it, with brackets\nwhen it is more than a name, a call, a field or an index).\n\n    if done == false { ... }    // before\n    if !done { ... }            // after (--fix)\n" },
+    Explain { id: lintnames.REDUNDANT_FORMAT, text: "A `format(...)` as an argument of another `format`, or of `print` when its own arguments call\nnothing and can't panic (literals, locals, fields, `.len`, ranges, arithmetic other than `/`\nand `%`) and are printed by klc itself (numbers, `bool`s, strings, ranges): the inner `String`\nis built on the heap only to be formatted again. The fix passes its arguments to the outer\ncall. Not `os.eprint` (one write per argument: the message would stop being one write), not\n`panic` (it takes one argument), not a `print` whose inner `format` calls anything (`print`\nprints argument by argument, `format` evaluates all first, so the output would reorder).\nInto an outer `format` the fix needs the outer arguments after the inner one to call nothing,\nor the inner arguments to be numbers, `bool`s or literals: the outer `format` reads its\narguments only once all are evaluated, so a later `grow(&s)` could change (or free) the `s`\nthe inner one had already copied.\n\n    print(format(\"{\", lo, \"..\", hi, \"}\"), \"\\n\");      // before\n    print(\"{\", lo, \"..\", hi, \"}\", \"\\n\");              // after (--fix)\n" },
+    Explain { id: lintnames.NEEDLESS_RETURN, text: "`return x;` (or `return;`) as the last statement of a function's body: the body's value is\nreturned anyway. Only the body's top level is flagged, not a `return` inside an `if`, and not\na closure's. The fix removes `return` and the `;`.\n\n    fn f(x: i64) -> i64 { let y = x + 1; return y; }    // before\n    fn f(x: i64) -> i64 { let y = x + 1; y }           // after (--fix)\n" },
+    Explain { id: lintnames.LET_AND_RETURN, text: "`let x = e; x` at the end of a block is just `e`. Not when the `let` writes a type (it may be\nwhat makes `e` check: `let e: [dyn]i64 = []; e`), nor a pattern or a let-else. The fix is\nexact: a block's tail ends its own temporaries before the block's locals are dropped, as the\n`let` does.\n\n    let n = self.items.len + 1;     // before\n    n\n    self.items.len + 1              // after (--fix)\n" },
+    Explain { id: lintnames.MATCH_BOOL, text: "`match b { true => A, false => B }` (or `_` for the second arm) is `if b { A } else { B }`.\nThe fix is applied only when the condition makes no temporary that owns something: a `match`\nkeeps its scrutinee's temporaries until the end of the statement, while an `if` drops its\ncondition's at once, so a `Drop` would run earlier. Otherwise bind the condition first.\n\n    match n > 0 { true => a(), false => b() }     // before\n    if n > 0 { a() } else { b() }                 // after (--fix)\n" },
+    Explain { id: lintnames.SINGLE_MATCH, text: "A `match` with two arms, the second `_ => {}`, is an `if let` of the first arm's pattern.\nNot with a guard (Kl has no `if let ... && g`). The fix is offered by the editor when the\nedited program checks; `--fix` doesn't apply it.\n\n    match self.peek() {                       // before\n        Tok.Comma => { self.bump(); }\n        _ => {}\n    }\n    if let Tok.Comma = self.peek() {          // after\n        self.bump();\n    }\n" },
+    Explain { id: lintnames.QUESTION_MARK, text: "`let Some(x) = e else { return None };` in a function returning an `Option` is\n`let x = e?;` (`var` stays `var`). `match e { Ok(v) => v, Err(err) => return Err(err) }` (or\nwith `Some` and `None`) is `e?`. Not in a closure, not in a deferred statement, and not when\n`x` is a view of an owner reached through a view, an index or a global (`?` would take it out,\nwhich klc refuses). The let-else fix is applied by --fix (the same drops in the same order);\nthe `match` one is offered by the editor when the edited program checks.\n\n    let Some(w) = word_at(info, k) else { return None };      // before\n    let w = word_at(info, k)?;                                 // after (--fix)\n" },
+    Explain { id: lintnames.NEEDLESS_RANGE_LOOP, text: "`for i in 0..xs.len` where `i` is only used to read `xs[i]` (or view it, `&xs[i]`), and\nnothing in the loop writes `xs` (no assignment into it, no writable view of it, no `append`,\n`take` or `var self` method on it or on what holds it). `for x in xs` (or `xs.iter()`) says\nthe same with no index to get wrong and no bounds check. Off by default: turn it on with\n`-W needless_range_loop`. No fix yet (the editor's, which needs a fresh name and the borrows\nchecked, is L2's).\n\n    for i in 0..xs.len { total += xs[i]; }    // before\n    for x in xs { total += x; }               // after\n" },
+    Explain { id: lintnames.RAW_OUTLIVES_OWNER, text: "klc's own warning (every command reports it). An owner is dropped (at the end of its block,\nor a temporary at the end of its statement) while a raw pointer made from it may still be\nused: the memory is freed, or its `Drop` runs, under the pointer. If anything still uses the\npointer (C code, a structure of raw pointers), keep the memory alive with `forget(x)`; if\nnothing does, say so with `drop(x)` before that point. For a temporary, keep the value in a\nvariable and make the pointer from that.\n\n    let buf = format(\"q6\");\n    keep(&buf[0] as *raw u8);       // a raw pointer made from `buf`\n}                                   // `buf` is dropped here, freeing that memory\n" },
+    Explain { id: lintnames.FREE_BOX_NOT_CONTENT, text: "klc's own warning (every command reports it). `free` of a `box T` whose `T` is a type\nparameter frees the box only (`free` is shallow): for a `T` that owns memory (a `String`, a\n`[dyn]` array) that leaks. Return or store the value, give it back to the caller, require\n`T: Copy`, or use `drop`, which frees the box and what it holds.\n\n    fn done<T>(b: box T) { free(b); }     // a `T` that owns memory leaks\n    fn done<T>(b: box T) { drop(b); }     // frees both\n" },
+    Explain { id: lintnames.CLOSURE_NEVER_CALLED, text: "klc's own warning (every command reports it). A closure written as a statement and never\ncalled: making a closure runs nothing. Call it (`(|x| ...)(5)`), or give it to a function that\ncalls it.\n\n    |x: i64| x + 1;                 // made and dropped: nothing runs\n" },
+    Explain { id: lintnames.UNUSED_UNSAFE, text: "klc's own warning (every command reports it). An `unsafe` block holds nothing that needs\nit: `unsafe` is for following raw pointers, converting them to views or owners, freeing them,\nand calling C functions. Remove it (the editor's quick fix does).\n\n    for x in unsafe { xs } { ... }  // before\n    for x in xs { ... }             // after\n" },
+    Explain { id: lintnames.WRITABLE_VIEW_FROM_RAW, text: "klc's own warning (every command reports it). A writable view (`*T`) made from a raw\npointer, of a `T` that owns memory: an assignment through the view drops the old value, so\nthe memory must already hold a valid `T`. Memory from C (`c.malloc`), or recycled, holds no\nvalue, only bytes. Write uninitialised memory through the raw pointer (`*r = v`,\n`(*r).f = v`), which drops nothing, and make the view after that.\n\n    let p: *Node = &*r;             // a writable view of what `r` points at\n    *p = Node { ... };              // drops the old `Node`: there must be one\n" },
+    Explain { id: lintnames.LARGE_CLOSURE_COPY, text: "klc's own warning (every command reports it). A closure that holds views is passed to its\nbody by copy, so a large one (here, one holding a big array or tuple) is copied at each call.\nBind the part of the captured value it needs to a `let` first, so that it captures only that.\n\n    let t = (&acc, big);            // big: [9]i64\n    let heavy = |i: i64| *t.0 += t.1[i];    // 80 bytes, copied at each call\n" },
+    Explain { id: lintnames.NOOP_DROP, text: "klc's own warning (every command reports it). `drop(x)` or `forget(x)` of a value that owns\nno memory and has no `Drop`: the value is copied, and nothing frees or drops it, so the call\ndoes nothing. Remove it.\n\n    forget(n);                      // n: i64\n" },
+    Explain { id: lintnames.OVERLAPPING_RANGE_ENDPOINTS, text: "klc's own warning (every command reports it). Two range patterns of a `match` share an\nendpoint: the value at both ends goes to the arm above, which is often not what was meant.\nIf the ranges are meant to be apart, end the one above with `..` (`a..b` leaves out `b`).\n\n    0..=50 => \"low\",\n    50..=100 => \"mid\",              // 50 is \"low\"\n" },
+    Explain { id: lintnames.RECURSIVE_FMT, text: "klc's own warning (every command reports it). A `Display` (or `Debug`) `fmt` that prints\n`self` with the trait it is writing calls this `fmt` again, without end. Write its fields\n(`f.write(self.x)`), or print it the other way (`write_debug` in `Display`).\n\n    impl Display for Loop { fn fmt(self, f: *Formatter) { f.write(self); } }\n" },
+    Explain { id: lintnames.WAIT_WITHOUT_TIMEOUT, text: "klc's own warning (every command reports it). A `wait change` with no timeout inside\n`critical`, or in a handler, on a register the program can write: interrupts are off, so if\nonly the program changes it, no handler can run to do so and the wait never ends. Add\n`within T ms else { ... }`, or wait outside.\n\n    let v = critical { wait change Board.leds from 0 };\n" },
+    Explain { id: lintnames.CONSUMING_READ_TWICE, text: "klc's own warning (every command reports it). A `consuming` register (reading it has a\nside effect: a FIFO's next byte) read twice in one statement, where the order of the reads\nis easy to misjudge. Read it once into a variable: `let v = Uart.rx_data;`.\n\n    let a = pair(Uart.rx_data, Uart.rx_data);   // two reads, two bytes\n" },
+    Explain { id: lintnames.USELESS_CRITICAL, text: "klc's own warning (every command reports it). `critical` in an `interrupt` or `every`\nhandler, which already runs with interrupts off (under Linux, with the timer signal blocked):\nit has no effect. A handler takes no attributes, so only `klc lint` (`-A useless_critical`, or\na `.kllint`) can allow it.\n\n    interrupt Ctl.beat { critical { Board.leds = 1; } }\n" },
+    Explain { id: lintnames.UNUSED_IMPORT, text: "A `use m;` that no qualified name `m.x` goes through, or a name in `use m.{a, b}` that no\nname of the file resolves to. A `use` that lets the file see a trait whose method it calls\nis used. The fix removes the name from the list, or the whole `use`; a list whose names all\ngo but whose module a qualified `m.x` (or a trait) still needs becomes `use m;`.\nA module can add to a program just by being loaded: a device, an `interrupt` or `every`\nhandler, an `export fn`, a `test fn` (`klc test` runs those of every loaded module), or a\ntrait `impl` for a type defined elsewhere (an operator, a `Drop`). Whole `use`s are reported\nonly as many as can go together with every such module still loaded: removing one could\nchange what the program does with no error. That judges the programs given: a module shared\nwith a program not named on the command line is judged without it (name every program that\nuses the module; a whole `use` goes only if each of them can do without it). Removing a `use`\nof a module still loaded another way can change the order `klc test` runs the tests in.\n\n    use json.{Json, Obj};       // before: `Obj` is never used\n    use json.{Json};            // after (--fix)\n" },
+    Explain { id: lintnames.UNUSED_PARAM, text: "A parameter the function's body never reads. Off by default: a function often takes a\nparameter it doesn't need because of what calls it (a table of handlers of one type). Not\nreported: `self`, names starting with `_`, functions without a body, `extern` and `export`\nfunctions, closures, trait methods and their `impl`s, and functions named as values (a\nfunction type fixes their parameters). The fix renames it `_name`, which says it is unused\non purpose (no fix when `_name` is taken in the function).\n\n    fn add_helper(name: str, f: i64) -> i64 { f + 1 }      // before\n    fn add_helper(_name: str, f: i64) -> i64 { f + 1 }     // after (--fix)\n" },
+    Explain { id: lintnames.NEEDLESS_VAR, text: "A local declared `var` that nothing ever changes: no assignment to it or into it, no writable\nview of it (`&x`, `x[..]`, a `var self` method called on it, a lend to a `*T` or `[]T`\nparameter), no `append`, `push` or other change of a `[dyn]` in it, no closure writing it,\nno `FnMut` call of it. In Kl `var` does more than allow assignment: `&x` of a `var` is a\nwritable view, which keeps everyone else off `x` while it lives. So a needless `var` misleads\nthe reader and makes borrows stricter than they need be. A `&x` or `x[..]` given where a\nread-only view is wanted needs nothing, nor does a view held in a `let` and only read; a\nraw pointer made from `x` counts (C may write through it). A local never used at all is\n`unused_variable`'s. The fix writes `let` for `var` (for a let-else's pattern, when none of\nits bindings is changed).\n\n    var has_recv = caps.len > 0;    // before: never changed\n    let has_recv = caps.len > 0;    // after (--fix)\n" },
+    Explain { id: lintnames.NEEDLESS_VAR_SELF, text: "A method takes `var self` but never needs it: nothing writes through `self`, takes a writable\nview of a place in it, calls a `var self` method on it that needs it, or uses `self` as a\nwritable pointer (returns it, passes it, captures it in a closure). A method it calls on\n`self` that needn't take `var self` either needs nothing: methods that call only each other\nare reported together. `var self` makes every call take a writable view of the receiver: it\nneeds a `var` receiver and shuts out every other view of it during the call; `self` lets\nread-only callers in. Not reported: trait methods and their `impl`s\n(the trait fixes the receiver; `Drop.drop` always takes `var self`), and a method ever named\nas a value (`P.sum` as a `fn(*P) -> i64`: function types must match exactly). The fix\ndeletes `var `; for a `pub` method it is an API change (a caller holding the method as a\nvalue of a written `fn(*T)` type stops compiling), so `--fix` applies it only to private\nmethods (not to one calling such a `pub` method, or a method whose own report is allowed,\nskipped or not made), and the editor offers it for the others.\n\n    fn is_aggregate(var self, t: i64) -> bool {      // before\n    fn is_aggregate(self, t: i64) -> bool {          // after\n" },
+];
+
+fn explain(k: i64) -> str {
+    EXPLAIN[k].text
 }
 
 /// The lints a word names: a lint, a group, `all`; empty if none.
 fn lookup(w: str) -> [dyn]i64 {
     var out: [dyn]i64 = [];
-    for k in 0..total() {
-        if w == "all" || w == name(k) || w == group(k) {
+    for k in 0..lintnames.COUNT {
+        if w == "all" || w == lintnames.name(k) || w == lintnames.group(k) {
             out.push(k);
         }
     }
@@ -345,9 +256,9 @@ pub fn run(args: []const str) -> i64 {
                 return usage_error("--explain needs a lint's name");
             }
             let w = args[i];
-            for k in 0..total() {
-                if w == name(k) {
-                    print("lint `", name(k), "` (", group(k), ", ", level_name(default_level(k)), " by default", if auto_fix(k) { "; --fix applies its fix" } else { "" }, ")\n\n", explain(k));
+            for k in 0..lintnames.COUNT {
+                if w == lintnames.name(k) {
+                    print("lint `", lintnames.name(k), "` (", lintnames.group(k), ", ", level_name(lintnames.default_level(k)), " by default", if lintnames.has_fix(k) { "; --fix applies its fix" } else { "" }, ")\n\n", explain(k));
                     return 0;
                 }
             }
@@ -433,7 +344,7 @@ pub fn run(args: []const str) -> i64 {
     ALLOWS = [];
     var imports_off = false;
     for i in 0..o.lv.len {
-        if o.id[i] == lint_rules.UNUSED_IMPORT {
+        if o.id[i] == lintnames.UNUSED_IMPORT {
             imports_off = o.lv[i] == ALLOW;
         }
     }
@@ -522,17 +433,17 @@ fn names() {
 
 fn list() {
     var out: String = [];
-    for k in 0..total() {
-        let n = name(k);
-        let g = group(k);
+    for k in listed() {
+        let n = lintnames.name(k);
+        let g = lintnames.group(k);
         append(&out, n);
         diag.repeat(&out, " ", 28 - n.len);
         append(&out, g);
         diag.repeat(&out, " ", 13 - g.len);
-        let l = level_name(default_level(k));
+        let l = level_name(lintnames.default_level(k));
         append(&out, l);
         diag.repeat(&out, " ", 5 - l.len);
-        append(&out, if auto_fix(k) { " fix  " } else { "      " }, summary(k), "\n");
+        append(&out, if lintnames.has_fix(k) { " fix  " } else { "      " }, lintnames.summary(k), "\n");
     }
     print(out);
 }
@@ -559,8 +470,8 @@ struct Lv {
 /// Each lint's level for a root whose configuration is `cfg`, before the attributes.
 fn levels(o: *const Opts, cfg: *const Config) -> Lv {
     var lv: [dyn]i64 = [];
-    for k in 0..total() {
-        lv.push(default_level(k));
+    for k in 0..lintnames.COUNT {
+        lv.push(lintnames.default_level(k));
     }
     for i in 0..cfg.lv.len {
         lv[cfg.id[i]] = cfg.lv[i];
@@ -586,7 +497,7 @@ fn level_at(r: *const Run, k: i64, pos: u32, lv: *const Lv) -> i64 {
 
 /// `level_at` with the scopes given (the language server's, L2).
 fn level_in(scopes: []const lint_scope.Scope, k: i64, pos: u32, lv: *const Lv) -> i64 {
-    var l = lint_scope.level(scopes, pos, name(k), group(k), lv.base[k]);
+    var l = lint_scope.level(scopes, pos, k, lv.base[k]);
     if l == WARN && lv.dw {
         l = DENY;
     }
@@ -917,11 +828,9 @@ fn left(k: i64, pos: u32, src: *const Source) -> bool {
     if k < 0 || k >= CUR_BASE.len {
         return false;
     }
-    let nm = name(k);
-    let gr = group(k);
     let base = CUR_BASE[k];
     let sc = take(&lint_scope.SCOPES);
-    let lvl = lint_scope.level(sc[..], pos, nm, gr, base);
+    let lvl = lint_scope.level(sc[..], pos, k, base);
     lint_scope.SCOPES = sc;
     if lvl == ALLOW {
         return true;
@@ -1070,7 +979,7 @@ fn report(r: *const Run, cfg: *const Config, lv: *const Lv, seen: *collections.S
             } else {
                 own[e].render(src, &out);
             }
-            append(&out, "  = note: lint `", name(k), "` (", group(k), ")\n");
+            append(&out, "  = note: lint `", lintnames.name(k), "` (", lintnames.group(k), ")\n");
             continue;
         }
         let f = &r.found[-1 - e];
@@ -1082,7 +991,7 @@ fn report(r: *const Run, cfg: *const Config, lv: *const Lv, seen: *collections.S
         } else {
             f.d.render(src, &out);
         }
-        append(&out, "  = note: lint `", name(f.lint), "` (", group(f.lint), ")\n");
+        append(&out, "  = note: lint `", lintnames.name(f.lint), "` (", lintnames.group(f.lint), ")\n");
     }
     if errors > 0 && count {
         append(&out, found_line(errors));
@@ -1312,12 +1221,12 @@ pub fn editor_end(src: *const Source, diags: [dyn]Diag, ends: *[dyn]i64) -> Lint
                 d.fixes[0] = e.clone();
             }
         }
-        d.lint = lintnames.find(name(f.lint));
+        d.lint = f.lint;
         if level_in(scopes[..], f.lint, f.d.span.lo, lv) == DENY {
             d.warning = false;
         }
         out.push(d);
-        probes.push(!f.auto && (f.lint == lint_rules.SINGLE_MATCH || f.lint == lint_rules.QUESTION_MARK || f.lint == lint_rules.NEEDLESS_VAR_SELF));
+        probes.push(!f.auto && (f.lint == lintnames.SINGLE_MATCH || f.lint == lintnames.QUESTION_MARK || f.lint == lintnames.NEEDLESS_VAR_SELF));
     }
     Linted { diags: out, from: from, probes: probes, attributes: attributes, scopes: scopes }
 }
@@ -1339,9 +1248,9 @@ fn editor_shown(scopes: []const lint_scope.Scope, src: *const Source, k: i64, po
 /// `#[allow(`, `#[warn(` and `#[deny(` (L2): a lint's group, default level and summary; a
 /// group's lints.
 pub fn word_doc(w: str) -> String {
-    for k in 0..total() {
-        if name(k) == w {
-            return format("`", w, "` (", group(k), ", ", level_name(default_level(k)), " by default): ", summary(k));
+    for k in 0..lintnames.COUNT {
+        if lintnames.name(k) == w {
+            return format("`", w, "` (", lintnames.group(k), ", ", level_name(lintnames.default_level(k)), " by default): ", lintnames.summary(k));
         }
     }
     if w == "all" {
@@ -1349,9 +1258,9 @@ pub fn word_doc(w: str) -> String {
     }
     var out = format("the `", w, "` lints:");
     var first = true;
-    for k in 0..total() {
-        if group(k) == w {
-            append(&out, if first { " " } else { ", " }, name(k));
+    for k in listed() {
+        if lintnames.group(k) == w {
+            append(&out, if first { " " } else { ", " }, lintnames.name(k));
             first = false;
         }
     }
@@ -1401,7 +1310,7 @@ fn fixed_ok(before: *const Run, after: *const Run, ff: []const FileFix) -> bool 
 /// from where its edits moved it (L3)?
 fn dropped(before: *const Run, after: *const Run, x: *const FileFix, sel: []const i64) -> bool {
     let path = x.path[..];
-    for l in 0..lint_rules.COUNT {
+    for l in 0..lintnames.COUNT {
         var n = 0;
         for j in sel {
             if before.found[j].lint == l {
@@ -1411,7 +1320,7 @@ fn dropped(before: *const Run, after: *const Run, x: *const FileFix, sel: []cons
         if n == 0 {
             continue;
         }
-        if l == lint_rules.NEEDLESS_VAR_SELF {
+        if l == lintnames.NEEDLESS_VAR_SELF {
             for j in sel {
                 if before.found[j].lint == l && still_at(before, after, x, sel, before.found[j].d.span.lo) {
                     return false;
@@ -1443,7 +1352,7 @@ fn still_at(before: *const Run, after: *const Run, x: *const FileFix, sel: []con
     }
     at += d;
     for f in after.found.iter() {
-        if f.lint == lint_rules.NEEDLESS_VAR_SELF && path_at(&after.a.src, f.d.span.lo) == x.path {
+        if f.lint == lintnames.NEEDLESS_VAR_SELF && path_at(&after.a.src, f.d.span.lo) == x.path {
             let ka = after.a.src.file_at(f.d.span.lo);
             if f.d.span.lo as i64 - after.a.src.files[ka].base == at {
                 return true;
@@ -1483,7 +1392,7 @@ fn fix_file(path: str, o: *const Opts, before: *const Run, x: *const FileFix, al
         return Ok(x.keep.clone());
     }
     var acc: [dyn]i64 = [];
-    for l in 0..lint_rules.COUNT {
+    for l in 0..lintnames.COUNT {
         var of_l: [dyn]i64 = [];
         for j in x.keep.iter() {
             if before.found[*j].lint == l {
@@ -1892,7 +1801,7 @@ fn add_once(files: *[dyn]String, p: str) {
 fn tally(ps: []const String, ls: []const i64, p: str) -> (i64, String) {
     var total = 0;
     var parts: String = [];
-    for l in 0..lint_rules.COUNT {
+    for l in 0..lintnames.COUNT {
         var n = 0;
         for i in 0..ps.len {
             if ps[i] == p && ls[i] == l {
@@ -1900,7 +1809,7 @@ fn tally(ps: []const String, ls: []const i64, p: str) -> (i64, String) {
             }
         }
         if n > 0 {
-            append(&parts, if parts.len > 0 { ", " } else { "" }, name(l), " ", n);
+            append(&parts, if parts.len > 0 { ", " } else { "" }, lintnames.name(l), " ", n);
             total += n;
         }
     }
@@ -1923,7 +1832,7 @@ fn round_fixes(r: *const Run, cfg: *const Config, lv: *const Lv, canon: *collect
         var spoiled = false;
         for j in 0..r.found.len {
             let f = &r.found[j];
-            if !(f.auto || probe && (f.lint == lint_rules.SINGLE_MATCH || f.lint == lint_rules.QUESTION_MARK)) || f.d.fixes.len == 0 || src.file_at(f.d.span.lo) != k || !shown(r, f, cfg, lv, canon) {
+            if !(f.auto || probe && (f.lint == lintnames.SINGLE_MATCH || f.lint == lintnames.QUESTION_MARK)) || f.d.fixes.len == 0 || src.file_at(f.d.span.lo) != k || !shown(r, f, cfg, lv, canon) {
                 continue;
             }
             var inside = true;
@@ -1939,7 +1848,7 @@ fn round_fixes(r: *const Run, cfg: *const Config, lv: *const Lv, canon: *collect
             // lint NAME gets a stray `@`, so that it fails and the others must still go in.)
             var bad = false;
             if let Some(w) = spoil {
-                bad = !spoiled && w == name(f.lint);
+                bad = !spoiled && w == lintnames.name(f.lint);
             }
             for e in f.d.fixes[0].edits.iter() {
                 var tx = e.text.clone();
@@ -1962,25 +1871,24 @@ fn round_fixes(r: *const Run, cfg: *const Config, lv: *const Lv, canon: *collect
     out
 }
 
-/// Every rule and klc warning here is a name of klc's registry (lintnames.kl), whose group and
-/// default level it takes, and every registry name is here (L7); the scopes' innermost
-/// attribute wins (lint_scope.kl `level`, and klc's own reading, diag.kl `lint_allowed`).
+/// Each `--explain` text is its row's lint's, `--list` shows every lint once (L7); the scopes'
+/// innermost attribute wins (lint_scope.kl `level`, and klc's own reading, diag.kl
+/// `lint_allowed`).
 test fn registry_and_scopes() {
-    for k in 0..total() {
-        assert(lintnames.find(name(k)) >= 0);
+    var seen: [dyn]i64 = [];
+    for k in 0..lintnames.COUNT {
+        assert(EXPLAIN[k].id == k, lintnames.name(k));
+        seen.push(0);
     }
-    for x in 0..lintnames.COUNT {
-        var here = false;
-        for k in 0..total() {
-            if name(k) == lintnames.name(x) {
-                here = true;
-            }
-        }
-        assert(here);
+    for k in listed() {
+        seen[k] += 1;
+    }
+    for k in 0..lintnames.COUNT {
+        assert(seen[k] == 1, lintnames.name(k));
     }
     // (klc's reading: groups spread over their lints by attrs.kl `lint_scopes`.)
-    let rof = lintnames.find("recursive_fmt");
-    let nd = lintnames.find("noop_drop");
+    let rof = lintnames.RECURSIVE_FMT;
+    let nd = lintnames.NOOP_DROP;
     var inner_l: [dyn]i64 = [];
     var inner_v: [dyn]i64 = [];
     inner_l.push(rof);
@@ -2008,11 +1916,124 @@ test fn registry_and_scopes() {
     var sc: [dyn]lint_scope.Scope = [];
     sc.push(lint_scope.Scope { lo: 50, hi: 60, sets: inner });
     sc.push(lint_scope.Scope { lo: 10, hi: 100, sets: outer });
-    assert(lint_scope.level(sc[..], 5, "dead_code", "unused", WARN) == WARN);
-    assert(lint_scope.level(sc[..], 20, "dead_code", "unused", WARN) == ALLOW);
-    assert(lint_scope.level(sc[..], 55, "dead_code", "unused", WARN) == DENY);
-    assert(lint_scope.level(sc[..], 55, "unused_variable", "unused", DENY) == WARN);
-    assert(lint_scope.level(sc[..], 60, "while_true", "style", DENY) == DENY);
+    assert(lint_scope.level(sc[..], 5, lintnames.DEAD_CODE, WARN) == WARN);
+    assert(lint_scope.level(sc[..], 20, lintnames.DEAD_CODE, WARN) == ALLOW);
+    assert(lint_scope.level(sc[..], 55, lintnames.DEAD_CODE, WARN) == DENY);
+    assert(lint_scope.level(sc[..], 55, lintnames.UNUSED_VARIABLE, DENY) == WARN);
+    assert(lint_scope.level(sc[..], 60, lintnames.WHILE_TRUE, DENY) == DENY);
+}
+
+/// The cells of a Markdown table's row `line`, trimmed (`| a | b |`: `a`, `b`).
+fn cells(line: str) -> [dyn]String {
+    var out: [dyn]String = [];
+    var i = 0;
+    while i < line.len && line[i] != '|' {
+        i += 1;
+    }
+    while i < line.len {
+        i += 1;
+        var j = i;
+        while j < line.len && line[j] != '|' {
+            j += 1;
+        }
+        if j >= line.len {
+            break;
+        }
+        var lo = i;
+        var hi = j;
+        while lo < hi && line[lo] == ' ' {
+            lo += 1;
+        }
+        while hi > lo && line[hi - 1] == ' ' {
+            hi -= 1;
+        }
+        out.push(format(line[lo..hi]));
+        i = j;
+    }
+    out
+}
+
+/// The text's lines.
+fn text_lines(t: str) -> [dyn]String {
+    var out: [dyn]String = [];
+    var at = 0;
+    while at < t.len {
+        var end = at;
+        while end < t.len && t[end] != '\n' {
+            end += 1;
+        }
+        out.push(format(t[at..end]));
+        at = end + 1;
+    }
+    out
+}
+
+/// LINTREG (SELF_HOSTING_PLAN §141): tests/lint/registry.txt is the registry (lintnames.kl) as
+/// `--names` prints it, line for line, and the guide's two tables of lints
+/// (docs/guide/22-editing-and-debugging.md: the rules', `| lint | group | default | fix |`, and
+/// klc's own warnings', `| lint | group |` and the text) name each lint once, in the right table,
+/// with its group (and for a rule its default level and whether it has a `--fix`). Read from the
+/// repository root, where gates.sh's `unittests` runs `klc test klk/tools.kl`.
+test fn registry_files() {
+    let Ok(reg) = paths.read_to_string("tests/lint/registry.txt") else {
+        panic("registry_files: no tests/lint/registry.txt here: run `klc test klk/tools.kl` from the repository root");
+    };
+    var k = 0;
+    let rl = text_lines(reg[..]);
+    for ln in rl.iter() {
+        if ln.len == 0 || ln[0] == '#' {
+            continue;
+        }
+        assert(k < lintnames.COUNT, "tests/lint/registry.txt has more lines than the registry");
+        let want = format(lintnames.name(k), " ", lintnames.group(k), " ", level_name(lintnames.default_level(k)));
+        assert(*ln == want, want[..]);
+        k += 1;
+    }
+    assert(k == lintnames.COUNT, "tests/lint/registry.txt lacks the registry's last names");
+    let Ok(guide) = paths.read_to_string("docs/guide/22-editing-and-debugging.md") else {
+        panic("registry_files: no docs/guide/22-editing-and-debugging.md here: run `klc test klk/tools.kl` from the repository root");
+    };
+    var seen: [dyn]i64 = [];
+    for _ in 0..lintnames.COUNT {
+        seen.push(0);
+    }
+    // (0: outside the tables; 1: the rules' table; 2: klc's own warnings'.)
+    var table = 0;
+    var tables = 0;
+    let gl = text_lines(guide[..]);
+    for ln in gl.iter() {
+        let line = ln[..];
+        if diag.starts_with(line, "| lint | group |") {
+            table = if diag.starts_with(line, "| lint | group | default | fix |") { 1 } else { 2 };
+            tables += 1;
+            continue;
+        }
+        if line.len == 0 || line[0] != '|' {
+            table = 0;
+            continue;
+        }
+        if table == 0 || diag.starts_with(line, "|---") {
+            continue;
+        }
+        let c = cells(line);
+        assert(c.len >= 3 && c[0].len > 2 && c[0][0] == '`' && c[0][c[0].len - 1] == '`', line);
+        let x = lintnames.find(c[0][1..c[0].len - 1]);
+        assert(x >= 0, line);
+        seen[x] += 1;
+        assert(lintnames.group(x) == c[1], line);
+        if table == 1 {
+            assert(!lintnames.own(x) && c.len >= 5, line);
+            assert(c[2] == level_name(lintnames.default_level(x)), line);
+            let fix = if lintnames.has_fix(x) { "fix" } else { "" };
+            assert(c[3] == fix, line);
+        } else {
+            assert(lintnames.own(x), line);
+        }
+    }
+    assert(tables == 2, "the guide's chapter 22 has not two tables of lints");
+    for x in 0..lintnames.COUNT {
+        assert(seen[x] == 1, lintnames.name(x));
+    }
 }
 
 /// The language server's view (L2, `editor_end`): klc's own warning at allow goes and the phase
@@ -2021,7 +2042,7 @@ test fn registry_and_scopes() {
 test fn editor_levels() {
     var src = Source.new();
     let _ = src.add(format("t/main.kl"), format("fn main() {}\n"));
-    let nd = lintnames.find("noop_drop");
+    let nd = lintnames.NOOP_DROP;
     let k = lookup("noop_drop")[0];
     for level in [ALLOW, DENY] {
         let o = Opts { lv: [], id: [], deny_warnings: false, fix: false, config: None, target: [], mmio: None, files: [], lib: false };

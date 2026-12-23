@@ -24,7 +24,7 @@
 //! 16,384).
 //!
 //! Relies on: hir.kl, types.kl, plainargs.kl, constfold.kl, dynobj, instreg, instcheck, contexts,
-//! viewparams, recviews, lower, text, wide. Used by: pipeline.kl (`run_handled`
+//! viewparams, recviews, lower, text, wide, lintnames. Used by: pipeline.kl (`run_handled`
 //! from `check_file`/`compile_link`), main.kl, selfcheck.kl.
 //!
 //! Invariants:
@@ -54,6 +54,7 @@ use recviews;
 use instreg;
 use instcheck;
 use contexts;
+use lintnames;
 
 let MAX_DEPTH: i64 = 32;
 let MAX_NAME: i64 = 1024;
@@ -3751,7 +3752,7 @@ impl Mono {
                 let when = self.zero_when(e);
                 let note = format("`", shown, "` has a `Drop`, which then wouldn't run", when);
                 let help = format("give `", shown, "` a field that is non-zero in every value you make (`live: bool`, `true` in each literal), or, for an enum, put a variant that is never live first; if an all-zero `", shown, "` is meant to be \"not live\", say so with `#[allow(all_zero_drop)]` on the type");
-                self.push(Diag.lint_warning("all_zero_drop", span, format("this `", shown, "` can be all zero while it is live, and a `drop` never runs on an all-zero value")).note(at, note).help(help));
+                self.push(Diag.lint_warning(lintnames.ALL_ZERO_DROP, span, format("this `", shown, "` can be all zero while it is live, and a `drop` never runs on an all-zero value")).note(at, note).help(help));
             }
         }
     }

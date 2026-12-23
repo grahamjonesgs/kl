@@ -1114,7 +1114,7 @@ impl Ck {
         }
         let shown = self.show(t);
         self.diags.push(
-            Diag.lint_warning("writable_view_from_raw", span, format("a writable view made from a raw pointer: assigning through it drops the old value, so this memory must already hold a valid `", shown, "`"))
+            Diag.lint_warning(lintnames.WRITABLE_VIEW_FROM_RAW, span, format("a writable view made from a raw pointer: assigning through it drops the old value, so this memory must already hold a valid `", shown, "`"))
             .note(None, format("`", shown, "` owns memory, and the old value an assignment replaces is dropped; memory from C (`c.malloc`) or recycled holds no value, only bytes"))
             .help(format("write uninitialised memory through the raw pointer (`*r = v`, `(*r).f = v`), which drops nothing, and make the view after that")),
         );

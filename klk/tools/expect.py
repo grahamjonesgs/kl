@@ -1942,20 +1942,10 @@ def registry_problems(out):
     return probs
 
 
-# klc lint --list's names (lint.kl's registry, append-only).
-LINT_NAMES = ['unused_result', 'unreachable_code', 'absurd_compare', 'unused_variable', 'dead_code', 'redundant_cast',
-              'while_true', 'collapsible_else_if',
-              # L4's (§91)
-              'same_operands', 'self_assign', 'if_same_then_else', 'bool_compare', 'redundant_format',
-              'needless_return', 'let_and_return', 'match_bool', 'single_match', 'question_mark',
-              'needless_range_loop',
-              # L3's (§104)
-              'unused_import', 'unused_param', 'needless_var', 'needless_var_self',
-              # klc's own warnings, named in L7
-              'all_zero_drop', 'raw_outlives_owner', 'free_box_not_content', 'closure_never_called',
-              'unused_unsafe', 'writable_view_from_raw', 'large_closure_copy', 'noop_drop',
-              'overlapping_range_endpoints', 'recursive_fmt', 'wait_without_timeout',
-              'consuming_read_twice', 'useless_critical']
+# klc lint's names, each with its `--explain` record: tests/lint/registry.txt's (the registry,
+# klk/lintnames.kl, which lint.kl's `test fn registry_files` holds it to; LINTREG, §141).
+LINT_NAMES = [ln.split()[0] for ln in open(LINT_REGISTRY, encoding='utf-8')
+              if ln.strip() and not ln.startswith('#')]
 
 
 def lint_fix_lines(ctx, err, extra=(), pat=LINT_FIXED):
