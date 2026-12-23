@@ -23,6 +23,8 @@
 //!   // stderr: TEXT  a substring that stderr must contain (on bare metal:
 //!                    the UART output, which must then start with the
 //!                    expected stdout)
+//!   // klc-env: K=V  an environment variable of klc's own when it builds the
+//!                    test (a hidden switch: KLC_PRIVATE_FIELDS=1)
 //!   // flags: ARGS   extra klc options (e.g. --leak-check)
 //!   // c: FILE.c     a C file (next to the program) compiled and linked
 //!                    with it (`klc build prog.kl FILE.c`); C interop, F
@@ -235,6 +237,8 @@ struct Expect {
     c_main: Option<String>,
     /// `// args:` (milestone S).
     args: Vec<String>,
+    /// `// klc-env:` K=V pairs: the compiler's own environment (a hidden switch of klc's).
+    klc_env: Vec<(String, String)>,
     /// `// env:` K=V pairs.
     env: Vec<(String, String)>,
     /// `// stdin:`, `// stdin-raw:` and `// stdin-repeat:`; None when there
@@ -362,6 +366,9 @@ fn parse_expect(src: &str) -> Expect {
             e.merged.push(rest.strip_prefix(' ').unwrap_or(rest).to_string());
         } else if let Some(rest) = value(line, "// args:") {
             e.args.extend(words(rest));
+        } else if let Some(rest) = value(line, "// klc-env:") {
+            let (k, v) = rest.trim().split_once('=').expect("`// klc-env:` takes K=V");
+            e.klc_env.push((k.to_string(), v.to_string()));
         } else if let Some(rest) = value(line, "// env:") {
             let (k, v) = rest.trim().split_once('=').expect("`// env:` takes K=V");
             e.env.push((k.to_string(), v.to_string()));
@@ -544,6 +551,11 @@ fn klc(args: &[&str]) -> Output {
     Command::new(KLC).args(args).output().expect("can't run klc")
 }
 
+/// klc with `args` for a program whose `// klc-env:` lines are `exp`'s.
+fn klc_for(exp: &Expect, args: &[&str]) -> Output {
+    Command::new(KLC).args(args).envs(exp.klc_env.iter().map(|(k, v)| (k, v))).output().expect("can't run klc")
+}
+
 fn show(o: &[u8]) -> String {
     String::from_utf8_lossy(o).into_owned()
 }
@@ -589,7 +601,7 @@ fn run_test(path: &Path, out_dir: &Path, opt: &str, build: Build) -> Result<(), 
             &lib_build
         }
         None => {
-            lib_build = klc(&args);
+            lib_build = klc_for(&exp, &args);
             &lib_build
         }
     };
@@ -708,7 +720,7 @@ fn fail_test(path: &Path, out_dir: &Path) -> Result<(), String> {
     // Within a time limit: a refusal is quick, and a klc that doesn't end
     // (the core review of I-a's BLOCKER 1, fail/gtraits_budget) mustn't
     // hang the suite.
-    let b = output_within(Command::new(KLC).args(&args), FAIL_TIMEOUT)?;
+    let b = output_within(Command::new(KLC).args(&args).envs(exp.klc_env.iter().map(|(k, v)| (k, v))), FAIL_TIMEOUT)?;
     if b.status.code() != Some(1) {
         return Err(format!("expected a compile error (status 1), got {:?}", b.status.code()));
     }
@@ -739,7 +751,7 @@ fn board_build(path: &Path, out_dir: &Path, checked: bool) -> Result<(), String>
     }
     let b = match &exp.c_main {
         Some(main_c) => link_c_main(path, main_c, &args, &exe, &klausscpu_clang(), "klausscpu-linux", false)?,
-        None => klc(&args),
+        None => klc_for(&exp, &args),
     };
     if b.status.success() { Ok(()) } else { Err(format!("klausscpu build failed:\n{}", show(&b.stderr))) }
 }
@@ -824,7 +836,7 @@ fn baremetal_test(path: &Path, out_dir: &Path, opt: &str, checked: bool) -> Resu
     if checked {
         args.push("--checked");
     }
-    let b = klc(&args);
+    let b = klc_for(&exp, &args);
     if !b.status.success() {
         return Err(format!("bare-metal build failed:\n{}", show(&b.stderr)));
     }
@@ -1658,7 +1670,7 @@ fn ir_unchanged() -> Result<(), String> {
     let mut problems = Vec::new();
     for f in &files {
         let e = parse_expect(&std::fs::read_to_string(root.join(f)).unwrap());
-        let mut flags: Vec<String> = e.flags.into_iter().filter(|x| x != "--leak-check").collect();
+        let mut flags: Vec<String> = e.flags.iter().cloned().filter(|x| x != "--leak-check").collect();
         // A library for C (milestone Q2): its IR.
         if e.c_main.is_some() {
             flags.push("--lib".into());
@@ -1669,7 +1681,7 @@ fn ir_unchanged() -> Result<(), String> {
         for target in ["x86_64-linux", "klausscpu-linux", "klausscpu-none"] {
             let mut args: Vec<&str> = vec!["build", f, "--target", target, "--emit-ll", "-o", "-"];
             args.extend(flags.iter().map(String::as_str));
-            let o = Command::new(KLC).current_dir(root).args(&args).output().expect("can't run klc");
+            let o = Command::new(KLC).current_dir(root).args(&args).envs(e.klc_env.iter().map(|(k, v)| (k, v))).output().expect("can't run klc");
             if !o.status.success() {
                 continue; // not for this target (an `interrupt` under Linux, say)
             }
@@ -1879,6 +1891,26 @@ fn library_tests(out_dir: &Path) -> Result<(), String> {
             if !o.status.success() || out.contains("FAIL") || out.starts_with("no test") {
                 problems.push(format!("klc test {} {}: status {:?}\n{out}{}", file.display(), extra.join(" "), o.status.code(), show(&o.stderr)));
             }
+        }
+    }
+    // PF1: the library is one crate, so with private fields on, a library's own file opened as
+    // the program (`own_library`) still names the other libraries' private fields: klc says the
+    // same as without. (lib/prelude.kl isn't one that `use` can name.)
+    for p in kl_files(&lib, &None) {
+        if stem(&p) == "prelude" {
+            continue;
+        }
+        let [off, on] = [false, true].map(|on| {
+            let mut cmd = Command::new(KLC);
+            cmd.arg("check").arg(&p).env_remove("KLC_PRIVATE_FIELDS").stdin(std::process::Stdio::null());
+            if on {
+                cmd.env("KLC_PRIVATE_FIELDS", "1");
+            }
+            let o = cmd.output().expect("klc runs");
+            (o.status.code(), show(&o.stderr))
+        });
+        if off != on {
+            problems.push(format!("klc check {}: with KLC_PRIVATE_FIELDS=1 {on:?}, without {off:?}", p.display()));
         }
     }
     if ran < 4 {

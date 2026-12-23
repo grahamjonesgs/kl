@@ -944,6 +944,12 @@ msgs 40 1f79b99d4e310104
 blk 0 907fa32e4a58 f742d28c10dd 96a7d1636b05
 tree 0 e3b0c44298fc1c14
 
+== compl uniastral_tests_fail_private_fields_patterns_main.kl
+status 0
+msgs 59 b59609536102f349
+blk 0 219f821bb76e 4ad7af229a53 0ecd515da1ca f526d3a30c03
+tree 0 e3b0c44298fc1c14
+
 == compl uniastral_tests_fail_r9h_dyn_elem.kl
 status 0
 msgs 24 c4c2c8b2e993ce51

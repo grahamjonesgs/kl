@@ -1,0 +1,70 @@
+part geo_parts;
+
+pub struct Point {
+    pub x: i64,
+    pub y: i64,
+}
+
+#[derive(Clone, PartialEq)]
+pub struct Shape {
+    pub at: Point,
+    name: String,
+    sides: i64,
+}
+
+impl Shape {
+    pub fn new(name: str, sides: i64) -> Shape {
+        Shape { at: Point { x: 1, y: 2 }, name: format(name), sides: sides }
+    }
+
+    pub fn title(self) -> str {
+        self.name[..]
+    }
+
+    pub fn grow(var self) {
+        self.sides += 1;
+    }
+}
+
+pub struct Pair<A, B> {
+    pub a: A,
+    b: B,
+}
+
+impl<A, B> Pair<A, B> {
+    pub fn of(a: A, b: B) -> Pair<A, B> {
+        Pair { a: a, b: b }
+    }
+
+    pub fn second(self) -> *const B {
+        &self.b
+    }
+}
+
+/// A template's body names its module's private fields, whoever makes the instance.
+pub fn swapped<A: Copy, B: Copy>(p: *const Pair<A, B>) -> Pair<B, A> {
+    let Pair { a, b } = *p;
+    Pair { a: b, b: a }
+}
+
+pub fn counter(p: *const Pair<i64, i64>) -> i64 {
+    // (A closure is judged where it is written.)
+    let f = |x: i64| x + p.b;
+    f(1)
+}
+
+#[repr(C)]
+pub struct Wire {
+    pub kind: u8,
+    len: u32 bits 4,
+    more: u32 bits 28,
+}
+
+pub union Bits {
+    pub u: u64,
+    f: f64,
+}
+
+pub fn wire() -> Wire {
+    Wire { kind: 7, len: 3, more: 9 }
+}

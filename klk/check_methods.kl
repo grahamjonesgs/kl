@@ -230,8 +230,9 @@ impl Ck {
         let dt = self.ty_of(d);
         var field_fn = false;
         if let Type.Struct(id) = self.g.tys.ty(dt) {
-            for f in self.g.tys.structs[id].fields.iter() {
-                if f.name == mname {
+            // (A field private to another module isn't in the way of a trait's method: PF1.)
+            for i in 0..self.g.tys.structs[id].fields.len {
+                if self.g.tys.structs[id].fields[i].name == mname && self.field_visible(id, i, m.span) {
                     field_fn = true;
                 }
             }
@@ -2643,16 +2644,10 @@ impl Ck {
         match self.g.tys.ty(bt) {
             Type.Struct(id) => {
                 let o = id * 2;
-                var fl: String = [];
-                for f in self.g.tys.structs[id].fields.iter() {
-                    if fl.len > 0 {
-                        append(&fl, ", ");
-                    }
-                    append(&fl, f.name);
-                }
+                let fl = self.fields_shown(id, field.span);
                 let methods = self.method_names(o, true, None);
                 let dn = hir.shown_msg(self.g.tys.structs[id].name[..]);
-                var note = format("its fields are: ", fl);
+                var note = format("its fields are", fl);
                 if methods.len > 0 {
                     note = format("its methods are: ", names.join(methods[..], ", "), "; ", note);
                 }

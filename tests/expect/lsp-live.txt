@@ -1084,6 +1084,15 @@ blk 0 fd35fa2fa137 bba57b21a5bd 3f2c16d3ff97 9015490e94f2 f2e368cfe2ea fc46a8221
 blk 8 b75b9738d8cd 3db47dbacffb 76d5814fa163 e3d435be1c79
 tree 0 e3b0c44298fc1c14
 
+== live gen tests/fail/private_fields_more/main.kl
+status 0
+ran-to-end 1
+msgs 289 ff060eebb47909e7
+blk 0 9d0651a78919 4a973b33e8be 0744d91cf00b d49c09900e1d a034f3a43988 f5141171d85a d15231d67fe7 fb0231d81f29
+blk 8 94203a082893 8910c13bff92 9add461bddef 3e0382e7d78e 8df304f4d769 ce5a8b15cd4e 5fa40a65f64d b283e88a4580
+blk 16 b8d36d0ad1eb 532f6e405c36 2d28defd3270
+tree 0 e3b0c44298fc1c14
+
 == live gen tests/fail/r9h_array_item.kl
 status 0
 ran-to-end 1

@@ -292,6 +292,9 @@ pub struct Names {
     /// Keys (symbols).
     broken: [dyn]i64,
     opts: CheckOptions,
+    /// Private fields are checked (PF1): the hidden switch `KLC_PRIVATE_FIELDS`, which collect.kl
+    /// `collect` reads, off until the flag day (PF3, SELF_HOSTING_PLAN §148).
+    closed_fields: bool,
     layouts_ready: bool,
     headers_ready: bool,
     early_consts: [dyn]i64,
@@ -608,6 +611,7 @@ pub fn new_names(tree: Ast, sy: Syms, m: Module, mods: Modules, opts: CheckOptio
         global_ids: collections.HashMap.new(),
         broken: [],
         opts: opts,
+        closed_fields: false,
         layouts_ready: false,
         headers_ready: false,
         early_consts: [],
@@ -3772,6 +3776,8 @@ impl Names {
         let pl = self.tys.list(ps0[..]);
         let sc = Scope { params: pl, self_ty: -1, behind_ptr: false };
         var bits: [dyn]i64 = [];
+        var pubs: [dyn]bool = [];
+        var any_pub = false;
         var pads: [dyn]types.Pad = [];
         let sname = format(self.text(s.name.name));
         for i in 0..s.fields.len {
@@ -3823,6 +3829,8 @@ impl Names {
             });
             let fty = if f.bits.is_some() && w.is_none() { types.ERROR } else { ty };
             fields.push(types.Field { name: fname, ty: fty });
+            pubs.push(f.public);
+            any_pub = any_pub || f.public;
         }
         var any_bits = false;
         for b in bits.iter() {
@@ -3836,6 +3844,12 @@ impl Names {
         self.tys.structs[id].bits = bits;
         self.tys.structs[id].pads = pads;
         self.tys.structs[id].fields = fields;
+        if self.closed_fields {
+            self.tys.structs[id].module = self.mods.at(s.name.span.lo as i64);
+            if any_pub {
+                self.tys.structs[id].pubs = pubs;
+            }
+        }
         let repr = attrs.struct_repr(&self.tree, &self.sy, s.attrs, diags);
         self.tys.structs[id].allow_zero = attrs.lint_attrs(&self.tree, &self.sy, s.attrs, diags);
         if self.tys.structs[id].params.len > 0 {
@@ -3882,6 +3896,54 @@ impl Names {
         }
         self.tys.structs[id].packed = repr.packed;
         self.tys.structs[id].align = repr.align;
+    }
+
+    /// The template struct `id` is an instance of, else `id`.
+    pub fn struct_decl_of(self, id: i64) -> i64 {
+        match self.tys.structs[id].inst {
+            Some(x) => x.tm,
+            None => id,
+        }
+    }
+
+    /// May module `here` name field `i` of struct `id` (PF1, private fields): the field is `pub`,
+    /// or `here` declares the struct, or both are the library's (one crate: a library module may
+    /// name another's private fields).
+    pub fn field_open(self, id: i64, i: i64, here: i64) -> bool {
+        let d = &self.tys.structs[self.struct_decl_of(id)];
+        if d.module < 0 || d.module == here || (i < d.pubs.len && d.pubs[i]) {
+            return true;
+        }
+        self.of_library(d.module) && self.of_library(here)
+    }
+
+    /// Is module `m` the library's: a built-in one, or the program's file when it is that
+    /// library itself (`own_library`: `klc test lib/fs.kl`)?
+    pub fn of_library(self, m: i64) -> bool {
+        m >= 0 && m < self.mods.list.len && (self.mods.list[m].builtin || self.mods.list[m].own_library)
+    }
+
+    /// Field `i` of struct `id` as declared (messages only: a search of the items). Before the
+    /// checker drops the tree.
+    pub fn field_decl(self, id: i64, i: i64) -> Option<ast.FieldDecl> {
+        let tm = self.struct_decl_of(id);
+        if tm >= self.struct_spans.len {
+            return None;
+        }
+        let at = self.struct_spans[tm];
+        for it in self.m.items.iter() {
+            let Item.Struct(s) = *it else { continue };
+            if s.name.span.lo != at.lo {
+                continue;
+            }
+            for k in 0..s.fields.len {
+                let f = self.tree.fields[self.tree.ids[s.fields.start + k]];
+                if self.text(f.name.name) == self.tys.structs[tm].fields[i].name {
+                    return Some(f);
+                }
+            }
+        }
+        None
     }
 
     /// An enum's variants' fields.

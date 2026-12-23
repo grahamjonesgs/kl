@@ -1672,3 +1672,11 @@ status 0
 out| fn main() {
 out|     let v = 'a: { break 'a 1; };
 out| }
+
+== fmt tests/fmt/private_fields.kl
+status 0
+out| pub struct A { pub x: i64, y: i64, pub
+out|         // c
+out|         z: u8 bits 3, pub: i64 }
+out| union B { pub a: u8, b: i8 }
+out| struct C { pub pub: i64 }

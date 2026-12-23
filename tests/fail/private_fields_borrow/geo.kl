@@ -1,0 +1,14 @@
+pub struct Words<'a> {
+    pub n: i64,
+    s: str,
+}
+
+pub fn words(s: str) -> Words {
+    Words { n: s.len, s: s }
+}
+
+impl Words {
+    pub fn text(self) -> str {
+        self.s
+    }
+}

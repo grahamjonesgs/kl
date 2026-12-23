@@ -359,6 +359,8 @@ pub struct VariantDecl {
 }
 
 pub struct FieldDecl {
+    /// Written with `pub` (PF1): other modules may name it.
+    public: bool,
     name: Ident,
     ty: i64,
     bits: Option<NumSpan>,

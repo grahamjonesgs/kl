@@ -1,0 +1,11 @@
+part of geo;
+
+/// A part is its module's: it names every field, and its own fields are the module's.
+pub struct Ring {
+    inner: i64,
+}
+
+pub fn ring(c: *const Circle) -> Ring {
+    let Circle { centre, r, on } = *c;
+    Ring { inner: on(r) + centre.x }
+}

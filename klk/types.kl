@@ -366,6 +366,12 @@ pub struct StructDef {
     /// Its `ClosureDef` in `Tys.closures`, if it is a closure's.
     closure: Option<i64>,
     views: bool,
+    /// Private fields (PF1; a template's, not copied to its instances: names.kl `field_open`):
+    /// which fields are `pub` (empty: none), and the module that declares the struct. -1 for
+    /// what has no private fields: a tuple, a range, a closure, and every struct while the check
+    /// is off (names.kl `Names.closed_fields`).
+    pubs: [dyn]bool,
+    module: i64,
 }
 
 impl StructDef {
@@ -385,6 +391,8 @@ impl StructDef {
             allow_zero: false,
             closure: None,
             views: false,
+            pubs: [],
+            module: -1,
         }
     }
 

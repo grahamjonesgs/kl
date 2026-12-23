@@ -1,0 +1,32 @@
+// Private fields (PF1, SELF_HOSTING_PLAN §148): a field private to another module isn't in the way
+// of a method of its name, so a library can add one without breaking its users. (With the check
+// off the `impl` is refused: "the trait's method would be hidden".)
+// klc-env: KLC_PRIVATE_FIELDS=1
+// targets: x86
+use geo;
+
+trait Shape {
+    fn area(self) -> i64;
+    fn label(self) -> str;
+}
+
+impl Shape for geo.Square {
+    fn area(self) -> i64 {
+        self.side * 100
+    }
+
+    fn label(self) -> str {
+        "square"
+    }
+}
+
+fn through<T: Shape>(x: *const T) -> i64 {
+    x.area()
+}
+
+fn main() {
+    let s = geo.Square.new(3);
+    print(s.area(), " ", s.label(), " ", through(&s), " ", s.inside(), "\n");
+}
+
+// out: 300 square 300 14

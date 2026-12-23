@@ -1,0 +1,69 @@
+// Private fields (PF1): in a trait's `impl` written in another module, in constants and array
+// lengths, in nested patterns; a call of a field that is no function; the help's declaration.
+// klc-env: KLC_PRIVATE_FIELDS=1
+use geo;
+use geo.{Set};
+
+trait Tell {
+    fn tell(self) -> i64;
+    fn zero() -> Self;
+}
+
+impl Tell for Set {
+    fn tell(self) -> i64 {
+        self.name + self.len
+    }
+
+    fn zero() -> Self {
+        Self { name: 0, len: 0, on: null }
+    }
+}
+
+let SMALL: geo.Small = geo.Small { n: 1 };
+let AT: i64 = offset_of(geo.Set, len);
+
+fn nested(h: *const geo.Holder, o: Option<(geo.Small, i64)>) -> i64 {
+    match *h {
+        geo.Holder.One(geo.Set { name, len, .. }) => name,
+        geo.Holder.Two(geo.Small { n: 3 }, k) => k,
+        _ => 0,
+    };
+    if let Some((geo.Small { n }, k)) = o {
+        return k;
+    }
+    0
+}
+
+fn main() {
+    let s = geo.Set.new(3);
+    let a: [offset_of(geo.Set, len)]u8 = [0; 8];
+    print(s.len(), "\n");
+    print(s.on(3), "\n");
+    let w = geo.Wire.new();
+    print(w.size, "\n");
+    print(w.long(1, 2), "\n");
+}
+
+// error: main.kl:14:26: error: the field `len` of `geo.Set` is private to module `geo`
+// error: geo.kl: `pub len: i64`
+// error: main.kl:18:9: error: `geo.Set` can't be built here: its fields `len`, `on` are private to module `geo`
+// error: main.kl:22:24: error: `geo.Small` can't be built here: its field `n` is private to module `geo`
+// error: main.kl:23:34: error: the field `len` of `geo.Set` is private to module `geo`
+// error: geo.kl: `pub len: i64`
+// error: main.kl:27:40: error: the field `len` of `geo.Set` is private to module `geo`
+// error: geo.kl: `pub len: i64`
+// error: main.kl:28:36: error: the field `n` of `geo.Small` is private to module `geo`
+// error: geo.kl: `pub n: i64`
+// error: main.kl:31:30: error: the field `n` of `geo.Small` is private to module `geo`
+// error: geo.kl: `pub n: i64`
+// error: main.kl:39:32: error: the field `len` of `geo.Set` is private to module `geo`
+// error: geo.kl: `pub len: i64`
+// error: main.kl:40:13: error: struct `geo.Set` has no method `len`
+// error: = note: its fields are: name (and private ones)
+// error: main.kl:41:13: error: the field `on` of `geo.Set` is private to module `geo`
+// error: geo.kl: `pub on: fn(i64) -> i64`
+// error: main.kl:43:13: error: the field `size` of `geo.Wire` is private to module `geo`
+// error: geo.kl: `pub size: u32 bits 4`
+// error: main.kl:44:13: error: the field `long` of `geo.Wire` is private to module `geo`
+// error: geo.kl: `pub long: ...`
+// error: 12 errors found
