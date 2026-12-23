@@ -10,7 +10,7 @@ earlier. The compiler checks ownership as Rust does, with lifetimes to write
 only where a signature needs them: the pointers and slices that borrow memory can't outlive it or watch it
 change (chapter 6).
 
-The compiler is `klc`. It is written in Rust, turns Kl into LLVM IR, and
+The compiler is `klc`. It is written in Kl, turns Kl into LLVM IR, and
 asks clang to produce the executable.
 
 This guide is for someone who already programs in C, Python or Rust. It

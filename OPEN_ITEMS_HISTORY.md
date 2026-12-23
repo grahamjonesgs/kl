@@ -5847,3 +5847,32 @@ Open:
   a retired lint or an alias, though invariant 38 promises both; ARCHITECTURE section 10 ("Adding
   a lint") says to design the column with the first one.
 - FX2's n4 to n6 (unusedpub.py's limits, `--help-env` under a bad `KLC_HOST`) stay open above.
+
+## Dropped by the lifetime freeze (2026-12-23)
+
+Graham, 2026-12-23: the lifetime work is frozen (SELF_HOSTING_PLAN §154). These entries of
+OPEN_ITEMS.md only extended lifetimes or views and were dropped, not done. Their text as it was:
+
+- **open: lifetime forms Kl refuses as "not yet".** A third lifetime on one struct; a lifetime
+  bound on a declaration; a written lifetime in a trait's method; globals, `where`, bounds and `fn`
+  types with lifetimes; `+ 'a`; the arena parser's `*'b [dyn]Node<'a>`. Why: each milestone took
+  the forms it needed. (Some of the refusals' notes still say "one lifetime per struct".) KLP §38 (§38.30.11 for the arena form); History:
+  the LT1 to LT3 entries in section 1.
+- **deferred: LT2w-b (A6)**, `&` of places holding a writable view. Graham, 2026-12-07: not needed
+  for self-hosting. Its design (LT2w-b0, LD681 to LD692) has an open design review and is not in
+  force. History: §1g; KLP §38; docs/design/.
+- **parked: LT2u-e (LT2w-u)**, writable views through a program's templates (`iter_mut()` over
+  view-holding elements stays refused), and **T3**, not built. History: §1g.
+- **open: costs of the view rules** (programs Rust accepts and Kl refuses): a view struct's trait
+  result is never static (LD353); a tuple holding views counts as one view for copies out and for
+  two arguments or captures taken from it; a one-lifetime view struct is one view to a call; a
+  `str` from a method of `self` keeps `self` lent unless the method says `-> str<'static>`; one
+  array's elements are one place; a view of a global owner can't be held across a call; a returned
+  view borrows all of its argument; `for` can't bind owning elements. History: §2, §1h items 16
+  and 31.
+- From "Kl's limits found by self-hosting", item 48: no `[dyn]str` of views of an argument.
+- From "what the editor tools don't do": V-a's wider listing ("View parameters" for types and
+  traits).
+
+Of "costs of the view rules", the three limits of the borrow check itself (array elements one place,
+a global owner's view across a call, `for` over owning elements) stay in OPEN_ITEMS.md.

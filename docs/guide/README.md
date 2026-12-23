@@ -29,6 +29,10 @@ test`.
 21. [Reference](21-reference.md): syntax, keywords, operators, built-ins, klc options, environment variables, panics, common errors, known limitations.
 22. [Editing, building and debugging in VS Code](22-editing-and-debugging.md): the extension and how to install it, `klc lsp` (errors as you type, hovers that show registers, definitions, completion), formatting with `klc fmt` (and on save), traits (go to implementation), build and run commands, debug information (`klc build -g`) and debugging on the PC, the emulator and the board; Vim.
 
+Appendix:
+
+- [A. Lifetimes, rarely needed](appendix-lifetimes.md): named lifetimes, two lifetimes per struct, setters, pointers to views, closures held in generic structs.
+
 ## How the examples are tested
 
 The test suite (`cargo test --release --manifest-path tests/Cargo.toml`) extracts every fenced code block from these files (see

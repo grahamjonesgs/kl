@@ -736,7 +736,7 @@ that keep their function (`iter.Map<I, F, B>`), and a closure holds a view
 as soon as it reads a `var`, a `str` or slice, an owner it only reads,
 `self`, or a `let` over 16 bytes (chapter 7's capture rules). An adapter
 holding such a closure is a view itself, as a tuple holding a view is
-(chapter 6, "Views that hold closures"): it lives in locals, parameters and
+(appendix A, "Views that hold closures"): it lives in locals, parameters and
 temporaries, and while it may still be used, what its closures view can't
 change but as they change it. After its last use (a consumer, the end of a
 `for`), it can:

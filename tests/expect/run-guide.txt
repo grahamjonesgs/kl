@@ -215,90 +215,57 @@ err| leak check: 0 allocations outstanding (1 allocated, 1 freed)
 exit 0
 err| leak check: 0 allocations outstanding (4 allocated, 4 freed)
 
-== run guide/guide-06-ownership-and-borrowing-L1602.kl
+== run guide/guide-06-ownership-and-borrowing-L1603.kl
 exit 0
 
-== run guide/guide-06-ownership-and-borrowing-L1649.kl
+== run guide/guide-06-ownership-and-borrowing-L1707.kl
 exit 0
 
-== run guide/guide-06-ownership-and-borrowing-L1753.kl
+== run guide/guide-06-ownership-and-borrowing-L1787.kl
 exit 0
 
-== run guide/guide-06-ownership-and-borrowing-L1833.kl
+== run guide/guide-06-ownership-and-borrowing-L1916.kl
+exit 0
+err| leak check: 0 allocations outstanding (1 allocated, 1 freed)
+
+== run guide/guide-06-ownership-and-borrowing-L1959.kl
+exit 0
+err| leak check: 0 allocations outstanding (4 allocated, 4 freed)
+
+== run guide/guide-06-ownership-and-borrowing-L1998.kl
 exit 0
 
-== run guide/guide-06-ownership-and-borrowing-L1972.kl
+== run guide/guide-06-ownership-and-borrowing-L2021.kl
 exit 0
-
-== run guide/guide-06-ownership-and-borrowing-L2025.kl
-exit 0
-
-== run guide/guide-06-ownership-and-borrowing-L2048.kl
-exit 0
+err| leak check: 0 allocations outstanding (1 allocated, 1 freed)
 
 == run guide/guide-06-ownership-and-borrowing-L206.kl
 exit 0
 
-== run guide/guide-06-ownership-and-borrowing-L2075.kl
+== run guide/guide-06-ownership-and-borrowing-L2078.kl
 exit 0
 
-== run guide/guide-06-ownership-and-borrowing-L2137.kl
+== run guide/guide-06-ownership-and-borrowing-L2131.kl
 exit 0
+err| leak check: 3 allocations outstanding (5 allocated, 2 freed)
 
-== run guide/guide-06-ownership-and-borrowing-L2190.kl
-exit 0
+== run guide/guide-06-ownership-and-borrowing-L2165.kl
+exit 101
+err| panic at guide-06-ownership-and-borrowing-L2165.kl:9:20: use after free
+err| leak check: 0 allocations outstanding (1 allocated, 1 freed)
 
-== run guide/guide-06-ownership-and-borrowing-L2301.kl
+== run guide/guide-06-ownership-and-borrowing-L2226.kl
+exit 101
+err| panic at guide-06-ownership-and-borrowing-L2226.kl:6:1: double free (dropping `a`)
+err| leak check: 0 allocations outstanding (1 allocated, 1 freed)
+
+== run guide/guide-06-ownership-and-borrowing-L2270.kl
 exit 0
+err| leak check: 0 allocations outstanding (2 allocated, 2 freed)
 
 == run guide/guide-06-ownership-and-borrowing-L236.kl
 exit 0
 err| leak check: 0 allocations outstanding (1 allocated, 1 freed)
-
-== run guide/guide-06-ownership-and-borrowing-L2410.kl
-exit 0
-
-== run guide/guide-06-ownership-and-borrowing-L2475.kl
-exit 0
-
-== run guide/guide-06-ownership-and-borrowing-L2588.kl
-exit 0
-
-== run guide/guide-06-ownership-and-borrowing-L2623.kl
-exit 0
-err| leak check: 0 allocations outstanding (1 allocated, 1 freed)
-
-== run guide/guide-06-ownership-and-borrowing-L2666.kl
-exit 0
-err| leak check: 0 allocations outstanding (4 allocated, 4 freed)
-
-== run guide/guide-06-ownership-and-borrowing-L2705.kl
-exit 0
-
-== run guide/guide-06-ownership-and-borrowing-L2728.kl
-exit 0
-err| leak check: 0 allocations outstanding (1 allocated, 1 freed)
-
-== run guide/guide-06-ownership-and-borrowing-L2785.kl
-exit 0
-
-== run guide/guide-06-ownership-and-borrowing-L2838.kl
-exit 0
-err| leak check: 3 allocations outstanding (5 allocated, 2 freed)
-
-== run guide/guide-06-ownership-and-borrowing-L2872.kl
-exit 101
-err| panic at guide-06-ownership-and-borrowing-L2872.kl:9:20: use after free
-err| leak check: 0 allocations outstanding (1 allocated, 1 freed)
-
-== run guide/guide-06-ownership-and-borrowing-L2933.kl
-exit 101
-err| panic at guide-06-ownership-and-borrowing-L2933.kl:6:1: double free (dropping `a`)
-err| leak check: 0 allocations outstanding (1 allocated, 1 freed)
-
-== run guide/guide-06-ownership-and-borrowing-L2977.kl
-exit 0
-err| leak check: 0 allocations outstanding (2 allocated, 2 freed)
 
 == run guide/guide-06-ownership-and-borrowing-L327.kl
 exit 0
@@ -861,4 +828,37 @@ exit 0
 exit 0
 
 == run guide/guide-22-editing-and-debugging-L550.kl
+exit 0
+
+== run guide/guide-appendix-lifetimes-L106.kl
+exit 0
+
+== run guide/guide-appendix-lifetimes-L129.kl
+exit 0
+
+== run guide/guide-appendix-lifetimes-L156.kl
+exit 0
+
+== run guide/guide-appendix-lifetimes-L218.kl
+exit 0
+
+== run guide/guide-appendix-lifetimes-L271.kl
+exit 0
+
+== run guide/guide-appendix-lifetimes-L382.kl
+exit 0
+
+== run guide/guide-appendix-lifetimes-L491.kl
+exit 0
+
+== run guide/guide-appendix-lifetimes-L53.kl
+exit 0
+
+== run guide/guide-appendix-lifetimes-L556.kl
+exit 0
+
+== run guide/guide-appendix-lifetimes-L669.kl
+exit 0
+
+== run guide/guide-appendix-lifetimes-L709.kl
 exit 0

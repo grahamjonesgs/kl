@@ -2907,8 +2907,8 @@ fn main() {
   completion; the VS Code extension (0.8.0) highlights `drop` and `forget`.
 - **Programs from before A**: none of the repository's programs is refused,
   but a program of yours may be, where the drop would free or run
-  something still in use (Rust refuses each too; the guide's chapter 6,
-  "Programs from before automatic drop", has the fix for each): a view
+  something still in use (Rust refuses each too, and each error says what
+  to change): a view
   that outlives its owner's block or `match` arm, a view of a temporary
   kept past its statement (through a call, assigned to a `var`, of a
   method's temporary receiver), a `defer` reading a view of a variable
@@ -3117,7 +3117,7 @@ a view, `t.0 = s`), is refused where it is made, as Rust refuses it. Before
 TH such a tuple compiled, and a function given it could replace the String
 one element viewed through the other: a use after free. Elements taken out
 of one tuple and put together again stay apart (`(t.1, t.0)`). The
-guide's chapter 6 ("Tuples", "Programs from before the tuple rule");
+guide's chapter 6 ("Tuples");
 tests/fail/tuplehole_*.kl, tests/run/tuplehole_ok.kl, a generated corpus
 against rustc (plan §31).
 
@@ -3288,8 +3288,8 @@ the store (milestone LT1+). A program's own generic functions, structs, enums an
 read-only views as type arguments (`id(s[0..2])`, `Pair<str>`,
 `put<T>(v: *[dyn]T, x: T)`): each such instance is checked as if written
 for that type, and its callers route by its signature, a type parameter's
-views as one lifetime (milestone LT2u). The guide's chapters 6
-(Lifetimes), 10 and 21; tests/run/lifetimes_*.kl, lt2u_*.kl and
+views as one lifetime (milestone LT2u). The guide's appendix A
+(Lifetimes) and chapters 10 and 21; tests/run/lifetimes_*.kl, lt2u_*.kl and
 tests/fail/lifetimes_*.kl, lt2u_*.kl. **LT2x** (§38.36):
 a body's `box dyn` may hold a view struct or view closure (its bound
 inferred), a signature may write `box dyn Tr + 'a`, and a
@@ -3480,7 +3480,7 @@ escaped). A code span naming an item links to it.
 ```
 klc doc FILE.kl [-o DIR] [--private]       DIR (default kldoc): index.html, a page per module, builtins.html, sources
 klc doc --lib [-o DIR] [--private]         klc's libraries (lib/*.kl) and the built-ins
-klc doc ... --fragment OUT [--source-url URL]   one HTML fragment (the guide's appendix D)
+klc doc ... --fragment OUT [--source-url URL]   one HTML fragment (the guide's appendix E)
 klc test --doc (FILE.kl | --lib)           build and run the doc comments' Kl examples
 ```
 
@@ -3502,7 +3502,7 @@ klc test --doc (FILE.kl | --lib)           build and run the doc comments' Kl ex
   other languages aren't compiled.
 - The built-ins' descriptions are a table in klc (klk/docb.kl).
 - `tools/build-guide-html.py` adds `klc doc --lib --fragment` to the guide
-  as appendix D, "Library reference".
+  as appendix E, "Library reference".
 - Tests: tests/suite.rs and the stored answers in tests/expect (Markdown's
   edge cases and escaping, the
   colouring, every library item documented and every library example

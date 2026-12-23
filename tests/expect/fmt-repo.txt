@@ -316,141 +316,61 @@ same
 == fmt docs/guide/06-ownership-and-borrowing.md:157
 same
 
-== fmt docs/guide/06-ownership-and-borrowing.md:1602
+== fmt docs/guide/06-ownership-and-borrowing.md:1603
 same
 
-== fmt docs/guide/06-ownership-and-borrowing.md:1649
+== fmt docs/guide/06-ownership-and-borrowing.md:1679
 same
 
-== fmt docs/guide/06-ownership-and-borrowing.md:1725
+== fmt docs/guide/06-ownership-and-borrowing.md:1707
 same
 
-== fmt docs/guide/06-ownership-and-borrowing.md:1753
+== fmt docs/guide/06-ownership-and-borrowing.md:1787
 same
 
-== fmt docs/guide/06-ownership-and-borrowing.md:1833
+== fmt docs/guide/06-ownership-and-borrowing.md:1825
 same
 
-== fmt docs/guide/06-ownership-and-borrowing.md:1871
+== fmt docs/guide/06-ownership-and-borrowing.md:1916
 same
 
-== fmt docs/guide/06-ownership-and-borrowing.md:1972
+== fmt docs/guide/06-ownership-and-borrowing.md:1959
 same
 
-== fmt docs/guide/06-ownership-and-borrowing.md:2002
+== fmt docs/guide/06-ownership-and-borrowing.md:1998
 same
 
-== fmt docs/guide/06-ownership-and-borrowing.md:2025
-same
-
-== fmt docs/guide/06-ownership-and-borrowing.md:2048
+== fmt docs/guide/06-ownership-and-borrowing.md:2021
 same
 
 == fmt docs/guide/06-ownership-and-borrowing.md:206
 same
 
-== fmt docs/guide/06-ownership-and-borrowing.md:2075
+== fmt docs/guide/06-ownership-and-borrowing.md:2078
 same
 
-== fmt docs/guide/06-ownership-and-borrowing.md:2116
+== fmt docs/guide/06-ownership-and-borrowing.md:2094
 same
 
-== fmt docs/guide/06-ownership-and-borrowing.md:2137
+== fmt docs/guide/06-ownership-and-borrowing.md:2131
 same
 
-== fmt docs/guide/06-ownership-and-borrowing.md:2157
+== fmt docs/guide/06-ownership-and-borrowing.md:2165
 same
 
-== fmt docs/guide/06-ownership-and-borrowing.md:2190
+== fmt docs/guide/06-ownership-and-borrowing.md:2226
 same
 
-== fmt docs/guide/06-ownership-and-borrowing.md:2219
+== fmt docs/guide/06-ownership-and-borrowing.md:2251
 same
 
-== fmt docs/guide/06-ownership-and-borrowing.md:2301
-same
-
-== fmt docs/guide/06-ownership-and-borrowing.md:2339
+== fmt docs/guide/06-ownership-and-borrowing.md:2270
 same
 
 == fmt docs/guide/06-ownership-and-borrowing.md:236
 same
 
-== fmt docs/guide/06-ownership-and-borrowing.md:2363
-same
-
-== fmt docs/guide/06-ownership-and-borrowing.md:2379
-same
-
-== fmt docs/guide/06-ownership-and-borrowing.md:2393
-same
-
-== fmt docs/guide/06-ownership-and-borrowing.md:2410
-same
-
-== fmt docs/guide/06-ownership-and-borrowing.md:2432
-same
-
-== fmt docs/guide/06-ownership-and-borrowing.md:2475
-same
-
-== fmt docs/guide/06-ownership-and-borrowing.md:2498
-same
-
-== fmt docs/guide/06-ownership-and-borrowing.md:2534
-same
-
-== fmt docs/guide/06-ownership-and-borrowing.md:2547
-same
-
-== fmt docs/guide/06-ownership-and-borrowing.md:2561
-same
-
-== fmt docs/guide/06-ownership-and-borrowing.md:2588
-same
-
-== fmt docs/guide/06-ownership-and-borrowing.md:2605
-status 1
-err| klc fmt: <stdin> has syntax errors; it is left as it is
-err| <stdin>:1:58: error: expected a type, found label `'b`
-err| 1 | fn pick<'a, 'b>(x: str<'a>, y: str<'b>) -> str<'a> where 'b: 'a {
-err|   |                                                          ^^
-err| 1 error found
-
-== fmt docs/guide/06-ownership-and-borrowing.md:2623
-same
-
-== fmt docs/guide/06-ownership-and-borrowing.md:2666
-same
-
-== fmt docs/guide/06-ownership-and-borrowing.md:2705
-same
-
-== fmt docs/guide/06-ownership-and-borrowing.md:2728
-same
-
-== fmt docs/guide/06-ownership-and-borrowing.md:2785
-same
-
-== fmt docs/guide/06-ownership-and-borrowing.md:2801
-same
-
-== fmt docs/guide/06-ownership-and-borrowing.md:2838
-same
-
-== fmt docs/guide/06-ownership-and-borrowing.md:2872
-same
-
 == fmt docs/guide/06-ownership-and-borrowing.md:288
-same
-
-== fmt docs/guide/06-ownership-and-borrowing.md:2933
-same
-
-== fmt docs/guide/06-ownership-and-borrowing.md:2958
-same
-
-== fmt docs/guide/06-ownership-and-borrowing.md:2977
 same
 
 == fmt docs/guide/06-ownership-and-borrowing.md:308
@@ -1239,6 +1159,86 @@ err|    |                     ^
 err| 1 error found
 
 == fmt docs/guide/22-editing-and-debugging.md:550
+same
+
+== fmt docs/guide/appendix-lifetimes.md:106
+same
+
+== fmt docs/guide/appendix-lifetimes.md:129
+same
+
+== fmt docs/guide/appendix-lifetimes.md:156
+same
+
+== fmt docs/guide/appendix-lifetimes.md:197
+same
+
+== fmt docs/guide/appendix-lifetimes.md:218
+same
+
+== fmt docs/guide/appendix-lifetimes.md:238
+same
+
+== fmt docs/guide/appendix-lifetimes.md:271
+same
+
+== fmt docs/guide/appendix-lifetimes.md:300
+same
+
+== fmt docs/guide/appendix-lifetimes.md:382
+same
+
+== fmt docs/guide/appendix-lifetimes.md:420
+same
+
+== fmt docs/guide/appendix-lifetimes.md:444
+same
+
+== fmt docs/guide/appendix-lifetimes.md:460
+same
+
+== fmt docs/guide/appendix-lifetimes.md:474
+same
+
+== fmt docs/guide/appendix-lifetimes.md:491
+same
+
+== fmt docs/guide/appendix-lifetimes.md:513
+same
+
+== fmt docs/guide/appendix-lifetimes.md:53
+same
+
+== fmt docs/guide/appendix-lifetimes.md:556
+same
+
+== fmt docs/guide/appendix-lifetimes.md:579
+same
+
+== fmt docs/guide/appendix-lifetimes.md:615
+same
+
+== fmt docs/guide/appendix-lifetimes.md:628
+same
+
+== fmt docs/guide/appendix-lifetimes.md:642
+same
+
+== fmt docs/guide/appendix-lifetimes.md:669
+same
+
+== fmt docs/guide/appendix-lifetimes.md:686
+status 1
+err| klc fmt: <stdin> has syntax errors; it is left as it is
+err| <stdin>:1:58: error: expected a type, found label `'b`
+err| 1 | fn pick<'a, 'b>(x: str<'a>, y: str<'b>) -> str<'a> where 'b: 'a {
+err|   |                                                          ^^
+err| 1 error found
+
+== fmt docs/guide/appendix-lifetimes.md:709
+same
+
+== fmt docs/guide/appendix-lifetimes.md:83
 same
 
 == fmt examples/atomic_ticks.kl

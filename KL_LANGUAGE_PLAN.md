@@ -34982,6 +34982,8 @@ the five board kits built from the clean tree.
 
 ## 38. Milestone LT: named lifetimes
 
+**Frozen, 2026-12-23 (Graham):** no new lifetime features, only soundness bugs fixed; SELF_HOSTING_PLAN §154.
+
 The brief (~/.cache/kl-brief-lt-design.md; Graham, 2026-12-04): V-b1
 showed what views in structs cost without lifetimes (six design rounds,
 about 1,800 lines of held-loan inference in borrow.rs and loans.rs, the

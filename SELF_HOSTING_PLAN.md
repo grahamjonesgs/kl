@@ -24810,3 +24810,17 @@ sites` unchanged; build-guide-html.py builds. Each changed .kl file is main's wi
 removed, and keeps its line count. The full gates (inside the lock; ~/.cache/kl-docs2-tmp/
 gates-full.log): **PASS, all 16 gates**, first run, nothing stored (expect, frozen, lspgold, props,
 applyfix 0 differ; suite 16,685 passed).
+
+## 154. The lifetime freeze (2026-12-23)
+
+Graham decided, after an outside review of the language (~/.cache/kl-fable-lang/review.md): the
+lifetime work is frozen. No new lifetime or view features, their open items dropped; nothing is
+removed from klc, and only soundness bugs in this area are still fixed. Documents only:
+
+- the guide: chapter 6 keeps borrowing, the one-input rule, view structs and views in owners;
+  named lifetimes, two lifetimes, setters, pointers to views and views that hold closures are
+  docs/guide/appendix-lifetimes.md (appendix A; the later appendices are B to E). Chapter 6's
+  three "Programs from before ..." sections are removed. Chapter 0 says klc is written in Kl.
+- OPEN_ITEMS.md: the entries dropped are listed in OPEN_ITEMS_HISTORY.md.
+- the stored answers: 266 records of 41 guide programs re-keyed (their fence lines moved), with
+  no change but the file's name and, in 138 IR digests, the name's string and its length.
