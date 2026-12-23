@@ -121,10 +121,17 @@ out|   KLC_AR         the archiver for --lib (default: the KlaussCPU LLVM's
 out|                  llvm-ar, else ar)
 out|   KLC_KLAUSSCPU_RUNTIME  the klausscpu-runtime checkout (default: beside the
 out|                  kl checkout)
-out|   KLC_KLAUSSCC   the emulator for `klc test --target klausscpu-none`
+out|   KLC_KLAUSSCC   the emulator for `klc test --target klausscpu-none` (default:
+out|                  target/release/klausscc of the klausscc checkout beside the kl
+out|                  checkout, else klausscc on PATH)
 out|   KLK_LIB        a library directory, checked against the embedded library
 out|                  (as --libdir)
-out|   TMPDIR         where a build spills its IR (as --spill-dir)
+out|   TMPDIR         the scratch directory for every klc- temporary directory
+out|                  (an absolute path only; default /tmp), where a build spills
+out|                  its IR (as --spill-dir), and the language server's last
+out|                  fallback for the library's text
+out|   PATH           on the board, where the first directory with a clang gives
+out|                  the KlaussCPU LLVM's bin directory
 out|   KLC_LSP_LOG, KLC_LSP_LOG_MAX  (lsp) a session log (a file, or a directory
 out|                  for one log a server) and its size limit in bytes
 out|   KLK_LSP_WATCHDOG  (lsp) the seconds one analysis may take before its
@@ -134,7 +141,9 @@ out|   XDG_CACHE_HOME, HOME  (lsp) where the library's text is copied for the
 out|                  editor
 out|
 out|   Switches for klc's own tests: each changes what klc does, so leave them
-out|   unset.
+out|   unset. Most are on when set to any value, even empty or 0; only the three
+out|   (lsp) KLK_LSP_NOCACHE, KLK_LSP_CACHECHECK and KLK_LSP_STATS are off when
+out|   empty or 0. The =1 below is the usual value.
 out|   KLK_BRIDGE_FAULT=REASON  the bridge reports REASON as an internal error
 out|   KLK_EXPR_SHIFT=N  the syntax tree in chunks of 2^N expressions (4 to 20;
 out|                  only the memory changes)

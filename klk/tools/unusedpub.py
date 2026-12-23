@@ -20,7 +20,7 @@ others). Each item gets a verdict:
              (a pub function's signature, a pub type's fields or variants, a pub global's type):
              it stays pub, since the compiler refuses a private type there
     tool-    (before `unused` or `local`) a tool script, a test or a document names it as
-             `M.NAME`, `M:NAME` (a site key) or `.NAME` (klk/tools/*, klk/ARCHITECTURE.md,
+             `M.NAME`, `M:NAME` (a site key; a method's too) or `.NAME` (after any receiver; klk/tools/*, klk/ARCHITECTURE.md,
              tests/, bootstrap/, docs/): look before changing
 
 A module's parts (`part of M;`) are the module: a use from a part is its own module's.
@@ -166,7 +166,10 @@ def main(argv):
                     t = open(fp, encoding='utf-8').read()
                 except UnicodeDecodeError:
                     continue
-                for wd in set(re.findall(r'(?:\b[a-z_][a-z0-9_]*[.:]|\.)[A-Za-z_][A-Za-z0-9_]*', t)):
+                # `M.NAME`, `M:NAME`, and every `.NAME` (also after a lowercase receiver: `self.NAME`)
+                keys = set(re.findall(r'\b[a-z_][a-z0-9_]*[.:][A-Za-z_][A-Za-z0-9_]*', t))
+                keys |= {'.' + w for w in re.findall(r'\.([A-Za-z_][A-Za-z0-9_]*)', t)}
+                for wd in keys:
                     named.setdefault(wd, []).append(os.path.relpath(fp, REPO))
     found = []  # [verdict, kind, label, where, note, name, module's files, what it shows, impl type]
     for path in sorted(srcs):
@@ -190,7 +193,11 @@ def main(argv):
                 found.append(['used', kind, label, where, ' '.join(outside[:3]), nm, mine, shows(kind, own, at), ty])
                 continue
             verdict = 'local' if inside > 0 else 'unused'
-            nf = sorted(set(named.get('.' + nm, []) if kind == 'method' else named.get(mod + '.' + nm, []) + named.get(mod + ':' + nm, [])))
+            if kind == 'method':  # `.NAME`, or the site key `M:NAME` (named after the enclosing function)
+                nf = named.get('.' + nm, []) + named.get(mod + ':' + nm, [])
+            else:
+                nf = named.get(mod + '.' + nm, []) + named.get(mod + ':' + nm, [])
+            nf = sorted(set(nf))
             note = 'named in ' + ' '.join(nf[:4]) + (' ...' if len(nf) > 4 else '') if nf else ''
             found.append([verdict, kind, label, where, note, nm, mine, shows(kind, own, at), ty])
     # A struct or enum a staying pub item shows stays pub: to a fixed point, since a type it

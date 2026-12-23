@@ -23160,3 +23160,23 @@ gates.sh `--only build-info,corpus,expect,unittests,lint,lintrepo,fixedpoint,sui
 
 Peaks (stage 2 RSS, ceiling 123,904 KiB): x86_64-linux 112,228 KiB, klausscpu-linux 113,984 KiB.
 The full gates were not run (the brief stops before them).
+
+### 139.6 Review fix-ups
+
+Fable's review (approve with changes; ~/.cache/kl-fx2-review/review.md) found no blocker or major.
+Fixed:
+
+- **m1** unusedpub.py: a method is also looked up by its site key `M:NAME`, and every `.NAME` is
+  recorded, also after a lowercase receiver (`self.NAME`). The counts are the same on 10c6ca8e
+  (90), except that `lsp_server.Server.send`, named by `.send` in the tools, now reads
+  `tool-local`.
+- **m2** `TMPDIR` (HELP_ENV, ARCHITECTURE section 8): the scratch directory for every `klc-`
+  temporary directory (lib/process.kl `tmp_dir`, absolute paths only), the spill directory, and the
+  language server's last fallback.
+- **m3** "set by": `KLK_PHASES` by fixedpoint.sh, `KLK_BRIDGE_FAULT` also by tests/lsp/mod.rs,
+  `KLC_NO_J_LIBS` also by tests/unitmisc.rs.
+- **n1** most switches are on when set to any value, even empty or `0`; only the three LSP ones
+  (`env_on`) are off then. **n2** `PATH` is listed. **n3** `KLC_KLAUSSCC`'s default is stated.
+- n4 to n7 are in OPEN_ITEMS (FX2).
+
+The help texts changed: expect.py `cli --help-env` was stored again, by key.

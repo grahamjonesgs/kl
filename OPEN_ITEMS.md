@@ -5751,3 +5751,16 @@ Open:
   - spill.kl (2): `none` (nothing uses it: delete), `create`
 - **unusedpub.py is not a gate.** A `pub` item that loses its last outside user shows only when
   someone runs it; a lint (`dead_code` over pub items, for programs only) would be the lasting fix.
+- **FX2 review leftovers** (§139.6; none blocks):
+  - n4: `KLC_HOST=bogus klc --help-env` is refused (main.kl checks KLC_HOST before the help
+    branches), so the page that documents KLC_HOST can't be read with a bad value. Mention it, or
+    move the two help branches above the check.
+  - n5: unusedpub.py's `strip()` knows no block comments (Kl's nest, lexer.kl) and its `CHAR`
+    misses `'\''`; harmless today (no block comment in klk code, no odd-quote line), but a `"` in a
+    block comment would hide uses. Say so in the docstring's limits.
+  - n6: unusedpub.py's `shows()` reads one line of a function or global, and only a `pub trait`'s
+    header: a type shown in a wrapped signature or a trait method's signature would read `local`.
+    Exact today (no wrapped `pub fn`, one pub trait, constfold.kl `ConstEnv`); the compiler catches
+    the rest.
+  - n7 (older than FX2): klk/tools/r4a_parity.py runs sessions without and with `KLK_LSP_R4A=1`,
+    but no klk/*.kl reads `KLK_LSP_R4A` any more, so its two runs are the same.
