@@ -1409,7 +1409,8 @@ def doc_jobs(ctx):
         def fn(ctx, jd, build=build, args=args, key=key):
             res = scenario(ctx, jd, build, args, None, env=dict(ctx.env, **envs.get(key, {})))
             if key.endswith('(structs)'):
-                res.lines = [res.lines[0]] + doc_structs(os.path.join(jd, 's', 'frag.html'))
+                # (The status and what klc printed; the text in place of the fragment's digest.)
+                res.lines = [ln for ln in res.lines if not ln.startswith('tree|')] + doc_structs(os.path.join(jd, 's', 'frag.html'))
             if key.endswith('(read)'):
                 out = os.path.join(jd, 's', 'out')
                 res.lines += doc_read(out) if os.path.isdir(out) else ['read| no site']
