@@ -264,6 +264,11 @@ condition of a `wait until` that sleeps (below) is tested with the handler
 held off, so `wait until a == [1, 2, 3];` is fine; one that calls a function
 polls instead, and isn't.
 
+A handler that calls a generic function is judged by the worst case, as for
+`shared` itself: if the function drops a `T`, it counts as running every
+`Drop` in the program. So an update can be refused that no handler really
+interferes with; the fix is harmless there.
+
 **What klc doesn't catch.** The rules look at one statement at a time. These
 compile, and can go wrong in the same way; `critical` around all of it, or
 an atomic operation, is the cure for each:
