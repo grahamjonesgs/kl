@@ -1,7 +1,6 @@
-//! The language server's hover (from klc's lsp.rs `Server::hover`, `describe`, the view and
-//! closure texts): what the name, operation, lifetime, closure or expression under the cursor
-//! is. Stage: tools (lsp). Entry points: `hover` (`textDocument/hover`, called by lsp.kl) and
-//! `describe` (a definition's hover text).
+//! The language server's hover (`textDocument/hover`): what the name, operation, lifetime,
+//! closure or expression under the cursor is, with the view and closure texts. Stage: tools (lsp).
+//! Entry point: `hover` (called by lsp.kl); `describe` makes a definition's hover text.
 //!
 //! Relies on: lsp_base.kl (`Analysis`), lsp_common.kl (`show`, `with_doc`, `md_code`), the
 //! index (ide.kl `Def`, `Use`, `Answer`), lsp_traits.kl (trait calls, operations), lsp_iter.kl
@@ -32,7 +31,7 @@ fn answer(a: *const Analysis, span: Span, t: String) -> Json {
     Obj.new().put("contents", Obj.new().put("kind", json.s("markdown")).put("value", Json.Str(t)).done()).put("range", lsp_base.range(a, span)).done()
 }
 
-/// `textDocument/hover` at byte offset `off` of the analysed document `a` (klc's `hover`).
+/// `textDocument/hover` at byte offset `off` of the analysed document `a`.
 pub fn hover(a: *Analysis, uri: str, off: i64, target: str) -> Option<Json> {
     let _ = (uri, target);
     // An operation running the program's implementation (milestone W's review).
@@ -113,7 +112,8 @@ fn def_hover(a: *Analysis, span: Span, def: *const Def) -> Option<String> {
             break;
         }
     }
-    // R9's parameter (milestone LT3b, LD456): its line, at its uses too.
+    // A parameter's note (milestone LT3b), shown at its uses too: the index's note at its
+    // declaration.
     match *def {
         Def.Local(decl) => {
             if !same(decl, span) {
@@ -127,7 +127,7 @@ fn def_hover(a: *Analysis, span: Span, def: *const Def) -> Option<String> {
         }
         _ => {}
     }
-    // A borrowing iterator's built-in method (milestone LT3b, H1, LD451): the call's instance
+    // A borrowing iterator's built-in method (milestone LT3b): the call's instance
     // first, then the generic form.
     match *def {
         Def.Builtin(b) => {
@@ -215,13 +215,13 @@ fn def_hover(a: *Analysis, span: Span, def: *const Def) -> Option<String> {
     Some(t)
 }
 
-// ---- describing definitions (klc's `describe`) ------------------------------------------------
+// ---- describing definitions ------------------------------------------------
 
 fn hex(v: u64) -> String {
     device.hex_upper(wide.Wide { hi: 0, lo: v })
 }
 
-/// Markdown for a definition (klc's `describe`); empty when there is nothing to show.
+/// Markdown for a definition; empty when there is nothing to show.
 pub fn describe(a: *Analysis, def: *const Def) -> String {
     match *def {
         // Milestone I: an associated type or constant, as its trait declares it, with its doc
@@ -354,7 +354,7 @@ fn describe_local(a: *Analysis, decl: Span) -> String {
             w = format(what, "\n\n", v);
         }
     }
-    // A type a program can't write yet (milestone LT3b, LD453).
+    // A type a program can't write yet (milestone LT3b).
     if lsp_iter.unwritable(a, l.ty) {
         w = format(w, "\n\n", lsp_iter.UNWRITABLE);
     }
@@ -510,7 +510,7 @@ fn describe_struct(a: *Analysis, id: i64) -> String {
         }
     }
     let word = if st.union { "union" } else { "struct" };
-    // One of klc's libraries' (milestone LT3b, LD453): as its file writes it, and its module.
+    // One of klc's libraries' (milestone LT3b): as its file writes it, and its module.
     var written = st.name.clone();
     var lib: String = [];
     if st.name.len > 0 && st.name[0] == '$' {
@@ -733,7 +733,7 @@ fn describe_param(a: *Analysis, p: i64) -> String {
     format(md_code(code[..]), "\n\na type parameter of ", param_owner(a, p), role, view_line(a, p))
 }
 
-/// Whether a type parameter admits views (milestone V-a, plan §32.12; klc's `view_line`).
+/// Whether a type parameter admits views (milestone V-a, plan §32.12).
 fn view_line(a: *const Analysis, p: i64) -> String {
     for v in a.index.view_verdicts.iter() {
         if v.p == p {
@@ -754,8 +754,7 @@ fn is_enum_ty(a: *Analysis, t: i64) -> bool {
     }
 }
 
-/// A local whose type is a view struct or a view of one (milestone V-b): what it views (klc's
-/// `view_struct_value`).
+/// A local whose type is a view struct or a view of one (milestone V-b): what it views.
 fn view_struct_value(a: *Analysis, t: i64) -> Option<String> {
     if let Some(s) = a.tys.viewed_struct(t) {
         let shown = show(a, s);
@@ -769,7 +768,7 @@ fn view_struct_value(a: *Analysis, t: i64) -> Option<String> {
     None
 }
 
-/// `s` with its first `from` replaced by `to` (Rust's `replacen(.., 1)`).
+/// `s` with its first `from` replaced by `to` (as Rust's `replacen(.., 1)` does).
 fn replace1(s: str, from: str, to: str) -> String {
     let k = diag.find_from(s, from, 0);
     if k < 0 {
@@ -779,9 +778,9 @@ fn replace1(s: str, from: str, to: str) -> String {
 }
 
 /// A local whose type is a view instance (milestone V-a): the closures it holds and what they
-/// view (klc's `view_instance_text`).
+/// view.
 fn view_instance_text(a: *Analysis, t: i64) -> Option<String> {
-    // A view of one (`&m`, VA32): the loan of the place and the instance's.
+    // A view of one (`&m`): the loan of the place and the instance's.
     match a.tys.ty(t) {
         Type.Ptr(inner, v) => {
             if (v == View.Mut || v == View.Const) && a.tys.view_instance(inner) {
@@ -837,7 +836,7 @@ fn view_instance_text(a: *Analysis, t: i64) -> Option<String> {
             parts.push(format("`", cl.shown, "`, which views ", join(views[..], ", ")));
         }
     }
-    // The borrowing iterators it holds (milestone LT3b, H4, LD454), before its closures.
+    // The borrowing iterators it holds (milestone LT3b), before its closures.
     let its = lsp_iter.held_iterators(a, t);
     let held_its = a.tys.borrowing_iters_all(t).len;
     var all: [dyn]String = [];
@@ -863,8 +862,7 @@ fn view_instance_text(a: *Analysis, t: i64) -> Option<String> {
     Some(out)
 }
 
-/// The closure whose head (`|x|`, `move ||`) is at `off` (milestone J; klc's `closure_at`): its
-/// struct.
+/// The closure whose head (`|x|`, `move ||`) is at `off` (milestone J): its struct.
 fn closure_at(a: *const Analysis, off: i64) -> Option<i64> {
     let te = lsp_base.end(a);
     for i in 0..te.structs.len {
@@ -889,7 +887,7 @@ fn closure_span(a: *const Analysis, sid: i64) -> Span {
 }
 
 /// A closure as hover shows it (plan §30.9): its type and kind, what it captures and how, and
-/// whether it is a view closure (klc's `closure_text`).
+/// whether it is a view closure.
 fn closure_text(a: *Analysis, sid: i64) -> String {
     if sid < 0 || sid >= lsp_base.end(a).structs.len {
         return [];
@@ -928,7 +926,7 @@ fn closure_text(a: *Analysis, sid: i64) -> String {
     out
 }
 
-/// A function's closure parameters as the verdicts say (milestone J; klc's `closure_params`).
+/// A function's closure parameters as the verdicts say (milestone J).
 fn closure_params(a: *const Analysis, f: i64, gens: []const i64) -> String {
     var out: String = [];
     let tt = lsp_base.top(a);
@@ -973,8 +971,7 @@ fn closure_params(a: *const Analysis, f: i64, gens: []const i64) -> String {
     out
 }
 
-/// What a type parameter belongs to, in words: "`max`", "`impl<T> Stack<T>`" (klc's
-/// `param_owner`).
+/// What a type parameter belongs to, in words: "`max`", "`impl<T> Stack<T>`".
 fn param_owner(a: *Analysis, p: i64) -> String {
     let of = lsp_base.top(a).params[p].of;
     match of {
@@ -1013,8 +1010,7 @@ fn param_owner(a: *Analysis, p: i64) -> String {
     }
 }
 
-/// An `impl` block's header as declared: `impl<A: PartialEq, B> Pair<A, B>` (klc's
-/// `impl_header`).
+/// An `impl` block's header as declared: `impl<A: PartialEq, B> Pair<A, B>`.
 fn impl_header(a: *Analysis, ps: []const i64, ty: str) -> String {
     var pn: [dyn]String = [];
     for p in ps.iter() {
@@ -1026,7 +1022,7 @@ fn impl_header(a: *Analysis, ps: []const i64, ty: str) -> String {
 }
 
 /// A struct's or enum's generics with its view mark, as its declaration names it (milestone
-/// V-b): `<'a>`, `<'src, T>` (klc's `marked_generics`).
+/// V-b): `<'a>`, `<'src, T>`.
 fn marked_generics(a: *Analysis, name: str, views: bool, ps: []const i64) -> String {
     let g = lsp_common.generics_text(a, ps);
     if !views {
@@ -1057,8 +1053,7 @@ fn two_parts(a: *const Analysis, name: str) -> (bool, TwoLts) {
 }
 
 /// Milestone LT1b-2: the two lifetimes of the struct or enum `name` as its declaration in this
-/// document writes them, and its fields' types (an enum's variants' values, joined) as written
-/// (klc's `two_lts`).
+/// document writes them, and its fields' types (an enum's variants' values, joined) as written.
 fn two_lts(a: *const Analysis, name: str) -> Option<TwoLts> {
     for it in a.m.items.iter() {
         match *it {
@@ -1106,7 +1101,7 @@ fn two_lts(a: *const Analysis, name: str) -> Option<TwoLts> {
 }
 
 /// The name of the view mark of the struct or enum `name` as its declaration in this document
-/// writes it (`a` if not found; klc's `mark_name`).
+/// writes it (`a` if not found).
 fn mark_name(a: *const Analysis, name: str) -> String {
     for it in a.m.items.iter() {
         match *it {
@@ -1130,8 +1125,7 @@ fn mark_name(a: *const Analysis, name: str) -> String {
     format("a")
 }
 
-/// The hover's line on what a struct's (or enum's: `kind`) `str` and view fields hold (klc's
-/// `view_struct_line`).
+/// The hover's line on what a struct's (or enum's: `kind`) `str` and view fields hold.
 fn view_struct_line(views: bool, strs: bool, kind: str, mark: str) -> String {
     if views && strs {
         return format("\n\na view ", kind, " (`<'", mark, ">`): its `str` and view fields may view what it doesn't own, and it lives where views live (in locals, parameters and temporaries)");

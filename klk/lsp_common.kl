@@ -1,5 +1,4 @@
-//! The language server's shared helpers (from the Rust klc's lsp.rs from `import_spans` on, and the
-//! parts of lsp_traits.rs and lsp_rename.rs that several method families use). Stage: tools
+//! The language server's shared helpers: what several of the method families use. Stage: tools
 //! (lsp), support for lsp_hover, lsp_nav, lsp_complete*, lsp_sig, lsp_rename, lsp_fix, lsp_iter,
 //! lsp_lifetimes, lsp_traits, lsp_qfix.
 //!
@@ -11,7 +10,7 @@
 //! `enclosing_trait`). Also text helpers (`is_ident`, `contains`, `join`, `same`, `sort_dedup`)
 //! and the built-ins' hover text (`builtin_doc`, from docb.kl).
 //!
-//! The index's tables are klc's `Index`'s (ide.kl): the functions, globals and devices as
+//! The index's tables are ide.kl's `Index`'s: the functions, globals and devices as
 //! recorded, the parameters and traits as at `top_level` (`lsp_base.top`), the structs and enums
 //! as at `enums` (`lsp_base.end`); every type is an id of the analysis' end table
 //! (`Analysis.tys`), which names (and makes) them: so the helpers that show a type take the
@@ -81,7 +80,7 @@ pub fn with_doc(md: String, doc: str) -> String {
     format(md, "\n\n", doc)
 }
 
-/// A completion item (klc's `item`).
+/// A completion item: label, kind, detail and documentation.
 pub fn item(label: str, kind: i64, detail: String, doc: str) -> Json {
     var o = Obj.new().put("label", json.s(label)).put("kind", json.n(kind));
     if detail.len > 0 {
@@ -110,12 +109,12 @@ pub fn contains(sp: Span, off: i64) -> bool {
     (sp.lo as i64) <= off && off <= (sp.hi as i64)
 }
 
-/// `", "`-joined (Rust's `join`).
+/// `xs` joined by `sep`.
 pub fn join(xs: []const String, sep: str) -> String {
     names.join(xs, sep)
 }
 
-/// The text after the last `.` of a name (Rust's `rsplit('.').next()`).
+/// The text after the last `.` of a name.
 pub fn after_dot(n: str) -> str {
     var i = n.len;
     while i > 0 && n[i - 1] != '.' {
@@ -124,8 +123,7 @@ pub fn after_dot(n: str) -> str {
     n[i..]
 }
 
-/// The last segment of a key or shown name (`geo.Vec2.len1` is `len1`; klc's lsp_rename.rs
-/// `last_segment`).
+/// The last segment of a key or shown name (`geo.Vec2.len1` is `len1`).
 pub fn last_segment(n: str) -> str {
     var i = n.len;
     while i > 0 && n[i - 1] != '.' && n[i - 1] != ':' {
@@ -134,7 +132,8 @@ pub fn last_segment(n: str) -> str {
     n[i..]
 }
 
-/// The module whose text holds `pos` (klc's `a.module.mods.at`).
+/// The module (an index in `a.mm.list`) whose text holds `pos`; 0 if there are none or `pos` is
+/// before them all.
 pub fn mod_at(a: *const Analysis, pos: i64) -> i64 {
     if a.mm.list.len == 0 {
         return 0;
@@ -157,14 +156,14 @@ pub fn span_text(a: *const Analysis, sp: Span) -> String {
     format(f.text[lo..hi])
 }
 
-/// The document's text at `sp` (Rust's `a.text().get(lo..hi)`), "" if out of it.
+/// The document's text at `sp`, "" if out of it.
 pub fn doc_text(a: *const Analysis, sp: Span) -> str {
     a.text_at(sp.lo as i64, sp.hi as i64)
 }
 
 // ---- the index's tables ------------------------------------------------------------------------
 
-/// The local declared at `decl` (klc's `Index::local`): its index, or -1.
+/// The local declared at `decl`: its index in the index's `locals`, or -1.
 pub fn local(a: *const Analysis, decl: Span) -> i64 {
     for i in 0..a.index.locals.len {
         if same(a.index.locals[i].decl, decl) {
@@ -174,12 +173,12 @@ pub fn local(a: *const Analysis, decl: Span) -> i64 {
     -1
 }
 
-/// A trait's name as shown (klc's `Traits::name`).
+/// A trait's name as shown.
 pub fn trait_name(a: *const Analysis, t: i64) -> String {
     lsp_base.top(a).trait_name(t)
 }
 
-/// A prelude trait by its name (klc's `TraitId::prelude_named`).
+/// A prelude trait by its name.
 pub fn prelude_named(n: str) -> Option<i64> {
     for t in 0..9 {
         if types.prelude_name(t) == n {
@@ -205,13 +204,14 @@ pub fn owner_name(a: *const Analysis, o: i64) -> String {
     []
 }
 
-/// A type as the hovers show it: klc's internal modules as users write them (`cmp.Ordering`).
+/// A type as the hovers show it: the compiler's internal modules as users write them
+/// (`cmp.Ordering`).
 pub fn show(a: *Analysis, t: i64) -> String {
     let s = a.tys.show(t);
     diag.shown_key(s[..])
 }
 
-/// A type as klc's `type_name(.., Form::Shown)` writes it (without `shown_key`).
+/// A type as `Form.Shown` writes it (without `shown_key`).
 pub fn type_name(a: *Analysis, t: i64) -> String {
     a.tys.type_name(t, Form.Shown)
 }
@@ -222,7 +222,7 @@ fn is_unit(t: i64) -> bool {
 
 // ---- what is under the cursor ------------------------------------------------------------------
 
-/// The name under the cursor and what it refers to (the smallest; klc's `def_at`).
+/// The name under the cursor and what it refers to (the smallest one that holds `off`).
 pub fn def_at(a: *const Analysis, off: i64) -> Option<Use> {
     var best: Option<Use> = None;
     var blen = 0;
@@ -244,7 +244,7 @@ pub fn def_at(a: *const Analysis, off: i64) -> Option<Use> {
     best
 }
 
-/// The smallest expression containing the cursor, and its type (klc's `smallest_expr`).
+/// The smallest expression containing the cursor, and its type.
 pub fn smallest_expr(a: *const Analysis, off: i64) -> Option<ExprRec> {
     var best: Option<ExprRec> = None;
     var blen = 0;
@@ -262,7 +262,7 @@ pub fn smallest_expr(a: *const Analysis, off: i64) -> Option<ExprRec> {
 }
 
 /// The context modules an analysis was made with (for a probe of the same document): those of
-/// its program, beside the ones it uses (klc's `probe_context`).
+/// its program, beside the ones it uses.
 pub fn probe_context(a: *const Analysis) -> [dyn]String {
     var out: [dyn]String = [];
     if a.program.is_none() || a.mm.list.len == 0 {
@@ -284,7 +284,7 @@ pub fn probe_context(a: *const Analysis) -> [dyn]String {
     out
 }
 
-/// `probe_context` of module `m` of a program's analysis `a` (R4b, a probe under a view that
+/// `probe_context` of module `m` of a program's analysis `a` (for a probe under a view that
 /// falls back to the module's own, lsp_complete_traits.kl `probe`): the program's modules but `m`
 /// and those `m` uses, as the module's own analysis would have them.
 pub fn program_context(a: *const Analysis, m: i64) -> [dyn]String {
@@ -313,7 +313,7 @@ pub fn program_context(a: *const Analysis, m: i64) -> [dyn]String {
 
 // ---- where definitions are -----------------------------------------------------------------------
 
-/// Where a definition is declared (klc's `def_span`).
+/// Where a definition is declared.
 pub fn def_span(a: *const Analysis, def: *const Def) -> Option<Span> {
     let ix = &a.index;
     let tt = lsp_base.top(a);
@@ -350,7 +350,7 @@ pub fn def_span(a: *const Analysis, def: *const Def) -> Option<Span> {
     }
 }
 
-/// The key of the item `def` names, for its `use m.{x}` entries (klc's `import_spans`' key).
+/// The key of the item `def` names, for its `use m.{x}` entries.
 pub fn item_key(a: *const Analysis, def: *const Def) -> Option<String> {
     let ix = &a.index;
     let tt = lsp_base.top(a);
@@ -370,8 +370,7 @@ pub fn item_key(a: *const Analysis, def: *const Def) -> Option<String> {
     }
 }
 
-/// The `use m.{x}` entries (of every module) that bring in the item `def` (klc's
-/// `import_spans`).
+/// The `use m.{x}` entries (of every module) that bring in the item `def`.
 pub fn import_spans(a: *const Analysis, def: *const Def) -> [dyn]Span {
     var out: [dyn]Span = [];
     let Some(k) = item_key(a, def) else { return out };
@@ -386,8 +385,7 @@ pub fn import_spans(a: *const Analysis, def: *const Def) -> [dyn]Span {
     out
 }
 
-/// Every `impl T` header of the struct or enum `def`, an empty block's too (klc's KF10
-/// lsp_rename.rs `impl_headers`).
+/// Every `impl T` header of the struct or enum `def`, an empty block's too.
 pub fn impl_headers(a: *const Analysis, def: *const Def) -> [dyn]Span {
     var out: [dyn]Span = [];
     let te = lsp_base.end(a);
@@ -414,7 +412,7 @@ pub struct IdentAt {
     name: String,
 }
 
-/// The identifiers of span `sp` (in its own file), lexed (klc's lsp_rename.rs `idents_in`).
+/// The identifiers of span `sp` (in its own file), lexed.
 pub fn idents_in(a: *const Analysis, sp: Span) -> [dyn]IdentAt {
     var out: [dyn]IdentAt = [];
     if a.src.files.len == 0 {
@@ -448,7 +446,7 @@ pub fn idents_in(a: *const Analysis, sp: Span) -> [dyn]IdentAt {
     out
 }
 
-/// The name a definition is declared with (klc's lsp_rename.rs `def_name`).
+/// The name a definition is declared with.
 pub fn def_name(a: *const Analysis, def: *const Def) -> Option<String> {
     let ix = &a.index;
     let tt = lsp_base.top(a);
@@ -506,7 +504,7 @@ pub fn def_name(a: *const Analysis, def: *const Def) -> Option<String> {
     }
 }
 
-/// The token `name` in the span `sp` (its last), if it has one (KF10's `name_token`).
+/// The token `name` in the span `sp` (its last), if it has one.
 pub fn name_token(a: *const Analysis, sp: Span, name: str) -> Option<Span> {
     let ids = idents_in(a, sp);
     var k = ids.len - 1;
@@ -533,7 +531,7 @@ pub fn sort_dedup(spans: [dyn]Span) -> [dyn]Span {
     out
 }
 
-/// References' spans (KF10's `name_tokens`): each narrowed to the token of `def`'s name in it
+/// References' spans: each narrowed to the token of `def`'s name in it
 /// (a span without it, `Self` or an operator, kept whole); sorted, without repeats.
 pub fn name_tokens(a: *const Analysis, def: *const Def, spans: [dyn]Span) -> [dyn]Span {
     var has = false;
@@ -557,8 +555,7 @@ pub fn name_tokens(a: *const Analysis, def: *const Def, spans: [dyn]Span) -> [dy
 
 // ---- describing ------------------------------------------------------------------------------------
 
-/// The `///` comment lines just above the item whose name is at `name`, without the slashes
-/// (klc's `doc_comment`).
+/// The `///` comment lines just above the item whose name is at `name`, without the slashes.
 pub fn doc_comment(a: *const Analysis, name: Span) -> String {
     if a.src.files.len == 0 {
         return [];
@@ -577,7 +574,7 @@ pub fn doc_comment(a: *const Analysis, name: Span) -> String {
     while line_start > 0 && t[line_start - 1] != '\n' {
         line_start -= 1;
     }
-    // The lines above, last first (Rust's `lines().rev()`: each without its `\n` or `\r\n`).
+    // The lines above, last first (each without its `\n` or `\r\n`).
     var lines: [dyn]String = [];
     var end = line_start;
     var skipping = true;
@@ -593,7 +590,7 @@ pub fn doc_comment(a: *const Analysis, name: Span) -> String {
         }
         end = s;
         let ts = text.trim_start(l);
-        // Attributes (milestone H) may stand between the comment and the item.
+        // Attributes may stand between the comment and the item.
         if skipping && text.starts_with(ts, "#[") {
             continue;
         }
@@ -645,7 +642,7 @@ pub fn recv_written(r: ast.Recv) -> str {
     }
 }
 
-/// A function's signature as the hovers write it (klc's `signature`).
+/// A function's signature as the hovers write it.
 pub fn signature(a: *Analysis, f: i64) -> String {
     let s = a.index.funcs[f].clone();
     var ps: [dyn]String = [];
@@ -653,7 +650,7 @@ pub fn signature(a: *Analysis, f: i64) -> String {
         let n = if i < s.param_names.len { s.param_names[i].clone() } else { format("_") };
         ps.push(format(n, ": ", show(a, s.params[i])));
     }
-    // A method's receiver as declared (milestone R; a trait's, W).
+    // A method's receiver as declared (an `impl`'s or a trait's).
     var r: Option<ast.Recv> = None;
     var public = "";
     if let Some(m) = s.method {
@@ -687,8 +684,7 @@ pub fn signature(a: *Analysis, f: i64) -> String {
     format(public, uns, abi, test, "fn ", s.name, gens, "(", join(ps[..], ", "), ")", ret)
 }
 
-/// A type parameter list as declared: `<T: PartialOrd + Copy, U>` (milestone U); empty for none
-/// (klc's `generics_text`).
+/// A type parameter list as declared: `<T: PartialOrd + Copy, U>`; empty for none.
 pub fn generics_text(a: *Analysis, ps: []const i64) -> String {
     if ps.len == 0 {
         return [];
@@ -709,8 +705,8 @@ pub fn generics_text(a: *Analysis, ps: []const i64) -> String {
     format("<", join(each[..], ", "), ">")
 }
 
-/// A type parameter's written bounds (milestone I: with their arguments and bindings),
-/// `ops.Add<Output = T> + Copy` (klc's lsp_traits.rs `bounds_text`).
+/// A type parameter's written bounds (with their arguments and bindings),
+/// `ops.Add<Output = T> + Copy`.
 pub fn bounds_text(a: *Analysis, p: i64) -> String {
     if p < 0 || p >= lsp_base.top(a).params.len {
         return [];
@@ -730,7 +726,7 @@ pub fn bounds_text(a: *Analysis, p: i64) -> String {
     join(parts[..], " + ")
 }
 
-/// A trait instance as written (milestone I; klc's lsp_traits.rs `inst_text`):
+/// A trait instance as written (with its arguments and bindings):
 /// `ops.Add<Output = T>`, `Conv<i16>`; trailing arguments equal to their defaults (for `Self` =
 /// `self_ty`) left out, the bindings after.
 pub fn inst_text(a: *Analysis, inst: i64, self_ty: i64) -> String {
@@ -748,7 +744,7 @@ pub fn inst_text_of(a: *Analysis, tr: i64, args: [dyn]i64, binds: [dyn]types.Pai
     }
     let td = lsp_base.top(a).traits.defs[tr].clone();
     let lang = lsp_base.top(a).traits.lang;
-    // The `Fn` traits as written (milestone J): `FnMut(i64) -> bool`, the result from the
+    // The `Fn` traits as written: `FnMut(i64) -> bool`, the result from the
     // parameter's `FnOnce` binding.
     if lang.fn_kind(tr).is_some() && args.len > 0 {
         if let Some(ps) = a.tys.fn_args(args[0]) {
@@ -830,7 +826,7 @@ pub fn inst_text_of(a: *Analysis, tr: i64, args: [dyn]i64, binds: [dyn]types.Pai
     format(name, "<", join(parts[..], ", "), ">")
 }
 
-/// A trait's function (klc's lsp_traits.rs `trait_fn`): its trait, the method's index, and the
+/// A function that is a trait's (`trait_fn`): its trait, the method's index, and the
 /// `impl` (an index into the traits' `impls`) for a function an `impl` writes (-1 for the trait's
 /// declaration).
 pub struct TraitFnOf {
@@ -858,7 +854,7 @@ pub fn trait_fn(a: *const Analysis, f: i64) -> Option<TraitFnOf> {
     Some(TraitFnOf { t: tr, mi: tf.b, imp: tf.a })
 }
 
-/// `impl Shape for Square` (a derive: `#[derive(PartialOrd)]` on `Square`; klc's `impl_words`).
+/// `impl Shape for Square` (a derive: `#[derive(PartialOrd)]` on `Square`).
 pub fn impl_words(a: *Analysis, i: i64) -> String {
     if i < 0 || i >= lsp_base.top(a).traits.impls.len {
         return format("an `impl`");
@@ -871,7 +867,7 @@ pub fn impl_words(a: *Analysis, i: i64) -> String {
     format("`impl ", impl_trait_text(a, i), " for ", ty, "`")
 }
 
-/// The trait an `impl` implements, with its arguments (klc's `impl_trait_text`): `From<i16>`,
+/// The trait an `impl` implements, with its arguments: `From<i16>`,
 /// `ops.Mul<i32>`; the trailing ones equal to their defaults left out.
 pub fn impl_trait_text(a: *Analysis, i: i64) -> String {
     if i < 0 || i >= lsp_base.top(a).traits.impls.len {
@@ -882,7 +878,7 @@ pub fn impl_trait_text(a: *Analysis, i: i64) -> String {
     inst_text_of(a, im.trait_, args, [], im.ty)
 }
 
-/// An associated type's or constant's declaration as its trait writes it (klc's `assoc_decl`):
+/// An associated type's or constant's declaration as its trait writes it:
 /// `type Item: Copy;`, `let MIN: Self;`, from its source; and its name's span.
 pub struct AssocDecl {
     decl: String,
@@ -959,9 +955,9 @@ pub fn assoc_decl(a: *const Analysis, def: *const Def) -> Option<AssocDecl> {
     Some(AssocDecl { decl: diag.shown_key(decl[..]), span: span })
 }
 
-// ---- trait methods' declarations (klc's names/traits.rs `method_decl_in`, `inst_decl_in`) ----------
+// ---- trait methods' declarations, as a module writes them ---------------------------------------
 
-/// How module `m` writes the item keyed `key` (klc's `key_in`).
+/// How module `m` writes the item keyed `key`.
 fn key_in(a: *const Analysis, key: str, m: i64, needs: *[dyn]String) -> String {
     var dot = key.len;
     while dot > 0 && key[dot - 1] != '.' {
@@ -1025,7 +1021,7 @@ fn key_in(a: *const Analysis, key: str, m: i64, needs: *[dyn]String) -> String {
     format(un, ".", x)
 }
 
-/// A type's or trait's name as shown with each key as module `m` writes it (klc's `respell`).
+/// A type's or trait's name as shown with each key as module `m` writes it.
 fn respell(a: *const Analysis, s: str, m: i64, needs: *[dyn]String) -> String {
     var out: String = [];
     var i = 0;
@@ -1053,7 +1049,7 @@ fn respell(a: *const Analysis, s: str, m: i64, needs: *[dyn]String) -> String {
     out
 }
 
-/// A bound on `self_ty` as module `m` writes it (klc's `inst_decl_in`).
+/// A bound on `self_ty` as module `m` writes it.
 fn inst_decl_in(a: *Analysis, m: i64, inst: i64, self_ty: i64, needs: *[dyn]String) -> String {
     let tr = a.tys.inst_trait(inst);
     if tr < 0 || tr >= lsp_base.top(a).traits.defs.len {
@@ -1099,7 +1095,7 @@ fn inst_decl_in(a: *Analysis, m: i64, inst: i64, self_ty: i64, needs: *[dyn]Stri
 }
 
 /// A trait method's declaration as module `m` writes it, from the index's copy of its signature
-/// `f` (klc's lsp_traits.rs `decl_in`, `names::method_decl_in`): the text, and the modules it
+/// `f`: the text, and the modules it
 /// would need.
 pub fn decl_in(a: *Analysis, f: i64, name: str, m: i64, needs: *[dyn]String) -> String {
     let s = a.index.funcs[f].clone();
@@ -1113,7 +1109,7 @@ pub fn decl_in(a: *Analysis, f: i64, name: str, m: i64, needs: *[dyn]String) -> 
         let shown = type_name(a, s.params[i]);
         ps.push(format(n, ": ", respell(a, shown[..], m, needs)));
     }
-    // (Its own: after `Self` and, milestone I, the trait's parameters.)
+    // (Its own: after `Self` and the trait's parameters.)
     let from = if s.impl_generics > 1 { s.impl_generics } else { 1 };
     var gens: [dyn]String = [];
     var gi = from;
@@ -1180,7 +1176,7 @@ pub fn decl_in(a: *Analysis, f: i64, name: str, m: i64, needs: *[dyn]String) -> 
 }
 
 /// A trait's declaration as its module writes it: its supertraits and its methods' signatures (a
-/// provided one with `{ ... }`; klc's lsp_traits.rs `trait_decl`).
+/// provided one with `{ ... }`).
 pub fn trait_decl(a: *Analysis, t: i64) -> Option<String> {
     if t < 0 || t >= lsp_base.top(a).traits.defs.len {
         return None;
@@ -1250,7 +1246,7 @@ pub fn trait_decl(a: *Analysis, t: i64) -> Option<String> {
 }
 
 /// A trait method's declaration as its trait's module writes it, with the trait: a completion
-/// item's detail (klc's `method_detail`).
+/// item's detail.
 pub fn method_detail(a: *Analysis, t: i64, mi: i64) -> String {
     if t < 0 || t >= lsp_base.top(a).traits.defs.len {
         return [];
@@ -1265,7 +1261,7 @@ pub fn method_detail(a: *Analysis, t: i64, mi: i64) -> String {
 }
 
 /// A trait's functions as completion items: its methods and associated functions with their
-/// signatures (klc's `trait_items`).
+/// signatures.
 pub fn trait_items(a: *Analysis, t: i64) -> [dyn]Json {
     var out: [dyn]Json = [];
     if t < 0 || t >= lsp_base.top(a).traits.defs.len {
@@ -1290,7 +1286,7 @@ pub fn trait_items(a: *Analysis, t: i64) -> [dyn]Json {
 
 /// The functions of the type `o` (names.kl's owner code) that code at `pos` may use (a private
 /// one only in its own module): its methods (`recv`) or its associated functions, as completion
-/// items (klc's `type_functions`).
+/// items.
 pub fn type_functions(a: *Analysis, o: i64, recv: bool, pos: i64) -> [dyn]Json {
     var keep: [dyn]bool = [];
     for _ in 0..a.index.funcs.len {
@@ -1299,7 +1295,7 @@ pub fn type_functions(a: *Analysis, o: i64, recv: bool, pos: i64) -> [dyn]Json {
     type_functions_where(a, o, recv, pos, keep[..])
 }
 
-/// `type_functions` of the functions `keep` keeps (by function id; klc's `type_functions_where`).
+/// `type_functions` of the functions `keep` keeps (by function id).
 pub fn type_functions_where(a: *Analysis, o: i64, recv: bool, pos: i64, keep: []const bool) -> [dyn]Json {
     let here = mod_at(a, pos);
     var fs: [dyn]i64 = [];
@@ -1335,8 +1331,7 @@ pub struct SeenTrait {
 
 /// The traits code at `pos` sees by name: the prelude's (where no name of its own hides them),
 /// its module's and those the `use x.{...}` lists bring in; as written there, with each trait's
-/// id. `qualified`: also the `pub` traits of the modules it uses, as `m.Shape` (klc's
-/// `traits_seen`).
+/// id. `qualified`: also the `pub` traits of the modules it uses, as `m.Shape`.
 pub fn traits_seen(a: *const Analysis, pos: i64, qualified: bool) -> [dyn]SeenTrait {
     var out: [dyn]SeenTrait = [];
     let tt = lsp_base.top(a);
@@ -1402,7 +1397,7 @@ pub fn traits_seen(a: *const Analysis, pos: i64, qualified: bool) -> [dyn]SeenTr
     out
 }
 
-/// Does a name of module `m` hide the prelude's `n` (klc's `Modules::hides_prelude`)?
+/// Does a name of module `m` hide the prelude's `n`?
 pub fn hides_prelude(a: *const Analysis, m: i64, n: str) -> bool {
     if m < 0 || m >= a.mm.list.len {
         return false;
@@ -1430,7 +1425,7 @@ pub fn hides_prelude(a: *const Analysis, m: i64, n: str) -> bool {
 }
 
 /// The bounds of the type parameter named `name` declared before `pos` (the nearest such
-/// declaration: the item being written; klc's `param_bounds`).
+/// declaration: the item being written).
 pub fn param_bounds(a: *const Analysis, name: str, pos: i64) -> Option<[dyn]i64> {
     let tt = lsp_base.top(a);
     var best = -1;
@@ -1450,7 +1445,7 @@ pub fn param_bounds(a: *const Analysis, name: str, pos: i64) -> Option<[dyn]i64>
 }
 
 /// The trait whose declaration's braces are open at `at` (from the text, which may not parse):
-/// `Self.` inside it (klc's `enclosing_trait`). Its name's range in `t`.
+/// `Self.` inside it. Its name is a slice of `t`.
 pub fn enclosing_trait(t: str, at: i64) -> Option<str> {
     let before = t[..at];
     var from = before.len;
@@ -1499,7 +1494,7 @@ pub fn enclosing_trait(t: str, at: i64) -> Option<str> {
     }
 }
 
-/// Where `needle` last starts in `s`, or -1 (Rust's `rfind`).
+/// Where `needle` last starts in `s`, or -1.
 pub fn rfind_in(s: str, needle: str) -> i64 {
     var i = s.len - needle.len;
     while i >= 0 {
@@ -1553,7 +1548,7 @@ fn skip_args(r: str) -> i64 {
 
 /// The type of the `impl` block around offset `at`, from the text (it may not parse while being
 /// typed): the last `impl NAME {` (or `impl<...> Trait for NAME<...> {`) before `at` whose braces
-/// haven't closed (klc's `enclosing_impl`).
+/// haven't closed.
 pub fn enclosing_impl(t: str, at: i64) -> Option<str> {
     let before = t[..at];
     var from = before.len;
@@ -1661,7 +1656,7 @@ fn same_side(x: Option<device.Side>, y: Option<device.Side>) -> bool {
     }
 }
 
-/// The register's modes as declared: `RW u16`, `W u16, R u32`, `R` (klc's `reg_modes`).
+/// The register's modes as declared: `RW u16`, `W u16, R u32`, `R`.
 pub fn reg_modes(r: *const device.RegDef) -> String {
     if r.readable && r.writable {
         if same_side(r.read, r.write) {
@@ -1678,7 +1673,7 @@ pub fn reg_modes(r: *const device.RegDef) -> String {
     []
 }
 
-/// The register's attributes (klc's `reg_attrs`).
+/// The register's attributes.
 pub fn reg_attrs(r: *const device.RegDef) -> [dyn]String {
     var v: [dyn]String = [];
     if r.consuming {

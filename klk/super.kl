@@ -1,11 +1,11 @@
-//! The language server's supervisor (`klc-tools lsp`; ported from the Rust klc's lsp.rs main loop).
+//! The language server's supervisor (`klc-tools lsp`).
 //! Stage: tools (lsp). Entry point: `run`, called by tools.kl `tools_main`.
 //!
-//! klc's server catches a panic in its checker or in a request (`catch_unwind`) and goes on;
-//! klk has no unwinding, so its server runs in a worker process (`klc-tools lsp --worker`,
-//! lsp.kl) and this process stands between the client and it: it relays, keeps the session's
-//! state-changing messages, and when the worker dies starts another, gives it the session
-//! again and answers as klc would have.
+//! A language server must go on after a fault in its checker or in a request (the retired Rust
+//! klc caught a panic and went on); klk has no unwinding, so its server runs in a worker process
+//! (`klc-tools lsp --worker`, lsp.kl) and this process stands between the client and it: it
+//! relays, keeps the session's state-changing messages, and when the worker dies starts another,
+//! gives it the session again and answers as a server that caught the fault would have.
 //!
 //! Relies on: lsp_server.kl and lsp_log.kl, which write the worker's side of the protocol below
 //! (`ctl`, fd 3) and the fault specs; child.kl (processes, `poll`, `kill`), json.kl, unicode.kl,
@@ -14,22 +14,24 @@
 //! Invariants:
 //!  - The fd 3 lines and `Klk-Mark` frames below are written by lsp.kl's worker loop,
 //!    lsp_server.kl `Server.tell`/`mark` (and `state_line`) and lsp_log.kl
-//!    `probe_start`/`probe_end`, and parsed here; the two must change together. A worker that writes a message without its
-//!    mark, or an `S` line that disagrees with its documents, makes a restore wrong.
+//!    `probe_start`/`probe_end`, and parsed here; the two must change together. A worker that
+//!    writes a message without its mark, or an `S` line that disagrees with its documents, makes a
+//!    restore wrong.
 //!
-//! **The client's side.** stdin is read on fd 0 directly and framed as klc's reader frames it
-//! (`Content-Length` headers, a blank line, the body: klc's `read_message`, with its tolerance:
+//! **The client's side.** stdin is read on fd 0 directly and framed as LSP frames it
+//! (`Content-Length` headers, a blank line, the body: `frame_client`, with its tolerance:
 //! other headers ignored, a header line that isn't UTF-8 ending the input, a body that isn't JSON
 //! skipped). What the worker sends is relayed to stdout whole message by message; a message the
 //! worker didn't finish (it died while writing it) is dropped whole. Writes both ways don't
 //! block (buffers, `poll`), and SIGPIPE is ignored: a client that stops reading doesn't stop the
-//! server, as with klc.
+//! server.
 //!
-//! **Batches.** klc's reader thread queues the messages and its main thread takes all that are
-//! waiting, handles them and publishes the diagnostics (a batch). Here the worker says when it is
-//! ready (`B`), and is sent every message received since, then a `batch` control (or, when the
-//! client's input has ended, its input is closed instead: klc handles the messages before the end
-//! and exits without publishing). The worker reads a batch whole before handling it, and answers
+//! **Batches.** The server takes all the messages that are waiting, handles them and publishes
+//! the diagnostics (a batch; the retired Rust klc did the same, with a reader thread queueing
+//! the messages). Here the worker says when it is ready (`B`), and is sent every message
+//! received since, then a `batch` control (or, when the client's input has ended, its input is
+//! closed instead: the worker handles the messages before the end and exits without publishing).
+//! The worker reads a batch whole before handling it, and answers
 //! a request cancelled later in the batch RequestCancelled (lsp.kl `cancelled`); it marks and
 //! reports that request as any other (`M`, `S`), so nothing here changes for it.
 //!
@@ -64,16 +66,17 @@
 //!
 //! **A worker's death** (not after `X`): the batch it was handling says what it was doing.
 //! - Dying in a request with no analysis under way (`request:`, `write:`, or a bug of the
-//!   request's own): the request is answered with klc's error (-32803, "klc lsp failed on
+//!   request's own): the request is answered with the internal error (-32803, "klc lsp failed on
 //!   `METHOD` (an internal error); please report it"), unless its answer was relayed whole
 //!   already (a death after the answer was written: the request is done).
 //! - Dying in an analysis (`analysis:N`, or a crash of the checker): that document's analysis is
 //!   poisoned, and the request it was made for (if any) is given again: the new worker's analysis
-//!   of that document is klc's failed one ("klc's checker failed on this file"). The poisoned
+//!   of that document is the failed one ("klc's checker failed on this file"). The poisoned
 //!   documents are a list: the dead worker's failed analyses (`S`'s `f`) stay failed.
 //! - Dying in a probe (`probe:N`, or a crash of the checker in an analysis a request makes that
 //!   isn't a document's): the request is given again with that probe failed (a `probes` control
-//!   before it): klc's answer, its panic caught in that analysis. Each death fails one more probe
+//!   before it): the answer of a failed analysis, its fault caught in that analysis. Each death
+//!   fails one more probe
 //!   of the request, so they can't loop. The failed probes are the request's own: a recovery
 //!   that doesn't give it again (it was answered, or a death after it) drops them.
 //! - Dying in a publish: the batch's end is given again, without the documents whose
@@ -117,15 +120,15 @@
 //! - in a request (no analysis or probe under way): answered -32803, "klc lsp stopped `METHOD`
 //!   after N s" (as a request death is answered);
 //! - in a probe, a notification, a publish, a restore or between messages: as a death there (a
-//!   stopped probe is failed as a dead one is, klc's failed analysis; a notification is given
+//!   stopped probe is failed as a dead one is, a failed analysis; a notification is given
 //!   again once, then dropped).
 //! `--replay` has no watchdog, and the harnesses run their servers with `KLK_LSP_WATCHDOG=0` but
 //! for the watchdog's own fixtures (sh6.py `env_of`). A worker held in a debugger is stopped
 //! too: set `KLK_LSP_WATCHDOG=0` to debug one.
 //! **The death limit.** A death recovery absorbs (one in an analysis, its document newly
 //! poisoned or, stopped, newly failed at its text; in a request; in a restore's analysis of a
-//! document not poisoned yet) is served as
-//! klc serves its caught panic, and doesn't count: each such death moves the session on (a
+//! document not poisoned yet) is served as a caught fault is, and doesn't count: each such death
+//! moves the session on (a
 //! request answered, a document poisoned), so they can't loop. The others (in a notification,
 //! given again or dropped; a publish's writing, a replay, between messages, or a restore's
 //! analysis of a document already poisoned) count: more than 5 in 60 seconds end the server,
@@ -136,7 +139,7 @@
 //! or SIGHUP that this process didn't send (not the watchdog's, not a rename's cancel) and that
 //! didn't say `Z` (lsp_log.kl `die`: a fault spec's death, which stands for a crash) was killed
 //! from outside: the kernel out of memory (SIGKILL alone), or another process. It is said so on
-//! stderr, with the signal, and recovered as above, but not as klc's internal error (the texts
+//! stderr, with the signal, and recovered as above, but not as the internal error (the texts
 //! say "(out of memory, or by another process)" for SIGKILL, "(by another process)" for the
 //! others: lsp_server.kl `killed_why`):
 //! - in an analysis: failed at that text, as the watchdog's (`slow`, with minus the signal for its
@@ -170,8 +173,9 @@
 //! kill for the tests.
 //!
 //! **The client's reading** (RN). While more than `OUT_HIGH` bytes wait for the client, the
-//! worker's output isn't read: its pipe fills and the worker waits in its write, as klc writing to
-//! a client that doesn't read would. Nothing is dropped, and the supervisor's memory stays near
+//! worker's output isn't read: its pipe fills and the worker waits in its write, as a server
+//! writing to a client that doesn't read would. Nothing is dropped, and the supervisor's memory
+//! stays near
 //! `OUT_HIGH` and one message (it grew without bound before: 184 MB for 3,000 unread outlines).
 //! The watchdog doesn't time a worker held so (its step starts again when the client reads).
 use os;
@@ -318,8 +322,9 @@ struct Super {
     since: [dyn]String,
     open_a: Option<String>,
     open_r: Option<String>,
-    /// The probes (SH6g): the one under way (`Q N`, its number in the request), the probes the
-    /// request under way told, and those that fail in it when it is given again (a death in each).
+    /// The probes (the analyses a request makes besides a document's): the one under way (`Q N`,
+    /// its number in the request), the probes the request under way told, and those that fail in
+    /// it when it is given again (a death in each).
     open_q: Option<i64>,
     req_probes: i64,
     probe_fail: [dyn]i64,
@@ -398,7 +403,7 @@ fn new_worker() -> Worker {
     Worker { pid: -1, stdin: -1, stdout: -1, ctl: -1, inbuf: [], inat: 0, close_in: false, outbuf: [], ctlbuf: [], out_eof: true, ctl_eof: true, exiting: false, mark: 0, answered: false, published: [], faulted: false }
 }
 
-/// `klc-tools lsp` (klc's `klc lsp`): the supervisor's run; its exit status is the worker's.
+/// `klc-tools lsp`: the supervisor's run; its exit status is the worker's.
 pub fn run(args: []const str) -> i64 {
     let _ = args;
     let exe = match fs.exe_path() {
@@ -805,7 +810,7 @@ impl Super {
         self.fr_body = -1;
     }
 
-    /// Takes the whole messages read so far (klc's `read_message`: what isn't whole waits for
+    /// Takes the whole messages read so far (what isn't whole waits for
     /// more). The header lines read and the search for a line's end go on where they stopped
     /// (`fr_*`), so a long header line arriving in pieces is scanned once.
     fn frame_client(var self) {
@@ -889,7 +894,7 @@ impl Super {
                         return;
                     }
                     // (The client stopped reading, EPIPE: what it would be sent is dropped, as
-                    // klc's writes ignore the error.)
+                    // a server's writes ignore the error.)
                     self.out_dead = true;
                 }
             }
@@ -1414,8 +1419,8 @@ impl Super {
                         self.count(m.method[..], -1);
                         self.probes -= self.req_probes;
                     } else if let Some(n) = probe {
-                        // A probe's death (SH6g): the request is given again with that probe klc's
-                        // failed analysis (counted once, its probes too).
+                        // A probe's death: the request is given again with that probe a failed
+                        // analysis (counted once, its probes too).
                         if !has_n(self.probe_fail[..], n) {
                             self.probe_fail.push(n);
                             absorbed = true;
@@ -1428,7 +1433,8 @@ impl Super {
                         self.keep(m.clone_msg());
                         absorbed = true;
                     } else {
-                        // A request death: klc's answer (C2: or, stopped, the watchdog's; RN: or,
+                        // A request death: the internal error (C2: or, stopped, the watchdog's; RN:
+                        // or,
                         // killed from outside, saying so).
                         let text = match stopped {
                             Some(secs) => lsp_server.stopped_text(m.method[..], secs),
@@ -1463,9 +1469,8 @@ impl Super {
                 // (`notification` only marks documents changed), so this isn't reached; one
                 // that ever did should be given again as above. The review's NIT-4.)
                 if from > k {
-                    // The request isn't given again (it was answered, or klc's -32803 was): its
-                    // probes' failures were its own, so the next request gets none of them (the
-                    // SH6g review's MAJOR 1).
+                    // The request isn't given again (it was answered, or the -32803 was): its
+                    // probes' failures were its own, so the next request gets none of them.
                     self.probe_fail = [];
                 }
                 for i in from..self.batch.len {
@@ -1900,7 +1905,7 @@ fn uris_at(st: *const Json, key: str) -> [dyn]String {
     out
 }
 
-/// A client's message, if klc's reader would give it to the server (its body UTF-8 and JSON).
+/// A client's message, if the server is to be given it (its body UTF-8 and JSON).
 fn message_of(body: String) -> Option<Msg> {
     if !is_utf8(body[..]) {
         return None;

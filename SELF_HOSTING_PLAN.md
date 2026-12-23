@@ -23801,3 +23801,53 @@ lspgold's sessions. No klc source changed (the sources digest is the build's).
 
 The stage-2 peaks are below int15's (112,464 / 113,352 KiB) and P8a's (112,868 / 113,820); the
 first run's were 110,308 / 111,640: noise between runs, 12 MB under the ceiling at the larger.
+
+## 140. P1f: the language server's comments (2026-12-23)
+
+P1, family 6 and the last (branch `p1f`, from main 9c8bb185): the comments of the language
+server's files rewritten in klk's own terms, by §106's and §115's method. Comments only, in 19
+files: lsp.kl, lsp_base.kl, lsp_common.kl, lsp_complete.kl, lsp_complete_traits.kl, lsp_fix.kl,
+lsp_hover.kl, lsp_iter.kl, lsp_lifetimes.kl, lsp_log.kl, lsp_nav.kl, lsp_qfix.kl, lsp_rename.kl,
+lsp_server.kl, lsp_sig.kl, lsp_symbols.kl, lsp_tokens.kl, lsp_traits.kl and super.kl (about
+390 comment lines named the Rust compiler, its `.rs` files or "klc's `fn`"). P1e left no list for
+this family. 719 lines in, 732 out in the 19 files (about 530 hunks).
+
+Kinds of fix (approximate; the work was done by four agents, one per group of files):
+- **Rust pointers** (about 330): "from klc's lsp.rs `x`", "(klc's `definition`)", "as klc's
+  `analyze`" and the like became a statement of what the code does, or were dropped. Several
+  one-line docs that were only a pointer (`definition`, `references`, `implementation`, `offers`,
+  `actions_in`, `declare`, `Edited`) now say what the item does. "klc's libraries", "klc's
+  internal modules" (the running compiler's) stay.
+- **Step codes and milestones** (about 120): R4b, R5, KF10, LD4xx, QF1-3, H1/H4, P8b, SH6f2 ...
+  replaced by a sentence. Language milestones (W, Q, LT3a, LT1+) stay, as GLOSSARY.md explains.
+- **Stale or wrong** (about 25): lsp_log.kl's header gave the log format as "see lsp_log.rs" and
+  now states it; the failed-analysis comments in lsp_base.kl said klc catches a checker panic
+  (klk's failed analysis comes from the bridge's internal error or the supervisor's poisoned
+  document; a real crash kills the worker); lsp_sig.kl's header named `in_header` as an entry
+  point, lsp_hover.kl's `describe` (neither is called from outside); `STARTS`, `BOUNDS`,
+  `param_at`, `mod_at`, lsp_qfix.kl's header (which fixes are offered unchecked), `to_usize`,
+  lsp_lifetimes.kl's "stable sort" (it is an insertion sort) and its `label_of` docs.
+- **Headers**: each of the 19 modules has a `//!` header saying what it is for and who calls
+  it (callers checked by grep).
+- **Left**: string literals; Rust-library comparisons that define behaviour (`parse::<usize>()`,
+  `from_str_radix`, `rfind`, `Path` order); the retired Rust klc named where it explains a choice
+  (`KLC_LSP_FAULT`'s specs, the panic report's format, a hash map's order). Open for a look: the
+  F8 sentences in lsp_lifetimes.kl and lsp_qfix.kl (the question is asked with F8's pointee
+  forms off), read from `types.kl`.
+
+**The proof that no code changed:**
+- Every file with its full-line `//` lines removed is identical to HEAD (`diff` empty, 19 files).
+- `bootstrap/build.sh` at HEAD (a `git archive` copy) and at the p1f tree: the fixed point holds
+  in both, and `klc-x86_64-linux.ll` and `klc-klausscpu-linux.ll` (klk/main.kl) are `cmp`
+  byte-identical.
+- klk/tools.kl's IR, from the p1f klc, at HEAD and in the tree, both targets: not byte-identical,
+  because closure names and `@.loc` constants carry line and column (`{closure@lsp_base.kl:1682:23}`
+  against `:1681:23`). With `\.kl:N:N` made `\.kl:L:C` and the two numbers of every `@.loc` made
+  `?`, the sorted lines of the two files are identical (2,564,367 lines at each target).
+  (irnorm.py's `--mask` could not be used: masking the closure names makes two closures
+  `sort_by_key<i64,i64,{closure@MASKED}>` collide.)
+- `klk/tools/sh6.py sites`: only line numbers change (9 lines of klk/tools/sh6-sites.txt).
+
+Checks: `klc fmt --check klk/*.kl` clean; `klc lint -D warnings klk/main.kl klk/tools.kl` silent;
+`gates.sh --only build-info,expect,lintrepo,unittests`: PASS (expect 26,058 jobs, 0 differ; lintrepo clean; unittests 39 passed). The full
+gates were not run.

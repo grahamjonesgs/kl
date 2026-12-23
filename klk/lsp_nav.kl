@@ -1,8 +1,7 @@
-//! The language server's navigation (from klc's lsp.rs `definition`, `implementation`,
-//! `references`): where a name, operation, lifetime or label is declared, what implements it,
-//! and every place that refers to it. Stage: tools (lsp). Entry points: `definition`,
-//! `implementation`, `references` (called by lsp.kl), `import_at` (the `use` at an offset; used
-//! by lsp_rename.kl).
+//! The language server's navigation: where a name, operation, lifetime or label is declared, what
+//! implements it, and every place that refers to it. Stage: tools (lsp). Entry points:
+//! `definition`, `implementation`, `references` (called by lsp.kl), `import_at` (the `use` at an
+//! offset; used by lsp_rename.kl).
 //!
 //! Relies on: lsp_base.kl (`Analysis`, locations), lsp_common.kl, the index (ide.kl `Def`, `Use`),
 //! lsp_traits.kl (trait methods, operations), lsp_iter.kl (built-in iterator methods) and
@@ -51,7 +50,8 @@ fn func_named(a: *const Analysis, n: str, m: str) -> i64 {
     -1
 }
 
-/// The lib/slice.kl function a sort or vector method calls (klc's jlib `slice_fn` or `dyn_fn`).
+/// The lib/slice.kl function a sort or vector method calls (`sort_by` for `sort_unstable_by`;
+/// `None` for another method).
 fn slice_fn(m: str) -> Option<str> {
     if m == "sort" || m == "sort_unstable" {
         return Some("sort");
@@ -74,7 +74,9 @@ fn slice_fn(m: str) -> Option<str> {
     None
 }
 
-/// `textDocument/definition` (klc's `definition`).
+/// `textDocument/definition`: a lifetime's or label's declaration, the implementation an operation
+/// runs, else the declaration of the definition the name under `off` was resolved to (a built-in's
+/// library code, a closure held in a local, the `impl` an associated item comes from).
 pub fn definition(a: *Analysis, uri: str, off: i64, target: str) -> Option<Json> {
     let _ = (uri, target);
     // A lifetime's declaration, a label's loop (milestone LT3a).
@@ -165,16 +167,17 @@ pub fn definition(a: *Analysis, uri: str, off: i64, target: str) -> Option<Json>
     })
 }
 
-/// `textDocument/implementation` (milestone W, plan §25.13).
+/// `textDocument/implementation` (milestone W, plan §25.13): the `impl`s of the trait or method
+/// under `off`.
 pub fn implementation(a: *Analysis, uri: str, off: i64, target: str) -> Option<Json> {
     let _ = (uri, target);
     let spans = lsp_traits.implementations(a, off);
     Some(locations(a, spans[..]))
 }
 
-/// The item a `use m.{x}` entry of the document at `off` brings in (klc's rename `import_at`).
+/// The item a `use m.{x}` entry of the document at `off` brings in (rename uses it too).
 pub fn import_at(a: *const Analysis, off: i64) -> Option<Use> {
-    // (The document's module's: R4b.)
+    // (The imports of the document's own module.)
     let h = a.home();
     if a.mm.imports.len <= h {
         return None;
@@ -239,7 +242,9 @@ fn def_internal(a: *const Analysis, d: *const Def) -> bool {
     }
 }
 
-/// `textDocument/references` (klc's `references`, with KF10's name tokens and `impl` headers).
+/// `textDocument/references`: every use and declaration of the definition under `off` (of a trait's
+/// method, of the whole family of it), an `impl` header of a type, and the `use m.{x}` entries,
+/// each narrowed to the name's own token.
 pub fn references(a: *Analysis, uri: str, off: i64, target: str) -> Option<Json> {
     let _ = (uri, target);
     // A lifetime's, within its binder; a label's (milestone LT3a).
@@ -315,7 +320,7 @@ pub fn references(a: *Analysis, uri: str, off: i64, target: str) -> Option<Json>
     for sp in ims.iter() {
         spans.push(*sp);
     }
-    // A struct's or an enum's `impl` headers, as rename finds them (KF10).
+    // A struct's or an enum's `impl` headers, as rename finds them.
     let hs = lsp_common.impl_headers(a, &def);
     for sp in hs.iter() {
         spans.push(*sp);
@@ -338,7 +343,7 @@ pub fn references(a: *Analysis, uri: str, off: i64, target: str) -> Option<Json>
         spans = kept;
     }
     // A use written with more than the name (`m.f`, `*Two<'a, 'b>`): the name's own token, as
-    // rename edits it (`occurrences`, KF10); sorted, without repeats.
+    // rename edits it (`lsp_rename.occurrences`); sorted, without repeats.
     let out = lsp_common.name_tokens(a, &def, spans);
     Some(locations(a, out[..]))
 }

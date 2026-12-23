@@ -1,6 +1,6 @@
-//! The language server's completion on trait code (from klc's lsp_traits.rs, its completion
-//! parts: `trait_name_completion`, `without_line`, `missing_methods`, `inherent_consts`,
-//! `assoc_items`), and what lsp_complete.kl shares with them. Stage: tools (lsp).
+//! The language server's completion on trait code (`trait_name_completion`, `missing_methods`,
+//! `inherent_consts`, `assoc_items`), and what lsp_complete.kl shares with them: probes, tokens
+//! and item builders. Stage: tools (lsp).
 //!
 //! Entry points: `probe` (an analysis of the document's text changed so that it parses, made
 //! through `lsp_base.probe_analysis`), `tokens` and `Toks` (the tokens before the cursor), the
@@ -31,7 +31,7 @@ use lintnames;
 use lint;
 use lsp_common.{item, show, is_ident, doc_comment, builtin_doc, trait_name, mod_at, CI_METHOD};
 
-// LSP's CompletionItemKind numbers (klc's `kind::CI_*`; METHOD and FUNCTION are lsp_common's).
+// LSP's CompletionItemKind numbers (METHOD and FUNCTION are lsp_common's).
 pub let CI_FIELD: i64 = 5;
 pub let CI_VARIABLE: i64 = 6;
 pub let CI_INTERFACE: i64 = 8;
@@ -47,14 +47,14 @@ pub let CI_TYPE: i64 = 25;
 
 // ---- probes ----------------------------------------------------------------------------------
 
-/// An analysis of the document as `a`'s, with text `t` (klc's `analyze(uri, &t, target,
-/// &a.open, &probe_context(a), a.program.clone())`). Not a document analysis: no fault counts it.
-/// A module seen in its program's analysis (R4b): its program analysed with the module's open
-/// text `t`, seen as the module (its file's base is `a`'s: only the files after it can move).
-/// When that probe fails (a `probe:N` fault, or the checker's crash), a failed analysis of the
-/// module's text, made without a second probe: what the module's own probe gave before R4b,
-/// and the `probe:N` numbering kept (R4b's review, m4). When the program's probe no longer loads
-/// the module, the module's own probe with its context and program, as before R4b.
+/// An analysis of the document as `a`'s, with text `t`, made with `a`'s open documents and context.
+/// Not a document analysis: no fault counts it.
+/// A module seen in its program's analysis: its program analysed with the module's open text `t`,
+/// seen as the module (its file's base is `a`'s: only the files after it can move). When that
+/// probe fails (a `probe:N` fault, or the checker's crash), a failed analysis of the module's
+/// text, made without a second probe, as the module's own probe would give, and the `probe:N`
+/// numbering kept. When the program's probe no longer loads the module, the module's own probe
+/// with its context and program.
 pub fn probe(a: *const Analysis, uri: str, t: String, target: str) -> Analysis {
     if a.view.is_some() {
         let path = lsp_base.uri_to_path(uri);
@@ -100,7 +100,7 @@ pub fn line_end(t: str, at: i64) -> i64 {
 }
 
 /// An analysis of the document with the line holding position `at` left empty (being typed, it
-/// may not parse): same positions before it (klc's `without_line`).
+/// may not parse): same positions before it.
 pub fn without_line(a: *const Analysis, uri: str, at: i64, target: str) -> Analysis {
     let t = a.text();
     let ls = line_start(t, at - a.base());
@@ -111,7 +111,7 @@ pub fn without_line(a: *const Analysis, uri: str, at: i64, target: str) -> Analy
 
 // ---- tokens ------------------------------------------------------------------------------------
 
-/// Tokens of a text (klc's lsp_sig.rs `tokens`: without the end of file) and the names they hold.
+/// Tokens of a text (without the end of file) and the names they hold.
 pub struct Toks {
     toks: [dyn]Token,
     sy: Syms,
@@ -121,7 +121,8 @@ pub fn tokens(t: str) -> Toks {
     tokens_at(t, 0)
 }
 
-/// `tokens` of a text that starts at position `base` (the document's: `a.base()`, R4b).
+/// `tokens` of a text that starts at position `base` (the document's `a.base()`, nonzero for a
+/// module seen in its program's analysis).
 pub fn tokens_at(t: str, base: i64) -> Toks {
     var d = Diags.new();
     var sy = Syms.new();
@@ -152,7 +153,7 @@ impl Toks {
 
 // ---- items -------------------------------------------------------------------------------------
 
-/// A completion item as an object still open (klc's `item`, then members pushed onto it).
+/// A completion item as an object still open, for more members to be put onto it.
 pub fn item_obj(label: str, kind: i64, detail: String, doc: str) -> Obj {
     var o = Obj.new().put("label", json.s(label)).put("kind", json.n(kind));
     if detail.len > 0 {
@@ -185,7 +186,7 @@ pub fn has_label(out: []const Json, l: str) -> bool {
     false
 }
 
-/// Do items `x` and `y` have equal labels (klc's `o.get("label") == j.get("label")`)?
+/// Do items `x` and `y` have equal labels?
 pub fn same_label(x: *const Json, y: *const Json) -> bool {
     match x.get("label") {
         Some(l) => match y.get("label") {
@@ -212,7 +213,7 @@ pub fn push_new(out: *[dyn]Json, items: [dyn]Json) {
     }
 }
 
-/// Rust's `str::split(',')` with each part trimmed.
+/// `s` split at each `sep` (as Rust's `str::split` does), each part trimmed.
 fn split_trimmed(s: str, sep: u8) -> [dyn]String {
     var out: [dyn]String = [];
     var from = 0;
@@ -225,8 +226,8 @@ fn split_trimmed(s: str, sep: u8) -> [dyn]String {
     out
 }
 
-/// A trait's completion item where its name goes: the prelude's with klc's text, the program's
-/// with its doc comment.
+/// A trait's completion item where its name goes: the prelude's with the built-in doc text, the
+/// program's with its doc comment.
 fn trait_item(a: *const Analysis, n: str, t: i64) -> Json {
     let tt = lsp_base.top(a);
     var doc: String = [];
@@ -252,11 +253,10 @@ fn trait_items_seen(a: *const Analysis, start: i64, qualified: bool) -> [dyn]Jso
 
 /// Completion where a trait's name goes: after `impl ` (with the program's types, for an `impl` of
 /// a type's own), in `#[derive(` (the derivable ones), after `trait NAME: ` or `+` there (the
-/// supertraits); `#[`, and `#[allow(`, `#[warn(` and `#[deny(` (every lint and group name, L2); after
-/// `box dyn `. None elsewhere (klc's
-/// `trait_name_completion`).
+/// supertraits); `#[`, and `#[allow(`, `#[warn(` and `#[deny(` (every lint and group name); after
+/// `box dyn `. None elsewhere.
 pub fn trait_name_completion(a: *Analysis, uri: str, tk: *const Toks, start: i64, target: str) -> Option<[dyn]Json> {
-    // (`start` a position; `ls` and the line in the document's text: R4b.)
+    // (`start` is a position; `ls` and the line are in the document's text, `a.base()` earlier.)
     let t = a.text();
     let ls = line_start(t, start - a.base());
     let line = t[ls..start - a.base()];
@@ -472,9 +472,8 @@ fn impl_label(p: *const Analysis, key: str, start: i64) -> Option<String> {
 
 // ---- an `impl`'s missing methods ------------------------------------------------------------------
 
-/// A trait method's parameter or result type as `impl` `i` writes it (klc's names/traits.rs
-/// `impl_method_types`, for one type): the trait's arguments for its parameters, `Self` kept, a
-/// projection of it as the `impl` gives it.
+/// A trait method's parameter or result type as `impl` `i` writes it: the trait's
+/// arguments for its parameters, `Self` kept, a projection of it as the `impl` gives it.
 fn impl_method_type(p: *Analysis, i: i64, t: i64) -> i64 {
     let tt = lsp_base.top(p);
     let tr = tt.traits.impls[i].trait_;
@@ -509,9 +508,9 @@ fn impl_method_type(p: *Analysis, i: i64, t: i64) -> i64 {
 /// Inside `impl Trait for X {`, where an item starts: the trait's methods the `impl` doesn't
 /// write, each as its whole declaration with a body that panics; on an empty line its
 /// associated types and constants it doesn't give. `start`: the word being typed's start, `off`
-/// the cursor, positions (klc's `missing_methods`).
+/// the cursor, positions.
 pub fn missing_methods(a: *Analysis, uri: str, start: i64, off: i64, target: str) -> Option<[dyn]Json> {
-    // (Offsets in the document's text from here: R4b.)
+    // (Offsets in the document's text from here, not positions.)
     let t = a.text();
     let ls = line_start(t, start - a.base());
     let before = unicode.trim(t[ls..start - a.base()]);
@@ -698,7 +697,7 @@ fn listed_s(xs: []const String, s: str) -> bool {
     false
 }
 
-/// `n` in at least three digits (Rust's `{:03}`).
+/// `n` in at least three digits (as Rust's `{:03}` writes it).
 fn pad3(n: i64) -> String {
     if n < 10 {
         return format("00", n);
@@ -712,7 +711,7 @@ fn pad3(n: i64) -> String {
 // ---- after `Type.` and `T.` ---------------------------------------------------------------------
 
 /// The inherent constants of `t`'s struct or enum (milestone I: the top-level constants keyed
-/// `Type::NAME`) as completion items after `Type.` (klc's `inherent_consts`).
+/// `Type::NAME`) as completion items after `Type.`.
 pub fn inherent_consts(a: *Analysis, t: i64) -> [dyn]Json {
     var out: [dyn]Json = [];
     let te = lsp_base.end(a);
@@ -750,8 +749,7 @@ pub fn inherent_consts(a: *Analysis, t: i64) -> [dyn]Json {
 }
 
 /// A trait's associated types (`types`) or constants as completion items (milestone I): after
-/// `T.` in a type, its bounds' types; in an expression, their constants beside the functions
-/// (klc's `assoc_items`).
+/// `T.` in a type, its bounds' types; in an expression, their constants beside the functions.
 pub fn assoc_items(a: *Analysis, t: i64, types_: bool) -> [dyn]Json {
     var out: [dyn]Json = [];
     let tt = lsp_base.top(a);

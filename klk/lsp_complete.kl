@@ -1,9 +1,9 @@
-//! The language server's completion (from klc's lsp.rs completion section: `complete`,
-//! `members`, `trait_members`, `complete_member` and the rest; the trait code's parts are
-//! lsp_complete_traits.kl's). klc has no completion item resolve. Stage: tools (lsp).
-//! Entry points: `completion` (`textDocument/completion`, called by lsp.kl) and `visible_locals`
-//! (the locals in scope at a position) with the `KEYWORDS` and `TYPES` tables, which
-//! lsp_rename.kl uses to refuse a new name.
+//! The language server's completion: `textDocument/completion` (what to offer at a cursor: members
+//! after a `.`, names and types, `use` lists, trait items; the trait code's parts are
+//! lsp_complete_traits.kl's). There is no completion item resolve. Stage: tools (lsp).
+//! Entry points: `completion` (called by lsp.kl) and `visible_locals` (the locals in scope at a
+//! position) with the `KEYWORDS`, `TYPES` and `VARIANTS` tables, which lsp_rename.kl uses to
+//! refuse a new name.
 //!
 //! Some answers come from a probe, an analysis of the document's text changed so that it parses
 //! (a closure's call closed, a name after a `.`, `use NAME;`, the line being typed left out):
@@ -37,36 +37,36 @@ use lsp_common.{item, show, is_ident, doc_comment, builtin_doc, signature, varia
 use lsp_complete_traits;
 use lsp_complete_traits.{Toks, tokens, probe, label_of, has_label, push_new, item_obj, line_start, line_end, CI_FIELD, CI_VARIABLE, CI_INTERFACE, CI_MODULE, CI_PROPERTY, CI_ENUM, CI_KEYWORD, CI_ENUM_MEMBER, CI_CONSTANT, CI_STRUCT, CI_TYPE_PARAMETER, CI_TYPE};
 
-// The lists below were copied from the Rust klc (its files at the git tag seed-1):
-//   KEYWORDS: lsp.rs:432; TYPES: lsp.rs:437; VARIANTS: types.rs:3098 `BUILTIN_VARIANTS`;
-//   BOUNDS: types.rs:2113 `TraitId::ALL`'s first eight (`Bound::ALL`); SLICE_METHODS: jlib.rs:44;
-//   F64_CONSTS, F64_INT_CONSTS (and F64_INT_TYPES): check/float.rs:17 and :49 (check.kl has its own
-//   copy of these two, ~16721): a change to one is a change to both.
+// The lists below are the language's names written out for completion: `KEYWORDS`, `TYPES`, the
+// `VARIANTS` of the built-in enums, the eight `BOUNDS`, the `SLICE_METHODS` that sort or filter in
+// place, and the `f64` constants. check.kl has its own copy of the `f64` constants and their
+// integer ones: a change to one is a change to both.
 pub let KEYWORDS: [39]str = [
     "fn", "let", "var", "if", "else", "while", "loop", "for", "in", "break", "continue", "return", "struct", "as", "true", "false", "defer", "null", "const",
     "enum", "match", "box", "unsafe", "raw", "use", "pub", "device", "reg", "interrupt", "shared", "every", "critical", "wait", "until", "change", "from", "within",
     "test", "union",
 ];
 pub let TYPES: [14]str = ["i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "f64", "bool", "str", "String", "Option", "Result"];
-/// klc's `BUILTIN_VARIANTS`' names.
+/// The names of the built-in enums' variants (`Option`'s and `Result`'s).
 pub let VARIANTS: [4]str = ["None", "Some", "Ok", "Err"];
-/// klc's `Bound::ALL`: U's eight bounds.
+/// The eight built-in bounds offered after `:` or `+` in a type parameter list (milestone U).
 let BOUNDS: [8]str = ["Copy", "Clone", "PartialEq", "Eq", "PartialOrd", "Ord", "Debug", "Display"];
-/// klc's jlib.rs `SLICE_METHODS`.
+/// The slice methods that reorder or filter in place.
 let SLICE_METHODS: [7]str = ["sort", "sort_by", "sort_by_key", "sort_unstable", "sort_unstable_by", "sort_unstable_by_key", "retain"];
-/// klc's float.rs `F64_CONSTS`' names, then `F64_INT_CONSTS`' (with their types).
+/// The `f64` constants' names, then the integer-valued ones' (`F64_INT_CONSTS`, with their types in
+/// `F64_INT_TYPES`).
 let F64_CONSTS: [26]str = ["INFINITY", "NEG_INFINITY", "NAN", "MAX", "MIN", "MIN_POSITIVE", "EPSILON", "E", "FRAC_1_PI", "FRAC_1_SQRT_2", "FRAC_2_PI",
     "FRAC_2_SQRT_PI", "FRAC_PI_2", "FRAC_PI_3", "FRAC_PI_4", "FRAC_PI_6", "FRAC_PI_8", "LN_10", "LN_2", "LOG10_2", "LOG10_E",
     "LOG2_10", "LOG2_E", "PI", "SQRT_2", "TAU"];
 let F64_INT_CONSTS: [7]str = ["MANTISSA_DIGITS", "DIGITS", "RADIX", "MAX_EXP", "MIN_EXP", "MAX_10_EXP", "MIN_10_EXP"];
 let F64_INT_TYPES: [7]str = ["u32", "u32", "u32", "i32", "i32", "i32", "i32"];
 
-/// `textDocument/completion` (klc's `completion`: always a list).
+/// `textDocument/completion`: always a list.
 pub fn completion(a: *Analysis, uri: str, off: i64, target: str) -> Option<Json> {
     Some(Json.Arr(complete(a, uri, off, target)))
 }
 
-/// A built-in's signature from klc doc's table, or `or`.
+/// A built-in's signature from docb.kl's table, or `or`.
 fn sig_or(name: str, or: str) -> String {
     match docb.lsp(name) {
         Some(l) => l.sig,
@@ -102,7 +102,7 @@ fn count(s: str, c: u8) -> i64 {
     n
 }
 
-/// The words of `s` (Rust's `split_whitespace`).
+/// The words of `s`, split at Unicode whitespace as Rust's `split_whitespace` does.
 fn words_of(s: str) -> [dyn]String {
     var out: [dyn]String = [];
     var i = 0;
@@ -123,8 +123,8 @@ fn words_of(s: str) -> [dyn]String {
 
 // ---- completion ---------------------------------------------------------------------------------
 
-/// The locals visible at `off`, innermost (latest) first per name (klc's `visible_locals`): their
-/// indices in the index's locals.
+/// The locals visible at `off`, innermost (latest) first per name: their indices in the index's
+/// locals.
 pub fn visible_locals(a: *const Analysis, off: i64) -> [dyn]i64 {
     var v: [dyn]i64 = [];
     for k in 0..a.index.locals.len {
@@ -172,7 +172,7 @@ fn is_pipe(t: Tok) -> bool {
 /// The text with `dummy` at `off` (when nothing of a name is typed before it, from `start`) and
 /// the brackets open since a call's `(` closed after it, when a closure is being typed in that
 /// call's arguments and the rest of the line is empty (milestone J): `each(3, |i| i.` becomes
-/// `each(3, |i| i.kl__complete);`. None otherwise (klc's `closure_probe`).
+/// `each(3, |i| i.kl__complete);`. None otherwise.
 fn closure_probe(t: str, start: i64, off: i64, dummy: str) -> Option<String> {
     let rest = t[off..line_end(t, off)];
     if unicode.trim(rest).len > 0 {
@@ -243,7 +243,7 @@ fn closure_probe(t: str, start: i64, off: i64, dummy: str) -> Option<String> {
     Some(format(t[..off], name, closers, ";", t[off..]))
 }
 
-/// `t` through a pointer: what it points to (klc's `match t { Type::Ptr(i, _) => i, t => t }`).
+/// `t` through a pointer: what it points to, or `t` itself when it is not one.
 fn through_ptr(a: *const Analysis, t: i64) -> i64 {
     match a.tys.ty(t) {
         Type.Ptr(i, _) => i,
@@ -251,8 +251,7 @@ fn through_ptr(a: *const Analysis, t: i64) -> i64 {
     }
 }
 
-/// The range type `t` is (milestone Q2): its kind and integer type (klc's `types::range_of` on the
-/// index's structs).
+/// The range type `t` is (milestone Q2): its kind and integer type, read from the index's structs.
 fn range_of(a: *const Analysis, t: i64) -> Option<types.RangeInt> {
     let te = lsp_base.end(a);
     match a.tys.ty(t) {
@@ -272,7 +271,7 @@ fn range_of(a: *const Analysis, t: i64) -> Option<types.RangeInt> {
     }
 }
 
-/// A range's methods (klc's `BuiltinStruct::methods`).
+/// A range kind's methods.
 fn range_methods(k: BuiltinStruct) -> [dyn]str {
     var out: [dyn]str = [];
     match k {
@@ -292,7 +291,7 @@ fn range_methods(k: BuiltinStruct) -> [dyn]str {
     out
 }
 
-/// The name klc's doc table knows range method `m` by (klc's `BuiltinStruct::doc_name`).
+/// The name docb.kl's doc table knows range method `m` by.
 fn range_doc_name(m: str) -> str {
     if m == "start" {
         return "RangeInclusive.start";
@@ -332,7 +331,7 @@ fn meets(a: *Analysis, f: i64, args: []const i64) -> bool {
 }
 
 /// The members of a value of type `t`, for code at `pos`: fields, and the methods it may call
-/// (klc's `members`).
+/// (the receiver's own, then the traits').
 fn members(a: *Analysis, t: i64, pos: i64) -> [dyn]Json {
     var out: [dyn]Json = [];
     // A trait object (milestone Y): its trait's (and supertraits') methods a trait object can
@@ -609,8 +608,9 @@ fn members(a: *Analysis, t: i64, pos: i64) -> [dyn]Json {
     if has_label(out[..], "next") && has_label(out[..], "partition") && !has_label(out[..], "unzip") {
         out.push(builtin_method("unzip", "unzip"));
     }
-    // LT2's built-in methods, after a program's own: `iter` on what lends a slice, `iter_mut` on
-    // a writable one, `bytes` on a str or String, `copied`/`cloned` on an iterator.
+    // The built-in methods of borrowing iterators, after a program's own: `iter` on what lends a
+    // slice, `iter_mut` on a writable one, `bytes` on a str or String, `copied`/`cloned` on an
+    // iterator.
     if lends {
         lt2(&out, "iter");
         if !read_only && !const_slice {
@@ -663,7 +663,7 @@ fn with_kind(j: *const Json, k: i64) -> Json {
 
 /// The methods of the traits a value of type `t` has (milestone W), after its own: a type
 /// parameter's bounds', or for another type every trait it has. Not `Drop`'s `drop`, nor a `fmt`
-/// the type doesn't write; none on a view (klc's `trait_members`).
+/// the type doesn't write; none on a view.
 fn trait_members(a: *Analysis, t: i64, pos: i64) -> [dyn]Json {
     var out: [dyn]Json = [];
     var seen: [dyn]String = [];
@@ -679,10 +679,9 @@ fn trait_members(a: *Analysis, t: i64, pos: i64) -> [dyn]Json {
             }
         }
         _ => {
-            // Only the traits the code at `pos` sees (klc's `traits_visible`): a trait's methods
-            // are found only where the trait is seen, so another module's private trait (the
-            // program's, when the program's analysis answers about a module: R4b's review, M1)
-            // gives none here.
+            // Only the traits the code at `pos` sees: a trait's methods are found only where the
+            // trait is seen, so another module's private trait (the program's, when the program's
+            // analysis answers about a module) gives none here.
             let vis = lsp_common.traits_seen(a, pos, true);
             let n = lsp_base.top(a).traits.defs.len;
             for tr in 0..n {
@@ -706,7 +705,7 @@ fn trait_members(a: *Analysis, t: i64, pos: i64) -> [dyn]Json {
         let td = tt.traits.defs[*tr].clone();
         // (`imp` below comes from `a.tys` (the end table) and indexes `tt`'s impl list (the top-level
         // table): safe, as nothing in check/ or mono pushes to `traits.impls` after `top_level`, so
-        // the two lists are identical (§72.2 item 3; SH6f3's review, NIT 1).)
+        // the two lists are identical.)
         // (Its `impl` for `t`, for whether the type writes `fmt`.)
         var imp = -2;
         for m in td.methods.iter() {
@@ -763,9 +762,10 @@ fn trait_members(a: *Analysis, t: i64, pos: i64) -> [dyn]Json {
     out
 }
 
-/// The completion items at offset `off` of the document (klc's `complete`).
+/// The completion items at offset `off` of the document.
 fn complete(a: *Analysis, uri: str, off0: i64, target: str) -> [dyn]Json {
-    // (`off` and `start` are offsets in the document's text, `b + off` and `ps` positions: R4b.)
+    // (`off` and `start` are offsets in the document's text; `b + off` and `ps` are positions,
+    // which add the base `b` of a module's text inside its program's analysis.)
     let text_s = format(a.text());
     let t = text_s[..];
     let b = a.base();
@@ -888,7 +888,7 @@ fn complete(a: *Analysis, uri: str, off0: i64, target: str) -> [dyn]Json {
             let p = probe(a, uri, pt, target);
             let xs12 = visible_locals(&p, p.base() + start);
             for k in xs12.iter() {
-                // (klc shows the probe's type by this analysis' tables: its ids, `{closure@..}`
+                // (The probe's type is shown by this analysis' tables: its ids, `{closure@..}`
                 // included, are this analysis'.)
                 let ty = transplant(&p.tys, &a.tys, p.index.locals[*k].ty);
                 let name = p.index.locals[*k].name.clone();
@@ -925,8 +925,8 @@ fn complete(a: *Analysis, uri: str, off0: i64, target: str) -> [dyn]Json {
         if a.index.funcs[fi].method.is_some() || a.index.funcs[fi].trait_fn.is_some() {
             continue;
         }
-        // A function of klc's internal module (`$cmp.max`, shown `cmp.max`) by its key, not under
-        // a module of the program's own of that name.
+        // A function of a compiler-internal module (`$cmp.max`, shown `cmp.max`) by its key, not
+        // under a module of the program's own of that name.
         let fname = a.index.funcs[fi].name.clone();
         let lo = a.index.funcs[fi].span.lo;
         var key = fname.clone();
@@ -969,7 +969,7 @@ fn complete(a: *Analysis, uri: str, off0: i64, target: str) -> [dyn]Json {
         }
         out.push(item(l[..], CI_ENUM, format("enum"), doc[..]));
     }
-    // (The document's module's `use`s: R4b.)
+    // (The `use`s of the document's own module.)
     let h = a.home();
     if a.mm.list.len > h {
         for k in 0..a.mm.list[h].uses.len {
@@ -1032,7 +1032,7 @@ fn complete(a: *Analysis, uri: str, off0: i64, target: str) -> [dyn]Json {
 }
 
 /// Type `t` of table `from` made in table `to`, its struct, enum, parameter and trait ids kept
-/// (klc's `Type` values carry their ids, which the other analysis' tables then name).
+/// (a `Type` value carries its ids, which the other analysis' tables would then name).
 fn transplant(from: *const Tys, to: *Tys, t: i64) -> i64 {
     let n = from.nodes[t];
     match n.tag {
@@ -1059,9 +1059,8 @@ fn transplant(from: *const Tys, to: *Tys, t: i64) -> i64 {
 }
 
 /// The label an item keyed `key` has in the document: the key itself for the document's own (no
-/// `.`), else the name a `use m.{a}` of the document brings it in under (klc's `label`). A module
-/// seen in its program's analysis (R4b): its own are keyed `m.x`, and the program's file's
-/// (bare) it can't name.
+/// `.`), else the name a `use m.{a}` of the document brings it in under. A module seen in its
+/// program's analysis: its own are keyed `m.x`, and the program's file's (bare) it can't name.
 fn item_label(a: *const Analysis, key: str) -> Option<String> {
     let h = a.home();
     if h > 0 && h < a.mm.list.len {
@@ -1102,7 +1101,7 @@ fn qualified_as(line: str) -> bool {
 }
 
 /// Is the cursor (after the tokens `tk`, those before it) in a declaration's type parameter list,
-/// after a `:` or `+` (`fn max<T: `, `impl<T: Ord + `)? (Milestone U; klc's `in_bounds`.)
+/// after a `:` or `+` (`fn max<T: `, `impl<T: Ord + `)? (Milestone U.)
 fn in_bounds(tk: *const Toks) -> bool {
     let n = tk.toks.len;
     if n == 0 {
@@ -1129,8 +1128,7 @@ fn in_bounds(tk: *const Toks) -> bool {
     false
 }
 
-/// Is the `<` at `i` the start of a declaration's type parameter list (klc's
-/// `declares_generics`)?
+/// Is the `<` at `i` the start of a declaration's type parameter list?
 fn declares_generics(tk: *const Toks, i: i64) -> bool {
     match tk.toks[i].tok {
         Tok.Lt => {}
@@ -1163,7 +1161,7 @@ struct Scope {
 
 /// The type parameters in scope at the end of `tk`, by name (once each): those of the `fn`,
 /// `struct`, `enum` and `impl` headers whose item hasn't ended, found in the tokens so that they
-/// are there while the item doesn't parse (klc's `params_in_scope`).
+/// are there while the item doesn't parse.
 fn params_in_scope(tk: *const Toks) -> [dyn]String {
     var scopes: [dyn]Scope = [];
     var depth = 0;
@@ -1367,17 +1365,17 @@ fn near(p: str, dir: str, me: str, found: *[dyn]Near) {
 }
 
 /// The modules a `use` can name: klc's built-in libraries and the .kl files next to the document
-/// (and open documents there not yet saved) (klc's `module_names`).
+/// (and open documents there not yet saved).
 fn module_names(a: *const Analysis) -> [dyn]Json {
     let me = lsp_base.uri_to_path(a.uri[..]);
     let dir = format(parent_of(me[..]).unwrap_or(""));
     var found: [dyn]Near = [];
-    // (Rust's `read_dir("")` fails.)
+    // (There is no directory to read when the document has none: `read_dir("")` fails.)
     if dir.len > 0 {
         if let Ok(es) = fs.read_dir(dir[..]) {
             for e in es.iter() {
-                // (A name that isn't UTF-8 is read lossily, U+FFFD for each bad sequence, as klc's
-                // `to_string_lossy` on the stem and the file name: the answer stays valid JSON.)
+                // (A name that isn't UTF-8 is read lossily, U+FFFD for each bad sequence, as Rust's
+                // `to_string_lossy` does: the answer stays valid JSON.)
                 let (nm, _) = textfmt.lossy(e.name[..]);
                 let p = if dir[dir.len - 1] == '/' { format(dir, nm[..]) } else { format(dir, "/", nm[..]) };
                 near(p[..], dir[..], me[..], &found);
@@ -1406,8 +1404,7 @@ fn module_names(a: *const Analysis) -> [dyn]Json {
     out
 }
 
-/// The `pub` items of module `m`, with their signatures or types, and their doc comments (klc's
-/// `pub_items`).
+/// The `pub` items of module `m`, with their signatures or types, and their doc comments.
 fn pub_items(a: *Analysis, m: i64) -> [dyn]Json {
     var ks: [dyn]i64 = [];
     var los: [dyn]i64 = [];
@@ -1463,7 +1460,7 @@ fn pub_items(a: *Analysis, m: i64) -> [dyn]Json {
         let nm = format(a.sy.text(it.name));
         out.push(item(nm[..], k, detail, doc[..]));
     }
-    // klc's `os` library: its built-in `eprint` (milestone S).
+    // The `os` library's built-in `eprint` (milestone S).
     if m >= 0 && m < a.mm.list.len && a.mm.list[m].builtin && a.mm.list[m].name[..] == "os" {
         let bd = builtin_doc("eprint");
         out.push(item("eprint", CI_FUNCTION, format("eprint(values...)"), bd[..]));
@@ -1485,7 +1482,7 @@ fn global_type(a: *Analysis, key: str) -> String {
 }
 
 /// Completion in `use NAME.{...`: NAME's `pub` items. The line doesn't parse yet, so the module is
-/// found with `use NAME;` in its place (klc's `use_list`).
+/// found with `use NAME;` in its place.
 fn use_list(a: *Analysis, uri: str, name: str, off: i64, target: str) -> [dyn]Json {
     let t = a.text();
     let ls = line_start(t, off - a.base());
@@ -1506,8 +1503,7 @@ fn use_list(a: *Analysis, uri: str, name: str, off: i64, target: str) -> [dyn]Js
 }
 
 /// Does a type go where `before` ends (milestone I: `T.` there is a projection, `T.Item`)? After
-/// `->`, a `:` (not a struct literal's field, roughly), `<`, `as`, or a type's `*`, `[]`, `box`
-/// (klc's `in_type_position`).
+/// `->`, a `:` (not a struct literal's field, roughly), `<`, `as`, or a type's `*`, `[]`, `box`.
 fn in_type_position(before: str) -> bool {
     let b = unicode.trim_end(before);
     if ends_with(b, "->") || ends_with(b, "<") || ends_with(b, "[]") || ends_with(b, " as") || ends_with(b, " box") || ends_with(b, "*const") || (ends_with(b, "*") && !ends_with(b, "**")) {
@@ -1532,7 +1528,7 @@ fn in_type_position(before: str) -> bool {
 }
 
 /// After a number type's name (`u8.`, milestone I): the conversions' `from` and, for an integer
-/// type, `try_from`; then what `type_trait_items` finds (klc's `number_trait_items`).
+/// type, `try_from`; then what `type_trait_items` finds.
 fn number_trait_items(a: *Analysis, t: i64, pos: i64) -> [dyn]Json {
     let l = lsp_base.top(a).traits.lang;
     var out: [dyn]Json = [];
@@ -1555,7 +1551,7 @@ fn number_trait_items(a: *Analysis, t: i64, pos: i64) -> [dyn]Json {
 }
 
 /// After a type's name: its inherent constants, then the functions and constants of the traits
-/// the file sees with an `impl` for its head (klc's `type_trait_items`).
+/// the file sees with an `impl` for its head.
 fn type_trait_items(a: *Analysis, t: i64, pos: i64) -> [dyn]Json {
     var out = lsp_complete_traits.inherent_consts(a, t);
     let Some(h) = a.tys.head_of(t) else { return out };
@@ -1648,11 +1644,12 @@ fn drop_into_iter(out: [dyn]Json) -> [dyn]Json {
     kept
 }
 
-/// Completion after the `.` at `dot` (klc's `complete_member`).
+/// Completion after the `.` at `dot`.
 fn complete_member(a: *Analysis, uri: str, pdot: i64, poff: i64, target: str) -> [dyn]Json {
     let text_s = format(a.text());
     let t = text_s[..];
-    // (`dot` and `off` offsets in the document's text; `pdot` and `poff` positions: R4b.)
+    // (`dot` and `off` are offsets in the document's text; `pdot` and `poff` are positions, with
+    // the module's base added.)
     let b = a.base();
     let dot = pdot - b;
     let off = poff - b;
@@ -1733,7 +1730,7 @@ fn complete_member(a: *Analysis, uri: str, pdot: i64, poff: i64, target: str) ->
     let root = chain[0].clone();
     let root_ok = root.len > 0 && local_named(a, pdot, root[..]) < 0;
     if root_ok {
-        // (The document's module's `use`s: R4b.)
+        // (The `use`s of the document's own module.)
         if let Some(u) = a.mm.used(a.home(), root[..]) {
             if let Some(m) = u.dep {
                 // `module.`: its `pub` items; `module.Enum.`: the variants.
@@ -1989,8 +1986,7 @@ fn complete_member(a: *Analysis, uri: str, pdot: i64, poff: i64, target: str) ->
     out
 }
 
-/// Is `before`'s last line the header of a `for`, `while`, `if` or `match` (klc's lsp_sig.rs
-/// `in_header`)?
+/// Is `before`'s last line the header of a `for`, `while`, `if` or `match`?
 fn in_header(before: str) -> bool {
     var line = unicode.trim_start(before[line_start(before, before.len)..]);
     if line.len > 0 && line[0] == '}' {
@@ -2004,10 +2000,9 @@ fn in_header(before: str) -> bool {
 }
 
 /// Can a call on the receiver before `dot` (`chain`, its names from `cstart`: offsets in the
-/// document's text) move it
-/// (`into_iter`): a local or a field of one not reached through a view, or a value made there;
-/// not an element (`v[0].`), `(*p).`, a top-level variable, or a field through a view (klc's
-/// `receiver_movable`).
+/// document's text) move it (`into_iter`): a local or a field of one not reached through a view,
+/// or a value made there; not an element (`v[0].`), `(*p).`, a top-level variable, or a field
+/// through a view.
 fn receiver_movable(a: *const Analysis, chain: []const String, cstart: i64, dot: i64) -> bool {
     let t = a.text();
     var all_empty = true;
@@ -2098,7 +2093,7 @@ struct TraitArgs {
 /// The trait whose argument list `before` (the text up to the cursor) is inside (`Iterator`,
 /// `ops.Add`): the name before the last `<` not closed, on the same line (milestone I-b), and
 /// the names of the bindings already written in the list (`Item` of `Item = u64, `). None where
-/// the cursor is after the `=` of a binding (klc's `open_trait_args`).
+/// the cursor is after the `=` of a binding.
 fn open_trait_args(before: str) -> Option<TraitArgs> {
     let line = before[line_start(before, before.len)..];
     var depth = 0;
@@ -2162,8 +2157,8 @@ fn open_trait_args(before: str) -> Option<TraitArgs> {
     None
 }
 
-/// The types completion offers where a type is written: klc's and the program's (a trait's
-/// positional arguments, milestone I-b; klc's `complete_types`).
+/// The types completion offers where a type is written: the built-in ones and the program's (a
+/// trait's positional arguments, milestone I-b).
 fn complete_types(a: *const Analysis, start: i64) -> [dyn]Json {
     let _ = start;
     var out: [dyn]Json = [];

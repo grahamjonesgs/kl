@@ -1,14 +1,13 @@
-//! The language server's symbols: the document's outline (from klc's lsp.rs `symbols`, for the
-//! stress form's `documentSymbol`) and the workspace's symbols (`workspace_items`). Stage: tools
-//! (lsp). Entry points: `document_symbols` and `workspace_items` (called by lsp.kl),
-//! `outline` (the front-end hook), `attr_target` (the item a lint attribute would go on: L2's
-//! "allow on item", lsp_fix.kl).
+//! The language server's symbols: the document's outline (`documentSymbol`) and the
+//! workspace's symbols (`workspace_items`). Stage: tools (lsp). Entry points: `document_symbols`
+//! and `workspace_items` (called by lsp.kl), `outline` (the front-end hook), `attr_target` (the
+//! item a lint attribute would go on, for the "allow on item" quick fix of lsp_fix.kl).
 //!
 //! The front end's hook (pipeline.kl's `LSP_FRONT_HOOK`, before the checker) is `outline`, which
 //! calls `lsp_base.capture`: the analysis keeps the merged module, tree (without the bodies'
 //! expressions) and names. The outline is made from them at each request, for the document's
-//! module (any module of its program's analysis, R4b): each item's range from its first token to
-//! its end (decision 7), found in the document's tokens. A failed analysis has none.
+//! module (any module of its program's analysis): each item's range from its first token to
+//! its end, found in the document's tokens. A failed analysis has none.
 //!
 //! Relies on: lsp_base.kl (`Analysis`, `capture`), ast.kl, merge.kl, parser.kl, hir.kl, json.kl.
 //! Called through the hook installed by lsp_server.kl `Server.new`; `document_symbols` and
@@ -52,8 +51,8 @@ let SYM_STRUCT: i64 = 23;
 let SYM_EVENT: i64 = 24;
 let SYM_TYPE_PARAMETER: i64 = 26;
 
-/// `textDocument/documentSymbol`: the outline of the document's items (its module's, under a view:
-/// R4b), made from the merged module the analysis keeps (`lsp_base.capture`). A failed
+/// `textDocument/documentSymbol`: the outline of the document's items (its module's, under a view),
+/// made from the merged module the analysis keeps (`lsp_base.capture`). A failed
 /// analysis has none.
 pub fn document_symbols(a: *const Analysis) -> Json {
     let h = a.home();
@@ -116,7 +115,7 @@ pub fn workspace_items(a: *Analysis, query: str) -> [dyn]WsItem {
         let n = hir.shown(g.name[..]);
         ws_add(a, &out, n[..], if g.mutable { SYM_VARIABLE } else { SYM_CONSTANT }, g.span, query);
     }
-    // The program's traits (milestone W's review; the prelude's are klc's).
+    // The program's traits (the first nine are the prelude's).
     let tt = lsp_base.top(a);
     for i in 9..tt.traits.defs.len {
         ws_add(a, &out, tt.traits.defs[i].name[..], SYM_INTERFACE, tt.traits.defs[i].span, query);
@@ -124,12 +123,12 @@ pub fn workspace_items(a: *Analysis, query: str) -> [dyn]WsItem {
     out
 }
 
-/// One of `workspace_items`' items, if it is the user's and its name matches (klc's `add`).
+/// One of `workspace_items`' items, if it is the user's and its name matches.
 fn ws_add(a: *const Analysis, out: *[dyn]WsItem, name: str, kind: i64, sp: Span, query: str) {
     if sp.hi <= sp.lo {
         return;
     }
-    // Not klc's libraries: they aren't the workspace's.
+    // Not the compiler's libraries: they aren't the workspace's.
     var mine = a.in_main(sp.lo);
     if !mine {
         let m = a.mm.at(sp.lo as i64);
@@ -233,7 +232,7 @@ impl<'a> Ctx<'a> {
         }
     }
 
-    /// An item's whole span (decision 7, R4b): from its first token (its attributes, then the
+    /// An item's whole span: from its first token (its attributes, then the
     /// words before its name) to its end, the `}` closing its first `{` (`braces`: not a
     /// variable's, whose initializer may be a block) or the first `;`, outside brackets. `at` is
     /// a position in its head (its name). The name's span if `at` isn't at a token.
@@ -305,7 +304,7 @@ impl<'a> Ctx<'a> {
         o.done()
     }
 
-    /// The text of a type as written (klc's `type_text`: the document's bytes at its span).
+    /// The text of a type as written: the document's bytes at its span.
     fn type_text(self, t: i64) -> String {
         let sp = self.tree.types[t].span;
         let lo = sp.lo as i64 - self.base;
@@ -604,13 +603,13 @@ fn upper_hex(out: *String, v: Wide) {
     }
 }
 
-/// L2 (lsp_fix.kl's "allow `NAME` on `ITEM`"): the innermost item around position `pos` that
-/// takes a lint attribute (parser.kl `at_attr_target`: a function or method, a struct or enum, a
-/// top-level variable, a trait, an `impl`; not a `test fn`, a handler or a device), as its whole
-/// span (`full`, decision 7's: from its first token, its attributes and `pub` with it) and its
-/// name as the outline shows it (an `impl` as `impl TRAIT for TYPE`). None: no such item.
-/// `attr_target`'s tokens and lines of one file of an analysis, made once for every diagnostic
-/// of a request in that file (the L2 review's N9): `attr_lex` gives an empty one.
+/// For lsp_fix.kl's "allow `NAME` on `ITEM`": the innermost item around position `pos` that takes a
+/// lint attribute (parser.kl `at_attr_target`: a function or method, a struct or enum, a top-level
+/// variable, a trait, an `impl`; not a `test fn`, a handler or a device), as its whole span
+/// (`full`: from its first token, its attributes and `pub` with it) and its name as the outline
+/// shows it (an `impl` as `impl TRAIT for TYPE`). None: no such item. `attr_target`'s tokens and
+/// lines of one file of an analysis, made once for every diagnostic of a request in that file:
+/// `attr_lex` gives an empty one.
 pub struct AttrLex {
     file: i64,
     toks: [dyn]Token,
@@ -726,7 +725,7 @@ fn attr_item(c: *const Ctx, pos: u32) -> Option<(Span, String)> {
 }
 
 /// pipeline.kl's `LSP_FRONT_HOOK`: keeps the merged module for the analysis being made
-/// (`lsp_base.capture`), which `document_symbols` makes each module's outline from (R4b; `text`,
+/// (`lsp_base.capture`), which `document_symbols` makes each module's outline from (`text`,
 /// file 0's, is not needed).
 pub fn outline(m: *const Module, mm: *const merge.Modules, tree: *const Ast, sy: *const Syms, text: str) {
     let _ = text;

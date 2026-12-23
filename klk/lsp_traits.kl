@@ -1,7 +1,7 @@
-//! The language server on trait code (from klc's lsp_traits.rs; the hover and navigation parts):
-//! what answers a trait method's call and an operation (`==`, `<`, `print`, ...) for hover, go to
-//! definition, go to implementation and references; `x.into()`'s `From`; an associated item's
-//! use; `Self` where the checker records nothing; the family of a trait method. Stage: tools
+//! The language server on trait code (the hover and navigation parts): what answers a trait
+//! method's call and an operation (`==`, `<`, `print`, ...) for hover, go to definition,
+//! go to implementation and references; `x.into()`'s `From`; an associated item's use; `Self` where
+//! the checker records nothing; the family of a trait method. Stage: tools
 //! (lsp). The parts completion shares are lsp_common.kl's; completion's own are
 //! lsp_complete_traits.kl's.
 //!
@@ -22,7 +22,7 @@ use lsp_common;
 use lsp_common.{md_code, show, contains, same, trait_name};
 
 /// The type a use at `span` gives the trait `t`'s `Self` (from the type arguments the checker
-/// recorded there), if any (klc's `self_at`).
+/// recorded there), if any.
 fn self_at(a: *const Analysis, span: Span, t: i64) -> Option<i64> {
     let tt = lsp_base.top(a);
     if t < 0 || t >= tt.traits.defs.len {
@@ -52,9 +52,9 @@ pub struct Conversion {
     imp: i64,
 }
 
-/// `x.into()` or `x.try_into()` at `span` (milestone I, plan §28.4): the `from` (`try_from`) of
+/// `x.into()` or `x.try_into()` at `span` (plan §28.4): the `from` (`try_from`) of
 /// the program's `impl From<S> for T` it runs, and that `impl`; None for a built-in conversion or
-/// anything else (klc's `conversion_at`).
+/// anything else.
 pub fn conversion_at(a: *Analysis, span: Span, def: *const Def) -> Option<Conversion> {
     let f = match *def {
         Def.Func(f) => f,
@@ -110,7 +110,7 @@ pub fn conversion_at(a: *Analysis, span: Span, def: *const Def) -> Option<Conver
     Some(Conversion { func: ms[0], imp: i })
 }
 
-/// The last associated-item record at `span` (klc's `assoc.iter().rev().find`): its index, or -1.
+/// The last associated-item record at `span`: its index, or -1.
 fn assoc_rec(a: *const Analysis, span: Span) -> i64 {
     var k = a.index.assoc.len - 1;
     while k >= 0 {
@@ -122,8 +122,8 @@ fn assoc_rec(a: *const Analysis, span: Span) -> i64 {
     -1
 }
 
-/// What an associated item's use at `span` is there (milestone I): its type and the `impl` that
-/// gives it, in words for the hover; None where nothing was recorded (klc's `assoc_here`).
+/// What an associated item's use at `span` is there: its type and the `impl` that
+/// gives it, in words for the hover; None where nothing was recorded.
 pub fn assoc_here(a: *Analysis, span: Span, def: *const Def) -> Option<String> {
     let k = assoc_rec(a, span);
     if k < 0 {
@@ -175,9 +175,8 @@ fn text_ends_with(s: str, x: str) -> bool {
     s.len >= x.len && s[s.len - x.len..] == x
 }
 
-/// Where an associated item's use at `span` is given (milestone I): the `impl`'s `type Item =
-/// ...;` or `let MIN: ... = ...;` where the `impl` is known and writes it (klc's
-/// `assoc_target`).
+/// Where an associated item's use at `span` is given: the `impl`'s `type Item =
+/// ...;` or `let MIN: ... = ...;` where the `impl` is known and writes it.
 pub fn assoc_target(a: *const Analysis, span: Span, def: *const Def) -> Option<Span> {
     let k = assoc_rec(a, span);
     if k < 0 {
@@ -203,8 +202,7 @@ pub fn assoc_target(a: *const Analysis, span: Span, def: *const Def) -> Option<S
     None
 }
 
-/// What answers a use (at `span`) of the trait method's function `f`, in words for its hover
-/// (klc's `method_role`).
+/// What answers a use (at `span`) of the trait method's function `f`, in words for its hover.
 pub fn method_role(a: *Analysis, f: i64, span: Span) -> Option<String> {
     let tf = lsp_common.trait_fn(a, f)?;
     let t = tf.t;
@@ -233,7 +231,7 @@ pub fn method_role(a: *Analysis, f: i64, span: Span) -> Option<String> {
     if st < 0 {
         return Some(format(what, " ", kind, " of trait `", tname, "`"));
     }
-    // `x.into()` in generic code (milestone I): klc's rule, from the `From` bound.
+    // `x.into()` in generic code: the checker's rule, from the `From` bound.
     let l = lsp_base.top(a).traits.lang;
     let is_param = match a.tys.ty(st) {
         Type.Param(_) => true,
@@ -285,8 +283,8 @@ pub fn method_role(a: *Analysis, f: i64, span: Span) -> Option<String> {
     Some(format(kind, " of trait `", tname, "`, ", answer))
 }
 
-/// The operation (`==`, `<`, `print`, `drop`, ...) at `off`, with what answers it (klc's
-/// `op_at`): its record's index, or -1.
+/// The operation (`==`, `<`, `print`, `drop`, ...) at `off`, with what answers it:
+/// its record's index, or -1.
 pub fn op_at(a: *const Analysis, off: i64) -> i64 {
     var best = -1;
     var blen = 0;
@@ -304,8 +302,7 @@ pub fn op_at(a: *const Analysis, off: i64) -> i64 {
     best
 }
 
-/// Where an operation's answers are: each `impl`'s function, or a derive's attribute (klc's
-/// `op_targets`).
+/// Where an operation's answers are: each `impl`'s function, or a derive's attribute.
 pub fn op_targets(a: *const Analysis, answers: []const Answer) -> [dyn]Span {
     var out: [dyn]Span = [];
     let tt = lsp_base.top(a);
@@ -330,7 +327,7 @@ fn op_char(c: u8) -> bool {
     lsp_common.is_ident(c) || c == '.'
 }
 
-/// An operation's hover: what runs for each value (klc's `op_hover`).
+/// An operation's hover: what runs for each value.
 pub fn op_hover(a: *Analysis, span: Span, answers: []const Answer) -> String {
     let op = format(lsp_common.doc_text(a, span));
     var out: [dyn]String = [];
@@ -370,7 +367,7 @@ pub fn op_hover(a: *Analysis, span: Span, answers: []const Answer) -> String {
 }
 
 /// The functions of one trait method: its declaration and each `impl`'s (for `def` one of
-/// them); empty for anything else (klc's `family`).
+/// them); empty for anything else.
 pub fn family(a: *const Analysis, def: *const Def) -> [dyn]i64 {
     var out: [dyn]i64 = [];
     let f = match *def {
@@ -391,7 +388,7 @@ pub fn family(a: *const Analysis, def: *const Def) -> [dyn]i64 {
     out
 }
 
-/// Go to implementation at `off` (plan §25.13; klc's `implementations`).
+/// Go to implementation at `off` (plan §25.13).
 pub fn implementations(a: *Analysis, off: i64) -> [dyn]Span {
     let k = op_at(a, off);
     if k >= 0 {
@@ -486,7 +483,7 @@ pub fn implementations(a: *Analysis, off: i64) -> [dyn]Span {
     lsp_common.sort_dedup(spans)
 }
 
-/// The places an operation runs one of the functions `fns` (klc's `op_uses`).
+/// The places an operation runs one of the functions `fns`.
 pub fn op_uses(a: *const Analysis, fns: []const i64) -> [dyn]Span {
     var out: [dyn]Span = [];
     for r in a.index.ops.iter() {
@@ -513,8 +510,8 @@ pub struct Hov {
     text: String,
 }
 
-/// `Self` under the cursor where the checker records nothing (milestone W's review): in a
-/// trait, the type implementing it; in an `impl`, its type (klc's `self_hover`).
+/// `Self` under the cursor where the checker records nothing: in a
+/// trait, the type implementing it; in an `impl`, its type.
 pub fn self_hover(a: *const Analysis, off: i64) -> Option<Hov> {
     // (`lo` and `hi` offsets in the document's text, `span` at positions: R4b.)
     let t = a.text();

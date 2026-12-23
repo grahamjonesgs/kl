@@ -1,32 +1,32 @@
-//! The language server's base (ported from the Rust klc's lsp.rs): an analysis of a document and what
-//! every method needs of it. Stage: tools (lsp). Entry points: `analyze` (a document's `Analysis`,
-//! as klc's `analyze` makes it) and `probe_analysis` (an analysis that isn't a document's: told
-//! to the supervisor, so that a crash in it is klc's caught panic); `Lines` (UTF-16 positions),
-//! URI and path helpers (`uri_to_path`, `path_to_uri`, `library_copy`: the copies of klc's
-//! libraries an editor is shown), `diagnostics`, and `position`, `range`, `location`.
+//! The language server's base: an analysis of a document and what every method needs of it. Stage:
+//! tools (lsp). Entry points: `analyze` (a document's `Analysis`) and `probe_analysis` (an analysis
+//! that isn't a document's: told to the supervisor, so that a crash in it becomes the failed
+//! analysis); `Lines` (UTF-16 positions), URI and path helpers (`uri_to_path`, `path_to_uri`,
+//! `library_copy`: the copies of klc's libraries an editor is shown), `diagnostics`, and
+//! `position`, `range`, `location`.
 //!
 //! `Analysis` holds what one analysis found: the sources and modules, the diagnostics, the
 //! recorded index (ide.kl) and the type table at the end (`tys`; every type the index names is
 //! an id of it: `top` and `end` give the tables at `top_level` and at `enums`), the merged module
 //! with its tree and names (`m`, `mm`, `tree`, `sy`), the loop labels and the declarations.
 //!
-//! Lints (L2, SELF_HOSTING_PLAN §129): with `LINT` on (the server's `kl.lint`), a document's
-//! analysis runs the lint pass as `klc lint` does (lint.kl `editor_begin`, `editor_end`): its
-//! diagnostics are what `klc lint FILE` reports, the pass's from `Analysis.lints` on. `diagnostic_at`
-//! publishes a named warning with its `code`, the pass's with `source: "klc lint"`, the unused and
-//! unreachable ones tagged Unnecessary; one of the pass's in a file that isn't open is not shown.
-//! The `.kllint` files looked for are reads of the analysis. Probes are never linted.
+//! Lints: with `LINT` on (the server's `kl.lint`), a document's analysis runs the lint pass as `klc
+//! lint` does (lint.kl `editor_begin`, `editor_end`): its diagnostics are what `klc lint FILE`
+//! reports, the pass's from `Analysis.lints` on. `diagnostic_at` publishes a named warning with its
+//! `code`, the pass's with `source: "klc lint"`, the unused and unreachable ones tagged
+//! Unnecessary; one of the pass's in a file that isn't open is not shown. The `.kllint` files
+//! looked for are reads of the analysis. Probes are never linted.
 //!
-//! A program's analysis also answers its modules' requests (R4b, decision 9 (a)): `set_view` sees
+//! A program's analysis also answers its modules' requests: `set_view` sees
 //! it as module `m`'s document (`View`). Then the document's text (`text()`) is the module's file
 //! alone, base-relative: its offsets are the analysis' positions less `base()`, which `offset_at`,
 //! `pos_at` and `text_at` translate; `in_main` is that file, `home()` the module, `root_uri()`
 //! the program's file.
 //!
 //! The method families (lsp_hover.kl, lsp_nav.kl, ...) `use` this module (lsp_fix.kl and
-//! lsp_rename.kl also lsp_server.kl); the server (lsp.kl) uses them all. This module calls pipeline.kl `analyze_text` (the passes with
-//! recording on) and sets modules.kl `READ_HOOK`, so that modules are read from the open
-//! documents first.
+//! lsp_rename.kl also lsp_server.kl); the server (lsp.kl) uses them all. This module calls
+//! pipeline.kl `analyze_text` (the passes with recording on) and sets modules.kl `READ_HOOK`, so
+//! that modules are read from the open documents first.
 //!
 //! Invariants:
 //!  - The merged module and tree are captured while the front end has them: lsp_server.kl
@@ -34,13 +34,13 @@
 //!    `front` calls after merge and before collect; `outline` calls `capture` here, filling
 //!    `FRONT`, which `analyze` takes. The tree has no
 //!    expressions: `capture` copies every arena of the tree but `exprs`, so no method may expect
-//!    a body's expressions in it. Established in pipeline.kl `front`, relied on in `analyze` and every method that
-//!    reads `a.m`, `a.tree` or `a.sy`.
+//!    a body's expressions in it. Established in pipeline.kl `front`, relied on in `analyze` and
+//!    every method that reads `a.m`, `a.tree` or `a.sy`.
 //!  - After a failed analysis (`failed`) every table is empty and the one diagnostic is `FAILED`;
 //!    every method must cope with empty `mods`, `index` and `tys` (established in `analyze`).
 //!  - A position in the document is an analysis position; an offset into `text()` is one less
 //!    `base()` (0 but under a view). Every method that indexes the document's text translates
-//!    (R4b; relied on wherever `text()` is read).
+//!    (relied on wherever `text()` is read).
 use os;
 use c;
 use collections;
@@ -73,9 +73,9 @@ extern fn unlink(path: *const u8) -> i32;
 // ---- UTF-16 positions --------------------------------------------------------------------
 
 /// Line starts of a text, for UTF-16 positions. A UTF-8 byte order mark opening the text is no
-/// column, as in klc's diagnostics (`Source.locate`): line 0 starts after it (`start`), for a file
-/// read from the disk and for an open document's text alike (editors don't show it, and VS Code
-/// drops it from the document).
+/// column, as in the compiler's diagnostics (`Source.locate`): line 0 starts after it (`start`),
+/// for a file read from the disk and for an open document's text alike (editors don't show it, and
+/// VS Code drops it from the document).
 pub struct Lines {
     starts: [dyn]i64,
 }
@@ -186,8 +186,9 @@ fn hex_digit(b: u8) -> i64 {
     }
 }
 
-/// A `file://` URI's path, `%XX` decoded (Rust's `u8::from_str_radix` of the two bytes: `%+F`
-/// is 15 too), the bytes shown as Rust's `from_utf8_lossy` shows them; any other URI as it is.
+/// A `file://` URI's path, `%XX` decoded (the two bytes are read as `u8::from_str_radix`
+/// reads them: `%+F` is 15 too), the bytes shown as `from_utf8_lossy` shows them (an invalid one
+/// as U+FFFD); any other URI as it is.
 pub fn uri_to_path(uri: str) -> String {
     if uri.len < 7 || uri[..7] != "file://" {
         return format(uri);
@@ -251,7 +252,8 @@ pub fn library_dir() -> String {
     paths.join(paths.join(base[..], "klc")[..], "lib")
 }
 
-/// Does path `p` start with the directory `dir` (Rust's `Path::starts_with`: whole components)?
+/// Does path `p` start with the directory `dir` (whole components, as `Path::starts_with` takes
+/// them)?
 pub fn path_starts_with(p: str, dir: str) -> bool {
     let a = components(p);
     let d = components(dir);
@@ -266,7 +268,7 @@ pub fn path_starts_with(p: str, dir: str) -> bool {
     true
 }
 
-/// A path's components, as Rust's `Path::components` gives them: a leading `/` is one, `.`
+/// A path's components, as `Path::components` gives them: a leading `/` is one, `.`
 /// inside the path and empty ones are dropped (a leading `.` is kept).
 fn components(p: str) -> [dyn]String {
     var out: [dyn]String = [];
@@ -291,7 +293,7 @@ fn components(p: str) -> [dyn]String {
     out
 }
 
-/// `mkdir -p`, as Rust's `create_dir_all` (errors dropped: the write after it says).
+/// `mkdir -p` (errors dropped: the write after it says).
 fn create_dir_all(dir: str) {
     if dir.len == 0 || process.is_dir(dir) {
         return;
@@ -342,7 +344,7 @@ var CANON_KEYS: [dyn]String = [];
 var CANON_VALS: [dyn]String = [];
 
 /// The paths that couldn't be made canonical, remembered only while an analysis runs
-/// (`analyze_asking`: an analysis sees one file system; the R5b review's M1). A path missing on
+/// (`analyze_asking`: an analysis sees one file system). A path missing on
 /// the disk, such as a document never saved, cost a `realpath` at each `same_file` otherwise.
 var CANON_MISSING: [dyn]String = [];
 var CANON_MISSING_ON: bool = false;
@@ -378,7 +380,7 @@ pub fn canonical(p: str) -> Option<String> {
     }
 }
 
-/// A path as `same_file` compares it, worked out once (the R5b review's M1): the path, its
+/// A path as `same_file` compares it, worked out once: the path, its
 /// components and its canonical path, if it has one.
 pub struct FileKey {
     path: String,
@@ -434,8 +436,8 @@ fn same_parts(a: []const String, b: []const String) -> bool {
     true
 }
 
-/// Is `a` the file `b`? (As klc's: Rust's `Path` equality compares components, so `/d/./f`,
-/// `/d//f` and `/d/f` are one path even where none is on disk; KF11.)
+/// Is `a` the file `b`? (Components are compared, as `Path` equality does, so `/d/./f`,
+/// `/d//f` and `/d/f` are one path even where none is on disk.)
 pub fn same_file(a: str, b: str) -> bool {
     if a == b {
         return true;
@@ -477,7 +479,7 @@ pub fn has_main(text: str) -> bool {
 
 // ---- the analysis -----------------------------------------------------------------------
 
-/// An open document as an analysis saw it: its URI, path and text (klc's `OpenDoc`: a probe of
+/// An open document as an analysis saw it: its URI, path and text (a probe of
 /// the document reads the modules among them, as the analysis did).
 pub struct OpenRef {
     path: String,
@@ -485,8 +487,8 @@ pub struct OpenRef {
     text: String,
 }
 
-/// What one analysis of a document's text found (klc's lsp.rs `Analysis`). The method families
-/// of SH6f2/f3 add what they need (the recorded index, the tree) here and in `analyze`.
+/// What one analysis of a document's text found (`analyze` makes it from what the front end
+/// captured and the passes recorded).
 pub struct Analysis {
     /// The document's URI, as the client gave it.
     uri: String,
@@ -496,9 +498,9 @@ pub struct Analysis {
     /// modules: that program's analysis gives this document's diagnostics.
     program: Option<String>,
     /// That program's other modules, loaded for their devices (`analyze`'s `context`): with
-    /// `program`, what lsp_server.kl `program_of` chose (R2 compares it at each use).
+    /// `program`, what lsp_server.kl `program_of` chose (it is compared at each use).
     context: [dyn]String,
-    /// Every path the loader looked up, and what it found (`read_open`; R2). Empty after a
+    /// Every path the loader looked up, and what it found (`read_open`). Empty after a
     /// failed analysis.
     reads: [dyn]ReadRec,
     src: Source,
@@ -506,8 +508,8 @@ pub struct Analysis {
     /// The modules (the document is module 0); empty after a failed analysis.
     mods: [dyn]modules.ModInfo,
     diags: [dyn]Diag,
-    /// klc's failed analysis ("klc's checker failed"): the supervisor's poisoned documents keep
-    /// it across a worker's restart (super.kl).
+    /// The failed analysis (its one diagnostic is `FAILED`): the supervisor's poisoned documents
+    /// keep it across a worker's restart (super.kl).
     failed: bool,
     /// The last phase it ran (pipeline.kl `Analyzed.reached`; `REACHED_FRONT` when failed): a
     /// program's analysis that stopped early may hide its modules' later errors (`hides`).
@@ -516,36 +518,36 @@ pub struct Analysis {
     /// failed): the fallback takes a module's diagnostics of the phases its program's analysis
     /// didn't reach (`own_diagnostics`).
     ends: [dyn]i64,
-    /// What the analysis recorded (ide.kl, klc's `ide::take`; empty after a failed analysis):
-    /// SH6f2's methods read it.
+    /// What the analysis recorded (ide.kl; empty after a failed analysis): the
+    /// method families read it.
     index: ide.Index,
     /// The type table at the end of the analysis (whole: it can make types): the index's types
     /// are its ids. A fresh table when nothing was checked.
     tys: Tys,
-    /// The merged module (klc's `a.module`: its items and `impl` headers) and its modules
-    /// (`a.module.mods`), the tree they index without the bodies' expressions (which the checker
+    /// The merged module (its items and `impl` headers) and its modules,
+    /// the tree they index without the bodies' expressions (which the checker
     /// gives back as it goes), and the names; as the front end made them (`capture`). Empty
     /// after a failed analysis.
     m: ast.Module,
     mm: merge.Modules,
     tree: ast.Ast,
     sy: Syms,
-    /// The loop labels of the document's items (klc's lsp_rename.rs `labels`), found while the
+    /// The loop labels of the document's items (`labels`), found while the
     /// bodies were there.
     labels: [dyn]LabelInfo,
-    /// The declarations of the items, matched to the checker's ids (klc's `decls`).
+    /// The declarations of the items, matched to the checker's ids.
     decls: [dyn]ide.Use,
-    /// Set while a request about one of this program's modules reads this analysis (R4b,
-    /// SELF_HOSTING_PLAN §123: decision 9 (a); lsp_server.kl `viewed` sets it, `unview` clears it
-    /// as the request ends): the module is then the document. None otherwise.
+    /// Set while a request about one of this program's modules reads this analysis (lsp_server.kl
+    /// `viewed` sets it, `unview` clears it as the request ends): the module is then the document.
+    /// None otherwise.
     view: Option<View>,
-    /// L2 (SELF_HOSTING_PLAN §129): the lints. An analysis made with lints on (`LINT`, not a
-    /// probe's) is `linted`: its diagnostics are what `klc lint` reports (lint.kl `editor_end`),
-    /// klc's own warnings at their levels and with their names, the lint pass's from `lints` on;
-    /// `probes` says, for each of those, whether its fixes are offered only when the program
-    /// with their edits checks; `attributes`, whether "allow on item" may be offered (not under
-    /// a `.kllint` that says `attributes no`), and `scopes`, the program's lint attributes
-    /// (where one would undo it). Not linted: `lints` is `diags.len`.
+    /// The lints. An analysis made with lints on (`LINT`, not a probe's) is `linted`: its
+    /// diagnostics are what `klc lint` reports (lint.kl `editor_end`), the compiler's own warnings
+    /// at their levels and with their names, the lint pass's from `lints` on; `probes` says, for
+    /// each of those, whether its fixes are offered only when the program with their edits checks;
+    /// `attributes`, whether "allow on item" may be offered (not under a `.kllint` that says
+    /// `attributes no`), and `scopes`, the program's lint attributes (where one would undo it). Not
+    /// linted: `lints` is `diags.len`.
     linted: bool,
     lints: i64,
     probes: [dyn]bool,
@@ -566,7 +568,7 @@ pub struct View {
     lines: Lines,
 }
 
-/// A loop label (klc's lsp_rename.rs `LabelInfo`): its declaration (with the quote), the
+/// A loop label: its declaration (with the quote), the
 /// loop, and each place it is written (the declaration and every `break`/`continue` naming it).
 pub struct LabelInfo {
     name: String,
@@ -595,7 +597,7 @@ pub fn capture(m: *const ast.Module, mm: *const merge.Modules, tree: *const ast.
     var labels: [dyn]LabelInfo = [];
     var stack: [dyn]i64 = [];
     // (Every module's but the library's: a module's document reads them in its program's
-    // analysis, R4b.)
+    // analysis.)
     for it in m.items.iter() {
         match *it {
             ast.Item.Fn(f) => {
@@ -657,13 +659,13 @@ pub fn capture(m: *const ast.Module, mm: *const merge.Modules, tree: *const ast.
     FRONT = Some(Front { m: m.clone(), mm: mm.clone(), tree: t, sy: sy.clone(), labels: labels });
 }
 
-/// Is position `pos` the program's (a module's, not klc's library's)?
+/// Is position `pos` the program's (a module's, not the compiler's library's)?
 fn users(mm: *const merge.Modules, pos: i64) -> bool {
     let i = mm.at(pos);
     i < 0 || i >= mm.list.len || !mm.list[i].builtin
 }
 
-// ---- labels (klc's lsp_rename.rs `labels`) -------------------------------------------------
+// ---- labels -------------------------------------------------
 
 fn label_block(tree: *const ast.Ast, sy: *const Syms, b: i64, stack: *[dyn]i64, out: *[dyn]LabelInfo) {
     if b < 0 || b >= tree.blocks.len {
@@ -851,12 +853,12 @@ fn label_expr(tree: *const ast.Ast, sy: *const Syms, id: i64, stack: *[dyn]i64, 
         ast.ExprKind.Block(b) => label_block(tree, sy, b, stack, out),
         ast.ExprKind.Critical(b) => label_block(tree, sy, b, stack, out),
         ast.ExprKind.Unsafe(b) => label_block(tree, sy, b, stack, out),
-        // A closure's body sees no label outside it (milestone J, plan §30.5.8).
+        // A closure's body sees no label outside it.
         ast.ExprKind.Closure(cl) => {
             var fresh: [dyn]i64 = [];
             label_expr(tree, sy, tree.closures[cl].body, &fresh, out);
         }
-        // A labelled block (milestone Q): its label, as a loop's.
+        // A labelled block: its label, as a loop's.
         ast.ExprKind.LabeledBlock(l, b) => {
             label_push(sy, l, e.span, stack, out);
             label_block(tree, sy, b, stack, out);
@@ -918,7 +920,7 @@ impl Analysis {
     }
 
     /// Where the document's text starts among the analysis' positions: 0, or under a view the
-    /// module's file's `base` (R4b).
+    /// module's file's `base`.
     pub fn base(self) -> i64 {
         match self.view {
             Some(v) => self.src.files[v.k].base,
@@ -974,10 +976,9 @@ impl Analysis {
     }
 }
 
-/// See program analysis `a` as its module `m`'s document `uri` (`View`; R4b, SELF_HOSTING_PLAN
-/// §123): `uri` and `lines` become the module's, `text()` its file's, `in_main` its file. False
-/// (nothing set) when `m` has no file of its own or a view is set. The module's part file, if
-/// `uri` is one (P8b), is the document.
+/// See program analysis `a` as its module `m`'s document `uri` (`View`): `uri` and `lines` become
+/// the module's, `text()` its file's, `in_main` its file. False (nothing set) when `m` has no file
+/// of its own or a view is set. The module's part file, if `uri` is one, is the document.
 pub fn set_view(a: *Analysis, m: i64, uri: str) -> bool {
     if a.view.is_some() {
         return false;
@@ -995,8 +996,9 @@ pub fn set_view(a: *Analysis, m: i64, uri: str) -> bool {
     true
 }
 
-/// The file `set_view` sees as module `m`'s document at `path`: the part file whose path it is
-/// (P8b), else the module's own file; its index in `a.src.files`, or -1 (no module `m`).
+/// The file `set_view` sees as module `m`'s document at `path`: the part file whose path it is (a
+/// `part NAME;` of the module), else the module's own file; its index in `a.src.files`, or -1 (no
+/// module `m`).
 pub fn view_file(a: *const Analysis, m: i64, path: str) -> i64 {
     if m <= 0 || m >= a.mods.len {
         return -1;
@@ -1012,7 +1014,7 @@ pub fn view_file(a: *const Analysis, m: i64, path: str) -> i64 {
 
 /// Did analysis `a` check `text` as the file `set_view` would see as module `m`'s document at
 /// `path` (`view_file`)? `checked_text` for one file: a part's text equal to another file of the
-/// module's doesn't count (R4b's review, n2).
+/// module's doesn't count.
 pub fn checked_view(a: *const Analysis, m: i64, path: str, text: str) -> bool {
     let k = view_file(a, m, path);
     k > 0 && a.src.files[k].text[..] == text
@@ -1029,9 +1031,9 @@ pub fn clear_view(a: *Analysis) {
 /// The open documents (the analysis' `open`), for the analysis' module reader.
 var OPEN: [dyn]OpenRef = [];
 
-/// One path an analysis' loader looked up (R2, SELF_HOSTING_PLAN §89): what it found there and
-/// where, the open document that is that file or the disk. The server keeps an analysis while
-/// every one of its reads would find the same now (lsp_server.kl `reads_hold`, `check_disk`).
+/// One path an analysis' loader looked up: what it found there and where, the open document that is
+/// that file or the disk. The server keeps an analysis while every one of its reads would find the
+/// same now (lsp_server.kl `reads_hold`, `check_disk`).
 pub struct ReadRec {
     /// The path as the loader asked for it (compared with `same_file`, never as a string).
     path: String,
@@ -1101,7 +1103,7 @@ pub fn same_found(a: *const Found, b: *const Found) -> bool {
 
 /// modules.kl's `READ_HOOK` while an analysis runs: the open document that is file `p`, else
 /// the disk's text of it. Every module read of an analysis comes here (modules.kl `read_disk`,
-/// `own_library`), so each is recorded (`READS`, R2): found or not, and where. Missing or
+/// `own_library`), so each is recorded (`READS`): found or not, and where. Missing or
 /// unreadable on the disk: None, and the loader reads it itself (finding the same).
 fn read_open(p: str) -> Option<String> {
     var o = false;
@@ -1134,14 +1136,14 @@ fn read_open(p: str) -> Option<String> {
     out
 }
 
-/// L2: the server's `kl.lint` (lsp_server.kl `set_lint`; on in the server, off elsewhere): a
+/// The server's `kl.lint` (lsp_server.kl `set_lint`; on in the server, off elsewhere): a
 /// document's analysis (`analyze`, never a probe's) runs the lint pass and shows what `klc lint`
 /// reports.
 pub var LINT: bool = false;
 
-/// R5 (SELF_HOSTING_PLAN §130, §134): has the analysis under way looked up the file `k` (`READS`,
+/// Has the analysis under way looked up the file `k` (`READS`,
 /// as `same_file` compares paths), in its lookups from the `from`th on? Every module read is
-/// looked up when the front end loads them, before the checker runs. (§134.8: lsp_server.kl
+/// looked up when the front end loads them, before the checker runs. (lsp_server.kl
 /// `stale_now` asks each path once for the lookups so far, then only for those made since.)
 pub fn reading_from(k: *const FileKey, from: i64) -> bool {
     let rs = take(&READS);
@@ -1161,13 +1163,13 @@ pub fn reads_made() -> i64 {
     READS.len
 }
 
-/// The message of an analysis klc's checker failed on (klc catches the panic).
+/// The message of a failed analysis: the checker hit an internal error on the document.
 pub let FAILED: str = "klc's checker failed on this file (an internal error); please report it";
 
-/// Analyse a document's text (klc's `analyze`): `open` holds the open documents' texts, read for
-/// the modules. `context`, the other modules of the open program this
-/// document is a module of, loaded for their devices (klc's `Files.context`). `failed`: the analysis
-/// klc gives when its checker panicked (the supervisor's poisoned analysis).
+/// Analyse a document's text: `open` holds the open documents' texts, read for the modules.
+/// `context`, the other modules of the open program this document is a module of, loaded for
+/// their devices. `failed`: make the failed analysis, as when the checker crashed on the document
+/// (the supervisor's poisoned analysis).
 pub fn analyze(uri: str, text: String, target: str, open: [dyn]OpenRef, context: []const String, program: Option<String>, failed: bool) -> Analysis {
     match analyze_asking(uri, text, target, open, context, program, failed, None) {
         Some(a) => a,
@@ -1175,7 +1177,7 @@ pub fn analyze(uri: str, text: String, target: str, open: [dyn]OpenRef, context:
     }
 }
 
-/// `analyze`, with `cancel` (R5, SELF_HOSTING_PLAN §134; lsp_server.kl `stale`, only for the
+/// `analyze`, with `cancel` (lsp_server.kl `stale`, only for the
 /// analysis a publish makes) as pipeline.kl's `CANCEL_HOOK` while the analysis runs: None when it
 /// said the analysis is stale at one of its cancel points (`Analyzed.abandoned`), and nothing of
 /// it is kept.
@@ -1198,7 +1200,7 @@ pub fn analyze_asking(uri: str, text: String, target: str, open: [dyn]OpenRef, c
     for x in context.iter() {
         ctx.push(x.clone());
     }
-    // (L2: the lint pass, as `klc lint` runs it, in a document's analysis with lints on; a
+    // (The lint pass, as `klc lint` runs it, in a document's analysis with lints on; a
     // `.kllint` it refuses installs nothing, and `editor_end` says so.)
     let linted = LINT;
     if linted {
@@ -1221,7 +1223,7 @@ pub fn analyze_asking(uri: str, text: String, target: str, open: [dyn]OpenRef, c
     let open = take(&OPEN);
     let reads = take(&READS);
     if r.abandoned {
-        // (R5: stale; dropped unread. L2: the lint pass' hooks removed and what it found
+        // (Stale: dropped unread. The lint pass' hooks removed and what it found
         // dropped first (`editor_drop`), so that the next analysis, a probe's or one with
         // lints off, runs no rule; `editor_end` isn't asked, as the analysis has no sources.)
         if linted {
@@ -1239,7 +1241,7 @@ pub fn analyze_asking(uri: str, text: String, target: str, open: [dyn]OpenRef, c
         ld = lint.Linted { diags: take(&r.diags.list), from: n, probes: [], attributes: true, scopes: [] };
     }
     if r.failed {
-        // (The bridge's internal error: klc's failed analysis, as above.)
+        // (The bridge's internal error: the failed analysis, as above.)
         drop(take(&FRONT));
         let t = r.src.files[0].text.clone();
         return Some(analyze(uri, t, target, open, context, program, true));
@@ -1253,13 +1255,12 @@ pub fn analyze_asking(uri: str, text: String, target: str, open: [dyn]OpenRef, c
     Some(a)
 }
 
-/// An analysis that isn't a document's (klc's `analyze` called outside `with_analysis`): a probe
+/// An analysis that isn't a document's: a probe
 /// of completion or signature help, rename's fresh analysis of the document, the programs a
 /// module's item is renamed in, and an edited program checked again (rename, quick fixes).
 ///
-/// Each is told to the supervisor (`lsp_log.probe_start`, SH6g): a real checker crash in one kills
-/// the worker where klc catches it, and the supervisor gives the request again with that probe
-/// klc's failed analysis.
+/// Each is told to the supervisor (`lsp_log.probe_start`): a real checker crash in one kills
+/// the worker, and the supervisor gives the request again with that probe the failed analysis.
 pub fn probe_analysis(uri: str, text: String, target: str, open: [dyn]OpenRef, context: []const String, program: Option<String>) -> Analysis {
     let failed = lsp_log.probe_start();
     // (A probe is never linted: its diagnostics are only compared for errors.)
@@ -1267,7 +1268,7 @@ pub fn probe_analysis(uri: str, text: String, target: str, open: [dyn]OpenRef, c
     LINT = false;
     let a = analyze(uri, text, target, open, context, program, failed);
     LINT = was;
-    // (The bridge's internal error: klc's failed analysis, its panic caught.)
+    // (The bridge's internal error: the failed analysis.)
     if a.failed && !failed {
         lsp_log.PROBES.panicked = true;
     }
@@ -1291,8 +1292,9 @@ fn empty_modules() -> merge.Modules {
     merge.Modules { list: [], imports: [], items: collections.HashMap.new(), keys: collections.HashSet.new(), devices: collections.HashSet.new(), j_regions: [] }
 }
 
-/// The type tables as klc's `Index` keeps them: the parameters and traits as at `top_level`, the
-/// structs and enums as at `enums` (each the end table when the snapshot wasn't taken).
+/// The type tables as the index (ide.kl `Index`) keeps them: the parameters and traits as at
+/// `top_level`, the structs and enums as at `enums` (each the end table when the snapshot wasn't
+/// taken).
 pub fn top(a: *const Analysis) -> *const Tys {
     if a.index.tys_top.len > 0 { &a.index.tys_top[0] } else { &a.tys }
 }
@@ -1301,8 +1303,7 @@ pub fn end(a: *const Analysis) -> *const Tys {
     if a.index.tys_end.len > 0 { &a.index.tys_end[0] } else { top(a) }
 }
 
-/// The parameter `p` of type parameter list `l` is declared at `sp`: its id (klc's
-/// `ix.params.iter().position(|x| x.span == sp)`), or -1.
+/// The type parameter declared at `sp`: its id in `t`'s `params`, or -1.
 fn param_at(t: *const Tys, sp: Span) -> i64 {
     for i in 0..t.params.len {
         if t.params[i].span.lo == sp.lo && t.params[i].span.hi == sp.hi {
@@ -1327,7 +1328,7 @@ fn same(x: Span, y: Span) -> bool {
     x.lo == y.lo && x.hi == y.hi
 }
 
-/// The declarations of the items, matched to the checker's ids (klc's `declarations`).
+/// The declarations of the items, matched to the checker's ids .
 fn declarations(a: *const Analysis) -> [dyn]ide.Use {
     let ix = &a.index;
     let tt = top(a);
@@ -1351,7 +1352,7 @@ fn declarations(a: *const Analysis) -> [dyn]ide.Use {
                         break;
                     }
                 }
-                // Its type parameters, and its `impl`'s (milestone U).
+                // Its type parameters, and its `impl`'s.
                 push_params(a, f.generics, &out);
                 if let Some(m) = f.method {
                     push_params(a, m.generics, &out);
@@ -1437,7 +1438,7 @@ fn declarations(a: *const Analysis) -> [dyn]ide.Use {
     out
 }
 
-/// The module whose text holds position `pos` (klc's `Modules::at`).
+/// The module whose text holds position `pos`: the last whose base is not after it, 0 if none.
 pub fn mod_at(mods: []const modules.ModInfo, pos: i64) -> i64 {
     var i = mods.len - 1;
     while i >= 0 {
@@ -1449,9 +1450,9 @@ pub fn mod_at(mods: []const modules.ModInfo, pos: i64) -> i64 {
     0
 }
 
-/// The module of analysis `a` that is the file `path` (its index in `a.mods`; the document
-/// itself, module 0, is never one), or -1 (lsp_server.kl `program_of`, `publish`). A part's file
-/// (P8b) gives its module, 0 for a part of the document's own: a part of a program is shown by
+/// The module of analysis `a` that is the file `path` (its index in `a.mods`; the document itself,
+/// module 0, is never one), or -1 (lsp_server.kl `program_of`, `publish`). A part's file (`part
+/// NAME;`) gives its module, 0 for a part of the document's own: a part of a program is shown by
 /// the program's analysis, as its modules are.
 pub fn module_index(a: *const Analysis, path: str) -> i64 {
     for i in 1..a.mods.len {
@@ -1471,7 +1472,7 @@ pub fn module_index(a: *const Analysis, path: str) -> i64 {
     -1
 }
 
-/// The file of module `m`'s own text, not a part's (P8b): its index in `a.src.files`, or -1.
+/// The file of module `m`'s own text, not a part's: its index in `a.src.files`, or -1.
 pub fn own_file(a: *const Analysis, m: i64) -> i64 {
     if m < 0 || m >= a.mods.len {
         return -1;
@@ -1497,7 +1498,7 @@ pub fn checked_text(a: *const Analysis, m: i64, text: str) -> bool {
     if a.src.files[k].text[..] == text {
         return true;
     }
-    // (P8b: or one of its parts, a part's file being shown.)
+    // (Or one of its parts, a part's file being shown.)
     for p in a.mods[m].parts.iter() {
         let pk = a.src.file_at(p.base as u32);
         if a.src.files[pk].text[..] == text {
@@ -1507,16 +1508,15 @@ pub fn checked_text(a: *const Analysis, m: i64, text: str) -> bool {
     false
 }
 
-/// Can analysis `a` (a program's, or a module of no open program's) hide errors of its module
-/// `m` (an index in `a.mods`)? (R3's fallback, Graham's decision 9 (b), SELF_HOSTING_PLAN §92.8
-/// and §92.10, lsp_server.kl `publish`.) Yes when it stopped before its last phase (`reached`:
-/// an error anywhere in the program stops the later phases for every module) and shows no error
-/// in `m`. Then it shows `m`'s diagnostics of the phases up to `reached` alone. Otherwise it
-/// shows all `m` has: every phase ran, or `m` has an error of its own there, and a module with
-/// one has its own analysis stop at that phase too (but for an error that depends on the
-/// program's file: a module's variable that the program's `every` handler also uses "must be
-/// `shared`", contexts.kl, and the module's own analysis, with no handler, doesn't say so; that
-/// case keeps the module's later errors hidden, OPEN_ITEMS).
+/// Can analysis `a` (a program's, or a module of no open program's) hide errors of its module `m`
+/// (an index in `a.mods`)? (For the fallback of lsp_server.kl `publish`.) Yes when it stopped
+/// before its last phase (`reached`: an error anywhere in the program stops the later phases for
+/// every module) and shows no error in `m`. Then it shows `m`'s diagnostics of the phases up to
+/// `reached` alone. Otherwise it shows all `m` has: every phase ran, or `m` has an error of its own
+/// there, and a module with one has its own analysis stop at that phase too (but for an error that
+/// depends on the program's file: a module's variable that the program's `every` handler also uses
+/// "must be `shared`", contexts.kl, and the module's own analysis, with no handler, doesn't say so;
+/// that case keeps the module's later errors hidden, OPEN_ITEMS).
 pub fn hides(a: *const Analysis, m: i64) -> bool {
     if a.failed || a.reached == pipeline.REACHED_ALL || m <= 0 {
         return false;
@@ -1583,7 +1583,7 @@ pub fn range(a: *const Analysis, sp: Span) -> Json {
     Obj.new().put("start", position(l0, c0)).put("end", position(l1, c1)).done()
 }
 
-/// The last component of a path (Rust's `rsplit('/').next()`).
+/// The last component of a path.
 pub fn last_part(p: str) -> str {
     var i = p.len;
     while i > 0 && p[i - 1] != '/' {
@@ -1600,11 +1600,11 @@ pub fn file_uri(a: *const Analysis, pos: u32) -> String {
     }
     let m = mod_at(a.mods[..], pos as i64);
     if m == 0 && a.view.is_some() && a.src.file_at(pos) == 0 {
-        // (Under a view, the program's file: R4b.)
+        // (Under a view, the program's file.)
         return format(a.root_uri());
     }
     if m < a.mods.len {
-        // (P8b: a part's file is its own.)
+        // (A part's file is its own.)
         var file = a.mods[m].disk.clone();
         if let Some(pi) = modules.part_at(&a.mods[m], a.src.files[a.src.file_at(pos)].base) {
             file = Some(a.mods[m].parts[pi].path.clone());
@@ -1646,19 +1646,18 @@ pub struct Shown {
     d: Json,
 }
 
-/// The analysis' diagnostics in order of where they start (klc's stable sort).
+/// The analysis' diagnostics in order of where they start (stable).
 pub fn diagnostics(a: *const Analysis) -> [dyn]Shown {
     diagnostics_of(a, -1)
 }
 
 /// `diagnostics`, of those in the document's own text alone, from the phases after `after`
-/// (`Analysis.ends`; none if the analysis didn't get past it; all if `after` is -1; a failed analysis' one, klc's
-/// "checker failed", whatever `after`). R3's fallback, lsp_server.kl
-/// `publish`: a module analysed on its own gives its own diagnostics of the phases no analysis
-/// that shows the module reached (those of the modules it loads are their own analyses' to show;
-/// the earlier phases' are shown by those analyses, which name the module's items from the
-/// program, `m1.Cell`, where its own names them bare, `Cell`, so the two copies wouldn't dedup:
-/// the 9 (b) review's MAJOR 1).
+/// (`Analysis.ends`; none if the analysis didn't get past it; all if `after` is -1; a failed
+/// analysis' one, "checker failed", whatever `after`). For the fallback of lsp_server.kl `publish`:
+/// a module analysed on its own gives its own diagnostics of the phases no analysis that shows the
+/// module reached (those of the modules it loads are their own analyses' to show; the earlier
+/// phases' are shown by those analyses, which name the module's items from the program, `m1.Cell`,
+/// where its own names them bare, `Cell`, so the two copies wouldn't dedup).
 pub fn own_diagnostics(a: *const Analysis, after: i64) -> [dyn]Shown {
     if a.failed || after < 0 {
         return diagnostics_of(a, 0);
@@ -1672,7 +1671,7 @@ pub fn own_diagnostics(a: *const Analysis, after: i64) -> [dyn]Shown {
 fn diagnostics_of(a: *const Analysis, from: i64) -> [dyn]Shown {
     var order: [dyn]i64 = [];
     for i in 0..a.diags.len {
-        // (L2: the fallback's own diagnostics, `from` >= 0, show no lint: its program's analysis
+        // (The fallback's own diagnostics, `from` >= 0, show no lint: its program's analysis
         // stopped at an error, and an error hides every lint.)
         if from < 0 || i >= from && i < a.lints && a.in_main(a.diags[i].span.lo) {
             order.push(i);
@@ -1690,7 +1689,7 @@ fn diagnostics_of(a: *const Analysis, from: i64) -> [dyn]Shown {
 }
 
 /// The `i`th diagnostic of `a` as published (`diagnostic`), or None: a warning of the lint
-/// pass's (L2: `Analysis.lints`) in a file that isn't open is not shown at its `use`, as an
+/// pass's (`Analysis.lints`) in a file that isn't open is not shown at its `use`, as an
 /// error is (one at deny is an error, and is shown there).
 pub fn diagnostic_at(a: *const Analysis, i: i64) -> Option<Shown> {
     let d = &a.diags[i];
@@ -1710,7 +1709,7 @@ pub fn diagnostic_at(a: *const Analysis, i: i64) -> Option<Shown> {
     Some(shown_diag(a, d, rule))
 }
 
-/// The lints whose code an editor greys out (L2: `tags: [1]`, Unnecessary): an unused binding,
+/// The lints whose code an editor greys out (`tags: [1]`, Unnecessary): an unused binding,
 /// `use` or parameter, a function nothing calls, code nothing reaches.
 fn unnecessary(name: str) -> bool {
     name == "unused_variable" || name == "unused_import" || name == "unused_param" || name == "dead_code" || name == "unreachable_code"
@@ -1724,7 +1723,7 @@ pub fn diagnostic(a: *const Analysis, d: *const Diag) -> Shown {
 }
 
 /// `diagnostic`; `rule`: the lint pass's (`source` "klc lint"). In a linted analysis a named
-/// warning (a rule's, or one of klc's own, L7) carries its name as its `code`, and tags as
+/// warning (a rule's, or one of the compiler's own) carries its name as its `code`, and tags as
 /// `unnecessary` says.
 fn shown_diag(a: *const Analysis, d: *const Diag, rule: bool) -> Shown {
     var msg = d.msg.clone();
@@ -1769,7 +1768,7 @@ fn shown_diag(a: *const Analysis, d: *const Diag, rule: bool) -> Shown {
             if let Some(v) = a.mods[m].via {
                 via = v;
             }
-            // (P8b: a part of the document's own module, at its `part NAME;`.)
+            // (A part of the document's own module, at its `part NAME;`.)
             if let Some(pi) = modules.part_at(&a.mods[m], a.src.files[loc.file].base) {
                 if a.in_main(a.mods[m].parts[pi].span.lo) {
                     via = a.mods[m].parts[pi].span;
@@ -1789,7 +1788,7 @@ fn shown_diag(a: *const Analysis, d: *const Diag, rule: bool) -> Shown {
             }
             k -= 1;
         }
-        // (The program's document, as published, under a view: R4b.)
+        // (The program's document, as published, under a view.)
         on = format(a.root_uri());
         span = match made {
             Some(sp) => sp,
@@ -1823,7 +1822,7 @@ fn stale_at_diags(at: i64) -> bool {
     at == pipeline.CANCEL_DIAGS
 }
 
-/// L2 with R5 (SELF_HOSTING_PLAN §138): a document's analysis with lints on, abandoned after its
+/// A document's analysis with lints on, abandoned after its
 /// lint rules ran, leaves no hook installed and nothing found (`lint.editor_drop`), and the next
 /// analysis with lints off runs no rule.
 test fn abandoned_lint_pass_leaves_nothing() {
