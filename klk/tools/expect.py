@@ -104,7 +104,7 @@ import gold  # noqa: E402
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 
-from klpaths import default_klc, pair_problem  # noqa: E402 (one copy, §81.7)
+from klpaths import HOST_TARGET, ON_MAC, default_klc, limit_memory, pair_problem  # noqa: E402 (one copy, §81.7)
 EXPECT = os.path.join(REPO, 'tests/expect')
 IR_SUMS = os.path.join(REPO, 'tests/ir.sums')
 IR_SUMS_HEAD = "# FNV-1a hashes of klc's IR without --checked (tests/suite.rs ir_unchanged)"
@@ -156,9 +156,7 @@ def mask_allocs(b):
 
 def limits():
     # A soft address space limit of 4 GB (stages.py's), and the output limit.
-    soft, hard = resource.getrlimit(resource.RLIMIT_AS)
-    want = 4 << 30 if hard == resource.RLIM_INFINITY else min(4 << 30, hard)
-    resource.setrlimit(resource.RLIMIT_AS, (want, hard))
+    limit_memory()
     resource.setrlimit(resource.RLIMIT_FSIZE, (OUT_MAX, OUT_MAX))
 
 
@@ -196,13 +194,28 @@ def clean_env(toolchain=True):
 class Ctx:
     """The compiler judged and the run's settings."""
 
-    def __init__(self, a):
+    def __init__(self, a, host=None):
         self.compiler = a.compiler
         self.tmp = a.tmp
         self.env = clean_env()
         self.cli_env = clean_env(toolchain=False)
         self.env['KLK_LIB'] = self.cli_env['KLK_LIB'] = os.path.join(REPO, 'lib')
+        # (On a Mac: the families that run no program, as the PC does them.)
+        if host:
+            self.env['KLC_HOST'] = self.cli_env['KLC_HOST'] = host
         self.baremetal = baremetal_available()
+
+
+# The families whose jobs run programs, or tests, built for this machine: on a Mac for
+# arm64-macos. The others say what klc does with a file or a command line, the same on every
+# machine: on a Mac they run with KLC_HOST=x86_64-linux.
+HOST_FAMILIES = {'run', 'test', 'doctest', 'lintfix', 'lintrun'}
+# On a Mac: the records whose answer is that machine's, in place of the common ones.
+MAC_SHARD = 'arm64-macos'
+
+
+def ctx_for(ctx, family):
+    return ctx.pretend if ON_MAC and family not in HOST_FAMILIES else ctx
 
 
 def run(cmd, cwd, inp=None, env=None, timeout=COMPILE_TIMEOUT, read=OUT_READ, merged=False):
@@ -832,13 +845,13 @@ def stdin_of(p, e):
 
 
 def run_program(ctx, jd, p, cwd, name):
-    """suite.rs's run_test at x86_64-linux, -O0, an ordinary build."""
+    """suite.rs's run_test for this machine (HOST_TARGET), -O0, an ordinary build."""
     e = expect_of(p)
     pdir = os.path.dirname(p)
     # (Named as the suite names it: tests/run/os_args.kl looks for its name in args[0].)
     stem = os.path.basename(pdir) if os.path.basename(p) == 'main.kl' else os.path.basename(p)[:-3]
     exe = os.path.join(jd, stem + '-O0')
-    args = ['build', name, '--target', 'x86_64-linux', '-O0', '-o', exe] + e.flags + [os.path.join(pdir, c) for c in e.c_files]
+    args = ['build', name, '--target', HOST_TARGET, '-O0', '-o', exe] + e.flags + [os.path.join(pdir, c) for c in e.c_files]
     if e.c_main:
         libdir = os.path.join(jd, 'lib')
         os.makedirs(libdir, exist_ok=True)
@@ -940,11 +953,11 @@ def run_jobs(ctx):
 
 
 def checked_paths(ctx, jd):
-    """suite.rs's checked_paths at x86_64-linux -O0: every case's status and outputs."""
+    """suite.rs's checked_paths for this machine, -O0: every case's status and outputs."""
     root = os.path.join(REPO, 'tests')
     src = open(os.path.join(root, 'checked/paths.kl')).read()
     exe = os.path.join(jd, 'paths')
-    b = kl(ctx, ['build', 'checked/paths.kl', '--target', 'x86_64-linux', '--checked', '-O0', '-o', exe], root)
+    b = kl(ctx, ['build', 'checked/paths.kl', '--target', HOST_TARGET, '--checked', '-O0', '-o', exe], root)
     res = Result([f'build {b[0]}'] + text('err', subs_of(ctx, b[2])))
     if b[0] != 0:
         return res
@@ -1990,14 +2003,14 @@ def lint_fix_lines(ctx, err, extra=(), pat=LINT_FIXED):
 
 
 def lint_run_both(ctx, jd, name, before_dir, after_dir):
-    """`// lint-run` (the L1a review's fix-ups): the program run at x86_64-linux, plain and
+    """`// lint-run` (the L1a review's fix-ups): the program run on this machine, plain and
     --checked, as written (BEFORE_DIR) and fixed (AFTER_DIR): the record lines (the fixed
     program's status and output) and the problems (a run that differs)."""
     lines, probs = [], []
     for flags in ([], ['--checked']):
         got = []
         for d in (before_dir, after_dir):
-            st, out, err = kl(ctx, ['run', '--target', 'x86_64-linux'] + flags + [name], d)
+            st, out, err = kl(ctx, ['run', '--target', HOST_TARGET] + flags + [name], d)
             got.append((st, mask_times(subs_of(ctx, out, [(d, '{copy}')])), mask_times(subs_of(ctx, err, [(d, '{copy}')]))))
         tag = 'run' + ('-checked' if flags else '')
         if not flags:
@@ -2112,6 +2125,9 @@ def stored_run(shard, key):
     with _GUIDE_LOCK:
         if shard not in _RUN_STORED:
             _RUN_STORED[shard] = read_shard(shard)
+            if ON_MAC:
+                mac = read_shard(MAC_SHARD)
+                _RUN_STORED[shard].update({k: mac[k] for k in _RUN_STORED[shard] if k in mac})
         return _RUN_STORED[shard].get(key)
 
 
@@ -2211,6 +2227,10 @@ def read_shard(shard):
     return out
 
 
+MAC_HEAD = '''# A Mac's own expected results: the records of the other files whose answer there is truly the
+# machine's (SELF_HOSTING_PLAN §157). klk/tools/expect.py on a Mac reads them in place of those,
+# and its --update writes here only.
+'''
 SHARD_HEAD = '''# Expected results ({shard}): klk/tools/expect.py writes this file (--update) and checks
 # it; SELF_HOSTING_PLAN.md §70 and tests/expect/README say what each record holds.
 '''
@@ -2219,7 +2239,7 @@ SHARD_HEAD = '''# Expected results ({shard}): klk/tools/expect.py writes this fi
 def write_shard(shard, recs):
     os.makedirs(EXPECT, exist_ok=True)
     with open(shard_path(shard), 'w', encoding='utf-8') as f:
-        f.write(SHARD_HEAD.format(shard=shard))
+        f.write(MAC_HEAD if shard == MAC_SHARD else SHARD_HEAD.format(shard=shard))
         for k in sorted(recs):
             f.write(f'\n== {k}\n')
             for ln in recs[k]:
@@ -2254,7 +2274,8 @@ def run_full(a, compiler, j, tag):
     with _GUIDE_LOCK:
         if compiler not in _CTXS:
             _CTXS[compiler] = Ctx(gold.other(a, compiler))
-        ctx = _CTXS[compiler]
+            _CTXS[compiler].pretend = Ctx(gold.other(a, compiler), 'x86_64-linux') if ON_MAC else None
+        ctx = ctx_for(_CTXS[compiler], j.family)
     jd = tempfile.mkdtemp(prefix=f'against-{tag}-', dir=a.tmp)
     try:
         r = j.fn(ctx, jd)
@@ -2307,6 +2328,7 @@ def main():
     os.makedirs(a.tmp, exist_ok=True)
     os.umask(0o022)
     ctx = Ctx(a)
+    ctx.pretend = Ctx(a, 'x86_64-linux') if ON_MAC else None
     fnv_setup(a.tmp)
     t0 = time.time()
     all_jobs = []
@@ -2342,7 +2364,7 @@ def main():
             jd = os.path.join(a.tmp, 'j', f'{i}.{k}')
             os.makedirs(jd)
             try:
-                r = j.fn(ctx, jd)
+                r = j.fn(ctx_for(ctx, j.family), jd)
             except Exception as e:  # noqa: BLE001 (a harness failure is reported, not raised)
                 r = Result([f'HARNESS {type(e).__name__}: {e}'])
             if not a.keep_tmp:
@@ -2362,7 +2384,7 @@ def main():
             jd = os.path.join(a.tmp, 'j', f'{i}.again')
             os.makedirs(jd)
             try:
-                r = j.fn(ctx, jd)
+                r = j.fn(ctx_for(ctx, j.family), jd)
                 if r.lines == outs[0].lines and not r.problems:
                     with lock:
                         retried.append(j.key)
@@ -2385,6 +2407,7 @@ def main():
     for j in all_jobs:
         shards.setdefault(j.shard, None)
     stored = {s: read_shard(s) for s in shards}
+    mac = read_shard(MAC_SHARD)
     sums = read_sums()
     sum_order = [k for j in all_jobs for k in j.sums]
     diffs, problems, unstable, harness = [], [], [], []
@@ -2404,6 +2427,8 @@ def main():
         for p in r.problems:
             problems.append(f'OWN {j.key}: {p}')
         old = stored[j.shard].get(j.key)
+        if ON_MAC:
+            old = mac.get(j.key, old)
         m = []
         if old is None:
             m.append(f'NEW {j.key} ({j.shard}): no expectation stored; the compiler gives\n' + udiff('', '\n'.join(r.lines), a.diff_lines or 10 ** 9))
@@ -2423,6 +2448,9 @@ def main():
         for k in recs:
             if k not in keys and (full or k in a.update_keys):
                 stale[k] = s_
+    if full and set(fams) >= set(FAMILIES):
+        # (A Mac's own record of a job that is gone. The lint families' are left to a Mac.)
+        stale.update({k: MAC_SHARD for k in mac if k not in keys and not k.startswith('lint')})
     if a.against and changes:
         texts = gold.against(a, 'expect.py', [(k, jobs_by_key[k]) for k in changes], lambda c, j, tag: run_full(a, c, j, tag), a.against, a.compiler)
         for k, t in texts.items():
@@ -2430,6 +2458,15 @@ def main():
     unstable_keys = {u.split('\n', 1)[0][len('UNSTABLE '):] for u in unstable}
     changed = [k for k in changes if k not in unstable_keys] + list(stale)
     accepted, refused = gold.decide(a, 'expect.py', changed, existing={k for recs in stored.values() for k in recs})
+    stored[MAC_SHARD] = mac
+    if ON_MAC:
+        # (Its answers go in its own file; the IR's digests are the PC's to change.)
+        ours = [k for k in accepted if stale.get(k, MAC_SHARD) == MAC_SHARD and not any(sums.get(x) != h for x, h in changes.get(k, (0, 0, {}))[2].items())]
+        for k in accepted:
+            if k not in ours:
+                print(f'expect.py: {k}: not stored: this record is updated on the PC')
+        accepted = ours
+        changes = {k: (MAC_SHARD, c[1], {}) for k, c in changes.items()}
     for k in accepted:
         if k in stale:
             del stored[stale[k]][k]
@@ -2441,7 +2478,7 @@ def main():
         for s_ in sorted({changes[k][0] if k in changes else stale[k] for k in accepted}):
             write_shard(s_, stored[s_])
         if any(k in changes and changes[k][2] for k in accepted):
-            # (In suite.rs's order, so `KL_BLESS_IR=1 cargo test --manifest-path tests/Cargo.toml` writes the same file.)
+            # (Not on a Mac. In suite.rs's order, so `KL_BLESS_IR=1 cargo test --manifest-path tests/Cargo.toml` writes the same file.)
             write_sums(sum_order, sums)
     done_ = set(accepted)
     for k in changes:

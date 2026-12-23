@@ -188,7 +188,7 @@ import stages  # noqa: E402
 REPO = sh6.REPO
 
 
-from klpaths import default_klc, pair_problem  # noqa: E402 (one copy, §81.7)
+from klpaths import ON_MAC, as_on_the_pc, children_of, cmdline_of, default_klc, pair_problem  # noqa: E402 (one copy, §81.7)
 EXPECT = os.path.join(REPO, 'tests/expect')
 FAMILIES = ['sessions', 'gen', 'compl', 'columns', 'live', 'fault', 'batch', 'stress', 'multidoc']
 BLOCK = 16
@@ -1011,16 +1011,11 @@ class LiveServer:
         out, todo = [], [self.p.pid]
         while todo:
             pid = todo.pop()
-            try:
-                cl = open(f'/proc/{pid}/cmdline', 'rb').read().replace(b'\0', b' ').decode('utf-8', 'replace')
-            except OSError:
+            cl = cmdline_of(pid)
+            if cl is None:
                 continue
             out.append((pid, cl))
-            for t in os.listdir(f'/proc/{pid}/task'):
-                try:
-                    todo += [int(x) for x in open(f'/proc/{pid}/task/{t}/children').read().split()]
-                except OSError:
-                    pass
+            todo += children_of(pid)
         return out
 
     def worker(self):
@@ -1336,7 +1331,8 @@ def jobs_stress(ctx):
             return Result([f'status {st}'] + text_lines('read| ', got))
         return Result([f'status {st}', f'read {len(got)} {h(got)}'])
     return ([Job('stress', f'stress close after {n} bytes', lambda c, jd, n=n: one(c, jd, n), 3) for n in (100, 300000, sh6.LIVE_MAX)]
-            + [Job('stress', 'stress unread answers', unread_job, 3)]
+            # (Not on a Mac: it sees the worker blocked, and the supervisor's peak memory, in /proc.)
+            + ([] if ON_MAC else [Job('stress', 'stress unread answers', unread_job, 3)])
             + [Job('stress', f'stress worker killed {w}', lambda c, jd, w=w: killed_job(c, jd, w), 1) for w in ('analysis', 'request', 'idle', 'fast')]
             + [Job('stress', 'stress rename cancelled', lambda c, jd: killed_job(c, jd, 'cancel'), 1)]
             + [Job('stress', f'stress rename cancelled {w}', lambda c, jd, w=w: cancel_job(c, jd, w), 1) for w in ('in analysis', 'late notification', 'late request', 'news')])
@@ -1821,6 +1817,7 @@ def main():
                          'server\'s adaptive budget). The `hang:` records and the SIGSTOP fixture set their own budget')
     gold.add_args(ap)
     a = ap.parse_args()
+    as_on_the_pc()
     sh6.WATCHDOG = None if a.watchdog == 'default' else a.watchdog
     a.compiler = os.path.abspath(a.compiler)
     if not os.access(a.compiler, os.X_OK):

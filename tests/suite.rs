@@ -115,6 +115,8 @@
 //!   driver (`wait change`'s KLMMIO_WAIT calls, retries and fallbacks).
 //! - the runtime's own functions for errno, the clock, signals and timers do
 //!   what lib/ expects of the host (tests/rt/host.c; also run by hand on a Mac).
+//! - Kl and C pass each other every shape of value as this machine's C ABI
+//!   says (tests/abi/abi.py; `-- abi`).
 //! - klc behaves as on the board with KLC_HOST=klausscpu-linux (K6: no
 //!   x86_64, bare metal only with a kit, the board's clang).
 //!   tests/board-native.sh tests the real thing on the board.
@@ -1218,6 +1220,18 @@ fn runtime_host() -> Result<(), String> {
         if !o.status.success() || show(&o.stdout).lines().last() != Some("host ok") {
             return Err(format!("tests/rt/host.c ({name}): {}\n{}{}", o.status, show(&o.stdout), show(&o.stderr)));
         }
+    }
+    Ok(())
+}
+
+/// Every shape of value between Kl and C, both ways, checked at run time (tests/abi/abi.py makes
+/// the two programs; SELF_HOSTING_PLAN §150), for this machine's C ABI. (`abi.py --checked`, `-O 0`
+/// and `--seed N` are for a change of lower.kl's `c_sig`.)
+fn c_abi() -> Result<(), String> {
+    let o = Command::new("python3").arg(crate::repo().join("tests/abi/abi.py")).args(["--klc", klc_path()]).output().map_err(|e| format!("can't run python3: {e}"))?;
+    let out = show(&o.stdout);
+    if !o.status.success() || !out.contains(" scalars checked, 0 wrong") {
+        return Err(format!("status {:?}\n{out}{}", o.status.code(), show(&o.stderr)));
     }
     Ok(())
 }
@@ -2950,6 +2964,9 @@ fn main() {
         if sibling("klausscpu-runtime/linux/arch/klausscpu/kernel/klausscpu_mmio.c").exists() {
             jobs.push(("lib/board.kl linux = the driver's whitelist".into(), Box::new(board_kl_whitelist)));
         }
+    }
+    if filter.as_ref().is_none_or(|f| "the C ABI (tests/abi/abi.py)".contains(f.as_str())) {
+        jobs.push(("the C ABI against this machine's C compiler (tests/abi/abi.py)".into(), Box::new(c_abi)));
     }
     for p in kl_files(&root.join("fail"), &filter) {
         let name = format!("fail/{}", file_name(&p));

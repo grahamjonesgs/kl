@@ -20,11 +20,11 @@ the tools (lspgold.py, sh6.py, sh6_compl.py), and SH6i's self-check gate (SELF_H
 roundtrip, lower, drops, mono, build, test, dumps, fail, chunks, f8r9, ir, ownmut, and SH5's own,
 views and verdict, in sh5.py), went with the Rust klc at h2: SELF_HOSTING_PLAN §85. History has them.)
 """
-import argparse, collections, concurrent.futures as cf, glob, os, re, resource, subprocess, sys, time
+import argparse, collections, concurrent.futures as cf, glob, os, re, subprocess, sys, time
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from klpaths import default_klc, pair_problem  # noqa: E402
+from klpaths import default_klc, limit_memory, pair_problem  # noqa: E402
 
 TMAP = {'x86': 'x86_64-linux', 'linux': 'klausscpu-linux', 'baremetal': 'klausscpu-none'}
 DIRS = ['tests/run', 'tests/hw', 'examples', 'tests/fail', 'tests/debug', 'tests/klctest', 'tests/checked', 'tests/doc', 'tests/doc/sample', 'tests/lsp', 'tests/shim',
@@ -39,9 +39,7 @@ def limit():
     # chain16384 and deep16384 included.)
     # (The soft limit only, at most the hard one: under the machine's
     # `ulimit -v 4000000` a hard limit above it can't be set.)
-    soft, hard = resource.getrlimit(resource.RLIMIT_AS)
-    want = 4 << 30 if hard == resource.RLIM_INFINITY else min(4 << 30, hard)
-    resource.setrlimit(resource.RLIMIT_AS, (want, hard))
+    limit_memory()
 
 
 def corpus(root):

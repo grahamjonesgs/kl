@@ -28,7 +28,7 @@ The signatures:
   - random signatures (--random N, 400);
   - variadic C functions, called by Kl with every promoted type after each kind of named parameter.
 
-It exits 0 if every check holds."""
+It exits 0 if every check holds. tests/suite.rs runs it (`-- abi`) for the machine it runs on."""
 import argparse, os, random, subprocess, sys, tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
