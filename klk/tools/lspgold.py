@@ -477,7 +477,8 @@ def compl_sessions(tmp):
     n = sh6_compl.unicode_corpus(out, n, every, seed, stable_mode=True)
     n = sh6_compl.unicode_corpus(out, n, every * 4, seed, big=True, stable_mode=True)
     n = sh6_compl.split_sessions(out, n, every // 2, seed, stable_mode=True)
-    sh6_compl.odd_sessions(out, n, os.path.join(tmp, 'compl', 'files'))
+    if not ON_MAC:
+        sh6_compl.odd_sessions(out, n, os.path.join(tmp, 'compl', 'files'))
     res = []
     for f in sorted(os.listdir(out)):
         # (The file's number is its place in the run: the name without it is the key.)
@@ -1332,12 +1333,21 @@ def jobs_stress(ctx):
             return Result([f'status {st}'] + text_lines('read| ', got))
         return Result([f'status {st}', f'read {len(got)} {h(got)}'])
     return ([Job('stress', f'stress close after {n} bytes', lambda c, jd, n=n: one(c, jd, n), 3) for n in (100, 300000, sh6.LIVE_MAX)]
-            # (Not on a Mac: it sees the worker blocked, and the supervisor's peak memory, in /proc.)
-            + ([] if ON_MAC else [Job('stress', 'stress unread answers', unread_job, 3)])
+            + [Job('stress', 'stress unread answers', unread_job, 3)]
             + [Job('stress', f'stress worker killed {w}', lambda c, jd, w=w: killed_job(c, jd, w), 1) for w in ('analysis', 'request', 'idle', 'fast')]
             + [Job('stress', 'stress rename cancelled', lambda c, jd: killed_job(c, jd, 'cancel'), 1)]
             + [Job('stress', f'stress rename cancelled {w}', lambda c, jd, w=w: cancel_job(c, jd, w), 1) for w in ('in analysis', 'late notification', 'late request', 'news')])
 
+
+# The records whose jobs a Mac hasn't, and why (they aren't stale there).
+CLASH = "its files Board.kl and board.kl are one file on APFS (tests/macos-skip.txt)"
+NOT_ON_A_MAC = {
+    'compl odd_names': "file names that aren't UTF-8, which APFS refuses",
+    'gen tests/fail/modules_clash/main.kl': CLASH,
+    'multidoc corpus tests/fail/modules_clash/main.kl modules-first': CLASH,
+    'multidoc corpus tests/fail/modules_clash/main.kl program-first': CLASH,
+    'stress unread answers': "it sees the worker blocked, and the supervisor's peak memory, in Linux's /proc",
+}
 
 JOBS = {'sessions': jobs_sessions, 'gen': jobs_gen, 'compl': jobs_compl, 'columns': jobs_columns, 'live': jobs_live, 'fault': jobs_fault, 'batch': jobs_batch, 'stress': jobs_stress, 'multidoc': jobs_multidoc}
 
@@ -1868,6 +1878,8 @@ def main():
     all_jobs = []
     for f in fams:
         all_jobs += JOBS[f](ctx)
+    if ON_MAC:
+        all_jobs = [j for j in all_jobs if j.key not in NOT_ON_A_MAC]
     keys = {}
     for j in all_jobs:
         if j.key in keys:
@@ -1967,7 +1979,9 @@ def main():
     stale = {}
     for s_, recs in stored.items():
         for k in recs:
-            if k not in keys and (full or k in a.update_keys):
+            if ON_MAC and k in NOT_ON_A_MAC and k not in keys:
+                print(f'lspgold.py: not on a Mac: {k}: {NOT_ON_A_MAC[k]}')
+            elif k not in keys and (full or k in a.update_keys):
                 stale[k] = s_
     raw = {}
     if a.against and job_of:

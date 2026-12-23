@@ -172,12 +172,28 @@ same() {
     fi
 }
 
-# same_exe NAME A B: byte-equal executables. On a Mac without their signatures.
+# same_exe NAME A B: byte-equal executables. On a Mac without their signatures and their LC_UUID
+# (16 bytes Apple's linker makes from more than the output's text: two links of the same inputs, in
+# two temporary directories, differ there and nowhere else).
 same_exe() {
     if on_mac; then
         local f
         for f in "$2" "$3"; do
             cp "$f" "$f.unsigned" && codesign --remove-signature "$f.unsigned" || { echo "  $1: codesign fails on $f"; FAIL=1; return; }
+            python3 - "$f.unsigned" <<'E' || { echo "  $1: $f isn't a 64-bit Mach-O file with one UUID"; FAIL=1; return; }
+import struct, sys
+b = bytearray(open(sys.argv[1], 'rb').read())
+magic, _, _, _, ncmds = struct.unpack_from('<5I', b)
+at, n = 32, 0
+for _ in range(ncmds if magic == 0xfeedfacf else 0):
+    cmd, size = struct.unpack_from('<2I', b, at)
+    if cmd == 0x1b:
+        b[at + 8:at + 24] = bytes(16)
+        n += 1
+    at += size
+open(sys.argv[1], 'wb').write(b)
+sys.exit(n != 1)
+E
         done
         set -- "$1" "$2.unsigned" "$3.unsigned"
     fi

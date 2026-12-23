@@ -1088,7 +1088,9 @@ def test_jobs(ctx):
         def fn(ctx, jd, cwd=cwd, args=args, shard=shard):
             if shard == 'test-baremetal' and not ctx.baremetal:
                 return Result(skip='no klausscc or bare-metal kit')
-            return transcript(ctx, kl(ctx, ['test'] + args, cwd, timeout=600))
+            # (A refusal names the machine: the PC, on a Mac too.)
+            c = ctx.pretend if ON_MAC and 'klausscpu-linux' in args else ctx
+            return transcript(c, kl(c, ['test'] + args, cwd, timeout=600))
         jobs.append(Job('test', shard, f'test {rp} ' + ' '.join(args[1:]), fn))
     # suite.rs's klc_test_cli.
     for args in (['main.kl'], ['main.kl', '-O0', '-g', '--checked'], ['main.kl', '--filter', 'area'], ['main.kl', '--filter', 'nope'],
@@ -1503,6 +1505,9 @@ def doctest_jobs(ctx):
     cases.append(('test --doc tests/doc/parts/main.kl', copy(parts), ['test', '--doc', 'main.kl']))
     cases.append(('test --doc tests/doc/parts/mp.kl', copy(parts), ['test', '--doc', 'mp.kl']))
     for key, build, args in cases:
+        # (`--target` this machine, whichever it is, under the PC's key.)
+        args = [HOST_TARGET if x == 'x86_64-linux' else x for x in args]
+
         def fn(ctx, jd, build=build, args=args):
             made = os.path.join(jd, 'made')
             os.makedirs(made)
