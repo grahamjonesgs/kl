@@ -693,7 +693,7 @@ klc test --doc geometry.kl       # run the doc comments' examples
 ```
 
 `klc doc --lib` documents klc's own libraries: their pages are the
-guide's appendix D, and `board`'s page is the board's register map.
+guide's appendix E, and `board`'s page is the board's register map.
 
 ### Examples are tests
 

@@ -23,6 +23,8 @@
 //!   // stderr: TEXT  a substring that stderr must contain (on bare metal:
 //!                    the UART output, which must then start with the
 //!                    expected stdout)
+//!   // klc-env: K=V  an environment variable of klc's own when it builds the
+//!                    test (a hidden switch: KLC_PRIVATE_FIELDS=1)
 //!   // flags: ARGS   extra klc options (e.g. --leak-check)
 //!   // c: FILE.c     a C file (next to the program) compiled and linked
 //!                    with it (`klc build prog.kl FILE.c`); C interop, F
@@ -110,6 +112,8 @@
 //!   driver has KLMMIO_WAITABLE).
 //! - the runtime's Linux backend works against tests/shim/klmmio.c, a fake
 //!   driver (`wait change`'s KLMMIO_WAIT calls, retries and fallbacks).
+//! - the runtime's own functions for errno, the clock, signals and timers do
+//!   what lib/ expects of the host (tests/rt/host.c; also run by hand on a Mac).
 //! - klc behaves as on the board with KLC_HOST=klausscpu-linux (K6: no
 //!   x86_64, bare metal only with a kit, the board's clang).
 //!   tests/board-native.sh tests the real thing on the board.
@@ -235,6 +239,8 @@ struct Expect {
     c_main: Option<String>,
     /// `// args:` (milestone S).
     args: Vec<String>,
+    /// `// klc-env:` K=V pairs: the compiler's own environment (a hidden switch of klc's).
+    klc_env: Vec<(String, String)>,
     /// `// env:` K=V pairs.
     env: Vec<(String, String)>,
     /// `// stdin:`, `// stdin-raw:` and `// stdin-repeat:`; None when there
@@ -362,6 +368,9 @@ fn parse_expect(src: &str) -> Expect {
             e.merged.push(rest.strip_prefix(' ').unwrap_or(rest).to_string());
         } else if let Some(rest) = value(line, "// args:") {
             e.args.extend(words(rest));
+        } else if let Some(rest) = value(line, "// klc-env:") {
+            let (k, v) = rest.trim().split_once('=').expect("`// klc-env:` takes K=V");
+            e.klc_env.push((k.to_string(), v.to_string()));
         } else if let Some(rest) = value(line, "// env:") {
             let (k, v) = rest.trim().split_once('=').expect("`// env:` takes K=V");
             e.env.push((k.to_string(), v.to_string()));
@@ -544,6 +553,11 @@ fn klc(args: &[&str]) -> Output {
     Command::new(KLC).args(args).output().expect("can't run klc")
 }
 
+/// klc with `args` for a program whose `// klc-env:` lines are `exp`'s.
+fn klc_for(exp: &Expect, args: &[&str]) -> Output {
+    Command::new(KLC).args(args).envs(exp.klc_env.iter().map(|(k, v)| (k, v))).output().expect("can't run klc")
+}
+
 fn show(o: &[u8]) -> String {
     String::from_utf8_lossy(o).into_owned()
 }
@@ -589,7 +603,7 @@ fn run_test(path: &Path, out_dir: &Path, opt: &str, build: Build) -> Result<(), 
             &lib_build
         }
         None => {
-            lib_build = klc(&args);
+            lib_build = klc_for(&exp, &args);
             &lib_build
         }
     };
@@ -708,7 +722,7 @@ fn fail_test(path: &Path, out_dir: &Path) -> Result<(), String> {
     // Within a time limit: a refusal is quick, and a klc that doesn't end
     // (the core review of I-a's BLOCKER 1, fail/gtraits_budget) mustn't
     // hang the suite.
-    let b = output_within(Command::new(KLC).args(&args), FAIL_TIMEOUT)?;
+    let b = output_within(Command::new(KLC).args(&args).envs(exp.klc_env.iter().map(|(k, v)| (k, v))), FAIL_TIMEOUT)?;
     if b.status.code() != Some(1) {
         return Err(format!("expected a compile error (status 1), got {:?}", b.status.code()));
     }
@@ -739,7 +753,7 @@ fn board_build(path: &Path, out_dir: &Path, checked: bool) -> Result<(), String>
     }
     let b = match &exp.c_main {
         Some(main_c) => link_c_main(path, main_c, &args, &exe, &klausscpu_clang(), "klausscpu-linux", false)?,
-        None => klc(&args),
+        None => klc_for(&exp, &args),
     };
     if b.status.success() { Ok(()) } else { Err(format!("klausscpu build failed:\n{}", show(&b.stderr))) }
 }
@@ -824,7 +838,7 @@ fn baremetal_test(path: &Path, out_dir: &Path, opt: &str, checked: bool) -> Resu
     if checked {
         args.push("--checked");
     }
-    let b = klc(&args);
+    let b = klc_for(&exp, &args);
     if !b.status.success() {
         return Err(format!("bare-metal build failed:\n{}", show(&b.stderr)));
     }
@@ -1168,6 +1182,29 @@ fn board_host_in(dir: &Path) -> Result<(), String> {
         let elf = std::fs::read(dir.join("hello")).unwrap_or_default();
         if !o.status.success() || !elf.starts_with(b"\x7fELF") || elf.get(18..20) != Some(&[0x43, 0x4b]) {
             return Err(format!("a klausscpu-linux build on the board failed:\n{}", show(&o.stderr)));
+        }
+    }
+    Ok(())
+}
+
+/// klrt.c's functions that meet the host system (tests/rt/host.c, which includes it): errno's
+/// numbers, the clock, sleeping, the executable's path, signals, several `every` handlers; plain
+/// and checked.
+fn runtime_host() -> Result<(), String> {
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("kl-tests/rt-host");
+    let clang = std::env::var_os("KLC_CLANG").unwrap_or_else(|| "clang".into());
+    for (name, flags) in [("plain", &[][..]), ("checked", &["-DKL_LEAK_CHECK", "-DKL_CHECKED"][..])] {
+        let d = dir.join(name);
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let exe = d.join("host");
+        let o = Command::new(&clang).args(["-O1", "-DKL_MMIO_MOCK", "-DKL_PROCESS"]).args(flags).arg(crate::repo().join("tests/rt/host.c")).arg("-o").arg(&exe).output().map_err(|e| format!("can't run clang: {e}"))?;
+        if !o.status.success() {
+            return Err(format!("tests/rt/host.c ({name}) didn't build:\n{}", show(&o.stderr)));
+        }
+        let o = Command::new(&exe).arg(&d).output().map_err(|e| format!("can't run {}: {e}", exe.display()))?;
+        if !o.status.success() || show(&o.stdout).lines().last() != Some("host ok") {
+            return Err(format!("tests/rt/host.c ({name}): {}\n{}{}", o.status, show(&o.stdout), show(&o.stderr)));
         }
     }
     Ok(())
@@ -1589,6 +1626,26 @@ fn runtime_symbols_reserved() -> Result<(), String> {
             return Err(format!("the process helpers' C names must be free in a program that doesn't use `process`:\n{}", show(&o.stderr)));
         }
     }
+    // The names klrt.c calls on macOS only (its `__APPLE__` parts; `nm -u` of its object there,
+    // SELF_HOSTING_PLAN §152.2) are refused as exports at arm64-macos, the second list only in a
+    // program that loads the process family, and free at x86_64-linux.
+    {
+        let always = ["__error", "bzero", "getpid", "pthread_main_np", "pthread_threadid_np", "read"];
+        let process = ["_NSGetExecutablePath", "getppid", "kevent", "kqueue", "pthread_create", "pthread_detach", "pthread_sigmask", "realpath"];
+        let body: String = always.iter().chain(&process).map(|s| format!("export fn {s}() {{}}\n")).collect::<String>() + "fn main() {}\n";
+        let f = dir.join("exports-macos.kl");
+        for (lib, target) in [("", "arm64-macos"), ("process", "arm64-macos"), ("fs", "arm64-macos"), ("child", "arm64-macos"), ("", "x86_64-linux"), ("process", "x86_64-linux")] {
+            let head = if lib.is_empty() { String::new() } else { format!("use {lib};\n") };
+            std::fs::write(&f, head + &body).unwrap();
+            let o = klc(&["build", f.to_str().unwrap(), "--emit-ll", "-o", "-", "--target", target]);
+            let err = show(&o.stderr);
+            let mac = target == "arm64-macos";
+            let wrong: Vec<&&str> = always.iter().filter(|s| err.contains(&format!("error: `{s}` is")) != mac).chain(process.iter().filter(|s| err.contains(&format!("error: `{s}` is")) != (mac && !lib.is_empty()))).collect();
+            if o.status.success() == mac || !wrong.is_empty() {
+                return Err(format!("export fns of macOS's C names at {target}, `use {lib}`: {wrong:?} not as they should be:\n{err}"));
+            }
+        }
+    }
     // Milestone N's review: the functions klc's f64 code calls (libm's,
     // and compiler-rt's soft float on KlaussCPU), the undefined symbols of
     // f64 programs' objects at -O0 and -O2, can't be exported either.
@@ -1658,7 +1715,7 @@ fn ir_unchanged() -> Result<(), String> {
     let mut problems = Vec::new();
     for f in &files {
         let e = parse_expect(&std::fs::read_to_string(root.join(f)).unwrap());
-        let mut flags: Vec<String> = e.flags.into_iter().filter(|x| x != "--leak-check").collect();
+        let mut flags: Vec<String> = e.flags.iter().cloned().filter(|x| x != "--leak-check").collect();
         // A library for C (milestone Q2): its IR.
         if e.c_main.is_some() {
             flags.push("--lib".into());
@@ -1669,7 +1726,7 @@ fn ir_unchanged() -> Result<(), String> {
         for target in ["x86_64-linux", "klausscpu-linux", "klausscpu-none"] {
             let mut args: Vec<&str> = vec!["build", f, "--target", target, "--emit-ll", "-o", "-"];
             args.extend(flags.iter().map(String::as_str));
-            let o = Command::new(KLC).current_dir(root).args(&args).output().expect("can't run klc");
+            let o = Command::new(KLC).current_dir(root).args(&args).envs(e.klc_env.iter().map(|(k, v)| (k, v))).output().expect("can't run klc");
             if !o.status.success() {
                 continue; // not for this target (an `interrupt` under Linux, say)
             }
@@ -1899,6 +1956,26 @@ fn library_tests(out_dir: &Path) -> Result<(), String> {
             if !o.status.success() || out.contains("FAIL") || out.starts_with("no test") {
                 problems.push(format!("klc test {} {}: status {:?}\n{out}{}", file.display(), extra.join(" "), o.status.code(), show(&o.stderr)));
             }
+        }
+    }
+    // PF1: the library is one crate, so with private fields on, a library's own file opened as
+    // the program (`own_library`) still names the other libraries' private fields: klc says the
+    // same as without. (lib/prelude.kl isn't one that `use` can name.)
+    for p in kl_files(&lib, &None) {
+        if stem(&p) == "prelude" {
+            continue;
+        }
+        let [off, on] = [false, true].map(|on| {
+            let mut cmd = Command::new(KLC);
+            cmd.arg("check").arg(&p).env_remove("KLC_PRIVATE_FIELDS").stdin(std::process::Stdio::null());
+            if on {
+                cmd.env("KLC_PRIVATE_FIELDS", "1");
+            }
+            let o = cmd.output().expect("klc runs");
+            (o.status.code(), show(&o.stderr))
+        });
+        if off != on {
+            problems.push(format!("klc check {}: with KLC_PRIVATE_FIELDS=1 {on:?}, without {off:?}", p.display()));
         }
     }
     if ran < 4 {
@@ -2393,7 +2470,7 @@ fn adapter_chains(out_dir: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// Generic instances holding views nested deep in signatures (KF3, OPEN_ITEMS
+/// Generic instances holding views nested deep in signatures (KF3, OPEN_ITEMS_HISTORY
 /// §1h, found at SH2b1's follow-ups): `struct W<T> { a: T, b: T }` and
 /// `fn f(x: W<W<...<*const i64>...>>)` doubled klc's check per level
 /// (types.rs `view_writes`, and `view_targets` with LT2u's view-struct
@@ -2887,6 +2964,7 @@ fn main() {
             jobs.push(("export fn can't take a C library name the runtime or f64 code calls".into(), Box::new(runtime_symbols_reserved)));
         }
         jobs.push(("the Linux runtime against a fake driver".into(), Box::new(linux_backend)));
+        jobs.push(("the runtime and the host system (tests/rt/host.c)".into(), Box::new(runtime_host)));
         if sibling("klaussCPU/MMIO_MAP.md").exists() {
             jobs.push(("lib/board.kl is current".into(), Box::new(board_kl_current)));
             jobs.push(("gen-board errors".into(), Box::new(gen_board_errors)));

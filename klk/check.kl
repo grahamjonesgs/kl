@@ -489,6 +489,11 @@ pub struct Ck {
     /// L3: the method whose receiver is being made (`method_call`), or -1: a `var self`
     /// receiver's need is the callee's (`ide.wrote_call`).
     recv_fid: i64,
+    /// `module_at`'s last answer: the module, and the positions it holds (`here_lo` up to, not
+    /// including, `here_hi`).
+    here: i64,
+    here_lo: i64,
+    here_hi: i64,
 }
 
 /// L3: a writable view made (`Ck.views_made`): its expression and what it needed writable.
@@ -511,7 +516,7 @@ pub struct ValueNames {
 /// The methods off the expression recursion's path that LLVM would inline
 /// into `call`, `expr` or `infer` (each is called once), making the frame
 /// every level of a chain holds their size too (Kl has no `noinline`,
-/// OPEN_ITEMS §1h 38; lower.kl's `Outlined`). What keeps them out is that
+/// OPEN_ITEMS_HISTORY §1h 38; lower.kl's `Outlined`). What keeps them out is that
 /// their address is taken here: a function with another use than its one
 /// call isn't inlined there, so the calls may as well go through these
 /// values. (The SH2c2a review's MINOR 1 mutants made the calls direct but
@@ -545,6 +550,9 @@ pub struct CkOutlined {
     /// `expr` changes from build to build: at SH2d1-fix-2 it did, 5,496 B a
     /// level, and cm12000 segfaulted.)
     closure: fn(*Ck, i64, Option<i64>, Span) -> i64,
+    /// (PF1: a struct literal where some of the fields are private, kept out of `struct_lit`'s
+    /// frame.)
+    closed_lit: fn(*Ck, i64, ast.Ident, ast.List) -> bool,
 }
 
 /// `Ck.q_callee`: the callee's span and its last name.
@@ -1141,7 +1149,7 @@ fn new_ck(g: Names, diags: Diags, src: diag.Source, regions: [dyn]FnRegions) -> 
         last_admit: false,
         trait_fn_as_value: false,
         j_temp: false,
-        o: CkOutlined { with_targs: Ck.call_with_type_args, targs_value: Ck.type_args_value, type_path: Ck.type_path_call, on_value: Ck.path_call_on, unary_trait: Ck.trait_unary, inh_const: Ck.inherent_const, unary_error: Ck.unary_error, expr_rest: Ck.expr_rest, hint_literal: Ck.hint_literal, bind_rounds: Ck.bind_rounds, hint_fill: Ck.hint_fill, qualified: Ck.qualified_expr, binary_error: Ck.binary_error, eq_error: Ck.eq_error, admitted_after: Ck.admitted_after, unmet_value: Ck.unmet_value, formatter_value: Ck.formatter_value, r9_args: Ck.r9_args, closure: Ck.closure_expr },
+        o: CkOutlined { with_targs: Ck.call_with_type_args, targs_value: Ck.type_args_value, type_path: Ck.type_path_call, on_value: Ck.path_call_on, unary_trait: Ck.trait_unary, inh_const: Ck.inherent_const, unary_error: Ck.unary_error, expr_rest: Ck.expr_rest, hint_literal: Ck.hint_literal, bind_rounds: Ck.bind_rounds, hint_fill: Ck.hint_fill, qualified: Ck.qualified_expr, binary_error: Ck.binary_error, eq_error: Ck.eq_error, admitted_after: Ck.admitted_after, unmet_value: Ck.unmet_value, formatter_value: Ck.formatter_value, r9_args: Ck.r9_args, closure: Ck.closure_expr, closed_lit: Ck.closed_lit },
         mo: mach_outlined(),
         linux_lib: [],
         index_calls: [],
@@ -1164,6 +1172,9 @@ fn new_ck(g: Names, diags: Diags, src: diag.Source, regions: [dyn]FnRegions) -> 
         vn_cache: [],
         views_made: [],
         recv_fid: -1,
+        here: 0,
+        here_lo: 0,
+        here_hi: 0,
     };
     var pre = take(&PRE);
     if let Some(p) = pre.pop() {
@@ -3091,7 +3102,8 @@ impl Ck {
     /// `private_in_public`: a module's `pub` item can't show a private type
     /// of the module in its interface (Rust's "private type in public
     /// interface"): a `pub` function's parameters and result, a `pub`
-    /// struct's fields, a `pub` enum's values, a `pub` global's type, and
+    /// struct's `pub` fields (PF1; all of them while private fields are
+    /// off), a `pub` enum's values, a `pub` global's type, and
     /// those of a `pub` type's `pub` methods. Other modules couldn't name
     /// such a type, though they'd hold its values. Nor a private trait as a
     /// `pub` function's bound or a `pub` trait's supertrait. One of `check`'s
@@ -3214,6 +3226,11 @@ impl Ck {
                         let id = *sp;
                         let n = self.g.tys.structs[id].fields.len;
                         for i in 0..n {
+                            // (A private field shows other modules nothing: PF1.)
+                            let sd = &self.g.tys.structs[id];
+                            if sd.module >= 0 && !(i < sd.pubs.len && sd.pubs[i]) {
+                                continue;
+                            }
                             parts.push(format("its field `", self.g.tys.structs[id].fields[i].name, "`"));
                             ptys.push(self.g.tys.structs[id].fields[i].ty);
                         }

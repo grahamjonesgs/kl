@@ -1094,7 +1094,7 @@ spells `Box<dyn Shape + 'static>`: `box dyn Shape + 'static` may be written
 and means the same, in a signature, a field, a global or an element. In a
 function's body the bound is inferred, and a signature may write `+ 'a`, so
 a `box dyn` may also hold views ("A `box dyn` that holds views", below). A
-lifetime in a trait's methods isn't there yet (chapter 6, Lifetimes).
+lifetime in a trait's methods isn't there yet (appendix A, "Not yet").
 
 ```kl
 trait Shape {

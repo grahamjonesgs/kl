@@ -2590,9 +2590,9 @@ fn far_uses_of(path: str, text: str, out: *[dyn]FarUse) {
 
 /// Where `far_uses` looks from for files that may use `decl`'s module: the highest of the
 /// client's folders (`roots`) that hold it and the nearest directory above it with a `.git`; with
-/// neither, the highest one that has a `.kl` file, or the one above that while another directory in
-/// it has some too (src/ and tests/ side by side; not any directory above, or a home directory with
-/// a program somewhere in it would be read whole).
+/// neither, the highest one that has a `.kl` file, or the one above that if another directory in
+/// it has some too (src/ and tests/ side by side; no further, or a home directory with programs in
+/// it would be read whole).
 fn scan_root(decl: str, roots: []const String) -> String {
     var d = format(paths.parent(decl).unwrap_or(""));
     var top: String = [];
@@ -2603,26 +2603,23 @@ fn scan_root(decl: str, roots: []const String) -> String {
         }
     }
     var best = d.clone();
-    // The directory below `d`, while that is `best`.
-    var below = Some(d.clone());
     while d.len > 0 {
         if process.is_dir(paths.join(d[..], ".git")[..]) || process.is_file(paths.join(d[..], ".git")[..]) {
             return if top.len > 0 && top.len < d.len { top } else { d };
         }
-        if top.len == 0 {
-            if has_kl(d[..]) || beside_has_kl(d[..], &below) {
-                best = d.clone();
-                below = Some(d.clone());
-            } else {
-                below = None;
-            }
+        if top.len == 0 && has_kl(d[..]) {
+            best = d.clone();
         }
         if d == "/" {
             break;
         }
         d = format(paths.parent(d[..]).unwrap_or(""));
     }
-    if top.len > 0 { top } else { best }
+    if top.len > 0 {
+        return top;
+    }
+    let up = format(paths.parent(best[..]).unwrap_or(""));
+    if up.len > 0 && beside_has_kl(up[..], best[..], 2) { up } else { best }
 }
 
 /// Has the directory `dir` a `.kl` file?
@@ -2637,14 +2634,17 @@ fn has_kl(dir: str) -> bool {
     false
 }
 
-/// Has a directory in `dir` other than `but` a `.kl` file? Not when `but` is None.
-fn beside_has_kl(dir: str, but: *Option<String>) -> bool {
-    let Some(b) = *but else { return false };
+/// Has a directory in `dir` other than `but` a `.kl` file, itself or in the ones in it, `deep`
+/// levels down?
+fn beside_has_kl(dir: str, but: str, deep: i64) -> bool {
+    if deep == 0 {
+        return false;
+    }
     let Ok(es) = fs.read_dir(dir) else { return false };
     for e in es.iter() {
         if let fs.FileKind.Dir = e.kind {
             let p = paths.join(dir, e.name[..]);
-            if e.name[0] != '.' && p != b && has_kl(p[..]) {
+            if e.name[0] != '.' && p != but && (has_kl(p[..]) || beside_has_kl(p[..], but, deep - 1)) {
                 return true;
             }
         }

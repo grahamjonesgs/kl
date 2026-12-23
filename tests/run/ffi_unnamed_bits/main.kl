@@ -1,0 +1,69 @@
+// MAC1 review M1: structs with unnamed bitfields cross to C and back as C passes them (ext.c).
+struct After { x: f64, _: u32 bits 5 }
+struct Before { _: u64 bits 40, x: f64 }
+struct BeforeInt { _: u64 bits 40, n: i64 }
+struct Three { a: [2]f64, _: u64 bits 40 }
+union Un { _: u32 bits 14, q: f64 }
+struct Only { _: u64 bits 40 }
+struct OnlyBig { _: u64 bits 64, _: u64 bits 64, _: u64 bits 64, _: u64 bits 64, _: u64 bits 64 }
+struct Nested { o: Only, x: f64 }
+
+extern fn after(a: After, k: i32) -> After;
+extern fn before(a: Before, k: i32) -> Before;
+extern fn before_int(a: BeforeInt, k: i32) -> BeforeInt;
+extern fn three(a: Three, k: i32) -> Three;
+extern fn un(a: Un, k: i32) -> Un;
+extern fn nested(a: Nested, k: i32) -> Nested;
+extern fn only(a: Only, k: i32) -> i32;
+extern fn only_big(a: OnlyBig, k: i32) -> i32;
+extern fn give_only(k: i32, out: *i32) -> Only;
+extern fn c_calls() -> i32;
+
+export fn kl_after(a: After, k: i32) -> After {
+    After { x: a.x + k as f64 }
+}
+export fn kl_before(a: Before, k: i32) -> Before {
+    Before { x: a.x + k as f64 }
+}
+export fn kl_before_int(a: BeforeInt, k: i32) -> BeforeInt {
+    BeforeInt { n: a.n + k as i64 }
+}
+export fn kl_three(a: Three, k: i32) -> Three {
+    Three { a: [a.a[0] + k as f64, a.a[1] - k as f64] }
+}
+export fn kl_un(a: Un, k: i32) -> Un {
+    Un { q: unsafe { a.q } + k as f64 }
+}
+export fn kl_nested(a: Nested, k: i32) -> Nested {
+    Nested { o: a.o, x: a.x + k as f64 }
+}
+export fn kl_only(a: Only, k: i32) -> i32 {
+    let _ = a;
+    k
+}
+export fn kl_only_big(a: OnlyBig, k: i32) -> i32 {
+    let _ = a;
+    k
+}
+export fn kl_give_only(k: i32, out: *i32) -> Only {
+    *out = k;
+    Only {}
+}
+
+fn main() {
+    unsafe {
+        print(after(After { x: 1.5 }, 7).x, " ", before(Before { x: 1.5 }, 7).x, " ", before_int(BeforeInt { n: -9 }, 7).n, "\n");
+        let t = three(Three { a: [2.5, 3.5] }, 7);
+        print(t.a[0], " ", t.a[1], " ", un(Un { q: 1.5 }, 7).q, " ", nested(Nested { o: Only {}, x: 1.5 }, 7).x, "\n");
+        var out: i32 = 0;
+        let o = give_only(5, &out);
+        print(only(o, 7), " ", only_big(OnlyBig {}, 7), " ", out, "\n");
+        print(c_calls(), "\n");
+    }
+}
+
+// c: ext.c
+// out: 8.5 8.5 -2
+// out: 9.5 -3.5 8.5 8.5
+// out: 7 7 5
+// out: 0

@@ -2788,6 +2788,16 @@ impl Ck {
             }
             return self.err(span);
         };
+        // Private fields (PF1): one error for the literal. Its values are still checked, against
+        // their fields' types where the struct isn't generic.
+        let closed = self.o.closed_lit;
+        if closed(self, id0, name, fields) {
+            for k in 0..fields.len {
+                let fi = self.g.tree.field_inits[self.ids_at(fields, k)];
+                self.closed_value(id0, fi);
+            }
+            return self.err(span);
+        }
         // A generic struct: the instance its fields' values and the type
         // expected say, its fields checked once here.
         var pre: [dyn]i64 = [];
@@ -2885,6 +2895,10 @@ impl Ck {
                 if seen[found] {
                     self.error(fi.name.span, format("field `", fname, "` is given twice"));
                 }
+                // (A union's: another struct's literal with a private field is refused above.)
+                if !self.field_visible(id, found, fi.name.span) {
+                    self.private_field(id, found, fi.name.span);
+                }
                 seen[found] = true;
                 let t = self.g.tys.structs[id].fields[found].ty;
                 let d = Dest { kind: DestKind.Field, a: self.g.tys.structs[id].name.clone(), b: fname.clone(), ty: 0 };
@@ -2893,10 +2907,7 @@ impl Ck {
                 nums.push(found);
                 xs.push(x);
             } else {
-                var cands: [dyn]String = [];
-                for f in self.g.tys.structs[id].fields.iter() {
-                    cands.push(f.name.clone());
-                }
+                let cands = self.fields_seen(id, fi.name.span);
                 let d = Diag.error(fi.name.span, format("struct `", self.g.tys.structs[id].name, "` has no field `", fname, "`"));
                 self.diags.push(d.did_you_mean(fname[..], fi.name.span, cands[..], "did_you_mean/check:struct_lit#2"));
                 self.expr(fi.value, None);
@@ -2906,15 +2917,12 @@ impl Ck {
         // bytes past it are zero.
         if self.g.tys.structs[id].union {
             if nums.len != 1 && fields.len != 1 {
-                var fl: [dyn]String = [];
-                for f in self.g.tys.structs[id].fields.iter() {
-                    fl.push(f.name.clone());
-                }
+                let fl = self.fields_shown(id, name.span);
                 let given = if fields.len == 0 { format("none") } else { format(fields.len) };
                 let sn = self.g.tys.structs[id].name.clone();
                 self.diags.push(
                     Diag.error(span, format("a union literal names exactly one field, and this `", sn, "` literal names ", given))
-                    .note(None, format("a union holds one of its fields at a time; `", sn, "`'s are: ", names.join(fl[..], ", "))),
+                    .note(None, format("a union holds one of its fields at a time; `", sn, "`'s are", fl)),
                 );
             }
             let uty = self.g.tys.struct_ty(id);

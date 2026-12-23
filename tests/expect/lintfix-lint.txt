@@ -174,33 +174,6 @@ diff| +    let _b = 2; // lint: unused_variable
 diff| +    let _c = 3; // lint: unused_variable
 diff| +    loop { // lint: while_true
 
-== lintfix tests/lint/folders/geo/far.kl
-status 0
-
-== lintfix tests/lint/folders/geo/idle.kl
-status 0
-
-== lintfix tests/lint/folders/geo/other.kl
-status 0
-
-== lintfix tests/lint/folders/geo/used.kl
-status 0
-
-== lintfix tests/lint/folders/main.kl
-status 0
-klc lint: tests/lint/folders/main.kl: fixed 3 (unused_import 3)
-diff| @@ -4,2 +4,2 @@
-diff| -use geo.idle;  // lint: unused_import
-diff| -use geo.used.{one, two};  // lint: unused_import
-diff| +// lint: unused_import
-diff| +use geo.used.{one};  // lint: unused_import
-diff| @@ -7 +7 @@
-diff| -use geo.other as another;  // lint: unused_import
-diff| +// lint: unused_import
-
-== lintfix tests/lint/folders/up.kl
-status 0
-
 == lintfix tests/lint/if_same_then_else.kl
 status 0
 

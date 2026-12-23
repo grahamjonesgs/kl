@@ -1,4 +1,4 @@
-//! 128-bit integers, which Kl doesn't have (OPEN_ITEMS §1h, limit 19).
+//! 128-bit integers, which Kl doesn't have (OPEN_ITEMS_HISTORY §1h, limit 19).
 //!
 //! Stage: support (front end and names). `Wide` is a 128-bit value as two halves;
 //! signed or unsigned by how it is printed. The lexer keeps an integer literal's

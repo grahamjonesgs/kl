@@ -465,7 +465,7 @@ lives as long as the text, not as long as the borrow of `c`. A method may
 also name the struct's lifetime, in `impl Cursor` or in `impl<'a>
 Cursor<'a>` (Rust's header): `fn rest(self) -> []'a const i64` says what the
 elided form already means. To return a view of another parameter than the
-receiver, name a lifetime for it (chapter 6, Lifetimes). A trait's
+receiver, name a lifetime for it (appendix A). A trait's
 methods take no lifetime yet.
 
 ## Methods from traits

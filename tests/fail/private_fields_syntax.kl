@@ -1,0 +1,37 @@
+// `pub` marks a field of a struct or a union and nothing else (PF1).
+struct A {
+    pub(crate) x: i64,
+}
+
+union U {
+    pub: i64,
+    pub fn: i64,
+}
+
+enum E {
+    V(pub i64, pub [4]u8),
+    pub W,
+    X(i64, pub u8),
+    Y(pub box i64),
+}
+
+device D at 0xf0040000 {
+    pub reg status: R u32 @ 0 {
+        pub ready: bit 0,
+    }
+    pub interrupt tick = 0;
+}
+
+fn main() {}
+
+// error: private_fields_syntax.kl:3:5: error: a field's `pub` takes no `(...)`: a field is private to its module, or `pub`
+// error: private_fields_syntax.kl:8:9: error: expected `:` and the field's type, found `fn`
+// error: private_fields_syntax.kl:12:7: error: an enum's values are as visible as the enum: leave out `pub`
+// error: private_fields_syntax.kl:12:16: error: an enum's values are as visible as the enum: leave out `pub`
+// error: private_fields_syntax.kl:13:5: error: an enum's variants are as visible as the enum: leave out `pub`
+// error: private_fields_syntax.kl:14:12: error: an enum's values are as visible as the enum: leave out `pub`
+// error: private_fields_syntax.kl:15:7: error: an enum's values are as visible as the enum: leave out `pub`
+// error: private_fields_syntax.kl:19:5: error: a device's registers and interrupts are always visible: leave out `pub`
+// error: private_fields_syntax.kl:20:9: error: a register's fields are always visible: leave out `pub`
+// error: private_fields_syntax.kl:22:5: error: a device's registers and interrupts are always visible: leave out `pub`
+// error: 10 errors found

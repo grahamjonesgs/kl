@@ -316,141 +316,61 @@ same
 == fmt docs/guide/06-ownership-and-borrowing.md:157
 same
 
-== fmt docs/guide/06-ownership-and-borrowing.md:1602
+== fmt docs/guide/06-ownership-and-borrowing.md:1603
 same
 
-== fmt docs/guide/06-ownership-and-borrowing.md:1649
+== fmt docs/guide/06-ownership-and-borrowing.md:1679
 same
 
-== fmt docs/guide/06-ownership-and-borrowing.md:1725
+== fmt docs/guide/06-ownership-and-borrowing.md:1707
 same
 
-== fmt docs/guide/06-ownership-and-borrowing.md:1753
+== fmt docs/guide/06-ownership-and-borrowing.md:1787
 same
 
-== fmt docs/guide/06-ownership-and-borrowing.md:1833
+== fmt docs/guide/06-ownership-and-borrowing.md:1825
 same
 
-== fmt docs/guide/06-ownership-and-borrowing.md:1871
+== fmt docs/guide/06-ownership-and-borrowing.md:1916
 same
 
-== fmt docs/guide/06-ownership-and-borrowing.md:1972
+== fmt docs/guide/06-ownership-and-borrowing.md:1959
 same
 
-== fmt docs/guide/06-ownership-and-borrowing.md:2002
+== fmt docs/guide/06-ownership-and-borrowing.md:1998
 same
 
-== fmt docs/guide/06-ownership-and-borrowing.md:2025
-same
-
-== fmt docs/guide/06-ownership-and-borrowing.md:2048
+== fmt docs/guide/06-ownership-and-borrowing.md:2021
 same
 
 == fmt docs/guide/06-ownership-and-borrowing.md:206
 same
 
-== fmt docs/guide/06-ownership-and-borrowing.md:2075
+== fmt docs/guide/06-ownership-and-borrowing.md:2078
 same
 
-== fmt docs/guide/06-ownership-and-borrowing.md:2116
+== fmt docs/guide/06-ownership-and-borrowing.md:2094
 same
 
-== fmt docs/guide/06-ownership-and-borrowing.md:2137
+== fmt docs/guide/06-ownership-and-borrowing.md:2131
 same
 
-== fmt docs/guide/06-ownership-and-borrowing.md:2157
+== fmt docs/guide/06-ownership-and-borrowing.md:2165
 same
 
-== fmt docs/guide/06-ownership-and-borrowing.md:2190
+== fmt docs/guide/06-ownership-and-borrowing.md:2226
 same
 
-== fmt docs/guide/06-ownership-and-borrowing.md:2219
+== fmt docs/guide/06-ownership-and-borrowing.md:2251
 same
 
-== fmt docs/guide/06-ownership-and-borrowing.md:2301
-same
-
-== fmt docs/guide/06-ownership-and-borrowing.md:2339
+== fmt docs/guide/06-ownership-and-borrowing.md:2270
 same
 
 == fmt docs/guide/06-ownership-and-borrowing.md:236
 same
 
-== fmt docs/guide/06-ownership-and-borrowing.md:2363
-same
-
-== fmt docs/guide/06-ownership-and-borrowing.md:2379
-same
-
-== fmt docs/guide/06-ownership-and-borrowing.md:2393
-same
-
-== fmt docs/guide/06-ownership-and-borrowing.md:2410
-same
-
-== fmt docs/guide/06-ownership-and-borrowing.md:2432
-same
-
-== fmt docs/guide/06-ownership-and-borrowing.md:2475
-same
-
-== fmt docs/guide/06-ownership-and-borrowing.md:2498
-same
-
-== fmt docs/guide/06-ownership-and-borrowing.md:2534
-same
-
-== fmt docs/guide/06-ownership-and-borrowing.md:2547
-same
-
-== fmt docs/guide/06-ownership-and-borrowing.md:2561
-same
-
-== fmt docs/guide/06-ownership-and-borrowing.md:2588
-same
-
-== fmt docs/guide/06-ownership-and-borrowing.md:2605
-status 1
-err| klc fmt: <stdin> has syntax errors; it is left as it is
-err| <stdin>:1:58: error: expected a type, found label `'b`
-err| 1 | fn pick<'a, 'b>(x: str<'a>, y: str<'b>) -> str<'a> where 'b: 'a {
-err|   |                                                          ^^
-err| 1 error found
-
-== fmt docs/guide/06-ownership-and-borrowing.md:2623
-same
-
-== fmt docs/guide/06-ownership-and-borrowing.md:2666
-same
-
-== fmt docs/guide/06-ownership-and-borrowing.md:2705
-same
-
-== fmt docs/guide/06-ownership-and-borrowing.md:2728
-same
-
-== fmt docs/guide/06-ownership-and-borrowing.md:2785
-same
-
-== fmt docs/guide/06-ownership-and-borrowing.md:2801
-same
-
-== fmt docs/guide/06-ownership-and-borrowing.md:2838
-same
-
-== fmt docs/guide/06-ownership-and-borrowing.md:2872
-same
-
 == fmt docs/guide/06-ownership-and-borrowing.md:288
-same
-
-== fmt docs/guide/06-ownership-and-borrowing.md:2933
-same
-
-== fmt docs/guide/06-ownership-and-borrowing.md:2958
-same
-
-== fmt docs/guide/06-ownership-and-borrowing.md:2977
 same
 
 == fmt docs/guide/06-ownership-and-borrowing.md:308
@@ -894,79 +814,61 @@ same
 == fmt docs/guide/13-modules.md:181
 same
 
-== fmt docs/guide/13-modules.md:221
+== fmt docs/guide/13-modules.md:267
 same
 
-== fmt docs/guide/13-modules.md:227
+== fmt docs/guide/13-modules.md:301
 same
 
-== fmt docs/guide/13-modules.md:240
+== fmt docs/guide/13-modules.md:329
 same
 
-== fmt docs/guide/13-modules.md:247
-same
-
-== fmt docs/guide/13-modules.md:285
-same
-
-== fmt docs/guide/13-modules.md:289
-same
-
-== fmt docs/guide/13-modules.md:360
-same
-
-== fmt docs/guide/13-modules.md:394
+== fmt docs/guide/13-modules.md:372
 same
 
 == fmt docs/guide/13-modules.md:40
 same
 
-== fmt docs/guide/13-modules.md:422
+== fmt docs/guide/13-modules.md:423
 same
 
-== fmt docs/guide/13-modules.md:465
+== fmt docs/guide/13-modules.md:443
 same
 
-== fmt docs/guide/13-modules.md:516
+== fmt docs/guide/13-modules.md:456
 same
 
-== fmt docs/guide/13-modules.md:536
+== fmt docs/guide/13-modules.md:475
 same
 
-== fmt docs/guide/13-modules.md:549
+== fmt docs/guide/13-modules.md:481
 same
 
-== fmt docs/guide/13-modules.md:568
+== fmt docs/guide/13-modules.md:485
 same
 
-== fmt docs/guide/13-modules.md:574
+== fmt docs/guide/13-modules.md:530
 same
 
-== fmt docs/guide/13-modules.md:578
+== fmt docs/guide/13-modules.md:560
 same
 
-== fmt docs/guide/13-modules.md:623
+== fmt docs/guide/13-modules.md:643
 same
 
-== fmt docs/guide/13-modules.md:653
+== fmt docs/guide/13-modules.md:654
 same
 
-== fmt docs/guide/13-modules.md:736
+== fmt docs/guide/13-modules.md:667
 same
 
-== fmt docs/guide/13-modules.md:747
+== fmt docs/guide/13-modules.md:701
 same
 
-== fmt docs/guide/13-modules.md:760
+== fmt docs/guide/13-modules.md:707
 same
 
-== fmt docs/guide/13-modules.md:794
-same
-
-== fmt docs/guide/13-modules.md:800
-same
-
-== fmt docs/guide/13-modules.md:806
+== fmt docs/guide/13-modules.md:713
 same
 
 == fmt docs/guide/13-modules.md:90
@@ -1245,10 +1147,10 @@ same
 == fmt docs/guide/21-reference.md:10
 same
 
-== fmt docs/guide/21-reference.md:1309
+== fmt docs/guide/21-reference.md:1300
 same
 
-== fmt docs/guide/21-reference.md:1562
+== fmt docs/guide/21-reference.md:1553
 status 1
 err| klc fmt: <stdin> has syntax errors; it is left as it is
 err| <stdin>:22:21: error: comparison operators cannot be chained (`<` after `<`); use parentheses
@@ -1257,6 +1159,86 @@ err|    |                     ^
 err| 1 error found
 
 == fmt docs/guide/22-editing-and-debugging.md:550
+same
+
+== fmt docs/guide/appendix-lifetimes.md:106
+same
+
+== fmt docs/guide/appendix-lifetimes.md:129
+same
+
+== fmt docs/guide/appendix-lifetimes.md:156
+same
+
+== fmt docs/guide/appendix-lifetimes.md:197
+same
+
+== fmt docs/guide/appendix-lifetimes.md:218
+same
+
+== fmt docs/guide/appendix-lifetimes.md:238
+same
+
+== fmt docs/guide/appendix-lifetimes.md:271
+same
+
+== fmt docs/guide/appendix-lifetimes.md:300
+same
+
+== fmt docs/guide/appendix-lifetimes.md:382
+same
+
+== fmt docs/guide/appendix-lifetimes.md:420
+same
+
+== fmt docs/guide/appendix-lifetimes.md:444
+same
+
+== fmt docs/guide/appendix-lifetimes.md:460
+same
+
+== fmt docs/guide/appendix-lifetimes.md:474
+same
+
+== fmt docs/guide/appendix-lifetimes.md:491
+same
+
+== fmt docs/guide/appendix-lifetimes.md:513
+same
+
+== fmt docs/guide/appendix-lifetimes.md:53
+same
+
+== fmt docs/guide/appendix-lifetimes.md:556
+same
+
+== fmt docs/guide/appendix-lifetimes.md:579
+same
+
+== fmt docs/guide/appendix-lifetimes.md:615
+same
+
+== fmt docs/guide/appendix-lifetimes.md:628
+same
+
+== fmt docs/guide/appendix-lifetimes.md:642
+same
+
+== fmt docs/guide/appendix-lifetimes.md:669
+same
+
+== fmt docs/guide/appendix-lifetimes.md:686
+status 1
+err| klc fmt: <stdin> has syntax errors; it is left as it is
+err| <stdin>:1:58: error: expected a type, found label `'b`
+err| 1 | fn pick<'a, 'b>(x: str<'a>, y: str<'b>) -> str<'a> where 'b: 'a {
+err|   |                                                          ^^
+err| 1 error found
+
+== fmt docs/guide/appendix-lifetimes.md:709
+same
+
+== fmt docs/guide/appendix-lifetimes.md:83
 same
 
 == fmt examples/atomic_ticks.kl
@@ -1626,6 +1608,9 @@ same
 same
 
 == fmt klk/symtab.kl
+same
+
+== fmt klk/targets.kl
 same
 
 == fmt klk/testrun.kl
@@ -2309,12 +2294,6 @@ same
 == fmt tests/debug/float/main.kl
 same
 
-== fmt tests/debug/folders/geo/shapes.kl
-same
-
-== fmt tests/debug/folders/main.kl
-same
-
 == fmt tests/debug/generics/geo.kl
 same
 
@@ -2922,110 +2901,6 @@ err|   |                    ^^^
 err| 2 errors found
 
 == fmt tests/fail/fn_value_errors.kl
-same
-
-== fmt tests/fail/folders_clash/geo/maths.kl
-same
-
-== fmt tests/fail/folders_clash/geo/shapes.kl
-same
-
-== fmt tests/fail/folders_clash/geo/util.kl
-same
-
-== fmt tests/fail/folders_clash/main.kl
-same
-
-== fmt tests/fail/folders_clash/net/util.kl
-same
-
-== fmt tests/fail/folders_clash/util.kl
-same
-
-== fmt tests/fail/folders_cycle/b.kl
-same
-
-== fmt tests/fail/folders_cycle/geo/a.kl
-same
-
-== fmt tests/fail/folders_cycle/geo/back.kl
-same
-
-== fmt tests/fail/folders_cycle/main.kl
-same
-
-== fmt tests/fail/folders_link/geo/a.kl
-same
-
-== fmt tests/fail/folders_link/geo/b.kl
-same
-
-== fmt tests/fail/folders_link/main.kl
-same
-
-== fmt tests/fail/folders_private/geo/maths.kl
-same
-
-== fmt tests/fail/folders_private/geo/shapes.kl
-same
-
-== fmt tests/fail/folders_private/geo/show.kl
-same
-
-== fmt tests/fail/folders_private/geo/traits.kl
-same
-
-== fmt tests/fail/folders_private/main.kl
-status 1
-err| klc fmt: <stdin> has syntax errors; it is left as it is
-err| <stdin>:20:6: error: methods of `sh.Rect` can only be defined in module `sh`
-err| 20 | impl sh.Rect {
-err|    |      ^^^^^^^
-err|   = note: an `impl` block must be in the same module as its type, so a type's methods are all in one place
-err|   = help: write a function here that takes a `sh.Rect`, or add the method in module `sh`
-err| 1 error found
-
-== fmt tests/fail/folders_syntax.kl
-status 1
-err| klc fmt: <stdin> has syntax errors; it is left as it is
-err| <stdin>:3:9: error: `super.` can only start a module's path
-err| 3 | use geo.super.shapes;
-err|   |         ^^^^^
-err|   = note: `super.` goes up one folder from this file's, so no folder can be called `super`
-err| <stdin>:4:23: error: `as` can't follow a list of names
-err| 4 | use geo.shapes.{Rect} as sh;
-err|   |                       ^^^^^
-err|   = help: name the module in a `use` of its own: `use geo.shapes as sh;`
-err| <stdin>:5:19: error: a module can't be named `self`
-err| 5 | use geo.shapes as self;
-err|   |                   ^^^^
-err|   = help: pick another name: `use geo.shapes as other;`
-err| <stdin>:6:16: error: expected `{` and the names to bring in
-err| 6 | use geo.shapes.*;
-err|   |                ^
-err|   = note: write `use geo.shapes.{a, b};` to use a module's items without `shapes.` (there are no glob imports)
-err| <stdin>:7:11: error: expected a module name after `super.`
-err| 7 | use super.;
-err|   |           ^
-err|   = note: `super.` goes up one folder: `use super.util;` is the file util.kl there
-err| <stdin>:8:18: error: expected the module's name in this file, found `;`
-err| 8 | use geo.shapes as;
-err|   |                  ^
-err| 6 errors found
-
-== fmt tests/fail/folders_unknown/geo/shapes.kl
-same
-
-== fmt tests/fail/folders_unknown/geo/shapes_more.kl
-same
-
-== fmt tests/fail/folders_unknown/main.kl
-same
-
-== fmt tests/fail/folders_unknown/net/sender.kl
-same
-
-== fmt tests/fail/folders_unknown/util.kl
 same
 
 == fmt tests/fail/format_handler.kl
@@ -6461,6 +6336,74 @@ same
 == fmt tests/fail/print_errors.kl
 same
 
+== fmt tests/fail/private_fields/geo.kl
+same
+
+== fmt tests/fail/private_fields/geo_more.kl
+same
+
+== fmt tests/fail/private_fields/main.kl
+same
+
+== fmt tests/fail/private_fields_borrow/geo.kl
+same
+
+== fmt tests/fail/private_fields_borrow/main.kl
+same
+
+== fmt tests/fail/private_fields_more/geo.kl
+same
+
+== fmt tests/fail/private_fields_more/main.kl
+same
+
+== fmt tests/fail/private_fields_moves/geo.kl
+same
+
+== fmt tests/fail/private_fields_moves/main.kl
+same
+
+== fmt tests/fail/private_fields_patterns/geo.kl
+same
+
+== fmt tests/fail/private_fields_patterns/main.kl
+same
+
+== fmt tests/fail/private_fields_syntax.kl
+status 1
+err| klc fmt: <stdin> has syntax errors; it is left as it is
+err| <stdin>:3:5: error: a field's `pub` takes no `(...)`: a field is private to its module, or `pub`
+err| 3 |     pub(crate) x: i64,
+err|   |     ^^^
+err| <stdin>:8:9: error: expected `:` and the field's type, found `fn`
+err| 8 |     pub fn: i64,
+err|   |         ^^
+err| <stdin>:12:7: error: an enum's values are as visible as the enum: leave out `pub`
+err| 12 |     V(pub i64, pub [4]u8),
+err|    |       ^^^
+err| <stdin>:12:16: error: an enum's values are as visible as the enum: leave out `pub`
+err| 12 |     V(pub i64, pub [4]u8),
+err|    |                ^^^
+err| <stdin>:13:5: error: an enum's variants are as visible as the enum: leave out `pub`
+err| 13 |     pub W,
+err|    |     ^^^
+err| <stdin>:14:12: error: an enum's values are as visible as the enum: leave out `pub`
+err| 14 |     X(i64, pub u8),
+err|    |            ^^^
+err| <stdin>:15:7: error: an enum's values are as visible as the enum: leave out `pub`
+err| 15 |     Y(pub box i64),
+err|    |       ^^^
+err| <stdin>:19:5: error: a device's registers and interrupts are always visible: leave out `pub`
+err| 19 |     pub reg status: R u32 @ 0 {
+err|    |     ^^^
+err| <stdin>:20:9: error: a register's fields are always visible: leave out `pub`
+err| 20 |         pub ready: bit 0,
+err|    |         ^^^
+err| <stdin>:22:5: error: a device's registers and interrupts are always visible: leave out `pub`
+err| 22 |     pub interrupt tick = 0;
+err|    |     ^^^
+err| 10 errors found
+
 == fmt tests/fail/process_baremetal.kl
 same
 
@@ -8510,21 +8453,6 @@ same
 == fmt tests/klctest/failing.kl
 same
 
-== fmt tests/klctest/folders/geo/shapes.kl
-same
-
-== fmt tests/klctest/folders/main.kl
-same
-
-== fmt tests/klctest/folders/tests/more.kl
-same
-
-== fmt tests/klctest/folders/tests/t.kl
-same
-
-== fmt tests/klctest/folders/util.kl
-same
-
 == fmt tests/klctest/modules/main.kl
 same
 
@@ -8583,24 +8511,6 @@ same
 same
 
 == fmt tests/lint/fix_fallback.kl
-same
-
-== fmt tests/lint/folders/geo/far.kl
-same
-
-== fmt tests/lint/folders/geo/idle.kl
-same
-
-== fmt tests/lint/folders/geo/other.kl
-same
-
-== fmt tests/lint/folders/geo/used.kl
-same
-
-== fmt tests/lint/folders/main.kl
-same
-
-== fmt tests/lint/folders/up.kl
 same
 
 == fmt tests/lint/if_same_then_else.kl
@@ -8874,21 +8784,6 @@ same
 same
 
 == fmt tests/lsp/fixes_x/main.kl
-same
-
-== fmt tests/lsp/folders/beside.kl
-same
-
-== fmt tests/lsp/folders/geo/inner.kl
-same
-
-== fmt tests/lsp/folders/geo/shapes.kl
-same
-
-== fmt tests/lsp/folders/main.kl
-same
-
-== fmt tests/lsp/folders/util.kl
 same
 
 == fmt tests/lsp/generics/main.kl
@@ -9819,6 +9714,9 @@ same
 == fmt tests/run/ffi_unions/main.kl
 same
 
+== fmt tests/run/ffi_unnamed_bits/main.kl
+same
+
 == fmt tests/run/ffi_varargs/main.kl
 same
 
@@ -9895,39 +9793,6 @@ same
 same
 
 == fmt tests/run/fn_values.kl
-same
-
-== fmt tests/run/folders/geo/maths.kl
-same
-
-== fmt tests/run/folders/geo/shapes.kl
-same
-
-== fmt tests/run/folders/geo/shapes_more.kl
-same
-
-== fmt tests/run/folders/geo/solid/cube.kl
-same
-
-== fmt tests/run/folders/geo/util.kl
-same
-
-== fmt tests/run/folders/main.kl
-same
-
-== fmt tests/run/folders/maths.kl
-same
-
-== fmt tests/run/folders/net/util.kl
-same
-
-== fmt tests/run/folders/util.kl
-same
-
-== fmt tests/run/folders_ffi/geo/cside.kl
-same
-
-== fmt tests/run/folders_ffi/main.kl
 same
 
 == fmt tests/run/for_loops.kl
@@ -11755,6 +11620,21 @@ same
 same
 
 == fmt tests/run/print_values.kl
+same
+
+== fmt tests/run/private_fields/geo.kl
+same
+
+== fmt tests/run/private_fields/geo_parts.kl
+same
+
+== fmt tests/run/private_fields/main.kl
+same
+
+== fmt tests/run/private_fields_methods/geo.kl
+same
+
+== fmt tests/run/private_fields_methods/main.kl
 same
 
 == fmt tests/run/r9h_reads_ok.kl

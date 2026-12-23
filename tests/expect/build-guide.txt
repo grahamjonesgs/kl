@@ -2035,210 +2035,238 @@ ir a5c0da311d20c3b9
 status 0
 ir dd9ccf4212c1bf15
 
-== build guide/guide-06-ownership-and-borrowing-L1602.kl klausscpu-linux
+== build guide/guide-06-ownership-and-borrowing-L1603.kl klausscpu-linux
 status 0
-ir 762eadf70148e754
+ir 55eaa521e3473678
 
-== build guide/guide-06-ownership-and-borrowing-L1602.kl klausscpu-linux --checked
+== build guide/guide-06-ownership-and-borrowing-L1603.kl klausscpu-linux --checked
 status 0
-ir b4a8ed48d5fcc161
+ir b60980856faba2a1
 
-== build guide/guide-06-ownership-and-borrowing-L1602.kl klausscpu-linux -g
+== build guide/guide-06-ownership-and-borrowing-L1603.kl klausscpu-linux -g
 status 0
-ir 0aef2295f099f08c
+ir 5ff0fcfd6bef80cf
 
-== build guide/guide-06-ownership-and-borrowing-L1602.kl x86_64-linux
+== build guide/guide-06-ownership-and-borrowing-L1603.kl x86_64-linux
 status 0
-ir bf2a5fde6961734e
+ir 28148adbac0d2dae
 
-== build guide/guide-06-ownership-and-borrowing-L1602.kl x86_64-linux --checked
+== build guide/guide-06-ownership-and-borrowing-L1603.kl x86_64-linux --checked
 status 0
-ir 4185e4a02b3d50e3
+ir 8697ef10519b06a3
 
-== build guide/guide-06-ownership-and-borrowing-L1602.kl x86_64-linux -g
+== build guide/guide-06-ownership-and-borrowing-L1603.kl x86_64-linux -g
 status 0
-ir 51599c49edf4e3ce
+ir ada98dae4da839e5
 
-== build guide/guide-06-ownership-and-borrowing-L1649.kl klausscpu-linux
-status 0
-ir 80e9fb1dbbd3c5c6
-
-== build guide/guide-06-ownership-and-borrowing-L1649.kl klausscpu-linux --checked
-status 0
-ir 25f7608e75dadd47
-
-== build guide/guide-06-ownership-and-borrowing-L1649.kl klausscpu-linux -g
-status 0
-ir f6cb9ba119cf264f
-
-== build guide/guide-06-ownership-and-borrowing-L1649.kl x86_64-linux
-status 0
-ir 7e4aece90c66e748
-
-== build guide/guide-06-ownership-and-borrowing-L1649.kl x86_64-linux --checked
-status 0
-ir 1eb3a0ee53fde395
-
-== build guide/guide-06-ownership-and-borrowing-L1649.kl x86_64-linux -g
-status 0
-ir 96d85181f31153c5
-
-== build guide/guide-06-ownership-and-borrowing-L1725.kl x86_64-linux
+== build guide/guide-06-ownership-and-borrowing-L1679.kl x86_64-linux
 status 1
-err| guide-06-ownership-and-borrowing-L1725.kl:4:41: error: can't store `t` in `self.s`: through `self`, a `Rest` may only take views of what it holds
+err| guide-06-ownership-and-borrowing-L1679.kl:4:41: error: can't store `t` in `self.s`: through `self`, a `Rest` may only take views of what it holds
 err| 4 |     fn set(var self, t: str) { self.s = t; }
 err|   |                                         ^
 err|   = note: `self.s` would view what isn't `self`'s, but whoever lent `self` only knows the loans `self` carries
 err|   = help: build a new `Rest` where it is kept (`x = Rest { .. }`), or keep an index instead of the view
 err| 1 error found
 
-== build guide/guide-06-ownership-and-borrowing-L1753.kl klausscpu-linux
+== build guide/guide-06-ownership-and-borrowing-L1707.kl klausscpu-linux
 status 0
-ir 0ed650f3d39ce0ab
+ir 3e0f595f96c82f5e
 
-== build guide/guide-06-ownership-and-borrowing-L1753.kl klausscpu-linux --checked
+== build guide/guide-06-ownership-and-borrowing-L1707.kl klausscpu-linux --checked
 status 0
-ir 657103718ff1c3af
+ir d374e50d827b89da
 
-== build guide/guide-06-ownership-and-borrowing-L1753.kl klausscpu-linux -g
+== build guide/guide-06-ownership-and-borrowing-L1707.kl klausscpu-linux -g
 status 0
-ir 1810d236990cce62
+ir c2774ecb5eb559aa
 
-== build guide/guide-06-ownership-and-borrowing-L1753.kl x86_64-linux
+== build guide/guide-06-ownership-and-borrowing-L1707.kl x86_64-linux
 status 0
-ir 425c6fba9bc302d5
+ir 377cd1a5a9771b40
 
-== build guide/guide-06-ownership-and-borrowing-L1753.kl x86_64-linux --checked
+== build guide/guide-06-ownership-and-borrowing-L1707.kl x86_64-linux --checked
 status 0
-ir ebbe4338631848bd
+ir fc30390734608b30
 
-== build guide/guide-06-ownership-and-borrowing-L1753.kl x86_64-linux -g
+== build guide/guide-06-ownership-and-borrowing-L1707.kl x86_64-linux -g
 status 0
-ir d37802bdf2c50a28
+ir b4fbac9224a00e58
 
-== build guide/guide-06-ownership-and-borrowing-L1833.kl klausscpu-linux
+== build guide/guide-06-ownership-and-borrowing-L1787.kl klausscpu-linux
 status 0
-ir 66e37daa8fc809f0
+ir eac344c781c5afca
 
-== build guide/guide-06-ownership-and-borrowing-L1833.kl klausscpu-linux --checked
+== build guide/guide-06-ownership-and-borrowing-L1787.kl klausscpu-linux --checked
 status 0
-ir 5b9ccb5b29f00bd2
+ir a433a283b503bc10
 
-== build guide/guide-06-ownership-and-borrowing-L1833.kl klausscpu-linux -g
+== build guide/guide-06-ownership-and-borrowing-L1787.kl klausscpu-linux -g
 status 0
-ir fc95af13d08321f8
+ir bd212c25b67f1c3c
 
-== build guide/guide-06-ownership-and-borrowing-L1833.kl x86_64-linux
+== build guide/guide-06-ownership-and-borrowing-L1787.kl x86_64-linux
 status 0
-ir 3a2cc9d2ae405f2e
+ir 25528943d151d520
 
-== build guide/guide-06-ownership-and-borrowing-L1833.kl x86_64-linux --checked
+== build guide/guide-06-ownership-and-borrowing-L1787.kl x86_64-linux --checked
 status 0
-ir b8cee42f36118558
+ir 9d398cd5db3b78de
 
-== build guide/guide-06-ownership-and-borrowing-L1833.kl x86_64-linux -g
+== build guide/guide-06-ownership-and-borrowing-L1787.kl x86_64-linux -g
 status 0
-ir 9a0f7789c53f845e
+ir 1dc90e2c29606042
 
-== build guide/guide-06-ownership-and-borrowing-L1871.kl x86_64-linux
+== build guide/guide-06-ownership-and-borrowing-L1825.kl x86_64-linux
 status 1
-err| guide-06-ownership-and-borrowing-L1871.kl:7:5: error: cannot append to `src` while a read-only view of `src[..]` is in use
+err| guide-06-ownership-and-borrowing-L1825.kl:7:5: error: cannot append to `src` while a read-only view of `src[..]` is in use
 err| 7 |     append(&src, " three");
 err|   |     ^^^^^^^^^^^^^^^^^^^^^^
-err| guide-06-ownership-and-borrowing-L1871.kl:6:29: note: the view is taken here
+err| guide-06-ownership-and-borrowing-L1825.kl:6:29: note: the view is taken here
 err| 6 |     words.push(Word { text: src[0..3], at: 0 });
 err|   |                             ^^^^^^^^^
-err| guide-06-ownership-and-borrowing-L1871.kl:8:11: note: and used here, later
+err| guide-06-ownership-and-borrowing-L1825.kl:8:11: note: and used here, later
 err| 8 |     print(words[0].text, "\n");
 err|   |           ^^^^^^^^^^^^^
 err|   = note: growing, freeing, moving or replacing an owner can move what it holds elsewhere, and the view would point at freed memory; finish with the view first (or take it again afterwards), or keep an index instead of a view
 err| 1 error found
 
-== build guide/guide-06-ownership-and-borrowing-L1972.kl klausscpu-linux
+== build guide/guide-06-ownership-and-borrowing-L1916.kl klausscpu-linux
 status 0
-ir 922a2295de32c910
+ir f0c19390bcf57e7a
 
-== build guide/guide-06-ownership-and-borrowing-L1972.kl klausscpu-linux --checked
+== build guide/guide-06-ownership-and-borrowing-L1916.kl klausscpu-linux --checked
 status 0
-ir 717493210dee4cf2
+ir 155fae92e5f99207
 
-== build guide/guide-06-ownership-and-borrowing-L1972.kl klausscpu-linux -g
+== build guide/guide-06-ownership-and-borrowing-L1916.kl klausscpu-linux -g
 status 0
-ir b1a7e1aa6fc07c62
+ir 6644def6d4b4e673
 
-== build guide/guide-06-ownership-and-borrowing-L1972.kl x86_64-linux
+== build guide/guide-06-ownership-and-borrowing-L1916.kl x86_64-linux
 status 0
-ir bca2aabf148de832
+ir 508b757c1e319fb4
 
-== build guide/guide-06-ownership-and-borrowing-L1972.kl x86_64-linux --checked
+== build guide/guide-06-ownership-and-borrowing-L1916.kl x86_64-linux --checked
 status 0
-ir ca61c5ebeabc5cec
+ir 8ec0688d05ea8dbd
 
-== build guide/guide-06-ownership-and-borrowing-L1972.kl x86_64-linux -g
+== build guide/guide-06-ownership-and-borrowing-L1916.kl x86_64-linux -g
 status 0
-ir 752a9a3381846a74
+ir 641a1c154b961a95
 
-== build guide/guide-06-ownership-and-borrowing-L2002.kl x86_64-linux
-status 1
-err| guide-06-ownership-and-borrowing-L2002.kl:11:5: error: `b` is dropped here, at the end of its block, while a view of it is in use
-err| 11 |     }
-err|    |     ^
-err| guide-06-ownership-and-borrowing-L2002.kl:10:13: note: the view is taken here
-err| 10 |         r = longest(a[..], b[..]);
-err|    |             ^^^^^^^^^^^^^^^^^^^^^
-err| guide-06-ownership-and-borrowing-L2002.kl:12:11: note: and used here, later
-err| 12 |     print(r, "\n");
-err|    |           ^
-err|   = help: a view can't outlive what it views: declare `b` in the block where the view is used, or copy out what you need
-err| 1 error found
-
-== build guide/guide-06-ownership-and-borrowing-L2025.kl klausscpu-linux
+== build guide/guide-06-ownership-and-borrowing-L1959.kl klausscpu-linux
 status 0
-ir f3a892ff5d5a24f5
+ir 9fb2087303fff3e4
 
-== build guide/guide-06-ownership-and-borrowing-L2025.kl klausscpu-linux --checked
+== build guide/guide-06-ownership-and-borrowing-L1959.kl klausscpu-linux --checked
 status 0
-ir 1c29ab0e4f6775b2
+ir 4e8e8615c0e1cfec
 
-== build guide/guide-06-ownership-and-borrowing-L2025.kl klausscpu-linux -g
+== build guide/guide-06-ownership-and-borrowing-L1959.kl klausscpu-linux -g
 status 0
-ir fde42b7dde8e5fbe
+ir b2482661ea1c22d2
 
-== build guide/guide-06-ownership-and-borrowing-L2025.kl x86_64-linux
+== build guide/guide-06-ownership-and-borrowing-L1959.kl x86_64-linux
 status 0
-ir 82359d4d187c456f
+ir 18178d76fe8d39de
 
-== build guide/guide-06-ownership-and-borrowing-L2025.kl x86_64-linux --checked
+== build guide/guide-06-ownership-and-borrowing-L1959.kl x86_64-linux --checked
 status 0
-ir d8dbc702d7f615e4
+ir e46a4170dbfc22d2
 
-== build guide/guide-06-ownership-and-borrowing-L2025.kl x86_64-linux -g
+== build guide/guide-06-ownership-and-borrowing-L1959.kl x86_64-linux -g
 status 0
-ir 89bae5708ac7c690
+ir 3fe9b3b39b626230
 
-== build guide/guide-06-ownership-and-borrowing-L2048.kl klausscpu-linux
+== build guide/guide-06-ownership-and-borrowing-L1998.kl klausscpu-linux
 status 0
-ir 0c8a64b8ddb37106
+err| guide-06-ownership-and-borrowing-L1998.kl:5:1: warning: `buf` is dropped here, freeing the memory a raw pointer was made from
+err| 5 | }
+err|   | ^
+err| guide-06-ownership-and-borrowing-L1998.kl:3:15: note: the raw pointer is made here
+err| 3 |     let raw = buf as []raw u8;
+err|   |               ^^^^^^^^^^^^^^^
+err|   = help: if anything still uses that pointer after this (C code, a structure of raw pointers), keep the memory alive with `forget(buf)`; if nothing does, say so with `drop(buf)` before this point
+ir e7d7807467015414
 
-== build guide/guide-06-ownership-and-borrowing-L2048.kl klausscpu-linux --checked
+== build guide/guide-06-ownership-and-borrowing-L1998.kl klausscpu-linux --checked
 status 0
-ir 77772ce6cae419ce
+err| guide-06-ownership-and-borrowing-L1998.kl:5:1: warning: `buf` is dropped here, freeing the memory a raw pointer was made from
+err| 5 | }
+err|   | ^
+err| guide-06-ownership-and-borrowing-L1998.kl:3:15: note: the raw pointer is made here
+err| 3 |     let raw = buf as []raw u8;
+err|   |               ^^^^^^^^^^^^^^^
+err|   = help: if anything still uses that pointer after this (C code, a structure of raw pointers), keep the memory alive with `forget(buf)`; if nothing does, say so with `drop(buf)` before this point
+ir b28a02d91f2aac85
 
-== build guide/guide-06-ownership-and-borrowing-L2048.kl klausscpu-linux -g
+== build guide/guide-06-ownership-and-borrowing-L1998.kl klausscpu-linux -g
 status 0
-ir 94460e1673733c89
+err| guide-06-ownership-and-borrowing-L1998.kl:5:1: warning: `buf` is dropped here, freeing the memory a raw pointer was made from
+err| 5 | }
+err|   | ^
+err| guide-06-ownership-and-borrowing-L1998.kl:3:15: note: the raw pointer is made here
+err| 3 |     let raw = buf as []raw u8;
+err|   |               ^^^^^^^^^^^^^^^
+err|   = help: if anything still uses that pointer after this (C code, a structure of raw pointers), keep the memory alive with `forget(buf)`; if nothing does, say so with `drop(buf)` before this point
+ir 9be14461e2e48883
 
-== build guide/guide-06-ownership-and-borrowing-L2048.kl x86_64-linux
+== build guide/guide-06-ownership-and-borrowing-L1998.kl x86_64-linux
 status 0
-ir a342a4b506cc73a8
+err| guide-06-ownership-and-borrowing-L1998.kl:5:1: warning: `buf` is dropped here, freeing the memory a raw pointer was made from
+err| 5 | }
+err|   | ^
+err| guide-06-ownership-and-borrowing-L1998.kl:3:15: note: the raw pointer is made here
+err| 3 |     let raw = buf as []raw u8;
+err|   |               ^^^^^^^^^^^^^^^
+err|   = help: if anything still uses that pointer after this (C code, a structure of raw pointers), keep the memory alive with `forget(buf)`; if nothing does, say so with `drop(buf)` before this point
+ir 9097ea034006968e
 
-== build guide/guide-06-ownership-and-borrowing-L2048.kl x86_64-linux --checked
+== build guide/guide-06-ownership-and-borrowing-L1998.kl x86_64-linux --checked
 status 0
-ir fabcd3cf20d4f1d4
+err| guide-06-ownership-and-borrowing-L1998.kl:5:1: warning: `buf` is dropped here, freeing the memory a raw pointer was made from
+err| 5 | }
+err|   | ^
+err| guide-06-ownership-and-borrowing-L1998.kl:3:15: note: the raw pointer is made here
+err| 3 |     let raw = buf as []raw u8;
+err|   |               ^^^^^^^^^^^^^^^
+err|   = help: if anything still uses that pointer after this (C code, a structure of raw pointers), keep the memory alive with `forget(buf)`; if nothing does, say so with `drop(buf)` before this point
+ir b0fbb6935164aa5b
 
-== build guide/guide-06-ownership-and-borrowing-L2048.kl x86_64-linux -g
+== build guide/guide-06-ownership-and-borrowing-L1998.kl x86_64-linux -g
 status 0
-ir a4e2769a16addf53
+err| guide-06-ownership-and-borrowing-L1998.kl:5:1: warning: `buf` is dropped here, freeing the memory a raw pointer was made from
+err| 5 | }
+err|   | ^
+err| guide-06-ownership-and-borrowing-L1998.kl:3:15: note: the raw pointer is made here
+err| 3 |     let raw = buf as []raw u8;
+err|   |               ^^^^^^^^^^^^^^^
+err|   = help: if anything still uses that pointer after this (C code, a structure of raw pointers), keep the memory alive with `forget(buf)`; if nothing does, say so with `drop(buf)` before this point
+ir 00cb340c73142c69
+
+== build guide/guide-06-ownership-and-borrowing-L2021.kl klausscpu-linux
+status 0
+ir 9ab6d65b3c914d38
+
+== build guide/guide-06-ownership-and-borrowing-L2021.kl klausscpu-linux --checked
+status 0
+ir 9d6d275b778a803a
+
+== build guide/guide-06-ownership-and-borrowing-L2021.kl klausscpu-linux -g
+status 0
+ir 21726bdaa8bef948
+
+== build guide/guide-06-ownership-and-borrowing-L2021.kl x86_64-linux
+status 0
+ir 4829081c4c3645ba
+
+== build guide/guide-06-ownership-and-borrowing-L2021.kl x86_64-linux --checked
+status 0
+ir 6cc223cfa7ae8c5c
+
+== build guide/guide-06-ownership-and-borrowing-L2021.kl x86_64-linux -g
+status 0
+ir db4156fbf4ae1c06
 
 == build guide/guide-06-ownership-and-borrowing-L206.kl klausscpu-linux
 status 0
@@ -2264,144 +2292,193 @@ ir fceef0d522140379
 status 0
 ir 9ad1e89e4045ee9b
 
-== build guide/guide-06-ownership-and-borrowing-L2075.kl klausscpu-linux
+== build guide/guide-06-ownership-and-borrowing-L2078.kl klausscpu-linux
 status 0
-ir 20a72a14b0b35077
+ir 2c52d3ea261abe5c
 
-== build guide/guide-06-ownership-and-borrowing-L2075.kl klausscpu-linux --checked
+== build guide/guide-06-ownership-and-borrowing-L2078.kl klausscpu-linux --checked
 status 0
-ir acbaf6661c9bb888
+ir c459f55f4c42f1bd
 
-== build guide/guide-06-ownership-and-borrowing-L2075.kl klausscpu-linux -g
+== build guide/guide-06-ownership-and-borrowing-L2078.kl klausscpu-linux -g
 status 0
-ir 7e29beefc321bffd
+ir 7edab650eed1ceb3
 
-== build guide/guide-06-ownership-and-borrowing-L2075.kl x86_64-linux
+== build guide/guide-06-ownership-and-borrowing-L2078.kl x86_64-linux
 status 0
-ir f1192a197ccf4039
+ir 8b215466c873476a
 
-== build guide/guide-06-ownership-and-borrowing-L2075.kl x86_64-linux --checked
+== build guide/guide-06-ownership-and-borrowing-L2078.kl x86_64-linux --checked
 status 0
-ir 798249a8772dc27e
+ir 855537a576898a97
 
-== build guide/guide-06-ownership-and-borrowing-L2075.kl x86_64-linux -g
+== build guide/guide-06-ownership-and-borrowing-L2078.kl x86_64-linux -g
 status 0
-ir b69aac43791f96bb
+ir d546a0e8032ebb25
 
-== build guide/guide-06-ownership-and-borrowing-L2116.kl x86_64-linux
+== build guide/guide-06-ownership-and-borrowing-L2094.kl x86_64-linux
 status 1
-err| guide-06-ownership-and-borrowing-L2116.kl:9:10: error: can't store this str in `keep`'s `'static` parameter `name`: it views a String's bytes, which may not live as long
-err| 9 |     keep(s[..]);
-err|   |          ^^^^^
-err|   = note: a str kept in a field, an element or a global must be static: a string literal, a constant, or a str read from another such place; to keep other text, use a String (it owns its bytes)
+err| guide-06-ownership-and-borrowing-L2094.kl:5:11: error: calling the unsafe fn `peek` needs an `unsafe` block
+err| 5 |     print(peek(&x as *raw i64), "\n");
+err|   |           ^^^^
+err| guide-06-ownership-and-borrowing-L2094.kl:1:11: note: it is declared `unsafe fn` here
+err| 1 | unsafe fn peek(p: *raw i64) -> i64 { *p }
+err|   |           ^^^^
+err|   = note: an `unsafe fn` relies on its caller for something the compiler can't check (its doc comment says what); write the call inside `unsafe { ... }` once you have made sure of it
+err|   = help: `unsafe { peek(...) }`
 err| 1 error found
 
-== build guide/guide-06-ownership-and-borrowing-L2137.kl klausscpu-linux
+== build guide/guide-06-ownership-and-borrowing-L2131.kl klausscpu-linux
 status 0
-ir 8c499e623cf6e662
+ir 29d988610c1c86c0
 
-== build guide/guide-06-ownership-and-borrowing-L2137.kl klausscpu-linux --checked
+== build guide/guide-06-ownership-and-borrowing-L2131.kl klausscpu-linux --checked
 status 0
-ir e55872238c1c3376
+ir 98586d152f606d29
 
-== build guide/guide-06-ownership-and-borrowing-L2137.kl klausscpu-linux -g
+== build guide/guide-06-ownership-and-borrowing-L2131.kl klausscpu-linux -g
 status 0
-ir a01873765e5731c4
+ir e7a18ea7d9d78f7e
 
-== build guide/guide-06-ownership-and-borrowing-L2137.kl x86_64-linux
+== build guide/guide-06-ownership-and-borrowing-L2131.kl x86_64-linux
 status 0
-ir 4288002275821cd8
+ir 3082baa98830482e
 
-== build guide/guide-06-ownership-and-borrowing-L2137.kl x86_64-linux --checked
+== build guide/guide-06-ownership-and-borrowing-L2131.kl x86_64-linux --checked
 status 0
-ir e5d88a6e34346a28
+ir 923e2e2f3d9d5d9b
 
-== build guide/guide-06-ownership-and-borrowing-L2137.kl x86_64-linux -g
+== build guide/guide-06-ownership-and-borrowing-L2131.kl x86_64-linux -g
 status 0
-ir 1c09f019b42bace6
+ir bef54dc62f3f2140
 
-== build guide/guide-06-ownership-and-borrowing-L2157.kl x86_64-linux
+== build guide/guide-06-ownership-and-borrowing-L2165.kl klausscpu-linux
+status 0
+ir 0cbaf0f0985a9cab
+
+== build guide/guide-06-ownership-and-borrowing-L2165.kl klausscpu-linux --checked
+status 0
+ir 0cbaf0f0985a9cab
+
+== build guide/guide-06-ownership-and-borrowing-L2165.kl klausscpu-linux -g
+status 0
+ir 749417ea6a9ea575
+
+== build guide/guide-06-ownership-and-borrowing-L2165.kl x86_64-linux
+status 0
+ir 279c51c33ef4ebf5
+
+== build guide/guide-06-ownership-and-borrowing-L2165.kl x86_64-linux --checked
+status 0
+ir 279c51c33ef4ebf5
+
+== build guide/guide-06-ownership-and-borrowing-L2165.kl x86_64-linux -g
+status 0
+ir c33e9cfd462621ff
+
+== build guide/guide-06-ownership-and-borrowing-L2226.kl klausscpu-linux
+status 0
+err| guide-06-ownership-and-borrowing-L2226.kl:6:1: warning: `a` is dropped here, freeing the memory a raw pointer was made from
+err| 6 | }
+err|   | ^
+err| guide-06-ownership-and-borrowing-L2226.kl:3:13: note: the raw pointer is made here
+err| 3 |     let r = a as *raw i64;
+err|   |             ^^^^^^^^^^^^^
+err|   = help: if anything still uses that pointer after this (C code, a structure of raw pointers), keep the memory alive with `forget(a)`; if nothing does, say so with `drop(a)` before this point
+ir b4c39a28247e0e26
+
+== build guide/guide-06-ownership-and-borrowing-L2226.kl klausscpu-linux --checked
+status 0
+err| guide-06-ownership-and-borrowing-L2226.kl:6:1: warning: `a` is dropped here, freeing the memory a raw pointer was made from
+err| 6 | }
+err|   | ^
+err| guide-06-ownership-and-borrowing-L2226.kl:3:13: note: the raw pointer is made here
+err| 3 |     let r = a as *raw i64;
+err|   |             ^^^^^^^^^^^^^
+err|   = help: if anything still uses that pointer after this (C code, a structure of raw pointers), keep the memory alive with `forget(a)`; if nothing does, say so with `drop(a)` before this point
+ir b4c39a28247e0e26
+
+== build guide/guide-06-ownership-and-borrowing-L2226.kl klausscpu-linux -g
+status 0
+err| guide-06-ownership-and-borrowing-L2226.kl:6:1: warning: `a` is dropped here, freeing the memory a raw pointer was made from
+err| 6 | }
+err|   | ^
+err| guide-06-ownership-and-borrowing-L2226.kl:3:13: note: the raw pointer is made here
+err| 3 |     let r = a as *raw i64;
+err|   |             ^^^^^^^^^^^^^
+err|   = help: if anything still uses that pointer after this (C code, a structure of raw pointers), keep the memory alive with `forget(a)`; if nothing does, say so with `drop(a)` before this point
+ir 249302e4ebe6ed92
+
+== build guide/guide-06-ownership-and-borrowing-L2226.kl x86_64-linux
+status 0
+err| guide-06-ownership-and-borrowing-L2226.kl:6:1: warning: `a` is dropped here, freeing the memory a raw pointer was made from
+err| 6 | }
+err|   | ^
+err| guide-06-ownership-and-borrowing-L2226.kl:3:13: note: the raw pointer is made here
+err| 3 |     let r = a as *raw i64;
+err|   |             ^^^^^^^^^^^^^
+err|   = help: if anything still uses that pointer after this (C code, a structure of raw pointers), keep the memory alive with `forget(a)`; if nothing does, say so with `drop(a)` before this point
+ir 8f1e3436031ebfe8
+
+== build guide/guide-06-ownership-and-borrowing-L2226.kl x86_64-linux --checked
+status 0
+err| guide-06-ownership-and-borrowing-L2226.kl:6:1: warning: `a` is dropped here, freeing the memory a raw pointer was made from
+err| 6 | }
+err|   | ^
+err| guide-06-ownership-and-borrowing-L2226.kl:3:13: note: the raw pointer is made here
+err| 3 |     let r = a as *raw i64;
+err|   |             ^^^^^^^^^^^^^
+err|   = help: if anything still uses that pointer after this (C code, a structure of raw pointers), keep the memory alive with `forget(a)`; if nothing does, say so with `drop(a)` before this point
+ir 8f1e3436031ebfe8
+
+== build guide/guide-06-ownership-and-borrowing-L2226.kl x86_64-linux -g
+status 0
+err| guide-06-ownership-and-borrowing-L2226.kl:6:1: warning: `a` is dropped here, freeing the memory a raw pointer was made from
+err| 6 | }
+err|   | ^
+err| guide-06-ownership-and-borrowing-L2226.kl:3:13: note: the raw pointer is made here
+err| 3 |     let r = a as *raw i64;
+err|   |             ^^^^^^^^^^^^^
+err|   = help: if anything still uses that pointer after this (C code, a structure of raw pointers), keep the memory alive with `forget(a)`; if nothing does, say so with `drop(a)` before this point
+ir 17b7fae172491e38
+
+== build guide/guide-06-ownership-and-borrowing-L2251.kl x86_64-linux
 status 1
-err| guide-06-ownership-and-borrowing-L2157.kl:10:18: error: what `source`'s parameter `l` holds is `'static`, but this holds a view of `t[..]`, which may not live that long
-err| 10 |     print(source(&l), "\n");
-err|    |                  ^^
-err| guide-06-ownership-and-borrowing-L2157.kl:9:26: note: the view is taken here
-err| 9 |     let l = Lexer { src: t[..], pos: 0 };
-err|   |                          ^^^^^
-err|   = note: a `'static` position takes only views of what lives as long as the program (string literals, constants, a `'static` parameter's views)
+err| guide-06-ownership-and-borrowing-L2251.kl:2:9: error: `x` is moved here after it was moved
+err| 2 |     (x, x)
+err|   |         ^
+err| guide-06-ownership-and-borrowing-L2251.kl:2:6: note: `x` is moved here
+err| 2 |     (x, x)
+err|   |      ^
+err| guide-06-ownership-and-borrowing-L2251.kl:1:10: note: `T` isn't `Copy`, so a `T` may own memory (a String, a `[dyn]` array), and using it moves it
+err| 1 | fn twice<T>(x: T) -> (T, T) {
+err|   |          ^
+err|   = help: require `T: Copy`, or copy it with `clone(x)` (with `T: Clone`)
 err| 1 error found
 
-== build guide/guide-06-ownership-and-borrowing-L2190.kl klausscpu-linux
+== build guide/guide-06-ownership-and-borrowing-L2270.kl klausscpu-linux
 status 0
-ir 4af76b8b5fc3b925
+ir 6ca2ba2b51799517
 
-== build guide/guide-06-ownership-and-borrowing-L2190.kl klausscpu-linux --checked
+== build guide/guide-06-ownership-and-borrowing-L2270.kl klausscpu-linux --checked
 status 0
-ir 7308213c3ad64f1a
+ir 1de9f263c005d0a8
 
-== build guide/guide-06-ownership-and-borrowing-L2190.kl klausscpu-linux -g
+== build guide/guide-06-ownership-and-borrowing-L2270.kl klausscpu-linux -g
 status 0
-ir ff93519842ca6f97
+ir 4663e3006048836a
 
-== build guide/guide-06-ownership-and-borrowing-L2190.kl x86_64-linux
+== build guide/guide-06-ownership-and-borrowing-L2270.kl x86_64-linux
 status 0
-ir 75765db6f3d4d817
+ir d63b355fde8c80b5
 
-== build guide/guide-06-ownership-and-borrowing-L2190.kl x86_64-linux --checked
+== build guide/guide-06-ownership-and-borrowing-L2270.kl x86_64-linux --checked
 status 0
-ir 7ab6bb397ff816f0
+ir 76109727b2ee2b9a
 
-== build guide/guide-06-ownership-and-borrowing-L2190.kl x86_64-linux -g
+== build guide/guide-06-ownership-and-borrowing-L2270.kl x86_64-linux -g
 status 0
-ir 7fbaafba1adc9239
-
-== build guide/guide-06-ownership-and-borrowing-L2219.kl x86_64-linux
-status 1
-err| guide-06-ownership-and-borrowing-L2219.kl:4:5: error: `first` returns a view of `t.y`, which lives for `'b`, but its result lives for `'a`
-err| 4 |     t.y
-err|   |     ^^^
-err|   = note: the caller takes the result to view only what the parameters of the result's lifetime view (or what outlives it)
-err| guide-06-ownership-and-borrowing-L2219.kl:3:18: note: the view is taken here
-err| 3 | fn first<'a, 'b>(t: *const Two<'a, 'b>) -> str<'a> {
-err|   |                  ^
-err|   = help: give `t` the result's lifetime, or declare that its lifetime outlives the result's (`'b: 'a`)
-err| 1 error found
-
-== build guide/guide-06-ownership-and-borrowing-L2301.kl klausscpu-linux
-status 0
-ir a1fabb55ec7d777c
-
-== build guide/guide-06-ownership-and-borrowing-L2301.kl klausscpu-linux --checked
-status 0
-ir 77bcce980d1b5201
-
-== build guide/guide-06-ownership-and-borrowing-L2301.kl klausscpu-linux -g
-status 0
-ir 44993308ec181ec3
-
-== build guide/guide-06-ownership-and-borrowing-L2301.kl x86_64-linux
-status 0
-ir 1c55c0f07476d11e
-
-== build guide/guide-06-ownership-and-borrowing-L2301.kl x86_64-linux --checked
-status 0
-ir c4bc89a967b9ca83
-
-== build guide/guide-06-ownership-and-borrowing-L2301.kl x86_64-linux -g
-status 0
-ir 23c24855ae7c153d
-
-== build guide/guide-06-ownership-and-borrowing-L2339.kl x86_64-linux
-status 1
-err| guide-06-ownership-and-borrowing-L2339.kl:4:40: error: `Lexer.pick` returns a view of what `other` views, but its result's elided lifetime is `self`'s
-err| 4 |     fn pick(self, other: str) -> str { other }
-err|   |                                        ^^^^^
-err|   = note: with no lifetime written in the result, it views what `self` views or holds (the receiver's, when there are several candidates)
-err| guide-06-ownership-and-borrowing-L2339.kl:4:19: note: the view is taken here
-err| 4 |     fn pick(self, other: str) -> str { other }
-err|   |                   ^^^^^
-err|   = help: name the lifetime the result lives for, on `other` and the result: `fn f<'b>(.., other: ..<'b>) -> ..<'b>`
-err| 1 error found
+ir 613005bde19fbd9c
 
 == build guide/guide-06-ownership-and-borrowing-L236.kl klausscpu-linux
 status 0
@@ -2427,400 +2504,6 @@ ir 7122a851c716a6cd
 status 0
 ir a7dd4e6e2c75abdb
 
-== build guide/guide-06-ownership-and-borrowing-L2363.kl x86_64-linux
-status 1
-err| guide-06-ownership-and-borrowing-L2363.kl:1:28: error: `pick` returns a view (str), but has 2 view parameters it could view (`x`, `y`): callers couldn't tell which one the result views
-err| 1 | fn pick(x: str, y: str) -> str {
-err|   |                            ^^^
-err|   = note: a function may return a view only when exactly one of its parameters is a view that it could view (one whose target holds, or is, what the result points at): the result then views what that argument views (with none, it may return only a static str)
-err|   = note: return an index (or several), an owner (a `box T`, a `[dyn]T`, a String), or a copy of the value; or split the function so that one view parameter is left
-err|   = help: or name the lifetime the result lives for, on the result and on the parameters it may view: `fn pick<'a>(x: str<'a>, y: str<'a>) -> str<'a>`
-err| 1 error found
-
-== build guide/guide-06-ownership-and-borrowing-L2379.kl x86_64-linux
-status 1
-err| guide-06-ownership-and-borrowing-L2379.kl:2:5: error: `pick` returns a view of what `y` views, which lives for `'1`, but its result lives for `'a`
-err| 2 |     y
-err|   |     ^
-err|   = note: the caller takes the result to view only what the parameters of the result's lifetime view (or what outlives it)
-err| guide-06-ownership-and-borrowing-L2379.kl:1:25: note: the view is taken here
-err| 1 | fn pick<'a>(x: str<'a>, y: str) -> str<'a> {
-err|   |                         ^
-err|   = help: give `y` the result's lifetime, or declare that its lifetime outlives the result's (`'b: 'a`)
-err| 1 error found
-
-== build guide/guide-06-ownership-and-borrowing-L2393.kl x86_64-linux
-status 1
-err| guide-06-ownership-and-borrowing-L2393.kl:1:16: error: `'a` isn't declared: add it to the function's generics, `fn pick<'a>`
-err| 1 | fn pick(x: str<'a>) -> str<'a> {
-err|   |                ^^
-err|   = note: every lifetime a signature uses is declared in its `<..>`, before the type parameters (Rust's E0261)
-err| guide-06-ownership-and-borrowing-L2393.kl:1:28: error: `'a` isn't declared: add it to the function's generics, `fn pick<'a>`
-err| 1 | fn pick(x: str<'a>) -> str<'a> {
-err|   |                            ^^
-err|   = note: every lifetime a signature uses is declared in its `<..>`, before the type parameters (Rust's E0261)
-err| 2 errors found
-
-== build guide/guide-06-ownership-and-borrowing-L2410.kl klausscpu-linux
-status 0
-ir 5233f2426d6b166a
-
-== build guide/guide-06-ownership-and-borrowing-L2410.kl klausscpu-linux --checked
-status 0
-ir fb269efa56c3d110
-
-== build guide/guide-06-ownership-and-borrowing-L2410.kl klausscpu-linux -g
-status 0
-ir 181073416319d05b
-
-== build guide/guide-06-ownership-and-borrowing-L2410.kl x86_64-linux
-status 0
-ir 1516a5b81e79e19c
-
-== build guide/guide-06-ownership-and-borrowing-L2410.kl x86_64-linux --checked
-status 0
-ir 07c7e946dc47c6fa
-
-== build guide/guide-06-ownership-and-borrowing-L2410.kl x86_64-linux -g
-status 0
-ir 2ddb96180ea95d95
-
-== build guide/guide-06-ownership-and-borrowing-L2432.kl x86_64-linux
-status 1
-err| guide-06-ownership-and-borrowing-L2432.kl:13:5: error: `b` is dropped here, at the end of its block, while a view of it is in use
-err| 13 |     }
-err|    |     ^
-err| guide-06-ownership-and-borrowing-L2432.kl:12:18: note: the view is taken here
-err| 12 |         lx.reset(b[..]);
-err|    |                  ^^^^^
-err| guide-06-ownership-and-borrowing-L2432.kl:14:11: note: and used here, later
-err| 14 |     print(lx.src, "\n");
-err|    |           ^^^^^^
-err| guide-06-ownership-and-borrowing-L2432.kl:12:9: note: the view of `b[..]` went into `lx` here (a store effect)
-err| 12 |         lx.reset(b[..]);
-err|    |         ^^^^^^^^^^^^^^^
-err|   = help: a view can't outlive what it views: declare `b` in the block where the view is used, or copy out what you need
-err| 1 error found
-
-== build guide/guide-06-ownership-and-borrowing-L2475.kl klausscpu-linux
-status 0
-ir 9edf499fa3ca9f54
-
-== build guide/guide-06-ownership-and-borrowing-L2475.kl klausscpu-linux --checked
-status 0
-ir 38f506b60fbcddc0
-
-== build guide/guide-06-ownership-and-borrowing-L2475.kl klausscpu-linux -g
-status 0
-ir c696ac7e00c179ce
-
-== build guide/guide-06-ownership-and-borrowing-L2475.kl x86_64-linux
-status 0
-ir 3f024026695b442a
-
-== build guide/guide-06-ownership-and-borrowing-L2475.kl x86_64-linux --checked
-status 0
-ir 7733609a9682cdce
-
-== build guide/guide-06-ownership-and-borrowing-L2475.kl x86_64-linux -g
-status 0
-ir 1d6cc283d095b334
-
-== build guide/guide-06-ownership-and-borrowing-L2498.kl x86_64-linux
-status 1
-err| guide-06-ownership-and-borrowing-L2498.kl:5:10: error: this view is a view of a variable's text or views (plan §38.35, F8): it can go only to a function that names its lifetime (`p: *str<'a>`), and this parameter's doesn't
-err| 5 |     keep(&x);
-err|   |          ^^
-err|   = note: such a view is followed only along direct calls whose signatures name its lifetime: a closure, a function value, a `dyn` call, a tuple, `Option` or struct, or a parameter whose `str` is `'static` couldn't keep its views apart from static ones
-err|   = help: pass it directly to a function whose parameter names the lifetime (`fn f<'a>(p: *str<'a>)`), or read through it here (`*q`)
-err| 1 error found
-
-== build guide/guide-06-ownership-and-borrowing-L2534.kl x86_64-linux
-status 1
-err| guide-06-ownership-and-borrowing-L2534.kl:1:22: error: `'c` is a third lifetime: a struct or enum with more than two lifetimes isn't in Kl yet
-err| 1 | struct Three<'a, 'b, 'c> { x: str<'a>, y: str<'b>, z: str<'c> }
-err|   |                      ^^
-err|   = note: Kl takes one or two lifetimes per struct or enum (`struct Two<'a, 'b>`): each view it holds lives for one of them
-err| 1 error found
-
-== build guide/guide-06-ownership-and-borrowing-L2547.kl x86_64-linux
-status 1
-err| guide-06-ownership-and-borrowing-L2547.kl:2:10: error: `'a` on a trait's method: Kl doesn't take a lifetime there yet
-err| 2 |     fn f<'a>(self, x: str<'a>) -> str<'a>;
-err|   |          ^^
-err|   = note: Kl takes named lifetimes in the signatures of functions and inherent methods (`fn f<'a>(x: str<'a>) -> str<'a>`), and one lifetime per struct or enum (`struct Lexer<'a>`)
-err| guide-06-ownership-and-borrowing-L2547.kl:2:27: error: `'a` in a trait's method: Kl doesn't take a lifetime there yet
-err| 2 |     fn f<'a>(self, x: str<'a>) -> str<'a>;
-err|   |                           ^^
-err|   = note: Kl takes named lifetimes in the signatures of functions and inherent methods (`fn f<'a>(x: str<'a>) -> str<'a>`), and one lifetime per struct or enum (`struct Lexer<'a>`)
-err| guide-06-ownership-and-borrowing-L2547.kl:2:39: error: `'a` in a trait's method: Kl doesn't take a lifetime there yet
-err| 2 |     fn f<'a>(self, x: str<'a>) -> str<'a>;
-err|   |                                       ^^
-err|   = note: Kl takes named lifetimes in the signatures of functions and inherent methods (`fn f<'a>(x: str<'a>) -> str<'a>`), and one lifetime per struct or enum (`struct Lexer<'a>`)
-err| 3 errors found
-
-== build guide/guide-06-ownership-and-borrowing-L2561.kl x86_64-linux
-status 1
-err| guide-06-ownership-and-borrowing-L2561.kl:1:19: error: `'a` on a `str` kept in storage: Kl doesn't take a lifetime there yet
-err| 1 | fn f<'a>(x: (*str<'a>, i64)) {}
-err|   |                   ^^
-err|   = note: Kl takes named lifetimes in the signatures of functions and inherent methods (`fn f<'a>(x: str<'a>) -> str<'a>`), and one lifetime per struct or enum (`struct Lexer<'a>`)
-err|   = note: a `str` behind a view, or an element of an array, a slice or a `[dyn]`, is a static string (`str<'static>`)
-err| 1 error found
-
-== build guide/guide-06-ownership-and-borrowing-L2588.kl klausscpu-linux
-status 0
-ir c19c8706833687f1
-
-== build guide/guide-06-ownership-and-borrowing-L2588.kl klausscpu-linux --checked
-status 0
-ir 1353f43982f6cd70
-
-== build guide/guide-06-ownership-and-borrowing-L2588.kl klausscpu-linux -g
-status 0
-ir c4ac8167f563204a
-
-== build guide/guide-06-ownership-and-borrowing-L2588.kl x86_64-linux
-status 0
-ir 48aef0af9fff80f7
-
-== build guide/guide-06-ownership-and-borrowing-L2588.kl x86_64-linux --checked
-status 0
-ir 1f2e30ffc0735f7a
-
-== build guide/guide-06-ownership-and-borrowing-L2588.kl x86_64-linux -g
-status 0
-ir c2bb3c8536dda4d0
-
-== build guide/guide-06-ownership-and-borrowing-L2605.kl x86_64-linux
-status 1
-err| guide-06-ownership-and-borrowing-L2605.kl:1:58: error: expected a type, found label `'b`
-err| 1 | fn pick<'a, 'b>(x: str<'a>, y: str<'b>) -> str<'a> where 'b: 'a {
-err|   |                                                          ^^
-err| 1 error found
-
-== build guide/guide-06-ownership-and-borrowing-L2623.kl klausscpu-linux
-status 0
-ir b5b5323e31a248f8
-
-== build guide/guide-06-ownership-and-borrowing-L2623.kl klausscpu-linux --checked
-status 0
-ir 27213fb020632645
-
-== build guide/guide-06-ownership-and-borrowing-L2623.kl klausscpu-linux -g
-status 0
-ir 49ae74b5d3a8b8cf
-
-== build guide/guide-06-ownership-and-borrowing-L2623.kl x86_64-linux
-status 0
-ir f244958dc0a3ea36
-
-== build guide/guide-06-ownership-and-borrowing-L2623.kl x86_64-linux --checked
-status 0
-ir 819cec1c8dbd876f
-
-== build guide/guide-06-ownership-and-borrowing-L2623.kl x86_64-linux -g
-status 0
-ir bda9ddd512a19ee1
-
-== build guide/guide-06-ownership-and-borrowing-L2666.kl klausscpu-linux
-status 0
-ir 0c6222ce43f07440
-
-== build guide/guide-06-ownership-and-borrowing-L2666.kl klausscpu-linux --checked
-status 0
-ir 19783c68dd6b0548
-
-== build guide/guide-06-ownership-and-borrowing-L2666.kl klausscpu-linux -g
-status 0
-ir fd006291b3b15e9a
-
-== build guide/guide-06-ownership-and-borrowing-L2666.kl x86_64-linux
-status 0
-ir d7c0f2f3f7700e42
-
-== build guide/guide-06-ownership-and-borrowing-L2666.kl x86_64-linux --checked
-status 0
-ir c3feda175251c716
-
-== build guide/guide-06-ownership-and-borrowing-L2666.kl x86_64-linux -g
-status 0
-ir c52d7f5ccdd0b368
-
-== build guide/guide-06-ownership-and-borrowing-L2705.kl klausscpu-linux
-status 0
-err| guide-06-ownership-and-borrowing-L2705.kl:5:1: warning: `buf` is dropped here, freeing the memory a raw pointer was made from
-err| 5 | }
-err|   | ^
-err| guide-06-ownership-and-borrowing-L2705.kl:3:15: note: the raw pointer is made here
-err| 3 |     let raw = buf as []raw u8;
-err|   |               ^^^^^^^^^^^^^^^
-err|   = help: if anything still uses that pointer after this (C code, a structure of raw pointers), keep the memory alive with `forget(buf)`; if nothing does, say so with `drop(buf)` before this point
-ir cad8a6ac0cebf4d3
-
-== build guide/guide-06-ownership-and-borrowing-L2705.kl klausscpu-linux --checked
-status 0
-err| guide-06-ownership-and-borrowing-L2705.kl:5:1: warning: `buf` is dropped here, freeing the memory a raw pointer was made from
-err| 5 | }
-err|   | ^
-err| guide-06-ownership-and-borrowing-L2705.kl:3:15: note: the raw pointer is made here
-err| 3 |     let raw = buf as []raw u8;
-err|   |               ^^^^^^^^^^^^^^^
-err|   = help: if anything still uses that pointer after this (C code, a structure of raw pointers), keep the memory alive with `forget(buf)`; if nothing does, say so with `drop(buf)` before this point
-ir 39ac676e6d7fbfb2
-
-== build guide/guide-06-ownership-and-borrowing-L2705.kl klausscpu-linux -g
-status 0
-err| guide-06-ownership-and-borrowing-L2705.kl:5:1: warning: `buf` is dropped here, freeing the memory a raw pointer was made from
-err| 5 | }
-err|   | ^
-err| guide-06-ownership-and-borrowing-L2705.kl:3:15: note: the raw pointer is made here
-err| 3 |     let raw = buf as []raw u8;
-err|   |               ^^^^^^^^^^^^^^^
-err|   = help: if anything still uses that pointer after this (C code, a structure of raw pointers), keep the memory alive with `forget(buf)`; if nothing does, say so with `drop(buf)` before this point
-ir 792afc048981a315
-
-== build guide/guide-06-ownership-and-borrowing-L2705.kl x86_64-linux
-status 0
-err| guide-06-ownership-and-borrowing-L2705.kl:5:1: warning: `buf` is dropped here, freeing the memory a raw pointer was made from
-err| 5 | }
-err|   | ^
-err| guide-06-ownership-and-borrowing-L2705.kl:3:15: note: the raw pointer is made here
-err| 3 |     let raw = buf as []raw u8;
-err|   |               ^^^^^^^^^^^^^^^
-err|   = help: if anything still uses that pointer after this (C code, a structure of raw pointers), keep the memory alive with `forget(buf)`; if nothing does, say so with `drop(buf)` before this point
-ir ed28b95bf7e11c2d
-
-== build guide/guide-06-ownership-and-borrowing-L2705.kl x86_64-linux --checked
-status 0
-err| guide-06-ownership-and-borrowing-L2705.kl:5:1: warning: `buf` is dropped here, freeing the memory a raw pointer was made from
-err| 5 | }
-err|   | ^
-err| guide-06-ownership-and-borrowing-L2705.kl:3:15: note: the raw pointer is made here
-err| 3 |     let raw = buf as []raw u8;
-err|   |               ^^^^^^^^^^^^^^^
-err|   = help: if anything still uses that pointer after this (C code, a structure of raw pointers), keep the memory alive with `forget(buf)`; if nothing does, say so with `drop(buf)` before this point
-ir 029bd0a9ce3b04b8
-
-== build guide/guide-06-ownership-and-borrowing-L2705.kl x86_64-linux -g
-status 0
-err| guide-06-ownership-and-borrowing-L2705.kl:5:1: warning: `buf` is dropped here, freeing the memory a raw pointer was made from
-err| 5 | }
-err|   | ^
-err| guide-06-ownership-and-borrowing-L2705.kl:3:15: note: the raw pointer is made here
-err| 3 |     let raw = buf as []raw u8;
-err|   |               ^^^^^^^^^^^^^^^
-err|   = help: if anything still uses that pointer after this (C code, a structure of raw pointers), keep the memory alive with `forget(buf)`; if nothing does, say so with `drop(buf)` before this point
-ir 630083944fa199cb
-
-== build guide/guide-06-ownership-and-borrowing-L2728.kl klausscpu-linux
-status 0
-ir 874a41b5d27461f2
-
-== build guide/guide-06-ownership-and-borrowing-L2728.kl klausscpu-linux --checked
-status 0
-ir 21766699d00095ac
-
-== build guide/guide-06-ownership-and-borrowing-L2728.kl klausscpu-linux -g
-status 0
-ir 2e4f5b5c54ca9704
-
-== build guide/guide-06-ownership-and-borrowing-L2728.kl x86_64-linux
-status 0
-ir f350e672411f2e58
-
-== build guide/guide-06-ownership-and-borrowing-L2728.kl x86_64-linux --checked
-status 0
-ir 776a181fb5cf62e2
-
-== build guide/guide-06-ownership-and-borrowing-L2728.kl x86_64-linux -g
-status 0
-ir f67c9ba297e292a2
-
-== build guide/guide-06-ownership-and-borrowing-L2785.kl klausscpu-linux
-status 0
-ir 55775cbcc1cedaef
-
-== build guide/guide-06-ownership-and-borrowing-L2785.kl klausscpu-linux --checked
-status 0
-ir 747cff1e6a8aee5a
-
-== build guide/guide-06-ownership-and-borrowing-L2785.kl klausscpu-linux -g
-status 0
-ir 78b533aae372af3f
-
-== build guide/guide-06-ownership-and-borrowing-L2785.kl x86_64-linux
-status 0
-ir 1bbb87cbabbde8e5
-
-== build guide/guide-06-ownership-and-borrowing-L2785.kl x86_64-linux --checked
-status 0
-ir 1af90ebdbd20df24
-
-== build guide/guide-06-ownership-and-borrowing-L2785.kl x86_64-linux -g
-status 0
-ir df5184772e658d31
-
-== build guide/guide-06-ownership-and-borrowing-L2801.kl x86_64-linux
-status 1
-err| guide-06-ownership-and-borrowing-L2801.kl:5:11: error: calling the unsafe fn `peek` needs an `unsafe` block
-err| 5 |     print(peek(&x as *raw i64), "\n");
-err|   |           ^^^^
-err| guide-06-ownership-and-borrowing-L2801.kl:1:11: note: it is declared `unsafe fn` here
-err| 1 | unsafe fn peek(p: *raw i64) -> i64 { *p }
-err|   |           ^^^^
-err|   = note: an `unsafe fn` relies on its caller for something the compiler can't check (its doc comment says what); write the call inside `unsafe { ... }` once you have made sure of it
-err|   = help: `unsafe { peek(...) }`
-err| 1 error found
-
-== build guide/guide-06-ownership-and-borrowing-L2838.kl klausscpu-linux
-status 0
-ir f25df7a61c742e20
-
-== build guide/guide-06-ownership-and-borrowing-L2838.kl klausscpu-linux --checked
-status 0
-ir 7b09aa648579aac9
-
-== build guide/guide-06-ownership-and-borrowing-L2838.kl klausscpu-linux -g
-status 0
-ir 656b47821bd0198e
-
-== build guide/guide-06-ownership-and-borrowing-L2838.kl x86_64-linux
-status 0
-ir 01d65fab72fcfc96
-
-== build guide/guide-06-ownership-and-borrowing-L2838.kl x86_64-linux --checked
-status 0
-ir 4c5e37795048edf3
-
-== build guide/guide-06-ownership-and-borrowing-L2838.kl x86_64-linux -g
-status 0
-ir 9d0f907882d6d320
-
-== build guide/guide-06-ownership-and-borrowing-L2872.kl klausscpu-linux
-status 0
-ir dcdf30060a6a7db2
-
-== build guide/guide-06-ownership-and-borrowing-L2872.kl klausscpu-linux --checked
-status 0
-ir dcdf30060a6a7db2
-
-== build guide/guide-06-ownership-and-borrowing-L2872.kl klausscpu-linux -g
-status 0
-ir edf06092cfe1f93d
-
-== build guide/guide-06-ownership-and-borrowing-L2872.kl x86_64-linux
-status 0
-ir e5705d85062a51d0
-
-== build guide/guide-06-ownership-and-borrowing-L2872.kl x86_64-linux --checked
-status 0
-ir e5705d85062a51d0
-
-== build guide/guide-06-ownership-and-borrowing-L2872.kl x86_64-linux -g
-status 0
-ir a0d0f8da5d35c877
-
 == build guide/guide-06-ownership-and-borrowing-L288.kl x86_64-linux
 status 1
 err| guide-06-ownership-and-borrowing-L288.kl:5:5: error: cannot append to `xs` while a view of `xs[..]` is in use
@@ -2834,110 +2517,6 @@ err| 6 |     print(*first, "\n");
 err|   |           ^^^^^^
 err|   = note: growing, freeing, moving or replacing an owner can move what it holds elsewhere, and the view would point at freed memory; finish with the view first (or take it again afterwards), or keep an index instead of a view
 err| 1 error found
-
-== build guide/guide-06-ownership-and-borrowing-L2933.kl klausscpu-linux
-status 0
-err| guide-06-ownership-and-borrowing-L2933.kl:6:1: warning: `a` is dropped here, freeing the memory a raw pointer was made from
-err| 6 | }
-err|   | ^
-err| guide-06-ownership-and-borrowing-L2933.kl:3:13: note: the raw pointer is made here
-err| 3 |     let r = a as *raw i64;
-err|   |             ^^^^^^^^^^^^^
-err|   = help: if anything still uses that pointer after this (C code, a structure of raw pointers), keep the memory alive with `forget(a)`; if nothing does, say so with `drop(a)` before this point
-ir f3789ebf39d921b3
-
-== build guide/guide-06-ownership-and-borrowing-L2933.kl klausscpu-linux --checked
-status 0
-err| guide-06-ownership-and-borrowing-L2933.kl:6:1: warning: `a` is dropped here, freeing the memory a raw pointer was made from
-err| 6 | }
-err|   | ^
-err| guide-06-ownership-and-borrowing-L2933.kl:3:13: note: the raw pointer is made here
-err| 3 |     let r = a as *raw i64;
-err|   |             ^^^^^^^^^^^^^
-err|   = help: if anything still uses that pointer after this (C code, a structure of raw pointers), keep the memory alive with `forget(a)`; if nothing does, say so with `drop(a)` before this point
-ir f3789ebf39d921b3
-
-== build guide/guide-06-ownership-and-borrowing-L2933.kl klausscpu-linux -g
-status 0
-err| guide-06-ownership-and-borrowing-L2933.kl:6:1: warning: `a` is dropped here, freeing the memory a raw pointer was made from
-err| 6 | }
-err|   | ^
-err| guide-06-ownership-and-borrowing-L2933.kl:3:13: note: the raw pointer is made here
-err| 3 |     let r = a as *raw i64;
-err|   |             ^^^^^^^^^^^^^
-err|   = help: if anything still uses that pointer after this (C code, a structure of raw pointers), keep the memory alive with `forget(a)`; if nothing does, say so with `drop(a)` before this point
-ir 4c7bbd6d851438ec
-
-== build guide/guide-06-ownership-and-borrowing-L2933.kl x86_64-linux
-status 0
-err| guide-06-ownership-and-borrowing-L2933.kl:6:1: warning: `a` is dropped here, freeing the memory a raw pointer was made from
-err| 6 | }
-err|   | ^
-err| guide-06-ownership-and-borrowing-L2933.kl:3:13: note: the raw pointer is made here
-err| 3 |     let r = a as *raw i64;
-err|   |             ^^^^^^^^^^^^^
-err|   = help: if anything still uses that pointer after this (C code, a structure of raw pointers), keep the memory alive with `forget(a)`; if nothing does, say so with `drop(a)` before this point
-ir 7ff6f8fba278eae1
-
-== build guide/guide-06-ownership-and-borrowing-L2933.kl x86_64-linux --checked
-status 0
-err| guide-06-ownership-and-borrowing-L2933.kl:6:1: warning: `a` is dropped here, freeing the memory a raw pointer was made from
-err| 6 | }
-err|   | ^
-err| guide-06-ownership-and-borrowing-L2933.kl:3:13: note: the raw pointer is made here
-err| 3 |     let r = a as *raw i64;
-err|   |             ^^^^^^^^^^^^^
-err|   = help: if anything still uses that pointer after this (C code, a structure of raw pointers), keep the memory alive with `forget(a)`; if nothing does, say so with `drop(a)` before this point
-ir 7ff6f8fba278eae1
-
-== build guide/guide-06-ownership-and-borrowing-L2933.kl x86_64-linux -g
-status 0
-err| guide-06-ownership-and-borrowing-L2933.kl:6:1: warning: `a` is dropped here, freeing the memory a raw pointer was made from
-err| 6 | }
-err|   | ^
-err| guide-06-ownership-and-borrowing-L2933.kl:3:13: note: the raw pointer is made here
-err| 3 |     let r = a as *raw i64;
-err|   |             ^^^^^^^^^^^^^
-err|   = help: if anything still uses that pointer after this (C code, a structure of raw pointers), keep the memory alive with `forget(a)`; if nothing does, say so with `drop(a)` before this point
-ir 9ebfcc3760c61482
-
-== build guide/guide-06-ownership-and-borrowing-L2958.kl x86_64-linux
-status 1
-err| guide-06-ownership-and-borrowing-L2958.kl:2:9: error: `x` is moved here after it was moved
-err| 2 |     (x, x)
-err|   |         ^
-err| guide-06-ownership-and-borrowing-L2958.kl:2:6: note: `x` is moved here
-err| 2 |     (x, x)
-err|   |      ^
-err| guide-06-ownership-and-borrowing-L2958.kl:1:10: note: `T` isn't `Copy`, so a `T` may own memory (a String, a `[dyn]` array), and using it moves it
-err| 1 | fn twice<T>(x: T) -> (T, T) {
-err|   |          ^
-err|   = help: require `T: Copy`, or copy it with `clone(x)` (with `T: Clone`)
-err| 1 error found
-
-== build guide/guide-06-ownership-and-borrowing-L2977.kl klausscpu-linux
-status 0
-ir 87744030ab09094f
-
-== build guide/guide-06-ownership-and-borrowing-L2977.kl klausscpu-linux --checked
-status 0
-ir 456a82a6a6e62490
-
-== build guide/guide-06-ownership-and-borrowing-L2977.kl klausscpu-linux -g
-status 0
-ir fe8341e4cd46da02
-
-== build guide/guide-06-ownership-and-borrowing-L2977.kl x86_64-linux
-status 0
-ir 717d6053e2bbc2a5
-
-== build guide/guide-06-ownership-and-borrowing-L2977.kl x86_64-linux --checked
-status 0
-ir 4db9d77117d91ed2
-
-== build guide/guide-06-ownership-and-borrowing-L2977.kl x86_64-linux -g
-status 0
-ir 94f93927e0f97d74
 
 == build guide/guide-06-ownership-and-borrowing-L308.kl x86_64-linux
 status 1
@@ -5927,89 +5506,101 @@ ir defff0d3b7568dd9
 status 0
 ir 8f8c554ea577931b
 
-== build guide/guide-13-modules-L247/main.kl klausscpu-linux
+== build guide/guide-13-modules-L267.kl klausscpu-linux
 status 0
-ir 6e8bde2580e0b24f
+ir 82412d023e331af3
 
-== build guide/guide-13-modules-L247/main.kl klausscpu-linux --checked
+== build guide/guide-13-modules-L267.kl klausscpu-linux --checked
 status 0
-ir 0978ba9997e35cc5
+ir e4307dc7a099c816
 
-== build guide/guide-13-modules-L247/main.kl klausscpu-linux -g
+== build guide/guide-13-modules-L267.kl klausscpu-linux -g
 status 0
-ir 9ae18515851a641b
+ir 5847a3beb2b69d4f
 
-== build guide/guide-13-modules-L247/main.kl x86_64-linux
+== build guide/guide-13-modules-L267.kl x86_64-linux
 status 0
-ir e4524bccbe5d3e99
+ir a26b2cc6c0291f6d
 
-== build guide/guide-13-modules-L247/main.kl x86_64-linux --checked
+== build guide/guide-13-modules-L267.kl x86_64-linux --checked
 status 0
-ir 817d3417e8f0ea47
+ir 9cb686e623829fc8
 
-== build guide/guide-13-modules-L247/main.kl x86_64-linux -g
+== build guide/guide-13-modules-L267.kl x86_64-linux -g
 status 0
-ir 133f32f6bda836f1
+ir 82bd5cd31a625359
 
-== build guide/guide-13-modules-L289/main.kl x86_64-linux
-status 1
-err| guide-13-modules-L289/main.kl:1:5: error: no module `geo.shapse`: there is no file `guide-13-modules-L289/geo/shapse.kl`
-err| 1 | use geo.shapse;
-err|   |     ^^^^^^^^^^
-err|   = help: did you mean `geo.shapes`?
-err| guide-13-modules-L289/main.kl:2:5: error: no module `geo.shapes.Rect`: there is no file `guide-13-modules-L289/geo/shapes/Rect.kl`
-err| 2 | use geo.shapes.Rect;
-err|   |     ^^^^^^^^^^^^^^^
-err|   = help: `Rect` is an item of module `geo.shapes`: write `use geo.shapes.{Rect};`
-err| 2 errors found
-
-== build guide/guide-13-modules-L360.kl klausscpu-linux
+== build guide/guide-13-modules-L301.kl klausscpu-linux
 status 0
-ir 60d96afbf470f8ad
+ir 6d61f06cdbcb57bb
 
-== build guide/guide-13-modules-L360.kl klausscpu-linux --checked
+== build guide/guide-13-modules-L301.kl klausscpu-linux --checked
 status 0
-ir 6911bd9ad6d11f98
+ir ded7c063df7e88d8
 
-== build guide/guide-13-modules-L360.kl klausscpu-linux -g
+== build guide/guide-13-modules-L301.kl klausscpu-linux -g
 status 0
-ir 621cf391440f769f
+ir 9fc3a087596d44d4
 
-== build guide/guide-13-modules-L360.kl x86_64-linux
+== build guide/guide-13-modules-L301.kl x86_64-linux
 status 0
-ir 414a32c2044fb953
+ir 8a910fc867d203c5
 
-== build guide/guide-13-modules-L360.kl x86_64-linux --checked
+== build guide/guide-13-modules-L301.kl x86_64-linux --checked
 status 0
-ir d9f36b372be9fe66
+ir 29ed298564874696
 
-== build guide/guide-13-modules-L360.kl x86_64-linux -g
+== build guide/guide-13-modules-L301.kl x86_64-linux -g
 status 0
-ir 6ad60ca7662a3ea9
+ir 7a3a3aa19341276a
 
-== build guide/guide-13-modules-L394.kl klausscpu-linux
+== build guide/guide-13-modules-L329.kl klausscpu-linux
 status 0
-ir d59ac0c14e29026d
+ir 4f4f58701887a78e
 
-== build guide/guide-13-modules-L394.kl klausscpu-linux --checked
+== build guide/guide-13-modules-L329.kl klausscpu-linux --checked
 status 0
-ir 843a31b0bd1850f6
+ir 3345ffdcfc82c052
 
-== build guide/guide-13-modules-L394.kl klausscpu-linux -g
+== build guide/guide-13-modules-L329.kl klausscpu-linux -g
 status 0
-ir fab2c0d1eef09a68
+ir 00f02526fc85d39e
 
-== build guide/guide-13-modules-L394.kl x86_64-linux
+== build guide/guide-13-modules-L329.kl x86_64-linux
 status 0
-ir a465e3c895b9b4ef
+ir b45183617206da3c
 
-== build guide/guide-13-modules-L394.kl x86_64-linux --checked
+== build guide/guide-13-modules-L329.kl x86_64-linux --checked
 status 0
-ir a9d261f914508134
+ir 1d41bb63d5d1e46c
 
-== build guide/guide-13-modules-L394.kl x86_64-linux -g
+== build guide/guide-13-modules-L329.kl x86_64-linux -g
 status 0
-ir aabf335a3107095e
+ir 0cf106167185d5d8
+
+== build guide/guide-13-modules-L372.kl klausscpu-linux
+status 0
+ir 266114bc58c0de75
+
+== build guide/guide-13-modules-L372.kl klausscpu-linux --checked
+status 0
+ir 917f0ee2e6a4e1ff
+
+== build guide/guide-13-modules-L372.kl klausscpu-linux -g
+status 0
+ir affa4db082e21017
+
+== build guide/guide-13-modules-L372.kl x86_64-linux
+status 0
+ir c1f25807d132e11f
+
+== build guide/guide-13-modules-L372.kl x86_64-linux --checked
+status 0
+ir 3f7870782e5a20cd
+
+== build guide/guide-13-modules-L372.kl x86_64-linux -g
+status 0
+ir 1eddde0912a3e905
 
 == build guide/guide-13-modules-L40/main.kl klausscpu-linux
 status 0
@@ -6035,141 +5626,93 @@ ir 0b2fd94516b0b21c
 status 0
 ir da79804b8b60d566
 
-== build guide/guide-13-modules-L422.kl klausscpu-linux
+== build guide/guide-13-modules-L456/main.kl klausscpu-linux
 status 0
-ir 18d2a2875f12c8ae
+ir 45aaff0ac4c4062e
 
-== build guide/guide-13-modules-L422.kl klausscpu-linux --checked
+== build guide/guide-13-modules-L456/main.kl klausscpu-linux --checked
 status 0
-ir 135b2ea3e1c80c12
+ir 8ec789acdfe918d7
 
-== build guide/guide-13-modules-L422.kl klausscpu-linux -g
+== build guide/guide-13-modules-L456/main.kl klausscpu-linux -g
 status 0
-ir 67bb7db83cbc0a5e
+ir 858a4752c21bd9ef
 
-== build guide/guide-13-modules-L422.kl x86_64-linux
+== build guide/guide-13-modules-L456/main.kl x86_64-linux
 status 0
-ir 300050f71a14bc6c
+ir f4788e066419f680
 
-== build guide/guide-13-modules-L422.kl x86_64-linux --checked
+== build guide/guide-13-modules-L456/main.kl x86_64-linux --checked
 status 0
-ir 69d225ede5d41314
+ir 70f5e9e8ffbd4ff5
 
-== build guide/guide-13-modules-L422.kl x86_64-linux -g
+== build guide/guide-13-modules-L456/main.kl x86_64-linux -g
 status 0
-ir 88f0dc79e22f6358
+ir 65c2ca47e541dfc9
 
-== build guide/guide-13-modules-L465.kl klausscpu-linux
-status 0
-ir 8190d9243598bebe
-
-== build guide/guide-13-modules-L465.kl klausscpu-linux --checked
-status 0
-ir 74deabad4af3f6a4
-
-== build guide/guide-13-modules-L465.kl klausscpu-linux -g
-status 0
-ir fe9d68b12182743b
-
-== build guide/guide-13-modules-L465.kl x86_64-linux
-status 0
-ir ca56acbf908ae2c0
-
-== build guide/guide-13-modules-L465.kl x86_64-linux --checked
-status 0
-ir 6db2e79ee2f92c02
-
-== build guide/guide-13-modules-L465.kl x86_64-linux -g
-status 0
-ir 0ae3ad6ff2c1a041
-
-== build guide/guide-13-modules-L549/main.kl klausscpu-linux
-status 0
-ir bd942e3c91315c2f
-
-== build guide/guide-13-modules-L549/main.kl klausscpu-linux --checked
-status 0
-ir 3b00652bf6bfb514
-
-== build guide/guide-13-modules-L549/main.kl klausscpu-linux -g
-status 0
-ir 5ad7757f494a2ba5
-
-== build guide/guide-13-modules-L549/main.kl x86_64-linux
-status 0
-ir fcd26eae1a70e075
-
-== build guide/guide-13-modules-L549/main.kl x86_64-linux --checked
-status 0
-ir d3ccee75c0581576
-
-== build guide/guide-13-modules-L549/main.kl x86_64-linux -g
-status 0
-ir 3b21339c31726f77
-
-== build guide/guide-13-modules-L578/main.kl x86_64-linux
+== build guide/guide-13-modules-L485/main.kl x86_64-linux
 status 1
-err| guide-13-modules-L578/main.kl:4:1: error: `impl shapes.Shape for geo.Point` must be in the module of the trait or of the type
+err| guide-13-modules-L485/main.kl:4:1: error: `impl shapes.Shape for geo.Point` must be in the module of the trait or of the type
 err| 4 | impl shapes.Shape for geo.Point {
 err|   | ^^^^
 err|   = note: `shapes.Shape` is declared in module `shapes`, and geo.Point in module `geo`
 err|   = note: so no two modules can give a type the same trait, and combining modules never makes a conflict (Rust's orphan rule, with modules for crates)
 err| 1 error found
 
-== build guide/guide-13-modules-L653/main.kl klausscpu-linux
+== build guide/guide-13-modules-L560/main.kl klausscpu-linux
 status 0
-ir 8e7abd3302582839
+ir 9e8c47327d0459c3
 
-== build guide/guide-13-modules-L653/main.kl klausscpu-linux --checked
+== build guide/guide-13-modules-L560/main.kl klausscpu-linux --checked
 status 0
-ir 1937d9106c167232
+ir 61d7b96fdcb08a59
 
-== build guide/guide-13-modules-L653/main.kl klausscpu-linux -g
+== build guide/guide-13-modules-L560/main.kl klausscpu-linux -g
 status 0
-ir 0505d1e16af9ac6b
+ir d51d54762cf6a32f
 
-== build guide/guide-13-modules-L653/main.kl x86_64-linux
+== build guide/guide-13-modules-L560/main.kl x86_64-linux
 status 0
-ir 1095062ac128682f
+ir 8212941d2a4209a9
 
-== build guide/guide-13-modules-L653/main.kl x86_64-linux --checked
+== build guide/guide-13-modules-L560/main.kl x86_64-linux --checked
 status 0
-ir 73a5472022e0b3d8
+ir 27c1a020ccaf58c3
 
-== build guide/guide-13-modules-L653/main.kl x86_64-linux -g
+== build guide/guide-13-modules-L560/main.kl x86_64-linux -g
 status 0
-ir 6ca44ca4989aa98d
+ir ee121ab400268639
 
-== build guide/guide-13-modules-L760/main.kl klausscpu-linux
+== build guide/guide-13-modules-L667/main.kl klausscpu-linux
 status 0
-ir b38283bbe646736a
+ir 00204c3103b7decc
 
-== build guide/guide-13-modules-L760/main.kl klausscpu-linux --checked
+== build guide/guide-13-modules-L667/main.kl klausscpu-linux --checked
 status 0
-ir aee312f901493e91
+ir aa482de7548590d5
 
-== build guide/guide-13-modules-L760/main.kl klausscpu-linux -g
+== build guide/guide-13-modules-L667/main.kl klausscpu-linux -g
 status 0
-ir b6c8f81b61c6ef3d
+ir 9d23a87775b3cd15
 
-== build guide/guide-13-modules-L760/main.kl x86_64-linux
+== build guide/guide-13-modules-L667/main.kl x86_64-linux
 status 0
-ir 6e9a552b928eeea0
+ir bcfadc202864f7c6
 
-== build guide/guide-13-modules-L760/main.kl x86_64-linux --checked
+== build guide/guide-13-modules-L667/main.kl x86_64-linux --checked
 status 0
-ir 9f39e27fc8533b77
+ir d9d063e34f8912ab
 
-== build guide/guide-13-modules-L760/main.kl x86_64-linux -g
+== build guide/guide-13-modules-L667/main.kl x86_64-linux -g
 status 0
-ir 955b430ccd7ac7c7
+ir 341e04f32c1091ef
 
-== build guide/guide-13-modules-L806/main.kl x86_64-linux
+== build guide/guide-13-modules-L713/main.kl x86_64-linux
 status 1
-err| guide-13-modules-L806/main.kl:1:5: error: `tools_more` is a part of module `tools`, not a module: it can't be used on its own
+err| guide-13-modules-L713/main.kl:1:5: error: `tools_more` is a part of module `tools`, not a module: it can't be used on its own
 err| 1 | use tools_more;
 err|   |     ^^^^^^^^^^
-err| guide-13-modules-L806/tools_more.kl:1:1: note: `guide-13-modules-L806/tools_more.kl` starts with `part of tools;`
+err| guide-13-modules-L713/tools_more.kl:1:1: note: `guide-13-modules-L713/tools_more.kl` starts with `part of tools;`
 err| 1 | part of tools;
 err|   | ^^^^^^^^^^^^^^
 err|   = help: write `use tools;`: a part's items are its module's
@@ -6188,75 +5731,75 @@ err| 1 error found
 
 == build guide/guide-14-programs-on-linux-L145.kl klausscpu-linux
 status 0
-ir 8b33ee66da004c6d
+ir d90d65dddda8fa33
 
 == build guide/guide-14-programs-on-linux-L145.kl klausscpu-linux --checked
 status 0
-ir 733d157819d86145
+ir 0e10a23ff18042b9
 
 == build guide/guide-14-programs-on-linux-L145.kl klausscpu-linux -g
 status 0
-ir 0389ad9ac08b845b
+ir e3f9a3c95034becd
 
 == build guide/guide-14-programs-on-linux-L145.kl x86_64-linux
 status 0
-ir 30c6cb9525207963
+ir 8094d93920572231
 
 == build guide/guide-14-programs-on-linux-L145.kl x86_64-linux --checked
 status 0
-ir 544efbf246e3a58f
+ir 908a7356011f3acb
 
 == build guide/guide-14-programs-on-linux-L145.kl x86_64-linux -g
 status 0
-ir beceaf69da0b6019
+ir 48f28a64239e0103
 
 == build guide/guide-14-programs-on-linux-L201.kl klausscpu-linux
 status 0
-ir 8f3b843fbd2e9309
+ir dd1d7bc43c958726
 
 == build guide/guide-14-programs-on-linux-L201.kl klausscpu-linux --checked
 status 0
-ir 91469b65f04483a3
+ir 63d1c7e171cf4b1b
 
 == build guide/guide-14-programs-on-linux-L201.kl klausscpu-linux -g
 status 0
-ir 0e0eab584eb77f8b
+ir 4e684c422424a6f1
 
 == build guide/guide-14-programs-on-linux-L201.kl x86_64-linux
 status 0
-ir 13ff0fae27268f2f
+ir 4dfa272214cd15a0
 
 == build guide/guide-14-programs-on-linux-L201.kl x86_64-linux --checked
 status 0
-ir f49cda19559fe84d
+ir 787949e551e82329
 
 == build guide/guide-14-programs-on-linux-L201.kl x86_64-linux -g
 status 0
-ir f5928ebe4f695f65
+ir f1dd7d34728d7523
 
 == build guide/guide-14-programs-on-linux-L228.kl klausscpu-linux
 status 0
-ir 82606126e55a223d
+ir 1a3d181a6d5c3879
 
 == build guide/guide-14-programs-on-linux-L228.kl klausscpu-linux --checked
 status 0
-ir cca81900b5e829c7
+ir 1d477ad6496a5a16
 
 == build guide/guide-14-programs-on-linux-L228.kl klausscpu-linux -g
 status 0
-ir 876b8ecd1cc6cd74
+ir e04ea9c45644ed1b
 
 == build guide/guide-14-programs-on-linux-L228.kl x86_64-linux
 status 0
-ir 18efef39f0af6733
+ir b469fae36605f367
 
 == build guide/guide-14-programs-on-linux-L228.kl x86_64-linux --checked
 status 0
-ir 3056454b7b98b9c9
+ir dd9e6ff66eb216b0
 
 == build guide/guide-14-programs-on-linux-L228.kl x86_64-linux -g
 status 0
-ir d52d1cc51c4e4756
+ir af5a627f2349ef0d
 
 == build guide/guide-14-programs-on-linux-L250.kl klausscpu-linux
 status 0
@@ -6284,27 +5827,27 @@ ir c2941ae8435c4f76
 
 == build guide/guide-14-programs-on-linux-L276.kl klausscpu-linux
 status 0
-ir 9f145a7a6466651e
+ir afb30545aa80a5a4
 
 == build guide/guide-14-programs-on-linux-L276.kl klausscpu-linux --checked
 status 0
-ir ac34b0476ca6b4e9
+ir 40fc322a8b0c773e
 
 == build guide/guide-14-programs-on-linux-L276.kl klausscpu-linux -g
 status 0
-ir 28d7ceb09cc800db
+ir 1c543fd682603c9d
 
 == build guide/guide-14-programs-on-linux-L276.kl x86_64-linux
 status 0
-ir ca699f9486da8bac
+ir 6bc1f7c0594e1d86
 
 == build guide/guide-14-programs-on-linux-L276.kl x86_64-linux --checked
 status 0
-ir 01f51e0855f1a667
+ir 707e65b50ef799d0
 
 == build guide/guide-14-programs-on-linux-L276.kl x86_64-linux -g
 status 0
-ir fea0fa55f6d0abd9
+ir 4295e4c47878180b
 
 == build guide/guide-14-programs-on-linux-L312.kl x86_64-linux
 status 1
@@ -6319,171 +5862,171 @@ err| 1 error found
 
 == build guide/guide-14-programs-on-linux-L352/main.kl klausscpu-linux
 status 0
-ir 79231f7c13ebe266
+ir 3b8f0da1c3198a36
 
 == build guide/guide-14-programs-on-linux-L352/main.kl klausscpu-linux --checked
 status 0
-ir 53318899904cdf76
+ir 4066d9185d39bbd1
 
 == build guide/guide-14-programs-on-linux-L352/main.kl klausscpu-linux -g
 status 0
-ir 4a8704402d0c3c11
+ir a9ebb5b23e989b0d
 
 == build guide/guide-14-programs-on-linux-L352/main.kl x86_64-linux
 status 0
-ir 42c862c15769e69c
+ir 720beab690548094
 
 == build guide/guide-14-programs-on-linux-L352/main.kl x86_64-linux --checked
 status 0
-ir 49579d53ccd29d64
+ir fde9b80d99513737
 
 == build guide/guide-14-programs-on-linux-L352/main.kl x86_64-linux -g
 status 0
-ir 07231e000c07b503
+ir 1094d94e8eb9b98f
 
 == build guide/guide-14-programs-on-linux-L388.kl klausscpu-linux
 status 0
-ir f432d6da9d524062
+ir 067d00831107f7e9
 
 == build guide/guide-14-programs-on-linux-L388.kl klausscpu-linux --checked
 status 0
-ir 35548d3f58b388bf
+ir b298a9c00d926233
 
 == build guide/guide-14-programs-on-linux-L388.kl klausscpu-linux -g
 status 0
-ir 2f681cd4a39f6edf
+ir e0c383baed133c4c
 
 == build guide/guide-14-programs-on-linux-L388.kl x86_64-linux
 status 0
-ir db3c0343fd3e3cbc
+ir 448665d28152c143
 
 == build guide/guide-14-programs-on-linux-L388.kl x86_64-linux --checked
 status 0
-ir ef06dbd5a08c0731
+ir ceb58017c865382d
 
 == build guide/guide-14-programs-on-linux-L388.kl x86_64-linux -g
 status 0
-ir 76cd257d536d4a69
+ir c6eb2d5e1145c41e
 
 == build guide/guide-14-programs-on-linux-L43.kl klausscpu-linux
 status 0
-ir 3c1adb795b86ea3d
+ir 2535f12cf7b48cd7
 
 == build guide/guide-14-programs-on-linux-L43.kl klausscpu-linux --checked
 status 0
-ir 3df2ba5f18ab57e1
+ir b6f88929fa0e7758
 
 == build guide/guide-14-programs-on-linux-L43.kl klausscpu-linux -g
 status 0
-ir febd669a5431a756
+ir 10226923373a3f20
 
 == build guide/guide-14-programs-on-linux-L43.kl x86_64-linux
 status 0
-ir bc35ae6a79775707
+ir 410f59e604cc3a29
 
 == build guide/guide-14-programs-on-linux-L43.kl x86_64-linux --checked
 status 0
-ir a9d5ffaafb22b85b
+ir fa037488f11e37d6
 
 == build guide/guide-14-programs-on-linux-L43.kl x86_64-linux -g
 status 0
-ir 5443089e34082b64
+ir 195e67140d64932a
 
 == build guide/guide-14-programs-on-linux-L447/main.kl klausscpu-linux
 status 0
-ir d7f4e960179942f9
+ir 751b11a0e8320e64
 
 == build guide/guide-14-programs-on-linux-L447/main.kl klausscpu-linux --checked
 status 0
-ir b2d4967f89611a01
+ir d40193ef490a799c
 
 == build guide/guide-14-programs-on-linux-L447/main.kl klausscpu-linux -g
 status 0
-ir 6f537020157733af
+ir f9e2d81d6f278542
 
 == build guide/guide-14-programs-on-linux-L447/main.kl x86_64-linux
 status 0
-ir ea311d345045f20b
+ir 23f43e3b0afb3bb6
 
 == build guide/guide-14-programs-on-linux-L447/main.kl x86_64-linux --checked
 status 0
-ir 293ca1b77f94bcef
+ir 379d56323ed334da
 
 == build guide/guide-14-programs-on-linux-L447/main.kl x86_64-linux -g
 status 0
-ir fcd6819586b417ed
+ir d3df402b16ebc9b4
 
 == build guide/guide-14-programs-on-linux-L524.kl klausscpu-linux
 status 0
-ir 9d776edfb5e6366e
+ir 97c8428226bced7c
 
 == build guide/guide-14-programs-on-linux-L524.kl klausscpu-linux --checked
 status 0
-ir 33f4e960b0da20ad
+ir d7583e4a0f2987a3
 
 == build guide/guide-14-programs-on-linux-L524.kl klausscpu-linux -g
 status 0
-ir f8f769e910449a80
+ir d63d89d767c1cf34
 
 == build guide/guide-14-programs-on-linux-L524.kl x86_64-linux
 status 0
-ir c98b29bfc30b1d54
+ir f511fcc5387d4ca6
 
 == build guide/guide-14-programs-on-linux-L524.kl x86_64-linux --checked
 status 0
-ir 2b209c01a7575e03
+ir 6b39175a264e9859
 
 == build guide/guide-14-programs-on-linux-L524.kl x86_64-linux -g
 status 0
-ir ad2b55808594033e
+ir 2a39c2a9c1a1357a
 
 == build guide/guide-14-programs-on-linux-L8.kl klausscpu-linux
 status 0
-ir 216e7cf1dfb006ae
+ir b02ac04bc349b872
 
 == build guide/guide-14-programs-on-linux-L8.kl klausscpu-linux --checked
 status 0
-ir f31a0da11a5e234e
+ir dd6f6fd5748eb5bd
 
 == build guide/guide-14-programs-on-linux-L8.kl klausscpu-linux -g
 status 0
-ir 56c232a3ff1e25ea
+ir ee98328a998736d3
 
 == build guide/guide-14-programs-on-linux-L8.kl x86_64-linux
 status 0
-ir 0381b535952ce240
+ir 873b05b5bf3200f0
 
 == build guide/guide-14-programs-on-linux-L8.kl x86_64-linux --checked
 status 0
-ir 9e203768c253837c
+ir 1f9219c1bc7c4b0b
 
 == build guide/guide-14-programs-on-linux-L8.kl x86_64-linux -g
 status 0
-ir e5b2ccf4edf5ba4c
+ir e984a61a1788d895
 
 == build guide/guide-14-programs-on-linux-L90.kl klausscpu-linux
 status 0
-ir 2e738a5cce3fb459
+ir d15405f417ee6163
 
 == build guide/guide-14-programs-on-linux-L90.kl klausscpu-linux --checked
 status 0
-ir 433b6b999daba6b8
+ir da7eb1c2de993e29
 
 == build guide/guide-14-programs-on-linux-L90.kl klausscpu-linux -g
 status 0
-ir 90c4aa54e8ea1e21
+ir 93fcd9aed8fd3ebb
 
 == build guide/guide-14-programs-on-linux-L90.kl x86_64-linux
 status 0
-ir 53b9c08cc22127eb
+ir 5c79f03ee5c50ef5
 
 == build guide/guide-14-programs-on-linux-L90.kl x86_64-linux --checked
 status 0
-ir 99b7a9400a0011fe
+ir 713191f225b97117
 
 == build guide/guide-14-programs-on-linux-L90.kl x86_64-linux -g
 status 0
-ir 43d3e095d847f103
+ir e1b25220738a1095
 
 == build guide/guide-15-testing-L19.kl klausscpu-linux
 status 0
@@ -8113,83 +7656,83 @@ ir 9a1518789aaac01d
 status 0
 ir e22efdbc1c72f949
 
-== build guide/guide-21-reference-L1309.kl klausscpu-linux
+== build guide/guide-21-reference-L1300.kl klausscpu-linux
 status 0
-ir 4e304221ab10d635
+ir 2f9ad4e3c2246e8a
 
-== build guide/guide-21-reference-L1309.kl klausscpu-linux --checked
+== build guide/guide-21-reference-L1300.kl klausscpu-linux --checked
 status 0
-ir c3f8ba2a06370790
+ir 4f00a86bea387207
 
-== build guide/guide-21-reference-L1309.kl klausscpu-linux -g
+== build guide/guide-21-reference-L1300.kl klausscpu-linux -g
 status 0
-ir d667ae60f4930fe6
+ir 2861c1ec04dcdaf6
 
-== build guide/guide-21-reference-L1309.kl x86_64-linux
+== build guide/guide-21-reference-L1300.kl x86_64-linux
 status 0
-ir a463ed8c5a025b23
+ir c64f5f3a7315aa30
 
-== build guide/guide-21-reference-L1309.kl x86_64-linux --checked
+== build guide/guide-21-reference-L1300.kl x86_64-linux --checked
 status 0
-ir 3ae88cf71d195ffe
+ir a4448f3d0a8f2d7d
 
-== build guide/guide-21-reference-L1309.kl x86_64-linux -g
+== build guide/guide-21-reference-L1300.kl x86_64-linux -g
 status 0
-ir 934decb7c84f0428
+ir 1f272dd645c511d8
 
-== build guide/guide-21-reference-L1562.kl x86_64-linux
+== build guide/guide-21-reference-L1553.kl x86_64-linux
 status 1
-err| guide-21-reference-L1562.kl:8:13: error: mismatched types for `+`: i32 and i64 (convert one with `as`)
+err| guide-21-reference-L1553.kl:8:13: error: mismatched types for `+`: i32 and i64 (convert one with `as`)
 err| 8 |     let c = a + b;
 err|   |             ^^^^^
-err| guide-21-reference-L1562.kl:10:5: error: cannot assign to `n`, which is not declared with `var`
+err| guide-21-reference-L1553.kl:10:5: error: cannot assign to `n`, which is not declared with `var`
 err| 10 |     n = 2;
 err|    |     ^
-err| guide-21-reference-L1562.kl:9:9: note: `n` is declared here; use `var` to make it mutable
+err| guide-21-reference-L1553.kl:9:9: note: `n` is declared here; use `var` to make it mutable
 err| 9 |     let n = 1;
 err|   |         ^
-err| guide-21-reference-L1562.kl:11:21: error: literal 256 is out of range for u8 (0..=255)
+err| guide-21-reference-L1553.kl:11:21: error: literal 256 is out of range for u8 (0..=255)
 err| 11 |     let small: u8 = 256;
 err|    |                     ^^^
-err| guide-21-reference-L1562.kl:12:5: error: non-exhaustive match: `i64.MIN..=0`, `2..=i64.MAX` not covered
+err| guide-21-reference-L1553.kl:12:5: error: non-exhaustive match: `i64.MIN..=0`, `2..=i64.MAX` not covered
 err| 12 |     match n {
 err|    |     ^
 err|   = note: add arms for them, or a `_` arm
-err| guide-21-reference-L1562.kl:15:5: error: `add` takes 2 arguments but 1 was given
+err| guide-21-reference-L1553.kl:15:5: error: `add` takes 2 arguments but 1 was given
 err| 15 |     add(1);
 err|    |     ^^^^^^
-err| guide-21-reference-L1562.kl:3:4: note: the function is declared here
+err| guide-21-reference-L1553.kl:3:4: note: the function is declared here
 err| 3 | fn add(a: i32, b: i32) -> i32 { a + b }
 err|   |    ^^^
-err| guide-21-reference-L1562.kl:16:11: error: unknown name `undefined_name`
+err| guide-21-reference-L1553.kl:16:11: error: unknown name `undefined_name`
 err| 16 |     print(undefined_name);
 err|    |           ^^^^^^^^^^^^^^
-err| guide-21-reference-L1562.kl:17:14: error: cannot take the address of a temporary value; store it in a `var` first
+err| guide-21-reference-L1553.kl:17:14: error: cannot take the address of a temporary value; store it in a `var` first
 err| 17 |     let r = &5;
 err|    |              ^
-err| guide-21-reference-L1562.kl:18:18: error: mismatched types: expected i32, found str
+err| guide-21-reference-L1553.kl:18:18: error: mismatched types: expected i32, found str
 err| 18 |     let s: i32 = "text";
 err|    |                  ^^^^^^
-err| guide-21-reference-L1562.kl:19:13: error: missing field `y` in `P` literal
+err| guide-21-reference-L1553.kl:19:13: error: missing field `y` in `P` literal
 err| 19 |     let q = P { x: 1 };
 err|    |             ^^^^^^^^^^
-err| guide-21-reference-L1562.kl:20:24: error: `if` without `else` can't produce a value (found i64)
+err| guide-21-reference-L1553.kl:20:24: error: `if` without `else` can't produce a value (found i64)
 err| 20 |     let v = if n > 0 { 1 };
 err|    |                        ^
-err| guide-21-reference-L1562.kl:21:5: error: unknown function `nope`
+err| guide-21-reference-L1553.kl:21:5: error: unknown function `nope`
 err| 21 |     nope();
 err|    |     ^^^^
-err| guide-21-reference-L1562.kl:22:21: error: comparison operators cannot be chained (`<` after `<`); use parentheses
+err| guide-21-reference-L1553.kl:22:21: error: comparison operators cannot be chained (`<` after `<`); use parentheses
 err| 22 |     let bad = 3 < 4 < 5;
 err|    |                     ^
-err| guide-21-reference-L1562.kl:23:13: error: unknown name `Dir`
+err| guide-21-reference-L1553.kl:23:13: error: unknown name `Dir`
 err| 23 |     let t = Dir.North;
 err|    |             ^^^
-err| guide-21-reference-L1562.kl:24:13: error: cannot cast str to bool (`as` converts between integers and f64, bools and C-like enums to integers, and integers to bools and C-like enums)
+err| guide-21-reference-L1553.kl:24:13: error: cannot cast str to bool (`as` converts between integers and f64, bools and C-like enums to integers, and integers to bools and C-like enums)
 err| 24 |     let u = "1" as bool;
 err|    |             ^^^^^^^^^^^
 err|   = note: `as` also makes a raw pointer of the same type from a view or an owner (`p as *raw T`, `xs as []raw T`), and, in `unsafe`, a view or owner back from one; and a raw pointer of any type from another (`p as *raw u8`)
-err| guide-21-reference-L1562.kl:25:21: error: mismatched types: expected [3]i64, found [2]i64
+err| guide-21-reference-L1553.kl:25:21: error: mismatched types: expected [3]i64, found [2]i64
 err| 25 |     let w: [3]i64 = [1, 2];
 err|    |                     ^^^^^^
 err| 15 errors found
@@ -8217,3 +7760,424 @@ ir 664b092a298c0879
 == build guide/guide-22-editing-and-debugging-L550.kl x86_64-linux -g
 status 0
 ir 445d4369f9a9d875
+
+== build guide/guide-appendix-lifetimes-L106.kl klausscpu-linux
+status 0
+ir b28505a389cf0821
+
+== build guide/guide-appendix-lifetimes-L106.kl klausscpu-linux --checked
+status 0
+ir bc0a12ae4ed7d3fa
+
+== build guide/guide-appendix-lifetimes-L106.kl klausscpu-linux -g
+status 0
+ir 18792cb7bae437d6
+
+== build guide/guide-appendix-lifetimes-L106.kl x86_64-linux
+status 0
+ir f692c9b41cc974b3
+
+== build guide/guide-appendix-lifetimes-L106.kl x86_64-linux --checked
+status 0
+ir 62d0874e9fac0b14
+
+== build guide/guide-appendix-lifetimes-L106.kl x86_64-linux -g
+status 0
+ir ed2b371f080696f0
+
+== build guide/guide-appendix-lifetimes-L129.kl klausscpu-linux
+status 0
+ir 8693b00ca5f054e0
+
+== build guide/guide-appendix-lifetimes-L129.kl klausscpu-linux --checked
+status 0
+ir 7bb4f526213ec9dc
+
+== build guide/guide-appendix-lifetimes-L129.kl klausscpu-linux -g
+status 0
+ir 173d909825ed7433
+
+== build guide/guide-appendix-lifetimes-L129.kl x86_64-linux
+status 0
+ir 709ec5eafc3a5276
+
+== build guide/guide-appendix-lifetimes-L129.kl x86_64-linux --checked
+status 0
+ir 8c325a2c00378f9e
+
+== build guide/guide-appendix-lifetimes-L129.kl x86_64-linux -g
+status 0
+ir 984e873a2b35fd65
+
+== build guide/guide-appendix-lifetimes-L156.kl klausscpu-linux
+status 0
+ir 6e92a3a6d21a50b1
+
+== build guide/guide-appendix-lifetimes-L156.kl klausscpu-linux --checked
+status 0
+ir f1d4a00bd30ded1c
+
+== build guide/guide-appendix-lifetimes-L156.kl klausscpu-linux -g
+status 0
+ir 56b3b4fdcd546607
+
+== build guide/guide-appendix-lifetimes-L156.kl x86_64-linux
+status 0
+ir 4f55c532a63733fb
+
+== build guide/guide-appendix-lifetimes-L156.kl x86_64-linux --checked
+status 0
+ir a99d2c2f0733169a
+
+== build guide/guide-appendix-lifetimes-L156.kl x86_64-linux -g
+status 0
+ir 04153ffebafd8c3d
+
+== build guide/guide-appendix-lifetimes-L197.kl x86_64-linux
+status 1
+err| guide-appendix-lifetimes-L197.kl:9:10: error: can't store this str in `keep`'s `'static` parameter `name`: it views a String's bytes, which may not live as long
+err| 9 |     keep(s[..]);
+err|   |          ^^^^^
+err|   = note: a str kept in a field, an element or a global must be static: a string literal, a constant, or a str read from another such place; to keep other text, use a String (it owns its bytes)
+err| 1 error found
+
+== build guide/guide-appendix-lifetimes-L218.kl klausscpu-linux
+status 0
+ir a8a4ba320ba02bda
+
+== build guide/guide-appendix-lifetimes-L218.kl klausscpu-linux --checked
+status 0
+ir 5429cc42a43f14a8
+
+== build guide/guide-appendix-lifetimes-L218.kl klausscpu-linux -g
+status 0
+ir 5dc6180151927a1e
+
+== build guide/guide-appendix-lifetimes-L218.kl x86_64-linux
+status 0
+ir 665646e34683b08c
+
+== build guide/guide-appendix-lifetimes-L218.kl x86_64-linux --checked
+status 0
+ir 98214084866e551e
+
+== build guide/guide-appendix-lifetimes-L218.kl x86_64-linux -g
+status 0
+ir da9ea5b4de3537f0
+
+== build guide/guide-appendix-lifetimes-L238.kl x86_64-linux
+status 1
+err| guide-appendix-lifetimes-L238.kl:10:18: error: what `source`'s parameter `l` holds is `'static`, but this holds a view of `t[..]`, which may not live that long
+err| 10 |     print(source(&l), "\n");
+err|    |                  ^^
+err| guide-appendix-lifetimes-L238.kl:9:26: note: the view is taken here
+err| 9 |     let l = Lexer { src: t[..], pos: 0 };
+err|   |                          ^^^^^
+err|   = note: a `'static` position takes only views of what lives as long as the program (string literals, constants, a `'static` parameter's views)
+err| 1 error found
+
+== build guide/guide-appendix-lifetimes-L271.kl klausscpu-linux
+status 0
+ir edd5b264a83e90d1
+
+== build guide/guide-appendix-lifetimes-L271.kl klausscpu-linux --checked
+status 0
+ir 824f81b57af258d0
+
+== build guide/guide-appendix-lifetimes-L271.kl klausscpu-linux -g
+status 0
+ir 3d913dada4dd1669
+
+== build guide/guide-appendix-lifetimes-L271.kl x86_64-linux
+status 0
+ir dbe35eb388bb854b
+
+== build guide/guide-appendix-lifetimes-L271.kl x86_64-linux --checked
+status 0
+ir 15d0a6952516aa96
+
+== build guide/guide-appendix-lifetimes-L271.kl x86_64-linux -g
+status 0
+ir cba3b83763edb40b
+
+== build guide/guide-appendix-lifetimes-L300.kl x86_64-linux
+status 1
+err| guide-appendix-lifetimes-L300.kl:4:5: error: `first` returns a view of `t.y`, which lives for `'b`, but its result lives for `'a`
+err| 4 |     t.y
+err|   |     ^^^
+err|   = note: the caller takes the result to view only what the parameters of the result's lifetime view (or what outlives it)
+err| guide-appendix-lifetimes-L300.kl:3:18: note: the view is taken here
+err| 3 | fn first<'a, 'b>(t: *const Two<'a, 'b>) -> str<'a> {
+err|   |                  ^
+err|   = help: give `t` the result's lifetime, or declare that its lifetime outlives the result's (`'b: 'a`)
+err| 1 error found
+
+== build guide/guide-appendix-lifetimes-L382.kl klausscpu-linux
+status 0
+ir 8e8dd7491ff96267
+
+== build guide/guide-appendix-lifetimes-L382.kl klausscpu-linux --checked
+status 0
+ir 70cc78bb9d5ad0f4
+
+== build guide/guide-appendix-lifetimes-L382.kl klausscpu-linux -g
+status 0
+ir 7923401efb82af71
+
+== build guide/guide-appendix-lifetimes-L382.kl x86_64-linux
+status 0
+ir c88802b903e88225
+
+== build guide/guide-appendix-lifetimes-L382.kl x86_64-linux --checked
+status 0
+ir 3bc751f299529eda
+
+== build guide/guide-appendix-lifetimes-L382.kl x86_64-linux -g
+status 0
+ir 1ae92558dd9c04db
+
+== build guide/guide-appendix-lifetimes-L420.kl x86_64-linux
+status 1
+err| guide-appendix-lifetimes-L420.kl:4:40: error: `Lexer.pick` returns a view of what `other` views, but its result's elided lifetime is `self`'s
+err| 4 |     fn pick(self, other: str) -> str { other }
+err|   |                                        ^^^^^
+err|   = note: with no lifetime written in the result, it views what `self` views or holds (the receiver's, when there are several candidates)
+err| guide-appendix-lifetimes-L420.kl:4:19: note: the view is taken here
+err| 4 |     fn pick(self, other: str) -> str { other }
+err|   |                   ^^^^^
+err|   = help: name the lifetime the result lives for, on `other` and the result: `fn f<'b>(.., other: ..<'b>) -> ..<'b>`
+err| 1 error found
+
+== build guide/guide-appendix-lifetimes-L444.kl x86_64-linux
+status 1
+err| guide-appendix-lifetimes-L444.kl:1:28: error: `pick` returns a view (str), but has 2 view parameters it could view (`x`, `y`): callers couldn't tell which one the result views
+err| 1 | fn pick(x: str, y: str) -> str {
+err|   |                            ^^^
+err|   = note: a function may return a view only when exactly one of its parameters is a view that it could view (one whose target holds, or is, what the result points at): the result then views what that argument views (with none, it may return only a static str)
+err|   = note: return an index (or several), an owner (a `box T`, a `[dyn]T`, a String), or a copy of the value; or split the function so that one view parameter is left
+err|   = help: or name the lifetime the result lives for, on the result and on the parameters it may view: `fn pick<'a>(x: str<'a>, y: str<'a>) -> str<'a>`
+err| 1 error found
+
+== build guide/guide-appendix-lifetimes-L460.kl x86_64-linux
+status 1
+err| guide-appendix-lifetimes-L460.kl:2:5: error: `pick` returns a view of what `y` views, which lives for `'1`, but its result lives for `'a`
+err| 2 |     y
+err|   |     ^
+err|   = note: the caller takes the result to view only what the parameters of the result's lifetime view (or what outlives it)
+err| guide-appendix-lifetimes-L460.kl:1:25: note: the view is taken here
+err| 1 | fn pick<'a>(x: str<'a>, y: str) -> str<'a> {
+err|   |                         ^
+err|   = help: give `y` the result's lifetime, or declare that its lifetime outlives the result's (`'b: 'a`)
+err| 1 error found
+
+== build guide/guide-appendix-lifetimes-L474.kl x86_64-linux
+status 1
+err| guide-appendix-lifetimes-L474.kl:1:16: error: `'a` isn't declared: add it to the function's generics, `fn pick<'a>`
+err| 1 | fn pick(x: str<'a>) -> str<'a> {
+err|   |                ^^
+err|   = note: every lifetime a signature uses is declared in its `<..>`, before the type parameters (Rust's E0261)
+err| guide-appendix-lifetimes-L474.kl:1:28: error: `'a` isn't declared: add it to the function's generics, `fn pick<'a>`
+err| 1 | fn pick(x: str<'a>) -> str<'a> {
+err|   |                            ^^
+err|   = note: every lifetime a signature uses is declared in its `<..>`, before the type parameters (Rust's E0261)
+err| 2 errors found
+
+== build guide/guide-appendix-lifetimes-L491.kl klausscpu-linux
+status 0
+ir dfcecb6dc06f9ed3
+
+== build guide/guide-appendix-lifetimes-L491.kl klausscpu-linux --checked
+status 0
+ir 2afc350c510b3e8b
+
+== build guide/guide-appendix-lifetimes-L491.kl klausscpu-linux -g
+status 0
+ir d7da6465bf4724d7
+
+== build guide/guide-appendix-lifetimes-L491.kl x86_64-linux
+status 0
+ir 380fec0c2fe8af8d
+
+== build guide/guide-appendix-lifetimes-L491.kl x86_64-linux --checked
+status 0
+ir efb096479bbd1fcd
+
+== build guide/guide-appendix-lifetimes-L491.kl x86_64-linux -g
+status 0
+ir d87837b4ffb237f9
+
+== build guide/guide-appendix-lifetimes-L513.kl x86_64-linux
+status 1
+err| guide-appendix-lifetimes-L513.kl:13:5: error: `b` is dropped here, at the end of its block, while a view of it is in use
+err| 13 |     }
+err|    |     ^
+err| guide-appendix-lifetimes-L513.kl:12:18: note: the view is taken here
+err| 12 |         lx.reset(b[..]);
+err|    |                  ^^^^^
+err| guide-appendix-lifetimes-L513.kl:14:11: note: and used here, later
+err| 14 |     print(lx.src, "\n");
+err|    |           ^^^^^^
+err| guide-appendix-lifetimes-L513.kl:12:9: note: the view of `b[..]` went into `lx` here (a store effect)
+err| 12 |         lx.reset(b[..]);
+err|    |         ^^^^^^^^^^^^^^^
+err|   = help: a view can't outlive what it views: declare `b` in the block where the view is used, or copy out what you need
+err| 1 error found
+
+== build guide/guide-appendix-lifetimes-L53.kl klausscpu-linux
+status 0
+ir b7794f69bc5b0977
+
+== build guide/guide-appendix-lifetimes-L53.kl klausscpu-linux --checked
+status 0
+ir 35d4e24d89dd2b52
+
+== build guide/guide-appendix-lifetimes-L53.kl klausscpu-linux -g
+status 0
+ir 03dce9af85b7b70e
+
+== build guide/guide-appendix-lifetimes-L53.kl x86_64-linux
+status 0
+ir 0bc6d4053590d0a5
+
+== build guide/guide-appendix-lifetimes-L53.kl x86_64-linux --checked
+status 0
+ir a263f8a7a79e636c
+
+== build guide/guide-appendix-lifetimes-L53.kl x86_64-linux -g
+status 0
+ir 55705c6c8f175100
+
+== build guide/guide-appendix-lifetimes-L556.kl klausscpu-linux
+status 0
+ir 07755b7c7d8ba4c6
+
+== build guide/guide-appendix-lifetimes-L556.kl klausscpu-linux --checked
+status 0
+ir 8a7e581e475c26da
+
+== build guide/guide-appendix-lifetimes-L556.kl klausscpu-linux -g
+status 0
+ir b7cc9367d9b6c93e
+
+== build guide/guide-appendix-lifetimes-L556.kl x86_64-linux
+status 0
+ir 370f102cccdab74c
+
+== build guide/guide-appendix-lifetimes-L556.kl x86_64-linux --checked
+status 0
+ir 81a6e7edf06bbf98
+
+== build guide/guide-appendix-lifetimes-L556.kl x86_64-linux -g
+status 0
+ir 384141e7a7b4ed64
+
+== build guide/guide-appendix-lifetimes-L579.kl x86_64-linux
+status 1
+err| guide-appendix-lifetimes-L579.kl:5:10: error: this view is a view of a variable's text or views (plan §38.35, F8): it can go only to a function that names its lifetime (`p: *str<'a>`), and this parameter's doesn't
+err| 5 |     keep(&x);
+err|   |          ^^
+err|   = note: such a view is followed only along direct calls whose signatures name its lifetime: a closure, a function value, a `dyn` call, a tuple, `Option` or struct, or a parameter whose `str` is `'static` couldn't keep its views apart from static ones
+err|   = help: pass it directly to a function whose parameter names the lifetime (`fn f<'a>(p: *str<'a>)`), or read through it here (`*q`)
+err| 1 error found
+
+== build guide/guide-appendix-lifetimes-L615.kl x86_64-linux
+status 1
+err| guide-appendix-lifetimes-L615.kl:1:22: error: `'c` is a third lifetime: a struct or enum with more than two lifetimes isn't in Kl yet
+err| 1 | struct Three<'a, 'b, 'c> { x: str<'a>, y: str<'b>, z: str<'c> }
+err|   |                      ^^
+err|   = note: Kl takes one or two lifetimes per struct or enum (`struct Two<'a, 'b>`): each view it holds lives for one of them
+err| 1 error found
+
+== build guide/guide-appendix-lifetimes-L628.kl x86_64-linux
+status 1
+err| guide-appendix-lifetimes-L628.kl:2:10: error: `'a` on a trait's method: Kl doesn't take a lifetime there yet
+err| 2 |     fn f<'a>(self, x: str<'a>) -> str<'a>;
+err|   |          ^^
+err|   = note: Kl takes named lifetimes in the signatures of functions and inherent methods (`fn f<'a>(x: str<'a>) -> str<'a>`), and one lifetime per struct or enum (`struct Lexer<'a>`)
+err| guide-appendix-lifetimes-L628.kl:2:27: error: `'a` in a trait's method: Kl doesn't take a lifetime there yet
+err| 2 |     fn f<'a>(self, x: str<'a>) -> str<'a>;
+err|   |                           ^^
+err|   = note: Kl takes named lifetimes in the signatures of functions and inherent methods (`fn f<'a>(x: str<'a>) -> str<'a>`), and one lifetime per struct or enum (`struct Lexer<'a>`)
+err| guide-appendix-lifetimes-L628.kl:2:39: error: `'a` in a trait's method: Kl doesn't take a lifetime there yet
+err| 2 |     fn f<'a>(self, x: str<'a>) -> str<'a>;
+err|   |                                       ^^
+err|   = note: Kl takes named lifetimes in the signatures of functions and inherent methods (`fn f<'a>(x: str<'a>) -> str<'a>`), and one lifetime per struct or enum (`struct Lexer<'a>`)
+err| 3 errors found
+
+== build guide/guide-appendix-lifetimes-L642.kl x86_64-linux
+status 1
+err| guide-appendix-lifetimes-L642.kl:1:19: error: `'a` on a `str` kept in storage: Kl doesn't take a lifetime there yet
+err| 1 | fn f<'a>(x: (*str<'a>, i64)) {}
+err|   |                   ^^
+err|   = note: Kl takes named lifetimes in the signatures of functions and inherent methods (`fn f<'a>(x: str<'a>) -> str<'a>`), and one lifetime per struct or enum (`struct Lexer<'a>`)
+err|   = note: a `str` behind a view, or an element of an array, a slice or a `[dyn]`, is a static string (`str<'static>`)
+err| 1 error found
+
+== build guide/guide-appendix-lifetimes-L669.kl klausscpu-linux
+status 0
+ir 6c04b95c7d376649
+
+== build guide/guide-appendix-lifetimes-L669.kl klausscpu-linux --checked
+status 0
+ir 667e310aef6d2e28
+
+== build guide/guide-appendix-lifetimes-L669.kl klausscpu-linux -g
+status 0
+ir 5d234d684e685a9c
+
+== build guide/guide-appendix-lifetimes-L669.kl x86_64-linux
+status 0
+ir 37952fe51d540cef
+
+== build guide/guide-appendix-lifetimes-L669.kl x86_64-linux --checked
+status 0
+ir 010d94083a9037d2
+
+== build guide/guide-appendix-lifetimes-L669.kl x86_64-linux -g
+status 0
+ir 9430e8b96a09ca6a
+
+== build guide/guide-appendix-lifetimes-L686.kl x86_64-linux
+status 1
+err| guide-appendix-lifetimes-L686.kl:1:58: error: expected a type, found label `'b`
+err| 1 | fn pick<'a, 'b>(x: str<'a>, y: str<'b>) -> str<'a> where 'b: 'a {
+err|   |                                                          ^^
+err| 1 error found
+
+== build guide/guide-appendix-lifetimes-L709.kl klausscpu-linux
+status 0
+ir 483eaa5aeb75cd7b
+
+== build guide/guide-appendix-lifetimes-L709.kl klausscpu-linux --checked
+status 0
+ir c47ae2a6b547198c
+
+== build guide/guide-appendix-lifetimes-L709.kl klausscpu-linux -g
+status 0
+ir 1ee21b2d034da376
+
+== build guide/guide-appendix-lifetimes-L709.kl x86_64-linux
+status 0
+ir 550659820d33eeed
+
+== build guide/guide-appendix-lifetimes-L709.kl x86_64-linux --checked
+status 0
+ir bda214de23adfdae
+
+== build guide/guide-appendix-lifetimes-L709.kl x86_64-linux -g
+status 0
+ir 771501c848c4c168
+
+== build guide/guide-appendix-lifetimes-L83.kl x86_64-linux
+status 1
+err| guide-appendix-lifetimes-L83.kl:11:5: error: `b` is dropped here, at the end of its block, while a view of it is in use
+err| 11 |     }
+err|    |     ^
+err| guide-appendix-lifetimes-L83.kl:10:13: note: the view is taken here
+err| 10 |         r = longest(a[..], b[..]);
+err|    |             ^^^^^^^^^^^^^^^^^^^^^
+err| guide-appendix-lifetimes-L83.kl:12:11: note: and used here, later
+err| 12 |     print(r, "\n");
+err|    |           ^
+err|   = help: a view can't outlive what it views: declare `b` in the block where the view is used, or copy out what you need
+err| 1 error found

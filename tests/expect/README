@@ -23,6 +23,9 @@ To find one test's expectations: `grep -n 'tests/fail/x.kl' tests/expect/*.txt`.
 The keys are the family, the file and what varies (target, options):
 
     build FILE [TARGET] [-g|--checked]   `build FILE --emit-ll -o -`
+    build FILE without klc-env           a file with `// klc-env: K=V` lines (klc's own
+                                         environment, set in its other records), without
+                                         them (at x86_64-linux)
     run FILE                             built for x86_64-linux at -O0 and run
     test FILE ARGS                       `test` (from the file's directory)
     fmt FILE                             `fmt --stdin` with the file's text

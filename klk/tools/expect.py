@@ -63,6 +63,11 @@ klc lint's (§86), only with --only (gates.sh's `lint` and `lintrun` gates):
 Times (`0.12 s`), temporary paths and this checkout's path are masked; the few
 outputs that vary from run to run are masked or left out by name below.
 
+A program's `// klc-env: NAME=VALUE` lines set the compiler's environment (a hidden switch of
+klc's: `KLC_PRIVATE_FIELDS=1`, PF1, SELF_HOSTING_PLAN §148) in the build and run families, as in
+tests/suite.rs; the build family also has a record of its x86_64-linux build without them, `...
+without klc-env`, and where both builds succeed their IR must be the same.
+
 The caller's KLC_*, KLK_*, KL_* and KLAUSSCPU_* variables are cleared (the toolchain's
 locations kept, but not for `cli`). A program that fails its own lines is a failure; only
 the known timing tests (TIMING) are run once more first.
@@ -362,6 +367,7 @@ class Expect:
         self.mmio, self.mock, self.switches, self.uart, self.uart_in = [], [], None, None, b''
         self.targets, self.c_files, self.c_main, self.args, self.env = None, [], None, [], []
         self.stdin, self.merged, self.klc_test = None, [], None
+        self.klc_env = {}    # `// klc-env:`: the compiler's own environment
 
         def value(line, key):
             if line.startswith(key):
@@ -412,6 +418,9 @@ class Expect:
                 self.merged.append(r[1:] if r.startswith(' ') else r)
             elif (r := value(line, '// args:')) is not None:
                 self.args += words(r)
+            elif (r := value(line, '// klc-env:')) is not None:
+                k, v = r.strip().split('=', 1)
+                self.klc_env[k] = v
             elif (r := value(line, '// env:')) is not None:
                 k, v = r.strip().split('=', 1)
                 self.env.append((k, v))
@@ -429,6 +438,11 @@ class Expect:
 
 def expect_of(path):
     return Expect(open(path, encoding='utf-8', errors='replace').read())
+
+
+def klc_env(ctx, e):
+    """The compiler's environment for a program with `// klc-env:` lines."""
+    return dict(ctx.env, **e.klc_env) if e.klc_env else ctx.env
 
 
 # ---- the corpus ---------------------------------------------------------------------------------
@@ -643,6 +657,19 @@ def ir_record(ctx, r, sums_key=None, extra=()):
     return res
 
 
+def without_env_job(shard, r, args, e):
+    """The record of R's build ARGS without its `// klc-env:` lines; its IR, where both builds
+    succeed, must be that with them."""
+    def fn(ctx, jd):
+        plain = kl(ctx, args, REPO, read=OUT_MAX)
+        res = ir_record(ctx, plain)
+        given = kl(ctx, args, REPO, env=klc_env(ctx, e), read=OUT_MAX)
+        if plain[0] == 0 and given[0] == 0 and plain[1] != given[1]:
+            res.problems.append('the IR differs with and without its `// klc-env:` lines')
+        return res
+    return Job('build', shard, f'build {r} without klc-env', fn)
+
+
 def build_jobs(ctx):
     jobs = []
     # tests/run, tests/hw, examples: ir_unchanged's builds, at each target.
@@ -654,11 +681,13 @@ def build_jobs(ctx):
             if e.c_main:
                 flags.append('--lib')
             checked = '--checked' in flags
+            if e.klc_env:
+                jobs.append(without_env_job(shard, r, ['build', r, '--target', 'x86_64-linux', '--emit-ll', '-o', '-'] + flags, e))
             for t in TARGETS:
                 key = f'{t} {r}'
 
-                def fn(ctx, jd, r=r, t=t, flags=flags, key=key, checked=checked):
-                    res = kl(ctx, ['build', r, '--target', t, '--emit-ll', '-o', '-'] + flags, REPO, read=OUT_MAX)
+                def fn(ctx, jd, r=r, t=t, flags=flags, key=key, checked=checked, e=e):
+                    res = kl(ctx, ['build', r, '--target', t, '--emit-ll', '-o', '-'] + flags, REPO, env=klc_env(ctx, e), read=OUT_MAX)
                     return ir_record(ctx, res, None if checked else key)
                 jobs.append(Job('build', shard, f'build {r} {t}', fn, [] if checked else [key]))
             if d != 'tests/hw' and not checked:
@@ -670,8 +699,8 @@ def build_jobs(ctx):
                 if '--lib' not in flags:
                     more += [('klausscpu-linux', ['--checked']), ('x86_64-linux', ['-g', '--checked'])]
                 for t, extra in more:
-                    def fn(ctx, jd, r=r, flags=flags, extra=extra, t=t):
-                        return ir_record(ctx, kl(ctx, ['build', r, '--target', t, '--emit-ll', '-o', '-'] + flags + extra, REPO, read=OUT_MAX))
+                    def fn(ctx, jd, r=r, flags=flags, extra=extra, t=t, e=e):
+                        return ir_record(ctx, kl(ctx, ['build', r, '--target', t, '--emit-ll', '-o', '-'] + flags + extra, REPO, env=klc_env(ctx, e), read=OUT_MAX))
                     jobs.append(Job('build', shard, f'build {r} {t} {" ".join(extra)}', fn))
     # tests/fail: fail_test's builds.
     for p in kl_files(os.path.join(REPO, 'tests/fail')):
@@ -679,9 +708,11 @@ def build_jobs(ctx):
         e = expect_of(p)
         args = ['build', r, '--emit-ll', '-o', '-'] + ([] if '--target' in e.flags else ['--target', 'x86_64-linux']) + e.flags
 
-        def fn(ctx, jd, args=args):
-            return ir_record(ctx, kl(ctx, args, REPO, read=OUT_MAX))
+        def fn(ctx, jd, args=args, e=e):
+            return ir_record(ctx, kl(ctx, args, REPO, env=klc_env(ctx, e), read=OUT_MAX))
         jobs.append(Job('build', 'build-fail', f'build {r}', fn))
+        if e.klc_env:
+            jobs.append(without_env_job('build-fail', r, args, e))
     # The rest of the repository's programs, at their targets (stages.py's jobs_of):
     # tests/lsp (and its sites), tests/debug (and -g), tests/shim, stage-edge.
     others = []
@@ -816,14 +847,14 @@ def run_program(ctx, jd, p, cwd, name):
         lib = os.path.join(libdir, 'libkl.a')
         a2 = list(args)
         a2[a2.index('-o') + 1] = lib
-        b = kl(ctx, a2 + ['--lib'], cwd)
+        b = kl(ctx, a2 + ['--lib'], cwd, env=klc_env(ctx, e))
         if b[0] == 0:
             clang = ctx.env.get('KLC_CLANG', 'clang')
             c = run([clang, '-Wall', '-Werror', '-I', libdir, os.path.join(pdir, e.c_main), lib, '-lm', '-o', exe], jd, env=ctx.env)
             if c[0] != 0:
                 return Result([f'link {c[0]}'] + text('err', c[2]))
     else:
-        b = kl(ctx, args, cwd)
+        b = kl(ctx, args, cwd, env=klc_env(ctx, e))
     extra = [(jd, '{job}')]
     if b[0] != 0:
         return Result(['build ' + str(b[0])] + text('err', subs_of(ctx, b[2], extra)))

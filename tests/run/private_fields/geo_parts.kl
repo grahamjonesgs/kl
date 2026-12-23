@@ -1,0 +1,7 @@
+part of geo;
+
+/// A part names its module's private fields, and the module the part's.
+pub fn sides(s: *const Shape) -> i64 {
+    let Shape { at, sides, .. } = *s;
+    at.x + sides + s.sides
+}

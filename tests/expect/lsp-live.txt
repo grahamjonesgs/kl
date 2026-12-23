@@ -999,8 +999,8 @@ tree 0 e3b0c44298fc1c14
 == live gen tests/fail/modules_import_clash/main.kl
 status 0
 ran-to-end 1
-msgs 313 e99b68c07a8e664d
-blk 0 ccaa77bbf6c1 7152f8e3d77a 8a9a32063b01 f56b2e8586e9 0820d4ed826c b28036ceca05 6d45abe84eb2 b8b2c34fb526
+msgs 313 6676c09967305343
+blk 0 ccaa77bbf6c1 7152f8e3d77a 8a9a32063b01 03598ce55a96 0820d4ed826c b28036ceca05 6d45abe84eb2 b8b2c34fb526
 blk 8 81c97a1bb7fb 8a83d84efeb4 5b2611bebfc9 7eda5b67a666 7d56ba40b7b0 82a954933181 04f0305d30e3 baa2a5116e93
 blk 16 cd903c245148 37bb5d8f47aa 8b79e1d0fe1c 073b15236c1c
 tree 0 e3b0c44298fc1c14
@@ -1053,19 +1053,19 @@ tree 0 e3b0c44298fc1c14
 == live gen tests/fail/os_baremetal.kl
 status 0
 ran-to-end 1
-msgs 191 bddd67ab0b49e5c3
-blk 0 0e40ddcded91 b7279a29046c 96755bc098b1 99d482f7a4c7 045dac315421 b7118dff1e37 860839f862f3 59664c9e4147
+msgs 191 27ed8b1066255104
+blk 0 0e40ddcded91 6343d29d1652 96755bc098b1 99d482f7a4c7 045dac315421 b7118dff1e37 860839f862f3 8071de72c852
 blk 8 962acdf13b54 b2057a576980 bdc9f0073b65 c1e98147c336
-tree 4 7e00dc505b247019
+tree 4 3e233b78835eab82
 
 == live gen tests/fail/os_file_let.kl
 status 0
 ran-to-end 1
-msgs 313 17bb50993354044d
-blk 0 34592e88f4a1 1f760a038aeb 2f7213efd525 e403387135a0 cc0201914296 0f1338a108b2 5177034a6b33 5bf0aa3a80e8
-blk 8 e369a1581675 120eca3a9300 9c33eae53584 e320ee44bf77 2e0adaf180df 3d497ecd2579 75de42cee7f9 0b93b37bd60d
+msgs 313 7e7d85db5068d547
+blk 0 34592e88f4a1 1f760a038aeb 2f7213efd525 c42d72663409 cc0201914296 0f1338a108b2 5177034a6b33 5bf0aa3a80e8
+blk 8 e369a1581675 645715f4021a 9c33eae53584 e320ee44bf77 2e0adaf180df 3d497ecd2579 75de42cee7f9 0b93b37bd60d
 blk 16 7e6bc39a8674 4b8ce690e63b a27a0607822a d4b3e7736aef
-tree 4 7e00dc505b247019
+tree 4 3e233b78835eab82
 
 == live gen tests/fail/packed_n_errors.kl
 status 0
@@ -1082,6 +1082,15 @@ ran-to-end 1
 msgs 187 fbd88f80b8aa3ff3
 blk 0 fd35fa2fa137 bba57b21a5bd 3f2c16d3ff97 9015490e94f2 f2e368cfe2ea fc46a8221f84 6337bf952658 6bd262572728
 blk 8 b75b9738d8cd 3db47dbacffb 76d5814fa163 e3d435be1c79
+tree 0 e3b0c44298fc1c14
+
+== live gen tests/fail/private_fields_more/main.kl
+status 0
+ran-to-end 1
+msgs 289 ff060eebb47909e7
+blk 0 9d0651a78919 4a973b33e8be 0744d91cf00b d49c09900e1d a034f3a43988 f5141171d85a d15231d67fe7 fb0231d81f29
+blk 8 94203a082893 8910c13bff92 9add461bddef 3e0382e7d78e 8df304f4d769 ce5a8b15cd4e 5fa40a65f64d b283e88a4580
+blk 16 b8d36d0ad1eb 532f6e405c36 2d28defd3270
 tree 0 e3b0c44298fc1c14
 
 == live gen tests/fail/r9h_array_item.kl
@@ -2295,11 +2304,11 @@ tree 0 e3b0c44298fc1c14
 == live gen tests/run/os_files.kl
 status 0
 ran-to-end 1
-msgs 277 87b3d96d960ef0a8
-blk 0 a525ce904614 f02c3f4cc4d2 bcd5a75caf85 d3c8c8ec715e e312019c44ed 123c37a44c8f c09d007d5af0 a186f962e439
+msgs 277 044c8c78b9a8ddaf
+blk 0 a525ce904614 f02c3f4cc4d2 bcd5a75caf85 d3c8c8ec715e 3818bed5cdd6 123c37a44c8f c09d007d5af0 a186f962e439
 blk 8 ef4ce9d6c894 68f234fa1140 70426aba3bff e5f701e43df8 82f542a644a6 94746d9b9ea2 a49fedc2f64e 0be1c20d1911
 blk 16 8d6450c1717f ca417a8fdba6
-tree 4 7e00dc505b247019
+tree 4 3e233b78835eab82
 
 == live gen tests/run/parts_shapes/main.kl
 status 0
@@ -2357,10 +2366,10 @@ tree 0 e3b0c44298fc1c14
 == live gen tests/run/traits_modules/main.kl
 status 0
 ran-to-end 1
-msgs 379 2d8f51c5b68185a8
-blk 0 7f1d7f5c53ab c6ff9807eeb6 a9f6a74a1f3b b3d9853c9a6a 912d5cd210e0 b514e0698b4f 3b439a13e85b 0aaa2b598843
+msgs 379 685f1e074ef9b945
+blk 0 7f1d7f5c53ab 4dce9d84dd1e a9f6a74a1f3b b3d9853c9a6a 912d5cd210e0 b514e0698b4f 3b439a13e85b 0aaa2b598843
 blk 8 771577bc5d80 52794b7ea0ff e05f427e619a c3c3d6a6c364 177890a49ea9 363160b0519a 85b5dc7643ca 79f4c7a40521
-blk 16 8833144703d5 294a0c9cfc13 4102fedd6bd0 1b9d0e2e795c a534bb680997 5a0cffab1553 d910a79e5193 c81cb5c2f2d7
+blk 16 8833144703d5 2420b4c6e093 4102fedd6bd0 1b9d0e2e795c a534bb680997 5a0cffab1553 d910a79e5193 c81cb5c2f2d7
 tree 0 e3b0c44298fc1c14
 
 == live gen tests/run/traits_review_b_append.kl
@@ -2665,13 +2674,6 @@ status 1
 ran-to-end 1
 msgs 4 7609d981a546f068
 blk 0 7609d981a546
-tree 0 e3b0c44298fc1c14
-
-== live sessions folders_rename.log
-status 1
-ran-to-end 1
-msgs 66 1f9cb1374bffdf10
-blk 0 782020ed1abe 8b8fbdbb4bcc b7d80565695a cafc85a52ef9 a0c141b3489d
 tree 0 e3b0c44298fc1c14
 
 == live sessions gtraits_review_completion.2.log

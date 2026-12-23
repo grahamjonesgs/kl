@@ -1731,9 +1731,18 @@ impl Ck {
                         break;
                     }
                 }
+                // (`x.len()` where a field `len` that can't be seen is no function: a method was
+                // meant, and there is none. PF1.)
+                if found >= 0 && call && !self.field_visible(id, found, field.span) && self.never_called(self.g.tys.structs[id].fields[found].ty) {
+                    return self.no_method(bt, field, span);
+                }
                 if found >= 0 {
                     if self.g.rec.on {
                         ide.use_(&self.g.rec, field.span, Def.Field(id, found), "ide.use_/check:field_access#2");
+                    }
+                    if !self.field_visible(id, found, field.span) {
+                        self.private_field(id, found, field.span);
+                        return self.err(span);
                     }
                     var t = self.g.tys.structs[id].fields[found].ty;
                     if self.ro_through_vs(b) {
@@ -1752,16 +1761,9 @@ impl Ck {
                 if call {
                     return self.no_method(bt, field, span);
                 }
-                var fl: String = [];
-                var cands: [dyn]String = [];
-                for f in self.g.tys.structs[id].fields.iter() {
-                    if fl.len > 0 {
-                        append(&fl, ", ");
-                    }
-                    append(&fl, f.name);
-                    cands.push(f.name.clone());
-                }
-                let d = Diag.error(field.span, format("struct `", dn, "` has no field `", fname, "`")).note(None, format("its fields are: ", fl));
+                let fl = self.fields_shown(id, field.span);
+                let cands = self.fields_seen(id, field.span);
+                let d = Diag.error(field.span, format("struct `", dn, "` has no field `", fname, "`")).note(None, format("its fields are", fl));
                 self.diags.push(d.did_you_mean(fname[..], field.span, cands[..], "did_you_mean/check:field_access#1"));
                 self.err(span)
             }
@@ -1815,6 +1817,203 @@ impl Ck {
                 self.error(field.span, format("type ", self.show(bt), " has no field `", fname, "`"));
                 self.err(span)
             }
+        }
+    }
+}
+
+impl Ck {
+    // ---- places: private fields (PF1, SELF_HOSTING_PLAN §148) ----
+
+    /// The module whose text holds position `pos` (merge.kl `Modules.at`), the last answer kept:
+    /// a function's names are all in one module.
+    fn module_at(var self, pos: i64) -> i64 {
+        if pos < self.here_lo || pos >= self.here_hi {
+            let m = self.g.mods.at(pos);
+            let n = self.g.mods.list.len;
+            self.here = m;
+            self.here_lo = if m < n { self.g.mods.list[m].base } else { 0 };
+            self.here_hi = if m + 1 < n { self.g.mods.list[m + 1].base } else { i64.MAX };
+        }
+        self.here
+    }
+
+    /// May field `i` of struct `id` be named at `at`? No error of its own: `private_field`.
+    /// Every name written in the source that is resolved to a field asks this: `field_access`,
+    /// `struct_lit`, `struct_pattern` and `layout` (`offset_of`).
+    fn field_visible(var self, id: i64, i: i64, at: Span) -> bool {
+        // (Without the check, or for a tuple, at once: the usual case until PF3.)
+        let d = &self.g.tys.structs[self.g.struct_decl_of(id)];
+        if d.module < 0 || (i < d.pubs.len && d.pubs[i]) {
+            return true;
+        }
+        let here = self.module_at(at.lo as i64);
+        self.g.field_open(id, i, here)
+    }
+
+    /// The name of the module that declares struct `id`, as messages show it (`iter`, not
+    /// `$iter`).
+    fn module_shown(self, id: i64) -> String {
+        let m = self.g.tys.structs[self.g.struct_decl_of(id)].module;
+        if m < 0 || m >= self.g.mods.list.len {
+            return [];
+        }
+        let n = self.g.mods.list[m].name[..];
+        if n.len > 1 && n[0] == '$' { format(n[1..]) } else { format(n) }
+    }
+
+    /// Struct `id`'s name in the messages about its private fields: its template's.
+    fn struct_shown(self, id: i64) -> String {
+        hir.shown_msg(self.g.tys.structs[self.g.struct_decl_of(id)].name[..])
+    }
+
+    /// The error for field `i` of struct `id` named at `at`, where it can't be seen.
+    fn private_field(var self, id: i64, i: i64, at: Span) {
+        let m = self.g.tys.structs[self.g.struct_decl_of(id)].module;
+        let fname = self.g.tys.structs[id].fields[i].name.clone();
+        var d = Diag.error(at, format("the field `", fname, "` of `", self.struct_shown(id), "` is private to module `", self.module_shown(id), "`"));
+        if let Some(f) = self.g.field_decl(id, i) {
+            d = d.note(Some(f.name.span), format("`", fname, "` is declared here, without `pub`"));
+            // (The library's fields aren't the reader's to open.)
+            if !self.g.of_library(m) {
+                let file = self.g.mods.list[m].file_path(f.name.span.lo as i64);
+                d = d.help(format("if other modules should use it, add `pub` in ", file, ": `pub ", fname, ": ", self.field_type_text(&f), "`"));
+            }
+        }
+        self.diags.push(d);
+    }
+
+    /// Field `f`'s type as written, with its `bits N`; `...` for one over several lines or with a
+    /// comment in it.
+    fn field_type_text(self, f: *const ast.FieldDecl) -> String {
+        var s = format(self.g.text_of(self.g.tree.types[f.ty].span).unwrap_or("..."));
+        if let Some(b) = f.bits {
+            append(&s, " ", self.g.text_of(b.span).unwrap_or("..."));
+        }
+        if diag.contains(s[..], "\n") || diag.contains(s[..], "//") || diag.contains(s[..], "/*") { format("...") } else { s }
+    }
+
+    /// Is a value of type `t` never one that can be called?
+    fn never_called(var self, t: i64) -> bool {
+        match self.g.tys.ty(t) {
+            Type.Int(_) | Type.F64 | Type.Bool | Type.Str | Type.String | Type.Array(_, _) | Type.Slice(_, _) | Type.Dyn(_) | Type.Enum(_) | Type.Tagged(_) => true,
+            Type.Struct(_) => !self.g.tys.is_closure(t),
+            _ => false,
+        }
+    }
+
+    /// The names of struct `id`'s fields that can be named at `at`, for "did you mean".
+    fn fields_seen(var self, id: i64, at: Span) -> [dyn]String {
+        var out: [dyn]String = [];
+        for i in 0..self.g.tys.structs[id].fields.len {
+            if self.field_visible(id, i, at) {
+                out.push(self.g.tys.structs[id].fields[i].name.clone());
+            }
+        }
+        out
+    }
+
+    /// What follows "its fields are" in a note at `at` about struct `id`: `: a, b`, those that can
+    /// be named there.
+    fn fields_shown(var self, id: i64, at: Span) -> String {
+        let seen = self.fields_seen(id, at);
+        if seen.len == self.g.tys.structs[id].fields.len {
+            return format(": ", names.join(seen[..], ", "));
+        }
+        if seen.len == 0 { format(" private") } else { format(": ", names.join(seen[..], ", "), " (and private ones)") }
+    }
+
+    /// `struct_lit` of `id` (its template, if generic) written `name { fields }`, when some of
+    /// its fields can't be named there: one error for the literal, and true. A union's literal
+    /// names one field, judged by itself.
+    fn closed_lit(var self, id: i64, name: ast.Ident, fields: ast.List) -> bool {
+        if self.g.tys.structs[id].union {
+            return false;
+        }
+        var hidden: [dyn]String = [];
+        for i in 0..self.g.tys.structs[id].fields.len {
+            if !self.field_visible(id, i, name.span) {
+                hidden.push(format("`", self.g.tys.structs[id].fields[i].name, "`"));
+            }
+        }
+        if hidden.len == 0 {
+            return false;
+        }
+        if self.g.rec.on {
+            // (For the editor, as a literal that is allowed.)
+            ide.use_(&self.g.rec, name.span, Def.Struct(id), "ide.use_/check:closed_lit#1");
+            for k in 0..fields.len {
+                let fi = self.g.tree.field_inits[self.ids_at(fields, k)];
+                for i in 0..self.g.tys.structs[id].fields.len {
+                    if self.g.tys.structs[id].fields[i].name == self.text(fi.name.name) {
+                        ide.use_(&self.g.rec, fi.name.span, Def.Field(id, i), "ide.use_/check:closed_lit#2");
+                    }
+                }
+            }
+        }
+        let mn = self.module_shown(id);
+        let lib = self.g.of_library(self.g.tys.structs[id].module);
+        let its = if hidden.len == 1 { format("its field ", hidden[0], " is") } else { format("its fields ", names.join(hidden[..], ", "), " are") };
+        let who = if lib { format("the library") } else { format("module `", mn, "`") };
+        var d = Diag.error(name.span, format("`", self.struct_shown(id), "` can't be built here: ", its, " private to module `", mn, "`"))
+            .note(None, format("a struct literal gives every field, so only ", who, " can write one"));
+        let makers = self.makers(id);
+        if makers.len > 0 {
+            d = d.help(format("call a function of `", mn, "` that makes one: ", names.join(makers[..], ", ")));
+        }
+        self.diags.push(d);
+        true
+    }
+
+    /// The value of field initialiser `fi` of a literal `closed_lit` refused, checked for errors
+    /// of its own: against its field's type, or alone when struct `id` is generic or has no such
+    /// field (one that needs a type to go by, a closure too, is passed over then).
+    fn closed_value(var self, id: i64, fi: ast.FieldInit) {
+        if self.g.tys.structs[id].params.len == 0 {
+            for i in 0..self.g.tys.structs[id].fields.len {
+                if self.g.tys.structs[id].fields[i].name == self.text(fi.name.name) {
+                    let t = self.g.tys.structs[id].fields[i].ty;
+                    let d = Dest { kind: DestKind.Field, a: self.g.tys.structs[id].name.clone(), b: format(self.text(fi.name.name)), ty: 0 };
+                    self.expr_into(fi.value, t, d);
+                    return;
+                }
+            }
+        }
+        let closure = match self.ast_kind(fi.value) {
+            ast.ExprKind.Closure(_) => true,
+            _ => false,
+        };
+        if !closure && !self.needs_context_generic(fi.value) {
+            self.expr(fi.value, None);
+        }
+    }
+
+    /// Up to three `pub` functions of struct `id` without a `self` that return one, bare or in an
+    /// `Option` or a `Result`.
+    fn makers(self, id: i64) -> [dyn]String {
+        var out: [dyn]String = [];
+        for fi in 0..self.g.funcs.len {
+            let Some(m) = self.g.funcs[fi].method else { continue };
+            if out.len == 3 || !m.public || m.recv.is_some() || m.owner != names.owner_struct(id) {
+                continue;
+            }
+            if self.makes(self.g.funcs[fi].ret, id) {
+                out.push(format("`", hir.shown_msg(self.g.funcs[fi].key[..]), "`"));
+            }
+        }
+        out
+    }
+
+    /// Is type `t` struct `id` or an instance of it, or an `Option` or `Result` of one?
+    fn makes(self, t: i64, id: i64) -> bool {
+        match self.g.tys.ty(t) {
+            Type.Struct(s) => self.g.struct_decl_of(s) == id,
+            _ => match self.g.tys.rule_v(t) {
+                Some(v) => match self.g.tys.ty(v) {
+                    Type.Struct(s) => self.g.struct_decl_of(s) == id,
+                    _ => false,
+                },
+                None => false,
+            },
         }
     }
 }

@@ -6,7 +6,8 @@ that was replaced is marked **superseded**, with what replaced it. For how klk i
 klk/ARCHITECTURE.md. For what a step code in a comment means, read klk/GLOSSARY.md.
 
 Abbreviations. PLAN = SELF_HOSTING_PLAN.md (the archive; section numbers are `## N.` headings).
-KLP = KL_LANGUAGE_PLAN.md. OI = OPEN_ITEMS.md. DFG = DECISIONS_FOR_GRAHAM.md. "Graham" is the
+KLP = KL_LANGUAGE_PLAN.md. OI = OPEN_ITEMS.md (what is still open). OIH =
+OPEN_ITEMS_HISTORY.md (what was done, and the older text of the open items). DFG = DECISIONS_FOR_GRAHAM.md. "Graham" is the
 project's owner; "Claude's decision" means one made by the building agent and left for Graham to
 review. Graham approved those up to PLAN section 16 on 2026-12-12 ("Approve all"); later ones were
 approved in batches or by the design reviews (PLAN section 60, 2026-12-16 for SH5/SH6). Items still
@@ -19,10 +20,11 @@ waiting are in DFG's "Needs your ruling" list and are marked **open** here.
   difference and it is approved. Every milestone's design checks it. KLP 25 (intro), 28.13.
 - **Fixes are made once, in klk.** Since h2 klk is the only `klc`; the language and the
   tools were frozen during SH5 and SH6 and fixes then landed in both compilers. PLAN 60, 85.
-- **When Kl gets in the way of klk, record it and work around it** (OI 1h); fix the language only
+- **When Kl gets in the way of klk, record it and work around it** (OI; the limits found so
+  far are OIH 1h); fix the language only
   if it blocks the work or the fix is cheap. PLAN 6 item 4.
 - **Recorded costs, not planned work:** let-chains, `|` alternatives that bind names, checked integer
-  methods, LLVM lifetime markers (OI 1h items 22 to 25). PLAN 6 item 8.
+  methods, LLVM lifetime markers (OIH 1h items 22 to 25). PLAN 6 item 8.
 - **Output improvements are allowed one reviewed step at a time** where klk kept the Rust compiler's
   quirks: a line and column for invalid UTF-8, outline ranges covering the whole item, "klc" not "klk"
   in user text, a cap on how much of a long line a diagnostic echoes. Each updates the stored
@@ -42,14 +44,16 @@ waiting are in DFG's "Needs your ruling" list and are marked **open** here.
   lifetimes (LT1). KLP 9, 37, 38.
 - **Named lifetimes are Rust-style, in signatures and structs, with Kl's elision**, so most code
   writes none. Graham, 2026-12-04. KLP 38 (LD1 to LD755 are its decisions).
+- **The lifetime work is frozen** (Graham, 2026-12-23): no new lifetime or view features, only soundness
+  bugs fixed; nothing is removed; the guide has it as appendix A. PLAN 154.
 - **LD decisions approved:** LD1 to LD479 as a batch; LD500 to LD755 on 2026-12-12, including VBH's
-  newly refused programs; **LD681 to LD692 are deferred** (OI 1h near the LT items; DFG).
+  newly refused programs; **LD681 to LD692 are deferred** (OIH 1h near the LT items; DFG).
 - **The one-input rule** for returning views. Graham, 2026-11-22. KLP 9.5.
 - **Automatic drop** (milestone A) is on: owners with a `Drop` are dropped at scope end, moves
   cancel the drop (the empty value as the flag), and a checked build reports a live all-zero value at
   its automatic drop (AD31). Approved 2026-11-26. KLP 27.
 - **Tuples holding views are never stored and cannot be pointed into**; a tuple's `str` is never
-  static (milestone Q decisions). OI 1b; KLP 20, 31 (TH).
+  static (milestone Q decisions). OIH 1b; KLP 20, 31 (TH).
 - **`x.into()` on a type parameter** works when some declared bound of this or another function says
   `X: From<st>`; it no longer depends on method order. Post-h2 decision 2 (KF17). PLAN 88.1.
 - **`Into`/`TryInto` come by rule, not by blanket impls**; there are no blanket `impl`s. KLP 28.4.
@@ -67,7 +71,7 @@ waiting are in DFG's "Needs your ruling" list and are marked **open** here.
 ## 3. Limits and numbers
 
 - **Nesting depth is 512 for types, patterns and expressions in `nested`;** deeper is a clean error,
-  not a crash. klk's checker walks an input at depth 16,384, scaled to the stack. KF1, KF2 (OI 1h
+  not a crash. klk's checker walks an input at depth 16,384, scaled to the stack. KF1, KF2 (OIH 1h
   items 21 and the KF2 entry); PLAN 12, 63.
 - **The type-argument limit is 32 levels or 1,024 characters of name**, where a closure counts as the
   fixed stand-in `{closure}` (9 characters), whatever its file. Post-h2 decision 4 (KF17, N4). PLAN
@@ -77,7 +81,7 @@ waiting are in DFG's "Needs your ruling" list and are marked **open** here.
 - **The fixed point's peak memory ceiling is 128 MiB** (klk on its own source); klk/tools/peak-ceiling.txt
   is the number the gates enforce. PLAN 45.10; the earlier 110 and 118 MiB are superseded.
 - **Executables for klausscpu-linux are compiled with `-ffunction-sections`**, as bare metal always
-  was (about 200 bytes more `.text`). KF4; OI "Fixed during self-hosting (KF4)".
+  was (about 200 bytes more `.text`). KF4; OIH "Fixed during self-hosting (KF4)".
 - **A program over about 1 MiB of code for klausscpu-linux links** because of that; `--lib` for
   klausscpu-linux (an archive for C) is not changed.
 - **Many-arm `match`es no longer take quadratic time in the coverage check** (KF19: a 60,000-arm match went from 10.7 s to 0.25 s; some shapes stay quadratic, PLAN 98.4). PLAN 98.
@@ -142,7 +146,7 @@ waiting are in DFG's "Needs your ruling" list and are marked **open** here.
 - **A user program drives hardware through a kernel driver** under Linux; direct mappings if the CPU
   gains an uncached PTE bit. Graham, 2026-11-20. KLP 2, 5.
 - **Interrupts and timers:** several `every` handlers share one timer at the gcd, in declaration
-  order. OI 1b; KLP 20.
+  order. OIH 1b; KLP 20.
 - **Floating point is software on KlaussCPU.** KLP 22.
 - **Atomics are SeqCst only, integers only.** KLP 21.
 - **The board's stage 3 is checked by IR digest, not by byte comparison; it needs both board locks.**
@@ -159,16 +163,18 @@ waiting are in DFG's "Needs your ruling" list and are marked **open** here.
 These are in DFG's "Needs your ruling" list and OI. Each is a known difference or hole, not a rule.
 
 - **Pattern depth guard:** klk counts patterns in `nested` (512) since KF1, which newly refuses
-  deeper patterns, a governing-rule exception that DFG still lists for Graham's ruling. OI 1h item 21.
+  deeper patterns, a governing-rule exception that DFG still lists for Graham's ruling. OIH 1h item 21.
 - **Quadratic cases:** field chains through views, long `str` comparison chains (8,191 of them used
-  5.6 GB), 100,000-arm matches (the match case was fixed by KF19). OI near KF2.
-- **Tuple of aliasing views:** refused programs that the old main accepted. Not changed. OI.
+  5.6 GB), matches of tuples, variants and ranges (literal arms were fixed by KF19). OI; OIH KF2, KF19.
+- **Tuple of aliasing views:** the hole is closed (milestone TH refuses the aliasing tuple where it
+  is made); what is left is precision, refusing what Rust accepts. OI; OIH 2.
 - **`size_align` wraps array sizes in u128** (`[2^60][2^60][2^60]u8` is 0 bytes). klk saturates and
-  says "too large"; huge.kl is a known difference. DFG; OI near the SH2a items.
+  says "too large"; huge.kl was a known difference from the Rust klc, retired at h2. DFG; OIH SH2a.
 - **ld.lld's "InputSection too large" prints a wrong offset** (a shift in klausscpu-llvm). Cosmetic.
 - **LD681 to LD692** are deferred (see section 2).
-- **Post-h2 plan, not yet done:** R5 and R6 "if still needed"; the moves klk/ to src/ and
-  klk/tools to tools/selfhost/ "when wanted" (PLAN 81.6 item 5, 85.6).
+- **Post-h2 plan, not done:** R6 (debounce; R5 left nothing for it to gain, PLAN 130.3), R7b, and
+  the native macOS target (steps M0 to M5, planned for later); the moves klk/ to src/ and
+  klk/tools to tools/selfhost/ "when wanted" (PLAN 81.6 item 5, 85.6). PLAN 147.
 
 ## 8. Superseded
 

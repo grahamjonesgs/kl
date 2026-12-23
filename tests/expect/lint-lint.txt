@@ -260,39 +260,6 @@ err|    |     ^^^^^^^^^^
 err|   = help: write `loop`: then the checker knows the loop ends only by `break` or `return`
 err|   = note: lint `while_true` (style)
 
-== lint tests/lint/folders/geo/far.kl
-status 0
-
-== lint tests/lint/folders/geo/idle.kl
-status 0
-
-== lint tests/lint/folders/geo/other.kl
-status 0
-
-== lint tests/lint/folders/geo/used.kl
-status 0
-
-== lint tests/lint/folders/main.kl
-status 0
-err| tests/lint/folders/main.kl:4:1: warning: module `geo.idle` is never used
-err| 4 | use geo.idle;  // lint: unused_import
-err|   | ^^^^^^^^^^^^^
-err|   = help: remove the `use`
-err|   = note: lint `unused_import` (unused)
-err| tests/lint/folders/main.kl:5:20: warning: `two` is brought in from `geo.used` but never used
-err| 5 | use geo.used.{one, two};  // lint: unused_import
-err|   |                    ^^^
-err|   = help: remove it from the list
-err|   = note: lint `unused_import` (unused)
-err| tests/lint/folders/main.kl:7:1: warning: module `geo.other` is never used
-err| 7 | use geo.other as another;  // lint: unused_import
-err|   | ^^^^^^^^^^^^^^^^^^^^^^^^^
-err|   = help: remove the `use`
-err|   = note: lint `unused_import` (unused)
-
-== lint tests/lint/folders/up.kl
-status 0
-
 == lint tests/lint/if_same_then_else.kl
 status 0
 err| tests/lint/if_same_then_else.kl:4:21: warning: this `else` block is the same as the `if` block: the condition decides nothing

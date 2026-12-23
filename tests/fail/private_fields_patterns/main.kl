@@ -1,0 +1,39 @@
+// Private fields (PF1) in patterns, which must end in `..` when they can't name every field; and
+// `private_in_public`, which looks at `pub` fields only.
+// klc-env: KLC_PRIVATE_FIELDS=1
+use geo;
+
+fn main() {
+    let c = geo.Circle.new(3);
+    let geo.Circle { .. } = c;
+    let geo.Circle { x, y, .. } = c;
+    let geo.Circle { x: x1, y: y1 } = c;
+    let geo.Circle { x: x2 } = c;
+    let geo.Circle { x: x3, r, .. } = c;
+    match c {
+        geo.Circle { r: 3, .. } => {}
+        geo.Circle { x: 1, y } => {}
+        _ => {}
+    }
+    if let geo.Circle { z, .. } = c {
+        print(z, "\n");
+    }
+    // One error, though `s` is left out too.
+    let geo.Circle { x: x4, y: y4, r: r4 } = c;
+}
+
+// error: main.kl:10:9: error: this pattern doesn't name every field of `geo.Circle`, and some are private to module `geo`
+// error: = help: end the pattern with `..`
+// error: main.kl:11:9: error: this pattern doesn't name every field of `geo.Circle`, and some are private to module `geo`
+// error: main.kl:12:29: error: the field `r` of `geo.Circle` is private to module `geo`
+// error: geo.kl:4:5: note: `r` is declared here, without `pub`
+// error: geo.kl: `pub r: i64`
+// error: main.kl:14:22: error: the field `r` of `geo.Circle` is private to module `geo`
+// error: main.kl:15:9: error: this pattern doesn't name every field of `geo.Circle`, and some are private to module `geo`
+// error: main.kl:18:25: error: struct `geo.Circle` has no field `z`
+// error: main.kl:22:36: error: the field `r` of `geo.Circle` is private to module `geo`
+// error: geo.kl:19:12: error: the pub struct `Table` shows the private struct `Index` in its field `shown`
+// error: geo.kl:14:8: note: `Index` is declared here, without `pub`
+// error: = note: other modules couldn't name the type of what they get or give here
+// error: = help: make `Index` pub, or `Table` private
+// error: 8 errors found

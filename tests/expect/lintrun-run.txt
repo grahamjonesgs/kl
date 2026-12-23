@@ -2537,6 +2537,12 @@ unchanged
 == lintrun tests/run/print_values.kl
 unchanged
 
+== lintrun tests/run/private_fields/main.kl
+unchanged
+
+== lintrun tests/run/private_fields_methods/main.kl
+unchanged
+
 == lintrun tests/run/r9h_reads_ok.kl
 unchanged
 

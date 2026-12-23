@@ -210,95 +210,62 @@ status 0
 == lint guide/guide-06-ownership-and-borrowing-L157.kl
 status 0
 
-== lint guide/guide-06-ownership-and-borrowing-L1602.kl
+== lint guide/guide-06-ownership-and-borrowing-L1603.kl
 status 0
 
-== lint guide/guide-06-ownership-and-borrowing-L1649.kl
+== lint guide/guide-06-ownership-and-borrowing-L1707.kl
 status 0
 
-== lint guide/guide-06-ownership-and-borrowing-L1753.kl
+== lint guide/guide-06-ownership-and-borrowing-L1787.kl
 status 0
 
-== lint guide/guide-06-ownership-and-borrowing-L1833.kl
+== lint guide/guide-06-ownership-and-borrowing-L1916.kl
 status 0
 
-== lint guide/guide-06-ownership-and-borrowing-L1972.kl
+== lint guide/guide-06-ownership-and-borrowing-L1959.kl
 status 0
 
-== lint guide/guide-06-ownership-and-borrowing-L2025.kl
+== lint guide/guide-06-ownership-and-borrowing-L1998.kl
 status 0
-
-== lint guide/guide-06-ownership-and-borrowing-L2048.kl
-status 0
-
-== lint guide/guide-06-ownership-and-borrowing-L206.kl
-status 0
-
-== lint guide/guide-06-ownership-and-borrowing-L2075.kl
-status 0
-
-== lint guide/guide-06-ownership-and-borrowing-L2137.kl
-status 0
-
-== lint guide/guide-06-ownership-and-borrowing-L2190.kl
-status 0
-
-== lint guide/guide-06-ownership-and-borrowing-L2301.kl
-status 0
-
-== lint guide/guide-06-ownership-and-borrowing-L236.kl
-status 0
-
-== lint guide/guide-06-ownership-and-borrowing-L2410.kl
-status 0
-
-== lint guide/guide-06-ownership-and-borrowing-L2475.kl
-status 0
-
-== lint guide/guide-06-ownership-and-borrowing-L2588.kl
-status 0
-
-== lint guide/guide-06-ownership-and-borrowing-L2623.kl
-status 0
-
-== lint guide/guide-06-ownership-and-borrowing-L2666.kl
-status 0
-
-== lint guide/guide-06-ownership-and-borrowing-L2705.kl
-status 0
-err| guide-06-ownership-and-borrowing-L2705.kl:5:1: warning: `buf` is dropped here, freeing the memory a raw pointer was made from
+err| guide-06-ownership-and-borrowing-L1998.kl:5:1: warning: `buf` is dropped here, freeing the memory a raw pointer was made from
 err| 5 | }
 err|   | ^
-err| guide-06-ownership-and-borrowing-L2705.kl:3:15: note: the raw pointer is made here
+err| guide-06-ownership-and-borrowing-L1998.kl:3:15: note: the raw pointer is made here
 err| 3 |     let raw = buf as []raw u8;
 err|   |               ^^^^^^^^^^^^^^^
 err|   = help: if anything still uses that pointer after this (C code, a structure of raw pointers), keep the memory alive with `forget(buf)`; if nothing does, say so with `drop(buf)` before this point
 err|   = note: lint `raw_outlives_owner` (correctness)
 
-== lint guide/guide-06-ownership-and-borrowing-L2728.kl
+== lint guide/guide-06-ownership-and-borrowing-L2021.kl
 status 0
 
-== lint guide/guide-06-ownership-and-borrowing-L2785.kl
+== lint guide/guide-06-ownership-and-borrowing-L206.kl
 status 0
 
-== lint guide/guide-06-ownership-and-borrowing-L2838.kl
+== lint guide/guide-06-ownership-and-borrowing-L2078.kl
 status 0
 
-== lint guide/guide-06-ownership-and-borrowing-L2872.kl
+== lint guide/guide-06-ownership-and-borrowing-L2131.kl
 status 0
 
-== lint guide/guide-06-ownership-and-borrowing-L2933.kl
+== lint guide/guide-06-ownership-and-borrowing-L2165.kl
 status 0
-err| guide-06-ownership-and-borrowing-L2933.kl:6:1: warning: `a` is dropped here, freeing the memory a raw pointer was made from
+
+== lint guide/guide-06-ownership-and-borrowing-L2226.kl
+status 0
+err| guide-06-ownership-and-borrowing-L2226.kl:6:1: warning: `a` is dropped here, freeing the memory a raw pointer was made from
 err| 6 | }
 err|   | ^
-err| guide-06-ownership-and-borrowing-L2933.kl:3:13: note: the raw pointer is made here
+err| guide-06-ownership-and-borrowing-L2226.kl:3:13: note: the raw pointer is made here
 err| 3 |     let r = a as *raw i64;
 err|   |             ^^^^^^^^^^^^^
 err|   = help: if anything still uses that pointer after this (C code, a structure of raw pointers), keep the memory alive with `forget(a)`; if nothing does, say so with `drop(a)` before this point
 err|   = note: lint `raw_outlives_owner` (correctness)
 
-== lint guide/guide-06-ownership-and-borrowing-L2977.kl
+== lint guide/guide-06-ownership-and-borrowing-L2270.kl
+status 0
+
+== lint guide/guide-06-ownership-and-borrowing-L236.kl
 status 0
 
 == lint guide/guide-06-ownership-and-borrowing-L327.kl
@@ -635,31 +602,28 @@ status 0
 == lint guide/guide-13-modules-L181/main.kl
 status 0
 
-== lint guide/guide-13-modules-L247/main.kl
+== lint guide/guide-13-modules-L267.kl
 status 0
 
-== lint guide/guide-13-modules-L360.kl
+== lint guide/guide-13-modules-L301.kl
 status 0
 
-== lint guide/guide-13-modules-L394.kl
+== lint guide/guide-13-modules-L329.kl
+status 0
+
+== lint guide/guide-13-modules-L372.kl
 status 0
 
 == lint guide/guide-13-modules-L40/main.kl
 status 0
 
-== lint guide/guide-13-modules-L422.kl
+== lint guide/guide-13-modules-L456/main.kl
 status 0
 
-== lint guide/guide-13-modules-L465.kl
+== lint guide/guide-13-modules-L560/main.kl
 status 0
 
-== lint guide/guide-13-modules-L549/main.kl
-status 0
-
-== lint guide/guide-13-modules-L653/main.kl
-status 0
-
-== lint guide/guide-13-modules-L760/main.kl
+== lint guide/guide-13-modules-L667/main.kl
 status 0
 
 == lint guide/guide-14-programs-on-linux-L145.kl
@@ -877,8 +841,41 @@ status 0
 == lint guide/guide-21-reference-L10.kl
 status 0
 
-== lint guide/guide-21-reference-L1309.kl
+== lint guide/guide-21-reference-L1300.kl
 status 0
 
 == lint guide/guide-22-editing-and-debugging-L550.kl
+status 0
+
+== lint guide/guide-appendix-lifetimes-L106.kl
+status 0
+
+== lint guide/guide-appendix-lifetimes-L129.kl
+status 0
+
+== lint guide/guide-appendix-lifetimes-L156.kl
+status 0
+
+== lint guide/guide-appendix-lifetimes-L218.kl
+status 0
+
+== lint guide/guide-appendix-lifetimes-L271.kl
+status 0
+
+== lint guide/guide-appendix-lifetimes-L382.kl
+status 0
+
+== lint guide/guide-appendix-lifetimes-L491.kl
+status 0
+
+== lint guide/guide-appendix-lifetimes-L53.kl
+status 0
+
+== lint guide/guide-appendix-lifetimes-L556.kl
+status 0
+
+== lint guide/guide-appendix-lifetimes-L669.kl
+status 0
+
+== lint guide/guide-appendix-lifetimes-L709.kl
 status 0

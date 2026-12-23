@@ -913,8 +913,10 @@ pub fn impl_clashes(g: *Names, diags: *Diags) {
             var tn: String = [];
             match g.tys.traits.impls[idx].head {
                 Head.Struct(s) => {
-                    for f in g.tys.structs[s].fields.iter() {
-                        if f.name == mname {
+                    // (A field the `impl`'s module can't see hides nothing there: PF1.)
+                    let here = g.mods.at(g.funcs[fid].span.lo as i64);
+                    for i in 0..g.tys.structs[s].fields.len {
+                        if g.tys.structs[s].fields[i].name == mname && g.field_open(s, i, here) {
                             what = "field";
                             tn = g.tys.structs[s].name.clone();
                         }
@@ -1574,7 +1576,7 @@ fn param_bounds(g: *Names, todo: []const Todo, done: *collections.HashSet<i64>, 
 /// shared with its trait or `impl` (`local` gets the bounds its `where`
 /// puts on their projections); `has_la`: whether `local_assume` is given.
 fn where_pred(g: *Names, w: ast.WherePred, scope: []const i64, self_ty: i64, assumed: *[dyn]names.TyBound, shared: Option<[]const i64>, local: *[dyn]names.TyBound, impl_method: bool, has_la: bool, local_assume: *[dyn]names.TyBound, diags: *Diags) {
-    // (A slice has no `clone`/`to_vec`, OPEN_ITEMS §1h item 33: copied
+    // (A slice has no `clone`/`to_vec`, OPEN_ITEMS_HISTORY §1h item 33: copied
     // element by element.)
     var shared_ps: [dyn]i64 = [];
     if let Some(sh) = shared {

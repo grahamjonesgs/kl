@@ -1,5 +1,5 @@
-//! Directories, file metadata and file operations (`use fs;`), for the Linux targets only
-//! (x86_64-linux and klausscpu-linux), like `os`, whose `os.Error` and `os.File` it uses.
+//! Directories, file metadata and file operations (`use fs;`), for the hosted targets
+//! (x86_64-linux, klausscpu-linux, macOS), like `os`, whose `os.Error` and `os.File` it uses.
 //! (SH6a: what a compiler's tools need beyond `os`: listing a directory, looking at a
 //! file without following links, renaming, changing a mode or owner, a link's target, and
 //! where the running program is.)
@@ -33,6 +33,7 @@ extern fn kl_os_rename(from: *const u8, to: *const u8) -> i64;
 extern fn kl_os_chmod(path: *const u8, mode: i64) -> i64;
 extern fn kl_os_fchown(fd: i64, uid: i64, gid: i64) -> i64;
 extern fn kl_os_readlink(path: *const u8, buf: *u8, n: i64) -> i64;
+extern fn kl_os_exe_path(buf: *u8, n: i64) -> i64;
 
 let EINVAL: i64 = 22;
 let EBADF: i64 = 9;
@@ -218,5 +219,10 @@ pub fn readlink(path: str) -> Result<String, os.Error> {
 /// The path of the running program's executable (`/proc/self/exe`, as Rust's
 /// `std::env::current_exe`).
 pub fn exe_path() -> Result<String, os.Error> {
-    readlink("/proc/self/exe")
+    var buf: [4097]u8 = [0; 4097];
+    let n = unsafe { kl_os_exe_path(&buf[0], 4096) };
+    if n < 0 {
+        return Err(os.Error { errno: -n });
+    }
+    Ok(format(buf[0..n] as str))
 }

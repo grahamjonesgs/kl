@@ -4,6 +4,9 @@ Kl (working name) is a small compiled language with Rust-like syntax. Its
 front end, `klc`, emits LLVM IR text, and the existing KlaussCPU LLVM back
 end (klausscpu-llvm, through clang) turns that into code for the board.
 
+> Since 2026-12-23 (SELF_HOSTING_PLAN §147) OPEN_ITEMS.md holds only what is still open: a reference
+> below to an OPEN_ITEMS section number or entry means OPEN_ITEMS_HISTORY.md.
+
 Status: plan written 2026-11-20. Done on x86_64 and on the board's Linux:
 - K1 (2026-11-20): `cargo test` 93/93, board 50/50.
 - K2 (2026-11-21): 145/145, board 82/82.
@@ -316,7 +319,7 @@ programs' as §22 says). On branch `float` (from `hw`, its
 review fixes merged), reviewed, not yet merged; the board ran N before
 the review (472/472).
 
-Open items (everything not done) are tracked in OPEN_ITEMS.md.
+Open items are listed in OPEN_ITEMS.md; what was done is in OPEN_ITEMS_HISTORY.md.
 
 K4 uses the kernel driver /dev/klausscpu-mmio (runtime e4998c6) and
 klausscc's models of the LEDs, switches, 7-seg and RGB LEDs (d3414ed).
@@ -2678,7 +2681,7 @@ What was built:
     directories, directories with a CACHEDIR.TAG, or symbolic links),
     `--check`, `--diff` (a Myers line diff, `unified_diff`), `--stdin`;
     an unchanged file isn't written; a changed one is written to
-    `.NAME.klc-fmt-PID.tmp` next to it, given its permissions and renamed
+    `.NAME.klc-fmt-XXXXXX.tmp` next to it, given its permissions and renamed
     over it.
 - **Z2, the language server and VS Code** (b00fab5): lsp.rs `formatting`
   (`textDocument/formatting`, `rangeFormatting`; capabilities); the
@@ -34978,6 +34981,8 @@ and 10251 suite tests passed; editors/vscode-test 82, 13 and 53 passed;
 the five board kits built from the clean tree.
 
 ## 38. Milestone LT: named lifetimes
+
+**Frozen, 2026-12-23 (Graham):** no new lifetime features, only soundness bugs fixed; SELF_HOSTING_PLAN §154.
 
 The brief (~/.cache/kl-brief-lt-design.md; Graham, 2026-12-04): V-b1
 showed what views in structs cost without lifetimes (six design rounds,

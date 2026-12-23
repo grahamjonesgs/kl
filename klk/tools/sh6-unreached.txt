@@ -2,8 +2,10 @@
 # spaces, the reason. Every other site must be reached by the corpus, the probes or tests/lsp/sites; a site listed
 # here and reached fails the count too (drop it from this list). Keys are klk's (P2): MODULE:FUNCTION#K.
 did_you_mean attrs:derives#1  dead: the parser keeps only `derive` and `allow` on an enum (parser.kl, `on_enum`), so no other attribute reaches `derives`; checked by reading only
-did_you_mean attrs:fn_attrs#2  an attribute on a function, close to a lint attribute's name (`#[alow(...)]`; the fix is offered only for a close name): reachable, untested: no program of the corpus has one (phB2 review probe: `#[alow(unused)]` on a fn, an impl and a method, in OPEN_ITEMS)
+did_you_mean attrs:fn_attrs#2  an attribute on a function, close to a lint attribute's name (`#[alow(...)]`; the fix is offered only for a close name): reachable, untested: no program of the corpus has one (phB2 review probe: `#[alow(unused)]` on a fn, an impl and a method, in OPEN_ITEMS_HISTORY)
 did_you_mean attrs:block_attrs#1  as fn_attrs#2, on a method, an `impl` block or a trait: reachable, untested (the same probe)
 did_you_mean attrs:fn_attrs#1  the library only: `#[intrinsic]` is the one attribute a function takes, in lib/ (dump-ide checks programs, not the library's own text); checked by reading only
 ide.use_ check:inherent_const#3  can never print: a global named through a type (`T.G`, `inherent_const`'s Global branch) records the use, and `inherent_const#1`'s `unuse` (same span, same Def.Global) takes it back two lines later; check:record_expr#2 records the same use and is reached
 ide.use_ check:type_base#3  dead code, already at the base (9c8c1cb1: expr_inner#3): in the `TypeArgs` arm `trait_name_expr(base)` is always None (it needs a Name); a klk slip, in OPEN_ITEMS; check:type_base#4 is reached
+ide.use_ check:closed_lit#1  a struct literal refused for its private fields (PF1, SELF_HOSTING_PLAN §148): only with KLC_PRIVATE_FIELDS=1, which this count doesn't set; tests/fail/private_fields reaches it there. Drop at the flag day (PF3)
+ide.use_ check:closed_lit#2  as closed_lit#1, a field the literal names
