@@ -159,7 +159,7 @@ impl Log {
                 max = v;
             }
         }
-        var log = Log { file: file, written: 0, max: max, target: format("x86_64-linux"), done: false, panicked: false };
+        var log = Log { file: file, written: 0, max: max, target: [], done: false, panicked: false };
         if had > 0 {
             log.written = had;
             log.raw("name restart\n");
@@ -192,7 +192,8 @@ impl Log {
         self.raw(b[..]);
     }
 
-    /// Before an event: the server's target, if it isn't the last said.
+    /// Before an event: the server's target, if it isn't the last said (so before the first event:
+    /// which target a server starts with depends on its machine).
     fn before(var self, target: str) {
         if self.target[..] != target {
             self.target = format(target);

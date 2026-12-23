@@ -47,7 +47,7 @@ use hirio;
 use textfmt;
 use pipeline;
 use pipeline.{USAGE, Range2};
-use targets.{is_target, is_hosted, is_board_linux, is_macos, default_mmio};
+use targets.{is_target, is_hosted, is_board_linux, is_macos, default_mmio, no_driver, NO_DRIVER};
 
 fn usage() -> ! {
     os.eprint(USAGE);
@@ -251,6 +251,10 @@ fn dump_hir(args: []const str) {
     }
     if (sigs && digest) || !is_target(target) {
         usage();
+    }
+    if no_driver(target, mmio == Some("linux")) {
+        os.eprint(format("klc dump-hir: ", NO_DRIVER, "\n"));
+        os.exit(2);
     }
     let Some(path) = file else { usage() };
     let m = match mmio {

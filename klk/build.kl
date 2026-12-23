@@ -290,7 +290,7 @@ fn clang_for(o: *const Opts) -> Result<String, String> {
         if let Some(c) = os.getenv("KLC_CLANG") {
             return Ok(format(c));
         }
-        return Ok(if is_macos(o.target[..]) { apple_clang() } else { format("clang") });
+        return Ok(if is_macos(o.target[..]) { apple_tool("clang") } else { format("clang") });
     }
     if on_mac() {
         return Err(format("klc: this klc runs on a Mac, which has no x86_64-linux toolchain: build for `--target arm64-macos`, or write the LLVM IR with --emit-ll"));
@@ -298,18 +298,11 @@ fn clang_for(o: *const Opts) -> Result<String, String> {
     Err(format("klc: this klc runs on the board, which has no x86_64 toolchain: build for `--target klausscpu-linux` (the default) or `klausscpu-none`"))
 }
 
-/// The Mac's clang: the one on PATH (/usr/bin/clang is Apple's, of the Xcode or command-line tools
-/// chosen), else the one `xcrun` finds.
-fn apple_clang() -> String {
-    if path_dir("clang").is_none() {
-        if let Ok(r) = process.Command.new("/usr/bin/xcrun").arg("--find").arg("clang").output() {
-            let c = trim(r.stdout[..]);
-            if r.status.success() && c.len > 0 {
-                return format(c);
-            }
-        }
-    }
-    format("clang")
+/// Apple's program `prog` (clang, ar) on a Mac: the one on PATH, else /usr/bin's, which runs the
+/// one of the Xcode or command-line tools chosen as `xcrun` does, and gives clang its SDK (the
+/// clang that `xcrun --find` names, run by its path, has none).
+fn apple_tool(prog: str) -> String {
+    if path_dir(prog).is_none() { format("/usr/bin/", prog) } else { format(prog) }
 }
 
 /// The target clang compiles and links for on a Mac: programs run on macOS 14 and later.
@@ -365,12 +358,25 @@ fn no_checkout_hint(prog: str) -> str {
     ""
 }
 
-/// Run a hosted build's clang; an error names it.
-fn run_clang(cmd: process.Command, clang: str) -> Result<(), String> {
+/// Why clang failed on a Mac, if it is that Apple's tools aren't installed: /usr/bin/clang is
+/// there all the same, and only says so.
+fn no_apple_tools() -> str<'static> {
+    if os.getenv("KLC_CLANG").is_none() {
+        if let Ok(r) = process.Command.new("/usr/bin/xcrun").arg("--find").arg("clang").output() {
+            if !r.status.success() {
+                return "\n  Apple's command-line tools aren't installed, or not where `xcode-select -p` says: `xcode-select --install` installs them; or set KLC_CLANG";
+            }
+        }
+    }
+    ""
+}
+
+/// Run a hosted build's clang (for `target`); an error names it.
+fn run_clang(cmd: process.Command, clang: str, target: str) -> Result<(), String> {
     match cmd.status() {
         Ok(s) => {
             if !s.success() {
-                return Err(format("klc: ", clang, " failed (", status_text(s), ")"));
+                return Err(format("klc: ", clang, " failed (", status_text(s), ")", if is_macos(target) { no_apple_tools() } else { "" }));
             }
             Ok(())
         }
@@ -379,8 +385,10 @@ fn run_clang(cmd: process.Command, clang: str) -> Result<(), String> {
             if let os.ErrorKind.NotFound = e.kind() {
                 if on_board() {
                     hint = if os.getenv("KLC_CLANG").is_some() { " (KLC_CLANG names it; klc on the board runs the board's clang, /opt/llvm/bin/clang)" } else { " (klc on the board runs the board's clang, /opt/llvm/bin/clang: put it on PATH, as login shells do, or set KLC_CLANG)" };
-                } else if on_mac() {
+                } else if is_macos(target) {
                     hint = if os.getenv("KLC_CLANG").is_some() { " (KLC_CLANG names it)" } else { " (klc on a Mac runs Apple's clang: `xcode-select --install` installs it; or set KLC_CLANG)" };
+                } else if on_mac() {
+                    return Err(format("klc: can't run ", clang, ": ", io_text(e), " (it builds for ", target, "; a program for this Mac is built with `--target arm64-macos`)"));
                 } else {
                     hint = no_checkout_hint(clang);
                 }
@@ -499,7 +507,7 @@ fn hosted(o: *const Opts, t: *Tmp, clang: str, ll: str, rt: str, process_: bool,
         if o.debug {
             cmd = cmd.arg("-g");
         }
-        run_clang(cmd, clang)?;
+        run_clang(cmd, clang, o.target[..])?;
         objects.push(ob);
     }
     var cmd = clang_cmd(o, clang).arg(format("-O", o.opt)[..]).arg("-Wno-unknown-warning-option").arg("-Wno-gcc-install-dir-libstdcxx").arg(ll).arg(rt);
@@ -529,7 +537,7 @@ fn hosted(o: *const Opts, t: *Tmp, clang: str, ll: str, rt: str, process_: bool,
     if double && !has_m {
         cmd = cmd.arg("-lm");
     }
-    run_clang(cmd, clang)
+    run_clang(cmd, clang, o.target[..])
 }
 
 /// Removes the program `exe` that `link` made in a temporary directory, and on a Mac its debug
@@ -591,7 +599,7 @@ fn contains(s: str, w: str) -> bool {
 fn library(o: *const Opts, t: *Tmp, clang: str, ll: str, rt: str, process_: bool, header: str) -> Result<(), String> {
     var objects: [dyn]String = [];
     let prog = t.path("prog.o");
-    run_clang(clang_cmd(o, clang).arg(format("-O", o.opt)[..]).arg("-Wno-override-module").arg("-c").arg(ll).arg("-o").arg(prog[..]), clang)?;
+    run_clang(clang_cmd(o, clang).arg(format("-O", o.opt)[..]).arg("-Wno-override-module").arg("-c").arg(ll).arg("-o").arg(prog[..]), clang, o.target[..])?;
     objects.push(prog);
     let rto = t.path("klrt.o");
     var cmd = clang_cmd(o, clang).arg(format("-O", o.opt)[..]).arg("-c").arg(rt).arg("-o").arg(rto[..]);
@@ -599,7 +607,7 @@ fn library(o: *const Opts, t: *Tmp, clang: str, ll: str, rt: str, process_: bool
     if o.debug {
         cmd = cmd.arg("-g");
     }
-    run_clang(cmd, clang)?;
+    run_clang(cmd, clang, o.target[..])?;
     objects.push(rto);
     for k in 0..o.c_files.len {
         let ob = t.path(c_object(k, o.c_files[k][..])[..]);
@@ -607,7 +615,7 @@ fn library(o: *const Opts, t: *Tmp, clang: str, ll: str, rt: str, process_: bool
         if o.debug {
             c2 = c2.arg("-g");
         }
-        run_clang(c2, clang)?;
+        run_clang(c2, clang, o.target[..])?;
         objects.push(ob);
     }
     // `ar` adds to an archive that is there: start afresh.
@@ -671,7 +679,7 @@ fn archiver(o: *const Opts) -> String {
     }
     if is_macos(o.target[..]) {
         // (Apple's: the KlaussCPU LLVM's needn't write the index Apple's linker wants.)
-        return format("ar");
+        return apple_tool("ar");
     }
     let l = format(llvm_bin(o), "/llvm-ar");
     if process.is_file(l[..]) {

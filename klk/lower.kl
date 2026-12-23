@@ -2204,7 +2204,7 @@ impl Lw {
         if attrs.nobits_section(s[..]) {
             return None;
         }
-        match attrs.macho_section(s[..]) {
+        match attrs.macho_section(s[..], g.mutable) {
             Ok(m) => Some(m),
             Err(_) => None, // (attrs.kl `global_attrs` refused it)
         }
