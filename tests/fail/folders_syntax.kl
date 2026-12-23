@@ -5,19 +5,30 @@ use geo.shapes.{Rect} as sh;
 use geo.shapes as self;
 use geo.shapes.*;
 use super.;
-use geo.shapes as;
-
+use geo.shapes as super;
+use super.
+test fn t() {}
+use geo.Rect
 fn main() {}
+use geo.shapes as;
 
 // error: folders_syntax.kl:3:9: error: `super.` can only start a module's path
 // error: = note: `super.` goes up one folder from this file's, so no folder can be called `super`
 // error: folders_syntax.kl:4:5: error: no module `geo.shapes`: there is no file `
 // error: folders_syntax.kl:4:23: error: `as` can't follow a list of names
 // error: = help: name the module in a `use` of its own: `use geo.shapes as sh;`
+// error: folders_syntax.kl:5:5: error: `use geo.shapes;` appears twice
 // error: folders_syntax.kl:5:19: error: a module can't be named `self`
 // error: = help: pick another name: `use geo.shapes as other;`
 // error: folders_syntax.kl:6:16: error: expected `{` and the names to bring in
 // error: = note: write `use geo.shapes.{a, b};` to use a module's items without `shapes.` (there are no glob imports)
 // error: folders_syntax.kl:7:11: error: expected a module name after `super.`
 // error: = note: `super.` goes up one folder: `use super.util;` is the file util.kl there
-// error: folders_syntax.kl:8:18: error: expected the module's name in this file, found `;`
+// error: folders_syntax.kl:8:5: error: `use geo.shapes;` appears twice
+// error: folders_syntax.kl:8:19: error: a module can't be named `super`
+// error: = help: pick another name: `use geo.shapes as other;`
+// error: folders_syntax.kl:10:1: error: expected a module name after `super.`
+// error: = note: `super.` goes up one folder: `use super.util;` is the file util.kl there
+// error: folders_syntax.kl:11:13: error: expected `;`, found `fn`
+// error: = note: `use geo.Rect;` is the module `geo/Rect.kl`; to bring in an item of module `geo`: `use geo.{Rect};`
+// error: folders_syntax.kl:13:18: error: expected the module's name in this file, found `;`

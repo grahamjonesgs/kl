@@ -1310,7 +1310,8 @@ impl Ck {
             let base = self.g.mods.list[here].base as u32;
             d = d.note(None, format("the trait `", tname, "` has it, and a trait's methods are found only where the trait is seen"))
                 .help(format("add `use ", path, ";`"))
-                .fix(format("add `use ", path, ";`"), diag.edit1(Span { lo: base, hi: base }, format("use ", path, ";\n")), "fix/check:unseen_trait_method#1");
+                .fix(format("add `use ", path, ";`"), diag.edit1(Span { lo: base, hi: base }, format("use ", path, ";\n")), "fix/check:unseen_trait_method#1")
+                .as_written();
         } else {
             d = d.note(Some(self.g.tys.traits.defs[t].span), format("the trait `", tname, "` has it, but it is private to its module"));
         }

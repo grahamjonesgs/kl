@@ -1131,8 +1131,7 @@ impl Parser {
         var at = name.span;
         var ups = 0;
         var folders: [dyn]i64 = [];
-        // (`use geo.`, not finished, before a line `use util;`, doesn't take that line's `use`.)
-        while self.at(Tok.Dot) && is_ident(self.peek_at(1)) && !self.use_at(1) {
+        while self.at(Tok.Dot) && is_ident(self.peek_at(1)) && self.path_goes_on() {
             self.bump();
             if self.name(name.name) != "super" {
                 folders.push(self.new_ident(name));
@@ -1181,11 +1180,30 @@ impl Parser {
             let o = format(self.name(other.name));
             if listed {
                 self.push(Diag.error(asp.to(other.span), format("`as` can't follow a list of names")).help(format("name the module in a `use` of its own: `use ", n, " as ", o, ";`")));
-            } else if o == "self" || o == "Self" || o == "_" {
+            } else if o == "self" || o == "Self" || o == "super" || o == "_" {
                 self.push(Diag.error(other.span, format("a module can't be named `", o, "`")).help(format("pick another name: `use ", n, " as other;`")));
             } else {
                 alias = Some(other);
             }
+        }
+        if !self.at(Tok.Semi) && !listed && alias.is_none() && folders.len > 0 && !self.at(Tok.Error) && !(self.at(Tok.Eof) && self.diags.has_errors()) {
+            // (`use geo.area` for `use geo.{area};`: the likely slip.)
+            let pre = self.use_folders(ups, folders[..]);
+            let dir = pre[..pre.len - 1];
+            var path: String = [];
+            for _ in 0..ups {
+                append(&path, "../");
+            }
+            for f in folders.iter() {
+                append(&path, self.name(self.tree.idents[*f].name), "/");
+            }
+            let n = format(self.name(name.name));
+            let end = self.prev_span().hi;
+            self.push(
+                Diag.error(sp(end, end + 1), format("expected `;`, found ", lexer.describe(self.peek(), &self.sy)))
+                .note(None, format("`use ", pre, n, ";` is the module `", path, n, ".kl`; to bring in an item of module `", dir, "`: `use ", dir, ".{", n, "};`")),
+            );
+            return Err(());
         }
         let end = self.expect(Tok.Semi, "`;`")?;
         let l = self.list(names[..]);
@@ -1193,10 +1211,15 @@ impl Parser {
         Ok(ast.Use { name: name, names: l, listed: listed, span: start.to(end), ups: ups, path: fl, alias: alias, at: at })
     }
 
-    /// Are the tokens from the `n`th on `use NAME`?
-    fn use_at(self, n: i64) -> bool {
-        match self.peek_at(n) {
-            Tok.Ident(w) => self.name(w) == "use" && is_ident(self.peek_at(n + 1)),
+    /// At a `.` and a word in a `use`: is the word the path's? One right after the `.` is; one
+    /// apart from it only if the `use` goes on after it, so `use geo.`, not finished, doesn't take
+    /// the next line's `test`, `part` or `use`.
+    fn path_goes_on(self) -> bool {
+        if self.toks[self.pos].span.hi == self.toks[self.pos + 1].span.lo {
+            return true;
+        }
+        match self.peek_at(2) {
+            Tok.Semi | Tok.Dot | Tok.As => true,
             _ => false,
         }
     }
@@ -6793,6 +6816,13 @@ test fn parse_part_and_use_errors() {
     assert_eq(Parser.ut_errors_of("use a.super.b;\n"), "6..11 `super.` can only start a module's path\n");
     assert_eq(Parser.ut_errors_of("use m.{a} as n;\n"), "10..14 `as` can't follow a list of names\n");
     assert_eq(Parser.ut_errors_of("use m as self;\n"), "9..13 a module can't be named `self`\n");
+    assert_eq(Parser.ut_errors_of("use m as super;\n"), "9..14 a module can't be named `super`\n");
+    // An unfinished path doesn't take the next line's word; a path over two lines is one.
+    assert_eq(Parser.ut_errors_of("use m.\ntest fn f() {}\n"), "7..11 expected `{` and the names to bring in\n");
+    assert_eq(Parser.ut_errors_of("use m.\npart b;\n"), "7..11 expected `{` and the names to bring in\n");
+    assert_eq(Parser.ut_errors_of("use m.\nuse n;\n"), "7..10 expected `{` and the names to bring in\n");
+    assert_eq(Parser.ut_errors_of("use m.\n    n;\nuse a\n    . b as c;\n"), "");
+    assert_eq(Parser.ut_errors_of("use m.n\nfn f() {}\n"), "7..8 expected `;`, found `fn`\n");
 }
 
 test fn parse_item_errors() {

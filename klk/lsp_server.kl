@@ -139,6 +139,8 @@ pub struct Server {
     docs: [dyn]Doc,
     target: String,
     shutdown: bool,
+    /// The client's workspace folders, as paths (`initialize`'s `workspaceFolders`, or `rootUri`).
+    roots: [dyn]String,
     /// The client takes a WorkspaceEdit's `documentChanges` (rename answers so).
     doc_changes: bool,
     faults: Faults,
@@ -543,7 +545,7 @@ impl Server {
                 lsp_log.PROBES.specs.push(s.n);
             }
         }
-        Server { log: Log.from_env(), docs: [], target: format("x86_64-linux"), shutdown: false, doc_changes: false, faults: faults, ctl: ctl, replaying: false, restoring: false, poisoned: [], nocache: env_on("KLK_LSP_NOCACHE"), gen: 0, cachecheck: env_on("KLK_LSP_CACHECHECK"), checking: false, lost: [], lost_open: [], capturing: false, captured: [], slow: [], publishing: false, abandoned: false, stats: env_on("KLK_LSP_STATS") }
+        Server { log: Log.from_env(), docs: [], target: format("x86_64-linux"), shutdown: false, roots: [], doc_changes: false, faults: faults, ctl: ctl, replaying: false, restoring: false, poisoned: [], nocache: env_on("KLK_LSP_NOCACHE"), gen: 0, cachecheck: env_on("KLK_LSP_CACHECHECK"), checking: false, lost: [], lost_open: [], capturing: false, captured: [], slow: [], publishing: false, abandoned: false, stats: env_on("KLK_LSP_STATS") }
     }
 
     /// Tells the supervisor `line` (a worker's control line; nothing alone, or while replaying

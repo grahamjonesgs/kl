@@ -2560,9 +2560,10 @@ fn far_uses_of(path: str, text: str, out: *[dyn]FarUse) {
             if i + 1 >= toks.len || toks[i].tok != Tok.Dot || !is_ident_tok(toks[i + 1].tok) {
                 break;
             }
-            // (`use geo.`, not finished, before a line `use util;`: as the parser reads it.)
-            if let Tok.Ident(w2) = toks[i + 1].tok {
-                if sy.text(w2) == "use" && i + 2 < toks.len && is_ident_tok(toks[i + 2].tok) {
+            // (`use geo.`, not finished, before a line `test fn`: as the parser reads it.)
+            if toks[i].span.hi != toks[i + 1].span.lo {
+                let on = i + 2 < toks.len && (toks[i + 2].tok == Tok.Semi || toks[i + 2].tok == Tok.Dot || toks[i + 2].tok == Tok.As);
+                if !on {
                     break;
                 }
             }
@@ -2587,22 +2588,33 @@ fn far_uses_of(path: str, text: str, out: *[dyn]FarUse) {
     }
 }
 
-/// Where `far_uses` looks from for files that may use `decl`'s module: the nearest directory above
-/// it with a `.git`, else the highest one that has a `.kl` file of its own.
-fn scan_root(decl: str) -> String {
+/// Where `far_uses` looks from for files that may use `decl`'s module: the highest of the
+/// client's folders (`roots`) that hold it and the nearest directory above it with a `.git`; with
+/// neither, the highest one that has a `.kl` file, or the one above that while another directory in
+/// it has some too (src/ and tests/ side by side; not any directory above, or a home directory with
+/// a program somewhere in it would be read whole).
+fn scan_root(decl: str, roots: []const String) -> String {
     var d = format(paths.parent(decl).unwrap_or(""));
+    var top: String = [];
+    for i in 0..roots.len {
+        let root = paths.absolute("/", roots[i][..]);
+        if (root == "/" || (d.len >= root.len && d[..root.len] == root[..] && (d.len == root.len || d[root.len] == '/'))) && (top.len == 0 || root.len < top.len) {
+            top = root;
+        }
+    }
     var best = d.clone();
+    // The directory below `d`, while that is `best`.
+    var below = Some(d.clone());
     while d.len > 0 {
         if process.is_dir(paths.join(d[..], ".git")[..]) || process.is_file(paths.join(d[..], ".git")[..]) {
-            return d;
+            return if top.len > 0 && top.len < d.len { top } else { d };
         }
-        if let Ok(es) = fs.read_dir(d[..]) {
-            for e in es.iter() {
-                let n = e.name[..];
-                if n.len > 3 && n[n.len - 3..] == ".kl" && n[0] != '.' {
-                    best = d.clone();
-                    break;
-                }
+        if top.len == 0 {
+            if has_kl(d[..]) || beside_has_kl(d[..], &below) {
+                best = d.clone();
+                below = Some(d.clone());
+            } else {
+                below = None;
             }
         }
         if d == "/" {
@@ -2610,22 +2622,62 @@ fn scan_root(decl: str) -> String {
         }
         d = format(paths.parent(d[..]).unwrap_or(""));
     }
-    best
+    if top.len > 0 { top } else { best }
+}
+
+/// Has the directory `dir` a `.kl` file?
+fn has_kl(dir: str) -> bool {
+    let Ok(es) = fs.read_dir(dir) else { return false };
+    for e in es.iter() {
+        let n = e.name[..];
+        if n.len > 3 && n[n.len - 3..] == ".kl" && n[0] != '.' {
+            return true;
+        }
+    }
+    false
+}
+
+/// Has a directory in `dir` other than `but` a `.kl` file? Not when `but` is None.
+fn beside_has_kl(dir: str, but: *Option<String>) -> bool {
+    let Some(b) = *but else { return false };
+    let Ok(es) = fs.read_dir(dir) else { return false };
+    for e in es.iter() {
+        if let fs.FileKind.Dir = e.kind {
+            let p = paths.join(dir, e.name[..]);
+            if e.name[0] != '.' && p != b && has_kl(p[..]) {
+                return true;
+            }
+        }
+    }
+    false
 }
 
 /// The `use`s by a path in the open documents and in the `.kl` files under `scan_root` (not in
 /// directories named `.x`, nor through links to directories), and whether every one was read: not
-/// past `FAR_FILES` files or `FAR_DIRS` directories.
-fn far_uses(open: []const OpenRef, decl: str) -> ([dyn]FarUse, bool) {
+/// past `FAR_FILES` files or `FAR_DIRS` directories. The nearest are read first: what is under
+/// `decl`'s own directory, then the rest of the one above it, and so on.
+fn far_uses(open: []const OpenRef, decl: str, roots: []const String) -> ([dyn]FarUse, bool) {
     var out: [dyn]FarUse = [];
     for d in open.iter() {
         far_uses_of(d.path[..], d.text[..], &out);
     }
+    let root = scan_root(decl, roots);
     var dirs: [dyn]String = [];
-    dirs.push(scan_root(decl));
+    // The directory to read next with all under it, and the one in it that has been read.
+    var up = format(paths.parent(decl).unwrap_or(""));
+    var done: String = [];
+    dirs.push(up.clone());
     var files = 0;
     var at = 0;
-    while at < dirs.len {
+    loop {
+        if at == dirs.len {
+            if up == root || up == "/" || up.len == 0 {
+                break;
+            }
+            done = up;
+            up = format(paths.parent(done[..]).unwrap_or(""));
+            dirs.push(up.clone());
+        }
         if at >= FAR_DIRS {
             return (out, false);
         }
@@ -2639,7 +2691,7 @@ fn far_uses(open: []const OpenRef, decl: str) -> ([dyn]FarUse, bool) {
             let n = e.name[..];
             let p = paths.join(dir[..], n);
             if let fs.FileKind.Dir = e.kind {
-                if n[0] != '.' {
+                if n[0] != '.' && p != done {
                     dirs.push(p);
                 }
                 continue;
@@ -2686,9 +2738,8 @@ fn not_far(far: []const FarUse, whole: bool, file: str, name: str, open: []const
         return Ok(());
     }
     let (shown, _) = textfmt.lossy(lsp_base.last_part(file));
-    if !whole {
-        return Err(format("klc can't tell which folders' files use ", shown, " (there are too many to read), so it won't rename `", name, "`: rename it by hand"));
-    }
+    // (Said last: a file that uses it is a better reason.)
+    let unread: Result<(), String> = if whole { Ok(()) } else { Err(format("klc can't tell which folders' files use ", shown, " (there are too many to read), so it won't rename `", name, "`: rename it by hand")) };
     let me = file_key(file);
     let dir = format(paths.parent(me[..]).unwrap_or(""));
     // The files here that some folder's file names.
@@ -2699,7 +2750,7 @@ fn not_far(far: []const FarUse, whole: bool, file: str, name: str, open: []const
         }
     }
     if here.len == 0 {
-        return Ok(());
+        return unread;
     }
     var ps = listed(file, paths.file_stem(shown[..]).unwrap_or(""))?;
     for d in open.iter() {
@@ -2717,7 +2768,7 @@ fn not_far(far: []const FarUse, whole: bool, file: str, name: str, open: []const
             }
         }
     }
-    Ok(())
+    unread
 }
 
 /// Which of the files `ps` (nodes `ix` of `g`) a rename of an item of `decl` (node 0)
@@ -3051,7 +3102,7 @@ fn rename_in(sv: *Server, p: *const Json) -> Result<Json, String> {
             // (The module's own file, a part's declaration too.)
             let Some(decl_file) = file_path(&an[0], lsp_base.own_file(&an[0], k)) else { return Err(format("the declaration is in klc's library")) };
             // (Not where a file in another folder uses it.)
-            let (fs_, all_read) = far_uses(sv.open_docs()[..], decl_file[..]);
+            let (fs_, all_read) = far_uses(sv.open_docs()[..], decl_file[..], sv.roots[..]);
             far = fs_;
             whole = all_read;
             not_far(far[..], whole, decl_file[..], t.name[..], sv.open_docs()[..])?;

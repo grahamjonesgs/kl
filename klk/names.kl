@@ -1015,6 +1015,29 @@ impl Names {
         Some(format(line))
     }
 
+    /// An unknown name `n` (at `span`, in module `m`) that starts a used module's own name, as
+    /// messages write it: `geo.shapes.area(r)`, which this file writes `shapes.area(r)`.
+    fn own_name(self, n: str, span: Span, what: str, m: i64) -> Option<Diag> {
+        let rest = self.text_after(span.hi);
+        for u in self.mods.list[m].uses.iter() {
+            let Some(dep) = u.dep else { continue };
+            let own = self.mods.list[dep].name[..];
+            let k = own.len - n.len;
+            // (`m.x` too, in a file that says `use m as q;`.)
+            if u.name == own || !starts_with(own, n) || (k > 0 && own[n.len] != '.') || !starts_with(rest, own[n.len..]) || k >= rest.len || rest[k] != '.' {
+                continue;
+            }
+            let at = Span { lo: span.lo, hi: span.hi + k as u32 };
+            return Some(
+                Diag.error(at, format("unknown ", what, " `", n, "`"))
+                .help(format("module `", own, "` is `", u.name, "` in this file: write `", u.name, "`"))
+                .fix(format("write `", u.name, "`"), diag.edit1(at, u.name.clone()), "fix/names:own_name#1")
+                .as_written(),
+            );
+        }
+        None
+    }
+
     /// `module_note`: an unknown name `n` (a `what`, at `span`) that the modules explain: a
     /// module's name, another module's item not brought in, or (in a module) the program's item.
     pub fn module_note(self, n: str, span: Span, what: str) -> Option<Diag> {
@@ -1029,6 +1052,9 @@ impl Names {
         if m < 0 || m >= self.mods.list.len {
             return None;
         }
+        if let Some(d) = self.own_name(n, span, what, m) {
+            return Some(d);
+        }
         for u in self.mods.list[m].uses.iter() {
             let key = format(u.name, ".", n);
             if let Some(dep) = u.dep {
@@ -1038,7 +1064,7 @@ impl Names {
                     if it.public {
                         let path = if merge.internal(self.mods.list[dep].name[..]) { u.name.clone() } else { modules.use_path(&self.mods.list[m], &self.mods.list[dep]) };
                         let d = Diag.error(span, format("unknown ", what, " `", n, "`")).help(format("`", n, "` is module `", self.mods.shown_name(dep), "`'s: write `", key, "`, or bring it in with `use ", path, ".{", n, "};`"));
-                        return Some(d.fix(format("write `", key, "`"), diag.edit1(span, key), "fix/names:module_note#1"));
+                        return Some(d.fix(format("write `", key, "`"), diag.edit1(span, key), "fix/names:module_note#1").as_written());
                     }
                 }
             }

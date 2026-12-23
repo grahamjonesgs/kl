@@ -1,0 +1,5 @@
+use super.os;
+
+pub fn f() {
+    os.eprint(3);
+}

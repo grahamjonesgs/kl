@@ -203,6 +203,7 @@ fn request(sv: *Server, method: str, id: Json, p0: *const Json) -> Option<i64> {
     if method[..] == "initialize" {
         sv.set_target(p.str_at(["initializationOptions", "target"][..]));
         sv.set_lint(lsp_server.lint_setting(&p, ["initializationOptions", "lint"][..]));
+        sv.roots = roots_of(&p);
         sv.doc_changes = match p.at(["capabilities", "workspace", "workspaceEdit", "documentChanges"][..]) {
             Some(j) => match *j {
                 Json.Bool(b) => b,
@@ -290,6 +291,26 @@ fn strs(xs: []const str) -> Json {
         out.push(json.s(x));
     }
     Json.Arr(out)
+}
+
+/// The workspace's folders, from `initialize`'s parameters, as paths.
+fn roots_of(p: *const Json) -> [dyn]String {
+    var out: [dyn]String = [];
+    if let Some(j) = p.at(["workspaceFolders"][..]) {
+        if let Json.Arr(fs_) = *j {
+            for f in fs_.iter() {
+                if let Some(u) = f.str_at(["uri"][..]) {
+                    out.push(lsp_base.uri_to_path(u));
+                }
+            }
+        }
+    }
+    if out.len == 0 {
+        if let Some(u) = p.str_at(["rootUri"][..]) {
+            out.push(lsp_base.uri_to_path(u));
+        }
+    }
+    out
 }
 
 /// What the server can do (`initialize`'s answer).

@@ -199,6 +199,9 @@ pub struct Loaded {
     parsed: [dyn]Module,
     infos: [dyn]ModInfo,
     regions: [dyn]Span,
+    /// In a program with folders or `as` (else empty): for each module, the names with dots its
+    /// own text has (merge.kl `Writer`).
+    chains: [dyn][dyn]String,
 }
 
 /// Where the libraries come from, and the hidden switches.
@@ -288,6 +291,10 @@ struct Loader {
     /// Which region sets the program's files loaded so far name.
     named: Want,
     blanked: [dyn]Blanked,
+    /// The names said to be both a file's and a library's (`shared_name`).
+    shared: [dyn]String,
+    /// Those an ambiguous `use` is already reported for: that says it.
+    ambiguous: [dyn]String,
     /// The directory of the program's file: as its path has it, and from the root (`ModInfo.dir`).
     top: String,
     top_dir: String,
@@ -464,17 +471,109 @@ fn fnv(bytes: str) -> u64 {
 /// Loads the program's file (`src`'s first) and every module it reaches,
 /// lexing and parsing each.
 pub fn load_files(env: Env, src: *Source, diags: *Diags, table: *Syms, tree: *Ast) -> Loaded {
-    var l = Loader { env: env, src: take(src), diags: take(diags), sy: take(table), tree: take(tree), parsed: [], infos: [], ids: [], stack: [], named: libregions.none(), blanked: [], top: [], top_dir: [] };
+    var l = Loader { env: env, src: take(src), diags: take(diags), sy: take(table), tree: take(tree), parsed: [], infos: [], ids: [], stack: [], named: libregions.none(), blanked: [], shared: [], ambiguous: [], top: [], top_dir: [] };
     l.load();
     let regions = l.regions();
+    let chains = l.chains();
     *src = take(&l.src);
     *diags = take(&l.diags);
     *table = take(&l.sy);
     *tree = take(&l.tree);
-    Loaded { parsed: take(&l.parsed), infos: take(&l.infos), regions: regions }
+    Loaded { parsed: take(&l.parsed), infos: take(&l.infos), regions: regions, chains: chains }
+}
+
+/// The names with dots in `t` (`a.b.c`), its comments left out.
+fn chains_in(t: str, out: *[dyn]String) {
+    var i = 0;
+    while i < t.len {
+        if t[i] == '/' && i + 1 < t.len && t[i + 1] == '/' {
+            while i < t.len && t[i] != '\n' {
+                i += 1;
+            }
+            continue;
+        }
+        if !diag.is_word(t[i]) {
+            i += 1;
+            continue;
+        }
+        let start = i;
+        var dots = false;
+        while i < t.len && (diag.is_word(t[i]) || (t[i] == '.' && i + 1 < t.len && diag.is_word(t[i + 1]))) {
+            dots = dots || t[i] == '.';
+            i += 1;
+        }
+        if dots {
+            out.push(format(t[start..i]));
+        }
+    }
 }
 
 impl Loader {
+    /// `Loaded.chains`.
+    fn chains(self) -> [dyn][dyn]String {
+        var out: [dyn][dyn]String = [];
+        var on = false;
+        for m in self.infos.iter() {
+            on = on || (!m.builtin && diag.contains(m.name[..], "."));
+            for u in m.uses.iter() {
+                if let Some(d) = u.dep {
+                    let n = self.infos[d].name[..];
+                    on = on || (if n.len > 0 && n[0] == '$' { n[1..] } else { n }) != u.name[..];
+                }
+            }
+        }
+        if !on {
+            return out;
+        }
+        for m in self.infos.iter() {
+            var cs: [dyn]String = [];
+            if !m.builtin {
+                for f in self.src.files.iter() {
+                    if f.base == m.base || part_at(m, f.base).is_some() {
+                        chains_in(f.text[..], &cs);
+                    }
+                }
+            }
+            out.push(cs);
+        }
+        out
+    }
+
+    /// A module new to the program, the file or the library (`builtin`) at `path`, would be called
+    /// `name` as another is: the same name for two modules' items. Reported once, at the `use` in
+    /// the program that leads here (`u`, module `from`'s).
+    fn shared_name(var self, from: i64, u: *const Use, name: str, path: str, builtin: bool) -> bool {
+        var other = -1;
+        for i in 1..self.infos.len {
+            if self.infos[i].name[..] == name {
+                other = i;
+                break;
+            }
+        }
+        if other < 0 {
+            return false;
+        }
+        for a in self.ambiguous.iter() {
+            if *a == name {
+                return false;
+            }
+        }
+        for s in self.shared.iter() {
+            if *s == name {
+                return true;
+            }
+        }
+        self.shared.push(format(name));
+        let file = if builtin { format(self.infos[other].path) } else { format(path) };
+        let at = if self.infos[from].builtin { self.via(from, u.at).unwrap_or(u.at) } else { u.at };
+        self.diags.push(
+            Diag.error(at, format("two modules are called `", name, "`: `", file, "` and klc's library `", name, "`"))
+            .note(None, format("this program uses both (klc's libraries use each other too), and an item's name, `", name, ".x`, must say which module it is in"))
+            .help(format("rename `", file, "`")),
+        );
+        true
+    }
+
     /// Lexes file `fi` of `src` (at its base) and gives its tokens.
     fn lex_file(var self, fi: i64) -> [dyn]Token {
         var d = take(&self.diags);
@@ -646,6 +745,8 @@ impl Loader {
     fn visit(var self, id: i64) {
         self.stack.push(id);
         let uses = take(&self.parsed[id].uses);
+        // The names `bound_twice` reported.
+        var twice: [dyn]i64 = [];
         for ui in 0..uses.len {
             let u = &uses[ui];
             // The path as written, and the name it goes by here.
@@ -685,8 +786,8 @@ impl Loader {
                 }
                 if dep.is_some() && first.is_some() {
                     self.bound_twice(id, u, name[..], first.unwrap(), dep.unwrap(), p);
+                    twice.push(u.bound().name);
                 }
-                // (Kept, so that `merge` resolves its list; the name is the first's.)
                 self.infos[id].uses.push(ModUse { name: name, dep: dep, span: u.span });
                 continue;
             }
@@ -716,6 +817,14 @@ impl Loader {
                 }
             }
             self.infos[id].uses.push(ModUse { name: name, dep: dep, span: u.span });
+        }
+        // (Such a name means neither module, so nothing is said of items it hasn't.)
+        for n in twice.iter() {
+            for k in 0..self.infos[id].uses.len {
+                if self.infos[id].uses[k].name[..] == self.sy.text(*n) {
+                    self.infos[id].uses[k].dep = None;
+                }
+            }
         }
         // `use` lists, kept for `merge`.
         self.parsed[id].uses = uses;
@@ -804,7 +913,7 @@ impl Loader {
                     if let fs.FileKind.Dir = e.kind {
                         out.push(format(n));
                     }
-                } else if n.len > 3 && n[n.len - 3..] == ".kl" && n[0] != '.' {
+                } else if n.len > 3 && n[n.len - 3..] == ".kl" && n[0] != '.' && !process.is_dir(paths.join(dir, n)[..]) {
                     out.push(format(n[..n.len - 3]));
                 }
             }
@@ -821,6 +930,7 @@ impl Loader {
         let file = paths.join(dir, format(name, ".kl")[..]);
         var d = Diag.error(u.at, format("no module `", path, "`: there is no file `", file, "`"));
         var helped = false;
+        var is_module = false;
         if u.path.len > 0 {
             // `use fmt.hex;`, `hex` an item of module `fmt`: a list's.
             let m = pre[..pre.len - 1];
@@ -830,6 +940,7 @@ impl Loader {
             } else if u.ups == 0 && u.path.len == 1 {
                 text = self.env.library(m);
             }
+            is_module = text.is_some();
             if let Some(t) = text {
                 if has_pub_item(t[..], name) {
                     d = d.help(format("`", name, "` is an item of module `", m, "`: write `use ", m, ".{", name, "};`"));
@@ -841,6 +952,9 @@ impl Loader {
             let near = self.in_dir(dir, false);
             if let Some(s) = diag.suggest(name, near[..]) {
                 d = d.help(format("did you mean `", pre, s, "`?"));
+            } else if is_module {
+                let m = pre[..pre.len - 1];
+                d = d.help(format("`", m, "` is a module, not a folder: to bring in its items, write `use ", m, ".{a, b};`"));
             } else if u.path.len > 0 && near.len == 0 && !self.env.no_disk && !process.is_dir(dir) {
                 d = d.note(None, format("there is no folder `", dir, "`"));
                 // Its last folder misspelt?
@@ -1027,6 +1141,7 @@ impl Loader {
                                     .note(None, format("`", local, "` and klc's `lib/", name, ".kl` would both be module `", name, "`"))
                                     .help(format("rename `", local, "` (a module is named after its file)")),
                                 );
+                                self.ambiguous.push(self.module_name(home[..], name[..]));
                                 key = identity(local[..]);
                                 path = format(local);
                                 text = t;
@@ -1097,6 +1212,9 @@ impl Loader {
                 return None;
             }
             return Some(id);
+        }
+        if self.shared_name(from, &u, full[..], path[..], builtin) {
+            return None;
         }
         // (Before the lexer's problems too: a part's are its module's to report, below.)
         let before = self.diags.list.len;

@@ -473,6 +473,9 @@ pub fn merge(l: Loaded, env: *const Env, diags: *Diags, table: *Syms, tree: *Ast
     };
     var l = l;
     let regions = take(&l.regions);
+    let chains = take(&l.chains);
+    diag.RESPELL = None;
+    WRITER = None;
     // (L3: `klc lint`'s import records, made afresh for each program when the recorder is on.)
     IMPORTS_ON = env.imports;
     USE_RECS = [];
@@ -487,6 +490,191 @@ pub fn merge(l: Loaded, env: *const Env, diags: *Diags, table: *Syms, tree: *Ast
     // (L7: the program's lint attributes, for `Diags.push` to silence the compiler's named
     // warnings.)
     diag.LINT_SCOPES = attrs.lint_scopes(&out.m, tree, table);
+    if chains.len > 0 {
+        WRITER = Some(writer(&out.mods, table, chains[..]));
+        diag.RESPELL = Some(respell);
+    }
+    out
+}
+
+/// What `respell` needs of a program with folders or `as`: its modules (their names and `use`s
+/// only), its items as messages name them (`geo.shapes.Rect`), and for each module the item names
+/// its own text already has where they mean something else (`m.x`, `m` a variable, in a file that
+/// calls module `m` something else): a message may quote them.
+struct Writer {
+    mods: Modules,
+    items: collections.StrSet,
+    quoted: [dyn]collections.StrSet,
+}
+
+var WRITER: Option<Writer> = None;
+
+fn writer(mods: *const Modules, sy: *const Syms, chains: []const [dyn]String) -> Writer {
+    var w = Writer {
+        mods: Modules { list: [], imports: [], items: collections.HashMap.new(), keys: collections.HashSet.new(), devices: collections.HashSet.new(), j_regions: [], bases: collections.HashMap.new() },
+        items: collections.StrSet.new(),
+        quoted: [],
+    };
+    for m in mods.list.iter() {
+        var uses: [dyn]modules.ModUse = [];
+        for u in m.uses.iter() {
+            uses.push(modules.ModUse { name: u.name.clone(), dep: u.dep, span: u.span });
+        }
+        w.mods.list.push(ModInfo { name: m.name.clone(), path: m.path.clone(), disk: None, builtin: m.builtin, own_library: m.own_library, base: m.base, uses: uses, via: None, parts: [], dir: m.dir.clone() });
+    }
+    for k in mods.items.keys() {
+        let key = sy.text(k);
+        if symtab.mod_end(key) >= 0 {
+            w.items.insert(format(if internal(key) { key[1..] } else { key }));
+        }
+    }
+    for m in 0..chains.len {
+        var q = collections.StrSet.new();
+        for c in chains[m].iter() {
+            if let Some((_, end)) = w.named(c[..]) {
+                q.insert(format(c[..end]));
+            }
+        }
+        w.quoted.push(q);
+    }
+    w
+}
+
+impl Writer {
+    /// The item that starts `s` (`geo.shapes.Rect.new`), by its module's own name: the module, and
+    /// where in `s` the item's name ends.
+    fn named(self, s: str) -> Option<(i64, i64)> {
+        var end = s.len;
+        while end > 0 {
+            if self.items.contains(s[..end]) {
+                let d = symtab.mod_end(s[..end]);
+                for j in 1..self.mods.list.len {
+                    if self.mods.shown_name(j) == s[..d] {
+                        return Some((j, end));
+                    }
+                }
+            }
+            end -= 1;
+            while end > 0 && s[end] != '.' {
+                end -= 1;
+            }
+        }
+        None
+    }
+
+    /// The code `s` with each item named as module `m` writes it; the `use`s it must add for that
+    /// go on `needs`.
+    fn code(self, s: str, m: i64, needs: *[dyn]String) -> String {
+        var out: String = [];
+        var i = 0;
+        while i < s.len {
+            if !diag.is_word(s[i]) {
+                diag.push_byte(&out, s[i]);
+                i += 1;
+                continue;
+            }
+            let start = i;
+            while i < s.len && (diag.is_word(s[i]) || (s[i] == '.' && i + 1 < s.len && diag.is_word(s[i + 1]))) {
+                i += 1;
+            }
+            let word = s[start..i];
+            let lone = (start == 0 || (s[start - 1] != '.' && s[start - 1] != '$')) && !(start >= 4 && s[start - 4..start] == "use ");
+            let Some((j, end)) = self.named(word) else {
+                append(&out, word);
+                continue;
+            };
+            let d = symtab.mod_end(word[..end]);
+            let own = word[..d];
+            if !lone || (m < self.quoted.len && self.quoted[m].contains(word[..end])) {
+                append(&out, word);
+            } else if j == m {
+                append(&out, word[d + 1..]);
+            } else if self.mods.word_of(m, j).is_some() || diag.contains(own, ".") || self.mods.used(m, own).is_some() {
+                append(&out, self.mods.word_needed(m, j, needs), word[d..]);
+            } else {
+                append(&out, word);
+            }
+        }
+        out
+    }
+
+    /// The message `s` with the code in it, between backticks, as `code`; one that needs a `use`
+    /// says so.
+    fn message(self, s: str, m: i64) -> String {
+        var out: String = [];
+        var needs: [dyn]String = [];
+        var i = 0;
+        while i < s.len {
+            let a = diag.find_from(s, "`", i);
+            let b = if a < 0 { -1 } else { diag.find_from(s, "`", a + 1) };
+            if b < 0 {
+                break;
+            }
+            append(&out, s[i..a + 1], self.code(s[a + 1..b], m, &needs), "`");
+            i = b + 1;
+        }
+        append(&out, s[i..]);
+        for k in 0..needs.len {
+            append(&out, if k == 0 { " (with `use " } else { ", `use " }, needs[k], ";`", if k + 1 == needs.len { ")" } else { "" });
+        }
+        out
+    }
+}
+
+/// `diag.RESPELL`: `d`'s helps, the notes that say what to write, and its fixes name items as the
+/// file at `d.span` writes them: `sh.Rect` for `geo.shapes.Rect` where it says `use geo.shapes as
+/// sh;`. Its message, and its other notes, name modules by their own names.
+fn respell(d: *diag.Diag) {
+    let Some(w) = take(&WRITER) else { return };
+    let m = w.mods.at(d.span.lo as i64);
+    for i in 0..d.helps.len {
+        d.helps[i] = w.message(d.helps[i][..], m);
+    }
+    for i in 0..d.notes.len {
+        let n = d.notes[i].msg[..];
+        if diag.starts_with(n, "add ") || diag.starts_with(n, "write ") {
+            d.notes[i].msg = w.message(n, m);
+        }
+    }
+    for i in 0..d.fixes.len {
+        d.fixes[i].title = w.message(d.fixes[i].title[..], m);
+        // (An edit in another file writes that file's names, and adds its `use`s there.)
+        var edits: [dyn]diag.Edit = [];
+        var mods: [dyn]i64 = [];
+        for e in d.fixes[i].edits.iter() {
+            let at = w.mods.at(e.span.lo as i64);
+            if !has(mods[..], at) {
+                mods.push(at);
+            }
+        }
+        for at in mods.iter() {
+            var needs: [dyn]String = [];
+            for k in 0..d.fixes[i].edits.len {
+                if w.mods.at(d.fixes[i].edits[k].span.lo as i64) == *at {
+                    d.fixes[i].edits[k].text = w.code(d.fixes[i].edits[k].text[..], *at, &needs);
+                }
+            }
+            let base = w.mods.list[*at].base as u32;
+            var k = needs.len;
+            while k > 0 {
+                k -= 1;
+                edits.push(diag.Edit { span: Span { lo: base, hi: base }, text: format("use ", needs[k], ";\n") });
+            }
+        }
+        if edits.len > 0 {
+            edits.extend_from_slice(d.fixes[i].edits[..]);
+            d.fixes[i].edits = edits;
+        }
+    }
+    WRITER = Some(w);
+}
+
+/// `s`, code in a message at position `at`, as `respell` writes a help's.
+pub fn as_code(s: str, at: u32) -> String {
+    let Some(w) = take(&WRITER) else { return format(s) };
+    var needs: [dyn]String = [];
+    let out = w.code(s, w.mods.at(at as i64), &needs);
+    WRITER = Some(w);
     out
 }
 

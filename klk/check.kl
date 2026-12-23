@@ -1484,7 +1484,8 @@ impl Ck {
                 Diag.error(tspan, format("`impl ", tname, "` is missing the method", s, " ", names.join(nl[..], ", ")))
                 .note(Some(dspan), format("trait `", tname, "` is declared here"))
                 .help(format("implement the missing method", s))
-                .fix(format("implement the missing method", s), edits, "fix/check:missing_methods#1"),
+                .fix(format("implement the missing method", s), edits, "fix/check:missing_methods#1")
+                .as_written(),
             );
         }
     }

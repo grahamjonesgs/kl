@@ -2789,6 +2789,9 @@ fn main() {
     if filter.as_ref().is_none_or(|f| "lsp".contains(f.as_str())) {
         jobs.push(("klc lsp: a scripted session (tests/lsp/sample.kl)".into(), Box::new(lsp::session)));
     }
+    if filter.as_ref().is_none_or(|f| "lsp folders".contains(f.as_str())) {
+        jobs.push(("klc lsp: rename in a project of folders (no .git)".into(), Box::new(lsp::folders_apart)));
+    }
     // The Rust klc's lsp_tests.rs, ported (h2).
     if filter.as_ref().is_none_or(|f| "lsp unit".contains(f.as_str())) {
         jobs.extend(lsp::unit::jobs(&out_dir));

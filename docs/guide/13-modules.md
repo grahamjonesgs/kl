@@ -275,7 +275,12 @@ a net
 - **A folder isn't a module**: `use geo;` is `geo.kl`, never the folder. A
   program may have both `geo.kl` and `geo/`, and neither sees into the other.
 - **A path with a folder never means one of klc's libraries**: `use
-  geo.fmt;` is `geo/fmt.kl`, with nothing to be ambiguous.
+  geo.fmt;` is `geo/fmt.kl`. But a file beside the program that has a
+  library's name, such as `os.kl` used by `use super.os;`, is module `os` as
+  the library is, so a program that uses both, even through another of klc's
+  libraries, is refused: rename the file.
+- **`use geo.shapes;` names a file, not an item**: for `area` of module
+  `geo`, write `use geo.{area};`.
 
 klc's messages, the debugger, `klc test` and `klc doc` name such a module
 by its path from the program's file, whatever a file calls it: `geo.shapes`,

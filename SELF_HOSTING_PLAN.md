@@ -24799,12 +24799,14 @@ work on folders. What else changed:
 - **Rename refuses** when a file in another folder may see the changed names (`not_far`): some `use`
   by a path names the declaring file, or a module beside it that loads it; and the same for every
   other file the rename edits (a trait's method declared elsewhere). The files searched are the open
-  documents and every `.kl` file under the nearest folder above with a `.git`, else the highest folder
-  above that holds a `.kl` file (hidden folders and links to folders left out). The `use`s are read
-  from the tokens, so a syntax error hides none. Names no folder reaches rename as before.
-- The limit: 10,000 files or 4,000 folders. Past it the rename is refused only if a `use` by a path
-  was seen among those read or open; with none seen it goes ahead, as before MF1. MF2 will know the
-  workspace's root.
+  documents and every `.kl` file under the highest of: the client's folders (`workspaceFolders`, else
+  `rootUri`) that hold the file, and the nearest folder above with a `.git`; with neither, the highest
+  folder above with a `.kl` file, or the ones above that while another folder in them has some too
+  (src/ beside tests/; not any folder above, which could be a home directory). Hidden folders
+  and links to folders are left out; the nearest folders are read first. The `use`s are read from the
+  tokens, so a syntax error hides none. Names no folder reaches rename as before.
+- The limit: 10,000 files or 4,000 folders. Past it the rename is refused if a `use` by a path was
+  seen among those read or open; with none seen it goes ahead, as before MF1.
 
 ### 149.5 Departures from the design, and limits
 
@@ -24817,10 +24819,28 @@ work on folders. What else changed:
 - `klc doc` names a page geo_shapes.html (`geo_shapes-module.html` beside a geo_shapes.kl), not
   geo.shapes.html; grouping the index by folder, and a link written `[shapes.Rect]`, are MF2's.
 - A C header names a struct by its key with `_`: `geo.shapes.Rect` is `geo_shapes_Rect`, and so is a
-  `Rect` of a module geo_shapes.kl. Both in one library's interface give a header the C compiler
-  refuses (as module `a`'s `b_C` and module `a_b`'s `C` did before).
+  `Rect` of a module geo_shapes.kl. Both in one library's interface are an error naming the two
+  (cheader.kl `Gen.clash`); the names themselves are as before.
+- A module's own name can be a klc library's: `os.kl` above a folder is module `os` by `use super.os;`.
+  A program that has both is refused, whichever comes first (`Loader.shared_name`), also one with no
+  folder (hash.kl beside a program that uses `collections`), which gave "defined twice" for each item
+  they shared, and was accepted if they shared none. A name with the older "`use os;` is ambiguous"
+  error gets that one only.
 
-### 149.6 Records changed, and the checks
+### 149.6 What a message tells the reader to write
+
+The checker's helps and quick fixes print items by `show` and `trait_name`: by the module's own name,
+`geo.shapes.Rect`, which isn't code where the file says `use geo.shapes;` or `use shapes as sh;`. Some
+fifty places make such texts, so they are respelt in one: `Diags.push` calls `diag.RESPELL`, merge.kl's
+`respell`, on each diagnostic of a program with a folder or an `as` (a program with neither has no hook,
+and no text of its changes). In helps, in notes that start "add" or "write", and in fixes, each item is
+named by the word the diagnostic's file has for its module, bare in its own module; a module the file
+doesn't use gets its `use`, as an edit or in the help. Messages keep the module's own name. Two limits:
+a diagnostic whose text is already as written says so (`as_written`: merge's word for it could be
+another module's own name), and a name that the file's own text has with another meaning (`m.x`, `m` a
+variable, in a file that calls module `m` something else) is left, since a message may quote it.
+
+### 149.7 Records changed, and the checks
 
 No stored IR digest changed. Stored answers that changed, each read against main's klc:
 
