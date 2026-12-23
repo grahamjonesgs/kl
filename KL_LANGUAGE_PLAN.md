@@ -2681,7 +2681,7 @@ What was built:
     directories, directories with a CACHEDIR.TAG, or symbolic links),
     `--check`, `--diff` (a Myers line diff, `unified_diff`), `--stdin`;
     an unchanged file isn't written; a changed one is written to
-    `.NAME.klc-fmt-PID.tmp` next to it, given its permissions and renamed
+    `.NAME.klc-fmt-XXXXXX.tmp` next to it, given its permissions and renamed
     over it.
 - **Z2, the language server and VS Code** (b00fab5): lsp.rs `formatting`
   (`textDocument/formatting`, `rangeFormatting`; capabilities); the

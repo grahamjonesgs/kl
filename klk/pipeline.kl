@@ -2341,15 +2341,27 @@ fn compile_link(path: str, text: Option<String>, target: str, m: str, lib: Optio
     0
 }
 
+/// getrusage(2) into C's `struct rusage`, taken as words (144 bytes in glibc and on macOS, 272 in
+/// musl: `phase` gives 320); `ru_maxrss` follows two 16-byte `struct timeval`s on each.
+extern fn getrusage(who: i32, u: *i64) -> i32;
+let RUSAGE_SELF: i32 = 0;
+let RU_MAXRSS: i64 = 4;
+
 /// `KLK_PHASES=1` (SH4-4's memory measurements): the phase just ended,
-/// the clock (ms) and this process's VmRSS and VmHWM, on stderr.
+/// the clock (ms) and this process's VmRSS and VmHWM, on stderr. Where there is no
+/// /proc (macOS), `getrusage`'s peak instead, in the system's own unit (macOS: bytes).
 fn phase(name: str) {
     if os.getenv("KLK_PHASES").is_none() {
         return;
     }
     let st = match os.read_file("/proc/self/status") {
         Ok(t) => t,
-        Err(_) => return,
+        Err(_) => {
+            var u: [40]i64 = [0; 40];
+            let _ = unsafe { getrusage(RUSAGE_SELF, &u[0]) };
+            os.eprint(format("phase ", name, " ", os.now_ms(), " ru_maxrss: ", u[RU_MAXRSS], "\n"));
+            return;
+        }
     };
     let b = st[..];
     var i = 0;
