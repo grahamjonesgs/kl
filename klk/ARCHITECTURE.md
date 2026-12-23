@@ -541,8 +541,15 @@ iterate in insertion order, so their order is such a function: invariant 12).
    `KLK_SELFCHECK_TRACE` reports which checks ran, so a check that never meets its case shows.
 3. `klc test klk/main.kl` and `klc test klk/tools.kl` run the unit tests written in the klk modules
    themselves (`test fn`s in hir, types, wide, paths, pipeline, diag, ovf, device,
-   textfmt, symtab, lower, machine, ownstage, regcheck, debugesc, and, in klc-tools only, hirio,
-   klfmt, json, docfs, dochtml, doctest, unicode).
+   textfmt, symtab, lower, machine, ownstage, regcheck, debugesc, lexer, parser, and, in klc-tools
+   only, hirio, klfmt, json, docfs, dochtml, doctest, unicode). The lexer's and the parser's
+   (UT1, SELF_HOSTING_PLAN §142) go through test helpers at the end of each file, `Lexer`'s and
+   `Parser`'s functions named `ut_`, so a test states the tokens, the tree (a prefix form) or the
+   diagnostics as text. Test code is checked in every build, so it must not change a normal
+   build's IR: no helper as a top-level function (each is lowered; a method is lowered only when
+   something kept calls it), and no type or generic instance that only test code makes (every
+   type the checker interns is declared, in the order met: a struct, a tuple or an `.iter()` of
+   a new element type in a test adds or moves lines).
 4. The fixed point and `--dumps` (section 7).
 5. The Rust klc's answers on generated and outside inputs, stored: lspgold.py (the language
    server's sessions) and frozen.py (the probe corpus; mutants of programs, of the formatter's and

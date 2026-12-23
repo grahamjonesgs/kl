@@ -248,3 +248,14 @@ test fn rust_paths() {
     assert_eq(join("/", "m.kl"), "/m.kl");
     assert_eq(join(".", "m.kl"), "./m.kl");
 }
+
+test fn utf8_error_places_the_bad_byte() {
+    // D3 (UT1, SELF_HOSTING_PLAN §142): FILE:LINE:COL of the first byte that starts no valid
+    // character, the column counting characters; a sequence cut short is placed at its lead byte.
+    assert(utf8_error("f.kl", "fn main() {}\n").is_none());
+    assert_eq(utf8_error("f.kl", "ab\xffc").unwrap(), "f.kl:1:3: invalid UTF-8 (byte 0xff)");
+    assert_eq(utf8_error("f.kl", "x\n\xc3\xa9\xc3\xa9 \xff").unwrap(), "f.kl:2:4: invalid UTF-8 (byte 0xff)");
+    assert_eq(utf8_error("cut.kl", "a\r\nb\xe2\x82").unwrap(), "cut.kl:2:2: invalid UTF-8 (byte 0xe2)");
+    assert_eq(utf8_error("s.kl", "\n\nab\xed\xa0\x80").unwrap(), "s.kl:3:3: invalid UTF-8 (byte 0xed)");
+    assert_eq(utf8_error("c.kl", "\x80").unwrap(), "c.kl:1:1: invalid UTF-8 (byte 0x80)");
+}
