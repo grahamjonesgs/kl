@@ -296,17 +296,31 @@ fn write_num(out: *String, x: f64) {
 let HEX: str = "0123456789abcdef";
 
 /// `s` as a JSON string, escaped: `\"`, `\\`, `\n`, `\r`, `\t`, the other control characters
-/// as `\u00XX`; other bytes as they are.
+/// as `\u00XX`; each byte of invalid UTF-8 (diag.kl `utf8_len_at`) as `\ufffd`, so the JSON is
+/// UTF-8 even for a file read from disk that isn't (FX3); other bytes as they are.
 fn quote(out: *String, s: str) {
     diag.push_byte(out, '"');
     var start = 0;
-    for i in 0..s.len {
+    var i = 0;
+    while i < s.len {
         let c = s[i];
+        if c >= 0x80 {
+            let n = diag.utf8_len_at(s, i);
+            if n > 0 {
+                i += n;
+                continue;
+            }
+            append(out, s[start..i], "\\ufffd");
+            i += 1;
+            start = i;
+            continue;
+        }
+        i += 1;
         if c != '"' && c != '\\' && c >= 0x20 {
             continue;
         }
-        append(out, s[start..i]);
-        start = i + 1;
+        append(out, s[start..i - 1]);
+        start = i;
         if c == '"' {
             append(out, "\\\"");
         } else if c == '\\' {
@@ -603,4 +617,9 @@ test fn json_numbers_and_escapes() {
     assert_eq(rt("\"\\ud83d\""), "\"�\"");
     assert_eq(rt("\"\\u+041\""), "\"A\"");
     assert_eq(rt("\"\\u001f\\u0000\""), "\"\\u001f\\u0000\"");
+    // Invalid UTF-8 (a file read from disk): each bad byte is U+FFFD, so the JSON is UTF-8; valid
+    // text is kept as it is (FX3).
+    var q: String = [];
+    quote(&q, "é\xff\xc3a\xe2\x82 😀");
+    assert_eq(q, "\"é\\ufffd\\ufffda\\ufffd\\ufffd 😀\"");
 }

@@ -24101,7 +24101,7 @@ ARCHITECTURE section 8, item 3, states these rules.
 ### 142.3 What the tests found
 
 Nothing here was fixed (the brief says no behaviour change). Each test states the current
-behaviour, with a comment:
+behaviour, with a comment. (FX3, §143, fixed both bugs; §142.5 corrects the UTF-8 one's scope.)
 
 - **Minor parser bug: a second error after the nesting limit in blocks.** 520 nested `{` give two
   errors: the limit, then `expected fn ... found }` at the top level. `block` takes its `{` before
@@ -24145,3 +24145,48 @@ gates.sh `--only build-info,expect,unittests,unitgold,lintrepo,fixedpoint`, run 
 | fixedpoint | holds |
 
 The full gates were not run, because the brief stops before them.
+
+### 142.5 Review fix-ups (on branch fx3)
+
+The review (approve with changes; ~/.cache/kl-ut1-review/review.md) found no blocker or major. It
+broke the code deliberately 10 times; 6 were caught. The fix-ups are on branch fx3 with FX3's
+fixes (§143), which replaces ut1 for merging.
+
+- **m1, tests that could pass without checking:** parse_spans_of_nodes and parse_attributes
+  took the tree apart with `let PAT = x else { return };`, so a tree of another shape passed. Each
+  is now `else { panic("expected ...") }`.
+- **m2, recovery at `let`/`var`:** parse_recovery_one_error_per_statement now has a bad statement
+  without its `;` before a `let` and before a `var` (one error each, both kept), and a bad item
+  before a top-level `let` and a `var` (both kept). Deleting either stop (`sync_stmt`,
+  `sync_item`) now fails it.
+- **m3, the struct-literal restriction lifted by `block`:** the review's case `if c { S { a: 1 }
+  }` does not test it: the head's restriction ends with the head (`expr_ns` restores it), so the
+  body never needs lifting. `block` matters for a block *inside* a head:
+  parse_struct_literal_restriction now has `if { S { a: 1 } }.ok { 1 }`, `while unsafe { let s =
+  S { a: 1 }; s.ok } { }` and `match { S { a: 1 } } { _ => 0 }`, which fail with the line
+  removed.
+- **m4, devices:** `ut_item` prints a device whole (the new `ut_reg`): every register's modes and
+  types, offset, attributes and fields (`bit N`, `bits HI..LO`, `as T`), every interrupt's source
+  and `ack`. The new parse_device_registers checks two-mode registers, attributes, fields and
+  `ack`; 13 reg_decl, field and irq errors through `ut_device_error` (one error each, the item
+  after the device kept); and the RegColon and Reg roles. A hi/lo swap now fails it, and
+  parse_devices_handlers_uses_and_parts.
+- **m5, ARCHITECTURE section 8 item 3:** only an inherent method is lowered when called; a
+  trait-impl method always is (mono.kl `reached` keeps every `impl_fns` entry), so test code
+  adds no `impl Trait`; the rule is "no type that test code meets first" (it adds or moves
+  lines); and nothing enforces it, so after adding tests to a module normal builds compile, the
+  IR is compared by hand, with and without them (stated there, with the commands).
+- **m6, the UTF-8 bug's scope:** a valid lead byte without its continuation bytes swallowed the
+  bytes after it too (`\xc3a` ate the `a`); `utf8_len` gave every byte from 0xf0 up 4, 0xf8 to
+  0xff included, which claim nothing in UTF-8; and the raw byte in the message could reach the
+  language server's JSON as invalid UTF-8. FX3's fix covers all three (§143).
+- **n7:** `ut_of`'s field list stays (`parse`'s `Parser` doesn't outlive it); a comment says why,
+  and that a missed field is a compile error. **n8:** parse_spans_of_nodes compares each span as
+  `LO..HI` text (`ut_span`), and parse_attributes' compound asserts are split.
+
+The review's four misses (M3 `sync_stmt`, M6 `sync_item`, M8 `block`'s lifting, M9 the hi/lo
+swap) were made again on copies of the tree, with FX3's two fixes undone the same way (the
+lexer's continuation check, `block`'s order): every one now fails a test
+(parse_recovery_one_error_per_statement, parse_struct_literal_restriction,
+parse_device_registers and parse_devices_handlers_uses_and_parts, lex_invalid_utf8,
+parse_nesting_limit).

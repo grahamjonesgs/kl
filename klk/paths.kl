@@ -9,53 +9,26 @@
 //! (`FILE:LINE:COL: invalid UTF-8 (byte 0xNN)`, D3); `parent`, `file_stem` and `join` take a
 //! path apart and put one together.
 //!
-//! Relies on: os. Called from modules.kl, merge.kl, pipeline.kl, main.kl and the tools.
+//! Relies on: os, diag (`utf8_len_at`). Called from modules.kl, merge.kl, pipeline.kl, main.kl
+//! and the tools.
 use os;
+use diag;
 
 /// How far `s` is valid UTF-8: the offset of the first byte that doesn't
 /// start a whole, valid character (no overlong form, surrogate or code point
-/// past U+10FFFF); its length if it all is.
+/// past U+10FFFF: diag.kl `utf8_len_at`); its length if it all is.
 pub fn valid_up_to(s: str) -> i64 {
     var i = 0;
     while i < s.len {
-        let b = s[i];
-        if b < 0x80 {
+        if s[i] < 0x80 {
             i += 1;
             continue;
         }
-        var n = 0;
-        var lo: u8 = 0x80;
-        var hi: u8 = 0xbf;
-        if b >= 0xc2 && b <= 0xdf {
-            n = 1;
-        } else if b == 0xe0 {
-            n = 2;
-            lo = 0xa0;
-        } else if (b >= 0xe1 && b <= 0xec) || b == 0xee || b == 0xef {
-            n = 2;
-        } else if b == 0xed {
-            n = 2;
-            hi = 0x9f;
-        } else if b == 0xf0 {
-            n = 3;
-            lo = 0x90;
-        } else if b >= 0xf1 && b <= 0xf3 {
-            n = 3;
-        } else if b == 0xf4 {
-            n = 3;
-            hi = 0x8f;
-        } else {
+        let n = diag.utf8_len_at(s, i);
+        if n == 0 {
             return i;
         }
-        if i + 1 >= s.len || s[i + 1] < lo || s[i + 1] > hi {
-            return i;
-        }
-        for k in 2..n + 1 {
-            if i + k >= s.len || s[i + k] < 0x80 || s[i + k] > 0xbf {
-                return i;
-            }
-        }
-        i += n + 1;
+        i += n;
     }
     s.len
 }

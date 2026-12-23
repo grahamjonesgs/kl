@@ -546,10 +546,21 @@ iterate in insertion order, so their order is such a function: invariant 12).
    (UT1, SELF_HOSTING_PLAN §142) go through test helpers at the end of each file, `Lexer`'s and
    `Parser`'s functions named `ut_`, so a test states the tokens, the tree (a prefix form) or the
    diagnostics as text. Test code is checked in every build, so it must not change a normal
-   build's IR: no helper as a top-level function (each is lowered; a method is lowered only when
-   something kept calls it), and no type or generic instance that only test code makes (every
-   type the checker interns is declared, in the order met: a struct, a tuple or an `.iter()` of
-   a new element type in a test adds or moves lines).
+   build's IR:
+   - no helper as a top-level function: each is lowered. An inherent method is lowered only
+     when something kept calls it; a trait-impl method always is (mono.kl `reached` keeps every
+     `impl_fns` entry), so test code adds no `impl Trait`;
+   - no type or generic instance that test code meets first: every type the checker interns is
+     declared, in the order met, so a struct, a tuple, an array type or an `.iter()` of a new
+     element type in a test adds lines, and one that normal code also makes, but later in check
+     order, moves them.
+
+   Nothing enforces this: the fixed point compares two builds of the same sources, tests
+   included, and no gate builds without them. After adding `test fn`s to a module that normal
+   builds compile, check it by hand: with the same klc, `klc build --emit-ll --target T`
+   klk/main.kl and klk/tools.kl at both targets, from the tree with the tests and from the same
+   tree with them (and their helpers) removed; the IR must be byte-identical (UT1 and FX3,
+   SELF_HOSTING_PLAN §142.4, §143).
 4. The fixed point and `--dumps` (section 7).
 5. The Rust klc's answers on generated and outside inputs, stored: lspgold.py (the language
    server's sessions) and frozen.py (the probe corpus; mutants of programs, of the formatter's and

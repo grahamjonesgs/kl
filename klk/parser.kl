@@ -3584,11 +3584,18 @@ impl Parser {
     // ---- blocks and statements ----------------------------------------
 
     fn block(var self) -> Result<i64, ()> {
-        let start = self.expect(Tok.LBrace, "`{`")?;
-        // Inside braces struct literals are allowed again.
+        // (`enter` before the `{` is taken, FX3: a refused block leaves its `{` to `sync_stmt`,
+        // which skips the block whole. Taken first, the `{` went uncounted, every enclosing
+        // block closed one `}` early, and the last `}` was reported again at the top level.)
+        if !self.at(Tok.LBrace) {
+            self.error_here("`{`");
+            return Err(());
+        }
         if !self.enter() {
             return Err(());
         }
+        let start = self.bump().span;
+        // Inside braces struct literals are allowed again.
         let saved = self.no_struct;
         self.no_struct = false;
         let r = self.block_rest(start);
@@ -5456,6 +5463,8 @@ fn binop_of(t: Tok) -> Option<BinPrec> {
 impl Parser {
     /// `src` lexed and parsed at base 0 for a test: a `Parser` holding the tree, the symbols and
     /// the diagnostics; the module into `m`.
+    /// (The field list repeats `parse`'s, whose `Parser` doesn't outlive it; a new field missed
+    /// here is a compile error, the UT1 review's n7.)
     fn ut_of(src: str, m: *Module) -> Parser {
         var diags = Diags.new();
         var sy = Syms.new();
@@ -5468,6 +5477,13 @@ impl Parser {
     /// An empty module, for `ut_of` to fill.
     fn ut_module() -> Module {
         Module { items: [], uses: [], broken: [], impls: [], move_names: [], lt_cuts: [], attributed: [], parts: [] }
+    }
+
+    /// A span as `LO..HI`.
+    fn ut_span(s: Span) -> String {
+        var o: String = [];
+        append(&o, s.lo, "..", s.hi);
+        o
     }
 
     /// The diagnostics, one a line: `LO..HI MESSAGE`.
@@ -5768,10 +5784,17 @@ impl Parser {
                 d.base.v.udec(o);
                 append(o, " {");
                 for i in 0..d.regs.len {
-                    append(o, " reg ", self.ut_name(self.tree.regs[self.tree.at(d.regs, i)].name));
+                    self.ut_reg(o, self.tree.at(d.regs, i));
                 }
                 for i in 0..d.irqs.len {
-                    append(o, " irq ", self.ut_name(self.tree.irqs[self.tree.at(d.irqs, i)].name));
+                    let q = self.tree.irqs[self.tree.at(d.irqs, i)];
+                    append(o, " irq ", self.ut_name(q.name), " = ");
+                    q.source.v.udec(o);
+                    if let Some(a) = q.ack {
+                        append(o, " ack ", self.ut_name(a.dev), ".", self.ut_name(a.reg), " = ");
+                        a.v.v.udec(o);
+                    }
+                    append(o, ";");
                 }
                 append(o, " }");
             }
@@ -5830,6 +5853,59 @@ impl Parser {
                 append(o, " }");
             }
         }
+    }
+
+    /// A device's register `r` (the UT1 review's m4): ` reg NAME: MODES @ OFFSET ATTRS { FIELDS
+    /// };`, the offset in decimal, each field `bit N` or `bits HI..LO` with its `as T`.
+    fn ut_reg(self, o: *String, r: i64) {
+        let rd = self.tree.regs[r];
+        append(o, " reg ", self.ut_name(rd.name), ":");
+        for i in 0..rd.modes.len {
+            let md = self.tree.reg_modes[self.tree.at(rd.modes, i)];
+            append(o, if i == 0 { " " } else { ", " });
+            match md.mode {
+                Mode.R => append(o, "R"),
+                Mode.W => append(o, "W"),
+                Mode.RW => append(o, "RW"),
+            }
+            if let Some(t) = md.ty {
+                append(o, " ");
+                self.ut_ty(o, t);
+            }
+        }
+        append(o, " @ ");
+        rd.offset.v.udec(o);
+        for i in 0..rd.attrs.len {
+            append(o, " ", self.ut_name(self.tree.idents[self.tree.at(rd.attrs, i)]));
+        }
+        if rd.fields.len > 0 {
+            append(o, " {");
+            for i in 0..rd.fields.len {
+                let f = self.tree.reg_fields[self.tree.at(rd.fields, i)];
+                append(o, if i == 0 { " " } else { ", " }, self.ut_name(f.name), ": ");
+                if f.single {
+                    append(o, "bit ", f.hi);
+                } else {
+                    append(o, "bits ", f.hi, "..", f.lo);
+                }
+                if let Some(t) = f.ty {
+                    append(o, " as ");
+                    self.ut_ty(o, t);
+                }
+            }
+            append(o, " }");
+        }
+        append(o, ";");
+    }
+
+    /// The diagnostics of the line `line` in a device (at offset 20), which must fail to parse
+    /// alone: the item after the device is kept.
+    fn ut_device_error(line: str) -> String {
+        let src = format("device D at 0 {\n    ", line, "\n}\nfn after() {}\n");
+        var m = Parser.ut_module();
+        let p = Parser.ut_of(src[..], &m);
+        assert_eq(p.ut_items(&m), "fn after()\nbroken: D\n");
+        p.ut_errors()
     }
 
     /// A list of expressions, separated by spaces.
@@ -6477,6 +6553,12 @@ test fn parse_struct_literal_restriction() {
     assert_eq(Parser.ut_expr("while f(S { a: 1 }) { }"), "(while (call f (S { a: 1 })) {})");
     assert_eq(Parser.ut_expr("match s { _ => S { a: 1 } }"), "(match s [_ => (S { a: 1 })])");
     assert_eq(Parser.ut_expr("if a {} else if b {} else {}"), "(if a {} else (if b {} else {}))");
+    // A block inside the head lifts it too (`block`, the UT1 review's m3). (A body's block needs
+    // no lifting: the head's restriction ends with the head.)
+    assert_eq(Parser.ut_expr("if { S { a: 1 } }.ok { 1 }"), "(if (. {(S { a: 1 })} ok) {1})");
+    assert_eq(Parser.ut_expr("while unsafe { let s = S { a: 1 }; s.ok } { }"), "(while (unsafe {(let s = (S { a: 1 })) (. s ok)}) {})");
+    assert_eq(Parser.ut_expr("match { S { a: 1 } } { _ => 0 }"), "(match {(S { a: 1 })} [_ => 0])");
+    assert_eq(Parser.ut_expr("if c { S { a: 1 } }"), "(if c {(S { a: 1 })})");
 }
 
 test fn parse_statements() {
@@ -6599,11 +6681,35 @@ test fn parse_traits_and_impls() {
 }
 
 test fn parse_devices_handlers_uses_and_parts() {
-    assert_eq(Parser.ut_clean("device Dev at 0xF009_0000 {\n    reg data: R u8 @ 0x00 consuming;\n    reg status: R u2 @ 0x08 { empty: bit 0, full: bits 2..1 }\n    reg kick: W @ 0x18 trigger;\n    interrupt tick = 0 ack Dev.status = 2;\n}\ninterrupt Dev.tick { n += 1; }\nevery 10 ms { }\n"), "device Dev @ 4027121664 { reg data reg status reg kick irq tick }\ninterrupt Dev.tick\nevery 10 ms\n");
+    assert_eq(Parser.ut_clean("device Dev at 0xF009_0000 {\n    reg data: R u8 @ 0x00 consuming;\n    reg status: R u2 @ 0x08 { empty: bit 0, full: bits 2..1 }\n    reg kick: W @ 0x18 trigger;\n    interrupt tick = 0 ack Dev.status = 2;\n}\ninterrupt Dev.tick { n += 1; }\nevery 10 ms { }\n"), "device Dev @ 4027121664 { reg data: R u8 @ 0 consuming; reg status: R u2 @ 8 { empty: bit 0, full: bits 2..1 }; reg kick: W @ 24 trigger; irq tick = 0 ack Dev.status = 2; }\ninterrupt Dev.tick\nevery 10 ms\n");
     assert_eq(Parser.ut_clean("use os;\nuse text.{starts_with, trim};\npart a;\npart b;\nfn f() {}\n"), "use os\nuse text.{starts_with, trim}\npart a\npart b\nfn f()\n");
     assert_eq(Parser.ut_clean("part of check;\nfn f() {}\n"), "part of check\nfn f()\n");
     // `part` is a word only in the shapes `part NAME;` and `part of NAME;`.
     assert_eq(Parser.ut_clean("fn part(of: i64) {}\n"), "fn part(of: i64)\n");
+}
+
+test fn parse_device_registers() {
+    // Modes (one, or one for reads and one for writes), offsets, attributes, fields with `as T`,
+    // and an interrupt with and without `ack` (the UT1 review's m4).
+    assert_eq(Parser.ut_clean("device Blit at 0x10 {\n    reg ctl: RW u32 @ 0x0;\n    reg data: W u16, R u32 @ 0x4 consuming trigger;\n    reg st: R u8 @ 8 { busy: bit 7 as bool, mode: bits 3..0 as Mode, err: bits 6..4 };\n    interrupt done = 3 ack Blit.st = 0x80;\n    interrupt idle = 4;\n}\n"), "device Blit @ 16 { reg ctl: RW u32 @ 0; reg data: W u16, R u32 @ 4 consuming trigger; reg st: R u8 @ 8 { busy: bit 7 as bool, mode: bits 3..0 as Mode, err: bits 6..4 }; irq done = 3 ack Blit.st = 128; irq idle = 4; }\n");
+    // The errors: one each, and the item after the device is kept (`ut_device_error`: the line
+    // at offset 20).
+    assert_eq(Parser.ut_device_error("reg a R @ 0;"), "26..27 expected `:` and the register's access mode (`R`, `W` or `RW`), found identifier `R`\n");
+    assert_eq(Parser.ut_device_error("reg a: X @ 0;"), "27..28 expected an access mode (`R`, `W` or `RW`), found identifier `X`\n");
+    assert_eq(Parser.ut_device_error("reg a: R u8 0;"), "32..33 expected `@` and the register's offset, found integer literal\n");
+    assert_eq(Parser.ut_device_error("reg a: R @ x;"), "31..32 expected the register's offset (an integer literal), found identifier `x`\n");
+    assert_eq(Parser.ut_device_error("reg a: R @ 0 { f bit 0 };"), "37..40 expected `:` and the field's bits (`bit N` or `bits HI..LO`), found identifier `bit`\n");
+    assert_eq(Parser.ut_device_error("reg a: R @ 0 { f: bat 0 };"), "38..41 expected `bit N` or `bits HI..LO`, found identifier `bat`\n");
+    assert_eq(Parser.ut_device_error("reg a: R @ 0 { f: bits 3 };"), "45..46 expected `..` and the lowest bit (`bits HI..LO`), found `}`\n");
+    assert_eq(Parser.ut_device_error("reg a: R @ 0 { f: bit x };"), "42..43 expected a bit number, found identifier `x`\n");
+    assert_eq(Parser.ut_device_error("reg a: R @ 0 { f: bit 0 g: bit 1 };"), "44..45 expected `}` or `,`, found identifier `g`\n");
+    // (A missing `;` is shown just after the offset.)
+    assert_eq(Parser.ut_device_error("reg a: R @ 0"), "32..33 expected `;`, found `}`\n");
+    assert_eq(Parser.ut_device_error("irq x = 0;"), "20..23 expected `reg`, `interrupt` or `}`, found identifier `irq`\n");
+    assert_eq(Parser.ut_device_error("interrupt x 0;"), "32..33 expected `=` and the interrupt source's number (`interrupt tick = 0;`), found integer literal\n");
+    assert_eq(Parser.ut_device_error("interrupt x = 0 ack D = 1;"), "42..43 expected `.` and a register name (`ack Blit.status = 2`), found `=`\n");
+    // The formatter aligns a register's tokens: its `:` is RegColon, the rest of it Reg.
+    assert_eq(Parser.ut_roles("device D at 0 { reg a: R u8 @ 0x00 consuming { f: bit 0 }; }"), "reg:Reg a:Reg ::RegColon R:Reg u8:Reg @:Reg 0x00:Reg consuming:Reg {:Reg f:Reg ::Reg bit:Reg 0:Reg }:Reg ;:Reg");
 }
 
 test fn parse_part_and_use_errors() {
@@ -6641,6 +6747,16 @@ test fn parse_recovery_one_error_per_statement() {
     assert_eq(p.ut_items(&pm), "fn f()\nfn k()\n");
     assert_eq(p.ut_fn_body(&pm, 0), "{(let b = 2) (call h); c}");
     assert_eq(p.ut_fn_body(&pm, 1), "{z}");
+    // A bad statement without its `;` stops at the next `let` or `var` (the UT1 review's m2).
+    var lm = Parser.ut_module();
+    let l = Parser.ut_of("fn f() {\n    let a = 1 +\n    let b = 2;\n    g(\n    var c = 3;\n    c\n}\n", &lm);
+    assert_eq(l.ut_errors(), "29..32 expected an expression, found `let`\n51..54 expected an expression, found `var`\n");
+    assert_eq(l.ut_fn_body(&lm, 0), "{(let b = 2) (var c = 3) c}");
+    // So does a bad item, at a top-level `let` or `var`.
+    var im = Parser.ut_module();
+    let i = Parser.ut_of("+\nlet X: i64 = 1;\n-\nvar Y = 2;\nfn f() {}\n", &im);
+    assert_eq(i.ut_errors(), "0..1 expected `fn`, `struct`, `enum`, `device`, `use`, a variable, `interrupt`, `every` or `test fn`, found `+`\n18..19 expected `fn`, `struct`, `enum`, `device`, `use`, a variable, `interrupt`, `every` or `test fn`, found `-`\n");
+    assert_eq(i.ut_items(&im), "let X: i64 = 1\nvar Y = 2\nfn f()\n");
 }
 
 test fn parse_recovery_items_and_arms() {
@@ -6666,39 +6782,37 @@ test fn parse_missing_semicolon_points_after_the_token() {
 }
 
 test fn parse_spans_of_nodes() {
+    // (A tree of another shape fails, never returns early, so no check is skipped: the UT1
+    // review's m1. Each span is compared as `LO..HI`, so a failure shows which one moved.)
     var pm = Parser.ut_module();
     let p = Parser.ut_of("fn f() { let s = a.b(1, 2) + -x[3]; (y) }\n", &pm);
     assert_eq(p.ut_errors(), "");
-    let Item.Fn(f) = pm.items[0] else { return };
-    assert(f.name.span.lo == 3 && f.name.span.hi == 4);
+    let Item.Fn(f) = pm.items[0] else { panic("expected a function") };
+    assert_eq(Parser.ut_span(f.name.span), "3..4");
     let b = p.tree.blocks[f.body];
-    assert(b.span.lo == 7 && b.span.hi == 41);
+    assert_eq(Parser.ut_span(b.span), "7..41");
     let s0 = p.tree.stmts[p.tree.at(b.stmts, 0)];
-    let Stmt.Let(n, _, _, init) = s0 else { return };
-    assert(n.span.lo == 13 && n.span.hi == 14);
+    let Stmt.Let(n, _, _, init) = s0 else { panic("expected a `let`") };
+    assert_eq(Parser.ut_span(n.span), "13..14");
     // The binary expression covers both operands; its parts their own text.
     let e = p.tree.exprs.at(init);
-    assert(e.span.lo == 17 && e.span.hi == 34);
-    let ExprKind.Binary(_, l, r) = e.kind else { return };
-    let ls = p.tree.exprs.at(l).span;
-    assert(ls.lo == 17 && ls.hi == 26);
-    let rs = p.tree.exprs.at(r).span;
-    assert(rs.lo == 29 && rs.hi == 34);
+    assert_eq(Parser.ut_span(e.span), "17..34");
+    let ExprKind.Binary(_, l, r) = e.kind else { panic("expected a binary expression") };
+    assert_eq(Parser.ut_span(p.tree.exprs.at(l).span), "17..26");
+    assert_eq(Parser.ut_span(p.tree.exprs.at(r).span), "29..34");
     // Parentheses widen the span of what they hold.
-    let ts = p.tree.exprs.at(b.tail.unwrap()).span;
-    assert(ts.lo == 36 && ts.hi == 39);
+    assert_eq(Parser.ut_span(p.tree.exprs.at(b.tail.unwrap()).span), "36..39");
     // A pattern's span, and an `impl`'s method's.
     var qm = Parser.ut_module();
     let q = Parser.ut_of("fn g() { match v { Some((a, b)) | None => 0 } }\nimpl P { fn m(self) {} }\n", &qm);
     assert_eq(q.ut_errors(), "");
-    let Item.Fn(g) = qm.items[0] else { return };
+    let Item.Fn(g) = qm.items[0] else { panic("expected a function") };
     let m = q.tree.blocks[g.body].tail.unwrap();
-    let ExprKind.Match(_, arms, _) = q.tree.exprs.at(m).kind else { return };
+    let ExprKind.Match(_, arms, _) = q.tree.exprs.at(m).kind else { panic("expected a `match`") };
     let arm = q.tree.arms[q.tree.at(arms, 0)];
-    let p0 = q.tree.pats[q.tree.at(arm.pats, 0)].span;
-    assert(p0.lo == 19 && p0.hi == 31);
-    let Item.Fn(mm) = qm.items[1] else { return };
-    assert(mm.name.span.lo == 60 && mm.name.span.hi == 61);
+    assert_eq(Parser.ut_span(q.tree.pats[q.tree.at(arm.pats, 0)].span), "19..31");
+    let Item.Fn(mm) = qm.items[1] else { panic("expected a method") };
+    assert_eq(Parser.ut_span(mm.name.span), "60..61");
 }
 
 test fn parse_nesting_limit() {
@@ -6731,10 +6845,9 @@ test fn parse_nesting_limit() {
     assert(diag.starts_with(p.diags.list[0].msg[..], "this is nested too deeply: more than 512 levels"));
     assert_eq(p.ut_items(&pm), "fn f()\nfn g()\n");
     assert_eq(p.ut_fn_body(&pm, 0), "{}");
-    // Blocks count too. CURRENT BEHAVIOUR, A MINOR BUG (UT1, §142): `block` takes its `{`
-    // before `enter` refuses it, so the statement's resynchronisation (`sync_stmt`) counts one
-    // `{` fewer than it skips, the blocks close one `}` early, and the last `}` is reported again
-    // at the top level: two errors where one is meant.
+    // Blocks count too, with one error (FX3, §143: `block` asks `enter` before it takes its `{`,
+    // so `sync_stmt` skips the refused block whole; before, the last `}` was reported again at
+    // the top level). The items after it are kept.
     var blocks: String = [];
     append(&blocks, "fn h() ");
     for _ in 0..520 {
@@ -6743,7 +6856,11 @@ test fn parse_nesting_limit() {
     for _ in 0..520 {
         append(&blocks, "}");
     }
-    assert_eq(Parser.ut_errors_of(blocks[..]), "520..521 this is nested too deeply: more than 512 levels of expressions, blocks, types, patterns or `else if`s\n1046..1047 expected `fn`, `struct`, `enum`, `device`, `use`, a variable, `interrupt`, `every` or `test fn`, found `}`\n");
+    append(&blocks, "\nfn k() {}\n");
+    var bm = Parser.ut_module();
+    let bp = Parser.ut_of(blocks[..], &bm);
+    assert_eq(bp.ut_errors(), "519..520 this is nested too deeply: more than 512 levels of expressions, blocks, types, patterns or `else if`s\n");
+    assert_eq(bp.ut_items(&bm), "fn h()\nfn k()\n");
 }
 
 test fn parse_chain_height_limit() {
@@ -6789,13 +6906,15 @@ test fn parse_attributes() {
         append(&o, a.span.lo, "..", a.span.hi, ":", a.on, " ");
     }
     assert_eq(o, "20..29:0 51..69:0 104..119:0 157..170:1 136..172:2 186..196:3 ");
-    let Item.Struct(st) = pm.items[1] else { return };
+    let Item.Struct(st) = pm.items[1] else { panic("expected a struct") };
     assert_eq(st.attrs.len, 1);
     let at = p.tree.attrs[p.tree.at(st.attrs, 0)];
-    assert(p.ut_name(at.name) == "repr" && at.args.unwrap().len == 2);
-    let Item.Global(g) = pm.items[2] else { return };
+    assert_eq(p.ut_name(at.name), "repr");
+    assert_eq(at.args.unwrap().len, 2);
+    let Item.Global(g) = pm.items[2] else { panic("expected a global") };
     let ls = p.tree.attrs[p.tree.at(g.attrs, 0)];
-    assert(ls.unsafe_.is_some() && p.sy.text(ls.value.unwrap().sym) == ".data");
+    assert(ls.unsafe_.is_some());
+    assert_eq(p.sy.text(ls.value.unwrap().sym), ".data");
     // Errors: a name missing, a value that isn't a string; a lint attribute in an `impl` not
     // before a function.
     assert_eq(Parser.ut_errors_of("#[] fn f() {}\n"), "2..3 expected an attribute's name, found `]`\n");

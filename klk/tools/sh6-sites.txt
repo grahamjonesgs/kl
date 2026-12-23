@@ -276,11 +276,11 @@ fix	parser:trait_impl#1	klk/parser.kl:2726
 fix	parser:trait_impl#2	klk/parser.kl:2775
 fix	parser:type_expr_in#1	klk/parser.kl:3279
 fix	parser:view_lifetime#1	klk/parser.kl:3510
-fix	parser:postfix_ops#1	klk/parser.kl:4014
-fix	parser:closure#1	klk/parser.kl:4432
-fix	parser:pattern_in#1	klk/parser.kl:4861
-fix	parser:pattern_in#2	klk/parser.kl:4873
-fix	parser:paren_bound#1	klk/parser.kl:4893
+fix	parser:postfix_ops#1	klk/parser.kl:4021
+fix	parser:closure#1	klk/parser.kl:4439
+fix	parser:pattern_in#1	klk/parser.kl:4868
+fix	parser:pattern_in#2	klk/parser.kl:4880
+fix	parser:paren_bound#1	klk/parser.kl:4900
 ide.view_verdicts	pipeline:checked_parts#1	klk/pipeline.kl:181
 ide.view_verdicts	pipeline:checked_parts#2	klk/pipeline.kl:185
 ide.verdicts	pipeline:checked_parts#1	klk/pipeline.kl:202
