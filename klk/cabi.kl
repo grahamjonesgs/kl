@@ -241,8 +241,8 @@ pub fn macos_libc() -> [12]str {
 }
 
 /// The same besides `process_libc`, in a program that loads one of the process family.
-pub fn macos_process_libc() -> [8]str {
-    ["_NSGetExecutablePath", "getppid", "kevent", "kqueue", "pthread_create", "pthread_detach", "pthread_sigmask", "realpath"]
+pub fn macos_process_libc() -> [9]str {
+    ["__chkstk_darwin", "_NSGetExecutablePath", "getppid", "kevent", "kqueue", "pthread_create", "pthread_detach", "pthread_sigmask", "realpath"]
 }
 
 pub fn process_runtime() -> [19]str {

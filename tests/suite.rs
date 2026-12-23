@@ -1594,12 +1594,12 @@ fn runtime_symbols_reserved() -> Result<(), String> {
     let klrt = crate::repo().join("runtime/klrt.c");
     let bin = debug::llvm_bin();
     // An object's undefined symbols by their C names. (On a Mac Apple's nm lists them, and each
-    // has a `_` before its C name.)
+    // has a `_` before its C name, and some a variant after it: `_realpath$DARWIN_EXTSN`.)
     let undefined = |obj: &Path| -> Result<Vec<String>, String> {
         let mac = cfg!(target_os = "macos");
         let nm = if mac { PathBuf::from("nm") } else { bin.join("llvm-nm") };
         let o = Command::new(&nm).arg(if mac { "-u" } else { "--undefined-only" }).arg(obj).output().map_err(|e| format!("can't run {}: {e}", nm.display()))?;
-        Ok(show(&o.stdout).lines().filter_map(|l| l.split_whitespace().last()).map(|s| if mac { s.strip_prefix('_').unwrap_or(s) } else { s }.to_string()).collect())
+        Ok(show(&o.stdout).lines().filter_map(|l| l.split_whitespace().last()).map(|s| if mac { s.strip_prefix('_').unwrap_or(s).split('$').next().unwrap() } else { s }.to_string()).collect())
     };
     let rt = sibling("klausscpu-runtime");
     let hosted = [vec!["-DKL_MMIO_MOCK"], vec!["-DKL_MMIO_LINUX"], vec!["-DKL_MMIO_MOCK", "-DKL_LEAK_CHECK", "-DKL_CHECKED"], vec!["-DKL_MMIO_LINUX", "-DKL_LEAK_CHECK", "-DKL_CHECKED"]];
@@ -1685,11 +1685,13 @@ fn runtime_symbols_reserved() -> Result<(), String> {
     // program that loads the process family, and free at x86_64-linux.
     {
         let always = ["__error", "__stack_chk_fail", "__stack_chk_guard", "__stderrp", "__stdoutp", "_tlv_bootstrap", "bzero", "getpid", "mmap", "pthread_main_np", "pthread_threadid_np", "read"];
-        let process = ["_NSGetExecutablePath", "getppid", "kevent", "kqueue", "pthread_create", "pthread_detach", "pthread_sigmask", "realpath"];
+        let process = ["__chkstk_darwin", "_NSGetExecutablePath", "getppid", "kevent", "kqueue", "pthread_create", "pthread_detach", "pthread_sigmask", "realpath"];
         let body: String = always.iter().chain(&process).map(|s| format!("export fn {s}() {{}}\n")).collect::<String>() + "fn main() {}\n";
         let f = dir.join("exports-macos.kl");
         for (lib, target) in [("", "arm64-macos"), ("process", "arm64-macos"), ("fs", "arm64-macos"), ("child", "arm64-macos"), ("", "x86_64-linux"), ("process", "x86_64-linux")] {
             let head = if lib.is_empty() { String::new() } else { format!("use {lib};\n") };
+            // (lib/process.kl declares these two `extern`, so no program that uses it can export them.)
+            let body = if target == "x86_64-linux" && lib == "process" { body.replace("export fn read() {}\n", "").replace("export fn realpath() {}\n", "") } else { body.clone() };
             std::fs::write(&f, head + &body).unwrap();
             let o = klc(&["build", f.to_str().unwrap(), "--emit-ll", "-o", "-", "--target", target]);
             let err = show(&o.stderr);
@@ -1729,7 +1731,8 @@ fn runtime_symbols_reserved() -> Result<(), String> {
             }
         }
     }
-    if !fsyms.iter().any(|s| s == "sin") || !fsyms.iter().any(|s| s == "floor") {
+    // (`floor` is an instruction on arm64.)
+    if !fsyms.iter().any(|s| s == "sin") || !(cfg!(target_os = "macos") || fsyms.iter().any(|s| s == "floor")) {
         return Err(format!("the f64 programs' objects don't call libm: {fsyms:?}"));
     }
     let prog: String = fsyms.iter().map(|s| format!("export fn {s}() {{}}\n")).collect::<String>() + "fn main() {}\n";
@@ -3000,9 +3003,11 @@ fn main() {
         jobs.push(("klc dump-ast, the oracle of klk's front end (SH1)".into(), Box::new(dump_ast_cli)));
         jobs.push(("README.md's programs compile".into(), Box::new(readme_programs)));
         jobs.push(("klc build --lib doesn't replace a header it didn't write".into(), Box::new(lib_header_cli)));
-        if debug::available() || cfg!(target_os = "macos") {
-            jobs.push(("export fn can't take a C library name the runtime or f64 code calls".into(), Box::new(runtime_symbols_reserved)));
-        }
+    }
+    if filter.as_ref().is_none_or(|f| "export fn and the runtime's C names".contains(f.as_str())) && (debug::available() || cfg!(target_os = "macos")) {
+        jobs.push(("export fn can't take a C library name the runtime or f64 code calls".into(), Box::new(runtime_symbols_reserved)));
+    }
+    if filter.is_none() {
         if cfg!(target_os = "macos") {
             println!("skip  the Linux runtime against a fake driver (Linux only)");
         } else {
