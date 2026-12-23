@@ -11471,14 +11471,15 @@ impl Lw {
     /// AArch64: how many f64s struct `t` (`size` bytes) is, if it is a homogeneous floating-point
     /// aggregate (HFA: one to four f64s and nothing else, whatever structs, arrays and unions
     /// they are in; a union of `f64` and `[2]f64` is two), which C passes in as many floating
-    /// registers; else 0. As clang decides, a struct with an array of no elements isn't one.
+    /// registers; else 0. As clang decides, a struct with an array of no elements or an unnamed
+    /// bitfield (of some width) isn't one.
     /// (A struct that crosses by value has no `repr`, cabi.kl `problem`, so no packing.)
     fn c_hfa(var self, t: i64, size: i64) -> i64 {
         match self.arch {
             Arch.X86_64 | Arch.Klausscpu => return 0,
             Arch.Arm64 => {}
         }
-        if size > 32 || self.has_empty_array(t) {
+        if size > 32 || self.has_filler(t) {
             return 0;
         }
         var ls: [dyn]Leaf = [];
@@ -11491,27 +11492,41 @@ impl Lw {
         size / 8
     }
 
-    /// Is there an array of no elements in a value of type `t`?
-    fn has_empty_array(self, t: i64) -> bool {
+    /// Is there an array of no elements, or an unnamed bitfield of some width, in a value of type
+    /// `t`? (`leaves` has neither.)
+    fn has_filler(self, t: i64) -> bool {
         match self.p.tys.ty(t) {
             Type.Struct(id) => {
+                for p in self.p.tys.structs[id].pads.iter() {
+                    if p.w > 0 {
+                        return true;
+                    }
+                }
                 let ft = field_tys(&self.p.tys.structs[id]);
                 for i in 0..ft.len {
-                    if self.has_empty_array(ft[i]) {
+                    if self.has_filler(ft[i]) {
                         return true;
                     }
                 }
                 false
             }
-            Type.Array(e, n) => n == 0 || self.has_empty_array(e),
+            Type.Array(e, n) => n == 0 || self.has_filler(e),
             _ => false,
         }
     }
 
     /// Does C pass (or return) struct `t` (`size` bytes) directly, in registers while there are
-    /// some, and not through memory?
+    /// some, and not through memory? (For AArch64 one with no value in it, of any size: C passes
+    /// nothing.)
     fn c_direct(var self, t: i64, size: i64) -> bool {
-        size <= 16 || self.c_hfa(t, size) > 0
+        size <= 16 || self.c_hfa(t, size) > 0 || (self.arch == Arch.Arm64 && self.no_value(t))
+    }
+
+    /// Is there no scalar in a value of type `t`: only unnamed bitfields and arrays of no elements?
+    fn no_value(var self, t: i64) -> bool {
+        var ls: [dyn]Leaf = [];
+        self.leaves(t, 0, &ls);
+        ls.len == 0
     }
 
     /// The parts of struct `t` (`size` bytes, `c_direct`) as clang passes it, as an argument
@@ -11523,7 +11538,7 @@ impl Lw {
     /// - AArch64: one part, `[N x double]` for an HFA (`c_hfa`), which LLVM puts in registers or on
     ///   the stack whole; else `[2 x i64]` past 8 bytes; else, for an argument, an `i64` (a narrower
     ///   integer would take a narrower slot on Apple's stack than C's struct does), and for a
-    ///   result an integer of its size.
+    ///   result an integer of its size. A struct with no value in it (`no_value`) has no part.
     fn c_direct_of(var self, t: i64, size: i64, arg: bool) -> [dyn]CPart {
         var v: [dyn]CPart = [];
         match self.arch {
@@ -11545,6 +11560,9 @@ impl Lw {
             }
             Arch.Arm64 => {
                 self.sc_c_align(t, size);
+                if self.no_value(t) {
+                    return v;
+                }
                 let n = self.c_hfa(t, size);
                 let ll = if n > 0 {
                     format("[", n, " x double]")
