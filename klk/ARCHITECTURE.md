@@ -216,7 +216,9 @@ called or only returned, by a fixpoint over calls, and `impls_keep`; viewparams.
 callonly.kl `check_obligations`; viewparams.kl `mixed_in`), then contexts.kl
 `linux_library_uses`, expand.kl (`operation_edges`, `expansion`: a cycle of generic calls whose
 type arguments grow is refused), recviews.kl `recursive_views` (recursive view types) and, when
-there is no error, contexts.kl `contexts` (what code in an interrupt or `every` handler may do).
+there is no error, contexts.kl `contexts` (what code in an interrupt or `every` handler may do; its part races.kl: the
+updates and whole-array accesses of `shared` variables the main program may not make outside
+`critical`).
 regcheck.kl is called by check.kl during the bodies, boxviews.kl belongs to the ownership stages
 (holders.kl, loans.kl), and regions.kl to collect.
 

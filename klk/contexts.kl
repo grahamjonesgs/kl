@@ -10,7 +10,8 @@
 //! `expr`/`block`) and reports the refusals. Also `HInfo` (each handler's place and name),
 //! `emitted`/`Emitted`, `linux_library_uses`, and `handler_checks`, after
 //! monomorphization: `handler_drops`, `handler_auto_drops`, then (if they found
-//! nothing) `handler_lang_calls`, on the instances.
+//! nothing) `handler_lang_calls`, on the instances. Its part races.kl holds the rules for updates
+//! and whole-array accesses of `shared` variables outside `critical` (`races`).
 //!
 //! Relies on: hir.kl, types.kl, names.kl (`Names`, `TraitFn`), check.kl,
 //! dynobj.kl (vtable slots), device, wide, ast, diag, merge.kl (`mark_name`, L3).
@@ -36,6 +37,9 @@ use device;
 use wide;
 use names;
 use merge;
+use trimtext;
+
+part races;
 
 /// INT_MASK's address, the interrupt controller's mask register (machine.kl's start-up code
 /// writes it too): a write of it is a fact a handler's rules read.
@@ -70,10 +74,12 @@ struct Facts {
     /// Has it a drop the drop half planned (a block's, an arm's, an
     /// assignment's old value)? (`handler_post`'s.)
     drops: bool,
+    /// races.kl's facts.
+    race: RaceFacts,
 }
 
 fn new_facts() -> Facts {
-    Facts { calls: [], crit_calls: [], waits: [], mask_writes: [], crit: 0, heap: [], reads: [], writes: [], drops: false }
+    Facts { calls: [], crit_calls: [], waits: [], mask_writes: [], crit: 0, heap: [], reads: [], writes: [], drops: false, race: new_race_facts() }
 }
 
 /// A vtable's slot functions (-1 for none), by its dyn type.
@@ -84,9 +90,11 @@ struct VtFns {
 
 /// What the walk reads besides the tree: which registers are INT_MASK, the
 /// functions each top-level variable's initial value names, the vtables
-/// (after monomorphization; none before).
+/// (after monomorphization; none before), the `shared` variables (`race_cx`; none if races.kl's
+/// rules can't apply).
 struct Cx {
     mask: [dyn]bool,
+    shared: [dyn]bool,
     refs: [dyn][dyn]i64,
     vt: [dyn]VtFns,
 }
@@ -100,6 +108,7 @@ fn call(x: *Facts, f: i64) {
     if x.crit > 0 {
         x.crit_calls.push(f);
     }
+    link(x, f);
 }
 
 fn ids(h: *const Hir, l: ast.List) -> [dyn]i64 {
@@ -350,6 +359,7 @@ fn trait_call(t: *Tys, x: *Facts, f: i64, targs: i64) {
     if lang {
         for a in ta.iter() {
             if t.has_param(*a) {
+                link_impls(t, x, tr, mi);
                 return;
             }
         }
@@ -435,6 +445,7 @@ fn block(h: *const Hir, t: *Tys, c: *const Cx, x: *Facts, b: i64) {
     }
     if crit {
         x.crit += 1;
+        x.race.held += 1;
     }
     if bl.drops.len > 0 {
         x.drops = true;
@@ -447,6 +458,7 @@ fn block(h: *const Hir, t: *Tys, c: *const Cx, x: *Facts, b: i64) {
     }
     if crit {
         x.crit -= 1;
+        x.race.held -= 1;
     }
 }
 
@@ -458,11 +470,14 @@ fn stmt(h: *const Hir, t: *Tys, c: *const Cx, x: *Facts, s: i64) {
             if plan != hir.PLAN_NONE {
                 x.drops = true;
             }
+            let from = x.race.uses.len;
             expr(h, t, c, x, v);
+            assigned(h, t, c, x, p, v, from);
             place(h, t, c, x, p);
         }
-        Stmt.CompoundAssign(_, p, v) => {
+        Stmt.CompoundAssign(op, p, v) => {
             expr(h, t, c, x, v);
+            updated(h, t, c, x, op, p, v);
             place(h, t, c, x, p);
             let r = global_root(h, t, p);
             if r >= 0 {
@@ -488,13 +503,18 @@ fn opt(h: *const Hir, t: *Tys, c: *const Cx, x: *Facts, e: Option<i64>) {
 /// The facts of an expression and its children.
 fn expr(h: *const Hir, t: *Tys, c: *const Cx, x: *Facts, e: i64) {
     let span = h.exprs[e].span;
+    if c.shared.len > 0 {
+        race_expr(h, t, c, x, e);
+    }
     match h.exprs[e].kind {
         ExprKind.Global(id) => {
             x.reads.push(GUse { id: id, span: span });
             if id < c.refs.len {
+                x.race.named = true;
                 for f in c.refs[id].iter() {
                     call(x, *f);
                 }
+                x.race.named = false;
             }
         }
         ExprKind.Call(f, targs, args, _) => {
@@ -503,8 +523,10 @@ fn expr(h: *const Hir, t: *Tys, c: *const Cx, x: *Facts, e: i64) {
             exprs(h, t, c, x, args);
         }
         ExprKind.FuncRef(f, targs) => {
+            x.race.named = true;
             call(x, f);
             trait_call(t, x, f, targs);
+            x.race.named = false;
         }
         ExprKind.Equal(_, a, b) => {
             user_op(t, x, [types.PARTIAL_EQ][..], h.exprs[a].ty);
@@ -524,7 +546,10 @@ fn expr(h: *const Hir, t: *Tys, c: *const Cx, x: *Facts, e: i64) {
         }
         ExprKind.WaitShared(v) => {
             x.waits.push(span);
+            // (Tested with interrupts off, unlike `WaitPoll`'s.)
+            x.race.held += 1;
             expr(h, t, c, x, v);
+            x.race.held -= 1;
         }
         ExprKind.WaitPoll(v) => expr(h, t, c, x, v),
         ExprKind.RegWrite(acc, v) => {
@@ -629,6 +654,7 @@ fn expr(h: *const Hir, t: *Tys, c: *const Cx, x: *Facts, e: i64) {
                 heap(x, "`format`", span);
             }
             for a in ids(h, xs) {
+                x.race.at = span;
                 let ty = h.exprs[a].ty;
                 user_op(t, x, [types.DEBUG, types.DISPLAY][..], ty);
                 var fs: [dyn]i64 = [];
@@ -721,12 +747,12 @@ fn reachable(facts: []const Facts, root: i64) -> [dyn]bool {
     seen
 }
 
-fn cx_of(regs: []const RegDef, refs: [dyn][dyn]i64, vt: [dyn]VtFns) -> Cx {
+fn cx_of(regs: []const RegDef, refs: [dyn][dyn]i64, vt: [dyn]VtFns, shared: [dyn]bool) -> Cx {
     var mask: [dyn]bool = [];
     for i in 0..regs.len {
         mask.push(regs[i].addr == INT_MASK);
     }
-    Cx { mask: mask, refs: refs, vt: vt }
+    Cx { mask: mask, shared: shared, refs: refs, vt: vt }
 }
 
 /// A message's text with the internal names as users write them: `diag.shown_key`'s, and J's
@@ -745,6 +771,7 @@ fn shown_j(s: str) -> String {
 /// - a top-level `var` that the handler and the main program both use, one of them writing it,
 ///   must be `shared`: otherwise the compiler may keep it in a register on either side, and
 ///   neither sees the other's writes.
+/// And races.kl's, for the main program's code.
 /// Run on the checked program when checking found no error (pipeline.kl), and only if it has a
 /// root: `main`, a test, or a library for C's `export fn`s. Its diagnostics go to `ck.diags`.
 pub fn contexts(ck: *check.Ck) {
@@ -803,12 +830,28 @@ pub fn contexts(ck: *check.Ck) {
         }
         refs.push(v);
     }
-    let c = cx_of(ck.g.regs[..], refs, []);
+    let c = cx_of(ck.g.regs[..], refs, [], shared_globals(ck));
+    // (Each function's locals' types, for the drops its scopes end with: races.kl.)
+    var tys_of: [dyn][dyn]i64 = [];
+    if c.shared.len > 0 {
+        for _ in 0..n {
+            tys_of.push([]);
+        }
+        for d in ck.funcs.iter() {
+            for l in d.func.locals.iter() {
+                tys_of[d.id].push(l.ty);
+            }
+        }
+    }
     var facts: [dyn]Facts = [];
     for f in 0..n {
         var x = new_facts();
+        x.race.on = c.shared.len > 0;
         if body[f] >= 0 {
             block(&h, &ck.g.tys, &c, &x, body[f]);
+        }
+        if c.shared.len > 0 && f < tys_of.len {
+            link_drops(&ck.g.tys, &x, tys_of[f][..], fspan[f]);
         }
         facts.push(x);
     }
@@ -1017,6 +1060,9 @@ pub fn contexts(ck: *check.Ck) {
             ck.diags.push(d);
         }
     }
+    if c.shared.len > 0 {
+        races(ck, facts[..], roots[..], exports[..], extern_[..], fnames[..]);
+    }
 }
 
 fn copy_ids(xs: []const i64) -> [dyn]i64 {
@@ -1186,7 +1232,7 @@ fn post_cx(p: *hir.Program, h: *const Hir) -> Cx {
         func_refs(h, gl.init, &v);
         refs.push(v);
     }
-    cx_of(p.regs[..], refs, vt)
+    cx_of(p.regs[..], refs, vt, [])
 }
 
 /// Every expression of block `b`, at any depth, in pre-order (each before its children; an

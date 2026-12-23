@@ -1,0 +1,601 @@
+part of contexts;
+
+// races: the main program's accesses of `shared` variables that a handler can tear or undo (R1,
+// SELF_HOSTING_PLAN §156).
+//
+// Only the main program can be interrupted (no handler interrupts another), so only its code is
+// restricted, and of that only the *open* code: what runs where a handler may come in. Protected
+// is a `critical` block, the condition of a sleeping `wait until`, a handler, and a function
+// reached only from those. In open code
+//
+// - `x op= e`, and `x = e` where `e` itself reads `x`, are refused if a handler writes `x`: the
+//   handler's write between the read and the write is lost;
+// - reading a whole array is refused if a handler writes it, and writing one if a handler uses it:
+//   either side could see it half done.
+//
+// The walk (contexts.kl `block`, `expr`, `place`) records each function's uses of the `shared`
+// variables and its calls (`Link`), and `races` judges them. One statement at a time: what spans
+// two (check then act, a read kept in a local, a read inside a called function) isn't seen; the
+// guide's chapter 19 lists it.
+
+enum UseKind {
+    /// Its value read, or an atomic `load`.
+    Read,
+    /// Assigned a value that doesn't read it, or an atomic operation that writes.
+    Write,
+    /// `x op= e`, or `x = e` where `e` reads `x`.
+    Update,
+}
+
+/// A use of a `shared` variable, or of an element or row of it.
+struct Use {
+    id: i64,
+    kind: UseKind,
+    /// In `critical`, or in a sleeping `wait until`'s condition.
+    held: bool,
+    /// The whole of an array (the variable's, or a row of it).
+    array: bool,
+    /// An atomic operation's.
+    atomic: bool,
+    /// The place; an assignment's value too.
+    span: Span,
+    value: Span,
+    op: Option<ast.BinOp>,
+    int: bool,
+    /// Does the statement wait (then no fix wraps it)?
+    waits: bool,
+    /// The assignment this read is in the value of (an index of `uses`), or -1.
+    within: i64,
+}
+
+/// A function that may be called, and where. `held`: called where no handler can come in; false
+/// for a function named as a value, which may be called later.
+struct Link {
+    f: i64,
+    held: bool,
+    span: Span,
+}
+
+struct RaceFacts {
+    /// Does the walk record these (`Cx.shared` isn't empty)?
+    on: bool,
+    held: i64,
+    /// Functions now met are named, not called.
+    named: bool,
+    /// The operation the calls now met belong to.
+    at: Span,
+    /// An expression already recorded: the base of a larger place, an atomic operation's pointer.
+    part_of: i64,
+    uses: [dyn]Use,
+    links: [dyn]Link,
+}
+
+fn new_race_facts() -> RaceFacts {
+    RaceFacts { on: false, held: 0, named: false, at: Span { lo: 0, hi: 0 }, part_of: -1, uses: [], links: [] }
+}
+
+/// `Cx.shared`: which top-level variables are `shared`. Empty (nothing is recorded) if none is, or
+/// without a handler.
+fn shared_globals(ck: *const check.Ck) -> [dyn]bool {
+    var out: [dyn]bool = [];
+    if ck.handlers_out.len == 0 {
+        return out;
+    }
+    var any = false;
+    for gl in ck.globals_out.iter() {
+        let s = match *gl {
+            Some(g) => g.shared,
+            None => false,
+        };
+        any = any || s;
+        out.push(s);
+    }
+    if any { out } else { [] }
+}
+
+// ---- races: the walk's records ----
+
+fn link(x: *Facts, f: i64) {
+    if x.race.on {
+        x.race.links.push(Link { f: f, held: x.race.held > 0 && !x.race.named, span: x.race.at });
+    }
+}
+
+/// The implementations of a trait's method the program has: each may be the one called.
+fn link_impls(t: *const Tys, x: *Facts, tr: i64, mi: i64) {
+    if !x.race.on {
+        return;
+    }
+    for im in t.traits.impls.iter() {
+        if im.trait_ == tr && !im.library && !im.derived && mi < im.methods.len {
+            link(x, im.methods[mi]);
+        }
+    }
+}
+
+/// The closures in type `ty` (given to a generic function as `F`, or inside an iterator adapter
+/// that is): the function may call each.
+fn link_closures(t: *const Tys, x: *Facts, ty: i64, seen: *[dyn]i64) {
+    if has(seen[..], ty) {
+        return;
+    }
+    seen.push(ty);
+    match t.ty(ty) {
+        Type.Struct(id) => {
+            if let Some(c) = t.structs[id].closure {
+                link(x, t.closures[c].body);
+            }
+            for f in t.structs[id].fields.iter() {
+                link_closures(t, x, f.ty, seen);
+            }
+        }
+        Type.Tagged(id) => {
+            for v in t.enums[id].variants.iter() {
+                for f in t.elems(v.fields) {
+                    link_closures(t, x, f, seen);
+                }
+            }
+        }
+        Type.Array(e, _) => link_closures(t, x, e, seen),
+        Type.Dyn(e) => link_closures(t, x, e, seen),
+        Type.Slice(e, _) => link_closures(t, x, e, seen),
+        Type.Ptr(e, _) => link_closures(t, x, e, seen),
+        _ => {}
+    }
+}
+
+/// The program's `Drop`s the function at `at` may run for its locals, of the types `ls` (a type
+/// parameter's are its caller's).
+fn link_drops(t: *Tys, x: *Facts, ls: []const i64, at: Span) {
+    x.race.at = at;
+    var seen: [dyn]i64 = [];
+    for ty in ls {
+        if has(seen[..], ty) || t.has_param(ty) {
+            continue;
+        }
+        seen.push(ty);
+        for g in user_fns(t, [types.DROP][..], ty) {
+            link(x, g);
+        }
+    }
+}
+
+/// The `shared` variable place `p` is part of, or -1.
+fn shared_root(h: *const Hir, t: *Tys, c: *const Cx, p: i64) -> i64 {
+    let g = global_root(h, t, p);
+    if g >= 0 && g < c.shared.len && c.shared[g] { g } else { -1 }
+}
+
+fn a_use(h: *const Hir, t: *Tys, x: *const Facts, id: i64, kind: UseKind, p: i64) -> Use {
+    let span = h.exprs[p].span;
+    let ty = h.exprs[p].ty;
+    Use { id: id, kind: kind, held: x.race.held > 0, array: is_array(t, ty), atomic: false, span: span, value: span, op: None, int: t.is_int(ty), waits: false, within: -1 }
+}
+
+/// Expression `e` before its children: a use of a `shared` variable, a call through a trait
+/// object, closures given to a function.
+fn race_expr(h: *const Hir, t: *Tys, c: *const Cx, x: *Facts, e: i64) {
+    let part = x.race.part_of == e;
+    x.race.part_of = -1;
+    x.race.at = h.exprs[e].span;
+    match h.exprs[e].kind {
+        ExprKind.Global(_) | ExprKind.Field(_, _) | ExprKind.Index(_, _) => {
+            let g = shared_root(h, t, c, e);
+            if g >= 0 && !part {
+                x.race.uses.push(a_use(h, t, x, g, UseKind.Read, e));
+            }
+            match h.exprs[e].kind {
+                ExprKind.Field(b, _) => x.race.part_of = b,
+                ExprKind.Index(b, _) => x.race.part_of = b,
+                _ => {}
+            }
+        }
+        // (An array's length isn't read from it.)
+        ExprKind.Len(b) => x.race.part_of = b,
+        ExprKind.Atomic(op, p, _, _) => {
+            if let ExprKind.AddrOf(q) = h.exprs[p].kind {
+                let g = shared_root(h, t, c, q);
+                if g >= 0 {
+                    var u = a_use(h, t, x, g, if op.writes() { UseKind.Write } else { UseKind.Read }, q);
+                    u.atomic = true;
+                    x.race.uses.push(u);
+                    x.race.part_of = p;
+                }
+            }
+        }
+        // (No view of a `shared` variable is allowed; were one, it could write.)
+        ExprKind.AddrOf(q) => {
+            let g = shared_root(h, t, c, q);
+            if g >= 0 && !part {
+                x.race.uses.push(a_use(h, t, x, g, UseKind.Write, q));
+            }
+        }
+        ExprKind.Call(_, targs, _, _) => {
+            var seen: [dyn]i64 = [];
+            for a in t.elems(targs) {
+                link_closures(t, x, a, &seen);
+            }
+        }
+        // (A closure that becomes a trait object may be called later.)
+        ExprKind.Unsize(v) => {
+            var seen: [dyn]i64 = [];
+            x.race.named = true;
+            link_closures(t, x, h.exprs[v].ty, &seen);
+            x.race.named = false;
+        }
+        ExprKind.DynCall(_, slot, args, _) => {
+            if args.len > 0 {
+                if let Type.DynPtr(dt, _) = t.ty(h.exprs[h.ids[args.start]].ty) {
+                    let sl = dynobj.slots(t, dt);
+                    if slot >= 0 && slot < sl.len {
+                        link(x, sl[slot].decl);
+                        let tr = t.inst_trait(sl[slot].inst);
+                        link_impls(t, x, tr, sl[slot].mi);
+                    }
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+/// `p = v`; the uses from `from` on are `v`'s.
+fn assigned(h: *const Hir, t: *Tys, c: *const Cx, x: *Facts, p: i64, v: i64, from: i64) {
+    let g = shared_root(h, t, c, p);
+    if g < 0 {
+        return;
+    }
+    let me = x.race.uses.len;
+    var reads = false;
+    for i in from..me {
+        let u = &x.race.uses[i];
+        if u.id == g && (u.kind != UseKind.Write || u.atomic) {
+            reads = true;
+        }
+        if u.within < 0 {
+            u.within = me;
+        }
+    }
+    var u = a_use(h, t, x, g, if reads { UseKind.Update } else { UseKind.Write }, p);
+    u.value = h.exprs[v].span;
+    u.waits = waits_in(h, v);
+    x.race.uses.push(u);
+}
+
+/// `p op= v`.
+fn updated(h: *const Hir, t: *Tys, c: *const Cx, x: *Facts, op: ast.BinOp, p: i64, v: i64) {
+    let g = shared_root(h, t, c, p);
+    if g < 0 {
+        return;
+    }
+    var u = a_use(h, t, x, g, UseKind.Update, p);
+    u.value = h.exprs[v].span;
+    u.op = Some(op);
+    u.waits = waits_in(h, v);
+    x.race.uses.push(u);
+}
+
+fn waits_in(h: *const Hir, v: i64) -> bool {
+    var xs: [dyn]i64 = [];
+    walk_expr(h, v, &xs);
+    for e in xs.iter() {
+        match h.exprs[*e].kind {
+            ExprKind.WaitShared(_) | ExprKind.WaitPoll(_) | ExprKind.RegWait(_) => return true,
+            _ => {}
+        }
+    }
+    false
+}
+
+// ---- races: the judgement ----
+
+/// The functions reached from some roots: how each was first reached (`from`: its caller, -1 for a
+/// root; `at`: where).
+struct Reach {
+    seen: [dyn]bool,
+    from: [dyn]i64,
+    at: [dyn]Span,
+}
+
+/// The functions reached from `roots`, with `open_only` by calls where a handler may come in. A C
+/// function called may call any `export fn`.
+fn reach_links(facts: []const Facts, roots: []const i64, open_only: bool, exports: []const i64, extern_: []const bool) -> Reach {
+    let n = facts.len;
+    var r = Reach { seen: [], from: [], at: [] };
+    for _ in 0..n {
+        r.seen.push(false);
+        r.from.push(-1);
+        r.at.push(Span { lo: 0, hi: 0 });
+    }
+    var todo: [dyn]i64 = [];
+    for f in roots {
+        if f >= 0 && f < n && !r.seen[f] {
+            r.seen[f] = true;
+            todo.push(f);
+        }
+    }
+    var qi = 0;
+    while qi < todo.len {
+        let f = todo[qi];
+        qi += 1;
+        for l in facts[f].race.links.iter() {
+            if (open_only && l.held) || l.f < 0 || l.f >= n {
+                continue;
+            }
+            if !r.seen[l.f] {
+                r.seen[l.f] = true;
+                r.from[l.f] = f;
+                r.at[l.f] = l.span;
+                todo.push(l.f);
+            }
+            if extern_[l.f] {
+                for e in exports {
+                    if !r.seen[e] {
+                        r.seen[e] = true;
+                        r.from[e] = f;
+                        r.at[e] = l.span;
+                        todo.push(e);
+                    }
+                }
+            }
+        }
+    }
+    r
+}
+
+/// What the handlers do with one `shared` variable: the first handler that writes it, and where;
+/// the first that uses it.
+struct ByHandler {
+    writer: i64,
+    wspan: Span,
+    wfn: i64,
+    user: i64,
+    uspan: Span,
+}
+
+/// An error to report: use `u` of function `f`.
+struct Race {
+    f: i64,
+    u: i64,
+}
+
+/// The rules for updates and whole arrays of `shared` variables in open code.
+fn races(ck: *check.Ck, facts: []const Facts, roots: []const i64, exports: []const i64, extern_: []const bool, fnames: []const String) {
+    let none = Span { lo: 0, hi: 0 };
+    var by: [dyn]ByHandler = [];
+    for _ in 0..ck.globals_out.len {
+        by.push(ByHandler { writer: -1, wspan: none, wfn: -1, user: -1, uspan: none });
+    }
+    for k in 0..ck.handlers_out.len {
+        let r = reach_links(facts, [ck.handlers_out[k].h.func][..], false, exports, extern_);
+        for f in 0..facts.len {
+            if !r.seen[f] {
+                continue;
+            }
+            for u in facts[f].race.uses.iter() {
+                let b = &by[u.id];
+                if u.kind != UseKind.Read && (b.writer < 0 || (b.writer == k && u.span.lo < b.wspan.lo)) {
+                    b.writer = k;
+                    b.wspan = u.span;
+                    b.wfn = f;
+                }
+                if b.user < 0 || (b.user == k && u.span.lo < b.uspan.lo) {
+                    b.user = k;
+                    b.uspan = u.span;
+                }
+            }
+        }
+    }
+    let open = reach_links(facts, roots, true, exports, extern_);
+    var found: [dyn]Race = [];
+    for f in 0..facts.len {
+        if !open.seen[f] {
+            continue;
+        }
+        let us = facts[f].race.uses[..];
+        for i in 0..us.len {
+            if !refused(&us[i], by[..]) || (us[i].within >= 0 && refused(&us[us[i].within], by[..])) {
+                continue;
+            }
+            // In the order of the text.
+            var j = found.len;
+            found.push(Race { f: f, u: i });
+            while j > 0 && facts[found[j - 1].f].race.uses[found[j - 1].u].span.lo > us[i].span.lo {
+                found[j] = found[j - 1];
+                j -= 1;
+            }
+            found[j] = Race { f: f, u: i };
+        }
+    }
+    for r in found.iter() {
+        let u = &facts[r.f].race.uses[r.u];
+        let b = by[u.id];
+        var d = if u.kind == UseKind.Update && b.writer >= 0 {
+            lost_update(ck, u, &b, facts, fnames)
+        } else {
+            torn_array(ck, u, &b)
+        };
+        // How the main program gets there.
+        var f = r.f;
+        for _ in 0..4 {
+            let g = open.from[f];
+            if g < 0 {
+                break;
+            }
+            let by_ = if ck.g.main == Some(g) { format("the main program") } else { format("`", shown_j(fnames[g][..]), "`") };
+            d = d.note(Some(open.at[f]), format("`", shown_j(fnames[f][..]), "` is called from ", by_, " here, outside `critical`"));
+            f = g;
+        }
+        ck.diags.push(d);
+    }
+}
+
+fn refused(u: *const Use, by: []const ByHandler) -> bool {
+    if u.held {
+        return false;
+    }
+    match u.kind {
+        UseKind.Update => by[u.id].writer >= 0 || (u.array && by[u.id].user >= 0),
+        UseKind.Read => u.array && by[u.id].writer >= 0,
+        UseKind.Write => u.array && by[u.id].user >= 0,
+    }
+}
+
+// ---- races: the messages ----
+
+/// Where the assignment of `u` ends: past its value and the parentheses around it, which the
+/// value's span leaves out.
+fn assign_end(ck: *const check.Ck, u: *const Use) -> u32 {
+    let hi = u.value.hi;
+    let t = match ck.g.text_of(Span { lo: u.span.hi, hi: hi }) {
+        Some(t) => t,
+        None => return hi,
+    };
+    var depth = 0;
+    var i = 0;
+    while i < t.len {
+        let c = t[i];
+        if c == '"' || c == '\'' {
+            i += 1;
+            while i < t.len && t[i] != c {
+                i += if t[i] == '\\' { 2 } else { 1 };
+            }
+        } else if c == '/' && i + 1 < t.len && t[i + 1] == '/' {
+            while i < t.len && t[i] != '\n' {
+                i += 1;
+            }
+        } else if c == '(' {
+            depth += 1;
+        } else if c == ')' {
+            depth -= 1;
+        }
+        i += 1;
+    }
+    let after = ck.g.text_after(hi);
+    var j = 0;
+    while depth > 0 && j < after.len {
+        if after[j] == ')' {
+            depth -= 1;
+        } else if after[j] != ' ' && after[j] != '\n' && after[j] != '\t' && after[j] != '\r' {
+            return hi;
+        }
+        j += 1;
+    }
+    hi + j as u32
+}
+
+/// A piece of the source for a message: `or` if it is long or on several lines.
+fn short(ck: *const check.Ck, s: Span, or: str) -> String {
+    match ck.g.text_of(s) {
+        Some(t) => if t.len <= 60 && !diag.contains(t, "\n") { format(t) } else { format(or) },
+        None => format(or),
+    }
+}
+
+/// The edits that put the assignment from `lo` to `hi` (its `;` not counted) in `critical`.
+fn wrap(ck: *const check.Ck, lo: u32, hi: u32) -> [dyn]diag.Edit {
+    let after = ck.g.text_after(hi);
+    // A statement's `;` goes inside. A closure's body has none of its own: the `;` after it ends the
+    // statement the closure is in (and `defer critical { ... };` is fine).
+    let semi = after.len > 0 && after[0] == ';' && starts_statement(ck.g.text_before(lo));
+    let at = if semi { hi + 1 } else { hi };
+    diag.edit2(Span { lo: lo, hi: lo }, format("critical { "), Span { lo: at, hi: at }, format(if semi { " }" } else { "; }" }))
+}
+
+/// Does what follows the text `t` start a statement: after a `{`, `}` or `;`, or on a new line (after
+/// a comment, say) unless that goes on with a closure or a `match` arm?
+fn starts_statement(t: str) -> bool {
+    let b = trimtext.trim_end(t);
+    if b.len == 0 {
+        return true;
+    }
+    let c = b[b.len - 1];
+    c == '{' || c == '}' || c == ';' || (diag.contains(t[b.len..], "\n") && c != '|' && c != '>')
+}
+
+/// The atomic operation that does `x op= e`, if there is one.
+fn fetch_op(u: *const Use) -> Option<str> {
+    if !u.int {
+        return None;
+    }
+    match u.op? {
+        ast.BinOp.Add => Some("fetch_add"),
+        ast.BinOp.Sub => Some("fetch_sub"),
+        ast.BinOp.And => Some("fetch_and"),
+        ast.BinOp.Or => Some("fetch_or"),
+        ast.BinOp.Xor => Some("fetch_xor"),
+        _ => None,
+    }
+}
+
+fn lost_update(ck: *check.Ck, u: *const Use, b: *const ByHandler, facts: []const Facts, fnames: []const String) -> Diag {
+    let what = ck.handlers_out[b.writer].what.clone();
+    let end = assign_end(ck, u);
+    let whole = Span { lo: u.span.lo, hi: end };
+    let x = short(ck, u.span, "x");
+    let key = ck.g.globals[u.id].name.clone();
+    let name = written(ck, key[..], u.span.lo as i64);
+    let opt = match u.op {
+        Some(o) => format(ast.binop_symbol(o), "="),
+        None => format("="),
+    };
+    let st = short(ck, whole, format(x, " ", opt, " ...")[..]);
+    var d = if u.op.is_some() {
+        Diag.error(whole, format("`", st, "` can lose an update: ", what, " writes `", name, "` too"))
+    } else {
+        Diag.error(whole, format("`", x, " = ...` can lose an update: the value reads `", name, "`, and ", what, " writes it too"))
+    };
+    let hf = ck.handlers_out[b.writer].h.func;
+    let in_ = if b.wfn == hf { format("") } else { format(", in `", shown_j(fnames[b.wfn][..]), "`") };
+    d = d.note(Some(b.wspan), format("the handler writes it here", in_))
+        .note(None, format("it is a read, a change and a write, and the handler can run in between"));
+    if let Some(m) = fetch_op(u) {
+        // The value as written, after the operator.
+        let after = ck.g.text_of(Span { lo: u.span.hi, hi: end });
+        if let Some(a) = after {
+            let i = diag.find_from(a, "=", 0);
+            let v = if i >= 0 { trimtext.trim(a[i + 1..]) } else { "" };
+            if v.len > 0 && !diag.contains(v, "//") {
+                let call = format(x, ".", m, "(", v, ")");
+                let shown = if call.len <= 60 && !diag.contains(call, "\n") { call.clone() } else { format(x, ".", m, "(...)") };
+                return d.help(format("use the atomic operation: `", shown, ";`"))
+                    .fix(format("use `", m, "`"), diag.edit1(whole, call), "fix/contexts:lost_update#1");
+            }
+        }
+    }
+    d = d.help(format("do it with the handler held off: `critical { ", st, "; }`"));
+    if u.waits {
+        return d;
+    }
+    d.fix(format("hold the handler off with `critical`"), wrap(ck, whole.lo, end), "fix/contexts:lost_update#2")
+}
+
+fn torn_array(ck: *check.Ck, u: *const Use, b: *const ByHandler) -> Diag {
+    let x = short(ck, u.span, "the array");
+    if u.kind != UseKind.Read {
+        let what = ck.handlers_out[b.user].what.clone();
+        let end = assign_end(ck, u);
+        let whole = Span { lo: u.span.lo, hi: end };
+        let st = short(ck, whole, format(x, " = ...")[..]);
+        let d = Diag.error(whole, format("writing all of `", x, "` can be seen half done: ", what, " uses it"))
+            .note(Some(b.uspan), format("the handler uses it here"))
+            .help(format("write it with the handler held off: `critical { ", st, "; }`, or write one element at a time"));
+        if u.waits {
+            return d;
+        }
+        return d.fix(format("hold the handler off with `critical`"), wrap(ck, whole.lo, end), "fix/contexts:torn_array#1");
+    }
+    let what = ck.handlers_out[b.writer].what.clone();
+    // Alone between `=`, `(` or `,` and `;`, `)` or `,` it needs no parentheses (in the head of an
+    // `if` or a `for`, a `{` would start the body).
+    let before = trimtext.trim_end(ck.g.text_before(u.span.lo));
+    let after = trimtext.trim_start(ck.g.text_after(u.span.hi));
+    let p = if before.len > 0 { before[before.len - 1] } else { ' ' };
+    let q = if after.len > 0 { after[0] } else { ' ' };
+    let alone = (p == '=' || p == '(' || p == ',') && (q == ';' || q == ')' || q == ',');
+    let copy = if alone { format("critical { ", x, " }") } else { format("(critical { ", x, " })") };
+    Diag.error(u.span, format("copying all of `", x, "` can see the handler's update half done: ", what, " writes it"))
+        .note(Some(b.wspan), format("the handler writes it here"))
+        .help(format("copy it with the handler held off: `", copy, "`, or read one element at a time"))
+        .fix(format("copy it in `critical`"), diag.edit1(u.span, copy.clone()), "fix/contexts:torn_array#2")
+}

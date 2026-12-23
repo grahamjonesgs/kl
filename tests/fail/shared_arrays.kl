@@ -1,0 +1,77 @@
+// R1: outside `critical`, the main program can't copy a whole `shared`
+// array (or a row of one) that a handler writes, nor write one that a
+// handler uses: either side could see it half done.
+
+shared var ring: [4]u8 = [0; 4];
+shared var rows: [2][3]u16 = [[0; 3]; 2];
+shared var out: [4]u8 = [0; 4];
+shared var mine: [4]u8 = [0; 4];
+
+every 1 ms {
+    ring[0] += out[1];
+    rows[1][2] = 9;
+}
+
+fn sum(xs: [4]u8) -> u8 {
+    xs[0] + xs[1]
+}
+
+fn main() {
+    let c = ring;
+    let n = sum(ring);
+    for x in ring {
+        print(x);
+    }
+    if ring == [1, 2, 3, 4] {
+        print("same");
+    }
+    print(ring, rows[1], (ring, 1));
+    let r = rows;
+    mine = ring;
+    out = [1; 4];
+    out = ring;
+    ring = [0; 4];
+    rows[0] = rows[1];
+    print(c, n, r, " ", ring.len, ring[1]);
+}
+
+// error: shared_arrays.kl:20:13: error: copying all of `ring` can see the handler's update half done: the `every` handler writes it
+// error: shared_arrays.kl:11:5: note: the handler writes it here
+// error: = help: copy it with the handler held off: `critical { ring }`, or read one element at a time
+// error: shared_arrays.kl:21:17: error: copying all of `ring` can see the handler's update half done: the `every` handler writes it
+// error: shared_arrays.kl:11:5: note: the handler writes it here
+// error: = help: copy it with the handler held off: `critical { ring }`, or read one element at a time
+// error: shared_arrays.kl:22:14: error: copying all of `ring` can see the handler's update half done: the `every` handler writes it
+// error: shared_arrays.kl:11:5: note: the handler writes it here
+// error: = help: copy it with the handler held off: `(critical { ring })`, or read one element at a time
+// error: shared_arrays.kl:25:8: error: copying all of `ring` can see the handler's update half done: the `every` handler writes it
+// error: shared_arrays.kl:11:5: note: the handler writes it here
+// error: = help: copy it with the handler held off: `(critical { ring })`, or read one element at a time
+// error: shared_arrays.kl:28:11: error: copying all of `ring` can see the handler's update half done: the `every` handler writes it
+// error: shared_arrays.kl:11:5: note: the handler writes it here
+// error: = help: copy it with the handler held off: `critical { ring }`, or read one element at a time
+// error: shared_arrays.kl:28:17: error: copying all of `rows[1]` can see the handler's update half done: the `every` handler writes it
+// error: shared_arrays.kl:12:5: note: the handler writes it here
+// error: = help: copy it with the handler held off: `critical { rows[1] }`, or read one element at a time
+// error: shared_arrays.kl:28:27: error: copying all of `ring` can see the handler's update half done: the `every` handler writes it
+// error: shared_arrays.kl:11:5: note: the handler writes it here
+// error: = help: copy it with the handler held off: `critical { ring }`, or read one element at a time
+// error: shared_arrays.kl:29:13: error: copying all of `rows` can see the handler's update half done: the `every` handler writes it
+// error: shared_arrays.kl:12:5: note: the handler writes it here
+// error: = help: copy it with the handler held off: `critical { rows }`, or read one element at a time
+// error: shared_arrays.kl:30:12: error: copying all of `ring` can see the handler's update half done: the `every` handler writes it
+// error: shared_arrays.kl:11:5: note: the handler writes it here
+// error: = help: copy it with the handler held off: `critical { ring }`, or read one element at a time
+// error: shared_arrays.kl:31:5: error: writing all of `out` can be seen half done: the `every` handler uses it
+// error: shared_arrays.kl:11:16: note: the handler uses it here
+// error: = help: write it with the handler held off: `critical { out = [1; 4]; }`, or write one element at a time
+// error: shared_arrays.kl:32:5: error: writing all of `out` can be seen half done: the `every` handler uses it
+// error: shared_arrays.kl:11:16: note: the handler uses it here
+// error: = help: write it with the handler held off: `critical { out = ring; }`, or write one element at a time
+// error: shared_arrays.kl:33:5: error: writing all of `ring` can be seen half done: the `every` handler uses it
+// error: shared_arrays.kl:11:5: note: the handler uses it here
+// error: = help: write it with the handler held off: `critical { ring = [0; 4]; }`, or write one element at a time
+// error: shared_arrays.kl:34:5: error: `rows[0] = ...` can lose an update: the value reads `rows`, and the `every` handler writes it too
+// error: shared_arrays.kl:12:5: note: the handler writes it here
+// error: = note: it is a read, a change and a write, and the handler can run in between
+// error: = help: do it with the handler held off: `critical { rows[0] = rows[1]; }`

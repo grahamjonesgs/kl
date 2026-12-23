@@ -1649,6 +1649,8 @@ error: mismatched types: expected [3]i64, found [2]i64
 | `N is too wide for the B-bit field` | the constant doesn't fit the field |
 | `can't be used in a klausscpu-linux program` | the register isn't on the Linux whitelist |
 | `` `count` is used by the `every` handler and used by the main program, so it must be `shared` `` | declare it `shared var` |
+| `` `count += 1` can lose an update: the `every` handler writes `count` too `` (and `` `count = ...` can lose an update: the value reads `count` ``) | an atomic operation (`count.fetch_add(1)`), or the statement in `critical` (chapter 19) |
+| `` copying all of `ring` can see the handler's update half done `` (and `` writing all of `ring` can be seen half done ``) | `critical { ring }`, or one element at a time (chapter 19) |
 | `` `append` can't be used in an interrupt or `every` handler `` | no heap in handlers |
 | `` `interrupt` handlers are for bare metal only `` | use `every N ms` under Linux |
 | `a top-level variable's initial value must be a constant` | no calls; only `let` constants, not `var`s |

@@ -1057,8 +1057,8 @@ volatile memcpy), `for x in ring` (which copies first) and each test of a
 `wait until`.
 - A shared variable is an integer, bool or C-like enum, or a fixed array
   of them: values that one load or store reads or writes whole (each
-  element of an array is accessed on its own, so a whole-array copy can
-  see a handler's update half done: copy it inside `critical`).
+  element of an array is accessed on its own, so a whole-array copy could
+  see a handler's update half done: it must be inside `critical`).
 - It can't be pointed to (`&ticks`) or sliced (`ring[..]`): accesses
   through a pointer or slice wouldn't be volatile. Copy it into a local.
 - A whole-array copy is a loop of volatile loads and stores of the element
@@ -1082,6 +1082,11 @@ value it names or reads from a top-level variable):
   other's writes. A `var` only handlers use (`pattern` above) and `let`
   constants are fine. (Taking a variable's address, or slicing a global
   array, counts as writing it.) The message names both uses.
+- **No lost updates or half-done arrays in the main program** (R1):
+  outside `critical` it can't update (`x += e`, `x = e` with `e` reading
+  `x`) a `shared` variable a handler writes, nor copy a whole shared array
+  a handler writes, nor assign one a handler uses. An atomic operation or
+  `critical` does it. The guide's chapter 19 lists what this doesn't catch.
 - **No waiting where nothing can run**: a `wait until` on shared
   variables in a function called from a handler or inside `critical`, or
   in a program with no handler at all, could never end.

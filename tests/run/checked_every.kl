@@ -27,7 +27,7 @@ fn main() {
         for i in 0..20 { append(&xs, i); }
         var p = alloc(i64);
         *p = sum(xs[..]);
-        if *p != 190 { bad += 1; }
+        if *p != 190 { bad.fetch_add(1); }
         free(p);
         free(xs);
         rounds += 1;

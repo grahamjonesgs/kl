@@ -164,7 +164,8 @@ the other side's last write. A variable only the handler uses (a private
   wouldn't be volatile. Copy it into a local.
 - `shared let` is an error (a `let` never changes).
 - Each element of a shared array is accessed on its own. A whole-array copy
-  can see a handler's update half done.
+  could see a handler's update half done, so it must be in `critical`
+  ("Updates and whole arrays", below).
 
 `critical { ... }` runs its block with interrupts off (under Linux, with
 `SIGALRM` blocked) and restores the previous state however it is left: the
@@ -203,6 +204,83 @@ integer, the atomic operations below are lighter). Keep it short, since the hand
 can't run meanwhile. Critical blocks nest (an inner one leaves interrupts off),
 and in a handler, which already runs with interrupts off, `critical` has no
 effect (klc warns).
+
+### Updates and whole arrays
+
+`count += 1` is a read, an add and a write. If the handler adds 1 between
+`main`'s read and its write, `main` writes the old value plus one, and the
+handler's update is lost. So `main` can't update a shared variable that a
+handler writes, unless the handler is held off:
+
+```kl fail
+shared var count: u32 = 0;
+shared var log: [4]u32 = [0; 4];
+
+every 10 ms {
+    count += 1;              // a handler: nothing interrupts it
+    log[count % 4] = count;
+}
+
+fn main() {
+    count += 1;
+    count = count * 2;
+    let c = log;
+    print(c, "\n");
+}
+```
+```text error
+error: `count += 1` can lose an update: the `every` handler writes `count` too
+help: use the atomic operation: `count.fetch_add(1);`
+error: `count = ...` can lose an update: the value reads `count`, and the `every` handler writes it too
+help: do it with the handler held off: `critical { count = count * 2; }`
+error: copying all of `log` can see the handler's update half done: the `every` handler writes it
+help: copy it with the handler held off: `critical { log }`, or read one element at a time
+```
+
+The two rules, for code of the main program outside `critical`:
+
+- **Updates.** If a handler writes `x`, then `x += e` (and every other
+  `op=`) is an error, and so is `x = e` where `e` reads `x`. A `critical`
+  or a `.load()` around the read alone doesn't help. Use an atomic
+  operation (below), or put the whole statement in `critical`. The editor
+  offers the fix.
+- **Whole arrays.** If a handler writes the array `a`, then `let c = a;`,
+  `for x in a`, `a == b`, `print(a)` and any other use of all of it (or of
+  a whole row of it) is an error; and `a = b;` is one if a handler reads or
+  writes `a`. Take a copy, `let c = critical { a };`, or go element by
+  element (`for i in 0..a.len`).
+
+Everything else stays as it was: reading one shared variable or element,
+writing one with a value that doesn't read it (`count = 0;`), `a.len`, and
+updating a variable that handlers only read. A handler needs none of this.
+
+A function that both sides call is held to the rules if the main program
+reaches it outside `critical`: the error is in the function, and a note says
+where `main` calls it. The main program is all that doesn't run in a
+handler: `main`, a `test fn`, an `export fn` C calls, and what they call. A
+function named as a value (`let f = bump;`) counts as called outside
+`critical`, wherever it is named, since it may be called later. The
+condition of a `wait until` that sleeps (below) is tested with the handler
+held off, so `wait until a == [1, 2, 3];` is fine; one that calls a function
+polls instead, and isn't.
+
+**What klc doesn't catch.** The rules look at one statement at a time. These
+compile, and can go wrong in the same way; `critical` around all of it, or
+an atomic operation, is the cure for each:
+
+- **Check, then act**: `if n < 8 { n = 0; }`. The handler can run between
+  the two.
+- **A read kept in a local**: `let c = count; count = c + 1;`.
+- **A read hidden in a call**: `count = next();`, where `next` reads
+  `count`.
+- **Read, then reset**: `total += ticks; ticks = 0;` loses a tick that comes
+  in between. `total += ticks.swap(0);` doesn't.
+- **Variables that belong together**, read one after the other, as `lo` and
+  `hi` above.
+- **An array written one element at a time** by `main`, while the handler
+  reads it.
+- **What isn't Kl's**: C code, C's own signal handlers and threads, a device
+  that writes memory (DMA), and `unsafe` code that turns interrupts on.
 
 ### Rules for handlers
 
@@ -448,8 +526,8 @@ fn main() {
 
 `count += 1` on a shared variable is three steps: a load, an add, a store. A
 handler that runs between the load and the store, and adds too, has its add
-lost when the store writes the old value plus one. `critical` prevents that;
-so do atomic operations, which are single steps no handler can come between,
+lost when the store writes the old value plus one (so klc refuses it, above).
+`critical` prevents that; so do atomic operations, which are single steps no handler can come between,
 and need no interrupts off. They are methods of a `shared` integer or bool
 (or of an element of a shared array), with Rust's names:
 
