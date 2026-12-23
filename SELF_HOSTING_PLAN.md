@@ -23645,3 +23645,159 @@ selfcheck, props, applyfix, suite. frozen's fmtmut records read the frozen copie
   `check.Done` (and callonly.kl too), and contexts.kl `check.Ck`, so the back end keeps a
   dependency on the checker after that follow-up as well.
 - De-duplicating the text helpers across klk (137.1).
+
+## 138. int16: L2, P8a, docs, FX1 (and int15) (2026-12-23)
+
+Branch `int16`, worktree ~/Documents/src/kl-int16: main 0cae555c (KF21) merged with `lint2`
+1148247a (L2, lints in the editor, §129 with its fix-ups §129.9), `p8a` aec9ab49 (P8a, check's
+leaves into plainargs.kl and listtext.kl, §137), `docs1` a45a1961 (DECISIONS.md, klk/GLOSSARY.md,
+stepcodes.py), then `fx1` 3b45dd92 (FX1, the third Fable review's compiler minors, §135 with its
+fix-ups §135.5) and main 68ea8933 (int15: R5b and RN, §136). Scratch and logs in
+~/.cache/kl-int16-tmp (`TMPDIR` its tmp/).
+
+### 138.1 The merges
+
+| step | commit | conflicts and how they were resolved |
+|---|---|---|
+| merge `lint2`, `p8a`, `docs1` | fb75ca1b | OPEN_ITEMS.md only (both sides kept). sh6-sites.txt: L2's lsp_fix hunk and P8a's check hunks are disjoint |
+| L2's five fixtures' fmt-repo records | 437c4058 | NEW, `same` (138.3) |
+| merge `fx1` | 6b7957a9 | SELF_HOSTING_PLAN.md (§135 before §137, each byte for byte its branch's); lsp-batch, lsp-fault, lsp-gen, lsp-live composed by key (138.3) |
+| the 59 records L2 and FX1 both changed | 76681ea1 | stored by key with the merged build (138.3) |
+| L2's five fixtures' fmtmut records | 28a2e0de | NEW (138.3) |
+| merge main 68ea8933 (int15) | 81535954 | SELF_HOSTING_PLAN.md (§129/§130; §134 to §137 in numeric order, every section byte for byte its branch's); OPEN_ITEMS.md (both: L2's and P8a's items, then R5's); klk/lsp_base.kl (138.2) |
+| R5's three `fault news loops` records | a2ed3ef4 | L2's lint in R5's fixture (138.3) |
+| the suite's language-server tests with `kl.lint` off | 9642f496 | L2 never ran the suite (138.4) |
+
+The rest merged on its own: L2 and FX1 both edited lsp_base.kl (FX1's byte order mark in `Lines`,
+L2's lint pass in `analyze`) and guide 22 (FX1's three lines on lone CRs replace three, so the
+guide programs' line-keyed records keep their keys); int15's lsp_server.kl, lsp.kl, super.kl and
+sh6.py beside L2's. `rename_p9b.py --check` said `renamed` and `sh6.py sites` left
+sh6-sites.txt as it was (307 sites) after each merge.
+
+### 138.2 lsp_base.kl: L2 with R5, and the interactions checked
+
+`analyze_asking` keeps both features: L2's `LINT` and R5's `reading_from`/`reads_made`; R5's
+`Some(Analysis {..})` for the failed analysis with L2's lint fields; L2's `editor_begin` (its
+`.kllint` reads pushed into `READS`) and then R5's `CANCEL_HOOK`; R5's abandoned return before
+L2's `editor_end`.
+
+**The one real interaction: an abandoned linted analysis.** pipeline.kl runs `LINT_HOOK` at hook B,
+before cancel points 2 to 4 (`CANCEL_WALKS`, `CANCEL_OWN`, `CANCEL_DIAGS`). R5's abandoned return
+skipped L2's `editor_end`, so a stale publish left `pipeline.LINT_HOOK`, `LINT_FRONT_HOOK` and
+`lint_rules.LEFT` installed and the rules' finds in `lint_rules.FOUND`: the next probe
+(`probe_analysis` turns `LINT` off; RN's rename makes many) or the next analysis after `kl.lint:
+false` would run the rules (a later linted analysis starts clean: `editor_begin` empties the finds).
+`editor_end` can't simply run first: an abandoned `Analyzed` has an empty `Source`, against which
+those finds' spans mean nothing. So lint.kl gains `editor_drop()` (the hooks removed and the finds
+dropped, as `editor_end` does, nothing reported), called in the abandoned branch of a linted
+analysis. The check: test fn `lsp_base.abandoned_lint_pass_leaves_nothing` (with `lint.editor_left`,
+is any of the lint pass' state left): `fn main() { var n = 1; let _ = n; }` linted (the rule fires),
+then abandoned at `CANCEL_DIAGS` with lints on (None, nothing left), then with lints off (no lint,
+nothing left). Without the `editor_drop` call it fails at the assert after the abandon
+(`klk/lsp_base.kl:1841`); with it, it passes (`klc test klk/tools.kl`: 39 passed).
+
+**Looked at, nothing to change.**
+- *L2's `.kllint` reads and R5's staleness.* They are pushed into `READS` before the analysis
+  starts, so R5's `reading_from` and `Doc.seen` treat a `.kllint` as any file the analysis read:
+  news of an open `.kllint` makes the publish stale, as it should.
+- *`kl.lint` and R5.* A lint change is no news (only didChange is); `set_lint` drops every
+  analysis and republishes, as `set_target` does (int15 left `set_target` as it was), and
+  `Doc.seen` survives it as it survives a target change.
+- *RN's rename.* Every analysis it makes is a `probe_analysis` (lints off).
+- *FX1's byte order mark and L2's offers.* Both directions go through `Lines` (`position`,
+  `offset`), so an "allow on item" inserted at line 0 of a file with a BOM lands after it, in
+  the server's copy and the client's alike.
+- *FX1's lone CR and L2's lints.* A lone CR is an error now, and an error hides every lint (the
+  lint design's 2.7): 138.3's 7 gen records.
+
+### 138.3 Records
+
+Per record, three ways (~/.cache/kl-int16-tmp/compose.py, compose15.py: each side's changes since
+the merge base by key, every tests/expect file and ir.sums). Never `--update-all`.
+
+- **L2's missing records** (437c4058, 28a2e0de): L2 added tests/lsp/lint/{geo,prog,badconfig/prog,
+  noattrs/prog,varself/prog}.kl but never ran the expect or frozen gates (§129.9), so their
+  fmt-repo records (`same`) and fmtmut records were missing on lint2 too: not the combination.
+  Stored by key (expect.py `--only fmt --update`, frozen.py `--only fmtmut --update`).
+- **fx1.** int16 changed 924 records since the base and fx1 751; **59 keys changed on both sides**,
+  all lspgold: `batch fixture mature` 20, `fault fixture mature` 21, gen 17, live 1. Each build's
+  full outputs, each on a snapshot of its own tree (rawruns.sh: base 0cae555c, L2 1148247a, fx1
+  3b45dd92, the merge; each build ran twice, the same output): **52 compose line by line**
+  (compose4.py: every line of the merge's output is L2's where only L2 changed it, fx1's where only
+  fx1 did, the base's where neither did). In the other 7 gen records (autodrop_escape,
+  generics_drop_take, klctest/checked, run/ffi_ext/main, lifetimes_xpart_g06_vb1_storeback,
+  vareview_core_df1, vareview_esc_e07) 14 lines changed on both sides, and **all 14 are fx1's
+  exactly**: the generator's edit puts a lone CR in the program, which FX1 refuses, and an error
+  hides every lint (L2), so the publish is fx1's (the lone CR error alone) and the lint code actions
+  L2 added are gone (`[]`). Stored with `--update` of the 59 keys (76681ea1); `--twice`: 0 differ.
+- **int15.** int16 (with fx1) changed 1,621 records and int15 84; **no key changed on both
+  sides**, and the auto-merged shards are the composition (0 off). One combination: R5's
+  `fault news loops | stale:3:3:215`, `| stale:3:3:287` and `fault news loops_own | stale:3:3:215`
+  run tests/lsp/stale/m.kl, whose `let s = ...; s` L2 now lints. Against int15's build (68ea8933,
+  the same library) the full outputs differ in m.kl's three publishes alone, each `[]` to that
+  `let_and_return` lint: the stop, the 2 publishes dropped and the stats line are as before, so
+  J still lands (§134.8). Stored by key (a2ed3ef4); the `fault news` records `--twice`: 0 differ.
+
+### 138.4 Checks and gates
+
+**Builds** (`bootstrap/build.sh`, the fixed point holds at each):
+
+| tree | x86_64-linux | klausscpu-linux | note |
+|---|---|---|---|
+| fb75ca1b | 84,306,837 | 84,307,546 | klk's IR digests are P8a's own build's (aec9ab49): L2 reaches no klc module |
+| 6b7957a9 (+ fx1) | 84,394,178 | 84,394,887 | fx1's 84,393,152 / 84,393,861 plus P8a's 1,026 bytes, exactly |
+| 81535954 (+ int15) | 84,417,520 | 84,418,229 | int15 adds 23,366 to the base; 24 bytes fewer here: FX1 and int15 both edited pipeline.kl (line-numbered locations) |
+
+At each: `klc lint -D warnings klk/main.kl klk/tools.kl` silent, `klc fmt --check klk/*.kl
+tests/lint tests/lsp/lint tests/lsp/bom examples` clean.
+
+**Targeted checks** (in the corpus lock under kl-heavy.sh, targeted.sh; logs p1, p2, p3):
+
+| check | fb75ca1b (p1) | + fx1 (p2) | + int15 (p3) |
+|---|---|---|---|
+| expect | 25,968, 5 NEW (L2's fmt-repo) | 26,039, 0 differ | 26,058, 0 differ |
+| lint / lintrun | 1,694 / 1,412, 0 differ | 1,697 / 1,415, 0 differ | 1,697 / 1,415, 0 differ |
+| unittests | 34 passed | 36 passed | 39 passed |
+| lspnocache | 1,125, 0 differ | 1,135, 0 differ | 1,148, 0 differ |
+| props | 21,500, 0 differ | 21,308, 0 differ | 21,329, 0 differ |
+| applyfix | 3,785, 0 differ | 3,797, 0 differ | 3,816, 0 differ |
+| frozen | not run | 52,677, 5 NEW (L2's fmtmut) | 52,696, 0 differ |
+| lspgold `--twice` | 5,614, 0 differ, 1 unstable (`stress close after 67108864 bytes`, the known flake) | 5,660, 0 differ, 0 unstable | 5,683, 3 differ (the news loops, above), 0 unstable |
+
+**Full gates, first run** at a2ed3ef4 (a clean tree; `flock -o ~/.cache/kl-oracle-full.lock
+timeout 14400 ~/.cache/kl-heavy.sh klk/tools/gates.sh`, the cargo slot; log gates-full.log,
+gates/): 15 of 16 PASS; **the suite FAILED 14 cases** (16,671 passed): 13 lsp unit tests
+(quick fixes checked to leave no diagnostic, hovers on a program checked to have none) and the
+scripted session's "diagnostics of a good program" (tests/lsp/sample.kl), each now given L2's
+lints (`needless_var`, `needless_var_self`, `unused_variable`, `needless_return`, ...). klc lsp
+lints by default since L2, and L2 never ran the suite (§129.7: "the full gates are the
+supervisor's"): not the combination. These tests judge klc's own diagnostics and fixes, so they
+now run with lints off (9642f496): tests/lsp/unit.rs's `Harness::new` sends a flat
+`settings.lint: false` (`workspace/didChangeConfiguration`, both targets; the two tests that
+send their own `initialize` give no `lint`, so nothing changes), and tests/lsp/mod.rs's scripted
+session `"lint":false` in its initializationOptions. The lints in the editor stay judged by
+lspgold's sessions. No klc source changed (the sources digest is the build's).
+
+**Full gates** at 9642f496 (a clean tree), the same command (log gates-full2.log, gates2/):
+**PASS, all 16 gates**. No known flake differed.
+
+| gate | result |
+|---|---|
+| build-info, corpus | current (65 klk modules, no tool module), the stored corpus |
+| expect | 26,058 jobs, 0 differ, 0 stale |
+| lint (lint, lintfix) | 1,697 jobs, 0 differ |
+| lintrepo | clean: klk, the library at both targets, 298 programs |
+| lintrun | 1,415 jobs, 0 differ |
+| unitgold | 777 programs (453 clean, 324 refused), 0 differ |
+| unittests | 24 + 39 passed (`lsp_base.abandoned_lint_pass_leaves_nothing` among them) |
+| lspgold | 5,683 jobs, 0 differ, 0 stale, 0 unstable |
+| lspnocache | 1,148 jobs (sampled), 0 differ |
+| frozen | 52,696 jobs, 0 differ, 0 property failures |
+| selfcheck | 10,203 jobs, 10,183 clean, 20 skipped |
+| props | 21,329 jobs, 0 differ |
+| applyfix | 3,816 jobs, 2,108 fixes, 0 differ (known: scope 2, still 3, syntax 1) |
+| fixedpoint (`--dumps`) | holds; peaks 110,572 / 110,920 KiB (x86_64 / klausscpu-linux; ceiling 123,904) |
+| suite | 16,685 passed, 0 failed; 0 categories skipped |
+
+The stage-2 peaks are below int15's (112,464 / 113,352 KiB) and P8a's (112,868 / 113,820); the
+first run's were 110,308 / 111,640: noise between runs, 12 MB under the ceiling at the larger.
