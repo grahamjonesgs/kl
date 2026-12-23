@@ -13,7 +13,7 @@ below). The first klc, in Rust, was retired at h2: the git tag `seed-1` names
 the commit seed 1 was built from, and its last state is h2's parent, 2a5f6ba.
 
 The design and the milestones are in [KL_LANGUAGE_PLAN.md](KL_LANGUAGE_PLAN.md);
-everything not yet done is tracked in [OPEN_ITEMS.md](OPEN_ITEMS.md).
+what is still open is in [OPEN_ITEMS.md](OPEN_ITEMS.md), what was done in [OPEN_ITEMS_HISTORY.md](OPEN_ITEMS_HISTORY.md).
 This README describes what is implemented: milestones **K1**, the core
 language; **K2**, memory: pointers, the heap, `defer`, and growable
 arrays and strings; **K3**, function values, enums and `match`;
@@ -154,7 +154,7 @@ those variables.
   state is h2's parent 2a5f6ba. `--verify-seed` builds it at the tag, or takes `--rust-klc KLC` (cargo's, in
   a checkout of the tag; a Kl klc is refused). Pulling h2 into an older checkout: "Editor support", the end.
 
-Testing, the merge gate and the stored answers: "Tests" below.
+Testing, the merge gate and the stored answers: "Tests" below. Building klc needs no Rust, but running the full checks (`klk/tools/gates.sh`, whose `suite` gate is tests/suite.rs) also needs a Rust toolchain with cargo.
 
 Options: `--target x86_64-linux|klausscpu-linux|klausscpu-none` (default
 `klausscpu-linux`), `-o OUT` (default: the input's name without `.kl`, or
@@ -955,7 +955,7 @@ A table keeps its entries in insertion order (dense arrays with an open-addresse
 linear probing, at most 3/4 full, backward-shift deletion), so its iteration order depends only on the
 operations, never on the hash; `remove` is IndexMap's `swap_remove`. `process` is for the Linux
 targets (it needs `use os;` for `os.Error`); `use process;` on bare metal is an error. A `str` can't
-be a key and a view struct can't either (OPEN_ITEMS §1h). Tests: `klc test lib/hash.kl` and `lib/ascii.kl`, and tests/libtests/collections_tests.kl and
+be a key and a view struct can't either (OPEN_ITEMS_HISTORY §1h). Tests: `klc test lib/hash.kl` and `lib/ascii.kl`, and tests/libtests/collections_tests.kl and
 process_tests.kl (in files of their own, so that no test-only item is in the library), tests/run/hashmap_*, strmap_wordcount, hashset_basic,
 hash_order_deterministic, os_command_*, os_tempfile, and tests/fail/hashmap_*.
 
@@ -3709,7 +3709,9 @@ bodies from the table `@kl.every.bodies` (milestone Q2).
 own `test fn`s, the language server's stored answers, the frozen probes and
 mutants, the debug checks, the fixed point and the suite. `--quick` thins
 the corpus gates; `--only` and `--skip` pick gates; `--klc K` tests another
-klc. It takes about an hour on a busy machine. The suite alone (tests/suite.rs,
+klc. It takes about an hour on a busy machine. It needs python3, the host
+clang and, for its `suite` gate, a Rust toolchain with cargo (building klc
+needs no Rust; the suite stays in Rust by choice). The suite alone (tests/suite.rs,
 which also checks the guide and README.md; package `kl-suite`, the only Rust
 package left, which builds no compiler) runs against `build/klc`, or against
 another klc with `KLC`:

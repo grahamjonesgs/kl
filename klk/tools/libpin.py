@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""klc's embedded library (SH6h; SH6's design §6.3; before it SH3e2's pin, OPEN_ITEMS §1h item
-18): writes klk/libtext.kl, the text of each library file (lib/*.kl as modules.kl reads them) and
-of runtime/klrt.c, with their FNV-1a digests and sizes. Both programs, `klc` (klk/main.kl) and
-`klc-tools` (klk/tools.kl), embed it, so a klc is one self-contained file, as the Rust klc is
-with `include_str!`: it reads no library from the disk. (`--libdir DIR` and KLK_LIB stay as a
-hidden developer check: the directory's texts, and DIR/../runtime/klrt.c, must be these.)
+"""klc's embedded library (SH6h; SH6's design §6.3; before it SH3e2's pin, OPEN_ITEMS_HISTORY §1h item
+18): writes klk/libtext.kl, the text of each library file (lib/*.kl as modules.kl reads them) and of
+runtime/klrt.c, with their FNV-1a digests and sizes. Both programs, `klc` (klk/main.kl) and
+`klc-tools` (klk/tools.kl), embed it, so a klc is one self-contained file, as the Rust klc is with
+`include_str!`: it reads no library from the disk. (`--libdir DIR` and KLK_LIB stay as a hidden
+developer check: the directory's texts, and DIR/../runtime/klrt.c, must be these.)
 
 `VERSION` is one digest of them all: `klc` gives it to `klc-tools` (KLC_TOOLS_VERSION), which
 refuses to run for a `klc` built with another library.

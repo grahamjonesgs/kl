@@ -12,7 +12,8 @@ bind). The plans are archives:
 |---|---|
 | `SELF_HOSTING_PLAN.md` (the plan; "PLAN" below) | Writing klk: one numbered section per step, "as built", with its decisions, reviews and measurements. About 22,000 lines. Search for `## N. CODE` to find a step. |
 | `KL_LANGUAGE_PLAN.md` (the language plan) | The language, by milestone: design, decisions (`LD`, `VB`, ...), reviews, fixes. About 52,000 lines. |
-| `OPEN_ITEMS.md` | What was chosen next, what is still open, and "Fixed during self-hosting (KFn)" entries. |
+| `OPEN_ITEMS.md` | What is still open, deferred or parked, by topic. |
+| `OPEN_ITEMS_HISTORY.md` | The old open-items file, verbatim: what was chosen and done, and the "Fixed during self-hosting (KFn)" entries. |
 | `DECISIONS_FOR_GRAHAM.md` | Decisions made by Claude and waiting for review (SH2c2b to SH5f1). |
 
 A code is a reference, not a requirement. Nothing in the source depends on it.
@@ -185,13 +186,13 @@ oracle-driven port: klk must agree with the Rust klc on every program, verdict a
 ## KF: klk fixes (220 references, 23 distinct)
 
 Bugs in klc or klk found while building klk, fixed under Graham's decision of 2026-12-09, each a
-branch with its own plan section and an OPEN_ITEMS entry ("Fixed during self-hosting (KFn)").
+branch with its own plan section (the entries so far: "Fixed during self-hosting (KFn)" in OPEN_ITEMS_HISTORY).
 
 | code | meaning | plan |
 |---|---|---|
-| `KF1` | klc crashes and overflows: pattern depth now counted (512), `==` byte counts, huge `[v; n]` globals | OPEN_ITEMS 1h |
-| `KF2` | klc blow-ups: adapter chains doubling compile time, deep nesting, stack sizing | OPEN_ITEMS 1h |
-| `KF3` | generic instance in a signature doubling the check; `unsafe fn` as a value; "klc bug" leaking | OPEN_ITEMS 1h |
+| `KF1` | klc crashes and overflows: pattern depth now counted (512), `==` byte counts, huge `[v; n]` globals | OPEN_ITEMS_HISTORY 1h |
+| `KF2` | klc blow-ups: adapter chains doubling compile time, deep nesting, stack sizing | OPEN_ITEMS_HISTORY 1h |
+| `KF3` | generic instance in a signature doubling the check; `unsafe fn` as a value; "klc bug" leaking | OPEN_ITEMS_HISTORY 1h |
 | `KF9` | the first Fable review's crash and blow-ups, and klk's usage text | 63 |
 | `KF10`, `KF11`, `KF12` | help text; a `--timeout` past a Duration; stdout and non-UTF-8 arguments | 69 |
 | `KF13` | two checker blow-ups klc had fixed | 77 |

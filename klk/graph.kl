@@ -697,7 +697,7 @@ pub struct LoopCtx {
 /// The arms of `expr_kind`, called through these values, which LLVM can't
 /// see through: inlined (each is called once), they would make that
 /// function's frame, which every level of an expression's recursion holds,
-/// the sum of all theirs (Kl has no `noinline`, OPEN_ITEMS §1h 38).
+/// the sum of all theirs (Kl has no `noinline`, OPEN_ITEMS_HISTORY §1h 38).
 pub struct Outlined {
     ek: [64]fn(*Bd, i64, i64) -> i64,
 }
