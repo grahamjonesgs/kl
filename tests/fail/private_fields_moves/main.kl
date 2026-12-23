@@ -1,0 +1,14 @@
+// The moving rules look through private fields (PF1): a struct with a private String moves.
+// klc-env: KLC_PRIVATE_FIELDS=1
+use geo;
+
+fn main() {
+    let a = geo.named("a");
+    let b = a;
+    print(a.n, b.n, "\n");
+}
+
+// error: main.kl:8:11: error: `a.n` is used here, but `a` was moved
+// error: main.kl:7:13: note: `a` is moved here
+// error: = note: `a` is a geo.Named, which owns memory: `let`, assignment, passing it by value and returning it move it. To use it without moving it, lend it (a function whose parameter is a view, `*T` or `[]T`, borrows it), copy it with `clone(a)`, or give it a new value before using it again
+// error: 1 error found

@@ -2940,6 +2940,7 @@ impl Parser {
         self.expect(Tok.LBrace, "`{`")?;
         var fields: [dyn]i64 = [];
         while !self.at(Tok.RBrace) {
+            let public = self.field_pub()?;
             let fname = self.ident("a field name")?;
             self.expect(Tok.Colon, "`:` and the field's type")?;
             let ty = self.type_expr()?;
@@ -2949,7 +2950,7 @@ impl Parser {
                 let n = self.int_lit("the bitfield's width in bits (`bits 3`)")?;
                 bits = Some(NumSpan { v: n.v, span: at.to(n.span) });
             }
-            fields.push(put(&self.tree.fields, FieldDecl { name: fname, ty: ty, bits: bits }));
+            fields.push(put(&self.tree.fields, FieldDecl { public: public, name: fname, ty: ty, bits: bits }));
             if !self.eat(Tok.Comma) {
                 break;
             }
@@ -2958,6 +2959,30 @@ impl Parser {
         let ll = self.list(lifetimes[..]);
         let fl = self.list(fields[..]);
         Ok(StructDecl { name: name, public: false, generics: generics, views: views, lifetimes: ll, fields: fl, attrs: ast.empty(), union: union })
+    }
+
+    /// A field's `pub`, taken if it is there (PF1). `pub` is a marker before a name only: `pub:
+    /// T` is a field called `pub`.
+    fn field_pub(var self) -> Result<bool, ()> {
+        if !self.at_word(symtab.W_PUB) {
+            return Ok(false);
+        }
+        if self.peek_at(1) == Tok.LParen {
+            self.diags.error(self.span(), format("a field's `pub` takes no `(...)`: a field is private to its module, or `pub`"));
+            return Err(());
+        }
+        if !is_ident(self.peek_at(1)) {
+            return Ok(false);
+        }
+        self.bump();
+        Ok(true)
+    }
+
+    /// A `pub` where none may be (on an enum's variant or value, a device's register or a
+    /// register's field): refused, and passed over. `msg` says why.
+    fn no_pub_here(var self, msg: str) {
+        self.diags.error(self.span(), format(msg, ": leave out `pub`"));
+        self.bump();
     }
 
     fn enum_decl(var self) -> Result<EnumDecl, ()> {
@@ -2976,12 +3001,18 @@ impl Parser {
         self.expect(Tok.LBrace, "`{`")?;
         var variants: [dyn]i64 = [];
         while !self.at(Tok.RBrace) {
+            if self.at_word(symtab.W_PUB) && is_ident(self.peek_at(1)) {
+                self.no_pub_here("an enum's variants are as visible as the enum");
+            }
             let vname = self.ident("a variant name")?;
             var fields: Option<List> = None;
             if self.at(Tok.LParen) {
                 let open = self.bump().span;
                 var tys: [dyn]i64 = [];
                 while !self.at(Tok.RParen) {
+                    if self.at_word(symtab.W_PUB) && self.value_pub() {
+                        self.no_pub_here("an enum's values are as visible as the enum");
+                    }
                     tys.push(self.type_expr()?);
                     if !self.eat(Tok.Comma) {
                         break;
@@ -3022,6 +3053,15 @@ impl Parser {
         Ok(EnumDecl { name: name, public: false, generics: generics, views: views, lifetimes: ll, tag: tag, variants: vl, attrs: ast.empty() })
     }
 
+    /// Is the `pub` here, in a variant's `(...)`, a marker before a type (`A(pub i64)`), not a
+    /// type called `pub` (`A(pub)`, `A(pub.T)`, `A(pub<T>)`)?
+    fn value_pub(self) -> bool {
+        match self.peek_at(1) {
+            Tok.Ident(_) | Tok.Star | Tok.LBracket | Tok.LParen | Tok.Fn => true,
+            _ => false,
+        }
+    }
+
     /// An integer literal (an address, offset or bit number) and its span.
     fn int_lit(var self, what: str) -> Result<NumSpan, ()> {
         if let Tok.Int(v) = self.peek() {
@@ -3047,6 +3087,9 @@ impl Parser {
         var regs: [dyn]i64 = [];
         var irqs: [dyn]i64 = [];
         while !self.at(Tok.RBrace) {
+            if self.at_word(symtab.W_PUB) && (self.peek_at(1) == Tok.Ident(symtab.W_REG) || self.peek_at(1) == Tok.Ident(symtab.W_INTERRUPT)) {
+                self.no_pub_here("a device's registers and interrupts are always visible");
+            }
             if self.at_word(symtab.W_REG) {
                 let start = self.pos;
                 self.bump();
@@ -3141,6 +3184,9 @@ impl Parser {
         var fields: [dyn]i64 = [];
         if self.eat(Tok.LBrace) {
             while !self.at(Tok.RBrace) {
+                if self.at_word(symtab.W_PUB) && is_ident(self.peek_at(1)) {
+                    self.no_pub_here("a register's fields are always visible");
+                }
                 let fname = self.ident("a field name")?;
                 self.expect(Tok.Colon, "`:` and the field's bits (`bit N` or `bits HI..LO`)")?;
                 var single = false;
@@ -6515,6 +6561,22 @@ test fn parse_turbofish_and_tuple_index_errors() {
     assert_eq(p.diags.list[0].fixes.len, 1);
     // A tuple's element is a plain decimal.
     assert_eq(Parser.ut_errors_of("fn f() { t.0x1; t.01; }"), "11..14 a tuple's element is named by a plain decimal number (`t.0`, `t.1`), without a leading zero, `_`, prefix or suffix\n18..20 a tuple's element is named by a plain decimal number (`t.0`, `t.1`), without a leading zero, `_`, prefix or suffix\n");
+}
+
+test fn parse_field_pub() {
+    // `pub` before a name marks the field; `pub:` is a field called `pub` (PF1).
+    var pm = Parser.ut_module();
+    let p = Parser.ut_of("pub struct S { a: i64, pub b: i64, pub: i64, pub pub: i64, pub bits: u8 bits 3 }", &pm);
+    assert_eq(p.ut_errors(), "");
+    var out: String = [];
+    for f in p.tree.fields.iter() {
+        append(&out, if f.public { "pub " } else { "" }, p.sy.text(f.name.name), "; ");
+    }
+    assert_eq(out[..], "a; pub b; pub; pub pub; pub bits; ");
+    assert_eq(Parser.ut_errors_of("struct S { pub(crate) a: i64 }"), "11..14 a field's `pub` takes no `(...)`: a field is private to its module, or `pub`\n");
+    // Not on an enum's variants or values; a type may be called `pub`.
+    assert_eq(Parser.ut_errors_of("enum E { A(pub), B(pub.T), C(pub<i64>, i64) }"), "");
+    assert_eq(Parser.ut_errors_of("enum E { pub A, B(pub i64) }"), "9..12 an enum's variants are as visible as the enum: leave out `pub`\n18..21 an enum's values are as visible as the enum: leave out `pub`\n");
 }
 
 test fn parse_primaries() {

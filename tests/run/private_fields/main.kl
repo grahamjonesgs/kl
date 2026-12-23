@@ -1,0 +1,79 @@
+// Private fields (PF1, SELF_HOSTING_PLAN §148): what stays allowed when some of a type's fields
+// are private to another module. The program means the same with the check off.
+// klc-env: KLC_PRIVATE_FIELDS=1
+use geo;
+use geo.{Pair, Point};
+use collections;
+
+// A field called `pub`, `pub` or not.
+struct Words {
+    pub: i64,
+    pub b: i64,
+}
+
+// `pub` on a private struct's field does nothing.
+struct Local {
+    pub a: i64,
+    b: i64,
+}
+
+fn main() {
+    let w = Local { a: 1, b: 2 };
+    print(w.a + w.b, "\n");
+    let p = Point { x: 3, y: 4 };
+    let Point { x, y } = p;
+    print(x + y, "\n");
+
+    // Copying, `clone`, `==` and printing see every field.
+    var s = geo.Shape.new("square", 4);
+    let t = clone(s);
+    print(s == t, " ", s.title(), "\n");
+    s.at.x = 10;
+    s.at = Point { x: 5, y: 6 };
+    s.grow();
+    print(s == t, " ", geo.sides(&s), " ", geo.sides(&t), "\n");
+    print(s, "\n");
+    let geo.Shape { at, .. } = s;
+    print(at.x, "\n");
+    match t {
+        geo.Shape { .. } => print("a shape\n"),
+    }
+
+    let q = Pair.<i64, u8>.of(1, 2);
+    let r = geo.swapped(&q);
+    print(r.a, " ", *r.second(), "\n");
+    let o = Pair.<i64, i64>.of(1, 5);
+    print(geo.counter(&o), "\n");
+    print(offset_of(geo.Shape, at) < size_of(geo.Shape), " ", geo.wire().kind, "\n");
+    let u = geo.Bits { u: 0x3ff0000000000000 };
+    unsafe {
+        print(u.u != 0, "\n");
+    }
+
+    // The library is one crate: its modules name each other's private fields, and a program's
+    // instances of its types are no business of the program's module.
+    var m: collections.HashMap<String, i64> = collections.HashMap.new();
+    m.insert(format("a"), 1);
+    m.insert(format("b"), 2);
+    var sum = 0;
+    for v in m.values() {
+        sum += v;
+    }
+    print(sum, "\n");
+    let xs = [1, 2, 3, 4].iter().map(|x| *x * 2).filter(|x| *x > 2).collect.<[dyn]i64>();
+    print(xs.len, "\n");
+}
+
+// out: 3
+// out: 7
+// out: true square
+// out: false 15 9
+// out: Shape { at: Point { x: 5, y: 6 }, name: "square", sides: 5 }
+// out: 5
+// out: a shape
+// out: 2 1
+// out: 6
+// out: true 7
+// out: true
+// out: 3
+// out: 3

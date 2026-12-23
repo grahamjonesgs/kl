@@ -1,0 +1,27 @@
+struct Hidden {
+    n: i64,
+}
+
+// `area`, `label` and `hidden` are the module's own; `hidden` is of a private type, which a `pub`
+// field couldn't be.
+pub struct Square {
+    pub side: i64,
+    area: i64,
+    label: fn(i64) -> i64,
+    hidden: Hidden,
+}
+
+fn same(x: i64) -> i64 {
+    x
+}
+
+impl Square {
+    pub fn new(side: i64) -> Square {
+        Square { side: side, area: side * side, label: same, hidden: Hidden { n: side } }
+    }
+
+    /// Here `x.area` and `x.label(1)` are the fields.
+    pub fn inside(self) -> i64 {
+        self.area + (self.label)(1) + self.label(1) + self.hidden.n
+    }
+}

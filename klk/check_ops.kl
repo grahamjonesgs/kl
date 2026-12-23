@@ -1123,17 +1123,14 @@ impl Ck {
                     self.error(f.span, format("the tuple ", sname, " has no element ", fname));
                     return self.err(span);
                 }
-                var fl: String = [];
-                var cands: [dyn]String = [];
-                for fd in self.g.tys.structs[sid].fields.iter() {
-                    if fl.len > 0 {
-                        append(&fl, ", ");
-                    }
-                    append(&fl, fd.name);
-                    cands.push(fd.name.clone());
-                }
+                let fl = self.fields_shown(sid, f.span);
+                let cands = self.fields_seen(sid, f.span);
                 let d = Diag.error(f.span, format("struct `", sname, "` has no field `", fname, "`")).note(None, format("its fields are: ", fl));
                 self.diags.push(d.did_you_mean(fname[..], f.span, cands[..], "did_you_mean/check:layout#1"));
+                return self.err(span);
+            }
+            if !self.field_visible(sid, k, f.span) {
+                self.private_field(sid, k, f.span);
                 return self.err(span);
             }
         }

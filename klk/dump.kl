@@ -527,7 +527,12 @@ fn t_outlives(o: *String, c: Ctx, i: i64) {
 
 fn field_decl(o: *String, c: Ctx, i: i64) {
     let f = c.a.fields[i];
-    append(o, "FieldDecl { name: ");
+    append(o, "FieldDecl { ");
+    // (Only when it is: the dumps of the time before `pub` fields stay as they are.)
+    if f.public {
+        append(o, "public: true, ");
+    }
+    append(o, "name: ");
     ident(o, c, f.name);
     append(o, ", ty: ");
     ty(o, c, f.ty);

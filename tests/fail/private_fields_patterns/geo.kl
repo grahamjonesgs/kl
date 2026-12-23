@@ -1,0 +1,23 @@
+pub struct Circle {
+    pub x: i64,
+    pub y: i64,
+    r: i64,
+    s: i64,
+}
+
+impl Circle {
+    pub fn new(r: i64) -> Circle {
+        Circle { x: 1, y: 2, r: r, s: 0 }
+    }
+}
+
+struct Index {
+    n: i64,
+}
+
+// A private type is allowed in a private field, not in a `pub` one.
+pub struct Table {
+    ix: Index,
+    pub shown: Index,
+    pub n: i64,
+}

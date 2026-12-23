@@ -913,8 +913,10 @@ pub fn impl_clashes(g: *Names, diags: *Diags) {
             var tn: String = [];
             match g.tys.traits.impls[idx].head {
                 Head.Struct(s) => {
-                    for f in g.tys.structs[s].fields.iter() {
-                        if f.name == mname {
+                    // (A field the `impl`'s module can't see hides nothing there: PF1.)
+                    let here = g.mods.at(g.funcs[fid].span.lo as i64);
+                    for i in 0..g.tys.structs[s].fields.len {
+                        if g.tys.structs[s].fields[i].name == mname && g.field_open(s, i, here) {
                             what = "field";
                             tn = g.tys.structs[s].name.clone();
                         }

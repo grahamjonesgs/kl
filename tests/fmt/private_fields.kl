@@ -1,0 +1,5 @@
+pub struct A{pub  x:i64,y :i64,pub
+// c
+z:u8 bits 3,pub:i64}
+union B { pub a:u8 , b : i8 }
+struct C{ pub pub:i64 }

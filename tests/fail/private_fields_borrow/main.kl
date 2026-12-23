@@ -1,0 +1,15 @@
+// The borrowing rules look through private fields (PF1): that a struct holds a view is
+// a matter of all its fields.
+// klc-env: KLC_PRIVATE_FIELDS=1
+use geo;
+
+fn main() {
+    var s = format("some words");
+    let w = geo.words(s[..]);
+    append(&s, "!");
+    print(w.n, w.text(), "\n");
+}
+
+// error: main.kl:9:5: error: cannot append to `s` while a read-only view of `s[..]` is in use
+// error: main.kl:8:13: note: the view is taken here
+// error: main.kl:10:16: note: and used here, later

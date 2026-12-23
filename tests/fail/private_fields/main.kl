@@ -1,0 +1,92 @@
+// Private fields (PF1): a field without `pub` can be named only in the module that declares the
+// struct (its file and its parts), in every form a field is named in.
+// klc-env: KLC_PRIVATE_FIELDS=1
+use geo;
+use geo.{Pair};
+use process;
+
+fn generic<T>(p: *const Pair<T, T>) -> i64 {
+    let v = &p.b;
+    1
+}
+
+fn closed(k: geo.Closed) -> i64 {
+    k.pp + k.p
+}
+
+fn main() {
+    var c = geo.Circle.new(geo.Point { x: 1, y: 2 }, 5);
+    print(c.centre.x, " ", c.radius(), "\n");
+    print(c.r, "\n");
+    c.r = 7;
+    let v = &c.r;
+    print(c.on(3), "\n");
+    let d = geo.Circle { centre: geo.Point { x: 1, y: 2 }, r: undefined_name, on: null };
+    let e = geo.Circle { centre: geo.Point { x: 1, y: 2 } };
+    let g = Pair { a: 1, b: None };
+    let k = geo.Closed {};
+    let k2 = geo.Closed { p: 1, q: [1, true], z: 3 };
+    let q = Pair.<i64, i64>.of(1, 2);
+    print(q.a + q.b, "\n");
+    print(offset_of(geo.Circle, centre), offset_of(geo.Circle, r), "\n");
+    print(offset_of(Pair<i64, u8>, b), "\n");
+    let f = |x: i64| x + c.r;
+    print(geo.ring(&c).inner, "\n");
+    let w = geo.Bits { f: 1.0 };
+    let u = geo.Bits { u: 1 };
+    unsafe {
+        print(u.u, " ", u.f, "\n");
+    }
+    print(c.radias, c.nothing(), "\n");
+    let o = process.ExitStatus { raw: 0 };
+    let n = [1, 2, 3].iter();
+    print(n.at, n.s, "\n");
+}
+
+// error: main.kl:9:16: error: the field `b` of `geo.Pair` is private to module `geo`
+// error: geo.kl:39:5: note: `b` is declared here, without `pub`
+// error: geo.kl: `pub b: B`
+// error: main.kl:14:7: error: struct `geo.Closed` has no field `pp`
+// error: = note: its fields are: all private
+// error: main.kl:14:14: error: the field `p` of `geo.Closed` is private to module `geo`
+// error: geo.kl:50:5: note: `p` is declared here, without `pub`
+// error: geo.kl: `pub p: i64`
+// error: main.kl:20:13: error: the field `r` of `geo.Circle` is private to module `geo`
+// error: geo.kl:11:5: note: `r` is declared here, without `pub`
+// error: geo.kl: `pub r: i64`
+// error: main.kl:21:7: error: the field `r` of `geo.Circle` is private to module `geo`
+// error: main.kl:22:16: error: the field `r` of `geo.Circle` is private to module `geo`
+// error: main.kl:23:13: error: the field `on` of `geo.Circle` is private to module `geo`
+// error: geo.kl:12:5: note: `on` is declared here, without `pub`
+// error: geo.kl: `pub on: fn(i64) -> i64`
+// error: main.kl:24:13: error: `geo.Circle` can't be built here: its fields `r`, `on` are private to module `geo`
+// error: = note: a struct literal gives every field, so only module `geo` can write one
+// error: = help: call a function of `geo` that makes one: `geo.Circle.new`, `geo.Circle.maybe`
+// error: main.kl:24:63: error: unknown name `undefined_name`
+// error: main.kl:25:13: error: `geo.Circle` can't be built here: its fields `r`, `on` are private to module `geo`
+// error: main.kl:26:13: error: `geo.Pair` can't be built here: its field `b` is private to module `geo`
+// error: = help: call a function of `geo` that makes one: `geo.Pair.of`
+// error: main.kl:27:13: error: `geo.Closed` can't be built here: its fields `p`, `q` are private to module `geo`
+// error: main.kl:28:14: error: `geo.Closed` can't be built here: its fields `p`, `q` are private to module `geo`
+// error: main.kl:28:36: error: mismatched types: expected i64, found [2]bool
+// error: main.kl:28:37: error: mismatched types: expected bool, found i64
+// error: main.kl:30:19: error: the field `b` of `geo.Pair` is private to module `geo`
+// error: main.kl:31:64: error: the field `r` of `geo.Circle` is private to module `geo`
+// error: main.kl:32:36: error: the field `b` of `geo.Pair` is private to module `geo`
+// error: main.kl:33:28: error: the field `r` of `geo.Circle` is private to module `geo`
+// error: main.kl:34:24: error: the field `inner` of `geo.Ring` is private to module `geo`
+// error: geo_more.kl:5:5: note: `inner` is declared here, without `pub`
+// error: geo_more.kl: `pub inner: i64`
+// error: main.kl:35:24: error: the field `f` of `geo.Bits` is private to module `geo`
+// error: geo.kl:56:5: note: `f` is declared here, without `pub`
+// error: geo.kl: `pub f: f64`
+// error: main.kl:38:27: error: the field `f` of `geo.Bits` is private to module `geo`
+// error: main.kl:40:13: error: struct `geo.Circle` has no field `radias`
+// error: = note: its fields are: centre (and private ones)
+// error: main.kl:40:23: error: struct `geo.Circle` has no method `nothing`
+// error: = note: its methods are: radius; its fields are: centre (and private ones)
+// error: main.kl:41:13: error: `process.ExitStatus` can't be built here: its field `raw` is private to module `process`
+// error: = note: a struct literal gives every field, so only the library can write one
+// error: main.kl:43:13: error: struct `iter.Iter<i64>` has no field `at`
+// error: main.kl:43:19: error: the field `s` of `iter.Iter` is private to module `iter`
+// error: 27 errors found

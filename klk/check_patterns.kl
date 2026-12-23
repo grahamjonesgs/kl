@@ -836,7 +836,11 @@ impl Ck {
                 let site = if self.g.tys.structs[id].bit_width(pos).is_some() { "ide.use_/check:struct_pattern#2" } else { "ide.use_/check:struct_pattern#3" };
                 ide.use_(&self.g.rec, fp.name.span, Def.Field(id, pos), site);
             }
-            if pos >= 0 && self.g.tys.structs[id].bit_width(pos).is_some() {
+            if pos >= 0 && !self.field_visible(id, pos, fp.name.span) {
+                named[pos] = true;
+                self.private_field(id, pos, fp.name.span);
+                self.sub_pattern(fp.pat, types.ERROR, true, multi, false, seen);
+            } else if pos >= 0 && self.g.tys.structs[id].bit_width(pos).is_some() {
                 named[pos] = true;
                 self.diags.push(Diag.error(fp.name.span, format("`", dname, ".", fname, "` is a bitfield, which a pattern can't name"))
                     .help(format("leave it to `..`, and read it as `x.", fname, "`")));
@@ -849,22 +853,26 @@ impl Ck {
                 let ft = self.g.tys.structs[id].fields[pos].ty;
                 out[pos] = self.sub_pattern(fp.pat, ft, false, multi, false, seen);
             } else {
-                var cands: [dyn]String = [];
-                for f in self.g.tys.structs[id].fields.iter() {
-                    cands.push(f.name.clone());
-                }
+                let cands = self.fields_seen(id, fp.name.span);
                 let d = Diag.error(fp.name.span, format("struct `", dname, "` has no field `", fname, "`"));
                 self.diags.push(d.did_you_mean(fname[..], fp.name.span, cands[..], "did_you_mean/check:struct_pattern#2"));
                 self.sub_pattern(fp.pat, types.ERROR, true, multi, false, seen);
             }
         }
         var missing: [dyn]String = [];
+        var hidden = false;
         for i in 0..nf {
             if !named[i] {
+                hidden = hidden || !self.field_visible(id, i, name.span);
                 missing.push(format("`", self.g.tys.structs[id].fields[i].name, "`"));
             }
         }
-        if !rest && missing.len > 0 {
+        if !rest && hidden {
+            // (Naming them isn't open to this module: PF1.)
+            let mn = self.module_shown(id);
+            self.diags.push(Diag.error(pspan, format("this pattern doesn't name every field of `", hir.shown_msg(dname[..]), "`, and some are private to module `", mn, "`"))
+                .help(format("end the pattern with `..`")));
+        } else if !rest && missing.len > 0 {
             let s = if missing.len == 1 { "" } else { "s" };
             self.diags.push(Diag.error(pspan, format("this pattern doesn't name the field", s, " ", names.join(missing[..], ", "), " of `", dname, "`"))
                 .help(format("name each field, or end the pattern with `..` to ignore the others")));
