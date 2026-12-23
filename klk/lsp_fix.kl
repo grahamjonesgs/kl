@@ -1,5 +1,5 @@
-//! The language server's quick fixes (from klc's lsp_fix.rs): `textDocument/codeAction` of kind
-//! `quickfix`. Stage: tools (lsp). Entry point: `code_actions` (called by lsp.kl).
+//! The language server's quick fixes: `textDocument/codeAction` of kind `quickfix`. Stage: tools
+//! (lsp). Entry point: `code_actions` (called by lsp.kl).
 //!
 //! Most fixes come with the diagnostics: the checker attaches a `Fix` (diag.kl) where the change
 //! is a precise text edit. Two need what only the language server knows, the files: `use m;` for
@@ -10,7 +10,7 @@
 //! document whose range meets the request's, wherever it was found (the document's own analysis
 //! or its program's), and its edits may change other files (never klc's library).
 //!
-//! Lints (L2, SELF_HOSTING_PLAN §129): a lint's diagnostic (lsp_base.kl `Analysis.lints`) offers
+//! Lints: a lint's diagnostic (lsp_base.kl `Analysis.lints`) offers
 //! its fixes as the checker's are offered, but those that are probes (`Analysis.probes`) only
 //! when the program with their edits checks; and every named warning of a linted analysis (a
 //! rule's or one of klc's own) offers "allow `NAME` on `ITEM`" (`allow_on_item`), unless the
@@ -48,7 +48,7 @@ struct LC {
     ch: f64,
 }
 
-/// Is an LSP position before another (klc's `before`)?
+/// Is an LSP position before another?
 fn before(x: LC, y: LC) -> bool {
     x.line < y.line || (x.line == y.line && x.ch < y.ch)
 }
@@ -106,7 +106,7 @@ fn clamp(x: i64, len: i64) -> i64 {
 
 /// Where `use m;` goes in file `k`: just after its last `use`'s `;`, else above its first item
 /// (and the item's doc comment) when that line holds only the item, else at the first token
-/// (never inside a comment); the text to insert (klc's `use_insertion`).
+/// (never inside a comment); the text to insert.
 fn use_insertion(a: *const Analysis, k: i64, m: str) -> Option<Edit> {
     if k < 0 || k >= a.mm.list.len || k >= a.src.files.len {
         return None;
@@ -150,7 +150,7 @@ fn use_insertion(a: *const Analysis, k: i64, m: str) -> Option<Edit> {
 }
 
 /// Does `m` name a local, parameter or item of file `k` (so `m.x` there isn't a module's item, and
-/// `use m;` would clash; klc's `names_something`)?
+/// `use m;` would clash)?
 fn names_something(a: *const Analysis, k: i64, m: str) -> bool {
     for l in a.index.locals.iter() {
         if l.name[..] == m && lsp_common.mod_at(a, l.decl.lo as i64) == k {
@@ -182,8 +182,7 @@ fn file_in(dir: *const Option<String>, m: str) -> bool {
     }
 }
 
-/// Can a program in `dir` `use` a module `m`: one of klc's libraries, or `m.kl` there (klc's
-/// `module_exists`)?
+/// Can a program in `dir` `use` a module `m`: one of klc's libraries, or `m.kl` there?
 fn module_exists(dir: *const Option<String>, m: str) -> bool {
     for n in modules.LIBRARY_NAMES.iter() {
         if *n == m {
@@ -193,7 +192,7 @@ fn module_exists(dir: *const Option<String>, m: str) -> bool {
     file_in(dir, m)
 }
 
-/// The directory of file `k` of the analysis (klc's `dir_of`).
+/// The directory of file `k` of the analysis.
 fn dir_of(a: *const Analysis, k: i64) -> Option<String> {
     var p: String = [];
     if k == 0 {
@@ -232,7 +231,9 @@ fn words_ok(s: str) -> bool {
     true
 }
 
-/// The fixes of diagnostic `d` of analysis `a` (klc's `offers`).
+/// The fixes of diagnostic `d` of analysis `a`: those the checker attached, `use m;`, `pub`, and
+/// the server's own (lsp_qfix.kl; all but "name the lifetime" only when the program with their
+/// edits checks).
 fn offers(a: *Analysis, d: *const Diag, target: str) -> [dyn]Offer {
     var out: [dyn]Offer = [];
     for fx in d.fixes.iter() {
@@ -264,8 +265,7 @@ fn offers(a: *Analysis, d: *const Diag, target: str) -> [dyn]Offer {
     }
     if let Some(m) = wanted {
         let dir = dir_of(a, k);
-        // Milestone I (plan §28.3.9): `use ops;` only where it reaches klc's library, not the
-        // program's own `ops.kl` hiding it.
+        // `use ops;` only where it reaches klc's library, not the program's own `ops.kl` hiding it.
         let lib_shadow = (m[..] == "ops" || m[..] == "num" || m[..] == "iter") && file_in(&dir, m[..]);
         if !is_builtin(a, k) && a.mm.used(k, m[..]).is_none() && !names_something(a, k, m[..]) && module_exists(&dir, m[..]) && !lib_shadow {
             if let Some(e) = use_insertion(a, k, m[..]) {
@@ -316,19 +316,21 @@ fn offers(a: *Analysis, d: *const Diag, target: str) -> [dyn]Offer {
             out.push(Offer { title: format("make `", name, "` `pub`"), edits: es, site: format("lspfix/lsp_fix:offers#2") });
         }
     }
-    // "name the lifetime the result lives for" (milestone LT3a, E2's help).
+    // "name the lifetime the result lives for" (the checker's help for a result with no input to
+    // take a lifetime from).
     let ni = lsp_qfix.name_it_fix(a, d);
     for o in ni.iter() {
         out.push(o.clone());
     }
-    // "name `t`'s lifetime" (milestone LT1+, T3), offered only when the program then checks.
+    // "name `t`'s lifetime" (a view parameter the function stores), offered only when the program
+    // then checks.
     let sf = lsp_qfix.setter_fix(a, d);
     for o in sf.iter() {
         if lsp_rename.fix_checks(a, o.edits[..], d, target) {
             out.push(o.clone());
         }
     }
-    // LT2's quick fixes (milestone LT3b): "collect `String`s", `(*w).len`; and LT2x's.
+    // The iterator fixes ("collect `String`s", `(*w).len`) and the lifetime ones for a `box dyn`.
     let itf = lsp_qfix.iter_fixes(a, d);
     for o in itf.iter() {
         if lsp_rename.fix_checks(a, o.edits[..], d, target) {
@@ -340,7 +342,7 @@ fn offers(a: *Analysis, d: *const Diag, target: str) -> [dyn]Offer {
 
 /// Does the item declared at `decl` show a type of its module that isn't `pub` (in a function's
 /// parameters or result, a struct's fields, an enum's variants, a variable's type)? Then `pub`
-/// alone would be an error (the review's r06): no fix is offered (klc's `shows_private_type`).
+/// alone would be an error: no fix is offered.
 fn shows_private_type(a: *const Analysis, decl: Span) -> bool {
     let te = lsp_base.end(a);
     var tys: [dyn]i64 = [];
@@ -465,7 +467,7 @@ fn walk_named(a: *const Analysis, t: i64, named: *[dyn]String, seen: *[dyn]i64) 
 }
 
 /// An edit of a fix as a TextEdit, with its URI; a deletion of a word takes the blanks after it
-/// (klc's `text_edit`).
+/// (its range is widened over them).
 fn text_edit(a: *const Analysis, sp0: Span, text: str) -> (String, Json) {
     var sp = sp0;
     if text.len == 0 {
@@ -494,7 +496,8 @@ fn text_edit(a: *const Analysis, sp0: Span, text: str) -> (String, Json) {
 }
 
 /// The quick fixes of analysis `a` for the diagnostics shown on `uri` whose range meets (start,
-/// end) (klc's `actions_in`).
+/// end), by the diagnostics' starts, appended to `out`: a fix whose title and edit are there
+/// already is skipped, and so is one that edits the library.
 fn actions_in(a: *Analysis, uri: str, start: LC, end: LC, target: str, out: *[dyn]Json) {
     // ("Allow on item"'s tokens of a file, made once for the request's diagnostics in it.)
     var lx = lsp_symbols.attr_lex();
@@ -516,8 +519,8 @@ fn actions_in(a: *Analysis, uri: str, start: LC, end: LC, target: str, out: *[dy
             continue;
         }
         var os = offers(a, &d, target);
-        // L2: a lint's fixes; those that are probes only when the program with their edits
-        // checks; and "allow NAME on ITEM".
+        // A lint's fixes: those that are probes only when the program with their edits checks;
+        // and "allow NAME on ITEM".
         if *i >= a.lints && *i - a.lints < a.probes.len && a.probes[*i - a.lints] {
             var kept: [dyn]Offer = [];
             for o in os.iter() {

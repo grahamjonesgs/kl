@@ -333,7 +333,7 @@ impl Cov {
     }
 
     /// Does node `p` match every value?
-    pub fn total(self, p: i64) -> bool {
+    fn total(self, p: i64) -> bool {
         let n = &self.nodes[p];
         if n.tag == P_WILD {
             return true;

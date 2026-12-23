@@ -1,5 +1,5 @@
-//! The borrowing iterators in the language server (from klc's lsp_iter.rs; the hover and go to
-//! definition parts, the quick fixes are lsp_qfix.kl's). Stage: tools (lsp). The built-in
+//! The borrowing iterators in the language server (the hover, signature help and go to
+//! definition parts; the quick fixes are lsp_qfix.kl's). Stage: tools (lsp). The built-in
 //! methods are `iter`, `iter_mut`, `bytes`, `copied` and `cloned`, whose results are the
 //! borrowing iterator types of lib/iter.kl.
 //!
@@ -18,14 +18,15 @@ use lsp_base;
 use lsp_base.{Analysis};
 use lsp_common.{md_code, show};
 
-/// The borrowing iterators' built-in methods (milestone LT2).
+/// The borrowing iterators' built-in methods (the methods the checker types as one of lib/iter.kl's
+/// borrowing iterators).
 let BUILTINS: [5]str = ["iter", "iter_mut", "bytes", "copied", "cloned"];
 
-/// The line of a type a program can't write yet (LD453).
+/// The hover's line for a type a program can't write yet (see `unwritable`).
 pub let UNWRITABLE: str = "klc's type: a program can't write it (an adapter of klc's library given a view, plan §38.29)";
 
 /// Can't a program write type `t` yet: an instance of one of klc's lib/*.kl generic structs with a
-/// type argument it refuses, at any depth (klc's `unwritable`)?
+/// type argument it refuses, at any depth?
 pub fn unwritable(a: *Analysis, t: i64) -> bool {
     walk(a, t, 0)
 }
@@ -65,8 +66,8 @@ fn walk(a: *Analysis, t: i64, depth: i64) -> bool {
             let args = a.tys.elems(io.args);
             if lib {
                 for x in args.iter() {
-                    // (One of klc's view structs given a read-only plain view is written as any
-                    // type: milestone LT2u, LD607.)
+                    // (One of klc's view structs given a read-only plain view can be written
+                    // as any type.)
                     if a.tys.storable_arg(*x) != 0 && (!views || a.tys.pva_writable(*x) || a.tys.closure_held(*x)) {
                         return true;
                     }
@@ -89,8 +90,8 @@ fn walk(a: *Analysis, t: i64, depth: i64) -> bool {
     }
 }
 
-/// H1 (LD451): a built-in method's call as checked, `xs.iter() -> iter.Iter<i64>`, with its
-/// element; for the hover at the method's name `span` (klc's `builtin_instance`).
+/// A built-in method's call as checked, `xs.iter() -> iter.Iter<i64>`, with its element; for the
+/// hover at the method's name `span`.
 pub fn builtin_instance(a: *Analysis, span: Span, b: str) -> Option<String> {
     let ty = builtin_result(a, span, b)?;
     let recv = if b == "bytes" { "s" } else if b == "copied" || b == "cloned" { "it" } else { "xs" };
@@ -122,8 +123,7 @@ pub fn builtin_instance(a: *Analysis, span: Span, b: str) -> Option<String> {
 }
 
 /// The type a call of built-in method `b` (its name at `span`) makes, as checked: the smallest
-/// expression holding the name and ending after it, one of lib/iter.kl's types (klc's
-/// `builtin_result`).
+/// expression holding the name and ending after it, one of lib/iter.kl's types.
 pub fn builtin_result(a: *Analysis, span: Span, b: str) -> Option<i64> {
     var known = false;
     for x in BUILTINS {
@@ -169,8 +169,8 @@ pub fn builtin_result(a: *Analysis, span: Span, b: str) -> Option<i64> {
     }
 }
 
-/// H4 (LD454): the borrowing iterators a value of type `t` holds, as the hover of a view instance
-/// lists them (klc's `held_iterators`).
+/// The borrowing iterators a value of type `t` holds, as the hover of a view instance lists
+/// them.
 pub fn held_iterators(a: *Analysis, t: i64) -> [dyn]String {
     let its = a.tys.borrowing_iters(t);
     var out: [dyn]String = [];
@@ -186,8 +186,7 @@ fn key(n: str) -> String {
     diag.replace(s[..], "::", ".")
 }
 
-/// H7 (LD457): go to definition of a built-in method opens the library code that makes it
-/// (klc's `definition`).
+/// Go to definition of a built-in method opens the library code that makes it.
 pub fn definition(a: *const Analysis, b: str) -> Option<Span> {
     if b == "iter" || b == "iter_mut" || b == "bytes" {
         let want = if b == "iter" { "iter.iter_of" } else if b == "iter_mut" { "iter.iter_mut_of" } else { "iter.Bytes.of" };

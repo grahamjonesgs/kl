@@ -1,5 +1,6 @@
-//! The language server's signature help (from klc's lsp_sig.rs): `textDocument/signatureHelp`.
-//! Stage: tools (lsp). Entry points: `signature_help` (called by lsp.kl) and `in_header`.
+//! The language server's signature help: `textDocument/signatureHelp`, the signature of the call
+//! being typed with its active parameter. Stage: tools (lsp). Entry point: `signature_help`
+//! (called by lsp.kl).
 //!
 //! The call around the cursor is found in the document's tokens, so it works on text that
 //! doesn't parse yet: going back from the cursor, the first call's `(` not closed before it (a
@@ -154,7 +155,7 @@ fn builtin_sigs(name: str) -> [dyn]SigInfo {
     }
 }
 
-/// `subst` when there is something to substitute (klc's `sub`).
+/// `subst` when there is something to substitute.
 fn sub(a: *Analysis, t: i64, map: []const Sub) -> i64 {
     if map.len == 0 {
         return t;
@@ -163,7 +164,7 @@ fn sub(a: *Analysis, t: i64, map: []const Sub) -> i64 {
 }
 
 /// The strongest `Fn` bound among a type parameter's bounds `insts` with arguments (the last of
-/// the strongest, Rust's `max_by_key`): its index in `insts`, or -1.
+/// the strongest, as Rust's `max_by_key` picks it): its index in `insts`, or -1.
 fn strongest_fn(a: *const Analysis, insts: []const i64) -> i64 {
     let l = lsp_base.top(a).traits.lang;
     var best = -1;
@@ -181,8 +182,8 @@ fn strongest_fn(a: *const Analysis, insts: []const i64) -> i64 {
     best
 }
 
-/// The `FnOnce` bound among `insts` with arguments `args`: its `Output` binding (klc's `out`:
-/// the first such bound's, if it has one).
+/// The `FnOnce` bound among `insts` with arguments `args`: its `Output` binding (the first such
+/// bound's, if it has one).
 fn fn_once_out(a: *const Analysis, insts: []const i64, args: i64) -> Option<i64> {
     let l = lsp_base.top(a).traits.lang;
     for i in insts.iter() {
@@ -200,8 +201,7 @@ fn fn_once_out(a: *const Analysis, insts: []const i64, args: i64) -> Option<i64>
 }
 
 /// A parameter of an `Fn`-bounded type parameter shows its bound, with what is known
-/// substituted (`f: FnMut(i64) -> B` for `Iterator.map` on a range: plan §30.9, milestone J-b's
-/// tools review MINOR 3).
+/// substituted (`f: FnMut(i64) -> B` for `Iterator.map` on a range: plan §30.9, milestone J-b).
 fn fn_bound(a: *Analysis, t: i64, map: []const Sub) -> Option<String> {
     let Type.Param(p) = a.tys.ty(t) else { return None };
     if p < 0 || p >= lsp_base.top(a).params.len {
@@ -350,8 +350,8 @@ fn fn_type_sig(a: *Analysis, name: str, t: i64) -> Option<SigInfo> {
             return Some(value_sig(a, name, k.name(), ps[..], out));
         }
     }
-    // A trait object of an `Fn` trait (milestone Y, plan §36.11; the built review's tools MINOR
-    // 1): the parameters and result of its type.
+    // A trait object of an `Fn` trait (milestone Y, plan §36.11): the parameters and result of
+    // its type.
     if let Type.DynPtr(dt, _) = a.tys.ty(inner) {
         let k = a.tys.dyn_fn_kind(dt)?;
         let insts = a.tys.dyn_insts(dt);
@@ -424,7 +424,7 @@ fn is_open(k: i64) -> bool {
     k == K_LPAREN || k == K_LBRACKET || k == K_LBRACE
 }
 
-/// The call around the cursor (klc's `call_at`'s result): the index of its `(` in the tokens, the
+/// The call around the cursor: the index of its `(` in the tokens, the
 /// number of commas at its level before the cursor (in the argument the cursor's grouping
 /// parentheses or array are), and the closers of the brackets around the call that its statement
 /// leaves open (`)` or `]`, innermost first, concatenated).
@@ -575,7 +575,8 @@ fn callee_open(toks: []const Token, i: i64) -> i64 {
     if d >= 0 { d } else { i }
 }
 
-/// The lines that start an item (klc's `STARTS`).
+/// The line starts that begin an item: the first such line after the call ends the rest of the
+/// item a probe leaves out.
 let STARTS: [17]str = ["fn ", "pub ", "struct ", "enum ", "impl ", "use ", "extern ", "export ", "unsafe ", "test ", "device ", "let ", "var ", "shared ", "interrupt ", "every ", "///"];
 
 /// Where the first `\n` at or after `at` is (or the text's end).
@@ -590,10 +591,10 @@ fn eol_from(t: str, at: i64) -> i64 {
 /// Probes of the text with the call at `open` closed, so that its item parses: the rest of the
 /// line left out, or the rest of the item.
 fn probes(t: str, b: i64, toks: []const Token, open: i64, off: i64, closers: str) -> [dyn]String {
-    // (`toks` and `off` at positions, the text from `b`: R4b.)
+    // (`toks` and `off` are positions; the text starts at `b`.)
     let at = toks[open].span.hi as i64 - b;
-    // In a `for`'s (or `if`'s, `while`'s, `match`'s) header the probe gives it a body (the tools
-    // review of I-b, MINOR 2: `for x in it.take(`).
+    // In a `for`'s (or `if`'s, `while`'s, `match`'s) header the probe gives it a body (`for x in
+    // it.take(`).
     let end = if in_header(t[..at]) { " {}" } else { ";" };
     let close = format(")", closers, end);
     let eol = eol_from(t, off - b);
@@ -696,8 +697,8 @@ fn callee_def(a: *const Analysis, end: i64) -> Option<Use> {
     Some(Use { span: a.index.uses[best].span, def: a.index.uses[best].def.clone() })
 }
 
-/// The type of the largest expression ending at `hi` (the last of those, Rust's `max_by_key`),
-/// of function type if `fns`.
+/// The type of the largest expression ending at `hi` (the last of those, as Rust's
+/// `max_by_key` picks it), of function type if `fns`.
 fn largest_ending(a: *const Analysis, hi: i64, fns: bool) -> Option<i64> {
     var best: Option<i64> = None;
     var blen = 0;
@@ -898,10 +899,10 @@ fn sigs_unrecorded(a: *Analysis, tk: *const Toks, open: i64, end: i64) -> Option
     Some(one_sig(s))
 }
 
-/// `textDocument/signatureHelp` (klc's `signature_help`): the signatures of the call around the
+/// `textDocument/signatureHelp`: the signatures of the call around the
 /// cursor, or `null`.
 pub fn signature_help(a: *Analysis, uri: str, off0: i64, target: str) -> Option<Json> {
-    // (The tokens and `off` at the analysis' positions, the text from `b`: R4b.)
+    // (The tokens and `off` are at the analysis' positions; the text starts at `b`.)
     let t = format(a.text());
     let b = a.base();
     let off = if off0 - b < t.len { off0 } else { b + t.len };
@@ -993,9 +994,9 @@ pub fn signature_help(a: *Analysis, uri: str, off0: i64, target: str) -> Option<
     Some(Obj.new().put("signatures", Json.Arr(list)).put("activeSignature", json.n(active_sig)).put("activeParameter", json.n(active)).done())
 }
 
-// ---- klc doc's table ----------------------------------------------------------------------------
+// ---- docb.kl's table ----------------------------------------------------------------------------
 
-/// A method's call shape (klc's `method_sig`'s result).
+/// A method's call shape, parsed from a docb.kl signature.
 struct MethodSig {
     head: String,
     params: [dyn]String,

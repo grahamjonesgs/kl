@@ -1,5 +1,5 @@
-//! Named lifetimes and loop labels in the language server (from klc's lsp_lifetimes.rs;
-//! milestone LT3a, plan §38.32): what each `'name` of the document is, hover on a lifetime, go to
+//! Named lifetimes and loop labels in the language server (plan §38.32): what each `'name` of the
+//! document is, hover on a lifetime, go to
 //! the definition and find the references of a lifetime or a label, semantic tokens, and a
 //! function's signature with its elided lifetimes named (the hover's). Stage: tools (lsp).
 //! Entry points: `of` (the document's quoted names, a `Lifetimes`), `hover`, `definition`,
@@ -11,7 +11,7 @@
 //! lifetime is bound by the innermost declaration of its name around it, found from the syntax
 //! tree: a function's `<'a>` (the function), an `impl`'s `impl<'a>` (the block), a struct's or
 //! enum's `<'a>` (the declaration, and every `impl` of the type that writes no lifetime of its
-//! own, which names the declared one: LD6, LD44). `'static` and `'_` are bound by nothing.
+//! own, which names the declared one). `'static` and `'_` are bound by nothing.
 //!
 //! The quoted names are found by lexing the document again (with a table of names of its own:
 //! the analysis' isn't written); the declarations from the merged module (`a.m`, `a.tree`,
@@ -77,7 +77,7 @@ pub enum Owner {
     /// trait's.
     Impl(String, bool),
     /// A struct or enum (`struct Lexer<'a>`), its type's name, and how many lifetimes it declares
-    /// (milestone LT1b-2: two).
+    /// (one or two).
     Decl(String, String, i64),
 }
 
@@ -224,7 +224,7 @@ pub fn collapse(s: str) -> String {
     replace_all(x[..], " >", ">")
 }
 
-/// Rust's `str::replace`.
+/// `s` with every `from` replaced by `to`.
 fn replace_all(s: str, from: str, to: str) -> String {
     var out: String = [];
     var i = 0;
@@ -270,9 +270,8 @@ struct DeclAt {
     first: i64,
 }
 
-/// An `impl` block from token `start`: its own lifetimes, or its type's (LD6). (`writes`: its
-/// header writes a lifetime argument, `impl Lexer<'a>`: that one isn't the declaration's, LT3a2
-/// n1.)
+/// An `impl` block from token `start`: its own lifetimes, or its type's. (`writes`: its header
+/// writes a lifetime argument, `impl Lexer<'a>`: that one isn't the declaration's.)
 fn impl_block(a: *const Analysis, toks: []const Token, decls: []const DeclAt, start: i64, lps: ast.List, ty: str, trait_: bool, writes: bool, binders: *[dyn]Binder) {
     let item = Span { lo: toks[start].span.lo, hi: item_end(toks, start) };
     for b in binders.iter() {
@@ -284,7 +283,7 @@ fn impl_block(a: *const Analysis, toks: []const Token, decls: []const DeclAt, st
         return;
     }
     if lps.len == 0 {
-        // (Milestone LT1b-2: every lifetime the declaration declares.)
+        // (Every lifetime the declaration declares.)
         for d in decls.iter() {
             if d.name[..] == ty {
                 let first = d.first;
@@ -531,7 +530,7 @@ fn binder_text(b: *const Binder, pos: u32) -> String {
         Owner.Fn(h) => format("a lifetime of `", h, "`", outlives, "\n\nA result of lifetime `'", b.name, "` views what the parameters of lifetime `'", b.name, "` view, and each caller keeps those arguments borrowed while it uses the result"),
         Owner.Impl(h, t) => {
             if t {
-                // (A trait's `impl`: its methods can't name it yet, LT3a2 m4.)
+                // (A trait's `impl`: its methods can't name it yet.)
                 format("the lifetime of `", h, "`", outlives, ": the lifetime of what the type holds, which its associated types may name; its methods can't name it yet (a trait's methods take no lifetime)")
             } else {
                 format("the lifetime of `", h, "`", outlives, ": its methods may name it on their parameters and results (the lifetime of what the type holds)")
@@ -539,7 +538,7 @@ fn binder_text(b: *const Binder, pos: u32) -> String {
         }
         Owner.Decl(h, ty, n) => {
             let here = if b.item.lo <= pos && pos < b.item.hi { format("") } else { format("\n\nThis `impl` of `", ty, "` writes no lifetime, so its methods name the declaration's") };
-            // (Milestone LT1b-2: one of two, the views written with it.)
+            // (One of two: the views written with it.)
             if n == 2 {
                 format("one of `", ty, "`'s two lifetimes, declared by `", h, "`: the views its fields write with `'", b.name, "` live for it", here)
             } else {
@@ -550,7 +549,7 @@ fn binder_text(b: *const Binder, pos: u32) -> String {
     format(md_code(code[..]), "\n\n", what)
 }
 
-/// The label written at `sp`: its declaration (klc's lsp_rename.rs `label_of`).
+/// The label written at `sp`: its declaration (`sp` is one of its uses).
 pub fn label_of(a: *const Analysis, sp: Span) -> Option<Span> {
     for l in a.labels.iter() {
         for u in l.uses.iter() {
@@ -562,7 +561,8 @@ pub fn label_of(a: *const Analysis, sp: Span) -> Option<Span> {
     None
 }
 
-/// Every place the label written at `sp` is written (klc's lsp_rename.rs `label_uses`).
+/// Every place the label written at `sp` is written (the label's uses, as lsp_base.kl lists them;
+/// `sp` is one of them).
 pub fn label_uses(a: *const Analysis, sp: Span) -> Option<[dyn]Span> {
     for l in a.labels.iter() {
         for u in l.uses.iter() {
@@ -686,7 +686,7 @@ pub struct Pos {
     span: Span,
     pre: String,
     post: String,
-    /// Milestone LT1b-2: a two-lifetime declaration's lifetime here, by its declared index; or
+    /// A two-lifetime declaration's lifetime here, by its declared index; or
     /// both of them at one place (`pair`: `Two` written with none, `<'a, 'b>` inserted).
     slot: Option<i64>,
     pair: bool,
@@ -775,7 +775,7 @@ fn bare_str(a: *const Analysis, t: i64) -> bool {
 }
 
 /// The lifetime positions of a written type (an id of `a.tree.types`), in the order
-/// names/regions.rs walks them (its `Walk::walk`): a view's (`*'a`, `[]'a`, but a raw one's), a
+/// regions.kl `Walk.walk` walks them: a view's (`*'a`, `[]'a`, but a raw one's), a
 /// `str`'s (but one kept in storage: behind a view, an element), a view struct's or enum's; none
 /// in a `fn` type or a trait object. `top_held`: `te` is a parameter's view of a view struct, whose
 /// target's positions are held.
@@ -813,7 +813,7 @@ fn pos_at(a: *const Analysis, t: ast.TypeExpr, held: bool, at: u32, pre: str, po
     Pos { written: written(a, t), held: held, span: Span { lo: at, hi: at }, pre: format(pre), post: format(post), slot: None, pair: false }
 }
 
-/// Milestone LT1b-2: the positions of a two-lifetime declaration's use at `te`: both written (or
+/// The positions of a two-lifetime declaration's use at `te`: both written (or
 /// `'_`), one each; none written, one pair inserted at `at` (`pre`, `post` around it).
 fn pos_two(a: *const Analysis, t: ast.TypeExpr, held: bool, at: u32, pre: str, post: str, out: *[dyn]Pos) {
     if t.lts.len == 2 {
@@ -866,14 +866,14 @@ fn walk(a: *const Analysis, id: i64, held: bool, top_held: bool, out: *[dyn]Pos)
             }
             let k = declared_lts(a, te.span);
             if k == 2 {
-                // (Milestone LT1b-2: both lifetimes of a two-lifetime one; `Self` stays as
+                // (Both lifetimes of a two-lifetime one; `Self` stays as
                 // written.)
                 if tx[..] != "Self" {
                     pos_two(a, te, held, te.span.hi, "<", ">", out);
                 }
             } else if k == 1 {
                 if tx[..] == "Self" {
-                    // `Self` has its lifetime elided (LD136): write the type.
+                    // `Self` has its lifetime elided: write the type.
                     out.push(Pos { written: None, held: held, span: te.span, pre: format(nm, "<"), post: format(">"), slot: None, pair: false });
                 } else if te.lts.len == 0 {
                     out.push(pos_at(a, te, held, te.span.hi, "<", ">"));
@@ -932,8 +932,7 @@ fn is_char_boundary(s: str, i: i64) -> bool {
 fn edited(a: *const Analysis, id: i64, edits: []const Edit) -> String {
     let te = a.tree.types[id];
     var t = lsp_common.span_text(a, te.span);
-    // The edits inside it, by their start, the last first (a stable sort: Rust's
-    // `sort_by_key(Reverse(lo))`).
+    // The edits inside it, by their start, the last first (an insertion sort, so stable).
     var es: [dyn]i64 = [];
     for k in 0..edits.len {
         let sp = edits[k].span;
@@ -1062,8 +1061,7 @@ fn has(xs: []const i64, x: i64) -> bool {
     false
 }
 
-/// A function's signature with its lifetimes, and the hover's line on them (klc's
-/// `lifetimes::signature`).
+/// A function's signature with its lifetimes, and the hover's line on them.
 pub struct SigLine {
     sig: String,
     line: String,
@@ -1082,10 +1080,9 @@ pub fn signature(a: *Analysis, f: i64) -> Option<SigLine> {
     let fd = fn_decl(a, s.span)?;
     let names = s.param_names.clone();
     // Elided lifetimes are named only for a result that views something (else they say nothing
-    // to a caller) and outside a trait's methods (where Kl takes no written lifetime yet: LT3a2,
-    // m1). A signature that names none then is shown as written (with the lifetimes it writes,
-    // m3); one of another module by its types (LD331: written text there would lack the module's
-    // names).
+    // to a caller) and outside a trait's methods (where Kl takes no written lifetime yet). A
+    // signature that names none then is shown as written (with the lifetimes it writes); one of
+    // another module by its types (written text there would lack the module's names).
     let view_ret = if r.ret_kind == RET_E6 { true } else if r.ret_kind == RET_LABELS { r.ret_labels.len > 0 } else { false };
     var trait_fn = s.trait_fn.is_some();
     var recv: Option<ast.Recv> = None;
@@ -1129,7 +1126,8 @@ pub fn signature(a: *Analysis, f: i64) -> Option<SigLine> {
                 _ => false,
             };
             if is_view {
-                // (klc's `Index::defs` has no F8 forms.)
+                // (The F8 forms, views of storage that are not written lifetimes, are left out:
+                // only a written view struct is viewed here.)
                 let f8 = a.tys.f8;
                 a.tys.f8 = false;
                 top_held = a.tys.viewed_struct(s.params[k]).is_some();
@@ -1147,8 +1145,7 @@ pub fn signature(a: *Analysis, f: i64) -> Option<SigLine> {
                 if pos.written.is_some() {
                     continue;
                 }
-                // (Milestone LT1b-2: a split parameter's declared lifetimes by index, its E1′
-                // pair.)
+                // (A split parameter's declared lifetimes by index, its E1′ pair.)
                 let split = if k < r.split.len { r.split[k] } else { None };
                 if let Some(sp) = split {
                     if pos.pair || pos.slot.is_some() {
@@ -1174,7 +1171,7 @@ pub fn signature(a: *Analysis, f: i64) -> Option<SigLine> {
                         continue;
                     }
                 }
-                // (Milestone LT1b-2, verify2 NIT 2: an unsplit two-lifetime use's elided
+                // (An unsplit two-lifetime use's elided
                 // lifetimes, in the order the elision made them: the parameter's one plain elided
                 // lifetime, and the pair's two, each made at its first position.)
                 var elided: [dyn]i64 = [];
@@ -1337,7 +1334,7 @@ pub fn signature(a: *Analysis, f: i64) -> Option<SigLine> {
             }
         }
     }
-    // Its `where` clause as written (LT3a2, M1): from `where` to the body.
+    // Its `where` clause as written: from `where` to the body.
     var wheres: String = [];
     var depth = 0;
     var from: Option<u32> = None;
@@ -1490,7 +1487,7 @@ fn line(r: *const FnRegions, fresh: []const Option<String>, names: []const Strin
     for k in 0..names.len {
         let o = if k < r.own.len { r.own[k][..] } else { empty[..] };
         let h = if k < r.held.len { r.held[k][..] } else { empty[..] };
-        // (Milestone LT1b-2: a split parameter's parts are read each at its own lifetime.)
+        // (A split parameter's parts are read each at its own lifetime.)
         let apart = if k < r.split.len && r.split[k].is_some() { " (each part read at its own lifetime)" } else { "" };
         if h.len > 0 {
             ps.push(format("`", names[k], "`: ", lt_set(r, fresh, o), ", what it holds ", lt_set(r, fresh, h), apart));
@@ -1517,7 +1514,7 @@ fn line(r: *const FnRegions, fresh: []const Option<String>, names: []const Strin
     }
     let rels = if rel.len == 0 { format("") } else { format(" (where ", join(rel[..], ", "), ")") };
     var out = if ps.len == 0 && ret.len == 0 { format("") } else { format("lifetimes: ", join(ps[..], "; "), ret, rels) };
-    // (The elided lifetimes the signature shows by name, LT3a3.)
+    // (The elided lifetimes the signature shows by name.)
     var all_elided: [dyn]String = [];
     for l in shown_elided {
         all_elided.push(format("`'", shown(r, fresh, l), "`"));

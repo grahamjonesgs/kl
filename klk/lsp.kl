@@ -1,7 +1,7 @@
-//! `klc lsp`: the Language Server Protocol server (ported from the Rust klc's lsp.rs). Stage: tools
+//! `klc lsp`: the Language Server Protocol server. Stage: tools
 //! (lsp). `klc-tools lsp` is the supervisor (super.kl), which runs `klc-tools lsp --worker`, this
 //! module's `worker`; `klc-tools lsp --replay FILE` (`replay`) gives the server a session log
-//! (lsp_log.kl) on this process, as klc's replay does. tools.kl `tools_main` calls `run`.
+//! (lsp_log.kl) on this process. tools.kl `tools_main` calls `run`.
 //!
 //! The request dispatch (`handle_message`, `request`): the methods that need no analysis are
 //! here (`initialize` with its capabilities, `shutdown`, the notifications, formatting through
@@ -42,14 +42,14 @@ use lsp_rename;
 use lsp_fix;
 use unicode;
 
-/// The version `initialize` says (klc's `CARGO_PKG_VERSION`).
+/// The server version `initialize` reports.
 let VERSION: str = "0.1.0";
 
 /// LSP's RequestCancelled: the error a request the client cancelled is answered with.
 let REQUEST_CANCELLED: i64 = -32800;
 
-/// Handle one message; Some(code) to exit (klc's `Server::handle`). `cancel`: a request
-/// cancelled later in its batch (see `cancelled`), answered RequestCancelled, without its analysis.
+/// Handle one message; Some(code) to exit. `cancel`: a request cancelled later in its batch (see
+/// `cancelled`), answered RequestCancelled, without its analysis.
 fn handle_as(sv: *Server, m: *const Json, cancel: bool) -> Option<i64> {
     let t = sv.target.clone();
     // (A restarted worker's replay of the session isn't logged again: lsp_log.kl `APPEND`.)
@@ -73,7 +73,7 @@ fn handle_as(sv: *Server, m: *const Json, cancel: bool) -> Option<i64> {
     r
 }
 
-/// A request at a position (klc's `at`): `f` gets the analysis and the offset; `null` if the
+/// A request at a position: `f` gets the analysis and the offset; `null` if the
 /// document isn't open. None: the family doesn't answer the method yet.
 fn at(sv: *Server, p: *const Json, f: fn(*Analysis, str, i64, str) -> Option<Json>) -> Option<Json> {
     let uri = lsp_server.uri_of(p);
@@ -116,7 +116,7 @@ fn handle_message(sv: *Server, m: *const Json, cancel: bool) -> Option<i64> {
         return None;
     }
     // A fault's request death: under the supervisor the worker dies here (the supervisor
-    // answers); alone, answered as klc answers a request that panics.
+    // answers); alone, answered with the same internal error (`failed_text`).
     if !sv.replaying && sv.faults.request(method[..]) {
         lsp_log.report(format("KLK_LSP_FAULT: request ", method)[..]);
         if sv.ctl >= 0 {
@@ -143,8 +143,8 @@ fn handle_message(sv: *Server, m: *const Json, cancel: bool) -> Option<i64> {
             return None;
         }
     }
-    // The request's probes (SH6g): numbered from 0; those the supervisor said fail in it are
-    // klc's failed analyses, with klc's caught panic.
+    // The request's probes (the analyses a request makes besides its own): numbered from 0; those
+    // the supervisor said fail in it are failed analyses, with the fault caught.
     lsp_log.PROBES.n = 0;
     lsp_log.PROBES.panicked = false;
     let r = if sv.cachecheck && !sv.replaying && method[..] != "initialize" && method[..] != "shutdown" {
@@ -175,7 +175,7 @@ fn hang_here(sv: *Server, method: str) {
 
 fn request(sv: *Server, method: str, id: Json, p0: *const Json) -> Option<i64> {
     let p = p0.clone();
-    // The requests that can be refused with a message (klc's milestone L tools).
+    // The requests that can be refused with a message (an `Err`: answered as an error).
     if method[..] == "textDocument/prepareRename" || method[..] == "textDocument/rename" || method[..] == "textDocument/signatureHelp" || method[..] == "textDocument/codeAction" {
         let r: Option<Result<Json, String>> = if method[..] == "textDocument/prepareRename" {
             lsp_rename.prepare_rename(sv, &p)
@@ -366,8 +366,9 @@ fn formatting(sv: *Server, p: *const Json, range: bool) -> Json {
 }
 
 /// `workspace/symbol`: the declarations of every module of the open documents' last analyses
-/// (not klc's libraries) whose name contains the query, in any case; a generic item once. A module
-/// of an open program is read in its program's analysis (`viewed`, R4b), once a program.
+/// (not the compiler's libraries) whose name contains the query, in any case; a generic item
+/// once. A module of an open program is read in its program's analysis (`viewed`, R4b), once a
+/// program.
 fn workspace_symbols(sv: *Server, p: *const Json) -> Json {
     let query = unicode.to_lowercase(p.str_at(["query"][..]).unwrap_or(""));
     let uris = sv.uris();
@@ -739,7 +740,7 @@ fn worker() -> i64 {
                     restore(&sv, &c);
                     sv.tell(sv.state_line()[..]);
                 } else if op[..] == "probes" {
-                    // The probes that fail in the next request (SH6g).
+                    // The probes that fail in the next request (`Q`'s answer).
                     lsp_log.PROBES.fail = [];
                     if let Some(fl) = c.get("fail") {
                         if let Some(list) = fl.arr() {
