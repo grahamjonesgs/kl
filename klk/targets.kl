@@ -1,0 +1,143 @@
+//! The targets klc builds for: one table, and what each target means to the rest of klc.
+//!
+//! Stage: all of them (a leaf: it uses only `os`). A target is a name (`--target`'s value,
+//! `x86_64-linux`), carried through the compiler as text; every question about one is asked here, by a function of
+//! the name, so that a new target is a row of `TARGETS`, a variant of `Arch` (whose matches then
+//! fail to compile where they don't say what it does) and its runtime. No other module compares a
+//! name with a literal to mean "hosted" or "KlaussCPU".
+//!
+//! Entry points: `is_target` and `is_host_name` (the names `--target` and `KLC_HOST` take, `TARGET_LIST` and
+//! `HOST_LIST` in a message), `is_hosted`, `default_mmio`, `is_board_linux`, `arch_of`, `layout_of`, `triple_of`.
+//!
+//! The functions are imported by name (`use targets.{is_hosted};`), and the module isn't `target`,
+//! which is a variable in most of its users.
+//!
+//! Used by: pipeline.kl, lower.kl, build.kl, the commands' option loops (main.kl, tools.kl,
+//! doctest.kl, dumpcmd.kl, lint.kl) and the language server (lsp_log.kl, lsp_server.kl, super.kl).
+use os;
+
+/// The processor, and with it the C calling convention, a target's code is for.
+pub enum Arch {
+    X86_64,
+    Klausscpu,
+}
+
+/// One target.
+struct Target {
+    name: str,
+    arch: Arch,
+    /// Runs under an operating system; bare metal otherwise.
+    hosted: bool,
+    /// klc itself runs there (`KLC_HOST`).
+    host: bool,
+    /// How its programs reach device registers without `--mmio`: `mock`, `linux` or `direct`.
+    mmio: str,
+    /// LLVM's `target datalayout` and `target triple`.
+    layout: str,
+    triple: str,
+}
+
+let TARGETS: [3]Target = [
+    Target {
+        name: "x86_64-linux",
+        arch: Arch.X86_64,
+        hosted: true,
+        host: true,
+        mmio: "mock",
+        layout: "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128",
+        triple: "x86_64-pc-linux-gnu",
+    },
+    Target { name: "klausscpu-linux", arch: Arch.Klausscpu, hosted: true, host: true, mmio: "linux", layout: "e-m:e-p:64:64-i64:64-n32:64", triple: "klausscpu-unknown-linux-musl" },
+    Target { name: "klausscpu-none", arch: Arch.Klausscpu, hosted: false, host: false, mmio: "direct", layout: "e-m:e-p:64:64-i64:64-n32:64", triple: "klausscpu-unknown-unknown-elf" },
+];
+
+/// The targets' names, for a message.
+pub let TARGET_LIST: str = "x86_64-linux, klausscpu-linux or klausscpu-none";
+/// The hosts' names, for a message.
+pub let HOST_LIST: str = "x86_64-linux or klausscpu-linux";
+
+/// The place of target `t` in `TARGETS`; -1 for a name that is no target.
+fn find(t: str) -> i64 {
+    for i in 0..TARGETS.len {
+        if TARGETS[i].name == t {
+            return i;
+        }
+    }
+    -1
+}
+
+/// The place of target `t`, whose name the option loops have checked (`is_target`): any other is a bug
+/// of klc's, which stops here and isn't taken for some target.
+fn at(t: str) -> i64 {
+    let i = find(t);
+    if i < 0 {
+        os.eprint("klc: internal error: no target `", t, "`\n");
+        os.exit(70);
+    }
+    i
+}
+
+/// Is `t` a target's name?
+pub fn is_target(t: str) -> bool {
+    find(t) >= 0
+}
+
+/// Is `t` a target klc runs on (`KLC_HOST`'s values)?
+pub fn is_host_name(t: str) -> bool {
+    let i = find(t);
+    i >= 0 && TARGETS[i].host
+}
+
+/// Does target `t` run under an operating system (not bare metal)?
+pub fn is_hosted(t: str) -> bool {
+    TARGETS[at(t)].hosted
+}
+
+/// How target `t`'s programs reach device registers without `--mmio`.
+pub fn default_mmio(t: str) -> str<'static> {
+    TARGETS[at(t)].mmio
+}
+
+/// Is `t` the board's Linux, whose programs run in KlaussCPU's user mode?
+pub fn is_board_linux(t: str) -> bool {
+    let i = at(t);
+    TARGETS[i].hosted && TARGETS[i].arch as i64 == Arch.Klausscpu as i64
+}
+
+pub fn arch_of(t: str) -> Arch {
+    TARGETS[at(t)].arch
+}
+
+pub fn layout_of(t: str) -> str<'static> {
+    TARGETS[at(t)].layout
+}
+
+pub fn triple_of(t: str) -> str<'static> {
+    TARGETS[at(t)].triple
+}
+
+test fn the_table() {
+    assert(is_target("x86_64-linux") && is_target("klausscpu-linux") && is_target("klausscpu-none"));
+    assert(!is_target("") && !is_target("x86_64") && !is_target("klausscpu"));
+    assert(is_host_name("x86_64-linux") && is_host_name("klausscpu-linux") && !is_host_name("klausscpu-none") && !is_host_name("sparc"));
+    assert(is_hosted("x86_64-linux") && is_hosted("klausscpu-linux") && !is_hosted("klausscpu-none"));
+    assert(is_board_linux("klausscpu-linux") && !is_board_linux("x86_64-linux") && !is_board_linux("klausscpu-none"));
+    assert_eq(default_mmio("x86_64-linux"), "mock");
+    assert_eq(default_mmio("klausscpu-linux"), "linux");
+    assert_eq(default_mmio("klausscpu-none"), "direct");
+    // (The texts name every target, and every host.)
+    for t in TARGETS.iter() {
+        assert(names_in(TARGET_LIST, t.name));
+        assert(names_in(HOST_LIST, t.name) == t.host);
+    }
+}
+
+/// Is `t` in the list `s`?
+fn names_in(s: str, t: str) -> bool {
+    for i in 0..s.len - t.len + 1 {
+        if s[i..i + t.len] == t {
+            return true;
+        }
+    }
+    false
+}

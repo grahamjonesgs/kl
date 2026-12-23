@@ -26,6 +26,7 @@ use process;
 use lower;
 use textfmt;
 use fs;
+use targets.{HOST_LIST, is_host_name, is_hosted, is_board_linux};
 
 /// The build's options (the fields `klk build` takes).
 pub struct Opts {
@@ -83,7 +84,7 @@ pub fn host() -> String {
     match host_known() {
         Ok(h) => h,
         Err(m) => {
-            os.eprint("klc: this machine is `", m, "`: klc runs on x86_64 Linux (the PC) and on the board's Linux (klausscpu); set KLC_HOST to x86_64-linux or klausscpu-linux to say which this is\n");
+            os.eprint("klc: this machine is `", m, "`: klc runs on x86_64 Linux (the PC) and on the board's Linux (klausscpu); set KLC_HOST to ", HOST_LIST, " to say which this is\n");
             os.exit(2);
         }
     }
@@ -95,7 +96,7 @@ pub fn host() -> String {
 /// neither host.
 pub fn host_known() -> Result<String, String> {
     if let Some(h) = os.getenv("KLC_HOST") {
-        if h == "x86_64-linux" || h == "klausscpu-linux" {
+        if is_host_name(h) {
             return Ok(format(h));
         }
     }
@@ -147,7 +148,7 @@ fn trim(s: str) -> str {
 /// (`clang_for`).
 fn on_board() -> bool {
     match host_known() {
-        Ok(h) => h == "klausscpu-linux",
+        Ok(h) => is_board_linux(h[..]),
         Err(_) => false,
     }
 }
@@ -236,7 +237,7 @@ fn dir_of(p: str) -> String {
 fn clang_for(o: *const Opts) -> Result<String, String> {
     // (klausscpu-linux off the board first: only a build for this machine's own target needs to
     // know the machine, `host`.)
-    if o.target == "klausscpu-linux" && !on_board() {
+    if is_board_linux(o.target[..]) && !on_board() {
         return Ok(match os.getenv("KLC_KLAUSSCPU_CLANG") {
             Some(c) => format(c),
             None => format(runtime_dir(o).unwrap_or([]), "/linux/rustc/klausscpu-clang"),
@@ -388,7 +389,7 @@ pub fn link(o: *const Opts, ir: *const lower.Ir, klrt: str, process_: bool, head
     }
     // Check the toolchain before writing anything.
     var clang: String = [];
-    if o.target != "klausscpu-none" {
+    if is_hosted(o.target[..]) {
         clang = clang_for(o)?;
     }
     var t = Tmp.new()?;
@@ -402,7 +403,7 @@ pub fn link(o: *const Opts, ir: *const lower.Ir, klrt: str, process_: bool, head
         t.remove();
         return Err(format("klc: ", io_text(e)));
     }
-    let r = if o.target == "klausscpu-none" {
+    let r = if !is_hosted(o.target[..]) {
         baremetal(o, &t, ll[..], rt[..], ir.uses_double(), ir.uses_atomics())
     } else if o.lib {
         library(o, &t, clang[..], ll[..], rt[..], process_, header)
@@ -430,7 +431,7 @@ fn hosted(o: *const Opts, t: *Tmp, clang: str, ll: str, rt: str, process_: bool,
     cmd = args_of(cmd, objects[..]);
     cmd = cmd.arg("-o").arg(o.output[..]);
     cmd = args_of(cmd, runtime_defines(o, process_)[..]);
-    if o.target == "klausscpu-linux" {
+    if is_board_linux(o.target[..]) {
         // (KF4: a section per function, so that lld can place the thunks
         // of short calls, ±512 KiB, between them.)
         cmd = cmd.arg("-static").arg("-ffunction-sections");

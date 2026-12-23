@@ -97,6 +97,7 @@ use paths;
 use textfmt;
 use lsp_symbols;
 use pipeline;
+use targets.{is_target};
 
 /// An open document.
 pub struct Doc {
@@ -673,7 +674,7 @@ impl Server {
 
     pub fn set_target(var self, t: Option<str>) {
         let Some(name) = t else { return };
-        if !lsp_log.is_target(name) || name == self.target[..] {
+        if !is_target(name) || name == self.target[..] {
             return;
         }
         self.target = format(name);

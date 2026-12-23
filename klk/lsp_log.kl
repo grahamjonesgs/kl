@@ -62,6 +62,7 @@ use textfmt;
 use paths;
 use json.{Json};
 use child;
+use targets.{is_target};
 
 extern fn getpid() -> i32;
 extern fn kill(pid: i32, sig: i32) -> i32;
@@ -244,10 +245,6 @@ pub let EV_EOF: i64 = 4;
 pub struct Event {
     kind: i64,
     text: String,
-}
-
-pub fn is_target(t: str) -> bool {
-    t == "x86_64-linux" || t == "klausscpu-linux" || t == "klausscpu-none"
 }
 
 /// The events of a log that a replay gives the server (what it sent, its panics and exit are what

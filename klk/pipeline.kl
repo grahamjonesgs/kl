@@ -93,6 +93,7 @@ use spill;
 use addrviews;
 use recviews;
 use inplaceparams;
+use targets.{is_target, is_hosted, is_board_linux, default_mmio};
 
 /// The bridge's internal errors (`Bridged.bugs`), as the lowering
 /// reports its own: on `sink`, exit 70.
@@ -1416,7 +1417,7 @@ fn front(pl: *Plan, marks: *[10]i64, parts: *CheckedParts, rt: *String) -> check
     let library = pl.module_ok && !has_main(&g.m, &sy);
     let m = pl.mmio[..];
     let target = pl.target[..];
-    let opts = names.CheckOptions { linux_mmio: m == "linux", baremetal: target == "klausscpu-none", user_mode: target == "klausscpu-linux", library: library, test: pl.test, c_library: pl.c_lib, force_views: false, record: pl.record, record_sites: pl.record && pl.sites };
+    let opts = names.CheckOptions { linux_mmio: m == "linux", baremetal: !is_hosted(target), user_mode: is_board_linux(target), library: library, test: pl.test, c_library: pl.c_lib, force_views: false, record: pl.record, record_sites: pl.record && pl.sites };
     let c = collect.collect(take(&tree), take(&sy), g.m, g.mods, opts, klrt[..], Some(check.len_hook), &diags);
     *rt = take(&klrt);
     phase("collect");
@@ -1553,15 +1554,15 @@ pub fn check_cmd(args: []const str) {
         }
         i += 1;
     }
-    if target != "x86_64-linux" && target != "klausscpu-linux" && target != "klausscpu-none" {
+    if !is_target(target) {
         os.eprint(CHECK_USAGE);
         os.exit(2);
     }
-    if mmio.is_some() && target == "klausscpu-none" {
+    if mmio.is_some() && !is_hosted(target) {
         os.eprint("klc check: --mmio is for hosted targets; bare metal accesses registers directly\n");
         os.exit(2);
     }
-    if c_lib && target == "klausscpu-none" && !fixes {
+    if c_lib && !is_hosted(target) && !fixes {
         // (Refused before the front end, as `klk build` refuses it; not
         // with `--fixes`, which lists what the retired Rust klc's
         // `dump-hir` did.)
@@ -1711,7 +1712,7 @@ pub struct CheckMode {
 pub fn check_file(path: str, target: str, mmio: Option<str>, lib: Option<str>, pinned: bool, test: bool, c_lib: bool, mode: CheckMode) {
     let m = match mmio {
         Some(x) => x,
-        None => if target == "x86_64-linux" { "mock" } else if target == "klausscpu-linux" { "linux" } else { "direct" },
+        None => default_mmio(target),
     };
     var pl = Plan.new(path, target, m);
     pl.lib = format(lib.unwrap_or(""));
@@ -1855,11 +1856,6 @@ fn usage_error(msg: str) -> ! {
 pub fn text_arg(a: str) -> String {
     let (s, _) = textfmt.lossy(a);
     s
-}
-
-/// Is `t` a target's name (x86_64-linux, klausscpu-linux, klausscpu-none)?
-fn is_target(t: str) -> bool {
-    t == "x86_64-linux" || t == "klausscpu-linux" || t == "klausscpu-none"
 }
 
 /// Is `t` a build ID `--build-id` takes (D2): 1 to 64 letters, digits, `.`, `_`, `+`, `-`, which
@@ -2053,16 +2049,16 @@ fn run_cmd3(args: []const str, test: bool, run: bool, stack0: u64) {
     var target = "klausscpu-linux";
     if test {
         target = target_opt.unwrap_or(host[..]);
-        if target != host && target != "klausscpu-none" {
+        if target != host && is_hosted(target) {
             usage_error(format("`test` runs the tests, so it builds for this machine (", host, ") or for bare metal on the emulator (klausscpu-none); for ", target, ", run `klc test` there")[..]);
         }
         if emit_ll || out_path.is_some() {
             usage_error("`test` takes no -o or --emit-ll");
         }
-        if mmio.is_some() && target == "klausscpu-none" {
+        if mmio.is_some() && !is_hosted(target) {
             usage_error("--mmio is for hosted targets; bare metal accesses registers directly");
         }
-        if prog_args.len > 0 && target == "klausscpu-none" {
+        if prog_args.len > 0 && !is_hosted(target) {
             usage_error("a bare-metal test has no arguments (the `--` ARGS are for Linux)");
         }
         if exact && filter.is_none() {
@@ -2079,7 +2075,7 @@ fn run_cmd3(args: []const str, test: bool, run: bool, stack0: u64) {
         target = host[..];
     } else {
         target = target_opt.unwrap_or("klausscpu-linux");
-        if mmio.is_some() && target == "klausscpu-none" {
+        if mmio.is_some() && !is_hosted(target) {
             usage_error("--mmio is for hosted targets; bare metal accesses registers directly");
         }
     }
@@ -2088,13 +2084,13 @@ fn run_cmd3(args: []const str, test: bool, run: bool, stack0: u64) {
     }
     // (The build's first refusal, before the front end: a library for C on
     // bare metal.)
-    if c_lib && target == "klausscpu-none" {
+    if c_lib && !is_hosted(target) {
         os.eprint(format(build.LIB_BAREMETAL, "\n"));
         os.exit(1);
     }
     let m = match mmio {
         Some(x) => x,
-        None => if target == "x86_64-linux" { "mock" } else if target == "klausscpu-linux" { "linux" } else { "direct" },
+        None => default_mmio(target),
     };
     var sink = Sink.new(false);
     let code = compile_link(path, None, target, m, lib, pinned, test, run, c_lib, opt, leak_check, checked_build, debug, emit_ll, dump_at, sh5, out_path, spill_dir, c_files, libs, filter, exact, timeout, prog_args, &sink, stack0);
@@ -2119,7 +2115,7 @@ pub struct Built {
 pub fn build_text(path: str, text: String, target: str, mmio: str, libdir: str, leak_check: bool, checked: bool, out: str, tmp: str) -> Built {
     // (What an earlier program's collect kept: `klc doc`'s loads, the examples before.)
     check.clear_pre();
-    let m = if mmio != "" { mmio } else if target == "x86_64-linux" { "mock" } else if target == "klausscpu-linux" { "linux" } else { "direct" };
+    let m = if mmio != "" { mmio } else { default_mmio(target) };
     var sink = Sink.new(true);
     let code = compile_link(path, Some(text), target, m, Some(libdir), os.getenv("KLK_PINNED").is_some(), false, false, false, 0, leak_check, checked, false, false, "", false, Some(out), Some(tmp), [], [], None, false, format("10"), [], &sink, 0);
     Built { code: code, msg: take(&sink.text) }
@@ -2202,7 +2198,7 @@ fn compile_link(path: str, text: Option<String>, target: str, m: str, lib: Optio
         tests.push(testrun.TestInfo { name: t.name.clone(), loc: format(csrc.files[lc.file].path, ":", lc.line, ":", lc.col), index: k });
     }
     let run_args = prog_args.clone();
-    let topts = testrun.TestOpts { filter: filter, exact: exact, timeout: timeout, args: prog_args, leaks: leak_check || checked_build, bare: target == "klausscpu-none", input: text_arg(path), libdir: libdir.clone() };
+    let topts = testrun.TestOpts { filter: filter, exact: exact, timeout: timeout, args: prog_args, leaks: leak_check || checked_build, bare: !is_hosted(target), input: text_arg(path), libdir: libdir.clone() };
     if test && tests.len == 0 {
         os.eprint(warnings);
         return testrun.run(&topts, tests[..], "", "");
@@ -2592,7 +2588,7 @@ pub fn analyze_text(path: str, text: String, target: str, lib: Option<str>, cont
 pub fn analyze_text_m(path: str, text: String, target: str, mmio: Option<str>, lib: Option<str>, context: [dyn]String, hover: bool) -> Analyzed {
     let m = match mmio {
         Some(x) => x,
-        None => if target == "x86_64-linux" { "mock" } else if target == "klausscpu-linux" { "linux" } else { "direct" },
+        None => default_mmio(target),
     };
     var pl = Plan.new(path, target, m);
     pl.text = Some(text);

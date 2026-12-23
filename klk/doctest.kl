@@ -39,6 +39,7 @@ use docfs;
 use textfmt;
 use spill;
 use build;
+use targets.{HOST_LIST, is_target, is_host_name, is_board_linux};
 
 // ---- the options ---------------------------------------------------------------------
 
@@ -54,10 +55,6 @@ fn usage_error(msg: str) -> i64 {
 /// The machine klc runs on: build.kl's `host` (which stops klc on a machine that is neither host).
 fn host() -> String {
     build.host()
-}
-
-fn target_name(t: str) -> bool {
-    t == "x86_64-linux" || t == "klausscpu-linux" || t == "klausscpu-none"
 }
 
 /// Does the `test` command's argument list ask for `--doc` as an option (before a `--`; the
@@ -99,8 +96,8 @@ struct TestOptions {
 /// only with `--filter`. A usage error is status 2; else `test_main`'s status.
 pub fn test_doc_main(args: []const str) -> i64 {
     if let Some(h) = os.getenv("KLC_HOST") {
-        if h != "x86_64-linux" && h != "klausscpu-linux" {
-            return usage_error(format("KLC_HOST is `", h, "`; it can be x86_64-linux or klausscpu-linux")[..]);
+        if !is_host_name(h) {
+            return usage_error(format("KLC_HOST is `", h, "`; it can be ", HOST_LIST)[..]);
         }
     }
     var filter: Option<String> = None;
@@ -157,7 +154,7 @@ pub fn test_doc_main(args: []const str) -> i64 {
             if i >= args.len {
                 return usage_error("--target needs a target name");
             }
-            if !target_name(args[i]) {
+            if !is_target(args[i]) {
                 return usage_error(format("unknown target `", shown(args[i]), "`")[..]);
             }
             target = Some(format(args[i]));
@@ -964,7 +961,7 @@ fn run_tests(tests: [dyn]DocTest, o: *const TestOptions, home: str, dir: str, li
         }
         return 1;
     }
-    let here = if host() == "klausscpu-linux" { "linux" } else { "x86" };
+    let here = if is_board_linux(host()[..]) { "linux" } else { "x86" };
     var passed = 0;
     var failed = 0;
     var skipped = 0;

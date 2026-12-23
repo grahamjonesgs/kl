@@ -39,6 +39,7 @@ use stacklimit;
 use buildid;
 
 use pipeline.{USAGE};
+use targets.{HOST_LIST, is_host_name};
 
 /// klk on a thread of its own with a large stack (stacklimit.kl `run`, KF9),
 /// or, if none can be had, on the main thread with its soft stack limit
@@ -186,10 +187,10 @@ fn klk_main(stack0: u64) {
     child.ignore_sigpipe();
     // (A KLC_HOST that names no host refuses any command, a usage error. SH6c.)
     if let Some(h) = os.getenv("KLC_HOST") {
-        if h != "x86_64-linux" && h != "klausscpu-linux" {
+        if !is_host_name(h) {
             // (A byte that isn't UTF-8 shown as U+FFFD: textfmt.kl `lossy`.)
             let (hs, _) = textfmt.lossy(h);
-            os.eprint(format("klc: KLC_HOST is `", hs, "`; it can be x86_64-linux or klausscpu-linux\n", USAGE, "\n"));
+            os.eprint(format("klc: KLC_HOST is `", hs, "`; it can be ", HOST_LIST, "\n", USAGE, "\n"));
             os.exit(2);
         }
     }

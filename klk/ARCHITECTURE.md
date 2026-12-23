@@ -48,10 +48,10 @@ by a signal kills `klc` with the same signal, so a caller sees one program.
 
 What lives where:
 
-- `klc` (klk/main.kl and what it `use`s, transitively: 65 modules): the whole compiler: the front
+- `klc` (klk/main.kl and what it `use`s, transitively: 66 modules): the whole compiler: the front
   end, names, the checker, the ownership stages, mono, instcheck, lower, debuginfo, build,
   cheader, testrun and pipeline; and buildid (its build ID, D2).
-- `klc-tools` (klk/tools.kl, 106 modules): every module of `klc` but main.kl (it reaches them by
+- `klc-tools` (klk/tools.kl, 107 modules): every module of `klc` but main.kl (it reaches them by
   `use`, through the tools' own modules and pipeline.kl), plus the tools-only modules: the hidden
   dumps (dumpcmd, which runs them; dump, the syntax tree's printer; dumphir, names' table and hook
   A; dumpide, the language server's index; hirio, the program at hooks B to D), klfmt (the
@@ -68,6 +68,11 @@ What lives where:
   printers; `fnv` and `hex16` (a digest) serve only the tools and the dumps (dump, lsp_base, dumphir,
   hirio, dumpcmd), and are kept here beside the other text helpers (P4 split dump.kl into
   textfmt.kl and the printers, which stay in dump.kl).
+- targets.kl is in both: the table of the targets klc builds for (name, processor, hosted or not,
+  default `--mmio`, LLVM layout and triple) and the only place that says what a target's name means
+  (SELF_HOSTING_PLAN §150). A new target is a row and, for a new processor, a variant of `Arch`,
+  whose matches in lower.kl then don't compile until each says what it does. A leaf (it uses only
+  `os`).
 - trimtext.kl is in both: its `trim` helpers serve the text around a place (quick fixes and
   messages in names.kl, check.kl and moves.kl) and `doc` (markdown.kl, doc.kl, doctest.kl). It uses
   nothing (P7: the compiler loaded all of markdown.kl for these helpers before).
