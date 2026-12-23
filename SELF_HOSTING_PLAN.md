@@ -24795,3 +24795,26 @@ The full search covered errno, signals, open and fcntl flags, /proc, /dev, prctl
   spill.kl, tools.kl) and `prctl(PR_SET_PDEATHSIG)` (tools.kl `tie_to_klk`); signal numbers mapped in
   `kl_os_wait`, `kl_os_try_wait` and `kl_os_kill` (main.kl above, doctest.kl `signal_name`);
   cabi.kl's lists of the C names the runtime uses.
+
+### 151.3 Checks
+
+**On the Mac** (~/kl-port/2c; M0's klc and patched klrt.c, the x86_64 IR retargeted, **without** M0's
+`mkostemps` shim; its shims for the clock, errno, `prctl`, `dlsym`, `madvise` and `realpath` stay):
+
+- c1 and c2 of klk/main.kl build with `-o`, klc-tools too; the fixed point holds at both Linux
+  targets, and the IR is the PC's (sha256 3c79261b... and 9b07a296...). No spill file is left, and
+  the clang that klc starts inherits no descriptor (one opened on purpose is seen).
+- `klc fmt FILE`: M0's klc fails ("No such file or directory"), this one formats it, keeps mode
+  0640, writes through a symbolic link, refuses a read-only file and directory, and leaves nothing
+  behind. `klc lint --fix` works too.
+- klc-tools killed by each of 19 signals (three times each): klc ends by the same one, at once.
+  (SIGPIPE is the exception: klc-tools ignores it, there as on Linux. The runtime there still gives macOS's own
+  numbers both ways, so this doesn't test M2's mapping.)
+- `KLK_PHASES=1` prints `ru_maxrss`; `klc test`: klk/main.kl 88 and klk/tools.kl 106 passed.
+
+**On the PC** at 2ee791c3 (log ~/.cache/kl-mac2c-tmp/run1.log): `bootstrap/build.sh`, the fixed point
+holds (84,432,433 and 84,433,222 bytes); `fmt --check` and `lint -D warnings` clean; `sh6.py sites`
+306, unchanged; `spilltest.sh` 0 failed; klc-tools killed by 12 signals (five times each), klc ends by
+the same one; with SIGTERM blocked, exit 143 as before, after 2 s (it was at once). `gates.sh --only
+build-info,corpus,expect,lintrepo,unittests,lspgold,fixedpoint`: PASS, all 7, no record changed
+(expect 26,059 jobs and lspgold 5,683, 0 differ). The full gates and a board run weren't made.
