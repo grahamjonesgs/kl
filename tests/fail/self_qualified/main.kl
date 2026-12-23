@@ -1,0 +1,29 @@
+// A bad type in an impl's header (`geo.Nope`) is reported there, and not again at each `Self` in
+// the block (PF2, SELF_HOSTING_PLAN §155.4). `Self` with a type that has no such field is an
+// error at its place.
+use geo;
+
+trait Make {
+    fn make(n: i64) -> Self;
+}
+
+impl Make for geo.Nope {
+    fn make(n: i64) -> Self {
+        Self { n: n }
+    }
+}
+
+impl Make for geo.Open {
+    fn make(n: i64) -> Self {
+        Self { m: n }
+    }
+}
+
+fn main() {
+    print(geo.Open.make(3).n, "\n");
+}
+
+// error: main.kl:10:15: error: module `geo` has no item `Nope`
+// error: main.kl:18:9: error: missing field `n` in `geo.Open` literal
+// error: main.kl:18:16: error: struct `geo.Open` has no field `m`
+// error: 3 errors found
