@@ -308,7 +308,8 @@ fn target_at(a: *const Analysis, off: i64) -> Result<Option<Target>, String> {
         return Ok(None);
     };
     let span = found.span;
-    let def = found.def.clone();
+    // (A generic struct's field is its template's.)
+    let def = lsp_common.decl_def(a, &found.def);
     let Some(name) = def_name(a, &def) else { return Ok(None) };
     // `let _ = ...` names nothing.
     if name[..] == "_" {
@@ -439,9 +440,9 @@ fn builtin_name(b: types.Builtin) -> str {
 
 // ---- the edits -----------------------------------------------------------------------------------
 
-fn has_def(xs: []const Def, d: *const Def) -> bool {
+fn has_def(a: *const Analysis, xs: []const Def, d: *const Def) -> bool {
     for x in xs.iter() {
-        if ide.def_eq(x, d) {
+        if lsp_common.same_decl(a, x, d) {
             return true;
         }
     }
@@ -471,7 +472,7 @@ fn occurrences(a: *const Analysis, def: *const Def, name: str) -> [dyn]Span {
     var spans: [dyn]Span = [];
     for k in 0..n_uses(a) {
         let u = use_at(a, k);
-        if has_def(family[..], &u.def) {
+        if has_def(a, family[..], &u.def) {
             spans.push(u.span);
         }
     }

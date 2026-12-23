@@ -322,6 +322,46 @@ pub fn program_context(a: *const Analysis, m: i64) -> [dyn]String {
 
 // ---- where definitions are -----------------------------------------------------------------------
 
+/// The definition as it is declared: the checker records a field of a generic struct (a variant of
+/// a generic enum) with the instance's id (`p.b`, `p` a `P<i64>`), which hover shows; its
+/// declaration is the template's.
+pub fn decl_def(a: *const Analysis, def: *const Def) -> Def {
+    let te = lsp_base.end(a);
+    match *def {
+        Def.Field(id, i) => {
+            if id >= 0 && id < te.structs.len {
+                if let Some(x) = te.structs[id].inst {
+                    return Def.Field(x.tm, i);
+                }
+            }
+        }
+        Def.Variant(id, i) => {
+            if id >= 0 && id < te.enums.len {
+                if let Some(x) = te.enums[id].inst {
+                    return Def.Variant(x.tm, i);
+                }
+            }
+        }
+        _ => {}
+    }
+    def.clone()
+}
+
+/// Are `x` and `y` one declaration (`decl_def`)?
+pub fn same_decl(a: *const Analysis, x: *const Def, y: *const Def) -> bool {
+    if ide.def_eq(x, y) {
+        return true;
+    }
+    match *x {
+        Def.Field(_, _) | Def.Variant(_, _) => {
+            let dx = decl_def(a, x);
+            let dy = decl_def(a, y);
+            ide.def_eq(&dx, &dy)
+        }
+        _ => false,
+    }
+}
+
 /// Where a definition is declared.
 pub fn def_span(a: *const Analysis, def: *const Def) -> Option<Span> {
     let ix = &a.index;
@@ -335,7 +375,7 @@ pub fn def_span(a: *const Analysis, def: *const Def) -> Option<Span> {
         Def.Device(id) => if id >= 0 && id < ix.device_spans.len { Some(ix.device_spans[id]) } else { None },
         Def.Field(_, _) | Def.Variant(_, _) | Def.Reg(_) | Def.RegField(_, _) => {
             for d in a.decls.iter() {
-                if ide.def_eq(&d.def, def) {
+                if same_decl(a, &d.def, def) {
                     return Some(d.span);
                 }
             }
