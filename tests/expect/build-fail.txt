@@ -23282,6 +23282,20 @@ err|    |           ^^
 err|   = note: while a view is in use, nothing else may write what it views (and nothing may read what a writable view views); finish with the view first, keep an index instead of a view, or copy the value out
 err| 6 errors found
 
+== build tests/fail/self_qualified/main.kl
+status 1
+err| tests/fail/self_qualified/main.kl:10:15: error: module `geo` has no item `Nope`
+err| 10 | impl Make for geo.Nope {
+err|    |               ^^^^^^^^
+err|   = note: its `pub` items are: `Open`
+err| tests/fail/self_qualified/main.kl:18:9: error: missing field `n` in `geo.Open` literal
+err| 18 |         Self { m: n }
+err|    |         ^^^^^^^^^^^^^
+err| tests/fail/self_qualified/main.kl:18:16: error: struct `geo.Open` has no field `m`
+err| 18 |         Self { m: n }
+err|    |                ^
+err| 3 errors found
+
 == build tests/fail/sh2c2b_pip/main.kl
 status 1
 err| tests/fail/sh2c2b_pip/main.kl:6:15: error: the constant `vault.Api.SECRET` is private to its module

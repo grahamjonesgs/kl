@@ -848,6 +848,18 @@ msgs 111 3da1fa55d1ca9979
 blk 0 99280bc2ac07 209cf8865c33 f8957f1ae84b 398544f0095a 3f7ff760d686 325de03c2b7c 2d7fca1cf267
 tree 0 e3b0c44298fc1c14
 
+== gen tests/doc/private/main.kl
+status 0
+msgs 117 21e71c910580ef62
+blk 0 236bad148ddf 143ce06e56d4 b66c9c8174a9 598585fe8470 66e0485483a1 fe48246bffd8 fdf973637611 d7dbe2d4410a
+tree 0 e3b0c44298fc1c14
+
+== gen tests/doc/private/main.kl with klc-env
+status 0
+msgs 117 21e71c910580ef62
+blk 0 236bad148ddf 143ce06e56d4 b66c9c8174a9 598585fe8470 66e0485483a1 fe48246bffd8 fdf973637611 d7dbe2d4410a
+tree 0 e3b0c44298fc1c14
+
 == gen tests/doc/sample/main.kl
 status 0
 msgs 171 51389923acc1c854
@@ -8406,10 +8418,24 @@ blk 0 1b2d3cf4af93 486ac5bb44a7 52af71aa8af4 642de8ad17e8 89c15998facc 0c2b2f87e
 blk 8 8576b12eb208 b9186dadf8c5
 tree 4 2e15b8bde4de585a
 
+== gen tests/fail/private_fields/main.kl with klc-env
+status 1
+msgs 153 adba6c322f6b2f6d
+blk 0 a0f3b34088b0 75d871acd152 b61fbb46af42 a0c5003049b7 bc8eac3a8801 1f34792c2a16 43736b3c68d8 2ca20a10cc32
+blk 8 4334dc19f6e6 0c072c559540
+tree 6 79704c2c7421c572
+
 == gen tests/fail/private_fields_borrow/main.kl
 status 0
 msgs 142 5c2f47aeb675f542
 blk 0 18155c287aad 434d71629a58 64cbe0b85bc3 5f9ceea64d15 07ecb6fca442 386295eb863e ac68f6d90649 370bc5beb7fa
+blk 8 61c4e861db19
+tree 0 e3b0c44298fc1c14
+
+== gen tests/fail/private_fields_borrow/main.kl with klc-env
+status 0
+msgs 142 245a37f9a8ab9b25
+blk 0 18155c287aad 434d71629a58 0d6d9517fec9 ed4046669580 07ecb6fca442 629bd9e51f26 936f694809d8 370bc5beb7fa
 blk 8 61c4e861db19
 tree 0 e3b0c44298fc1c14
 
@@ -8420,10 +8446,23 @@ blk 0 39f88f67d496 ba31a7f41524 a871985094d0 8c41e8e97667 a68f9b1b31f6 52e7ac7ff
 blk 8 d145fdfb5d22 847c3a935e61
 tree 0 e3b0c44298fc1c14
 
+== gen tests/fail/private_fields_more/main.kl with klc-env
+status 0
+msgs 150 a73b51c85ddd9f66
+blk 0 f2cc842a1c25 e4fd12fecfe3 2221e57ea4b6 ef053a0db449 60b8befad415 3255beb9bb63 e11aa517495c 94eb9646d781
+blk 8 9c99cf224719 7ae474ddf8d7
+tree 0 e3b0c44298fc1c14
+
 == gen tests/fail/private_fields_moves/main.kl
 status 0
 msgs 125 80f90f404f6f5c12
 blk 0 c9ede2d4819d 94cfd1a94853 5137e8d789ac 70c7526d9709 75ecb25b2835 b598bc6335d1 10436987f950 5630dd1b6c94
+tree 0 e3b0c44298fc1c14
+
+== gen tests/fail/private_fields_moves/main.kl with klc-env
+status 0
+msgs 125 e9d4ca9a6cc14b63
+blk 0 c9ede2d4819d 94cfd1a94853 1e538e287d95 70c7526d9709 75ecb25b2835 b598bc6335d1 10436987f950 5630dd1b6c94
 tree 0 e3b0c44298fc1c14
 
 == gen tests/fail/private_fields_patterns/main.kl
@@ -8431,6 +8470,13 @@ status 0
 msgs 174 9345c9c862c5c380
 blk 0 74cbe11f7f06 17463c4ed887 19762e71cc73 3db88442e4ac 8c6db799eb69 07f5cdfd0426 ff2cb8e14375 ac66da083650
 blk 8 41002f952377 0f755a542e5b d7a6894f2ef6
+tree 0 e3b0c44298fc1c14
+
+== gen tests/fail/private_fields_patterns/main.kl with klc-env
+status 0
+msgs 174 c10188ced87b01c2
+blk 0 6cf770d69065 e448e33e8b7f b75ef8e9aa9e e23eec99aea7 cf90588375b2 8b40933ec746 e58a46cc5d19 69ce60d1c32b
+blk 8 695d0717dff1 feb31c77c8bb 0e988323c2c0
 tree 0 e3b0c44298fc1c14
 
 == gen tests/fail/private_fields_syntax.kl
@@ -9034,6 +9080,13 @@ status 0
 msgs 130 93b4a9bca39a2630
 blk 0 8348cb555592 ee526dace6ab b9a434781147 5ae48471ccc3 8f306078e9e5 92335adcf888 1a305e2e5721 a1b6983b901b
 blk 8 3197a3a54168
+tree 0 e3b0c44298fc1c14
+
+== gen tests/fail/self_qualified/main.kl
+status 0
+msgs 178 4e59902440f81a96
+blk 0 5efbb6064030 fc48599247b2 971024c59b0b 54e164465316 158f25913bf2 8e50bead434f b9284c7d2a08 48b0a69b188c
+blk 8 e51b15d1b71b 6e873937eea7 7e466be2471d 6276a0ac63fb
 tree 0 e3b0c44298fc1c14
 
 == gen tests/fail/sh2c2b_pip/main.kl
@@ -12750,6 +12803,34 @@ status 0
 msgs 161 bb0f6fef4e7adbcf
 blk 0 3d601482cc6e fee422acb0a9 154398cf435a faae77a71565 aa96741fab81 0cb3472dd348 c3588ea109f7 59b134b5d8a5
 blk 8 aacf741f384b 4a689fa22ad0 97b8f2ab7bc4
+tree 0 e3b0c44298fc1c14
+
+== gen tests/lsp/private_fields/main.kl
+status 0
+msgs 156 6e2a717869ca7109
+blk 0 ab27151d2ce2 c77cb71f4aa4 95f267809c0d 572b5dc8812c 7abae0681f0f 84a8021cf372 4074c8776c4a 9164c88c22da
+blk 8 8cf767ff61a7 115473f203b0
+tree 4 2e15b8bde4de585a
+
+== gen tests/lsp/private_fields/main.kl with klc-env
+status 0
+msgs 156 6e14b52f19fd814e
+blk 0 d5e12bafd1a1 c77cb71f4aa4 c5f3621e6b11 86dbd49c2cce c2cfac47a264 44295069df01 a0a6a00df2b3 421601ac328f
+blk 8 e8e74cd37251 67555c8504df
+tree 4 2e15b8bde4de585a
+
+== gen tests/lsp/private_fields_names/main.kl
+status 0
+msgs 171 9148e7e571b89bef
+blk 0 bd504650079f f507f095ba34 e55db3a7ae5f 01421524b866 710f8ea6e8bc bac84651f326 03b3eeeed8bf bf01c335f265
+blk 8 f5a11afd9893 e58415849fb9 b62f6b7594c4
+tree 0 e3b0c44298fc1c14
+
+== gen tests/lsp/private_fields_names/main.kl with klc-env
+status 0
+msgs 171 4864d6b8cff69549
+blk 0 bd504650079f f507f095ba34 e55db3a7ae5f 01421524b866 884225b3cef6 bac84651f326 03b3eeeed8bf bf01c335f265
+blk 8 f5a11afd9893 e58415849fb9 489b45ffab5a
 tree 0 e3b0c44298fc1c14
 
 == gen tests/lsp/rename/main.kl
@@ -18481,11 +18562,25 @@ blk 0 faae3951a41e fa3e77716185 ff7d85dbcae6 85382576700b b73161d52947 99eb4bfef
 blk 8 6a7229961949 f2bd8a5db6e4
 tree 6 431c4855142a3d47
 
+== gen tests/run/private_fields/main.kl with klc-env
+status 0
+msgs 155 fd810ac7c0e15b42
+blk 0 88eadd3e15cf fa3e77716185 fc22e74aec22 85382576700b b73161d52947 99eb4bfef09b 34851dc23821 bf53d3163e96
+blk 8 6a7229961949 f2bd8a5db6e4
+tree 6 431c4855142a3d47
+
 == gen tests/run/private_fields_methods/main.kl
 status 0
 msgs 158 ca1a7caac89b4878
 blk 0 8bb64e9aea0f c96dae4bdad4 3897d641583b fd7f58128db2 e7454b5aa8a3 c515c21f0a54 0e44306cc7d8 6c4d7a27f8bc
 blk 8 80d4eea51e48 178a3e8a847d
+tree 0 e3b0c44298fc1c14
+
+== gen tests/run/private_fields_methods/main.kl with klc-env
+status 0
+msgs 158 b28c58a7eb6c6821
+blk 0 2ef29c7f6979 c96dae4bdad4 3897d641583b 7e74b58b5c46 e7454b5aa8a3 f9486c1ab123 cc3795e0a13f e0e9e4fc0de2
+blk 8 9f946e169a5e 6ce559d4064e
 tree 0 e3b0c44298fc1c14
 
 == gen tests/run/r9h_reads_ok.kl
@@ -18692,6 +18787,13 @@ status 0
 msgs 142 140642e7ca48e18a
 blk 0 e426e3ce9887 e38881d51c51 7272bcb671ab b65e8bae692a fd94d999ab37 98ece61e4519 15b0d24e71c4 85b9082ada32
 blk 8 5be3b23314f0
+tree 0 e3b0c44298fc1c14
+
+== gen tests/run/self_qualified/main.kl
+status 0
+msgs 155 2808f3ca9fec62c4
+blk 0 263b4fc10d3a 7a84d8e56785 2915ed3eabd0 931b1961f3d6 912b6e810c2d 901eb8831017 efc63b352246 2bb1e83c171d
+blk 8 064fd1c7edb4 594d8f5e4620
 tree 0 e3b0c44298fc1c14
 
 == gen tests/run/sh2d3_try_into_generic.kl

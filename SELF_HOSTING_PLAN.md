@@ -24999,11 +24999,40 @@ Renaming the type leaves `Self` alone (private_fields_names.log).
    blank it instead: `//`). With them go the records `... with klc-env` and `... without klc-env`
    (they are reported stale; `--update-all` drops them) and expect.py's `without klc-env` builds.
    The tools' support for `// klc-env:` can stay for the next switch.
-3. klk/tools/sh6-unreached.txt: drop `ide.use_ check:closed_lit#1`, `#2` and
-   `fix check:struct_pattern#1`; the count then fails if one is still unreached.
-4. Records that change with the default, to be looked at and stored: @RECORDS@
+3. klk/tools/sh6-unreached.txt: nothing. `sites --count` sets the lines' environment since PF2, so
+   PF1's two `closed_lit` entries are gone already.
+4. Look at and store the records that change with the default. Measured with this tree and a klc
+   whose `private_fields` says true, **no `pub` added anywhere** (so an upper bound: a program that
+   the script gives its `pub`s builds again, and only its hover, completion and `doc` records keep a
+   change), of 26,176 + 3,122 + 5,771 records:
+   - expect.py, 539: 241 of `doc` (every documented struct with a private field: `doc --lib`, its
+     fragment and the page with a collections.kl beside it, the sample, an example, and
+     corpus programs), the rest builds, runs and tests of the programs that need `pub`: 19 of
+     tests/run (11 with modules of their own; the 7 os_* and text_helpers name the library's
+     private fields; PF1's list, §148.3), 3 of tests/debug, traits_review_c of tests/lsp, 3 of tests/libtests,
+     5 programs of the guide's chapter 13 and 1 of chapter 15, plus messages of about 30 tests/fail
+     programs (`its fields are: ... (and private ones)` and the like).
+   - expect.py lint, lintfix, lintrun, 52: the same programs, and tests/lint/trait_seen, trait_seen2,
+     trait_seen3 and unused_import, whose modules need `pub` (their `// lint:` marks fail until then).
+   - lspgold.py, 458: gen 214, compl 73, multidoc 61, batch 54, live 21, fault 21, columns 8,
+     sessions 6: hover's `pub`, completion without the library's private fields.
+     klk/tools/compl-progs and tests/lsp's programs with modules need `pub`s too. The batch and
+     fault ones may need `--respec` if the number of analyses moves.
+   - frozen.py was not measured: the design keeps it on open fields (`KLC_OPEN_FIELDS=1`).
 5. `python3 klk/tools/unusedpub.py` after the script has added klk's `pub`s: no field may be
    `unused` or `local` (on PF1's flagged copy: 1,607 used, none else).
 6. Rebuild and install the editor's klc and the grammars for Graham's VS Code and vim
    (editors/install-vscode.sh; the vim file is copied by hand).
 7. klk/ARCHITECTURE.md section 8: drop the switch's row and the sentence before the table that names it.
+
+### 155.6 The checks (before the full gates)
+
+`bootstrap/build.sh`: the fixed point holds on both targets. fmt, `lint -D warnings`, the `sh6.py`
+sites and `rename_p9b.py` are clean. gates.sh `--only` build-info, corpus, expect (26,176), lint
+(1,702), lintrepo, lintrun (1,420), unittests, lspgold (5,771), lspnocache (1,228), props (21,547
+jobs), applyfix (3,845 files, 2,134 fixes) and fixedpoint: all pass. No existing record changed: the
+new tests' and the `with klc-env` ones were added. `sites --count`: every site is reached but the
+5 listed. Not run: frozen, unitgold, selfcheck and the suite. editors/vscode-test/run.sh: the unit
+part passes (105); its end-to-end part fails on "diagnostics of a good file: none" and
+"diagnostics after typing", and stops at "diagnostics cleared", the same on PF1's tree with PF1's
+klc; the cause was not looked for.

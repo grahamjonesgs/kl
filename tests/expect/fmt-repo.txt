@@ -2372,6 +2372,12 @@ same
 == fmt tests/doc/parts/z.kl
 same
 
+== fmt tests/doc/private/main.kl
+same
+
+== fmt tests/doc/private/shapes.kl
+same
+
 == fmt tests/doc/sample/main.kl
 same
 
@@ -6713,6 +6719,12 @@ same
 == fmt tests/fail/review_holes.kl
 same
 
+== fmt tests/fail/self_qualified/geo.kl
+same
+
+== fmt tests/fail/self_qualified/main.kl
+same
+
 == fmt tests/fail/sh2c2b_pip/main.kl
 same
 
@@ -8829,6 +8841,21 @@ same
 same
 
 == fmt tests/lsp/mods/shapes.kl
+same
+
+== fmt tests/lsp/private_fields/geo.kl
+same
+
+== fmt tests/lsp/private_fields/geo_more.kl
+same
+
+== fmt tests/lsp/private_fields/main.kl
+same
+
+== fmt tests/lsp/private_fields_names/geo.kl
+same
+
+== fmt tests/lsp/private_fields_names/main.kl
 same
 
 == fmt tests/lsp/rename/main.kl
@@ -11719,6 +11746,12 @@ same
 same
 
 == fmt tests/run/scopes.kl
+same
+
+== fmt tests/run/self_qualified/geo.kl
+same
+
+== fmt tests/run/self_qualified/main.kl
 same
 
 == fmt tests/run/sh2d3_try_into_generic.kl

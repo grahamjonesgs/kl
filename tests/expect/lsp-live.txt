@@ -1093,6 +1093,15 @@ blk 8 94203a082893 8910c13bff92 9add461bddef 3e0382e7d78e 8df304f4d769 ce5a8b15c
 blk 16 b8d36d0ad1eb 532f6e405c36 2d28defd3270
 tree 0 e3b0c44298fc1c14
 
+== live gen tests/fail/private_fields_more/main.kl with klc-env
+status 0
+ran-to-end 1
+msgs 289 d4dfc8e96d6ad731
+blk 0 8989bbda27e4 880547139822 1b1a6d17fdde 5bfdc67887fa 3d46ef7f1998 866ce0a6bc3c b524663a7006 cf15cc75fbc6
+blk 8 6c902a500d24 375e5ee73fe2 b63fcdc5882b d76b3f045e35 774957a9d2de 02c0ad71b542 a12a7e88e26b 24d8ec0fd70d
+blk 16 63c0bd266ff7 121797300c3e 2d28defd3270
+tree 0 e3b0c44298fc1c14
+
 == live gen tests/fail/r9h_array_item.kl
 status 0
 ran-to-end 1
@@ -3388,6 +3397,34 @@ status 1
 ran-to-end 1
 msgs 9 db39d56343781ece
 blk 0 db39d5634378
+tree 0 e3b0c44298fc1c14
+
+== live sessions private_fields.log
+status 0
+ran-to-end 1
+msgs 62 d8017e4e75b76ca9
+blk 0 47a76d592fed d5d6b90ba04a 1f287de5555f 5ed80da3ac23
+tree 4 2e15b8bde4de585a
+
+== live sessions private_fields_names.log
+status 0
+ran-to-end 1
+msgs 59 ad5219341bbbb903
+blk 0 5f84ffa95834 5063df1900ae 6cc833354738 6d4fa65ac3fc
+tree 0 e3b0c44298fc1c14
+
+== live sessions private_fields_open.log
+status 0
+ran-to-end 1
+msgs 43 5761299e663277ca
+blk 0 e1638b2f8d33 fcc56e2103da 2ff68c6375af
+tree 4 2e15b8bde4de585a
+
+== live sessions private_fields_patterns.log
+status 0
+ran-to-end 1
+msgs 10 6d51e1740137b37c
+blk 0 6d51e1740137
 tree 0 e3b0c44298fc1c14
 
 == live sessions quick_fix_add_use.2.log

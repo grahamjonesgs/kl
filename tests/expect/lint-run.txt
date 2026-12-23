@@ -4636,6 +4636,9 @@ status 0
 == lint tests/run/private_fields/main.kl
 status 0
 
+== lint tests/run/private_fields/main.kl with klc-env
+status 0
+
 == lint tests/run/private_fields_methods/main.kl
 status 1
 err| tests/run/private_fields_methods/main.kl:14:8: error: `area` is a field of `geo.Square`: the trait's method would be hidden by it in `x.area(...)`
@@ -4661,6 +4664,9 @@ err|   |        ^^^^^^
 err|   = note: other modules couldn't name the type of what they get or give here
 err|   = help: make `Hidden` pub, or `Square` private
 err| 5 errors found
+
+== lint tests/run/private_fields_methods/main.kl with klc-env
+status 0
 
 == lint tests/run/r9h_reads_ok.kl
 status 0
@@ -4773,6 +4779,9 @@ err| 13 |     var total = 0;
 err|    |         ^^^^^
 err|   = help: declare it with `let`
 err|   = note: lint `needless_var` (clarity)
+
+== lint tests/run/self_qualified/main.kl
+status 0
 
 == lint tests/run/sh2d3_try_into_generic.kl
 status 0

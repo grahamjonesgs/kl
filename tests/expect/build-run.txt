@@ -29477,6 +29477,39 @@ ir a1f799e0b1d30aab
 status 0
 ir b529f040a88d0be8
 
+== build tests/run/self_qualified/main.kl klausscpu-linux
+status 0
+
+== build tests/run/self_qualified/main.kl klausscpu-linux --checked
+status 0
+ir 9535ba8a33b42e74
+
+== build tests/run/self_qualified/main.kl klausscpu-linux -g
+status 0
+ir 1a0a29499a7a4d9e
+
+== build tests/run/self_qualified/main.kl klausscpu-none
+status 0
+
+== build tests/run/self_qualified/main.kl klausscpu-none -g
+status 0
+ir 03e802132e2fc2d3
+
+== build tests/run/self_qualified/main.kl x86_64-linux
+status 0
+
+== build tests/run/self_qualified/main.kl x86_64-linux --checked
+status 0
+ir 3ce89fd1c1d08d8a
+
+== build tests/run/self_qualified/main.kl x86_64-linux -g
+status 0
+ir a93ad51ae6774464
+
+== build tests/run/self_qualified/main.kl x86_64-linux -g --checked
+status 0
+ir 555bc994fe92acc1
+
 == build tests/run/sh2d3_try_into_generic.kl klausscpu-linux
 status 0
 

@@ -2240,6 +2240,12 @@ msgs 24 5c27f164712050de
 blk 0 112e77acf8c8 6b60bdf5bc02
 tree 0 e3b0c44298fc1c14
 
+== compl uninoeol_tests_run_self_qualified_main.kl
+status 0
+msgs 85 a63369db0cd78389
+blk 0 0eacfd184939 4aaf05fbff47 de2e34328af2 5870cf36911a 4ff17d50110b 1b3304dc8681
+tree 0 e3b0c44298fc1c14
+
 == compl uninoeol_tests_run_traits_panic.kl
 status 0
 msgs 18 6bcc67fa74516208

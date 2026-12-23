@@ -7,6 +7,3 @@ did_you_mean attrs:block_attrs#1  as fn_attrs#2, on a method, an `impl` block or
 did_you_mean attrs:fn_attrs#1  the library only: `#[intrinsic]` is the one attribute a function takes, in lib/ (dump-ide checks programs, not the library's own text); checked by reading only
 ide.use_ check:inherent_const#3  can never print: a global named through a type (`T.G`, `inherent_const`'s Global branch) records the use, and `inherent_const#1`'s `unuse` (same span, same Def.Global) takes it back two lines later; check:record_expr#2 records the same use and is reached
 ide.use_ check:type_base#3  dead code, already at the base (9c8c1cb1: expr_inner#3): in the `TypeArgs` arm `trait_name_expr(base)` is always None (it needs a Name); a klk slip, in OPEN_ITEMS; check:type_base#4 is reached
-ide.use_ check:closed_lit#1  a struct literal refused for its private fields (PF1, SELF_HOSTING_PLAN §148): only with KLC_PRIVATE_FIELDS=1, which this count doesn't set; tests/fail/private_fields reaches it there. Drop at the flag day (PF3)
-ide.use_ check:closed_lit#2  as closed_lit#1, a field the literal names
-fix check:struct_pattern#1  "end the pattern with `..`" on a pattern that leaves out private fields (PF2, §155): as closed_lit#1; tests/lsp/sessions/private_fields_patterns.log and applyfix reach it

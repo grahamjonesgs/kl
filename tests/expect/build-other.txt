@@ -3547,6 +3547,80 @@ ir 875dcc684498e23b
 status 0
 ir 06d798cb52fdf543
 
+== build tests/lsp/private_fields/main.kl klausscpu-linux
+status 1
+err| tests/lsp/private_fields/main.kl:16:9: error: this pattern doesn't name the field `r` of `geo.Circle`
+err| 16 |     let Circle { x } = c;
+err|    |         ^^^^^^^^^^^^
+err|   = help: name each field, or end the pattern with `..` to ignore the others
+err| tests/lsp/private_fields/main.kl:31:13: error: missing fields `h`, `d` in `geo.Box2` literal
+err| 31 |     let q = geo.Box2 { w: 1 };
+err|    |             ^^^^^^^^^^^^^^^^^
+err| tests/lsp/private_fields/geo.kl:28:12: error: the pub struct `Line` shows the private struct `Tag` in its field `tag`
+err| 28 | pub struct Line { pub from: i64, to: i64, tag: Tag }
+err|    |            ^^^^
+err| tests/lsp/private_fields/geo.kl:30:8: note: `Tag` is declared here, without `pub`
+err| 30 | struct Tag {
+err|    |        ^^^
+err|   = note: other modules couldn't name the type of what they get or give here
+err|   = help: make `Tag` pub, or `Line` private
+err| 3 errors found
+
+== build tests/lsp/private_fields/main.kl klausscpu-none
+status 1
+err| tests/lsp/private_fields/main.kl:5:1: error: module `process` is for programs under Linux, and this one is built for bare metal (klausscpu-none)
+err| 5 | use process;
+err|   | ^^^^^^^^^^^^
+err|   = note: on bare metal there is no operating system: no processes to run and no temporary files
+err|   = help: build with `--target klausscpu-linux`
+err| tests/lsp/private_fields/main.kl:16:9: error: this pattern doesn't name the field `r` of `geo.Circle`
+err| 16 |     let Circle { x } = c;
+err|    |         ^^^^^^^^^^^^
+err|   = help: name each field, or end the pattern with `..` to ignore the others
+err| tests/lsp/private_fields/main.kl:31:13: error: missing fields `h`, `d` in `geo.Box2` literal
+err| 31 |     let q = geo.Box2 { w: 1 };
+err|    |             ^^^^^^^^^^^^^^^^^
+err| tests/lsp/private_fields/geo.kl:28:12: error: the pub struct `Line` shows the private struct `Tag` in its field `tag`
+err| 28 | pub struct Line { pub from: i64, to: i64, tag: Tag }
+err|    |            ^^^^
+err| tests/lsp/private_fields/geo.kl:30:8: note: `Tag` is declared here, without `pub`
+err| 30 | struct Tag {
+err|    |        ^^^
+err|   = note: other modules couldn't name the type of what they get or give here
+err|   = help: make `Tag` pub, or `Line` private
+err| 4 errors found
+
+== build tests/lsp/private_fields/main.kl x86_64-linux
+status 1
+err| tests/lsp/private_fields/main.kl:16:9: error: this pattern doesn't name the field `r` of `geo.Circle`
+err| 16 |     let Circle { x } = c;
+err|    |         ^^^^^^^^^^^^
+err|   = help: name each field, or end the pattern with `..` to ignore the others
+err| tests/lsp/private_fields/main.kl:31:13: error: missing fields `h`, `d` in `geo.Box2` literal
+err| 31 |     let q = geo.Box2 { w: 1 };
+err|    |             ^^^^^^^^^^^^^^^^^
+err| tests/lsp/private_fields/geo.kl:28:12: error: the pub struct `Line` shows the private struct `Tag` in its field `tag`
+err| 28 | pub struct Line { pub from: i64, to: i64, tag: Tag }
+err|    |            ^^^^
+err| tests/lsp/private_fields/geo.kl:30:8: note: `Tag` is declared here, without `pub`
+err| 30 | struct Tag {
+err|    |        ^^^
+err|   = note: other modules couldn't name the type of what they get or give here
+err|   = help: make `Tag` pub, or `Line` private
+err| 3 errors found
+
+== build tests/lsp/private_fields_names/main.kl klausscpu-linux
+status 0
+ir 1055348df979030a
+
+== build tests/lsp/private_fields_names/main.kl klausscpu-none
+status 0
+ir 307e6c01ac9a61be
+
+== build tests/lsp/private_fields_names/main.kl x86_64-linux
+status 0
+ir 2db1ccb5480554e4
+
 == build tests/lsp/rename/main.kl klausscpu-linux
 status 0
 ir ab74864795156377
