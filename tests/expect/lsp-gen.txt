@@ -2740,8 +2740,8 @@ tree 0 e3b0c44298fc1c14
 
 == gen tests/fail/lib_baremetal.kl
 status 0
-msgs 85 0de2cea5ea888a45
-blk 0 6c5a63dd5a45 320dc4a09c39 d2e0fffcb659 25fb3ec4c0dd 51a07f1fa78f 348e4a153e7c
+msgs 86 259dae1282b13837
+blk 0 6c5a63dd5a45 320dc4a09c39 d2e0fffcb659 62fdef3084b6 7e19db779eb3 79384dab8b08
 tree 0 e3b0c44298fc1c14
 
 == gen tests/fail/lib_every.kl
@@ -14274,6 +14274,13 @@ status 0
 msgs 131 09f4ae040a213bf8
 blk 0 7ce17447e345 b9626ec810e3 b281f26f7764 f590aabf18f2 c3729e9b1f22 f1a0c7a7c189 a0ebd0fc5103 da6e1ad05193
 blk 8 528f893ed03a
+tree 0 e3b0c44298fc1c14
+
+== gen tests/run/ffi_unnamed_bits/main.kl
+status 0
+msgs 130 7423fada783a2f38
+blk 0 a838d39e58be 7873409c0faf 4af84b73515c 9a7b4bef17af 8e0a0c5fe9bf d0b37035d514 416b63efbd52 9e01efaeb07b
+blk 8 50886cc8cbc5
 tree 0 e3b0c44298fc1c14
 
 == gen tests/run/ffi_varargs/main.kl

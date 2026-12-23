@@ -24881,4 +24881,11 @@ clang, 0 differ (x86_64 by register class); the compiler before differs in 11 of
 **The language server's log** says its target before the first event, x86_64-linux too; a replayed log
 that names none (every stored one) is x86_64-linux's on any machine.
 
-**Changed records**: only texts that list the targets or the hosts.
+**Changed records**: texts that list the targets or the hosts; tests/fail/lib_baremetal.kl's own (its
+comment quotes such a text; its language-server record is the same with the compiler before);
+ffi_ext's C file, listed by `klc doc`. No IR digest that was there changed. New: targets.kl's and
+ffi_unnamed_bits'. gates.sh's `KLC_MODULES` is 66.
+
+**Checks** (the bootstrap build's fixed point holds): build-info, corpus, expect (26,074), lint, lintrepo,
+unitgold, unittests (109), lspgold (5,684), frozen (52,697) and fixedpoint pass. The other gates
+(lintrun, lspnocache, selfcheck, props, applyfix, the suite) wait for the full run.
