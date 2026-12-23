@@ -1400,7 +1400,7 @@ fn front(pl: *Plan, marks: *[10]i64, parts: *CheckedParts, rt: *String) -> check
     let env2 = modules.Env { lib: format(env.lib), no_i: env.no_i, no_j: env.no_j, no_disk: false, context: env.context.clone(), imports: env.imports };
     let l = modules.load_files(env, &src, &diags, &sy, &tree);
     phase("parse");
-    let g = merge.merge(l, &env2, &diags, &sy, &tree);
+    let g = merge.merge(l, &src, &env2, &diags, &sy, &tree);
     phase("merge");
     // (The language server's outline, from the merged module before the checker: lsp_symbols.kl;
     // set only in the server.)

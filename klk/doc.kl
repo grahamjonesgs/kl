@@ -1717,7 +1717,7 @@ fn load(opts: *const Options, path: String, tx: String) -> Result<Loaded, String
     let all0 = libregions.ALL;
     libregions.ALL = true;
     let l = modules.load_files(env, &src, &diags, &sy, &tree);
-    let g = merge.merge(l, &env2, &diags, &sy, &tree);
+    let g = merge.merge(l, &src, &env2, &diags, &sy, &tree);
     libregions.ALL = all0;
     if diags.has_errors() {
         return Err(diags.render_all(&src));

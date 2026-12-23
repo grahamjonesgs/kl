@@ -464,9 +464,8 @@ fn shows_private_type(a: *const Analysis, decl: Span) -> bool {
         }
     }
     var named: [dyn]String = [];
-    var seen: [dyn]i64 = [];
     for t in tys.iter() {
-        walk_named(a, *t, &named, &seen);
+        walk_named(a, *t, &named);
     }
     let m = lsp_common.mod_at(a, decl.lo as i64);
     for k in named.iter() {
@@ -479,55 +478,63 @@ fn shows_private_type(a: *const Analysis, decl: Span) -> bool {
     false
 }
 
-fn walk_named(a: *const Analysis, t: i64, named: *[dyn]String, seen: *[dyn]i64) {
+/// The names of the structs and enums type `t` names, as check.kl's `named_types` finds them for
+/// the error: an instance's template and arguments, a tuple's elements.
+fn walk_named(a: *const Analysis, t: i64, named: *[dyn]String) {
     let te = lsp_base.end(a);
     match a.tys.ty(t) {
-        Type.Array(e, _) => walk_named(a, e, named, seen),
-        Type.Slice(e, _) => walk_named(a, e, named, seen),
-        Type.Ptr(e, _) => walk_named(a, e, named, seen),
-        Type.Dyn(e) => walk_named(a, e, named, seen),
+        Type.Array(e, _) => walk_named(a, e, named),
+        Type.Slice(e, _) => walk_named(a, e, named),
+        Type.Ptr(e, _) => walk_named(a, e, named),
+        Type.Dyn(e) => walk_named(a, e, named),
         Type.Fn(ps, r) => {
-            let xs = a.tys.elems(ps);
-            for p in xs.iter() {
-                walk_named(a, *p, named, seen);
-            }
-            walk_named(a, r, named, seen);
+            walk_all(a, ps, named);
+            walk_named(a, r, named);
         }
         Type.Struct(id) => {
-            if id >= 0 && id < te.structs.len {
-                named.push(te.structs[id].name.clone());
-            }
-        }
-        Type.Enum(_) | Type.Tagged(_) => {
-            let id = match a.tys.ty(t) {
-                Type.Enum(x) => x,
-                Type.Tagged(x) => x,
-                _ => -1,
-            };
-            if id < 0 || id >= te.enums.len {
+            if id < 0 || id >= te.structs.len {
                 return;
             }
-            match te.enums[id].generic {
-                // `Option<S>`: its arguments.
-                Some(g) => {
-                    var was = false;
-                    for x in seen.iter() {
-                        if *x == id {
-                            was = true;
-                        }
-                    }
-                    if !was {
-                        seen.push(id);
-                        let xs = te.elems(g.args);
-                        for x in xs.iter() {
-                            walk_named(a, *x, named, seen);
-                        }
-                    }
+            let sd = &te.structs[id];
+            if sd.tuple || sd.generic.is_some() {
+                for f in sd.fields.iter() {
+                    walk_named(a, f.ty, named);
                 }
-                None => named.push(te.enums[id].name.clone()),
+            } else if let Some(io) = sd.inst {
+                named.push(te.structs[io.tm].name.clone());
+                walk_all(a, io.args, named);
+            } else {
+                named.push(sd.name.clone());
             }
         }
+        Type.Enum(id) => walk_enum(a, id, named),
+        Type.Tagged(id) => walk_enum(a, id, named),
         _ => {}
+    }
+}
+
+fn walk_enum(a: *const Analysis, id: i64, named: *[dyn]String) {
+    let te = lsp_base.end(a);
+    if id < 0 || id >= te.enums.len {
+        return;
+    }
+    let ed = &te.enums[id];
+    if let Some(io) = ed.inst {
+        named.push(te.enums[io.tm].name.clone());
+        walk_all(a, io.args, named);
+    } else if let Some(g) = ed.generic {
+        // `Option<S>`: its arguments.
+        walk_all(a, g.args, named);
+    } else {
+        named.push(ed.name.clone());
+    }
+}
+
+/// `walk_named` of each type of the list `l`.
+fn walk_all(a: *const Analysis, l: i64, named: *[dyn]String) {
+    let ts = a.tys.elems(l);
+    for t in ts.iter() {
+        walk_named(a, *t, named);
     }
 }
 

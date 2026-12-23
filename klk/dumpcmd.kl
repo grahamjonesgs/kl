@@ -186,7 +186,7 @@ fn dump_ast(args: []const str) {
         let env2 = modules.Env { lib: format(env.lib), no_i: env.no_i, no_j: env.no_j, no_disk: false, context: env.context.clone(), imports: false };
         let l = modules.load_files(env, &src, &diags, &sy, &tree);
         if merged {
-            let g = merge.merge(l, &env2, &diags, &sy, &tree);
+            let g = merge.merge(l, &src, &env2, &diags, &sy, &tree);
             dump.merged(&out, dump.Ctx { a: &tree, sy: &sy }, &g, digest);
         } else {
             dump.loaded(&out, dump.Ctx { a: &tree, sy: &sy }, &l, &src, digest);
@@ -279,7 +279,7 @@ fn dump_hir(args: []const str) {
     var tree = ast.Ast.new();
     let env2 = modules.Env { lib: format(env.lib), no_i: env.no_i, no_j: env.no_j, no_disk: false, context: env.context.clone(), imports: false };
     let l = modules.load_files(env, &src, &diags, &sy, &tree);
-    let g = merge.merge(l, &env2, &diags, &sy, &tree);
+    let g = merge.merge(l, &src, &env2, &diags, &sy, &tree);
     let opts = names.CheckOptions { linux_mmio: m == "linux", baremetal: target == "klausscpu-none", user_mode: target == "klausscpu-linux", library: false, test: test, c_library: c_library, force_views: false, record: false, record_sites: false };
     var c = collect.collect(take(&tree), take(&sy), g.m, g.mods, opts, klrt[..], Some(check.len_hook), &diags);
     if sigs {
