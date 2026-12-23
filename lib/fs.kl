@@ -1,5 +1,5 @@
-//! Directories, file metadata and file operations (`use fs;`), for the Linux targets only
-//! (x86_64-linux and klausscpu-linux), like `os`, whose `os.Error` and `os.File` it uses.
+//! Directories, file metadata and file operations (`use fs;`), for the hosted targets
+//! (x86_64-linux, klausscpu-linux, macOS), like `os`, whose `os.Error` and `os.File` it uses.
 //! (SH6a: what a compiler's tools need beyond `os`: listing a directory, looking at a
 //! file without following links, renaming, changing a mode or owner, a link's target, and
 //! where the running program is.)

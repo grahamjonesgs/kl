@@ -1,7 +1,7 @@
 //! A Linux program's surroundings (`use os;`): its arguments, environment and exit
 //! status, standard input and error, files, and time.
 //!
-//! For the Linux targets only (x86_64-linux and klausscpu-linux): on bare
+//! For the hosted targets (x86_64-linux, klausscpu-linux, macOS): on bare
 //! metal there is no operating system, and `use os;` is an error there
 //! (`uart` is the bare-metal I/O).
 //!

@@ -1,5 +1,5 @@
 //! Running programs, temporary files and paths (`use process;`), Rust's `std::process` shape
-//! as far as Kl goes. For the Linux targets only (x86_64-linux and klausscpu-linux), like
+//! as far as Kl goes. For the hosted targets (x86_64-linux, klausscpu-linux, macOS), like
 //! `os`, which it uses for `os.Error` and `os.File`.
 //!
 //! `Command.new(program)` takes the program's name (looked up in `PATH`) and its arguments one
