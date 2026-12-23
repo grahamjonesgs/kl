@@ -9,6 +9,7 @@
  * Times have strict lower bounds only (a busy machine is late).
  */
 #include "../../runtime/klrt.c"
+#include <sys/resource.h>
 
 static int bad;
 #define CK(x) do { if (!(x)) { bad++; fprintf(stderr, "host.c:%d: %s\n", __LINE__, #x); } } while (0)
@@ -75,19 +76,26 @@ static void errors(void)
 	CK(same(kl_os_strerror(4000), "unknown error"));
 }
 
-/* A child ended by each signal, sent by Linux's number and waited for. */
-static void signals(void)
+/* A child ended by each signal, sent by Linux's number and waited for. The child is this program
+ * (`idle`), whose signals all have their default: a coreutils `sleep` written in Rust ignores 13
+ * and catches 7 and 11 once it has started. */
+static void signals(char *argv0)
 {
+	char args[4200];
+	int n = snprintf(args, sizeof args, "%s%cidle%c", dir, 0, 0);
 	static const int nums[] = { 1, 2, 3, 6, 7, 9, 10, 11, 12, 13, 14, 15, 31 };
 	int64_t none[2];
 	for (size_t i = 0; i < sizeof nums / sizeof nums[0]; i++) {
-		int64_t pid = kl_os_spawn("sleep", "60", 3, 0, none);
+		int64_t pid = kl_os_spawn(argv0, args, n, 0, none);
 		CK(pid > 0);
 		if (pid <= 0)
 			return;
 		CK(kl_os_try_wait(pid) == 1000000);
 		CK(kl_os_kill(pid, nums[i]) == 0);
-		CK((kl_os_wait(pid) & ~(int64_t)128) == 256 + nums[i]);
+		int64_t w = kl_os_wait(pid);
+		CK((w & ~(int64_t)128) == 256 + nums[i]);
+		if ((w & ~(int64_t)128) != 256 + nums[i])
+			fprintf(stderr, "host.c: signal %d gave %lld\n", nums[i], (long long)w);
 	}
 	CK(kl_os_wait(getpid()) == -10); /* ECHILD */
 	CK(kl_os_spawn("no-such-program-kl", "", 0, 0, none) == -2);
@@ -251,6 +259,18 @@ int main(int argc, char **argv)
 		return 2;
 	}
 	dir = argv[1];
+	if (argc > 2 && same(argv[2], "idle")) {
+		kl_os_sleep_ms(60000);
+		return 0;
+	}
+	/* (A shell's background job inherits these two ignored.) */
+	signal(SIGINT, SIG_DFL);
+	signal(SIGQUIT, SIG_DFL);
+	/* No core dumps, nor (Linux: a limit of 1) crash reports, from the children. */
+	struct rlimit rl;
+	getrlimit(RLIMIT_CORE, &rl);
+	rl.rlim_cur = rl.rlim_max < 1 ? rl.rlim_max : 1;
+	setrlimit(RLIMIT_CORE, &rl);
 #ifdef __APPLE__
 	if (argc > 2)
 		return same(argv[2], "tied") ? tied() : parent(argv[0]);
@@ -258,7 +278,7 @@ int main(int argc, char **argv)
 	parents(argv[0]);
 #endif
 	errors();
-	signals();
+	signals(argv[0]);
 	path_of(argv[0]);
 	sleeps();
 	timers();
