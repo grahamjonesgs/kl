@@ -1,7 +1,7 @@
-//! `klc lsp`: the Language Server Protocol server. Stage: tools
-//! (lsp). `klc-tools lsp` is the supervisor (super.kl), which runs `klc-tools lsp --worker`, this
-//! module's `worker`; `klc-tools lsp --replay FILE` (`replay`) gives the server a session log
-//! (lsp_log.kl) on this process. tools.kl `tools_main` calls `run`.
+//! `klc lsp`: the Language Server Protocol server. Stage: tools (lsp). `klc-tools lsp` is the
+//! supervisor (super.kl), which runs `klc-tools lsp --worker`, this module's `worker`;
+//! `klc-tools lsp --replay FILE` (`replay`) gives the server a session log (lsp_log.kl) on this
+//! process. tools.kl `tools_main` calls `run`.
 //!
 //! The request dispatch (`handle_message`, `request`): the methods that need no analysis are
 //! here (`initialize` with its capabilities, `shutdown`, the notifications, formatting through
@@ -73,8 +73,8 @@ fn handle_as(sv: *Server, m: *const Json, cancel: bool) -> Option<i64> {
     r
 }
 
-/// A request at a position: `f` gets the analysis and the offset; `null` if the
-/// document isn't open. None: the family doesn't answer the method yet.
+/// A request at a position: `f` gets the analysis and the offset; `null` if the document isn't
+/// open. None: the family doesn't answer the method yet.
 fn at(sv: *Server, p: *const Json, f: fn(*Analysis, str, i64, str) -> Option<Json>) -> Option<Json> {
     let uri = lsp_server.uri_of(p);
     let (line, col) = lsp_server.pos_of(p);
@@ -143,8 +143,9 @@ fn handle_message(sv: *Server, m: *const Json, cancel: bool) -> Option<i64> {
             return None;
         }
     }
-    // The request's probes (the analyses a request makes besides its own): numbered from 0; those
-    // the supervisor said fail in it are failed analyses, with the fault caught.
+    // The request's probes (the analyses a request makes that aren't a document's): numbered from
+    // 0; those the supervisor said fail in it are failed analyses (logged `! panic`, as a caught
+    // fault).
     lsp_log.PROBES.n = 0;
     lsp_log.PROBES.panicked = false;
     let r = if sv.cachecheck && !sv.replaying && method[..] != "initialize" && method[..] != "shutdown" {
@@ -365,10 +366,10 @@ fn formatting(sv: *Server, p: *const Json, range: bool) -> Json {
     Json.Arr(edits)
 }
 
-/// `workspace/symbol`: the declarations of every module of the open documents' last analyses
-/// (not the compiler's libraries) whose name contains the query, in any case; a generic item
-/// once. A module of an open program is read in its program's analysis (`viewed`, R4b), once a
-/// program.
+/// `workspace/symbol`: the declarations of every module of the open documents' last analyses (not
+/// the compiler's libraries) whose name contains the query, in any case; a generic item once. A
+/// module of an open program is read in its program's analysis (`viewed`: module answers from the
+/// program, SELF_HOSTING_PLAN §123), once a program.
 fn workspace_symbols(sv: *Server, p: *const Json) -> Json {
     let query = unicode.to_lowercase(p.str_at(["query"][..]).unwrap_or(""));
     let uris = sv.uris();
@@ -740,7 +741,8 @@ fn worker() -> i64 {
                     restore(&sv, &c);
                     sv.tell(sv.state_line()[..]);
                 } else if op[..] == "probes" {
-                    // The probes that fail in the next request (`Q`'s answer).
+                    // The probes that fail in the next request: sent by the supervisor before a
+                    // request it gives again after a death in a probe (super.kl).
                     lsp_log.PROBES.fail = [];
                     if let Some(fl) = c.get("fail") {
                         if let Some(list) = fl.arr() {

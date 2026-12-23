@@ -48,13 +48,12 @@ pub let CI_TYPE: i64 = 25;
 // ---- probes ----------------------------------------------------------------------------------
 
 /// An analysis of the document as `a`'s, with text `t`, made with `a`'s open documents and context.
-/// Not a document analysis: no fault counts it.
-/// A module seen in its program's analysis: its program analysed with the module's open text `t`,
-/// seen as the module (its file's base is `a`'s: only the files after it can move). When that
-/// probe fails (a `probe:N` fault, or the checker's crash), a failed analysis of the module's
-/// text, made without a second probe, as the module's own probe would give, and the `probe:N`
-/// numbering kept. When the program's probe no longer loads the module, the module's own probe
-/// with its context and program.
+/// Not a document analysis: `analysis:N` doesn't count it (`probe:N` does). A module seen in its
+/// program's analysis: its program analysed with the module's open text `t`, seen as the module
+/// (its file's base is `a`'s: only the files after it can move). When that probe fails (a `probe:N`
+/// fault, or the checker's crash), a failed analysis of the module's text, made without a second
+/// probe, as the module's own probe would give, and the `probe:N` numbering kept. When the
+/// program's probe no longer loads the module, the module's own probe with its context and program.
 pub fn probe(a: *const Analysis, uri: str, t: String, target: str) -> Analysis {
     if a.view.is_some() {
         let path = lsp_base.uri_to_path(uri);

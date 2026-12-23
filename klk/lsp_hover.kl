@@ -112,8 +112,8 @@ fn def_hover(a: *Analysis, span: Span, def: *const Def) -> Option<String> {
             break;
         }
     }
-    // A parameter's note (milestone LT3b), shown at its uses too: the index's note at its
-    // declaration.
+    // R9's note on a parameter (milestone LT3b, LD456), shown at its uses too: the index's note at
+    // its declaration.
     match *def {
         Def.Local(decl) => {
             if !same(decl, span) {
@@ -127,8 +127,8 @@ fn def_hover(a: *Analysis, span: Span, def: *const Def) -> Option<String> {
         }
         _ => {}
     }
-    // A borrowing iterator's built-in method (milestone LT3b): the call's instance
-    // first, then the generic form.
+    // A borrowing iterator's built-in method (milestone LT3b, LD451): the call's instance first,
+    // then the generic form.
     match *def {
         Def.Builtin(b) => {
             if let Some(inst) = lsp_iter.builtin_instance(a, span, b[..]) {
@@ -354,7 +354,7 @@ fn describe_local(a: *Analysis, decl: Span) -> String {
             w = format(what, "\n\n", v);
         }
     }
-    // A type a program can't write yet (milestone LT3b).
+    // A type a program can't write yet (milestone LT3b, LD453).
     if lsp_iter.unwritable(a, l.ty) {
         w = format(w, "\n\n", lsp_iter.UNWRITABLE);
     }
@@ -510,7 +510,7 @@ fn describe_struct(a: *Analysis, id: i64) -> String {
         }
     }
     let word = if st.union { "union" } else { "struct" };
-    // One of klc's libraries' (milestone LT3b): as its file writes it, and its module.
+    // One of klc's libraries' (milestone LT3b, LD453): as its file writes it, and its module.
     var written = st.name.clone();
     var lib: String = [];
     if st.name.len > 0 && st.name[0] == '$' {
@@ -836,7 +836,7 @@ fn view_instance_text(a: *Analysis, t: i64) -> Option<String> {
             parts.push(format("`", cl.shown, "`, which views ", join(views[..], ", ")));
         }
     }
-    // The borrowing iterators it holds (milestone LT3b), before its closures.
+    // The borrowing iterators it holds (milestone LT3b, LD454), before its closures.
     let its = lsp_iter.held_iterators(a, t);
     let held_its = a.tys.borrowing_iters_all(t).len;
     var all: [dyn]String = [];

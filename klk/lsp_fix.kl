@@ -10,11 +10,11 @@
 //! document whose range meets the request's, wherever it was found (the document's own analysis
 //! or its program's), and its edits may change other files (never klc's library).
 //!
-//! Lints: a lint's diagnostic (lsp_base.kl `Analysis.lints`) offers
-//! its fixes as the checker's are offered, but those that are probes (`Analysis.probes`) only
-//! when the program with their edits checks; and every named warning of a linted analysis (a
-//! rule's or one of klc's own) offers "allow `NAME` on `ITEM`" (`allow_on_item`), unless the
-//! program's `.kllint` says `attributes no`.
+//! Lints (SELF_HOSTING_PLAN §129): a lint's diagnostic (lsp_base.kl `Analysis.lints`) offers its
+//! fixes as the checker's are offered, but those that are probes (`Analysis.probes`) only when the
+//! program with their edits checks; and every named warning of a linted analysis (a rule's or one
+//! of klc's own) offers "allow `NAME` on `ITEM`" (`allow_on_item`), unless the program's `.kllint`
+//! says `attributes no`.
 //!
 //! Relies on: lsp_server.kl (`Server`, the analyses), lsp_base.kl, lsp_common.kl, lsp_qfix.kl,
 //! lsp_rename.kl (`fix_checks`), lsp_symbols.kl (`attr_target`), lintnames.kl, diag.kl (`Fix`,
@@ -265,7 +265,8 @@ fn offers(a: *Analysis, d: *const Diag, target: str) -> [dyn]Offer {
     }
     if let Some(m) = wanted {
         let dir = dir_of(a, k);
-        // `use ops;` only where it reaches klc's library, not the program's own `ops.kl` hiding it.
+        // `use ops;` only where it reaches klc's library, not the program's own `ops.kl` hiding it
+        // (milestone I, plan §28.3.9).
         let lib_shadow = (m[..] == "ops" || m[..] == "num" || m[..] == "iter") && file_in(&dir, m[..]);
         if !is_builtin(a, k) && a.mm.used(k, m[..]).is_none() && !names_something(a, k, m[..]) && module_exists(&dir, m[..]) && !lib_shadow {
             if let Some(e) = use_insertion(a, k, m[..]) {
@@ -316,8 +317,8 @@ fn offers(a: *Analysis, d: *const Diag, target: str) -> [dyn]Offer {
             out.push(Offer { title: format("make `", name, "` `pub`"), edits: es, site: format("lspfix/lsp_fix:offers#2") });
         }
     }
-    // "name the lifetime the result lives for" (the checker's help for a result with no input to
-    // take a lifetime from).
+    // "name the lifetime the result lives for" (milestone LT3a, E2's help: the checker's help for a
+    // result with no input to take a lifetime from).
     let ni = lsp_qfix.name_it_fix(a, d);
     for o in ni.iter() {
         out.push(o.clone());
@@ -497,7 +498,7 @@ fn text_edit(a: *const Analysis, sp0: Span, text: str) -> (String, Json) {
 
 /// The quick fixes of analysis `a` for the diagnostics shown on `uri` whose range meets (start,
 /// end), by the diagnostics' starts, appended to `out`: a fix whose title and edit are there
-/// already is skipped, and so is one that edits the library.
+/// already is skipped, and so is one with no edits or one that edits the library.
 fn actions_in(a: *Analysis, uri: str, start: LC, end: LC, target: str, out: *[dyn]Json) {
     // ("Allow on item"'s tokens of a file, made once for the request's diagnostics in it.)
     var lx = lsp_symbols.attr_lex();

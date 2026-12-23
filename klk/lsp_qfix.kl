@@ -22,8 +22,8 @@ use lsp_base.{Analysis};
 use lsp_lifetimes;
 use lsp_lifetimes.{Pos};
 
-/// A fix as the server offers it: a title and edits (in the analysis' position
-/// space); `site`, the key of the place that made it.
+/// A fix as the server offers it: a title and edits (in the analysis' position space); `site`, the
+/// key of the place that made it.
 pub struct Offer {
     title: String,
     edits: [dyn]Edit,
@@ -181,9 +181,8 @@ fn has_recv(fd: *const FnDecl) -> bool {
 
 // ---- the quick fix "name the lifetime" ------------------------------------
 
-/// The quick fix of the one-input error that names the parameters it could view (the checker's
-/// help for it): declare `'a` and write it at every view position of those parameters and of the
-/// result.
+/// The quick fix of the one-input error that names the parameters it could view (E2's help, LD139):
+/// declare `'a` and write it at every view position of those parameters and of the result.
 pub fn name_it_fix(a: *Analysis, d: *const Diag) -> [dyn]Offer {
     match name_it_fixes(a, d) {
         Some(v) => v,
@@ -289,7 +288,13 @@ fn name_it_fixes(a: *Analysis, d: *const Diag) -> Option<[dyn]Offer> {
         };
         var top_held = false;
         if is_view {
-            // (The question is asked with F8's pointee forms off.)
+            // (`viewed_struct` is asked with `tys.f8` off: F8's pointee forms (types.kl
+            // `f8_pointee`: a `str`, a `*const` or `[]const` of a type that is neither a view nor a
+            // type parameter, a tuple or instance made of those) don't count here, so only a view
+            // struct or a lifetime owner (`lts_owner`) behind the view makes the parameter's target
+            // held. The answer must not depend on whether the program has F8 forms (the `&` of a
+            // view-holding place) elsewhere, nor on how a pass left the switch; the retired Rust
+            // klc's index answered so.)
             let f8 = a.tys.f8;
             a.tys.f8 = false;
             top_held = a.tys.viewed_struct(pt).is_some();
@@ -333,8 +338,7 @@ fn name_it_fixes(a: *Analysis, d: *const Diag) -> Option<[dyn]Offer> {
 }
 
 /// The edits: `held_only` writes a view of a view struct's lifetime on what it holds only
-/// (`*const Lexer<'a>`), else on every view position (the checker's help, `*'a const
-/// Lexer<'a>`).
+/// (`*const Lexer<'a>`), else on every view position (E2's help, `*'a const Lexer<'a>`).
 fn name_it_edits(params: []const ParamPos, rets: []const Edit, decl: *const Edit, name: str, held_only: bool) -> [dyn]Edit {
     var out: [dyn]Edit = [];
     for pp in params.iter() {
@@ -351,9 +355,9 @@ fn name_it_edits(params: []const ParamPos, rets: []const Edit, decl: *const Edit
     out
 }
 
-/// On the checker's "can't store `t` in `self.f`" (milestone LT1+) where `t` is a parameter whose
-/// type has a view with no written lifetime, name it with a lifetime in scope (`t: str` →
-/// `t: str<'a>`), making the function a setter. The edits for each lifetime, unchecked.
+/// On the checker's "can't store `t` in `self.f`" (milestone LT1+, plan §38.35, LD525) where `t` is
+/// a parameter whose type has a view with no written lifetime, name it with a lifetime in scope
+/// (`t: str` → `t: str<'a>`), making the function a setter. The edits for each lifetime, unchecked.
 pub fn setter_fix(a: *const Analysis, d: *const Diag) -> [dyn]Offer {
     match setter_fixes(a, d) {
         Some(v) => v,
@@ -482,9 +486,9 @@ fn annotation(f: *const diag.File, lo: i64) -> (i64, i64) {
     (raw_lo + lead, raw_lo + lead + unicode.trim(raw).len)
 }
 
-/// "collect `String`s (`.map(|s| format(s))`)" on the checker's error at a `collect` into a
-/// written `[dyn]str` or a `partition`: `.map(|s| format(s))` before the method, and `[dyn]String`
-/// for each `[dyn]str` of the written target. The edits, unchecked.
+/// "collect `String`s (`.map(|s| format(s))`)" on R3′'s error (LD458) at a `collect` into a written
+/// `[dyn]str` or a `partition`: `.map(|s| format(s))` before the method, and `[dyn]String` for each
+/// `[dyn]str` of the written target. The edits, unchecked.
 fn collect_strings(a: *const Analysis, d: *const Diag) -> Option<Offer> {
     let collect = starts(d.msg[..], "the method `Iterator.collect` would put views in `[dyn]str`");
     let partition = starts(d.msg[..], "the method `Iterator.partition` would put views in `[dyn]str`");
@@ -580,7 +584,7 @@ fn view_of(a: *const Analysis, t: i64) -> Option<i64> {
     }
 }
 
-/// `(*w).len` for the checker's "type *const str has no field `len`" where the receiver `w`
+/// `(*w).len` (LD459) for the checker's "type *const str has no field `len`" where the receiver `w`
 /// is a view of a view whose target has the field (a struct's field, a tuple's element, `len` of a
 /// `str`, a slice or a `[dyn]`). The edits, unchecked.
 fn deref_twice(a: *const Analysis, d: *const Diag) -> Option<Offer> {
@@ -653,8 +657,9 @@ fn deref_twice(a: *const Analysis, d: *const Diag) -> Option<Offer> {
     Some(Offer { title: format("read through both views: `(*", recv, ").", field, "`"), edits: edits, site: format("lspfix/lsp_qfix:deref_twice#1") })
 }
 
-/// A free function's declaration by its name (not generic, not a method), and a lifetime name
-/// none of its own takes.
+/// A free function's declaration by its name (not generic, not a method, and declared in the
+/// document: `in_main`), and a lifetime name none of its own takes (milestone LT2x, plan §38.36,
+/// LD569).
 fn lt2x_fn(a: *const Analysis, name: str) -> Option<(FnDecl, String)> {
     var found: Option<FnDecl> = None;
     for it in a.m.items.iter() {
@@ -700,8 +705,8 @@ fn lt2x_bound(a: *const Analysis, te: i64, lt: str) -> Option<Edit> {
     Some(Edit { span: l.span, text: if starts(t[..], "'") { format("'", lt) } else { format(lt) } })
 }
 
-/// "write `+ 'a` on `keep`'s parameter `b`" on the checker's message (rule X7) for a holder given
-/// to a `box dyn Tr` (or `+ '_`) parameter of the program's own function.
+/// "write `+ 'a` on `keep`'s parameter `b`" on X7's message (LD569) for a holder given to a
+/// `box dyn Tr` (or `+ '_`) parameter of the program's own function.
 fn holder_param(a: *const Analysis, d: *const Diag) -> Option<Offer> {
     let msg = d.msg[..];
     let i = split_at(msg, " may hold views, and it is given to `");
@@ -742,7 +747,7 @@ fn holder_param(a: *const Analysis, d: *const Diag) -> Option<Offer> {
     Some(Offer { title: format("write `+ '", lt, "` on `", fname, "`'s parameter `", pname, "`"), edits: edits, site: format("lspfix/lsp_qfix:holder_param#1") })
 }
 
-/// "return `box dyn Tr + 'a`" on the checker's error at a function whose result is a `box dyn Tr`
+/// "return `box dyn Tr + 'a`" on YD30's error (LD569) at a function whose result is a `box dyn Tr`
 /// (or `+ '_`) and whose one parameter with an unwritten lifetime gives it.
 fn holder_result(a: *const Analysis, d: *const Diag) -> Option<Offer> {
     if !(starts(d.msg[..], "a `box dyn ") && ends(d.msg[..], ": it is or holds a view")) {

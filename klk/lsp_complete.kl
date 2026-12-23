@@ -49,7 +49,8 @@ pub let KEYWORDS: [39]str = [
 pub let TYPES: [14]str = ["i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "f64", "bool", "str", "String", "Option", "Result"];
 /// The names of the built-in enums' variants (`Option`'s and `Result`'s).
 pub let VARIANTS: [4]str = ["None", "Some", "Ok", "Err"];
-/// The eight built-in bounds offered after `:` or `+` in a type parameter list (milestone U).
+/// The eight built-in bounds offered after `:` or `+` in a type parameter list (milestone U), or
+/// after `<T as ` (`qualified_as`, milestone I).
 let BOUNDS: [8]str = ["Copy", "Clone", "PartialEq", "Eq", "PartialOrd", "Ord", "Debug", "Display"];
 /// The slice methods that reorder or filter in place.
 let SLICE_METHODS: [7]str = ["sort", "sort_by", "sort_by_key", "sort_unstable", "sort_unstable_by", "sort_unstable_by_key", "retain"];
@@ -330,8 +331,8 @@ fn meets(a: *Analysis, f: i64, args: []const i64) -> bool {
     true
 }
 
-/// The members of a value of type `t`, for code at `pos`: fields, and the methods it may call
-/// (the receiver's own, then the traits').
+/// The members of a value of type `t`, for code at `pos`: fields, and the methods it may call (the
+/// receiver's own, the traits' and the built-in ones).
 fn members(a: *Analysis, t: i64, pos: i64) -> [dyn]Json {
     var out: [dyn]Json = [];
     // A trait object (milestone Y): its trait's (and supertraits') methods a trait object can
@@ -608,9 +609,9 @@ fn members(a: *Analysis, t: i64, pos: i64) -> [dyn]Json {
     if has_label(out[..], "next") && has_label(out[..], "partition") && !has_label(out[..], "unzip") {
         out.push(builtin_method("unzip", "unzip"));
     }
-    // The built-in methods of borrowing iterators, after a program's own: `iter` on what lends a
-    // slice, `iter_mut` on a writable one, `bytes` on a str or String, `copied`/`cloned` on an
-    // iterator.
+    // The built-in methods that make or adapt borrowing iterators, after a program's own: `iter` on
+    // what lends a slice, `iter_mut` on a writable one, `bytes` on a str or String,
+    // `copied`/`cloned` on an iterator.
     if lends {
         lt2(&out, "iter");
         if !read_only && !const_slice {
@@ -703,9 +704,9 @@ fn trait_members(a: *Analysis, t: i64, pos: i64) -> [dyn]Json {
             continue;
         }
         let td = tt.traits.defs[*tr].clone();
-        // (`imp` below comes from `a.tys` (the end table) and indexes `tt`'s impl list (the top-level
-        // table): safe, as nothing in check/ or mono pushes to `traits.impls` after `top_level`, so
-        // the two lists are identical.)
+        // (`imp` below comes from `a.tys` (the end table) and indexes `tt`'s impl list (the
+        // top-level table): safe, as nothing in check/ or mono pushes to `traits.impls` after
+        // `top_level`, so the two lists are identical: SELF_HOSTING_PLAN §72.2 item 3.)
         // (Its `impl` for `t`, for whether the type writes `fmt`.)
         var imp = -2;
         for m in td.methods.iter() {

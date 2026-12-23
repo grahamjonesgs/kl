@@ -1,8 +1,7 @@
 //! The language server's rename (milestone L): `textDocument/prepareRename` and
-//! `textDocument/rename`. Stage: tools (lsp). Entry points:
-//! `prepare_rename`, `rename` (called by lsp.kl), `target_at` (what is under the cursor, a
-//! `Target`), `fix_checks` (is the program with a quick fix's edits still free of new errors:
-//! lsp_fix.kl uses it) and `same_def`.
+//! `textDocument/rename`. Stage: tools (lsp). Entry points: `prepare_rename`, `rename` (called by
+//! lsp.kl), `target_at` (what is under the cursor, a `Target`), `fix_checks` (is the program with a
+//! quick fix's edits still free of new errors: lsp_fix.kl uses it) and `same_def`.
 //!
 //! What is renamed is what the checker resolved: every use the index recorded of the definition
 //! under the cursor, its declaration, and the places the checker doesn't record (`impl T` of a
@@ -19,9 +18,10 @@
 //! klc didn't check (`unchecked_names`); and, as a last check, the program with the edits is
 //! analysed again: no more errors, every name referring to what it did (`verify_with`).
 //!
-//! The analyses this module makes besides the documents' (the fresh analysis of the document,
-//! the programs a module's item is renamed in, the edited program) are probes
-//! (`lsp_base.probe_analysis`): they don't replace the server's analysis of a document.
+//! The analyses this module makes besides the documents' (the fresh analysis of the document, the
+//! programs a module's item is renamed in, the edited program) are probes
+//! (`lsp_base.probe_analysis`): each is told to the supervisor, so a crash in one fails that probe,
+//! and none replaces the server's analysis of a document.
 //!
 //! Relies on: lsp_server.kl (`Server`, the open documents), lsp_base.kl, lsp_common.kl,
 //! lsp_traits.kl, lsp_lifetimes.kl, lsp_complete.kl (`KEYWORDS`, `TYPES`, `visible_locals`),
@@ -65,16 +65,16 @@ use lsp_server.{Server};
 
 // ---- names -----------------------------------------------------------------------------------
 
-/// What a rename renames: a definition, a loop's label (its declaration, quote
-/// included, and the loop), or a lifetime (its declaration, quote included).
+/// What a rename renames: a definition, a loop's label (its declaration, quote included, and the
+/// loop), or a lifetime (its declaration, quote included).
 pub enum What {
     Def(Def),
     Label(Span, Span),
     Lifetime(Span),
 }
 
-/// The name under the cursor, renamable: the identifier (a label's or
-/// lifetime's without its quote) in the document.
+/// The name under the cursor, renamable: the identifier (a label's or lifetime's without its quote)
+/// in the document.
 pub struct Target {
     span: Span,
     name: String,
@@ -386,8 +386,7 @@ fn renamable(a: *const Analysis, def: *const Def, name: str) -> Result<(), Strin
         }
         _ => {}
     }
-    // A method of the prelude's traits, or of a trait of klc's library:
-    // its name is the library's.
+    // A method of the prelude's traits, or of a trait of klc's library: its name is the library's.
     if let Def.Func(id) = *def {
         if let Some(tf) = lsp_common.trait_fn(a, id) {
             let tt = lsp_base.top(a);
@@ -505,8 +504,8 @@ fn occurrences(a: *const Analysis, def: *const Def, name: str) -> [dyn]Span {
 }
 
 /// The file `k` of an analysis on disk (the document's path for 0), made canonical if it can be;
-/// None for klc's library. `k` is an index in `a.src.files`: its module's file,
-/// or a part's (without parts, file `k` is module `k`'s).
+/// None for klc's library. `k` is an index in `a.src.files`: its module's file, or a part's
+/// (without parts, file `k` is module `k`'s).
 fn file_path(a: *const Analysis, k: i64) -> Option<String> {
     var p: String = [];
     if k == 0 {
@@ -523,9 +522,9 @@ fn file_path(a: *const Analysis, k: i64) -> Option<String> {
         match modules.part_at(&a.mm.list[m], base) {
             Some(pi) => p = a.mm.list[m].parts[pi].path.clone(),
             None => {
-                // (A file the loader read and didn't load, its text kept in
-                // its place (modules.kl `owner_of`: a part given as the program's file that its
-                // owner doesn't list), is no module's file, not the module's before it.)
+                // (A file the loader read and didn't load, its text kept in its place (modules.kl
+                // `owner_of`: a part given as the program's file that its owner doesn't list), is
+                // no module's file, not the module's before it.)
                 if a.src.files[k].path[..] != a.mm.list[m].path[..] {
                     return None;
                 }
@@ -550,9 +549,9 @@ fn file_builtin(a: *const Analysis, k: i64) -> bool {
     m < a.mm.list.len && a.mm.list[m].builtin
 }
 
-/// One edit: the file, the byte range in it, the new text; for a shorthand field
-/// of a struct pattern written out (`P { a }` to `P { aa: a }`), the length of the name before the
-/// colon (else -1).
+/// One edit: the file, the byte range in it, the new text; for a shorthand field of a struct
+/// pattern written out (`P { a }` to `P { aa: a }`), the length of the name before the colon (else
+/// -1).
 pub struct Edit {
     path: String,
     lo: i64,
@@ -610,8 +609,8 @@ fn shorthands(a: *const Analysis) -> [dyn]Span {
 
 /// The edits replacing each of `spans` (in `a`'s files) by `new`; `old` the name they hold. A
 /// shorthand field (`P { a }`) is written out: renaming the field gives `P { new: a }`, renaming
-/// the binding `P { a: new }` `kind`: 0 no definition (a label), 1 a field, 2 a
-/// local, 3 another definition.
+/// the binding `P { a: new }`. `kind`: 0 no definition (a label), 1 a field, 2 a local, 3 another
+/// definition.
 fn edits_of(a: *const Analysis, kind: i64, spans: []const Span, old: str, new: str) -> Result<[dyn]Edit, String> {
     let short = if kind > 0 { shorthands(a) } else { [] };
     var out: [dyn]Edit = [];
@@ -946,9 +945,8 @@ fn assoc_clash(a: *Analysis, t: i64, k: i64, is_type: bool, new: str, pre: str) 
     Ok(())
 }
 
-/// `clash` for a trait's method: no other method of the trait so named,
-/// and in each implementing type no inherent method, field or variant of the name, nor another
-/// trait's method it has.
+/// `clash` for a trait's method: no other method of the trait so named, and in each implementing
+/// type no inherent method, field or variant of the name, nor another trait's method it has.
 fn trait_method_clash(a: *Analysis, t: i64, mi: i64, new: str, pre: str) -> Result<(), String> {
     let tname = trait_name(a, t);
     let nm = lsp_base.top(a).traits.defs[t].methods.len;
@@ -1323,11 +1321,11 @@ fn syntax_spans(a: *const Analysis, want: []const bool) -> [dyn]Span {
     out
 }
 
-/// The safety net after the edits: every identifier `old` or `new` in
-/// the files of `a` must be one of the edits, or a name klc recorded (a use or declaration of
-/// anything, or syntax); else it is in code klc didn't check (after an error), and the rename is
-/// refused naming the place and the error. `only`: that file of `a` alone (a local's, which can
-/// be in no other), or every file (-1).
+/// The safety net after the edits: every identifier `old` or `new` in the files of `a` must be one
+/// of the edits, or a name klc recorded (a use or declaration of anything, or syntax); else it is
+/// in code klc didn't check (after an error), and the rename is refused naming the place and the
+/// error. `only`: that file of `a` alone (a local's, which can be in no other: SELF_HOSTING_PLAN
+/// §120.4), or every file (-1).
 fn unchecked_names(a: *const Analysis, edits: []const Edit, old: str, new: str, only: i64) -> Result<(), String> {
     var covered: [dyn]Span = [];
     for k in 0..n_uses(a) {
@@ -1362,8 +1360,8 @@ fn unchecked_names(a: *const Analysis, edits: []const Edit, old: str, new: str, 
             if (name[..] != old && name[..] != new) || in_list(lsp_complete.KEYWORDS[..], name[..]) {
                 continue;
             }
-            // A word that is a keyword only where it stands (`trait NAME`,
-            // `impl NAME`/`impl<`, `#[derive(`).
+            // A word that is a keyword only where it stands (`trait NAME`, `impl NAME`/`impl<`,
+            // `#[derive(`).
             var contextual = false;
             if name[..] == "trait" {
                 contextual = i + 1 < toks.len && is_ident_tok(toks[i + 1].tok);
@@ -1755,8 +1753,8 @@ pub fn fix_checks(a: *const Analysis, edits: []const diag.Edit, fixed: *const Di
     true
 }
 
-/// A use or declaration as compared after the edits: its span and its definition as `{:?}`
-/// prints it.
+/// A use or declaration as compared after the edits: its span and its definition as ide.kl
+/// `def_debug` writes it (`debug_of`: the form of Rust's `{:?}`).
 struct Key {
     lo: u32,
     hi: u32,
@@ -1825,7 +1823,7 @@ fn debug_of(d: *const Def) -> String {
     s
 }
 
-/// The `{:?}` of `d` with a local's declaration mapped.
+/// `debug_of(d)` with a local's declaration mapped.
 fn mapped_debug(mapper: *const Mapper, labels: []const LabelEdit, d: *const Def) -> String {
     match *d {
         Def.Local(sp) => {
@@ -1999,8 +1997,8 @@ fn verify_with(a: *const Analysis, edits: []const Edit, target: str, rename: str
 
 // ---- the requests ----------------------------------------------------------------------------------
 
-/// A new analysis of the open document `uri` (as `with_analysis` makes one, but a
-/// probe); None if it isn't open.
+/// A new analysis of the open document `uri` (as lsp_server.kl `analysed` makes one, but a probe);
+/// None if it isn't open.
 fn fresh(sv: *Server, uri: str) -> Option<Analysis> {
     let k = sv.find(uri);
     if k < 0 {
@@ -2011,7 +2009,7 @@ fn fresh(sv: *Server, uri: str) -> Option<Analysis> {
     let open = sv.open_docs();
     let t = sv.target.clone();
     // (A module of an open program: the program's analysis made fresh, seen as the module, as
-    // lsp_server.kl `viewed` does.)
+    // lsp_server.kl `viewed` does, decision 9 (b)'s case kept.)
     if let Some(pu) = program.clone() {
         let j = sv.find(pu[..]);
         if j >= 0 {
@@ -2129,11 +2127,11 @@ fn covers(a: *const Analysis, path: str) -> bool {
     false
 }
 
-// ---- the module graph --------------------------------------------------------------------
+// ---- the module graph -------------------------------------------------------------------------
 
-/// A file of the module graph a rename reads, as the loader would
-/// read it: its text (an open document's, else the disk's), lexed and parsed alone for its `fn
-/// main`, its `use`s and its parts.
+/// A file of the module graph a rename reads (fast rename, SELF_HOSTING_PLAN §132), as the loader
+/// would read it: its text (an open document's, else the disk's), lexed and parsed alone for its
+/// `fn main`, its `use`s and its parts.
 struct Node {
     /// Its identity (`file_key`).
     key: String,
@@ -2363,11 +2361,11 @@ fn listed(decl: str, stem_shown: str) -> Result<[dyn]String, String> {
     Ok(ps)
 }
 
-/// The names a `use` of a file that loads `decl` (node 0 of `g`) may give:
-/// `decl`'s module (`stem`), then each module that loads it by the graph (not a part, which is
-/// named by `part`, and not a program, which is used rarely: a broken file that names one isn't
-/// refused for it). A file that doesn't parse may have lost its `use` of one of them to its
-/// syntax error, so klc can't tell whether it loads `decl`.
+/// The names a `use` of a file that loads `decl` (node 0 of `g`) may give: `decl`'s module
+/// (`stem`), then each module that loads it by the graph (not a part, which is named by `part`, and
+/// not a program, which is used rarely: a broken file that names one isn't refused for it). A file
+/// that doesn't parse may have lost its `use` of one of them to its syntax error, so klc can't tell
+/// whether it loads `decl`.
 fn names_reaching(g: *const Graph, stem: str) -> [dyn]String {
     var out: [dyn]String = [];
     out.push(format(stem));
@@ -2405,10 +2403,10 @@ fn mentioned(n: *const Node, users: []const String) -> Option<String> {
     None
 }
 
-/// Does a `.kl` file of `decl`'s directory, or an open document, other than
-/// `decl` name `decl`'s module in a `use` or a `part` (read as the graph reads a file: its text
-/// parsed alone; only the files that mention the module as a word are parsed)? A program's own
-/// item is then renamed in the files that load the program's file as a module too.
+/// Does a `.kl` file of `decl`'s directory, or an open document, other than `decl` name `decl`'s
+/// module in a `use` or a `part` (read as the graph reads a file: its text parsed alone; only the
+/// files that mention the module as a word are parsed)? A program's own item is then renamed in the
+/// files that load the program's file as a module too.
 fn used_elsewhere(open: []const OpenRef, decl: str) -> bool {
     let stem = format(paths.file_stem(decl).unwrap_or(""));
     let dir = format(paths.parent(decl).unwrap_or(""));
@@ -2474,8 +2472,8 @@ fn choose(g: *const Graph, ix: []const i64, ps: []const String, decl: str, users
     let reach = g.reaching(0);
     // The candidates: the files that load `decl` by the graph (a part through its module, unless
     // the module is `decl`'s: then `decl` is its program's own), the document's program, and the
-    // files that mention the module, or a module that loads it (`users`), and
-    // don't parse (refused below unless they load it).
+    // files that mention the module, or a module that loads it (`users`), and don't parse (refused
+    // below unless they load it).
     var cand: [dyn]bool = [];
     var is_have: [dyn]bool = [];
     for i in 0..ps.len {
@@ -2514,24 +2512,23 @@ fn choose(g: *const Graph, ix: []const i64, ps: []const String, decl: str, users
     Choice { cand: cand, covered: covered, have: is_have }
 }
 
-/// The analyses that see the file `decl` (a module): every program
-/// (`fn main`) among the `.kl` files of its directory and the open documents that loads it, and
-/// the modules there that load it but are loaded by no other such file, each analysed as a module.
-/// Refused: a directory of more than `MAX_SCAN` `.kl` files, a file that mentions the module but
-/// isn't UTF-8, a file analysed that can't be (an internal error), and one that mentions the
-/// module, or a module that loads it (`names_reaching`), and doesn't parse but doesn't
-/// load it.
+/// The analyses that see the file `decl` (a module): every program (`fn main`) among the `.kl`
+/// files of its directory and the open documents that loads it, and the modules there that load it
+/// but are loaded by no other such file, each analysed as a module. Refused: a directory of more
+/// than `MAX_SCAN` `.kl` files, a file that mentions the module but isn't UTF-8, a file analysed
+/// that can't be (an internal error), and one that mentions the module, or a module that loads it
+/// (`names_reaching`), and doesn't parse but doesn't load it.
 ///
-/// Which files load `decl` is read from the module graph first
-/// (`Graph`: each file's `use`s and parts, resolved as the loader resolves them; a file that
-/// mentions the module and doesn't parse is taken too, for the refusal), and only those are
-/// analysed; a module that another of them reaches isn't, unless no analysis made loads it after
-/// all (`covers`). (The retired Rust klc analysed every program of the directory and every file
-/// that mentioned the module's name as a word: 73 of klk's 116 files for `check`.) `have`,
-/// `have_path`: the document's analysis when it is its open program's seen as the module
-/// (`fresh`), and that program's path: it is the analysis the scan would make of that program, so
-/// it is taken (its view cleared) in place of a new one; the second value is its index in the
-/// result (-1 if it wasn't taken: then it is left in `have`, as it was).
+/// Which files load `decl` is read from the module graph first (`Graph`, SELF_HOSTING_PLAN §132:
+/// each file's `use`s and parts, resolved as the loader resolves them; a file that mentions the
+/// module and doesn't parse is taken too, for the refusal), and only those are analysed; a module
+/// that another of them reaches isn't, unless no analysis made loads it after all (`covers`). (The
+/// retired Rust klc analysed every program of the directory and every file that mentioned the
+/// module's name as a word: 73 of klk's 116 files for `check`.) `have`, `have_path`: the document's
+/// analysis when it is its open program's seen as the module (`fresh`), and that program's path: it
+/// is the analysis the scan would make of that program, so it is taken (its view cleared) in place
+/// of a new one; the second value is its index in the result (-1 if it wasn't taken: then it is
+/// left in `have`, as it was).
 fn programs_using(sv: *Server, decl: str, have: *Option<Analysis>, have_path: Option<String>) -> Result<([dyn]Analysis, i64), String> {
     let stem = format(paths.file_stem(decl).unwrap_or(""));
     let (stem_shown, _) = textfmt.lossy(stem[..]);
@@ -2799,8 +2796,8 @@ fn rename_in(sv: *Server, p: *const Json) -> Result<Json, String> {
                     }
                 }
             }
-            // (A program's own item is renamed in the files that load the
-            // program's file as a module too, when there are any.)
+            // (A program's own item is renamed in the files that load the program's file as a
+            // module too, when there are any.)
             if !(doc_is_program && k == 0) || used_elsewhere(sv.open_docs()[..], decl_file[..]) {
                 // The document's analysis, when it is its open program's seen as the module
                 // (`fresh`), is the analysis the scan would make of that program: taken in
@@ -2928,8 +2925,8 @@ fn rename_in(sv: *Server, p: *const Json) -> Result<Json, String> {
 /// A rename's edits as a WorkspaceEdit: `changes` by URI, or `documentChanges` with each open
 /// document's version.
 fn edits_json(sv: *Server, all0: [dyn]Edit) -> Result<Json, String> {
-    // No edit of a document whose edit or didOpen was lost: the
-    // server's copy (its stale text, or the disk's) is not the client's.
+    // No edit of a document whose edit or didOpen was lost: the server's copy (its stale text, or
+    // the disk's) is not the client's.
     for e in all0.iter() {
         if let Some(msg) = sv.lost_at(e.path[..]) {
             return Err(msg);
@@ -3010,8 +3007,7 @@ fn edits_json(sv: *Server, all0: [dyn]Edit) -> Result<Json, String> {
     Ok(Obj.new().put("changes", ch.done()).done())
 }
 
-/// Rename the lifetime declared at `decl` (milestone LT3a): every quote
-/// it binds, in the document.
+/// Rename the lifetime declared at `decl` (milestone LT3a): every quote it binds, in the document.
 fn rename_lifetime(sv: *Server, doc: *Analysis, decl: Span, old: str, new0: str) -> Result<Json, String> {
     let new = if new0.len > 0 && new0[0] == '\'' { new0[1..] } else { new0 };
     if new == "static" {
@@ -3181,9 +3177,9 @@ pub fn same_def(a: *const Analysis, def: *const Def, b: *const Analysis) -> Opti
     None
 }
 
-/// A rename of `m.f` in tests/lsp/rngraph analyses the programs that
-/// load `m` (`a` itself, `b` through `n`, `r` through `q`'s part) and the module no program loads
-/// (`t`); `n`, `q` and `q_x` are covered by them; `e` and `s` say `m` but don't load it.
+/// A rename of `m.f` in tests/lsp/rngraph analyses the programs that load `m` (`a` itself, `b`
+/// through `n`, `r` through `q`'s part) and the module no program loads (`t`); `n`, `q` and `q_x`
+/// are covered by them; `e` and `s` say `m` but don't load it.
 test fn rename_reads_the_module_graph() {
     let decl = "tests/lsp/rngraph/m.kl";
     let ps = match listed(decl, "m") {
@@ -3211,10 +3207,10 @@ test fn rename_reads_the_module_graph() {
     assert(later == "n.kl q.kl q_x.kl ");
 }
 
-/// The module graph's reach: tests/lsp/rnfix/used/m.kl, a program,
-/// is used as a module by p.kl and n.kl (p.kl by none); broken/p.kl doesn't parse and names `n`,
-/// a module that loads broken/m.kl, so it is a candidate (for the refusal) though it never
-/// names `m`.
+/// The module graph's reach (the RN review's fix-ups, SELF_HOSTING_PLAN §132.7):
+/// tests/lsp/rnfix/used/m.kl, a program, is used as a module by p.kl and n.kl (p.kl by none);
+/// broken/p.kl doesn't parse and names `n`, a module that loads broken/m.kl, so it is a candidate
+/// (for the refusal) though it never names `m`.
 test fn rename_review_fixups_graph() {
     let none: [dyn]OpenRef = [];
     assert(used_elsewhere(none[..], "tests/lsp/rnfix/used/m.kl"));

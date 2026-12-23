@@ -24025,7 +24025,13 @@ Kinds of fix (approximate; the work was done by four agents, one per group of fi
   `actions_in`, `declare`, `Edited`) now say what the item does. "klc's libraries", "klc's
   internal modules" (the running compiler's) stay.
 - **Step codes and milestones** (about 120): R4b, R5, KF10, LD4xx, QF1-3, H1/H4, P8b, SH6f2 ...
-  replaced by a sentence. Language milestones (W, Q, LT3a, LT1+) stay, as GLOSSARY.md explains.
+  replaced by a sentence or dropped, but not everywhere: R4b, P8b, L2, H1, H7, IB23 and a few
+  others stay on lines in lsp.kl, lsp_nav.kl, lsp_traits.kl, lsp_lifetimes.kl, lsp_fix.kl,
+  lsp_complete*.kl and lsp_sig.kl, some next to edited hunks, and super.kl, lsp.kl, lsp_log.kl and
+  lsp_server.kl keep C1/C2/C3/R1/R2/R3/R5/RN with their `SELF_HOSTING_PLAN §N` pointers on purpose
+  (corrected in §140.5, which also restores the dropped pointers to Graham's decisions, the LD
+  decisions and the design write-ups). Language milestones (W, Q, LT3a, LT1+) stay, as GLOSSARY.md
+  explains.
 - **Stale or wrong** (about 25): lsp_log.kl's header gave the log format as "see lsp_log.rs" and
   now states it; the failed-analysis comments in lsp_base.kl said klc catches a checker panic
   (klk's failed analysis comes from the bridge's internal error or the supervisor's poisoned
@@ -24039,7 +24045,7 @@ Kinds of fix (approximate; the work was done by four agents, one per group of fi
   `from_str_radix`, `rfind`, `Path` order); the retired Rust klc named where it explains a choice
   (`KLC_LSP_FAULT`'s specs, the panic report's format, a hash map's order). Open for a look: the
   F8 sentences in lsp_lifetimes.kl and lsp_qfix.kl (the question is asked with F8's pointee
-  forms off), read from `types.kl`.
+  forms off), read from `types.kl` (rewritten in §140.5).
 
 **The proof that no code changed:**
 - Every file with its full-line `//` lines removed is identical to HEAD (`diff` empty, 19 files).
@@ -24057,6 +24063,85 @@ Kinds of fix (approximate; the work was done by four agents, one per group of fi
 Checks: `klc fmt --check klk/*.kl` clean; `klc lint -D warnings klk/main.kl klk/tools.kl` silent;
 `gates.sh --only build-info,expect,lintrepo,unittests`: PASS (expect 26,058 jobs, 0 differ; lintrepo clean; unittests 39 passed). The full
 gates were not run.
+
+### 140.5 Review fix-ups
+
+Branch `p1g` (from int17's ec6b50e1, which merged LINTREG and P1f), after the review of P1f
+(~/.cache/kl-p1f-review/review.md: approve after fixes, 2 major, 10 minor, nits). Comments only,
+in 18 of the 19 files (lsp_tokens.kl untouched). Each finding was checked against the code first.
+
+**Majors (2).**
+- M1, lsp_server.kl's header: alone, the server answers a fault as the supervisor answers the
+  death it stands for: a request or write fault with the internal error (`failed_text`), an
+  analysis, crash or probe fault with the failed analysis (lsp_server.kl `analysed` sets `failed`
+  for `analysis:` and `crash:`; lsp_log.kl's header for `probe:`). It said every fault got the
+  internal error.
+- M2, the F8 sentence in lsp_lifetimes.kl, and m1, the one in lsp_qfix.kl: one shared sentence at
+  both sites, read from types.kl: `viewed_struct` is asked with `tys.f8` off, so F8's pointee forms
+  (`f8_pointee`: a `str`, a `*const` or `[]const` of a type that is neither a view nor a type
+  parameter, a tuple or instance made of those) don't count, and only a view struct or a lifetime
+  owner (`lts_owner`) behind the view makes the parameter's target held; the answer must not depend
+  on whether the program has F8 forms elsewhere (nor on how a pass left the switch), as the retired
+  Rust klc's index answered.
+
+**Minors (10).** m2, lsp.kl's `probes` control: sent by the supervisor before a request it gives
+again after a death in a probe (not "`Q`'s answer"). m3, lsp_rename.kl `fresh`: "as lsp_server.kl
+`analysed` makes one" (was the Rust `with_analysis`). m4: super.kl `recover` ("answer as a server
+that caught the fault would") and lsp_server.kl `send` (the internal error, not "(klc)"). m5,
+lsp_rename.kl's header: a probe is told to the supervisor, so a crash in one fails that probe. m6,
+lsp_base.kl `Analysis.labels`: found by `capture` (`label_block`, `label_expr`), not a `labels`
+that doesn't exist. m7: the pointers below, and §140's step-code sentence corrected (it said every
+step code was replaced; R4b, P8b, L2, H1, H7, IB23 and a few others stay on lines that weren't
+otherwise touched, and the C/R step names with their § pointers stay on purpose). m8, lsp.kl's
+request probes: "the analyses a request makes that aren't a document's" (also in super.kl), "logged
+`! panic`, as a caught fault". m9: lsp_complete.kl and lsp_iter.kl `BUILTINS`: the built-in methods
+that make or adapt borrowing iterators. m10, lsp_log.kl `report`: Rust's hook writes the closing
+note only after a process's first panic, this report every time, a difference the harnesses don't
+see.
+
+**Pointers restored** (about 50 sites), where they lead to Graham's decisions, the LD decisions or a
+design write-up:
+- SELF_HOSTING_PLAN: `hides` (decision 9 (b), §92.8, §92.10); the module view (decision 9 (a),
+  §123) in lsp_base.kl's header, `Analysis.view`, `set_view` and lsp.kl's workspace symbols; the
+  lints (§129) in lsp_base.kl's header, `Analysis.linted` and lsp_fix.kl's header; `ReadRec` (§89);
+  `reading_from` (§130, §134, §134.8) and `analyze_asking` (§134); the lint-abandon test (§138);
+  `unchecked_names` (§120.4); the module graph (§132; its test, §132.7); `imp`'s safety (§72.2 item
+  3); decision 7 (the outline's full range, §123) in lsp_symbols.kl; decision 9 (b)'s case in
+  lsp_rename.kl `fresh`.
+- KL_LANGUAGE_PLAN and the LD decisions: §30.5.8 (a closure's labels), §28.3.9 (`use ops;`), §38.35
+  with LD525 (`setter_fix`), §38.36 with LD569 (`lt2x_fn`), LT3a in lsp_lifetimes.kl's header; LD6,
+  LD44, LD136, LD331 (lsp_lifetimes.kl), LD451, LD453, LD454, LD456, LD457, LD607 (lsp_hover.kl,
+  lsp_iter.kl), LD139, LD458, LD459, LD569 (lsp_qfix.kl).
+- Rule names, as GLOSSARY.md keeps them: R9's note, E2's help (three sites), R3′'s, X7's and YD30's
+  errors, where P1f had "the checker's".
+
+**Also found** (beyond the review): lsp_server.kl `panicked` said "klc caught a panic" (now: what
+failed as a caught fault would, logged `! panic`); lsp_rename.kl's `Key` and `mapped_debug` named
+`{:?}` alone (now ide.kl `def_debug`, the form of Rust's `{:?}`); lsp_complete_traits.kl `probe`
+"no fault counts it" (now: `analysis:N` doesn't, `probe:N` does); lsp_symbols.kl's doc of
+`attr_target` sat on `AttrLex` (moved to the function; `AttrLex` keeps its own sentence); a few
+words (lsp_base.kl "would cost", "every module is looked up"; lsp_log.kl `hang`).
+
+**Nits.** The stray space and the missing full stop; "Rust's" put back on `u8::from_str_radix`,
+`String::from_utf8_lossy`, `Path::starts_with`, `Path::components` and `Path` equality;
+`type_name` ("written in `Form.Shown`"), `BOUNDS` (also after `<T as `), `actions_in` (a fix with
+no edits), `read`'s Err, `lt2x_fn` (declared in the document), `references` (lifetimes and labels,
+the operations), `members` (the built-in ones); about 45 paragraphs rewrapped to 100 columns where
+P1f's edits left short lines (super.kl's death limit is its own paragraph again).
+
+**The proof that no code changed** (§140's method): every changed file with its full-line `//`
+lines removed equals ec6b50e1's; `bootstrap/build.sh` at ec6b50e1 (a `git archive` copy) and at the
+tree: the fixed point holds in both, and klk/main.kl's IR (`klc-x86_64-linux.ll`,
+`klc-klausscpu-linux.ll`) is `cmp` byte-identical; klk/tools.kl's IR from the p1g klc at both
+trees and both targets differs only in line and column (8,145 lines at x86_64-linux): with
+`\.kl:N:N` made `\.kl:L:C` and the two numbers of every `@.loc` masked, the sorted lines are
+identical (2,562,930 lines at each target). `klk/tools/sh6.py sites`: 11 lines of
+klk/tools/sh6-sites.txt, line numbers only.
+
+Checks: `klc fmt --check klk/*.kl` clean; `klc lint -D warnings klk/main.kl klk/tools.kl` silent;
+`gates.sh --only build-info,expect,lintrepo,unittests,lspgold`: PASS (expect 26,059 jobs, 0
+differ; lspgold 5,683 jobs, 0 differ; lintrepo clean; unittests 41 passed). The full gates were not
+run.
 
 ## 141. LINTREG: one lint registry (2026-12-23)
 

@@ -17,25 +17,22 @@
 //!  - `read`: a log's events, for `klc lsp --replay FILE` (lsp.kl).
 //!  - `KLK_LSP_FAULT=SPEC[,SPEC...]`, the specs the retired Rust klc's `KLC_LSP_FAULT` took
 //!    (`analysis:N`, `request:METHOD[:N]`, `write:METHOD[:N]`), for the worker (`Faults`):
-//!    `analysis:N` kills the
-//!    worker in its Nth document analysis, `request:` when the request starts, `write:` after it
-//!    has written part of the answer (the header and half the body). The counts go on across the
-//!    worker's restarts: the supervisor gives a new worker the counts so far. And
-//!    `crash:MARK` (hidden): every document analysis of a text that contains MARK dies, as a
-//!    checker that really crashes on a document does (alone: its failed analysis); the worker dies
-//!    in it whenever it is made, while a restarted worker restores too, unless the supervisor
+//!    `analysis:N` kills the worker in its Nth document analysis, `request:` when the request
+//!    starts, `write:` after it has written part of the answer (the header and half the body). The
+//!    counts go on across the worker's restarts: the supervisor gives a new worker the counts so
+//!    far. And `crash:MARK` (hidden): every document analysis of a text that contains MARK dies, as
+//!    a checker that really crashes on a document does (alone: its failed analysis); the worker
+//!    dies in it whenever it is made, while a restarted worker restores too, unless the supervisor
 //!    poisoned the document. The rest are klk's own, for the supervisor's tests (the Rust klc had
 //!    none; under the supervisor only): `restore:N` kills the worker in the Nth analysis made again
-//!    in a
-//!    restore, `answered:METHOD[:N]` after the Nth METHOD request's answer is written (before its
-//!    `S`), `published:N` after the Nth notification a publish writes (both judged against the
+//!    in a restore, `answered:METHOD[:N]` after the Nth METHOD request's answer is written (before
+//!    its `S`), `published:N` after the Nth notification a publish writes (both judged against the
 //!    transcript of a session without a fault); each counted across workers. And
-//!    `notify:METHOD[:N]`
-//!    (C1, SELF_HOSTING_PLAN §102): the worker dies as the Nth METHOD notification's handling
-//!    starts (after its `M`), counted across workers with each delivery counted, so a
-//!    notification given again after one death is the next count: `notify:M:N` alone is one death
-//!    (the supervisor gives the message again: the same transcript), `notify:M:N,notify:M:N+1` two
-//!    (the message is dropped, the lost path).
+//!    `notify:METHOD[:N]` (C1, SELF_HOSTING_PLAN §102): the worker dies as the Nth METHOD
+//!    notification's handling starts (after its `M`), counted across workers with each delivery
+//!    counted, so a notification given again after one death is the next count: `notify:M:N` alone
+//!    is one death (the supervisor gives the message again: the same transcript),
+//!    `notify:M:N,notify:M:N+1` two (the message is dropped, the lost path).
 //!  - `hang:N` and `hang:METHOD[:N]` (C2, the watchdog, SELF_HOSTING_PLAN §107; klk's own, under
 //!    the supervisor only): the worker stops making progress (it sleeps for ever, as a checker
 //!    that loops would) in its Nth document analysis (counted as `analysis:N` counts, and only
@@ -45,12 +42,11 @@
 //!  - `cancel-late` (the RN review's m2, SELF_HOSTING_PLAN §132.7; the supervisor's own, read by
 //!    `super_fault`): a `$/cancelRequest` of the batch's last rename stops the worker even after
 //!    it has finished the rename and gone on, as a cancel's kill that lands late would.
-//!  - Probes: `probe:N`, a hidden fault in the Nth probe (an analysis a request makes that
-//!    isn't a document's, `lsp_base.probe_analysis`), kills the worker there (alone: the probe is
-//!    the failed analysis). Under the supervisor each probe is told on fd 3 (`Q N`,
-//!    its number in the request; `q` its end), and the supervisor gives the request again with
-//!    that probe failed (`{"op":"probes","fail":[N...]}`): the answer of a failed analysis, its
-//!    fault caught.
+//!  - Probes: `probe:N`, a hidden fault in the Nth probe (an analysis a request makes that isn't a
+//!    document's, `lsp_base.probe_analysis`), kills the worker there (alone: the probe is the
+//!    failed analysis). Under the supervisor each probe is told on fd 3 (`Q N`, its number in the
+//!    request; `q` its end), and the supervisor gives the request again with that probe failed
+//!    (`{"op":"probes","fail":[N...]}`): the answer of a failed analysis, its fault caught.
 //!
 //! Invariants:
 //!  - The probe numbering is per request: `probe_start` counts the probes of the request being
@@ -254,8 +250,8 @@ pub fn is_target(t: str) -> bool {
     t == "x86_64-linux" || t == "klausscpu-linux" || t == "klausscpu-none"
 }
 
-/// The events of a log that a replay gives the server (what it sent, its panics and exit are
-/// what the replay makes again); Err with the message of the malformed log.
+/// The events of a log that a replay gives the server (what it sent, its panics and exit are what
+/// the replay makes again); Err saying what is malformed.
 pub fn read(text: str) -> Result<[dyn]Event, String> {
     var out: [dyn]Event = [];
     var i = 0;
@@ -353,10 +349,10 @@ pub let F_HANG: i64 = 9;
 pub let F_STALE: i64 = 10;
 pub let F_STALE_START: i64 = 11;
 
-/// The probes: the worker's fd 3 (-1 alone), the probes of the request being handled so
-/// far, those the supervisor said fail in it, whether one failed (a fault caught: the
-/// request's event is logged `! panic`), the probes counted since the server started (`probe:N`)
-/// and the counts `probe:` names.
+/// The probes: the worker's fd 3 (-1 alone), the probes of the request being handled so far, those
+/// the supervisor said fail in it, whether one failed (a fault caught: the request's event is
+/// logged `! panic`), the probes counted since the server started (`probe:N`) and the counts
+/// `probe:` names.
 pub struct Probes {
     ctl: i64,
     n: i64,
@@ -700,12 +696,13 @@ pub fn super_fault(name: str) -> bool {
 /// A fault's report on stderr, in the form of a Rust panic report (`thread '...' panicked at
 /// ...:` and the message; the harnesses compare them as `<panic>`).
 pub fn report(msg: str) {
-    // (The note that ends a Rust panic report ends this one; the harnesses don't see it.)
+    // (Rust's panic hook writes this note only after a process's first panic; this report writes it
+    // every time, a difference the harnesses don't see.)
     os.eprint("\nthread '<unnamed>' panicked at klk/lsp_log.kl:\n", msg, "\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n");
 }
 
-/// C2's `hang:`: the worker makes no more progress, as a checker in an endless loop wouldn't,
-/// until the supervisor's watchdog stops it (SIGKILL).
+/// C2's `hang:`: the worker makes no more progress, like a checker in an endless loop, until the
+/// supervisor's watchdog stops it (SIGKILL).
 pub fn hang() -> ! {
     loop {
         os.sleep_ms(60000);
