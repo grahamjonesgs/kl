@@ -2733,12 +2733,13 @@ impl Parser {
         }
         let id = start.lo;
         // `Self` is replaced by the type's name for a struct or enum named
-        // alone; for a built-in or generic type it is resolved.
+        // alone or with its module (`m.Type`); for a built-in or generic type
+        // it is resolved.
         let hx = self.tree.types[head];
         var subst_name: Option<i64> = None;
         if let TypeKind.Name(n) = hx.kind {
             let s = self.name(n);
-            if generics.len == 0 && !diag.contains(s, ".") && !plain_builtin_type(s) && n != symtab.W_SELF_TYPE {
+            if generics.len == 0 && !plain_builtin_type(s) && n != symtab.W_SELF_TYPE {
                 subst_name = Some(n);
             }
         }

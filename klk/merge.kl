@@ -1065,11 +1065,16 @@ impl Merger {
         }
         let m = format(text[..d]);
         let x = format(text[d + 1..]);
+        // (The parser's copy of an `impl`'s type for a `Self`, shorter than the name: what is
+        // wrong with the name is said at the `impl`'s header alone.)
+        let copy = (span.hi - span.lo) as i64 < text.len;
         match self.mods.used(self.m, m[..]) {
             Some(u) => match u.dep {
                 Some(dep) => {
                     mark_qual(&u);
-                    self.check_ref(dep, m[..], x[..], span);
+                    if !copy {
+                        self.check_ref(dep, m[..], x[..], span);
+                    }
                     // The key, by the module's own name (milestone W's `cmp`).
                     let key = self.mods.item_key(dep, x[..]);
                     return self.intern(key[..]);
@@ -1077,7 +1082,7 @@ impl Merger {
                 None => self.broken.push(text),
             },
             None => {
-                if !self.is_broken(text[..]) {
+                if !copy && !self.is_broken(text[..]) {
                     if self.local_shadow(m[..]) {
                         // `use ops;` would bring in the program's own
                         // `ops.kl`, not the embedded library (milestone I).

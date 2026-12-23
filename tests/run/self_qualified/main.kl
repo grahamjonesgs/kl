@@ -1,0 +1,107 @@
+// `Self` in a trait's `impl` for a type written with its module (`impl Turn for geo.Point`): every
+// form it has in one for a type written alone (PF2, SELF_HOSTING_PLAN §155.4). klc refused
+// `Self { .. }`, `Self.V` and `Self.new(...)` there: "`Self` names the type of an `impl` block, and
+// this isn't in one".
+use geo;
+
+trait Turn {
+    type Part;
+    let SIDES: i64;
+
+    fn first() -> Self;
+    fn part(self) -> Self.Part;
+    fn turn(self: Self) -> Self;
+    fn all(self, other: *const Self) -> i64;
+}
+
+impl Turn for geo.Point {
+    type Part = i64;
+    let SIDES: i64 = 4;
+
+    fn first() -> Self {
+        Self.new(Self.TOP)
+    }
+
+    fn part(self) -> Self.Part {
+        let p: Self.Part = self.x + Self.SIDES;
+        p + offset_of(Self, y) as i64 + size_of(Self) as i64
+    }
+
+    fn turn(self: Self) -> Self {
+        let zero = || Self { x: 0, y: 1 };
+        match self {
+            Self { x: 0, .. } => zero(),
+            Self { x, y } => Self { x: 0 - y, y: x },
+        }
+    }
+
+    fn all(self, other: *const Self) -> i64 {
+        var v: [dyn]Self = [];
+        v.push(Self { x: self.x, y: other.y });
+        v[0].x + v[0].y
+    }
+}
+
+impl Turn for geo.Shape {
+    type Part = i64;
+    let SIDES: i64 = 1;
+
+    fn first() -> Self {
+        Self.Line(3)
+    }
+
+    fn part(self) -> i64 {
+        match *self {
+            Self.Dot => 0,
+            Self.Line(n) => n,
+        }
+    }
+
+    fn turn(self: Self) -> Self {
+        if let Self.Line(n) = self { Self.Line(n + 1) } else { Self.plain() }
+    }
+
+    fn all(self, other: *const Self) -> i64 {
+        self.part() * other.part()
+    }
+}
+
+impl Turn for geo.Level {
+    type Part = Self;
+    let SIDES: i64 = 2;
+
+    fn first() -> Self {
+        Self.Low
+    }
+
+    fn part(self) -> Self {
+        Self.from_int(Self.High as i64).unwrap()
+    }
+
+    fn turn(self: Self) -> Self {
+        match self {
+            Self.Low => Self.High,
+            Self.High => Self.Low,
+        }
+    }
+
+    fn all(self, other: *const Self) -> i64 {
+        *self as i64 * 10 + *other as i64
+    }
+}
+
+fn main() {
+    let p = geo.Point.first();
+    print(p.x, " ", p.part(), " ", p.all(&p), "\n");
+    let q = p.turn();
+    print(q.x, " ", q.y, " ", q.turn().y, "\n");
+    let s = geo.Shape.first();
+    print(s.all(&s), " ", s.turn().part(), " ", geo.Shape.Dot.turn().part(), "\n");
+    let l = geo.Level.first();
+    print(l.all(&l), " ", l.part() as i64, " ", l.turn() as i64, " ", geo.Level.High.turn() as i64, "\n");
+}
+
+// out: 9 37 9
+// out: 0 9 1
+// out: 9 4 0
+// out: 11 2 2 1
