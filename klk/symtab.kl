@@ -12,7 +12,7 @@
 //!
 //! (Named `symtab`, not `syms`: a module's name can't also name a local or a
 //! function of a file that uses it, and `syms` is the natural parameter name:
-//! OPEN_ITEMS §1h, item 20.)
+//! OPEN_ITEMS_HISTORY §1h, item 20.)
 //! Relies on: collections. Used by lexer.kl, parser.kl, merge.kl, names.kl and all the tools.
 use collections;
 

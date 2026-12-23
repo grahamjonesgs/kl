@@ -2,7 +2,9 @@
 
 > **This file is the project's archive**: the history of how klk was built, one section per step, kept for
 > reference. Start with DECISIONS.md (the decisions that still bind) and klk/ARCHITECTURE.md (how klk fits
-> together); klk/GLOSSARY.md decodes the step codes cited in klk's source.
+> together); klk/GLOSSARY.md decodes the step codes cited in klk's source. Since 2026-12-23 (§147)
+> OPEN_ITEMS.md holds only what is still open: a reference below to an OPEN_ITEMS section number or
+> entry means OPEN_ITEMS_HISTORY.md.
 
 *Drafted 2026-12-07, during the LT1+/LT2u/LT2x/LT2w batch, to start after it.
 Status: **approved by Graham on 2026-12-07** (decisions in §6); the batch
@@ -24591,6 +24593,10 @@ and the FX3 review's minor and nits (~/.cache/kl-fx3-review/review.md), added du
   one; the comments that named it, in spill.kl and lower.kl, now say "the empty File" or "a File
   not open"), and `lsp_base.diagnostic` (a wrapper of `shown_diag` nothing called; its comment
   joined `shown_diag`'s).
+- **What stays of `spill.none`'s purpose** (FX4 review M1): only the function went. The unspilled
+  IR branches in lower.kl (the `!self.file.is_open()` paths) remain and no build reaches them:
+  `lower_ir`'s only caller (pipeline.kl) passes `spill.choose`'s file, which is always open. That
+  is an open item (OPEN_ITEMS.md, "Inside klk").
 - **Kept pub (1):** `build.host_known`, which super.kl now calls (145.2).
 - **Shown: none.** No type among them is shown by an item that stays pub: the compiler refused
   nothing, and `dead_code` found nothing newly private and unused (`klc lint -D warnings` silent).
@@ -24639,7 +24645,9 @@ whose `arch` is neither: `KLC_HOST` accepts only the two hosts, so it can't fake
 - **FX3 m1, one validator where it changes nothing stored:** textfmt.kl `dstr` (Rust's `{:?}`, in
   the dumps and hirio.kl) had a lenient copy of the table, `utf8_len`, which took an overlong form
   (E0 80 80), a surrogate (ED A0 80) or F4 90 80 80 as a character and decoded it (`\u{0}`,
-  `\u{d800}`): an overlong NUL even read back from hirio's text as one byte, not three. It now
+  `\u{d800}`): an overlong NUL even read back from hirio's text as one byte, not three (in a name or path field
+  only: hirio.kl `w_str` runs a string constant through `lossy` first, so constants never reached
+  `dstr` invalid). It now
   calls diag.kl `utf8_len_at`, and such bytes are written as they are, as the other invalid
   bytes always were; `utf8_len` went. No stored record holds such bytes (no test program or
   library text writes them; the gates show no difference). `test fn debug_strings` covers them.
@@ -24651,7 +24659,9 @@ whose `arch` is neither: `KLC_HOST` accepts only the two hosts, so it can't fake
   - textfmt.kl `lossy`: one U+FFFD per maximal invalid subpart (`\xe2\x82` one), Rust's
     `String::from_utf8_lossy`, for arguments and paths shown as the retired Rust klc showed them
     (stored records hold them). It keeps its own copy of the table, since that grouping needs how
-    far a bad sequence got, which `utf8_len_at` doesn't say; it judges validity the same.
+    far a bad sequence got, which `utf8_len_at` doesn't say; it judges validity the same. hirio.kl
+    has a second full copy of the table and the grouping, its own `lossy` (FX4 review n1); it could
+    call textfmt.kl's.
 - **n1** lexer.kl `char_at` at invalid UTF-8 stops klc (`diag.internal_error`) instead of giving
   an empty str that would leave the position unmoved and lex for ever.
 - **n2** the lexer's message is D3's form now, `invalid UTF-8 (byte 0xff)` (was
@@ -24672,7 +24682,7 @@ items, the differences were exactly `spill.none` and (klc-tools) `lsp_base.diagn
 `textfmt.dstr` (and `utf8_len` gone) and the lexer's message and `char_at`. Plain programs' IR
 doesn't change (the expect gate's IR digests).
 
-### 145.7 Full gates
+### 145.6 Full gates
 
 Build (`bootstrap/build.sh` inside the lock; log ~/.cache/kl-fx4-tmp/build-full.log) at 40beb101:
 the fixed point holds, IR_b == IR_c at both targets (84,414,078 bytes x86_64-linux, 84,414,787
@@ -24739,6 +24749,67 @@ unchanged (nothing to commit). `build/klc lint -D warnings klk/main.kl klk/tools
 
 The stage-2 peaks are within the range of the last runs (int17's 110,132 / 112,740, §144). The
 larger is 11 MB under the ceiling.
+
+## 147. The docs step; the post-h2 plan is complete (2026-12-23)
+
+Branch `docs2` (worktree ~/Documents/src/kl-docs2; scratch ~/.cache/kl-docs2-tmp) from main
+6acf13a3. Documents and comments only.
+
+### 147.1 What was split
+
+- **OPEN_ITEMS_HISTORY.md** (5,849 lines): an 11-line header and then OPEN_ITEMS.md as it was at
+  6acf13a3 (5,838 lines), byte for byte. So an open item's original text is still where it was.
+- **OPEN_ITEMS.md** (347 lines, 97 entries): only what is open, by topic: language 21, compiler 26,
+  lints 11, language server 15, systems and hardware 8, tooling and tests 8, checks still to run 2,
+  housekeeping 6. Entries marked "status not confirmed" were not checked against the code.
+- Some statuses were settled by probes with the built klc rather than copied: the L1b review's R1
+  (`let _ =` with a line comment) and klk/lsp_base.kl's stray blank line are gone; R4, `S.mk.<i64>`,
+  `take` of a `str` and the lifetime "not yet" forms are still as described.
+- References: comments that cite a section number or an old entry now name
+  OPEN_ITEMS_HISTORY; those that cite something still open name OPEN_ITEMS. This plan and
+  KL_LANGUAGE_PLAN say so at their head instead of being edited line by line. Fixtures (tests/fail,
+  tests/doc, tests/fmtmut) and lib/collections.kl (its text is in the embedded library and its
+  reference pages) still say "OPEN_ITEMS §1h"; the history file's header covers them.
+  DECISIONS.md section 7 had two stale lines (the tuple aliasing hole, closed by TH; R5 as not
+  done), corrected.
+- README: building klc needs the seed, xz, python3 and the host clang, no Rust; the full checks
+  also need cargo, for the `suite` gate (Graham, 2026-12-23: the suite stays in Rust). No line was
+  added above a README program, so no stored record moved.
+- FX4's review (~/.cache/kl-fx4-review/review.md): M1 (§145.1 and an open item), n1 and n4 (§145.4,
+  diag.kl, the open item), n3 (lexer.kl), n2 (an open item); §145.7 is now §145.6.
+
+### 147.2 The post-h2 plan
+
+Each step of the post-h2 design's list (~/.cache/kl-posth2-tmp/posth2-design.md §6) and of the lint
+design has its section here: R0, P0, R1, C1 (§87, §102), R2, R3, C2, C3 (§89, §92, §107, §112),
+P3 and D1 (§96), P2, P5, P7 (§99), P4 and D2 (§100, §101), R7, R4a, R4b (§118, §120, §123), P6
+(§128), P1 (six families, §105, §106, §109, §114, §115, §140), KF17 to KF19 and D3 (§88, §98),
+P8a, P8b, RS, P8c (§137, §110, §117, §121), P9 and P9b (§125, §133), R5 (§130, §134), and lints L1a
+to L7 with L8 (§86, §90, §91, §97, §104, §111, §116, §122, §129). After them: KF20, KF21, RN, the
+Fable minors, LINTREG, UT1, FX2 to FX4 (§93, §131, §132, §135, §139, §141 to §146).
+
+**Not done, by choice:**
+
+- **M0 to M5, the native macOS ARM64 target** (§5 of the design): planned for later; it needs a Mac
+  with SSH access, and decision 10 is taken at M0. With it, Darwin in host detection (N12: the rest
+  of N12, refusing unknown machines and the watchdog there, is done, §135, §145.2).
+- **R6, the debounce:** R5 left nothing for it to gain (§130.3).
+- **R7b, lazy hover and drop texts:** 40 ms after R7c (§118).
+
+So the plan is complete apart from those. What the steps left behind, and the older open, deferred
+and parked items, are in OPEN_ITEMS.md. Two checks are recorded there: a full board run of the klc of
+main 6acf13a3, running on 2026-12-23 (its result to be recorded), and the confirmation that KF19's
+board run is empty by construction.
+
+### 147.3 Checks
+
+On the first commit (f20e34eb): `bootstrap/build.sh` holds the fixed point (IR_b == IR_c, 84,414,078
+bytes x86_64-linux, 84,414,787 klausscpu-linux, the sizes of §145.6); `klc fmt --check klk/*.kl` and
+`klc lint -D warnings klk/main.kl klk/tools.kl` clean; `rename_p9b.py --check` renamed; `sh6.py
+sites` unchanged; build-guide-html.py builds. Each changed .kl file is main's with full-line comments
+removed, and keeps its line count. The full gates (inside the lock; ~/.cache/kl-docs2-tmp/
+gates-full.log): **PASS, all 16 gates**, first run, nothing stored (expect, frozen, lspgold, props,
+applyfix 0 differ; suite 16,685 passed).
 
 ## 150. MAC1: the compiler's part of the macOS ARM64 port (2026-12-23)
 

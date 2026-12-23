@@ -6348,7 +6348,7 @@ impl Tys {
                 let vi = self.one_inst(tr, va.b);
                 if self.satisfies_inst(va.a, vi, os).is_ok() {
                     let f = first.unwrap();
-                    // (No `var` binding in a pattern, OPEN_ITEMS §1h item
+                    // (No `var` binding in a pattern, OPEN_ITEMS_HISTORY §1h item
                     // 32: the listener's vector is taken out of the field,
                     // pushed to, and put back.)
                     if let Some(taken) = take(&self.rule_hits) {

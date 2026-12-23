@@ -452,7 +452,7 @@ checker would otherwise end a session that should survive it.
   and publish twice, from the kept analyses and with every analysis dropped (sh6.py props, part
   `cache`). The one input not recorded is a module's identity through a symlink (modules.kl
   `identity`, lsp_base.kl `canonical`'s memo): a link retargeted to a file with the same text
-  keeps the stale identity, as before R2 and under `KLK_LSP_NOCACHE=1` (OPEN_ITEMS, R2 review
+  keeps the stale identity, as before R2 and under `KLK_LSP_NOCACHE=1` (OPEN_ITEMS_HISTORY, R2 review
   follow-ups). Request families are in lsp_hover, lsp_nav, lsp_complete (+ lsp_complete_traits),
   lsp_symbols, lsp_tokens, lsp_sig, lsp_rename, lsp_fix and lsp_qfix, with shared helpers in
   lsp_base, lsp_common, lsp_iter, lsp_lifetimes, lsp_traits, and lsp_log (session logs and the

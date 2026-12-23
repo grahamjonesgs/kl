@@ -4,6 +4,9 @@ Kl (working name) is a small compiled language with Rust-like syntax. Its
 front end, `klc`, emits LLVM IR text, and the existing KlaussCPU LLVM back
 end (klausscpu-llvm, through clang) turns that into code for the board.
 
+> Since 2026-12-23 (SELF_HOSTING_PLAN §147) OPEN_ITEMS.md holds only what is still open: a reference
+> below to an OPEN_ITEMS section number or entry means OPEN_ITEMS_HISTORY.md.
+
 Status: plan written 2026-11-20. Done on x86_64 and on the board's Linux:
 - K1 (2026-11-20): `cargo test` 93/93, board 50/50.
 - K2 (2026-11-21): 145/145, board 82/82.
@@ -316,7 +319,7 @@ programs' as §22 says). On branch `float` (from `hw`, its
 review fixes merged), reviewed, not yet merged; the board ran N before
 the review (472/472).
 
-Open items (everything not done) are tracked in OPEN_ITEMS.md.
+Open items are listed in OPEN_ITEMS.md; what was done is in OPEN_ITEMS_HISTORY.md.
 
 K4 uses the kernel driver /dev/klausscpu-mmio (runtime e4998c6) and
 klausscc's models of the LEDs, switches, 7-seg and RGB LEDs (d3414ed).

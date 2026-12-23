@@ -802,7 +802,7 @@ fn fl_new(fid: i64) -> Fl {
 /// The methods off the recursion's paths that LLVM would inline into a
 /// method on them (each is called once), making its frame, which every
 /// level of the recursion holds, their size too: called through these
-/// values, which it can't see through (Kl has no `noinline`, OPEN_ITEMS
+/// values, which it can't see through (Kl has no `noinline`, OPEN_ITEMS_HISTORY
 /// §1h 38). SH3d1's built review, MINOR 2.
 struct Outlined {
     st_assign: fn(*Lw, i64, i64, i64),
@@ -2383,7 +2383,7 @@ impl Lw {
     /// The expression under any `Temp` and `MoveOut` around `id`.
     fn strip(self, id: i64) -> i64 {
         match self.p.hir.exprs[id].kind {
-            // (Arms apart: a `|` pattern can't bind names, OPEN_ITEMS §1h 24.)
+            // (Arms apart: a `|` pattern can't bind names, OPEN_ITEMS_HISTORY §1h 24.)
             ExprKind.Temp(x, _) => self.strip(x),
             ExprKind.MoveOut(x) => self.strip(x),
             _ => id,
@@ -2400,14 +2400,14 @@ impl Lw {
     fn pure(self, id: i64) -> bool {
         match self.p.hir.exprs[id].kind {
             ExprKind.Int(_) | ExprKind.Float(_) | ExprKind.Bool(_) | ExprKind.Str(_) | ExprKind.Local(_) | ExprKind.Global(_) | ExprKind.Null | ExprKind.FuncRef(_, _) | ExprKind.EmptyGrowable => true,
-            // (Arms apart: a `|` pattern can't bind names, OPEN_ITEMS §1h 24.)
+            // (Arms apart: a `|` pattern can't bind names, OPEN_ITEMS_HISTORY §1h 24.)
             ExprKind.Field(x, _) => self.pure(x),
             ExprKind.Len(x) => self.pure(x),
             ExprKind.Cap(x) => self.pure(x),
             ExprKind.Unary(_, x) => self.pure(x),
             ExprKind.Cast(x) => self.pure(x),
             ExprKind.Retype(x) => self.pure(x),
-            // (Arms apart: a `|` pattern can't bind names, OPEN_ITEMS §1h 24.)
+            // (Arms apart: a `|` pattern can't bind names, OPEN_ITEMS_HISTORY §1h 24.)
             ExprKind.Index(a, b) => self.pure(a) && self.pure(b),
             ExprKind.Binary(_, a, b) => self.pure(a) && self.pure(b),
             ExprKind.ArrayLit(xs) => {
@@ -2817,7 +2817,7 @@ impl Lw {
                 let gl = &self.p.globals[g];
                 gl.shared || (self.f.c_volatile && gl.extern_)
             }
-            // (Arms apart: a `|` pattern can't bind names, OPEN_ITEMS §1h 24.)
+            // (Arms apart: a `|` pattern can't bind names, OPEN_ITEMS_HISTORY §1h 24.)
             ExprKind.Index(b, _) => {
                 match self.p.tys.ty(self.p.hir.exprs[b].ty) {
                     Type.Array(_, _) | Type.Struct(_) => self.shared_place(b),
@@ -4499,7 +4499,7 @@ impl Lw {
                 callee = f;
             }
             hir.SlotFn.Forward(_) | hir.SlotFn.ForwardOnce(_) => {
-                // (No `|` binding, OPEN_ITEMS §1h 24.)
+                // (No `|` binding, OPEN_ITEMS_HISTORY §1h 24.)
                 let j = match sf {
                     hir.SlotFn.Forward(x) => x,
                     hir.SlotFn.ForwardOnce(x) => x,
@@ -6010,7 +6010,7 @@ impl Lw {
     fn diverging(var self, id: i64) -> Val {
         var kids: [dyn]i64 = [];
         match self.x(id).kind {
-            // (Arms apart: a `|` pattern can't bind names, OPEN_ITEMS §1h 24.)
+            // (Arms apart: a `|` pattern can't bind names, OPEN_ITEMS_HISTORY §1h 24.)
             ExprKind.Unary(_, x) => kids.push(x),
             ExprKind.Cast(x) => kids.push(x),
             ExprKind.Field(x, _) => kids.push(x),
@@ -6024,7 +6024,7 @@ impl Lw {
             ExprKind.Clone(x) => kids.push(x),
             ExprKind.Free(x) => kids.push(x),
             ExprKind.Drop(x) => kids.push(x),
-            // (Arms apart: a `|` pattern can't bind names, OPEN_ITEMS §1h 24.)
+            // (Arms apart: a `|` pattern can't bind names, OPEN_ITEMS_HISTORY §1h 24.)
             ExprKind.Swap(a, b) => {
                 kids.push(a);
                 kids.push(b);
@@ -6072,7 +6072,7 @@ impl Lw {
                 kids.push(p);
                 push_all(&kids, self.p.hir.items(args)[..]);
             }
-            // (Arms apart: a `|` pattern can't bind names, OPEN_ITEMS §1h 24.)
+            // (Arms apart: a `|` pattern can't bind names, OPEN_ITEMS_HISTORY §1h 24.)
             ExprKind.Call(_, _, args, _) => push_all(&kids, self.p.hir.items(args)[..]),
             ExprKind.Print(args, _) => push_all(&kids, self.p.hir.items(args)[..]),
             ExprKind.ArrayLit(args) => push_all(&kids, self.p.hir.items(args)[..]),
@@ -6097,7 +6097,7 @@ impl Lw {
                 kids.push(lo_);
                 kids.push(hi_);
             }
-            // (Arms apart: a `|` pattern can't bind names, OPEN_ITEMS §1h 24.)
+            // (Arms apart: a `|` pattern can't bind names, OPEN_ITEMS_HISTORY §1h 24.)
             ExprKind.ForEach(_, seq, _) => kids.push(seq),
             ExprKind.ForEachRef(_, seq, _, _) => kids.push(seq),
             _ => {}
@@ -6264,7 +6264,7 @@ impl Lw {
 }
 
 /// `v.extend(xs)`, which Kl refuses for a view's elements (a type parameter
-/// stands for a type that can be stored: OPEN_ITEMS §1h 39).
+/// stands for a type that can be stored: OPEN_ITEMS_HISTORY §1h 39).
 fn push_all(v: *[dyn]i64, xs: []const i64) {
     for i in 0..xs.len {
         v.push(xs[i]);
@@ -6487,7 +6487,7 @@ impl Lw {
             return true;
         }
         match self.p.tys.ty(t) {
-            // (Arms apart: a `|` pattern can't bind names, OPEN_ITEMS §1h 24.)
+            // (Arms apart: a `|` pattern can't bind names, OPEN_ITEMS_HISTORY §1h 24.)
             Type.Array(e, _) => self.user_eq_in(e, seen),
             Type.Dyn(e) => self.user_eq_in(e, seen),
             Type.Slice(e, _) => self.user_eq_in(e, seen),
@@ -7895,7 +7895,7 @@ impl Lw {
     //
     // expr -> match_expr -> arm -> expr is a recursion as deep as the
     // program's `match`es nest in arm bodies (up to 510, the parser's limit). Kl's
-    // frames hold every local of every path (no lifetime markers, OPEN_ITEMS
+    // frames hold every local of every path (no lifetime markers, OPEN_ITEMS_HISTORY
     // §1h 22), and LLVM inlines a method called once, so the work off that
     // path is done by methods called through `self.o` (§1h 38), and the
     // match's state is on the heap (`f.ms`): match_expr and arm keep only
@@ -7976,7 +7976,7 @@ impl Lw {
         var take_top = false;
         for i in 0..pats.len {
             match self.p.hir.pats[pats[i]] {
-                // (Arms apart: a `|` pattern can't bind names, OPEN_ITEMS §1h 24.)
+                // (Arms apart: a `|` pattern can't bind names, OPEN_ITEMS_HISTORY §1h 24.)
                 Pat.Bind(_, m) => if m == BindMode.Take { take_top = true; },
                 Pat.At(_, m, _) => if m == BindMode.Take { take_top = true; },
                 _ => {}
@@ -8120,7 +8120,7 @@ impl Lw {
         let tag = self.f.ms[k].tag.clone();
         let span = self.f.ms[k].span;
         match self.p.tys.ty(st) {
-            // (Arms apart: a `|` pattern can't bind names, OPEN_ITEMS §1h 24.)
+            // (Arms apart: a `|` pattern can't bind names, OPEN_ITEMS_HISTORY §1h 24.)
             Type.Enum(id) => self.panic_tag(id, tag, span),
             Type.Tagged(id) => self.panic_tag(id, tag, span),
             _ => self.unreachable(),
@@ -8270,7 +8270,7 @@ impl Lw {
 
     fn enum_of(self, t: i64) -> i64 {
         match self.p.tys.ty(t) {
-            // (Arms apart: a `|` pattern can't bind names, OPEN_ITEMS §1h 24.)
+            // (Arms apart: a `|` pattern can't bind names, OPEN_ITEMS_HISTORY §1h 24.)
             Type.Enum(id) => id,
             Type.Tagged(id) => id,
             _ => -1,
@@ -8316,7 +8316,7 @@ impl Lw {
         let v = self.f.ms[k].v.clone();
         let span = self.f.ms[k].span;
         match self.p.tys.ty(st) {
-            // (Arms apart: a `|` pattern can't bind names, OPEN_ITEMS §1h 24.)
+            // (Arms apart: a `|` pattern can't bind names, OPEN_ITEMS_HISTORY §1h 24.)
             Type.Enum(id) => {
                 var tag: String = [];
                 if let Type.Tagged(_) = self.p.tys.ty(st) {
@@ -8780,7 +8780,7 @@ impl Lw {
         append(&self.f.body, "icmp eq ptr ", p, ", null\n");
         let some = self.vline();
         append(&self.f.body, "icmp ne i64 ", n, ", 0\n");
-        // (`isnul`, not `null`: a keyword in Kl, OPEN_ITEMS §1h 40.)
+        // (`isnul`, not `null`: a keyword in Kl, OPEN_ITEMS_HISTORY §1h 40.)
         let isnul = self.vline();
         append(&self.f.body, "and i1 ", isnull, ", ", some, "\n");
         let ok2 = self.new_label("ptr.ok");
@@ -9167,7 +9167,7 @@ impl Lw {
     fn const_bytes(var self, id: i64, out: *[dyn]u8, at: i64) {
         let e = self.x(id);
         match e.kind {
-            // (Arms apart: a `|` pattern can't bind names, OPEN_ITEMS §1h 24.)
+            // (Arms apart: a `|` pattern can't bind names, OPEN_ITEMS_HISTORY §1h 24.)
             ExprKind.Int(v) => le_bytes(v, out, at),
             ExprKind.Float(v) => le_bytes(v, out, at),
             ExprKind.Bool(b) => out[at] = if b { 1 } else { 0 },
@@ -9964,7 +9964,7 @@ impl Lw {
                 let ell = self.llty(e);
                 let src = g.v();
                 append(&g.body, "load ptr, ptr %p\n");
-                // (`null` is a keyword, OPEN_ITEMS §1h 40.)
+                // (`null` is a keyword, OPEN_ITEMS_HISTORY §1h 40.)
                 let isnul = g.v();
                 append(&g.body, "icmp eq ptr ", src, ", null\n");
                 append(&g.body, "  br i1 ", isnul, ", label %done, label %copy\n");
@@ -10035,7 +10035,7 @@ impl Lw {
         append(&g.body, "getelementptr inbounds ", hty, ", ptr %p, i32 0, i32 1\n");
         let n = g.v();
         append(&g.body, "load i64, ptr ", lp, "\n");
-        // (`null` is a keyword, OPEN_ITEMS §1h 40.)
+        // (`null` is a keyword, OPEN_ITEMS_HISTORY §1h 40.)
         let isnul = g.v();
         append(&g.body, "icmp eq ptr ", src, ", null\n");
         append(&g.body, "  br i1 ", isnul, ", label %done, label %copy\n");
@@ -10155,7 +10155,7 @@ impl Lw {
                 if v == View.Own {
                     let q = g.v();
                     append(&g.body, "load ptr, ptr %p\n");
-                    // (`null` is a keyword, OPEN_ITEMS §1h 40.)
+                    // (`null` is a keyword, OPEN_ITEMS_HISTORY §1h 40.)
                     let isnul = g.v();
                     append(&g.body, "icmp eq ptr ", q, ", null\n");
                     append(&g.body, "  br i1 ", isnul, ", label %done, label %some\n");
@@ -10248,7 +10248,7 @@ impl Lw {
         append(&g.body, "getelementptr inbounds { ptr, ptr }, ptr %p, i32 0, i32 1\n");
         let vt = g.v();
         append(&g.body, "load ptr, ptr ", vp, "\n");
-        // (`null` is a keyword, OPEN_ITEMS §1h 40.)
+        // (`null` is a keyword, OPEN_ITEMS_HISTORY §1h 40.)
         let isnul = g.v();
         append(&g.body, "icmp eq ptr ", vt, ", null\n");
         append(&g.body, "  br i1 ", isnul, ", label %done, label %some\n");
@@ -10412,7 +10412,7 @@ impl Lw {
                 }
                 false
             }
-            // (Arms apart: a `|` pattern can't bind names, OPEN_ITEMS §1h 24.)
+            // (Arms apart: a `|` pattern can't bind names, OPEN_ITEMS_HISTORY §1h 24.)
             Type.Array(e, _) => self.type_reaches(e, t, seen),
             Type.Dyn(e) => self.type_reaches(e, t, seen),
             Type.Slice(e, v) => v == View.Own && self.type_reaches(e, t, seen),
@@ -10980,7 +10980,7 @@ impl Lw {
         }
         let isnull = g.v();
         append(&g.body, "icmp eq ptr ", p, ", null\n");
-        // (`null` is a keyword, OPEN_ITEMS §1h 40.)
+        // (`null` is a keyword, OPEN_ITEMS_HISTORY §1h 40.)
         let isnul = g.label("ptr.null");
         let some = g.label("ptr.some");
         let done = g.label("ptr.done");
