@@ -24739,3 +24739,59 @@ unchanged (nothing to commit). `build/klc lint -D warnings klk/main.kl klk/tools
 
 The stage-2 peaks are within the range of the last runs (int17's 110,132 / 112,740, §144). The
 larger is 11 MB under the ceiling.
+
+## 151. MAC2C: klk's own Linux constants (2026-12-23)
+
+Task 2c of the native macOS port (the inventory: ~/.cache/kl-mac/m0.md). Branch `mac2c` (worktree
+~/Documents/src/kl-mac2c, scratch ~/.cache/kl-mac2c-tmp) from main 6acf13a3. klk's sources held
+numbers and paths that are right on Linux only; two of them broke klc on the Mac (`klc build -o` of
+a program big enough to spill, and `klc fmt FILE`). lib/ and runtime/klrt.c are M2's, untouched.
+
+### 151.1 What changed
+
+| where | was | now |
+|---|---|---|
+| spill.kl `create` | `mkostemps(.., O_CLOEXEC)`, 0x80000 (macOS: EINVAL) | `new_file`: `mkostemps(.., 0)`, then `fcntl(fd, F_SETFD, FD_CLOEXEC)`, whose numbers are the same on both |
+| klfmt.kl `write_atomically` | `open` with O_CREAT, O_EXCL and O_CLOEXEC in Linux's numbers | `spill.new_file` |
+| main.kl `run_tools` | `raise(sig)` with the number `ExitStatus.signal()` gave | `child.kill` of klk itself, then a wait of at most 2 s |
+| pipeline.kl `phase` (`KLK_PHASES=1`) | nothing without /proc/self/status | `phase NAME MS ru_maxrss: N` (`getrusage`, the system's own unit) where /proc/self/status can't be read |
+
+**Close-on-exec without a race.** Between `mkostemps` and `fcntl` the descriptor could be inherited
+by a program started then. None can be: programs are started only by the thread that calls
+`new_file`. klc and klc-tools have two threads at most (stacklimit.kl is the only caller of
+`pthread_create`), and the main one only waits in `pthread_join` for klk's; neither has a signal
+handler that starts anything. So M2's parent-death thread on macOS must never start a program
+either. If `fcntl` fails the file is removed and the error returned: no descriptor is used without
+the flag.
+
+**The formatter's temporary file** is still made with O_EXCL and mode 0600 (`mkostemps` gives both),
+beside the file, and removed on an error. Its name is `.NAME.klc-fmt-XXXXXX.tmp`, six random
+characters where klc's PID was. A file left by a killed `klc fmt` can therefore no longer make a later one with
+the same PID fail. The name is as long as with a six-digit PID, so the longest NAME klc can
+format is up to five characters shorter than with a small PID.
+
+**The signal.** On macOS the runtime is to give Linux's signal numbers (M2), so C's `raise` would send
+another signal; `child.kill` will map the number back. `raise` signals the calling thread, and
+`kill` the process: Linux gives it to the main thread first. A signal whose default action dumps core
+(SIGSEGV, SIGABRT, ...) then doesn't end klk's thread before `kill` returns, and without a wait
+klk could reach `os.exit(128 + sig)` first. So it sleeps; the signal's end cuts the sleep short.
+Only a signal that can't end klk (blocked in klk, or PID 1's) gets past it, to the same exit
+status as before, 2 s later. The `signal(sig, 0)` before it still takes the system's number: on macOS
+it resets the wrong one for the few that differ, which matters only if klc was started with that
+signal ignored.
+
+### 151.2 Left alone, and why
+
+The full search covered errno, signals, open and fcntl flags, /proc, /dev, prctl, limits and paths in klk/*.kl.
+
+- **Same on both:** EINTR, EIO, EPIPE, EBADF; O_RDWR, F_GETFD, F_GETFL and F_SETFL (tools.kl, super.kl);
+  MADV_DONTNEED; RLIMIT_STACK; the `mode` numbers; signals 1, 2, 9, 13 and 15; /dev/null, /tmp.
+- **Harmless:** stacklimit.kl's RLIMIT_AS 9 (EINVAL on macOS: no limit, which is so) and
+  `dlsym(0, "mallopt")` (null there: nothing done).
+- **For M1:** build.kl `host` (/proc/sys/kernel/arch, `uname -m`); KLC_HOST's list in main.kl, tools.kl
+  and doctest.kl; the link's flags; collect.kl's help for `errno`, which names
+  `__errno_location` (glibc and musl; macOS has `__error`).
+- **For M2 (klrt.c under `__APPLE__`):** `__errno_location` with Linux's numbers (docfs.kl, klfmt.kl,
+  spill.kl, tools.kl) and `prctl(PR_SET_PDEATHSIG)` (tools.kl `tie_to_klk`); signal numbers mapped in
+  `kl_os_wait`, `kl_os_try_wait` and `kl_os_kill` (main.kl above, doctest.kl `signal_name`);
+  cabi.kl's lists of the C names the runtime uses.

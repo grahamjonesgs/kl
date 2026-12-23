@@ -119,7 +119,6 @@ let HELP_ENV: str = "Environment variables klc reads (klk/ARCHITECTURE.md sectio
 
 extern fn getpid() -> i32;
 extern fn signal(sig: i32, handler: u64) -> u64;
-extern fn raise(sig: i32) -> i32;
 
 /// Runs `klc-tools` beside this executable with the same arguments and standard streams, and
 /// exits with its status. A child, not an `exec`: the library has no `exec`, and the language and
@@ -164,7 +163,13 @@ fn run_tools(args: []const str) -> ! {
                 let sig = st.signal().unwrap_or(0);
                 if sig > 0 {
                     let _ = unsafe { signal(sig as i32, 0) };
-                    let _ = unsafe { raise(sig as i32) };
+                    // (`child.kill` takes the numbers `signal()` gives; C's `raise` would take the
+                    // system's own, which differ on macOS. The signal may go to the main thread
+                    // (stacklimit.kl `run`), and one that dumps core doesn't end this thread
+                    // before `kill` returns: so it waits for its end. Only a signal that can't
+                    // end klk (a blocked one) gets past the wait.)
+                    let _ = child.kill(me as i64, sig);
+                    os.sleep_ms(2000);
                 }
                 os.exit(128 + sig);
             }
