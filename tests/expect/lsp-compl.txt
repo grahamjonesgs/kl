@@ -940,8 +940,8 @@ tree 0 e3b0c44298fc1c14
 
 == compl uniastral_tests_fail_os_file_moved.kl
 status 0
-msgs 40 1f79b99d4e310104
-blk 0 907fa32e4a58 f742d28c10dd 96a7d1636b05
+msgs 40 1437def931f0cf6f
+blk 0 907fa32e4a58 f742d28c10dd a383d9e353e8
 tree 0 e3b0c44298fc1c14
 
 == compl uniastral_tests_fail_r9h_dyn_elem.kl
@@ -1312,8 +1312,8 @@ tree 0 e3b0c44298fc1c14
 
 == compl unicrlf_klk_tools_stage-edge_sh3e2_test_outcomes.kl
 status 0
-msgs 21 bf4cb0786eccaff0
-blk 0 c5267d0beae6 484bd070702c
+msgs 21 1909c867d337c5be
+blk 0 778594e5d4ec 484bd070702c
 tree 0 e3b0c44298fc1c14
 
 == compl unicrlf_lib_ops.kl
@@ -1732,8 +1732,8 @@ tree 0 e3b0c44298fc1c14
 
 == compl unicrlf_tests_run_os_args.kl
 status 0
-msgs 38 7045f9d6a5fc705a
-blk 0 ed2ca11eccbc 9a986402b91f 6f7db0034a63
+msgs 38 84cfdc43c2a63d84
+blk 0 ed2ca11eccbc aa34d6f817e3 6f7db0034a63
 tree 0 e3b0c44298fc1c14
 
 == compl unicrlf_tests_run_traits_names_main.kl
@@ -1780,9 +1780,9 @@ tree 0 e3b0c44298fc1c14
 
 == compl uninoeol_lib_child.kl
 status 0
-msgs 58 148cc0a8818a8be2
-blk 0 1ad27caeb4ad f4143e15cf06 b2b4da1b6018 265732a4b00c
-tree 6 0b1cfc2b61ca94a3
+msgs 58 507cd9cf1fe32317
+blk 0 1574e10778b7 f4143e15cf06 2f75302e4ac1 8de0224c4926
+tree 6 c276989d9f483c0a
 
 == compl uninoeol_tests_doc_sample_main.kl
 status 0
@@ -2212,14 +2212,14 @@ tree 0 e3b0c44298fc1c14
 
 == compl uninoeol_tests_run_os_path_nul.kl
 status 0
-msgs 41 f27e2e670f79425e
-blk 0 6b114834129e 10dba0f648f1 6fcda9d60d44
+msgs 41 41d1b29eb4a41c7c
+blk 0 6b114834129e 10dba0f648f1 d8a74a0da48a
 tree 0 e3b0c44298fc1c14
 
 == compl uninoeol_tests_run_os_pipe.kl
 status 0
-msgs 38 106b30b0d2695662
-blk 0 bbc6cb083753 21d21aa6036b 033eda268d58
+msgs 38 1481e3e069a5c23a
+blk 0 bbc6cb083753 a5a58bd868af 033eda268d58
 tree 0 e3b0c44298fc1c14
 
 == compl uninoeol_tests_run_ownfix_ok_local_use.kl

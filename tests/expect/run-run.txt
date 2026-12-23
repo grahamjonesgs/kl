@@ -2487,7 +2487,7 @@ err| on stderr before exit
 
 == run tests/run/os_exit_range.kl
 exit 101
-err| panic at lib/os.kl:162:9: os.exit: an exit status is 0 to 255, not 256
+err| panic at lib/os.kl:157:9: os.exit: an exit status is 0 to 255, not 256
 
 == run tests/run/os_file_empty.kl
 exit 0

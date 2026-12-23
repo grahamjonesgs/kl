@@ -2027,29 +2027,29 @@ tree| out/builtins.html file 644 n1 c084738fd73ad45b
 tree| out/c.html file 644 n1 e8c96ccc29a4ba35
 tree| out/c.kl.html file 644 n1 6fc5a1779cf8d316
 tree| out/index.html file 644 n1 2f59687022ffa6c4
-tree| out/os.html file 644 n1 516fae3c08b24f43
-tree| out/os.kl.html file 644 n1 07ac422022fe3965
+tree| out/os.html file 644 n1 bcf4dd56f1e270a6
+tree| out/os.kl.html file 644 n1 b2284ddd720d4a26
 tree| prog/autodrop_block_values_os.kl file 644 n1 59e07d0b0ccf09f9
 
 == doc tests/run/autodrop_block_values_os.kl --fragment
 status 0
-tree| frag.html file 644 n1 6cd06cdd6a144cae
+tree| frag.html file 644 n1 9a11d95a2b73d99e
 tree| prog dir 755
 tree| prog/autodrop_block_values_os.kl file 644 n1 59e07d0b0ccf09f9
 
 == doc tests/run/autodrop_block_values_os.kl --private
 status 0
-out| klc doc: wrote out (3 modules, 62 items, 8 files); open out/index.html
+out| klc doc: wrote out (3 modules, 61 items, 8 files); open out/index.html
 tree| out dir 755
 tree| prog dir 755
-tree| out/autodrop_block_values_os.html file 644 n1 9a235b3d2d25c6d9
-tree| out/autodrop_block_values_os.kl.html file 644 n1 04b41ab2ee554ca9
-tree| out/builtins.html file 644 n1 a0ea9d8b9f4687c6
-tree| out/c.html file 644 n1 8126f0cdc64fbfa8
-tree| out/c.kl.html file 644 n1 0b59a56912eed8d9
-tree| out/index.html file 644 n1 c167faeff3ad1fd7
-tree| out/os.html file 644 n1 78c3d66698dd796a
-tree| out/os.kl.html file 644 n1 f94d621d775226cf
+tree| out/autodrop_block_values_os.html file 644 n1 a9c63a21fec31069
+tree| out/autodrop_block_values_os.kl.html file 644 n1 39ac72f487992621
+tree| out/builtins.html file 644 n1 4a1dde3ca7fc4ad5
+tree| out/c.html file 644 n1 c1a9a33c18d7e67d
+tree| out/c.kl.html file 644 n1 5057609f2c2de9cb
+tree| out/index.html file 644 n1 7c089c8acce5e406
+tree| out/os.html file 644 n1 05002f4568105760
+tree| out/os.kl.html file 644 n1 5193a7a93dc766bf
 tree| prog/autodrop_block_values_os.kl file 644 n1 59e07d0b0ccf09f9
 
 == doc tests/run/autodrop_cost.kl
@@ -2995,8 +2995,8 @@ tree| out/c.kl.html file 644 n1 512f06b822136afe
 tree| out/index.html file 644 n1 7114a77644ceacbc
 tree| out/main.html file 644 n1 2097b87743ba8127
 tree| out/main.kl.html file 644 n1 29c19f1c59316e61
-tree| out/os.html file 644 n1 58ca4ae9770fe79e
-tree| out/os.kl.html file 644 n1 eb67615260ea8773
+tree| out/os.html file 644 n1 c82fa93eca7dc8c8
+tree| out/os.kl.html file 644 n1 1bf42af6e5a05096
 tree| out/shapes.html file 644 n1 675f4ff3799e415c
 tree| out/shapes.kl.html file 644 n1 f87abfdf595dcc19
 tree| prog/app.c file 644 n1 39c708a21b6aa2e6
@@ -3005,7 +3005,7 @@ tree| prog/shapes.kl file 644 n1 d96ac8fd0bef3aad
 
 == doc tests/run/c_library/main.kl --fragment
 status 0
-tree| frag.html file 644 n1 d2391ef023d9033c
+tree| frag.html file 644 n1 46b167408a0c5278
 tree| prog dir 755
 tree| prog/app.c file 644 n1 39c708a21b6aa2e6
 tree| prog/main.kl file 644 n1 269c8cff94af6ec7
@@ -3013,19 +3013,19 @@ tree| prog/shapes.kl file 644 n1 d96ac8fd0bef3aad
 
 == doc tests/run/c_library/main.kl --private
 status 0
-out| klc doc: wrote out (4 modules, 82 items, 10 files); open out/index.html
+out| klc doc: wrote out (4 modules, 81 items, 10 files); open out/index.html
 tree| out dir 755
 tree| prog dir 755
-tree| out/builtins.html file 644 n1 96f6efe8e0db3d59
-tree| out/c.html file 644 n1 45fdd2dfd4a310ab
-tree| out/c.kl.html file 644 n1 77488b6c799232ee
-tree| out/index.html file 644 n1 26d6ea33d8904ce8
-tree| out/main.html file 644 n1 4deadaa25bb1832d
-tree| out/main.kl.html file 644 n1 7c111293a758faae
-tree| out/os.html file 644 n1 9626cf6e16949d7c
-tree| out/os.kl.html file 644 n1 4616e8044f7066f0
-tree| out/shapes.html file 644 n1 0f2f7868d6365fb6
-tree| out/shapes.kl.html file 644 n1 d061acf6722cd4b8
+tree| out/builtins.html file 644 n1 5ea592c83ee14aba
+tree| out/c.html file 644 n1 ddad4aeb648084c2
+tree| out/c.kl.html file 644 n1 6ce19b202774f4c4
+tree| out/index.html file 644 n1 5b67dcd2a60f9102
+tree| out/main.html file 644 n1 8029244a0953dee9
+tree| out/main.kl.html file 644 n1 2224560eea0ee288
+tree| out/os.html file 644 n1 94e5aad8fd10425d
+tree| out/os.kl.html file 644 n1 a45e72c476ab4f7e
+tree| out/shapes.html file 644 n1 bc4c886532cbc8c6
+tree| out/shapes.kl.html file 644 n1 a6490bacd616b363
 tree| prog/app.c file 644 n1 39c708a21b6aa2e6
 tree| prog/main.kl file 644 n1 269c8cff94af6ec7
 tree| prog/shapes.kl file 644 n1 d96ac8fd0bef3aad
@@ -6342,29 +6342,29 @@ tree| out/c.kl.html file 644 n1 c906d35751fd23fe
 tree| out/every_fast_tick.html file 644 n1 5a0b010650869fc1
 tree| out/every_fast_tick.kl.html file 644 n1 3542534f41e582d0
 tree| out/index.html file 644 n1 763050272c09b9da
-tree| out/os.html file 644 n1 9550512512ae8477
-tree| out/os.kl.html file 644 n1 406185a786d1b928
+tree| out/os.html file 644 n1 1210066f27e29391
+tree| out/os.kl.html file 644 n1 a2ec5309135bf954
 tree| prog/every_fast_tick.kl file 644 n1 458d6bb44c514c70
 
 == doc tests/run/every_fast_tick.kl --fragment
 status 0
-tree| frag.html file 644 n1 bb736788986b8a45
+tree| frag.html file 644 n1 4969d94cdd33fcdf
 tree| prog dir 755
 tree| prog/every_fast_tick.kl file 644 n1 458d6bb44c514c70
 
 == doc tests/run/every_fast_tick.kl --private
 status 0
-out| klc doc: wrote out (3 modules, 64 items, 8 files); open out/index.html
+out| klc doc: wrote out (3 modules, 63 items, 8 files); open out/index.html
 tree| out dir 755
 tree| prog dir 755
-tree| out/builtins.html file 644 n1 e6de91426d3fa1b7
-tree| out/c.html file 644 n1 cd2941e923827cb5
-tree| out/c.kl.html file 644 n1 722b959d38debb12
-tree| out/every_fast_tick.html file 644 n1 892758f986e2f47d
-tree| out/every_fast_tick.kl.html file 644 n1 102f541c6bda5512
-tree| out/index.html file 644 n1 5ebad8c2607c9f7d
-tree| out/os.html file 644 n1 ecb6e44e6e33a6ce
-tree| out/os.kl.html file 644 n1 6ece63edb3ac6026
+tree| out/builtins.html file 644 n1 723e1c9b3569fe9c
+tree| out/c.html file 644 n1 60014606c57c5ee7
+tree| out/c.kl.html file 644 n1 0ef190ac1fcddd98
+tree| out/every_fast_tick.html file 644 n1 0df94bf0fa7b4db6
+tree| out/every_fast_tick.kl.html file 644 n1 a53891b7d66af48d
+tree| out/index.html file 644 n1 157c94bcad57ace5
+tree| out/os.html file 644 n1 468128db1c1b2f80
+tree| out/os.kl.html file 644 n1 8393016de5ffe6e3
 tree| prog/every_fast_tick.kl file 644 n1 458d6bb44c514c70
 
 == doc tests/run/every_panic.kl
@@ -6630,31 +6630,31 @@ tree| out/c.kl.html file 644 n1 222bd2d0cf4dc428
 tree| out/index.html file 644 n1 3993fa5d2f59cbf1
 tree| out/main.html file 644 n1 b75154385204c281
 tree| out/main.kl.html file 644 n1 81558c873c7029cc
-tree| out/os.html file 644 n1 21930db4f444aef9
-tree| out/os.kl.html file 644 n1 a30fcc415a04c943
+tree| out/os.html file 644 n1 6d47ca916968257e
+tree| out/os.kl.html file 644 n1 54a0753e2f1b893c
 tree| prog/helper.c file 644 n1 d7320d532aad601f
 tree| prog/main.kl file 644 n1 95a19286ab47806c
 
 == doc tests/run/extern_never_returns/main.kl --fragment
 status 0
-tree| frag.html file 644 n1 026ca711071fc6e6
+tree| frag.html file 644 n1 cc6a16fc3f090ce1
 tree| prog dir 755
 tree| prog/helper.c file 644 n1 d7320d532aad601f
 tree| prog/main.kl file 644 n1 95a19286ab47806c
 
 == doc tests/run/extern_never_returns/main.kl --private
 status 0
-out| klc doc: wrote out (3 modules, 64 items, 8 files); open out/index.html
+out| klc doc: wrote out (3 modules, 63 items, 8 files); open out/index.html
 tree| out dir 755
 tree| prog dir 755
-tree| out/builtins.html file 644 n1 7ebeca452395a81e
-tree| out/c.html file 644 n1 7d3e015f6142640f
-tree| out/c.kl.html file 644 n1 f583756c733089ce
-tree| out/index.html file 644 n1 f6184ae6f8695983
-tree| out/main.html file 644 n1 77a9796eb6248ce3
-tree| out/main.kl.html file 644 n1 616058bfe27bb975
-tree| out/os.html file 644 n1 b5fdcf51ca9809c6
-tree| out/os.kl.html file 644 n1 3da68d9c1b891dc0
+tree| out/builtins.html file 644 n1 f79714998267ea81
+tree| out/c.html file 644 n1 9df8f1169b9d05b4
+tree| out/c.kl.html file 644 n1 5a3de7597339bcf3
+tree| out/index.html file 644 n1 415dd8ac1e7a5b5b
+tree| out/main.html file 644 n1 c7dbd280f8b60dc6
+tree| out/main.kl.html file 644 n1 a914d391b4dbb1d4
+tree| out/os.html file 644 n1 7cb2940e7cb64501
+tree| out/os.kl.html file 644 n1 b05871ccf3f9796c
 tree| prog/helper.c file 644 n1 d7320d532aad601f
 tree| prog/main.kl file 644 n1 95a19286ab47806c
 
@@ -21959,29 +21959,29 @@ tree| out/c.kl.html file 644 n1 5aedb3d19fd9fa94
 tree| out/index.html file 644 n1 48e7fd09f5108ec2
 tree| out/main_result_errno.html file 644 n1 c19d7a85c2f08491
 tree| out/main_result_errno.kl.html file 644 n1 e80c57b150e05d99
-tree| out/os.html file 644 n1 d7bf71d490b85e46
-tree| out/os.kl.html file 644 n1 9b8eac476af1d9e9
+tree| out/os.html file 644 n1 e2b7c25e0e85da01
+tree| out/os.kl.html file 644 n1 fb433dc259fb059e
 tree| prog/main_result_errno.kl file 644 n1 0cb33d591f88f69d
 
 == doc tests/run/main_result_errno.kl --fragment
 status 0
-tree| frag.html file 644 n1 e1adbb4191cb80c2
+tree| frag.html file 644 n1 2e61b9ca004c755f
 tree| prog dir 755
 tree| prog/main_result_errno.kl file 644 n1 0cb33d591f88f69d
 
 == doc tests/run/main_result_errno.kl --private
 status 0
-out| klc doc: wrote out (3 modules, 62 items, 8 files); open out/index.html
+out| klc doc: wrote out (3 modules, 61 items, 8 files); open out/index.html
 tree| out dir 755
 tree| prog dir 755
-tree| out/builtins.html file 644 n1 7c27d3bd633bda01
-tree| out/c.html file 644 n1 807d9900772ae297
-tree| out/c.kl.html file 644 n1 0f130671d98de5d8
-tree| out/index.html file 644 n1 871cab90279272cb
-tree| out/main_result_errno.html file 644 n1 cb39b9f7ca16e46a
-tree| out/main_result_errno.kl.html file 644 n1 819733e3d9923b20
-tree| out/os.html file 644 n1 23700b2798f26891
-tree| out/os.kl.html file 644 n1 9d8140c0b4e9ac6d
+tree| out/builtins.html file 644 n1 ccd09170a9cf79b5
+tree| out/c.html file 644 n1 d7867438accdd634
+tree| out/c.kl.html file 644 n1 cc489e842b5fdb68
+tree| out/index.html file 644 n1 f7e90255d8b8036c
+tree| out/main_result_errno.html file 644 n1 015f9ae385725b5c
+tree| out/main_result_errno.kl.html file 644 n1 525a4dccb2e07590
+tree| out/os.html file 644 n1 78673df5911fe5da
+tree| out/os.kl.html file 644 n1 a379dab5963b7185
 tree| prog/main_result_errno.kl file 644 n1 0cb33d591f88f69d
 
 == doc tests/run/main_result_ok.kl
@@ -23261,8 +23261,8 @@ tree| out/builtins.html file 644 n1 614e6de38d6666b9
 tree| out/c.html file 644 n1 2fbbe30f496931d6
 tree| out/c.kl.html file 644 n1 61812d1fae3cea01
 tree| out/index.html file 644 n1 0350b81dbbadb9f9
-tree| out/os.html file 644 n1 922f7b4d4459521c
-tree| out/os.kl.html file 644 n1 8fec2c3a6b34ca95
+tree| out/os.html file 644 n1 aa86f922b194f0aa
+tree| out/os.kl.html file 644 n1 ded0cec195599d07
 tree| out/os_args.html file 644 n1 fce17f02fae5cff2
 tree| out/os_args.kl.html file 644 n1 c7b0a7dc59ac1ce8
 tree| out/text.html file 644 n1 0717845aba3103fb
@@ -23271,25 +23271,25 @@ tree| prog/os_args.kl file 644 n1 2c0792f379c638ba
 
 == doc tests/run/os_args.kl --fragment
 status 0
-tree| frag.html file 644 n1 10850e2b5ea982b9
+tree| frag.html file 644 n1 fb646c9a606cbb77
 tree| prog dir 755
 tree| prog/os_args.kl file 644 n1 2c0792f379c638ba
 
 == doc tests/run/os_args.kl --private
 status 0
-out| klc doc: wrote out (4 modules, 83 items, 10 files); open out/index.html
+out| klc doc: wrote out (4 modules, 82 items, 10 files); open out/index.html
 tree| out dir 755
 tree| prog dir 755
-tree| out/builtins.html file 644 n1 1646b18d9c890515
-tree| out/c.html file 644 n1 d0c596f1ac118088
-tree| out/c.kl.html file 644 n1 a331a849e7c7ecdb
-tree| out/index.html file 644 n1 d3d08f3c33a137e0
-tree| out/os.html file 644 n1 c29fb1f506dfc34b
-tree| out/os.kl.html file 644 n1 d1b09ae7f7596e99
-tree| out/os_args.html file 644 n1 1636d60f19d20be1
-tree| out/os_args.kl.html file 644 n1 25d734998d42b6cd
-tree| out/text.html file 644 n1 43315915fac266f0
-tree| out/text.kl.html file 644 n1 8792d7b1be4ac8d3
+tree| out/builtins.html file 644 n1 724713274c72b117
+tree| out/c.html file 644 n1 883eadb575e93521
+tree| out/c.kl.html file 644 n1 78adec9f970d692c
+tree| out/index.html file 644 n1 d1068f4f0d6f111d
+tree| out/os.html file 644 n1 b406c1bc20dcce8d
+tree| out/os.kl.html file 644 n1 d7dd641caf1f48fc
+tree| out/os_args.html file 644 n1 a4a9fcd85984c4c4
+tree| out/os_args.kl.html file 644 n1 84d12520c98071ce
+tree| out/text.html file 644 n1 72836841981dfa6c
+tree| out/text.kl.html file 644 n1 d7e5c4fca51d70ba
 tree| prog/os_args.kl file 644 n1 2c0792f379c638ba
 
 == doc tests/run/os_command_bad_fields.kl
@@ -23301,35 +23301,35 @@ tree| out/builtins.html file 644 n1 5195be31f0c23c13
 tree| out/c.html file 644 n1 925cf3b611b2edcc
 tree| out/c.kl.html file 644 n1 da5da00ada35aa96
 tree| out/index.html file 644 n1 77d2a44a3d6ceda4
-tree| out/os.html file 644 n1 a7a6ac3409e2ecd4
-tree| out/os.kl.html file 644 n1 6fc5ffd286c45bd5
+tree| out/os.html file 644 n1 2da38cee384502cf
+tree| out/os.kl.html file 644 n1 205c6e1135b7e53a
 tree| out/os_command_bad_fields.html file 644 n1 b672813f51a26ad1
 tree| out/os_command_bad_fields.kl.html file 644 n1 5e0e74d5a05037c7
-tree| out/process.html file 644 n1 925ae6bded618b48
-tree| out/process.kl.html file 644 n1 3e4fc3e4c319178e
+tree| out/process.html file 644 n1 d85442d2f84f8a0e
+tree| out/process.kl.html file 644 n1 16f4e3acd24c5a56
 tree| prog/os_command_bad_fields.kl file 644 n1 9bc77b2886be307d
 
 == doc tests/run/os_command_bad_fields.kl --fragment
 status 0
-tree| frag.html file 644 n1 f1674e654da8a093
+tree| frag.html file 644 n1 c245ee2d821cff39
 tree| prog dir 755
 tree| prog/os_command_bad_fields.kl file 644 n1 9bc77b2886be307d
 
 == doc tests/run/os_command_bad_fields.kl --private
 status 0
-out| klc doc: wrote out (4 modules, 104 items, 10 files); open out/index.html
+out| klc doc: wrote out (4 modules, 103 items, 10 files); open out/index.html
 tree| out dir 755
 tree| prog dir 755
-tree| out/builtins.html file 644 n1 cd116d78af5e24bf
-tree| out/c.html file 644 n1 a3359d69aaad0b10
-tree| out/c.kl.html file 644 n1 10a9becb7c2fe64c
-tree| out/index.html file 644 n1 5270c485256303ad
-tree| out/os.html file 644 n1 24d6b232ea14068f
-tree| out/os.kl.html file 644 n1 60c99bfde093c3a0
-tree| out/os_command_bad_fields.html file 644 n1 caa1b43f1fe42c19
-tree| out/os_command_bad_fields.kl.html file 644 n1 26379584c8b4bc15
-tree| out/process.html file 644 n1 1ff66fbc3c87049f
-tree| out/process.kl.html file 644 n1 aa9e4158d0f2505e
+tree| out/builtins.html file 644 n1 38f773a340b0bcac
+tree| out/c.html file 644 n1 80b82c1a62c153ff
+tree| out/c.kl.html file 644 n1 b0e340ccbae1d9ef
+tree| out/index.html file 644 n1 8fbf689223a5523e
+tree| out/os.html file 644 n1 555f6f55b6a05a29
+tree| out/os.kl.html file 644 n1 b421b2ee3d8513ed
+tree| out/os_command_bad_fields.html file 644 n1 ddea9f9516508d61
+tree| out/os_command_bad_fields.kl.html file 644 n1 6d135c8bc4657d9e
+tree| out/process.html file 644 n1 be103ed9bcca1226
+tree| out/process.kl.html file 644 n1 9cbc949aec077262
 tree| prog/os_command_bad_fields.kl file 644 n1 9bc77b2886be307d
 
 == doc tests/run/os_command_output.kl
@@ -23341,35 +23341,35 @@ tree| out/builtins.html file 644 n1 a193f869c35e399f
 tree| out/c.html file 644 n1 daa8b527f57cbccb
 tree| out/c.kl.html file 644 n1 5c37d26538f5f8e6
 tree| out/index.html file 644 n1 2db1f91bb1e0ad1a
-tree| out/os.html file 644 n1 af015353c68fae21
-tree| out/os.kl.html file 644 n1 4bf2376b3d04056d
+tree| out/os.html file 644 n1 4e27144c255c6824
+tree| out/os.kl.html file 644 n1 4b0d6dc44803614d
 tree| out/os_command_output.html file 644 n1 0c4837746855b525
 tree| out/os_command_output.kl.html file 644 n1 a0ad6d188879d04f
-tree| out/process.html file 644 n1 9bb8cb4f675a2297
-tree| out/process.kl.html file 644 n1 1f4c41030fe95c39
+tree| out/process.html file 644 n1 0d63f11bdbf2f952
+tree| out/process.kl.html file 644 n1 ebadfd7fcf1e5daa
 tree| prog/os_command_output.kl file 644 n1 4189a0402f4fd992
 
 == doc tests/run/os_command_output.kl --fragment
 status 0
-tree| frag.html file 644 n1 a7c5dff150219089
+tree| frag.html file 644 n1 a90551a45813680a
 tree| prog dir 755
 tree| prog/os_command_output.kl file 644 n1 4189a0402f4fd992
 
 == doc tests/run/os_command_output.kl --private
 status 0
-out| klc doc: wrote out (4 modules, 104 items, 10 files); open out/index.html
+out| klc doc: wrote out (4 modules, 103 items, 10 files); open out/index.html
 tree| out dir 755
 tree| prog dir 755
-tree| out/builtins.html file 644 n1 03fedccaad133d41
-tree| out/c.html file 644 n1 bb7f316fb2ec797d
-tree| out/c.kl.html file 644 n1 4eda3437c4df49a7
-tree| out/index.html file 644 n1 ead9e327d3de15c0
-tree| out/os.html file 644 n1 09ea433b1f59e85b
-tree| out/os.kl.html file 644 n1 0eb4673e0f5be67a
-tree| out/os_command_output.html file 644 n1 865a8168dac69217
-tree| out/os_command_output.kl.html file 644 n1 4276cafdfde29dc2
-tree| out/process.html file 644 n1 9adf3d49f06b3a47
-tree| out/process.kl.html file 644 n1 0b9f7c8dd0675a9b
+tree| out/builtins.html file 644 n1 a0dea1006d2d4af6
+tree| out/c.html file 644 n1 30a7231877b82d7b
+tree| out/c.kl.html file 644 n1 6962e5c7e8b02af6
+tree| out/index.html file 644 n1 e60f4f7bf6b77906
+tree| out/os.html file 644 n1 d5f7ec41b10e73b2
+tree| out/os.kl.html file 644 n1 49b9ec619dae1a5f
+tree| out/os_command_output.html file 644 n1 21aa0deaf1ce8fdf
+tree| out/os_command_output.kl.html file 644 n1 95ea951a7ec0cc64
+tree| out/process.html file 644 n1 66be3a1150b8f867
+tree| out/process.kl.html file 644 n1 bdf7d9afacecd132
 tree| prog/os_command_output.kl file 644 n1 4189a0402f4fd992
 
 == doc tests/run/os_command_status.kl
@@ -23381,35 +23381,35 @@ tree| out/builtins.html file 644 n1 6ab7402b3225004e
 tree| out/c.html file 644 n1 c2ecca7f2dd7b52d
 tree| out/c.kl.html file 644 n1 1c951838a7d24489
 tree| out/index.html file 644 n1 b60d5871f8338c9c
-tree| out/os.html file 644 n1 e06912c45dfdf2bb
-tree| out/os.kl.html file 644 n1 829259f4da002232
+tree| out/os.html file 644 n1 0c799020e5e76f6a
+tree| out/os.kl.html file 644 n1 98d7ecf0fde684de
 tree| out/os_command_status.html file 644 n1 c597da11ee6c3147
 tree| out/os_command_status.kl.html file 644 n1 4b172dc9bc2efdad
-tree| out/process.html file 644 n1 56373f5f61a64a02
-tree| out/process.kl.html file 644 n1 4203d3b250ca07e7
+tree| out/process.html file 644 n1 6b46f53f64acbd0c
+tree| out/process.kl.html file 644 n1 0d04db06ddcbddaf
 tree| prog/os_command_status.kl file 644 n1 4ed181a25f1773f5
 
 == doc tests/run/os_command_status.kl --fragment
 status 0
-tree| frag.html file 644 n1 858130bd43b72cc8
+tree| frag.html file 644 n1 7a465105cb4e65df
 tree| prog dir 755
 tree| prog/os_command_status.kl file 644 n1 4ed181a25f1773f5
 
 == doc tests/run/os_command_status.kl --private
 status 0
-out| klc doc: wrote out (4 modules, 104 items, 10 files); open out/index.html
+out| klc doc: wrote out (4 modules, 103 items, 10 files); open out/index.html
 tree| out dir 755
 tree| prog dir 755
-tree| out/builtins.html file 644 n1 aaa1e8ffced3b814
-tree| out/c.html file 644 n1 d2a34bedeb605efa
-tree| out/c.kl.html file 644 n1 d86eacd8a1ea0e3e
-tree| out/index.html file 644 n1 e5185a14d802851e
-tree| out/os.html file 644 n1 8ea52317c951bee7
-tree| out/os.kl.html file 644 n1 78968621b13c22fc
-tree| out/os_command_status.html file 644 n1 fa85318c83b28ddf
-tree| out/os_command_status.kl.html file 644 n1 62458464a7e22f13
-tree| out/process.html file 644 n1 99232e005e005753
-tree| out/process.kl.html file 644 n1 5e04fd0f4dca32b7
+tree| out/builtins.html file 644 n1 cfb593d02f6938a1
+tree| out/c.html file 644 n1 70725713b10866df
+tree| out/c.kl.html file 644 n1 ce89fb61fd808cf4
+tree| out/index.html file 644 n1 b4268f679cfe6599
+tree| out/os.html file 644 n1 efbbd2c23a20bf20
+tree| out/os.kl.html file 644 n1 acab77cd5dae9dfe
+tree| out/os_command_status.html file 644 n1 10a5bb64f28f8849
+tree| out/os_command_status.kl.html file 644 n1 3cc7b8f8691114bc
+tree| out/process.html file 644 n1 01f39052a432602c
+tree| out/process.kl.html file 644 n1 a8eacc5e532caf40
 tree| prog/os_command_status.kl file 644 n1 4ed181a25f1773f5
 
 == doc tests/run/os_eprint.kl
@@ -23421,31 +23421,31 @@ tree| out/builtins.html file 644 n1 f9c48ced9c380295
 tree| out/c.html file 644 n1 f6b9ececeb8fbb4b
 tree| out/c.kl.html file 644 n1 cd0e10ab5e385c17
 tree| out/index.html file 644 n1 960aee44d29bcb93
-tree| out/os.html file 644 n1 0568e86026d602e5
-tree| out/os.kl.html file 644 n1 5159cfbda2fcbead
+tree| out/os.html file 644 n1 34af9408996706aa
+tree| out/os.kl.html file 644 n1 cd4490d73875e382
 tree| out/os_eprint.html file 644 n1 bc8813482739fc3a
 tree| out/os_eprint.kl.html file 644 n1 a49d13a17798a6a4
 tree| prog/os_eprint.kl file 644 n1 2f6f1865cd09c2a6
 
 == doc tests/run/os_eprint.kl --fragment
 status 0
-tree| frag.html file 644 n1 2fc2dedfd54c1d7a
+tree| frag.html file 644 n1 b6da176234437076
 tree| prog dir 755
 tree| prog/os_eprint.kl file 644 n1 2f6f1865cd09c2a6
 
 == doc tests/run/os_eprint.kl --private
 status 0
-out| klc doc: wrote out (3 modules, 63 items, 8 files); open out/index.html
+out| klc doc: wrote out (3 modules, 62 items, 8 files); open out/index.html
 tree| out dir 755
 tree| prog dir 755
-tree| out/builtins.html file 644 n1 cf7bb4c6a2146b61
-tree| out/c.html file 644 n1 b079cd3640aaea34
-tree| out/c.kl.html file 644 n1 d74e04ebdf626d1a
-tree| out/index.html file 644 n1 6fcc9d1b24093d24
-tree| out/os.html file 644 n1 33f8a84e1c0ac90b
-tree| out/os.kl.html file 644 n1 283f511dff4d51ac
-tree| out/os_eprint.html file 644 n1 556688a898f91427
-tree| out/os_eprint.kl.html file 644 n1 f483c190a144059e
+tree| out/builtins.html file 644 n1 807a8238ad679c0a
+tree| out/c.html file 644 n1 162ec0635d24692e
+tree| out/c.kl.html file 644 n1 c8549681a1c824c6
+tree| out/index.html file 644 n1 6917a8c3d5354e94
+tree| out/os.html file 644 n1 8c88cd60cd251550
+tree| out/os.kl.html file 644 n1 fea22ea6880fe0cc
+tree| out/os_eprint.html file 644 n1 3d8391d7ee0c989c
+tree| out/os_eprint.kl.html file 644 n1 4f9e490cddebab64
 tree| prog/os_eprint.kl file 644 n1 2f6f1865cd09c2a6
 
 == doc tests/run/os_exit.kl
@@ -23457,31 +23457,31 @@ tree| out/builtins.html file 644 n1 607fec13a118ab41
 tree| out/c.html file 644 n1 85d28e77e69159f4
 tree| out/c.kl.html file 644 n1 43b9de9d8e819065
 tree| out/index.html file 644 n1 4d087db9468c0c1e
-tree| out/os.html file 644 n1 29247905f1d7aa3e
-tree| out/os.kl.html file 644 n1 ee4ea2db2e7843d8
+tree| out/os.html file 644 n1 3a7b93e6ce9749a5
+tree| out/os.kl.html file 644 n1 9b1cc15a42de24d9
 tree| out/os_exit.html file 644 n1 a3a7bf7f5ea70932
 tree| out/os_exit.kl.html file 644 n1 1cf2313102d6f4f3
 tree| prog/os_exit.kl file 644 n1 beff13fdd9a50c26
 
 == doc tests/run/os_exit.kl --fragment
 status 0
-tree| frag.html file 644 n1 f7c168c5c4b567ae
+tree| frag.html file 644 n1 d02d2658d447585d
 tree| prog dir 755
 tree| prog/os_exit.kl file 644 n1 beff13fdd9a50c26
 
 == doc tests/run/os_exit.kl --private
 status 0
-out| klc doc: wrote out (3 modules, 64 items, 8 files); open out/index.html
+out| klc doc: wrote out (3 modules, 63 items, 8 files); open out/index.html
 tree| out dir 755
 tree| prog dir 755
-tree| out/builtins.html file 644 n1 6397fe35eceb2d80
-tree| out/c.html file 644 n1 5d75f4ca9c252845
-tree| out/c.kl.html file 644 n1 0610258e4ead64c1
-tree| out/index.html file 644 n1 f77f97e401572cef
-tree| out/os.html file 644 n1 9c513c1e461065c6
-tree| out/os.kl.html file 644 n1 ea651ed943bb86d6
-tree| out/os_exit.html file 644 n1 6ad3f7f917365cd9
-tree| out/os_exit.kl.html file 644 n1 4ac1422178354c52
+tree| out/builtins.html file 644 n1 2ce1ff0e5e15e2b6
+tree| out/c.html file 644 n1 279e1b30489ca254
+tree| out/c.kl.html file 644 n1 ec449ab3a79e64c0
+tree| out/index.html file 644 n1 e42b68ca9c36b49a
+tree| out/os.html file 644 n1 f18c6fa7885885ee
+tree| out/os.kl.html file 644 n1 7e6c5241d8b57967
+tree| out/os_exit.html file 644 n1 3f31781a77fc2a77
+tree| out/os_exit.kl.html file 644 n1 7f37b44c75a90379
 tree| prog/os_exit.kl file 644 n1 beff13fdd9a50c26
 
 == doc tests/run/os_exit_range.kl
@@ -23493,31 +23493,31 @@ tree| out/builtins.html file 644 n1 0e4012c98fd732e8
 tree| out/c.html file 644 n1 62b88d997d7563d1
 tree| out/c.kl.html file 644 n1 75f53bfbdd2dc6bf
 tree| out/index.html file 644 n1 05f44b4e81af1368
-tree| out/os.html file 644 n1 293543829a11fff4
-tree| out/os.kl.html file 644 n1 257b14edbdbab678
+tree| out/os.html file 644 n1 b2c2fb0d7bbcfc4e
+tree| out/os.kl.html file 644 n1 e2ff48f290f0f231
 tree| out/os_exit_range.html file 644 n1 ed06e1d471d1d404
 tree| out/os_exit_range.kl.html file 644 n1 0e843080cfe05012
 tree| prog/os_exit_range.kl file 644 n1 fb0260f2008ef05d
 
 == doc tests/run/os_exit_range.kl --fragment
 status 0
-tree| frag.html file 644 n1 ab9563164b52a54c
+tree| frag.html file 644 n1 f1f38b3b4c861ecb
 tree| prog dir 755
 tree| prog/os_exit_range.kl file 644 n1 fb0260f2008ef05d
 
 == doc tests/run/os_exit_range.kl --private
 status 0
-out| klc doc: wrote out (3 modules, 62 items, 8 files); open out/index.html
+out| klc doc: wrote out (3 modules, 61 items, 8 files); open out/index.html
 tree| out dir 755
 tree| prog dir 755
-tree| out/builtins.html file 644 n1 fb60598068b340f4
-tree| out/c.html file 644 n1 cbd09210371f68b8
-tree| out/c.kl.html file 644 n1 d2a9c39a8c1e945d
-tree| out/index.html file 644 n1 ce9c513f195b910c
-tree| out/os.html file 644 n1 e39f8473a4cca349
-tree| out/os.kl.html file 644 n1 7cfbbd1c212219d8
-tree| out/os_exit_range.html file 644 n1 1ba7ae30f10c33db
-tree| out/os_exit_range.kl.html file 644 n1 fca8d07af75c6a69
+tree| out/builtins.html file 644 n1 3f86cfa09ac634a5
+tree| out/c.html file 644 n1 db322e27d7a77475
+tree| out/c.kl.html file 644 n1 630062e004e8e2ea
+tree| out/index.html file 644 n1 a0d4089de94f8ed1
+tree| out/os.html file 644 n1 29b7c5e908cd10fd
+tree| out/os.kl.html file 644 n1 a6b13d988bdc33e9
+tree| out/os_exit_range.html file 644 n1 a75607af47b6c7b0
+tree| out/os_exit_range.kl.html file 644 n1 5cb6076100f67948
 tree| prog/os_exit_range.kl file 644 n1 fb0260f2008ef05d
 
 == doc tests/run/os_file_empty.kl
@@ -23529,31 +23529,31 @@ tree| out/builtins.html file 644 n1 99683926b49e4ea3
 tree| out/c.html file 644 n1 0c201fdc9d3ce1d5
 tree| out/c.kl.html file 644 n1 030c494dcec5fab0
 tree| out/index.html file 644 n1 8e264735f8942c1d
-tree| out/os.html file 644 n1 3290a26c054f1891
-tree| out/os.kl.html file 644 n1 e41b60731863b152
+tree| out/os.html file 644 n1 e4385a713b60af58
+tree| out/os.kl.html file 644 n1 a51d9f78593c7a6e
 tree| out/os_file_empty.html file 644 n1 954d87fceb311ec1
 tree| out/os_file_empty.kl.html file 644 n1 f5b1017bb6b881b6
 tree| prog/os_file_empty.kl file 644 n1 9da1e42c5a1d54f3
 
 == doc tests/run/os_file_empty.kl --fragment
 status 0
-tree| frag.html file 644 n1 e8d6316f0b9eecf3
+tree| frag.html file 644 n1 6a2cdbaaf9b5e9df
 tree| prog dir 755
 tree| prog/os_file_empty.kl file 644 n1 9da1e42c5a1d54f3
 
 == doc tests/run/os_file_empty.kl --private
 status 0
-out| klc doc: wrote out (3 modules, 62 items, 8 files); open out/index.html
+out| klc doc: wrote out (3 modules, 61 items, 8 files); open out/index.html
 tree| out dir 755
 tree| prog dir 755
-tree| out/builtins.html file 644 n1 6feab45930cda387
-tree| out/c.html file 644 n1 d3fc8dee931c25e6
-tree| out/c.kl.html file 644 n1 a9cfc34e1dee563c
-tree| out/index.html file 644 n1 50e717fab38ddce9
-tree| out/os.html file 644 n1 a0aa2d3c74ac90a2
-tree| out/os.kl.html file 644 n1 9e111410a138d73e
-tree| out/os_file_empty.html file 644 n1 6dc0ae42d269bce2
-tree| out/os_file_empty.kl.html file 644 n1 da405a6aeead2012
+tree| out/builtins.html file 644 n1 0f494a301e970cf5
+tree| out/c.html file 644 n1 d24495fed41d03ad
+tree| out/c.kl.html file 644 n1 c3738db03e101db1
+tree| out/index.html file 644 n1 6d5a867f65990bd5
+tree| out/os.html file 644 n1 bac3e0835a704d48
+tree| out/os.kl.html file 644 n1 af34459b746afeac
+tree| out/os_file_empty.html file 644 n1 8cc64a810a30a374
+tree| out/os_file_empty.kl.html file 644 n1 10d63296d2efd71b
 tree| prog/os_file_empty.kl file 644 n1 9da1e42c5a1d54f3
 
 == doc tests/run/os_files.kl
@@ -23565,31 +23565,31 @@ tree| out/builtins.html file 644 n1 909c07cc6974a30c
 tree| out/c.html file 644 n1 a9c5e13a51abb795
 tree| out/c.kl.html file 644 n1 a51c75848a66a224
 tree| out/index.html file 644 n1 53cb0f2db838b700
-tree| out/os.html file 644 n1 cd0f43dab305941c
-tree| out/os.kl.html file 644 n1 4d68e1d3c1eadffa
+tree| out/os.html file 644 n1 0bef94f8b9ef09fc
+tree| out/os.kl.html file 644 n1 dfc71cee6e90e5f6
 tree| out/os_files.html file 644 n1 463c7b6b1153442d
 tree| out/os_files.kl.html file 644 n1 088e687a731fab26
 tree| prog/os_files.kl file 644 n1 4cc3a1da4e05563f
 
 == doc tests/run/os_files.kl --fragment
 status 0
-tree| frag.html file 644 n1 0a8b854150df8d9f
+tree| frag.html file 644 n1 61e954a41e1fb561
 tree| prog dir 755
 tree| prog/os_files.kl file 644 n1 4cc3a1da4e05563f
 
 == doc tests/run/os_files.kl --private
 status 0
-out| klc doc: wrote out (3 modules, 63 items, 8 files); open out/index.html
+out| klc doc: wrote out (3 modules, 62 items, 8 files); open out/index.html
 tree| out dir 755
 tree| prog dir 755
-tree| out/builtins.html file 644 n1 dc038b9c35007e7a
-tree| out/c.html file 644 n1 d0d795e73a2db281
-tree| out/c.kl.html file 644 n1 5efd72697d6e5ca7
-tree| out/index.html file 644 n1 382b403f8c73f301
-tree| out/os.html file 644 n1 bd230195d93b0a40
-tree| out/os.kl.html file 644 n1 b92e89746b382c02
-tree| out/os_files.html file 644 n1 55a00e3d67eb1e2a
-tree| out/os_files.kl.html file 644 n1 1339bcb3511a3521
+tree| out/builtins.html file 644 n1 e2fb4641bdb81f6b
+tree| out/c.html file 644 n1 39bda6af9c1bd185
+tree| out/c.kl.html file 644 n1 e8b622b4f0e7cded
+tree| out/index.html file 644 n1 28d52cf966eced77
+tree| out/os.html file 644 n1 acfb1381f8a5d3cf
+tree| out/os.kl.html file 644 n1 b5aefc1d4b0a2901
+tree| out/os_files.html file 644 n1 0360be42f9976881
+tree| out/os_files.kl.html file 644 n1 9477146819761d99
 tree| prog/os_files.kl file 644 n1 4cc3a1da4e05563f
 
 == doc tests/run/os_leak_file.kl
@@ -23601,31 +23601,31 @@ tree| out/builtins.html file 644 n1 41540073c1caf97a
 tree| out/c.html file 644 n1 3aa1f3a2b8edab27
 tree| out/c.kl.html file 644 n1 0904185063918b67
 tree| out/index.html file 644 n1 9657a111c79b2aa9
-tree| out/os.html file 644 n1 612baca396eac5a1
-tree| out/os.kl.html file 644 n1 f8a9305edd7054da
+tree| out/os.html file 644 n1 e58cef1ef98f309f
+tree| out/os.kl.html file 644 n1 1863179823e28d8d
 tree| out/os_leak_file.html file 644 n1 23e93b07131f2c0e
 tree| out/os_leak_file.kl.html file 644 n1 d0ae3a6ffc65ef57
 tree| prog/os_leak_file.kl file 644 n1 89735a1880c1ffd2
 
 == doc tests/run/os_leak_file.kl --fragment
 status 0
-tree| frag.html file 644 n1 e5a443dae0ed71c1
+tree| frag.html file 644 n1 96995551fbb322a0
 tree| prog dir 755
 tree| prog/os_leak_file.kl file 644 n1 89735a1880c1ffd2
 
 == doc tests/run/os_leak_file.kl --private
 status 0
-out| klc doc: wrote out (3 modules, 62 items, 8 files); open out/index.html
+out| klc doc: wrote out (3 modules, 61 items, 8 files); open out/index.html
 tree| out dir 755
 tree| prog dir 755
-tree| out/builtins.html file 644 n1 c21872b6c205264e
-tree| out/c.html file 644 n1 4a20a4817186a0a2
-tree| out/c.kl.html file 644 n1 be157adb9ba9fb45
-tree| out/index.html file 644 n1 7337da14ea1f8182
-tree| out/os.html file 644 n1 a8385a55ec926897
-tree| out/os.kl.html file 644 n1 e8b3b21ac05184ce
-tree| out/os_leak_file.html file 644 n1 ba51303c5de81010
-tree| out/os_leak_file.kl.html file 644 n1 2983fdd35d2caeaa
+tree| out/builtins.html file 644 n1 ca0a2f7579ef02f2
+tree| out/c.html file 644 n1 dfcc200b88fc941e
+tree| out/c.kl.html file 644 n1 385fbf6ca9034061
+tree| out/index.html file 644 n1 bd3f7824aadcfa90
+tree| out/os.html file 644 n1 7aa765a2153995f1
+tree| out/os.kl.html file 644 n1 a78a4cba85086034
+tree| out/os_leak_file.html file 644 n1 aaa5aa4e48247058
+tree| out/os_leak_file.kl.html file 644 n1 6268965e3e581fac
 tree| prog/os_leak_file.kl file 644 n1 89735a1880c1ffd2
 
 == doc tests/run/os_path_nul.kl
@@ -23637,31 +23637,31 @@ tree| out/builtins.html file 644 n1 1a15f9d91f8cb8db
 tree| out/c.html file 644 n1 c78fdd72c9d6f327
 tree| out/c.kl.html file 644 n1 952221eeee076c50
 tree| out/index.html file 644 n1 581953704fdac0ef
-tree| out/os.html file 644 n1 001369423dd683fd
-tree| out/os.kl.html file 644 n1 f094569a71a959f5
+tree| out/os.html file 644 n1 9f5d008b1525c34c
+tree| out/os.kl.html file 644 n1 fd5f01fb142eb4ef
 tree| out/os_path_nul.html file 644 n1 3fff7507fd2ad50a
 tree| out/os_path_nul.kl.html file 644 n1 e6f26a7bff5756b3
 tree| prog/os_path_nul.kl file 644 n1 c4ea1a7881de0e2a
 
 == doc tests/run/os_path_nul.kl --fragment
 status 0
-tree| frag.html file 644 n1 cc40393e8ebb49df
+tree| frag.html file 644 n1 9f1b5d168ed96750
 tree| prog dir 755
 tree| prog/os_path_nul.kl file 644 n1 c4ea1a7881de0e2a
 
 == doc tests/run/os_path_nul.kl --private
 status 0
-out| klc doc: wrote out (3 modules, 62 items, 8 files); open out/index.html
+out| klc doc: wrote out (3 modules, 61 items, 8 files); open out/index.html
 tree| out dir 755
 tree| prog dir 755
-tree| out/builtins.html file 644 n1 bc3bdf15c702d7c1
-tree| out/c.html file 644 n1 f315584680ac968b
-tree| out/c.kl.html file 644 n1 2802f2e61489bc92
-tree| out/index.html file 644 n1 d8ca6552f913d4ae
-tree| out/os.html file 644 n1 8a5f30a851df2a4e
-tree| out/os.kl.html file 644 n1 729b67d5522b102a
-tree| out/os_path_nul.html file 644 n1 ac98541a469169d6
-tree| out/os_path_nul.kl.html file 644 n1 5783b4fea133a1a5
+tree| out/builtins.html file 644 n1 04f964da4b4f4430
+tree| out/c.html file 644 n1 9e81e55ea035457b
+tree| out/c.kl.html file 644 n1 cca3693b23437399
+tree| out/index.html file 644 n1 5ab73916276357e0
+tree| out/os.html file 644 n1 90c923dfabfefcc3
+tree| out/os.kl.html file 644 n1 3194217fca424f84
+tree| out/os_path_nul.html file 644 n1 d7f1c9ed2cfe6ad4
+tree| out/os_path_nul.kl.html file 644 n1 e6458f020f841aa8
 tree| prog/os_path_nul.kl file 644 n1 c4ea1a7881de0e2a
 
 == doc tests/run/os_permission.kl
@@ -23673,31 +23673,31 @@ tree| out/builtins.html file 644 n1 af70d81e464fb4c0
 tree| out/c.html file 644 n1 ffe4ab140589be82
 tree| out/c.kl.html file 644 n1 a653aeceb7b5e7f8
 tree| out/index.html file 644 n1 8957847f23ecebbc
-tree| out/os.html file 644 n1 a6166af8e3823619
-tree| out/os.kl.html file 644 n1 1b35be927986969c
+tree| out/os.html file 644 n1 43bb2f78bffb6346
+tree| out/os.kl.html file 644 n1 1e769052a9c88789
 tree| out/os_permission.html file 644 n1 9067822da3bc8b10
 tree| out/os_permission.kl.html file 644 n1 b787acfdb28d498f
 tree| prog/os_permission.kl file 644 n1 4d31e00f00a2af10
 
 == doc tests/run/os_permission.kl --fragment
 status 0
-tree| frag.html file 644 n1 deb90bb46cc7014b
+tree| frag.html file 644 n1 2e19cdc0e32611a0
 tree| prog dir 755
 tree| prog/os_permission.kl file 644 n1 4d31e00f00a2af10
 
 == doc tests/run/os_permission.kl --private
 status 0
-out| klc doc: wrote out (3 modules, 64 items, 8 files); open out/index.html
+out| klc doc: wrote out (3 modules, 63 items, 8 files); open out/index.html
 tree| out dir 755
 tree| prog dir 755
-tree| out/builtins.html file 644 n1 0d8f32582c272a8f
-tree| out/c.html file 644 n1 80d160900655d975
-tree| out/c.kl.html file 644 n1 475c0e3e781ec580
-tree| out/index.html file 644 n1 9007f3feb319b5c8
-tree| out/os.html file 644 n1 0f2e051b3538c4ef
-tree| out/os.kl.html file 644 n1 51c6f6f2774ede75
-tree| out/os_permission.html file 644 n1 58b9f7f72d3ee0e5
-tree| out/os_permission.kl.html file 644 n1 fccf4ed6075aee9b
+tree| out/builtins.html file 644 n1 9aeb801ee55337f3
+tree| out/c.html file 644 n1 faa27dc293f74352
+tree| out/c.kl.html file 644 n1 119fae6d142196aa
+tree| out/index.html file 644 n1 edf8640089fb35b8
+tree| out/os.html file 644 n1 78b08768d98fe872
+tree| out/os.kl.html file 644 n1 a5e927d9b5a3ce6c
+tree| out/os_permission.html file 644 n1 28ae768bc838f86b
+tree| out/os_permission.kl.html file 644 n1 f6266c7beaaa9194
 tree| prog/os_permission.kl file 644 n1 4d31e00f00a2af10
 
 == doc tests/run/os_pipe.kl
@@ -23709,31 +23709,31 @@ tree| out/builtins.html file 644 n1 435947c8371a4039
 tree| out/c.html file 644 n1 4dbec55ec0b7c272
 tree| out/c.kl.html file 644 n1 796a56d6d7e0744f
 tree| out/index.html file 644 n1 d650e512240665ff
-tree| out/os.html file 644 n1 a6550bd27019bf80
-tree| out/os.kl.html file 644 n1 d56c6bcaa8c0f468
+tree| out/os.html file 644 n1 da5b5580f2914017
+tree| out/os.kl.html file 644 n1 4475d19b47f09f2f
 tree| out/os_pipe.html file 644 n1 67675657965f8b57
 tree| out/os_pipe.kl.html file 644 n1 f7d2e96830171abb
 tree| prog/os_pipe.kl file 644 n1 ff6514e31d0bc8de
 
 == doc tests/run/os_pipe.kl --fragment
 status 0
-tree| frag.html file 644 n1 e0dfc164313c9b0e
+tree| frag.html file 644 n1 8b5d1433250f309d
 tree| prog dir 755
 tree| prog/os_pipe.kl file 644 n1 ff6514e31d0bc8de
 
 == doc tests/run/os_pipe.kl --private
 status 0
-out| klc doc: wrote out (3 modules, 71 items, 8 files); open out/index.html
+out| klc doc: wrote out (3 modules, 70 items, 8 files); open out/index.html
 tree| out dir 755
 tree| prog dir 755
-tree| out/builtins.html file 644 n1 f15dc0d2ae4deb01
-tree| out/c.html file 644 n1 51300f956afc1e1a
-tree| out/c.kl.html file 644 n1 461d99d2d016056c
-tree| out/index.html file 644 n1 695764edf804bef7
-tree| out/os.html file 644 n1 62d5a337c85f2cca
-tree| out/os.kl.html file 644 n1 c26627bf45665cbc
-tree| out/os_pipe.html file 644 n1 9d169695069b75b7
-tree| out/os_pipe.kl.html file 644 n1 270f6b7beafb1b04
+tree| out/builtins.html file 644 n1 474acfa5d73ecd81
+tree| out/c.html file 644 n1 69c1d705d6e7461c
+tree| out/c.kl.html file 644 n1 97c12f050646a6bf
+tree| out/index.html file 644 n1 a2c438e7c26eb8f5
+tree| out/os.html file 644 n1 2fe1b613f0b00ba2
+tree| out/os.kl.html file 644 n1 ad683a164df5e4ef
+tree| out/os_pipe.html file 644 n1 42211b0611d323cd
+tree| out/os_pipe.kl.html file 644 n1 8c79b83dd6599fee
 tree| prog/os_pipe.kl file 644 n1 ff6514e31d0bc8de
 
 == doc tests/run/os_prompt.kl
@@ -23745,31 +23745,31 @@ tree| out/builtins.html file 644 n1 c8c497a3703cc05b
 tree| out/c.html file 644 n1 041bc8f6f0a9a19c
 tree| out/c.kl.html file 644 n1 ee295b0d2c82f707
 tree| out/index.html file 644 n1 622a59fa60f5808c
-tree| out/os.html file 644 n1 39dedcf448c1539e
-tree| out/os.kl.html file 644 n1 88e9a7c9881f3fa9
+tree| out/os.html file 644 n1 da40bd8aa7f6431b
+tree| out/os.kl.html file 644 n1 341cf0de5242b001
 tree| out/os_prompt.html file 644 n1 b2b86ad054df6501
 tree| out/os_prompt.kl.html file 644 n1 e61063015be16797
 tree| prog/os_prompt.kl file 644 n1 e36b3ae11d3dda7d
 
 == doc tests/run/os_prompt.kl --fragment
 status 0
-tree| frag.html file 644 n1 26d6564346dbb9c0
+tree| frag.html file 644 n1 483ae9e80564a3fa
 tree| prog dir 755
 tree| prog/os_prompt.kl file 644 n1 e36b3ae11d3dda7d
 
 == doc tests/run/os_prompt.kl --private
 status 0
-out| klc doc: wrote out (3 modules, 63 items, 8 files); open out/index.html
+out| klc doc: wrote out (3 modules, 62 items, 8 files); open out/index.html
 tree| out dir 755
 tree| prog dir 755
-tree| out/builtins.html file 644 n1 a5e386b655000e8a
-tree| out/c.html file 644 n1 3886d289fa76366f
-tree| out/c.kl.html file 644 n1 c77ca22cf818607c
-tree| out/index.html file 644 n1 e723a1f89f4c00bb
-tree| out/os.html file 644 n1 039d793e5c5af774
-tree| out/os.kl.html file 644 n1 99786e2ca1d6da8e
-tree| out/os_prompt.html file 644 n1 c3da413771eca19e
-tree| out/os_prompt.kl.html file 644 n1 0966be205de7b356
+tree| out/builtins.html file 644 n1 29ea84030d712624
+tree| out/c.html file 644 n1 7630075ffe9ee158
+tree| out/c.kl.html file 644 n1 f2ccdc9578304f6c
+tree| out/index.html file 644 n1 39881375033afc5b
+tree| out/os.html file 644 n1 82d395c6fb26be98
+tree| out/os.kl.html file 644 n1 242ce9f5c5348cd6
+tree| out/os_prompt.html file 644 n1 f37f06f090642f5e
+tree| out/os_prompt.kl.html file 644 n1 b1d60e9c9e303224
 tree| prog/os_prompt.kl file 644 n1 e36b3ae11d3dda7d
 
 == doc tests/run/os_spawn_export_own/main.kl
@@ -23871,31 +23871,31 @@ tree| out/builtins.html file 644 n1 ac5b52c47bc6511d
 tree| out/c.html file 644 n1 e5a90736443f9f77
 tree| out/c.kl.html file 644 n1 d8803bca06a6f5e7
 tree| out/index.html file 644 n1 f20d949212c34b85
-tree| out/os.html file 644 n1 42a2cb0b07d389bb
-tree| out/os.kl.html file 644 n1 d38ebc9f53dd89af
+tree| out/os.html file 644 n1 12fe04e238da8fa1
+tree| out/os.kl.html file 644 n1 71b640cd9cc31eba
 tree| out/os_stdin.html file 644 n1 0b14db006d621b9f
 tree| out/os_stdin.kl.html file 644 n1 b8771afe45ba4f9d
 tree| prog/os_stdin.kl file 644 n1 352a6a8878ec20dd
 
 == doc tests/run/os_stdin.kl --fragment
 status 0
-tree| frag.html file 644 n1 a5c0cccf42db97d5
+tree| frag.html file 644 n1 cd297c27df83aded
 tree| prog dir 755
 tree| prog/os_stdin.kl file 644 n1 352a6a8878ec20dd
 
 == doc tests/run/os_stdin.kl --private
 status 0
-out| klc doc: wrote out (3 modules, 63 items, 8 files); open out/index.html
+out| klc doc: wrote out (3 modules, 62 items, 8 files); open out/index.html
 tree| out dir 755
 tree| prog dir 755
-tree| out/builtins.html file 644 n1 24a4c653f42c2d39
-tree| out/c.html file 644 n1 6df1131cee47438d
-tree| out/c.kl.html file 644 n1 94fb37a8bea0438b
-tree| out/index.html file 644 n1 c97f5a3a927256a6
-tree| out/os.html file 644 n1 015bafd640a4d15c
-tree| out/os.kl.html file 644 n1 efd95aaa5ae07af9
-tree| out/os_stdin.html file 644 n1 428003c661c1ab07
-tree| out/os_stdin.kl.html file 644 n1 497cd95347443a5c
+tree| out/builtins.html file 644 n1 9f72d79cccdcdd69
+tree| out/c.html file 644 n1 025800e94907b909
+tree| out/c.kl.html file 644 n1 dcff7b873c16ae38
+tree| out/index.html file 644 n1 60ac68e41c75fb0a
+tree| out/os.html file 644 n1 985b0e56153c7029
+tree| out/os.kl.html file 644 n1 01a8c0dbad8de2fc
+tree| out/os_stdin.html file 644 n1 9dff6fa53d0c9a7f
+tree| out/os_stdin.kl.html file 644 n1 762d35f5aaccf53b
 tree| prog/os_stdin.kl file 644 n1 352a6a8878ec20dd
 
 == doc tests/run/os_stdin_big.kl
@@ -23907,31 +23907,31 @@ tree| out/builtins.html file 644 n1 9e263da6543cc683
 tree| out/c.html file 644 n1 3d442bd0a9df083d
 tree| out/c.kl.html file 644 n1 55d182f97f5c1316
 tree| out/index.html file 644 n1 b50e3e3d6700fcfd
-tree| out/os.html file 644 n1 94c1280c0b6489a7
-tree| out/os.kl.html file 644 n1 9af9a26185871528
+tree| out/os.html file 644 n1 e7167d9fd9557471
+tree| out/os.kl.html file 644 n1 0340f6b5e75c4535
 tree| out/os_stdin_big.html file 644 n1 4e711344dcf87a82
 tree| out/os_stdin_big.kl.html file 644 n1 592710a3548d38e8
 tree| prog/os_stdin_big.kl file 644 n1 6dcd9454b921e984
 
 == doc tests/run/os_stdin_big.kl --fragment
 status 0
-tree| frag.html file 644 n1 04936752a485ee30
+tree| frag.html file 644 n1 ec3a6caca553d046
 tree| prog dir 755
 tree| prog/os_stdin_big.kl file 644 n1 6dcd9454b921e984
 
 == doc tests/run/os_stdin_big.kl --private
 status 0
-out| klc doc: wrote out (3 modules, 62 items, 8 files); open out/index.html
+out| klc doc: wrote out (3 modules, 61 items, 8 files); open out/index.html
 tree| out dir 755
 tree| prog dir 755
-tree| out/builtins.html file 644 n1 e0467c40b3184319
-tree| out/c.html file 644 n1 e37fc44d8e369554
-tree| out/c.kl.html file 644 n1 8acc0915e8926f68
-tree| out/index.html file 644 n1 fcd5d68c18f70002
-tree| out/os.html file 644 n1 41ba8aff2d59ee87
-tree| out/os.kl.html file 644 n1 c66be82041d3c23a
-tree| out/os_stdin_big.html file 644 n1 75c370efe3fd9cce
-tree| out/os_stdin_big.kl.html file 644 n1 a4653946e137cf8b
+tree| out/builtins.html file 644 n1 fe16e5184cb4148c
+tree| out/c.html file 644 n1 d0b2306dad7d9a3f
+tree| out/c.kl.html file 644 n1 c908921015e00e52
+tree| out/index.html file 644 n1 9e564bd104ff2fba
+tree| out/os.html file 644 n1 2d74c08585e681f7
+tree| out/os.kl.html file 644 n1 2b7dfc6ca080d88c
+tree| out/os_stdin_big.html file 644 n1 e6396370ad5771d8
+tree| out/os_stdin_big.kl.html file 644 n1 539ba415c41d4c32
 tree| prog/os_stdin_big.kl file 644 n1 6dcd9454b921e984
 
 == doc tests/run/os_stdin_empty.kl
@@ -23943,31 +23943,31 @@ tree| out/builtins.html file 644 n1 f7e5c1236e335556
 tree| out/c.html file 644 n1 bfd9bd0f614ed3c4
 tree| out/c.kl.html file 644 n1 5ba84afc7321d0f9
 tree| out/index.html file 644 n1 4e15b149549641af
-tree| out/os.html file 644 n1 b2f4461f4dd318c6
-tree| out/os.kl.html file 644 n1 472fc2bcd4cca942
+tree| out/os.html file 644 n1 1725eed5d019e9e2
+tree| out/os.kl.html file 644 n1 d92e2a50996f46cf
 tree| out/os_stdin_empty.html file 644 n1 f4c0dc533037a862
 tree| out/os_stdin_empty.kl.html file 644 n1 d15b5ffc3c0aa591
 tree| prog/os_stdin_empty.kl file 644 n1 fd89b4c9b50894d3
 
 == doc tests/run/os_stdin_empty.kl --fragment
 status 0
-tree| frag.html file 644 n1 b008998e5433eaeb
+tree| frag.html file 644 n1 ed2e1bc8a30a72ed
 tree| prog dir 755
 tree| prog/os_stdin_empty.kl file 644 n1 fd89b4c9b50894d3
 
 == doc tests/run/os_stdin_empty.kl --private
 status 0
-out| klc doc: wrote out (3 modules, 62 items, 8 files); open out/index.html
+out| klc doc: wrote out (3 modules, 61 items, 8 files); open out/index.html
 tree| out dir 755
 tree| prog dir 755
-tree| out/builtins.html file 644 n1 4f78ad0b5cea407b
-tree| out/c.html file 644 n1 af2ed4223a891db2
-tree| out/c.kl.html file 644 n1 8166902b540ecb7d
-tree| out/index.html file 644 n1 950764cf898426dd
-tree| out/os.html file 644 n1 3882faa23845af95
-tree| out/os.kl.html file 644 n1 e0a4c2c508b34c1f
-tree| out/os_stdin_empty.html file 644 n1 8e4cf1d656ef9fce
-tree| out/os_stdin_empty.kl.html file 644 n1 99c0c8cba61cef28
+tree| out/builtins.html file 644 n1 b15554e2302bffa1
+tree| out/c.html file 644 n1 0ff18610a3673746
+tree| out/c.kl.html file 644 n1 d0eb720d48ab998e
+tree| out/index.html file 644 n1 70c2e1e6c8906851
+tree| out/os.html file 644 n1 176f4caaacbfb8af
+tree| out/os.kl.html file 644 n1 0edd4e81f617aa63
+tree| out/os_stdin_empty.html file 644 n1 9664171965792737
+tree| out/os_stdin_empty.kl.html file 644 n1 302d6a27bef55ca5
 tree| prog/os_stdin_empty.kl file 644 n1 fd89b4c9b50894d3
 
 == doc tests/run/os_stdin_end.kl
@@ -23979,31 +23979,31 @@ tree| out/builtins.html file 644 n1 718843999c93cb0d
 tree| out/c.html file 644 n1 48ef89f453cd0f26
 tree| out/c.kl.html file 644 n1 66ba96a8bd077431
 tree| out/index.html file 644 n1 c98ce4fb4767e038
-tree| out/os.html file 644 n1 1da494e547eb05b4
-tree| out/os.kl.html file 644 n1 44fd7bf8f7a7ff22
+tree| out/os.html file 644 n1 971c0561a44503a1
+tree| out/os.kl.html file 644 n1 bb7525b0cf832648
 tree| out/os_stdin_end.html file 644 n1 d5274bf544bec0fc
 tree| out/os_stdin_end.kl.html file 644 n1 2849c4101f9618ed
 tree| prog/os_stdin_end.kl file 644 n1 161be6938d5f43fd
 
 == doc tests/run/os_stdin_end.kl --fragment
 status 0
-tree| frag.html file 644 n1 112e4f768acdefa4
+tree| frag.html file 644 n1 d64d59d8fbb5c8c5
 tree| prog dir 755
 tree| prog/os_stdin_end.kl file 644 n1 161be6938d5f43fd
 
 == doc tests/run/os_stdin_end.kl --private
 status 0
-out| klc doc: wrote out (3 modules, 63 items, 8 files); open out/index.html
+out| klc doc: wrote out (3 modules, 62 items, 8 files); open out/index.html
 tree| out dir 755
 tree| prog dir 755
-tree| out/builtins.html file 644 n1 9b77a57b0c5a8454
-tree| out/c.html file 644 n1 30d8e51ff29622a2
-tree| out/c.kl.html file 644 n1 aca5b6bfcc1f9729
-tree| out/index.html file 644 n1 ae1ff3dd5123ec84
-tree| out/os.html file 644 n1 b80f9ea1e499b6a3
-tree| out/os.kl.html file 644 n1 9c233e6892414187
-tree| out/os_stdin_end.html file 644 n1 1d3d83d7f00fc563
-tree| out/os_stdin_end.kl.html file 644 n1 fb41ff5615bf7e51
+tree| out/builtins.html file 644 n1 ead00e575dad620c
+tree| out/c.html file 644 n1 9f3cb0513ad19561
+tree| out/c.kl.html file 644 n1 d52c51aad29cad44
+tree| out/index.html file 644 n1 e186ad187db897f7
+tree| out/os.html file 644 n1 3e54b11fea81930e
+tree| out/os.kl.html file 644 n1 253c956b617d6bb6
+tree| out/os_stdin_end.html file 644 n1 a06d3a7be467639a
+tree| out/os_stdin_end.kl.html file 644 n1 c2a35161cb8af5a1
 tree| prog/os_stdin_end.kl file 644 n1 161be6938d5f43fd
 
 == doc tests/run/os_tempfile.kl
@@ -24015,35 +24015,35 @@ tree| out/builtins.html file 644 n1 862f471144924123
 tree| out/c.html file 644 n1 8779730db0e7756b
 tree| out/c.kl.html file 644 n1 6dbf8626ca727a04
 tree| out/index.html file 644 n1 263a190c9af6b4a2
-tree| out/os.html file 644 n1 c70179567b25db49
-tree| out/os.kl.html file 644 n1 fee3466626c19b7b
+tree| out/os.html file 644 n1 9d792b0fee324112
+tree| out/os.kl.html file 644 n1 f1ea55914ce8b1e2
 tree| out/os_tempfile.html file 644 n1 f8dcb1536a7a84c5
 tree| out/os_tempfile.kl.html file 644 n1 439a9bc40b294b7c
-tree| out/process.html file 644 n1 fef78e57522c44bf
-tree| out/process.kl.html file 644 n1 c4170b226188305c
+tree| out/process.html file 644 n1 e6fc8abb3578f732
+tree| out/process.kl.html file 644 n1 5e5bbad8cfa1a3fd
 tree| prog/os_tempfile.kl file 644 n1 94f5b9bd88c2486b
 
 == doc tests/run/os_tempfile.kl --fragment
 status 0
-tree| frag.html file 644 n1 43b91d90dc53ce04
+tree| frag.html file 644 n1 57c09efb61d30a07
 tree| prog dir 755
 tree| prog/os_tempfile.kl file 644 n1 94f5b9bd88c2486b
 
 == doc tests/run/os_tempfile.kl --private
 status 0
-out| klc doc: wrote out (4 modules, 104 items, 10 files); open out/index.html
+out| klc doc: wrote out (4 modules, 103 items, 10 files); open out/index.html
 tree| out dir 755
 tree| prog dir 755
-tree| out/builtins.html file 644 n1 4a1057a8428d2ef1
-tree| out/c.html file 644 n1 a4624b24f83af596
-tree| out/c.kl.html file 644 n1 966f930b8d0d1511
-tree| out/index.html file 644 n1 fe426a9bf7809cb0
-tree| out/os.html file 644 n1 3c4899e8f54d5bef
-tree| out/os.kl.html file 644 n1 c4562d5b37769be0
-tree| out/os_tempfile.html file 644 n1 a562fa470954912c
-tree| out/os_tempfile.kl.html file 644 n1 4e01e13a783e2fa6
-tree| out/process.html file 644 n1 7bfbaa7bb7ca29cd
-tree| out/process.kl.html file 644 n1 ec3bb2133505346a
+tree| out/builtins.html file 644 n1 16651d259d2c4ef9
+tree| out/c.html file 644 n1 b1529fa3251d8bb7
+tree| out/c.kl.html file 644 n1 b857c56831a91b6f
+tree| out/index.html file 644 n1 61afb2bb061a95f6
+tree| out/os.html file 644 n1 62741282fd8ae264
+tree| out/os.kl.html file 644 n1 0e2c591bb646244e
+tree| out/os_tempfile.html file 644 n1 310cb279c650cf29
+tree| out/os_tempfile.kl.html file 644 n1 55a0dbfca2050b0d
+tree| out/process.html file 644 n1 691669574c6876ab
+tree| out/process.kl.html file 644 n1 3d559f42491d3fcf
 tree| prog/os_tempfile.kl file 644 n1 94f5b9bd88c2486b
 
 == doc tests/run/os_tempfile_relative_tmpdir.kl
@@ -24055,35 +24055,35 @@ tree| out/builtins.html file 644 n1 726b5fc24dbb7812
 tree| out/c.html file 644 n1 83785a3a254b55e8
 tree| out/c.kl.html file 644 n1 2a0976504e04603a
 tree| out/index.html file 644 n1 d115d654b632cff3
-tree| out/os.html file 644 n1 5ac2c147b693bbfb
-tree| out/os.kl.html file 644 n1 e6fc7fcdbda135ad
+tree| out/os.html file 644 n1 43afeba03de3c886
+tree| out/os.kl.html file 644 n1 25d28da2b6a45ffc
 tree| out/os_tempfile_relative_tmpdir.html file 644 n1 401e958e29b5e2a2
 tree| out/os_tempfile_relative_tmpdir.kl.html file 644 n1 466f3c87374a3937
-tree| out/process.html file 644 n1 9538aaef229dd560
-tree| out/process.kl.html file 644 n1 9bf593bc5e71ff53
+tree| out/process.html file 644 n1 5a09670c0bbd1438
+tree| out/process.kl.html file 644 n1 d907b265d3a037f4
 tree| prog/os_tempfile_relative_tmpdir.kl file 644 n1 f3385bc321c21d3a
 
 == doc tests/run/os_tempfile_relative_tmpdir.kl --fragment
 status 0
-tree| frag.html file 644 n1 c5d5c379a3772b77
+tree| frag.html file 644 n1 0fd17b34b9fceb7a
 tree| prog dir 755
 tree| prog/os_tempfile_relative_tmpdir.kl file 644 n1 f3385bc321c21d3a
 
 == doc tests/run/os_tempfile_relative_tmpdir.kl --private
 status 0
-out| klc doc: wrote out (4 modules, 104 items, 10 files); open out/index.html
+out| klc doc: wrote out (4 modules, 103 items, 10 files); open out/index.html
 tree| out dir 755
 tree| prog dir 755
-tree| out/builtins.html file 644 n1 ee546c1148ac9027
-tree| out/c.html file 644 n1 333dce873195b5fa
-tree| out/c.kl.html file 644 n1 7577003b90db79e3
-tree| out/index.html file 644 n1 b7f8525786eaedc5
-tree| out/os.html file 644 n1 fdd8bbad59a04e44
-tree| out/os.kl.html file 644 n1 9d471c79c25527a6
-tree| out/os_tempfile_relative_tmpdir.html file 644 n1 d88e0be17d5de7fc
-tree| out/os_tempfile_relative_tmpdir.kl.html file 644 n1 81614515835ad8d9
-tree| out/process.html file 644 n1 af3001d0d0043f58
-tree| out/process.kl.html file 644 n1 d859705677fb67b9
+tree| out/builtins.html file 644 n1 67f41feb55a4ace6
+tree| out/c.html file 644 n1 1e1ada27efc841aa
+tree| out/c.kl.html file 644 n1 940dbd0b02f3c433
+tree| out/index.html file 644 n1 2cdc5940d225dc7d
+tree| out/os.html file 644 n1 926c027b381ef1d2
+tree| out/os.kl.html file 644 n1 ece95ed4ced5288e
+tree| out/os_tempfile_relative_tmpdir.html file 644 n1 25988023b47e9912
+tree| out/os_tempfile_relative_tmpdir.kl.html file 644 n1 cda068c57ebb0baf
+tree| out/process.html file 644 n1 5f2e23367db73e5d
+tree| out/process.kl.html file 644 n1 afa905cd6316831c
 tree| prog/os_tempfile_relative_tmpdir.kl file 644 n1 f3385bc321c21d3a
 
 == doc tests/run/os_time.kl
@@ -24095,31 +24095,31 @@ tree| out/builtins.html file 644 n1 8d15875469a0033d
 tree| out/c.html file 644 n1 02ddb5ceb5934a5a
 tree| out/c.kl.html file 644 n1 dc2546b09116de8c
 tree| out/index.html file 644 n1 4c85ef5773d51e82
-tree| out/os.html file 644 n1 868c5251e0c95edd
-tree| out/os.kl.html file 644 n1 faac62380c27308f
+tree| out/os.html file 644 n1 6f4bee97b3a965cc
+tree| out/os.kl.html file 644 n1 fd563250433294ba
 tree| out/os_time.html file 644 n1 911449eb1ebed69b
 tree| out/os_time.kl.html file 644 n1 2114ea05408c7332
 tree| prog/os_time.kl file 644 n1 fe96bb952af51854
 
 == doc tests/run/os_time.kl --fragment
 status 0
-tree| frag.html file 644 n1 0f6ece50209c7f9f
+tree| frag.html file 644 n1 d6c6608479dbe4a2
 tree| prog dir 755
 tree| prog/os_time.kl file 644 n1 fe96bb952af51854
 
 == doc tests/run/os_time.kl --private
 status 0
-out| klc doc: wrote out (3 modules, 63 items, 8 files); open out/index.html
+out| klc doc: wrote out (3 modules, 62 items, 8 files); open out/index.html
 tree| out dir 755
 tree| prog dir 755
-tree| out/builtins.html file 644 n1 b2d899159fdeef33
-tree| out/c.html file 644 n1 089ee8b072592cd4
-tree| out/c.kl.html file 644 n1 4535551a75a868f3
-tree| out/index.html file 644 n1 55b5192f80112f7d
-tree| out/os.html file 644 n1 047d829998644fc2
-tree| out/os.kl.html file 644 n1 f088040609a06a63
-tree| out/os_time.html file 644 n1 16de27e3214afe4f
-tree| out/os_time.kl.html file 644 n1 0db46f91d9319c0c
+tree| out/builtins.html file 644 n1 c6ea462a8c0bc76d
+tree| out/c.html file 644 n1 05adeab92de7af12
+tree| out/c.kl.html file 644 n1 e1a158e207615584
+tree| out/index.html file 644 n1 965891a57514803b
+tree| out/os.html file 644 n1 939eb20d121ec031
+tree| out/os.kl.html file 644 n1 3bc4110e2b5cf6fb
+tree| out/os_time.html file 644 n1 5e0bf793d0870008
+tree| out/os_time.kl.html file 644 n1 4da14a874d46af11
 tree| prog/os_time.kl file 644 n1 fe96bb952af51854
 
 == doc tests/run/ownfix_cost_local_dyn.kl
@@ -24613,31 +24613,31 @@ tree| out/builtins.html file 644 n1 f1b2686350cf154b
 tree| out/c.html file 644 n1 7c2da0d18b94f2a6
 tree| out/c.kl.html file 644 n1 070a7298fd71b1bb
 tree| out/index.html file 644 n1 4937ddcee419dcb2
-tree| out/os.html file 644 n1 ca2d3fb7f9e0b717
-tree| out/os.kl.html file 644 n1 116891283a3d944c
+tree| out/os.html file 644 n1 21a5a23df5db1a18
+tree| out/os.kl.html file 644 n1 48ff3f9d13a4358e
 tree| out/print_eprint.html file 644 n1 a82c8786e50fa0a7
 tree| out/print_eprint.kl.html file 644 n1 4449f53a88c871f0
 tree| prog/print_eprint.kl file 644 n1 a4bc8b3e656de060
 
 == doc tests/run/print_eprint.kl --fragment
 status 0
-tree| frag.html file 644 n1 07618179d25e8396
+tree| frag.html file 644 n1 b97e77b24e185757
 tree| prog dir 755
 tree| prog/print_eprint.kl file 644 n1 a4bc8b3e656de060
 
 == doc tests/run/print_eprint.kl --private
 status 0
-out| klc doc: wrote out (3 modules, 63 items, 8 files); open out/index.html
+out| klc doc: wrote out (3 modules, 62 items, 8 files); open out/index.html
 tree| out dir 755
 tree| prog dir 755
-tree| out/builtins.html file 644 n1 bbc6d92f0b5299d0
-tree| out/c.html file 644 n1 636a5cdc960fb6eb
-tree| out/c.kl.html file 644 n1 4ab9978b985b5aae
-tree| out/index.html file 644 n1 1013617f6a02cede
-tree| out/os.html file 644 n1 9ccefdec0b7d0842
-tree| out/os.kl.html file 644 n1 2e30257c25ea7b5b
-tree| out/print_eprint.html file 644 n1 d7be3fc2133c1c69
-tree| out/print_eprint.kl.html file 644 n1 431ce4a03a50e157
+tree| out/builtins.html file 644 n1 0109c37c12ca4185
+tree| out/c.html file 644 n1 f100a6cb7b53328d
+tree| out/c.kl.html file 644 n1 8e89446bc8466646
+tree| out/index.html file 644 n1 0e2c9e8acefe04da
+tree| out/os.html file 644 n1 48f73a0109b606f9
+tree| out/os.kl.html file 644 n1 20fe1dcf6667ab55
+tree| out/print_eprint.html file 644 n1 298c09e85ee93254
+tree| out/print_eprint.kl.html file 644 n1 bd93689ddf191b68
 tree| prog/print_eprint.kl file 644 n1 a4bc8b3e656de060
 
 == doc tests/run/print_format.kl
@@ -24705,31 +24705,31 @@ tree| out/builtins.html file 644 n1 8fc4b0ece130d5bf
 tree| out/c.html file 644 n1 9df9e2ca25d712e6
 tree| out/c.kl.html file 644 n1 6b9448d0e60201f9
 tree| out/index.html file 644 n1 e4271edc32e63119
-tree| out/os.html file 644 n1 ba3a93478f3aa242
-tree| out/os.kl.html file 644 n1 b760d06a541073f1
+tree| out/os.html file 644 n1 56037da092ce87d9
+tree| out/os.kl.html file 644 n1 1bb165d8889cae7a
 tree| out/print_os_error.html file 644 n1 c0ae870ea0d8a7ae
 tree| out/print_os_error.kl.html file 644 n1 720a98fd10036b75
 tree| prog/print_os_error.kl file 644 n1 6d9660e6913ce142
 
 == doc tests/run/print_os_error.kl --fragment
 status 0
-tree| frag.html file 644 n1 e9231b54285c23f5
+tree| frag.html file 644 n1 b609a306737afa59
 tree| prog dir 755
 tree| prog/print_os_error.kl file 644 n1 6d9660e6913ce142
 
 == doc tests/run/print_os_error.kl --private
 status 0
-out| klc doc: wrote out (3 modules, 63 items, 8 files); open out/index.html
+out| klc doc: wrote out (3 modules, 62 items, 8 files); open out/index.html
 tree| out dir 755
 tree| prog dir 755
-tree| out/builtins.html file 644 n1 745da434dbedb54f
-tree| out/c.html file 644 n1 2597b236038447d7
-tree| out/c.kl.html file 644 n1 4bdb62f30987ec53
-tree| out/index.html file 644 n1 2e034b58a6f2ac7e
-tree| out/os.html file 644 n1 7e281374dd26203b
-tree| out/os.kl.html file 644 n1 c7245a016a2bf30a
-tree| out/print_os_error.html file 644 n1 14c4f6e054bd8bc6
-tree| out/print_os_error.kl.html file 644 n1 1510f3370fff32e7
+tree| out/builtins.html file 644 n1 ac046b9ca1a7235a
+tree| out/c.html file 644 n1 2d96b19caaa40768
+tree| out/c.kl.html file 644 n1 941ac2b1c4d04fce
+tree| out/index.html file 644 n1 cdee72611a65090c
+tree| out/os.html file 644 n1 7a73b66061cd1e0d
+tree| out/os.kl.html file 644 n1 4fbf376716729ae2
+tree| out/print_os_error.html file 644 n1 a233f7339d44bfc5
+tree| out/print_os_error.kl.html file 644 n1 f27b195407559dd1
 tree| prog/print_os_error.kl file 644 n1 6d9660e6913ce142
 
 == doc tests/run/print_raw_keys/main.kl
