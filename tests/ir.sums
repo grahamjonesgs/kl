@@ -2327,6 +2327,12 @@ fe1b7f75691bf988 klausscpu-linux tests/run/print_format.kl
 01a343d63585c31f x86_64-linux tests/run/print_values.kl
 e84bfc7b3a6b820d klausscpu-linux tests/run/print_values.kl
 124c9ed05620d0d7 klausscpu-none tests/run/print_values.kl
+b9d932e4cb05c73a x86_64-linux tests/run/private_fields/main.kl
+a764bcab1baed188 klausscpu-linux tests/run/private_fields/main.kl
+900437d5a1f44c08 klausscpu-none tests/run/private_fields/main.kl
+6ded00d12c2f6bb0 x86_64-linux tests/run/private_fields_methods/main.kl
+53f2ac682f66e252 klausscpu-linux tests/run/private_fields_methods/main.kl
+d6845fd1c1314b52 klausscpu-none tests/run/private_fields_methods/main.kl
 6ec18618b7b3918b x86_64-linux tests/run/r9h_reads_ok.kl
 9be2126b20db3f19 klausscpu-linux tests/run/r9h_reads_ok.kl
 000bffd70084e51b klausscpu-none tests/run/r9h_reads_ok.kl

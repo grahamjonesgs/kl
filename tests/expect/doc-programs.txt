@@ -24791,6 +24791,89 @@ tree| out/print_values.html file 644 n1 fe6a3f866440c602
 tree| out/print_values.kl.html file 644 n1 fda561c3b93f369a
 tree| prog/print_values.kl file 644 n1 89d20165a7f8d0ff
 
+== doc tests/run/private_fields/main.kl
+status 0
+out| klc doc: wrote out (4 modules, 92 items, 11 files); open out/index.html
+tree| out dir 755
+tree| prog dir 755
+tree| out/builtins.html file 644 n1 4cdb18f508ad951c
+tree| out/collections.html file 644 n1 acd006b9d79e0747
+tree| out/collections.kl.html file 644 n1 0a6f19c345995c1f
+tree| out/geo.geo_parts.kl.html file 644 n1 625ac0493d97d9d9
+tree| out/geo.html file 644 n1 64a1856b0e359cb1
+tree| out/geo.kl.html file 644 n1 322eba26edb0590a
+tree| out/hash.html file 644 n1 e0fa084b1105dd3f
+tree| out/hash.kl.html file 644 n1 2523221686124222
+tree| out/index.html file 644 n1 92e56c9c49fa53cc
+tree| out/main.html file 644 n1 f9b9ef41e103b6f6
+tree| out/main.kl.html file 644 n1 06295333454d4e2c
+tree| prog/geo.kl file 644 n1 4ba4831e559d80ec
+tree| prog/geo_parts.kl file 644 n1 50ac1506d7d576f4
+tree| prog/main.kl file 644 n1 b86cab89b03679d4
+
+== doc tests/run/private_fields/main.kl --fragment
+status 0
+tree| frag.html file 644 n1 c54ef9458acfa7e9
+tree| prog dir 755
+tree| prog/geo.kl file 644 n1 4ba4831e559d80ec
+tree| prog/geo_parts.kl file 644 n1 50ac1506d7d576f4
+tree| prog/main.kl file 644 n1 b86cab89b03679d4
+
+== doc tests/run/private_fields/main.kl --private
+status 0
+out| klc doc: wrote out (4 modules, 102 items, 11 files); open out/index.html
+tree| out dir 755
+tree| prog dir 755
+tree| out/builtins.html file 644 n1 fdaad2373e9bc856
+tree| out/collections.html file 644 n1 4016d40d6fdaf77a
+tree| out/collections.kl.html file 644 n1 20487b7c3112e73d
+tree| out/geo.geo_parts.kl.html file 644 n1 37f0c4667dbea631
+tree| out/geo.html file 644 n1 96d107a12f537030
+tree| out/geo.kl.html file 644 n1 daf01b9793f71496
+tree| out/hash.html file 644 n1 a467978504a5c38a
+tree| out/hash.kl.html file 644 n1 c005b4e99ac13ba2
+tree| out/index.html file 644 n1 a3c37f0ed20b7921
+tree| out/main.html file 644 n1 d08d5a674b38bef7
+tree| out/main.kl.html file 644 n1 2422fd8deecbcb6c
+tree| prog/geo.kl file 644 n1 4ba4831e559d80ec
+tree| prog/geo_parts.kl file 644 n1 50ac1506d7d576f4
+tree| prog/main.kl file 644 n1 b86cab89b03679d4
+
+== doc tests/run/private_fields_methods/main.kl
+status 0
+out| klc doc: wrote out (2 modules, 3 items, 6 files); open out/index.html
+tree| out dir 755
+tree| prog dir 755
+tree| out/builtins.html file 644 n1 a6f5a1f800c692e4
+tree| out/geo.html file 644 n1 7eab0fa213852a40
+tree| out/geo.kl.html file 644 n1 7728a6b10eef64d5
+tree| out/index.html file 644 n1 3709c57f2f0a27cb
+tree| out/main.html file 644 n1 d60639495c7cf920
+tree| out/main.kl.html file 644 n1 85c13920ed52b8d5
+tree| prog/geo.kl file 644 n1 0eb078d6b9d751da
+tree| prog/main.kl file 644 n1 51790df73529aff0
+
+== doc tests/run/private_fields_methods/main.kl --fragment
+status 0
+tree| frag.html file 644 n1 b3360d5be7e47160
+tree| prog dir 755
+tree| prog/geo.kl file 644 n1 0eb078d6b9d751da
+tree| prog/main.kl file 644 n1 51790df73529aff0
+
+== doc tests/run/private_fields_methods/main.kl --private
+status 0
+out| klc doc: wrote out (2 modules, 8 items, 6 files); open out/index.html
+tree| out dir 755
+tree| prog dir 755
+tree| out/builtins.html file 644 n1 bdc5d516e2b0f80e
+tree| out/geo.html file 644 n1 0fdef02ac6b6ce02
+tree| out/geo.kl.html file 644 n1 899d3be88aed2b82
+tree| out/index.html file 644 n1 f8b361ef0165c654
+tree| out/main.html file 644 n1 466804cd1fec0afd
+tree| out/main.kl.html file 644 n1 d476f5b99774695a
+tree| prog/geo.kl file 644 n1 0eb078d6b9d751da
+tree| prog/main.kl file 644 n1 51790df73529aff0
+
 == doc tests/run/r9h_reads_ok.kl
 status 0
 out| klc doc: wrote out (1 modules, 0 items, 4 files); open out/index.html

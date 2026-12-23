@@ -4633,6 +4633,35 @@ status 0
 == lint tests/run/print_values.kl
 status 0
 
+== lint tests/run/private_fields/main.kl
+status 0
+
+== lint tests/run/private_fields_methods/main.kl
+status 1
+err| tests/run/private_fields_methods/main.kl:14:8: error: `area` is a field of `geo.Square`: the trait's method would be hidden by it in `x.area(...)`
+err| 14 |     fn area(self) -> i64 {
+err|    |        ^^^^
+err|   = help: rename the field
+err| tests/run/private_fields_methods/main.kl:18:8: error: `label` is a field of `geo.Square`: the trait's method would be hidden by it in `x.label(...)`
+err| 18 |     fn label(self) -> str {
+err|    |        ^^^^^
+err|   = help: rename the field
+err| tests/run/private_fields_methods/main.kl:29:11: error: cannot call a value of type i64 (not a function)
+err| 29 |     print(s.area(), " ", s.label(), " ", through(&s), " ", s.inside(), "\n");
+err|    |           ^^^^^^
+err| tests/run/private_fields_methods/main.kl:29:26: error: this function value (fn(i64) -> i64) takes 1 argument but 0 were given
+err| 29 |     print(s.area(), " ", s.label(), " ", through(&s), " ", s.inside(), "\n");
+err|    |                          ^^^^^^^^^
+err| tests/run/private_fields_methods/geo.kl:7:12: error: the pub struct `Square` shows the private struct `Hidden` in its field `hidden`
+err| 7 | pub struct Square {
+err|   |            ^^^^^^
+err| tests/run/private_fields_methods/geo.kl:1:8: note: `Hidden` is declared here, without `pub`
+err| 1 | struct Hidden {
+err|   |        ^^^^^^
+err|   = note: other modules couldn't name the type of what they get or give here
+err|   = help: make `Hidden` pub, or `Square` private
+err| 5 errors found
+
 == lint tests/run/r9h_reads_ok.kl
 status 0
 

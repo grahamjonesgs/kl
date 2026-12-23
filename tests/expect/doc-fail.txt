@@ -7346,6 +7346,78 @@ tree| frag.html file 644 n1 6d463636f0a1c1ec
 tree| prog dir 755
 tree| prog/print_errors.kl file 644 n1 5b8659edfbd5cf2d
 
+== doc tests/fail/private_fields/main.kl --fragment
+status 0
+tree| frag.html file 644 n1 279eafbc03711790
+tree| prog dir 755
+tree| prog/geo.kl file 644 n1 bdbaf185708833c6
+tree| prog/geo_more.kl file 644 n1 6b0b02d63feadb98
+tree| prog/main.kl file 644 n1 fce24d6cb15cb710
+
+== doc tests/fail/private_fields_borrow/main.kl --fragment
+status 0
+tree| frag.html file 644 n1 f60807d567a11b26
+tree| prog dir 755
+tree| prog/geo.kl file 644 n1 3b86045d9d680d1c
+tree| prog/main.kl file 644 n1 53c27dda2cd6eac4
+
+== doc tests/fail/private_fields_more/main.kl --fragment
+status 0
+tree| frag.html file 644 n1 f615ecfbfc0743d0
+tree| prog dir 755
+tree| prog/geo.kl file 644 n1 7b502097be486c2f
+tree| prog/main.kl file 644 n1 17a47576243ef221
+
+== doc tests/fail/private_fields_moves/main.kl --fragment
+status 0
+tree| frag.html file 644 n1 36d9d4575967c1e6
+tree| prog dir 755
+tree| prog/geo.kl file 644 n1 02038ee16a210103
+tree| prog/main.kl file 644 n1 e592147690a522a2
+
+== doc tests/fail/private_fields_patterns/main.kl --fragment
+status 0
+tree| frag.html file 644 n1 ab960bb4a4d3b139
+tree| prog dir 755
+tree| prog/geo.kl file 644 n1 a75abeab595ea3f3
+tree| prog/main.kl file 644 n1 643c6b465a38c704
+
+== doc tests/fail/private_fields_syntax.kl --fragment
+status 1
+err| prog/private_fields_syntax.kl:3:5: error: a field's `pub` takes no `(...)`: a field is private to its module, or `pub`
+err| 3 |     pub(crate) x: i64,
+err|   |     ^^^
+err| prog/private_fields_syntax.kl:8:9: error: expected `:` and the field's type, found `fn`
+err| 8 |     pub fn: i64,
+err|   |         ^^
+err| prog/private_fields_syntax.kl:12:7: error: an enum's values are as visible as the enum: leave out `pub`
+err| 12 |     V(pub i64, pub [4]u8),
+err|    |       ^^^
+err| prog/private_fields_syntax.kl:12:16: error: an enum's values are as visible as the enum: leave out `pub`
+err| 12 |     V(pub i64, pub [4]u8),
+err|    |                ^^^
+err| prog/private_fields_syntax.kl:13:5: error: an enum's variants are as visible as the enum: leave out `pub`
+err| 13 |     pub W,
+err|    |     ^^^
+err| prog/private_fields_syntax.kl:14:12: error: an enum's values are as visible as the enum: leave out `pub`
+err| 14 |     X(i64, pub u8),
+err|    |            ^^^
+err| prog/private_fields_syntax.kl:15:7: error: an enum's values are as visible as the enum: leave out `pub`
+err| 15 |     Y(pub box i64),
+err|    |       ^^^
+err| prog/private_fields_syntax.kl:19:5: error: a device's registers and interrupts are always visible: leave out `pub`
+err| 19 |     pub reg status: R u32 @ 0 {
+err|    |     ^^^
+err| prog/private_fields_syntax.kl:20:9: error: a register's fields are always visible: leave out `pub`
+err| 20 |         pub ready: bit 0,
+err|    |         ^^^
+err| prog/private_fields_syntax.kl:22:5: error: a device's registers and interrupts are always visible: leave out `pub`
+err| 22 |     pub interrupt tick = 0;
+err|    |     ^^^
+err| 10 errors found
+tree| prog dir 755
+tree| prog/private_fields_syntax.kl file 644 n1 396db3cb42285f36
+
 == doc tests/fail/process_baremetal.kl --fragment
 status 0
 tree| frag.html file 644 n1 4cadee692145a697

@@ -21364,6 +21364,460 @@ err| 15 |     let g = format;
 err|    |             ^^^^^^
 err| 10 errors found
 
+== build tests/fail/private_fields/main.kl
+status 1
+err| tests/fail/private_fields/main.kl:9:16: error: the field `b` of `geo.Pair` is private to module `geo`
+err| 9 |     let v = &p.b;
+err|   |                ^
+err| tests/fail/private_fields/geo.kl:39:5: note: `b` is declared here, without `pub`
+err| 39 |     b: B,
+err|    |     ^
+err|   = help: if other modules should use it, add `pub` in tests/fail/private_fields/geo.kl: `pub b: B`
+err| tests/fail/private_fields/main.kl:14:7: error: struct `geo.Closed` has no field `pp`
+err| 14 |     k.pp + k.p
+err|    |       ^^
+err|   = note: its fields are private
+err| tests/fail/private_fields/main.kl:14:14: error: the field `p` of `geo.Closed` is private to module `geo`
+err| 14 |     k.pp + k.p
+err|    |              ^
+err| tests/fail/private_fields/geo.kl:50:5: note: `p` is declared here, without `pub`
+err| 50 |     p: i64,
+err|    |     ^
+err|   = help: if other modules should use it, add `pub` in tests/fail/private_fields/geo.kl: `pub p: i64`
+err| tests/fail/private_fields/main.kl:20:13: error: the field `r` of `geo.Circle` is private to module `geo`
+err| 20 |     print(c.r, "\n");
+err|    |             ^
+err| tests/fail/private_fields/geo.kl:11:5: note: `r` is declared here, without `pub`
+err| 11 |     r: i64,
+err|    |     ^
+err|   = help: if other modules should use it, add `pub` in tests/fail/private_fields/geo.kl: `pub r: i64`
+err| tests/fail/private_fields/main.kl:21:7: error: the field `r` of `geo.Circle` is private to module `geo`
+err| 21 |     c.r = 7;
+err|    |       ^
+err| tests/fail/private_fields/geo.kl:11:5: note: `r` is declared here, without `pub`
+err| 11 |     r: i64,
+err|    |     ^
+err|   = help: if other modules should use it, add `pub` in tests/fail/private_fields/geo.kl: `pub r: i64`
+err| tests/fail/private_fields/main.kl:22:16: error: the field `r` of `geo.Circle` is private to module `geo`
+err| 22 |     let v = &c.r;
+err|    |                ^
+err| tests/fail/private_fields/geo.kl:11:5: note: `r` is declared here, without `pub`
+err| 11 |     r: i64,
+err|    |     ^
+err|   = help: if other modules should use it, add `pub` in tests/fail/private_fields/geo.kl: `pub r: i64`
+err| tests/fail/private_fields/main.kl:23:13: error: the field `on` of `geo.Circle` is private to module `geo`
+err| 23 |     print(c.on(3), "\n");
+err|    |             ^^
+err| tests/fail/private_fields/geo.kl:12:5: note: `on` is declared here, without `pub`
+err| 12 |     on: fn(i64) -> i64,
+err|    |     ^^
+err|   = help: if other modules should use it, add `pub` in tests/fail/private_fields/geo.kl: `pub on: fn(i64) -> i64`
+err| tests/fail/private_fields/main.kl:24:13: error: `geo.Circle` can't be built here: its fields `r`, `on` are private to module `geo`
+err| 24 |     let d = geo.Circle { centre: geo.Point { x: 1, y: 2 }, r: undefined_name, on: null };
+err|    |             ^^^^^^^^^^
+err|   = note: a struct literal gives every field, so only module `geo` can write one
+err|   = help: call a function of `geo` that makes one: `geo.Circle.new`, `geo.Circle.maybe`
+err| tests/fail/private_fields/main.kl:24:63: error: unknown name `undefined_name`
+err| 24 |     let d = geo.Circle { centre: geo.Point { x: 1, y: 2 }, r: undefined_name, on: null };
+err|    |                                                               ^^^^^^^^^^^^^^
+err| tests/fail/private_fields/main.kl:25:13: error: `geo.Circle` can't be built here: its fields `r`, `on` are private to module `geo`
+err| 25 |     let e = geo.Circle { centre: geo.Point { x: 1, y: 2 } };
+err|    |             ^^^^^^^^^^
+err|   = note: a struct literal gives every field, so only module `geo` can write one
+err|   = help: call a function of `geo` that makes one: `geo.Circle.new`, `geo.Circle.maybe`
+err| tests/fail/private_fields/main.kl:26:13: error: `geo.Pair` can't be built here: its field `b` is private to module `geo`
+err| 26 |     let g = Pair { a: 1, b: None };
+err|    |             ^^^^
+err|   = note: a struct literal gives every field, so only module `geo` can write one
+err|   = help: call a function of `geo` that makes one: `geo.Pair.of`
+err| tests/fail/private_fields/main.kl:27:13: error: `geo.Closed` can't be built here: its fields `p`, `q` are private to module `geo`
+err| 27 |     let k = geo.Closed {};
+err|    |             ^^^^^^^^^^
+err|   = note: a struct literal gives every field, so only module `geo` can write one
+err| tests/fail/private_fields/main.kl:28:14: error: `geo.Closed` can't be built here: its fields `p`, `q` are private to module `geo`
+err| 28 |     let k2 = geo.Closed { p: 1, q: [1, true], z: 3 };
+err|    |              ^^^^^^^^^^
+err|   = note: a struct literal gives every field, so only module `geo` can write one
+err| tests/fail/private_fields/main.kl:28:36: error: mismatched types: expected i64, found [2]bool
+err| 28 |     let k2 = geo.Closed { p: 1, q: [1, true], z: 3 };
+err|    |                                    ^^^^^^^^^
+err| tests/fail/private_fields/main.kl:28:37: error: mismatched types: expected bool, found i64
+err| 28 |     let k2 = geo.Closed { p: 1, q: [1, true], z: 3 };
+err|    |                                     ^
+err| tests/fail/private_fields/main.kl:30:19: error: the field `b` of `geo.Pair` is private to module `geo`
+err| 30 |     print(q.a + q.b, "\n");
+err|    |                   ^
+err| tests/fail/private_fields/geo.kl:39:5: note: `b` is declared here, without `pub`
+err| 39 |     b: B,
+err|    |     ^
+err|   = help: if other modules should use it, add `pub` in tests/fail/private_fields/geo.kl: `pub b: B`
+err| tests/fail/private_fields/main.kl:31:64: error: the field `r` of `geo.Circle` is private to module `geo`
+err| 31 |     print(offset_of(geo.Circle, centre), offset_of(geo.Circle, r), "\n");
+err|    |                                                                ^
+err| tests/fail/private_fields/geo.kl:11:5: note: `r` is declared here, without `pub`
+err| 11 |     r: i64,
+err|    |     ^
+err|   = help: if other modules should use it, add `pub` in tests/fail/private_fields/geo.kl: `pub r: i64`
+err| tests/fail/private_fields/main.kl:32:36: error: the field `b` of `geo.Pair` is private to module `geo`
+err| 32 |     print(offset_of(Pair<i64, u8>, b), "\n");
+err|    |                                    ^
+err| tests/fail/private_fields/geo.kl:39:5: note: `b` is declared here, without `pub`
+err| 39 |     b: B,
+err|    |     ^
+err|   = help: if other modules should use it, add `pub` in tests/fail/private_fields/geo.kl: `pub b: B`
+err| tests/fail/private_fields/main.kl:33:28: error: the field `r` of `geo.Circle` is private to module `geo`
+err| 33 |     let f = |x: i64| x + c.r;
+err|    |                            ^
+err| tests/fail/private_fields/geo.kl:11:5: note: `r` is declared here, without `pub`
+err| 11 |     r: i64,
+err|    |     ^
+err|   = help: if other modules should use it, add `pub` in tests/fail/private_fields/geo.kl: `pub r: i64`
+err| tests/fail/private_fields/main.kl:34:24: error: the field `inner` of `geo.Ring` is private to module `geo`
+err| 34 |     print(geo.ring(&c).inner, "\n");
+err|    |                        ^^^^^
+err| tests/fail/private_fields/geo_more.kl:5:5: note: `inner` is declared here, without `pub`
+err| 5 |     inner: i64,
+err|   |     ^^^^^
+err|   = help: if other modules should use it, add `pub` in tests/fail/private_fields/geo_more.kl: `pub inner: i64`
+err| tests/fail/private_fields/main.kl:35:24: error: the field `f` of `geo.Bits` is private to module `geo`
+err| 35 |     let w = geo.Bits { f: 1.0 };
+err|    |                        ^
+err| tests/fail/private_fields/geo.kl:56:5: note: `f` is declared here, without `pub`
+err| 56 |     f: f64,
+err|    |     ^
+err|   = help: if other modules should use it, add `pub` in tests/fail/private_fields/geo.kl: `pub f: f64`
+err| tests/fail/private_fields/main.kl:38:27: error: the field `f` of `geo.Bits` is private to module `geo`
+err| 38 |         print(u.u, " ", u.f, "\n");
+err|    |                           ^
+err| tests/fail/private_fields/geo.kl:56:5: note: `f` is declared here, without `pub`
+err| 56 |     f: f64,
+err|    |     ^
+err|   = help: if other modules should use it, add `pub` in tests/fail/private_fields/geo.kl: `pub f: f64`
+err| tests/fail/private_fields/main.kl:40:13: error: struct `geo.Circle` has no field `radias`
+err| 40 |     print(c.radias, c.nothing(), "\n");
+err|    |             ^^^^^^
+err|   = note: its fields are: centre (and private ones)
+err| tests/fail/private_fields/main.kl:40:23: error: struct `geo.Circle` has no method `nothing`
+err| 40 |     print(c.radias, c.nothing(), "\n");
+err|    |                       ^^^^^^^
+err|   = note: its methods are: radius; its fields are: centre (and private ones)
+err| tests/fail/private_fields/main.kl:41:13: error: `process.ExitStatus` can't be built here: its field `raw` is private to module `process`
+err| 41 |     let o = process.ExitStatus { raw: 0 };
+err|    |             ^^^^^^^^^^^^^^^^^^
+err|   = note: a struct literal gives every field, so only the library can write one
+err| tests/fail/private_fields/main.kl:43:13: error: struct `iter.Iter<i64>` has no field `at`
+err| 43 |     print(n.at, n.s, "\n");
+err|    |             ^^
+err|   = note: its fields are private
+err| tests/fail/private_fields/main.kl:43:19: error: the field `s` of `iter.Iter` is private to module `iter`
+err| 43 |     print(n.at, n.s, "\n");
+err|    |                   ^
+err| lib/iter.kl:622:26: note: `s` is declared here, without `pub`
+err| 622 | pub struct Iter<'a, T> { s: []const T }
+err|     |                          ^
+err| 27 errors found
+
+== build tests/fail/private_fields/main.kl without klc-env
+status 1
+err| tests/fail/private_fields/main.kl:14:7: error: struct `geo.Closed` has no field `pp`
+err| 14 |     k.pp + k.p
+err|    |       ^^
+err|   = note: its fields are: p, q
+err| tests/fail/private_fields/main.kl:24:63: error: unknown name `undefined_name`
+err| 24 |     let d = geo.Circle { centre: geo.Point { x: 1, y: 2 }, r: undefined_name, on: null };
+err|    |                                                               ^^^^^^^^^^^^^^
+err| tests/fail/private_fields/main.kl:25:13: error: missing fields `r`, `on` in `geo.Circle` literal
+err| 25 |     let e = geo.Circle { centre: geo.Point { x: 1, y: 2 } };
+err|    |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+err| tests/fail/private_fields/main.kl:26:29: error: can't tell which `Option` type `None` is here
+err| 26 |     let g = Pair { a: 1, b: None };
+err|    |                             ^^^^
+err|   = note: `None`, `Ok(x)` and `Err(e)` take their type from where they are used: a variable's declared type, a parameter, the function's result, or the other branch of an `if` or `match`
+err|   = help: give the variable a type: `let x: Option<i64> = None;`
+err| tests/fail/private_fields/main.kl:27:13: error: missing fields `p`, `q` in `geo.Closed` literal
+err| 27 |     let k = geo.Closed {};
+err|    |             ^^^^^^^^^^^^^
+err| tests/fail/private_fields/main.kl:28:36: error: mismatched types: expected i64, found [2]bool
+err| 28 |     let k2 = geo.Closed { p: 1, q: [1, true], z: 3 };
+err|    |                                    ^^^^^^^^^
+err| tests/fail/private_fields/main.kl:28:37: error: mismatched types: expected bool, found i64
+err| 28 |     let k2 = geo.Closed { p: 1, q: [1, true], z: 3 };
+err|    |                                     ^
+err| tests/fail/private_fields/main.kl:28:47: error: struct `geo.Closed` has no field `z`
+err| 28 |     let k2 = geo.Closed { p: 1, q: [1, true], z: 3 };
+err|    |                                               ^
+err| tests/fail/private_fields/main.kl:40:13: error: struct `geo.Circle` has no field `radias`
+err| 40 |     print(c.radias, c.nothing(), "\n");
+err|    |             ^^^^^^
+err|   = note: its fields are: centre, r, on
+err| tests/fail/private_fields/main.kl:40:23: error: struct `geo.Circle` has no method `nothing`
+err| 40 |     print(c.radias, c.nothing(), "\n");
+err|    |                       ^^^^^^^
+err|   = note: its methods are: radius; its fields are: centre, r, on
+err| tests/fail/private_fields/main.kl:43:13: error: struct `iter.Iter<i64>` has no field `at`
+err| 43 |     print(n.at, n.s, "\n");
+err|    |             ^^
+err|   = note: its fields are: s
+err| 11 errors found
+
+== build tests/fail/private_fields_borrow/main.kl
+status 1
+err| tests/fail/private_fields_borrow/main.kl:9:5: error: cannot append to `s` while a read-only view of `s[..]` is in use
+err| 9 |     append(&s, "!");
+err|   |     ^^^^^^^^^^^^^^^
+err| tests/fail/private_fields_borrow/main.kl:8:13: note: the view is taken here
+err| 8 |     let w = geo.words(s[..]);
+err|   |             ^^^^^^^^^^^^^^^^
+err| tests/fail/private_fields_borrow/main.kl:10:16: note: and used here, later
+err| 10 |     print(w.n, w.text(), "\n");
+err|    |                ^^^^^^^^
+err|   = note: growing, freeing, moving or replacing an owner can move what it holds elsewhere, and the view would point at freed memory; finish with the view first (or take it again afterwards), or keep an index instead of a view
+err| 1 error found
+
+== build tests/fail/private_fields_borrow/main.kl without klc-env
+status 1
+err| tests/fail/private_fields_borrow/main.kl:9:5: error: cannot append to `s` while a read-only view of `s[..]` is in use
+err| 9 |     append(&s, "!");
+err|   |     ^^^^^^^^^^^^^^^
+err| tests/fail/private_fields_borrow/main.kl:8:13: note: the view is taken here
+err| 8 |     let w = geo.words(s[..]);
+err|   |             ^^^^^^^^^^^^^^^^
+err| tests/fail/private_fields_borrow/main.kl:10:16: note: and used here, later
+err| 10 |     print(w.n, w.text(), "\n");
+err|    |                ^^^^^^^^
+err|   = note: growing, freeing, moving or replacing an owner can move what it holds elsewhere, and the view would point at freed memory; finish with the view first (or take it again afterwards), or keep an index instead of a view
+err| 1 error found
+
+== build tests/fail/private_fields_more/main.kl
+status 1
+err| tests/fail/private_fields_more/main.kl:14:26: error: the field `len` of `geo.Set` is private to module `geo`
+err| 14 |         self.name + self.len
+err|    |                          ^^^
+err| tests/fail/private_fields_more/geo.kl:8:5: note: `len` is declared here, without `pub`
+err| 8 |     len: i64,
+err|   |     ^^^
+err|   = help: if other modules should use it, add `pub` in tests/fail/private_fields_more/geo.kl: `pub len: i64`
+err| tests/fail/private_fields_more/main.kl:18:9: error: `geo.Set` can't be built here: its fields `len`, `on` are private to module `geo`
+err| 18 |         Self { name: 0, len: 0, on: null }
+err|    |         ^^^^
+err|   = note: a struct literal gives every field, so only module `geo` can write one
+err|   = help: call a function of `geo` that makes one: `geo.Set.new`
+err| tests/fail/private_fields_more/main.kl:22:24: error: `geo.Small` can't be built here: its field `n` is private to module `geo`
+err| 22 | let SMALL: geo.Small = geo.Small { n: 1 };
+err|    |                        ^^^^^^^^^
+err|   = note: a struct literal gives every field, so only module `geo` can write one
+err| tests/fail/private_fields_more/main.kl:23:34: error: the field `len` of `geo.Set` is private to module `geo`
+err| 23 | let AT: i64 = offset_of(geo.Set, len);
+err|    |                                  ^^^
+err| tests/fail/private_fields_more/geo.kl:8:5: note: `len` is declared here, without `pub`
+err| 8 |     len: i64,
+err|   |     ^^^
+err|   = help: if other modules should use it, add `pub` in tests/fail/private_fields_more/geo.kl: `pub len: i64`
+err| tests/fail/private_fields_more/main.kl:27:40: error: the field `len` of `geo.Set` is private to module `geo`
+err| 27 |         geo.Holder.One(geo.Set { name, len, .. }) => name,
+err|    |                                        ^^^
+err| tests/fail/private_fields_more/geo.kl:8:5: note: `len` is declared here, without `pub`
+err| 8 |     len: i64,
+err|   |     ^^^
+err|   = help: if other modules should use it, add `pub` in tests/fail/private_fields_more/geo.kl: `pub len: i64`
+err| tests/fail/private_fields_more/main.kl:28:36: error: the field `n` of `geo.Small` is private to module `geo`
+err| 28 |         geo.Holder.Two(geo.Small { n: 3 }, k) => k,
+err|    |                                    ^
+err| tests/fail/private_fields_more/geo.kl:42:5: note: `n` is declared here, without `pub`
+err| 42 |     n: i64,
+err|    |     ^
+err|   = help: if other modules should use it, add `pub` in tests/fail/private_fields_more/geo.kl: `pub n: i64`
+err| tests/fail/private_fields_more/main.kl:31:30: error: the field `n` of `geo.Small` is private to module `geo`
+err| 31 |     if let Some((geo.Small { n }, k)) = o {
+err|    |                              ^
+err| tests/fail/private_fields_more/geo.kl:42:5: note: `n` is declared here, without `pub`
+err| 42 |     n: i64,
+err|    |     ^
+err|   = help: if other modules should use it, add `pub` in tests/fail/private_fields_more/geo.kl: `pub n: i64`
+err| tests/fail/private_fields_more/main.kl:39:32: error: the field `len` of `geo.Set` is private to module `geo`
+err| 39 |     let a: [offset_of(geo.Set, len)]u8 = [0; 8];
+err|    |                                ^^^
+err| tests/fail/private_fields_more/geo.kl:8:5: note: `len` is declared here, without `pub`
+err| 8 |     len: i64,
+err|   |     ^^^
+err|   = help: if other modules should use it, add `pub` in tests/fail/private_fields_more/geo.kl: `pub len: i64`
+err| tests/fail/private_fields_more/main.kl:40:13: error: struct `geo.Set` has no method `len`
+err| 40 |     print(s.len(), "\n");
+err|    |             ^^^
+err|   = note: its fields are: name (and private ones)
+err| tests/fail/private_fields_more/main.kl:41:13: error: the field `on` of `geo.Set` is private to module `geo`
+err| 41 |     print(s.on(3), "\n");
+err|    |             ^^
+err| tests/fail/private_fields_more/geo.kl:9:5: note: `on` is declared here, without `pub`
+err| 9 |     on: fn(i64) -> i64,
+err|   |     ^^
+err|   = help: if other modules should use it, add `pub` in tests/fail/private_fields_more/geo.kl: `pub on: fn(i64) -> i64`
+err| tests/fail/private_fields_more/main.kl:43:13: error: the field `size` of `geo.Wire` is private to module `geo`
+err| 43 |     print(w.size, "\n");
+err|    |             ^^^^
+err| tests/fail/private_fields_more/geo.kl:14:5: note: `size` is declared here, without `pub`
+err| 14 |     size: u32 bits 4,
+err|    |     ^^^^
+err|   = help: if other modules should use it, add `pub` in tests/fail/private_fields_more/geo.kl: `pub size: u32 bits 4`
+err| tests/fail/private_fields_more/main.kl:44:13: error: the field `long` of `geo.Wire` is private to module `geo`
+err| 44 |     print(w.long(1, 2), "\n");
+err|    |             ^^^^
+err| tests/fail/private_fields_more/geo.kl:15:5: note: `long` is declared here, without `pub`
+err| 15 |     long: fn(
+err|    |     ^^^^
+err|   = help: if other modules should use it, add `pub` in tests/fail/private_fields_more/geo.kl: `pub long: ...`
+err| 12 errors found
+
+== build tests/fail/private_fields_more/main.kl without klc-env
+status 1
+err| tests/fail/private_fields_more/main.kl:40:11: error: cannot call a value of type i64 (not a function)
+err| 40 |     print(s.len(), "\n");
+err|    |           ^^^^^
+err| 1 error found
+
+== build tests/fail/private_fields_moves/main.kl
+status 1
+err| tests/fail/private_fields_moves/main.kl:8:11: error: `a.n` is used here, but `a` was moved
+err| 8 |     print(a.n, b.n, "\n");
+err|   |           ^^^
+err| tests/fail/private_fields_moves/main.kl:7:13: note: `a` is moved here
+err| 7 |     let b = a;
+err|   |             ^
+err|   = note: `a` is a geo.Named, which owns memory: `let`, assignment, passing it by value and returning it move it. To use it without moving it, lend it (a function whose parameter is a view, `*T` or `[]T`, borrows it), copy it with `clone(a)`, or give it a new value before using it again
+err| 1 error found
+
+== build tests/fail/private_fields_moves/main.kl without klc-env
+status 1
+err| tests/fail/private_fields_moves/main.kl:8:11: error: `a.n` is used here, but `a` was moved
+err| 8 |     print(a.n, b.n, "\n");
+err|   |           ^^^
+err| tests/fail/private_fields_moves/main.kl:7:13: note: `a` is moved here
+err| 7 |     let b = a;
+err|   |             ^
+err|   = note: `a` is a geo.Named, which owns memory: `let`, assignment, passing it by value and returning it move it. To use it without moving it, lend it (a function whose parameter is a view, `*T` or `[]T`, borrows it), copy it with `clone(a)`, or give it a new value before using it again
+err| 1 error found
+
+== build tests/fail/private_fields_patterns/main.kl
+status 1
+err| tests/fail/private_fields_patterns/main.kl:10:9: error: this pattern doesn't name every field of `geo.Circle`, and some are private to module `geo`
+err| 10 |     let geo.Circle { x: x1, y: y1 } = c;
+err|    |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+err|   = help: end the pattern with `..`
+err| tests/fail/private_fields_patterns/main.kl:11:9: error: this pattern doesn't name every field of `geo.Circle`, and some are private to module `geo`
+err| 11 |     let geo.Circle { x: x2 } = c;
+err|    |         ^^^^^^^^^^^^^^^^^^^^
+err|   = help: end the pattern with `..`
+err| tests/fail/private_fields_patterns/main.kl:12:29: error: the field `r` of `geo.Circle` is private to module `geo`
+err| 12 |     let geo.Circle { x: x3, r, .. } = c;
+err|    |                             ^
+err| tests/fail/private_fields_patterns/geo.kl:4:5: note: `r` is declared here, without `pub`
+err| 4 |     r: i64,
+err|   |     ^
+err|   = help: if other modules should use it, add `pub` in tests/fail/private_fields_patterns/geo.kl: `pub r: i64`
+err| tests/fail/private_fields_patterns/main.kl:14:22: error: the field `r` of `geo.Circle` is private to module `geo`
+err| 14 |         geo.Circle { r: 3, .. } => {}
+err|    |                      ^
+err| tests/fail/private_fields_patterns/geo.kl:4:5: note: `r` is declared here, without `pub`
+err| 4 |     r: i64,
+err|   |     ^
+err|   = help: if other modules should use it, add `pub` in tests/fail/private_fields_patterns/geo.kl: `pub r: i64`
+err| tests/fail/private_fields_patterns/main.kl:15:9: error: this pattern doesn't name every field of `geo.Circle`, and some are private to module `geo`
+err| 15 |         geo.Circle { x: 1, y } => {}
+err|    |         ^^^^^^^^^^^^^^^^^^^^^^
+err|   = help: end the pattern with `..`
+err| tests/fail/private_fields_patterns/main.kl:18:25: error: struct `geo.Circle` has no field `z`
+err| 18 |     if let geo.Circle { z, .. } = c {
+err|    |                         ^
+err| tests/fail/private_fields_patterns/main.kl:22:36: error: the field `r` of `geo.Circle` is private to module `geo`
+err| 22 |     let geo.Circle { x: x4, y: y4, r: r4 } = c;
+err|    |                                    ^
+err| tests/fail/private_fields_patterns/geo.kl:4:5: note: `r` is declared here, without `pub`
+err| 4 |     r: i64,
+err|   |     ^
+err|   = help: if other modules should use it, add `pub` in tests/fail/private_fields_patterns/geo.kl: `pub r: i64`
+err| tests/fail/private_fields_patterns/geo.kl:19:12: error: the pub struct `Table` shows the private struct `Index` in its field `shown`
+err| 19 | pub struct Table {
+err|    |            ^^^^^
+err| tests/fail/private_fields_patterns/geo.kl:14:8: note: `Index` is declared here, without `pub`
+err| 14 | struct Index {
+err|    |        ^^^^^
+err|   = note: other modules couldn't name the type of what they get or give here
+err|   = help: make `Index` pub, or `Table` private
+err| 8 errors found
+
+== build tests/fail/private_fields_patterns/main.kl without klc-env
+status 1
+err| tests/fail/private_fields_patterns/main.kl:10:9: error: this pattern doesn't name the fields `r`, `s` of `geo.Circle`
+err| 10 |     let geo.Circle { x: x1, y: y1 } = c;
+err|    |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+err|   = help: name each field, or end the pattern with `..` to ignore the others
+err| tests/fail/private_fields_patterns/main.kl:11:9: error: this pattern doesn't name the fields `y`, `r`, `s` of `geo.Circle`
+err| 11 |     let geo.Circle { x: x2 } = c;
+err|    |         ^^^^^^^^^^^^^^^^^^^^
+err|   = help: name each field, or end the pattern with `..` to ignore the others
+err| tests/fail/private_fields_patterns/main.kl:15:9: error: this pattern doesn't name the fields `r`, `s` of `geo.Circle`
+err| 15 |         geo.Circle { x: 1, y } => {}
+err|    |         ^^^^^^^^^^^^^^^^^^^^^^
+err|   = help: name each field, or end the pattern with `..` to ignore the others
+err| tests/fail/private_fields_patterns/main.kl:18:25: error: struct `geo.Circle` has no field `z`
+err| 18 |     if let geo.Circle { z, .. } = c {
+err|    |                         ^
+err| tests/fail/private_fields_patterns/main.kl:22:9: error: this pattern doesn't name the field `s` of `geo.Circle`
+err| 22 |     let geo.Circle { x: x4, y: y4, r: r4 } = c;
+err|    |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+err|   = help: name each field, or end the pattern with `..` to ignore the others
+err| tests/fail/private_fields_patterns/geo.kl:19:12: error: the pub struct `Table` shows the private struct `Index` in its field `ix`
+err| 19 | pub struct Table {
+err|    |            ^^^^^
+err| tests/fail/private_fields_patterns/geo.kl:14:8: note: `Index` is declared here, without `pub`
+err| 14 | struct Index {
+err|    |        ^^^^^
+err|   = note: other modules couldn't name the type of what they get or give here
+err|   = help: make `Index` pub, or `Table` private
+err| tests/fail/private_fields_patterns/geo.kl:19:12: error: the pub struct `Table` shows the private struct `Index` in its field `shown`
+err| 19 | pub struct Table {
+err|    |            ^^^^^
+err| tests/fail/private_fields_patterns/geo.kl:14:8: note: `Index` is declared here, without `pub`
+err| 14 | struct Index {
+err|    |        ^^^^^
+err|   = note: other modules couldn't name the type of what they get or give here
+err|   = help: make `Index` pub, or `Table` private
+err| 7 errors found
+
+== build tests/fail/private_fields_syntax.kl
+status 1
+err| tests/fail/private_fields_syntax.kl:3:5: error: a field's `pub` takes no `(...)`: a field is private to its module, or `pub`
+err| 3 |     pub(crate) x: i64,
+err|   |     ^^^
+err| tests/fail/private_fields_syntax.kl:8:9: error: expected `:` and the field's type, found `fn`
+err| 8 |     pub fn: i64,
+err|   |         ^^
+err| tests/fail/private_fields_syntax.kl:12:7: error: an enum's values are as visible as the enum: leave out `pub`
+err| 12 |     V(pub i64, pub [4]u8),
+err|    |       ^^^
+err| tests/fail/private_fields_syntax.kl:12:16: error: an enum's values are as visible as the enum: leave out `pub`
+err| 12 |     V(pub i64, pub [4]u8),
+err|    |                ^^^
+err| tests/fail/private_fields_syntax.kl:13:5: error: an enum's variants are as visible as the enum: leave out `pub`
+err| 13 |     pub W,
+err|    |     ^^^
+err| tests/fail/private_fields_syntax.kl:14:12: error: an enum's values are as visible as the enum: leave out `pub`
+err| 14 |     X(i64, pub u8),
+err|    |            ^^^
+err| tests/fail/private_fields_syntax.kl:15:7: error: an enum's values are as visible as the enum: leave out `pub`
+err| 15 |     Y(pub box i64),
+err|    |       ^^^
+err| tests/fail/private_fields_syntax.kl:19:5: error: a device's registers and interrupts are always visible: leave out `pub`
+err| 19 |     pub reg status: R u32 @ 0 {
+err|    |     ^^^
+err| tests/fail/private_fields_syntax.kl:20:9: error: a register's fields are always visible: leave out `pub`
+err| 20 |         pub ready: bit 0,
+err|    |         ^^^
+err| tests/fail/private_fields_syntax.kl:22:5: error: a device's registers and interrupts are always visible: leave out `pub`
+err| 22 |     pub interrupt tick = 0;
+err|    |     ^^^
+err| 10 errors found
+
 == build tests/fail/process_baremetal.kl
 status 1
 err| tests/fail/process_baremetal.kl:3:1: error: module `process` is for programs under Linux, and this one is built for bare metal (klausscpu-none)

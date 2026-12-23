@@ -371,6 +371,56 @@ status 0
 msgs 28 592e4e6330f2492e
 blk 0 1264d2dbcd98 210a968b4108
 
+== multidoc corpus tests/fail/private_fields/main.kl modules-first
+status 0
+msgs 33 03ce743a97be9916
+blk 0 f594f82386de d0a4537d29a2 ed7242a021a4
+
+== multidoc corpus tests/fail/private_fields/main.kl program-first
+status 0
+msgs 28 ebbc423fee9e6632
+blk 0 9ffa13f9f52b 0a3ef14f5f78
+
+== multidoc corpus tests/fail/private_fields_borrow/main.kl modules-first
+status 0
+msgs 33 6647e4fb19a23f5d
+blk 0 ff941be37128 0886bd714735 ed7242a021a4
+
+== multidoc corpus tests/fail/private_fields_borrow/main.kl program-first
+status 0
+msgs 28 3e84808fc80f2bc8
+blk 0 27282ed9466b 4d226c17eeba
+
+== multidoc corpus tests/fail/private_fields_more/main.kl modules-first
+status 0
+msgs 33 28ace5b4ae8a0b50
+blk 0 743657edd724 b6b5a4461627 ed7242a021a4
+
+== multidoc corpus tests/fail/private_fields_more/main.kl program-first
+status 0
+msgs 28 f29c9fda7bcddeea
+blk 0 008ade6b596c 71829d90cbfd
+
+== multidoc corpus tests/fail/private_fields_moves/main.kl modules-first
+status 0
+msgs 33 3abe9a3cff74a9c5
+blk 0 c1c68da58101 adcedbcf7a73 ed7242a021a4
+
+== multidoc corpus tests/fail/private_fields_moves/main.kl program-first
+status 0
+msgs 28 8ec4dc2dfb98069e
+blk 0 bc2be1ef24a1 ff12e1b3b149
+
+== multidoc corpus tests/fail/private_fields_patterns/main.kl modules-first
+status 0
+msgs 33 ebba3ac504601648
+blk 0 925ff7324334 66950156ef1e ed7242a021a4
+
+== multidoc corpus tests/fail/private_fields_patterns/main.kl program-first
+status 0
+msgs 28 849bf6d3ff85a944
+blk 0 0b8ea347e468 7a47ca68aade
+
 == multidoc corpus tests/fail/sh2c2b_pip/main.kl modules-first
 status 0
 msgs 33 587d862bb4fa8e61
@@ -740,6 +790,26 @@ blk 0 24aad81deb7c 91afff9541eb ed7242a021a4
 status 0
 msgs 28 7c5fd7e5c98b2674
 blk 0 792882586787 c502771b20a9
+
+== multidoc corpus tests/run/private_fields/main.kl modules-first
+status 0
+msgs 33 67eb0cf1a55bcbce
+blk 0 ed681f73f539 5964c825f8b4 ed7242a021a4
+
+== multidoc corpus tests/run/private_fields/main.kl program-first
+status 0
+msgs 28 1ace2927206993b1
+blk 0 067ac060e4b0 5dbcf948a8af
+
+== multidoc corpus tests/run/private_fields_methods/main.kl modules-first
+status 0
+msgs 33 f2d27b2af6e366cb
+blk 0 58b6e8389563 f1020d3345ce ed7242a021a4
+
+== multidoc corpus tests/run/private_fields_methods/main.kl program-first
+status 0
+msgs 28 80aea3611fbb8318
+blk 0 adc52d1a49ac 5ded4a489e17
 
 == multidoc corpus tests/run/traits_modules/main.kl modules-first
 status 0

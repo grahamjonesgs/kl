@@ -24904,3 +24904,11 @@ With the switch on, before any `pub` was added:
 - Found, not changed: `Self { .. }` in `impl Trait for m.Type`, the type written with its module, is
   refused ("`Self` names the type of an `impl` block, and this isn't in one"); with
   `use m.{Type};` it works. Main does the same.
+
+### 148.5 The checks (906af28c, before the full gates)
+
+`bootstrap/build.sh`: the fixed point holds on both targets. fmt, `lint -D warnings`, the `sh6.py`
+sites and `rename_p9b.py` are clean. gates.sh `--only` build-info, corpus, expect (26,122), lint
+(1,699), lintrepo, unitgold (777), unittests, frozen (52,714), lspgold (5,707) and fixedpoint: all
+pass. No existing record changed; 109 were added, all of the new tests (tests/ir.sums has 6 lines
+more). suite.rs `private_fields` (23 jobs) and `klctest` (3) pass.

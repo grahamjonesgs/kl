@@ -28276,6 +28276,102 @@ ir 4cf813063736c458
 status 0
 ir a5c0c9594874eaeb
 
+== build tests/run/private_fields/main.kl klausscpu-linux
+status 0
+
+== build tests/run/private_fields/main.kl klausscpu-linux --checked
+status 0
+ir f91b83baca9b880a
+
+== build tests/run/private_fields/main.kl klausscpu-linux -g
+status 0
+ir 9bb98da04034879a
+
+== build tests/run/private_fields/main.kl klausscpu-none
+status 0
+
+== build tests/run/private_fields/main.kl klausscpu-none -g
+status 0
+ir c7423cbc34e48371
+
+== build tests/run/private_fields/main.kl without klc-env
+status 0
+ir b9d932e4cb05c73a
+
+== build tests/run/private_fields/main.kl x86_64-linux
+status 0
+
+== build tests/run/private_fields/main.kl x86_64-linux --checked
+status 0
+ir 55a4119bdb4d10f8
+
+== build tests/run/private_fields/main.kl x86_64-linux -g
+status 0
+ir bf0af5d3625a931c
+
+== build tests/run/private_fields/main.kl x86_64-linux -g --checked
+status 0
+ir b50be5dd981d6286
+
+== build tests/run/private_fields_methods/main.kl klausscpu-linux
+status 0
+
+== build tests/run/private_fields_methods/main.kl klausscpu-linux --checked
+status 0
+ir ad49005c0e67bae0
+
+== build tests/run/private_fields_methods/main.kl klausscpu-linux -g
+status 0
+ir 003623875abd7dd9
+
+== build tests/run/private_fields_methods/main.kl klausscpu-none
+status 0
+
+== build tests/run/private_fields_methods/main.kl klausscpu-none -g
+status 0
+ir 0190935505f16de8
+
+== build tests/run/private_fields_methods/main.kl without klc-env
+status 1
+err| tests/run/private_fields_methods/main.kl:14:8: error: `area` is a field of `geo.Square`: the trait's method would be hidden by it in `x.area(...)`
+err| 14 |     fn area(self) -> i64 {
+err|    |        ^^^^
+err|   = help: rename the field
+err| tests/run/private_fields_methods/main.kl:18:8: error: `label` is a field of `geo.Square`: the trait's method would be hidden by it in `x.label(...)`
+err| 18 |     fn label(self) -> str {
+err|    |        ^^^^^
+err|   = help: rename the field
+err| tests/run/private_fields_methods/main.kl:29:11: error: cannot call a value of type i64 (not a function)
+err| 29 |     print(s.area(), " ", s.label(), " ", through(&s), " ", s.inside(), "\n");
+err|    |           ^^^^^^
+err| tests/run/private_fields_methods/main.kl:29:26: error: this function value (fn(i64) -> i64) takes 1 argument but 0 were given
+err| 29 |     print(s.area(), " ", s.label(), " ", through(&s), " ", s.inside(), "\n");
+err|    |                          ^^^^^^^^^
+err| tests/run/private_fields_methods/geo.kl:7:12: error: the pub struct `Square` shows the private struct `Hidden` in its field `hidden`
+err| 7 | pub struct Square {
+err|   |            ^^^^^^
+err| tests/run/private_fields_methods/geo.kl:1:8: note: `Hidden` is declared here, without `pub`
+err| 1 | struct Hidden {
+err|   |        ^^^^^^
+err|   = note: other modules couldn't name the type of what they get or give here
+err|   = help: make `Hidden` pub, or `Square` private
+err| 5 errors found
+
+== build tests/run/private_fields_methods/main.kl x86_64-linux
+status 0
+
+== build tests/run/private_fields_methods/main.kl x86_64-linux --checked
+status 0
+ir f796446b13da6272
+
+== build tests/run/private_fields_methods/main.kl x86_64-linux -g
+status 0
+ir 8b0375e788ed18a7
+
+== build tests/run/private_fields_methods/main.kl x86_64-linux -g --checked
+status 0
+ir bfbbba55ba56d7ac
+
 == build tests/run/r9h_reads_ok.kl klausscpu-linux
 status 0
 

@@ -6333,6 +6333,74 @@ same
 == fmt tests/fail/print_errors.kl
 same
 
+== fmt tests/fail/private_fields/geo.kl
+same
+
+== fmt tests/fail/private_fields/geo_more.kl
+same
+
+== fmt tests/fail/private_fields/main.kl
+same
+
+== fmt tests/fail/private_fields_borrow/geo.kl
+same
+
+== fmt tests/fail/private_fields_borrow/main.kl
+same
+
+== fmt tests/fail/private_fields_more/geo.kl
+same
+
+== fmt tests/fail/private_fields_more/main.kl
+same
+
+== fmt tests/fail/private_fields_moves/geo.kl
+same
+
+== fmt tests/fail/private_fields_moves/main.kl
+same
+
+== fmt tests/fail/private_fields_patterns/geo.kl
+same
+
+== fmt tests/fail/private_fields_patterns/main.kl
+same
+
+== fmt tests/fail/private_fields_syntax.kl
+status 1
+err| klc fmt: <stdin> has syntax errors; it is left as it is
+err| <stdin>:3:5: error: a field's `pub` takes no `(...)`: a field is private to its module, or `pub`
+err| 3 |     pub(crate) x: i64,
+err|   |     ^^^
+err| <stdin>:8:9: error: expected `:` and the field's type, found `fn`
+err| 8 |     pub fn: i64,
+err|   |         ^^
+err| <stdin>:12:7: error: an enum's values are as visible as the enum: leave out `pub`
+err| 12 |     V(pub i64, pub [4]u8),
+err|    |       ^^^
+err| <stdin>:12:16: error: an enum's values are as visible as the enum: leave out `pub`
+err| 12 |     V(pub i64, pub [4]u8),
+err|    |                ^^^
+err| <stdin>:13:5: error: an enum's variants are as visible as the enum: leave out `pub`
+err| 13 |     pub W,
+err|    |     ^^^
+err| <stdin>:14:12: error: an enum's values are as visible as the enum: leave out `pub`
+err| 14 |     X(i64, pub u8),
+err|    |            ^^^
+err| <stdin>:15:7: error: an enum's values are as visible as the enum: leave out `pub`
+err| 15 |     Y(pub box i64),
+err|    |       ^^^
+err| <stdin>:19:5: error: a device's registers and interrupts are always visible: leave out `pub`
+err| 19 |     pub reg status: R u32 @ 0 {
+err|    |     ^^^
+err| <stdin>:20:9: error: a register's fields are always visible: leave out `pub`
+err| 20 |         pub ready: bit 0,
+err|    |         ^^^
+err| <stdin>:22:5: error: a device's registers and interrupts are always visible: leave out `pub`
+err| 22 |     pub interrupt tick = 0;
+err|    |     ^^^
+err| 10 errors found
+
 == fmt tests/fail/process_baremetal.kl
 same
 
@@ -11546,6 +11614,21 @@ same
 same
 
 == fmt tests/run/print_values.kl
+same
+
+== fmt tests/run/private_fields/geo.kl
+same
+
+== fmt tests/run/private_fields/geo_parts.kl
+same
+
+== fmt tests/run/private_fields/main.kl
+same
+
+== fmt tests/run/private_fields_methods/geo.kl
+same
+
+== fmt tests/run/private_fields_methods/main.kl
 same
 
 == fmt tests/run/r9h_reads_ok.kl
