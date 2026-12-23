@@ -25032,7 +25032,11 @@ sites and `rename_p9b.py` are clean. gates.sh `--only` build-info, corpus, expec
 (1,702), lintrepo, lintrun (1,420), unittests, lspgold (5,771), lspnocache (1,228), props (21,547
 jobs), applyfix (3,845 files, 2,134 fixes) and fixedpoint: all pass. No existing record changed: the
 new tests' and the `with klc-env` ones were added. `sites --count`: every site is reached but the
-5 listed. Not run: frozen, unitgold, selfcheck and the suite. editors/vscode-test/run.sh: the unit
+6 listed. Not run: frozen, unitgold, selfcheck and the suite. editors/vscode-test/run.sh: the unit
 part passes (105); its end-to-end part fails on "diagnostics of a good file: none" and
 "diagnostics after typing", and stops at "diagnostics cleared", the same on PF1's tree with PF1's
 klc; the cause was not looked for.
+After these gates tests/run/self_qualified/geo.kl got `pub` on its two fields (it would need them at
+PF3). expect, lint, lintrepo, lintrun, lspgold and lspnocache ran again: they differed in that
+program's five `doc`, gen and multidoc records only, which were stored anew and checked by
+themselves (`--match self_qualified`), not by a third whole run.

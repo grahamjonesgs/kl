@@ -953,8 +953,8 @@ blk 0 238e3819f9f8 83d806c5cca8
 
 == multidoc corpus tests/run/self_qualified/main.kl modules-first
 status 0
-msgs 33 7762cb0433695d27
-blk 0 80f195026c18 5bb29d8d182c ed7242a021a4
+msgs 33 6560163e7aedb2c4
+blk 0 b1a7fa1ed6e5 e4707888165d ed7242a021a4
 
 == multidoc corpus tests/run/self_qualified/main.kl program-first
 status 0

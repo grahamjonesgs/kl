@@ -25998,18 +25998,18 @@ tree| out dir 755
 tree| prog dir 755
 tree| out/builtins.html file 644 n1 300fb3403855b7ae
 tree| out/geo.html file 644 n1 5b0fbff9d0837aba
-tree| out/geo.kl.html file 644 n1 f52c3c5490a43362
+tree| out/geo.kl.html file 644 n1 085a83b28dd7f090
 tree| out/index.html file 644 n1 07f05ae8d3b39c7e
 tree| out/main.html file 644 n1 86ccd203523107f5
 tree| out/main.kl.html file 644 n1 cac86eaef8cf4d33
-tree| prog/geo.kl file 644 n1 21b8e7eba1d1a68a
+tree| prog/geo.kl file 644 n1 6e00fe4031cfcdc0
 tree| prog/main.kl file 644 n1 ff49153d2c464c0f
 
 == doc tests/run/self_qualified/main.kl --fragment
 status 0
 tree| frag.html file 644 n1 ab6851d4b55943bb
 tree| prog dir 755
-tree| prog/geo.kl file 644 n1 21b8e7eba1d1a68a
+tree| prog/geo.kl file 644 n1 6e00fe4031cfcdc0
 tree| prog/main.kl file 644 n1 ff49153d2c464c0f
 
 == doc tests/run/self_qualified/main.kl --private
@@ -26019,11 +26019,11 @@ tree| out dir 755
 tree| prog dir 755
 tree| out/builtins.html file 644 n1 b01f8f9ce3d25769
 tree| out/geo.html file 644 n1 4e081b2def3c12dd
-tree| out/geo.kl.html file 644 n1 5551073c4e0964b3
+tree| out/geo.kl.html file 644 n1 0745de9c8552998f
 tree| out/index.html file 644 n1 89562677646158f4
 tree| out/main.html file 644 n1 2a051c49882f04a6
 tree| out/main.kl.html file 644 n1 f1f111fce9fa1fa7
-tree| prog/geo.kl file 644 n1 21b8e7eba1d1a68a
+tree| prog/geo.kl file 644 n1 6e00fe4031cfcdc0
 tree| prog/main.kl file 644 n1 ff49153d2c464c0f
 
 == doc tests/run/sh2d3_try_into_generic.kl
