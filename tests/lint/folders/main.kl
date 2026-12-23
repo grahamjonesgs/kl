@@ -1,0 +1,11 @@
+// lint-args: -W all
+// `unused_import` on modules in folders and under other names (SELF_HOSTING_PLAN §149).
+use geo.used;
+use geo.idle;  // lint: unused_import
+use geo.used.{one, two};  // lint: unused_import
+use geo.far as near;
+use geo.other as another;  // lint: unused_import
+
+fn main() {
+    print(used.three(), one(), near.f(), "\n");
+}

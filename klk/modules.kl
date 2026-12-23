@@ -13,6 +13,12 @@
 //! Modules may use other modules, but not in a cycle, and each is read once however
 //! many use it.
 //!
+//! Folders (SELF_HOSTING_PLAN §149): `use a.b;` is a/b.kl from the importing file's directory,
+//! `super.` in front goes up one, and neither is ever a library. A module's name is its path from
+//! the program's directory with dots (`geo.shapes`; above it each step is `super`), whichever file
+//! uses it: `ModInfo.dir`, worked out from the paths' text, so one file has one name and one path.
+//! In a file it goes by the last word, or `as`'s (`ModUse.name`; `use_path` writes the path back).
+//!
 //! Module parts (P8b, SELF_HOSTING_PLAN §110): a module's file may list parts, `part NAME;`,
 //! each the file NAME.kl beside it, which starts `part of MODULE;`. A module's parts are read
 //! right after its own file, in the listing's order, before the modules it uses, so each
@@ -40,6 +46,7 @@ use lexer.{Token};
 use parser;
 use paths.{Read};
 use symtab.{Syms};
+use fs;
 use os;
 use process;
 use libtext;
@@ -61,8 +68,8 @@ let YIELDING: [12]str = ["cmp", "atomic", "ops", "num", "fixed", "iter", "hash",
 let PRELUDE: str = "$prelude";
 let SLICE: str = "$slice";
 
-/// One `use` of a module: the name, the module (None if not found) and
-/// the declaration's span.
+/// One `use` of a module: the name the file knows it by (`Use.bound`), the module (None if not
+/// found) and the declaration's span.
 pub struct ModUse {
     name: String,
     dep: Option<i64>,
@@ -84,6 +91,9 @@ pub struct ModInfo {
     via: Option<Span>,
     /// Its parts, in the order its file lists them (P8b); none for most modules.
     parts: [dyn]PartInfo,
+    /// The directory of its file, from the root and without `.` and `..` (paths.kl `absolute`);
+    /// "" for a built-in library.
+    dir: String,
 }
 
 /// A part of a module (P8b): its name, its file (as `path` names a module's file), the file's
@@ -105,6 +115,57 @@ pub fn part_at(m: *const ModInfo, pos: i64) -> Option<i64> {
         }
     }
     None
+}
+
+/// `ups` times `super.`, then the directories of `down` (`a/b`) as folders, then `name`.
+fn dotted(ups: i64, down: str, name: str) -> String {
+    var s: String = [];
+    for _ in 0..ups {
+        append(&s, "super.");
+    }
+    if down.len > 0 {
+        for c in down {
+            diag.push_byte(&s, if c == '/' { '.' } else { c });
+        }
+        append(&s, ".");
+    }
+    append(&s, name);
+    s
+}
+
+/// What a `use` of module `to` says in module `from`'s file: `util`, `geo.shapes`, `super.util`.
+pub fn use_path(from: *const ModInfo, to: *const ModInfo) -> String {
+    let n = to.name[..];
+    if to.builtin || from.builtin {
+        return format(if n.len > 0 && n[0] == '$' { n[1..] } else { n });
+    }
+    let (ups, down) = paths.between(from.dir[..], to.dir[..]);
+    dotted(ups, down[..], stem(to.path[..])[..])
+}
+
+/// Module `to` in `Env.context` for an analysis of module `from`'s file: a built-in library by its
+/// name (`$cmp`), a file by the path a `use` there has.
+pub fn context_name(from: *const ModInfo, to: *const ModInfo) -> String {
+    if to.builtin { to.name.clone() } else { use_path(from, to) }
+}
+
+/// The path of a `use` as it is written: `geo.shapes`, `super.util`.
+pub fn use_text(tree: *const Ast, sy: *const Syms, u: *const Use) -> String {
+    var s: String = [];
+    for _ in 0..u.ups {
+        append(&s, "super.");
+    }
+    for i in 0..u.path.len {
+        append(&s, sy.text(tree.idents[tree.at(u.path, i)].name), ".");
+    }
+    append(&s, sy.text(u.name.name));
+    s
+}
+
+/// `use NAME;`, which no file wrote.
+fn plain_use(name: i64) -> Use {
+    let none = Span.new(0, 0);
+    Use { name: Ident { name: name, span: none }, names: ast.empty(), listed: false, span: none, ups: 0, path: ast.empty(), alias: None, at: none }
 }
 
 impl ModInfo {
@@ -227,6 +288,9 @@ struct Loader {
     /// Which region sets the program's files loaded so far name.
     named: Want,
     blanked: [dyn]Blanked,
+    /// The directory of the program's file: as its path has it, and from the root (`ModInfo.dir`).
+    top: String,
+    top_dir: String,
 }
 
 /// A file's module name: its name without `.kl`.
@@ -267,6 +331,41 @@ fn dir_name(path: str) -> String {
         Some(p) => format(p),
         None => format(""),
     }
+}
+
+/// Does the module text `t` declare a `pub` item `x` (a function, a type, a variable, a trait) at
+/// the start of a line? For a message: read by its words, not parsed.
+fn has_pub_item(t: str, x: str) -> bool {
+    var i = 0;
+    while i < t.len {
+        var j = i;
+        while j < t.len && t[j] != '\n' {
+            j += 1;
+        }
+        if diag.starts_with(t[i..j], "pub ") {
+            // The words of the declaration up to its name: `pub unsafe fn x`.
+            var k = i;
+            loop {
+                var e = k;
+                while e < j && (t[e] == '_' || (t[e] >= 'a' && t[e] <= 'z') || (t[e] >= 'A' && t[e] <= 'Z') || (t[e] >= '0' && t[e] <= '9')) {
+                    e += 1;
+                }
+                let w = t[k..e];
+                if !listed(["pub", "fn", "struct", "enum", "union", "trait", "let", "var", "shared", "unsafe", "extern", "export", "intrinsic"][..], w) {
+                    if w == x {
+                        return true;
+                    }
+                    break;
+                }
+                k = e + 1;
+                if k >= j {
+                    break;
+                }
+            }
+        }
+        i = j + 1;
+    }
+    false
 }
 
 /// A file's identity.
@@ -365,7 +464,7 @@ fn fnv(bytes: str) -> u64 {
 /// Loads the program's file (`src`'s first) and every module it reaches,
 /// lexing and parsing each.
 pub fn load_files(env: Env, src: *Source, diags: *Diags, table: *Syms, tree: *Ast) -> Loaded {
-    var l = Loader { env: env, src: take(src), diags: take(diags), sy: take(table), tree: take(tree), parsed: [], infos: [], ids: [], stack: [], named: libregions.none(), blanked: [] };
+    var l = Loader { env: env, src: take(src), diags: take(diags), sy: take(table), tree: take(tree), parsed: [], infos: [], ids: [], stack: [], named: libregions.none(), blanked: [], top: [], top_dir: [] };
     l.load();
     let regions = l.regions();
     *src = take(&l.src);
@@ -434,7 +533,10 @@ impl Loader {
                 own_library = lt == self.src.files[0].text;
             }
         }
-        self.infos.push(ModInfo { name: format(rstem), path: format(root_path), disk: Some(format(root_path)), builtin: false, own_library: own_library, base: 0, uses: [], via: None, parts: [] });
+        self.top = dir_name(root_path[..]);
+        let cwd = process.canonicalize(".").unwrap_or(format("/"));
+        self.top_dir = paths.absolute(cwd[..], self.top[..]);
+        self.infos.push(ModInfo { name: format(rstem), path: format(root_path), disk: Some(format(root_path)), builtin: false, own_library: own_library, base: 0, uses: [], via: None, parts: [], dir: self.top_dir.clone() });
         self.parsed.push(root);
         self.ids.push(IdEntry { key: identity(root_path[..]), id: 0 });
         // `klc test lib/cmp.kl` in the kl checkout: the file is the embedded
@@ -451,14 +553,18 @@ impl Loader {
             var skip = self.infos[0].name == *name;
             for u in self.infos[0].uses.iter() {
                 if u.name == *name {
-                    skip = true;
+                    // (Not a folder's module that goes by this name here.)
+                    skip = skip || match u.dep {
+                        Some(d) => !diag.contains(self.infos[d].name[..], "."),
+                        None => true,
+                    };
                 }
             }
             if skip {
                 continue;
             }
             let saved = take(&self.diags);
-            let u = Use { name: Ident { name: self.sy.intern(name[..]), span: Span.new(0, 0) }, names: ast.empty(), listed: false, span: Span.new(0, 0) };
+            let u = self.context_use(name[..]);
             self.find(0, u);
             self.diags = saved;
         }
@@ -491,8 +597,33 @@ impl Loader {
 
     /// `find` of a `use` no file wrote (the prelude, `$ops`, ...).
     fn find_internal(var self, name: str) {
-        let u = Use { name: Ident { name: self.sy.intern(name), span: Span.new(0, 0) }, names: ast.empty(), listed: false, span: Span.new(0, 0) };
+        let u = plain_use(self.sy.intern(name));
         self.find(0, u);
+    }
+
+    /// The `use` of a context's module, its path as `use_path` writes it.
+    fn context_use(var self, path: str) -> Use {
+        var rest = path;
+        var ups = 0;
+        while diag.starts_with(rest, "super.") {
+            ups += 1;
+            rest = rest[6..];
+        }
+        var folders: [dyn]i64 = [];
+        loop {
+            let d = diag.find_from(rest, ".", 0);
+            if d < 0 {
+                break;
+            }
+            let id = Ident { name: self.sy.intern(rest[..d]), span: Span.new(0, 0) };
+            self.tree.idents.push(id);
+            folders.push(self.tree.idents.len - 1);
+            rest = rest[d + 1..];
+        }
+        var u = plain_use(self.sy.intern(rest));
+        u.ups = ups;
+        u.path = self.tree.list(folders[..]);
+        u
     }
 
     /// The regions of the built-in modules' files.
@@ -515,26 +646,48 @@ impl Loader {
     fn visit(var self, id: i64) {
         self.stack.push(id);
         let uses = take(&self.parsed[id].uses);
-        for u in uses.iter() {
-            let name = format(self.sy.text(u.name.name));
-            var prev: Option<Span> = None;
-            for x in self.infos[id].uses.iter() {
-                if x.name == name && prev.is_none() {
-                    prev = Some(x.span);
+        for ui in 0..uses.len {
+            let u = &uses[ui];
+            // The path as written, and the name it goes by here.
+            let path = use_text(&self.tree, &self.sy, u);
+            let name = format(self.sy.text(u.bound().name));
+            var prev = -1;
+            for k in 0..self.infos[id].uses.len {
+                if self.infos[id].uses[k].name == name && prev < 0 {
+                    prev = k;
                 }
             }
-            if let Some(p) = prev {
+            if prev >= 0 {
+                let p = self.infos[id].uses[prev].span;
                 // `use m;` and `use m.{a};` may both be written; the same
                 // `use` twice is a slip.
                 var count = 0;
+                var same = false;
                 for x in uses.iter() {
-                    if x.name.name == u.name.name && !x.listed {
-                        count += 1;
+                    if x.bound().name == u.bound().name && use_text(&self.tree, &self.sy, x) == path {
+                        if !x.listed {
+                            count += 1;
+                        }
+                        if x.span == p {
+                            same = true;
+                        }
                     }
                 }
-                if count > 1 && !u.listed {
-                    self.diags.push(Diag.error(u.name.span, format("`use ", name, ";` appears twice")).note(Some(p), format("the first is here")));
+                // (The same module by another path, `use super.geo.a;` in geo/, too.)
+                let first = self.infos[id].uses[prev].dep;
+                let dep = if same { first } else { self.find(id, *u) };
+                if same || (dep.is_some() && dep == first) {
+                    if (count > 1 || !same) && !u.listed {
+                        let written = self.use_line(u);
+                        self.diags.push(Diag.error(u.at, format("`", written, "` appears twice")).note(Some(p), format("the first is here")));
+                    }
+                    continue;
                 }
+                if dep.is_some() && first.is_some() {
+                    self.bound_twice(id, u, name[..], first.unwrap(), dep.unwrap(), p);
+                }
+                // (Kept, so that `merge` resolves its list; the name is the first's.)
+                self.infos[id].uses.push(ModUse { name: name, dep: dep, span: u.span });
                 continue;
             }
             let dep = self.find(id, *u);
@@ -551,9 +704,9 @@ impl Loader {
                         append(&chain, self.infos[self.stack[i]].name, " -> ");
                     }
                     append(&chain, self.infos[d].name);
-                    var dg = Diag.error(u.name.span, format("module `", name, "` can't use itself")).note(None, format("a module's own items are visible in it without `use`"));
+                    var dg = Diag.error(u.at, format("module `", path, "` can't use itself")).note(None, format("a module's own items are visible in it without `use`"));
                     if d != id {
-                        dg = Diag.error(u.name.span, format("`use ", name, ";` makes a cycle of modules: ", chain))
+                        dg = Diag.error(u.at, format("`use ", path, ";` makes a cycle of modules: ", chain))
                             .note(None, format("a module is compiled after the modules it uses, so modules can't use each other in a cycle"))
                             .help(format("move what the modules in the cycle share into a module of its own, which they can all use"));
                     }
@@ -567,6 +720,141 @@ impl Loader {
         // `use` lists, kept for `merge`.
         self.parsed[id].uses = uses;
         self.stack.pop();
+    }
+
+    /// `u` as written, but for its list: `use a.b as c;`.
+    fn use_line(self, u: *const Use) -> String {
+        let path = use_text(&self.tree, &self.sy, u);
+        match u.alias {
+            Some(x) => format("use ", path, " as ", self.sy.text(x.name), ";"),
+            None => format("use ", path, ";"),
+        }
+    }
+
+    /// Two modules, `first` (its `use` at `at`) and `dep` (`u`'s), go by one name in module `id`.
+    fn bound_twice(var self, id: i64, u: *const Use, name: str, first: i64, dep: i64, at: Span) {
+        let path = use_text(&self.tree, &self.sy, u);
+        // A name for it: its folder's and its own.
+        var other: String = [];
+        for c in path {
+            diag.push_byte(&other, if c == '.' { '_' } else { c });
+        }
+        if other == name || diag.starts_with(path[..], "super.") {
+            other = format(name, "2");
+        }
+        var d = Diag.error(u.at, format("two modules used here are called `", name, "`: `", diag.shown_key(self.infos[first].name[..]), "` and `", diag.shown_key(self.infos[dep].name[..]), "`"))
+            .note(Some(at), format("the first is here"));
+        d = if u.listed {
+            d.help(format("give one another name (`use ", path, " as ", other, ";`) and write its items `", other, ".x`: a `use` with a list names its module too"))
+        } else {
+            d.help(format("give one another name: `use ", path, " as ", other, ";`"))
+        };
+        self.diags.push(d);
+    }
+
+    /// The directory (`ModInfo.dir`) that the path of `use u` in module `from` leads to; None past
+    /// the root (reported).
+    fn folder(var self, from: i64, u: *const Use) -> Option<String> {
+        var d = self.infos[from].dir.clone();
+        for _ in 0..u.ups {
+            if d == "/" {
+                let path = use_text(&self.tree, &self.sy, u);
+                self.diags.push(
+                    Diag.error(u.at, format("`", path, "` goes up past the top folder, `/`"))
+                    .note(None, format("`super.` goes up one folder, and this file is in `", self.infos[from].dir, "`")),
+                );
+                return None;
+            }
+            d = paths.absolute("/", format(d, "/..")[..]);
+        }
+        for i in 0..u.path.len {
+            d = paths.join(d[..], self.sy.text(self.tree.idents[self.tree.at(u.path, i)].name));
+        }
+        Some(d)
+    }
+
+    /// The directory `dir` (`ModInfo.dir`) as this program's paths have it: from the program's
+    /// file, as given.
+    fn shown_dir(self, dir: str) -> String {
+        let (ups, down) = paths.between(self.top_dir[..], dir);
+        var d = self.top.clone();
+        for _ in 0..ups {
+            d = paths.up(d[..]);
+        }
+        if down.len > 0 { paths.join(d[..], down[..]) } else { d }
+    }
+
+    /// The name of the module NAME.kl of directory `dir` (`ModInfo.dir`).
+    fn module_name(self, dir: str, name: str) -> String {
+        let (ups, down) = paths.between(self.top_dir[..], dir);
+        dotted(ups, down[..], name)
+    }
+
+    /// The modules (`dirs`: the folders) of the directory `dir`, sorted, by name; none under
+    /// `no_disk`. For messages.
+    fn in_dir(self, dir: str, dirs: bool) -> [dyn]String {
+        var out: [dyn]String = [];
+        if self.env.no_disk {
+            return out;
+        }
+        if let Ok(es) = fs.read_dir(if dir.len == 0 { "." } else { dir }) {
+            for e in es.iter() {
+                let n = e.name[..];
+                if dirs {
+                    if let fs.FileKind.Dir = e.kind {
+                        out.push(format(n));
+                    }
+                } else if n.len > 3 && n[n.len - 3..] == ".kl" && n[0] != '.' {
+                    out.push(format(n[..n.len - 3]));
+                }
+            }
+        }
+        out.sort();
+        out
+    }
+
+    /// "no module `geo.shapse`": `use u` names a module in a folder, `name`.kl of `dir` (as
+    /// shown), and there is no such file.
+    fn no_far_module(var self, u: *const Use, dir: str, name: str) {
+        let path = use_text(&self.tree, &self.sy, u);
+        let pre = path[..path.len - name.len];
+        let file = paths.join(dir, format(name, ".kl")[..]);
+        var d = Diag.error(u.at, format("no module `", path, "`: there is no file `", file, "`"));
+        var helped = false;
+        if u.path.len > 0 {
+            // `use fmt.hex;`, `hex` an item of module `fmt`: a list's.
+            let m = pre[..pre.len - 1];
+            var text: Option<String> = None;
+            if let Read.Text(t) = self.env.read_disk(format(dir, ".kl")[..]) {
+                text = Some(t);
+            } else if u.ups == 0 && u.path.len == 1 {
+                text = self.env.library(m);
+            }
+            if let Some(t) = text {
+                if has_pub_item(t[..], name) {
+                    d = d.help(format("`", name, "` is an item of module `", m, "`: write `use ", m, ".{", name, "};`"));
+                    helped = true;
+                }
+            }
+        }
+        if !helped {
+            let near = self.in_dir(dir, false);
+            if let Some(s) = diag.suggest(name, near[..]) {
+                d = d.help(format("did you mean `", pre, s, "`?"));
+            } else if u.path.len > 0 && near.len == 0 && !self.env.no_disk && !process.is_dir(dir) {
+                d = d.note(None, format("there is no folder `", dir, "`"));
+                // Its last folder misspelt?
+                let last = format(self.sy.text(self.tree.idents[self.tree.at(u.path, u.path.len - 1)].name));
+                let above = format(paths.parent(dir).unwrap_or(""));
+                let fs_ = self.in_dir(above[..], true);
+                if let Some(s) = diag.suggest(last[..], fs_[..]) {
+                    if process.is_file(paths.join(paths.join(above[..], s[..])[..], format(name, ".kl")[..])[..]) {
+                        d = d.help(format("did you mean `", pre[..pre.len - 1 - last.len], s, ".", name, "`?"));
+                    }
+                }
+            }
+        }
+        self.diags.push(d);
     }
 
     /// The directory of module `from`'s file ("" if none).
@@ -583,15 +871,18 @@ impl Loader {
     /// new; None if there is none (reported).
     fn find(var self, from: i64, u: Use) -> Option<i64> {
         let name = format(self.sy.text(u.name.name));
+        let far = u.far();
         var lib: Option<String> = None;
-        if !self.env.i_lib_off(name[..]) {
+        if !far && !self.env.i_lib_off(name[..]) {
             lib = self.env.library(name[..]);
         }
         // The prelude, and lib/cmp.kl, which it uses: by their internal
         // identities. A file's own `cmp.kl` comes first.
         var internal: Option<String> = None;
         var itext: String = [];
-        if name == PRELUDE {
+        if far {
+            // (A path with a folder never names a library.)
+        } else if name == PRELUDE {
             var text = self.env.lib_file("prelude").unwrap_or(format(""));
             if self.env.no_i {
                 let i = diag.find_from(text[..], "/// A conversion that can't fail (milestone I)", 0);
@@ -651,7 +942,7 @@ impl Loader {
                 self.blanked.push(Blanked { id: id, file: fi, text: whole, kept: want });
             }
             let via = self.via(from, u.span);
-            self.infos.push(ModInfo { name: iname, path: path, disk: None, builtin: true, own_library: false, base: base, uses: [], via: via, parts: [] });
+            self.infos.push(ModInfo { name: iname, path: path, disk: None, builtin: true, own_library: false, base: base, uses: [], via: via, parts: [], dir: [] });
             self.parsed.push(parsed);
             self.ids.push(IdEntry { key: key, id: id });
             // (No `load_parts` here, P8b: the embedded libraries list no parts. A built-in
@@ -663,7 +954,27 @@ impl Loader {
         var path: String = [];
         var text: String = [];
         var builtin = false;
-        if self.infos[from].builtin {
+        // The directory of its file, if it isn't a built-in library's.
+        var home = self.infos[from].dir.clone();
+        if far && !self.infos[from].builtin {
+            home = self.folder(from, &u)?;
+            let dir = self.shown_dir(home[..]);
+            let local = paths.join(dir[..], format(name, ".kl")[..]);
+            match self.env.read_disk(local[..]) {
+                Read.Text(t) => text = t,
+                Read.Failed(why) => {
+                    let written = use_text(&self.tree, &self.sy, &u);
+                    self.diags.push(Diag.error(u.at, format("can't read `", local, "`: ", why)).note(None, format("`use ", written, ";` names the file `", local, "`")));
+                    return None;
+                }
+                Read.Missing => {
+                    self.no_far_module(&u, dir[..], name[..]);
+                    return None;
+                }
+            }
+            key = identity(local[..]);
+            path = local;
+        } else if self.infos[from].builtin {
             match lib {
                 Some(t) => {
                     key = format("L:", name);
@@ -677,9 +988,10 @@ impl Loader {
                 }
             }
         } else {
-            let local = paths.join(self.dir_of(from)[..], format(name, ".kl")[..]);
+            let dir = self.dir_of(from);
+            let local = paths.join(dir[..], format(name, ".kl")[..]);
             var local_text: Option<String> = None;
-            if BUILD_ID_GIVEN && name == "buildid" {
+            if BUILD_ID_GIVEN && name == "buildid" && self.infos[from].dir == self.top_dir {
                 // (`--build-id`'s module, in place of the file's text.)
                 local_text = Some(format("pub let ID: str = \"", BUILD_ID[..], "\";\n"));
             } else {
@@ -746,9 +1058,22 @@ impl Loader {
                                 }
                                 append(&names, "`", n, "`");
                             }
+                            var note = format("klc's built-in libraries are: ", names);
+                            // (A folder isn't a module.)
+                            let inside = self.in_dir(paths.join(dir[..], name[..])[..], false);
+                            if inside.len > 0 {
+                                note = format("`", name, "` is a folder: name a module in it: ");
+                                for i in 0..inside.len {
+                                    if i == 3 {
+                                        append(&note, ", ...");
+                                        break;
+                                    }
+                                    append(&note, if i > 0 { ", " } else { "" }, "`use ", name, ".", inside[i], ";`");
+                                }
+                            }
                             self.diags.push(
                                 Diag.error(u.name.span, format("no module `", name, "`: there is no file `", local, "`, and klc has no built-in library `", name, "`"))
-                                .note(None, format("klc's built-in libraries are: ", names)),
+                                .note(None, note),
                             );
                             return None;
                         }
@@ -756,15 +1081,18 @@ impl Loader {
                 }
             }
         }
+        // The module's name: a library's its own, a file's by its place from the program's file.
+        let full = if builtin { name.clone() } else { self.module_name(home[..], name[..]) };
         if let Some(id) = self.id_of(key[..]) {
             // One file under two names (a link): it would be two modules.
-            if self.infos[id].name != name {
+            if self.infos[id].name != full {
                 let opath = format(self.infos[id].path);
                 let oname = format(self.infos[id].name);
+                let oused = use_path(&self.infos[from], &self.infos[id]);
                 self.diags.push(
-                    Diag.error(u.name.span, format("`", path, "` and `", opath, "` are the same file, so `", name, "` would be module `", oname, "` again under another name"))
+                    Diag.error(u.at, format("`", path, "` and `", opath, "` are the same file, so `", full, "` would be module `", oname, "` again under another name"))
                     .note(None, format("a file is one module, with one name: its file's (one of the two names is a link to the other)"))
-                    .help(format("write `use ", oname, ";`")),
+                    .help(format("write `use ", oused, ";`")),
                 );
                 return None;
             }
@@ -796,16 +1124,22 @@ impl Loader {
         var refused = false;
         if let Some(po) = part_of(&parsed) {
             self.diags.list.truncate(before);
+            // (The owner is beside it: the same path to it.)
+            let written = use_text(&self.tree, &self.sy, &u);
             let owner = format(self.sy.text(po.name.name));
+            let to = format(written[..written.len - name.len], owner);
             self.diags.push(
-                Diag.error(u.name.span, format("`", name, "` is a part of module `", owner, "`, not a module: it can't be used on its own"))
+                Diag.error(u.at, format("`", written, "` is a part of module `", to, "`, not a module: it can't be used on its own"))
                 .note(Some(po.span), format("`", path, "` starts with `part of ", owner, ";`"))
-                .help(format("write `use ", owner, ";`: a part's items are its module's")),
+                .help(format("write `use ", to, ";`: a part's items are its module's")),
             );
             parsed = empty_module();
             refused = true;
         }
-        self.infos.push(ModInfo { name: name, path: path, disk: disk, builtin: builtin, own_library: false, base: base, uses: [], via: via, parts: [] });
+        if builtin {
+            home = [];
+        }
+        self.infos.push(ModInfo { name: full, path: path, disk: disk, builtin: builtin, own_library: false, base: base, uses: [], via: via, parts: [], dir: home });
         self.parsed.push(parsed);
         if refused {
             return None;
@@ -824,6 +1158,8 @@ impl Loader {
         var given = given;
         let decls = take(&self.parsed[id].parts);
         let mname = self.infos[id].name.clone();
+        // (`part of` names the file beside, without its folder.)
+        let mstem = stem(self.infos[id].path[..]);
         let dir = self.dir_of(id);
         for i in 0..decls.len {
             let d = decls[i];
@@ -866,7 +1202,7 @@ impl Loader {
                     Read.Missing => {
                         self.diags.push(
                             Diag.error(d.name.span, format("no file `", path, "` for `part ", pname, ";`"))
-                            .note(None, format("a module's parts are files beside its own, each starting with `part of ", mname, ";`")),
+                            .note(None, format("a module's parts are files beside its own, each starting with `part of ", mstem, ";`")),
                         );
                         continue;
                     }
@@ -885,13 +1221,13 @@ impl Loader {
             // Its `part of`: first, and naming this module.
             let Some(po) = part_of(&pm) else {
                 self.diags.push(
-                    Diag.error(d.name.span, format("`", path, "` isn't a part of module `", mname, "`: it doesn't start with `part of ", mname, ";`"))
-                    .help(format("start `", path, "` with `part of ", mname, ";`, or make it a module of its own (`use ", pname, ";`)")),
+                    Diag.error(d.name.span, format("`", path, "` isn't a part of module `", mname, "`: it doesn't start with `part of ", mstem, ";`"))
+                    .help(format("start `", path, "` with `part of ", mstem, ";`, or make it a module of its own (`use ", pname, ";`)")),
                 );
                 continue;
             };
             let oname = format(self.sy.text(po.name.name));
-            if oname != mname {
+            if oname != mstem {
                 self.diags.push(
                     Diag.error(po.span, format("this file is a part of module `", oname, "`, but module `", mname, "` lists it"))
                     .note(Some(d.span), format("listed here")),
@@ -904,7 +1240,7 @@ impl Loader {
                 }
             }
             for u in pm.uses.iter() {
-                let un = format(self.sy.text(u.name.name));
+                let un = use_text(&self.tree, &self.sy, u);
                 self.diags.push(
                     Diag.error(u.span, format("a part can't `use` a module: it shares module `", mname, "`'s `use`s"))
                     .help(format("write `use ", un, ";` in module `", mname, "`'s file")),

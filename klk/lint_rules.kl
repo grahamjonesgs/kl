@@ -86,6 +86,7 @@ use hir;
 use ide.{Def};
 use ide;
 use merge;
+use symtab;
 // The rules' lints (lintnames.kl, the registry: LINTREG, SELF_HOSTING_PLAN §141).
 use lintnames.{UNUSED_RESULT, UNREACHABLE_CODE, ABSURD_COMPARE, UNUSED_VARIABLE, DEAD_CODE, REDUNDANT_CAST, WHILE_TRUE, COLLAPSIBLE_ELSE_IF, SAME_OPERANDS, SELF_ASSIGN, IF_SAME_THEN_ELSE, BOOL_COMPARE, REDUNDANT_FORMAT, NEEDLESS_RETURN, LET_AND_RETURN, MATCH_BOOL, SINGLE_MATCH, QUESTION_MARK, NEEDLESS_RANGE_LOOP, UNUSED_IMPORT, UNUSED_PARAM, NEEDLESS_VAR, NEEDLESS_VAR_SELF};
 
@@ -4385,7 +4386,7 @@ fn unused_imports(c: *Cx, iu: *const merge.ImportUses, src: *const Source) {
         let key = us[i].span.lo as i64;
         if quals.contains(&key) {
             for j in 0..us.len {
-                if us[j].module == us[i].module && mname[j] == mname[i] {
+                if us[j].module == us[i].module && us[j].bound == us[i].bound {
                     qual[j] = true;
                 }
             }
@@ -4406,7 +4407,7 @@ fn unused_imports(c: *Cx, iu: *const merge.ImportUses, src: *const Source) {
         }
         // (All names unused: the `use` goes unless a qualified name needs it and no plain `use m;`
         // of the module is in the file to carry it.)
-        whole[i] = !any && !(qual[i] && !plain_beside(us[..], mname[..], i));
+        whole[i] = !any && !(qual[i] && !plain_beside(us[..], i));
     }
     var own: [dyn]bool = [];
     for i in 0..us.len {
@@ -4452,7 +4453,7 @@ fn unused_imports(c: *Cx, iu: *const merge.ImportUses, src: *const Source) {
         let fixable = list.hi > list.lo;
         if n_gone == u.names.len {
             // (Every name unused, and a qualified `m.x` needs the module: `use m;`.)
-            var d = Diag.new_warning(Span { lo: u.name.lo, hi: u.span.hi }, format("none of the names `", text_of(src, u.span), "` brings in is used")).help(format("write `use ", m, ";`: only qualified names `", m, ".x` use the module"));
+            var d = Diag.new_warning(Span { lo: u.name.lo, hi: u.span.hi }, format("none of the names `", text_of(src, u.span), "` brings in is used")).help(format("write `use ", m, ";`: only qualified names `", m[symtab.mod_end(m) + 1..], ".x` use the module"));
             if fixable {
                 d = d.fix(format("write `use ", m, ";`"), diag.edit1(Span { lo: u.name.hi, hi: list.hi }, format("")), "lint/unused_import#2");
             }
@@ -4485,10 +4486,10 @@ fn unused_imports(c: *Cx, iu: *const merge.ImportUses, src: *const Source) {
     }
 }
 
-/// Is there a plain `use m;` of `i`'s module (`mname[i]`) in its file besides `i`?
-fn plain_beside(us: []const merge.UseRec, mname: []const String, i: i64) -> bool {
+/// Is there a plain `use m;` of `i`'s module in its file, by the same name, besides `i`?
+fn plain_beside(us: []const merge.UseRec, i: i64) -> bool {
     for j in 0..us.len {
-        if j != i && us[j].module == us[i].module && mname[j] == mname[i] && !us[j].listed {
+        if j != i && us[j].module == us[i].module && us[j].bound == us[i].bound && !us[j].listed {
             return true;
         }
     }

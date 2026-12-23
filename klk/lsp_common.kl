@@ -36,6 +36,7 @@ use types.{Type, Sub, Form};
 use device;
 use names;
 use merge;
+use modules;
 use docb;
 use text;
 use json;
@@ -264,48 +265,40 @@ pub fn smallest_expr(a: *const Analysis, off: i64) -> Option<ExprRec> {
 /// The context modules an analysis was made with (for a probe of the same document): those of
 /// its program, beside the ones it uses.
 pub fn probe_context(a: *const Analysis) -> [dyn]String {
-    var out: [dyn]String = [];
     if a.program.is_none() || a.mm.list.len == 0 {
-        return out;
+        return [];
     }
-    for k in 1..a.mm.list.len {
-        let n = a.mm.list[k].name[..];
-        var used = false;
-        for u in a.mm.list[0].uses.iter() {
-            if u.name[..] == n {
-                used = true;
-                break;
-            }
-        }
-        if !used {
-            out.push(format(n));
-        }
-    }
-    out
+    not_used_by(a, 0)
 }
 
 /// `probe_context` of module `m` of a program's analysis `a` (for a probe under a view that
 /// falls back to the module's own, lsp_complete_traits.kl `probe`): the program's modules but `m`
 /// and those `m` uses, as the module's own analysis would have them.
 pub fn program_context(a: *const Analysis, m: i64) -> [dyn]String {
-    var out: [dyn]String = [];
     if m <= 0 || m >= a.mm.list.len {
-        return out;
+        return [];
     }
+    not_used_by(a, m)
+}
+
+/// The modules of `a` but its program and `m` that `m` doesn't use, as `m`'s context names them.
+fn not_used_by(a: *const Analysis, m: i64) -> [dyn]String {
+    var out: [dyn]String = [];
     for k in 1..a.mm.list.len {
         if k == m {
             continue;
         }
-        let n = a.mm.list[k].name[..];
+        let to = &a.mm.list[k];
         var used = false;
         for u in a.mm.list[m].uses.iter() {
-            if u.name[..] == n {
+            // (A library by its name: `use cmp;` isn't a use of `$cmp` here.)
+            if if to.builtin { u.name == to.name } else { u.dep == Some(k) } {
                 used = true;
                 break;
             }
         }
         if !used {
-            out.push(format(n));
+            out.push(modules.context_name(&a.mm.list[m], to));
         }
     }
     out
@@ -994,31 +987,7 @@ fn key_in(a: *const Analysis, key: str, m: i64, needs: *[dyn]String) -> String {
             }
         }
     }
-    for u in a.mm.list[m].uses.iter() {
-        if u.dep == Some(j) {
-            return format(u.name, ".", x);
-        }
-    }
-    var u0 = 0;
-    while u0 < modname.len && modname[u0] == '$' {
-        u0 += 1;
-    }
-    let un = modname[u0..];
-    var used = false;
-    for u in a.mm.list[m].uses.iter() {
-        if u.name[..] == un {
-            used = true;
-        }
-    }
-    for n in needs.iter() {
-        if n[..] == un {
-            used = true;
-        }
-    }
-    if !used {
-        needs.push(format(un));
-    }
-    format(un, ".", x)
+    format(a.mm.word_needed(m, j, needs), ".", x)
 }
 
 /// A type's or trait's name as shown with each key as module `m` writes it.

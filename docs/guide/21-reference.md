@@ -941,6 +941,9 @@ program's file is the root. Chapter 13.
 ```text
 use NAME;            NAME.kl next to this file, else klc's library lib/NAME.kl (both: an error, but a `cmp.kl` or `atomic.kl` wins)
 use NAME.{a, b};     also: NAME's pub items a and b, written unqualified here
+use DIR.NAME;        DIR/NAME.kl, from this file's directory; its items are NAME.x (`use DIR.NAME.{a};` too)
+use super.NAME;      NAME.kl one folder up (`super.super.`: two); only in front of the path
+use PATH as OTHER;   the module goes by OTHER in this file (not after a list)
 NAME.f(x)   NAME.CONST   NAME.Type   NAME.Type { f: v }   alloc(NAME.Type)   NAME.Enum.Variant
 part NAME;           in a module's file: NAME.kl next to it is a part of this module (in this order)
 part of MODULE;      first in a part's file: the module whose file lists it
@@ -955,6 +958,12 @@ part of MODULE;      first in a part's file: the module whose file lists it
 - `fn main`, `interrupt` and `every` only in the program's file (or one of
   its parts).
 - Modules may use modules, never in a cycle; each is compiled once.
+- A folder isn't a module: `use DIR;` is DIR.kl. A path with a folder never
+  names one of klc's libraries. Messages, debug information, tests and
+  documentation name a module by its path from the program's file:
+  `geo.shapes`, or `super.util` above it.
+- Two modules used in one file can't go by one name: give one another with
+  `as`.
 - A part's items are its module's: the same names, private ones too, the
   module's `use`s and its types' methods. A part has no `use` and no parts
   of its own, and can't be `use`d; given to klc (or open in the editor), a
@@ -1801,9 +1810,7 @@ error: mismatched types: expected [3]i64, found [2]i64
   C; no variable at a fixed address (use `ADDR as *raw T`); LR/SC aren't
   intrinsics of their own (the atomic operations use them under Linux).
 - **Modules are simple**: a program is compiled whole (every module, every
-  time); a module's files sit next to each other (no directories of
-  modules, no `use a.b`); no glob imports, no re-exports (`pub use`), no
-  private fields.
+  time); no glob imports, no re-exports (`pub use`), no private fields.
 - **Lifetimes** (chapter 6): one or two lifetimes per struct or enum
   (not two in one place), none in a
   trait's methods, a global's type, a `fn` type or a `where` clause's type

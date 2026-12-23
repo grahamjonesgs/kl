@@ -91,6 +91,7 @@ use libregions;
 use cabi;
 use process;
 use merge;
+use modules;
 use expand;
 use ide;
 use ide.{Def};
@@ -885,7 +886,7 @@ impl Ck {
             let m = self.g.mods.at(span.lo as i64);
             if let Some(u) = self.g.mods.used(m, text[..]) {
                 self.diags.push(Diag.error(span, format("`", text, "` is the name of a module this file uses, so it can't name a local variable"))
-                    .note(Some(u.span), format("`use ", text, ";` brings it in here"))
+                    .note(Some(u.span), format("`", self.g.mods.use_said(m, u.dep, text[..]), "` brings it in here"))
                     .note(None, format("`", text, ".x` must mean one thing: an item of module `", text, "`"))
                     .help(format("rename the variable")));
             }
@@ -1697,27 +1698,7 @@ impl Ck {
                 }
             }
         }
-        for u in self.g.mods.list[m].uses.iter() {
-            if u.dep == Some(j) {
-                return format(u.name, ".", x);
-            }
-        }
-        let un = if modname.len > 0 && modname[0] == '$' { modname[1..] } else { modname };
-        var used = false;
-        for u in self.g.mods.list[m].uses.iter() {
-            if u.name[..] == un {
-                used = true;
-            }
-        }
-        for n in needs.iter() {
-            if n[..] == un {
-                used = true;
-            }
-        }
-        if !used {
-            needs.push(format(un));
-        }
-        format(un, ".", x)
+        format(self.g.mods.word_needed(m, j, needs), ".", x)
     }
 
     /// The fix of `impl Into<W> for S` (and `TryInto`), added to the error traits.kl's

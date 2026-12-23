@@ -1,0 +1,23 @@
+// `use`'s path (SELF_HOSTING_PLAN §149): `super.` only in front, `as` not after a list, no `as
+// self`, no glob in a folder either.
+use geo.super.shapes;
+use geo.shapes.{Rect} as sh;
+use geo.shapes as self;
+use geo.shapes.*;
+use super.;
+use geo.shapes as;
+
+fn main() {}
+
+// error: folders_syntax.kl:3:9: error: `super.` can only start a module's path
+// error: = note: `super.` goes up one folder from this file's, so no folder can be called `super`
+// error: folders_syntax.kl:4:5: error: no module `geo.shapes`: there is no file `
+// error: folders_syntax.kl:4:23: error: `as` can't follow a list of names
+// error: = help: name the module in a `use` of its own: `use geo.shapes as sh;`
+// error: folders_syntax.kl:5:19: error: a module can't be named `self`
+// error: = help: pick another name: `use geo.shapes as other;`
+// error: folders_syntax.kl:6:16: error: expected `{` and the names to bring in
+// error: = note: write `use geo.shapes.{a, b};` to use a module's items without `shapes.` (there are no glob imports)
+// error: folders_syntax.kl:7:11: error: expected a module name after `super.`
+// error: = note: `super.` goes up one folder: `use super.util;` is the file util.kl there
+// error: folders_syntax.kl:8:18: error: expected the module's name in this file, found `;`

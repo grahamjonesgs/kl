@@ -24739,3 +24739,106 @@ unchanged (nothing to commit). `build/klc lint -D warnings klk/main.kl klk/tools
 
 The stage-2 peaks are within the range of the last runs (int17's 110,132 / 112,740, §144). The
 larger is 11 MB under the ceiling.
+
+## 149. MF0 and MF1: modules in folders (2026-12-23)
+
+Graham's decision (2026-12-23): `use a.b;` loads `a/b.kl`, `use super.b;` goes up one folder. The
+design is ~/.cache/kl-modpriv/design.md part B; MF0 and MF1 are its first two steps, on branch `mf1`
+from main 6acf13a3. The guide's chapter 13 ("Folders") is the description for users.
+
+### 149.1 The rules, in short
+
+- A path starts from the folder of the file that says it: `use geo.shapes;` is geo/shapes.kl there,
+  each `super.` in front goes up one. A path with a folder never finds a built-in library.
+- It binds the last word: `shapes.Rect`. `use PATH as NAME;` binds NAME instead, for any module. Two
+  modules bound to one name in a file are an error whose help gives the `as`.
+- A module's own name, in messages, symbols, debug information, test names and documentation, is its
+  path from the program's folder: `geo.shapes`, `super.util` above it.
+- A folder isn't a module; parts stay beside their module's file; cycles and one file under two names
+  (links) stay errors. `use super;` still means a module super.kl (klk has one).
+
+No program valid before means anything else now: a dotted `use` was a syntax error.
+
+### 149.2 MF0
+
+`symtab.mod_end(key)`: where an item's key (`module.item`, `module.Type::f`) is split at its module,
+the last `.` before the first `::`, `<` or `{`, a closure's `.` left out (`geo.f.{closure#0}`) unless
+it is the only one: a generic closure of the program's file has always split at `f`
+(`kl.f::{closure#0}<u8>`), so its symbol stays. Twelve places that split at the first `.` use it
+(lower.kl, mono.kl, names.kl `bare`, merge.kl, contexts.kl, collect.kl, lsp_common.kl). No behaviour
+changed: 68 IR files (klk itself, and the module programs at three targets, plain and `-g`) are
+byte-identical, before and after. They hold no generic closure: a frozen probe
+(p-52c4c569adc4f4a0) found the first version moving such symbols.
+
+### 149.3 MF1
+
+- **Parser**: `Use` has `ups`, `path`, `alias` and `at` (the written path); `use_decl`. dump.kl prints
+  them only where present, so no stored dump changes.
+- **Loader** (modules.kl): `ModInfo.dir`, the folder of a module's file, absolute and tidied by its
+  text; a module's name is the way from the program's folder to it (paths.kl `between`), so it doesn't
+  depend on which `use` came first. Identity is the canonical path, as before. `ModUse.name` is the
+  bound name.
+- **merge.kl and the checker** already mapped a bound name to a module. What names a module in a
+  message now says its own name, and what tells the reader to write something says it as this file
+  would (`word_needed`, `use_said`, `written_key`).
+- **`Modules.bases`**: a type written `shapes.Fib.Item` becomes `geo.shapes.Fib.Item`, and the text no
+  longer says where the item's key ends (`geo` may be a type of the file). merge.kl knows, and records
+  it by the type's node; `projection_parts` asks there first.
+- **`unused_import`** compares bound names.
+- **Doc tests** add `use MODULE;` to a module's example unless it has one (`use geo.shapes;` isn't one
+  of module `geo`). The guide's extractors (expect.py, tests/guide/mod.rs) make geo/shapes.kl of a
+  `kl module=geo/shapes` block.
+
+### 149.4 The language server until MF2
+
+Hover, definition, references, symbols, diagnostics and quick fixes work by position and module, and
+work on folders. What else changed:
+
+- An analysis' context names a program's modules as the document's own folder would (`super.util`).
+- `use geo.` completes nothing yet; `use geo.shapes.{` completes the module's items.
+- **Rename refuses** when a file in another folder may see the changed names (`not_far`): some `use`
+  by a path names the declaring file, or a module beside it that loads it; and the same for every
+  other file the rename edits (a trait's method declared elsewhere). The files searched are the open
+  documents and every `.kl` file under the nearest folder above with a `.git`, else the highest folder
+  above that holds a `.kl` file (hidden folders and links to folders left out). The `use`s are read
+  from the tokens, so a syntax error hides none. Names no folder reaches rename as before.
+- The limit: 10,000 files or 4,000 folders. Past it the rename is refused only if a `use` by a path
+  was seen among those read or open; with none seen it goes ahead, as before MF1. MF2 will know the
+  workspace's root.
+
+### 149.5 Departures from the design, and limits
+
+- `Use.at` and `Modules.bases` are new; `ModInfo.folder` is `dir`.
+- The design's rule for names (tidied by text) is used for the folder too: in a folder reached through
+  a link, `super.` goes back to where the link is, not to the link's target.
+- A list binds the module as well (`use net.util.{send};` binds `util`), as before, so two folders'
+  `util` can't both have lists: one needs `use net.util as net_util;` and qualified names. The error's
+  help says so.
+- `klc doc` names a page geo_shapes.html (`geo_shapes-module.html` beside a geo_shapes.kl), not
+  geo.shapes.html; grouping the index by folder, and a link written `[shapes.Rect]`, are MF2's.
+- A C header names a struct by its key with `_`: `geo.shapes.Rect` is `geo_shapes_Rect`, and so is a
+  `Rect` of a module geo_shapes.kl. Both in one library's interface give a header the C compiler
+  refuses (as module `a`'s `b_C` and module `a_b`'s `C` did before).
+
+### 149.6 Records changed, and the checks
+
+No stored IR digest changed. Stored answers that changed, each read against main's klc:
+
+- `modules_clash/main.kl` (build, doc, and its language server records: gen, multidoc in both
+  orders): the clash's help adds "or give the module another name in this file: `use wheel as
+  wheel_mod;`".
+- Language server records where a `use X.` has no `{` yet (18 of them, and odd_names): completion after the `.`
+  offered X's items, and gives nothing now, since `use X.Item` says a file X/Item.kl. In review_d3a
+  and review_d3b the unfinished `use` is also another syntax error (it reads the next line's word into the
+  path, then "expected `;`"), as in odd_names, whose note says `use x.kl.{a, b};`. A next line
+  that is itself a `use NAME` isn't read into the path.
+- Lines moved: the records of README.md's, chapter 13's and chapter 21's programs have new keys;
+  main's klc gives the new keys' answers too (their file names are in the IR).
+
+The new tests' records are added: tests/run/folders and folders_ffi, tests/fail/folders_*,
+tests/klctest/folders, tests/debug/folders, tests/lint/folders, tests/lsp/folders.
+
+Passed: bootstrap/build.sh (the fixed point), fmt, lint, `sh6.py sites`, `rename_p9b.py --check`, the 68 IR
+files again, and `gates.sh --only build-info,corpus,expect,lint,lintrepo,unitgold,unittests,frozen,
+lspgold,fixedpoint`; and the suite's `folders`, `debug`, `klctest`, `guide-13` and `modules`. The full
+gates wait for the review.

@@ -633,28 +633,31 @@ exit 0
 == run guide/guide-13-modules-L181/main.kl
 exit 0
 
-== run guide/guide-13-modules-L267.kl
+== run guide/guide-13-modules-L247/main.kl
 exit 0
 
-== run guide/guide-13-modules-L301.kl
+== run guide/guide-13-modules-L360.kl
 exit 0
 
-== run guide/guide-13-modules-L329.kl
-exit 0
-
-== run guide/guide-13-modules-L372.kl
+== run guide/guide-13-modules-L394.kl
 exit 0
 
 == run guide/guide-13-modules-L40/main.kl
 exit 0
 
-== run guide/guide-13-modules-L456/main.kl
+== run guide/guide-13-modules-L422.kl
 exit 0
 
-== run guide/guide-13-modules-L560/main.kl
+== run guide/guide-13-modules-L465.kl
 exit 0
 
-== run guide/guide-13-modules-L667/main.kl
+== run guide/guide-13-modules-L549/main.kl
+exit 0
+
+== run guide/guide-13-modules-L653/main.kl
+exit 0
+
+== run guide/guide-13-modules-L760/main.kl
 exit 0
 
 == run guide/guide-14-programs-on-linux-L145.kl
@@ -857,7 +860,7 @@ exit 0
 == run guide/guide-21-reference-L10.kl
 exit 0
 
-== run guide/guide-21-reference-L1300.kl
+== run guide/guide-21-reference-L1309.kl
 exit 0
 
 == run guide/guide-22-editing-and-debugging-L550.kl

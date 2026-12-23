@@ -1289,7 +1289,7 @@ fn empty_module() -> ast.Module {
 }
 
 fn empty_modules() -> merge.Modules {
-    merge.Modules { list: [], imports: [], items: collections.HashMap.new(), keys: collections.HashSet.new(), devices: collections.HashSet.new(), j_regions: [] }
+    merge.Modules { list: [], imports: [], items: collections.HashMap.new(), keys: collections.HashSet.new(), devices: collections.HashSet.new(), j_regions: [], bases: collections.HashMap.new() }
 }
 
 /// The type tables as the index (ide.kl `Index`) keeps them: the parameters and traits as at

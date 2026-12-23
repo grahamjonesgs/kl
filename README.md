@@ -1569,7 +1569,10 @@ fn mul(a: i64, b: i64) -> i64 { a * b }               shapes.Kind.Wide => {}
 
 - **Finding modules**: `use NAME;` takes NAME.kl in the directory of the
   file that says it, else klc's built-in library lib/NAME.kl (a built-in
-  library finds only built-in ones); both is an error naming both. Modules
+  library finds only built-in ones); both is an error naming both. `use
+  geo.shapes;` takes geo/shapes.kl from there (its items are `shapes.x`),
+  `use super.util;` util.kl one folder up, and `as` gives a module another
+  name in the file; none of these ever finds a library. Modules
   may use modules, not in a cycle (the error names it); each is read and
   compiled once, however many use it, so its globals exist once. `klc
   build main.kl` reads every module it reaches: a program is still

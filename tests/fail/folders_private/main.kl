@@ -1,0 +1,44 @@
+// Messages about a folder's module name it whole, `geo.shapes`, and say what this file would
+// write (SELF_HOSTING_PLAN §149).
+use geo.shapes as sh;
+use geo.maths.{mul};
+use geo.show;
+
+struct mul { n: i64 }
+
+fn main() {
+    sh.hidden();
+    sh.nothing();
+    let r = sh.Rect { w: 1, k: 2 };
+    let q: sh.Rect.Item = 1;
+    r.secret();
+    r.shown();
+    print(shapes.Rect.new(), Rect, "\n");
+    let s: sh.Rcet = r;
+}
+
+impl sh.Rect {
+    fn more(self) {}
+}
+
+// error: main.kl:4:16: error: `use geo.maths.{mul}` brings in `mul`, but this module defines a struct `mul` too
+// error: = help: rename one, or leave `mul` out of the list and write `maths.mul`
+// error: main.kl:10:8: error: the function `hidden` is private to module `geo.shapes`
+// error: main.kl:11:8: error: module `geo.shapes` has no item `nothing`
+// error: = note: its `pub` items are: `Rect`
+// error: main.kl:12:29: error: struct `geo.shapes.Rect` has no field `k`
+// error: main.kl:13:20: error: `geo.shapes.Rect` has no associated type `Item`
+// error: = note: no trait `geo.shapes.Rect` implements gives it one
+// error: main.kl:14:7: error: the method `secret` of `geo.shapes.Rect` is private to module `geo.shapes`
+// error: main.kl:15:7: error: a `geo.shapes.Rect` has no method `shown` here
+// error: = note: the trait `geo.traits.Show` has it, and a trait's methods are found only where the trait is seen
+// error: = help: add `use geo.traits;`
+// error: main.kl:16:11: error: unknown name `shapes`
+// error: main.kl:16:30: error: unknown name `Rect`
+// error: = help: `Rect` is module `geo.shapes`'s: write `sh.Rect`, or bring it in with `use geo.shapes.{Rect};`
+// error: main.kl:17:12: error: module `geo.shapes` has no item `Rcet`
+// error: = note: its `pub` items are: `Rect`
+// error: = help: did you mean `sh.Rect`?
+// error: main.kl:20:6: error: methods of `sh.Rect` can only be defined in module `sh`
+// error: = note: an `impl` block must be in the same module as its type, so a type's methods are all in one place
+// error: = help: write a function here that takes a `sh.Rect`, or add the method in module `sh`

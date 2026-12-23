@@ -1,0 +1,13 @@
+use traits;
+
+pub struct Rect { w: i64 }
+
+fn hidden() {}
+
+impl Rect {
+    fn secret(self) {}
+}
+
+impl traits.Show for Rect {
+    fn shown(self) {}
+}

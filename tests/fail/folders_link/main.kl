@@ -1,0 +1,14 @@
+// One file has one name (SELF_HOSTING_PLAN §149): a link to a file, or a link to its folder, would
+// give it another.
+use geo.a;
+use geo.b;
+use link.a as c;
+
+fn main() {
+    a.f();
+}
+
+// error: = note: a file is one module, with one name: its file's (one of the two names is a link to the other)
+// error: = help: write `use geo.a;`
+// error: = note: a file is one module, with one name: its file's (one of the two names is a link to the other)
+// error: = help: write `use geo.a;`

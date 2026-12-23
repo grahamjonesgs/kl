@@ -1,0 +1,19 @@
+#[repr(packed)]
+pub struct Pt { tag: u8, x: i64 }
+
+pub union Word { all: i64, low: u8 }
+
+pub extern var geo_count: i64;
+
+pub extern fn scale(n: i64) -> i64;
+pub extern fn via_c(p: *const Pt) -> i64;
+
+pub fn scaled(n: i64) -> i64 {
+    unsafe { scale(n) }
+}
+
+pub export fn from_c(p: *const Pt) -> i64 {
+    var w = Word { all: 0 };
+    w.low = p.tag;
+    p.x + unsafe { w.all }
+}

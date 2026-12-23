@@ -1904,6 +1904,17 @@ status 0
 == lint tests/run/fn_values.kl
 status 0
 
+== lint tests/run/folders/main.kl
+status 0
+err| tests/run/folders/main.kl:67:9: warning: `fib` is never changed, so it needn't be a `var`
+err| 67 |     var fib = shapes.Fib { a: 0, b: 1 };
+err|    |         ^^^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
+
+== lint tests/run/folders_ffi/main.kl
+status 0
+
 == lint tests/run/for_loops.kl
 status 0
 err| tests/run/for_loops.kl:18:9: warning: `x` is never read

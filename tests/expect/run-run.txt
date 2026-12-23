@@ -816,6 +816,12 @@ exit 0
 == run tests/run/fn_values.kl
 exit 0
 
+== run tests/run/folders/main.kl
+exit 0
+
+== run tests/run/folders_ffi/main.kl
+exit 0
+
 == run tests/run/for_loops.kl
 exit 0
 

@@ -791,6 +791,10 @@ fn complete(a: *Analysis, uri: str, off0: i64, target: str) -> [dyn]Json {
         }
     }
     if start > 0 && t[start - 1] == '.' {
+        // (`use geo.`: a folder's modules aren't offered yet.)
+        if starts_with(lt, "use ") && !has(lt, "{") {
+            return [];
+        }
         return complete_member(a, uri, ps - 1, b + off, target);
     }
     // Inside `Trait<` (a bound, an `impl`'s header: milestone I-b): its associated types'
@@ -1491,8 +1495,8 @@ fn use_list(a: *Analysis, uri: str, name: str, off: i64, target: str) -> [dyn]Js
     let pt = format(t[..ls], "use ", name, ";", t[le..]);
     var p = probe(a, uri, pt, target);
     var m = -1;
-    for k in 0..p.mm.list.len {
-        if p.mm.list[k].name[..] == name {
+    for k in 1..p.mm.list.len {
+        if modules.context_name(&p.mm.list[p.home()], &p.mm.list[k]) == name {
             m = k;
             break;
         }
@@ -1738,7 +1742,8 @@ fn complete_member(a: *Analysis, uri: str, pdot: i64, poff: i64, target: str) ->
                 if chain.len == 1 {
                     return pub_items(a, m);
                 }
-                let key = format(root, ".", chain[1]);
+                let mi = &a.mm.list[m];
+                let key = format(if mi.builtin { root[..] } else { mi.name[..] }, ".", chain[1]);
                 if chain.len == 2 {
                     let id = enum_named(a, key[..]);
                     if id >= 0 {

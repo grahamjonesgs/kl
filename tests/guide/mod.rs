@@ -215,7 +215,10 @@ pub fn extract(guide_dir: &Path, out_dir: &Path) -> Result<Extracted, String> {
                     let dir = out_dir.join(format!("guide-{stem}-L{}", b.line));
                     std::fs::create_dir_all(&dir).unwrap();
                     for (name, body, _) in modules.drain(..) {
-                        std::fs::write(dir.join(format!("{name}.kl")), body).unwrap();
+                        // (`module=geo/shapes`: a module in a folder.)
+                        let f = dir.join(format!("{name}.kl"));
+                        std::fs::create_dir_all(f.parent().unwrap()).unwrap();
+                        std::fs::write(f, body).unwrap();
                     }
                     for (name, body, _) in c_files.drain(..) {
                         std::fs::write(dir.join(&name), body).unwrap();

@@ -1,0 +1,4 @@
+// The program's own `maths`; geo/maths.kl is another.
+pub fn sq(n: i64) -> i64 {
+    n * n
+}

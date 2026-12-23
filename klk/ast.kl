@@ -108,11 +108,34 @@ pub struct ConstDecl {
     span: Span,
 }
 
+/// `use NAME;`, `use NAME.{a, b};` or `use NAME as OTHER;`, where the module may be in a folder
+/// (`use geo.shapes;`, `use super.util;`: SELF_HOSTING_PLAN §149).
 pub struct Use {
+    /// The module's own name, the path's last word.
     name: Ident,
     names: List,
     listed: bool,
     span: Span,
+    /// How many `super.` the path starts with: folders up from the file's.
+    ups: i64,
+    /// The folders before `name` (idents), outermost first.
+    path: List,
+    /// `as OTHER`: the module's name in this file.
+    alias: Option<Ident>,
+    /// The whole path as written (`name`'s span without one).
+    at: Span,
+}
+
+impl Use {
+    /// The name the file uses the module by: `as`'s, else the path's last word.
+    pub fn bound(self) -> Ident {
+        self.alias.unwrap_or(self.name)
+    }
+
+    /// Does it name a folder (or go up one)?
+    pub fn far(self) -> bool {
+        self.ups > 0 || self.path.len > 0
+    }
 }
 
 /// A module part's declaration (P8b, SELF_HOSTING_PLAN §110): `part NAME;` in the module's own

@@ -1,0 +1,13 @@
+use super.util;
+
+pub fn square(n: i64) -> i64 {
+    n * n
+}
+
+test fn squares() {
+    assert_eq(square(util.two()), 4);
+}
+
+test fn panics_here() {
+    assert_eq(square(3), 8);
+}

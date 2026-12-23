@@ -148,10 +148,12 @@ lexer.kl turns bytes into tokens; parser.kl builds an `Ast` (ast.kl). The AST ha
 (symtab.kl). A node copies as a value, and one `Ast` holds every module of the program, with all
 files sharing one position space so that a `Span` (diag.kl) alone names a place in any file.
 
-modules.kl loads the program's files (`use NAME;` finds NAME.kl beside the importing file, else
-the library) and the library, lexing and parsing each as it is read (`load_files`). The library
-text is embedded in the executable (libtext.kl): no library is read from the disk, so a `klc` is
-one self-contained file. merge.kl joins the modules
+modules.kl loads the program's files (`use NAME;` finds NAME.kl beside the importing file, else the
+library; `use geo.shapes;` finds geo/shapes.kl from there, `use super.util;` ../util.kl, never the
+library) and the library, lexing and parsing each as it is read (`load_files`). A module's name is
+its path from the program's directory with dots (`geo.shapes`), whatever the file that uses it calls
+it. The library text is embedded in the executable (libtext.kl): no library is read from the disk,
+so a `klc` is one self-contained file. merge.kl joins the modules
 into a single tree: each item gets a key (`f`, `m.f`, a method `Type::f`, an `impl`'s `impl#N::f`),
 `use m.{a}` lists become imports, and every qualified name is checked and replaced by its key.
 

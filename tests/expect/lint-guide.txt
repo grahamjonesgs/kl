@@ -635,28 +635,31 @@ status 0
 == lint guide/guide-13-modules-L181/main.kl
 status 0
 
-== lint guide/guide-13-modules-L267.kl
+== lint guide/guide-13-modules-L247/main.kl
 status 0
 
-== lint guide/guide-13-modules-L301.kl
+== lint guide/guide-13-modules-L360.kl
 status 0
 
-== lint guide/guide-13-modules-L329.kl
-status 0
-
-== lint guide/guide-13-modules-L372.kl
+== lint guide/guide-13-modules-L394.kl
 status 0
 
 == lint guide/guide-13-modules-L40/main.kl
 status 0
 
-== lint guide/guide-13-modules-L456/main.kl
+== lint guide/guide-13-modules-L422.kl
 status 0
 
-== lint guide/guide-13-modules-L560/main.kl
+== lint guide/guide-13-modules-L465.kl
 status 0
 
-== lint guide/guide-13-modules-L667/main.kl
+== lint guide/guide-13-modules-L549/main.kl
+status 0
+
+== lint guide/guide-13-modules-L653/main.kl
+status 0
+
+== lint guide/guide-13-modules-L760/main.kl
 status 0
 
 == lint guide/guide-14-programs-on-linux-L145.kl
@@ -874,7 +877,7 @@ status 0
 == lint guide/guide-21-reference-L10.kl
 status 0
 
-== lint guide/guide-21-reference-L1300.kl
+== lint guide/guide-21-reference-L1309.kl
 status 0
 
 == lint guide/guide-22-editing-and-debugging-L550.kl

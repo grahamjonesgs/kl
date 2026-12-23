@@ -1,0 +1,5 @@
+part shapes_more;
+
+pub struct Rect { w: i64 }
+
+pub unsafe fn area(r: *const Rect) -> i64 { r.w }

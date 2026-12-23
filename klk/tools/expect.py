@@ -523,6 +523,8 @@ def guide_extract(out_dir):
                 d = os.path.join(out_dir, f'guide-{stem}-L{b[1]}')
                 os.makedirs(d)
                 for name, t in modules:
+                    # (`module=geo/shapes`: a module in a folder.)
+                    os.makedirs(os.path.dirname(os.path.join(d, name)), exist_ok=True)
                     open(os.path.join(d, name + '.kl'), 'w').write(t)
                 for name, t in c_files:
                     open(os.path.join(d, name), 'w').write(t)
@@ -1003,6 +1005,9 @@ def test_jobs(ctx):
     for args in (['main.kl'], ['main.kl', '-O0', '-g', '--checked'], ['main.kl', '--filter', 'area'], ['main.kl', '--filter', 'nope'],
                  ['main.kl', '--filter', 'doubles', '--exact'], ['main.kl', '--filter', 'double', '--exact']):
         add('modules', args)
+    # Modules in folders (SELF_HOSTING_PLAN §149): the program's, and a program of tests in a folder.
+    for args in (['main.kl', '--filter', 'geo.shapes.'], ['tests/t.kl'], ['geo/shapes.kl']):
+        add('folders', args)
     for args in (['failing.kl', '--timeout', '0.5', '--', 'one', 'two words'], ['failing.kl', '--filter', 'sees_'], ['checked.kl', '--checked'],
                  ['checked.kl', '--filter', 'leaks'], ['select.kl'], ['exits.kl'], ['background.kl', '--timeout', '1'], ['none.kl'], ['broken.kl'],
                  ['failing.kl', '--target', 'klausscpu-linux']):
@@ -1034,7 +1039,7 @@ def test_jobs(ctx):
         def fn(ctx, jd, p=p, e=e):
             d = os.path.join(jd, 'd')
             if os.path.basename(p) == 'main.kl':
-                copy_files(os.path.dirname(p), d)
+                copy_tree(os.path.dirname(p), d)
                 os.remove(os.path.join(d, 'main.kl'))
             os.makedirs(d, exist_ok=True)
             shutil.copyfile(p, os.path.join(d, e.klc_test))

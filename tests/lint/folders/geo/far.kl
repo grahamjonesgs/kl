@@ -1,0 +1,6 @@
+// Alone, it is a program without `main`: `super.` leads up.
+use super.up;
+
+pub fn f() -> i64 {
+    up.n()
+}

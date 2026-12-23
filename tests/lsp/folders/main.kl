@@ -1,0 +1,23 @@
+// The rename session of modules in folders (tests/lsp/sessions/folders_rename.log).
+use geo.shapes as sh;
+use util;
+use beside;
+
+fn helper(n: i64) -> i64 {
+    n + beside.half(n)
+}
+
+struct Num {
+    n: i64,
+}
+
+impl sh.Big for Num {
+    fn big(self) -> i64 {
+        helper(self.n)
+    }
+}
+
+fn main() {
+    let r = sh.Rect.new(helper(3));
+    print(r.area(), util.twice(2), Num { n: 4 }.big(), "\n");
+}

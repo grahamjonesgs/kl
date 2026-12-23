@@ -83,6 +83,7 @@
 //!    reads, and checked again at its first use, where one that changed since the batch's
 //!    `check_disk` marks every document dirty (established here, relied on by the claim that
 //!    every answer and publish equals an eager restore's, that publish one batch sooner: §112.6).
+use modules;
 use os;
 use child;
 use diag;
@@ -1414,7 +1415,7 @@ impl Server {
             var context: [dyn]String = [];
             for i in 1..a.mods.len {
                 if i != mine {
-                    context.push(a.mods[i].name.clone());
+                    context.push(modules.context_name(&a.mods[mine], &a.mods[i]));
                 }
             }
             return (context, Some(p.clone()));

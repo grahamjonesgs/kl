@@ -46,6 +46,7 @@ use ast.{Ast, Module, Item, FnAbi, Recv, Ident, List};
 use ast;
 use symtab;
 use symtab.{Syms};
+use modules;
 use merge.{Modules};
 use merge;
 use types.{Tys, Type, View, IntTy, Builtin, BuiltinStruct, ParamOf, ParamDef, StructDef, EnumDef, VariantDef, Head, TraitMethod, TyInst, Sub, Why};
@@ -798,7 +799,7 @@ impl Names {
                     continue;
                 }
                 for u in mi.uses.iter() {
-                    if u.name == "os" && u.dep == Some(os) {
+                    if u.dep == Some(os) {
                         diags.push(
                             Diag.error(u.span, format("module `os` is for programs under Linux, and this one is built for bare metal (klausscpu-none)"))
                             .note(None, format("on bare metal there is no operating system: no arguments, files, environment or exit status"))
@@ -822,7 +823,7 @@ impl Names {
                 continue;
             }
             for u in mi.uses.iter() {
-                if u.name == lib && u.dep == Some(pm) {
+                if u.dep == Some(pm) {
                     diags.push(
                         Diag.error(u.span, format("module `", lib, "` is for programs under Linux, and this one is built for bare metal (klausscpu-none)"))
                         .note(None, format("on bare metal there is no operating system: ", what))
@@ -1021,7 +1022,7 @@ impl Names {
         if let Some(u) = self.mods.used(m, n) {
             return Some(
                 Diag.error(span, format("`", n, "` is a module, not a ", if what == "name" { "value" } else { what }))
-                .note(Some(u.span), format("`use ", n, ";` brings it in here"))
+                .note(Some(u.span), format("`", self.mods.use_said(m, u.dep, n), "` brings it in here"))
                 .help(format("its items are written `", n, ".name`")),
             );
         }
@@ -1030,10 +1031,13 @@ impl Names {
         }
         for u in self.mods.list[m].uses.iter() {
             let key = format(u.name, ".", n);
-            if u.dep.is_some() {
-                if let Some(it) = self.mods.item(&self.sy, key[..]) {
+            if let Some(dep) = u.dep {
+                // (Not an internal library's: its key isn't its name.)
+                let ik = if merge.internal(self.mods.list[dep].name[..]) { key.clone() } else { self.mods.item_key(dep, n) };
+                if let Some(it) = self.mods.item(&self.sy, ik[..]) {
                     if it.public {
-                        let d = Diag.error(span, format("unknown ", what, " `", n, "`")).help(format("`", n, "` is module `", u.name, "`'s: write `", key, "`, or bring it in with `use ", u.name, ".{", n, "};`"));
+                        let path = if merge.internal(self.mods.list[dep].name[..]) { u.name.clone() } else { modules.use_path(&self.mods.list[m], &self.mods.list[dep]) };
+                        let d = Diag.error(span, format("unknown ", what, " `", n, "`")).help(format("`", n, "` is module `", self.mods.shown_name(dep), "`'s: write `", key, "`, or bring it in with `use ", path, ".{", n, "};`"));
                         return Some(d.fix(format("write `", key, "`"), diag.edit1(span, key), "fix/names:module_note#1"));
                     }
                 }
@@ -2835,7 +2839,7 @@ impl Names {
             ast.TypeKind.Name(nsym) => {
                 let n = format(self.text(nsym));
                 if contains(n[..], ".") {
-                    if let Some(pp) = self.projection_parts(n[..], te.span, sc) {
+                    if let Some(pp) = self.projection_parts(te_id, n[..], te.span, sc) {
                         // The names' spans from the end (the base may be
                         // written otherwise than it reads).
                         var nms: [dyn]String = [];
@@ -5021,7 +5025,12 @@ fn count_dots(s: str) -> i64 {
 impl Names {
     /// `projection_base`: the dotted type `n` as a projection's start and
     /// the associated types' names after it.
-    fn projection_parts(var self, n: str, at: Span, sc: Scope) -> Option<ProjParts> {
+    fn projection_parts(var self, te_id: i64, n: str, at: Span, sc: Scope) -> Option<ProjParts> {
+        // (Through a folder's module or `as`: merge.kl knows where the item's key ends.)
+        if let Some(e) = self.mods.bases.get(&te_id) {
+            let e = *e;
+            return if e < n.len { Some(ProjParts { base: format(n[..e]), rest: format(n[e + 1..]) }) } else { None };
+        }
         let d = find_from(n, ".", 0);
         if d < 0 {
             return None;
