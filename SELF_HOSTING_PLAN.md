@@ -24672,6 +24672,36 @@ items, the differences were exactly `spill.none` and (klc-tools) `lsp_base.diagn
 `textfmt.dstr` (and `utf8_len` gone) and the lexer's message and `char_at`. Plain programs' IR
 doesn't change (the expect gate's IR digests).
 
+### 145.7 Full gates
+
+Build (`bootstrap/build.sh` inside the lock; log ~/.cache/kl-fx4-tmp/build-full.log) at 40beb101:
+the fixed point holds, IR_b == IR_c at both targets (84,414,078 bytes x86_64-linux, 84,414,787
+bytes klausscpu-linux). `rename_p9b.py --check`: renamed. `sh6.py sites`: 306 sites,
+sh6-sites.txt unchanged (nothing to commit). `build/klc lint -D warnings klk/main.kl klk/tools.kl`:
+silent. `build/klc fmt --check klk/*.kl`: clean.
+
+Full gates (a clean tree; `flock -o ~/.cache/kl-oracle-full.lock timeout 14400
+~/.cache/kl-heavy.sh klk/tools/gates.sh`; log ~/.cache/kl-fx4-tmp/gates-full.log): **PASS, all 16
+gates**, first run. No known flake showed, and nothing was stored.
+
+| gate | result |
+|---|---|
+| build-info, corpus | current, the stored corpus |
+| expect | 26,059 jobs, 0 differ, 0 stale |
+| lint (lint, lintfix) | 1,697 jobs, 0 differ |
+| lintrepo | clean |
+| lintrun | 1,415 jobs, 0 differ |
+| unitgold | 0 differ |
+| unittests | 106 passed, 0 failed |
+| lspgold | 5,683 jobs, 0 differ, 0 stale, 0 unstable |
+| lspnocache | 1,149 jobs (sampled), 0 differ |
+| frozen | 52,696 jobs, 0 differ, 0 property failures |
+| selfcheck | 10,203 jobs, 10,183 clean, 20 skipped |
+| props | 21,329 jobs, 0 differ |
+| applyfix | 3,816 jobs, 2,108 fixes, 0 differ (known: scope 2, still 3, syntax 1) |
+| fixedpoint (`--dumps`) | holds; stage-2 peaks 107 / 108 MB (x86_64 / klausscpu-linux), dumps at most 109 MB (klk D) |
+| suite | 16,685 passed, 0 failed; 0 categories skipped |
+
 ## 146. int18: P1g and FX3 (2026-12-23)
 
 int18 is main 9f50901b merged with `p1g` 643a6244 (comment fixes in klk/lsp*.kl and super.kl, §140.5)
