@@ -29,6 +29,7 @@ use diag.{Diag, Diags, Span};
 use diag;
 use attrs;
 use modules.{Env, Loaded, ModInfo};
+use symtab;
 use symtab.{Syms};
 use collections;
 use paths;
@@ -729,7 +730,7 @@ impl Merger {
                 );
             } else if let Some(im) = self.mods.import(&self.sy, m, n[..]) {
                 let key = self.text(im.key);
-                let d = dot(key[..]);
+                let d = symtab.mod_end(key[..]);
                 var from: String = [];
                 if d >= 0 {
                     from = format(key[..d]);

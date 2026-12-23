@@ -51,6 +51,7 @@ use cabi;
 use machine;
 use dynobj;
 use spill;
+use symtab;
 use textfmt;
 use debuginfo;
 
@@ -251,15 +252,19 @@ pub fn func_symbol(name: str) -> String {
     if let Some(i) = text.find(name, "::") {
         let ty = name[0..i];
         let f = name[i + 2..];
-        match text.find_char(ty, '.') {
-            Some(j) => append(&o, "\"kl.", ty[0..j], "::", ty[j + 1..], ".", f, "\""),
-            None => append(&o, "\"kl::", ty, ".", f, "\""),
+        let j = symtab.mod_end(ty);
+        if j >= 0 {
+            append(&o, "\"kl.", ty[0..j], "::", ty[j + 1..], ".", f, "\"");
+        } else {
+            append(&o, "\"kl::", ty, ".", f, "\"");
         }
         return o;
     }
-    match text.find_char(name, '.') {
-        Some(j) => append(&o, "\"kl.", name[0..j], "::", name[j + 1..], "\""),
-        None => append(&o, "kl.", name),
+    let j = symtab.mod_end(name);
+    if j >= 0 {
+        append(&o, "\"kl.", name[0..j], "::", name[j + 1..], "\"");
+    } else {
+        append(&o, "kl.", name);
     }
     o
 }

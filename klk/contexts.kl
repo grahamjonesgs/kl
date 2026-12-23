@@ -36,6 +36,7 @@ use device;
 use wide;
 use names;
 use merge;
+use symtab;
 
 /// INT_MASK's address, the interrupt controller's mask register (machine.kl's start-up code
 /// writes it too): a write of it is a fact a handler's rules read.
@@ -998,7 +999,7 @@ pub fn contexts(ck: *check.Ck) {
                 continue;
             }
             let name = written(ck, gname[..], at.lo as i64);
-            let dot = diag.find_from(gname[..], ".", 0);
+            let dot = symtab.mod_end(gname[..]);
             let decl = if dot >= 0 { format(gname[dot + 1..]) } else { gname.clone() };
             let gspan = ck.g.globals[gk].span;
             var d = Diag.error(at, format("`", name, "` is used by ", what, " and ", how, " by the main program, so it must be `shared`"))
@@ -1655,7 +1656,7 @@ pub fn linux_library_uses(ck: *check.Ck) {
         let r = tr[t];
         let at = ts[t];
         let name = hir.shown(ck.g.funcs[lc.callee].key[..]);
-        let dot = diag.find_from(name[..], ".", 0);
+        let dot = symtab.mod_end(ck.g.funcs[lc.callee].key[..]);
         let lib = if dot >= 0 { format(name[..dot]) } else { name.clone() };
         let full = ck.g.regs[r].full_name.clone();
         let hex = device.hex_upper(wide.Wide.of(ck.g.regs[r].addr));

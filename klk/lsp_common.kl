@@ -25,6 +25,7 @@
 use diag;
 use diag.{Span, Diags};
 use ast;
+use symtab;
 use symtab.{Syms};
 use lexer;
 use lexer.{Tok};
@@ -1348,7 +1349,7 @@ pub fn traits_seen(a: *const Analysis, pos: i64, qualified: bool) -> [dyn]SeenTr
         // Milestone I: the prelude's new traits (`From`, ...) as W's, unless hidden; a library's
         // (`$ops`) as `ops.Add` where the module uses it.
         let n = td.name[..];
-        let dot = diag.find_from(n, ".", 0);
+        let dot = symtab.mod_end(n);
         let lib = if dot >= 0 { n[..dot] } else { "" };
         let bare = if dot >= 0 { n[dot + 1..] } else { n };
         if lib == "$prelude" {

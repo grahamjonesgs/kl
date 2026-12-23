@@ -44,6 +44,7 @@ use ide;
 use trimtext;
 use ast.{Ast, Module, Item, FnAbi, Recv, Ident, List};
 use ast;
+use symtab;
 use symtab.{Syms};
 use merge.{Modules};
 use merge;
@@ -446,11 +447,7 @@ pub struct DynPend {
 
 /// `bare`: a key without its module (`m.f` is `f`).
 pub fn bare(key: str) -> str {
-    let i = find_from(key, ".", 0);
-    if i < 0 {
-        return key;
-    }
-    key[i + 1..]
+    key[symtab.mod_end(key) + 1..]
 }
 
 /// The C symbol of an `extern fn` or `export fn` keyed `key`: its own name (`c.strlen` is
@@ -681,7 +678,7 @@ impl Names {
     /// `item_key`'s module part is internal (the prelude's).
     fn internal_item(self, key: i64) -> bool {
         let k = self.text(key);
-        let i = find_from(k, ".", 0);
+        let i = symtab.mod_end(k);
         i > 0 && is_internal(k[..i])
     }
 

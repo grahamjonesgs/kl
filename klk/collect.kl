@@ -28,6 +28,7 @@ use diag.{Diag, Diags, Span, find_from, starts_with};
 use diag;
 use ast.{Ast, Module, Item, FnAbi, FnDecl};
 use ast;
+use symtab;
 use symtab.{Syms};
 use merge.{Modules};
 use types.{Type, View, IntTy, Builtin};
@@ -415,7 +416,7 @@ fn c_names(g: *Names, klrt: str, diags: *Diags) {
                     let there_key = if swap { key.clone() } else { pkey.clone() };
                     var lib: String = [];
                     if module_builtin(g, there) {
-                        let dot = find_from(there_key[..], ".", 0);
+                        let dot = symtab.mod_end(there_key[..]);
                         let m = if dot >= 0 { there_key[..dot] } else { there_key[..] };
                         lib = format(" (in klc's library `", m, "`)");
                     }
