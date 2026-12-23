@@ -24190,3 +24190,99 @@ lexer's continuation check, `block`'s order): every one now fails a test
 (parse_recovery_one_error_per_statement, parse_struct_literal_restriction,
 parse_device_registers and parse_devices_handlers_uses_and_parts, lex_invalid_utf8,
 parse_nesting_limit).
+
+## 143. FX3: the nesting limit's second error, invalid UTF-8 in the lexer (2026-12-23)
+
+Branch `fx3` from ut1 f2bfdea0 (main fcdb7579). The two bugs UT1 found (§142.3, with the
+review's wider scope of the second, §142.5 m6) are fixed; UT1's tests that pinned them now state
+the fixed behaviour. The UT1 review's fix-ups are on the same branch (§142.5).
+
+### 143.1 The nesting limit's second error (parser.kl `block`)
+
+`block` took its `{` (`expect`) and then asked `enter`; refused past MAX_NESTING, it returned
+with the `{` taken. `sync_stmt`, whose brace count starts at 0, then closed the enclosing block at
+the refused block's `}`, every enclosing block closed one `}` early, and the last `}` was reported
+again at the top level: 520 nested `{` gave two errors. Now `block` asks `enter` while the `{` is
+still the next token (the same check and error as `expect`'s when it isn't one), so a refused
+block leaves its `{` to `sync_stmt`, which skips the block whole: one error, and the items after
+it are kept. The error's span moves from the token after the refused `{` to the `{` itself, as
+for parentheses (`expr` enters before its `(`).
+
+parse_nesting_limit states it: 520 nested `{` and a function after them give the one error at
+519..520, and both functions are kept.
+
+### 143.2 Invalid UTF-8 in the lexer
+
+`char_at` took `utf8_len(lead)` bytes at a byte that wasn't ASCII, without looking at them, and
+`utf8_len` gave 2, 3 or 4 by the lead byte's range alone (every byte from 0xf0 up 4). So a bad
+lead byte (`\xffbcd`) or a valid one cut short (`\xc3a`) swallowed the bytes after it into one
+error token, and the message quoted the raw bytes, invalid UTF-8 that json.kl `quote` passed to
+the language server's client. Only the language server meets such text, for a file it reads from
+disk: D3 refuses it before lexing in builds (paths.kl `utf8_error`), and `klc fmt` refuses it too
+("not UTF-8 text").
+
+- diag.kl `utf8_len_at(s, i)`: the length of the valid character at `i`, or 0 (D3's rules: no
+  overlong form, surrogate or code point past U+10FFFF). paths.kl `valid_up_to` is now a loop over
+  it (its own copy of the table went), so D3 and the lexer judge alike.
+- The lexer's `bad_utf8(i)`: 0 if a character starts at `i`, else the bad byte, or the lead byte
+  with the continuation bytes it did get, plus the continuation bytes after it (they start
+  nothing). `bad_utf8_error` reports that run as one error, ``invalid UTF-8 (byte `\xHH`)``
+  naming its first byte (FX1's echo; D3 also names the first byte), and lexing resumes after it.
+  So `\xffbcd` is an error and `bcd`; `\xc3a` an error and `a`; a surrogate `\xed\xa0\x80` one
+  error; `\xfe\xfd` two.
+- It is checked where the lexer meets a byte above 0x7f outside a literal's contents: an
+  unexpected character, the character after a backslash in a string or character literal (it
+  swallowed the closing quote before), and a character literal's character. A valid non-ASCII
+  character keeps its old message (`unexpected character `é``, `unknown escape`, `character
+  literal must be one byte (ASCII)`). Bytes inside a string literal's text or a comment pass
+  through unreported, as before.
+- `utf8_len` went (only the lexer used it); `char_at` now gives a valid character only, and its
+  `?` for a stray continuation byte (the Rust klc's display) went with it: such a byte is
+  `\x80` now.
+- json.kl `quote` writes each byte of invalid UTF-8 as `�`, so the server's JSON is UTF-8
+  whatever text a message quotes; valid text is written as before.
+
+Tests: lex_invalid_utf8 rewritten (stray continuation bytes, bytes that start nothing, valid lead
+bytes cut short before ASCII, before a lead byte and at the end, an overlong form, a surrogate,
+two bad bytes, a backslash and a character literal); diag.utf8_char_lengths (every limit of
+`utf8_len_at`); json_numbers_and_escapes (`quote` on invalid UTF-8).
+
+### 143.3 Records
+
+None changed: expect (26,059 jobs), lint (1,697), unitgold (777 programs), lspgold (5,683) and
+frozen (52,696, the probes and the fmt, Markdown and gen-board mutants) all give 0 differences, so
+nothing was stored. Why none involve the two cases:
+
+- No stored input brings invalid UTF-8 to the lexer: the corpus's builds stop at D3, `klc fmt`
+  (and so its mutants) refuses such text before lexing, and no language-server session meets
+  any (0 differences).
+- The stored nesting-limit records are of match arms (tests/fail/nest_match_arm_deep), patterns
+  (nest_pattern_deep) and expressions, not of `{` blocks refused by `block`; each already gave
+  one error, and its span is unchanged.
+
+### 143.4 Checks
+
+| check | result |
+|---|---|
+| `bootstrap/build.sh` (under the lock) | the fixed point holds: x86_64-linux 84,423,864 bytes, klausscpu-linux 84,424,573 |
+| normal builds' IR, test code in and out (the same klc, `--emit-ll`; the tree against a copy with UT1's and FX3's test code removed, i.e. fcdb7579 plus the two fixes) | byte-identical, all four: klk/main.kl 84,423,864 / 84,424,573, klk/tools.kl 117,855,322 / 117,856,527 (x86_64-linux / klausscpu-linux) |
+| `klc lint -D warnings klk/main.kl klk/tools.kl` | silent |
+| `klc fmt --check klk/*.kl` | clean |
+| `sh6.py sites` | 306 sites; 5 parser.kl lines moved by 7 (`block`), nothing else |
+| deliberate breaks (§142.5: the review's M3, M6, M8, M9, and both fixes undone) | each fails a test |
+
+gates.sh `--only build-info,corpus,expect,unittests,unitgold,lint,frozen,lspgold,fixedpoint`,
+run under the lock at 7b3a3e59: **PASS**.
+
+| gate | result |
+|---|---|
+| build-info | current |
+| expect | 26,059 jobs, 0 differ |
+| lint | 1,697 jobs, 0 differ |
+| unitgold | 777 programs, 0 differ |
+| unittests | klk/main.kl 87 passed (85 before), klk/tools.kl 102 passed (100 before) |
+| lspgold | 5,683 jobs, 0 differ |
+| frozen | 52,696 jobs, 0 differ |
+| fixedpoint (`--dumps`) | holds; peaks 109,988 / 111,548 KiB (x86_64 / klausscpu-linux; ceiling 123,904) |
+
+The full gates were not run, because the brief stops before them.
