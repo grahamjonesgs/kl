@@ -147,7 +147,8 @@ static int sig_host(int64_t s)
 #endif
 
 /* glibc's and musl's errno, for a Kl program that declares it (klk's own
- * modules do): a copy with Linux's number, to be read, not written. */
+ * modules do): a copy with Linux's number as of this call, to be read at
+ * once; neither writing it nor keeping the pointer reaches errno. */
 int *__errno_location(void)
 {
 	static _Thread_local int copy;
@@ -765,7 +766,11 @@ static void every_stop(void)
 
 /* `every MS ms { body }`: called by main before the program starts. The
  * body runs from SIGALRM, every MS ms (the first time MS ms from now).
- * While it runs, SIGALRM is blocked, so it doesn't nest. */
+ * While it runs, SIGALRM is blocked, so it doesn't nest.
+ * setitimer's timer outlives exec: a program that calls C's execv itself
+ * (lib/ never does; a child it starts has no timer) must first turn it off
+ * with setitimer(ITIMER_REAL), or SIGALRM ends the new program. So it is
+ * for several handlers on macOS (every_arm); a POSIX timer ends at exec. */
 void kl_every_start(int64_t ms, void (*body)(void))
 {
 	every_fn = body;

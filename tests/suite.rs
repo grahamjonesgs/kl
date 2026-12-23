@@ -110,6 +110,8 @@
 //!   driver has KLMMIO_WAITABLE).
 //! - the runtime's Linux backend works against tests/shim/klmmio.c, a fake
 //!   driver (`wait change`'s KLMMIO_WAIT calls, retries and fallbacks).
+//! - the runtime's own functions for errno, the clock, signals and timers do
+//!   what lib/ expects of the host (tests/rt/host.c; also run by hand on a Mac).
 //! - klc behaves as on the board with KLC_HOST=klausscpu-linux (K6: no
 //!   x86_64, bare metal only with a kit, the board's clang).
 //!   tests/board-native.sh tests the real thing on the board.
@@ -1168,6 +1170,29 @@ fn board_host_in(dir: &Path) -> Result<(), String> {
         let elf = std::fs::read(dir.join("hello")).unwrap_or_default();
         if !o.status.success() || !elf.starts_with(b"\x7fELF") || elf.get(18..20) != Some(&[0x43, 0x4b]) {
             return Err(format!("a klausscpu-linux build on the board failed:\n{}", show(&o.stderr)));
+        }
+    }
+    Ok(())
+}
+
+/// klrt.c's functions that meet the host system (tests/rt/host.c, which includes it): errno's
+/// numbers, the clock, sleeping, the executable's path, signals, several `every` handlers; plain
+/// and checked.
+fn runtime_host() -> Result<(), String> {
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("kl-tests/rt-host");
+    let clang = std::env::var_os("KLC_CLANG").unwrap_or_else(|| "clang".into());
+    for (name, flags) in [("plain", &[][..]), ("checked", &["-DKL_LEAK_CHECK", "-DKL_CHECKED"][..])] {
+        let d = dir.join(name);
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let exe = d.join("host");
+        let o = Command::new(&clang).args(["-O1", "-DKL_MMIO_MOCK", "-DKL_PROCESS"]).args(flags).arg(crate::repo().join("tests/rt/host.c")).arg("-o").arg(&exe).output().map_err(|e| format!("can't run clang: {e}"))?;
+        if !o.status.success() {
+            return Err(format!("tests/rt/host.c ({name}) didn't build:\n{}", show(&o.stderr)));
+        }
+        let o = Command::new(&exe).arg(&d).output().map_err(|e| format!("can't run {}: {e}", exe.display()))?;
+        if !o.status.success() || show(&o.stdout).lines().last() != Some("host ok") {
+            return Err(format!("tests/rt/host.c ({name}): {}\n{}{}", o.status, show(&o.stdout), show(&o.stderr)));
         }
     }
     Ok(())
@@ -2862,6 +2887,7 @@ fn main() {
             jobs.push(("export fn can't take a C library name the runtime or f64 code calls".into(), Box::new(runtime_symbols_reserved)));
         }
         jobs.push(("the Linux runtime against a fake driver".into(), Box::new(linux_backend)));
+        jobs.push(("the runtime and the host system (tests/rt/host.c)".into(), Box::new(runtime_host)));
         if sibling("klaussCPU/MMIO_MAP.md").exists() {
             jobs.push(("lib/board.kl is current".into(), Box::new(board_kl_current)));
             jobs.push(("gen-board errors".into(), Box::new(gen_board_errors)));
