@@ -99,6 +99,7 @@ use lint_fix.{FileEdit};
 use lint_fix;
 use lint_scope;
 use lintnames;
+use targets.{TARGET_LIST, NO_DRIVER, no_driver, is_target, is_hosted};
 
 let ALLOW: i64 = lintnames.ALLOW;
 let WARN: i64 = lintnames.WARN;
@@ -276,8 +277,8 @@ pub fn run(args: []const str) -> i64 {
             if a == "--config" {
                 o.config = Some(format(v));
             } else if a == "--target" {
-                if v != "x86_64-linux" && v != "klausscpu-linux" && v != "klausscpu-none" {
-                    return usage_error(format("unknown target `", v, "` (x86_64-linux, klausscpu-linux or klausscpu-none)")[..]);
+                if !is_target(v) {
+                    return usage_error(format("unknown target `", v, "` (", TARGET_LIST, ")")[..]);
                 }
                 o.target = format(v);
             } else if a == "--mmio" {
@@ -308,6 +309,9 @@ pub fn run(args: []const str) -> i64 {
             o.files.push(format(a));
         }
     }
+    if no_driver(o.target[..], o.mmio == Some(format("linux"))) {
+        return usage_error(NO_DRIVER);
+    }
     if o.lib {
         if o.files.len > 0 {
             return usage_error("--lib lints klc's embedded library: give no file with it");
@@ -322,7 +326,7 @@ pub fn run(args: []const str) -> i64 {
         // `baremetal_uses`'s, `os` and the process family, and must be kept in step with it; a
         // Linux library missing here fails `--lib --target klausscpu-none` with its error.)
         for n in modules.LIBRARY_NAMES {
-            if o.target == "klausscpu-none" && (n == "os" || n == "process" || n == "fs" || n == "child") {
+            if !is_hosted(o.target[..]) && (n == "os" || n == "process" || n == "fs" || n == "child") {
                 continue;
             }
             o.files.push(format(LIB_DIR, "/lib_", n, ".kl"));

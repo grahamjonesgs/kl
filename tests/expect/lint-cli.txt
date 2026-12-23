@@ -744,7 +744,7 @@ out| needless_var_self clarity warn
 
 == lint-cli --target z80 x.kl
 status 2
-err| klc lint: unknown target `z80` (x86_64-linux, klausscpu-linux or klausscpu-none)
+err| klc lint: unknown target `z80` (x86_64-linux, klausscpu-linux, arm64-macos or klausscpu-none)
 err| usage: klc lint [-A NAME|GROUP]... [-W NAME|GROUP]... [-D NAME|GROUP|warnings]... [--fix]
 err|                 [--config FILE] [--target TARGET] [--mmio linux|mock] (FILE.kl... | --lib)
 err|        klc lint --list            the lints: name, group, default level, one line each

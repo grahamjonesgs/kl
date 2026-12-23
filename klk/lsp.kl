@@ -502,6 +502,9 @@ fn replay(path: str) -> i64 {
         }
     }
     var sv = Server.new(-1);
+    // (A log that names no target is of a server that began with x86_64-linux, whatever machine
+    // replays it.)
+    sv.target = format("x86_64-linux");
     for k in 0..events.len {
         let e = &events[k];
         // R2: at each batch's start, the disk files the analyses read are read again, as the

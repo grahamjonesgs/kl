@@ -735,6 +735,9 @@ exit 0
 == run tests/run/ffi_unions/main.kl
 exit 0
 
+== run tests/run/ffi_unnamed_bits/main.kl
+exit 0
+
 == run tests/run/ffi_varargs/main.kl
 exit 0
 

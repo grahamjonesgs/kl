@@ -24910,6 +24910,85 @@ sites and `rename_p9b.py` are clean. gates.sh `--only` build-info, corpus, expec
 pass. No existing record changed; 109 were added, all of the new tests (tests/ir.sums has 6 lines
 more). suite.rs `private_fields` (23 jobs) and `klctest` (3) pass.
 
+## 150. MAC1: the compiler's part of the macOS ARM64 port (2026-12-23)
+
+Branch `mac1` from 6acf13a3: a fourth target, `arm64-macos`, and a Mac as a host. The runtime
+(klrt.c) and lib/ are M2's; until then a program links on a Mac only with a patched runtime.
+
+**1a, klk/targets.kl.** One table: each target's name, processor (`Arch`), hosted or not, host or not,
+default --mmio, macOS or not, data layout and triple. Every "not x86" that meant KlaussCPU is now a
+`match` on `Arch`. The module is `targets`, not `target`: a module's name can't be a variable's in
+a file that uses it, and `target` is one everywhere.
+
+**1b, the target.** The host is /proc/sys/kernel/arch's, else `uname -sm`'s (PATH's, else
+/usr/bin/uname). `--mmio linux` is a usage error for arm64-macos. `klc build`'s default target stays
+klausscpu-linux on every host, a Mac too: the design (its section 5) names no other, and a build file
+then means the same everywhere. A Mac has no KlaussCPU toolchain, so there a plain `klc build`
+fails, and the message names `--target arm64-macos`. Whether a Mac should default to itself is open.
+`run` and `test` build for the host, as before. On a Mac the
+language server starts with arm64-macos, and `test --doc` runs the examples marked `x86`.
+
+**1c, the C ABI** (lower.kl `c_sig`, `c_direct_of`), Apple's variant of AAPCS64:
+
+| a value | is passed |
+|---|---|
+| struct of 1 to 4 f64s, however nested | `[N x double]`, decided before the 16-byte limit |
+| other struct, up to 8 bytes | argument `i64`; result `iN`, N its bits |
+| other struct, 9 to 16 bytes | `[2 x i64]` |
+| larger | argument: `ptr` to the caller's copy, no `byval`; result: `sret` (x8) |
+| i8, i16, bool | `signext`/`zeroext`; 32 bits have neither |
+
+A struct holding an array of no elements, or an unnamed bitfield of some width, isn't homogeneous
+(clang says so too). One with nothing but unnamed bitfields has no value: it passes nothing, of any
+size. Bitfields: macOS
+lays them out as x86_64 does, so `c_layout` is right there; Linux on AArch64 does not, and a target
+for it would need its own.
+
+**1d.** Every function has `"frame-pointer"="non-leaf"`. `link_section = ".name"` is `__DATA,name`, and
+`.bss*` is no section (a variable that starts as zero is in `__bss` by itself). The checker refuses
+a name over 16 characters, a section starting with `__`, and the segments that failed when 30 were
+tried on macOS 27: not writable `__TEXT`, `__TEXT_EXEC` and, for a `var`, `__DATA_CONST`; not linked
+`__DWARF`, `__LLVM`, `__LD`, `__LINKEDIT`, `__PAGEZERO`.
+
+**1e, the link.** `clang -target arm64-apple-macosx14`: KLC_CLANG, else PATH's clang, else
+/usr/bin/clang, which finds the chosen tools and their SDK as `xcrun` does. `-g` on the link makes OUTPUT.dSYM; `run` and `test` remove it with the program.
+`--lib` uses `ar`. Off a Mac the link is refused and `--emit-ll` works.
+
+**1f, tests/abi/abi.py** makes a Kl program and a C file from a seed: 2,313 signatures over 80 structs
+and unions and 12 scalars, Kl calling C and C calling Kl (variadic functions only the first way), each
+scalar of each argument and result checked at run time, and each caller's own values after the call.
+`--ll DIR` writes the files to link elsewhere. No gate runs it yet. 126,476 checks, 0 wrong:
+x86_64-linux at -O2; arm64-macos on the Mac at -O0 and -O2, plain and --checked. It was tried on
+classifiers broken on purpose: results as i64, homogeneous structs up to 16 bytes only, arrays of no
+elements ignored, i16 not extended, and x86_64's whole ABI. Each fails or crashes (i16 only at -O2).
+
+**On the Mac**, with M0's patched runtime and four libc names replaced in the IR: klc and klc-tools
+cross-emitted here link and run there; `build`, `run`, `test`, `-g`, `--lib` work; `klc check
+klk/main.kl` is clean; main.kl's unit tests: 91 passed; tools.kl's: 108 passed, 1 failed because the
+copy lacked docs/guide. tests/run: 1,057 ok and 46 skipped; --checked 1,054 ok, 3 not
+linked (os_spawn_*_own define kl_os_spawn, which the scratch runner's --checked runtime also has).
+Breakpoints resolve to a file and line; stepping wasn't tried (macOS asks for a permission).
+
+**x86_64's C ABI, an older fault** (`sse_class`; found by the review of this branch). An eightbyte with
+only an unnamed bitfield in it has no class: C gives it no register, and klc passed an integer, so the
+arguments after it were wrong, and a result that followed it too. Fixed in its own commit, with
+tests/run/ffi_unnamed_bits (C both ways; it fails on the compiler before). KlaussCPU's ABI goes by size
+alone and was right. The review's generator of random types, with structs of unnamed bitfields only
+added: 3,909 types at each of arm64-macos, x86_64-linux and klausscpu-linux against each target's
+clang, 0 differ (x86_64 by register class); the compiler before differs in 11 of 983 at x86_64-linux.
+
+**The language server's log** says its target before the first event, x86_64-linux too; a replayed log
+that names none (every stored one) is x86_64-linux's on any machine.
+
+**Changed records**: texts that list the targets or the hosts; tests/fail/lib_baremetal.kl's own (its
+comment quotes such a text; its language-server record is the same with the compiler before);
+ffi_ext's C file, listed by `klc doc`. No IR digest that was there changed. New: targets.kl's and
+ffi_unnamed_bits'. gates.sh's `KLC_MODULES` is 66.
+
+**Checks** (the bootstrap build's fixed point holds): build-info, corpus, expect (26,074), lint, lintrepo,
+unitgold, unittests (109), lspgold (5,684), frozen (52,697) and fixedpoint pass. The other gates
+(lintrun, lspnocache, selfcheck, props, applyfix, the suite) wait for the full run.
+
 ## 151. MAC2C: klk's own Linux constants (2026-12-23)
 
 Task 2c of the native macOS port (the inventory: ~/.cache/kl-mac/m0.md). Branch `mac2c` (worktree

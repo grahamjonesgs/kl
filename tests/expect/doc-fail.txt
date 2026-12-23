@@ -1963,7 +1963,7 @@ tree| prog/lexer_escape_utf8.kl file 644 n1 00db85311325b407
 status 0
 tree| frag.html file 644 n1 8f22741ad8a99a59
 tree| prog dir 755
-tree| prog/lib_baremetal.kl file 644 n1 3daa8d9e3d26acb3
+tree| prog/lib_baremetal.kl file 644 n1 a759c43f95cca325
 
 == doc tests/fail/lib_every.kl --fragment
 status 0

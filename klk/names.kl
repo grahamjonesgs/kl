@@ -73,6 +73,8 @@ pub struct CheckOptions {
     /// The board's Linux (klausscpu-linux): the program runs in user mode, so the intrinsics that
     /// need supervisor mode are refused (milestone H, lib/cpu.kl).
     user_mode: bool,
+    /// macOS (arm64-macos): a `link_section` is a Mach-O section (attrs.kl `macho_section`).
+    macos: bool,
     /// A file without `fn main` checked as a module (the language server's analysis): no `main`
     /// is needed.
     library: bool,
@@ -1503,7 +1505,7 @@ impl Names {
                     );
                 }
             }
-            let ga = if v.extern_.is_some() { GlobalAttrs { section: None, align: None } } else { attrs.global_attrs(&self.tree, &self.sy, v.attrs, diags) };
+            let ga = if v.extern_.is_some() { GlobalAttrs { section: None, align: None } } else { attrs.global_attrs(&self.tree, &self.sy, v.attrs, self.opts.macos, v.mutable, diags) };
             self.global_ids.insert(v.name.name, self.globals.len);
             self.globals.push(GlobalSig { name: n, ty: None, mutable: v.mutable, shared: v.shared.is_some(), span: v.name.span, decl: idx, attrs: ga, extern_: v.extern_.is_some() });
         }

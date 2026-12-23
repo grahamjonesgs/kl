@@ -2394,13 +2394,13 @@ ir b12873ad146625a2
 
 == build tests/run/c_library/main.kl klausscpu-none
 status 1
-err| klc: a library for C (--lib) is for x86_64-linux and klausscpu-linux, not bare metal (klausscpu-none)
+err| klc: a library for C (--lib) is for x86_64-linux, klausscpu-linux and arm64-macos, not bare metal (klausscpu-none)
 err|   a bare-metal C program starts in klausscpu-runtime's crt0, which runs no constructors (Kl's runtime couldn't set itself up) and halts
 err|   when main returns (no leak report); a bare-metal Kl program calls C instead: build it with `fn main` and give klc the C files
 
 == build tests/run/c_library/main.kl klausscpu-none -g
 status 1
-err| klc: a library for C (--lib) is for x86_64-linux and klausscpu-linux, not bare metal (klausscpu-none)
+err| klc: a library for C (--lib) is for x86_64-linux, klausscpu-linux and arm64-macos, not bare metal (klausscpu-none)
 err|   a bare-metal C program starts in klausscpu-runtime's crt0, which runs no constructors (Kl's runtime couldn't set itself up) and halts
 err|   when main returns (no leak report); a bare-metal Kl program calls C instead: build it with `fn main` and give klc the C files
 
@@ -2424,13 +2424,13 @@ ir 8fe39516d9c228af
 
 == build tests/run/c_library_cpp/main.kl klausscpu-none
 status 1
-err| klc: a library for C (--lib) is for x86_64-linux and klausscpu-linux, not bare metal (klausscpu-none)
+err| klc: a library for C (--lib) is for x86_64-linux, klausscpu-linux and arm64-macos, not bare metal (klausscpu-none)
 err|   a bare-metal C program starts in klausscpu-runtime's crt0, which runs no constructors (Kl's runtime couldn't set itself up) and halts
 err|   when main returns (no leak report); a bare-metal Kl program calls C instead: build it with `fn main` and give klc the C files
 
 == build tests/run/c_library_cpp/main.kl klausscpu-none -g
 status 1
-err| klc: a library for C (--lib) is for x86_64-linux and klausscpu-linux, not bare metal (klausscpu-none)
+err| klc: a library for C (--lib) is for x86_64-linux, klausscpu-linux and arm64-macos, not bare metal (klausscpu-none)
 err|   a bare-metal C program starts in klausscpu-runtime's crt0, which runs no constructors (Kl's runtime couldn't set itself up) and halts
 err|   when main returns (no leak report); a bare-metal Kl program calls C instead: build it with `fn main` and give klc the C files
 
@@ -2454,13 +2454,13 @@ ir 56b859cb794e7c23
 
 == build tests/run/c_library_header/main.kl klausscpu-none
 status 1
-err| klc: a library for C (--lib) is for x86_64-linux and klausscpu-linux, not bare metal (klausscpu-none)
+err| klc: a library for C (--lib) is for x86_64-linux, klausscpu-linux and arm64-macos, not bare metal (klausscpu-none)
 err|   a bare-metal C program starts in klausscpu-runtime's crt0, which runs no constructors (Kl's runtime couldn't set itself up) and halts
 err|   when main returns (no leak report); a bare-metal Kl program calls C instead: build it with `fn main` and give klc the C files
 
 == build tests/run/c_library_header/main.kl klausscpu-none -g
 status 1
-err| klc: a library for C (--lib) is for x86_64-linux and klausscpu-linux, not bare metal (klausscpu-none)
+err| klc: a library for C (--lib) is for x86_64-linux, klausscpu-linux and arm64-macos, not bare metal (klausscpu-none)
 err|   a bare-metal C program starts in klausscpu-runtime's crt0, which runs no constructors (Kl's runtime couldn't set itself up) and halts
 err|   when main returns (no leak report); a bare-metal Kl program calls C instead: build it with `fn main` and give klc the C files
 
@@ -2484,13 +2484,13 @@ ir 20b7ed6848bb2717
 
 == build tests/run/c_library_panic/main.kl klausscpu-none
 status 1
-err| klc: a library for C (--lib) is for x86_64-linux and klausscpu-linux, not bare metal (klausscpu-none)
+err| klc: a library for C (--lib) is for x86_64-linux, klausscpu-linux and arm64-macos, not bare metal (klausscpu-none)
 err|   a bare-metal C program starts in klausscpu-runtime's crt0, which runs no constructors (Kl's runtime couldn't set itself up) and halts
 err|   when main returns (no leak report); a bare-metal Kl program calls C instead: build it with `fn main` and give klc the C files
 
 == build tests/run/c_library_panic/main.kl klausscpu-none -g
 status 1
-err| klc: a library for C (--lib) is for x86_64-linux and klausscpu-linux, not bare metal (klausscpu-none)
+err| klc: a library for C (--lib) is for x86_64-linux, klausscpu-linux and arm64-macos, not bare metal (klausscpu-none)
 err|   a bare-metal C program starts in klausscpu-runtime's crt0, which runs no constructors (Kl's runtime couldn't set itself up) and halts
 err|   when main returns (no leak report); a bare-metal Kl program calls C instead: build it with `fn main` and give klc the C files
 
@@ -7392,6 +7392,39 @@ ir f6e8c95774171407
 == build tests/run/ffi_unions/main.kl x86_64-linux -g --checked
 status 0
 ir 9d049419c53ff77c
+
+== build tests/run/ffi_unnamed_bits/main.kl klausscpu-linux
+status 0
+
+== build tests/run/ffi_unnamed_bits/main.kl klausscpu-linux --checked
+status 0
+ir ec79be1080be2344
+
+== build tests/run/ffi_unnamed_bits/main.kl klausscpu-linux -g
+status 0
+ir e88c24aed7a5dadc
+
+== build tests/run/ffi_unnamed_bits/main.kl klausscpu-none
+status 0
+
+== build tests/run/ffi_unnamed_bits/main.kl klausscpu-none -g
+status 0
+ir 4e25964bceb346db
+
+== build tests/run/ffi_unnamed_bits/main.kl x86_64-linux
+status 0
+
+== build tests/run/ffi_unnamed_bits/main.kl x86_64-linux --checked
+status 0
+ir c89c06b977f77c7a
+
+== build tests/run/ffi_unnamed_bits/main.kl x86_64-linux -g
+status 0
+ir ec3be1862e328a5a
+
+== build tests/run/ffi_unnamed_bits/main.kl x86_64-linux -g --checked
+status 0
+ir a09286b3916d6eed
 
 == build tests/run/ffi_varargs/main.kl klausscpu-linux
 status 0

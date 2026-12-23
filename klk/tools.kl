@@ -42,6 +42,7 @@ use modules;
 use buildid;
 use lint;
 use dumpcmd;
+use targets.{HOST_LIST, is_host_name};
 
 let USAGE: str = "usage: klc-tools fmt ARGS | klc-tools doc ARGS | klc-tools test --doc ARGS | klc-tools gen-board ARGS | klc-tools lsp\n";
 
@@ -106,9 +107,9 @@ fn tools_main() {
     }
     // (An unknown host is refused before any command, as main.kl `klk_main` does.)
     if let Some(h) = os.getenv("KLC_HOST") {
-        if h != "x86_64-linux" && h != "klausscpu-linux" {
+        if !is_host_name(h) {
             let (shown, _) = textfmt.lossy(h);
-            os.eprint("klc: KLC_HOST is `", shown, "`; it can be x86_64-linux or klausscpu-linux\n", doctest.USAGE, "\n");
+            os.eprint("klc: KLC_HOST is `", shown, "`; it can be ", HOST_LIST, "\n", doctest.USAGE, "\n");
             os.exit(2);
         }
     }
