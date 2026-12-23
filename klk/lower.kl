@@ -11338,8 +11338,11 @@ fn cpass(kind: i64) -> CPass {
 }
 
 /// The LLVM type of a struct passed in registers: the part's type, or a
-/// literal struct of the two.
+/// literal struct of the two; `void` if it has none (nothing but unnamed bitfields).
 fn direct_ty(parts: []const CPart) -> String {
+    if parts.len == 0 {
+        return format("void");
+    }
     if parts.len == 1 {
         return parts[0].ll.clone();
     }
@@ -11514,7 +11517,8 @@ impl Lw {
     /// The parts of struct `t` (`size` bytes, `c_direct`) as clang passes it, as an argument
     /// (`arg`) or a result:
     ///
-    /// - x86_64: each eightbyte a part, a `double` if it is one f64 (class SSE), else an integer;
+    /// - x86_64: each eightbyte a part, a `double` if it is one f64 (class SSE), else an integer; one
+    ///   that only an unnamed bitfield is in has no class and is no part;
     /// - KlaussCPU: one part, an integer of its size, or `[2 x i64]` past 8 bytes;
     /// - AArch64: one part, `[N x double]` for an HFA (`c_hfa`), which LLVM puts in registers or on
     ///   the stack whole; else `[2 x i64]` past 8 bytes; else, for an argument, an `i64` (a narrower
@@ -11526,10 +11530,13 @@ impl Lw {
             Arch.X86_64 => {
                 var ls: [dyn]Leaf = [];
                 self.leaves(t, 0, &ls);
-                let first = if size < 8 { size } else { 8 };
-                v.push(CPart { ll: if sse_class(ls[..], 0) { format("double") } else { format("i", first * 8) }, off: 0 });
-                if size > 8 {
-                    v.push(CPart { ll: if sse_class(ls[..], 1) { format("double") } else { format("i", (size - 8) * 8) }, off: 8 });
+                var off = 0;
+                while off < size {
+                    let n = if size - off < 8 { size - off } else { 8 };
+                    if let Some(sse) = sse_class(ls[..], off / 8) {
+                        v.push(CPart { ll: if sse { format("double") } else { format("i", n * 8) }, off: off });
+                    }
+                    off += 8;
                 }
             }
             Arch.Klausscpu => {
@@ -11562,12 +11569,15 @@ impl Lw {
         }
     }
 
-    /// The memory a struct's parts go through (`c_direct_of`), at least as big as the largest: 16
-    /// bytes, or an HFA's 32.
-    fn c_parts_ll(self) -> str<'static> {
+    /// The memory the parts of a struct of type `t` go through (`c_direct_of`), at least as big as
+    /// the largest: 16 bytes, or an HFA's 32. (One without parts may be of any size.)
+    fn c_parts_ll(self, t: i64, parts: []const CPart) -> String {
+        if parts.len == 0 {
+            return self.llty(t);
+        }
         match self.arch {
-            Arch.X86_64 | Arch.Klausscpu => "[2 x i64]",
-            Arch.Arm64 => "[4 x i64]",
+            Arch.X86_64 | Arch.Klausscpu => format("[2 x i64]"),
+            Arch.Arm64 => format("[4 x i64]"),
         }
     }
 
@@ -11729,7 +11739,7 @@ impl Lw {
                 kl_ret = format("%sret");
             } else {
                 kl_ret = g.v();
-                append(&g.body, "alloca ", self.c_parts_ll(), ", align 8\n");
+                append(&g.body, "alloca ", self.c_parts_ll(rt, sig.ret.parts[..]), ", align 8\n");
             }
         }
         for k in 0..sig.params.len {
@@ -11746,7 +11756,7 @@ impl Lw {
                 // The parts into memory: the Kl function takes the struct
                 // by address (its own copy).
                 let tmp = g.v();
-                append(&g.body, "alloca ", self.c_parts_ll(), ", align 8\n");
+                append(&g.body, "alloca ", self.c_parts_ll(ty, sig.params[k].parts[..]), ", align 8\n");
                 for j in 0..sig.params[k].parts.len {
                     let n = format("%p", k, ".", j);
                     header.push(format(dp.params[di], " ", n));
@@ -11781,8 +11791,12 @@ impl Lw {
             append(&g.body, "  ret ", sig.ret.ll, " ", r, "\n");
         } else if rk == CK_DIRECT {
             append(&g.body, "  call void ", callee, "(", opl, ")\n");
-            let v = gen_load_direct(&g, sig.ret.parts[..], kl_ret[..]);
-            append(&g.body, "  ret ", dp.ret, " ", v, "\n");
+            if sig.ret.parts.len == 0 {
+                g.emit("ret void");
+            } else {
+                let v = gen_load_direct(&g, sig.ret.parts[..], kl_ret[..]);
+                append(&g.body, "  ret ", dp.ret, " ", v, "\n");
+            }
         } else {
             append(&g.body, "  call void ", callee, "(", opl, ")\n");
             g.emit("ret void");
@@ -11851,7 +11865,7 @@ impl Lw {
                 di += 1;
             } else if pk == CK_DIRECT {
                 // The struct's bytes, read back as the parts.
-                let tmp = self.alloca_ll(self.c_parts_ll(), "carg");
+                let tmp = self.alloca_ll(self.c_parts_ll(at, sig.params[k].parts[..])[..], "carg");
                 self.store(at, v, tmp[..]);
                 for j in 0..sig.params[k].parts.len {
                     let a = self.vline();
@@ -11900,13 +11914,24 @@ impl Lw {
             append(&self.f.body, "call ", callee, "(", opl, ")\n");
             return Val.S(r);
         }
+        if sig.ret.parts.len == 0 {
+            // (Nothing comes back: the struct has no value but padding.)
+            self.line();
+            append(&self.f.body, "call ", void_callee, "(", opl, ")\n");
+            return Val.M(self.alloca(ret, "cret"));
+        }
         let r = self.vline();
         append(&self.f.body, "call ", callee, "(", opl, ")\n");
-        let tmp = self.alloca_ll(self.c_parts_ll(), "cret");
+        let tmp = self.alloca_ll(self.c_parts_ll(ret, sig.ret.parts[..])[..], "cret");
         let parts = &sig.ret.parts;
         if parts.len == 1 {
+            var to = tmp.clone();
+            if parts[0].off > 0 {
+                to = self.vline();
+                append(&self.f.body, "getelementptr i8, ptr ", tmp, ", i64 ", parts[0].off, "\n");
+            }
             self.line();
-            append(&self.f.body, "store ", parts[0].ll, " ", r, ", ptr ", tmp, "\n");
+            append(&self.f.body, "store ", parts[0].ll, " ", r, ", ptr ", to, "\n");
         } else {
             for j in 0..parts.len {
                 let x = self.vline();
@@ -11921,28 +11946,33 @@ impl Lw {
     }
 }
 
-/// x86_64's class SSE for eightbyte `k` of a struct of at most 16 bytes: is
-/// every scalar in it an f64 (and is there one)? Then it is exactly one,
-/// 8-aligned.
-fn sse_class(ls: []const Leaf, k: i64) -> bool {
+/// x86_64's class for eightbyte `k` of a struct of at most 16 bytes: Some(true) is SSE (every
+/// scalar in it is an f64; then it is exactly one, 8-aligned), Some(false) INTEGER, and None
+/// NO_CLASS: nothing is in it, or only an unnamed bitfield (padding), and C doesn't pass it.
+fn sse_class(ls: []const Leaf, k: i64) -> Option<bool> {
     var any = false;
     for i in 0..ls.len {
         if ls[i].off / 8 == k {
             if !ls[i].f {
-                return false;
+                return Some(false);
             }
             any = true;
         }
     }
-    any
+    if any { Some(true) } else { None }
 }
 
 /// A struct's parts (`direct_ty`) from memory at `tmp` (`c_parts_ll`: as big as they are,
 /// 8-aligned) into one value.
 fn gen_load_direct(g: *Gen, parts: []const CPart, tmp: str) -> String {
     if parts.len == 1 {
+        var from = format(tmp);
+        if parts[0].off > 0 {
+            from = g.v();
+            append(&g.body, "getelementptr i8, ptr ", tmp, ", i64 ", parts[0].off, "\n");
+        }
         let r = g.v();
-        append(&g.body, "load ", parts[0].ll, ", ptr ", tmp, "\n");
+        append(&g.body, "load ", parts[0].ll, ", ptr ", from, "\n");
         return r;
     }
     let ty = direct_ty(parts);
