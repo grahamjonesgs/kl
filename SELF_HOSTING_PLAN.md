@@ -24935,7 +24935,7 @@ The language server, `klc doc`, the editors' grammars and the test tools for PF1
 - **"make `h`, `d` `pub`"** (lsp_fix.kl `open_fields`, new) on a struct literal refused for its
   private fields adds every missing `pub` in one edit.
 - **"end the pattern with `..`"** (check_patterns.kl `rest_edit`, new) on a pattern that leaves out
-  private fields: a checker's fix, so `klc check --fixes` and `klc lint --fix` have it too.
+  private fields: a checker's fix, so `klc check --fixes` prints it.
 - **Rename.** A trait's method can take the name of a field that is private to another module (rule
   10); a public one still refuses it.
 - **`klc doc`** leaves private fields out of the declaration and of the members and says so in the
