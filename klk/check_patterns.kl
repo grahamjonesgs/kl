@@ -822,6 +822,8 @@ impl Ck {
             out.push(-1);
             named.push(false);
         }
+        // A private field named: the one error, whatever the pattern leaves out.
+        var refused = false;
         for k in 0..fields.len {
             let fp = self.g.tree.field_pats[self.ids_at(fields, k)];
             let fname = format(self.text(fp.name.name));
@@ -838,6 +840,7 @@ impl Ck {
             }
             if pos >= 0 && !self.field_visible(id, pos, fp.name.span) {
                 named[pos] = true;
+                refused = true;
                 self.private_field(id, pos, fp.name.span);
                 self.sub_pattern(fp.pat, types.ERROR, true, multi, false, seen);
             } else if pos >= 0 && self.g.tys.structs[id].bit_width(pos).is_some() {
@@ -869,6 +872,9 @@ impl Ck {
         }
         if !rest && hidden {
             // (Naming them isn't open to this module: PF1.)
+            if refused {
+                return self.wild_pat();
+            }
             let mn = self.module_shown(id);
             self.diags.push(Diag.error(pspan, format("this pattern doesn't name every field of `", hir.shown_msg(dname[..]), "`, and some are private to module `", mn, "`"))
                 .help(format("end the pattern with `..`")));

@@ -18,6 +18,8 @@ fn main() {
     if let geo.Circle { z, .. } = c {
         print(z, "\n");
     }
+    // One error, though `s` is left out too.
+    let geo.Circle { x: x4, y: y4, r: r4 } = c;
 }
 
 // error: main.kl:10:9: error: this pattern doesn't name every field of `geo.Circle`, and some are private to module `geo`
@@ -29,8 +31,9 @@ fn main() {
 // error: main.kl:14:22: error: the field `r` of `geo.Circle` is private to module `geo`
 // error: main.kl:15:9: error: this pattern doesn't name every field of `geo.Circle`, and some are private to module `geo`
 // error: main.kl:18:25: error: struct `geo.Circle` has no field `z`
+// error: main.kl:22:36: error: the field `r` of `geo.Circle` is private to module `geo`
 // error: geo.kl:19:12: error: the pub struct `Table` shows the private struct `Index` in its field `shown`
 // error: geo.kl:14:8: note: `Index` is declared here, without `pub`
 // error: = note: other modules couldn't name the type of what they get or give here
 // error: = help: make `Index` pub, or `Table` private
-// error: 7 errors found
+// error: 8 errors found

@@ -1,0 +1,48 @@
+pub trait Shape {
+    fn grow(self) -> i64;
+    fn unit() -> Self;
+}
+
+pub struct Set {
+    pub name: i64,
+    len: i64,
+    on: fn(i64) -> i64,
+}
+
+pub struct Wire {
+    pub kind: u8,
+    size: u32 bits 4,
+    long: fn(
+        i64, // the first
+        i64,
+    ) -> i64,
+}
+
+fn same(x: i64) -> i64 {
+    x
+}
+
+fn sum(a: i64, b: i64) -> i64 {
+    a + b
+}
+
+impl Set {
+    pub fn new(n: i64) -> Set {
+        Set { name: n, len: n, on: same }
+    }
+}
+
+impl Wire {
+    pub fn new() -> Wire {
+        Wire { kind: 1, size: 2, long: sum }
+    }
+}
+
+pub struct Small {
+    n: i64,
+}
+
+pub enum Holder {
+    One(Set),
+    Two(Small, i64),
+}

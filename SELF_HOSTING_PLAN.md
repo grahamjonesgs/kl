@@ -24810,3 +24810,97 @@ sites` unchanged; build-guide-html.py builds. Each changed .kl file is main's wi
 removed, and keeps its line count. The full gates (inside the lock; ~/.cache/kl-docs2-tmp/
 gates-full.log): **PASS, all 16 gates**, first run, nothing stored (expect, frozen, lspgold, props,
 applyfix 0 differ; suite 16,685 passed).
+
+
+## 148. PF1: private fields, the syntax and the check, off (2026-12-23)
+
+Step PF1 of ~/.cache/kl-modpriv/design.md (part A). Graham's decision (2026-12-23): a field is
+private to its module unless marked `pub`, Rust's rule, switched on for everything at one flag day
+(PF3). PF1 adds the syntax and the check, **off**: `KLC_PRIVATE_FIELDS=1`, a hidden switch, turns
+it on. Off, `pub` on a field is accepted and does nothing, and every program compiles as before.
+
+### 148.1 What was built
+
+- **Syntax** (parser.kl `field_pub`): `[pub] name: Type [bits N]` in a struct or a union. `pub`
+  before a name is the marker; `pub:` is a field called `pub`, as before. `pub(...)` is refused
+  with its own message, and so is `pub` on an enum's variant or value, on a device's register or
+  interrupt and on a register's field (`no_pub_here`; the parse goes on). `FieldDecl.public`;
+  `dump-ast` prints `public: true` only when it is; `klc fmt` needed nothing.
+- **The table**: types.kl `StructDef.pubs` (empty when no field is `pub`) and `module`, set by
+  names.kl `struct_fields`. `module` is -1 for tuples, ranges and closures, and for every struct
+  while the switch is off, so the whole feature is one test of `module < 0` then. collect.kl reads
+  the switch, so every command and the language server obey it.
+- **The check**: check_places.kl `field_visible`, with the module at the use's position kept from
+  one call to the next (`module_at`), asked by the four places that resolve a written field name:
+  `field_access`, `struct_lit`, `struct_pattern`, `layout` (`offset_of`). ARCHITECTURE invariant
+  40 says so. The rule itself is names.kl `field_open`: `pub`, or the same module (parts
+  included), or both modules the library's.
+- **Methods and hidden fields** (rule 10): `x.name(...)` passes over a field that can't be seen
+  (check_methods.kl `path_call_on`), and a trait's method may have its name (traits.kl
+  `impl_clashes`).
+- **`private_in_public`** looks at `pub` fields only.
+- **Messages**: the design's A3. One error for a struct literal, naming its private fields and up
+  to three `pub` functions that make one (also in an `Option` or `Result`); its values are still
+  checked. The "add `pub`" help is left out for the library's types. "its fields are: ..." lists
+  the visible ones, "(and private ones)" after them, or says "its fields are private"; "did you mean"
+  never suggests a hidden one. The help shows the field's declaration with its `bits N`, and
+  `...` for a type over several lines or with a comment. `x.len()` where the hidden field `len` is
+  no function says that there is no method `len`.
+- **Tests**: tests/run/private_fields (what stays allowed, the same output with the switch on and
+  off), private_fields_methods (rules 9 and 10; needs the switch), tests/fail/private_fields,
+  _more, _patterns, _borrow, _moves and _syntax, tests/fmt/private_fields.kl, and parser.kl's `test fn
+  parse_field_pub`. A new comment line, `// klc-env: NAME=VALUE`, sets klc's own environment in
+  tests/suite.rs and expect.py's build and run records; expect.py also stores each such file's
+  build without it (`build FILE without klc-env`) and fails if both builds succeed with different
+  IR. suite.rs `library_tests` also checks each library file with the switch on and off.
+
+### 148.2 Departures from the design
+
+- `pubs` and `module` aren't copied to a generic struct's instances: `struct_decl_of` gives the
+  template, where they are read.
+- names.kl `method_clashes` (4269 in the design) is unchanged: an `impl` of a type's own methods
+  can only be in the type's module, which sees every field. Only traits.kl's check needed rule 10.
+- The switch isn't in `klc --help-env`: that text is a stored record, and the switch goes at PF3.
+  ARCHITECTURE section 8 lists it. Empty and `0` are off.
+- A refused literal has no type (`{error}`), so what is done with its value isn't reported too.
+- lib/prelude.kl opened as a program itself (which already fails, 59 errors) isn't taken as the
+  library: `own_library` knows only the names `use` can give.
+
+### 148.3 Checked against the design's measurement
+
+With the switch on, before any `pub` was added:
+
+- **klk**: a script added `pub` to each field klc refused, in a copy of klk, until klc refused no
+  more (3 rounds, since an error hides later ones). The set is the design's `dump-ide` measurement
+  exactly, 1,607 fields with the library's 18, plus the 4 that PF1 itself adds. klk's IR with those
+  1,593 `pub`s is byte-identical to klk's without (84.6 MB, x86_64-linux). PF3's script can be
+  this one (~/.cache/kl-pf1-tmp/flag.py).
+- **tests/run, tests/hw, examples, tests/libtests**: 19 run programs and 3 of the 4 library test
+  files are refused, the ones the measurement lists and no other.
+- **lib/**: `klc test` on each library file, unedited, gives the same exit status as with the
+  switch off (148.4 for edited ones).
+
+### 148.4 For PF2 and PF3
+
+- PF2: completion, hover, the "make it `pub`" fix, `klc doc`, the editors' grammars. A refused
+  field name and a refused literal's fields are recorded (`Def.Field`), so hover, definition and
+  rename can use them (not tested here).
+- PF3: the default flips in collect.kl; the `// klc-env:` lines go from the tests; the
+  two `closed_lit` sites go from klk/tools/sh6-unreached.txt.
+- expect.py's lint records and the language server's (lspgold.py) don't read `// klc-env:`, so
+  those of the new tests are of the switch off. PF2 needs it there.
+- **An edited library file.** klc embeds its library, and a file opened as the program is that
+  library only while its text is the embedded one (`own_library`). So after an edit, and until klc
+  is rebuilt, it is an ordinary module, and with the switch on `child`, `fs` and `process` are also
+  refused `os`'s private fields; no other library names another's. In lib/ itself this only adds
+  errors: those three are refused after an edit today, switch off, since `use os;` is ambiguous
+  between lib/os.kl and the embedded `os`. The one thing lost at PF3 is editing a copy of fs.kl
+  alone in another directory and running `klc test` on it. What to do is what was needed already:
+  rebuild klc after an edit of lib/ (`klk/tools/build-tools.sh --fast`, 20 s), then test with it.
+  Going by the file's place instead of its text was considered and not done: klc uses no library
+  directory (`--libdir` and KLK_LIB only check one against the embedded texts), so the place could
+  only be a guess from a directory's name, which would open the library's private fields to any
+  program with a file such as lib/text.kl; and it would lift none of today's errors.
+- Found, not changed: `Self { .. }` in `impl Trait for m.Type`, the type written with its module, is
+  refused ("`Self` names the type of an `impl` block, and this isn't in one"); with
+  `use m.{Type};` it works. Main does the same.

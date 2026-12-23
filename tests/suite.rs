@@ -1893,6 +1893,26 @@ fn library_tests(out_dir: &Path) -> Result<(), String> {
             }
         }
     }
+    // PF1: the library is one crate, so with private fields on, a library's own file opened as
+    // the program (`own_library`) still names the other libraries' private fields: klc says the
+    // same as without. (lib/prelude.kl isn't one that `use` can name.)
+    for p in kl_files(&lib, &None) {
+        if stem(&p) == "prelude" {
+            continue;
+        }
+        let [off, on] = [false, true].map(|on| {
+            let mut cmd = Command::new(KLC);
+            cmd.arg("check").arg(&p).env_remove("KLC_PRIVATE_FIELDS").stdin(std::process::Stdio::null());
+            if on {
+                cmd.env("KLC_PRIVATE_FIELDS", "1");
+            }
+            let o = cmd.output().expect("klc runs");
+            (o.status.code(), show(&o.stderr))
+        });
+        if off != on {
+            problems.push(format!("klc check {}: with KLC_PRIVATE_FIELDS=1 {on:?}, without {off:?}", p.display()));
+        }
+    }
     if ran < 4 {
         problems.push(format!("only {ran} libraries have tests (text, fmt, random and display should)"));
     }

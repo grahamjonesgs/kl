@@ -2922,7 +2922,7 @@ impl Ck {
                 let sn = self.g.tys.structs[id].name.clone();
                 self.diags.push(
                     Diag.error(span, format("a union literal names exactly one field, and this `", sn, "` literal names ", given))
-                    .note(None, format("a union holds one of its fields at a time; `", sn, "`'s are: ", fl)),
+                    .note(None, format("a union holds one of its fields at a time; `", sn, "`'s are", fl)),
                 );
             }
             let uty = self.g.tys.struct_ty(id);

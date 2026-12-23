@@ -2647,7 +2647,7 @@ impl Ck {
                 let fl = self.fields_shown(id, field.span);
                 let methods = self.method_names(o, true, None);
                 let dn = hir.shown_msg(self.g.tys.structs[id].name[..]);
-                var note = format("its fields are: ", fl);
+                var note = format("its fields are", fl);
                 if methods.len > 0 {
                     note = format("its methods are: ", names.join(methods[..], ", "), "; ", note);
                 }

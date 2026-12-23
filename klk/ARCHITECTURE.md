@@ -590,7 +590,7 @@ Keep the three in step when a variable is added: this table, `HELP_ENV`, and the
 comment. A switch is read where it acts (a bare `os.getenv` at the site below), not gathered in
 one module, so that `klc` without it costs one lookup.
 
-The switches for klc's own tests change what klc does, so nothing but a test sets them. Most are on when set to any value, even empty or `0` (`KLK_PHASES=0` turns it on); only the three language-server ones, `KLK_LSP_NOCACHE`, `KLK_LSP_CACHECHECK` and `KLK_LSP_STATS`, read `env_on` (lsp_server.kl), for which empty and `0` are off. The `=1` below is the usual value:
+The switches for klc's own tests change what klc does, so nothing but a test sets them. Most are on when set to any value, even empty or `0` (`KLK_PHASES=0` turns it on); only the three language-server ones, `KLK_LSP_NOCACHE`, `KLK_LSP_CACHECHECK` and `KLK_LSP_STATS`, read `env_on` (lsp_server.kl), for which empty and `0` are off. `KLC_PRIVATE_FIELDS` is off for those too. The `=1` below is the usual value:
 
 | switch | read in | what it does | set by |
 |---|---|---|---|

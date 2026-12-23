@@ -47,7 +47,7 @@ fn main() {
 // error: geo.kl:39:5: note: `b` is declared here, without `pub`
 // error: geo.kl: `pub b: B`
 // error: main.kl:14:7: error: struct `geo.Closed` has no field `pp`
-// error: = note: its fields are: all private
+// error: = note: its fields are private
 // error: main.kl:14:14: error: the field `p` of `geo.Closed` is private to module `geo`
 // error: geo.kl:50:5: note: `p` is declared here, without `pub`
 // error: geo.kl: `pub p: i64`

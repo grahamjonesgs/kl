@@ -1125,7 +1125,7 @@ impl Ck {
                 }
                 let fl = self.fields_shown(sid, f.span);
                 let cands = self.fields_seen(sid, f.span);
-                let d = Diag.error(f.span, format("struct `", sname, "` has no field `", fname, "`")).note(None, format("its fields are: ", fl));
+                let d = Diag.error(f.span, format("struct `", sname, "` has no field `", fname, "`")).note(None, format("its fields are", fl));
                 self.diags.push(d.did_you_mean(fname[..], f.span, cands[..], "did_you_mean/check:layout#1"));
                 return self.err(span);
             }

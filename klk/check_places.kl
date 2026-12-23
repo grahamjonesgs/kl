@@ -1731,6 +1731,11 @@ impl Ck {
                         break;
                     }
                 }
+                // (`x.len()` where a field `len` that can't be seen is no function: a method was
+                // meant, and there is none. PF1.)
+                if found >= 0 && call && !self.field_visible(id, found, field.span) && self.never_called(self.g.tys.structs[id].fields[found].ty) {
+                    return self.no_method(bt, field, span);
+                }
                 if found >= 0 {
                     if self.g.rec.on {
                         ide.use_(&self.g.rec, field.span, Def.Field(id, found), "ide.use_/check:field_access#2");
@@ -1758,7 +1763,7 @@ impl Ck {
                 }
                 let fl = self.fields_shown(id, field.span);
                 let cands = self.fields_seen(id, field.span);
-                let d = Diag.error(field.span, format("struct `", dn, "` has no field `", fname, "`")).note(None, format("its fields are: ", fl));
+                let d = Diag.error(field.span, format("struct `", dn, "` has no field `", fname, "`")).note(None, format("its fields are", fl));
                 self.diags.push(d.did_you_mean(fname[..], field.span, cands[..], "did_you_mean/check:field_access#1"));
                 self.err(span)
             }
@@ -1871,11 +1876,29 @@ impl Ck {
             // (The library's fields aren't the reader's to open.)
             if !self.g.of_library(m) {
                 let file = self.g.mods.list[m].file_path(f.name.span.lo as i64);
-                let ty = format(self.g.text_of(self.g.tree.types[f.ty].span).unwrap_or("..."));
-                d = d.help(format("if other modules should use it, add `pub` in ", file, ": `pub ", fname, ": ", ty, "`"));
+                d = d.help(format("if other modules should use it, add `pub` in ", file, ": `pub ", fname, ": ", self.field_type_text(&f), "`"));
             }
         }
         self.diags.push(d);
+    }
+
+    /// Field `f`'s type as written, with its `bits N`; `...` for one over several lines or with a
+    /// comment in it.
+    fn field_type_text(self, f: *const ast.FieldDecl) -> String {
+        var s = format(self.g.text_of(self.g.tree.types[f.ty].span).unwrap_or("..."));
+        if let Some(b) = f.bits {
+            append(&s, " ", self.g.text_of(b.span).unwrap_or("..."));
+        }
+        if diag.contains(s[..], "\n") || diag.contains(s[..], "//") || diag.contains(s[..], "/*") { format("...") } else { s }
+    }
+
+    /// Is a value of type `t` never one that can be called?
+    fn never_called(var self, t: i64) -> bool {
+        match self.g.tys.ty(t) {
+            Type.Int(_) | Type.F64 | Type.Bool | Type.Str | Type.String | Type.Array(_, _) | Type.Slice(_, _) | Type.Dyn(_) | Type.Enum(_) | Type.Tagged(_) => true,
+            Type.Struct(_) => !self.g.tys.is_closure(t),
+            _ => false,
+        }
     }
 
     /// The names of struct `id`'s fields that can be named at `at`, for "did you mean".
@@ -1889,14 +1912,14 @@ impl Ck {
         out
     }
 
-    /// Struct `id`'s fields for a note's "its fields are: ..." at `at`: those that can be named
-    /// there.
+    /// What follows "its fields are" in a note at `at` about struct `id`: `: a, b`, those that can
+    /// be named there.
     fn fields_shown(var self, id: i64, at: Span) -> String {
         let seen = self.fields_seen(id, at);
         if seen.len == self.g.tys.structs[id].fields.len {
-            return names.join(seen[..], ", ");
+            return format(": ", names.join(seen[..], ", "));
         }
-        if seen.len == 0 { format("all private") } else { format(names.join(seen[..], ", "), " (and private ones)") }
+        if seen.len == 0 { format(" private") } else { format(": ", names.join(seen[..], ", "), " (and private ones)") }
     }
 
     /// `struct_lit` of `id` (its template, if generic) written `name { fields }`, when some of

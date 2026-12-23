@@ -3010,7 +3010,8 @@ impl Parser {
                 let open = self.bump().span;
                 var tys: [dyn]i64 = [];
                 while !self.at(Tok.RParen) {
-                    if self.at_word(symtab.W_PUB) && self.value_pub() {
+                    // (`A(pub)`, `A(pub.T)` and `A(pub<T>)` name a type called `pub`.)
+                    if self.at_word(symtab.W_PUB) && self.starts_type(1) {
                         self.no_pub_here("an enum's values are as visible as the enum");
                     }
                     tys.push(self.type_expr()?);
@@ -3051,15 +3052,6 @@ impl Parser {
         let ll = self.list(lifetimes[..]);
         let vl = self.list(variants[..]);
         Ok(EnumDecl { name: name, public: false, generics: generics, views: views, lifetimes: ll, tag: tag, variants: vl, attrs: ast.empty() })
-    }
-
-    /// Is the `pub` here, in a variant's `(...)`, a marker before a type (`A(pub i64)`), not a
-    /// type called `pub` (`A(pub)`, `A(pub.T)`, `A(pub<T>)`)?
-    fn value_pub(self) -> bool {
-        match self.peek_at(1) {
-            Tok.Ident(_) | Tok.Star | Tok.LBracket | Tok.LParen | Tok.Fn => true,
-            _ => false,
-        }
     }
 
     /// An integer literal (an address, offset or bit number) and its span.
@@ -6576,7 +6568,7 @@ test fn parse_field_pub() {
     assert_eq(Parser.ut_errors_of("struct S { pub(crate) a: i64 }"), "11..14 a field's `pub` takes no `(...)`: a field is private to its module, or `pub`\n");
     // Not on an enum's variants or values; a type may be called `pub`.
     assert_eq(Parser.ut_errors_of("enum E { A(pub), B(pub.T), C(pub<i64>, i64) }"), "");
-    assert_eq(Parser.ut_errors_of("enum E { pub A, B(pub i64) }"), "9..12 an enum's variants are as visible as the enum: leave out `pub`\n18..21 an enum's values are as visible as the enum: leave out `pub`\n");
+    assert_eq(Parser.ut_errors_of("enum E { pub A, B(pub box i64) }"), "9..12 an enum's variants are as visible as the enum: leave out `pub`\n18..21 an enum's values are as visible as the enum: leave out `pub`\n");
 }
 
 test fn parse_primaries() {
