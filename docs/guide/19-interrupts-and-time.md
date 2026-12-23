@@ -50,6 +50,8 @@ several (below).
   `every`, from a POSIX timer for several), and the body runs in the
   signal handler. That preempts the main program wherever it is, just like an
   interrupt. The body doesn't nest: `SIGALRM` is blocked while it runs.
+  It always runs on the program's own thread, also when linked C code has
+  threads of its own.
 
 Either way, the body preempts `main` at any point, so **`main` and the body
 must be careful with shared data**. The language gives you the pieces.

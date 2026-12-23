@@ -30,6 +30,7 @@
 #ifndef KL_BAREMETAL
 #include <errno.h>
 #include <fcntl.h>
+#include <pthread.h>
 #include <signal.h>
 #include <sys/time.h>
 #include <time.h>
@@ -63,7 +64,6 @@
 #define sig_host(s) (s)
 #else
 #include <mach-o/dyld.h>
-#include <pthread.h>
 #include <sys/event.h>
 
 /* (macOS's CLOCK_MONOTONIC goes on while the machine sleeps, and has steps
@@ -592,7 +592,8 @@ _Noreturn void kl_panic_tag(int64_t tag, int64_t tag_signed, const char *name,
  *   off, without taking it (CPU_ARCHITECTURE.md §12, §13.1).
  * - Hosted: the `every` timer's SIGALRM is blocked and unblocked with
  *   sigprocmask, and sigsuspend waits; without an `every` there is nothing
- *   to turn off (the calls do nothing).
+ *   to turn off (the calls do nothing). Both act on the calling thread,
+ *   the program's own, where every_signal runs the handlers.
  */
 #ifdef KL_BAREMETAL
 int64_t kl_irq_disable(void)
@@ -649,6 +650,8 @@ void kl_irq_wait(int64_t on)
 }
 
 static void (*every_fn)(void);
+/* The program's own thread: the one that started the timer. */
+static pthread_t every_thread;
 
 /* Several `every` handlers (milestone Q2): their count, periods (ms),
  * bodies (in declaration order) and next deadlines (ns on HOST_CLOCK),
@@ -729,11 +732,21 @@ static void every_dispatch(void)
 }
 
 /* The `every` body runs in the signal handler. errno is the interrupted
- * code's: the body's system calls (write, ioctl) mustn't change it. */
+ * code's: the body's system calls (write, ioctl) mustn't change it.
+ * The timer signals the process, so with threads (linked C code's: Kl has
+ * none) the kernel may pick any that doesn't block SIGALRM, as it does
+ * while the program's own thread is in `critical` or has its mask set.
+ * There the body would run beside the program, and kl_irq_wait would sleep
+ * on: the signal is passed on to the program's thread, which takes it when
+ * it unblocks it. (pthread_kill and pthread_self are async-signal-safe.) */
 static void every_signal(int sig)
 {
-	(void)sig;
 	int e = errno;
+	if (!pthread_equal(pthread_self(), every_thread)) {
+		pthread_kill(every_thread, sig);
+		errno = e;
+		return;
+	}
 	kl_in_handler = 1;
 	every_fn();
 	kl_in_handler = 0;
@@ -774,6 +787,7 @@ static void every_stop(void)
 void kl_every_start(int64_t ms, void (*body)(void))
 {
 	every_fn = body;
+	every_thread = pthread_self();
 	fflush(stdout);
 	kl_signals = 1;
 	atexit(every_stop);
@@ -815,6 +829,7 @@ void kl_every_start_several(int64_t n, const int64_t *ms, void (*const *bodies)(
 #endif
 	every_n = n;
 	every_fn = every_dispatch;
+	every_thread = pthread_self();
 	kl_signals = 1;
 	atexit(every_stop);
 	struct sigaction sa;
