@@ -5789,7 +5789,9 @@ switches.
 Open:
 - **The pub items in the files int16 edits** (§139.4): 85 items no other module uses, to delete
   (1) or make private (84) once int16 is merged; run `klk/tools/unusedpub.py` again then, since
-  int16 adds and moves items (P8a's listtext.kl and plainargs.kl are new):
+  int16 adds and moves items (P8a's listtext.kl and plainargs.kl are new) (after the merge, §139.7: 91,
+  less `lsp_base.mod_at`, plus `build.host_known`, `build.host_of_machine`, `diag.echo`, `diag.Echo`,
+  `diag.ECHO_CAP`, `lexer.LONE_CR` and the unused `lsp_base.diagnostic`):
   - build.kl (2): `HEADER_MARK`, `header_path`
   - diag.kl (2): `suggest2`, `Source.line_text`
   - doctest.kl (7): `TestOptions`, `DocTest`, `example_program`, `push_test`, `doc_tests`,
