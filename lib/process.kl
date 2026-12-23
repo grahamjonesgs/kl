@@ -31,8 +31,8 @@ extern fn read(fd: i32, buf: *u8, n: u64) -> i64;
 extern fn close(fd: i32) -> i32;
 extern fn poll(fds: *Pollfd, n: u64, ms: i32) -> i32;
 extern fn realpath(path: *const u8, out: *u8) -> *raw u8;
-extern fn __errno_location() -> *raw i32;
 
+extern fn kl_os_errno() -> i64;
 extern fn kl_os_spawn(prog: *const u8, argv: *const u8, argc: i64, capture: i64, fds: *i64) -> i64;
 extern fn kl_os_wait(pid: i64) -> i64;
 extern fn kl_os_mktemp(tmpl: *u8, suffix_len: i64, dir: i64) -> i64;
@@ -61,8 +61,7 @@ fn has_nul(s: str) -> bool {
 }
 
 fn last_errno() -> i64 {
-    let e = unsafe { *__errno_location() };
-    e as i64
+    unsafe { kl_os_errno() }
 }
 
 // ---- how a program ended -----------------------------------------------------

@@ -713,8 +713,9 @@ _Noreturn void kl_rt_exit(int64_t code)
  * keep main's argc and argv, call `open` (a C variadic function), leave
  * through kl_exit (what `print` buffered is flushed, the `every` timer
  * stopped, the leak report made), make errno's message static, and count
- * open files for the leak report. Only a program that uses `os` calls
- * them (klc's main passes argc and argv then).
+ * open files for the leak report; and what C libraries do differently:
+ * read errno, read the clock and sleep. Only a program that uses `os`
+ * calls them (klc's main passes argc and argv then).
  */
 /* A Kl str: klc's { ptr, i64 }. */
 struct kl_str {
@@ -782,6 +783,12 @@ int64_t kl_os_open(const char *path, int64_t how)
 	return fd < 0 ? -(int64_t)errno : fd;
 }
 
+/* C's errno, as the last failed call left it. */
+int64_t kl_os_errno(void)
+{
+	return errno;
+}
+
 /* errno's message. glibc writes the one of an unknown code into a buffer
  * that its next call reuses (musl's are all constants); Kl keeps the str,
  * so that one is a constant here, and musl's "No error information" for
@@ -792,6 +799,33 @@ const char *kl_os_strerror(int64_t code)
 	if (!m || strncmp(m, "Unknown error", 13) == 0 || strcmp(m, "No error information") == 0)
 		return "unknown error";
 	return m;
+}
+
+/* `os.now_ms`: milliseconds on CLOCK_MONOTONIC. */
+uint64_t kl_os_now_ms(void)
+{
+	struct timespec ts = { 0, 0 };
+	clock_gettime(CLOCK_MONOTONIC, &ts);
+	return (uint64_t)ts.tv_sec * 1000 + (uint64_t)ts.tv_nsec / 1000000;
+}
+
+/* `os.sleep_ms`: until a deadline on CLOCK_MONOTONIC (TIMER_ABSTIME), so a
+ * signal that ends the sleep early (each tick of the `every` handlers'
+ * timer) adds neither its own time nor the timer's slack, as sleeping the
+ * remainder again would. */
+void kl_os_sleep_ms(uint64_t ms)
+{
+	struct timespec end = { 0, 0 };
+	clock_gettime(CLOCK_MONOTONIC, &end);
+	end.tv_sec += (time_t)(ms / 1000);
+	end.tv_nsec += (long)(ms % 1000 * 1000000);
+	if (end.tv_nsec >= 1000000000) {
+		end.tv_sec++;
+		end.tv_nsec -= 1000000000;
+	}
+	/* clock_nanosleep returns the error number itself (EINTR: again). */
+	while (clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &end, NULL) == EINTR)
+		;
 }
 
 /* What `print` buffered, out before reading standard input (a prompt). */
@@ -1102,6 +1136,13 @@ int64_t kl_os_readlink(const char *path, char *buf, int64_t n)
 {
 	ssize_t r = readlink(path, buf, (size_t)n);
 	return r < 0 ? -(int64_t)errno : (int64_t)r;
+}
+
+/* `fs.exe_path`: the running program's executable, not NUL-ended: its
+ * length, or -errno. */
+int64_t kl_os_exe_path(char *buf, int64_t n)
+{
+	return kl_os_readlink("/proc/self/exe", buf, n);
 }
 
 /* Like kl_os_wait, without waiting: 1000000 if the child is still running. */

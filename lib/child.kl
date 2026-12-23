@@ -42,8 +42,8 @@ use process;
 extern fn read(fd: i32, buf: *u8, n: u64) -> i64;
 extern fn write(fd: i32, buf: *const u8, n: u64) -> i64;
 extern fn close(fd: i32) -> i32;
-extern fn __errno_location() -> *raw i32;
 
+extern fn kl_os_errno() -> i64;
 extern fn kl_os_spawn2(prog: *const u8, argv: *const u8, argv_len: i64, env: *const u8, env_len: i64, flags: i64, spec: *const i64, nspec: i64, out: *i64) -> i64;
 extern fn kl_os_wait(pid: i64) -> i64;
 extern fn kl_os_try_wait(pid: i64) -> i64;
@@ -84,8 +84,7 @@ fn has_nul(s: str) -> bool {
 }
 
 fn last_errno() -> i64 {
-    let e = unsafe { *__errno_location() };
-    e as i64
+    unsafe { kl_os_errno() }
 }
 
 // ---- a command -----------------------------------------------------------------
