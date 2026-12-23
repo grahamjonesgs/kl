@@ -27,6 +27,8 @@ use json.{Json, Obj};
 use lsp_base;
 use lsp_base.{Analysis};
 use lsp_common;
+use lintnames;
+use lint;
 use lsp_common.{item, show, is_ident, doc_comment, builtin_doc, trait_name, mod_at, CI_METHOD};
 
 // LSP's CompletionItemKind numbers (klc's `kind::CI_*`; METHOD and FUNCTION are lsp_common's).
@@ -250,7 +252,8 @@ fn trait_items_seen(a: *const Analysis, start: i64, qualified: bool) -> [dyn]Jso
 
 /// Completion where a trait's name goes: after `impl ` (with the program's types, for an `impl` of
 /// a type's own), in `#[derive(` (the derivable ones), after `trait NAME: ` or `+` there (the
-/// supertraits); `#[` and `#[allow(`; after `box dyn `. None elsewhere (klc's
+/// supertraits); `#[`, and `#[allow(`, `#[warn(` and `#[deny(` (every lint and group name, L2); after
+/// `box dyn `. None elsewhere (klc's
 /// `trait_name_completion`).
 pub fn trait_name_completion(a: *Analysis, uri: str, tk: *const Toks, start: i64, target: str) -> Option<[dyn]Json> {
     // (`start` a position; `ls` and the line in the document's text: R4b.)
@@ -264,12 +267,27 @@ pub fn trait_name_completion(a: *Analysis, uri: str, tk: *const Toks, start: i64
         out.push(item("allow(all_zero_drop)", CI_KEYWORD, format("attribute"), doc));
         return Some(out);
     }
-    let ai = lsp_common.rfind_in(line, "#[allow(");
+    // L2: `#[allow(`, `#[warn(` and `#[deny(`: every name an attribute takes (lintnames.kl), the
+    // lints, then the groups, but those written already, each with what it flags.
+    var ai = -1;
+    var aw = 0;
+    for w in ["#[allow(", "#[warn(", "#[deny("].iter() {
+        let i = lsp_common.rfind_in(line, *w);
+        if i > ai {
+            ai = i;
+            aw = w.len;
+        }
+    }
     if ai >= 0 && diag.find_from(line[ai..], ")", 0) < 0 {
-        let written = split_trimmed(line[ai + 8..], ',');
+        let written = split_trimmed(line[ai + aw..], ',');
         var out: [dyn]Json = [];
-        if !listed_s(written[..], "all_zero_drop") {
-            out.push(item("all_zero_drop", CI_KEYWORD, format("lint"), doc));
+        let ws = lintnames.words();
+        for w in ws.iter() {
+            if !listed_s(written[..], w[..]) {
+                let what = if lintnames.is_group(w[..]) { "lint group" } else { "lint" };
+                let wd = lint.word_doc(w[..]);
+                out.push(item(w[..], CI_KEYWORD, format(what), wd[..]));
+            }
         }
         return Some(out);
     }

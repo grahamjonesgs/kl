@@ -10,8 +10,15 @@
 //! document whose range meets the request's, wherever it was found (the document's own analysis
 //! or its program's), and its edits may change other files (never klc's library).
 //!
+//! Lints (L2, SELF_HOSTING_PLAN §129): a lint's diagnostic (lsp_base.kl `Analysis.lints`) offers
+//! its fixes as the checker's are offered, but those that are probes (`Analysis.probes`) only
+//! when the program with their edits checks; and every named warning of a linted analysis (a
+//! rule's or one of klc's own) offers "allow `NAME` on `ITEM`" (`allow_on_item`), unless the
+//! program's `.kllint` says `attributes no`.
+//!
 //! Relies on: lsp_server.kl (`Server`, the analyses), lsp_base.kl, lsp_common.kl, lsp_qfix.kl,
-//! lsp_rename.kl (`fix_checks`), diag.kl (`Fix`, `Edit`), modules.kl and paths.kl for the files.
+//! lsp_rename.kl (`fix_checks`), lsp_symbols.kl (`attr_target`), lintnames.kl, diag.kl (`Fix`,
+//! `Edit`), modules.kl and paths.kl for the files.
 use process;
 use paths;
 use unicode;
@@ -32,6 +39,8 @@ use lsp_qfix.{Offer};
 use lsp_rename;
 use lsp_server;
 use lsp_server.{Server};
+use lsp_symbols;
+use lintnames;
 
 /// An LSP position: (line, character).
 struct LC {
@@ -487,6 +496,8 @@ fn text_edit(a: *const Analysis, sp0: Span, text: str) -> (String, Json) {
 /// The quick fixes of analysis `a` for the diagnostics shown on `uri` whose range meets (start,
 /// end) (klc's `actions_in`).
 fn actions_in(a: *Analysis, uri: str, start: LC, end: LC, target: str, out: *[dyn]Json) {
+    // ("Allow on item"'s tokens of a file, made once for the request's diagnostics in it.)
+    var lx = lsp_symbols.attr_lex();
     var order: [dyn]i64 = [];
     for i in 0..a.diags.len {
         order.push(i);
@@ -495,7 +506,7 @@ fn actions_in(a: *Analysis, uri: str, start: LC, end: LC, target: str, out: *[dy
     order.sort_by_key(|i| a.diags[*i].span.lo as i64 * 4294967296 + *i);
     for i in order.iter() {
         let d = a.diags[*i].clone();
-        let shown = lsp_base.diagnostic(a, &d);
+        let Some(shown) = lsp_base.diagnostic_at(a, *i) else { continue };
         if shown.on[..] != uri {
             continue;
         }
@@ -504,7 +515,23 @@ fn actions_in(a: *Analysis, uri: str, start: LC, end: LC, target: str, out: *[dy
         if before(de, start) || before(end, ds) {
             continue;
         }
-        let os = offers(a, &d, target);
+        var os = offers(a, &d, target);
+        // L2: a lint's fixes; those that are probes only when the program with their edits
+        // checks; and "allow NAME on ITEM".
+        if *i >= a.lints && *i - a.lints < a.probes.len && a.probes[*i - a.lints] {
+            var kept: [dyn]Offer = [];
+            for o in os.iter() {
+                if !starts(o.site[..], "lint/") || lsp_rename.fix_checks(a, o.edits[..], &d, target) {
+                    kept.push(o.clone());
+                }
+            }
+            os = kept;
+        }
+        if a.linted && a.attributes && d.lint >= 0 {
+            if let Some(o) = allow_on_item(a, &d, &lx) {
+                os.push(o);
+            }
+        }
         for o in os.iter() {
             // Never klc's library.
             var lib = o.edits.len == 0;
@@ -561,6 +588,49 @@ fn actions_in(a: *Analysis, uri: str, start: LC, end: LC, target: str, out: *[dy
             out.push(action);
         }
     }
+}
+
+/// L2: "allow `NAME` on `ITEM`" for the lint diagnostic `d`: `#[allow(NAME)]` on its own line
+/// before the innermost item around it that takes a lint attribute (a function or method, a
+/// struct, enum, trait, `impl` or top-level variable; not a `test fn` or a handler:
+/// lsp_symbols.kl `attr_target`), at the item's indentation. None when there is none, when the
+/// item doesn't start its line, or when a lint attribute on the item, or inside it around the
+/// diagnostic, names the lint, its group or `all` (`Analysis.scopes`): it would undo the allow.
+fn allow_on_item(a: *const Analysis, d: *const Diag, lx: *lsp_symbols.AttrLex) -> Option<Offer> {
+    let (full, item) = lsp_symbols.attr_target(a, d.span.lo, lx)?;
+    let fi = a.src.file_at(full.lo);
+    let base = a.src.files[fi].base;
+    let t = a.src.files[fi].text[..];
+    let at = clamp(full.lo as i64 - base, t.len);
+    let ls = line_start(t, at);
+    for j in ls..at {
+        if t[j] != ' ' && t[j] != '\t' {
+            return None;
+        }
+    }
+    let nm = lintnames.name(d.lint);
+    // (Not where an attribute on the item, or inside it around the diagnostic, sets the lint:
+    // it would undo the `#[allow]`, the innermost winning.)
+    let grp = lintnames.group(d.lint);
+    for sc in a.scopes.iter() {
+        if sc.lo <= d.span.lo && d.span.lo < sc.hi && full.lo <= sc.lo && sc.hi <= full.hi {
+            for st in sc.sets.iter() {
+                if st.word == "all" || st.word == nm || st.word == grp {
+                    return None;
+                }
+            }
+        }
+    }
+    // (The item's line's own ending: a CR LF file gets `\r\n`, the L2 review's MINOR-1.)
+    var le = at;
+    while le < t.len && t[le] != '\n' {
+        le += 1;
+    }
+    let eol = if le < t.len && le > at && t[le - 1] == '\r' { "\r\n" } else { "\n" };
+    var es: [dyn]Edit = [];
+    let pos = (base + ls) as u32;
+    es.push(Edit { span: Span { lo: pos, hi: pos }, text: format(t[ls..at], "#[allow(", nm, ")]", eol) });
+    Some(Offer { title: format("allow `", nm, "` on `", item, "`"), edits: es, site: format("lspfix/lsp_fix:allow_on_item#1") })
 }
 
 /// `textDocument/codeAction`: the quick fixes of the diagnostics in the range, from the

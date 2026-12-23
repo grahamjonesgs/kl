@@ -72,10 +72,16 @@
 //! (hidden, a test's): `--fix` says `paused before writing` and reads a line of standard input
 //! before it writes, so that a test can interrupt it there or change a file meanwhile.
 //!
+//! The language server (L2, SELF_HOSTING_PLAN §129) lints a document's analysis the same way:
+//! `editor_begin` before it (the root's `.kllint`, no command line; the hooks installed),
+//! `editor_end` after (what `report` would show, as diagnostics: klc's own warnings at their
+//! levels, then the rules' shown, `Diag.lint` naming each; nothing more after an error). `word_doc`
+//! describes an attribute's word for the server's completion.
+//!
 //! Relies on: pipeline.kl (`analyze_text_m`, `LINT_HOOK`, `LINT_FRONT_HOOK`), lint_rules.kl,
 //! lint_scope.kl, lint_fix.kl, lintnames.kl, diag.kl, paths.kl, process (canonical paths), klfmt.kl
-//! (`write_back`), modules.kl (`READ_HOOK`). Used by
-//! tools.kl.
+//! (`write_back`), modules.kl (`READ_HOOK`). Used by tools.kl, and by lsp_base.kl and
+//! lsp_complete_traits.kl (the language server).
 
 use os;
 use collections;
@@ -575,7 +581,12 @@ fn level_of(r: *const Run, f: *const Found, lv: *const Lv) -> i64 {
 /// The level of lint `k` (this table's index) at offset `pos`: `level_of`'s, for a rule's
 /// diagnostic or one of klc's own (L7).
 fn level_at(r: *const Run, k: i64, pos: u32, lv: *const Lv) -> i64 {
-    var l = lint_scope.level(r.scopes[..], pos, name(k), group(k), lv.base[k]);
+    level_in(r.scopes[..], k, pos, lv)
+}
+
+/// `level_at` with the scopes given (the language server's, L2).
+fn level_in(scopes: []const lint_scope.Scope, k: i64, pos: u32, lv: *const Lv) -> i64 {
+    var l = lint_scope.level(scopes, pos, name(k), group(k), lv.base[k]);
     if l == WARN && lv.dw {
         l = DENY;
     }
@@ -605,6 +616,21 @@ fn config_for(path: str, o: *const Opts) -> Result<Config, String> {
     var dir = format(paths.parent(full[..]).unwrap_or("/"));
     loop {
         let cand = paths.join(dir[..], ".kllint");
+        if EDITOR {
+            // (The language server's: read once, the record of the read being of the text
+            // parsed, the L2 review's N5. Unreadable: `klc lint`'s own error, read again.)
+            let got = paths.read_module(cand[..]);
+            let gp = &got;
+            let text = match *gp {
+                paths.Read.Text(t) => Some(format(t)),
+                _ => None,
+            };
+            let rec = ConfigRead { path: cand.clone(), got: got };
+            CONFIG_READS.push(rec);
+            if let Some(t) = text {
+                return parse_config(cand[..], t);
+            }
+        }
         if process.is_file(cand[..]) {
             return read_config(cand[..]);
         }
@@ -630,12 +656,17 @@ fn shown_path(p: str) -> String {
 }
 
 fn read_config(full: str) -> Result<Config, String> {
-    let shown = shown_path(full);
-    let path = shown[..];
     let text = match paths.read_to_string(full) {
         Ok(t) => t,
-        Err(e) => return Err(format("can't read ", path, ": ", e)),
+        Err(e) => return Err(format("can't read ", shown_path(full), ": ", e)),
     };
+    parse_config(full, text)
+}
+
+/// The configuration the `.kllint` at `full` says, its text `text`.
+fn parse_config(full: str, text: String) -> Result<Config, String> {
+    let shown = shown_path(full);
+    let path = shown[..];
     var cfg = Config { path: format(path), lv: [], id: [], skip: [], attributes: true };
     let dir = format(paths.parent(full).unwrap_or(""));
     var line = 0;
@@ -672,7 +703,7 @@ fn read_config(full: str) -> Result<Config, String> {
         } else if d == "skip" {
             for wi in 1..ws.len {
                 let at = paths.join(dir[..], ws[wi][..]);
-                if !process.is_file(at[..]) {
+                if !process.is_file(at[..]) && !EDITOR {
                     warn_once(format("klc lint: ", path, ":", line, ": warning: `skip ", ws[wi], "`: no such file"));
                 }
                 cfg.skip.push(canonical(at[..]));
@@ -1083,11 +1114,248 @@ fn refused_attributes(r: *const Run, cfg: *const Config, own: *[dyn]Diag, seen: 
             if !seen.insert(key[..]) {
                 continue;
             }
-            own.push(Diag.error(st.at, format("a lint attribute under a `.kllint` that says `attributes no`")).note(None, format(cfg.path, " sets `attributes no`: give the lint's level there instead (`allow NAME`, `warn NAME` or `deny NAME`)")));
+            own.push(refused_attribute(st.at, cfg));
             n += 1;
         }
     }
     n
+}
+
+/// The error of a lint attribute at `at` under `attributes no` (`refused_attributes`).
+fn refused_attribute(at: Span, cfg: *const Config) -> Diag {
+    Diag.error(at, format("a lint attribute under a `.kllint` that says `attributes no`")).note(None, format(cfg.path, " sets `attributes no`: give the lint's level there instead (`allow NAME`, `warn NAME` or `deny NAME`)"))
+}
+
+// ---- the language server (L2, SELF_HOSTING_PLAN §129) -------------------------------------------
+
+/// What the language server's analysis of a program shows, as `klc lint` reports it
+/// (`editor_end`): its diagnostics, the lint pass's after the compiler's.
+pub struct Linted {
+    /// The compiler's diagnostics (klc's own warnings at their levels: one at allow, or in a
+    /// skipped file, left out; one at deny an error), then from `from` on what the lint pass
+    /// adds: under `attributes no` each lint attribute's error, and the rules' diagnostics shown
+    /// (each `Diag.lint` its lintnames.kl index; one at deny an error).
+    diags: [dyn]Diag,
+    from: i64,
+    /// For each of `diags[from..]`: are its fixes probes, offered only when the program with
+    /// their edits checks (the lint design's 2.7: `single_match`, `question_mark`'s `match`
+    /// form, and `needless_var_self` on a `pub` method or one that reaches a method `--fix`
+    /// leaves: the fixes of these that `--fix` doesn't apply)?
+    probes: [dyn]bool,
+    /// May the program take lint attributes (its `.kllint` doesn't say `attributes no`)?
+    attributes: bool,
+    /// The program's lint attributes (lint_scope.kl's `SCOPES`): the language server offers
+    /// "allow on item" only where no attribute on the item or inside it would undo it.
+    scopes: [dyn]lint_scope.Scope,
+}
+
+/// The configuration and levels of the program `editor_begin` set up (None: its `.kllint` was
+/// refused, `ED_ERR` says why).
+var ED_CFG: Option<Config> = None;
+var ED_LV: Lv = Lv { base: [], dw: false };
+var ED_ERR: String = [];
+/// Set while the language server looks for a program's `.kllint` (`editor_begin`): a `skip` of
+/// a missing file is not warned about (the server's stderr is not the user's terminal), and
+/// each path looked at is kept in `CONFIG_READS`, so that the server, which keeps an analysis
+/// while what it read stays the same (lsp_base.kl `ReadRec`, R2), sees a `.kllint` made,
+/// changed or removed.
+var EDITOR: bool = false;
+pub var CONFIG_READS: [dyn]ConfigRead = [];
+
+/// A `.kllint` path the language server's `config_for` looked at, and what it found there (the
+/// text it parsed, if any).
+pub struct ConfigRead {
+    path: String,
+    got: paths.Read,
+}
+
+/// L2: before the language server analyses the program at `path`: its configuration read as
+/// `klc lint FILE` reads it (the nearest `.kllint`; no command line), and the lint pass
+/// installed as `analyze` installs it. False, with nothing installed, when the `.kllint` is
+/// refused (`editor_end` says so).
+pub fn editor_begin(path: str) -> bool {
+    let o = Opts { lv: [], id: [], deny_warnings: false, fix: false, config: None, target: [], mmio: None, files: [], lib: false };
+    EDITOR = true;
+    CONFIG_READS = [];
+    let got = config_for(path, &o);
+    EDITOR = false;
+    let cfg = match got {
+        Ok(c) => c,
+        Err(e) => {
+            ED_CFG = None;
+            ED_ERR = e;
+            return false;
+        }
+    };
+    let lv = levels(&o, &cfg);
+    CUR_ROOT = -1;
+    ALLOWS = [];
+    CUR_BASE = lv.base.clone();
+    ED_LV = lv;
+    CUR_SKIP = cfg.skip.clone();
+    ED_CFG = Some(cfg);
+    pipeline.LINT_HOOK = Some(lint_rules.hook);
+    pipeline.LINT_FRONT_HOOK = Some(lint_scope.front);
+    lint_scope.SCOPES = [];
+    lint_rules.FOUND = [];
+    lint_rules.WHOLE_USES = [];
+    lint_rules.LEFT = Some(left);
+    true
+}
+
+/// L2 with R5: the analysis `editor_begin` prepared was abandoned (lsp_base.kl `analyze_asking`,
+/// a stale publish): the hooks removed and what the lint pass found dropped, as `editor_end`
+/// does, and nothing reported (the analysis has no sources to report against). Without it the
+/// next analysis, a probe's or one with lints off, would run the rules.
+pub fn editor_drop() {
+    pipeline.LINT_HOOK = None;
+    pipeline.LINT_FRONT_HOOK = None;
+    lint_rules.LEFT = None;
+    lint_rules.FOUND = [];
+    lint_rules.WHOLE_USES = [];
+    lint_scope.SCOPES = [];
+    CUR_BASE = [];
+    CUR_SKIP = [];
+    ED_CFG = None;
+}
+
+/// Is any of the lint pass' state installed or left (its hooks, what it found)? None between
+/// two analyses: lsp_base.kl's test of an abandoned analysis asks.
+pub fn editor_left() -> bool {
+    pipeline.LINT_HOOK.is_some() || pipeline.LINT_FRONT_HOOK.is_some() || lint_rules.LEFT.is_some() || lint_rules.FOUND.len > 0
+}
+
+/// L2: after the analysis `editor_begin` prepared, whose sources are `src`, diagnostics `diags`
+/// and phase ends `ends` (pipeline.kl `Analyzed`; an end moves back when a diagnostic before it
+/// is left out): the hooks removed, and what `klc lint` would report (`report`). A program with
+/// an error shows the compiler's diagnostics alone, as `klc check` (the lint design's 2.7: an
+/// error hides every lint). A refused `.kllint`: the diagnostics, and a warning at the program's
+/// start that says why.
+pub fn editor_end(src: *const Source, diags: [dyn]Diag, ends: *[dyn]i64) -> Linted {
+    pipeline.LINT_HOOK = None;
+    pipeline.LINT_FRONT_HOOK = None;
+    lint_rules.LEFT = None;
+    let found = take(&lint_rules.FOUND);
+    lint_rules.WHOLE_USES = [];
+    let scopes = take(&lint_scope.SCOPES);
+    CUR_BASE = [];
+    CUR_SKIP = [];
+    var ds = diags;
+    let Some(cfg) = take(&ED_CFG) else {
+        let from = ds.len;
+        ds.push(Diag.new_warning(Span.new(0, 0), format("klc lint: ", ED_ERR, ": the editor shows no lints for this program")));
+        var none: [dyn]bool = [];
+        none.push(false);
+        // (No "allow on item" either: `klc lint` refuses the whole program, and the file may
+        // say `attributes no` after the line it refused: the L2 review's N4.)
+        return Linted { diags: ds, from: from, probes: none, attributes: false, scopes: scopes };
+    };
+    let attributes = cfg.attributes;
+    for d in ds.iter() {
+        if !d.warning {
+            let n = ds.len;
+            return Linted { diags: ds, from: n, probes: [], attributes: attributes, scopes: scopes };
+        }
+    }
+    var canon: collections.StrMap<String> = collections.StrMap.new();
+    let lvs = take(&ED_LV);
+    let lv = &lvs;
+    // klc's own warnings at their levels (L7).
+    var out: [dyn]Diag = [];
+    for i in 0..ds.len {
+        let k = klc_lint(&ds[i]);
+        if k >= 0 {
+            let pos = ds[i].span.lo;
+            if !editor_shown(scopes[..], src, k, pos, &cfg, lv, &canon) {
+                for e in 0..ends.len {
+                    if ends[e] > out.len {
+                        ends[e] -= 1;
+                    }
+                }
+                continue;
+            }
+            if level_in(scopes[..], k, pos, lv) == DENY {
+                ds[i].warning = false;
+            }
+        }
+        out.push(ds[i].clone());
+    }
+    let from = out.len;
+    var probes: [dyn]bool = [];
+    if !attributes {
+        var done: [dyn]u32 = [];
+        for sc in scopes.iter() {
+            for st in sc.sets.iter() {
+                var again = false;
+                for d in done.iter() {
+                    if *d == st.at.lo {
+                        again = true;
+                    }
+                }
+                if !again {
+                    done.push(st.at.lo);
+                    out.push(refused_attribute(st.at, &cfg));
+                    probes.push(false);
+                }
+            }
+        }
+    }
+    for f in found.iter() {
+        if !editor_shown(scopes[..], src, f.lint, f.d.span.lo, &cfg, lv, &canon) {
+            continue;
+        }
+        var d = f.d.clone();
+        // (The editor offers a fix on its own: one that checks only with other diagnostics'
+        // fixes, as `--fix` applies them, is offered with their edits: `Found.editor`.)
+        if let Some(e) = f.editor {
+            if d.fixes.len > 0 {
+                d.fixes[0] = e.clone();
+            }
+        }
+        d.lint = lintnames.find(name(f.lint));
+        if level_in(scopes[..], f.lint, f.d.span.lo, lv) == DENY {
+            d.warning = false;
+        }
+        out.push(d);
+        probes.push(!f.auto && (f.lint == lint_rules.SINGLE_MATCH || f.lint == lint_rules.QUESTION_MARK || f.lint == lint_rules.NEEDLESS_VAR_SELF));
+    }
+    Linted { diags: out, from: from, probes: probes, attributes: attributes, scopes: scopes }
+}
+
+/// `shown_at` for the language server: is lint `k` at `pos` shown (not at allow there, its file
+/// not skipped)?
+fn editor_shown(scopes: []const lint_scope.Scope, src: *const Source, k: i64, pos: u32, cfg: *const Config, lv: *const Lv, canon: *collections.StrMap<String>) -> bool {
+    if level_in(scopes, k, pos, lv) == ALLOW {
+        return false;
+    }
+    if cfg.skip.len == 0 {
+        return true;
+    }
+    let full = canon_of(canon, path_at(src, pos));
+    !skipped(cfg, full[..])
+}
+
+/// What a word of a lint attribute names, for the language server's completion after
+/// `#[allow(`, `#[warn(` and `#[deny(` (L2): a lint's group, default level and summary; a
+/// group's lints.
+pub fn word_doc(w: str) -> String {
+    for k in 0..total() {
+        if name(k) == w {
+            return format("`", w, "` (", group(k), ", ", level_name(default_level(k)), " by default): ", summary(k));
+        }
+    }
+    if w == "all" {
+        return format("every lint");
+    }
+    var out = format("the `", w, "` lints:");
+    var first = true;
+    for k in 0..total() {
+        if group(k) == w {
+            append(&out, if first { " " } else { ", " }, name(k));
+            first = false;
+        }
+    }
+    out
 }
 
 // ---- --fix ---------------------------------------------------------------------------------------
@@ -1745,4 +2013,61 @@ test fn registry_and_scopes() {
     assert(lint_scope.level(sc[..], 55, "dead_code", "unused", WARN) == DENY);
     assert(lint_scope.level(sc[..], 55, "unused_variable", "unused", DENY) == WARN);
     assert(lint_scope.level(sc[..], 60, "while_true", "style", DENY) == DENY);
+}
+
+/// The language server's view (L2, `editor_end`): klc's own warning at allow goes and the phase
+/// ends after it move back; at deny it is an error; a program with an error shows its
+/// diagnostics alone; a refused `.kllint` adds its warning.
+test fn editor_levels() {
+    var src = Source.new();
+    let _ = src.add(format("t/main.kl"), format("fn main() {}\n"));
+    let nd = lintnames.find("noop_drop");
+    let k = lookup("noop_drop")[0];
+    for level in [ALLOW, DENY] {
+        let o = Opts { lv: [], id: [], deny_warnings: false, fix: false, config: None, target: [], mmio: None, files: [], lib: false };
+        var cfg = Config { path: format("t/.kllint"), lv: [], id: [], skip: [], attributes: true };
+        cfg.lv.push(level);
+        cfg.id.push(k);
+        ED_LV = levels(&o, &cfg);
+        ED_CFG = Some(cfg);
+        lint_rules.FOUND = [];
+        lint_scope.SCOPES = [];
+        var ds: [dyn]Diag = [];
+        ds.push(Diag.new_warning(Span.new(1, 2), format("a")));
+        var w = Diag.new_warning(Span.new(3, 4), format("b"));
+        w.lint = nd;
+        ds.push(w);
+        ds.push(Diag.new_warning(Span.new(5, 6), format("c")));
+        var ends: [dyn]i64 = [];
+        ends.push(1);
+        ends.push(3);
+        let l = editor_end(&src, ds, &ends);
+        if level == ALLOW {
+            assert(l.diags.len == 2 && l.diags[1].msg == "c" && ends[0] == 1 && ends[1] == 2);
+        } else {
+            assert(l.diags.len == 3 && !l.diags[1].warning && ends[1] == 3);
+        }
+        assert(l.from == l.diags.len && l.probes.len == 0 && l.attributes);
+    }
+    // An error: nothing changes, the allowed warning stays.
+    let o = Opts { lv: [], id: [], deny_warnings: false, fix: false, config: None, target: [], mmio: None, files: [], lib: false };
+    var cfg = Config { path: format("t/.kllint"), lv: [], id: [], skip: [], attributes: false };
+    cfg.lv.push(ALLOW);
+    cfg.id.push(k);
+    ED_LV = levels(&o, &cfg);
+    ED_CFG = Some(cfg);
+    var ds: [dyn]Diag = [];
+    var w = Diag.new_warning(Span.new(3, 4), format("b"));
+    w.lint = nd;
+    ds.push(w);
+    ds.push(Diag.error(Span.new(5, 6), format("e")));
+    var ends: [dyn]i64 = [];
+    ends.push(2);
+    let l = editor_end(&src, ds, &ends);
+    assert(l.diags.len == 2 && l.from == 2 && ends[0] == 2 && !l.attributes);
+    // A refused `.kllint`: its warning after the diagnostics.
+    ED_CFG = None;
+    ED_ERR = format("t/.kllint:1: unknown directive `x`");
+    let n = editor_end(&src, [], &ends);
+    assert(n.diags.len == 1 && n.from == 0 && n.diags[0].warning && n.probes.len == 1);
 }

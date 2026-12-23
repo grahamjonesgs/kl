@@ -1,10 +1,10 @@
 # 22. Editing, building and debugging in VS Code
 
-The `editors/vscode` extension makes VS Code a Kl IDE: errors as you type,
-hovers that show types and registers, go to definition, completion, an
-outline, rename, signature help, quick fixes, formatting, build and run commands for the PC, the emulator and the
-board, and source-level debugging on all three targets. Three pieces of klc
-do the work underneath, and all work without VS Code:
+The `editors/vscode` extension makes VS Code a Kl IDE: errors and lints as you
+type, hovers that show types and registers, go to definition, completion, an
+outline, rename, signature help, quick fixes, formatting, build and run commands
+for the PC, the emulator and the board, and source-level debugging on all three
+targets. Three pieces of klc do the work underneath, and all work without VS Code:
 
 - `klc lsp`, a language server: the editor sends it your text as you type,
   and it runs the whole compiler front end on it (types, ownership and
@@ -46,6 +46,7 @@ search "kl"):
 | `kl.klcPath` | `klc` | klc; `klc` means the one on PATH, else the installing checkout's (its `build/klc`) |
 | `kl.restartOnKlcChange` | `true` | restart the language server when klc is rebuilt (with the default `kl.klcPath`) |
 | `kl.target` | `x86_64-linux` | the target for checking, building, running and debugging |
+| `kl.lint` | `true` | `klc lint`'s warnings as you type (below, "Lints"); `false`: `klc check`'s alone |
 | `kl.buildArgs` | `[]` | more klc arguments for every build: the program's C files and libraries (`["helpers.c", "-l", "m"]`; chapter 16) |
 | `kl.runArgs` | `[]` | the program's arguments |
 | `kl.board.host` | `root@192.168.68.59` | the board's ssh destination |
@@ -348,11 +349,10 @@ it (Ctrl+. on the problem), and the fix is a precise edit:
 | a setter storing a parameter whose view lifetime isn't written ("can't store `t` in `self.f`", chapter 6) | name `t`'s lifetime: `t: str<'a>`, one offer per lifetime in scope, each only when the program then has no new error |
 
 "Did you mean" suggests only what fits there: a value where a value is
-needed (not a module or `print`), a constant in a constant's value, a
-module or type before a `.`, a method the calling module may call; of
-two equally close names, a swap of two letters first (`i46`: `i64`).
-Names of one or two letters get a suggestion only for a difference of
-case.
+needed (not a module or `print`), a constant in a constant's value, a module
+or type before a `.`, a method the calling module may call; of two equally
+close names, a swap of two letters first (`i46`: `i64`). Names of one or two
+letters get a suggestion only for a difference of case.
 
 Each fix only gets past its own problem: making `x` a `var` can't decide
 whether changing it was right. Fixes are offered on a module's file too,
@@ -475,9 +475,9 @@ text a failed `assert(c)` prints, which is the condition as written (only
 a line break and the next line's indentation become one space, so spaces
 the formatter adds or removes inside it show).
 
-A file whose lines end with a lone CR (old Mac line endings, no LF) isn't
-formatted: convert it to LF or CR LF first. Files with CR LF become LF on
-disk; in the editor a CR LF document keeps CR LF.
+A lone CR (old Mac line endings, no LF) is an error, for klc as for the
+formatter: convert to LF or CR LF first. Files with CR LF become LF on disk,
+a CR LF document in the editor keeps CR LF, and a byte order mark is kept.
 
 A `#[derive(...)]` goes on the line before its item: `#[derive(PartialOrd)]
 struct P { ... }` on one line becomes two (a comment after the attribute
@@ -843,7 +843,7 @@ lldb commands above work in any terminal.
 `klc lint` checks a program as `klc check` does, then looks for code that
 compiles but is probably a mistake, or that says in a roundabout way what
 Kl says directly. It never changes what `klc build` makes: the lints run
-only in `klc lint` (and, later, in the editor). Each warning is in klc's
+only in `klc lint` and in the editor (below). Each warning is in klc's
 usual format, and its last line names the lint and its group:
 
 ```text
@@ -985,6 +985,31 @@ others (no `--fix`):
 A handler (`interrupt`, `every`) and a `test fn` take no attributes, so
 `klc build` can't silence the warnings inside them; `klc lint` can, with
 `-A` or a `.kllint`.
+
+**In the editor.** With `kl.lint` on (the default), the language server
+shows what `klc lint --target T FILE` would report for the program you edit,
+as you type, T the editor's own target (`kl.target`, x86_64-linux unless you
+change it; `klc lint` alone checks for klausscpu-linux): each lint at its
+level (its default, the nearest `.kllint`, the attributes; no `-A`, `-W` or
+`-D`), with its name as the problem's code and `klc lint` as its source. Unused and unreachable code (`unused_variable`,
+`unused_import`, `unused_param`, `dead_code`, `unreachable_code`) is greyed
+out. klc's own warnings carry their names and follow the same levels. A
+program with an error shows no lint until it checks again, in every file of
+it that is open: the error comes first. A lint's warning in a module that
+isn't open waits until you open it (an error there, a lint at `deny` too,
+is shown at the `use`). The light bulb offers each lint's fixes, those
+`--fix` leaves to you as well, but a fix that could break the program
+(`single_match`'s `if let`, `question_mark`'s `match` form,
+`needless_var_self` on a `pub` method) only when the program with it still
+checks. `needless_var_self` on a method that calls others it reports, on
+`self`, takes `self` in all of them at once ("take `self` here and in
+`C.get`"): alone, the call would need the `var self` it took away. Every lint also offers "allow `NAME` on `ITEM`", which writes
+`#[allow(NAME)]` on its own line before the function, method, struct,
+enum, trait, `impl` or top-level variable around it; not under a `.kllint`
+that says `attributes no` (klk's), not inside a handler or a `test fn`, and
+not where an attribute of that item, or one inside it, sets the lint (it
+would win). Completion after `#[allow(`, `#[warn(` and `#[deny(` lists
+every lint and group with what it flags.
 
 ## Exercises
 

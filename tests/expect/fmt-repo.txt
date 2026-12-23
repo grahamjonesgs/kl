@@ -1481,6 +1481,9 @@ same
 == fmt klk/lintnames.kl
 same
 
+== fmt klk/listtext.kl
+same
+
 == fmt klk/loans.kl
 same
 
@@ -1578,6 +1581,9 @@ same
 same
 
 == fmt klk/pipeline.kl
+same
+
+== fmt klk/plainargs.kl
 same
 
 == fmt klk/recviews.kl
@@ -2907,6 +2913,50 @@ same
 same
 
 == fmt tests/fail/function_errors.kl
+same
+
+== fmt tests/fail/fx1_bom_column.kl
+same
+
+== fmt tests/fail/fx1_control_echo.kl
+status 1
+err| klc fmt: <stdin> has syntax errors; it is left as it is
+err| <stdin>:5:34: error: unexpected character `\x00`
+err| 5 |     let s = "\x1b[31m\x07"; let t = 1; \x00 print(s, t);
+err|   |                                        ^^^^
+err| 1 error found
+
+== fmt tests/fail/fx1_global_heap_call.kl
+same
+
+== fmt tests/fail/fx1_lexer_quotes.kl
+status 1
+err| klc fmt: <stdin> has syntax errors; it is left as it is
+err| <stdin>:5:15: error: unknown escape `\\x1b`
+err| 5 |     let s = "a\\x1b[2J b";
+err|   |               ^^^^^
+err| <stdin>:6:15: error: a byte order mark (U+FEFF) is only allowed at the start of the file
+err| 6 |     let t = 1;﻿
+err|   |               ^
+err| 2 errors found
+
+== fmt tests/fail/fx1_lone_cr.kl
+status 1
+err| klc fmt: <stdin> has syntax errors; it is left as it is
+err| <stdin>:6:17: error: a lone CR line ending (a CR without an LF after it); convert the file's line endings to LF or CR LF
+err| 6 |     // a comment\x0d    print("not in the comment\n");
+err|   |                 ^^^^
+err| 1 error found
+
+== fmt tests/fail/fx1_lone_cr_crcrlf.kl
+status 1
+err| klc fmt: <stdin> has syntax errors; it is left as it is
+err| <stdin>:4:12: error: a lone CR line ending (a CR without an LF after it); convert the file's line endings to LF or CR LF
+err| 4 | fn main() {\x0d
+err|   |            ^^^^
+err| 1 error found
+
+== fmt tests/fail/fx1_long_line.kl
 same
 
 == fmt tests/fail/generics_bounds.kl
@@ -5988,14 +6038,18 @@ same
 
 == fmt tests/fail/nest_match_arm_deep.kl
 status 1
-err# 20898 bytes sha256 e63d2072d3b23039
+err| klc fmt: <stdin> has syntax errors; it is left as it is
+err| <stdin>:6:7674: error: this is nested too deeply: more than 512 levels of expressions, blocks, types, patterns or `else if`s
+err| 6 | ...1 => match c { 1 => match c { 1 => match c { 1 => match c { 1 => match c { 1 => match c { 1 => match c { 1 => match c { 1 => match c { 1 => match c { 1 => match c { 1 => match c { 1 => match c { 1 => match c { 1 => match c { 1 => match c { 1 => match c { 1 => match c { 1 => 7, _ => 0 }, _ => 0 }, _ => 0 }, _ => 0 }, _ => 0 }, _ => 0 }, _ => 0 }, _ => 0 }, _ => 0 }, _ => 0 }, _ => 0 }, _ => 0...
+err|   |                                                                                                                                       ^
+err| 1 error found
 
 == fmt tests/fail/nest_pattern_deep.kl
 status 1
 err| klc fmt: <stdin> has syntax errors; it is left as it is
 err| <stdin>:7:519: error: this is nested too deeply: more than 512 levels of expressions, blocks, types, patterns or `else if`s
-err| 7 |         ((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((x)))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))) => x,
-err|   |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       ^
+err| 7 | ...(((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((x))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))...
+err|   |                                                                                                                                       ^
 err| 1 error found
 
 == fmt tests/fail/nested_alternatives.kl
@@ -8637,6 +8691,12 @@ same
 == fmt tests/lint/while_true_comment.kl
 same
 
+== fmt tests/lsp/bom/m.kl
+same
+
+== fmt tests/lsp/bom/main.kl
+same
+
 == fmt tests/lsp/closures/fixes.kl
 same
 
@@ -8668,6 +8728,21 @@ same
 same
 
 == fmt tests/lsp/gtraits/main.kl
+same
+
+== fmt tests/lsp/lint/badconfig/prog.kl
+same
+
+== fmt tests/lsp/lint/geo.kl
+same
+
+== fmt tests/lsp/lint/noattrs/prog.kl
+same
+
+== fmt tests/lsp/lint/prog.kl
+same
+
+== fmt tests/lsp/lint/varself/prog.kl
 same
 
 == fmt tests/lsp/methods/geo.kl
@@ -9650,6 +9725,15 @@ same
 same
 
 == fmt tests/run/format_early_return.kl
+same
+
+== fmt tests/run/fx1_bom.kl
+same
+
+== fmt tests/run/fx1_global_call_arg.kl
+same
+
+== fmt tests/run/fx1_long_local_names.kl
 same
 
 == fmt tests/run/generics_basic.kl

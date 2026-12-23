@@ -115,11 +115,15 @@ pub let NEEDLESS_VAR_SELF: i64 = 22;
 pub let COUNT: i64 = 23;
 
 /// One diagnostic of a rule: the lint's id, the diagnostic (a warning, its fixes), and whether
-/// its fix is machine-applicable (`--fix` may apply it).
+/// its fix is machine-applicable (`--fix` may apply it). `editor`: the fix the language server
+/// offers in place of `d.fixes[0]` when that one checks only together with other diagnostics'
+/// fixes, as `--fix` applies them (`needless_var_self`'s: the edits of every reported method it
+/// reaches through calls on `self`, the review of L2's MAJOR-1); None: `d.fixes` as they are.
 pub struct Found {
     lint: i64,
     d: Diag,
     auto: bool,
+    editor: Option<diag.Fix>,
 }
 
 /// What the last `hook` found, in the order the rules ran.
@@ -278,7 +282,15 @@ fn push(c: *Cx, src: *const Source, lint: i64, d: Diag, auto: bool) {
     if c.quiet || !own_span(c, src, d.span) {
         return;
     }
-    c.out.push(Found { lint: lint, d: d, auto: auto });
+    c.out.push(Found { lint: lint, d: d, auto: auto, editor: None });
+}
+
+/// `push` with the editor's own fix (`Found.editor`).
+fn push_editor(c: *Cx, src: *const Source, lint: i64, d: Diag, auto: bool, editor: Option<diag.Fix>) {
+    if c.quiet || !own_span(c, src, d.span) {
+        return;
+    }
+    c.out.push(Found { lint: lint, d: d, auto: auto, editor: editor });
 }
 
 fn is_never(p: *const Program, t: i64) -> bool {
@@ -4165,6 +4177,16 @@ fn needless_var_selfs(c: *Cx, p: *const Program, ix: *const ide.Index, src: *con
     }
     let need_fix = fixed_need(need_pub[..], from[..], to[..], n);
     let need_kept = fixed_need(need_left[..], from[..], to[..], n);
+    // The calls of each method on `self`, for the editor's fix (`Found.editor`).
+    var calls: [dyn][dyn]i64 = [];
+    for _ in 0..n {
+        calls.push([]);
+    }
+    for i in 0..from.len {
+        if from[i] >= 0 && from[i] < n {
+            calls[from[i]].push(to[i]);
+        }
+    }
     for f in 0..n {
         if self_lo[f] < 0 || need_all[f] || kw_lo[f] < 0 {
             continue;
@@ -4182,8 +4204,87 @@ fn needless_var_selfs(c: *Cx, p: *const Program, ix: *const ide.Index, src: *con
             d = d.note(None, format("it calls a method on `self` that keeps `var self` under `klc lint --fix` (its own report is allowed, in a skipped file, or not made): `--fix` leaves this one too"));
         }
         let edit = diag.edit1(Span { lo: kw.lo, hi: s.lo }, format(""));
-        push(c, src, NEEDLESS_VAR_SELF, d.fix(format("take `self`"), edit, "lint/needless_var_self#1"), !need_kept[f]);
+        let editor = self_group(p, ix, f, calls[..], kw_lo[..], need_left[..], public[..]);
+        push_editor(c, src, NEEDLESS_VAR_SELF, d.fix(format("take `self`"), edit, "lint/needless_var_self#1"), !need_kept[f], editor);
     }
+}
+
+/// `needless_var_self`'s fix as the editor offers it (`Found.editor`), for a method `f` that
+/// calls reported methods on `self`: alone, its "take `self`" doesn't check (the callee takes
+/// `var self`, `self` is read-only), and two methods calling each other can't be fixed one at a
+/// time. So the fix takes `self` in `f` and in every method it reaches through calls on `self`
+/// (`calls`): the group `--fix` changes with it in one round (none of them needs `var self`, as
+/// `f` doesn't: the fixed point). None when `f` reaches no other method (its own fix is
+/// whole), or when one it reaches is left as it is (its `var` not found, its report allowed or
+/// in a skipped file: `need_left` but not `pub`): the user kept that one, so `f` can't change
+/// alone and the editor's probe hides its fix. A `pub` method reached is changed too; the fix
+/// is then a probe, as a `pub` method's own is (lint.kl `editor_end`).
+fn self_group(p: *const Program, ix: *const ide.Index, f: i64, calls: []const [dyn]i64, kw_lo: []const i64, need_left: []const bool, public: []const bool) -> Option<diag.Fix> {
+    let n = kw_lo.len;
+    var seen: [dyn]bool = [];
+    for _ in 0..n {
+        seen.push(false);
+    }
+    seen[f] = true;
+    var stack: [dyn]i64 = [];
+    stack.push(f);
+    var group: [dyn]i64 = [];
+    while stack.len > 0 {
+        let g = stack.pop().unwrap();
+        for h in calls[g].iter() {
+            if *h < 0 || *h >= n || seen[*h] {
+                continue;
+            }
+            seen[*h] = true;
+            if kw_lo[*h] < 0 || need_left[*h] && !public[*h] {
+                return None;
+            }
+            group.push(*h);
+            stack.push(*h);
+        }
+    }
+    if group.len == 0 {
+        return None;
+    }
+    group.sort_by_key(|g| kw_lo[*g]);
+    var edits: [dyn]diag.Edit = [];
+    var all: [dyn]i64 = [];
+    all.push(f);
+    for g in group.iter() {
+        all.push(*g);
+    }
+    all.sort_by_key(|g| kw_lo[*g]);
+    for g in all.iter() {
+        let l = var_self_local(p, ix, *g);
+        let s = p.funcs[*g].locals[l].span;
+        edits.push(diag.Edit { span: Span { lo: kw_lo[*g] as u32, hi: s.lo }, text: format("") });
+    }
+    var title = format("take `self` here and in ");
+    if group.len > 3 {
+        append(&title, group.len, " other methods");
+    } else {
+        for i in 0..group.len {
+            let sep = if i == 0 { "" } else if i + 1 == group.len { " and " } else { ", " };
+            append(&title, sep, "`", shown_fn(p.funcs[group[i]].name[..]), "`");
+        }
+    }
+    Some(diag.Fix { title: title, edits: edits, site: format("lint/needless_var_self#1") })
+}
+
+/// A method's name as the user writes it (`C::get` is `C.get`).
+fn shown_fn(n: str) -> String {
+    var out: String = [];
+    var i = 0;
+    while i < n.len {
+        if i + 1 < n.len && n[i] == ':' && n[i + 1] == ':' {
+            diag.push_byte(&out, '.');
+            i += 2;
+        } else {
+            diag.push_byte(&out, n[i]);
+            i += 1;
+        }
+    }
+    out
 }
 
 /// The methods (of `n`) that need `var self`: those `need` says, and, to a fixed point, those

@@ -1467,18 +1467,6 @@ fn closure_shape(n: i64) -> String {
     format("|", names.join(ns[..], ", "), "| ...")
 }
 
-fn same_i64s(a: []const i64, b: []const i64) -> bool {
-    if a.len != b.len {
-        return false;
-    }
-    for i in 0..a.len {
-        if a[i] != b[i] {
-            return false;
-        }
-    }
-    true
-}
-
 impl Ck {
     // ---- iter: `collect`, `unzip`, `rev`/`next_back`, `fetch_update` ----
 

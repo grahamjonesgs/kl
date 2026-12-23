@@ -1,0 +1,11 @@
+klc-lsp-log 1
+> 107
+{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"processId":null,"rootUri":null,"capabilities":{}}}
+> 52
+{"jsonrpc":"2.0","method":"initialized","params":{}}
+p
+> 429
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///kl-lint/crlf.kl","languageId":"kl","version":1,"text":"struct P {\r\n    x: i64,\r\n}\r\n\r\nimpl P {\r\n    fn get(var self) -> i64 {\r\n        self.x\r\n    }\r\n}\r\n\r\n/// Doc.\r\nfn main() {\r\n    let unused = 3;\r\n    var p = P { x: 1 };\r\n    while true {\r\n        break;\r\n    }\r\n    print(p.get(), \"\\n\");\r\n}\r\n"}}}
+p
+> 243
+{"jsonrpc":"2.0","id":2,"method":"textDocument/codeAction","params":{"textDocument":{"uri":"file:///kl-lint/crlf.kl"},"range":{"start":{"line":0,"character":0},"end":{"line":20,"character":0}},"context":{"diagnostics":[],"only":["quickfix"]}}}

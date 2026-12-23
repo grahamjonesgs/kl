@@ -53,6 +53,8 @@ function activate(context) {
       if (e.affectsConfiguration('kl.target')) {
         updateStatus();
         client.targetChanged();
+      } else if (e.affectsConfiguration('kl.lint')) {
+        client.targetChanged();
       }
       if (e.affectsConfiguration('kl.klcPath') || e.affectsConfiguration('kl.watchdogSeconds')) client.restart();
     }),

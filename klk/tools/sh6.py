@@ -21,8 +21,10 @@ fails, 1 on a failure or a harness failure.
   sh6.py applyfix   every quick fix the server offers on the repo's files
                     (klk's own left out) applied and the file checked again:
                     no new syntax error, no new "isn't declared" or "unknown
-                    name", the diagnostic fixed gone; known exceptions in
-                    applyfix-known.txt, a reason each (KF16, KF16b)
+                    name" (`scope`), no new error at all after a fix of a
+                    warning or a lint (`error`), the diagnostic fixed gone;
+                    known exceptions in applyfix-known.txt, a reason each
+                    (KF16, KF16b, L2)
   sh6.py sites      rewrites klk/tools/sh6-sites.txt from klk's sources (each fix and record
                     site's key, KIND/MODULE:FUNCTION#K, and its place: run it after edits
                     that move klk's lines); fails on a key at two places or not at its place;
@@ -2538,6 +2540,8 @@ LSPFIX = [
     ('lspfix/lsp_qfix:deref_twice#1', 'read through both views: `.*`'),
     ('lspfix/lsp_qfix:holder_param#1', "write `\\+ '[^`]*` on `[^`]*`'s parameter `[^`]*`"),
     ('lspfix/lsp_qfix:holder_result#1', "return `box dyn \\.\\. \\+ '[^`]*`, with `'[^`]*` on the parameter it holds views of"),
+    # (L2, SELF_HOSTING_PLAN §129: a lint's "allow on item".)
+    ('lspfix/lsp_fix:allow_on_item#1', 'allow `[^`]*` on `.*`'),
 ]
 
 
@@ -2886,7 +2890,7 @@ def form_props(a):
 
 # The fixes allowed to fail the check, each with its reason: lines
 # `FILE<TAB>TITLE<TAB>WHY<TAB>reason` (FILE relative to the repository, WHY
-# `syntax`, `still` or `scope`); `#` starts a comment.
+# `syntax`, `still`, `scope` or `error`); `#` starts a comment.
 APPLYFIX_KNOWN = os.path.join(REPO, 'klk/tools/applyfix-known.txt')
 
 
@@ -2898,8 +2902,8 @@ def applyfix_known():
             if not ln.strip() or ln.startswith('#'):
                 continue
             f = ln.split('\t')
-            if len(f) != 4 or f[2] not in ('syntax', 'still', 'scope') or not f[3].strip():
-                raise SystemExit(f'sh6.py: {APPLYFIX_KNOWN}: a line is FILE<TAB>TITLE<TAB>syntax|still|scope<TAB>reason: {ln!r}')
+            if len(f) != 4 or f[2] not in ('syntax', 'still', 'scope', 'error') or not f[3].strip():
+                raise SystemExit(f'sh6.py: {APPLYFIX_KNOWN}: a line is FILE<TAB>TITLE<TAB>syntax|still|scope|error<TAB>reason: {ln!r}')
             out[(f[0], f[1], f[2])] = f[3]
     return out
 
@@ -2992,8 +2996,12 @@ def form_applyfix(a):
     """Every quick fix the language server offers, applied and the file
     checked again (the Fable review's 3.3, KF16). A fix fails when its
     edit leaves a syntax error the file didn't have (an error of the
-    parser's, by `dump-ast`, that it didn't give before), or the diagnostic
-    it fixes is still there (as many with its message as before). The
+    parser's, by `dump-ast`, that it didn't give before), an error the
+    server didn't show before (more with its message than before): `scope`
+    for an undeclared or unknown name (KF16b), `error` for any other after
+    a fix of a warning or a lint (the L2 review's MAJOR-1; a fix of an error
+    may reveal the next one); or the diagnostic it fixes is still there (as
+    many with its message as before). The
     known ones, each with its reason, are in applyfix-known.txt; one not
     met fails a full run."""
     from urllib.parse import unquote
@@ -3135,11 +3143,22 @@ def form_applyfix(a):
                         judge(p, title, 'still', f[1][:160])
                         break
                 # (A fix that trades its error for a scope error: a name or a
-                # lifetime it left undeclared. KF16b.)
+                # lifetime it left undeclared, KF16b. A fix of a warning or a lint
+                # (a lint at deny is an error with a `code`), "allow on item" among
+                # them, must leave no new error of any kind (`error`: the L2
+                # review's MAJOR-1, a lint fix that checks only with other fixes).
+                # A fix of the checker's error only gets past its own problem
+                # (guide 22): the next error it reveals is no failure; 36 such in
+                # the corpus, SELF_HOSTING_PLAN §129.9.)
+                strict = any(x.get('severity') != 1 or x.get('code') is not None for x in act.get('diagnostics') or [])
                 for kk, nn in after.items():
-                    if kk[0] == 1 and ("isn't declared" in kk[1] or 'unknown name' in kk[1]) and nn > before.get(kk, 0):
-                        judge(p, title, 'scope', kk[1][:160])
-                        break
+                    if kk[0] == 1 and nn > before.get(kk, 0):
+                        if "isn't declared" in kk[1] or 'unknown name' in kk[1]:
+                            judge(p, title, 'scope', kk[1][:160])
+                            break
+                        if strict:
+                            judge(p, title, 'error', kk[1][:160])
+                            break
         s.note('textDocument/didClose', {'textDocument': {'uri': uri}})
         return True
 

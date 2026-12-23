@@ -4823,7 +4823,9 @@ Open:
   it (the delta board rule), and a `--config` that allowed them would gate little (L8 looked,
   §122.4).
 - **No tests/run/.kllint** (the design's, for the editor's noise): `klc lint` would read it and
-  every tests/run `lint` record would change. For L2.
+  every tests/run `lint` record would change. For L2. L2 (§129) decided against it: tests/run's
+  `lint` records are the false-positive regression set, and the four lints the design would
+  allow there would drop out of it; in the editor, tests/run's programs show their lints.
 - **L6** (§116, merged in int10, §119): `needless_var_self` (118) and `question_mark` (148) done
   and off klk/.kllint's `allow`. `single_match` (259) stays allowed: `klc lint --fix` has no fix
   for it (the editor offers it); L2's applyfix, or a step of its own, can do it. Off by default
@@ -4983,9 +4985,10 @@ Open:
 - **No `check_fixes` or `check_consts` part**, though the design's table had them: the quick
   fixes sit with their errors (no section of their own, §114), and the constants' sections
   (740 lines) stay in check.kl with the items.
-- Free helpers used across parts (`i64_in`, `copy_spans`, `trim_both`, `builtin_range_struct`,
-  `mutable_view`, ...) stay in the part of the section they sat in; a later tidy could gather
-  them in check.kl.
+- Free helpers used across parts stay in the part of the section they sat in
+  (`builtin_range_struct`, `mutable_view`, ...). P8a (§137) moved the generic list and text ones
+  (`i64_in`, `copy_spans`, `trim_both`, and ten more) to listtext.kl and LT2's rows and tests to
+  plainargs.kl.
 - `unmet_value` (never called, §114) moved with its section to check_traits; still a deletion
   candidate.
 
@@ -5432,12 +5435,14 @@ Open:
       - `klc lint` on a program with errors renders klc's own diagnostics as `klc check` does
         (`report` → `render_all`): a named warning there ignores `-A` and `.kllint` and has no
         `= note: lint` line. Since the run exits 1 for the errors anyway, it matters only for
-        what the user reads.
+        what the user reads. L2 (SELF_HOSTING_PLAN §129) kept it so in the editor too: a program
+        with an error shows klc's warnings as `klc check` does (with their names as codes).
       - The guide's reference (21-reference.md, about line 1033, and its warnings table) still
         presents `#[allow(all_zero_drop)]` on a type as the only allowance: it should name the
         thirteen and the item scopes (L5's documentation).
-      - The editor's `#[allow(` completion (lsp_complete_traits.kl, about line 238) offers only
-        `all_zero_drop` (L2's, as below).
+      - ~~The editor's `#[allow(` completion (lsp_complete_traits.kl, about line 238) offers only
+        `all_zero_drop` (L2's, as below).~~ Done in L2 (§129): `#[allow(`, `#[warn(` and
+        `#[deny(` offer every lint and group.
     - **The registry's format and its guard.** expect.py's `lint-cli --names` check is only as
       strong as tests/lint/registry.txt, which the same change can edit: removing a name from
       lintnames.kl and from registry.txt together passes. Check registry.txt against the merge
@@ -5449,8 +5454,8 @@ Open:
     any new corpus file reshuffles about 38% of it (L1b's tests/run/lint_attributes.kl swapped
     269 of 715 programs, and the count fell from 20,061 to 19,971 with no coverage lost). A
     sample keyed on each program's digest would keep the counts comparable between runs.
-  - The language server's completion after `#[allow(` still offers only `all_zero_drop`
-    (lsp_complete_traits.kl; L2's).
+  - ~~The language server's completion after `#[allow(` still offers only `all_zero_drop`
+    (lsp_complete_traits.kl; L2's).~~ Done in L2 (§129).
   - **The L1a review's NITs** (~/.cache/kl-lint1a-review/review.md, "New findings"; recorded at
     the int5 merge, SELF_HOSTING_PLAN §94):
     - **R1: a line comment between `let _ =` and the call is still a false positive.** `let _ =
@@ -5672,6 +5677,33 @@ Left from the P6 review's nits (the review fixed n2, n4, n5 and n6):
 - **The suite's 30 s limit** for `klausscpu-linux: a module of over 1 MiB of code links` is tight
   for a loaded machine (§128.3).
 
+## FX1: the Fable compiler minors (2026-12-22, SELF_HOSTING_PLAN §135)
+
+Done: the third Fable review's m5 (long local names in IR), m6 (`G.push(f(x))`), m7 (a lone CR
+the compiler's error too) and m8's four compiler items (a byte order mark skipped, echoed lines
+capped and their control characters escaped, a failed write to standard output said, an unknown
+host machine refused). Left:
+
+- **The language server's watchdog default** (super.kl, `s.wd_board`) calls `build.host()`, which
+  now stops klc on a machine that is neither x86_64 nor klausscpu: there `klc lsp` would end at
+  its start with the message. `build.host_known() == Ok("klausscpu-linux")` is the one-line fix;
+  left for after the language server branches (lspR5b, lspRN) merge, since super.kl is theirs.
+- **Writes to standard output that are still unchecked:** `klc lint`'s report, usage and
+  `--explain` (lint.kl's `print`s: lint2's and kf21's area), and the hidden test hooks `check
+  --diag-keys` and `--sh5`'s section (pipeline.kl). They exit 0 on a full disk. `spill.put`
+  (which now says why) is the helper to use.
+- **Echoed lines:** only ASCII control characters are escaped; C1 controls and Unicode's
+  bidirectional controls (U+202A..U+202E, U+2066..U+2069) are echoed as they are, and the cap
+  counts characters, not terminal columns (a wide character is two). A cut window doesn't avoid
+  cutting inside a grapheme cluster.
+- **A method of a user type on a top-level owner** (`LOG.add(f(x))`, `var self`) is still
+  refused, as `LOG.add(1)` is: the callee is given a view of the variable for its whole call, the
+  rule m6's fix doesn't touch (the guide's "A `[dyn]` that is a top-level variable" says so).
+- **The number of errors isn't capped** (old behaviour; the FX1 review's n6): each unexpected
+  character is its own error, so a 20 KB line of NUL bytes gives 20,000 "unexpected character"
+  errors (12 MB of output; about 400 MB before FX1's echo cap). Coalescing a run of unexpected
+  characters into one error, or capping the errors reported, would bound it.
+
 ## KF21: lint --fix safety and lint edges (2026-12-22, SELF_HOSTING_PLAN §131)
 
 Left from the KF21 review (its fix-ups, §131.6, did the rest):
@@ -5687,6 +5719,39 @@ Left from the KF21 review (its fix-ups, §131.6, did the rest):
   can't survive a SIGKILL; not planned.
 - **The last-moment window**: an edit saved between `write_back`'s final read and its rename is
   lost (`lint --fix`; `klc fmt` doesn't compare at all). Closing it needs locking (not planned).
+
+## L2 review fix-ups (2026-12-22, SELF_HOSTING_PLAN §129.9)
+
+- **The checker's fixes that reveal the next error.** sh6.py applyfix's `error` check (any new
+  error) is applied only to fixes of warnings and lints; for every fix it found 36 fixes of the
+  checker's errors that lead to another error (~/.cache/kl-lint2-tmp/work/af-anyerror-flood.log),
+  which guide 22 allows ("each fix only gets past its own problem"). A few may be worth a better
+  fix: `write \`move\`` then a move out of `self` (tests/fail/vareview_core_op35.kl, op35b, gx2,
+  gx3), "add the bound `B: Copy`" where the call gives a `String` (sh5m_move_loop_drop_closures_
+  infer.kl), "remove the bounds" where a method needs them (traits_review_a_drop_bounds.kl,
+  vareview_esc_d02.kl), and lib/iter.kl's "add the bound" on `Cloned`/`Copied`.
+- **N6, the fallback's levels**: a module's own analysis (the fallback) levels klc's own warnings
+  by the module's nearest `.kllint` and attributes, where the program (which has an error) would
+  show them unleveled (decision 2). Arguably better; left.
+- **N9's second half**: every module's own analysis runs the lint rules, whose results only the
+  fallback's leveling of klc's warnings uses (decision 5 drops them). A cost, not a fault.
+- pipeline.kl's `LINT_HOOK` doc still names only `klc lint` as its installer (§129.8).
+
+## P8a leftovers (2026-12-22; SELF_HOSTING_PLAN §137.4)
+
+- **`i128_*` arithmetic into ovf.kl.** `vararg`'s 128-bit constant arithmetic (`vararg_const`,
+  `i128_*`, `mul64`, `shl128`, `sar128`; check_calls.kl, about 130 lines) belongs beside the
+  compiler's other `i128` values in ovf.kl; only check_calls uses it.
+- **Helpers held by lsp and loans files.** `owner_of`, `shown_j`, `postfix_operand` and the method
+  tables lsp_complete.kl reads (`check.X`) could leave `check` once the language-server and FX1
+  branches (lsp_complete.kl, lsp_rename.kl, loans.kl, ownstage.kl) have merged. The back end
+  still needs `check.Done` (viewparams.kl, callonly.kl) and `check.Ck` (contexts.kl) afterwards.
+- **De-duplicate the text helpers, target listtext.kl.** `starts_with` is also in diag.kl (same
+  body; listtext already uses diag); `ends_with` is byte-identical to callonly.kl's; `contains`
+  is `pub` in listtext, diag and callonly; `trim_start` is ASCII-only in listtext.kl but Unicode
+  White_Space in trimtext.kl and unicode.kl, under the same name. Risk: importing `trim_start`
+  by name from the wrong module silently changes behaviour, so rename or merge with care and
+  check each caller's intent.
 
 ## R5: abandoning stale analyses (2026-12-22; on P6, §134)
 

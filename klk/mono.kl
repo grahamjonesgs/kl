@@ -23,7 +23,7 @@
 //! is copied with an explicit stack (an expression's depth is limited to
 //! 16,384).
 //!
-//! Relies on: hir.kl, types.kl, check.kl, constfold.kl, dynobj, instreg, instcheck, contexts,
+//! Relies on: hir.kl, types.kl, plainargs.kl, constfold.kl, dynobj, instreg, instcheck, contexts,
 //! viewparams, recviews, lower, text, wide. Used by: pipeline.kl (`run_handled`
 //! from `check_file`/`compile_link`), main.kl, selfcheck.kl.
 //!
@@ -46,7 +46,7 @@ use wide.{Wide};
 use wide;
 use lower;
 use text;
-use check;
+use plainargs;
 use constfold;
 use viewparams;
 use dynobj;
@@ -3960,7 +3960,7 @@ impl Mono {
             let g = fi.tm;
             let ident = instcheck.identity(&self.p, g);
             let ok = match ident.clone() {
-                Some(i) => match check.lt2_params(i[..]) {
+                Some(i) => match plainargs.lt2_params(i[..]) {
                     Some(ps) => ps,
                     None => format(""),
                 },
@@ -3979,8 +3979,8 @@ impl Mono {
                 let a = targs[k];
                 if self.p.tys.is_pva(a) {
                     let qn = self.p.tys.params[q].name.clone();
-                    let listed = ok.len > 0 && check.param_listed(ok.clone(), qn[..]);
-                    let tier = !self.p.tys.pva_writable(a) || check.pa_w_ok(&self.p.tys, idl[..], qn[..], a);
+                    let listed = ok.len > 0 && plainargs.param_listed(ok.clone(), qn[..]);
+                    let tier = !self.p.tys.pva_writable(a) || plainargs.pa_w_ok(&self.p.tys, idl[..], qn[..], a);
                     if !listed || !tier {
                         found = k;
                         break;
@@ -4063,7 +4063,7 @@ impl Mono {
         let lib = self.lib_template(g);
         let ident = instcheck.identity(&self.p, g);
         let listed = match ident.clone() {
-            Some(i) => match check.lt2_params(i[..]) {
+            Some(i) => match plainargs.lt2_params(i[..]) {
                 Some(ps) => ps,
                 None => format(""),
             },
@@ -4094,7 +4094,7 @@ impl Mono {
             };
             let jb = lib && slice && (a == types.STR || self.p.tys.lts_elem(a));
             let qn = self.p.tys.params[q].name.clone();
-            let set = lib && listed.len > 0 && check.param_listed(listed.clone(), qn[..]);
+            let set = lib && listed.len > 0 && plainargs.param_listed(listed.clone(), qn[..]);
             if !(j || va || jb || set) {
                 return IdPair { a: q, b: a };
             }

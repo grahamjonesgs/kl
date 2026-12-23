@@ -1,0 +1,63 @@
+klc-lsp-log 1
+> 75
+{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"capabilities":{}}}
+> 52
+{"jsonrpc":"2.0","method":"initialized","params":{}}
+p
+> 348
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/bom/main.kl","languageId":"kl","version":1,"text":"// tests/lsp/sessions/bom_line_one.log: a program using a module whose file starts with a byte\n// order mark (bom/m.kl).\nuse m;\n\nfn main() {\n    print(m.foo(), m.bar(), \"\\n\");\n}\n"}}}
+p
+> 167
+{"jsonrpc":"2.0","id":2,"method":"textDocument/definition","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/bom/main.kl"},"position":{"line":5,"character":13}}}
+p
+> 205
+{"jsonrpc":"2.0","id":3,"method":"textDocument/references","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/bom/main.kl"},"position":{"line":5,"character":13},"context":{"includeDeclaration":true}}}
+p
+> 181
+{"jsonrpc":"2.0","id":4,"method":"textDocument/rename","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/bom/main.kl"},"position":{"line":5,"character":13},"newName":"first"}}
+p
+> 428
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/bom/m.kl","languageId":"kl","version":1,"text":"﻿pub fn foo() -> i64 { 1 }\n\n// tests/lsp/sessions/bom_line_one.log: a module whose file starts with a byte order mark (FX1):\n// the columns of its line 1 (`foo`) don't count it, for the file read from the disk and open.\n\n/// Two.\npub fn bar() -> i64 {\n    2\n}\n"}}}
+p
+> 163
+{"jsonrpc":"2.0","id":5,"method":"textDocument/definition","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/bom/m.kl"},"position":{"line":0,"character":8}}}
+p
+> 201
+{"jsonrpc":"2.0","id":6,"method":"textDocument/references","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/bom/m.kl"},"position":{"line":0,"character":8},"context":{"includeDeclaration":true}}}
+p
+> 177
+{"jsonrpc":"2.0","id":7,"method":"textDocument/rename","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/bom/m.kl"},"position":{"line":0,"character":8},"newName":"first"}}
+p
+> 158
+{"jsonrpc":"2.0","id":8,"method":"textDocument/hover","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/bom/m.kl"},"position":{"line":0,"character":8}}}
+p
+> 167
+{"jsonrpc":"2.0","id":9,"method":"textDocument/definition","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/bom/main.kl"},"position":{"line":5,"character":13}}}
+p
+> 430
+{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/bom/m.kl","version":2},"contentChanges":[{"text":"pub fn foo() -> i64 { 1 }\n\n// tests/lsp/sessions/bom_line_one.log: a module whose file starts with a byte order mark (FX1):\n// the columns of its line 1 (`foo`) don't count it, for the file read from the disk and open.\n\n/// Two.\npub fn bar() -> i64 {\n    2\n}\n"}]}}
+p
+> 202
+{"jsonrpc":"2.0","id":10,"method":"textDocument/references","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/bom/m.kl"},"position":{"line":0,"character":8},"context":{"includeDeclaration":true}}}
+p
+> 178
+{"jsonrpc":"2.0","id":11,"method":"textDocument/rename","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/bom/m.kl"},"position":{"line":0,"character":8},"newName":"first"}}
+p
+> 433
+{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/bom/m.kl","version":3},"contentChanges":[{"text":"﻿pub fn foo() -> i64 { 1 }\n\n// tests/lsp/sessions/bom_line_one.log: a module whose file starts with a byte order mark (FX1):\n// the columns of its line 1 (`foo`) don't count it, for the file read from the disk and open.\n\n/// Two.\npub fn bar() -> i64 {\n    2\n}\n"}]}}
+p
+> 240
+{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/bom/m.kl","version":4},"contentChanges":[{"range":{"start":{"line":0,"character":7},"end":{"line":0,"character":10}},"text":"one"}]}}
+p
+> 159
+{"jsonrpc":"2.0","id":12,"method":"textDocument/hover","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/bom/m.kl"},"position":{"line":0,"character":8}}}
+p
+> 202
+{"jsonrpc":"2.0","id":13,"method":"textDocument/references","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/bom/m.kl"},"position":{"line":0,"character":8},"context":{"includeDeclaration":true}}}
+p
+> 118
+{"jsonrpc":"2.0","method":"textDocument/didClose","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/bom/m.kl"}}}
+p
+> 206
+{"jsonrpc":"2.0","id":14,"method":"textDocument/references","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/bom/main.kl"},"position":{"line":5,"character":13},"context":{"includeDeclaration":true}}}
+p

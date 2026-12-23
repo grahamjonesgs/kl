@@ -1,0 +1,11 @@
+// A lone CR (a CR with no LF after it, old Macs' line ending) is an error for the compiler, as
+// for `klc fmt` (the third Fable review's m7): some editors show it as a line break, but a `//`
+// comment would run on past it, swallowing the code after it. Only the first is reported. A CR
+// in a string literal is the string's (tests/fmt/a8f49771741cc2fe.kl), and CR LF is a line end.
+fn main() {
+    // a comment    print("not in the comment\n");
+    let s = "ab";
+    print(s.len, "\n");}
+
+// error: fx1_lone_cr.kl:6:17: error: a lone CR line ending (a CR without an LF after it); convert the file's line endings to LF or CR LF
+// error: 6 |     // a comment\x0d    print("not in the comment\n");

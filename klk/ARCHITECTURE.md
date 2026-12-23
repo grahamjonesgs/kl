@@ -7,6 +7,7 @@ pieces fit, what each stage promises the next one, and where to start when you c
 It is written for someone who has never seen the Rust compiler klk was ported from, and doesn't
 need it: that compiler was retired at h2 (SELF_HOSTING_PLAN §85), and klk is the only klc.
 
+Start also with GLOSSARY.md (what the step codes mean) and ../DECISIONS.md (decisions that still bind).
 Companion documents: SELF_HOSTING_PLAN.md (history and decisions, by step code), KL_LANGUAGE_PLAN.md
 (the language, its rules and their design notes), and each module's header comment (`klk/NAME.kl`,
 the first lines of the file), which says what the module does, what it relies on, and its
@@ -47,10 +48,10 @@ by a signal kills `klc` with the same signal, so a caller sees one program.
 
 What lives where:
 
-- `klc` (klk/main.kl and what it `use`s, transitively: 63 modules): the whole compiler: the front
+- `klc` (klk/main.kl and what it `use`s, transitively: 65 modules): the whole compiler: the front
   end, names, the checker, the ownership stages, mono, instcheck, lower, debuginfo, build,
   cheader, testrun and pipeline; and buildid (its build ID, D2).
-- `klc-tools` (klk/tools.kl, 104 modules): every module of `klc` but main.kl (it reaches them by
+- `klc-tools` (klk/tools.kl, 106 modules): every module of `klc` but main.kl (it reaches them by
   `use`, through the tools' own modules and pipeline.kl), plus the tools-only modules: the hidden
   dumps (dumpcmd, which runs them; dump, the syntax tree's printer; dumphir, names' table and hook
   A; dumpide, the language server's index; hirio, the program at hooks B to D), klfmt (the
@@ -112,6 +113,7 @@ source text
   |    names.kl, traits.kl, device.kl, attrs.kl, cabi.kl, cdata.kl, dynobj.kl; types.kl interns
   |  check.kl            each function body checked: hir.kl (typed tree), diagnostics
   |    cover.kl, expand.kl (call edges), regcheck.kl, instreg.kl     (called from the checker)
+  |    plainargs.kl (LT2's sets, also mono's and instcheck's), listtext.kl (small helpers)
   v  hook A: all bodies checked, then the AST is dropped
   |  pipeline.checked_parts  callonly.kl, viewparams.kl: verdicts, obligations, the mixed rule
   |  contexts.linux_library_uses, expand.kl (operation edges, the expansive-cycle test),
@@ -163,23 +165,23 @@ moves its type table into the `hir.Program`, and the rest is dropped.
 
 ### 2.3 Check
 
-The checker, module `check`, is the large one (about 30,700 lines): check.kl and eleven module
+The checker, module `check`, is the large one (about 30,100 lines): check.kl and eleven module
 parts, split by domain (P8c, SELF_HOSTING_PLAN §121; check.kl's header lists them, and each
 `// ---- ... ----` section header starts with its domain's word):
 
 | file | lines | holds |
 |---|---|---|
-| check.kl | 3,292 | the `use`s and `part` lines; the state types (`Ck`, `Fs`, `Frame`, `Done`, ...), the entry, the functions, locals, the item-level passes, the handlers', associated constants' and closures' bodies; the top-level variables, array lengths, `give_lens`, constant folding's environment, a type's inherent constants |
-| check_exprs.kl | 3,939 | types expected and found, conversions, literals, blocks and statements, control flow, `if`, indexing and slicing, arrays, struct literals, tuples and labelled blocks, range values, `Option` and `Result`, variants as values |
+| check.kl | 3,291 | the `use`s and `part` lines; the state types (`Ck`, `Fs`, `Frame`, `Done`, ...), the entry, the functions, locals, the item-level passes, the handlers', associated constants' and closures' bodies; the top-level variables, array lengths, `give_lens`, constant folding's environment, a type's inherent constants |
+| check_exprs.kl | 3,918 | types expected and found, conversions, literals, blocks and statements, control flow, `if`, indexing and slicing, arrays, struct literals, tuples and labelled blocks, range values, `Option` and `Result`, variants as values |
 | check_ops.kl | 2,207 | operators on built-in types and, through the `ops` traits, the program's (indexing and `op=` too); `as`, an integer to a C-like enum, the number types' items, f64's tables, `box e`, `size_of` |
-| check_places.kl | 1,973 | places: what can be written, read-only views, assignment, `&`, `*`, `alloc`, fields, places a view can't take |
-| check_calls.kl | 2,824 | `f(...)`, built-ins and arguments, C variadic arguments, `assert`; trait objects (`DynOutlined`, coercions to `dyn`, calls through a trait object) |
-| check_methods.kl | 2,745 | `x.m(...)` and `T.f(...)`, receivers, the vector's and built-in receivers' methods, trait method calls, `Trait.m(...)`, type arguments written, no method `m` |
+| check_places.kl | 1,957 | places: what can be written, read-only views, assignment, `&`, `*`, `alloc`, fields, places a view can't take |
+| check_calls.kl | 2,804 | `f(...)`, built-ins and arguments, C variadic arguments, `assert`; trait objects (`DynOutlined`, coercions to `dyn`, calls through a trait object) |
+| check_methods.kl | 2,732 | `x.m(...)` and `T.f(...)`, receivers, the vector's and built-in receivers' methods, trait method calls, `Trait.m(...)`, type arguments written, no method `m` |
 | check_closures.kl | 1,678 | the closure expression, its captures, struct and body function; calls of closures and `Fn`-bounded values |
-| check_iter.kl | 2,977 | `for`, `into_iter` and the adapters, `Option`'s and `Result`'s combinators, `collect`, a range's fields and methods |
-| check_patterns.kl | 2,278 | patterns, `match` and its coverage, `if let`, `while let`, let-else |
-| check_traits.kl | 2,474 | bounds and their messages and fixes, a function's own `where`, `Into` by `From`, trait functions as values, qualified paths, `ambiguous` |
-| check_infer.kl | 3,011 | generic calls, type arguments, admissions (LT2w, R3′, R9), instances, generic traits' candidates, LT2's sets and helpers, the expansive-cycle edges |
+| check_iter.kl | 2,965 | `for`, `into_iter` and the adapters, `Option`'s and `Result`'s combinators, `collect`, a range's fields and methods |
+| check_patterns.kl | 2,279 | patterns, `match` and its coverage, `if let`, `while let`, let-else |
+| check_traits.kl | 2,463 | bounds and their messages and fixes, a function's own `where`, `Into` by `From`, trait functions as values, qualified paths, `ambiguous` |
+| check_infer.kl | 2,454 | generic calls, type arguments, admissions (LT2w, R3′, R9), instances, generic traits' candidates, the expansive-cycle edges |
 | check_machine.kl | 1,348 | device registers, consuming reads, `wait until`, `critical`, atomics, `interrupt` and `every` handlers |
 
 A part has no `use`s (check.kl's serve all), and its items come after check.kl's in the
@@ -193,7 +195,13 @@ Helper modules called from check.kl: cover.kl (the match usefulness algorithm, o
 pattern nodes; a `match`'s rows indexed by their heads, KF19), expand.kl (the checker records the generic call edges, `call_edges` and
 `trait_edges`, for the expansive-cycle test after hook A), regcheck.kl (consuming register reads,
 and which `wait until` conditions only an interrupt handler can change), instreg.kl (`classes_t`,
-the region classes of a callee's type parameters).
+the region classes of a callee's type parameters), and two leaves moved out of the checker (P8a,
+SELF_HOSTING_PLAN §137), which check.kl imports by name (`use plainargs.{...}`, `use
+listtext.{...}`), so its parts call them as before: plainargs.kl (LT2's audited sets of library
+templates that may take a plain view, `lt2_params`, `lt2_r9`, `pa_w_ok`'s W rows, and the tests on
+such an argument's type, `pa_drop_code`, `pa_w_ok`, `pa_hidden_owner`; mono.kl, instcheck.kl and
+selfcheck.kl use it, not `check` directly; they still reach `check` through contexts, viewparams, graph, ownstage, pipeline and loans) and listtext.kl (small helpers on lists and ASCII text the parts
+share: `i64_in`, `copy_i64s`, `starts_with`, `contains`, `trim_both`, `was_were`, ...).
 
 After every body is checked (hook A) and the AST is dropped, `front_rec` runs the checks that need
 all bodies: pipeline.kl `checked_parts` (callonly.kl `analyse`, which type parameters are only

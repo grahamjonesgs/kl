@@ -668,22 +668,6 @@ fn owner_words(rk: RootKind) -> str {
     }
 }
 
-pub fn ends_with(s: str, t: str) -> bool {
-    s.len >= t.len && s[s.len - t.len..] == t
-}
-
-pub fn contains(s: str, t: str) -> bool {
-    if t.len > s.len {
-        return false;
-    }
-    for i in 0..s.len - t.len + 1 {
-        if s[i..i + t.len] == t {
-            return true;
-        }
-    }
-    false
-}
-
 impl Ck {
     // ---- places: assignment ----
 

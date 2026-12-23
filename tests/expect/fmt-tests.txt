@@ -765,8 +765,8 @@ err| 1 error found
 status 1
 err| klc fmt: <stdin> has syntax errors; it is left as it is
 err| <stdin>:1:12: error: a lone CR line ending (a CR without an LF after it); convert the file's line endings to LF or CR LF
-err| 1 | fn main() {\x0d    print(1);\x0d}
-err|   |            ^
+err| 1 | fn main() {\x0d    print(1);\x0d}\x0d
+err|   |            ^^^^
 err| 1 error found
 
 == fmt tests/fmt/7939637cd4828adf.kl
@@ -1249,7 +1249,7 @@ status 1
 err| klc fmt: <stdin> has syntax errors; it is left as it is
 err| <stdin>:1:18: error: a lone CR line ending (a CR without an LF after it); convert the file's line endings to LF or CR LF
 err| 1 | fn main() {} // a\x0db
-err|   |                  ^
+err|   |                  ^^^^
 err| 1 error found
 
 == fmt tests/fmt/cbe97af61ac1caa0.kl
@@ -1436,8 +1436,8 @@ out| struct V { a: i64 }
 status 1
 err| klc fmt: <stdin> has syntax errors; it is left as it is
 err| <stdin>:2:1: error: a lone CR line ending (a CR without an LF after it); convert the file's line endings to LF or CR LF
-err| 2 | 
-err|   | ^
+err| 2 | \x0d
+err|   | ^^^^
 err| 1 error found
 
 == fmt tests/fmt/e7de742793979d3a.kl

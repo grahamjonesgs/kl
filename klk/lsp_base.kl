@@ -10,6 +10,13 @@
 //! an id of it: `top` and `end` give the tables at `top_level` and at `enums`), the merged module
 //! with its tree and names (`m`, `mm`, `tree`, `sy`), the loop labels and the declarations.
 //!
+//! Lints (L2, SELF_HOSTING_PLAN §129): with `LINT` on (the server's `kl.lint`), a document's
+//! analysis runs the lint pass as `klc lint` does (lint.kl `editor_begin`, `editor_end`): its
+//! diagnostics are what `klc lint FILE` reports, the pass's from `Analysis.lints` on. `diagnostic_at`
+//! publishes a named warning with its `code`, the pass's with `source: "klc lint"`, the unused and
+//! unreachable ones tagged Unnecessary; one of the pass's in a file that isn't open is not shown.
+//! The `.kllint` files looked for are reads of the analysis. Probes are never linted.
+//!
 //! A program's analysis also answers its modules' requests (R4b, decision 9 (a)): `set_view` sees
 //! it as module `m`'s document (`View`). Then the document's text (`text()`) is the module's file
 //! alone, base-relative: its offsets are the analysis' positions less `base()`, which `offset_at`,
@@ -55,6 +62,9 @@ use json.{Json, Obj};
 use merge;
 use types.{Tys};
 use lsp_log;
+use lint;
+use lint_scope;
+use lintnames;
 
 extern fn mkdir(path: *const u8, mode: u32) -> i32;
 extern fn getpid() -> i32;
@@ -62,7 +72,10 @@ extern fn unlink(path: *const u8) -> i32;
 
 // ---- UTF-16 positions --------------------------------------------------------------------
 
-/// Line starts of a text, for UTF-16 positions.
+/// Line starts of a text, for UTF-16 positions. A UTF-8 byte order mark opening the text is no
+/// column, as in klc's diagnostics (`Source.locate`): line 0 starts after it (`start`), for a file
+/// read from the disk and for an open document's text alike (editors don't show it, and VS Code
+/// drops it from the document).
 pub struct Lines {
     starts: [dyn]i64,
 }
@@ -99,7 +112,17 @@ impl Lines {
                 hi = mid - 1;
             }
         }
-        (lo, utf16_len(text[self.starts[lo]..o]))
+        let start = self.start(text, lo);
+        if o < start {
+            return (lo, 0);
+        }
+        (lo, utf16_len(text[start..o]))
+    }
+
+    /// The byte offset of line `line`'s column 0: after the byte order mark on line 0.
+    fn start(self, text: str, line: i64) -> i64 {
+        let b = if line == 0 { diag.bom_len(text) } else { 0 };
+        if self.starts[line] > b { self.starts[line] } else { b }
     }
 
     /// (line, UTF-16 column) to a byte offset, clamped to the line.
@@ -107,7 +130,7 @@ impl Lines {
         if line < 0 || line >= self.starts.len {
             return text.len;
         }
-        let start = self.starts[line];
+        let start = self.start(text, line);
         let end = if line + 1 < self.starts.len { self.starts[line + 1] - 1 } else { text.len };
         var units = 0;
         var i = start;
@@ -516,6 +539,18 @@ pub struct Analysis {
     /// SELF_HOSTING_PLAN §123: decision 9 (a); lsp_server.kl `viewed` sets it, `unview` clears it
     /// as the request ends): the module is then the document. None otherwise.
     view: Option<View>,
+    /// L2 (SELF_HOSTING_PLAN §129): the lints. An analysis made with lints on (`LINT`, not a
+    /// probe's) is `linted`: its diagnostics are what `klc lint` reports (lint.kl `editor_end`),
+    /// klc's own warnings at their levels and with their names, the lint pass's from `lints` on;
+    /// `probes` says, for each of those, whether its fixes are offered only when the program
+    /// with their edits checks; `attributes`, whether "allow on item" may be offered (not under
+    /// a `.kllint` that says `attributes no`), and `scopes`, the program's lint attributes
+    /// (where one would undo it). Not linted: `lints` is `diags.len`.
+    linted: bool,
+    lints: i64,
+    probes: [dyn]bool,
+    attributes: bool,
+    scopes: [dyn]lint_scope.Scope,
 }
 
 /// A program's analysis seen as its module's document (`set_view`). While it is set, `uri` and
@@ -1099,6 +1134,11 @@ fn read_open(p: str) -> Option<String> {
     out
 }
 
+/// L2: the server's `kl.lint` (lsp_server.kl `set_lint`; on in the server, off elsewhere): a
+/// document's analysis (`analyze`, never a probe's) runs the lint pass and shows what `klc lint`
+/// reports.
+pub var LINT: bool = false;
+
 /// R5 (SELF_HOSTING_PLAN §130, §134): has the analysis under way looked up the file `k` (`READS`,
 /// as `same_file` compares paths), in its lookups from the `from`th on? Every module read is
 /// looked up when the front end loads them, before the checker runs. (§134.8: lsp_server.kl
@@ -1147,7 +1187,7 @@ pub fn analyze_asking(uri: str, text: String, target: str, open: [dyn]OpenRef, c
         src.add(path, text);
         var ds: [dyn]Diag = [];
         ds.push(Diag.error(Span.new(0, 0), format(FAILED)));
-        return Some(Analysis { uri: format(uri), open: open, program: program, context: clone_strs(context), reads: [], src: src, lines: lines, mods: [], diags: ds, failed: true, reached: pipeline.REACHED_FRONT, ends: [], index: ide.Index.new(false, false), tys: Tys.new(), m: empty_module(), mm: empty_modules(), tree: ast.Ast.new(), sy: Syms.new(), labels: [], decls: [], view: None });
+        return Some(Analysis { uri: format(uri), open: open, program: program, context: clone_strs(context), reads: [], src: src, lines: lines, mods: [], diags: ds, failed: true, reached: pipeline.REACHED_FRONT, ends: [], index: ide.Index.new(false, false), tys: Tys.new(), m: empty_module(), mm: empty_modules(), tree: ast.Ast.new(), sy: Syms.new(), labels: [], decls: [], view: None, linted: false, lints: 1, probes: [], attributes: true, scopes: [] });
     }
     OPEN = open;
     READS = [];
@@ -1158,6 +1198,20 @@ pub fn analyze_asking(uri: str, text: String, target: str, open: [dyn]OpenRef, c
     for x in context.iter() {
         ctx.push(x.clone());
     }
+    // (L2: the lint pass, as `klc lint` runs it, in a document's analysis with lints on; a
+    // `.kllint` it refuses installs nothing, and `editor_end` says so.)
+    let linted = LINT;
+    if linted {
+        let _ = lint.editor_begin(path[..]);
+        // (The `.kllint` files it looked for, found or not, are reads of the analysis: a change
+        // of one drops it, as a module's does.)
+        // (What `editor_begin` read, not read again: the record is of the text it parsed.)
+        let crs = take(&lint.CONFIG_READS);
+        for cr in crs.iter() {
+            let rec = ReadRec { path: cr.path.clone(), open: false, got: found_of(&cr.got) };
+            READS.push(rec);
+        }
+    }
     pipeline.CANCEL_HOOK = cancel;
     var r = pipeline.analyze_text(path[..], text, target, os.getenv("KLK_LIB"), ctx);
     pipeline.CANCEL_HOOK = None;
@@ -1167,9 +1221,22 @@ pub fn analyze_asking(uri: str, text: String, target: str, open: [dyn]OpenRef, c
     let open = take(&OPEN);
     let reads = take(&READS);
     if r.abandoned {
-        // (R5: stale; dropped unread.)
+        // (R5: stale; dropped unread. L2: the lint pass' hooks removed and what it found
+        // dropped first (`editor_drop`), so that the next analysis, a probe's or one with
+        // lints off, runs no rule; `editor_end` isn't asked, as the analysis has no sources.)
+        if linted {
+            lint.editor_drop();
+        }
         drop(take(&FRONT));
         return None;
+    }
+    var ends = r.ends.clone();
+    var ld = lint.Linted { diags: [], from: 0, probes: [], attributes: true, scopes: [] };
+    if linted {
+        ld = lint.editor_end(&r.src, take(&r.diags.list), &ends);
+    } else {
+        let n = r.diags.list.len;
+        ld = lint.Linted { diags: take(&r.diags.list), from: n, probes: [], attributes: true, scopes: [] };
     }
     if r.failed {
         // (The bridge's internal error: klc's failed analysis, as above.)
@@ -1179,8 +1246,8 @@ pub fn analyze_asking(uri: str, text: String, target: str, open: [dyn]OpenRef, c
     }
     let tys = if r.tys.len > 0 { take(&r.tys[0]) } else { Tys.new() };
     var a = match take(&FRONT) {
-        Some(f) => Analysis { uri: format(uri), open: open, program: program, context: clone_strs(context), reads: reads, src: r.src, lines: lines, mods: r.mods, diags: r.diags.list, failed: false, reached: r.reached, ends: r.ends.clone(), index: take(&r.index), tys: tys, m: f.m, mm: f.mm, tree: f.tree, sy: f.sy, labels: f.labels, decls: [], view: None },
-        None => Analysis { uri: format(uri), open: open, program: program, context: clone_strs(context), reads: reads, src: r.src, lines: lines, mods: r.mods, diags: r.diags.list, failed: false, reached: r.reached, ends: r.ends.clone(), index: take(&r.index), tys: tys, m: empty_module(), mm: empty_modules(), tree: ast.Ast.new(), sy: Syms.new(), labels: [], decls: [], view: None },
+        Some(f) => Analysis { uri: format(uri), open: open, program: program, context: clone_strs(context), reads: reads, src: r.src, lines: lines, mods: r.mods, diags: ld.diags, failed: false, reached: r.reached, ends: ends, index: take(&r.index), tys: tys, m: f.m, mm: f.mm, tree: f.tree, sy: f.sy, labels: f.labels, decls: [], view: None, linted: linted, lints: ld.from, probes: ld.probes, attributes: ld.attributes, scopes: ld.scopes },
+        None => Analysis { uri: format(uri), open: open, program: program, context: clone_strs(context), reads: reads, src: r.src, lines: lines, mods: r.mods, diags: ld.diags, failed: false, reached: r.reached, ends: ends, index: take(&r.index), tys: tys, m: empty_module(), mm: empty_modules(), tree: ast.Ast.new(), sy: Syms.new(), labels: [], decls: [], view: None, linted: linted, lints: ld.from, probes: ld.probes, attributes: ld.attributes, scopes: ld.scopes },
     };
     a.decls = declarations(&a);
     Some(a)
@@ -1195,7 +1262,11 @@ pub fn analyze_asking(uri: str, text: String, target: str, open: [dyn]OpenRef, c
 /// klc's failed analysis.
 pub fn probe_analysis(uri: str, text: String, target: str, open: [dyn]OpenRef, context: []const String, program: Option<String>) -> Analysis {
     let failed = lsp_log.probe_start();
+    // (A probe is never linted: its diagnostics are only compared for errors.)
+    let was = LINT;
+    LINT = false;
     let a = analyze(uri, text, target, open, context, program, failed);
+    LINT = was;
     // (The bridge's internal error: klc's failed analysis, its panic caught.)
     if a.failed && !failed {
         lsp_log.PROBES.panicked = true;
@@ -1601,7 +1672,9 @@ pub fn own_diagnostics(a: *const Analysis, after: i64) -> [dyn]Shown {
 fn diagnostics_of(a: *const Analysis, from: i64) -> [dyn]Shown {
     var order: [dyn]i64 = [];
     for i in 0..a.diags.len {
-        if from < 0 || i >= from && a.in_main(a.diags[i].span.lo) {
+        // (L2: the fallback's own diagnostics, `from` >= 0, show no lint: its program's analysis
+        // stopped at an error, and an error hides every lint.)
+        if from < 0 || i >= from && i < a.lints && a.in_main(a.diags[i].span.lo) {
             order.push(i);
         }
     }
@@ -1609,15 +1682,51 @@ fn diagnostics_of(a: *const Analysis, from: i64) -> [dyn]Shown {
     order.sort_by_key(|i| a.diags[*i].span.lo as i64 * 4294967296 + *i);
     var out: [dyn]Shown = [];
     for i in order.iter() {
-        out.push(diagnostic(a, &a.diags[*i]));
+        if let Some(x) = diagnostic_at(a, *i) {
+            out.push(x);
+        }
     }
     out
+}
+
+/// The `i`th diagnostic of `a` as published (`diagnostic`), or None: a warning of the lint
+/// pass's (L2: `Analysis.lints`) in a file that isn't open is not shown at its `use`, as an
+/// error is (one at deny is an error, and is shown there).
+pub fn diagnostic_at(a: *const Analysis, i: i64) -> Option<Shown> {
+    let d = &a.diags[i];
+    let rule = i >= a.lints;
+    if rule && d.warning && !a.in_main(d.span.lo) {
+        let file = file_uri(a, d.span.lo);
+        var open = false;
+        for o in a.open.iter() {
+            if o.uri == file {
+                open = true;
+            }
+        }
+        if !open {
+            return None;
+        }
+    }
+    Some(shown_diag(a, d, rule))
+}
+
+/// The lints whose code an editor greys out (L2: `tags: [1]`, Unnecessary): an unused binding,
+/// `use` or parameter, a function nothing calls, code nothing reaches.
+fn unnecessary(name: str) -> bool {
+    name == "unused_variable" || name == "unused_import" || name == "unused_param" || name == "dead_code" || name == "unreachable_code"
 }
 
 /// One diagnostic (`diagnostics`): a note with a place becomes relatedInformation, one without
 /// goes into the message as `= note: ...`; a problem of a module that isn't open is shown at the
 /// `use` that brings it in.
 pub fn diagnostic(a: *const Analysis, d: *const Diag) -> Shown {
+    shown_diag(a, d, false)
+}
+
+/// `diagnostic`; `rule`: the lint pass's (`source` "klc lint"). In a linted analysis a named
+/// warning (a rule's, or one of klc's own, L7) carries its name as its `code`, and tags as
+/// `unnecessary` says.
+fn shown_diag(a: *const Analysis, d: *const Diag, rule: bool) -> Shown {
     var msg = d.msg.clone();
     var related: [dyn]Json = [];
     for nt in d.notes.iter() {
@@ -1690,9 +1799,49 @@ pub fn diagnostic(a: *const Analysis, d: *const Diag) -> Shown {
     let r = range(a, span);
     let severity = if d.warning { 2 } else { 1 };
     let key = format(r.text(), " ", severity, " ", msg);
-    var o = Obj.new().put("range", r).put("severity", json.n(severity)).put("source", json.s("klc")).put("message", Json.Str(msg));
+    var o = Obj.new().put("range", r).put("severity", json.n(severity));
+    let named = a.linted && d.lint >= 0 && d.lint < lintnames.COUNT;
+    if named {
+        o.add("code", json.s(lintnames.name(d.lint)));
+    }
+    o.add("source", json.s(if rule { "klc lint" } else { "klc" }));
+    o.add("message", Json.Str(msg));
     if related.len > 0 {
         o.add("relatedInformation", Json.Arr(related));
     }
+    if named && unnecessary(lintnames.name(d.lint)) {
+        var tags: [dyn]Json = [];
+        tags.push(json.n(1));
+        o.add("tags", Json.Arr(tags));
+    }
     Shown { on: on, key: key, d: o.done() }
+}
+
+/// The cancel hook of `abandoned_lint_pass_leaves_nothing`: stale at the last cancel point, after
+/// the lint rules ran (pipeline.kl's hook B comes before `CANCEL_WALKS`).
+fn stale_at_diags(at: i64) -> bool {
+    at == pipeline.CANCEL_DIAGS
+}
+
+/// L2 with R5 (SELF_HOSTING_PLAN §138): a document's analysis with lints on, abandoned after its
+/// lint rules ran, leaves no hook installed and nothing found (`lint.editor_drop`), and the next
+/// analysis with lints off runs no rule.
+test fn abandoned_lint_pass_leaves_nothing() {
+    let uri = "file:///kl-int16-test-no-such-dir/main.kl";
+    let text = format("fn main() {\n    var n = 1;\n    let _ = n;\n}\n");
+    let was = LINT;
+    let none: [dyn]String = [];
+    // (The same text linted, not abandoned: the rule is reached, a `var` never changed.)
+    LINT = true;
+    let linted = analyze(uri, text.clone(), "x86_64-linux", [], none[..], None, false);
+    assert(linted.linted && !linted.failed && linted.diags.len > linted.lints);
+    assert(!lint.editor_left());
+    let got = analyze_asking(uri, text.clone(), "x86_64-linux", [], none[..], None, false, Some(stale_at_diags));
+    assert(got.is_none());
+    assert(!lint.editor_left());
+    LINT = false;
+    let off = analyze(uri, text, "x86_64-linux", [], none[..], None, false);
+    assert(!off.linted && !off.failed && off.diags.len == off.lints && off.diags.len < linted.diags.len);
+    assert(!lint.editor_left());
+    LINT = was;
 }

@@ -1609,18 +1609,6 @@ impl Ck {
     }
 }
 
-pub fn trim_start(s: str) -> str {
-    var i = 0;
-    while i < s.len && (s[i] == ' ' || s[i] == '\t' || s[i] == '\n' || s[i] == '\r') {
-        i += 1;
-    }
-    s[i..]
-}
-
-pub fn starts_with(s: str, t: str) -> bool {
-    s.len >= t.len && s[..t.len] == t
-}
-
 impl Ck {
     /// A name used as a value (`expr_rest`'s `ast.ExprKind.Name`): a local, a bare variant,
     /// a top-level variable or a function (its value), else an error with "did you mean".
@@ -3750,17 +3738,6 @@ impl Ck {
         self.diags.push(d);
         self.err(span)
     }
-}
-
-fn join_strs(xs: []const str, sep: str) -> String {
-    var out: String = [];
-    for i in 0..xs.len {
-        if i > 0 {
-            append(&out, sep);
-        }
-        append(&out, xs[i]);
-    }
-    out
 }
 
 // ---- exprs: an enum's variant as a value ----

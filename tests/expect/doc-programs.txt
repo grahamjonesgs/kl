@@ -576,6 +576,41 @@ tree| out/text.kl.html file 644 n1 14beb60c4024795b
 tree| prog/main.kl file 644 n1 9c640dc3954fccd4
 tree| prog/shapes.kl file 644 n1 19c191952375aba2
 
+== doc tests/lsp/bom/main.kl
+status 0
+out| klc doc: wrote out (2 modules, 2 items, 6 files); open out/index.html
+tree| out dir 755
+tree| prog dir 755
+tree| out/builtins.html file 644 n1 5ee0bf6d224a45cb
+tree| out/index.html file 644 n1 ae1bc06e7565fb0d
+tree| out/m.html file 644 n1 d835abf4c0ac8b9f
+tree| out/m.kl.html file 644 n1 a13d02a08e9f267d
+tree| out/main.html file 644 n1 15f2d199d41da138
+tree| out/main.kl.html file 644 n1 8794dac9d3d136c3
+tree| prog/m.kl file 644 n1 00ba1f4fb9a5a215
+tree| prog/main.kl file 644 n1 307fb871ab9ad844
+
+== doc tests/lsp/bom/main.kl --fragment
+status 0
+tree| frag.html file 644 n1 79662c8417082e87
+tree| prog dir 755
+tree| prog/m.kl file 644 n1 00ba1f4fb9a5a215
+tree| prog/main.kl file 644 n1 307fb871ab9ad844
+
+== doc tests/lsp/bom/main.kl --private
+status 0
+out| klc doc: wrote out (2 modules, 3 items, 6 files); open out/index.html
+tree| out dir 755
+tree| prog dir 755
+tree| out/builtins.html file 644 n1 cd2d14c77353ec51
+tree| out/index.html file 644 n1 e2abe1988c2e2197
+tree| out/m.html file 644 n1 0d90d22c03229860
+tree| out/m.kl.html file 644 n1 fdb776351c652a41
+tree| out/main.html file 644 n1 59bcd2d497e27e82
+tree| out/main.kl.html file 644 n1 7e02251fdfe4b40d
+tree| prog/m.kl file 644 n1 00ba1f4fb9a5a215
+tree| prog/main.kl file 644 n1 307fb871ab9ad844
+
 == doc tests/lsp/closures/main.kl
 status 0
 out| klc doc: wrote out (1 modules, 0 items, 4 files); open out/index.html
@@ -8038,6 +8073,90 @@ tree| out/index.html file 644 n1 f8441699ec85c50d
 tree| out/text.html file 644 n1 047e967c4aee4cc8
 tree| out/text.kl.html file 644 n1 14a4f29b66151792
 tree| prog/format_early_return.kl file 644 n1 50bec402d7f231f3
+
+== doc tests/run/fx1_bom.kl
+status 0
+out| klc doc: wrote out (1 modules, 0 items, 4 files); open out/index.html
+tree| out dir 755
+tree| prog dir 755
+tree| out/builtins.html file 644 n1 2655b2a2d2ed9c6c
+tree| out/fx1_bom.html file 644 n1 527833e7f39e89ff
+tree| out/fx1_bom.kl.html file 644 n1 979ccbb5dffa616f
+tree| out/index.html file 644 n1 f4639731b5925e10
+tree| prog/fx1_bom.kl file 644 n1 e01c9a60f123b671
+
+== doc tests/run/fx1_bom.kl --fragment
+status 0
+tree| frag.html file 644 n1 d3c1bbe9182196ab
+tree| prog dir 755
+tree| prog/fx1_bom.kl file 644 n1 e01c9a60f123b671
+
+== doc tests/run/fx1_bom.kl --private
+status 0
+out| klc doc: wrote out (1 modules, 1 items, 4 files); open out/index.html
+tree| out dir 755
+tree| prog dir 755
+tree| out/builtins.html file 644 n1 3cd32345c105d7a7
+tree| out/fx1_bom.html file 644 n1 13bf1c5ce41c514e
+tree| out/fx1_bom.kl.html file 644 n1 c4d621f1a1b1ca69
+tree| out/index.html file 644 n1 f0b4ccff3b259867
+tree| prog/fx1_bom.kl file 644 n1 e01c9a60f123b671
+
+== doc tests/run/fx1_global_call_arg.kl
+status 0
+out| klc doc: wrote out (1 modules, 0 items, 4 files); open out/index.html
+tree| out dir 755
+tree| prog dir 755
+tree| out/builtins.html file 644 n1 eb80f698a95140de
+tree| out/fx1_global_call_arg.html file 644 n1 98a09cab0c3daad6
+tree| out/fx1_global_call_arg.kl.html file 644 n1 8bab430802cd530c
+tree| out/index.html file 644 n1 1226de59cc74265c
+tree| prog/fx1_global_call_arg.kl file 644 n1 d684edb9c3a21a11
+
+== doc tests/run/fx1_global_call_arg.kl --fragment
+status 0
+tree| frag.html file 644 n1 f1687fb8d03c54f9
+tree| prog dir 755
+tree| prog/fx1_global_call_arg.kl file 644 n1 d684edb9c3a21a11
+
+== doc tests/run/fx1_global_call_arg.kl --private
+status 0
+out| klc doc: wrote out (1 modules, 9 items, 4 files); open out/index.html
+tree| out dir 755
+tree| prog dir 755
+tree| out/builtins.html file 644 n1 a8a2a17389ac0b25
+tree| out/fx1_global_call_arg.html file 644 n1 8cbebc79b7746d9b
+tree| out/fx1_global_call_arg.kl.html file 644 n1 ca5ad4fdbb8cf91f
+tree| out/index.html file 644 n1 0ebe553efb4323ff
+tree| prog/fx1_global_call_arg.kl file 644 n1 d684edb9c3a21a11
+
+== doc tests/run/fx1_long_local_names.kl
+status 0
+out| klc doc: wrote out (1 modules, 0 items, 4 files); open out/index.html
+tree| out dir 755
+tree| prog dir 755
+tree| out/builtins.html file 644 n1 43052f7cfc9d6008
+tree| out/fx1_long_local_names.html file 644 n1 ce91bd942f74ce65
+tree| out/fx1_long_local_names.kl.html file 644 n1 3ade3622913f9c75
+tree| out/index.html file 644 n1 663cf287316baa15
+tree| prog/fx1_long_local_names.kl file 644 n1 173f4d7c484f48e1
+
+== doc tests/run/fx1_long_local_names.kl --fragment
+status 0
+tree| frag.html file 644 n1 9ab6d1f8de7e37d1
+tree| prog dir 755
+tree| prog/fx1_long_local_names.kl file 644 n1 173f4d7c484f48e1
+
+== doc tests/run/fx1_long_local_names.kl --private
+status 0
+out| klc doc: wrote out (1 modules, 2 items, 4 files); open out/index.html
+tree| out dir 755
+tree| prog dir 755
+tree| out/builtins.html file 644 n1 e9c89cf4b1ff7c29
+tree| out/fx1_long_local_names.html file 644 n1 461531a1d5993ceb
+tree| out/fx1_long_local_names.kl.html file 644 n1 f396684d5115c834
+tree| out/index.html file 644 n1 d1e8f0162ad838e8
+tree| prog/fx1_long_local_names.kl file 644 n1 173f4d7c484f48e1
 
 == doc tests/run/generics_basic.kl
 status 0

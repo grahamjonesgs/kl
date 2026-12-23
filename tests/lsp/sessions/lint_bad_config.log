@@ -1,0 +1,11 @@
+klc-lsp-log 1
+> 107
+{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"processId":null,"rootUri":null,"capabilities":{}}}
+> 52
+{"jsonrpc":"2.0","method":"initialized","params":{}}
+p
+> 293
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/lint/badconfig/prog.kl","languageId":"kl","version":1,"text":"// L2's fixture: its `.kllint` is refused, so the editor says so and shows no lint.\nfn main() {\n    let unused = 1;\n}\n"}}}
+p
+> 264
+{"jsonrpc":"2.0","id":2,"method":"textDocument/codeAction","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/lint/badconfig/prog.kl"},"range":{"start":{"line":0,"character":0},"end":{"line":5,"character":0}},"context":{"diagnostics":[],"only":["quickfix"]}}}

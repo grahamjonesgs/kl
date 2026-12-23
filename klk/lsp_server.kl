@@ -26,7 +26,11 @@
 //! fallback: while its program's analysis stopped before its last phase and shows no error in the
 //! module (an error in the program's file, say), `publish` analyses the module on its own and
 //! shows that analysis' diagnostics in the module's text, after its program's (decision 9 (b),
-//! §92.8).
+//! §92.8), but no lint (L2: its program's analysis stopped at an error, which hides every lint).
+//! The client's `kl.lint` (`initializationOptions.lint`, a configuration's `settings.kl.lint`,
+//! or without `settings.kl` a flat `settings.lint` or `settings["kl.lint"]`;
+//! `set_lint`, L2, SELF_HOSTING_PLAN §129) turns the documents' lints on (the default) or off,
+//! dropping every analysis as a new target does.
 //! `KLK_LSP_NOCACHE=1` drops every analysis at every change (`invalidate`, the server before R2:
 //! R2's reference; it publishes as R3 does).
 //! `KLK_LSP_CACHECHECK=1` makes each publish (and each request, lsp.kl) twice, from the kept
@@ -250,8 +254,27 @@ pub fn killed_warning(sig: i64, n: i64, limit: i64) -> String {
 pub fn text_digest(text: str, target: str) -> String {
     var out: String = [];
     textfmt.hex16(&out, textfmt.fnv(text));
-    textfmt.hex16(&out, textfmt.fnv(target));
+    // (L2: an analysis with lints off is another analysis; with them on, as before L2.)
+    if lsp_base.LINT {
+        textfmt.hex16(&out, textfmt.fnv(target));
+    } else {
+        let t = format(target, " nolint");
+        textfmt.hex16(&out, textfmt.fnv(t[..]));
+    }
     out
+}
+
+/// L2: a client setting's `kl.lint` (`initializationOptions.lint`, a configuration's
+/// `settings.kl.lint`, `settings.lint` or `settings["kl.lint"]`) at `keys`: a boolean, else None
+/// (unset: no change).
+pub fn lint_setting(p: *const Json, keys: []const str) -> Option<bool> {
+    match p.at(keys) {
+        Some(j) => match *j {
+            Json.Bool(b) => Some(b),
+            _ => None,
+        },
+        None => None,
+    }
 }
 
 /// C1: the failed analysis' message of a document whose edit was lost (`Server.lost`).
@@ -507,6 +530,8 @@ fn stale_wait() -> bool {
 impl Server {
     pub fn new(ctl: i64) -> Server {
         pipeline.LSP_FRONT_HOOK = Some(lsp_symbols.outline);
+        // (L2: lints on until the client says `kl.lint: false`.)
+        lsp_base.LINT = true;
         let faults = Faults.from_env();
         lsp_log.PROBES.ctl = ctl;
         lsp_log.PROBES.specs = [];
@@ -655,6 +680,21 @@ impl Server {
         }
     }
 
+    /// L2: the client's `kl.lint` (`lsp_base.LINT`): a change drops every analysis, as a new
+    /// target does, and every document is published again.
+    pub fn set_lint(var self, on: Option<bool>) {
+        let Some(v) = on else { return };
+        if v == lsp_base.LINT {
+            return;
+        }
+        lsp_base.LINT = v;
+        for i in 0..self.docs.len {
+            self.docs[i].analysis = None;
+            self.unrestore(i);
+            self.docs[i].dirty = true;
+        }
+    }
+
     /// C1 (the review's MAJOR-1): if the file at `path` is a document whose edit (`lost`) or
     /// didOpen (`lost_open`) was lost, the refusal of an edit to it (`lost_warning`). The server's
     /// copy of such a file is not the client's, so no edit may be computed from it.
@@ -754,6 +794,17 @@ impl Server {
             let t = if p.null_at(["settings", "kl"][..]) { p.str_at(["settings", "target"][..]) } else { p.str_at(["settings", "kl", "target"][..]) };
             // (A target that isn't a string is no target: klc's `t.str()`.)
             self.set_target(t);
+            // (`kl.lint` as the extension sends it, `settings.kl.lint`; without a `kl` object, a
+            // flat `settings.lint` or `settings["kl.lint"]`, as other clients send it: the L2
+            // review's N7.)
+            let lint_on = if !p.null_at(["settings", "kl"][..]) {
+                lint_setting(p, ["settings", "kl", "lint"][..])
+            } else if !p.null_at(["settings", "lint"][..]) {
+                lint_setting(p, ["settings", "lint"][..])
+            } else {
+                lint_setting(p, ["settings", "kl.lint"][..])
+            };
+            self.set_lint(lint_on);
         }
     }
 

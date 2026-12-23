@@ -250,12 +250,21 @@ struct Lexer<'a> {
     base: i64,
     diags: Diags,
     syms: Syms,
+    /// A lone CR has been reported (only the first is, as `klc fmt` did).
+    lone_cr: bool,
 }
+
+/// The message of a lone CR, a CR with no LF after it outside a string or character literal: old
+/// Macs ended lines so, and some editors show it as a line break while Kl doesn't (a `//`
+/// comment would run on past it), so the file is refused, by the compiler and `klc fmt` alike.
+pub let LONE_CR: str = "a lone CR line ending (a CR without an LF after it); convert the file's line endings to LF or CR LF";
 
 /// Tokenizes a whole file that starts at position `base`. The result always
 /// ends with `Tok.Eof`.
 pub fn lex(source: str, base: i64, diags: *Diags, table: *Syms) -> [dyn]Token {
-    var lx = Lexer { src: source, pos: 0, base: base, diags: take(diags), syms: take(table) };
+    var lx = Lexer { src: source, pos: 0, base: base, diags: take(diags), syms: take(table), lone_cr: false };
+    // A UTF-8 byte order mark (EF BB BF, which some Windows editors write) opens the file: skipped.
+    lx.pos = diag.bom_len(source);
     var out: [dyn]Token = [];
     loop {
         lx.skip_trivia();
@@ -356,13 +365,26 @@ impl Lexer {
         self.src[i..i + n]
     }
 
+    /// A CR at `pos` in white space or a comment: reported (`LONE_CR`, the first only) unless an
+    /// LF follows it.
+    fn cr_at(var self, pos: i64) {
+        if self.src[pos] == '\r' && !self.lone_cr && (pos + 1 >= self.src.len || self.src[pos + 1] != '\n') {
+            self.lone_cr = true;
+            self.err(pos, pos + 1, format(LONE_CR));
+        }
+    }
+
     /// Skips whitespace and comments (`//` and nestable `/* */`).
     fn skip_trivia(var self) {
         loop {
             match (self.peek(0), self.peek(1)) {
-                (Some(c), _) if is_space(c) => self.pos += 1,
+                (Some(c), _) if is_space(c) => {
+                    self.cr_at(self.pos);
+                    self.pos += 1;
+                }
                 (Some('/'), Some('/')) => {
                     while self.pos < self.src.len && self.src[self.pos] != '\n' {
+                        self.cr_at(self.pos);
                         self.pos += 1;
                     }
                 }
@@ -384,7 +406,10 @@ impl Lexer {
                                 depth += 1;
                                 self.pos += 2;
                             }
-                            _ => self.pos += 1,
+                            _ => {
+                                self.cr_at(self.pos);
+                                self.pos += 1;
+                            }
                         }
                     }
                 }
@@ -473,7 +498,12 @@ impl Lexer {
                 // Skip a whole UTF-8 character so the message shows it intact.
                 let ch = self.char_at(start);
                 self.pos += ch.len;
-                let msg = format("unexpected character `", ch, "`");
+                // (A byte order mark is skipped at the start only: named, since it is invisible.)
+                let msg = if diag.bom_len(ch) > 0 {
+                    format("a byte order mark (U+FEFF) is only allowed at the start of the file")
+                } else {
+                    format("unexpected character `", diag.controls_escaped(ch), "`")
+                };
                 self.err(start, self.pos, msg);
                 return Tok.Error;
             }
@@ -675,7 +705,7 @@ impl Lexer {
                 // it).
                 let ch = self.char_at(at + 1);
                 self.pos = at + 1 + ch.len;
-                let msg = format("unknown escape `\\", ch, "`");
+                let msg = format("unknown escape `\\", diag.controls_escaped(ch), "`");
                 self.err(at, self.pos, msg);
                 0
             }

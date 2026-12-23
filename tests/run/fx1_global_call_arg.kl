@@ -1,0 +1,60 @@
+// A view of a top-level variable's own storage, reserved as a call's argument, across a call
+// made by a later argument (the third Fable review's m6): `GG.push(f(x))` is what everyone writes
+// first. The argument points at the variable itself, which never moves, so whatever the call does
+// to what the variable owns (here `grow` grows it, replaces it and grows it again) the argument is
+// still good at its call. A field of a top-level struct and an element of a top-level fixed
+// array are the variable's storage too. (A view into what it owns is still refused:
+// tests/fail/fx1_global_heap_call.kl.)
+struct Log {
+    items: [dyn]i64,
+    n: i64,
+}
+
+var GG: [dyn]i64 = [];
+var LOG: Log = Log { items: [], n: 0 };
+var GA: [2][dyn]i64 = [[], []];
+var TEXT: String = [];
+
+fn pure(x: i64) -> i64 {
+    x + 1
+}
+
+fn grow() -> i64 {
+    for i in 0..1000 {
+        GG.push(i);
+    }
+    GG = [];
+    for i in 0..100 {
+        GG.push(i);
+    }
+    7
+}
+
+fn word() -> String {
+    append(&TEXT, "<");
+    format("w", TEXT.len)
+}
+
+fn main() {
+    GG.push(pure(1));
+    print(GG.len, " ", GG[0], "\n");
+    GG.push(grow());
+    print(GG.len, " ", GG[100], "\n");
+    GG.push(GG.len + pure(1));
+    print(GG[101], "\n");
+    LOG.items.push(pure(2));
+    LOG.items.push(pure(LOG.items.len));
+    LOG.n = LOG.items.len;
+    print(LOG.n, " ", LOG.items[0], " ", LOG.items[1], "\n");
+    GA[1].push(pure(4));
+    print(GA[0].len, " ", GA[1][0], "\n");
+    append(&TEXT, word());
+    print(TEXT, "\n");
+}
+
+// out: 1 2
+// out: 101 7
+// out: 103
+// out: 2 3 2
+// out: 0 5
+// out: <w1

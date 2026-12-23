@@ -1,0 +1,8 @@
+// L2's fixture: under `attributes no` a lint attribute is an error and no "allow `NAME` on
+// `ITEM`" is offered.
+#[allow(dead_code)]
+fn spare() {}
+
+fn main() {
+    let unused = 1;
+}

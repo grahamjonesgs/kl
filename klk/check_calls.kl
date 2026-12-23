@@ -2284,16 +2284,7 @@ fn sar128(a: Wide, n: i64) -> Wide {
     Wide { hi: ((a.hi as i64) >> n) as u64, lo: (a.lo >> n) | (a.hi << (64 - n)) }
 }
 
-fn i64_in(xs: []const i64, x: i64) -> bool {
-    for y in xs {
-        if y == x {
-            return true;
-        }
-    }
-    false
-}
-
-// ---- calls: `assert`'s condition text; `rfind_dot` ----
+// ---- calls: `assert`'s condition text ----
 
 /// A condition's source text as `assert` shows it: as written, but with comments left out
 /// and each run of white space that holds a line break (a condition over several lines)
@@ -2369,17 +2360,6 @@ fn condition_text(src: str) -> String {
     }
     let (t, _) = textfmt.lossy(out[a..b] as str);
     t
-}
-
-fn rfind_dot(s: str) -> Option<i64> {
-    var i = s.len;
-    while i > 0 {
-        i -= 1;
-        if s[i] == '.' {
-            return Some(i);
-        }
-    }
-    None
 }
 
 impl Ck {

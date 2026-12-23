@@ -39,17 +39,19 @@
 //! (`for`, iterators, `Option`'s and `Result`'s combinators, `collect`, a range's methods);
 //! check_patterns (patterns, `match`); check_traits (bounds, `where`, qualified paths,
 //! trait functions as values); check_infer (generic calls, type arguments, admissions,
-//! settling, LT2's sets); check_machine (device registers, atomics, `wait until`,
+//! settling); check_machine (device registers, atomics, `wait until`,
 //! `critical`, handlers). The quick fixes have no part of their own: each sits with its
 //! error.
 //!
 //! Relies on: names.kl, collect.kl, traits.kl, types.kl, hir.kl, ast.kl, diag.kl, cover.kl,
 //! constfold.kl, expand.kl, dynobj.kl, instreg.kl, merge.kl, symtab.kl, lexer.kl, wide,
-//! ovf, cabi, regcheck, uses, device, attrs, libregions, process, ide, textfmt, trimtext.
+//! ovf, cabi, regcheck, uses, device, attrs, libregions, process, ide, textfmt, trimtext,
+//! listtext (small helpers on lists and text) and plainargs (LT2's audited sets and their
+//! tests on a type; P8a, SELF_HOSTING_PLAN §137).
 //! Used by: pipeline.kl (`front`, `clear_pre`), dumpcmd.kl, doc.kl and genboard.kl
 //! (`check`, with `len_hook` as names' hook), dumphir.kl, lsp_complete.kl, lsp_rename.kl,
 //! and the later stages that call its helpers (callonly, viewparams, contexts, graph,
-//! loans, ownstage, mono, instcheck, selfcheck).
+//! loans, ownstage).
 //!
 //! Invariants:
 //! - Every expression, statement, block, arm and pattern is an index into the
@@ -94,6 +96,11 @@ use ide.{Def};
 use instreg;
 use lexer;
 use symtab;
+use listtext.{
+    copy_i64s, i64_in, rfind_dot, trim_start, starts_with, join_strs, copy_spans, same_i64s, str_in,
+    was_were, ends_with, contains, trim_both,
+};
+use plainargs.{lt2_r9, lt2_params, param_listed, pa_drop_code, pa_w_ok, pa_lib_template, pa_holds_trait_object, pa_hidden_owner};
 
 part check_exprs;
 part check_ops;
@@ -907,14 +914,6 @@ impl Ck {
 
 // ---- items: the entry (`check`), the editor's top level, the checker made (`new_ck`,
 // names' `len_hook`, `clear_pre`), `Dest` ----
-
-pub fn copy_i64s(xs: []const i64) -> [dyn]i64 {
-    var out: [dyn]i64 = [];
-    for x in xs {
-        out.push(x);
-    }
-    out
-}
 
 /// The checker, to hook A: the top-level variables, the item-level passes, each function,
 /// the handlers, the associated constants' values and the closures' bodies, then (while the

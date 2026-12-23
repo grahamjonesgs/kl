@@ -1,0 +1,31 @@
+// A view into what a top-level variable owns, across a call made by a later argument: still
+// refused, though its own storage reserved as an argument is not (the third Fable review's m6,
+// tests/run/fx1_global_call_arg.kl). The call could grow `GG` and move its elements, or
+// grow `G2` and move `G2[0]`.
+var GG: [dyn]i64 = [];
+var G2: [dyn][dyn]i64 = [];
+
+fn pure(x: i64) -> i64 {
+    x + 1
+}
+
+fn takes(s: []const i64, x: i64) -> i64 {
+    s.len + x
+}
+
+fn slice_arg() -> i64 {
+    takes(GG[..], pure(1))
+}
+
+fn element_receiver() {
+    G2[0].push(pure(1));
+}
+
+fn main() {
+    G2.push([]);
+    print(slice_arg(), "\n");
+    element_receiver();
+}
+
+// error: fx1_global_heap_call.kl:17:19: error: a view of `GG`, a top-level variable that owns memory, is in use across this call to `pure`
+// error: fx1_global_heap_call.kl:21:16: error: a view of `G2`, a top-level variable that owns memory, is in use across this call to `pure`

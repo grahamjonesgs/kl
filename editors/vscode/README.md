@@ -167,6 +167,23 @@ no npm, no build step.
   already a lifetime there. The quick fix "name the lifetime the result
   lives for" answers the error of a function returning a view of one of
   several parameters (the guide's chapters 6 and 22).
+- **Lints** (0.17.0): `klc lint`'s warnings as you type, each with its
+  lint's name as its code (`unused_variable`, `dead_code`, ...; source
+  `klc lint`); unused and unreachable code is greyed out. Each lint's level
+  is `klc lint`'s for the program: its default, the nearest `.kllint`, the
+  `#[allow]`, `#[warn]` and `#[deny]` attributes around it (a lint at
+  `deny` is an error). klc's own warnings (`all_zero_drop`, ...) carry
+  their names too and follow the same levels. A program with an error
+  shows no lint until it checks. The light bulb offers each lint's fixes
+  (some only when the program with the fix still checks) and "allow `NAME`
+  on `ITEM`", which writes `#[allow(NAME)]` on its own line before the
+  function, method, type, trait, `impl` or variable around the warning
+  (not under a `.kllint` that says `attributes no`, as klk's, nor where
+  that item's own attribute sets the lint). Completion
+  after `#[allow(`, `#[warn(` and `#[deny(` lists the lints and groups.
+  `kl.lint: false` turns lints off (`klc check`'s diagnostics alone). The
+  server's part works with any extension version; the setting and the
+  greying need 0.17.0 (the guide's chapters 21 and 22).
 - **Target** in the status bar (`x86_64-linux`, `klausscpu-linux`,
   `klausscpu-none`) while a `.kl` file is active; click it to change
   `kl.target` (in the workspace settings when a folder is open, else the

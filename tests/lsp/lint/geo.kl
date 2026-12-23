@@ -1,0 +1,9 @@
+// L2's fixture: a module of prog.kl with a lint of its own.
+
+pub fn area(w: i64, h: i64) -> i64 {
+    w * h
+}
+
+fn spare() -> i64 {
+    1
+}

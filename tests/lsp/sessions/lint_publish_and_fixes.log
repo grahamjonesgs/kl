@@ -1,0 +1,19 @@
+klc-lsp-log 1
+> 107
+{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"processId":null,"rootUri":null,"capabilities":{}}}
+> 52
+{"jsonrpc":"2.0","method":"initialized","params":{}}
+p
+> 759
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/lint/prog.kl","languageId":"kl","version":1,"text":"// L2's fixture (SELF_HOSTING_PLAN \u00a7129): lints in the language server. Its `.kllint` denies\n// `needless_var` and allows `while_true`; geo.kl, its module, has a lint of its own (`dead_code`),\n// shown only while geo.kl is open. tests/lsp/sessions/lint_*.log open it (named prog.kl, not\n// main.kl, so that it is no corpus program: stages.py `corpus`).\nuse geo;\n\nfn twice(x: i64) -> i64 {\n    return x * 2;\n}\n\nfn main() {\n    let unused = 3;\n    var n = geo.area(2, 3);\n    let k: i64 = 4;\n    drop(k);\n    while true {\n        break;\n    }\n    print(twice(n), \"\\n\");\n}\n"}}}
+p
+> 255
+{"jsonrpc":"2.0","id":2,"method":"textDocument/codeAction","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/lint/prog.kl"},"range":{"start":{"line":0,"character":0},"end":{"line":21,"character":0}},"context":{"diagnostics":[],"only":["quickfix"]}}}
+> 309
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/lint/geo.kl","languageId":"kl","version":1,"text":"// L2's fixture: a module of prog.kl with a lint of its own.\n\npub fn area(w: i64, h: i64) -> i64 {\n    w * h\n}\n\nfn spare() -> i64 {\n    1\n}\n"}}}
+p
+> 254
+{"jsonrpc":"2.0","id":3,"method":"textDocument/codeAction","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/lint/geo.kl"},"range":{"start":{"line":0,"character":0},"end":{"line":10,"character":0}},"context":{"diagnostics":[],"only":["quickfix"]}}}
+> 121
+{"jsonrpc":"2.0","method":"textDocument/didClose","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/lint/geo.kl"}}}
+p

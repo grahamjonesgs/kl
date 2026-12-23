@@ -1915,6 +1915,15 @@ err|   = note: lint `unused_variable` (unused)
 == lint tests/run/format_early_return.kl
 status 0
 
+== lint tests/run/fx1_bom.kl
+status 0
+
+== lint tests/run/fx1_global_call_arg.kl
+status 0
+
+== lint tests/run/fx1_long_local_names.kl
+status 0
+
 == lint tests/run/generics_basic.kl
 status 0
 
@@ -2246,7 +2255,7 @@ err|   = note: lint `unused_variable` (unused)
 
 == lint tests/run/gtraits_drop_cycle_main.kl
 status 0
-err# 36769 bytes sha256 41f9c275019f7b6f
+err# 26108 bytes sha256 13443431bf7db320
 
 == lint tests/run/gtraits_drop_gap.kl
 status 0
