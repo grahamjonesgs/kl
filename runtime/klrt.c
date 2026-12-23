@@ -20,6 +20,9 @@
  * `wait change` calls kl_mmio_wait on every target (bare metal included).
  */
 #include <inttypes.h>
+#ifdef __APPLE__
+#include <stdarg.h>
+#endif
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -38,6 +41,189 @@
 #include <spawn.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
+#endif
+#endif
+
+#ifndef KL_BAREMETAL
+/*
+ * ---- the host system ----------------------------------------------------
+ *
+ * Kl's numbers for errors and signals are Linux's on every system: lib/
+ * and Kl programs compare with them, and os.Error shows them. errno_linux
+ * and sig_linux turn the C library's numbers into those on their way to
+ * Kl, errno_host and sig_host turn them back; within this file they are
+ * the C library's. HOST_CLOCK is the clock that only goes forward and
+ * stands still while the machine sleeps.
+ */
+#ifndef __APPLE__
+#define HOST_CLOCK CLOCK_MONOTONIC
+#define errno_linux(e) (e)
+#define errno_host(e) (e)
+#define sig_linux(s) (s)
+#define sig_host(s) (s)
+#else
+#include <mach-o/dyld.h>
+#include <pthread.h>
+#include <sys/event.h>
+
+/* (macOS's CLOCK_MONOTONIC goes on while the machine sleeps, and has steps
+ * of 1 us.) */
+#define HOST_CLOCK CLOCK_UPTIME_RAW
+
+/* The errors whose numbers differ; 1 to 34 are the same but for 11. Where
+ * two of macOS's have one Linux number, the first is what goes back. */
+static const struct {
+	int16_t lin;
+	int16_t mac;
+} errno_map[] = {
+	{ 11, EAGAIN },	     { 35, EDEADLK },	    { 36, ENAMETOOLONG },  { 37, ENOLCK },
+	{ 38, ENOSYS },	     { 39, ENOTEMPTY },	    { 40, ELOOP },	   { 42, ENOMSG },
+	{ 43, EIDRM },	     { 60, ENOSTR },	    { 61, ENODATA },	   { 62, ETIME },
+	{ 63, ENOSR },	     { 66, EREMOTE },	    { 67, ENOLINK },	   { 71, EPROTO },
+	{ 72, EMULTIHOP },   { 74, EBADMSG },	    { 75, EOVERFLOW },	   { 84, EILSEQ },
+	{ 87, EUSERS },	     { 88, ENOTSOCK },	    { 89, EDESTADDRREQ },  { 90, EMSGSIZE },
+	{ 91, EPROTOTYPE },  { 92, ENOPROTOOPT },   { 93, EPROTONOSUPPORT }, { 94, ESOCKTNOSUPPORT },
+	{ 95, ENOTSUP },     { 95, EOPNOTSUPP },    { 96, EPFNOSUPPORT },  { 97, EAFNOSUPPORT },
+	{ 98, EADDRINUSE },  { 99, EADDRNOTAVAIL }, { 100, ENETDOWN },	   { 101, ENETUNREACH },
+	{ 102, ENETRESET },  { 103, ECONNABORTED }, { 104, ECONNRESET },   { 105, ENOBUFS },
+	{ 106, EISCONN },    { 107, ENOTCONN },	    { 108, ESHUTDOWN },	   { 109, ETOOMANYREFS },
+	{ 110, ETIMEDOUT },  { 111, ECONNREFUSED }, { 112, EHOSTDOWN },	   { 113, EHOSTUNREACH },
+	{ 114, EALREADY },   { 115, EINPROGRESS },  { 116, ESTALE },	   { 122, EDQUOT },
+	{ 125, ECANCELED },  { 130, EOWNERDEAD },   { 131, ENOTRECOVERABLE },
+};
+#define ERRNO_MAP_LEN (sizeof errno_map / sizeof errno_map[0])
+
+/* An error Linux doesn't have is 1000 and macOS's number. */
+static int errno_linux(int e)
+{
+	for (size_t i = 0; i < ERRNO_MAP_LEN; i++)
+		if (errno_map[i].mac == e)
+			return errno_map[i].lin;
+	return e <= 34 ? e : 1000 + e;
+}
+
+/* -1 for a number macOS has no error for. */
+static int errno_host(int64_t e)
+{
+	for (size_t i = 0; i < ERRNO_MAP_LEN; i++)
+		if (errno_map[i].lin == e)
+			return errno_map[i].mac;
+	if (e <= 34)
+		return (int)e;
+	return e > 1000 && e <= 1000 + ELAST ? (int)(e - 1000) : -1;
+}
+
+#ifdef KL_PROCESS
+static const struct {
+	int8_t lin;
+	int8_t mac;
+} sig_map[] = {
+	{ 7, SIGBUS },	 { 10, SIGUSR1 }, { 12, SIGUSR2 }, { 17, SIGCHLD }, { 18, SIGCONT }, { 19, SIGSTOP },
+	{ 20, SIGTSTP }, { 23, SIGURG },  { 29, SIGIO },   { 31, SIGSYS },
+	/* Linux has no such signals: numbers past its last, 64. */
+	{ 71, SIGEMT },	 { 93, SIGINFO },
+};
+#define SIG_MAP_LEN (sizeof sig_map / sizeof sig_map[0])
+
+static int sig_linux(int s)
+{
+	for (size_t i = 0; i < SIG_MAP_LEN; i++)
+		if (sig_map[i].mac == s)
+			return sig_map[i].lin;
+	return s;
+}
+
+/* -1 (which `kill` refuses with EINVAL) for a signal macOS doesn't have. */
+static int sig_host(int64_t s)
+{
+	for (size_t i = 0; i < SIG_MAP_LEN; i++)
+		if (sig_map[i].lin == s)
+			return sig_map[i].mac;
+	for (size_t i = 0; i < SIG_MAP_LEN; i++)
+		if (sig_map[i].mac == s)
+			return -1;
+	return s >= 0 && s < NSIG ? (int)s : -1;
+}
+#endif
+
+/* glibc's and musl's errno, for a Kl program that declares it (klk's own
+ * modules do): a copy with Linux's number as of this call, to be read at
+ * once; neither writing it nor keeping the pointer reaches errno. */
+int *__errno_location(void)
+{
+	static _Thread_local int copy;
+	copy = errno_linux(errno);
+	return &copy;
+}
+
+#ifdef KL_PROCESS
+/* Linux's prctl, of which macOS needs one part: PR_SET_PDEATHSIG (1), the
+ * signal this process gets when its parent ends (klk's klc-tools asks for
+ * SIGKILL). A thread, started once, waits for that end. Weak, so that a
+ * program may have a `prctl` of its own. */
+static _Atomic int parent_signal;
+
+static void *parent_watch(void *p)
+{
+	int kq = (int)(intptr_t)p;
+	struct kevent ev;
+	int n;
+	do
+		n = kevent(kq, NULL, 0, &ev, 1, NULL);
+	while (n < 0 && errno == EINTR);
+	int sig = parent_signal;
+	if (n > 0 && sig)
+		kill(getpid(), sig);
+	close(kq);
+	return NULL;
+}
+
+__attribute__((weak)) int prctl(int option, ...)
+{
+	static _Atomic int watching;
+	va_list ap;
+	va_start(ap, option);
+	unsigned long arg = va_arg(ap, unsigned long);
+	va_end(ap);
+	int sig = arg <= 64 ? sig_host((int64_t)arg) : -1;
+	if (option != 1 || sig < 0) {
+		errno = EINVAL;
+		return -1;
+	}
+	parent_signal = sig;
+	if (!sig || watching)
+		return 0;
+	int kq = kqueue();
+	if (kq < 0)
+		return -1;
+	fcntl(kq, F_SETFD, FD_CLOEXEC);
+	struct kevent ev;
+	EV_SET(&ev, (uintptr_t)getppid(), EVFILT_PROC, EV_ADD | EV_ONESHOT, NOTE_EXIT, 0, NULL);
+	if (kevent(kq, &ev, 1, NULL, 0, NULL) < 0) {
+		int e = errno;
+		close(kq);
+		if (e == ESRCH) /* it has just ended */
+			return kill(getpid(), sig);
+		errno = e;
+		return -1;
+	}
+	/* The thread takes no signals: they are for the program's threads. */
+	sigset_t all, old;
+	sigfillset(&all);
+	pthread_sigmask(SIG_SETMASK, &all, &old);
+	pthread_t t;
+	int rc = pthread_create(&t, NULL, parent_watch, (void *)(intptr_t)kq);
+	pthread_sigmask(SIG_SETMASK, &old, NULL);
+	if (rc) {
+		close(kq);
+		errno = rc;
+		return -1;
+	}
+	pthread_detach(t);
+	watching = 1;
+	return 0;
+}
+#endif
 #endif
 #endif
 
@@ -465,19 +651,22 @@ void kl_irq_wait(int64_t on)
 static void (*every_fn)(void);
 
 /* Several `every` handlers (milestone Q2): their count, periods (ms),
- * bodies (in declaration order) and next deadlines (ns on CLOCK_MONOTONIC),
- * and the POSIX timer that wakes the dispatcher at the earliest of those. */
+ * bodies (in declaration order) and next deadlines (ns on HOST_CLOCK),
+ * and the timer that wakes the dispatcher at the earliest of those: a POSIX
+ * one, or the one setitimer sets on macOS, which has no others. */
 static int64_t every_n;
 static const int64_t *every_ms;
 static void (*const *every_bodies)(void);
 static int64_t *every_next;
+#ifndef __APPLE__
 static timer_t every_timer;
+#endif
 
-/* Nanoseconds on CLOCK_MONOTONIC (async-signal-safe). */
+/* Nanoseconds on HOST_CLOCK (async-signal-safe). */
 static int64_t mono_ns(void)
 {
 	struct timespec t;
-	clock_gettime(CLOCK_MONOTONIC, &t);
+	clock_gettime(HOST_CLOCK, &t);
 	return (int64_t)t.tv_sec * 1000000000 + t.tv_nsec;
 }
 
@@ -489,11 +678,22 @@ static void every_arm(void)
 	for (int64_t k = 1; k < every_n; k++)
 		if (every_next[k] < at)
 			at = every_next[k];
+#ifdef __APPLE__
+	/* Rounded up, and at least 1 us: 0 would disarm it. */
+	int64_t left = at - mono_ns();
+	int64_t us = left <= 0 ? 1 : (left + 999) / 1000;
+	struct itimerval it;
+	memset(&it, 0, sizeof it);
+	it.it_value.tv_sec = (time_t)(us / 1000000);
+	it.it_value.tv_usec = (suseconds_t)(us % 1000000);
+	setitimer(ITIMER_REAL, &it, NULL);
+#else
 	struct itimerspec it;
 	memset(&it, 0, sizeof it);
 	it.it_value.tv_sec = (time_t)(at / 1000000000);
 	it.it_value.tv_nsec = (long)(at % 1000000000);
 	timer_settime(every_timer, TIMER_ABSTIME, &it, NULL);
+#endif
 }
 
 /* The dispatcher of several `every` handlers, run from SIGALRM: each
@@ -550,11 +750,14 @@ static void every_stop(void)
 	sigset_t s;
 	alarm_set(&s);
 	sigprocmask(SIG_BLOCK, &s, NULL);
+#ifndef __APPLE__
 	if (every_n) {
 		struct itimerspec off;
 		memset(&off, 0, sizeof off);
 		timer_settime(every_timer, 0, &off, NULL);
-	} else {
+	} else
+#endif
+	{
 		struct itimerval zero;
 		memset(&zero, 0, sizeof zero);
 		setitimer(ITIMER_REAL, &zero, NULL);
@@ -563,7 +766,11 @@ static void every_stop(void)
 
 /* `every MS ms { body }`: called by main before the program starts. The
  * body runs from SIGALRM, every MS ms (the first time MS ms from now).
- * While it runs, SIGALRM is blocked, so it doesn't nest. */
+ * While it runs, SIGALRM is blocked, so it doesn't nest.
+ * setitimer's timer outlives exec: a program that calls C's execv itself
+ * (lib/ never does; a child it starts has no timer) must first turn it off
+ * with setitimer(ITIMER_REAL), or SIGALRM ends the new program. So it is
+ * for several handlers on macOS (every_arm); a POSIX timer ends at exec. */
 void kl_every_start(int64_t ms, void (*body)(void))
 {
 	every_fn = body;
@@ -587,7 +794,7 @@ void kl_every_start(int64_t ms, void (*body)(void))
  * program starts with their count n (2 or more), periods in ms and bodies,
  * in declaration order, and room for n deadlines. Each body runs every
  * period, the first time a period from now, from one signal handler
- * (every_dispatch), which a one-shot POSIX timer on CLOCK_MONOTONIC wakes
+ * (every_dispatch), which a one-shot timer (every_arm) wakes
  * when the next of them is due: no signal comes while none is. (One
  * `every` keeps kl_every_start's periodic setitimer, which is as exact.) */
 void kl_every_start_several(int64_t n, const int64_t *ms, void (*const *bodies)(void), int64_t *next)
@@ -596,6 +803,7 @@ void kl_every_start_several(int64_t n, const int64_t *ms, void (*const *bodies)(
 	every_bodies = bodies;
 	every_next = next;
 	fflush(stdout);
+#ifndef __APPLE__
 	struct sigevent ev;
 	memset(&ev, 0, sizeof ev);
 	ev.sigev_notify = SIGEV_SIGNAL;
@@ -604,6 +812,7 @@ void kl_every_start_several(int64_t n, const int64_t *ms, void (*const *bodies)(
 		out_str(2, "every: timer_create failed\n");
 		exit(1);
 	}
+#endif
 	every_n = n;
 	every_fn = every_dispatch;
 	kl_signals = 1;
@@ -713,8 +922,9 @@ _Noreturn void kl_rt_exit(int64_t code)
  * keep main's argc and argv, call `open` (a C variadic function), leave
  * through kl_exit (what `print` buffered is flushed, the `every` timer
  * stopped, the leak report made), make errno's message static, and count
- * open files for the leak report. Only a program that uses `os` calls
- * them (klc's main passes argc and argv then).
+ * open files for the leak report; and what C libraries do differently:
+ * read errno, read the clock and sleep. Only a program that uses `os`
+ * calls them (klc's main passes argc and argv then).
  */
 /* A Kl str: klc's { ptr, i64 }. */
 struct kl_str {
@@ -779,7 +989,13 @@ int64_t kl_os_open(const char *path, int64_t how)
 	do
 		fd = open(path, flags, 0666);
 	while (fd < 0 && errno == EINTR);
-	return fd < 0 ? -(int64_t)errno : fd;
+	return fd < 0 ? -(int64_t)errno_linux(errno) : fd;
+}
+
+/* C's errno, as the last failed call left it, with Linux's number. */
+int64_t kl_os_errno(void)
+{
+	return errno_linux(errno);
 }
 
 /* errno's message. glibc writes the one of an unknown code into a buffer
@@ -788,10 +1004,56 @@ int64_t kl_os_open(const char *path, int64_t how)
  * an unknown code is the same, so the PC and the board say the same. */
 const char *kl_os_strerror(int64_t code)
 {
-	const char *m = code > 0 && code < 4096 ? strerror((int)code) : NULL;
+	const char *m = code > 0 && code < 4096 ? strerror((int)errno_host(code)) : NULL;
 	if (!m || strncmp(m, "Unknown error", 13) == 0 || strcmp(m, "No error information") == 0)
 		return "unknown error";
 	return m;
+}
+
+/* `os.now_ms`: milliseconds on HOST_CLOCK. */
+uint64_t kl_os_now_ms(void)
+{
+	struct timespec ts = { 0, 0 };
+	clock_gettime(HOST_CLOCK, &ts);
+	return (uint64_t)ts.tv_sec * 1000 + (uint64_t)ts.tv_nsec / 1000000;
+}
+
+/* `os.sleep_ms`: until a deadline on HOST_CLOCK (TIMER_ABSTIME), so a
+ * signal that ends the sleep early (each tick of the `every` handlers'
+ * timer) adds neither its own time nor the timer's slack, as sleeping the
+ * remainder again would. */
+void kl_os_sleep_ms(uint64_t ms)
+{
+	struct timespec end = { 0, 0 };
+	clock_gettime(HOST_CLOCK, &end);
+	end.tv_sec += (time_t)(ms / 1000);
+	end.tv_nsec += (long)(ms % 1000 * 1000000);
+	if (end.tv_nsec >= 1000000000) {
+		end.tv_sec++;
+		end.tv_nsec -= 1000000000;
+	}
+#ifdef __APPLE__
+	/* No clock_nanosleep: what is left to the deadline, until it has come. */
+	for (;;) {
+		struct timespec now, d;
+		clock_gettime(HOST_CLOCK, &now);
+		d.tv_sec = end.tv_sec - now.tv_sec;
+		d.tv_nsec = end.tv_nsec - now.tv_nsec;
+		if (d.tv_nsec < 0) {
+			d.tv_sec--;
+			d.tv_nsec += 1000000000;
+		}
+		if (d.tv_sec < 0 || (d.tv_sec == 0 && d.tv_nsec == 0))
+			return;
+		if (d.tv_sec > 1000000)
+			d.tv_sec = 1000000;
+		nanosleep(&d, NULL);
+	}
+#else
+	/* clock_nanosleep returns the error number itself (EINTR: again). */
+	while (clock_nanosleep(HOST_CLOCK, TIMER_ABSTIME, &end, NULL) == EINTR)
+		;
+#endif
 }
 
 /* What `print` buffered, out before reading standard input (a prompt). */
@@ -820,16 +1082,29 @@ _Noreturn void kl_os_exit(int64_t code)
  */
 extern char **environ;
 /* In glibc's and musl's headers only under _GNU_SOURCE; both libraries have them. */
-extern int pipe2(int fds[2], int flags);
 extern int mkostemps(char *tmpl, int suffix_len, int flags);
+#ifdef __APPLE__
+/* (macOS has pipe2 only from version 27.) */
+static int pipe_cloexec(int fds[2])
+{
+	if (pipe(fds) < 0)
+		return -1;
+	fcntl(fds[0], F_SETFD, FD_CLOEXEC);
+	fcntl(fds[1], F_SETFD, FD_CLOEXEC);
+	return 0;
+}
+#else
+extern int pipe2(int fds[2], int flags);
+#define pipe_cloexec(fds) pipe2((fds), O_CLOEXEC)
+#endif
 
 /* A pipe whose two ends are at least 3 and close-on-exec: the child's
  * descriptors 0 to 2 are set up by dup2, and a pipe end that happened to
  * be 1 or 2 (a parent with a closed standard stream) would be overwritten
- * or kept open by it. 0 or -errno. */
+ * or kept open by it. 0 or -errno (the C library's number). */
 static int pipe_high(int fds[2])
 {
-	if (pipe2(fds, O_CLOEXEC) < 0)
+	if (pipe_cloexec(fds) < 0)
 		return -errno;
 	for (int i = 0; i < 2; i++) {
 		if (fds[i] >= 3)
@@ -881,13 +1156,13 @@ int64_t kl_os_spawn(const char *prog, const char *argv_nul, int64_t argv_len, in
 	int rc = posix_spawn_file_actions_init(&fa);
 	if (rc) {
 		free(argv);
-		return -rc;
+		return -errno_linux(rc);
 	}
 	rc = posix_spawnattr_init(&at);
 	if (rc) {
 		posix_spawn_file_actions_destroy(&fa);
 		free(argv);
-		return -rc;
+		return -errno_linux(rc);
 	}
 	sigset_t none, dfl;
 	sigemptyset(&none);
@@ -932,7 +1207,7 @@ int64_t kl_os_spawn(const char *prog, const char *argv_nul, int64_t argv_len, in
 			close(out[0]);
 			close(err[0]);
 		}
-		return -(int64_t)rc;
+		return -(int64_t)errno_linux(rc);
 	}
 	if (capture) {
 		fds[0] = out[0];
@@ -955,11 +1230,11 @@ int64_t kl_os_wait(int64_t pid)
 		r = waitpid((pid_t)pid, &st, 0);
 	while (r < 0 && errno == EINTR);
 	if (r < 0)
-		return -(int64_t)errno;
+		return -(int64_t)errno_linux(errno);
 	if (WIFEXITED(st))
 		return WEXITSTATUS(st);
 	if (WIFSIGNALED(st)) {
-		int64_t v = 256 + WTERMSIG(st);
+		int64_t v = 256 + sig_linux(WTERMSIG(st));
 #ifdef WCOREDUMP
 		if (WCOREDUMP(st))
 			v += 128;
@@ -977,9 +1252,9 @@ int64_t kl_os_wait(int64_t pid)
 int64_t kl_os_mktemp(char *tmpl, int64_t suffix_len, int64_t dir)
 {
 	if (dir)
-		return mkdtemp(tmpl) ? 0 : -(int64_t)errno;
+		return mkdtemp(tmpl) ? 0 : -(int64_t)errno_linux(errno);
 	int fd = mkostemps(tmpl, (int)suffix_len, O_CLOEXEC);
-	return fd < 0 ? -(int64_t)errno : fd;
+	return fd < 0 ? -(int64_t)errno_linux(errno) : fd;
 }
 
 /* What `path` is, following links: 1 a file, 2 a directory, 3 something
@@ -988,14 +1263,14 @@ int64_t kl_os_filetype(const char *path)
 {
 	struct stat st;
 	if (stat(path, &st) < 0)
-		return -(int64_t)errno;
+		return -(int64_t)errno_linux(errno);
 	return S_ISREG(st.st_mode) ? 1 : S_ISDIR(st.st_mode) ? 2 : 3;
 }
 
 /* rmdir. 0 or -errno. */
 int64_t kl_os_rmdir(const char *path)
 {
-	return rmdir(path) < 0 ? -(int64_t)errno : 0;
+	return rmdir(path) < 0 ? -(int64_t)errno_linux(errno) : 0;
 }
 
 /*
@@ -1013,7 +1288,7 @@ int64_t kl_os_rmdir(const char *path)
 int64_t kl_os_opendir(const char *path)
 {
 	DIR *d = opendir(path);
-	return d ? (int64_t)(intptr_t)d : -(int64_t)errno;
+	return d ? (int64_t)(intptr_t)d : -(int64_t)errno_linux(errno);
 }
 
 void kl_os_closedir(int64_t dir)
@@ -1032,12 +1307,12 @@ int64_t kl_os_readdir(int64_t dir, char *name, int64_t cap, int64_t *kind)
 		errno = 0;
 		struct dirent *e = readdir(d);
 		if (!e)
-			return errno ? -(int64_t)errno : 0;
+			return errno ? -(int64_t)errno_linux(errno) : 0;
 		if (strcmp(e->d_name, ".") == 0 || strcmp(e->d_name, "..") == 0)
 			continue;
 		size_t n = strlen(e->d_name);
 		if ((int64_t)n >= cap)
-			return -ENAMETOOLONG;
+			return -errno_linux(ENAMETOOLONG);
 		memcpy(name, e->d_name, n + 1);
 		switch (e->d_type) {
 		case DT_REG:
@@ -1072,7 +1347,7 @@ int64_t kl_os_lstat(const char *path, int64_t *out)
 {
 	struct stat st;
 	if (lstat(path, &st) < 0)
-		return -(int64_t)errno;
+		return -(int64_t)errno_linux(errno);
 	out[0] = S_ISREG(st.st_mode) ? 1 : S_ISDIR(st.st_mode) ? 2 : S_ISLNK(st.st_mode) ? 3 : 4;
 	out[1] = (int64_t)(st.st_mode & 07777);
 	out[2] = (int64_t)st.st_nlink;
@@ -1084,24 +1359,46 @@ int64_t kl_os_lstat(const char *path, int64_t *out)
 
 int64_t kl_os_rename(const char *from, const char *to)
 {
-	return rename(from, to) < 0 ? -(int64_t)errno : 0;
+	return rename(from, to) < 0 ? -(int64_t)errno_linux(errno) : 0;
 }
 
 int64_t kl_os_chmod(const char *path, int64_t mode)
 {
-	return chmod(path, (mode_t)mode) < 0 ? -(int64_t)errno : 0;
+	return chmod(path, (mode_t)mode) < 0 ? -(int64_t)errno_linux(errno) : 0;
 }
 
 int64_t kl_os_fchown(int64_t fd, int64_t uid, int64_t gid)
 {
-	return fchown((int)fd, (uid_t)uid, (gid_t)gid) < 0 ? -(int64_t)errno : 0;
+	return fchown((int)fd, (uid_t)uid, (gid_t)gid) < 0 ? -(int64_t)errno_linux(errno) : 0;
 }
 
 /* The target of a link, not NUL-ended: its length, or -errno. */
 int64_t kl_os_readlink(const char *path, char *buf, int64_t n)
 {
 	ssize_t r = readlink(path, buf, (size_t)n);
-	return r < 0 ? -(int64_t)errno : (int64_t)r;
+	return r < 0 ? -(int64_t)errno_linux(errno) : (int64_t)r;
+}
+
+/* `fs.exe_path`: the running program's executable, not NUL-ended: its
+ * length, or -errno. */
+int64_t kl_os_exe_path(char *buf, int64_t n)
+{
+#ifdef __APPLE__
+	/* As it was started; realpath follows its links, as Linux's is. */
+	char given[4 * PATH_MAX], real[PATH_MAX];
+	uint32_t size = sizeof given;
+	if (_NSGetExecutablePath(given, &size) != 0)
+		return -errno_linux(ENAMETOOLONG);
+	if (!realpath(given, real))
+		return -(int64_t)errno_linux(errno);
+	int64_t len = (int64_t)strlen(real);
+	if (len > n)
+		len = n;
+	memcpy(buf, real, (size_t)len);
+	return len;
+#else
+	return kl_os_readlink("/proc/self/exe", buf, n);
+#endif
 }
 
 /* Like kl_os_wait, without waiting: 1000000 if the child is still running. */
@@ -1115,13 +1412,13 @@ int64_t kl_os_try_wait(int64_t pid)
 		r = waitpid((pid_t)pid, &st, WNOHANG);
 	while (r < 0 && errno == EINTR);
 	if (r < 0)
-		return -(int64_t)errno;
+		return -(int64_t)errno_linux(errno);
 	if (r == 0)
 		return 1000000;
 	if (WIFEXITED(st))
 		return WEXITSTATUS(st);
 	if (WIFSIGNALED(st)) {
-		int64_t v = 256 + WTERMSIG(st);
+		int64_t v = 256 + sig_linux(WTERMSIG(st));
 #ifdef WCOREDUMP
 		if (WCOREDUMP(st))
 			v += 128;
@@ -1140,7 +1437,7 @@ int64_t kl_os_poll(struct pollfd *fds, int64_t n, int64_t ms)
 	if (ms < 0)
 		ms = -1;
 	if (ms > 0) {
-		clock_gettime(CLOCK_MONOTONIC, &end);
+		clock_gettime(HOST_CLOCK, &end);
 		end.tv_sec += ms / 1000;
 		end.tv_nsec += (ms % 1000) * 1000000;
 		if (end.tv_nsec >= 1000000000) {
@@ -1152,7 +1449,7 @@ int64_t kl_os_poll(struct pollfd *fds, int64_t n, int64_t ms)
 		int64_t left = ms;
 		if (ms > 0) {
 			struct timespec now;
-			clock_gettime(CLOCK_MONOTONIC, &now);
+			clock_gettime(HOST_CLOCK, &now);
 			left = (end.tv_sec - now.tv_sec) * 1000 + (end.tv_nsec - now.tv_nsec + 999999) / 1000000;
 			if (left < 0)
 				left = 0;
@@ -1163,7 +1460,7 @@ int64_t kl_os_poll(struct pollfd *fds, int64_t n, int64_t ms)
 		if (r >= 0)
 			return r;
 		if (errno != EINTR)
-			return -(int64_t)errno;
+			return -(int64_t)errno_linux(errno);
 	}
 }
 
@@ -1172,9 +1469,9 @@ int64_t kl_os_nonblock(int64_t fd, int64_t on)
 {
 	int fl = fcntl((int)fd, F_GETFL);
 	if (fl < 0)
-		return -(int64_t)errno;
+		return -(int64_t)errno_linux(errno);
 	fl = on ? (fl | O_NONBLOCK) : (fl & ~O_NONBLOCK);
-	return fcntl((int)fd, F_SETFL, fl) < 0 ? -(int64_t)errno : 0;
+	return fcntl((int)fd, F_SETFL, fl) < 0 ? -(int64_t)errno_linux(errno) : 0;
 }
 
 /* kill, except that pid 0 and -1 (this group, everybody) are refused, and
@@ -1184,7 +1481,7 @@ int64_t kl_os_kill(int64_t pid, int64_t sig)
 {
 	if (pid == 0 || pid == -1 || pid > INT_MAX || pid <= INT_MIN)
 		return -EINVAL;
-	return kill((pid_t)pid, (int)sig) < 0 ? -(int64_t)errno : 0;
+	return kill((pid_t)pid, (int)sig_host(sig)) < 0 ? -(int64_t)errno_linux(errno) : 0;
 }
 
 void kl_os_ignore_sigpipe(void)
@@ -1297,14 +1594,14 @@ int64_t kl_os_spawn2(const char *prog, const char *argv_nul, int64_t argv_len, c
 	if (rc) {
 		free(argv);
 		free(envp);
-		return -rc;
+		return -errno_linux(rc);
 	}
 	rc = posix_spawnattr_init(&at);
 	if (rc) {
 		posix_spawn_file_actions_destroy(&fa);
 		free(argv);
 		free(envp);
-		return -rc;
+		return -errno_linux(rc);
 	}
 	sigset_t none, dfl;
 	sigemptyset(&none);
@@ -1358,7 +1655,7 @@ int64_t kl_os_spawn2(const char *prog, const char *argv_nul, int64_t argv_len, c
 				close((int)out[i]);
 				out[i] = -1;
 			}
-		return -(int64_t)rc;
+		return -(int64_t)errno_linux(rc);
 	}
 	return pid;
 }
@@ -3402,7 +3699,7 @@ static void wait_log(const char *name, int64_t name_len, uint64_t addr,
  *   `critical` they don't, but the register and the clock change anyway).
  * - The board's Linux: KLMMIO_WAIT, in pieces of at most an hour. A signal
  *   (an `every` timer's) ends a piece with EINTR, and the wait goes on for
- *   the time that is left, by CLOCK_MONOTONIC. A kernel without the call
+ *   the time that is left, by HOST_CLOCK. A kernel without the call
  *   (ENOTTY), or a register the driver can't wait for (EPERM), is polled
  *   instead: a KLMMIO_READ every 10 ms with nanosleep in between.
  * - The mock: the same code, with a model of the driver's call.
@@ -3452,7 +3749,7 @@ int64_t kl_mmio_wait(uint64_t addr, uint64_t mask, uint64_t old, int64_t t,
 static uint64_t now_ns(void)
 {
 	struct timespec ts;
-	clock_gettime(CLOCK_MONOTONIC, &ts);
+	clock_gettime(HOST_CLOCK, &ts);
 	return (uint64_t)ts.tv_sec * 1000000000u + (uint64_t)ts.tv_nsec;
 }
 
@@ -3795,7 +4092,32 @@ void kl_cpu_tlb(int64_t op)
  * that mean the same on the PC run as the PC's own system calls; every
  * other number is ENOSYS, as an unknown one is under Linux. Each is
  * logged. Kl's buffered standard output goes out first, as on the board. */
+#ifdef __APPLE__
+/* (macOS's syscall() is deprecated, and its gettid another call.) */
+enum { SYS_read, SYS_write, SYS_getpid, SYS_gettid };
+
+static long mac_syscall(int n, ...)
+{
+	if (n == SYS_read || n == SYS_write) {
+		va_list ap;
+		va_start(ap, n);
+		int fd = (int)va_arg(ap, long);
+		void *p = (void *)va_arg(ap, long);
+		size_t len = (size_t)va_arg(ap, long);
+		va_end(ap);
+		return n == SYS_read ? read(fd, p, len) : write(fd, p, len);
+	}
+	/* The main thread's number is the process's, as on Linux. */
+	if (n == SYS_getpid || pthread_main_np())
+		return getpid();
+	uint64_t id = 0;
+	pthread_threadid_np(NULL, &id);
+	return (long)id;
+}
+#define syscall mac_syscall
+#else
 #include <sys/syscall.h>
+#endif
 int64_t kl_cpu_syscall(int64_t n, int64_t a0, int64_t a1, int64_t a2, int64_t a3, int64_t a4, int64_t a5)
 {
 	(void)a3;
@@ -3824,7 +4146,7 @@ int64_t kl_cpu_syscall(int64_t n, int64_t a0, int64_t a1, int64_t a2, int64_t a3
 		r = syscall(SYS_gettid);
 		break;
 	}
-	int64_t v = r == -1 ? -(int64_t)errno : (int64_t)r;
+	int64_t v = r == -1 ? -(int64_t)errno_linux(errno) : (int64_t)r;
 	mock_log("syscall", what, (int64_t)strlen(what), (uint64_t)n, " -> ", (uint64_t)v);
 	errno = e;
 	return v;

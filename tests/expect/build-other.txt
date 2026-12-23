@@ -15,7 +15,7 @@ ir 52ad5f5f66e3e817
 
 == build README.md/readme_1910.kl x86_64-linux
 status 0
-ir 9f70e9521afdbf38
+ir 28e86f6e622046e8
 
 == build README.md/readme_1989.kl x86_64-linux
 status 0
@@ -1150,7 +1150,7 @@ ir 3812cdebdfcd9fed
 
 == build klk/tools/stage-edge/sh3e2_test_outcomes.kl klausscpu-linux
 status 0
-ir f9da18737818d5b6
+ir b0a29a528611359f
 
 == build klk/tools/stage-edge/sh3e2_test_outcomes.kl klausscpu-none
 status 1
@@ -1163,11 +1163,11 @@ err| 1 error found
 
 == build klk/tools/stage-edge/sh3e2_test_outcomes.kl x86_64-linux
 status 0
-ir f7185ebed73099b8
+ir 52ded2f67b9ba8bd
 
 == build klk/tools/stage-edge/sh3e2_test_stdin.kl klausscpu-linux
 status 0
-ir 8db8f8113fcbee1f
+ir 251391c1ee6825bc
 
 == build klk/tools/stage-edge/sh3e2_test_stdin.kl klausscpu-none
 status 1
@@ -1180,11 +1180,11 @@ err| 1 error found
 
 == build klk/tools/stage-edge/sh3e2_test_stdin.kl x86_64-linux
 status 0
-ir 3b6ddb531cccfbe5
+ir 3011cbe9a7b7598a
 
 == build klk/tools/stage-edge/sh3e2_test_wrapper.kl klausscpu-linux
 status 0
-ir 7fc70083d91717d8
+ir de2afafb9417495b
 
 == build klk/tools/stage-edge/sh3e2_test_wrapper.kl klausscpu-none
 status 1
@@ -1197,7 +1197,7 @@ err| 1 error found
 
 == build klk/tools/stage-edge/sh3e2_test_wrapper.kl x86_64-linux
 status 0
-ir 0ff68bc34b1348fa
+ir 39f3e6b7905bd7d9
 
 == build klk/tools/stage-edge/sh4b6_kg_standin_d.kl klausscpu-linux
 status 0
@@ -1769,77 +1769,101 @@ err| 4 errors found
 
 == build lib/os.kl test x86_64-linux --checked
 status 1
-err| os.kl:41:11: error: `kl_os_args` is a C name klc's runtime uses, so it can't be an `extern fn`
-err| 41 | extern fn kl_os_args(out: *raw []raw str);
+err| os.kl:39:11: error: `kl_os_args` is a C name klc's runtime uses, so it can't be an `extern fn`
+err| 39 | extern fn kl_os_args(out: *raw []raw str);
 err|    |           ^^^^^^^^^^
 err|   = help: rename the function
-err| os.kl:42:11: error: `kl_os_getenv` is a C name klc's runtime uses, so it can't be an `extern fn`
-err| 42 | extern fn kl_os_getenv(name: *const u8) -> *raw u8;
+err| os.kl:40:11: error: `kl_os_getenv` is a C name klc's runtime uses, so it can't be an `extern fn`
+err| 40 | extern fn kl_os_getenv(name: *const u8) -> *raw u8;
 err|    |           ^^^^^^^^^^^^
 err|   = help: rename the function
-err| os.kl:43:11: error: `kl_os_open` is a C name klc's runtime uses, so it can't be an `extern fn`
-err| 43 | extern fn kl_os_open(path: *const u8, how: i64) -> i64;
+err| os.kl:41:11: error: `kl_os_open` is a C name klc's runtime uses, so it can't be an `extern fn`
+err| 41 | extern fn kl_os_open(path: *const u8, how: i64) -> i64;
 err|    |           ^^^^^^^^^^
 err|   = help: rename the function
-err| os.kl:44:11: error: `kl_os_strerror` is a C name klc's runtime uses, so it can't be an `extern fn`
-err| 44 | extern fn kl_os_strerror(code: i64) -> *raw u8;
+err| os.kl:42:11: error: `kl_os_errno` is a C name klc's runtime uses, so it can't be an `extern fn`
+err| 42 | extern fn kl_os_errno() -> i64;
+err|    |           ^^^^^^^^^^^
+err|   = help: rename the function
+err| os.kl:43:11: error: `kl_os_strerror` is a C name klc's runtime uses, so it can't be an `extern fn`
+err| 43 | extern fn kl_os_strerror(code: i64) -> *raw u8;
 err|    |           ^^^^^^^^^^^^^^
 err|   = help: rename the function
-err| os.kl:45:11: error: `kl_os_flush` is a C name klc's runtime uses, so it can't be an `extern fn`
-err| 45 | extern fn kl_os_flush();
+err| os.kl:44:11: error: `kl_os_flush` is a C name klc's runtime uses, so it can't be an `extern fn`
+err| 44 | extern fn kl_os_flush();
 err|    |           ^^^^^^^^^^^
 err|   = help: rename the function
-err| os.kl:46:11: error: `kl_os_files` is a C name klc's runtime uses, so it can't be an `extern fn`
-err| 46 | extern fn kl_os_files(delta: i64);
+err| os.kl:45:11: error: `kl_os_files` is a C name klc's runtime uses, so it can't be an `extern fn`
+err| 45 | extern fn kl_os_files(delta: i64);
 err|    |           ^^^^^^^^^^^
 err|   = help: rename the function
-err| os.kl:47:11: error: `kl_os_exit` is a C name klc's runtime uses, so it can't be an `extern fn`
-err| 47 | extern fn kl_os_exit(code: i64) -> !;
+err| os.kl:46:11: error: `kl_os_exit` is a C name klc's runtime uses, so it can't be an `extern fn`
+err| 46 | extern fn kl_os_exit(code: i64) -> !;
 err|    |           ^^^^^^^^^^
 err|   = help: rename the function
-err| os.kl:128:18: error: `args` returns a view ([]const str), but has no view parameter for it to view
-err| 128 | pub fn args() -> []const str {
+err| os.kl:47:11: error: `kl_os_now_ms` is a C name klc's runtime uses, so it can't be an `extern fn`
+err| 47 | extern fn kl_os_now_ms() -> u64;
+err|    |           ^^^^^^^^^^^^
+err|   = help: rename the function
+err| os.kl:48:11: error: `kl_os_sleep_ms` is a C name klc's runtime uses, so it can't be an `extern fn`
+err| 48 | extern fn kl_os_sleep_ms(ms: u64);
+err|    |           ^^^^^^^^^^^^^^
+err|   = help: rename the function
+err| os.kl:123:18: error: `args` returns a view ([]const str), but has no view parameter for it to view
+err| 123 | pub fn args() -> []const str {
 err|     |                  ^^^^^^^^^^^
 err|   = note: a function may return a view only when exactly one of its parameters is a view that it could view (one whose target holds, or is, what the result points at): the result then views what that argument views (with none, it may return only a static str)
 err|   = note: return an index (or several), an owner (a `box T`, a `[dyn]T`, a String), or a copy of the value; or split the function so that one view parameter is left
-err| 8 errors found
+err| 11 errors found
 
 == build lib/os.kl test x86_64-linux -g
 status 1
-err| os.kl:41:11: error: `kl_os_args` is a C name klc's runtime uses, so it can't be an `extern fn`
-err| 41 | extern fn kl_os_args(out: *raw []raw str);
+err| os.kl:39:11: error: `kl_os_args` is a C name klc's runtime uses, so it can't be an `extern fn`
+err| 39 | extern fn kl_os_args(out: *raw []raw str);
 err|    |           ^^^^^^^^^^
 err|   = help: rename the function
-err| os.kl:42:11: error: `kl_os_getenv` is a C name klc's runtime uses, so it can't be an `extern fn`
-err| 42 | extern fn kl_os_getenv(name: *const u8) -> *raw u8;
+err| os.kl:40:11: error: `kl_os_getenv` is a C name klc's runtime uses, so it can't be an `extern fn`
+err| 40 | extern fn kl_os_getenv(name: *const u8) -> *raw u8;
 err|    |           ^^^^^^^^^^^^
 err|   = help: rename the function
-err| os.kl:43:11: error: `kl_os_open` is a C name klc's runtime uses, so it can't be an `extern fn`
-err| 43 | extern fn kl_os_open(path: *const u8, how: i64) -> i64;
+err| os.kl:41:11: error: `kl_os_open` is a C name klc's runtime uses, so it can't be an `extern fn`
+err| 41 | extern fn kl_os_open(path: *const u8, how: i64) -> i64;
 err|    |           ^^^^^^^^^^
 err|   = help: rename the function
-err| os.kl:44:11: error: `kl_os_strerror` is a C name klc's runtime uses, so it can't be an `extern fn`
-err| 44 | extern fn kl_os_strerror(code: i64) -> *raw u8;
+err| os.kl:42:11: error: `kl_os_errno` is a C name klc's runtime uses, so it can't be an `extern fn`
+err| 42 | extern fn kl_os_errno() -> i64;
+err|    |           ^^^^^^^^^^^
+err|   = help: rename the function
+err| os.kl:43:11: error: `kl_os_strerror` is a C name klc's runtime uses, so it can't be an `extern fn`
+err| 43 | extern fn kl_os_strerror(code: i64) -> *raw u8;
 err|    |           ^^^^^^^^^^^^^^
 err|   = help: rename the function
-err| os.kl:45:11: error: `kl_os_flush` is a C name klc's runtime uses, so it can't be an `extern fn`
-err| 45 | extern fn kl_os_flush();
+err| os.kl:44:11: error: `kl_os_flush` is a C name klc's runtime uses, so it can't be an `extern fn`
+err| 44 | extern fn kl_os_flush();
 err|    |           ^^^^^^^^^^^
 err|   = help: rename the function
-err| os.kl:46:11: error: `kl_os_files` is a C name klc's runtime uses, so it can't be an `extern fn`
-err| 46 | extern fn kl_os_files(delta: i64);
+err| os.kl:45:11: error: `kl_os_files` is a C name klc's runtime uses, so it can't be an `extern fn`
+err| 45 | extern fn kl_os_files(delta: i64);
 err|    |           ^^^^^^^^^^^
 err|   = help: rename the function
-err| os.kl:47:11: error: `kl_os_exit` is a C name klc's runtime uses, so it can't be an `extern fn`
-err| 47 | extern fn kl_os_exit(code: i64) -> !;
+err| os.kl:46:11: error: `kl_os_exit` is a C name klc's runtime uses, so it can't be an `extern fn`
+err| 46 | extern fn kl_os_exit(code: i64) -> !;
 err|    |           ^^^^^^^^^^
 err|   = help: rename the function
-err| os.kl:128:18: error: `args` returns a view ([]const str), but has no view parameter for it to view
-err| 128 | pub fn args() -> []const str {
+err| os.kl:47:11: error: `kl_os_now_ms` is a C name klc's runtime uses, so it can't be an `extern fn`
+err| 47 | extern fn kl_os_now_ms() -> u64;
+err|    |           ^^^^^^^^^^^^
+err|   = help: rename the function
+err| os.kl:48:11: error: `kl_os_sleep_ms` is a C name klc's runtime uses, so it can't be an `extern fn`
+err| 48 | extern fn kl_os_sleep_ms(ms: u64);
+err|    |           ^^^^^^^^^^^^^^
+err|   = help: rename the function
+err| os.kl:123:18: error: `args` returns a view ([]const str), but has no view parameter for it to view
+err| 123 | pub fn args() -> []const str {
 err|     |                  ^^^^^^^^^^^
 err|   = note: a function may return a view only when exactly one of its parameters is a view that it could view (one whose target holds, or is, what the result points at): the result then views what that argument views (with none, it may return only a static str)
 err|   = note: return an index (or several), an owner (a `box T`, a `[dyn]T`, a String), or a copy of the value; or split the function so that one view parameter is left
-err| 8 errors found
+err| 11 errors found
 
 == build lib/prelude.kl test x86_64-linux --checked
 status 1
@@ -3074,22 +3098,22 @@ ir f745e44a1f1eeb6c
 == build tests/klctest/exits.kl test x86_64-linux --checked
 status 1
 err| klc: {tmp}/catch-clang.sh failed (exit status: 1)
-ir 1e845c60b44d13a3
+ir a15b50ebc05151be
 
 == build tests/klctest/exits.kl test x86_64-linux -g
 status 1
 err| klc: {tmp}/catch-clang.sh failed (exit status: 1)
-ir 6b36290b301c1d9e
+ir 878746e203082fbc
 
 == build tests/klctest/failing.kl test x86_64-linux --checked
 status 1
 err| klc: {tmp}/catch-clang.sh failed (exit status: 1)
-ir eda522b649c168cf
+ir d4d2b3c7479e6b1b
 
 == build tests/klctest/failing.kl test x86_64-linux -g
 status 1
 err| klc: {tmp}/catch-clang.sh failed (exit status: 1)
-ir 819f0ac2e18d0494
+ir 3ec13decdd58aa14
 
 == build tests/klctest/modules/main.kl test x86_64-linux --checked
 status 1

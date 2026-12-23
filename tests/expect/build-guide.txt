@@ -6152,75 +6152,75 @@ err| 1 error found
 
 == build guide/guide-14-programs-on-linux-L145.kl klausscpu-linux
 status 0
-ir 8b33ee66da004c6d
+ir d90d65dddda8fa33
 
 == build guide/guide-14-programs-on-linux-L145.kl klausscpu-linux --checked
 status 0
-ir 733d157819d86145
+ir 0e10a23ff18042b9
 
 == build guide/guide-14-programs-on-linux-L145.kl klausscpu-linux -g
 status 0
-ir 0389ad9ac08b845b
+ir e3f9a3c95034becd
 
 == build guide/guide-14-programs-on-linux-L145.kl x86_64-linux
 status 0
-ir 30c6cb9525207963
+ir 8094d93920572231
 
 == build guide/guide-14-programs-on-linux-L145.kl x86_64-linux --checked
 status 0
-ir 544efbf246e3a58f
+ir 908a7356011f3acb
 
 == build guide/guide-14-programs-on-linux-L145.kl x86_64-linux -g
 status 0
-ir beceaf69da0b6019
+ir 48f28a64239e0103
 
 == build guide/guide-14-programs-on-linux-L201.kl klausscpu-linux
 status 0
-ir 8f3b843fbd2e9309
+ir dd1d7bc43c958726
 
 == build guide/guide-14-programs-on-linux-L201.kl klausscpu-linux --checked
 status 0
-ir 91469b65f04483a3
+ir 63d1c7e171cf4b1b
 
 == build guide/guide-14-programs-on-linux-L201.kl klausscpu-linux -g
 status 0
-ir 0e0eab584eb77f8b
+ir 4e684c422424a6f1
 
 == build guide/guide-14-programs-on-linux-L201.kl x86_64-linux
 status 0
-ir 13ff0fae27268f2f
+ir 4dfa272214cd15a0
 
 == build guide/guide-14-programs-on-linux-L201.kl x86_64-linux --checked
 status 0
-ir f49cda19559fe84d
+ir 787949e551e82329
 
 == build guide/guide-14-programs-on-linux-L201.kl x86_64-linux -g
 status 0
-ir f5928ebe4f695f65
+ir f1dd7d34728d7523
 
 == build guide/guide-14-programs-on-linux-L228.kl klausscpu-linux
 status 0
-ir 82606126e55a223d
+ir 1a3d181a6d5c3879
 
 == build guide/guide-14-programs-on-linux-L228.kl klausscpu-linux --checked
 status 0
-ir cca81900b5e829c7
+ir 1d477ad6496a5a16
 
 == build guide/guide-14-programs-on-linux-L228.kl klausscpu-linux -g
 status 0
-ir 876b8ecd1cc6cd74
+ir e04ea9c45644ed1b
 
 == build guide/guide-14-programs-on-linux-L228.kl x86_64-linux
 status 0
-ir 18efef39f0af6733
+ir b469fae36605f367
 
 == build guide/guide-14-programs-on-linux-L228.kl x86_64-linux --checked
 status 0
-ir 3056454b7b98b9c9
+ir dd9e6ff66eb216b0
 
 == build guide/guide-14-programs-on-linux-L228.kl x86_64-linux -g
 status 0
-ir d52d1cc51c4e4756
+ir af5a627f2349ef0d
 
 == build guide/guide-14-programs-on-linux-L250.kl klausscpu-linux
 status 0
@@ -6248,27 +6248,27 @@ ir c2941ae8435c4f76
 
 == build guide/guide-14-programs-on-linux-L276.kl klausscpu-linux
 status 0
-ir 9f145a7a6466651e
+ir afb30545aa80a5a4
 
 == build guide/guide-14-programs-on-linux-L276.kl klausscpu-linux --checked
 status 0
-ir ac34b0476ca6b4e9
+ir 40fc322a8b0c773e
 
 == build guide/guide-14-programs-on-linux-L276.kl klausscpu-linux -g
 status 0
-ir 28d7ceb09cc800db
+ir 1c543fd682603c9d
 
 == build guide/guide-14-programs-on-linux-L276.kl x86_64-linux
 status 0
-ir ca699f9486da8bac
+ir 6bc1f7c0594e1d86
 
 == build guide/guide-14-programs-on-linux-L276.kl x86_64-linux --checked
 status 0
-ir 01f51e0855f1a667
+ir 707e65b50ef799d0
 
 == build guide/guide-14-programs-on-linux-L276.kl x86_64-linux -g
 status 0
-ir fea0fa55f6d0abd9
+ir 4295e4c47878180b
 
 == build guide/guide-14-programs-on-linux-L312.kl x86_64-linux
 status 1
@@ -6283,171 +6283,171 @@ err| 1 error found
 
 == build guide/guide-14-programs-on-linux-L352/main.kl klausscpu-linux
 status 0
-ir 79231f7c13ebe266
+ir 3b8f0da1c3198a36
 
 == build guide/guide-14-programs-on-linux-L352/main.kl klausscpu-linux --checked
 status 0
-ir 53318899904cdf76
+ir 4066d9185d39bbd1
 
 == build guide/guide-14-programs-on-linux-L352/main.kl klausscpu-linux -g
 status 0
-ir 4a8704402d0c3c11
+ir a9ebb5b23e989b0d
 
 == build guide/guide-14-programs-on-linux-L352/main.kl x86_64-linux
 status 0
-ir 42c862c15769e69c
+ir 720beab690548094
 
 == build guide/guide-14-programs-on-linux-L352/main.kl x86_64-linux --checked
 status 0
-ir 49579d53ccd29d64
+ir fde9b80d99513737
 
 == build guide/guide-14-programs-on-linux-L352/main.kl x86_64-linux -g
 status 0
-ir 07231e000c07b503
+ir 1094d94e8eb9b98f
 
 == build guide/guide-14-programs-on-linux-L388.kl klausscpu-linux
 status 0
-ir f432d6da9d524062
+ir 067d00831107f7e9
 
 == build guide/guide-14-programs-on-linux-L388.kl klausscpu-linux --checked
 status 0
-ir 35548d3f58b388bf
+ir b298a9c00d926233
 
 == build guide/guide-14-programs-on-linux-L388.kl klausscpu-linux -g
 status 0
-ir 2f681cd4a39f6edf
+ir e0c383baed133c4c
 
 == build guide/guide-14-programs-on-linux-L388.kl x86_64-linux
 status 0
-ir db3c0343fd3e3cbc
+ir 448665d28152c143
 
 == build guide/guide-14-programs-on-linux-L388.kl x86_64-linux --checked
 status 0
-ir ef06dbd5a08c0731
+ir ceb58017c865382d
 
 == build guide/guide-14-programs-on-linux-L388.kl x86_64-linux -g
 status 0
-ir 76cd257d536d4a69
+ir c6eb2d5e1145c41e
 
 == build guide/guide-14-programs-on-linux-L43.kl klausscpu-linux
 status 0
-ir 3c1adb795b86ea3d
+ir 2535f12cf7b48cd7
 
 == build guide/guide-14-programs-on-linux-L43.kl klausscpu-linux --checked
 status 0
-ir 3df2ba5f18ab57e1
+ir b6f88929fa0e7758
 
 == build guide/guide-14-programs-on-linux-L43.kl klausscpu-linux -g
 status 0
-ir febd669a5431a756
+ir 10226923373a3f20
 
 == build guide/guide-14-programs-on-linux-L43.kl x86_64-linux
 status 0
-ir bc35ae6a79775707
+ir 410f59e604cc3a29
 
 == build guide/guide-14-programs-on-linux-L43.kl x86_64-linux --checked
 status 0
-ir a9d5ffaafb22b85b
+ir fa037488f11e37d6
 
 == build guide/guide-14-programs-on-linux-L43.kl x86_64-linux -g
 status 0
-ir 5443089e34082b64
+ir 195e67140d64932a
 
 == build guide/guide-14-programs-on-linux-L447/main.kl klausscpu-linux
 status 0
-ir d7f4e960179942f9
+ir 751b11a0e8320e64
 
 == build guide/guide-14-programs-on-linux-L447/main.kl klausscpu-linux --checked
 status 0
-ir b2d4967f89611a01
+ir d40193ef490a799c
 
 == build guide/guide-14-programs-on-linux-L447/main.kl klausscpu-linux -g
 status 0
-ir 6f537020157733af
+ir f9e2d81d6f278542
 
 == build guide/guide-14-programs-on-linux-L447/main.kl x86_64-linux
 status 0
-ir ea311d345045f20b
+ir 23f43e3b0afb3bb6
 
 == build guide/guide-14-programs-on-linux-L447/main.kl x86_64-linux --checked
 status 0
-ir 293ca1b77f94bcef
+ir 379d56323ed334da
 
 == build guide/guide-14-programs-on-linux-L447/main.kl x86_64-linux -g
 status 0
-ir fcd6819586b417ed
+ir d3df402b16ebc9b4
 
 == build guide/guide-14-programs-on-linux-L524.kl klausscpu-linux
 status 0
-ir 9d776edfb5e6366e
+ir 97c8428226bced7c
 
 == build guide/guide-14-programs-on-linux-L524.kl klausscpu-linux --checked
 status 0
-ir 33f4e960b0da20ad
+ir d7583e4a0f2987a3
 
 == build guide/guide-14-programs-on-linux-L524.kl klausscpu-linux -g
 status 0
-ir f8f769e910449a80
+ir d63d89d767c1cf34
 
 == build guide/guide-14-programs-on-linux-L524.kl x86_64-linux
 status 0
-ir c98b29bfc30b1d54
+ir f511fcc5387d4ca6
 
 == build guide/guide-14-programs-on-linux-L524.kl x86_64-linux --checked
 status 0
-ir 2b209c01a7575e03
+ir 6b39175a264e9859
 
 == build guide/guide-14-programs-on-linux-L524.kl x86_64-linux -g
 status 0
-ir ad2b55808594033e
+ir 2a39c2a9c1a1357a
 
 == build guide/guide-14-programs-on-linux-L8.kl klausscpu-linux
 status 0
-ir 216e7cf1dfb006ae
+ir b02ac04bc349b872
 
 == build guide/guide-14-programs-on-linux-L8.kl klausscpu-linux --checked
 status 0
-ir f31a0da11a5e234e
+ir dd6f6fd5748eb5bd
 
 == build guide/guide-14-programs-on-linux-L8.kl klausscpu-linux -g
 status 0
-ir 56c232a3ff1e25ea
+ir ee98328a998736d3
 
 == build guide/guide-14-programs-on-linux-L8.kl x86_64-linux
 status 0
-ir 0381b535952ce240
+ir 873b05b5bf3200f0
 
 == build guide/guide-14-programs-on-linux-L8.kl x86_64-linux --checked
 status 0
-ir 9e203768c253837c
+ir 1f9219c1bc7c4b0b
 
 == build guide/guide-14-programs-on-linux-L8.kl x86_64-linux -g
 status 0
-ir e5b2ccf4edf5ba4c
+ir e984a61a1788d895
 
 == build guide/guide-14-programs-on-linux-L90.kl klausscpu-linux
 status 0
-ir 2e738a5cce3fb459
+ir d15405f417ee6163
 
 == build guide/guide-14-programs-on-linux-L90.kl klausscpu-linux --checked
 status 0
-ir 433b6b999daba6b8
+ir da7eb1c2de993e29
 
 == build guide/guide-14-programs-on-linux-L90.kl klausscpu-linux -g
 status 0
-ir 90c4aa54e8ea1e21
+ir 93fcd9aed8fd3ebb
 
 == build guide/guide-14-programs-on-linux-L90.kl x86_64-linux
 status 0
-ir 53b9c08cc22127eb
+ir 5c79f03ee5c50ef5
 
 == build guide/guide-14-programs-on-linux-L90.kl x86_64-linux --checked
 status 0
-ir 99b7a9400a0011fe
+ir 713191f225b97117
 
 == build guide/guide-14-programs-on-linux-L90.kl x86_64-linux -g
 status 0
-ir 43d3e095d847f103
+ir e1b25220738a1095
 
 == build guide/guide-15-testing-L19.kl klausscpu-linux
 status 0

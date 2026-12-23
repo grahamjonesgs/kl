@@ -930,11 +930,11 @@ status 0
 
 == build tests/run/autodrop_block_values_os.kl klausscpu-linux --checked
 status 0
-ir b4b6bfd9fb1f9f82
+ir ad5ce8793eb77c9e
 
 == build tests/run/autodrop_block_values_os.kl klausscpu-linux -g
 status 0
-ir b55da3067045d7fe
+ir 52859fd9c8e2d5cf
 
 == build tests/run/autodrop_block_values_os.kl klausscpu-none
 status 1
@@ -959,15 +959,15 @@ status 0
 
 == build tests/run/autodrop_block_values_os.kl x86_64-linux --checked
 status 0
-ir 60de94e663b51214
+ir 779cd46b2824b8a4
 
 == build tests/run/autodrop_block_values_os.kl x86_64-linux -g
 status 0
-ir 47aafd5fcaafc344
+ir 6d0edd594dfa3215
 
 == build tests/run/autodrop_block_values_os.kl x86_64-linux -g --checked
 status 0
-ir a0979ae0f7c1eaf1
+ir b577eb64887f73c2
 
 == build tests/run/autodrop_cost.kl klausscpu-linux
 status 0
@@ -2390,7 +2390,7 @@ status 0
 
 == build tests/run/c_library/main.kl klausscpu-linux -g
 status 0
-ir b12873ad146625a2
+ir 54b3f38061bb1b5e
 
 == build tests/run/c_library/main.kl klausscpu-none
 status 1
@@ -2409,11 +2409,11 @@ status 0
 
 == build tests/run/c_library/main.kl x86_64-linux --checked
 status 0
-ir 3fa6b1ffcf242c65
+ir 496b6c2459546598
 
 == build tests/run/c_library/main.kl x86_64-linux -g
 status 0
-ir 3a78b8a17b6efbc5
+ir 478a47896ca5f033
 
 == build tests/run/c_library_cpp/main.kl klausscpu-linux
 status 0
@@ -6569,11 +6569,11 @@ status 0
 
 == build tests/run/every_fast_tick.kl klausscpu-linux --checked
 status 0
-ir 0ebfdd62dfdd4222
+ir 9d395bed69253705
 
 == build tests/run/every_fast_tick.kl klausscpu-linux -g
 status 0
-ir 88521da269ca3e5c
+ir 8e4e5fe353858e37
 
 == build tests/run/every_fast_tick.kl klausscpu-none
 status 1
@@ -6598,15 +6598,15 @@ status 0
 
 == build tests/run/every_fast_tick.kl x86_64-linux --checked
 status 0
-ir b7dc8404cbf0b25c
+ir 90424465e164cdff
 
 == build tests/run/every_fast_tick.kl x86_64-linux -g
 status 0
-ir 7e1add83a6eaf946
+ir 1f8ff88db2f11eb1
 
 == build tests/run/every_fast_tick.kl x86_64-linux -g --checked
 status 0
-ir 4e9da7a16dc32af8
+ir b874f64f9a090654
 
 == build tests/run/every_panic.kl klausscpu-linux
 status 0
@@ -6910,11 +6910,11 @@ status 0
 
 == build tests/run/extern_never_returns/main.kl klausscpu-linux --checked
 status 0
-ir 1bdf738c89e0d278
+ir e07ca8a23cec74b4
 
 == build tests/run/extern_never_returns/main.kl klausscpu-linux -g
 status 0
-ir d2f6515d560acf33
+ir afba99480a113029
 
 == build tests/run/extern_never_returns/main.kl klausscpu-none
 status 1
@@ -6939,15 +6939,15 @@ status 0
 
 == build tests/run/extern_never_returns/main.kl x86_64-linux --checked
 status 0
-ir 33c6559c20155452
+ir 9e90d4ee8462cef6
 
 == build tests/run/extern_never_returns/main.kl x86_64-linux -g
 status 0
-ir b275222ee49bb871
+ir 557097e3a09b276f
 
 == build tests/run/extern_never_returns/main.kl x86_64-linux -g --checked
 status 0
-ir 4afa06d7ae5df74d
+ir dca2830dba7bbb8a
 
 == build tests/run/ffi_abi/main.kl klausscpu-linux
 status 0
@@ -25059,11 +25059,11 @@ status 0
 
 == build tests/run/main_result_errno.kl klausscpu-linux --checked
 status 0
-ir cc707910a402a38b
+ir 8b2743574474f84b
 
 == build tests/run/main_result_errno.kl klausscpu-linux -g
 status 0
-ir 74ae134270a97feb
+ir ad05f758a4a3574a
 
 == build tests/run/main_result_errno.kl klausscpu-none
 status 1
@@ -25088,15 +25088,15 @@ status 0
 
 == build tests/run/main_result_errno.kl x86_64-linux --checked
 status 0
-ir 65a3f31b7311c231
+ir c4ee58d165755645
 
 == build tests/run/main_result_errno.kl x86_64-linux -g
 status 0
-ir 3b3b001ec096a8c9
+ir f32ecf2015bd2038
 
 == build tests/run/main_result_errno.kl x86_64-linux -g --checked
 status 0
-ir 42a8f702d82c0f64
+ir 66b7455b093bc244
 
 == build tests/run/main_result_ok.kl klausscpu-linux
 status 0
@@ -26526,11 +26526,11 @@ status 0
 
 == build tests/run/os_args.kl klausscpu-linux --checked
 status 0
-ir 0a522b7f5641af80
+ir bd3b4df83523b649
 
 == build tests/run/os_args.kl klausscpu-linux -g
 status 0
-ir 5c2b8666814c9708
+ir 31117ff0e9db464b
 
 == build tests/run/os_args.kl klausscpu-none
 status 1
@@ -26555,26 +26555,26 @@ status 0
 
 == build tests/run/os_args.kl x86_64-linux --checked
 status 0
-ir aefc8cc5840876be
+ir 960ddca27dc84a77
 
 == build tests/run/os_args.kl x86_64-linux -g
 status 0
-ir cef2561538bd6c4e
+ir 2324ef8c77cec82d
 
 == build tests/run/os_args.kl x86_64-linux -g --checked
 status 0
-ir 73fb2ce40ec3c511
+ir f3773b06e1188ad4
 
 == build tests/run/os_command_bad_fields.kl klausscpu-linux
 status 0
 
 == build tests/run/os_command_bad_fields.kl klausscpu-linux --checked
 status 0
-ir 89a81c2525962ebb
+ir b9205769b9f70701
 
 == build tests/run/os_command_bad_fields.kl klausscpu-linux -g
 status 0
-ir aaa84a6b6ccc623e
+ir 10057baf5104cec3
 
 == build tests/run/os_command_bad_fields.kl klausscpu-none
 status 1
@@ -26609,26 +26609,26 @@ status 0
 
 == build tests/run/os_command_bad_fields.kl x86_64-linux --checked
 status 0
-ir 8d520054cbc9fca9
+ir ea06d3bcdca3a903
 
 == build tests/run/os_command_bad_fields.kl x86_64-linux -g
 status 0
-ir 3352a0f41ab8aa78
+ir 5b54458effdfca81
 
 == build tests/run/os_command_bad_fields.kl x86_64-linux -g --checked
 status 0
-ir 97d463c05c12d950
+ir f1484d95765b1d7d
 
 == build tests/run/os_command_output.kl klausscpu-linux
 status 0
 
 == build tests/run/os_command_output.kl klausscpu-linux --checked
 status 0
-ir 80e51714703ce221
+ir 67d226c6f91bbdba
 
 == build tests/run/os_command_output.kl klausscpu-linux -g
 status 0
-ir 18b413ca760ffb23
+ir 9a58e215df1ac1fd
 
 == build tests/run/os_command_output.kl klausscpu-none
 status 1
@@ -26663,26 +26663,26 @@ status 0
 
 == build tests/run/os_command_output.kl x86_64-linux --checked
 status 0
-ir 1d6a5c5bea974d23
+ir 7207d39233601fa0
 
 == build tests/run/os_command_output.kl x86_64-linux -g
 status 0
-ir 2ea62d11ab8e8fb1
+ir afcd6992e2cdaadf
 
 == build tests/run/os_command_output.kl x86_64-linux -g --checked
 status 0
-ir adbc8455d19abaae
+ir 1f5abf26edbda19b
 
 == build tests/run/os_command_status.kl klausscpu-linux
 status 0
 
 == build tests/run/os_command_status.kl klausscpu-linux --checked
 status 0
-ir 50cf88b2afed13c7
+ir c6332193145dfc19
 
 == build tests/run/os_command_status.kl klausscpu-linux -g
 status 0
-ir 6293dae49e36e020
+ir 08c6cd8f2fe8f64b
 
 == build tests/run/os_command_status.kl klausscpu-none
 status 1
@@ -26717,26 +26717,26 @@ status 0
 
 == build tests/run/os_command_status.kl x86_64-linux --checked
 status 0
-ir 3140ed13764c7689
+ir fe97563f6e8b2893
 
 == build tests/run/os_command_status.kl x86_64-linux -g
 status 0
-ir af0a05a489d0047a
+ir 1490eecc74293dc9
 
 == build tests/run/os_command_status.kl x86_64-linux -g --checked
 status 0
-ir 4a007c617b847af3
+ir 53d40db6a6376ff9
 
 == build tests/run/os_eprint.kl klausscpu-linux
 status 0
 
 == build tests/run/os_eprint.kl klausscpu-linux --checked
 status 0
-ir 13e4c4c94e098029
+ir 83ea141f73c676a7
 
 == build tests/run/os_eprint.kl klausscpu-linux -g
 status 0
-ir 61b4ff6938830b1c
+ir 4faf771144334ae5
 
 == build tests/run/os_eprint.kl klausscpu-none
 status 1
@@ -26761,26 +26761,26 @@ status 0
 
 == build tests/run/os_eprint.kl x86_64-linux --checked
 status 0
-ir 1be37c2545031d37
+ir 9318101277581ff9
 
 == build tests/run/os_eprint.kl x86_64-linux -g
 status 0
-ir d334064db904ce32
+ir 28d3f86279a4c487
 
 == build tests/run/os_eprint.kl x86_64-linux -g --checked
 status 0
-ir 99a8a63bc452315f
+ir 7f6130d00f1af7bf
 
 == build tests/run/os_exit.kl klausscpu-linux
 status 0
 
 == build tests/run/os_exit.kl klausscpu-linux --checked
 status 0
-ir 5cbfb4576bd014ec
+ir e0e8f42bafc5223b
 
 == build tests/run/os_exit.kl klausscpu-linux -g
 status 0
-ir 739495504bc77297
+ir ec6e79ff8178563e
 
 == build tests/run/os_exit.kl klausscpu-none
 status 1
@@ -26805,26 +26805,26 @@ status 0
 
 == build tests/run/os_exit.kl x86_64-linux --checked
 status 0
-ir 0dcb13d99005856a
+ir cd29456bd887d091
 
 == build tests/run/os_exit.kl x86_64-linux -g
 status 0
-ir 27cbc50c3383bc75
+ir 01d655eeadd7ee9c
 
 == build tests/run/os_exit.kl x86_64-linux -g --checked
 status 0
-ir e33ae5ff46b6ea79
+ir ffff559756dcc427
 
 == build tests/run/os_exit_range.kl klausscpu-linux
 status 0
 
 == build tests/run/os_exit_range.kl klausscpu-linux --checked
 status 0
-ir 96182ae56b5366f7
+ir bbffd3aa0e14ecfe
 
 == build tests/run/os_exit_range.kl klausscpu-linux -g
 status 0
-ir b97d12ff18b0c7b6
+ir e4a8ce5b02891cfd
 
 == build tests/run/os_exit_range.kl klausscpu-none
 status 1
@@ -26849,26 +26849,26 @@ status 0
 
 == build tests/run/os_exit_range.kl x86_64-linux --checked
 status 0
-ir 35c15475464433e9
+ir cf631e85e7781ec4
 
 == build tests/run/os_exit_range.kl x86_64-linux -g
 status 0
-ir 7deaaebd55eacaac
+ir afd06b39820fc217
 
 == build tests/run/os_exit_range.kl x86_64-linux -g --checked
 status 0
-ir e20b47d89e1e9a44
+ir d655b8f79bba79f7
 
 == build tests/run/os_file_empty.kl klausscpu-linux
 status 0
 
 == build tests/run/os_file_empty.kl klausscpu-linux --checked
 status 0
-ir d79e2799a975ba6f
+ir ebc1705c8cb9fbb6
 
 == build tests/run/os_file_empty.kl klausscpu-linux -g
 status 0
-ir 58c750e11dbb0b85
+ir dd3e6ad112e6ed8b
 
 == build tests/run/os_file_empty.kl klausscpu-none
 status 1
@@ -26893,26 +26893,26 @@ status 0
 
 == build tests/run/os_file_empty.kl x86_64-linux --checked
 status 0
-ir 5c91aeb68390afad
+ir c7153d0e75234b98
 
 == build tests/run/os_file_empty.kl x86_64-linux -g
 status 0
-ir 8b7bdd2ec072c19f
+ir 2174a2ddb7fbac21
 
 == build tests/run/os_file_empty.kl x86_64-linux -g --checked
 status 0
-ir 68f7101794dcfbdb
+ir d001f5694000db87
 
 == build tests/run/os_files.kl klausscpu-linux
 status 0
 
 == build tests/run/os_files.kl klausscpu-linux --checked
 status 0
-ir 97c85d0932c835a0
+ir 204926a80abbf3ac
 
 == build tests/run/os_files.kl klausscpu-linux -g
 status 0
-ir 1ea1a4d87d08d66e
+ir 4b54482a25b8dcbb
 
 == build tests/run/os_files.kl klausscpu-none
 status 1
@@ -26937,26 +26937,26 @@ status 0
 
 == build tests/run/os_files.kl x86_64-linux --checked
 status 0
-ir ce163c857352b9c2
+ir 2bbafeb80e63ab96
 
 == build tests/run/os_files.kl x86_64-linux -g
 status 0
-ir 8f79a626f548d03c
+ir 8232de6a5a7c48cd
 
 == build tests/run/os_files.kl x86_64-linux -g --checked
 status 0
-ir 7330d386bcfcc268
+ir 19c14b3d6e4c9931
 
 == build tests/run/os_leak_file.kl klausscpu-linux
 status 0
 
 == build tests/run/os_leak_file.kl klausscpu-linux --checked
 status 0
-ir b5585b0802b45e9c
+ir 5962fcf605ff5d5f
 
 == build tests/run/os_leak_file.kl klausscpu-linux -g
 status 0
-ir 7f9cc7f5423cdc89
+ir fc83b5ed168ec52f
 
 == build tests/run/os_leak_file.kl klausscpu-none
 status 1
@@ -26981,26 +26981,26 @@ status 0
 
 == build tests/run/os_leak_file.kl x86_64-linux --checked
 status 0
-ir 55f1b04618265fc2
+ir 065c7110900fb741
 
 == build tests/run/os_leak_file.kl x86_64-linux -g
 status 0
-ir bcacec4ee142f4af
+ir f9efd72b0dba7159
 
 == build tests/run/os_leak_file.kl x86_64-linux -g --checked
 status 0
-ir 0877d2e3593068c9
+ir 60c9c6c9cd88fa33
 
 == build tests/run/os_path_nul.kl klausscpu-linux
 status 0
 
 == build tests/run/os_path_nul.kl klausscpu-linux --checked
 status 0
-ir b052b6fd8b8ad93f
+ir de5e3864ffc17921
 
 == build tests/run/os_path_nul.kl klausscpu-linux -g
 status 0
-ir 7d7c90a0cd201dd0
+ir 1048384b2092cdc1
 
 == build tests/run/os_path_nul.kl klausscpu-none
 status 1
@@ -27025,26 +27025,26 @@ status 0
 
 == build tests/run/os_path_nul.kl x86_64-linux --checked
 status 0
-ir 0bb2809b943a2f65
+ir 77f4be71a090ad03
 
 == build tests/run/os_path_nul.kl x86_64-linux -g
 status 0
-ir 211bcba73d3b9aca
+ir 920f1ce7b3968e3b
 
 == build tests/run/os_path_nul.kl x86_64-linux -g --checked
 status 0
-ir 5b9e7371ab8a7791
+ir 6ed1c7052f8d757b
 
 == build tests/run/os_permission.kl klausscpu-linux
 status 0
 
 == build tests/run/os_permission.kl klausscpu-linux --checked
 status 0
-ir 68d43bdfc0402e5b
+ir b6f0bee1dd29086f
 
 == build tests/run/os_permission.kl klausscpu-linux -g
 status 0
-ir af93cda56b684101
+ir ed4aa8357b55c12d
 
 == build tests/run/os_permission.kl klausscpu-none
 status 1
@@ -27069,26 +27069,26 @@ status 0
 
 == build tests/run/os_permission.kl x86_64-linux --checked
 status 0
-ir 6048a532980a0e6d
+ir 95231ad5e30f6aa1
 
 == build tests/run/os_permission.kl x86_64-linux -g
 status 0
-ir a55e1b5e19a6783f
+ir 3d8aeb9b03ef628f
 
 == build tests/run/os_permission.kl x86_64-linux -g --checked
 status 0
-ir b7955fb7f8712c81
+ir 4733346851a1d0b2
 
 == build tests/run/os_pipe.kl klausscpu-linux
 status 0
 
 == build tests/run/os_pipe.kl klausscpu-linux --checked
 status 0
-ir c0129fbabda272cd
+ir dbb9550cca44d121
 
 == build tests/run/os_pipe.kl klausscpu-linux -g
 status 0
-ir d934ca6c16117295
+ir d158a5f3156d95ba
 
 == build tests/run/os_pipe.kl klausscpu-none
 status 1
@@ -27113,26 +27113,26 @@ status 0
 
 == build tests/run/os_pipe.kl x86_64-linux --checked
 status 0
-ir 464e1a0c30c82307
+ir 30f8d4c9ca7619d3
 
 == build tests/run/os_pipe.kl x86_64-linux -g
 status 0
-ir 5ce000196f1d9df7
+ir 299c346c97c9c138
 
 == build tests/run/os_pipe.kl x86_64-linux -g --checked
 status 0
-ir d64b3d270020f6d2
+ir 119be1ec930c07c7
 
 == build tests/run/os_prompt.kl klausscpu-linux
 status 0
 
 == build tests/run/os_prompt.kl klausscpu-linux --checked
 status 0
-ir 9fa9b10c3d92217d
+ir 54216cff2f63d252
 
 == build tests/run/os_prompt.kl klausscpu-linux -g
 status 0
-ir fe7a5cb86328539d
+ir cb8424f818cb4aef
 
 == build tests/run/os_prompt.kl klausscpu-none
 status 1
@@ -27157,15 +27157,15 @@ status 0
 
 == build tests/run/os_prompt.kl x86_64-linux --checked
 status 0
-ir c27d67633195cdab
+ir dedb79bd56676204
 
 == build tests/run/os_prompt.kl x86_64-linux -g
 status 0
-ir 987ed71c7a35f2bf
+ir 5e406bf824822f29
 
 == build tests/run/os_prompt.kl x86_64-linux -g --checked
 status 0
-ir 2a033e5cabee2aed
+ir 3b19de139edc4041
 
 == build tests/run/os_spawn_export_own/main.kl klausscpu-linux
 status 0
@@ -27271,11 +27271,11 @@ status 0
 
 == build tests/run/os_stdin.kl klausscpu-linux --checked
 status 0
-ir c6428eb14ad44a6d
+ir 862685cb71fc696c
 
 == build tests/run/os_stdin.kl klausscpu-linux -g
 status 0
-ir 0f7cfafc6791f265
+ir bfb69263f5f196c7
 
 == build tests/run/os_stdin.kl klausscpu-none
 status 1
@@ -27300,26 +27300,26 @@ status 0
 
 == build tests/run/os_stdin.kl x86_64-linux --checked
 status 0
-ir d2a9035efb93e4e3
+ir d86792ea5777f24e
 
 == build tests/run/os_stdin.kl x86_64-linux -g
 status 0
-ir 9c927a45bbe4365b
+ir d4716ba7e2106f65
 
 == build tests/run/os_stdin.kl x86_64-linux -g --checked
 status 0
-ir 450d1e7696f572f1
+ir ba96525d2801c795
 
 == build tests/run/os_stdin_big.kl klausscpu-linux
 status 0
 
 == build tests/run/os_stdin_big.kl klausscpu-linux --checked
 status 0
-ir 67a93b71e0f1ba66
+ir 16575fd6b7e17dbe
 
 == build tests/run/os_stdin_big.kl klausscpu-linux -g
 status 0
-ir 6a5b7eee82de2b0d
+ir b74b65f5573bfe62
 
 == build tests/run/os_stdin_big.kl klausscpu-none
 status 1
@@ -27344,26 +27344,26 @@ status 0
 
 == build tests/run/os_stdin_big.kl x86_64-linux --checked
 status 0
-ir 64068dd25fef28e8
+ir 1b727bb399b0b260
 
 == build tests/run/os_stdin_big.kl x86_64-linux -g
 status 0
-ir ba6d37494924693f
+ir 65dbe220025d4fec
 
 == build tests/run/os_stdin_big.kl x86_64-linux -g --checked
 status 0
-ir 21c82c596cbf21d4
+ir 2a7359814b351325
 
 == build tests/run/os_stdin_empty.kl klausscpu-linux
 status 0
 
 == build tests/run/os_stdin_empty.kl klausscpu-linux --checked
 status 0
-ir a6d7f3461e6cb9a5
+ir 22459b1f1e8fd988
 
 == build tests/run/os_stdin_empty.kl klausscpu-linux -g
 status 0
-ir b59e46d57b38319f
+ir affa3fb528f0ac44
 
 == build tests/run/os_stdin_empty.kl klausscpu-none
 status 1
@@ -27388,26 +27388,26 @@ status 0
 
 == build tests/run/os_stdin_empty.kl x86_64-linux --checked
 status 0
-ir b26b635d7286c343
+ir aa93b846ea462a0e
 
 == build tests/run/os_stdin_empty.kl x86_64-linux -g
 status 0
-ir 6a9ad1dd185be701
+ir b553db9a36fb7872
 
 == build tests/run/os_stdin_empty.kl x86_64-linux -g --checked
 status 0
-ir 5e12322d864960ab
+ir 3e0a3a09e2920882
 
 == build tests/run/os_stdin_end.kl klausscpu-linux
 status 0
 
 == build tests/run/os_stdin_end.kl klausscpu-linux --checked
 status 0
-ir d9f0631b28e30484
+ir 0ad3242c517a4f93
 
 == build tests/run/os_stdin_end.kl klausscpu-linux -g
 status 0
-ir e3a31f82f3d24361
+ir aa26d61b1664b057
 
 == build tests/run/os_stdin_end.kl klausscpu-none
 status 1
@@ -27432,26 +27432,26 @@ status 0
 
 == build tests/run/os_stdin_end.kl x86_64-linux --checked
 status 0
-ir 0cbeff08b353d16a
+ir 5b4d5575b42c52d9
 
 == build tests/run/os_stdin_end.kl x86_64-linux -g
 status 0
-ir 5f9ad3c9b398dda7
+ir de3dd30fe595dff9
 
 == build tests/run/os_stdin_end.kl x86_64-linux -g --checked
 status 0
-ir 036cd88e199d3caf
+ir 05aefc8fc23d88a9
 
 == build tests/run/os_tempfile.kl klausscpu-linux
 status 0
 
 == build tests/run/os_tempfile.kl klausscpu-linux --checked
 status 0
-ir 6ee8abb2b4bb3045
+ir c42e6de69ed3e65a
 
 == build tests/run/os_tempfile.kl klausscpu-linux -g
 status 0
-ir 451b2780cd9b942b
+ir 311e7c5eb834c4bb
 
 == build tests/run/os_tempfile.kl klausscpu-none
 status 1
@@ -27486,26 +27486,26 @@ status 0
 
 == build tests/run/os_tempfile.kl x86_64-linux --checked
 status 0
-ir d9066c03e7aefa4f
+ir 7a4bf0459cf517d0
 
 == build tests/run/os_tempfile.kl x86_64-linux -g
 status 0
-ir 4e021dd4e09d248d
+ir 70c097e50a4b4be5
 
 == build tests/run/os_tempfile.kl x86_64-linux -g --checked
 status 0
-ir 41a0259b3818f66c
+ir 712cf59017e43dac
 
 == build tests/run/os_tempfile_relative_tmpdir.kl klausscpu-linux
 status 0
 
 == build tests/run/os_tempfile_relative_tmpdir.kl klausscpu-linux --checked
 status 0
-ir b764b80c7fb0f481
+ir f0ce86d8d60ec22f
 
 == build tests/run/os_tempfile_relative_tmpdir.kl klausscpu-linux -g
 status 0
-ir 54784fdab1d7e67a
+ir 5fd53fa10707c1db
 
 == build tests/run/os_tempfile_relative_tmpdir.kl klausscpu-none
 status 1
@@ -27540,26 +27540,26 @@ status 0
 
 == build tests/run/os_tempfile_relative_tmpdir.kl x86_64-linux --checked
 status 0
-ir 0ca392e0184895bb
+ir c553263a59cd2ad1
 
 == build tests/run/os_tempfile_relative_tmpdir.kl x86_64-linux -g
 status 0
-ir e62526817b3fc8ec
+ir 6bce0cd1929ebb15
 
 == build tests/run/os_tempfile_relative_tmpdir.kl x86_64-linux -g --checked
 status 0
-ir 5a93e8d6c441a922
+ir e2def957ccf56723
 
 == build tests/run/os_time.kl klausscpu-linux
 status 0
 
 == build tests/run/os_time.kl klausscpu-linux --checked
 status 0
-ir 550eba571679e110
+ir 42432ec3c6ec6375
 
 == build tests/run/os_time.kl klausscpu-linux -g
 status 0
-ir d082d02a890e9bc2
+ir 617fe1c8855a3015
 
 == build tests/run/os_time.kl klausscpu-none
 status 1
@@ -27584,15 +27584,15 @@ status 0
 
 == build tests/run/os_time.kl x86_64-linux --checked
 status 0
-ir bff0df7bf97826e2
+ir 033d6a32025cfd4f
 
 == build tests/run/os_time.kl x86_64-linux -g
 status 0
-ir 614cb6d6701a14ec
+ir fdf5bbfa93b68a57
 
 == build tests/run/os_time.kl x86_64-linux -g --checked
 status 0
-ir 951d0db1c55efd60
+ir f40837d4109e8559
 
 == build tests/run/ownfix_cost_local_dyn.kl klausscpu-linux
 status 0
@@ -28094,11 +28094,11 @@ status 0
 
 == build tests/run/print_eprint.kl klausscpu-linux --checked
 status 0
-ir 19837e87e4a799b0
+ir 8888f0499eeae824
 
 == build tests/run/print_eprint.kl klausscpu-linux -g
 status 0
-ir ba2af13123342912
+ir 6afa55aade5d142f
 
 == build tests/run/print_eprint.kl klausscpu-none
 status 1
@@ -28123,15 +28123,15 @@ status 0
 
 == build tests/run/print_eprint.kl x86_64-linux --checked
 status 0
-ir 4ac5f709f8a17806
+ir 1c3a8a14eb7f4b4a
 
 == build tests/run/print_eprint.kl x86_64-linux -g
 status 0
-ir d36b55f7ddb154dc
+ir e2f22eaf8cea2b85
 
 == build tests/run/print_eprint.kl x86_64-linux -g --checked
 status 0
-ir 57e19ce4cadbeea1
+ir 03619b6439b8315e
 
 == build tests/run/print_format.kl klausscpu-linux
 status 0
@@ -28204,11 +28204,11 @@ status 0
 
 == build tests/run/print_os_error.kl klausscpu-linux --checked
 status 0
-ir be2492da8020742d
+ir 86f3e04cdc2c974f
 
 == build tests/run/print_os_error.kl klausscpu-linux -g
 status 0
-ir 5e711bf4839d7620
+ir 64bb4d02f8466cc6
 
 == build tests/run/print_os_error.kl klausscpu-none
 status 1
@@ -28233,15 +28233,15 @@ status 0
 
 == build tests/run/print_os_error.kl x86_64-linux --checked
 status 0
-ir 66f39d151094b05f
+ir 7828bc13c3d9e275
 
 == build tests/run/print_os_error.kl x86_64-linux -g
 status 0
-ir c2a92dec4df603f2
+ir b611ef8dc1f1621c
 
 == build tests/run/print_os_error.kl x86_64-linux -g --checked
 status 0
-ir 31602549ea62360f
+ir 6c6b12449aba89d0
 
 == build tests/run/print_raw_keys/main.kl klausscpu-linux
 status 0

@@ -25068,3 +25068,114 @@ the same one; the clang klc starts doesn't inherit the spill file, which klc hol
 with SIGTERM blocked, exit 143 as before, after 2 s (it was at once). `gates.sh --only
 build-info,corpus,expect,lintrepo,unittests,lspgold,fixedpoint`: PASS, all 7, no record changed
 (expect 26,059 jobs and lspgold 5,683, 0 differ). The full gates and a board run weren't made.
+
+## 152. MAC2: lib/ through runtime helpers, and klrt.c's macOS layer (2026-12-23)
+
+Branch `mac2` (worktree ~/Documents/src/kl-mac2; scratch ~/.cache/kl-mac2-tmp) from main 6acf13a3,
+main f795c910 merged. Tasks 2b and 2a of the macOS port (post-h2 design §5; M0's inventory:
+~/.cache/kl-mac/m0.md).
+
+### 152.1 2b: four helpers
+
+lib/ called `clock_gettime`, `clock_nanosleep` and `__errno_location` with Linux's constants and
+struct layouts, and read `/proc/self/exe`. Now it calls klrt.c:
+
+| Helper | On Linux | Used by |
+|---|---|---|
+| `int64_t kl_os_errno(void)` | `errno` | `last_error` (os), `last_errno` (child, process) |
+| `uint64_t kl_os_now_ms(void)` | `CLOCK_MONOTONIC` | `os.now_ms` |
+| `void kl_os_sleep_ms(uint64_t ms)` | `clock_nanosleep` to a deadline (`TIMER_ABSTIME`), again after `EINTR` | `os.sleep_ms` |
+| `int64_t kl_os_exe_path(char *buf, int64_t n)` | `readlink("/proc/self/exe")`; a failure is `-errno` | `fs.exe_path` |
+
+The Linux calls, clocks, constants and error numbers are the ones lib/ used. The first three are in
+the hosted os section, `kl_os_exe_path` in `KL_PROCESS`; on bare metal none is compiled and
+`use os;` is still an error. `os.Timespec` and three externs are gone from lib/os.kl, so a program
+that loads `os` may now declare `clock_gettime` and the others with its own types.
+
+`clock_nanosleep` is the one C name the runtime newly calls on Linux (`llvm-nm -u` of klrt.o,
+x86_64 and KlaussCPU, six hosted configurations), so cabi.kl's `runtime_libc` reserves it (46 names).
+
+### 152.2 2a: the macOS layer
+
+All under `__APPLE__`; the Linux and bare-metal objects are byte for byte those of 2b (27 objects:
+two Linux targets, six configurations, -O0 and -O2; three bare-metal).
+
+- **Numbers.** Kl programs keep Linux's errno and signal numbers: `errno_linux`/`errno_host` and
+  `sig_linux`/`sig_host` translate at the boundary. An error Linux lacks is 1000 + macOS's number;
+  SIGEMT is 71 and SIGINFO 93; a Linux signal macOS lacks gives EINVAL.
+- **Time.** `CLOCK_UPTIME_RAW`; a sleep is `nanosleep` to a deadline. macOS has no `timer_create`:
+  one one-shot `setitimer` runs several `every` handlers. That timer outlives `exec`, as Linux's
+  one-handler `setitimer` does; POSIX has no hook at exec to stop it, so it is documented in klrt.c
+  rather than disarmed.
+- **Processes.** Pipes get close-on-exec by `fcntl`; the program's path is `_NSGetExecutablePath`
+  and `realpath`.
+- **For klk's own externs.** `__errno_location` (a thread-local copy in Linux's numbers: read it at
+  once, as klk does) and a weak `prctl` that knows `PR_SET_PDEATHSIG` only (a thread waits in
+  `kevent` for the parent's exit). System calls read, write, getpid and gettid have their Linux
+  numbers for klk's `syscall`; the main thread's id is the process's.
+
+**For after mac1's target table:** cabi.kl should reserve on macOS, always: `read`, `getpid`,
+`pthread_main_np`, `pthread_threadid_np`, `bzero`, `__error`; with `KL_PROCESS`:
+`_NSGetExecutablePath`, `getppid`, `kevent`, `kqueue`, `pthread_create`, `pthread_detach`,
+`pthread_sigmask`, `realpath`. (The compiler's own: `__stack_chk_fail`, `__stack_chk_guard`,
+`__stderrp`, `__stdoutp`, `_tlv_bootstrap`.)
+
+### 152.3 The test
+
+tests/rt/host.c includes klrt.c and checks error numbers, signals, the program's path, clock and
+sleeps, and three `every` handlers; on macOS also the errno and signal tables, `prctl` and thread
+numbers. The `suite` gate builds and runs it, plain and checked. In the first gates run its signal
+test failed: it used `sleep 60` as the child, and a coreutils `sleep` written in Rust ignores signal
+13 and catches 7 and 11 once started. The child is now the test itself (1,500 runs, 48 at a time:
+all pass; before, 19 of 1,500 failed).
+
+### 152.4 The records: 918, once (Graham approved the update, estimated at 917)
+
+| Kind | Records | How each was judged |
+|---|---|---|
+| IR (expect's builds 217, ir.sums 56) | 273 | 271 by irproof.py; 2 are the C-name errors of lib/os.kl built as a main file: its externs' lines, and an error for each new `kl_os_` extern |
+| Text (docs 96, `test --doc --lib`, `os_exit_range`, `build -o -`, one `lint-cli`) | 100 | lines mapped; every remaining difference read |
+| Unit dumps | 192 | unitproof.py |
+| Frozen (probes 64, ownmut 157, mdmut 80 and 2 gone, fmtmut 4) | 307 | 221 IR by irproof.py; the 84: the new klc gives the old outputs for the old inputs; 2 inputs gone (lib/os.kl has one doc comment fewer) |
+| Language server | 46 | lspproof.py |
+
+- **irproof.py**: old line numbers in the four edited files go through the sources' own diff (an
+  unchanged source line must be at its exact new place, same column); then only `last_error`,
+  `now_ms`, `sleep_ms`, `last_errno` and `exe_path`, the externs' declarations and
+  `%struct.os.Timespec` may differ. 336 mutations, none missed.
+- **unitproof.py** does the same for the complete HIR dumps: byte offsets through the diff, struct
+  ids less the missing `Timespec`, functions by name, call ids by their shift. 600 mutations outside
+  the edited functions, none missed.
+- **The server's sessions**: 30 are equal once lines and the library copies' hashes are mapped. Of
+  the rest, 5 lose the completion `Timespec`, 4 have a reference on `last_error`'s edited line, 2
+  list the library copies in the order of the new hashes, and 5 are generated from the edited files
+  themselves: their requests are at other places, so no line-by-line proof is possible. Their
+  distinct answers were compared by hand; klk's own change is one reserved name.
+- **`build hello.kl -o -`** stores a digest of the linked program, which holds three helpers more
+  (360 bytes).
+
+No program's output or exit status changed. No diagnostic's wording changed; line numbers in lib/
+did (`os_exit_range`'s panic, the `lint-cli` record).
+
+### 152.5 On the Mac (macOS 27.3, Apple's clang, inside ~/kl-port/m2 only)
+
+x86_64 IR retargeted to arm64-apple-macosx14 and linked with this klrt.c, as M0 did:
+
+- The five configurations compile without a warning (`-Wall -Wextra`).
+- tests/run: plain 1,051 pass, 45 skipped, 5 fail (ffi_abi, ffi_float, ffi_unions, ffi_ext,
+  link_section); checked 1,050, 45, and 6 (those and layout). All six wait for M1 (the C ABI,
+  Mach-O section names). `os_tempfile_relative_tmpdir` is left out: it writes in /tmp.
+- klc compiled by klc there emits the PC's IR for klk/main.kl, both targets. This still needed a
+  shim for `mkostemps`: klk's own `O_CLOEXEC` value (task 2c).
+- tests/rt/host.c passes plain, checked and with ASan and UBSan.
+- `klc test`: klk/main.kl 88 pass; klk/tools.kl 105 of 106 (one needs docs/, not copied);
+  collections 13 of 13; child 17 of 18, fs 10 of 11, process 9 of 10: the three assume Linux
+  (/proc/PID/stat, GNU `stat -c`, /tmp not a link) and are M4's.
+
+### 152.6 Left
+
+- The macOS names above in cabi.kl, after mac1.
+- README's list of lib/os.kl's externs still names `clock_gettime`, `nanosleep` and
+  `__errno_location`.
+- cabi.kl's `process_runtime` lacks `kl_os_exe_path`: harmless.
+- The board run of the programs that load `os` or `process`.
