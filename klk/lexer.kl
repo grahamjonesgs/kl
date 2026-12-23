@@ -18,7 +18,7 @@
 //! Relies on: diag.kl, symtab.kl, wide.kl, text.
 //! Called from modules.kl (`load_files`), libregions.kl (`tokens_names` takes its output),
 //! and the tools (klfmt, doc, lsp_*).
-use diag.{Diags, Span};
+use diag.{Diag, Diags, Span};
 use symtab.{Syms};
 use wide.{Wide};
 use text;
@@ -776,8 +776,10 @@ impl Lexer {
                     self.bad_utf8_error(self.pos, bad);
                 } else if c >= 0x80 {
                     // Characters are bytes; a multi-byte UTF-8 char doesn't fit.
-                    self.pos += self.char_at(self.pos).len;
-                    self.err(start, self.pos, format("character literal must be one byte (ASCII)"));
+                    let c8 = self.char_at(self.pos);
+                    self.pos += c8.len;
+                    let span = Span.new(self.base + start, self.base + self.pos);
+                    self.diags.push(Diag.error(span, format("character literal must be one byte (ASCII)")).help(format("text holds it as its UTF-8 bytes: `\"", c8, "\"`, or `append(&s, \"", c8, "\")` to add it to a String")));
                 } else {
                     self.pos += 1;
                     value = c;

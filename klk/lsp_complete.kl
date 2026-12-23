@@ -626,8 +626,9 @@ fn members(a: *Analysis, t: i64, pos: i64) -> [dyn]Json {
         lt2(&out, "copied");
         lt2(&out, "cloned");
     }
-    // The growable vector's methods (milestone E): on a writable `[dyn]T`, after a program's own.
-    if !read_only && is_dyn {
+    // The growable vector's methods (milestone E): on a writable `[dyn]T` or String (ST1), after a
+    // program's own.
+    if !read_only && (is_dyn || t2 == types.STRING) {
         for m in check.DYN_METHODS.iter() {
             if str_elems && (*m == "pop" || *m == "remove" || *m == "swap_remove" || *m == "extend" || *m == "extend_from_slice") {
                 continue;

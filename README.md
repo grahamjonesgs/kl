@@ -3180,7 +3180,8 @@ changes its IR (not its output): `Chain` fuses each side as Rust's does
   element across `push`, `extend` from an iterator viewing the array).
   Not in E: `with_capacity`, `reserve_exact`, `shrink_to_fit`, `drain`,
   `split_off`, `dedup`, `first`, `last`, `is_empty`, `contains`, an
-  `Extend` trait, `String`'s `push_str`/`pop`/`clear`.
+  `Extend` trait. A String has all of them too, as a `[dyn]u8` (ST1; no
+  `push_str`: `append(&s, t)`).
 - **Handlers**: `push`, `insert`, `extend`, `extend_from_slice`, `reserve`,
   `collect`, `partition` and `unzip` allocate and are refused in an
   interrupt or `every` handler (with the heap messages, naming the library

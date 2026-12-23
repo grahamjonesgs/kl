@@ -1,0 +1,110 @@
+// ST1: a String has all the methods of a `[dyn]u8`, in bytes: `push`,
+// `pop`, `insert`, `remove`, `swap_remove`, `truncate`, `clear`, `extend`,
+// `extend_from_slice` and `reserve`; on a local, a field, an element, a
+// global and through a `*String`. `push` adds the byte where `append`
+// writes the value. Kl doesn't promise UTF-8: any byte may be pushed, and
+// a character may be cut.
+// flags: --leak-check
+
+struct Line {
+    text: String,
+    n: i64,
+}
+
+var LOG: String = [];
+
+fn digits(out: *String, n: i64) {
+    var v = n;
+    let at = out.len;
+    loop {
+        out.insert(at, '0' + (v % 10) as u8);
+        v /= 10;
+        if v == 0 {
+            break;
+        }
+    }
+}
+
+fn bytes(s: str) {
+    for b in s.bytes() {
+        print(b, " ");
+    }
+    print("\n");
+}
+
+fn main() {
+    var s: String = [];
+    s.push('a');
+    append(&s, 'a');
+    s.push('b');
+    s.push(33);
+    print(s, " ", s.len, "\n");
+    print(s.pop(), " ", s.pop(), " ", s, "\n");
+    s.insert(0, '>');
+    s.insert(s.len, '<');
+    let r = s.remove(1);
+    let w = s.swap_remove(0);
+    print(s, " ", r, " ", w, "\n");
+    s.clear();
+    print(s.pop(), " [", s, "] ", s.cap > 0, "\n");
+    // Text and slices.
+    s.extend_from_slice("hello, ");
+    let up = "WORLD";
+    s.extend((0..up.len).map(|i| up[i] + 32));
+    let tail: [2]u8 = ['!', '?'];
+    s.extend_from_slice(tail[..]);
+    print(s, "\n");
+    s.truncate(5);
+    s.push(' ');
+    digits(&s, 2026);
+    print(s, "\n");
+    s.truncate(-1);
+    print(s.len, "\n");
+    // `reserve`: the pushes that follow don't grow it.
+    s.reserve(50);
+    let room = s.cap;
+    for i in 0..50 {
+        s.push('a' + (i % 26) as u8);
+    }
+    print(s, " ", s.cap == room, "\n");
+    // A field, an element, a global (`push` and `reserve`, as a `[dyn]`'s).
+    var l = Line { text: format("x"), n: 1 };
+    l.text.push('y');
+    l.text.insert(0, 'w');
+    var ls: [dyn]String = [];
+    ls.push([]);
+    ls[0].push('p');
+    ls[0].push('q');
+    print(l.text, " ", l.n, " ", ls, " ", ls[0].pop(), "\n");
+    LOG.reserve(4);
+    LOG.push('G');
+    LOG.push('!');
+    print(LOG, "\n");
+    drop(take(&LOG));
+    // The arguments may read the String.
+    var t = format("abc");
+    t.push(t[0]);
+    t.insert(t.len, t[1]);
+    print(t, " ", t == "abcab", "\n");
+    // Bytes, not characters: `€` is three, and half of it is still a String.
+    var e = format("€");
+    e.truncate(2);
+    e.push(0xff);
+    e.push(0);
+    print(e.len, " ");
+    bytes(e);
+}
+
+// out: a97b! 5
+// out: Some(33) Some(98) a97
+// out: <97 97 62
+// out: None [] true
+// out: hello, world!?
+// out: hello 2026
+// out: 0
+// out: abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwx true
+// out: wxy 1 ["pq"] Some(113)
+// out: G!
+// out: abcab true
+// out: 4 226 130 255 0 
+// stderr: leak check: 0 allocations outstanding

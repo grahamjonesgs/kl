@@ -1,0 +1,51 @@
+// ST1: a String's methods (a `[dyn]u8`'s) refused: text or a wide value
+// pushed, a read-only String and a temporary one, argument counts, `extend`
+// given a String's owner or text.
+
+fn f(p: *const String) {
+    p.push('x');
+}
+
+fn g(p: *String) {
+    p.push("text");
+}
+
+fn main() {
+    var s: String = [];
+    s.push("ab");
+    s.push(format("ab"));
+    s.push(300);
+    let n: i64 = 5;
+    s.push(n);
+    s.push('a', 'b');
+    let ro = format("x");
+    ro.clear();
+    format("y").push('z');
+    s.insert(0, "x");
+    s.extend("abc");
+    s.sort();
+    let v = s[..];
+    s.push('a');
+    print(v);
+}
+
+// error: string_methods_fail.kl:6:5: error: `push` changes the String, and `p` is read-only (String)
+// error: string_methods_fail.kl:10:12: error: `push` adds one byte to a String, and this is a str
+// error: = help: `append(p, "text")` adds text
+// error: string_methods_fail.kl:15:12: error: `push` adds one byte to a String, and this is a str
+// error: = help: `append(&s, "ab")` adds text
+// error: string_methods_fail.kl:16:12: error: `push` adds one byte to a String, and this is a String
+// error: = help: `append(&s, format("ab"))` adds text
+// error: string_methods_fail.kl:17:12: error: literal 300 is out of range for u8 (0..=255)
+// error: string_methods_fail.kl:19:12: error: mismatched types: expected u8, found i64
+// error: string_methods_fail.kl:20:5: error: `push` adds one byte
+// error: = help: push each, or add text with `append(&s, "...")`
+// error: string_methods_fail.kl:22:5: error: `clear` changes the String, and `ro` is read-only (String)
+// error: = help: declare `ro` with `var`
+// error: string_methods_fail.kl:23:5: error: `push` changes the String it is called on, and this String is a temporary value
+// error: = help: put it in a `var` first
+// error: string_methods_fail.kl:24:17: error: mismatched types: expected u8, found str
+// error: string_methods_fail.kl:25:14: error: `extend` takes an iterator, and this is a `str`
+// error: = help: `append(&s, "abc")` adds text to a String `s`
+// error: string_methods_fail.kl:26:7: error: type String has no method `sort`
+// error: = note: methods are declared on structs and enums (in `impl Type { ... }`) and by traits; a built-in type has only the few Kl gives it (the guide's chapter 21)

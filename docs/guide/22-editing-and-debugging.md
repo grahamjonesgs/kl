@@ -207,7 +207,7 @@ one target and wrong for another.
   for `Fn<(i64,)>`, and a block for `|x| -> i64 x`.
 - **Collecting, the vector and `rev`** (chapters 5 and 12; extension
   0.12.0): the extension highlights `FromIterator` and
-  `DoubleEndedIterator`. After `.`, a `[dyn]T` completes `push`, `pop`,
+  `DoubleEndedIterator`. After `.`, a `[dyn]T` or String completes `push`, `pop`,
   `insert`, `remove`, `swap_remove`, `truncate`, `clear`, `extend`,
   `extend_from_slice` and `reserve`, and an iterator completes `collect`,
   `partition` and `unzip`, and `rev` (with `next_back`, `nth_back`, `rfind`
