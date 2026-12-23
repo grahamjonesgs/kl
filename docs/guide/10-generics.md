@@ -567,7 +567,7 @@ parameter to itself would make an ever bigger type.
 ### Type parameters that admit views
 
 A function that keeps its `F` may still take a view closure, or a value
-holding one (an iterator adapter, a `Button<F>` of chapter 6), when it
+holding one (an iterator adapter, a `Button<F>` of appendix A), when it
 does nothing with its values but move them, call them, view them and
 return them: bind them to locals, give them to functions and struct
 literals that do the same, put them in a tuple or `Option`, capture them,

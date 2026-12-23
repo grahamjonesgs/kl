@@ -25179,3 +25179,17 @@ x86_64 IR retargeted to arm64-apple-macosx14 and linked with this klrt.c, as M0 
   `__errno_location`.
 - cabi.kl's `process_runtime` lacks `kl_os_exe_path`: harmless.
 - The board run of the programs that load `os` or `process`.
+
+## 154. The lifetime freeze (2026-12-23)
+
+Graham decided, after an outside review of the language (~/.cache/kl-fable-lang/review.md): the
+lifetime work is frozen. No new lifetime or view features, their open items dropped; nothing is
+removed from klc, and only soundness bugs in this area are still fixed. Documents only:
+
+- the guide: chapter 6 keeps borrowing, the one-input rule, view structs and views in owners;
+  named lifetimes, two lifetimes, setters, pointers to views and views that hold closures are
+  docs/guide/appendix-lifetimes.md (appendix A; the later appendices are B to E). Chapter 6's
+  three "Programs from before ..." sections are removed. Chapter 0 says klc is written in Kl.
+- OPEN_ITEMS.md: the entries dropped are listed in OPEN_ITEMS_HISTORY.md.
+- the stored answers: 266 records of 41 guide programs re-keyed (their fence lines moved), with
+  no change but the file's name and, in 138 IR digests, the name's string and its length.
