@@ -242,7 +242,7 @@ fn keyword(s: str) -> Option<Tok> {
 
 /// The lexer's state. It owns the diagnostics and the symbol table while it
 /// runs (`lex` moves them in and out): a view struct holding the text and
-/// views of those too is one view to a call (OPEN_ITEMS §1h, item 16).
+/// views of those too is one view to a call (OPEN_ITEMS_HISTORY §1h, item 16).
 struct Lexer<'a> {
     src: str,
     pos: i64,
@@ -1092,11 +1092,11 @@ test fn lex_unexpected_characters() {
 }
 
 test fn lex_invalid_utf8() {
-    // klc refuses a program or module file that isn't UTF-8 before lexing it (D3, paths.kl
-    // `utf8_error`); `klc fmt` and the language server can still hand the lexer such bytes. FX3
-    // (§143): one error for each byte that starts no character, or lead byte without all its
-    // continuation bytes, with the continuation bytes after it; the message names the first byte
-    // as `0xHH` (D3's form), and lexing resumes after them.
+    // klc refuses a non-UTF-8 program or module file before lexing it (D3, paths.kl `utf8_error`),
+    // and `klc fmt` such text too; only the language server can still hand the lexer such bytes,
+    // from a file on disk. FX3 (§143): one error for each byte that starts no character, or lead
+    // byte without all its continuation bytes, with the continuation bytes after it; the message
+    // names the first byte as `0xHH` (D3's form), and lexing resumes after them.
     let c = "a\x80b";
     assert_eq(Lexer.ut_shown(c), "id:a <error> id:b");
     assert_eq(Lexer.ut_errors(c), "1..2 invalid UTF-8 (byte 0x80)\n");

@@ -592,7 +592,7 @@ def write_all(dest):
         for n in (511, 512, 513):
             w(f'nest_{k}_{n}.kl', nest(k, n))
     # Patterns had no depth limit (klk took ~2,800 levels on 8 MB, ~22,700
-    # on 64 MB, klc ~32,700: OPEN_ITEMS §1h item 21); since KF1 both count
+    # on 64 MB, klc ~32,700: OPEN_ITEMS_HISTORY §1h item 21); since KF1 both count
     # them in `nested` (512), so every one of these is refused alike.
     for n in (512, 2000, 2700, 20000, 25000):
         w(f'nest_pattern_{n}.kl', nest('pattern', n))

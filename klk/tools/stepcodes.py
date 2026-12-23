@@ -4,8 +4,9 @@
     klk/tools/stepcodes.py [--top N] [--files N] [--codes MIN] [--family NAME] [--all]
 
 klk's comments cite step codes (`LD587`, `KF19`, `LT2x`, `R4b`, `SH5h`, `P8c`, ...) that point
-into SELF_HOSTING_PLAN.md, KL_LANGUAGE_PLAN.md and OPEN_ITEMS.md. klk/GLOSSARY.md says what each
-family means; this script produces the counts that file quotes, so they can be refreshed.
+into SELF_HOSTING_PLAN.md, KL_LANGUAGE_PLAN.md and OPEN_ITEMS_HISTORY.md.
+klk/GLOSSARY.md says what each family means;
+this script produces the counts that file quotes, so they can be refreshed.
 
 What is scanned: klk/*.kl and lib/*.kl (the text after `//`, which covers `//!` and `///`),
 klk/tools/* (the whole file, any type), and, with --all, nothing more. Counts are references,

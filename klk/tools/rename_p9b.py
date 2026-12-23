@@ -18,14 +18,14 @@ modules (taking the branch's side of a conflict) and run this again. It
   module names as words: `use` lines, qualified names (`jlib.ALL`, `f8walk.walk`), file names and
   comments. Left as they are: the retired Rust klc's files (`jlib.rs`, `f8walk.rs`, `jlib::`, and
   "klc's jlib", the Rust klc's, in the language server's lists), and the `--sh5` dump's pass
-  labels (`"r9_walk"`, `"f8walk"`: output, OPEN_ITEMS P9), so `f8walk` stays on a line that
+  labels (`"r9_walk"`, `"f8walk"`: output, OPEN_ITEMS_HISTORY P9), so `f8walk` stays on a line that
   names the `r9_walk` pass and not the r9walk module;
 - moves jlib's checker unit tests: tests/expect/unit-jlib.tests.txt becomes
   unit-libregions.tests.txt and tests/unit/programs.txt's `jlib.tests` names (the `== ` lines
   only, not the programs) become `libregions.tests`, the records re-keyed, their content kept;
 - re-keys fmt-repo's records (`fmt klk/OLD.kl`), content kept, in expect.py's order.
 
-The plans (SELF_HOSTING_PLAN, OPEN_ITEMS, KL_LANGUAGE_PLAN), docs/design, the frozen archive
+The plans (SELF_HOSTING_PLAN, OPEN_ITEMS*, KL_LANGUAGE_PLAN), docs/design, the frozen archive
 (tests/fmtmut, frozen-*.txt: the Rust-era sources' names) and the corpus programs' comments
 (tests/run, tests/fail: their text is their records') are history or data and are not touched.
 
