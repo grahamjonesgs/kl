@@ -234,7 +234,9 @@ fn script(s: &mut Session) -> Result<(), String> {
     let text = std::fs::read_to_string(&path).unwrap();
     let uri = format!("file://{}", path.display());
 
-    let init = s.request(1, "initialize", r#"{"processId":null,"capabilities":{},"initializationOptions":{"target":"x86_64-linux"}}"#)?;
+    // (Lints off, `kl.lint: false`: this session judges klc's own diagnostics; L2's lints in the
+    // editor are lspgold's sessions. SELF_HOSTING_PLAN §138.)
+    let init = s.request(1, "initialize", r#"{"processId":null,"capabilities":{},"initializationOptions":{"target":"x86_64-linux","lint":false}}"#)?;
     has("initialize", &init, &[r#""renameProvider":{"prepareProvider":true}"#, r#""signatureHelpProvider":{"triggerCharacters":["(",","]"#, r#""codeActionProvider":{"codeActionKinds":["quickfix"]}"#, r#""hoverProvider":true"#, r#""definitionProvider":true"#, r#""implementationProvider":true"#, r#""referencesProvider":true"#, r#""triggerCharacters":["."]"#, r#""documentSymbolProvider":true"#, r#""change":1"#, r#""documentFormattingProvider":true"#, r#""documentRangeFormattingProvider":true"#])?;
     s.notify("initialized", "{}");
     open(s, &uri, &text);

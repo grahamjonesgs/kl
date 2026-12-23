@@ -174,6 +174,11 @@ impl Harness {
             }
         });
         let mut h = Harness { child, stdin, rx, next: 0, published: HashMap::new(), unsynced: false };
+        // (L2, SELF_HOSTING_PLAN §129: klc lsp lints the documents unless the client says
+        // `kl.lint: false`. These tests judge klc's own diagnostics and fixes, so they run with
+        // lints off, a flat `settings.lint` as any client may send it; the lint sessions are
+        // lspgold's. §138.)
+        h.notify("workspace/didChangeConfiguration", obj(vec![("settings", obj(vec![("lint", Json::Bool(false))]))]));
         // The original set `server.target`; klc lsp takes it from `initialize`.
         if target != Target::X86_64Linux {
             h.request("initialize", obj(vec![("capabilities", obj(vec![])), ("initializationOptions", obj(vec![("target", s(target.name()))]))])).unwrap();
