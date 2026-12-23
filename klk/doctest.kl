@@ -82,7 +82,7 @@ pub fn wants_doc(args: []const str) -> bool {
 }
 
 /// What `klc test --doc` takes.
-pub struct TestOptions {
+struct TestOptions {
     input: Option<String>,
     lib: bool,
     filter: Option<String>,
@@ -339,7 +339,7 @@ fn fnum(f: f64) -> String {
 // ---- the examples ----------------------------------------------------------------------
 
 /// One Kl example of a doc comment.
-pub struct DocTest {
+struct DocTest {
     /// Its name in the report: its owner and its fence's line, `text.Split.next
     /// (lib/text.kl:148)`; a built-in's is `built-in ID (example K)`.
     name: String,
@@ -411,7 +411,7 @@ fn col0(code: str, pos: i64) -> bool {
 /// starting at column 0 (`use`, `fn`, `struct`, `enum`, `impl`, `device`, `extern fn`, and `let` or
 /// `var` after `pub` or `shared`), hoisted in their order. A module's example gets `use MODULE;`
 /// first if it doesn't say it.
-pub fn example_program(code: str, module: Option<str>) -> String {
+fn example_program(code: str, module: Option<str>) -> String {
     var d = Diags.new();
     var sy = Syms.new();
     let toks = lexer.lex(code, 0, &d, &sy);
@@ -554,7 +554,7 @@ pub fn example_program(code: str, module: Option<str>) -> String {
 }
 
 /// Adds the example `program` named `name`, with its fence `b`'s `no_run` and `targets=`.
-pub fn push_test(out: *[dyn]DocTest, name: String, program: String, b: *const markdown.CodeBlock) {
+fn push_test(out: *[dyn]DocTest, name: String, program: String, b: *const markdown.CodeBlock) {
     out.push(DocTest { name: name, program: program, run: !b.has("no_run"), targets: b.targets() });
 }
 
@@ -563,7 +563,7 @@ pub fn push_test(out: *[dyn]DocTest, name: String, program: String, b: *const ma
 /// about fences that look meant as Kl examples but aren't tested (`norun`, `kl norun`: markdown.kl
 /// `suspicious`), for the pages and the built-ins. `prelude` is the text of lib/prelude.kl, whose
 /// `///` comments are read here (it has no page).
-pub fn doc_tests(set: *const doc.Set, all: bool, builtins: bool, prelude: str, warnings: *[dyn]String) -> [dyn]DocTest {
+fn doc_tests(set: *const doc.Set, all: bool, builtins: bool, prelude: str, warnings: *[dyn]String) -> [dyn]DocTest {
     var out: [dyn]DocTest = [];
     for p in set.pages.iter() {
         if !(all || !p.builtin) {
@@ -933,7 +933,7 @@ fn one(t: *const DocTest, k: i64, home: str, exe: str, dir: str, libdir: str, o:
 /// read; `what` names the examples' source when there are none. The exit status: 0 all passed
 /// (or there were no examples), 1 one failed or the filter picked none. Each line is written as it
 /// is made; a failed write ends the report with status 1 (KF12).
-pub fn run_tests(tests: [dyn]DocTest, o: *const TestOptions, home: str, dir: str, libdir: str, what: str) -> i64 {
+fn run_tests(tests: [dyn]DocTest, o: *const TestOptions, home: str, dir: str, libdir: str, what: str) -> i64 {
     var chosen: [dyn]i64 = [];
     for i in 0..tests.len {
         var picked = true;
@@ -1045,7 +1045,7 @@ pub fn run_tests(tests: [dyn]DocTest, o: *const TestOptions, home: str, dir: str
 
 /// `klc test --doc`: build each example (and run it, unless `no_run`); `ok` or `FAIL` per example
 /// and a summary, as `klc test` prints.
-pub fn test_main(o: *const TestOptions) -> i64 {
+fn test_main(o: *const TestOptions) -> i64 {
     let set = match doc.collect_set(doc.Options { input: o.input.clone(), lib: o.lib, private: true }) {
         Ok(s) => s,
         Err(msg) => {

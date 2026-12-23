@@ -81,7 +81,7 @@ pub enum Owner {
     Decl(String, String, i64),
 }
 
-pub fn owner_eq(x: *const Owner, y: *const Owner) -> bool {
+fn owner_eq(x: *const Owner, y: *const Owner) -> bool {
     match *x {
         Owner.Fn(a) => match *y {
             Owner.Fn(b) => a[..] == b[..],
@@ -202,7 +202,7 @@ fn header_text(a: *const Analysis, toks: []const Token, from: i64) -> String {
 }
 
 /// `s.split_whitespace().collect::<Vec<_>>().join(" ")`, then `< ` and ` >` closed up.
-pub fn collapse(s: str) -> String {
+fn collapse(s: str) -> String {
     var out: String = [];
     var i = 0;
     var pending = false;
@@ -550,7 +550,7 @@ fn binder_text(b: *const Binder, pos: u32) -> String {
 }
 
 /// The label written at `sp`: its declaration (`sp` is one of its uses).
-pub fn label_of(a: *const Analysis, sp: Span) -> Option<Span> {
+fn label_of(a: *const Analysis, sp: Span) -> Option<Span> {
     for l in a.labels.iter() {
         for u in l.uses.iter() {
             if same(*u, sp) {
@@ -563,7 +563,7 @@ pub fn label_of(a: *const Analysis, sp: Span) -> Option<Span> {
 
 /// Every place the label written at `sp` is written (the label's uses, as lsp_base.kl lists them;
 /// `sp` is one of them).
-pub fn label_uses(a: *const Analysis, sp: Span) -> Option<[dyn]Span> {
+fn label_uses(a: *const Analysis, sp: Span) -> Option<[dyn]Span> {
     for l in a.labels.iter() {
         for u in l.uses.iter() {
             if same(*u, sp) {

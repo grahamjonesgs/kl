@@ -115,7 +115,7 @@ pub fn host_known() -> Result<String, String> {
 /// The host a machine name (`uname -m`) means: `x86_64` the PC's x86_64-linux, `klausscpu` the
 /// board's klausscpu-linux; None for any other (an Arm or RISC-V machine was once taken for the
 /// board).
-pub fn host_of_machine(m: str) -> Option<str<'static>> {
+fn host_of_machine(m: str) -> Option<str<'static>> {
     if m == "x86_64" {
         Some("x86_64-linux")
     } else if m == "klausscpu" {
@@ -499,7 +499,7 @@ fn library(o: *const Opts, t: *Tmp, clang: str, ll: str, rt: str, process_: bool
 }
 
 /// The words in the first line of every header klc writes.
-pub let HEADER_MARK: str = "(made by klc build --lib)";
+let HEADER_MARK: str = "(made by klc build --lib)";
 
 /// `--lib` replaces a header only if klc (or klk) wrote it.
 fn header_replaceable(h: str) -> Result<(), String> {
@@ -515,7 +515,7 @@ fn header_replaceable(h: str) -> Result<(), String> {
 }
 
 /// The library `out`'s C header: `NAME.h` beside `libNAME.a`.
-pub fn header_path(out: str) -> String {
+fn header_path(out: str) -> String {
     var i = out.len;
     while i > 0 && out[i - 1] != '/' {
         i -= 1;

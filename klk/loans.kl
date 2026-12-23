@@ -62,7 +62,7 @@ use boxviews;
 /// with no loan of its own): not an index into `Loans.loans`, so the rules
 /// between errors that compare loans don't apply to it (KF5: it was 0, a loan
 /// of the function's or, with none, an index out of bounds).
-pub let NO_LOAN: i64 = -1;
+let NO_LOAN: i64 = -1;
 /// The longest path a loan keeps; longer ones (a view that follows a list in a
 /// loop) are cut here and cover everything below.
 let MAX_PROJ: i64 = 8;

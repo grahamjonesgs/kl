@@ -222,7 +222,7 @@ fn hex(v: u64) -> String {
 }
 
 /// Markdown for a definition; empty when there is nothing to show.
-pub fn describe(a: *Analysis, def: *const Def) -> String {
+fn describe(a: *Analysis, def: *const Def) -> String {
     match *def {
         // Milestone I: an associated type or constant, as its trait declares it, with its doc
         // comment.

@@ -67,7 +67,7 @@ use lsp_server.{Server};
 
 /// What a rename renames: a definition, a loop's label (its declaration, quote included, and the
 /// loop), or a lifetime (its declaration, quote included).
-pub enum What {
+enum What {
     Def(Def),
     Label(Span, Span),
     Lifetime(Span),
@@ -75,7 +75,7 @@ pub enum What {
 
 /// The name under the cursor, renamable: the identifier (a label's or lifetime's without its quote)
 /// in the document.
-pub struct Target {
+struct Target {
     span: Span,
     name: String,
     what: What,
@@ -250,7 +250,7 @@ fn label_name_span(a: *const Analysis, sp: Span) -> Span {
 
 /// The renamable name at `off` in the document: Ok(None) where there is nothing to rename,
 /// Err(why) where there is a name that can't be.
-pub fn target_at(a: *const Analysis, off: i64) -> Result<Option<Target>, String> {
+fn target_at(a: *const Analysis, off: i64) -> Result<Option<Target>, String> {
     // A lifetime (milestone LT3a).
     let lts = lsp_lifetimes.of(a);
     let qi = lts.at(off);
@@ -1502,21 +1502,21 @@ fn is_hash(t: Tok) -> bool {
 // ---- the check after the edits ---------------------------------------------------------------------
 
 /// One edit of a file as (lo, hi, the new text's length).
-pub struct Shift {
+struct Shift {
     lo: i64,
     hi: i64,
     n: i64,
 }
 
 /// A file's old base, its new base and its edits, sorted.
-pub struct MapFile {
+struct MapFile {
     ob: i64,
     nb: i64,
     edits: [dyn]Shift,
 }
 
 /// Maps positions of an analysis' files through edits.
-pub struct Mapper {
+struct Mapper {
     files: [dyn]MapFile,
 }
 
@@ -1570,7 +1570,7 @@ fn path_is(p: *const Option<String>, q: str) -> bool {
 
 /// The texts of analysis `a`'s files with edits made, and the open documents to analyse them with
 /// as `analyse_edited` needs them.
-pub struct Edited {
+struct Edited {
     texts: [dyn]String,
     open: [dyn]OpenRef,
 }
@@ -1871,7 +1871,7 @@ fn def_before(a: *const Analysis, mapper: *const Mapper, labels: []const LabelEd
 }
 
 /// A verified edit: the new analysis and the map of positions to it.
-pub struct Verified {
+struct Verified {
     b: Analysis,
     mapper: Mapper,
 }
@@ -3146,7 +3146,7 @@ fn def_tag(d: *const Def) -> i64 {
 
 /// The definition of analysis `b` that is `def` of analysis `a` (the same declaration in the same
 /// file).
-pub fn same_def(a: *const Analysis, def: *const Def, b: *const Analysis) -> Option<Def> {
+fn same_def(a: *const Analysis, def: *const Def, b: *const Analysis) -> Option<Def> {
     let decl = def_span(a, def)?;
     // (The file holding it: a part's; without parts, file `k` is module `k`'s.)
     let k = a.src.file_at(decl.lo);

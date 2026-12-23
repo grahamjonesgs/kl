@@ -10,11 +10,10 @@
 //! descriptor closes. (Only a kill between the two calls, microseconds apart, could
 //! leave the file.)
 //!
-//! Main items: `File`, `none` (no spill: IR stays in memory), `create`, `choose` (the
-//! directory: klk's `--spill-dir`, the output's directory, $TMPDIR, the current
-//! directory), `give_back` (returns freed pages to the OS); `put`, `out`, `say` and
-//! `to_stdout` write a command's output (a failed write, as to a closed pipe,
-//! ends klk with exit 1).
+//! Main items: `File`, `create`, `choose` (the directory: klk's `--spill-dir`,
+//! the output's directory, $TMPDIR, the current directory), `give_back`
+//! (returns freed pages to the OS); `put`, `out`, `say` and `to_stdout` write a
+//! command's output (a failed write, as to a closed pipe, ends klk with exit 1).
 //!
 //! Relies on: os, c, process, child. Called from lower.kl (`Ir`), pipeline.kl, main.kl
 //! and the tools.
@@ -68,8 +67,8 @@ fn last_error() -> os.Error {
 }
 
 /// An open spill file, already unlinked: its descriptor, the name it had
-/// (for messages) and how many bytes are in it. The empty File (`none`,
-/// `take`) is no file: klk keeps the IR in memory.
+/// (for messages) and how many bytes are in it. The empty File (`take`'s)
+/// is no file: klk keeps the IR in memory.
 pub struct File {
     fd: i32,
     open: bool,
@@ -77,13 +76,8 @@ pub struct File {
     size: i64,
 }
 
-/// No spill file.
-pub fn none() -> File {
-    File { fd: 0, open: false, path: [], size: 0 }
-}
-
 /// A new spill file in directory `dir`, unlinked once made.
-pub fn create(dir: str) -> Result<File, os.Error> {
+fn create(dir: str) -> Result<File, os.Error> {
     var t: String = [];
     append(&t, dir);
     if t.len == 0 || t[t.len - 1] != '/' {
@@ -230,7 +224,7 @@ pub fn say(s: String) {
 }
 
 impl File {
-    /// Is it a spill file (not `none`)?
+    /// Is it a spill file (not the empty File)?
     pub fn is_open(self) -> bool {
         self.open
     }

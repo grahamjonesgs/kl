@@ -313,28 +313,28 @@ pub fn read(text: str) -> Result<[dyn]Event, String> {
 
 // ---- faults ---------------------------------------------------------------------------------
 
-pub let F_ANALYSIS: i64 = 0;
-pub let F_REQUEST: i64 = 1;
-pub let F_WRITE: i64 = 2;
+let F_ANALYSIS: i64 = 0;
+let F_REQUEST: i64 = 1;
+let F_WRITE: i64 = 2;
 /// `crash:MARK`: every document analysis of a text containing MARK (`method` holds it).
-pub let F_CRASH: i64 = 3;
+let F_CRASH: i64 = 3;
 /// klk's own `restore:N`: the Nth analysis a restarted worker makes again in a restore (counted
 /// across workers by the supervisor), for the supervisor's tests; klc has no such analyses.
-pub let F_RESTORE: i64 = 4;
+let F_RESTORE: i64 = 4;
 /// klk's own `answered:METHOD[:N]`: the worker dies after the Nth METHOD request's answer is
 /// written, before it says the request is done; `published:N`: after it has written its Nth
 /// publishDiagnostics of a publish (counted across workers). klc ignores both: its transcript
 /// without a fault is what klk's supervisor must give (no second answer, no notification twice).
-pub let F_ANSWERED: i64 = 5;
-pub let F_PUBLISHED: i64 = 6;
+let F_ANSWERED: i64 = 5;
+let F_PUBLISHED: i64 = 6;
 /// `probe:N`: the Nth probe (counted across workers).
 pub let F_PROBE: i64 = 7;
 /// klk's own `notify:METHOD[:N]` (C1): the Nth METHOD notification (counted across workers, in
 /// `requests` with the requests' methods).
-pub let F_NOTIFY: i64 = 8;
+let F_NOTIFY: i64 = 8;
 /// klk's own `hang:N` (the Nth analysis: `method` empty) and `hang:METHOD[:N]` (C2): the worker
 /// hangs there (`hang`) until the supervisor's watchdog stops it.
-pub let F_HANG: i64 = 9;
+let F_HANG: i64 = 9;
 /// klk's own `stale:N[:K[:J]]` and `stale_start:N` (R5, SELF_HOSTING_PLAN §130, §134): the Nth
 /// analysis a publish is about to make (counted by each worker; not a lost, stopped or poisoned
 /// document's, which is never abandoned) is found stale, as if an edit of a file it reads were
@@ -346,8 +346,8 @@ pub let F_HANG: i64 = 9;
 /// has come, found stale through what the analysis reads (lsp_server.kl `stale_before`, `stale`),
 /// with every ask before that one answered no. The publish is abandoned, and the next batch's
 /// publishes. An analysis that ends before that ask is not abandoned (its record shows it).
-pub let F_STALE: i64 = 10;
-pub let F_STALE_START: i64 = 11;
+let F_STALE: i64 = 10;
+let F_STALE_START: i64 = 11;
 
 /// The probes: the worker's fd 3 (-1 alone), the probes of the request being handled so far, those
 /// the supervisor said fail in it, whether one failed (a fault caught: the request's event is
@@ -618,7 +618,7 @@ impl Faults {
     }
 
     /// The count of requests of `method` so far.
-    pub fn count_of(self, method: str) -> i64 {
+    fn count_of(self, method: str) -> i64 {
         for x in self.requests.iter() {
             if x.method[..] == method {
                 return x.n;

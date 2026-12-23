@@ -100,7 +100,7 @@ pub fn line_end(t: str, at: i64) -> i64 {
 
 /// An analysis of the document with the line holding position `at` left empty (being typed, it
 /// may not parse): same positions before it.
-pub fn without_line(a: *const Analysis, uri: str, at: i64, target: str) -> Analysis {
+fn without_line(a: *const Analysis, uri: str, at: i64, target: str) -> Analysis {
     let t = a.text();
     let ls = line_start(t, at - a.base());
     let le = line_end(t, at - a.base());
@@ -186,7 +186,7 @@ pub fn has_label(out: []const Json, l: str) -> bool {
 }
 
 /// Do items `x` and `y` have equal labels?
-pub fn same_label(x: *const Json, y: *const Json) -> bool {
+fn same_label(x: *const Json, y: *const Json) -> bool {
     match x.get("label") {
         Some(l) => match y.get("label") {
             Some(m) => l.same(m),

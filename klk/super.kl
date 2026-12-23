@@ -474,7 +474,7 @@ pub fn run(args: []const str) -> i64 {
         fr_body: -1,
     };
     // (C2: the watchdog is off by default on a KlaussCPU host, where an analysis takes minutes.)
-    s.wd_board = s.wd_env.is_none() && build.host()[..] == "klausscpu-linux";
+    s.wd_board = s.wd_env.is_none() && on_board(build.host_known());
     // (fd 1's flags are given back at the end: its open file description may be a terminal's,
     // shared with the shell.)
     let flags = unsafe { fcntl(1, F_GETFL) };
@@ -487,6 +487,22 @@ pub fn run(args: []const str) -> i64 {
         let _ = unsafe { fcntl(1, F_SETFL, flags) };
     }
     code
+}
+
+/// Is `host` (`build.host_known`'s) the board's? An unknown machine is not: `klc lsp` runs there
+/// with the watchdog on, where `build.host()` would stop klc at its start.
+fn on_board(host: Result<String, String>) -> bool {
+    match host {
+        Ok(h) => h[..] == "klausscpu-linux",
+        Err(_) => false,
+    }
+}
+
+test fn watchdog_default_hosts() {
+    assert(on_board(Ok(format("klausscpu-linux"))));
+    assert(!on_board(Ok(format("x86_64-linux"))));
+    assert(!on_board(Err(format("aarch64"))));
+    assert(!on_board(Err(format("unknown"))));
 }
 
 impl Super {

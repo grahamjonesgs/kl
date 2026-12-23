@@ -297,7 +297,9 @@ let HEX: str = "0123456789abcdef";
 
 /// `s` as a JSON string, escaped: `\"`, `\\`, `\n`, `\r`, `\t`, the other control characters
 /// as `\u00XX`; each byte of invalid UTF-8 (diag.kl `utf8_len_at`) as `\ufffd`, so the JSON is
-/// UTF-8 even for a file read from disk that isn't (FX3); other bytes as they are.
+/// UTF-8 even for a file read from disk that isn't (FX3); other bytes as they are. One `\ufffd`
+/// a byte: a cut-short sequence (`\xe2\x82`) gives two, where the lexer makes one error of it
+/// and textfmt.kl `lossy` one U+FFFD (SELF_HOSTING_PLAN §145).
 fn quote(out: *String, s: str) {
     diag.push_byte(out, '"');
     var start = 0;

@@ -641,7 +641,7 @@ fn probes(t: str, b: i64, toks: []const Token, open: i64, off: i64, closers: str
 /// Is the end of `before` in the header of a `for`, `while`, `if` or `match` begun on its line
 /// (`for x in it.take(3).`): a probe completing it there must give it a body, not end a
 /// statement.
-pub fn in_header(before: str) -> bool {
+fn in_header(before: str) -> bool {
     var ls = before.len;
     while ls > 0 && before[ls - 1] != '\n' {
         ls -= 1;

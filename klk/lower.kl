@@ -1449,7 +1449,7 @@ fn cmp_key3(a: [3]i64, b: [3]i64) -> cmp.Ordering {
 /// (spill.kl), the functions' text goes to it in pieces of about a MiB as
 /// it is made, instead of being held (60 of klk/main.kl's 66 MB of IR,
 /// held twice by `lower`'s whole text); `Ir.write_to` then writes the
-/// module and `Ir.remove` closes the file. With `spill.none()` it is kept
+/// module and `Ir.remove` closes the file. With a File not open it is kept
 /// in `Ir.funcs`. The globals' text (string constants, panic locations:
 /// ~6.5 MB of klk/main.kl's, held to the end and then copied into the head
 /// before SHM1) goes to the same file in pieces of its own (`Ir.globals`).

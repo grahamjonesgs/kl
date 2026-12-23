@@ -38,7 +38,12 @@ pub fn hex16(out: *String, v: u64) {
 }
 
 /// `String::from_utf8_lossy`: each maximal invalid sequence one U+FFFD;
-/// and whether `b` was valid UTF-8.
+/// and whether `b` was valid UTF-8. It judges as diag.kl `utf8_len_at` does,
+/// but keeps its own copy of the table: Rust's grouping (a lead byte with the
+/// continuation bytes it can take, cut short, is one U+FFFD: `\xe2\x82` one)
+/// needs how far a bad sequence got, which `utf8_len_at` doesn't say; the
+/// lexer makes one error of the same bytes, json.kl `quote` one U+FFFD a byte
+/// (SELF_HOSTING_PLAN §145).
 pub fn lossy(b: str) -> (String, bool) {
     var out: String = [];
     var valid = true;
@@ -94,16 +99,16 @@ pub fn lossy(b: str) -> (String, bool) {
 
 /// Rust's `{:?}` of a `str`: quoted, with `\"`, `\\`, `\n`, `\r`, `\t`, `\0`, and
 /// `\u{..}` for the other control characters and for the non-ASCII ones Rust
-/// doesn't print as they are (debugesc.kl). Bytes that aren't UTF-8 are
-/// written as they are (Rust's strings are always UTF-8: its form has no
-/// such case).
+/// doesn't print as they are (debugesc.kl). Bytes that aren't UTF-8 (diag.kl
+/// `utf8_len_at`: an overlong form and a surrogate too, since FX4) are written
+/// as they are (Rust's strings are always UTF-8: its form has no such case).
 pub fn dstr(out: *String, s: str) {
     append(out, "\"");
     var i = 0;
     while i < s.len {
         let c = s[i];
         if c >= 0x80 {
-            let n = utf8_len(s, i);
+            let n = diag.utf8_len_at(s, i);
             if n == 0 {
                 diag.push_byte(out, c);
                 i += 1;
@@ -158,29 +163,6 @@ fn uhex(out: *String, cp: u32) {
     append(out, "}");
 }
 
-/// The length of the UTF-8 sequence at `s[i]` (a byte >= 0x80), or 0 if it
-/// isn't one.
-fn utf8_len(s: str, i: i64) -> i64 {
-    let c = s[i];
-    var n = 0;
-    if c >= 0xc2 && c <= 0xdf {
-        n = 2;
-    } else if c >= 0xe0 && c <= 0xef {
-        n = 3;
-    } else if c >= 0xf0 && c <= 0xf4 {
-        n = 4;
-    }
-    if n == 0 || i + n > s.len {
-        return 0;
-    }
-    for k in 1..n {
-        if (s[i + k] & 0xc0) != 0x80 {
-            return 0;
-        }
-    }
-    n
-}
-
 test fn debug_strings() {
     var o: String = [];
     dstr(&o, "a\"b\\c\n\t\x01\x7f");
@@ -188,6 +170,12 @@ test fn debug_strings() {
     o = [];
     dstr(&o, "nb\xc2\xa0sp cmb\xcc\x81 \xc3\xa9 \xe4\xb8\xad \xc2\xad");
     assert_eq(o, "\"nb\\u{a0}sp cmb\\u{301} \xc3\xa9 \xe4\xb8\xad \\u{ad}\"");
+    // Not UTF-8, as they are (FX4: before, an overlong form was decoded, `\u{0}`, and a
+    // surrogate `\u{d800}`): a byte that starts nothing, a cut-short sequence, an overlong
+    // form, a surrogate, past U+10FFFF.
+    o = [];
+    dstr(&o, "\xff \xe2\x82 \xe0\x80\x80 \xed\xa0\x80 \xf4\x90\x80\x80");
+    assert_eq(o, "\"\xff \xe2\x82 \xe0\x80\x80 \xed\xa0\x80 \xf4\x90\x80\x80\"");
 }
 
 /// A message on one line: `\` and line ends escaped.

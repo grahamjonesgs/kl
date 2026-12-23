@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """R4a's parity harness (SELF_HOSTING_PLAN §120): the language server's answers about a module of
 an open program, today's way (the module's own analysis) against the program's (the program's
-analysis seen as the module: klk's prototype under `KLK_LSP_R4A=1`, lsp_server.kl `viewed`).
+analysis seen as the module: lsp_server.kl `viewed`; R4a's prototype was switched on by
+`KLK_LSP_R4A=1`, which R4b removed).
 
-    r4a_parity.py --klc build/klc --out DIR [--klc-today K0/klc] [--jobs N] [--only SUBSTR] [--no-broken]
+    r4a_parity.py --klc build/klc --klc-today K0/klc --out DIR [--jobs N] [--only SUBSTR] [--no-broken]
                   [--program P --module U... [--every N]]
 
 For each multi-module program (the corpus's, as lspgold's multidoc family finds them, but every
@@ -15,10 +16,11 @@ each of its modules U, one session: the program opened, then U, then requests ab
     `(` and `,` (at most SIG_MAX), rename of words (at most RENAME_MAX);
   - documentSymbol, semanticTokens/full, codeAction over the whole text (any, quickfix, refactor).
 The same requests about the program's own file follow (a control: they must not move). Each
-session is replayed (`klc lsp --replay`) twice, without and with `KLK_LSP_R4A=1`, and the answers
-are compared by request id (with --klc-today, today's way is that build's answers, without the
-variable: R4b's check of a build where the program's analysis answers by default; since R4b,
-SELF_HOSTING_PLAN §123, the variable is gone and --klc-today is the only form). The broken variant (decision 9 (b)'s case) gives the program's file an
+session is replayed (`klc lsp --replay`) twice, by --klc-today (today's way: a base build) and by
+--klc (the program's way: R4b's build, where the program's analysis answers by default), and the
+answers are compared by request id. (Before R4b, SELF_HOSTING_PLAN §123, one klc was replayed
+without and with `KLK_LSP_R4A=1`; nothing reads that variable now, so --klc-today is required.)
+The broken variant (decision 9 (b)'s case) gives the program's file an
 unknown name first, so its analysis stops early and the module falls back to its own analysis.
 
 Writes DIR/results.json (every request: kind, module, class, both answers when they differ) and
@@ -382,13 +384,9 @@ def run_one(a, name, prog, mod, broken, tmp):
     logf = os.path.join(tmp, key + '.log')
     open(logf, 'wb').write(sh6.log_bytes([('name repo ' + REPO,)] + s.ev))
     env = sh6.env_of(None, tmp)
-    env.pop('KLK_LSP_R4A', None)
     env['TMPDIR'] = os.environ.get('TMPDIR', '/tmp')
-    today = replay(a.klc_today or a.klc, logf, env, tmp)
-    env2 = dict(env)
-    if not a.klc_today:
-        env2['KLK_LSP_R4A'] = '1'
-    prog_way = replay(a.klc, logf, env2, tmp)
+    today = replay(a.klc_today, logf, env, tmp)
+    prog_way = replay(a.klc, logf, env, tmp)
     mods = [os.path.basename(m)[:-3] for m in beside(prog)]
     rows = []
     for i, meta in sorted(s.meta.items()):
@@ -406,8 +404,8 @@ def run_one(a, name, prog, mod, broken, tmp):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('--klc', required=True, help="the program's way: this klc under KLK_LSP_R4A=1 (or as it is, with --klc-today)")
-    ap.add_argument('--klc-today', default=None, help="today's way from this klc (a base build; R4b's check), else --klc without the variable")
+    ap.add_argument('--klc', required=True, help="the program's way: this klc (R4b's build)")
+    ap.add_argument('--klc-today', required=True, help="today's way: this klc (a base build; R4b's check)")
     ap.add_argument('--out', required=True)
     ap.add_argument('--jobs', type=int, default=8)
     ap.add_argument('--only', default='')
@@ -419,7 +417,7 @@ def main():
     global EVERY
     EVERY = a.every
     a.klc = os.path.abspath(a.klc)
-    a.klc_today = os.path.abspath(a.klc_today) if a.klc_today else None
+    a.klc_today = os.path.abspath(a.klc_today)
     os.makedirs(a.out, exist_ok=True)
     tmp = os.path.join(os.path.abspath(a.out), 'work')
     os.makedirs(tmp, exist_ok=True)

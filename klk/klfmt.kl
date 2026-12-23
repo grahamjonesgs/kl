@@ -94,7 +94,7 @@ pub enum FmtError {
 
 /// Format a Kl file's text, with LF line endings. `path` names it in
 /// diagnostics.
-pub fn format_text(src: str, path: str) -> Result<String, FmtError> {
+fn format_text(src: str, path: str) -> Result<String, FmtError> {
     format_with(src, path, false)
 }
 
@@ -396,7 +396,7 @@ fn check(src: str, out: str, sy: *Syms) -> Result<(), FmtError> {
 
 /// Do the tokens and comments of `a` and `b` agree? (For partial
 /// formatting: the language server's range formatting.)
-pub fn same_tokens(a: str, b: str) -> bool {
+fn same_tokens(a: str, b: str) -> bool {
     var sy = Syms.new();
     let Ok(x) = elems(a, &sy) else { return false };
     let Ok(y) = elems(b, &sy) else { return false };
@@ -1157,7 +1157,7 @@ fn joinable(at: str, a: Tok, bt: str, b: Tok, sy: *Syms) -> bool {
 /// A text's lines, each with its `\n` (the last may have none), as the
 /// offsets where they start and, last, the text's length: line `i` is
 /// `text[s[i]..s[i + 1]]`.
-pub fn line_starts(text: str) -> [dyn]i64 {
+fn line_starts(text: str) -> [dyn]i64 {
     var s: [dyn]i64 = [];
     s.push(0);
     for i in 0..text.len {
@@ -1405,7 +1405,7 @@ fn hunk_range(out: *String, s: i64, n: i64) {
 
 /// A unified diff (3 lines of context) from `old` to `new`, both named
 /// `name`; empty when they are the same.
-pub fn unified_diff(old: str, new: str, name: str) -> String {
+fn unified_diff(old: str, new: str, name: str) -> String {
     let a = Lines.of(old);
     let b = Lines.of(new);
     let ops = diff_ops(&a, &b);
@@ -1509,7 +1509,7 @@ pub fn unified_diff(old: str, new: str, name: str) -> String {
 
 // ---- the command -----------------------------------------------------
 
-pub let USAGE: str = "usage: klc fmt [--check | --diff] [--] PATH...
+let USAGE: str = "usage: klc fmt [--check | --diff] [--] PATH...
        klc fmt --stdin
 
   Formats Kl files in Kl's one style: 4-space indentation, canonical spaces

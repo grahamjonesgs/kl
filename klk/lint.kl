@@ -100,9 +100,9 @@ use lint_fix;
 use lint_scope;
 use lintnames;
 
-pub let ALLOW: i64 = lintnames.ALLOW;
-pub let WARN: i64 = lintnames.WARN;
-pub let DENY: i64 = lintnames.DENY;
+let ALLOW: i64 = lintnames.ALLOW;
+let WARN: i64 = lintnames.WARN;
+let DENY: i64 = lintnames.DENY;
 
 /// `--help`'s text after the usage (the usage errors print the usage alone).
 let HELP: str = "\n--lib lints klc's embedded libraries instead of FILEs, each as a program's only library\n(at klausscpu-none not the Linux ones: os, process, fs, child). It takes no FILE and no\n--fix (edit lib/ and rebuild klc), and reads no `.kllint`: only --config FILE's.\nLevels, weakest first: each lint's default; the nearest `.kllint` (in the file's directory,\nelse the nearest parent's, up to `/`; none with --lib), or --config FILE; -A/-W/-D left to\nright; the attributes #[allow(NAME)], #[warn(NAME)] and #[deny(NAME)] on an item, `impl`,\ntrait or method (the innermost wins); then -D warnings, which denies the lints still at warn\n(the compiler's own warnings too).\n.kllint: `allow|warn|deny NAME|GROUP...`, `skip FILE...` (relative to it), `attributes\nno|yes`, `#` comments. A child directory's .kllint replaces its parent's: they are not merged.\n--names lists every lint name klc accepts in an attribute (its own warnings' too): name,\ngroup, default level. klc's own warnings (all_zero_drop, raw_outlives_owner, ...: --list\nshows them last) are lints like the others here; `klc build` and `check` read only the\nattributes, and only to silence one: #[allow(NAME)] around it (or on the type, for\nall_zero_drop) silences it there, and #[warn] or #[deny] inside undoes that but leaves it a\nwarning.\n";
@@ -489,7 +489,7 @@ fn level_of(r: *const Run, f: *const Found, lv: *const Lv) -> i64 {
     level_at(r, f.lint, f.d.span.lo, lv)
 }
 
-/// The level of lint `k` (this table's index) at offset `pos`: `level_of`'s, for a rule's
+/// The level of lint `k` (its lintnames.kl constant) at offset `pos`: `level_of`'s, for a rule's
 /// diagnostic or one of klc's own (L7).
 fn level_at(r: *const Run, k: i64, pos: u32, lv: *const Lv) -> i64 {
     level_in(r.scopes[..], k, pos, lv)
@@ -2036,14 +2036,53 @@ test fn registry_files() {
     }
 }
 
+/// LINTREG's review, N5: each lint constant in lintnames.kl (a `pub let NAME: i64 = N;` but the
+/// levels and `COUNT`) is below `COUNT` and is its row's (NAME is the row's name in capitals),
+/// and there are `COUNT` of them. A constant added without `COUNT` one more and its row fails
+/// here, not where the lint first fires (`[COUNT]Lint` refuses a `COUNT` without its row). Read
+/// from the repository root, as `registry_files`.
+test fn registry_constants() {
+    let Ok(src) = paths.read_to_string("klk/lintnames.kl") else {
+        panic("registry_constants: no klk/lintnames.kl here: run `klc test klk/tools.kl` from the repository root");
+    };
+    var n = 0;
+    let ls = text_lines(src[..]);
+    for ln in ls.iter() {
+        let line = ln[..];
+        let at = diag.find_from(line, ": i64 = ", 0);
+        if !diag.starts_with(line, "pub let ") || at < 0 {
+            continue;
+        }
+        let name = line[8..at];
+        if name == "ALLOW" || name == "WARN" || name == "DENY" || name == "COUNT" {
+            continue;
+        }
+        var k = 0;
+        var i = at + 8;
+        while i < line.len && line[i] >= '0' && line[i] <= '9' {
+            k = k * 10 + (line[i] - '0') as i64;
+            i += 1;
+        }
+        assert(i > at + 8 && i == line.len - 1 && line[i] == ';', line);
+        assert(k < lintnames.COUNT, line);
+        let row = lintnames.name(k);
+        assert(row.len == name.len, line);
+        for c in 0..name.len {
+            let up = if row[c] >= 'a' && row[c] <= 'z' { row[c] - 'a' + 'A' } else { row[c] };
+            assert(name[c] == up, line);
+        }
+        n += 1;
+    }
+    assert(n == lintnames.COUNT, "lintnames.kl: not `COUNT` lint constants");
+}
+
 /// The language server's view (L2, `editor_end`): klc's own warning at allow goes and the phase
 /// ends after it move back; at deny it is an error; a program with an error shows its
 /// diagnostics alone; a refused `.kllint` adds its warning.
 test fn editor_levels() {
     var src = Source.new();
     let _ = src.add(format("t/main.kl"), format("fn main() {}\n"));
-    let nd = lintnames.NOOP_DROP;
-    let k = lookup("noop_drop")[0];
+    let k = lintnames.NOOP_DROP;
     for level in [ALLOW, DENY] {
         let o = Opts { lv: [], id: [], deny_warnings: false, fix: false, config: None, target: [], mmio: None, files: [], lib: false };
         var cfg = Config { path: format("t/.kllint"), lv: [], id: [], skip: [], attributes: true };
@@ -2056,7 +2095,7 @@ test fn editor_levels() {
         var ds: [dyn]Diag = [];
         ds.push(Diag.new_warning(Span.new(1, 2), format("a")));
         var w = Diag.new_warning(Span.new(3, 4), format("b"));
-        w.lint = nd;
+        w.lint = k;
         ds.push(w);
         ds.push(Diag.new_warning(Span.new(5, 6), format("c")));
         var ends: [dyn]i64 = [];
@@ -2079,7 +2118,7 @@ test fn editor_levels() {
     ED_CFG = Some(cfg);
     var ds: [dyn]Diag = [];
     var w = Diag.new_warning(Span.new(3, 4), format("b"));
-    w.lint = nd;
+    w.lint = k;
     ds.push(w);
     ds.push(Diag.error(Span.new(5, 6), format("e")));
     var ends: [dyn]i64 = [];

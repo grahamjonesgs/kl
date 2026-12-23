@@ -128,7 +128,7 @@ pub fn describe(t: Tok, sy: *const Syms) -> String {
 }
 
 /// A keyword's or a punctuation token's text.
-pub fn text_of(t: Tok) -> str {
+fn text_of(t: Tok) -> str {
     match t {
         Tok.Fn => "fn",
         Tok.Let => "let",
@@ -257,7 +257,7 @@ struct Lexer<'a> {
 /// The message of a lone CR, a CR with no LF after it outside a string or character literal: old
 /// Macs ended lines so, and some editors show it as a line break while Kl doesn't (a `//`
 /// comment would run on past it), so the file is refused, by the compiler and `klc fmt` alike.
-pub let LONE_CR: str = "a lone CR line ending (a CR without an LF after it); convert the file's line endings to LF or CR LF";
+let LONE_CR: str = "a lone CR line ending (a CR without an LF after it); convert the file's line endings to LF or CR LF";
 
 /// Tokenizes a whole file that starts at position `base`. The result always
 /// ends with `Tok.Eof`.
@@ -338,9 +338,15 @@ impl Lexer {
     }
 
     /// The character at byte `i`, for a message: the whole UTF-8 character starting there (a
-    /// valid one: `bad_utf8` first).
+    /// valid one: `bad_utf8` first). At invalid UTF-8 it stops klc (an internal error) rather
+    /// than give an empty str, which would leave a caller's position where it is, lexing for ever
+    /// (the FX3 review's n1).
     fn char_at(self, i: i64) -> str {
-        self.src[i..i + diag.utf8_len_at(self.src, i)]
+        let n = diag.utf8_len_at(self.src, i);
+        if n == 0 {
+            diag.internal_error("lexer: `char_at` at invalid UTF-8 (`bad_utf8` first)");
+        }
+        self.src[i..i + n]
     }
 
     /// How many bytes at `i` make no valid UTF-8 character, 0 if one starts there (FX3): a byte
@@ -358,16 +364,17 @@ impl Lexer {
         j - i
     }
 
-    /// The invalid UTF-8 at `i` (`bad_utf8`, not 0) reported and skipped: one error, which names
-    /// its first byte as `\xHH` (as FX1 echoes a control character, so the message is UTF-8).
-    fn bad_utf8_error(var self, i: i64) {
+    /// The invalid UTF-8 at `i`, `n` bytes (`bad_utf8`'s, above 0), reported and skipped: one
+    /// error, which names its first byte as `0xHH`, the form of D3's message for a file klc
+    /// refuses (paths.kl `utf8_error`), so the message is UTF-8.
+    fn bad_utf8_error(var self, i: i64, n: i64) {
         let b = self.src[i];
         let digits = "0123456789abcdef";
-        self.pos = i + self.bad_utf8(i);
-        var m = format("invalid UTF-8 (byte `\\x");
+        self.pos = i + n;
+        var m = format("invalid UTF-8 (byte 0x");
         diag.push_byte(&m, digits[(b >> 4) as i64]);
         diag.push_byte(&m, digits[(b & 15) as i64]);
-        append(&m, "`)");
+        append(&m, ")");
         self.err(i, self.pos, m);
     }
 
@@ -501,8 +508,9 @@ impl Lexer {
             (Some('?'), _, _) => (Tok.Question, 1),
             (Some('!'), _, _) => (Tok.Bang, 1),
             _ => {
-                if self.bad_utf8(start) > 0 {
-                    self.bad_utf8_error(start);
+                let bad = self.bad_utf8(start);
+                if bad > 0 {
+                    self.bad_utf8_error(start, bad);
                     return Tok.Error;
                 }
                 // Skip a whole UTF-8 character so the message shows it intact.
@@ -711,8 +719,9 @@ impl Lexer {
             }
             _ => {
                 // Invalid UTF-8 after the backslash is reported as such (FX3).
-                if self.bad_utf8(at + 1) > 0 {
-                    self.bad_utf8_error(at + 1);
+                let bad = self.bad_utf8(at + 1);
+                if bad > 0 {
+                    self.bad_utf8_error(at + 1, bad);
                     return 0;
                 }
                 // The whole character (KF1's fix: a non-ASCII one's
@@ -762,8 +771,9 @@ impl Lexer {
                 return Tok.Char(0);
             }
             Some(c) => {
-                if c >= 0x80 && self.bad_utf8(self.pos) > 0 {
-                    self.bad_utf8_error(self.pos);
+                let bad = if c >= 0x80 { self.bad_utf8(self.pos) } else { 0 };
+                if bad > 0 {
+                    self.bad_utf8_error(self.pos, bad);
                 } else if c >= 0x80 {
                     // Characters are bytes; a multi-byte UTF-8 char doesn't fit.
                     self.pos += self.char_at(self.pos).len;
@@ -1086,29 +1096,33 @@ test fn lex_invalid_utf8() {
     // `utf8_error`); `klc fmt` and the language server can still hand the lexer such bytes. FX3
     // (§143): one error for each byte that starts no character, or lead byte without all its
     // continuation bytes, with the continuation bytes after it; the message names the first byte
-    // as `\xHH`, and lexing resumes after them.
+    // as `0xHH` (D3's form), and lexing resumes after them.
     let c = "a\x80b";
     assert_eq(Lexer.ut_shown(c), "id:a <error> id:b");
-    assert_eq(Lexer.ut_errors(c), "1..2 invalid UTF-8 (byte `\\x80`)\n");
+    assert_eq(Lexer.ut_errors(c), "1..2 invalid UTF-8 (byte 0x80)\n");
     // A byte that starts no character (0xf8 to 0xff claim no length) swallows nothing.
     let f = "a\xffbcd e";
     assert_eq(Lexer.ut_shown(f), "id:a <error> id:bcd id:e");
-    assert_eq(Lexer.ut_errors(f), "1..2 invalid UTF-8 (byte `\\xff`)\n");
+    assert_eq(Lexer.ut_errors(f), "1..2 invalid UTF-8 (byte 0xff)\n");
     // A valid lead byte without its continuation bytes swallows nothing either (the UT1
     // review's m6): before ASCII, before another lead byte, cut short at the end.
     let v = "\xc3a \xe2\x82x \xe2\x82\xe2\x82\xac \xf0\x9f";
     assert_eq(Lexer.ut_shown(v), "<error> id:a <error> id:x <error> <error> <error>");
-    assert_eq(Lexer.ut_errors(v), "0..1 invalid UTF-8 (byte `\\xc3`)\n3..5 invalid UTF-8 (byte `\\xe2`)\n7..9 invalid UTF-8 (byte `\\xe2`)\n9..12 unexpected character `€`\n13..15 invalid UTF-8 (byte `\\xf0`)\n");
+    assert_eq(Lexer.ut_errors(v), "0..1 invalid UTF-8 (byte 0xc3)\n3..5 invalid UTF-8 (byte 0xe2)\n7..9 invalid UTF-8 (byte 0xe2)\n9..12 unexpected character `€`\n13..15 invalid UTF-8 (byte 0xf0)\n");
     // The continuation bytes after a bad byte go with it: a stray run, an overlong form, a
     // surrogate. Two bytes that start no character are two errors.
     let r = "\xff\x80\x80; \xc0\xaf; \xed\xa0\x80; \xfe\xfd;";
     assert_eq(Lexer.ut_shown(r), "<error> ; <error> ; <error> ; <error> <error> ;");
-    assert_eq(Lexer.ut_errors(r), "0..3 invalid UTF-8 (byte `\\xff`)\n5..7 invalid UTF-8 (byte `\\xc0`)\n9..12 invalid UTF-8 (byte `\\xed`)\n14..15 invalid UTF-8 (byte `\\xfe`)\n15..16 invalid UTF-8 (byte `\\xfd`)\n");
+    assert_eq(Lexer.ut_errors(r), "0..3 invalid UTF-8 (byte 0xff)\n5..7 invalid UTF-8 (byte 0xc0)\n9..12 invalid UTF-8 (byte 0xed)\n14..15 invalid UTF-8 (byte 0xfe)\n15..16 invalid UTF-8 (byte 0xfd)\n");
     // After a backslash in a string, and in a character literal: the same error, and the literal
     // goes on to its closing quote.
     let e = "\"\\\xffa\" '\xff' '\xc3' x";
     assert_eq(Lexer.ut_shown(e), "str:\\x00a char:0 char:0 id:x");
-    assert_eq(Lexer.ut_errors(e), "2..3 invalid UTF-8 (byte `\\xff`)\n7..8 invalid UTF-8 (byte `\\xff`)\n11..12 invalid UTF-8 (byte `\\xc3`)\n");
+    assert_eq(Lexer.ut_errors(e), "2..3 invalid UTF-8 (byte 0xff)\n7..8 invalid UTF-8 (byte 0xff)\n11..12 invalid UTF-8 (byte 0xc3)\n");
+    // A valid lead byte after the backslash, cut short by the closing quote (the FX3 review's n4).
+    let q = "\"\\\xc3\" x";
+    assert_eq(Lexer.ut_shown(q), "str:\\x00 id:x");
+    assert_eq(Lexer.ut_errors(q), "2..3 invalid UTF-8 (byte 0xc3)\n");
 }
 
 test fn lex_spans_and_eof() {

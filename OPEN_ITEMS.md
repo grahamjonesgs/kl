@@ -4538,11 +4538,16 @@ Branch `kf19` from main (2693e13); phase D of the post-h2 plan (N15, N13; decisi
 - **Done (FX3, SELF_HOSTING_PLAN §143):** the lexer judges UTF-8 as D3 does (diag.kl
   `utf8_len_at`, which paths.kl `valid_up_to` now uses too). Each byte that starts no character,
   or lead byte without all its continuation bytes, is one error token with the continuation
-  bytes after it, ``invalid UTF-8 (byte `\xHH`)``; before, a lead byte took as many bytes as it
+  bytes after it, `invalid UTF-8 (byte 0xHH)` (D3's form since FX4, §145; FX3 wrote
+  ``(byte `\xHH`)``); before, a lead byte took as many bytes as it
   claimed (`\xffbcd` was one token). Only the language server meets this, for a file it reads
   from disk (D3 and `klc fmt` refuse such text). json.kl `quote` writes each byte of invalid
   UTF-8 as `\ufffd`, so the server's JSON stays UTF-8. Bytes inside a string literal or a
   comment still pass through unreported.
+  Three policies remain for the same bad bytes, on purpose (FX4, §145.4): the lexer one error per
+  run, json.kl `quote` one `\ufffd` per byte, textfmt.kl `lossy` one U+FFFD per maximal invalid
+  subpart (Rust's `from_utf8_lossy`; it keeps its own copy of the table for that grouping).
+  textfmt.kl `dstr` judges by `utf8_len_at` since FX4.
 
 ## Phase B2: P2, P5, P7 (2026-12-21; SELF_HOSTING_PLAN §99)
 
@@ -5692,10 +5697,12 @@ the compiler's error too) and m8's four compiler items (a byte order mark skippe
 capped and their control characters escaped, a failed write to standard output said, an unknown
 host machine refused). Left:
 
-- **The language server's watchdog default** (super.kl, `s.wd_board`) calls `build.host()`, which
+- ~~**The language server's watchdog default** (super.kl, `s.wd_board`) calls `build.host()`, which
   now stops klc on a machine that is neither x86_64 nor klausscpu: there `klc lsp` would end at
   its start with the message. `build.host_known() == Ok("klausscpu-linux")` is the one-line fix;
-  left for after the language server branches (lspR5b, lspRN) merge, since super.kl is theirs.
+  left for after the language server branches (lspR5b, lspRN) merge, since super.kl is theirs.~~
+  Done in FX4 (SELF_HOSTING_PLAN §145): super.kl `on_board(build.host_known())`, an unknown
+  machine not the board (watchdog on), `test fn watchdog_default_hosts`.
 - **Writes to standard output that are still unchecked:** `klc lint`'s report, usage and
   `--explain` (lint.kl's `print`s: lint2's and kf21's area), and the hidden test hooks `check
   --diag-keys` and `--sh5`'s section (pipeline.kl). They exit 0 on a full disk. `spill.put`
@@ -5795,35 +5802,11 @@ above); `klc --help-env` and ARCHITECTURE section 8's table of the environment v
 switches.
 
 Open:
-- **The pub items in the files int16 edits** (§139.4): 85 items no other module uses, to delete
-  (1) or make private (84) once int16 is merged; run `klk/tools/unusedpub.py` again then, since
-  int16 adds and moves items (P8a's listtext.kl and plainargs.kl are new) (after the merge, §139.7: 91,
-  less `lsp_base.mod_at`, plus `build.host_known`, `build.host_of_machine`, `diag.echo`, `diag.Echo`,
-  `diag.ECHO_CAP`, `lexer.LONE_CR` and the unused `lsp_base.diagnostic`):
-  - build.kl (2): `HEADER_MARK`, `header_path`
-  - diag.kl (2): `suggest2`, `Source.line_text`
-  - doctest.kl (7): `TestOptions`, `DocTest`, `example_program`, `push_test`, `doc_tests`,
-    `run_tests`, `test_main`
-  - klfmt.kl (5): `format_text`, `same_tokens`, `line_starts`, `unified_diff`, `USAGE`
-  - lexer.kl (2): `text_of`, `utf8_len`
-  - lint.kl (10): `ALLOW`, `WARN`, `DENY`, `name`, `total`, `group`, `default_level`, `auto_fix`,
-    `summary`, `explain`
-  - lint_rules.kl (6): `UNREACHABLE_CODE`, `ABSURD_COMPARE`, `DEAD_CODE`, `SAME_OPERANDS`,
-    `IF_SAME_THEN_ELSE`, `NEEDLESS_RANGE_LOOP`
-  - loans.kl (1): `NO_LOAN`
-  - lsp_base.kl (7): `char_len`, `library_copy`, `Front`, `FRONT`, `view_file`, `FAILED`, `mod_at`
-  - lsp_common.kl (4): `last_segment`, `inst_text`, `inst_text_of`, `impl_trait_text`
-  - lsp_complete_traits.kl (2): `without_line`, `same_label`
-  - lsp_hover.kl (1): `describe`
-  - lsp_lifetimes.kl (4): `owner_eq`, `collapse`, `label_of`, `label_uses`
-  - lsp_log.kl (12): `F_ANALYSIS`, `F_REQUEST`, `F_WRITE`, `F_CRASH`, `F_RESTORE`, `F_ANSWERED`,
-    `F_PUBLISHED`, `F_NOTIFY`, `F_HANG`, `F_STALE`, `F_STALE_START`, `Faults.count_of`
-  - lsp_rename.kl (9): `What`, `Target`, `target_at`, `Shift`, `MapFile`, `Mapper`, `Edited`,
-    `Verified`, `same_def`
-  - lsp_server.kl (8): `slow_text`, `text_digest`, `LOST_EDIT`, `has_whole_text`, `carried`,
-    `Server.send`, `Server.invalidate`, `Server.main_of`
-  - lsp_sig.kl (1): `in_header`
-  - spill.kl (2): `none` (nothing uses it: delete), `create`
+- ~~**The pub items in the files int16 edits** (§139.4): 85 items no other module uses, to delete
+  (1) or make private (84) once int16 is merged (91 after the merge, §139.7; 77 after int17,
+  §144.1; the list by file is §139.4's).~~ Done in FX4 (SELF_HOSTING_PLAN §145): 74 made private,
+  2 removed (`spill.none`, `lsp_base.diagnostic`); `build.host_known` stays `pub` (super.kl uses
+  it since FX4). `unusedpub.py` now lists nothing.
 - **unusedpub.py is not a gate.** A `pub` item that loses its last outside user shows only when
   someone runs it; a lint (`dead_code` over pub items, for programs only) would be the lasting fix.
 - **FX2 review leftovers** (§139.6; none blocks):
@@ -5837,5 +5820,19 @@ Open:
     header: a type shown in a wrapped signature or a trait method's signature would read `local`.
     Exact today (no wrapped `pub fn`, one pub trait, constfold.kl `ConstEnv`); the compiler catches
     the rest.
-  - n7 (older than FX2): klk/tools/r4a_parity.py runs sessions without and with `KLK_LSP_R4A=1`,
-    but no klk/*.kl reads `KLK_LSP_R4A` any more, so its two runs are the same.
+  - ~~n7 (older than FX2): klk/tools/r4a_parity.py runs sessions without and with `KLK_LSP_R4A=1`,
+    but no klk/*.kl reads `KLK_LSP_R4A` any more, so its two runs are the same.~~ Done in FX4
+    (§145): the variable is gone from it, and `--klc-today` (a base build) is required.
+
+## FX4: the last clean-ups (2026-12-23, SELF_HOSTING_PLAN §145)
+
+Done: FX2's deferred unused `pub` items (74 made private, 2 removed; `unusedpub.py` lists none);
+FX1's watchdog default on an unknown machine; LINTREG's review nits N1 to N8 (`test fn
+registry_constants` for N5); FX2's review n7 (r4a_parity.py's dead `KLK_LSP_R4A`); the FX3
+review's m1 (textfmt.kl `dstr` on `utf8_len_at`; the three policies recorded) and n1 to n5.
+
+Open:
+- **Retiring or renaming a lint** (LINTREG review N2): the registry's `Lint` row has no field for
+  a retired lint or an alias, though invariant 38 promises both; ARCHITECTURE section 10 ("Adding
+  a lint") says to design the column with the first one.
+- FX2's n4 to n6 (unusedpub.py's limits, `--help-env` under a bad `KLC_HOST`) stay open above.

@@ -123,7 +123,7 @@ pub fn after_dot(n: str) -> str {
 }
 
 /// The last segment of a key or shown name (`geo.Vec2.len1` is `len1`).
-pub fn last_segment(n: str) -> str {
+fn last_segment(n: str) -> str {
     var i = n.len;
     while i > 0 && n[i - 1] != '.' && n[i - 1] != ':' {
         i -= 1;
@@ -728,7 +728,7 @@ pub fn bounds_text(a: *Analysis, p: i64) -> String {
 /// A trait instance as written (with its arguments and bindings): `ops.Add<Output = T>`,
 /// `Conv<i16>`; trailing arguments equal to their defaults (for `Self` = `self_ty`) left out, the
 /// bindings after.
-pub fn inst_text(a: *Analysis, inst: i64, self_ty: i64) -> String {
+fn inst_text(a: *Analysis, inst: i64, self_ty: i64) -> String {
     let tr = a.tys.inst_trait(inst);
     let args = a.tys.elems(a.tys.inst_args(inst));
     let binds = a.tys.binds_of(inst);
@@ -736,7 +736,7 @@ pub fn inst_text(a: *Analysis, inst: i64, self_ty: i64) -> String {
 }
 
 /// `inst_text` of a trait, its arguments and its bindings.
-pub fn inst_text_of(a: *Analysis, tr: i64, args: [dyn]i64, binds: [dyn]types.Pair, self_ty: i64) -> String {
+fn inst_text_of(a: *Analysis, tr: i64, args: [dyn]i64, binds: [dyn]types.Pair, self_ty: i64) -> String {
     let name = trait_name(a, tr);
     if tr < 0 || tr >= lsp_base.top(a).traits.defs.len {
         return name;
@@ -868,7 +868,7 @@ pub fn impl_words(a: *Analysis, i: i64) -> String {
 
 /// The trait an `impl` implements, with its arguments: `From<i16>`, `ops.Mul<i32>`; the trailing
 /// ones equal to their defaults left out.
-pub fn impl_trait_text(a: *Analysis, i: i64) -> String {
+fn impl_trait_text(a: *Analysis, i: i64) -> String {
     if i < 0 || i >= lsp_base.top(a).traits.impls.len {
         return [];
     }

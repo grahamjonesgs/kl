@@ -146,7 +146,7 @@ impl Lines {
 }
 
 /// The bytes of the UTF-8 character starting with byte `b`.
-pub fn char_len(b: u8) -> i64 {
+fn char_len(b: u8) -> i64 {
     if b < 0x80 {
         1
     } else if b >= 0xF0 {
@@ -314,7 +314,7 @@ fn create_dir_all(dir: str) {
 
 /// The copy of klc's library `name` with text `text`, written if it isn't there: in a directory
 /// named after an FNV-1a hash of the text, written whole (a temporary file renamed).
-pub fn library_copy(name: str, text: str) -> String {
+fn library_copy(name: str, text: str) -> String {
     var hex: String = [];
     textfmt.hex16(&hex, textfmt.fnv(text));
     let dir = paths.join(library_dir()[..], hex[..]);
@@ -577,7 +577,7 @@ pub struct LabelInfo {
 
 /// What the front end's hook kept of the merged module for the analysis being made
 /// (`capture`).
-pub struct Front {
+struct Front {
     m: ast.Module,
     mm: merge.Modules,
     tree: ast.Ast,
@@ -586,7 +586,7 @@ pub struct Front {
 }
 
 /// The hook's capture, for the analysis being made.
-pub var FRONT: Option<Front> = None;
+var FRONT: Option<Front> = None;
 
 /// Keep what the methods need of the merged module (pipeline.kl's `LSP_FRONT_HOOK`, through
 /// lsp_symbols.kl's `outline`): the module, its modules and names, the tree without the bodies'
@@ -998,7 +998,7 @@ pub fn set_view(a: *Analysis, m: i64, uri: str) -> bool {
 /// The file `set_view` sees as module `m`'s document at `path`: the part file whose path it is (a
 /// `part NAME;` of the module), else the module's own file; its index in `a.src.files`, or -1 (no
 /// module `m`).
-pub fn view_file(a: *const Analysis, m: i64, path: str) -> i64 {
+fn view_file(a: *const Analysis, m: i64, path: str) -> i64 {
     if m <= 0 || m >= a.mods.len {
         return -1;
     }
@@ -1165,7 +1165,7 @@ pub fn reads_made() -> i64 {
 }
 
 /// The message of a failed analysis: the checker hit an internal error on the document.
-pub let FAILED: str = "klc's checker failed on this file (an internal error); please report it";
+let FAILED: str = "klc's checker failed on this file (an internal error); please report it";
 
 /// Analyse a document's text: `open` holds the open documents' texts, read for the modules.
 /// `context`, the other modules of the open program this document is a module of, loaded for
@@ -1718,14 +1718,9 @@ fn unnecessary(k: i64) -> bool {
 
 /// One diagnostic (`diagnostics`): a note with a place becomes relatedInformation, one without
 /// goes into the message as `= note: ...`; a problem of a module that isn't open is shown at the
-/// `use` that brings it in.
-pub fn diagnostic(a: *const Analysis, d: *const Diag) -> Shown {
-    shown_diag(a, d, false)
-}
-
-/// `diagnostic`; `rule`: the lint pass's (`source` "klc lint"). In a linted analysis a named
-/// warning (a rule's, or one of the compiler's own) carries its name as its `code`, and tags as
-/// `unnecessary` says.
+/// `use` that brings it in. `rule`: the lint pass's (`source` "klc lint"). In a linted analysis a
+/// named warning (a rule's, or one of the compiler's own) carries its name as its `code`, and tags
+/// as `unnecessary` says.
 fn shown_diag(a: *const Analysis, d: *const Diag, rule: bool) -> Shown {
     var msg = d.msg.clone();
     var related: [dyn]Json = [];

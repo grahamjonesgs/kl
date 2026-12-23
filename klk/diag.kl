@@ -140,7 +140,7 @@ impl Source {
     /// The text of file `k`'s 1-based line, without its newline (and the one `\r`
     /// of a CR LF), and the first line without a byte order mark. A lone CR (at the end of the
     /// file, or before a CR LF) is kept: it is what a lexer error points at, and `echo` shows it.
-    pub fn line_text(self, k: i64, line: i64) -> str {
+    fn line_text(self, k: i64, line: i64) -> str {
         let f = &self.files[k];
         var start = f.line_starts[line - 1];
         if line == 1 {
@@ -172,7 +172,8 @@ pub fn is_continuation(b: u8) -> bool {
 /// The length (1 to 4) of the valid UTF-8 character that starts at byte `i` of `s`, or 0 if none
 /// does: at a continuation byte, a byte that starts no character (0xc0, 0xc1, 0xf5 to 0xff), a
 /// lead byte without all its continuation bytes, an overlong form, a surrogate or a code point
-/// past U+10FFFF. paths.kl `valid_up_to`, the lexer and json.kl `quote` judge UTF-8 by it (FX3).
+/// past U+10FFFF. paths.kl `valid_up_to`, the lexer and json.kl `quote` judge UTF-8 by it (FX3),
+/// and textfmt.kl `dstr` (FX4); textfmt.kl `lossy` keeps a copy for Rust's grouping.
 pub fn utf8_len_at(s: str, i: i64) -> i64 {
     let b = s[i];
     if b < 0x80 {
@@ -377,10 +378,10 @@ fn render_one(out: *String, src: *const Source, span: Span, kind: str, msg: str)
 /// The most columns of a source line a diagnostic echoes. A longer line is shown as a window of
 /// it around the caret, `...` marking each end that is cut (a minified or generated file's line
 /// can be megabytes).
-pub let ECHO_CAP: i64 = 400;
+let ECHO_CAP: i64 = 400;
 
 /// A source line as a diagnostic echoes it, and its caret: `pad` columns, then `width` carets.
-pub struct Echo {
+struct Echo {
     text: String,
     pad: i64,
     width: i64,
@@ -402,7 +403,7 @@ fn echo_cols(text: str, at: i64) -> i64 {
 /// the line break): a tab as one space, a control character as `\xHH`, at most `ECHO_CAP`
 /// columns (a window that holds the caret's start). A line within the cap and without control
 /// characters is echoed as it is, the caret `c0` columns in.
-pub fn echo(text: str, c0: i64, width: i64) -> Echo {
+fn echo(text: str, c0: i64, width: i64) -> Echo {
     // Each character's first byte.
     var starts: [dyn]i64 = [];
     for i in 0..text.len {
@@ -755,7 +756,7 @@ pub fn suggest(name: str, candidates: []const String) -> Option<String> {
 
 /// `suggest` of the candidates `xs` then `ys`, as one list (the checker's locals and its cached
 /// items, SH6f1).
-pub fn suggest2(name: str, xs: []const String, ys: []const String) -> Option<String> {
+fn suggest2(name: str, xs: []const String, ys: []const String) -> Option<String> {
     if starts_with(name, "kl__") {
         return None;
     }

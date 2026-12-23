@@ -6,11 +6,15 @@
 //! it in every command, so a program that `klc lint` reads builds with `klc build` too). It
 //! names klc's own warnings too (L7, the lint design's 2.9: `own`), which `Diag.lint_warning`
 //! makes and an `#[allow]` around silences (diag.kl `Diags.push`). The rules themselves, their
-//! long explanations (`--explain`) and their fixes are klc-tools' (lint_rules.kl, lint.kl).
+//! long explanations (`--explain`) and their fixes are klc-tools' (lint_rules.kl, lint.kl). klc
+//! carries the one-line summaries too (about 2 KB, more than lint design 2.2's few hundred
+//! bytes; only klc-tools reads them: `--list`, the editor's completion).
 //!
 //! Append-only: a shipped name is never removed or renamed, since `klc build` refuses an unknown
 //! lint name and a program naming it would stop building. A lint that goes stays here as retired
-//! (accepted, never reported); a rename keeps the old name as an alias. The table's order is
+//! (accepted, never reported); a rename keeps the old name as an alias. (A `Lint` row has no
+//! field for either yet: the first retirement or rename designs it; ARCHITECTURE.md section 10,
+//! "Adding a lint".) The table's order is
 //! `klc lint --names`'s, which tests/lint/registry.txt holds (expect.py's `lint` gate fails if a
 //! stored line is gone or moved); `--list` shows the rules first, then klc's own warnings, each
 //! in this order. A new lint takes the next number: its constant, `COUNT` one more, its row at
@@ -147,7 +151,8 @@ let TABLE: [COUNT]Lint = [
     Lint { id: NEEDLESS_VAR_SELF, name: "needless_var_self", group: "clarity", level: WARN, own: false, fix: true, summary: "a method takes `var self` but never changes `self`" },
 ];
 
-/// The `k`th lint's name (0 <= k < COUNT).
+/// The `k`th lint's name. This accessor and the five after it take 0 <= k < COUNT (a lint's
+/// constant, or `find`'s answer once checked): any other `k` is the caller's bug, and panics.
 pub fn name(k: i64) -> str {
     TABLE[k].name
 }
@@ -157,11 +162,8 @@ pub fn group(k: i64) -> str {
     TABLE[k].group
 }
 
-/// The level of the `k`th lint when nothing sets it (ALLOW for a number that is no lint).
+/// The level of the `k`th lint when nothing sets it.
 pub fn default_level(k: i64) -> i64 {
-    if k < 0 || k >= COUNT {
-        return ALLOW;
-    }
     TABLE[k].level
 }
 

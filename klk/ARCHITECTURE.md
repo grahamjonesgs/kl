@@ -966,8 +966,10 @@ violation looks like. The references name klk modules; the plans' wording is in 
     what the table says). Relied on: a program that names a lint in `#[allow(NAME)]` keeps
     building with every later klc (`klc build` refuses an unknown name), and `klc` loads no
     tool's module through it (invariant 13). A lint that goes stays as retired; a rename keeps
-    the old name as an alias. The numbers are internal (`Diag.lint`, `Found.lint`, the levels):
-    every output names the lint.
+    the old name as an alias (the table has no column for either yet: "Adding a lint", section
+    10). The numbers are internal (`Diag.lint`, `Found.lint`, the levels): every output names the
+    lint. Cost: klc carries the table with its one-line summaries (about 2 KB), which only
+    klc-tools reads (`--list`, the editor's completion).
 39. **klk, lib/, examples, tests/libtests and the guide's programs are lint-clean.**
     Established: L5 (SELF_HOSTING_PLAN §111), lib/ by L8 (§122, `klc lint --lib`, with no
     allowance): klk/.kllint and docs/guide/.kllint list the only allowances, and
@@ -1011,6 +1013,11 @@ violation looks like. The references name klk modules; the plans' wording is in 
 3. The rule: in lint_rules.kl, add the constant to its `use lintnames.{...}` and push `Found`s
    with it (a fix's edits in the `Diag`, `auto` when `--fix` may apply it). One of klc's own
    warnings instead: `Diag.lint_warning(lintnames.NAME, ...)` where the checker finds it.
+   Optional hooks, by lint, where the new one needs them: lsp_base.kl `unnecessary` if the editor
+   should grey out its code (an unused or unreachable thing); lint.kl's editor-only fix probes
+   (`editor_end`'s `probes`, `round_fixes`' `probe`: `single_match`, `question_mark`) if its fix
+   is offered by the editor but not applied by `--fix`; lint.kl `dropped`, whose special case
+   (`needless_var_self`) judges a fix that can make another of the lint's diagnostics appear.
 4. The records: its line at the end of tests/lint/registry.txt (as `klc lint --names` prints
    it), its row in the guide's table (docs/guide/22-editing-and-debugging.md: the rules' or klc's
    own warnings'), a tests/lint program with its `// lint:` marks (and `// lint-run` if it has a
@@ -1019,6 +1026,11 @@ violation looks like. The references name klk modules; the plans' wording is in 
    `--explain`, its tests/lint files) for `--update`.
 5. klk and the repository stay lint-clean (invariant 39): `klc lint -D warnings klk/main.kl
    klk/tools.kl` and lint-repo.sh; a lint that fires there is fixed or argued for in a `.kllint`.
+
+Retiring or renaming a lint (invariant 38: a retired one is accepted and never reported, a
+rename keeps the old name as an alias) needs a column the table does not have yet: today a
+retired row would still show in `--list` and need its `EXPLAIN` and guide rows, and an alias
+would be a second lint with a level of its own. Design it with the first one.
 
 ### Fixing a checker bug
 

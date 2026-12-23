@@ -24567,3 +24567,107 @@ The stage-2 peaks are within the range of the last runs (FX2's 110,356 / 111,716
 P1f's review was running alongside this merge; any comment-wording fixes it asks for come as a
 separate small step.
 
+## 145. FX4: the last clean-ups (2026-12-23)
+
+Branch `fx4` (worktree ~/Documents/src/kl-fx4; scratch ~/.cache/kl-fx4-tmp) from int18 31db2f74
+(main 9f50901b with P1g, §140.5, and FX3, §142/§143). The deferred items of FX2 (§139.4), FX1's
+watchdog default, LINTREG's review nits (~/.cache/kl-lintreg-review/review.md), FX2's review n7,
+and the FX3 review's minor and nits (~/.cache/kl-fx3-review/review.md), added during the step.
+
+### 145.1 The deferred unused pub items
+
+`unusedpub.py` on int18 listed 77 items, all in the files FX2 had left to int16 (§139.4, §139.7;
+§144.1's 78 less `Cov.total`, which int17 made private): 73 `local`, 2 `tool-local`, 2 `unused`.
+
+- **Made private (74):** the 73 `local` but `build.host_known`, and the two `tool-local` ones,
+  checked by hand: `lsp_base.FRONT` is named in ARCHITECTURE.md's invariants as a global the
+  language server keeps, not as an outside use; `lsp_server.Server.send` matches `.send` in the
+  tools' Python and Rust (their own sockets and channels) and a comment of the frozen copy
+  (tests/fmtmut/klk-sources.txt), never klk's method. By file: build.kl 3, diag.kl 5,
+  doctest.kl 7, klfmt.kl 5, lexer.kl 2, lint.kl 3 (`ALLOW`, `WARN`, `DENY`), loans.kl 1,
+  lsp_base.kl 6, lsp_common.kl 4, lsp_complete_traits.kl 2, lsp_hover.kl 1, lsp_lifetimes.kl 4,
+  lsp_log.kl 12, lsp_rename.kl 9, lsp_server.kl 8, lsp_sig.kl 1, spill.kl 1.
+- **Removed (2):** `spill.none` (nothing makes an empty spill file: `spill.choose` always gives
+  one; the comments that named it, in spill.kl and lower.kl, now say "the empty File" or "a File
+  not open"), and `lsp_base.diagnostic` (a wrapper of `shown_diag` nothing called; its comment
+  joined `shown_diag`'s).
+- **Kept pub (1):** `build.host_known`, which super.kl now calls (145.2).
+- **Shown: none.** No type among them is shown by an item that stays pub: the compiler refused
+  nothing, and `dead_code` found nothing newly private and unused (`klc lint -D warnings` silent).
+
+`unusedpub.py` now lists nothing (its `--all` still lists the 167 `shown` types of the other
+files, as before).
+
+### 145.2 The watchdog default on an unknown machine
+
+super.kl set `wd_board` from `build.host()[..] == "klausscpu-linux"`; since FX1, `build.host()`
+stops klc on a machine that is neither host, so `klc lsp` there would have ended at its start.
+Now `on_board(build.host_known())`: `Ok("klausscpu-linux")` is the board, anything else (another
+host, or `Err`, an unknown machine) is not, so the watchdog is on there as on the PC.
+`test fn watchdog_default_hosts` covers the four cases. (An end-to-end test would need a machine
+whose `arch` is neither: `KLC_HOST` accepts only the two hosts, so it can't fake one.)
+
+### 145.3 LINTREG's review nits
+
+- **N1** lintnames.kl's header and invariant 38: klc carries the one-line summaries too (about 2
+  KB, more than the lint design 2.2's few hundred bytes); only klc-tools reads them.
+- **N2** invariant 38, lintnames.kl's header and "Adding a lint" (ARCHITECTURE section 10): a
+  retired lint or an alias needs a column the table does not have yet (a retired row would show
+  in `--list` and need `EXPLAIN` and guide rows; an alias would be a second lint with its own
+  level): designed with the first one. An OPEN_ITEMS entry (FX4) keeps it.
+- **N3** "Adding a lint" step 3 lists the optional per-lint hooks: lsp_base.kl `unnecessary`
+  (greyed code), lint.kl's editor-only fix probes (`editor_end`'s `probes`, `round_fixes`'
+  `probe`), and `dropped`'s special case (`needless_var_self`).
+- **N4** lint.kl `level_at`: "its lintnames.kl constant", not "this table's index".
+- **N5** lint.kl `test fn registry_constants` reads klk/lintnames.kl (from the repository root,
+  as `registry_files`) and checks each lint constant (`pub let NAME: i64 = N;`, the levels and
+  `COUNT` aside): below `COUNT`, its row's name in capitals, and `COUNT` of them. A constant
+  added without `COUNT` and a row now fails a test, not the first time the lint fires.
+- **N6** `default_level`'s bounds check is dropped: like `name`, `group`, `own`, `has_fix` and
+  `summary`, it takes 0 <= k < COUNT (every caller passes a constant or a checked `find`), and
+  an out-of-range `k` panics. `name`'s comment says so for the six.
+- **N7** `test fn editor_levels`: one `k` (`lintnames.NOOP_DROP`); the `nd`/`lookup` pair was the
+  same number since LINTREG.
+- **N8** expect.py: `registry_problems` and `LINT_NAMES` read tests/lint/registry.txt in a `with`
+  (no ResourceWarning under `-W error`).
+
+### 145.4 FX2's n7 and the FX3 review
+
+- **FX2 n7:** r4a_parity.py no longer sets or clears `KLK_LSP_R4A` (no klk/*.kl reads it since
+  R4b, §123), so its two replays are of two builds: `--klc-today` (a base build) is now required.
+  klk/tools/README.md says so.
+- **FX3 m1, one validator where it changes nothing stored:** textfmt.kl `dstr` (Rust's `{:?}`, in
+  the dumps and hirio.kl) had a lenient copy of the table, `utf8_len`, which took an overlong form
+  (E0 80 80), a surrogate (ED A0 80) or F4 90 80 80 as a character and decoded it (`\u{0}`,
+  `\u{d800}`): an overlong NUL even read back from hirio's text as one byte, not three. It now
+  calls diag.kl `utf8_len_at`, and such bytes are written as they are, as the other invalid
+  bytes always were; `utf8_len` went. No stored record holds such bytes (no test program or
+  library text writes them; the gates show no difference). `test fn debug_strings` covers them.
+  The three ways the same bad bytes are still treated, on purpose:
+  - the lexer (FX3): one error per run (a bad byte, or a lead byte with the continuation bytes it
+    got, plus the continuation bytes after it);
+  - json.kl `quote`: one `�` per byte (`\xe2\x82` two), the simplest way to keep the
+    server's JSON UTF-8;
+  - textfmt.kl `lossy`: one U+FFFD per maximal invalid subpart (`\xe2\x82` one), Rust's
+    `String::from_utf8_lossy`, for arguments and paths shown as the retired Rust klc showed them
+    (stored records hold them). It keeps its own copy of the table, since that grouping needs how
+    far a bad sequence got, which `utf8_len_at` doesn't say; it judges validity the same.
+- **n1** lexer.kl `char_at` at invalid UTF-8 stops klc (`diag.internal_error`) instead of giving
+  an empty str that would leave the position unmoved and lex for ever.
+- **n2** the lexer's message is D3's form now, `invalid UTF-8 (byte 0xff)` (was
+  ``(byte `\xff`)``): D3's is in stored records (tests/expect/cli.txt), the lexer's in none (only
+  its unit tests), so the lexer moved. Both are ASCII.
+- **n3** `bad_utf8` is computed once per error: `bad_utf8_error(i, n)` takes its length.
+- **n4** lex_invalid_utf8: `"\\\xc3" x`, a valid lead byte after a backslash cut short by the
+  closing quote: one error at 2..3, the string kept.
+- **n5** json.kl `quote`'s comment: one `�` a byte, unlike the lexer and `lossy`.
+
+### 145.5 IR
+
+klk's IR, the base (int18) and this tree built by the same klc (FX3's), both programs and
+targets, compared with irnorm.py (masking the five files whose lines moved): before the FX3
+items, the differences were exactly `spill.none` and (klc-tools) `lsp_base.diagnostic` gone,
+`lintnames.default_level` without its check (N6), and (klc-tools) `super.run` and the new
+`super.on_board` (145.2); the 74 dropped `pub`s change no byte. The FX3 items add
+`textfmt.dstr` (and `utf8_len` gone) and the lexer's message and `char_at`. Plain programs' IR
+doesn't change (the expect gate's IR digests).

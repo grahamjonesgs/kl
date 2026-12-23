@@ -208,7 +208,7 @@ pub fn failed_text(method: str) -> String {
 /// `secs` seconds (`Server.slow`).
 /// RN (SELF_HOSTING_PLAN §132): `secs` below 0 is minus the signal that killed the analysis from
 /// outside (super.kl `outside`), failed at its text as a stopped one is.
-pub fn slow_text(secs: i64) -> String {
+fn slow_text(secs: i64) -> String {
     if secs < 0 {
         return format("klc's analysis of this file was killed by signal ", -secs, " ", killed_why(-secs), "; edit the file to try again");
     }
@@ -253,7 +253,7 @@ pub fn killed_warning(sig: i64, n: i64, limit: i64) -> String {
 /// C2: the digest that the `A` and `R` lines carry of a document's text and the target it is
 /// analysed for (FNV-1a of each, 32 hex digits): a stopped analysis is tried again at another
 /// text, or for another target.
-pub fn text_digest(text: str, target: str) -> String {
+fn text_digest(text: str, target: str) -> String {
     var out: String = [];
     textfmt.hex16(&out, textfmt.fnv(text));
     // (L2: an analysis with lints off is another analysis; with them on, as before L2.)
@@ -280,7 +280,7 @@ pub fn lint_setting(p: *const Json, keys: []const str) -> Option<bool> {
 }
 
 /// C1: the failed analysis' message of a document whose edit was lost (`Server.lost`).
-pub let LOST_EDIT: str = "klc lsp lost an edit of this file after an internal error; edit it once more to resynchronise";
+let LOST_EDIT: str = "klc lsp lost an edit of this file after an internal error; edit it once more to resynchronise";
 
 /// C1: the answer to a request about a document whose didOpen was lost (`Server.lost_open`).
 /// Under full sync the next keystroke's whole-text didChange opens it (`notification`), as a
@@ -300,7 +300,7 @@ pub fn lost_warning(uri: str, open: bool) -> String {
 }
 
 /// Does a didChange's `contentChanges` hold a change without a range (the whole text)?
-pub fn has_whole_text(p: *const Json) -> bool {
+fn has_whole_text(p: *const Json) -> bool {
     if let Some(cs) = p.get("contentChanges") {
         if let Some(list) = cs.arr() {
             for ch in list.iter() {
@@ -606,7 +606,7 @@ impl Server {
     /// Sends a message, framed. A `write:` fault's answer: alone, replaced by the internal error
     /// (`failed_text`), as for a request's death; under the supervisor, the worker dies after the
     /// header and half the body.
-    pub fn send(var self, msg: Json) {
+    fn send(var self, msg: Json) {
         if self.replaying {
             return;
         }
@@ -814,7 +814,7 @@ impl Server {
 
     /// Every analysis dropped, and every document's diagnostics published again (a new target;
     /// any change under `KLK_LSP_NOCACHE=1`, as the server did before R2).
-    pub fn invalidate(var self) {
+    fn invalidate(var self) {
         for i in 0..self.docs.len {
             self.docs[i].analysis = None;
             self.unrestore(i);
@@ -1377,7 +1377,7 @@ impl Server {
     }
 
     /// Does document `k`'s text declare `fn main` (a program)? Parsed once a text.
-    pub fn main_of(var self, k: i64) -> bool {
+    fn main_of(var self, k: i64) -> bool {
         if self.docs[k].main < 0 {
             self.docs[k].main = if lsp_base.has_main(self.docs[k].text[..]) { 1 } else { 0 };
         }
@@ -1823,7 +1823,7 @@ pub struct Carried {
 /// document and gives those of the restore's analyses in the restore, `r`): `{"r":[[PATH, KIND,
 /// WHY, LEN, H, G], ...], "p": PROGRAM or null, "x": [CONTEXT...]}`, a read's `Found` with its
 /// two 64-bit digests in hexadecimal (a JSON number is an f64).
-pub fn carried(a: *const Analysis) -> Json {
+fn carried(a: *const Analysis) -> Json {
     var rs: [dyn]Json = [];
     for r in a.reads.iter() {
         var h: String = [];

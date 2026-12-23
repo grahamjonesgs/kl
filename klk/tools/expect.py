@@ -1930,7 +1930,8 @@ def registry_problems(out):
     first lines of `klc lint --names`, in order (a name removed, renamed or moved fails), and the
     file must hold them all (a new name is added to it in the same change)."""
     have = [ln for ln in out.split('\n') if ln]
-    stored = [ln for ln in open(LINT_REGISTRY, encoding='utf-8').read().split('\n') if ln and not ln.startswith('#')]
+    with open(LINT_REGISTRY, encoding='utf-8') as f:
+        stored = [ln for ln in f.read().split('\n') if ln and not ln.startswith('#')]
     probs = []
     if have[:len(stored)] != stored:
         for i, ln in enumerate(stored):
@@ -1944,8 +1945,8 @@ def registry_problems(out):
 
 # klc lint's names, each with its `--explain` record: tests/lint/registry.txt's (the registry,
 # klk/lintnames.kl, which lint.kl's `test fn registry_files` holds it to; LINTREG, §141).
-LINT_NAMES = [ln.split()[0] for ln in open(LINT_REGISTRY, encoding='utf-8')
-              if ln.strip() and not ln.startswith('#')]
+with open(LINT_REGISTRY, encoding='utf-8') as _f:
+    LINT_NAMES = [ln.split()[0] for ln in _f if ln.strip() and not ln.startswith('#')]
 
 
 def lint_fix_lines(ctx, err, extra=(), pat=LINT_FIXED):
