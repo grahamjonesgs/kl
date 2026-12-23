@@ -24222,6 +24222,284 @@ lspgold and expect record (the plain programs' IR digests among them) is as stor
 IR changed. The full gates (frozen, selfcheck, props, fixedpoint `--dumps`, suite, unitgold,
 lspnocache) are not run here.
 
+## 142. UT1: lexer and parser unit tests (2026-12-23)
+
+The Fable review (~/.cache/kl-fable3/review.md, top-10 item 10 and m10) found no unit test for
+klk/lexer.kl or klk/parser.kl: the corpus was the only net. UT1 adds 61 `test fn`s (345
+assertions) at the end of those files and of paths.kl. Only tests and test helpers were added;
+compiler behaviour is unchanged.
+
+### 142.1 The helpers, and what test code may not do
+
+A test states what was lexed or parsed as text. The lexer's helpers are `Lexer`'s functions
+`ut_toks`, `ut_shown` (`id:x int:31 <<= str:a\x0ab ...`), `ut_clean` (also asserts no
+diagnostic), `ut_errors`/`ut_errors_at` (`LO..HI MESSAGE` lines) and `ut_spans`. The parser's are
+`Parser`'s functions `ut_of` (a `Parser` holding the tree, symbols and diagnostics, with the module
+written to an out-parameter), `ut_expr` (an expression as a prefix form: `a + b * c` is `(+ a (* b
+c))`), `ut_body`, `ut_clean`/`ut_items` (one line per use, part and item; `broken:` names the
+items that failed), `ut_errors`/`ut_errors_of`, `ut_fn_body` and `ut_roles` (the formatter's token
+roles), and the printers `ut_ex`, `ut_blk`, `ut_stmt`, `ut_pat` and `ut_item`. Types are printed
+with `type_text` and bounds with `bound_text`.
+
+Every build checks test fns, even though only `klc test` lowers them. So a normal build's IR stays
+byte-identical only if the test code follows these rules, and the first attempt broke them:
+
+- A helper is a method, never a top-level function. mono.kl `reached` keeps every top-level
+  non-generic function, but keeps a method only when something it keeps calls it.
+- Test code makes no type of its own. Every type the checker interns is declared in the IR, in the
+  order it is first met. The first attempt's helper structs (`Lx`, `Pt`) added two declarations.
+  `.iter()` over a `[dyn]Token`, `Use`, `Part` or `Attributed`, first met in a test, moved four
+  `Iter` and `Option<*const _>` instances and their functions. A `(Tok, Tok)` match moved one
+  closure type in klc-tools. The helpers now hang off `Lexer` and `Parser` and use index loops,
+  and the tests use no new tuple.
+
+ARCHITECTURE section 8, item 3, states these rules.
+
+### 142.2 The tests, by area
+
+- **Lexer (22, lexer.kl):**
+  - every keyword, and the contextual words as names;
+  - every punctuation token (each token's `text_of` is the source under its span), and longest
+    match first;
+  - integers: decimal, `0x`/`0b`/`0o`, `_`, 64-bit overflow (reported once, value 0), bad digits,
+    no digits, no suffixes;
+  - floats: exponents, `_`, a float that is not one (`1.`, `t.0.1`, `1..2`, `0x1.5`), too large
+    for f64, letters after it;
+  - chars and labels (`'a'` against `'a`), and the char errors;
+  - strings and every escape; unknown escapes (ASCII, non-ASCII, a control character echoed
+    `\xHH`), a bad `\x`, unterminated strings and escapes;
+  - comments: line, nested block, `///`, `//!`, `/** */`, unterminated;
+  - FX1's rules: a lone CR (the first only; in white space, comments and at the end; kept inside
+    literals), a BOM only at the start, control characters echoed;
+  - unexpected characters, ASCII and multi-byte;
+  - invalid UTF-8: a stray continuation byte, and a bad lead byte;
+  - spans, Eof and the base offset;
+  - line and column (diag.kl `locate`) after CR LF, multi-byte characters, a tab, the BOM and a
+    second file;
+  - `describe`;
+  - errors keep going.
+- **D3 (1, paths.kl):** `utf8_error`'s FILE:LINE:COL and byte: a bad byte, after `é`, a sequence
+  cut short after CR LF, a surrogate, a lone continuation byte.
+- **Parser (38, parser.kl):**
+  - precedence from `||` to postfix, and associativity;
+  - unchainable comparisons and ranges, and range ends;
+  - casts (`as` then `<` compares);
+  - postfix chains (calls, fields, `t.0.1`, indexes, slices, `.<T>`, `?`);
+  - Rust's `::<` (reported with a fix, read as `.<`), tuple indexes;
+  - every primary form;
+  - the struct-literal restriction in conditions;
+  - every statement form and every compound assignment;
+  - let patterns and let-else;
+  - loops and labels: `while`, `while let`, `for` over a range with `rev`/`step_by` or anything
+    else, labelled blocks, `unsafe`, `critical`;
+  - `match` with every pattern kind (or-patterns, ranges, `@`, struct, variant, tuple, rest,
+    literals, guards) and the pattern errors (float, `...`, `..=` without an end, a bound in
+    parentheses, type arguments);
+  - closures (`move`, typed parameters, a return type without a block, an assignment body, `move`
+    as a name);
+  - `?` and `wait change`;
+  - every item form: functions (`pub`, `test`, `unsafe`, `extern` with `...`, `export`,
+    `#[intrinsic]`), structs, unions, enums with values and tags, globals (`shared`, `extern`),
+    traits (defaults, supertraits, associated types and constants), `impl`s (generic, `where`,
+    inherent constants), devices, handlers, `use`, `part` and `part of`;
+  - types as written; generics, `where`, lifetimes and `T: 'a`; receivers;
+  - attributes and `Module.attributed`;
+  - the token roles `klc fmt` reads;
+  - recovery: one error per bad statement, item or arm, and parsing goes on (`broken`, a match's
+    broken flag, an unclosed block, a missing `;` shown after the previous token);
+  - the item, impl, trait, fn, generic, statement, part and use errors;
+  - spans of names, blocks, binary operands, parentheses, patterns and methods;
+  - the nesting limit (500 levels parse, 600 give one error);
+  - the chain height limit (`set_height(100)`: 100 links parse, 101 give one error).
+
+### 142.3 What the tests found
+
+Nothing here was fixed (the brief says no behaviour change). Each test states the current
+behaviour, with a comment. (FX3, §143, fixed both bugs; §142.5 corrects the UTF-8 one's scope.)
+
+- **Minor parser bug: a second error after the nesting limit in blocks.** 520 nested `{` give two
+  errors: the limit, then `expected fn ... found }` at the top level. `block` takes its `{` before
+  `enter` refuses, so `sync_stmt` counts one `{` fewer than it skips and the blocks close one `}`
+  early. Nested parentheses give the one error they should (parse_nesting_limit).
+- **Lexer, invalid UTF-8 (reached only by `klc fmt` and the language server, since D3 refuses such
+  a file before lexing):**
+  - a bad lead byte is taken as a character of the length it claims, so `\xffbcd` is one error
+    token and swallows `bcd`;
+  - the message quotes the raw byte;
+  - a stray continuation byte is shown as `?`, one byte, as the Rust klc showed it
+    (lex_invalid_utf8).
+- Not bugs, but recorded:
+  - an integer with a bad digit keeps its good digits' value (`1u8` is 18), and the error stops
+    the build;
+  - `type_text` prints an array's length as `_`;
+  - `self: box P` is refused with the method kept;
+  - a trait's or an `impl`'s functions come before it in `Module.items`;
+  - the `>` of `<T as Tr>` has the role AngleClose.
+
+### 142.4 Checks
+
+| check | result |
+|---|---|
+| `bootstrap/build.sh` (under the lock) | the fixed point holds: x86_64-linux 84,417,594 bytes, klausscpu-linux 84,418,303 |
+| normal builds' IR against fcdb7579's sources (the same klc, `--emit-ll`, klk/main.kl and klk/tools.kl at both targets) | byte-identical, all four |
+| `klc lint -D warnings klk/main.kl klk/tools.kl` | silent |
+| `klc fmt --check klk/*.kl` | clean |
+| `sh6.py sites` | sh6-sites.txt unchanged (306 sites; no line moved: everything was added at the files' ends) |
+
+gates.sh `--only build-info,expect,unittests,unitgold,lintrepo,fixedpoint`, run under the lock:
+**PASS**.
+
+| gate | result |
+|---|---|
+| build-info | current |
+| expect | 26,059 jobs, 0 differ |
+| lintrepo | clean |
+| unitgold | 777 programs, 0 differ |
+| unittests | klk/main.kl 85 passed (24 before), klk/tools.kl 100 passed (39 before) |
+| fixedpoint | holds |
+
+The full gates were not run, because the brief stops before them.
+
+### 142.5 Review fix-ups (on branch fx3)
+
+The review (approve with changes; ~/.cache/kl-ut1-review/review.md) found no blocker or major. It
+broke the code deliberately 10 times; 6 were caught. The fix-ups are on branch fx3 with FX3's
+fixes (§143), which replaces ut1 for merging.
+
+- **m1, tests that could pass without checking:** parse_spans_of_nodes and parse_attributes
+  took the tree apart with `let PAT = x else { return };`, so a tree of another shape passed. Each
+  is now `else { panic("expected ...") }`.
+- **m2, recovery at `let`/`var`:** parse_recovery_one_error_per_statement now has a bad statement
+  without its `;` before a `let` and before a `var` (one error each, both kept), and a bad item
+  before a top-level `let` and a `var` (both kept). Deleting either stop (`sync_stmt`,
+  `sync_item`) now fails it.
+- **m3, the struct-literal restriction lifted by `block`:** the review's case `if c { S { a: 1 }
+  }` does not test it: the head's restriction ends with the head (`expr_ns` restores it), so the
+  body never needs lifting. `block` matters for a block *inside* a head:
+  parse_struct_literal_restriction now has `if { S { a: 1 } }.ok { 1 }`, `while unsafe { let s =
+  S { a: 1 }; s.ok } { }` and `match { S { a: 1 } } { _ => 0 }`, which fail with the line
+  removed.
+- **m4, devices:** `ut_item` prints a device whole (the new `ut_reg`): every register's modes and
+  types, offset, attributes and fields (`bit N`, `bits HI..LO`, `as T`), every interrupt's source
+  and `ack`. The new parse_device_registers checks two-mode registers, attributes, fields and
+  `ack`; 13 reg_decl, field and irq errors through `ut_device_error` (one error each, the item
+  after the device kept); and the RegColon and Reg roles. A hi/lo swap now fails it, and
+  parse_devices_handlers_uses_and_parts.
+- **m5, ARCHITECTURE section 8 item 3:** only an inherent method is lowered when called; a
+  trait-impl method always is (mono.kl `reached` keeps every `impl_fns` entry), so test code
+  adds no `impl Trait`; the rule is "no type that test code meets first" (it adds or moves
+  lines); and nothing enforces it, so after adding tests to a module normal builds compile, the
+  IR is compared by hand, with and without them (stated there, with the commands).
+- **m6, the UTF-8 bug's scope:** a valid lead byte without its continuation bytes swallowed the
+  bytes after it too (`\xc3a` ate the `a`); `utf8_len` gave every byte from 0xf0 up 4, 0xf8 to
+  0xff included, which claim nothing in UTF-8; and the raw byte in the message could reach the
+  language server's JSON as invalid UTF-8. FX3's fix covers all three (§143).
+- **n7:** `ut_of`'s field list stays (`parse`'s `Parser` doesn't outlive it); a comment says why,
+  and that a missed field is a compile error. **n8:** parse_spans_of_nodes compares each span as
+  `LO..HI` text (`ut_span`), and parse_attributes' compound asserts are split.
+
+The review's four misses (M3 `sync_stmt`, M6 `sync_item`, M8 `block`'s lifting, M9 the hi/lo
+swap) were made again on copies of the tree, with FX3's two fixes undone the same way (the
+lexer's continuation check, `block`'s order): every one now fails a test
+(parse_recovery_one_error_per_statement, parse_struct_literal_restriction,
+parse_device_registers and parse_devices_handlers_uses_and_parts, lex_invalid_utf8,
+parse_nesting_limit).
+
+## 143. FX3: the nesting limit's second error, invalid UTF-8 in the lexer (2026-12-23)
+
+Branch `fx3` from ut1 f2bfdea0 (main fcdb7579). The two bugs UT1 found (§142.3, with the
+review's wider scope of the second, §142.5 m6) are fixed; UT1's tests that pinned them now state
+the fixed behaviour. The UT1 review's fix-ups are on the same branch (§142.5).
+
+### 143.1 The nesting limit's second error (parser.kl `block`)
+
+`block` took its `{` (`expect`) and then asked `enter`; refused past MAX_NESTING, it returned
+with the `{` taken. `sync_stmt`, whose brace count starts at 0, then closed the enclosing block at
+the refused block's `}`, every enclosing block closed one `}` early, and the last `}` was reported
+again at the top level: 520 nested `{` gave two errors. Now `block` asks `enter` while the `{` is
+still the next token (the same check and error as `expect`'s when it isn't one), so a refused
+block leaves its `{` to `sync_stmt`, which skips the block whole: one error, and the items after
+it are kept. The error's span moves from the token after the refused `{` to the `{` itself, as
+for parentheses (`expr` enters before its `(`).
+
+parse_nesting_limit states it: 520 nested `{` and a function after them give the one error at
+519..520, and both functions are kept.
+
+### 143.2 Invalid UTF-8 in the lexer
+
+`char_at` took `utf8_len(lead)` bytes at a byte that wasn't ASCII, without looking at them, and
+`utf8_len` gave 2, 3 or 4 by the lead byte's range alone (every byte from 0xf0 up 4). So a bad
+lead byte (`\xffbcd`) or a valid one cut short (`\xc3a`) swallowed the bytes after it into one
+error token, and the message quoted the raw bytes, invalid UTF-8 that json.kl `quote` passed to
+the language server's client. Only the language server meets such text, for a file it reads from
+disk: D3 refuses it before lexing in builds (paths.kl `utf8_error`), and `klc fmt` refuses it too
+("not UTF-8 text").
+
+- diag.kl `utf8_len_at(s, i)`: the length of the valid character at `i`, or 0 (D3's rules: no
+  overlong form, surrogate or code point past U+10FFFF). paths.kl `valid_up_to` is now a loop over
+  it (its own copy of the table went), so D3 and the lexer judge alike.
+- The lexer's `bad_utf8(i)`: 0 if a character starts at `i`, else the bad byte, or the lead byte
+  with the continuation bytes it did get, plus the continuation bytes after it (they start
+  nothing). `bad_utf8_error` reports that run as one error, ``invalid UTF-8 (byte `\xHH`)``
+  naming its first byte (FX1's echo; D3 also names the first byte), and lexing resumes after it.
+  So `\xffbcd` is an error and `bcd`; `\xc3a` an error and `a`; a surrogate `\xed\xa0\x80` one
+  error; `\xfe\xfd` two.
+- It is checked where the lexer meets a byte above 0x7f outside a literal's contents: an
+  unexpected character, the character after a backslash in a string or character literal (it
+  swallowed the closing quote before), and a character literal's character. A valid non-ASCII
+  character keeps its old message (`unexpected character `é``, `unknown escape`, `character
+  literal must be one byte (ASCII)`). Bytes inside a string literal's text or a comment pass
+  through unreported, as before.
+- `utf8_len` went (only the lexer used it); `char_at` now gives a valid character only, and its
+  `?` for a stray continuation byte (the Rust klc's display) went with it: such a byte is
+  `\x80` now.
+- json.kl `quote` writes each byte of invalid UTF-8 as `�`, so the server's JSON is UTF-8
+  whatever text a message quotes; valid text is written as before.
+
+Tests: lex_invalid_utf8 rewritten (stray continuation bytes, bytes that start nothing, valid lead
+bytes cut short before ASCII, before a lead byte and at the end, an overlong form, a surrogate,
+two bad bytes, a backslash and a character literal); diag.utf8_char_lengths (every limit of
+`utf8_len_at`); json_numbers_and_escapes (`quote` on invalid UTF-8).
+
+### 143.3 Records
+
+None changed: expect (26,059 jobs), lint (1,697), unitgold (777 programs), lspgold (5,683) and
+frozen (52,696, the probes and the fmt, Markdown and gen-board mutants) all give 0 differences, so
+nothing was stored. Why none involve the two cases:
+
+- No stored input brings invalid UTF-8 to the lexer: the corpus's builds stop at D3, `klc fmt`
+  (and so its mutants) refuses such text before lexing, and no language-server session meets
+  any (0 differences).
+- The stored nesting-limit records are of match arms (tests/fail/nest_match_arm_deep), patterns
+  (nest_pattern_deep) and expressions, not of `{` blocks refused by `block`; each already gave
+  one error, and its span is unchanged.
+
+### 143.4 Checks
+
+| check | result |
+|---|---|
+| `bootstrap/build.sh` (under the lock) | the fixed point holds: x86_64-linux 84,423,864 bytes, klausscpu-linux 84,424,573 |
+| normal builds' IR, test code in and out (the same klc, `--emit-ll`; the tree against a copy with UT1's and FX3's test code removed, i.e. fcdb7579 plus the two fixes) | byte-identical, all four: klk/main.kl 84,423,864 / 84,424,573, klk/tools.kl 117,855,322 / 117,856,527 (x86_64-linux / klausscpu-linux) |
+| `klc lint -D warnings klk/main.kl klk/tools.kl` | silent |
+| `klc fmt --check klk/*.kl` | clean |
+| `sh6.py sites` | 306 sites; 5 parser.kl lines moved by 7 (`block`), nothing else |
+| deliberate breaks (§142.5: the review's M3, M6, M8, M9, and both fixes undone) | each fails a test |
+
+gates.sh `--only build-info,corpus,expect,unittests,unitgold,lint,frozen,lspgold,fixedpoint`,
+run under the lock at 7b3a3e59: **PASS**.
+
+| gate | result |
+|---|---|
+| build-info | current |
+| expect | 26,059 jobs, 0 differ |
+| lint | 1,697 jobs, 0 differ |
+| unitgold | 777 programs, 0 differ |
+| unittests | klk/main.kl 87 passed (85 before), klk/tools.kl 102 passed (100 before) |
+| lspgold | 5,683 jobs, 0 differ |
+| frozen | 52,696 jobs, 0 differ |
+| fixedpoint (`--dumps`) | holds; peaks 109,988 / 111,548 KiB (x86_64 / klausscpu-linux; ceiling 123,904) |
+
+The full gates were not run, because the brief stops before them.
 
 ## 144. int17: LINTREG and P1f (2026-12-23)
 
@@ -24288,3 +24566,4 @@ The stage-2 peaks are within the range of the last runs (FX2's 110,356 / 111,716
 110,308 / 111,640 and 110,572 / 110,920, §138.4). The larger is 11 MB under the ceiling.
 P1f's review was running alongside this merge; any comment-wording fixes it asks for come as a
 separate small step.
+

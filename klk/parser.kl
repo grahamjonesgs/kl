@@ -3584,11 +3584,18 @@ impl Parser {
     // ---- blocks and statements ----------------------------------------
 
     fn block(var self) -> Result<i64, ()> {
-        let start = self.expect(Tok.LBrace, "`{`")?;
-        // Inside braces struct literals are allowed again.
+        // (`enter` before the `{` is taken, FX3: a refused block leaves its `{` to `sync_stmt`,
+        // which skips the block whole. Taken first, the `{` went uncounted, every enclosing
+        // block closed one `}` early, and the last `}` was reported again at the top level.)
+        if !self.at(Tok.LBrace) {
+            self.error_here("`{`");
+            return Err(());
+        }
         if !self.enter() {
             return Err(());
         }
+        let start = self.bump().span;
+        // Inside braces struct literals are allowed again.
         let saved = self.no_struct;
         self.no_struct = false;
         let r = self.block_rest(start);
@@ -5444,4 +5451,1548 @@ fn binop_of(t: Tok) -> Option<BinPrec> {
         _ => return None,
     };
     Some(BinPrec { op: op, prec: prec })
+}
+
+// ---- UT1: the parser's unit tests (SELF_HOSTING_PLAN §142) ----
+// The helpers are `Parser`'s functions named `ut_`, reached from the tests alone: a normal build
+// lowers none of them (mono.kl `reached` keeps a method only when something kept calls it), and
+// they make no type of their own, so a normal build's IR is the same as without them. They print
+// a parsed file compactly, an expression as a prefix form, `(+ a (* b c))`, so that a test states
+// the tree's shape.
+
+impl Parser {
+    /// `src` lexed and parsed at base 0 for a test: a `Parser` holding the tree, the symbols and
+    /// the diagnostics; the module into `m`.
+    /// (The field list repeats `parse`'s, whose `Parser` doesn't outlive it; a new field missed
+    /// here is a compile error, the UT1 review's n7.)
+    fn ut_of(src: str, m: *Module) -> Parser {
+        var diags = Diags.new();
+        var sy = Syms.new();
+        var tree = Ast.new();
+        let toks = lexer.lex(src, 0, &diags, &sy);
+        *m = parse(toks, &diags, &sy, &tree);
+        Parser { roles: [], toks: [], pos: 0, impls: [], tree: tree, diags: diags, sy: sy, no_struct: false, in_cast: false, body_depth: 0, bound_lts: [], t_outs: [], intrinsic_next: false, depth: 0, too_deep: false, height: 0, beside: [], too_long: false, bound_subject: None, move_decl: None, move_names: [], lt_cuts: [], attributed: [] }
+    }
+
+    /// An empty module, for `ut_of` to fill.
+    fn ut_module() -> Module {
+        Module { items: [], uses: [], broken: [], impls: [], move_names: [], lt_cuts: [], attributed: [], parts: [] }
+    }
+
+    /// A span as `LO..HI`.
+    fn ut_span(s: Span) -> String {
+        var o: String = [];
+        append(&o, s.lo, "..", s.hi);
+        o
+    }
+
+    /// The diagnostics, one a line: `LO..HI MESSAGE`.
+    fn ut_errors(self) -> String {
+        var o: String = [];
+        for k in 0..self.diags.list.len {
+            let d = &self.diags.list[k];
+            append(&o, d.span.lo, "..", d.span.hi, " ", d.msg, "\n");
+        }
+        o
+    }
+
+    /// The diagnostics of `src` parsed (`ut_errors`).
+    fn ut_errors_of(src: str) -> String {
+        var m = Parser.ut_module();
+        Parser.ut_of(src, &m).ut_errors()
+    }
+
+    /// The file `src`, which must parse without a diagnostic: its items (`items`).
+    fn ut_clean(src: str) -> String {
+        var pm = Parser.ut_module();
+        let p = Parser.ut_of(src, &pm);
+        assert_eq(p.ut_errors(), "");
+        p.ut_items(&pm)
+    }
+
+    /// The expression `src`, parsed as the statement `src;` of a function's body, which must
+    /// parse without a diagnostic: printed (`ex`).
+    fn ut_expr(src: str) -> String {
+        let t = format("fn f() { ", src, "; }");
+        var pm = Parser.ut_module();
+        let p = Parser.ut_of(t[..], &pm);
+        assert_eq(p.ut_errors(), "");
+        let Item.Fn(f) = pm.items[0] else { return format("?") };
+        let b = p.tree.blocks[f.body];
+        var o: String = [];
+        match p.tree.stmts[p.tree.at(b.stmts, 0)] {
+            Stmt.Expr(e, _) => p.ut_ex(&o, e),
+            _ => append(&o, "?"),
+        }
+        o
+    }
+
+    /// The body of the function `src` (one item, which must parse without a diagnostic).
+    fn ut_body(src: str) -> String {
+        var pm = Parser.ut_module();
+        let p = Parser.ut_of(src, &pm);
+        assert_eq(p.ut_errors(), "");
+        p.ut_fn_body(&pm, 0)
+    }
+
+    /// Each token of `src` the parser gives a role (`parse_with_roles`, for `klc fmt`): its text
+    /// and the role's name, separated by spaces.
+    fn ut_roles(src: str) -> String {
+        var diags = Diags.new();
+        var sy = Syms.new();
+        var tree = Ast.new();
+        var rs: [dyn]Role = [];
+        let toks = lexer.lex(src, 0, &diags, &sy);
+        // (The tokens move into the parse: their spans first.)
+        var spans: [dyn]Span = [];
+        for k in 0..toks.len {
+            spans.push(toks[k].span);
+        }
+        let _ = parse_with_roles(toks, &diags, &sy, &tree, &rs);
+        assert(diags.list.len == 0);
+        var o: String = [];
+        for k in 0..rs.len {
+            if rs[k] != Role.None {
+                if o.len > 0 {
+                    append(&o, " ");
+                }
+                append(&o, src[spans[k].lo as i64..spans[k].hi as i64], ":", role_name(rs[k]));
+            }
+        }
+        o
+    }
+
+    /// The body of item `k`, a function, printed (`blk`).
+    fn ut_fn_body(self, m: *const Module, k: i64) -> String {
+        var o: String = [];
+        match m.items[k] {
+            Item.Fn(f) => self.ut_blk(&o, f.body),
+            _ => append(&o, "?"),
+        }
+        o
+    }
+
+    /// The uses, parts and items, one a line (bodies left out; `broken` lists the items that
+    /// failed to parse).
+    fn ut_items(self, m: *const Module) -> String {
+        var o: String = [];
+        for k in 0..m.uses.len {
+            let u = &m.uses[k];
+            append(&o, "use ", self.sy.text(u.name.name));
+            if u.listed {
+                append(&o, ".{");
+                self.ut_idents(&o, u.names);
+                append(&o, "}");
+            }
+            append(&o, "\n");
+        }
+        for k in 0..m.parts.len {
+            let pd = &m.parts[k];
+            append(&o, if pd.of { "part of " } else { "part " }, self.sy.text(pd.name.name), "\n");
+        }
+        for k in 0..m.items.len {
+            self.ut_item(&o, m, k);
+            append(&o, "\n");
+        }
+        if m.broken.len > 0 {
+            append(&o, "broken:");
+            for k in 0..m.broken.len {
+                append(&o, " ", m.broken[k]);
+            }
+            append(&o, "\n");
+        }
+        o
+    }
+
+    fn ut_name(self, id: Ident) -> str {
+        self.sy.text(id.name)
+    }
+
+    fn ut_idents(self, o: *String, l: List) {
+        for i in 0..l.len {
+            if i > 0 {
+                append(o, ", ");
+            }
+            append(o, self.ut_name(self.tree.idents[self.tree.at(l, i)]));
+        }
+    }
+
+    fn ut_ty(self, o: *String, t: i64) {
+        append(o, type_text(&self.tree, &self.sy, t));
+    }
+
+    fn ut_bounds(self, o: *String, l: List) {
+        for i in 0..l.len {
+            if i > 0 {
+                append(o, " + ");
+            }
+            append(o, bound_text(&self.tree, &self.sy, self.tree.bounds[self.tree.at(l, i)]));
+        }
+    }
+
+    /// `<'a: 'b, T: B + C>`, if there are any.
+    fn ut_generics(self, o: *String, lts: List, gs: List) {
+        if lts.len + gs.len == 0 {
+            return;
+        }
+        append(o, "<");
+        for i in 0..lts.len {
+            if i > 0 {
+                append(o, ", ");
+            }
+            let lp = self.tree.lifetimes[self.tree.at(lts, i)];
+            append(o, "'", self.ut_name(lp.name));
+            for j in 0..lp.bounds.len {
+                append(o, if j == 0 { ": '" } else { " + '" }, self.ut_name(self.tree.idents[self.tree.at(lp.bounds, j)]));
+            }
+        }
+        for i in 0..gs.len {
+            if i + lts.len > 0 {
+                append(o, ", ");
+            }
+            let g = self.tree.generics[self.tree.at(gs, i)];
+            append(o, self.ut_name(g.name));
+            if g.bounds.len > 0 {
+                append(o, ": ");
+                self.ut_bounds(o, g.bounds);
+            }
+        }
+        append(o, ">");
+    }
+
+    /// ` where T: B, U: 'a`, if there are any.
+    fn ut_wheres(self, o: *String, ws: List, outs: List) {
+        for i in 0..ws.len {
+            append(o, if i == 0 { " where " } else { ", " });
+            let w = self.tree.wheres[self.tree.at(ws, i)];
+            self.ut_ty(o, w.ty);
+            append(o, ": ");
+            self.ut_bounds(o, w.bounds);
+        }
+        for i in 0..outs.len {
+            append(o, if i + ws.len == 0 { " where " } else { ", " });
+            let t = self.tree.t_outlives[self.tree.at(outs, i)];
+            append(o, self.sy.text(t.name), ": '", self.ut_name(t.lt));
+        }
+    }
+
+    fn ut_item(self, o: *String, m: *const Module, k: i64) {
+        match m.items[k] {
+            Item.Fn(f) => {
+                if f.public {
+                    append(o, "pub ");
+                }
+                if f.test.is_some() {
+                    append(o, "test ");
+                }
+                if f.unsafe_.is_some() {
+                    append(o, "unsafe ");
+                }
+                match f.abi {
+                    FnAbi.Extern(_) => append(o, "extern "),
+                    FnAbi.Export(_) => append(o, "export "),
+                    FnAbi.Intrinsic => append(o, "intrinsic "),
+                    FnAbi.Kl => {}
+                }
+                append(o, "fn ");
+                if let Some(md) = f.method {
+                    append(o, self.ut_name(md.ty), "::");
+                }
+                append(o, self.ut_name(f.name));
+                self.ut_generics(o, f.lifetimes, f.generics);
+                append(o, "(");
+                for i in 0..f.params.len {
+                    if i > 0 {
+                        append(o, ", ");
+                    }
+                    let pa = self.tree.params[self.tree.at(f.params, i)];
+                    append(o, self.ut_name(pa.name), ": ");
+                    self.ut_ty(o, pa.ty);
+                }
+                if f.variadic.is_some() {
+                    append(o, ", ...");
+                }
+                append(o, ")");
+                if let Some(r) = f.ret {
+                    append(o, " -> ");
+                    self.ut_ty(o, r);
+                }
+                self.ut_wheres(o, f.wheres, f.t_outlives);
+                // (A trait's required method: no body.)
+                if let Some(md) = f.method {
+                    if md.trait_ == Some(TraitPart.Decl(false)) {
+                        append(o, ";");
+                    }
+                }
+            }
+            Item.Struct(d) => {
+                append(o, if d.public { "pub " } else { "" }, if d.union.is_some() { "union " } else { "struct " }, self.ut_name(d.name));
+                self.ut_generics(o, d.lifetimes, d.generics);
+                append(o, " {");
+                for i in 0..d.fields.len {
+                    let fd = self.tree.fields[self.tree.at(d.fields, i)];
+                    append(o, if i == 0 { " " } else { ", " }, self.ut_name(fd.name), ": ");
+                    self.ut_ty(o, fd.ty);
+                }
+                append(o, " }");
+            }
+            Item.Enum(d) => {
+                append(o, if d.public { "pub " } else { "" }, "enum ", self.ut_name(d.name));
+                self.ut_generics(o, d.lifetimes, d.generics);
+                if let Some(t) = d.tag {
+                    append(o, ": ");
+                    self.ut_ty(o, t);
+                }
+                append(o, " {");
+                for i in 0..d.variants.len {
+                    let v = self.tree.variants[self.tree.at(d.variants, i)];
+                    append(o, if i == 0 { " " } else { ", " }, self.ut_name(v.name));
+                    if let Some(fs) = v.fields {
+                        append(o, "(");
+                        for j in 0..fs.len {
+                            if j > 0 {
+                                append(o, ", ");
+                            }
+                            self.ut_ty(o, self.tree.at(fs, j));
+                        }
+                        append(o, ")");
+                    }
+                    if let Some(n) = v.value {
+                        append(o, " = ");
+                        n.v.sdec(o);
+                    }
+                }
+                append(o, " }");
+            }
+            Item.Global(g) => {
+                append(o, if g.public { "pub " } else { "" }, if g.shared.is_some() { "shared " } else { "" }, if g.extern_.is_some() { "extern " } else { "" }, if g.mutable { "var " } else { "let " });
+                if let Some(ow) = g.owner {
+                    append(o, self.ut_name(ow), "::");
+                }
+                append(o, self.ut_name(g.name));
+                if let Some(t) = g.ty {
+                    append(o, ": ");
+                    self.ut_ty(o, t);
+                }
+                if g.extern_.is_none() {
+                    append(o, " = ");
+                    self.ut_ex(o, g.init);
+                }
+            }
+            Item.Device(d) => {
+                append(o, "device ", self.ut_name(d.name), " @ ");
+                d.base.v.udec(o);
+                append(o, " {");
+                for i in 0..d.regs.len {
+                    self.ut_reg(o, self.tree.at(d.regs, i));
+                }
+                for i in 0..d.irqs.len {
+                    let q = self.tree.irqs[self.tree.at(d.irqs, i)];
+                    append(o, " irq ", self.ut_name(q.name), " = ");
+                    q.source.v.udec(o);
+                    if let Some(a) = q.ack {
+                        append(o, " ack ", self.ut_name(a.dev), ".", self.ut_name(a.reg), " = ");
+                        a.v.v.udec(o);
+                    }
+                    append(o, ";");
+                }
+                append(o, " }");
+            }
+            Item.Interrupt(h) => append(o, "interrupt ", self.ut_name(h.device), ".", self.ut_name(h.source)),
+            Item.Every(h) => {
+                append(o, "every ");
+                h.period.v.udec(o);
+                append(o, " ", self.ut_name(h.unit));
+            }
+            Item.Trait(t) => {
+                append(o, if t.public { "pub " } else { "" }, "trait ", self.ut_name(t.name));
+                if t.params.len > 0 {
+                    append(o, "<");
+                    for i in 0..t.params.len {
+                        let tp = self.tree.trait_params[self.tree.at(t.params, i)];
+                        append(o, if i == 0 { "" } else { ", " }, self.ut_name(tp.name));
+                        if let Some(dt) = tp.default {
+                            append(o, " = ");
+                            self.ut_ty(o, dt);
+                        }
+                    }
+                    append(o, ">");
+                }
+                if t.supers.len > 0 {
+                    append(o, ": ");
+                    self.ut_bounds(o, t.supers);
+                }
+                append(o, " { fns ");
+                self.ut_idents(o, t.methods);
+                for i in 0..t.assoc.len {
+                    let a = self.tree.assoc_types[self.tree.at(t.assoc, i)];
+                    append(o, "; type ", self.ut_name(a.name));
+                    if a.bounds.len > 0 {
+                        append(o, ": ");
+                        self.ut_bounds(o, a.bounds);
+                    }
+                }
+                for i in 0..t.consts.len {
+                    append(o, "; let ", self.ut_name(self.tree.consts[self.tree.at(t.consts, i)].name));
+                }
+                append(o, " }");
+            }
+            Item.Impl(d) => {
+                append(o, "impl");
+                self.ut_generics(o, d.lifetimes, d.generics);
+                append(o, " ", bound_text(&self.tree, &self.sy, d.trait_), " for ");
+                self.ut_ty(o, d.head);
+                self.ut_wheres(o, d.wheres, ast.empty());
+                append(o, " { fns ");
+                self.ut_idents(o, d.methods);
+                for i in 0..d.assoc.len {
+                    let bi = self.tree.bindings[self.tree.at(d.assoc, i)];
+                    append(o, "; type ", self.ut_name(bi.name), " = ");
+                    self.ut_ty(o, bi.ty);
+                }
+                append(o, " }");
+            }
+        }
+    }
+
+    /// A device's register `r` (the UT1 review's m4): ` reg NAME: MODES @ OFFSET ATTRS { FIELDS
+    /// };`, the offset in decimal, each field `bit N` or `bits HI..LO` with its `as T`.
+    fn ut_reg(self, o: *String, r: i64) {
+        let rd = self.tree.regs[r];
+        append(o, " reg ", self.ut_name(rd.name), ":");
+        for i in 0..rd.modes.len {
+            let md = self.tree.reg_modes[self.tree.at(rd.modes, i)];
+            append(o, if i == 0 { " " } else { ", " });
+            match md.mode {
+                Mode.R => append(o, "R"),
+                Mode.W => append(o, "W"),
+                Mode.RW => append(o, "RW"),
+            }
+            if let Some(t) = md.ty {
+                append(o, " ");
+                self.ut_ty(o, t);
+            }
+        }
+        append(o, " @ ");
+        rd.offset.v.udec(o);
+        for i in 0..rd.attrs.len {
+            append(o, " ", self.ut_name(self.tree.idents[self.tree.at(rd.attrs, i)]));
+        }
+        if rd.fields.len > 0 {
+            append(o, " {");
+            for i in 0..rd.fields.len {
+                let f = self.tree.reg_fields[self.tree.at(rd.fields, i)];
+                append(o, if i == 0 { " " } else { ", " }, self.ut_name(f.name), ": ");
+                if f.single {
+                    append(o, "bit ", f.hi);
+                } else {
+                    append(o, "bits ", f.hi, "..", f.lo);
+                }
+                if let Some(t) = f.ty {
+                    append(o, " as ");
+                    self.ut_ty(o, t);
+                }
+            }
+            append(o, " }");
+        }
+        append(o, ";");
+    }
+
+    /// The diagnostics of the line `line` in a device (at offset 20), which must fail to parse
+    /// alone: the item after the device is kept.
+    fn ut_device_error(line: str) -> String {
+        let src = format("device D at 0 {\n    ", line, "\n}\nfn after() {}\n");
+        var m = Parser.ut_module();
+        let p = Parser.ut_of(src[..], &m);
+        assert_eq(p.ut_items(&m), "fn after()\nbroken: D\n");
+        p.ut_errors()
+    }
+
+    /// A list of expressions, separated by spaces.
+    fn ut_exs(self, o: *String, l: List) {
+        for i in 0..l.len {
+            append(o, " ");
+            self.ut_ex(o, self.tree.at(l, i));
+        }
+    }
+
+    fn ut_label(self, o: *String, l: Option<Ident>) {
+        if let Some(n) = l {
+            append(o, "'", self.ut_name(n), ": ");
+        }
+    }
+
+    /// An expression in prefix form.
+    fn ut_ex(self, o: *String, x: i64) {
+        match self.tree.exprs.at(x).kind {
+            ExprKind.Int(v) => v.udec(o),
+            ExprKind.Float(b) => append(o, f64.from_bits(b)),
+            ExprKind.Char(c) => {
+                append(o, "'");
+                diag.push_byte(o, c);
+                append(o, "'");
+            }
+            ExprKind.Bool(b) => append(o, b),
+            ExprKind.Str(s) => append(o, "\"", self.sy.text(s), "\""),
+            ExprKind.Name(n) => append(o, self.sy.text(n)),
+            ExprKind.Null => append(o, "null"),
+            ExprKind.Unit => append(o, "()"),
+            ExprKind.AddrOf(e) => {
+                append(o, "(& ");
+                self.ut_ex(o, e);
+                append(o, ")");
+            }
+            ExprKind.Deref(e) => {
+                append(o, "(* ");
+                self.ut_ex(o, e);
+                append(o, ")");
+            }
+            ExprKind.BoxNew(e) => {
+                append(o, "(box ");
+                self.ut_ex(o, e);
+                append(o, ")");
+            }
+            ExprKind.Alloc(t, n) => {
+                append(o, "(alloc ");
+                self.ut_ty(o, t);
+                if let Some(e) = n {
+                    append(o, " ");
+                    self.ut_ex(o, e);
+                }
+                append(o, ")");
+            }
+            ExprKind.Layout(op, t, f) => {
+                append(o, match op {
+                    LayoutOp.SizeOf => "(size_of ",
+                    LayoutOp.AlignOf => "(align_of ",
+                    LayoutOp.OffsetOf => "(offset_of ",
+                });
+                self.ut_ty(o, t);
+                if let Some(n) = f {
+                    append(o, " ", self.ut_name(n));
+                }
+                append(o, ")");
+            }
+            ExprKind.StructLit(n, fs) => {
+                append(o, "(", self.ut_name(n), " {");
+                for i in 0..fs.len {
+                    let fi = self.tree.field_inits[self.tree.at(fs, i)];
+                    append(o, if i == 0 { " " } else { ", " }, self.ut_name(fi.name), ": ");
+                    self.ut_ex(o, fi.value);
+                }
+                append(o, " })");
+            }
+            ExprKind.ArrayLit(l) => {
+                append(o, "[array");
+                self.ut_exs(o, l);
+                append(o, "]");
+            }
+            ExprKind.ArrayRepeat(v, n) => {
+                append(o, "[repeat ");
+                self.ut_ex(o, v);
+                append(o, " ");
+                self.ut_ex(o, n);
+                append(o, "]");
+            }
+            ExprKind.Unary(op, e) => {
+                append(o, if op == UnOp.Neg { "(- " } else { "(! " });
+                self.ut_ex(o, e);
+                append(o, ")");
+            }
+            ExprKind.Binary(op, a, b) => {
+                append(o, "(", ast.binop_symbol(op), " ");
+                self.ut_ex(o, a);
+                append(o, " ");
+                self.ut_ex(o, b);
+                append(o, ")");
+            }
+            ExprKind.Cast(e, t) => {
+                append(o, "(as ");
+                self.ut_ex(o, e);
+                append(o, " ");
+                self.ut_ty(o, t);
+                append(o, ")");
+            }
+            ExprKind.Call(f, args) => {
+                append(o, "(call ");
+                self.ut_ex(o, f);
+                self.ut_exs(o, args);
+                append(o, ")");
+            }
+            ExprKind.Field(e, n) => {
+                append(o, "(. ");
+                self.ut_ex(o, e);
+                append(o, " ", self.ut_name(n), ")");
+            }
+            ExprKind.TypeArgs(e, ts) => {
+                append(o, "(.<> ");
+                self.ut_ex(o, e);
+                for i in 0..ts.len {
+                    append(o, " ");
+                    self.ut_ty(o, self.tree.at(ts, i));
+                }
+                append(o, ")");
+            }
+            ExprKind.Index(a, i) => {
+                append(o, "(index ");
+                self.ut_ex(o, a);
+                append(o, " ");
+                self.ut_ex(o, i);
+                append(o, ")");
+            }
+            ExprKind.Slice(a, lo, hi, inclusive) => {
+                append(o, "(slice ");
+                self.ut_ex(o, a);
+                append(o, " ");
+                if let Some(e) = lo {
+                    self.ut_ex(o, e);
+                } else {
+                    append(o, "_");
+                }
+                append(o, if inclusive { " ..= " } else { " .. " });
+                if let Some(e) = hi {
+                    self.ut_ex(o, e);
+                } else {
+                    append(o, "_");
+                }
+                append(o, ")");
+            }
+            ExprKind.If(c, t, e) => {
+                append(o, "(if ");
+                self.ut_ex(o, c);
+                append(o, " ");
+                self.ut_blk(o, t);
+                if let Some(x) = e {
+                    append(o, " else ");
+                    self.ut_ex(o, x);
+                }
+                append(o, ")");
+            }
+            ExprKind.IfLet(p, v, t, e) => {
+                append(o, "(if-let ");
+                self.ut_pat(o, p);
+                append(o, " = ");
+                self.ut_ex(o, v);
+                append(o, " ");
+                self.ut_blk(o, t);
+                if let Some(x) = e {
+                    append(o, " else ");
+                    self.ut_ex(o, x);
+                }
+                append(o, ")");
+            }
+            ExprKind.While(l, c, b) => {
+                append(o, "(");
+                self.ut_label(o, l);
+                append(o, "while ");
+                self.ut_ex(o, c);
+                append(o, " ");
+                self.ut_blk(o, b);
+                append(o, ")");
+            }
+            ExprKind.WhileLet(l, p, v, b) => {
+                append(o, "(");
+                self.ut_label(o, l);
+                append(o, "while-let ");
+                self.ut_pat(o, p);
+                append(o, " = ");
+                self.ut_ex(o, v);
+                append(o, " ");
+                self.ut_blk(o, b);
+                append(o, ")");
+            }
+            ExprKind.Loop(l, b) => {
+                append(o, "(");
+                self.ut_label(o, l);
+                append(o, "loop ");
+                self.ut_blk(o, b);
+                append(o, ")");
+            }
+            ExprKind.For(fi) => {
+                let fe = self.tree.fors[fi];
+                append(o, "(");
+                self.ut_label(o, fe.label);
+                append(o, "for ");
+                self.ut_pat(o, fe.pat);
+                append(o, " in ");
+                match fe.iter {
+                    ForIter.Range(lo, hi, inclusive, ops) => {
+                        append(o, "(range ");
+                        self.ut_ex(o, lo);
+                        append(o, if inclusive { " ..= " } else { " .. " });
+                        self.ut_ex(o, hi);
+                        for i in 0..ops.len {
+                            match self.tree.range_ops[self.tree.at(ops, i)] {
+                                RangeOp.Rev(_) => append(o, " rev"),
+                                RangeOp.StepBy(k, _) => {
+                                    append(o, " step_by ");
+                                    self.ut_ex(o, k);
+                                }
+                            }
+                        }
+                        append(o, ")");
+                    }
+                    ForIter.Each(e) => self.ut_ex(o, e),
+                }
+                append(o, " ");
+                self.ut_blk(o, fe.body);
+                append(o, ")");
+            }
+            ExprKind.Block(b) => self.ut_blk(o, b),
+            ExprKind.LabeledBlock(l, b) => {
+                append(o, "'", self.ut_name(l), ": ");
+                self.ut_blk(o, b);
+            }
+            ExprKind.Tuple(l) => {
+                append(o, "(tuple");
+                self.ut_exs(o, l);
+                append(o, ")");
+            }
+            ExprKind.Range(a, b, inclusive) => {
+                append(o, if inclusive { "(..= " } else { "(.. " });
+                self.ut_ex(o, a);
+                append(o, " ");
+                self.ut_ex(o, b);
+                append(o, ")");
+            }
+            ExprKind.Critical(b) => {
+                append(o, "(critical ");
+                self.ut_blk(o, b);
+                append(o, ")");
+            }
+            ExprKind.Unsafe(b) => {
+                append(o, "(unsafe ");
+                self.ut_blk(o, b);
+                append(o, ")");
+            }
+            ExprKind.Match(v, arms, broken) => {
+                append(o, "(match ");
+                self.ut_ex(o, v);
+                for i in 0..arms.len {
+                    let a = self.tree.arms[self.tree.at(arms, i)];
+                    append(o, " [");
+                    for j in 0..a.pats.len {
+                        if j > 0 {
+                            append(o, " | ");
+                        }
+                        self.ut_pat(o, self.tree.at(a.pats, j));
+                    }
+                    if let Some(g) = a.guard {
+                        append(o, " if ");
+                        self.ut_ex(o, g);
+                    }
+                    append(o, " => ");
+                    self.ut_ex(o, a.body);
+                    append(o, "]");
+                }
+                if broken {
+                    append(o, " broken");
+                }
+                append(o, ")");
+            }
+            ExprKind.Return(v) => {
+                append(o, "(return");
+                if let Some(e) = v {
+                    append(o, " ");
+                    self.ut_ex(o, e);
+                }
+                append(o, ")");
+            }
+            ExprKind.Break(l, v) => {
+                append(o, "(break");
+                if let Some(n) = l {
+                    append(o, " '", self.ut_name(n));
+                }
+                if let Some(e) = v {
+                    append(o, " ");
+                    self.ut_ex(o, e);
+                }
+                append(o, ")");
+            }
+            ExprKind.Continue(l) => {
+                append(o, "(continue");
+                if let Some(n) = l {
+                    append(o, " '", self.ut_name(n));
+                }
+                append(o, ")");
+            }
+            ExprKind.WaitChange(w) => {
+                let wc = self.tree.waits[w];
+                append(o, "(wait-change ");
+                self.ut_ex(o, wc.reg);
+                if let Some(f) = wc.from {
+                    append(o, " from ");
+                    self.ut_ex(o, f);
+                }
+                if let Some(wi) = wc.within {
+                    append(o, " within ");
+                    self.ut_ex(o, wi.time);
+                    append(o, " ", self.ut_name(wi.unit));
+                    if let Some(b) = wi.els {
+                        append(o, " else ");
+                        self.ut_blk(o, b);
+                    }
+                }
+                append(o, ")");
+            }
+            ExprKind.Try(e) => {
+                append(o, "(? ");
+                self.ut_ex(o, e);
+                append(o, ")");
+            }
+            ExprKind.Qualified(t, b, names) => {
+                append(o, "(qualified ");
+                self.ut_ty(o, t);
+                append(o, " as ", bound_text(&self.tree, &self.sy, self.tree.bounds[b]), " ");
+                self.ut_idents(o, names);
+                append(o, ")");
+            }
+            ExprKind.Closure(c) => {
+                let cl = self.tree.closures[c];
+                append(o, "(closure ");
+                if cl.move_.is_some() {
+                    append(o, "move ");
+                }
+                append(o, "|");
+                for i in 0..cl.params.len {
+                    if i > 0 {
+                        append(o, ", ");
+                    }
+                    let cp = self.tree.closure_params[self.tree.at(cl.params, i)];
+                    self.ut_pat(o, cp.pat);
+                    if let Some(t) = cp.ty {
+                        append(o, ": ");
+                        self.ut_ty(o, t);
+                    }
+                }
+                append(o, "| ");
+                if let Some(r) = cl.ret {
+                    append(o, "-> ");
+                    self.ut_ty(o, r);
+                    append(o, " ");
+                }
+                self.ut_ex(o, cl.body);
+                append(o, ")");
+            }
+        }
+    }
+
+    /// A block: `{S1; S2; TAIL}`.
+    fn ut_blk(self, o: *String, b: i64) {
+        let bl = self.tree.blocks[b];
+        append(o, "{");
+        for i in 0..bl.stmts.len {
+            if i > 0 {
+                append(o, " ");
+            }
+            self.ut_stmt(o, self.tree.at(bl.stmts, i));
+        }
+        if let Some(t) = bl.tail {
+            if bl.stmts.len > 0 {
+                append(o, " ");
+            }
+            self.ut_ex(o, t);
+        }
+        append(o, "}");
+    }
+
+    fn ut_stmt(self, o: *String, s: i64) {
+        match self.tree.stmts[s] {
+            Stmt.Let(n, mutable, t, init) => {
+                append(o, if mutable { "(var " } else { "(let " }, self.ut_name(n));
+                if let Some(ty) = t {
+                    append(o, ": ");
+                    self.ut_ty(o, ty);
+                }
+                append(o, " = ");
+                self.ut_ex(o, init);
+                append(o, ")");
+            }
+            Stmt.LetElse(p, mutable, t, init, els, _) => {
+                append(o, if mutable { "(var " } else { "(let " });
+                self.ut_pat(o, p);
+                if let Some(ty) = t {
+                    append(o, ": ");
+                    self.ut_ty(o, ty);
+                }
+                append(o, " = ");
+                self.ut_ex(o, init);
+                if let Some(b) = els {
+                    append(o, " else ");
+                    self.ut_blk(o, b);
+                }
+                append(o, ")");
+            }
+            Stmt.Assign(op, a, b, _) => {
+                append(o, "(");
+                if let Some(x) = op {
+                    append(o, ast.binop_symbol(x));
+                }
+                append(o, "= ");
+                self.ut_ex(o, a);
+                append(o, " ");
+                self.ut_ex(o, b);
+                append(o, ")");
+            }
+            Stmt.Defer(d) => {
+                append(o, "(defer ");
+                self.ut_stmt(o, d);
+                append(o, ")");
+            }
+            Stmt.WaitUntil(c, _) => {
+                append(o, "(wait-until ");
+                self.ut_ex(o, c);
+                append(o, ")");
+            }
+            Stmt.Expr(e, semi) => {
+                self.ut_ex(o, e);
+                if semi {
+                    append(o, ";");
+                }
+            }
+        }
+    }
+
+    /// A pattern, as written but for `|` alternatives, `(| A B)`.
+    fn ut_pat(self, o: *String, p: i64) {
+        match self.tree.pats[p].kind {
+            PatKind.Wild => append(o, "_"),
+            PatKind.Bind(n) => append(o, self.ut_name(n)),
+            PatKind.Int(v) => v.sdec(o),
+            PatKind.Bool(b) => append(o, b),
+            PatKind.Variant(e, v, fs) => {
+                append(o, self.ut_name(e), ".", self.ut_name(v));
+                self.ut_pats(o, fs);
+            }
+            PatKind.Builtin(v, fs) => {
+                append(o, self.ut_name(v));
+                self.ut_pats(o, fs);
+            }
+            PatKind.Unit => append(o, "()"),
+            PatKind.Tuple(l) => {
+                append(o, "(");
+                for i in 0..l.len {
+                    if i > 0 {
+                        append(o, ", ");
+                    }
+                    self.ut_pat(o, self.tree.at(l, i));
+                }
+                append(o, ")");
+            }
+            PatKind.Struct(n, fs, rest) => {
+                append(o, self.ut_name(n), " {");
+                for i in 0..fs.len {
+                    let fp = self.tree.field_pats[self.tree.at(fs, i)];
+                    append(o, if i == 0 { " " } else { ", " }, self.ut_name(fp.name), ": ");
+                    self.ut_pat(o, fp.pat);
+                }
+                if rest {
+                    append(o, if fs.len == 0 { " .." } else { ", .." });
+                }
+                append(o, " }");
+            }
+            PatKind.Str(s) => append(o, "\"", self.sy.text(s), "\""),
+            PatKind.Or(l) => {
+                append(o, "(|");
+                for i in 0..l.len {
+                    append(o, " ");
+                    self.ut_pat(o, self.tree.at(l, i));
+                }
+                append(o, ")");
+            }
+            PatKind.Range(lo, hi, inclusive) => {
+                if let Some(a) = lo {
+                    self.ut_pat(o, a);
+                }
+                append(o, if inclusive { "..=" } else { ".." });
+                if let Some(b) = hi {
+                    self.ut_pat(o, b);
+                }
+            }
+            PatKind.At(n, q) => {
+                append(o, self.ut_name(n), " @ ");
+                self.ut_pat(o, q);
+            }
+            PatKind.Rest => append(o, ".."),
+        }
+    }
+
+    fn ut_pats(self, o: *String, fs: Option<List>) {
+        if let Some(l) = fs {
+            append(o, "(");
+            for i in 0..l.len {
+                if i > 0 {
+                    append(o, ", ");
+                }
+                self.ut_pat(o, self.tree.at(l, i));
+            }
+            append(o, ")");
+        }
+    }
+}
+
+test fn parse_precedence_loosest_to_tightest() {
+    // `||`, `&&`, comparisons, `|`, `^`, `&`, shifts, `+ -`, `* / %`, `as`, prefix, postfix.
+    assert_eq(Parser.ut_expr("a || b && c"), "(|| a (&& b c))");
+    assert_eq(Parser.ut_expr("a && b == c"), "(&& a (== b c))");
+    assert_eq(Parser.ut_expr("a == b | c"), "(== a (| b c))");
+    assert_eq(Parser.ut_expr("a | b ^ c & d"), "(| a (^ b (& c d)))");
+    assert_eq(Parser.ut_expr("a & b << c"), "(& a (<< b c))");
+    assert_eq(Parser.ut_expr("a >> b - c"), "(>> a (- b c))");
+    assert_eq(Parser.ut_expr("a + b * c"), "(+ a (* b c))");
+    assert_eq(Parser.ut_expr("a % b as u8"), "(% a (as b u8))");
+    assert_eq(Parser.ut_expr("-a as i64"), "(as (- a) i64)");
+    assert_eq(Parser.ut_expr("-a.b()"), "(- (call (. a b)))");
+    assert_eq(Parser.ut_expr("!a[i]?"), "(! (? (index a i)))");
+    assert_eq(Parser.ut_expr("&*p"), "(& (* p))");
+    assert_eq(Parser.ut_expr("*a + -b * !c"), "(+ (* a) (* (- b) (! c)))");
+    assert_eq(Parser.ut_expr("box a + b"), "(+ (box a) b)");
+    // A range is looser than every binary operator.
+    assert_eq(Parser.ut_expr("a..b + c"), "(.. a (+ b c))");
+    assert_eq(Parser.ut_expr("a || b..=c && d"), "(..= (|| a b) (&& c d))");
+    // The comparisons, all one level.
+    assert_eq(Parser.ut_expr("a + 1 <= b * 2 && c != d"), "(&& (<= (+ a 1) (* b 2)) (!= c d))");
+    // Parentheses group; `(a)` is `a` itself.
+    assert_eq(Parser.ut_expr("(a + b) * c"), "(* (+ a b) c)");
+}
+
+test fn parse_associativity() {
+    assert_eq(Parser.ut_expr("a - b - c"), "(- (- a b) c)");
+    assert_eq(Parser.ut_expr("a / b * c % d"), "(% (* (/ a b) c) d)");
+    assert_eq(Parser.ut_expr("a << b >> c"), "(>> (<< a b) c)");
+    assert_eq(Parser.ut_expr("a || b || c"), "(|| (|| a b) c)");
+    assert_eq(Parser.ut_expr("a & b & c"), "(& (& a b) c)");
+    assert_eq(Parser.ut_expr("x as i64 as u8"), "(as (as x i64) u8)");
+    assert_eq(Parser.ut_expr("- - a"), "(- (- a))");
+    assert_eq(Parser.ut_expr("!!a"), "(! (! a))");
+    // Comparisons and ranges don't chain; parentheses make it explicit.
+    assert_eq(Parser.ut_expr("(a < b) == c"), "(== (< a b) c)");
+}
+
+test fn parse_unchainable_operators() {
+    assert_eq(Parser.ut_errors_of("fn f() { a < b < c; }"), "15..16 comparison operators cannot be chained (`<` after `<`); use parentheses\n");
+    assert_eq(Parser.ut_errors_of("fn f() { a == b != c; }"), "16..18 comparison operators cannot be chained (`!=` after `==`); use parentheses\n");
+    assert_eq(Parser.ut_errors_of("fn f() { a..b..c; }"), "13..15 ranges can't be chained (`a..b..c`); use parentheses\n");
+    // A range needs both ends.
+    assert_eq(Parser.ut_errors_of("fn f() { ..b; }"), "9..11 a range value needs its start: Kl has no `..b` or `..` values (Rust's `RangeTo` and `RangeFull`)\n");
+    assert_eq(Parser.ut_errors_of("fn f() { a..; }"), "10..12 a range value needs its end: Kl has no `a..` values (Rust's `RangeFrom`)\n");
+    assert_eq(Parser.ut_errors_of("fn f() { a..=; }"), "10..13 an inclusive range needs its end (`a..=b`)\n");
+}
+
+test fn parse_casts() {
+    assert_eq(Parser.ut_expr("x as *const u8"), "(as x *const u8)");
+    // (`type_text` shows an array's length as `_`.)
+    assert_eq(Parser.ut_expr("p as *raw [4]u8"), "(as p *raw [_]u8)");
+    // After `as`, `<` compares: the type takes no arguments there (`in_cast`).
+    assert_eq(Parser.ut_expr("x as i64 < y"), "(< (as x i64) y)");
+    assert_eq(Parser.ut_expr("a as u32 << 2"), "(<< (as a u32) 2)");
+    assert_eq(Parser.ut_expr("f(x) as f64 / 2.0"), "(/ (as (call f x) f64) 2)");
+}
+
+test fn parse_postfix_chains() {
+    assert_eq(Parser.ut_expr("f(a, b)(c)"), "(call (call f a b) c)");
+    assert_eq(Parser.ut_expr("f(a, b,)"), "(call f a b)");
+    assert_eq(Parser.ut_expr("a.b.c(d)"), "(call (. (. a b) c) d)");
+    assert_eq(Parser.ut_expr("t.0.1"), "(. (. t 0) 1)");
+    assert_eq(Parser.ut_expr("v[i][j]"), "(index (index v i) j)");
+    assert_eq(Parser.ut_expr("v[1..]"), "(slice v 1 .. _)");
+    assert_eq(Parser.ut_expr("v[..n]"), "(slice v _ .. n)");
+    assert_eq(Parser.ut_expr("v[a..=b]"), "(slice v a ..= b)");
+    assert_eq(Parser.ut_expr("v[..]"), "(slice v _ .. _)");
+    assert_eq(Parser.ut_expr("f.<i64, T>(x)"), "(call (.<> f i64 T) x)");
+    assert_eq(Parser.ut_expr("E.<i64>.make()"), "(call (. (.<> E i64) make))");
+    assert_eq(Parser.ut_expr("x?.y?"), "(? (. (? x) y))");
+    assert_eq(Parser.ut_expr("a.b()?.c"), "(. (? (call (. a b))) c)");
+    assert_eq(Parser.ut_expr("m.f(1).g[2]"), "(index (. (call (. m f) 1) g) 2)");
+}
+
+test fn parse_turbofish_and_tuple_index_errors() {
+    // Rust's `f::<T>()` is reported (with a fix) and read as Kl's `f.<T>()`.
+    var pm = Parser.ut_module();
+    let p = Parser.ut_of("fn f() { g::<i64>(x); }", &pm);
+    assert_eq(p.ut_errors(), "10..12 Kl writes explicit type arguments after a `.`: `f.<T>(...)`, not `f::<T>(...)`\n");
+    assert_eq(p.ut_fn_body(&pm, 0), "{(call (.<> g i64) x);}");
+    assert_eq(p.diags.list[0].fixes.len, 1);
+    // A tuple's element is a plain decimal.
+    assert_eq(Parser.ut_errors_of("fn f() { t.0x1; t.01; }"), "11..14 a tuple's element is named by a plain decimal number (`t.0`, `t.1`), without a leading zero, `_`, prefix or suffix\n18..20 a tuple's element is named by a plain decimal number (`t.0`, `t.1`), without a leading zero, `_`, prefix or suffix\n");
+}
+
+test fn parse_primaries() {
+    assert_eq(Parser.ut_expr("1"), "1");
+    assert_eq(Parser.ut_expr("1.5"), "1.5");
+    assert_eq(Parser.ut_expr("'a'"), "'a'");
+    assert_eq(Parser.ut_expr("\"s\""), "\"s\"");
+    assert_eq(Parser.ut_expr("true"), "true");
+    assert_eq(Parser.ut_expr("null"), "null");
+    assert_eq(Parser.ut_expr("()"), "()");
+    assert_eq(Parser.ut_expr("(a,)"), "(tuple a)");
+    assert_eq(Parser.ut_expr("(a, b, (c, d))"), "(tuple a b (tuple c d))");
+    assert_eq(Parser.ut_expr("[]"), "[array]");
+    assert_eq(Parser.ut_expr("[1, 2, 3,]"), "[array 1 2 3]");
+    assert_eq(Parser.ut_expr("[0; N * 2]"), "[repeat 0 (* N 2)]");
+    assert_eq(Parser.ut_expr("S { a: 1, b: x }"), "(S { a: 1, b: x })");
+    assert_eq(Parser.ut_expr("m.S { a: 1 }"), "(m.S { a: 1 })");
+    assert_eq(Parser.ut_expr("box S { a: 1 }"), "(box (S { a: 1 }))");
+    assert_eq(Parser.ut_expr("size_of(T)"), "(size_of T)");
+    assert_eq(Parser.ut_expr("align_of([4]u16)"), "(align_of [_]u16)");
+    assert_eq(Parser.ut_expr("offset_of(S, f)"), "(offset_of S f)");
+    assert_eq(Parser.ut_expr("offset_of((u8, u32), 1)"), "(offset_of (u8, u32) 1)");
+    assert_eq(Parser.ut_expr("alloc([]u8, n)"), "(alloc []u8 n)");
+    assert_eq(Parser.ut_expr("alloc(Node)"), "(alloc Node)");
+    assert_eq(Parser.ut_expr("<T as Tr>.f"), "(qualified T as Tr f)");
+    assert_eq(Parser.ut_expr("<Vec<T> as Iter<i64>>.next(v)"), "(call (qualified Vec<T> as Iter<i64> next) v)");
+    assert_eq(Parser.ut_expr("return"), "(return)");
+    assert_eq(Parser.ut_expr("return a + 1"), "(return (+ a 1))");
+}
+
+test fn parse_struct_literal_restriction() {
+    // In the head of `if`, `while`, `for` and `match`, `x {` starts the body, not a struct
+    // literal; inside parentheses or a call it is one again.
+    assert_eq(Parser.ut_expr("if x { 1 } else { 2 }"), "(if x {1} else {2})");
+    assert_eq(Parser.ut_expr("if (S { a: 1 }).a { 1 }"), "(if (. (S { a: 1 }) a) {1})");
+    assert_eq(Parser.ut_expr("while f(S { a: 1 }) { }"), "(while (call f (S { a: 1 })) {})");
+    assert_eq(Parser.ut_expr("match s { _ => S { a: 1 } }"), "(match s [_ => (S { a: 1 })])");
+    assert_eq(Parser.ut_expr("if a {} else if b {} else {}"), "(if a {} else (if b {} else {}))");
+    // A block inside the head lifts it too (`block`, the UT1 review's m3). (A body's block needs
+    // no lifting: the head's restriction ends with the head.)
+    assert_eq(Parser.ut_expr("if { S { a: 1 } }.ok { 1 }"), "(if (. {(S { a: 1 })} ok) {1})");
+    assert_eq(Parser.ut_expr("while unsafe { let s = S { a: 1 }; s.ok } { }"), "(while (unsafe {(let s = (S { a: 1 })) (. s ok)}) {})");
+    assert_eq(Parser.ut_expr("match { S { a: 1 } } { _ => 0 }"), "(match {(S { a: 1 })} [_ => 0])");
+    assert_eq(Parser.ut_expr("if c { S { a: 1 } }"), "(if c {(S { a: 1 })})");
+}
+
+test fn parse_statements() {
+    assert_eq(Parser.ut_body("fn f() { let x = 1; var y: i64 = 2; y += x; y = 3; v[0] <<= 1; defer g(); defer { h(); } wait until r.ready; x }"), "{(let x = 1) (var y: i64 = 2) (+= y x) (= y 3) (<<= (index v 0) 1) (defer (call g);) (defer {(call h);}) (wait-until (. r ready)) x}");
+    // Every compound assignment.
+    assert_eq(Parser.ut_body("fn f() { a += 1; a -= 1; a *= 1; a /= 1; a %= 1; a &= 1; a |= 1; a ^= 1; a <<= 1; a >>= 1; }"), "{(+= a 1) (-= a 1) (*= a 1) (/= a 1) (%= a 1) (&= a 1) (|= a 1) (^= a 1) (<<= a 1) (>>= a 1)}");
+    // A block-like expression ends its statement without a `;`; the last one is the tail.
+    assert_eq(Parser.ut_body("fn f() { if c { a(); } loop { break; } match x { _ => {} }; { 1 } }"), "{(if c {(call a);}) (loop {(break);}) (match x [_ => {}]); {1}}");
+    // Empty statements; `x += 1` before `}` needs no `;`.
+    assert_eq(Parser.ut_body("fn f() { ;; a(); ; x += 1 }"), "{(call a); (+= x 1)}");
+}
+
+test fn parse_let_patterns_and_let_else() {
+    assert_eq(Parser.ut_body("fn f() { let (a, b) = t; var Point { x, y: _ } = p; let Some(v) = o else { return; }; let E.A(n): E = e else { return; }; let 1..=9 = d else { panic(); }; }"), "{(let (a, b) = t) (var Point { x: x, y: _ } = p) (let Some(v) = o else {(return);}) (let E.A(n): E = e else {(return);}) (let 1..=9 = d else {(call panic);})}");
+    assert_eq(Parser.ut_errors_of("fn f() { let Some(v) = o else { return; } }"), "41..42 expected `;` after the `else` block, found `}`\n");
+    assert_eq(Parser.ut_errors_of("fn f() { let x; }"), "14..15 expected `=` and an initial value (variables must be initialised), found `;`\n");
+}
+
+test fn parse_loops_and_labels() {
+    assert_eq(Parser.ut_expr("while i < n { i += 1; }"), "(while (< i n) {(+= i 1)})");
+    assert_eq(Parser.ut_expr("'outer: loop { break 'outer 5; }"), "('outer: loop {(break 'outer 5);})");
+    assert_eq(Parser.ut_expr("'o: while a { continue 'o; }"), "('o: while a {(continue 'o);})");
+    assert_eq(Parser.ut_expr("for i in 0..n { }"), "(for i in (range 0 .. n) {})");
+    assert_eq(Parser.ut_expr("for i in 1..=n { }"), "(for i in (range 1 ..= n) {})");
+    // A range's adapters in parentheses are taken apart; anything else is iterated.
+    assert_eq(Parser.ut_expr("for i in (0..n).rev().step_by(2) { }"), "(for i in (range 0 .. n rev step_by 2) {})");
+    assert_eq(Parser.ut_expr("for x in v.iter() { }"), "(for x in (call (. v iter)) {})");
+    assert_eq(Parser.ut_expr("for (a, b) in pairs { }"), "(for (a, b) in pairs {})");
+    assert_eq(Parser.ut_expr("'l: for _ in xs { break 'l; }"), "('l: for _ in xs {(break 'l);})");
+    assert_eq(Parser.ut_expr("while let Some(x) = it.next() { }"), "(while-let Some(x) = (call (. it next)) {})");
+    assert_eq(Parser.ut_expr("if let Ok(v) | Err(v) = r { v } else { 0 }"), "(if-let (| Ok(v) Err(v)) = r {v} else {0})");
+    assert_eq(Parser.ut_expr("'b: { break 'b 1; }"), "'b: {(break 'b 1);}");
+    assert_eq(Parser.ut_expr("loop { break loop { break 2; }; }"), "(loop {(break (loop {(break 2);}));})");
+    assert_eq(Parser.ut_expr("unsafe { *p }"), "(unsafe {(* p)})");
+    assert_eq(Parser.ut_expr("critical { n += 1; }"), "(critical {(+= n 1)})");
+    // A label goes on a loop or a block only.
+    assert_eq(Parser.ut_errors_of("fn f() { 'a: if x {} }"), "9..11 the label `'a` must be on a loop or a block\n");
+}
+
+test fn parse_match_and_patterns() {
+    assert_eq(Parser.ut_expr("match x { 0 => a, 1 | 2 => b, 3..=9 => c, ..=-1 => d, 10.. => e, n if n > 100 => f, _ => g }"), "(match x [0 => a] [1 | 2 => b] [3..=9 => c] [..=-1 => d] [10.. => e] [n if (> n 100) => f] [_ => g])");
+    assert_eq(Parser.ut_expr("match v { E.A => 1, E.B(x, _) => 2, m.E.C(..) => 3, Some(S { a, b: 0, .. }) => 4, None => 5, (a, (b, c)) => 6, \"s\" => 7, true => 8, 'c' => 9, x @ 1..=5 => 10, () => 11, m.S { .. } => 12, (first, ..) => 13 }"), "(match v [E.A => 1] [E.B(x, _) => 2] [m.E.C(..) => 3] [Some(S { a: a, b: 0, .. }) => 4] [None => 5] [(a, (b, c)) => 6] [\"s\" => 7] [true => 8] [99 => 9] [x @ 1..=5 => 10] [() => 11] [m.S { .. } => 12] [(first, ..) => 13])");
+    // Block bodies need no `,`; an assignment as a body is a block holding it.
+    assert_eq(Parser.ut_expr("match x { 0 => {} 1 => { a(); } _ => y = 1 }"), "(match x [0 => {}] [1 => {(call a);}] [_ => {(= y 1)}])");
+    // Nested alternatives inside a variant's fields.
+    assert_eq(Parser.ut_expr("match o { Some(1 | 2) => a, Some(Ok(_) | Err(_)) => b, _ => c, }"), "(match o [Some((| 1 2)) => a] [Some((| Ok(_) Err(_))) => b] [_ => c])");
+}
+
+test fn parse_pattern_errors() {
+    // A float pattern is refused, the arm counted as one that failed (`broken`), the rest kept.
+    var pm = Parser.ut_module();
+    let p = Parser.ut_of("fn f() { match x { 1.5 => 0, -2.0 => 1, _ => 2 }; }", &pm);
+    assert_eq(p.ut_errors(), "19..22 a float literal can't be a pattern\n29..33 a float literal can't be a pattern\n");
+    assert_eq(p.ut_fn_body(&pm, 0), "{(match x [_ => 2] broken);}");
+    // Rust's old `a...b` (with a fix), `a..=` without its end (with a fix), a bound in parentheses.
+    var qm = Parser.ut_module();
+    let q = Parser.ut_of("fn f() { match x { 1...9 => 0, 5..= => 1, 0..=(9) => 2, _ => 3 } }", &qm);
+    assert_eq(q.ut_errors(), "20..23 `...` range patterns are written `..=`\n32..35 inclusive range with no end\n46..49 a range pattern's bound can't be in parentheses\n");
+    assert_eq(q.ut_fn_body(&qm, 0), "{(match x [1..=9 => 0] [5.. => 1] [0..=9 => 2] [_ => 3])}");
+    assert_eq(q.diags.list[0].fixes.len + q.diags.list[1].fixes.len + q.diags.list[2].fixes.len, 3);
+    // A pattern takes no type arguments.
+    assert_eq(Parser.ut_errors_of("fn f() { match t { Tree.<i64>.Leaf => 0 } }"), "23..25 a pattern takes no type arguments: its type is the matched value's\n");
+    assert_eq(Parser.ut_errors_of("fn f() { match t { + => 0 } }"), "19..20 expected a pattern (`Enum.Variant`, `Some(x)`, `None`, `Ok(v)`, `Err(e)`, `(a, b)`, `Point { x, y }`, a literal, a range, a name or `_`), found `+`\n");
+}
+
+test fn parse_closures() {
+    assert_eq(Parser.ut_expr("|x| x + 1"), "(closure |x| (+ x 1))");
+    assert_eq(Parser.ut_expr("|x: i64, (a, b)| -> i64 { a }"), "(closure |x: i64, (a, b)| -> i64 {a})");
+    assert_eq(Parser.ut_expr("|| 0"), "(closure || 0)");
+    assert_eq(Parser.ut_expr("move |x| x"), "(closure move |x| x)");
+    assert_eq(Parser.ut_expr("f(|a, b| a < b, 3)"), "(call f (closure |a, b| (< a b)) 3)");
+    // An assignment as the body is a block holding it.
+    assert_eq(Parser.ut_expr("v.each(|i| total += i)"), "(call (. v each) (closure |i| {(+= total i)}))");
+    // A return type needs a block (reported with a fix; taken as that block).
+    var pm = Parser.ut_module();
+    let p = Parser.ut_of("fn f() { let g = |x| -> i64 x + 1; }", &pm);
+    assert_eq(p.ut_errors(), "28..33 a closure with a return type needs a block: `-> i64 { ... }`\n");
+    assert_eq(p.ut_fn_body(&pm, 0), "{(let g = (closure |x| -> i64 {(+ x 1)}))}");
+    // In a file that names a value `move`, `move` is that name (`move_scan`).
+    assert_eq(Parser.ut_body("fn f() { let move = 1; g(move) }"), "{(let move = 1) (call g move)}");
+}
+
+test fn parse_try_and_wait() {
+    assert_eq(Parser.ut_expr("f()?"), "(? (call f))");
+    assert_eq(Parser.ut_expr("a?? + b?"), "(+ (? (? a)) (? b))");
+    assert_eq(Parser.ut_expr("Ok(x?)"), "(call Ok (? x))");
+    assert_eq(Parser.ut_expr("wait change d.status"), "(wait-change (. d status))");
+    assert_eq(Parser.ut_expr("wait change d.r from 0 within 10 ms else { 1 }"), "(wait-change (. d r) from 0 within 10 ms else {1})");
+}
+
+test fn parse_function_items() {
+    assert_eq(Parser.ut_clean("fn f() {}\npub fn g(a: i64, b: *const u8) -> bool { true }\nfn h() -> ! { loop {} }\ntest fn t() {}\nunsafe fn u() {}\npub unsafe fn pu() {}\nextern fn c(p: *raw u8, ...) -> i32;\nexport fn e(x: u32) -> u32 { x }\n#[intrinsic] fn i(x: i64) -> i64;\n"), "fn f()\npub fn g(a: i64, b: *const u8) -> bool\nfn h() -> !\ntest fn t()\nunsafe fn u()\npub unsafe fn pu()\nextern fn c(p: *raw u8, ...) -> i32\nexport fn e(x: u32) -> u32\nintrinsic fn i(x: i64) -> i64\n");
+}
+
+test fn parse_types_as_written() {
+    assert_eq(Parser.ut_clean("fn f(a: []const u8, b: [dyn]S, c: box T, d: (i64, bool), e: (), f: fn(i64) -> bool, g: Option<Result<T, E>>, h: box dyn Show + 'a, i: [8]i64, j: *[]raw u8, k: str<'a>, l: *'a mut_t) {}\n"), "fn f(a: []const u8, b: [dyn]S, c: box T, d: (i64, bool), e: (), f: fn(i64) -> bool, g: Option<Result<T, E>>, h: box dyn Show + 'a, i: [_]i64, j: *[]raw u8, k: str<'a>, l: *'a mut_t)\n");
+    // `>>` closes two lists of type arguments.
+    assert_eq(Parser.ut_clean("let X: Option<Option<i64>> = None;\n"), "let X: Option<Option<i64>> = None\n");
+}
+
+test fn parse_generics_where_and_lifetimes() {
+    assert_eq(Parser.ut_clean("fn f<T: Tr + Copy, U>(a: T, b: U) -> T where U: Show + Eq<T> { a }\n"), "fn f<T: Tr + Copy, U>(a: T, b: U) -> T where U: Show + Eq<T>\n");
+    assert_eq(Parser.ut_clean("fn longest<'a>(x: str<'a>, y: str<'a>) -> str<'a> { x }\n"), "fn longest<'a>(x: str<'a>, y: str<'a>) -> str<'a>\n");
+    assert_eq(Parser.ut_clean("fn g<'a, 'b: 'a, T: 'a>(x: str<'b>, t: T) -> str<'a> { x }\n"), "fn g<'a, 'b: 'a, T>(x: str<'b>, t: T) -> str<'a> where T: 'a\n");
+    assert_eq(Parser.ut_clean("fn k<T: 'static + Copy>(x: T) -> T { x }\n"), "fn k<T: Copy>(x: T) -> T where T: 'static\n");
+    assert_eq(Parser.ut_clean("struct Doc<'a> { title: str<'a> }\nstruct Stack<T> { items: [dyn]T, n: i64 }\nenum Tree<T> { Leaf, Node(box Tree<T>, T) }\n"), "struct Doc<'a> { title: str<'a> }\nstruct Stack<T> { items: [dyn]T, n: i64 }\nenum Tree<T> { Leaf, Node(box Tree<T>, T) }\n");
+    assert_eq(Parser.ut_clean("fn h<F: Fn(i64) -> bool>(f: F) {}\n"), "fn h<F: Fn(i64) -> bool>(f: F)\n");
+}
+
+test fn parse_struct_enum_and_global_items() {
+    assert_eq(Parser.ut_clean("pub struct P { x: i64, y: i64, }\nstruct E {}\nunion Num { i: i64, f: f64 }\n#[repr(C)] struct C { a: u8 }\nenum Color { Red, Green = 5, Blue }\npub enum Op: u8 { Add = 1, Sub }\nenum Shape { Dot, Circle(i64), Rect(i64, i64) }\n"), "pub struct P { x: i64, y: i64 }\nstruct E { }\nunion Num { i: i64, f: f64 }\nstruct C { a: u8 }\nenum Color { Red, Green = 5, Blue }\npub enum Op: u8 { Add = 1, Sub }\nenum Shape { Dot, Circle(i64), Rect(i64, i64) }\n");
+    assert_eq(Parser.ut_clean("let A: i64 = 1;\npub var B = A + 1;\nshared var n: u32 = 0;\nextern var errno: i32;\npub let S: str = \"s\";\n"), "let A: i64 = 1\npub var B = (+ A 1)\nshared var n: u32 = 0\nextern var errno: i32\npub let S: str = \"s\"\n");
+}
+
+test fn parse_traits_and_impls() {
+    let src = "pub trait Show { fn show(self) -> String; fn twice(self) -> String { self.show() } }\ntrait Sink<T = i64>: Show + Copy { type Out: Copy; let N: i64; fn put(var self, x: T); }\nimpl Show for P { fn show(self) -> String { format(\"p\") } }\nimpl<T: Copy> Sink<T> for W<T> where T: Show { type Out = u8; fn put(var self, x: T) {} }\nimpl P { pub fn new() -> P { P { x: 0 } } fn get(self) -> i64 { self.x } let ZERO: i64 = 0; }\n";
+    // A trait's or an `impl`'s functions are items of their own, before it; `self` is a view of
+    // the type (`*const`), `var self` a mutable one.
+    assert_eq(Parser.ut_clean(src), "fn Show::show(self: *const Self) -> String;\nfn Show::twice(self: *const Self) -> String\npub trait Show { fns show, twice }\nfn Sink::put(self: *Self, x: T);\ntrait Sink<T = i64>: Show + Copy { fns put; type Out: Copy; let N }\nfn P::show(self: *const P) -> String\nimpl Show for P { fns show }\nfn W::put(self: *W<T>, x: T)\nimpl<T: Copy> Sink<T> for W<T> where T: Show { fns put; type Out = u8 }\npub fn P::new() -> P\nfn P::get(self: *const P) -> i64\nlet P::ZERO: i64 = 0\n");
+}
+
+test fn parse_devices_handlers_uses_and_parts() {
+    assert_eq(Parser.ut_clean("device Dev at 0xF009_0000 {\n    reg data: R u8 @ 0x00 consuming;\n    reg status: R u2 @ 0x08 { empty: bit 0, full: bits 2..1 }\n    reg kick: W @ 0x18 trigger;\n    interrupt tick = 0 ack Dev.status = 2;\n}\ninterrupt Dev.tick { n += 1; }\nevery 10 ms { }\n"), "device Dev @ 4027121664 { reg data: R u8 @ 0 consuming; reg status: R u2 @ 8 { empty: bit 0, full: bits 2..1 }; reg kick: W @ 24 trigger; irq tick = 0 ack Dev.status = 2; }\ninterrupt Dev.tick\nevery 10 ms\n");
+    assert_eq(Parser.ut_clean("use os;\nuse text.{starts_with, trim};\npart a;\npart b;\nfn f() {}\n"), "use os\nuse text.{starts_with, trim}\npart a\npart b\nfn f()\n");
+    assert_eq(Parser.ut_clean("part of check;\nfn f() {}\n"), "part of check\nfn f()\n");
+    // `part` is a word only in the shapes `part NAME;` and `part of NAME;`.
+    assert_eq(Parser.ut_clean("fn part(of: i64) {}\n"), "fn part(of: i64)\n");
+}
+
+test fn parse_device_registers() {
+    // Modes (one, or one for reads and one for writes), offsets, attributes, fields with `as T`,
+    // and an interrupt with and without `ack` (the UT1 review's m4).
+    assert_eq(Parser.ut_clean("device Blit at 0x10 {\n    reg ctl: RW u32 @ 0x0;\n    reg data: W u16, R u32 @ 0x4 consuming trigger;\n    reg st: R u8 @ 8 { busy: bit 7 as bool, mode: bits 3..0 as Mode, err: bits 6..4 };\n    interrupt done = 3 ack Blit.st = 0x80;\n    interrupt idle = 4;\n}\n"), "device Blit @ 16 { reg ctl: RW u32 @ 0; reg data: W u16, R u32 @ 4 consuming trigger; reg st: R u8 @ 8 { busy: bit 7 as bool, mode: bits 3..0 as Mode, err: bits 6..4 }; irq done = 3 ack Blit.st = 128; irq idle = 4; }\n");
+    // The errors: one each, and the item after the device is kept (`ut_device_error`: the line
+    // at offset 20).
+    assert_eq(Parser.ut_device_error("reg a R @ 0;"), "26..27 expected `:` and the register's access mode (`R`, `W` or `RW`), found identifier `R`\n");
+    assert_eq(Parser.ut_device_error("reg a: X @ 0;"), "27..28 expected an access mode (`R`, `W` or `RW`), found identifier `X`\n");
+    assert_eq(Parser.ut_device_error("reg a: R u8 0;"), "32..33 expected `@` and the register's offset, found integer literal\n");
+    assert_eq(Parser.ut_device_error("reg a: R @ x;"), "31..32 expected the register's offset (an integer literal), found identifier `x`\n");
+    assert_eq(Parser.ut_device_error("reg a: R @ 0 { f bit 0 };"), "37..40 expected `:` and the field's bits (`bit N` or `bits HI..LO`), found identifier `bit`\n");
+    assert_eq(Parser.ut_device_error("reg a: R @ 0 { f: bat 0 };"), "38..41 expected `bit N` or `bits HI..LO`, found identifier `bat`\n");
+    assert_eq(Parser.ut_device_error("reg a: R @ 0 { f: bits 3 };"), "45..46 expected `..` and the lowest bit (`bits HI..LO`), found `}`\n");
+    assert_eq(Parser.ut_device_error("reg a: R @ 0 { f: bit x };"), "42..43 expected a bit number, found identifier `x`\n");
+    assert_eq(Parser.ut_device_error("reg a: R @ 0 { f: bit 0 g: bit 1 };"), "44..45 expected `}` or `,`, found identifier `g`\n");
+    // (A missing `;` is shown just after the offset.)
+    assert_eq(Parser.ut_device_error("reg a: R @ 0"), "32..33 expected `;`, found `}`\n");
+    assert_eq(Parser.ut_device_error("irq x = 0;"), "20..23 expected `reg`, `interrupt` or `}`, found identifier `irq`\n");
+    assert_eq(Parser.ut_device_error("interrupt x 0;"), "32..33 expected `=` and the interrupt source's number (`interrupt tick = 0;`), found integer literal\n");
+    assert_eq(Parser.ut_device_error("interrupt x = 0 ack D = 1;"), "42..43 expected `.` and a register name (`ack Blit.status = 2`), found `=`\n");
+    // The formatter aligns a register's tokens: its `:` is RegColon, the rest of it Reg.
+    assert_eq(Parser.ut_roles("device D at 0 { reg a: R u8 @ 0x00 consuming { f: bit 0 }; }"), "reg:Reg a:Reg ::RegColon R:Reg u8:Reg @:Reg 0x00:Reg consuming:Reg {:Reg f:Reg ::Reg bit:Reg 0:Reg }:Reg ;:Reg");
+}
+
+test fn parse_part_and_use_errors() {
+    var pm = Parser.ut_module();
+    let p = Parser.ut_of("fn f() {}\npart of m;\n", &pm);
+    assert_eq(p.ut_errors(), "10..20 `part of m;` must come first in its file\n");
+    assert_eq(p.ut_items(&pm), "part of m\nfn f()\n");
+    assert_eq(Parser.ut_errors_of("part of;\n"), "0..8 `part of;` names no module\n");
+    assert_eq(Parser.ut_errors_of("use m.{};\n"), "7..8 `use NAME.{}` brings in nothing: list some names, or write `use NAME;`\n");
+    assert_eq(Parser.ut_errors_of("use m.f;\n"), "6..7 expected `{` and the names to bring in\n");
+}
+
+test fn parse_item_errors() {
+    // Each refused item form reports once; the items after it are kept.
+    var pm = Parser.ut_module();
+    let p = Parser.ut_of("const X: i64 = 1;\nfn a() {}\npub impl P {}\npub device D at 0 {}\nfn b() {}\npub test fn t() {}\n+\nfn c() {}\n", &pm);
+    assert_eq(p.ut_errors(), "0..5 Kl has no `const` declarations: a constant is `let NAME = value;`\n28..31 `pub` isn't allowed here\n42..45 `pub` isn't allowed here\n73..76 `pub` isn't allowed here\n92..93 expected `fn`, `struct`, `enum`, `device`, `use`, a variable, `interrupt`, `every` or `test fn`, found `+`\n");
+    assert_eq(p.ut_items(&pm), "fn a()\ndevice D @ 0 { }\nfn b()\ntest fn t()\nfn c()\nbroken: X\n");
+    // A misplaced attribute.
+    assert_eq(Parser.ut_errors_of("#[repr(C)] enum E { A }\n"), "0..10 an attribute must come before a struct, a top-level variable or a function\n");
+    assert_eq(Parser.ut_errors_of("#[repr(C)] interrupt D.t {}\n"), "0..10 an attribute must come before a struct, a top-level variable or a function\n");
+    // Functions nest only at the top level.
+    var qm = Parser.ut_module();
+    let q = Parser.ut_of("fn f() { fn g() { x } y }\n", &qm);
+    assert_eq(q.ut_errors(), "9..11 functions can only be declared at the top level, not inside a block\n");
+    assert_eq(q.ut_fn_body(&qm, 0), "{y}");
+}
+
+test fn parse_recovery_one_error_per_statement() {
+    // A bad statement is skipped to its `;` (or the block's `}`), one error each, and the
+    // statements after it are kept.
+    var pm = Parser.ut_module();
+    let p = Parser.ut_of("fn f() {\n    let a = 1 +;\n    let b = 2;\n    g(;\n    h();\n    let c = ];\n    c\n}\nfn k() { x y; z }\n", &pm);
+    assert_eq(p.ut_errors(), "24..25 expected an expression, found `;`\n47..48 expected an expression, found `;`\n70..71 expected an expression, found `]`\n91..92 expected `;`, found identifier `y`\n");
+    assert_eq(p.ut_items(&pm), "fn f()\nfn k()\n");
+    assert_eq(p.ut_fn_body(&pm, 0), "{(let b = 2) (call h); c}");
+    assert_eq(p.ut_fn_body(&pm, 1), "{z}");
+    // A bad statement without its `;` stops at the next `let` or `var` (the UT1 review's m2).
+    var lm = Parser.ut_module();
+    let l = Parser.ut_of("fn f() {\n    let a = 1 +\n    let b = 2;\n    g(\n    var c = 3;\n    c\n}\n", &lm);
+    assert_eq(l.ut_errors(), "29..32 expected an expression, found `let`\n51..54 expected an expression, found `var`\n");
+    assert_eq(l.ut_fn_body(&lm, 0), "{(let b = 2) (var c = 3) c}");
+    // So does a bad item, at a top-level `let` or `var`.
+    var im = Parser.ut_module();
+    let i = Parser.ut_of("+\nlet X: i64 = 1;\n-\nvar Y = 2;\nfn f() {}\n", &im);
+    assert_eq(i.ut_errors(), "0..1 expected `fn`, `struct`, `enum`, `device`, `use`, a variable, `interrupt`, `every` or `test fn`, found `+`\n18..19 expected `fn`, `struct`, `enum`, `device`, `use`, a variable, `interrupt`, `every` or `test fn`, found `-`\n");
+    assert_eq(i.ut_items(&im), "let X: i64 = 1\nvar Y = 2\nfn f()\n");
+}
+
+test fn parse_recovery_items_and_arms() {
+    // A broken function is named in `broken` (so names doesn't report it as missing), and the
+    // next item parses.
+    var pm = Parser.ut_module();
+    let p = Parser.ut_of("fn bad( { }\nstruct S { a: }\nfn good() -> i64 { 1 }\nenum E { A(, B }\nfn last() {}\n", &pm);
+    assert_eq(p.ut_errors(), "8..9 expected a parameter name, found `{`\n26..27 expected a type, found `}`\n62..63 expected a type, found `,`\n");
+    assert_eq(p.ut_items(&pm), "fn good() -> i64\nfn last()\nbroken: bad S E\n");
+    // A broken arm: the match goes on at the next arm and says it is `broken`.
+    var qm = Parser.ut_module();
+    let q = Parser.ut_of("fn f() { match x { 0 => (, 1 => b, 2 => c } }\n", &qm);
+    assert_eq(q.ut_errors(), "25..26 expected an expression, found `,`\n");
+    assert_eq(q.ut_fn_body(&qm, 0), "{(match x [1 => b] [2 => c] broken)}");
+    // An unclosed block at the end of the file is reported once.
+    assert_eq(Parser.ut_errors_of("fn f() { if x {\n"), "14..15 unclosed `{`\n");
+}
+
+test fn parse_missing_semicolon_points_after_the_token() {
+    // A missing `;` is shown just after the previous token, not at the next one.
+    assert_eq(Parser.ut_errors_of("fn f() {\n    a()\n    b();\n}\n"), "16..17 expected `;`, found identifier `b`\n");
+    assert_eq(Parser.ut_errors_of("use m\nfn f() {}\n"), "5..6 expected `;`, found `fn`\n");
+}
+
+test fn parse_spans_of_nodes() {
+    // (A tree of another shape fails, never returns early, so no check is skipped: the UT1
+    // review's m1. Each span is compared as `LO..HI`, so a failure shows which one moved.)
+    var pm = Parser.ut_module();
+    let p = Parser.ut_of("fn f() { let s = a.b(1, 2) + -x[3]; (y) }\n", &pm);
+    assert_eq(p.ut_errors(), "");
+    let Item.Fn(f) = pm.items[0] else { panic("expected a function") };
+    assert_eq(Parser.ut_span(f.name.span), "3..4");
+    let b = p.tree.blocks[f.body];
+    assert_eq(Parser.ut_span(b.span), "7..41");
+    let s0 = p.tree.stmts[p.tree.at(b.stmts, 0)];
+    let Stmt.Let(n, _, _, init) = s0 else { panic("expected a `let`") };
+    assert_eq(Parser.ut_span(n.span), "13..14");
+    // The binary expression covers both operands; its parts their own text.
+    let e = p.tree.exprs.at(init);
+    assert_eq(Parser.ut_span(e.span), "17..34");
+    let ExprKind.Binary(_, l, r) = e.kind else { panic("expected a binary expression") };
+    assert_eq(Parser.ut_span(p.tree.exprs.at(l).span), "17..26");
+    assert_eq(Parser.ut_span(p.tree.exprs.at(r).span), "29..34");
+    // Parentheses widen the span of what they hold.
+    assert_eq(Parser.ut_span(p.tree.exprs.at(b.tail.unwrap()).span), "36..39");
+    // A pattern's span, and an `impl`'s method's.
+    var qm = Parser.ut_module();
+    let q = Parser.ut_of("fn g() { match v { Some((a, b)) | None => 0 } }\nimpl P { fn m(self) {} }\n", &qm);
+    assert_eq(q.ut_errors(), "");
+    let Item.Fn(g) = qm.items[0] else { panic("expected a function") };
+    let m = q.tree.blocks[g.body].tail.unwrap();
+    let ExprKind.Match(_, arms, _) = q.tree.exprs.at(m).kind else { panic("expected a `match`") };
+    let arm = q.tree.arms[q.tree.at(arms, 0)];
+    assert_eq(Parser.ut_span(q.tree.pats[q.tree.at(arm.pats, 0)].span), "19..31");
+    let Item.Fn(mm) = qm.items[1] else { panic("expected a method") };
+    assert_eq(Parser.ut_span(mm.name.span), "60..61");
+}
+
+test fn parse_nesting_limit() {
+    // 500 levels of parentheses parse; past MAX_NESTING (512, expressions, blocks, types and
+    // patterns together) one error, the statement is skipped, and the rest of the file kept.
+    var ok: String = [];
+    append(&ok, "fn f() { let x = ");
+    for _ in 0..500 {
+        append(&ok, "(");
+    }
+    append(&ok, "1");
+    for _ in 0..500 {
+        append(&ok, ")");
+    }
+    append(&ok, "; }\n");
+    assert_eq(Parser.ut_errors_of(ok[..]), "");
+    var deep: String = [];
+    append(&deep, "fn f() { let x = ");
+    for _ in 0..600 {
+        append(&deep, "(");
+    }
+    append(&deep, "1");
+    for _ in 0..600 {
+        append(&deep, ")");
+    }
+    append(&deep, "; }\nfn g() {}\n");
+    var pm = Parser.ut_module();
+    let p = Parser.ut_of(deep[..], &pm);
+    assert_eq(p.diags.list.len, 1);
+    assert(diag.starts_with(p.diags.list[0].msg[..], "this is nested too deeply: more than 512 levels"));
+    assert_eq(p.ut_items(&pm), "fn f()\nfn g()\n");
+    assert_eq(p.ut_fn_body(&pm, 0), "{}");
+    // Blocks count too, with one error (FX3, §143: `block` asks `enter` before it takes its `{`,
+    // so `sync_stmt` skips the refused block whole; before, the last `}` was reported again at
+    // the top level). The items after it are kept.
+    var blocks: String = [];
+    append(&blocks, "fn h() ");
+    for _ in 0..520 {
+        append(&blocks, "{");
+    }
+    for _ in 0..520 {
+        append(&blocks, "}");
+    }
+    append(&blocks, "\nfn k() {}\n");
+    var bm = Parser.ut_module();
+    let bp = Parser.ut_of(blocks[..], &bm);
+    assert_eq(bp.ut_errors(), "519..520 this is nested too deeply: more than 512 levels of expressions, blocks, types, patterns or `else if`s\n");
+    assert_eq(bp.ut_items(&bm), "fn h()\nfn k()\n");
+}
+
+test fn parse_chain_height_limit() {
+    // A chain of operators is limited by HEIGHT (KF2): with the limit set to 100, 100 links
+    // parse and 101 are refused once.
+    set_height(100);
+    var ok: String = [];
+    append(&ok, "fn f() { x");
+    for _ in 0..100 {
+        append(&ok, " + x");
+    }
+    append(&ok, "; }\n");
+    assert_eq(Parser.ut_errors_of(ok[..]), "");
+    var long: String = [];
+    append(&long, "fn f() { x");
+    for _ in 0..101 {
+        append(&long, ".m()");
+    }
+    append(&long, "; }\n");
+    var pm = Parser.ut_module();
+    let p = Parser.ut_of(long[..], &pm);
+    assert_eq(p.diags.list.len, 1);
+    assert(diag.starts_with(p.diags.list[0].msg[..], "this expression is too long: more than 100 levels"));
+    set_height(MAX_HEIGHT * 2);
+    assert(HEIGHT == MAX_HEIGHT);
+}
+
+test fn parse_roles_for_the_formatter() {
+    assert_eq(Parser.ut_roles("fn f(p: *raw u8, v: []u8) -> Option<i64> { -x + *p; g(v[0]); }"), "*:TypeStar raw:Word ]:TypeClose <:AngleOpen >:AngleClose -:Unary *:Unary (:Postfix [:Postfix");
+    assert_eq(Parser.ut_roles("fn f() { let c = |a| a; let d = || 0; match t { (a, ..) => 0, ..=9 => 1, 5.. => 2, _ => 3 } }"), "|:ClosureOpen |:ClosureClose ||:ClosureClose ..:Rest ..=:RangeTo ..:RangeFrom");
+    assert_eq(Parser.ut_roles("fn f<T>(x: T) where T: Copy {}\nfn g() { <T as Tr>.f(); }"), "<:AngleOpen >:AngleClose where:Where <:QualOpen >:AngleClose (:Postfix");
+}
+
+test fn parse_attributes() {
+    var pm = Parser.ut_module();
+    let p = Parser.ut_of("#[allow(dead_code)] fn f() {}\n#[repr(C, align(8))] struct S { a: u8 }\n#[unsafe(link_section = \".data\")] let X: i64 = 0;\n#[deny(unused)] impl P { #[allow(x)] fn m(self) {} }\n#[warn(all)] trait T {}\n", &pm);
+    assert_eq(p.ut_errors(), "");
+    // Where each attribute stands (`Module.attributed`, L1b): the text after the attributes, and
+    // what it is on (items 0, a method 1, before its `impl` 2, a trait 3).
+    var o: String = [];
+    for k in 0..pm.attributed.len {
+        let a = &pm.attributed[k];
+        append(&o, a.span.lo, "..", a.span.hi, ":", a.on, " ");
+    }
+    assert_eq(o, "20..29:0 51..69:0 104..119:0 157..170:1 136..172:2 186..196:3 ");
+    let Item.Struct(st) = pm.items[1] else { panic("expected a struct") };
+    assert_eq(st.attrs.len, 1);
+    let at = p.tree.attrs[p.tree.at(st.attrs, 0)];
+    assert_eq(p.ut_name(at.name), "repr");
+    assert_eq(at.args.unwrap().len, 2);
+    let Item.Global(g) = pm.items[2] else { panic("expected a global") };
+    let ls = p.tree.attrs[p.tree.at(g.attrs, 0)];
+    assert(ls.unsafe_.is_some());
+    assert_eq(p.sy.text(ls.value.unwrap().sym), ".data");
+    // Errors: a name missing, a value that isn't a string; a lint attribute in an `impl` not
+    // before a function.
+    assert_eq(Parser.ut_errors_of("#[] fn f() {}\n"), "2..3 expected an attribute's name, found `]`\n");
+    assert_eq(Parser.ut_errors_of("#[a = 1] fn f() {}\n"), "6..7 expected a string after `=`, found integer literal\n");
+    assert_eq(Parser.ut_errors_of("impl P { #[allow(x)] let K: i64 = 1; }\n"), "9..20 an attribute in an `impl` or a trait must come before a function\n");
+}
+
+test fn parse_impl_trait_and_fn_errors() {
+    assert_eq(Parser.ut_errors_of("impl P { type X = i64; fn m(self) {} }\n"), "9..13 an `impl` of a type itself has no associated types: `type NAME = ...;` gives a trait's associated type its value in that trait's `impl`\n");
+    var pm = Parser.ut_module();
+    let p = Parser.ut_of("impl P { x fn m(self) {} }\n", &pm);
+    assert_eq(p.ut_errors(), "9..10 expected `fn` (an `impl` block holds functions) or `}`, found identifier `x`\n");
+    assert_eq(p.ut_items(&pm), "fn P::m(self: *const P)\n");
+    assert_eq(Parser.ut_errors_of("unsafe trait T {}\n"), "0..6 Kl has no `unsafe trait`\n");
+    var um = Parser.ut_module();
+    let u = Parser.ut_of("unsafe extern fn f();\n", &um);
+    assert_eq(u.ut_errors(), "0..6 `unsafe` can't go with `extern` or `export`\n");
+    assert_eq(u.diags.list[0].fixes.len, 1);
+    assert_eq(Parser.ut_errors_of("struct S.<T> {}\n"), "8..9 expected `{`, found `.`\n");
+}
+
+test fn parse_statement_errors() {
+    assert_eq(Parser.ut_errors_of("fn f() { defer let x = 1; }"), "15..18 `let` can't be deferred; defer an expression, assignment or block\n");
+    assert_eq(Parser.ut_errors_of("fn f() { defer; }"), "9..14 `defer` needs a statement\n");
+    assert_eq(Parser.ut_errors_of("fn f() { const N = 1; }"), "9..14 Kl has no `const` declarations: a constant is `let NAME = value;`\n");
+    assert_eq(Parser.ut_errors_of("fn f() { S.<i64> { a: 1 }; }"), "9..16 a struct literal takes no type arguments: its type comes from its fields' values, or from the type expected\n");
+    assert_eq(Parser.ut_errors_of("fn f() { wait change r else {} }"), "23..27 `else` after a `wait change` needs a timeout before it\n");
+    assert_eq(Parser.ut_errors_of("fn f() { wait change r within 5 h; }"), "32..33 expected `ms` or `s` (the timeout's unit), found identifier `h`\n");
+    // The lexer's invalid character gets no second message from the parser.
+    assert_eq(Parser.ut_errors_of("fn f() { a $ b; }"), "11..12 unexpected character `$`\n");
+}
+
+test fn parse_if_let_chains_and_nested_matches() {
+    assert_eq(Parser.ut_expr("if let Some(a) = x { a } else if let Ok(b) = y { b } else if c { 1 } else { 2 }"), "(if-let Some(a) = x {a} else (if-let Ok(b) = y {b} else (if c {1} else {2})))");
+    assert_eq(Parser.ut_expr("match a { 0 => match b { _ => 1 }, _ => 2 }"), "(match a [0 => (match b [_ => 1])] [_ => 2])");
+    assert_eq(Parser.ut_expr("if let E.A { x, .. } = e { x }"), "(if-let E.A { x: x, .. } = e {x})");
+}
+
+test fn parse_generic_param_errors() {
+    assert_eq(Parser.ut_errors_of("fn f<>() {}\n"), "4..6 `<>` declares no type parameters\n");
+    assert_eq(Parser.ut_errors_of("fn f<T: >() {}\n"), "8..9 expected a bound (`Copy`, `Clone`, `PartialEq`, `Eq`, `PartialOrd`, `Ord`, `Debug` or `Display`), found `>`\n");
+    assert_eq(Parser.ut_errors_of("fn f<T, 'a>() {}\n"), "8..10 lifetimes come before type parameters: move `'a` first\n");
+    assert_eq(Parser.ut_errors_of("fn f<'a>() { let x: str<'a> = s; }\n"), "24..26 lifetimes are inferred in a body: delete `'a`\n");
+    assert_eq(Parser.ut_errors_of("struct S<T> where T: Copy { a: T }\n"), "12..17 a struct has no `where` clause\n");
+}
+
+test fn parse_more_types_and_receivers() {
+    assert_eq(Parser.ut_clean("fn f(a: fn(), b: (i64,), c: [dyn]box T, d: <T as Tr>.Out, e: *const [4]u8) -> ! { loop {} }\n"), "fn f(a: fn(), b: (i64,), c: [dyn]box T, d: <T as Tr>.Out, e: *const [_]u8) -> !\n");
+    assert_eq(Parser.ut_clean("test fn t() -> Result<(), String> { Ok(()) }\n"), "test fn t() -> Result<(), String>\n");
+    // A receiver: `self` (a view), `var self` (a mutable view); any other written type is refused,
+    // and the method kept.
+    var pm = Parser.ut_module();
+    let p = Parser.ut_of("impl P { fn a(self) {} fn b(var self) {} fn c(self: box P) {} fn d(x: i64) -> P { P {} } }\n", &pm);
+    assert_eq(p.ut_errors(), "52..57 a receiver is `self`, `var self` or `self: Self`\n");
+    assert_eq(p.ut_items(&pm), "fn P::a(self: *const P)\nfn P::b(self: *P)\nfn P::c(self: box P)\nfn P::d(x: i64) -> P\n");
+}
+
+test fn parse_more_errors() {
+    // `pub` where it means nothing is reported, and the item kept.
+    var pm = Parser.ut_module();
+    let p = Parser.ut_of("pub use m;\nfn f() {}\n", &pm);
+    assert_eq(p.ut_errors(), "0..3 `pub` isn't allowed here\n");
+    assert_eq(p.ut_items(&pm), "use m\nfn f()\n");
+    assert_eq(Parser.ut_errors_of("pub every 1 ms {}\n"), "0..3 `pub` isn't allowed here\n");
+    assert_eq(Parser.ut_errors_of("fn f() { let c = |a b| 0; }"), "20..21 expected `,` or `|` after the closure's parameter, found identifier `b`\n");
+    assert_eq(Parser.ut_errors_of("fn f() { v[a..=]; }"), "15..16 expected the end of an inclusive range (`a[i..=j]`), found `]`\n");
+    assert_eq(Parser.ut_errors_of("fn f(x) {}"), "6..7 expected `:` and the parameter's type, found `)`\n");
+    assert_eq(Parser.ut_errors_of("fn f() -> {}"), "10..11 expected a type, found `{`\n");
+}
+
+test fn parse_globals_and_move_scan() {
+    assert_eq(Parser.ut_errors_of("extern let x;\n"), "12..13 a C global needs its type: `extern let x: T;`\n");
+    var em = Parser.ut_module();
+    let e = Parser.ut_of("extern var x: i32 = 1;\nfn f() {}\n", &em);
+    assert_eq(e.ut_errors(), "18..21 an `extern var` has no value here: `x` is a C variable, and C gives it its value\n");
+    assert_eq(e.diags.list[0].fixes.len, 1);
+    assert_eq(e.ut_items(&em), "extern var x: i32\nfn f()\n");
+    assert_eq(Parser.ut_errors_of("let X;\n"), "5..6 expected `=` and an initial value (variables must be initialised), found `;`\n");
+    // `move` before `(`, after `.` or after `fn` doesn't name a value: closures keep `move`.
+    assert_eq(Parser.ut_body("fn f() { x.move(); move(1); let c = move |a| a; }"), "{(call (. x move)); (call move 1); (let c = (closure move |a| a))}");
 }

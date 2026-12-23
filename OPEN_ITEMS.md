@@ -4535,6 +4535,14 @@ Branch `kf19` from main (2693e13); phase D of the post-h2 plan (N15, N13; decisi
   keep theirs; `utf8_error` could give them the position too. `klc doc prog.kl`'s read of the
   program's own file (doc.kl `read_input`, through `paths.read_module`) keeps it as well: `klc:
   can't read X: it isn't UTF-8 text (a bad byte at offset N)` (the KF19 review's NIT-3).
+- **Done (FX3, SELF_HOSTING_PLAN §143):** the lexer judges UTF-8 as D3 does (diag.kl
+  `utf8_len_at`, which paths.kl `valid_up_to` now uses too). Each byte that starts no character,
+  or lead byte without all its continuation bytes, is one error token with the continuation
+  bytes after it, ``invalid UTF-8 (byte `\xHH`)``; before, a lead byte took as many bytes as it
+  claimed (`\xffbcd` was one token). Only the language server meets this, for a file it reads
+  from disk (D3 and `klc fmt` refuse such text). json.kl `quote` writes each byte of invalid
+  UTF-8 as `\ufffd`, so the server's JSON stays UTF-8. Bytes inside a string literal or a
+  comment still pass through unreported.
 
 ## Phase B2: P2, P5, P7 (2026-12-21; SELF_HOSTING_PLAN §99)
 

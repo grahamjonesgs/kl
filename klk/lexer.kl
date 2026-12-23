@@ -8,7 +8,7 @@
 //! keeps going, so one typo doesn't hide later problems.
 //!
 //! Main items: `Tok` (token kinds), `Token`, `lex`, `describe` and `text_of` (a token
-//! for messages), `utf8_len`.
+//! for messages).
 //!
 //! Shape: names, labels and string literals are symbol ids (symtab.kl); an integer
 //! literal's value is a `Wide` (Kl has no u128); the lexer owns the diagnostics and
@@ -315,19 +315,6 @@ fn digit_of(c: u8, radix: u64) -> Option<u64> {
     }
 }
 
-/// The length of the UTF-8 character starting with byte `lead` (a valid file).
-pub fn utf8_len(lead: u8) -> i64 {
-    if lead < 0x80 {
-        1
-    } else if lead < 0xe0 {
-        2
-    } else if lead < 0xf0 {
-        3
-    } else {
-        4
-    }
-}
-
 impl Lexer {
     fn peek(self, k: i64) -> Option<u8> {
         let i = self.pos + k;
@@ -350,19 +337,38 @@ impl Lexer {
         self.diags.error(Span.new(self.base + lo, self.base + hi), msg);
     }
 
-    /// The character at byte `i`, for a message: the whole UTF-8 character
-    /// starting there (cut short at the end of the text); `?` past the end or
-    /// inside a character (a continuation byte), as the retired Rust klc
-    /// showed it.
+    /// The character at byte `i`, for a message: the whole UTF-8 character starting there (a
+    /// valid one: `bad_utf8` first).
     fn char_at(self, i: i64) -> str {
-        if i >= self.src.len || diag.is_continuation(self.src[i]) {
-            return "?";
+        self.src[i..i + diag.utf8_len_at(self.src, i)]
+    }
+
+    /// How many bytes at `i` make no valid UTF-8 character, 0 if one starts there (FX3): a byte
+    /// that starts none, or a lead byte without all its continuation bytes; with the
+    /// continuation bytes after it, which start nothing either. Before FX3 a lead byte was taken
+    /// with as many bytes as it claimed, whatever they were, so `\xffbcd` was one token.
+    fn bad_utf8(self, i: i64) -> i64 {
+        if diag.utf8_len_at(self.src, i) > 0 {
+            return 0;
         }
-        var n = utf8_len(self.src[i]);
-        if i + n > self.src.len {
-            n = self.src.len - i;
+        var j = i + 1;
+        while j < self.src.len && diag.is_continuation(self.src[j]) {
+            j += 1;
         }
-        self.src[i..i + n]
+        j - i
+    }
+
+    /// The invalid UTF-8 at `i` (`bad_utf8`, not 0) reported and skipped: one error, which names
+    /// its first byte as `\xHH` (as FX1 echoes a control character, so the message is UTF-8).
+    fn bad_utf8_error(var self, i: i64) {
+        let b = self.src[i];
+        let digits = "0123456789abcdef";
+        self.pos = i + self.bad_utf8(i);
+        var m = format("invalid UTF-8 (byte `\\x");
+        diag.push_byte(&m, digits[(b >> 4) as i64]);
+        diag.push_byte(&m, digits[(b & 15) as i64]);
+        append(&m, "`)");
+        self.err(i, self.pos, m);
     }
 
     /// A CR at `pos` in white space or a comment: reported (`LONE_CR`, the first only) unless an
@@ -495,6 +501,10 @@ impl Lexer {
             (Some('?'), _, _) => (Tok.Question, 1),
             (Some('!'), _, _) => (Tok.Bang, 1),
             _ => {
+                if self.bad_utf8(start) > 0 {
+                    self.bad_utf8_error(start);
+                    return Tok.Error;
+                }
                 // Skip a whole UTF-8 character so the message shows it intact.
                 let ch = self.char_at(start);
                 self.pos += ch.len;
@@ -700,6 +710,11 @@ impl Lexer {
                 }
             }
             _ => {
+                // Invalid UTF-8 after the backslash is reported as such (FX3).
+                if self.bad_utf8(at + 1) > 0 {
+                    self.bad_utf8_error(at + 1);
+                    return 0;
+                }
                 // The whole character (KF1's fix: a non-ASCII one's
                 // first byte was shown as Latin-1, and lexing went on inside
                 // it).
@@ -747,7 +762,9 @@ impl Lexer {
                 return Tok.Char(0);
             }
             Some(c) => {
-                if c >= 0x80 {
+                if c >= 0x80 && self.bad_utf8(self.pos) > 0 {
+                    self.bad_utf8_error(self.pos);
+                } else if c >= 0x80 {
                     // Characters are bytes; a multi-byte UTF-8 char doesn't fit.
                     self.pos += self.char_at(self.pos).len;
                     self.err(start, self.pos, format("character literal must be one byte (ASCII)"));
@@ -799,4 +816,361 @@ impl Lexer {
         }
         Tok.Str(self.syms.intern(bytes[..] as str))
     }
+}
+
+// ---- UT1: the lexer's unit tests (SELF_HOSTING_PLAN §142) ----
+// The helpers are `Lexer`'s functions named `ut_`, reached from the tests alone: a normal build
+// lowers none of them (mono.kl `reached` keeps a method only when something kept calls it), and
+// they make no type of their own, so a normal build's IR is the same as without them.
+
+impl Lexer {
+    /// `src`'s tokens, lexed at base `base` (its diagnostics and symbols dropped).
+    fn ut_toks(src: str, base: i64) -> [dyn]Token {
+        var diags = Diags.new();
+        var syms = Syms.new();
+        lex(src, base, &diags, &syms)
+    }
+
+    /// `src`'s tokens before `Eof`, separated by spaces: a keyword or punctuation as its text, a
+    /// name `id:NAME`, a label `'NAME`, a literal `int:N`, `float:X`, `char:N` or `str:TEXT`
+    /// (control characters as `\xHH`), an invalid character `<error>`.
+    fn ut_shown(src: str) -> String {
+        var diags = Diags.new();
+        var syms = Syms.new();
+        let toks = lex(src, 0, &diags, &syms);
+        var o: String = [];
+        for k in 0..toks.len - 1 {
+            if k > 0 {
+                append(&o, " ");
+            }
+            match toks[k].tok {
+                Tok.Ident(s) => append(&o, "id:", syms.text(s)),
+                Tok.Int(v) => {
+                    append(&o, "int:");
+                    v.udec(&o);
+                }
+                Tok.Float(b) => append(&o, "float:", f64.from_bits(b)),
+                Tok.Char(c) => append(&o, "char:", c),
+                Tok.Str(s) => append(&o, "str:", diag.controls_escaped(syms.text(s))),
+                Tok.Label(l) => append(&o, "'", syms.text(l)),
+                Tok.Error => append(&o, "<error>"),
+                Tok.Eof => append(&o, "<eof>"),
+                t => append(&o, text_of(t)),
+            }
+        }
+        o
+    }
+
+    /// `src`'s tokens shown (`ut_shown`), and that it lexed without a diagnostic.
+    fn ut_clean(src: str) -> String {
+        assert_eq(Lexer.ut_errors(src), "");
+        Lexer.ut_shown(src)
+    }
+
+    /// `src`'s diagnostics, lexed at base 0, one a line: `LO..HI MESSAGE`.
+    fn ut_errors(src: str) -> String {
+        Lexer.ut_errors_at(src, 0)
+    }
+
+    /// `src`'s diagnostics, lexed at base `base`.
+    fn ut_errors_at(src: str, base: i64) -> String {
+        var diags = Diags.new();
+        var syms = Syms.new();
+        let _ = lex(src, base, &diags, &syms);
+        var o: String = [];
+        for k in 0..diags.list.len {
+            let d = &diags.list[k];
+            append(&o, d.span.lo, "..", d.span.hi, " ", d.msg, "\n");
+        }
+        o
+    }
+
+    /// Each token's span before `Eof`, lexed at base `base`: `LO..HI` separated by spaces.
+    fn ut_spans(src: str, base: i64) -> String {
+        let toks = Lexer.ut_toks(src, base);
+        var o: String = [];
+        for k in 0..toks.len - 1 {
+            if k > 0 {
+                append(&o, " ");
+            }
+            append(&o, toks[k].span.lo, "..", toks[k].span.hi);
+        }
+        o
+    }
+}
+
+test fn lex_keywords_and_words() {
+    let kws = "fn let var if else while loop for in break continue return struct as true false defer null const enum match box unsafe";
+    assert_eq(Lexer.ut_clean(kws), kws);
+    // The contextual words are names: the parser decides what they mean where.
+    assert_eq(Lexer.ut_clean("pub impl trait use test part of move self Self where dyn raw shared"), "id:pub id:impl id:trait id:use id:test id:part id:of id:move id:self id:Self id:where id:dyn id:raw id:shared");
+    assert_eq(Lexer.ut_clean("_ _x x1 a_b __ fnx iff Fn LET"), "id:_ id:_x id:x1 id:a_b id:__ id:fnx id:iff id:Fn id:LET");
+    // One symbol for one text; the parser's words have their fixed ids.
+    let l = Lexer.ut_toks("x y x pub", 0);
+    assert(l[0].tok == l[2].tok);
+    assert(l[0].tok != l[1].tok);
+    assert(l[3].tok == Tok.Ident(symtab.W_PUB));
+}
+
+test fn lex_every_punctuation_token() {
+    let ps = "( ) { } [ ] , ; : . .. ..= ... -> => @ # ? = == != < <= > >= + - * / % & | ^ ! && || << >> += -= *= /= %= &= |= ^= <<= >>=";
+    assert_eq(Lexer.ut_clean(ps), ps);
+    // Each token's text (`text_of`) is the source under its span.
+    let l = Lexer.ut_toks(ps, 0);
+    for k in 0..l.len - 1 {
+        let s = l[k].span;
+        assert_eq(text_of(l[k].tok), ps[s.lo as i64..s.hi as i64]);
+    }
+    assert_eq(l.len, 49);
+}
+
+test fn lex_longest_match_first() {
+    assert_eq(Lexer.ut_clean("a<<=b>>=c..=d...e->f=>g"), "id:a <<= id:b >>= id:c ..= id:d ... id:e -> id:f => id:g");
+    assert_eq(Lexer.ut_clean("&&& ||| .... ==="), "&& & || | ... . == =");
+    assert_eq(Lexer.ut_clean("x>>y<-z!==w"), "id:x >> id:y < - id:z != = id:w");
+    assert_eq(Lexer.ut_clean("a::b"), "id:a : : id:b");
+}
+
+test fn lex_decimal_and_based_integers() {
+    assert_eq(Lexer.ut_clean("0 7 1_000 007 18446744073709551615"), "int:0 int:7 int:1000 int:7 int:18446744073709551615");
+    assert_eq(Lexer.ut_clean("0x1F 0Xff 0b1010 0B1 0o17 0O7 0x_ff_ 0xffff_ffff_ffff_ffff"), "int:31 int:255 int:10 int:1 int:15 int:7 int:255 int:18446744073709551615");
+    // `_` may lead a literal's digits only after a prefix: `_1` is a name.
+    assert_eq(Lexer.ut_clean("_1 1_"), "id:_1 int:1");
+}
+
+test fn lex_integer_overflow() {
+    // Past 64 bits: reported once, and the value is 0 so the checker says nothing more.
+    let l = "18446744073709551616 0x1_0000_0000_0000_0000 123456789012345678901234567890123456789012345 1";
+    assert_eq(Lexer.ut_shown(l), "int:0 int:0 int:0 int:1");
+    assert_eq(Lexer.ut_errors(l), "0..20 integer literal is too large (more than 64 bits)\n21..44 integer literal is too large (more than 64 bits)\n45..90 integer literal is too large (more than 64 bits)\n");
+}
+
+test fn lex_bad_digits_and_suffixes() {
+    // The first bad digit is reported; the literal takes the letters and digits after it.
+    let l = "0b102 0o8 12ab 0x 0b";
+    assert_eq(Lexer.ut_shown(l), "int:2 int:0 int:12 int:0 int:0");
+    assert_eq(Lexer.ut_errors(l), "4..5 invalid digit for a base 2 literal\n8..9 invalid digit for a base 8 literal\n12..13 invalid digit for a base 10 literal\n15..17 integer literal has no digits\n18..20 integer literal has no digits\n");
+    // Kl has no literal suffixes: `1u8` is a bad digit, `2.0f64` letters after a float. (An
+    // integer's value skips its bad digits, `1u8` is 18: the error is what counts.)
+    // (`1e3_x`: the `_` is the exponent's.)
+    let s = "1u8 0xffu8 2.0f64 1e3_x";
+    assert_eq(Lexer.ut_shown(s), "int:18 int:4088 float:0 float:0");
+    assert_eq(Lexer.ut_errors(s), "1..2 invalid digit for a base 10 literal\n8..9 invalid digit for a base 16 literal\n14..17 unexpected characters after a float literal (Kl has no literal suffixes: `2.0` is an f64)\n22..23 unexpected characters after a float literal (Kl has no literal suffixes: `2.0` is an f64)\n");
+}
+
+test fn lex_floats() {
+    assert_eq(Lexer.ut_clean("1.5 0.25 1e3 2E-2 1_000.5 1e+2 1e_2 2.5e1"), "float:1.5 float:0.25 float:1000 float:0.02 float:1000.5 float:100 float:100 float:25");
+    assert(Lexer.ut_toks("0.1", 0)[0].tok == Tok.Float((0.1).to_bits()));
+    // Not floats: `1.` and `1.e3` (a field), a tuple's field of a field, a range, a based literal.
+    assert_eq(Lexer.ut_clean("1. x"), "int:1 . id:x");
+    assert_eq(Lexer.ut_clean("1.e3"), "int:1 . id:e3");
+    assert_eq(Lexer.ut_clean("t.0.1"), "id:t . int:0 . int:1");
+    assert_eq(Lexer.ut_clean("1..2 1..=2"), "int:1 .. int:2 int:1 ..= int:2");
+    assert_eq(Lexer.ut_clean("0x1.5"), "int:1 . int:5");
+    // After `..` a float is read again.
+    assert_eq(Lexer.ut_clean("a..1.5"), "id:a .. float:1.5");
+    // Too large for f64: reported, the value 0.
+    let big = "1e308 1e309";
+    let bk = Lexer.ut_toks(big, 0);
+    assert(bk[0].tok == Tok.Float((1e308).to_bits()) && bk[1].tok == Tok.Float(0));
+    assert_eq(Lexer.ut_errors(big), "6..11 float literal is too large for f64 (its largest is about 1.8e308; `f64.INFINITY` is infinity)\n");
+}
+
+test fn lex_chars_and_labels() {
+    assert_eq(Lexer.ut_clean("'a' '\\n' '\\t' '\\r' '\\0' '\\\\' '\\'' '\"' '\\x41' '\\x7f' ' '"), "char:97 char:10 char:9 char:13 char:0 char:92 char:39 char:34 char:65 char:127 char:32");
+    // `'a'` is a character, `'a` a label (a loop's, or a lifetime).
+    assert_eq(Lexer.ut_clean("'a 'outer: 'a' '_ '_' 'static"), "'a 'outer : char:97 '_ char:95 'static");
+}
+
+test fn lex_char_errors() {
+    let l = "'' 'ab' 'é' x";
+    assert_eq(Lexer.ut_shown(l), "char:0 char:97 char:0 id:x");
+    assert_eq(Lexer.ut_errors(l), "0..2 empty character literal\n3..7 a character literal holds one byte (use a string for more)\n8..11 character literal must be one byte (ASCII)\n");
+    // Unterminated: at the end of the text, and at a line's end (lexing goes on after it).
+    // (`'a` without its quote would be a label.)
+    let u = "x '1";
+    assert_eq(Lexer.ut_shown(u), "id:x char:49");
+    assert_eq(Lexer.ut_errors(u), "2..4 unterminated character literal\n");
+    let n = "'\ny";
+    assert_eq(Lexer.ut_shown(n), "char:0 id:y");
+    assert_eq(Lexer.ut_errors(n), "0..1 unterminated character literal\n");
+}
+
+test fn lex_strings_and_escapes() {
+    assert_eq(Lexer.ut_clean("\"hi\" \"\" \"a\\nb\\tc\\rd\" \"\\x00\\\\\\\"\\'\\0\""), "str:hi str: str:a\\x0ab\tc\\x0dd str:\\x00\\\"'\\x00");
+    // UTF-8 passes through; a string may hold a line break.
+    assert_eq(Lexer.ut_clean("\"é😀\" \"a\nb\""), "str:é😀 str:a\\x0ab");
+    // One symbol for one text, a name's and a string's alike.
+    let l = Lexer.ut_toks("\"x\" x", 0);
+    // (No tuple here: a type that only a test makes would still be declared in a normal build's
+    // IR, and move the types after it.)
+    if let Tok.Str(a) = l[0].tok {
+        assert(l[1].tok == Tok.Ident(a));
+    } else {
+        assert(false);
+    }
+}
+
+test fn lex_string_escape_errors() {
+    // An unknown escape, ASCII or not, is reported whole; the string goes on after it.
+    let l = "\"\\q\" \"a\\éb\" \"\\x4g\" \"\\x1\" x";
+    assert_eq(Lexer.ut_shown(l), "str:\\x00 str:a\\x00b str:\\x004g str:\\x001 id:x");
+    assert_eq(Lexer.ut_errors(l), "1..3 unknown escape `\\q`\n7..10 unknown escape `\\é`\n14..16 `\\x` needs two hex digits\n21..23 `\\x` needs two hex digits\n");
+    // A control character after the backslash is echoed as `\xHH` (FX1).
+    let c = "\"\\\x01\"";
+    assert_eq(Lexer.ut_errors(c), "1..3 unknown escape `\\\\x01`\n");
+}
+
+test fn lex_unterminated_strings() {
+    let l = "x \"abc";
+    assert_eq(Lexer.ut_shown(l), "id:x str:abc");
+    assert_eq(Lexer.ut_errors(l), "2..3 unterminated string literal\n");
+    // A backslash at the end: the escape and the string are both reported.
+    let b = "\"a\\";
+    assert_eq(Lexer.ut_shown(b), "str:a\\x00");
+    assert_eq(Lexer.ut_errors(b), "2..3 unterminated escape sequence\n0..1 unterminated string literal\n");
+}
+
+test fn lex_comments() {
+    // Line, block (nested) and doc comments are all white space to the lexer: `klc doc` and
+    // `klc fmt` read the doc comments from the text.
+    assert_eq(Lexer.ut_clean("a // c\nb /* x /* nested */ y */ c /// doc\nd //! inner\ne /** blk */ f /**/ g /*/ */ h // end"), "id:a id:b id:c id:d id:e id:f id:g id:h");
+    assert_eq(Lexer.ut_clean("a/b//c\n*d"), "id:a / id:b * id:d");
+    // An unclosed block comment: reported at its `/*`, and the text ends there.
+    let l = "a /* x /* y */ b";
+    assert_eq(Lexer.ut_shown(l), "id:a");
+    assert_eq(Lexer.ut_errors(l), "2..4 unterminated block comment\n");
+}
+
+test fn lex_lone_cr() {
+    // FX1: a CR without an LF after it is refused (only the first), outside literals.
+    assert_eq(Lexer.ut_clean("a\r\nb\r\n"), "id:a id:b");
+    let l = "a\rb\rc";
+    assert_eq(Lexer.ut_shown(l), "id:a id:b id:c");
+    assert_eq(Lexer.ut_errors(l), format("1..2 ", LONE_CR, "\n"));
+    // In a comment, and at the very end.
+    assert_eq(Lexer.ut_errors("// x\ry\n"), format("4..5 ", LONE_CR, "\n"));
+    assert_eq(Lexer.ut_errors("/* \r */"), format("3..4 ", LONE_CR, "\n"));
+    assert_eq(Lexer.ut_errors("a\r"), format("1..2 ", LONE_CR, "\n"));
+    assert_eq(Lexer.ut_errors("a\r\r\n"), format("1..2 ", LONE_CR, "\n"));
+    // Inside a string or a character literal a CR is the literal's.
+    assert_eq(Lexer.ut_clean("\"a\rb\" '\r'"), "str:a\\x0db char:13");
+}
+
+test fn lex_byte_order_mark() {
+    // FX1: a BOM is skipped at the start only (the spans still count its bytes).
+    let l = "\xef\xbb\xbffn";
+    assert_eq(Lexer.ut_errors(l), "");
+    assert_eq(Lexer.ut_shown(l), "fn");
+    assert_eq(Lexer.ut_spans(l, 0), "3..5");
+    let m = "a\xef\xbb\xbfb";
+    assert_eq(Lexer.ut_shown(m), "id:a <error> id:b");
+    assert_eq(Lexer.ut_errors(m), "1..4 a byte order mark (U+FEFF) is only allowed at the start of the file\n");
+    let two = "\xef\xbb\xbf\xef\xbb\xbfx";
+    assert_eq(Lexer.ut_shown(two), "<error> id:x");
+    assert_eq(Lexer.ut_errors(two), "3..6 a byte order mark (U+FEFF) is only allowed at the start of the file\n");
+}
+
+test fn lex_unexpected_characters() {
+    // A whole UTF-8 character is one error token; control characters are echoed as `\xHH`
+    // (FX1), and lexing goes on.
+    let l = "a § b $ é😀\x01\x7f\x1b` \\";
+    assert_eq(Lexer.ut_shown(l), "id:a <error> id:b <error> <error> <error> <error> <error> <error> <error> <error>");
+    assert_eq(Lexer.ut_errors(l), "2..4 unexpected character `§`\n7..8 unexpected character `$`\n9..11 unexpected character `é`\n11..15 unexpected character `😀`\n15..16 unexpected character `\\x01`\n16..17 unexpected character `\\x7f`\n17..18 unexpected character `\\x1b`\n18..19 unexpected character ```\n20..21 unexpected character `\\`\n");
+    // A tab, a form feed, CR LF and LF are white space.
+    assert_eq(Lexer.ut_clean("a\tb\x0cc\r\nd"), "id:a id:b id:c id:d");
+}
+
+test fn lex_invalid_utf8() {
+    // klc refuses a program or module file that isn't UTF-8 before lexing it (D3, paths.kl
+    // `utf8_error`); `klc fmt` and the language server can still hand the lexer such bytes. FX3
+    // (§143): one error for each byte that starts no character, or lead byte without all its
+    // continuation bytes, with the continuation bytes after it; the message names the first byte
+    // as `\xHH`, and lexing resumes after them.
+    let c = "a\x80b";
+    assert_eq(Lexer.ut_shown(c), "id:a <error> id:b");
+    assert_eq(Lexer.ut_errors(c), "1..2 invalid UTF-8 (byte `\\x80`)\n");
+    // A byte that starts no character (0xf8 to 0xff claim no length) swallows nothing.
+    let f = "a\xffbcd e";
+    assert_eq(Lexer.ut_shown(f), "id:a <error> id:bcd id:e");
+    assert_eq(Lexer.ut_errors(f), "1..2 invalid UTF-8 (byte `\\xff`)\n");
+    // A valid lead byte without its continuation bytes swallows nothing either (the UT1
+    // review's m6): before ASCII, before another lead byte, cut short at the end.
+    let v = "\xc3a \xe2\x82x \xe2\x82\xe2\x82\xac \xf0\x9f";
+    assert_eq(Lexer.ut_shown(v), "<error> id:a <error> id:x <error> <error> <error>");
+    assert_eq(Lexer.ut_errors(v), "0..1 invalid UTF-8 (byte `\\xc3`)\n3..5 invalid UTF-8 (byte `\\xe2`)\n7..9 invalid UTF-8 (byte `\\xe2`)\n9..12 unexpected character `€`\n13..15 invalid UTF-8 (byte `\\xf0`)\n");
+    // The continuation bytes after a bad byte go with it: a stray run, an overlong form, a
+    // surrogate. Two bytes that start no character are two errors.
+    let r = "\xff\x80\x80; \xc0\xaf; \xed\xa0\x80; \xfe\xfd;";
+    assert_eq(Lexer.ut_shown(r), "<error> ; <error> ; <error> ; <error> <error> ;");
+    assert_eq(Lexer.ut_errors(r), "0..3 invalid UTF-8 (byte `\\xff`)\n5..7 invalid UTF-8 (byte `\\xc0`)\n9..12 invalid UTF-8 (byte `\\xed`)\n14..15 invalid UTF-8 (byte `\\xfe`)\n15..16 invalid UTF-8 (byte `\\xfd`)\n");
+    // After a backslash in a string, and in a character literal: the same error, and the literal
+    // goes on to its closing quote.
+    let e = "\"\\\xffa\" '\xff' '\xc3' x";
+    assert_eq(Lexer.ut_shown(e), "str:\\x00a char:0 char:0 id:x");
+    assert_eq(Lexer.ut_errors(e), "2..3 invalid UTF-8 (byte `\\xff`)\n7..8 invalid UTF-8 (byte `\\xff`)\n11..12 invalid UTF-8 (byte `\\xc3`)\n");
+}
+
+test fn lex_spans_and_eof() {
+    let l = "ab  <<= 0x1F 'c' \"s\" 'lbl 1.5e3";
+    assert_eq(Lexer.ut_spans(l, 0), "0..2 4..7 8..12 13..16 17..20 21..25 26..31");
+    // The text always ends with `Eof`, an empty span at the end; spans are offset by the base.
+    let e = Lexer.ut_toks("", 0);
+    assert(e.len == 1 && e[0].tok == Tok.Eof && e[0].span.lo == 0 && e[0].span.hi == 0);
+    let w = "  x // c";
+    assert_eq(Lexer.ut_spans(w, 100), "102..103");
+    let wk = Lexer.ut_toks(w, 100);
+    assert(wk[1].tok == Tok.Eof && wk[1].span.lo == 108 && wk[1].span.hi == 108);
+    assert_eq(Lexer.ut_errors_at("x $", 50), "52..53 unexpected character `$`\n");
+}
+
+test fn lex_positions_after_crlf_and_utf8() {
+    // Lines and columns (diag.kl `locate`) of the tokens' starts: CR LF ends a line once, a
+    // column counts characters (not bytes), and the start's BOM is no column.
+    var src = diag.Source.new();
+    let t = "\xef\xbb\xbfa\r\n  bb\r\n\"éé\" x /* 😀 */ y\n\tz";
+    let base = src.add(format("t.kl"), format(t));
+    assert_eq(Lexer.ut_errors_at(t, base), "");
+    let l = Lexer.ut_toks(t, base);
+    var o: String = [];
+    for k in 0..l.len {
+        let at = src.locate(l[k].span.lo);
+        append(&o, at.line, ":", at.col, " ");
+    }
+    assert_eq(o, "1:1 2:3 3:1 3:6 3:16 4:2 4:3 ");
+    // A second file starts one position after the first ends.
+    let base2 = src.add(format("u.kl"), format("é\nw"));
+    let at = src.locate(Lexer.ut_toks("é\nw", base2)[1].span.lo);
+    assert(at.file == 1 && at.line == 2 && at.col == 1);
+    assert_eq(Lexer.ut_errors_at("é\nw", base2), format(base2, "..", base2 + 2, " unexpected character `é`\n"));
+}
+
+test fn lex_describe_tokens() {
+    var sy = Syms.new();
+    let x = sy.intern("x");
+    assert_eq(describe(Tok.Ident(x), &sy), "identifier `x`");
+    assert_eq(describe(Tok.Label(x), &sy), "label `'x`");
+    assert_eq(describe(Tok.Int(Wide.of(3)), &sy), "integer literal");
+    assert_eq(describe(Tok.Float(0), &sy), "float literal");
+    assert_eq(describe(Tok.Char(65), &sy), "character literal");
+    assert_eq(describe(Tok.Str(x), &sy), "string literal");
+    assert_eq(describe(Tok.Eof, &sy), "end of file");
+    assert_eq(describe(Tok.Error, &sy), "an invalid character");
+    assert_eq(describe(Tok.ShrEq, &sy), "`>>=`");
+    assert_eq(describe(Tok.Match, &sy), "`match`");
+    assert_eq(text_of(Tok.Eof), "");
+}
+
+test fn lex_errors_keep_going() {
+    // One error per bad token, in order, and every good token after them.
+    let l = "'' $ 0b2 \"\\q\" 18446744073709551616 ok";
+    assert_eq(Lexer.ut_shown(l), "char:0 <error> int:0 str:\\x00 int:0 id:ok");
+    assert_eq(Lexer.ut_errors(l), "0..2 empty character literal\n3..4 unexpected character `$`\n7..8 invalid digit for a base 2 literal\n10..12 unknown escape `\\q`\n14..34 integer literal is too large (more than 64 bits)\n");
+}
+
+test fn lex_exponent_needs_digits() {
+    // `e` without digits after it (and its sign) isn't an exponent: the integer has a bad digit.
+    let l = "1e 2e+ 3E5 4e-_1";
+    assert_eq(Lexer.ut_shown(l), "int:1 int:2 + float:300000 float:0.4");
+    assert_eq(Lexer.ut_errors(l), "1..2 invalid digit for a base 10 literal\n4..5 invalid digit for a base 10 literal\n");
 }
