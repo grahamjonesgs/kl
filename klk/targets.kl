@@ -20,6 +20,8 @@ use os;
 pub enum Arch {
     X86_64,
     Klausscpu,
+    /// AArch64, with Apple's variant of its calling convention.
+    Arm64,
 }
 
 /// One target.

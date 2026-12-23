@@ -4961,7 +4961,7 @@ impl Lw {
 
     /// A call of one of lib/cpu.kl's intrinsics (milestone H), or of
     /// lib/atomic.kl's fences: on KlaussCPU an instruction in inline
-    /// assembly; on x86_64 the runtime's mock; SYSCALL a runtime function.
+    /// assembly; elsewhere (x86_64, AArch64) the runtime's mock; SYSCALL a runtime function.
     fn intrinsic(var self, id: i64, args: List) -> Val {
         let xs = self.p.hir.items(args);
         var vals: [dyn]String = [];
@@ -4988,7 +4988,7 @@ impl Lw {
         }
         let name = if has_dot { format(key[dot..]) } else { key.clone() };
         let mock = match self.arch {
-            Arch.X86_64 => true,
+            Arch.X86_64 | Arch.Arm64 => true,
             Arch.Klausscpu => false,
         };
         let xs = self.p.hir.items(args);
@@ -11273,7 +11273,7 @@ struct CPart {
 
 /// A parameter's or result's passing: `kind` a `CK_*`; a scalar's `ll`
 /// and `attr`; a direct struct's `parts`; an indirect one's byval
-/// alignment (`align`, 0 for KlaussCPU's plain pointer).
+/// alignment (`align`, 0 for KlaussCPU's and AArch64's plain pointer).
 struct CPass {
     kind: i64,
     ll: String,
@@ -11388,7 +11388,7 @@ impl Lw {
     /// Does the target's C sign-extend a 32-bit integer in its register, signed or not?
     fn c_extends_32(self) -> bool {
         match self.arch {
-            Arch.X86_64 => false,
+            Arch.X86_64 | Arch.Arm64 => false,
             Arch.Klausscpu => true,
         }
     }
@@ -11398,13 +11398,13 @@ impl Lw {
     fn c_byval(self) -> bool {
         match self.arch {
             Arch.X86_64 => true,
-            Arch.Klausscpu => false,
+            Arch.Klausscpu | Arch.Arm64 => false,
         }
     }
 
     /// The extension attribute of a value passed through a C function's `...`
     /// (milestone Q2), whose type the checker has promoted (an `i32` at least,
-    /// an f64 or a pointer), as clang's: x86_64 extends nothing of 32 bits or
+    /// an f64 or a pointer), as clang's: x86_64 and Apple's AArch64 extend nothing of 32 bits or
     /// more; KlaussCPU sign-extends an `i32` and a `u32` alike.
     fn c_vararg_ext(self, t: i64) -> str<'static> {
         match self.p.tys.ty(t) {
@@ -11414,31 +11414,6 @@ impl Lw {
             _ => {}
         }
         ""
-    }
-
-    /// The parts of an aggregate of `size` bytes (at most 16) in registers;
-    /// `sse0` and `sse1` say which of its eightbytes are one f64 each (x86_64's
-    /// class SSE, a `double`).
-    fn direct_parts(self, size: i64, sse0: bool, sse1: bool) -> [dyn]CPart {
-        var v: [dyn]CPart = [];
-        match self.arch {
-            Arch.X86_64 => {
-                let first = if size < 8 { size } else { 8 };
-                v.push(CPart { ll: if sse0 { format("double") } else { format("i", first * 8) }, off: 0 });
-                if size > 8 {
-                    v.push(CPart { ll: if sse1 { format("double") } else { format("i", (size - 8) * 8) }, off: 8 });
-                }
-            }
-            Arch.Klausscpu => {
-                if size <= 8 {
-                    v.push(CPart { ll: format("i", size * 8), off: 0 });
-                } else {
-                    // Kl has no 16-byte-aligned type, so never clang's i128.
-                    v.push(CPart { ll: format("[2 x i64]"), off: 0 });
-                }
-            }
-        }
-        v
     }
 
     /// The scalars a value of type `t` at `offset` is made of, at their
@@ -11463,25 +11438,110 @@ impl Lw {
         }
     }
 
-    /// The direct parts of struct `t` (`size` bytes).
-    fn c_direct_of(var self, t: i64, size: i64) -> [dyn]CPart {
-        var sse0 = false;
-        var sse1 = false;
+    /// AArch64: how many f64s struct `t` (`size` bytes) is, if it is a homogeneous floating-point
+    /// aggregate (HFA: one to four f64s and nothing else, whatever structs, arrays and unions
+    /// they are in; a union of `f64` and `[2]f64` is two), which C passes in as many floating
+    /// registers; else 0. As clang decides, a struct with an array of no elements isn't one.
+    /// (A struct that crosses by value has no `repr`, cabi.kl `problem`, so no packing.)
+    fn c_hfa(var self, t: i64, size: i64) -> i64 {
+        match self.arch {
+            Arch.X86_64 | Arch.Klausscpu => return 0,
+            Arch.Arm64 => {}
+        }
+        if size > 32 || self.has_empty_array(t) {
+            return 0;
+        }
+        var ls: [dyn]Leaf = [];
+        self.leaves(t, 0, &ls);
+        for l in ls.iter() {
+            if !l.f {
+                return 0;
+            }
+        }
+        size / 8
+    }
+
+    /// Is there an array of no elements in a value of type `t`?
+    fn has_empty_array(self, t: i64) -> bool {
+        match self.p.tys.ty(t) {
+            Type.Struct(id) => {
+                let ft = field_tys(&self.p.tys.structs[id]);
+                for i in 0..ft.len {
+                    if self.has_empty_array(ft[i]) {
+                        return true;
+                    }
+                }
+                false
+            }
+            Type.Array(e, n) => n == 0 || self.has_empty_array(e),
+            _ => false,
+        }
+    }
+
+    /// Does C pass (or return) struct `t` (`size` bytes) directly, in registers while there are
+    /// some, and not through memory?
+    fn c_direct(var self, t: i64, size: i64) -> bool {
+        size <= 16 || self.c_hfa(t, size) > 0
+    }
+
+    /// The parts of struct `t` (`size` bytes, `c_direct`) as clang passes it, as an argument
+    /// (`arg`) or a result:
+    ///
+    /// - x86_64: each eightbyte a part, a `double` if it is one f64 (class SSE), else an integer;
+    /// - KlaussCPU: one part, an integer of its size, or `[2 x i64]` past 8 bytes;
+    /// - AArch64: one part, `[N x double]` for an HFA (`c_hfa`), which LLVM puts in registers or on
+    ///   the stack whole; else `[2 x i64]` past 8 bytes; else, for an argument, an `i64` (a narrower
+    ///   integer would take a narrower slot on Apple's stack than C's struct does), and for a
+    ///   result an integer of its size.
+    fn c_direct_of(var self, t: i64, size: i64, arg: bool) -> [dyn]CPart {
+        var v: [dyn]CPart = [];
         match self.arch {
             Arch.X86_64 => {
                 var ls: [dyn]Leaf = [];
                 self.leaves(t, 0, &ls);
-                sse0 = sse_class(ls[..], 0);
-                sse1 = sse_class(ls[..], 1);
-            }
-            Arch.Klausscpu => {
-                // (`--self-check`: Kl has no 16-byte-aligned type, so never clang's i128.)
-                if diag.SELF_CHECK && size > 8 && self.p.tys.size_align(t).align > 8 {
-                    diag.sc_fail("cabi: a struct passed directly is aligned past 8 bytes");
+                let first = if size < 8 { size } else { 8 };
+                v.push(CPart { ll: if sse_class(ls[..], 0) { format("double") } else { format("i", first * 8) }, off: 0 });
+                if size > 8 {
+                    v.push(CPart { ll: if sse_class(ls[..], 1) { format("double") } else { format("i", (size - 8) * 8) }, off: 8 });
                 }
             }
+            Arch.Klausscpu => {
+                self.sc_c_align(t, size);
+                v.push(CPart { ll: if size <= 8 { format("i", size * 8) } else { format("[2 x i64]") }, off: 0 });
+            }
+            Arch.Arm64 => {
+                self.sc_c_align(t, size);
+                let n = self.c_hfa(t, size);
+                let ll = if n > 0 {
+                    format("[", n, " x double]")
+                } else if size > 8 {
+                    format("[2 x i64]")
+                } else if arg {
+                    format("i64")
+                } else {
+                    format("i", size * 8)
+                };
+                v.push(CPart { ll: ll, off: 0 });
+            }
         }
-        self.direct_parts(size, sse0, sse1)
+        v
+    }
+
+    /// `--self-check`: Kl has no 16-byte-aligned type, so `[2 x i64]` is right and never clang's
+    /// i128.
+    fn sc_c_align(var self, t: i64, size: i64) {
+        if diag.SELF_CHECK && size > 8 && self.p.tys.size_align(t).align > 8 {
+            diag.sc_fail("cabi: a struct passed directly is aligned past 8 bytes");
+        }
+    }
+
+    /// The memory a struct's parts go through (`c_direct_of`), at least as big as the largest: 16
+    /// bytes, or an HFA's 32.
+    fn c_parts_ll(self) -> str<'static> {
+        match self.arch {
+            Arch.X86_64 | Arch.Klausscpu => "[2 x i64]",
+            Arch.Arm64 => "[4 x i64]",
+        }
     }
 
     /// Function `fid`'s signature as the target passes it to C.
@@ -11493,9 +11553,9 @@ impl Lw {
             Type.Unit | Type.Never => {}
             Type.Struct(_) => {
                 let size = lo(self.p.tys.size_align(rt).size);
-                if size <= 16 {
+                if self.c_direct(rt, size) {
                     ret = cpass(CK_DIRECT);
-                    ret.parts = self.c_direct_of(rt, size);
+                    ret.parts = self.c_direct_of(rt, size, false);
                 } else {
                     ret = cpass(CK_SRET);
                 }
@@ -11520,12 +11580,12 @@ impl Lw {
                     let size = lo(sa.size);
                     let align = sa.align;
                     let a8 = if align > 8 { align } else { 8 };
-                    if size > 16 {
+                    if !self.c_direct(p, size) {
                         var c = cpass(CK_INDIRECT);
                         c.align = if byval { a8 } else { 0 };
                         out.push(c);
                     } else {
-                        let parts = self.c_direct_of(p, size);
+                        let parts = self.c_direct_of(p, size, true);
                         var need_sse = 0;
                         for j in 0..parts.len {
                             if parts[j].ll[..] == "double" {
@@ -11642,7 +11702,7 @@ impl Lw {
                 kl_ret = format("%sret");
             } else {
                 kl_ret = g.v();
-                append(&g.body, "alloca [2 x i64], align 8\n");
+                append(&g.body, "alloca ", self.c_parts_ll(), ", align 8\n");
             }
         }
         for k in 0..sig.params.len {
@@ -11659,7 +11719,7 @@ impl Lw {
                 // The parts into memory: the Kl function takes the struct
                 // by address (its own copy).
                 let tmp = g.v();
-                append(&g.body, "alloca [2 x i64], align 8\n");
+                append(&g.body, "alloca ", self.c_parts_ll(), ", align 8\n");
                 for j in 0..sig.params[k].parts.len {
                     let n = format("%p", k, ".", j);
                     header.push(format(dp.params[di], " ", n));
@@ -11671,7 +11731,7 @@ impl Lw {
                 kl_args.push(format("ptr ", tmp));
             } else {
                 // The callee's own copy (x86_64 byval), or one the caller
-                // made for it (KlaussCPU).
+                // made for it (KlaussCPU, AArch64).
                 let n = format("%p", k);
                 header.push(format(dp.params[di], " ", n));
                 di += 1;
@@ -11764,7 +11824,7 @@ impl Lw {
                 di += 1;
             } else if pk == CK_DIRECT {
                 // The struct's bytes, read back as the parts.
-                let tmp = self.alloca_ll("[2 x i64]", "carg");
+                let tmp = self.alloca_ll(self.c_parts_ll(), "carg");
                 self.store(at, v, tmp[..]);
                 for j in 0..sig.params[k].parts.len {
                     let a = self.vline();
@@ -11775,7 +11835,7 @@ impl Lw {
                     di += 1;
                 }
             } else {
-                // A copy: C may change it (KlaussCPU), or copies it again
+                // A copy: C may change it (KlaussCPU, AArch64), or copies it again
                 // (x86_64's byval).
                 let tmp = self.alloca(at, "carg");
                 self.store(at, v, tmp[..]);
@@ -11815,7 +11875,7 @@ impl Lw {
         }
         let r = self.vline();
         append(&self.f.body, "call ", callee, "(", opl, ")\n");
-        let tmp = self.alloca_ll("[2 x i64]", "cret");
+        let tmp = self.alloca_ll(self.c_parts_ll(), "cret");
         let parts = &sig.ret.parts;
         if parts.len == 1 {
             self.line();
@@ -11850,7 +11910,7 @@ fn sse_class(ls: []const Leaf, k: i64) -> bool {
     any
 }
 
-/// A struct's parts (`direct_ty`) from memory at `tmp` (at least 16 bytes,
+/// A struct's parts (`direct_ty`) from memory at `tmp` (`c_parts_ll`: as big as they are,
 /// 8-aligned) into one value.
 fn gen_load_direct(g: *Gen, parts: []const CPart, tmp: str) -> String {
     if parts.len == 1 {
