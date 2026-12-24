@@ -4,7 +4,7 @@
 pub enum Fault { Missing, OutOfRange(i64) }
 
 pub struct Reading {
-    id: i64,
+    pub id: i64,
     value: i64,
 }
 

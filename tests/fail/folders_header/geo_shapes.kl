@@ -1,1 +1,1 @@
-pub struct Rect { a: i32 }
+pub struct Rect { pub a: i32 }

@@ -70,10 +70,10 @@ pub enum Tg {
 }
 
 pub struct TyNode {
-    tag: Tg,
-    a: i64,
-    b: i64,
-    c: i64,
+    pub tag: Tg,
+    pub a: i64,
+    pub b: i64,
+    pub c: i64,
 }
 
 impl hash.Hash for TyNode {
@@ -294,84 +294,84 @@ pub enum CaptureMode {
 }
 
 pub struct Capture {
-    name: String,
-    mode: CaptureMode,
-    decl: Span,
-    used: Span,
-    writes: bool,
-    assigns: bool,
-    of_var: bool,
-    moves: bool,
-    write_at: Option<Span>,
-    move_at: Option<Span>,
+    pub name: String,
+    pub mode: CaptureMode,
+    pub decl: Span,
+    pub used: Span,
+    pub writes: bool,
+    pub assigns: bool,
+    pub of_var: bool,
+    pub moves: bool,
+    pub write_at: Option<Span>,
+    pub move_at: Option<Span>,
 }
 
 pub struct ClosureDef {
-    shown: String,
-    span: Span,
-    move_: bool,
-    kind: FnKind,
+    pub shown: String,
+    pub span: Span,
+    pub move_: bool,
+    pub kind: FnKind,
     /// A list.
-    params: i64,
-    ret: i64,
-    body: i64,
-    captures: [dyn]Capture,
-    key: String,
-    enc: Option<i64>,
+    pub params: i64,
+    pub ret: i64,
+    pub body: i64,
+    pub captures: [dyn]Capture,
+    pub key: String,
+    pub enc: Option<i64>,
 }
 
 /// A template and its arguments (a list).
 pub struct InstOf {
-    tm: i64,
-    args: i64,
+    pub tm: i64,
+    pub args: i64,
 }
 
 pub struct RangeOf {
-    b: BuiltinStruct,
-    t: i64,
+    pub b: BuiltinStruct,
+    pub t: i64,
 }
 
 pub struct GenericOf {
-    b: Builtin,
+    pub b: Builtin,
     /// A list.
-    args: i64,
+    pub args: i64,
 }
 
 pub struct Field {
-    name: String,
-    ty: i64,
+    pub name: String,
+    pub ty: i64,
 }
 
 /// An unnamed bitfield: before field `at`, its type and width.
 pub struct Pad {
-    at: i64,
-    ty: i64,
-    w: i64,
+    pub at: i64,
+    pub ty: i64,
+    pub w: i64,
 }
 
 pub struct StructDef {
-    name: String,
-    fields: [dyn]Field,
-    params: [dyn]i64,
-    inst: Option<InstOf>,
-    tuple: bool,
-    packed: Option<i64>,
-    align: Option<i64>,
-    generic: Option<RangeOf>,
-    union: bool,
+    pub name: String,
+    pub fields: [dyn]Field,
+    pub params: [dyn]i64,
+    pub inst: Option<InstOf>,
+    pub tuple: bool,
+    pub packed: Option<i64>,
+    pub align: Option<i64>,
+    pub generic: Option<RangeOf>,
+    pub union: bool,
     /// Each field's width, -1 for none.
-    bits: [dyn]i64,
-    pads: [dyn]Pad,
-    allow_zero: bool,
+    pub bits: [dyn]i64,
+    pub pads: [dyn]Pad,
+    pub allow_zero: bool,
     /// Its `ClosureDef` in `Tys.closures`, if it is a closure's.
-    closure: Option<i64>,
-    views: bool,
+    pub closure: Option<i64>,
+    pub views: bool,
     /// Private fields (PF1; a template's, not copied to its instances: names.kl `field_open`):
     /// which fields are `pub` (empty: none), and the module that declares the struct. -1 for
     /// what has no private fields: a tuple, a range, a closure, and every struct while the check
     /// is off (names.kl `Names.closed_fields`).
-    pubs: [dyn]bool,
-    module: i64,
+    pub pubs: [dyn]bool,
+    pub module: i64,
 }
 
 impl StructDef {
@@ -413,23 +413,23 @@ impl StructDef {
 }
 
 pub struct VariantDef {
-    name: String,
+    pub name: String,
     /// An `i128`.
-    value: Wide,
+    pub value: Wide,
     /// A list.
-    fields: i64,
+    pub fields: i64,
 }
 
 pub struct EnumDef {
-    name: String,
-    tag: IntTy,
-    variants: [dyn]VariantDef,
-    tagged: bool,
-    generic: Option<GenericOf>,
-    params: [dyn]i64,
-    inst: Option<InstOf>,
-    allow_zero: bool,
-    views: bool,
+    pub name: String,
+    pub tag: IntTy,
+    pub variants: [dyn]VariantDef,
+    pub tagged: bool,
+    pub generic: Option<GenericOf>,
+    pub params: [dyn]i64,
+    pub inst: Option<InstOf>,
+    pub allow_zero: bool,
+    pub views: bool,
 }
 
 pub enum ParamOf {
@@ -445,31 +445,31 @@ pub enum ParamOf {
 
 /// An associated type's projection.
 pub struct Proj {
-    owner: i64,
-    inst: i64,
-    k: i64,
+    pub owner: i64,
+    pub inst: i64,
+    pub k: i64,
 }
 
 pub struct ParamDef {
-    name: String,
+    pub name: String,
     /// Trait ids.
-    written: [dyn]i64,
+    pub written: [dyn]i64,
     /// Trait ids, sorted (`Bounds`).
-    bounds: [dyn]i64,
-    span: Span,
-    decl: Span,
-    of: ParamOf,
+    pub bounds: [dyn]i64,
+    pub span: Span,
+    pub decl: Span,
+    pub of: ParamOf,
     /// `TraitInst` ids.
-    insts: [dyn]i64,
-    written_insts: [dyn]i64,
-    proj: Option<Proj>,
-    copy_of: Option<i64>,
+    pub insts: [dyn]i64,
+    pub written_insts: [dyn]i64,
+    pub proj: Option<Proj>,
+    pub copy_of: Option<i64>,
 }
 
 /// `bound_edit`'s result: where the bound goes, and the text.
 pub struct BoundEdit {
-    a: Span,
-    b: String,
+    pub a: Span,
+    pub b: String,
 }
 
 /// `bound_edit` (KF16): where a quick fix adds the bound `bound`
@@ -529,25 +529,25 @@ pub fn implies(t: i64) -> [dyn]i64 {
 }
 
 pub struct AssocType {
-    name: String,
-    span: Span,
+    pub name: String,
+    pub span: Span,
     /// `TraitInst` ids.
-    bounds: [dyn]i64,
+    pub bounds: [dyn]i64,
 }
 
 pub struct AssocConst {
-    name: String,
-    span: Span,
-    ty: i64,
-    default: Option<i64>,
+    pub name: String,
+    pub span: Span,
+    pub ty: i64,
+    pub default: Option<i64>,
 }
 
 pub struct ConstValue {
-    name: String,
-    ty: i64,
-    params: [dyn]i64,
-    self_ty: Option<i64>,
-    span: Span,
+    pub name: String,
+    pub ty: i64,
+    pub params: [dyn]i64,
+    pub self_ty: Option<i64>,
+    pub span: Span,
 }
 
 pub enum Dispatch {
@@ -562,32 +562,32 @@ pub enum Dispatch {
 }
 
 pub struct TraitMethod {
-    name: String,
-    func: i64,
-    provided: bool,
-    recv: bool,
-    dispatch: Dispatch,
+    pub name: String,
+    pub func: i64,
+    pub provided: bool,
+    pub recv: bool,
+    pub dispatch: Dispatch,
 }
 
 pub struct TraitDef {
-    name: String,
-    public: bool,
-    span: Span,
-    module: i64,
-    supers: [dyn]i64,
-    methods: [dyn]TraitMethod,
-    self_param: i64,
+    pub name: String,
+    pub public: bool,
+    pub span: Span,
+    pub module: i64,
+    pub supers: [dyn]i64,
+    pub methods: [dyn]TraitMethod,
+    pub self_param: i64,
     /// Each method's: `None` (-1) or a type.
-    view_targets: [dyn]Option<i64>,
-    params: [dyn]i64,
-    defaults: [dyn]Option<i64>,
-    super_insts: [dyn]i64,
-    assoc: [dyn]AssocType,
-    consts: [dyn]AssocConst,
+    pub view_targets: [dyn]Option<i64>,
+    pub params: [dyn]i64,
+    pub defaults: [dyn]Option<i64>,
+    pub super_insts: [dyn]i64,
+    pub assoc: [dyn]AssocType,
+    pub consts: [dyn]AssocConst,
     /// The end of its header (KF16b, the parser's `lt_cuts`): where a quick
     /// fix adds a bound on `Self`, from the `:` of its supertraits (`lo`
     /// is `hi` with none).
-    head: Span,
+    pub head: Span,
 }
 
 pub enum Head {
@@ -611,58 +611,58 @@ pub enum Head {
 
 /// A `where` (or an assumption): a type and a `TraitInst`.
 pub struct TyInst {
-    ty: i64,
-    inst: i64,
+    pub ty: i64,
+    pub inst: i64,
 }
 
 pub struct ImplDef {
-    trait_: i64,
-    head: Head,
-    ty: i64,
-    params: [dyn]i64,
+    pub trait_: i64,
+    pub head: Head,
+    pub ty: i64,
+    pub params: [dyn]i64,
     /// Each trait method's function, -1 for none.
-    methods: [dyn]i64,
-    module: i64,
-    span: Span,
-    trait_span: Span,
-    derived: bool,
-    key: i64,
-    trait_args: i64,
-    assoc: [dyn]i64,
-    consts: [dyn]Option<i64>,
-    wheres: [dyn]TyInst,
-    library: bool,
+    pub methods: [dyn]i64,
+    pub module: i64,
+    pub span: Span,
+    pub trait_span: Span,
+    pub derived: bool,
+    pub key: i64,
+    pub trait_args: i64,
+    pub assoc: [dyn]i64,
+    pub consts: [dyn]Option<i64>,
+    pub wheres: [dyn]TyInst,
+    pub library: bool,
 }
 
 pub struct LangTraits {
-    binary: [10]Option<i64>,
-    assign: [10]Option<i64>,
-    neg: Option<i64>,
-    not: Option<i64>,
-    index: Option<i64>,
-    index_mut: Option<i64>,
-    from: Option<i64>,
-    into: Option<i64>,
-    try_from: Option<i64>,
-    try_into: Option<i64>,
-    try_from_int_error: Option<i64>,
-    iterator: Option<i64>,
-    sum: Option<i64>,
-    product: Option<i64>,
-    sum_of: Option<i64>,
-    product_of: Option<i64>,
-    sum_ref_of: Option<i64>,
-    product_ref_of: Option<i64>,
-    into_iter: Option<i64>,
-    box_iter: Option<i64>,
-    fn_once: Option<i64>,
-    fn_mut: Option<i64>,
-    fn_: Option<i64>,
-    from_iterator: Option<i64>,
-    double_ended: Option<i64>,
-    collect_option: Option<i64>,
-    collect_result: Option<i64>,
-    unzip_of: Option<i64>,
+    pub binary: [10]Option<i64>,
+    pub assign: [10]Option<i64>,
+    pub neg: Option<i64>,
+    pub not: Option<i64>,
+    pub index: Option<i64>,
+    pub index_mut: Option<i64>,
+    pub from: Option<i64>,
+    pub into: Option<i64>,
+    pub try_from: Option<i64>,
+    pub try_into: Option<i64>,
+    pub try_from_int_error: Option<i64>,
+    pub iterator: Option<i64>,
+    pub sum: Option<i64>,
+    pub product: Option<i64>,
+    pub sum_of: Option<i64>,
+    pub product_of: Option<i64>,
+    pub sum_ref_of: Option<i64>,
+    pub product_ref_of: Option<i64>,
+    pub into_iter: Option<i64>,
+    pub box_iter: Option<i64>,
+    pub fn_once: Option<i64>,
+    pub fn_mut: Option<i64>,
+    pub fn_: Option<i64>,
+    pub from_iterator: Option<i64>,
+    pub double_ended: Option<i64>,
+    pub collect_option: Option<i64>,
+    pub collect_result: Option<i64>,
+    pub unzip_of: Option<i64>,
 }
 
 impl LangTraits {
@@ -760,7 +760,7 @@ impl LangTraits {
 
 /// A `(TraitId, Head)` key's impls.
 pub struct Impls {
-    list: [dyn]i64,
+    pub list: [dyn]i64,
 }
 
 /// A call of `view_targets` open (KF3): the view structs
@@ -850,14 +850,14 @@ fn bits_or(a: *[dyn]u64, o: []const u64) {
 }
 
 pub struct Traits {
-    defs: [dyn]TraitDef,
-    impls: [dyn]ImplDef,
+    pub defs: [dyn]TraitDef,
+    pub impls: [dyn]ImplDef,
     /// `(TraitId, Head)` (a `Key` node of `Tys`) to the impl.
-    table: collections.HashMap<i64, i64>,
-    multi: collections.HashMap<i64, Impls>,
-    assumptions: [dyn]TyInst,
-    values: [dyn]ConstValue,
-    lang: LangTraits,
+    pub table: collections.HashMap<i64, i64>,
+    pub multi: collections.HashMap<i64, Impls>,
+    pub assumptions: [dyn]TyInst,
+    pub values: [dyn]ConstValue,
+    pub lang: LangTraits,
 }
 
 pub enum Form {
@@ -869,8 +869,8 @@ pub enum Form {
 /// A size and alignment: sizes are 128-bit (`Wide`), capped at 2^100;
 /// alignments are powers of two.
 pub struct Lay {
-    size: Wide,
-    align: i64,
+    pub size: Wide,
+    pub align: i64,
 }
 
 /// The fixed nodes, made first by `Tys.new`.
@@ -899,33 +899,33 @@ let K_PROJ: i64 = 7;
 let K_PROJ2: i64 = 8;
 
 pub struct Tys {
-    nodes: [dyn]TyNode,
+    pub nodes: [dyn]TyNode,
     index: collections.HashMap<TyNode, i64>,
-    structs: [dyn]StructDef,
-    enums: [dyn]EnumDef,
-    params: [dyn]ParamDef,
-    closures: [dyn]ClosureDef,
-    traits: Traits,
-    f8: bool,
+    pub structs: [dyn]StructDef,
+    pub enums: [dyn]EnumDef,
+    pub params: [dyn]ParamDef,
+    pub closures: [dyn]ClosureDef,
+    pub traits: Traits,
+    pub f8: bool,
     /// Structs: tuples by their elements (a list), instances by their key,
     /// ids reserved (named by their key while their instance is made).
-    tuples: collections.HashMap<i64, i64>,
-    s_insts: collections.HashMap<i64, i64>,
-    s_reserved: collections.HashMap<i64, i64>,
-    s_deferring: bool,
-    s_deferred: [dyn]i64,
-    s_lt2u: collections.HashSet<i64>,
+    pub tuples: collections.HashMap<i64, i64>,
+    pub s_insts: collections.HashMap<i64, i64>,
+    pub s_reserved: collections.HashMap<i64, i64>,
+    pub s_deferring: bool,
+    pub s_deferred: [dyn]i64,
+    pub s_lt2u: collections.HashSet<i64>,
     /// Enums: `Option`s and `Result`s, instances, as structs'.
-    e_generic: collections.HashMap<i64, i64>,
-    e_insts: collections.HashMap<i64, i64>,
-    e_reserved: collections.HashMap<i64, i64>,
-    e_deferring: bool,
-    e_deferred: [dyn]i64,
-    e_lt2u: collections.HashSet<i64>,
-    j_ctx: bool,
-    j_only: collections.HashSet<i64>,
+    pub e_generic: collections.HashMap<i64, i64>,
+    pub e_insts: collections.HashMap<i64, i64>,
+    pub e_reserved: collections.HashMap<i64, i64>,
+    pub e_deferring: bool,
+    pub e_deferred: [dyn]i64,
+    pub e_lt2u: collections.HashSet<i64>,
+    pub j_ctx: bool,
+    pub j_only: collections.HashSet<i64>,
     /// An enum's (`at`, `n`) when promoted out of `j_only`: a `Key`.
-    promoted: collections.HashMap<i64, i64>,
+    pub promoted: collections.HashMap<i64, i64>,
     n_promoted: i64,
     /// The layout memo's (`memo_enter`).
     lay_depth: i64,
@@ -957,8 +957,8 @@ pub struct Tys {
     vw_open: i64,
     /// `proj_param`'s index: (owner, bare instance, index) to the
     /// projection parameter, and how many parameters it has seen.
-    proj_ix: collections.HashMap<i64, i64>,
-    proj_seen: i64,
+    pub proj_ix: collections.HashMap<i64, i64>,
+    pub proj_seen: i64,
     /// `listen_rules`'s hits while a listener listens.
     rule_hits: Option<[dyn]Pair>,
 }
@@ -1438,20 +1438,20 @@ pub fn view_of(k: i64) -> View {
 
 /// A template and its arguments (`generic_parts`): an enum's or a struct's.
 pub struct GenParts {
-    is_enum: bool,
-    tm: i64,
-    args: i64,
+    pub is_enum: bool,
+    pub tm: i64,
+    pub args: i64,
 }
 
 /// One substitution: a type parameter and its type.
 pub struct Sub {
-    p: i64,
-    t: i64,
+    pub p: i64,
+    pub t: i64,
 }
 
 pub struct Pair {
-    a: i64,
-    b: i64,
+    pub a: i64,
+    pub b: i64,
 }
 
 /// A `Head` as a key's two parts.
@@ -2668,14 +2668,14 @@ impl Tys {
 }
 
 pub struct ClosureSig {
-    kind: FnKind,
-    params: i64,
-    ret: i64,
+    pub kind: FnKind,
+    pub params: i64,
+    pub ret: i64,
 }
 
 pub struct RangeInt {
-    b: BuiltinStruct,
-    int: IntTy,
+    pub b: BuiltinStruct,
+    pub int: IntTy,
 }
 
 // ---- `Type`'s own questions ---------------------------------------------------
@@ -4569,15 +4569,15 @@ pub fn max_size() -> Wide {
 
 /// A C bitfield's place (`bit_place`).
 pub struct BitPlace {
-    byte: Wide,
-    shift: i64,
-    width: i64,
-    bytes: i64,
+    pub byte: Wide,
+    pub shift: i64,
+    pub width: i64,
+    pub bytes: i64,
 }
 
 /// `c_layout`'s answer: each field's offset in bits, the size, the alignment.
 pub struct CLayout {
-    offs: [dyn]Wide,
+    pub offs: [dyn]Wide,
     size: Wide,
     align: i64,
 }
@@ -5928,8 +5928,8 @@ pub let MAX_DEPTH: i64 = 32;
 
 /// `impl_for_inst`'s answer: the `impl` and its substitution.
 pub struct ImplHit {
-    i: i64,
-    map: [dyn]Sub,
+    pub i: i64,
+    pub map: [dyn]Sub,
 }
 
 /// A type's shape for unification.

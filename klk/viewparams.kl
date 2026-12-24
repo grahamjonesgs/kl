@@ -1771,9 +1771,9 @@ fn w_call(g: *Names, h: *const Hir, fs: []const check.Done, m: *const Model, w: 
 /// them), why V-a can't meet the others, and the verdicts if they were
 /// worked out.
 pub struct CheckOut {
-    rescued: [dyn]SpanParam,
-    j_why: [dyn]JWhy,
-    vv: Option<ViewVerdicts>,
+    pub rescued: [dyn]SpanParam,
+    pub j_why: [dyn]JWhy,
+    pub vv: Option<ViewVerdicts>,
 }
 
 /// Does the program write an `impl FromIterator` of its own (milestone E)?

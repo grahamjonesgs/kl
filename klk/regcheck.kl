@@ -19,8 +19,8 @@ use names.{Names};
 
 /// A read of a consuming register: the register's id and the read's span.
 pub struct RegSpan {
-    reg: i64,
-    span: Span,
+    pub reg: i64,
+    pub span: Span,
 }
 
 /// `consuming_reads`: the consuming-register reads that one evaluation of

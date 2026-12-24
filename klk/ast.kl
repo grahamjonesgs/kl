@@ -30,100 +30,100 @@ use spill;
 use os;
 
 pub struct Ident {
-    name: i64,
-    span: Span,
+    pub name: i64,
+    pub span: Span,
 }
 
 /// A run of ids in `Ast.ids`.
 pub struct List {
-    start: i64,
-    len: i64,
+    pub start: i64,
+    pub len: i64,
 }
 
 /// A number written in a declaration and its span: a device's address, an interrupt's source,
 /// a register's offset, a period, a bit field's width, the value an `ack` writes, or an enum
 /// variant's tag (`VariantDecl.value`, the only one that may be negative).
 pub struct NumSpan {
-    v: Wide,
-    span: Span,
+    pub v: Wide,
+    pub span: Span,
 }
 
 pub struct SpanPair {
-    a: Span,
-    b: Span,
+    pub a: Span,
+    pub b: Span,
 }
 
 pub struct ImplHeader {
-    ty: Ident,
-    generics: List,
-    args: List,
-    lifetimes: List,
-    arg_lts: List,
+    pub ty: Ident,
+    pub generics: List,
+    pub args: List,
+    pub lifetimes: List,
+    pub arg_lts: List,
 }
 
 pub struct GenericParam {
-    name: Ident,
-    bounds: List,
-    span: Span,
+    pub name: Ident,
+    pub bounds: List,
+    pub span: Span,
 }
 
 pub struct BoundRef {
-    name: Ident,
-    paren: Option<Span>,
-    args: List,
+    pub name: Ident,
+    pub paren: Option<Span>,
+    pub args: List,
     /// Its `Binding`s, after the arguments (`Item = u8`).
-    bindings: List,
-    span: Span,
+    pub bindings: List,
+    pub span: Span,
 }
 
 /// A name and a type (an id): a bound's binding (`Item = u8`), or an `impl`'s associated
 /// type's value.
 pub struct Binding {
-    name: Ident,
-    ty: i64,
+    pub name: Ident,
+    pub ty: i64,
 }
 
 pub struct WherePred {
-    ty: i64,
-    bounds: List,
-    span: Span,
+    pub ty: i64,
+    pub bounds: List,
+    pub span: Span,
 }
 
 pub struct TraitParam {
-    name: Ident,
-    default: Option<i64>,
+    pub name: Ident,
+    pub default: Option<i64>,
 }
 
 pub struct AssocTypeDecl {
-    name: Ident,
-    bounds: List,
-    span: Span,
+    pub name: Ident,
+    pub bounds: List,
+    pub span: Span,
 }
 
 pub struct ConstDecl {
-    name: Ident,
-    ty: i64,
-    value: Option<i64>,
-    public: bool,
-    span: Span,
+    pub name: Ident,
+    pub ty: i64,
+    pub value: Option<i64>,
+    pub public: bool,
+    pub span: Span,
 }
 
 /// `use NAME;`, `use NAME.{a, b};` or `use NAME as OTHER;`, where the module may be in a folder
 /// (`use geo.shapes;`, `use super.util;`: SELF_HOSTING_PLAN §149).
 pub struct Use {
     /// The module's own name, the path's last word.
-    name: Ident,
-    names: List,
-    listed: bool,
-    span: Span,
+    pub name: Ident,
+    pub names: List,
+    pub listed: bool,
+    pub span: Span,
     /// How many `super.` the path starts with: folders up from the file's.
-    ups: i64,
+    pub ups: i64,
     /// The folders before `name` (idents), outermost first.
-    path: List,
+    pub path: List,
     /// `as OTHER`: the module's name in this file.
-    alias: Option<Ident>,
+    pub alias: Option<Ident>,
     /// The whole path as written (`name`'s span without one).
-    at: Span,
+    pub at: Span,
 }
 
 impl Use {
@@ -142,10 +142,10 @@ impl Use {
 /// file, which lists its parts in order, or `part of NAME;` first in a part's file, which names
 /// its module. `part` and `of` are words only there (modules.kl loads the parts).
 pub struct Part {
-    name: Ident,
+    pub name: Ident,
     /// `part of NAME;`.
-    of: bool,
-    span: Span,
+    pub of: bool,
+    pub span: Span,
 }
 
 pub enum Item {
@@ -161,28 +161,28 @@ pub enum Item {
 }
 
 pub struct TraitDecl {
-    name: Ident,
-    public: bool,
-    params: List,
-    supers: List,
-    methods: List,
-    assoc: List,
-    consts: List,
-    span: Span,
+    pub name: Ident,
+    pub public: bool,
+    pub params: List,
+    pub supers: List,
+    pub methods: List,
+    pub assoc: List,
+    pub consts: List,
+    pub span: Span,
 }
 
 pub struct ImplDecl {
-    id: u32,
-    generics: List,
-    lifetimes: List,
-    trait_: BoundRef,
-    head: i64,
-    methods: List,
+    pub id: u32,
+    pub generics: List,
+    pub lifetimes: List,
+    pub trait_: BoundRef,
+    pub head: i64,
+    pub methods: List,
     /// `Binding`s.
-    assoc: List,
-    consts: List,
-    wheres: List,
-    span: Span,
+    pub assoc: List,
+    pub consts: List,
+    pub wheres: List,
+    pub span: Span,
 }
 
 /// How a function of a `trait` or a trait's `impl` belongs to it (milestone W). `Decl(provided)`:
@@ -195,29 +195,29 @@ pub enum TraitPart {
 }
 
 pub struct GlobalDecl {
-    name: Ident,
-    public: bool,
-    mutable: bool,
-    shared: Option<Span>,
-    ty: Option<i64>,
-    init: i64,
-    attrs: List,
-    extern_: Option<Span>,
-    owner: Option<Ident>,
+    pub name: Ident,
+    pub public: bool,
+    pub mutable: bool,
+    pub shared: Option<Span>,
+    pub ty: Option<i64>,
+    pub init: i64,
+    pub attrs: List,
+    pub extern_: Option<Span>,
+    pub owner: Option<Ident>,
 }
 
 /// An attribute's value, the string after `=` (a symbol of its bytes), and its span.
 pub struct SymSpan {
-    sym: i64,
-    span: Span,
+    pub sym: i64,
+    pub span: Span,
 }
 
 pub struct Attr {
-    name: Ident,
-    args: Option<List>,
-    value: Option<SymSpan>,
-    unsafe_: Option<Span>,
-    span: Span,
+    pub name: Ident,
+    pub args: Option<List>,
+    pub value: Option<SymSpan>,
+    pub unsafe_: Option<Span>,
+    pub span: Span,
 }
 
 pub enum AttrArg {
@@ -227,38 +227,38 @@ pub enum AttrArg {
 }
 
 pub struct InterruptDecl {
-    device: Ident,
-    source: Ident,
-    body: i64,
-    span: Span,
+    pub device: Ident,
+    pub source: Ident,
+    pub body: i64,
+    pub span: Span,
 }
 
 pub struct EveryDecl {
-    period: NumSpan,
-    unit: Ident,
-    body: i64,
-    span: Span,
+    pub period: NumSpan,
+    pub unit: Ident,
+    pub body: i64,
+    pub span: Span,
 }
 
 pub struct DeviceDecl {
-    name: Ident,
-    base: NumSpan,
-    regs: List,
-    irqs: List,
+    pub name: Ident,
+    pub base: NumSpan,
+    pub regs: List,
+    pub irqs: List,
 }
 
 /// An interrupt's acknowledgement (`ack Blit.status = 2`): the register (device and name) and
 /// the value written.
 pub struct Ack {
-    dev: Ident,
-    reg: Ident,
-    v: NumSpan,
+    pub dev: Ident,
+    pub reg: Ident,
+    pub v: NumSpan,
 }
 
 pub struct IrqDecl {
-    name: Ident,
-    source: NumSpan,
-    ack: Option<Ack>,
+    pub name: Ident,
+    pub source: NumSpan,
+    pub ack: Option<Ack>,
 }
 
 pub enum Mode {
@@ -270,67 +270,67 @@ pub enum Mode {
 /// A register's mode with its value type, if any (`RW u16`, or `W u16, R u32` when reads and
 /// writes differ).
 pub struct RegMode {
-    mode: Mode,
-    ty: Option<i64>,
-    span: Span,
+    pub mode: Mode,
+    pub ty: Option<i64>,
+    pub span: Span,
 }
 
 pub struct RegDecl {
-    name: Ident,
-    modes: List,
-    offset: NumSpan,
-    attrs: List,
-    fields: List,
+    pub name: Ident,
+    pub modes: List,
+    pub offset: NumSpan,
+    pub attrs: List,
+    pub fields: List,
 }
 
 pub struct RegFieldDecl {
-    name: Ident,
-    hi: u32,
-    lo: u32,
-    single: bool,
-    ty: Option<i64>,
-    span: Span,
+    pub name: Ident,
+    pub hi: u32,
+    pub lo: u32,
+    pub single: bool,
+    pub ty: Option<i64>,
+    pub span: Span,
 }
 
 /// A `T: 'a` bound, in a function's generics or its `where` clause (milestone LT2u, LD604): the
 /// type parameter's name (a symbol) and the lifetime.
 pub struct TOutlives {
-    name: i64,
-    lt: Ident,
+    pub name: i64,
+    pub lt: Ident,
 }
 
 pub struct FnDecl {
-    name: Ident,
-    public: bool,
-    generics: List,
-    lifetimes: List,
-    abi: FnAbi,
-    unsafe_: Option<Span>,
-    params: List,
-    variadic: Option<Span>,
-    ret: Option<i64>,
-    wheres: List,
-    t_outlives: List,
-    body: i64,
-    method: Option<MethodDecl>,
-    test: Option<Span>,
-    attrs: List,
+    pub name: Ident,
+    pub public: bool,
+    pub generics: List,
+    pub lifetimes: List,
+    pub abi: FnAbi,
+    pub unsafe_: Option<Span>,
+    pub params: List,
+    pub variadic: Option<Span>,
+    pub ret: Option<i64>,
+    pub wheres: List,
+    pub t_outlives: List,
+    pub body: i64,
+    pub method: Option<MethodDecl>,
+    pub test: Option<Span>,
+    pub attrs: List,
 }
 
 /// A method's receiver and the span of its declaration (`self`, `var self`, `self: Self`).
 pub struct RecvAt {
-    recv: Recv,
-    span: Span,
+    pub recv: Recv,
+    pub span: Span,
 }
 
 pub struct MethodDecl {
-    ty: Ident,
-    recv: Option<RecvAt>,
-    generics: List,
-    args: List,
-    lifetimes: List,
-    trait_: Option<TraitPart>,
-    wheres: List,
+    pub ty: Ident,
+    pub recv: Option<RecvAt>,
+    pub generics: List,
+    pub args: List,
+    pub lifetimes: List,
+    pub trait_: Option<TraitPart>,
+    pub wheres: List,
 }
 
 pub enum Recv {
@@ -347,57 +347,57 @@ pub enum FnAbi {
 }
 
 pub struct Param {
-    name: Ident,
-    ty: i64,
+    pub name: Ident,
+    pub ty: i64,
 }
 
 pub struct StructDecl {
-    name: Ident,
-    public: bool,
-    generics: List,
-    views: Option<Ident>,
-    lifetimes: List,
-    fields: List,
-    attrs: List,
-    union: Option<Span>,
+    pub name: Ident,
+    pub public: bool,
+    pub generics: List,
+    pub views: Option<Ident>,
+    pub lifetimes: List,
+    pub fields: List,
+    pub attrs: List,
+    pub union: Option<Span>,
 }
 
 pub struct EnumDecl {
-    name: Ident,
-    public: bool,
-    generics: List,
-    views: Option<Ident>,
-    lifetimes: List,
-    tag: Option<i64>,
-    variants: List,
-    attrs: List,
+    pub name: Ident,
+    pub public: bool,
+    pub generics: List,
+    pub views: Option<Ident>,
+    pub lifetimes: List,
+    pub tag: Option<i64>,
+    pub variants: List,
+    pub attrs: List,
 }
 
 pub struct VariantDecl {
-    name: Ident,
+    pub name: Ident,
     /// The types in `C(T1, T2)`; None for a variant without values.
-    fields: Option<List>,
+    pub fields: Option<List>,
     /// An explicit tag value `= N` (or `= -N`), and its span.
-    value: Option<NumSpan>,
+    pub value: Option<NumSpan>,
 }
 
 pub struct FieldDecl {
     /// Written with `pub` (PF1): other modules may name it.
-    public: bool,
-    name: Ident,
-    ty: i64,
-    bits: Option<NumSpan>,
+    pub public: bool,
+    pub name: Ident,
+    pub ty: i64,
+    pub bits: Option<NumSpan>,
 }
 
 pub struct TypeExpr {
-    kind: TypeKind,
-    span: Span,
-    lts: List,
+    pub kind: TypeKind,
+    pub span: Span,
+    pub lts: List,
 }
 
 pub struct LifetimeParam {
-    name: Ident,
-    bounds: List,
+    pub name: Ident,
+    pub bounds: List,
 }
 
 pub enum TypeKind {
@@ -425,9 +425,9 @@ pub enum ViewKw {
 }
 
 pub struct Block {
-    stmts: List,
-    tail: Option<i64>,
-    span: Span,
+    pub stmts: List,
+    pub tail: Option<i64>,
+    pub span: Span,
 }
 
 /// A statement. Ids are of `Expr`s unless said; `ty` is a `TypeExpr` id.
@@ -517,8 +517,8 @@ pub enum LayoutOp {
 }
 
 pub struct Expr {
-    kind: ExprKind,
-    span: Span,
+    pub kind: ExprKind,
+    pub span: Span,
 }
 
 /// An expression's kind. Ids are of `Expr`s unless said; a type is a `TypeExpr` id, a block a
@@ -621,60 +621,60 @@ pub enum ExprKind {
 
 /// A struct literal's field: the name and the value.
 pub struct FieldInit {
-    name: Ident,
-    value: i64,
+    pub name: Ident,
+    pub value: i64,
 }
 
 /// A closure's parameter: an irrefutable pattern (a name, `_`, a tuple, ...) and the type
 /// written after it, if any.
 pub struct ClosureParam {
-    pat: i64,
-    ty: Option<i64>,
+    pub pat: i64,
+    pub ty: Option<i64>,
 }
 
 /// A closure expression (milestone J).
 pub struct Closure {
     /// The word `move`, if written.
-    move_: Option<Span>,
+    pub move_: Option<Span>,
     /// `ClosureParam`s.
-    params: List,
+    pub params: List,
     /// `-> T` (the body is then a block).
-    ret: Option<i64>,
+    pub ret: Option<i64>,
     /// The body: an expression, a block, or an assignment `total += i` taken as a block
     /// holding it (as a match arm's).
-    body: i64,
+    pub body: i64,
     /// From `move` (or the first `|`) to the closing `|`: where messages and the closure's name
     /// (`{closure@main.kl:3:9}`) point.
-    head: Span,
+    pub head: Span,
 }
 
 /// `wait change`'s `within T ms|s else { ... }`: the timeout, its unit (`ms` or `s`), and the
 /// block run on a timeout; without the block (milestone O) the wait gives an `Option`:
 /// `Some(new value)`, or `None` when the time is up.
 pub struct Within {
-    time: i64,
-    unit: Ident,
-    els: Option<i64>,
+    pub time: i64,
+    pub unit: Ident,
+    pub els: Option<i64>,
 }
 
 pub struct WaitChange {
     /// `Dev.reg` or `Dev.reg.field`.
-    reg: i64,
-    from: Option<i64>,
-    within: Option<Within>,
+    pub reg: i64,
+    pub from: Option<i64>,
+    pub within: Option<Within>,
 }
 
 /// `pat | pat if guard => body`.
 pub struct Arm {
     /// The alternatives, separated by `|` (at least one).
-    pats: List,
-    guard: Option<i64>,
-    body: i64,
+    pub pats: List,
+    pub guard: Option<i64>,
+    pub body: i64,
 }
 
 pub struct Pattern {
-    kind: PatKind,
-    span: Span,
+    pub kind: PatKind,
+    pub span: Span,
 }
 
 /// A pattern's kind. Ids and lists are of `Pattern`s unless said.
@@ -719,8 +719,8 @@ pub enum PatKind {
 
 /// A struct pattern's field: the name and its pattern.
 pub struct FieldPat {
-    name: Ident,
-    pat: i64,
+    pub name: Ident,
+    pub pat: i64,
 }
 
 /// What a `for` loop walks.
@@ -735,10 +735,10 @@ pub enum ForIter {
 /// A `for` loop (`ExprKind.For`): the label, a pattern (a name, or since milestone Q any pattern
 /// that matches every element: `for (a, b) in pairs`), the sequence, a block.
 pub struct ForExpr {
-    label: Option<Ident>,
-    pat: i64,
-    iter: ForIter,
-    body: i64,
+    pub label: Option<Ident>,
+    pub pat: i64,
+    pub iter: ForIter,
+    pub body: i64,
 }
 
 pub enum RangeOp {
@@ -751,32 +751,32 @@ pub enum RangeOp {
 pub struct Module {
     /// The items: in the merged tree every module's, each named by its key (`f` in the
     /// program's file, `m.f` in module `m`).
-    items: [dyn]Item,
+    pub items: [dyn]Item,
     /// `use NAME;` and `use NAME.{a, b};` declarations, of one file as parsed (merge.kl
     /// resolves them into each module's imports; the merged tree has none).
-    uses: [dyn]Use,
+    pub uses: [dyn]Use,
     /// Names (keys, once merged) of items that failed to parse, or that a qualified name
     /// couldn't find. Uses of them aren't reported again as unknown names.
-    broken: [dyn]String,
+    pub broken: [dyn]String,
     /// Each `impl T` header, as written (an empty block's too): the language server renames
     /// the type with them, and regions.kl checks an inherent `impl`'s lifetimes against them.
-    impls: [dyn]ImplHeader,
+    pub impls: [dyn]ImplHeader,
     /// Where a file that names a value `move` writes `move |` or `move ||` where an operand
     /// starts (milestone J): the statement's tokens from `move` on (`a`), and the declaration
     /// that made `move` an ordinary name there (`b`). The first error in such a span gets a
     /// note (check.kl).
-    move_names: [dyn]SpanPair,
+    pub move_names: [dyn]SpanPair,
     /// What a quick fix deleting a lifetime deletes, where that is more
     /// than the lifetime (KF16, the parser's `item_cut`; `a.lo` the
     /// lifetime's start, `b` the text): a lifetime written in a
     /// signature's type, and a lifetime parameter bounded by `'static`
     /// (with its bounds).
-    lt_cuts: [dyn]SpanPair,
+    pub lt_cuts: [dyn]SpanPair,
     /// Each item, method, `impl` and `trait` written with attributes (L1b).
-    attributed: [dyn]Attributed,
+    pub attributed: [dyn]Attributed,
     /// The file's `part NAME;` and `part of NAME;` declarations, in order (P8b). modules.kl
     /// joins the parts' items to their module's and empties this.
-    parts: [dyn]Part,
+    pub parts: [dyn]Part,
 }
 
 /// An item, a method, an `impl` or a `trait` written with attributes (L1b, SELF_HOSTING_PLAN
@@ -785,10 +785,10 @@ pub struct Module {
 /// lint_scope.kl builds `klc lint`'s scopes from these). names.kl checks an `impl`'s and a
 /// trait's attributes here; an item's and a method's are its declaration's `attrs` too.
 pub struct Attributed {
-    attrs: List,
-    span: Span,
+    pub attrs: List,
+    pub span: Span,
     /// `ON_ITEM`, `ON_METHOD`, `ON_IMPL` or `ON_TRAIT`.
-    on: i64,
+    pub on: i64,
 }
 
 pub let ON_ITEM: i64 = 0;
@@ -857,7 +857,7 @@ pub struct BodyExprs {
 /// does (an index out of bounds), never reads stale memory.
 pub struct Exprs {
     chunks: [dyn][dyn]Expr,
-    len: i64,
+    pub len: i64,
     /// Per chunk, its expressions in bodies not given back yet.
     live: [dyn]i64,
     /// The outermost bodies, in the order parsed (so by `block` and by
@@ -1015,39 +1015,39 @@ impl Exprs {
 
 /// The arenas.
 pub struct Ast {
-    ids: [dyn]i64,
-    exprs: Exprs,
-    stmts: [dyn]Stmt,
-    pats: [dyn]Pattern,
-    types: [dyn]TypeExpr,
-    blocks: [dyn]Block,
-    idents: [dyn]Ident,
-    params: [dyn]Param,
-    generics: [dyn]GenericParam,
-    bounds: [dyn]BoundRef,
-    bindings: [dyn]Binding,
-    wheres: [dyn]WherePred,
-    trait_params: [dyn]TraitParam,
-    assoc_types: [dyn]AssocTypeDecl,
-    consts: [dyn]ConstDecl,
-    attrs: [dyn]Attr,
-    attr_args: [dyn]AttrArg,
-    lifetimes: [dyn]LifetimeParam,
-    fields: [dyn]FieldDecl,
-    variants: [dyn]VariantDecl,
-    regs: [dyn]RegDecl,
-    reg_modes: [dyn]RegMode,
-    reg_fields: [dyn]RegFieldDecl,
-    irqs: [dyn]IrqDecl,
-    t_outlives: [dyn]TOutlives,
-    field_inits: [dyn]FieldInit,
-    field_pats: [dyn]FieldPat,
-    closure_params: [dyn]ClosureParam,
-    closures: [dyn]Closure,
-    waits: [dyn]WaitChange,
-    arms: [dyn]Arm,
-    range_ops: [dyn]RangeOp,
-    fors: [dyn]ForExpr,
+    pub ids: [dyn]i64,
+    pub exprs: Exprs,
+    pub stmts: [dyn]Stmt,
+    pub pats: [dyn]Pattern,
+    pub types: [dyn]TypeExpr,
+    pub blocks: [dyn]Block,
+    pub idents: [dyn]Ident,
+    pub params: [dyn]Param,
+    pub generics: [dyn]GenericParam,
+    pub bounds: [dyn]BoundRef,
+    pub bindings: [dyn]Binding,
+    pub wheres: [dyn]WherePred,
+    pub trait_params: [dyn]TraitParam,
+    pub assoc_types: [dyn]AssocTypeDecl,
+    pub consts: [dyn]ConstDecl,
+    pub attrs: [dyn]Attr,
+    pub attr_args: [dyn]AttrArg,
+    pub lifetimes: [dyn]LifetimeParam,
+    pub fields: [dyn]FieldDecl,
+    pub variants: [dyn]VariantDecl,
+    pub regs: [dyn]RegDecl,
+    pub reg_modes: [dyn]RegMode,
+    pub reg_fields: [dyn]RegFieldDecl,
+    pub irqs: [dyn]IrqDecl,
+    pub t_outlives: [dyn]TOutlives,
+    pub field_inits: [dyn]FieldInit,
+    pub field_pats: [dyn]FieldPat,
+    pub closure_params: [dyn]ClosureParam,
+    pub closures: [dyn]Closure,
+    pub waits: [dyn]WaitChange,
+    pub arms: [dyn]Arm,
+    pub range_ops: [dyn]RangeOp,
+    pub fors: [dyn]ForExpr,
 }
 
 /// Adds `x` to arena `v`, giving its id.

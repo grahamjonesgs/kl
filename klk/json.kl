@@ -30,8 +30,8 @@ pub enum Json {
 
 /// An object's member: its key and value.
 pub struct Member {
-    key: String,
-    value: Json,
+    pub key: String,
+    pub value: Json,
 }
 
 impl Json {

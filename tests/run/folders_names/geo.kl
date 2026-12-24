@@ -3,7 +3,7 @@ pub trait First {
     fn first(self) -> i64;
 }
 
-pub struct shapes { n: i64 }
+pub struct shapes { pub n: i64 }
 
 impl First for shapes {
     type Item = u8;

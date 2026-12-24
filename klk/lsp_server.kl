@@ -103,12 +103,12 @@ use targets.{is_target, editor_target};
 
 /// An open document.
 pub struct Doc {
-    uri: String,
-    text: String,
-    version: Option<f64>,
-    analysis: Option<Analysis>,
+    pub uri: String,
+    pub text: String,
+    pub version: Option<f64>,
+    pub analysis: Option<Analysis>,
     /// Changed since its diagnostics were published.
-    dirty: bool,
+    pub dirty: bool,
     /// Does its text declare `fn main` (lsp_base.kl `has_main`: a program, not a module)? 1 or
     /// 0; -1 not yet known since its last change (`main_of`, which `program_of` asks at every
     /// check of a module's analysis, R2).
@@ -136,26 +136,26 @@ pub struct Doc {
 
 pub struct Server {
     /// `KLC_LSP_LOG`'s session log.
-    log: Option<Log>,
+    pub log: Option<Log>,
     /// The open documents, in the order they were opened.
-    docs: [dyn]Doc,
-    target: String,
-    shutdown: bool,
+    pub docs: [dyn]Doc,
+    pub target: String,
+    pub shutdown: bool,
     /// The client's workspace folders, as paths (`initialize`'s `workspaceFolders`, or `rootUri`).
-    roots: [dyn]String,
+    pub roots: [dyn]String,
     /// The client takes a WorkspaceEdit's `documentChanges` (rename answers so).
-    doc_changes: bool,
-    faults: Faults,
+    pub doc_changes: bool,
+    pub faults: Faults,
     /// The supervisor's control descriptor (-1: not under a supervisor).
-    ctl: i64,
+    pub ctl: i64,
     /// A restarted worker given the session again (super.kl): nothing is sent, counted or told.
-    replaying: bool,
+    pub replaying: bool,
     /// The restore's analyses are being made again (super.kl): each is told (`R`), so that a
     /// death in one poisons that document. (C3: so is a restored one made at its first use.)
-    restoring: bool,
+    pub restoring: bool,
     /// The documents whose next analysis is the failed one (the supervisor's poisoned
     /// analyses: the worker died in them).
-    poisoned: [dyn]String,
+    pub poisoned: [dyn]String,
     /// `KLK_LSP_NOCACHE=1`, R2's reference (SELF_HOSTING_PLAN §89): every change of a document
     /// or of a file an analysis read drops every analysis, as the server did before R2.
     nocache: bool,
@@ -165,27 +165,27 @@ pub struct Server {
     /// `KLK_LSP_CACHECHECK=1` (sh6.py props, R2's property): each request and publish is made
     /// again with every analysis dropped, and a difference reported (lsp.kl `checked_request`,
     /// `publish_dirty`).
-    cachecheck: bool,
+    pub cachecheck: bool,
     /// The cache check's second answer is being made: nothing is told, no fault counted.
     checking: bool,
     /// C1 (SELF_HOSTING_PLAN §102): the documents whose edit the supervisor dropped (the worker
     /// died twice in its didChange). Each one's analysis is the failed one with `LOST_EDIT`, and
     /// it is published with that alone, until its next whole-text didChange (or a didOpen or
     /// didClose of it). Given in every restore and kept here as super.kl `keep` keeps them.
-    lost: [dyn]String,
+    pub lost: [dyn]String,
     /// C1: the documents whose didOpen the supervisor dropped (two deaths in it): unknown here,
     /// each request about one answered `lost_open_text`, until a didOpen, a whole-text didChange
     /// (which opens it: the review's MINOR-1) or a didClose of it.
-    lost_open: [dyn]String,
+    pub lost_open: [dyn]String,
     /// `send` keeps what it would write in `captured` instead (the cache check).
-    capturing: bool,
+    pub capturing: bool,
     captured: [dyn]String,
     /// C2 (SELF_HOSTING_PLAN §107): the documents whose analysis the supervisor's watchdog
     /// stopped, each with the digest of the text it was stopped at (given in every restore). An
     /// analysis of that document at that text is the failed one at once, saying so (`slow_text`),
     /// with no new attempt; an analysis at another text drops the entry (as super.kl does when it
     /// reads the analysis' `A` line), and is made.
-    slow: [dyn]Slow,
+    pub slow: [dyn]Slow,
     /// R5 (SELF_HOSTING_PLAN §130): a publish is making its analyses (`publish`, before its first
     /// notification), so an analysis it makes may be abandoned when it is stale (`stale`); the
     /// publish was abandoned so (`analysed` gave -1): it ends at once, every dirty document left
@@ -199,9 +199,9 @@ pub struct Server {
 /// C2: a document whose analysis the watchdog stopped: its URI, the digest of its text then
 /// (`text_digest`), and the time it was given (s).
 pub struct Slow {
-    uri: String,
-    digest: String,
-    secs: i64,
+    pub uri: String,
+    pub digest: String,
+    pub secs: i64,
 }
 
 /// The message of the internal-error answer (-32803) to a request whose handler failed.

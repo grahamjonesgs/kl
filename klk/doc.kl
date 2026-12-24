@@ -65,8 +65,8 @@ use ascii;
 
 /// A doc comment: its Markdown, and the source line (1-based) of each of its lines.
 pub struct Doc {
-    text: String,
-    lines: [dyn]i64,
+    pub text: String,
+    pub lines: [dyn]i64,
 }
 
 impl Doc {
@@ -86,16 +86,16 @@ impl Doc {
 /// Where a link goes: a module's page (by index in `Set.pages`) or the built-ins page (`page` -1),
 /// and an anchor there.
 pub struct Link {
-    page: i64,
-    anchor: String,
+    pub page: i64,
+    pub anchor: String,
 }
 
 /// A piece of a signature: its text, its colour class (markdown.kl's `tokens` classes, "" for none)
 /// and where it links.
 pub struct Piece {
-    text: String,
-    class: str,
-    link: Option<Link>,
+    pub text: String,
+    pub class: str,
+    pub link: Option<Link>,
 }
 
 pub enum Kind {
@@ -124,113 +124,113 @@ pub fn kind_word(k: Kind) -> str {
 
 /// A field, a variant, a trait's item, an `impl`, a derive.
 pub struct Member {
-    name: String,
-    id: String,
-    sig: [dyn]Piece,
-    doc: Doc,
-    line: i64,
+    pub name: String,
+    pub id: String,
+    pub sig: [dyn]Piece,
+    pub doc: Doc,
+    pub line: i64,
     /// The page whose source holds it, if not its item's (an `impl` in another module); -1 if its
     /// item's.
-    at: i64,
+    pub at: i64,
 }
 
 /// A documented item.
 pub struct Item {
-    kind: Kind,
-    name: String,
+    pub kind: Kind,
+    pub name: String,
     /// Its name for doc tests and the search: `text.trim`, `text.Split.next`.
-    full: String,
-    id: String,
-    sig: [dyn]Piece,
-    doc: Doc,
-    line: i64,
-    public: bool,
+    pub full: String,
+    pub id: String,
+    pub sig: [dyn]Piece,
+    pub doc: Doc,
+    pub line: i64,
+    pub public: bool,
     /// Fields or variants.
-    members: [dyn]Member,
+    pub members: [dyn]Member,
     /// A type's methods and associated functions.
-    methods: [dyn]Item,
+    pub methods: [dyn]Item,
     /// `unsafe`, `C function`, `exported to C`, `associated function`.
-    badges: [dyn]str,
+    pub badges: [dyn]str,
     /// A type's trait implementations: its `impl`s, in any module, and its derives.
-    impls: [dyn]Member,
+    pub impls: [dyn]Member,
     /// A type's "Automatic" traits: the prelude's it has without an `impl`, as linked pieces.
-    auto: [dyn]Piece,
+    pub auto: [dyn]Piece,
 }
 
 pub struct RegField {
-    name: String,
+    pub name: String,
     /// `3` or `7..4`.
-    bits: String,
-    ty: Option<String>,
+    pub bits: String,
+    pub ty: Option<String>,
 }
 
 pub struct Reg {
-    name: String,
-    id: String,
-    offset: Wide,
+    pub name: String,
+    pub id: String,
+    pub offset: Wide,
     /// As declared: `RW u12`, `W u16, R u32`, `W`.
-    modes: String,
-    attrs: [dyn]String,
-    fields: [dyn]RegField,
+    pub modes: String,
+    pub attrs: [dyn]String,
+    pub fields: [dyn]RegField,
     /// The comment ending its line (lib/board.kl: the map's name).
-    note: Option<String>,
-    doc: Doc,
+    pub note: Option<String>,
+    pub doc: Doc,
 }
 
 pub struct Irq {
-    name: String,
-    id: String,
-    source: Wide,
+    pub name: String,
+    pub id: String,
+    pub source: Wide,
     /// `Blit.status = 2`.
-    ack: Option<String>,
+    pub ack: Option<String>,
 }
 
 pub struct Device {
-    name: String,
-    id: String,
-    base: Wide,
-    doc: Doc,
-    line: i64,
-    regs: [dyn]Reg,
-    irqs: [dyn]Irq,
+    pub name: String,
+    pub id: String,
+    pub base: Wide,
+    pub doc: Doc,
+    pub line: i64,
+    pub regs: [dyn]Reg,
+    pub irqs: [dyn]Irq,
     /// Its `// not generated: ...` lines (lib/board.kl).
-    skipped: [dyn]String,
+    pub skipped: [dyn]String,
 }
 
 /// One module's page.
 pub struct Page {
     /// Its index in `Modules.list`.
-    m: i64,
-    name: String,
+    pub m: i64,
+    pub name: String,
     /// The page's file, `text.html`, and its source page's.
-    file: String,
-    src_file: String,
+    pub file: String,
+    pub src_file: String,
     /// Its path as klc shows it: `lib/text.kl`, `shapes.kl`.
-    path: String,
-    builtin: bool,
+    pub path: String,
+    pub builtin: bool,
     /// The program's file (it has `fn main`).
-    program: bool,
-    intro: Doc,
-    items: [dyn]Item,
-    devices: [dyn]Device,
+    pub program: bool,
+    pub intro: Doc,
+    pub items: [dyn]Item,
+    pub devices: [dyn]Device,
     /// How many items were left out for not being `pub`.
-    hidden: i64,
+    pub hidden: i64,
     /// The module's text: its file's, then its parts' (P8b), each from a line of its own, so a
     /// line number here (`Item.line`, `Doc.lines`) names one file's line (`place`).
-    text: String,
+    pub text: String,
     /// A module with parts (P8b): its own file, then each part, as `text` holds them; none
     /// without parts (`text` is then the file's, and `src_file` its source page).
-    files: [dyn]PageFile,
+    pub files: [dyn]PageFile,
 }
 
 /// One file of a module with parts (P8b): its path as `Page.path` is shown, its source page, the
 /// lines of `Page.text` before it, and its bytes there.
 pub struct PageFile {
-    path: String,
-    src_file: String,
+    pub path: String,
+    pub src_file: String,
     first: i64,
-    lo: i64,
-    hi: i64,
+    pub lo: i64,
+    pub hi: i64,
 }
 
 /// Where line `line` of page `p`'s text is: the file's path as shown, its source page and the
@@ -259,11 +259,11 @@ struct PageLine {
 pub struct Set {
     /// The program's directory as klc shows paths (`dir/`), or "" (the fragment's source links are
     /// relative to it).
-    base_dir: String,
-    pages: [dyn]Page,
+    pub base_dir: String,
+    pub pages: [dyn]Page,
     /// `--lib`: the embedded libraries.
-    lib: bool,
-    private: bool,
+    pub lib: bool,
+    pub private: bool,
     /// Private fields are checked (PF1, collect.kl `private_fields`): a field without `pub` is left
     /// out unless `private`, and one with it shows it.
     closed: bool,
@@ -1655,9 +1655,9 @@ fn device_doc(b: *const B, d: ast.DeviceDecl, t: str, ls: *const Lines) -> Devic
 // ---- building the pages ---------------------------------------------------------------------
 
 pub struct Options {
-    input: Option<String>,
-    lib: bool,
-    private: bool,
+    pub input: Option<String>,
+    pub lib: bool,
+    pub private: bool,
 }
 
 /// The text of the libraries' program: one that uses each.

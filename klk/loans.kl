@@ -128,10 +128,10 @@ pub struct Loan {
     /// Where the view is taken (a site of the graph, or a parameter's,
     /// `U32MAX`).
     site: i64,
-    path: i64,
+    pub path: i64,
     /// The path was cut: the loan covers everything below it.
     approx: bool,
-    write: bool,
+    pub write: bool,
     /// The loans of the view this one was made through (sorted).
     parents: [dyn]i64,
     /// A view of a global's heap memory (or of a global holding owners): a
@@ -179,7 +179,7 @@ pub struct AF {
 /// (`holders_apart` splits a tuple by them, through `children`, which fails
 /// closed on a family that doesn't match the type).
 pub struct EL {
-    h: i64,
+    pub h: i64,
     ls: [dyn]i64,
 }
 
@@ -231,7 +231,7 @@ pub struct LState {
     stale: [dyn]i64,
     /// Milestone TH: see `AF`, `EL`, `TE`.
     apart: [dyn]AF,
-    eloans: [dyn]EL,
+    pub eloans: [dyn]EL,
     taint: [dyn]TE,
     /// The variables that may hold a view copied out of a tuple's element
     /// (all that tuple's loans): for messages.
@@ -847,7 +847,7 @@ struct Res {
 pub var SC_LOANS: Option<fn(*const Loans, *Bd, *const LState, i64, []const i64, []const i64)> = None;
 
 pub struct Loans {
-    loans: [dyn]Loan,
+    pub loans: [dyn]Loan,
     /// Each loan by (site, path, approx, write), packed into one key (`loan`).
     index: collections.HashMap<i64, i64>,
     /// For each block and event: the variables live after it (sorted).
@@ -900,7 +900,7 @@ pub struct Loans {
     rets: [dyn]graph.ClassRec,
     /// Milestone LT1x (plan §38.28, R1): the check accepted a store across a
     /// parameter's parts (`cross_part`, from `held_write`).
-    cross: bool,
+    pub cross: bool,
     /// LT1+: the last `held_write` (in the check) accepted its store as a
     /// flow (F1, `flow_case`): the next `Ev.Flow` must agree.
     last_flow: bool,
@@ -910,7 +910,7 @@ pub struct Loans {
     /// about it; LD726's message); every flow that carried it (LT1p-c8: a note
     /// per flow, so none names a holder that no longer holds it alone), at most
     /// four.
-    flows: bool,
+    pub flows: bool,
     flowed: [dyn]FW,
     /// LT2w's `clamped_ro` (sorted): the loans a clamped borrow made
     /// read-only through a read-only loan.

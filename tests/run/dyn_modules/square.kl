@@ -1,7 +1,7 @@
 use shapes;
 
 pub struct Square {
-    s: i64,
+    pub s: i64,
 }
 
 impl shapes.Shape for Square {

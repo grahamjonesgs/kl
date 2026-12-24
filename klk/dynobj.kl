@@ -73,8 +73,8 @@ pub fn all_traits(tys: *Tys, t: i64) -> [dyn]i64 {
 /// `trait_refusal`'s answer: the reason, and the declaration to point a
 /// note at.
 pub struct Refusal {
-    why: String,
-    at: Option<Span>,
+    pub why: String,
+    pub at: Option<Span>,
 }
 
 /// `trait_refusal`: why trait `t` can't be `dyn` at all (§36.5.1 rules 1
@@ -132,8 +132,8 @@ pub fn mentions(tys: *Tys, t: i64, me: i64) -> bool {
 /// An associated type a dyn type leaves unbound: the trait declaring it
 /// and its name.
 pub struct Unbound {
-    tr: i64,
-    name: String,
+    pub tr: i64,
+    pub name: String,
 }
 
 /// `unbound`: the associated types dyn type `dt` leaves unbound (§36.5.1
@@ -162,8 +162,8 @@ pub fn unbound(tys: *Tys, dt: i64) -> [dyn]Unbound {
 /// A method a call through a dyn type may mean: the trait instance and
 /// the method's index.
 pub struct Named {
-    inst: i64,
-    mi: i64,
+    pub inst: i64,
+    pub mi: i64,
 }
 
 /// `methods_named`: the methods named `name` that a call through dyn type
@@ -202,10 +202,10 @@ pub fn not_dispatchable(k: Dispatch) -> str {
 /// index in its trait, its declaration (a function id) and how it takes
 /// its receiver.
 pub struct Slot {
-    inst: i64,
-    mi: i64,
-    decl: i64,
-    kind: Dispatch,
+    pub inst: i64,
+    pub mi: i64,
+    pub decl: i64,
+    pub kind: Dispatch,
 }
 
 pub fn has_slot(k: Dispatch) -> bool {

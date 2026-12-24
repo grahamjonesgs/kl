@@ -1,7 +1,7 @@
 // A type, with an `impl` of another module's trait (rule (b)).
 use conv;
 
-pub struct Pt { x: i64, y: i64 }
+pub struct Pt { pub x: i64, pub y: i64 }
 
 impl conv.Scale<i64> for Pt {
     type Out = Pt;

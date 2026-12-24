@@ -2,7 +2,7 @@
 // prelude's adapters and lib/fixed.kl's `From`.
 use fixed;
 
-pub struct Counter { n: i64 }
+pub struct Counter { pub n: i64 }
 
 impl Iterator for Counter {
     type Item = i64;

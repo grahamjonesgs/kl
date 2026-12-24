@@ -1166,7 +1166,7 @@ fn line_starts(text: str) -> [dyn]i64 {
 /// A text with its line starts (`line_starts`).
 pub struct Lines {
     text: String,
-    starts: [dyn]i64,
+    pub starts: [dyn]i64,
 }
 
 impl Lines {
@@ -1316,10 +1316,10 @@ fn myers(a: *const Lines, b: *const Lines, a0: i64, a1: i64, b0: i64, b1: i64, o
 /// A change from `a` to `b` by lines: the first line of `a`, the lines of
 /// `a` replaced, the first line of `b`, the lines of `b` put there.
 pub struct Hunk {
-    ai: i64,
-    na: i64,
-    bj: i64,
-    nb: i64,
+    pub ai: i64,
+    pub na: i64,
+    pub bj: i64,
+    pub nb: i64,
 }
 
 /// The changes from `a` to `b` by lines (`diff_ops`' steps, each run of

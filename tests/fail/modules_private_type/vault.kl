@@ -1,4 +1,4 @@
-struct Secret { pin: i64 }
+struct Secret { pub pin: i64 }
 enum Mode { Locked, Open(i64) }
 pub struct Box2 { s: Secret, m: Mode }
 pub fn make() -> Secret { Secret { pin: 1234 } }

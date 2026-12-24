@@ -68,33 +68,33 @@ use ovf;
 pub struct CheckOptions {
     /// Register accesses go through /dev/klausscpu-mmio (klausscpu-linux), so only the registers
     /// marked `linux` may be used.
-    linux_mmio: bool,
+    pub linux_mmio: bool,
     /// Bare metal (klausscpu-none): `interrupt` handlers are allowed; `syscall`, `os` and the
     /// process family (`process`, `fs`, `child`) are refused (`baremetal_uses`).
-    baremetal: bool,
+    pub baremetal: bool,
     /// The board's Linux (klausscpu-linux): the program runs in user mode, so the intrinsics that
     /// need supervisor mode are refused (milestone H, lib/cpu.kl).
-    user_mode: bool,
+    pub user_mode: bool,
     /// macOS (arm64-macos): a `link_section` is a Mach-O section (attrs.kl `macho_section`), and the
     /// runtime calls more C functions (cabi.kl `macos_libc`).
-    macos: bool,
+    pub macos: bool,
     /// A file without `fn main` checked as a module (the language server's analysis): no `main`
     /// is needed.
-    library: bool,
+    pub library: bool,
     /// `klc test` (milestone P): the program is built to run its `test fn`s, so it needs no `main`.
-    test: bool,
+    pub test: bool,
     /// `klc build --lib` (milestone Q2): a library a C program links, with no `main` (an error if
     /// it has one), no handlers, its `export fn`s its entry points.
-    c_library: bool,
+    pub c_library: bool,
     /// V-a's verdicts worked out for the program whatever its obligations (`klc doc`'s "View
     /// parameters"; SH6d).
-    force_views: bool,
+    pub force_views: bool,
     /// The language server's recorder on (ide.kl, SH6e): `Names.rec`
     /// records (`klc dump-ide`, `klk check --record`).
-    record: bool,
+    pub record: bool,
     /// Each record's site key kept for the dump (`klc dump-ide`; the
     /// language server records without them: `ide.Index.sites`).
-    record_sites: bool,
+    pub record_sites: bool,
 }
 
 /// Names the language reserves for built-in functions.
@@ -120,10 +120,10 @@ pub fn owner_id(o: i64) -> i64 {
 /// What a function of an `impl` block is (milestone R): its type (an owner code), its own name,
 /// its receiver if it is a method, and whether it is `pub`.
 pub struct MethodSig {
-    owner: i64,
-    name: String,
-    recv: Option<Recv>,
-    public: bool,
+    pub owner: i64,
+    pub name: String,
+    pub recv: Option<Recv>,
+    pub public: bool,
 }
 
 /// What a function is to a trait (milestone W): a trait's method declaration (`Decl(trait,
@@ -135,31 +135,31 @@ pub enum TraitFn {
 
 /// `(Type, TraitInst)`.
 pub struct TyBound {
-    ty: i64,
-    inst: i64,
+    pub ty: i64,
+    pub inst: i64,
 }
 
 pub struct FnSig {
-    key: String,
-    params: [dyn]i64,
-    param_names: [dyn]String,
-    ret: i64,
-    span: Span,
-    abi: FnAbi,
-    unsafe_: bool,
-    variadic: bool,
-    method: Option<MethodSig>,
-    test: bool,
-    generics: [dyn]i64,
-    impl_generics: i64,
-    trait_fn: Option<TraitFn>,
-    wheres: [dyn]TyBound,
-    local_bounds: [dyn]TyBound,
-    local_assumptions: [dyn]TyBound,
-    t_outlives: [dyn]TOutlive,
-    recv: Option<Recv>,
+    pub key: String,
+    pub params: [dyn]i64,
+    pub param_names: [dyn]String,
+    pub ret: i64,
+    pub span: Span,
+    pub abi: FnAbi,
+    pub unsafe_: bool,
+    pub variadic: bool,
+    pub method: Option<MethodSig>,
+    pub test: bool,
+    pub generics: [dyn]i64,
+    pub impl_generics: i64,
+    pub trait_fn: Option<TraitFn>,
+    pub wheres: [dyn]TyBound,
+    pub local_bounds: [dyn]TyBound,
+    pub local_assumptions: [dyn]TyBound,
+    pub t_outlives: [dyn]TOutlive,
+    pub recv: Option<Recv>,
     /// A `Names.regions` id.
-    regions: Option<i64>,
+    pub regions: Option<i64>,
 }
 
 impl FnSig {
@@ -174,15 +174,15 @@ impl FnSig {
 /// A top-level variable (K5). Its type is the one written, or else its initial value's (the checker
 /// fills it in).
 pub struct GlobalSig {
-    name: String,
-    ty: Option<i64>,
-    mutable: bool,
-    shared: bool,
-    span: Span,
+    pub name: String,
+    pub ty: Option<i64>,
+    pub mutable: bool,
+    pub shared: bool,
+    pub span: Span,
     /// The declaration: an index of `Module.items`.
-    decl: i64,
-    attrs: GlobalAttrs,
-    extern_: bool,
+    pub decl: i64,
+    pub attrs: GlobalAttrs,
+    pub extern_: bool,
 }
 
 impl GlobalSig {
@@ -194,42 +194,42 @@ impl GlobalSig {
 }
 
 pub struct Asserted {
-    head: Head,
-    tr: i64,
-    span: Span,
-    ty: i64,
+    pub head: Head,
+    pub tr: i64,
+    pub span: Span,
+    pub ty: i64,
 }
 
 pub struct Missing {
-    imp: i64,
-    idx: [dyn]i64,
+    pub imp: i64,
+    pub idx: [dyn]i64,
 }
 
 /// Where a type parameter's written bound is (KF1, `Names.bound_spans`): the parameter, the
 /// trait, the bound's span.
 pub struct BSpan {
-    p: i64,
-    tr: i64,
-    span: Span,
+    pub p: i64,
+    pub tr: i64,
+    pub span: Span,
 }
 
 /// A bound kept for `bound_instances`: its trait and the `BoundRef`.
 pub struct BRef {
-    tr: i64,
-    b: ast.BoundRef,
+    pub tr: i64,
+    pub b: ast.BoundRef,
 }
 
 pub struct WhereSpan {
-    f: i64,
-    lo: i64,
-    hi: i64,
-    span: Span,
+    pub f: i64,
+    pub lo: i64,
+    pub hi: i64,
+    pub span: Span,
 }
 
 pub struct ProjStop {
-    root: i64,
-    last: i64,
-    limit: i64,
+    pub root: i64,
+    pub last: i64,
+    pub limit: i64,
 }
 
 /// An obligation of milestone J (callonly.kl): a call that gave an
@@ -237,138 +237,138 @@ pub struct ProjStop {
 /// a parameter), or a result parameter `()`, accepted while checking and
 /// checked once the verdicts are known.
 pub struct Obligation {
-    func: i64,
-    param: i64,
-    arg: i64,
-    span: Span,
+    pub func: i64,
+    pub param: i64,
+    pub arg: i64,
+    pub span: Span,
     /// `()` for a result parameter (else a view for an `Fn` one).
-    unit: bool,
+    pub unit: bool,
     /// Where the statement of the call starts (a quick fix's `let`).
-    stmt_lo: Option<u32>,
+    pub stmt_lo: Option<u32>,
 }
 
 /// An obligation of milestone V-a (viewparams.kl): a closure-held view
 /// given as a type argument, accepted while checking, checked once V-a's
 /// verdicts are known.
 pub struct ViewObligation {
-    param: i64,
-    arg: i64,
-    span: Span,
+    pub param: i64,
+    pub arg: i64,
+    pub span: Span,
     /// The callee's (or the type's) parameters and the type arguments
     /// given, all of them (`Self`'s at a trait method's call).
-    gens: [dyn]i64,
-    targs: [dyn]i64,
+    pub gens: [dyn]i64,
+    pub targs: [dyn]i64,
     /// Also J's obligation (an `Fn`-bounded parameter given a view
     /// closure): J's check reports it unless this one is met.
-    j: bool,
+    pub j: bool,
     /// An implicit trait call's note (fix OP).
-    implicit: Option<String>,
+    pub implicit: Option<String>,
     /// Milestone E: a use of a `FromIterator` rule, for this `Option<V>` or
     /// `Result<V, E>`.
-    rule: Option<i64>,
+    pub rule: Option<i64>,
     /// Where the statement of the call starts (a quick fix's `let`).
-    stmt_lo: Option<u32>,
+    pub stmt_lo: Option<u32>,
 }
 
 /// The names stage's table (see the module's header): owns the tree, the symbols and the modules
 /// while it collects; check.kl takes it over (`Ck.g`).
 pub struct Names {
-    tree: Ast,
-    sy: Syms,
-    m: Module,
-    mods: Modules,
-    tys: Tys,
-    struct_ids: collections.HashMap<i64, i64>,
-    struct_spans: [dyn]Span,
-    enum_ids: collections.HashMap<i64, i64>,
-    enum_spans: [dyn]Span,
-    devices: [dyn]DeviceDef,
-    device_ids: collections.HashMap<i64, i64>,
-    device_spans: [dyn]Span,
-    regs: [dyn]RegDef,
-    funcs: [dyn]FnSig,
-    func_ids: collections.HashMap<i64, i64>,
+    pub tree: Ast,
+    pub sy: Syms,
+    pub m: Module,
+    pub mods: Modules,
+    pub tys: Tys,
+    pub struct_ids: collections.HashMap<i64, i64>,
+    pub struct_spans: [dyn]Span,
+    pub enum_ids: collections.HashMap<i64, i64>,
+    pub enum_spans: [dyn]Span,
+    pub devices: [dyn]DeviceDef,
+    pub device_ids: collections.HashMap<i64, i64>,
+    pub device_spans: [dyn]Span,
+    pub regs: [dyn]RegDef,
+    pub funcs: [dyn]FnSig,
+    pub func_ids: collections.HashMap<i64, i64>,
     /// `(owner, name symbol)`.
-    methods: collections.HashMap<IdPair, i64>,
-    main: Option<i64>,
-    main_err: Option<MainErr>,
-    globals: [dyn]GlobalSig,
-    global_ids: collections.HashMap<i64, i64>,
+    pub methods: collections.HashMap<IdPair, i64>,
+    pub main: Option<i64>,
+    pub main_err: Option<MainErr>,
+    pub globals: [dyn]GlobalSig,
+    pub global_ids: collections.HashMap<i64, i64>,
     /// Keys (symbols).
-    broken: [dyn]i64,
-    opts: CheckOptions,
+    pub broken: [dyn]i64,
+    pub opts: CheckOptions,
     /// Private fields are checked (PF1): the hidden switch `KLC_PRIVATE_FIELDS`, which collect.kl
     /// `collect` reads, off until the flag day (PF3, SELF_HOSTING_PLAN §148).
-    closed_fields: bool,
-    layouts_ready: bool,
-    headers_ready: bool,
-    early_consts: [dyn]i64,
-    length_errors: [dyn]Span,
+    pub closed_fields: bool,
+    pub layouts_ready: bool,
+    pub headers_ready: bool,
+    pub early_consts: [dyn]i64,
+    pub length_errors: [dyn]Span,
     /// check.kl's evaluation of a non-literal array length while the
     /// names are collected (`check.len_hook` checks and folds it with a
     /// checker of its own; names can't use check, so check gives this);
     /// None in the checker, which fills `len_given` instead.
-    len_hook: Option<fn(*Names, i64, *Diags) -> Option<u64>>,
+    pub len_hook: Option<fn(*Names, i64, *Diags) -> Option<u64>>,
     /// The program's text, from the checker on (set by check.kl `check`,
     /// after `collect`: `text_of` finds nothing before; quick fixes).
-    src: diag.Source,
+    pub src: diag.Source,
     /// The lengths the checker has worked out for the type it resolves:
     /// an expression id -> the length, or -1 (an error, reported).
-    len_given: collections.HashMap<i64, i64>,
+    pub len_given: collections.HashMap<i64, i64>,
     /// The checker asks which lengths a bound's resolution reaches
     /// (check_traits.kl `resolve_bound_ck`): a length not given is put in
     /// `len_wanted`, in the order reached, and taken as an error.
-    len_ask: bool,
-    len_wanted: [dyn]i64,
+    pub len_ask: bool,
+    pub len_wanted: [dyn]i64,
     /// The index's records the checker made working out a given length,
     /// put back when `array_len` reads it (so they fall where a checker
     /// nested there would make them, between the type's own records, as
     /// the retired Rust klc's did).
-    len_recs: collections.HashMap<i64, ide.Recs>,
+    pub len_recs: collections.HashMap<i64, ide.Recs>,
     /// And its diagnostics (last first), put back into the `diags` names
     /// is given then (where a nested checker would report them: a quiet
     /// resolution's are quiet).
-    len_diags: collections.HashMap<i64, [dyn]Diag>,
+    pub len_diags: collections.HashMap<i64, [dyn]Diag>,
     params_ok: bool,
     /// `impl_params`: by the `impl`'s type's position; None when refused.
-    impl_params: collections.HashMap<i64, Option<[dyn]i64>>,
+    pub impl_params: collections.HashMap<i64, Option<[dyn]i64>>,
     /// `trait_ids`: by key.
-    trait_ids: collections.HashMap<i64, i64>,
+    pub trait_ids: collections.HashMap<i64, i64>,
     /// Each trait `impl` by its `ImplDecl.id`: its index.
-    impl_ids: collections.HashMap<i64, i64>,
+    pub impl_ids: collections.HashMap<i64, i64>,
     /// The derives of automatic traits (checked assertions, W2b): the
     /// type's head, the trait, where, the type.
-    asserted: [dyn]Asserted,
+    pub asserted: [dyn]Asserted,
     /// The `impl`s missing required methods: the `impl`, the methods.
-    missing: [dyn]Missing,
+    pub missing: [dyn]Missing,
     /// The bounds with arguments or bindings, or of generic traits, of
     /// each type parameter (resolved in `bound_instances`).
-    bound_refs: collections.HashMap<i64, [dyn]BRef>,
+    pub bound_refs: collections.HashMap<i64, [dyn]BRef>,
     /// Each written bound's span, the first per (parameter, trait), for
     /// "the bound is here" (KF1; kept, not dumped: the checker's port
     /// reads it).
-    bound_spans: [dyn]BSpan,
+    pub bound_spans: [dyn]BSpan,
     /// The associated constants' values as written (expression ids).
-    const_exprs: [dyn]i64,
+    pub const_exprs: [dyn]i64,
     /// Each function's `where` predicates: (function, start, end, span).
-    where_spans: [dyn]WhereSpan,
+    pub where_spans: [dyn]WhereSpan,
     /// Where projections stopped: (root, last made, limit).
-    proj_stops: [dyn]ProjStop,
+    pub proj_stops: [dyn]ProjStop,
     /// Milestone LT1+ (F8): an F8 form or position was met (`set_f8`).
-    f8: bool,
+    pub f8: bool,
     /// The F8 forms' spans (`(lo, hi)`), and the locals declared with a
     /// written type that is an F8 view (`let p: *str = ..`, their names'
     /// spans; check.kl records them). The bridge moves both into the
     /// `Program`: addrviews.kl reads them, and holders.kl the forms.
-    f8_forms: collections.HashSet<IdPair>,
-    f8_written: collections.HashSet<IdPair>,
+    pub f8_forms: collections.HashSet<IdPair>,
+    pub f8_written: collections.HashSet<IdPair>,
     /// `(trait, first argument)` of each type parameter's bound instances and
     /// each assumption, for check_traits.kl's `into_by_rule` (KF13): indexed as the
     /// parameters and the global assumptions grow, up to these counts
     /// (`index_bound_args`); a scan per call was quadratic in the number of
     /// generic functions. The function being checked's own bounds and
     /// assumptions are read where they are (`local_on`, KF14).
-    bound_args: collections.HashSet<IdPair>,
+    pub bound_args: collections.HashSet<IdPair>,
     bound_args_params: i64,
     bound_args_assumed: i64,
     /// The parameters `push_local_bounds` gave the function being checked
@@ -380,62 +380,62 @@ pub struct Names {
     /// root, for check_traits.kl's `check_bounds` (KF13: a call's bounds check
     /// visits only its own): indexed as the parameters grow, up to this
     /// count.
-    proj_roots: collections.HashMap<i64, [dyn]i64>,
-    proj_roots_params: i64,
+    pub proj_roots: collections.HashMap<i64, [dyn]i64>,
+    pub proj_roots_params: i64,
     /// The projection parameters (not a method's own copies) by their
     /// owner parameter, for check_traits.kl's `local_param_copies` (KF15):
     /// indexed as the parameters grow, up to this count.
-    proj_children: collections.HashMap<i64, [dyn]i64>,
-    proj_children_params: i64,
+    pub proj_children: collections.HashMap<i64, [dyn]i64>,
+    pub proj_children_params: i64,
     /// Set while a signature's parameter or result type that is an F8
     /// position as written is resolved (collect.kl): its top `*`'s target
     /// may hold views (milestone LT1+, F8, LD518).
-    f8_sig: bool,
+    pub f8_sig: bool,
     /// While the structs' and enums' fields are resolved, the owners'
     /// elements `no_view_in_owner` took as a rule 1 owner's, asked again
     /// once every field is known (`recheck_owners`; KF15's review,
     /// MAJOR 1).
-    owner_rechecking: bool,
+    pub owner_rechecking: bool,
     owner_rechecks: [dyn]OwnerRecheck,
     /// The calls accepted pending J's verdicts, and V-a's: recorded while
     /// checking, checked between hooks A and B (callonly.kl
     /// `check_obligations`, viewparams.kl; SH5b).
-    obligations: [dyn]Obligation,
-    view_obligations: [dyn]ViewObligation,
+    pub obligations: [dyn]Obligation,
+    pub view_obligations: [dyn]ViewObligation,
     /// Where the statement making each closure starts (`a`: the closure's
     /// head, `b`: the statement; the last for a head counts; KF16: the
     /// quick fix's `let` copies go there, callonly.kl).
-    closure_stmts: [dyn]types.Pair,
+    pub closure_stmts: [dyn]types.Pair,
     /// The type arguments `type_arg_ok` judges are a call's of the
     /// embedded libraries' own generic code (set around it by check.kl;
     /// milestone LT3b, the built review's MINOR 2): LT2u's help then offers
     /// only collecting (a function of the sequence would meet the same
     /// refusal inside).
-    lib_callee: bool,
+    pub lib_callee: bool,
     /// check_calls.kl `call_id`'s count: the last call id given (milestone LT2,
     /// LD249; 0: none yet).
-    call_ids: i64,
+    pub call_ids: i64,
     /// `lt_leaves`' keys: the structs and enums (owner codes) declaring
     /// two lifetimes (names/regions).
-    lt_two: collections.HashSet<i64>,
+    pub lt_two: collections.HashSet<i64>,
     /// The two-lifetime declarations' leaves (names/regions `DeclLts`),
     /// moved into `Program.lt_leaves` by the bridge.
-    lt_leaves: collections.HashMap<i64, [dyn]hir.Leaf>,
+    pub lt_leaves: collections.HashMap<i64, [dyn]hir.Leaf>,
     /// `one_input` of a trait's method (traits.kl, milestone LT1): no help
     /// naming a lifetime, which a trait's method can't take yet. And the
     /// lifetimes declared around the function whose one-input rule is
     /// checked (collect.kl; milestone LT3b, M7, LD469): LD139's help
     /// declares another.
-    no_lt_help: bool,
-    lt_taken: [dyn]String,
-    pending_mixed: [dyn]PendMixed,
-    expansion_edges: [dyn]Edge,
+    pub no_lt_help: bool,
+    pub lt_taken: [dyn]String,
+    pub pending_mixed: [dyn]PendMixed,
+    pub expansion_edges: [dyn]Edge,
     /// `dyn_pending`: the dyn types written before the traits' headers
     /// were known, whose object-safety check waits (`dyn_later`).
     dyn_pending: [dyn]DynPend,
     /// What the language server learns from the checker (ide.kl, SH6e):
     /// recording only when `opts.record`.
-    rec: ide.Index,
+    pub rec: ide.Index,
 }
 
 /// An owner's element taken while the fields were resolved, where it was
@@ -2056,9 +2056,9 @@ pub fn join(xs: []const String, sep: str) -> String {
 /// parameter ids), `Self`'s type (-1: none), and whether directly behind a
 /// view.
 pub struct Scope {
-    params: i64,
-    self_ty: i64,
-    behind_ptr: bool,
+    pub params: i64,
+    pub self_ty: i64,
+    pub behind_ptr: bool,
 }
 
 fn no_scope() -> Scope {
@@ -2068,31 +2068,31 @@ fn no_scope() -> Scope {
 /// An `Option`'s, `Result`'s or tuple's type arguments, judged once
 /// layouts are ready (`b`: -1 a tuple, else a `Builtin`).
 pub struct PendMixed {
-    b: i64,
-    args: i64,
-    span: Span,
+    pub b: i64,
+    pub args: i64,
+    pub span: Span,
 }
 
 /// An edge of the expansive-cycle test (milestone U, D11; expand.kl): the type argument `arg`,
 /// which holds parameter `from`, given to parameter `to` (growing unless `arg` is `from` itself),
 /// at `span` (a call or a type of `what`).
 pub struct Edge {
-    from: i64,
-    to: i64,
-    growing: bool,
-    span: Span,
-    what: String,
-    arg: i64,
+    pub from: i64,
+    pub to: i64,
+    pub growing: bool,
+    pub span: Span,
+    pub what: String,
+    pub arg: i64,
     /// From a call of a trait's method on a bare type parameter to an `impl`'s parameter
     /// (milestone I, plan §28.3.8, §28.19): left out of the expansive-cycle test (it
     /// over-approximates); a cycle through it is recursion that may grow, counted at
     /// monomorphization.
-    undecided: bool,
+    pub undecided: bool,
     /// From an automatic drop: reported only where no explicit operation's edge with the same
     /// parameters and argument was (expand.kl `expansion`). Never set: the automatic drops' edges
     /// are mono.kl's (`auto_drop_edges`, `GrowEdge`s), made after the drop plans and read only for
     /// `may_grow`, never by `expansion`; so it was in the retired Rust klc too.
-    auto: bool,
+    pub auto: bool,
 }
 
 /// What a `*Formatter` is for (milestone W's review, core B-2), the note of every refusal of one
@@ -5087,8 +5087,8 @@ struct InstIdx {
 /// `resolve_bound`'s answer: the instance and the supertraits' whose
 /// associated types its bindings name.
 pub struct Resolved {
-    inst: i64,
-    extra: [dyn]i64,
+    pub inst: i64,
+    pub extra: [dyn]i64,
 }
 
 /// A conflict of `close_insts`: trait, associated type, one, the other.
@@ -5100,7 +5100,7 @@ pub struct Conflict {
 }
 
 pub struct Closed {
-    out: [dyn]i64,
+    pub out: [dyn]i64,
     conflicts: [dyn]Conflict,
 }
 
@@ -6017,8 +6017,8 @@ impl Names {
 
 /// A parameter and its definition, as `bounded_defs` makes it.
 pub struct PDef {
-    p: i64,
-    d: ParamDef,
+    pub p: i64,
+    pub d: ParamDef,
 }
 
 impl Names {

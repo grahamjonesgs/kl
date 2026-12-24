@@ -32,8 +32,8 @@ use text;
 
 /// One file of the site.
 pub struct SiteFile {
-    name: String,
-    html: String,
+    pub name: String,
+    pub html: String,
 }
 
 /// What a rendering needs besides the set: fragment or site, and the fragment's source URL.

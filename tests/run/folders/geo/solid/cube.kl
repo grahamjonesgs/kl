@@ -3,7 +3,7 @@ use super.shapes;
 use super.super.maths;
 use super.maths as plane;
 
-pub struct Cube { side: i64, base: shapes.Rect }
+pub struct Cube { pub side: i64, pub base: shapes.Rect }
 
 impl shapes.Shape for Cube {
     fn area(self) -> i64 {

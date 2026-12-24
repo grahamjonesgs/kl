@@ -9,7 +9,7 @@ pub trait Shape {
 }
 
 #[derive(Copy, Clone, PartialEq)]
-pub struct Rect { w: i64, h: i64 }
+pub struct Rect { pub w: i64, pub h: i64 }
 
 pub enum Kind { Tall, Wide, Square }
 
@@ -33,7 +33,7 @@ pub fn area(r: *const Rect) -> i64 {
 }
 
 /// The Fibonacci numbers, and what an associated type of a folder's type is.
-pub struct Fib { a: i64, b: i64 }
+pub struct Fib { pub a: i64, pub b: i64 }
 
 impl Iterator for Fib {
     type Item = i64;

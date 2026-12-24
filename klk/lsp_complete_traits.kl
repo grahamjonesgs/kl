@@ -112,8 +112,8 @@ fn without_line(a: *const Analysis, uri: str, at: i64, target: str) -> Analysis 
 
 /// Tokens of a text (without the end of file) and the names they hold.
 pub struct Toks {
-    toks: [dyn]Token,
-    sy: Syms,
+    pub toks: [dyn]Token,
+    pub sy: Syms,
 }
 
 pub fn tokens(t: str) -> Toks {

@@ -206,8 +206,8 @@ fn text_of(t: Tok) -> str {
 }
 
 pub struct Token {
-    tok: Tok,
-    span: Span,
+    pub tok: Tok,
+    pub span: Span,
 }
 
 fn keyword(s: str) -> Option<Tok> {

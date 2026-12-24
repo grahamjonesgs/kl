@@ -30,17 +30,17 @@ use lintnames;
 /// One name of a lint attribute: a lint, a group or `all`, the level it sets, and the attribute
 /// written (for `attributes no`).
 pub struct Setting {
-    word: String,
-    level: i64,
-    at: Span,
+    pub word: String,
+    pub level: i64,
+    pub at: Span,
 }
 
 /// An item, method, `impl` or trait with lint attributes: the text it spans and its names in
 /// order.
 pub struct Scope {
-    lo: u32,
-    hi: u32,
-    sets: [dyn]Setting,
+    pub lo: u32,
+    pub hi: u32,
+    pub sets: [dyn]Setting,
 }
 
 /// The last analysis's scopes (`front`).

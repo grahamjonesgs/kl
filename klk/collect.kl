@@ -45,8 +45,8 @@ use traits;
 /// `collect`'s result: the table and each function's regions (`FnSig.regions`
 /// indexes `regions`).
 pub struct Collected {
-    g: Names,
-    regions: [dyn]FnRegions,
+    pub g: Names,
+    pub regions: [dyn]FnRegions,
 }
 
 fn generic_fn_refusals(g: *Names, f: FnDecl, diags: *Diags) {

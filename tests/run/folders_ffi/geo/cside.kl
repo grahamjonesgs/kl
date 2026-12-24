@@ -1,5 +1,5 @@
 #[repr(packed)]
-pub struct Pt { tag: u8, x: i64 }
+pub struct Pt { pub tag: u8, pub x: i64 }
 
 pub union Word { all: i64, low: u8 }
 

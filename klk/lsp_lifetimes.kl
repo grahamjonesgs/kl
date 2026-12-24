@@ -60,13 +60,13 @@ pub fn is_lifetime(k: Kind) -> bool {
 
 /// A quoted name of the document: its span (the quote included).
 pub struct Quote {
-    span: Span,
-    name: String,
-    kind: Kind,
+    pub span: Span,
+    pub name: String,
+    pub kind: Kind,
     /// A label before its loop (`'outer: loop`), or a lifetime where it is declared.
     decl: bool,
     /// A lifetime's binder (an index of `binders`).
-    binder: Option<i64>,
+    pub binder: Option<i64>,
 }
 
 /// What declares a lifetime.
@@ -101,13 +101,13 @@ fn owner_eq(x: *const Owner, y: *const Owner) -> bool {
 /// A declared lifetime.
 pub struct Binder {
     /// The declaration, quote included.
-    decl: Span,
-    name: String,
+    pub decl: Span,
+    pub name: String,
     /// The lifetimes it outlives as written (`'b: 'a`).
     bounds: [dyn]String,
     /// Where its name means it: the item that declares it, and for a struct's or enum's the
     /// `impl` blocks of the type that name it.
-    scope: [dyn]Span,
+    pub scope: [dyn]Span,
     /// The part of `scope` that is the declaring item.
     item: Span,
     owner: Owner,
@@ -115,8 +115,8 @@ pub struct Binder {
 
 /// The document's lifetimes and labels.
 pub struct Lifetimes {
-    quotes: [dyn]Quote,
-    binders: [dyn]Binder,
+    pub quotes: [dyn]Quote,
+    pub binders: [dyn]Binder,
 }
 
 impl Lifetimes {
@@ -476,8 +476,8 @@ pub fn of(a: *const Analysis) -> Lifetimes {
 
 /// A hover's place and text.
 pub struct LtHover {
-    span: Span,
-    text: String,
+    pub span: Span,
+    pub text: String,
 }
 
 /// The hover on a lifetime at `off` (None: not a lifetime).
@@ -671,16 +671,16 @@ pub fn semantic_tokens(a: *Analysis) -> Json {
 
 /// An edit: replace `span` by `text`.
 pub struct Edit {
-    span: Span,
-    text: String,
+    pub span: Span,
+    pub text: String,
 }
 
 /// Where a lifetime of a type as written is, or would be written.
 pub struct Pos {
     /// The lifetime written there (`'_` is none).
-    written: Option<Ident>,
+    pub written: Option<Ident>,
     /// Inside the target of a parameter's view of a view struct (its held part, E1′).
-    held: bool,
+    pub held: bool,
     /// How to write one there: replace `span` by `pre`, the lifetime and `post` (an empty span
     /// inserts).
     span: Span,
@@ -1062,8 +1062,8 @@ fn has(xs: []const i64, x: i64) -> bool {
 
 /// A function's signature with its lifetimes, and the hover's line on them.
 pub struct SigLine {
-    sig: String,
-    line: String,
+    pub sig: String,
+    pub line: String,
 }
 
 /// Function `f`'s (an index of the index's functions) signature with every lifetime written, the
