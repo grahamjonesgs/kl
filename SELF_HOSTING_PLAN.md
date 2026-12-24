@@ -26370,3 +26370,48 @@ checker, which goes by the field's number, touch them.
 - **A hole in R1's and R2's rules**, found while checking M1's kind: `let f = critical { pick() }; f();`, where
   `pick` gives a function that updates a shared variable, was accepted. A function named as a value anywhere in the
   main program's code now counts as called in open code (races.kl `Link.value`), as one named in `main` did.
+
+## 164. int21: folders in the tools and the event queue (2026-12-24)
+
+Branch `int21` (worktree ~/Documents/src/kl-int21; scratch ~/.cache/kl-int21-tmp): main c4a9b4d0 with
+`mf2` 8427995e (§162) and, as a trial, `hw-b-queue` f26914b1 (§163). The queue's final head and `pf3`
+(§161, first onto main) are still to come.
+
+### 164.1 The merge
+
+- **Git's conflicts**: this plan; fmtunit.rs's limit of refused files (73 now); sh6-sites.txt (322 sites)
+  and libtext.kl, regenerated.
+- **Clashes git can't see:**
+  - The notes about a queue wrote the name's key, so in a folder's module they named a queue the file
+    can't write (`net.rx.q`). `queue_forms`, "must be called", "isn't called" and the `.pop()` note of a
+    `critical` wait (check_machine.kl), and "no handler pushes" (races.kl), use `merge.as_code`.
+  - HQ1 put `queue` among the keywords, and MF2's completion of a `use` path leaves out names a file
+    can't write: a folder or module `queue` wasn't offered. `lexer.keyword` decides now, so `critical`,
+    `change` and the like, which are names too, are offered as well.
+  - A rename to `queue` was refused, though it is a name but in `shared queue NAME` (`reserved`,
+    `unchecked_names`). "already names the module" quotes the file's own `use` line.
+- **HQ's own gap**: no signature help in an unfinished `q.push(`, for the use was recorded after the count
+  of arguments was checked.
+- **Looked at, no clash**: shared structs and queues in modules of folders, plain, `--checked` and
+  `--leak-check`; rename, references, hover and definition of a queue across folders; `klc doc`'s pages;
+  105 fixes applied for the fail tests of queues, shared variables and folders.
+
+New tests: tests/run/folders_queue, tests/fail/folders_queue, tests/fail/folders_shared,
+tests/lsp/sessions/folders_queue.log. The suite's test of a `use` path's completion no longer depends
+on what lies above TMPDIR.
+
+### 164.2 The conversion for private fields, tried
+
+int21 merged with `pf3` 5883334c in a worktree thrown away. Git's conflicts are in seven of klk's files, each
+where int21 has a field beside ones pf3 made `pub`; also this plan, libtext.kl and sh6-sites.txt.
+convert.py puts `pub` on 16 fields, and a second round finds none:
+
+- klk, 8: `ast.GlobalDecl.queue`, `ast.WaitChange.queue`, `ide.GlobalInfo.queue`, `names.GlobalSig.queue`,
+  `modules.Loaded.shared`; and three that no branch had listed, `lsp_base.Analysis.names_only`,
+  `pipeline.Analyzed.names_only`, `lsp_server.Server.unread_told`. `ItemMeta.queue` stays private.
+- Tests, 8 in 4 files: tests/fail/folders_shared/net/rx.kl, tests/run/folders_queue/dev/queue.kl and
+  net/rx.kl, tests/run/queue_module/rx.kl.
+
+klk's IR is the same before and after (klk/main.kl and klk/tools.kl at x86_64-linux and klausscpu-linux,
+both compiled by int21's klc, which has private fields off). With private fields on: klk builds and has no lint
+warning, no new `pub` is unused, the guide needs no change, and the 1,718 fail tests hold.
