@@ -300,6 +300,8 @@ tests/doc/parts/m.kl	s 0	o b314ee76b6db	e -
 tests/doc/parts/main.kl	s 0	o 709ea88be843	e -
 tests/doc/parts/mp.kl	s 0	o fc7a0d2d9e1e	e -
 tests/doc/parts/z.kl	s 0	o 2af04590dd74	e -
+tests/doc/private/main.kl	s 0	o cb2a8e2aaa22	e -
+tests/doc/private/shapes.kl	s 1	o -	e ac6c41273c71
 tests/doc/sample/main.kl	s 0	o cd144d478534	e -
 tests/doc/sample/shapes.kl	s 1	o -	e 1694c14eabf8
 tests/fail/assert_eq_held.kl	s 0	o 4adf26616c49	e -
@@ -417,6 +419,7 @@ tests/fail/ffi_globals_errors/main.kl	s 1	o -	e cf1c3c546eb6
 tests/fail/ffi_globals_errors/other.kl	s 1	o -	e b698d3068bfc
 tests/fail/ffi_handler_c.kl	s 1	o -	e 77b20fef8765
 tests/fail/ffi_names.kl	s 0	o 972fbfa61e5b	e -
+tests/fail/ffi_names_clang.kl	s 1	o -	e f16c79bccfb6
 tests/fail/ffi_option.kl	s 0	o c6296c11d7e1	e -
 tests/fail/ffi_shared_via_c.kl	s 1	o -	e 81a7099bd458
 tests/fail/ffi_types.kl	s 1	o -	e d847c3c1ca36
@@ -443,6 +446,10 @@ tests/fail/folders_cycle/b.kl	s 0	o 9a9a25eaf34b	e -
 tests/fail/folders_cycle/geo/a.kl	s 0	o 396ec3f1c817	e -
 tests/fail/folders_cycle/geo/back.kl	s 0	o de884831311f	e -
 tests/fail/folders_cycle/main.kl	s 0	o ea8aff67d43f	e -
+tests/fail/folders_fields/geo/inner.kl	s 1	o -	e 043b124fb5ac
+tests/fail/folders_fields/geo/more.kl	s 1	o -	e b3d440d29f09
+tests/fail/folders_fields/geo/shapes.kl	s 1	o -	e 906559589dae
+tests/fail/folders_fields/main.kl	s 0	o b12357010fa6	e -
 tests/fail/folders_fixes/flat.kl	s 1	o -	e c875c73070da
 tests/fail/folders_fixes/geo/m.kl	s 1	o -	e bfee6ac6e49f
 tests/fail/folders_fixes/main.kl	s 1	o -	e 99b0d1fe3b9f
@@ -1600,6 +1607,9 @@ tests/fail/review5_g4.kl	s 0	o 7a6bff993282	e -
 tests/fail/review5_g5.kl	s 1	o -	e 42a09774435b
 tests/fail/review_constants.kl	s 1	o -	e 735533258f97
 tests/fail/review_holes.kl	s 1	o -	e 95a1a94811b5
+tests/fail/self_qualified/g.kl	s 1	o -	e 56b279a4503d
+tests/fail/self_qualified/geo.kl	s 1	o -	e 9c5705107444
+tests/fail/self_qualified/main.kl	s 1	o -	e 70e6fc90b1dc
 tests/fail/sh2c2b_pip/main.kl	s 0	o 76963fe2b221	e -
 tests/fail/sh2c2b_pip/vault.kl	s 0	o bf69aa3a89b5	e -
 tests/fail/sh5a1_r9_index_holder.kl	s 0	o 99cc0c466046	e -
@@ -1726,6 +1736,9 @@ tests/fail/shared_updates.kl	s 0	o 0d048d633e9c	e -
 tests/fail/shared_updates_drops.kl	s 1	o -	e f8700452925c
 tests/fail/shared_updates_drops_handler.kl	s 0	o 439ea65020bc	e -
 tests/fail/shared_updates_fixes.kl	s 1	o -	e d79e0da9c655
+tests/fail/shared_updates_folders/geo/shapes.kl	s 0	o 42565dd62919	e -
+tests/fail/shared_updates_folders/main.kl	s 0	o badee306b40a	e -
+tests/fail/shared_updates_folders/net/shapes.kl	s 0	o 84e5a411cdb1	e -
 tests/fail/shared_updates_long.kl	s 0	o a25aef09ed5e	e -
 tests/fail/shared_updates_may.kl	s 0	o d5fa8e454c08	e -
 tests/fail/shared_updates_reach.kl	s 0	o 84a9600c0fa1	e -
@@ -2517,6 +2530,11 @@ tests/lsp/folders/geo/inner.kl	s 1	o -	e 7f2af20d88e9
 tests/lsp/folders/geo/shapes.kl	s 0	o 0ed717e047ab	e -
 tests/lsp/folders/main.kl	s 1	o -	e 053ce6ffaa0c
 tests/lsp/folders/util.kl	s 1	o -	e 2f37b7f18d4f
+tests/lsp/folders_fields/geo/shapes.kl	s 1	o -	e 64cc8299fac5
+tests/lsp/folders_fields/main.kl	s 1	o -	e bbc041d6ca22
+tests/lsp/folders_fields/util.kl	s 1	o -	e 7539f479dd18
+tests/lsp/generic_fields/geo.kl	s 1	o -	e c855114afb4b
+tests/lsp/generic_fields/main.kl	s 0	o 6b3dc5ca6db2	e -
 tests/lsp/generics/main.kl	s 1	o -	e 6a71d96f13dd
 tests/lsp/generics_instance/main.kl	s 1	o -	e b5f894accd08
 tests/lsp/generics_instance/util.kl	s 1	o -	e e9f737faca77
@@ -2533,6 +2551,13 @@ tests/lsp/mods/faulty.kl	s 0	o 576d34f502ab	e -
 tests/lsp/mods/lights.kl	s 0	o 4a157374c21d	e -
 tests/lsp/mods/main.kl	s 1	o -	e a4c2e62534c3
 tests/lsp/mods/shapes.kl	s 1	o -	e 09331f5e2949
+tests/lsp/private_fields/geo.kl	s 1	o -	e ce41ca1cad3a
+tests/lsp/private_fields/geo_more.kl	s 1	o -	e dab9167dbdd6
+tests/lsp/private_fields/main.kl	s 1	o -	e be3f32697224
+tests/lsp/private_fields_names/geo.kl	s 1	o -	e 54ce7d584e26
+tests/lsp/private_fields_names/main.kl	s 1	o -	e e4e1fc0666d9
+tests/lsp/private_fields_types/geo.kl	s 1	o -	e ecb5f61ec7ad
+tests/lsp/private_fields_types/main.kl	s 0	o 7c77ff20d122	e -
 tests/lsp/rename/main.kl	s 1	o -	e f57b0c8c9369
 tests/lsp/rename/other.kl	s 0	o 98f309a80779	e -
 tests/lsp/rename/util.kl	s 0	o 8e1870040661	e -
@@ -2784,6 +2809,7 @@ tests/run/extern_never_returns/main.kl	s 1	o -	e 8a2b88eb1e23
 tests/run/ffi_abi/main.kl	s 1	o -	e 697b5ffa63e1
 tests/run/ffi_abi_fit/main.kl	s 1	o -	e 9c0cd469cd9a
 tests/run/ffi_atomic/main.kl	s 0	o 732d3b2007d0	e -
+tests/run/ffi_bcmp.kl	s 0	o c91512ab853a	e -
 tests/run/ffi_checked/main.kl	s 0	o 52881779327a	e -
 tests/run/ffi_checked_frame/main.kl	s 1	o -	e ebd076cc3341
 tests/run/ffi_checked_free_c/main.kl	s 1	o -	e 3c9469181396
@@ -2837,6 +2863,9 @@ tests/run/folders/net/util.kl	s 1	o -	e d64b29590aca
 tests/run/folders/util.kl	s 0	o 4a0d90e47c23	e -
 tests/run/folders_ffi/geo/cside.kl	s 1	o -	e 08ef3a8611ea
 tests/run/folders_ffi/main.kl	s 1	o -	e 0dbbfe07c881
+tests/run/folders_fields/geo/more.kl	s 0	o 95515f940767	e -
+tests/run/folders_fields/geo/shapes.kl	s 1	o -	e cb453cc74d2a
+tests/run/folders_fields/main.kl	s 1	o -	e 8a2920e39829
 tests/run/folders_names/geo.kl	s 1	o -	e b0ff800c9c1f
 tests/run/folders_names/geo/shapes.kl	s 1	o -	e 9feddaaf98a8
 tests/run/folders_names/geo_shapes.kl	s 0	o aac41b0d7120	e -
@@ -3486,6 +3515,8 @@ tests/run/review5_g2.kl	s 1	o -	e 6fea8f2ebd24
 tests/run/review5_g3.kl	s 0	o a8f802a7ced5	e -
 tests/run/review5_nested_null.kl	s 1	o -	e 59fe5dac0bf8
 tests/run/scopes.kl	s 1	o -	e c95b9fd2881f
+tests/run/self_qualified/geo.kl	s 1	o -	e ec41d8ad3a69
+tests/run/self_qualified/main.kl	s 1	o -	e 486cfe8bfb87
 tests/run/sh2d3_try_into_generic.kl	s 1	o -	e bda4eabc9ea0
 tests/run/sh5f1_f8_return.kl	s 1	o -	e 2695f8a14961
 tests/run/sh5f1_r9_str_holders.kl	s 0	o a5f3012d275e	e -

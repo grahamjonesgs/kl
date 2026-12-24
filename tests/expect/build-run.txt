@@ -7114,6 +7114,39 @@ ir 1ed4e0b9ca125dcc
 status 0
 ir 99ce19744f6eb246
 
+== build tests/run/ffi_bcmp.kl klausscpu-linux
+status 0
+
+== build tests/run/ffi_bcmp.kl klausscpu-linux --checked
+status 0
+ir e6431c1da47e660d
+
+== build tests/run/ffi_bcmp.kl klausscpu-linux -g
+status 0
+ir 8e5160e663f320af
+
+== build tests/run/ffi_bcmp.kl klausscpu-none
+status 0
+
+== build tests/run/ffi_bcmp.kl klausscpu-none -g
+status 0
+ir 50680b322cb0896e
+
+== build tests/run/ffi_bcmp.kl x86_64-linux
+status 0
+
+== build tests/run/ffi_bcmp.kl x86_64-linux --checked
+status 0
+ir 2f8741cb1f02bf5f
+
+== build tests/run/ffi_bcmp.kl x86_64-linux -g
+status 0
+ir 36067cab01de7aa1
+
+== build tests/run/ffi_bcmp.kl x86_64-linux -g --checked
+status 0
+ir 831082b76e6bcee1
+
 == build tests/run/ffi_checked/main.kl klausscpu-linux
 status 0
 ir 0d46b755e8b929e0
@@ -8415,6 +8448,43 @@ ir b410d1840a5814cf
 == build tests/run/folders_ffi/main.kl x86_64-linux -g --checked
 status 0
 ir 7adfeda1f835717a
+
+== build tests/run/folders_fields/main.kl klausscpu-linux
+status 0
+
+== build tests/run/folders_fields/main.kl klausscpu-linux --checked
+status 0
+ir 62035d59de22de8d
+
+== build tests/run/folders_fields/main.kl klausscpu-linux -g
+status 0
+ir 2df44dc6f0bca3e8
+
+== build tests/run/folders_fields/main.kl klausscpu-none
+status 0
+
+== build tests/run/folders_fields/main.kl klausscpu-none -g
+status 0
+ir 3f21f658955b99ad
+
+== build tests/run/folders_fields/main.kl without klc-env
+status 0
+ir 29d7623f9916f825
+
+== build tests/run/folders_fields/main.kl x86_64-linux
+status 0
+
+== build tests/run/folders_fields/main.kl x86_64-linux --checked
+status 0
+ir 8ac94ed31f752653
+
+== build tests/run/folders_fields/main.kl x86_64-linux -g
+status 0
+ir 333c5fcba8eb09b6
+
+== build tests/run/folders_fields/main.kl x86_64-linux -g --checked
+status 0
+ir feadfbdd9d66e20b
 
 == build tests/run/folders_names/main.kl klausscpu-linux
 status 0

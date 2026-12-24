@@ -1773,6 +1773,9 @@ status 0
 == lint tests/run/ffi_atomic/main.kl
 status 0
 
+== lint tests/run/ffi_bcmp.kl
+status 0
+
 == lint tests/run/ffi_checked/main.kl
 status 0
 
@@ -1922,6 +1925,12 @@ err|   = help: declare it with `let`
 err|   = note: lint `needless_var` (clarity)
 
 == lint tests/run/folders_ffi/main.kl
+status 0
+
+== lint tests/run/folders_fields/main.kl
+status 0
+
+== lint tests/run/folders_fields/main.kl with klc-env
 status 0
 
 == lint tests/run/folders_names/main.kl

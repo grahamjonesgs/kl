@@ -2862,6 +2862,9 @@ same
 == fmt tests/fail/ffi_names.kl
 same
 
+== fmt tests/fail/ffi_names_clang.kl
+same
+
 == fmt tests/fail/ffi_option.kl
 same
 
@@ -2970,6 +2973,18 @@ same
 same
 
 == fmt tests/fail/folders_cycle/main.kl
+same
+
+== fmt tests/fail/folders_fields/geo/inner.kl
+same
+
+== fmt tests/fail/folders_fields/geo/more.kl
+same
+
+== fmt tests/fail/folders_fields/geo/shapes.kl
+same
+
+== fmt tests/fail/folders_fields/main.kl
 same
 
 == fmt tests/fail/folders_fixes/flat.kl
@@ -7315,6 +7330,15 @@ same
 == fmt tests/fail/shared_updates_fixes.kl
 same
 
+== fmt tests/fail/shared_updates_folders/geo/shapes.kl
+same
+
+== fmt tests/fail/shared_updates_folders/main.kl
+same
+
+== fmt tests/fail/shared_updates_folders/net/shapes.kl
+same
+
 == fmt tests/fail/shared_updates_long.kl
 same
 
@@ -9095,6 +9119,15 @@ same
 == fmt tests/lsp/folders/util.kl
 same
 
+== fmt tests/lsp/folders_fields/geo/shapes.kl
+same
+
+== fmt tests/lsp/folders_fields/main.kl
+same
+
+== fmt tests/lsp/folders_fields/util.kl
+same
+
 == fmt tests/lsp/generic_fields/geo.kl
 same
 
@@ -10011,6 +10044,9 @@ same
 == fmt tests/run/ffi_atomic/main.kl
 same
 
+== fmt tests/run/ffi_bcmp.kl
+same
+
 == fmt tests/run/ffi_checked/main.kl
 same
 
@@ -10168,6 +10204,15 @@ same
 same
 
 == fmt tests/run/folders_ffi/main.kl
+same
+
+== fmt tests/run/folders_fields/geo/more.kl
+same
+
+== fmt tests/run/folders_fields/geo/shapes.kl
+same
+
+== fmt tests/run/folders_fields/main.kl
 same
 
 == fmt tests/run/folders_names/geo.kl

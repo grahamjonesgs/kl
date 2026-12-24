@@ -2703,6 +2703,13 @@ msgs 4 7609d981a546f068
 blk 0 7609d981a546
 tree 0 e3b0c44298fc1c14
 
+== live sessions folders_fields.log
+status 0
+ran-to-end 1
+msgs 39 d17c24d6bb24682a
+blk 0 92c193bd97c1 2f664402bb91 993516cd7fe7
+tree 0 e3b0c44298fc1c14
+
 == live sessions folders_rename.log
 status 1
 ran-to-end 1

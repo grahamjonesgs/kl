@@ -525,6 +525,9 @@ bba27a85436998b3 x86_64-linux tests/run/ffi_abi_fit/main.kl
 9ff5b221b5cfa06a x86_64-linux tests/run/ffi_atomic/main.kl
 abc704046349b280 klausscpu-linux tests/run/ffi_atomic/main.kl
 bac32ce5c5909ca8 klausscpu-none tests/run/ffi_atomic/main.kl
+5d6e4c0800ad6eba x86_64-linux tests/run/ffi_bcmp.kl
+d29fac5e2ab7cce8 klausscpu-linux tests/run/ffi_bcmp.kl
+2bd89da873f6fe28 klausscpu-none tests/run/ffi_bcmp.kl
 2bb875e88ae8cc4e x86_64-linux tests/run/ffi_ext/main.kl
 0c59ab16048bb360 klausscpu-linux tests/run/ffi_ext/main.kl
 65425793724caf30 klausscpu-none tests/run/ffi_ext/main.kl
@@ -639,6 +642,9 @@ fd7aabd45329efc5 klausscpu-none tests/run/folders/main.kl
 11d27d4af07a0fad x86_64-linux tests/run/folders_ffi/main.kl
 4584e854571d1f9f klausscpu-linux tests/run/folders_ffi/main.kl
 4e0c44fe3b0154b9 klausscpu-none tests/run/folders_ffi/main.kl
+29d7623f9916f825 x86_64-linux tests/run/folders_fields/main.kl
+d14bd3b11c839af7 klausscpu-linux tests/run/folders_fields/main.kl
+707fb94aa21f3caa klausscpu-none tests/run/folders_fields/main.kl
 0e8eb2af9a49e86a x86_64-linux tests/run/folders_names/main.kl
 1bee55daaddb6a4c klausscpu-linux tests/run/folders_names/main.kl
 5f22df7852d35140 klausscpu-none tests/run/folders_names/main.kl

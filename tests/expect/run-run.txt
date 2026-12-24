@@ -695,6 +695,9 @@ exit 0
 == run tests/run/ffi_atomic/main.kl
 exit 0
 
+== run tests/run/ffi_bcmp.kl
+exit 0
+
 == run tests/run/ffi_checked/main.kl
 exit 0
 err| leak check: 0 allocations outstanding (1 allocated, 1 freed)
@@ -829,6 +832,9 @@ exit 0
 exit 0
 
 == run tests/run/folders_ffi/main.kl
+exit 0
+
+== run tests/run/folders_fields/main.kl
 exit 0
 
 == run tests/run/folders_names/main.kl

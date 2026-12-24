@@ -1106,6 +1106,12 @@ msgs 86 db5a8f675f6ffa43
 blk 0 6cce294ef1e7 6647b2bcb0ca b85591e937d2 2318c14cec7a 8f7238447b39 538a205df3f6
 tree 0 e3b0c44298fc1c14
 
+== compl uniastral_tests_run_ffi_bcmp.kl
+status 0
+msgs 15 efd13f415ded0e1b
+blk 0 efd13f415ded
+tree 0 e3b0c44298fc1c14
+
 == compl uniastral_tests_run_ffi_layout_main.kl
 status 0
 msgs 47 582a893f6375e46f
@@ -2004,6 +2010,12 @@ tree 0 e3b0c44298fc1c14
 status 0
 msgs 45 a6ce352f7ad36eec
 blk 0 439e5dbf73c4 f3c704185fb8 6c4dfb3e4b2a
+tree 0 e3b0c44298fc1c14
+
+== compl uninoeol_tests_fail_shared_updates_folders_main.kl
+status 0
+msgs 71 42946a611f6a17ec
+blk 0 7f89a3ae7312 b25ddfa8db56 5edb6eb6a27e 87a67c8e5685 59db31c6da97
 tree 0 e3b0c44298fc1c14
 
 == compl uninoeol_tests_fail_traits_bare_fn_value.kl
