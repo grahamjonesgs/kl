@@ -6,7 +6,7 @@
 
 K0 is the klc from before the flip. Each program LOG calls different is dumped by both, and compared
 without what `pub ` in lib/ moves: positions, and the files' table. A program that differs still is
-printed (its messages changed, or a finding); exit status 1 if there is one.
+printed (it is refused, its messages changed, or a finding); exit status 1 if there is one.
 """
 import concurrent.futures as cf
 import os
@@ -27,7 +27,8 @@ def main():
         for c in (k0, k):
             r = subprocess.run([c, 'build', '--dump-at', 'D', '-o', '-', os.path.join(tmp, n)], capture_output=True, text=True, errors='replace')
             out.append((r.returncode, TABLE.sub('', POS.sub('P', r.stdout)), r.stderr))
-        return out[0] == out[1]
+        # (No dump: refused, or no klc or program there. Nothing is shown.)
+        return out[0] == out[1] and out[0][0] == 0 and bool(out[0][1])
     with cf.ThreadPoolExecutor(6) as ex:
         bad = [n for n, ok in zip(names, ex.map(same, names)) if not ok]
     for n in bad:

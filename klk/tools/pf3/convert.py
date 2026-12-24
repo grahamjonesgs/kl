@@ -17,7 +17,8 @@ again on a converted tree and it adds nothing, so it can follow a merge.
 klk: main.kl and tools.kl. Programs: each .kl file of PROGRAMS, at three targets, but the tests of
 private fields themselves (SKIP, WANTED: what they refuse is what they test). A program that is refused
 for its library's private fields can't be helped here: listed, for the patch beside this.
-Exit status 1 if some program names a field this can't open.
+Exit status: 0; 3 if all that is left are library fields that programs name (listed); 1 for anything
+else, a field with no declaration found or a crash.
 """
 import argparse
 import concurrent.futures as cf
@@ -228,7 +229,7 @@ def main():
         lost += rounds(klc, [(p, t) for p in programs() for t in TARGETS], a, 'programs')
     for x, who in sorted(ALL_LIB.items()):
         print(f'library: {x}: {" ".join(sorted(who)[:6])}{" ..." if len(who) > 6 else ""}')
-    return 1 if ALL_LIB or lost else 0
+    return 1 if lost else 3 if ALL_LIB else 0
 
 
 if __name__ == '__main__':
