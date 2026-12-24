@@ -38,3 +38,39 @@ fn main() {
 fn boxed<F: Fn() + 'static>(f: F) -> box dyn Fn() {
     box f
 }
+
+// error: shared_updates_values.kl:17:14: error: `count += 1` can lose an update: the `every` handler writes `count` too
+// error: shared_updates_values.kl:8:5: note: the handler writes it here
+// error: = note: it is a read, a change and a write, and the handler can run in between
+// error: shared_updates_values.kl:27:5: note: `arm` is called from the main program here, outside `critical`
+// error: = help: use the atomic operation: `count.fetch_add(1);`
+// error: shared_updates_values.kl:23:16: error: `count += 1` can lose an update: the `every` handler writes `count` too
+// error: shared_updates_values.kl:8:5: note: the handler writes it here
+// error: = note: it is a read, a change and a write, and the handler can run in between
+// error: shared_updates_values.kl:28:5: note: `tail` is called from the main program here, outside `critical`
+// error: = help: use the atomic operation: `count.fetch_add(1);`
+// error: shared_updates_values.kl:23:36: error: `count -= 1` can lose an update: the `every` handler writes `count` too
+// error: shared_updates_values.kl:8:5: note: the handler writes it here
+// error: = note: it is a read, a change and a write, and the handler can run in between
+// error: shared_updates_values.kl:28:5: note: `tail` is called from the main program here, outside `critical`
+// error: = help: use the atomic operation: `count.fetch_sub(1);`
+// error: shared_updates_values.kl:29:12: error: `count += 1` can lose an update: the `every` handler writes `count` too
+// error: shared_updates_values.kl:8:5: note: the handler writes it here
+// error: = note: it is a read, a change and a write, and the handler can run in between
+// error: shared_updates_values.kl:12:5: note: `{closure@shared_updates_values.kl:29:9}` is called from `run<{closure@shared_updates_values.kl:29:9}>` here, outside `critical`
+// error: shared_updates_values.kl:29:5: note: `run<{closure@shared_updates_values.kl:29:9}>` is called from the main program here, outside `critical`
+// error: = help: use the atomic operation: `count.fetch_add(1);`
+// error: shared_updates_values.kl:30:34: error: `count |= 1` can lose an update: the `every` handler writes `count` too
+// error: shared_updates_values.kl:8:5: note: the handler writes it here
+// error: = note: it is a read, a change and a write, and the handler can run in between
+// error: shared_updates_values.kl:31:5: note: `{closure@shared_updates_values.kl:30:31}` may be called from the main program here, outside `critical`
+// error: = help: use the atomic operation: `count.fetch_or(1);`
+// error: shared_updates_values.kl:32:11: error: `count &= 3` can lose an update: the `every` handler writes `count` too
+// error: shared_updates_values.kl:8:5: note: the handler writes it here
+// error: = note: it is a read, a change and a write, and the handler can run in between
+// error: = help: use the atomic operation: `count.fetch_and(3);`
+// error: shared_updates_values.kl:34:33: error: `count ^= 1` can lose an update: the `every` handler writes `count` too
+// error: shared_updates_values.kl:8:5: note: the handler writes it here
+// error: = note: it is a read, a change and a write, and the handler can run in between
+// error: shared_updates_values.kl:31:5: note: `{closure@shared_updates_values.kl:34:30}` may be called from the main program here, outside `critical`
+// error: = help: use the atomic operation: `count.fetch_xor(1);`
