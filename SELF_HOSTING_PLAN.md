@@ -26657,3 +26657,23 @@ own klc: int20, `mf2`, `hw-b-queue`, `pf3` and int21.
 
 lspgold.py's own check of the folders in a completion left out names like `every`, which a `use` can name:
 it reads the lexer's keywords now. No record was changed for that.
+
+### 164.4 The gates and the board
+
+`bootstrap/build.sh --jobs 1` from seed 3 at 77d4b191: the fixed point holds at the three targets. klc's peak on
+klk/main.kl: 99,684 KiB at x86_64-linux, 102,676 KiB at klausscpu-linux (the ceiling is 123,904).
+
+All 16 gates pass at 7ecb7307, in one run, none rerun: suite 17,055, expect.py 26,819, lint 1,747, lintrun 1,442,
+lspgold.py 5,881 and 1,261 with no cache, frozen.py 53,008, unitgold 777, unittests 115, selfcheck 10,392, props
+22,092, applyfix 4,025 (2,301 fixes). `fixedpoint.sh --dumps --checked` holds.
+
+**Not run**: the board and a Mac. klrt.c changed (`kl_irq_deadline`, `kl_irq_wait_until`), so the board needs a full
+run, plain and checked. New there:
+
+- bare metal: tests/hw debounce_board, irq_every_order, irq_queue, irq_queue_closure_pop, irq_queue_closure_push,
+  irq_queue_no_timer, irq_queue_within, irq_shared_structs; tests/run queue, queue_module, shared_structs,
+  folders_queue, every_several; examples/debounce;
+- the board's Linux: tests/run queue, queue_module, queue_within, shared_structs, folders_queue, every_several,
+  every_fast_tick; examples/debounce.
+
+tests/hw debounce and wait_names are for x86_64 only.
