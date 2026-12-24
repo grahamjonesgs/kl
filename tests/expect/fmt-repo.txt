@@ -1093,70 +1093,85 @@ same
 == fmt docs/guide/18-bare-metal.md:85
 same
 
-== fmt docs/guide/19-interrupts-and-time.md:139
+== fmt docs/guide/19-interrupts-and-time.md:1013
 same
 
-== fmt docs/guide/19-interrupts-and-time.md:174
+== fmt docs/guide/19-interrupts-and-time.md:1075
+same
+
+== fmt docs/guide/19-interrupts-and-time.md:1116
+same
+
+== fmt docs/guide/19-interrupts-and-time.md:139
 same
 
 == fmt docs/guide/19-interrupts-and-time.md:18
 same
 
-== fmt docs/guide/19-interrupts-and-time.md:215
+== fmt docs/guide/19-interrupts-and-time.md:206
 same
 
-== fmt docs/guide/19-interrupts-and-time.md:330
+== fmt docs/guide/19-interrupts-and-time.md:239
 same
 
-== fmt docs/guide/19-interrupts-and-time.md:349
+== fmt docs/guide/19-interrupts-and-time.md:278
 same
 
-== fmt docs/guide/19-interrupts-and-time.md:373
+== fmt docs/guide/19-interrupts-and-time.md:319
 same
 
-== fmt docs/guide/19-interrupts-and-time.md:403
+== fmt docs/guide/19-interrupts-and-time.md:410
 same
 
-== fmt docs/guide/19-interrupts-and-time.md:428
+== fmt docs/guide/19-interrupts-and-time.md:443
 same
 
-== fmt docs/guide/19-interrupts-and-time.md:459
+== fmt docs/guide/19-interrupts-and-time.md:462
 same
 
-== fmt docs/guide/19-interrupts-and-time.md:504
+== fmt docs/guide/19-interrupts-and-time.md:524
 same
 
 == fmt docs/guide/19-interrupts-and-time.md:543
 same
 
-== fmt docs/guide/19-interrupts-and-time.md:581
+== fmt docs/guide/19-interrupts-and-time.md:567
 same
 
-== fmt docs/guide/19-interrupts-and-time.md:612
+== fmt docs/guide/19-interrupts-and-time.md:597
 same
 
-== fmt docs/guide/19-interrupts-and-time.md:639
+== fmt docs/guide/19-interrupts-and-time.md:622
 same
 
-== fmt docs/guide/19-interrupts-and-time.md:677
+== fmt docs/guide/19-interrupts-and-time.md:653
 same
 
-== fmt docs/guide/19-interrupts-and-time.md:746
+== fmt docs/guide/19-interrupts-and-time.md:698
 same
 
-== fmt docs/guide/19-interrupts-and-time.md:787
+== fmt docs/guide/19-interrupts-and-time.md:737
+same
+
+== fmt docs/guide/19-interrupts-and-time.md:775
 same
 
 == fmt docs/guide/19-interrupts-and-time.md:80
 same
 
-== fmt docs/guide/19-interrupts-and-time.md:819
+== fmt docs/guide/19-interrupts-and-time.md:806
 same
 
-== fmt docs/guide/19-interrupts-and-time.md:881
+== fmt docs/guide/19-interrupts-and-time.md:833
 same
 
-== fmt docs/guide/19-interrupts-and-time.md:922
+== fmt docs/guide/19-interrupts-and-time.md:871
+same
+
+== fmt docs/guide/19-interrupts-and-time.md:940
+same
+
+== fmt docs/guide/19-interrupts-and-time.md:981
 same
 
 == fmt docs/guide/20-a-worked-project.md:124
@@ -1171,10 +1186,10 @@ same
 == fmt docs/guide/21-reference.md:10
 same
 
-== fmt docs/guide/21-reference.md:1309
+== fmt docs/guide/21-reference.md:1311
 same
 
-== fmt docs/guide/21-reference.md:1562
+== fmt docs/guide/21-reference.md:1565
 status 1
 err| klc fmt: <stdin> has syntax errors; it is left as it is
 err| <stdin>:22:21: error: comparison operators cannot be chained (`<` after `<`); use parentheses
@@ -1266,6 +1281,9 @@ same
 same
 
 == fmt examples/atomic_ticks.kl
+same
+
+== fmt examples/debounce.kl
 same
 
 == fmt examples/display_art.kl
@@ -2271,6 +2289,9 @@ same
 same
 
 == fmt lib/process.kl
+same
+
+== fmt lib/queue.kl
 same
 
 == fmt lib/random.kl
@@ -6634,6 +6655,69 @@ err| 10 errors found
 == fmt tests/fail/process_baremetal.kl
 same
 
+== fmt tests/fail/queue_decls.kl
+same
+
+== fmt tests/fail/queue_init.kl
+status 1
+err| klc fmt: <stdin> has syntax errors; it is left as it is
+err| <stdin>:2:23: error: a queue takes no initial value: it starts empty
+err| 2 | shared queue a: [4]u8 = [0; 4];
+err|   |                       ^^^^^^^^
+err| 1 error found
+
+== fmt tests/fail/queue_no_handler.kl
+same
+
+== fmt tests/fail/queue_no_length.kl
+status 1
+err| klc fmt: <stdin> has syntax errors; it is left as it is
+err| <stdin>:2:15: error: expected `:`, and how many of what the queue holds (`[16]Event`), found `;`
+err| 2 | shared queue a;
+err|   |               ^
+err| 1 error found
+
+== fmt tests/fail/queue_no_push.kl
+same
+
+== fmt tests/fail/queue_other_waits.kl
+same
+
+== fmt tests/fail/queue_uses.kl
+same
+
+== fmt tests/fail/queue_wait_calls.kl
+same
+
+== fmt tests/fail/queue_wait_never.kl
+same
+
+== fmt tests/fail/queue_within.kl
+same
+
+== fmt tests/fail/queue_within_calls.kl
+same
+
+== fmt tests/fail/queue_within_named.kl
+same
+
+== fmt tests/fail/queue_within_syntax.kl
+status 1
+err| klc fmt: <stdin> has syntax errors; it is left as it is
+err| <stdin>:9:20: error: `else` after a `wait` needs a timeout before it
+err| 9 |     let a = wait q else { return };
+err|   |                    ^^^^
+err|   = note: write `wait QUEUE within N ms else { ... }`; without `within` the wait has no end
+err| <stdin>:10:28: error: expected `ms` or `s` (the timeout's unit), found `;`
+err| 10 |     let b = wait q within 5;
+err|    |                            ^
+err| <stdin>:11:19: error: this `else` is the `wait`'s, so the let-else has none
+err| 11 |     let Some(c) = wait q within 5 ms else { return };
+err|    |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+err|   = note: a `wait ... within` takes the `else` after it as what to do on a timeout
+err|   = help: put the wait in parentheses: `let Some(v) = (wait Q within T ms) else { ... };`
+err| 3 errors found
+
 == fmt tests/fail/quick_errors.kl
 same
 
@@ -7312,10 +7396,25 @@ same
 == fmt tests/fail/sh6s3_trait_default_closure.kl
 same
 
+== fmt tests/fail/shared_alone.kl
+same
+
 == fmt tests/fail/shared_arrays.kl
 same
 
+== fmt tests/fail/shared_borrow.kl
+same
+
 == fmt tests/fail/shared_errors.kl
+same
+
+== fmt tests/fail/shared_owners.kl
+same
+
+== fmt tests/fail/shared_parts.kl
+same
+
+== fmt tests/fail/shared_structs.kl
 same
 
 == fmt tests/fail/shared_updates.kl
@@ -7339,6 +7438,9 @@ same
 == fmt tests/fail/shared_updates_folders/net/shapes.kl
 same
 
+== fmt tests/fail/shared_updates_given.kl
+same
+
 == fmt tests/fail/shared_updates_long.kl
 same
 
@@ -7351,7 +7453,13 @@ same
 == fmt tests/fail/shared_updates_store.kl
 same
 
+== fmt tests/fail/shared_updates_value.kl
+same
+
 == fmt tests/fail/shared_updates_values.kl
+same
+
+== fmt tests/fail/shared_views_escape.kl
 same
 
 == fmt tests/fail/size_behind_ptr.kl
@@ -8552,6 +8660,15 @@ err| 3 errors found
 == fmt tests/fail/wait_equal_critical.kl
 same
 
+== fmt tests/fail/wait_in_drop.kl
+same
+
+== fmt tests/fail/wait_in_drop_alone.kl
+same
+
+== fmt tests/fail/wait_in_drop_handler.kl
+same
+
 == fmt tests/fail/wait_no_handler.kl
 same
 
@@ -8600,6 +8717,12 @@ same
 == fmt tests/hw/cpu_tlb.kl
 same
 
+== fmt tests/hw/debounce.kl
+same
+
+== fmt tests/hw/debounce_board.kl
+same
+
 == fmt tests/hw/dyn_cycles.kl
 same
 
@@ -8627,6 +8750,24 @@ same
 == fmt tests/hw/irq_ack_shadowed.kl
 same
 
+== fmt tests/hw/irq_every_order.kl
+same
+
+== fmt tests/hw/irq_queue.kl
+same
+
+== fmt tests/hw/irq_queue_closure_pop.kl
+same
+
+== fmt tests/hw/irq_queue_closure_push.kl
+same
+
+== fmt tests/hw/irq_queue_no_timer.kl
+same
+
+== fmt tests/hw/irq_queue_within.kl
+same
+
 == fmt tests/hw/irq_shadowed.kl
 same
 
@@ -8634,6 +8775,9 @@ same
 same
 
 == fmt tests/hw/irq_shared_copy.kl
+same
+
+== fmt tests/hw/irq_shared_structs.kl
 same
 
 == fmt tests/hw/lint_klc_warnings_hw.kl
@@ -8706,6 +8850,9 @@ same
 same
 
 == fmt tests/hw/wait_change_timing.kl
+same
+
+== fmt tests/hw/wait_names.kl
 same
 
 == fmt tests/hw/wait_option.kl
@@ -12072,6 +12219,21 @@ same
 == fmt tests/run/private_fields_methods/main.kl
 same
 
+== fmt tests/run/queue.kl
+same
+
+== fmt tests/run/queue_module/main.kl
+same
+
+== fmt tests/run/queue_module/queue.kl
+same
+
+== fmt tests/run/queue_module/rx.kl
+same
+
+== fmt tests/run/queue_within.kl
+same
+
 == fmt tests/run/r9h_reads_ok.kl
 same
 
@@ -12193,6 +12355,9 @@ same
 same
 
 == fmt tests/run/sh6s3_qualified_len.kl
+same
+
+== fmt tests/run/shared_structs.kl
 same
 
 == fmt tests/run/shared_updates.kl

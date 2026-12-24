@@ -2577,6 +2577,15 @@ unchanged
 == lintrun tests/run/private_fields_methods/main.kl with klc-env
 unchanged
 
+== lintrun tests/run/queue.kl
+unchanged
+
+== lintrun tests/run/queue_module/main.kl
+unchanged
+
+== lintrun tests/run/queue_within.kl
+unchanged
+
 == lintrun tests/run/r9h_reads_ok.kl
 unchanged
 
@@ -2698,6 +2707,9 @@ unchanged
 unchanged
 
 == lintrun tests/run/sh6s3_qualified_len.kl
+unchanged
+
+== lintrun tests/run/shared_structs.kl
 unchanged
 
 == lintrun tests/run/shared_updates.kl

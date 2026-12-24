@@ -4700,6 +4700,15 @@ err| 5 errors found
 == lint tests/run/private_fields_methods/main.kl with klc-env
 status 0
 
+== lint tests/run/queue.kl
+status 0
+
+== lint tests/run/queue_module/main.kl
+status 0
+
+== lint tests/run/queue_within.kl
+status 0
+
 == lint tests/run/r9h_reads_ok.kl
 status 0
 
@@ -4846,6 +4855,14 @@ status 0
 
 == lint tests/run/sh6s3_qualified_len.kl
 status 0
+
+== lint tests/run/shared_structs.kl
+status 0
+err| tests/run/shared_structs.kl:98:9: warning: a `match` with one arm and `_ => {}` is an `if let`
+err| 98 |         match ev {
+err|    |         ^^^^^^^^
+err|   = help: write `if let PATTERN = ... { .. }`
+err|   = note: lint `single_match` (style)
 
 == lint tests/run/shared_updates.kl
 status 0

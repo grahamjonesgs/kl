@@ -6569,11 +6569,11 @@ status 0
 
 == build tests/run/every_fast_tick.kl klausscpu-linux --checked
 status 0
-ir 9d395bed69253705
+ir a3da106583668fa1
 
 == build tests/run/every_fast_tick.kl klausscpu-linux -g
 status 0
-ir 8e4e5fe353858e37
+ir 5c64b924c92ae25f
 
 == build tests/run/every_fast_tick.kl klausscpu-none
 status 1
@@ -6598,15 +6598,15 @@ status 0
 
 == build tests/run/every_fast_tick.kl x86_64-linux --checked
 status 0
-ir 90424465e164cdff
+ir c606cfbff1b5a1e3
 
 == build tests/run/every_fast_tick.kl x86_64-linux -g
 status 0
-ir 1f8ff88db2f11eb1
+ir 96d28eb1f8df4add
 
 == build tests/run/every_fast_tick.kl x86_64-linux -g --checked
 status 0
-ir b874f64f9a090654
+ir c215278c07c703a6
 
 == build tests/run/every_panic.kl klausscpu-linux
 status 0
@@ -6745,33 +6745,33 @@ status 0
 
 == build tests/run/every_several.kl klausscpu-linux --checked
 status 0
-ir cf3fecbc83929c61
+ir 1e5c04e6f24850e1
 
 == build tests/run/every_several.kl klausscpu-linux -g
 status 0
-ir e695682a57cc5695
+ir 1ad64897e084928d
 
 == build tests/run/every_several.kl klausscpu-none
 status 0
 
 == build tests/run/every_several.kl klausscpu-none -g
 status 0
-ir 91fd291dce54bf0a
+ir 4123324180b5e87b
 
 == build tests/run/every_several.kl x86_64-linux
 status 0
 
 == build tests/run/every_several.kl x86_64-linux --checked
 status 0
-ir b0d6ba7284c0b827
+ir cf773ad8e24cda47
 
 == build tests/run/every_several.kl x86_64-linux -g
 status 0
-ir 14c2401b15e828c3
+ir ba4a1cedd957fa3f
 
 == build tests/run/every_several.kl x86_64-linux -g --checked
 status 0
-ir 04c17072abba787d
+ir f7f3a566c961f8e2
 
 == build tests/run/every_threads_one/main.kl klausscpu-linux
 status 0
@@ -28640,6 +28640,116 @@ ir 8b0375e788ed18a7
 status 0
 ir bfbbba55ba56d7ac
 
+== build tests/run/queue.kl klausscpu-linux
+status 0
+
+== build tests/run/queue.kl klausscpu-linux --checked
+status 0
+ir ffc4987c3a6dd9ac
+
+== build tests/run/queue.kl klausscpu-linux -g
+status 0
+ir e8dffacc6068d9a7
+
+== build tests/run/queue.kl klausscpu-none
+status 0
+
+== build tests/run/queue.kl klausscpu-none -g
+status 0
+ir 9cc20b83e46d80ea
+
+== build tests/run/queue.kl x86_64-linux
+status 0
+
+== build tests/run/queue.kl x86_64-linux --checked
+status 0
+ir 4c97840f987b38e2
+
+== build tests/run/queue.kl x86_64-linux -g
+status 0
+ir acbb933023da1bcd
+
+== build tests/run/queue.kl x86_64-linux -g --checked
+status 0
+ir 2f46d984f1a28d84
+
+== build tests/run/queue_module/main.kl klausscpu-linux
+status 0
+
+== build tests/run/queue_module/main.kl klausscpu-linux --checked
+status 0
+ir 262d8e4d922421c7
+
+== build tests/run/queue_module/main.kl klausscpu-linux -g
+status 0
+ir 0c320cd94038cfb6
+
+== build tests/run/queue_module/main.kl klausscpu-none
+status 0
+
+== build tests/run/queue_module/main.kl klausscpu-none -g
+status 0
+ir 1235c907dff0669f
+
+== build tests/run/queue_module/main.kl x86_64-linux
+status 0
+
+== build tests/run/queue_module/main.kl x86_64-linux --checked
+status 0
+ir 14070162dca875e5
+
+== build tests/run/queue_module/main.kl x86_64-linux -g
+status 0
+ir 445012eb2c23be18
+
+== build tests/run/queue_module/main.kl x86_64-linux -g --checked
+status 0
+ir 2f36b134a0db9672
+
+== build tests/run/queue_within.kl klausscpu-linux
+status 0
+
+== build tests/run/queue_within.kl klausscpu-linux --checked
+status 0
+ir 1eedd27e0b5244e9
+
+== build tests/run/queue_within.kl klausscpu-linux -g
+status 0
+ir ee7bfbb2dee3813f
+
+== build tests/run/queue_within.kl klausscpu-none
+status 1
+err| tests/run/queue_within.kl:3:1: error: module `os` is for programs under Linux, and this one is built for bare metal (klausscpu-none)
+err| 3 | use os;
+err|   | ^^^^^^^
+err|   = note: on bare metal there is no operating system: no arguments, files, environment or exit status
+err|   = help: for the UART (input and output), `use uart;`; or build with `--target klausscpu-linux`
+err| 1 error found
+
+== build tests/run/queue_within.kl klausscpu-none -g
+status 1
+err| tests/run/queue_within.kl:3:1: error: module `os` is for programs under Linux, and this one is built for bare metal (klausscpu-none)
+err| 3 | use os;
+err|   | ^^^^^^^
+err|   = note: on bare metal there is no operating system: no arguments, files, environment or exit status
+err|   = help: for the UART (input and output), `use uart;`; or build with `--target klausscpu-linux`
+err| 1 error found
+
+== build tests/run/queue_within.kl x86_64-linux
+status 0
+
+== build tests/run/queue_within.kl x86_64-linux --checked
+status 0
+ir 09ff03d9e261a6ff
+
+== build tests/run/queue_within.kl x86_64-linux -g
+status 0
+ir 221a540df681d1e5
+
+== build tests/run/queue_within.kl x86_64-linux -g --checked
+status 0
+ir ffa2dacab9ce5a67
+
 == build tests/run/r9h_reads_ok.kl klausscpu-linux
 status 0
 
@@ -30074,6 +30184,39 @@ ir 12ad2ae63b36c080
 == build tests/run/sh6s3_qualified_len.kl x86_64-linux -g --checked
 status 0
 ir 9439ac24fc0c6e04
+
+== build tests/run/shared_structs.kl klausscpu-linux
+status 0
+
+== build tests/run/shared_structs.kl klausscpu-linux --checked
+status 0
+ir 83761f9642f99ace
+
+== build tests/run/shared_structs.kl klausscpu-linux -g
+status 0
+ir 9532c502e0cad01c
+
+== build tests/run/shared_structs.kl klausscpu-none
+status 0
+
+== build tests/run/shared_structs.kl klausscpu-none -g
+status 0
+ir d9d3e01672354cc7
+
+== build tests/run/shared_structs.kl x86_64-linux
+status 0
+
+== build tests/run/shared_structs.kl x86_64-linux --checked
+status 0
+ir d2a3b7545bd4ad80
+
+== build tests/run/shared_structs.kl x86_64-linux -g
+status 0
+ir 3271873c3dc2a952
+
+== build tests/run/shared_structs.kl x86_64-linux -g --checked
+status 0
+ir b6d37b3ae2e5d711
 
 == build tests/run/shared_updates.kl klausscpu-linux
 status 0

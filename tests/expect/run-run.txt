@@ -2644,6 +2644,15 @@ exit 0
 == run tests/run/private_fields_methods/main.kl
 exit 0
 
+== run tests/run/queue.kl
+exit 0
+
+== run tests/run/queue_module/main.kl
+exit 0
+
+== run tests/run/queue_within.kl
+exit 0
+
 == run tests/run/r9h_reads_ok.kl
 exit 0
 
@@ -2771,6 +2780,9 @@ exit 0
 exit 0
 
 == run tests/run/sh6s3_qualified_len.kl
+exit 0
+
+== run tests/run/shared_structs.kl
 exit 0
 
 == run tests/run/shared_updates.kl

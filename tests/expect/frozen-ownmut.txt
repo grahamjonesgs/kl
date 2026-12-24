@@ -1369,6 +1369,8 @@ move_loop.drop.ownfix_ok_iter_items.3 x86_64-linux	s 0	e 59fc34c201bc	i 0e52261a
 move_loop.drop.pointers.2 x86_64-linux	s 1	e 3d883fe0412c	i -
 move_loop.drop.pointers.4 klausscpu-linux	s 1	e f14221809ef2	i -
 move_loop.drop.pointers.4 x86_64-linux	s 1	e f14221809ef2	i -
+move_loop.drop.queue.1 x86_64-linux	s 0	e 573854804338	i 5295e3a2b00c5758
+move_loop.drop.queue.3 x86_64-linux	s 0	e f7e2f092acd9	i 40138e012d2c19d6
 move_loop.drop.r9h_reads_ok.1 x86_64-linux	s 0	e 7bb9e013899b	i 5da3420a318e7938
 move_loop.drop.r9h_reads_ok.3 x86_64-linux	s 0	e 2c28c7a660a6	i 83afe397df6f6111
 move_loop.drop.random_rng.1 x86_64-linux	s 0	e 195402008bb6	i 007227d85a54c914
@@ -1389,6 +1391,8 @@ move_loop.drop.review3_guard_loop.2 x86_64-linux	s 1	e 4bf8f2a12b63	i -
 move_loop.drop.review5_g3.2 x86_64-linux	s 1	e 7772b05c0f7e	i -
 move_loop.drop.review5_g3.4 x86_64-linux	s 1	e b6a40a8cdf5e	i -
 move_loop.drop.scopes.2 x86_64-linux	s 0	e 0e1228ef4e7c	i 9f367bb02e0d936b
+move_loop.drop.shared_structs.1 x86_64-linux	s 0	e f9280369813f	i c55fe2f322e0a311
+move_loop.drop.shared_structs.3 x86_64-linux	s 0	e c5f56a69292d	i 72341f658fe3e262
 move_loop.drop.shared_updates.1 x86_64-linux	s 0	e 196927505c75	i 94504a9bcd5a8393
 move_loop.drop.sieve.2 x86_64-linux	s 0	e b5fb6bcec3fa	i 1bf521ce86895437
 move_loop.drop.sieve.4 x86_64-linux	s 0	e ce3429f025db	i c8c3ce14c648fe77
@@ -1881,6 +1885,8 @@ move_loop.let.ownfix_ok_iter_items.2 x86_64-linux	s 0	e -	i 3af26e111ff7a297
 move_loop.let.ownfix_ok_iter_items.4 x86_64-linux	s 0	e -	i d76b9a9275a2b7ec
 move_loop.let.pointers.1 x86_64-linux	s 0	e -	i cd95a11c3a7b81f7
 move_loop.let.pointers.3 x86_64-linux	s 0	e -	i efdf958037286e36
+move_loop.let.queue.2 x86_64-linux	s 0	e -	i 21b92fe1cdaf408e
+move_loop.let.queue.4 x86_64-linux	s 0	e -	i fca63fa95b6d5f8d
 move_loop.let.r9h_reads_ok.2 x86_64-linux	s 0	e -	i a4fefeb732f8b703
 move_loop.let.r9h_reads_ok.4 x86_64-linux	s 0	e -	i 810c902b30bed4ee
 move_loop.let.random_rng.2 x86_64-linux	s 0	e -	i 82f8265f8e64ad8b
@@ -1899,6 +1905,8 @@ move_loop.let.review3_guard_loop.1 x86_64-linux	s 1	e 698affc7d1a0	i -
 move_loop.let.review5_g3.1 x86_64-linux	s 0	e -	i d3d160f8d5993a80
 move_loop.let.review5_g3.3 x86_64-linux	s 0	e -	i 7fe71dfba96ae71d
 move_loop.let.scopes.1 x86_64-linux	s 0	e -	i 45e31b662c253c9e
+move_loop.let.shared_structs.2 x86_64-linux	s 0	e -	i 2d79fb0a8f633ffb
+move_loop.let.shared_structs.4 x86_64-linux	s 0	e -	i c131acf51ec39743
 move_loop.let.shared_updates.2 x86_64-linux	s 0	e -	i a239c5fde67acf01
 move_loop.let.sieve.1 x86_64-linux	s 0	e -	i a62a5fbb854f3492
 move_loop.let.sieve.3 x86_64-linux	s 0	e -	i 94e3cbd7ef87eaef
@@ -2188,6 +2196,7 @@ ref_mut.let_var.pointers.1 x86_64-linux	s 1	e 8cd2bb27b0f7	i -
 ref_mut.let_var.print_values.1 x86_64-linux	s 0	e -	i ede88a29075642d7
 ref_mut.let_var.print_values.2 x86_64-linux	s 0	e -	i 2fb4fef48e43f406
 ref_mut.let_var.range_values.2 x86_64-linux	s 0	e -	i 9ad8a893b85d0438
+ref_mut.let_var.shared_structs.2 x86_64-linux	s 0	e -	i ef150f9e13aaa49d
 ref_mut.let_var.shared_updates_fine.1 x86_64-linux	s 0	e -	i 4eaa0d0c20c38e91
 ref_mut.let_var.traits_bare_fn_value.2 x86_64-linux	s 0	e -	i 9502404df1aadfbf
 ref_mut.let_var.traits_basic.2 x86_64-linux	s 0	e -	i 6442514fdeaf4235
@@ -2371,6 +2380,7 @@ ref_mut.param_const.os_prompt.2 x86_64-linux	s 1	e 44941af103c1	i -
 ref_mut.param_const.packed_n.1 x86_64-linux	s 0	e -	i 9d9b13b0484c9392
 ref_mut.param_const.range_values.3 x86_64-linux	s 1	e 12af8bc5f2f1	i -
 ref_mut.param_const.reborrow.1 x86_64-linux	s 0	e -	i 2939626b2e72f841
+ref_mut.param_const.shared_structs.1 x86_64-linux	s 1	e ca6668df8b61	i -
 ref_mut.param_const.shared_updates_fine.2 x86_64-linux	s 1	e 493f748b1411	i -
 ref_mut.param_const.tagged_unions.1 x86_64-linux	s 1	e 2f1fb7838223	i -
 ref_mut.param_const.traits_bare_fn_value.1 x86_64-linux	s 1	e ea3c32f04ac9	i -
@@ -2516,6 +2526,7 @@ ref_mut.self_var.methods_value_only.1 klausscpu-linux	s 1	e 4d43d1ed2885	i -
 ref_mut.self_var.methods_value_only.1 x86_64-linux	s 1	e 4d43d1ed2885	i -
 ref_mut.self_var.range_values.1 x86_64-linux	s 1	e f018269ee891	i -
 ref_mut.self_var.range_values.4 x86_64-linux	s 1	e 2fed7c607f61	i -
+ref_mut.self_var.shared_structs.3 x86_64-linux	s 1	e 3e9996befe42	i -
 ref_mut.self_var.traits_bare_fn_value.3 x86_64-linux	s 1	e 8dc2fe7dc5b1	i -
 ref_mut.self_var.traits_review_b_calls.3 x86_64-linux	s 1	e 82daaf688e64	i -
 ref_mut.self_var.unions_bitfields.1 x86_64-linux	s 1	e 1219116100bb	i -
@@ -2996,9 +3007,9 @@ reorder.dup.equality_shared.1 x86_64-linux	s 0	e -	i 3882a89164f2fbc5
 reorder.dup.equality_shared.3 x86_64-linux	s 0	e -	i 25f950b27b98f11e
 reorder.dup.every_critical.1 x86_64-linux	s 0	e -	i e5f46d4379019fbf
 reorder.dup.every_critical.3 x86_64-linux	s 0	e -	i 9abddbc2b85a478f
-reorder.dup.every_fast_tick.2 klausscpu-linux	s 0	e -	i 1026ec6fbbab2747
-reorder.dup.every_fast_tick.2 x86_64-linux	s 0	e -	i db22a43c17e3f3a9
-reorder.dup.every_fast_tick.4 x86_64-linux	s 0	e -	i 5a51e4ad783bc812
+reorder.dup.every_fast_tick.2 klausscpu-linux	s 0	e -	i 9c16fd2ae2cbe9bc
+reorder.dup.every_fast_tick.2 x86_64-linux	s 0	e -	i e021ba6a9d37a04e
+reorder.dup.every_fast_tick.4 x86_64-linux	s 0	e -	i b8e43be2047cd292
 reorder.dup.every_panic.2 x86_64-linux	s 0	e -	i 54105a655cfd1b33
 reorder.dup.every_panic.3 x86_64-linux	s 0	e -	i 3391f706400b254e
 reorder.dup.every_panic_leak.2 x86_64-linux	s 0	e -	i f7719cab4042476c
@@ -3007,8 +3018,8 @@ reorder.dup.every_print.3 klausscpu-linux	s 0	e -	i 3c4cc0604a098bc7
 reorder.dup.every_print.3 x86_64-linux	s 0	e -	i 858073144f2ccfe1
 reorder.dup.every_print.4 x86_64-linux	s 0	e -	i 673184465e647b3a
 reorder.dup.every_seconds.1 x86_64-linux	s 0	e -	i 07eaa9408890406e
-reorder.dup.every_several.1 x86_64-linux	s 0	e -	i 7dca983a37f9647e
-reorder.dup.every_several.3 x86_64-linux	s 0	e -	i e83d5fbca9181796
+reorder.dup.every_several.1 x86_64-linux	s 0	e -	i a9e8874757d9a4a6
+reorder.dup.every_several.3 x86_64-linux	s 0	e -	i 73cb3f221b51d45d
 reorder.dup.exit_code.2 x86_64-linux	s 0	e -	i 938e33e8a34ec58a
 reorder.dup.expect_message_first.1 x86_64-linux	s 0	e -	i d694fd3f3cea4fcc
 reorder.dup.expect_message_first.2 x86_64-linux	s 0	e -	i 2ddeac4dd956555c
@@ -4252,6 +4263,11 @@ reorder.dup.print_os_error.2 x86_64-linux	s 0	e -	i 974c300cf374aa07
 reorder.dup.print_os_error.4 x86_64-linux	s 0	e -	i 024a9409d494b112
 reorder.dup.print_values.1 x86_64-linux	s 0	e -	i 0f932c44085eee2e
 reorder.dup.print_values.3 x86_64-linux	s 0	e -	i 72b82c1eb8ef2879
+reorder.dup.queue.2 x86_64-linux	s 0	e -	i 17d8f572eb0570b1
+reorder.dup.queue.4 x86_64-linux	s 0	e -	i 73cc4261c3e36d8d
+reorder.dup.queue_within.1 x86_64-linux	s 0	e -	i bf5ebbd12cd71ca0
+reorder.dup.queue_within.3 x86_64-linux	s 0	e -	i 64c5b4e1e72057c9
+reorder.dup.queue_within.4 x86_64-linux	s 0	e -	i 89bfd2b48aa0a4f9
 reorder.dup.r9h_reads_ok.1 x86_64-linux	s 0	e -	i cb7c619691f185a5
 reorder.dup.r9h_reads_ok.3 x86_64-linux	s 0	e -	i 3397f73a68d70bed
 reorder.dup.random_no_trng.2 x86_64-linux	s 0	e -	i 62a9a547d873757b
@@ -4335,6 +4351,8 @@ reorder.dup.sh6s3_len_const_type.2 x86_64-linux	s 0	e -	i a23f677bf9f0084a
 reorder.dup.sh6s3_len_const_type.4 x86_64-linux	s 0	e -	i 22845e009bdfc242
 reorder.dup.sh6s3_qualified_len.2 x86_64-linux	s 0	e -	i 1196cf20082db7d7
 reorder.dup.sh6s3_qualified_len.4 x86_64-linux	s 0	e -	i 2498d8ae59c8ebe6
+reorder.dup.shared_structs.1 x86_64-linux	s 0	e -	i 8a54b2d58bc65ae6
+reorder.dup.shared_structs.3 x86_64-linux	s 0	e -	i 3e9915ca7c7620c0
 reorder.dup.shared_updates.1 klausscpu-linux	s 0	e -	i 487a3d076592c220
 reorder.dup.shared_updates.1 x86_64-linux	s 0	e -	i 9672194e974911ca
 reorder.dup.shared_updates.3 x86_64-linux	s 0	e -	i e7942e477fc8c28d
@@ -5241,14 +5259,14 @@ reorder.swap.equality_shared.4 x86_64-linux	s 0	e -	i bb9413416dd63938
 reorder.swap.every_critical.2 x86_64-linux	s 0	e -	i 0aa105463733c842
 reorder.swap.every_critical.4 klausscpu-linux	s 0	e -	i 5705fb41a5965dbe
 reorder.swap.every_critical.4 x86_64-linux	s 0	e -	i a6d2cd1a4cc65148
-reorder.swap.every_fast_tick.1 x86_64-linux	s 0	e -	i b18e1346af778ca8
-reorder.swap.every_fast_tick.3 x86_64-linux	s 0	e -	i 1801e518fad7da8c
+reorder.swap.every_fast_tick.1 x86_64-linux	s 0	e -	i 48f0baa608ce7583
+reorder.swap.every_fast_tick.3 x86_64-linux	s 0	e -	i ff873102ea248581
 reorder.swap.every_panic.1 x86_64-linux	s 0	e -	i 9c03003da7ddf0e5
 reorder.swap.every_panic_leak.1 x86_64-linux	s 0	e -	i 57bf1a0d9d79f567
 reorder.swap.every_panic_leak.3 x86_64-linux	s 0	e -	i 9a159d8342e018b4
 reorder.swap.every_print.1 x86_64-linux	s 0	e -	i 13399a4b97ed437f
-reorder.swap.every_several.2 x86_64-linux	s 0	e -	i 0db5c805c888ecec
-reorder.swap.every_several.4 x86_64-linux	s 0	e -	i 474ccc9e02dfb269
+reorder.swap.every_several.2 x86_64-linux	s 0	e -	i ec185e55e31d5f5e
+reorder.swap.every_several.4 x86_64-linux	s 0	e -	i a2eefbde57b8edc1
 reorder.swap.exit_code.1 klausscpu-linux	s 0	e -	i 8af857daf095c17c
 reorder.swap.exit_code.1 x86_64-linux	s 0	e -	i 7ad3cffaa0aa50aa
 reorder.swap.expr_tree.2 x86_64-linux	s 0	e -	i 0a3cb99af2c6a881
@@ -6211,6 +6229,9 @@ reorder.swap.print_handler.2 x86_64-linux	s 0	e -	i a09104b5e4f88a1e
 reorder.swap.print_os_error.3 x86_64-linux	s 0	e -	i 0c00ff3525871d3e
 reorder.swap.print_values.2 x86_64-linux	s 0	e -	i 8b11d5fd07c6879b
 reorder.swap.print_values.4 x86_64-linux	s 0	e -	i 1a2e057198e31bef
+reorder.swap.queue.1 x86_64-linux	s 0	e -	i c38c87c25517ca01
+reorder.swap.queue.3 x86_64-linux	s 0	e -	i 8e6eab76b95a6b17
+reorder.swap.queue_within.2 x86_64-linux	s 0	e -	i 6c397d69a285ab3b
 reorder.swap.r9h_reads_ok.2 x86_64-linux	s 1	e 2321138b8ae7	i -
 reorder.swap.r9h_reads_ok.4 x86_64-linux	s 0	e -	i 36e6cc0a92fae6ad
 reorder.swap.random_no_trng.1 x86_64-linux	s 0	e -	i 14bfa493b1f408e9
@@ -6278,6 +6299,8 @@ reorder.swap.sh6s3_len_const_type.1 x86_64-linux	s 0	e -	i f4dc1f72206c1270
 reorder.swap.sh6s3_len_const_type.3 x86_64-linux	s 0	e -	i 960251e0caf56d6f
 reorder.swap.sh6s3_qualified_len.1 x86_64-linux	s 0	e -	i 8b95a17e998074e7
 reorder.swap.sh6s3_qualified_len.3 x86_64-linux	s 0	e -	i c409381885c4bb0e
+reorder.swap.shared_structs.2 x86_64-linux	s 0	e -	i 26e8aa949663f286
+reorder.swap.shared_structs.4 x86_64-linux	s 0	e -	i 3bc0e43c4cae6fea
 reorder.swap.shared_updates.2 x86_64-linux	s 0	e -	i c01994f9a76d5b5e
 reorder.swap.shared_updates.4 x86_64-linux	s 0	e -	i c8524559bd63773a
 reorder.swap.shared_updates_fine.2 x86_64-linux	s 0	e -	i f15cd5677e359d1a
@@ -9852,6 +9875,13 @@ use_after.move_arg.print_format.2 x86_64-linux	s 0	e -	i 13304cf2e008082d
 use_after.move_arg.print_os_error.1 x86_64-linux	s 0	e -	i 00d12b32daeb317f
 use_after.move_arg.print_values.1 x86_64-linux	s 0	e -	i 3d0a49c28237788c
 use_after.move_arg.print_values.3 x86_64-linux	s 1	e c732e87ed6c2	i -
+use_after.move_arg.queue.1 x86_64-linux	s 0	e -	i 1c3a5aa343cc4bbf
+use_after.move_arg.queue.2 klausscpu-linux	s 0	e -	i a45641272d0b57dd
+use_after.move_arg.queue.2 x86_64-linux	s 0	e -	i 0e79aa58f94ddbd3
+use_after.move_arg.queue.3 klausscpu-linux	s 0	e -	i e1fa14e29c8aaa20
+use_after.move_arg.queue.3 x86_64-linux	s 0	e -	i 8dcf5184f66efa42
+use_after.move_arg.queue_within.1 x86_64-linux	s 0	e -	i e7ac41f108744354
+use_after.move_arg.queue_within.2 x86_64-linux	s 0	e -	i 2199b5264a6f0ad4
 use_after.move_arg.random_rng.1 x86_64-linux	s 0	e -	i cabbc18f6e644bf9
 use_after.move_arg.random_rng.2 x86_64-linux	s 0	e -	i 6b42ed3deb8ae371
 use_after.move_arg.random_rng.3 x86_64-linux	s 0	e -	i 355c9fc8fd044e40
@@ -9892,6 +9922,9 @@ use_after.move_arg.scopes.2 x86_64-linux	s 0	e -	i 759b0c000f65230a
 use_after.move_arg.scopes.3 x86_64-linux	s 0	e -	i ae2a76db3a80f00a
 use_after.move_arg.sh6s3_len_const_type.1 klausscpu-linux	s 0	e -	i 5c71776ba8e49365
 use_after.move_arg.sh6s3_len_const_type.1 x86_64-linux	s 0	e -	i 7b9bd5519022b96b
+use_after.move_arg.shared_structs.1 x86_64-linux	s 0	e -	i 61f37047b9ad9d98
+use_after.move_arg.shared_structs.2 x86_64-linux	s 0	e -	i b37a25a23d752c94
+use_after.move_arg.shared_structs.3 x86_64-linux	s 0	e -	i d3dd62d2d2922007
 use_after.move_arg.shared_updates.1 x86_64-linux	s 0	e -	i bbf9755406cd45bb
 use_after.move_arg.shared_updates.3 x86_64-linux	s 0	e -	i 5235a793ab6857ad
 use_after.move_arg.shared_updates.4 x86_64-linux	s 0	e -	i 0922fafa5550f829

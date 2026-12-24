@@ -4,6 +4,9 @@
 == lint examples/atomic_ticks.kl
 status 0
 
+== lint examples/debounce.kl
+status 0
+
 == lint examples/display_art.kl
 status 0
 

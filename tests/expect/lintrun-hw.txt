@@ -17,6 +17,9 @@ unchanged
 == lintrun tests/hw/cpu_tlb.kl
 unchanged
 
+== lintrun tests/hw/debounce.kl
+unchanged
+
 == lintrun tests/hw/dyn_switches.kl
 unchanged
 
@@ -88,6 +91,9 @@ unchanged
 == lintrun tests/hw/wait_change_precedence.kl
 klc lint: tests/hw/wait_change_precedence.kl: fixed 1 (bool_compare 1)
 run as stored
+
+== lintrun tests/hw/wait_names.kl
+unchanged
 
 == lintrun tests/hw/wait_option.kl
 unchanged

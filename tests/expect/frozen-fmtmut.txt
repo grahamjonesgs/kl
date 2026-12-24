@@ -1,6 +1,7 @@
 # klc's frozen answers (fmtmut): klk/tools/frozen.py writes this file (--update) and checks it;
 # its docstring and SELF_HOSTING_PLAN.md §81 say what the fields are. KEY<TAB>FIELD...
 examples/atomic_ticks.kl	s 1	o -	e bacda7c324c1
+examples/debounce.kl	s 0	o ec7d2fe4eb57	e -
 examples/display_art.kl	s 0	o deaa4db23dbc	e -
 examples/display_demo.kl	s 0	o 49a911d44418	e -
 examples/dyn_switches.kl	s 1	o -	e 00867726a15b
@@ -255,6 +256,7 @@ lib/ops.kl	s 1	o -	e 2d8f1cb4d449
 lib/os.kl	s 1	o -	e 438705aad46c
 lib/prelude.kl	s 1	o -	e 5e78c9a0156d
 lib/process.kl	s 0	o 8e73cdd2906c	e -
+lib/queue.kl	s 0	o 3f9dc483f140	e -
 lib/random.kl	s 1	o -	e e7b30624e3d1
 lib/slice.kl	s 0	o 41f26768773f	e -
 lib/text.kl	s 0	o df06908e97ec	e -
@@ -1373,7 +1375,7 @@ tests/fail/match_errors.kl	s 0	o a0dd0111feb0	e -
 tests/fail/match_many_arms.kl	s 1	o -	e 6d557da50bbd
 tests/fail/match_too_complex.kl	s 1	o -	e c9a930096abf
 tests/fail/methods_borrows.kl	s 0	o d9b3ae95289b	e -
-tests/fail/methods_calls.kl	s 0	o 7ce49310b3e7	e -
+tests/fail/methods_calls.kl	s 0	o bb4ac2f56f78	e -
 tests/fail/methods_decl.kl	s 0	o a8a99cdd1d3e	e -
 tests/fail/methods_hidden_names.kl	s 1	o -	e 88716d650f86
 tests/fail/methods_private/main.kl	s 1	o -	e fb668f073bc8
@@ -1521,6 +1523,19 @@ tests/fail/private_fields_patterns/geo.kl	s 1	o -	e 05f70bdc69b7
 tests/fail/private_fields_patterns/main.kl	s 0	o a398e047bf2b	e -
 tests/fail/private_fields_syntax.kl	s 1	o -	e 3d410a6d58d4
 tests/fail/process_baremetal.kl	s 0	o 77fdfaeb4ab8	e -
+tests/fail/queue_decls.kl	s 0	o 42e2700320f2	e -
+tests/fail/queue_init.kl	s 0	o 972e746e71a8	e -
+tests/fail/queue_no_handler.kl	s 1	o -	e 1b54ad4fdde1
+tests/fail/queue_no_length.kl	s 1	o -	e 4d53b541078d
+tests/fail/queue_no_push.kl	s 1	o -	e 1b4dc60eadcb
+tests/fail/queue_other_waits.kl	s 0	o b90f77dcc239	e -
+tests/fail/queue_uses.kl	s 0	o 4582eebed75f	e -
+tests/fail/queue_wait_calls.kl	s 1	o -	e e016494b6ee7
+tests/fail/queue_wait_never.kl	s 1	o -	e 3782e62256f2
+tests/fail/queue_within.kl	s 1	o -	e 0429935ee540
+tests/fail/queue_within_calls.kl	s 1	o -	e 332ba723f571
+tests/fail/queue_within_named.kl	s 0	o 440cdd23cfb3	e -
+tests/fail/queue_within_syntax.kl	s 1	o -	e cb352d5f7a38
 tests/fail/quick_errors.kl	s 0	o 6c3ece0da82d	e -
 tests/fail/r9h_array_elem.kl	s 1	o -	e 33a71e52b125
 tests/fail/r9h_array_item.kl	s 0	o e361a4f21510	e -
@@ -1730,8 +1745,13 @@ tests/fail/sh6s3_qualified_len_nofn.kl	s 1	o -	e 871952b89810
 tests/fail/sh6s3_qualified_len_reached.kl	s 0	o b68b5393d796	e -
 tests/fail/sh6s3_qualified_len_unmet.kl	s 0	o 9004dbb3717c	e -
 tests/fail/sh6s3_trait_default_closure.kl	s 0	o d1462837fb7a	e -
+tests/fail/shared_alone.kl	s 1	o -	e 2cb90b3701ab
 tests/fail/shared_arrays.kl	s 0	o e09b8f51c644	e -
-tests/fail/shared_errors.kl	s 0	o 0ced187411db	e -
+tests/fail/shared_borrow.kl	s 1	o -	e 64de70e8e5d7
+tests/fail/shared_errors.kl	s 0	o e18c0ae435eb	e -
+tests/fail/shared_owners.kl	s 1	o -	e 90fc9ea22fce
+tests/fail/shared_parts.kl	s 0	o 97725912ff9d	e -
+tests/fail/shared_structs.kl	s 0	o ce7a036280cd	e -
 tests/fail/shared_updates.kl	s 0	o 0d048d633e9c	e -
 tests/fail/shared_updates_drops.kl	s 1	o -	e f8700452925c
 tests/fail/shared_updates_drops_handler.kl	s 0	o 439ea65020bc	e -
@@ -1739,11 +1759,14 @@ tests/fail/shared_updates_fixes.kl	s 1	o -	e d79e0da9c655
 tests/fail/shared_updates_folders/geo/shapes.kl	s 0	o 42565dd62919	e -
 tests/fail/shared_updates_folders/main.kl	s 0	o badee306b40a	e -
 tests/fail/shared_updates_folders/net/shapes.kl	s 0	o 84e5a411cdb1	e -
+tests/fail/shared_updates_given.kl	s 1	o -	e d788aabe85b0
 tests/fail/shared_updates_long.kl	s 0	o a25aef09ed5e	e -
 tests/fail/shared_updates_may.kl	s 0	o d5fa8e454c08	e -
-tests/fail/shared_updates_reach.kl	s 0	o 84a9600c0fa1	e -
+tests/fail/shared_updates_reach.kl	s 0	o f017fb97fb1e	e -
 tests/fail/shared_updates_store.kl	s 0	o a594d224589f	e -
+tests/fail/shared_updates_value.kl	s 0	o 20aa3226645d	e -
 tests/fail/shared_updates_values.kl	s 0	o e77b3db74e5e	e -
+tests/fail/shared_views_escape.kl	s 1	o -	e 630159482b4c
 tests/fail/size_behind_ptr.kl	s 0	o 94e5dcc9ce29	e -
 tests/fail/size_eq_huge.kl	s 0	o 4d52e7999849	e -
 tests/fail/size_errors.kl	s 0	o 0be55ce4b650	e -
@@ -2100,6 +2123,9 @@ tests/fail/wait_change_errors.kl	s 1	o -	e 07af8d0c5ca8
 tests/fail/wait_change_linux.kl	s 0	o 17dc8c1d707e	e -
 tests/fail/wait_change_syntax.kl	s 1	o -	e b70eb9e30b1e
 tests/fail/wait_equal_critical.kl	s 0	o 160379aa4e72	e -
+tests/fail/wait_in_drop.kl	s 1	o -	e 87934bb280ee
+tests/fail/wait_in_drop_alone.kl	s 0	o 620f31b3937f	e -
+tests/fail/wait_in_drop_handler.kl	s 1	o -	e d982d0e9515e
 tests/fail/wait_no_handler.kl	s 0	o 6a8d423b202b	e -
 tests/fail/yn_box_closure_help.kl	s 1	o -	e 74c6940a7855
 tests/fail/yn_moved_dyn.kl	s 0	o 1cf64d63f0b8	e -
@@ -2289,7 +2315,7 @@ tests/fmt/cdceb3deeaabe060.kl	s 1	o -	e 03d03552e07c
 tests/fmt/ce142076d4dc6519.kl	s 1	o -	e 40d9acb4caa2
 tests/fmt/d484c53386bb4d76.kl	s 1	o -	e 5f43c983cee7
 tests/fmt/d4dfaf5dc7c7892a.kl	s 1	o -	e 3c85f64dfa11
-tests/fmt/d86d9830cd8c30b1.kl	s 1	o -	e a28c112f6357
+tests/fmt/d86d9830cd8c30b1.kl	s 1	o -	e 8e23d853d400
 tests/fmt/d88ea383fd5cd2db.kl	s 1	o -	e cfa7c0abd68e
 tests/fmt/db9d48ec3cdd725b.kl	s 1	o -	e 396b277d1d68
 tests/fmt/dc56b3170e3b029d.kl	s 1	o -	e 0b68a87e7e89
@@ -2357,6 +2383,8 @@ tests/hw/consuming_warning.kl	s 1	o -	e 1d1e04e19998
 tests/hw/cpu_baremetal.kl	s 1	o -	e 8699aae8c60e
 tests/hw/cpu_mock.kl	s 1	o -	e 69e29de21dfe
 tests/hw/cpu_tlb.kl	s 0	o 688a255f7f1d	e -
+tests/hw/debounce.kl	s 1	o -	e 69dd3dbdabd1
+tests/hw/debounce_board.kl	s 0	o b10984194e5c	e -
 tests/hw/dyn_cycles.kl	s 1	o -	e 70c71b44015c
 tests/hw/dyn_irq.kl	s 1	o -	e fa2eb1dcb045
 tests/hw/dyn_switches.kl	s 0	o d84688c5103b	e -
@@ -2366,9 +2394,16 @@ tests/hw/generics_irq.kl	s 1	o -	e d8e353182535
 tests/hw/gtraits_irq.kl	s 1	o -	e dab37180a43a
 tests/hw/irq_ack.kl	s 1	o -	e 62b28873245e
 tests/hw/irq_ack_shadowed.kl	s 0	o f83c74b87324	e -
+tests/hw/irq_every_order.kl	s 0	o 0a3b8649f0f3	e -
+tests/hw/irq_queue.kl	s 1	o -	e 46ea20d74908
+tests/hw/irq_queue_closure_pop.kl	s 1	o -	e fd0542924ee4
+tests/hw/irq_queue_closure_push.kl	s 0	o bc51deaf39ca	e -
+tests/hw/irq_queue_no_timer.kl	s 1	o -	e 6d4679221dd9
+tests/hw/irq_queue_within.kl	s 1	o -	e e0d018215b1f
 tests/hw/irq_shadowed.kl	s 1	o -	e 86a46ddd3a8d
 tests/hw/irq_shared_array.kl	s 1	o -	e 0c4590ac1095
 tests/hw/irq_shared_copy.kl	s 0	o 64e3e4bb5170	e -
+tests/hw/irq_shared_structs.kl	s 1	o -	e d3838ebdc934
 tests/hw/lint_klc_warnings_hw.kl	s 1	o -	e ee7cfad925ce
 tests/hw/linux_no_driver.kl	s 1	o -	e 4837e0154fd0
 tests/hw/mock_devices.kl	s 1	o -	e df6e690ac172
@@ -2393,6 +2428,7 @@ tests/hw/wait_change_mock_errors.kl	s 0	o 0a66dec72bbf	e -
 tests/hw/wait_change_poll.kl	s 0	o efdaf0b658c0	e -
 tests/hw/wait_change_precedence.kl	s 1	o -	e 4601a77502e9
 tests/hw/wait_change_timing.kl	s 0	o d698ac5ef4bc	e -
+tests/hw/wait_names.kl	s 0	o e4b045d7b6e3	e -
 tests/hw/wait_option.kl	s 0	o 68ba43315c67	e -
 tests/hw/wait_trigger.kl	s 1	o -	e 3ae76e1dfda2
 tests/hw/whole_registers.kl	s 0	o 603ebf15eb66	e -
@@ -2793,12 +2829,12 @@ tests/run/enums.kl	s 0	o d18079a8e3d1	e -
 tests/run/equality.kl	s 1	o -	e 21ca73b6e8c3
 tests/run/equality_shared.kl	s 1	o -	e 8fd7624fe9eb
 tests/run/every_critical.kl	s 1	o -	e ecff9179b997
-tests/run/every_fast_tick.kl	s 1	o -	e 1859095943ce
+tests/run/every_fast_tick.kl	s 1	o -	e 07987ac3a925
 tests/run/every_panic.kl	s 1	o -	e c061b5d884c2
 tests/run/every_panic_leak.kl	s 1	o -	e a21252c2a606
 tests/run/every_print.kl	s 1	o -	e 2a3cc46548af
 tests/run/every_seconds.kl	s 0	o 95636995b499	e -
-tests/run/every_several.kl	s 1	o -	e 6cd60f175b2f
+tests/run/every_several.kl	s 1	o -	e 7c567ba1fc84
 tests/run/every_threads_one/main.kl	s 1	o -	e 1ac252b0e2f4
 tests/run/every_threads_several/main.kl	s 1	o -	e 94696648e25a
 tests/run/exit_code.kl	s 1	o -	e 1f6d3a89e0b3
@@ -3485,6 +3521,11 @@ tests/run/private_fields/geo_parts.kl	s 1	o -	e ea2c28dd7183
 tests/run/private_fields/main.kl	s 1	o -	e 40582ed7ffc2
 tests/run/private_fields_methods/geo.kl	s 1	o -	e 47ed34dda54d
 tests/run/private_fields_methods/main.kl	s 1	o -	e 0adcd4e94346
+tests/run/queue.kl	s 0	o 770884a1d6bf	e -
+tests/run/queue_module/main.kl	s 1	o -	e aea28cf01fca
+tests/run/queue_module/queue.kl	s 0	o ae7bc43f7c6f	e -
+tests/run/queue_module/rx.kl	s 0	o 69e207212dfb	e -
+tests/run/queue_within.kl	s 1	o -	e 337a0e6e3ca1
 tests/run/r9h_reads_ok.kl	s 1	o -	e 7ac859598154
 tests/run/random_no_trng.kl	s 0	o 0c1456a0a9bc	e -
 tests/run/random_rng.kl	s 0	o a4f6a7c318cd	e -
@@ -3526,6 +3567,7 @@ tests/run/sh5g_static_placeholder.kl	s 1	o -	e 156a27143c32
 tests/run/sh5g_static_placeholder_beside.kl	s 0	o 0bef2b9d9ea7	e -
 tests/run/sh6s3_len_const_type.kl	s 1	o -	e 080e222a97bd
 tests/run/sh6s3_qualified_len.kl	s 1	o -	e 08012517e7c5
+tests/run/shared_structs.kl	s 1	o -	e 27ab6a33364e
 tests/run/shared_updates.kl	s 1	o -	e 3fd6b4d38856
 tests/run/shared_updates_fine.kl	s 1	o -	e 7108fd214e34
 tests/run/shared_updates_test.kl	s 0	o 565d9bcb1811	e -

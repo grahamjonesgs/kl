@@ -26236,3 +26236,24 @@ checker, which goes by the field's number, touch them.
   tests/hw/irq_every_order.kl. every_several.kl sees one handler inside another: A spins for 30,000 additions in its
   first five runs (100 of 100 runs of a faulty runtime caught, 1 of 40 before). At 100 MHz that is 2.1 ms at -O2 and
   7.2 ms at -O0 (7 and 24 cycles an addition in the emulator) of the 10 ms period.
+
+### 163.7 The stored answers
+
+Every record of expect.py, lspgold.py and frozen.py was judged on main (c4a9b4d0) merged into this branch: 9,461
+changed, 564 are new and 152 old keys are gone. Main's klc (int20's build) gives the records stored before.
+
+| records | cause | proof |
+|---|---|---|
+| 5,100 changed: `doc`, `doctest` | HQ3: five built-ins and the group "Shared queues" on the built-ins page, which every page and search index holds | both klcs' pages of the unedited programs compared: only added lines, the same ones each time, but for links where a program has a name of its own used there (`q`, `e`) |
+| 4,297 changed: `lsp` | HQ3: `queue` among the keywords a completion lists | both klcs' full answers: equal once that item is taken out |
+| 4 changed: `gen` of irq_call_errors, wait_change_errors, wait_change_every; a mutant of tests/fmt | HQ1: `wait NAME` is a form now, so the errors for a file broken there differ (`wait un`, `wait changelet`) | read |
+| 2 changed: quick_fix_no_shared_for_a_struct | R2: `shared var` is offered for a struct | read |
+| 8 changed | R2: methods_calls.kl and shared_errors.kl, whose refusals went | read; the tests are edited |
+| 8 changed: frozen probes | R2: the note on what a `shared` variable may hold; no second error for its use | both klcs' texts read; refused before and after |
+| 39 changed | the reviews' fixes: shared_updates_reach.kl (the note), every_several.kl, every_fast_tick.kl (edited) | read; 5 of them digests in tests/ir.sums |
+| 1 changed: `cli build hello.kl -o -` | klrt.c (HQ2's waits) in a linked program | its IR is the same |
+| 187 new, 152 gone, 2 changed | the guide's and README's programs moved by some lines, and new ones | paired by their text; both klcs give the same for each that moved |
+| 377 new | the new tests, examples/debounce.kl and lib/queue.kl: R2 73, HQ1 130, HQ2 92, later 82 | their own lines pass |
+
+**No digest of an unedited program's IR changed**, no record of a program that klc accepted became a refusal. Two traps: a KLK_LIB with another klrt.c makes an older klc refuse to run (give it its
+own library), and lspgold.py's rename sessions look in the folders above $TMPDIR, so that must not be a crowded one.
