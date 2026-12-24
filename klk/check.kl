@@ -933,6 +933,7 @@ pub fn check(c: Collected, diags: Diags, src: diag.Source) -> Ck {
     var ck = new_ck(c.g, diags, src, c.regions);
     // (From here the checker works lengths out itself: `give_lens`.)
     ck.g.len_hook = None;
+    ck.hir.reserve_for(&ck.g.tree);
     ck.check_globals();
     if ck.g.rec.on {
         top_level(&ck, "ide.top_level/check:check#1");
