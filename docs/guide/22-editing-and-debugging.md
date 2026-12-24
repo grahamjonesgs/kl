@@ -310,8 +310,8 @@ until it parses, since what doesn't parse can't be searched; nor can a
 name that also appears in code klc skipped because of another error
 (a function defined twice, an `impl` of a misspelled type): the message
 says where, and which error to fix first. Neither can a module's item
-when a file next to the module mentions the module but doesn't parse, or
-when the directory has more than 400 `.kl` files to look through. As a
+when a file next to it or using it mentions it but doesn't parse, or when the folders using it have
+more than 400 `.kl` files, or the project 10,000 (folders named `.x` aren't searched). As a
 last check, klc checks the program with the change made: it must have no
 new error, and every other name, an unknown one too, must still mean what
 it meant.

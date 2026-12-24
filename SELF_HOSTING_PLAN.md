@@ -26032,14 +26032,25 @@ folder to folder. The rest is as before: `choose` picks the programs and the mod
 loads, each is analysed, renamed in and checked again with the edits. A program's own item is renamed
 in another folder's file that uses the program as a module (`far_used`).
 
-- **Where it looks** is §149.4's: the client's folders, up to the nearest `.git`, or with none the
-  neighbouring folders. A client that names no folder: the open documents' own directories too, not
-  what is below them (one may be a home directory).
-- **The limits**: 400 `.kl` files in all the folders that use the module (`MAX_SCAN`, was one folder's),
-  and the search's 10,000 files or 4,000 folders. Past either the rename is refused. The design would
+- **Where it looks** (`scan_roots`, `far_uses`). First the project: the directory above the file with a `.git`,
+  or the highest of the client's folders that holds the file, the higher of the two; with neither, the highest one
+  above with a `.kl` file. Then the client's other folders. Last, with no `.git`, the folders beside the project
+  by §149.4's rule: tests/ beside an opened src/ is often the same program, but may be another project. A client
+  that names no folder: the open documents' own directories too, not what is below them (one may be a home directory).
+- **The limits**: 400 `.kl` files in all the folders that use the module (`MAX_SCAN`, was one folder's);
+  10,000 `.kl` files or 100,000 folders in the project, and in each other folder of the client's. Past them the
+  rename is refused, naming the folder and the limit. (MF1's 4,000 folders were too few: a checkout with a build's
+  target/ has 7,362, and an empty folder costs next to nothing to read.) Nothing is skipped by its name but `.x`. The design would
   have it go on with what was found and say so; an answer to a rename can't carry a warning, and the
-  files left out would be broken unseen. As before, a search cut short with no `use` by a path seen
-  goes ahead.
+  files left out would be broken unseen. As before, a search cut short with no `use` by a path seen goes ahead,
+  so one that comes later is missed, unseen: it takes over 10,000 files nearer than it.
+- **A folder beside the project stops nothing**: 2,000 files and 4,000 folders are read of each, all of them
+  level by level (50,000 folders in all), and what is past that is left out. A user of the module there is missed, unseen.
+- **Not searched**: folders named `.x` (.ci/t.kl), and links to folders; and with a `.git` in the file's own tree
+  and no client's folder above it, what is outside it (the program that has a submodule). A link to the changed
+  file itself is found, with the files beside the link.
+- **A broken `use`** (`use super.lib x;`, `usee super.x;`) in the project, in a file whose code names the module:
+  the rename is refused, as for a file beside the module. A misspelled `use` with no `super` isn't seen.
 - **An `impl`'s method** is searched for from its trait's file, not from the `impl`'s. This changes
   programs with no folder: F2 on `area` in one program's `impl` missed another program beside it with
   an `impl` of its own of the same trait, which no longer built. From the trait's file it was right.
@@ -26051,12 +26062,12 @@ in another folder's file that uses the program as a module (`far_used`).
 ### 162.2 Completion
 
 lsp_complete.kl `use_path_names`. After `use `: the files beside, now the folders with a `.kl` file
-in them (at most three levels down) as `folder (geo)`, `super` in a module below the program's directory (or
-opened alone, with a `.kl` file above it), and klc's libraries. After `use geo.` or `use super.`: that
+in them (at most three levels down) as `folder (geo)`, `super` where the folder above
+has a `.kl` file or another folder with one, and klc's libraries. After `use geo.` or `use super.`: that
 folder's modules and folders. After a path that names a module, `use shapes.`, its `pub` items, each
 inserted as the list a `use` takes: `Rect` gives `use shapes.{Rect}`. (MF1 had made that empty: the
-item by itself would be a file shapes/Rect.kl.) `super.` in the program's own file gives nothing: it
-is an error there.
+item by itself would be a file shapes/Rect.kl.) A program goes up as a module does: `use super.src.util;`
+in tests/t.kl.
 
 A file added, moved or removed needs nothing new: an analysis records each path it looked for, found
 or not, with its folder (§89), and is made again when one changes. tests/lsp/mod.rs `folders_paths` holds that.
@@ -26081,4 +26092,4 @@ pages of a program with no folder and no `as` are the same bytes.
   is seed 2, older than PF1), so it is for pf3's conversion to add.
 - **lspgold.py** leaves a `use`'s folders and `super` out of a digest, as it does the files beside the
   document (`no_modules`), so a folder added to tests/run changes no record there. What it leaves out it checks: the folders
-  against the disk (`folders_problem`). A folder's own listing (`use geo.`) is kept.
+  and `super` against the disk (`folders_problem`, `super_problem`; lspgold_test.py). A folder's own listing (`use geo.`) is kept.

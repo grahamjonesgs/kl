@@ -977,7 +977,8 @@ fn nav_li(out: *String, current: str, file: str, label: str) {
 
 /// The folder of page `p`'s module as a path (`geo/solid`), "" for none.
 fn folder(set: *const Set, p: i64) -> String {
-    let n = set.pages[p].name[..];
+    // (A program's name may have a dot, geo.x.kl's: no folder.)
+    let n = if set.pages[p].m == 0 { "" } else { set.pages[p].name[..] };
     var d = n.len;
     while d > 0 && n[d - 1] != '.' {
         d -= 1;

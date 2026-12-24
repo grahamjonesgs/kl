@@ -306,6 +306,7 @@ def no_modules(m, wants=None):
     if not why and wants and json.dumps(o.get('id')) in wants:
         why = listing_incomplete(listing, *wants[json.dumps(o.get('id'))])
         why = why or folders_problem(folders, wants[json.dumps(o.get('id'))][0])
+        why = why or super_problem(sum(is_super(x) for x in items), wants[json.dumps(o.get('id'))][0])
     return json.dumps(o, ensure_ascii=False, separators=(',', ':')).encode(), why
 
 
@@ -317,31 +318,50 @@ def is_super(x):
     return x.get('kind') == 14 and x.get('label') == 'super'
 
 
+def holds_kl(q, deep):
+    """Has the directory `q` a `.kl` file, or one of those in it, `deep` levels down at most (klk's)?"""
+    try:
+        es = list(os.scandir(q))
+    except OSError:
+        return False
+    if any(e.name.endswith('.kl') and len(e.name) > 3 and e.name[0] != '.' for e in es):
+        return True
+    return deep > 1 and any(e.is_dir(follow_symlinks=False) and plain_name(e.name) and holds_kl(e.path, deep - 1) for e in es)
+
+
+def plain_name(n):
+    return NAME.fullmatch(n) and n not in KEYWORDS
+
+
 def folders_problem(folders, doc):
     """What is wrong with an import completion's folders: each `D` with detail `folder (D)`, sorted
     and once each, and those directories beside the document that have a `.kl` file at most two
     levels below them and a name a `use` can have. None when nothing is."""
-    d = os.path.dirname(doc)
     got = [str(x.get('label', '')) for x in folders]
     for x in folders:
         if x.get('detail') != f'folder ({x.get("label")})':
             return f'the folder {x.get("label")!r} has detail {x.get("detail")!r}'
-
-    def holds(q, deep):
-        try:
-            es = list(os.scandir(q))
-        except OSError:
-            return False
-        if any(e.name.endswith('.kl') and len(e.name) > 3 and e.name[0] != '.' for e in es):
-            return True
-        return deep > 1 and any(e.is_dir(follow_symlinks=False) and NAME.fullmatch(e.name) and holds(e.path, deep - 1) for e in es)
     try:
-        want = sorted(e.name for e in os.scandir(d) if e.is_dir() and NAME.fullmatch(e.name) and holds(e.path, 3))
+        want = sorted(e.name for e in os.scandir(os.path.dirname(doc)) if e.is_dir() and plain_name(e.name) and holds_kl(e.path, 3))
     except OSError:
         return None
-    # (A keyword names no folder in a `use`.)
-    want = [n for n in want if n in got or n not in KEYWORDS]
     return None if got == want else f'the folders are {got!r}, not {want!r}'
+
+
+def super_problem(n, doc):
+    """What is wrong with an import completion's `super` items, `n` of them: one where the folder
+    above the document's has a `.kl` file or another folder with one. None when nothing is."""
+    d = os.path.dirname(doc)
+    above = os.path.dirname(d)
+    if not d or above == d:
+        want = 0
+    else:
+        try:
+            es = list(os.scandir(above))
+        except OSError:
+            return None
+        want = int(holds_kl(above, 1) or any(e.is_dir(follow_symlinks=False) and e.name != os.path.basename(d) and plain_name(e.name) and holds_kl(e.path, 2) for e in es))
+    return None if n == want else f'`super` is there {n} times, not {want}'
 
 
 def listing_problem(listing):

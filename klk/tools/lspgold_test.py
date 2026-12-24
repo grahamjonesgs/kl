@@ -6,8 +6,10 @@ sample, --respec's argument check, and the warning for a dropped fixture spec.
 """
 import contextlib
 import io
+import json
 import os
 import sys
+import tempfile
 import unittest
 
 sys.dont_write_bytecode = True
@@ -48,6 +50,35 @@ class Args(unittest.TestCase):
         a = self.A()
         a.respec = ['fault gen tests/x.kl=C3: lazy restore']
         self.assertEqual(lspgold.respecs(a), {'fault gen tests/x.kl': 'C3: lazy restore'})
+
+
+class Listing(unittest.TestCase):
+    """What is left out of an import completion's digest is checked against the disk."""
+
+    def setUp(self):
+        self.t = tempfile.TemporaryDirectory()
+        self.addCleanup(self.t.cleanup)
+        for f in ('p/main.kl', 'p/util.kl', 'p/geo/a.kl', 'p/match/a.kl', 'p/docs/x.txt', 'q/deep/b.kl'):
+            f = os.path.join(self.t.name, f)
+            os.makedirs(os.path.dirname(f), exist_ok=True)
+            open(f, 'w').close()
+        self.doc = os.path.join(self.t.name, 'p/main.kl')
+
+    def why(self, *extra):
+        items = [{'label': 'util', 'kind': 9, 'detail': 'module (util.kl)'}, *extra, {'label': 'os', 'kind': 9, 'detail': "klc's library (lib/os.kl)"}]
+        m = json.dumps({'jsonrpc': '2.0', 'id': 1, 'result': items}, separators=(',', ':')).encode()
+        got, why = lspgold.no_modules(m, {'1': (self.doc, (self.doc,))})
+        self.assertEqual([x['label'] for x in json.loads(got)['result']], ['os'])
+        return why
+
+    def test_folders_and_super(self):
+        def folder(n):
+            return {'label': n, 'kind': 19, 'detail': f'folder ({n})'}
+        up = {'label': 'super', 'kind': 14, 'detail': 'the folder above'}
+        self.assertIsNone(self.why(folder('geo'), up))
+        self.assertIn('the folders are', self.why(up))
+        self.assertIn('the folders are', self.why(folder('geo'), folder('match'), up))
+        self.assertIn('`super`', self.why(folder('geo')))
 
 
 class Dropped(unittest.TestCase):

@@ -2328,6 +2328,10 @@ pub fn folders_users() -> Result<(), String> {
         ("lib/size.kl", "pub fn unit() -> i64 {\n    1\n}\n"),
         ("app/main.kl", "use super.lib.size;\n\nfn main() {\n    print(size.unit(;\n}\n"),
     ];
+    let wrong: Files = &[
+        ("lib/size.kl", "pub fn unit() -> i64 {\n    1\n}\n"),
+        ("app/t.kl", "use super.lib size;\n\nfn main() {\n    print(size.unit());\n}\n"),
+    ];
     // (The program is the module of a program in another folder.)
     let own: Files = &[
         ("main.kl", "pub fn part() -> i64 {\n    1\n}\n\nfn main() {\n    print(part());\n}\n"),
@@ -2344,6 +2348,7 @@ pub fn folders_users() -> Result<(), String> {
         ("an impl's method", traits, "a/sq.kl", "area", Ok(all)),
         ("a method's call", traits, "b/main.kl", "area", Ok(all)),
         ("a user with a syntax error", broken, "lib/size.kl", "unit", Err("main.kl has a syntax error")),
+        ("a user whose `use` is broken", wrong, "lib/size.kl", "unit", Err("t.kl mentions `size` and has a syntax error")),
         ("a program's own function", own, "main.kl", "part", Ok(&["main.kl", "t/check.kl"])),
     ];
     for (i, (what, files, in_, from, want)) in cases.iter().enumerate() {
@@ -2389,15 +2394,72 @@ pub fn folders_users() -> Result<(), String> {
     Ok(())
 }
 
+/// How far a rename looks for a file that uses the module (SELF_HOSTING_PLAN §162.1), the client's
+/// folder named: past thousands of folders without a `.kl` file (a build's), whether in the project or
+/// in the one beside it; and refused, saying what is too big, past 10,000 `.kl` files. A link to the
+/// module's file is found.
+pub fn folders_search() -> Result<(), String> {
+    let base = std::env::temp_dir().join(format!("kl-lsp-search-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    let util = "pub fn top() -> i64 {\n    1\n}\n";
+    let user = "use super.lib.util;\n\nfn main() {\n    print(util.top());\n}\n";
+    let put = |p: &str, t: &str| {
+        let f = base.join(p);
+        std::fs::create_dir_all(f.parent().unwrap()).and_then(|()| std::fs::write(&f, t)).map_err(|e| e.to_string())
+    };
+    put("proj/lib/util.kl", util)?;
+    put("proj/app/main.kl", user)?;
+    put("proj/near/main.kl", "use util;\n\nfn main() {\n    print(util.top());\n}\n")?;
+    std::os::unix::fs::symlink("../lib/util.kl", base.join("proj/near/util.kl")).map_err(|e| e.to_string())?;
+    put("web/a/tool.kl", "use super.b.c;\n\nfn main() {}\n")?;
+    for i in 0..4200 {
+        for top in ["proj/target", "web/node_modules"] {
+            std::fs::create_dir_all(base.join(format!("{top}/d{i}"))).map_err(|e| e.to_string())?;
+        }
+    }
+    let root = format!("file://{}/proj", base.display());
+    let ask = |id: u32| {
+        let mut s = Session::start();
+        let r = (|| {
+            s.request(1, "initialize", &format!(r#"{{"processId":null,"capabilities":{{}},"rootUri":{}}}"#, q(&root)))?;
+            s.notify("initialized", "{}");
+            let u = format!("{root}/lib/util.kl");
+            open(&mut s, &u, util);
+            Ok::<_, String>(result(s.request(id, "textDocument/rename", &rename_at(&u, pos(util, "top", 0, 0), "zed"))))
+        })();
+        let _ = s.child.kill();
+        let _ = s.child.wait();
+        r
+    };
+    let r = (|| {
+        let r: Result<Json, String> = ask(2)?;
+        has("many folders", &r?.to_string(), &["lib/util.kl", "app/main.kl", "near/main.kl"])?;
+        for i in 0..10_001 {
+            if i % 1000 == 0 {
+                std::fs::create_dir_all(base.join(format!("proj/gen/{}", i / 1000))).map_err(|e| e.to_string())?;
+            }
+            std::fs::write(base.join(format!("proj/gen/{}/f{i}.kl", i / 1000)), "").map_err(|e| e.to_string())?;
+        }
+        match ask(3)? {
+            Ok(r) => Err(format!("too many files: renamed, not refused: {r}")),
+            Err(msg) => has("too many files", &msg, &["may use util.kl", "/proj has more than 10000 .kl files", "open a smaller folder"]),
+        }
+    })();
+    let _ = std::fs::remove_dir_all(&base);
+    r
+}
+
 /// Completion after `use`, `use geo.`, `use super.` and `use geo.shapes.`, and a file added to a
 /// folder, then moved: the program that uses it is analysed again.
 pub fn folders_paths() -> Result<(), String> {
     let dir = std::env::temp_dir().join(format!("kl-lsp-paths-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     let main = "use geo.shapes;\n\nfn main() {\n    print(shapes.one());\n}\n";
+    // (A program below the project's top goes up from its folder.)
+    let test = "use super.near;\n\nfn main() {\n    print(near.N);\n}\n";
     let shapes = "use solid.cube;\n\npub fn one() -> i64 {\n    cube.side()\n}\n";
     let cube = "pub fn side() -> i64 {\n    1\n}\n";
-    for (p, t) in [("main.kl", main), ("near.kl", "pub let N: i64 = 1;\n"), ("geo/solid/cube.kl", cube), ("docs/note.txt", "no module\n")] {
+    for (p, t) in [("main.kl", main), ("near.kl", "pub let N: i64 = 1;\n"), ("t/t.kl", test), ("geo/solid/cube.kl", cube), ("docs/note.txt", "no module\n")] {
         let f = dir.join(p);
         std::fs::create_dir_all(f.parent().unwrap()).map_err(|e| e.to_string())?;
         std::fs::write(&f, t).map_err(|e| e.to_string())?;
@@ -2407,7 +2469,7 @@ pub fn folders_paths() -> Result<(), String> {
     let r = (|| {
         s.request(1, "initialize", &format!(r#"{{"processId":null,"capabilities":{{}},"rootUri":{}}}"#, q(&root)))?;
         s.notify("initialized", "{}");
-        let (m, g) = (format!("{root}/main.kl"), format!("{root}/geo/shapes.kl"));
+        let (m, g, t) = (format!("{root}/main.kl"), format!("{root}/geo/shapes.kl"), format!("{root}/t/t.kl"));
         open(&mut s, &m, main);
         has("no geo/shapes.kl", &s.latest_diagnostics(&m)?, &["geo/shapes.kl"])?;
         // Added; its folder solid/ is there.
@@ -2420,21 +2482,26 @@ pub fn folders_paths() -> Result<(), String> {
         again(&mut s, &m, &format!("{main}\n"));
         has("geo/shapes.kl added", &s.latest_diagnostics(&m)?, &[r#""diagnostics":[]"#])?;
         open(&mut s, &g, shapes);
+        open(&mut s, &t, test);
         let mut id = 10;
         for (uri, line, want, not) in [
-            (&m, "use ", &[r#""label":"near""#, r#""label":"geo""#, r#""kind":19"#, r#""label":"os""#][..], &[r#""label":"super""#, r#""label":"docs""#][..]),
+            (&m, "use ", &[r#""label":"near""#, r#""label":"geo""#, r#""kind":19"#, r#""label":"os""#][..], &[r#""label":"docs""#][..]),
             (&m, "use geo.", &[r#""label":"shapes""#, r#""label":"solid""#], &[r#""label":"near""#, r#""label":"os""#]),
             (&m, "use geo.so", &[r#""label":"solid""#], &[]),
             (&m, "use geo.solid.", &[r#""label":"cube""#], &[r#""label":"shapes""#]),
             (&m, "use geo.solid.cube.", &[r#""insertText":"{side}""#], &[]),
             (&m, "use near.", &[r#""insertText":"{N}""#], &[]),
-            (&m, "use super.", &[], &[r#""label""#]),
+            (&m, "use super.", &[r#""detail":"folder (super."#], &[]),
+            (&t, "use ", &[r#""label":"super""#], &[]),
+            (&t, "use super.", &[r#""label":"near""#, r#""label":"geo""#], &[]),
+            (&t, "use super.geo.", &[r#""label":"shapes""#], &[]),
+            (&t, "use super.near.", &[r#""insertText":"{N}""#], &[]),
             (&m, "use nothing.", &[], &[r#""label""#]),
             (&g, "use ", &[r#""label":"super""#, r#""label":"solid""#], &[r#""label":"near""#]),
-            (&g, "use super.", &[r#""label":"near""#, r#""label":"geo""#], &[r#""label":"super""#]),
+            (&g, "use super.", &[r#""label":"near""#, r#""label":"geo""#], &[]),
             (&g, "use super.near.", &[r#""insertText":"{N}""#], &[]),
         ] {
-            let text = if *uri == m { main } else { shapes };
+            let text = if *uri == m { main } else if *uri == t { test } else { shapes };
             again(&mut s, uri, &format!("{line}\n{text}"));
             id += 1;
             let c = s.request(id, "textDocument/completion", &at(uri, (0, line.len())))?;

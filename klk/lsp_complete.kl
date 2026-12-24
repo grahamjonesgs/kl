@@ -15,7 +15,6 @@
 //! check and ide for what the index recorded.
 use diag;
 use textfmt;
-use ast.{Item};
 use lexer.{Tok};
 use types;
 use types.{Tys, Type, View, IntTy, BuiltinStruct, Builtin};
@@ -1394,7 +1393,7 @@ fn module_names(a: *const Analysis) -> [dyn]Json {
         out.push(item(n.stem[..], CI_MODULE, format("module (", n.file, ")"), ""));
     }
     folders_in(dir[..], "", &out);
-    if goes_up(a, dir[..]) {
+    if goes_up(dir[..]) {
         out.push(item("super", CI_KEYWORD, format("the folder above"), ""));
     }
     for ln in modules.LIBRARY_NAMES.iter() {
@@ -1437,7 +1436,7 @@ fn use_path_names(a: *Analysis, uri: str, rest: str, off: i64, target: str) -> [
         let w = format(unicode.trim(name[..]));
         name = [];
         up = up && w == "super";
-        if !plain_name(w[..]) || (w == "super" && !(up && below_top(a, dir[..]))) {
+        if !plain_name(w[..]) || (w == "super" && !up) {
             return out;
         }
         append(&path, if path.len > 0 { "." } else { "" }, w);
@@ -1451,7 +1450,7 @@ fn use_path_names(a: *Analysis, uri: str, rest: str, off: i64, target: str) -> [
     }
     folders_in(dir[..], path[..], &out);
     if up {
-        if goes_up(a, dir[..]) {
+        if goes_up(dir[..]) {
             out.push(item("super", CI_KEYWORD, format("the folder above"), ""));
         }
         return out;
@@ -1496,30 +1495,26 @@ fn plain_name(w: str) -> bool {
     true
 }
 
-/// Offer `super` for the folder `dir`: a `use` may go up from it, and something is there.
-fn goes_up(a: *const Analysis, dir: str) -> bool {
-    below_top(a, dir) && has_kl(parent_of(dir).unwrap_or(""))
-}
-
-/// May the document's `use` go up from the folder `dir` (`super.`): it is below the directory of
-/// the document's program, or the document is a module opened alone.
-fn below_top(a: *const Analysis, dir: str) -> bool {
+/// Offer `super` for the folder `dir`: the folder above it has a `.kl` file, or another folder with one
+/// (a `use` may go up from any folder, the program's own too: tests/ beside src/).
+fn goes_up(dir: str) -> bool {
     let above = parent_of(dir).unwrap_or("");
-    if above.len == 0 || above == dir || a.mm.list.len == 0 {
+    if above.len == 0 || above == dir {
         return false;
     }
-    if a.home() > 0 {
-        let top = a.mm.list[0].dir[..];
-        return dir.len > top.len && dir[..top.len] == top;
+    if has_kl(above) {
+        return true;
     }
-    for it in a.m.items.iter() {
-        if let Item.Fn(f) = *it {
-            if f.method.is_none() && a.sy.text(f.name.name) == "main" {
-                return false;
+    let Ok(es) = fs.read_dir(above) else { return false };
+    let own = file_name(dir);
+    for e in es.iter() {
+        if let fs.FileKind.Dir = e.kind {
+            if e.name != own && plain_name(e.name[..]) && holds_kl(paths.join(above, e.name[..])[..], 2) {
+                return true;
             }
         }
     }
-    true
+    false
 }
 
 /// Pushes the folders in `dir` that a `use` can go through: those with a `.kl` file, or with a
@@ -1693,6 +1688,13 @@ fn use_list(a: *Analysis, uri: str, name: str, off: i64, target: str) -> [dyn]Js
         if modules.context_name(&p.mm.list[p.home()], &p.mm.list[k]) == name {
             m = k;
             break;
+        }
+    }
+    // (`use super.geo.sh;` in geo/: the module is `sh`. The file's `use` on that line leads to it.)
+    let at = p.base() + ls;
+    for u in p.mm.list[p.home()].uses.iter() {
+        if m < 0 && u.span.lo as i64 >= at && u.span.lo as i64 <= at + 4 {
+            m = u.dep.unwrap_or(-1);
         }
     }
     if m <= 0 {

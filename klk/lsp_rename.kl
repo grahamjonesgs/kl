@@ -2523,11 +2523,18 @@ struct FarUse {
     path: String,
     written: String,
     key: String,
+    /// Not a `use` as it should be written, in a file that names the module (`far_uses_of`).
+    broken: bool,
 }
 
-/// How many `.kl` files and directories `far_uses` reads.
+/// How many `.kl` files and directories `far_uses` reads of the project, and of each of the client's
+/// other folders (a directory without a `.kl` file costs little: 7,000 of a build's take 0.1 s).
 let FAR_FILES: i64 = 10000;
-let FAR_DIRS: i64 = 4000;
+let FAR_DIRS: i64 = 100000;
+/// And of each folder beside the project, and of all of those.
+let NEAR_FILES: i64 = 2000;
+let NEAR_DIRS: i64 = 4000;
+let NEAR_ALL: i64 = 50000;
 
 /// May `text` have a `use` of a module by a path (`use a.b`)? Read as bytes, so that most files
 /// needn't be lexed; a comment inside the `use` counts as one.
@@ -2568,20 +2575,31 @@ fn skip_ws(t: str, from: i64) -> i64 {
 }
 
 /// Adds the `use`s by a path of the file `path`, its text `text`, to `out`: from its tokens, so a
-/// syntax error elsewhere in it hides none.
-fn far_uses_of(path: str, text: str, out: *[dyn]FarUse) {
-    if !may_use_far(text) {
+/// syntax error elsewhere in it hides none. In a file that names the module of `decl` in its
+/// code, a `use` or a `super.` that isn't written as one should be counts as a `use` of it: nobody can
+/// tell what it names, and the rename refuses the file (`programs_using`).
+fn far_uses_of(path: str, text: str, decl: *const Decl, out: *[dyn]FarUse) {
+    if !may_use_far(text) && (decl.stem.len == 0 || !has_word(text, decl.stem[..])) {
         return;
     }
+    var named = false;
+    var broken = false;
     var d = Diags.new();
     var sy = Syms.new();
     let (t, _) = textfmt.lossy(text);
     let toks = lexer.lex(t[..], 0, &d, &sy);
+    for t in toks.iter() {
+        if let Tok.Ident(w) = t.tok {
+            named = named || sy.text(w) == decl.stem;
+        }
+    }
     var i = 0;
     while i + 3 < toks.len {
         i += 1;
         let Tok.Ident(u) = toks[i - 1].tok else { continue };
         if sy.text(u) != "use" {
+            // (`usee super.x;`: a `super.` in a `use` was read with it, below.)
+            broken = broken || (sy.text(u) == "super" && toks[i].tok == Tok.Dot);
             continue;
         }
         var words: [dyn]String = [];
@@ -2601,6 +2619,7 @@ fn far_uses_of(path: str, text: str, out: *[dyn]FarUse) {
             }
             i += 1;
         }
+        broken = broken || (words.len > 0 && !ends_use(toks[..], i));
         if words.len < 2 {
             continue;
         }
@@ -2616,17 +2635,48 @@ fn far_uses_of(path: str, text: str, out: *[dyn]FarUse) {
         append(&rel, ".kl");
         let dir = format(paths.parent(path).unwrap_or(""));
         let file = paths.absolute(if dir.len > 0 { dir[..] } else { "/" }, rel[..]);
-        out.push(FarUse { path: format(path), written: written, key: file_key(file[..]) });
+        out.push(FarUse { path: format(path), written: written, key: file_key(file[..]), broken: false });
+    }
+    if broken && named {
+        out.push(FarUse { path: format(path), written: [], key: decl.key.clone(), broken: true });
     }
 }
 
-/// Where `far_uses` looks from for files that may use `decl`'s module: the higher of the highest
-/// client's folder (`roots`) that holds it and the nearest directory above it with a `.git`; with no
-/// `.git`, for that, the highest one that has a `.kl` file, or the one above that if another
-/// directory in it has some too (src/ and tests/ side by side), or else the next one up by the same
-/// rule (lib/geo/ and app/). No further, or a home directory with programs in it would be read
-/// whole.
-fn scan_root(decl: str, roots: []const String) -> String {
+/// Is what follows a `use`'s path at token `i` what may: `;`, `as`, or `.{` and a list to its `}`?
+fn ends_use(toks: []const Token, from: i64) -> bool {
+    var i = from;
+    if i >= toks.len {
+        return false;
+    }
+    if toks[i].tok == Tok.Semi || toks[i].tok == Tok.As {
+        return true;
+    }
+    if toks[i].tok != Tok.Dot || i + 1 >= toks.len || toks[i + 1].tok != Tok.LBrace {
+        return false;
+    }
+    i += 2;
+    while i < toks.len && (is_ident_tok(toks[i].tok) || toks[i].tok == Tok.Comma || toks[i].tok == Tok.As) {
+        i += 1;
+    }
+    i < toks.len && toks[i].tok == Tok.RBrace
+}
+
+/// The file whose users are looked for: its module's name ("" where a broken `use` is of no
+/// interest) and its identity (`file_key`).
+struct Decl {
+    stem: String,
+    key: String,
+}
+
+/// Where `far_uses` looks for files that may use `decl`'s module: the project, whose files must all
+/// be read, and the folder above it whose other folders are read too, as far as their limits go (the
+/// project itself for none). The project is the nearest directory above the file with a `.git`, or
+/// the highest of the client's folders (`roots`) that holds it, the higher of the two; with neither,
+/// the highest directory above with a `.kl` file. The second is only looked for without a `.git`:
+/// that highest one with a `.kl` file, or the one above it if another directory in it has some too
+/// (src/ and tests/ side by side), or else the next one up by the same rule (lib/geo/ and app/). No
+/// further, or a home directory with programs in it would be read whole.
+fn scan_roots(decl: str, roots: []const String) -> (String, String) {
     var d = format(paths.parent(decl).unwrap_or(""));
     var top: String = [];
     for i in 0..roots.len {
@@ -2651,6 +2701,7 @@ fn scan_root(decl: str, roots: []const String) -> String {
         }
         d = format(paths.parent(d[..]).unwrap_or(""));
     }
+    let project = if top.len > 0 && (!git || top.len < best.len) { top.clone() } else { best.clone() };
     if !git {
         var but = best.clone();
         for _ in 0..2 {
@@ -2665,7 +2716,10 @@ fn scan_root(decl: str, roots: []const String) -> String {
             but = up;
         }
     }
-    if top.len > 0 && top.len < best.len { top } else { best }
+    if git || best.len > project.len {
+        best = project.clone();
+    }
+    (project, best)
 }
 
 /// Is the directory `d` `root`, or under it?
@@ -2691,99 +2745,155 @@ fn beside_has_kl(dir: str, but: str, deep: i64) -> bool {
     false
 }
 
-/// The `use`s by a path in the open documents and in the `.kl` files under `scan_root` and the
-/// client's folders (`roots`; not in
-/// directories named `.x`, nor through links to directories; a client that names no folder: in the
-/// open documents' directories too), and whether every one was read: not
-/// past `FAR_FILES` files or `FAR_DIRS` directories. The nearest are read first: what is under
-/// `decl`'s own directory, then the rest of the one above it, and so on.
-fn far_uses(open: []const OpenRef, decl: str, roots: []const String) -> ([dyn]FarUse, bool) {
+/// Reads the directory `dir`: adds its directories to `dirs` (not `done`, which has been read, nor
+/// those named `.x`, nor links to directories) and its files' `use`s by a path to `out`; the number of
+/// its `.kl` files. A link to the file `decl` counts as a `use` of it: the files beside the link can use it.
+fn far_dir(dir: str, done: str, open: []const OpenRef, decl: *const Decl, dirs: *[dyn]String, out: *[dyn]FarUse) -> i64 {
+    var files = 0;
+    let Ok(es) = fs.read_dir(dir) else { return 0 };
+    for e in es.iter() {
+        let n = e.name[..];
+        let p = paths.join(dir, n);
+        if let fs.FileKind.Dir = e.kind {
+            if n[0] != '.' && p != done {
+                dirs.push(p);
+            }
+            continue;
+        }
+        if n.len <= 3 || n[n.len - 3..] != ".kl" {
+            continue;
+        }
+        files += 1;
+        if let fs.FileKind.Symlink = e.kind {
+            if file_key(p[..]) == decl.key {
+                out.push(FarUse { path: p, written: [], key: decl.key.clone(), broken: false });
+                continue;
+            }
+        }
+        var is_open = false;
+        for d in open.iter() {
+            if d.path == p {
+                is_open = true;
+            }
+        }
+        if !is_open {
+            if let Ok(t) = os.read_file(p[..]) {
+                far_uses_of(p[..], t[..], decl, out);
+            }
+        }
+    }
+    files
+}
+
+/// Reads the directory `top` with all under it, nearest `from` first: what is under `from`, a
+/// directory in it, then the rest of the one above that, and so on. What it stopped at, if it
+/// did (`FAR_FILES`, `FAR_DIRS`), for a message.
+fn far_project(top: str, from: str, open: []const OpenRef, decl: *const Decl, out: *[dyn]FarUse) -> Option<String> {
+    var dirs: [dyn]String = [];
+    var up = format(from);
+    dirs.push(up.clone());
+    var files = 0;
+    var at = 0;
+    var done: String = [];
+    loop {
+        if at == dirs.len {
+            if up == top || up == "/" || up.len == 0 {
+                return None;
+            }
+            done = up;
+            up = format(paths.parent(done[..]).unwrap_or(""));
+            dirs.push(up.clone());
+        }
+        let dir = take(&dirs[at]);
+        at += 1;
+        files += far_dir(dir[..], done[..], open, decl, &dirs, out);
+        let (shown, _) = textfmt.lossy(top);
+        if files > FAR_FILES {
+            return Some(format(shown, " has more than ", FAR_FILES, " .kl files"));
+        }
+        if dirs.len > FAR_DIRS {
+            return Some(format(shown, " has more than ", FAR_DIRS, " folders"));
+        }
+    }
+}
+
+/// Reads the folders beside `project` up to `top` (`scan_roots`), all of them level by level, so that
+/// a big one doesn't keep klc from a small one. They may be other projects: what is past
+/// `NEAR_FILES` and `NEAR_DIRS` in one is left out, and neither that nor a broken `use` in one stops
+/// the rename.
+fn far_near(project: str, top: str, open: []const OpenRef, decl: *const Decl, out: *[dyn]FarUse) {
+    var dirs: [dyn]String = [];
+    // For each of `dirs`, which folder beside the project it is in; for each of those, what was read.
+    var of: [dyn]i64 = [];
+    var n_files: [dyn]i64 = [];
+    var n_dirs: [dyn]i64 = [];
+    var up = format(project);
+    while up != top && up != "/" && up.len > 0 {
+        let done = up;
+        up = format(paths.parent(done[..]).unwrap_or(""));
+        let _ = far_dir(up[..], done[..], open, decl, &dirs, out);
+    }
+    while of.len < dirs.len {
+        of.push(of.len);
+        n_files.push(0);
+        n_dirs.push(1);
+    }
+    var at = 0;
+    while at < dirs.len && at < NEAR_ALL {
+        let w = of[at];
+        let dir = take(&dirs[at]);
+        at += 1;
+        if n_files[w] > NEAR_FILES {
+            continue;
+        }
+        n_files[w] += far_dir(dir[..], "", open, decl, &dirs, out);
+        while of.len < dirs.len {
+            if n_dirs[w] < NEAR_DIRS {
+                n_dirs[w] += 1;
+                of.push(w);
+            } else {
+                let _ = dirs.pop();
+            }
+        }
+    }
+}
+
+/// The `use`s by a path in the open documents and in the `.kl` files of the project, of the client's
+/// other folders (`roots`) and of the folders beside the project (`scan_roots`); a client that names
+/// no folder: in the open documents' directories too. And what kept klc from reading the
+/// project or a client's folder whole, if something did.
+fn far_uses(open: []const OpenRef, file: str, roots: []const String) -> ([dyn]FarUse, Option<String>) {
+    let decl = Decl { stem: format(paths.file_stem(file).unwrap_or("")), key: file_key(file) };
     var out: [dyn]FarUse = [];
     for d in open.iter() {
-        far_uses_of(d.path[..], d.text[..], &out);
+        far_uses_of(d.path[..], d.text[..], &decl, &out);
     }
-    let root = scan_root(decl, roots);
+    let (project, top) = scan_roots(file, roots);
+    var cut = far_project(project[..], paths.parent(file).unwrap_or(""), open, &decl, &out);
+    // The client's folders elsewhere (one inside another is read twice).
+    for i in 0..roots.len {
+        let root = paths.absolute("/", roots[i][..]);
+        if cut.is_none() && !under(root[..], project[..]) {
+            cut = far_project(root[..], root[..], open, &decl, &out);
+        }
+    }
+    if cut.is_some() {
+        return (out, cut);
+    }
     if roots.len == 0 {
         // (What is beside a document, not what is under it: it may be in a home directory.)
         var seen = collections.StrSet.new();
         for d in open.iter() {
             let dir = paths.parent(d.path[..]).unwrap_or("");
-            if dir.len > 0 && !under(dir, root[..]) && seen.insert(dir) {
-                if let Ok(ps) = listed(d.path[..], "") {
-                    for p in ps.iter() {
-                        if let Ok(t) = os.read_file(p[..]) {
-                            far_uses_of(p[..], t[..], &out);
-                        }
-                    }
-                }
+            if dir.len > 0 && !under(dir, project[..]) && seen.insert(dir) {
+                var below: [dyn]String = [];
+                let _ = far_dir(dir, "", open, &decl, &below, &out);
             }
         }
     }
-    var dirs: [dyn]String = [];
-    // The directory to read next with all under it, and the one in it that has been read.
-    var up = format(paths.parent(decl).unwrap_or(""));
-    var done: String = [];
-    dirs.push(up.clone());
-    var files = 0;
-    var at = 0;
-    var next = 0;
-    loop {
-        if at == dirs.len {
-            if up == root || up == "/" || up.len == 0 {
-                // The client's folders elsewhere, then (one inside another is read twice).
-                while next < roots.len && under(paths.absolute("/", roots[next][..])[..], root[..]) {
-                    next += 1;
-                }
-                if next == roots.len {
-                    break;
-                }
-                dirs.push(paths.absolute("/", roots[next][..]));
-                next += 1;
-            } else {
-                done = up;
-                up = format(paths.parent(done[..]).unwrap_or(""));
-                dirs.push(up.clone());
-            }
-        }
-        if at >= FAR_DIRS {
-            return (out, false);
-        }
-        let dir = dirs[at].clone();
-        at += 1;
-        if dir.len == 0 {
-            continue;
-        }
-        let Ok(es) = fs.read_dir(dir[..]) else { continue };
-        for e in es.iter() {
-            let n = e.name[..];
-            let p = paths.join(dir[..], n);
-            if let fs.FileKind.Dir = e.kind {
-                if n[0] != '.' && p != done {
-                    dirs.push(p);
-                }
-                continue;
-            }
-            if n.len <= 3 || n[n.len - 3..] != ".kl" {
-                continue;
-            }
-            files += 1;
-            if files > FAR_FILES {
-                return (out, false);
-            }
-            var is_open = false;
-            for d in open.iter() {
-                if d.path == p {
-                    is_open = true;
-                }
-            }
-            if !is_open {
-                if let Ok(t) = os.read_file(p[..]) {
-                    far_uses_of(p[..], t[..], &out);
-                }
-            }
-        }
-    }
-    (out, true)
+    let near = Decl { stem: [], key: decl.key.clone() };
+    far_near(project[..], top[..], open, &near, &out);
+    (out, None)
 }
 
 /// The files a rename of an item of `decl` may analyse, and their module graph.
@@ -2816,10 +2926,15 @@ fn users_of(decl: str, open: []const OpenRef, far: []const FarUse, stem_shown: s
                 let _ = keys.insert(g.nodes[j].key[..]);
             }
         }
-        let had = dirs.len;
+        let had = ps.len;
         for u in far.iter() {
             let dir = paths.parent(u.path[..]).unwrap_or("");
             if in_list_s(dirs[..], dir) || !keys.contains(u.key[..]) {
+                continue;
+            }
+            if u.broken {
+                // (To be refused; what is beside it says nothing.)
+                add_path(&ps, u.path[..]);
                 continue;
             }
             dirs.push(format(dir));
@@ -2832,7 +2947,7 @@ fn users_of(decl: str, open: []const OpenRef, far: []const FarUse, stem_shown: s
                 add_path(&ps, p[..]);
             }
         }
-        if dirs.len == had {
+        if ps.len == had {
             return Ok(Users { ps: ps, g: g, ix: ix });
         }
         let from = g.nodes.len;
@@ -3188,10 +3303,11 @@ fn rename_in(sv: *Server, p: *const Json) -> Result<Json, String> {
             let k = lsp_common.mod_at(&an[0], decl.lo as i64);
             // (The module's own file, a part's declaration too.)
             let Some(decl_file) = file_path(&an[0], lsp_base.own_file(&an[0], k)) else { return Err(format("the declaration is in klc's library")) };
-            let (far, whole) = far_uses(sv.open_docs()[..], decl_file[..], sv.roots[..]);
-            if far.len > 0 && !whole {
+            let (far, cut) = far_uses(sv.open_docs()[..], decl_file[..], sv.roots[..]);
+            // (No `use` by a path seen: as in a program without folders.)
+            if far.len > 0 && cut.is_some() {
                 let (shown, _) = textfmt.lossy(lsp_base.last_part(decl_file[..]));
-                return Err(format("klc can't tell which folders' files use ", shown, " (there are too many to read), so it won't rename `", t.name, "`: rename it by hand"));
+                return Err(format("klc can't look through all the files that may use ", shown, ": ", cut.unwrap(), ". So it won't rename `", t.name, "`: rename it by hand, or open a smaller folder in the editor"));
             }
             var doc_is_program = false;
             for it in an[0].m.items.iter() {
@@ -3650,7 +3766,8 @@ test fn rename_review_fixups_graph() {
 test fn uses_by_a_path() {
     let text = "use a;\nuse b.{c, d};\nuse geo.shapes;\n// use x.y;\npub use super.super.util as u;\nfn f( {\nuse net . more.{g};\nlet s = \"use p.q;\";\nuse/* */far.off;\nreuse.it;\nuse a.\nuse super.b;\nuse c.super.d;";
     var out: [dyn]FarUse = [];
-    far_uses_of("/p/q/r/main.kl", text, &out);
+    let decl = Decl { stem: format("shapes"), key: format("/s.kl") };
+    far_uses_of("/p/q/r/main.kl", text, &decl, &out);
     var all: String = [];
     for u in out.iter() {
         append(&all, u.written, "=", u.key, " ");
