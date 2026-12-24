@@ -78,7 +78,7 @@ pub struct DeclLts {
     structs: collections.HashMap<i64, [dyn]String>,
     enums: collections.HashMap<i64, [dyn]String>,
     /// The two-lifetime declarations' leaves, by `DeclKey`.
-    leaves: collections.HashMap<i64, [dyn]Leaf>,
+    pub leaves: collections.HashMap<i64, [dyn]Leaf>,
     split_errs: [dyn]SplitErr,
 }
 

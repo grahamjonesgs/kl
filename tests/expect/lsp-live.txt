@@ -3249,8 +3249,8 @@ tree 0 e3b0c44298fc1c14
 == live sessions lt2_builtins_completion_hover.log
 status 1
 ran-to-end 1
-msgs 30 338d80902502934b
-blk 0 f87ca5f0e601 4225918f4ebf
+msgs 30 0b5b1d7c81cc40e3
+blk 0 f87ca5f0e601 7088dcd0c8d1
 tree 0 e3b0c44298fc1c14
 
 == live sessions lt2u_own_call_hover.log
@@ -3466,9 +3466,9 @@ tree 0 e3b0c44298fc1c14
 == live sessions private_fields.log
 status 0
 ran-to-end 1
-msgs 62 0da19ae317f0b8d0
-blk 0 900d95bfb949 d5d6b90ba04a 249f56df108f 22a2e10ac3e9
-tree 4 6db7af4cbb525e30
+msgs 62 96a10c070f2444bd
+blk 0 45c856f682d7 d5d6b90ba04a 7229247c6489 f3aba309cc06
+tree 4 59990c9d5d66ba16
 
 == live sessions private_fields_names.log
 status 0
@@ -3480,9 +3480,9 @@ tree 0 e3b0c44298fc1c14
 == live sessions private_fields_open.log
 status 0
 ran-to-end 1
-msgs 43 6653aee9c685d2e4
-blk 0 8fa4601a0c6b 6b48d542e67e 29ef3ded7e67
-tree 4 6db7af4cbb525e30
+msgs 43 6de03bdb3926a074
+blk 0 fc17cad4593a c2eb36dbdf77 904ab7a209f1
+tree 4 59990c9d5d66ba16
 
 == live sessions private_fields_patterns.log
 status 0
@@ -3494,8 +3494,8 @@ tree 0 e3b0c44298fc1c14
 == live sessions private_fields_types.log
 status 0
 ran-to-end 1
-msgs 36 4c38913b2a8bf41d
-blk 0 31b51473e7cf e60f161665eb e68403ab7e37
+msgs 36 6c258e458502580f
+blk 0 612fc017960b 01153eecedd8 e68403ab7e37
 tree 0 e3b0c44298fc1c14
 
 == live sessions quick_fix_add_use.2.log

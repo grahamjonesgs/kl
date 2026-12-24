@@ -141,10 +141,10 @@ on the board, the board's defaults. So link klc rather than copy it
 checkouts through the link's target); a copy needs klc-tools beside it and
 those variables.
 
-- **The seeds**: bootstrap/ holds seed 2 (RS, SELF_HOSTING_PLAN §117: klk with module parts); seed 1 is
-  in git at seed 2's source commit (the tags `seed-1`, `seed-2` name each seed's source commit).
+- **The seeds**: bootstrap/ holds seed 3 (RS3, SELF_HOSTING_PLAN §161: klk with `pub` fields); an older one is
+  in git at the next seed's source commit (the tags `seed-1`, `seed-2`, `seed-3` name each seed's).
   `bootstrap/build.sh --verify-seed` checks the chain in one command: seed 1 rebuilt by the Rust klc of its
-  commit (built by cargo at the tag), seed 2 by seed 1's chain at its commit, and seed 2 by itself; each
+  commit (built by cargo at the tag), each later seed by the one before it, and the newest by itself; each
   must be the committed module at each target it has, as one LLVM's llvm-dis shows the two (so a newer LLVM than
   the seed's still verifies it; SEED records the exact llvm-as builds, rustc and the klausscpu-llvm commit).
   `bootstrap/reseed.sh --with build/klc` makes a new seed when the compiler's source wants a
@@ -885,8 +885,8 @@ with `fmt.print_bin(sw as u64, 16)`; tests/run/fmt_numbers.kl tests the rest.
 
 lib/text.kl, pure code on every target, allocating nothing. What it
 returns is a view of the str given (the one-input rule); a split keeps
-only a position (`pub struct Split { at, sep, done }`), and takes the str
-again at each step.
+only a position (`pub struct Split`, its fields the module's own), and
+takes the str again at each step.
 
 | Item | Gives |
 |---|---|
@@ -896,7 +896,7 @@ again at each step.
 | `text.trim(s)`, `trim_start(s)`, `trim_end(s)` | `s` without spaces, tabs, CRs and LFs at the ends |
 | `text.starts_with(s, p)`, `ends_with(s, p)`, `contains(s, p)` | bool |
 | `text.find_char(s, c: u8) -> Option<i64>`, `text.find(s, p) -> Option<i64>` | the first index, or `None` |
-| `text.split(sep: u8) -> Split`, `text.next(sp: *Split, s) -> Option<str>` | the next field between separators, empty ones included; `None` after the last (`sp.done` once it is given); also the method `sp.next(s)` |
+| `text.split(sep: u8) -> Split`, `text.next(sp: *Split, s) -> Option<str>` | the next field between separators, empty ones included; `None` after the last; also the method `sp.next(s)` |
 | `text.next_word(sp, s) -> Option<str>` | the next non-empty field, `None` when none is left; also `sp.next_word(s)` |
 | `text.is_space(c: u8) -> bool` | space, tab, CR or LF |
 
@@ -914,7 +914,7 @@ for secrets.
 
 | Item | Gives |
 |---|---|
-| `pub struct Rng { state: u64 }` | a generator (a value: a copy goes on from the same state) |
+| `pub struct Rng` (its state is private) | a generator (a value: a copy goes on from the same state) |
 | `random.seed(n: u64) -> Rng` | a generator seeded with `n` |
 | `random.next(r: *Rng) -> u64` | the next 64 bits; `rng.next()`, `rng.below(n)` and `rng.range(lo, hi)` are these as methods |
 | `random.below(r, n: u64) -> u64` | 0 to `n` - 1, by rejection: no modulo bias (`n` 0 panics) |
@@ -1573,7 +1573,7 @@ the program's file, the one given to klc, is the root. The guide's chapter
 
 ```
 // shapes.kl                                  // main.kl
-pub struct Rect { w: i64, h: i64 }            use shapes;
+pub struct Rect { pub w: i64, pub h: i64 }    use shapes;
 pub enum Kind { Tall, Wide }                  use shapes.{area};
 pub let MAX: i64 = 100;
                                               fn main() {
@@ -1597,10 +1597,13 @@ fn mul(a: i64, b: i64) -> i64 { a * b }               shapes.Kind.Wide => {}
   build main.kl` reads every module it reaches: a program is still
   compiled whole, with the same commands and toolchain.
 - **Visibility**: items are private unless `pub`: `fn`, `struct`, `enum`,
-  top-level `let`, `var`, `shared var` (Kl has no type aliases). A pub
-  type's fields and variants are all visible, and a pub item can't show a
+  top-level `let`, `var`, `shared var` (Kl has no type aliases), and each
+  field of a struct or union (PF3, 2026-12-24): only its module names a
+  private field, in an access, a literal, a pattern or `offset_of`, so only
+  it writes a literal of such a struct. A pub enum's variants and values are
+  all visible, and a pub item can't show a
   private type of its module (in a pub function's parameters or result, a
-  pub struct's fields, a pub enum's values, a pub global's type). A
+  pub struct's `pub` fields, a pub enum's values, a pub global's type). A
   module's own items are visible in it unqualified; it can't see the
   program's items. A module can't take a built-in's name (`print`,
   `i64`, ...), as the program can't.

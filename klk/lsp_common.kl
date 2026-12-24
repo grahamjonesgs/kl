@@ -472,8 +472,8 @@ pub fn impl_headers(a: *const Analysis, def: *const Def) -> [dyn]Span {
 
 /// A name token of the text: its span and its name.
 pub struct IdentAt {
-    span: Span,
-    name: String,
+    pub span: Span,
+    pub name: String,
 }
 
 /// The identifiers of span `sp` (in its own file), lexed.
@@ -894,9 +894,9 @@ fn inst_text_of(a: *Analysis, tr: i64, args: [dyn]i64, binds: [dyn]types.Pair, s
 /// `impl` (an index into the traits' `impls`) for a function an `impl` writes (-1 for the trait's
 /// declaration).
 pub struct TraitFnOf {
-    t: i64,
-    mi: i64,
-    imp: i64,
+    pub t: i64,
+    pub mi: i64,
+    pub imp: i64,
 }
 
 pub fn trait_fn(a: *const Analysis, f: i64) -> Option<TraitFnOf> {
@@ -945,8 +945,8 @@ fn impl_trait_text(a: *Analysis, i: i64) -> String {
 /// An associated type's or constant's declaration as its trait writes it: `type Item: Copy;`,
 /// `let MIN: Self;`, from its source; and its name's span.
 pub struct AssocDecl {
-    decl: String,
-    span: Span,
+    pub decl: String,
+    pub span: Span,
 }
 
 pub fn assoc_decl(a: *const Analysis, def: *const Def) -> Option<AssocDecl> {
@@ -1364,8 +1364,8 @@ pub fn type_functions_where(a: *Analysis, o: i64, recv: bool, pos: i64, keep: []
 
 /// A trait as code sees it: as written there, and its id.
 pub struct SeenTrait {
-    name: String,
-    t: i64,
+    pub name: String,
+    pub t: i64,
 }
 
 /// The traits code at `pos` sees by name: the prelude's (where no name of its own hides them),

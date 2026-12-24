@@ -42,9 +42,9 @@ use text;
 
 /// An instance check's error: the instance, the place, the message.
 pub struct Bad {
-    id: i64,
-    span: Span,
-    msg: String,
+    pub id: i64,
+    pub span: Span,
+    pub msg: String,
 }
 
 /// What `own_borrow` found: the diagnostics in the order of checking (the ownership check's, else
@@ -53,8 +53,8 @@ pub struct Bad {
 /// program's sets (not given) could matter (`unseeded`: `sh5-lt1x` or
 /// `sh5-lt1p`, else empty).
 pub struct Inner {
-    diags: [dyn]Diag,
-    unseeded: String,
+    pub diags: [dyn]Diag,
+    pub unseeded: String,
 }
 
 impl Inner {
@@ -705,10 +705,10 @@ fn has_errors(ds: *const [dyn]Diag) -> bool {
 /// `given`: known (`klk build` and `klk check`: run_checked's; every caller since P3); else the
 /// borrow check isn't run where it would read them (`unseeded`, which `--self-check` fails).
 pub struct Seed {
-    xp: [dyn]ownstage.XP,
-    given: bool,
+    pub xp: [dyn]ownstage.XP,
+    pub given: bool,
     /// Sorted function ids (SH5h-2: the instance check's flow passes).
-    flowing: [dyn]i64,
+    pub flowing: [dyn]i64,
 }
 
 impl Seed {

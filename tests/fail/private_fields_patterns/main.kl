@@ -1,6 +1,6 @@
 // Private fields (PF1) in patterns, which must end in `..` when they can't name every field; and
 // `private_in_public`, which looks at `pub` fields only.
-// klc-env: KLC_PRIVATE_FIELDS=1
+//
 use geo;
 
 fn main() {

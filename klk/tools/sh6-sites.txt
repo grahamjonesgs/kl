@@ -194,8 +194,8 @@ ide.use_	check:field_access#2	klk/check_places.kl:1744
 did_you_mean	check:field_access#1	klk/check_places.kl:1770
 ide.use_	check:field_access#3	klk/check_places.kl:1783
 ide.use_	check:field_access#4	klk/check_places.kl:1790
-ide.use_	check:closed_lit#1	klk/check_places.kl:1946
-ide.use_	check:closed_lit#2	klk/check_places.kl:1951
+ide.use_	check:closed_lit#1	klk/check_places.kl:1950
+ide.use_	check:closed_lit#2	klk/check_places.kl:1955
 fix	check:bare_generic_self_ok#1	klk/check_traits.kl:157
 fix	check:arg_bounds#1	klk/check_traits.kl:339
 fix	check:require#1	klk/check_traits.kl:959

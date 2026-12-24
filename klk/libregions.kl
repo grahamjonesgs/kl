@@ -25,9 +25,9 @@ use symtab.{Syms};
 /// Which region sets a program loads (plan §35.8, §38.29.4): J's, E's (E's names load J's too),
 /// LT2's views region (its names load E's and J's too: `want_of`).
 pub struct Want {
-    j: bool,
-    e: bool,
-    v: bool,
+    pub j: bool,
+    pub e: bool,
+    pub v: bool,
 }
 
 /// Everything is loaded whatever the program names (`klc doc`'s and the language server's

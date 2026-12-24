@@ -1241,8 +1241,8 @@ fn written(ck: *const check.Ck, key: str, pos: i64) -> String {
 /// A handler's place and name for messages (from check.kl's `handlers_out`), by its index in
 /// `Program.handlers`.
 pub struct HInfo {
-    span: Span,
-    what: String,
+    pub span: Span,
+    pub what: String,
 }
 
 /// `shared`: the `shared` variables, for `races`' walk; empty for the others'.

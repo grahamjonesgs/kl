@@ -1240,8 +1240,8 @@ fn os_module(s: &mut Session) -> Result<(), String> {
     let typing = text.replace("    free(line);", "    f.\n    free(line);");
     change(s, &uri, 3, &typing);
     let c = s.request(105, "textDocument/completion", &at(&uri, pos(&typing, "    f.\n", 0, 6)))?;
-    has("completion of a File's methods", &c, &[r#""label":"read_line""#, r#""label":"write""#, r#""label":"close""#, r#""label":"fd""#])?;
-    lacks("completion of a File's methods", &c, &[r#""label":"read_rest""#])?;
+    has("completion of a File's methods", &c, &[r#""label":"read_line""#, r#""label":"write""#, r#""label":"close""#])?;
+    lacks("completion of a File's methods", &c, &[r#""label":"read_rest""#, r#""label":"fd""#])?;
     s.notify("textDocument/didClose", &format!(r#"{{"textDocument":{{"uri":{}}}}}"#, q(&uri)));
     Ok(())
 }

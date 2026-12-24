@@ -481,67 +481,67 @@ pub fn has_main(text: str) -> bool {
 /// An open document as an analysis saw it: its URI, path and text (a probe of the document reads
 /// the modules among them, as the analysis did).
 pub struct OpenRef {
-    path: String,
-    uri: String,
-    text: String,
+    pub path: String,
+    pub uri: String,
+    pub text: String,
 }
 
 /// What one analysis of a document's text found (`analyze` makes it from what the front end
 /// captured and the passes recorded).
 pub struct Analysis {
     /// The document's URI, as the client gave it.
-    uri: String,
+    pub uri: String,
     /// The open documents when it was made.
-    open: [dyn]OpenRef,
+    pub open: [dyn]OpenRef,
     /// The open program this document is a module of, when it was checked with that program's
     /// modules: that program's analysis gives this document's diagnostics.
-    program: Option<String>,
+    pub program: Option<String>,
     /// That program's other modules, loaded for their devices (`analyze`'s `context`): with
     /// `program`, what lsp_server.kl `program_of` chose (it is compared at each use).
-    context: [dyn]String,
+    pub context: [dyn]String,
     /// Every path the loader looked up, and what it found (`read_open`). Empty after a failed
     /// analysis.
-    reads: [dyn]ReadRec,
-    src: Source,
-    lines: Lines,
+    pub reads: [dyn]ReadRec,
+    pub src: Source,
+    pub lines: Lines,
     /// The modules (the document is module 0); empty after a failed analysis.
-    mods: [dyn]modules.ModInfo,
-    diags: [dyn]Diag,
+    pub mods: [dyn]modules.ModInfo,
+    pub diags: [dyn]Diag,
     /// The failed analysis (its one diagnostic is `FAILED`): the supervisor's poisoned documents
     /// keep it across a worker's restart (super.kl).
-    failed: bool,
+    pub failed: bool,
     /// It stopped after the names, with no error so far (`probe_names`): what is wrong in the
     /// phases after them isn't in `diags`.
-    names_only: bool,
+    pub names_only: bool,
     /// The last phase it ran (pipeline.kl `Analyzed.reached`; `REACHED_FRONT` when failed): a
     /// program's analysis that stopped early may hide its modules' later errors (`hides`).
-    reached: i64,
+    pub reached: i64,
     /// `diags`' count at the end of each phase that ran (pipeline.kl `Analyzed.ends`; empty when
     /// failed): the fallback takes a module's diagnostics of the phases its program's analysis
     /// didn't reach (`own_diagnostics`).
     ends: [dyn]i64,
     /// What the analysis recorded (ide.kl; empty after a failed analysis): the method families read
     /// it.
-    index: ide.Index,
+    pub index: ide.Index,
     /// The type table at the end of the analysis (whole: it can make types): the index's types
     /// are its ids. A fresh table when nothing was checked.
-    tys: Tys,
+    pub tys: Tys,
     /// The merged module (its items and `impl` headers) and its modules, the tree they index
     /// without the bodies' expressions (which the checker gives back as it goes), and the names; as
     /// the front end made them (`capture`). Empty after a failed analysis.
-    m: ast.Module,
-    mm: merge.Modules,
-    tree: ast.Ast,
-    sy: Syms,
+    pub m: ast.Module,
+    pub mm: merge.Modules,
+    pub tree: ast.Ast,
+    pub sy: Syms,
     /// The loop labels of the document's items (`capture`, by `label_block` and `label_expr`),
     /// found while the bodies were there.
-    labels: [dyn]LabelInfo,
+    pub labels: [dyn]LabelInfo,
     /// The declarations of the items, matched to the checker's ids.
-    decls: [dyn]ide.Use,
+    pub decls: [dyn]ide.Use,
     /// Set while a request about one of this program's modules reads this analysis (Graham's
     /// decision 9 (a), SELF_HOSTING_PLAN §123; lsp_server.kl `viewed` sets it, `unview` clears it
     /// as the request ends): the module is then the document. None otherwise.
-    view: Option<View>,
+    pub view: Option<View>,
     /// The lints (SELF_HOSTING_PLAN §129). An analysis made with lints on (`LINT`, not a probe's)
     /// is `linted`: its diagnostics are what `klc lint` reports (lint.kl `editor_end`), the
     /// compiler's own warnings at their levels and with their names, the lint pass's from `lints`
@@ -549,11 +549,11 @@ pub struct Analysis {
     /// with their edits checks; `attributes`, whether "allow on item" may be offered (not under a
     /// `.kllint` that says `attributes no`), and `scopes`, the program's lint attributes (where one
     /// would undo it). Not linted: `lints` is `diags.len`.
-    linted: bool,
-    lints: i64,
-    probes: [dyn]bool,
-    attributes: bool,
-    scopes: [dyn]lint_scope.Scope,
+    pub linted: bool,
+    pub lints: i64,
+    pub probes: [dyn]bool,
+    pub attributes: bool,
+    pub scopes: [dyn]lint_scope.Scope,
 }
 
 /// A program's analysis seen as its module's document (`set_view`). While it is set, `uri` and
@@ -572,10 +572,10 @@ pub struct View {
 /// A loop label: its declaration (with the quote), the loop, and each place it is written (the
 /// declaration and every `break`/`continue` naming it).
 pub struct LabelInfo {
-    name: String,
-    decl: Span,
-    lp: Span,
-    uses: [dyn]Span,
+    pub name: String,
+    pub decl: Span,
+    pub lp: Span,
+    pub uses: [dyn]Span,
 }
 
 /// What the front end's hook kept of the merged module for the analysis being made
@@ -1039,10 +1039,10 @@ var OPEN: [dyn]OpenRef = [];
 /// `check_disk`).
 pub struct ReadRec {
     /// The path as the loader asked for it (compared with `same_file`, never as a string).
-    path: String,
+    pub path: String,
     /// Found in an open document (else the disk was read, or it is missing there).
-    open: bool,
-    got: Found,
+    pub open: bool,
+    pub got: Found,
 }
 
 /// What a lookup found, kept small (`found_of`): the kind (0 missing, 1 unreadable, 2 a text),
@@ -1050,11 +1050,11 @@ pub struct ReadRec {
 /// multiply-xorshift one), not the text: klk's modules are about 6 MB, held by every analysis
 /// otherwise. Two texts that differ agree on all three with a chance of about 2^-128.
 pub struct Found {
-    kind: i64,
-    why: String,
-    len: i64,
-    h: u64,
-    g: u64,
+    pub kind: i64,
+    pub why: String,
+    pub len: i64,
+    pub h: u64,
+    pub g: u64,
 }
 
 /// `r` kept as a `Found`.
@@ -1655,9 +1655,9 @@ pub fn location(a: *const Analysis, sp: Span) -> Json {
 /// One diagnostic as published: the URI of the document it is shown on, a key of where (two
 /// problems at one place, of one severity and message, are one), and the Diagnostic.
 pub struct Shown {
-    on: String,
-    key: String,
-    d: Json,
+    pub on: String,
+    pub key: String,
+    pub d: Json,
 }
 
 /// The analysis' diagnostics in order of where they start (stable).

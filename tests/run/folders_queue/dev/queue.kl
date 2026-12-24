@@ -1,7 +1,7 @@
 //! The program's own `queue`, in a folder.
 use super.net.rx as r;
 
-pub struct Ends { n: i64 }
+pub struct Ends { pub n: i64 }
 
 pub fn size() -> i64 { 7 }
 

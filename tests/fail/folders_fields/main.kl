@@ -1,7 +1,7 @@
 // Private fields and folders (int20, SELF_HOSTING_PLAN §159): the messages name the field's module
 // by its own name and the file it is in; what they tell to write is this file's. A folder opens
 // nothing: a module beside the field's can't name it either.
-// klc-env: KLC_PRIVATE_FIELDS=1
+//
 use geo.shapes as sh;
 use geo.inner;
 use geo.more as Selflet;

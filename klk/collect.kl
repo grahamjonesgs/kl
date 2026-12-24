@@ -45,8 +45,8 @@ use traits;
 /// `collect`'s result: the table and each function's regions (`FnSig.regions`
 /// indexes `regions`).
 pub struct Collected {
-    g: Names,
-    regions: [dyn]FnRegions,
+    pub g: Names,
+    pub regions: [dyn]FnRegions,
 }
 
 fn generic_fn_refusals(g: *Names, f: FnDecl, diags: *Diags) {
@@ -714,12 +714,14 @@ fn signatures(g: *Names, rs: *[dyn]FnRegions, dl: *const DeclLts, later: *[dyn]L
     }
 }
 
-/// Are private fields checked (PF1): the hidden switch `KLC_PRIVATE_FIELDS`, until the flag day
-/// (PF3). `klc doc` asks too. (Off when empty or 0: scripts set it.)
+/// Are private fields checked? Yes, but with the hidden switch `KLC_OPEN_FIELDS` (PF3), for the
+/// frozen programs, kept as they were before a field had a `pub` (frozen.py), and a test that must
+/// name a library's private field (its `// klc-env:` line). `klc doc` asks too. (No switch when
+/// empty or 0: scripts set it.)
 pub fn private_fields() -> bool {
-    match os.getenv("KLC_PRIVATE_FIELDS") {
-        Some(v) => v.len > 0 && v != "0",
-        None => false,
+    match os.getenv("KLC_OPEN_FIELDS") {
+        Some(v) => v.len == 0 || v == "0",
+        None => true,
     }
 }
 

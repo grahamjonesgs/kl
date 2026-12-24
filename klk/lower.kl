@@ -1448,9 +1448,9 @@ fn cmp_key3(a: [3]i64, b: [3]i64) -> cmp.Ordering {
 /// How the code is made (SH6c): a checked build (`--checked`), and debug
 /// information (`-g`) with `dir`, the directory the compilation runs in.
 pub struct Codegen {
-    checked: bool,
-    debug: bool,
-    dir: String,
+    pub checked: bool,
+    pub debug: bool,
+    pub dir: String,
 }
 
 /// Neither (what every build without `--checked` or `-g` gets).

@@ -1,6 +1,6 @@
 // Private fields (PF1): a field without `pub` can be named only in the module that declares the
 // struct (its file and its parts), in every form a field is named in.
-// klc-env: KLC_PRIVATE_FIELDS=1
+//
 use geo;
 use geo.{Pair};
 use process;

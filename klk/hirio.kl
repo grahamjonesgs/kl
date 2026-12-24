@@ -39,34 +39,34 @@ use dumphir;
 
 /// A `file` line: a source file of the program.
 pub struct FileRec {
-    base: i64,
-    len: i64,
-    fnv: u64,
-    path: String,
+    pub base: i64,
+    pub len: i64,
+    pub fnv: u64,
+    pub path: String,
 }
 
 pub struct Dump {
     /// `B`, `C` or `D`.
-    at: String,
-    target: String,
-    mmio: String,
-    test: bool,
-    lib: bool,
-    files: [dyn]FileRec,
+    pub at: String,
+    pub target: String,
+    pub mmio: String,
+    pub test: bool,
+    pub lib: bool,
+    pub files: [dyn]FileRec,
     /// Whether the hook was reached (else no program: `hook X not reached`).
-    reached: bool,
+    pub reached: bool,
     /// `at-hook diagnostics N`.
-    at_diags: i64,
-    prog: Program,
-    f8_on: bool,
+    pub at_diags: i64,
+    pub prog: Program,
+    pub f8_on: bool,
     /// `inst_regions`' count (the regions themselves are SH5's records,
     /// left out of the dump).
-    inst_regions: i64,
+    pub inst_regions: i64,
     /// `proj-count`: the parameters `Traits.proj_index` has seen (klk's
     /// `Tys.proj_seen`, kept at 0 so that klk's index rebuilds itself).
-    proj_count: i64,
+    pub proj_count: i64,
     /// The lines after the program, as they are.
-    tail: [dyn]String,
+    pub tail: [dyn]String,
 }
 
 // ---- names of the enums the dump prints in the `{:?}` form ------------------------

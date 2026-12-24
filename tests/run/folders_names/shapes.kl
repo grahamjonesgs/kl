@@ -1,4 +1,4 @@
-pub struct Item { n: i64 }
+pub struct Item { pub n: i64 }
 
 impl Item {
     pub fn twice(self) -> i64 {

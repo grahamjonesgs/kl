@@ -372,7 +372,7 @@ pub fn names(out_dir: &Path) -> Result<(), String> {
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("main.kl"), "use fmt;\nuse index;\nuse builtins;\n\n/// The screen width.\npub let width: i64 = 80;\n\n/// Where it starts.\npub fn start() -> i64 {\n    0\n}\n\nfn main() {\n    print(index.f(), builtins.g(), width, start(), \"\\n\");\n}\n").unwrap();
-    std::fs::write(dir.join("index.kl"), "//! A module named index.\n\n/// F; see `width` and `start`.\npub fn f() -> i64 {\n    1\n}\n\n/// A header, packed (milestone H).\n#[repr(C, packed)]\npub struct Hdr {\n    kind: u8,\n    len: u32,\n}\n\n/// A DMA buffer.\n#[unsafe(link_section = \".kl_dma\")]\n#[align(64)]\npub var BUF: [8]u8 = [0; 8];\n\n/// C's printf (milestone Q2).\npub extern fn printf(fmt: *const u8, ...) -> i32;\n\n/// A counter C keeps (milestone Q2).\npub extern var counter: i32;\n\n/// A C union (milestone Q2).\npub union Word {\n    /// As a number.\n    n: u32,\n    bytes: [4]u8,\n}\n\n/// C bitfields (milestone Q2).\npub struct Mode {\n    /// On or off.\n    on: bool bits 1,\n    _: u8 bits 0,\n    speed: u8 bits 3,\n}\n").unwrap();
+    std::fs::write(dir.join("index.kl"), "//! A module named index.\n\n/// F; see `width` and `start`.\npub fn f() -> i64 {\n    1\n}\n\n/// A header, packed (milestone H).\n#[repr(C, packed)]\npub struct Hdr {\n    kind: u8,\n    len: u32,\n}\n\n/// A DMA buffer.\n#[unsafe(link_section = \".kl_dma\")]\n#[align(64)]\npub var BUF: [8]u8 = [0; 8];\n\n/// C's printf (milestone Q2).\npub extern fn printf(fmt: *const u8, ...) -> i32;\n\n/// A counter C keeps (milestone Q2).\npub extern var counter: i32;\n\n/// A C union (milestone Q2).\npub union Word {\n    /// As a number.\n    pub n: u32,\n    pub bytes: [4]u8,\n}\n\n/// C bitfields (milestone Q2).\npub struct Mode {\n    /// On or off.\n    pub on: bool bits 1,\n    _: u8 bits 0,\n    pub speed: u8 bits 3,\n}\n").unwrap();
     std::fs::write(dir.join("builtins.kl"), "//! A module named builtins.\n\n/// G.\npub fn g() -> i64 {\n    2\n}\n").unwrap();
     let out = dir.join("out");
     let o = klc(&["doc", dir.join("main.kl").to_str().unwrap(), "-o", out.to_str().unwrap()]);
@@ -466,9 +466,11 @@ pub fn library_pages(out_dir: &Path) -> Result<(), String> {
     expect(&mut p, "atomic", &atomic, "id=\"fn.fence\"");
     expect(&mut p, "atomic", &atomic, "id=\"fn.compiler_fence\"");
     // lib/iter.kl's one-line structs (milestone I-b): the struct's comment
-    // once, not again under each field (the tools review's NIT 2).
+    // once, and their private fields not at all (doc unit's
+    // lt2_builtin_links_call_form has a one-line struct with a `pub` field).
     let iter = read("iter.html");
-    expect(&mut p, "iter", &iter, "id=\"field.Enumerate.iter\"");
+    expect(&mut p, "iter", &iter, "id=\"struct.Enumerate\"");
+    refuse(&mut p, "iter", &iter, "id=\"field.Enumerate.iter\"");
     let n = iter.matches("<p>The items of <code>iter</code> with their numbers from 0").count();
     if n != 1 {
         p.push(format!("iter: Enumerate's comment {n} times"));
@@ -576,7 +578,7 @@ pub fn doc_tests(out_dir: &Path) -> Result<(), String> {
     // bounds linked, never an instance; its examples run.
     std::fs::write(
         dir.join("g.kl"),
-        "/// A stack of values.\npub struct Stack<T> {\n    items: [dyn]T,\n}\n\nimpl<T> Stack<T> {\n    /// An empty stack.\n    pub fn new() -> Self {\n        Stack { items: [] }\n    }\n}\n\nimpl<T: Copy> Stack<T> {\n    /// The bottom value.\n    pub fn first(self) -> T {\n        self.items[0]\n    }\n}\n\n/// The larger of two values:\n///\n/// ```kl\n/// assert_eq(g.max(3, 4), 4);\n/// var s: g.Stack<u8> = g.Stack.new();\n/// append(&s.items, 7);\n/// assert_eq(s.first(), 7);\n/// free(s.items);\n/// ```\npub fn max<T: PartialOrd + Copy>(a: T, b: T) -> T {\n    if b > a { b } else { a }\n}\n\n/// Used with an instance, which the page doesn't list.\npub fn top() -> u8 {\n    var s: Stack<u8> = Stack.new();\n    append(&s.items, 1);\n    let x = s.first();\n    free(s.items);\n    x\n}\n",
+        "/// A stack of values.\npub struct Stack<T> {\n    pub items: [dyn]T,\n}\n\nimpl<T> Stack<T> {\n    /// An empty stack.\n    pub fn new() -> Self {\n        Stack { items: [] }\n    }\n}\n\nimpl<T: Copy> Stack<T> {\n    /// The bottom value.\n    pub fn first(self) -> T {\n        self.items[0]\n    }\n}\n\n/// The larger of two values:\n///\n/// ```kl\n/// assert_eq(g.max(3, 4), 4);\n/// var s: g.Stack<u8> = g.Stack.new();\n/// append(&s.items, 7);\n/// assert_eq(s.first(), 7);\n/// free(s.items);\n/// ```\npub fn max<T: PartialOrd + Copy>(a: T, b: T) -> T {\n    if b > a { b } else { a }\n}\n\n/// Used with an instance, which the page doesn't list.\npub fn top() -> u8 {\n    var s: Stack<u8> = Stack.new();\n    append(&s.items, 1);\n    let x = s.first();\n    free(s.items);\n    x\n}\n",
     )
     .unwrap();
     let o = klc(&["test", "--doc", dir.join("g.kl").to_str().unwrap()]);

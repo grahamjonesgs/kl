@@ -34,8 +34,10 @@ fails, 1 on a failure or a harness failure.
                     ~/.cache/kl-sh6-corpus/sessions)
 """
 import argparse
+import bisect
 import concurrent.futures as cf
 import hashlib
+import itertools
 import json
 import os
 import platform
@@ -90,7 +92,7 @@ KLC_ENV = re.compile(r'^\s*// klc-env: *([A-Za-z_][A-Za-z0-9_]*)=(.*?)\s*$', re.
 
 def klc_env(text):
     """klc's own environment that a program's text asks for with its `// klc-env: NAME=VALUE`
-    lines (a hidden switch: `KLC_PRIVATE_FIELDS=1`, SELF_HOSTING_PLAN §148), as expect.py and
+    lines (a hidden switch: `KLC_OPEN_FIELDS=1`, SELF_HOSTING_PLAN §161), as expect.py and
     tests/suite.rs read them."""
     return dict(KLC_ENV.findall(text)) if '// klc-env:' in text else {}
 
@@ -1049,7 +1051,7 @@ def lsp_fixtures(tmp):
     # `viewed`), and CRASH_MOD's death is there. Then pr.kl fixed: qr.kl viewed again.
     st[0] = 0
     PR, PR2, QR = u('pr.kl'), u('pr2.kl'), u('qr.kl')
-    qr_text = '// ' + CRASH_MOD + '\npub struct Q {\n    n: i64,\n}\n\npub fn three(q: Q) -> i64 {\n    q.n + 3\n}\n'
+    qr_text = '// ' + CRASH_MOD + '\npub struct Q {\n    pub n: i64,\n}\n\npub fn three(q: Q) -> i64 {\n    q.n + 3\n}\n'
     pr_text = 'use qr;\n\nfn main() {\n    print(qr.three(qr.Q { n: 1 }));\n}\n'
     pr2_text = 'use qr;\n\nfn main() {\n    print(qr.three(qr.Q { n: 2 }) + 1);\n}\n'
     pr_bad = pr_text.replace('}));\n}\n', '}));\n    let w = nope_p;\n}\n')
@@ -1625,7 +1627,7 @@ MD_DISK = 'kl/disk'
 # The stand-ins of klk's shape: two programs sharing most of their modules (as klk/main.kl and
 # klk/tools.kl do), main.kl sorting first; check.kl is main.kl's alone, fmtx.kl tools.kl's.
 MD_FILES = {
-    'lexer.kl': 'pub struct Tok {\n    kind: i64,\n    len: i64,\n}\n\npub fn lex(s: str) -> [dyn]Tok {\n    var out: [dyn]Tok = [];\n'
+    'lexer.kl': 'pub struct Tok {\n    pub kind: i64,\n    pub len: i64,\n}\n\npub fn lex(s: str) -> [dyn]Tok {\n    var out: [dyn]Tok = [];\n'
                 '    for i in 0..s.len {\n        out.push(Tok { kind: s[i] as i64, len: 1 });\n    }\n    out\n}\n',
     'types.kl': 'use lexer;\n\npub fn count(s: str) -> i64 {\n    let toks = lexer.lex(s);\n    toks.len\n}\n',
     'check.kl': 'use types;\n\npub fn check(s: str) -> bool {\n    types.count(s) > 0\n}\n',
@@ -1866,7 +1868,7 @@ def md_fixture_sessions():
 VIEW_MAIN = ('use counter;\n\ntrait Extra {\n    fn bonus(self) -> i64;\n}\n\nimpl Extra for counter.Counter {\n'
              '    fn bonus(self) -> i64 {\n        5\n    }\n}\n\nfn main() {\n    let c = counter.Counter { n: 0 };\n'
              '    print(c.bonus(), counter.get(c), "\\n");\n}\n')
-VIEW_COUNTER = 'pub struct Counter { n: i64 }\n\npub fn get(c: Counter) -> i64 {\n    c.n\n}\n'
+VIEW_COUNTER = 'pub struct Counter { pub n: i64 }\n\npub fn get(c: Counter) -> i64 {\n    c.n\n}\n'
 # The corpus's two (the review's s5): in traits_names geo.kl `area` is shapes.Shape's (main.kl's
 # private `Named` has one too), in gtraits_iter_symbols_own counter.kl `next` and `nth` are the
 # prelude's `Iterator`'s (main.kl's own private `Iterator` hides the prelude's there alone).
@@ -3264,19 +3266,19 @@ def form_applyfix(a):
 def apply_edits(text, edits):
     """Apply LSP text edits (UTF-16 positions) to a text."""
     lines_start = [0] + [i + 1 for i, c in enumerate(text) if c == '\n']
+    units = {}   # a line's UTF-16 offset at each of its characters, made once: a line may be long
 
     def off(q):
         ln = q['line']
         if ln >= len(lines_start):
             return len(text)
         s = lines_start[ln]
-        e = lines_start[ln + 1] - 1 if ln + 1 < len(lines_start) else len(text)
-        units = 0
-        for i in range(s, e):
-            if units >= q['character']:
-                return i
-            units += len(text[i].encode('utf-16-le')) // 2
-        return e
+        if ln not in units:
+            e = lines_start[ln + 1] - 1 if ln + 1 < len(lines_start) else len(text)
+            line = text[s:e]
+            units[ln] = range(e - s) if line.isascii() else [0, *itertools.accumulate(1 + (c > '\uffff') for c in line)][:-1]
+        # (The first character at or after the position; the line's end past its last.)
+        return s + bisect.bisect_left(units[ln], q['character'])
     es = sorted(((off(e['range']['start']), off(e['range']['end']), e['newText']) for e in edits), reverse=True)
     for lo, hi, t in es:
         text = text[:lo] + t + text[hi:]
@@ -3437,6 +3439,9 @@ RENAME_IR_KNOWN = {
     # program's (from iter.kl, R4b) ends the clash, so they are named `iter.Enumerate<..>` (and an
     # `<invalid Option<..>>` constant is made again): right, but not the same IR read back.
     ('tests/run/gtraits_iter_types/main.kl', 'tests/run/gtraits_iter_types/iter.kl', 'Enumerate'),
+    # The same with the program's num.kl and lib/'s `num.TryFromIntError` (the rotating sample came
+    # to it on PF3's day; the klc before PF3 gives the same difference, SELF_HOSTING_PLAN §161.7).
+    ('tests/run/gtraits_num_types/main.kl', 'tests/run/gtraits_num_types/num.kl', 'TryFromIntError'),
 }
 
 

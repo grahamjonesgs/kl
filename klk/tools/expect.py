@@ -64,7 +64,7 @@ Times (`0.12 s`), temporary paths and this checkout's path are masked; the few
 outputs that vary from run to run are masked or left out by name below.
 
 A program's `// klc-env: NAME=VALUE` lines set the compiler's environment (a hidden switch of
-klc's: `KLC_PRIVATE_FIELDS=1`, PF1, SELF_HOSTING_PLAN §148) in the build and run families, as in
+klc's: `KLC_OPEN_FIELDS=1`, SELF_HOSTING_PLAN §161) in the build and run families, as in
 tests/suite.rs; the build family also has a record of its x86_64-linux build without them, `...
 without klc-env`, and where both builds succeed their IR must be the same. A tests/lint file's
 lines are set for its lint and lintfix records. The lint, lintrun and doc records of the other

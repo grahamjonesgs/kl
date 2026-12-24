@@ -26096,6 +26096,187 @@ and the other heavy gates; they come after int20 is on main.
 **Found, not changed**: a `--leak-check` klc leaves 3 allocations on four of the sampled programs
 (tests/run/autodrop_in_flight, autodrop_temps, closures_drop, lt2u_w11_wrap_drop_alive). int20's does too.
 
+## 161. RS3 and PF3: seed 3, and fields private by default (done 2026-12-24)
+
+The design: ~/.cache/kl-modpriv/design.md part A; PF1 §148, PF2 §155. **Done: §161.7.** §161.1 to
+161.6 are the preparation, as written before the day.
+
+### 161.1 What there was (klk/tools/pf3/, removed after the day; it is in git at fd414019)
+
+- **convert.py** puts `pub` on each field another module names. It asks the compiler: each privacy error
+  has a note at the field's declaration, a refused literal names its fields; repeated until nothing is
+  added. klk's two programs, then every .kl program of tests/, examples/ and the tools at three targets.
+  `--guide` lists what the guide's programs still need. `--env` blanks the tests' `// klc-env:` lines, in
+  the session logs too. A second run adds nothing, so it can follow a merge.
+- **pf3.patch**: the hand edits. The default and `KLC_OPEN_FIELDS`; lib/'s 22 open fields; the
+  tools' own programs; the guide (chapters 13, 15, 21), README and ARCHITECTURE; the Rust tests;
+  the tests that used the library's private fields; and the tests whose errors or pages *disappear*
+  when a field is private, which convert.py can't see (§161.6).
+- **flagday.sh** runs both, with their checks, and makes the two commits. It stops if the conversion or
+  a check fails, and can be run again after commit 1. An uncommitted seed may lie in bootstrap/, not staged.
+- **unitproof.py** shows that unitgold's changed dumps differ in positions only.
+
+### 161.2 For someone whose program breaks
+
+The error names the field, points at its declaration and says to add `pub` there; the editor's fix does it
+in the declaring file. A refused literal names the type's constructor if it has one, and if not says which
+fields to open and where. Chapter 13 has a note for older programs. The repository has no CHANGES file.
+
+### 161.3 The day
+
+From a clean tree of main's head, with its own build/klc:
+
+1. `bootstrap/reseed.sh --with build/klc`; commit bootstrap/. The source commit is on main: tag it
+   `seed-3` and push the tag.
+2. `klk/tools/pf3/flagday.sh`: two commits. If `git apply -3` leaves conflicts, drop them, mend
+   pf3.patch, commit it and run the script again: it goes on after commit 1.
+3. `bootstrap/build.sh`, then `python3 klk/tools/sh6.py sites`, committed (two lines move).
+4. The review, then gates.sh. Stored records in their own commit. main's own records must be
+   complete before this. `--against` the klc of before; unitproof.py for unitgold. TMPDIR and `--log` not under
+   ~/.cache: it has more folders than a rename without a .git reads (50,000), and two lsp tests fail there.
+5. Remove klk/tools/pf3. Install the editor's klc and grammars for Graham (§155.5 item 10).
+
+### 161.4 Departures
+
+- **`os.Error.errno` stays open**: 22 library fields, not the design's 21. The design counted reads; klk
+  itself builds `os.Error { errno: n }` in three files, as a program that calls C must. The type has no
+  invariant, and a constructor in lib/os.kl would have moved the IR of every program that uses `os`.
+- **tests/fail/lt2w_s24_peeked_store** runs with `KLC_OPEN_FIELDS=1`: it stores into `Peekable`'s field,
+  which a program can no longer name.
+- **The help of a refused literal** with no constructor to name is new.
+
+**For Graham**, two open questions; neither is part of this step:
+
+- **No way between an `os.File` and a descriptor.** `fd` is private and nothing gives it out or takes one,
+  so an opened File can't go to `child.poll` or a C function, and a pipe's or socket's descriptor from C
+  can't become a File. The design left it until a program needs it; tests/run/os_pipe.kl does, and writes
+  the File through a raw pointer. `raw_fd()` and `os.File.from_fd` would close it. Chapter 16 ("Not there
+  yet") says so.
+- **Getters.** A type can't have a method with the name of its own field, private or not, so Rust's
+  getter (`fn level(&self)` for a private `level`) is refused. Chapter 13 says so. With private fields it
+  will be met more often.
+
+### 161.5 The rehearsals (throwaway seed 3, from a388e069; nothing of it is committed)
+
+| | int20 at c09552ab | int20 at 228f3c61 (with MEM1) | c09552ab + MEM1 + MF2 |
+|---|---|---|---|
+| flagday.sh | 2 min 8 s | 4 min 9 s (loaded machine) | 6 min 37 s (loaded machine) |
+| klk's fields | 1,603 in 57 files | 1,605 in 57 files | 1,606 in 57 files |
+| klk's IR before and after the conversion, 2 programs × 2 targets | identical | identical | identical |
+| the patch | applies | applies | applies |
+| the new klc accepts klk | yes | yes | not run |
+| bootstrap/build.sh | 5 min 26 s, the fixed point holds at 3 targets | not run (`--fast` build) | not run |
+
+Merging MEM1 and MF2 conflicts with nothing here but sh6-sites.txt, which is generated. The programs: 61
+fields in 41 files. The seed: 72 s, 11,747,164 bytes. unusedpub.py: every `pub` field is used.
+`lint -D warnings`, `rename_p9b.py --check`: clean. `sites --count`: only the 6 listed are unreached
+(these three on the first tree).
+
+Records, sampled with the klc of before and after (one in ten of expect.py and lspgold.py, one in five of
+lint, one in 25 of frozen.py, all of unitgold; every changed test by name). What changes is what §155.5 item 7 foresaw, scaled up:
+
+- expect.py some 400, mostly `doc`; lspgold.py some 400 (hover, completion, digests). The other
+  families were run in full on the final tree: §161.6.
+- unitgold 193 of 777, not foreseen: `pub ` in lib/ moves the positions in its dumps. unitproof.py: 192
+  differ in positions only; one message is now "its fields are private".
+- frozen.py: a few, from changed library comments and rewritten tests. The frozen programs keep open fields.
+- The guide's programs are keyed by line, so those after chapter 13's new section get new keys.
+- The IR of programs that weren't edited doesn't change. (It did in the first rehearsal: one comment line
+  added to lib/os.kl moved every panic position after it. The patch now keeps lib/'s line numbers.)
+
+### 161.6 The review (2026-12-24: go after fixes)
+
+- **M1.** Tests whose errors or pages *disappear* when a field is private. convert.py follows errors that
+  appear, so it can't see them. modules_private_type, sh2c2b_pip and the doc tests' programs got `pub` on
+  those fields. Looked for more by comparing what `check` and `lint` say with the klc of before and after
+  for every .kl file of tests/, examples/ and klk/tools: no other test loses an error by accident. One more
+  broke, tests/fail/rev_fail (its line quoted a library type's fields), and doc unit's
+  lt2_builtin_links_call_form would have passed while testing nothing.
+- **M2, m1.** flagday.sh stops on a failed or crashed conversion and on a failed unusedpub.py (tried with
+  stubs), refuses staged changes, and runs again after commit 1. **m2.** unitproof.py needs a dump from both.
+- **M3.** tests/run/os_pipe makes its Files through a raw pointer, not /dev/fd. Not run on the board.
+- **m3, m4 and the nits.** README, lib/text.kl, chapters 13 and 16, collect.kl's comment. lt2_f_h01,
+  viewadapters_impls, lt2_f_v10 and v11 keep bodies that build nothing: a program can't build those types.
+- **m5.** "No test fails its own lines" had come from expect.py, which checks a program's own lines where
+  it runs or lints it, but not tests/fail's `// error:` lines. Now checked: all 1,693 of tests/fail pass.
+
+flagday.sh was run again on int20 at 300cb5c9 with the final patch. On that tree, with an -O2 klc:
+
+| check | result |
+|---|---|
+| the new klc on klk's two programs, `lint -D warnings` | clean |
+| expect.py `build`, `run`, `test`, `doctest`, `lint`, `lintfix`, `lintrun`, whole | no job fails its own lines; the records that change are the edited tests', the private fields' tests', the new keys of chapters 13 and 21 and of README, and messages that list a library type's fields |
+| the same: IR digests of tests/run, tests/hw, examples | change for 4 programs, all edited: os_command_bad_fields, os_file_empty, os_pipe, text_helpers |
+| suite: rev_fail, klc doc, doc unit, modules_private, os_pipe, klctest, fmt unit | pass |
+| suite: lsp (90 jobs, the scripted session among them) | pass; the two of rename without a .git only with a TMPDIR outside ~/.cache, before PF3 too |
+| suite, on int20 at 87629268: modules, sh2c2b_pip, os_, private_fields, folders, traits_, lt2_f, viewadapters, lt2w_s24, lt2w_s16, text_, gtraits_, dyn_modules, iter, chapters 5, 13, 15, 16 and 21, debug, klc fmt | pass |
+
+lib/prelude.kl as a program of its own is refused before and after; its record changes (17 more messages).
+
+**Not run**: the whole suite, selfcheck, props, applyfix, a whole lspgold.py, frozen.py, or expect.py `doc`,
+bootstrap/build.sh on this tree, the board and a Mac.
+
+### 161.7 The day (2026-12-24)
+
+**Seed 3** is built from main at 300cb5c9 (tag `seed-3`), 48 s with that commit's klc:
+
+| part | bytes |
+|---|---|
+| klc-seed.bc.xz | 11,796,820 (bitcode 28,610,340 x86_64-linux, 28,615,368 klausscpu-linux, 28,779,104 arm64-macos) |
+| klrt.c.xz | 34,580 |
+
+The klc and klc-tools it builds are byte for byte those seed 2 builds from the same tree. main moved to
+c4a9b4d0 (a section here and tests/board.sh) before the conversion; it is merged, and the seed stays.
+
+**The conversion**: flagday.sh 1 min 38 s, a second conversion adds nothing; `bootstrap/build.sh --jobs 1`
+3 min 23 s, the fixed point holds at the three targets; sites (two lines), fmt, lint, rename_p9b clean.
+
+**A test tool**: sh6.py's `apply_edits` counted a line's UTF-16 columns from its start for each edit, so
+props took 37 minutes, not 14, when its sample had chain16384.kl. It counts them once for a line now.
+
+**The records**: 1,603 changed. The klc of 300cb5c9 can't be the K0 of `--against`: the tools run each klc
+with this tree's lib/, and it refuses a library that isn't its own. K0 was the new klc with
+`KLC_OPEN_FIELDS=1`: from the stored record to K0 is what the edited text does, from K0 to the new klc what
+the default does.
+
+| cause | expect | lint | lspgold | frozen |
+|---|---|---|---|---|
+| a key of the guide or README moved or is new (stale + new) | 127 + 139 | 22 + 24 | | |
+| the second record of a `// klc-env:` test, which has one now | 33 | 6 | 46 | |
+| the test or program was edited | 157 | 3 | 106 | 135 |
+| only the library's text changed (`pub`, comments) | 112 | | 95 | 1 |
+| only the default changed | 121 | | 278 | |
+| death points that no longer exist (lt2_f_orphan5's list, recomputed) | | | 4 | |
+
+unitgold: 194, of which 193 differ in positions only (`pub ` in lib/) and m10_library_names in one message.
+
+How each class was checked:
+
+- **Moved keys.** The old guide's and README's programs, under their old names, built by the new klc (with
+  the fields open where the old text needs it): all 80 give the old record's IR. The refused ones have the
+  old messages.
+- **The default.** Every changed line of expect.py sorted by kind. Pages lose private fields, their notes
+  and their search entries and say "its fields are private"; programs get the privacy errors. IR depends on
+  the switch for two programs only, which must be refused: os_command_fields and chapter 13's new example.
+  lspgold's answers compared message by message: completion loses fields and nothing else outside the
+  private fields' own tests; hover shows `pub`; the new diagnostics and fixes are the privacy ones.
+- **Edited programs.** The IR digests of tests/run, tests/hw and examples change for the four of §161.6.
+- **frozen.** Every key belongs to an edited file; the one probe is a copy of the old lib/text.kl, which
+  is no longer the library's text.
+
+Nothing was left unexplained. One record was stored that shouldn't have been, and was put back: the
+rewritten fs_tests.kl dropped a `close()`'s Result, a new lint warning filed under "edited". The gate
+lintrepo found it.
+
+**What the first run of the gates found besides**, none of it in klc:
+
+- lspgold, lspnocache: klc's rename refused, "there are too many to read". The logs, and so the tools'
+  work directories, were under ~/.cache, which now holds more than `FAR_DIRS` (50,000) folders. gates.sh
+  refuses such a place for `--log` and TMPDIR, and its default is a folder in TMPDIR.
+- props: the rename of `TryFromIntError` in tests/run/gtraits_num_types/num.kl changes the IR read back. It
+  ends a clash with lib/'s `num.TryFromIntError`, which loses its `$`. main's klc gives the same 55 lines;
+  with the `$`, the spacing and one repeated constant masked, nothing differs. Now in `RENAME_IR_KNOWN`.
+
 ## 162. MF2: folders in the language server, `klc doc` and the grammars (2026-12-24)
 
 Built to the module folders' design, parts B and C, on MF1 (§149).
@@ -26403,8 +26584,7 @@ own library), and lspgold.py's rename sessions look in the folders above $TMPDIR
 ## 164. int21: folders in the tools and the event queue (2026-12-24)
 
 Branch `int21` (worktree ~/Documents/src/kl-int21; scratch ~/.cache/kl-int21-tmp): main c4a9b4d0 with
-`mf2` 8427995e (§162) and, as a trial, `hw-b-queue` f26914b1 (§163). The queue's final head and `pf3`
-(§161, first onto main) are still to come.
+`mf2` 8427995e (§162), `hw-b-queue` 0519973c (§163) and `pf3` (§161; it goes onto main first).
 
 ### 164.1 The merge
 
@@ -26424,23 +26604,26 @@ Branch `int21` (worktree ~/Documents/src/kl-int21; scratch ~/.cache/kl-int21-tmp
 - **Looked at, no clash**: shared structs and queues in modules of folders, plain, `--checked` and
   `--leak-check`; rename, references, hover and definition of a queue across folders; `klc doc`'s pages;
   105 fixes applied for the fail tests of queues, shared variables and folders.
+- **tests/hw/irq_queue.kl** counted the events of `main` it took and never looked at the count. It counts every
+  event taken now: as many as were accepted.
 
 New tests: tests/run/folders_queue, tests/fail/folders_queue, tests/fail/folders_shared,
 tests/lsp/sessions/folders_queue.log. The suite's test of a `use` path's completion no longer depends
 on what lies above TMPDIR.
 
-### 164.2 The conversion for private fields, tried
+### 164.2 The conversion for private fields
 
-int21 merged with `pf3` 5883334c in a worktree thrown away. Git's conflicts are in seven of klk's files, each
+Tried on `pf3` 5883334c in a worktree thrown away, then done in the merge of 732f7fcb. Git's conflicts are in seven of klk's files, each
 where int21 has a field beside ones pf3 made `pub`; also this plan, libtext.kl and sh6-sites.txt.
 convert.py puts `pub` on 16 fields, and a second round finds none:
 
 - klk, 8: `ast.GlobalDecl.queue`, `ast.WaitChange.queue`, `ide.GlobalInfo.queue`, `names.GlobalSig.queue`,
   `modules.Loaded.shared`; and three that no branch had listed, `lsp_base.Analysis.names_only`,
-  `pipeline.Analyzed.names_only`, `lsp_server.Server.unread_told`. `ItemMeta.queue` stays private.
+  `pipeline.Analyzed.names_only`, `lsp_server.Server.unread_told`. `ItemMeta.queue` stays
+  private: only merge.kl names it.
 - Tests, 8 in 4 files: tests/fail/folders_shared/net/rx.kl, tests/run/folders_queue/dev/queue.kl and
   net/rx.kl, tests/run/queue_module/rx.kl.
 
 klk's IR is the same before and after (klk/main.kl and klk/tools.kl at x86_64-linux and klausscpu-linux,
 both compiled by int21's klc, which has private fields off). With private fields on: klk builds and has no lint
-warning, no new `pub` is unused, the guide needs no change, and the 1,718 fail tests hold.
+warning, no new `pub` is unused, the guide needs no change, and the 1,719 fail tests hold.

@@ -1,6 +1,6 @@
 // Private fields (PF1, SELF_HOSTING_PLAN §148): what stays allowed when some of a type's fields
 // are private to another module. The program means the same with the check off.
-// klc-env: KLC_PRIVATE_FIELDS=1
+//
 use geo;
 use geo.{Pair, Point};
 use collections;

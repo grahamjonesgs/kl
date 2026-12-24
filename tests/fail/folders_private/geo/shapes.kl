@@ -1,6 +1,6 @@
 use traits;
 
-pub struct Rect { w: i64 }
+pub struct Rect { pub w: i64 }
 
 fn hidden() {}
 

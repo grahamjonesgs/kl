@@ -36,8 +36,8 @@ impl Pos {
 
 /// Why a type can't cross to C, and the help.
 pub struct Problem {
-    why: String,
-    help: String,
+    pub why: String,
+    pub help: String,
 }
 
 fn no(why: String, help: String) -> Option<Problem> {

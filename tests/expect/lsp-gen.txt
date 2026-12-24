@@ -6117,6 +6117,13 @@ blk 0 9493f0d33058 7eb2e4ca4b16 0e5b9c623308 59fed312cda1 201fdd735144 f825b1f3d
 blk 8 33388b130f15
 tree 4 2d4d65917f28eedb
 
+== gen tests/fail/lt2w_s24_peeked_store.kl with klc-env
+status 0
+msgs 137 b13b55fa9172a2f2
+blk 0 4f36214f206d 18d65db5e5e1 dec7b9adaf81 65ce8a4e33e4 ee466abdb574 5edc7671642d 50979ee187c4 dd6b9e9d9ab8
+blk 8 6f9bfe04ef45
+tree 4 2d4d65917f28eedb
+
 == gen tests/fail/lt2w_template_itermut_dyn.kl
 status 0
 msgs 190 22663740a57bd145
@@ -8286,6 +8293,13 @@ status 0
 msgs 92 07fb46c5db6a02c0
 blk 0 1c607c4d1e5f 3cc95e5f90fa 56bf79bad9ac 2478d931e646 6e00c9ec09da 7ac3cd474f37
 tree 4 047d8573784d5606
+
+== gen tests/fail/os_command_fields.kl
+status 0
+msgs 161 ddc00f37d7119182
+blk 0 7a0665a54c6e 31503aa91bb2 f653964329a6 dfdecd37fef9 4e97c0e514ad ce23bb0556df 87dcf3fd69ed b46fec802635
+blk 8 a655004bfd07 81b22b1052e5 a03045a98748
+tree 6 ae24a92983ffb715
 
 == gen tests/fail/os_file_let.kl
 status 0

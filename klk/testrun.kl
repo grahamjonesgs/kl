@@ -47,31 +47,31 @@ use build;
 /// A `test fn` of the program (made by pipeline.kl `compile_link`).
 pub struct TestInfo {
     /// `name`, or `module.name`.
-    name: String,
+    pub name: String,
     /// Where it is declared: `FILE:LINE:COL` of its name.
-    loc: String,
+    pub loc: String,
     /// Its index in the test program (the runtime's `kl_test_index`).
-    index: i64,
+    pub index: i64,
 }
 
 /// `klc test`'s options besides the build's.
 pub struct TestOpts {
     /// Run only the tests whose name contains this.
-    filter: Option<String>,
+    pub filter: Option<String>,
     /// The filter is the whole name (`--exact`).
-    exact: bool,
+    pub exact: bool,
     /// Seconds a test may run, as given (`10` by default).
-    timeout: String,
+    pub timeout: String,
     /// Arguments for each test's process (Linux).
-    args: [dyn]String,
+    pub args: [dyn]String,
     /// A leak fails a test that passed (`--leak-check`, `--checked`).
-    leaks: bool,
+    pub leaks: bool,
     /// klausscpu-none: each test in an emulator run (`run_emulated`).
-    bare: bool,
+    pub bare: bool,
     /// The input's path, as given.
-    input: String,
+    pub input: String,
     /// The library directory, for build.kl `checkout` (`klausscc`).
-    libdir: String,
+    pub libdir: String,
 }
 
 /// The line the test program writes when a test returned (runtime/klrt.c

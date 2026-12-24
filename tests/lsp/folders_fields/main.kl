@@ -1,6 +1,6 @@
 // Private fields across folders in the editor (int20, SELF_HOSTING_PLAN §159):
 // tests/lsp/sessions/folders_fields.log.
-// klc-env: KLC_PRIVATE_FIELDS=1
+//
 use geo.shapes as sh;
 use util;
 

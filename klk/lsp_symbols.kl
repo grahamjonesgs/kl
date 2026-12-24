@@ -74,8 +74,8 @@ pub fn document_symbols(a: *const Analysis) -> Json {
 /// A workspace symbol: a key of where it is declared (one per key is shown), and the
 /// SymbolInformation.
 pub struct WsItem {
-    key: String,
-    sym: Json,
+    pub key: String,
+    pub sym: Json,
 }
 
 /// `workspace/symbol`'s items of analysis `a` whose name contains `query` (lower case).

@@ -16,9 +16,9 @@ enum RegPath {
 /// An entry of `linux_lib` (`check_linux`): a library function's use of a
 /// register Linux refuses.
 pub struct LinuxLibUse {
-    func: i64,
-    reg: i64,
-    span: Span,
+    pub func: i64,
+    pub reg: i64,
+    pub span: Span,
 }
 
 /// A consuming register's second read already warned about (`warned_at`).
@@ -1418,18 +1418,18 @@ let EVERY_MAX_MS: u64 = 42949;
 /// A handler as `handler_items` collects it: the handler, where it is, and its
 /// name for messages (`the interrupt handler `Timer.tick``).
 pub struct HandlerOut {
-    h: hir.Handler,
-    span: Span,
-    what: String,
+    pub h: hir.Handler,
+    pub span: Span,
+    pub what: String,
 }
 
 /// A call (or a function named as a value) of `callee` in `caller` (None:
 /// outside a function), for contexts.kl `linux_library_uses`
 /// (`Ck.linux_calls`).
 pub struct LinuxCall {
-    caller: Option<i64>,
-    callee: i64,
-    span: Span,
+    pub caller: Option<i64>,
+    pub callee: i64,
+    pub span: Span,
 }
 
 impl Ck {

@@ -13,8 +13,8 @@
 
 /// A 128-bit integer as two halves; signed or unsigned by how it is printed.
 pub struct Wide {
-    hi: u64,
-    lo: u64,
+    pub hi: u64,
+    pub lo: u64,
 }
 
 impl Wide {

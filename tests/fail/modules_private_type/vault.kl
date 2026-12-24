@@ -1,6 +1,6 @@
-struct Secret { pin: i64 }
+struct Secret { pub pin: i64 }
 enum Mode { Locked, Open(i64) }
-pub struct Box2 { s: Secret, m: Mode }
+pub struct Box2 { pub s: Secret, pub m: Mode }
 pub fn make() -> Secret { Secret { pin: 1234 } }
 pub fn check(s: *const Secret) -> bool { s.pin == 1234 }
 pub enum Lock { Held(Secret), Free }

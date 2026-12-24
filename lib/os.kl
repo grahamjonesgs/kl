@@ -70,8 +70,8 @@ fn has_nul(s: str) -> bool {
 /// Why something the operating system was asked to do failed: C's errno.
 /// `fn main() -> Result<(), os.Error>` prints its message.
 pub struct Error {
-    /// The errno value (`e.code()`).
-    errno: i64,
+    /// The errno value (`e.code()`). To make one from C's: `os.Error { errno: n }`.
+    pub errno: i64,
 }
 
 /// The errors programs most often tell apart (`e.kind()`).

@@ -2,7 +2,7 @@
 // `stats`, which the program uses too.
 use stats;
 
-pub struct Rect { w: i64, h: i64 }
+pub struct Rect { pub w: i64, pub h: i64 }
 
 pub enum Kind: u8 { Tall = 2, Wide = 1 }
 

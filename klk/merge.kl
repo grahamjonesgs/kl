@@ -59,70 +59,70 @@ pub fn kind_name(k: Kind) -> str {
 /// What an item is, for messages: its module, its name as declared (a
 /// symbol), `pub`, its name's span and its kind.
 pub struct ItemMeta {
-    module: i64,
-    name: i64,
-    public: bool,
-    span: Span,
-    kind: Kind,
+    pub module: i64,
+    pub name: i64,
+    pub public: bool,
+    pub span: Span,
+    pub kind: Kind,
     /// Is it a `shared queue` (a `Variable`)?
     queue: bool,
 }
 
 /// What a `use m.{a}` brings in as `a`: the key, and where `a` is written.
 pub struct Import {
-    key: i64,
-    span: Span,
+    pub key: i64,
+    pub span: Span,
 }
 
 /// A module's `use` of `name`: the module (None if not found) and the
 /// declaration's span.
 pub struct Used {
-    dep: Option<i64>,
-    span: Span,
+    pub dep: Option<i64>,
+    pub span: Span,
 }
 
 /// The program's modules: the program's file is module 0.
 pub struct Modules {
-    list: [dyn]ModInfo,
+    pub list: [dyn]ModInfo,
     /// Each module's imports: name -> what it brings in.
-    imports: [dyn]collections.HashMap<i64, Import>,
+    pub imports: [dyn]collections.HashMap<i64, Import>,
     /// Every item that parsed (not devices), by key.
-    items: collections.HashMap<i64, ItemMeta>,
+    pub items: collections.HashMap<i64, ItemMeta>,
     /// Every item's key, those that failed to parse included.
-    keys: collections.HashSet<i64>,
+    pub keys: collections.HashSet<i64>,
     /// Every device's name (they are global).
-    devices: collections.HashSet<i64>,
+    pub devices: collections.HashSet<i64>,
     /// Milestone J's library regions loaded.
-    j_regions: [dyn]Span,
+    pub j_regions: [dyn]Span,
     /// The type names (their nodes) written through a module whose name isn't the word written (a
     /// folder's, `as`'s): how much of the name's text is the item's key, what follows being
     /// associated types (`shapes.Fib.Item`, the text then `geo.shapes.Fib.Item`). The text alone
     /// can't tell: `geo` may be a type of the file.
-    bases: collections.HashMap<i64, i64>,
+    pub bases: collections.HashMap<i64, i64>,
 }
 
 /// `merge`'s result: the merged tree and the modules.
 pub struct Merged {
-    m: Module,
-    mods: Modules,
+    pub m: Module,
+    pub mods: Modules,
 }
 
 /// L3 (`klc lint`'s `unused_import`): a `use` of one of the program's modules, as written.
 pub struct UseRec {
     /// The module whose file holds it.
-    module: i64,
+    pub module: i64,
     /// The whole `use ...;`.
-    span: Span,
+    pub span: Span,
     /// The module's path in it, and the name it goes by in the file (a symbol).
-    name: Span,
-    bound: i64,
+    pub name: Span,
+    pub bound: i64,
     /// The names it lists (`use m.{a, b}`), each where it is written.
-    names: [dyn]Span,
-    listed: bool,
+    pub names: [dyn]Span,
+    pub listed: bool,
     /// The module it names (-1: not found): the edge `module -> dep` that dropping every `use`
     /// of it in the file cuts. `klc lint` judges the removals together against `ADDS` (lint_rules
     /// `removable`; the L3 review's M1).
-    dep: i64,
+    pub dep: i64,
 }
 
 /// L3: whether the import records are kept (`Env.imports`: the ide recorder's switch, so
@@ -143,11 +143,11 @@ var ADDS: [dyn]bool = [];
 
 /// L3: the import records, taken out for `klc lint` (pipeline.kl gives them to `LINT_HOOK`).
 pub struct ImportUses {
-    on: bool,
-    uses: [dyn]UseRec,
-    names: [dyn]u32,
-    quals: [dyn]u32,
-    adds: [dyn]bool,
+    pub on: bool,
+    pub uses: [dyn]UseRec,
+    pub names: [dyn]u32,
+    pub quals: [dyn]u32,
+    pub adds: [dyn]bool,
 }
 
 /// L3: the import records made since the last `merge`, taken (none are kept after).

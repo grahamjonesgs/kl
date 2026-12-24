@@ -1,5 +1,5 @@
 // Private fields in the editor (PF2, SELF_HOSTING_PLAN §155): tests/lsp/sessions/private_fields.log.
-// klc-env: KLC_PRIVATE_FIELDS=1
+//
 use geo;
 use geo.{Circle};
 use process;

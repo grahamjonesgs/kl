@@ -89,7 +89,7 @@ fn check_with_xf(bd: *Bd, fd: *const drops.FnDrops, out: *[dyn]Diag, cross: *boo
 /// function (`m`): its class and part (`ClassRec`; `some` false: ⊤, it returns
 /// no view). The candidates (`cands`) are `held_candidates`'.
 pub struct Classes {
-    m: collections.HashMap<i64, ClassRec>,
+    pub m: collections.HashMap<i64, ClassRec>,
     cands: [dyn]i64,
 }
 
@@ -414,23 +414,23 @@ fn view_items(p: *Program, cls: *const Classes, out: *[dyn]Diag) {
 /// What `run_checked` found: each pass's diagnostics, kept apart in the
 /// order pipeline.kl reports them (`own`, `borrow`, `gates`, `items`).
 pub struct Checked {
-    own: [dyn]Diag,
-    borrow: [dyn]Diag,
-    gates: [dyn]Diag,
+    pub own: [dyn]Diag,
+    pub borrow: [dyn]Diag,
+    pub gates: [dyn]Diag,
     /// `view_items`' (SH5c).
-    items: [dyn]Diag,
+    pub items: [dyn]Diag,
     /// The xpart functions (LT1x, SH5d): each with its witness.
-    xpart: [dyn]XP,
+    pub xpart: [dyn]XP,
     /// SH5f2: the functions found to flow (LT1+'s F3), sorted, where the
     /// borrow check ran (`ran`).
-    flowing: [dyn]i64,
-    ran: bool,
+    pub flowing: [dyn]i64,
+    pub ran: bool,
     /// The held results' classes where the borrow check ran (`ran`;
     /// moved, not copied): the editor's `held_results` (SH6e).
     classes: collections.HashMap<i64, ClassRec>,
     /// R5: `STOP_HOOK` ended the stage between two functions: what is
     /// here is partial and is not to be read (pipeline.kl drops the run).
-    stopped: bool,
+    pub stopped: bool,
 }
 
 impl Checked {
@@ -691,8 +691,8 @@ fn stop_asked(c: *Checked, at: i64) -> bool {
 /// One function's borrow check in `run_checked` (`check_run`): its
 /// diagnostics, and whether it flows (LT1+'s F3, SH5f2).
 pub struct FnRun {
-    ds: [dyn]Diag,
-    flows: bool,
+    pub ds: [dyn]Diag,
+    pub flows: bool,
 }
 
 /// The borrow check of the graph `bd` holds (its classes set) into `r`;
@@ -765,8 +765,8 @@ fn held_value_gates(p: *Program, xp: *const [dyn]XP, flowing: *const collections
 /// witness; -1: it stores across its parameter's parts itself, R1). A list
 /// of them is kept sorted by `f`.
 pub struct XP {
-    f: i64,
-    w: i64,
+    pub f: i64,
+    pub w: i64,
 }
 
 /// The index of `f` in `xs`, -1 if it isn't there.
@@ -1346,6 +1346,6 @@ pub fn held_texts(p: *Program, c: *const Checked, out: *[dyn]HeldText) {
 
 /// One `held_texts` line.
 pub struct HeldText {
-    span: diag.Span,
-    text: String,
+    pub span: diag.Span,
+    pub text: String,
 }

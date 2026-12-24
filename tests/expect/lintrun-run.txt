@@ -756,9 +756,6 @@ unchanged
 == lintrun tests/run/folders_fields/main.kl
 unchanged
 
-== lintrun tests/run/folders_fields/main.kl with klc-env
-unchanged
-
 == lintrun tests/run/folders_names/main.kl
 unchanged
 
@@ -2568,13 +2565,7 @@ unchanged
 == lintrun tests/run/private_fields/main.kl
 unchanged
 
-== lintrun tests/run/private_fields/main.kl with klc-env
-unchanged
-
 == lintrun tests/run/private_fields_methods/main.kl
-unchanged
-
-== lintrun tests/run/private_fields_methods/main.kl with klc-env
 unchanged
 
 == lintrun tests/run/queue.kl

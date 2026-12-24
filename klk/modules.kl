@@ -73,9 +73,9 @@ let QUEUE: str = "$queue";
 /// One `use` of a module: the name the file knows it by (`Use.bound`), the module (None if not
 /// found) and the declaration's span.
 pub struct ModUse {
-    name: String,
-    dep: Option<i64>,
-    span: Span,
+    pub name: String,
+    pub dep: Option<i64>,
+    pub span: Span,
 }
 
 /// One module: a file of the program and its parts' (its imports are merge.kl's
@@ -83,30 +83,30 @@ pub struct ModUse {
 /// is where the module's run of the position space starts (its own file's base, or 0 for module 0
 /// when the program's file is one of its parts).
 pub struct ModInfo {
-    name: String,
-    path: String,
-    disk: Option<String>,
-    builtin: bool,
-    own_library: bool,
-    base: i64,
-    uses: [dyn]ModUse,
-    via: Option<Span>,
+    pub name: String,
+    pub path: String,
+    pub disk: Option<String>,
+    pub builtin: bool,
+    pub own_library: bool,
+    pub base: i64,
+    pub uses: [dyn]ModUse,
+    pub via: Option<Span>,
     /// Its parts, in the order its file lists them (P8b); none for most modules.
-    parts: [dyn]PartInfo,
+    pub parts: [dyn]PartInfo,
     /// The directory of its file, from the root and without `.` and `..` (paths.kl `absolute`);
     /// "" for a built-in library.
-    dir: String,
+    pub dir: String,
 }
 
 /// A part of a module (P8b): its name, its file (as `path` names a module's file), the file's
 /// positions (`base` to `hi`, its text's end), and the `part NAME;` in the module's file that
 /// lists it.
 pub struct PartInfo {
-    name: String,
-    path: String,
-    base: i64,
-    hi: i64,
-    span: Span,
+    pub name: String,
+    pub path: String,
+    pub base: i64,
+    pub hi: i64,
+    pub span: Span,
 }
 
 /// The part of module `m` whose file holds position `pos`, if one does (lsp_base.kl `file_uri`).
@@ -210,35 +210,35 @@ struct Blanked {
 
 /// What `load_files` gives.
 pub struct Loaded {
-    parsed: [dyn]Module,
-    infos: [dyn]ModInfo,
-    regions: [dyn]Span,
+    pub parsed: [dyn]Module,
+    pub infos: [dyn]ModInfo,
+    pub regions: [dyn]Span,
     /// In a program with folders or `as` (else empty): for each module, the names with dots its
     /// own text has (merge.kl `Writer`).
-    chains: [dyn][dyn]String,
+    pub chains: [dyn][dyn]String,
     /// The names two modules would have had (`Loader.shared_name`): a `use` of the second is refused.
-    shared: [dyn]String,
+    pub shared: [dyn]String,
 }
 
 /// Where the libraries come from, and the hidden switches.
 pub struct Env {
     /// A library directory to check against the embedded texts (`--libdir`, KLK_LIB); "" for
     /// none, the usual case. The texts are always the embedded ones (`lib_file`).
-    lib: String,
-    no_i: bool,
-    no_j: bool,
+    pub lib: String,
+    pub no_i: bool,
+    pub no_j: bool,
     /// No module is read from the disk (doc.kl's loads for `doc --lib` and `test --doc --lib`): a
     /// `use` finds only the embedded libraries, whatever the current directory holds.
-    no_disk: bool,
+    pub no_disk: bool,
     /// Modules to load besides those the file uses, for their devices
     /// (global) only (SH6e): the language server checks a module that is
     /// open with the other modules of an open program that uses it. Their
     /// problems are the program's, not reported.
-    context: [dyn]String,
+    pub context: [dyn]String,
     /// Keep the import records (merge.kl `USE_RECS` and the marks; L3, `klc lint`'s
     /// `unused_import`): the ide recorder's switch, off in `klc build`, `run`, `test` and
     /// `check`. Recording only.
-    imports: bool,
+    pub imports: bool,
 }
 
 /// The language server's reader of a module's file (SH6f1; set by lsp_base.kl `analyze` while

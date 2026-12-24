@@ -23,7 +23,7 @@ impl Iterator for Count {
     fn map<B, F: FnMut(i64) -> B>(self: Self, f: F) -> iter.Map<Count, F, B> {
         let k = alloc(F);
         free(k);
-        iter.Map { iter: self, f: f }
+        panic("never run")
     }
 }
 

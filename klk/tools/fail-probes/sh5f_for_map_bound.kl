@@ -3,8 +3,8 @@ fn dbl(x: i64) -> i64 { x * 2 }
 fn count_it<I: Iterator>(it: I) -> i64 { it.count() }
 fn main() {
     let f: fn(i64) -> i64 = dbl;
-    let m: iter.Map<Range<i64>, fn(i64) -> i64, String> = iter.Map { iter: 0..3, f: f };
+    let m: iter.Map<Range<i64>, fn(i64) -> i64, String> = (0..3).map(f);
     print(count_it(m), "\n");
-    let m2: iter.Map<Range<i64>, fn(i64) -> i64, String> = iter.Map { iter: 0..3, f: f };
+    let m2: iter.Map<Range<i64>, fn(i64) -> i64, String> = (0..3).map(f);
     for s in m2 { print(s, "\n"); }
 }

@@ -1,5 +1,5 @@
 // The moving rules look through private fields (PF1): a struct with a private String moves.
-// klc-env: KLC_PRIVATE_FIELDS=1
+//
 use geo;
 
 fn main() {

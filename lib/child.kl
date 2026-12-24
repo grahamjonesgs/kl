@@ -103,8 +103,8 @@ pub enum Stdio {
 /// A program to run: its arguments, environment and streams.
 pub struct Command {
     prog: String,
-    /// The arguments, each followed by a NUL byte. (The fields of a pub struct are visible, so
-    /// the runtime takes the count from this buffer's length and never trusts another field.)
+    /// The arguments, each followed by a NUL byte. (The runtime takes
+    /// the count from this buffer's length and never trusts another field.)
     argv: String,
     /// The environment changes, each followed by a NUL byte: `NAME=VALUE` sets, `NAME` alone
     /// removes. At most one for each name (the last one made).
@@ -323,13 +323,13 @@ fn mode_of(s: Stdio, piped: i64) -> i64 {
 /// the status once `wait` or `try_wait` has it: then `wait` and `try_wait` give it again, and
 /// `kill` sends nothing (the pid may be another process's by then).
 pub struct Child {
-    pid: i64,
-    stdin: i64,
-    stdout: i64,
-    stderr: i64,
+    pub pid: i64,
+    pub stdin: i64,
+    pub stdout: i64,
+    pub stderr: i64,
     /// This process's ends of the `pipe_to` and `pipe_from` descriptors, in the order they
     /// were added.
-    extra: [dyn]i64,
+    pub extra: [dyn]i64,
     /// How it ended, once `wait` or `try_wait` has seen it.
     status: Option<process.ExitStatus>,
 }
@@ -415,9 +415,9 @@ pub fn ignore_sigpipe() {
 /// One entry of `poll`'s list: a descriptor, the events wanted, and (after `poll`) the events
 /// that happened. C's `struct pollfd`. A negative `fd` is skipped.
 pub struct PollFd {
-    fd: i32,
-    events: i16,
-    revents: i16,
+    pub fd: i32,
+    pub events: i16,
+    pub revents: i16,
 }
 
 /// Waits until one of `fds` has an event it asked for, or `timeout_ms` milliseconds have gone

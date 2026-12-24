@@ -1,6 +1,6 @@
 // A module's type, as a type argument.
 
 pub struct Point {
-    x: i64,
-    y: i64,
+    pub x: i64,
+    pub y: i64,
 }

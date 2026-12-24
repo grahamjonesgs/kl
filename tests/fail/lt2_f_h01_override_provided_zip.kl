@@ -7,7 +7,7 @@ impl Iterator for Cnt {
     type Item = i64;
     fn next(var self) -> Option<i64> { if self.n < 3 { self.n += 1; Some(self.n) } else { None } }
     fn zip<U: Iterator>(self: Self, other: U) -> iter.Zip<Self, U> {
-        iter.Zip { a: self, b: other }
+        panic("never run")
     }
 }
 fn main() {

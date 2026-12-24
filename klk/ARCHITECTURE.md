@@ -478,10 +478,11 @@ checker would otherwise end a session that should survive it.
   `c2` = c1 builds klk/main.kl; the fixed point is IR from c1 equal to IR from c2 at each target, byte
   for byte. It then builds klc-tools with c2 and installs both. reseed.sh makes a new seed;
   `build.sh --verify-seed` rebuilds each seed from its source commit (seed 1's with the Rust klc
-  of the git tag seed-1, built by cargo in a checkout of the tag or given as `--rust-klc`; seed 2's
-  with seed 1's chain at seed 2's commit, the tag seed-2) and the newest from itself.
-- **The seed chain** (RS, SELF_HOSTING_PLAN §117): seed 1 (the Rust klc's IR of klk at f921a91),
-  then seed 2 (klk's own IR at the RS source commit, with module parts, P8b). bootstrap/ holds the
+  of the git tag seed-1, built by cargo in a checkout of the tag or given as `--rust-klc`; a later
+  seed's with the previous seed's chain at its commit, the tag seed-N) and the newest from itself.
+- **The seed chain** (RS, SELF_HOSTING_PLAN §117, §161): seed 1 (the Rust klc's IR of klk at f921a91),
+  then seed 2 (klk's own IR at the RS source commit, with module parts, P8b),
+  then seed 3 (300cb5c9, with `pub` on fields, PF1, and an arm64-macos part). bootstrap/ holds the
   newest seed only; an older one is in git at the next seed's source commit, where
   `--verify-seed` reads it. c1 is built by the seed, so klk/*.kl may use only what the newest
   seed's compiler reads: a language feature klk wants needs a merge that adds it, then a reseed.
@@ -512,7 +513,7 @@ checker would otherwise end a session that should survive it.
 
 - klk's own modules never carry a lint attribute (`#[allow(NAME)]`, `#[warn]`, `#[deny]`;
   SELF_HOSTING_PLAN §90): seed 1 refused every one but `#[allow(all_zero_drop)]` on a type, and
-  any attribute on a method, an `impl` or a trait; seed 2 reads them but knows only the lints of
+  any attribute on a method, an `impl` or a trait; a later seed reads them but knows only the lints of
   its day, so a seed could still fail to build klk/main.kl's modules. klk's lint levels go in a `.kllint` file (`klk/.kllint`, with
   `attributes no`, which makes `klc lint` refuse a lint attribute there), never in attributes;
   otherwise each lint added after a seed would need a new seed before klk could name it.
@@ -603,7 +604,7 @@ Keep the three in step when a variable is added: this table, `HELP_ENV`, and the
 comment. A switch is read where it acts (a bare `os.getenv` at the site below), not gathered in
 one module, so that `klc` without it costs one lookup.
 
-The switches for klc's own tests change what klc does, so nothing but a test sets them. Most are on when set to any value, even empty or `0` (`KLK_PHASES=0` turns it on); only the three language-server ones, `KLK_LSP_NOCACHE`, `KLK_LSP_CACHECHECK` and `KLK_LSP_STATS`, read `env_on` (lsp_server.kl), for which empty and `0` are off. `KLC_PRIVATE_FIELDS` is off for those too. The `=1` below is the usual value:
+The switches for klc's own tests change what klc does, so nothing but a test sets them. Most are on when set to any value, even empty or `0` (`KLK_PHASES=0` turns it on); only the three language-server ones, `KLK_LSP_NOCACHE`, `KLK_LSP_CACHECHECK` and `KLK_LSP_STATS`, read `env_on` (lsp_server.kl), for which empty and `0` are off. `KLC_OPEN_FIELDS` is off for those too. The `=1` below is the usual value:
 
 | switch | read in | what it does | set by |
 |---|---|---|---|
@@ -611,7 +612,7 @@ The switches for klc's own tests change what klc does, so nothing but a test set
 | `KLK_EXPR_SHIFT=N` | ast.kl `expr_shift` | the syntax tree's expression chunks are 2^N (4 to 20; default 16): no output changes, only the memory | by hand (stages.py's retired `chunks` form) |
 | `KLK_PHASES=1` | pipeline.kl `phase`, `phase_note` | each phase's end, the clock and VmRSS/VmHWM (without /proc: `ru_maxrss`) on stderr (SH4-4's memory measurements) | fixedpoint.sh (stage 2), by hand |
 | `KLC_NO_I_LIBS=1`, `KLC_NO_J_LIBS=1` | pipeline.kl, dumpcmd.kl, doc.kl, genboard.kl (modules.kl `Env.no_i`, `no_j`) | the loader leaves out milestone I's modules (ops, num, fixed, iter), or J's library regions (libregions.kl: the iterator methods that take closures) | oracle.py's loader forms; `KLC_NO_J_LIBS` also tests/unitmisc.rs |
-| `KLC_PRIVATE_FIELDS=1` | collect.kl `private_fields`: `collect` (names.kl `Names.closed_fields`) and doc.kl `Set.closed` | private fields are checked: a field without `pub` can be named only in its struct's module (PF1, SELF_HOSTING_PLAN §148). Off, `pub` on a field is accepted and does nothing. Not in `HELP_ENV`: it goes at the flag day (PF3). The language server's hover, completion, rename and fixes, and `klc doc`, follow it (PF2, §155) | tests (`// klc-env:`: suite.rs, expect.py, lspgold.py, sh6.py) |
+| `KLC_OPEN_FIELDS=1` | collect.kl `private_fields`: `collect` (names.kl `Names.closed_fields`) and doc.kl `Set.closed` | fields are not private: any module may name them, and `pub` on one does nothing, as before the flag day (PF3, SELF_HOSTING_PLAN §161). For programs that can't be edited; not in `HELP_ENV`. The language server and `klc doc` follow it | frozen.py; a test's `// klc-env:` (suite.rs, expect.py, lspgold.py, sh6.py) |
 | `KLK_LINT_SPOIL=NAME` | lint.kl `round_fixes` | `lint --fix`: each file's first fix of lint NAME gets a stray `@`, so it fails and the others must still go in | tests/lint (`// lint-env:`) |
 | `KLK_LINT_PROBE=1` | lint.kl `round_fixes` | `lint --fix` also applies the editor's probe fixes (`single_match`'s and `question_mark`'s `match` form) | tests/lint |
 | `KLK_LINT_PAUSE=1` | lint.kl | `lint --fix` waits for a line on stdin before it writes | expect.py (`lint --fix` never damages the file: KF21, §131) |

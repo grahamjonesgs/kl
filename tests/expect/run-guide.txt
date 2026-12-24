@@ -597,37 +597,40 @@ exit 0
 == run guide/guide-12-operators-and-conversions-L958.kl
 exit 0
 
-== run guide/guide-13-modules-L124/main.kl
+== run guide/guide-13-modules-L135/main.kl
 exit 0
 
-== run guide/guide-13-modules-L181/main.kl
+== run guide/guide-13-modules-L218/main.kl
 exit 0
 
-== run guide/guide-13-modules-L247/main.kl
+== run guide/guide-13-modules-L275/main.kl
 exit 0
 
-== run guide/guide-13-modules-L365.kl
-exit 0
-
-== run guide/guide-13-modules-L399.kl
+== run guide/guide-13-modules-L341/main.kl
 exit 0
 
 == run guide/guide-13-modules-L40/main.kl
 exit 0
 
-== run guide/guide-13-modules-L427.kl
+== run guide/guide-13-modules-L459.kl
 exit 0
 
-== run guide/guide-13-modules-L470.kl
+== run guide/guide-13-modules-L493.kl
 exit 0
 
-== run guide/guide-13-modules-L554/main.kl
+== run guide/guide-13-modules-L521.kl
 exit 0
 
-== run guide/guide-13-modules-L658/main.kl
+== run guide/guide-13-modules-L564.kl
 exit 0
 
-== run guide/guide-13-modules-L765/main.kl
+== run guide/guide-13-modules-L648/main.kl
+exit 0
+
+== run guide/guide-13-modules-L752/main.kl
+exit 0
+
+== run guide/guide-13-modules-L860/main.kl
 exit 0
 
 == run guide/guide-14-programs-on-linux-L145.kl

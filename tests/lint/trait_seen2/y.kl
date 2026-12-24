@@ -1,4 +1,4 @@
 // A module of trait_seen2's test (main.kl).
 pub struct T {
-    v: i64,
+    pub v: i64,
 }

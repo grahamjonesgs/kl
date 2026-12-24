@@ -599,37 +599,40 @@ status 0
 == lint guide/guide-12-operators-and-conversions-L958.kl
 status 0
 
-== lint guide/guide-13-modules-L124/main.kl
+== lint guide/guide-13-modules-L135/main.kl
 status 0
 
-== lint guide/guide-13-modules-L181/main.kl
+== lint guide/guide-13-modules-L218/main.kl
 status 0
 
-== lint guide/guide-13-modules-L247/main.kl
+== lint guide/guide-13-modules-L275/main.kl
 status 0
 
-== lint guide/guide-13-modules-L365.kl
-status 0
-
-== lint guide/guide-13-modules-L399.kl
+== lint guide/guide-13-modules-L341/main.kl
 status 0
 
 == lint guide/guide-13-modules-L40/main.kl
 status 0
 
-== lint guide/guide-13-modules-L427.kl
+== lint guide/guide-13-modules-L459.kl
 status 0
 
-== lint guide/guide-13-modules-L470.kl
+== lint guide/guide-13-modules-L493.kl
 status 0
 
-== lint guide/guide-13-modules-L554/main.kl
+== lint guide/guide-13-modules-L521.kl
 status 0
 
-== lint guide/guide-13-modules-L658/main.kl
+== lint guide/guide-13-modules-L564.kl
 status 0
 
-== lint guide/guide-13-modules-L765/main.kl
+== lint guide/guide-13-modules-L648/main.kl
+status 0
+
+== lint guide/guide-13-modules-L752/main.kl
+status 0
+
+== lint guide/guide-13-modules-L860/main.kl
 status 0
 
 == lint guide/guide-14-programs-on-linux-L145.kl

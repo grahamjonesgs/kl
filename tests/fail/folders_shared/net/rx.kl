@@ -10,7 +10,7 @@ pub shared queue events: [4]Ev;
 shared queue own: [2]u32;
 
 /// The last pair, whole.
-pub struct Pair { lo: u32, hi: u32 }
+pub struct Pair { pub lo: u32, pub hi: u32 }
 pub shared var last: Pair = Pair { lo: 0, hi: 0 };
 
 var n: u32 = 0;

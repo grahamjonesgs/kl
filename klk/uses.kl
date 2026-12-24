@@ -35,9 +35,9 @@ enum Ctx {
 }
 
 pub struct UseAt {
-    local: i64,
-    how: Use,
-    span: diag.Span,
+    pub local: i64,
+    pub how: Use,
+    pub span: diag.Span,
 }
 
 /// The walk's state: the first local declared inside, the locals' types,

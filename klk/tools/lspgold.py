@@ -84,8 +84,8 @@ The families (each its shard, tests/expect/lsp-FAMILY.txt):
             SPEC`): its record holds stderr's panics; `--nocache` leaves out those whose spec
             counts analyses, as the fault family's
 
-A program's `// klc-env: NAME=VALUE` lines (a hidden switch of klc's: `KLC_PRIVATE_FIELDS=1`,
-SELF_HOSTING_PLAN §148, §155) set the server's environment: a committed session whose documents have
+A program's `// klc-env: NAME=VALUE` lines (a hidden switch of klc's: `KLC_OPEN_FIELDS=1`,
+SELF_HOSTING_PLAN §155, §161) set the server's environment: a committed session whose documents have
 them runs with them (sessions, live), and also without (`sessions F without klc-env`); a gen, live
 gen or multidoc session of such a program runs without them, and also with them (`KEY with
 klc-env`). The fault, batch, compl and columns families don't read them.

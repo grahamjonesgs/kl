@@ -21,9 +21,9 @@ use text;
 
 /// A built-in group: its id, title and introduction (Markdown).
 pub struct Group {
-    id: str,
-    title: str,
-    intro: str,
+    pub id: str,
+    pub title: str,
+    pub intro: str,
 }
 
 /// One built-in: a function, a method of `Option` or `Result`, an
@@ -31,15 +31,15 @@ pub struct Group {
 /// span may give it (the rest are empty).
 pub struct Builtin {
     /// Its group's id (`GROUPS`).
-    group: str,
+    pub group: str,
     /// Its anchor on the built-ins page.
-    id: str,
-    nnames: i64,
-    names: [12]str,
+    pub id: str,
+    pub nnames: i64,
+    pub names: [12]str,
     /// How it is called or written, in Kl's syntax.
-    sig: str,
+    pub sig: str,
     /// What it does: Markdown.
-    doc: str,
+    pub doc: str,
 }
 
 /// The index in `BUILTINS` of the built-in a code span's text names.
@@ -66,8 +66,8 @@ pub fn first_paragraph(doc: str) -> str {
 /// What the language server shows for a built-in: its signature and
 /// description.
 pub struct Lsp {
-    sig: String,
-    doc: String,
+    pub sig: String,
+    pub doc: String,
 }
 
 /// What the language server shows for the built-in it calls `name`
@@ -90,20 +90,20 @@ pub fn lsp(name: str) -> Option<Lsp> {
 /// A method of one of the prelude's traits, as lib/prelude.kl declares it
 /// (milestone W's review, T12).
 pub struct PreludeMethod {
-    name: String,
+    pub name: String,
     /// Its signature as written, without the body or `;`.
-    sig: String,
+    pub sig: String,
     /// Has the trait a body for it (an `impl` needn't write it)?
-    provided: bool,
+    pub provided: bool,
     /// Its doc comment (Markdown).
-    doc: String,
+    pub doc: String,
 }
 
 /// One of the prelude's traits as lib/prelude.kl declares it (`prelude_trait`).
 pub struct PreludeTrait {
     /// Its declaration, each provided method's body left out (`{ ... }`).
-    decl: String,
-    methods: [dyn]PreludeMethod,
+    pub decl: String,
+    pub methods: [dyn]PreludeMethod,
 }
 
 /// `s` with each `from` replaced by `to` (Rust's `str::replace`).

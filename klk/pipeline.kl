@@ -143,8 +143,8 @@ fn usage() -> ! {
 
 /// The verdicts the checker's parts between hooks A and B work out (`checked_parts`).
 pub struct CheckedParts {
-    vd: hir.Verdicts,
-    vv: Option<hir.ViewVerdicts>,
+    pub vd: hir.Verdicts,
+    pub vv: Option<hir.ViewVerdicts>,
     /// The obligations as checking recorded them, before these parts take
     /// them (`--sh5`'s records at hook A; SH5b-2): `SH5_A`'s, empty
     /// without it.
@@ -1723,11 +1723,11 @@ fn is_const_ptr(t: *const Tys, x: i64) -> bool {
 /// (the recorder on, the index dropped: sh6.py's on/off form), `--module`
 /// (a file without `fn main` as a module), and klc-tools' `dump-ide` dump.
 pub struct CheckMode {
-    keys: bool,
-    fixes: bool,
-    record: bool,
-    module_ok: bool,
-    ide: bool,
+    pub keys: bool,
+    pub fixes: bool,
+    pub record: bool,
+    pub module_ok: bool,
+    pub ide: bool,
 }
 
 /// `klc check` of `path` (or klc-tools' `dump-ide`, `mode.ide`, dumpcmd.kl `ide_cmd`, and `check
@@ -1825,8 +1825,8 @@ fn lib_texts(csrc: *const Source, g: *const names.Names) -> [dyn]bool {
 
 /// A pass's diagnostics' range.
 pub struct Range2 {
-    a: i64,
-    b: i64,
+    pub a: i64,
+    pub b: i64,
 }
 
 /// The passes `checked_parts` runs (SH5b-1), in its order.
@@ -2130,8 +2130,8 @@ fn run_cmd3(args: []const str, test: bool, run: bool, stack0: u64) {
 /// A doc test's example built (`build_text`): the exit status `compile_link` gives (0 built, 1
 /// refused) and, unless 0, its messages.
 pub struct Built {
-    code: i64,
-    msg: String,
+    pub code: i64,
+    pub msg: String,
 }
 
 /// klc-tools' `test --doc` (SH6d's review fix-up, BLOCKER 1 and MAJOR 4): an example built in
@@ -2571,30 +2571,30 @@ pub var OWN_LOOP: i64 = 0;
 /// diagnostic in the order a build gives them, the modules, and what was recorded (ide.kl, for
 /// SH6f2's methods).
 pub struct Analyzed {
-    src: Source,
-    diags: Diags,
+    pub src: Source,
+    pub diags: Diags,
     /// The modules (`Modules.list`: the document is module 0).
-    mods: [dyn]modules.ModInfo,
-    index: ide.Index,
+    pub mods: [dyn]modules.ModInfo,
+    pub index: ide.Index,
     /// The type table at the end (the checker's, the bridge's or mono's, whole): the index's
     /// types are its ids (SH6f2's methods name them). Empty if nothing was checked.
-    tys: [dyn]types.Tys,
+    pub tys: [dyn]types.Tys,
     /// The bridge found a state only a klk bug makes (`Bridged.bugs`): the analysis is a failed
     /// one, as when the checker crashes (lsp_base.kl `FAILED`, no index).
-    failed: bool,
+    pub failed: bool,
     /// R5: `CANCEL_HOOK` ended the analysis early (`STOP_ABANDONED`): nothing in it is to be read
     /// (no diagnostic, no index); the server drops it whole.
-    abandoned: bool,
+    pub abandoned: bool,
     /// `NAMES_ONLY` stopped it before the ownership stages, with no error so far (`STOP_NAMES`).
-    names_only: bool,
+    pub names_only: bool,
     /// The last phase the analysis ran (`REACHED_FRONT` .. `REACHED_ALL`): an error stops the
     /// phases after the one that found it, for every module (the language server's fallback,
     /// lsp_server.kl `publish`, SELF_HOSTING_PLAN §92.8 and §92.10).
-    reached: i64,
+    pub reached: i64,
     /// `diags`' count at the end of each phase that ran, from `REACHED_FRONT` to `reached`: the
     /// diagnostics of phases after phase k are `diags.list[ends[k]..]` (the fallback takes only
     /// those its program's analysis couldn't show).
-    ends: [dyn]i64,
+    pub ends: [dyn]i64,
 }
 
 /// `Analyzed.reached`, the phases in order, each run only if none before it found an error. The

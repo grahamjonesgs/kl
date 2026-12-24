@@ -25,8 +25,24 @@ fn byte_at(i: i64) -> u8 {
     (i % 251) as u8
 }
 
+/// os.File's fields (they are os's own).
+struct RawFile { fd: i32, open: bool, ahead: box []u8, have: i64, at: i64 }
+
+/// The end `fd` of a pipe as a File.
+fn end_of(fd: i32) -> Result<os.File, os.Error> {
+    var f = os.open("/dev/null")?;
+    // (The empty File, as `take` leaves it.)
+    take(&f).close()?;
+    unsafe {
+        let r = &f as *raw os.File as *raw RawFile;
+        (*r).fd = fd;
+        (*r).open = true;
+    }
+    Ok(f)
+}
+
 fn reader(fd: i32) -> Result<(), os.Error> {
-    var r = os.File { fd: fd, open: true, ahead: null, have: 0, at: 0 };
+    var r = end_of(fd)?;
     var buf: [1000]u8 = [0; 1000];
     var total: i64 = 0;
     var wrong: i64 = 0;
@@ -66,7 +82,7 @@ fn main() -> Result<(), os.Error> {
     for i in 0..SIZE {
         data[i] = byte_at(i);
     }
-    let w = os.File { fd: fds[1], open: true, ahead: null, have: 0, at: 0 };
+    let w = end_of(fds[1])?;
     for k in 0..ROUNDS {
         w.write(data)?;
     }

@@ -87,7 +87,12 @@ def sha12(b):
 
 
 class Ctx(expect.Ctx):
-    pass
+    """expect.py's, with fields open: the frozen programs are older than `pub` on a field (PF3,
+    SELF_HOSTING_PLAN §161) and are kept as they were."""
+
+    def __init__(self, *args, **kw):
+        super().__init__(*args, **kw)
+        self.env = dict(self.env, KLC_OPEN_FIELDS='1')
 
 
 class Job:

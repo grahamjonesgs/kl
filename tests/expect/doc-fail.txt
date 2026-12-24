@@ -986,7 +986,7 @@ err|   = note: its `pub` items are: `Leaf`, `new`
 err| 2 errors found
 tree| prog dir 755
 tree| prog/geo dir 755
-tree| prog/main.kl file 644 n1 59783b22a01de7b5
+tree| prog/main.kl file 644 n1 681a6ff57b625b81
 tree| prog/geo/inner.kl file 644 n1 fcb1202bbc3163ac
 tree| prog/geo/more.kl file 644 n1 26d1735f8bc512f2
 tree| prog/geo/shapes.kl file 644 n1 b0c0f05b22e67c1f
@@ -1103,7 +1103,7 @@ tree| prog dir 755
 tree| prog/geo dir 755
 tree| prog/main.kl file 644 n1 7d4c3c08e6254e6c
 tree| prog/geo/maths.kl file 644 n1 7487db4269b153c7
-tree| prog/geo/shapes.kl file 644 n1 e806e91c70263272
+tree| prog/geo/shapes.kl file 644 n1 3e2be397a0d8f14e
 tree| prog/geo/show.kl file 644 n1 3a905f7a414eaef4
 tree| prog/geo/traits.kl file 644 n1 300c0650e9e3c6e1
 
@@ -7065,7 +7065,7 @@ err|   = help: if other modules should use it, add `pub` in prog/vault.kl: `pub 
 err| 8 errors found
 tree| prog dir 755
 tree| prog/main.kl file 644 n1 2f56d6a079672947
-tree| prog/vault.kl file 644 n1 f7f84b8fa17aed06
+tree| prog/vault.kl file 644 n1 a5f73de5526556ae
 
 == doc tests/fail/modules_private_type/main.kl --fragment
 status 0
@@ -7153,7 +7153,7 @@ err|   = help: to use module `knives`'s items, add `use knives;` to this file
 err| 3 errors found
 tree| prog dir 755
 tree| prog/main.kl file 644 n1 413e8cc50a40f876
-tree| prog/tools.kl file 644 n1 3237e1df0c6cb266
+tree| prog/tools.kl file 644 n1 bd73e64d93e45654
 
 == doc tests/fail/modules_unknown_types/main.kl --fragment
 status 0
@@ -7387,6 +7387,12 @@ status 0
 tree| frag.html file 644 n1 6dcdee782e52a460
 tree| prog dir 755
 tree| prog/os_baremetal.kl file 644 n1 3a285c70249cb11e
+
+== doc tests/fail/os_command_fields.kl --fragment
+status 0
+tree| frag.html file 644 n1 c2e61d992b0a6ced
+tree| prog dir 755
+tree| prog/os_command_fields.kl file 644 n1 dd99e1595536aa29
 
 == doc tests/fail/os_file_let.kl --fragment
 status 0

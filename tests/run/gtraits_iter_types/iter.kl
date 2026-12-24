@@ -1,6 +1,6 @@
 // The program's own `iter`, with an `Enumerate` of another layout than
 // lib/iter.kl's, numbering from 100 (the prelude's `Iterator`).
-pub struct Enumerate<I> { a: i64, b: i64, c: i64, it: I, n: i64 }
+pub struct Enumerate<I> { a: i64, b: i64, c: i64, it: I, pub n: i64 }
 
 impl<I: Iterator> Iterator for Enumerate<I> {
     type Item = (i64, I.Item);

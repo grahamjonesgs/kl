@@ -1,6 +1,6 @@
 //! A module that gives its events by a `pub shared queue`.
 
-pub struct Tick { n: u32 }
+pub struct Tick { pub n: u32 }
 
 pub shared queue ticks: [4]Tick;
 shared queue own: [2]u32;

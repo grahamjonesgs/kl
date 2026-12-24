@@ -425,55 +425,55 @@ err| <panic>
 
 == batch fixture crash_req | analysis:1,analysis:5
 status 0
-msgs 13 e8b20627ed4b616a
-blk 0 e8b20627ed4b
+msgs 13 67744b8ca73bd497
+blk 0 67744b8ca73b
 err| <panic>
 err| <panic>
 
 == batch fixture crash_req | analysis:2
 status 0
-msgs 13 6e6c19b871e36eff
-blk 0 6e6c19b871e3
+msgs 13 ca331bbf54f82168
+blk 0 ca331bbf54f8
 err| <panic>
 
 == batch fixture crash_req | analysis:2,analysis:3
 status 0
-msgs 13 d66fb1634f4ee389
-blk 0 d66fb1634f4e
+msgs 13 f9ee2a6754c770f4
+blk 0 f9ee2a6754c7
 err| <panic>
 err| <panic>
 
 == batch fixture crash_req | analysis:2,probe:1
 status 0
-msgs 13 6e6c19b871e36eff
-blk 0 6e6c19b871e3
+msgs 13 ca331bbf54f82168
+blk 0 ca331bbf54f8
 err| <panic>
 err| <panic>
 
 == batch fixture crash_req | analysis:2,request:textDocument/completion:1
 status 0
-msgs 13 e9bd25fb1e2641bd
-blk 0 e9bd25fb1e26
+msgs 13 58d32c280a8f19c3
+blk 0 58d32c280a8f
 err| <panic>
 err| <panic>
 
 == batch fixture crash_req | analysis:2,request:textDocument/hover:3
 status 0
-msgs 13 99de47624dd46e12
-blk 0 99de47624dd4
+msgs 13 04aafec7dd7ad9d6
+blk 0 04aafec7dd7a
 err| <panic>
 err| <panic>
 
 == batch fixture crash_req | analysis:3
 status 0
-msgs 13 bfcd5966a3809ab1
-blk 0 bfcd5966a380
+msgs 13 685865338206177f
+blk 0 685865338206
 err| <panic>
 
 == batch fixture crash_req | analysis:5
 status 0
-msgs 13 fc5a1a71bcfae1f8
-blk 0 fc5a1a71bcfa
+msgs 13 9beabea7d045e3f5
+blk 0 9beabea7d045
 err| <panic>
 
 == batch fixture crash_req | answered:shutdown
@@ -490,8 +490,8 @@ same-as base
 
 == batch fixture crash_req | base
 status 0
-msgs 13 4ba68a85ba76e8c1
-blk 0 4ba68a85ba76
+msgs 13 0b10a0342ca614e5
+blk 0 0b10a0342ca6
 
 == batch fixture crash_req | crash:CRASHMOD
 status 0
@@ -501,8 +501,8 @@ err| <panic>
 
 == batch fixture crash_req | probe:1
 status 0
-msgs 13 4ba68a85ba76e8c1
-blk 0 4ba68a85ba76
+msgs 13 0b10a0342ca614e5
+blk 0 0b10a0342ca6
 err| <panic>
 
 == batch fixture crash_req | published:1
@@ -513,26 +513,26 @@ same-as base
 
 == batch fixture crash_req | request:textDocument/hover:2
 status 0
-msgs 13 72366f0a54d347d7
-blk 0 72366f0a54d3
+msgs 13 3b3836cd760e10b3
+blk 0 3b3836cd760e
 err| <panic>
 
 == batch fixture crash_req | request:textDocument/hover:3
 status 0
-msgs 13 c1738810a9f7a228
-blk 0 c1738810a9f7
+msgs 13 9af33fa5b2d184dc
+blk 0 9af33fa5b2d1
 err| <panic>
 
 == batch fixture crash_req | write:textDocument/hover:2
 status 0
-msgs 13 72366f0a54d347d7
-blk 0 72366f0a54d3
+msgs 13 3b3836cd760e10b3
+blk 0 3b3836cd760e
 err| <panic>
 
 == batch fixture crash_req | write:textDocument/hover:3
 status 0
-msgs 13 c1738810a9f7a228
-blk 0 c1738810a9f7
+msgs 13 9af33fa5b2d184dc
+blk 0 9af33fa5b2d1
 err| <panic>
 
 == batch fixture hang | analysis:1,analysis:5

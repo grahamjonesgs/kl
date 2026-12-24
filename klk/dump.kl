@@ -205,8 +205,8 @@ pub fn fixes(out: *String, diags: *const Diags) {
 
 /// What printing a node reads: the arenas and the symbols.
 pub struct Ctx<'a> {
-    a: *const Ast,
-    sy: *const Syms,
+    pub a: *const Ast,
+    pub sy: *const Syms,
 }
 
 /// One file's tree: `item`, `use`, `broken`, `impl` and `move_name` lines.

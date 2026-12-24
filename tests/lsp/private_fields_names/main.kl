@@ -1,6 +1,6 @@
 // Private fields and renames (PF2, SELF_HOSTING_PLAN §155): names that a private field of another
 // module's type doesn't take, `Self` in a qualified type's impl.
-// klc-env: KLC_PRIVATE_FIELDS=1
+//
 use geo;
 
 trait Measure {

@@ -5,8 +5,8 @@ p
 > 52
 {"jsonrpc":"2.0","method":"initialized","params":{}}
 p
-> 592
-{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/private_fields/main.kl","languageId":"kl","version":1,"text":"// klc-env: KLC_PRIVATE_FIELDS=1\nuse geo;\nuse geo.{Circle};\n\nfn f(c: Circle, w: geo.Box2) {\n    let Circle {} = c;\n    let Circle { } = c;\n    let Circle { x, } = c;\n    let Circle { x: (y) } = c;\n    let geo.Box2 {\n        w // the width\n    } = w;\n    let geo.Box2 {\n        w: _,\n    } = w;\n    if let Some(Circle { x: 3 }) = Some(c) {\n    }\n}\n\nfn main() {\n    f(Circle.new(1, 2), geo.box2());\n}\n"}}}
+> 562
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/private_fields/main.kl","languageId":"kl","version":1,"text":"//\nuse geo;\nuse geo.{Circle};\n\nfn f(c: Circle, w: geo.Box2) {\n    let Circle {} = c;\n    let Circle { } = c;\n    let Circle { x, } = c;\n    let Circle { x: (y) } = c;\n    let geo.Box2 {\n        w // the width\n    } = w;\n    let geo.Box2 {\n        w: _,\n    } = w;\n    if let Some(Circle { x: 3 }) = Some(c) {\n    }\n}\n\nfn main() {\n    f(Circle.new(1, 2), geo.box2());\n}\n"}}}
 p
 > 245
 {"jsonrpc":"2.0","id":2,"method":"textDocument/codeAction","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/private_fields/main.kl"},"range":{"start":{"line":0,"character":0},"end":{"line":22,"character":0}},"context":{"diagnostics":[]}}}

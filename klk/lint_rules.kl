@@ -97,10 +97,10 @@ use lintnames.{UNUSED_RESULT, UNREACHABLE_CODE, ABSURD_COMPARE, UNUSED_VARIABLE,
 /// method it reaches through calls on `self`, the review of L2's MAJOR-1); None: `d.fixes` as
 /// they are.
 pub struct Found {
-    lint: i64,
-    d: Diag,
-    auto: bool,
-    editor: Option<diag.Fix>,
+    pub lint: i64,
+    pub d: Diag,
+    pub auto: bool,
+    pub editor: Option<diag.Fix>,
 }
 
 /// What the last `hook` found, in the order the rules ran.

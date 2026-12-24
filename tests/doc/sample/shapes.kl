@@ -15,9 +15,9 @@ use text;
 /// A point on the grid.
 pub struct Point {
     /// Across, from the left.
-    x: i64,
+    pub x: i64,
     /// Down, from the top.
-    y: i64,
+    pub y: i64,
 }
 
 /// A shape: its size in the variant.
