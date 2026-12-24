@@ -188,7 +188,7 @@ impl Ck {
             _ => want,
         };
         let v = if self.g.tys.is_growable(xt) {
-            self.mk(hir.ExprKind.Slice(x, None, None, false), ty, span)
+            self.mk(hir.ExprKind.Slice(x, hir.WHOLE), ty, span)
         } else {
             self.mk(hir.ExprKind.Retype(x), ty, span)
         };
@@ -1086,7 +1086,7 @@ impl Ck {
                 out.push(self.hir.stmt(hir.Stmt.Let(id, tmp)));
                 e
             },
-            hir.ExprKind.Slice(x, _, _, _) => {
+            hir.ExprKind.Slice(x, _) => {
                 let r = self.lent_root(x);
                 let rt = self.ty_of(r);
                 let place = match self.kind_of(r) {
@@ -1127,7 +1127,7 @@ impl Ck {
             hir.ExprKind.Block(b) => {
                 let Some(t) = self.hir.blocks[b].tail else { return e };
                 let viewish = match self.kind_of(t) {
-                    hir.ExprKind.Retype(_) | hir.ExprKind.AddrOf(_) | hir.ExprKind.Slice(_, _, _, _) => true,
+                    hir.ExprKind.Retype(_) | hir.ExprKind.AddrOf(_) | hir.ExprKind.Slice(_, _) => true,
                     _ => false,
                 };
                 if !viewish {
@@ -1369,7 +1369,10 @@ impl Ck {
             hir.ExprKind.CallIndirect(f, args) => self.never(f) || self.any_never(args),
             hir.ExprKind.Match(x, _) => self.never(x),
             hir.ExprKind.StructLit(_, xs) => self.any_never(xs),
-            hir.ExprKind.Slice(b, lo, hi, _) => self.never(b) || self.opt_never(lo) || self.opt_never(hi),
+            hir.ExprKind.Slice(b, bs) => {
+                let r = self.hir.bounds[bs];
+                self.never(b) || self.opt_never(r.lo) || self.opt_never(r.hi)
+            }
             hir.ExprKind.ForRange(_, lo, hi, _, _) => self.never(lo) || self.never(hi),
             hir.ExprKind.ForEach(_, seq, _) => self.never(seq),
             hir.ExprKind.ForEachRef(_, seq, _, _) => self.never(seq),
@@ -2448,7 +2451,8 @@ impl Ck {
                 let l = self.slice_bound(lo);
                 let h = self.slice_bound(hi);
                 let ty = self.g.tys.mk(Type.Slice(e, View.Raw));
-                return self.mk(hir.ExprKind.Slice(b, l, h, inclusive), ty, span);
+                let bs = self.hir.slice_bounds(l, h, inclusive);
+                return self.mk(hir.ExprKind.Slice(b, bs), ty, span);
             }
         }
         b = self.auto_deref(b);
@@ -2503,7 +2507,8 @@ impl Ck {
                 return self.err(span);
             }
         }
-        let x = self.mk(hir.ExprKind.Slice(b, l, h, inclusive), ty, span);
+        let bs = self.hir.slice_bounds(l, h, inclusive);
+        let x = self.mk(hir.ExprKind.Slice(b, bs), ty, span);
         self.view_made(x);
         x
     }

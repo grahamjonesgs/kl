@@ -498,7 +498,7 @@ impl Pw {
             ExprKind.RegCompound(_, _, _) => self.w_reg_compound(o, k),
             ExprKind.RegWait(_) => self.w_reg_wait(o, k),
             ExprKind.Field(_, _) => self.w_field(o, k),
-            ExprKind.Slice(_, _, _, _) => self.w_slice(o, k),
+            ExprKind.Slice(_, _) => self.w_slice(o, k),
             ExprKind.If(_, _, _) => self.w_if(o, k),
             ExprKind.While(_, _) => self.w_while(o, k),
             ExprKind.Loop(_) => self.w_loop(o, k),
@@ -745,11 +745,12 @@ impl Pw {
 
     /// `Slice`.
     fn w_slice(self, o: *String, k: ExprKind) {
-        let ExprKind.Slice(x, lo, hi, incl) = k else { return };
-        append(o, " ", incl);
+        let ExprKind.Slice(x, bs) = k else { return };
+        let r = self.h.bounds[bs];
+        append(o, " ", r.inclusive);
         self.sub(o, x);
-        self.opt(o, lo);
-        self.opt(o, hi);
+        self.opt(o, r.lo);
+        self.opt(o, r.hi);
     }
 
     /// `If`.

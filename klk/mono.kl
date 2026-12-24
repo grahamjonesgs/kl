@@ -662,18 +662,17 @@ impl Mono {
                 }
                 ExprKind.RegWait(self.p.hir.wait(nw))
             }
-            ExprKind.Slice(_, lo, hi, incl) => {
+            ExprKind.Slice(_, bs) => {
+                var r = self.p.hir.bounds[bs];
                 var k = 1;
-                var nlo: Option<i64> = None;
-                var nhi: Option<i64> = None;
-                if lo.is_some() {
-                    nlo = Some(kids[k]);
+                if r.lo.is_some() {
+                    r.lo = Some(kids[k]);
                     k += 1;
                 }
-                if hi.is_some() {
-                    nhi = Some(kids[k]);
+                if r.hi.is_some() {
+                    r.hi = Some(kids[k]);
                 }
-                ExprKind.Slice(kids[0], nlo, nhi, incl)
+                ExprKind.Slice(kids[0], self.p.hir.slice_bounds(r.lo, r.hi, r.inclusive))
             }
             ExprKind.If(_, _, els) => {
                 if els.is_some() {

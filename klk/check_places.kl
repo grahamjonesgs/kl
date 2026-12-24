@@ -267,7 +267,7 @@ impl Ck {
         match self.kind_of(x) {
             hir.ExprKind.AddrOf(p) => self.needs_of(p, &ds),
             // (A slice of a view: writable if the view is; of an owner: if the place is.)
-            hir.ExprKind.Slice(b, _, _, _) => match self.g.tys.ty(self.ty_of(b)) {
+            hir.ExprKind.Slice(b, _) => match self.g.tys.ty(self.ty_of(b)) {
                 Type.Slice(_, View.Mut) | Type.Slice(_, View.Raw) | Type.Ptr(_, View.Mut) => self.view_needs(b, &ds),
                 _ => self.needs_of(b, &ds),
             },
@@ -356,7 +356,7 @@ impl Ck {
             hir.ExprKind.Index(b, _) => self.view_needs(b, out),
             hir.ExprKind.Deref(b) => self.view_needs(b, out),
             hir.ExprKind.Retype(b) => self.view_needs(b, out),
-            hir.ExprKind.Slice(b, _, _, _) => self.view_needs(b, out),
+            hir.ExprKind.Slice(b, _) => self.view_needs(b, out),
             _ => {}
         }
     }
@@ -527,7 +527,7 @@ impl Ck {
     fn const_origin(var self, x: i64, kind: str) -> Origin {
         let other = Origin { origin: format("this ", kind, " is read-only"), notes: [], fix: None };
         match self.kind_of(x) {
-            hir.ExprKind.Slice(b, _, _, _) => {
+            hir.ExprKind.Slice(b, _) => {
                 let bt = self.ty_of(b);
                 if let Type.Slice(_, _) = self.g.tys.ty(bt) {
                     let h = self.holder(b);

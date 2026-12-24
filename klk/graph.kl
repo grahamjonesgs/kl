@@ -2313,7 +2313,7 @@ impl Bd {
             ExprKind.Field(b, _) => self.roots_of(b, calls, out),
             ExprKind.Index(b, _) => self.roots_of(b, calls, out),
             ExprKind.Deref(b) => self.roots_of(b, calls, out),
-            ExprKind.Slice(b, _, _, _) => self.roots_of(b, calls, out),
+            ExprKind.Slice(b, _) => self.roots_of(b, calls, out),
             ExprKind.Retype(b) => self.roots_of(b, calls, out),
             ExprKind.Unsize(b) => self.roots_of(b, calls, out),
             ExprKind.Block(b) => {
@@ -2397,7 +2397,7 @@ impl Bd {
             return;
         }
         match self.kind(self.strip(y)) {
-            ExprKind.Slice(_, _, _, _) => {}
+            ExprKind.Slice(_, _) => {}
             ExprKind.AddrOf(_) => {}
             ExprKind.Field(_, _) => {}
             ExprKind.Index(_, _) => {}
@@ -2407,7 +2407,7 @@ impl Bd {
         var r = self.strip(y);
         loop {
             match self.kind(r) {
-                ExprKind.Slice(b, _, _, _) => r = self.strip(b),
+                ExprKind.Slice(b, _) => r = self.strip(b),
                 ExprKind.AddrOf(b) => r = self.strip(b),
                 ExprKind.Field(b, _) => r = self.strip(b),
                 ExprKind.Index(b, _) => r = self.strip(b),
@@ -2758,7 +2758,7 @@ impl Bd {
         match self.kind(e) {
             ExprKind.Deref(x) => self.through_raw(x),
             ExprKind.Index(x, _) => self.through_raw(x),
-            ExprKind.Slice(x, _, _, _) => self.through_raw(x),
+            ExprKind.Slice(x, _) => self.through_raw(x),
             ExprKind.Field(x, _) => self.through_raw(x),
             ExprKind.Temp(x, _) => self.through_raw(x),
             ExprKind.MoveOut(x) => self.through_raw(x),
@@ -4661,7 +4661,7 @@ impl Bd {
         var r = false;
         match self.kind(e) {
             ExprKind.AddrOf(_) => r = true,
-            ExprKind.Slice(_, _, _, _) => r = true,
+            ExprKind.Slice(_, _) => r = true,
             ExprKind.Retype(_) => r = true,
             _ => {}
         }
@@ -5431,7 +5431,10 @@ fn impure_bound(b: *Bd, x: Option<i64>) -> bool {
 
 fn ek_slice(b: *Bd, e: i64, fl: i64) -> i64 {
     match b.kind(e) {
-        ExprKind.Slice(base, lo, hi, _) => b.slice_arm(e, base, lo, hi, fl),
+        ExprKind.Slice(base, bs) => {
+            let r = b.p.hir.bounds[bs];
+            b.slice_arm(e, base, r.lo, r.hi, fl)
+        }
         _ => FALL,
     }
 }
@@ -5524,7 +5527,7 @@ impl Bd {
     fn is_lend_form(self, e: i64) -> bool {
         match self.kind(e) {
             ExprKind.AddrOf(_) => true,
-            ExprKind.Slice(_, _, _, _) => true,
+            ExprKind.Slice(_, _) => true,
             ExprKind.Retype(_) => true,
             _ => false,
         }
@@ -5873,12 +5876,13 @@ impl Bd {
             ExprKind.Len(b) => self.calm(b),
             ExprKind.Cap(b) => self.calm(b),
             ExprKind.Index(b, i) => self.calm(b) && self.calm(i),
-            ExprKind.Slice(b, lo, hi, _) => {
-                let lo_ok = match lo {
+            ExprKind.Slice(b, bs) => {
+                let r = self.p.hir.bounds[bs];
+                let lo_ok = match r.lo {
                     Some(x) => self.calm(x),
                     None => true,
                 };
-                let hi_ok = match hi {
+                let hi_ok = match r.hi {
                     Some(x) => self.calm(x),
                     None => true,
                 };
@@ -6104,7 +6108,7 @@ impl Bd {
         if is_str && str_of_slice {
             // `bytes as str`: the str views what the slice views.
             self.read_next = match self.kind(x) {
-                ExprKind.Slice(_, _, _, _) => true,
+                ExprKind.Slice(_, _) => true,
                 ExprKind.Retype(_) => true,
                 _ => false,
             };
@@ -8671,7 +8675,7 @@ impl Bd {
                         made.push(y);
                     }
                 }
-                ExprKind.Slice(y, _, _, _) => {
+                ExprKind.Slice(y, _) => {
                     if raw {
                         made.push(y);
                     }
@@ -9935,7 +9939,7 @@ fn ek_index(k: ExprKind) -> i64 {
     match k {
         ExprKind.FuncRef(_, _) => EK_FUNCREF,
         ExprKind.AddrOf(_) => EK_ADDROF,
-        ExprKind.Slice(_, _, _, _) => EK_SLICE,
+        ExprKind.Slice(_, _) => EK_SLICE,
         ExprKind.Retype(_) => EK_RETYPE,
         ExprKind.Alloc(_) => EK_ALLOC,
         ExprKind.ArrayLit(_) => EK_ARRAYLIT,
