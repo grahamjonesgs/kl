@@ -82,8 +82,9 @@ struct QueueWait {
 /// A function that may be called, and where. `held`: called where no handler can come in; false
 /// for a function named as a value, which may be called later. `sure`: false if it is only one of
 /// those that may be called there (a function value, a trait object of several types, C's calls).
-/// `how`: for a `Drop`, what runs it.
+/// `how`: for a `Drop`, what runs it. `value`: a function named as a value.
 struct Link {
+    value: bool,
     f: i64,
     held: bool,
     sure: bool,
@@ -139,7 +140,7 @@ fn uses_len(x: *const Facts) -> i64 {
 /// Function `f` is called (`called`) or named as a value at `span`.
 fn link(x: *Facts, f: i64, called: bool, span: Span) {
     if x.race.len > 0 && f >= 0 {
-        x.race[0].links.push(Link { f: f, held: called && x.race[0].held > 0, sure: called, span: span, how: [] });
+        x.race[0].links.push(Link { value: !called, f: f, held: called && x.race[0].held > 0, sure: called, span: span, how: [] });
     }
 }
 
@@ -147,7 +148,7 @@ fn link(x: *Facts, f: i64, called: bool, span: Span) {
 fn link_any(x: *Facts, fs: []const i64, span: Span) {
     for f in fs {
         if x.race.len > 0 && f >= 0 {
-            x.race[0].links.push(Link { f: f, held: x.race[0].held > 0, sure: fs.len == 1, span: span, how: [] });
+            x.race[0].links.push(Link { value: false, f: f, held: x.race[0].held > 0, sure: fs.len == 1, span: span, how: [] });
         }
     }
 }
@@ -253,7 +254,7 @@ fn run_impls(p: *hir.Program, x: *Facts, o: *const Op, ty: i64, sure: bool, seen
     for mi in 0..p.tys.traits.defs[o.tr].methods.len {
         let key = hir.ImplFnKey { tr: o.tr, m: mi, ty: ty };
         if let Some(f) = p.impl_fns.get(&key) {
-            x.race[0].links.push(Link { f: *f, held: o.held, sure: sure && !other && !found, span: o.span, how: o.how.clone() });
+            x.race[0].links.push(Link { value: false, f: *f, held: o.held, sure: sure && !other && !found, span: o.span, how: o.how.clone() });
             found = true;
         }
     }
@@ -520,24 +521,45 @@ fn reach_links(facts: []const RaceFacts, roots: []const i64, open_only: bool, su
     for f in roots {
         r.root(&todo, f);
     }
-    var qi = 0;
-    while qi < todo.len {
-        let f = todo[qi];
-        qi += 1;
-        for l in facts[f].links.iter() {
-            if (open_only && l.held) || (sure_only && !l.sure) {
-                continue;
+    r.follow(&todo, facts, open_only, sure_only, exports, extern_);
+    if open_only {
+        // A function named as a value in code that runs in `critical` may be called after it.
+        let any = reach_links(facts, roots, false, false, exports, extern_);
+        for f in 0..n {
+            if any.seen[f] && !r.seen[f] {
+                for l in facts[f].links.iter() {
+                    if l.value {
+                        r.met(&todo, f, l);
+                    }
+                }
             }
-            r.met(&todo, f, l);
-            if extern_[l.f] && !sure_only {
-                for e in exports {
-                    let le = Link { f: e, held: l.held, sure: false, span: l.span, how: [] };
-                    r.met(&todo, f, &le);
+        }
+        r.follow(&todo, facts, open_only, sure_only, exports, extern_);
+    }
+    r
+}
+
+impl Reach {
+    /// The functions reached from those in `todo`, added to it.
+    fn follow(var self, todo: *[dyn]i64, facts: []const RaceFacts, open_only: bool, sure_only: bool, exports: []const i64, extern_: []const bool) {
+        var qi = 0;
+        while qi < todo.len {
+            let f = todo[qi];
+            qi += 1;
+            for l in facts[f].links.iter() {
+                if (open_only && l.held) || (sure_only && !l.sure) {
+                    continue;
+                }
+                self.met(todo, f, l);
+                if extern_[l.f] && !sure_only {
+                    for e in exports {
+                        let le = Link { value: false, f: e, held: l.held, sure: false, span: l.span, how: [] };
+                        self.met(todo, f, &le);
+                    }
                 }
             }
         }
     }
-    r
 }
 
 fn new_reach(n: i64) -> Reach {

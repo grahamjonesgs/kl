@@ -26172,3 +26172,6 @@ checker, which goes by the field's number, touch them.
 - **A wait in a `Drop`** that `critical`, a handler or a program without a handler runs hung, and is an error
   now (races.kl `hung`; `wait until` too, which klc accepted before HQ1). contexts.kl's check walks the program
   before the drops are planned; this one uses races.kl's links, and only calls that surely come.
+- **A hole in R1's and R2's rules**, found while checking M1's kind: `let f = critical { pick() }; f();`, where
+  `pick` gives a function that updates a shared variable, was accepted. A function named as a value anywhere in the
+  main program's code now counts as called in open code (races.kl `Link.value`), as one named in `main` did.
