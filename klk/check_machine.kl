@@ -1002,13 +1002,14 @@ impl Ck {
             self.exprs_none(args);
             return self.err(span);
         }
+        // (Before the count: signature help in a `q.push(` being written.)
+        if self.g.rec.on {
+            ide.use_(&self.g.rec, m.span, Def.Builtin(format("queue.", name)), "ide.use_/check:queue_call#1");
+        }
         if args.len != (if push { 1 } else { 0 }) {
             self.diags.push(Diag.error(span, format("`", qn, ".", name, "` takes ", if push { "one value, the event" } else { "no values" }, ", but ", args.len, " ", if args.len == 1 { "was" } else { "were" }, " given")));
             self.exprs_none(args);
             return self.err(span);
-        }
-        if self.g.rec.on {
-            ide.use_(&self.g.rec, m.span, Def.Builtin(format("queue.", name)), "ide.use_/check:queue_call#1");
         }
         // The event is worked out first, with interrupts as they are.
         var stmts: [dyn]i64 = [];

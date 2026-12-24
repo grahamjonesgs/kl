@@ -15,6 +15,7 @@
 //! check and ide for what the index recorded.
 use diag;
 use textfmt;
+use lexer;
 use lexer.{Tok};
 use types;
 use types.{Tys, Type, View, IntTy, BuiltinStruct, Builtin};
@@ -1484,12 +1485,8 @@ fn plain_name(w: str) -> bool {
             return false;
         }
     }
-    for k in KEYWORDS.iter() {
-        if *k == w {
-            return false;
-        }
-    }
-    true
+    // (Not `KEYWORDS`: most of those are words only where they stand, and `use net.queue;` is right.)
+    lexer.keyword(w).is_none()
 }
 
 /// Offer `super` for the folder `dir`: the folder above it has a `.kl` file, or another folder with one

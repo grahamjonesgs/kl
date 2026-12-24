@@ -210,7 +210,7 @@ pub struct Token {
     span: Span,
 }
 
-fn keyword(s: str) -> Option<Tok> {
+pub fn keyword(s: str) -> Option<Tok> {
     let t = match s {
         "fn" => Tok.Fn,
         "let" => Tok.Let,

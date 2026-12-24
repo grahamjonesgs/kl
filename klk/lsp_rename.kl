@@ -106,9 +106,10 @@ fn builtin_func(n: str) -> bool {
     in_list(names.BUILTIN_FUNCS[..], n)
 }
 
-/// The words a new name can't be.
+/// The words a new name can't be. (`queue` can: it is a word only in `shared queue NAME`, and a
+/// common name.)
 fn reserved(name: str) -> bool {
-    in_list(lsp_complete.KEYWORDS[..], name) || in_list(lsp_complete.TYPES[..], name) || builtin_func(name) || in_list(lsp_complete.VARIANTS[..], name)
+    (in_list(lsp_complete.KEYWORDS[..], name) && name != "queue") || in_list(lsp_complete.TYPES[..], name) || builtin_func(name) || in_list(lsp_complete.VARIANTS[..], name)
         || name == "impl" || name == "extern" || name == "export" || name == "self" || name == "Self" || name == "main" || name == "eprint"
 }
 
@@ -728,7 +729,7 @@ fn item_seen(a: *const Analysis, pos: u32, new: str) -> Option<String> {
         return Some(format("the device `", new, "`"));
     }
     if let Some(u) = a.mm.used(m, new) {
-        return Some(format("the module `", new, "` (`use ", new, ";` at ", place(a, u.span.lo), ")"));
+        return Some(format("the module `", new, "` (`", lsp_common.span_text(a, u.span), "` at ", place(a, u.span.lo), ")"));
     }
     None
 }
@@ -1400,16 +1401,22 @@ fn unchecked_names(a: *const Analysis, edits: []const Edit, old: str, new: str, 
                 Tok.Ident(n) => format(sy.text(n)),
                 _ => continue,
             };
-            if (name[..] != old && name[..] != new) || in_list(lsp_complete.KEYWORDS[..], name[..]) {
+            if (name[..] != old && name[..] != new) || (in_list(lsp_complete.KEYWORDS[..], name[..]) && name[..] != "queue") {
                 continue;
             }
             // A word that is a keyword only where it stands (`trait NAME`, `impl NAME`/`impl<`,
-            // `#[derive(`).
+            // `#[derive(`, `shared queue NAME`).
             var contextual = false;
             if name[..] == "trait" {
                 contextual = i + 1 < toks.len && is_ident_tok(toks[i + 1].tok);
             } else if name[..] == "impl" {
                 contextual = i + 1 < toks.len && (is_ident_tok(toks[i + 1].tok) || is_lt(toks[i + 1].tok));
+            } else if name[..] == "queue" {
+                if i > 0 && i + 1 < toks.len && is_ident_tok(toks[i + 1].tok) {
+                    if let Tok.Ident(w) = toks[i - 1].tok {
+                        contextual = sy.text(w) == "shared";
+                    }
+                }
             } else if name[..] == "derive" {
                 contextual = i >= 2 && is_lbracket(toks[i - 1].tok) && is_hash(toks[i - 2].tok);
             }

@@ -1,0 +1,73 @@
+klc-lsp-log 1
+> 162
+{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"processId":null,"rootUri":null,"capabilities":{"workspace":{"workspaceEdit":{"documentChanges":false}}}}}
+p
+> 52
+{"jsonrpc":"2.0","method":"initialized","params":{}}
+p
+> 1208
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file://$REPO/tests/run/folders_queue/main.kl","languageId":"kl","version":1,"text":"// Queues and shared structs of modules in folders (int21, SELF_HOSTING_PLAN §164): a queue of a\n// module called by another name (`as`), used here and from the folder beside; a folder and a module\n// of the program called `queue`, with a type `Ends` and a function `put` as lib/queue.kl has.\nuse net.rx as recv;\nuse net.queue.ring;\nuse dev.queue;\n\nshared queue mine: [3]recv.Ev;\n\nevery 1 ms {\n    recv.tick();\n    mine.push(recv.Ev { n: 5, kind: recv.Kind.Odd });\n}\n\nfn main() {\n    let a = wait recv.events;\n    let b = wait recv.events within 10 s else { return; };\n    print(b.n > a.n, \" \", recv.first() > 0, \" \", recv.events.len <= 4, \"\\n\");\n    let c = wait mine;\n    print(c.n, \" \", match c.kind { recv.Kind.Odd => \"odd\", _ => \"even\" }, \"\\n\");\n    let p = critical { recv.last };\n    print(p.lo == p.hi, \" \", queue.size(), queue.put(2), ring.cap(), \" \", queue.Ends { n: 4 }.n, \"\\n\");\n    while queue.grab().is_some() {}\n}\n\n// out: true true true\n// out: 5 odd\n// out: true 729 4\n"}}}
+p
+> 195
+{"jsonrpc":"2.0","id":2,"method":"textDocument/rename","params":{"textDocument":{"uri":"file://$REPO/tests/run/folders_queue/main.kl"},"position":{"line":15,"character":23},"newName":"arrivals"}}
+p
+> 191
+{"jsonrpc":"2.0","id":3,"method":"textDocument/rename","params":{"textDocument":{"uri":"file://$REPO/tests/run/folders_queue/main.kl"},"position":{"line":7,"character":14},"newName":"yours"}}
+p
+> 191
+{"jsonrpc":"2.0","id":4,"method":"textDocument/rename","params":{"textDocument":{"uri":"file://$REPO/tests/run/folders_queue/main.kl"},"position":{"line":18,"character":8},"newName":"queue"}}
+p
+> 192
+{"jsonrpc":"2.0","id":5,"method":"textDocument/rename","params":{"textDocument":{"uri":"file://$REPO/tests/run/folders_queue/main.kl"},"position":{"line":20,"character":8},"newName":"change"}}
+p
+> 216
+{"jsonrpc":"2.0","id":6,"method":"textDocument/references","params":{"textDocument":{"uri":"file://$REPO/tests/run/folders_queue/main.kl"},"position":{"line":15,"character":23},"context":{"includeDeclaration":true}}}
+p
+> 173
+{"jsonrpc":"2.0","id":7,"method":"textDocument/hover","params":{"textDocument":{"uri":"file://$REPO/tests/run/folders_queue/main.kl"},"position":{"line":15,"character":23}}}
+p
+> 178
+{"jsonrpc":"2.0","id":8,"method":"textDocument/definition","params":{"textDocument":{"uri":"file://$REPO/tests/run/folders_queue/main.kl"},"position":{"line":15,"character":23}}}
+p
+> 1231
+{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file://$REPO/tests/run/folders_queue/main.kl","version":2},"contentChanges":[{"text":"// Queues and shared structs of modules in folders (int21, SELF_HOSTING_PLAN §164): a queue of a\n// module called by another name (`as`), used here and from the folder beside; a folder and a module\n// of the program called `queue`, with a type `Ends` and a function `put` as lib/queue.kl has.\nuse net.rx as recv;\nuse net.queue.ring;\nuse dev.queue;\n\nshared queue mine: [3]recv.Ev;\n\nevery 1 ms {\n    recv.tick();\n    mine.push(recv.Ev { n: 5, kind: recv.Kind.Odd });\n}\n\nfn main() {\n    let a = wait recv.events;\n    let b = wait recv.events within 10 s else { return; };\n    print(b.n > a.n, \" \", recv.first() > 0, \" \", recv.events.len <= 4, \"\\n\");\n    recv.events.\n    let c = wait mine;\n    print(c.n, \" \", match c.kind { recv.Kind.Odd => \"odd\", _ => \"even\" }, \"\\n\");\n    let p = critical { recv.last };\n    print(p.lo == p.hi, \" \", queue.size(), queue.put(2), ring.cap(), \" \", queue.Ends { n: 4 }.n, \"\\n\");\n    while queue.grab().is_some() {}\n}\n\n// out: true true true\n// out: 5 odd\n// out: true 729 4\n"}]}}
+p
+> 178
+{"jsonrpc":"2.0","id":9,"method":"textDocument/completion","params":{"textDocument":{"uri":"file://$REPO/tests/run/folders_queue/main.kl"},"position":{"line":18,"character":16}}}
+p
+> 1237
+{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file://$REPO/tests/run/folders_queue/main.kl","version":3},"contentChanges":[{"text":"// Queues and shared structs of modules in folders (int21, SELF_HOSTING_PLAN §164): a queue of a\n// module called by another name (`as`), used here and from the folder beside; a folder and a module\n// of the program called `queue`, with a type `Ends` and a function `put` as lib/queue.kl has.\nuse net.rx as recv;\nuse net.queue.ring;\nuse dev.queue;\n\nshared queue mine: [3]recv.Ev;\n\nevery 1 ms {\n    recv.tick();\n    mine.push(recv.Ev { n: 5, kind: recv.Kind.Odd });\n}\n\nfn main() {\n    let a = wait recv.events;\n    let b = wait recv.events within 10 s else { return; };\n    print(b.n > a.n, \" \", recv.first() > 0, \" \", recv.events.len <= 4, \"\\n\");\n    let z = wait recv.\n    let c = wait mine;\n    print(c.n, \" \", match c.kind { recv.Kind.Odd => \"odd\", _ => \"even\" }, \"\\n\");\n    let p = critical { recv.last };\n    print(p.lo == p.hi, \" \", queue.size(), queue.put(2), ring.cap(), \" \", queue.Ends { n: 4 }.n, \"\\n\");\n    while queue.grab().is_some() {}\n}\n\n// out: true true true\n// out: 5 odd\n// out: true 729 4\n"}]}}
+p
+> 179
+{"jsonrpc":"2.0","id":10,"method":"textDocument/completion","params":{"textDocument":{"uri":"file://$REPO/tests/run/folders_queue/main.kl"},"position":{"line":18,"character":22}}}
+p
+> 1202
+{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file://$REPO/tests/run/folders_queue/main.kl","version":4},"contentChanges":[{"text":"// Queues and shared structs of modules in folders (int21, SELF_HOSTING_PLAN §164): a queue of a\n// module called by another name (`as`), used here and from the folder beside; a folder and a module\n// of the program called `queue`, with a type `Ends` and a function `put` as lib/queue.kl has.\nuse net.rx as recv;\nuse net.\nuse dev.queue;\n\nshared queue mine: [3]recv.Ev;\n\nevery 1 ms {\n    recv.tick();\n    mine.push(recv.Ev { n: 5, kind: recv.Kind.Odd });\n}\n\nfn main() {\n    let a = wait recv.events;\n    let b = wait recv.events within 10 s else { return; };\n    print(b.n > a.n, \" \", recv.first() > 0, \" \", recv.events.len <= 4, \"\\n\");\n    let c = wait mine;\n    print(c.n, \" \", match c.kind { recv.Kind.Odd => \"odd\", _ => \"even\" }, \"\\n\");\n    let p = critical { recv.last };\n    print(p.lo == p.hi, \" \", queue.size(), queue.put(2), ring.cap(), \" \", queue.Ends { n: 4 }.n, \"\\n\");\n    while queue.grab().is_some() {}\n}\n\n// out: true true true\n// out: 5 odd\n// out: true 729 4\n"}]}}
+p
+> 177
+{"jsonrpc":"2.0","id":11,"method":"textDocument/completion","params":{"textDocument":{"uri":"file://$REPO/tests/run/folders_queue/main.kl"},"position":{"line":4,"character":8}}}
+p
+> 1208
+{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file://$REPO/tests/run/folders_queue/main.kl","version":5},"contentChanges":[{"text":"// Queues and shared structs of modules in folders (int21, SELF_HOSTING_PLAN §164): a queue of a\n// module called by another name (`as`), used here and from the folder beside; a folder and a module\n// of the program called `queue`, with a type `Ends` and a function `put` as lib/queue.kl has.\nuse net.rx as recv;\nuse net.queue.\nuse dev.queue;\n\nshared queue mine: [3]recv.Ev;\n\nevery 1 ms {\n    recv.tick();\n    mine.push(recv.Ev { n: 5, kind: recv.Kind.Odd });\n}\n\nfn main() {\n    let a = wait recv.events;\n    let b = wait recv.events within 10 s else { return; };\n    print(b.n > a.n, \" \", recv.first() > 0, \" \", recv.events.len <= 4, \"\\n\");\n    let c = wait mine;\n    print(c.n, \" \", match c.kind { recv.Kind.Odd => \"odd\", _ => \"even\" }, \"\\n\");\n    let p = critical { recv.last };\n    print(p.lo == p.hi, \" \", queue.size(), queue.put(2), ring.cap(), \" \", queue.Ends { n: 4 }.n, \"\\n\");\n    while queue.grab().is_some() {}\n}\n\n// out: true true true\n// out: 5 odd\n// out: true 729 4\n"}]}}
+p
+> 178
+{"jsonrpc":"2.0","id":12,"method":"textDocument/completion","params":{"textDocument":{"uri":"file://$REPO/tests/run/folders_queue/main.kl"},"position":{"line":4,"character":14}}}
+p
+> 1202
+{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file://$REPO/tests/run/folders_queue/main.kl","version":6},"contentChanges":[{"text":"// Queues and shared structs of modules in folders (int21, SELF_HOSTING_PLAN §164): a queue of a\n// module called by another name (`as`), used here and from the folder beside; a folder and a module\n// of the program called `queue`, with a type `Ends` and a function `put` as lib/queue.kl has.\nuse net.rx as recv;\nuse dev.\nuse dev.queue;\n\nshared queue mine: [3]recv.Ev;\n\nevery 1 ms {\n    recv.tick();\n    mine.push(recv.Ev { n: 5, kind: recv.Kind.Odd });\n}\n\nfn main() {\n    let a = wait recv.events;\n    let b = wait recv.events within 10 s else { return; };\n    print(b.n > a.n, \" \", recv.first() > 0, \" \", recv.events.len <= 4, \"\\n\");\n    let c = wait mine;\n    print(c.n, \" \", match c.kind { recv.Kind.Odd => \"odd\", _ => \"even\" }, \"\\n\");\n    let p = critical { recv.last };\n    print(p.lo == p.hi, \" \", queue.size(), queue.put(2), ring.cap(), \" \", queue.Ends { n: 4 }.n, \"\\n\");\n    while queue.grab().is_some() {}\n}\n\n// out: true true true\n// out: 5 odd\n// out: true 729 4\n"}]}}
+p
+> 177
+{"jsonrpc":"2.0","id":13,"method":"textDocument/completion","params":{"textDocument":{"uri":"file://$REPO/tests/run/folders_queue/main.kl"},"position":{"line":4,"character":8}}}
+p
+> 1236
+{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file://$REPO/tests/run/folders_queue/main.kl","version":7},"contentChanges":[{"text":"// Queues and shared structs of modules in folders (int21, SELF_HOSTING_PLAN §164): a queue of a\n// module called by another name (`as`), used here and from the folder beside; a folder and a module\n// of the program called `queue`, with a type `Ends` and a function `put` as lib/queue.kl has.\nuse net.rx as recv;\nuse net.queue.ring;\nuse dev.queue;\n\nshared queue mine: [3]recv.Ev;\n\nevery 1 ms {\n    recv.tick();\n    mine.push(recv.Ev { n: 5, kind: recv.Kind.Odd });\n}\n\nfn main() {\n    let a = wait recv.events;\n    let b = wait recv.events within 10 s else { return; };\n    print(b.n > a.n, \" \", recv.first() > 0, \" \", recv.events.len <= 4, \"\\n\");\n    recv.events.push(\n    let c = wait mine;\n    print(c.n, \" \", match c.kind { recv.Kind.Odd => \"odd\", _ => \"even\" }, \"\\n\");\n    let p = critical { recv.last };\n    print(p.lo == p.hi, \" \", queue.size(), queue.put(2), ring.cap(), \" \", queue.Ends { n: 4 }.n, \"\\n\");\n    while queue.grab().is_some() {}\n}\n\n// out: true true true\n// out: 5 odd\n// out: true 729 4\n"}]}}
+p
+> 182
+{"jsonrpc":"2.0","id":14,"method":"textDocument/signatureHelp","params":{"textDocument":{"uri":"file://$REPO/tests/run/folders_queue/main.kl"},"position":{"line":18,"character":21}}}
+p
+> 59
+{"jsonrpc":"2.0","id":15,"method":"shutdown","params":null}
+p
+> 33
+{"jsonrpc":"2.0","method":"exit"}
+eof
