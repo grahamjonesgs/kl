@@ -1186,7 +1186,7 @@ struct Found {
     text: String,
 }
 
-/// The newlines of each of the program's texts (`Program.texts`), for `hover_line`: the line of a
+/// The newlines of each of the program's texts (`Program.src`), for `hover_line`: the line of a
 /// drop is found by a binary search, not by counting the newlines before it in its file each time
 /// (R7, SELF_HOSTING_PLAN §118: that count made the drop texts quadratic in a file's size, 0.7 s of
 /// klk/main.kl's 2.7 s analysis).
@@ -1199,7 +1199,7 @@ impl HoverLines {
     /// The newlines of `p`'s texts.
     fn new(p: *const Program) -> HoverLines {
         var nl: [dyn][dyn]i64 = [];
-        for t in p.texts.iter() {
+        for t in p.src.files.iter() {
             var v: [dyn]i64 = [];
             let b = t.text[..];
             for i in 0..b.len {
@@ -1238,7 +1238,7 @@ fn hover_starts(p: *const Program, pos: i64, s: str) -> bool {
     if a.file < 0 {
         return false;
     }
-    let t = p.texts[a.file].text[a.at..];
+    let t = p.src.files[a.file].text[a.at..];
     t.len >= s.len && t[..s.len] == s
 }
 

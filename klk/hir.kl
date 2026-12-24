@@ -1478,11 +1478,6 @@ pub struct DropHidden {
     hidden: bool,
 }
 
-pub struct SrcText {
-    base: i64,
-    text: String,
-}
-
 pub struct OwnWhere {
     ty: i64,
     note: String,
@@ -1863,7 +1858,9 @@ pub struct Program {
     reached: [dyn]bool,
     impl_fns: collections.HashMap<ImplFnKey, i64>,
     drop_hidden: [dyn]DropHidden,
-    texts: [dyn]SrcText,
+    /// The run's sources, held here from the bridge to the end of the passes, and given back to
+    /// `Driven.src` at each way out (pipeline.kl `stages`): one copy of the texts.
+    src: diag.Source,
     /// Expression ids, by `Traits.values` index.
     assoc_values: [dyn]Option<i64>,
     may_grow: [dyn]Option<i64>,
@@ -1930,7 +1927,7 @@ impl Program {
             reached: [],
             impl_fns: collections.HashMap.new(),
             drop_hidden: [],
-            texts: [],
+            src: diag.Source.new(),
             assoc_values: [],
             may_grow: [],
             static_edges: [],
@@ -2322,14 +2319,14 @@ impl Program {
     }
 
     /// `text_around`: the text before and after `pos` in its file (the
-    /// split point as an index into `texts[i].text`; -1 for none).
+    /// split point as an index into `src.files[i].text`; -1 for none).
     pub fn text_around(self, pos: i64) -> Pair2 {
-        var i = self.texts.len;
+        var i = self.src.files.len;
         while i > 0 {
             i -= 1;
-            if self.texts[i].base <= pos {
-                let at = pos - self.texts[i].base;
-                if at <= self.texts[i].text.len {
+            if self.src.files[i].base <= pos {
+                let at = pos - self.src.files[i].base;
+                if at <= self.src.files[i].text.len {
                     return Pair2 { file: i, at: at };
                 }
                 return Pair2 { file: -1, at: 0 };
@@ -2344,7 +2341,7 @@ impl Program {
         if a.file < 0 {
             return "";
         }
-        self.texts[a.file].text[..a.at]
+        self.src.files[a.file].text[..a.at]
     }
 
     /// `text_around(pos).1`: the text of `pos`'s file from it.
@@ -2353,7 +2350,7 @@ impl Program {
         if a.file < 0 {
             return "";
         }
-        self.texts[a.file].text[a.at..]
+        self.src.files[a.file].text[a.at..]
     }
 
     pub fn drop_is_prelude(self, pos: i64) -> bool {
@@ -2542,7 +2539,7 @@ impl Program {
     }
 }
 
-/// `text_around`'s answer: the file (`texts` index, -1 for none) and the
+/// `text_around`'s answer: the file (`src.files` index, -1 for none) and the
 /// split point in its text.
 pub struct Pair2 {
     file: i64,

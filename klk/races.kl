@@ -688,9 +688,9 @@ struct At {
 }
 
 fn at_of(p: *const hir.Program, pos: u32) -> Option<At> {
-    for k in 0..p.texts.len {
-        let i = pos as i64 - p.texts[k].base;
-        if i >= 0 && i <= p.texts[k].text.len {
+    for k in 0..p.src.files.len {
+        let i = pos as i64 - p.src.files[k].base;
+        if i >= 0 && i <= p.src.files[k].text.len {
             return Some(At { file: k, i: i });
         }
     }
@@ -700,20 +700,20 @@ fn at_of(p: *const hir.Program, pos: u32) -> Option<At> {
 fn text_of(p: *const hir.Program, s: Span) -> Option<str> {
     let a = at_of(p, s.lo)?;
     let hi = a.i + (s.hi as i64 - s.lo as i64);
-    let t = p.texts[a.file].text[..];
+    let t = p.src.files[a.file].text[..];
     if hi < a.i || hi > t.len { None } else { Some(t[a.i..hi]) }
 }
 
 fn text_before(p: *const hir.Program, pos: u32) -> str {
     match at_of(p, pos) {
-        Some(a) => p.texts[a.file].text[..a.i],
+        Some(a) => p.src.files[a.file].text[..a.i],
         None => "",
     }
 }
 
 fn text_after(p: *const hir.Program, pos: u32) -> str {
     match at_of(p, pos) {
-        Some(a) => p.texts[a.file].text[a.i..],
+        Some(a) => p.src.files[a.file].text[a.i..],
         None => "",
     }
 }

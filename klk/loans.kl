@@ -1604,16 +1604,16 @@ impl Loans {
             return;
         }
         var field = format("");
-        var k = b.p.texts.len - 1;
+        var k = b.p.src.files.len - 1;
         while k >= 0 {
-            let base = b.p.texts[k].base;
+            let base = b.p.src.files[k].base;
             if base <= at.lo as i64 {
                 let lo = at.lo as i64 - base;
                 var hi = at.hi as i64 - base;
                 if hi < 0 {
                     hi = 0;
                 }
-                let t = &b.p.texts[k].text;
+                let t = &b.p.src.files[k].text;
                 if lo <= hi && hi <= t.len {
                     let sl = t[lo..hi];
                     let pat = format(oname, ".");

@@ -1886,10 +1886,10 @@ fn wprog_rest(o: *String, d: *const Dump) {
         append(o, "(", p.drop_hidden[i].base, ", ", p.drop_hidden[i].hidden, ")");
     }
     append(o, "]\n");
-    // (The program's source texts, by length and digest.)
-    for x in p.texts.iter() {
-        append(o, "text ", x.base, " len ", x.text.len, " fnv ");
-        textfmt.hex16(o, textfmt.fnv(x.text[..]));
+    // (The program's source texts, by length and digest, as its `file` lines.)
+    for x in d.files.iter() {
+        append(o, "text ", x.base, " len ", x.len, " fnv ");
+        textfmt.hex16(o, x.fnv);
         append(o, "\n");
     }
     append(o, "may_grow [");

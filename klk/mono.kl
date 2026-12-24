@@ -415,9 +415,9 @@ impl Mono {
     /// (`texts_lib`), not its text: a library loaded with regions blanked is
     /// the library too (KF8b).
     fn in_library(self, span: Span) -> bool {
-        var k = self.p.texts.len - 1;
+        var k = self.p.src.files.len - 1;
         while k >= 0 {
-            if self.p.texts[k].base <= span.lo as i64 {
+            if self.p.src.files[k].base <= span.lo as i64 {
                 return k < self.p.texts_lib.len && self.p.texts_lib[k];
             }
             k -= 1;
@@ -2641,12 +2641,12 @@ impl Mono {
     fn text_of(self, span: Span) -> Option<String> {
         let lo = span.lo as i64;
         let hi = span.hi as i64;
-        var i = self.p.texts.len;
+        var i = self.p.src.files.len;
         while i > 0 {
             i -= 1;
-            let b = self.p.texts[i].base;
+            let b = self.p.src.files[i].base;
             if b <= lo {
-                let tx = &self.p.texts[i].text;
+                let tx = &self.p.src.files[i].text;
                 if hi < b || hi - b > tx.len || lo - b > hi - b {
                     return None;
                 }

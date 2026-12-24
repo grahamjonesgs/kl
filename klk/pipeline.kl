@@ -262,7 +262,7 @@ fn bridge(ck: check.Ck) -> Bridged {
     var pnames: [dyn]String = [];
     // (The functions refused for an error type: checked, so not missing.)
     var errty: [dyn]bool = [];
-    for d in c.funcs.iter() {
+    for d in c.funcs.iter_mut() {
         while by.len <= d.id {
             by.push(None);
             pnames.push([]);
@@ -275,7 +275,7 @@ fn bridge(ck: check.Ck) -> Bridged {
             bugs.push(format("error-type"));
             errty[d.id] = true;
         } else {
-            by[d.id] = Some(f.clone());
+            by[d.id] = Some(take(&d.func));
         }
         pnames[d.id] = d.name.clone();
     }
@@ -285,7 +285,7 @@ fn bridge(ck: check.Ck) -> Bridged {
     var out = Bridged { prog: Program.new(Tys.new(), hir.Hir.new()), bugs: [], rec: take(&g.rec) };
     for k in 0..by.len {
         match by[k] {
-            Some(f) => p.funcs.push(f.clone()),
+            Some(f) => p.funcs.push(take(f)),
             None => {
                 missing = true;
                 if !errty[k] {
@@ -1167,11 +1167,9 @@ fn stages(pl: *Plan, d: *Driven) {
     p.verdicts = parts.vd;
     p.view_verdicts = parts.vv;
     step(pl, "bridge", "lsp.bridge");
-    // The source texts (`Program.texts`, from the checker's `Source`: SH3e1's built review, NIT 2)
-    // and which are the libraries'.
-    for f in d.src.files.iter() {
-        p.texts.push(hir.SrcText { base: f.base, text: f.text.clone() });
-    }
+    // The sources (`Program.src`: moved, not copied; back to `d.src` at each way out below that
+    // gives the run's results) and which are the libraries'.
+    p.src = take(&d.src);
     for x in texts_lib.iter() {
         p.texts_lib.push(*x);
     }
@@ -1200,7 +1198,7 @@ fn stages(pl: *Plan, d: *Driven) {
     if pl.lint {
         if let Some(h) = LINT_HOOK {
             let iu = merge.take_imports();
-            h(&p, &d.index, &iu, &d.src);
+            h(&p, &d.index, &iu, &p.src);
         }
     }
     step(pl, "", "lsp.walks");
@@ -1211,19 +1209,23 @@ fn stages(pl: *Plan, d: *Driven) {
     // The two `STOP_B` tests: B with a walk error stops first, as the build always did; B without
     // one stops after the header and the bugs (the bugs, exit 70, win over the dump).
     if pl.prog_at == STOP_B && d.diags.has_errors() {
+        d.src = take(&p.src);
         d.stage = STOP_B;
         d.prog = Some(p);
         return;
     }
     // `--lib`'s header (cheader.kl), from the checked program.
     if pl.header {
-        d.header = cheader.header(&p, d.src.files[0].path[..], &d.diags);
+        let root = p.src.files[0].path.clone();
+        d.header = cheader.header(&p, root[..], &d.diags);
     }
     if d.bugs.len > 0 {
+        d.src = take(&p.src);
         d.stage = STOP_BRIDGE;
         return;
     }
     if pl.prog_at == STOP_B {
+        d.src = take(&p.src);
         d.stage = STOP_B;
         d.prog = Some(p);
         return;
@@ -1308,6 +1310,9 @@ fn stages(pl: *Plan, d: *Driven) {
     step(pl, "", "lsp.hover_texts");
     d.regions = nreg;
     if pl.prog_at == STOP_C || d.diags.has_errors() {
+        d.src = take(&q.src);
+    }
+    if pl.prog_at == STOP_C || d.diags.has_errors() {
         d.stage = STOP_C;
         if pl.prog_at == STOP_C {
             d.prog = Some(q);
@@ -1350,6 +1355,7 @@ fn stages(pl: *Plan, d: *Driven) {
     }
     d.mono_ok = !r.diags.has_errors() && r.reached;
     d.regions = nreg + r.regions;
+    d.src = take(&r.prog.src);
     d.stage = STOP_D;
     if pl.prog_at == STOP_D {
         d.prog = Some(take(&r.prog));
