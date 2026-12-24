@@ -9,7 +9,9 @@ fn main() {
 }
 
 // error: geo/b.kl:1:5: error: two modules are called `os`: `
-// error: /os.kl` and klc's library `os`
-// error: = note: this program uses both (klc's libraries use each other too), and an item's name, `os.x`, must say which module it is in
+// error: /os.kl` and klc's library `os`, which `use os;` brings in
+// error: geo/a.kl:1:5: note: `
+// error: /os.kl` is used here
+// error: = note: an item's name, `os.x`, must say which module it is in, so a program can't have both
 // error: = help: rename `
-// error: geo/b.kl:4:15: error: mismatched types: expected i64, found str
+// error: 1 error found

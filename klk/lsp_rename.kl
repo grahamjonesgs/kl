@@ -2588,26 +2588,30 @@ fn far_uses_of(path: str, text: str, out: *[dyn]FarUse) {
     }
 }
 
-/// Where `far_uses` looks from for files that may use `decl`'s module: the highest of the
-/// client's folders (`roots`) that hold it and the nearest directory above it with a `.git`; with
-/// neither, the highest one that has a `.kl` file, or the one above that if another directory in
-/// it has some too (src/ and tests/ side by side; no further, or a home directory with programs in
-/// it would be read whole).
+/// Where `far_uses` looks from for files that may use `decl`'s module: the higher of the highest
+/// client's folder (`roots`) that holds it and the nearest directory above it with a `.git`; with no
+/// `.git`, for that, the highest one that has a `.kl` file, or the one above that if another
+/// directory in it has some too (src/ and tests/ side by side), or else the next one up by the same
+/// rule (lib/geo/ and app/). No further, or a home directory with programs in it would be read
+/// whole.
 fn scan_root(decl: str, roots: []const String) -> String {
     var d = format(paths.parent(decl).unwrap_or(""));
     var top: String = [];
     for i in 0..roots.len {
         let root = paths.absolute("/", roots[i][..]);
-        if (root == "/" || (d.len >= root.len && d[..root.len] == root[..] && (d.len == root.len || d[root.len] == '/'))) && (top.len == 0 || root.len < top.len) {
+        if under(d[..], root[..]) && (top.len == 0 || root.len < top.len) {
             top = root;
         }
     }
     var best = d.clone();
+    var git = false;
     while d.len > 0 {
         if process.is_dir(paths.join(d[..], ".git")[..]) || process.is_file(paths.join(d[..], ".git")[..]) {
-            return if top.len > 0 && top.len < d.len { top } else { d };
+            best = d;
+            git = true;
+            break;
         }
-        if top.len == 0 && has_kl(d[..]) {
+        if has_kl(d[..]) {
             best = d.clone();
         }
         if d == "/" {
@@ -2615,11 +2619,26 @@ fn scan_root(decl: str, roots: []const String) -> String {
         }
         d = format(paths.parent(d[..]).unwrap_or(""));
     }
-    if top.len > 0 {
-        return top;
+    if !git {
+        var but = best.clone();
+        for _ in 0..2 {
+            let up = format(paths.parent(but[..]).unwrap_or(""));
+            if up.len == 0 {
+                break;
+            }
+            if beside_has_kl(up[..], but[..], 2) {
+                best = up;
+                break;
+            }
+            but = up;
+        }
     }
-    let up = format(paths.parent(best[..]).unwrap_or(""));
-    if up.len > 0 && beside_has_kl(up[..], best[..], 2) { up } else { best }
+    if top.len > 0 && top.len < best.len { top } else { best }
+}
+
+/// Is the directory `d` `root`, or under it?
+fn under(d: str, root: str) -> bool {
+    root == "/" || (d.len >= root.len && d[..root.len] == root && (d.len == root.len || d[root.len] == '/'))
 }
 
 /// Has the directory `dir` a `.kl` file?
@@ -2652,7 +2671,8 @@ fn beside_has_kl(dir: str, but: str, deep: i64) -> bool {
     false
 }
 
-/// The `use`s by a path in the open documents and in the `.kl` files under `scan_root` (not in
+/// The `use`s by a path in the open documents and in the `.kl` files under `scan_root` and the
+/// client's folders (`roots`; not in
 /// directories named `.x`, nor through links to directories), and whether every one was read: not
 /// past `FAR_FILES` files or `FAR_DIRS` directories. The nearest are read first: what is under
 /// `decl`'s own directory, then the rest of the one above it, and so on.
@@ -2669,14 +2689,24 @@ fn far_uses(open: []const OpenRef, decl: str, roots: []const String) -> ([dyn]Fa
     dirs.push(up.clone());
     var files = 0;
     var at = 0;
+    var next = 0;
     loop {
         if at == dirs.len {
             if up == root || up == "/" || up.len == 0 {
-                break;
+                // The client's folders elsewhere, then (one inside another is read twice).
+                while next < roots.len && under(paths.absolute("/", roots[next][..])[..], root[..]) {
+                    next += 1;
+                }
+                if next == roots.len {
+                    break;
+                }
+                dirs.push(paths.absolute("/", roots[next][..]));
+                next += 1;
+            } else {
+                done = up;
+                up = format(paths.parent(done[..]).unwrap_or(""));
+                dirs.push(up.clone());
             }
-            done = up;
-            up = format(paths.parent(done[..]).unwrap_or(""));
-            dirs.push(up.clone());
         }
         if at >= FAR_DIRS {
             return (out, false);

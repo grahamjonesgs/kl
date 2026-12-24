@@ -24976,11 +24976,13 @@ work on folders. What else changed:
 - **Rename refuses** when a file in another folder may see the changed names (`not_far`): some `use`
   by a path names the declaring file, or a module beside it that loads it; and the same for every
   other file the rename edits (a trait's method declared elsewhere). The files searched are the open
-  documents and every `.kl` file under the highest of: the client's folders (`workspaceFolders`, else
-  `rootUri`) that hold the file, and the nearest folder above with a `.git`; with neither, the highest
+  documents and every `.kl` file in the client's folders (`workspaceFolders`, else `rootUri`), all of
+  them, and under the nearest folder above the file with a `.git`. With no `.git`: under the highest
   folder above with a `.kl` file, or the one above that if another folder in it has some too, at most
-  one level further down (src/ beside tests/unit/; no further, or a home directory with programs in
-  it would be read whole). Hidden folders
+  one level further down (src/ beside tests/unit/), or, if none has, the next one up by the same
+  rule (lib/geo/ and app/). No further, or a home directory with programs in it would be read whole:
+  so with no `.git`, a/b/lib/x.kl renamed from an editor that names no folder above it breaks
+  c/d/app/main.kl, unseen. Hidden folders
   and links to folders are left out; the nearest folders are read first. The `use`s are read from the
   tokens, so a syntax error hides none. Names no folder reaches rename as before.
 - The limit: 10,000 files or 4,000 folders. Past it the rename is refused if a `use` by a path was
@@ -25000,10 +25002,14 @@ work on folders. What else changed:
   `Rect` of a module geo_shapes.kl. Both in one library's interface are an error naming the two
   (cheader.kl `Gen.clash`); the names themselves are as before.
 - A module's own name can be a klc library's: `os.kl` above a folder is module `os` by `use super.os;`.
-  A program that has both is refused, whichever comes first (`Loader.shared_name`), also one with no
-  folder (hash.kl beside a program that uses `collections`), which gave "defined twice" for each item
-  they shared, and was accepted if they shared none. A name with the older "`use os;` is ambiguous"
-  error gets that one only.
+  A program that has both is refused, whichever comes first (`Loader.shared_name`), and the error
+  names the `use` that brings the library in. **So is one with no folder**: its own hash.kl beside
+  `use collections;`, whose text uses the library `hash`, or process.kl beside `use child;`. That
+  gave "defined twice" for each item the two shared, and was accepted if they shared none, by luck.
+  Refusing it always is the supervisor's choice (2026-12-24), to be confirmed by Graham: the rule is
+  simple, and relaxing it later breaks nothing. The libraries that yield to a file of their name
+  (`YIELDING`) still do, while nothing in the program uses the library. A name with the older
+  "`use os;` is ambiguous" error gets that one only.
 
 ### 149.6 What a message tells the reader to write
 
@@ -25011,7 +25017,8 @@ The checker's helps and quick fixes print items by `show` and `trait_name`: by t
 `geo.shapes.Rect`, which isn't code where the file says `use geo.shapes;` or `use shapes as sh;`. Some
 fifty places make such texts, so they are respelt in one: `Diags.push` calls `diag.RESPELL`, merge.kl's
 `respell`, on each diagnostic of a program with a folder or an `as` (a program with neither has no hook,
-and no text of its changes). In helps, in notes that start "add" or "write", and in fixes, each item is
+and no text of its changes; `load_files` takes it away, so the language server's next document isn't
+respelt with the last one's names). In helps, in notes that start "add" or "write", and in fixes, each item is
 named by the word the diagnostic's file has for its module, bare in its own module; a module the file
 doesn't use gets its `use`, as an edit or in the help. Messages keep the module's own name. Two limits:
 a diagnostic whose text is already as written says so (`as_written`: merge's word for it could be

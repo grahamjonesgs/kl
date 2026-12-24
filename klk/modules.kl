@@ -62,7 +62,8 @@ pub fn is_library(name: str) -> bool {
     listed(LIBRARY_NAMES[..], name)
 }
 
-/// The libraries that yield to a program's own module of their name.
+/// The libraries that yield to a program's own module of their name: it is the module, not an
+/// ambiguous `use`. (Only while nothing in the program uses the library: `Loader.shared_name`.)
 let YIELDING: [12]str = ["cmp", "atomic", "ops", "num", "fixed", "iter", "hash", "collections", "process", "ascii", "fs", "child"];
 
 let PRELUDE: str = "$prelude";
@@ -160,6 +161,18 @@ pub fn use_text(tree: *const Ast, sy: *const Syms, u: *const Use) -> String {
     }
     append(&s, sy.text(u.name.name));
     s
+}
+
+/// A `use` in the program: as it is written, and where.
+struct Led {
+    line: String,
+    at: Span,
+}
+
+impl Clone for Led {
+    fn clone(self) -> Led {
+        Led { line: self.line.clone(), at: self.at }
+    }
 }
 
 /// `use NAME;`, which no file wrote.
@@ -293,6 +306,9 @@ struct Loader {
     blanked: [dyn]Blanked,
     /// The names said to be both a file's and a library's (`shared_name`).
     shared: [dyn]String,
+    /// For each of `infos`, the program's own `use` that led to it: its line and its place, None
+    /// for the program itself and what no `use` in it names.
+    led: [dyn]Option<Led>,
     /// Those an ambiguous `use` is already reported for: that says it.
     ambiguous: [dyn]String,
     /// The directory of the program's file: as its path has it, and from the root (`ModInfo.dir`).
@@ -471,7 +487,9 @@ fn fnv(bytes: str) -> u64 {
 /// Loads the program's file (`src`'s first) and every module it reaches,
 /// lexing and parsing each.
 pub fn load_files(env: Env, src: *Source, diags: *Diags, table: *Syms, tree: *Ast) -> Loaded {
-    var l = Loader { env: env, src: take(src), diags: take(diags), sy: take(table), tree: take(tree), parsed: [], infos: [], ids: [], stack: [], named: libregions.none(), blanked: [], shared: [], ambiguous: [], top: [], top_dir: [] };
+    // (Until `merge` has this program's modules, no message may be respelt with the last one's.)
+    diag.RESPELL = None;
+    var l = Loader { env: env, src: take(src), diags: take(diags), sy: take(table), tree: take(tree), parsed: [], infos: [], ids: [], stack: [], named: libregions.none(), blanked: [], shared: [], led: [], ambiguous: [], top: [], top_dir: [] };
     l.load();
     let regions = l.regions();
     let chains = l.chains();
@@ -565,13 +583,32 @@ impl Loader {
         }
         self.shared.push(format(name));
         let file = if builtin { format(self.infos[other].path) } else { format(path) };
-        let at = if self.infos[from].builtin { self.via(from, u.at).unwrap_or(u.at) } else { u.at };
+        // The `use`s that lead to the library and to the file: the error is at the later one.
+        let now = self.led_by(from, u);
+        let old = self.led[other].clone();
+        let lib = if builtin { now.clone() } else { old.clone() };
+        let by = match lib {
+            Some(l) => format(", which `", l.line, "` brings in"),
+            None => format(""),
+        };
+        var d = Diag.error(match now { Some(l) => l.at, None => u.at }, format("two modules are called `", name, "`: `", file, "` and klc's library `", name, "`", by));
+        if let Some(l) = old {
+            d = d.note(Some(l.at), if builtin { format("`", file, "` is used here") } else { format("klc's library `", name, "` comes in here") });
+        }
         self.diags.push(
-            Diag.error(at, format("two modules are called `", name, "`: `", file, "` and klc's library `", name, "`"))
-            .note(None, format("this program uses both (klc's libraries use each other too), and an item's name, `", name, ".x`, must say which module it is in"))
-            .help(format("rename `", file, "`")),
+            d.note(None, format("an item's name, `", name, ".x`, must say which module it is in, so a program can't have both"))
+            .help(format("rename `", file, "` (a module is named after its file)")),
         );
         true
+    }
+
+    /// The program's own `use` that leads to what `u` of module `from` names: `u`, or in a library
+    /// the one that led to that library.
+    fn led_by(self, from: i64, u: *const Use) -> Option<Led> {
+        if self.infos[from].builtin {
+            return self.led[from].clone();
+        }
+        if u.at == Span.new(0, 0) { None } else { Some(Led { line: self.use_line(u), at: u.at }) }
     }
 
     /// Lexes file `fi` of `src` (at its base) and gives its tokens.
@@ -636,6 +673,7 @@ impl Loader {
         let cwd = process.canonicalize(".").unwrap_or(format("/"));
         self.top_dir = paths.absolute(cwd[..], self.top[..]);
         self.infos.push(ModInfo { name: format(rstem), path: format(root_path), disk: Some(format(root_path)), builtin: false, own_library: own_library, base: 0, uses: [], via: None, parts: [], dir: self.top_dir.clone() });
+        self.led.push(None);
         self.parsed.push(root);
         self.ids.push(IdEntry { key: identity(root_path[..]), id: 0 });
         // `klc test lib/cmp.kl` in the kl checkout: the file is the embedded
@@ -1057,6 +1095,7 @@ impl Loader {
             }
             let via = self.via(from, u.span);
             self.infos.push(ModInfo { name: iname, path: path, disk: None, builtin: true, own_library: false, base: base, uses: [], via: via, parts: [], dir: [] });
+            self.led.push(self.led_by(from, &u));
             self.parsed.push(parsed);
             self.ids.push(IdEntry { key: key, id: id });
             // (No `load_parts` here, P8b: the embedded libraries list no parts. A built-in
@@ -1258,6 +1297,7 @@ impl Loader {
             home = [];
         }
         self.infos.push(ModInfo { name: full, path: path, disk: disk, builtin: builtin, own_library: false, base: base, uses: [], via: via, parts: [], dir: home });
+        self.led.push(self.led_by(from, &u));
         self.parsed.push(parsed);
         if refused {
             return None;

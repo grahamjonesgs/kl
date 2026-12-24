@@ -10,11 +10,15 @@ fn main() {
     print(hash.mine(), "\n");
 }
 
-// error: main.kl:5:1: error: two modules are called `hash`: `
-// error: /hash.kl` and klc's library `hash`
-// error: = note: this program uses both (klc's libraries use each other too), and an item's name, `hash.x`, must say which module it is in
+// error: main.kl:5:5: error: two modules are called `hash`: `
+// error: /hash.kl` and klc's library `hash`, which `use collections;` brings in
+// error: main.kl:4:5: note: `
+// error: /hash.kl` is used here
+// error: = note: an item's name, `hash.x`, must say which module it is in, so a program can't have both
 // error: = help: rename `
 // error: geo/a.kl:1:5: error: two modules are called `os`: `
-// error: /os.kl` and klc's library `os`
-// error: = note: this program uses both (klc's libraries use each other too), and an item's name, `os.x`, must say which module it is in
+// error: /os.kl` and klc's library `os`, which `use os;` brings in
+// error: geo/b.kl:1:5: note: klc's library `os` comes in here
+// error: = note: an item's name, `os.x`, must say which module it is in, so a program can't have both
 // error: = help: rename `
+// error: 2 errors found

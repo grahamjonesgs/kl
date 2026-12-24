@@ -2868,6 +2868,8 @@ fn main() {
     }
     if filter.as_ref().is_none_or(|f| "lsp folders".contains(f.as_str())) {
         jobs.push(("klc lsp: rename in a project of folders (no .git)".into(), Box::new(lsp::folders_apart)));
+        jobs.push(("klc lsp: rename from folders side by side (no .git)".into(), Box::new(lsp::folders_layouts)));
+        jobs.push(("klc lsp: folders: a document's names after another's".into(), Box::new(lsp::respelt_alone)));
     }
     // The Rust klc's lsp_tests.rs, ported (h2).
     if filter.as_ref().is_none_or(|f| "lsp unit".contains(f.as_str())) {
