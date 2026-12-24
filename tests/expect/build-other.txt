@@ -9,61 +9,61 @@ ir eb60baef7a279390
 status 0
 ir 65246f9b54a0d52e
 
-== build README.md/readme_1831.kl x86_64-linux
+== build README.md/readme_1834.kl x86_64-linux
 status 0
-ir 52ad5f5f66e3e817
+ir 4f87151e42127e38
 
-== build README.md/readme_1910.kl x86_64-linux
+== build README.md/readme_1913.kl x86_64-linux
 status 0
-ir 28e86f6e622046e8
+ir fa66e40caced15e7
 
-== build README.md/readme_1989.kl x86_64-linux
+== build README.md/readme_1992.kl x86_64-linux
 status 0
-ir 5b6ac758c3c5a319
+ir 11e2caa92526b73d
 
-== build README.md/readme_2068.kl x86_64-linux
+== build README.md/readme_2071.kl x86_64-linux
 status 0
-ir 2f6866a9c7c6ee2b
+ir 694502ad0f2ef811
 
-== build README.md/readme_2138.kl klausscpu-none
+== build README.md/readme_2141.kl klausscpu-none
 status 0
-ir 1bd1f7ed231650ef
+ir e6fdbd0cc1ce398b
 
-== build README.md/readme_2220.kl x86_64-linux
+== build README.md/readme_2223.kl x86_64-linux
 status 0
-ir c5a49e56ab6195b8
+ir 0480b3d6d47d2b57
 
-== build README.md/readme_2283.kl x86_64-linux
+== build README.md/readme_2286.kl x86_64-linux
 status 0
-ir 33aad7f98f64cffd
+ir d367d856c07f660e
 
-== build README.md/readme_2332.kl x86_64-linux
+== build README.md/readme_2335.kl x86_64-linux
 status 0
-ir bc76db127a2c3526
+ir 6b337e86f1febdd1
 
-== build README.md/readme_2379.kl x86_64-linux
+== build README.md/readme_2382.kl x86_64-linux
 status 0
-ir 627d2d72a9fa109d
+ir df48cd8b539e0bc3
 
-== build README.md/readme_2436.kl x86_64-linux
+== build README.md/readme_2439.kl x86_64-linux
 status 0
-ir 5d4555a2d62b7cc4
+ir 1cb86273f0c929a0
 
-== build README.md/readme_2624.kl x86_64-linux
+== build README.md/readme_2627.kl x86_64-linux
 status 0
-ir 33e75aaec1a39066
+ir 59d8292dad9ecd27
 
-== build README.md/readme_2704.kl x86_64-linux
+== build README.md/readme_2707.kl x86_64-linux
 status 0
-ir 4fc4034b01a68102
+ir 9beb58567b16da3b
 
-== build README.md/readme_2839.kl x86_64-linux
+== build README.md/readme_2842.kl x86_64-linux
 status 0
-ir eae59c5cf1e2fe79
+ir 3b66359ef5e1ba8f
 
-== build README.md/readme_2940.kl x86_64-linux
+== build README.md/readme_2943.kl x86_64-linux
 status 0
-ir b5b71a0fa0d5dce5
+ir 22a91b0086fefcc5
 
 == build README.md/readme_590.kl x86_64-linux
 status 0
@@ -2647,6 +2647,30 @@ ir 3b210a672674e2da
 status 0
 ir 259d7a3bbcf532d8
 
+== build tests/debug/folders/main.kl klausscpu-linux
+status 0
+ir e51ba706ba2c32b9
+
+== build tests/debug/folders/main.kl klausscpu-linux -g
+status 0
+ir d9d4cf43863b2e8c
+
+== build tests/debug/folders/main.kl klausscpu-none
+status 0
+ir 04476b3977f3a3d7
+
+== build tests/debug/folders/main.kl klausscpu-none -g
+status 0
+ir eb377ae1e62fab8c
+
+== build tests/debug/folders/main.kl x86_64-linux
+status 0
+ir 3929fc248921c1b7
+
+== build tests/debug/folders/main.kl x86_64-linux -g
+status 0
+ir 65653f6229f550aa
+
 == build tests/debug/generics/main.kl klausscpu-linux
 status 0
 ir 3d86df48363549d4
@@ -3115,6 +3139,16 @@ status 1
 err| klc: {tmp}/catch-clang.sh failed (exit status: 1)
 ir 3ec13decdd58aa14
 
+== build tests/klctest/folders/main.kl test x86_64-linux --checked
+status 1
+err| klc: {tmp}/catch-clang.sh failed (exit status: 1)
+ir 6435d27821b78a9c
+
+== build tests/klctest/folders/main.kl test x86_64-linux -g
+status 1
+err| klc: {tmp}/catch-clang.sh failed (exit status: 1)
+ir 7599461b2d7bd2eb
+
 == build tests/klctest/modules/main.kl test x86_64-linux --checked
 status 1
 err| klc: {tmp}/catch-clang.sh failed (exit status: 1)
@@ -3474,6 +3508,18 @@ ir 7d05c02b04ac3215
 == build tests/lsp/fixes_x/main.kl x86_64-linux
 status 0
 ir c52234f603825bd9
+
+== build tests/lsp/folders/main.kl klausscpu-linux
+status 0
+ir 057b7edbd49d5b01
+
+== build tests/lsp/folders/main.kl klausscpu-none
+status 0
+ir 2800c0d903c7aa8b
+
+== build tests/lsp/folders/main.kl x86_64-linux
+status 0
+ir 5b169227d97cbab3
 
 == build tests/lsp/generics/main.kl klausscpu-linux
 status 0

@@ -737,6 +737,16 @@ unchanged
 == lintrun tests/run/fn_values.kl
 unchanged
 
+== lintrun tests/run/folders/main.kl
+klc lint: tests/run/folders/main.kl: fixed 1 (needless_var 1)
+run as stored
+
+== lintrun tests/run/folders_ffi/main.kl
+unchanged
+
+== lintrun tests/run/folders_names/main.kl
+unchanged
+
 == lintrun tests/run/for_loops.kl
 klc lint: tests/run/for_loops.kl: fixed 1 (unused_variable 1)
 run as stored

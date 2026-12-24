@@ -8284,6 +8284,105 @@ ir eb73471f730f3f39
 status 0
 ir 4c7cc040d91f4d04
 
+== build tests/run/folders/main.kl klausscpu-linux
+status 0
+
+== build tests/run/folders/main.kl klausscpu-linux --checked
+status 0
+ir 38e62faf7b0f1b15
+
+== build tests/run/folders/main.kl klausscpu-linux -g
+status 0
+ir 32ad4d8c988d28c3
+
+== build tests/run/folders/main.kl klausscpu-none
+status 0
+
+== build tests/run/folders/main.kl klausscpu-none -g
+status 0
+ir 57bbbfd31beb49e0
+
+== build tests/run/folders/main.kl x86_64-linux
+status 0
+
+== build tests/run/folders/main.kl x86_64-linux --checked
+status 0
+ir 42c583a7b817cce7
+
+== build tests/run/folders/main.kl x86_64-linux -g
+status 0
+ir 47f5ed4ccc9a2d95
+
+== build tests/run/folders/main.kl x86_64-linux -g --checked
+status 0
+ir 537157dc1dda77fb
+
+== build tests/run/folders_ffi/main.kl klausscpu-linux
+status 0
+
+== build tests/run/folders_ffi/main.kl klausscpu-linux --checked
+status 0
+ir f65c50d9d5cb5762
+
+== build tests/run/folders_ffi/main.kl klausscpu-linux -g
+status 0
+ir 73f203413cd0e2ad
+
+== build tests/run/folders_ffi/main.kl klausscpu-none
+status 0
+
+== build tests/run/folders_ffi/main.kl klausscpu-none -g
+status 0
+ir 61ab611be296108a
+
+== build tests/run/folders_ffi/main.kl x86_64-linux
+status 0
+
+== build tests/run/folders_ffi/main.kl x86_64-linux --checked
+status 0
+ir 6167faaba8c2a554
+
+== build tests/run/folders_ffi/main.kl x86_64-linux -g
+status 0
+ir b410d1840a5814cf
+
+== build tests/run/folders_ffi/main.kl x86_64-linux -g --checked
+status 0
+ir 7adfeda1f835717a
+
+== build tests/run/folders_names/main.kl klausscpu-linux
+status 0
+
+== build tests/run/folders_names/main.kl klausscpu-linux --checked
+status 0
+ir 205b906b07a8451f
+
+== build tests/run/folders_names/main.kl klausscpu-linux -g
+status 0
+ir 5219bb85b25f1d33
+
+== build tests/run/folders_names/main.kl klausscpu-none
+status 0
+
+== build tests/run/folders_names/main.kl klausscpu-none -g
+status 0
+ir 40dd3f63065314e2
+
+== build tests/run/folders_names/main.kl x86_64-linux
+status 0
+
+== build tests/run/folders_names/main.kl x86_64-linux --checked
+status 0
+ir 5a8450f10ae634b9
+
+== build tests/run/folders_names/main.kl x86_64-linux -g
+status 0
+ir 6af0d6f0af029b1d
+
+== build tests/run/folders_names/main.kl x86_64-linux -g --checked
+status 0
+ir 6a7848f164dcd06f
+
 == build tests/run/for_loops.kl klausscpu-linux
 status 0
 

@@ -25027,26 +25027,28 @@ variable, in a file that calls module `m` something else) is left, since a messa
 
 ### 149.7 Records changed, and the checks
 
-No stored IR digest changed. Stored answers that changed, each read against main's klc:
+Compared with int19's records (d60cc442), and each read against int19's klc. No stored IR digest changed.
 
-- `modules_clash/main.kl` (build, doc, and its language server records: gen, multidoc in both
-  orders): the clash's help adds "or give the module another name in this file: `use wheel as
-  wheel_mod;`".
-- Language server records where a `use X.` has no `{` yet (18 of them, and odd_names): completion after the `.`
-  offered X's items, and gives nothing now, since `use X.Item` says a file X/Item.kl. In review_d3a
-  and review_d3b the unfinished `use` is also another syntax error (it reads the next line's word into the
-  path, then "expected `;`"), as in odd_names, whose note says `use x.kl.{a, b};`. A next line
-  that is itself a `use NAME` isn't read into the path.
-- Lines moved: the records of README.md's, chapter 13's and chapter 21's programs have new keys;
-  main's klc gives the new keys' answers too (their file names are in the IR).
+- **24 records of programs that were there changed.** The clash's help adds "or give the module another
+  name in this file: `use wheel as wheel_mod;`": modules_clash/main.kl, 5 (build, doc, gen, multidoc
+  in both orders). A `use X.` with no `{` yet, 19 of the language server's (gen 5, live 2, compl 12):
+  completion after the `.` offered X's items and gives nothing now, since `use X.Item` says a file
+  X/Item.kl (MF2 gives completion there); in review_d3a and review_d3b the error is "expected `;`" with
+  the note on `use X.{Item};`, not "expected `{`"; and odd_names' note says `use x.kl.{a, b};`.
+- **133 new keys of documents' programs, 117 old ones gone**: the lines of README.md and of chapters 13, 16
+  and 21 moved. int19's klc gives the same answers under the new keys, but for chapter 13's new
+  programs with folders, which it refuses.
+- **The new tests' own**, 215, and theirs in frozen-fmtmut.txt and tests/ir.sums (9 digests): tests/run/folders,
+  folders_ffi and folders_names, tests/fail/folders_*, tests/klctest/folders, tests/lint/folders,
+  tests/lsp/folders.
 
-The new tests' records are added: tests/run/folders and folders_ffi, tests/fail/folders_*,
-tests/klctest/folders, tests/debug/folders, tests/lint/folders, tests/lsp/folders.
+The proofs found one fault: a last nit's fix (a refused `use`'s name reaching no item, so that no
+second error follows "two modules are called") made rename in modules_cycle, a program with no
+folder, refuse. It was taken back, and its three records are int19's again.
 
-Passed: bootstrap/build.sh (the fixed point), fmt, lint, `sh6.py sites`, `rename_p9b.py --check`, the 68 IR
-files again, and `gates.sh --only build-info,corpus,expect,lint,lintrepo,unitgold,unittests,frozen,
-lspgold,fixedpoint`; and the suite's `folders`, `debug`, `klctest`, `guide-13` and `modules`. The full
-gates wait for the review.
+Passed on that tree: bootstrap/build.sh (the fixed point), fmt, lint, `sh6.py sites`, `rename_p9b.py
+--check`, 68 IR files against int19's klc, all of expect, lint, lintrun and lspgold, frozen's fmtmut, and
+the suite's `folders`. The gates run on int20.
 
 ## 150. MAC1: the compiler's part of the macOS ARM64 port (2026-12-23)
 

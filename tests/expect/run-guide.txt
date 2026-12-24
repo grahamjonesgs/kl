@@ -600,28 +600,31 @@ exit 0
 == run guide/guide-13-modules-L181/main.kl
 exit 0
 
-== run guide/guide-13-modules-L267.kl
+== run guide/guide-13-modules-L247/main.kl
 exit 0
 
-== run guide/guide-13-modules-L301.kl
+== run guide/guide-13-modules-L365.kl
 exit 0
 
-== run guide/guide-13-modules-L329.kl
-exit 0
-
-== run guide/guide-13-modules-L372.kl
+== run guide/guide-13-modules-L399.kl
 exit 0
 
 == run guide/guide-13-modules-L40/main.kl
 exit 0
 
-== run guide/guide-13-modules-L456/main.kl
+== run guide/guide-13-modules-L427.kl
 exit 0
 
-== run guide/guide-13-modules-L560/main.kl
+== run guide/guide-13-modules-L470.kl
 exit 0
 
-== run guide/guide-13-modules-L667/main.kl
+== run guide/guide-13-modules-L554/main.kl
+exit 0
+
+== run guide/guide-13-modules-L658/main.kl
+exit 0
+
+== run guide/guide-13-modules-L765/main.kl
 exit 0
 
 == run guide/guide-14-programs-on-linux-L145.kl
@@ -717,7 +720,7 @@ exit 0
 == run guide/guide-16-calling-c-L84/main.kl
 exit 0
 
-== run guide/guide-16-calling-c-L897/main.kl
+== run guide/guide-16-calling-c-L899/main.kl
 exit 0
 
 == run guide/guide-17-talking-to-the-hardware-L115.kl
@@ -824,7 +827,7 @@ exit 0
 == run guide/guide-21-reference-L10.kl
 exit 0
 
-== run guide/guide-21-reference-L1300.kl
+== run guide/guide-21-reference-L1309.kl
 exit 0
 
 == run guide/guide-22-editing-and-debugging-L550.kl
