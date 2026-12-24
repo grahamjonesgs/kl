@@ -609,20 +609,32 @@ fn is_local(d: *const Def) -> bool {
 /// binding's declaration.
 fn shorthands(a: *const Analysis) -> [dyn]Span {
     var fields: [dyn]Span = [];
+    var locals: [dyn]Span = [];
     for k in 0..n_uses(a) {
         let u = use_at(a, k);
         if is_field(&u.def) {
             fields.push(u.span);
+        } else if is_local(&u.def) {
+            locals.push(u.span);
         }
     }
+    in_both(sort_dedup(fields), sort_dedup(locals))
+}
+
+/// The spans in both lists, each sorted without repeats (`sort_dedup`). In one walk: a large
+/// program has tens of thousands of each.
+fn in_both(xs: []const Span, ys: []const Span) -> [dyn]Span {
     var out: [dyn]Span = [];
-    for k in 0..n_uses(a) {
-        let u = use_at(a, k);
-        if is_local(&u.def) && has_span(fields[..], u.span) {
-            out.push(u.span);
+    var j = 0;
+    for x in xs.iter() {
+        while j < ys.len && (ys[j].lo < x.lo || ys[j].lo == x.lo && ys[j].hi < x.hi) {
+            j += 1;
+        }
+        if j < ys.len && same(ys[j], *x) {
+            out.push(*x);
         }
     }
-    sort_dedup(out)
+    out
 }
 
 /// The edits replacing each of `spans` (in `a`'s files) by `new`; `old` the name they hold. A
@@ -630,7 +642,7 @@ fn shorthands(a: *const Analysis) -> [dyn]Span {
 /// the binding `P { a: new }`. `kind`: 0 no definition (a label), 1 a field, 2 a local, 3 another
 /// definition.
 fn edits_of(a: *const Analysis, kind: i64, spans: []const Span, old: str, new: str) -> Result<[dyn]Edit, String> {
-    let short = if kind > 0 { shorthands(a) } else { [] };
+    let short = if kind == 1 || kind == 2 { shorthands(a) } else { [] };
     var out: [dyn]Edit = [];
     for sp in spans.iter() {
         let fi = a.src.file_at(sp.lo);
@@ -640,7 +652,7 @@ fn edits_of(a: *const Analysis, kind: i64, spans: []const Span, old: str, new: s
         let base = a.src.files[fi].base;
         var text = format(new);
         var label = -1;
-        if (kind == 1 || kind == 2) && has_span(short[..], *sp) {
+        if has_span(short[..], *sp) {
             if kind == 1 {
                 text = format(new, ": ", old);
                 label = new.len;
@@ -3785,6 +3797,28 @@ test fn rename_review_fixups_graph() {
         }
     }
     assert(cands == "n.kl p.kl ");
+}
+
+test fn spans_in_both() {
+    let sp = |lo: u32, hi: u32| Span { lo: lo, hi: hi };
+    var x: [dyn]Span = [];
+    for s in [sp(9, 12), sp(1, 3), sp(1, 2), sp(5, 6), sp(5, 6), sp(20, 21)].iter() {
+        x.push(*s);
+    }
+    var y: [dyn]Span = [];
+    for s in [sp(1, 3), sp(5, 7), sp(9, 12), sp(0, 9), sp(20, 21), sp(9, 10)].iter() {
+        y.push(*s);
+    }
+    let xs = sort_dedup(x);
+    let ys = sort_dedup(y);
+    var got: String = [];
+    let both = in_both(xs[..], ys[..]);
+    for s in both.iter() {
+        append(&got, s.lo, "-", s.hi, " ");
+    }
+    assert_eq(got[..], "1-3 9-12 20-21 ");
+    assert(in_both(xs[..], xs[..0]).len == 0);
+    assert(in_both(ys[..0], ys[..]).len == 0);
 }
 
 test fn uses_by_a_path() {
