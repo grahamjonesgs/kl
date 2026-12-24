@@ -25953,6 +25953,33 @@ record tools on the result listed what still differed. Each key was then asked o
 6 digests are new in tests/ir.sums (the two new run tests). No existing program's IR or refusal changed.
 MEM1 changes none.
 
+### 159.4 The gates and the board
+
+At 300cb5c9, `build/klc` from `bootstrap/build.sh` (sources 4ebce76f; the fixed point holds at the three
+targets): **all 16 gates pass in one run, nothing rerun** (1 h 41 min; props is 37 min of it: sh6.py's `apply_edits`
+walks a line of 65,550 characters for every edit). expect 26,593 jobs, lspgold 5,871, frozen 52,910, props
+21,792, applyfix 3,967 (2,277 fixes), unittests 114, the suite 16,893 with no category skipped.
+`fixedpoint.sh --dumps --checked` holds too: a `--checked` klc compiles klc to the same IR, no leak.
+Later commits change this plan and tests/board.sh only.
+
+**klc's peak on itself**, KiB (the ceiling stays 123,904):
+
+| | int19 | before MEM1 | int20 |
+|---|---|---|---|
+| x86_64-linux | 114,948 | 120,260 to 121,312 | 98,048 to 100,492 |
+| klausscpu-linux | 115,512 | 121,668 to 121,680 | 101,356 to 102,456 |
+
+**For the board** (nothing of int20 has run on it yet):
+
+- Linux, plain and checked (`KL_BASE=954ba88e ~/.cache/kl-board-delta.sh`; its kits build): autodrop_handlers,
+  checked_every, equality_shared, every_threads_one, every_threads_several, ffi_bcmp, folders, folders_ffi,
+  folders_fields, folders_names, self_qualified, shared_updates, shared_updates_fine, string_methods.
+- Bare metal, by hand: tests/hw atomic_irq, irq_shared_copy, irq_shared_array; and of those above
+  autodrop_handlers, checked_every, equality_shared, shared_updates, shared_updates_fine, string_methods.
+- Not for the kit: string_methods_handler (`targets: x86`) and shared_updates_test (for `klc test`; tests/board.sh
+  leaves such files out now, or no kit would build).
+- klrt.c changed (RT0, MAC3), so every program's binary did, though its IR didn't: a full run is worth it.
+
 ## 160. MEM1: klc's memory on its own source, 121 → 101 MB (2026-12-24)
 
 Branch `mem1` (worktree ~/Documents/src/kl-mem1; scratch ~/.cache/kl-mem1-tmp), from int20 996ecd97.
