@@ -2965,6 +2965,8 @@ fn main() {
     if filter.as_ref().is_none_or(|f| "lsp folders".contains(f.as_str())) {
         jobs.push(("klc lsp: rename in a project of folders (no .git)".into(), Box::new(lsp::folders_apart)));
         jobs.push(("klc lsp: rename from folders side by side (no .git)".into(), Box::new(lsp::folders_layouts)));
+        jobs.push(("klc lsp: folders: rename in every folder that uses it".into(), Box::new(lsp::folders_users)));
+        jobs.push(("klc lsp: folders: completion of a use's path, a file added and moved".into(), Box::new(lsp::folders_paths)));
         jobs.push(("klc lsp: folders: a document's names after another's".into(), Box::new(lsp::respelt_alone)));
     }
     // The Rust klc's lsp_tests.rs, ported (h2).
@@ -3041,6 +3043,8 @@ fn main() {
         jobs.push(("klc doc: klc's libraries, the built-ins and the board's registers".into(), Box::new(move || doc::library_pages(&d))));
         let d = out_dir.clone();
         jobs.push(("klc doc: a program's names stay its own; modules named index and builtins".into(), Box::new(move || doc::names(&d))));
+        let d = out_dir.clone();
+        jobs.push(("klc doc: a program with folders".into(), Box::new(move || doc::folders(&d))));
         let d = out_dir.clone();
         jobs.push(("klc doc: klc test --doc (the sample, failures, the libraries)".into(), Box::new(move || doc::doc_tests(&d))));
         let mut all = Vec::new();

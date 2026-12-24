@@ -129,8 +129,8 @@ one target and wrong for another.
   associated functions (`Point.`, `shapes.Rect.`), a device's registers (`Board.`),
   a register's fields (`Board.switches.`) and a module's `pub` items with
   their signatures and doc comments (`shapes.`), even while the line
-  doesn't parse yet. After `use ` it offers the modules there are: the
-  `.kl` files next to yours and klc's libraries.
+  doesn't parse yet. After `use ` it offers the `.kl` files next to yours,
+  the folders there and klc's libraries; after `use geo.`, what is in `geo`.
 - **Generic traits** (chapters 11 and 12; extension 0.9.1): hover on an
   operator of a type of yours (`a + b`, `-a`, `b += c`, `g[i]`, and
   `g[i] = v`, which calls `index_mut`), on a `?` that converts the error
@@ -280,9 +280,9 @@ It knows what each name means, as go to definition does, so another
 variable that happens to have the same name is left alone, and so are
 strings and comments. A module's item is renamed in the module's file, in
 every file that uses it (`shapes.area`, and the `use shapes.{area}` list),
-and in every program and module next to the module that uses it, directly
-or through other modules, whether their files are open or not (klc reads
-an open file from its editor); VS Code leaves the files it changed
+and in every program and module that uses it, next to the module or in
+another folder of the project, directly or through other modules, whether
+their files are open or not (klc reads an open one from its editor); VS Code leaves the files it changed
 unsaved, to look at before saving (Undo puts them back), and applies
 nothing if one of the open files changed while klc worked. Renaming a
 type keeps `Self`, which still means it. F2 works on a name in a `use

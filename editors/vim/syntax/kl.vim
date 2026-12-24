@@ -107,6 +107,8 @@ syn match klContext "\<every\ze\s\+[0-9]"
 syn match klContext "\<\(every\s\+[0-9][0-9_]*\s*\)\@<=m\?s\>"
 syn match klContext "\<critical\ze\s*{"
 syn match klContext "\<use\ze\s\+\h"
+" Folders (MF1): `use super.util;`, `use super.super.geo.shapes;` (`super` a word only there)
+syn match klContext "\(\<use\s\+\)\@<=\(super\s*\.\s*\)\+"
 " P8b: `part NAME;` and `part of NAME;`, words only there (at a line's start)
 syn match klContext "^\s*\zspart\ze\s\+\h\w*\s*;"
 syn match klContext "^\s*\zspart\ze\s\+of\s\+\h\w*\s*;"

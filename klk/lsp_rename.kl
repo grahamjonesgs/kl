@@ -11,9 +11,10 @@
 //! finds them while the bodies are there), lifetimes from lsp_lifetimes.kl.
 //!
 //! A module's item is renamed in every program that uses its file (`programs_using`), and so is a
-//! program's own item when another file uses the program's file as a module (`used_elsewhere`).
-//! Not across folders yet: where a file uses the changed one's module by a path (`use geo.shapes;`,
-//! `use super.util;`), the rename is refused (`not_far`).
+//! program's own item when another file uses the program's file as a module (`used_elsewhere`). In a
+//! program with folders the files that use it by a path (`use geo.shapes;`, `use super.util;`) are
+//! found first, in the client's folders and those above the file (`far_uses`), and each folder with
+//! one that loads the module is searched too (`users_of`; MF2, SELF_HOSTING_PLAN §162).
 //! Refused, with a message saying why: what isn't the program's own, `self`, `Self`, `main`,
 //! `extern fn` and `export fn`, modules, a program with syntax errors, a new name that isn't an
 //! identifier or is a keyword or built-in name, a new name that clashes (`clash`), a name in code
@@ -31,6 +32,7 @@
 use os;
 use fs;
 use cmp;
+use collections;
 use paths;
 use process;
 use textfmt;
@@ -2354,7 +2356,13 @@ fn graph_of(decl: str, ps: []const String, open: []const OpenRef) -> (Graph, [dy
     for p in ps.iter() {
         ix.push(g.node(p[..], open));
     }
-    var i = 0;
+    grow(&g, 0, open);
+    (g, ix)
+}
+
+/// The edges of `g`'s nodes from `from` on, and of the files they reach, new nodes.
+fn grow(g: *Graph, from: i64, open: []const OpenRef) {
+    var i = from;
     while i < g.nodes.len {
         let dir = format(paths.parent(g.nodes[i].path[..]).unwrap_or(""));
         let named = g.nodes[i].names.clone();
@@ -2369,7 +2377,6 @@ fn graph_of(decl: str, ps: []const String, open: []const OpenRef) -> (Graph, [dy
         }
         i += 1;
     }
-    (g, ix)
 }
 
 /// The `.kl` files of `decl`'s directory, in `path_cmp`'s order; refused past `MAX_SCAN`.
@@ -2499,6 +2506,17 @@ fn used_elsewhere(open: []const OpenRef, decl: str) -> bool {
 
 // ---- uses from another folder ------------------------------------------------------------------
 
+/// Does a file in another folder name the file `decl` in a `use`?
+fn far_used(far: []const FarUse, decl: str) -> bool {
+    let me = file_key(decl);
+    for u in far.iter() {
+        if u.key == me {
+            return true;
+        }
+    }
+    false
+}
+
 /// A `use` that names a module by a path (`use geo.shapes;`, `use super.util;`): the file it is in,
 /// the path as written, and the identity (`file_key`) of the file it names.
 struct FarUse {
@@ -2625,7 +2643,7 @@ fn scan_root(decl: str, roots: []const String) -> String {
             git = true;
             break;
         }
-        if has_kl(d[..]) {
+        if lsp_complete.has_kl(d[..]) {
             best = d.clone();
         }
         if d == "/" {
@@ -2655,18 +2673,6 @@ fn under(d: str, root: str) -> bool {
     root == "/" || (d.len >= root.len && d[..root.len] == root && (d.len == root.len || d[root.len] == '/'))
 }
 
-/// Has the directory `dir` a `.kl` file?
-fn has_kl(dir: str) -> bool {
-    let Ok(es) = fs.read_dir(dir) else { return false };
-    for e in es.iter() {
-        let n = e.name[..];
-        if n.len > 3 && n[n.len - 3..] == ".kl" && n[0] != '.' {
-            return true;
-        }
-    }
-    false
-}
-
 /// Has a directory in `dir` other than `but` a `.kl` file, itself or in the ones in it, `deep`
 /// levels down?
 fn beside_has_kl(dir: str, but: str, deep: i64) -> bool {
@@ -2677,7 +2683,7 @@ fn beside_has_kl(dir: str, but: str, deep: i64) -> bool {
     for e in es.iter() {
         if let fs.FileKind.Dir = e.kind {
             let p = paths.join(dir, e.name[..]);
-            if e.name[0] != '.' && p != but && (has_kl(p[..]) || beside_has_kl(p[..], but, deep - 1)) {
+            if e.name[0] != '.' && p != but && (lsp_complete.has_kl(p[..]) || beside_has_kl(p[..], but, deep - 1)) {
                 return true;
             }
         }
@@ -2687,7 +2693,8 @@ fn beside_has_kl(dir: str, but: str, deep: i64) -> bool {
 
 /// The `use`s by a path in the open documents and in the `.kl` files under `scan_root` and the
 /// client's folders (`roots`; not in
-/// directories named `.x`, nor through links to directories), and whether every one was read: not
+/// directories named `.x`, nor through links to directories; a client that names no folder: in the
+/// open documents' directories too), and whether every one was read: not
 /// past `FAR_FILES` files or `FAR_DIRS` directories. The nearest are read first: what is under
 /// `decl`'s own directory, then the rest of the one above it, and so on.
 fn far_uses(open: []const OpenRef, decl: str, roots: []const String) -> ([dyn]FarUse, bool) {
@@ -2696,6 +2703,22 @@ fn far_uses(open: []const OpenRef, decl: str, roots: []const String) -> ([dyn]Fa
         far_uses_of(d.path[..], d.text[..], &out);
     }
     let root = scan_root(decl, roots);
+    if roots.len == 0 {
+        // (What is beside a document, not what is under it: it may be in a home directory.)
+        var seen = collections.StrSet.new();
+        for d in open.iter() {
+            let dir = paths.parent(d.path[..]).unwrap_or("");
+            if dir.len > 0 && !under(dir, root[..]) && seen.insert(dir) {
+                if let Ok(ps) = listed(d.path[..], "") {
+                    for p in ps.iter() {
+                        if let Ok(t) = os.read_file(p[..]) {
+                            far_uses_of(p[..], t[..], &out);
+                        }
+                    }
+                }
+            }
+        }
+    }
     var dirs: [dyn]String = [];
     // The directory to read next with all under it, and the one in it that has been read.
     var up = format(paths.parent(decl).unwrap_or(""));
@@ -2763,56 +2786,78 @@ fn far_uses(open: []const OpenRef, decl: str, roots: []const String) -> ([dyn]Fa
     (out, true)
 }
 
-/// Is the file `key` on the disk, or open?
-fn is_there(key: str, open: []const OpenRef) -> bool {
-    for d in open.iter() {
-        if lsp_base.same_file(d.path[..], key) {
-            return true;
-        }
-    }
-    process.is_file(key)
+/// The files a rename of an item of `decl` may analyse, and their module graph.
+struct Users {
+    ps: [dyn]String,
+    g: Graph,
+    ix: [dyn]i64,
 }
 
-/// Refuses a rename that changes the file `file`, if a file in another folder may see its names: a
-/// `use` by a path (`far`, `whole`: `far_uses`) names it, or a module beside it that loads it. The
-/// rename looks for programs only in one directory and in the open documents (`programs_using`), so
-/// it would miss that one's (SELF_HOSTING_PLAN §149; MF2 finds them).
-fn not_far(far: []const FarUse, whole: bool, file: str, name: str, open: []const OpenRef) -> Result<(), String> {
-    if far.len == 0 {
-        return Ok(());
-    }
-    let (shown, _) = textfmt.lossy(lsp_base.last_part(file));
-    // (Said last: a file that uses it is a better reason.)
-    let unread: Result<(), String> = if whole { Ok(()) } else { Err(format("klc can't tell which folders' files use ", shown, " (there are too many to read), so it won't rename `", name, "`: rename it by hand")) };
-    let me = file_key(file);
-    let dir = format(paths.parent(me[..]).unwrap_or(""));
-    // The files here that some folder's file names.
-    var here: [dyn]i64 = [];
-    for i in 0..far.len {
-        if paths.parent(far[i].key[..]).unwrap_or("") == dir[..] && is_there(far[i].key[..], open) {
-            here.push(i);
-        }
-    }
-    if here.len == 0 {
-        return unread;
-    }
-    var ps = listed(file, paths.file_stem(shown[..]).unwrap_or(""))?;
+/// The `.kl` files of `decl`'s directory, the open documents, and the `.kl` files of each directory
+/// with a file that uses, by a path (`far`: `far_uses`), `decl`'s module or one that loads it (so
+/// from folder to folder). Refused: more than `MAX_SCAN` files in them.
+fn users_of(decl: str, open: []const OpenRef, far: []const FarUse, stem_shown: str) -> Result<Users, String> {
+    var ps = listed(decl, stem_shown)?;
+    var count = ps.len;
     for d in open.iter() {
-        ps.push(d.path.clone());
+        add_path(&ps, d.path[..]);
     }
-    let (g, _) = graph_of(file, ps[..], open);
-    let reach = g.reaching(0);
-    for i in here.iter() {
-        let u = &far[*i];
+    let (g0, ix0) = graph_of(decl, ps[..], open);
+    var g = g0;
+    var ix = ix0;
+    var dirs: [dyn]String = [];
+    dirs.push(format(paths.parent(decl).unwrap_or("")));
+    loop {
+        let reach = g.reaching(0);
+        // (A file's node is found by its key.)
+        var keys = collections.StrSet.new();
         for j in 0..g.nodes.len {
-            if g.nodes[j].key == u.key && (j == 0 || reach[j]) {
-                let (by, _) = textfmt.lossy(u.path[..]);
-                let via = if j == 0 { format("") } else { format(", which uses ", shown) };
-                return Err(format("can't rename `", name, "`: ", by, " uses its module from another folder (`use ", u.written, ";`", via, "), and klc doesn't rename across folders yet: rename it by hand"));
+            if j == 0 || reach[j] {
+                let _ = keys.insert(g.nodes[j].key[..]);
             }
         }
+        let had = dirs.len;
+        for u in far.iter() {
+            let dir = paths.parent(u.path[..]).unwrap_or("");
+            if in_list_s(dirs[..], dir) || !keys.contains(u.key[..]) {
+                continue;
+            }
+            dirs.push(format(dir));
+            let here = listed(u.path[..], stem_shown)?;
+            count += here.len;
+            if count > MAX_SCAN {
+                return Err(format("the folders with files that use ", stem_shown, ".kl have more than ", MAX_SCAN, " .kl files: klc doesn't analyse them all, so it won't rename its items (rename them by hand)"));
+            }
+            for p in here.iter() {
+                add_path(&ps, p[..]);
+            }
+        }
+        if dirs.len == had {
+            return Ok(Users { ps: ps, g: g, ix: ix });
+        }
+        let from = g.nodes.len;
+        while ix.len < ps.len {
+            ix.push(g.node(ps[ix.len][..], open));
+        }
+        grow(&g, from, open);
     }
-    unread
+}
+
+/// Adds the file `p` to `ps` unless it is there.
+fn add_path(ps: *[dyn]String, p: str) {
+    for q in ps.iter() {
+        if lsp_base.same_file(q[..], p) {
+            return;
+        }
+    }
+    ps.push(format(p));
+}
+
+/// How a message names the file `p`: by its name, or by its path where it isn't beside `decl`.
+fn shown_file(p: str, decl: str) -> String {
+    let beside = paths.parent(p).unwrap_or("") == paths.parent(decl).unwrap_or("");
+    let (t, _) = textfmt.lossy(if beside { lsp_base.last_part(p) } else { p });
+    t
 }
 
 /// Which of the files `ps` (nodes `ix` of `g`) a rename of an item of `decl` (node 0)
@@ -2869,7 +2914,7 @@ fn choose(g: *const Graph, ix: []const i64, ps: []const String, decl: str, users
 }
 
 /// The analyses that see the file `decl` (a module): every program (`fn main`) among the `.kl`
-/// files of its directory and the open documents that loads it, and the modules there that load it
+/// files of its directory, the open documents and the folders that use it (`users_of`) that loads it, and the modules there that load it
 /// but are loaded by no other such file, each analysed as a module. Refused: a directory of more
 /// than `MAX_SCAN` `.kl` files, a file that mentions the module but isn't UTF-8, a file analysed
 /// that can't be (an internal error), and one that mentions the module, or a module that loads it
@@ -2885,24 +2930,14 @@ fn choose(g: *const Graph, ix: []const i64, ps: []const String, decl: str, users
 /// is the analysis the scan would make of that program, so it is taken (its view cleared) in place
 /// of a new one; the second value is its index in the result (-1 if it wasn't taken: then it is
 /// left in `have`, as it was).
-fn programs_using(sv: *Server, decl: str, have: *Option<Analysis>, have_path: Option<String>) -> Result<([dyn]Analysis, i64), String> {
+fn programs_using(sv: *Server, decl: str, far: []const FarUse, have: *Option<Analysis>, have_path: Option<String>) -> Result<([dyn]Analysis, i64), String> {
     let stem = format(paths.file_stem(decl).unwrap_or(""));
     let (stem_shown, _) = textfmt.lossy(stem[..]);
     let open = sv.open_docs();
-    var ps = listed(decl, stem_shown[..])?;
-    for d in open.iter() {
-        var seen = false;
-        for p in ps.iter() {
-            if lsp_base.same_file(p[..], d.path[..]) {
-                seen = true;
-                break;
-            }
-        }
-        if !seen {
-            ps.push(d.path.clone());
-        }
-    }
-    let (g, ix) = graph_of(decl, ps[..], open[..]);
+    var found = users_of(decl, open[..], far, stem_shown[..])?;
+    let ps = take(&found.ps);
+    let g = take(&found.g);
+    let ix = take(&found.ix);
     let users = names_reaching(&g, stem[..]);
     let ch = choose(&g, ix[..], ps[..], decl, users[..], have_path);
     let cand = ch.cand;
@@ -2927,7 +2962,7 @@ fn programs_using(sv: *Server, decl: str, have: *Option<Analysis>, have_path: Op
                 continue;
             }
             let n = &g.nodes[ix[i]];
-            let (name, _) = textfmt.lossy(lsp_base.last_part(p[..]));
+            let name = shown_file(p[..], decl);
             if n.not_utf8 {
                 let (l, _) = textfmt.lossy(n.text[..]);
                 if has_word(l[..], stem[..]) {
@@ -3137,19 +3172,27 @@ fn rename_in(sv: *Server, p: *const Json) -> Result<Json, String> {
     // the target was found in `an[rf]` (the document's own analysis, wherever it is).
     var first = 0;
     var rf = 0;
-    var far: [dyn]FarUse = [];
-    var whole = true;
-    if let What.Def(def) = *tw {
+    // The definition whose file's users are searched: a trait's, for an `impl`'s method (another
+    // program may have an `impl` of its own, and not this one).
+    var home: Option<Def> = None;
+    if let What.Def(def0) = *tw {
+        let fam = lsp_traits.family(&an[0], def0);
+        var hd: Def = (*def0).clone();
+        if fam.len > 0 {
+            hd = Def.Func(fam[0]);
+        }
+        home = Some(hd.clone());
+        let def = &hd;
         if !is_local(def) {
             let Some(decl) = def_span(&an[0], def) else { return Err(format("klc can't find the declaration")) };
             let k = lsp_common.mod_at(&an[0], decl.lo as i64);
             // (The module's own file, a part's declaration too.)
             let Some(decl_file) = file_path(&an[0], lsp_base.own_file(&an[0], k)) else { return Err(format("the declaration is in klc's library")) };
-            // (Not where a file in another folder uses it.)
-            let (fs_, all_read) = far_uses(sv.open_docs()[..], decl_file[..], sv.roots[..]);
-            far = fs_;
-            whole = all_read;
-            not_far(far[..], whole, decl_file[..], t.name[..], sv.open_docs()[..])?;
+            let (far, whole) = far_uses(sv.open_docs()[..], decl_file[..], sv.roots[..]);
+            if far.len > 0 && !whole {
+                let (shown, _) = textfmt.lossy(lsp_base.last_part(decl_file[..]));
+                return Err(format("klc can't tell which folders' files use ", shown, " (there are too many to read), so it won't rename `", t.name, "`: rename it by hand"));
+            }
             var doc_is_program = false;
             for it in an[0].m.items.iter() {
                 if let Item.Fn(f) = *it {
@@ -3161,7 +3204,7 @@ fn rename_in(sv: *Server, p: *const Json) -> Result<Json, String> {
             }
             // (A program's own item is renamed in the files that load the program's file as a
             // module too, when there are any.)
-            if !(doc_is_program && k == 0) || used_elsewhere(sv.open_docs()[..], decl_file[..]) {
+            if !(doc_is_program && k == 0) || far_used(far[..], decl_file[..]) || used_elsewhere(sv.open_docs()[..], decl_file[..]) {
                 // The document's analysis, when it is its open program's seen as the module
                 // (`fresh`), is the analysis the scan would make of that program: taken in
                 // its place, unviewed, and the reference (`rf`).
@@ -3171,7 +3214,7 @@ fn rename_in(sv: *Server, p: *const Json) -> Result<Json, String> {
                     have_path = Some(lsp_base.uri_to_path(an[0].root_uri()));
                     have = Some(take(&an[0]));
                 }
-                let (got, at) = programs_using(sv, decl_file[..], &have, have_path)?;
+                let (got, at) = programs_using(sv, decl_file[..], far[..], &have, have_path)?;
                 var others = got;
                 if let Some(d) = take(&have) {
                     an[0] = d;
@@ -3241,7 +3284,14 @@ fn rename_in(sv: *Server, p: *const Json) -> Result<Json, String> {
                 // The same definition in this analysis: by where it is declared.
                 var d: Def = (*d0).clone();
                 if i != rf {
-                    match same_def(&an[rf], d0, &an[i]) {
+                    var there = same_def(&an[rf], d0, &an[i]);
+                    if there.is_none() {
+                        // (A program without this `impl`: its trait's method.)
+                        if let Some(h) = home.clone() {
+                            there = same_def(&an[rf], &h, &an[i]);
+                        }
+                    }
+                    match there {
                         Some(x) => d = x,
                         None => return Err(format(rn, ": it isn't found in ", an[i].uri)),
                     }
@@ -3264,14 +3314,6 @@ fn rename_in(sv: *Server, p: *const Json) -> Result<Json, String> {
             if !dup {
                 all.push(Edit { path: e.path.clone(), lo: e.lo, hi: e.hi, text: e.text.clone(), label: e.label });
             }
-        }
-    }
-    // (Every other file it changes, for the same reason: an `impl`'s method and its trait's.)
-    var asked: [dyn]String = [];
-    for e in all.iter() {
-        if far.len > 0 && !in_list_s(asked[..], e.path[..]) {
-            asked.push(e.path.clone());
-            not_far(far[..], whole, e.path[..], t.name[..], sv.open_docs()[..])?;
         }
     }
     if !label {

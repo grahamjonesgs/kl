@@ -1,0 +1,74 @@
+klc-lsp-log 1
+> 593
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/folders/main.kl","languageId":"kl","version":1,"text":"// The rename session of modules in folders (tests/lsp/sessions/folders_rename.log).\nuse geo.shapes as sh;\nuse util;\nuse beside;\n\nfn helper(n: i64) -> i64 {\n    n + beside.half(n)\n}\n\nstruct Num {\n    n: i64,\n}\n\nimpl sh.Big for Num {\n    fn big(self) -> i64 {\n        helper(self.n)\n    }\n}\n\nfn main() {\n    let r = sh.Rect.new(helper(3));\n    print(r.area(), util.twice(2), Num { n: 4 }.big(), \"\\n\");\n}\n"}}}
+> 442
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/folders/geo/shapes.kl","languageId":"kl","version":1,"text":"use super.util;\nuse inner;\n\npub struct Rect { w: i64 }\n\npub trait Big {\n    fn big(self) -> i64;\n}\n\nimpl Rect {\n    pub fn new(w: i64) -> Rect {\n        Rect { w: w }\n    }\n\n    pub fn area(self) -> i64 {\n        util.twice(self.w) + inner.one()\n    }\n}\n"}}}
+p
+> 604
+{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/folders/main.kl","version":2},"contentChanges":[{"text":"// The rename session of modules in folders (tests/lsp/sessions/folders_rename.log).\nuse geo.shapes as sh;\nuse \nuse util;\nuse beside;\n\nfn helper(n: i64) -> i64 {\n    n + beside.half(n)\n}\n\nstruct Num {\n    n: i64,\n}\n\nimpl sh.Big for Num {\n    fn big(self) -> i64 {\n        helper(self.n)\n    }\n}\n\nfn main() {\n    let r = sh.Rect.new(helper(3));\n    print(r.area(), util.twice(2), Num { n: 4 }.big(), \"\\n\");\n}\n"}]}}
+> 170
+{"jsonrpc":"2.0","id":1,"method":"textDocument/completion","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/folders/main.kl"},"position":{"line":2,"character":4}}}
+> 608
+{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/folders/main.kl","version":3},"contentChanges":[{"text":"// The rename session of modules in folders (tests/lsp/sessions/folders_rename.log).\nuse geo.shapes as sh;\nuse geo.\nuse util;\nuse beside;\n\nfn helper(n: i64) -> i64 {\n    n + beside.half(n)\n}\n\nstruct Num {\n    n: i64,\n}\n\nimpl sh.Big for Num {\n    fn big(self) -> i64 {\n        helper(self.n)\n    }\n}\n\nfn main() {\n    let r = sh.Rect.new(helper(3));\n    print(r.area(), util.twice(2), Num { n: 4 }.big(), \"\\n\");\n}\n"}]}}
+> 170
+{"jsonrpc":"2.0","id":2,"method":"textDocument/completion","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/folders/main.kl"},"position":{"line":2,"character":8}}}
+> 610
+{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/folders/main.kl","version":4},"contentChanges":[{"text":"// The rename session of modules in folders (tests/lsp/sessions/folders_rename.log).\nuse geo.shapes as sh;\nuse geo.sh\nuse util;\nuse beside;\n\nfn helper(n: i64) -> i64 {\n    n + beside.half(n)\n}\n\nstruct Num {\n    n: i64,\n}\n\nimpl sh.Big for Num {\n    fn big(self) -> i64 {\n        helper(self.n)\n    }\n}\n\nfn main() {\n    let r = sh.Rect.new(helper(3));\n    print(r.area(), util.twice(2), Num { n: 4 }.big(), \"\\n\");\n}\n"}]}}
+> 171
+{"jsonrpc":"2.0","id":3,"method":"textDocument/completion","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/folders/main.kl"},"position":{"line":2,"character":10}}}
+> 615
+{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/folders/main.kl","version":5},"contentChanges":[{"text":"// The rename session of modules in folders (tests/lsp/sessions/folders_rename.log).\nuse geo.shapes as sh;\nuse geo.shapes.\nuse util;\nuse beside;\n\nfn helper(n: i64) -> i64 {\n    n + beside.half(n)\n}\n\nstruct Num {\n    n: i64,\n}\n\nimpl sh.Big for Num {\n    fn big(self) -> i64 {\n        helper(self.n)\n    }\n}\n\nfn main() {\n    let r = sh.Rect.new(helper(3));\n    print(r.area(), util.twice(2), Num { n: 4 }.big(), \"\\n\");\n}\n"}]}}
+> 171
+{"jsonrpc":"2.0","id":4,"method":"textDocument/completion","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/folders/main.kl"},"position":{"line":2,"character":15}}}
+> 609
+{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/folders/main.kl","version":6},"contentChanges":[{"text":"// The rename session of modules in folders (tests/lsp/sessions/folders_rename.log).\nuse geo.shapes as sh;\nuse util.\nuse util;\nuse beside;\n\nfn helper(n: i64) -> i64 {\n    n + beside.half(n)\n}\n\nstruct Num {\n    n: i64,\n}\n\nimpl sh.Big for Num {\n    fn big(self) -> i64 {\n        helper(self.n)\n    }\n}\n\nfn main() {\n    let r = sh.Rect.new(helper(3));\n    print(r.area(), util.twice(2), Num { n: 4 }.big(), \"\\n\");\n}\n"}]}}
+> 170
+{"jsonrpc":"2.0","id":5,"method":"textDocument/completion","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/folders/main.kl"},"position":{"line":2,"character":9}}}
+> 607
+{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/folders/main.kl","version":7},"contentChanges":[{"text":"// The rename session of modules in folders (tests/lsp/sessions/folders_rename.log).\nuse geo.shapes as sh;\nuse os.\nuse util;\nuse beside;\n\nfn helper(n: i64) -> i64 {\n    n + beside.half(n)\n}\n\nstruct Num {\n    n: i64,\n}\n\nimpl sh.Big for Num {\n    fn big(self) -> i64 {\n        helper(self.n)\n    }\n}\n\nfn main() {\n    let r = sh.Rect.new(helper(3));\n    print(r.area(), util.twice(2), Num { n: 4 }.big(), \"\\n\");\n}\n"}]}}
+> 170
+{"jsonrpc":"2.0","id":6,"method":"textDocument/completion","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/folders/main.kl"},"position":{"line":2,"character":7}}}
+> 610
+{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/folders/main.kl","version":8},"contentChanges":[{"text":"// The rename session of modules in folders (tests/lsp/sessions/folders_rename.log).\nuse geo.shapes as sh;\nuse super.\nuse util;\nuse beside;\n\nfn helper(n: i64) -> i64 {\n    n + beside.half(n)\n}\n\nstruct Num {\n    n: i64,\n}\n\nimpl sh.Big for Num {\n    fn big(self) -> i64 {\n        helper(self.n)\n    }\n}\n\nfn main() {\n    let r = sh.Rect.new(helper(3));\n    print(r.area(), util.twice(2), Num { n: 4 }.big(), \"\\n\");\n}\n"}]}}
+> 171
+{"jsonrpc":"2.0","id":7,"method":"textDocument/completion","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/folders/main.kl"},"position":{"line":2,"character":10}}}
+> 609
+{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/folders/main.kl","version":9},"contentChanges":[{"text":"// The rename session of modules in folders (tests/lsp/sessions/folders_rename.log).\nuse geo.shapes as sh;\nuse nope.\nuse util;\nuse beside;\n\nfn helper(n: i64) -> i64 {\n    n + beside.half(n)\n}\n\nstruct Num {\n    n: i64,\n}\n\nimpl sh.Big for Num {\n    fn big(self) -> i64 {\n        helper(self.n)\n    }\n}\n\nfn main() {\n    let r = sh.Rect.new(helper(3));\n    print(r.area(), util.twice(2), Num { n: 4 }.big(), \"\\n\");\n}\n"}]}}
+> 170
+{"jsonrpc":"2.0","id":8,"method":"textDocument/completion","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/folders/main.kl"},"position":{"line":2,"character":9}}}
+> 617
+{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/folders/main.kl","version":10},"contentChanges":[{"text":"// The rename session of modules in folders (tests/lsp/sessions/folders_rename.log).\nuse geo.shapes as sh;\nuse geo.shapes.{\nuse util;\nuse beside;\n\nfn helper(n: i64) -> i64 {\n    n + beside.half(n)\n}\n\nstruct Num {\n    n: i64,\n}\n\nimpl sh.Big for Num {\n    fn big(self) -> i64 {\n        helper(self.n)\n    }\n}\n\nfn main() {\n    let r = sh.Rect.new(helper(3));\n    print(r.area(), util.twice(2), Num { n: 4 }.big(), \"\\n\");\n}\n"}]}}
+> 171
+{"jsonrpc":"2.0","id":9,"method":"textDocument/completion","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/folders/main.kl"},"position":{"line":2,"character":16}}}
+> 613
+{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/folders/main.kl","version":11},"contentChanges":[{"text":"// The rename session of modules in folders (tests/lsp/sessions/folders_rename.log).\nuse geo.shapes as sh;\npub use geo.\nuse util;\nuse beside;\n\nfn helper(n: i64) -> i64 {\n    n + beside.half(n)\n}\n\nstruct Num {\n    n: i64,\n}\n\nimpl sh.Big for Num {\n    fn big(self) -> i64 {\n        helper(self.n)\n    }\n}\n\nfn main() {\n    let r = sh.Rect.new(helper(3));\n    print(r.area(), util.twice(2), Num { n: 4 }.big(), \"\\n\");\n}\n"}]}}
+> 172
+{"jsonrpc":"2.0","id":10,"method":"textDocument/completion","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/folders/main.kl"},"position":{"line":2,"character":12}}}
+> 599
+{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/folders/main.kl","version":12},"contentChanges":[{"text":"// The rename session of modules in folders (tests/lsp/sessions/folders_rename.log).\nuse geo.shapes as sh;\nuse util;\nuse beside;\n\nfn helper(n: i64) -> i64 {\n    n + beside.half(n)\n}\n\nstruct Num {\n    n: i64,\n}\n\nimpl sh.Big for Num {\n    fn big(self) -> i64 {\n        helper(self.n)\n    }\n}\n\nfn main() {\n    let r = sh.Rect.new(helper(3));\n    print(r.area(), util.twice(2), Num { n: 4 }.big(), \"\\n\");\n}\n"}]}}
+> 454
+{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/folders/geo/shapes.kl","version":12},"contentChanges":[{"text":"use super.util;\nuse \nuse inner;\n\npub struct Rect { w: i64 }\n\npub trait Big {\n    fn big(self) -> i64;\n}\n\nimpl Rect {\n    pub fn new(w: i64) -> Rect {\n        Rect { w: w }\n    }\n\n    pub fn area(self) -> i64 {\n        util.twice(self.w) + inner.one()\n    }\n}\n"}]}}
+> 177
+{"jsonrpc":"2.0","id":11,"method":"textDocument/completion","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/folders/geo/shapes.kl"},"position":{"line":1,"character":4}}}
+> 460
+{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/folders/geo/shapes.kl","version":13},"contentChanges":[{"text":"use super.util;\nuse super.\nuse inner;\n\npub struct Rect { w: i64 }\n\npub trait Big {\n    fn big(self) -> i64;\n}\n\nimpl Rect {\n    pub fn new(w: i64) -> Rect {\n        Rect { w: w }\n    }\n\n    pub fn area(self) -> i64 {\n        util.twice(self.w) + inner.one()\n    }\n}\n"}]}}
+> 178
+{"jsonrpc":"2.0","id":12,"method":"textDocument/completion","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/folders/geo/shapes.kl"},"position":{"line":1,"character":10}}}
+> 464
+{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/folders/geo/shapes.kl","version":14},"contentChanges":[{"text":"use super.util;\nuse super.geo.\nuse inner;\n\npub struct Rect { w: i64 }\n\npub trait Big {\n    fn big(self) -> i64;\n}\n\nimpl Rect {\n    pub fn new(w: i64) -> Rect {\n        Rect { w: w }\n    }\n\n    pub fn area(self) -> i64 {\n        util.twice(self.w) + inner.one()\n    }\n}\n"}]}}
+> 178
+{"jsonrpc":"2.0","id":13,"method":"textDocument/completion","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/folders/geo/shapes.kl"},"position":{"line":1,"character":14}}}
+> 465
+{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/folders/geo/shapes.kl","version":15},"contentChanges":[{"text":"use super.util;\nuse super.util.\nuse inner;\n\npub struct Rect { w: i64 }\n\npub trait Big {\n    fn big(self) -> i64;\n}\n\nimpl Rect {\n    pub fn new(w: i64) -> Rect {\n        Rect { w: w }\n    }\n\n    pub fn area(self) -> i64 {\n        util.twice(self.w) + inner.one()\n    }\n}\n"}]}}
+> 178
+{"jsonrpc":"2.0","id":14,"method":"textDocument/completion","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/folders/geo/shapes.kl"},"position":{"line":1,"character":15}}}
+> 460
+{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/folders/geo/shapes.kl","version":16},"contentChanges":[{"text":"use super.util;\nuse inner.\nuse inner;\n\npub struct Rect { w: i64 }\n\npub trait Big {\n    fn big(self) -> i64;\n}\n\nimpl Rect {\n    pub fn new(w: i64) -> Rect {\n        Rect { w: w }\n    }\n\n    pub fn area(self) -> i64 {\n        util.twice(self.w) + inner.one()\n    }\n}\n"}]}}
+> 178
+{"jsonrpc":"2.0","id":15,"method":"textDocument/completion","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/folders/geo/shapes.kl"},"position":{"line":1,"character":10}}}
+> 448
+{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/folders/geo/shapes.kl","version":17},"contentChanges":[{"text":"use super.util;\nuse inner;\n\npub struct Rect { w: i64 }\n\npub trait Big {\n    fn big(self) -> i64;\n}\n\nimpl Rect {\n    pub fn new(w: i64) -> Rect {\n        Rect { w: w }\n    }\n\n    pub fn area(self) -> i64 {\n        util.twice(self.w) + inner.one()\n    }\n}\n"}]}}
+> 210
+{"jsonrpc":"2.0","id":16,"method":"textDocument/references","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/folders/main.kl"},"position":{"line":6,"character":15},"context":{"includeDeclaration":true}}}
+> 79
+{"jsonrpc":"2.0","id":17,"method":"workspace/symbol","params":{"query":"Rect"}}

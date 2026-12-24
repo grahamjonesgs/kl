@@ -24968,6 +24968,8 @@ byte-identical, before and after. They hold no generic closure: a frozen probe
 
 ### 149.4 The language server until MF2
 
+(§162 has what MF2 made of it: completion of paths and rename across folders.)
+
 Hover, definition, references, symbols, diagnostics and quick fixes work by position and module, and
 work on folders. What else changed:
 
@@ -24996,8 +24998,7 @@ work on folders. What else changed:
 - A list binds the module as well (`use net.util.{send};` binds `util`), as before, so two folders'
   `util` can't both have lists: one needs `use net.util as net_util;` and qualified names. The error's
   help says so.
-- `klc doc` names a page geo_shapes.html (`geo_shapes-module.html` beside a geo_shapes.kl), not
-  geo.shapes.html; grouping the index by folder, and a link written `[shapes.Rect]`, are MF2's.
+- `klc doc` named a page geo_shapes.html, not geo.shapes.html, until MF2 (§162.3).
 - A C header names a struct by its key with `_`: `geo.shapes.Rect` is `geo_shapes_Rect`, and so is a
   `Rect` of a module geo_shapes.kl. Both in one library's interface are an error naming the two
   (cheader.kl `Gen.clash`); the names themselves are as before.
@@ -26016,3 +26017,68 @@ and the other heavy gates; they come after int20 is on main.
 
 **Found, not changed**: a `--leak-check` klc leaves 3 allocations on four of the sampled programs
 (tests/run/autodrop_in_flight, autodrop_temps, closures_drop, lt2u_w11_wrap_drop_alive). int20's does too.
+
+## 162. MF2: folders in the language server, `klc doc` and the grammars (2026-12-24)
+
+Built to the module folders' design, parts B and C, on MF1 (§149).
+
+### 162.1 Rename across folders
+
+A rename of a module's item changes it in every folder that uses it. lsp_rename.kl `users_of` starts
+as the rename did (the `.kl` files beside the declaring file, and the open documents), then adds the
+folder of each file whose `use` by a path (`far_uses`, MF1's search) names the declaring file or one
+that reaches it by the module graph, and again until no folder is new: a use of a use is found, from
+folder to folder. The rest is as before: `choose` picks the programs and the modules no program
+loads, each is analysed, renamed in and checked again with the edits. A program's own item is renamed
+in another folder's file that uses the program as a module (`far_used`).
+
+- **Where it looks** is §149.4's: the client's folders, up to the nearest `.git`, or with none the
+  neighbouring folders. A client that names no folder: the open documents' own directories too, not
+  what is below them (one may be a home directory).
+- **The limits**: 400 `.kl` files in all the folders that use the module (`MAX_SCAN`, was one folder's),
+  and the search's 10,000 files or 4,000 folders. Past either the rename is refused. The design would
+  have it go on with what was found and say so; an answer to a rename can't carry a warning, and the
+  files left out would be broken unseen. As before, a search cut short with no `use` by a path seen
+  goes ahead.
+- **An `impl`'s method** is searched for from its trait's file, not from the `impl`'s. This changes
+  programs with no folder: F2 on `area` in one program's `impl` missed another program beside it with
+  an `impl` of its own of the same trait, which no longer built. From the trait's file it was right.
+- A file in another folder is named by its path in a refusal, as names repeat between folders.
+- **Still out of reach**: with no `.git` and no client's folder, a file in a folder that is neither
+  near nor beside an open document (a/b/lib/x.kl renamed, c/d/app/main.kl closed). Nothing says the
+  two belong together; a wider search would read a home directory whole.
+
+### 162.2 Completion
+
+lsp_complete.kl `use_path_names`. After `use `: the files beside, now the folders with a `.kl` file
+in them (at most three levels down) as `folder (geo)`, `super` in a module below the program's directory (or
+opened alone, with a `.kl` file above it), and klc's libraries. After `use geo.` or `use super.`: that
+folder's modules and folders. After a path that names a module, `use shapes.`, its `pub` items, each
+inserted as the list a `use` takes: `Rect` gives `use shapes.{Rect}`. (MF1 had made that empty: the
+item by itself would be a file shapes/Rect.kl.) `super.` in the program's own file gives nothing: it
+is an error there.
+
+A file added, moved or removed needs nothing new: an analysis records each path it looked for, found
+or not, with its folder (§89), and is made again when one changes. tests/lsp/mod.rs `folders_paths` holds that.
+
+### 162.3 `klc doc`
+
+A module's page is geo.shapes.html. Its other files count as taken too (`page_files`): the source of
+`geo.shapes` is geo.shapes.kl.html, which is also the page a geo/shapes/kl.kl would have, so that one
+is geo.shapes.kl-module.html. The index and the sidebar list the modules with no folder first, then
+each folder's under `geo/`. In a doc comment a module is named by the word the file has for it
+(`shapes.Rect` with `use geo.shapes;`, an `as` name, a module's own last word in itself) or in full. The
+pages of a program with no folder and no `as` are the same bytes.
+
+### 162.4 The rest
+
+- **The grammars** (VS Code's and Vim's) colour `super` in a `use`'s path as a keyword.
+- **N3 of MF1's review**: after "two modules are called `os`", `os.eprint` in the refused file gave a second error,
+  about the other `os`'s item. The names so refused go from the loader to merge.kl (`Loaded.shared`,
+  `Merger.refused`), and `os.x` there names nothing. A `use` refused for a cycle still finds what it
+  found: rename and references in modules_cycle rely on it.
+- `Loaded.shared` is used by merge.kl but has no `pub`: the committed seed doesn't know a field's `pub` (it
+  is seed 2, older than PF1), so it is for pf3's conversion to add.
+- **lspgold.py** leaves a `use`'s folders and `super` out of a digest, as it does the files beside the
+  document (`no_modules`), so a folder added to tests/run changes no record there. What it leaves out it checks: the folders
+  against the disk (`folders_problem`). A folder's own listing (`use geo.`) is kept.

@@ -453,6 +453,8 @@ struct Merger {
     diags: Diags,
     mods: Modules,
     broken: [dyn]String,
+    /// `Loaded.shared`: `os.x`, where the file's own `use` of `os` is refused, isn't the other `os`'s.
+    shared: [dyn]String,
     /// The module of the item being rewritten.
     m: i64,
     /// The type parameters of the item being rewritten (`T` of `T.Item`
@@ -471,12 +473,14 @@ pub fn merge(l: Loaded, src: *Source, env: *const Env, diags: *Diags, table: *Sy
         diags: take(diags),
         mods: Modules { list: [], imports: [], items: collections.HashMap.new(), keys: collections.HashSet.new(), devices: collections.HashSet.new(), j_regions: [], bases: collections.HashMap.new() },
         broken: [],
+        shared: [],
         m: 0,
         tparams: [],
     };
     var l = l;
     let regions = take(&l.regions);
     let chains = take(&l.chains);
+    g.shared = take(&l.shared);
     diag.RESPELL = None;
     WRITER = None;
     // (L3: `klc lint`'s import records, made afresh for each program when the recorder is on.)
@@ -1382,6 +1386,17 @@ impl Merger {
         lo >= 0 && lo + 4 <= f.text.len && f.text[lo..lo + 4] == "Self" && (lo + 4 == f.text.len || !diag.is_word(f.text[lo + 4]))
     }
 
+    /// The key of `key` (`m.x`), whose module's `use` is refused: itself, or one no item has where
+    /// another module took the name `m` first (so that `m.x` isn't taken for that one's item).
+    fn refused(self, m: str, key: str) -> String {
+        for s in self.shared.iter() {
+            if s[..] == m {
+                return format("?", key);
+            }
+        }
+        format(key)
+    }
+
     /// A qualified name `m.x` written at `span` (in a type, a struct literal
     /// or a pattern, where it can be nothing else): checked; its key.
     fn path(var self, name: i64, span: Span, what: str) -> i64 {
@@ -1405,7 +1420,11 @@ impl Merger {
                     let key = self.mods.item_key(dep, x[..]);
                     return self.intern(key[..]);
                 }
-                None => self.broken.push(text),
+                None => {
+                    let key = self.refused(m[..], text[..]);
+                    self.broken.push(format(key));
+                    return self.intern(key[..]);
+                }
             },
             None => {
                 if !copy && !self.is_broken(text[..]) {
@@ -1791,7 +1810,10 @@ impl Merger {
                         self.check_ref(dep, m[..], fname[..], f.span);
                         key = self.mods.item_key(dep, fname[..]);
                     }
-                    None => self.broken.push(format(key)),
+                    None => {
+                        key = self.refused(m[..], key[..]);
+                        self.broken.push(format(key));
+                    }
                 }
                 let k = self.intern(key[..]);
                 self.tree.exprs.set(e, ast.Expr { kind: ExprKind.Name(k), span: b.span.to(f.span) });

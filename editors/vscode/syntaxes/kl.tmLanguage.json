@@ -240,12 +240,14 @@
           "match": "\\b(?:(?:extern|export|test)(?=\\s+fn\\b)|extern(?=\\s+(?:let|var)\\b))"
         },
         {
-          "match": "\\b(use)\\s+([A-Za-z_][A-Za-z0-9_]*(?:\\.[A-Za-z_][A-Za-z0-9_]*)*)(?:\\s+(as)\\s+([A-Za-z_][A-Za-z0-9_]*))?",
+          "comment": "use geo.shapes; use super.util; use geo.shapes as sh; (super, the folder above, is a word only there, before a dot)",
+          "match": "\\b(use)\\s+((?:super\\.)*)([A-Za-z_][A-Za-z0-9_]*(?:\\.[A-Za-z_][A-Za-z0-9_]*)*)(?:\\s+(as)\\s+([A-Za-z_][A-Za-z0-9_]*))?",
           "captures": {
             "1": { "name": "keyword.control.import.kl" },
-            "2": { "name": "entity.name.namespace.kl" },
-            "3": { "name": "keyword.control.import.kl" },
-            "4": { "name": "entity.name.namespace.kl" }
+            "2": { "name": "keyword.control.import.kl" },
+            "3": { "name": "entity.name.namespace.kl" },
+            "4": { "name": "keyword.control.import.kl" },
+            "5": { "name": "entity.name.namespace.kl" }
           }
         },
         {

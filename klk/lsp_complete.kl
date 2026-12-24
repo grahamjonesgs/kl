@@ -15,6 +15,7 @@
 //! check and ide for what the index recorded.
 use diag;
 use textfmt;
+use ast.{Item};
 use lexer.{Tok};
 use types;
 use types.{Tys, Type, View, IntTy, BuiltinStruct, Builtin};
@@ -26,10 +27,12 @@ use modules;
 use dynobj;
 use docb;
 use fs;
+use paths;
+use process;
 use text;
 use unicode;
 use json;
-use json.{Json};
+use json.{Json, Obj};
 use lsp_base;
 use lsp_base.{Analysis};
 use lsp_common;
@@ -61,6 +64,9 @@ let F64_CONSTS: [26]str = ["INFINITY", "NEG_INFINITY", "NAN", "MAX", "MIN", "MIN
     "LOG2_10", "LOG2_E", "PI", "SQRT_2", "TAU"];
 let F64_INT_CONSTS: [7]str = ["MANTISSA_DIGITS", "DIGITS", "RADIX", "MAX_EXP", "MIN_EXP", "MAX_10_EXP", "MIN_10_EXP"];
 let F64_INT_TYPES: [7]str = ["u32", "u32", "u32", "i32", "i32", "i32", "i32"];
+
+/// The kind of a folder.
+let CI_FOLDER: i64 = 19;
 
 /// `textDocument/completion`: always a list.
 pub fn completion(a: *Analysis, uri: str, off: i64, target: str) -> Option<Json> {
@@ -787,7 +793,11 @@ fn complete(a: *Analysis, uri: str, off0: i64, target: str) -> [dyn]Json {
     if (words.len == 1 && words[0][..] == "use") || (words.len == 2 && words[0][..] == "pub" && words[1][..] == "use") {
         return module_names(a);
     }
-    let lt = unicode.trim_start(line);
+    // (`pub use` as `use`.)
+    var lt = unicode.trim_start(line);
+    if starts_with(lt, "pub ") && starts_with(unicode.trim_start(lt[4..]), "use ") {
+        lt = unicode.trim_start(lt[4..]);
+    }
     if starts_with(lt, "use ") {
         let rest = lt[4..];
         let k = diag.find_from(rest, ".{", 0);
@@ -796,9 +806,8 @@ fn complete(a: *Analysis, uri: str, off0: i64, target: str) -> [dyn]Json {
         }
     }
     if start > 0 && t[start - 1] == '.' {
-        // (`use geo.`: a folder's modules aren't offered yet.)
         if starts_with(lt, "use ") && !has(lt, "{") {
-            return [];
+            return use_path_names(a, uri, lt[4..], b + off, target);
         }
         return complete_member(a, uri, ps - 1, b + off, target);
     }
@@ -1374,31 +1383,19 @@ fn near(p: str, dir: str, me: str, found: *[dyn]Near) {
     found.push(Near { stem: format(stem), file: format(f) });
 }
 
-/// The modules a `use` can name: klc's built-in libraries and the .kl files next to the document
-/// (and open documents there not yet saved).
+/// What a `use` can start with: the .kl files next to the document (and open documents there not yet
+/// saved), the folders there, `super` in a folder, and klc's built-in libraries.
 fn module_names(a: *const Analysis) -> [dyn]Json {
     let me = lsp_base.uri_to_path(a.uri[..]);
     let dir = format(parent_of(me[..]).unwrap_or(""));
-    var found: [dyn]Near = [];
-    // (There is no directory to read when the document has none: `read_dir("")` fails.)
-    if dir.len > 0 {
-        if let Ok(es) = fs.read_dir(dir[..]) {
-            for e in es.iter() {
-                // (A name that isn't UTF-8 is read lossily, U+FFFD for each bad sequence, as Rust's
-                // `to_string_lossy` does: the answer stays valid JSON.)
-                let (nm, _) = textfmt.lossy(e.name[..]);
-                let p = if dir[dir.len - 1] == '/' { format(dir, nm[..]) } else { format(dir, "/", nm[..]) };
-                near(p[..], dir[..], me[..], &found);
-            }
-        }
-    }
-    for d in a.open.iter() {
-        near(d.path[..], dir[..], me[..], &found);
-    }
-    found.sort_by(|x: *const Near, y: *const Near| if x.stem[..] != y.stem[..] { x.stem.cmp(&y.stem) } else { x.file.cmp(&y.file) });
+    let found = files_in(a, dir[..], me[..]);
     var out: [dyn]Json = [];
     for n in found.iter() {
         out.push(item(n.stem[..], CI_MODULE, format("module (", n.file, ")"), ""));
+    }
+    folders_in(dir[..], "", &out);
+    if goes_up(a, dir[..]) {
+        out.push(item("super", CI_KEYWORD, format("the folder above"), ""));
     }
     for ln in modules.LIBRARY_NAMES.iter() {
         var dup = false;
@@ -1412,6 +1409,198 @@ fn module_names(a: *const Analysis) -> [dyn]Json {
         }
     }
     out
+}
+
+/// After `use geo.`, `use super.` (`rest`: what is written after the `use`, up to the word being
+/// typed): the modules and folders of that folder; and where the path names a module, its items, as
+/// the list a `use` of one takes (`use shapes.` and `Rect` make `use shapes.{Rect}`).
+fn use_path_names(a: *Analysis, uri: str, rest: str, off: i64, target: str) -> [dyn]Json {
+    var out: [dyn]Json = [];
+    let me = lsp_base.uri_to_path(a.uri[..]);
+    var dir = format(parent_of(me[..]).unwrap_or(""));
+    let written = unicode.trim(rest);
+    if dir.len == 0 || written.len == 0 {
+        return out;
+    }
+    // Its names, each before a `.`: the folder they lead to, the last one's own (`last`), and
+    // whether they are written as a `use` may (`super.` only first).
+    var name: String = [];
+    var path: String = [];
+    var last: String = [];
+    var above = format(dir);
+    var up = true;
+    for i in 0..written.len {
+        if written[i] != '.' {
+            diag.push_byte(&name, written[i]);
+            continue;
+        }
+        let w = format(unicode.trim(name[..]));
+        name = [];
+        up = up && w == "super";
+        if !plain_name(w[..]) || (w == "super" && !(up && below_top(a, dir[..]))) {
+            return out;
+        }
+        append(&path, if path.len > 0 { "." } else { "" }, w);
+        above = format(dir);
+        dir = paths.absolute("/", format(dir, "/", if up { ".." } else { w[..] })[..]);
+        last = w;
+    }
+    let found = files_in(a, dir[..], me[..]);
+    for n in found.iter() {
+        out.push(item(n.stem[..], CI_MODULE, format("module (", path, ".", n.stem, ")"), ""));
+    }
+    folders_in(dir[..], path[..], &out);
+    if up {
+        if goes_up(a, dir[..]) {
+            out.push(item("super", CI_KEYWORD, format("the folder above"), ""));
+        }
+        return out;
+    }
+    // The module the path names itself: a file, or one of klc's libraries.
+    var there = path == last && modules.is_library(last[..]);
+    let beside = files_in(a, above[..], me[..]);
+    for n in beside.iter() {
+        there = there || n.stem == last;
+    }
+    if there {
+        let items = use_list(a, uri, path[..], off, target);
+        for j in items.iter() {
+            var o = Obj.new();
+            if let Json.Obj(ms) = *j {
+                for m in ms.iter() {
+                    o = o.put(m.key[..], m.value.clone());
+                }
+            }
+            let label = format(j.str_at(["label"][..]).unwrap_or(""));
+            out.push(o.put("insertText", Json.Str(format("{", label, "}"))).done());
+        }
+    }
+    out
+}
+
+/// Can `w` be a module's or a folder's name in a `use`?
+fn plain_name(w: str) -> bool {
+    if w.len == 0 || (w[0] >= '0' && w[0] <= '9') {
+        return false;
+    }
+    for i in 0..w.len {
+        if !is_ident(w[i]) {
+            return false;
+        }
+    }
+    for k in KEYWORDS.iter() {
+        if *k == w {
+            return false;
+        }
+    }
+    true
+}
+
+/// Offer `super` for the folder `dir`: a `use` may go up from it, and something is there.
+fn goes_up(a: *const Analysis, dir: str) -> bool {
+    below_top(a, dir) && has_kl(parent_of(dir).unwrap_or(""))
+}
+
+/// May the document's `use` go up from the folder `dir` (`super.`): it is below the directory of
+/// the document's program, or the document is a module opened alone.
+fn below_top(a: *const Analysis, dir: str) -> bool {
+    let above = parent_of(dir).unwrap_or("");
+    if above.len == 0 || above == dir || a.mm.list.len == 0 {
+        return false;
+    }
+    if a.home() > 0 {
+        let top = a.mm.list[0].dir[..];
+        return dir.len > top.len && dir[..top.len] == top;
+    }
+    for it in a.m.items.iter() {
+        if let Item.Fn(f) = *it {
+            if f.method.is_none() && a.sy.text(f.name.name) == "main" {
+                return false;
+            }
+        }
+    }
+    true
+}
+
+/// Pushes the folders in `dir` that a `use` can go through: those with a `.kl` file, or with a
+/// folder that has one, a few levels down. `path`: the folder's own name in the `use` ("" for the
+/// document's).
+fn folders_in(dir: str, path: str, out: *[dyn]Json) {
+    if dir.len == 0 {
+        return;
+    }
+    let Ok(es) = fs.read_dir(dir) else { return };
+    var dirs: [dyn]String = [];
+    for e in es.iter() {
+        // (A link to a directory is one too: the loader follows it.)
+        var is_dir = false;
+        if let fs.FileKind.File = e.kind {
+            is_dir = false;
+        } else {
+            is_dir = process.is_dir(paths.join(dir, e.name[..])[..]);
+        }
+        if is_dir && plain_name(e.name[..]) && e.name != "super" && holds_kl(paths.join(dir, e.name[..])[..], 3) {
+            dirs.push(e.name.clone());
+        }
+    }
+    dirs.sort();
+    for n in dirs.iter() {
+        out.push(item(n[..], CI_FOLDER, format("folder (", path, if path.len > 0 { "." } else { "" }, n, ")"), ""));
+    }
+}
+
+/// Has the directory `dir` a `.kl` file?
+pub fn has_kl(dir: str) -> bool {
+    let Ok(es) = fs.read_dir(dir) else { return false };
+    for e in es.iter() {
+        let n = e.name[..];
+        if n.len > 3 && n[n.len - 3..] == ".kl" && n[0] != '.' {
+            return true;
+        }
+    }
+    false
+}
+
+/// Has the directory `dir` a `.kl` file, or one of those in it, `deep` levels down at most?
+fn holds_kl(dir: str, deep: i64) -> bool {
+    if deep == 0 {
+        return false;
+    }
+    if has_kl(dir) {
+        return true;
+    }
+    let Ok(es) = fs.read_dir(dir) else { return false };
+    for e in es.iter() {
+        if let fs.FileKind.Dir = e.kind {
+            if plain_name(e.name[..]) && holds_kl(paths.join(dir, e.name[..])[..], deep - 1) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// The `.kl` files in the directory `dir` but the document (`me`), the open ones not yet saved too,
+/// by name.
+fn files_in(a: *const Analysis, dir: str, me: str) -> [dyn]Near {
+    var found: [dyn]Near = [];
+    // (There is no directory to read when the document has none: `read_dir("")` fails.)
+    if dir.len > 0 {
+        if let Ok(es) = fs.read_dir(dir) {
+            for e in es.iter() {
+                // (A name that isn't UTF-8 is read lossily, U+FFFD for each bad sequence, as Rust's
+                // `to_string_lossy` does: the answer stays valid JSON.)
+                let (nm, _) = textfmt.lossy(e.name[..]);
+                let p = if dir[dir.len - 1] == '/' { format(dir, nm[..]) } else { format(dir, "/", nm[..]) };
+                near(p[..], dir, me, &found);
+            }
+        }
+    }
+    for d in a.open.iter() {
+        near(d.path[..], dir, me, &found);
+    }
+    found.sort_by(|x: *const Near, y: *const Near| if x.stem[..] != y.stem[..] { x.stem.cmp(&y.stem) } else { x.file.cmp(&y.file) });
+    found
 }
 
 /// The `pub` items of module `m`, with their signatures or types, and their doc comments.

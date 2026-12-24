@@ -305,9 +305,9 @@ error: no module `geo.shapes.Rect`: there is no file
 ```
 
 A file is one module with one name, so a link that would give it a second
-one is an error, and so is a cycle, through folders or not. In the editor,
-renaming an item that a file in another folder uses is refused for now:
-rename it by hand.
+one is an error, and so is a cycle, through folders or not. Renaming an
+item in the editor (F2) changes the files that use it in every folder, and
+`klc doc` lists a program's modules by folder.
 
 ## Where modules come from
 

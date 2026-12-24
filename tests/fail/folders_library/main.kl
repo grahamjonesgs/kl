@@ -14,5 +14,4 @@ fn main() {
 // error: /os.kl` is used here
 // error: = note: an item's name, `os.x`, must say which module it is in, so a program can't have both
 // error: = help: rename `
-// error: geo/b.kl:4:15: error: mismatched types: expected i64, found str
-// error: 2 errors found
+// error: 1 error found

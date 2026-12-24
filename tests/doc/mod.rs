@@ -310,6 +310,58 @@ pub fn sample_pages(out_dir: &Path) -> Result<(), String> {
     if p.is_empty() { Ok(()) } else { Err(p.join("\n")) }
 }
 
+/// A program with folders (MF2): a page per module by its dotted name, its source's page never
+/// taking another module's, the index and the sidebar by folder, and code spans linked by the word
+/// the file has for a module or by its whole name.
+pub fn folders(out_dir: &Path) -> Result<(), String> {
+    let mut p = Vec::new();
+    let dir = out_dir.join("doc-folders");
+    let _ = std::fs::remove_dir_all(&dir);
+    for (f, t) in [
+        ("main.kl", "//! `shapes.Rect`, `geo.shapes.Rect`, `shapes.Rect.area`, `kk.two`.\nuse geo.shapes;\nuse geo.shapes.kl as kk;\nuse near;\n\nfn main() {\n    print(shapes.Rect { w: kk.two() }.area(), near.N, \"\\n\");\n}\n"),
+        ("near.kl", "/// Not `shapes.Rect`: no `use` here.\npub let N: i64 = 1;\n"),
+        ("geo/shapes.kl", "//! `shapes.Rect`, `inner.one`, `geo.inner.one`.\nuse inner;\n\n/// A type.\npub struct Rect {\n    pub w: i64,\n}\n\nimpl Rect {\n    pub fn area(self) -> i64 {\n        self.w + inner.one()\n    }\n}\n"),
+        ("geo/inner.kl", "pub fn one() -> i64 {\n    1\n}\n"),
+        ("geo/shapes/kl.kl", "pub fn two() -> i64 {\n    2\n}\n"),
+    ] {
+        let to = dir.join(f);
+        std::fs::create_dir_all(to.parent().unwrap()).unwrap();
+        std::fs::write(to, t).unwrap();
+    }
+    let out = dir.join("out");
+    let o = klc(&["doc", dir.join("main.kl").to_str().unwrap(), "-o", out.to_str().unwrap()]);
+    if !o.status.success() {
+        return Err(format!("klc doc failed: {}", text(&o.stderr)));
+    }
+    let read = |f: &str| std::fs::read_to_string(out.join(f)).unwrap_or_default().split("<script>").next().unwrap_or("").to_string();
+    let index = read("index.html");
+    for want in ["<h2 class=\"folder\"><code>geo/</code></h2>", "<h2 class=\"folder\"><code>geo/shapes/</code></h2>", "<li class=\"navgroup\"><a>geo/</a></li>", "href=\"geo.shapes.html\"><code>geo.shapes</code>"] {
+        expect(&mut p, "index", &index, want);
+    }
+    if index.find("href=\"near.html\"") > index.find("<h2 class=\"folder\">") {
+        p.push("near.kl is under a folder".to_string());
+    }
+    let main = read("main.html");
+    for want in [
+        "<a href=\"geo.shapes.html#struct.Rect\"><code>shapes.Rect</code></a>",
+        "<a href=\"geo.shapes.html#struct.Rect\"><code>geo.shapes.Rect</code></a>",
+        "<a href=\"geo.shapes.html#method.Rect.area\"><code>shapes.Rect.area</code></a>",
+        "<a href=\"geo.shapes.kl-module.html#fn.two\"><code>kk.two</code></a>",
+    ] {
+        expect(&mut p, "main", &main, want);
+    }
+    let shapes = read("geo.shapes.html");
+    for want in ["<a href=\"#struct.Rect\"><code>shapes.Rect</code></a>", "<a href=\"geo.inner.html#fn.one\"><code>inner.one</code></a>", "<a href=\"geo.inner.html#fn.one\"><code>geo.inner.one</code></a>"] {
+        expect(&mut p, "geo.shapes", &shapes, want);
+    }
+    refuse(&mut p, "near", &read("near.html"), "geo.shapes.html#struct.Rect");
+    expect(&mut p, "the source of geo/shapes.kl", &read("geo.shapes.kl.html"), "id=\"L10\"");
+    if let Err(e) = check_links(&out) {
+        p.push(e);
+    }
+    if p.is_empty() { Ok(()) } else { Err(p.join("\n")) }
+}
+
 /// A program's items don't capture the code spans of its modules' or
 /// klc's libraries' docs (the review's M1: fmt's 14 `width`s linked to a
 /// program's `pub let width`); modules named `index` and `builtins` don't
