@@ -77,7 +77,7 @@ start, from one dispatcher that shares the one timer among them:
 
 Either way the handlers run at the same times, in the same order:
 
-```kl targets=x86,linux,baremetal
+```kl targets=linux,baremetal
 shared var log: [8]u8 = [0; 8];
 shared var n: i64 = 0;
 
