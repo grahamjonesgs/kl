@@ -408,6 +408,10 @@ pub enum Ev {
     /// `return` (its span), or the body's end (its closing brace). No
     /// analysis but the fixes' looks at it.
     Mark(Span),
+    /// A handler can come in from here on: the end of the outermost `critical`
+    /// (its span, false), or of a `wait until`'s condition (its span, true). A
+    /// view of a `shared` variable taken inside it must not be live (R2).
+    Reopen(Span, bool),
     /// `(id, owner kind (O_*), owner id, path, exit, rest)`: an automatic
     /// drop point (milestone A, plan §27.5): the owner's value at `path` (-1:
     /// a place drops.kl doesn't follow, reached through a view, a raw
@@ -5586,6 +5590,10 @@ impl Bd {
         }
         match self.kind(x) {
             ExprKind.Block(b) => {
+                // (The value of `critical` is copied before the interrupts are back on.)
+                if self.critical_block(b) {
+                    return;
+                }
                 if let Some(t) = self.p.hir.blocks[b].tail {
                     self.tail_places(t, span, out);
                 }
@@ -5605,6 +5613,18 @@ impl Bd {
                 }
             }
             _ => {}
+        }
+    }
+
+    /// Is block `b` a `critical`'s (check_machine.kl)?
+    fn critical_block(self, b: i64) -> bool {
+        let stmts = self.p.hir.blocks[b].stmts;
+        if stmts.len == 0 {
+            return false;
+        }
+        match self.p.hir.stmts[self.p.hir.ids[stmts.start]] {
+            hir.Stmt.Let(id, _) => self.p.funcs[self.f].locals[id].name == "critical.on",
+            _ => false,
         }
     }
 
@@ -6249,7 +6269,23 @@ impl Bd {
         }
         self.expr(x, false);
         self.consume(x);
+        if let ExprKind.IrqRestore(_) = self.kind(e) {
+            let s = self.espan(e);
+            if !self.inner_critical(s) {
+                self.emit(Ev.Reopen(s, false));
+            }
+        }
         FALL
+    }
+
+    /// Is the `critical` at `s` inside another one of this function? (Each declares a local.)
+    fn inner_critical(self, s: Span) -> bool {
+        for l in self.p.funcs[self.f].locals.iter() {
+            if l.name == "critical.on" && l.span.lo <= s.lo && l.span.hi >= s.hi && !(l.span.lo == s.lo && l.span.hi == s.hi) {
+                return true;
+            }
+        }
+        false
     }
 
     /// `[v]` or `[]` as the sources of a copy.
@@ -7038,14 +7074,15 @@ fn ek_loops(b: *Bd, e: i64, fl: i64) -> i64 {
         }
         ExprKind.ForEach(id, seq, body) => b.for_each(id, seq, body),
         ExprKind.ForEachRef(id, seq, body, w) => b.for_each_ref(id, seq, body, w),
-        ExprKind.WaitShared(x) => b.wait_loop(x),
-        ExprKind.WaitPoll(x) => b.wait_loop(x),
+        ExprKind.WaitShared(x) => b.wait_loop(x, true),
+        ExprKind.WaitPoll(x) => b.wait_loop(x, false),
         _ => FALL,
     }
 }
 
 impl Bd {
-    fn wait_loop(var self, x: i64) -> i64 {
+    /// `held`: is it tested with no handler able to come in (`WaitShared`)?
+    fn wait_loop(var self, x: i64, held: bool) -> i64 {
         let head = self.new_block();
         let exit = self.new_block();
         self.goto(head);
@@ -7053,6 +7090,9 @@ impl Bd {
         self.push_frame(FK_TEMP + DA_COND);
         self.expr(x, false);
         self.pop_frame();
+        if held {
+            self.emit(Ev.Reopen(self.espan(x), true));
+        }
         self.branch2(head, exit);
         self.cur = exit;
         NONE

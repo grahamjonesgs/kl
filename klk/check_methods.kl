@@ -81,6 +81,9 @@ impl Ck {
     /// parameter's function (outlined, `o.type_path`); else a method of the value `base`
     /// (`path_call_on`).
     fn path_call(var self, callee: i64, base: i64, m: ast.Ident, args: ast.List, expected: Option<i64>, span: Span) -> i64 {
+        if let Some(q) = self.queue_named(base) {
+            return self.queue_call(q, m, args, span);
+        }
         // `Dev.f(...)`, `Dev.reg.m(...)`, `Dev.reg.field.m(...)`, with
         // `.trigger()` (outlined: `mo`).
         let db = self.mo.device_base;
@@ -769,13 +772,6 @@ impl Ck {
         let m = format(self.text(name.name));
         if self.g.rec.on {
             ide.use_(&self.g.rec, name.span, Def.Builtin(m.clone()), "ide.use_/check:dyn_method#1");
-        }
-        if self.shared_var(x).is_some() {
-            let what = format("call `", m, "` on");
-            let nv = self.mo.no_view;
-            nv(self, x, bspan, what[..], false);
-            self.exprs_none(args);
-            return self.err(span);
         }
         let want = if m == "pop" || m == "clear" { 0 } else if m == "insert" { 2 } else { 1 };
         if args.len != want {

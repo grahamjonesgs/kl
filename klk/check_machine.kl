@@ -312,6 +312,9 @@ impl Ck {
             RegPath.Reg(r, f) => (r, f),
             RegPath.Bad => return self.wait_rest(w, None, span),
             RegPath.No => {
+                if self.wait_named(w.reg, "wait change") {
+                    return self.wait_rest(w, None, span);
+                }
                 // Not a register: unless that is already reported.
                 let x = self.expr(w.reg, None);
                 if self.ty_of(x) != types.ERROR {
@@ -830,7 +833,12 @@ impl Ck {
     fn machine_expr(var self, e: i64, expected: Option<i64>) -> i64 {
         let span = self.ast_span(e);
         match self.ast_kind(e) {
-            ast.ExprKind.WaitChange(w) => self.wait_change(w, span),
+            ast.ExprKind.WaitChange(w) => {
+                if self.g.tree.waits[w].queue {
+                    return self.wait_queue(w, expected, span);
+                }
+                self.wait_change(w, span)
+            }
             ast.ExprKind.Critical(b) => self.critical(b, expected, span),
             _ => self.err(span),
         }
@@ -839,6 +847,9 @@ impl Ck {
     /// `wait until COND;`: the statement's expression, or `-1 - it` when
     /// it diverges (`stmt_inner`'s `(Stmt.Expr(x), d)`, kept small).
     fn wait_until(var self, cond: i64, span: Span) -> i64 {
+        if self.wait_named(cond, "wait until") {
+            return self.err(span);
+        }
         let c = self.expr_as(cond, types.BOOL);
         let d = self.ty_of(c) == types.NEVER;
         var shared = false;
@@ -874,6 +885,11 @@ impl Ck {
         self.f.critical += 1;
         let inner = self.block(b, expected);
         self.f.critical -= 1;
+        self.in_critical(inner, span)
+    }
+
+    /// The block `inner` with interrupts off.
+    fn in_critical(var self, inner: i64, span: Span) -> i64 {
         let ty = self.hir.blocks[inner].ty;
         let on = self.declare_hidden("critical.on", types.I64, false, span);
         let off = self.mk(hir.ExprKind.IrqDisable, types.I64, span);
@@ -886,6 +902,290 @@ impl Ck {
         let sl = self.hir.list([s1, s2][..]);
         let blk = self.hir.block(sl, Some(body), ty);
         self.mk(hir.ExprKind.Block(blk), ty, span)
+    }
+
+    // ---- machine: `shared queue` ----
+
+    /// The `shared queue` that expression `e` names, if it does.
+    fn queue_named(var self, e: i64) -> Option<i64> {
+        let ast.ExprKind.Name(n) = self.ast_kind(e) else { return None };
+        if self.lookup(n).is_some() {
+            return None;
+        }
+        let span = self.ast_span(e);
+        let text = format(self.text(n));
+        let k = self.g.key_sym(text[..], span);
+        let id = *self.g.global_ids.get(&k)?;
+        if !self.g.globals[id].queue {
+            return None;
+        }
+        if self.g.rec.on {
+            ide.use_(&self.g.rec, span, Def.Global(id), "ide.use_/check:queue_named#1");
+        }
+        Some(id)
+    }
+
+    /// `wait change q` and `wait until q`, `q` a queue: how to wait for its events.
+    fn wait_named(var self, e: i64, form: str) -> bool {
+        let Some(id) = self.queue_named(e) else { return false };
+        let q = self.g.globals[id].name.clone();
+        self.diags.push(Diag.error(self.ast_span(e), format("`", form, "` doesn't wait for a queue's events, and `", q, "` is a queue")).help(format("write `wait ", q, "`: it takes the oldest event, and waits until there is one")));
+        true
+    }
+
+    /// The queue `id` used as if it were a value.
+    fn queue_value(var self, id: i64, span: Span) -> i64 {
+        let d = Diag.error(span, format("the queue `", self.g.globals[id].name, "` isn't a value"));
+        let d = self.queue_forms(id, d);
+        self.diags.push(d);
+        self.err(span)
+    }
+
+    fn queue_forms(self, id: i64, d: Diag) -> Diag {
+        let q = self.g.globals[id].name[..];
+        d.note(None, format("what a queue does: `", q, ".push(e)`, `", q, ".pop()`, `", q, ".len`, `", q, ".lost` and `wait ", q, "`"))
+    }
+
+    /// Part `k` of the queue `id`: its `Ends`, or its array.
+    fn queue_part(var self, id: i64, k: i64, span: Span) -> i64 {
+        let ty = self.g.globals[id].ty.unwrap_or(types.ERROR);
+        let Type.Struct(s) = self.g.tys.ty(ty) else { return self.err(span) };
+        let g = self.mk(hir.ExprKind.Global(id), ty, span);
+        self.mk(hir.ExprKind.Field(g, k), self.g.tys.structs[s].fields[k].ty, span)
+    }
+
+    /// `q.len` or `q.lost`: one read of one number, so it needs no `critical`.
+    fn queue_field(var self, id: i64, field: ast.Ident, span: Span) -> i64 {
+        if self.g.queue_of(id).is_none() {
+            return self.err(span);
+        }
+        let name = format(self.text(field.name));
+        if self.f.in_global {
+            return self.queue_value(id, span);
+        }
+        if name != "len" && name != "lost" {
+            let qn = self.g.globals[id].name.clone();
+            let method = name == "push" || name == "pop";
+            let d = Diag.error(field.span, if method { format("`", name, "` of the queue `", qn, "` must be called: `", qn, ".", name, if name == "push" { "(e)`" } else { "()`" }) } else { format("the queue `", qn, "` has no field `", name, "`") });
+            let d = self.queue_forms(id, d);
+            self.diags.push(d);
+            return self.err(span);
+        }
+        if self.g.rec.on {
+            ide.use_(&self.g.rec, field.span, Def.Builtin(format("queue.", name)), "ide.use_/check:queue_field#1");
+        }
+        let ends = self.queue_part(id, 0, span);
+        let x = self.mk(hir.ExprKind.Field(ends, if name == "len" { 1 } else { 2 }), self.g.tys.int(IntTy.U32), span);
+        // (A cast in both: the numbers aren't places a program may write or point to.)
+        self.mk(hir.ExprKind.Cast(x), if name == "len" { types.I64 } else { self.ty_of(x) }, span)
+    }
+
+    /// `q.push(e)` or `q.pop()`: lib/queue.kl's `put` or `get`, where no handler can come in.
+    fn queue_call(var self, id: i64, m: ast.Ident, args: ast.List, span: Span) -> i64 {
+        let Some((_, elem)) = self.g.queue_of(id) else {
+            self.exprs_none(args);
+            return self.err(span);
+        };
+        let name = format(self.text(m.name));
+        let qn = self.g.globals[id].name.clone();
+        let push = name == "push";
+        if self.f.in_global {
+            self.exprs_none(args);
+            return self.queue_value(id, span);
+        }
+        if !push && name != "pop" {
+            let field = name == "len" || name == "lost";
+            let d = Diag.error(m.span, if field { format("`", name, "` isn't called: `", qn, ".", name, "`") } else { format("the queue `", qn, "` has no method `", name, "`") });
+            let d = self.queue_forms(id, d);
+            self.diags.push(d);
+            self.exprs_none(args);
+            return self.err(span);
+        }
+        if args.len != (if push { 1 } else { 0 }) {
+            self.diags.push(Diag.error(span, format("`", qn, ".", name, "` takes ", if push { "one value, the event" } else { "no values" }, ", but ", args.len, " ", if args.len == 1 { "was" } else { "were" }, " given")));
+            self.exprs_none(args);
+            return self.err(span);
+        }
+        if self.g.rec.on {
+            ide.use_(&self.g.rec, m.span, Def.Builtin(format("queue.", name)), "ide.use_/check:queue_call#1");
+        }
+        // The event is worked out first, with interrupts as they are.
+        var stmts: [dyn]i64 = [];
+        var vals: [dyn]i64 = [];
+        let sl = self.g.tys.mk(Type.Slice(elem, if push { View.Mut } else { View.Const }));
+        let ends = self.queue_part(id, 0, span);
+        let et = self.g.tys.mk(Type.Ptr(self.ty_of(ends), View.Mut));
+        vals.push(self.mk(hir.ExprKind.AddrOf(ends), et, span));
+        let buf = self.queue_part(id, 1, span);
+        vals.push(self.mk(hir.ExprKind.Slice(buf, hir.WHOLE), sl, span));
+        if push {
+            let a = self.ids_at(args, 0);
+            let v = self.expr_into(a, elem, Dest { kind: DestKind.Arg, a: format(qn, ".push"), b: format("e"), ty: 0 });
+            if self.g.tys.contains_error(self.ty_of(v)) {
+                return self.err(span);
+            }
+            let e = self.declare_hidden("queue.e", elem, false, self.ast_span(a));
+            stmts.push(self.hir.stmt(hir.Stmt.Let(e, v)));
+            vals.push(self.mk(hir.ExprKind.Local(e), elem, self.ast_span(a)));
+        }
+        let k = self.g.intern(if push { "$queue.put" } else { "$queue.get" });
+        let fid = match self.g.func_ids.get(&k) {
+            Some(f) => *f,
+            None => return self.err(span),
+        };
+        let gens = copy_i64s(self.g.funcs[fid].generics[..]);
+        var x = self.helper_call(m.span, fid, gens[..], [elem][..], vals[..], span);
+        let ty = self.ty_of(x);
+        // (A closure's body runs where it is called, wherever it is written.)
+        if self.f.closures.len > 0 || (self.f.handler.is_none() && self.f.critical == 0) {
+            let b = self.hir.block(ast.List { start: 0, len: 0 }, Some(x), ty);
+            x = self.in_critical(b, span);
+        }
+        if stmts.len == 0 {
+            return x;
+        }
+        let sl2 = self.hir.list(stmts[..]);
+        let blk = self.hir.block(sl2, Some(x), ty);
+        self.mk(hir.ExprKind.Block(blk), ty, span)
+    }
+
+    /// `wait q`: `loop { wait until q.len > 0; if let Some(e) = q.pop() { break e; } }` (a loop,
+    /// for a handler may pop too).
+    fn wait_queue(var self, w: i64, expected: Option<i64>, span: Span) -> i64 {
+        let within = self.g.tree.waits[w].within;
+        let q = self.g.tree.waits[w].reg;
+        let Some(id) = self.queue_named(q) else {
+            let x = self.expr(q, None);
+            if !self.g.tys.contains_error(self.ty_of(x)) {
+                let shown = self.show(self.ty_of(x));
+                self.diags.push(Diag.error(self.ast_span(q), format("`wait` takes a `shared queue`, and this is ", shown))
+                    .note(None, format("`wait until COND;` waits for a condition, and `wait change REG` for a device's register")));
+            }
+            return self.wait_rest(self.g.tree.waits[w], None, span);
+        };
+        let Some((_, elem)) = self.g.queue_of(id) else { return self.wait_rest(self.g.tree.waits[w], None, span) };
+        if self.g.rec.on {
+            ide.use_(&self.g.rec, Span { lo: span.lo, hi: span.lo + 4 }, Def.Builtin(format("wait.queue")), "ide.use_/check:wait_queue#1");
+        }
+        if self.f.critical > 0 || self.f.handler.is_some() {
+            let here = if self.f.critical > 0 { format("inside `critical`") } else { format("in ", self.f.handler.clone().unwrap()) };
+            self.diags.push(Diag.error(span, format("this `wait` can ", if within.is_some() { "only time out" } else { "never end" }, ": interrupts are off ", here, ", so nothing can arrive in `", self.g.globals[id].name, "`"))
+                .note(None, format("`", self.g.globals[id].name, ".pop()` takes an event without waiting")));
+            return self.wait_rest(self.g.tree.waits[w], Some(elem), span);
+        }
+        if let Some(wi) = within {
+            return self.wait_within(id, elem, wi, span);
+        }
+        // (The nodes are made here, with the wait's span: none is recorded for the editor.)
+        let on = self.g.rec.on;
+        self.g.rec.on = false;
+        let got = ast.Ident { name: self.g.intern("wait.e"), span: span };
+        let zero = self.tree_expr(ast.ExprKind.Int(Wide.zero()), span);
+        let len = self.tree_expr(ast.ExprKind.Field(q, ast.Ident { name: self.g.intern("len"), span: span }), span);
+        let some = self.tree_expr(ast.ExprKind.Binary(ast.BinOp.Gt, len, zero), span);
+        let pop = self.tree_expr(ast.ExprKind.Field(q, ast.Ident { name: self.g.intern("pop"), span: span }), span);
+        let call = self.tree_expr(ast.ExprKind.Call(pop, ast.empty()), span);
+        let e = self.tree_expr(ast.ExprKind.Name(got.name), span);
+        let brk = self.tree_expr(ast.ExprKind.Break(None, Some(e)), span);
+        let bind = ast.put(&self.g.tree.pats, ast.Pattern { kind: ast.PatKind.Bind(got), span: span });
+        let fields = self.tree_list(bind);
+        let pat = ast.put(&self.g.tree.pats, ast.Pattern { kind: ast.PatKind.Builtin(ast.Ident { name: symtab.W_SOME, span: span }, Some(fields)), span: span });
+        let then = self.tree_block(ast.Stmt.Expr(brk, true), None, span);
+        let take_ = self.tree_expr(ast.ExprKind.IfLet(pat, call, then, None), span);
+        let body = self.tree_block(ast.Stmt.WaitUntil(some, span), Some(take_), span);
+        let l = self.tree_expr(ast.ExprKind.Loop(None, body), span);
+        let x = self.expr(l, expected);
+        self.g.rec.on = on;
+        x
+    }
+
+    /// `wait q within T ms|s [else B]`: lib/queue.kl's `next`, an `Option`; with `else`,
+    /// `match next(...) { None => B, Some(e) => e }`.
+    fn wait_within(var self, id: i64, elem: i64, wi: ast.Within, span: Span) -> i64 {
+        let t = self.expr(wi.time, None);
+        self.require_int(t, self.ast_span(wi.time), "the timeout");
+        let tt = self.ty_of(t);
+        if self.g.tys.contains_error(tt) {
+            if let Some(b) = wi.els {
+                self.block(b, Some(elem));
+            }
+            return self.err(span);
+        }
+        // (An untyped literal is an i64. The runtime takes the 64 bits, and whether they are signed.)
+        let signed = match self.g.tys.ty(tt) {
+            Type.Int(k) => k.signed(),
+            _ => true,
+        };
+        let sl = self.g.tys.mk(Type.Slice(elem, View.Const));
+        let ends = self.queue_part(id, 0, span);
+        let et = self.g.tys.mk(Type.Ptr(self.ty_of(ends), View.Mut));
+        let buf = self.queue_part(id, 1, span);
+        var vals: [dyn]i64 = [];
+        vals.push(self.mk(hir.ExprKind.AddrOf(ends), et, span));
+        vals.push(self.mk(hir.ExprKind.Slice(buf, hir.WHOLE), sl, span));
+        vals.push(if tt == types.I64 { t } else { self.mk(hir.ExprKind.Cast(t), types.I64, span) });
+        vals.push(self.mk(hir.ExprKind.Int(if signed { 1 } else { 0 }), types.I64, span));
+        vals.push(self.mk(hir.ExprKind.Int(if self.text(wi.unit.name) == "s" { 1000 } else { 1 }), types.I64, span));
+        let k = self.g.intern("$queue.next");
+        let fid = match self.g.func_ids.get(&k) {
+            Some(f) => *f,
+            None => return self.err(span),
+        };
+        let gens = copy_i64s(self.g.funcs[fid].generics[..]);
+        let got = self.helper_call(span, fid, gens[..], [elem][..], vals[..], span);
+        let Some(b) = wi.els else { return got };
+        let els = self.block(b, Some(elem));
+        let found = self.hir.blocks[els].ty;
+        // (As `wait change`'s: a block without a value makes the wait a statement.)
+        let unit = found == types.UNIT && elem != types.UNIT;
+        if !unit && !self.compatible(found, elem) {
+            let ab = self.g.tree.blocks[b];
+            let at = match ab.tail {
+                Some(x) => self.ast_span(x),
+                None => ab.span,
+            };
+            let qn = self.g.globals[id].name.clone();
+            let msg = format("mismatched types: the `else` block gives ", self.show(found), ", but `", qn, "` holds ", self.show(elem), " (give a ", self.show(elem), " or nothing)");
+            self.error(at, msg);
+        }
+        let result = if unit { types.UNIT } else { elem };
+        let none_l = ast.List { start: 0, len: 0 };
+        let e = self.declare_hidden("wait.e", elem, false, span);
+        let bind = self.hir.pat(hir.Pat.Bind(e, hir.BindMode.Value));
+        let bl = self.hir.list([bind][..]);
+        let some = self.hir.pat(hir.Pat.Variant(1, bl));
+        let none = self.hir.pat(hir.Pat.Variant(0, none_l));
+        let v = if unit {
+            let eb = self.hir.block(none_l, None, types.UNIT);
+            self.mk(hir.ExprKind.Block(eb), types.UNIT, span)
+        } else {
+            self.mk(hir.ExprKind.Local(e), elem, span)
+        };
+        let eb = self.mk(hir.ExprKind.Block(els), found, self.g.tree.blocks[b].span);
+        let p1 = self.hir.list([none][..]);
+        let p2 = self.hir.list([some][..]);
+        let a1 = self.hir.arm(p1, None, eb);
+        let a2 = self.hir.arm(p2, None, v);
+        let arms = self.hir.list([a1, a2][..]);
+        self.mk(hir.ExprKind.Match(got, arms), result, span)
+    }
+
+    fn tree_expr(var self, kind: ast.ExprKind, span: Span) -> i64 {
+        let id = self.g.tree.exprs.len;
+        self.g.tree.exprs.push(ast.Expr { kind: kind, span: span });
+        id
+    }
+
+    fn tree_list(var self, x: i64) -> ast.List {
+        let start = self.g.tree.ids.len;
+        self.g.tree.ids.push(x);
+        ast.List { start: start, len: 1 }
+    }
+
+    fn tree_block(var self, s: ast.Stmt, tail: Option<i64>, span: Span) -> i64 {
+        let id = ast.put(&self.g.tree.stmts, s);
+        let l = self.tree_list(id);
+        ast.put(&self.g.tree.blocks, ast.Block { stmts: l, tail: tail, span: span })
     }
 
     // ---- machine: atomics ----

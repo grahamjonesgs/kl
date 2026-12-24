@@ -1,0 +1,91 @@
+// R2: a `shared` variable that holds structs is used only in `critical` or in
+// a handler: not one field of it elsewhere, not in a function both sides
+// reach, not with an atomic operation on a field, handler or not.
+
+struct Reading { raw: u16, at: u32 }
+
+shared var last: Reading = Reading { raw: 0, at: 0 };
+shared var ring: [4]Reading = [Reading { raw: 0, at: 0 }; 4];
+shared var both: (u32, u32) = (0, 0);
+shared var opt: Option<u32> = None;
+shared var mine: Reading = Reading { raw: 0, at: 0 };
+
+every 1 ms {
+    last.at += 1;
+    ring[last.at % 4] = last;
+    both = (last.at, last.at);
+    opt = Some(last.at);
+    note_it();
+}
+
+fn note_it() {
+    last.raw += 1;
+}
+
+fn main() {
+    print(last.raw);
+    let r = last;
+    last = Reading { raw: 1, at: 2 };
+    last.at = 3;
+    last.raw += 1;
+    last.at.fetch_add(1);
+    let x = ring[1].at;
+    let n = ring.len;
+    let (a, b) = both;
+    if let Some(v) = opt {
+        print(v);
+    }
+    print(ring[2], mine.raw);
+    note_it();
+    let ok = critical { last };
+    print(r.raw, x, n, a, b, ok.raw);
+}
+
+// error: shared_structs.kl:22:5: error: the shared struct `last` can be used only in `critical` or in a handler
+// error: shared_structs.kl:14:5: note: the handler writes it here
+// error: = note: it is several values, and a handler can change them between two uses
+// error: shared_structs.kl:39:5: note: `note_it` is called from the main program here, outside `critical`
+// error: = help: do it with the handler held off: `critical { last.raw += 1; }`
+// error: shared_structs.kl:26:11: error: the shared struct `last` can be used only in `critical` or in a handler
+// error: shared_structs.kl:14:5: note: the handler writes it here
+// error: = note: it is several values, and a handler can change them between two uses
+// error: = help: copy all of it once: `let v = critical { last };`, then use `v.raw` (parts copied one by one may be of two moments)
+// error: shared_structs.kl:27:13: error: the shared struct `last` can be used only in `critical` or in a handler
+// error: shared_structs.kl:14:5: note: the handler writes it here
+// error: = note: it is several values, and a handler can change them between two uses
+// error: = help: copy it with the handler held off: `critical { last }`
+// error: shared_structs.kl:28:5: error: the shared struct `last` can be used only in `critical` or in a handler
+// error: shared_structs.kl:14:5: note: the handler writes it here
+// error: = note: it is several values, and a handler can change them between two uses
+// error: = help: do it with the handler held off: `critical { last = Reading { raw: 1, at: 2 }; }`
+// error: shared_structs.kl:29:5: error: the shared struct `last` can be used only in `critical` or in a handler
+// error: shared_structs.kl:14:5: note: the handler writes it here
+// error: = note: it is several values, and a handler can change them between two uses
+// error: = help: do it with the handler held off: `critical { last.at = 3; }`
+// error: shared_structs.kl:30:5: error: the shared struct `last` can be used only in `critical` or in a handler
+// error: shared_structs.kl:14:5: note: the handler writes it here
+// error: = note: it is several values, and a handler can change them between two uses
+// error: = help: do it with the handler held off: `critical { last.raw += 1; }`
+// error: shared_structs.kl:31:5: error: the shared struct `last` can be used only in `critical` or in a handler
+// error: shared_structs.kl:14:5: note: the handler writes it here
+// error: = note: it is several values, and a handler can change them between two uses
+// error: = help: in `critical` plain operations do: `critical { ... }`
+// error: shared_structs.kl:32:13: error: the shared array of structs `ring` can be used only in `critical` or in a handler
+// error: shared_structs.kl:15:5: note: the handler writes it here
+// error: = note: it is several values, and a handler can change them between two uses
+// error: = help: copy all of it once: `let v = critical { ring[1] };`, then use `v.at` (parts copied one by one may be of two moments)
+// error: shared_structs.kl:34:18: error: the shared tuple `both` can be used only in `critical` or in a handler
+// error: shared_structs.kl:16:5: note: the handler writes it here
+// error: = note: it is several values, and a handler can change them between two uses
+// error: = help: copy it with the handler held off: `critical { both }`
+// error: shared_structs.kl:35:22: error: the shared enum `opt` can be used only in `critical` or in a handler
+// error: shared_structs.kl:17:5: note: the handler writes it here
+// error: = note: it is several values, and a handler can change them between two uses
+// error: = help: copy it with the handler held off: `(critical { opt })`
+// error: shared_structs.kl:38:11: error: the shared array of structs `ring` can be used only in `critical` or in a handler
+// error: shared_structs.kl:15:5: note: the handler writes it here
+// error: = note: it is several values, and a handler can change them between two uses
+// error: = help: copy it with the handler held off: `critical { ring[2] }`
+// error: shared_structs.kl:38:20: error: the shared struct `mine` can be used only in `critical` or in a handler
+// error: = note: it is several values, and a handler can change them between two uses
+// error: = help: copy it with the handler held off: `critical { mine.raw }`

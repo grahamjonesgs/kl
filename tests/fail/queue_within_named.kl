@@ -1,0 +1,17 @@
+// A queue whose name has `within` in it: `wait` without a time can never end,
+// not "only time out"; and the other waits, given a queue (the review of HQ1).
+shared queue within_q: [4]u8;
+shared queue q: [4]u8;
+
+every 1 ms {
+    q.push(1);
+}
+
+fn inner() { wait /* within */ within_q; }
+
+fn main() {
+    critical { inner(); }
+}
+
+// error: queue_within_named.kl:10:14: error: this `wait` can never end: it waits for a handler's `push`, but it is called inside `critical`, where interrupts are off
+// error: = note: `QUEUE.pop()` takes an event without waiting

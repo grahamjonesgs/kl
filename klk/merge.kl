@@ -64,6 +64,8 @@ pub struct ItemMeta {
     public: bool,
     span: Span,
     kind: Kind,
+    /// Is it a `shared queue` (a `Variable`)?
+    queue: bool,
 }
 
 /// What a `use m.{a}` brings in as `a`: the key, and where `a` is written.
@@ -901,11 +903,15 @@ impl Merger {
             out.items.push(item);
             return;
         };
+        let queue = match item {
+            Item.Global(g) => g.queue,
+            _ => false,
+        };
         let key = qualify(m, mname, self.sy.text(id.name));
         let k = self.intern(key[..]);
         self.mods.keys.insert(k);
         if !self.mods.items.contains_key(&k) {
-            self.mods.items.insert(k, ItemMeta { module: m, name: id.name, public: public, span: id.span, kind: kind });
+            self.mods.items.insert(k, ItemMeta { module: m, name: id.name, public: public, span: id.span, kind: kind, queue: queue });
         }
         out.items.push(renamed(item, k));
     }
@@ -1093,6 +1099,7 @@ impl Merger {
                 Kind.Struct => "struct",
                 Kind.Enum => "enum",
                 Kind.Constant => "let",
+                Kind.Variable if it.queue => "shared queue",
                 _ => "var",
             };
             self.push(

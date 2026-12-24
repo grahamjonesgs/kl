@@ -115,7 +115,7 @@ n=2 3 0 0 true 200
   struct enum match as true false defer null const box unsafe` (`unsafe
   fn` too).
 - **Contextual words**, ordinary names elsewhere: `use pub device reg interrupt
-  shared every critical wait until change from within ms s ack at consuming trigger shadowed
+  shared queue every critical wait until change from within ms s ack at consuming trigger shadowed
   linux waitable R W RW bit bits`, `raw` after `*` or `[]` in a type,
   `dyn` in `[dyn]T` and before a trait's name in a type (a trait object;
   `dyn` followed by `where` is a type named `dyn`),
@@ -267,6 +267,7 @@ let|var pattern [: T] = e else { diverging };          (binds the pattern's name
 let|var pattern [: T] = e;  (a pattern that matches every value: `let (a, b) = pair;`)
 defer stmt;                 { block }                  critical { block }       unsafe { block }
 wait until cond;            wait change REG [from OLD] [within T ms|s [else { ... }]]   (no `else`: an Option)
+wait QUEUE [within T ms|s [else { ... }]]               (no `else`: an Option)
 ```
 
 Patterns, nesting to any depth: `_`, a name, an integer or character
@@ -313,6 +314,7 @@ also a labelled block (an unlabelled `break` never leaves a block).
 fn name(a: T, ...) [-> R] { }            struct Name { f: T, ... }     (R may be `()`, or `!`: never returns)
 enum Name [: int] { A, B = 3, C(T, U) }   let|var NAME [: T] = const;   (may use `let` constants)
 shared var NAME: T = const;               use NAME;   use NAME.{a, b};
+shared queue NAME: [N]T;
 pub fn ...   pub struct ...   pub enum ...   pub let|var ...   pub shared var ...   (visible to other modules)
 extern fn name(a: T, ...) [-> R];         export fn name(a: T, ...) [-> R] { }   (C interop; also pub)
 extern let|var NAME: T;                   (a C global: every use is `unsafe`; also pub)
@@ -1348,6 +1350,7 @@ directories and child processes" lists every item. Like `process`, each is a mod
 ```text
 Dev.reg            Dev.reg.field          read as a value, assign to write
 wait until cond;   wait change Dev.reg[.field] [from V] [within T ms|s else { ... }]
+shared queue Q: [N]T;   Q.push(e)   Q.pop()   wait Q [within T ms|s [else { ... }]]   Q.len   Q.lost
 ```
 
 Register modes `R W RW`; attributes `consuming trigger shadowed linux waitable`;
@@ -1660,6 +1663,10 @@ error: mismatched types: expected [3]i64, found [2]i64
 | `` `count` is used by the `every` handler and used by the main program, so it must be `shared` `` | declare it `shared var` |
 | `` `count += 1` can lose an update: the `every` handler writes `count` too `` (and `` `count = ...` can lose an update: the value reads `count` ``) | an atomic operation (`count.fetch_add(1)`), or the statement in `critical` (chapter 19) |
 | `` copying all of `ring` can see the handler's update half done `` (and `` writing all of `ring` can be seen half done ``) | `critical { ring }`, or one element at a time (chapter 19) |
+| `` the shared struct `last` can be used only in `critical` or in a handler `` (a tuple, an enum with values, an array of structs too) | copy it: `critical { last }`; or do the work in `critical` (chapter 19) |
+| `` can't point to the shared variable `ring` here `` (and `` can't slice ``) | do the work in `critical`, or copy the value into a local |
+| `` this view of `ring` is still in use after `critical` ends `` | use it inside the block, or copy the value out |
+| `` a `shared` variable can't have type String `` | no owners, views or functions in one: numbers, `bool`s, enums, and structs, tuples and arrays of those |
 | `` `append` can't be used in an interrupt or `every` handler `` | no heap in handlers |
 | `` `interrupt` handlers are for bare metal only `` | use `every N ms` under Linux |
 | `a top-level variable's initial value must be a constant` | no calls; only `let` constants, not `var`s |
@@ -1668,6 +1675,8 @@ error: mismatched types: expected [3]i64, found [2]i64
 | `` `break` with a value only works in `loop` `` | `while` and `for` give no value: store it in a variable, or use `loop` |
 | `` unknown label `'x`: no enclosing loop has it `` | a label names a loop around the `break` or `continue` |
 | `mismatched types for `==`: [3]i64 and [2]i64` | `==` needs one type (or arrays, slices and `[dyn]` of one element type, or str and String) |
+| `` the queue `events` isn't a value `` | use `events.push(e)`, `events.pop()`, `events.len`, `events.lost` or `wait events` (chapter 19) |
+| `` this `wait` can never end ``, `` can only time out `` | nothing can arrive in the queue there: no handler pushes to it, or interrupts are off; `q.pop()` doesn't wait |
 | `` this `wait until` can never end `` | it waits for a shared variable where nothing can change it |
 | `the method `T.f` takes `var self`, a writable view, but ...` | call it on a `var` (or a `*T`), or declare the method `self` if it only reads |
 | `` `len` is a method of `T`, so it must be called `` | `p.len()`; `T.len` is the function value |

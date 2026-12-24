@@ -1,0 +1,24 @@
+// A closure written in `critical` and called outside it pushes in a
+// `critical` of its own: no event is lost uncounted (the review of HQ1, M1).
+use board;
+shared queue q: [5]u64;
+shared var ticks: u32 = 0;
+shared var hsent: u64 = 0;
+shared var hrej: u64 = 0;
+interrupt Timer.tick { ticks += 1; hsent += 1; if !q.push(1000000) { hrej += 1; } }
+fn main() {
+    let add = critical { |x: u64| q.push(x) };
+    Timer.period = 703; Timer.mask.timer = 1;
+    var m: u64 = 0; var mrej: u64 = 0; var got: u64 = 0;
+    while ticks < 3000 {
+        m += 1; if !add(m) { mrej += 1; }
+        for _ in 0..3 { if q.pop().is_some() { got += 1; } }
+    }
+    Timer.mask.timer = 0;
+    while q.pop().is_some() { got += 1; }
+    print(m - mrej + hsent - hrej == got, " ", got > 0, "\n");
+}
+
+// targets: baremetal
+// max-instructions: 400000000
+// out: true true

@@ -2721,7 +2721,10 @@ impl Lw {
     }
 
     fn copy_v(var self, t: i64, dst: str, src: str, volatile: bool) {
-        if volatile {
+        // (A struct of a `shared` variable's is used only where no handler can come in: races.kl. Its
+        // copy needn't be volatile, and `kl_irq_disable` and `kl_irq_restore`, calls the optimiser
+        // can't see into, keep it between them. With LTO this must be looked at again.)
+        if volatile && (self.f.c_volatile || self.scalars(t)) {
             self.copy_elems(t, dst, src);
             return;
         }
@@ -2732,6 +2735,15 @@ impl Lw {
         append(&self.f.body, "ptrtoint ptr ", end, " to i64\n");
         self.line();
         append(&self.f.body, "call void @llvm.memcpy.p0.p0.i64(ptr ", dst, ", ptr ", src, ", i64 ", size, ", i1 false)\n");
+    }
+
+    /// Is type `t` a scalar, or an array of them?
+    fn scalars(self, t: i64) -> bool {
+        match self.p.tys.ty(t) {
+            Type.Array(e, _) => self.scalars(e),
+            Type.Struct(_) | Type.Tagged(_) => false,
+            _ => true,
+        }
     }
 
     fn copy_elems(var self, t: i64, dst: str, src: str) {
@@ -8683,7 +8695,9 @@ impl Lw {
         if let Type.Ptr(et, _) = self.p.tys.ty(bt) {
             return self.slice_ptr(base, et, lo_, hi_.unwrap(), inclusive, id);
         }
-        let bv = self.expr(base);
+        // (A `shared` array's value is a copy; a view of it is wanted. The base of `C[..]` in a
+        // `wait until` on C's variables stays as it was.)
+        let bv = if self.is_array(bt) && !self.f.c_volatile && self.shared_place(base) { Val.M(self.place(base)) } else { self.expr(base) };
         let lo_pure = match lo_ {
             Some(x) => self.pure(x),
             None => true,

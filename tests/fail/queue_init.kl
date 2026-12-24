@@ -1,0 +1,6 @@
+// A queue starts empty: no initial value (HQ1).
+shared queue a: [4]u8 = [0; 4];
+
+fn main() { print(a.len); }
+
+// error: queue_init.kl:2:23: error: a queue takes no initial value: it starts empty

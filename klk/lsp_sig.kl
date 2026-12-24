@@ -109,6 +109,8 @@ fn builtin_sigs(name: str) -> [dyn]SigInfo {
         "assert_eq" => one_sig(one(d, "assert_eq(", ["left: T", "right: T"][..], ")", None)),
         "assert_ne" => one_sig(one(d, "assert_ne(", ["left: T", "right: T"][..], ")", None)),
         "alloc" => two_sigs(one(d, "alloc(", ["T"][..], ") -> box T", None), one(d, "alloc(", ["[]T", "n: i64"][..], ") -> box []T", None)),
+        "queue.push" => one_sig(one(d, "push(", ["e: T"][..], ") -> bool", None)),
+        "queue.pop" => one_sig(none_(d, "pop(", ") -> Option<T>")),
         "free" => one_sig(one(d, "free(", ["x: box T | box []T | [dyn]T | String"][..], ")", None)),
         "forget" => one_sig(one(d, "forget(", ["x: T"][..], ")", None)),
         "append" => one_sig(one(d, "append(", ["xs: *[dyn]T | *String", "values..."][..], ")", Some(1))),

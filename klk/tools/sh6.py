@@ -3016,6 +3016,28 @@ def applyfix_files(a):
     return [p for p in kl_files(a) if not p.startswith(klk) and p != prelude]
 
 
+def torn_parts(src, edits):
+    """A fix that reads one field of a `shared` struct in a `critical` of its own, in a function
+    that reads another part of that variable elsewhere: accepted, but the two reads are of two
+    moments (SELF_HOSTING_PLAN §163.1). The variable, or None."""
+    for e in edits:
+        m = re.match(r'\(?critical \{ ([A-Za-z_]\w*)[^{};=]*\.\w+ \}\)?$', e['newText'])
+        # (`rx.last` of module `rx` is all of a variable.)
+        if not m or re.search(r'^\s*use\b.*\b' + m[1] + r'\b', src, re.M):
+            continue
+        lines = src.split('\n')
+        lo = hi = e['range']['start']['line']
+        while lo > 0 and not re.match(r'(?=\S).*\bfn\b', lines[lo]):
+            lo -= 1
+        while hi + 1 < len(lines) and lines[hi][:1] != '}' and not re.match(r'(?=\S).*\bfn\b', lines[hi + 1]):
+            hi += 1
+        body = re.sub(r'//.*', '', '\n'.join(lines[lo:hi + 1]))
+        reads = re.findall(r'(?<![\w.])' + m[1] + r'(?:\[[^\]]*\])?\.\w+(?![\w(])(?!\s*[-+*/|&^]?=[^=])', body)
+        if len(reads) > 1:
+            return m[1]
+    return None
+
+
 def form_applyfix(a):
     """Every quick fix the language server offers, applied and the file
     checked again (the Fable review's 3.3, KF16). A fix fails when its
@@ -3025,7 +3047,8 @@ def form_applyfix(a):
     for an undeclared or unknown name (KF16b), `error` for any other after
     a fix of a warning or a lint (the L2 review's MAJOR-1; a fix of an error
     may reveal the next one); or the diagnostic it fixes is still there (as
-    many with its message as before). The
+    many with its message as before); or it copies one field of a `shared`
+    struct where the function reads another too (`torn`). The
     known ones, each with its reason, are in applyfix-known.txt; one not
     met fails a full run."""
     from urllib.parse import unquote
@@ -3112,6 +3135,9 @@ def form_applyfix(a):
                         judge(p, title, 'syntax', f'overlapping edits in {u}')
                         texts = None
                         break
+                    torn = torn_parts(src, edits)
+                    if torn:
+                        judge(p, title, 'torn', f'{torn} is read in two places of the function, and the fix copies one')
                     texts[u] = apply_edits(src, edits)
                 if texts is None:
                     continue

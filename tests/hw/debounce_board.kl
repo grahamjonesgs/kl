@@ -1,0 +1,55 @@
+// tests/hw/debounce.kl's program on bare metal (HQ2), with switches 0 and 2
+// on from the start: `wait events within ...` with a 1 ms timer.
+use board;
+use display;
+
+/// A switch has changed when it has read differently this many times running.
+let STABLE: u8 = 5;
+
+/// A switch, now on or off.
+struct Event { bit: u8, on: bool, at_ms: u32 }
+
+// The handler's own.
+var debounced: u16 = 0;
+var held: [16]u8 = [0; 16];
+var now_ms: u32 = 0;
+
+shared queue events: [16]Event;
+
+every 1 ms {
+    now_ms += 1;
+    let changed = Board.switches ^ debounced;
+    for bit in 0..16 {
+        let mask: u16 = 1 << bit;
+        if changed & mask == 0 {
+            held[bit] = 0;
+            continue;
+        }
+        held[bit] += 1;
+        if held[bit] < STABLE { continue; }
+        held[bit] = 0;
+        debounced ^= mask;
+        events.push(Event { bit: bit as u8, on: debounced & mask != 0, at_ms: now_ms });
+    }
+}
+
+fn main() {
+    var leds: u16 = 0;
+    var changes: u32 = 0;
+    loop {
+        let e = wait events within 500 ms else { break };
+        if e.on { leds |= 1 << e.bit; } else { leds &= !(1 << e.bit); }
+        changes += 1;
+        Board.leds = leds;
+        Seg7.all = display.bcd(changes);
+        print(e.at_ms, " ms: sw", e.bit, if e.on { " on" } else { " off" }, "\n");
+    }
+    print(changes, " changes, ", events.lost, " lost, leds ", leds, "\n");
+}
+
+// switches: 0x5
+// targets: baremetal
+// max-instructions: 400000000
+// out: 5 ms: sw0 on
+// out: 5 ms: sw2 on
+// out: 2 changes, 0 lost, leds 5

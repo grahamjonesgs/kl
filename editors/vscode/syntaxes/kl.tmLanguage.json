@@ -156,7 +156,7 @@
           }
         },
         {
-          "match": "\\b(shared)\\s+(var)\\b",
+          "match": "\\b(shared)\\s+(var|queue(?=\\s+[A-Za-z_]))\\b",
           "captures": {
             "1": { "name": "storage.modifier.kl" },
             "2": { "name": "storage.type.kl" }
@@ -350,6 +350,13 @@
           "captures": {
             "1": { "name": "keyword.control.kl" },
             "2": { "name": "keyword.control.kl" }
+          }
+        },
+        {
+          "comment": "wait QUEUE, wait MODULE.QUEUE: a name follows (not an operator's word)",
+          "match": "\\b(wait)(?=\\s+(?!(?:until|change|as|in|else|within|ms|s)\\b)[A-Za-z_])",
+          "captures": {
+            "1": { "name": "keyword.control.kl" }
           }
         },
         {

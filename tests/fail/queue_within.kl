@@ -1,0 +1,30 @@
+// `wait q within T`: its time, its `else`, and where it could only time out (HQ2).
+struct Event { n: u8 }
+
+shared queue q: [4]Event;
+
+every 1 ms {
+    q.push(Event { n: 1 });
+    let a = wait q within 1 ms;
+}
+
+fn main() {
+    let a = critical { wait q within 5 ms };
+    let d = wait q within 1.5 ms;
+    let e = wait q within true ms else { return };
+    let f = wait q within 1 ms else { 7 };
+    let g: Event = wait q within 1 ms;
+    let h: bool = wait q within 1 ms else { return };
+    let i = wait nothing within 1 ms;
+}
+
+// error: queue_within.kl:8:13: error: this `wait` can only time out: interrupts are off in the `every` handler, so nothing can arrive in `q`
+// error: = note: `q.pop()` takes an event without waiting
+// error: queue_within.kl:12:24: error: this `wait` can only time out: interrupts are off inside `critical`, so nothing can arrive in `q`
+// error: = note: `q.pop()` takes an event without waiting
+// error: queue_within.kl:13:27: error: the timeout must be an integer, found f64
+// error: queue_within.kl:14:27: error: the timeout must be an integer, found bool
+// error: queue_within.kl:15:39: error: mismatched types: the `else` block gives i64, but `q` holds Event (give a Event or nothing)
+// error: queue_within.kl:16:20: error: mismatched types: expected Event, found Option<Event>
+// error: queue_within.kl:17:19: error: mismatched types: expected bool, found Event
+// error: queue_within.kl:18:18: error: unknown name `nothing`

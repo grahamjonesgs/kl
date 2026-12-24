@@ -1055,12 +1055,17 @@ other side's last write. That includes reading or writing an element
 (`ring[i] += 1` is a volatile load and store), copying a whole array (a
 volatile memcpy), `for x in ring` (which copies first) and each test of a
 `wait until`.
-- A shared variable is an integer, bool or C-like enum, or a fixed array
-  of them: values that one load or store reads or writes whole (each
-  element of an array is accessed on its own, so a whole-array copy could
-  see a handler's update half done: it must be inside `critical`).
-- It can't be pointed to (`&ticks`) or sliced (`ring[..]`): accesses
-  through a pointer or slice wouldn't be volatile. Copy it into a local.
+- A shared variable is an integer, f64, bool or C-like enum, which one load
+  or store reads or writes whole; or a fixed array of them (each element is
+  accessed on its own, so a whole-array copy could see a handler's update
+  half done: it must be inside `critical`); or a struct, tuple or enum with
+  values, or an array of those, none with an owner, a view, a function or a
+  `Drop` in it (R2). A struct takes several loads, so the main program uses
+  one, or a field of one, only inside `critical`; its copy is an ordinary
+  memcpy there.
+- It can be pointed to (`&ticks`), sliced (`ring[..]`) or lent to a method
+  only inside `critical` and in handlers, and the view must be finished
+  with before the `critical` ends. Elsewhere, copy it into a local.
 - A whole-array copy is a loop of volatile loads and stores of the element
   type, never a memcpy, which may copy bytes and tear an element.
 - **Shadowed registers** are shared state too (the compiler's copy). In a
@@ -1091,6 +1096,15 @@ value it names or reads from a top-level variable):
   variables in a function called from a handler or inside `critical`, or
   in a program with no handler at all, could never end.
 - **No INT_MASK writes** in a handler (below).
+
+**`shared queue events: [16]Event;`** is a queue between handlers and the
+main program: `events.push(e)` (false when full: `e` is dropped and counted
+in `events.lost`), `events.pop()` (an `Option`), `events.len`, and
+`wait events`, which sleeps until there is one (`within 100 ms`: an
+`Option`, or `else { ... }`, as `wait change`'s). Both sides may push and pop;
+each operation runs in a `critical` of its own outside a handler. The code
+is lib/queue.kl, loaded only for a program that declares a queue (about 130
+bytes on bare metal for the first).
 
 **`interrupt Dev.source { ... }`** is an interrupt handler, for bare metal
 (`--target klausscpu-none`) only. Under Linux the kernel owns every source

@@ -1,0 +1,25 @@
+// `wait until` and `wait change` given a queue, and a bad length once (the
+// review of HQ1).
+shared queue q: [4]u8;
+shared queue bad: [N - 7]u8;
+
+let N: i64 = 3;
+
+every 1 ms {
+    q.push(1);
+}
+
+fn main() {
+    wait until q;
+    wait change q;
+    let a = wait change q within 5 ms;
+    bad.push(1);
+}
+
+// error: queue_other_waits.kl:4:20: error: an array length can't be negative (this one is -4)
+// error: queue_other_waits.kl:13:16: error: `wait until` doesn't wait for a queue's events, and `q` is a queue
+// error: = help: write `wait q`: it takes the oldest event, and waits until there is one
+// error: queue_other_waits.kl:14:17: error: `wait change` doesn't wait for a queue's events, and `q` is a queue
+// error: = help: write `wait q`: it takes the oldest event, and waits until there is one
+// error: queue_other_waits.kl:15:25: error: `wait change` doesn't wait for a queue's events, and `q` is a queue
+// error: = help: write `wait q`: it takes the oldest event, and waits until there is one

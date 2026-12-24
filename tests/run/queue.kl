@@ -1,0 +1,109 @@
+// `shared queue` (HQ1): a queue is empty at the start, keeps its events in
+// order, and drops a new one when it is full, counting it in `lost`. Main and
+// a handler may each push and pop.
+
+struct Event { bit: u8, on: bool, at: u32 }
+enum Msg { Quit, Key(u8), At(u16, i64) }
+
+shared queue events: [4]Event;
+shared queue one: [1]i64;
+shared queue bytes: [3]u8;
+shared queue msgs: [2]Msg;
+shared queue pairs: [2][2](u8, u64);
+// Main pushes, the handler pops.
+shared queue out: [8]u32;
+shared queue back: [8]u32;
+
+shared var go: bool = false;
+var n: u32 = 0;
+
+every 1 ms {
+    if go && n < 200 {
+        n += 1;
+        events.push(Event { bit: n as u8, on: n % 2 == 1, at: n * 3 });
+    }
+    if let Some(x) = out.pop() {
+        if !back.push(x * x) { panic("back is full"); }
+    }
+}
+
+fn show(m: Msg) {
+    match m {
+        Msg.Quit => print("quit "),
+        Msg.Key(k) => print("key ", k, " "),
+        Msg.At(a, b) => print("at ", a, " ", b, " "),
+    }
+}
+
+// Called with interrupts on and in `critical`.
+fn add(x: i64) -> bool {
+    one.push(x)
+}
+
+fn main() {
+    print(events.len, " ", events.lost, " ", events.pop().is_none(), "\n");
+
+    // Full, and round the end of the array.
+    for i in 0..5 {
+        print(bytes.push(i as u8), " ");
+    }
+    print(bytes.len, " ", bytes.lost, "\n");
+    for i in 0..7 {
+        print(bytes.pop().unwrap(), " ");
+        bytes.push(10 + i as u8);
+    }
+    while let Some(b) = bytes.pop() { print(b, " "); }
+    print(bytes.len, "\n");
+
+    // Keep the newest instead.
+    for i in 0..4 {
+        if !one.push(i) { one.pop(); one.push(i); }
+    }
+    print(one.pop(), " ", one.pop(), " ", one.lost, "\n");
+    print(add(5), " ", critical { add(6) }, " ", critical { one.pop().unwrap() + one.len }, "\n");
+
+    msgs.push(Msg.At(7, -8));
+    msgs.push(Msg.Key(9));
+    msgs.push(Msg.Quit);
+    while let Some(m) = msgs.pop() { show(m); }
+    msgs.push(Msg.Quit);
+    show(msgs.pop().unwrap());
+    pairs.push([(1, 2), (3, 4)]);
+    let p = pairs.pop().unwrap();
+    print(p[0].0, p[0].1, p[1].0, p[1].1, "\n");
+
+    // The event is worked out before the push.
+    bytes.push(1);
+    bytes.push(bytes.pop().unwrap() + bytes.len as u8 + 1);
+    print(bytes.pop(), "\n");
+
+    // From the handler: in order, whatever was dropped.
+    go = true;
+    var bad = 0;
+    var last: u32 = 0;
+    var got: u32 = 0;
+    loop {
+        let e = wait events;
+        got += 1;
+        if e.at % 3 != 0 || e.bit as u32 != e.at / 3 % 256 || e.on != (e.bit % 2 == 1) || e.at <= last { bad += 1; }
+        last = e.at;
+        if e.at > 90 { break; }
+    }
+    print(bad, " bad, all there: ", got + events.lost >= 31, "\n");
+
+    // To the handler, and back.
+    var sum: u32 = 0;
+    for i in 1..=5 { out.push(i as u32); }
+    for _ in 0..5 { sum += wait back; }
+    print(sum, "\n");
+}
+
+// out: 0 0 true
+// out: true true true false false 3 2
+// out: 0 1 2 10 11 12 13 14 15 16 0
+// out: Some(3) None 3
+// out: true false 5
+// out: at 7 -8 key 9 quit 1234
+// out: Some(2)
+// out: 0 bad, all there: true
+// out: 55

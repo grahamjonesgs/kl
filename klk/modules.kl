@@ -68,6 +68,7 @@ let YIELDING: [12]str = ["cmp", "atomic", "ops", "num", "fixed", "iter", "hash",
 
 let PRELUDE: str = "$prelude";
 let SLICE: str = "$slice";
+let QUEUE: str = "$queue";
 
 /// One `use` of a module: the name the file knows it by (`Use.bound`), the module (None if not
 /// found) and the declaration's span.
@@ -667,7 +668,8 @@ impl Loader {
         let rstem = stem(root_path[..]);
         var own_library = false;
         if given.is_none() {
-            if let Some(lt) = self.env.library(rstem[..]) {
+            let lib = if rstem == "queue" { self.env.lib_file("queue") } else { self.env.library(rstem[..]) };
+            if let Some(lt) = lib {
                 own_library = lt == self.src.files[0].text;
             }
         }
@@ -714,6 +716,10 @@ impl Loader {
             self.find_internal("$ops");
             self.find_internal("$num");
         }
+        // The code of `shared queue`, for a program that declares one.
+        if self.any_queue() {
+            self.find_internal(QUEUE);
+        }
         // Milestone J's and E's library regions: each set whole when a file
         // of the program names one of its names, else blanked.
         let want = self.wanted();
@@ -732,6 +738,20 @@ impl Loader {
         if want.j && !self.env.no_i {
             self.find_internal(SLICE);
         }
+    }
+
+    /// Does a file of the program declare a `shared queue`?
+    fn any_queue(self) -> bool {
+        for m in self.parsed.iter() {
+            for it in m.items.iter() {
+                if let ast.Item.Global(g) = *it {
+                    if g.queue {
+                        return true;
+                    }
+                }
+            }
+        }
+        false
     }
 
     /// `find` of a `use` no file wrote (the prelude, `$ops`, ...).
@@ -1049,6 +1069,9 @@ impl Loader {
         } else if name == SLICE {
             internal = Some(format(SLICE));
             itext = self.env.lib_file("slice").unwrap_or(format(""));
+        } else if name == QUEUE {
+            internal = Some(format(QUEUE));
+            itext = self.env.lib_file("queue").unwrap_or(format(""));
         } else if name.len > 1 && name[0] == '$' && internal_lib(name[1..]) {
             // Loaded with every program (`$ops`, `$num`).
             internal = Some(format(name));

@@ -1,0 +1,87 @@
+// R2 under a fast timer (every 2003 cycles): a `shared` struct, an array of
+// them and an `Option`, read, written and borrowed by both sides. In
+// `critical` neither side ever sees one half done, and no update is lost. Two
+// loose variables read one after the other are seen apart, which shows that
+// the timer does come in between.
+use board;
+
+struct Big { n: u64, parts: [6]u32, twice: u64 }
+
+shared var big: Big = Big { n: 0, parts: [0; 6], twice: 0 };
+shared var ring: [4]Big = [Big { n: 0, parts: [0; 6], twice: 0 }; 4];
+shared var opt: Option<(u32, u32)> = None;
+shared var bad_h: u32 = 0;
+shared var ticks: u32 = 0;
+shared var loose_a: u32 = 0;
+shared var loose_b: u32 = 0;
+
+fn step(b: *Big) {
+    b.n += 1;
+    for x in &b.parts {
+        *x += 1;
+    }
+    b.twice += 2;
+}
+
+fn whole(b: *const Big) -> bool {
+    for x in b.parts {
+        if x as u64 != b.n {
+            return false;
+        }
+    }
+    b.twice == b.n * 2
+}
+
+interrupt Timer.tick {
+    if !whole(&big) {
+        bad_h += 1;
+    }
+    step(&big);
+    step(&ring[ticks % 4]);
+    if let Some(p) = opt {
+        if p.0 != p.1 {
+            bad_h += 1;
+        }
+    }
+    opt = if ticks % 3 == 0 { None } else { Some((ticks, ticks)) };
+    loose_a += 1;
+    loose_b += 1;
+    ticks += 1;
+}
+
+fn main() {
+    Timer.period = 2003;
+    Timer.mask.timer = 1;
+    var torn = 0;
+    var apart = 0;
+    var mine: u64 = 0;
+    while ticks < 500 {
+        let c = critical { big };
+        if !whole(&c) { torn += 1; }
+        critical { step(&big); }
+        mine += 1;
+        let r = critical { ring };
+        for x in r {
+            if !whole(&x) { torn += 1; }
+        }
+        if let Some(p) = (critical { opt }) {
+            if p.0 != p.1 { torn += 1; }
+        }
+        critical { opt = Some((7, 7)); }
+        for _ in 0..50 {
+            let a = loose_a;
+            let b = loose_b;
+            if a != b { apart += 1; }
+        }
+    }
+    Timer.mask.timer = 0;
+    let n = critical { big.n };
+    print("torn: ", torn, ", by the handler: ", bad_h, "\n");
+    print("updates lost: ", ticks as u64 + mine - n, "\n");
+    print("loose variables seen apart: ", apart > 0, "\n");
+}
+
+// targets: baremetal
+// out: torn: 0, by the handler: 0
+// out: updates lost: 0
+// out: loose variables seen apart: true

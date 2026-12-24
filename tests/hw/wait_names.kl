@@ -1,0 +1,27 @@
+// `wait` stays an ordinary name: in the operands of a wait too, where `wait`
+// before `within`, `ms` or `s` is a variable (the review of HQ1, m1). In
+// brackets there it is a queue's wait again.
+use board;
+
+shared queue q: [4]u8;
+shared queue s: [4]u8;
+
+every 1 ms {
+    q.push(1);
+    s.push(2);
+}
+
+fn main() {
+    let wait: u16 = 5;
+    print((wait change Board.switches within wait ms).is_some());
+    print(" ", (wait change Board.switches from wait within 5 ms).is_some());
+    print(" ", (wait change Board.switches from wait within wait ms).is_some());
+    print(" ", (wait q within wait s).unwrap());
+    print(" ", (wait q within(wait + 1) * wait ms).unwrap());
+    print(" ", (wait q within { wait s } s).unwrap());
+    print(" ", wait s, " ", wait, "\n");
+}
+
+// mock: 0xf0040008=5
+// targets: x86
+// out: false false false 1 1 1 2 5

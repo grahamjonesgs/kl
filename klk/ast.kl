@@ -204,6 +204,8 @@ pub struct GlobalDecl {
     attrs: List,
     extern_: Option<Span>,
     owner: Option<Ident>,
+    /// `shared queue NAME: [N]T;`: `ty` is `[N]T`, and `init` an empty array literal nothing reads.
+    queue: bool,
 }
 
 /// An attribute's value, the string after `=` (a symbol of its bytes), and its span.
@@ -601,6 +603,7 @@ pub enum ExprKind {
     /// `wait change REG [from OLD] [within T ms|s else { ... }]`, a `WaitChange` id: wait until
     /// a register or field differs from OLD (or from its value when the wait starts); the
     /// value is the new value, or the `else` block's on a timeout.
+    /// Also `wait QUEUE` (`WaitChange.queue`): the queue's oldest event, waiting if it is empty.
     WaitChange(i64),
     /// `e?` (milestone O): the value in `Some(x)` or `Ok(x)`; on `None` or `Err(e)` the
     /// function returns that at once.
@@ -658,8 +661,9 @@ pub struct Within {
 }
 
 pub struct WaitChange {
-    /// `Dev.reg` or `Dev.reg.field`.
+    /// `Dev.reg` or `Dev.reg.field`; a queue's name if `queue`.
     reg: i64,
+    queue: bool,
     from: Option<i64>,
     within: Option<Within>,
 }
@@ -1492,7 +1496,7 @@ impl Ast {
                     }
                     None => None,
                 };
-                ExprKind.WaitChange(put(&self.waits, WaitChange { reg: reg, from: from, within: within }))
+                ExprKind.WaitChange(put(&self.waits, WaitChange { reg: reg, from: from, within: within, queue: x.queue }))
             }
             ExprKind.Try(a) => ExprKind.Try(self.clone_expr(a)),
             ExprKind.IfLet(p, a, b, els) => {

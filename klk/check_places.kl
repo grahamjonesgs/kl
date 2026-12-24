@@ -1564,6 +1564,9 @@ impl Ck {
         // Only this access is the place written (milestone Q2).
         let store = self.union_store;
         self.union_store = false;
+        if let Some(q) = self.queue_named(base) {
+            return self.queue_field(q, field, span);
+        }
         if let Some(x) = self.type_base(base, field, expected, span) {
             return x;
         }
@@ -2068,14 +2071,6 @@ impl Ck {
         }
     }
 
-    /// `shared_no_view`: a pointer or slice into a `shared` variable.
-    fn shared_no_view(var self, p: i64, span: Span, what: str) {
-        let Some(id) = self.shared_var(p) else { return };
-        let name = self.g.globals[id].name.clone();
-        self.diags.push(Diag.error(span, format("can't ", what, " the `shared` variable `", name, "`"))
-            .note(None, format("every access to a `shared` variable is volatile, and a pointer or slice would lose that; copy the value into a local first")));
-    }
-
     /// `misaligned_no_view`: a pointer or slice into a field of a packed
     /// struct.
     fn misaligned_no_view(var self, p: i64, span: Span, what: str) {
@@ -2088,17 +2083,10 @@ impl Ck {
             .help(format("copy it into a local first (`let v = x.", fname, ";`), and write it back with an assignment")));
     }
 
-    /// The `shared` place `p` (`shared_no_view`), else the packed field
-    /// (`misaligned_no_view`), reported; with `both` (a slice: the check
-    /// goes on after either) each, and false. True when one was reported
-    /// and the caller stops.
+    /// The packed field `p` (`misaligned_no_view`), reported: true, unless `both` (a slice: the
+    /// check goes on after it). (A view of a `shared` variable is races.kl's to judge: it is
+    /// allowed in `critical` and in handlers.)
     fn no_view(var self, p: i64, span: Span, what: str, both: bool) -> bool {
-        if self.shared_var(p).is_some() {
-            self.shared_no_view(p, span, what);
-            if !both {
-                return true;
-            }
-        }
         if self.misaligned_at(p).is_some() {
             self.misaligned_no_view(p, span, what);
             return !both;
@@ -2106,8 +2094,8 @@ impl Ck {
         false
     }
 
-    /// `addr_of`'s places with no address: a register's value, a `shared`
-    /// variable and a packed field (true when reported).
+    /// `addr_of`'s places with no address: a register's value and a packed
+    /// field (true when reported).
     fn addr_no_view(var self, p: i64, xspan: Span) -> bool {
         if let hir.ExprKind.RegRead(_) = self.kind_of(p) {
             self.error(xspan, format("a device register has no address to point to (each use reads the register)"));
@@ -2116,8 +2104,7 @@ impl Ck {
         self.no_view(p, xspan, "point to", false)
     }
 
-    /// `slice`'s: a slice of a `shared` variable or a packed field is
-    /// reported, and the slice goes on.
+    /// `slice`'s: a slice of a packed field is reported, and the slice goes on.
     fn slice_no_view(var self, p: i64, bspan: Span) {
         self.no_view(p, bspan, "slice", true);
     }

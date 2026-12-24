@@ -26236,3 +26236,137 @@ The server's jobs compared: 2,364 of 5,873, all those that complete after `use X
 their own, rename, or open several documents, and 800 at random of the others. One of the first 300 at random differed
 (lib/prelude.kl); lib/'s and the programs' with modules were added for it, and none of the next 500 did. `klc doc`'s
 jobs were all compared. The whole runs are the next integration's.
+
+## 163. HW-B: shared structs and the event queue (2026-12-24)
+
+Steps R2 and HQ1 to HQ3 of the interrupt design (~/.cache/kl-hw1/design.md), branch `hw-b` from int20
+87629268. The user's decisions are §156's, and: a full queue drops the new event, counts it in
+`events.lost`, and `push` returns false.
+
+### 163.1 R2: shared structs, and views of shared variables
+
+A `shared` variable may hold structs, tuples, enums with values and arrays of them, with no owner, view,
+function value or `Drop` at any depth (check.kl `shareable`). In the main program's open code (§156.3's:
+where a handler may come in) races.kl refuses any use of such a variable, one field or an atomic
+operation on one too, and any view of any `shared` variable: `&x`, `x[..]`, a method that takes one. Both
+hold whatever the handlers do, and without one (`handler_checks` runs `races` then too), as "can't point
+to a `shared` variable" did in every program. The checker's own refusals of views went.
+
+**A view must end before its `critical`.** graph.kl emits `Ev.Reopen` where the outermost `critical` of a
+function restores the interrupts, on every way out, and after the condition of a `wait until` that
+sleeps. There loans.kl `past_critical` refuses a view of a `shared` variable that was taken inside and is
+still live. It isn't a write event, as the design had it: a write would have become an effect of the
+function, and its callers' views would have clashed with it. A nested `critical` emits none: its end
+leaves the handlers held off.
+
+**The lowering.** A struct is copied by an ordinary memcpy, but still into a temporary of its own, as
+arrays are: `critical { last }` must not give out the variable's address, to be read after the
+interrupts are back on. Scalars and arrays of them stay volatile. A slice of a shared array is now one of
+the array, not of a copy. **With LTO between the program and klrt.c this must be looked at again**: that
+`kl_irq_disable` and `kl_irq_restore` can't be seen into is what keeps the copy between them.
+
+Records: none stored yet. No IR of an existing program may change.
+
+Found while testing: `critical { ring } == x` was refused, since `==` holds its left side's place while
+the right side runs. A `critical`'s value is copied before its end (lower.kl `block_value`), whatever it
+is read through, so graph.kl `tail_places` doesn't look into one (tests/run/shared_structs.kl `copies`).
+
+**After the review** (merge after fixes; 780531c2). Its major finding was in the advice: "copy it in
+`critical`" for each of `p.lo` and `p.hi` gave two copies of two moments, accepted and torn (181 of 500
+ticks). Where the function (its closures too) reads the variable in another place, `only_held` now says
+to copy the whole once, and offers no fix; `sh6.py applyfix` fails a fix that would (`torn`; 9 of them
+with 780531c2's klc on tests/fail/shared_*.kl, none now). Two functions that read a field each aren't
+seen; the guide says so. An assignment whose value calls a function gets "work the value out first", for
+the function may wait (tests/fail/shared_parts.kl).
+
+New fields other modules use, for private fields: none. (`Ev.Reopen` is an enum's variant; races.kl's
+and contexts.kl's new fields are their own.)
+
+### 163.2 The older "must be `shared`" rule: what judging it on the instances takes
+
+`contexts` judges it after the check, on the generic functions, from `Facts.reads` and `writes`. It
+misses an unshared variable changed in a closure given to a generic function or in a method called
+through a trait object, and takes every implementation for a type parameter's. races.kl's walk of the
+instances after mono already has the calls and which functions a handler reaches. It would need:
+
+- the uses of unshared, mutable globals there too (it looks only at `shared` ones), and this rule's
+  choice of the two places to show;
+- `ck.shareable` for the quick fix, which must then be worked out before mono, for each global;
+- each error once, not once per instance (races.kl does so by place).
+
+It would then come after the loans and only in a program without other errors. tests/fail/ffi_handler_c.kl
+has it beside a heap error, so that program must be split in two; ffi_shared_via_c.kl, irq_globals.kl
+and test_roots.kl keep their lines. The server's fix (unit.rs `quick_fix_shared` and the session
+quick_fix_shared.log) needs the server to run mono for it, as it does for races. Programs refused now
+through a type parameter no instance of which writes would be accepted, and closures' and trait objects'
+races refused: a change in what is accepted, so the user's to decide.
+
+### 163.3 HQ1: `shared queue`
+
+`shared queue events: [N]T;`, `events.push(e)`, `.pop()`, `.len`, `.lost` and `wait events`
+(check_machine.kl "`shared queue`").
+
+- **The type** is a tuple, `(queue.Ends, [N]T)` (names.kl `queue_type`), all zeroes; no program can write
+  or see it, since the queue's name isn't a value (`queue_value`). A push or pop is a call of lib/queue.kl's
+  `put` or `get` on views of the two parts, in `critical` unless the code is already in one or in a
+  handler. The pushed value goes into a hidden local first. `.len` and `.lost` are one volatile read.
+- **`wait q`** is made as syntax nodes, `loop { wait until q.len > 0; if let Some(e) = q.pop() { break e; } }`,
+  and checked as such, so every later stage sees forms it knows. It is a `WaitChange` with `queue` set.
+- **lib/queue.kl** is loaded, as `$queue`, only when a file of the program declares a queue: no other
+  program's IR changes. `use queue;` is still the program's own module.
+- **Where it could never end**: in a handler and in `critical` (the checker), in functions they call and
+  in a program without handlers (contexts.kl `deadlock`), and where no handler pushes to `q` (races.kl, on
+  the instances: a handler's push is a writable slice of the queue).
+- **Size** on bare metal at -O2: 128 bytes of code more than one shared struct and a flag. The indexes
+  aren't checked; `put` keeps its index in u32 so that LLVM sees that the checks of `p[i..i + 1]` can't fail
+  (as i64 they brought in 3.3 KB of panics).
+
+### 163.4 HQ2: `wait q within T`
+
+- **Not syntax nodes this time** but one call of lib/queue.kl's `next` (check_machine.kl `wait_within`):
+  look and take in `critical`, else sleep in it (`kl_irq_wait_until` lets the handlers in) until the
+  deadline, made once. With `else` a `match` on its Option. No new form in the HIR, so no later stage
+  changed but the two that look for waits: contexts.kl and races.kl know `next` by its name (`Cx.next`).
+- **The design had** a timed `WaitSharedFor` in the HIR and a C function that looks at a pointer. The call
+  needs neither, and gives the same to a program's author.
+- **klrt.c**: `kl_irq_deadline` and `kl_irq_wait_until`. Hosted: HOST_CLOCK and pselect with SIGALRM let in.
+  Bare metal: WAIT has no timeout, so it is used only while the timer (unmasked) is sure to interrupt
+  before the deadline; else it returns, and `next` looks again. Only lib/queue.kl may declare
+  `kl_irq_` functions (collect.kl).
+- **Where it could only time out** it is refused like `wait q`, with those words.
+- Tests: tests/run/queue_within.kl, tests/hw/irq_queue_within.kl (0, shorter than a tick, longer, timer
+  masked), tests/hw/debounce.kl (the mock), debounce_board.kl (the emulator), tests/fail/queue_within*.kl;
+  examples/debounce.kl. **Not tested**: macOS's pselect, and the board (its Linux, its timer, and what a
+  `critical` costs there).
+
+### 163.5 HQ3: the language server, klc doc and the editors
+
+- **Hover**: a queue shows its declaration, `shared queue events: [8]Event`; `push`, `pop`, `len` and
+  `lost` the built-ins' page's texts (docb.kl, a new group "Shared queues", with `wait q`). The checker
+  records them as `queue.push` and so on.
+- **Completion** after `q.` offers those four (its type's `0`, `1` and `clone` before); `queue` is a keyword.
+- **klc doc** writes the declaration without an initial value; doc examples may hold a `shared queue` at
+  their top. The VS Code and vim grammars know `shared queue` and `wait NAME`.
+- **The stored answers** of the server and the docs change where they list the keywords or the built-ins.
+
+New fields other modules use, for private fields: `GlobalDecl.queue`, `WaitChange.queue` (ast.kl),
+`GlobalSig.queue` (names.kl), `GlobalInfo.queue` (ide.kl). In lib/queue.kl every field of `Ends` stays private: only that file and klc's
+checker, which goes by the field's number, touch them.
+
+### 163.6 After the review of HQ1 to HQ3 (bc0ecfd3)
+
+- **M1**: a push or pop in a closure always makes its own `critical` (`queue_call`): the closure may be
+  written in `critical` or a handler and called elsewhere. It is the only code made by where it is
+  *written*. The rest that looks at `f.critical` refuses waits, on the safe side. R1's and R2's rules judge a
+  closure where it is called; `defer`red code and drops inside `critical` run before the restore (read in the IR).
+- **m1**: `wait` before `within`, `ms` or `s` in a wait's `from` and `within` operands is a variable's name again
+  (parser.kl `in_wait`; not inside brackets there).
+- **m2**: `kl_irq_wait_until` sleeps on bare metal only if INT_VEC0 is set too.
+- **m3**: a wait's form is recorded (contexts.kl `WaitForm`); no text is searched.
+- **Not done**: after `wait ` completion doesn't list the queues first.
+- **A wait in a `Drop`** that `critical`, a handler or a program without a handler runs hung, and is an error
+  now (races.kl `hung`; `wait until` too, which klc accepted before HQ1). contexts.kl's check walks the program
+  before the drops are planned; this one uses races.kl's links, and only calls that surely come.
+- **A hole in R1's and R2's rules**, found while checking M1's kind: `let f = critical { pick() }; f();`, where
+  `pick` gives a function that updates a shared variable, was accepted. A function named as a value anywhere in the
+  main program's code now counts as called in open code (races.kl `Link.value`), as one named in `main` did.

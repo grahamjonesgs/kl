@@ -1,0 +1,37 @@
+// `wait q within T` on bare metal (HQ2): the time is kept to the clock's
+// millisecond with the timer on (asleep between its ticks), for a time
+// shorter than a tick, and with the timer masked.
+use board;
+
+shared queue q: [2]u32;
+shared var send: bool = false;
+
+every 10 ms {
+    if send { q.push(5); }
+}
+
+// How many ms `wait q within ms` takes, over `ms`.
+fn over(ms: u64) -> i64 {
+    let start = Timer.clock_ms;
+    let r = wait q within ms ms;
+    let took = Timer.clock_ms - start;
+    if r.is_some() { return -100; }
+    took as i64 - ms as i64
+}
+
+fn main() {
+    print(over(0), " ", over(1), " ", over(3), " ", over(10), " ", over(35), " ", over(100), "\n");
+    Timer.mask.timer = 0;
+    print(over(0), " ", over(4), " ", over(25), "\n");
+    Timer.mask.timer = 1;
+    send = true;
+    let start = Timer.clock_ms;
+    let r = wait q within 1 s;
+    print(r, " ", Timer.clock_ms - start <= 11, "\n");
+    send = false;
+}
+
+// targets: baremetal
+// out: 0 0 0 0 0 0
+// out: 0 0 0
+// out: Some(5) true

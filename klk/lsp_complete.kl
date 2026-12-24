@@ -43,9 +43,9 @@ use lsp_complete_traits.{Toks, tokens, probe, label_of, has_label, push_new, ite
 // `VARIANTS` of the built-in enums, the eight `BOUNDS`, the `SLICE_METHODS` that sort or filter in
 // place, and the `f64` constants. check.kl has its own copy of the `f64` constants and their
 // integer ones: a change to one is a change to both.
-pub let KEYWORDS: [39]str = [
+pub let KEYWORDS: [40]str = [
     "fn", "let", "var", "if", "else", "while", "loop", "for", "in", "break", "continue", "return", "struct", "as", "true", "false", "defer", "null", "const",
-    "enum", "match", "box", "unsafe", "raw", "use", "pub", "device", "reg", "interrupt", "shared", "every", "critical", "wait", "until", "change", "from", "within",
+    "enum", "match", "box", "unsafe", "raw", "use", "pub", "device", "reg", "interrupt", "shared", "queue", "every", "critical", "wait", "until", "change", "from", "within",
     "test", "union",
 ];
 pub let TYPES: [14]str = ["i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "f64", "bool", "str", "String", "Option", "Result"];
@@ -932,10 +932,7 @@ fn complete(a: *Analysis, uri: str, off0: i64, target: str) -> [dyn]Json {
         }
         let Some(l) = item_label(a, gname[..]) else { continue };
         let k = if a.index.globals[gi].mutable { CI_VARIABLE } else { CI_CONSTANT };
-        let ty = match a.index.globals[gi].ty {
-            Some(x) => show(a, x),
-            None => [],
-        };
+        let ty = lsp_common.global_type(a, gi).unwrap_or([]);
         let doc = doc_comment(a, a.index.globals[gi].span);
         out.push(item(l[..], k, ty, doc[..]));
     }
@@ -1662,14 +1659,31 @@ fn pub_items(a: *Analysis, m: i64) -> [dyn]Json {
     out
 }
 
+/// The key of `x` in the module this file calls `m`.
+fn queue_key(a: *Analysis, m: str, x: str) -> String {
+    if let Some(u) = a.mm.used(a.home(), m) {
+        if let Some(d) = u.dep {
+            return format(a.mm.list[d].name, ".", x);
+        }
+    }
+    format(m, ".", x)
+}
+
+/// What a `shared queue` of `elem`s does, after `q.`.
+fn queue_items(elem: str) -> [dyn]Json {
+    var out: [dyn]Json = [];
+    out.push(item("push", CI_METHOD, format("push(e: ", elem, ") -> bool"), builtin_doc("queue.push")[..]));
+    out.push(item("pop", CI_METHOD, format("pop() -> Option<", elem, ">"), builtin_doc("queue.pop")[..]));
+    out.push(item("len", CI_PROPERTY, format("i64"), builtin_doc("queue.len")[..]));
+    out.push(item("lost", CI_PROPERTY, format("u32"), builtin_doc("queue.lost")[..]));
+    out
+}
+
 /// The type of the top-level variable keyed `key`, shown ("" if it has none).
 fn global_type(a: *Analysis, key: str) -> String {
     for g in 0..a.index.globals.len {
         if a.index.globals[g].name[..] == key {
-            if let Some(x) = a.index.globals[g].ty {
-                return show(a, x);
-            }
-            return [];
+            return lsp_common.global_type(a, g).unwrap_or([]);
         }
     }
     []
@@ -1963,6 +1977,18 @@ fn complete_member(a: *Analysis, uri: str, pdot: i64, poff: i64, target: str) ->
                         }
                     }
                 }
+            }
+        }
+    }
+    // `q.` of a `shared queue`: what it does.
+    if root_ok && chain.len <= 2 {
+        let key = if chain.len == 2 { queue_key(a, root[..], chain[1][..]) } else if a.mm.list.len > 0 { a.mm.key(&a.sy, root[..], pdot) } else { root.clone() };
+        for g in 0..a.index.globals.len {
+            if a.index.globals[g].name != key {
+                continue;
+            }
+            if let Some((_, e)) = lsp_common.queue_of(a, g) {
+                return queue_items(show(a, e)[..]);
             }
         }
     }

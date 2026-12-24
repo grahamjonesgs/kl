@@ -1,0 +1,25 @@
+// `wait q` in code that `critical` or a handler calls: nothing can arrive (HQ1).
+shared queue q: [4]u8;
+shared queue r: [4]u8;
+
+fn next() -> u8 { wait q }
+
+fn other() -> u8 { wait r }
+
+fn safe() -> u8 { other() }
+
+every 1 ms {
+    q.push(1);
+    r.push(next());
+}
+
+fn main() {
+    let c = next();
+    let d = critical { safe() };
+}
+
+// error: queue_wait_calls.kl:5:19: error: this `wait` can never end: it waits for a handler's `push`, but it is called from the `every` handler, which runs with interrupts off
+// error: = note: `QUEUE.pop()` takes an event without waiting
+// error: queue_wait_calls.kl:11:1: note: `next` is called here
+// error: queue_wait_calls.kl:7:20: error: this `wait` can never end: it waits for a handler's `push`, but it is called inside `critical`, where interrupts are off
+// error: = note: `QUEUE.pop()` takes an event without waiting

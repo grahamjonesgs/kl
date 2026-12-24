@@ -11,13 +11,19 @@ part of contexts;
 // - `x op= e`, and `x = e` where `e` itself reads `x`, are refused if a handler writes `x`: the
 //   handler's write between the read and the write is lost;
 // - reading a whole array is refused if a handler writes it, and writing one if a handler uses it:
-//   either side could see it half done.
+//   either side could see it half done;
+// - any use of a variable that holds structs (tuples, enums with values) is refused, and any view
+//   of a `shared` variable (R2), whatever the handlers do. That a view taken in `critical` ends
+//   before it does is the borrow check's (loans.kl `past_critical`).
+//
+// A `shared queue`'s operations are safe wherever they are (check_machine.kl puts each in `critical`),
+// and its length is one number; but a `wait` for one that no handler pushes to is refused here.
 //
 // Judged after monomorphization, on the instances: there the drops' plans say what is dropped and
 // where, `impl_fns` which function an operation runs, and the vtables what a call through a trait
 // object may reach, so no worst case is needed. (A function named as a value may be called
-// anywhere: it counts as called in open code.) Nothing is walked in a program without a handler or
-// without a `shared` variable, and else only the functions the program reaches.
+// anywhere: it counts as called in open code.) Nothing is walked in a program without a `shared`
+// variable, and else only the functions the program reaches.
 //
 // The walk (contexts.kl `block`, `expr`, `place`) records each function's uses of the `shared`
 // variables, its calls (`Link`), and the operations and drops that may run the program's `impl`s
@@ -44,6 +50,11 @@ struct Use {
     array: bool,
     /// An atomic operation's.
     atomic: bool,
+    /// A view of it is taken (a slice: `sliced`), `kind` what may be done through that.
+    view: bool,
+    sliced: bool,
+    /// A part of a struct: the span of that struct's place (`ring[i]` of `ring[i].at`).
+    part: Option<Span>,
     /// The place; an assignment's value too.
     span: Span,
     value: Span,
@@ -51,6 +62,8 @@ struct Use {
     int: bool,
     /// Does the statement wait (then no fix wraps it)?
     waits: bool,
+    /// Does an assignment's value call a function (which may)?
+    calls: bool,
     /// An atomic `store` or `swap` whose argument reads the variable: the whole call.
     call: Option<Span>,
     /// For an update by `=`, `store` or `swap`: where its value reads the variable.
@@ -59,11 +72,19 @@ struct Use {
     within: i64,
 }
 
+/// `wait q` or `wait q within ...`.
+struct QueueWait {
+    id: i64,
+    form: WaitForm,
+    span: Span,
+}
+
 /// A function that may be called, and where. `held`: called where no handler can come in; false
 /// for a function named as a value, which may be called later. `sure`: false if it is only one of
 /// those that may be called there (a function value, a trait object of several types, C's calls).
-/// `how`: for a `Drop`, what runs it.
+/// `how`: for a `Drop`, what runs it. `value`: a function named as a value.
 struct Link {
+    value: bool,
     f: i64,
     held: bool,
     sure: bool,
@@ -91,12 +112,15 @@ struct RaceFacts {
     lspans: [dyn]Span,
     lnames: [dyn]String,
     uses: [dyn]Use,
+    waits: [dyn]QueueWait,
+    /// Every wait that only a handler ends (`Facts.waits`).
+    sleeps: [dyn]Wait,
     links: [dyn]Link,
     ops: [dyn]Op,
 }
 
 fn new_race_facts() -> RaceFacts {
-    RaceFacts { held: 0, part_of: -1, ltys: [], lspans: [], lnames: [], uses: [], links: [], ops: [] }
+    RaceFacts { held: 0, part_of: -1, ltys: [], lspans: [], lnames: [], uses: [], waits: [], sleeps: [], links: [], ops: [] }
 }
 
 // ---- races: the walk's records ----
@@ -116,7 +140,7 @@ fn uses_len(x: *const Facts) -> i64 {
 /// Function `f` is called (`called`) or named as a value at `span`.
 fn link(x: *Facts, f: i64, called: bool, span: Span) {
     if x.race.len > 0 && f >= 0 {
-        x.race[0].links.push(Link { f: f, held: called && x.race[0].held > 0, sure: called, span: span, how: [] });
+        x.race[0].links.push(Link { value: !called, f: f, held: called && x.race[0].held > 0, sure: called, span: span, how: [] });
     }
 }
 
@@ -124,7 +148,7 @@ fn link(x: *Facts, f: i64, called: bool, span: Span) {
 fn link_any(x: *Facts, fs: []const i64, span: Span) {
     for f in fs {
         if x.race.len > 0 && f >= 0 {
-            x.race[0].links.push(Link { f: f, held: x.race[0].held > 0, sure: fs.len == 1, span: span, how: [] });
+            x.race[0].links.push(Link { value: false, f: f, held: x.race[0].held > 0, sure: fs.len == 1, span: span, how: [] });
         }
     }
 }
@@ -230,7 +254,7 @@ fn run_impls(p: *hir.Program, x: *Facts, o: *const Op, ty: i64, sure: bool, seen
     for mi in 0..p.tys.traits.defs[o.tr].methods.len {
         let key = hir.ImplFnKey { tr: o.tr, m: mi, ty: ty };
         if let Some(f) = p.impl_fns.get(&key) {
-            x.race[0].links.push(Link { f: *f, held: o.held, sure: sure && !other && !found, span: o.span, how: o.how.clone() });
+            x.race[0].links.push(Link { value: false, f: *f, held: o.held, sure: sure && !other && !found, span: o.span, how: o.how.clone() });
             found = true;
         }
     }
@@ -288,10 +312,26 @@ fn shared_root(h: *const Hir, t: *Tys, c: *const Cx, p: i64) -> i64 {
     if g >= 0 && g < c.shared.len && c.shared[g] { g } else { -1 }
 }
 
+/// The place of the outermost struct that place `p` is a part of.
+fn part_of(h: *const Hir, p: i64) -> Option<Span> {
+    var x = p;
+    var s: Option<Span> = None;
+    loop {
+        match h.exprs[x].kind {
+            ExprKind.Field(b, _) => {
+                x = b;
+                s = Some(h.exprs[b].span);
+            }
+            ExprKind.Index(b, _) => x = b,
+            _ => return s,
+        }
+    }
+}
+
 fn a_use(h: *const Hir, t: *Tys, x: *const Facts, id: i64, kind: UseKind, p: i64) -> Use {
     let span = h.exprs[p].span;
     let ty = h.exprs[p].ty;
-    Use { id: id, kind: kind, held: x.race[0].held > 0, array: is_array(t, ty), atomic: false, span: span, value: span, op: None, int: t.is_int(ty), waits: false, within: -1, call: None, read: span }
+    Use { id: id, kind: kind, held: x.race[0].held > 0, array: is_array(t, ty), atomic: false, view: false, sliced: false, part: part_of(h, p), span: span, value: span, op: None, int: t.is_int(ty), waits: false, calls: false, within: -1, call: None, read: span }
 }
 
 /// Expression `e` before its children: a use of a `shared` variable.
@@ -323,15 +363,48 @@ fn race_expr(h: *const Hir, t: *Tys, c: *const Cx, x: *Facts, e: i64) {
                 }
             }
         }
-        // (No view of a `shared` variable is allowed; were one, it could write.)
         ExprKind.AddrOf(q) => {
-            let g = shared_root(h, t, c, q);
-            if g >= 0 && !part {
-                x.race[0].uses.push(a_use(h, t, x, g, UseKind.Write, q));
+            if !part {
+                viewed(h, t, c, x, e, q, false);
+            }
+        }
+        ExprKind.Slice(q, _) => viewed(h, t, c, x, e, q, true),
+        // (`wait q within ...`.)
+        ExprKind.Call(f, _, vals, _) => {
+            if c.next[f] {
+                if let ExprKind.AddrOf(q) = h.exprs[h.ids[vals.start]].kind {
+                    x.race[0].waits.push(QueueWait { id: global_root(h, t, q), form: WaitForm.Within, span: h.exprs[e].span });
+                }
+            }
+        }
+        // (`wait q`'s: the condition has its span, `wait until`'s is inside it.)
+        ExprKind.WaitShared(v) => {
+            if h.exprs[v].span == h.exprs[e].span {
+                if let ExprKind.Binary(_, n, _) = h.exprs[v].kind {
+                    if let ExprKind.Cast(l) = h.exprs[n].kind {
+                        x.race[0].waits.push(QueueWait { id: global_root(h, t, l), form: WaitForm.Queue, span: h.exprs[e].span });
+                    }
+                }
             }
         }
         _ => {}
     }
+}
+
+/// `e`, a view of place `p`.
+fn viewed(h: *const Hir, t: *Tys, c: *const Cx, x: *Facts, e: i64, p: i64, sliced: bool) {
+    let g = shared_root(h, t, c, p);
+    if g < 0 {
+        return;
+    }
+    let only_read = match t.ty(h.exprs[e].ty) {
+        Type.Ptr(_, View.Const) | Type.Slice(_, View.Const) | Type.Str => true,
+        _ => false,
+    };
+    var u = a_use(h, t, x, g, if only_read { UseKind.Read } else { UseKind.Write }, p);
+    u.view = true;
+    u.sliced = sliced;
+    x.race[0].uses.push(u);
 }
 
 /// `p = v`; the uses from `from` on are `v`'s.
@@ -345,6 +418,7 @@ fn assigned(h: *const Hir, t: *Tys, c: *const Cx, x: *Facts, p: i64, v: i64, fro
     var u = a_use(h, t, x, g, if r.is_some() { UseKind.Update } else { UseKind.Write }, p);
     u.value = h.exprs[v].span;
     u.waits = waits_in(h, v);
+    u.calls = calls_in(h, v);
     if let Some(s) = r {
         u.read = s;
     }
@@ -397,6 +471,7 @@ fn updated(h: *const Hir, t: *Tys, c: *const Cx, x: *Facts, op: ast.BinOp, p: i6
     u.value = h.exprs[v].span;
     u.op = Some(op);
     u.waits = waits_in(h, v);
+    u.calls = calls_in(h, v);
     x.race[0].uses.push(u);
 }
 
@@ -406,6 +481,18 @@ fn waits_in(h: *const Hir, v: i64) -> bool {
     for e in xs.iter() {
         match h.exprs[*e].kind {
             ExprKind.WaitShared(_) | ExprKind.WaitPoll(_) | ExprKind.RegWait(_) => return true,
+            _ => {}
+        }
+    }
+    false
+}
+
+fn calls_in(h: *const Hir, v: i64) -> bool {
+    var xs: [dyn]i64 = [];
+    walk_expr(h, v, &xs);
+    for e in xs.iter() {
+        match h.exprs[*e].kind {
+            ExprKind.Call(_, _, _, _) | ExprKind.CallIndirect(_, _) | ExprKind.DynCall(_, _, _, _) => return true,
             _ => {}
         }
     }
@@ -434,24 +521,45 @@ fn reach_links(facts: []const RaceFacts, roots: []const i64, open_only: bool, su
     for f in roots {
         r.root(&todo, f);
     }
-    var qi = 0;
-    while qi < todo.len {
-        let f = todo[qi];
-        qi += 1;
-        for l in facts[f].links.iter() {
-            if (open_only && l.held) || (sure_only && !l.sure) {
-                continue;
+    r.follow(&todo, facts, open_only, sure_only, exports, extern_);
+    if open_only {
+        // A function named as a value in code that runs in `critical` may be called after it.
+        let any = reach_links(facts, roots, false, false, exports, extern_);
+        for f in 0..n {
+            if any.seen[f] && !r.seen[f] {
+                for l in facts[f].links.iter() {
+                    if l.value {
+                        r.met(&todo, f, l);
+                    }
+                }
             }
-            r.met(&todo, f, l);
-            if extern_[l.f] && !sure_only {
-                for e in exports {
-                    let le = Link { f: e, held: l.held, sure: false, span: l.span, how: [] };
-                    r.met(&todo, f, &le);
+        }
+        r.follow(&todo, facts, open_only, sure_only, exports, extern_);
+    }
+    r
+}
+
+impl Reach {
+    /// The functions reached from those in `todo`, added to it.
+    fn follow(var self, todo: *[dyn]i64, facts: []const RaceFacts, open_only: bool, sure_only: bool, exports: []const i64, extern_: []const bool) {
+        var qi = 0;
+        while qi < todo.len {
+            let f = todo[qi];
+            qi += 1;
+            for l in facts[f].links.iter() {
+                if (open_only && l.held) || (sure_only && !l.sure) {
+                    continue;
+                }
+                self.met(todo, f, l);
+                if extern_[l.f] && !sure_only {
+                    for e in exports {
+                        let le = Link { value: false, f: e, held: l.held, sure: false, span: l.span, how: [] };
+                        self.met(todo, f, &le);
+                    }
                 }
             }
         }
     }
-    r
 }
 
 fn new_reach(n: i64) -> Reach {
@@ -490,6 +598,12 @@ impl Reach {
 /// that uses it. (A number is `2 * k` for what handler `k` surely runs, `2 * k + 1` for what it may
 /// run: `Link.sure`; the sure ones first.)
 struct ByHandler {
+    /// Does the variable hold structs (tuples, enums with values)?
+    parts: bool,
+    /// Is it a `shared queue`?
+    queue: bool,
+    /// Does a handler push to it (a queue)?
+    pushed: bool,
     writer: i64,
     wspan: Span,
     wfn: i64,
@@ -574,14 +688,15 @@ fn races(p: *hir.Program, h: *const Hir, info: []const HInfo, out: *Diags) {
         block(h, &p.tys, &c, &x, p.funcs[f].body);
         resolve(p, h, &x);
         facts[f] = x.race.remove(0);
+        facts[f].sleeps = take(&x.waits);
         for l in facts[f].links.iter() {
             all.root(&todo, l.f);
         }
     }
     let none = Span { lo: 0, hi: 0 };
     var by: [dyn]ByHandler = [];
-    for _ in 0..p.globals.len {
-        by.push(ByHandler { writer: -1, wspan: none, wfn: -1, user: -1, uspan: none, ufn: -1 });
+    for i in 0..p.globals.len {
+        by.push(ByHandler { queue: queue_global(&p.tys, &p.globals[i]), parts: shared_parts(&p.tys, &p.globals[i]), pushed: false, writer: -1, wspan: none, wfn: -1, user: -1, uspan: none, ufn: -1 });
     }
     var hreach: [dyn]Reach = [];
     for k in 0..2 * p.handlers.len {
@@ -592,6 +707,8 @@ fn races(p: *hir.Program, h: *const Hir, info: []const HInfo, out: *Diags) {
             }
             for u in facts[f].uses.iter() {
                 let b = &by[u.id];
+                // (lib/queue.kl's `put` takes a view of the events it may write, `get` one it may not.)
+                b.pushed = b.pushed || (u.sliced && u.kind == UseKind.Write);
                 if u.kind != UseKind.Read && (b.writer < 0 || (k % 2 == 0 && b.writer % 2 == 1) || (b.writer == k && u.span.lo < b.wspan.lo)) {
                     b.writer = k;
                     b.wspan = u.span;
@@ -629,9 +746,28 @@ fn races(p: *hir.Program, h: *const Hir, info: []const HInfo, out: *Diags) {
             found.insert(j, Race { f: f, u: i });
         }
     }
+    var told: [dyn]u32 = [];
+    for f in 0..n {
+        if !all.seen[f] {
+            continue;
+        }
+        for w in fs[f].waits.iter() {
+            if !by[w.id].pushed && !has_u32(told[..], w.span.lo) {
+                told.push(w.span.lo);
+                let q = p.globals[w.id].name[..];
+                out.push(Diag.error(w.span, format("this `wait` can ", w.form.can(), ": no handler pushes to `", q, "`"))
+                    .note(None, format("the main program is waiting here, so only a handler can; `", q, ".pop()` takes an event without waiting")));
+            }
+        }
+    }
+    hung(p, info, fs, &all, hreach[..], roots[..], extern_[..], out);
     for r in found.iter() {
         let u = &fs[r.f].uses[r.u];
         let b = by[u.id];
+        if u.view || b.parts {
+            out.push(path(p, only_held(p, u, &b, used_again(p, fs, r)), &open, r.f, "the main program", ", outside `critical`"));
+            continue;
+        }
         let lost = u.kind == UseKind.Update && b.writer >= 0;
         let k = if lost || u.kind == UseKind.Read { b.writer } else { b.user };
         let may = k % 2 == 1;
@@ -645,6 +781,71 @@ fn races(p: *hir.Program, h: *const Hir, info: []const HInfo, out: *Diags) {
             d = d.note(None, format("it is a read, a change and a write, and the handler can run in between"));
         }
         out.push(path(p, d, &open, r.f, "the main program", ", outside `critical`"));
+    }
+}
+
+/// The waits that can never end which contexts.kl can't see, for it knows no drops: in a function that
+/// a drop (or another operation of a trait) runs in `critical`, in a handler, or in a program without
+/// a handler. (Only calls that surely come: `Link.sure`.)
+fn hung(p: *hir.Program, info: []const HInfo, facts: []const RaceFacts, all: *const Reach, hreach: []const Reach, roots: []const i64, extern_: []const bool, out: *Diags) {
+    var told: [dyn]u32 = [];
+    if p.handlers.len == 0 {
+        for f in 0..facts.len {
+            if all.seen[f] {
+                hung_in(p, facts, all, f, "the program has no interrupt handler or `every` to end it", "the main program", &told, out);
+            }
+        }
+    }
+    for k in 0..p.handlers.len {
+        let r = &hreach[2 * k];
+        for f in 0..facts.len {
+            if r.seen[f] {
+                hung_in(p, facts, r, f, format("it runs in ", info[k].what, ", with interrupts off")[..], info[k].what[..], &told, out);
+            }
+        }
+    }
+    let none: [dyn]i64 = [];
+    let main = reach_links(facts, roots, false, true, none[..], extern_);
+    var r = new_reach(facts.len);
+    var todo: [dyn]i64 = [];
+    for f in 0..facts.len {
+        if main.seen[f] {
+            for l in facts[f].links.iter() {
+                if l.held && l.sure {
+                    r.met(&todo, f, l);
+                }
+            }
+        }
+    }
+    var qi = 0;
+    while qi < todo.len {
+        let f = todo[qi];
+        qi += 1;
+        for l in facts[f].links.iter() {
+            if l.sure {
+                r.met(&todo, f, l);
+            }
+        }
+    }
+    for f in 0..facts.len {
+        if r.seen[f] {
+            hung_in(p, facts, &r, f, "it runs inside `critical`, where interrupts are off", "the main program", &told, out);
+        }
+    }
+}
+
+fn hung_in(p: *hir.Program, facts: []const RaceFacts, r: *const Reach, f: i64, why: str, root: str, told: *[dyn]u32, out: *Diags) {
+    for w in facts[f].sleeps.iter() {
+        if has_u32(told[..], w.span.lo) {
+            continue;
+        }
+        told.push(w.span.lo);
+        let d = if w.form == WaitForm.Until {
+            Diag.error(w.span, format("this `wait until` can never end: ", why))
+        } else {
+            Diag.error(w.span, format("this `wait` can ", w.form.can(), ": ", why))
+        };
+        out.push(path(p, d, r, f, root, "").note(None, format("only an interrupt handler (or `every`) can end the wait")));
     }
 }
 
@@ -679,13 +880,77 @@ fn is_test(p: *const hir.Program, f: i64) -> bool {
 }
 
 fn refused(u: *const Use, by: []const ByHandler) -> bool {
-    if u.held {
+    // (A queue's views are given to lib/queue.kl only, which takes care itself.)
+    if u.held || by[u.id].queue {
         return false;
+    }
+    if u.view || by[u.id].parts {
+        return true;
     }
     match u.kind {
         UseKind.Update => by[u.id].writer >= 0 || (u.array && by[u.id].user >= 0),
         UseKind.Read => u.array && by[u.id].writer >= 0,
         UseKind.Write => u.array && by[u.id].user >= 0,
+    }
+}
+
+/// Does the function of `r` (its closures too) read that variable in another place, in `critical` or
+/// not? For an assignment: does its value read it?
+fn used_again(p: *const hir.Program, facts: []const RaceFacts, r: *const Race) -> bool {
+    let u = &facts[r.f].uses[r.u];
+    let me = fn_base(p, r.f);
+    for f in 0..facts.len {
+        if facts[f].uses.len == 0 || fn_base(p, f) != me {
+            continue;
+        }
+        for o in facts[f].uses.iter() {
+            let inside = u.value.lo <= o.span.lo && o.span.hi <= u.value.hi;
+            if o.id == u.id && o.kind != UseKind.Write && o.span != u.span && (u.kind == UseKind.Read || inside) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// Function `f`'s name, or for a closure the name of the function it is in.
+fn fn_base(p: *const hir.Program, f: i64) -> str {
+    let n = p.funcs[f].name[..];
+    let i = diag.find_from(n, ".{closure", 0);
+    if i >= 0 { n[..i] } else { n }
+}
+
+/// Is `g` a `shared queue`?
+fn queue_global(t: *Tys, g: *const hir.Global) -> bool {
+    match t.ty(g.ty) {
+        Type.Struct(id) => g.shared && is_queue(t, id),
+        _ => false,
+    }
+}
+
+/// Is struct `id` a `shared queue`'s type, `(queue.Ends, [N]T)`?
+fn is_queue(t: *const Tys, id: i64) -> bool {
+    if !t.is_tuple_struct(id) || t.structs[id].fields.len != 2 {
+        return false;
+    }
+    match t.ty(t.structs[id].fields[0].ty) {
+        Type.Struct(e) => t.structs[e].name == "$queue.Ends",
+        _ => false,
+    }
+}
+
+/// Does the `shared` variable `g` hold structs, tuples or enums with values?
+fn shared_parts(t: *Tys, g: *const hir.Global) -> bool {
+    if !g.shared {
+        return false;
+    }
+    var ty = g.ty;
+    loop {
+        match t.ty(ty) {
+            Type.Array(e, _) => ty = e,
+            Type.Struct(_) | Type.Tagged(_) => return true,
+            _ => return false,
+        }
     }
 }
 
@@ -927,4 +1192,74 @@ fn torn_array(p: *const hir.Program, u: *const Use, what: str) -> Diag {
     Diag.error(u.span, format("copying all of `", x, "` can see the handler's update half done: ", what, " it"))
         .help(format("copy it with the handler held off: `", shown, "`, or read one element at a time"))
         .fix(format("copy it in `critical`"), diag.edit1(u.span, copy.clone()), "fix/contexts:torn_array#2")
+}
+
+/// The error for `u`, a view of a `shared` variable or a use of one that holds structs, where a
+/// handler can come in. `again`: `used_again`.
+fn only_held(p: *hir.Program, u: *const Use, b: *const ByHandler, again: bool) -> Diag {
+    let name = hir.shown(p.globals[u.id].name[..]);
+    if u.view {
+        // (`last.clear()`: the view isn't written.)
+        let method = diag.starts_with(text_after(p, u.span.hi), ".");
+        let verb = if method { "call a method on" } else if u.sliced { "slice" } else { "point to" };
+        let d = Diag.error(u.span, format("can't ", verb, " the shared variable `", name, "` here: a handler c", if b.writer >= 0 { "an" } else { "ould" }, " change it meanwhile"));
+        return handler_note(d, b).help(format("do the work inside `critical { ... }`, or copy the value into a local"));
+    }
+    let ty = p.globals[u.id].ty;
+    let kind = match p.tys.ty(ty) {
+        Type.Struct(_) => if p.tys.show(ty)[0] == '(' { "tuple" } else { "struct" },
+        Type.Tagged(_) => "enum",
+        _ => "array of structs",
+    };
+    let writes = u.kind != UseKind.Read && !u.atomic;
+    let end = if writes { assign_end(p, u) } else { u.span.hi };
+    let at = match u.call {
+        Some(s) => s,
+        None => Span { lo: u.span.lo, hi: end },
+    };
+    var d = Diag.error(at, format("the shared ", kind, " `", name, "` can be used only in `critical` or in a handler"));
+    d = handler_note(d, b).note(None, format("it is several values, and a handler can change them between two uses"));
+    if u.waits {
+        return d.help(waits_help(format("`critical { ... }`")));
+    }
+    if writes {
+        let place = short_place(p, u.span, name[..]);
+        if u.calls && !again && !u.waits {
+            let v = short(p, u.value, "...");
+            let op = match u.op {
+                Some(o) => ast.binop_symbol(o),
+                None => "",
+            };
+            return d.help(format("work the value out first (the call may wait, which `critical` can't): `let v = ", v, ";`, then `critical { ", place, " ", op, "= v; }`"));
+        }
+        let st = short(p, at, format(place, " = ...")[..]);
+        return d.help(format("do it with the handler held off: `critical { ", st, "; }`"))
+            .fix(format("hold the handler off with `critical`"), wrap(p, at.lo, end), "fix/contexts:only_held#1");
+    }
+    if u.atomic {
+        return d.help(format("in `critical` plain operations do: `critical { ... }`"));
+    }
+    // A part, with other reads: each in a `critical` of its own would be of two moments.
+    if let Some(w) = u.part {
+        if again {
+            let whole = short_place(p, w, name[..]);
+            let rest = short(p, Span { lo: w.hi, hi: u.span.hi }, ".x");
+            return d.help(format("copy all of it once: `let v = critical { ", whole, " };`, then use `v", rest, "` (parts copied one by one may be of two moments)"));
+        }
+    }
+    let copy = held_expr(p, u.span, text_of(p, u.span).unwrap_or(name[..]));
+    let shown = if copy.len <= 80 && !diag.contains(copy[..], "\n") { copy.clone() } else { held_expr(p, u.span, name[..]) };
+    d.help(format("copy it with the handler held off: `", shown, "`"))
+        .fix(format("copy it in `critical`"), diag.edit1(u.span, copy.clone()), "fix/contexts:only_held#2")
+}
+
+/// Where the handler writes or uses the variable, if one does.
+fn handler_note(d: Diag, b: *const ByHandler) -> Diag {
+    if b.writer >= 0 {
+        d.note(Some(b.wspan), format("the handler ", if b.writer % 2 == 1 { "may write" } else { "writes" }, " it here"))
+    } else if b.user >= 0 {
+        d.note(Some(b.uspan), format("the handler ", if b.user % 2 == 1 { "may use" } else { "uses" }, " it here"))
+    } else {
+        d
+    }
 }

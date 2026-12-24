@@ -1,0 +1,34 @@
+// R2 in a program without a handler (a library's, one under C): the rules for
+// views and for structs are the same.
+
+shared var ok: u32 = 0;
+shared var buf: [4]u8 = [0; 4];
+shared var grid: [2][2]bool = [[false; 2]; 2];
+shared var pair: (u8, u8) = (1, 2);
+
+fn main() {
+    let p = &ok;
+    let q = &buf[1];
+    let r = &grid[0];
+    print(*p, *q, r[1]);
+    print(buf[..3].len);
+    print(pair.0);
+    // Fine: numbers and whole arrays, which no handler writes; `critical`.
+    ok += 1;
+    let copy = buf;
+    let t = copy[..];
+    critical { pair.0 = 3; buf.sort(); }
+    print(t.len, critical { pair });
+}
+
+// error: shared_alone.kl:10:14: error: can't point to the shared variable `ok` here: a handler could change it meanwhile
+// error: = help: do the work inside `critical { ... }`, or copy the value into a local
+// error: shared_alone.kl:11:14: error: can't point to the shared variable `buf` here: a handler could change it meanwhile
+// error: = help: do the work inside `critical { ... }`, or copy the value into a local
+// error: shared_alone.kl:12:14: error: can't point to the shared variable `grid` here: a handler could change it meanwhile
+// error: = help: do the work inside `critical { ... }`, or copy the value into a local
+// error: shared_alone.kl:14:11: error: can't slice the shared variable `buf` here: a handler could change it meanwhile
+// error: = help: do the work inside `critical { ... }`, or copy the value into a local
+// error: shared_alone.kl:15:11: error: the shared tuple `pair` can be used only in `critical` or in a handler
+// error: = note: it is several values, and a handler can change them between two uses
+// error: = help: copy all of it once: `let v = critical { pair };`, then use `v.0` (parts copied one by one may be of two moments)

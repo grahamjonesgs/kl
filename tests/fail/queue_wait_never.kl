@@ -1,0 +1,16 @@
+// `wait q` where nothing can arrive: in `critical` and in a handler (HQ1).
+shared queue q: [4]u8;
+
+every 1 ms {
+    q.push(1);
+    let a = wait q;
+}
+
+fn main() {
+    let c = critical { wait q };
+}
+
+// error: queue_wait_never.kl:6:13: error: this `wait` can never end: interrupts are off in the `every` handler, so nothing can arrive in `q`
+// error: = note: `q.pop()` takes an event without waiting
+// error: queue_wait_never.kl:10:24: error: this `wait` can never end: interrupts are off inside `critical`, so nothing can arrive in `q`
+// error: = note: `q.pop()` takes an event without waiting

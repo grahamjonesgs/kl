@@ -58,6 +58,21 @@ struct HeapUse {
     span: Span,
 }
 
+/// Which form a wait is: `wait until`, `wait q` or `wait q within ...`.
+enum WaitForm { Until, Queue, Within }
+
+impl WaitForm {
+    /// What a wait that nothing can end does.
+    fn can(self) -> str {
+        if *self == WaitForm.Within { "only time out" } else { "never end" }
+    }
+}
+
+struct Wait {
+    span: Span,
+    form: WaitForm,
+}
+
 /// What a function does that matters for handlers: the functions it may call (directly, or as a
 /// value: a function named as a value may be called from wherever the value goes), its uses of the
 /// heap, its reads and writes of top-level variables, its waits on `shared` variables and its
@@ -66,7 +81,7 @@ struct Facts {
     calls: [dyn]i64,
     /// Calls (and function values) inside `critical`.
     crit_calls: [dyn]i64,
-    waits: [dyn]Span,
+    waits: [dyn]Wait,
     mask_writes: [dyn]Span,
     crit: i64,
     heap: [dyn]HeapUse,
@@ -98,6 +113,13 @@ struct Cx {
     shared: [dyn]bool,
     refs: [dyn][dyn]i64,
     vt: [dyn]VtFns,
+    /// By function: is it lib/queue.kl's `next` (`wait q within ...`)?
+    next: [dyn]bool,
+}
+
+/// Is a function named `n` lib/queue.kl's `next`, or an instance of it?
+fn is_next(n: str) -> bool {
+    diag.starts_with(n, "$queue.next")
 }
 
 fn heap(x: *Facts, op: str, span: Span) {
@@ -520,6 +542,9 @@ fn expr(h: *const Hir, t: *Tys, c: *const Cx, x: *Facts, e: i64) {
         ExprKind.Call(f, targs, args, _) => {
             call(x, f);
             link(x, f, true, span);
+            if f < c.next.len && c.next[f] {
+                x.waits.push(Wait { span: span, form: WaitForm.Within });
+            }
             trait_call(t, x, f, targs);
             exprs(h, t, c, x, args);
         }
@@ -548,7 +573,8 @@ fn expr(h: *const Hir, t: *Tys, c: *const Cx, x: *Facts, e: i64) {
             expr(h, t, c, x, b);
         }
         ExprKind.WaitShared(v) => {
-            x.waits.push(span);
+            // (`wait q`'s condition is made by the checker, with the wait's own span.)
+            x.waits.push(Wait { span: span, form: if h.exprs[v].span == span { WaitForm.Queue } else { WaitForm.Until } });
             // (Tested with interrupts off, unlike `WaitPoll`'s.)
             hold(x, 1);
             expr(h, t, c, x, v);
@@ -767,12 +793,12 @@ fn reachable(facts: []const Facts, root: i64) -> [dyn]bool {
     seen
 }
 
-fn cx_of(regs: []const RegDef, refs: [dyn][dyn]i64, vt: [dyn]VtFns, shared: [dyn]bool) -> Cx {
+fn cx_of(regs: []const RegDef, refs: [dyn][dyn]i64, vt: [dyn]VtFns, shared: [dyn]bool, next: [dyn]bool) -> Cx {
     var mask: [dyn]bool = [];
     for i in 0..regs.len {
         mask.push(regs[i].addr == INT_MASK);
     }
-    Cx { mask: mask, shared: shared, refs: refs, vt: vt }
+    Cx { mask: mask, shared: shared, refs: refs, vt: vt, next: next }
 }
 
 /// A message's text with the internal names as users write them: `diag.shown_key`'s, and J's
@@ -849,7 +875,11 @@ pub fn contexts(ck: *check.Ck) {
         }
         refs.push(v);
     }
-    let c = cx_of(ck.g.regs[..], refs, [], []);
+    var next: [dyn]bool = [];
+    for f in ck.g.funcs.iter() {
+        next.push(is_next(f.key[..]));
+    }
+    let c = cx_of(ck.g.regs[..], refs, [], [], next);
     var facts: [dyn]Facts = [];
     for f in 0..n {
         var x = new_facts();
@@ -1114,13 +1144,19 @@ fn first(facts: []const Facts, reach: []const bool, k: i64, write: bool) -> Opti
 
 /// `deadlock`: each `wait until` on shared variables in `f`, once.
 fn deadlock(ck: *check.Ck, facts: []const Facts, done: *[dyn]u32, f: i64, why: str, at: Option<Span>, fname: str, export: bool) {
-    for sp in facts[f].waits.iter() {
+    for w in facts[f].waits.iter() {
+        let sp = &w.span;
         if has_u32(done[..], sp.lo) {
             continue;
         }
         done.push(sp.lo);
-        var d = Diag.error(*sp, format("this `wait until` can never end: it waits for a `shared` variable, but ", why))
-            .note(None, format("only an interrupt handler (or `every`) can change the variable, and none can run there"));
+        var d = if w.form != WaitForm.Until {
+            Diag.error(*sp, format("this `wait` can ", w.form.can(), ": it waits for a handler's `push`, but ", why))
+                .note(None, format("`QUEUE.pop()` takes an event without waiting"))
+        } else {
+            Diag.error(*sp, format("this `wait until` can never end: it waits for a `shared` variable, but ", why))
+                .note(None, format("only an interrupt handler (or `every`) can change the variable, and none can run there"))
+        };
         if let Some(a) = at {
             d = d.note(Some(a), format("`", fname, "` is called here", via_c(export)));
         }
@@ -1233,7 +1269,11 @@ fn post_cx(p: *hir.Program, h: *const Hir, shared: [dyn]bool) -> Cx {
         func_refs(h, gl.init, &v);
         refs.push(v);
     }
-    cx_of(p.regs[..], refs, vt, shared)
+    var next: [dyn]bool = [];
+    for f in p.funcs.iter() {
+        next.push(is_next(f.name[..]));
+    }
+    cx_of(p.regs[..], refs, vt, shared, next)
 }
 
 /// Every expression of block `b`, at any depth, in pre-order (each before its children; an
@@ -1587,7 +1627,7 @@ fn handler_lang_calls(p: *hir.Program, h: *const Hir, c: *const Cx, info: []cons
             }
             if desc.len == 0 && x.waits.len > 0 {
                 desc = format("a wait");
-                sp = x.waits[0];
+                sp = x.waits[0].span;
             }
             if desc.len > 0 {
                 let fs = p.fn_shown(f);
@@ -1623,12 +1663,15 @@ fn handler_lang_calls(p: *hir.Program, h: *const Hir, c: *const Cx, info: []cons
 /// The handlers' rules after monomorphization (mono.kl `run_handled`): `handler_drops`,
 /// `handler_auto_drops`, then (if they found nothing) `handler_lang_calls`, then (the same) the
 /// rules for the main program's accesses of `shared` variables, `races` (races.kl). Their
-/// diagnostics go to `out`.
+/// diagnostics go to `out`. (Without a handler only `races`: a `shared` struct is used, and a view
+/// of a `shared` variable taken, only in `critical`, handler or not.)
 pub fn handler_checks(p: *hir.Program, info: []const HInfo, out: *Diags) {
+    let h = take(&p.hir);
     if p.handlers.len == 0 {
+        races(p, &h, info, out);
+        p.hir = h;
         return;
     }
-    let h = take(&p.hir);
     let c = post_cx(p, &h, []);
     handler_drops(p, &h, &c, info, out);
     handler_auto_drops(p, &h, &c, info, out);

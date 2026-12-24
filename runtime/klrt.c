@@ -40,6 +40,7 @@
 #include <limits.h>
 #include <poll.h>
 #include <spawn.h>
+#include <sys/select.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
 #endif
@@ -613,7 +614,50 @@ void kl_irq_wait(int64_t on)
 	if (on)
 		__asm__ volatile("wait" ::: "memory");
 }
+
+/* `wait QUEUE within T` (lib/queue.kl). kl_irq_deadline gives the moment T
+ * (`scale` ms each) from now, INT64_MAX for never. kl_irq_wait_until, called
+ * with interrupts off, gives 0 when it has come; else it sleeps until an
+ * interrupt or that moment, or returns early, and gives 1: the caller looks
+ * again.
+ * - Bare metal: CLOCK_MS. WAIT has no timeout, so it is used only while the
+ *   timer is sure to interrupt before the moment; the last tick is polled,
+ *   and so is all of it when the timer is masked.
+ * - Hosted: HOST_CLOCK in ns, and pselect, which lets SIGALRM in and sleeps
+ *   in one step. */
+#define BM_CLOCK_MS (*(volatile uint64_t *)0xF00F0040u)
+#define BM_INT_MASK (*(volatile uint64_t *)0xF00F0000u)
+#define BM_INT_VEC0 (*(volatile uint64_t *)0xF00F0010u)
+#define BM_TIMER_PERIOD (*(volatile uint64_t *)0xF00F0030u)
+#define BM_TIMER_COUNT (*(volatile uint64_t *)0xF00F0038u)
+
+int64_t kl_irq_deadline(int64_t t, int64_t t_signed, int64_t scale)
+{
+	if (t_signed && t < 0)
+		t = 0;
+	uint64_t now = BM_CLOCK_MS;
+	if ((uint64_t)t > (INT64_MAX - now) / (uint64_t)scale)
+		return INT64_MAX;
+	return (int64_t)(now + (uint64_t)t * (uint64_t)scale);
+}
+
+int64_t kl_irq_wait_until(int64_t until)
+{
+	int64_t left = until - (int64_t)BM_CLOCK_MS;
+	if (left <= 0)
+		return 0;
+	/* (A source without a handler, its vector 0, doesn't end a WAIT.) */
+	if ((BM_INT_MASK & 1) && BM_INT_VEC0) {
+		/* (The clock's millisecond may be nearly over: one less.) */
+		uint64_t period = BM_TIMER_PERIOD, count = BM_TIMER_COUNT;
+		uint64_t tick = count < period ? period - count : 0;
+		if ((int64_t)(tick / 100000) + 2 <= left)
+			__asm__ volatile("wait" ::: "memory");
+	}
+	return 1;
+}
 #else
+static int64_t mono_ns(void);
 static void alarm_set(sigset_t *s)
 {
 	sigemptyset(s);
@@ -647,6 +691,31 @@ void kl_irq_wait(int64_t on)
 	sigprocmask(SIG_SETMASK, NULL, &cur);
 	sigdelset(&cur, SIGALRM);
 	sigsuspend(&cur); /* returns after the handler ran, SIGALRM blocked again */
+}
+
+int64_t kl_irq_deadline(int64_t t, int64_t t_signed, int64_t scale)
+{
+	if (t_signed && t < 0)
+		t = 0;
+	int64_t now = mono_ns(), unit = scale * 1000000;
+	if ((uint64_t)t > (uint64_t)(INT64_MAX - now) / (uint64_t)unit)
+		return INT64_MAX;
+	return now + t * unit;
+}
+
+int64_t kl_irq_wait_until(int64_t until)
+{
+	int64_t left = until - mono_ns();
+	if (left <= 0)
+		return 0;
+	sigset_t cur;
+	sigprocmask(SIG_SETMASK, NULL, &cur);
+	sigdelset(&cur, SIGALRM);
+	/* (macOS refuses a very long timeout.) */
+	int64_t s = left / 1000000000;
+	struct timespec ts = { s < 1000000 ? (time_t)s : 1000000, (long)(left % 1000000000) };
+	pselect(0, NULL, NULL, NULL, &ts, &cur);
+	return 1;
 }
 
 static void (*every_fn)(void);
