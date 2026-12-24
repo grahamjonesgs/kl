@@ -8,6 +8,7 @@ import contextlib
 import io
 import json
 import os
+import shutil
 import sys
 import tempfile
 import unittest
@@ -84,6 +85,11 @@ class Listing(unittest.TestCase):
         # (No file beside the document.)
         os.remove(os.path.join(self.t.name, 'p/util.kl'))
         self.assertIsNone(self.why(folder('geo'), up, beside=[]))
+        # (Nothing but the libraries.)
+        self.assertIn('the folders are', self.why(beside=[]))
+        shutil.rmtree(os.path.join(self.t.name, 'p/geo'))
+        shutil.rmtree(os.path.join(self.t.name, 'p/match'))
+        self.assertIn('`super`', self.why(beside=[]))
 
 
 class Dropped(unittest.TestCase):

@@ -26043,15 +26043,22 @@ in another folder's file that uses the program as a module (`far_used`).
   target/ has 7,362, and an empty folder costs next to nothing to read.) Nothing is skipped by its name but `.x`. The design would
   have it go on with what was found and say so; an answer to a rename can't carry a warning, and the
   files left out would be broken unseen. As before, a search cut short with no `use` by a path seen goes ahead,
-  so one that comes later is missed, unseen: it takes over 10,000 files nearer than it.
+  so one that comes later is missed: it takes over 10,000 files nearer than it. A notice (`window/showMessage`)
+  says that the search was cut short, with the edits.
 - **A folder beside the project stops nothing**: 2,000 files and 4,000 folders are read of each, all of them
-  level by level (50,000 folders in all), and what is past that is left out. A user of the module there is missed, unseen.
+  level by level (50,000 folders in all), and what is past that is left out. A user of the module there is missed;
+  a notice names the folder.
+- **Which folders are beside the project** (`beside_has_kl`): those of the folder above it, or else of the one
+  above that, if one of them has a `.kl` file at most four folders down (tests/unit/geo/more/t.kl beside src/; two
+  in §149.4), among the first 4,000 folders. A program further down is missed, unseen, unless a `.git` or a client's
+  folder holds both.
 - **Not searched**: folders named `.x` (.ci/t.kl), and links to folders; and with a `.git` in the file's own tree
   and no client's folder above it, what is outside it (the program that has a submodule). A link to the changed
   file itself is found, with the files beside the link.
 - **A broken `use`** (`use super.lib x;`, `usee super.x;`) in the project, whose words lead to the module's
-  file or its folder, in a file whose code names the module: the rename is refused, as for a file beside the
-  module. (Only then: one broken file in tests/ would else refuse every rename of a namesake.) A misspelled `use` with no `super` isn't seen.
+  file or its folder, in a file whose code names the module, or to the file of a module that loads it: the rename
+  is refused, as for a file beside the module. (Only then: one broken file in tests/ would else refuse every
+  rename of a namesake.) A misspelled `use` with no `super` isn't seen.
 - **An `impl`'s method** is searched for from its trait's file, not from the `impl`'s. This changes
   programs with no folder: F2 on `area` in one program's `impl` missed another program beside it with
   an `impl` of its own of the same trait, which no longer built. From the trait's file it was right.

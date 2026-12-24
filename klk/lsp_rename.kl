@@ -2603,15 +2603,18 @@ fn skip_ws(t: str, from: i64) -> i64 {
 }
 
 /// Adds the `use`s by a path of the file `path`, its text `text`, to `out`: from its tokens, so a
-/// syntax error elsewhere in it hides none. In a file that names the module of `decl` in its
-/// code, a `use` or a `super.` that isn't written as one should be, and whose words lead to `decl` or
-/// its folder (`leads_to`), counts as a `use` of it: the rename refuses the file (`programs_using`).
+/// syntax error elsewhere in it hides none. A `use` or a `super.` that isn't written as one should be
+/// counts as a `use` of each file its words lead to (`leads_to`), and of `decl` when they lead to its
+/// folder and the file names its module in its code. One of `decl`, or of a module that loads it, makes
+/// the rename refuse the file (`programs_using`). (Not looked for when `decl.stem` is "".)
 fn far_uses_of(path: str, text: str, decl: *const Decl, out: *[dyn]FarUse) {
-    if !may_use_far(text) && (decl.stem.len == 0 || !has_word(text, decl.stem[..])) {
+    if !may_use_far(text) && (decl.stem.len == 0 || !(has_word(text, decl.stem[..]) || has_word(text, "super"))) {
         return;
     }
     var named = false;
-    var broken = false;
+    // (Does a broken `use` lead to the folder of `decl`; the files broken ones lead to.)
+    var folder = false;
+    var keys: [dyn]String = [];
     var d = Diags.new();
     var sy = Syms.new();
     let (t, _) = textfmt.lossy(text);
@@ -2627,7 +2630,9 @@ fn far_uses_of(path: str, text: str, decl: *const Decl, out: *[dyn]FarUse) {
         let Tok.Ident(u) = toks[i - 1].tok else { continue };
         if sy.text(u) != "use" {
             // (`usee super.x;`: a `super.` in a `use` was read with it, below.)
-            broken = broken || (sy.text(u) == "super" && toks[i].tok == Tok.Dot && leads_to(path, t[..], toks[..], i - 1, &sy, decl));
+            if sy.text(u) == "super" && toks[i].tok == Tok.Dot && decl.stem.len > 0 {
+                folder = leads_to(path, t[..], toks[..], i - 1, &sy, decl, &keys) || folder;
+            }
             continue;
         }
         let first = i;
@@ -2648,7 +2653,9 @@ fn far_uses_of(path: str, text: str, decl: *const Decl, out: *[dyn]FarUse) {
             }
             i += 1;
         }
-        broken = broken || (words.len > 0 && !ends_use(toks[..], i) && leads_to(path, t[..], toks[..], first, &sy, decl));
+        if words.len > 0 && !ends_use(toks[..], i) && decl.stem.len > 0 {
+            folder = leads_to(path, t[..], toks[..], first, &sy, decl, &keys) || folder;
+        }
         if words.len < 2 {
             continue;
         }
@@ -2666,15 +2673,18 @@ fn far_uses_of(path: str, text: str, decl: *const Decl, out: *[dyn]FarUse) {
         let file = paths.absolute(if dir.len > 0 { dir[..] } else { "/" }, rel[..]);
         out.push(FarUse { path: format(path), written: written, key: file_key(file[..]), broken: false });
     }
-    if broken && named {
-        out.push(FarUse { path: format(path), written: [], key: decl.key.clone(), broken: true });
+    if folder && named {
+        keys.push(decl.key.clone());
+    }
+    for k in keys.iter() {
+        out.push(FarUse { path: format(path), written: [], key: k.clone(), broken: true });
     }
 }
 
-/// May the broken `use` of the file `path` whose path starts at token `from` mean `decl`: do its words up
-/// to the line's end, whatever is between them, or the first of them, lead to that file, or all to
-/// its folder (`use super.lib.`)?
-fn leads_to(path: str, text: str, toks: []const Token, from: i64, sy: *const Syms, decl: *const Decl) -> bool {
+/// What the broken `use` of the file `path` whose path starts at token `from` may mean: adds to `keys` the
+/// files (`file_key`) its words up to the line's end lead to, whatever is between them, and the first of
+/// them. Do they all lead to the folder of `decl` (`use super.lib.`)?
+fn leads_to(path: str, text: str, toks: []const Token, from: i64, sy: *const Syms, decl: *const Decl, keys: *[dyn]String) -> bool {
     let dir = format(paths.parent(path).unwrap_or(""));
     var rel: String = [];
     var i = from;
@@ -2684,9 +2694,9 @@ fn leads_to(path: str, text: str, toks: []const Token, from: i64, sy: *const Sym
         }
         if let Tok.Ident(w) = toks[i].tok {
             append(&rel, if rel.len > 0 { "/" } else { "" }, if sy.text(w) == "super" { ".." } else { sy.text(w) });
-            let p = paths.absolute(if dir.len > 0 { dir[..] } else { "/" }, rel[..]);
-            if file_key(format(p, ".kl")[..]) == decl.key {
-                return true;
+            if sy.text(w) != "super" {
+                let p = paths.absolute(if dir.len > 0 { dir[..] } else { "/" }, rel[..]);
+                keys.push(file_key(format(p, ".kl")[..]));
             }
         }
         i += 1;
@@ -2761,7 +2771,7 @@ fn scan_roots(decl: str, roots: []const String) -> (String, String) {
             if up.len == 0 {
                 break;
             }
-            if beside_has_kl(up[..], but[..], 2) {
+            if beside_has_kl(up[..], but[..]) {
                 best = up;
                 break;
             }
@@ -2779,20 +2789,38 @@ fn under(d: str, root: str) -> bool {
     root == "/" || (d.len >= root.len && d[..root.len] == root && (d.len == root.len || d[root.len] == '/'))
 }
 
-/// Has a directory in `dir` other than `but` a `.kl` file, itself or in the ones in it, `deep`
-/// levels down?
-fn beside_has_kl(dir: str, but: str, deep: i64) -> bool {
-    if deep == 0 {
-        return false;
-    }
-    let Ok(es) = fs.read_dir(dir) else { return false };
-    for e in es.iter() {
-        if let fs.FileKind.Dir = e.kind {
-            let p = paths.join(dir, e.name[..]);
-            if e.name[0] != '.' && p != but && (lsp_complete.has_kl(p[..]) || beside_has_kl(p[..], but, deep - 1)) {
-                return true;
+/// How far below a neighbour `beside_has_kl` looks for a `.kl` file, and in how many folders.
+let BESIDE_DEEP: i64 = 4;
+let BESIDE_DIRS: i64 = 4000;
+
+/// Has a directory in `dir` other than `but` a `.kl` file, itself (level 1) or below it, down to level
+/// `BESIDE_DEEP`? Level by level, `BESIDE_DIRS` folders at most.
+fn beside_has_kl(dir: str, but: str) -> bool {
+    var at: [dyn]String = [];
+    at.push(format(dir));
+    var read = 0;
+    for _ in 0..BESIDE_DEEP {
+        var below: [dyn]String = [];
+        for d in at.iter() {
+            let Ok(es) = fs.read_dir(d[..]) else { continue };
+            for e in es.iter() {
+                if let fs.FileKind.Dir = e.kind {
+                    let p = paths.join(d[..], e.name[..]);
+                    if e.name[0] == '.' || p == but {
+                        continue;
+                    }
+                    if read == BESIDE_DIRS {
+                        return false;
+                    }
+                    read += 1;
+                    if lsp_complete.has_kl(p[..]) {
+                        return true;
+                    }
+                    below.push(p);
+                }
             }
         }
+        at = below;
     }
     false
 }
@@ -2872,8 +2900,8 @@ fn far_project(top: str, from: str, open: []const OpenRef, decl: *const Decl, ou
 /// Reads the folders beside `project` up to `top` (`scan_roots`), all of them level by level, so that
 /// a big one doesn't keep klc from a small one. They may be other projects: what is past
 /// `NEAR_FILES` and `NEAR_DIRS` in one is left out, and neither that nor a broken `use` in one stops
-/// the rename.
-fn far_near(project: str, top: str, open: []const OpenRef, decl: *const Decl, out: *[dyn]FarUse) {
+/// the rename. The folders not read whole.
+fn far_near(project: str, top: str, open: []const OpenRef, decl: *const Decl, out: *[dyn]FarUse) -> [dyn]String {
     var dirs: [dyn]String = [];
     // For each of `dirs`, which folder beside the project it is in; for each of those, what was read.
     var of: [dyn]i64 = [];
@@ -2890,12 +2918,18 @@ fn far_near(project: str, top: str, open: []const OpenRef, decl: *const Decl, ou
         n_files.push(0);
         n_dirs.push(1);
     }
+    let beside = dirs.clone();
+    var part: [dyn]bool = [];
+    for _ in beside.iter() {
+        part.push(false);
+    }
     var at = 0;
     while at < dirs.len && at < NEAR_ALL {
         let w = of[at];
         let dir = take(&dirs[at]);
         at += 1;
         if n_files[w] > NEAR_FILES {
+            part[w] = true;
             continue;
         }
         n_files[w] += far_dir(dir[..], "", open, decl, &dirs, out);
@@ -2904,17 +2938,29 @@ fn far_near(project: str, top: str, open: []const OpenRef, decl: *const Decl, ou
                 n_dirs[w] += 1;
                 of.push(w);
             } else {
+                part[w] = true;
                 let _ = dirs.pop();
             }
         }
     }
+    for k in at..dirs.len {
+        part[of[k]] = true;
+    }
+    var out: [dyn]String = [];
+    for w in 0..beside.len {
+        if part[w] {
+            out.push(beside[w].clone());
+        }
+    }
+    out
 }
 
 /// The `use`s by a path in the open documents and in the `.kl` files of the project, of the client's
 /// other folders (`roots`) and of the folders beside the project (`scan_roots`); a client that names
 /// no folder: in the open documents' directories too. And what kept klc from reading the
-/// project or a client's folder whole, if something did.
-fn far_uses(open: []const OpenRef, file: str, roots: []const String) -> ([dyn]FarUse, Option<String>) {
+/// project or a client's folder whole, if something did; and the folders beside the project it didn't
+/// read whole.
+fn far_uses(open: []const OpenRef, file: str, roots: []const String) -> ([dyn]FarUse, Option<String>, [dyn]String) {
     let decl = Decl { stem: format(paths.file_stem(file).unwrap_or("")), key: file_key(file) };
     var out: [dyn]FarUse = [];
     for d in open.iter() {
@@ -2930,7 +2976,7 @@ fn far_uses(open: []const OpenRef, file: str, roots: []const String) -> ([dyn]Fa
         }
     }
     if cut.is_some() {
-        return (out, cut);
+        return (out, cut, []);
     }
     if roots.len == 0 {
         // (What is beside a document, not what is under it: it may be in a home directory.)
@@ -2944,8 +2990,8 @@ fn far_uses(open: []const OpenRef, file: str, roots: []const String) -> ([dyn]Fa
         }
     }
     let near = Decl { stem: [], key: decl.key.clone() };
-    far_near(project[..], top[..], open, &near, &out);
-    (out, None)
+    let part = far_near(project[..], top[..], open, &near, &out);
+    (out, None, part)
 }
 
 /// The files a rename of an item of `decl` may analyse, and their module graph.
@@ -3343,6 +3389,8 @@ fn rename_in(sv: *Server, p: *const Json) -> Result<Json, String> {
     // The definition whose file's users are searched: a trait's, for an `impl`'s method (another
     // program may have an `impl` of its own, and not this one).
     var home: Option<Def> = None;
+    // What a user may be missed in, for a notice with the edits.
+    var unread: Option<String> = None;
     if let What.Def(def0) = *tw {
         let fam = lsp_traits.family(&an[0], def0);
         var hd: Def = (*def0).clone();
@@ -3356,12 +3404,13 @@ fn rename_in(sv: *Server, p: *const Json) -> Result<Json, String> {
             let k = lsp_common.mod_at(&an[0], decl.lo as i64);
             // (The module's own file, a part's declaration too.)
             let Some(decl_file) = file_path(&an[0], lsp_base.own_file(&an[0], k)) else { return Err(format("the declaration is in klc's library")) };
-            let (far, cut) = far_uses(sv.open_docs()[..], decl_file[..], sv.roots[..]);
+            let (far, cut, part) = far_uses(sv.open_docs()[..], decl_file[..], sv.roots[..]);
             // (No `use` by a path seen: as in a program without folders.)
             if far.len > 0 && cut.is_some() {
                 let (shown, _) = textfmt.lossy(lsp_base.last_part(decl_file[..]));
                 return Err(format("klc can't look through all the files that may use ", shown, ": ", cut.unwrap(), ". So it won't rename `", t.name, "`: rename it by hand, or open a smaller folder in the editor"));
             }
+            unread = not_read(cut, part[..]);
             var doc_is_program = false;
             for it in an[0].m.items.iter() {
                 if let Item.Fn(f) = *it {
@@ -3501,7 +3550,27 @@ fn rename_in(sv: *Server, p: *const Json) -> Result<Json, String> {
     for i in first..an.len {
         let _ = verify_with(&an[i], all[..], tg[..], rn[..])?;
     }
-    edits_json(sv, all)
+    let r = edits_json(sv, all)?;
+    // (The answer itself can't carry a warning.)
+    if let Some(m) = unread {
+        let msg = format(rn, ": ", m, ". A use of it there isn't changed");
+        sv.notify("window/showMessage", Obj.new().put("type", json.n(2)).put("message", Json.Str(msg)).done());
+    }
+    Ok(r)
+}
+
+/// What `far_uses` didn't read, said for a notice: why the project's reading stopped (`cut`), or the
+/// folders beside it not read whole (`part`). None when all was read.
+fn not_read(cut: Option<String>, part: []const String) -> Option<String> {
+    if let Some(c) = cut {
+        return Some(format("klc didn't look through all the files (", c, ")"));
+    }
+    if part.len == 0 {
+        return None;
+    }
+    let (first, _) = textfmt.lossy(part[0][..]);
+    let more = if part.len > 1 { format(" and ", part.len - 1, " more beside it") } else { [] };
+    Some(format("klc didn't look through all of the big folder ", first, more))
 }
 
 /// A rename's edits as a WorkspaceEdit: `changes` by URI, or `documentChanges` with each open

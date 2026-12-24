@@ -2262,12 +2262,15 @@ pub fn folders_layouts() -> Result<(), String> {
     let apart: Vec<(&str, String)> = vec![("src/util.kl", util.into()), ("src/main.kl", own.into()), ("tests/t.kl", user("super.src.util"))];
     let lib: Vec<(&str, String)> = vec![("lib/geo/util.kl", util.into()), ("app/main.kl", user("super.lib.geo.util"))];
     let alone: Vec<(&str, String)> = apart[..2].to_vec();
+    let mut deep = alone.clone();
+    deep.push(("tests/unit/geo/more/t.kl", user("super.super.super.super.src.util")));
     // (The files, the client's folders, the file to rename in, and the one in another folder.)
     let cases: Vec<(&str, &Vec<(&str, String)>, &[&str], &str, Option<&str>)> = vec![
         ("src and tests open", &apart, &["src", "tests"], "src/util.kl", Some("tests/t.kl")),
         ("src open", &apart, &["src"], "src/util.kl", Some("tests/t.kl")),
         ("tests open", &apart, &["tests"], "src/util.kl", Some("tests/t.kl")),
         ("lib/geo and app, none open", &lib, &[], "lib/geo/util.kl", Some("app/main.kl")),
+        ("src open, tests/ with programs four folders down only", &deep, &["src"], "src/util.kl", Some("tests/unit/geo/more/t.kl")),
         ("only src, open", &alone, &["src"], "src/util.kl", None),
     ];
     for (i, (what, files, folders, target, by)) in cases.into_iter().enumerate() {
@@ -2334,6 +2337,17 @@ pub fn folders_users() -> Result<(), String> {
         ("near/size.kl", "pub fn unit() -> i64 {\n    2\n}\n"),
         ("near/main.kl", "use size;\n\nfn main() {\n    print(size.unit());\n}\n"),
     ];
+    let hop_wrong: Files = &[
+        ("lib/size.kl", "pub fn unit() -> i64 {\n    1\n}\n"),
+        ("lib/all.kl", "use size;\n\npub struct All { pub n: i64 }\n\npub fn whole() -> i64 {\n    size.unit()\n}\n"),
+        ("lib/lone.kl", "pub fn one() -> i64 {\n    1\n}\n"),
+        ("app/t.kl", "use super.lib all;\n\nfn main() {\n    print(all.whole());\n}\n"),
+    ];
+    // (An error of the borrow check, after the names: rename's own first analysis stops before it.)
+    let late: Files = &[
+        ("lib/size.kl", "pub fn unit() -> i64 {\n    1\n}\n"),
+        ("app/main.kl", "use super.lib.size;\n\nfn main() {\n    let s: String = format(\"a\");\n    let t = s;\n    print(s, t, size.unit());\n}\n"),
+    ];
     // (The program is the module of a program in another folder.)
     let own: Files = &[
         ("main.kl", "pub fn part() -> i64 {\n    1\n}\n\nfn main() {\n    print(part());\n}\n"),
@@ -2352,6 +2366,9 @@ pub fn folders_users() -> Result<(), String> {
         ("a user with a syntax error", broken, "lib/size.kl", "unit", Err("main.kl has a syntax error")),
         ("a user whose `use` is broken", wrong, "lib/size.kl", "unit", Err("t.kl mentions `size` and has a syntax error")),
         ("its namesake, which that `use` can't mean", wrong, "near/size.kl", "unit", Ok(&["near/size.kl", "near/main.kl"])),
+        ("a user of a user whose `use` is broken", hop_wrong, "lib/size.kl", "unit", Err("t.kl mentions `all` (a module that uses size.kl) and has a syntax error")),
+        ("a module beside it, which that `use` can't mean", hop_wrong, "lib/lone.kl", "one", Ok(&["lib/lone.kl"])),
+        ("a user with an error after the names", late, "lib/size.kl", "unit", Ok(&["lib/size.kl", "app/main.kl"])),
         ("a program's own function", own, "main.kl", "part", Ok(&["main.kl", "t/check.kl"])),
     ];
     for (i, (what, files, in_, from, want)) in cases.iter().enumerate() {
@@ -2421,29 +2438,39 @@ pub fn folders_search() -> Result<(), String> {
         }
     }
     let root = format!("file://{}/proj", base.display());
-    let ask = |id: u32| {
+    let ask = |id: u32, root: &str, file: &str| {
         let mut s = Session::start();
         let r = (|| {
-            s.request(1, "initialize", &format!(r#"{{"processId":null,"capabilities":{{}},"rootUri":{}}}"#, q(&root)))?;
+            s.request(1, "initialize", &format!(r#"{{"processId":null,"capabilities":{{}},"rootUri":{}}}"#, q(root)))?;
             s.notify("initialized", "{}");
-            let u = format!("{root}/lib/util.kl");
+            let u = format!("{root}/{file}");
             open(&mut s, &u, util);
-            Ok::<_, String>(result(s.request(id, "textDocument/rename", &rename_at(&u, pos(util, "top", 0, 0), "zed"))))
+            let r = result(s.request(id, "textDocument/rename", &rename_at(&u, pos(util, "top", 0, 0), "zed")));
+            Ok::<_, String>((r, s.notes.iter().filter(|m| m.contains("window/showMessage")).cloned().collect::<String>()))
         })();
         let _ = s.child.kill();
         let _ = s.child.wait();
         r
     };
     let r = (|| {
-        let r: Result<Json, String> = ask(2)?;
+        let (r, said): (Result<Json, String>, String) = ask(2, &root, "lib/util.kl")?;
         has("many folders", &r?.to_string(), &["lib/util.kl", "app/main.kl", "near/main.kl"])?;
+        if !said.is_empty() {
+            return Err(format!("a notice, with nothing left out: {said}"));
+        }
+        // (lib/ alone, and web/ beside it with more folders than are read of such a one: a notice.)
+        std::fs::create_dir_all(base.join("two")).and_then(|()| std::fs::rename(base.join("web"), base.join("two/web"))).map_err(|e| e.to_string())?;
+        put("two/lib/util.kl", util)?;
+        let (r, said) = ask(4, &format!("file://{}/two/lib", base.display()), "util.kl")?;
+        has("a big folder beside it", &r?.to_string(), &["lib/util.kl"])?;
+        has("the notice", &said, &["klc didn't look through all of the big folder ", "/two/web. A use of it there isn't changed"])?;
         for i in 0..10_001 {
             if i % 1000 == 0 {
                 std::fs::create_dir_all(base.join(format!("proj/gen/{}", i / 1000))).map_err(|e| e.to_string())?;
             }
             std::fs::write(base.join(format!("proj/gen/{}/f{i}.kl", i / 1000)), "").map_err(|e| e.to_string())?;
         }
-        match ask(3)? {
+        match ask(3, &root, "lib/util.kl")?.0 {
             Ok(r) => Err(format!("too many files: renamed, not refused: {r}")),
             Err(msg) => has("too many files", &msg, &["may use util.kl", "/proj has more than 10000 .kl files", "open a smaller folder"]),
         }
