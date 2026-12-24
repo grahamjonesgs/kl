@@ -13,10 +13,17 @@ part of contexts;
 // - reading a whole array is refused if a handler writes it, and writing one if a handler uses it:
 //   either side could see it half done.
 //
+// Judged after monomorphization, on the instances: there the drops' plans say what is dropped and
+// where, `impl_fns` which function an operation runs, and the vtables what a call through a trait
+// object may reach, so no worst case is needed. (A function named as a value may be called
+// anywhere: it counts as called in open code.) Nothing is walked in a program without a handler or
+// without a `shared` variable, and else only the functions the program reaches.
+//
 // The walk (contexts.kl `block`, `expr`, `place`) records each function's uses of the `shared`
-// variables and its calls (`Link`), and `races` judges them. One statement at a time: what spans
-// two (check then act, a read kept in a local, a read inside a called function) isn't seen; the
-// guide's chapter 19 lists it.
+// variables, its calls (`Link`), and the operations and drops that may run the program's `impl`s
+// (`Op`, made links by `resolve`); `races` judges them. One statement at a time: what spans two
+// (check then act, a read kept in a local, a read inside a called function) isn't seen; the guide's
+// chapter 19 lists it.
 
 enum UseKind {
     /// Its value read, or an atomic `load`.
@@ -44,119 +51,224 @@ struct Use {
     int: bool,
     /// Does the statement wait (then no fix wraps it)?
     waits: bool,
+    /// An atomic `store` or `swap` whose argument reads the variable: the whole call.
+    call: Option<Span>,
+    /// For an update by `=`, `store` or `swap`: where its value reads the variable.
+    read: Span,
     /// The assignment this read is in the value of (an index of `uses`), or -1.
     within: i64,
 }
 
 /// A function that may be called, and where. `held`: called where no handler can come in; false
-/// for a function named as a value, which may be called later.
+/// for a function named as a value, which may be called later. `sure`: false if it is only one of
+/// those that may be called there (a function value, a trait object of several types, C's calls).
+/// `how`: for a `Drop`, what runs it.
 struct Link {
     f: i64,
     held: bool,
+    sure: bool,
     span: Span,
+    how: String,
+}
+
+/// An operation of trait `tr` (`==`, printing, `clone`, a drop) on a value of type `ty`, which runs
+/// the program's `impl`s for the type and its parts. A drop drops what `plan` says.
+struct Op {
+    tr: i64,
+    ty: i64,
+    plan: i64,
+    held: bool,
+    span: Span,
+    how: String,
 }
 
 struct RaceFacts {
-    /// Does the walk record these (`Cx.shared` isn't empty)?
+    /// Does the walk record these (`races`' own)?
     on: bool,
     held: i64,
-    /// Functions now met are named, not called.
-    named: bool,
-    /// The operation the calls now met belong to.
-    at: Span,
     /// An expression already recorded: the base of a larger place, an atomic operation's pointer.
     part_of: i64,
+    /// The function's locals: types, places, names.
+    ltys: [dyn]i64,
+    lspans: [dyn]Span,
+    lnames: [dyn]String,
     uses: [dyn]Use,
     links: [dyn]Link,
+    ops: [dyn]Op,
 }
 
 fn new_race_facts() -> RaceFacts {
-    RaceFacts { on: false, held: 0, named: false, at: Span { lo: 0, hi: 0 }, part_of: -1, uses: [], links: [] }
-}
-
-/// `Cx.shared`: which top-level variables are `shared`. Empty (nothing is recorded) if none is, or
-/// without a handler.
-fn shared_globals(ck: *const check.Ck) -> [dyn]bool {
-    var out: [dyn]bool = [];
-    if ck.handlers_out.len == 0 {
-        return out;
-    }
-    var any = false;
-    for gl in ck.globals_out.iter() {
-        let s = match *gl {
-            Some(g) => g.shared,
-            None => false,
-        };
-        any = any || s;
-        out.push(s);
-    }
-    if any { out } else { [] }
+    RaceFacts { on: false, held: 0, part_of: -1, ltys: [], lspans: [], lnames: [], uses: [], links: [], ops: [] }
 }
 
 // ---- races: the walk's records ----
 
-fn link(x: *Facts, f: i64) {
-    if x.race.on {
-        x.race.links.push(Link { f: f, held: x.race.held > 0 && !x.race.named, span: x.race.at });
+/// Function `f` is called (`called`) or named as a value at `span`.
+fn link(x: *Facts, f: i64, called: bool, span: Span) {
+    if x.race.on && f >= 0 {
+        x.race.links.push(Link { f: f, held: called && x.race.held > 0, sure: called, span: span, how: [] });
     }
 }
 
-/// The implementations of a trait's method the program has: each may be the one called.
-fn link_impls(t: *const Tys, x: *Facts, tr: i64, mi: i64) {
+/// One of `fs` is called at `span`, through a trait object.
+fn link_any(x: *Facts, fs: []const i64, span: Span) {
+    for f in fs {
+        if x.race.on && f >= 0 {
+            x.race.links.push(Link { f: f, held: x.race.held > 0, sure: fs.len == 1, span: span, how: [] });
+        }
+    }
+}
+
+fn runs(x: *Facts, tr: i64, ty: i64, span: Span) {
+    if x.race.on {
+        x.race.ops.push(Op { tr: tr, ty: ty, plan: hir.PLAN_WHOLE, held: x.race.held > 0, span: span, how: [] });
+    }
+}
+
+/// A value of type `ty` is dropped as `plan` says.
+fn dropped(x: *Facts, ty: i64, plan: i64, span: Span, how: str) {
+    if x.race.on && plan != hir.PLAN_NONE {
+        x.race.ops.push(Op { tr: types.DROP, ty: ty, plan: plan, held: x.race.held > 0, span: span, how: format(how) });
+    }
+}
+
+/// The same, by the plans `plans` (`Hir.drop_plans`): at the scope's end and at each exit.
+fn drops_plans(h: *const Hir, x: *Facts, ty: i64, plans: i64, span: Span, how: str) {
     if !x.race.on {
         return;
     }
-    for im in t.traits.impls.iter() {
-        if im.trait_ == tr && !im.library && !im.derived && mi < im.methods.len {
-            link(x, im.methods[mi]);
+    let d = &h.drop_plans[plans];
+    dropped(x, ty, d.end, span, how);
+    for e in d.exits.iter() {
+        if e.plan != d.end {
+            dropped(x, ty, e.plan, span, how);
         }
     }
 }
 
-/// The closures in type `ty` (given to a generic function as `F`, or inside an iterator adapter
-/// that is): the function may call each.
-fn link_closures(t: *const Tys, x: *Facts, ty: i64, seen: *[dyn]i64) {
-    if has(seen[..], ty) {
+fn drops_local(h: *const Hir, x: *Facts, sd: *const hir.ScopeDrop) {
+    if !x.race.on {
         return;
     }
-    seen.push(ty);
-    match t.ty(ty) {
-        Type.Struct(id) => {
-            if let Some(c) = t.structs[id].closure {
-                link(x, t.closures[c].body);
-            }
-            for f in t.structs[id].fields.iter() {
-                link_closures(t, x, f.ty, seen);
-            }
+    let n = &x.race.lnames[sd.local];
+    let how = if diag.contains(n[..], "$") { format("as this temporary value is dropped") } else { format("when `", *n, "` is dropped") };
+    drops_plans(h, x, x.race.ltys[sd.local], sd.plans, x.race.lspans[sd.local], how[..]);
+}
+
+/// Makes the operations of `x` links to the functions they run.
+fn resolve(p: *hir.Program, h: *const Hir, x: *Facts) {
+    let ops = take(&x.race.ops);
+    for o in ops.iter() {
+        var seen: [dyn]i64 = [];
+        if o.tr == types.DROP {
+            run_plan(p, h, x, o, o.plan, o.ty, &seen);
+        } else {
+            run_impls(p, x, o, o.ty, true, &seen);
         }
-        Type.Tagged(id) => {
-            for v in t.enums[id].variants.iter() {
-                for f in t.elems(v.fields) {
-                    link_closures(t, x, f, seen);
+    }
+}
+
+fn run_plan(p: *hir.Program, h: *const Hir, x: *Facts, o: *const Op, plan: i64, ty: i64, seen: *[dyn]i64) {
+    if plan == hir.PLAN_NONE {
+        return;
+    }
+    let node = h.plans[plan];
+    match node.tag {
+        hir.PlanTag.Whole => run_impls(p, x, o, ty, true, seen),
+        hir.PlanTag.Parts => {
+            if let Type.Struct(id) = p.tys.ty(ty) {
+                for i in h.plan_list(node.a) {
+                    let it = h.plans[i];
+                    run_plan(p, h, x, o, it.b, p.tys.structs[id].fields[it.a].ty, seen);
                 }
             }
         }
-        Type.Array(e, _) => link_closures(t, x, e, seen),
-        Type.Dyn(e) => link_closures(t, x, e, seen),
-        Type.Slice(e, _) => link_closures(t, x, e, seen),
-        Type.Ptr(e, _) => link_closures(t, x, e, seen),
+        hir.PlanTag.Box => {
+            if let Type.Ptr(target, _) = p.tys.ty(ty) {
+                run_plan(p, h, x, o, node.a, target, seen);
+            }
+        }
+        hir.PlanTag.Variants => {
+            if let Type.Tagged(id) = p.tys.ty(ty) {
+                for v in h.plan_list(node.a) {
+                    let vn = h.plans[v];
+                    let fields = p.tys.elems(p.tys.enums[id].variants[vn.a].fields);
+                    for i in h.plan_list(vn.b) {
+                        let it = h.plans[i];
+                        run_plan(p, h, x, o, it.b, fields[it.a], seen);
+                    }
+                }
+            }
+        }
         _ => {}
     }
 }
 
-/// The program's `Drop`s the function at `at` may run for its locals, of the types `ls` (a type
-/// parameter's are its caller's).
-fn link_drops(t: *Tys, x: *Facts, ls: []const i64, at: Span) {
-    x.race.at = at;
-    var seen: [dyn]i64 = [];
-    for ty in ls {
-        if has(seen[..], ty) || t.has_param(ty) {
-            continue;
+/// The functions `o` runs for a part of type `ty`, and for its parts (`Program.impl_fns`, as mono's
+/// `need` filled it: the types the lowering's helpers visit).
+/// `sure`: is this part surely there?
+fn run_impls(p: *hir.Program, x: *Facts, o: *const Op, ty: i64, sure: bool, seen: *[dyn]i64) {
+    if has(seen[..], ty) {
+        return;
+    }
+    seen.push(ty);
+    let drop_ = o.tr == types.DROP;
+    var found = false;
+    // (A print uses the type's `Display` if it has one.)
+    let shown = hir.ImplFnKey { tr: types.DISPLAY, m: 0, ty: ty };
+    let other = o.tr == types.DEBUG && p.impl_fns.contains_key(&shown);
+    for mi in 0..p.tys.traits.defs[o.tr].methods.len {
+        let key = hir.ImplFnKey { tr: o.tr, m: mi, ty: ty };
+        if let Some(f) = p.impl_fns.get(&key) {
+            x.race.links.push(Link { f: *f, held: o.held, sure: sure && !other && !found, span: o.span, how: o.how.clone() });
+            found = true;
         }
-        seen.push(ty);
-        for g in user_fns(t, [types.DROP][..], ty) {
-            link(x, g);
+    }
+    // (An `impl` of the program's does the parts itself, but a `Drop`'s are dropped after it.)
+    if found && !drop_ {
+        return;
+    }
+    match p.tys.ty(ty) {
+        Type.Struct(id) => {
+            for i in 0..p.tys.structs[id].fields.len {
+                let f = p.tys.structs[id].fields[i].ty;
+                run_impls(p, x, o, f, sure, seen);
+            }
         }
+        Type.Tagged(id) => {
+            for i in 0..p.tys.enums[id].variants.len {
+                for f in p.tys.elems(p.tys.enums[id].variants[i].fields) {
+                    run_impls(p, x, o, f, sure, seen);
+                }
+            }
+        }
+        Type.Array(e, _) => run_impls(p, x, o, e, sure, seen),
+        Type.Dyn(e) => run_impls(p, x, o, e, sure, seen),
+        Type.Slice(e, v) => {
+            if v == View.Own || (!drop_ && v != View.Raw) {
+                run_impls(p, x, o, e, sure, seen);
+            }
+        }
+        Type.Ptr(e, v) => {
+            if v == View.Own || (!drop_ && v != View.Raw) {
+                run_impls(p, x, o, e, sure, seen);
+            }
+        }
+        // (What a box holds: any type made a trait object of its kind.)
+        Type.DynPtr(dt, View.Own) => {
+            if drop_ {
+                var cs: [dyn]i64 = [];
+                for v in p.vtables.iter() {
+                    if v.dt == dt {
+                        cs.push(v.concrete);
+                    }
+                }
+                for e in cs.iter() {
+                    run_impls(p, x, o, *e, sure && cs.len == 1, seen);
+                }
+            }
+        }
+        _ => {}
     }
 }
 
@@ -169,15 +281,13 @@ fn shared_root(h: *const Hir, t: *Tys, c: *const Cx, p: i64) -> i64 {
 fn a_use(h: *const Hir, t: *Tys, x: *const Facts, id: i64, kind: UseKind, p: i64) -> Use {
     let span = h.exprs[p].span;
     let ty = h.exprs[p].ty;
-    Use { id: id, kind: kind, held: x.race.held > 0, array: is_array(t, ty), atomic: false, span: span, value: span, op: None, int: t.is_int(ty), waits: false, within: -1 }
+    Use { id: id, kind: kind, held: x.race.held > 0, array: is_array(t, ty), atomic: false, span: span, value: span, op: None, int: t.is_int(ty), waits: false, within: -1, call: None, read: span }
 }
 
-/// Expression `e` before its children: a use of a `shared` variable, a call through a trait
-/// object, closures given to a function.
+/// Expression `e` before its children: a use of a `shared` variable.
 fn race_expr(h: *const Hir, t: *Tys, c: *const Cx, x: *Facts, e: i64) {
     let part = x.race.part_of == e;
     x.race.part_of = -1;
-    x.race.at = h.exprs[e].span;
     match h.exprs[e].kind {
         ExprKind.Global(_) | ExprKind.Field(_, _) | ExprKind.Index(_, _) => {
             let g = shared_root(h, t, c, e);
@@ -210,31 +320,6 @@ fn race_expr(h: *const Hir, t: *Tys, c: *const Cx, x: *Facts, e: i64) {
                 x.race.uses.push(a_use(h, t, x, g, UseKind.Write, q));
             }
         }
-        ExprKind.Call(_, targs, _, _) => {
-            var seen: [dyn]i64 = [];
-            for a in t.elems(targs) {
-                link_closures(t, x, a, &seen);
-            }
-        }
-        // (A closure that becomes a trait object may be called later.)
-        ExprKind.Unsize(v) => {
-            var seen: [dyn]i64 = [];
-            x.race.named = true;
-            link_closures(t, x, h.exprs[v].ty, &seen);
-            x.race.named = false;
-        }
-        ExprKind.DynCall(_, slot, args, _) => {
-            if args.len > 0 {
-                if let Type.DynPtr(dt, _) = t.ty(h.exprs[h.ids[args.start]].ty) {
-                    let sl = dynobj.slots(t, dt);
-                    if slot >= 0 && slot < sl.len {
-                        link(x, sl[slot].decl);
-                        let tr = t.inst_trait(sl[slot].inst);
-                        link_impls(t, x, tr, sl[slot].mi);
-                    }
-                }
-            }
-        }
         _ => {}
     }
 }
@@ -246,20 +331,50 @@ fn assigned(h: *const Hir, t: *Tys, c: *const Cx, x: *Facts, p: i64, v: i64, fro
         return;
     }
     let me = x.race.uses.len;
-    var reads = false;
-    for i in from..me {
+    let r = reads_in(x, g, from, me);
+    var u = a_use(h, t, x, g, if r.is_some() { UseKind.Update } else { UseKind.Write }, p);
+    u.value = h.exprs[v].span;
+    u.waits = waits_in(h, v);
+    if let Some(s) = r {
+        u.read = s;
+    }
+    x.race.uses.push(u);
+}
+
+/// The uses from `from` on, in the value of the assignment `me`: where the first that reads variable
+/// `g` is.
+fn reads_in(x: *Facts, g: i64, from: i64, me: i64) -> Option<Span> {
+    var r: Option<Span> = None;
+    for i in from..x.race.uses.len {
         let u = &x.race.uses[i];
-        if u.id == g && (u.kind != UseKind.Write || u.atomic) {
-            reads = true;
+        if r.is_none() && u.id == g && (u.kind != UseKind.Write || u.atomic) {
+            r = Some(u.span);
         }
         if u.within < 0 {
             u.within = me;
         }
     }
-    var u = a_use(h, t, x, g, if reads { UseKind.Update } else { UseKind.Write }, p);
-    u.value = h.exprs[v].span;
-    u.waits = waits_in(h, v);
-    x.race.uses.push(u);
+    r
+}
+
+/// The atomic operation at `span` on the place `q` points to, its children walked: `x.store(e)` and
+/// `x.swap(e)` with `e` reading `x` are updates, as `x = e` is. (`me`: its own use.)
+fn stored(h: *const Hir, t: *Tys, c: *const Cx, x: *Facts, op: hir.AtomicOp, q: i64, me: i64, span: Span) {
+    if op != hir.AtomicOp.Store && op != hir.AtomicOp.Swap {
+        return;
+    }
+    if let ExprKind.AddrOf(p) = h.exprs[q].kind {
+        let g = shared_root(h, t, c, p);
+        if g < 0 {
+            return;
+        }
+        if let Some(s) = reads_in(x, g, me + 1, me) {
+            let u = &x.race.uses[me];
+            u.kind = UseKind.Update;
+            u.call = Some(span);
+            u.read = s;
+        }
+    }
 }
 
 /// `p op= v`.
@@ -295,47 +410,33 @@ struct Reach {
     seen: [dyn]bool,
     from: [dyn]i64,
     at: [dyn]Span,
+    /// `Link.how` and `Link.sure`.
+    how: [dyn]String,
+    sure: [dyn]bool,
 }
 
-/// The functions reached from `roots`, with `open_only` by calls where a handler may come in. A C
-/// function called may call any `export fn`.
-fn reach_links(facts: []const Facts, roots: []const i64, open_only: bool, exports: []const i64, extern_: []const bool) -> Reach {
+/// The functions reached from `roots`, with `open_only` by calls where a handler may come in, with
+/// `sure_only` by calls that surely call them. A C function called may call any `export fn`.
+fn reach_links(facts: []const Facts, roots: []const i64, open_only: bool, sure_only: bool, exports: []const i64, extern_: []const bool) -> Reach {
     let n = facts.len;
-    var r = Reach { seen: [], from: [], at: [] };
-    for _ in 0..n {
-        r.seen.push(false);
-        r.from.push(-1);
-        r.at.push(Span { lo: 0, hi: 0 });
-    }
+    var r = new_reach(n);
     var todo: [dyn]i64 = [];
     for f in roots {
-        if f >= 0 && f < n && !r.seen[f] {
-            r.seen[f] = true;
-            todo.push(f);
-        }
+        r.root(&todo, f);
     }
     var qi = 0;
     while qi < todo.len {
         let f = todo[qi];
         qi += 1;
         for l in facts[f].race.links.iter() {
-            if (open_only && l.held) || l.f < 0 || l.f >= n {
+            if (open_only && l.held) || (sure_only && !l.sure) {
                 continue;
             }
-            if !r.seen[l.f] {
-                r.seen[l.f] = true;
-                r.from[l.f] = f;
-                r.at[l.f] = l.span;
-                todo.push(l.f);
-            }
-            if extern_[l.f] {
+            r.met(&todo, f, l);
+            if extern_[l.f] && !sure_only {
                 for e in exports {
-                    if !r.seen[e] {
-                        r.seen[e] = true;
-                        r.from[e] = f;
-                        r.at[e] = l.span;
-                        todo.push(e);
-                    }
+                    let le = Link { f: e, held: l.held, sure: false, span: l.span, how: [] };
+                    r.met(&todo, f, &le);
                 }
             }
         }
@@ -343,14 +444,48 @@ fn reach_links(facts: []const Facts, roots: []const i64, open_only: bool, export
     r
 }
 
-/// What the handlers do with one `shared` variable: the first handler that writes it, and where;
-/// the first that uses it.
+fn new_reach(n: i64) -> Reach {
+    var r = Reach { seen: [], from: [], at: [], how: [], sure: [] };
+    for _ in 0..n {
+        r.seen.push(false);
+        r.from.push(-1);
+        r.at.push(Span { lo: 0, hi: 0 });
+        r.how.push([]);
+        r.sure.push(true);
+    }
+    r
+}
+
+impl Reach {
+    fn root(var self, todo: *[dyn]i64, f: i64) {
+        if f >= 0 && !self.seen[f] {
+            self.seen[f] = true;
+            todo.push(f);
+        }
+    }
+
+    fn met(var self, todo: *[dyn]i64, from: i64, l: *const Link) {
+        if !self.seen[l.f] {
+            self.seen[l.f] = true;
+            self.from[l.f] = from;
+            self.at[l.f] = l.span;
+            self.how[l.f] = l.how.clone();
+            self.sure[l.f] = l.sure;
+            todo.push(l.f);
+        }
+    }
+}
+
+/// What the handlers do with one `shared` variable: the first that writes it, and where; the first
+/// that uses it. (A number is `2 * k` for what handler `k` surely runs, `2 * k + 1` for what it may
+/// run: `Link.sure`; the sure ones first.)
 struct ByHandler {
     writer: i64,
     wspan: Span,
     wfn: i64,
     user: i64,
     uspan: Span,
+    ufn: i64,
 }
 
 /// An error to report: use `u` of function `f`.
@@ -359,75 +494,178 @@ struct Race {
     u: i64,
 }
 
-/// The rules for updates and whole arrays of `shared` variables in open code.
-fn races(ck: *check.Ck, facts: []const Facts, roots: []const i64, exports: []const i64, extern_: []const bool, fnames: []const String) {
+/// The rules for updates and whole arrays of `shared` variables in open code. The errors go to
+/// `out`.
+fn races(p: *hir.Program, h: *const Hir, info: []const HInfo, out: *Diags) {
+    var shared: [dyn]bool = [];
+    var any = false;
+    for g in p.globals.iter() {
+        any = any || g.shared;
+        shared.push(g.shared);
+    }
+    if !any {
+        return;
+    }
+    let c = post_cx(p, h, shared);
+    let n = p.funcs.len;
+    var facts: [dyn]Facts = [];
+    var extern_: [dyn]bool = [];
+    var exports: [dyn]i64 = [];
+    for f in 0..n {
+        facts.push(new_facts());
+        extern_.push(p.funcs[f].is_extern());
+        if let FnAbi.Export(_) = p.funcs[f].abi {
+            exports.push(f);
+        }
+    }
+    var roots: [dyn]i64 = [];
+    if p.c_library {
+        for e in exports.iter() {
+            roots.push(*e);
+        }
+    } else if p.main >= 0 && p.main < n && (p.funcs[p.main].name == "main" || p.funcs[p.main].name == "main$") {
+        // (`klc test` of a file without one: `main` is 0.)
+        roots.push(p.main);
+    }
+    for t in p.tests.iter() {
+        roots.push(t.func);
+    }
+    // The functions the program reaches, each walked once.
+    var all = new_reach(n);
+    var todo: [dyn]i64 = [];
+    for f in roots.iter() {
+        all.root(&todo, *f);
+    }
+    for hd in p.handlers.iter() {
+        all.root(&todo, hd.func);
+    }
+    var qi = 0;
+    while qi < todo.len {
+        let f = todo[qi];
+        qi += 1;
+        if p.funcs[f].bodiless() {
+            if extern_[f] {
+                for e in exports.iter() {
+                    all.root(&todo, *e);
+                }
+            }
+            continue;
+        }
+        var x = new_facts();
+        x.race.on = true;
+        for l in p.funcs[f].locals.iter() {
+            x.race.ltys.push(l.ty);
+            x.race.lspans.push(l.span);
+            x.race.lnames.push(l.name.clone());
+        }
+        for sd in p.funcs[f].param_drops.iter() {
+            drops_local(h, &x, sd);
+        }
+        block(h, &p.tys, &c, &x, p.funcs[f].body);
+        resolve(p, h, &x);
+        for l in x.race.links.iter() {
+            all.root(&todo, l.f);
+        }
+        facts[f] = x;
+    }
     let none = Span { lo: 0, hi: 0 };
     var by: [dyn]ByHandler = [];
-    for _ in 0..ck.globals_out.len {
-        by.push(ByHandler { writer: -1, wspan: none, wfn: -1, user: -1, uspan: none });
+    for _ in 0..p.globals.len {
+        by.push(ByHandler { writer: -1, wspan: none, wfn: -1, user: -1, uspan: none, ufn: -1 });
     }
-    for k in 0..ck.handlers_out.len {
-        let r = reach_links(facts, [ck.handlers_out[k].h.func][..], false, exports, extern_);
-        for f in 0..facts.len {
+    var hreach: [dyn]Reach = [];
+    for k in 0..2 * p.handlers.len {
+        let r = reach_links(facts[..], [p.handlers[k / 2].func][..], false, k % 2 == 0, exports[..], extern_[..]);
+        for f in 0..n {
             if !r.seen[f] {
                 continue;
             }
             for u in facts[f].race.uses.iter() {
                 let b = &by[u.id];
-                if u.kind != UseKind.Read && (b.writer < 0 || (b.writer == k && u.span.lo < b.wspan.lo)) {
+                if u.kind != UseKind.Read && (b.writer < 0 || (k % 2 == 0 && b.writer % 2 == 1) || (b.writer == k && u.span.lo < b.wspan.lo)) {
                     b.writer = k;
                     b.wspan = u.span;
                     b.wfn = f;
                 }
-                if b.user < 0 || (b.user == k && u.span.lo < b.uspan.lo) {
+                if b.user < 0 || (k % 2 == 0 && b.user % 2 == 1) || (b.user == k && u.span.lo < b.uspan.lo) {
                     b.user = k;
                     b.uspan = u.span;
+                    b.ufn = f;
                 }
             }
         }
+        hreach.push(r);
     }
-    let open = reach_links(facts, roots, true, exports, extern_);
+    let fs: []const Facts = facts[..];
+    let open = reach_links(fs, roots[..], true, false, exports[..], extern_[..]);
     var found: [dyn]Race = [];
-    for f in 0..facts.len {
+    for f in 0..n {
         if !open.seen[f] {
             continue;
         }
-        let us = facts[f].race.uses[..];
+        let us = fs[f].race.uses[..];
         for i in 0..us.len {
             if !refused(&us[i], by[..]) || (us[i].within >= 0 && refused(&us[us[i].within], by[..])) {
                 continue;
             }
-            // In the order of the text.
+            // In the order of the text; one for all the instances of a generic function.
             var j = found.len;
-            found.push(Race { f: f, u: i });
-            while j > 0 && facts[found[j - 1].f].race.uses[found[j - 1].u].span.lo > us[i].span.lo {
-                found[j] = found[j - 1];
+            while j > 0 && fs[found[j - 1].f].race.uses[found[j - 1].u].span.lo > us[i].span.lo {
                 j -= 1;
             }
-            found[j] = Race { f: f, u: i };
+            if j > 0 && fs[found[j - 1].f].race.uses[found[j - 1].u].span.lo == us[i].span.lo {
+                continue;
+            }
+            found.insert(j, Race { f: f, u: i });
         }
     }
     for r in found.iter() {
-        let u = &facts[r.f].race.uses[r.u];
+        let u = &fs[r.f].race.uses[r.u];
         let b = by[u.id];
-        var d = if u.kind == UseKind.Update && b.writer >= 0 {
-            lost_update(ck, u, &b, facts, fnames)
-        } else {
-            torn_array(ck, u, &b)
-        };
-        // How the main program gets there.
-        var f = r.f;
-        for _ in 0..4 {
-            let g = open.from[f];
-            if g < 0 {
-                break;
-            }
-            let by_ = if ck.g.main == Some(g) { format("the main program") } else { format("`", shown_j(fnames[g][..]), "`") };
-            d = d.note(Some(open.at[f]), format("`", shown_j(fnames[f][..]), "` is called from ", by_, " here, outside `critical`"));
-            f = g;
+        let lost = u.kind == UseKind.Update && b.writer >= 0;
+        let k = if lost || u.kind == UseKind.Read { b.writer } else { b.user };
+        let may = k % 2 == 1;
+        let what = info[k / 2].what.clone();
+        let g = p.globals[u.id].name.clone();
+        let mfn = if lost || u.kind == UseKind.Read { b.wfn } else { b.ufn };
+        var d = if lost { lost_update(p, u, format(what, if may { " may write" } else { " writes" })[..], g[..]) } else { torn_array(p, u, format(what, if may { " may " } else { " " }, if u.kind == UseKind.Read { "write" } else { "use" }, if may { "" } else { "s" })[..]) };
+        d = if mfn == b.wfn && k == b.writer && (lost || u.kind == UseKind.Read) { d.note(Some(b.wspan), format("the handler ", if may { "may write" } else { "writes" }, " it here")) } else { d.note(Some(b.uspan), format("the handler ", if may { "may use" } else { "uses" }, " it here")) };
+        d = path(p, d, &hreach[k], mfn, what[..], "");
+        if lost {
+            d = d.note(None, format("it is a read, a change and a write, and the handler can run in between"));
         }
-        ck.diags.push(d);
+        out.push(path(p, d, &open, r.f, "the main program", ", outside `critical`"));
     }
+}
+
+/// Notes saying how `root`'s code gets to function `f0`.
+fn path(p: *hir.Program, d0: Diag, r: *const Reach, f0: i64, root: str, tail: str) -> Diag {
+    var d = d0;
+    var f = f0;
+    for _ in 0..4 {
+        let g = r.from[f];
+        if g < 0 || p.funcs[f].name == "main" {
+            break;
+        }
+        let a = p.fn_shown(f);
+        let b = if r.from[g] < 0 && !is_test(p, g) || p.funcs[g].name == "main" { format(root) } else { format("`", shown_j(p.fn_shown(g)[..]), "`") };
+        d = if r.how[f].len > 0 {
+            d.note(Some(r.at[f]), format("`", shown_j(a[..]), "` runs ", r.how[f], ", in ", b, tail))
+        } else {
+            d.note(Some(r.at[f]), format("`", shown_j(a[..]), "` ", if r.sure[f] { "is" } else { "may be" }, " called from ", b, " here", tail))
+        };
+        f = g;
+    }
+    d
+}
+
+fn is_test(p: *const hir.Program, f: i64) -> bool {
+    for t in p.tests.iter() {
+        if t.func == f {
+            return true;
+        }
+    }
+    false
 }
 
 fn refused(u: *const Use, by: []const ByHandler) -> bool {
@@ -443,11 +681,48 @@ fn refused(u: *const Use, by: []const ByHandler) -> bool {
 
 // ---- races: the messages ----
 
+/// The text of the file `pos` is in, and `pos`'s offset in it.
+struct At {
+    file: i64,
+    i: i64,
+}
+
+fn at_of(p: *const hir.Program, pos: u32) -> Option<At> {
+    for k in 0..p.texts.len {
+        let i = pos as i64 - p.texts[k].base;
+        if i >= 0 && i <= p.texts[k].text.len {
+            return Some(At { file: k, i: i });
+        }
+    }
+    None
+}
+
+fn text_of(p: *const hir.Program, s: Span) -> Option<str> {
+    let a = at_of(p, s.lo)?;
+    let hi = a.i + (s.hi as i64 - s.lo as i64);
+    let t = p.texts[a.file].text[..];
+    if hi < a.i || hi > t.len { None } else { Some(t[a.i..hi]) }
+}
+
+fn text_before(p: *const hir.Program, pos: u32) -> str {
+    match at_of(p, pos) {
+        Some(a) => p.texts[a.file].text[..a.i],
+        None => "",
+    }
+}
+
+fn text_after(p: *const hir.Program, pos: u32) -> str {
+    match at_of(p, pos) {
+        Some(a) => p.texts[a.file].text[a.i..],
+        None => "",
+    }
+}
+
 /// Where the assignment of `u` ends: past its value and the parentheses around it, which the
 /// value's span leaves out.
-fn assign_end(ck: *const check.Ck, u: *const Use) -> u32 {
+fn assign_end(p: *const hir.Program, u: *const Use) -> u32 {
     let hi = u.value.hi;
-    let t = match ck.g.text_of(Span { lo: u.span.hi, hi: hi }) {
+    let t = match text_of(p, Span { lo: u.span.hi, hi: hi }) {
         Some(t) => t,
         None => return hi,
     };
@@ -471,7 +746,7 @@ fn assign_end(ck: *const check.Ck, u: *const Use) -> u32 {
         }
         i += 1;
     }
-    let after = ck.g.text_after(hi);
+    let after = text_after(p, hi);
     var j = 0;
     while depth > 0 && j < after.len {
         if after[j] == ')' {
@@ -485,19 +760,19 @@ fn assign_end(ck: *const check.Ck, u: *const Use) -> u32 {
 }
 
 /// A piece of the source for a message: `or` if it is long or on several lines.
-fn short(ck: *const check.Ck, s: Span, or: str) -> String {
-    match ck.g.text_of(s) {
+fn short(p: *const hir.Program, s: Span, or: str) -> String {
+    match text_of(p, s) {
         Some(t) => if t.len <= 60 && !diag.contains(t, "\n") { format(t) } else { format(or) },
         None => format(or),
     }
 }
 
 /// The edits that put the assignment from `lo` to `hi` (its `;` not counted) in `critical`.
-fn wrap(ck: *const check.Ck, lo: u32, hi: u32) -> [dyn]diag.Edit {
-    let after = ck.g.text_after(hi);
+fn wrap(p: *const hir.Program, lo: u32, hi: u32) -> [dyn]diag.Edit {
+    let after = text_after(p, hi);
     // A statement's `;` goes inside. A closure's body has none of its own: the `;` after it ends the
     // statement the closure is in (and `defer critical { ... };` is fine).
-    let semi = after.len > 0 && after[0] == ';' && starts_statement(ck.g.text_before(lo));
+    let semi = after.len > 0 && after[0] == ';' && starts_statement(text_before(p, lo));
     let at = if semi { hi + 1 } else { hi };
     diag.edit2(Span { lo: lo, hi: lo }, format("critical { "), Span { lo: at, hi: at }, format(if semi { " }" } else { "; }" }))
 }
@@ -528,74 +803,104 @@ fn fetch_op(u: *const Use) -> Option<str> {
     }
 }
 
-fn lost_update(ck: *check.Ck, u: *const Use, b: *const ByHandler, facts: []const Facts, fnames: []const String) -> Diag {
-    let what = ck.handlers_out[b.writer].what.clone();
-    let end = assign_end(ck, u);
+/// Is the assignment from `lo` to `hi` a statement of its own (then what replaces it may have a
+/// value, if a `;` follows)?
+fn statement(p: *const hir.Program, lo: u32, hi: u32) -> bool {
+    let after = trimtext.trim_start(text_after(p, hi));
+    after.len > 0 && after[0] == ';' && starts_statement(text_before(p, lo))
+}
+
+/// `critical { code }` in place of the expression at `s`, in parentheses unless it stands alone (in
+/// the head of an `if` or a `for`, a `{` would start the body).
+fn held_expr(p: *const hir.Program, s: Span, code: str) -> String {
+    let before = trimtext.trim_end(text_before(p, s.lo));
+    let after = trimtext.trim_start(text_after(p, s.hi));
+    let q = if after.len > 0 { after[0] } else { ' ' };
+    let b = if before.len > 0 { before[before.len - 1] } else { ' ' };
+    let alone = (b == '=' || b == '(' || b == ',' || (b == '>' && before.len > 1 && before[before.len - 2] == '=')) && (q == ';' || q == ')' || q == ',' || q == '}');
+    if alone || statement(p, s.lo, s.hi) { format("critical { ", code, " }") } else { format("(critical { ", code, " })") }
+}
+
+/// The error for update `u`. `what`: the handler and its verb ("the `every` handler writes").
+fn lost_update(p: *const hir.Program, u: *const Use, what: str, global: str) -> Diag {
+    // The name as written: the place up to its index.
+    let x = short(p, u.span, global);
+    let sq = diag.find_from(x[..], "[", 0);
+    let name = if sq > 0 { format(trimtext.trim_end(x[..sq])) } else { x.clone() };
+    let read = short(p, u.read, name[..]);
+    if let Some(cs) = u.call {
+        let st = short(p, cs, format(x, ".store(...)")[..]);
+        var d = Diag.error(cs, format("`", st, "` can lose an update: the value reads `", read, "`, and ", what, " `", name, "` too"));
+        if u.waits {
+            return d.help(waits_help(format("`critical { ... }`")));
+        }
+        let new_ = held_expr(p, cs, text_of(p, cs).unwrap_or(st[..]));
+        return d.help(format("do it with the handler held off: `", if diag.contains(new_[..], "\n") { format("critical { ... }") } else { new_.clone() }, "`"))
+            .fix(format("hold the handler off with `critical`"), diag.edit1(cs, new_.clone()), "fix/contexts:lost_update#3");
+    }
+    let end = assign_end(p, u);
     let whole = Span { lo: u.span.lo, hi: end };
-    let x = short(ck, u.span, "x");
-    let key = ck.g.globals[u.id].name.clone();
-    let name = written(ck, key[..], u.span.lo as i64);
     let opt = match u.op {
         Some(o) => format(ast.binop_symbol(o), "="),
         None => format("="),
     };
-    let st = short(ck, whole, format(x, " ", opt, " ...")[..]);
+    let st = short(p, whole, format(x, " ", opt, " ...")[..]);
     var d = if u.op.is_some() {
-        Diag.error(whole, format("`", st, "` can lose an update: ", what, " writes `", name, "` too"))
+        Diag.error(whole, format("`", st, "` can lose an update: ", what, " `", name, "` too"))
     } else {
-        Diag.error(whole, format("`", x, " = ...` can lose an update: the value reads `", name, "`, and ", what, " writes it too"))
+        Diag.error(whole, format("`", x, " = ...` can lose an update: the value reads `", read, "`, and ", what, " ", if read == name { format("it") } else { format("`", name, "`") }, " too"))
     };
-    let hf = ck.handlers_out[b.writer].h.func;
-    let in_ = if b.wfn == hf { format("") } else { format(", in `", shown_j(fnames[b.wfn][..]), "`") };
-    d = d.note(Some(b.wspan), format("the handler writes it here", in_))
-        .note(None, format("it is a read, a change and a write, and the handler can run in between"));
     if let Some(m) = fetch_op(u) {
         // The value as written, after the operator.
-        let after = ck.g.text_of(Span { lo: u.span.hi, hi: end });
+        let after = text_of(p, Span { lo: u.span.hi, hi: end });
         if let Some(a) = after {
             let i = diag.find_from(a, "=", 0);
             let v = if i >= 0 { trimtext.trim(a[i + 1..]) } else { "" };
             if v.len > 0 && !diag.contains(v, "//") {
                 let call = format(x, ".", m, "(", v, ")");
                 let shown = if call.len <= 60 && !diag.contains(call, "\n") { call.clone() } else { format(x, ".", m, "(...)") };
+                // (The operation gives the old value, an assignment nothing: where the assignment is
+                // a value, a block without one takes its place.)
+                let after = trimtext.trim_start(text_after(p, end));
+                let new_ = if statement(p, whole.lo, end) {
+                    call.clone()
+                } else if after.len > 0 && after[0] == '}' && starts_statement(text_before(p, whole.lo)) {
+                    format(call, ";")
+                } else {
+                    format("{ ", call, "; }")
+                };
                 return d.help(format("use the atomic operation: `", shown, ";`"))
-                    .fix(format("use `", m, "`"), diag.edit1(whole, call), "fix/contexts:lost_update#1");
+                    .fix(format("use `", m, "`"), diag.edit1(whole, new_), "fix/contexts:lost_update#1");
             }
         }
     }
-    d = d.help(format("do it with the handler held off: `critical { ", st, "; }`"));
     if u.waits {
-        return d;
+        return d.help(waits_help(format("`critical { ", x, " ", opt, " v; }`")));
     }
-    d.fix(format("hold the handler off with `critical`"), wrap(ck, whole.lo, end), "fix/contexts:lost_update#2")
+    d.help(format("do it with the handler held off: `critical { ", st, "; }`"))
+        .fix(format("hold the handler off with `critical`"), wrap(p, whole.lo, end), "fix/contexts:lost_update#2")
 }
 
-fn torn_array(ck: *check.Ck, u: *const Use, b: *const ByHandler) -> Diag {
-    let x = short(ck, u.span, "the array");
+/// (`critical` can't hold a wait.)
+fn waits_help(then: String) -> String {
+    format("the value waits, which `critical` can't: read it into a local first (`let v = ...;`), then ", then)
+}
+
+fn torn_array(p: *const hir.Program, u: *const Use, what: str) -> Diag {
+    let x = short(p, u.span, "the array");
     if u.kind != UseKind.Read {
-        let what = ck.handlers_out[b.user].what.clone();
-        let end = assign_end(ck, u);
+        let end = assign_end(p, u);
         let whole = Span { lo: u.span.lo, hi: end };
-        let st = short(ck, whole, format(x, " = ...")[..]);
-        let d = Diag.error(whole, format("writing all of `", x, "` can be seen half done: ", what, " uses it"))
-            .note(Some(b.uspan), format("the handler uses it here"))
-            .help(format("write it with the handler held off: `critical { ", st, "; }`, or write one element at a time"));
+        let st = short(p, whole, format(x, " = ...")[..]);
+        let d = Diag.error(whole, format("writing all of `", x, "` can be seen half done: ", what, " it"));
         if u.waits {
-            return d;
+            return d.help(waits_help(format("`critical { ", x, " = v; }`")));
         }
-        return d.fix(format("hold the handler off with `critical`"), wrap(ck, whole.lo, end), "fix/contexts:torn_array#1");
+        return d.help(format("write it with the handler held off: `critical { ", st, "; }`, or write one element at a time"))
+            .fix(format("hold the handler off with `critical`"), wrap(p, whole.lo, end), "fix/contexts:torn_array#1");
     }
-    let what = ck.handlers_out[b.writer].what.clone();
-    // Alone between `=`, `(` or `,` and `;`, `)` or `,` it needs no parentheses (in the head of an
-    // `if` or a `for`, a `{` would start the body).
-    let before = trimtext.trim_end(ck.g.text_before(u.span.lo));
-    let after = trimtext.trim_start(ck.g.text_after(u.span.hi));
-    let p = if before.len > 0 { before[before.len - 1] } else { ' ' };
-    let q = if after.len > 0 { after[0] } else { ' ' };
-    let alone = (p == '=' || p == '(' || p == ',') && (q == ';' || q == ')' || q == ',');
-    let copy = if alone { format("critical { ", x, " }") } else { format("(critical { ", x, " })") };
-    Diag.error(u.span, format("copying all of `", x, "` can see the handler's update half done: ", what, " writes it"))
-        .note(Some(b.wspan), format("the handler writes it here"))
+    let copy = held_expr(p, u.span, x[..]);
+    Diag.error(u.span, format("copying all of `", x, "` can see the handler's update half done: ", what, " it"))
         .help(format("copy it with the handler held off: `", copy, "`, or read one element at a time"))
         .fix(format("copy it in `critical`"), diag.edit1(u.span, copy.clone()), "fix/contexts:torn_array#2")
 }

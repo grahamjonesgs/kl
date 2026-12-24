@@ -86,53 +86,65 @@ fn main() {
 }
 
 // error: shared_updates_reach.kl:14:5: error: `count += 1` can lose an update: the `every` handler writes `count` too
-// error: shared_updates_reach.kl:14:5: note: the handler writes it here, in `bump`
+// error: shared_updates_reach.kl:14:5: note: the handler writes it here
+// error: shared_updates_reach.kl:10:5: note: `bump` is called from the `every` handler here
 // error: = note: it is a read, a change and a write, and the handler can run in between
 // error: shared_updates_reach.kl:71:5: note: `bump` is called from the main program here, outside `critical`
 // error: = help: use the atomic operation: `count.fetch_add(1);`
 // error: shared_updates_reach.kl:22:5: error: `count += 2` can lose an update: the `every` handler writes `count` too
-// error: shared_updates_reach.kl:14:5: note: the handler writes it here, in `bump`
+// error: shared_updates_reach.kl:14:5: note: the handler writes it here
+// error: shared_updates_reach.kl:10:5: note: `bump` is called from the `every` handler here
 // error: = note: it is a read, a change and a write, and the handler can run in between
 // error: shared_updates_reach.kl:18:5: note: `deeper` is called from `step` here, outside `critical`
 // error: shared_updates_reach.kl:72:5: note: `step` is called from the main program here, outside `critical`
 // error: = help: use the atomic operation: `count.fetch_add(2);`
 // error: shared_updates_reach.kl:26:5: error: `count += 3` can lose an update: the `every` handler writes `count` too
-// error: shared_updates_reach.kl:14:5: note: the handler writes it here, in `bump`
+// error: shared_updates_reach.kl:14:5: note: the handler writes it here
+// error: shared_updates_reach.kl:10:5: note: `bump` is called from the `every` handler here
 // error: = note: it is a read, a change and a write, and the handler can run in between
-// error: shared_updates_reach.kl:73:24: note: `named` is called from the main program here, outside `critical`
+// error: shared_updates_reach.kl:73:24: note: `named` may be called from the main program here, outside `critical`
 // error: = help: use the atomic operation: `count.fetch_add(3);`
 // error: shared_updates_reach.kl:44:9: error: `count += 4` can lose an update: the `every` handler writes `count` too
-// error: shared_updates_reach.kl:14:5: note: the handler writes it here, in `bump`
+// error: shared_updates_reach.kl:14:5: note: the handler writes it here
+// error: shared_updates_reach.kl:10:5: note: `bump` is called from the `every` handler here
 // error: = note: it is a read, a change and a write, and the handler can run in between
 // error: shared_updates_reach.kl:79:5: note: `A.tick` is called from the main program here, outside `critical`
 // error: = help: use the atomic operation: `count.fetch_add(4);`
 // error: shared_updates_reach.kl:50:9: error: `count += 5` can lose an update: the `every` handler writes `count` too
-// error: shared_updates_reach.kl:14:5: note: the handler writes it here, in `bump`
+// error: shared_updates_reach.kl:14:5: note: the handler writes it here
+// error: shared_updates_reach.kl:10:5: note: `bump` is called from the `every` handler here
 // error: = note: it is a read, a change and a write, and the handler can run in between
-// error: shared_updates_reach.kl:79:5: note: `B.tick` is called from the main program here, outside `critical`
+// error: shared_updates_reach.kl:55:5: note: `B.tick` is called from `tick_all<B>` here, outside `critical`
+// error: shared_updates_reach.kl:81:5: note: `tick_all<B>` is called from the main program here, outside `critical`
 // error: = help: use the atomic operation: `count.fetch_add(5);`
 // error: shared_updates_reach.kl:60:9: error: `count += 6` can lose an update: the `every` handler writes `count` too
-// error: shared_updates_reach.kl:14:5: note: the handler writes it here, in `bump`
+// error: shared_updates_reach.kl:14:5: note: the handler writes it here
+// error: shared_updates_reach.kl:10:5: note: `bump` is called from the `every` handler here
 // error: = note: it is a read, a change and a write, and the handler can run in between
-// error: shared_updates_reach.kl:70:4: note: `C.drop` is called from the main program here, outside `critical`
+// error: shared_updates_reach.kl:84:9: note: `C.drop` runs when `c` is dropped, in the main program, outside `critical`
 // error: = help: use the atomic operation: `count.fetch_add(6);`
 // error: shared_updates_reach.kl:67:5: error: `count += 7` can lose an update: the `every` handler writes `count` too
-// error: shared_updates_reach.kl:14:5: note: the handler writes it here, in `bump`
+// error: shared_updates_reach.kl:14:5: note: the handler writes it here
+// error: shared_updates_reach.kl:10:5: note: `bump` is called from the `every` handler here
 // error: = note: it is a read, a change and a write, and the handler can run in between
-// error: shared_updates_reach.kl:85:20: note: `kl_from_c` is called from the main program here, outside `critical`
+// error: shared_updates_reach.kl:85:20: note: `kl_from_c` may be called from the main program here, outside `critical`
 // error: = help: use the atomic operation: `count.fetch_add(7);`
 // error: shared_updates_reach.kl:75:24: error: `count += n` can lose an update: the `every` handler writes `count` too
-// error: shared_updates_reach.kl:14:5: note: the handler writes it here, in `bump`
+// error: shared_updates_reach.kl:14:5: note: the handler writes it here
+// error: shared_updates_reach.kl:10:5: note: `bump` is called from the `every` handler here
 // error: = note: it is a read, a change and a write, and the handler can run in between
 // error: shared_updates_reach.kl:76:5: note: `{closure@shared_updates_reach.kl:75:15}` is called from the main program here, outside `critical`
 // error: = help: use the atomic operation: `count.fetch_add(n);`
 // error: shared_updates_reach.kl:77:12: error: `count *= 2` can lose an update: the `every` handler writes `count` too
-// error: shared_updates_reach.kl:14:5: note: the handler writes it here, in `bump`
+// error: shared_updates_reach.kl:14:5: note: the handler writes it here
+// error: shared_updates_reach.kl:10:5: note: `bump` is called from the `every` handler here
 // error: = note: it is a read, a change and a write, and the handler can run in between
-// error: shared_updates_reach.kl:77:5: note: `{closure@shared_updates_reach.kl:77:9}` is called from the main program here, outside `critical`
+// error: shared_updates_reach.kl:31:5: note: `{closure@shared_updates_reach.kl:77:9}` is called from `run<{closure@shared_updates_reach.kl:77:9}>` here, outside `critical`
+// error: shared_updates_reach.kl:77:5: note: `run<{closure@shared_updates_reach.kl:77:9}>` is called from the main program here, outside `critical`
 // error: = help: do it with the handler held off: `critical { count *= 2; }`
 // error: shared_updates_reach.kl:82:38: error: `count /= 3` can lose an update: the `every` handler writes `count` too
-// error: shared_updates_reach.kl:14:5: note: the handler writes it here, in `bump`
+// error: shared_updates_reach.kl:14:5: note: the handler writes it here
+// error: shared_updates_reach.kl:10:5: note: `bump` is called from the `every` handler here
 // error: = note: it is a read, a change and a write, and the handler can run in between
-// error: shared_updates_reach.kl:82:31: note: `{closure@shared_updates_reach.kl:82:35}` is called from the main program here, outside `critical`
+// error: shared_updates_reach.kl:83:5: note: `{closure@shared_updates_reach.kl:82:35}` is called from the main program here, outside `critical`
 // error: = help: do it with the handler held off: `critical { count /= 3; }`

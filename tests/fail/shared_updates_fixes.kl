@@ -42,7 +42,7 @@ fn main() {
 // error: shared_updates_fixes.kl:7:14: note: the handler writes it here
 // error: = note: it is a read, a change and a write, and the handler can run in between
 // error: = help: do it with the handler held off: `critical { x <<= 1; }`
-// error: shared_updates_fixes.kl:15:5: error: `a = ...` can lose an update: the value reads `a`, and the `every` handler writes it too
+// error: shared_updates_fixes.kl:15:5: error: `a = ...` can lose an update: the value reads `a[1]`, and the `every` handler writes `a` too
 // error: shared_updates_fixes.kl:7:22: note: the handler writes it here
 // error: = note: it is a read, a change and a write, and the handler can run in between
 // error: = help: do it with the handler held off: `critical { a = ...; }`
@@ -53,7 +53,7 @@ fn main() {
 // error: shared_updates_fixes.kl:20:5: error: `x *= { wait until x > 3; 2 }` can lose an update: the `every` handler writes `x` too
 // error: shared_updates_fixes.kl:7:14: note: the handler writes it here
 // error: = note: it is a read, a change and a write, and the handler can run in between
-// error: = help: do it with the handler held off: `critical { x *= { wait until x > 3; 2 }; }`
+// error: = help: the value waits, which `critical` can't: read it into a local first (`let v = ...;`), then `critical { x *= v; }`
 // error: shared_updates_fixes.kl:21:16: error: `x *= 5` can lose an update: the `every` handler writes `x` too
 // error: shared_updates_fixes.kl:7:14: note: the handler writes it here
 // error: = note: it is a read, a change and a write, and the handler can run in between

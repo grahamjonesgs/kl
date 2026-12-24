@@ -914,7 +914,9 @@ impl Ck {
             return self.fit(x, types.U8, sp, dest(DestKind.Other));
         }
         let s = self.string_addr(recv, bspan);
-        let t = self.text_or(sp, "...");
+        // (Of itself, a copy: a view of it can't be read while it grows.)
+        let own = xt == types.STRING && self.text_or(sp, "...") == self.text_or(bspan, "");
+        let t = if own { format(self.text_or(sp, "..."), ".clone()") } else { self.text_or(sp, "...") };
         let ts = self.show(xt);
         self.diags.push(Diag.error(sp, format("`push` adds one byte to a String, and this is a ", ts)).help(format("`append(", s, ", ", t, ")` adds text")));
         self.err(sp)
@@ -2497,7 +2499,7 @@ impl Ck {
             if shown == "String" && (itt == types.STR || itt == types.STRING) {
                 let a0s = self.ast_span(a0);
                 let ts = self.show(itt);
-                self.diags.push(Diag.error(a0s, format("`extend` takes an iterator, and this is ", types.a_code(ts[..]))).help(format("`append(&s, ", self.text_or(a0s, "..."), ")` adds text to a String `s`")));
+                self.diags.push(Diag.error(a0s, format("`extend` takes an iterator, and this is ", types.a_code(ts[..]))).help(format("`append(&s, ", self.text_or(a0s, "..."), if self.text_or(a0s, "...") == "s" { ".clone()" } else { "" }, ")` adds text to a String `s`")));
                 return self.err(span);
             }
             // A `[dyn]T` or `box []T` itself: its `into_iter()`.

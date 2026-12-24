@@ -240,7 +240,8 @@ help: copy it with the handler held off: `critical { log }`, or read one element
 The two rules, for code of the main program outside `critical`:
 
 - **Updates.** If a handler writes `x`, then `x += e` (and every other
-  `op=`) is an error, and so is `x = e` where `e` reads `x`. A `critical`
+  `op=`) is an error, and so are `x = e`, `x.store(e)` and
+  `x.swap(e)` where `e` reads `x`. A `critical`
   or a `.load()` around the read alone doesn't help. Use an atomic
   operation (below), or put the whole statement in `critical`. The editor
   offers the fix.
@@ -264,10 +265,10 @@ condition of a `wait until` that sleeps (below) is tested with the handler
 held off, so `wait until a == [1, 2, 3];` is fine; one that calls a function
 polls instead, and isn't.
 
-A handler that calls a generic function is judged by the worst case, as for
-`shared` itself: if the function drops a `T`, it counts as running every
-`Drop` in the program. So an update can be refused that no handler really
-interferes with; the fix is harmless there.
+What runs without being called counts too: a `Drop`, where a value is
+dropped, an `==` or a `Display` of yours, a call through a `dyn` (any type
+the program makes one of). These rules run last: they report nothing while
+the program has another error.
 
 **What klc doesn't catch.** The rules look at one statement at a time. These
 compile, and can go wrong in the same way; `critical` around all of it, or
@@ -284,6 +285,9 @@ an atomic operation, is the cure for each:
   `hi` above.
 - **An array written one element at a time** by `main`, while the handler
   reads it.
+- **Device registers** that both sides change: `Board.leds |= 1`, and a
+  write of one field, are a read and a write of the register. Put `main`'s in
+  `critical`.
 - **What isn't Kl's**: C code, C's own signal handlers and threads, a device
   that writes memory (DMA), and `unsafe` code that turns interrupts on.
 

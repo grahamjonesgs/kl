@@ -145,7 +145,7 @@ fn main() {
 // error: shared_updates.kl:21:5: note: the handler writes it here
 // error: = note: it is a read, a change and a write, and the handler can run in between
 // error: = help: use the atomic operation: `ring[i].fetch_add(1);`
-// error: shared_updates.kl:58:5: error: `ring[i] = ...` can lose an update: the value reads `ring`, and the `every 1 ms` handler writes it too
+// error: shared_updates.kl:58:5: error: `ring[i] = ...` can lose an update: the value reads `ring[i + 1]`, and the `every 1 ms` handler writes `ring` too
 // error: shared_updates.kl:21:5: note: the handler writes it here
 // error: = note: it is a read, a change and a write, and the handler can run in between
 // error: = help: do it with the handler held off: `critical { ring[i] = ring[i + 1]; }`

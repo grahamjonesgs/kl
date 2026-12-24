@@ -16,7 +16,7 @@ struct Indent {
 
 fn enter() -> Indent {
     let g = Indent { prev: DEPTH };
-    DEPTH.fetch_add(1);
+    DEPTH += 1;
     g
 }
 

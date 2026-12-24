@@ -10,8 +10,8 @@
 //! `expr`/`block`) and reports the refusals. Also `HInfo` (each handler's place and name),
 //! `emitted`/`Emitted`, `linux_library_uses`, and `handler_checks`, after
 //! monomorphization: `handler_drops`, `handler_auto_drops`, then (if they found
-//! nothing) `handler_lang_calls`, on the instances. Its part races.kl holds the rules for updates
-//! and whole-array accesses of `shared` variables outside `critical` (`races`).
+//! nothing) `handler_lang_calls` and `races`, on the instances. Its part races.kl holds the rules
+//! for updates and whole-array accesses of `shared` variables outside `critical` (`races`).
 //!
 //! Relies on: hir.kl, types.kl, names.kl (`Names`, `TraitFn`), check.kl,
 //! dynobj.kl (vtable slots), device, wide, ast, diag, merge.kl (`mark_name`, L3).
@@ -90,8 +90,7 @@ struct VtFns {
 
 /// What the walk reads besides the tree: which registers are INT_MASK, the
 /// functions each top-level variable's initial value names, the vtables
-/// (after monomorphization; none before), the `shared` variables (`race_cx`; none if races.kl's
-/// rules can't apply).
+/// (after monomorphization; none before), the `shared` variables (`races`' walk only).
 struct Cx {
     mask: [dyn]bool,
     shared: [dyn]bool,
@@ -108,7 +107,6 @@ fn call(x: *Facts, f: i64) {
     if x.crit > 0 {
         x.crit_calls.push(f);
     }
-    link(x, f);
 }
 
 fn ids(h: *const Hir, l: ast.List) -> [dyn]i64 {
@@ -359,7 +357,6 @@ fn trait_call(t: *Tys, x: *Facts, f: i64, targs: i64) {
     if lang {
         for a in ta.iter() {
             if t.has_param(*a) {
-                link_impls(t, x, tr, mi);
                 return;
             }
         }
@@ -447,8 +444,9 @@ fn block(h: *const Hir, t: *Tys, c: *const Cx, x: *Facts, b: i64) {
         x.crit += 1;
         x.race.held += 1;
     }
-    if bl.drops.len > 0 {
+    for sd in bl.drops.iter() {
         x.drops = true;
+        drops_local(h, x, &sd.drop);
     }
     for i in 0..bl.stmts.len {
         stmt(h, t, c, x, h.ids[bl.stmts.start + i]);
@@ -469,6 +467,7 @@ fn stmt(h: *const Hir, t: *Tys, c: *const Cx, x: *Facts, s: i64) {
         Stmt.Assign(p, v, plan) => {
             if plan != hir.PLAN_NONE {
                 x.drops = true;
+                dropped(x, h.exprs[p].ty, plan, h.exprs[p].span, "as the old value here is replaced");
             }
             let from = x.race.uses.len;
             expr(h, t, c, x, v);
@@ -510,37 +509,39 @@ fn expr(h: *const Hir, t: *Tys, c: *const Cx, x: *Facts, e: i64) {
         ExprKind.Global(id) => {
             x.reads.push(GUse { id: id, span: span });
             if id < c.refs.len {
-                x.race.named = true;
                 for f in c.refs[id].iter() {
                     call(x, *f);
+                    link(x, *f, false, span);
                 }
-                x.race.named = false;
             }
         }
         ExprKind.Call(f, targs, args, _) => {
             call(x, f);
+            link(x, f, true, span);
             trait_call(t, x, f, targs);
             exprs(h, t, c, x, args);
         }
         ExprKind.FuncRef(f, targs) => {
-            x.race.named = true;
             call(x, f);
+            link(x, f, false, span);
             trait_call(t, x, f, targs);
-            x.race.named = false;
         }
         ExprKind.Equal(_, a, b) => {
             user_op(t, x, [types.PARTIAL_EQ][..], h.exprs[a].ty);
+            runs(x, types.PARTIAL_EQ, h.exprs[a].ty, span);
             expr(h, t, c, x, a);
             expr(h, t, c, x, b);
         }
         ExprKind.Order(_, a, b) => {
             user_op(t, x, [types.PARTIAL_ORD][..], h.exprs[a].ty);
+            runs(x, types.PARTIAL_ORD, h.exprs[a].ty, span);
             expr(h, t, c, x, a);
             expr(h, t, c, x, b);
         }
         ExprKind.Cmp(total, a, b) => {
             let tr = if total { types.ORD } else { types.PARTIAL_ORD };
             user_op(t, x, [tr][..], h.exprs[a].ty);
+            runs(x, tr, h.exprs[a].ty, span);
             expr(h, t, c, x, a);
             expr(h, t, c, x, b);
         }
@@ -580,6 +581,7 @@ fn expr(h: *const Hir, t: *Tys, c: *const Cx, x: *Facts, e: i64) {
                 for f in fs.iter() {
                     call(x, *f);
                 }
+                link_any(x, fs[..], span);
             }
             exprs(h, t, c, x, args);
         }
@@ -588,7 +590,10 @@ fn expr(h: *const Hir, t: *Tys, c: *const Cx, x: *Facts, e: i64) {
             expr(h, t, c, x, v);
         }
         ExprKind.Forget(v) => expr(h, t, c, x, v),
-        ExprKind.Temp(v, _) => expr(h, t, c, x, v),
+        ExprKind.Temp(v, plans) => {
+            drops_plans(h, x, h.exprs[v].ty, plans, h.exprs[v].span, "as this temporary value is dropped");
+            expr(h, t, c, x, v);
+        }
         ExprKind.MoveOut(v) => expr(h, t, c, x, v),
         ExprKind.Drop(v) => {
             let ty = h.exprs[v].ty;
@@ -596,6 +601,7 @@ fn expr(h: *const Hir, t: *Tys, c: *const Cx, x: *Facts, e: i64) {
                 heap(x, "`drop`", span);
             }
             user_op(t, x, [types.DROP][..], ty);
+            dropped(x, ty, hir.PLAN_WHOLE, span, "as a value is dropped here");
             expr(h, t, c, x, v);
         }
         ExprKind.Reserve(p, n) => {
@@ -608,6 +614,8 @@ fn expr(h: *const Hir, t: *Tys, c: *const Cx, x: *Facts, e: i64) {
             expr(h, t, c, x, p);
             for a in ids(h, args) {
                 user_op(t, x, [types.DEBUG, types.DISPLAY][..], h.exprs[a].ty);
+                runs(x, types.DEBUG, h.exprs[a].ty, span);
+                runs(x, types.DISPLAY, h.exprs[a].ty, span);
                 expr(h, t, c, x, a);
             }
         }
@@ -639,13 +647,16 @@ fn expr(h: *const Hir, t: *Tys, c: *const Cx, x: *Facts, e: i64) {
             expr(h, t, c, x, a);
             expr(h, t, c, x, b);
         }
-        ExprKind.Atomic(_, p, args, _) => {
+        ExprKind.Atomic(op, p, args, _) => {
+            let me = x.race.uses.len - 1;
             expr(h, t, c, x, p);
             exprs(h, t, c, x, args);
+            stored(h, t, c, x, op, p, me, span);
         }
         ExprKind.Clone(v) => {
             heap(x, "`clone`", span);
             user_op(t, x, [types.CLONE][..], h.exprs[v].ty);
+            runs(x, types.CLONE, h.exprs[v].ty, span);
             expr(h, t, c, x, v);
         }
         ExprKind.StructLit(_, vs) => exprs(h, t, c, x, vs),
@@ -654,14 +665,16 @@ fn expr(h: *const Hir, t: *Tys, c: *const Cx, x: *Facts, e: i64) {
                 heap(x, "`format`", span);
             }
             for a in ids(h, xs) {
-                x.race.at = span;
                 let ty = h.exprs[a].ty;
                 user_op(t, x, [types.DEBUG, types.DISPLAY][..], ty);
+                runs(x, types.DEBUG, ty, span);
+                runs(x, types.DISPLAY, ty, span);
                 var fs: [dyn]i64 = [];
                 print_targets(c, t, ty, &fs);
                 for f in fs.iter() {
                     call(x, *f);
                 }
+                link_any(x, fs[..], span);
                 expr(h, t, c, x, a);
             }
         }
@@ -707,8 +720,12 @@ fn expr(h: *const Hir, t: *Tys, c: *const Cx, x: *Facts, e: i64) {
         ExprKind.Match(v, arms) => {
             expr(h, t, c, x, v);
             for a in ids(h, arms) {
-                if h.arms[a].drops.len > 0 {
+                for sd in h.arms[a].drops.iter() {
                     x.drops = true;
+                    drops_local(h, x, sd);
+                }
+                if h.arms[a].rest != hir.PLAN_NONE {
+                    dropped(x, h.exprs[v].ty, h.arms[a].rest, h.exprs[v].span, "as what the `match` leaves of this value is dropped");
                 }
                 opt(h, t, c, x, h.arms[a].guard);
                 expr(h, t, c, x, h.arms[a].body);
@@ -771,7 +788,6 @@ fn shown_j(s: str) -> String {
 /// - a top-level `var` that the handler and the main program both use, one of them writing it,
 ///   must be `shared`: otherwise the compiler may keep it in a register on either side, and
 ///   neither sees the other's writes.
-/// And races.kl's, for the main program's code.
 /// Run on the checked program when checking found no error (pipeline.kl), and only if it has a
 /// root: `main`, a test, or a library for C's `export fn`s. Its diagnostics go to `ck.diags`.
 pub fn contexts(ck: *check.Ck) {
@@ -830,28 +846,12 @@ pub fn contexts(ck: *check.Ck) {
         }
         refs.push(v);
     }
-    let c = cx_of(ck.g.regs[..], refs, [], shared_globals(ck));
-    // (Each function's locals' types, for the drops its scopes end with: races.kl.)
-    var tys_of: [dyn][dyn]i64 = [];
-    if c.shared.len > 0 {
-        for _ in 0..n {
-            tys_of.push([]);
-        }
-        for d in ck.funcs.iter() {
-            for l in d.func.locals.iter() {
-                tys_of[d.id].push(l.ty);
-            }
-        }
-    }
+    let c = cx_of(ck.g.regs[..], refs, [], []);
     var facts: [dyn]Facts = [];
     for f in 0..n {
         var x = new_facts();
-        x.race.on = c.shared.len > 0;
         if body[f] >= 0 {
             block(&h, &ck.g.tys, &c, &x, body[f]);
-        }
-        if c.shared.len > 0 && f < tys_of.len {
-            link_drops(&ck.g.tys, &x, tys_of[f][..], fspan[f]);
         }
         facts.push(x);
     }
@@ -1060,9 +1060,6 @@ pub fn contexts(ck: *check.Ck) {
             ck.diags.push(d);
         }
     }
-    if c.shared.len > 0 {
-        races(ck, facts[..], roots[..], exports[..], extern_[..], fnames[..]);
-    }
 }
 
 fn copy_ids(xs: []const i64) -> [dyn]i64 {
@@ -1209,7 +1206,8 @@ pub struct HInfo {
     what: String,
 }
 
-fn post_cx(p: *hir.Program, h: *const Hir) -> Cx {
+/// `shared`: the `shared` variables, for `races`' walk; empty for the others'.
+fn post_cx(p: *hir.Program, h: *const Hir, shared: [dyn]bool) -> Cx {
     var vt: [dyn]VtFns = [];
     for v in p.vtables.iter() {
         var sl: [dyn]i64 = [];
@@ -1232,7 +1230,7 @@ fn post_cx(p: *hir.Program, h: *const Hir) -> Cx {
         func_refs(h, gl.init, &v);
         refs.push(v);
     }
-    cx_of(p.regs[..], refs, vt, [])
+    cx_of(p.regs[..], refs, vt, shared)
 }
 
 /// Every expression of block `b`, at any depth, in pre-order (each before its children; an
@@ -1620,18 +1618,22 @@ fn handler_lang_calls(p: *hir.Program, h: *const Hir, c: *const Cx, info: []cons
 }
 
 /// The handlers' rules after monomorphization (mono.kl `run_handled`): `handler_drops`,
-/// `handler_auto_drops`, then (if they found nothing) `handler_lang_calls`. Their diagnostics go
-/// to `out`.
+/// `handler_auto_drops`, then (if they found nothing) `handler_lang_calls`, then (the same) the
+/// rules for the main program's accesses of `shared` variables, `races` (races.kl). Their
+/// diagnostics go to `out`.
 pub fn handler_checks(p: *hir.Program, info: []const HInfo, out: *Diags) {
     if p.handlers.len == 0 {
         return;
     }
     let h = take(&p.hir);
-    let c = post_cx(p, &h);
+    let c = post_cx(p, &h, []);
     handler_drops(p, &h, &c, info, out);
     handler_auto_drops(p, &h, &c, info, out);
     if !out.has_errors() {
         handler_lang_calls(p, &h, &c, info, out);
+    }
+    if !out.has_errors() {
+        races(p, &h, info, out);
     }
     p.hir = h;
 }

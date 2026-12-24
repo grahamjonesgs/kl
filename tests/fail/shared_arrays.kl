@@ -71,7 +71,7 @@ fn main() {
 // error: shared_arrays.kl:33:5: error: writing all of `ring` can be seen half done: the `every` handler uses it
 // error: shared_arrays.kl:11:5: note: the handler uses it here
 // error: = help: write it with the handler held off: `critical { ring = [0; 4]; }`, or write one element at a time
-// error: shared_arrays.kl:34:5: error: `rows[0] = ...` can lose an update: the value reads `rows`, and the `every` handler writes it too
+// error: shared_arrays.kl:34:5: error: `rows[0] = ...` can lose an update: the value reads `rows[1]`, and the `every` handler writes `rows` too
 // error: shared_arrays.kl:12:5: note: the handler writes it here
 // error: = note: it is a read, a change and a write, and the handler can run in between
 // error: = help: do it with the handler held off: `critical { rows[0] = rows[1]; }`
