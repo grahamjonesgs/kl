@@ -284,6 +284,8 @@ pub struct GlobalInfo {
     ty: Option<i64>,
     mutable: bool,
     shared: bool,
+    /// Is it a `shared queue`? (Its type is then `(queue.Ends, [N]T)`.)
+    queue: bool,
     span: Span,
     /// Its attributes as written (`#[align(64)]`).
     attrs: [dyn]String,

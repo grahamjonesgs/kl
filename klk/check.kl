@@ -1033,7 +1033,7 @@ fn top_level(ck: *Ck, site: str) {
                 }
             }
         }
-        ix.globals.push(ide.GlobalInfo { name: x.name.clone(), ty: x.ty, mutable: x.mutable, shared: x.shared, span: x.span, attrs: shown, extern_: x.extern_ });
+        ix.globals.push(ide.GlobalInfo { name: x.name.clone(), ty: x.ty, mutable: x.mutable, shared: x.shared, queue: x.queue, span: x.span, attrs: shown, extern_: x.extern_ });
     }
     ck.g.rec = ix;
 }

@@ -372,11 +372,8 @@ fn describe_global(a: *Analysis, id: i64) -> String {
         return [];
     }
     let g = a.index.globals[id].clone();
-    let ty = match g.ty {
-        Some(t) => show(a, t),
-        None => format("?"),
-    };
-    let kw = if g.shared { "shared var" } else if g.mutable && g.extern_ { "extern var" } else if g.extern_ { "extern let" } else if g.mutable { "var" } else { "let" };
+    let ty = lsp_common.global_type(a, id).unwrap_or(format("?"));
+    let kw = if g.queue { "shared queue" } else if g.shared { "shared var" } else if g.mutable && g.extern_ { "extern var" } else if g.extern_ { "extern let" } else if g.mutable { "var" } else { "let" };
     let doc = doc_comment(a, g.span);
     // An inherent constant (milestone I, IB2: keyed `Type::NAME`): as its `impl` writes it.
     let k = diag.find_from(g.name[..], "::", 0);

@@ -26126,10 +26126,6 @@ races refused: a change in what is accepted, so the user's to decide.
   aren't checked; `put` keeps its index in u32 so that LLVM sees that the checks of `p[i..i + 1]` can't fail
   (as i64 they brought in 3.3 KB of panics).
 
-New fields other modules use, for private fields: `GlobalDecl.queue`, `WaitChange.queue` (ast.kl),
-`GlobalSig.queue` (names.kl). In lib/queue.kl every field of `Ends` stays private: only that file and klc's
-checker, which goes by the field's number, touch them.
-
 ### 163.4 HQ2: `wait q within T`
 
 - **Not syntax nodes this time** but one call of lib/queue.kl's `next` (check_machine.kl `wait_within`):
@@ -26147,3 +26143,17 @@ checker, which goes by the field's number, touch them.
   masked), tests/hw/debounce.kl (the mock), debounce_board.kl (the emulator), tests/fail/queue_within*.kl;
   examples/debounce.kl. **Not tested**: macOS's pselect, and the board (its Linux, its timer, and what a
   `critical` costs there).
+
+### 163.5 HQ3: the language server, klc doc and the editors
+
+- **Hover**: a queue shows its declaration, `shared queue events: [8]Event`; `push`, `pop`, `len` and
+  `lost` the built-ins' page's texts (docb.kl, a new group "Shared queues", with `wait q`). The checker
+  records them as `queue.push` and so on.
+- **Completion** after `q.` offers those four (its type's `0`, `1` and `clone` before); `queue` is a keyword.
+- **klc doc** writes the declaration without an initial value; doc examples may hold a `shared queue` at
+  their top. The VS Code and vim grammars know `shared queue` and `wait NAME`.
+- **The stored answers** of the server and the docs change where they list the keywords or the built-ins.
+
+New fields other modules use, for private fields: `GlobalDecl.queue`, `WaitChange.queue` (ast.kl),
+`GlobalSig.queue` (names.kl), `GlobalInfo.queue` (ide.kl). In lib/queue.kl every field of `Ends` stays private: only that file and klc's
+checker, which goes by the field's number, touch them.

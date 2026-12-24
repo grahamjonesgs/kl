@@ -436,6 +436,7 @@ fn script(s: &mut Session) -> Result<(), String> {
     quick_fixes(s)?;
     quick(s)?;
     hardware(s)?;
+    queue(s)?;
     floats(s)?;
     patterns_q2(s)?;
     range_values(s)?;
@@ -965,6 +966,26 @@ fn hardware(s: &mut Session) -> Result<(), String> {
     let h = s.request(525, "textDocument/hover", &at(&uri, pos(text, "BUF[0]", 0, 1)))?;
     has("hover on an aligned variable", &h, &[r#"#[unsafe(link_section = \".kl_dma\")]\n#[align(64)]\nvar BUF: [8]Line"#])?;
     Ok(())
+}
+
+/// `shared queue` (HQ3): its declaration as written, what each form does, and what follows `q.`.
+fn queue(s: &mut Session) -> Result<(), String> {
+    let uri = "file:///tmp/klc-lsp-queue.kl";
+    let text = "struct Event { key: u8, down: bool }\n\n/// Key events.\npub shared queue events: [8]Event;\n\nevery 5 ms {\n    events.push(Event { key: 1, down: true });\n}\n\nfn main() {\n    let e = wait events within 1 s else { return };\n    print(e.key, events.pop().is_some(), events.len, events.lost);\n}\n";
+    open(s, uri, text);
+    let hover = |s: &mut Session, id: u32, pat: &str, delta: usize| s.request(id, "textDocument/hover", &at(uri, pos(text, pat, 0, delta)));
+    let h = hover(s, 2960, "wait events", 6)?;
+    has("hover on a queue", &h, &["shared queue events: [8]Event", "Key events."])?;
+    lacks("hover on a queue", &h, &["Ends"])?;
+    has("hover on push", &hover(s, 2961, "events.push", 8)?, &["q.push(e: T) -> bool", "T = Event"])?;
+    has("hover on pop", &hover(s, 2962, "events.pop", 8)?, &["q.pop() -> Option<T>"])?;
+    has("hover on len", &hover(s, 2963, "events.len", 8)?, &["q.len: i64"])?;
+    has("hover on lost", &hover(s, 2964, "events.lost", 8)?, &["q.lost: u32"])?;
+    let c = s.request(2965, "textDocument/completion", &at(uri, pos(text, "events.pop", 0, 7)))?;
+    has("completion after `q.`", &c, &["push(e: Event) -> bool", "pop() -> Option<Event>", r#""label":"len""#, r#""label":"lost""#])?;
+    lacks("completion after `q.`", &c, &["Ends", r#""label":"clone""#, r#""label":"0""#])?;
+    let r = s.request(2966, "textDocument/signatureHelp", &at(uri, pos(text, "events.push(", 0, 12)))?;
+    has("signature help of push", &r, &["push(e: T) -> bool"])
 }
 
 /// Milestone Q2: hover on an `x @ p` binding (a copy, and a view through

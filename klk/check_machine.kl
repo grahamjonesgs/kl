@@ -958,7 +958,7 @@ impl Ck {
             return self.err(span);
         }
         if self.g.rec.on {
-            ide.use_(&self.g.rec, field.span, Def.Builtin(format(".", name)), "ide.use_/check:queue_field#1");
+            ide.use_(&self.g.rec, field.span, Def.Builtin(format("queue.", name)), "ide.use_/check:queue_field#1");
         }
         let ends = self.queue_part(id, 0, span);
         let x = self.mk(hir.ExprKind.Field(ends, if name == "len" { 1 } else { 2 }), self.g.tys.int(IntTy.U32), span);
@@ -993,7 +993,7 @@ impl Ck {
             return self.err(span);
         }
         if self.g.rec.on {
-            ide.use_(&self.g.rec, m.span, Def.Builtin(format(name)), "ide.use_/check:queue_call#1");
+            ide.use_(&self.g.rec, m.span, Def.Builtin(format("queue.", name)), "ide.use_/check:queue_call#1");
         }
         // The event is worked out first, with interrupts as they are.
         var stmts: [dyn]i64 = [];

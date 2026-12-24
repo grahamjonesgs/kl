@@ -2861,7 +2861,7 @@ fn build_item(b: *B, k: *const Knowledge, module: *const Module, it: ast.Item, p
                 words.push("var");
             } else {
                 words.push("shared");
-                words.push("var");
+                words.push(if g.queue { "queue" } else { "var" });
             }
             // `#[align(N)]` and the section, as written, as a struct's attributes are.
             var sig: [dyn]Piece = [];
@@ -2878,7 +2878,7 @@ fn build_item(b: *B, k: *const Knowledge, module: *const Module, it: ast.Item, p
                 sig.push(piece(": ", "", None));
                 b.ty_pieces(tg, None, &sig);
             }
-            if g.extern_.is_none() {
+            if g.extern_.is_none() && !g.queue {
                 sig.push(piece(" = ", "", None));
                 let ip = init_pieces(span_text(&b.src, b.tree.exprs.at(g.init).span));
                 for i in 0..ip.len {

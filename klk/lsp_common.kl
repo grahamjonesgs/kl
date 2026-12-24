@@ -73,6 +73,27 @@ pub fn builtin_hover(name: str) -> String {
     }
 }
 
+/// Global `id`'s type as its declaration writes it: a `shared queue`'s is `[N]T`.
+pub fn global_type(a: *Analysis, id: i64) -> Option<String> {
+    let t = a.index.globals[id].ty?;
+    if a.index.globals[id].queue {
+        if let Some((n, e)) = queue_of(a, id) {
+            return Some(format("[", n, "]", show(a, e)));
+        }
+    }
+    Some(show(a, t))
+}
+
+/// The length and the element type of the `shared queue` that global `id` is.
+pub fn queue_of(a: *Analysis, id: i64) -> Option<(u64, i64)> {
+    if !a.index.globals[id].queue {
+        return None;
+    }
+    let Type.Struct(s) = a.tys.ty(a.index.globals[id].ty?) else { return None };
+    let Type.Array(e, n) = a.tys.ty(a.tys.structs[s].fields[1].ty) else { return None };
+    Some((n, e))
+}
+
 /// A hover's markdown with an item's doc comment after it.
 pub fn with_doc(md: String, doc: str) -> String {
     if doc.len == 0 {

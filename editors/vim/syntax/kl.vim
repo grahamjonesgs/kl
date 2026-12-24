@@ -97,11 +97,14 @@ syn match klCall     "\<[a-z_]\w*\ze\s*\.\s*<[^()]*>\s*("
 syn match klCall     "\.\s*\zs[a-z_]\w*\ze\s*\.\s*<[^()]*>\s*("
 
 " Contextual words (only highlighted where they are syntax)
-syn match klContext "\<shared\ze\s\+var\>"
+syn match klContext "\<shared\ze\s\+\(var\|queue\)\>"
+syn match klContext "\<\(shared\s\+\)\@<=queue\ze\s\+\h"
 " Milestone J: `move` before a closure's `|` or `||` (a value named `move` before `|`
 " is coloured so too: no pattern tells them apart)
 syn match klContext "\<move\ze\s*|"
 syn match klContext "\<wait\ze\s\+until\>"
+" `wait QUEUE` (a name follows, not an operator's word)
+syn match klContext "\<wait\ze\s\+\(\(until\|change\|as\|in\|else\)\>\)\@!\h"
 syn match klContext "\<\(wait\s\+\)\@<=until\>"
 syn match klContext "\<every\ze\s\+[0-9]"
 syn match klContext "\<\(every\s\+[0-9][0-9_]*\s*\)\@<=m\?s\>"
