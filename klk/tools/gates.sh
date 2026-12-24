@@ -6,7 +6,7 @@
 #   klk/tools/gates.sh [--klc K] [--only G,G...] [--skip G,G...] [--quick] [--log DIR]
 #                      [--no-probes] [--allow-skips]
 #
-# The gates, in this order (each its log in DIR, default a new ~/.cache/kl-gates.XXXXXX):
+# The gates, in this order (each its log in DIR, default a new TMPDIR/kl-gates.XXXXXX):
 #   build-info  K's BUILD-INFO `sources` are this tree's (bootstrap/sources_digest.py): a stale
 #               klc fails here, before anything is judged, and so does a fast developer build
 #               (BUILD-INFO `build fast`: build-tools.sh --fast, -O0); K and its klc-tools are
@@ -94,13 +94,35 @@ while [ $# -gt 0 ]; do
     esac
     shift
 done
-[ -n "$LOG" ] || LOG=$(mktemp -d "${XDG_CACHE_HOME:-$HOME/.cache}/kl-gates.XXXXXX") || exit 2
+[ -n "$LOG" ] || LOG=$(mktemp -d "${TMPDIR:-/tmp}/kl-gates.XXXXXX") || exit 2
 # (A Mac has no KlaussCPU toolchain or emulator: the suite's categories that need them are left out,
 # and counted, as with --allow-skips. SELF_HOSTING_PLAN §157 says what each gate judges there.)
 on_mac && ALLOW_SKIPS=1
 want() {
     { [ -z "$ONLY" ] || [[ $ONLY == *",$1,"* ]]; } && [[ $SKIP != *",$1,"* ]]
 }
+
+# The language server's gates rename in folders with no `.git` under DIR/work and TMPDIR. klc then looks
+# for users of the module in the folders above, and refuses once it has read 50,000 of them
+# (lsp_rename.kl `FAR_DIRS`): answers differ for a reason that isn't the compiler's. So no such place.
+crowded() {
+    local d n
+    d=$(realpath "$1") || return 1
+    while [ "$d" != / ] && [ "$d" != "$(realpath "$HOME")" ] && [ ! -e "$d/.git" ]; do
+        n=$(find "$d" -mindepth 1 -name '.*' -prune -o -type d -print 2>/dev/null | head -n 40000 | wc -l)
+        if [ "$n" -ge 40000 ]; then
+            echo "gates: $2 ($1) is below $d, which has 40,000 folders or more and no .git: klc's rename refuses there, so lspgold, lspnocache, props and the suite would fail. Give another place (--log DIR, TMPDIR)" >&2
+            return 0
+        fi
+        d=$(dirname "$d")
+    done
+    return 1
+}
+if want lspgold || want lspnocache || want props || want suite; then
+    if crowded "$LOG" "the log directory" || crowded "${TMPDIR:-/tmp}" TMPDIR; then
+        exit 2
+    fi
+fi
 
 GATES=(build-info corpus expect lint lintrepo lintrun unitgold unittests lspgold lspnocache frozen selfcheck props applyfix fixedpoint suite)
 RESULTS=()
