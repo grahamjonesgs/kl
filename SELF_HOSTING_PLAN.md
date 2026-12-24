@@ -25270,14 +25270,15 @@ The peaks are about 4 to 6 MB over int18's (109,632 / 112,468, §146): 7 MB are 
 
 ### 153.5 The board
 
-The programs whose IR changed at klausscpu-linux, or are new, 31: tests/run's
-autodrop_block_values_os, c_library, every_fast_tick, extern_never_returns, main_result_errno,
-print_eprint, print_os_error, os_args, os_command_bad_fields, os_command_output, os_command_status,
-os_eprint, os_exit, os_exit_range, os_file_empty, os_files, os_leak_file, os_path_nul,
-os_permission, os_pipe, os_prompt, os_stdin, os_stdin_big, os_stdin_empty, os_stdin_end, os_tempfile,
-os_tempfile_relative_tmpdir and os_time; new: ffi_unnamed_bits, private_fields and
-private_fields_methods. kl-board-delta.sh finds only the new ones by itself (the others' files
-didn't change): give it `KL_PROGS`.
+30 programs (60 kit entries at -O2 and -O0, plain and checked). Those whose IR changed at klausscpu-linux:
+tests/run's autodrop_block_values_os, c_library, every_fast_tick, main_result_errno, print_eprint,
+print_os_error, os_args, os_command_bad_fields, os_command_output, os_command_status, os_eprint,
+os_exit, os_exit_range, os_file_empty, os_files, os_leak_file, os_path_nul, os_permission, os_pipe,
+os_prompt, os_stdin, os_stdin_big, os_stdin_empty, os_stdin_end, os_tempfile,
+os_tempfile_relative_tmpdir and os_time; ffi_ext, whose C file changed; new: ffi_unnamed_bits and
+private_fields. (extern_never_returns, whose IR changed too, and private_fields_methods are
+`targets: x86`: no kit has them.) kl-board-delta.sh finds only the last three by itself, since the others'
+files didn't change: give it `KL_PROGS`. With `KL_DRY=1` it builds both kits here.
 
 ## 154. The lifetime freeze (2026-12-23)
 
