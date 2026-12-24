@@ -3784,6 +3784,20 @@ err|   = note: klc makes the program's C `main`, which runs Kl's `fn main`
 err|   = help: write `fn main` without `export`
 err| 6 errors found
 
+== build tests/fail/ffi_names_clang.kl
+status 1
+err| tests/fail/ffi_names_clang.kl:3:11: error: `bcmp` is a function clang calls for klc's own comparisons (`==` on strings, slices, arrays and structs), so an `export fn` can't take its name
+err| 3 | export fn bcmp(a: *raw u8, b: *raw u8, n: u64) -> i32 { 0 }
+err|   |           ^^^^
+err|   = note: the program would define `bcmp` in its place, and those operations would call this function
+err|   = help: rename the function
+err| tests/fail/ffi_names_clang.kl:4:11: error: `__sync_fetch_and_add_4` is a function clang calls for klc's own atomic operations, so an `export fn` can't take its name
+err| 4 | export fn __sync_fetch_and_add_4(p: *raw u32, n: u32) -> u32 { 0 }
+err|   |           ^^^^^^^^^^^^^^^^^^^^^^
+err|   = note: the program would define `__sync_fetch_and_add_4` in its place, and those operations would call this function
+err|   = help: rename the function
+err| 2 errors found
+
 == build tests/fail/ffi_option.kl
 status 1
 err| tests/fail/ffi_option.kl:4:31: error: the extern fn `lookup` can't return Option<i64> across C: Option<i64> can't cross to C: Kl's `Option` and `Result` have no C layout
@@ -4498,6 +4512,80 @@ err|   |     ^^^^^^^^^^
 err|   = note: a module is compiled after the modules it uses, so modules can't use each other in a cycle
 err|   = help: move what the modules in the cycle share into a module of its own, which they can all use
 err| 2 errors found
+
+== build tests/fail/folders_fields/main.kl
+status 1
+err| tests/fail/folders_fields/main.kl:15:9: error: `geo.shapes.Rect` can't be built here: its fields `h`, `d` are private to module `geo.shapes`
+err| 15 |         Self { w: self.h, h: 1, d: 0 }
+err|    |         ^^^^
+err|   = note: a struct literal gives every field, so only module `geo.shapes` can write one
+err|   = help: call a function of `geo.shapes` that makes one: `sh.Rect.new`
+err| tests/fail/folders_fields/main.kl:15:24: error: the field `h` of `geo.shapes.Rect` is private to module `geo.shapes`
+err| 15 |         Self { w: self.h, h: 1, d: 0 }
+err|    |                        ^
+err| tests/fail/folders_fields/geo/shapes.kl:4:5: note: `h` is declared here, without `pub`
+err| 4 |     h: i64,
+err|   |     ^
+err|   = help: if other modules should use it, add `pub` in tests/fail/folders_fields/geo/shapes.kl: `pub h: i64`
+err| tests/fail/folders_fields/main.kl:20:12: error: module `geo.more` has no item `Twig`
+err| 20 | fn leaf(l: Selflet.Twig) {}
+err|    |            ^^^^^^^^^^^^
+err|   = note: its `pub` items are: `Leaf`, `new`
+err| tests/fail/folders_fields/main.kl:23:13: error: module `geo.more` has no item `make`
+err| 23 |     Selflet.make(1);
+err|    |             ^^^^
+err|   = note: its `pub` items are: `Leaf`, `new`
+err| tests/fail/folders_fields/main.kl:25:13: error: the field `h` of `geo.shapes.Rect` is private to module `geo.shapes`
+err| 25 |     print(r.h, r.nope, inner.peek(&r), "\n");
+err|    |             ^
+err| tests/fail/folders_fields/geo/shapes.kl:4:5: note: `h` is declared here, without `pub`
+err| 4 |     h: i64,
+err|   |     ^
+err|   = help: if other modules should use it, add `pub` in tests/fail/folders_fields/geo/shapes.kl: `pub h: i64`
+err| tests/fail/folders_fields/main.kl:25:18: error: struct `geo.shapes.Rect` has no field `nope`
+err| 25 |     print(r.h, r.nope, inner.peek(&r), "\n");
+err|    |                  ^^^^
+err|   = note: its fields are: w (and private ones)
+err| tests/fail/folders_fields/main.kl:26:13: error: `geo.shapes.Rect` can't be built here: its fields `h`, `d` are private to module `geo.shapes`
+err| 26 |     let s = sh.Rect { w: 1 };
+err|    |             ^^^^^^^
+err|   = note: a struct literal gives every field, so only module `geo.shapes` can write one
+err|   = help: call a function of `geo.shapes` that makes one: `sh.Rect.new`
+err| tests/fail/folders_fields/main.kl:27:9: error: this pattern doesn't name every field of `geo.shapes.Rect`, and some are private to module `geo.shapes`
+err| 27 |     let sh.Rect { w } = r;
+err|    |         ^^^^^^^^^^^^^
+err|   = help: end the pattern with `..`
+err| tests/fail/folders_fields/geo/inner.kl:5:7: error: the field `h` of `geo.shapes.Rect` is private to module `geo.shapes`
+err| 5 |     r.h
+err|   |       ^
+err| tests/fail/folders_fields/geo/shapes.kl:4:5: note: `h` is declared here, without `pub`
+err| 4 |     h: i64,
+err|   |     ^
+err|   = help: if other modules should use it, add `pub` in tests/fail/folders_fields/geo/shapes.kl: `pub h: i64`
+err| 9 errors found
+
+== build tests/fail/folders_fields/main.kl without klc-env
+status 1
+err| tests/fail/folders_fields/main.kl:20:12: error: module `geo.more` has no item `Twig`
+err| 20 | fn leaf(l: Selflet.Twig) {}
+err|    |            ^^^^^^^^^^^^
+err|   = note: its `pub` items are: `Leaf`, `new`
+err| tests/fail/folders_fields/main.kl:23:13: error: module `geo.more` has no item `make`
+err| 23 |     Selflet.make(1);
+err|    |             ^^^^
+err|   = note: its `pub` items are: `Leaf`, `new`
+err| tests/fail/folders_fields/main.kl:25:18: error: struct `geo.shapes.Rect` has no field `nope`
+err| 25 |     print(r.h, r.nope, inner.peek(&r), "\n");
+err|    |                  ^^^^
+err|   = note: its fields are: w, h, d
+err| tests/fail/folders_fields/main.kl:26:13: error: missing fields `h`, `d` in `geo.shapes.Rect` literal
+err| 26 |     let s = sh.Rect { w: 1 };
+err|    |             ^^^^^^^^^^^^^^^^
+err| tests/fail/folders_fields/main.kl:27:9: error: this pattern doesn't name the fields `h`, `d` of `geo.shapes.Rect`
+err| 27 |     let sh.Rect { w } = r;
+err|    |         ^^^^^^^^^^^^^
+err|   = help: name each field, or end the pattern with `..` to ignore the others
+err| 5 errors found
 
 == build tests/fail/folders_fixes/main.kl
 status 1
@@ -26290,6 +26378,52 @@ err| 22 |     y();
 err|    |     ^^^
 err|   = help: do it with the handler held off: `critical { x *= 5; }`
 err| 9 errors found
+
+== build tests/fail/shared_updates_folders/main.kl
+status 1
+err| tests/fail/shared_updates_folders/main.kl:13:5: error: `sh.count += 1` can lose an update: the `every` handler writes `sh.count` too
+err| 13 |     sh.count += 1;
+err|    |     ^^^^^^^^^^^^^
+err| tests/fail/shared_updates_folders/main.kl:7:5: note: the handler writes it here
+err| 7 |     sh.count += 1;
+err|   |     ^^^^^^^^
+err|   = note: it is a read, a change and a write, and the handler can run in between
+err|   = help: use the atomic operation: `sh.count.fetch_add(1);`
+err| tests/fail/shared_updates_folders/main.kl:14:5: error: `shapes.count = ...` can lose an update: the value reads `shapes.count`, and the `every` handler writes it too
+err| 14 |     shapes.count = shapes.count * 2;
+err|    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+err| tests/fail/shared_updates_folders/main.kl:8:5: note: the handler writes it here
+err| 8 |     shapes.count += 1;
+err|   |     ^^^^^^^^^^^^
+err|   = note: it is a read, a change and a write, and the handler can run in between
+err|   = help: do it with the handler held off: `critical { shapes.count = shapes.count * 2; }`
+err| tests/fail/shared_updates_folders/main.kl:15:5: error: `sh.table[...] += ...` can lose an update: the `every` handler writes `sh.table` too
+err| 15 |     sh.table[sh.at(1000 + 1000, 2000 + 2000) + sh.at(1000 + 1000, 2000 + 2000)] += 1;
+err|    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+err| tests/fail/shared_updates_folders/main.kl:9:5: note: the handler writes it here
+err| 9 |     sh.table[1] = 3;
+err|   |     ^^^^^^^^^^^
+err|   = note: it is a read, a change and a write, and the handler can run in between
+err|   = help: use the atomic operation: `sh.table[...].fetch_add(...);`
+err| tests/fail/shared_updates_folders/main.kl:16:13: error: copying all of `sh.table` can see the handler's update half done: the `every` handler writes it
+err| 16 |     let t = sh.table;
+err|    |             ^^^^^^^^
+err| tests/fail/shared_updates_folders/main.kl:9:5: note: the handler writes it here
+err| 9 |     sh.table[1] = 3;
+err|   |     ^^^^^^^^^^^
+err|   = help: copy it with the handler held off: `critical { sh.table }`, or read one element at a time
+err| tests/fail/shared_updates_folders/geo/shapes.kl:6:5: error: `count += 1` can lose an update: the `every` handler writes `count` too
+err| 6 |     count += 1;
+err|   |     ^^^^^^^^^^
+err| tests/fail/shared_updates_folders/main.kl:7:5: note: the handler writes it here
+err| 7 |     sh.count += 1;
+err|   |     ^^^^^^^^
+err|   = note: it is a read, a change and a write, and the handler can run in between
+err| tests/fail/shared_updates_folders/main.kl:18:5: note: `geo.shapes.bump` is called from the main program here, outside `critical`
+err| 18 |     sh.bump();
+err|    |     ^^^^^^^^^
+err|   = help: use the atomic operation: `count.fetch_add(1);`
+err| 5 errors found
 
 == build tests/fail/shared_updates_long.kl
 status 1

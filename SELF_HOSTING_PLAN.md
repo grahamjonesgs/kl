@@ -25888,7 +25888,8 @@ characters, shortened in the IR) are the PC's too and older than this branch.
 ## 159. int20: folders, private fields in the tools, macOS bootstrap, HW-A (2026-12-24)
 
 Branch `int20` (worktree ~/Documents/src/kl-int20; scratch ~/.cache/kl-int20-tmp): main 954ba88e
-with `mf1` (§149), `pf2` (§155), `mac3` (§157) and `hw-a` (§156). `mac5` isn't in it.
+with `mf1` 563cdb7b (§149), `pf2` 613a40e5 (§155), `mac3` 8fec5404 (§157), `hw-a` c671f681 (§156)
+and `mem1` 8326204b (§160). `mac5`, `mf2` and `pf3` aren't in it.
 
 ### 159.1 The merge
 
@@ -25917,6 +25918,11 @@ with `mf1` (§149), `pf2` (§155), `mac3` (§157) and `hw-a` (§156). `mac5` isn
   `var` that needn't be one.
 
 - **`bcmp`**: §157.9's last item, done here: an `export fn` can't take it, nor `__sync_*`.
+- **Rename's limit**: 50,000 folders, not 4,000 (lsp_rename.kl `FAR_DIRS`; §149): a checkout with an old
+  build output of 7,000 folders refused every rename of a module's item.
+- **MEM1's review**: `drive` checks that each way out put the sources back; two comments.
+- **Tests out of date**: the scripted session said that a String has no `push`; fmtunit.rs allowed fewer
+  than 70 refused files, and MF1 added two (68 to 70).
 
 New tests: tests/run/folders_fields, tests/fail/folders_fields, tests/fail/shared_updates_folders,
 tests/lsp/folders_fields with its session, tests/fail/ffi_names_clang, tests/run/ffi_bcmp.
@@ -25926,6 +25932,53 @@ tests/lsp/folders_fields with its session, tests/fail/ffi_names_clang, tests/run
 Chapter 14 has "On a Mac" at its end (what holds there, `--target arm64-macos`, Linux's error
 numbers, the mock); `arm64-macos` is in chapter 1's targets, chapter 16's and chapter 21's toolchain
 tables. MAC3 had done chapter 21's options and `KLC_HOST`.
+
+### 159.3 The stored answers
+
+The branches' own records were merged by key; one key had been changed by two of them. A run of the
+record tools on the result listed what still differed. Each key was then asked of every branch's klc
+(with its own library: the tools' KLK_LIB makes a klc of another klrt.c refuse to run).
+
+| records | cause | proof |
+|---|---|---|
+| 14 re-keyed, 28 old keys gone | README's programs moved (both MF1 and HW-A had stored their own line numbers) | the 19 texts are equal, in order; int20's klc gives every record under HW-A's names |
+| 1 changed: `gen tests/run/generics_owners.kl` | PF2 (generic fields) and HW-A (a String's methods) | each changed hunk is one of theirs |
+| 31 new | tests/run/ffi_bcmp and its mutants | the same from int19's klc and every branch's |
+| 5 new | tests/fail/ffi_names_clang | the refusal of `bcmp`, new here; its own lines pass |
+| 68 new | the three folders_fields tests | MF1's klc gives the same where only folders matter; else folders with PF2's `Self` and private fields, and `t.push` of HW-A |
+| 10 new | tests/fail/shared_updates_folders | HW-A's race errors in MF1's folders |
+| 1 new | folders_pubfields `with klc-env` | MF1's test under PF2's rule for such tests |
+| 16 new | format mutants of PF2's new tests | the same from int19's klc and every branch's |
+
+6 digests are new in tests/ir.sums (the two new run tests). No existing program's IR or refusal changed.
+MEM1 changes none.
+
+### 159.4 The gates and the board
+
+At 300cb5c9, `build/klc` from `bootstrap/build.sh` (sources 4ebce76f; the fixed point holds at the three
+targets): **all 16 gates pass in one run, nothing rerun** (1 h 41 min; props is 37 min of it: sh6.py's `apply_edits`
+walks a line of 65,550 characters for every edit). expect 26,593 jobs, lspgold 5,871, frozen 52,910, props
+21,792, applyfix 3,967 (2,277 fixes), unittests 114, the suite 16,893 with no category skipped.
+`fixedpoint.sh --dumps --checked` holds too: a `--checked` klc compiles klc to the same IR, no leak.
+Later commits change this plan and tests/board.sh only.
+
+**klc's peak on itself**, KiB (the ceiling stays 123,904):
+
+| | int19 | before MEM1 | int20 |
+|---|---|---|---|
+| x86_64-linux | 114,948 | 120,260 to 121,312 | 98,048 to 100,492 |
+| klausscpu-linux | 115,512 | 121,668 to 121,680 | 101,356 to 102,456 |
+
+**For the board** (nothing of int20 has run on it yet):
+
+- Linux, plain and checked (`KL_BASE=954ba88e ~/.cache/kl-board-delta.sh`; its kits build): autodrop_handlers,
+  checked_every, equality_shared, every_threads_one, every_threads_several, ffi_bcmp, folders, folders_ffi,
+  folders_fields, folders_names, self_qualified, shared_updates, shared_updates_fine, string_methods.
+- Bare metal, by hand: tests/hw atomic_irq, irq_shared_copy, irq_shared_array; and of those above
+  autodrop_handlers, checked_every, equality_shared, shared_updates, shared_updates_fine, string_methods.
+- Not for the kit: string_methods_handler (`targets: x86`) and shared_updates_test (for `klc test`; tests/board.sh
+  leaves such files out now, or no kit would build).
+- klrt.c changed (RT0, MAC3), so every program's binary did, though its IR didn't: a full run is worth it.
 
 ## 160. MEM1: klc's memory on its own source, 121 → 101 MB (2026-12-24)
 

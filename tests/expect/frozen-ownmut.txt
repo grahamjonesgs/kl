@@ -2100,6 +2100,8 @@ ref_mut.let_var.dyn_closures.2 x86_64-linux	s 0	e -	i 3910110f8d90e052
 ref_mut.let_var.dyn_shadow.1 x86_64-linux	s 0	e -	i 0c934f13524a6b91
 ref_mut.let_var.dyn_two_phase.1 x86_64-linux	s 0	e -	i 68261dbce49815c2
 ref_mut.let_var.dyn_two_phase.2 x86_64-linux	s 0	e -	i ae121c994de57ec7
+ref_mut.let_var.ffi_bcmp.1 x86_64-linux	s 0	e -	i 348abb8f3063c0ea
+ref_mut.let_var.ffi_bcmp.3 x86_64-linux	s 0	e -	i a669c1d05d53dd84
 ref_mut.let_var.fixes_review_trait_fns.1 x86_64-linux	s 0	e -	i b7e97dcdae0ff2b7
 ref_mut.let_var.fixes_review_trait_fns.2 x86_64-linux	s 0	e -	i 589830936874d76e
 ref_mut.let_var.fixes_review_trait_fns.3 x86_64-linux	s 0	e -	i 53bb031566f15839
@@ -2249,6 +2251,8 @@ ref_mut.param_const.dyn_shadow.3 x86_64-linux	s 1	e b32758e14dc1	i -
 ref_mut.param_const.expr_tree.1 x86_64-linux	s 1	e 48508276148b	i -
 ref_mut.param_const.expr_tree.2 x86_64-linux	s 1	e ce8981a94ceb	i -
 ref_mut.param_const.expr_tree.3 x86_64-linux	s 1	e b6f9ad231fb9	i -
+ref_mut.param_const.ffi_bcmp.2 x86_64-linux	s 1	e ca7091806f42	i -
+ref_mut.param_const.ffi_bcmp.4 x86_64-linux	s 1	e b325deee7464	i -
 ref_mut.param_const.float_eq_self.1 x86_64-linux	s 1	e 6aa08ac36686	i -
 ref_mut.param_const.float_eq_self.4 x86_64-linux	s 1	e ec9fbb5f46cb	i -
 ref_mut.param_const.generics_basic.2 x86_64-linux	s 1	e 25947e8fe451	i -
@@ -3014,6 +3018,8 @@ reorder.dup.expr_tree.3 x86_64-linux	s 0	e -	i cdaa480b38b2e5be
 reorder.dup.extern_never.1 x86_64-linux	s 0	e -	i 7a7f4ba2f5fc4c6d
 reorder.dup.extern_never.3 x86_64-linux	s 1	e 91c29f3f6d88	i -
 reorder.dup.extern_never.4 x86_64-linux	s 1	e 961fa5575498	i -
+reorder.dup.ffi_bcmp.1 klausscpu-linux	s 0	e -	i 105525fefb3aed1d
+reorder.dup.ffi_bcmp.1 x86_64-linux	s 0	e -	i a9845c8d2eddfa33
 reorder.dup.fibonacci.2 x86_64-linux	s 0	e -	i 8630cfe6c5bcf9ad
 reorder.dup.fibonacci.4 x86_64-linux	s 0	e -	i 66fe64696ba2198c
 reorder.dup.fixed_basic.1 x86_64-linux	s 0	e -	i 12568330ddd67146
@@ -5248,6 +5254,7 @@ reorder.swap.exit_code.1 x86_64-linux	s 0	e -	i 7ad3cffaa0aa50aa
 reorder.swap.expr_tree.2 x86_64-linux	s 0	e -	i 0a3cb99af2c6a881
 reorder.swap.expr_tree.4 x86_64-linux	s 1	e 77654c5118f8	i -
 reorder.swap.extern_never.2 x86_64-linux	s 0	e -	i 65196bf79035c1b8
+reorder.swap.ffi_bcmp.2 x86_64-linux	s 0	e -	i bdd3c9ff7b82fce9
 reorder.swap.fibonacci.1 x86_64-linux	s 0	e -	i 5c6c7decf24a06c8
 reorder.swap.fibonacci.3 x86_64-linux	s 0	e -	i f9845e56dae38e78
 reorder.swap.fixed_basic.3 x86_64-linux	s 0	e -	i d11ce512220c427e
@@ -8883,6 +8890,9 @@ two_writable.args.closures_kinds_reads.2 x86_64-linux	s 1	e a7c07cc47fa7	i -
 two_writable.args.dyn_drop.1 klausscpu-linux	s 1	e 105ea378eef0	i -
 two_writable.args.dyn_drop.1 x86_64-linux	s 1	e 105ea378eef0	i -
 two_writable.args.dyn_handler.1 x86_64-linux	s 1	e ffe71ebd90f8	i -
+two_writable.args.ffi_bcmp.2 klausscpu-linux	s 0	e -	i bca3511f7a5fe315
+two_writable.args.ffi_bcmp.2 x86_64-linux	s 0	e -	i 10c8d4e2fe153e13
+two_writable.args.ffi_bcmp.4 x86_64-linux	s 0	e -	i 97f26143f4625d51
 two_writable.args.fixes_review_trait_fns.1 x86_64-linux	s 0	e -	i 32c581669a93fb6f
 two_writable.args.fixes_review_trait_fns.3 x86_64-linux	s 0	e -	i 28a191dbd1042bf4
 two_writable.args.generics_basic.1 x86_64-linux	s 1	e c52c6b2623c9	i -
@@ -8970,6 +8980,8 @@ two_writable.args_first.closures_kinds_reads.1 klausscpu-linux	s 1	e 7f3dce89bae
 two_writable.args_first.closures_kinds_reads.1 x86_64-linux	s 1	e 7f3dce89bae2	i -
 two_writable.args_first.dyn_drop.2 x86_64-linux	s 1	e 1591b37c19e6	i -
 two_writable.args_first.dyn_handler.2 x86_64-linux	s 1	e 32568f8ccb67	i -
+two_writable.args_first.ffi_bcmp.1 x86_64-linux	s 0	e -	i c8143daf63171743
+two_writable.args_first.ffi_bcmp.3 x86_64-linux	s 0	e -	i eddb721ac790209d
 two_writable.args_first.fixes_review_trait_fns.2 klausscpu-linux	s 0	e -	i 690f748edf03e06e
 two_writable.args_first.fixes_review_trait_fns.2 x86_64-linux	s 0	e -	i 2b83845a9b4e1b24
 two_writable.args_first.fixes_review_trait_fns.4 klausscpu-linux	s 0	e -	i 2482f117cc094005

@@ -754,6 +754,12 @@ tree| frag.html file 644 n1 fda83335e3be26c5
 tree| prog dir 755
 tree| prog/ffi_names.kl file 644 n1 cc51c440393db3fa
 
+== doc tests/fail/ffi_names_clang.kl --fragment
+status 0
+tree| frag.html file 644 n1 371d5284cf082aa8
+tree| prog dir 755
+tree| prog/ffi_names_clang.kl file 644 n1 6ad21af2de77668b
+
 == doc tests/fail/ffi_option.kl --fragment
 status 0
 tree| frag.html file 644 n1 f66508d9322c6eee
@@ -966,6 +972,24 @@ tree| prog/geo dir 755
 tree| prog/main.kl file 644 n1 3f84b00a9c4ccb03
 tree| prog/geo/a.kl file 644 n1 b1c939a2d94ad182
 tree| prog/geo/back.kl file 644 n1 de884831311f3396
+
+== doc tests/fail/folders_fields/main.kl --fragment
+status 1
+err| prog/main.kl:20:12: error: module `geo.more` has no item `Twig`
+err| 20 | fn leaf(l: Selflet.Twig) {}
+err|    |            ^^^^^^^^^^^^
+err|   = note: its `pub` items are: `Leaf`, `new`
+err| prog/main.kl:23:13: error: module `geo.more` has no item `make`
+err| 23 |     Selflet.make(1);
+err|    |             ^^^^
+err|   = note: its `pub` items are: `Leaf`, `new`
+err| 2 errors found
+tree| prog dir 755
+tree| prog/geo dir 755
+tree| prog/main.kl file 644 n1 59783b22a01de7b5
+tree| prog/geo/inner.kl file 644 n1 fcb1202bbc3163ac
+tree| prog/geo/more.kl file 644 n1 26d1735f8bc512f2
+tree| prog/geo/shapes.kl file 644 n1 b0c0f05b22e67c1f
 
 == doc tests/fail/folders_fixes/main.kl --fragment
 status 0
@@ -9092,6 +9116,16 @@ status 0
 tree| frag.html file 644 n1 c219eb0f5048f6ef
 tree| prog dir 755
 tree| prog/shared_updates_fixes.kl file 644 n1 d727acc236514629
+
+== doc tests/fail/shared_updates_folders/main.kl --fragment
+status 0
+tree| frag.html file 644 n1 b8278507e0bd0864
+tree| prog dir 755
+tree| prog/geo dir 755
+tree| prog/main.kl file 644 n1 b2c678b2df050e09
+tree| prog/net dir 755
+tree| prog/geo/shapes.kl file 644 n1 3c872086ad266f6d
+tree| prog/net/shapes.kl file 644 n1 da9c40150b872609
 
 == doc tests/fail/shared_updates_long.kl --fragment
 status 0

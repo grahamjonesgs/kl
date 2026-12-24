@@ -620,6 +620,9 @@ unchanged
 == lintrun tests/run/ffi_atomic/main.kl
 unchanged
 
+== lintrun tests/run/ffi_bcmp.kl
+unchanged
+
 == lintrun tests/run/ffi_checked/main.kl
 unchanged
 
@@ -748,6 +751,12 @@ klc lint: tests/run/folders/main.kl: fixed 1 (needless_var 1)
 run as stored
 
 == lintrun tests/run/folders_ffi/main.kl
+unchanged
+
+== lintrun tests/run/folders_fields/main.kl
+unchanged
+
+== lintrun tests/run/folders_fields/main.kl with klc-env
 unchanged
 
 == lintrun tests/run/folders_names/main.kl

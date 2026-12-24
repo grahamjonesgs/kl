@@ -91,6 +91,8 @@ for src in run/*.kl run/*/main.kl hw/*.kl hw/*/main.kl ../examples/*.kl ../examp
 	[ -f "$src" ] || continue
 	targets=$(sed -n 's|^[[:space:]]*// targets:||p' "$src" | tail -n 1)
 	case " ${targets:- linux } " in *" linux "*) ;; *) continue ;; esac
+	# (`// klc-test: FILE`: tests for `klc test`, no program.)
+	grep -q '^[[:space:]]*// klc-test:' "$src" && continue
 	case $src in
 	*/main.kl) base=$(basename "$(dirname "$src")") ;;
 	*) base=$(basename "$src" .kl) ;;
