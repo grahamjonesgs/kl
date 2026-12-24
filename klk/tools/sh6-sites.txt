@@ -97,10 +97,10 @@ ide.use_	check:reg_path#2	klk/check_machine.kl:144
 ide.use_	check:reg_path#3	klk/check_machine.kl:151
 ide.use_	check:field_trigger#1	klk/check_machine.kl:682
 ide.use_	check:queue_named#1	klk/check_machine.kl:923
-ide.use_	check:queue_field#1	klk/check_machine.kl:975
-ide.use_	check:queue_call#1	klk/check_machine.kl:1010
-ide.use_	check:wait_queue#1	klk/check_machine.kl:1068
-ide.use_	check:atomic#1	klk/check_machine.kl:1215
+ide.use_	check:queue_field#1	klk/check_machine.kl:976
+ide.use_	check:queue_call#1	klk/check_machine.kl:1011
+ide.use_	check:wait_queue#1	klk/check_machine.kl:1069
+ide.use_	check:atomic#1	klk/check_machine.kl:1216
 ide.use_	check:path_call#1	klk/check_methods.kl:99
 ide.use_	check:path_call#2	klk/check_methods.kl:99
 ide.expr	check:path_call_on#1	klk/check_methods.kl:292

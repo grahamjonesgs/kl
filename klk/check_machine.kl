@@ -941,8 +941,9 @@ impl Ck {
         self.err(span)
     }
 
+    /// (The name as the file writes it: code to copy.)
     fn queue_forms(self, id: i64, d: Diag) -> Diag {
-        let q = self.g.globals[id].name[..];
+        let q = merge.as_code(self.g.globals[id].name[..], d.span.lo);
         d.note(None, format("what a queue does: `", q, ".push(e)`, `", q, ".pop()`, `", q, ".len`, `", q, ".lost` and `wait ", q, "`"))
     }
 
@@ -966,7 +967,7 @@ impl Ck {
         if name != "len" && name != "lost" {
             let qn = self.g.globals[id].name.clone();
             let method = name == "push" || name == "pop";
-            let d = Diag.error(field.span, if method { format("`", name, "` of the queue `", qn, "` must be called: `", qn, ".", name, if name == "push" { "(e)`" } else { "()`" }) } else { format("the queue `", qn, "` has no field `", name, "`") });
+            let d = Diag.error(field.span, if method { format("`", name, "` of the queue `", qn, "` must be called: `", merge.as_code(qn[..], span.lo), ".", name, if name == "push" { "(e)`" } else { "()`" }) } else { format("the queue `", qn, "` has no field `", name, "`") });
             let d = self.queue_forms(id, d);
             self.diags.push(d);
             return self.err(span);
@@ -995,7 +996,7 @@ impl Ck {
         }
         if !push && name != "pop" {
             let field = name == "len" || name == "lost";
-            let d = Diag.error(m.span, if field { format("`", name, "` isn't called: `", qn, ".", name, "`") } else { format("the queue `", qn, "` has no method `", name, "`") });
+            let d = Diag.error(m.span, if field { format("`", name, "` isn't called: `", merge.as_code(qn[..], span.lo), ".", name, "`") } else { format("the queue `", qn, "` has no method `", name, "`") });
             let d = self.queue_forms(id, d);
             self.diags.push(d);
             self.exprs_none(args);
@@ -1070,7 +1071,7 @@ impl Ck {
         if self.f.critical > 0 || self.f.handler.is_some() {
             let here = if self.f.critical > 0 { format("inside `critical`") } else { format("in ", self.f.handler.clone().unwrap()) };
             self.diags.push(Diag.error(span, format("this `wait` can ", if within.is_some() { "only time out" } else { "never end" }, ": interrupts are off ", here, ", so nothing can arrive in `", self.g.globals[id].name, "`"))
-                .note(None, format("`", self.g.globals[id].name, ".pop()` takes an event without waiting")));
+                .note(None, format("`", merge.as_code(self.g.globals[id].name[..], span.lo), ".pop()` takes an event without waiting")));
             return self.wait_rest(self.g.tree.waits[w], Some(elem), span);
         }
         if let Some(wi) = within {
