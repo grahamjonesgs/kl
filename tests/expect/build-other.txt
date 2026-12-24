@@ -5,65 +5,65 @@
 status 0
 ir eb60baef7a279390
 
-== build README.md/readme_1216.kl x86_64-linux
+== build README.md/readme_1221.kl x86_64-linux
 status 0
-ir 65246f9b54a0d52e
+ir 7c0fecc6e46d7894
 
-== build README.md/readme_1834.kl x86_64-linux
+== build README.md/readme_1839.kl x86_64-linux
 status 0
-ir 4f87151e42127e38
+ir ec6c13d7fb02518f
 
-== build README.md/readme_1913.kl x86_64-linux
+== build README.md/readme_1918.kl x86_64-linux
 status 0
-ir fa66e40caced15e7
+ir ef55431c750b1fb0
 
-== build README.md/readme_1992.kl x86_64-linux
+== build README.md/readme_1997.kl x86_64-linux
 status 0
-ir 11e2caa92526b73d
+ir 7731c50b5b518cc2
 
-== build README.md/readme_2071.kl x86_64-linux
+== build README.md/readme_2076.kl x86_64-linux
 status 0
-ir 694502ad0f2ef811
+ir 20e766f1deca3752
 
-== build README.md/readme_2141.kl klausscpu-none
+== build README.md/readme_2146.kl klausscpu-none
 status 0
-ir e6fdbd0cc1ce398b
+ir afd682d778651313
 
-== build README.md/readme_2223.kl x86_64-linux
+== build README.md/readme_2228.kl x86_64-linux
 status 0
-ir 0480b3d6d47d2b57
+ir 115cbddeb7b54140
 
-== build README.md/readme_2286.kl x86_64-linux
+== build README.md/readme_2291.kl x86_64-linux
 status 0
-ir d367d856c07f660e
+ir e7490b72b892164a
 
-== build README.md/readme_2335.kl x86_64-linux
+== build README.md/readme_2340.kl x86_64-linux
 status 0
-ir 6b337e86f1febdd1
+ir 96e31f09f435940d
 
-== build README.md/readme_2382.kl x86_64-linux
+== build README.md/readme_2387.kl x86_64-linux
 status 0
-ir df48cd8b539e0bc3
+ir 22f168b56e8d079c
 
-== build README.md/readme_2439.kl x86_64-linux
+== build README.md/readme_2444.kl x86_64-linux
 status 0
-ir 1cb86273f0c929a0
+ir 5cae5c236883876c
 
-== build README.md/readme_2627.kl x86_64-linux
+== build README.md/readme_2632.kl x86_64-linux
 status 0
-ir 59d8292dad9ecd27
+ir 9d3647e623b0fbbd
 
-== build README.md/readme_2707.kl x86_64-linux
+== build README.md/readme_2712.kl x86_64-linux
 status 0
-ir 9beb58567b16da3b
+ir 0d1ffab850cdc03d
 
-== build README.md/readme_2842.kl x86_64-linux
+== build README.md/readme_2847.kl x86_64-linux
 status 0
-ir 3b66359ef5e1ba8f
+ir 3990661d1c42549c
 
-== build README.md/readme_2943.kl x86_64-linux
+== build README.md/readme_2948.kl x86_64-linux
 status 0
-ir 22a91b0086fefcc5
+ir 2c0493e5385d60b5
 
 == build README.md/readme_590.kl x86_64-linux
 status 0
@@ -3520,6 +3520,30 @@ ir 2800c0d903c7aa8b
 == build tests/lsp/folders/main.kl x86_64-linux
 status 0
 ir 5b169227d97cbab3
+
+== build tests/lsp/folders_fields/main.kl klausscpu-linux
+status 1
+err| tests/lsp/folders_fields/main.kl:24:9: error: this pattern doesn't name the fields `h`, `d` of `geo.shapes.Rect`
+err| 24 |     let sh.Rect { w } = lit();
+err|    |         ^^^^^^^^^^^^^
+err|   = help: name each field, or end the pattern with `..` to ignore the others
+err| 1 error found
+
+== build tests/lsp/folders_fields/main.kl klausscpu-none
+status 1
+err| tests/lsp/folders_fields/main.kl:24:9: error: this pattern doesn't name the fields `h`, `d` of `geo.shapes.Rect`
+err| 24 |     let sh.Rect { w } = lit();
+err|    |         ^^^^^^^^^^^^^
+err|   = help: name each field, or end the pattern with `..` to ignore the others
+err| 1 error found
+
+== build tests/lsp/folders_fields/main.kl x86_64-linux
+status 1
+err| tests/lsp/folders_fields/main.kl:24:9: error: this pattern doesn't name the fields `h`, `d` of `geo.shapes.Rect`
+err| 24 |     let sh.Rect { w } = lit();
+err|    |         ^^^^^^^^^^^^^
+err|   = help: name each field, or end the pattern with `..` to ignore the others
+err| 1 error found
 
 == build tests/lsp/generic_fields/main.kl klausscpu-linux
 status 0

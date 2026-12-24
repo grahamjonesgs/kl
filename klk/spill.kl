@@ -42,9 +42,9 @@ let MADV_DONTNEED: i32 = 4;
 /// Gives the whole pages inside the `n` bytes at `addr` back to the
 /// system (SHM1, ast.kl `Exprs`: a block about to be freed, which the C
 /// library may keep: glibc keeps one under its mmap threshold, and that
-/// threshold rises as klk frees large blocks). They read as zeros after;
-/// nothing reads them before the block is freed. A failure only keeps
-/// the memory.
+/// threshold rises as klk frees large blocks). On Linux they read as zeros
+/// after; on macOS the call is only a hint, and may save nothing. Nothing
+/// reads them before the block is freed. A failure only keeps the memory.
 fn give_back(addr: u64, n: i64) {
     let pg = unsafe { getpagesize() } as u64;
     if pg == 0 || n <= 0 {

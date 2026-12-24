@@ -631,6 +631,26 @@ status 0
 msgs 45 d2ecf31c86121493
 blk 0 09d2049e94ac 7206a90be327 63a17c310f88
 
+== multidoc corpus tests/lsp/folders_fields/main.kl modules-first
+status 0
+msgs 33 6be6e34e787c3b47
+blk 0 5d006b3e11be c76732eef8be ed7242a021a4
+
+== multidoc corpus tests/lsp/folders_fields/main.kl modules-first with klc-env
+status 0
+msgs 33 2d239896d7fbc6f1
+blk 0 c3d8f5884aaf 9336710de1a7 ed7242a021a4
+
+== multidoc corpus tests/lsp/folders_fields/main.kl program-first
+status 0
+msgs 28 65e7bcae706931e3
+blk 0 c930389b8a61 fb11967c01e2
+
+== multidoc corpus tests/lsp/folders_fields/main.kl program-first with klc-env
+status 0
+msgs 28 0d97c6690bbc8f13
+blk 0 616e22b0cfe7 1d54f4272be7
+
 == multidoc corpus tests/lsp/generic_fields/main.kl modules-first
 status 0
 msgs 33 a1c95c67ce1e1b01

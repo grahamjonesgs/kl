@@ -32,14 +32,16 @@ fn main() {
 // error: = help: call a function of `geo.shapes` that makes one: `sh.Rect.new`
 // error: main.kl:15:24: error: the field `h` of `geo.shapes.Rect` is private to module `geo.shapes`
 // error: geo/shapes.kl:4:5: note: `h` is declared here, without `pub`
-// error: = help: if other modules should use it, add `pub` in geo/shapes.kl: `pub h: i64`
+// error: = help: if other modules should use it, add `pub` in
+// error: /geo/shapes.kl: `pub h: i64`
 // error: main.kl:20:12: error: module `geo.more` has no item `Twig`
 // error: = note: its `pub` items are: `Leaf`, `new`
 // error: main.kl:23:13: error: module `geo.more` has no item `make`
 // error: = note: its `pub` items are: `Leaf`, `new`
 // error: main.kl:25:13: error: the field `h` of `geo.shapes.Rect` is private to module `geo.shapes`
 // error: geo/shapes.kl:4:5: note: `h` is declared here, without `pub`
-// error: = help: if other modules should use it, add `pub` in geo/shapes.kl: `pub h: i64`
+// error: = help: if other modules should use it, add `pub` in
+// error: /geo/shapes.kl: `pub h: i64`
 // error: main.kl:25:18: error: struct `geo.shapes.Rect` has no field `nope`
 // error: = note: its fields are: w (and private ones)
 // error: main.kl:26:13: error: `geo.shapes.Rect` can't be built here: its fields `h`, `d` are private to module `geo.shapes`
@@ -49,4 +51,5 @@ fn main() {
 // error: = help: end the pattern with `..`
 // error: geo/inner.kl:5:7: error: the field `h` of `geo.shapes.Rect` is private to module `geo.shapes`
 // error: geo/shapes.kl:4:5: note: `h` is declared here, without `pub`
-// error: = help: if other modules should use it, add `pub` in geo/shapes.kl: `pub h: i64`
+// error: = help: if other modules should use it, add `pub` in
+// error: /geo/shapes.kl: `pub h: i64`

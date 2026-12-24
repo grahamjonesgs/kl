@@ -1395,125 +1395,125 @@ err| 4 |     let p = Point { x: 1 };
 err|   |             ^^^^^^^^^^^^^^
 err| 1 error found
 
-== build guide/guide-05-structs-arrays-slices-strings-L524.kl klausscpu-linux
+== build guide/guide-05-structs-arrays-slices-strings-L517.kl klausscpu-linux
 status 0
-ir 32fccf4268bf9530
+ir 932ec941c3e81d86
 
-== build guide/guide-05-structs-arrays-slices-strings-L524.kl klausscpu-linux --checked
+== build guide/guide-05-structs-arrays-slices-strings-L517.kl klausscpu-linux --checked
 status 0
-ir c3f12a11d607b81f
+ir f6dbdfd926e40ce1
 
-== build guide/guide-05-structs-arrays-slices-strings-L524.kl klausscpu-linux -g
+== build guide/guide-05-structs-arrays-slices-strings-L517.kl klausscpu-linux -g
 status 0
-ir a1e126c642b86463
+ir 9de8dbd9be93f9d4
 
-== build guide/guide-05-structs-arrays-slices-strings-L524.kl x86_64-linux
+== build guide/guide-05-structs-arrays-slices-strings-L517.kl x86_64-linux
 status 0
-ir 4355698015c86ad2
+ir 6b23ad2b36f0d4d4
 
-== build guide/guide-05-structs-arrays-slices-strings-L524.kl x86_64-linux --checked
+== build guide/guide-05-structs-arrays-slices-strings-L517.kl x86_64-linux --checked
 status 0
-ir 0fb15d9480a55e01
+ir d45b4c0131e8efe3
 
-== build guide/guide-05-structs-arrays-slices-strings-L524.kl x86_64-linux -g
+== build guide/guide-05-structs-arrays-slices-strings-L517.kl x86_64-linux -g
 status 0
-ir b69385b7b0826f91
+ir a81e743bf6657ae2
 
-== build guide/guide-05-structs-arrays-slices-strings-L552.kl klausscpu-linux
+== build guide/guide-05-structs-arrays-slices-strings-L557.kl klausscpu-linux
 status 0
-ir 09360af43f9fa35c
+ir 1d10c8e5acae9afa
 
-== build guide/guide-05-structs-arrays-slices-strings-L552.kl klausscpu-linux --checked
+== build guide/guide-05-structs-arrays-slices-strings-L557.kl klausscpu-linux --checked
 status 0
-ir cda9424e2a15465c
+ir d72f9018f5858a99
 
-== build guide/guide-05-structs-arrays-slices-strings-L552.kl klausscpu-linux -g
+== build guide/guide-05-structs-arrays-slices-strings-L557.kl klausscpu-linux -g
 status 0
-ir 21106f6d20c842dc
+ir da64753aae3031cf
 
-== build guide/guide-05-structs-arrays-slices-strings-L552.kl x86_64-linux
+== build guide/guide-05-structs-arrays-slices-strings-L557.kl x86_64-linux
 status 0
-ir 97824709897bc2ba
+ir e91b8450109a3f94
 
-== build guide/guide-05-structs-arrays-slices-strings-L552.kl x86_64-linux --checked
+== build guide/guide-05-structs-arrays-slices-strings-L557.kl x86_64-linux --checked
 status 0
-ir b35f25c9017a4dd2
+ir 2d37db3cbac5226b
 
-== build guide/guide-05-structs-arrays-slices-strings-L552.kl x86_64-linux -g
+== build guide/guide-05-structs-arrays-slices-strings-L557.kl x86_64-linux -g
 status 0
-ir 3e5346c2665d0052
+ir 0b3571613339dcbd
 
-== build guide/guide-05-structs-arrays-slices-strings-L593.kl klausscpu-linux
+== build guide/guide-05-structs-arrays-slices-strings-L585.kl klausscpu-linux
 status 0
-ir ccfd49acd6a69c24
+ir 0009a05385c36b40
 
-== build guide/guide-05-structs-arrays-slices-strings-L593.kl klausscpu-linux --checked
+== build guide/guide-05-structs-arrays-slices-strings-L585.kl klausscpu-linux --checked
 status 0
-ir 5a3e816034740658
+ir 497349845cd26e38
 
-== build guide/guide-05-structs-arrays-slices-strings-L593.kl klausscpu-linux -g
+== build guide/guide-05-structs-arrays-slices-strings-L585.kl klausscpu-linux -g
 status 0
-ir 710c9a27c7de1c99
+ir 1089c430ab63ad2c
 
-== build guide/guide-05-structs-arrays-slices-strings-L593.kl x86_64-linux
+== build guide/guide-05-structs-arrays-slices-strings-L585.kl x86_64-linux
 status 0
-ir 3413db456130a2da
+ir 3634cfcab4a27d9a
 
-== build guide/guide-05-structs-arrays-slices-strings-L593.kl x86_64-linux --checked
+== build guide/guide-05-structs-arrays-slices-strings-L585.kl x86_64-linux --checked
 status 0
-ir 775ae48fa41d994a
+ir fb33de2815cba702
 
-== build guide/guide-05-structs-arrays-slices-strings-L593.kl x86_64-linux -g
+== build guide/guide-05-structs-arrays-slices-strings-L585.kl x86_64-linux -g
 status 0
-ir 4a689782ee8836e7
+ir 5e9840a689e75e92
 
-== build guide/guide-05-structs-arrays-slices-strings-L617.kl klausscpu-linux
+== build guide/guide-05-structs-arrays-slices-strings-L626.kl klausscpu-linux
 status 0
-ir 89e0501d9072818c
+ir 80b31131c1773e63
 
-== build guide/guide-05-structs-arrays-slices-strings-L617.kl klausscpu-linux --checked
+== build guide/guide-05-structs-arrays-slices-strings-L626.kl klausscpu-linux --checked
 status 0
-ir 81f08c1d24500741
+ir c5602189aafc206b
 
-== build guide/guide-05-structs-arrays-slices-strings-L617.kl klausscpu-linux -g
+== build guide/guide-05-structs-arrays-slices-strings-L626.kl klausscpu-linux -g
 status 0
-ir a96a0e02e45b5ae9
+ir c22df3f436a36465
 
-== build guide/guide-05-structs-arrays-slices-strings-L617.kl x86_64-linux
+== build guide/guide-05-structs-arrays-slices-strings-L626.kl x86_64-linux
 status 0
-ir b4bf83266bc91ca2
+ir d99e314f7baadf19
 
-== build guide/guide-05-structs-arrays-slices-strings-L617.kl x86_64-linux --checked
+== build guide/guide-05-structs-arrays-slices-strings-L626.kl x86_64-linux --checked
 status 0
-ir ab25b92e00c51c87
+ir 751b37d969cab97d
 
-== build guide/guide-05-structs-arrays-slices-strings-L617.kl x86_64-linux -g
+== build guide/guide-05-structs-arrays-slices-strings-L626.kl x86_64-linux -g
 status 0
-ir 8072ff84188c1693
+ir f824e1519d29f1cb
 
-== build guide/guide-05-structs-arrays-slices-strings-L658.kl klausscpu-linux
+== build guide/guide-05-structs-arrays-slices-strings-L650.kl klausscpu-linux
 status 0
-ir 81ff4da5b8b08db7
+ir f3f8f19356143c69
 
-== build guide/guide-05-structs-arrays-slices-strings-L658.kl klausscpu-linux --checked
+== build guide/guide-05-structs-arrays-slices-strings-L650.kl klausscpu-linux --checked
 status 0
-ir cd7a85e102c31125
+ir be50bc43854fb694
 
-== build guide/guide-05-structs-arrays-slices-strings-L658.kl klausscpu-linux -g
+== build guide/guide-05-structs-arrays-slices-strings-L650.kl klausscpu-linux -g
 status 0
-ir 1dcf3a1fd8774468
+ir 0dceb78172a6f279
 
-== build guide/guide-05-structs-arrays-slices-strings-L658.kl x86_64-linux
+== build guide/guide-05-structs-arrays-slices-strings-L650.kl x86_64-linux
 status 0
-ir de554427c5c3b385
+ir 4608710c8d03ba9b
 
-== build guide/guide-05-structs-arrays-slices-strings-L658.kl x86_64-linux --checked
+== build guide/guide-05-structs-arrays-slices-strings-L650.kl x86_64-linux --checked
 status 0
-ir 7bc981444558cb23
+ir 176eb6856d10d93e
 
-== build guide/guide-05-structs-arrays-slices-strings-L658.kl x86_64-linux -g
+== build guide/guide-05-structs-arrays-slices-strings-L650.kl x86_64-linux -g
 status 0
-ir 4b3c616d350d43f6
+ir 0badd58c38a80efb
 
 == build guide/guide-05-structs-arrays-slices-strings-L67.kl klausscpu-linux
 status 0
@@ -1539,65 +1539,89 @@ ir 73f35d8fed112a63
 status 0
 ir c222ae0fdc4b3c8a
 
-== build guide/guide-05-structs-arrays-slices-strings-L682.kl x86_64-linux
+== build guide/guide-05-structs-arrays-slices-strings-L691.kl klausscpu-linux
+status 0
+ir 3f74f4c6542fd674
+
+== build guide/guide-05-structs-arrays-slices-strings-L691.kl klausscpu-linux --checked
+status 0
+ir 02cc6bc529fe09d8
+
+== build guide/guide-05-structs-arrays-slices-strings-L691.kl klausscpu-linux -g
+status 0
+ir baeadb0db0f77e7a
+
+== build guide/guide-05-structs-arrays-slices-strings-L691.kl x86_64-linux
+status 0
+ir ef2aa93cf4f28d1a
+
+== build guide/guide-05-structs-arrays-slices-strings-L691.kl x86_64-linux --checked
+status 0
+ir e7dab28fed8f2ece
+
+== build guide/guide-05-structs-arrays-slices-strings-L691.kl x86_64-linux -g
+status 0
+ir 290624db6062d260
+
+== build guide/guide-05-structs-arrays-slices-strings-L715.kl x86_64-linux
 status 1
-err| guide-05-structs-arrays-slices-strings-L682.kl:4:13: error: mismatched types for `==`: [3]i64 and [2]i64
+err| guide-05-structs-arrays-slices-strings-L715.kl:4:13: error: mismatched types for `==`: [3]i64 and [2]i64
 err| 4 |     let c = a == b;
 err|   |             ^^^^^^
 err|   = note: arrays of different lengths are never equal; compare slices (`a[..] == b[..]`) to compare contents of any length
-err| guide-05-structs-arrays-slices-strings-L682.kl:5:13: error: mismatched types for `==`: str and []const i64
+err| guide-05-structs-arrays-slices-strings-L715.kl:5:13: error: mismatched types for `==`: str and []const i64
 err| 5 |     let d = "abc" == a[..];
 err|   |             ^^^^^^^^^^^^^^
 err|   = note: a str or String compares with a str or String
 err| 2 errors found
 
-== build guide/guide-05-structs-arrays-slices-strings-L710.kl klausscpu-linux
+== build guide/guide-05-structs-arrays-slices-strings-L743.kl klausscpu-linux
 status 0
-ir b6e05423fd2152c9
+ir 36e4f3b6de5afde1
 
-== build guide/guide-05-structs-arrays-slices-strings-L710.kl klausscpu-linux --checked
+== build guide/guide-05-structs-arrays-slices-strings-L743.kl klausscpu-linux --checked
 status 0
-ir 71f22c88945c02a2
+ir b74b9c28bb88685a
 
-== build guide/guide-05-structs-arrays-slices-strings-L710.kl klausscpu-linux -g
+== build guide/guide-05-structs-arrays-slices-strings-L743.kl klausscpu-linux -g
 status 0
-ir 7cead5c542f6a45f
+ir f6ee549b096c70a7
 
-== build guide/guide-05-structs-arrays-slices-strings-L710.kl x86_64-linux
+== build guide/guide-05-structs-arrays-slices-strings-L743.kl x86_64-linux
 status 0
-ir 870f35c7629d7a03
+ir 10c067d4474e9d27
 
-== build guide/guide-05-structs-arrays-slices-strings-L710.kl x86_64-linux --checked
+== build guide/guide-05-structs-arrays-slices-strings-L743.kl x86_64-linux --checked
 status 0
-ir 8868719b68fd68c4
+ir 51ba3abb21da2b90
 
-== build guide/guide-05-structs-arrays-slices-strings-L710.kl x86_64-linux -g
+== build guide/guide-05-structs-arrays-slices-strings-L743.kl x86_64-linux -g
 status 0
-ir 9c57a7cad7144de9
+ir 4f7d1fdf963f5f71
 
-== build guide/guide-05-structs-arrays-slices-strings-L735.kl klausscpu-linux
+== build guide/guide-05-structs-arrays-slices-strings-L768.kl klausscpu-linux
 status 0
-ir e185e91f4240da60
+ir 97b8b95dc2a3f9be
 
-== build guide/guide-05-structs-arrays-slices-strings-L735.kl klausscpu-linux --checked
+== build guide/guide-05-structs-arrays-slices-strings-L768.kl klausscpu-linux --checked
 status 0
-ir 0fff25e7fd3442ac
+ir cee3b2cd546fa152
 
-== build guide/guide-05-structs-arrays-slices-strings-L735.kl klausscpu-linux -g
+== build guide/guide-05-structs-arrays-slices-strings-L768.kl klausscpu-linux -g
 status 0
-ir 116cb44b6da5f29f
+ir 158eaf637f85ee03
 
-== build guide/guide-05-structs-arrays-slices-strings-L735.kl x86_64-linux
+== build guide/guide-05-structs-arrays-slices-strings-L768.kl x86_64-linux
 status 0
-ir 54d306ca1ce1d342
+ir f59677e79e4b00e0
 
-== build guide/guide-05-structs-arrays-slices-strings-L735.kl x86_64-linux --checked
+== build guide/guide-05-structs-arrays-slices-strings-L768.kl x86_64-linux --checked
 status 0
-ir 41cbd3635708bd6a
+ir c02912b05fbd6970
 
-== build guide/guide-05-structs-arrays-slices-strings-L735.kl x86_64-linux -g
+== build guide/guide-05-structs-arrays-slices-strings-L768.kl x86_64-linux -g
 status 0
-ir e63e15f3fcb917a5
+ir c7c1bee35fa0fc01
 
 == build guide/guide-05-structs-arrays-slices-strings-L88.kl klausscpu-linux
 status 0
@@ -7146,50 +7170,50 @@ ir 85248882a828e3f3
 status 0
 ir f725f63eef752375
 
-== build guide/guide-19-interrupts-and-time-L137.kl x86_64-linux
+== build guide/guide-19-interrupts-and-time-L139.kl x86_64-linux
 status 1
-err| guide-19-interrupts-and-time-L137.kl:6:5: error: `count` is used by the `every` handler and used by the main program, so it must be `shared`
+err| guide-19-interrupts-and-time-L139.kl:6:5: error: `count` is used by the `every` handler and used by the main program, so it must be `shared`
 err| 6 |     count += 1;
 err|   |     ^^^^^
-err| guide-19-interrupts-and-time-L137.kl:10:16: note: the main program's use
+err| guide-19-interrupts-and-time-L139.kl:10:16: note: the main program's use
 err| 10 |     wait until count > 3;
 err|    |                ^^^^^
-err| guide-19-interrupts-and-time-L137.kl:3:5: note: declare it `shared var count`, so that every access reads or writes memory
+err| guide-19-interrupts-and-time-L139.kl:3:5: note: declare it `shared var count`, so that every access reads or writes memory
 err| 3 | var count: u32 = 0;
 err|   |     ^^^^^
 err| 1 error found
 
-== build guide/guide-19-interrupts-and-time-L171.kl klausscpu-linux
+== build guide/guide-19-interrupts-and-time-L174.kl klausscpu-linux
 status 0
-ir c94fe767dd24669c
+ir 74bbb29caf4ef8f0
 
-== build guide/guide-19-interrupts-and-time-L171.kl klausscpu-linux --checked
+== build guide/guide-19-interrupts-and-time-L174.kl klausscpu-linux --checked
 status 0
-ir f5a703fde116644d
+ir 81e7373197a880d8
 
-== build guide/guide-19-interrupts-and-time-L171.kl klausscpu-linux -g
+== build guide/guide-19-interrupts-and-time-L174.kl klausscpu-linux -g
 status 0
-ir cc209e1732809f84
+ir 8f00eb0c066874af
 
-== build guide/guide-19-interrupts-and-time-L171.kl klausscpu-none
+== build guide/guide-19-interrupts-and-time-L174.kl klausscpu-none
 status 0
-ir a997067de5b996db
+ir 703a31b9c6b925c7
 
-== build guide/guide-19-interrupts-and-time-L171.kl klausscpu-none -g
+== build guide/guide-19-interrupts-and-time-L174.kl klausscpu-none -g
 status 0
-ir c13d4d8830bf5fa5
+ir 0f45ba6cadffea76
 
-== build guide/guide-19-interrupts-and-time-L171.kl x86_64-linux
+== build guide/guide-19-interrupts-and-time-L174.kl x86_64-linux
 status 0
-ir 75e247e8911b9742
+ir 9949a4f0f5a5d9f6
 
-== build guide/guide-19-interrupts-and-time-L171.kl x86_64-linux --checked
+== build guide/guide-19-interrupts-and-time-L174.kl x86_64-linux --checked
 status 0
-ir 18db36a55b8a15cb
+ir a7e4c8277d176d86
 
-== build guide/guide-19-interrupts-and-time-L171.kl x86_64-linux -g
+== build guide/guide-19-interrupts-and-time-L174.kl x86_64-linux -g
 status 0
-ir d3bb91d75203fb9a
+ir d55164113fd5a895
 
 == build guide/guide-19-interrupts-and-time-L18.kl klausscpu-linux
 status 0
@@ -7223,61 +7247,88 @@ ir 51618a88be6751b7
 status 0
 ir 273af44c821fdd75
 
-== build guide/guide-19-interrupts-and-time-L241.kl x86_64-linux
+== build guide/guide-19-interrupts-and-time-L215.kl x86_64-linux
 status 1
-err| guide-19-interrupts-and-time-L241.kl:3:9: error: the `every` handler drops `s` when the function returns (a `String`), and that frees memory
+err| guide-19-interrupts-and-time-L215.kl:10:5: error: `count += 1` can lose an update: the `every` handler writes `count` too
+err| 10 |     count += 1;
+err|    |     ^^^^^^^^^^
+err| guide-19-interrupts-and-time-L215.kl:5:5: note: the handler writes it here
+err| 5 |     count += 1;              // a handler: nothing interrupts it
+err|   |     ^^^^^
+err|   = note: it is a read, a change and a write, and the handler can run in between
+err|   = help: use the atomic operation: `count.fetch_add(1);`
+err| guide-19-interrupts-and-time-L215.kl:11:5: error: `count = ...` can lose an update: the value reads `count`, and the `every` handler writes it too
+err| 11 |     count = count * 2;
+err|    |     ^^^^^^^^^^^^^^^^^
+err| guide-19-interrupts-and-time-L215.kl:5:5: note: the handler writes it here
+err| 5 |     count += 1;              // a handler: nothing interrupts it
+err|   |     ^^^^^
+err|   = note: it is a read, a change and a write, and the handler can run in between
+err|   = help: do it with the handler held off: `critical { count = count * 2; }`
+err| guide-19-interrupts-and-time-L215.kl:12:13: error: copying all of `log` can see the handler's update half done: the `every` handler writes it
+err| 12 |     let c = log;
+err|    |             ^^^
+err| guide-19-interrupts-and-time-L215.kl:6:5: note: the handler writes it here
+err| 6 |     log[count % 4] = count;
+err|   |     ^^^^^^^^^^^^^^
+err|   = help: copy it with the handler held off: `critical { log }`, or read one element at a time
+err| 3 errors found
+
+== build guide/guide-19-interrupts-and-time-L330.kl x86_64-linux
+status 1
+err| guide-19-interrupts-and-time-L330.kl:3:9: error: the `every` handler drops `s` when the function returns (a `String`), and that frees memory
 err| 3 | fn note(s: String) {
 err|   |         ^
-err| guide-19-interrupts-and-time-L241.kl:7:1: note: `note` is called from the `every` handler
+err| guide-19-interrupts-and-time-L330.kl:7:1: note: `note` is called from the `every` handler
 err| 7 | every 10 ms {
 err|   | ^^^^^^^^^^^
 err|   = note: the heap isn't safe in an interrupt or `every` handler: it may interrupt the program inside malloc
 err|   = help: give the value up with `forget(...)`, or keep it out of the handler (a `shared` variable the main program empties)
 err| 1 error found
 
-== build guide/guide-19-interrupts-and-time-L260.kl x86_64-linux
+== build guide/guide-19-interrupts-and-time-L349.kl x86_64-linux
 status 1
-err| guide-19-interrupts-and-time-L260.kl:5:17: error: `format` can't be used in an interrupt or `every` handler, or in code it calls
+err| guide-19-interrupts-and-time-L349.kl:5:17: error: `format` can't be used in an interrupt or `every` handler, or in code it calls
 err| 5 |         let s = format(self.deg, " C");
 err|   |                 ^^^^^^^^^^^^^^^^^^^^^^
 err|   = note: the heap isn't safe there: under Linux it runs in a signal handler, where malloc isn't safe; on bare metal it interrupts the program, which may be inside malloc
-err| guide-19-interrupts-and-time-L260.kl:12:1: note: `Temp.fmt` is called from the `every` handler
+err| guide-19-interrupts-and-time-L349.kl:12:1: note: `Temp.fmt` is called from the `every` handler
 err| 12 | every 10 ms {
 err|    | ^^^^^^^^^^^
 err| 1 error found
 
-== build guide/guide-19-interrupts-and-time-L284.kl x86_64-linux
+== build guide/guide-19-interrupts-and-time-L373.kl x86_64-linux
 status 1
-err| guide-19-interrupts-and-time-L284.kl:7:5: error: `append` can't be used in an interrupt or `every` handler, or in code it calls
+err| guide-19-interrupts-and-time-L373.kl:7:5: error: `append` can't be used in an interrupt or `every` handler, or in code it calls
 err| 7 |     append(&xs, 1);
 err|   |     ^^^^^^^^^^^^^^
 err|   = note: the heap isn't safe there: under Linux it runs in a signal handler, where malloc isn't safe; on bare metal it interrupts the program, which may be inside malloc
-err| guide-19-interrupts-and-time-L284.kl:10:1: note: `note` is called from the `every` handler
+err| guide-19-interrupts-and-time-L373.kl:10:1: note: `note` is called from the `every` handler
 err| 10 | every 10 ms {
 err|    | ^^^^^^^^^^^
 err| 1 error found
 
-== build guide/guide-19-interrupts-and-time-L314.kl x86_64-linux
+== build guide/guide-19-interrupts-and-time-L403.kl x86_64-linux
 status 1
-err| guide-19-interrupts-and-time-L314.kl:3:5: error: `append` can't be used in an interrupt or `every` handler, or in code it calls
+err| guide-19-interrupts-and-time-L403.kl:3:5: error: `append` can't be used in an interrupt or `every` handler, or in code it calls
 err| 3 |     xs.push(1);
 err|   |     ^^^^^^^^^^
 err|   = note: the heap isn't safe there: under Linux it runs in a signal handler, where malloc isn't safe; on bare metal it interrupts the program, which may be inside malloc
-err| guide-19-interrupts-and-time-L314.kl:8:1: note: `note` is called from the `every` handler
+err| guide-19-interrupts-and-time-L403.kl:8:1: note: `note` is called from the `every` handler
 err| 8 | every 10 ms {
 err|   | ^^^^^^^^^^^
-err| guide-19-interrupts-and-time-L314.kl:4:5: error: `reserve` can't be used in an interrupt or `every` handler, or in code it calls
+err| guide-19-interrupts-and-time-L403.kl:4:5: error: `reserve` can't be used in an interrupt or `every` handler, or in code it calls
 err| 4 |     xs.reserve(4);
 err|   |     ^^^^^^^^^^^^^
 err|   = note: the heap isn't safe there: under Linux it runs in a signal handler, where malloc isn't safe; on bare metal it interrupts the program, which may be inside malloc
-err| guide-19-interrupts-and-time-L314.kl:8:1: note: `note` is called from the `every` handler
+err| guide-19-interrupts-and-time-L403.kl:8:1: note: `note` is called from the `every` handler
 err| 8 | every 10 ms {
 err|   | ^^^^^^^^^^^
 err| 2 errors found
 
-== build guide/guide-19-interrupts-and-time-L339.kl x86_64-linux
+== build guide/guide-19-interrupts-and-time-L428.kl x86_64-linux
 status 1
-err| guide-19-interrupts-and-time-L339.kl:9:1: error: the `every` handler reaches `append` (the heap) in `[dyn]i64.from_iter<Range<i64>>`, through a trait's operation
+err| guide-19-interrupts-and-time-L428.kl:9:1: error: the `every` handler reaches `append` (the heap) in `[dyn]i64.from_iter<Range<i64>>`, through a trait's operation
 err| 9 | every 10 ms {
 err|   | ^^^^^^^^^^^
 err| lib/prelude.kl:583:13: note: it is here
@@ -7289,291 +7340,291 @@ err|   = note: `gather` is called from `every`
 err|   = note: the heap isn't safe in an interrupt or `every` handler: it may interrupt the program inside malloc
 err| 1 error found
 
-== build guide/guide-19-interrupts-and-time-L370.kl klausscpu-linux
+== build guide/guide-19-interrupts-and-time-L459.kl klausscpu-linux
 status 0
-ir e8eb3eb229ef251b
+ir e471a9a05142c3e7
 
-== build guide/guide-19-interrupts-and-time-L370.kl klausscpu-linux --checked
+== build guide/guide-19-interrupts-and-time-L459.kl klausscpu-linux --checked
 status 0
-ir f3c852390eef056a
+ir 66404d0df8089afa
 
-== build guide/guide-19-interrupts-and-time-L370.kl klausscpu-linux -g
+== build guide/guide-19-interrupts-and-time-L459.kl klausscpu-linux -g
 status 0
-ir 438cf394495c1cce
+ir 47be190795e4609e
 
-== build guide/guide-19-interrupts-and-time-L370.kl x86_64-linux
+== build guide/guide-19-interrupts-and-time-L459.kl x86_64-linux
 status 0
-ir d70bb1d6a457e8a5
+ir b72780f796a7a729
 
-== build guide/guide-19-interrupts-and-time-L370.kl x86_64-linux --checked
+== build guide/guide-19-interrupts-and-time-L459.kl x86_64-linux --checked
 status 0
-ir 1de61b5e88975dd4
+ir 393a5340b540a6b4
 
-== build guide/guide-19-interrupts-and-time-L370.kl x86_64-linux -g
+== build guide/guide-19-interrupts-and-time-L459.kl x86_64-linux -g
 status 0
-ir 454e936011a9fc04
+ir cca2e668065b7954
 
-== build guide/guide-19-interrupts-and-time-L415.kl klausscpu-linux
+== build guide/guide-19-interrupts-and-time-L504.kl klausscpu-linux
 status 0
-ir 86bdd2279129b2a9
+ir 36c805d8437b6c6d
 
-== build guide/guide-19-interrupts-and-time-L415.kl klausscpu-linux --checked
+== build guide/guide-19-interrupts-and-time-L504.kl klausscpu-linux --checked
 status 0
-ir a2bafe72fa727f05
+ir 414b5356f6b1ee1c
 
-== build guide/guide-19-interrupts-and-time-L415.kl klausscpu-linux -g
+== build guide/guide-19-interrupts-and-time-L504.kl klausscpu-linux -g
 status 0
-ir c99079e4dd9b22c1
+ir a1845b0df444b063
 
-== build guide/guide-19-interrupts-and-time-L415.kl x86_64-linux
+== build guide/guide-19-interrupts-and-time-L504.kl x86_64-linux
 status 0
-ir a0b0239b3559382b
+ir 3824b89cad380517
 
-== build guide/guide-19-interrupts-and-time-L415.kl x86_64-linux --checked
+== build guide/guide-19-interrupts-and-time-L504.kl x86_64-linux --checked
 status 0
-ir 7cbe8a28fb969983
+ir e48bca47edd6f96a
 
-== build guide/guide-19-interrupts-and-time-L415.kl x86_64-linux -g
+== build guide/guide-19-interrupts-and-time-L504.kl x86_64-linux -g
 status 0
-ir 6aa0393601ac94cf
+ir eee36f5dbc520ab1
 
-== build guide/guide-19-interrupts-and-time-L454.kl klausscpu-linux
+== build guide/guide-19-interrupts-and-time-L543.kl klausscpu-linux
 status 0
-ir f5d39080adde9019
+ir f50ee02e5e6702a9
 
-== build guide/guide-19-interrupts-and-time-L454.kl klausscpu-linux --checked
+== build guide/guide-19-interrupts-and-time-L543.kl klausscpu-linux --checked
 status 0
-ir cbc03297098ef8f2
+ir ad0561411604d2eb
 
-== build guide/guide-19-interrupts-and-time-L454.kl klausscpu-linux -g
+== build guide/guide-19-interrupts-and-time-L543.kl klausscpu-linux -g
 status 0
-ir 29510cf1170e93d5
+ir c6115f382727676c
 
-== build guide/guide-19-interrupts-and-time-L454.kl klausscpu-none
+== build guide/guide-19-interrupts-and-time-L543.kl klausscpu-none
 status 0
-ir ebee28f059f89878
+ir ed29abe15e2ebe28
 
-== build guide/guide-19-interrupts-and-time-L454.kl klausscpu-none -g
+== build guide/guide-19-interrupts-and-time-L543.kl klausscpu-none -g
 status 0
-ir 88f3f708d4dcc018
+ir 9cece51f00807cb9
 
-== build guide/guide-19-interrupts-and-time-L454.kl x86_64-linux
+== build guide/guide-19-interrupts-and-time-L543.kl x86_64-linux
 status 0
-ir ff2071d2d3a11017
+ir 849f99ff986088c7
 
-== build guide/guide-19-interrupts-and-time-L454.kl x86_64-linux --checked
+== build guide/guide-19-interrupts-and-time-L543.kl x86_64-linux --checked
 status 0
-ir 5df95ef2af2865fc
+ir 344868d6902cfcd9
 
-== build guide/guide-19-interrupts-and-time-L454.kl x86_64-linux -g
+== build guide/guide-19-interrupts-and-time-L543.kl x86_64-linux -g
 status 0
-ir 2bdbed2a6e3a25cb
+ir a13883c2c3238916
 
-== build guide/guide-19-interrupts-and-time-L492.kl klausscpu-linux
+== build guide/guide-19-interrupts-and-time-L581.kl klausscpu-linux
 status 0
-ir 709ffeca7d6d866c
+ir 8f532014030cfc10
 
-== build guide/guide-19-interrupts-and-time-L492.kl klausscpu-linux --checked
+== build guide/guide-19-interrupts-and-time-L581.kl klausscpu-linux --checked
 status 0
-ir 5e81644bce72001f
+ir 4082d85fa0431dcc
 
-== build guide/guide-19-interrupts-and-time-L492.kl klausscpu-linux -g
+== build guide/guide-19-interrupts-and-time-L581.kl klausscpu-linux -g
 status 0
-ir ba9a9a5257817e36
+ir 2cf951d96990f4b3
 
-== build guide/guide-19-interrupts-and-time-L492.kl klausscpu-none
+== build guide/guide-19-interrupts-and-time-L581.kl klausscpu-none
 status 0
-ir 8514b182c7dff528
+ir fd2675a27a5af774
 
-== build guide/guide-19-interrupts-and-time-L492.kl klausscpu-none -g
+== build guide/guide-19-interrupts-and-time-L581.kl klausscpu-none -g
 status 0
-ir 24a08af787300a5b
+ir debb30bdd8dd01c2
 
-== build guide/guide-19-interrupts-and-time-L492.kl x86_64-linux
+== build guide/guide-19-interrupts-and-time-L581.kl x86_64-linux
 status 0
-ir 880d814459b595ba
+ir 4a4950709738c5be
 
-== build guide/guide-19-interrupts-and-time-L492.kl x86_64-linux --checked
+== build guide/guide-19-interrupts-and-time-L581.kl x86_64-linux --checked
 status 0
-ir 979ead87b706aa89
+ir 85ad6b8c9f3cc7ea
 
-== build guide/guide-19-interrupts-and-time-L492.kl x86_64-linux -g
+== build guide/guide-19-interrupts-and-time-L581.kl x86_64-linux -g
 status 0
-ir 56c86d6001b67434
+ir bbbde94d2ad0ef95
 
-== build guide/guide-19-interrupts-and-time-L523.kl klausscpu-linux
+== build guide/guide-19-interrupts-and-time-L612.kl klausscpu-linux
 status 0
-ir b3b4bfa139bdd939
+ir 5148f53093156fe9
 
-== build guide/guide-19-interrupts-and-time-L523.kl klausscpu-linux --checked
+== build guide/guide-19-interrupts-and-time-L612.kl klausscpu-linux --checked
 status 0
-ir 765806e95b63a53d
+ir 60cc761775698b61
 
-== build guide/guide-19-interrupts-and-time-L523.kl klausscpu-linux -g
+== build guide/guide-19-interrupts-and-time-L612.kl klausscpu-linux -g
 status 0
-ir dc38da346ee2a1be
+ir cc70dc3921f1dc53
 
-== build guide/guide-19-interrupts-and-time-L523.kl klausscpu-none
+== build guide/guide-19-interrupts-and-time-L612.kl klausscpu-none
 status 0
-ir b5d70791830ac91b
+ir f980fb65da0dcf73
 
-== build guide/guide-19-interrupts-and-time-L523.kl klausscpu-none -g
+== build guide/guide-19-interrupts-and-time-L612.kl klausscpu-none -g
 status 0
-ir 11ac451fd12fb842
+ir 5af6eefb887b39ab
 
-== build guide/guide-19-interrupts-and-time-L523.kl x86_64-linux
+== build guide/guide-19-interrupts-and-time-L612.kl x86_64-linux
 status 0
-ir 212c1de6953657d3
+ir 1927ee2a2f00407b
 
-== build guide/guide-19-interrupts-and-time-L523.kl x86_64-linux --checked
+== build guide/guide-19-interrupts-and-time-L612.kl x86_64-linux --checked
 status 0
-ir 0e74d349f6b1e6b7
+ir 2ce181f4340f7a2b
 
-== build guide/guide-19-interrupts-and-time-L523.kl x86_64-linux -g
+== build guide/guide-19-interrupts-and-time-L612.kl x86_64-linux -g
 status 0
-ir c3376f34cf06ac40
+ir 6c8be4bfb549e92d
 
-== build guide/guide-19-interrupts-and-time-L550.kl x86_64-linux
+== build guide/guide-19-interrupts-and-time-L639.kl x86_64-linux
 status 1
-err| guide-19-interrupts-and-time-L550.kl:3:5: error: `fetch_add` is an atomic operation: it works on a `shared` variable, or through a pointer, and `n` is a local variable
+err| guide-19-interrupts-and-time-L639.kl:3:5: error: `fetch_add` is an atomic operation: it works on a `shared` variable, or through a pointer, and `n` is a local variable
 err| 3 |     n.fetch_add(1);
 err|   |     ^
 err|   = note: atomic operations are for memory that interrupt handlers (or C, or a device) use too: `shared var` variables, and memory a pointer points to
 err|   = help: declare it `shared var`, or use plain operations (`x += 1`) on a variable only this code uses
 err| 1 error found
 
-== build guide/guide-19-interrupts-and-time-L588.kl klausscpu-linux
+== build guide/guide-19-interrupts-and-time-L677.kl klausscpu-linux
 status 0
-ir c484fe1263228aee
+ir 57149ec8ec44899e
 
-== build guide/guide-19-interrupts-and-time-L588.kl klausscpu-linux --checked
+== build guide/guide-19-interrupts-and-time-L677.kl klausscpu-linux --checked
 status 0
-ir a1e4b0553859ef57
+ir b967a0fb738ae426
 
-== build guide/guide-19-interrupts-and-time-L588.kl klausscpu-linux -g
+== build guide/guide-19-interrupts-and-time-L677.kl klausscpu-linux -g
 status 0
-ir 1a977a1c470bf421
+ir 246d790aa3fd7292
 
-== build guide/guide-19-interrupts-and-time-L588.kl klausscpu-none
+== build guide/guide-19-interrupts-and-time-L677.kl klausscpu-none
 status 0
-ir 37fc2c7ebb5dcbc5
+ir b3b63513b6bed4d5
 
-== build guide/guide-19-interrupts-and-time-L588.kl klausscpu-none -g
+== build guide/guide-19-interrupts-and-time-L677.kl klausscpu-none -g
 status 0
-ir ae7b9291f44c0b2e
+ir ce8ab1edb99139a9
 
-== build guide/guide-19-interrupts-and-time-L588.kl x86_64-linux
+== build guide/guide-19-interrupts-and-time-L677.kl x86_64-linux
 status 0
-ir 504e2a2a6b894098
+ir 5ea8a88050fadae8
 
-== build guide/guide-19-interrupts-and-time-L588.kl x86_64-linux --checked
+== build guide/guide-19-interrupts-and-time-L677.kl x86_64-linux --checked
 status 0
-ir 332daa54c629bbd9
+ir cca3017aa153d12c
 
-== build guide/guide-19-interrupts-and-time-L588.kl x86_64-linux -g
+== build guide/guide-19-interrupts-and-time-L677.kl x86_64-linux -g
 status 0
-ir e7273db8bd53f5cb
+ir fc0df57d2060b980
 
-== build guide/guide-19-interrupts-and-time-L657.kl klausscpu-none
+== build guide/guide-19-interrupts-and-time-L746.kl klausscpu-none
 status 0
-ir bedc93081c72f12e
+ir bd1b94cd03661dea
 
-== build guide/guide-19-interrupts-and-time-L657.kl klausscpu-none -g
+== build guide/guide-19-interrupts-and-time-L746.kl klausscpu-none -g
 status 0
-ir 60ba79402531682c
+ir 319ea537b29ddebf
 
-== build guide/guide-19-interrupts-and-time-L698.kl x86_64-linux
+== build guide/guide-19-interrupts-and-time-L787.kl x86_64-linux
 status 1
-err| guide-19-interrupts-and-time-L698.kl:3:1: error: `interrupt` handlers are for bare metal only (`--target klausscpu-none`)
+err| guide-19-interrupts-and-time-L787.kl:3:1: error: `interrupt` handlers are for bare metal only (`--target klausscpu-none`)
 err| 3 | interrupt Timer.tick {
 err|   | ^^^^^^^^^^^^^^^^^^^^
 err|   = note: under Linux the kernel owns every interrupt source a program could use: the timer, Ethernet/SD and VGA vsync (and the blitter's can't be given to user space)
 err|   = note: for periodic work use `every N ms { ... }`: it runs from a timer signal under Linux and from the timer interrupt on bare metal
 err| 1 error found
 
-== build guide/guide-19-interrupts-and-time-L730.kl klausscpu-linux
+== build guide/guide-19-interrupts-and-time-L80.kl klausscpu-linux
 status 0
-ir cd17d9a209c7ade4
+ir c6210e11b9accb9d
 
-== build guide/guide-19-interrupts-and-time-L730.kl klausscpu-linux --checked
+== build guide/guide-19-interrupts-and-time-L80.kl klausscpu-linux --checked
 status 0
-ir 879936e75ec88ef1
+ir 55c255a7121e372c
 
-== build guide/guide-19-interrupts-and-time-L730.kl klausscpu-linux -g
+== build guide/guide-19-interrupts-and-time-L80.kl klausscpu-linux -g
 status 0
-ir 8b593eefefed3743
+ir 2a784f250835c78c
 
-== build guide/guide-19-interrupts-and-time-L730.kl x86_64-linux
+== build guide/guide-19-interrupts-and-time-L80.kl klausscpu-none
 status 0
-ir f1a5776330a4730a
+ir ab820c76a3d828f5
 
-== build guide/guide-19-interrupts-and-time-L730.kl x86_64-linux --checked
+== build guide/guide-19-interrupts-and-time-L80.kl klausscpu-none -g
 status 0
-ir d071cc82e0da8bc7
+ir d877339ec831fa01
 
-== build guide/guide-19-interrupts-and-time-L730.kl x86_64-linux -g
+== build guide/guide-19-interrupts-and-time-L80.kl x86_64-linux
 status 0
-ir 71221821c5d5b8f9
+ir b8dda812d4c6546f
 
-== build guide/guide-19-interrupts-and-time-L78.kl klausscpu-linux
+== build guide/guide-19-interrupts-and-time-L80.kl x86_64-linux --checked
 status 0
-ir 59020469f8cb6cba
+ir a58f03208befbf7a
 
-== build guide/guide-19-interrupts-and-time-L78.kl klausscpu-linux --checked
+== build guide/guide-19-interrupts-and-time-L80.kl x86_64-linux -g
 status 0
-ir c79163e77e4bc63f
+ir 104668e057bd8ff2
 
-== build guide/guide-19-interrupts-and-time-L78.kl klausscpu-linux -g
+== build guide/guide-19-interrupts-and-time-L819.kl klausscpu-linux
 status 0
-ir d77a973387e7a780
+ir 18975db7c887faf8
 
-== build guide/guide-19-interrupts-and-time-L78.kl klausscpu-none
+== build guide/guide-19-interrupts-and-time-L819.kl klausscpu-linux --checked
 status 0
-ir 3944120e8cc02cac
+ir 018a5933f800de21
 
-== build guide/guide-19-interrupts-and-time-L78.kl klausscpu-none -g
+== build guide/guide-19-interrupts-and-time-L819.kl klausscpu-linux -g
 status 0
-ir 10dbbc4eb6b56ef5
+ir 4a9de41b0a656ad7
 
-== build guide/guide-19-interrupts-and-time-L78.kl x86_64-linux
+== build guide/guide-19-interrupts-and-time-L819.kl x86_64-linux
 status 0
-ir b0d74d981b2d4600
+ir 2131fc116cf21a76
 
-== build guide/guide-19-interrupts-and-time-L78.kl x86_64-linux --checked
+== build guide/guide-19-interrupts-and-time-L819.kl x86_64-linux --checked
 status 0
-ir 49f7be0f46acade1
+ir d8fd6bd6f9040987
 
-== build guide/guide-19-interrupts-and-time-L78.kl x86_64-linux -g
+== build guide/guide-19-interrupts-and-time-L819.kl x86_64-linux -g
 status 0
-ir df896c37a556731e
+ir e19ab59de53a1795
 
-== build guide/guide-19-interrupts-and-time-L792.kl klausscpu-linux
+== build guide/guide-19-interrupts-and-time-L881.kl klausscpu-linux
 status 0
-ir 86287e12d0e73834
+ir 688d3c596e8ed211
 
-== build guide/guide-19-interrupts-and-time-L792.kl klausscpu-linux --checked
+== build guide/guide-19-interrupts-and-time-L881.kl klausscpu-linux --checked
 status 0
-ir a9faae0888bdbbba
+ir dbf50b55650c0e79
 
-== build guide/guide-19-interrupts-and-time-L792.kl klausscpu-linux -g
+== build guide/guide-19-interrupts-and-time-L881.kl klausscpu-linux -g
 status 0
-ir 30d9d72c0fb1c293
+ir 0135a329d5505053
 
-== build guide/guide-19-interrupts-and-time-L792.kl x86_64-linux
+== build guide/guide-19-interrupts-and-time-L881.kl x86_64-linux
 status 0
-ir 318e7a053006a70e
+ir 78a81e4ae6344ec3
 
-== build guide/guide-19-interrupts-and-time-L792.kl x86_64-linux --checked
+== build guide/guide-19-interrupts-and-time-L881.kl x86_64-linux --checked
 status 0
-ir 4d7dc5f59cf520cc
+ir d354881d3b9293bb
 
-== build guide/guide-19-interrupts-and-time-L792.kl x86_64-linux -g
+== build guide/guide-19-interrupts-and-time-L881.kl x86_64-linux -g
 status 0
-ir 860246cf027286f9
+ir 6fbd8c69b7bde7a9
 
-== build guide/guide-19-interrupts-and-time-L833.kl
+== build guide/guide-19-interrupts-and-time-L922.kl
 status 1
-err| guide-19-interrupts-and-time-L833.kl:4:25: error: can't wait for `Board.leds` to change in a klausscpu-linux program: `Board.leds` isn't `waitable`
+err| guide-19-interrupts-and-time-L922.kl:4:25: error: can't wait for `Board.leds` to change in a klausscpu-linux program: `Board.leds` isn't `waitable`
 err| 4 |     let v = wait change Board.leds;
 err|   |                         ^^^^^^^^^^
 err|   = note: /dev/klausscpu-mmio waits in the kernel only for registers that change by themselves: Board.switches

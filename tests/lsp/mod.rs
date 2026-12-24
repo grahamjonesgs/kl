@@ -2083,7 +2083,7 @@ fn collect(s: &mut Session) -> Result<(), String> {
     let c = s.request(5210, "textDocument/completion", &dot(&half, "    v."))?;
     has("completion on a `[dyn]`", &c, &[r#""label":"push""#, r#""label":"pop""#, r#""label":"insert""#, r#""label":"swap_remove""#, r#""label":"extend_from_slice""#, r#""label":"reserve""#, r#""label":"retain""#])?;
     let c = s.request(5211, "textDocument/completion", &dot(&half, "    s."))?;
-    lacks("no vector methods on a `String`", &c, &[r#""label":"push""#, r#""label":"pop""#])?;
+    has("a `[dyn]u8`'s methods on a `String` (ST1)", &c, &[r#""label":"push""#, r#""label":"pop""#, r#""label":"insert""#, r#""label":"truncate""#, r#""label":"extend_from_slice""#])?;
     let c = s.request(5212, "textDocument/completion", &dot(&half, "    it."))?;
     has("completion on a `Map`", &c, &[r#""label":"collect""#, r#""label":"partition""#, r#""label":"unzip""#, r#""label":"rev""#, r#""label":"rfold""#])?;
     let c = s.request(5214, "textDocument/completion", &dot(&half, "    ws."))?;

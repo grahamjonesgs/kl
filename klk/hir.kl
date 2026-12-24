@@ -718,8 +718,9 @@ impl Hir {
 
     /// Room for the HIR of the tree `t`, with the copies hoist.kl and mono.kl add: on klc's own
     /// source each table ends 1.1 to 2.3 times as long as the tree's (`arms` the most). A table
-    /// that grows by doubling leaves its old blocks as holes in the heap; room not used costs no
-    /// memory (its pages are never touched).
+    /// that grows by doubling leaves its old blocks as holes in the heap. The runtime rounds the
+    /// room asked for up to 4 * 2^k elements (klrt.c `dyn_reserve`), so a table may get nearly twice
+    /// what is asked here; room not used costs address space only (its pages are never touched).
     pub fn reserve_for(var self, t: *const Ast) {
         self.exprs.reserve(t.exprs.len / 4 * 5);
         self.stmts.reserve(t.stmts.len / 4 * 5);
