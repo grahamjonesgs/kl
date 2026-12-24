@@ -4,6 +4,9 @@ module names, found by the compiler. Goes with PF3 (its last commit removes this
 
   klk/tools/pf3/convert.py [--klc K] [--only klk|programs] [--dry] [--jobs N]
   klk/tools/pf3/convert.py --guide [--klc K]     what the guide's programs still need (by hand)
+  klk/tools/pf3/convert.py --env                 the tests' `// klc-env: KLC_PRIVATE_FIELDS=1` lines
+                                                 made `//` (no position moves), in the session
+                                                 logs' texts too
 
 K (default build/klc) checks each program with private fields on (KLC_PRIVATE_FIELDS=1, which a klc
 that has them on anyway ignores). Each "the field `f` of `m.S` is private" has a note at f's
@@ -12,7 +15,7 @@ up in m's file and its parts. Again, until a round adds nothing: an error hides 
 again on a converted tree and it adds nothing, so it can follow a merge.
 
 klk: main.kl and tools.kl. Programs: each .kl file of PROGRAMS, at three targets, but the tests of
-private fields themselves (SKIP: what they refuse is what they test). A program that is refused
+private fields themselves (SKIP, WANTED: what they refuse is what they test). A program that is refused
 for its library's private fields can't be helped here: listed, for the patch beside this.
 Exit status 1 if some program names a field this can't open.
 """
@@ -33,6 +36,8 @@ PROGRAMS = ('tests', 'examples', 'klk/tools/compl-progs', 'klk/tools/stage-edge'
 # Not programs, or frozen; and the tests whose errors are the private fields'.
 SKIP = re.compile(r'^tests/(expect|frozen|fmtmut|mdmut|genboard|guide|target|fmt)/|'
                   r'^tests/(run|fail|lsp|doc|debug|lint)/(private|folders_pubfields|folders_fields)[^/]*/')
+# A program that wants these errors, or fields open.
+WANTED = re.compile(r"^// error: .*(the field `.*is private to module|can't be built here)|^// klc-env: KLC_OPEN_FIELDS=1", re.M)
 FIELD = re.compile(r'error: the field `(\w+)` of `([\w.]+)\.(\w+)` is private to module')
 NOTE = re.compile(r'^(.+?):(\d+):(\d+): note: `(\w+)` is declared here, without `pub`$')
 LITERAL = re.compile(r"error: `([\w.]+)\.(\w+)` can't be built here: its fields? (.*?) (?:is|are) private")
@@ -125,7 +130,7 @@ def programs():
             ds.sort()
             for f in sorted(fs):
                 p = os.path.relpath(os.path.join(d, f), REPO)
-                if f.endswith('.kl') and not SKIP.search(p):
+                if f.endswith('.kl') and not SKIP.search(p) and not WANTED.search(open(os.path.join(d, f), encoding='utf-8', errors='replace').read()):
                     out.append(p)
     return out
 
@@ -165,6 +170,28 @@ def rounds(klc, jobs, a, label):
 
 
 ALL_LIB = {}
+ENV_LINE = '// klc-env: KLC_PRIVATE_FIELDS=1'
+
+
+def blank_env():
+    import sh6
+    n = 0
+    for d, _, fs in os.walk(os.path.join(REPO, 'tests')):
+        for f in fs:
+            p = os.path.join(d, f)
+            if not f.endswith(('.kl', '.log')) or '/target/' in p:
+                continue
+            b = open(p, 'rb').read()
+            if ENV_LINE.encode() not in b:
+                continue
+            if f.endswith('.kl'):
+                new = b.replace(ENV_LINE.encode(), b'//')
+            else:
+                new = sh6.log_bytes([(t, x.replace(ENV_LINE.encode(), b'//')) if x is not None else (t,) for t, x in sh6.read_log(b)])
+            open(p, 'wb').write(new)
+            n += 1
+            print('  ' + os.path.relpath(p, REPO))
+    print(f'env: {n} files')
 
 
 def main():
@@ -172,9 +199,13 @@ def main():
     ap.add_argument('--klc', default=os.path.join(REPO, 'build/klc'))
     ap.add_argument('--only', choices=('klk', 'programs'))
     ap.add_argument('--guide', action='store_true')
+    ap.add_argument('--env', action='store_true')
     ap.add_argument('--dry', action='store_true')
     ap.add_argument('--jobs', type=int, default=8)
     a = ap.parse_args()
+    if a.env:
+        blank_env()
+        return 0
     klc = os.path.abspath(a.klc)
     if a.guide:
         import tempfile
@@ -182,6 +213,8 @@ def main():
         bad = 0
         with tempfile.TemporaryDirectory() as d:
             for p in expect.guide_extract(os.path.join(d, 'guide')):
+                if WANTED.search(open(p, encoding='utf-8').read()):
+                    continue
                 pl, named, lib = check(klc, p, 'x86_64-linux')
                 need = sorted({f for *_, f in pl} | {f'{s}.{f}' for _, s, f in named} | lib)
                 if need or lib:
