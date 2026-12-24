@@ -754,6 +754,41 @@ tree| out/main.html file 644 n1 e97a99b79331b503
 tree| out/main.kl.html file 644 n1 b3b3bb70c8893d94
 tree| prog/main.kl file 644 n1 570150d41d7677ad
 
+== doc tests/lsp/generic_fields/main.kl
+status 0
+out| klc doc: wrote out (2 modules, 5 items, 6 files); open out/index.html
+tree| out dir 755
+tree| prog dir 755
+tree| out/builtins.html file 644 n1 d288e09dc70c4c19
+tree| out/geo.html file 644 n1 d997947012595ff1
+tree| out/geo.kl.html file 644 n1 9d16e0430fc00d94
+tree| out/index.html file 644 n1 7cdc0d4b93c77987
+tree| out/main.html file 644 n1 0fb414b176e37dd1
+tree| out/main.kl.html file 644 n1 da883ffa2a781938
+tree| prog/geo.kl file 644 n1 f0f3e70ce9d2f747
+tree| prog/main.kl file 644 n1 d613423bdf562fd3
+
+== doc tests/lsp/generic_fields/main.kl --fragment
+status 0
+tree| frag.html file 644 n1 e69d02952d1aa2ed
+tree| prog dir 755
+tree| prog/geo.kl file 644 n1 f0f3e70ce9d2f747
+tree| prog/main.kl file 644 n1 d613423bdf562fd3
+
+== doc tests/lsp/generic_fields/main.kl --private
+status 0
+out| klc doc: wrote out (2 modules, 6 items, 6 files); open out/index.html
+tree| out dir 755
+tree| prog dir 755
+tree| out/builtins.html file 644 n1 111aea0294a7b372
+tree| out/geo.html file 644 n1 7c657ca06f6efbdd
+tree| out/geo.kl.html file 644 n1 4e94fdba8010d555
+tree| out/index.html file 644 n1 a8ef66b823285132
+tree| out/main.html file 644 n1 964e3ab9d2d07f7d
+tree| out/main.kl.html file 644 n1 7b944d5a9e8e6d2e
+tree| prog/geo.kl file 644 n1 f0f3e70ce9d2f747
+tree| prog/main.kl file 644 n1 d613423bdf562fd3
+
 == doc tests/lsp/generics/main.kl
 status 0
 out| klc doc: wrote out (1 modules, 0 items, 4 files); open out/index.html
@@ -971,17 +1006,17 @@ tree| out/geo.kl.html file 644 n1 850ca1d22e7a0334
 tree| out/index.html file 644 n1 0c1d072fdb2b26f7
 tree| out/main.html file 644 n1 7d8f337abf2ebc74
 tree| out/main.kl.html file 644 n1 e470df660f637f44
-tree| out/os.html file 644 n1 214b7f03ce2be365
-tree| out/os.kl.html file 644 n1 3c1370e5bd0c8595
-tree| out/process.html file 644 n1 c0a78a3f5649ee51
-tree| out/process.kl.html file 644 n1 54b7facc8b93abc3
+tree| out/os.html file 644 n1 57d5a6caca86df3f
+tree| out/os.kl.html file 644 n1 888abcb2b3235db5
+tree| out/process.html file 644 n1 33c6ab43ec7bbfd6
+tree| out/process.kl.html file 644 n1 13e0a087dd412a91
 tree| prog/geo.kl file 644 n1 cf41408f8ee9ec4f
 tree| prog/geo_more.kl file 644 n1 784e9460168ec4b7
 tree| prog/main.kl file 644 n1 d59e01b3968631c2
 
 == doc tests/lsp/private_fields/main.kl --fragment
 status 0
-tree| frag.html file 644 n1 505adeb8bfa1d1a7
+tree| frag.html file 644 n1 e9c4f6cf9df778c7
 tree| prog dir 755
 tree| prog/geo.kl file 644 n1 cf41408f8ee9ec4f
 tree| prog/geo_more.kl file 644 n1 784e9460168ec4b7
@@ -989,7 +1024,7 @@ tree| prog/main.kl file 644 n1 d59e01b3968631c2
 
 == doc tests/lsp/private_fields/main.kl --fragment with klc-env
 status 0
-tree| frag.html file 644 n1 7bd8ceebd231052c
+tree| frag.html file 644 n1 ca3deea08d9ee21e
 tree| prog dir 755
 tree| prog/geo.kl file 644 n1 cf41408f8ee9ec4f
 tree| prog/geo_more.kl file 644 n1 784e9460168ec4b7
@@ -997,44 +1032,44 @@ tree| prog/main.kl file 644 n1 d59e01b3968631c2
 
 == doc tests/lsp/private_fields/main.kl --private
 status 0
-out| klc doc: wrote out (5 modules, 122 items, 13 files); open out/index.html
+out| klc doc: wrote out (5 modules, 121 items, 13 files); open out/index.html
 tree| out dir 755
 tree| prog dir 755
-tree| out/builtins.html file 644 n1 6f4a40d4aecc1ef7
-tree| out/c.html file 644 n1 f0407869be8b9d9d
-tree| out/c.kl.html file 644 n1 4a46689b13d7e73b
-tree| out/geo.geo_more.kl.html file 644 n1 87ddfaa7130d7e9e
-tree| out/geo.html file 644 n1 a12fa7b7e01e4b54
-tree| out/geo.kl.html file 644 n1 42876d18ef9b1d2d
-tree| out/index.html file 644 n1 282a012ee771ae0f
-tree| out/main.html file 644 n1 bfe7d2988c95cdbc
-tree| out/main.kl.html file 644 n1 536a099309915857
-tree| out/os.html file 644 n1 200fde07e6e3a4b6
-tree| out/os.kl.html file 644 n1 0915710336fd498b
-tree| out/process.html file 644 n1 978f8fe9e16efcfd
-tree| out/process.kl.html file 644 n1 115aeba756d22d04
+tree| out/builtins.html file 644 n1 9ac9a5bfc77ab482
+tree| out/c.html file 644 n1 3deee418fc0b3962
+tree| out/c.kl.html file 644 n1 4172dc629f8acded
+tree| out/geo.geo_more.kl.html file 644 n1 6f5dd81efaf0a3bc
+tree| out/geo.html file 644 n1 18a478b869efffa7
+tree| out/geo.kl.html file 644 n1 85d185c58eb39d63
+tree| out/index.html file 644 n1 c85d939e9134754b
+tree| out/main.html file 644 n1 e0d3e9d6437faa3e
+tree| out/main.kl.html file 644 n1 dc374da9d8745150
+tree| out/os.html file 644 n1 7dd20403202bed4a
+tree| out/os.kl.html file 644 n1 c75bdc0194febbe5
+tree| out/process.html file 644 n1 b525d4dc8fb93bd7
+tree| out/process.kl.html file 644 n1 522c04ec8022311a
 tree| prog/geo.kl file 644 n1 cf41408f8ee9ec4f
 tree| prog/geo_more.kl file 644 n1 784e9460168ec4b7
 tree| prog/main.kl file 644 n1 d59e01b3968631c2
 
 == doc tests/lsp/private_fields/main.kl --private with klc-env
 status 0
-out| klc doc: wrote out (5 modules, 122 items, 13 files); open out/index.html
+out| klc doc: wrote out (5 modules, 121 items, 13 files); open out/index.html
 tree| out dir 755
 tree| prog dir 755
-tree| out/builtins.html file 644 n1 6f4a40d4aecc1ef7
-tree| out/c.html file 644 n1 f0407869be8b9d9d
-tree| out/c.kl.html file 644 n1 4a46689b13d7e73b
-tree| out/geo.geo_more.kl.html file 644 n1 87ddfaa7130d7e9e
-tree| out/geo.html file 644 n1 15e8523c6ec61bbc
-tree| out/geo.kl.html file 644 n1 42876d18ef9b1d2d
-tree| out/index.html file 644 n1 282a012ee771ae0f
-tree| out/main.html file 644 n1 bfe7d2988c95cdbc
-tree| out/main.kl.html file 644 n1 536a099309915857
-tree| out/os.html file 644 n1 200fde07e6e3a4b6
-tree| out/os.kl.html file 644 n1 0915710336fd498b
-tree| out/process.html file 644 n1 978f8fe9e16efcfd
-tree| out/process.kl.html file 644 n1 115aeba756d22d04
+tree| out/builtins.html file 644 n1 9ac9a5bfc77ab482
+tree| out/c.html file 644 n1 3deee418fc0b3962
+tree| out/c.kl.html file 644 n1 4172dc629f8acded
+tree| out/geo.geo_more.kl.html file 644 n1 6f5dd81efaf0a3bc
+tree| out/geo.html file 644 n1 8027747260344350
+tree| out/geo.kl.html file 644 n1 85d185c58eb39d63
+tree| out/index.html file 644 n1 c85d939e9134754b
+tree| out/main.html file 644 n1 e0d3e9d6437faa3e
+tree| out/main.kl.html file 644 n1 dc374da9d8745150
+tree| out/os.html file 644 n1 7dd20403202bed4a
+tree| out/os.kl.html file 644 n1 c75bdc0194febbe5
+tree| out/process.html file 644 n1 b525d4dc8fb93bd7
+tree| out/process.kl.html file 644 n1 522c04ec8022311a
 tree| prog/geo.kl file 644 n1 cf41408f8ee9ec4f
 tree| prog/geo_more.kl file 644 n1 784e9460168ec4b7
 tree| prog/main.kl file 644 n1 d59e01b3968631c2
@@ -1053,10 +1088,10 @@ tree| out/geo.kl.html file 644 n1 76dbe40d5e6332c2
 tree| out/index.html file 644 n1 afdb691598294f35
 tree| out/main.html file 644 n1 89218f66488c5e10
 tree| out/main.kl.html file 644 n1 24a2826db76e4ed0
-tree| out/os.html file 644 n1 ed30d68e439e872f
-tree| out/os.kl.html file 644 n1 2a133c924d9494aa
-tree| out/process.html file 644 n1 1e9d822c81bf10ba
-tree| out/process.kl.html file 644 n1 69f14bc34ce5a7b5
+tree| out/os.html file 644 n1 e21fb6365f105d4d
+tree| out/os.kl.html file 644 n1 f886b3f1d9dd9285
+tree| out/process.html file 644 n1 ebecf9ab8f11c315
+tree| out/process.kl.html file 644 n1 e7ab5961512c8566
 tree| prog/geo.kl file 644 n1 cf41408f8ee9ec4f
 tree| prog/geo_more.kl file 644 n1 784e9460168ec4b7
 tree| prog/main.kl file 644 n1 d59e01b3968631c2
@@ -1130,6 +1165,76 @@ tree| out/main.html file 644 n1 2c7069abe4dda34c
 tree| out/main.kl.html file 644 n1 ecc0f7d35e9c1e93
 tree| prog/geo.kl file 644 n1 e2286d341aaf484f
 tree| prog/main.kl file 644 n1 2b155972a641a1f9
+
+== doc tests/lsp/private_fields_types/main.kl
+status 0
+out| klc doc: wrote out (2 modules, 7 items, 6 files); open out/index.html
+tree| out dir 755
+tree| prog dir 755
+tree| out/builtins.html file 644 n1 550c2b06f8692538
+tree| out/geo.html file 644 n1 bbf1975ab16e0fac
+tree| out/geo.kl.html file 644 n1 91a9bb65d4091a47
+tree| out/index.html file 644 n1 e75167321d6e821e
+tree| out/main.html file 644 n1 e5d4407439af79f0
+tree| out/main.kl.html file 644 n1 a201fd8c0ee75e9a
+tree| prog/geo.kl file 644 n1 a2ae9d7eddf6b206
+tree| prog/main.kl file 644 n1 1258bcfd9bd26c48
+
+== doc tests/lsp/private_fields_types/main.kl --fragment
+status 0
+tree| frag.html file 644 n1 2590ba3ae5afd423
+tree| prog dir 755
+tree| prog/geo.kl file 644 n1 a2ae9d7eddf6b206
+tree| prog/main.kl file 644 n1 1258bcfd9bd26c48
+
+== doc tests/lsp/private_fields_types/main.kl --fragment with klc-env
+status 0
+tree| frag.html file 644 n1 b49a38412a447016
+tree| prog dir 755
+tree| prog/geo.kl file 644 n1 a2ae9d7eddf6b206
+tree| prog/main.kl file 644 n1 1258bcfd9bd26c48
+
+== doc tests/lsp/private_fields_types/main.kl --private
+status 0
+out| klc doc: wrote out (2 modules, 11 items, 6 files); open out/index.html
+tree| out dir 755
+tree| prog dir 755
+tree| out/builtins.html file 644 n1 6d13f029482d1a06
+tree| out/geo.html file 644 n1 13a4370347f36723
+tree| out/geo.kl.html file 644 n1 89ae6983fa57e809
+tree| out/index.html file 644 n1 fb63c81cc2506ca8
+tree| out/main.html file 644 n1 e18375038afae811
+tree| out/main.kl.html file 644 n1 de805618a2ef7e92
+tree| prog/geo.kl file 644 n1 a2ae9d7eddf6b206
+tree| prog/main.kl file 644 n1 1258bcfd9bd26c48
+
+== doc tests/lsp/private_fields_types/main.kl --private with klc-env
+status 0
+out| klc doc: wrote out (2 modules, 11 items, 6 files); open out/index.html
+tree| out dir 755
+tree| prog dir 755
+tree| out/builtins.html file 644 n1 6d13f029482d1a06
+tree| out/geo.html file 644 n1 3e2f9447825da9c1
+tree| out/geo.kl.html file 644 n1 89ae6983fa57e809
+tree| out/index.html file 644 n1 fb63c81cc2506ca8
+tree| out/main.html file 644 n1 e18375038afae811
+tree| out/main.kl.html file 644 n1 de805618a2ef7e92
+tree| prog/geo.kl file 644 n1 a2ae9d7eddf6b206
+tree| prog/main.kl file 644 n1 1258bcfd9bd26c48
+
+== doc tests/lsp/private_fields_types/main.kl with klc-env
+status 0
+out| klc doc: wrote out (2 modules, 7 items, 6 files); open out/index.html
+tree| out dir 755
+tree| prog dir 755
+tree| out/builtins.html file 644 n1 d9e6e32209772d8a
+tree| out/geo.html file 644 n1 eaf4ca084f0440ca
+tree| out/geo.kl.html file 644 n1 fd7e37605a8de81c
+tree| out/index.html file 644 n1 eeaf400640ef33f8
+tree| out/main.html file 644 n1 304dd88a6d316abe
+tree| out/main.kl.html file 644 n1 efafdfd849db4759
+tree| prog/geo.kl file 644 n1 a2ae9d7eddf6b206
+tree| prog/main.kl file 644 n1 1258bcfd9bd26c48
 
 == doc tests/lsp/rename/main.kl
 status 0

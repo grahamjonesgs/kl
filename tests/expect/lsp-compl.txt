@@ -2102,6 +2102,12 @@ msgs 20 5177627989d90f95
 blk 0 ec4f848ae3b1 8827f4a2fdf1
 tree 0 e3b0c44298fc1c14
 
+== compl uninoeol_tests_lsp_private_fields_types_main.kl
+status 0
+msgs 31 43ef907059ea9dd1
+blk 0 18a8a481d47c 21d8615d85fe
+tree 0 e3b0c44298fc1c14
+
 == compl uninoeol_tests_lsp_sites_kf16_lifetimes.kl
 status 0
 msgs 25 59008dc828637551

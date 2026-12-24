@@ -25589,15 +25589,18 @@ The review (0adfddf9): merge after fixes; no blocker, no major.
 - **m1.** `Self` in an impl's block was told from the header's own name by its span's length, so
   with a type of 4 bytes or fewer (`g.Pt`) a bad header was reported at each `Self` as well, or
   only there. merge.kl `self_at` compares the source's text (`merge` is given the `Source`). It
-  also ends a repeat at `Self.Item`. tests/fail/self_qualified has names of 3 and 4 bytes.
+  also ends a repeat at `Self.Item`. A name that only starts so (`Selflet.A`) isn't one: the first
+  version took it for one, which proving the records showed. tests/fail/self_qualified has names of
+  3 and 4 bytes, and `Selflet.A`.
 - **m2.** "make `f` `pub`" was offered where the field's type named a private type inside an
   instance's arguments (`Q<T>`), a tuple or a generic enum. lsp_fix.kl `walk_named` walks them as
   check.kl's `named_types` does for the error. tests/lsp/private_fields_types: six such fields get
   no offer, six like them do, and the session makes each edit: no error follows.
 - **m3.** The end-to-end test was stale since the editor has lints: tests/lsp/sample.kl has some.
   e2e.js turns `kl.lint` off, and its `vscode` has `DiagnosticTag`. The whole run.sh passes in this
-  tree (118 unit checks, 61 end to end, lldb-dap and bare metal among them): the lldb-dap timeout
-  the review saw in its copy didn't come here.
+  tree (118 unit checks, 61 end to end, lldb-dap and bare metal among them). The lldb-dap timeout
+  the review saw was a race in dap_kl.py: lldb-dap answers `launch` before or after `initialized`,
+  and an early answer was dropped, then waited for. The driver keeps what a wait passes over.
 - **m4, n1, n2, n3.** 155.5 is complete, with n3 decided: `private_fields()` stays for frozen.py.
   The `(structs)` doc records keep what klc printed. n4 (`pub /* c */ x:` isn't coloured) stays.
 - **A generic struct's field** (older than PF1): the checker records `p.b`, and `self.b` in
@@ -25605,6 +25608,24 @@ The review (0adfddf9): merge after fixes; no blocker, no major.
   missed those uses, and the rename's recheck refused it ("struct `P<A>` has no field `b`").
   lsp_common.kl `same_decl` compares the templates' ids; hover still shows the instance's type.
   In its own commit, with tests/lsp/generic_fields.
+
+**int19 merged** (its §153): `CheckOptions.macos` beside `merge`'s `&src`; sh6-sites.txt regenerated.
+
+**Stored records** (tests/expect; 350 changed, 39 new, none gone; only the programs this step
+touches were run, the full gates being int20's):
+
+- The generic-field fix, language server only. The answers that changed are to four requests:
+  definition (735 that had none), references (1,082 with more), rename (408 no longer refused, 55
+  refused for another reason) and prepareRename (55 no longer refused); nothing else, tokens and
+  hover included. Each answer was judged without the server's word: nothing it said before is gone,
+  each added location's text is the field's name, and each allowed rename (234 distinct) was applied
+  and compiled: no error, or for a program with errors as many as before. The compiler without the
+  fix gives the stored record in each (327 records).
+- int19 meeting PF2's own programs: process.kl's lines and the library's hash in
+  tests/lsp/private_fields's and tests/fail/private_fields's records, the pages of `os` and
+  `process` and the search index in its six doc records.
+- m1: `Self.Out` in tests/run/gtraits_impl_bound_self_proj.kl, half edited, no longer says to add
+  `use P;` for a type parameter `P`. self_qualified's own, its test changed.
 
 ## 156. HW-A: the String methods, `every` on the program's thread, no lost updates (2026-12-23)
 

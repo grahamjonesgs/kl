@@ -3475,6 +3475,18 @@ ir 7d05c02b04ac3215
 status 0
 ir c52234f603825bd9
 
+== build tests/lsp/generic_fields/main.kl klausscpu-linux
+status 0
+ir 44dbb802fc3d0cb6
+
+== build tests/lsp/generic_fields/main.kl klausscpu-none
+status 0
+ir 752ce51feb8e93f6
+
+== build tests/lsp/generic_fields/main.kl x86_64-linux
+status 0
+ir f3f4f89cfb4ede9c
+
 == build tests/lsp/generics/main.kl klausscpu-linux
 status 0
 ir e52dc03f34ada84e
@@ -3644,6 +3656,171 @@ ir 307e6c01ac9a61be
 == build tests/lsp/private_fields_names/main.kl x86_64-linux
 status 0
 ir 2db1ccb5480554e4
+
+== build tests/lsp/private_fields_types/main.kl klausscpu-linux
+status 1
+err| tests/lsp/private_fields_types/main.kl:13:13: error: missing fields `inst`, `nested`, `pair`, `choice`, `maybe`, `call` in `geo.Hides` literal
+err| 13 |     let x = geo.Hides {};
+err|    |             ^^^^^^^^^^^^
+err| tests/lsp/private_fields_types/geo.kl:20:12: error: the pub struct `Hides` shows the private struct `Tag` in its field `inst`
+err| 20 | pub struct Hides {
+err|    |            ^^^^^
+err| tests/lsp/private_fields_types/geo.kl:3:8: note: `Tag` is declared here, without `pub`
+err| 3 | struct Tag {
+err|   |        ^^^
+err|   = note: other modules couldn't name the type of what they get or give here
+err|   = help: make `Tag` pub, or `Hides` private
+err| tests/lsp/private_fields_types/geo.kl:20:12: error: the pub struct `Hides` shows the private struct `Tag` in its field `nested`
+err| 20 | pub struct Hides {
+err|    |            ^^^^^
+err| tests/lsp/private_fields_types/geo.kl:3:8: note: `Tag` is declared here, without `pub`
+err| 3 | struct Tag {
+err|   |        ^^^
+err|   = note: other modules couldn't name the type of what they get or give here
+err|   = help: make `Tag` pub, or `Hides` private
+err| tests/lsp/private_fields_types/geo.kl:20:12: error: the pub struct `Hides` shows the private struct `Tag` in its field `pair`
+err| 20 | pub struct Hides {
+err|    |            ^^^^^
+err| tests/lsp/private_fields_types/geo.kl:3:8: note: `Tag` is declared here, without `pub`
+err| 3 | struct Tag {
+err|   |        ^^^
+err|   = note: other modules couldn't name the type of what they get or give here
+err|   = help: make `Tag` pub, or `Hides` private
+err| tests/lsp/private_fields_types/geo.kl:20:12: error: the pub struct `Hides` shows the private struct `Tag` in its field `choice`
+err| 20 | pub struct Hides {
+err|    |            ^^^^^
+err| tests/lsp/private_fields_types/geo.kl:3:8: note: `Tag` is declared here, without `pub`
+err| 3 | struct Tag {
+err|   |        ^^^
+err|   = note: other modules couldn't name the type of what they get or give here
+err|   = help: make `Tag` pub, or `Hides` private
+err| tests/lsp/private_fields_types/geo.kl:20:12: error: the pub struct `Hides` shows the private struct `Tag` in its field `maybe`
+err| 20 | pub struct Hides {
+err|    |            ^^^^^
+err| tests/lsp/private_fields_types/geo.kl:3:8: note: `Tag` is declared here, without `pub`
+err| 3 | struct Tag {
+err|   |        ^^^
+err|   = note: other modules couldn't name the type of what they get or give here
+err|   = help: make `Tag` pub, or `Hides` private
+err| tests/lsp/private_fields_types/geo.kl:20:12: error: the pub struct `Hides` shows the private struct `Tag` in its field `call`
+err| 20 | pub struct Hides {
+err|    |            ^^^^^
+err| tests/lsp/private_fields_types/geo.kl:3:8: note: `Tag` is declared here, without `pub`
+err| 3 | struct Tag {
+err|   |        ^^^
+err|   = note: other modules couldn't name the type of what they get or give here
+err|   = help: make `Tag` pub, or `Hides` private
+err| 7 errors found
+
+== build tests/lsp/private_fields_types/main.kl klausscpu-none
+status 1
+err| tests/lsp/private_fields_types/main.kl:13:13: error: missing fields `inst`, `nested`, `pair`, `choice`, `maybe`, `call` in `geo.Hides` literal
+err| 13 |     let x = geo.Hides {};
+err|    |             ^^^^^^^^^^^^
+err| tests/lsp/private_fields_types/geo.kl:20:12: error: the pub struct `Hides` shows the private struct `Tag` in its field `inst`
+err| 20 | pub struct Hides {
+err|    |            ^^^^^
+err| tests/lsp/private_fields_types/geo.kl:3:8: note: `Tag` is declared here, without `pub`
+err| 3 | struct Tag {
+err|   |        ^^^
+err|   = note: other modules couldn't name the type of what they get or give here
+err|   = help: make `Tag` pub, or `Hides` private
+err| tests/lsp/private_fields_types/geo.kl:20:12: error: the pub struct `Hides` shows the private struct `Tag` in its field `nested`
+err| 20 | pub struct Hides {
+err|    |            ^^^^^
+err| tests/lsp/private_fields_types/geo.kl:3:8: note: `Tag` is declared here, without `pub`
+err| 3 | struct Tag {
+err|   |        ^^^
+err|   = note: other modules couldn't name the type of what they get or give here
+err|   = help: make `Tag` pub, or `Hides` private
+err| tests/lsp/private_fields_types/geo.kl:20:12: error: the pub struct `Hides` shows the private struct `Tag` in its field `pair`
+err| 20 | pub struct Hides {
+err|    |            ^^^^^
+err| tests/lsp/private_fields_types/geo.kl:3:8: note: `Tag` is declared here, without `pub`
+err| 3 | struct Tag {
+err|   |        ^^^
+err|   = note: other modules couldn't name the type of what they get or give here
+err|   = help: make `Tag` pub, or `Hides` private
+err| tests/lsp/private_fields_types/geo.kl:20:12: error: the pub struct `Hides` shows the private struct `Tag` in its field `choice`
+err| 20 | pub struct Hides {
+err|    |            ^^^^^
+err| tests/lsp/private_fields_types/geo.kl:3:8: note: `Tag` is declared here, without `pub`
+err| 3 | struct Tag {
+err|   |        ^^^
+err|   = note: other modules couldn't name the type of what they get or give here
+err|   = help: make `Tag` pub, or `Hides` private
+err| tests/lsp/private_fields_types/geo.kl:20:12: error: the pub struct `Hides` shows the private struct `Tag` in its field `maybe`
+err| 20 | pub struct Hides {
+err|    |            ^^^^^
+err| tests/lsp/private_fields_types/geo.kl:3:8: note: `Tag` is declared here, without `pub`
+err| 3 | struct Tag {
+err|   |        ^^^
+err|   = note: other modules couldn't name the type of what they get or give here
+err|   = help: make `Tag` pub, or `Hides` private
+err| tests/lsp/private_fields_types/geo.kl:20:12: error: the pub struct `Hides` shows the private struct `Tag` in its field `call`
+err| 20 | pub struct Hides {
+err|    |            ^^^^^
+err| tests/lsp/private_fields_types/geo.kl:3:8: note: `Tag` is declared here, without `pub`
+err| 3 | struct Tag {
+err|   |        ^^^
+err|   = note: other modules couldn't name the type of what they get or give here
+err|   = help: make `Tag` pub, or `Hides` private
+err| 7 errors found
+
+== build tests/lsp/private_fields_types/main.kl x86_64-linux
+status 1
+err| tests/lsp/private_fields_types/main.kl:13:13: error: missing fields `inst`, `nested`, `pair`, `choice`, `maybe`, `call` in `geo.Hides` literal
+err| 13 |     let x = geo.Hides {};
+err|    |             ^^^^^^^^^^^^
+err| tests/lsp/private_fields_types/geo.kl:20:12: error: the pub struct `Hides` shows the private struct `Tag` in its field `inst`
+err| 20 | pub struct Hides {
+err|    |            ^^^^^
+err| tests/lsp/private_fields_types/geo.kl:3:8: note: `Tag` is declared here, without `pub`
+err| 3 | struct Tag {
+err|   |        ^^^
+err|   = note: other modules couldn't name the type of what they get or give here
+err|   = help: make `Tag` pub, or `Hides` private
+err| tests/lsp/private_fields_types/geo.kl:20:12: error: the pub struct `Hides` shows the private struct `Tag` in its field `nested`
+err| 20 | pub struct Hides {
+err|    |            ^^^^^
+err| tests/lsp/private_fields_types/geo.kl:3:8: note: `Tag` is declared here, without `pub`
+err| 3 | struct Tag {
+err|   |        ^^^
+err|   = note: other modules couldn't name the type of what they get or give here
+err|   = help: make `Tag` pub, or `Hides` private
+err| tests/lsp/private_fields_types/geo.kl:20:12: error: the pub struct `Hides` shows the private struct `Tag` in its field `pair`
+err| 20 | pub struct Hides {
+err|    |            ^^^^^
+err| tests/lsp/private_fields_types/geo.kl:3:8: note: `Tag` is declared here, without `pub`
+err| 3 | struct Tag {
+err|   |        ^^^
+err|   = note: other modules couldn't name the type of what they get or give here
+err|   = help: make `Tag` pub, or `Hides` private
+err| tests/lsp/private_fields_types/geo.kl:20:12: error: the pub struct `Hides` shows the private struct `Tag` in its field `choice`
+err| 20 | pub struct Hides {
+err|    |            ^^^^^
+err| tests/lsp/private_fields_types/geo.kl:3:8: note: `Tag` is declared here, without `pub`
+err| 3 | struct Tag {
+err|   |        ^^^
+err|   = note: other modules couldn't name the type of what they get or give here
+err|   = help: make `Tag` pub, or `Hides` private
+err| tests/lsp/private_fields_types/geo.kl:20:12: error: the pub struct `Hides` shows the private struct `Tag` in its field `maybe`
+err| 20 | pub struct Hides {
+err|    |            ^^^^^
+err| tests/lsp/private_fields_types/geo.kl:3:8: note: `Tag` is declared here, without `pub`
+err| 3 | struct Tag {
+err|   |        ^^^
+err|   = note: other modules couldn't name the type of what they get or give here
+err|   = help: make `Tag` pub, or `Hides` private
+err| tests/lsp/private_fields_types/geo.kl:20:12: error: the pub struct `Hides` shows the private struct `Tag` in its field `call`
+err| 20 | pub struct Hides {
+err|    |            ^^^^^
+err| tests/lsp/private_fields_types/geo.kl:3:8: note: `Tag` is declared here, without `pub`
+err| 3 | struct Tag {
+err|   |        ^^^
+err|   = note: other modules couldn't name the type of what they get or give here
+err|   = help: make `Tag` pub, or `Hides` private
+err| 7 errors found
 
 == build tests/lsp/rename/main.kl klausscpu-linux
 status 0

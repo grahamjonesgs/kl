@@ -493,13 +493,13 @@ blk 0 d7b908827194 b7d713f71afc
 
 == multidoc corpus tests/fail/self_qualified/main.kl modules-first
 status 0
-msgs 33 b75eb7c657d70862
-blk 0 9d1994f6ca78 2aec591d7cfe ed7242a021a4
+msgs 51 97480d0e313363a7
+blk 0 7a7e569684f2 d999e9afdc05 4024ac8cae47 4cfb3de751b0
 
 == multidoc corpus tests/fail/self_qualified/main.kl program-first
 status 0
-msgs 28 59987093b4cc27c2
-blk 0 68961695d3aa 1dd827614944
+msgs 45 72b2a812ba8ece3a
+blk 0 ee3e981b8684 e04cc658e8c5 16d756963e2c
 
 == multidoc corpus tests/fail/sh2c2b_pip/main.kl modules-first
 status 0
@@ -581,6 +581,16 @@ status 0
 msgs 28 d95187975882bb0b
 blk 0 711c05473fbe 5ee4032ac8fd
 
+== multidoc corpus tests/lsp/generic_fields/main.kl modules-first
+status 0
+msgs 33 a1c95c67ce1e1b01
+blk 0 5cec5848cae7 c1d70d451b30 ed7242a021a4
+
+== multidoc corpus tests/lsp/generic_fields/main.kl program-first
+status 0
+msgs 28 4459b48db71c08f4
+blk 0 ea06765fe929 9f4b13c11bba
+
 == multidoc corpus tests/lsp/generics_instance/main.kl modules-first
 status 0
 msgs 33 95030ede95e66202
@@ -618,8 +628,8 @@ blk 0 8a0ee5298810 5ee5b9d85266 ed7242a021a4
 
 == multidoc corpus tests/lsp/private_fields/main.kl modules-first with klc-env
 status 0
-msgs 33 d2880c0ebc3ddd18
-blk 0 20f5a6255b31 9a3062c2be5e ed7242a021a4
+msgs 33 c5cf24e3afee1f21
+blk 0 e03b6c85726d 0da387743d62 ed7242a021a4
 
 == multidoc corpus tests/lsp/private_fields/main.kl program-first
 status 0
@@ -628,8 +638,8 @@ blk 0 3174a088a13e 63e06fc038c2
 
 == multidoc corpus tests/lsp/private_fields/main.kl program-first with klc-env
 status 0
-msgs 28 204f37b37b13bf92
-blk 0 19ca02252432 b11a86c95dc1
+msgs 28 4918ca99798df650
+blk 0 bb0d8047c540 742b0b01043c
 
 == multidoc corpus tests/lsp/private_fields_names/main.kl modules-first
 status 0
@@ -650,6 +660,26 @@ blk 0 d7f445d5c3f8 5d39b5268a30
 status 0
 msgs 28 ab488b5fd0026b30
 blk 0 d7f445d5c3f8 5d39b5268a30
+
+== multidoc corpus tests/lsp/private_fields_types/main.kl modules-first
+status 0
+msgs 33 3646601bb09daba5
+blk 0 bdecd1af9b0c 9d35c8666ccc ed7242a021a4
+
+== multidoc corpus tests/lsp/private_fields_types/main.kl modules-first with klc-env
+status 0
+msgs 33 ef3d6e606cbffdea
+blk 0 4a09b6f45b4e 12d891d129bb ed7242a021a4
+
+== multidoc corpus tests/lsp/private_fields_types/main.kl program-first
+status 0
+msgs 28 6b7a26a140761c50
+blk 0 164c3fc55f2f fc6c23f46b26
+
+== multidoc corpus tests/lsp/private_fields_types/main.kl program-first with klc-env
+status 0
+msgs 28 0b828c652970d3a7
+blk 0 fbc572d7d525 a80497eca176
 
 == multidoc corpus tests/lsp/rename/main.kl modules-first
 status 0
