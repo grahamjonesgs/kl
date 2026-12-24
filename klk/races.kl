@@ -767,6 +767,18 @@ fn short(p: *const hir.Program, s: Span, or: str) -> String {
     }
 }
 
+/// The place at `s` for a message: `short`, or an element's array and `[...]`, or `or`.
+fn short_place(p: *const hir.Program, s: Span, or: str) -> String {
+    let t = short(p, s, "");
+    if t.len > 0 {
+        return t;
+    }
+    let whole = text_of(p, s).unwrap_or("");
+    let sq = diag.find_from(whole, "[", 0);
+    let name = if sq > 0 { trimtext.trim_end(whole[..sq]) } else { "" };
+    if name.len == 0 || name.len > 60 || diag.contains(name, "\n") { format(or) } else { format(name, "[...]") }
+}
+
 /// The edits that put the assignment from `lo` to `hi` (its `;` not counted) in `critical`.
 fn wrap(p: *const hir.Program, lo: u32, hi: u32) -> [dyn]diag.Edit {
     let after = text_after(p, hi);
@@ -824,7 +836,8 @@ fn held_expr(p: *const hir.Program, s: Span, code: str) -> String {
 /// The error for update `u`. `what`: the handler and its verb ("the `every` handler writes").
 fn lost_update(p: *const hir.Program, u: *const Use, what: str, global: str) -> Diag {
     // The name as written: the place up to its index.
-    let x = short(p, u.span, global);
+    let x = short_place(p, u.span, global);
+    let place = text_of(p, u.span).unwrap_or(x[..]);
     let sq = diag.find_from(x[..], "[", 0);
     let name = if sq > 0 { format(trimtext.trim_end(x[..sq])) } else { x.clone() };
     let read = short(p, u.read, name[..]);
@@ -845,7 +858,7 @@ fn lost_update(p: *const hir.Program, u: *const Use, what: str, global: str) -> 
         None => format("="),
     };
     let st = short(p, whole, format(x, " ", opt, " ...")[..]);
-    var d = if u.op.is_some() {
+    let d = if u.op.is_some() {
         Diag.error(whole, format("`", st, "` can lose an update: ", what, " `", name, "` too"))
     } else {
         Diag.error(whole, format("`", x, " = ...` can lose an update: the value reads `", read, "`, and ", what, " ", if read == name { format("it") } else { format("`", name, "`") }, " too"))
@@ -857,7 +870,7 @@ fn lost_update(p: *const hir.Program, u: *const Use, what: str, global: str) -> 
             let i = diag.find_from(a, "=", 0);
             let v = if i >= 0 { trimtext.trim(a[i + 1..]) } else { "" };
             if v.len > 0 && !diag.contains(v, "//") {
-                let call = format(x, ".", m, "(", v, ")");
+                let call = format(place, ".", m, "(", v, ")");
                 let shown = if call.len <= 60 && !diag.contains(call, "\n") { call.clone() } else { format(x, ".", m, "(...)") };
                 // (The operation gives the old value, an assignment nothing: where the assignment is
                 // a value, a block without one takes its place.)
@@ -887,7 +900,7 @@ fn waits_help(then: String) -> String {
 }
 
 fn torn_array(p: *const hir.Program, u: *const Use, what: str) -> Diag {
-    let x = short(p, u.span, "the array");
+    let x = short_place(p, u.span, "the array");
     if u.kind != UseKind.Read {
         let end = assign_end(p, u);
         let whole = Span { lo: u.span.lo, hi: end };
@@ -899,8 +912,9 @@ fn torn_array(p: *const hir.Program, u: *const Use, what: str) -> Diag {
         return d.help(format("write it with the handler held off: `critical { ", st, "; }`, or write one element at a time"))
             .fix(format("hold the handler off with `critical`"), wrap(p, whole.lo, end), "fix/contexts:torn_array#1");
     }
-    let copy = held_expr(p, u.span, x[..]);
+    let copy = held_expr(p, u.span, text_of(p, u.span).unwrap_or(x[..]));
+    let shown = if copy.len <= 80 && !diag.contains(copy[..], "\n") { copy.clone() } else { held_expr(p, u.span, x[..]) };
     Diag.error(u.span, format("copying all of `", x, "` can see the handler's update half done: ", what, " it"))
-        .help(format("copy it with the handler held off: `", copy, "`, or read one element at a time"))
+        .help(format("copy it with the handler held off: `", shown, "`, or read one element at a time"))
         .fix(format("copy it in `critical`"), diag.edit1(u.span, copy.clone()), "fix/contexts:torn_array#2")
 }
