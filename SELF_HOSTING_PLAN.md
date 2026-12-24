@@ -26067,3 +26067,84 @@ and the other heavy gates; they come after int20 is on main.
 
 **Found, not changed**: a `--leak-check` klc leaves 3 allocations on four of the sampled programs
 (tests/run/autodrop_in_flight, autodrop_temps, closures_drop, lt2u_w11_wrap_drop_alive). int20's does too.
+
+## 161. RS3 and PF3: seed 3, and fields private by default (prepared 2026-12-24)
+
+The design: ~/.cache/kl-modpriv/design.md part A; PF1 §148, PF2 §155. **Prepared and rehearsed, not
+done**: branch `pf3` holds the script, its patch and this section only.
+
+### 161.1 What there is (klk/tools/pf3/; PF3's last commit removes it)
+
+- **convert.py** puts `pub` on each field another module names. It asks the compiler: each privacy error
+  has a note at the field's declaration, a refused literal names its fields; repeated until nothing is
+  added. klk's two programs, then every .kl program of tests/, examples/ and the tools at three targets.
+  `--guide` lists what the guide's programs still need. `--env` blanks the tests' `// klc-env:` lines, in
+  the session logs too. A second run adds nothing, so it can follow a merge.
+- **pf3.patch**: the hand edits. The default and `KLC_OPEN_FIELDS`; lib/'s 22 open fields; the
+  tools' own programs; the guide (chapters 13, 15, 21), README and ARCHITECTURE; the Rust tests;
+  the tests that used the library's private fields.
+- **flagday.sh** runs both, with their checks, and makes the two commits.
+- **unitproof.py** shows that unitgold's changed dumps differ in positions only.
+
+### 161.2 For someone whose program breaks
+
+The error names the field, points at its declaration and says to add `pub` there; the editor's fix does it
+in the declaring file. A refused literal names the type's constructor if it has one, and if not says which
+fields to open and where. Chapter 13 has a note for older programs. The repository has no CHANGES file.
+
+### 161.3 The day
+
+From a clean tree of main's head, with its own build/klc:
+
+1. `bootstrap/reseed.sh --with build/klc`; commit bootstrap/. The source commit is on main: tag it
+   `seed-3` and push the tag.
+2. `klk/tools/pf3/flagday.sh`: two commits. If `git apply -3` leaves conflicts, resolve them and run the
+   rest of step 2 by hand.
+3. `bootstrap/build.sh`, then `python3 klk/tools/sh6.py sites`, committed (two lines move).
+4. The review, then gates.sh. Stored records in their own commit. main's own records must be
+   complete before this. `--against` the klc of before; unitproof.py for unitgold.
+5. Remove klk/tools/pf3. Install the editor's klc and grammars for Graham (§155.5 item 10).
+
+### 161.4 Departures
+
+- **`os.Error.errno` stays open**: 22 library fields, not the design's 21. The design counted reads; klk
+  itself builds `os.Error { errno: n }` in three files, as a program that calls C must. The type has no
+  invariant, and a constructor in lib/os.kl would have moved the IR of every program that uses `os`.
+- **tests/fail/lt2w_s24_peeked_store** runs with `KLC_OPEN_FIELDS=1`: it stores into `Peekable`'s field,
+  which a program can no longer name.
+- **The help of a refused literal** with no constructor to name is new.
+
+**For Graham**: a type can't have a method with the name of its own field, private or not, so Rust's
+getter (`fn level(&self)` for a private `level`) is refused. Chapter 13 says so. With private fields it
+will be met more often; whether to allow it is a language question, not part of this step.
+
+### 161.5 The rehearsals (throwaway seed 3, from a388e069; nothing of it is committed)
+
+| | int20 at c09552ab | int20 at 228f3c61 (with MEM1) | c09552ab + MEM1 + MF2 |
+|---|---|---|---|
+| flagday.sh | 2 min 8 s | 4 min 9 s (loaded machine) | 6 min 37 s (loaded machine) |
+| klk's fields | 1,603 in 57 files | 1,605 in 57 files | 1,606 in 57 files |
+| klk's IR before and after the conversion, 2 programs × 2 targets | identical | identical | identical |
+| the patch | applies | applies | applies |
+| the new klc accepts klk | yes | yes | not run |
+| bootstrap/build.sh | 5 min 26 s, the fixed point holds at 3 targets | not run (`--fast` build) | not run |
+
+Merging MEM1 and MF2 conflicts with nothing here but sh6-sites.txt, which is generated. The programs: 61
+fields in 41 files. The seed: 72 s, 11,747,164 bytes. unusedpub.py: every `pub` field is used.
+`lint -D warnings`, `rename_p9b.py --check`: clean. `sites --count`: only the 6 listed are unreached
+(these three on the first tree).
+
+Records, sampled with the klc of before and after (one in ten of expect.py and lspgold.py, one in five of
+lint, one in 25 of frozen.py, all of unitgold; every changed test by name): **no test fails its own
+lines**. What changes is what §155.5 item 7 foresaw, scaled up:
+
+- expect.py some 400, mostly `doc`; lspgold.py some 400 (hover, completion, digests); lint a few dozen.
+- unitgold 193 of 777, not foreseen: `pub ` in lib/ moves the positions in its dumps. unitproof.py: 192
+  differ in positions only; one message is now "its fields are private".
+- frozen.py: a few, from changed library comments and rewritten tests. The frozen programs keep open fields.
+- The guide's programs are keyed by line, so those after chapter 13's new section get new keys.
+- The IR of programs that weren't edited doesn't change. (It did in the first rehearsal: one comment line
+  added to lib/os.kl moved every panic position after it. The patch now keeps lib/'s line numbers.)
+
+**Not run**: the suite, selfcheck, props, applyfix, a whole run of any record tool, and the fixed point
+on 228f3c61.
