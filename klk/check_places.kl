@@ -1841,7 +1841,7 @@ impl Ck {
     /// Every name written in the source that is resolved to a field asks this: `field_access`,
     /// `struct_lit`, `struct_pattern` and `layout` (`offset_of`).
     fn field_visible(var self, id: i64, i: i64, at: Span) -> bool {
-        // (Without the check, or for a tuple, at once: the usual case until PF3.)
+        // (For a `pub` field, a tuple or with fields open, at once.)
         let d = &self.g.tys.structs[self.g.struct_decl_of(id)];
         if d.module < 0 || (i < d.pubs.len && d.pubs[i]) {
             return true;
@@ -1930,8 +1930,12 @@ impl Ck {
             return false;
         }
         var hidden: [dyn]String = [];
+        var first = 0;
         for i in 0..self.g.tys.structs[id].fields.len {
             if !self.field_visible(id, i, name.span) {
+                if hidden.len == 0 {
+                    first = i;
+                }
                 hidden.push(format("`", self.g.tys.structs[id].fields[i].name, "`"));
             }
         }
@@ -1959,6 +1963,12 @@ impl Ck {
         let makers = self.makers(id);
         if makers.len > 0 {
             d = d.help(format("call a function of `", mn, "` that makes one: ", names.join(makers[..], ", ")));
+        } else if !lib {
+            // (No function to call: the fields are the reader's to open.)
+            if let Some(f) = self.g.field_decl(id, first) {
+                let file = self.g.mods.list[self.g.tys.structs[self.g.struct_decl_of(id)].module].file_path(f.name.span.lo as i64);
+                d = d.help(format("if other modules should make one, add `pub` in ", file, " before ", names.join(hidden[..], ", ")));
+            }
         }
         self.diags.push(d);
         true

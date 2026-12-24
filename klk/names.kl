@@ -297,8 +297,8 @@ pub struct Names {
     /// Keys (symbols).
     pub broken: [dyn]i64,
     pub opts: CheckOptions,
-    /// Private fields are checked (PF1): the hidden switch `KLC_PRIVATE_FIELDS`, which collect.kl
-    /// `collect` reads, off until the flag day (PF3, SELF_HOSTING_PLAN §148).
+    /// Private fields are checked: always, but for the hidden switch `KLC_OPEN_FIELDS`, which
+    /// collect.kl `collect` reads (SELF_HOSTING_PLAN §148, §161).
     pub closed_fields: bool,
     pub layouts_ready: bool,
     pub headers_ready: bool,

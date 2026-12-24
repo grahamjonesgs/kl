@@ -1,6 +1,6 @@
 // The borrowing rules look through private fields (PF1): that a struct holds a view is
 // a matter of all its fields.
-// klc-env: KLC_PRIVATE_FIELDS=1
+//
 use geo;
 
 fn main() {

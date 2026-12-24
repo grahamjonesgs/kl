@@ -12,7 +12,6 @@ fn main() -> Result<(), os.Error> {
     let real = take(&slot);
     real.write("one\n")?;
     real.close()?;
-    print("empty: open ", slot.open, "\n");
     print("write: ", slot.write("no").unwrap_err().code(), "\n");
     var line: String = [];
     append(&line, "old");
@@ -25,7 +24,7 @@ fn main() -> Result<(), os.Error> {
     print("close: ", slot.close().unwrap_err().code(), "\n");
     print("stdin still there: ", os.read_line(&line), " [", line, "]\n");
     var fs = alloc([]os.File, 2);
-    print("alloc'd: ", fs[0].write("x").is_err(), " ", fs[1].open, "\n");
+    print("alloc'd: ", fs[0].write("x").is_err(), " ", fs[1].write("x").is_err(), "\n");
     let a = take(&fs[0]);
     a.close();
     let b = take(&fs[1]);
@@ -48,13 +47,12 @@ fn main() -> Result<(), os.Error> {
 // flags: --leak-check
 // args: {scratch}
 // stdin: still here
-// out: empty: open false
 // out: write: 9
 // out: read_line: Bad file descriptor, line 0
 // out: read: true
 // out: close: 9
 // out: stdin still there: true [still here]
-// out: alloc'd: true false
+// out: alloc'd: true true
 // out: a box: true
 // out: read_file: 4
 // stderr: leak check: 1 file still open

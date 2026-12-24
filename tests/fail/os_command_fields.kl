@@ -1,0 +1,18 @@
+// The library's closed types (PF3): safe code can't build a process.Command around any buffer, nor
+// an open os.File on any descriptor.
+use os;
+use process;
+
+fn main() {
+    let c = process.Command { prog: format("echo"), argv: format("x"), bad: false };
+    let f = os.File { fd: 0, open: true, ahead: null, have: 0, at: 0 };
+    var g = os.open("m.txt").unwrap();
+    g.open = false;
+    print(g.fd, "\n");
+}
+
+// error: os_command_fields.kl:7:13: error: `process.Command` can't be built here: its fields `prog`, `argv`, `bad` are private to module `process`
+// error: os_command_fields.kl:8:13: error: `os.File` can't be built here: its fields `fd`, `open`, `ahead`, `have`, `at` are private to module `os`
+// error: os_command_fields.kl:10:7: error: the field `open` of `os.File` is private to module `os`
+// error: os_command_fields.kl:11:13: error: the field `fd` of `os.File` is private to module `os`
+// error: 4 errors found

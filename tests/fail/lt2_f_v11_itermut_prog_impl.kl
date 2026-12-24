@@ -1,7 +1,7 @@
 use iter;
 // a program's generic impl for klc's IterMut<T> copying out its writable slice
 trait Dup { type E; fn dup(var self) -> iter.IterMut<Self.E>; }
-impl<T> Dup for iter.IterMut<T> { type E = T; fn dup(var self) -> iter.IterMut<T> { iter.IterMut { s: self.s } } }
+impl<T> Dup for iter.IterMut<T> { type E = T; fn dup(var self) -> iter.IterMut<T> { panic("") } }
 fn main() {
     var v: [dyn]i64 = []; v.push(1);
     var a = v.iter_mut();

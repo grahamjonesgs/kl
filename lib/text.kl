@@ -136,8 +136,8 @@ pub fn contains(s: str, needle: str) -> bool {
 
 /// A split of a str on a character, as it goes: where the next field
 /// starts. Fields are what lies between the separators, so "a,,b" has
-/// three ("a", "" and "b") and "" one (""). `done` is true once the last
-/// field has been given (`next` gives `None` from then on).
+/// three ("a", "" and "b") and "" one (""). Once the last field has been
+/// given, `next` gives `None`, and goes on giving it.
 pub struct Split {
     at: i64,
     /// The separator, a byte. (Not a u8: the one-input rule would take a
@@ -158,7 +158,7 @@ pub fn split(sep: u8) -> Split {
 }
 
 /// The next field of `s` (the same str each time); `None` once the last
-/// was given (`sp.done`).
+/// was given.
 pub fn next(sp: *Split, s: str) -> Option<str> {
     if sp.done || sp.at > s.len {
         sp.done = true;

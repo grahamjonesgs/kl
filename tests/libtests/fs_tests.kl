@@ -62,6 +62,22 @@ fn text(r: Result<fs.Meta, os.Error>) -> String {
     }
 }
 
+/// os.File's fields (they are os's own).
+struct RawFile { fd: i32, open: bool, ahead: box []u8, have: i64, at: i64 }
+
+/// A File of descriptor 987, which isn't open: `open` is what the File says of it.
+fn bad_file(open: bool) -> os.File {
+    // (The empty File, as `take` leaves it.)
+    var f = os.open("/dev/null").unwrap();
+    take(&f).close();
+    unsafe {
+        let r = &f as *raw os.File as *raw RawFile;
+        (*r).fd = 987;
+        (*r).open = open;
+    }
+    f
+}
+
 test fn io_text_is_rusts() {
     let cases = [(1, "Operation not permitted (os error 1)"), (2, "No such file or directory (os error 2)"), (11, "Resource temporarily unavailable (os error 11)"), (13, "Permission denied (os error 13)"), (17, "File exists (os error 17)"), (20, "Not a directory (os error 20)"), (21, "Is a directory (os error 21)"), (22, "Invalid argument (os error 22)"), (32, "Broken pipe (os error 32)"), (39, "Directory not empty (os error 39)")];
     for i in 0..cases.len {
@@ -243,10 +259,10 @@ test fn fchown_to_oneself() -> Result<(), os.Error> {
     }
     f.close()?;
     // A descriptor that isn't open.
-    let bad = os.File { fd: 987, open: true, ahead: null, have: 0, at: 0 };
+    let bad = bad_file(true);
     let e2 = fs.fchown(&bad, -1, -1);
     want(e2.unwrap_err(), "Bad file descriptor (os error 9)");
-    let shut = os.File { fd: 987, open: false, ahead: null, have: 0, at: 0 };
+    let shut = bad_file(false);
     assert_eq(fs.fchown(&shut, -1, -1).unwrap_err().code(), 9);
     run(format("rm -rf ", d)[..]);
     Ok(())

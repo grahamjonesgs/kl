@@ -5,8 +5,8 @@ p
 > 52
 {"jsonrpc":"2.0","method":"initialized","params":{}}
 p
-> 695
-{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/private_fields_types/main.kl","languageId":"kl","version":1,"text":"// \"make `f` `pub`\" by the field's type (PF2, SELF_HOSTING_PLAN §155): offered for each field of\n// `Shows`, for none of `Hides`; tests/lsp/sessions/private_fields_types.log applies it.\n// klc-env: KLC_PRIVATE_FIELDS=1\nuse geo;\n\nfn main() {\n    let h = geo.hides();\n    print(&h.inst, &h.nested, &h.pair, &h.choice, &h.maybe, \"\\n\");\n    let c = &h.call;\n    let s = geo.shows();\n    print(&s.inst, &s.nested, &s.pair, &s.choice, &s.maybe, \"\\n\");\n    let d = &s.call;\n    let x = geo.Hides {};\n}\n"}}}
+> 665
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/private_fields_types/main.kl","languageId":"kl","version":1,"text":"// \"make `f` `pub`\" by the field's type (PF2, SELF_HOSTING_PLAN §155): offered for each field of\n// `Shows`, for none of `Hides`; tests/lsp/sessions/private_fields_types.log applies it.\n//\nuse geo;\n\nfn main() {\n    let h = geo.hides();\n    print(&h.inst, &h.nested, &h.pair, &h.choice, &h.maybe, \"\\n\");\n    let c = &h.call;\n    let s = geo.shows();\n    print(&s.inst, &s.nested, &s.pair, &s.choice, &s.maybe, \"\\n\");\n    let d = &s.call;\n    let x = geo.Hides {};\n}\n"}}}
 p
 > 251
 {"jsonrpc":"2.0","id":2,"method":"textDocument/codeAction","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/private_fields_types/main.kl"},"range":{"start":{"line":0,"character":0},"end":{"line":14,"character":0}},"context":{"diagnostics":[]}}}

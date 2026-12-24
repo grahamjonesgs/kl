@@ -25,7 +25,7 @@
 //!                    the UART output, which must then start with the
 //!                    expected stdout)
 //!   // klc-env: K=V  an environment variable of klc's own when it builds the
-//!                    test (a hidden switch: KLC_PRIVATE_FIELDS=1)
+//!                    test (a hidden switch: KLC_OPEN_FIELDS=1)
 //!   // flags: ARGS   extra klc options (e.g. --leak-check)
 //!   // c: FILE.c     a C file (next to the program) compiled and linked
 //!                    with it (`klc build prog.kl FILE.c`); C interop, F
@@ -2044,24 +2044,24 @@ fn library_tests(out_dir: &Path) -> Result<(), String> {
             }
         }
     }
-    // PF1: the library is one crate, so with private fields on, a library's own file opened as
+    // PF1: the library is one crate, so though fields are private, a library's own file opened as
     // the program (`own_library`) still names the other libraries' private fields: klc says the
-    // same as without. (lib/prelude.kl isn't one that `use` can name.)
+    // same as with them open. (lib/prelude.kl isn't one that `use` can name.)
     for p in kl_files(&lib, &None) {
         if stem(&p) == "prelude" {
             continue;
         }
-        let [off, on] = [false, true].map(|on| {
+        let [closed, open] = [false, true].map(|open| {
             let mut cmd = Command::new(KLC);
-            cmd.arg("check").arg(&p).env_remove("KLC_PRIVATE_FIELDS").stdin(std::process::Stdio::null());
-            if on {
-                cmd.env("KLC_PRIVATE_FIELDS", "1");
+            cmd.arg("check").arg(&p).env_remove("KLC_OPEN_FIELDS").stdin(std::process::Stdio::null());
+            if open {
+                cmd.env("KLC_OPEN_FIELDS", "1");
             }
             let o = cmd.output().expect("klc runs");
             (o.status.code(), show(&o.stderr))
         });
-        if off != on {
-            problems.push(format!("klc check {}: with KLC_PRIVATE_FIELDS=1 {on:?}, without {off:?}", p.display()));
+        if closed != open {
+            problems.push(format!("klc check {}: with KLC_OPEN_FIELDS=1 {open:?}, without {closed:?}", p.display()));
         }
     }
     if ran < 4 {

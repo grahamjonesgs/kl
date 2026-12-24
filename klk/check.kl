@@ -3103,8 +3103,8 @@ impl Ck {
     /// `private_in_public`: a module's `pub` item can't show a private type
     /// of the module in its interface (Rust's "private type in public
     /// interface"): a `pub` function's parameters and result, a `pub`
-    /// struct's `pub` fields (PF1; all of them while private fields are
-    /// off), a `pub` enum's values, a `pub` global's type, and
+    /// struct's `pub` fields (all of them with `KLC_OPEN_FIELDS`
+    /// on), a `pub` enum's values, a `pub` global's type, and
     /// those of a `pub` type's `pub` methods. Other modules couldn't name
     /// such a type, though they'd hold its values. Nor a private trait as a
     /// `pub` function's bound or a `pub` trait's supertrait. One of `check`'s

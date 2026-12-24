@@ -2,7 +2,7 @@
 // trait's `impl` for a type of a folder's module, under a name of this file's, as a value
 // (`Self.new()`, `Self.UNIT`, `Self { .. }`, a pattern); private fields left alone; a shared
 // variable of another folder updated in `critical`.
-// klc-env: KLC_PRIVATE_FIELDS=1
+//
 use geo.shapes as sh;
 use geo.more as Selflet;
 

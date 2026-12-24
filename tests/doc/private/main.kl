@@ -1,6 +1,6 @@
 //! `klc doc` and private fields (PF2, SELF_HOSTING_PLAN §155): a field without `pub` is left out,
 //! and the declaration says so; `--private` shows them all, `pub` before those that have it.
-// klc-env: KLC_PRIVATE_FIELDS=1
+//
 use shapes;
 
 fn main() {

@@ -310,7 +310,7 @@ also a labelled block (an unlabelled `break` never leaves a block).
 ## Items
 
 ```text
-fn name(a: T, ...) [-> R] { }            struct Name { f: T, ... }     (R may be `()`, or `!`: never returns)
+fn name(a: T, ...) [-> R] { }            struct Name { f: T, pub g: T, ... }     (R may be `()`, or `!`: never returns)
 enum Name [: int] { A, B = 3, C(T, U) }   let|var NAME [: T] = const;   (may use `let` constants)
 shared var NAME: T = const;               use NAME;   use NAME.{a, b};
 pub fn ...   pub struct ...   pub enum ...   pub let|var ...   pub shared var ...   (visible to other modules)
@@ -950,8 +950,10 @@ part of MODULE;      first in a part's file: the module whose file lists it
 ```
 
 - Items are private unless `pub` (`fn`, `struct`, `enum`, top-level `let`,
-  `var`, `shared var`); a pub type's fields and variants are all visible;
-  a pub item's interface can't show a private type of its module.
+  `var`, `shared var`, and each field of a struct or union); a pub enum's
+  variants and values are all visible. A struct literal names every field, so
+  one with a private field is written only in its module; a pattern elsewhere
+  ends in `..`. A pub item's interface can't show a private type of its module.
 - A module sees its own items unqualified, the modules it uses, and the
   devices; not the program's items. Devices (and their interrupt sources)
   are global, in every module, unqualified.
@@ -1447,7 +1449,8 @@ implementations under it (and "Automatic": the prelude's traits it has
 without an `impl`, as klc's checker decides them from the declarations;
 none for a type whose declaration klc refuses),
 a trait's `impl`s of every module, and every device as a table of
-registers. The program must parse and its modules be found, but it isn't
+registers. A struct's private fields are left out without `--private`, and its
+declaration says so. The program must parse and its modules be found, but it isn't
 type-checked: signatures are shown as written. The
 pages are self-contained (styles, script and logo inside; no network) and
 have a search box. Only the files it writes are replaced in DIR.
@@ -1678,6 +1681,9 @@ error: mismatched types: expected [3]i64, found [2]i64
 | `` `T` has two functions named `f` `` | one name per function of a type, across its `impl` blocks |
 | `methods of `m.T` can only be defined in module `m`` | add the method there, or write a function here |
 | `` the method `f` of `m.T` is private to module `m` `` | add `pub` to it in `m` |
+| `` the field `f` of `m.T` is private to module `m` `` | add `pub` before it where the note says (`pub f: i64`), or use a method; a library's field: a method |
+| `` `m.T` can't be built here: its field `f` is private to module `m` `` | call a function of `m` that makes one (the help names some), or make its fields `pub` |
+| `this pattern doesn't name every field of `m.T`, and some are private to module `m`` | end the pattern with `..` |
 | `a receiver is `self`, `var self` or `self: Self`` | write one of those as the first parameter |
 | `the method `T.f` takes `var self`, which needs a place to change, and this T is a temporary value` | store it in a `var`, then call |
 | `a device register has no address to point to ..., so the method `T.f` (`var self`) can't change it` | read the register into a `var`, call, write it back |
@@ -1812,7 +1818,7 @@ error: mismatched types: expected [3]i64, found [2]i64
   C; no variable at a fixed address (use `ADDR as *raw T`); LR/SC aren't
   intrinsics of their own (the atomic operations use them under Linux).
 - **Modules are simple**: a program is compiled whole (every module, every
-  time); no glob imports, no re-exports (`pub use`), no private fields.
+  time); no glob imports, no re-exports (`pub use`).
 - **Lifetimes** (appendix A): one or two lifetimes per struct or enum
   (not two in one place), none in a
   trait's methods, a global's type, a `fn` type or a `where` clause's type

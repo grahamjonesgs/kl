@@ -1,4 +1,4 @@
-// klc-env: KLC_PRIVATE_FIELDS=1
+//
 // Private fields (SELF_HOSTING_PLAN §148) across folders: the module is named by its path, and the
 // function to call as this file writes it.
 use geo.shapes as sh;

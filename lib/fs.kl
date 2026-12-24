@@ -82,15 +82,15 @@ pub enum FileKind {
 
 /// What `lstat` says about a path (a symbolic link is itself, not its target).
 pub struct Meta {
-    kind: FileKind,
+    pub kind: FileKind,
     /// The permission bits and setuid, setgid and sticky (`0o7777` of `st_mode`).
-    mode: i64,
+    pub mode: i64,
     /// The number of hard links.
-    nlink: i64,
-    uid: i64,
-    gid: i64,
+    pub nlink: i64,
+    pub uid: i64,
+    pub gid: i64,
     /// The size in bytes (a link's is its target's length).
-    size: i64,
+    pub size: i64,
 }
 
 fn kind_of(code: i64) -> FileKind {
@@ -121,8 +121,8 @@ pub fn lstat(path: str) -> Result<Meta, os.Error> {
 
 /// An entry of a directory: its name and what it is (not following links).
 pub struct DirEntry {
-    name: String,
-    kind: FileKind,
+    pub name: String,
+    pub kind: FileKind,
 }
 
 /// The entries of the directory at `path`, in the order the system gives them (not sorted),

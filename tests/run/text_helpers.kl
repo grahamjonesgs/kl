@@ -34,7 +34,7 @@ fn main() {
         while let Some(f) = text.next(&parts, line) {
             print(" [", f, "]");
         }
-        print(" ", parts.done, " ", text.next(&parts, line).is_none(), "\n");
+        print(" ", text.next(&parts, line).is_none(), "\n");
     }
     // Words: empty fields skipped.
     let cmd = "  set   led 0x5  ";
@@ -73,9 +73,9 @@ fn main() {
 // out: true false true
 // out: 1 true
 // out: 4 true true true
-// out: 5: [a] [] [b] [] true true
-// out: 0: [] true true
-// out: 3: [one] true true
+// out: 5: [a] [] [b] [] true
+// out: 0: [] true
+// out: 3: [one] true
 // out: word 0: set
 // out: word 1: led
 // out: word 2: 0x5

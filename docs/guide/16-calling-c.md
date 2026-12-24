@@ -1003,3 +1003,8 @@ the C function klc made for it.
   function that returns the variable's address.
 - C calling Kl through function values: C calls Kl only by an `export
   fn`'s name (C can take its address, as `sort.c` does above).
+- A descriptor out of an `os.File`, or an `os.File` made from a C one: the
+  file's fields are `os`'s own, and nothing gives them out or takes them. A
+  program that gets a descriptor from C (`pipe`, `socket`) reads, writes and
+  closes it with C's functions, and can give it to `child.poll`; an opened
+  `os.File` can go to neither.
