@@ -3413,6 +3413,9 @@ RENAME_IR_KNOWN = {
     # program's (from iter.kl, R4b) ends the clash, so they are named `iter.Enumerate<..>` (and an
     # `<invalid Option<..>>` constant is made again): right, but not the same IR read back.
     ('tests/run/gtraits_iter_types/main.kl', 'tests/run/gtraits_iter_types/iter.kl', 'Enumerate'),
+    # The same with the program's num.kl and lib/'s `num.TryFromIntError` (the rotating sample came
+    # to it on PF3's day; the klc before PF3 gives the same difference, SELF_HOSTING_PLAN §161.7).
+    ('tests/run/gtraits_num_types/main.kl', 'tests/run/gtraits_num_types/num.kl', 'TryFromIntError'),
 }
 
 
