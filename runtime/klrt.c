@@ -742,7 +742,7 @@ static void every_dispatch(void)
 static void every_signal(int sig)
 {
 	int e = errno;
-	if (!pthread_equal(pthread_self(), every_thread)) {
+	if (pthread_self() != every_thread) {
 		pthread_kill(every_thread, sig);
 		errno = e;
 		return;
