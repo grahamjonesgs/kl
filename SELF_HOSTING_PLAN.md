@@ -26279,4 +26279,5 @@ lintrepo found it.
 
 **The gates**, the whole of them again at 732f7fcb, logs and TMPDIR under /tmp: all 16 pass, 69 minutes
 (expect 0 of its jobs differ, lspgold 0 of 5,823, lspnocache 0 of 1,251, frozen 0 of 52,915, props 0 of
-21,845; the suite 16,903 passed). The board and a Mac were not run.
+21,845; the suite 16,903 passed). `bootstrap/build.sh --verify-seed`
+holds: seed 3 from itself, from seed 2, and each seed back to the Rust klc. The board and a Mac were not run.
