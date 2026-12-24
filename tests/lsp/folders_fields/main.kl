@@ -1,0 +1,27 @@
+// Private fields across folders in the editor (int20, SELF_HOSTING_PLAN §159):
+// tests/lsp/sessions/folders_fields.log.
+// klc-env: KLC_PRIVATE_FIELDS=1
+use geo.shapes as sh;
+use util;
+
+trait Turn {
+    fn turn(self: Self) -> Self;
+}
+
+impl Turn for sh.Rect {
+    fn turn(self: Self) -> Self {
+        Self.new(self.w)
+    }
+}
+
+fn lit() -> sh.Rect {
+    sh.Rect { w: 1, h: 2, d: 3 }
+}
+
+fn main() {
+    let r = sh.Rect.new(1);
+    print(r.w, r.h, util.peek(&r), "\n");
+    let sh.Rect { w } = lit();
+    var t = r.title();
+    t.push('!');
+}

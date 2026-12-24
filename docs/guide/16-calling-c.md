@@ -968,7 +968,7 @@ What a library doesn't have:
 - `fn main` (an error: the C program has its own) and `every` or
   interrupt handlers (an error: the C program owns the timer and signals);
 - the program's arguments: `os.args()` is empty (C's `main` has them);
-- bare metal: `--lib` is for `x86_64-linux` and `klausscpu-linux`, since
+- bare metal: `--lib` is for the targets with an operating system, since
   a bare-metal C program starts in crt0, which runs no constructors and
   halts when `main` returns;
 - `klc run` and `klc test`: a library doesn't run on its own;
@@ -983,6 +983,7 @@ time, as when Kl calls C and C calls back.
 | Target | C compiler and C library |
 |---|---|
 | `x86_64-linux` | the PC's `clang` (`KLC_CLANG`) and its C library (glibc) |
+| `arm64-macos`, on a Mac | Apple's `clang` (`KLC_CLANG`) and macOS's C library |
 | `klausscpu-linux` from the PC | klausscpu-runtime's `klausscpu-clang` wrapper and the board's sysroot (musl), linked static |
 | `klausscpu-linux` on the board | the board's own clang (/opt/llvm) and C library |
 | `klausscpu-none` | klausscpu-llvm's clang with picolibc's headers; `-l NAME` takes picolibc's libraries (libm), or the kit's on the board |

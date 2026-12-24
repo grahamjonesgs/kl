@@ -1489,13 +1489,13 @@ program was killed by a signal.
 | Target | Compiler | Overridden by |
 |---|---|---|
 | `x86_64-linux` | `clang` from PATH | `KLC_CLANG` |
+| `arm64-macos` (on a Mac only) | `clang` from PATH, else `/usr/bin/clang` | `KLC_CLANG` |
 | `klausscpu-linux` (from the PC) | `../klausscpu-runtime/linux/rustc/klausscpu-clang` | `KLC_KLAUSSCPU_CLANG` |
 | `klausscpu-none` | `../klausscpu-llvm/build/bin` clang and ld.lld; `../klausscpu-runtime` with `picolibc-install` | `KLAUSSCPU_LLVM_BIN`, `KLC_KLAUSSCPU_RUNTIME` |
 | on the board | `clang` from PATH (`/opt/llvm/bin`) | `KLC_CLANG` |
 
-A program's C files are compiled by the same compiler with the target's C
-library: glibc on the PC, the board's musl sysroot, picolibc's headers on
-bare metal.
+A program's C files are compiled by the same compiler with the target's C library:
+glibc on the PC, macOS's on a Mac, the board's musl sysroot, picolibc's headers on bare metal.
 
 ### Environment variables
 

@@ -1,0 +1,6 @@
+// folders_fields/main.kl's module: beside shapes.kl, and still another module.
+use shapes;
+
+pub fn peek(r: *const shapes.Rect) -> i64 {
+    r.h
+}

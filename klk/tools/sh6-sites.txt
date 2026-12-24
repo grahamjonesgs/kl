@@ -295,11 +295,11 @@ ide.held_results	pipeline:stages#1	klk/pipeline.kl:1295
 ide.dropped	pipeline:stages#1	klk/pipeline.kl:1305
 ide.note	pipeline:graph_notes#1	klk/pipeline.kl:1635
 ide.note	pipeline:f8_notes#1	klk/pipeline.kl:1690
-fix	contexts:lost_update#3	klk/races.kl:839
-fix	contexts:lost_update#1	klk/races.kl:873
-fix	contexts:lost_update#2	klk/races.kl:881
-fix	contexts:torn_array#1	klk/races.kl:900
-fix	contexts:torn_array#2	klk/races.kl:905
+fix	contexts:lost_update#3	klk/races.kl:852
+fix	contexts:lost_update#1	klk/races.kl:886
+fix	contexts:lost_update#2	klk/races.kl:894
+fix	contexts:torn_array#1	klk/races.kl:913
+fix	contexts:torn_array#2	klk/races.kl:919
 fix	regions:decl#1	klk/regions.kl:865
 fix	regions:decl#2	klk/regions.kl:904
 fix	regions:pos#1	klk/regions.kl:1148

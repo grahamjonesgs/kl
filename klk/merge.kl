@@ -234,7 +234,7 @@ impl Modules {
     }
 
     /// The name module `m` uses module `dep` by (its first `use` of it), if it does.
-    pub fn word_of(self, m: i64, dep: i64) -> Option<str> {
+    fn word_of(self, m: i64, dep: i64) -> Option<str> {
         if m < 0 || m >= self.list.len {
             return None;
         }
@@ -1764,7 +1764,13 @@ impl Merger {
             ExprKind.Char(_) => {}
             ExprKind.Bool(_) => {}
             ExprKind.Str(_) => {}
-            ExprKind.Name(_) => {}
+            // (With a `.` only where the parser put an `impl`'s type `m.T` for `Self`: `Self.new()`.)
+            ExprKind.Name(n) => {
+                let k = self.path(n, x.span, "name");
+                if k != n {
+                    self.tree.exprs.set(e, ast.Expr { kind: ExprKind.Name(k), span: x.span });
+                }
+            }
             ExprKind.Null => {}
             ExprKind.Continue(_) => {}
             ExprKind.Unit => {}

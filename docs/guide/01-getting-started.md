@@ -110,20 +110,20 @@ has the full list.
 
 ## Targets
 
-A *target* says what the program will run on. There are three.
+A *target* says what the program will run on. There are four.
 
 | Target | Runs on | Use it for |
 |---|---|---|
 | `x86_64-linux` | your PC | trying out the language, testing hardware code against a mock |
+| `arm64-macos` | a Mac (Apple silicon) | the same, on a Mac (chapter 14) |
 | `klausscpu-linux` | the board, under Linux | real programs. This is the default target |
 | `klausscpu-none` | the board, bare metal | no operating system; interrupt handlers; the UART is `print` |
 
-Most of this guide works on all three. Where something is specific to one, it
-says so. Hardware code is the main case. The register accesses compile on every target, but on
-the PC they go to a mock register file and do nothing real. That is what makes
-the hardware examples in this guide runnable by the test suite.
+Most of this guide works on all four. Where something is specific to one, it says so. Hardware
+code is the main case. The register accesses compile on every target, but on the PC they go to a
+mock register file and do nothing real, which makes this guide's hardware examples testable there.
 
-Programs for the other two targets are cross-compiled on the PC. The ELF for
+Programs for the two board targets are cross-compiled on the PC. The ELF for
 bare metal is for the klausscc emulator or for loading onto the board
 (chapter 18).
 

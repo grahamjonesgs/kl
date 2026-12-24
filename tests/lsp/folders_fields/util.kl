@@ -1,0 +1,5 @@
+use geo.shapes;
+
+pub fn peek(r: *const shapes.Rect) -> i64 {
+    r.h
+}

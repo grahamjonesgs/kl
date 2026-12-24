@@ -1,0 +1,12 @@
+// folders_fields/main.kl's module.
+pub struct Rect {
+    pub w: i64,
+    h: i64,
+    d: i64,
+}
+
+impl Rect {
+    pub fn new(w: i64) -> Rect {
+        Rect { w: w, h: 0, d: 0 }
+    }
+}

@@ -1,0 +1,74 @@
+// Modules in folders with private fields and `Self` (int20, SELF_HOSTING_PLAN §159): `Self` in a
+// trait's `impl` for a type of a folder's module, under a name of this file's, as a value
+// (`Self.new()`, `Self.UNIT`, `Self { .. }`, a pattern); private fields left alone; a shared
+// variable of another folder updated in `critical`.
+// klc-env: KLC_PRIVATE_FIELDS=1
+use geo.shapes as sh;
+
+trait Turn {
+    fn first() -> Self;
+    fn turn(self: Self) -> Self;
+}
+
+impl Turn for sh.Rect {
+    fn first() -> Self {
+        Self.new(Self.UNIT, 2)
+    }
+
+    fn turn(self: Self) -> Self {
+        let Self { w, .. } = self;
+        Self.new(self.area(), w)
+    }
+}
+
+impl Turn for sh.Side {
+    fn first() -> Self {
+        Self.Left
+    }
+
+    fn turn(self: Self) -> Self {
+        match self {
+            Self.Left => Self.Right(1),
+            Self.Right(n) => Self.Right(n + 1),
+        }
+    }
+}
+
+impl Turn for sh.Point {
+    fn first() -> Self {
+        Self { x: 1, y: 0 }
+    }
+
+    fn turn(self: Self) -> Self {
+        Self { x: 0 - self.y, y: self.x }
+    }
+}
+
+shared var last: i64 = 0;
+
+every 5 ms {
+    last = sh.made;
+    sh.made |= 0;
+}
+
+fn main() {
+    let r = sh.Rect.first().turn();
+    print(r.w, " ", r.area(), "\n");
+    let p = sh.Point.first().turn();
+    print(p.x, " ", p.y, "\n");
+    if let sh.Side.Right(n) = sh.Side.first().turn().turn() {
+        print(n, "\n");
+    }
+    critical {
+        sh.made += 1;
+    }
+    var s: String = [];
+    s.push('0' + sh.made as u8);
+    s.insert(0, 'n');
+    print(s, "\n");
+}
+
+// out: 2 2
+// out: 0 1
+// out: 2
+// out: n3

@@ -1,9 +1,9 @@
 # 14. Programs on Linux: arguments, files and exit status
 
-Under Linux (x86_64 on the PC, and the board's Linux) a program lives in
-an operating system: it has a command line, an environment, standard
-input, output and error, files, and an exit status that tells the shell
-whether it worked. klc's library `os` reaches all of them:
+Under Linux (x86_64 on the PC, and the board's Linux) and under macOS (the end of
+this chapter) a program lives in an operating system: it has a command line, an
+environment, standard input, output and error, files, and an exit status that tells
+the shell whether it worked. klc's library `os` reaches all of them:
 
 ```kl args="Ada Grace"
 use os;
@@ -27,8 +27,8 @@ Ada Grace`. After `klc build`, run it as any program: `./hello Ada
 Grace`.
 
 The examples in this chapter use [chapter 9](09-option-and-result.md)'s
-`Result` and `?` and [chapter 13](13-modules.md)'s modules. `os` is for
-the Linux targets only: on bare metal there is no operating system, and
+`Result` and `?` and [chapter 13](13-modules.md)'s modules. `os` is for the
+targets with an operating system: on bare metal there is none, and
 `use os;` is an error that says so (the UART, `use uart;`, is the
 bare-metal way in and out; chapter 18).
 
@@ -551,3 +551,30 @@ interrupts it.
 - Under the `os` functions is the C library, through `extern fn`
   (chapter 16): what `os` lacks, a program can declare and call itself,
   in `unsafe`.
+
+## On a Mac
+
+klc also runs on a Mac with Apple silicon (README.md, "klc on a Mac", says how
+to build it there), and `klc run` and `klc test` make programs for that Mac,
+the target `arm64-macos`. `klc build` makes one with the target named:
+
+```sh
+klc run hello.kl                              # for this Mac, and run
+klc build hello.kl -o hello --target arm64-macos
+klc build hello.kl -o hello                   # for the board's Linux, as on the PC
+```
+
+This chapter holds there as it stands, and so does `every` (chapter 19). What
+to know:
+
+- **Error and signal numbers are Linux's**, on a Mac too: a missing file is
+  error 2 and a refused permission 13, so a program that compares numbers
+  works on both. An error that Linux doesn't have is 1000 plus macOS's number.
+- **C code sees macOS's own.** An `extern fn` called directly (chapter 16) gets
+  Apple's C library, with its constants and struct layouts.
+- **Hardware** (chapter 17) goes to the mock, as on the PC: there is no
+  `--mmio linux`.
+- **A program for `arm64-macos` is linked on a Mac** only. Elsewhere klc
+  checks it, and writes its LLVM IR with `--emit-ll`.
+- **For the board from a Mac** klc needs the KlaussCPU toolchain, which it
+  names when it is missing.

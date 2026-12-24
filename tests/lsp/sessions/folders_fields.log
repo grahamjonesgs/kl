@@ -1,0 +1,61 @@
+klc-lsp-log 1
+> 162
+{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"processId":null,"rootUri":null,"capabilities":{"workspace":{"workspaceEdit":{"documentChanges":false}}}}}
+p
+> 52
+{"jsonrpc":"2.0","method":"initialized","params":{}}
+p
+> 744
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/folders_fields/main.kl","languageId":"kl","version":1,"text":"// Private fields across folders in the editor (int20, SELF_HOSTING_PLAN §159):\n// tests/lsp/sessions/folders_fields.log.\n// klc-env: KLC_PRIVATE_FIELDS=1\nuse geo.shapes as sh;\nuse util;\n\ntrait Turn {\n    fn turn(self: Self) -> Self;\n}\n\nimpl Turn for sh.Rect {\n    fn turn(self: Self) -> Self {\n        Self.new(self.w)\n    }\n}\n\nfn lit() -> sh.Rect {\n    sh.Rect { w: 1, h: 2, d: 3 }\n}\n\nfn main() {\n    let r = sh.Rect.new(1);\n    print(r.w, r.h, util.peek(&r), \"\\n\");\n    let sh.Rect { w } = lit();\n    var t = r.title();\n    t.push('!');\n}\n"}}}
+p
+> 245
+{"jsonrpc":"2.0","id":2,"method":"textDocument/codeAction","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/folders_fields/main.kl"},"range":{"start":{"line":0,"character":0},"end":{"line":27,"character":0}},"context":{"diagnostics":[]}}}
+p
+> 174
+{"jsonrpc":"2.0","id":3,"method":"textDocument/hover","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/folders_fields/main.kl"},"position":{"line":22,"character":17}}}
+p
+> 173
+{"jsonrpc":"2.0","id":4,"method":"textDocument/hover","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/folders_fields/main.kl"},"position":{"line":12,"character":9}}}
+p
+> 174
+{"jsonrpc":"2.0","id":5,"method":"textDocument/hover","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/folders_fields/main.kl"},"position":{"line":12,"character":13}}}
+p
+> 179
+{"jsonrpc":"2.0","id":6,"method":"textDocument/definition","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/folders_fields/main.kl"},"position":{"line":22,"character":17}}}
+p
+> 178
+{"jsonrpc":"2.0","id":7,"method":"textDocument/definition","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/folders_fields/main.kl"},"position":{"line":12,"character":9}}}
+p
+> 179
+{"jsonrpc":"2.0","id":8,"method":"textDocument/definition","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/folders_fields/main.kl"},"position":{"line":12,"character":13}}}
+p
+> 192
+{"jsonrpc":"2.0","id":9,"method":"textDocument/rename","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/folders_fields/main.kl"},"position":{"line":22,"character":12},"newName":"wide"}}
+p
+> 193
+{"jsonrpc":"2.0","id":10,"method":"textDocument/rename","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/folders_fields/main.kl"},"position":{"line":22,"character":17},"newName":"high"}}
+p
+> 739
+{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/folders_fields/main.kl","version":2},"contentChanges":[{"text":"// Private fields across folders in the editor (int20, SELF_HOSTING_PLAN §159):\n// tests/lsp/sessions/folders_fields.log.\n// klc-env: KLC_PRIVATE_FIELDS=1\nuse geo.shapes as sh;\nuse util;\n\ntrait Turn {\n    fn turn(self: Self) -> Self;\n}\n\nimpl Turn for sh.Rect {\n    fn turn(self: Self) -> Self {\n        Self.new(self.w)\n    }\n}\n\nfn lit() -> sh.Rect {\n    sh.Rect { w: 1, h: 2, d: 3 }\n}\n\nfn main() {\n    let r = sh.Rect.new(1);\n    print(r.w, r.h, util.peek(&r), \"\\n\");\n    let sh.Rect { w } = lit();\n    var t = r.title();\n    r.\n}\n"}]}}
+p
+> 179
+{"jsonrpc":"2.0","id":11,"method":"textDocument/completion","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/folders_fields/main.kl"},"position":{"line":25,"character":6}}}
+p
+> 739
+{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/folders_fields/main.kl","version":3},"contentChanges":[{"text":"// Private fields across folders in the editor (int20, SELF_HOSTING_PLAN §159):\n// tests/lsp/sessions/folders_fields.log.\n// klc-env: KLC_PRIVATE_FIELDS=1\nuse geo.shapes as sh;\nuse util;\n\ntrait Turn {\n    fn turn(self: Self) -> Self;\n}\n\nimpl Turn for sh.Rect {\n    fn turn(self: Self) -> Self {\n        Self.new(self.w)\n    }\n}\n\nfn lit() -> sh.Rect {\n    sh.Rect { w: 1, h: 2, d: 3 }\n}\n\nfn main() {\n    let r = sh.Rect.new(1);\n    print(r.w, r.h, util.peek(&r), \"\\n\");\n    let sh.Rect { w } = lit();\n    var t = r.title();\n    t.\n}\n"}]}}
+p
+> 179
+{"jsonrpc":"2.0","id":12,"method":"textDocument/completion","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/folders_fields/main.kl"},"position":{"line":25,"character":6}}}
+p
+> 247
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/folders_fields/util.kl","languageId":"kl","version":1,"text":"use geo.shapes;\n\npub fn peek(r: *const shapes.Rect) -> i64 {\n    r.h\n}\n"}}}
+p
+> 245
+{"jsonrpc":"2.0","id":13,"method":"textDocument/codeAction","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/folders_fields/util.kl"},"range":{"start":{"line":0,"character":0},"end":{"line":5,"character":0}},"context":{"diagnostics":[]}}}
+p
+> 59
+{"jsonrpc":"2.0","id":14,"method":"shutdown","params":null}
+p
+> 33
+{"jsonrpc":"2.0","method":"exit"}
+eof
