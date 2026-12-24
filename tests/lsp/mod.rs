@@ -2538,8 +2538,12 @@ pub fn folders_search() -> Result<(), String> {
 /// Completion after `use`, `use geo.`, `use super.` and `use geo.shapes.`, and a file added to a
 /// folder, then moved: the program that uses it is analysed again.
 pub fn folders_paths() -> Result<(), String> {
-    let dir = std::env::temp_dir().join(format!("kl-lsp-paths-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
+    let base = std::env::temp_dir().join(format!("kl-lsp-paths-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    // (Two folders down, with a program beside: `use super.` offers `super` by it, wherever TMPDIR is.)
+    let dir = base.join("in/project");
+    std::fs::create_dir_all(base.join("beside")).map_err(|e| e.to_string())?;
+    std::fs::write(base.join("beside/other.kl"), "fn main() {}\n").map_err(|e| e.to_string())?;
     let main = "use geo.shapes;\n\nfn main() {\n    print(shapes.one());\n}\n";
     // (A program below the project's top goes up from its folder.)
     let test = "use super.near;\n\nfn main() {\n    print(near.N);\n}\n";
@@ -2603,7 +2607,7 @@ pub fn folders_paths() -> Result<(), String> {
     })();
     let _ = s.child.kill();
     let _ = s.child.wait();
-    let _ = std::fs::remove_dir_all(&dir);
+    let _ = std::fs::remove_dir_all(&base);
     r
 }
 
