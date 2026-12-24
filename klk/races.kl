@@ -50,6 +50,8 @@ struct Use {
     /// A view of it is taken (a slice: `sliced`), `kind` what may be done through that.
     view: bool,
     sliced: bool,
+    /// A part of a struct: the span of that struct's place (`ring[i]` of `ring[i].at`).
+    part: Option<Span>,
     /// The place; an assignment's value too.
     span: Span,
     value: Span,
@@ -57,6 +59,8 @@ struct Use {
     int: bool,
     /// Does the statement wait (then no fix wraps it)?
     waits: bool,
+    /// Does an assignment's value call a function (which may)?
+    calls: bool,
     /// An atomic `store` or `swap` whose argument reads the variable: the whole call.
     call: Option<Span>,
     /// For an update by `=`, `store` or `swap`: where its value reads the variable.
@@ -294,10 +298,26 @@ fn shared_root(h: *const Hir, t: *Tys, c: *const Cx, p: i64) -> i64 {
     if g >= 0 && g < c.shared.len && c.shared[g] { g } else { -1 }
 }
 
+/// The place of the outermost struct that place `p` is a part of.
+fn part_of(h: *const Hir, p: i64) -> Option<Span> {
+    var x = p;
+    var s: Option<Span> = None;
+    loop {
+        match h.exprs[x].kind {
+            ExprKind.Field(b, _) => {
+                x = b;
+                s = Some(h.exprs[b].span);
+            }
+            ExprKind.Index(b, _) => x = b,
+            _ => return s,
+        }
+    }
+}
+
 fn a_use(h: *const Hir, t: *Tys, x: *const Facts, id: i64, kind: UseKind, p: i64) -> Use {
     let span = h.exprs[p].span;
     let ty = h.exprs[p].ty;
-    Use { id: id, kind: kind, held: x.race[0].held > 0, array: is_array(t, ty), atomic: false, view: false, sliced: false, span: span, value: span, op: None, int: t.is_int(ty), waits: false, within: -1, call: None, read: span }
+    Use { id: id, kind: kind, held: x.race[0].held > 0, array: is_array(t, ty), atomic: false, view: false, sliced: false, part: part_of(h, p), span: span, value: span, op: None, int: t.is_int(ty), waits: false, calls: false, within: -1, call: None, read: span }
 }
 
 /// Expression `e` before its children: a use of a `shared` variable.
@@ -366,6 +386,7 @@ fn assigned(h: *const Hir, t: *Tys, c: *const Cx, x: *Facts, p: i64, v: i64, fro
     var u = a_use(h, t, x, g, if r.is_some() { UseKind.Update } else { UseKind.Write }, p);
     u.value = h.exprs[v].span;
     u.waits = waits_in(h, v);
+    u.calls = calls_in(h, v);
     if let Some(s) = r {
         u.read = s;
     }
@@ -418,6 +439,7 @@ fn updated(h: *const Hir, t: *Tys, c: *const Cx, x: *Facts, op: ast.BinOp, p: i6
     u.value = h.exprs[v].span;
     u.op = Some(op);
     u.waits = waits_in(h, v);
+    u.calls = calls_in(h, v);
     x.race[0].uses.push(u);
 }
 
@@ -427,6 +449,18 @@ fn waits_in(h: *const Hir, v: i64) -> bool {
     for e in xs.iter() {
         match h.exprs[*e].kind {
             ExprKind.WaitShared(_) | ExprKind.WaitPoll(_) | ExprKind.RegWait(_) => return true,
+            _ => {}
+        }
+    }
+    false
+}
+
+fn calls_in(h: *const Hir, v: i64) -> bool {
+    var xs: [dyn]i64 = [];
+    walk_expr(h, v, &xs);
+    for e in xs.iter() {
+        match h.exprs[*e].kind {
+            ExprKind.Call(_, _, _, _) | ExprKind.CallIndirect(_, _) | ExprKind.DynCall(_, _, _, _) => return true,
             _ => {}
         }
     }
@@ -656,7 +690,7 @@ fn races(p: *hir.Program, h: *const Hir, info: []const HInfo, out: *Diags) {
         let u = &fs[r.f].uses[r.u];
         let b = by[u.id];
         if u.view || b.parts {
-            out.push(path(p, only_held(p, u, &b), &open, r.f, "the main program", ", outside `critical`"));
+            out.push(path(p, only_held(p, u, &b, used_again(p, fs, r)), &open, r.f, "the main program", ", outside `critical`"));
             continue;
         }
         let lost = u.kind == UseKind.Update && b.writer >= 0;
@@ -717,6 +751,32 @@ fn refused(u: *const Use, by: []const ByHandler) -> bool {
         UseKind.Read => u.array && by[u.id].writer >= 0,
         UseKind.Write => u.array && by[u.id].user >= 0,
     }
+}
+
+/// Does the function of `r` (its closures too) read that variable in another place, in `critical` or
+/// not? For an assignment: does its value read it?
+fn used_again(p: *const hir.Program, facts: []const RaceFacts, r: *const Race) -> bool {
+    let u = &facts[r.f].uses[r.u];
+    let me = fn_base(p, r.f);
+    for f in 0..facts.len {
+        if facts[f].uses.len == 0 || fn_base(p, f) != me {
+            continue;
+        }
+        for o in facts[f].uses.iter() {
+            let inside = u.value.lo <= o.span.lo && o.span.hi <= u.value.hi;
+            if o.id == u.id && o.kind != UseKind.Write && o.span != u.span && (u.kind == UseKind.Read || inside) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// Function `f`'s name, or for a closure the name of the function it is in.
+fn fn_base(p: *const hir.Program, f: i64) -> str {
+    let n = p.funcs[f].name[..];
+    let i = diag.find_from(n, ".{closure", 0);
+    if i >= 0 { n[..i] } else { n }
 }
 
 /// Does the `shared` variable `g` hold structs, tuples or enums with values?
@@ -975,11 +1035,14 @@ fn torn_array(p: *const hir.Program, u: *const Use, what: str) -> Diag {
 }
 
 /// The error for `u`, a view of a `shared` variable or a use of one that holds structs, where a
-/// handler can come in.
-fn only_held(p: *hir.Program, u: *const Use, b: *const ByHandler) -> Diag {
+/// handler can come in. `again`: `used_again`.
+fn only_held(p: *hir.Program, u: *const Use, b: *const ByHandler, again: bool) -> Diag {
     let name = hir.shown(p.globals[u.id].name[..]);
     if u.view {
-        let d = Diag.error(u.span, format("can't ", if u.sliced { "slice" } else { "point to" }, " the shared variable `", name, "` here: a handler can change it meanwhile"));
+        // (`last.clear()`: the view isn't written.)
+        let method = diag.starts_with(text_after(p, u.span.hi), ".");
+        let verb = if method { "call a method on" } else if u.sliced { "slice" } else { "point to" };
+        let d = Diag.error(u.span, format("can't ", verb, " the shared variable `", name, "` here: a handler c", if b.writer >= 0 { "an" } else { "ould" }, " change it meanwhile"));
         return handler_note(d, b).help(format("do the work inside `critical { ... }`, or copy the value into a local"));
     }
     let ty = p.globals[u.id].ty;
@@ -1000,12 +1063,29 @@ fn only_held(p: *hir.Program, u: *const Use, b: *const ByHandler) -> Diag {
         return d.help(waits_help(format("`critical { ... }`")));
     }
     if writes {
-        let st = short(p, at, format(short_place(p, u.span, name[..]), " = ...")[..]);
+        let place = short_place(p, u.span, name[..]);
+        if u.calls && !again && !u.waits {
+            let v = short(p, u.value, "...");
+            let op = match u.op {
+                Some(o) => ast.binop_symbol(o),
+                None => "",
+            };
+            return d.help(format("work the value out first (the call may wait, which `critical` can't): `let v = ", v, ";`, then `critical { ", place, " ", op, "= v; }`"));
+        }
+        let st = short(p, at, format(place, " = ...")[..]);
         return d.help(format("do it with the handler held off: `critical { ", st, "; }`"))
             .fix(format("hold the handler off with `critical`"), wrap(p, at.lo, end), "fix/contexts:only_held#1");
     }
     if u.atomic {
         return d.help(format("in `critical` plain operations do: `critical { ... }`"));
+    }
+    // A part, with other reads: each in a `critical` of its own would be of two moments.
+    if let Some(w) = u.part {
+        if again {
+            let whole = short_place(p, w, name[..]);
+            let rest = short(p, Span { lo: w.hi, hi: u.span.hi }, ".x");
+            return d.help(format("copy all of it once: `let v = critical { ", whole, " };`, then use `v", rest, "` (parts copied one by one may be of two moments)"));
+        }
     }
     let copy = held_expr(p, u.span, text_of(p, u.span).unwrap_or(name[..]));
     let shown = if copy.len <= 80 && !diag.contains(copy[..], "\n") { copy.clone() } else { held_expr(p, u.span, name[..]) };

@@ -21,14 +21,14 @@ fn main() {
     print(t.len, critical { pair });
 }
 
-// error: shared_alone.kl:10:14: error: can't point to the shared variable `ok` here: a handler can change it meanwhile
+// error: shared_alone.kl:10:14: error: can't point to the shared variable `ok` here: a handler could change it meanwhile
 // error: = help: do the work inside `critical { ... }`, or copy the value into a local
-// error: shared_alone.kl:11:14: error: can't point to the shared variable `buf` here: a handler can change it meanwhile
+// error: shared_alone.kl:11:14: error: can't point to the shared variable `buf` here: a handler could change it meanwhile
 // error: = help: do the work inside `critical { ... }`, or copy the value into a local
-// error: shared_alone.kl:12:14: error: can't point to the shared variable `grid` here: a handler can change it meanwhile
+// error: shared_alone.kl:12:14: error: can't point to the shared variable `grid` here: a handler could change it meanwhile
 // error: = help: do the work inside `critical { ... }`, or copy the value into a local
-// error: shared_alone.kl:14:11: error: can't slice the shared variable `buf` here: a handler can change it meanwhile
+// error: shared_alone.kl:14:11: error: can't slice the shared variable `buf` here: a handler could change it meanwhile
 // error: = help: do the work inside `critical { ... }`, or copy the value into a local
 // error: shared_alone.kl:15:11: error: the shared tuple `pair` can be used only in `critical` or in a handler
 // error: = note: it is several values, and a handler can change them between two uses
-// error: = help: copy it with the handler held off: `critical { pair.0 }`
+// error: = help: copy all of it once: `let v = critical { pair };`, then use `v.0` (parts copied one by one may be of two moments)

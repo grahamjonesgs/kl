@@ -62,13 +62,13 @@ fn helper2() {
 // error: shared_borrow.kl:36:14: error: can't point to the shared variable `ring` here: a handler can change it meanwhile
 // error: shared_borrow.kl:19:5: note: the handler writes it here
 // error: = help: do the work inside `critical { ... }`, or copy the value into a local
-// error: shared_borrow.kl:38:5: error: can't point to the shared variable `last` here: a handler can change it meanwhile
+// error: shared_borrow.kl:38:5: error: can't call a method on the shared variable `last` here: a handler can change it meanwhile
 // error: shared_borrow.kl:20:5: note: the handler writes it here
 // error: = help: do the work inside `critical { ... }`, or copy the value into a local
-// error: shared_borrow.kl:39:5: error: can't slice the shared variable `ring` here: a handler can change it meanwhile
+// error: shared_borrow.kl:39:5: error: can't call a method on the shared variable `ring` here: a handler can change it meanwhile
 // error: shared_borrow.kl:19:5: note: the handler writes it here
 // error: = help: do the work inside `critical { ... }`, or copy the value into a local
-// error: shared_borrow.kl:40:11: error: can't slice the shared variable `ring` here: a handler can change it meanwhile
+// error: shared_borrow.kl:40:11: error: can't call a method on the shared variable `ring` here: a handler can change it meanwhile
 // error: shared_borrow.kl:19:5: note: the handler writes it here
 // error: = help: do the work inside `critical { ... }`, or copy the value into a local
 // error: shared_borrow.kl:41:15: error: can't point to the shared variable `ring` here: a handler can change it meanwhile

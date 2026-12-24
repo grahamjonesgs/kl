@@ -154,8 +154,8 @@ error: `count` is used by the `every` handler and used by the main program, so i
 note: declare it `shared var count`, so that every access reads or writes memory
 ```
 
-A `shared var` makes every access a volatile load or store, so each read sees
-the other side's last write. A variable only the handler uses (a private
+A `shared var` lives in memory for both sides: each read sees the other
+side's last write. A variable only the handler uses (a private
 `var`) needn't be shared.
 
 - A shared variable holds integers, `f64`s, `bool`s and enums, or structs,
@@ -287,13 +287,18 @@ an atomic operation, is the cure for each:
   in between. `total += ticks.swap(0);` doesn't.
 - **Variables that belong together**, read one after the other, as `lo` and
   `hi` above. One shared struct is the cure (below).
+- **Two fields in two `critical`s**: `same(critical { p.lo }, critical { p.hi })`
+  reads them at two moments, and so do two functions that read one each.
+  Copy all of it once: `let v = critical { p };`, then `v.lo` and `v.hi`.
+  Two fields written in two `critical`s are the same mistake.
 - **An array written one element at a time** by `main`, while the handler
   reads it.
 - **Device registers** that both sides change: `Board.leds |= 1`, and a
   write of one field, are a read and a write of the register. Put `main`'s in
   `critical`.
 - **What isn't Kl's**: C code, C's own signal handlers and threads, a device
-  that writes memory (DMA), and `unsafe` code that turns interrupts on.
+  that writes memory (DMA), and `unsafe` code that turns interrupts on or
+  uses a raw pointer to a shared variable outside `critical`.
 
 ### Shared structs
 
@@ -374,7 +379,9 @@ help: use it inside the block, or copy the value out
 ```
 
 These two rules hold whatever the handlers do, and in a program without any.
-The condition of a `wait until` that sleeps counts as `critical`. The atomic
+The condition of a `wait until` that sleeps counts as `critical`. One that
+calls a function doesn't sleep: for an `Option`, `wait until opt != None;`
+does, and `wait until (critical { opt }).is_some();` asks again and again. The atomic
 operations aren't for a shared struct's fields in the main program: in
 `critical`, `last.at += 1` does.
 

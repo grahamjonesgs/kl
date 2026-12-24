@@ -49,7 +49,7 @@ fn main() {
 // error: shared_structs.kl:26:11: error: the shared struct `last` can be used only in `critical` or in a handler
 // error: shared_structs.kl:14:5: note: the handler writes it here
 // error: = note: it is several values, and a handler can change them between two uses
-// error: = help: copy it with the handler held off: `critical { last.raw }`
+// error: = help: copy all of it once: `let v = critical { last };`, then use `v.raw` (parts copied one by one may be of two moments)
 // error: shared_structs.kl:27:13: error: the shared struct `last` can be used only in `critical` or in a handler
 // error: shared_structs.kl:14:5: note: the handler writes it here
 // error: = note: it is several values, and a handler can change them between two uses
@@ -73,7 +73,7 @@ fn main() {
 // error: shared_structs.kl:32:13: error: the shared array of structs `ring` can be used only in `critical` or in a handler
 // error: shared_structs.kl:15:5: note: the handler writes it here
 // error: = note: it is several values, and a handler can change them between two uses
-// error: = help: copy it with the handler held off: `critical { ring[1].at }`
+// error: = help: copy all of it once: `let v = critical { ring[1] };`, then use `v.at` (parts copied one by one may be of two moments)
 // error: shared_structs.kl:34:18: error: the shared tuple `both` can be used only in `critical` or in a handler
 // error: shared_structs.kl:16:5: note: the handler writes it here
 // error: = note: it is several values, and a handler can change them between two uses

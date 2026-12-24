@@ -26073,8 +26073,16 @@ the array, not of a copy. **With LTO between the program and klrt.c this must be
 Records: none stored yet. No IR of an existing program may change.
 
 Found while testing: `critical { ring } == x` was refused, since `==` holds its left side's place while
-the right side runs. The lowering copies a `shared` variable where it is read, so graph.kl `tail_hold`
-holds none of one (tests/run/shared_structs.kl `copies`).
+the right side runs. A `critical`'s value is copied before its end (lower.kl `block_value`), whatever it
+is read through, so graph.kl `tail_places` doesn't look into one (tests/run/shared_structs.kl `copies`).
+
+**After the review** (merge after fixes; 780531c2). Its major finding was in the advice: "copy it in
+`critical`" for each of `p.lo` and `p.hi` gave two copies of two moments, accepted and torn (181 of 500
+ticks). Where the function (its closures too) reads the variable in another place, `only_held` now says
+to copy the whole once, and offers no fix; `sh6.py applyfix` fails a fix that would (`torn`; 9 of them
+with 780531c2's klc on tests/fail/shared_*.kl, none now). Two functions that read a field each aren't
+seen; the guide says so. An assignment whose value calls a function gets "work the value out first", for
+the function may wait (tests/fail/shared_parts.kl).
 
 New fields other modules use, for private fields: none. (`Ev.Reopen` is an enum's variant; races.kl's
 and contexts.kl's new fields are their own.)

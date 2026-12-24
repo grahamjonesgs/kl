@@ -109,6 +109,10 @@ fn copies() -> i64 {
     if (critical { pair }).sum() % 2 != 0 { bad += 1; }
     if (critical { nums })[0] != (critical { nums[0] }) && ticks == 0 { bad += 1; }
     if (critical { mine }) != [1, 2] || [1, 2] != (critical { mine }) { bad += 1; }
+    // (A copy through a view: made before `critical` ends, like the others.)
+    if (critical { let p = &mine; *p }) != [1, 2] { bad += 1; }
+    let r = critical { ring[0] };
+    if (critical { let p = &ring; p[0] }).pair.lo < r.pair.lo { bad += 1; }
     for x in (critical { mine }) {
         if x == 0 { bad += 1; }
     }

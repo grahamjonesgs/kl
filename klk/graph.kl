@@ -5590,6 +5590,10 @@ impl Bd {
         }
         match self.kind(x) {
             ExprKind.Block(b) => {
+                // (The value of `critical` is copied before the interrupts are back on.)
+                if self.critical_block(b) {
+                    return;
+                }
                 if let Some(t) = self.p.hir.blocks[b].tail {
                     self.tail_places(t, span, out);
                 }
@@ -5609,6 +5613,18 @@ impl Bd {
                 }
             }
             _ => {}
+        }
+    }
+
+    /// Is block `b` a `critical`'s (check_machine.kl)?
+    fn critical_block(self, b: i64) -> bool {
+        let stmts = self.p.hir.blocks[b].stmts;
+        if stmts.len == 0 {
+            return false;
+        }
+        match self.p.hir.stmts[self.p.hir.ids[stmts.start]] {
+            hir.Stmt.Let(id, _) => self.p.funcs[self.f].locals[id].name == "critical.on",
+            _ => false,
         }
     }
 
@@ -5642,15 +5658,8 @@ impl Bd {
         }
     }
 
-    /// `read_holding`'s tail place `e`, read at `p`: held from here. (A `shared` variable's value is
-    /// copied where it is read: `critical { ring } == x`.)
+    /// `read_holding`'s tail place `e`, read at `p`: held from here.
     fn tail_hold(var self, e: i64, p: Place, span: Span) {
-        if let Place.Path(at) = p {
-            let r = &self.paths.recs[at];
-            if r.rk == R_GLOBAL && self.p.globals[r.rid].shared {
-                return;
-            }
-        }
         if self.tail_at.len > 0 && contains(self.tail_at[..], e) {
             let g = self.hold(p, span);
             if g >= 0 {
