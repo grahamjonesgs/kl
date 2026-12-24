@@ -26060,6 +26060,36 @@ in another folder's file that uses the program as a module (`far_used`).
   near nor beside an open document (a/b/lib/x.kl renamed, c/d/app/main.kl closed). Nothing says the
   two belong together; a wider search would read a home directory whole.
 
+#### The time it takes
+
+A rename of `parent` in klk/paths.kl, in a checkout with 7,447 folders, took 42 s on a busy machine, and
+the server stops a request at 60 s. The phases (the optimised klc, load about 36; two programs use the
+module, main.kl and tools.kl):
+
+| phase | before |
+|---|---|
+| the document's own analysis | 0.07 s |
+| walking the folders, reading, looking for `use`s | 0.21 s |
+| the module graph | 0.17 s |
+| the two programs' analyses | 11.1 s |
+| parsing every file again | 0.28 s |
+| the uses and the edits | **15.0 s** |
+| the names not checked | 0.31 s |
+| the two edited programs' analyses, and comparing | 12.1 s |
+
+- **`shorthands`** compared every use of a local with every use of a field: now two sorted lists, walked once
+  (`in_both`), and only when a field or a local is renamed, as it is read only then.
+- **The programs' analyses before the edits stop after the names** (`probe_names`, pipeline.kl
+  `NAMES_ONLY`): about four fifths of an analysis is the ownership, borrow and instance checks, which add no use
+  to the index. Their errors were only counted, to see that the edits add none. If the edited program, still
+  checked in full, has no error there is nothing to compare; if it has one, the program before the edits is
+  analysed in full then (`in_full`) and compared as before. A program with an error found by then isn't
+  stopped.
+
+On a quieter machine (load 6 to 10), twice each: 20.0 and 18.8 s before, 11.3 and 11.5 s with the first, **7.8
+and 8.6 s** with both. What is left is the two full analyses of the edited programs (about 6 s). Checking the two
+at once, in two processes, would be the next step; not now.
+
 ### 162.2 Completion
 
 lsp_complete.kl `use_path_names`. After `use `: the files beside, now the folders with a `.kl` file

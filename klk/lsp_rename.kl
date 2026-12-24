@@ -1724,6 +1724,12 @@ fn analyse_edited(a: *const Analysis, e: Edited, target: str) -> Analysis {
     b
 }
 
+/// `a`, which stopped after the names (`lsp_base.probe_names`), made again in full: the same texts.
+fn in_full(a: *const Analysis, target: str) -> Analysis {
+    let ctx = lsp_common.probe_context(a);
+    lsp_base.probe_analysis(a.root_uri(), a.src.files[0].text.clone(), target, a.open.clone(), ctx[..], a.program.clone())
+}
+
 /// `{closure@file:line:col}` read as `{closure}`, so that a closure's place doesn't make two
 /// messages differ.
 fn norm_closures(m: str) -> String {
@@ -1927,16 +1933,26 @@ fn verify_with(a: *const Analysis, edits: []const Edit, target: str, rename: str
     let mapper = mapper_to(a, &b, edits, rename)?;
     let fps = paths_of(a);
     // No new errors.
-    var ea = 0;
-    for d in a.diags.iter() {
-        if !d.warning {
-            ea += 1;
-        }
-    }
     var eb = 0;
     for d in b.diags.iter() {
         if !d.warning {
             eb += 1;
+        }
+    }
+    // (Which errors `a` had matters only if `b` has some: an analysis that stopped after the names
+    // is made in full then.)
+    var had = a.diags.clone();
+    if eb > 0 && a.names_only {
+        var f = in_full(a, target);
+        if f.failed {
+            return Err(format("klc can't analyse ", lsp_base.last_part(a.src.files[0].path[..]), " (an internal error), so it can't check the edits: rename by hand, and please report it"));
+        }
+        had = take(&f.diags);
+    }
+    var ea = 0;
+    for d in had.iter() {
+        if !d.warning {
+            ea += 1;
         }
     }
     if eb > ea {
@@ -1946,7 +1962,7 @@ fn verify_with(a: *const Analysis, edits: []const Edit, target: str, rename: str
                 continue;
             }
             var old = false;
-            for x in a.diags.iter() {
+            for x in had.iter() {
                 if !x.warning && mapper.map(x.span.lo) == b.diags[j].span.lo && x.msg == b.diags[j].msg {
                     old = true;
                     break;
@@ -3152,7 +3168,8 @@ fn programs_using(sv: *Server, decl: str, far: []const FarUse, have: *Option<Ana
                 take(have).unwrap()
             } else {
                 let none: [dyn]String = [];
-                lsp_base.probe_analysis(n.uri[..], n.text.clone(), t[..], open.clone(), none[..], None)
+                // (`verify_with` makes the full one if it needs its errors.)
+                lsp_base.probe_names(n.uri[..], n.text.clone(), t[..], open.clone(), none[..], None)
             };
             for d in a.diags.iter() {
                 if starts(d.msg[..], "klc's checker failed") {

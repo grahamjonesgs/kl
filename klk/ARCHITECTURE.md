@@ -451,6 +451,10 @@ checker would otherwise end a session that should survive it.
   stopped or poisoned document's. So answers don't change, only when a publish comes and how many
   analyses are made. `CANCEL_HOOK` and `STOP_HOOK` are None in `klc` and `klc lint`, and
   `Plan.cancel` false, as invariant 14's hooks are.
+- Rename's analyses of the programs before its edits (lsp_base.kl `probe_names`) stop before the
+  ownership stages when nothing is refused yet (pipeline.kl `NAMES_ONLY`, `STOP_NAMES`): the index
+  has every use by then. lsp_rename.kl `verify_with` analyses the edited program in full, and the
+  one before the edits too when the edited one has an error, to compare the two.
 - `KLK_LSP_NOCACHE=1` drops every analysis at every change, as before R2: lspgold.py `--nocache`
   (gate lspnocache) runs the stored sessions so, and `KLK_LSP_CACHECHECK=1` answers each request
   and publish twice, from the kept analyses and with every analysis dropped (sh6.py props, part

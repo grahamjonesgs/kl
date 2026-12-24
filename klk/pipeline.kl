@@ -908,6 +908,8 @@ let STOP_D: i64 = 4;
 /// one of its asks (`Plan.cancel`), so it ended there. Nothing it found is given back (no
 /// diagnostic, no index, no type table): its caller drops the run whole.
 let STOP_ABANDONED: i64 = 5;
+/// Not a pass: `Plan.names`, after the walks of a program with no error so far.
+let STOP_NAMES: i64 = 6;
 
 /// `Plan.tys`: no type table kept.
 let TYS_NONE: i64 = 0;
@@ -997,12 +999,14 @@ struct Plan {
     /// analysis for a publish (the hook set); `klc`, `klc lint`, requests, probes and restores
     /// never set it.
     cancel: bool,
+    /// `NAMES_ONLY`: stop before the ownership stages if there is no error so far (`STOP_NAMES`).
+    names: bool,
 }
 
 impl Plan {
     /// A plan for `path` at `target` with MMIO model `mmio` (resolved).
     pub fn new(path: str, target: str, mmio: str) -> Plan {
-        Plan { path: format(path), text: None, target: format(target), mmio: format(mmio), lib: [], test: false, c_lib: false, record: false, sites: false, module_ok: false, context: [], begun: None, ide: false, all_libs: false, hover: false, lint: false, sh5: false, header: false, bugs_at_once: false, prog_at: STOP_NONE, tys: TYS_NONE, mods: false, flowing: false, phases: PHASES_NONE, cancel: false }
+        Plan { path: format(path), text: None, target: format(target), mmio: format(mmio), lib: [], test: false, c_lib: false, record: false, sites: false, module_ok: false, context: [], begun: None, ide: false, all_libs: false, hover: false, lint: false, sh5: false, header: false, bugs_at_once: false, prog_at: STOP_NONE, tys: TYS_NONE, mods: false, flowing: false, phases: PHASES_NONE, cancel: false, names: false }
     }
 }
 
@@ -1204,6 +1208,14 @@ fn stages(pl: *Plan, d: *Driven) {
     step(pl, "", "lsp.walks");
     // (R5's cancel point 2: after the walks and hook B, before the ownership stages.)
     if cancelled(pl, d, CANCEL_WALKS) {
+        return;
+    }
+    // (Nothing after this adds a use to the index. With an error it goes on, so that the errors
+    // are all there.)
+    if pl.names && d.bugs.len == 0 && !d.diags.has_errors() {
+        d.src = take(&p.src);
+        d.stage = STOP_NAMES;
+        keep_tys(pl, d, &p.tys);
         return;
     }
     // The two `STOP_B` tests: B with a walk error stops first, as the build always did; B without
@@ -2509,6 +2521,11 @@ pub var LINT_HOOK: Option<fn(*const hir.Program, *const ide.Index, *const merge.
 /// analysis given back is `Analyzed.abandoned`, with nothing in it.
 pub var CANCEL_HOOK: Option<fn(i64) -> bool> = None;
 
+/// `analyze_text_m` stops before the ownership stages if there is no error so far
+/// (`Analyzed.names_only`). lsp_base.kl `probe_names` sets it around rename's analyses of the
+/// programs before the edits, which need the names and not the later verdicts.
+pub var NAMES_ONLY: bool = false;
+
 /// R5's cancel points, in the run's order: after the front end (before the bridge); after the
 /// walks and hook B (before the ownership stages); between the ownership stages' functions
 /// (ownstage.kl `STOP_HOOK`, asked after each function); after the ownership stages (their
@@ -2566,6 +2583,8 @@ pub struct Analyzed {
     /// R5: `CANCEL_HOOK` ended the analysis early (`STOP_ABANDONED`): nothing in it is to be read
     /// (no diagnostic, no index); the server drops it whole.
     abandoned: bool,
+    /// `NAMES_ONLY` stopped it before the ownership stages, with no error so far (`STOP_NAMES`).
+    names_only: bool,
     /// The last phase the analysis ran (`REACHED_FRONT` .. `REACHED_ALL`): an error stops the
     /// phases after the one that found it, for every module (the language server's fallback,
     /// lsp_server.kl `publish`, SELF_HOSTING_PLAN §92.8 and §92.10).
@@ -2631,12 +2650,13 @@ pub fn analyze_text_m(path: str, text: String, target: str, mmio: Option<str>, l
     pl.mods = true;
     pl.phases = PHASES_LSP;
     pl.cancel = CANCEL_HOOK.is_some();
+    pl.names = NAMES_ONLY;
     let d = drive(pl);
     if d.stage == STOP_ABANDONED {
-        return Analyzed { src: Source.new(), diags: Diags.new(), mods: [], index: ide.Index.new(false, false), tys: [], failed: false, abandoned: true, reached: REACHED_FRONT, ends: [] };
+        return Analyzed { src: Source.new(), diags: Diags.new(), mods: [], index: ide.Index.new(false, false), tys: [], failed: false, abandoned: true, names_only: false, reached: REACHED_FRONT, ends: [] };
     }
     if d.bugs.len > 0 {
-        return Analyzed { src: d.src, diags: d.diags, mods: d.mods, index: ide.Index.new(false, false), tys: [], failed: true, abandoned: false, reached: REACHED_FRONT, ends: [] };
+        return Analyzed { src: d.src, diags: d.diags, mods: d.mods, index: ide.Index.new(false, false), tys: [], failed: true, abandoned: false, names_only: false, reached: REACHED_FRONT, ends: [] };
     }
-    Analyzed { src: d.src, diags: d.diags, mods: d.mods, index: d.index, tys: d.tys, failed: false, abandoned: false, reached: d.reached, ends: d.ends }
+    Analyzed { src: d.src, diags: d.diags, mods: d.mods, index: d.index, tys: d.tys, failed: false, abandoned: false, names_only: d.stage == STOP_NAMES, reached: d.reached, ends: d.ends }
 }
