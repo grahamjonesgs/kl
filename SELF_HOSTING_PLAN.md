@@ -25829,3 +25829,41 @@ characters, shortened in the IR) are the PC's too and older than this branch.
 - **Found, not changed**: at -O1 and above clang makes `bcmp` of a `memcmp` compared with 0, on x86_64 and
   on KlaussCPU, and cabi.kl doesn't reserve `bcmp`: a program that exports its own takes the place of
   `==` on strings, without a word. It is older than the Mac work.
+
+## 159. int20: folders, private fields in the tools, macOS bootstrap, HW-A (2026-12-24)
+
+Branch `int20` (worktree ~/Documents/src/kl-int20; scratch ~/.cache/kl-int20-tmp): main 954ba88e
+with `mf1` (§149), `pf2` (§155), `mac3` (§157) and `hw-a` (§156). `mac5` isn't in it.
+
+### 159.1 The merge
+
+- **Git's conflicts**: this plan, expect.py's `lintrun` (MF1's environments, MAC3's skips: both kept),
+  contexts.kl's `use`s, and libtext.kl, regenerated. sh6-sites.txt is regenerated: 316 sites.
+- **Clashes git can't see:**
+  - `Self` as a value (`Self.new()`, `Self.UNIT`, a variant) in `impl Turn for sh.Rect` was "unknown
+    name `sh.Rect`" when the module is in a folder or used `as` another name. PF2 lets the parser put
+    `sh.Rect` there; MF1 made a file's word for a module differ from its key; merge.kl resolved such a
+    name in types, literals and patterns only. It does so in expressions now (`expr`, `ExprKind.Name`).
+  - lsp_nav.kl's `use ide;`: its last uses went, and the lint refused it.
+  - merge.kl's `word_of` needn't be `pub` (unusedpub.py).
+- **Looked at, no clash**: races.kl's messages and fixes quote the file's own text, so they say `sh.count`
+  where the file does (`respell` leaves them: a name the text has is `quoted`); the `pub` fixes edit
+  the field's file in its folder, from the program and from another module; `klc doc`'s page of a
+  dotted module leaves its private fields out; rename refuses a field across folders; a String's new
+  methods are completed; gates.sh's 66 modules; ARCHITECTURE's invariants; the C names an `export fn`
+  can't take. Every program of tests/run, examples, tests/libtests, tests/hw and tests/debug (1,213)
+  gives `klc check` the same answer as int19's klc at x86_64-linux and klausscpu-none, but the new
+  tests of these branches.
+- **Found on the way in races.kl** (HW-A's own): the fix for an element whose text is over 60 characters
+  lost its index (`table[LONG] += 1` became `table.fetch_add(1)`), and the copy of such a row became
+  `critical { the array }`. The fix has the place as written now, and the message `table[...]`; and a
+  `var` that needn't be one.
+
+New tests: tests/run/folders_fields, tests/fail/folders_fields, tests/fail/shared_updates_folders,
+tests/lsp/folders_fields with its session.
+
+### 159.2 The guide on macOS
+
+Chapter 14 has "On a Mac" at its end (what holds there, `--target arm64-macos`, Linux's error
+numbers, the mock); `arm64-macos` is in chapter 1's targets, chapter 16's and chapter 21's toolchain
+tables. MAC3 had done chapter 21's options and `KLC_HOST`.
