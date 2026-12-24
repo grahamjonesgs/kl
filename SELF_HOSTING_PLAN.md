@@ -25280,6 +25280,11 @@ private_fields. (extern_never_returns, whose IR changed too, and private_fields_
 `targets: x86`: no kit has them.) kl-board-delta.sh finds only the last three by itself, since the others'
 files didn't change: give it `KL_PROGS`. With `KL_DRY=1` it builds both kits here.
 
+**Done 2026-12-24, 03:24, at 3c5bce66** (the same klc; 33 programs, these and every_several,
+extern_never_returns, private_fields_methods): 62 of 62 kit entries plain and 62 of 62 checked
+(~/.cache/kl-int19-board/delta.log). `c_library` needs `target/klausscpu-runtime` to be a link to the
+runtime checkout, because the kit's root is target/delta-kitroot.
+
 ## 154. The lifetime freeze (2026-12-23)
 
 Graham decided, after an outside review of the language (~/.cache/kl-fable-lang/review.md): the
