@@ -1,7 +1,7 @@
 # Kl for VS Code
 
 Highlighting, klc's language server and formatter, build and run commands, and
-debugging with lldb-dap on this PC, on the klausscc emulator and on the
+debugging with lldb-dap on this PC or Mac, on the klausscc emulator and on the
 board's Linux. Plain JavaScript on the VS Code API and Node's built-ins:
 no npm, no build step.
 
@@ -184,27 +184,34 @@ no npm, no build step.
   `kl.lint: false` turns lints off (`klc check`'s diagnostics alone). The
   server's part works with any extension version; the setting and the
   greying need 0.17.0 (the guide's chapters 21 and 22).
-- **Target** in the status bar (`x86_64-linux`, `klausscpu-linux`,
-  `klausscpu-none`) while a `.kl` file is active; click it to change
+- **A Mac** (0.18.0): the extension works on a Mac (Apple silicon) with a klc
+  built there (`arm64-macos`): see "On a Mac". `kl.target`'s default is now
+  `auto`: the machine the extension runs on for checking, running, testing and
+  debugging, and the board's Linux for Kl: Build, as plain `klc build`
+  on every machine. (Before, Kl: Build with no target set built for x86_64-linux;
+  choose that target to have it so.) When klc isn't found, the
+  message says where it was looked for and what to do.
+- **Target** in the status bar (`auto`, `x86_64-linux`, `arm64-macos`,
+  `klausscpu-linux`, `klausscpu-none`) while a `.kl` file is active; click it to change
   `kl.target` (in the workspace settings when a folder is open, else the
   user settings).
 - **Commands** (Command Palette, on the active `.kl` file, saved first),
   run as tasks in the terminal panel with the `$kl` problem matcher:
 
-  | Command | x86_64-linux | klausscpu-linux | klausscpu-none |
+  | Command | this machine (`auto`, `x86_64-linux`, `arm64-macos`) | klausscpu-linux | klausscpu-none |
   |---|---|---|---|
-  | Kl: Build | `klc build` (-O2) | the same | the same, `.elf` |
+  | Kl: Build | `klc build` (-O2) for the target set; `auto`: for klausscpu-linux | the same | the same, `.elf` |
   | Kl: Run | `klc run` | as Run on board | build, then `klausscc -i ELF --emulate` |
   | Kl: Run (checked) | the same with `--checked` | | |
   | Kl: Run on board | build for klausscpu-linux, `scp` to `kl.board.remoteDir`, `ssh -t` to run it | | |
-  | Kl: Run tests | `klc test` (each `test fn`) | `klc test` on this PC (the board's own klc runs them there) | `klc test --target klausscpu-none` (klausscc) |
+  | Kl: Run tests | `klc test` (each `test fn`) | `klc test` on this machine (the board's own klc runs them there) | `klc test --target klausscpu-none` (klausscc) |
   | Kl: Debug | see Debugging | | |
   | Kl: Select Target, Kl: Restart Language Server | | | |
 
   Builds go to `<file's dir>/.kl-build/<target>/<name>` (add `.kl-build/`
   to your `.gitignore`). On the emulator, `klausscc --emulate` prints the
   UART output when the program halts (limit: `kl.emulatorMaxInstructions`).
-  With `kl.runArgs` set, Run on the PC builds and runs the program itself
+  With `kl.runArgs` set, Run on the PC or Mac builds and runs the program itself
   with them. A run's terminal is the program's standard input (`os.read_line`;
   on the board through `ssh -t`), and takes the focus when the run starts
   (0.2.9).
@@ -229,11 +236,36 @@ Window". Run it again after changing the extension. VS Code loads only the
 extensions recorded in its `extensions.json`, which the install updates: a
 folder or symlink put in `~/.vscode/extensions` by hand is marked obsolete
 and ignored, so the script moves any such old `local.kl-language-*` to
-`~/.cache/kl-vscode-old/`. For Remote-SSH, install the same `.vsix` in the
-remote window with "Extensions: Install from VSIX...".
+`~/.cache/kl-vscode-old/`. For Remote-SSH, run the script in the remote
+window's terminal, in the remote machine's checkout (its klc is then
+recorded), or install the same `.vsix` in the remote window with
+"Extensions: Install from VSIX...". `CODE=/path/to/code` names another
+VS Code.
 
 For debugging, also install the **LLDB DAP** extension
 (`llvm-vs-code-extensions.lldb-dap`; with Remote-SSH, on the remote host).
+
+## On a Mac
+
+macOS 14 or later, Apple silicon. Needs Apple's command-line tools
+(`xcode-select --install`) or Xcode; Xcode 16 or later for debugging.
+
+```
+bootstrap/build.sh                   # klc for the Mac, at build/klc
+editors/install-vscode.sh            # works in macOS's bash; uses the `code` inside
+                                     # /Applications/Visual Studio Code.app if PATH has none
+```
+
+- **lldb-dap** for the Mac's own programs is `kl.lldbDapPath`, else what
+  `xcrun -f lldb-dap` prints (Apple's: its debugserver is signed to debug),
+  else PATH's. For KlaussCPU's targets it is klausscpu-llvm's, as on the PC.
+- The debug information is in `.kl-build/arm64-macos/<name>.dSYM`; if clang
+  left none, the Kl output says so.
+- **Remote-SSH**: with VS Code on the Mac connected to the PC, the extension
+  runs on the PC (`"extensionKind": ["workspace"]`), and everything is the
+  PC's: klc, the target `auto`, lldb-dap. It must be installed there. The
+  Mac's user settings apply in that window too: set a path that is one
+  machine's in the settings' Remote tab.
 
 ## Settings
 
@@ -241,7 +273,7 @@ For debugging, also install the **LLDB DAP** extension
 |---|---|---|
 | `kl.klcPath` | `klc` | klc (a path, `~` allowed, or a name on `PATH`). When it is `klc` and there is no klc on `PATH`, the klc of the checkout `install-vscode.sh` ran from (recorded in `kl-install.json` in the installed copy: `build/klc` if `bootstrap/build.sh` made it, which is run and watched for restarts). An explicit setting runs and watches only that file. |
 | `kl.restartOnKlcChange` | `true` | Restart the language server when the klc binary changes. |
-| `kl.target` | `x86_64-linux` | The target for checking, building, running, debugging. |
+| `kl.target` | `auto` | The target for checking, building, running, debugging. `auto`: this machine (`x86_64-linux` or `arm64-macos`), and the board's Linux for Kl: Build. |
 | `kl.watchdogSeconds` | unset | How long the language server lets its checker work on one step (an analysis, a request) before it stops it and goes on: the file's analysis then says "klc's checker took more than N s on this file and was stopped" until its text changes, and a stopped request is answered with an error. Seconds; `0` turns the watchdog off. Unset: 60 s, or 10 times the file's last analysis if that is longer, and off on the KlaussCPU board (a value set here applies on the board too). Longer than a day (86,400 s) counts as a day. The environment variable `KLK_LSP_WATCHDOG` (seconds) overrides it; set it to `0` (or this setting) while debugging the server's worker with lldb, which the watchdog would otherwise stop. The server restarts when the setting changes. |
 | `kl.buildArgs` | `[]` | More klc arguments for every build (Build, Run, Run on board, Debug): the program's C files, relative to its folder, and libraries (`["helpers.c", "-l", "m"]`). Set it for the program's folder. |
 | `kl.runArgs` | `[]` | The program's arguments (Run, Run on board, Debug; not bare metal). |
@@ -249,13 +281,13 @@ For debugging, also install the **LLDB DAP** extension
 | `kl.board.sshKey` | `~/.ssh/klausscpu_board_ed25519` | Its key (empty: ssh's defaults). ssh runs with `BatchMode=yes`, so the key must work without a prompt. |
 | `kl.board.remoteDir` | `/tmp` | Where programs are copied on the board. |
 | `kl.board.lldbServer` | `lldb-server` | lldb-server on the board (see klausscpu-llvm `llvm/lib/Target/KlaussCPU/LLDB_SERVER.md`). |
-| `kl.lldbDapPath` | empty | Empty: `klausscpu-llvm/build/bin/lldb-dap` next to the kl checkout that `kl.klcPath` resolves into, else `lldb-dap` on `PATH`. A stock lldb-dap does not know KlaussCPU. |
+| `kl.lldbDapPath` | empty | Empty: `klausscpu-llvm/build/bin/lldb-dap` next to the kl checkout that `kl.klcPath` resolves into, else `lldb-dap` on `PATH`. A stock lldb-dap does not know KlaussCPU. A Mac's own programs: Xcode's (see "On a Mac"). |
 | `kl.klaussccPath` | empty | Empty: `klausscc/target/release/klausscc` next to the kl checkout, else `klausscc` on `PATH`. |
 | `kl.emulatorMaxInstructions` | `0` | Run on the emulator: `--max-instructions` (0: klausscc's default, 50 million). |
 | `kl.debug.port` | `1234` | The gdbserver port (klausscc's on this machine, lldb-server's on the board). |
 
-If klc can't be started, the "Kl" output channel says why and a
-notification asks you to set `kl.klcPath`. The server's stderr and the
+If klc can't be found or started, a notification and the "Kl" output channel
+say why, where it was looked for, and what to do. The server's stderr and the
 client's log are in that channel too.
 
 ## Tasks
@@ -305,8 +337,10 @@ always passes `debugAdapterExecutable` (the lldb-dap above) and loads
 `lldb/kl_lldb.py` (lldb formatters for Kl's strings, slices, unions and f64)
 with `command script import`.
 
-- **This PC** (`x86_64-linux`): lldb-dap launches the program
-  (`.kl-build/x86_64-linux/<name>`), with `args`, in the file's directory.
+- **This machine** (`auto`, `x86_64-linux`, `arm64-macos`): lldb-dap launches
+  the program (`.kl-build/<target>/<name>`), with `args`, in the file's
+  directory. The other machine's target means this one (the Kl output says
+  so), so a `launch.json` works on the PC and on a Mac.
 - **Bare metal on the emulator** (`klausscpu-none`): it starts
   `klausscc --input <name>.elf --gdbserver PORT`, waits for its "waiting
   for a debugger" line, and attaches (`target create`, `gdb-remote PORT`).
@@ -340,7 +374,9 @@ function breakpoint on `main` resolves twice; line breakpoints are simpler.
 `editors/vscode-test/run.sh` (needs gjs, GNOME's JavaScript; there is no
 node here): every .js file compiles; unit tests of the pure parts (LSP
 framing, quoting of the board commands, the diagnostics parser, tool
-lookup, task commands); and an end-to-end test that activates the
+lookup, task commands) and of the extension on a Mac and on the PC with a
+fake host (test-host.js: tasks, the server's target, debug configurations,
+messages); and an end-to-end test that activates the
 extension against a stub of the vscode API with the real `klc lsp`
 (build/klc, the Kl klc `bootstrap/build.sh` installs; KL_E2E_KLC names
 another), klc `-g` builds, klausscc's gdbserver and
@@ -358,4 +394,6 @@ Inside VS Code itself: the stub stands in for the vscode API, so how VS
 Code treats what the extension registers (the `kl` → `lldb-dap` type
 switch, the problem matcher, the task panel, the status bar, the
 pseudo-terminals) has not been seen. The board's Linux (scp, ssh,
-lldb-server) and the JTAG path have not been run at all.
+lldb-server) and the JTAG path have not been run at all. On a Mac, klc's
+side has been run (the task commands, `klc lsp`, the `-g` build, the install
+script with a stand-in for `code`), but neither VS Code nor lldb-dap.

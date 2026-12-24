@@ -31,7 +31,7 @@ class Buffer extends Uint8Array {
 globalThis.Buffer = Buffer;
 const env = {};
 for (const k of GLib.listenv()) env[k] = GLib.getenv(k);
-globalThis.process = { env, pid: 99999, platform: 'linux' };
+globalThis.process = { env, pid: 99999, platform: 'linux', arch: 'x64' };
 
 function normalize(p) {
   const abs = p.startsWith('/'); const out = [];
@@ -149,10 +149,12 @@ globalThis.check = (name, ok, detail) => { if (ok) { passes++; print('ok    ' + 
 globalThis.sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 globalThis.waitFor = async (f, ms, what) => { const t0 = Date.now(); while (!f()) { if (Date.now() - t0 > ms) throw new Error('timed out waiting for ' + what); await sleep(20); } };
 const loop = new GLib.MainLoop(null, false);
+let status = 0; // (exit() in a promise's callback, with the loop running, hangs gjs)
 Promise.resolve().then(() => new (Object.getPrototypeOf(async function () {}).constructor)(readText(ARGV[1]))()).then(() => {
   print(`${passes} passed, ${failures} failed`);
   for (const p of spawned) { try { p.force_exit(); } catch (e) { /* */ } }
+  if (failures) status = 1;
   loop.quit();
-  if (failures) imports.system.exit(1);
-}, (e) => { print('ERROR ' + e + '\n' + e.stack); for (const p of spawned) { try { p.force_exit(); } catch (x) { /* */ } } imports.system.exit(2); });
+}, (e) => { print('ERROR ' + e + '\n' + e.stack); for (const p of spawned) { try { p.force_exit(); } catch (x) { /* */ } } status = 2; loop.quit(); });
 loop.run();
+if (status) imports.system.exit(status);

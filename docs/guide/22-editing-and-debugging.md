@@ -16,10 +16,10 @@ targets. Three pieces of klc do the work underneath, and all work without VS Cod
 
 ## Installing
 
-You need klc built, and for debugging klausscpu-llvm's lldb-dap (stock
-lldb-dap doesn't know KlaussCPU) and VS Code's **LLDB DAP** extension
-(`llvm-vs-code-extensions.lldb-dap`, from the marketplace; with Remote-SSH,
-on the remote host).
+You need klc built, and for debugging klausscpu-llvm's lldb-dap (stock lldb-dap doesn't
+know KlaussCPU) and VS Code's **LLDB DAP** extension (`llvm-vs-code-extensions.lldb-dap`,
+from the marketplace; with Remote-SSH, on the remote host). On a Mac the steps are the
+same, with Xcode's lldb-dap: see "On a Mac" below.
 
 ```sh
 bootstrap/build.sh                 # klc, at build/klc (and build/klc-tools beside it)
@@ -45,7 +45,7 @@ search "kl"):
 |---|---|---|
 | `kl.klcPath` | `klc` | klc; `klc` means the one on PATH, else the installing checkout's (its `build/klc`) |
 | `kl.restartOnKlcChange` | `true` | restart the language server when klc is rebuilt (with the default `kl.klcPath`) |
-| `kl.target` | `x86_64-linux` | the target for checking, building, running and debugging |
+| `kl.target` | `auto` | the target for checking, building, running and debugging; `auto`: the machine klc runs on, and for Kl: Build the board's Linux, as plain `klc build` |
 | `kl.lint` | `true` | `klc lint`'s warnings as you type (below, "Lints"); `false`: `klc check`'s alone |
 | `kl.buildArgs` | `[]` | more klc arguments for every build: the program's C files and libraries (`["helpers.c", "-l", "m"]`; chapter 16) |
 | `kl.runArgs` | `[]` | the program's arguments |
@@ -53,7 +53,7 @@ search "kl"):
 | `kl.board.sshKey` | `~/.ssh/klausscpu_board_ed25519` | its key (ssh runs in batch mode: no password prompts) |
 | `kl.board.remoteDir` | `/tmp` | where programs are copied on the board |
 | `kl.board.lldbServer` | `lldb-server` | lldb-server on the board |
-| `kl.lldbDapPath`, `kl.klaussccPath` | empty | empty: found next to the checkout, else on PATH |
+| `kl.lldbDapPath`, `kl.klaussccPath` | empty | empty: found next to the checkout, else on PATH (for a Mac's own programs, Xcode's lldb-dap) |
 | `kl.debug.port` | `1234` | the gdbserver port |
 
 The "Kl" output channel shows what the extension runs and the language
@@ -510,13 +510,13 @@ The commands (Command Palette, "Kl: ...") work on the active file, which
 they save first. They run as tasks in the terminal panel, and errors from
 the build land in the Problems view with a link to the line.
 
-| Command | x86_64-linux | klausscpu-none | klausscpu-linux |
+| Command | x86_64-linux, arm64-macos | klausscpu-none | klausscpu-linux |
 |---|---|---|---|
 | Kl: Build | `klc build` | `.elf` for the emulator or the board | the board's Linux |
-| Kl: Run | `klc run` | build, then `klausscc --emulate` | as Run on board |
+| Kl: Run | `klc run` (on this machine, whichever of the two is set) | build, then `klausscc --emulate` | as Run on board |
 | Kl: Run (checked) | as Run, with `--checked` | | |
 | Kl: Run on board | | | build, `scp` to the board, run it over `ssh` |
-| Kl: Run tests | `klc test` | `klc test --target klausscpu-none` (on the emulator) | `klc test` on the PC (the board's klc runs them there) |
+| Kl: Run tests | `klc test` | `klc test --target klausscpu-none` (on the emulator) | `klc test` on the PC or Mac (the board's klc runs them there) |
 
 A run's terminal is the program's: `kl.runArgs` are its arguments, and
 what you type there is its standard input (`os.read_line`, chapter 14),
@@ -748,9 +748,11 @@ lldb-dap attributes (`initCommands`...) pass through. Every session first
 builds the program with `klc build -g`; if that fails, the errors are in the
 Problems view and no session starts. Then:
 
-**This PC** (`x86_64-linux`). lldb-dap starts the program. Everything works:
-breakpoints, stepping in, over and out, the call stack, locals and globals,
-watchpoints, and the program's output in the terminal.
+**This PC** (`x86_64-linux`) or **this Mac** (`arm64-macos`). lldb-dap starts the
+program. Everything works on the PC: breakpoints, stepping in, over and out, the call
+stack, locals and globals, watchpoints, and the program's output in the terminal. A
+configuration with the other machine's target debugs on this one. On a Mac this hasn't been
+tried from VS Code yet.
 
 **Bare metal on the emulator** (`klausscpu-none`). The extension starts
 `klausscc --input prog.elf --gdbserver PORT` and attaches lldb-dap to it.
@@ -809,7 +811,7 @@ breakpoint, the variables, step over and a watchpoint (Variables: right-click,
 The same sessions from the lldb command line, with klausscpu-llvm's lldb:
 
 ```sh
-# This PC
+# This PC (on a Mac: --target arm64-macos, and `xcrun lldb`)
 klc build -g prog.kl --target x86_64-linux
 lldb prog -o 'command script import editors/vscode/lldb/kl_lldb.py' -o 'b prog.kl:12' -o run
 
@@ -823,6 +825,42 @@ klc build -g prog.kl -o prog && scp prog root@192.168.68.59:/tmp/
 ssh root@192.168.68.59 lldb-server gdbserver 0.0.0.0:1234 /tmp/prog &
 lldb prog -o 'platform select remote-linux' -o 'gdb-remote 192.168.68.59:1234' -o 'b prog.kl:12' -o continue
 ```
+
+## On a Mac
+
+There are two ways to work from a Mac, and both can be used on one Mac.
+
+**VS Code on the Mac, the files on the PC** (Remote-SSH). The extension, klc, the programs
+and the debugger all run on the PC, and "this machine" means the PC: everything in this
+chapter holds as on the PC. Install the extension on the PC's side: run
+`editors/install-vscode.sh` in the remote window's terminal, in the PC's checkout.
+
+**Everything on the Mac** (macOS 14 or later, Apple silicon). In a checkout on the Mac, in
+Terminal:
+
+```sh
+xcode-select --install             # Apple's command-line tools, if you have neither them nor Xcode
+bootstrap/build.sh                 # klc, at build/klc
+editors/install-vscode.sh          # finds VS Code in /Applications if `code` isn't on PATH
+```
+
+Then reload the VS Code window, and for debugging install the **LLDB DAP** extension.
+
+- With `kl.target` at `auto` (the default) the editor checks for the Mac, and Kl: Run, Kl: Run
+  tests and Kl: Debug use it.
+- **Kl: Build** makes a program for the board's Linux, as plain `klc build` does on every
+  machine. Without a KlaussCPU clang (the klausscpu-runtime and klausscpu-llvm checkouts beside
+  kl's) it says so. To build for the Mac, choose `arm64-macos` in the status bar.
+- **Debugging** uses the lldb-dap of the chosen Xcode or command-line tools (`xcrun -f lldb-dap`
+  prints it; Xcode 16 or later has one). The first session makes macOS ask for permission to
+  debug: that is the system's question, once. `klc build -g` leaves the debug information in
+  `PROGRAM.dSYM`, beside the program in `.kl-build/arm64-macos/`, where lldb finds it.
+- If klc isn't found, the message says where it was looked for. `kl.klcPath` names
+  another one.
+
+VS Code gives the Mac's user settings to a remote window too. A path that is right on one machine only
+(`kl.klcPath`, `kl.lldbDapPath`) belongs in the settings' **Remote** tab for the PC, or in the
+folder's own settings.
 
 ## Vim and other editors
 
@@ -988,7 +1026,7 @@ A handler (`interrupt`, `every`) and a `test fn` take no attributes, so
 
 **In the editor.** With `kl.lint` on (the default), the language server
 shows what `klc lint --target T FILE` would report for the program you edit,
-as you type, T the editor's own target (`kl.target`, x86_64-linux unless you
+as you type, T the editor's own target (`kl.target`, this machine's unless you
 change it; `klc lint` alone checks for klausscpu-linux): each lint at its
 level (its default, the nearest `.kllint`, the attributes; no `-A`, `-W` or
 `-D`), with its name as the problem's code and `klc lint` as its source. Unused and unreachable code (`unused_variable`,

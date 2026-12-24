@@ -26,7 +26,7 @@ class Buffer extends Uint8Array {
   }
 }
 globalThis.Buffer = Buffer;
-globalThis.process = { env: { PATH: '/fake/bin:/usr/bin' }, pid: 4242, platform: 'linux' };
+globalThis.process = { env: { PATH: '/fake/bin:/usr/bin' }, pid: 4242, platform: 'linux', arch: 'x64' };
 globalThis.setTimeout = globalThis.setTimeout || ((f) => f());
 
 // --- path (posix subset) ---
@@ -74,7 +74,9 @@ globalThis.__vfs = vfs;
 
 const dir = ARGV[0];
 const cache = {};
-const stubs = { path, fs, os, crypto, vscode: globalThis.__vscode || {} };
+// child_process: only what a test puts in __cp (test-host.js).
+globalThis.__cp = {};
+const stubs = { path, fs, os, crypto, child_process: globalThis.__cp, vscode: globalThis.__vscode || {} };
 function load(file) {
   if (cache[file]) return cache[file].exports;
   const module = { exports: {} }; cache[file] = module;
@@ -82,7 +84,7 @@ function load(file) {
     if (name === 'vscode') return globalThis.__vscode;
     if (stubs[name]) return stubs[name];
     if (name.startsWith('.')) { let f = normalize(path.dirname(file) + '/' + name); if (!f.endsWith('.js')) f += '.js'; return load(f); }
-    return {}; // child_process etc.: not used by the code under test
+    return {}; // not used by the code under test
   };
   new Function('require', 'module', 'exports', '__dirname', '__filename', readText(file))(req, module, module.exports, path.dirname(file), file);
   return module.exports;
@@ -96,9 +98,11 @@ globalThis.requireExt = (rel) => load(normalize(dir + '/' + rel));
 globalThis.readText = readText;
 globalThis.Buffer = Buffer;
 const loop = new GLib.MainLoop(null, false);
+let status = 0; // (exit() in a promise's callback, with the loop running, hangs gjs)
 Promise.resolve(new Function(readText(ARGV[1]))()).then(() => {
   print(`${passes} passed, ${failures} failed`);
-  if (failures) imports.system.exit(1);
+  if (failures) status = 1;
   loop.quit();
-}, (e) => { print('ERROR ' + e + '\n' + e.stack); imports.system.exit(2); });
+}, (e) => { print('ERROR ' + e + '\n' + e.stack); status = 2; loop.quit(); });
 loop.run();
+if (status) imports.system.exit(status);

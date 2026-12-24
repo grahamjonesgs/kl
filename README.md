@@ -3397,6 +3397,8 @@ build/klc build prog.kl                     # for the board's Linux, as on every
 - **The clang** for `arm64-macos` is `clang` on PATH, else /usr/bin/clang; `KLC_CLANG` overrides.
 - **The seed** (bootstrap/SEED) must have a part for the Mac: `bootstrap/build.sh` says when it
   has none. `bootstrap/reseed.sh`, run on the PC, makes one for all three targets.
+- **VS Code**: `editors/install-vscode.sh`, then see "On a Mac" in editors/vscode/README.md
+  or the guide's chapter 22.
 - **What macOS hasn't**: `--mmio linux` (the board's driver; `mock` is the default there), and
   `ulimit -v`: the memory ceilings of the build and the tests are only for Linux.
 - **The tests** (they need cargo for the suite; nothing is downloaded):

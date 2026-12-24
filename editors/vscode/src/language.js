@@ -320,7 +320,7 @@ class KlLanguageClient {
 
   target() {
     const t = this.config().get('target');
-    return util.TARGETS.includes(t) ? t : 'x86_64-linux';
+    return util.TARGETS.includes(t) ? t : util.hostTarget();
   }
 
   // kl.lint (0.17.0, SELF_HOSTING_PLAN §129): klc lint's warnings in the editor; on unless set
@@ -344,9 +344,12 @@ class KlLanguageClient {
     if (this.conn) this.conn.close('the server did not start');
     this.conn = null;
     this.log(`cannot run \`${klc} lsp\`: ${e.message}`);
+    const why = util.klcMissing(this.config().get('klcPath'));
+    if (why) this.log(why + ' Then: "Kl: Restart Language Server".');
     this.out.show(true);
     vscode.window.showErrorMessage(
-      `Kl: cannot start the language server (\`${klc} lsp\`: ${e.code || e.message}). Set kl.klcPath to the klc binary.`,
+      why ? `Kl: no language server: ${why}`
+        : `Kl: cannot start the language server (\`${klc} lsp\`): ${util.spawnError(klc, e)}. Set kl.klcPath to the klc binary.`,
       'Open Settings').then((pick) => {
       if (pick) vscode.commands.executeCommand('workbench.action.openSettings', 'kl.klcPath');
     });

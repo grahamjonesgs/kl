@@ -1,6 +1,6 @@
 'use strict';
 // The `kl` debug type: builds the program with -g, starts what serves it
-// (nothing on the PC, klausscc's gdbserver for bare metal, lldb-server on the
+// (nothing on the PC or a Mac, klausscc's gdbserver for bare metal, lldb-server on the
 // board over ssh), and hands VS Code an `lldb-dap` configuration.
 
 const vscode = require('vscode');
@@ -101,7 +101,7 @@ class KlDebug {
 
   initialConfigurations() {
     return [
-      { type: 'kl', request: 'launch', name: 'Kl: debug on this PC', program: '${file}', target: 'x86_64-linux', args: [], stopOnEntry: false },
+      { type: 'kl', request: 'launch', name: 'Kl: debug on this machine', program: '${file}', target: util.AUTO, args: [], stopOnEntry: false },
       { type: 'kl', request: 'launch', name: 'Kl: debug bare metal on the emulator', program: '${file}', target: 'klausscpu-none', stopOnEntry: false },
       { type: 'kl', request: 'launch', name: 'Kl: debug on the board (Linux)', program: '${file}', target: 'klausscpu-linux', args: [], stopOnEntry: false },
     ];
@@ -115,7 +115,7 @@ class KlDebug {
       return;
     }
     const file = editor.document.uri.fsPath;
-    const target = vscode.workspace.getConfiguration('kl', editor.document.uri).get('target');
+    const target = util.runTarget(util.resolveTarget(vscode.workspace.getConfiguration('kl', editor.document.uri).get('target')));
     const folder = vscode.workspace.getWorkspaceFolder(editor.document.uri);
     await vscode.debug.startDebugging(folder, {
       type: 'kl', request: 'launch', name: `Kl: debug ${path.basename(file)} (${target})`, program: file, target,
@@ -150,8 +150,12 @@ class KlDebug {
     if (doc && doc.isDirty && !(await doc.save())) return undefined;
 
     const cfg = vscode.workspace.getConfiguration('kl', vscode.Uri.file(program));
-    const target = config.target || cfg.get('target') || 'x86_64-linux';
-    if (!util.TARGETS.includes(target)) return this.fail(`unknown target "${target}" (${util.TARGETS.join(', ')}).`);
+    const wanted = util.resolveTarget(config.target || cfg.get('target'));
+    if (!util.TARGETS.includes(wanted)) return this.fail(`unknown target "${wanted}" (${[util.AUTO].concat(util.TARGETS).join(', ')}).`);
+    const target = util.runTarget(wanted);
+    if (target !== wanted) this.out.appendLine(`[debug] a ${wanted} program doesn't run on ${util.hostName()}: debugging it for ${target}`);
+    const missing = util.klcMissing(cfg.get('klcPath'));
+    if (missing) return this.fail(missing);
     const klc = util.klcPath(cfg.get('klcPath'));
     const port = Number(config.port || cfg.get('debug.port') || 1234);
     const args = (Array.isArray(config.args) ? config.args : cfg.get('runArgs', [])).map((a) => util.substituteVars(String(a), ctx));
@@ -159,8 +163,12 @@ class KlDebug {
     if (!vscode.extensions.getExtension(LLDB_DAP_EXTENSION)) {
       return this.fail(`debugging needs the "LLDB DAP" extension (${LLDB_DAP_EXTENSION}); install it (with Remote-SSH: on the remote host).`);
     }
-    const dap = util.toolPath(cfg.get('lldbDapPath'), klc, 'klausscpu-llvm/build/bin/lldb-dap', 'lldb-dap');
-    if (!dap.found) return this.fail(`cannot find lldb-dap ("${dap.path}"); set kl.lldbDapPath (the klausscpu-llvm build's lldb-dap knows KlaussCPU).`);
+    const dap = await this.findLldbDap(cfg.get('lldbDapPath'), klc, target);
+    if (!dap.found) {
+      return this.fail(dap.from === 'xcrun'
+        ? 'cannot find lldb-dap, which comes with Xcode 16 or later and its command-line tools: install one (`xcode-select --install`) or choose it (`xcode-select -p` says which is used), or set kl.lldbDapPath.'
+        : `cannot find lldb-dap ("${dap.path}"); set kl.lldbDapPath (the klausscpu-llvm build's lldb-dap knows KlaussCPU).`);
+    }
     this.out.appendLine(`[debug] lldb-dap: ${dap.path} (${dap.from})`);
 
     // Servers from an earlier session would hold the port.
@@ -181,7 +189,10 @@ class KlDebug {
     const formatters = path.join(this.context.extensionPath, 'lldb', 'kl_lldb.py');
     if (fs.existsSync(formatters)) result.initCommands.unshift('command script import ' + util.lldbQuote(formatters));
 
-    if (target === 'x86_64-linux') {
+    if (target === util.hostTarget()) {
+      if (util.onMac() && !fs.existsSync(util.dsymFile(out))) {
+        this.out.appendLine(`[debug] no ${path.basename(out)}.dSYM beside the program: it has no line numbers for lldb (is dsymutil there? \`xcrun -f dsymutil\`)`);
+      }
       result.request = 'launch';
       result.program = out;
       result.args = args;
@@ -231,6 +242,17 @@ class KlDebug {
     return result;
   }
 
+  // The lldb-dap for TARGET -> util.toolPath's {path, found, from}. For a
+  // Mac's own programs: the setting, else the one of the chosen Xcode or
+  // command-line tools (`xcrun -f`; its debugserver is the one macOS lets
+  // debug), else PATH's. Else (KlaussCPU, the PC) klausscpu-llvm's before PATH's.
+  async findLldbDap(setting, klc, target) {
+    if (setting || target !== 'arm64-macos') return util.toolPath(setting, klc, 'klausscpu-llvm/build/bin/lldb-dap', 'lldb-dap');
+    const r = await runProcess('/usr/bin/xcrun', ['-f', 'lldb-dap'], {}, this.out);
+    const p = (r.code === 0 && util.xcrunPath(r.output)) || util.which('lldb-dap');
+    return { path: p || 'lldb-dap', found: !!p, from: 'xcrun' };
+  }
+
   // klc build -g; the errors go to the output, the Problems view and a notification.
   async build(klc, file, target, out, checked) {
     try { fs.mkdirSync(path.dirname(out), { recursive: true }); } catch (e) { /* klc says */ }
@@ -240,7 +262,13 @@ class KlDebug {
     const args = ['build', '-g', file, '--target', target, '-o', out].concat(checked ? ['--checked'] : [], extra);
     const r = await runProcess(klc, args, { cwd: path.dirname(file) }, this.out);
     if (r.code === 0) return true;
-    if (r.code === null) return this.fail(`cannot run klc ("${klc}"): ${r.error ? r.error.message : ''}. Set kl.klcPath.`) || false;
+    if (r.code === null) return this.fail(`cannot run klc ("${klc}"): ${util.spawnError(klc, r.error)}. Set kl.klcPath.`) || false;
+    // A Mac (or PC) without KlaussCPU's toolchain: klc's first line says it
+    // (build.kl: the board's Linux, then bare metal).
+    const noClang = /^klc: (there is no KlaussCPU clang at .*|.* is missing) *(\(bare metal needs .*)?$/m.exec(r.output);
+    if (noClang) {
+      return this.fail(`cannot build for ${target}: ${noClang[1]}. Put the klausscpu-runtime and klausscpu-llvm checkouts beside kl's, or choose ${util.hostTarget()} (${util.hostName()}) as the target.`) || false;
+    }
     const byFile = new Map();
     for (const d of util.parseDiagnostics(r.output)) {
       const f = path.resolve(path.dirname(file), d.file);

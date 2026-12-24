@@ -11,7 +11,11 @@
 # ~/.cache/kl-vscode-old/.
 #
 # For a Remote-SSH window, install the same .vsix there with the Command
-# Palette's "Extensions: Install from VSIX...".
+# Palette's "Extensions: Install from VSIX...": the extension runs on the
+# machine that has the files. Better, run this script in that window's
+# terminal, in the remote machine's checkout, so that its klc is recorded.
+#
+# It runs on Linux and on a Mac (macOS's bash 3.2 and python3).
 #
 #   editors/install-vscode.sh [--dry-run]
 set -eu
@@ -47,8 +51,24 @@ for old in "$ROOT/target/release/klc" "$ROOT/target/debug/klc"; do
   [ -e "$old" ] && echo "note: $old is the retired Rust klc (before h2); delete it (rm $old)"
 done
 
-CODE=${CODE:-code}
-command -v "$CODE" >/dev/null 2>&1 || { echo "no \`$CODE\` on PATH (set CODE=/path/to/code)" >&2; exit 1; }
+# VS Code's command: $CODE, else `code` on PATH, else on a Mac the one inside the application
+# (there it is on PATH only after "Shell Command: Install 'code' command in PATH").
+if [ -z "${CODE:-}" ]; then
+  CODE=code
+  if ! command -v code >/dev/null 2>&1 && [ "$(uname -s)" = Darwin ]; then
+    for app in "/Applications/Visual Studio Code.app" "$HOME/Applications/Visual Studio Code.app"; do
+      if [ -x "$app/Contents/Resources/app/bin/code" ]; then CODE=$app/Contents/Resources/app/bin/code; break; fi
+    done
+  fi
+fi
+if ! command -v "$CODE" >/dev/null 2>&1; then
+  echo "no \`$CODE\` on PATH (set CODE=/path/to/code)" >&2
+  if [ "$(uname -s)" = Darwin ]; then
+    echo "on a Mac: in VS Code's Command Palette, run \"Shell Command: Install 'code' command in PATH\"," >&2
+    echo "or set CODE=\"/path/to/Visual Studio Code.app/Contents/Resources/app/bin/code\"" >&2
+  fi
+  exit 1
+fi
 
 [ "$DRY" = 1 ] && echo "dry run: nothing is changed"
 run mkdir -p "$ROOT/target"
@@ -68,4 +88,4 @@ if [ -f "$EXT/extensions.json" ]; then
 fi
 
 run "$CODE" --install-extension "$VSIX" --force
-echo "installed local.kl-language $VERSION; reload the VS Code window (Command Palette: Developer: Reload Window)"
+[ "$DRY" = 1 ] || echo "installed local.kl-language $VERSION; reload the VS Code window (Command Palette: Developer: Reload Window)"

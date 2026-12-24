@@ -6,7 +6,47 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 
-const TARGETS = ['x86_64-linux', 'klausscpu-linux', 'klausscpu-none'];
+const TARGETS = ['x86_64-linux', 'arm64-macos', 'klausscpu-linux', 'klausscpu-none'];
+
+// kl.target's default, also accepted in a task's or launch configuration's
+// `target`: this machine for checking, running, testing and debugging, and the
+// board's Linux for Build, as plain `klc build` (SELF_HOSTING_PLAN §157.3).
+const AUTO = 'auto';
+const BUILD_TARGET = 'klausscpu-linux';
+
+// Whether the extension runs on a Mac. It runs where the files are: with
+// Remote-SSH from a Mac to the PC, this is the PC (Linux).
+function onMac() {
+  return process.platform === 'darwin';
+}
+
+// klc's target for the machine the extension runs on. Every Mac is
+// arm64-macos, whatever process.arch says (x64 is VS Code's Intel build under
+// Rosetta; klc has no target for a real Intel Mac).
+function hostTarget() {
+  return onMac() ? 'arm64-macos' : 'x86_64-linux';
+}
+
+// The machine the extension runs on, in words.
+function hostName() {
+  return onMac() ? 'this Mac' : 'this PC';
+}
+
+// The target a setting means for checking, running, testing and debugging.
+function resolveTarget(setting) {
+  return !setting || setting === AUTO ? hostTarget() : setting;
+}
+
+// The target a setting means for Build.
+function buildTarget(setting) {
+  return !setting || setting === AUTO ? BUILD_TARGET : setting;
+}
+
+// Where a program for TARGET runs: the other kind of computer's target (a
+// launch.json written on the PC, opened on a Mac) means this machine.
+function runTarget(target) {
+  return target === 'x86_64-linux' || target === 'arm64-macos' ? hostTarget() : target;
+}
 
 function expandHome(p) {
   if (typeof p !== 'string') return p;
@@ -156,6 +196,49 @@ function klcPath(setting) {
   return klcChoice(setting).path;
 }
 
+// Why klcChoice's klc can't run, if it is missing: a message that says where it
+// was looked for and what to do. undefined when it is there (or can't tell).
+function klcMissing(setting) {
+  const choice = klcChoice(setting);
+  if (which(choice.path)) return undefined;
+  const wanted = expandHome(setting || 'klc');
+  // A relative path is the workspace's or the file's folder's: can't tell here.
+  if (wanted.includes('/') && !path.isAbsolute(wanted)) return undefined;
+  const how = `${onMac() ? 'on this Mac, build it' : 'build it'} with bootstrap/build.sh in a kl checkout, then run editors/install-vscode.sh there or set kl.klcPath to its build/klc`;
+  if (wanted !== 'klc') {
+    let there = false;
+    try { there = fs.existsSync(wanted); } catch (e) { /* no */ }
+    const why = there ? 'is not an executable file' : wanted.includes('/') ? 'does not exist' : 'is not on PATH';
+    return `cannot find klc: kl.klcPath is ${wanted}, which ${why} on ${hostName()}. Correct it (in a Remote-SSH window, in the settings' Remote tab), or ${how}.`;
+  }
+  let installed;
+  try {
+    installed = JSON.parse(fs.readFileSync(process.env.KL_INSTALL_JSON || path.join(__dirname, '..', 'kl-install.json'), 'utf8')).klc;
+  } catch (e) { /* not installed by the script */ }
+  const also = typeof installed === 'string' ? `, and ${installed} (recorded when the extension was installed) is not there` : '';
+  return `cannot find klc: there is none on PATH${also}. To get one, ${how}.`;
+}
+
+// Why running CMD failed with E, where Node's words don't say it: a program
+// for another kind of machine.
+function spawnError(cmd, e) {
+  if (e && (e.code === 'ENOEXEC' || e.code === 'EBADARCH' || e.errno === -8 || e.errno === -86)) {
+    return `${cmd} is not a program for ${hostName()} (built on another machine?)`;
+  }
+  return (e && e.message) || 'it did not start';
+}
+
+// The debug information clang leaves beside a -g program on a Mac (dsymutil's
+// bundle; lldb finds it there by itself).
+function dsymFile(program) {
+  return path.join(program + '.dSYM', 'Contents', 'Resources', 'DWARF', path.basename(program));
+}
+
+// The path `xcrun -f` printed, among its warnings, if it is a program.
+function xcrunPath(output) {
+  return String(output).split(/\r?\n/).map((l) => l.trim()).find((l) => l.startsWith('/') && isExecutable(l));
+}
+
 // Quote one word for a POSIX shell.
 function shQuote(s) {
   s = String(s);
@@ -258,7 +341,9 @@ module.exports = {
   testFns,
   klcChoice,
   klcPath,
-  TARGETS, expandHome, isExecutable, which, klCheckout, staleBuild, siblingTool, toolPath,
+  klcMissing, spawnError, dsymFile, xcrunPath,
+  TARGETS, AUTO, BUILD_TARGET, onMac, hostTarget, hostName, resolveTarget, buildTarget, runTarget,
+  expandHome, isExecutable, which, klCheckout, staleBuild, siblingTool, toolPath,
   shQuote, lldbQuote, hostOf, buildOutput, remotePath, substituteVars,
   parseDiagnostics,
 };

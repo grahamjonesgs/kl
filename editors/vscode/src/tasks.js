@@ -31,10 +31,11 @@ function boardRunScript(o) {
   ].join('\n');
 }
 
-// Make OUTDIR, build with klc (argv BUILD), then run argv RUN if given.
-function buildThenScript(outDir, build, run) {
+// Make OUTDIR, build with klc (argv BUILD), then run argv RUN if given. NOTE
+// is printed first.
+function buildThenScript(outDir, build, run, note) {
   const q = (words) => words.map(util.shQuote).join(' ');
-  const lines = ['set -e', q(['mkdir', '-p', outDir])];
+  const lines = ['set -e'].concat(note ? [q(['echo', note])] : [], [q(['mkdir', '-p', outDir])]);
   if (run) lines.push(q(build), q(['exec'].concat(run)));
   else lines.push(q(['exec'].concat(build)));
   return lines.join('\n');
@@ -47,7 +48,8 @@ function taskSpec(def) {
   const cfg = vscode.workspace.getConfiguration('kl', vscode.Uri.file(file));
   const klc = util.klcPath(cfg.get('klcPath'));
   const action = def.action;
-  let target = def.target || cfg.get('target') || 'x86_64-linux';
+  const wanted = def.target || cfg.get('target');
+  let target = action === 'build' ? util.buildTarget(wanted) : util.runTarget(util.resolveTarget(wanted));
   if (action === 'runOnBoard') target = 'klausscpu-linux';
   const checked = action === 'runChecked' || !!def.checked;
   const args = Array.isArray(def.args) ? def.args.map(String) : cfg.get('runArgs', []);
@@ -62,9 +64,15 @@ function taskSpec(def) {
   const spec = { name, cwd: dir, matchers: ['$kl'], cmd: 'bash' };
   const build = [klc, 'build', file, '--target', target, '-o', out].concat(checkedArg, extra);
 
-  if (action === 'build') return Object.assign(spec, { args: ['-c', buildThenScript(outDir, build)] });
+  if (action === 'build') {
+    // Nobody chose the board: say so, before a Mac or PC without its toolchain fails.
+    const note = !wanted || wanted === util.AUTO
+      ? `kl: Build makes a program for the board's Linux (${target}), as klc build does; for ${util.hostName()}, set the target to ${util.hostTarget()} (click it in the status bar)`
+      : undefined;
+    return Object.assign(spec, { args: ['-c', buildThenScript(outDir, build, undefined, note)] });
+  }
   if (action === 'test') return Object.assign(spec, testSpec(def, cfg, klc, file, target, checkedArg, extra, args), { matchers: ['$kl', '$kl-test'] });
-  if (target === 'x86_64-linux') {
+  if (target === util.hostTarget()) {
     if (args.length === 0) return Object.assign(spec, { cmd: klc, args: ['run', file].concat(checkedArg, extra) });
     return Object.assign(spec, { args: ['-c', buildThenScript(outDir, build, [out].concat(args))] });
   }
@@ -84,9 +92,9 @@ function taskSpec(def) {
   return Object.assign(spec, { args: ['-c', script] });
 }
 
-// "Run tests" (milestone P): `klc test` on the file, for this PC or the
+// "Run tests" (milestone P): `klc test` on the file, for this machine or the
 // emulator. klc runs tests only where it can: the board's Linux target
-// runs them on this PC (the board's own klc runs `klc test` there).
+// runs them on this machine (the board's own klc runs `klc test` there).
 function testSpec(def, cfg, klc, file, target, checkedArg, extra, args) {
   const filter = def.filter ? ['--filter', String(def.filter)].concat(def.exact ? ['--exact'] : []) : [];
   const which = def.filter ? ` ${def.filter}` : '';
@@ -98,8 +106,8 @@ function testSpec(def, cfg, klc, file, target, checkedArg, extra, args) {
   }
   const cmd = [klc, 'test', file].concat(checkedArg, extra, filter, args.length ? ['--'].concat(args) : []);
   if (target === 'klausscpu-linux') {
-    const note = "kl: tests run on this PC (x86_64-linux); on the board, run its klc: klc test FILE.kl";
-    return { name: `Run tests${which} ${path.basename(file)} (x86_64-linux)`, cmd: 'bash', args: ['-c', q(['echo', note]) + '\nexec ' + q(cmd)] };
+    const note = `kl: tests run on ${util.hostName()} (${util.hostTarget()}); on the board, run its klc: klc test FILE.kl`;
+    return { name: `Run tests${which} ${path.basename(file)} (${util.hostTarget()})`, cmd: 'bash', args: ['-c', q(['echo', note]) + '\nexec ' + q(cmd)] };
   }
   return { name: `Run tests${which} ${path.basename(file)} (${target})`, cmd: klc, args: cmd.slice(1) };
 }
@@ -168,6 +176,11 @@ async function runAction(action, out, more) {
     return;
   }
   if (doc.isDirty && !(await doc.save())) return;
+  const missing = util.klcMissing(vscode.workspace.getConfiguration('kl', doc.uri).get('klcPath'));
+  if (missing) {
+    vscode.window.showErrorMessage('Kl: ' + missing);
+    return;
+  }
   const file = doc.uri.fsPath;
   const def = { type: 'kl', action, file };
   if (more && more.filter) Object.assign(def, { filter: more.filter, exact: !!more.exact });

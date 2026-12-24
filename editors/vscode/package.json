@@ -1,14 +1,15 @@
 {
   "name": "kl-language",
   "displayName": "Kl language",
-  "description": "Kl (KlaussCPU): highlighting, klc's language server (with rename, signature help and quick fixes) and formatter, build/run/test tasks and lldb-dap debugging on the PC, the emulator and the board",
-  "version": "0.17.0",
+  "description": "Kl (KlaussCPU): highlighting, klc's language server (with rename, signature help and quick fixes) and formatter, build/run/test tasks and lldb-dap debugging on the PC or a Mac, the emulator and the board",
+  "version": "0.18.0",
   "icon": "images/icon.png",
   "publisher": "local",
   "license": "UNLICENSED",
   "engines": { "vscode": "^1.75.0" },
   "categories": ["Programming Languages", "Debuggers"],
   "main": "./extension.js",
+  "extensionKind": ["workspace"],
   "activationEvents": [
     "onLanguage:kl",
     "onDebugResolve:kl",
@@ -60,7 +61,7 @@
         "kl.klcPath": {
           "type": "string",
           "default": "klc",
-          "markdownDescription": "The `klc` compiler (a path, `~` allowed, or a name on `PATH`). Runs the language server (`klc lsp`) and the builds. When it is `<kl>/build/klc` (the Kl klc `bootstrap/build.sh` installs), `lldb-dap` and `klausscc` are looked for in the checkouts next to `<kl>`."
+          "markdownDescription": "The `klc` compiler (a path, `~` allowed, or a name on `PATH`). `klc` with none on `PATH`: the `build/klc` of the checkout the extension was installed from. Runs the language server (`klc lsp`) and the builds. When it is `<kl>/build/klc` (the Kl klc `bootstrap/build.sh` installs), `lldb-dap` and `klausscc` are looked for in the checkouts next to `<kl>`."
         },
         "kl.restartOnKlcChange": {
           "type": "boolean",
@@ -69,10 +70,10 @@
         },
         "kl.target": {
           "type": "string",
-          "enum": ["x86_64-linux", "klausscpu-linux", "klausscpu-none"],
-          "enumDescriptions": ["This PC (Linux)", "The board's Linux", "Bare metal: the klausscc emulator (or the board over JTAG)"],
-          "default": "x86_64-linux",
-          "description": "The target for checking, building, running and debugging. Also set from the status bar."
+          "enum": ["auto", "x86_64-linux", "arm64-macos", "klausscpu-linux", "klausscpu-none"],
+          "enumDescriptions": ["The machine klc runs on (x86_64-linux or arm64-macos); Kl: Build makes a program for the board's Linux, as plain `klc build` does", "A Linux PC", "A Mac (Apple silicon)", "The board's Linux", "Bare metal: the klausscc emulator (or the board over JTAG)"],
+          "default": "auto",
+          "description": "The target for checking, building, running and debugging. Also set from the status bar. Run, Run tests and Debug use this machine for either computer's target."
         },
         "kl.lint": {
           "type": "boolean",
@@ -120,7 +121,7 @@
         "kl.lldbDapPath": {
           "type": "string",
           "default": "",
-          "markdownDescription": "The `lldb-dap` to debug with. Empty: `klausscpu-llvm/build/bin/lldb-dap` next to the kl checkout `kl.klcPath` is in, else `lldb-dap` on `PATH` (a stock lldb-dap does not know KlaussCPU)."
+          "markdownDescription": "The `lldb-dap` to debug with. Empty: `klausscpu-llvm/build/bin/lldb-dap` next to the kl checkout `kl.klcPath` is in, else `lldb-dap` on `PATH` (a stock lldb-dap does not know KlaussCPU). For a Mac's own programs, empty means Xcode's (`xcrun -f lldb-dap`). With Remote-SSH, a path set for one machine belongs in the settings' Remote tab."
         },
         "kl.klaussccPath": {
           "type": "string",
@@ -200,7 +201,7 @@
           "action": {
             "type": "string",
             "enum": ["build", "run", "runChecked", "runOnBoard", "test"],
-            "description": "build, run (on this PC, the emulator or the board, by target), runChecked (run with --checked), runOnBoard, or test (`klc test`: the file's tests)"
+            "description": "build, run (on this machine, the emulator or the board, by target), runChecked (run with --checked), runOnBoard, or test (`klc test`: the file's tests)"
           },
           "file": {
             "type": "string",
@@ -208,8 +209,8 @@
           },
           "target": {
             "type": "string",
-            "enum": ["x86_64-linux", "klausscpu-linux", "klausscpu-none"],
-            "description": "The target (default: kl.target)"
+            "enum": ["auto", "x86_64-linux", "arm64-macos", "klausscpu-linux", "klausscpu-none"],
+            "description": "The target (default: kl.target); auto: this machine, and the board's Linux for build"
           },
           "args": {
             "type": "array",
@@ -243,8 +244,8 @@
               },
               "target": {
                 "type": "string",
-                "enum": ["x86_64-linux", "klausscpu-linux", "klausscpu-none"],
-                "description": "x86_64-linux: this PC; klausscpu-none: bare metal on klausscc's gdbserver; klausscpu-linux: lldb-server on the board. Default: kl.target."
+                "enum": ["auto", "x86_64-linux", "arm64-macos", "klausscpu-linux", "klausscpu-none"],
+                "description": "auto, x86_64-linux or arm64-macos: this machine; klausscpu-none: bare metal on klausscc's gdbserver; klausscpu-linux: lldb-server on the board. Default: kl.target."
               },
               "args": {
                 "type": "array",
@@ -284,9 +285,9 @@
           {
             "type": "kl",
             "request": "launch",
-            "name": "Kl: debug on this PC",
+            "name": "Kl: debug on this machine",
             "program": "${file}",
-            "target": "x86_64-linux",
+            "target": "auto",
             "args": [],
             "stopOnEntry": false
           },
@@ -310,9 +311,9 @@
         ],
         "configurationSnippets": [
           {
-            "label": "Kl: debug on this PC",
-            "description": "Build the open .kl file with -g for x86_64-linux and launch it under lldb-dap",
-            "body": { "type": "kl", "request": "launch", "name": "Kl: debug on this PC", "program": "^\"\\${file}\"", "target": "x86_64-linux", "args": [], "stopOnEntry": false }
+            "label": "Kl: debug on this machine",
+            "description": "Build the open .kl file with -g for this machine (the PC or a Mac) and launch it under lldb-dap",
+            "body": { "type": "kl", "request": "launch", "name": "Kl: debug on this machine", "program": "^\"\\${file}\"", "target": "auto", "args": [], "stopOnEntry": false }
           },
           {
             "label": "Kl: debug bare metal on the emulator",

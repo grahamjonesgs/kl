@@ -4,10 +4,11 @@
   server (`klc lsp`: diagnostics, hover, go to definition, references,
   completion, outline, formatting with `klc fmt`), a target picker, build/run commands and tasks
   (also on the emulator and the board), and debugging through lldb-dap on
-  the PC, the klausscc emulator and the board's Linux. Plain JavaScript, no
-  build step. Install: `editors/install-vscode.sh` (copies it into
-  `~/.vscode/extensions/`, and `~/.vscode-server/extensions/` for
-  Remote-SSH), then reload the window. See `vscode/README.md`.
+  the PC or a Mac, the klausscc emulator and the board's Linux. Plain
+  JavaScript, no build step. Install: `editors/install-vscode.sh` (packages
+  it and runs `code --install-extension`; on Linux or a Mac, and in a
+  Remote-SSH window's terminal for the remote machine), then reload the
+  window. See `vscode/README.md`.
 - `vim/`: `syntax/kl.vim` and `ftdetect/kl.vim` (highlighting). Install:
   copy them into `~/.vim/syntax/` and `~/.vim/ftdetect/`, or point a plugin
   manager at the `vim/` folder. `vim/README.md` also shows how to use

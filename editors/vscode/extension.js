@@ -11,11 +11,17 @@ const { KlDebug } = require('./src/debug');
 
 let client = null;
 
-const TARGET_INFO = {
-  'x86_64-linux': 'this PC (Linux)',
-  'klausscpu-linux': "the board's Linux",
-  'klausscpu-none': 'bare metal (emulator or board)',
-};
+// What each target is, seen from the machine the extension runs on.
+function targetInfo(target) {
+  switch (target) {
+    case util.AUTO: return `${util.hostName()} (${util.hostTarget()}); Build: the board's Linux`;
+    case 'x86_64-linux': return util.onMac() ? 'a Linux PC (checking only on this Mac)' : 'this PC (Linux)';
+    case 'arm64-macos': return util.onMac() ? 'this Mac' : 'a Mac (checking only on this PC)';
+    case 'klausscpu-linux': return "the board's Linux";
+    case 'klausscpu-none': return 'bare metal (emulator or board)';
+    default: return target;
+  }
+}
 
 function activate(context) {
   const out = vscode.window.createOutputChannel('Kl');
@@ -36,9 +42,9 @@ function activate(context) {
   status.command = 'kl.selectTarget';
   context.subscriptions.push(status);
   const updateStatus = () => {
-    const target = vscode.workspace.getConfiguration('kl').get('target');
-    status.text = '$(circuit-board) ' + target;
-    status.tooltip = `Kl target: ${TARGET_INFO[target] || target} (click to change)`;
+    const target = vscode.workspace.getConfiguration('kl').get('target') || util.AUTO;
+    status.text = '$(circuit-board) ' + (target === util.AUTO ? `auto (${util.hostTarget()})` : target);
+    status.tooltip = `Kl target: ${targetInfo(target)} (click to change)`;
     const editor = vscode.window.activeTextEditor;
     if (editor && editor.document.languageId === 'kl') status.show(); else status.hide();
   };
@@ -59,9 +65,9 @@ function activate(context) {
       if (e.affectsConfiguration('kl.klcPath') || e.affectsConfiguration('kl.watchdogSeconds')) client.restart();
     }),
     vscode.commands.registerCommand('kl.selectTarget', async () => {
-      const current = vscode.workspace.getConfiguration('kl').get('target');
-      const pick = await vscode.window.showQuickPick(util.TARGETS.map((t) => ({
-        label: t, description: TARGET_INFO[t] + (t === current ? ' (current)' : ''),
+      const current = vscode.workspace.getConfiguration('kl').get('target') || util.AUTO;
+      const pick = await vscode.window.showQuickPick([util.AUTO].concat(util.TARGETS).map((t) => ({
+        label: t, description: targetInfo(t) + (t === current ? ' (current)' : ''),
       })), { placeHolder: 'Kl target for checking, building, running and debugging' });
       if (!pick || pick.label === current) return;
       const scope = vscode.workspace.workspaceFolders && vscode.workspace.workspaceFolders.length
