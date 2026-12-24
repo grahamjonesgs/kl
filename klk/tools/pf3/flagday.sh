@@ -37,4 +37,4 @@ python3 klk/tools/libpin.py
 "$K" fmt --check klk/*.kl
 python3 $P/convert.py --guide --klc "$K"
 git add -u klk lib tests docs README.md; commit "PF3: fields are private unless \`pub\`; KLC_OPEN_FIELDS for the frozen programs"
-echo "== done: now bootstrap/build.sh, sh6.py sites, the records"
+echo "== done: now bootstrap/build.sh, then sh6.py sites and the records (§161.3)"

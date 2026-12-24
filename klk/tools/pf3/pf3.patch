@@ -596,14 +596,13 @@ diff --git a/lib/os.kl b/lib/os.kl
 index 324ee86c..04a1c1f7 100644
 --- a/lib/os.kl
 +++ b/lib/os.kl
-@@ -70,8 +70,9 @@ fn has_nul(s: str) -> bool {
+@@ -70,8 +70,8 @@ fn has_nul(s: str) -> bool {
  /// Why something the operating system was asked to do failed: C's errno.
  /// `fn main() -> Result<(), os.Error>` prints its message.
  pub struct Error {
 -    /// The errno value (`e.code()`).
 -    errno: i64,
-+    /// The errno value (`e.code()`). A program that calls C itself makes one:
-+    /// `os.Error { errno: n }`.
++    /// The errno value (`e.code()`). To make one from C's: `os.Error { errno: n }`.
 +    pub errno: i64,
  }
  
