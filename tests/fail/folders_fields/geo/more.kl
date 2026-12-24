@@ -1,0 +1,8 @@
+// folders_fields/main.kl's module, which that calls `Selflet`.
+pub struct Leaf {
+    pub n: i64,
+}
+
+pub fn new(n: i64) -> Leaf {
+    Leaf { n: n }
+}

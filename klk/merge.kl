@@ -1379,7 +1379,7 @@ impl Merger {
     fn self_at(self, span: Span) -> bool {
         let f = &self.src.files[self.src.file_at(span.lo)];
         let lo = span.lo as i64 - f.base;
-        lo >= 0 && lo + 4 <= f.text.len && f.text[lo..lo + 4] == "Self"
+        lo >= 0 && lo + 4 <= f.text.len && f.text[lo..lo + 4] == "Self" && (lo + 4 == f.text.len || !diag.is_word(f.text[lo + 4]))
     }
 
     /// A qualified name `m.x` written at `span` (in a type, a struct literal

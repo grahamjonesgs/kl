@@ -59,6 +59,9 @@ impl Give for geo.Missing {
     }
 }
 
+// A name that only starts with `Self` isn't one: its module's error, whole.
+fn other(a: Selflet.A) {}
+
 fn main() {
     print(geo.Open.make(3).n, "\n");
 }
@@ -71,4 +74,5 @@ fn main() {
 // error: main.kl:36:15: error: unknown type `q.Hh`: this file doesn't use a module `q`
 // error: main.kl:42:15: error: unknown type `q.H`: this file doesn't use a module `q`
 // error: main.kl:54:15: error: module `geo` has no item `Missing`
-// error: 8 errors found
+// error: main.kl:63:13: error: unknown type `Selflet.A`: this file doesn't use a module `Selflet`
+// error: 9 errors found
