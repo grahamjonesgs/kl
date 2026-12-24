@@ -2,7 +2,7 @@
 
 This is OPEN_ITEMS.md as it stood on 2026-12-23 (main 6acf13a3), verbatim, under its own headings
 and in its own order: what was chosen, what was done, and the text of the items then open. What is
-still open is in [OPEN_ITEMS.md](OPEN_ITEMS.md); nothing new is added here. Elsewhere in the
+still open is in [OPEN_ITEMS.md](OPEN_ITEMS.md); only entries closed since are added, at the end. Elsewhere in the
 repository (the plans' older text, comments, tests), a reference to OPEN_ITEMS by section number or
 heading ("OPEN_ITEMS §1h item 24", "OPEN_ITEMS KF19") means this file. Below, "open", "pending"
 and "for Graham" say how things stood when the entry was written.
@@ -5847,3 +5847,48 @@ Open:
   a retired lint or an alias, though invariant 38 promises both; ARCHITECTURE section 10 ("Adding
   a lint") says to design the column with the first one.
 - FX2's n4 to n6 (unusedpub.py's limits, `--help-env` under a bad `KLC_HOST`) stay open above.
+
+## Dropped by the lifetime freeze (2026-12-23)
+
+Graham, 2026-12-23: the lifetime work is frozen (SELF_HOSTING_PLAN §154). These entries of
+OPEN_ITEMS.md only extended lifetimes or views and were dropped, not done. Their text as it was:
+
+- **open: lifetime forms Kl refuses as "not yet".** A third lifetime on one struct; a lifetime
+  bound on a declaration; a written lifetime in a trait's method; globals, `where`, bounds and `fn`
+  types with lifetimes; `+ 'a`; the arena parser's `*'b [dyn]Node<'a>`. Why: each milestone took
+  the forms it needed. (Some of the refusals' notes still say "one lifetime per struct".) KLP §38 (§38.30.11 for the arena form); History:
+  the LT1 to LT3 entries in section 1.
+- **deferred: LT2w-b (A6)**, `&` of places holding a writable view. Graham, 2026-12-07: not needed
+  for self-hosting. Its design (LT2w-b0, LD681 to LD692) has an open design review and is not in
+  force. History: §1g; KLP §38; docs/design/.
+- **parked: LT2u-e (LT2w-u)**, writable views through a program's templates (`iter_mut()` over
+  view-holding elements stays refused), and **T3**, not built. History: §1g.
+- **open: costs of the view rules** (programs Rust accepts and Kl refuses): a view struct's trait
+  result is never static (LD353); a tuple holding views counts as one view for copies out and for
+  two arguments or captures taken from it; a one-lifetime view struct is one view to a call; a
+  `str` from a method of `self` keeps `self` lent unless the method says `-> str<'static>`; one
+  array's elements are one place; a view of a global owner can't be held across a call; a returned
+  view borrows all of its argument; `for` can't bind owning elements. History: §2, §1h items 16
+  and 31.
+- From "Kl's limits found by self-hosting", item 48: no `[dyn]str` of views of an argument.
+- From "what the editor tools don't do": V-a's wider listing ("View parameters" for types and
+  traits).
+
+Of "costs of the view rules", the three limits of the borrow check itself (array elements one place,
+a global owner's view across a call, `for` over owning elements) stay in OPEN_ITEMS.md.
+
+## Checks done since the split
+
+The entry of OPEN_ITEMS.md, "Checks still to run", as it was:
+
+- **A full board run of the `klc` of today's main**: running 2026-12-23 on main 6acf13a3 (approved
+  by Graham; logs in ~/.cache/kl-fullboard-1223), result to be recorded. None is recorded after
+  the post-h2 steps before it (PLAN §128).
+
+Done: the run on main 6acf13a3 finished on 2026-12-23 at 15:25 and passed. The
+fixed point holds on the board at both targets (45 min for the step; digests klausscpu-linux
+3f3d4681, x86_64-linux 63484cec); Linux 2,206 of 2,206 programs plain and 2,206 of 2,206 checked;
+the board's own klc (native kit) 101 passed, 0 failed; bare metal 11 of 12, plain and checked
+(`reaction` needs a person at the switches, as always); `board-check --boot` 19 PASS, 0 FAIL.
+Installed on the board the same day: /usr/bin/klc and klc-tools of 6acf13a3; the Rust-built klc is
+kept as /usr/bin/klc-rust-20261208. Log: ~/.cache/kl-fullboard-1223/full.log.

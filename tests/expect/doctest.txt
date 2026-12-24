@@ -21,7 +21,7 @@ out| ok    fmt.sci_fixed (lib/fmt.kl:261)
 out| ok    fs (lib/fs.kl:9) (built, not run)
 out| ok    hash (lib/hash.kl:16)
 out| ok    iter (lib/iter.kl:10)
-out| ok    os (lib/os.kl:13) (built, not run)
+out| ok    os (lib/os.kl:14) (built, not run)
 out| ok    process (lib/process.kl:13) (built, not run)
 out| ok    random (lib/random.kl:6)
 out| ok    text (lib/text.kl:6)
@@ -926,8 +926,9 @@ err|              --lib, to a static library for a C program (default name:
 err|              libFILE.a, and the C header FILE.h of its `export fn`s beside
 err|              it): no `main`, the runtime set up when the C program starts
 err|   run        build for the machine klc runs on (x86_64-linux on the PC,
-err|              klausscpu-linux on the board) and run the program, with the
-err|              ARGS after `--` as its arguments; exits with its status
+err|              klausscpu-linux on the board, arm64-macos on a Mac) and run the
+err|              program, with the ARGS after `--` as its arguments; exits with
+err|              its status
 err|   test       build FILE.kl's tests (each `test fn` in it and its modules)
 err|              and run each in a process of its own, or an emulator run of its
 err|              own for klausscpu-none (klausscc --emulate); prints `ok` or
@@ -958,15 +959,17 @@ err|              link with the program: its `extern fn`s can call them, and the
 err|              can call its `export fn`s
 err|   -l NAME    link the library NAME (libNAME), as the C compiler's -l
 err|   -o OUT     output file; with --emit-ll, `-` writes the IR to stdout
-err|   --target   x86_64-linux, klausscpu-linux (the board's Linux, the default)
-err|              or klausscpu-none (bare metal: an ELF for klausscc or the board).
+err|   --target   x86_64-linux, klausscpu-linux (the board's Linux, the default),
+err|              arm64-macos (a Mac with Apple silicon; klc links for it only
+err|              there, and writes its --emit-ll anywhere) or klausscpu-none
+err|              (bare metal: an ELF for klausscc or the board).
 err|              klc on the board builds for klausscpu-linux with the board's
 err|              clang, and for klausscpu-none with a bare-metal kit
 err|              (KLC_KLAUSSCPU_RUNTIME); it has no x86_64-linux
 err|   --mmio     how a hosted program reaches device registers: linux (the
 err|              klausscpu-mmio driver; the default for klausscpu-linux) or
 err|              mock (an in-memory register file with a log; the default for
-err|              x86_64-linux)
+err|              x86_64-linux, and for arm64-macos, which has no other)
 err|   --emit-ll  write LLVM IR (default name: FILE.ll) instead of an executable
 err|              (C files and libraries are then not used)
 err|   -g         debug information (DWARF) for lldb or gdb; the default
@@ -998,8 +1001,9 @@ err|              --lib, to a static library for a C program (default name:
 err|              libFILE.a, and the C header FILE.h of its `export fn`s beside
 err|              it): no `main`, the runtime set up when the C program starts
 err|   run        build for the machine klc runs on (x86_64-linux on the PC,
-err|              klausscpu-linux on the board) and run the program, with the
-err|              ARGS after `--` as its arguments; exits with its status
+err|              klausscpu-linux on the board, arm64-macos on a Mac) and run the
+err|              program, with the ARGS after `--` as its arguments; exits with
+err|              its status
 err|   test       build FILE.kl's tests (each `test fn` in it and its modules)
 err|              and run each in a process of its own, or an emulator run of its
 err|              own for klausscpu-none (klausscc --emulate); prints `ok` or
@@ -1030,15 +1034,17 @@ err|              link with the program: its `extern fn`s can call them, and the
 err|              can call its `export fn`s
 err|   -l NAME    link the library NAME (libNAME), as the C compiler's -l
 err|   -o OUT     output file; with --emit-ll, `-` writes the IR to stdout
-err|   --target   x86_64-linux, klausscpu-linux (the board's Linux, the default)
-err|              or klausscpu-none (bare metal: an ELF for klausscc or the board).
+err|   --target   x86_64-linux, klausscpu-linux (the board's Linux, the default),
+err|              arm64-macos (a Mac with Apple silicon; klc links for it only
+err|              there, and writes its --emit-ll anywhere) or klausscpu-none
+err|              (bare metal: an ELF for klausscc or the board).
 err|              klc on the board builds for klausscpu-linux with the board's
 err|              clang, and for klausscpu-none with a bare-metal kit
 err|              (KLC_KLAUSSCPU_RUNTIME); it has no x86_64-linux
 err|   --mmio     how a hosted program reaches device registers: linux (the
 err|              klausscpu-mmio driver; the default for klausscpu-linux) or
 err|              mock (an in-memory register file with a log; the default for
-err|              x86_64-linux)
+err|              x86_64-linux, and for arm64-macos, which has no other)
 err|   --emit-ll  write LLVM IR (default name: FILE.ll) instead of an executable
 err|              (C files and libraries are then not used)
 err|   -g         debug information (DWARF) for lldb or gdb; the default

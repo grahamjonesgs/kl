@@ -48,10 +48,10 @@ by a signal kills `klc` with the same signal, so a caller sees one program.
 
 What lives where:
 
-- `klc` (klk/main.kl and what it `use`s, transitively: 65 modules): the whole compiler: the front
+- `klc` (klk/main.kl and what it `use`s, transitively: 66 modules): the whole compiler: the front
   end, names, the checker, the ownership stages, mono, instcheck, lower, debuginfo, build,
   cheader, testrun and pipeline; and buildid (its build ID, D2).
-- `klc-tools` (klk/tools.kl, 106 modules): every module of `klc` but main.kl (it reaches them by
+- `klc-tools` (klk/tools.kl, 107 modules): every module of `klc` but main.kl (it reaches them by
   `use`, through the tools' own modules and pipeline.kl), plus the tools-only modules: the hidden
   dumps (dumpcmd, which runs them; dump, the syntax tree's printer; dumphir, names' table and hook
   A; dumpide, the language server's index; hirio, the program at hooks B to D), klfmt (the
@@ -68,6 +68,11 @@ What lives where:
   printers; `fnv` and `hex16` (a digest) serve only the tools and the dumps (dump, lsp_base, dumphir,
   hirio, dumpcmd), and are kept here beside the other text helpers (P4 split dump.kl into
   textfmt.kl and the printers, which stay in dump.kl).
+- targets.kl is in both: the table of the targets klc builds for (name, processor, hosted or not,
+  default `--mmio`, LLVM layout and triple) and the only place that says what a target's name means
+  (SELF_HOSTING_PLAN §150). A new target is a row and, for a new processor, a variant of `Arch`,
+  whose matches in lower.kl then don't compile until each says what it does. A leaf (it uses only
+  `os`).
 - trimtext.kl is in both: its `trim` helpers serve the text around a place (quick fixes and
   messages in names.kl, check.kl and moves.kl) and `doc` (markdown.kl, doc.kl, doctest.kl). It uses
   nothing (P7: the compiler loaded all of markdown.kl for these helpers before).
@@ -596,7 +601,7 @@ The switches for klc's own tests change what klc does, so nothing but a test set
 |---|---|---|---|
 | `KLK_BRIDGE_FAULT=REASON` | pipeline.kl `bridge` | the bridge reports REASON as if a guard had failed, so the internal error's paths (build, check, test, the editor) run | tests/suite.rs, tests/lsp/mod.rs |
 | `KLK_EXPR_SHIFT=N` | ast.kl `expr_shift` | the syntax tree's expression chunks are 2^N (4 to 20; default 16): no output changes, only the memory | by hand (stages.py's retired `chunks` form) |
-| `KLK_PHASES=1` | pipeline.kl `phase`, `phase_note` | each phase's end, the clock and VmRSS/VmHWM on stderr (SH4-4's memory measurements) | fixedpoint.sh (stage 2), by hand |
+| `KLK_PHASES=1` | pipeline.kl `phase`, `phase_note` | each phase's end, the clock and VmRSS/VmHWM (without /proc: `ru_maxrss`) on stderr (SH4-4's memory measurements) | fixedpoint.sh (stage 2), by hand |
 | `KLC_NO_I_LIBS=1`, `KLC_NO_J_LIBS=1` | pipeline.kl, dumpcmd.kl, doc.kl, genboard.kl (modules.kl `Env.no_i`, `no_j`) | the loader leaves out milestone I's modules (ops, num, fixed, iter), or J's library regions (libregions.kl: the iterator methods that take closures) | oracle.py's loader forms; `KLC_NO_J_LIBS` also tests/unitmisc.rs |
 | `KLC_PRIVATE_FIELDS=1` | collect.kl `private_fields`: `collect` (names.kl `Names.closed_fields`) and doc.kl `Set.closed` | private fields are checked: a field without `pub` can be named only in its struct's module (PF1, SELF_HOSTING_PLAN §148). Off, `pub` on a field is accepted and does nothing. Not in `HELP_ENV`: it goes at the flag day (PF3). The language server's hover, completion, rename and fixes, and `klc doc`, follow it (PF2, §155) | tests (`// klc-env:`: suite.rs, expect.py, lspgold.py, sh6.py) |
 | `KLK_LINT_SPOIL=NAME` | lint.kl `round_fixes` | `lint --fix`: each file's first fix of lint NAME gets a stray `@`, so it fails and the others must still go in | tests/lint (`// lint-env:`) |
@@ -611,7 +616,8 @@ The switches for klc's own tests change what klc does, so nothing but a test set
 | `KLK_PINNED` | pipeline.kl, dumpcmd.kl | nothing (as `--pinned`, kept for scripts) | old scripts |
 
 The variables a user may set: `KLC_HOST` (main.kl, tools.kl, build.kl, doctest.kl), `KLC_CLANG`,
-`KLC_KLAUSSCPU_CLANG`, `KLAUSSCPU_LLVM_BIN`, `KLC_AR` and `KLC_KLAUSSCPU_RUNTIME` (build.kl),
+`KLC_KLAUSSCPU_CLANG`, `KLAUSSCPU_LLVM_BIN`, `KLC_AR` and `KLC_KLAUSSCPU_RUNTIME` (build.kl;
+on a Mac `KLC_CLANG` defaults to PATH's clang, else /usr/bin/clang),
 `KLC_KLAUSSCC` (testrun.kl; default target/release/klausscc of the klausscc checkout beside the kl checkout, else `klausscc` on PATH), `KLK_LIB` (modules.kl and its callers, as `--libdir`), `TMPDIR`
 (the scratch directory for every `klc-` temporary directory, lib/process.kl `tmp_dir`: absolute paths only, else /tmp; also spill.kl's, as `--spill-dir`, and the language server's last fallback in lsp_base.kl `library_dir`), `PATH` (build.kl `llvm_bin`, on the board: the first directory with a `clang`), and for the language server `KLC_LSP_LOG` and `KLC_LSP_LOG_MAX`
 (lsp_log.kl), `KLK_LSP_WATCHDOG` (super.kl) and `XDG_CACHE_HOME`/`HOME` (lsp_base.kl

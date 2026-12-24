@@ -744,7 +744,7 @@ out| needless_var_self clarity warn
 
 == lint-cli --target z80 x.kl
 status 2
-err| klc lint: unknown target `z80` (x86_64-linux, klausscpu-linux or klausscpu-none)
+err| klc lint: unknown target `z80` (x86_64-linux, klausscpu-linux, arm64-macos or klausscpu-none)
 err| usage: klc lint [-A NAME|GROUP]... [-W NAME|GROUP]... [-D NAME|GROUP|warnings]... [--fix]
 err|                 [--config FILE] [--target TARGET] [--mmio linux|mock] (FILE.kl... | --lib)
 err|        klc lint --list            the lints: name, group, default level, one line each
@@ -757,18 +757,18 @@ err| 162 |         for i in 0..self.len {
 err|     |         ^^^^^^^^^^^^^^^^^^^^
 err|   = help: write `for x in self` (or `self.iter()` for views of the elements): no index to get wrong, and no bounds check
 err|   = note: lint `needless_range_loop` (style)
-err| lib/process.kl:181:9: error: the index is only used to read `xs[..]`: iterate over `xs` instead
-err| 181 |         for i in 0..xs.len {
+err| lib/process.kl:180:9: error: the index is only used to read `xs[..]`: iterate over `xs` instead
+err| 180 |         for i in 0..xs.len {
 err|     |         ^^^^^^^^^^^^^^^^^^
 err|   = help: write `for x in xs` (or `xs.iter()` for views of the elements): no index to get wrong, and no bounds check
 err|   = note: lint `needless_range_loop` (style)
-err| lib/process.kl:309:5: error: the index is only used to read `prefix[..]`: iterate over `prefix` instead
-err| 309 |     for i in 0..prefix.len {
+err| lib/process.kl:308:5: error: the index is only used to read `prefix[..]`: iterate over `prefix` instead
+err| 308 |     for i in 0..prefix.len {
 err|     |     ^^^^^^^^^^^^^^^^^^^^^^
 err|   = help: write `for x in prefix` (or `prefix.iter()` for views of the elements): no index to get wrong, and no bounds check
 err|   = note: lint `needless_range_loop` (style)
-err| lib/process.kl:314:5: error: the index is only used to read `suffix[..]`: iterate over `suffix` instead
-err| 314 |     for i in 0..suffix.len {
+err| lib/process.kl:313:5: error: the index is only used to read `suffix[..]`: iterate over `suffix` instead
+err| 313 |     for i in 0..suffix.len {
 err|     |     ^^^^^^^^^^^^^^^^^^^^^^
 err|   = help: write `for x in suffix` (or `suffix.iter()` for views of the elements): no index to get wrong, and no bounds check
 err|   = note: lint `needless_range_loop` (style)
@@ -777,18 +777,18 @@ err| 80 |     for i in 0..s.len {
 err|    |     ^^^^^^^^^^^^^^^^^
 err|   = help: write `for x in s` (or `s.iter()` for views of the elements): no index to get wrong, and no bounds check
 err|   = note: lint `needless_range_loop` (style)
-err| lib/child.kl:144:9: error: the index is only used to read `xs[..]`: iterate over `xs` instead
-err| 144 |         for i in 0..xs.len {
+err| lib/child.kl:143:9: error: the index is only used to read `xs[..]`: iterate over `xs` instead
+err| 143 |         for i in 0..xs.len {
 err|     |         ^^^^^^^^^^^^^^^^^^
 err|   = help: write `for x in xs` (or `xs.iter()` for views of the elements): no index to get wrong, and no bounds check
 err|   = note: lint `needless_range_loop` (style)
-err| lib/child.kl:156:9: error: the index is only used to read `name[..]`: iterate over `name` instead
-err| 156 |         for i in 0..name.len {
+err| lib/child.kl:155:9: error: the index is only used to read `name[..]`: iterate over `name` instead
+err| 155 |         for i in 0..name.len {
 err|     |         ^^^^^^^^^^^^^^^^^^^^
 err|   = help: write `for x in name` (or `name.iter()` for views of the elements): no index to get wrong, and no bounds check
 err|   = note: lint `needless_range_loop` (style)
-err| lib/child.kl:174:9: error: the index is only used to read `name[..]`: iterate over `name` instead
-err| 174 |         for i in 0..name.len {
+err| lib/child.kl:173:9: error: the index is only used to read `name[..]`: iterate over `name` instead
+err| 173 |         for i in 0..name.len {
 err|     |         ^^^^^^^^^^^^^^^^^^^^
 err|   = help: write `for x in name` (or `name.iter()` for views of the elements): no index to get wrong, and no bounds check
 err|   = note: lint `needless_range_loop` (style)

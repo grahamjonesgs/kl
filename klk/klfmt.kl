@@ -43,7 +43,7 @@
 //!
 //! Relies on: lexer.kl (tokens and comments), parser.kl (`Role`, and only to refuse a file with
 //! syntax errors), dump.kl (`dtok`), textfmt.kl (lossy path text), paths/fs/process for the files
-//! `run` formats, spill.kl (`unwritten`: a failed write to standard output said).
+//! `run` formats, spill.kl (`unwritten`: a failed write to standard output said; `new_file`).
 use os;
 use child;
 use fs;
@@ -63,11 +63,9 @@ use textfmt;
 use paths;
 use spill;
 
-extern fn open(path: *const u8, flags: i32, ...) -> i32;
 extern fn fchmod(fd: i32, mode: u32) -> i32;
 extern fn fchown(fd: i32, uid: u32, gid: u32) -> i32;
 extern fn fsync(fd: i32) -> i32;
-extern fn getpid() -> i32;
 extern fn access(path: *const u8, mode: i32) -> i32;
 extern fn __errno_location() -> *raw i32;
 
@@ -75,12 +73,6 @@ extern fn __errno_location() -> *raw i32;
 let INDENT: i64 = 4;
 /// Columns a tab advances to (a multiple of), when columns are measured.
 let TAB: i64 = 4;
-
-/// The open(2) flags (the same numbers on x86-64 and the board's asm-generic).
-let O_WRONLY: i32 = 1;
-let O_CREAT: i32 = 64;
-let O_EXCL: i32 = 128;
-let O_CLOEXEC: i32 = 524288;
 
 /// Why a text wasn't formatted (`format_text`, `format_with`).
 pub enum FmtError {
@@ -1837,8 +1829,8 @@ pub fn write_back(path: str, text: str, expect: Option<str>) -> Result<(), Strin
     write_atomically(real[..], text, &meta, expect)
 }
 
-/// Write `text` to `path` through a new temporary file next to it (created
-/// exclusively, so nothing planted there is followed), given the file's
+/// Write `text` to `path` through a new temporary file next to it, `.NAME.klc-fmt-XXXXXX.tmp`
+/// (spill.kl `new_file`: created exclusively, so nothing planted there is followed), given the file's
 /// permissions and, if it may, its owner and group, synced, then renamed over
 /// it, unless the file no longer holds `expect` (if given), read again after the sync. The
 /// temporary file is removed on an error.
@@ -1852,15 +1844,10 @@ fn write_atomically(path: str, text: str, meta: *const fs.Meta, expect: Option<s
     let dir = if slash < 0 { "." } else if slash == 0 { "/" } else { path[..slash] };
     // (The name with U+FFFD for a byte that isn't UTF-8: `shown`.)
     let name = shown(path[slash + 1..]);
-    let pid = unsafe { getpid() };
-    let tmp = paths.join(dir, format(".", name, ".klc-fmt-", pid, ".tmp")[..]);
-    let cp = c.string(tmp[..]);
-    let fd = unsafe { open(c.ptr(cp), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 384 as u32) };
-    let e0 = errno();
-    free(cp);
-    if fd < 0 {
-        return Err(io_err(e0));
-    }
+    let (fd, tmp) = match spill.new_file(paths.join(dir, format(".", name, ".klc-fmt-")[..])[..], ".tmp") {
+        Ok(f) => f,
+        Err(e) => return Err(fs.io_text(e)),
+    };
     var r: Result<(), String> = Ok(());
     if let Err(e) = child.write_all(fd as i64, text) {
         r = Err(fs.io_text(e));

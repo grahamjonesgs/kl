@@ -3,9 +3,10 @@
 self-contained web page: a chapter sidebar, Kl syntax colouring, and the test
 labels of each example (from its fenced block's info string, the same one
 the test suite reads; see tests/guide/mod.rs).  Default OUT: target/guide.html.
-After the chapters come appendices (EXTRAS): the design plan and the VS Code
-extension's README, whose code blocks are shown without test labels; then the
-library reference, which `klc doc --lib --fragment` writes (milestone G).
+After the chapters come appendices (EXTRAS): the guide's own (docs/guide, its
+examples labelled as a chapter's); the open items, the design plan and the VS
+Code extension's README, whose code blocks are shown without test labels; then
+the library reference, which `klc doc --lib --fragment` writes (milestone G).
 The klc used is $KLC if set, else the repository's build/klc (made by
 bootstrap/build.sh; the script stops if it is missing).
 
@@ -34,10 +35,12 @@ def chapter_files():
 
 
 # Appendices after the chapters: (letter, file, title in the sidebar).
+# (Those under docs/guide are part of the guide, their examples tested as a chapter's.)
 EXTRAS = [
-    ("A", "OPEN_ITEMS.md", "Open items"),
-    ("B", "KL_LANGUAGE_PLAN.md", "The design plan"),
-    ("C", "editors/vscode/README.md", "The VS Code extension"),
+    ("A", "docs/guide/appendix-lifetimes.md", "Lifetimes, rarely needed"),
+    ("B", "OPEN_ITEMS.md", "Open items"),
+    ("C", "KL_LANGUAGE_PLAN.md", "The design plan"),
+    ("D", "editors/vscode/README.md", "The VS Code extension"),
 ]
 
 
@@ -124,6 +127,10 @@ def chapter_html(idx, path, slugs, pre=None, base="docs/guide", tested=True):
         if mm:
             tgt = f"c{mm.group(1)}"
             return f'href="#{tgt}-{mm.group(2)}"' if mm.group(2) else f'href="#{tgt}"'
+        for letter, rel, _ in EXTRAS:
+            name, _, anchor = href.partition("#")
+            if rel == "docs/guide/" + name:
+                return f'href="#x{letter}-{anchor}"' if anchor else f'href="#x{letter}"'
         if href.startswith("#"):
             return f'href="#{pre}-{href[1:]}"'
         if re.match(r"^[\w./-]+$", href) and not href.startswith("http"):
@@ -208,12 +215,15 @@ def main():
     for letter, rel, nav_title in EXTRAS:
         p = ROOT / rel
         parent = pathlib.Path(rel).parent.as_posix()
-        _, sec = chapter_html(0, p, None, pre=f"x{letter}", tested=False,
+        tested = rel.startswith("docs/guide/")
+        _, sec = chapter_html(0, p, None, pre=f"x{letter}", tested=tested,
                               base="" if parent == "." else parent)
-        note = (f'<p class="appendix-note">Appendix {letter}: <code>{html.escape(rel)}</code> from the kl '
-                f'repository, as it stands; its code is not tested by the test suite.</p>')
-        extras.append((letter, nav_title, sec.replace(">", ">" + note, 1)))
-    extras.append(("D", "Library reference", library_reference("D")))
+        if not tested:
+            note = (f'<p class="appendix-note">Appendix {letter}: <code>{html.escape(rel)}</code> from the kl '
+                    f'repository, as it stands; its code is not tested by the test suite.</p>')
+            sec = sec.replace(">", ">" + note, 1)
+        extras.append((letter, nav_title, sec))
+    extras.append(("E", "Library reference", library_reference("E")))
     nav += '<li class="navsep" aria-hidden="true"></li>' + "".join(
         f'<li><a href="#x{l}"><span class="num">{l}</span><span>{html.escape(t)}</span></a></li>'
         for l, t, _ in extras)

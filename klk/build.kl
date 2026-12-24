@@ -4,7 +4,7 @@
 //! `link(opts, ir, klrt, process_, header)` writes the program's IR (an
 //! `lower.Ir`, from lower.kl) to a temporary directory and runs clang:
 //! for the hosted targets (x86_64-linux on the PC, klausscpu-linux
-//! through klausscpu-runtime's `klausscpu-clang` wrapper) `hosted`; clang and
+//! through klausscpu-runtime's `klausscpu-clang` wrapper, arm64-macos on a Mac) `hosted`; clang and
 //! ld.lld with klausscpu-runtime's start-up code and picolibc for bare metal
 //! (klausscpu-none) `baremetal`; and `--lib`'s archive and C header (`library`,
 //! `header_path`). `Opts` is the build's options (target, output, optimisation,
@@ -14,7 +14,7 @@
 //! options and the error messages are those of the retired Rust klc's driver
 //! (`klk:` for `klc:`).
 //!
-//! `host` stops klc on a machine that is neither host (`host_known` says which, for a caller that
+//! `host` stops klc on a machine that is no host (`host_known` says which, for a caller that
 //! must go on).
 //!
 //! Callers: pipeline.kl (`link`, `host`, `LIB_BAREMETAL`), testrun.kl, doctest.kl, super.kl.
@@ -26,6 +26,7 @@ use process;
 use lower;
 use textfmt;
 use fs;
+use targets.{HOST_LIST, is_host_name, is_hosted, is_board_linux, is_macos};
 
 /// The build's options (the fields `klk build` takes).
 pub struct Opts {
@@ -77,60 +78,85 @@ impl Tmp {
     }
 }
 
-/// The machine klk runs on: `x86_64-linux` or `klausscpu-linux` (`host_known`). On any other
+/// The machine klk runs on: `x86_64-linux`, `klausscpu-linux` or `arm64-macos` (`host_known`). On any other
 /// machine klk stops: a message naming the machine, exit status 2.
 pub fn host() -> String {
     match host_known() {
         Ok(h) => h,
         Err(m) => {
-            os.eprint("klc: this machine is `", m, "`: klc runs on x86_64 Linux (the PC) and on the board's Linux (klausscpu); set KLC_HOST to x86_64-linux or klausscpu-linux to say which this is\n");
+            os.eprint("klc: this machine is `", m, "`: klc runs on x86_64 Linux (the PC), on the board's Linux (klausscpu) and on macOS (arm64); set KLC_HOST to ", HOST_LIST, " to say which this is\n");
             os.exit(2);
         }
     }
 }
 
 /// The machine klk runs on: `KLC_HOST` if it names a host (it pretends to be the other one,
-/// SH6c), else the kernel's `arch` (`/proc/sys/kernel/arch`, else `uname -m`) as
-/// `host_of_machine` reads it. Err: the machine's name (`unknown` if neither says), which is
-/// neither host.
+/// SH6c), else the kernel's name and `arch` (`/proc/sys/kernel/arch`, which only Linux has, else
+/// `uname -sm`) as `host_of_machine` reads them. Err: the machine's name (`unknown` if neither
+/// says; with the system's before it when that isn't Linux), which is no host.
 pub fn host_known() -> Result<String, String> {
     if let Some(h) = os.getenv("KLC_HOST") {
-        if h == "x86_64-linux" || h == "klausscpu-linux" {
+        if is_host_name(h) {
             return Ok(format(h));
         }
     }
+    var system = format("Linux");
     var arch: String = [];
     if let Ok(t) = os.read_file("/proc/sys/kernel/arch") {
         arch = t;
-    } else if let Ok(o) = process.Command.new("uname").arg("-m").output() {
-        arch = o.stdout;
+    } else {
+        let said = uname();
+        let both = trim(said[..]);
+        var k = 0;
+        while k < both.len && both[k] != ' ' {
+            k += 1;
+        }
+        system = format(both[..k]);
+        arch = format(trim(both[if k < both.len { k + 1 } else { k }..]));
     }
     let m = trim(arch[..]);
-    match host_of_machine(m) {
+    match host_of_machine(system[..], m) {
         Some(h) => Ok(format(h)),
-        None => Err(if m.len == 0 { format("unknown") } else { format(m) }),
+        None => Err(if m.len == 0 { format("unknown") } else if system == "Linux" { format(m) } else { format(system, " ", m) }),
     }
 }
 
-/// The host a machine name (`uname -m`) means: `x86_64` the PC's x86_64-linux, `klausscpu` the
-/// board's klausscpu-linux; None for any other (an Arm or RISC-V machine was once taken for the
-/// board).
-fn host_of_machine(m: str) -> Option<str<'static>> {
-    if m == "x86_64" {
+/// What `uname -sm` prints (`Darwin arm64`), "" if there is none: the one on PATH, else
+/// /usr/bin/uname (a Mac's).
+fn uname() -> String {
+    for prog in ["uname", "/usr/bin/uname"] {
+        if let Ok(o) = process.Command.new(prog).arg("-sm").output() {
+            return o.stdout;
+        }
+    }
+    []
+}
+
+/// The host a system's and a machine's name (`uname -s` and `-m`) mean: under Linux `x86_64` the
+/// PC's x86_64-linux and `klausscpu` the board's klausscpu-linux, under macOS (`Darwin`) `arm64`
+/// arm64-macos; None for any other (an Arm or RISC-V machine was once taken for the board; a Mac
+/// says x86_64 to a program Rosetta runs, which no klc is).
+fn host_of_machine(system: str, m: str) -> Option<str<'static>> {
+    if system == "Linux" && m == "x86_64" {
         Some("x86_64-linux")
-    } else if m == "klausscpu" {
+    } else if system == "Linux" && m == "klausscpu" {
         Some("klausscpu-linux")
+    } else if system == "Darwin" && m == "arm64" {
+        Some("arm64-macos")
     } else {
         None
     }
 }
 
 test fn machines_and_hosts() {
-    assert_eq(host_of_machine("x86_64"), Some("x86_64-linux"));
-    assert_eq(host_of_machine("klausscpu"), Some("klausscpu-linux"));
-    assert(host_of_machine("aarch64").is_none());
-    assert(host_of_machine("riscv64").is_none());
-    assert(host_of_machine("").is_none());
+    assert_eq(host_of_machine("Linux", "x86_64"), Some("x86_64-linux"));
+    assert_eq(host_of_machine("Linux", "klausscpu"), Some("klausscpu-linux"));
+    assert_eq(host_of_machine("Darwin", "arm64"), Some("arm64-macos"));
+    assert(host_of_machine("Darwin", "x86_64").is_none());
+    assert(host_of_machine("Linux", "arm64").is_none());
+    assert(host_of_machine("Linux", "aarch64").is_none());
+    assert(host_of_machine("Linux", "riscv64").is_none());
+    assert(host_of_machine("", "").is_none());
 }
 
 /// `s` without trailing white space.
@@ -147,7 +173,15 @@ fn trim(s: str) -> str {
 /// (`clang_for`).
 fn on_board() -> bool {
     match host_known() {
-        Ok(h) => h == "klausscpu-linux",
+        Ok(h) => is_board_linux(h[..]),
+        Err(_) => false,
+    }
+}
+
+/// Is klc on a Mac?
+fn on_mac() -> bool {
+    match host_known() {
+        Ok(h) => is_macos(h[..]),
         Err(_) => false,
     }
 }
@@ -207,21 +241,28 @@ fn llvm_bin(o: *const Opts) -> String {
                 return d;
             }
         }
-        if let Some(p) = os.getenv("PATH") {
-            var s = 0;
-            for i in 0..p.len + 1 {
-                if i == p.len || p[i] == ':' {
-                    let d = p[s..i];
-                    if d.len > 0 && process.is_file(format(d, "/clang")[..]) {
-                        return format(d);
-                    }
-                    s = i + 1;
-                }
-            }
+        if let Some(d) = path_dir("clang") {
+            return d;
         }
         return format("/opt/llvm/bin");
     }
     format(repo(o), "/../klausscpu-llvm/build/bin")
+}
+
+/// The first directory on PATH with a file `prog`.
+fn path_dir(prog: str) -> Option<String> {
+    let p = os.getenv("PATH")?;
+    var s = 0;
+    for i in 0..p.len + 1 {
+        if i == p.len || p[i] == ':' {
+            let d = p[s..i];
+            if d.len > 0 && process.is_file(format(d, "/", prog)[..]) {
+                return Some(format(d));
+            }
+            s = i + 1;
+        }
+    }
+    None
 }
 
 fn dir_of(p: str) -> String {
@@ -236,16 +277,42 @@ fn dir_of(p: str) -> String {
 fn clang_for(o: *const Opts) -> Result<String, String> {
     // (klausscpu-linux off the board first: only a build for this machine's own target needs to
     // know the machine, `host`.)
-    if o.target == "klausscpu-linux" && !on_board() {
+    if is_board_linux(o.target[..]) && !on_board() {
         return Ok(match os.getenv("KLC_KLAUSSCPU_CLANG") {
             Some(c) => format(c),
             None => format(runtime_dir(o).unwrap_or([]), "/linux/rustc/klausscpu-clang"),
         });
     }
+    if is_macos(o.target[..]) && !on_mac() {
+        return Err(format("klc: a program for arm64-macos is linked on a Mac, with Apple's clang and libraries: run `klc build` there, or write its LLVM IR here with --emit-ll"));
+    }
     if o.target == host() {
-        return Ok(format(os.getenv("KLC_CLANG").unwrap_or("clang")));
+        if let Some(c) = os.getenv("KLC_CLANG") {
+            return Ok(format(c));
+        }
+        return Ok(if is_macos(o.target[..]) { apple_tool("clang") } else { format("clang") });
+    }
+    if on_mac() {
+        return Err(format("klc: this klc runs on a Mac, which has no x86_64-linux toolchain: build for `--target arm64-macos`, or write the LLVM IR with --emit-ll"));
     }
     Err(format("klc: this klc runs on the board, which has no x86_64 toolchain: build for `--target klausscpu-linux` (the default) or `klausscpu-none`"))
+}
+
+/// Apple's program `prog` (clang, ar) on a Mac: the one on PATH, else /usr/bin's, which runs the
+/// one of the Xcode or command-line tools chosen as `xcrun` does, and gives clang its SDK (the
+/// clang that `xcrun --find` names, run by its path, has none).
+fn apple_tool(prog: str) -> String {
+    if path_dir(prog).is_none() { format("/usr/bin/", prog) } else { format(prog) }
+}
+
+/// The target clang compiles and links for on a Mac: programs run on macOS 14 and later.
+let MACOS_TARGET: str = "arm64-apple-macosx14";
+
+/// A hosted build's clang command: on a Mac for `MACOS_TARGET`; the board's and the PC's clang are
+/// for their machine as they are.
+fn clang_cmd(o: *const Opts, clang: str) -> process.Command {
+    let cmd = process.Command.new(clang);
+    if is_macos(o.target[..]) { cmd.arg("-target").arg(MACOS_TARGET) } else { cmd }
 }
 
 fn absolute(p: str) -> String {
@@ -291,12 +358,25 @@ fn no_checkout_hint(prog: str) -> str {
     ""
 }
 
-/// Run a hosted build's clang; an error names it.
-fn run_clang(cmd: process.Command, clang: str) -> Result<(), String> {
+/// Why clang failed on a Mac, if it is that Apple's tools aren't installed: /usr/bin/clang is
+/// there all the same, and only says so.
+fn no_apple_tools() -> str<'static> {
+    if os.getenv("KLC_CLANG").is_none() {
+        if let Ok(r) = process.Command.new("/usr/bin/xcrun").arg("--find").arg("clang").output() {
+            if !r.status.success() {
+                return "\n  Apple's command-line tools aren't installed, or not where `xcode-select -p` says: `xcode-select --install` installs them; or set KLC_CLANG";
+            }
+        }
+    }
+    ""
+}
+
+/// Run a hosted build's clang (for `target`); an error names it.
+fn run_clang(cmd: process.Command, clang: str, target: str) -> Result<(), String> {
     match cmd.status() {
         Ok(s) => {
             if !s.success() {
-                return Err(format("klc: ", clang, " failed (", status_text(s), ")"));
+                return Err(format("klc: ", clang, " failed (", status_text(s), ")", if is_macos(target) { no_apple_tools() } else { "" }));
             }
             Ok(())
         }
@@ -305,6 +385,10 @@ fn run_clang(cmd: process.Command, clang: str) -> Result<(), String> {
             if let os.ErrorKind.NotFound = e.kind() {
                 if on_board() {
                     hint = if os.getenv("KLC_CLANG").is_some() { " (KLC_CLANG names it; klc on the board runs the board's clang, /opt/llvm/bin/clang)" } else { " (klc on the board runs the board's clang, /opt/llvm/bin/clang: put it on PATH, as login shells do, or set KLC_CLANG)" };
+                } else if is_macos(target) {
+                    hint = if os.getenv("KLC_CLANG").is_some() { " (KLC_CLANG names it)" } else { " (klc on a Mac runs Apple's clang: `xcode-select --install` installs it; or set KLC_CLANG)" };
+                } else if on_mac() {
+                    return Err(format("klc: can't run ", clang, ": ", io_text(e), " (it builds for ", target, "; a program for this Mac is built with `--target arm64-macos`)"));
                 } else {
                     hint = no_checkout_hint(clang);
                 }
@@ -370,7 +454,7 @@ fn c_object(k: i64, c: str) -> String {
     format("c", k, "-", stem, ".o")
 }
 
-pub let LIB_BAREMETAL: str = "klc: a library for C (--lib) is for x86_64-linux and klausscpu-linux, not bare metal (klausscpu-none)\n  a bare-metal C program starts in klausscpu-runtime's crt0, which runs no constructors (Kl's runtime couldn't set itself up) and halts\n  when main returns (no leak report); a bare-metal Kl program calls C instead: build it with `fn main` and give klc the C files";
+pub let LIB_BAREMETAL: str = "klc: a library for C (--lib) is for x86_64-linux, klausscpu-linux and arm64-macos, not bare metal (klausscpu-none)\n  a bare-metal C program starts in klausscpu-runtime's crt0, which runs no constructors (Kl's runtime couldn't set itself up) and halts\n  when main returns (no leak report); a bare-metal Kl program calls C instead: build it with `fn main` and give klc the C files";
 
 /// `klc build` from the IR on: the program's executable (or `--lib`'s
 /// archive and header) at `o.output`. `process_`: the program loads
@@ -388,7 +472,7 @@ pub fn link(o: *const Opts, ir: *const lower.Ir, klrt: str, process_: bool, head
     }
     // Check the toolchain before writing anything.
     var clang: String = [];
-    if o.target != "klausscpu-none" {
+    if is_hosted(o.target[..]) {
         clang = clang_for(o)?;
     }
     var t = Tmp.new()?;
@@ -402,7 +486,7 @@ pub fn link(o: *const Opts, ir: *const lower.Ir, klrt: str, process_: bool, head
         t.remove();
         return Err(format("klc: ", io_text(e)));
     }
-    let r = if o.target == "klausscpu-none" {
+    let r = if !is_hosted(o.target[..]) {
         baremetal(o, &t, ll[..], rt[..], ir.uses_double(), ir.uses_atomics())
     } else if o.lib {
         library(o, &t, clang[..], ll[..], rt[..], process_, header)
@@ -419,18 +503,28 @@ fn hosted(o: *const Opts, t: *Tmp, clang: str, ll: str, rt: str, process_: bool,
     var objects: [dyn]String = [];
     for k in 0..o.c_files.len {
         let ob = t.path(c_object(k, o.c_files[k][..])[..]);
-        var cmd = process.Command.new(clang).arg(format("-O", o.opt)[..]).arg("-c").arg(o.c_files[k][..]).arg("-o").arg(ob[..]);
+        var cmd = clang_cmd(o, clang).arg(format("-O", o.opt)[..]).arg("-c").arg(o.c_files[k][..]).arg("-o").arg(ob[..]);
         if o.debug {
             cmd = cmd.arg("-g");
         }
-        run_clang(cmd, clang)?;
+        run_clang(cmd, clang, o.target[..])?;
         objects.push(ob);
     }
-    var cmd = process.Command.new(clang).arg(format("-O", o.opt)[..]).arg("-Wno-unknown-warning-option").arg("-Wno-gcc-install-dir-libstdcxx").arg(ll).arg(rt);
+    var cmd = clang_cmd(o, clang).arg(format("-O", o.opt)[..]).arg("-Wno-unknown-warning-option").arg("-Wno-gcc-install-dir-libstdcxx").arg(ll).arg(rt);
     cmd = args_of(cmd, objects[..]);
     cmd = cmd.arg("-o").arg(o.output[..]);
     cmd = args_of(cmd, runtime_defines(o, process_)[..]);
-    if o.target == "klausscpu-linux" {
+    if is_macos(o.target[..]) {
+        // (The IR's triple has the minor version, which clang would warn of.)
+        cmd = cmd.arg("-Wno-override-module");
+        if o.debug {
+            // (A Mach-O program holds no debug information, only the names of the objects that do,
+            // which are temporary here: with -g on the link clang runs dsymutil, which gathers it
+            // in OUTPUT.dSYM, where lldb finds it.)
+            cmd = cmd.arg("-g");
+        }
+    }
+    if is_board_linux(o.target[..]) {
         // (KF4: a section per function, so that lld can place the thunks
         // of short calls, ±512 KiB, between them.)
         cmd = cmd.arg("-static").arg("-ffunction-sections");
@@ -443,7 +537,49 @@ fn hosted(o: *const Opts, t: *Tmp, clang: str, ll: str, rt: str, process_: bool,
     if double && !has_m {
         cmd = cmd.arg("-lm");
     }
-    run_clang(cmd, clang)
+    run_clang(cmd, clang, o.target[..])
+}
+
+/// Removes the program `exe` that `link` made in a temporary directory, and on a Mac its debug
+/// information (`exe.dSYM`, a directory: `hosted`).
+pub fn remove_program(exe: str) {
+    let _ = os.remove(exe);
+    let d = format(exe, ".dSYM");
+    if process.is_dir(d[..]) {
+        remove_tree(d[..]);
+    }
+}
+
+/// Removes the directory `dir` and what is in it (a link itself, not what it names).
+fn remove_tree(dir: str) {
+    if let Ok(es) = fs.read_dir(dir) {
+        for e in es.iter() {
+            let p = format(dir, "/", e.name);
+            if let fs.FileKind.Dir = e.kind {
+                remove_tree(p[..]);
+            } else {
+                let _ = os.remove(p[..]);
+            }
+        }
+    }
+    let _ = process.remove_dir(dir);
+}
+
+test fn removes_a_program() {
+    let dir = process.temp_dir("klc-test-").unwrap();
+    let exe = format(dir, "/prog");
+    // (A program without a .dSYM, then one with: the directory is empty after each.)
+    assert(os.write_file(exe[..], "x").is_ok());
+    remove_program(exe[..]);
+    assert(!os.exists(exe[..]));
+    assert(os.write_file(exe[..], "x").is_ok());
+    let made = process.Command.new("mkdir").arg("-p").arg(format(exe, ".dSYM/Contents/Resources/DWARF")[..]).status();
+    assert(made.is_ok() && made.unwrap().success());
+    assert(os.write_file(format(exe, ".dSYM/Contents/Info.plist")[..], "x").is_ok());
+    assert(os.write_file(format(exe, ".dSYM/Contents/Resources/DWARF/prog")[..], "x").is_ok());
+    remove_program(exe[..]);
+    assert(!os.exists(format(exe, ".dSYM")[..]));
+    assert(process.remove_dir(dir[..]).is_ok());
 }
 
 fn contains(s: str, w: str) -> bool {
@@ -463,23 +599,23 @@ fn contains(s: str, w: str) -> bool {
 fn library(o: *const Opts, t: *Tmp, clang: str, ll: str, rt: str, process_: bool, header: str) -> Result<(), String> {
     var objects: [dyn]String = [];
     let prog = t.path("prog.o");
-    run_clang(process.Command.new(clang).arg(format("-O", o.opt)[..]).arg("-Wno-override-module").arg("-c").arg(ll).arg("-o").arg(prog[..]), clang)?;
+    run_clang(clang_cmd(o, clang).arg(format("-O", o.opt)[..]).arg("-Wno-override-module").arg("-c").arg(ll).arg("-o").arg(prog[..]), clang, o.target[..])?;
     objects.push(prog);
     let rto = t.path("klrt.o");
-    var cmd = process.Command.new(clang).arg(format("-O", o.opt)[..]).arg("-c").arg(rt).arg("-o").arg(rto[..]);
+    var cmd = clang_cmd(o, clang).arg(format("-O", o.opt)[..]).arg("-c").arg(rt).arg("-o").arg(rto[..]);
     cmd = args_of(cmd, runtime_defines(o, process_)[..]);
     if o.debug {
         cmd = cmd.arg("-g");
     }
-    run_clang(cmd, clang)?;
+    run_clang(cmd, clang, o.target[..])?;
     objects.push(rto);
     for k in 0..o.c_files.len {
         let ob = t.path(c_object(k, o.c_files[k][..])[..]);
-        var c2 = process.Command.new(clang).arg(format("-O", o.opt)[..]).arg("-c").arg(o.c_files[k][..]).arg("-o").arg(ob[..]);
+        var c2 = clang_cmd(o, clang).arg(format("-O", o.opt)[..]).arg("-c").arg(o.c_files[k][..]).arg("-o").arg(ob[..]);
         if o.debug {
             c2 = c2.arg("-g");
         }
-        run_clang(c2, clang)?;
+        run_clang(c2, clang, o.target[..])?;
         objects.push(ob);
     }
     // `ar` adds to an archive that is there: start afresh.
@@ -540,6 +676,10 @@ fn header_path(out: str) -> String {
 fn archiver(o: *const Opts) -> String {
     if let Some(a) = os.getenv("KLC_AR") {
         return format(a);
+    }
+    if is_macos(o.target[..]) {
+        // (Apple's: the KlaussCPU LLVM's needn't write the index Apple's linker wants.)
+        return apple_tool("ar");
     }
     let l = format(llvm_bin(o), "/llvm-ar");
     if process.is_file(l[..]) {

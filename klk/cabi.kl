@@ -3,7 +3,8 @@
 //! Stage: names and check. Decides which types may cross to C (`problem`, by
 //! `Pos`: parameter or result), which symbol names C code may not be given
 //! (`reserved`), the runtime's libc and libm name lists (`runtime_libc`,
-//! `process_libc`, `process_runtime`, `f64_libm`, `f64_runtime`, `c_variadic`;
+//! `process_libc`, macOS's further ones `macos_libc` and `macos_process_libc`,
+//! `process_runtime`, `f64_libm`, `f64_runtime`, `c_variadic`;
 //! `in_list` tests one), and whether two Kl types are the same type in C
 //! (`same_c_type`, for repeated `extern` declarations).
 //!
@@ -225,12 +226,23 @@ pub fn in_list(name: str, list: []const str) -> bool {
     false
 }
 
-pub fn runtime_libc() -> [45]str {
-    ["atexit", "calloc", "clock_gettime", "__errno_location", "_exit", "exit", "fflush", "fputc", "free", "fwrite", "getenv", "getrlimit", "ioctl", "malloc", "memcpy", "memmove", "memset", "memcmp", "nanosleep", "open", "realloc", "setitimer", "sigaction", "sigaddset", "sigdelset", "sigemptyset", "sigismember", "sigprocmask", "sigsuspend", "snprintf", "stderr", "stdout", "strcmp", "strcspn", "posix_memalign", "strerror", "strlen", "strncmp", "strtoull", "syscall", "timer_create", "timer_settime", "write", "__heap_end", "_stack_top"]
+pub fn runtime_libc() -> [46]str {
+    ["atexit", "calloc", "clock_gettime", "clock_nanosleep", "__errno_location", "_exit", "exit", "fflush", "fputc", "free", "fwrite", "getenv", "getrlimit", "ioctl", "malloc", "memcpy", "memmove", "memset", "memcmp", "nanosleep", "open", "realloc", "setitimer", "sigaction", "sigaddset", "sigdelset", "sigemptyset", "sigismember", "sigprocmask", "sigsuspend", "snprintf", "stderr", "stdout", "strcmp", "strcspn", "posix_memalign", "strerror", "strlen", "strncmp", "strtoull", "syscall", "timer_create", "timer_settime", "write", "__heap_end", "_stack_top"]
 }
 
 pub fn process_libc() -> [34]str {
     ["close", "environ", "fcntl", "mkdtemp", "mkostemps", "pipe2", "posix_spawn_file_actions_adddup2", "posix_spawn_file_actions_addopen", "posix_spawn_file_actions_destroy", "posix_spawn_file_actions_init", "posix_spawnattr_destroy", "posix_spawnattr_init", "posix_spawnattr_setflags", "posix_spawnattr_setsigdefault", "posix_spawnattr_setsigmask", "posix_spawnp", "rmdir", "stat", "waitpid", "chmod", "closedir", "dirfd", "fchown", "fstatat", "kill", "lstat", "opendir", "pipe", "poll", "posix_spawnattr_setpgroup", "readdir", "readlink", "rename", "strchr"]
+}
+
+/// What the runtime calls on macOS besides `runtime_libc` (klrt.c's `__APPLE__` parts and what
+/// clang makes of them; Linux's names stay refused there).
+pub fn macos_libc() -> [6]str {
+    ["__error", "bzero", "getpid", "pthread_main_np", "pthread_threadid_np", "read"]
+}
+
+/// The same besides `process_libc`, in a program that loads one of the process family.
+pub fn macos_process_libc() -> [8]str {
+    ["_NSGetExecutablePath", "getppid", "kevent", "kqueue", "pthread_create", "pthread_detach", "pthread_sigmask", "realpath"]
 }
 
 pub fn process_runtime() -> [19]str {

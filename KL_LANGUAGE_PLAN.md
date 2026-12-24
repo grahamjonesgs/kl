@@ -2681,7 +2681,7 @@ What was built:
     directories, directories with a CACHEDIR.TAG, or symbolic links),
     `--check`, `--diff` (a Myers line diff, `unified_diff`), `--stdin`;
     an unchanged file isn't written; a changed one is written to
-    `.NAME.klc-fmt-PID.tmp` next to it, given its permissions and renamed
+    `.NAME.klc-fmt-XXXXXX.tmp` next to it, given its permissions and renamed
     over it.
 - **Z2, the language server and VS Code** (b00fab5): lsp.rs `formatting`
   (`textDocument/formatting`, `rangeFormatting`; capabilities); the
@@ -34981,6 +34981,8 @@ and 10251 suite tests passed; editors/vscode-test 82, 13 and 53 passed;
 the five board kits built from the clean tree.
 
 ## 38. Milestone LT: named lifetimes
+
+**Frozen, 2026-12-23 (Graham):** no new lifetime features, only soundness bugs fixed; SELF_HOSTING_PLAN §154.
 
 The brief (~/.cache/kl-brief-lt-design.md; Graham, 2026-12-04): V-b1
 showed what views in structs cost without lifetimes (six design rounds,

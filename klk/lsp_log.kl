@@ -62,6 +62,7 @@ use textfmt;
 use paths;
 use json.{Json};
 use child;
+use targets.{is_target};
 
 extern fn getpid() -> i32;
 extern fn kill(pid: i32, sig: i32) -> i32;
@@ -158,7 +159,7 @@ impl Log {
                 max = v;
             }
         }
-        var log = Log { file: file, written: 0, max: max, target: format("x86_64-linux"), done: false, panicked: false };
+        var log = Log { file: file, written: 0, max: max, target: [], done: false, panicked: false };
         if had > 0 {
             log.written = had;
             log.raw("name restart\n");
@@ -191,7 +192,8 @@ impl Log {
         self.raw(b[..]);
     }
 
-    /// Before an event: the server's target, if it isn't the last said.
+    /// Before an event: the server's target, if it isn't the last said (so before the first event:
+    /// which target a server starts with depends on its machine).
     fn before(var self, target: str) {
         if self.target[..] != target {
             self.target = format(target);
@@ -244,10 +246,6 @@ pub let EV_EOF: i64 = 4;
 pub struct Event {
     kind: i64,
     text: String,
-}
-
-pub fn is_target(t: str) -> bool {
-    t == "x86_64-linux" || t == "klausscpu-linux" || t == "klausscpu-none"
 }
 
 /// The events of a log that a replay gives the server (what it sent, its panics and exit are what

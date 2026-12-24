@@ -27,8 +27,9 @@ out|              --lib, to a static library for a C program (default name:
 out|              libFILE.a, and the C header FILE.h of its `export fn`s beside
 out|              it): no `main`, the runtime set up when the C program starts
 out|   run        build for the machine klc runs on (x86_64-linux on the PC,
-out|              klausscpu-linux on the board) and run the program, with the
-out|              ARGS after `--` as its arguments; exits with its status
+out|              klausscpu-linux on the board, arm64-macos on a Mac) and run the
+out|              program, with the ARGS after `--` as its arguments; exits with
+out|              its status
 out|   test       build FILE.kl's tests (each `test fn` in it and its modules)
 out|              and run each in a process of its own, or an emulator run of its
 out|              own for klausscpu-none (klausscc --emulate); prints `ok` or
@@ -59,15 +60,17 @@ out|              link with the program: its `extern fn`s can call them, and the
 out|              can call its `export fn`s
 out|   -l NAME    link the library NAME (libNAME), as the C compiler's -l
 out|   -o OUT     output file; with --emit-ll, `-` writes the IR to stdout
-out|   --target   x86_64-linux, klausscpu-linux (the board's Linux, the default)
-out|              or klausscpu-none (bare metal: an ELF for klausscc or the board).
+out|   --target   x86_64-linux, klausscpu-linux (the board's Linux, the default),
+out|              arm64-macos (a Mac with Apple silicon; klc links for it only
+out|              there, and writes its --emit-ll anywhere) or klausscpu-none
+out|              (bare metal: an ELF for klausscc or the board).
 out|              klc on the board builds for klausscpu-linux with the board's
 out|              clang, and for klausscpu-none with a bare-metal kit
 out|              (KLC_KLAUSSCPU_RUNTIME); it has no x86_64-linux
 out|   --mmio     how a hosted program reaches device registers: linux (the
 out|              klausscpu-mmio driver; the default for klausscpu-linux) or
 out|              mock (an in-memory register file with a log; the default for
-out|              x86_64-linux)
+out|              x86_64-linux, and for arm64-macos, which has no other)
 out|   --emit-ll  write LLVM IR (default name: FILE.ll) instead of an executable
 out|              (C files and libraries are then not used)
 out|   -g         debug information (DWARF) for lldb or gdb; the default
@@ -108,17 +111,17 @@ tree| x.c file 644 n1 1a4799e20d310b20
 status 0
 out| Environment variables klc reads (klk/ARCHITECTURE.md section 8 says more):
 out|
-out|   KLC_HOST       the machine klc runs on, x86_64-linux or klausscpu-linux (by
-out|                  default the kernel's); any other value is a usage error
+out|   KLC_HOST       the machine klc runs on, x86_64-linux, klausscpu-linux or
+out|                  arm64-macos (by default the kernel's); any other value is a usage error
 out|   KLC_CLANG      clang for a build for the machine klc runs on (default:
-out|                  clang on PATH)
+out|                  clang on PATH; on a Mac else /usr/bin/clang)
 out|   KLC_KLAUSSCPU_CLANG  clang for klausscpu-linux on the PC (default: the
 out|                  klausscpu-runtime checkout's linux/rustc/klausscpu-clang)
 out|   KLAUSSCPU_LLVM_BIN  the KlaussCPU LLVM's bin directory (default:
 out|                  klausscpu-llvm/build/bin beside the kl checkout; on the
 out|                  board the directory of clang)
 out|   KLC_AR         the archiver for --lib (default: the KlaussCPU LLVM's
-out|                  llvm-ar, else ar)
+out|                  llvm-ar, else ar; for arm64-macos ar)
 out|   KLC_KLAUSSCPU_RUNTIME  the klausscpu-runtime checkout (default: beside the
 out|                  kl checkout)
 out|   KLC_KLAUSSCC   the emulator for `klc test --target klausscpu-none` (default:
@@ -189,8 +192,9 @@ out|              --lib, to a static library for a C program (default name:
 out|              libFILE.a, and the C header FILE.h of its `export fn`s beside
 out|              it): no `main`, the runtime set up when the C program starts
 out|   run        build for the machine klc runs on (x86_64-linux on the PC,
-out|              klausscpu-linux on the board) and run the program, with the
-out|              ARGS after `--` as its arguments; exits with its status
+out|              klausscpu-linux on the board, arm64-macos on a Mac) and run the
+out|              program, with the ARGS after `--` as its arguments; exits with
+out|              its status
 out|   test       build FILE.kl's tests (each `test fn` in it and its modules)
 out|              and run each in a process of its own, or an emulator run of its
 out|              own for klausscpu-none (klausscc --emulate); prints `ok` or
@@ -221,15 +225,17 @@ out|              link with the program: its `extern fn`s can call them, and the
 out|              can call its `export fn`s
 out|   -l NAME    link the library NAME (libNAME), as the C compiler's -l
 out|   -o OUT     output file; with --emit-ll, `-` writes the IR to stdout
-out|   --target   x86_64-linux, klausscpu-linux (the board's Linux, the default)
-out|              or klausscpu-none (bare metal: an ELF for klausscc or the board).
+out|   --target   x86_64-linux, klausscpu-linux (the board's Linux, the default),
+out|              arm64-macos (a Mac with Apple silicon; klc links for it only
+out|              there, and writes its --emit-ll anywhere) or klausscpu-none
+out|              (bare metal: an ELF for klausscc or the board).
 out|              klc on the board builds for klausscpu-linux with the board's
 out|              clang, and for klausscpu-none with a bare-metal kit
 out|              (KLC_KLAUSSCPU_RUNTIME); it has no x86_64-linux
 out|   --mmio     how a hosted program reaches device registers: linux (the
 out|              klausscpu-mmio driver; the default for klausscpu-linux) or
 out|              mock (an in-memory register file with a log; the default for
-out|              x86_64-linux)
+out|              x86_64-linux, and for arm64-macos, which has no other)
 out|   --emit-ll  write LLVM IR (default name: FILE.ll) instead of an executable
 out|              (C files and libraries are then not used)
 out|   -g         debug information (DWARF) for lldb or gdb; the default
@@ -391,7 +397,7 @@ tree| x.c file 644 n1 1a4799e20d310b20
 
 == cli KLC_HOST= build hello.kl
 status 2
-err| klc: KLC_HOST is ``; it can be x86_64-linux or klausscpu-linux
+err| klc: KLC_HOST is ``; it can be x86_64-linux, klausscpu-linux or arm64-macos
 err| {usage}
 err|
 tree| hello.kl file 644 n1 e2cc27ad65036302
@@ -401,7 +407,7 @@ tree| x.c file 644 n1 1a4799e20d310b20
 
 == cli KLC_HOST= build hello.kl --target klausscpu-linux
 status 2
-err| klc: KLC_HOST is ``; it can be x86_64-linux or klausscpu-linux
+err| klc: KLC_HOST is ``; it can be x86_64-linux, klausscpu-linux or arm64-macos
 err| {usage}
 err|
 tree| hello.kl file 644 n1 e2cc27ad65036302
@@ -411,7 +417,7 @@ tree| x.c file 644 n1 1a4799e20d310b20
 
 == cli KLC_HOST= build hello.kl --target klausscpu-none
 status 2
-err| klc: KLC_HOST is ``; it can be x86_64-linux or klausscpu-linux
+err| klc: KLC_HOST is ``; it can be x86_64-linux, klausscpu-linux or arm64-macos
 err| {usage}
 err|
 tree| hello.kl file 644 n1 e2cc27ad65036302
@@ -421,7 +427,7 @@ tree| x.c file 644 n1 1a4799e20d310b20
 
 == cli KLC_HOST= run hello.kl
 status 2
-err| klc: KLC_HOST is ``; it can be x86_64-linux or klausscpu-linux
+err| klc: KLC_HOST is ``; it can be x86_64-linux, klausscpu-linux or arm64-macos
 err| {usage}
 err|
 tree| hello.kl file 644 n1 e2cc27ad65036302
@@ -431,7 +437,7 @@ tree| x.c file 644 n1 1a4799e20d310b20
 
 == cli KLC_HOST= test tests.kl
 status 2
-err| klc: KLC_HOST is ``; it can be x86_64-linux or klausscpu-linux
+err| klc: KLC_HOST is ``; it can be x86_64-linux, klausscpu-linux or arm64-macos
 err| {usage}
 err|
 tree| hello.kl file 644 n1 e2cc27ad65036302
@@ -441,7 +447,7 @@ tree| x.c file 644 n1 1a4799e20d310b20
 
 == cli KLC_HOST=arm build hello.kl
 status 2
-err| klc: KLC_HOST is `arm`; it can be x86_64-linux or klausscpu-linux
+err| klc: KLC_HOST is `arm`; it can be x86_64-linux, klausscpu-linux or arm64-macos
 err| {usage}
 err|
 tree| hello.kl file 644 n1 e2cc27ad65036302
@@ -451,7 +457,7 @@ tree| x.c file 644 n1 1a4799e20d310b20
 
 == cli KLC_HOST=arm build hello.kl --target klausscpu-linux
 status 2
-err| klc: KLC_HOST is `arm`; it can be x86_64-linux or klausscpu-linux
+err| klc: KLC_HOST is `arm`; it can be x86_64-linux, klausscpu-linux or arm64-macos
 err| {usage}
 err|
 tree| hello.kl file 644 n1 e2cc27ad65036302
@@ -461,7 +467,7 @@ tree| x.c file 644 n1 1a4799e20d310b20
 
 == cli KLC_HOST=arm build hello.kl --target klausscpu-none
 status 2
-err| klc: KLC_HOST is `arm`; it can be x86_64-linux or klausscpu-linux
+err| klc: KLC_HOST is `arm`; it can be x86_64-linux, klausscpu-linux or arm64-macos
 err| {usage}
 err|
 tree| hello.kl file 644 n1 e2cc27ad65036302
@@ -471,7 +477,7 @@ tree| x.c file 644 n1 1a4799e20d310b20
 
 == cli KLC_HOST=arm run hello.kl
 status 2
-err| klc: KLC_HOST is `arm`; it can be x86_64-linux or klausscpu-linux
+err| klc: KLC_HOST is `arm`; it can be x86_64-linux, klausscpu-linux or arm64-macos
 err| {usage}
 err|
 tree| hello.kl file 644 n1 e2cc27ad65036302
@@ -481,7 +487,7 @@ tree| x.c file 644 n1 1a4799e20d310b20
 
 == cli KLC_HOST=arm test tests.kl
 status 2
-err| klc: KLC_HOST is `arm`; it can be x86_64-linux or klausscpu-linux
+err| klc: KLC_HOST is `arm`; it can be x86_64-linux, klausscpu-linux or arm64-macos
 err| {usage}
 err|
 tree| hello.kl file 644 n1 e2cc27ad65036302
@@ -1169,7 +1175,7 @@ tree| x.c file 644 n1 1a4799e20d310b20
 
 == cli build hello.kl -o -
 status 0
-out# 85428 bytes sha256 fc6fe497ccbc3814
+out# 85788 bytes sha256 0f2ff12e31419f43
 tree| hello.kl file 644 n1 e2cc27ad65036302
 tree| other.kl file 644 n1 e2cc27ad65036302
 tree| tests.kl file 644 n1 19f9be2a057a7b3f
@@ -1341,8 +1347,9 @@ out|              --lib, to a static library for a C program (default name:
 out|              libFILE.a, and the C header FILE.h of its `export fn`s beside
 out|              it): no `main`, the runtime set up when the C program starts
 out|   run        build for the machine klc runs on (x86_64-linux on the PC,
-out|              klausscpu-linux on the board) and run the program, with the
-out|              ARGS after `--` as its arguments; exits with its status
+out|              klausscpu-linux on the board, arm64-macos on a Mac) and run the
+out|              program, with the ARGS after `--` as its arguments; exits with
+out|              its status
 out|   test       build FILE.kl's tests (each `test fn` in it and its modules)
 out|              and run each in a process of its own, or an emulator run of its
 out|              own for klausscpu-none (klausscc --emulate); prints `ok` or
@@ -1373,15 +1380,17 @@ out|              link with the program: its `extern fn`s can call them, and the
 out|              can call its `export fn`s
 out|   -l NAME    link the library NAME (libNAME), as the C compiler's -l
 out|   -o OUT     output file; with --emit-ll, `-` writes the IR to stdout
-out|   --target   x86_64-linux, klausscpu-linux (the board's Linux, the default)
-out|              or klausscpu-none (bare metal: an ELF for klausscc or the board).
+out|   --target   x86_64-linux, klausscpu-linux (the board's Linux, the default),
+out|              arm64-macos (a Mac with Apple silicon; klc links for it only
+out|              there, and writes its --emit-ll anywhere) or klausscpu-none
+out|              (bare metal: an ELF for klausscc or the board).
 out|              klc on the board builds for klausscpu-linux with the board's
 out|              clang, and for klausscpu-none with a bare-metal kit
 out|              (KLC_KLAUSSCPU_RUNTIME); it has no x86_64-linux
 out|   --mmio     how a hosted program reaches device registers: linux (the
 out|              klausscpu-mmio driver; the default for klausscpu-linux) or
 out|              mock (an in-memory register file with a log; the default for
-out|              x86_64-linux)
+out|              x86_64-linux, and for arm64-macos, which has no other)
 out|   --emit-ll  write LLVM IR (default name: FILE.ll) instead of an executable
 out|              (C files and libraries are then not used)
 out|   -g         debug information (DWARF) for lldb or gdb; the default

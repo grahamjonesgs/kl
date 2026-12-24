@@ -156,7 +156,7 @@ those variables.
 
 Testing, the merge gate and the stored answers: "Tests" below. Building klc needs no Rust, but running the full checks (`klk/tools/gates.sh`, whose `suite` gate is tests/suite.rs) also needs a Rust toolchain with cargo.
 
-Options: `--target x86_64-linux|klausscpu-linux|klausscpu-none` (default
+Options: `--target x86_64-linux|klausscpu-linux|arm64-macos|klausscpu-none` (default
 `klausscpu-linux`), `-o OUT` (default: the input's name without `.kl`, or
 `.ll` with `--emit-ll`), `--emit-ll` (write IR instead of an executable),
 `-O0`..`-O3` (clang's level, default `-O2`, or `-O0` with `-g`), `-g`
@@ -167,7 +167,7 @@ registers; see Hardware below), C files (`FILE.c`, compiled and linked
 with the program) and `-l NAME` (link libNAME; see "C interop (F)"),
 `--lib` (`klc build` only: a static library and C header for a C program,
 from a file without `main`; "Quick wins 2" below). `klc run` builds for the machine klc runs
-on (x86_64 on the PC, the board's Linux on the board) and exits with the
+on (x86_64 on the PC, the board's Linux on the board, arm64-macos on a Mac) and exits with the
 program's status.
 
 Toolchains (on the PC; klc on the board is below):
@@ -1902,7 +1902,7 @@ fn main() {
 
 ### The os module (S)
 
-`use os;` gives a program under Linux (x86_64-linux, klausscpu-linux) its
+`use os;` gives a program under Linux or macOS (every target but klausscpu-none) its
 surroundings; on bare metal `use os;` is an error that points to `uart`.
 The guide's chapter 14 is the manual.
 
@@ -1969,10 +1969,10 @@ fn main() -> Result<(), os.Error> {
   borrowing them read-only as the slice did.
 - **`klc run FILE.kl -- ARGS`** passes arguments.
 - **Under the hood**: lib/os.kl is Kl over the C library (`extern fn read`,
-  `write`, `close`, `unlink`, `access`, `clock_gettime`, `nanosleep`,
-  `__errno_location`); runtime/klrt.c adds only the `kl_os_` functions Kl
-  can't write (argv, `open` (variadic), exit through the runtime, a static
-  strerror, the open-file count), which only the os module may declare.
+  `write`, `close`, `unlink`, `access`); runtime/klrt.c adds only the `kl_os_`
+  functions Kl can't write (argv, `open` (variadic), exit through the runtime, a
+  static strerror, the open-file count) or that systems do differently (errno,
+  the clock, sleeping), which only the os module may declare.
 - Tests: tests/run/os_*, main_result_*, unit, bytes_str, extern_never;
   tests/fail/os_*, main_result_*, unit_errors, bytes_str*; tests/lsp
   (`os_module`); tests/debug/option (`Ok(())`); the suite's `// args:`,
@@ -2050,7 +2050,7 @@ test fn circles_differ() {
   ends. Options: `--filter TEXT` (`--exact`; matching no test is a
   failure), `--timeout SECONDS` (default 10), `--checked`, `-O`, `-g`, C
   files, `-- ARGS` (each test's arguments). The target is this machine's
-  (x86_64-linux on the PC, the board's Linux on the board) or bare metal.
+  (x86_64-linux on the PC, the board's Linux on the board, arm64-macos on a Mac) or bare metal.
 - **VS Code** 0.3.0: "Kl: Run tests", a "Run test" code lens above each
   `test fn`, failures in the Problems view (`$kl-test`).
 - Tests: tests/run/print_*, assert_*, unwrap_err_*, checked_print_freed,
@@ -2526,7 +2526,7 @@ fn main() {                                    // klc run main.kl helpers.c
   `interrupt`; a constructor (`@llvm.global_ctors`) runs `kl_rt_init`
   before C's `main`, so the leak report and checked builds work, `print`
   shares C's `stdout`, a panic exits with 101, and `os.args()` is empty.
-  x86_64-linux and klausscpu-linux; bare metal is refused (crt0 runs no
+  the hosted targets; bare metal is refused (crt0 runs no
   constructors and halts); one Kl library per C program.
 - Earlier programs keep their IR. Tests: tests/run/ffi_varargs (printf,
   snprintf and va.c's own `va_arg` readers, past the registers, on all
@@ -2907,8 +2907,8 @@ fn main() {
   completion; the VS Code extension (0.8.0) highlights `drop` and `forget`.
 - **Programs from before A**: none of the repository's programs is refused,
   but a program of yours may be, where the drop would free or run
-  something still in use (Rust refuses each too; the guide's chapter 6,
-  "Programs from before automatic drop", has the fix for each): a view
+  something still in use (Rust refuses each too, and each error says what
+  to change): a view
   that outlives its owner's block or `match` arm, a view of a temporary
   kept past its statement (through a call, assigned to a `var`, of a
   method's temporary receiver), a `defer` reading a view of a variable
@@ -3117,7 +3117,7 @@ a view, `t.0 = s`), is refused where it is made, as Rust refuses it. Before
 TH such a tuple compiled, and a function given it could replace the String
 one element viewed through the other: a use after free. Elements taken out
 of one tuple and put together again stay apart (`(t.1, t.0)`). The
-guide's chapter 6 ("Tuples", "Programs from before the tuple rule");
+guide's chapter 6 ("Tuples");
 tests/fail/tuplehole_*.kl, tests/run/tuplehole_ok.kl, a generated corpus
 against rustc (plan §31).
 
@@ -3288,8 +3288,8 @@ the store (milestone LT1+). A program's own generic functions, structs, enums an
 read-only views as type arguments (`id(s[0..2])`, `Pair<str>`,
 `put<T>(v: *[dyn]T, x: T)`): each such instance is checked as if written
 for that type, and its callers route by its signature, a type parameter's
-views as one lifetime (milestone LT2u). The guide's chapters 6
-(Lifetimes), 10 and 21; tests/run/lifetimes_*.kl, lt2u_*.kl and
+views as one lifetime (milestone LT2u). The guide's appendix A
+(Lifetimes) and chapters 10 and 21; tests/run/lifetimes_*.kl, lt2u_*.kl and
 tests/fail/lifetimes_*.kl, lt2u_*.kl. **LT2x** (§38.36):
 a body's `box dyn` may hold a view struct or view closure (its bound
 inferred), a signature may write `box dyn Tr + 'a`, and a
@@ -3358,8 +3358,8 @@ PC's klc behave the same way, for tests.
 - **x86_64-linux** isn't available on the board (there is no x86_64
   toolchain): an error. `--emit-ll` still writes the IR for any target.
 - `klc run` builds for the machine klc runs on: x86_64-linux on the PC,
-  klausscpu-linux on the board.
-- `KLC_HOST` (`x86_64-linux` or `klausscpu-linux`) is for tests only;
+  klausscpu-linux on the board, arm64-macos on a Mac.
+- `KLC_HOST` (`x86_64-linux`, `klausscpu-linux` or `arm64-macos`) is for tests only;
   any other value is an error.
 
 **Testing it.** `tests/board-native.sh` builds klc for the board and a
@@ -3480,7 +3480,7 @@ escaped). A code span naming an item links to it.
 ```
 klc doc FILE.kl [-o DIR] [--private]       DIR (default kldoc): index.html, a page per module, builtins.html, sources
 klc doc --lib [-o DIR] [--private]         klc's libraries (lib/*.kl) and the built-ins
-klc doc ... --fragment OUT [--source-url URL]   one HTML fragment (the guide's appendix D)
+klc doc ... --fragment OUT [--source-url URL]   one HTML fragment (the guide's appendix E)
 klc test --doc (FILE.kl | --lib)           build and run the doc comments' Kl examples
 ```
 
@@ -3502,7 +3502,7 @@ klc test --doc (FILE.kl | --lib)           build and run the doc comments' Kl ex
   other languages aren't compiled.
 - The built-ins' descriptions are a table in klc (klk/docb.kl).
 - `tools/build-guide-html.py` adds `klc doc --lib --fragment` to the guide
-  as appendix D, "Library reference".
+  as appendix E, "Library reference".
 - Tests: tests/suite.rs and the stored answers in tests/expect (Markdown's
   edge cases and escaping, the
   colouring, every library item documented and every library example

@@ -112,6 +112,8 @@
 //!   driver has KLMMIO_WAITABLE).
 //! - the runtime's Linux backend works against tests/shim/klmmio.c, a fake
 //!   driver (`wait change`'s KLMMIO_WAIT calls, retries and fallbacks).
+//! - the runtime's own functions for errno, the clock, signals and timers do
+//!   what lib/ expects of the host (tests/rt/host.c; also run by hand on a Mac).
 //! - klc behaves as on the board with KLC_HOST=klausscpu-linux (K6: no
 //!   x86_64, bare metal only with a kit, the board's clang).
 //!   tests/board-native.sh tests the real thing on the board.
@@ -1185,6 +1187,29 @@ fn board_host_in(dir: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// klrt.c's functions that meet the host system (tests/rt/host.c, which includes it): errno's
+/// numbers, the clock, sleeping, the executable's path, signals, several `every` handlers; plain
+/// and checked.
+fn runtime_host() -> Result<(), String> {
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("kl-tests/rt-host");
+    let clang = std::env::var_os("KLC_CLANG").unwrap_or_else(|| "clang".into());
+    for (name, flags) in [("plain", &[][..]), ("checked", &["-DKL_LEAK_CHECK", "-DKL_CHECKED"][..])] {
+        let d = dir.join(name);
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let exe = d.join("host");
+        let o = Command::new(&clang).args(["-O1", "-DKL_MMIO_MOCK", "-DKL_PROCESS"]).args(flags).arg(crate::repo().join("tests/rt/host.c")).arg("-o").arg(&exe).output().map_err(|e| format!("can't run clang: {e}"))?;
+        if !o.status.success() {
+            return Err(format!("tests/rt/host.c ({name}) didn't build:\n{}", show(&o.stderr)));
+        }
+        let o = Command::new(&exe).arg(&d).output().map_err(|e| format!("can't run {}: {e}", exe.display()))?;
+        if !o.status.success() || show(&o.stdout).lines().last() != Some("host ok") {
+            return Err(format!("tests/rt/host.c ({name}): {}\n{}{}", o.status, show(&o.stdout), show(&o.stderr)));
+        }
+    }
+    Ok(())
+}
+
 /// The runtime's Linux backend (`--mmio linux`) against tests/shim/klmmio.c,
 /// a fake /dev/klausscpu-mmio with a fake clock (LD_PRELOAD): KLMMIO_WAIT
 /// in pieces of at most an hour, EINTR retried for the time left, a
@@ -1599,6 +1624,27 @@ fn runtime_symbols_reserved() -> Result<(), String> {
         let o = klc(&["build", f.to_str().unwrap(), "--emit-ll", "-o", "-", "--target", "x86_64-linux"]);
         if !o.status.success() {
             return Err(format!("the process helpers' C names must be free in a program that doesn't use `process`:\n{}", show(&o.stderr)));
+        }
+    }
+    // The names klrt.c calls on macOS only (its `__APPLE__` parts; `nm -u` of its object there,
+    // SELF_HOSTING_PLAN §152.2) are refused as exports at arm64-macos, the second list only in a
+    // program that loads the process family, and free at x86_64-linux (tried without the family:
+    // its own externs, `read` among them, clash with an export of the same name anyway).
+    {
+        let always = ["__error", "bzero", "getpid", "pthread_main_np", "pthread_threadid_np", "read"];
+        let process = ["_NSGetExecutablePath", "getppid", "kevent", "kqueue", "pthread_create", "pthread_detach", "pthread_sigmask", "realpath"];
+        let body: String = always.iter().chain(&process).map(|s| format!("export fn {s}() {{}}\n")).collect::<String>() + "fn main() {}\n";
+        let f = dir.join("exports-macos.kl");
+        for (lib, target) in [("", "arm64-macos"), ("process", "arm64-macos"), ("fs", "arm64-macos"), ("child", "arm64-macos"), ("", "x86_64-linux")] {
+            let head = if lib.is_empty() { String::new() } else { format!("use {lib};\n") };
+            std::fs::write(&f, head + &body).unwrap();
+            let o = klc(&["build", f.to_str().unwrap(), "--emit-ll", "-o", "-", "--target", target]);
+            let err = show(&o.stderr);
+            let mac = target == "arm64-macos";
+            let wrong: Vec<&&str> = always.iter().filter(|s| err.contains(&format!("error: `{s}` is")) != mac).chain(process.iter().filter(|s| err.contains(&format!("error: `{s}` is")) != (mac && !lib.is_empty()))).collect();
+            if o.status.success() == mac || !wrong.is_empty() {
+                return Err(format!("export fns of macOS's C names at {target}, `use {lib}`: {wrong:?} not as they should be:\n{err}"));
+            }
         }
     }
     // Milestone N's review: the functions klc's f64 code calls (libm's,
@@ -2894,6 +2940,7 @@ fn main() {
             jobs.push(("export fn can't take a C library name the runtime or f64 code calls".into(), Box::new(runtime_symbols_reserved)));
         }
         jobs.push(("the Linux runtime against a fake driver".into(), Box::new(linux_backend)));
+        jobs.push(("the runtime and the host system (tests/rt/host.c)".into(), Box::new(runtime_host)));
         if sibling("klaussCPU/MMIO_MAP.md").exists() {
             jobs.push(("lib/board.kl is current".into(), Box::new(board_kl_current)));
             jobs.push(("gen-board errors".into(), Box::new(gen_board_errors)));

@@ -1,14 +1,15 @@
 //! A Linux program's surroundings (`use os;`): its arguments, environment and exit
 //! status, standard input and error, files, and time.
 //!
-//! For the Linux targets only (x86_64-linux and klausscpu-linux): on bare
+//! For the hosted targets (x86_64-linux, klausscpu-linux, macOS): on bare
 //! metal there is no operating system, and `use os;` is an error there
 //! (`uart` is the bare-metal I/O).
 //!
 //! It is Kl over the C library (`extern fn`). The runtime (runtime/klrt.c, the `kl_os_`
 //! functions) adds only what Kl can't do: keeping main's argc and argv, calling `open` (a C
 //! variadic function), leaving through the runtime's exit (what `print` buffered is flushed
-//! first), a static message for every errno, and counting open files for `--leak-check`.
+//! first), a static message for every errno, and counting open files for `--leak-check`; and
+//! what C libraries do differently: reading errno, the clock and sleeping.
 //! `os.eprint` is built into klc, as `print` is. A program that prints a file's size:
 //! ```kl no_run
 //! use os;
@@ -34,23 +35,17 @@ extern fn write(fd: i32, buf: *const u8, n: u64) -> i64;
 extern fn close(fd: i32) -> i32;
 extern fn unlink(path: *const u8) -> i32;
 extern fn access(path: *const u8, mode: i32) -> i32;
-extern fn clock_gettime(clock: i32, ts: *Timespec) -> i32;
-extern fn clock_nanosleep(clock: i32, flags: i32, req: *const Timespec, rem: *Timespec) -> i32;
-extern fn __errno_location() -> *raw i32;
 
 extern fn kl_os_args(out: *raw []raw str);
 extern fn kl_os_getenv(name: *const u8) -> *raw u8;
 extern fn kl_os_open(path: *const u8, how: i64) -> i64;
+extern fn kl_os_errno() -> i64;
 extern fn kl_os_strerror(code: i64) -> *raw u8;
 extern fn kl_os_flush();
 extern fn kl_os_files(delta: i64);
 extern fn kl_os_exit(code: i64) -> !;
-
-/// C's `struct timespec` on a 64-bit Linux.
-struct Timespec {
-    sec: i64,
-    nsec: i64,
-}
+extern fn kl_os_now_ms() -> u64;
+extern fn kl_os_sleep_ms(ms: u64);
 
 // errno values (the same on x86_64 and KlaussCPU, asm-generic; `kind`
 // matches ENOENT 2, EPERM 1, EACCES 13 and EEXIST 17).
@@ -117,7 +112,7 @@ impl Error {
 
 /// The error C's last failed call left in errno.
 fn last_error() -> Error {
-    Error { errno: unsafe { *__errno_location() } as i64 }
+    Error { errno: unsafe { kl_os_errno() } }
 }
 
 // ---- the program ------------------------------------------------------------
@@ -499,27 +494,11 @@ pub fn exists(path: str) -> bool {
 /// Milliseconds on a clock that only goes forward (CLOCK_MONOTONIC): the
 /// difference of two readings is the time between them.
 pub fn now_ms() -> u64 {
-    var ts = Timespec { sec: 0, nsec: 0 };
-    unsafe { clock_gettime(1, &ts); }
-    (ts.sec * 1000 + ts.nsec / 1000000) as u64
+    unsafe { kl_os_now_ms() }
 }
 
 /// Waits `ms` milliseconds (all of them, even if a signal comes: an
 /// `every` handler's timer, say).
 pub fn sleep_ms(ms: u64) {
-    // Until a deadline on CLOCK_MONOTONIC (TIMER_ABSTIME): a signal that
-    // ends the sleep early (each tick of the `every` handlers' timer) adds
-    // neither its own time nor the timer's slack, as sleeping the
-    // remainder again would.
-    var end = Timespec { sec: 0, nsec: 0 };
-    unsafe { clock_gettime(1, &end); }
-    end.sec += (ms / 1000) as i64;
-    end.nsec += (ms % 1000 * 1000000) as i64;
-    if end.nsec >= 1000000000 {
-        end.sec += 1;
-        end.nsec -= 1000000000;
-    }
-    var rem = Timespec { sec: 0, nsec: 0 };
-    // clock_nanosleep returns the error number itself (EINTR: again).
-    while unsafe { clock_nanosleep(1, 1, &end, &rem) } as i64 == EINTR {}
+    unsafe { kl_os_sleep_ms(ms); }
 }

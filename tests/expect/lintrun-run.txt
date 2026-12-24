@@ -654,6 +654,9 @@ unchanged
 == lintrun tests/run/ffi_unions/main.kl
 unchanged
 
+== lintrun tests/run/ffi_unnamed_bits/main.kl
+unchanged
+
 == lintrun tests/run/ffi_varargs/main.kl
 unchanged
 

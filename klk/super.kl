@@ -190,6 +190,7 @@ use lsp_log;
 use lsp_server;
 use lsp_base;
 use build;
+use targets.{is_board_linux};
 
 extern fn getpid() -> i32;
 extern fn fcntl(fd: i32, cmd: i32, ...) -> i32;
@@ -493,7 +494,7 @@ pub fn run(args: []const str) -> i64 {
 /// with the watchdog on, where `build.host()` would stop klc at its start.
 fn on_board(host: Result<String, String>) -> bool {
     match host {
-        Ok(h) => h[..] == "klausscpu-linux",
+        Ok(h) => is_board_linux(h[..]),
         Err(_) => false,
     }
 }

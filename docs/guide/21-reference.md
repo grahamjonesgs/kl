@@ -322,7 +322,7 @@ unsafe fn name(a: T, ...) [-> R] { }      (called only from `unsafe` code; its b
 impl Type { [pub] [unsafe] fn ...  ... }  (functions of a struct or enum of this module: below)
 fn name<T: B + B, U>(...) { }             struct Name<T, U> { }   enum Name<T>[: int] { }   (generics: below)
 struct Name<'a> { f: str, v: []const T }  enum Name<'a> { W(str) }   (a view struct or enum: chapter 6; below)
-fn name<'a, 'b: 'a>(x: str<'a>, p: *'b const T) -> str<'a> { }   (named lifetimes: chapter 6; below)
+fn name<'a, 'b: 'a>(x: str<'a>, p: *'b const T) -> str<'a> { }   (named lifetimes: appendix A; below)
 impl<T: B, U> Name<T, U> { ... }          (an `impl` of a generic type, for all of it)
 trait Name [: B + B] { fn ...; fn ... { } }   impl Trait for Type { fn ... }   #[derive(PartialOrd, Ord)]   (traits: below)
 test fn name() [-> Result<(), E>] { }     (a test: checked always, built and run only by `klc test`; chapter 15)
@@ -385,7 +385,7 @@ enum       = "enum" NAME [ marked ] [ ":" TYPE ] "{" ...
 marked     = generics | "<" LIFETIME [ "," LIFETIME ] { "," gparam } [ "," ] ">"     (the view mark: one lifetime, or two, first; milestones V-b, LT1b-2)
 impl       = "impl" [ generics ] NAME [ "<" ( LIFETIME | NAME ) { "," NAME } ">" ] "{" ... "}"
 type      += "*" LIFETIME [ "const" ] TYPE  |  "[]" LIFETIME [ "const" ] TYPE  |  "str" "<" LIFETIME ">"
-           | NAME "<" LIFETIME { "," TYPE } ">"  |  "dyn" BOUND "+" "'static"      (outside a cast; another `+ 'a` is "not yet")
+           | NAME "<" LIFETIME { "," TYPE } ">"  |  "dyn" BOUND "+" LIFETIME      (outside a cast; `+ 'a` only at the top of a parameter or result)
 LIFETIME   = "'" NAME  |  "'static"  |  "'_"
 postfix   += "." "<" TYPE { "," TYPE } ">"       (explicit type arguments)
 ```
@@ -456,7 +456,7 @@ generics (`struct Lexer<'a> { src: str, pos: i64 }`, `struct Window<'a, T>
 `'static`) is a **view struct** (chapter 6). Its uses never repeat the
 mark (`Lexer`, `impl Lexer`, `*const Lexer`), or name its lifetime
 (`Lexer<'a>`, `impl<'a> Lexer<'a>`, named lifetimes below); two
-lifetimes are refused "not yet", and a marked struct holding no view is
+lifetimes may be declared (appendix A), and a marked struct holding no view is
 an error (Rust's E0392).
 
 - Its `str` fields may hold any str, and its fields may be any view
@@ -570,7 +570,7 @@ itself, with the loans of all it holds.
 
 ## Named lifetimes
 
-Chapter 6, Lifetimes. In a function's or an inherent method's signature:
+Appendix A, Lifetimes. In a function's or an inherent method's signature:
 
 ```text
 fn f<'a, 'b: 'a>(x: str<'a>, y: str<'b>) -> str<'a>   'a declared first; 'b outlives 'a
@@ -1041,24 +1041,24 @@ named `forget` hides it; it can't be a function value.
 `impl`, trait or method; `#[allow(all_zero_drop)]` on a struct or enum, for the type.
 
 **Programs from before automatic drop.** Some programs that compiled
-before owners were dropped automatically are refused now (a view that
+before owners were dropped automatically are refused now: a view that
 outlives what it views, a part moved out of a type with a `Drop`, a
-handler's drop that frees memory, ...): chapter 6's "Programs from before
-automatic drop" lists them, each with its fix.
+handler's drop that frees memory, and others like them. Each error says
+what to change.
 
 **Programs from before generic traits.** A view a call returns borrows all
 of what the call was given, and `swap` with such a view borrows the whole
 owner, as in Rust; programs that touched another field of the value while
 it was in use (accepted before by a field-index accident, most of them
-harmless) are refused: chapter 6's "Programs from before generic traits"
-lists them, each with its fix.
+harmless) are refused: do the other access first, or copy the other part
+into a local before the view is made.
 
 **Programs from before the tuple rule.** A tuple's views are apart, as a
 call's view arguments are: a tuple holding two views of one place, one of
 them writable (`(s, n)` with `s` a `str` of `*n`; `t.0 = s` into a tuple
 holding `n`), is refused where it is made, as in Rust (it was a use after
-free when the write replaced a String the other viewed): chapter 6's
-"Programs from before the tuple rule".
+free when the write replaced a String the other viewed): put one view in
+the tuple and make the other from it where it is used.
 
 **Errors.**
 
@@ -1442,7 +1442,7 @@ registers. The program must parse and its modules be found, but it isn't
 type-checked: signatures are shown as written. The
 pages are self-contained (styles, script and logo inside; no network) and
 have a search box. Only the files it writes are replaced in DIR.
-`--fragment F` writes one HTML fragment instead (the guide's appendix D);
+`--fragment F` writes one HTML fragment instead (the guide's appendix E);
 `--source-url URL` then links each item to URL, the file's path and
 `#LLINE`.
 
@@ -1804,11 +1804,11 @@ error: mismatched types: expected [3]i64, found [2]i64
   time); a module's files sit next to each other (no directories of
   modules, no `use a.b`); no glob imports, no re-exports (`pub use`), no
   private fields.
-- **Lifetimes** (chapter 6): one or two lifetimes per struct or enum
+- **Lifetimes** (appendix A): one or two lifetimes per struct or enum
   (not two in one place), none in a
   trait's methods, a global's type, a `fn` type or a `where` clause's type
   (`where T: 'a` is read and ignored; `'a: 'b` goes in the generics), no
-  `+ 'a` on a trait object (`+ 'static` only), no written lifetime on a
+  `+ 'a` on a trait object but at the top of a parameter's or result's type, no written lifetime on a
   `str` kept in storage (`*str<'a>` inside a tuple or a field); a view of a
   variable's text (`&x`) captured, put in a tuple or struct, or given to a
   parameter whose `str` is `'static`; no bound `'x: 'static`; a setter in

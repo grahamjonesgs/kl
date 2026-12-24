@@ -44,6 +44,8 @@ waiting are in DFG's "Needs your ruling" list and are marked **open** here.
   lifetimes (LT1). KLP 9, 37, 38.
 - **Named lifetimes are Rust-style, in signatures and structs, with Kl's elision**, so most code
   writes none. Graham, 2026-12-04. KLP 38 (LD1 to LD755 are its decisions).
+- **The lifetime work is frozen** (Graham, 2026-12-23): no new lifetime or view features, only soundness
+  bugs fixed; nothing is removed; the guide has it as appendix A. PLAN 154.
 - **LD decisions approved:** LD1 to LD479 as a batch; LD500 to LD755 on 2026-12-12, including VBH's
   newly refused programs; **LD681 to LD692 are deferred** (OIH 1h near the LT items; DFG).
 - **The one-input rule** for returning views. Graham, 2026-11-22. KLP 9.5.

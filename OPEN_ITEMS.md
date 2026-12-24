@@ -15,23 +15,19 @@ A "won't do" is not listed here.
 
 ### Lifetimes and views
 
-- **open: lifetime forms Kl refuses as "not yet".** A third lifetime on one struct; a lifetime
-  bound on a declaration; a written lifetime in a trait's method; globals, `where`, bounds and `fn`
-  types with lifetimes; `+ 'a`; the arena parser's `*'b [dyn]Node<'a>`. Why: each milestone took
-  the forms it needed. (Some of the refusals' notes still say "one lifetime per struct".) KLP §38 (§38.30.11 for the arena form); History:
-  the LT1 to LT3 entries in section 1.
-- **deferred: LT2w-b (A6)**, `&` of places holding a writable view. Graham, 2026-12-07: not needed
-  for self-hosting. Its design (LT2w-b0, LD681 to LD692) has an open design review and is not in
-  force. History: §1g; KLP §38; docs/design/.
-- **parked: LT2u-e (LT2w-u)**, writable views through a program's templates (`iter_mut()` over
-  view-holding elements stays refused), and **T3**, not built. History: §1g.
-- **open: costs of the view rules** (programs Rust accepts and Kl refuses): a view struct's trait
-  result is never static (LD353); a tuple holding views counts as one view for copies out and for
-  two arguments or captures taken from it; a one-lifetime view struct is one view to a call; a
-  `str` from a method of `self` keeps `self` lent unless the method says `-> str<'static>`; one
-  array's elements are one place; a view of a global owner can't be held across a call; a returned
-  view borrows all of its argument; `for` can't bind owning elements. History: §2, §1h items 16
-  and 31.
+**Frozen (Graham, 2026-12-23).** No new lifetime or view features, and their open items are
+dropped (listed in OPEN_ITEMS_HISTORY.md, "Dropped by the lifetime freeze"). Why: named lifetimes
+and what came after them are nearly unused (in klk: 8 view structs of 1,198 types, 2 functions
+naming a lifetime) and are the hardest part of the guide, where they are now appendix A. Nothing is
+removed from `klc`; soundness bugs are still fixed, and the bugs and wrong messages below stay
+listed. What would reopen it: a real program that needs a refused form and has no reasonable way
+round it, and Graham's decision.
+
+- **open: some refusals' notes still say "one lifetime per struct"** (two are taken). History: the
+  LT1 to LT3 entries in section 1.
+- **open: limits of the borrow check itself** (programs Rust accepts and Kl refuses): one array's
+  elements are one place; a view of a global owner can't be held across a call; `for` can't bind
+  owning elements. History: §2, §1h items 16 and 31.
 - **open: the raw-pointer escape warning doesn't follow view structs** (LD352; a warning only).
   History: §2.
 - **open: diagnostics of the lifetime rules.** The "name the lifetime" help on a two-candidate
@@ -70,10 +66,12 @@ A "won't do" is not listed here.
 
 ### Modules and privacy
 
-- **open: directories of modules (`use a.b`), `pub use`, glob imports, mutual imports.** Modules
+- **open: directories of modules (`use a.b`), `pub use`, glob imports, mutual imports.** (Module
+  folders: in progress 2026-12-23, PLAN §148 to §157.) Modules
   can't use each other in a cycle; module parts (P8b) split one module over files, not this.
   History: §2, §1h items 26 and 41.
-- **open: private fields.** Every field of a `pub` struct is visible, so a library type can't keep
+- **open: private fields.** (In progress 2026-12-23, PLAN §148 to §157: the syntax and the check
+  are in, off until the flag day.) Every field of a `pub` struct is visible, so a library type can't keep
   an invariant its `unsafe` code needs; a program can read `it.s` of a borrowing iterator. History:
   §2, §1h item 13.
 - **open: methods of a type only in its own module** (module parts relax this within one module).
@@ -106,8 +104,7 @@ A "won't do" is not listed here.
     can't read from `self` in an argument; a match can't look through `&o`; a top-level owner
     can't be viewed across a call; a returned `[dyn]` can't be iterated in place.
   - 29, 40: a local can't have a used module's name or be `null`.
-  - 37, 45, 48: no `\u{...}` escape; `&opt` can't be a match scrutinee; no `[dyn]str` of views of
-    an argument.
+  - 37, 45: no `\u{...}` escape; `&opt` can't be a match scrutinee.
 - **open: Kl can't size a thread's stack or pass a function to C** by ordinary means (klk does it
   through `pthread_create` and an `export fn`'s address). History: §1h item 21.
 
@@ -234,8 +231,7 @@ A "won't do" is not listed here.
 ## Language server
 
 - **open: what the editor tools don't do**: rename of a module (its file), devices or registers;
-  quick fixes that aren't mechanical; V-a's wider listing ("View parameters" for types and
-  traits, hover on a generic call). History: §4.
+  quick fixes that aren't mechanical; hover on a generic call. History: §4.
 - **open: LSP projections of the generic-traits work** (hover, completion, rename, signature help
   and some quick fixes on projections; `klc doc` rule listings). Status not confirmed. History:
   §1f.
@@ -282,7 +278,11 @@ A "won't do" is not listed here.
 
 ## Systems and hardware
 
-- **deferred: a native macOS ARM64 target** (steps M0 to M5): planned for later; needs a Mac with
+- **in progress: the interrupt check, a queue, and String's methods** (Graham, 2026-12-23; PLAN §148
+  to §157): refusing a program where `main` and a handler can overwrite each other's updates, a
+  queue between them, and a growable byte array's methods on String.
+- **in progress: a native macOS ARM64 target** (steps M0 to M5; 2026-12-23, PLAN §148 to §157; the
+  compiler's part, the runtime's and lib/'s are in). As it was planned: needs a Mac with
   SSH access and Homebrew's LLVM 21. Includes host detection for Darwin arm64 (today `klc` refuses
   any host but x86_64 and klausscpu) and decision 10 (the Linux library's clock and errno calls
   through runtime helpers), decided at step M0. PLAN §85.6; DECISIONS.md section 6.
@@ -324,9 +324,6 @@ A "won't do" is not listed here.
 
 ## Checks still to run
 
-- **A full board run of the `klc` of today's main**: running 2026-12-23 on main 6acf13a3 (approved
-  by Graham; logs in ~/.cache/kl-fullboard-1223), result to be recorded. None is recorded after
-  the post-h2 steps before it (PLAN §128).
 - **The supervisor's confirmation that KF19's delta board run is empty by construction** (no
   program's IR or verdict changed). PLAN §103. Status not confirmed.
 

@@ -306,7 +306,7 @@ fn c_names(g: *Names, klrt: str, diags: *Diags) {
         let proc_loaded = family.len > 0;
         let here = g.mods.at(f.name.span.lo as i64);
         let own_proc = proc_loaded && in_modules(family[..], here);
-        if proc_loaded && !own_proc && (cabi.in_list(sym[..], cabi.process_runtime()[..]) || (export && cabi.in_list(sym[..], cabi.process_libc()[..]))) {
+        if proc_loaded && !own_proc && (cabi.in_list(sym[..], cabi.process_runtime()[..]) || (export && (cabi.in_list(sym[..], cabi.process_libc()[..]) || (g.opts.macos && cabi.in_list(sym[..], cabi.macos_process_libc()[..]))))) {
             let lib = g.mods.list[family_shown(g, family[..])].name.clone();
             diags.push(
                 Diag.error(f.name.span, format("`", sym, "` is a C name klc's runtime uses in a program that loads `", lib, "`, so it can't be an `", if export { "export fn" } else { "extern fn" }, "`"))
@@ -315,7 +315,7 @@ fn c_names(g: *Names, klrt: str, diags: *Diags) {
             );
             continue;
         }
-        if export && cabi.in_list(sym[..], cabi.runtime_libc()[..]) {
+        if export && (cabi.in_list(sym[..], cabi.runtime_libc()[..]) || (g.opts.macos && cabi.in_list(sym[..], cabi.macos_libc()[..]))) {
             diags.push(
                 Diag.error(f.name.span, format("`", sym, "` is a C library function klc's runtime calls, so an `export fn` can't take its name"))
                 .note(None, format("the program would define `", sym, "` in the C library's place, and the runtime's (and the C library's) calls of it would reach this function"))

@@ -142,7 +142,7 @@ tree| prog/call_views.kl file 644 n1 362282edcd8e9c37
 
 == doc tests/fail/child_baremetal.kl --fragment
 status 0
-tree| frag.html file 644 n1 f4d72b8d63832849
+tree| frag.html file 644 n1 5da2824571493bf1
 tree| prog dir 755
 tree| prog/child_baremetal.kl file 644 n1 e61330f20fa3327e
 
@@ -901,7 +901,7 @@ tree| prog/from_int_clash.kl file 644 n1 fbbc3e97a90c4e31
 
 == doc tests/fail/fs_baremetal.kl --fragment
 status 0
-tree| frag.html file 644 n1 ee08fb06a9db4e5d
+tree| frag.html file 644 n1 4435132b0f804477
 tree| prog dir 755
 tree| prog/fs_baremetal.kl file 644 n1 2581a45511dadd3a
 
@@ -970,7 +970,7 @@ tree| prog/fx1_long_line.kl file 644 n1 2a9f4937119f3706
 
 == doc tests/fail/generics_bounds.kl --fragment
 status 0
-tree| frag.html file 644 n1 161966c6475a2c0e
+tree| frag.html file 644 n1 3a3c8623c11e48db
 tree| prog dir 755
 tree| prog/generics_bounds.kl file 644 n1 89846bf7b8393200
 
@@ -1963,7 +1963,7 @@ tree| prog/lexer_escape_utf8.kl file 644 n1 00db85311325b407
 status 0
 tree| frag.html file 644 n1 8f22741ad8a99a59
 tree| prog dir 755
-tree| prog/lib_baremetal.kl file 644 n1 3daa8d9e3d26acb3
+tree| prog/lib_baremetal.kl file 644 n1 a759c43f95cca325
 
 == doc tests/fail/lib_every.kl --fragment
 status 0
@@ -7031,19 +7031,19 @@ tree| prog/option_types.kl file 644 n1 6a0e9d38c78a71f0
 
 == doc tests/fail/os_baremetal.kl --fragment
 status 0
-tree| frag.html file 644 n1 ed41437abcf70dc2
+tree| frag.html file 644 n1 d325f91d44cea632
 tree| prog dir 755
 tree| prog/os_baremetal.kl file 644 n1 3a285c70249cb11e
 
 == doc tests/fail/os_file_let.kl --fragment
 status 0
-tree| frag.html file 644 n1 ed52a387b704274e
+tree| frag.html file 644 n1 38caa32983d04b8b
 tree| prog dir 755
 tree| prog/os_file_let.kl file 644 n1 7c5ee5c8b4bbd07d
 
 == doc tests/fail/os_file_moved.kl --fragment
 status 0
-tree| frag.html file 644 n1 7175593e8173bf78
+tree| frag.html file 644 n1 de8d551d77684f0f
 tree| prog dir 755
 tree| prog/os_file_moved.kl file 644 n1 6478d2bc5c1ce810
 
@@ -7058,7 +7058,7 @@ tree| prog/os_misuse.kl file 644 n1 5f0f3dbb246136d7
 
 == doc tests/fail/os_runtime_names.kl --fragment
 status 0
-tree| frag.html file 644 n1 562143b6352c8a50
+tree| frag.html file 644 n1 de3bf1b97dd7a9d4
 tree| prog dir 755
 tree| prog/os_runtime_names.kl file 644 n1 cceedf58e5dacb29
 
@@ -7348,7 +7348,7 @@ tree| prog/print_errors.kl file 644 n1 5b8659edfbd5cf2d
 
 == doc tests/fail/private_fields/main.kl --fragment
 status 0
-tree| frag.html file 644 n1 279eafbc03711790
+tree| frag.html file 644 n1 4c06a86989d51a8e
 tree| prog dir 755
 tree| prog/geo.kl file 644 n1 bdbaf185708833c6
 tree| prog/geo_more.kl file 644 n1 6b0b02d63feadb98
@@ -7420,7 +7420,7 @@ tree| prog/private_fields_syntax.kl file 644 n1 396db3cb42285f36
 
 == doc tests/fail/process_baremetal.kl --fragment
 status 0
-tree| frag.html file 644 n1 4cadee692145a697
+tree| frag.html file 644 n1 ce31be4768e3f7b4
 tree| prog dir 755
 tree| prog/process_baremetal.kl file 644 n1 77fdfaeb4ab86792
 

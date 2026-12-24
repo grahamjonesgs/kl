@@ -10,7 +10,8 @@
 //! descriptor closes. (Only a kill between the two calls, microseconds apart, could
 //! leave the file.)
 //!
-//! Main items: `File`, `create`, `choose` (the directory: klk's `--spill-dir`,
+//! Main items: `new_file` (a new file of a random name; also klfmt.kl's), `File`, `create`,
+//! `choose` (the directory: klk's `--spill-dir`,
 //! the output's directory, $TMPDIR, the current directory), `give_back`
 //! (returns freed pages to the OS); `put`, `out`, `say` and `to_stdout` write a
 //! command's output (a failed write, as to a closed pipe, ends klk with exit 1).
@@ -29,12 +30,13 @@ extern fn close(fd: i32) -> i32;
 extern fn unlink(path: *const u8) -> i32;
 extern fn getpid() -> i32;
 extern fn mkostemps(tmpl: *u8, suffix_len: i32, flags: i32) -> i32;
+extern fn fcntl(fd: i32, cmd: i32, ...) -> i32;
 extern fn __errno_location() -> *raw i32;
 extern fn fflush(stream: *raw u8) -> i32;
 extern fn madvise(addr: *raw u8, len: u64, advice: i32) -> i32;
 extern fn getpagesize() -> i32;
 
-/// MADV_DONTNEED (x86-64's and asm-generic's number).
+/// MADV_DONTNEED (the same number on Linux and macOS).
 let MADV_DONTNEED: i32 = 4;
 
 /// Gives the whole pages inside the `n` bytes at `addr` back to the
@@ -55,15 +57,43 @@ pub fn give_back(addr: u64, n: i64) {
     }
 }
 
-/// O_CLOEXEC (x86-64 and klausscpu-linux's asm-generic numbering): the
-/// programs klk runs (clang, the tests) don't inherit the descriptor.
-let O_CLOEXEC: i32 = 524288;
+/// fcntl(2)'s F_SETFD and its FD_CLOEXEC (the same numbers on Linux and macOS, as open(2)'s
+/// O_CLOEXEC isn't).
+let F_SETFD: i32 = 2;
+let FD_CLOEXEC: i32 = 1;
 let EINTR: i64 = 4;
 let EIO: i64 = 5;
 let EPIPE: i64 = 32;
 
 fn last_error() -> os.Error {
     os.Error { errno: unsafe { *__errno_location() } as i64 }
+}
+
+/// A new file named `prefix`, six random characters, `suffix`: its descriptor, open for reading and
+/// writing, and its name. Made exclusively (nothing planted there is followed) with mode 0600, and
+/// close-on-exec, so the programs klk runs (clang, the tests) don't inherit it.
+///
+/// The flag is set by a second call, since O_CLOEXEC's number differs between Linux and macOS. A
+/// program started between the two calls would inherit the descriptor, but none can be: only the
+/// thread making the file starts programs (stacklimit.kl's `run`: the main thread just waits for it).
+pub fn new_file(prefix: str, suffix: str) -> Result<(i32, String), os.Error> {
+    var b = c.string(format(prefix, "XXXXXX", suffix)[..]);
+    let fd = unsafe { mkostemps(&b[0], suffix.len as i32, 0) };
+    if fd < 0 {
+        let e = last_error();
+        free(b);
+        return Err(e);
+    }
+    if unsafe { fcntl(fd, F_SETFD, FD_CLOEXEC) } < 0 {
+        let e = last_error();
+        let _ = unsafe { unlink(c.ptr(b)) };
+        free(b);
+        let _ = unsafe { close(fd) };
+        return Err(e);
+    }
+    let path = format(c.str_in(b[..]));
+    free(b);
+    Ok((fd, path))
 }
 
 /// An open spill file, already unlinked: its descriptor, the name it had
@@ -83,15 +113,9 @@ fn create(dir: str) -> Result<File, os.Error> {
     if t.len == 0 || t[t.len - 1] != '/' {
         append(&t, "/");
     }
-    append(&t, ".klk-spill-", unsafe { getpid() } as i64, "-XXXXXX");
-    var b = c.string(t[..]);
-    let fd = unsafe { mkostemps(&b[0], 0, O_CLOEXEC) };
-    if fd < 0 {
-        let e = last_error();
-        free(b);
-        return Err(e);
-    }
-    let path = format(c.str_in(b[..]));
+    append(&t, ".klk-spill-", unsafe { getpid() } as i64, "-");
+    let (fd, path) = new_file(t[..], "")?;
+    let b = c.string(path[..]);
     if unsafe { unlink(c.ptr(b)) } < 0 {
         let e = last_error();
         free(b);

@@ -1248,6 +1248,7 @@ MAJOR 1. The fixes are on `sh2c2b-fix` (from e93a029), so main can take SH2c2b a
   all forms: 64 comparisons equal, hir 1,107 functions the same, 0 pending wrongly; the ratchet
   at e93a029's klk: 0 new. The full gate at df9f506 is queued under the lock (behind SH2c2b's g5,
   itself still queued): ~/.cache/kl-sh2-tmp/sh2c2bfix/g1/full.log (DONE holds the exit code).
+
 ## 18. SH2c2c as built (2026-12-12)
 
 Built on `sh2c2c` from e93a029 with main 40f01cb merged (021bc5c: klk/pipeline.kl, `klk build`,
@@ -12832,7 +12833,6 @@ On the tree (main 9f5449b plus this branch): klc `cargo build --release`; klk `b
 | `sh6.py sites` | regenerated (286 sites; line numbers only) |
 | the review's probe.py (14 files + the 3 new) | klc and klk: diagnostics and actions identical |
 
-
 ## 85. h2: klc retired (2026-12-19)
 
 h2 removes the Rust klc. From here klk is the only klc: `bootstrap/build.sh` builds it from the
@@ -18173,7 +18173,6 @@ Five small errors, about 7%, all fixed (comments only):
 Checks: `refactor_check.py --comments-only --no-gates --base 1b3e831a --klc
 ~/Documents/src/kl-int8/build/klc` PASS; `klc fmt --check` clean on the 4 files edited.
 
-
 ## 110. P8b: module parts (2026-12-21)
 
 Branch `p8b` from int9 1cda8576 (main b7fd48c8 with p1b and p1c). Graham's decision 5 (a): a
@@ -22693,7 +22692,6 @@ Left open (beside 132.6): m2 (b), the watchdog's disarming, has no record (see a
 lands late in a publish's writing is absorbed by reading the code, with no record (no fault holds the
 worker in a publish's writing).
 
-
 ## 133. P9b: the deferred renames (2026-12-22)
 
 Branch `p9b` from main 2990d789 (P6 merged), in ~/Documents/src/kl-p9b: the three module renames
@@ -24797,9 +24795,16 @@ Fable minors, LINTREG, UT1, FX2 to FX4 (§93, §131, §132, §135, §139, §141 
 - **R7b, lazy hover and drop texts:** 40 ms after R7c (§118).
 
 So the plan is complete apart from those. What the steps left behind, and the older open, deferred
-and parked items, are in OPEN_ITEMS.md. Two checks are recorded there: a full board run of the klc of
-main 6acf13a3, running on 2026-12-23 (its result to be recorded), and the confirmation that KF19's
+and parked items, are in OPEN_ITEMS.md. One check is recorded there: the confirmation that KF19's
 board run is empty by construction.
+
+**The full board run of main 6acf13a3** finished on 2026-12-23 at 15:25 and passed. The
+fixed point holds on the board at both targets (45 min for the step; digests klausscpu-linux
+3f3d4681, x86_64-linux 63484cec); Linux 2,206 of 2,206 programs plain and 2,206 of 2,206 checked;
+the board's own klc (native kit) 101 passed, 0 failed; bare metal 11 of 12, plain and checked
+(`reaction` needs a person at the switches, as always); `board-check --boot` 19 PASS, 0 FAIL.
+Installed on the board the same day: /usr/bin/klc and klc-tools of 6acf13a3; the Rust-built klc is
+kept as /usr/bin/klc-rust-20261208. Log: ~/.cache/kl-fullboard-1223/full.log.
 
 ### 147.3 Checks
 
@@ -24810,7 +24815,6 @@ sites` unchanged; build-guide-html.py builds. Each changed .kl file is main's wi
 removed, and keeps its line count. The full gates (inside the lock; ~/.cache/kl-docs2-tmp/
 gates-full.log): **PASS, all 16 gates**, first run, nothing stored (expect, frozen, lspgold, props,
 applyfix 0 differ; suite 16,685 passed).
-
 
 ## 148. PF1: private fields, the syntax and the check, off (2026-12-23)
 
@@ -24912,6 +24916,382 @@ sites and `rename_p9b.py` are clean. gates.sh `--only` build-info, corpus, expec
 (1,699), lintrepo, unitgold (777), unittests, frozen (52,714), lspgold (5,707) and fixedpoint: all
 pass. No existing record changed; 109 were added, all of the new tests (tests/ir.sums has 6 lines
 more). suite.rs `private_fields` (23 jobs) and `klctest` (3) pass.
+
+## 150. MAC1: the compiler's part of the macOS ARM64 port (2026-12-23)
+
+Branch `mac1` from 6acf13a3: a fourth target, `arm64-macos`, and a Mac as a host. The runtime
+(klrt.c) and lib/ are M2's; until then a program links on a Mac only with a patched runtime.
+
+**1a, klk/targets.kl.** One table: each target's name, processor (`Arch`), hosted or not, host or not,
+default --mmio, macOS or not, data layout and triple. Every "not x86" that meant KlaussCPU is now a
+`match` on `Arch`. The module is `targets`, not `target`: a module's name can't be a variable's in
+a file that uses it, and `target` is one everywhere.
+
+**1b, the target.** The host is /proc/sys/kernel/arch's, else `uname -sm`'s (PATH's, else
+/usr/bin/uname). `--mmio linux` is a usage error for arm64-macos. `klc build`'s default target stays
+klausscpu-linux on every host, a Mac too: the design (its section 5) names no other, and a build file
+then means the same everywhere. A Mac has no KlaussCPU toolchain, so there a plain `klc build`
+fails, and the message names `--target arm64-macos`. Whether a Mac should default to itself is open.
+`run` and `test` build for the host, as before. On a Mac the
+language server starts with arm64-macos, and `test --doc` runs the examples marked `x86`.
+
+**1c, the C ABI** (lower.kl `c_sig`, `c_direct_of`), Apple's variant of AAPCS64:
+
+| a value | is passed |
+|---|---|
+| struct of 1 to 4 f64s, however nested | `[N x double]`, decided before the 16-byte limit |
+| other struct, up to 8 bytes | argument `i64`; result `iN`, N its bits |
+| other struct, 9 to 16 bytes | `[2 x i64]` |
+| larger | argument: `ptr` to the caller's copy, no `byval`; result: `sret` (x8) |
+| i8, i16, bool | `signext`/`zeroext`; 32 bits have neither |
+
+A struct holding an array of no elements, or an unnamed bitfield of some width, isn't homogeneous
+(clang says so too). One with nothing but unnamed bitfields has no value: it passes nothing, of any
+size. Bitfields: macOS
+lays them out as x86_64 does, so `c_layout` is right there; Linux on AArch64 does not, and a target
+for it would need its own.
+
+**1d.** Every function has `"frame-pointer"="non-leaf"`. `link_section = ".name"` is `__DATA,name`, and
+`.bss*` is no section (a variable that starts as zero is in `__bss` by itself). The checker refuses
+a name over 16 characters, a section starting with `__`, and the segments that failed when 30 were
+tried on macOS 27: not writable `__TEXT`, `__TEXT_EXEC` and, for a `var`, `__DATA_CONST`; not linked
+`__DWARF`, `__LLVM`, `__LD`, `__LINKEDIT`, `__PAGEZERO`.
+
+**1e, the link.** `clang -target arm64-apple-macosx14`: KLC_CLANG, else PATH's clang, else
+/usr/bin/clang, which finds the chosen tools and their SDK as `xcrun` does. `-g` on the link makes OUTPUT.dSYM; `run` and `test` remove it with the program.
+`--lib` uses `ar`. Off a Mac the link is refused and `--emit-ll` works.
+
+**1f, tests/abi/abi.py** makes a Kl program and a C file from a seed: 2,313 signatures over 80 structs
+and unions and 12 scalars, Kl calling C and C calling Kl (variadic functions only the first way), each
+scalar of each argument and result checked at run time, and each caller's own values after the call.
+`--ll DIR` writes the files to link elsewhere. No gate runs it yet. 126,476 checks, 0 wrong:
+x86_64-linux at -O2; arm64-macos on the Mac at -O0 and -O2, plain and --checked. It was tried on
+classifiers broken on purpose: results as i64, homogeneous structs up to 16 bytes only, arrays of no
+elements ignored, i16 not extended, and x86_64's whole ABI. Each fails or crashes (i16 only at -O2).
+
+**On the Mac**, with M0's patched runtime and four libc names replaced in the IR: klc and klc-tools
+cross-emitted here link and run there; `build`, `run`, `test`, `-g`, `--lib` work; `klc check
+klk/main.kl` is clean; main.kl's unit tests: 91 passed; tools.kl's: 108 passed, 1 failed because the
+copy lacked docs/guide. tests/run: 1,057 ok and 46 skipped; --checked 1,054 ok, 3 not
+linked (os_spawn_*_own define kl_os_spawn, which the scratch runner's --checked runtime also has).
+Breakpoints resolve to a file and line; stepping wasn't tried (macOS asks for a permission).
+
+**x86_64's C ABI, an older fault** (`sse_class`; found by the review of this branch). An eightbyte with
+only an unnamed bitfield in it has no class: C gives it no register, and klc passed an integer, so the
+arguments after it were wrong, and a result that followed it too. Fixed in its own commit, with
+tests/run/ffi_unnamed_bits (C both ways; it fails on the compiler before). KlaussCPU's ABI goes by size
+alone and was right. The review's generator of random types, with structs of unnamed bitfields only
+added: 3,909 types at each of arm64-macos, x86_64-linux and klausscpu-linux against each target's
+clang, 0 differ (x86_64 by register class); the compiler before differs in 11 of 983 at x86_64-linux.
+
+**The language server's log** says its target before the first event, x86_64-linux too; a replayed log
+that names none (every stored one) is x86_64-linux's on any machine.
+
+**Changed records**: texts that list the targets or the hosts; tests/fail/lib_baremetal.kl's own (its
+comment quotes such a text; its language-server record is the same with the compiler before);
+ffi_ext's C file, listed by `klc doc`. No IR digest that was there changed. New: targets.kl's and
+ffi_unnamed_bits'. gates.sh's `KLC_MODULES` is 66.
+
+**Checks** (the bootstrap build's fixed point holds): build-info, corpus, expect (26,074), lint, lintrepo,
+unitgold, unittests (109), lspgold (5,684), frozen (52,697) and fixedpoint pass. The other gates
+(lintrun, lspnocache, selfcheck, props, applyfix, the suite) wait for the full run.
+
+## 151. MAC2C: klk's own Linux constants (2026-12-23)
+
+Task 2c of the native macOS port (the inventory: ~/.cache/kl-mac/m0.md). Branch `mac2c` (worktree
+~/Documents/src/kl-mac2c, scratch ~/.cache/kl-mac2c-tmp) from main 6acf13a3. klk's sources held
+numbers and paths that are right on Linux only; two of them broke klc on the Mac (`klc build -o` of
+a program big enough to spill, and `klc fmt FILE`). lib/ and runtime/klrt.c are M2's, untouched.
+
+### 151.1 What changed
+
+| where | was | now |
+|---|---|---|
+| spill.kl `create` | `mkostemps(.., O_CLOEXEC)`, 0x80000 (macOS: EINVAL) | `new_file`: `mkostemps(.., 0)`, then `fcntl(fd, F_SETFD, FD_CLOEXEC)`, whose numbers are the same on both |
+| klfmt.kl `write_atomically` | `open` with O_CREAT, O_EXCL and O_CLOEXEC in Linux's numbers | `spill.new_file` |
+| main.kl `run_tools` | `raise(sig)` with the number `ExitStatus.signal()` gave | `child.kill` of klk itself, then a wait of at most 2 s |
+| pipeline.kl `phase` (`KLK_PHASES=1`) | nothing without /proc/self/status | `phase NAME MS ru_maxrss: N` (`getrusage`, the system's own unit) where /proc/self/status can't be read |
+
+**Close-on-exec without a race.** Between `mkostemps` and `fcntl` the descriptor could be inherited
+by a program started then. None can be: programs are started only by the thread that calls
+`new_file`. klc and klc-tools have two threads at most (stacklimit.kl is the only caller of
+`pthread_create`), and the main one only waits in `pthread_join` for klk's; neither has a signal
+handler that starts anything. So M2's parent-death thread on macOS must never start a program
+either. If `fcntl` fails the file is removed and the error returned: no descriptor is used without
+the flag.
+
+**The formatter's temporary file** is still made with O_EXCL and mode 0600 (`mkostemps` gives both),
+beside the file, and removed on an error. Its name is `.NAME.klc-fmt-XXXXXX.tmp`, six random
+characters where klc's PID was. A file left by a killed `klc fmt` can therefore no longer make a later one with
+the same PID fail. The name is as long as with a six-digit PID, so the longest NAME klc can
+format is up to five characters shorter than with a small PID.
+
+**The signal.** On macOS the runtime is to give Linux's signal numbers (M2), so C's `raise` would send
+another signal; `child.kill` will map the number back. `raise` signals the calling thread, and
+`kill` the process: Linux gives it to the main thread first. A signal whose default action dumps core
+(SIGSEGV, SIGABRT, ...) then doesn't end klk's thread before `kill` returns, and without a wait
+klk could reach `os.exit(128 + sig)` first. So it sleeps; the signal's end cuts the sleep short.
+Only a signal that can't end klk (blocked in klk, or PID 1's) gets past it, to the same exit
+status as before, 2 s later. The `signal(sig, 0)` before it still takes the system's number: on macOS
+it resets the wrong one for the few that differ, which matters only if klc was started with that
+signal ignored.
+
+### 151.2 Left alone, and why
+
+The full search covered errno, signals, open and fcntl flags, /proc, /dev, prctl, limits and paths in klk/*.kl.
+
+- **Same on both:** EINTR, EIO, EPIPE, EBADF; O_RDWR, F_GETFD, F_GETFL and F_SETFL (tools.kl, super.kl);
+  MADV_DONTNEED; RLIMIT_STACK; the `mode` numbers; signals 1, 2, 9, 13 and 15; /dev/null, /tmp.
+- **Harmless:** stacklimit.kl's RLIMIT_AS 9 (EINVAL on macOS: no limit, which is so) and
+  `dlsym(0, "mallopt")` (null there: nothing done).
+- **For M1:** build.kl `host` (/proc/sys/kernel/arch, `uname -m`); KLC_HOST's list in main.kl, tools.kl
+  and doctest.kl; the link's flags; collect.kl's help for `errno`, which names
+  `__errno_location` (glibc and musl; macOS has `__error`).
+- **For M2 (klrt.c under `__APPLE__`):** `__errno_location` with Linux's numbers (docfs.kl, klfmt.kl,
+  spill.kl, tools.kl) and `prctl(PR_SET_PDEATHSIG)` (tools.kl `tie_to_klk`); signal numbers mapped in
+  `kl_os_wait`, `kl_os_try_wait` and `kl_os_kill` (main.kl above, doctest.kl `signal_name`);
+  cabi.kl's lists of the C names the runtime uses.
+
+### 151.3 Checks
+
+**On the Mac** (~/kl-port/2c; M0's klc and patched klrt.c, the x86_64 IR retargeted, **without** M0's
+`mkostemps` shim; its shims for the clock, errno, `prctl`, `dlsym`, `madvise` and `realpath` stay):
+
+- c1 and c2 of klk/main.kl build with `-o`, klc-tools too; the fixed point holds at both Linux
+  targets, and the IR is the PC's (sha256 3c79261b... and 9b07a296...). No spill file is left, and
+  the clang that klc starts inherits no descriptor (one opened on purpose is seen).
+- `klc fmt FILE`: M0's klc fails ("No such file or directory"), this one formats it, keeps mode
+  0640, writes through a symbolic link, refuses a read-only file and directory, and leaves nothing
+  behind. `klc lint --fix` works too.
+- klc-tools killed by each of 19 signals (three times each): klc ends by the same one, at once.
+  (SIGPIPE is the exception: klc-tools ignores it, there as on Linux. The runtime there still gives macOS's own
+  numbers both ways, so this doesn't test M2's mapping.)
+- `KLK_PHASES=1` prints `ru_maxrss`; `klc test`: klk/main.kl 88 and klk/tools.kl 106 passed.
+
+**On the PC** at 2ee791c3 (log ~/.cache/kl-mac2c-tmp/run1.log): `bootstrap/build.sh`, the fixed point
+holds (84,432,433 and 84,433,222 bytes); `fmt --check` and `lint -D warnings` clean; `sh6.py sites`
+306, unchanged; `spilltest.sh` 0 failed; klc-tools killed by 12 signals (five times each), klc ends by
+the same one; the clang klc starts doesn't inherit the spill file, which klc holds open meanwhile;
+with SIGTERM blocked, exit 143 as before, after 2 s (it was at once). `gates.sh --only
+build-info,corpus,expect,lintrepo,unittests,lspgold,fixedpoint`: PASS, all 7, no record changed
+(expect 26,059 jobs and lspgold 5,683, 0 differ). The full gates and a board run weren't made.
+
+## 152. MAC2: lib/ through runtime helpers, and klrt.c's macOS layer (2026-12-23)
+
+Branch `mac2` (worktree ~/Documents/src/kl-mac2; scratch ~/.cache/kl-mac2-tmp) from main 6acf13a3,
+main f795c910 merged. Tasks 2b and 2a of the macOS port (post-h2 design §5; M0's inventory:
+~/.cache/kl-mac/m0.md).
+
+### 152.1 2b: four helpers
+
+lib/ called `clock_gettime`, `clock_nanosleep` and `__errno_location` with Linux's constants and
+struct layouts, and read `/proc/self/exe`. Now it calls klrt.c:
+
+| Helper | On Linux | Used by |
+|---|---|---|
+| `int64_t kl_os_errno(void)` | `errno` | `last_error` (os), `last_errno` (child, process) |
+| `uint64_t kl_os_now_ms(void)` | `CLOCK_MONOTONIC` | `os.now_ms` |
+| `void kl_os_sleep_ms(uint64_t ms)` | `clock_nanosleep` to a deadline (`TIMER_ABSTIME`), again after `EINTR` | `os.sleep_ms` |
+| `int64_t kl_os_exe_path(char *buf, int64_t n)` | `readlink("/proc/self/exe")`; a failure is `-errno` | `fs.exe_path` |
+
+The Linux calls, clocks, constants and error numbers are the ones lib/ used. The first three are in
+the hosted os section, `kl_os_exe_path` in `KL_PROCESS`; on bare metal none is compiled and
+`use os;` is still an error. `os.Timespec` and three externs are gone from lib/os.kl, so a program
+that loads `os` may now declare `clock_gettime` and the others with its own types.
+
+`clock_nanosleep` is the one C name the runtime newly calls on Linux (`llvm-nm -u` of klrt.o,
+x86_64 and KlaussCPU, six hosted configurations), so cabi.kl's `runtime_libc` reserves it (46 names).
+
+### 152.2 2a: the macOS layer
+
+All under `__APPLE__`; the Linux and bare-metal objects are byte for byte those of 2b (27 objects:
+two Linux targets, six configurations, -O0 and -O2; three bare-metal).
+
+- **Numbers.** Kl programs keep Linux's errno and signal numbers: `errno_linux`/`errno_host` and
+  `sig_linux`/`sig_host` translate at the boundary. An error Linux lacks is 1000 + macOS's number;
+  SIGEMT is 71 and SIGINFO 93; a Linux signal macOS lacks gives EINVAL.
+- **Time.** `CLOCK_UPTIME_RAW`; a sleep is `nanosleep` to a deadline. macOS has no `timer_create`:
+  one one-shot `setitimer` runs several `every` handlers. That timer outlives `exec`, as Linux's
+  one-handler `setitimer` does; POSIX has no hook at exec to stop it, so it is documented in klrt.c
+  rather than disarmed.
+- **Processes.** Pipes get close-on-exec by `fcntl`; the program's path is `_NSGetExecutablePath`
+  and `realpath`.
+- **For klk's own externs.** `__errno_location` (a thread-local copy in Linux's numbers: read it at
+  once, as klk does) and a weak `prctl` that knows `PR_SET_PDEATHSIG` only (a thread waits in
+  `kevent` for the parent's exit). System calls read, write, getpid and gettid have their Linux
+  numbers for klk's `syscall`; the main thread's id is the process's.
+
+**For after mac1's target table:** cabi.kl should reserve on macOS, always: `read`, `getpid`,
+`pthread_main_np`, `pthread_threadid_np`, `bzero`, `__error`; with `KL_PROCESS`:
+`_NSGetExecutablePath`, `getppid`, `kevent`, `kqueue`, `pthread_create`, `pthread_detach`,
+`pthread_sigmask`, `realpath`. (The compiler's own: `__stack_chk_fail`, `__stack_chk_guard`,
+`__stderrp`, `__stdoutp`, `_tlv_bootstrap`.)
+
+### 152.3 The test
+
+tests/rt/host.c includes klrt.c and checks error numbers, signals, the program's path, clock and
+sleeps, and three `every` handlers; on macOS also the errno and signal tables, `prctl` and thread
+numbers. The `suite` gate builds and runs it, plain and checked. In the first gates run its signal
+test failed: it used `sleep 60` as the child, and a coreutils `sleep` written in Rust ignores signal
+13 and catches 7 and 11 once started. The child is now the test itself (1,500 runs, 48 at a time:
+all pass; before, 19 of 1,500 failed).
+
+### 152.4 The records: 918, once (Graham approved the update, estimated at 917)
+
+| Kind | Records | How each was judged |
+|---|---|---|
+| IR (expect's builds 217, ir.sums 56) | 273 | 271 by irproof.py; 2 are the C-name errors of lib/os.kl built as a main file: its externs' lines, and an error for each new `kl_os_` extern |
+| Text (docs 96, `test --doc --lib`, `os_exit_range`, `build -o -`, one `lint-cli`) | 100 | lines mapped; every remaining difference read |
+| Unit dumps | 192 | unitproof.py |
+| Frozen (probes 64, ownmut 157, mdmut 80 and 2 gone, fmtmut 4) | 307 | 221 IR by irproof.py; the 84: the new klc gives the old outputs for the old inputs; 2 inputs gone (lib/os.kl has one doc comment fewer) |
+| Language server | 46 | lspproof.py |
+
+- **irproof.py**: old line numbers in the four edited files go through the sources' own diff (an
+  unchanged source line must be at its exact new place, same column); then only `last_error`,
+  `now_ms`, `sleep_ms`, `last_errno` and `exe_path`, the externs' declarations and
+  `%struct.os.Timespec` may differ. 336 mutations, none missed.
+- **unitproof.py** does the same for the complete HIR dumps: byte offsets through the diff, struct
+  ids less the missing `Timespec`, functions by name, call ids by their shift. 600 mutations outside
+  the edited functions, none missed.
+- **The server's sessions**: 30 are equal once lines and the library copies' hashes are mapped. Of
+  the rest, 5 lose the completion `Timespec`, 4 have a reference on `last_error`'s edited line, 2
+  list the library copies in the order of the new hashes, and 5 are generated from the edited files
+  themselves: their requests are at other places, so no line-by-line proof is possible. Their
+  distinct answers were compared by hand; klk's own change is one reserved name.
+- **`build hello.kl -o -`** stores a digest of the linked program, which holds three helpers more
+  (360 bytes).
+
+No program's output or exit status changed. No diagnostic's wording changed; line numbers in lib/
+did (`os_exit_range`'s panic, the `lint-cli` record).
+
+### 152.5 On the Mac (macOS 27.3, Apple's clang, inside ~/kl-port/m2 only)
+
+x86_64 IR retargeted to arm64-apple-macosx14 and linked with this klrt.c, as M0 did:
+
+- The five configurations compile without a warning (`-Wall -Wextra`).
+- tests/run: plain 1,051 pass, 45 skipped, 5 fail (ffi_abi, ffi_float, ffi_unions, ffi_ext,
+  link_section); checked 1,050, 45, and 6 (those and layout). All six wait for M1 (the C ABI,
+  Mach-O section names). `os_tempfile_relative_tmpdir` is left out: it writes in /tmp.
+- klc compiled by klc there emits the PC's IR for klk/main.kl, both targets. This still needed a
+  shim for `mkostemps`: klk's own `O_CLOEXEC` value (task 2c).
+- tests/rt/host.c passes plain, checked and with ASan and UBSan.
+- `klc test`: klk/main.kl 88 pass; klk/tools.kl 105 of 106 (one needs docs/, not copied);
+  collections 13 of 13; child 17 of 18, fs 10 of 11, process 9 of 10: the three assume Linux
+  (/proc/PID/stat, GNU `stat -c`, /tmp not a link) and are M4's.
+
+### 152.6 Left
+
+(The macOS names in cabi.kl and README's list of lib/os.kl's externs: done, §153.2.)
+
+- cabi.kl's `process_runtime` lacks `kl_os_exe_path`: harmless.
+- The board run of the programs that load `os` or `process`.
+
+## 153. int19: MAC2C, PF1, MAC1, MAC2 and the lifetime freeze (2026-12-24)
+
+Branch `int19` (worktree ~/Documents/src/kl-int19; scratch ~/.cache/kl-int19-tmp): main f795c910
+with `mac2c` (§151), `pf1` (§148), `mac1` (§150), `mac2` (§152) and `ltfreeze` (§154), merged at
+e91c9090. Git's only conflicts were this plan and klk/tools/sh6-sites.txt.
+
+### 153.1 The merge
+
+- **Build**: the fixed point holds (84,917,429 bytes x86_64-linux, 84,918,122 klausscpu-linux);
+  with 153.2, 84,929,775 and 84,930,468.
+- **sh6-sites.txt** regenerated: 308 sites, the 306 and PF1's two `closed_lit`.
+- **What git can't see**: gates.sh's 66 modules, ARCHITECTURE's invariants (40, PF1's, is the last,
+  none twice), this plan's section numbers, libtext.kl and the reserved names agree. No clash.
+- **Records.** The gates that judge records (expect, lint, lintrun, unitgold, lspgold, frozen), run on
+  the merge alone, differ in 3, each a new test of one branch meeting another: PF1's
+  tests/fail/private_fields under MAC2's lib/ (its `klc doc` fragment and its language-server
+  session), and MAC1's ffi_unnamed_bits, which had no `lintrun` record (MAC1 hadn't run that gate).
+
+### 153.2 The follow-ups
+
+- **cabi.kl** `macos_libc` (6 names) and `macos_process_libc` (8): §152.2's lists, refused as
+  `export fn`s at arm64-macos only, the second list in a program that loads the process family.
+  suite.rs `runtime_symbols_reserved` checks them, and that they are free at x86_64-linux.
+- **lib/'s four headers** (os, fs, process, child) say "the hosted targets (x86_64-linux,
+  klausscpu-linux, macOS)" (MAC1's review, n3), with the lines and the length in bytes as before, so no
+  position in lib/ moved. README names arm64-macos where it lists targets or hosts, and the externs
+  lib/os.kl has now. The guide says nothing of macOS yet (chapter 14, chapter 21's tables).
+- **Guide chapter 21**: two lifetimes may be declared, and `+ 'a` is taken at the top of a parameter's
+  or result's type (three places; appendix A had it right).
+- **Two checks, not klc.** The merge's new files move what two sampled checks pick:
+  - sh6.py's rename property took tests/run/fx1_long_local_names.kl, whose names are over
+    `LOCAL_NAME_CAP` (§135): it read only the whole name back, not the cut one in the IR. int18's
+    klc gives the same 6 differences. It now reads the cut form too, and the program is judged.
+  - fmtunit.rs `fuzz_mutations` took a quoted source line for klc's own: a comment there has the
+    words "internal error". It now looks at the start of a line.
+
+### 153.3 The records: 341 (Graham approved updates that are proven to come from these steps)
+
+| Kind | Records | From |
+|---|---|---|
+| `klc doc` pages and fragments | 97 | 153.2's headers (one also from 153.1) |
+| lintrun | 1 | 153.1, new |
+| Language server | 40 | the headers (one also from 153.1) |
+| Unit dumps | 192 | the headers: os.kl's digest in the file table |
+| Frozen (mdmut 8, fmtmut 3) | 11 | the headers, which are the inputs |
+
+**The proof** (~/.cache/kl-int19-tmp: side.py, judge20.py, j3.py): the full output of each record
+from the merge's klc and from 153.2's, each in its own tree. With the 6 changed lines of lib/ replaced
+by the new ones, all 329 outputs of the first, third and fourth kinds are equal but for digests; the
+doc pages' digests (706 files) change exactly where the page shown does, and the others are the
+digests of lib/ itself. For the 11 frozen ones the two compilers give the same output on the new
+input. The two records of private_fields were compared with PF1's klc: lib/os.kl's added sentence, a
+position in lib/process.kl one line up (38 bytes), and the library copies' digests. No IR digest, no
+program's output or exit status and no diagnostic changed.
+
+### 153.4 The full gates
+
+At 3c5bce66, inside the lock (~/.cache/kl-int19-tmp/gates-full.log): 14 of 16 pass; props and suite
+fail on the two checks of 153.2. At 56a33a2a, with those fixed (klc is the same binary), props passes
+and suite's fuzz too; suite fails on a known flake, "a module of over 1 MiB of code links" (killed after 30 s
+under load), which passed in the first run and passes alone, twice.
+
+| gate | result |
+|---|---|
+| build-info, corpus | current (66 klk modules, no tool module), the stored corpus |
+| expect | 26,137 jobs, 0 differ, 0 stale |
+| lint (lint, lintfix) | 1,700 jobs, 0 differ |
+| lintrepo | clean |
+| lintrun | 1,418 jobs, 0 differ |
+| unitgold | 777 programs, 0 differ |
+| unittests | 92 + 110 passed |
+| lspgold | 5,708 jobs, 0 differ, 0 stale, 0 unstable |
+| lspnocache | 1,171 jobs (sampled), 0 differ |
+| frozen | 52,713 jobs, 0 differ, 0 property failures |
+| selfcheck | 10,216 jobs, 10,196 clean, 20 skipped |
+| props | 21,677 jobs, 0 differ (second run) |
+| applyfix | 3,835 jobs, 2,109 fixes, 0 differ |
+| fixedpoint (`--dumps`) | holds; peaks 115,748 / 116,288 KiB (x86_64 / klausscpu-linux; ceiling 123,904) |
+| suite | 16,719 passed, 1 failed in each run: the fuzz check, then the flake; each passes in the other or alone; 0 categories skipped |
+
+The peaks are about 4 to 6 MB over int18's (109,632 / 112,468, §146): 7 MB are left under the ceiling.
+
+### 153.5 The board
+
+The programs whose IR changed at klausscpu-linux, or are new, 31: tests/run's
+autodrop_block_values_os, c_library, every_fast_tick, extern_never_returns, main_result_errno,
+print_eprint, print_os_error, os_args, os_command_bad_fields, os_command_output, os_command_status,
+os_eprint, os_exit, os_exit_range, os_file_empty, os_files, os_leak_file, os_path_nul,
+os_permission, os_pipe, os_prompt, os_stdin, os_stdin_big, os_stdin_empty, os_stdin_end, os_tempfile,
+os_tempfile_relative_tmpdir and os_time; new: ffi_unnamed_bits, private_fields and
+private_fields_methods. kl-board-delta.sh finds only the new ones by itself (the others' files
+didn't change): give it `KL_PROGS`.
+
+## 154. The lifetime freeze (2026-12-23)
+
+Graham decided, after an outside review of the language (~/.cache/kl-fable-lang/review.md): the
+lifetime work is frozen. No new lifetime or view features, their open items dropped; nothing is
+removed from klc, and only soundness bugs in this area are still fixed. Documents only:
+
+- the guide: chapter 6 keeps borrowing, the one-input rule, view structs and views in owners;
+  named lifetimes, two lifetimes, setters, pointers to views and views that hold closures are
+  docs/guide/appendix-lifetimes.md (appendix A; the later appendices are B to E). Chapter 6's
+  three "Programs from before ..." sections are removed. Chapter 0 says klc is written in Kl.
+- OPEN_ITEMS.md: the entries dropped are listed in OPEN_ITEMS_HISTORY.md.
+- the stored answers: 266 records of 41 guide programs re-keyed (their fence lines moved), with
+  no change but the file's name and, in 138 IR digests, the name's string and its length.
 
 ## 155. PF2: private fields in the tools (2026-12-23)
 
