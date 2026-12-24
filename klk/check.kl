@@ -2850,7 +2850,7 @@ impl Ck {
             let shown = self.show(ty);
             self.diags.push(
                 Diag.error(v.name.span, format("a `shared` variable can't have type ", shown))
-                .note(None, format("`shared` variables are integers, f64, bools, C-like enums, or fixed arrays of them: values that one volatile access reads or writes whole")),
+                .note(None, format("a `shared` variable holds integers, f64, bools, enums, and structs, tuples and fixed arrays of those: no owner (a String, `box` or `[dyn]`), no view, no function value, no type with a `Drop`")),
             );
         }
         hir.Global { name: name, ty: ty, mutable: mutable, shared: shared, init: init, span: span, section: section, align: align, extern_: false }
@@ -2868,11 +2868,39 @@ impl Ck {
     }
 
     /// May a `shared` variable have type `t`? Scalars that one volatile access reads or writes
-    /// whole, and fixed arrays of them.
-    pub fn shareable(self, t: i64) -> bool {
+    /// whole, and structs, tuples, enums with values and fixed arrays of them (R2): always `Copy`,
+    /// nothing with a `Drop`. (It ends: a type holds itself only through a pointer, refused here.)
+    pub fn shareable(var self, t: i64) -> bool {
         match self.g.tys.ty(t) {
-            Type.Int(_) | Type.F64 | Type.Bool | Type.Enum(_) => true,
+            Type.Int(_) | Type.F64 | Type.Bool => true,
+            Type.Enum(_) => !self.g.tys.has_drop(t),
             Type.Array(e, _) => self.shareable(e),
+            Type.Struct(id) => {
+                if self.g.tys.has_drop(t) {
+                    return false;
+                }
+                for i in 0..self.g.tys.structs[id].fields.len {
+                    let ft = self.g.tys.structs[id].fields[i].ty;
+                    if !self.shareable(ft) {
+                        return false;
+                    }
+                }
+                true
+            }
+            Type.Tagged(id) => {
+                if self.g.tys.has_drop(t) {
+                    return false;
+                }
+                for i in 0..self.g.tys.enums[id].variants.len {
+                    let fs = self.g.tys.enums[id].variants[i].fields;
+                    for ft in self.g.tys.elems(fs) {
+                        if !self.shareable(ft) {
+                            return false;
+                        }
+                    }
+                }
+                true
+            }
             _ => false,
         }
     }

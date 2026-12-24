@@ -1,0 +1,76 @@
+// R2: outside `critical` and handlers nothing may point into a `shared`
+// variable, of any kind: `&x`, `x[..]`, a method that takes a view.
+
+struct Reading { raw: u16, at: u32 }
+
+impl Reading {
+    fn clear(var self) {
+        self.raw = 0;
+    }
+}
+
+shared var count: u32 = 0;
+shared var ring: [4]u8 = [0; 4];
+shared var last: Reading = Reading { raw: 0, at: 0 };
+
+every 1 ms {
+    let p = &count;
+    *p += 1;
+    ring[count % 4] = 1;
+    last.at = count;
+}
+
+fn add(p: *u32) {
+    *p += 1;
+}
+
+fn helper() {
+    add(&count);
+}
+
+fn main() {
+    let p = &count;
+    print(*p);
+    let s = ring[1..];
+    print(s.len);
+    let q = &ring[2];
+    print(*q);
+    last.clear();
+    ring.sort();
+    print(ring.iter().count());
+    for x in &ring { *x = 0; }
+    helper();
+    critical { helper2(); }
+}
+
+fn helper2() {
+    // (Only called in `critical`: fine.)
+    add(&count);
+    last.clear();
+}
+
+// error: shared_borrow.kl:28:10: error: can't point to the shared variable `count` here: a handler can change it meanwhile
+// error: shared_borrow.kl:17:14: note: the handler writes it here
+// error: shared_borrow.kl:42:5: note: `helper` is called from the main program here, outside `critical`
+// error: = help: do the work inside `critical { ... }`, or copy the value into a local
+// error: shared_borrow.kl:32:14: error: can't point to the shared variable `count` here: a handler can change it meanwhile
+// error: shared_borrow.kl:17:14: note: the handler writes it here
+// error: = help: do the work inside `critical { ... }`, or copy the value into a local
+// error: shared_borrow.kl:34:13: error: can't slice the shared variable `ring` here: a handler can change it meanwhile
+// error: shared_borrow.kl:19:5: note: the handler writes it here
+// error: = help: do the work inside `critical { ... }`, or copy the value into a local
+// error: shared_borrow.kl:36:14: error: can't point to the shared variable `ring` here: a handler can change it meanwhile
+// error: shared_borrow.kl:19:5: note: the handler writes it here
+// error: = help: do the work inside `critical { ... }`, or copy the value into a local
+// error: shared_borrow.kl:38:5: error: can't point to the shared variable `last` here: a handler can change it meanwhile
+// error: shared_borrow.kl:20:5: note: the handler writes it here
+// error: = help: do the work inside `critical { ... }`, or copy the value into a local
+// error: shared_borrow.kl:39:5: error: can't slice the shared variable `ring` here: a handler can change it meanwhile
+// error: shared_borrow.kl:19:5: note: the handler writes it here
+// error: = help: do the work inside `critical { ... }`, or copy the value into a local
+// error: shared_borrow.kl:40:11: error: can't slice the shared variable `ring` here: a handler can change it meanwhile
+// error: shared_borrow.kl:19:5: note: the handler writes it here
+// error: = help: do the work inside `critical { ... }`, or copy the value into a local
+// error: shared_borrow.kl:41:15: error: can't point to the shared variable `ring` here: a handler can change it meanwhile
+// error: shared_borrow.kl:19:5: note: the handler writes it here
+// error: = help: do the work inside `critical { ... }`, or copy the value into a local

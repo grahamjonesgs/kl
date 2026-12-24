@@ -770,13 +770,6 @@ impl Ck {
         if self.g.rec.on {
             ide.use_(&self.g.rec, name.span, Def.Builtin(m.clone()), "ide.use_/check:dyn_method#1");
         }
-        if self.shared_var(x).is_some() {
-            let what = format("call `", m, "` on");
-            let nv = self.mo.no_view;
-            nv(self, x, bspan, what[..], false);
-            self.exprs_none(args);
-            return self.err(span);
-        }
         let want = if m == "pop" || m == "clear" { 0 } else if m == "insert" { 2 } else { 1 };
         if args.len != want {
             let d = if m == "push" && args.len > 1 && self.ty_of(x) == types.STRING {

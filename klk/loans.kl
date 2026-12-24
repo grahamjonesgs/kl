@@ -2981,6 +2981,34 @@ impl Loans {
         }
     }
 
+    /// The `critical` at `span` (or a `wait until`'s condition) ends: a view of a `shared` variable
+    /// taken inside it is still in use, where a handler can change the variable. (One taken before
+    /// it is in code a handler can't interrupt either way, or races.kl refuses it.)
+    fn past_critical(self, b: *Bd, st: *const LState, k: i64, i: i64, span: Span, wait: bool, errs: *[dyn]Found) {
+        let ls = self.live_loans(st, k, i, -1);
+        for l in ls.iter() {
+            let l = *l;
+            let path = self.loans[l].path;
+            let g = b.paths.recs[path].rid;
+            if self.loans[l].param >= 0 || b.paths.recs[path].rk != R_GLOBAL || !b.p.globals[g].shared {
+                continue;
+            }
+            let site = self.site_span(b, l);
+            if site.lo < span.lo || site.hi > span.hi {
+                continue;
+            }
+            let name = hir.shown(b.p.globals[g].name[..]);
+            var d = Diag.error(site, format("this view of `", name, "` is still in use after ", if wait { "the condition" } else { "`critical` ends" }, ", where a handler can change `", name, "`"));
+            if let Some(u) = self.next_use(b, st, k, i, l) {
+                if !same_span(u, span) && !same_span(u, site) {
+                    d = d.note(Some(u), format("it is used here"));
+                }
+            }
+            errs.push(Found { d: d.help(format(if wait { "use it only in the condition" } else { "use it inside the block, or copy the value out" })), l: l, prio: 5 });
+            return;
+        }
+    }
+
     /// A call of a Kl function while a view of a global's heap memory is
     /// live: the function could free or grow it.
     fn across_call(self, b: *Bd, st: *const LState, k: i64, i: i64, span: Span, name0: str, errs: *[dyn]Found) {
@@ -4226,6 +4254,11 @@ impl Loans {
                 if chk {
                     let nm = b.strs[name].clone();
                     self.across_call(b, st, k, i, span, nm[..], errs);
+                }
+            }
+            Ev.Reopen(span, wait) => {
+                if chk {
+                    self.past_critical(b, st, k, i, span, wait, errs);
                 }
             }
             Ev.Drop(id, _, _, _, _, x) => {

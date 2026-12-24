@@ -1623,12 +1623,15 @@ fn handler_lang_calls(p: *hir.Program, h: *const Hir, c: *const Cx, info: []cons
 /// The handlers' rules after monomorphization (mono.kl `run_handled`): `handler_drops`,
 /// `handler_auto_drops`, then (if they found nothing) `handler_lang_calls`, then (the same) the
 /// rules for the main program's accesses of `shared` variables, `races` (races.kl). Their
-/// diagnostics go to `out`.
+/// diagnostics go to `out`. (Without a handler only `races`: a `shared` struct is used, and a view
+/// of a `shared` variable taken, only in `critical`, handler or not.)
 pub fn handler_checks(p: *hir.Program, info: []const HInfo, out: *Diags) {
+    let h = take(&p.hir);
     if p.handlers.len == 0 {
+        races(p, &h, info, out);
+        p.hir = h;
         return;
     }
-    let h = take(&p.hir);
     let c = post_cx(p, &h, []);
     handler_drops(p, &h, &c, info, out);
     handler_auto_drops(p, &h, &c, info, out);

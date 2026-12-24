@@ -1,0 +1,50 @@
+// R2: what a `shared` variable may hold: numbers, bools, enums, and structs,
+// tuples, enums with values and arrays of those. No owner, view, function
+// value or type with a `Drop`, at any depth.
+
+struct Plain { a: u8, b: (bool, f64), c: [2]Option<i32> }
+struct Named { id: u32, name: String }
+struct Deep { n: [2](u8, Named) }
+struct Guard { n: u32 }
+struct Call { f: fn(i64) -> i64 }
+
+impl Drop for Guard {
+    fn drop(var self) {
+        self.n = 0;
+    }
+}
+
+enum Msg { Quit, Text(String) }
+
+fn twice(x: i64) -> i64 { x * 2 }
+
+shared var fine: Plain = Plain { a: 1, b: (true, 0.5), c: [None; 2] };
+shared var s: String = [];
+shared var v: [dyn]u8 = [];
+shared var named: Named = Named { id: 1, name: [] };
+shared var deep: Option<Deep> = None;
+shared var guard: Guard = Guard { n: 1 };
+shared var call: Call = Call { f: twice };
+shared var msg: Msg = Msg.Quit;
+shared var f: fn(i64) -> i64 = twice;
+
+fn main() {
+    print(critical { fine.a });
+}
+
+// error: shared_owners.kl:22:12: error: a `shared` variable can't have type String
+// error: = note: a `shared` variable holds integers, f64, bools, enums, and structs, tuples and fixed arrays of those: no owner (a String, `box` or `[dyn]`), no view, no function value, no type with a `Drop`
+// error: shared_owners.kl:23:12: error: a `shared` variable can't have type [dyn]u8
+// error: = note: a `shared` variable holds integers, f64, bools, enums, and structs, tuples and fixed arrays of those: no owner (a String, `box` or `[dyn]`), no view, no function value, no type with a `Drop`
+// error: shared_owners.kl:24:12: error: a `shared` variable can't have type Named
+// error: = note: a `shared` variable holds integers, f64, bools, enums, and structs, tuples and fixed arrays of those: no owner (a String, `box` or `[dyn]`), no view, no function value, no type with a `Drop`
+// error: shared_owners.kl:25:12: error: a `shared` variable can't have type Option<Deep>
+// error: = note: a `shared` variable holds integers, f64, bools, enums, and structs, tuples and fixed arrays of those: no owner (a String, `box` or `[dyn]`), no view, no function value, no type with a `Drop`
+// error: shared_owners.kl:26:12: error: a `shared` variable can't have type Guard
+// error: = note: a `shared` variable holds integers, f64, bools, enums, and structs, tuples and fixed arrays of those: no owner (a String, `box` or `[dyn]`), no view, no function value, no type with a `Drop`
+// error: shared_owners.kl:27:12: error: a `shared` variable can't have type Call
+// error: = note: a `shared` variable holds integers, f64, bools, enums, and structs, tuples and fixed arrays of those: no owner (a String, `box` or `[dyn]`), no view, no function value, no type with a `Drop`
+// error: shared_owners.kl:28:12: error: a `shared` variable can't have type Msg
+// error: = note: a `shared` variable holds integers, f64, bools, enums, and structs, tuples and fixed arrays of those: no owner (a String, `box` or `[dyn]`), no view, no function value, no type with a `Drop`
+// error: shared_owners.kl:29:12: error: a `shared` variable can't have type fn(i64) -> i64
+// error: = note: a `shared` variable holds integers, f64, bools, enums, and structs, tuples and fixed arrays of those: no owner (a String, `box` or `[dyn]`), no view, no function value, no type with a `Drop`

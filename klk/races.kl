@@ -11,13 +11,16 @@ part of contexts;
 // - `x op= e`, and `x = e` where `e` itself reads `x`, are refused if a handler writes `x`: the
 //   handler's write between the read and the write is lost;
 // - reading a whole array is refused if a handler writes it, and writing one if a handler uses it:
-//   either side could see it half done.
+//   either side could see it half done;
+// - any use of a variable that holds structs (tuples, enums with values) is refused, and any view
+//   of a `shared` variable (R2), whatever the handlers do. That a view taken in `critical` ends
+//   before it does is the borrow check's (loans.kl `past_critical`).
 //
 // Judged after monomorphization, on the instances: there the drops' plans say what is dropped and
 // where, `impl_fns` which function an operation runs, and the vtables what a call through a trait
 // object may reach, so no worst case is needed. (A function named as a value may be called
-// anywhere: it counts as called in open code.) Nothing is walked in a program without a handler or
-// without a `shared` variable, and else only the functions the program reaches.
+// anywhere: it counts as called in open code.) Nothing is walked in a program without a `shared`
+// variable, and else only the functions the program reaches.
 //
 // The walk (contexts.kl `block`, `expr`, `place`) records each function's uses of the `shared`
 // variables, its calls (`Link`), and the operations and drops that may run the program's `impl`s
@@ -44,6 +47,9 @@ struct Use {
     array: bool,
     /// An atomic operation's.
     atomic: bool,
+    /// A view of it is taken (a slice: `sliced`), `kind` what may be done through that.
+    view: bool,
+    sliced: bool,
     /// The place; an assignment's value too.
     span: Span,
     value: Span,
@@ -291,7 +297,7 @@ fn shared_root(h: *const Hir, t: *Tys, c: *const Cx, p: i64) -> i64 {
 fn a_use(h: *const Hir, t: *Tys, x: *const Facts, id: i64, kind: UseKind, p: i64) -> Use {
     let span = h.exprs[p].span;
     let ty = h.exprs[p].ty;
-    Use { id: id, kind: kind, held: x.race[0].held > 0, array: is_array(t, ty), atomic: false, span: span, value: span, op: None, int: t.is_int(ty), waits: false, within: -1, call: None, read: span }
+    Use { id: id, kind: kind, held: x.race[0].held > 0, array: is_array(t, ty), atomic: false, view: false, sliced: false, span: span, value: span, op: None, int: t.is_int(ty), waits: false, within: -1, call: None, read: span }
 }
 
 /// Expression `e` before its children: a use of a `shared` variable.
@@ -323,15 +329,30 @@ fn race_expr(h: *const Hir, t: *Tys, c: *const Cx, x: *Facts, e: i64) {
                 }
             }
         }
-        // (No view of a `shared` variable is allowed; were one, it could write.)
         ExprKind.AddrOf(q) => {
-            let g = shared_root(h, t, c, q);
-            if g >= 0 && !part {
-                x.race[0].uses.push(a_use(h, t, x, g, UseKind.Write, q));
+            if !part {
+                viewed(h, t, c, x, e, q, false);
             }
         }
+        ExprKind.Slice(q, _) => viewed(h, t, c, x, e, q, true),
         _ => {}
     }
+}
+
+/// `e`, a view of place `p`.
+fn viewed(h: *const Hir, t: *Tys, c: *const Cx, x: *Facts, e: i64, p: i64, sliced: bool) {
+    let g = shared_root(h, t, c, p);
+    if g < 0 {
+        return;
+    }
+    let only_read = match t.ty(h.exprs[e].ty) {
+        Type.Ptr(_, View.Const) | Type.Slice(_, View.Const) | Type.Str => true,
+        _ => false,
+    };
+    var u = a_use(h, t, x, g, if only_read { UseKind.Read } else { UseKind.Write }, p);
+    u.view = true;
+    u.sliced = sliced;
+    x.race[0].uses.push(u);
 }
 
 /// `p = v`; the uses from `from` on are `v`'s.
@@ -490,6 +511,8 @@ impl Reach {
 /// that uses it. (A number is `2 * k` for what handler `k` surely runs, `2 * k + 1` for what it may
 /// run: `Link.sure`; the sure ones first.)
 struct ByHandler {
+    /// Does the variable hold structs (tuples, enums with values)?
+    parts: bool,
     writer: i64,
     wspan: Span,
     wfn: i64,
@@ -580,8 +603,8 @@ fn races(p: *hir.Program, h: *const Hir, info: []const HInfo, out: *Diags) {
     }
     let none = Span { lo: 0, hi: 0 };
     var by: [dyn]ByHandler = [];
-    for _ in 0..p.globals.len {
-        by.push(ByHandler { writer: -1, wspan: none, wfn: -1, user: -1, uspan: none, ufn: -1 });
+    for i in 0..p.globals.len {
+        by.push(ByHandler { parts: shared_parts(&p.tys, &p.globals[i]), writer: -1, wspan: none, wfn: -1, user: -1, uspan: none, ufn: -1 });
     }
     var hreach: [dyn]Reach = [];
     for k in 0..2 * p.handlers.len {
@@ -632,6 +655,10 @@ fn races(p: *hir.Program, h: *const Hir, info: []const HInfo, out: *Diags) {
     for r in found.iter() {
         let u = &fs[r.f].uses[r.u];
         let b = by[u.id];
+        if u.view || b.parts {
+            out.push(path(p, only_held(p, u, &b), &open, r.f, "the main program", ", outside `critical`"));
+            continue;
+        }
         let lost = u.kind == UseKind.Update && b.writer >= 0;
         let k = if lost || u.kind == UseKind.Read { b.writer } else { b.user };
         let may = k % 2 == 1;
@@ -682,10 +709,28 @@ fn refused(u: *const Use, by: []const ByHandler) -> bool {
     if u.held {
         return false;
     }
+    if u.view || by[u.id].parts {
+        return true;
+    }
     match u.kind {
         UseKind.Update => by[u.id].writer >= 0 || (u.array && by[u.id].user >= 0),
         UseKind.Read => u.array && by[u.id].writer >= 0,
         UseKind.Write => u.array && by[u.id].user >= 0,
+    }
+}
+
+/// Does the `shared` variable `g` hold structs, tuples or enums with values?
+fn shared_parts(t: *Tys, g: *const hir.Global) -> bool {
+    if !g.shared {
+        return false;
+    }
+    var ty = g.ty;
+    loop {
+        match t.ty(ty) {
+            Type.Array(e, _) => ty = e,
+            Type.Struct(_) | Type.Tagged(_) => return true,
+            _ => return false,
+        }
     }
 }
 
@@ -927,4 +972,54 @@ fn torn_array(p: *const hir.Program, u: *const Use, what: str) -> Diag {
     Diag.error(u.span, format("copying all of `", x, "` can see the handler's update half done: ", what, " it"))
         .help(format("copy it with the handler held off: `", shown, "`, or read one element at a time"))
         .fix(format("copy it in `critical`"), diag.edit1(u.span, copy.clone()), "fix/contexts:torn_array#2")
+}
+
+/// The error for `u`, a view of a `shared` variable or a use of one that holds structs, where a
+/// handler can come in.
+fn only_held(p: *hir.Program, u: *const Use, b: *const ByHandler) -> Diag {
+    let name = hir.shown(p.globals[u.id].name[..]);
+    if u.view {
+        let d = Diag.error(u.span, format("can't ", if u.sliced { "slice" } else { "point to" }, " the shared variable `", name, "` here: a handler can change it meanwhile"));
+        return handler_note(d, b).help(format("do the work inside `critical { ... }`, or copy the value into a local"));
+    }
+    let ty = p.globals[u.id].ty;
+    let kind = match p.tys.ty(ty) {
+        Type.Struct(_) => if p.tys.show(ty)[0] == '(' { "tuple" } else { "struct" },
+        Type.Tagged(_) => "enum",
+        _ => "array of structs",
+    };
+    let writes = u.kind != UseKind.Read && !u.atomic;
+    let end = if writes { assign_end(p, u) } else { u.span.hi };
+    let at = match u.call {
+        Some(s) => s,
+        None => Span { lo: u.span.lo, hi: end },
+    };
+    var d = Diag.error(at, format("the shared ", kind, " `", name, "` can be used only in `critical` or in a handler"));
+    d = handler_note(d, b).note(None, format("it is several values, and a handler can change them between two uses"));
+    if u.waits {
+        return d.help(waits_help(format("`critical { ... }`")));
+    }
+    if writes {
+        let st = short(p, at, format(short_place(p, u.span, name[..]), " = ...")[..]);
+        return d.help(format("do it with the handler held off: `critical { ", st, "; }`"))
+            .fix(format("hold the handler off with `critical`"), wrap(p, at.lo, end), "fix/contexts:only_held#1");
+    }
+    if u.atomic {
+        return d.help(format("in `critical` plain operations do: `critical { ... }`"));
+    }
+    let copy = held_expr(p, u.span, text_of(p, u.span).unwrap_or(name[..]));
+    let shown = if copy.len <= 80 && !diag.contains(copy[..], "\n") { copy.clone() } else { held_expr(p, u.span, name[..]) };
+    d.help(format("copy it with the handler held off: `", shown, "`"))
+        .fix(format("copy it in `critical`"), diag.edit1(u.span, copy.clone()), "fix/contexts:only_held#2")
+}
+
+/// Where the handler writes or uses the variable, if one does.
+fn handler_note(d: Diag, b: *const ByHandler) -> Diag {
+    if b.writer >= 0 {
+        d.note(Some(b.wspan), format("the handler ", if b.writer % 2 == 1 { "may write" } else { "writes" }, " it here"))
+    } else if b.user >= 0 {
+        d.note(Some(b.uspan), format("the handler ", if b.user % 2 == 1 { "may use" } else { "uses" }, " it here"))
+    } else {
+        d
+    }
 }

@@ -26041,3 +26041,59 @@ and the other heavy gates; they come after int20 is on main.
 
 **Found, not changed**: a `--leak-check` klc leaves 3 allocations on four of the sampled programs
 (tests/run/autodrop_in_flight, autodrop_temps, closures_drop, lt2u_w11_wrap_drop_alive). int20's does too.
+
+## 163. HW-B: shared structs and the event queue (2026-12-24)
+
+Steps R2 and HQ1 to HQ3 of the interrupt design (~/.cache/kl-hw1/design.md), branch `hw-b` from int20
+87629268. The user's decisions are §156's, and: a full queue drops the new event, counts it in
+`events.lost`, and `push` returns false.
+
+### 163.1 R2: shared structs, and views of shared variables
+
+A `shared` variable may hold structs, tuples, enums with values and arrays of them, with no owner, view,
+function value or `Drop` at any depth (check.kl `shareable`). In the main program's open code (§156.3's:
+where a handler may come in) races.kl refuses any use of such a variable, one field or an atomic
+operation on one too, and any view of any `shared` variable: `&x`, `x[..]`, a method that takes one. Both
+hold whatever the handlers do, and without one (`handler_checks` runs `races` then too), as "can't point
+to a `shared` variable" did in every program. The checker's own refusals of views went.
+
+**A view must end before its `critical`.** graph.kl emits `Ev.Reopen` where the outermost `critical` of a
+function restores the interrupts, on every way out, and after the condition of a `wait until` that
+sleeps. There loans.kl `past_critical` refuses a view of a `shared` variable that was taken inside and is
+still live. It isn't a write event, as the design had it: a write would have become an effect of the
+function, and its callers' views would have clashed with it. A nested `critical` emits none: its end
+leaves the handlers held off.
+
+**The lowering.** A struct is copied by an ordinary memcpy, but still into a temporary of its own, as
+arrays are: `critical { last }` must not give out the variable's address, to be read after the
+interrupts are back on. Scalars and arrays of them stay volatile. A slice of a shared array is now one of
+the array, not of a copy. **With LTO between the program and klrt.c this must be looked at again**: that
+`kl_irq_disable` and `kl_irq_restore` can't be seen into is what keeps the copy between them.
+
+Records: none stored yet. No IR of an existing program may change.
+
+Found while testing: `critical { ring } == x` was refused, since `==` holds its left side's place while
+the right side runs. The lowering copies a `shared` variable where it is read, so graph.kl `tail_hold`
+holds none of one (tests/run/shared_structs.kl `copies`).
+
+New fields other modules use, for private fields: none. (`Ev.Reopen` is an enum's variant; races.kl's
+and contexts.kl's new fields are their own.)
+
+### 163.2 The older "must be `shared`" rule: what judging it on the instances takes
+
+`contexts` judges it after the check, on the generic functions, from `Facts.reads` and `writes`. It
+misses an unshared variable changed in a closure given to a generic function or in a method called
+through a trait object, and takes every implementation for a type parameter's. races.kl's walk of the
+instances after mono already has the calls and which functions a handler reaches. It would need:
+
+- the uses of unshared, mutable globals there too (it looks only at `shared` ones), and this rule's
+  choice of the two places to show;
+- `ck.shareable` for the quick fix, which must then be worked out before mono, for each global;
+- each error once, not once per instance (races.kl does so by place).
+
+It would then come after the loans and only in a program without other errors. tests/fail/ffi_handler_c.kl
+has it beside a heap error, so that program must be split in two; ffi_shared_via_c.kl, irq_globals.kl
+and test_roots.kl keep their lines. The server's fix (unit.rs `quick_fix_shared` and the session
+quick_fix_shared.log) needs the server to run mono for it, as it does for races. Programs refused now
+through a type parameter no instance of which writes would be accepted, and closures' and trait objects'
+races refused: a change in what is accepted, so the user's to decide.

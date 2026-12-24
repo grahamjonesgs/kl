@@ -452,13 +452,6 @@ impl Ck {
         if self.g.rec.on {
             ide.use_(&self.g.rec, name.span, Def.Builtin(m.clone()), "ide.use_/check:slice_method#1");
         }
-        if self.shared_var(x).is_some() {
-            // (A `shared` variable lends no view: `shared_no_view`.)
-            let what = format("call `", m, "` on");
-            self.shared_no_view(x, bspan, what[..]);
-            self.exprs_none(args);
-            return Some(self.err(span));
-        }
         let place = match self.kind_of(x) {
             hir.ExprKind.Local(_) | hir.ExprKind.Global(_) | hir.ExprKind.Field(_, _) | hir.ExprKind.Index(_, _) | hir.ExprKind.Deref(_) => true,
             _ => false,

@@ -158,10 +158,14 @@ A `shared var` makes every access a volatile load or store, so each read sees
 the other side's last write. A variable only the handler uses (a private
 `var`) needn't be shared.
 
-- A shared variable is an integer, a `bool`, a C-like enum, or a fixed array of
-  them: things that one load or store reads or writes whole. It can't be
-  pointed to (`&ticks`) or sliced, because accesses through a pointer
-  wouldn't be volatile. Copy it into a local.
+- A shared variable holds integers, `f64`s, `bool`s and enums, or structs,
+  tuples and fixed arrays of them. It can't hold a String, a `box`, a
+  `[dyn]`, a view, a function or anything with a `Drop`. A number, `bool` or
+  plain enum is read or written whole by one load or store; a struct isn't,
+  so it has a rule of its own ("Shared structs", below).
+- It can be pointed to (`&ticks`), sliced, or lent to a method only where no
+  handler can come in: in `critical` or in a handler. Elsewhere, copy it
+  into a local.
 - `shared let` is an error (a `let` never changes).
 - Each element of a shared array is accessed on its own. A whole-array copy
   could see a handler's update half done, so it must be in `critical`
@@ -282,7 +286,7 @@ an atomic operation, is the cure for each:
 - **Read, then reset**: `total += ticks; ticks = 0;` loses a tick that comes
   in between. `total += ticks.swap(0);` doesn't.
 - **Variables that belong together**, read one after the other, as `lo` and
-  `hi` above.
+  `hi` above. One shared struct is the cure (below).
 - **An array written one element at a time** by `main`, while the handler
   reads it.
 - **Device registers** that both sides change: `Board.leds |= 1`, and a
@@ -290,6 +294,89 @@ an atomic operation, is the cure for each:
   `critical`.
 - **What isn't Kl's**: C code, C's own signal handlers and threads, a device
   that writes memory (DMA), and `unsafe` code that turns interrupts on.
+
+### Shared structs
+
+Values that belong together go in one shared struct (or tuple, or an enum
+with values, or an array of those). It takes several loads to read one, so
+the main program may use it only in `critical`, all of it or one field. A
+handler uses it freely:
+
+```kl hw targets=x86,linux,baremetal
+use board;
+
+struct Reading { raw: u16, at: u32 }
+
+shared var last: Reading = Reading { raw: 0, at: 0 };
+shared var ring: [4]Reading = [Reading { raw: 0, at: 0 }; 4];
+
+every 5 ms {
+    last = Reading { raw: last.raw + 2, at: last.at + 1 };
+    let slot = &ring[last.at % 4];       // a handler may point into it
+    *slot = last;
+}
+
+fn clear(r: *Reading) {
+    r.raw = 0;
+    r.at = 0;
+}
+
+fn main() {
+    wait until last.at >= 3;             // tested with the handler held off
+    let r = critical { last };           // a copy, used outside
+    print(r.raw as u32 == r.at * 2, "\n");
+    critical { clear(&ring[3]); }        // lent, inside
+}
+```
+```text output
+true
+```
+
+Without `critical` it is an error, and so is a view that is still in use
+when its `critical` ends:
+
+```kl fail
+struct Reading { raw: u16, at: u32 }
+
+shared var last: Reading = Reading { raw: 0, at: 0 };
+
+every 10 ms {
+    last.at += 1;
+}
+
+fn main() {
+    print(last.at);
+}
+```
+```text error
+error: the shared struct `last` can be used only in `critical` or in a handler
+note: it is several values, and a handler can change them between two uses
+help: copy it with the handler held off: `critical { last.at }`
+```
+
+```kl fail
+struct Reading { raw: u16, at: u32 }
+
+shared var last: Reading = Reading { raw: 0, at: 0 };
+
+every 10 ms {
+    last.at += 1;
+}
+
+fn main() {
+    let p = critical { &last };
+    print(p.at);
+}
+```
+```text error
+error: this view of `last` is still in use after `critical` ends, where a handler can change `last`
+help: use it inside the block, or copy the value out
+```
+
+These two rules hold whatever the handlers do, and in a program without any.
+The condition of a `wait until` that sleeps counts as `critical`. The atomic
+operations aren't for a shared struct's fields in the main program: in
+`critical`, `last.at += 1` does.
 
 ### Rules for handlers
 
