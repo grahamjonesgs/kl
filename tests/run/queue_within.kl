@@ -66,6 +66,10 @@ fn main() {
     // One is there already: no waiting.
     events.push(Event { n: 77, at: 0 });
     print((wait events within 0 ms).unwrap().n, " ", events.len, "\n");
+    // The time may come from a queue, the waited one too.
+    never.push(3);
+    never.push(8);
+    print((wait never within never.pop().unwrap_or(5) ms).unwrap(), " ", (wait never within never.pop().unwrap_or(5) ms else { 0 }), "\n");
 }
 
 fn now() -> u64 { os.now_ms() }
@@ -80,3 +84,4 @@ fn now() -> u64 { os.now_ms() }
 // out: true
 // out: true
 // out: 77 0
+// out: 8 0

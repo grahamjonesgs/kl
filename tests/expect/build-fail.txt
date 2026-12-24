@@ -19661,10 +19661,6 @@ err| tests/fail/methods_calls.kl:42:5: error: can't call a method through a raw 
 err| 42 |     raw.len();
 err|    |     ^^^
 err|   = note: the compiler doesn't check what a raw pointer points to; write the use inside `unsafe { ... }`, where checking it is up to you (a `--checked` build still checks it when it runs)
-err| tests/fail/methods_calls.kl:43:14: error: can't call a method of the `shared` variable `M`
-err| 43 |     let on = M.on();
-err|    |              ^
-err|   = note: every access to a `shared` variable is volatile, and a pointer or slice would lose that; copy the value into a local first
 err| tests/fail/methods_calls.kl:45:7: error: enum `E` has no method `nope`
 err| 45 |     e.nope();
 err|    |       ^^^^
@@ -19674,7 +19670,7 @@ err| 46 |     E.flop();
 err|    |       ^^^^
 err|   = note: its variants are: A, B; its functions are: flip
 err|   = help: did you mean `flip`?
-err| 20 errors found
+err| 19 errors found
 
 == build tests/fail/methods_decl.kl
 status 1
@@ -22307,6 +22303,297 @@ err|   | ^^^^^^^^^^^^
 err|   = note: on bare metal there is no operating system: no processes to run and no temporary files
 err|   = help: build with `--target klausscpu-linux`
 err| 1 error found
+
+== build tests/fail/queue_decls.kl
+status 1
+err| tests/fail/queue_decls.kl:6:14: error: a queue holds 1 to 65536 events, not 0
+err| 6 | shared queue a: [0]u8;
+err|   |              ^
+err| tests/fail/queue_decls.kl:7:14: error: a queue holds 1 to 65536 events, not 65537
+err| 7 | shared queue b: [65537]u8;
+err|   |              ^
+err| tests/fail/queue_decls.kl:8:14: error: a queue is declared with a fixed length: `shared queue c: [16]Event;`
+err| 8 | shared queue c: u8;
+err|   |              ^
+err| tests/fail/queue_decls.kl:9:14: error: a queue is declared with a fixed length: `shared queue d: [16]Event;`
+err| 9 | shared queue d: [dyn]u8;
+err|   |              ^
+err| tests/fail/queue_decls.kl:10:14: error: a queue can't hold values of type Name
+err| 10 | shared queue e: [4]Name;
+err|    |              ^
+err|   = note: it is a `shared` variable, which holds integers, f64, bools, enums, and structs, tuples and fixed arrays of those: no owner (a String, `box` or `[dyn]`), no view, no function value, no type with a `Drop`
+err| tests/fail/queue_decls.kl:11:14: error: a queue can't hold values of type *const u8
+err| 11 | shared queue f: [4]*const u8;
+err|    |              ^
+err|   = note: it is a `shared` variable, which holds integers, f64, bools, enums, and structs, tuples and fixed arrays of those: no owner (a String, `box` or `[dyn]`), no view, no function value, no type with a `Drop`
+err| tests/fail/queue_decls.kl:12:14: error: a queue can't hold values of type Handle
+err| 12 | shared queue g: [4]Handle;
+err|    |              ^
+err|   = note: it is a `shared` variable, which holds integers, f64, bools, enums, and structs, tuples and fixed arrays of those: no owner (a String, `box` or `[dyn]`), no view, no function value, no type with a `Drop`
+err| tests/fail/queue_decls.kl:13:14: error: a queue can't hold values of type fn()
+err| 13 | shared queue h: [4]fn();
+err|    |              ^
+err|   = note: it is a `shared` variable, which holds integers, f64, bools, enums, and structs, tuples and fixed arrays of those: no owner (a String, `box` or `[dyn]`), no view, no function value, no type with a `Drop`
+err| tests/fail/queue_decls.kl:14:20: error: unknown type `Missing`
+err| 14 | shared queue i: [4]Missing;
+err|    |                    ^^^^^^^
+err| 9 errors found
+
+== build tests/fail/queue_init.kl
+status 1
+err| tests/fail/queue_init.kl:2:23: error: a queue takes no initial value: it starts empty
+err| 2 | shared queue a: [4]u8 = [0; 4];
+err|   |                       ^^^^^^^^
+err| 1 error found
+
+== build tests/fail/queue_no_handler.kl
+status 1
+err| tests/fail/queue_no_handler.kl:6:11: error: this `wait` can never end: it waits for a handler's `push`, but the program has no interrupt handler or `every` to change it
+err| 6 |     print(wait q);
+err|   |           ^^^^^^
+err|   = note: `QUEUE.pop()` takes an event without waiting
+err| tests/fail/queue_no_handler.kl:7:13: error: this `wait` can only time out: it waits for a handler's `push`, but the program has no interrupt handler or `every` to change it
+err| 7 |     let a = wait q within 1 ms;
+err|   |             ^^^^^^^^^^^^^^^^^^
+err|   = note: `QUEUE.pop()` takes an event without waiting
+err| 2 errors found
+
+== build tests/fail/queue_no_length.kl
+status 1
+err| tests/fail/queue_no_length.kl:2:15: error: expected `:`, and how many of what the queue holds (`[16]Event`), found `;`
+err| 2 | shared queue a;
+err|   |               ^
+err| 1 error found
+
+== build tests/fail/queue_no_push.kl
+status 1
+err| tests/fail/queue_no_push.kl:15:11: error: this `wait` can never end: no handler pushes to `tx`
+err| 15 |     print(wait tx);
+err|    |           ^^^^^^^
+err|   = note: the main program is waiting here, so only a handler can; `tx.pop()` takes an event without waiting
+err| tests/fail/queue_no_push.kl:21:11: error: this `wait` can never end: no handler pushes to `out`
+err| 21 |     print(wait out, next(1), next(true), wait mine);
+err|    |           ^^^^^^^^
+err|   = note: the main program is waiting here, so only a handler can; `out.pop()` takes an event without waiting
+err| tests/fail/queue_no_push.kl:22:13: error: this `wait` can only time out: no handler pushes to `out`
+err| 22 |     let a = wait out within 5 ms;
+err|    |             ^^^^^^^^^^^^^^^^^^^^
+err|   = note: the main program is waiting here, so only a handler can; `out.pop()` takes an event without waiting
+err| 3 errors found
+
+== build tests/fail/queue_other_waits.kl
+status 1
+err| tests/fail/queue_other_waits.kl:4:20: error: an array length can't be negative (this one is -4)
+err| 4 | shared queue bad: [N - 7]u8;
+err|   |                    ^^^^^
+err| tests/fail/queue_other_waits.kl:13:16: error: `wait until` doesn't wait for a queue's events, and `q` is a queue
+err| 13 |     wait until q;
+err|    |                ^
+err|   = help: write `wait q`: it takes the oldest event, and waits until there is one
+err| tests/fail/queue_other_waits.kl:14:17: error: `wait change` doesn't wait for a queue's events, and `q` is a queue
+err| 14 |     wait change q;
+err|    |                 ^
+err|   = help: write `wait q`: it takes the oldest event, and waits until there is one
+err| tests/fail/queue_other_waits.kl:15:25: error: `wait change` doesn't wait for a queue's events, and `q` is a queue
+err| 15 |     let a = wait change q within 5 ms;
+err|    |                         ^
+err|   = help: write `wait q`: it takes the oldest event, and waits until there is one
+err| 4 errors found
+
+== build tests/fail/queue_uses.kl
+status 1
+err| tests/fail/queue_uses.kl:12:14: error: the queue `events` isn't a value
+err| 12 | let N: i64 = events.len;
+err|    |              ^^^^^^^^^^
+err|   = note: what a queue does: `events.push(e)`, `events.pop()`, `events.len`, `events.lost` and `wait events`
+err| tests/fail/queue_uses.kl:15:13: error: the queue `events` isn't a value
+err| 15 |     let a = events;
+err|    |             ^^^^^^
+err|   = note: what a queue does: `events.push(e)`, `events.pop()`, `events.len`, `events.lost` and `wait events`
+err| tests/fail/queue_uses.kl:16:14: error: the queue `events` isn't a value
+err| 16 |     let b = &events;
+err|    |              ^^^^^^
+err|   = note: what a queue does: `events.push(e)`, `events.pop()`, `events.len`, `events.lost` and `wait events`
+err| tests/fail/queue_uses.kl:17:11: error: the queue `events` isn't a value
+err| 17 |     print(events, "\n");
+err|    |           ^^^^^^
+err|   = note: what a queue does: `events.push(e)`, `events.pop()`, `events.len`, `events.lost` and `wait events`
+err| tests/fail/queue_uses.kl:18:11: error: the queue `events` isn't a value
+err| 18 |     print(events[0].a);
+err|    |           ^^^^^^
+err|   = note: what a queue does: `events.push(e)`, `events.pop()`, `events.len`, `events.lost` and `wait events`
+err| tests/fail/queue_uses.kl:19:12: error: the queue `events` isn't a value
+err| 19 |     len_of(events[..]);
+err|    |            ^^^^^^
+err|   = note: what a queue does: `events.push(e)`, `events.pop()`, `events.len`, `events.lost` and `wait events`
+err| tests/fail/queue_uses.kl:20:12: error: the queue `events` isn't a value
+err| 20 |     takes(&events);
+err|    |            ^^^^^^
+err|   = note: what a queue does: `events.push(e)`, `events.pop()`, `events.len`, `events.lost` and `wait events`
+err| tests/fail/queue_uses.kl:21:5: error: the queue `events` isn't a value
+err| 21 |     events = [Event { a: 0, b: 0 }; 4];
+err|    |     ^^^^^^
+err|   = note: what a queue does: `events.push(e)`, `events.pop()`, `events.len`, `events.lost` and `wait events`
+err| tests/fail/queue_uses.kl:22:14: error: the queue `events` isn't a value
+err| 22 |     for e in events { print(e.a); }
+err|    |              ^^^^^^
+err|   = note: what a queue does: `events.push(e)`, `events.pop()`, `events.len`, `events.lost` and `wait events`
+err| tests/fail/queue_uses.kl:23:18: error: `len` isn't called: `events.len`
+err| 23 |     print(events.len(), events.lost());
+err|    |                  ^^^
+err|   = note: what a queue does: `events.push(e)`, `events.pop()`, `events.len`, `events.lost` and `wait events`
+err| tests/fail/queue_uses.kl:23:32: error: `lost` isn't called: `events.lost`
+err| 23 |     print(events.len(), events.lost());
+err|    |                                ^^^^
+err|   = note: what a queue does: `events.push(e)`, `events.pop()`, `events.len`, `events.lost` and `wait events`
+err| tests/fail/queue_uses.kl:24:18: error: `push` of the queue `events` must be called: `events.push(e)`
+err| 24 |     print(events.push, events.pop);
+err|    |                  ^^^^
+err|   = note: what a queue does: `events.push(e)`, `events.pop()`, `events.len`, `events.lost` and `wait events`
+err| tests/fail/queue_uses.kl:24:31: error: `pop` of the queue `events` must be called: `events.pop()`
+err| 24 |     print(events.push, events.pop);
+err|    |                               ^^^
+err|   = note: what a queue does: `events.push(e)`, `events.pop()`, `events.len`, `events.lost` and `wait events`
+err| tests/fail/queue_uses.kl:25:18: error: the queue `events` has no field `first`
+err| 25 |     print(events.first, events.cap);
+err|    |                  ^^^^^
+err|   = note: what a queue does: `events.push(e)`, `events.pop()`, `events.len`, `events.lost` and `wait events`
+err| tests/fail/queue_uses.kl:25:32: error: the queue `events` has no field `cap`
+err| 25 |     print(events.first, events.cap);
+err|    |                                ^^^
+err|   = note: what a queue does: `events.push(e)`, `events.pop()`, `events.len`, `events.lost` and `wait events`
+err| tests/fail/queue_uses.kl:26:12: error: the queue `events` has no method `clear`
+err| 26 |     events.clear();
+err|    |            ^^^^^
+err|   = note: what a queue does: `events.push(e)`, `events.pop()`, `events.len`, `events.lost` and `wait events`
+err| tests/fail/queue_uses.kl:27:5: error: `events.push` takes one value, the event, but 0 were given
+err| 27 |     events.push();
+err|    |     ^^^^^^^^^^^^^
+err| tests/fail/queue_uses.kl:28:5: error: `events.push` takes one value, the event, but 2 were given
+err| 28 |     events.push(Event { a: 0, b: 0 }, 2);
+err|    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+err| tests/fail/queue_uses.kl:29:5: error: `events.pop` takes no values, but 1 was given
+err| 29 |     events.pop(1);
+err|    |     ^^^^^^^^^^^^^
+err| tests/fail/queue_uses.kl:30:17: error: mismatched types: expected Event, found i64
+err| 30 |     events.push(7);
+err|    |                 ^
+err| tests/fail/queue_uses.kl:31:20: error: mismatched types: expected Event, found Option<Event>
+err| 31 |     let x: Event = events.pop();
+err|    |                    ^^^^^^^^^^^^
+err| tests/fail/queue_uses.kl:32:5: error: invalid left-hand side of assignment
+err| 32 |     events.len = 0;
+err|    |     ^^^^^^^^^^
+err| tests/fail/queue_uses.kl:33:5: error: invalid left-hand side of assignment
+err| 33 |     events.lost = 0;
+err|    |     ^^^^^^^^^^^
+err| tests/fail/queue_uses.kl:34:5: error: invalid left-hand side of assignment
+err| 34 |     events.lost += 1;
+err|    |     ^^^^^^^^^^^
+err| tests/fail/queue_uses.kl:35:14: error: cannot take the address of a temporary value; store it in a `var` first
+err| 35 |     let p = &events.lost;
+err|    |              ^^^^^^^^^^^
+err| tests/fail/queue_uses.kl:37:10: error: `wait` takes a `shared queue`, and this is i64
+err| 37 |     wait n;
+err|    |          ^
+err|   = note: `wait until COND;` waits for a condition, and `wait change REG` for a device's register
+err| tests/fail/queue_uses.kl:38:10: error: `wait` takes a `shared queue`, and this is i64
+err| 38 |     wait events.len;
+err|    |          ^^^^^^^^^^
+err|   = note: `wait until COND;` waits for a condition, and `wait change REG` for a device's register
+err| tests/fail/queue_uses.kl:39:17: error: mismatched types: expected u8, found Event
+err| 39 |     let c: u8 = wait events;
+err|    |                 ^^^^^^^^^^^
+err| 28 errors found
+
+== build tests/fail/queue_wait_calls.kl
+status 1
+err| tests/fail/queue_wait_calls.kl:5:19: error: this `wait` can never end: it waits for a handler's `push`, but it is called from the `every` handler, which runs with interrupts off
+err| 5 | fn next() -> u8 { wait q }
+err|   |                   ^^^^^^
+err|   = note: `QUEUE.pop()` takes an event without waiting
+err| tests/fail/queue_wait_calls.kl:11:1: note: `next` is called here
+err| 11 | every 1 ms {
+err|    | ^^^^^^^^^^
+err| tests/fail/queue_wait_calls.kl:7:20: error: this `wait` can never end: it waits for a handler's `push`, but it is called inside `critical`, where interrupts are off
+err| 7 | fn other() -> u8 { wait r }
+err|   |                    ^^^^^^
+err|   = note: `QUEUE.pop()` takes an event without waiting
+err| 2 errors found
+
+== build tests/fail/queue_wait_never.kl
+status 1
+err| tests/fail/queue_wait_never.kl:6:13: error: this `wait` can never end: interrupts are off in the `every` handler, so nothing can arrive in `q`
+err| 6 |     let a = wait q;
+err|   |             ^^^^^^
+err|   = note: `q.pop()` takes an event without waiting
+err| tests/fail/queue_wait_never.kl:10:24: error: this `wait` can never end: interrupts are off inside `critical`, so nothing can arrive in `q`
+err| 10 |     let c = critical { wait q };
+err|    |                        ^^^^^^
+err|   = note: `q.pop()` takes an event without waiting
+err| 2 errors found
+
+== build tests/fail/queue_within.kl
+status 1
+err| tests/fail/queue_within.kl:8:13: error: this `wait` can only time out: interrupts are off in the `every` handler, so nothing can arrive in `q`
+err| 8 |     let a = wait q within 1 ms;
+err|   |             ^^^^^^^^^^^^^^^^^^
+err|   = note: `q.pop()` takes an event without waiting
+err| tests/fail/queue_within.kl:12:24: error: this `wait` can only time out: interrupts are off inside `critical`, so nothing can arrive in `q`
+err| 12 |     let a = critical { wait q within 5 ms };
+err|    |                        ^^^^^^^^^^^^^^^^^^
+err|   = note: `q.pop()` takes an event without waiting
+err| tests/fail/queue_within.kl:13:27: error: the timeout must be an integer, found f64
+err| 13 |     let d = wait q within 1.5 ms;
+err|    |                           ^^^
+err| tests/fail/queue_within.kl:14:27: error: the timeout must be an integer, found bool
+err| 14 |     let e = wait q within true ms else { return };
+err|    |                           ^^^^
+err| tests/fail/queue_within.kl:15:39: error: mismatched types: the `else` block gives i64, but `q` holds Event (give a Event or nothing)
+err| 15 |     let f = wait q within 1 ms else { 7 };
+err|    |                                       ^
+err| tests/fail/queue_within.kl:16:20: error: mismatched types: expected Event, found Option<Event>
+err| 16 |     let g: Event = wait q within 1 ms;
+err|    |                    ^^^^^^^^^^^^^^^^^^
+err| tests/fail/queue_within.kl:17:19: error: mismatched types: expected bool, found Event
+err| 17 |     let h: bool = wait q within 1 ms else { return };
+err|    |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+err| tests/fail/queue_within.kl:18:18: error: unknown name `nothing`
+err| 18 |     let i = wait nothing within 1 ms;
+err|    |                  ^^^^^^^
+err| 8 errors found
+
+== build tests/fail/queue_within_calls.kl
+status 1
+err| tests/fail/queue_within_calls.kl:9:22: error: this `wait` can only time out: it waits for a handler's `push`, but it is called inside `critical`, where interrupts are off
+err| 9 | fn inner() -> bool { (wait q within 1 ms).is_some() }
+err|   |                      ^^^^^^^^^^^^^^^^^^^^
+err|   = note: `QUEUE.pop()` takes an event without waiting
+err| 1 error found
+
+== build tests/fail/queue_within_named.kl
+status 1
+err| tests/fail/queue_within_named.kl:10:14: error: this `wait` can never end: it waits for a handler's `push`, but it is called inside `critical`, where interrupts are off
+err| 10 | fn inner() { wait /* within */ within_q; }
+err|    |              ^^^^^^^^^^^^^^^^^^^^^^^^^^
+err|   = note: `QUEUE.pop()` takes an event without waiting
+err| 1 error found
+
+== build tests/fail/queue_within_syntax.kl
+status 1
+err| tests/fail/queue_within_syntax.kl:9:20: error: `else` after a `wait` needs a timeout before it
+err| 9 |     let a = wait q else { return };
+err|   |                    ^^^^
+err|   = note: write `wait QUEUE within N ms else { ... }`; without `within` the wait has no end
+err| tests/fail/queue_within_syntax.kl:10:28: error: expected `ms` or `s` (the timeout's unit), found `;`
+err| 10 |     let b = wait q within 5;
+err|    |                            ^
+err| tests/fail/queue_within_syntax.kl:11:19: error: this `else` is the `wait`'s, so the let-else has none
+err| 11 |     let Some(c) = wait q within 5 ms else { return };
+err|    |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+err|   = note: a `wait ... within` takes the `else` after it as what to do on a timeout
+err|   = help: put the wait in parentheses: `let Some(v) = (wait Q within T ms) else { ... };`
+err| 3 errors found
 
 == build tests/fail/quick_errors.kl
 status 1
@@ -25816,6 +26103,31 @@ err|   |                  ^^^^^^^^^^^^^^^
 err|   = note: an associated constant's value is a constant expression, as a top-level `let`'s: literals, constants, arithmetic on klc's numbers, and struct, tuple and array literals of them
 err| 1 error found
 
+== build tests/fail/shared_alone.kl
+status 1
+err| tests/fail/shared_alone.kl:10:14: error: can't point to the shared variable `ok` here: a handler could change it meanwhile
+err| 10 |     let p = &ok;
+err|    |              ^^
+err|   = help: do the work inside `critical { ... }`, or copy the value into a local
+err| tests/fail/shared_alone.kl:11:14: error: can't point to the shared variable `buf` here: a handler could change it meanwhile
+err| 11 |     let q = &buf[1];
+err|    |              ^^^^^^
+err|   = help: do the work inside `critical { ... }`, or copy the value into a local
+err| tests/fail/shared_alone.kl:12:14: error: can't point to the shared variable `grid` here: a handler could change it meanwhile
+err| 12 |     let r = &grid[0];
+err|    |              ^^^^^^^
+err|   = help: do the work inside `critical { ... }`, or copy the value into a local
+err| tests/fail/shared_alone.kl:14:11: error: can't slice the shared variable `buf` here: a handler could change it meanwhile
+err| 14 |     print(buf[..3].len);
+err|    |           ^^^
+err|   = help: do the work inside `critical { ... }`, or copy the value into a local
+err| tests/fail/shared_alone.kl:15:11: error: the shared tuple `pair` can be used only in `critical` or in a handler
+err| 15 |     print(pair.0);
+err|    |           ^^^^^^
+err|   = note: it is several values, and a handler can change them between two uses
+err|   = help: copy all of it once: `let v = critical { pair };`, then use `v.0` (parts copied one by one may be of two moments)
+err| 5 errors found
+
 == build tests/fail/shared_arrays.kl
 status 1
 err| tests/fail/shared_arrays.kl:20:13: error: copying all of `ring` can see the handler's update half done: the `every` handler writes it
@@ -25912,37 +26224,357 @@ err|   = note: it is a read, a change and a write, and the handler can run in be
 err|   = help: do it with the handler held off: `critical { rows[0] = rows[1]; }`
 err| 13 errors found
 
+== build tests/fail/shared_borrow.kl
+status 1
+err| tests/fail/shared_borrow.kl:28:10: error: can't point to the shared variable `count` here: a handler can change it meanwhile
+err| 28 |     add(&count);
+err|    |          ^^^^^
+err| tests/fail/shared_borrow.kl:17:14: note: the handler writes it here
+err| 17 |     let p = &count;
+err|    |              ^^^^^
+err| tests/fail/shared_borrow.kl:42:5: note: `helper` is called from the main program here, outside `critical`
+err| 42 |     helper();
+err|    |     ^^^^^^^^
+err|   = help: do the work inside `critical { ... }`, or copy the value into a local
+err| tests/fail/shared_borrow.kl:32:14: error: can't point to the shared variable `count` here: a handler can change it meanwhile
+err| 32 |     let p = &count;
+err|    |              ^^^^^
+err| tests/fail/shared_borrow.kl:17:14: note: the handler writes it here
+err| 17 |     let p = &count;
+err|    |              ^^^^^
+err|   = help: do the work inside `critical { ... }`, or copy the value into a local
+err| tests/fail/shared_borrow.kl:34:13: error: can't slice the shared variable `ring` here: a handler can change it meanwhile
+err| 34 |     let s = ring[1..];
+err|    |             ^^^^
+err| tests/fail/shared_borrow.kl:19:5: note: the handler writes it here
+err| 19 |     ring[count % 4] = 1;
+err|    |     ^^^^^^^^^^^^^^^
+err|   = help: do the work inside `critical { ... }`, or copy the value into a local
+err| tests/fail/shared_borrow.kl:36:14: error: can't point to the shared variable `ring` here: a handler can change it meanwhile
+err| 36 |     let q = &ring[2];
+err|    |              ^^^^^^^
+err| tests/fail/shared_borrow.kl:19:5: note: the handler writes it here
+err| 19 |     ring[count % 4] = 1;
+err|    |     ^^^^^^^^^^^^^^^
+err|   = help: do the work inside `critical { ... }`, or copy the value into a local
+err| tests/fail/shared_borrow.kl:38:5: error: can't call a method on the shared variable `last` here: a handler can change it meanwhile
+err| 38 |     last.clear();
+err|    |     ^^^^
+err| tests/fail/shared_borrow.kl:20:5: note: the handler writes it here
+err| 20 |     last.at = count;
+err|    |     ^^^^^^^
+err|   = help: do the work inside `critical { ... }`, or copy the value into a local
+err| tests/fail/shared_borrow.kl:39:5: error: can't call a method on the shared variable `ring` here: a handler can change it meanwhile
+err| 39 |     ring.sort();
+err|    |     ^^^^
+err| tests/fail/shared_borrow.kl:19:5: note: the handler writes it here
+err| 19 |     ring[count % 4] = 1;
+err|    |     ^^^^^^^^^^^^^^^
+err|   = help: do the work inside `critical { ... }`, or copy the value into a local
+err| tests/fail/shared_borrow.kl:40:11: error: can't call a method on the shared variable `ring` here: a handler can change it meanwhile
+err| 40 |     print(ring.iter().count());
+err|    |           ^^^^
+err| tests/fail/shared_borrow.kl:19:5: note: the handler writes it here
+err| 19 |     ring[count % 4] = 1;
+err|    |     ^^^^^^^^^^^^^^^
+err|   = help: do the work inside `critical { ... }`, or copy the value into a local
+err| tests/fail/shared_borrow.kl:41:15: error: can't point to the shared variable `ring` here: a handler can change it meanwhile
+err| 41 |     for x in &ring { *x = 0; }
+err|    |               ^^^^
+err| tests/fail/shared_borrow.kl:19:5: note: the handler writes it here
+err| 19 |     ring[count % 4] = 1;
+err|    |     ^^^^^^^^^^^^^^^
+err|   = help: do the work inside `critical { ... }`, or copy the value into a local
+err| 8 errors found
+
 == build tests/fail/shared_errors.kl
 status 1
 err| tests/fail/shared_errors.kl:6:1: error: `shared let never` would never change, so it needs no `shared`
 err| 6 | shared let never: u32 = 1;
 err|   | ^^^^^^
 err|   = note: `shared` is for variables that interrupt handlers and the main program both use: `shared var`
-err| tests/fail/shared_errors.kl:7:12: error: a `shared` variable can't have type P
-err| 7 | shared var point: P = P { x: 1 };
-err|   |            ^^^^^
-err|   = note: `shared` variables are integers, f64, bools, C-like enums, or fixed arrays of them: values that one volatile access reads or writes whole
 err| tests/fail/shared_errors.kl:8:12: error: a `shared` variable can't have type str
 err| 8 | shared var name: str = "x";
 err|   |            ^^^^
-err|   = note: `shared` variables are integers, f64, bools, C-like enums, or fixed arrays of them: values that one volatile access reads or writes whole
-err| tests/fail/shared_errors.kl:13:14: error: can't point to the `shared` variable `ok`
-err| 13 |     let p = &ok;
-err|    |              ^^
-err|   = note: every access to a `shared` variable is volatile, and a pointer or slice would lose that; copy the value into a local first
-err| tests/fail/shared_errors.kl:14:14: error: can't point to the `shared` variable `buf`
-err| 14 |     let q = &buf[1];
-err|    |              ^^^^^^
-err|   = note: every access to a `shared` variable is volatile, and a pointer or slice would lose that; copy the value into a local first
-err| tests/fail/shared_errors.kl:15:13: error: can't slice the `shared` variable `buf`
-err| 15 |     let s = buf[..];
-err|    |             ^^^
-err|   = note: every access to a `shared` variable is volatile, and a pointer or slice would lose that; copy the value into a local first
-err| tests/fail/shared_errors.kl:16:14: error: can't point to the `shared` variable `grid`
-err| 16 |     let r = &grid[0];
-err|    |              ^^^^^^^
-err|   = note: every access to a `shared` variable is volatile, and a pointer or slice would lose that; copy the value into a local first
-err| 7 errors found
+err|   = note: a `shared` variable holds integers, f64, bools, enums, and structs, tuples and fixed arrays of those: no owner (a String, `box` or `[dyn]`), no view, no function value, no type with a `Drop`
+err| 2 errors found
+
+== build tests/fail/shared_owners.kl
+status 1
+err| tests/fail/shared_owners.kl:22:12: error: a `shared` variable can't have type String
+err| 22 | shared var s: String = [];
+err|    |            ^
+err|   = note: a `shared` variable holds integers, f64, bools, enums, and structs, tuples and fixed arrays of those: no owner (a String, `box` or `[dyn]`), no view, no function value, no type with a `Drop`
+err| tests/fail/shared_owners.kl:23:12: error: a `shared` variable can't have type [dyn]u8
+err| 23 | shared var v: [dyn]u8 = [];
+err|    |            ^
+err|   = note: a `shared` variable holds integers, f64, bools, enums, and structs, tuples and fixed arrays of those: no owner (a String, `box` or `[dyn]`), no view, no function value, no type with a `Drop`
+err| tests/fail/shared_owners.kl:24:12: error: a `shared` variable can't have type Named
+err| 24 | shared var named: Named = Named { id: 1, name: [] };
+err|    |            ^^^^^
+err|   = note: a `shared` variable holds integers, f64, bools, enums, and structs, tuples and fixed arrays of those: no owner (a String, `box` or `[dyn]`), no view, no function value, no type with a `Drop`
+err| tests/fail/shared_owners.kl:25:12: error: a `shared` variable can't have type Option<Deep>
+err| 25 | shared var deep: Option<Deep> = None;
+err|    |            ^^^^
+err|   = note: a `shared` variable holds integers, f64, bools, enums, and structs, tuples and fixed arrays of those: no owner (a String, `box` or `[dyn]`), no view, no function value, no type with a `Drop`
+err| tests/fail/shared_owners.kl:26:12: error: a `shared` variable can't have type Guard
+err| 26 | shared var guard: Guard = Guard { n: 1 };
+err|    |            ^^^^^
+err|   = note: a `shared` variable holds integers, f64, bools, enums, and structs, tuples and fixed arrays of those: no owner (a String, `box` or `[dyn]`), no view, no function value, no type with a `Drop`
+err| tests/fail/shared_owners.kl:27:12: error: a `shared` variable can't have type Call
+err| 27 | shared var call: Call = Call { f: twice };
+err|    |            ^^^^
+err|   = note: a `shared` variable holds integers, f64, bools, enums, and structs, tuples and fixed arrays of those: no owner (a String, `box` or `[dyn]`), no view, no function value, no type with a `Drop`
+err| tests/fail/shared_owners.kl:28:12: error: a `shared` variable can't have type Msg
+err| 28 | shared var msg: Msg = Msg.Quit;
+err|    |            ^^^
+err|   = note: a `shared` variable holds integers, f64, bools, enums, and structs, tuples and fixed arrays of those: no owner (a String, `box` or `[dyn]`), no view, no function value, no type with a `Drop`
+err| tests/fail/shared_owners.kl:29:12: error: a `shared` variable can't have type fn(i64) -> i64
+err| 29 | shared var f: fn(i64) -> i64 = twice;
+err|    |            ^
+err|   = note: a `shared` variable holds integers, f64, bools, enums, and structs, tuples and fixed arrays of those: no owner (a String, `box` or `[dyn]`), no view, no function value, no type with a `Drop`
+err| 8 errors found
+
+== build tests/fail/shared_parts.kl
+status 1
+err| tests/fail/shared_parts.kl:26:25: error: the shared struct `p` can be used only in `critical` or in a handler
+err| 26 | fn two() -> bool { same(p.lo, p.hi) }
+err|    |                         ^^^^
+err| tests/fail/shared_parts.kl:13:5: note: the handler writes it here
+err| 13 |     p.lo += 1;
+err|    |     ^^^^
+err|   = note: it is several values, and a handler can change them between two uses
+err| tests/fail/shared_parts.kl:49:11: note: `two` is called from the main program here, outside `critical`
+err| 49 |     print(two(), half(), closure(), deep(1), one(), whole());
+err|    |           ^^^^^
+err|   = help: copy all of it once: `let v = critical { p };`, then use `v.lo` (parts copied one by one may be of two moments)
+err| tests/fail/shared_parts.kl:26:31: error: the shared struct `p` can be used only in `critical` or in a handler
+err| 26 | fn two() -> bool { same(p.lo, p.hi) }
+err|    |                               ^^^^
+err| tests/fail/shared_parts.kl:13:5: note: the handler writes it here
+err| 13 |     p.lo += 1;
+err|    |     ^^^^
+err|   = note: it is several values, and a handler can change them between two uses
+err| tests/fail/shared_parts.kl:49:11: note: `two` is called from the main program here, outside `critical`
+err| 49 |     print(two(), half(), closure(), deep(1), one(), whole());
+err|    |           ^^^^^
+err|   = help: copy all of it once: `let v = critical { p };`, then use `v.hi` (parts copied one by one may be of two moments)
+err| tests/fail/shared_parts.kl:28:45: error: the shared struct `p` can be used only in `critical` or in a handler
+err| 28 | fn half() -> bool { same(critical { p.lo }, p.hi) }
+err|    |                                             ^^^^
+err| tests/fail/shared_parts.kl:13:5: note: the handler writes it here
+err| 13 |     p.lo += 1;
+err|    |     ^^^^
+err|   = note: it is several values, and a handler can change them between two uses
+err| tests/fail/shared_parts.kl:49:18: note: `half` is called from the main program here, outside `critical`
+err| 49 |     print(two(), half(), closure(), deep(1), one(), whole());
+err|    |                  ^^^^^^
+err|   = help: copy all of it once: `let v = critical { p };`, then use `v.hi` (parts copied one by one may be of two moments)
+err| tests/fail/shared_parts.kl:31:16: error: the shared struct `p` can be used only in `critical` or in a handler
+err| 31 |     let f = || p.lo;
+err|    |                ^^^^
+err| tests/fail/shared_parts.kl:13:5: note: the handler writes it here
+err| 13 |     p.lo += 1;
+err|    |     ^^^^
+err|   = note: it is several values, and a handler can change them between two uses
+err| tests/fail/shared_parts.kl:32:5: note: `{closure@shared_parts.kl:31:13}` is called from `closure` here, outside `critical`
+err| 32 |     f() + p.hi
+err|    |     ^^^
+err| tests/fail/shared_parts.kl:49:26: note: `closure` is called from the main program here, outside `critical`
+err| 49 |     print(two(), half(), closure(), deep(1), one(), whole());
+err|    |                          ^^^^^^^^^
+err|   = help: copy all of it once: `let v = critical { p };`, then use `v.lo` (parts copied one by one may be of two moments)
+err| tests/fail/shared_parts.kl:32:11: error: the shared struct `p` can be used only in `critical` or in a handler
+err| 32 |     f() + p.hi
+err|    |           ^^^^
+err| tests/fail/shared_parts.kl:13:5: note: the handler writes it here
+err| 13 |     p.lo += 1;
+err|    |     ^^^^
+err|   = note: it is several values, and a handler can change them between two uses
+err| tests/fail/shared_parts.kl:49:26: note: `closure` is called from the main program here, outside `critical`
+err| 49 |     print(two(), half(), closure(), deep(1), one(), whole());
+err|    |                          ^^^^^^^^^
+err|   = help: copy all of it once: `let v = critical { p };`, then use `v.hi` (parts copied one by one may be of two moments)
+err| tests/fail/shared_parts.kl:35:26: error: the shared array of structs `ring` can be used only in `critical` or in a handler
+err| 35 | fn deep(i: i64) -> u32 { ring[i].pair.lo + ring[i].n }
+err|    |                          ^^^^^^^^^^^^^^^
+err| tests/fail/shared_parts.kl:15:5: note: the handler writes it here
+err| 15 |     ring[tick % 4].n = tick;
+err|    |     ^^^^^^^^^^^^^^^^
+err|   = note: it is several values, and a handler can change them between two uses
+err| tests/fail/shared_parts.kl:49:37: note: `deep` is called from the main program here, outside `critical`
+err| 49 |     print(two(), half(), closure(), deep(1), one(), whole());
+err|    |                                     ^^^^^^^
+err|   = help: copy all of it once: `let v = critical { ring[i] };`, then use `v.pair.lo` (parts copied one by one may be of two moments)
+err| tests/fail/shared_parts.kl:35:44: error: the shared array of structs `ring` can be used only in `critical` or in a handler
+err| 35 | fn deep(i: i64) -> u32 { ring[i].pair.lo + ring[i].n }
+err|    |                                            ^^^^^^^^^
+err| tests/fail/shared_parts.kl:15:5: note: the handler writes it here
+err| 15 |     ring[tick % 4].n = tick;
+err|    |     ^^^^^^^^^^^^^^^^
+err|   = note: it is several values, and a handler can change them between two uses
+err| tests/fail/shared_parts.kl:49:37: note: `deep` is called from the main program here, outside `critical`
+err| 49 |     print(two(), half(), closure(), deep(1), one(), whole());
+err|    |                                     ^^^^^^^
+err|   = help: copy all of it once: `let v = critical { ring[i] };`, then use `v.n` (parts copied one by one may be of two moments)
+err| tests/fail/shared_parts.kl:37:19: error: the shared struct `p` can be used only in `critical` or in a handler
+err| 37 | fn one() -> u32 { p.lo }
+err|    |                   ^^^^
+err| tests/fail/shared_parts.kl:13:5: note: the handler writes it here
+err| 13 |     p.lo += 1;
+err|    |     ^^^^
+err|   = note: it is several values, and a handler can change them between two uses
+err| tests/fail/shared_parts.kl:49:46: note: `one` is called from the main program here, outside `critical`
+err| 49 |     print(two(), half(), closure(), deep(1), one(), whole());
+err|    |                                              ^^^^^
+err|   = help: copy it with the handler held off: `(critical { p.lo })`
+err| tests/fail/shared_parts.kl:40:13: error: the shared struct `p` can be used only in `critical` or in a handler
+err| 40 |     let a = p;
+err|    |             ^
+err| tests/fail/shared_parts.kl:13:5: note: the handler writes it here
+err| 13 |     p.lo += 1;
+err|    |     ^^^^
+err|   = note: it is several values, and a handler can change them between two uses
+err| tests/fail/shared_parts.kl:49:53: note: `whole` is called from the main program here, outside `critical`
+err| 49 |     print(two(), half(), closure(), deep(1), one(), whole());
+err|    |                                                     ^^^^^^^
+err|   = help: copy it with the handler held off: `critical { p }`
+err| tests/fail/shared_parts.kl:41:13: error: the shared struct `p` can be used only in `critical` or in a handler
+err| 41 |     let b = p;
+err|    |             ^
+err| tests/fail/shared_parts.kl:13:5: note: the handler writes it here
+err| 13 |     p.lo += 1;
+err|    |     ^^^^
+err|   = note: it is several values, and a handler can change them between two uses
+err| tests/fail/shared_parts.kl:49:53: note: `whole` is called from the main program here, outside `critical`
+err| 49 |     print(two(), half(), closure(), deep(1), one(), whole());
+err|    |                                                     ^^^^^^^
+err|   = help: copy it with the handler held off: `critical { p }`
+err| tests/fail/shared_parts.kl:46:5: error: the shared struct `p` can be used only in `critical` or in a handler
+err| 46 |     p.lo = slow();
+err|    |     ^^^^^^^^^^^^^
+err| tests/fail/shared_parts.kl:13:5: note: the handler writes it here
+err| 13 |     p.lo += 1;
+err|    |     ^^^^
+err|   = note: it is several values, and a handler can change them between two uses
+err|   = help: work the value out first (the call may wait, which `critical` can't): `let v = slow();`, then `critical { p.lo = v; }`
+err| tests/fail/shared_parts.kl:47:5: error: the shared struct `p` can be used only in `critical` or in a handler
+err| 47 |     p.hi += slow();
+err|    |     ^^^^^^^^^^^^^^
+err| tests/fail/shared_parts.kl:13:5: note: the handler writes it here
+err| 13 |     p.lo += 1;
+err|    |     ^^^^
+err|   = note: it is several values, and a handler can change them between two uses
+err|   = help: work the value out first (the call may wait, which `critical` can't): `let v = slow();`, then `critical { p.hi += v; }`
+err| tests/fail/shared_parts.kl:48:5: error: the shared struct `p` can be used only in `critical` or in a handler
+err| 48 |     p.lo = same(p.lo, 3) as u32;
+err|    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+err| tests/fail/shared_parts.kl:13:5: note: the handler writes it here
+err| 13 |     p.lo += 1;
+err|    |     ^^^^
+err|   = note: it is several values, and a handler can change them between two uses
+err|   = help: do it with the handler held off: `critical { p.lo = same(p.lo, 3) as u32; }`
+err| 13 errors found
+
+== build tests/fail/shared_structs.kl
+status 1
+err| tests/fail/shared_structs.kl:22:5: error: the shared struct `last` can be used only in `critical` or in a handler
+err| 22 |     last.raw += 1;
+err|    |     ^^^^^^^^^^^^^
+err| tests/fail/shared_structs.kl:14:5: note: the handler writes it here
+err| 14 |     last.at += 1;
+err|    |     ^^^^^^^
+err|   = note: it is several values, and a handler can change them between two uses
+err| tests/fail/shared_structs.kl:39:5: note: `note_it` is called from the main program here, outside `critical`
+err| 39 |     note_it();
+err|    |     ^^^^^^^^^
+err|   = help: do it with the handler held off: `critical { last.raw += 1; }`
+err| tests/fail/shared_structs.kl:26:11: error: the shared struct `last` can be used only in `critical` or in a handler
+err| 26 |     print(last.raw);
+err|    |           ^^^^^^^^
+err| tests/fail/shared_structs.kl:14:5: note: the handler writes it here
+err| 14 |     last.at += 1;
+err|    |     ^^^^^^^
+err|   = note: it is several values, and a handler can change them between two uses
+err|   = help: copy all of it once: `let v = critical { last };`, then use `v.raw` (parts copied one by one may be of two moments)
+err| tests/fail/shared_structs.kl:27:13: error: the shared struct `last` can be used only in `critical` or in a handler
+err| 27 |     let r = last;
+err|    |             ^^^^
+err| tests/fail/shared_structs.kl:14:5: note: the handler writes it here
+err| 14 |     last.at += 1;
+err|    |     ^^^^^^^
+err|   = note: it is several values, and a handler can change them between two uses
+err|   = help: copy it with the handler held off: `critical { last }`
+err| tests/fail/shared_structs.kl:28:5: error: the shared struct `last` can be used only in `critical` or in a handler
+err| 28 |     last = Reading { raw: 1, at: 2 };
+err|    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+err| tests/fail/shared_structs.kl:14:5: note: the handler writes it here
+err| 14 |     last.at += 1;
+err|    |     ^^^^^^^
+err|   = note: it is several values, and a handler can change them between two uses
+err|   = help: do it with the handler held off: `critical { last = Reading { raw: 1, at: 2 }; }`
+err| tests/fail/shared_structs.kl:29:5: error: the shared struct `last` can be used only in `critical` or in a handler
+err| 29 |     last.at = 3;
+err|    |     ^^^^^^^^^^^
+err| tests/fail/shared_structs.kl:14:5: note: the handler writes it here
+err| 14 |     last.at += 1;
+err|    |     ^^^^^^^
+err|   = note: it is several values, and a handler can change them between two uses
+err|   = help: do it with the handler held off: `critical { last.at = 3; }`
+err| tests/fail/shared_structs.kl:30:5: error: the shared struct `last` can be used only in `critical` or in a handler
+err| 30 |     last.raw += 1;
+err|    |     ^^^^^^^^^^^^^
+err| tests/fail/shared_structs.kl:14:5: note: the handler writes it here
+err| 14 |     last.at += 1;
+err|    |     ^^^^^^^
+err|   = note: it is several values, and a handler can change them between two uses
+err|   = help: do it with the handler held off: `critical { last.raw += 1; }`
+err| tests/fail/shared_structs.kl:31:5: error: the shared struct `last` can be used only in `critical` or in a handler
+err| 31 |     last.at.fetch_add(1);
+err|    |     ^^^^^^^
+err| tests/fail/shared_structs.kl:14:5: note: the handler writes it here
+err| 14 |     last.at += 1;
+err|    |     ^^^^^^^
+err|   = note: it is several values, and a handler can change them between two uses
+err|   = help: in `critical` plain operations do: `critical { ... }`
+err| tests/fail/shared_structs.kl:32:13: error: the shared array of structs `ring` can be used only in `critical` or in a handler
+err| 32 |     let x = ring[1].at;
+err|    |             ^^^^^^^^^^
+err| tests/fail/shared_structs.kl:15:5: note: the handler writes it here
+err| 15 |     ring[last.at % 4] = last;
+err|    |     ^^^^^^^^^^^^^^^^^
+err|   = note: it is several values, and a handler can change them between two uses
+err|   = help: copy all of it once: `let v = critical { ring[1] };`, then use `v.at` (parts copied one by one may be of two moments)
+err| tests/fail/shared_structs.kl:34:18: error: the shared tuple `both` can be used only in `critical` or in a handler
+err| 34 |     let (a, b) = both;
+err|    |                  ^^^^
+err| tests/fail/shared_structs.kl:16:5: note: the handler writes it here
+err| 16 |     both = (last.at, last.at);
+err|    |     ^^^^
+err|   = note: it is several values, and a handler can change them between two uses
+err|   = help: copy it with the handler held off: `critical { both }`
+err| tests/fail/shared_structs.kl:35:22: error: the shared enum `opt` can be used only in `critical` or in a handler
+err| 35 |     if let Some(v) = opt {
+err|    |                      ^^^
+err| tests/fail/shared_structs.kl:17:5: note: the handler writes it here
+err| 17 |     opt = Some(last.at);
+err|    |     ^^^
+err|   = note: it is several values, and a handler can change them between two uses
+err|   = help: copy it with the handler held off: `(critical { opt })`
+err| tests/fail/shared_structs.kl:38:11: error: the shared array of structs `ring` can be used only in `critical` or in a handler
+err| 38 |     print(ring[2], mine.raw);
+err|    |           ^^^^^^^
+err| tests/fail/shared_structs.kl:15:5: note: the handler writes it here
+err| 15 |     ring[last.at % 4] = last;
+err|    |     ^^^^^^^^^^^^^^^^^
+err|   = note: it is several values, and a handler can change them between two uses
+err|   = help: copy it with the handler held off: `critical { ring[2] }`
+err| tests/fail/shared_structs.kl:38:20: error: the shared struct `mine` can be used only in `critical` or in a handler
+err| 38 |     print(ring[2], mine.raw);
+err|    |                    ^^^^^^^^
+err|   = note: it is several values, and a handler can change them between two uses
+err|   = help: copy it with the handler held off: `critical { mine.raw }`
+err| 12 errors found
 
 == build tests/fail/shared_updates.kl
 status 1
@@ -26422,6 +27054,43 @@ err|    |     ^^^^^^^^^
 err|   = help: use the atomic operation: `count.fetch_add(1);`
 err| 5 errors found
 
+== build tests/fail/shared_updates_given.kl
+status 1
+err| tests/fail/shared_updates_given.kl:8:14: error: `ticks = ...` can lose an update: the value reads `ticks`, and the `every` handler writes it too
+err| 8 | fn clear() { ticks = ticks / 2; }
+err|   |              ^^^^^^^^^^^^^^^^^
+err| tests/fail/shared_updates_given.kl:6:14: note: the handler writes it here
+err| 6 | every 1 ms { ticks += 1; }
+err|   |              ^^^^^
+err|   = note: it is a read, a change and a write, and the handler can run in between
+err| tests/fail/shared_updates_given.kl:16:18: note: `clear` is given as a value here, so klc can't tell where it is called: it may be after `critical` ends
+err| 16 | fn step() { with(clear); }
+err|    |                  ^^^^^
+err|   = help: do it with the handler held off: `critical { ticks = ticks / 2; }`
+err| tests/fail/shared_updates_given.kl:10:13: error: `ticks /= 2` can lose an update: the `every` handler writes `ticks` too
+err| 10 | fn half() { ticks /= 2; }
+err|    |             ^^^^^^^^^^
+err| tests/fail/shared_updates_given.kl:6:14: note: the handler writes it here
+err| 6 | every 1 ms { ticks += 1; }
+err|   |              ^^^^^
+err|   = note: it is a read, a change and a write, and the handler can run in between
+err| tests/fail/shared_updates_given.kl:20:21: note: `half` is given as a value here, so klc can't tell where it is called: it may be after `critical` ends
+err| 20 |     critical { with(half); }
+err|    |                     ^^^^
+err|   = help: do it with the handler held off: `critical { ticks /= 2; }`
+err| tests/fail/shared_updates_given.kl:12:14: error: `ticks *= 2` can lose an update: the `every` handler writes `ticks` too
+err| 12 | fn twice() { ticks *= 2; }
+err|    |              ^^^^^^^^^^
+err| tests/fail/shared_updates_given.kl:6:14: note: the handler writes it here
+err| 6 | every 1 ms { ticks += 1; }
+err|   |              ^^^^^
+err|   = note: it is a read, a change and a write, and the handler can run in between
+err| tests/fail/shared_updates_given.kl:21:10: note: `twice` is given as a value here, so klc can't tell where it is called: it may be outside `critical`
+err| 21 |     with(twice);
+err|    |          ^^^^^
+err|   = help: do it with the handler held off: `critical { ticks *= 2; }`
+err| 3 errors found
+
 == build tests/fail/shared_updates_long.kl
 status 1
 err| tests/fail/shared_updates_long.kl:17:5: error: `pressed_count_by_button[...] += ...` can lose an update: the `every` handler writes `pressed_count_by_button` too
@@ -26554,7 +27223,7 @@ err| tests/fail/shared_updates_reach.kl:10:5: note: `bump` is called from the `e
 err| 10 |     bump();
 err|    |     ^^^^^^
 err|   = note: it is a read, a change and a write, and the handler can run in between
-err| tests/fail/shared_updates_reach.kl:73:24: note: `named` may be called from the main program here, outside `critical`
+err| tests/fail/shared_updates_reach.kl:73:24: note: `named` is given as a value here, so klc can't tell where it is called: it may be after `critical` ends
 err| 73 |     let f = critical { named };
 err|    |                        ^^^^^
 err|   = help: use the atomic operation: `count.fetch_add(3);`
@@ -26716,6 +27385,21 @@ err|   = note: it is a read, a change and a write, and the handler can run in be
 err|   = help: do it with the handler held off: `critical { x.store(x - 1) }`
 err| 6 errors found
 
+== build tests/fail/shared_updates_value.kl
+status 1
+err| tests/fail/shared_updates_value.kl:5:13: error: `count += 1` can lose an update: the `every` handler writes `count` too
+err| 5 | fn bump() { count += 1; }
+err|   |             ^^^^^^^^^^
+err| tests/fail/shared_updates_value.kl:9:14: note: the handler writes it here
+err| 9 | every 1 ms { count += 1; }
+err|   |              ^^^^^
+err|   = note: it is a read, a change and a write, and the handler can run in between
+err| tests/fail/shared_updates_value.kl:7:21: note: `bump` is given as a value here, so klc can't tell where it is called: it may be after `critical` ends
+err| 7 | fn pick() -> fn() { bump }
+err|   |                     ^^^^
+err|   = help: use the atomic operation: `count.fetch_add(1);`
+err| 1 error found
+
 == build tests/fail/shared_updates_values.kl
 status 1
 err| tests/fail/shared_updates_values.kl:17:14: error: `count += 1` can lose an update: the `every` handler writes `count` too
@@ -26795,6 +27479,59 @@ err| tests/fail/shared_updates_values.kl:31:5: note: `{closure@shared_updates_va
 err| 31 |     h();
 err|    |     ^^^
 err|   = help: use the atomic operation: `count.fetch_xor(1);`
+err| 7 errors found
+
+== build tests/fail/shared_views_escape.kl
+status 1
+err| tests/fail/shared_views_escape.kl:20:24: error: this view of `ring` is still in use after `critical` ends, where a handler can change `ring`
+err| 20 |     let p = critical { &ring[0] };
+err|    |                        ^^^^^^^^
+err| tests/fail/shared_views_escape.kl:21:11: note: it is used here
+err| 21 |     print(p.at);
+err|    |           ^^^^
+err|   = help: use it inside the block, or copy the value out
+err| tests/fail/shared_views_escape.kl:28:13: error: this view of `bytes` is still in use after `critical` ends, where a handler can change `bytes`
+err| 28 |         s = bytes[..4];
+err|    |             ^^^^^^^^^^
+err| tests/fail/shared_views_escape.kl:31:11: note: it is used here
+err| 31 |     print(s[0]);
+err|    |           ^^^^
+err|   = help: use it inside the block, or copy the value out
+err| tests/fail/shared_views_escape.kl:37:19: error: this view of `ring` is still in use after `critical` ends, where a handler can change `ring`
+err| 37 |             break &ring[1];
+err|    |                   ^^^^^^^^
+err| tests/fail/shared_views_escape.kl:40:5: note: it is used here
+err| 40 |     p.at = 1;
+err|    |     ^^^^
+err|   = help: use it inside the block, or copy the value out
+err| tests/fail/shared_views_escape.kl:49:26: error: this view of `ring` is still in use after `critical` ends, where a handler can change `ring`
+err| 49 |                 p = Some(&ring[i]);
+err|    |                          ^^^^^^^^
+err| tests/fail/shared_views_escape.kl:53:36: note: it is used here
+err| 53 |         if let Some(q) = p { print(q.raw); }
+err|    |                                    ^^^^^
+err|   = help: use it inside the block, or copy the value out
+err| tests/fail/shared_views_escape.kl:58:36: error: this view of `ring` is still in use after `critical` ends, where a handler can change `ring`
+err| 58 |     let h = critical { Holder { p: &ring[2] } };
+err|    |                                    ^^^^^^^^
+err| tests/fail/shared_views_escape.kl:59:11: note: it is used here
+err| 59 |     print(h.p.at);
+err|    |           ^^^^^^
+err|   = help: use it inside the block, or copy the value out
+err| tests/fail/shared_views_escape.kl:68:32: error: this view of `ring` is still in use after `critical` ends, where a handler can change `ring`
+err| 68 |     let g = critical { let r = &ring[3]; move || r.at };
+err|    |                                ^^^^^^^^
+err| tests/fail/shared_views_escape.kl:69:11: note: it is used here
+err| 69 |     print(g());
+err|    |           ^^^
+err|   = help: use it inside the block, or copy the value out
+err| tests/fail/shared_views_escape.kl:77:24: error: this view of `ring` is still in use after `critical` ends, where a handler can change `ring`
+err| 77 |     let a = critical { first(&ring[0]) };
+err|    |                        ^^^^^^^^^^^^^^^
+err| tests/fail/shared_views_escape.kl:78:11: note: it is used here
+err| 78 |     print(*a);
+err|    |           ^^
+err|   = help: use it inside the block, or copy the value out
 err| 7 errors found
 
 == build tests/fail/size_behind_ptr.kl
@@ -33739,6 +34476,46 @@ err| tests/fail/wait_equal_critical.kl:8:16: error: this `wait until` can never 
 err| 8 |     critical { wait until buf == [1, 2]; }
 err|   |                ^^^^^^^^^^^^^^^^^^^^^^^^^
 err|   = note: only an interrupt handler (or `every`) can change the variable, and none can run here
+err| 1 error found
+
+== build tests/fail/wait_in_drop.kl
+status 1
+err| tests/fail/wait_in_drop.kl:11:25: error: this `wait until` can never end: it runs inside `critical`, where interrupts are off
+err| 11 |     fn drop(var self) { wait until n > 200; }
+err|    |                         ^^^^^^^^^^^^^^^^^^^
+err| tests/fail/wait_in_drop.kl:29:13: note: `D.drop` runs when `d` is dropped, in the main program
+err| 29 |         let d = D { x: 1 };
+err|    |             ^
+err|   = note: only an interrupt handler (or `every`) can end the wait
+err| tests/fail/wait_in_drop.kl:15:33: error: this `wait` can never end: it runs inside `critical`, where interrupts are off
+err| 15 |     fn drop(var self) { let _ = wait q; }
+err|    |                                 ^^^^^^
+err| tests/fail/wait_in_drop.kl:30:13: note: `E.drop` runs when `es` is dropped, in the main program
+err| 30 |         let es = [E { x: 1 }, E { x: 2 }];
+err|    |             ^^
+err|   = note: only an interrupt handler (or `every`) can end the wait
+err| 2 errors found
+
+== build tests/fail/wait_in_drop_alone.kl
+status 1
+err| tests/fail/wait_in_drop_alone.kl:7:25: error: this `wait until` can never end: the program has no interrupt handler or `every` to end it
+err| 7 |     fn drop(var self) { wait until n > 200; }
+err|   |                         ^^^^^^^^^^^^^^^^^^^
+err|   = note: only an interrupt handler (or `every`) can end the wait
+err| 1 error found
+
+== build tests/fail/wait_in_drop_handler.kl
+status 1
+err| tests/fail/wait_in_drop_handler.kl:7:25: error: this `wait until` can never end: it runs in the `every` handler, with interrupts off
+err| 7 |     fn drop(var self) { wait until n > 200; }
+err|   |                         ^^^^^^^^^^^^^^^^^^^
+err| tests/fail/wait_in_drop_handler.kl:11:9: note: `D.drop` runs when `d` is dropped, in `step`
+err| 11 |     let d = D { x: 1 };
+err|    |         ^
+err| tests/fail/wait_in_drop_handler.kl:15:14: note: `step` is called from the `every` handler here
+err| 15 | every 1 ms { step(); }
+err|    |              ^^^^^^
+err|   = note: only an interrupt handler (or `every`) can end the wait
 err| 1 error found
 
 == build tests/fail/wait_no_handler.kl

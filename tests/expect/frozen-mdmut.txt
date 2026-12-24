@@ -1026,6 +1026,16 @@ lib/process.kl#doc8	s 0	o 32cc4c9a74cb	e -
 lib/process.kl#doc8#mut	s 0	o 138d422e4900	e -
 lib/process.kl#doc9	s 0	o b6687af13522	e -
 lib/process.kl#doc9#mut	s 0	o 5eca397b7d5d	e -
+lib/queue.kl#doc0	s 0	o f91b9d283339	e -
+lib/queue.kl#doc0#mut	s 0	o 1c8e6607e41c	e -
+lib/queue.kl#doc1	s 0	o 2bff708686ab	e -
+lib/queue.kl#doc1#mut	s 0	o d25fc9925c8c	e -
+lib/queue.kl#doc2	s 0	o 7749c21f1c04	e -
+lib/queue.kl#doc2#mut	s 0	o 44fb6863909f	e -
+lib/queue.kl#doc3	s 0	o b3da78a8c24f	e -
+lib/queue.kl#doc3#mut	s 0	o b3da78a8c24f	e -
+lib/queue.kl#doc4	s 0	o b1d7db1e46fd	e -
+lib/queue.kl#doc4#mut	s 0	o 61b307a62038	e -
 lib/random.kl#doc0	s 0	o b20ac695f3f2	e -
 lib/random.kl#doc0#mut	s 0	o b20ac695f3f2	e -
 lib/random.kl#doc1	s 0	o b4a531587dce	e -

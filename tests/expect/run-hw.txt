@@ -16,6 +16,9 @@ exit 0
 == run tests/hw/cpu_tlb.kl
 exit 0
 
+== run tests/hw/debounce.kl
+exit 0
+
 == run tests/hw/dyn_switches.kl
 exit 0
 err| leak check: 0 allocations outstanding (7 allocated, 7 freed)
@@ -87,6 +90,9 @@ err| kl mmio mock: bad KL_MMIO_MOCK wait= (want enotty or eperm)
 exit 0
 
 == run tests/hw/wait_change_precedence.kl
+exit 0
+
+== run tests/hw/wait_names.kl
 exit 0
 
 == run tests/hw/wait_option.kl

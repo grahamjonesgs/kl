@@ -1175,7 +1175,7 @@ tree| x.c file 644 n1 1a4799e20d310b20
 
 == cli build hello.kl -o -
 status 0
-out# 86204 bytes sha256 63f2f8672fd2d842
+out# 86752 bytes sha256 f1aead8074758420
 tree| hello.kl file 644 n1 e2cc27ad65036302
 tree| other.kl file 644 n1 e2cc27ad65036302
 tree| tests.kl file 644 n1 19f9be2a057a7b3f

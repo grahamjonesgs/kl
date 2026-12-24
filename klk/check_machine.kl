@@ -1125,7 +1125,11 @@ impl Ck {
         var vals: [dyn]i64 = [];
         vals.push(self.mk(hir.ExprKind.AddrOf(ends), et, span));
         vals.push(self.mk(hir.ExprKind.Slice(buf, hir.WHOLE), sl, span));
-        vals.push(if tt == types.I64 { t } else { self.mk(hir.ExprKind.Cast(t), types.I64, span) });
+        // (The time is worked out first: it may use the queue itself.)
+        let ms = self.declare_hidden("wait.t", types.I64, false, span);
+        let t64 = if tt == types.I64 { t } else { self.mk(hir.ExprKind.Cast(t), types.I64, span) };
+        let first = self.hir.stmt(hir.Stmt.Let(ms, t64));
+        vals.push(self.mk(hir.ExprKind.Local(ms), types.I64, span));
         vals.push(self.mk(hir.ExprKind.Int(if signed { 1 } else { 0 }), types.I64, span));
         vals.push(self.mk(hir.ExprKind.Int(if self.text(wi.unit.name) == "s" { 1000 } else { 1 }), types.I64, span));
         let k = self.g.intern("$queue.next");
@@ -1134,7 +1138,11 @@ impl Ck {
             None => return self.err(span),
         };
         let gens = copy_i64s(self.g.funcs[fid].generics[..]);
-        let got = self.helper_call(span, fid, gens[..], [elem][..], vals[..], span);
+        let call = self.helper_call(span, fid, gens[..], [elem][..], vals[..], span);
+        let ot = self.ty_of(call);
+        let l1 = self.hir.list([first][..]);
+        let blk = self.hir.block(l1, Some(call), ot);
+        let got = self.mk(hir.ExprKind.Block(blk), ot, span);
         let Some(b) = wi.els else { return got };
         let els = self.block(b, Some(elem));
         let found = self.hir.blocks[els].ty;

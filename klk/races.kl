@@ -79,8 +79,8 @@ struct QueueWait {
     span: Span,
 }
 
-/// A function that may be called, and where. `held`: called where no handler can come in; false
-/// for a function named as a value, which may be called later. `sure`: false if it is only one of
+/// A function that may be called, and where. `held`: called (or named as a value) where no handler
+/// can come in; one named as a value counts as called in open code all the same. `sure`: false if it is only one of
 /// those that may be called there (a function value, a trait object of several types, C's calls).
 /// `how`: for a `Drop`, what runs it. `value`: a function named as a value.
 struct Link {
@@ -140,7 +140,7 @@ fn uses_len(x: *const Facts) -> i64 {
 /// Function `f` is called (`called`) or named as a value at `span`.
 fn link(x: *Facts, f: i64, called: bool, span: Span) {
     if x.race.len > 0 && f >= 0 {
-        x.race[0].links.push(Link { value: !called, f: f, held: called && x.race[0].held > 0, sure: called, span: span, how: [] });
+        x.race[0].links.push(Link { value: !called, f: f, held: x.race[0].held > 0, sure: called, span: span, how: [] });
     }
 }
 
@@ -507,9 +507,12 @@ struct Reach {
     seen: [dyn]bool,
     from: [dyn]i64,
     at: [dyn]Span,
-    /// `Link.how` and `Link.sure`.
+    /// `Link.how`, `Link.sure` and `Link.value`.
     how: [dyn]String,
     sure: [dyn]bool,
+    value: [dyn]bool,
+    /// Named as a value in code that runs in `critical`.
+    kept: [dyn]bool,
 }
 
 /// The functions reached from `roots`, with `open_only` by calls where a handler may come in, with
@@ -528,8 +531,9 @@ fn reach_links(facts: []const RaceFacts, roots: []const i64, open_only: bool, su
         for f in 0..n {
             if any.seen[f] && !r.seen[f] {
                 for l in facts[f].links.iter() {
-                    if l.value {
+                    if l.value && !r.seen[l.f] {
                         r.met(&todo, f, l);
+                        r.kept[l.f] = true;
                     }
                 }
             }
@@ -547,7 +551,7 @@ impl Reach {
             let f = todo[qi];
             qi += 1;
             for l in facts[f].links.iter() {
-                if (open_only && l.held) || (sure_only && !l.sure) {
+                if (open_only && l.held && !l.value) || (sure_only && !l.sure) {
                     continue;
                 }
                 self.met(todo, f, l);
@@ -563,13 +567,15 @@ impl Reach {
 }
 
 fn new_reach(n: i64) -> Reach {
-    var r = Reach { seen: [], from: [], at: [], how: [], sure: [] };
+    var r = Reach { seen: [], from: [], at: [], how: [], sure: [], value: [], kept: [] };
     for _ in 0..n {
         r.seen.push(false);
         r.from.push(-1);
         r.at.push(Span { lo: 0, hi: 0 });
         r.how.push([]);
         r.sure.push(true);
+        r.value.push(false);
+        r.kept.push(false);
     }
     r
 }
@@ -589,6 +595,8 @@ impl Reach {
             self.at[l.f] = l.span;
             self.how[l.f] = l.how.clone();
             self.sure[l.f] = l.sure;
+            self.value[l.f] = l.value;
+            self.kept[l.f] = l.value && l.held;
             todo.push(l.f);
         }
     }
@@ -849,7 +857,8 @@ fn hung_in(p: *hir.Program, facts: []const RaceFacts, r: *const Reach, f: i64, w
     }
 }
 
-/// Notes saying how `root`'s code gets to function `f0`.
+/// Notes saying how `root`'s code gets to function `f0`; `tail` is what is told of the places of the
+/// main program's open code, "" of others.
 fn path(p: *hir.Program, d0: Diag, r: *const Reach, f0: i64, root: str, tail: str) -> Diag {
     var d = d0;
     var f = f0;
@@ -862,6 +871,8 @@ fn path(p: *hir.Program, d0: Diag, r: *const Reach, f0: i64, root: str, tail: st
         let b = if r.from[g] < 0 && !is_test(p, g) || p.funcs[g].name == "main" { format(root) } else { format("`", shown_j(p.fn_shown(g)[..]), "`") };
         d = if r.how[f].len > 0 {
             d.note(Some(r.at[f]), format("`", shown_j(a[..]), "` runs ", r.how[f], ", in ", b, tail))
+        } else if r.value[f] && tail.len > 0 {
+            d.note(Some(r.at[f]), format("`", shown_j(a[..]), "` is given as a value here, so klc can't tell where it is called: it may be ", if r.kept[f] { "after `critical` ends" } else { "outside `critical`" }))
         } else {
             d.note(Some(r.at[f]), format("`", shown_j(a[..]), "` ", if r.sure[f] { "is" } else { "may be" }, " called from ", b, " here", tail))
         };

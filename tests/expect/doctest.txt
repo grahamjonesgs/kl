@@ -32,6 +32,8 @@ out| ok    built-in fn.append.String (example 1)
 out| ok    built-in fn.alloc (example 1)
 out| ok    built-in kw.box (example 1)
 out| ok    built-in fn.append (example 1)
+out| ok    built-in queue.push (example 1)
+out| ok    built-in wait.queue (example 1)
 out| ok    built-in type.Option (example 1)
 out| ok    built-in method.Option.unwrap_or (example 1)
 out| ok    built-in type.Result (example 1)
@@ -51,7 +53,7 @@ out| ok    built-in fn.size_of (example 1)
 out| ok    built-in fn.atomics (example 1)
 out| ok    pub trait FromIterator (lib/prelude.kl:564)
 out| ok    pub trait DoubleEndedIterator (lib/prelude.kl:606)
-out| 48 passed, 0 failed
+out| 50 passed, 0 failed
 dir unchanged
 
 == test --doc --lib --filter collections (collections.kl and fs.kl here)
