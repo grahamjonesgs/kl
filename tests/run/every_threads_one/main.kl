@@ -1,0 +1,45 @@
+// RT0: the `every` handler runs on the program's own thread, though the
+// program is linked with C code that has threads of its own. So `critical`
+// holds it off, and a `wait until` is woken by it. (Before, the kernel ran
+// it on one of the C threads while `critical` blocked SIGALRM on the
+// program's: 60 ms of `critical` then saw some 60 runs.)
+// targets: x86 linux
+// c: threads.c
+
+extern fn threads_start(n: i64);
+extern fn threads_own() -> i64;
+extern fn threads_spin(ms: i64);
+
+shared var ticks: u32 = 0;
+shared var elsewhere: u32 = 0;
+
+every 1 ms {
+    ticks += 1;
+    if unsafe { threads_own() } == 0 {
+        elsewhere += 1;
+    }
+}
+
+fn main() {
+    unsafe { threads_start(3) };
+    var changed = 0;
+    for _ in 0..20 {
+        critical {
+            let before = ticks;
+            unsafe { threads_spin(3) };
+            if ticks != before {
+                changed += 1;
+            }
+        }
+        // The run held off comes now, on this thread.
+        let t = ticks;
+        wait until ticks != t;
+    }
+    print("changed in critical: ", changed, "\n");
+    print("on another thread: ", elsewhere, "\n");
+    print(ticks >= 20, "\n");
+}
+
+// out: changed in critical: 0
+// out: on another thread: 0
+// out: true

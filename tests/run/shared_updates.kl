@@ -1,0 +1,127 @@
+// R1: what the rules for `shared` variables allow the main program beside
+// an `every` handler: atomic operations; updates and whole arrays in
+// `critical`, in a `wait until`'s condition and in functions, closures and
+// trait objects called only from there; plain reads and writes of a scalar
+// or of one element; an array's length; and updates of a variable the
+// handler only reads.
+
+enum State { Idle, Busy }
+
+shared var count: u32 = 0;
+shared var ticks: u32 = 0;
+shared var level: f64 = 0.0;
+shared var state: State = State.Idle;
+shared var ring: [4]u16 = [0; 4];
+shared var tail: u32 = 0;
+shared var mine: [2]u16 = [0; 2];
+shared var seen: u32 = 0;
+
+fn bump() {
+    count += 1;
+}
+
+every 1 ms {
+    if ticks < 4 {
+        ring[ticks] = ticks as u16 + 1;
+        bump();
+        level += 0.5;
+        state = State.Busy;
+    }
+    seen = tail;
+    ticks += 1;
+}
+
+fn held() {
+    count *= 2;
+    deeper();
+}
+
+fn deeper() {
+    count += 3;
+    let c = ring;
+    count += c[0] as u32 - 1;
+}
+
+fn run<F: FnMut()>(f: F) {
+    var g = f;
+    g();
+}
+
+fn full() -> bool {
+    ring == [1, 2, 3, 4]
+}
+
+trait Add {
+    fn add(self);
+}
+
+struct Two {}
+
+impl Add for Two {
+    fn add(self) {
+        count += 2;
+    }
+}
+
+fn sum(xs: [4]u16) -> u16 {
+    var t: u16 = 0;
+    for x in xs {
+        t += x;
+    }
+    t
+}
+
+fn copy() -> [4]u16 {
+    critical {
+        return ring;
+    }
+}
+
+fn main() {
+    wait until ring == [1, 2, 3, 4];
+    wait until critical { full() };
+    count.fetch_add(1);
+    critical { held(); }
+    let add = |n: u32| count += n;
+    critical {
+        add(4);
+        run(|| count += 5);
+        let t: box dyn Add = box Two {};
+        t.add();
+        defer count -= 1;
+        level = level * 2.0;
+        ring[0] += 10;
+    }
+    // (4 + 1) * 2 + 3 + 4 + 5 + 2 - 1
+    print(count, " ", level, " ", state, "\n");
+    let c = critical { ring };
+    print(c, " ", sum(critical { ring }), " ", copy()[1], " ", ring.len, " ", ring[3], "\n");
+    critical {
+        for x in ring {
+            print(x, " ");
+        }
+        ring = [7; 4];
+        print(ring == [7; 4], "\n");
+    }
+    // One access each.
+    count = 0;
+    ring[2] = 9;
+    ring[1] = count as u16;
+    let old = ticks;
+    print(count, " ", ring[2], " ", ring[1], " ", old >= 4, "\n");
+    // The handler only reads `tail`, and doesn't use `mine`.
+    for _ in 0..3 {
+        tail += 1;
+    }
+    tail = tail * 2;
+    mine[0] += 1;
+    mine = [mine[0], 5];
+    wait until seen == 6;
+    print(tail, " ", mine, "\n");
+}
+
+// out: 23 4 Busy
+// out: [11, 2, 3, 4] 20 2 4 4
+// out: 11 2 3 4 true
+// out: 0 9 0 true
+// out: 6 [1, 5]

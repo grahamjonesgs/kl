@@ -1,0 +1,123 @@
+// R1: a `Drop` that updates what a handler writes is followed wherever a
+// value of the main program is dropped (the review's programs): each `Drop`
+// here has a variable of its own, so each place has its error.
+shared var c: [12]u32 = [0; 12];
+
+every 1 ms {
+    for i in 0..12 {
+        c[i] += 1;
+    }
+}
+
+struct Discarded { n: i64 }
+struct Temporary { n: i64 }
+struct Ignored { n: i64 }
+struct Literal { n: i64 }
+struct Argument { n: i64 }
+struct Matched { n: i64 }
+struct Replaced { n: i64 }
+struct Boxed { n: i64 }
+struct Held { b: Boxed }
+struct Early { n: i64 }
+struct Element { n: i64 }
+
+impl Drop for Discarded { fn drop(var self) { c[0] += 1; } }
+impl Drop for Temporary { fn drop(var self) { c[1] += 1; } }
+impl Drop for Ignored { fn drop(var self) { c[2] += 1; } }
+impl Drop for Literal { fn drop(var self) { c[3] += 1; } }
+impl Drop for Argument { fn drop(var self) { c[4] += 1; } }
+impl Drop for Matched { fn drop(var self) { c[5] += 1; } }
+impl Drop for Replaced { fn drop(var self) { c[6] += 1; } }
+impl Drop for Boxed { fn drop(var self) { c[7] += 1; } }
+impl Drop for Early { fn drop(var self) { c[8] += 1; } }
+impl Drop for Element { fn drop(var self) { c[9] += 1; } }
+
+trait Named { fn name(self) -> str; }
+impl Named for Held { fn name(self) -> str { "held" } }
+
+var global: Option<Replaced> = None;
+
+fn discarded() -> Discarded { Discarded { n: 1 } }
+fn temporary() -> Temporary { Temporary { n: 1 } }
+fn eat<T>(x: T) {}
+fn matched() -> Option<Matched> { Some(Matched { n: 1 }) }
+fn named() -> box dyn Named { box Held { b: Boxed { n: 1 } } }
+
+fn early(n: i64) -> i64 {
+    let e = Early { n: 1 };
+    if n > 0 {
+        return n;
+    }
+    forget(e);
+    0
+}
+
+fn main() {
+    discarded();
+    print(temporary().n);
+    let _ = Ignored { n: 1 };
+    Literal { n: 1 };
+    eat(Argument { n: 1 });
+    if matched().is_some() {
+        print("x");
+    }
+    global = None;
+    let b = named();
+    print(b.name(), early(1));
+    var v: [dyn]Element = [];
+    v.push(Element { n: 1 });
+    v.clear();
+}
+
+// error: shared_updates_drops.kl:24:47: error: `c[0] += 1` can lose an update: the `every` handler writes `c` too
+// error: shared_updates_drops.kl:8:9: note: the handler writes it here
+// error: = note: it is a read, a change and a write, and the handler can run in between
+// error: shared_updates_drops.kl:56:5: note: `Discarded.drop` runs as this temporary value is dropped, in the main program, outside `critical`
+// error: = help: use the atomic operation: `c[0].fetch_add(1);`
+// error: shared_updates_drops.kl:25:47: error: `c[1] += 1` can lose an update: the `every` handler writes `c` too
+// error: shared_updates_drops.kl:8:9: note: the handler writes it here
+// error: = note: it is a read, a change and a write, and the handler can run in between
+// error: shared_updates_drops.kl:57:11: note: `Temporary.drop` runs as this temporary value is dropped, in the main program, outside `critical`
+// error: = help: use the atomic operation: `c[1].fetch_add(1);`
+// error: shared_updates_drops.kl:26:45: error: `c[2] += 1` can lose an update: the `every` handler writes `c` too
+// error: shared_updates_drops.kl:8:9: note: the handler writes it here
+// error: = note: it is a read, a change and a write, and the handler can run in between
+// error: shared_updates_drops.kl:58:13: note: `Ignored.drop` runs as this temporary value is dropped, in the main program, outside `critical`
+// error: = help: use the atomic operation: `c[2].fetch_add(1);`
+// error: shared_updates_drops.kl:27:45: error: `c[3] += 1` can lose an update: the `every` handler writes `c` too
+// error: shared_updates_drops.kl:8:9: note: the handler writes it here
+// error: = note: it is a read, a change and a write, and the handler can run in between
+// error: shared_updates_drops.kl:59:5: note: `Literal.drop` runs as this temporary value is dropped, in the main program, outside `critical`
+// error: = help: use the atomic operation: `c[3].fetch_add(1);`
+// error: shared_updates_drops.kl:28:46: error: `c[4] += 1` can lose an update: the `every` handler writes `c` too
+// error: shared_updates_drops.kl:8:9: note: the handler writes it here
+// error: = note: it is a read, a change and a write, and the handler can run in between
+// error: shared_updates_drops.kl:42:11: note: `Argument.drop` runs when `x` is dropped, in `eat<Argument>`, outside `critical`
+// error: shared_updates_drops.kl:60:5: note: `eat<Argument>` is called from the main program here, outside `critical`
+// error: = help: use the atomic operation: `c[4].fetch_add(1);`
+// error: shared_updates_drops.kl:29:45: error: `c[5] += 1` can lose an update: the `every` handler writes `c` too
+// error: shared_updates_drops.kl:8:9: note: the handler writes it here
+// error: = note: it is a read, a change and a write, and the handler can run in between
+// error: shared_updates_drops.kl:61:8: note: `Matched.drop` runs as what the `match` leaves of this value is dropped, in the main program, outside `critical`
+// error: = help: use the atomic operation: `c[5].fetch_add(1);`
+// error: shared_updates_drops.kl:30:46: error: `c[6] += 1` can lose an update: the `every` handler writes `c` too
+// error: shared_updates_drops.kl:8:9: note: the handler writes it here
+// error: = note: it is a read, a change and a write, and the handler can run in between
+// error: shared_updates_drops.kl:64:5: note: `Replaced.drop` runs as the old value here is replaced, in the main program, outside `critical`
+// error: = help: use the atomic operation: `c[6].fetch_add(1);`
+// error: shared_updates_drops.kl:31:43: error: `c[7] += 1` can lose an update: the `every` handler writes `c` too
+// error: shared_updates_drops.kl:8:9: note: the handler writes it here
+// error: = note: it is a read, a change and a write, and the handler can run in between
+// error: shared_updates_drops.kl:65:9: note: `Boxed.drop` runs when `b` is dropped, in the main program, outside `critical`
+// error: = help: use the atomic operation: `c[7].fetch_add(1);`
+// error: shared_updates_drops.kl:32:43: error: `c[8] += 1` can lose an update: the `every` handler writes `c` too
+// error: shared_updates_drops.kl:8:9: note: the handler writes it here
+// error: = note: it is a read, a change and a write, and the handler can run in between
+// error: shared_updates_drops.kl:47:9: note: `Early.drop` runs when `e` is dropped, in `early`, outside `critical`
+// error: shared_updates_drops.kl:66:21: note: `early` is called from the main program here, outside `critical`
+// error: = help: use the atomic operation: `c[8].fetch_add(1);`
+// error: shared_updates_drops.kl:33:45: error: `c[9] += 1` can lose an update: the `every` handler writes `c` too
+// error: shared_updates_drops.kl:8:9: note: the handler writes it here
+// error: = note: it is a read, a change and a write, and the handler can run in between
+// error: shared_updates_drops.kl:67:9: note: `Element.drop` runs when `v` is dropped, in the main program, outside `critical`
+// error: = help: use the atomic operation: `c[9].fetch_add(1);`

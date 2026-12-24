@@ -149,7 +149,7 @@ n=2 3 0 0 true 200
 | `[]T` | slice: pointer and length, a view |
 | `[]const T` | read-only slice: reads only; a `[]T` converts to it |
 | `[dyn]T` | growable array on the heap; an owner: moves |
-| `String` | growable string builder (`[dyn]u8` that formats); an owner: moves |
+| `String` | growable string builder (`[dyn]u8` that formats, with a `[dyn]u8`'s methods); bytes: Kl doesn't promise UTF-8; an owner: moves |
 | `*T` | pointer; `null`; a view |
 | `*const T` | read-only pointer; a `*T` converts to it |
 | `box T` | the owner of a `T` on the heap (`alloc(T)`); `null`; moves |
@@ -798,7 +798,7 @@ an associated type.)
   after every trait's method of their name.
 - **Collecting, the vector and `rev`** (milestone E): `collect`,
   `partition`, `unzip` (chapter 12), `rev`, `next_back`, `nth_back`, `rfind`
-  and `rfold` (chapter 12), and a `[dyn]T`'s `push`, `pop`, `insert`,
+  and `rfold` (chapter 12), and a `[dyn]T`'s or String's `push`, `pop`, `insert`,
   `remove`, `swap_remove`, `truncate`, `clear`, `extend`,
   `extend_from_slice` and `reserve` (chapters 5 and 6; the table of built-in
   calls above). They are found after every method of the program's, so a
@@ -1113,7 +1113,7 @@ free (dropping `b`)`).
 | `panic(msg)` | prints `panic at FILE:LINE:COL: msg` and exits with 101 |
 | `os.eprint(a, b, ...)` | as `print`, to stderr (`use os;`, Linux only; stdout's buffer is written first) |
 | `xs.len`, `xs.cap` | length and capacity (`i64`) |
-| `v.push(x)` | adds one value to a writable `[dyn]T`: `append(&v, x)` |
+| `v.push(x)` | adds one value to a writable `[dyn]T`: `append(&v, x)`. A String has this method and the next five rows' as a `[dyn]u8`, in bytes: `s.push('a')` adds `a`, where `append(&s, 'a')` adds `97` |
 | `v.pop()` | the last element out of a `[dyn]T`, as `Option<T>` |
 | `v.insert(i, x)`, `v.remove(i)`, `v.swap_remove(i)` | puts `x` at index `i` (`i <= len`); takes element `i` out, moving the later ones down (`i < len`); takes element `i` out and puts the last in its place. A bad index panics before anything changes, with Rust's message |
 | `v.truncate(n)`, `v.clear()` | drops the elements from index `n` on (all if `n <= 0`), in index order; drops them all. The room is kept |
@@ -1658,6 +1658,8 @@ error: mismatched types: expected [3]i64, found [2]i64
 | `N is too wide for the B-bit field` | the constant doesn't fit the field |
 | `can't be used in a klausscpu-linux program` | the register isn't on the Linux whitelist |
 | `` `count` is used by the `every` handler and used by the main program, so it must be `shared` `` | declare it `shared var` |
+| `` `count += 1` can lose an update: the `every` handler writes `count` too `` (and `` `count = ...` can lose an update: the value reads `count` ``) | an atomic operation (`count.fetch_add(1)`), or the statement in `critical` (chapter 19) |
+| `` copying all of `ring` can see the handler's update half done `` (and `` writing all of `ring` can be seen half done ``) | `critical { ring }`, or one element at a time (chapter 19) |
 | `` `append` can't be used in an interrupt or `every` handler `` | no heap in handlers |
 | `` `interrupt` handlers are for bare metal only `` | use `every N ms` under Linux |
 | `a top-level variable's initial value must be a constant` | no calls; only `let` constants, not `var`s |

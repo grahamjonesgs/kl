@@ -3175,6 +3175,9 @@ def form_applyfix(a):
                 # (guide 22): the next error it reveals is no failure; 36 such in
                 # the corpus, SELF_HOSTING_PLAN §129.9.)
                 strict = any(x.get('severity') != 1 or x.get('code') is not None for x in act.get('diagnostics') or [])
+                # (The rules of klk/races.kl run last, on a program with no other error: a fix of
+                # one reveals none, so any new error is the fix's own.)
+                strict = strict or any(m in f[1] for f in fixes for m in ('can lose an update', "can see the handler's update half done", 'can be seen half done'))
                 for kk, nn in after.items():
                     if kk[0] == 1 and nn > before.get(kk, 0):
                         if "isn't declared" in kk[1] or 'unknown name' in kk[1]:

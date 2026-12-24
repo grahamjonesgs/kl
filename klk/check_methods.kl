@@ -244,10 +244,14 @@ impl Ck {
             if let Some(x) = self.trait_method_call(b, bspan, m, args, None, expected, span) {
                 return x;
             }
-            if let Type.Dyn(elem) = self.g.tys.ty(dt) {
-                if str_in(DYN_METHODS[..], mname[..]) && self.dyn_helper_loaded(mname[..]) {
-                    return self.dyn_method(d, elem, bspan, m, args, span);
-                }
+            // (A String's are `[dyn]u8`'s: ST1.)
+            let elem = match self.g.tys.ty(dt) {
+                Type.Dyn(e) => e,
+                Type.String => types.U8,
+                _ => -1,
+            };
+            if elem >= 0 && str_in(DYN_METHODS[..], mname[..]) && self.dyn_helper_loaded(mname[..]) {
+                return self.dyn_method(d, elem, bspan, m, args, span);
             }
             // (Not on a receiver already refused, `{error}`: its error is
             // reported, and nothing more; g5's guide mutant, a global's
@@ -759,6 +763,8 @@ impl Ck {
     /// `[dyn]T`'s methods (milestone E) on `x`, which must be writable: `push` and `reserve`
     /// here; the others call lib/slice.kl's generic helpers (`dyn_helper`). What gives
     /// elements out or takes them in is refused for a `[dyn]str` and a `[dyn]` holding views.
+    /// A String `x` has them too (ST1), with `elem` u8: the view made of it has the type
+    /// `*[dyn]u8` (one layout), so that `push` adds the byte, where `append` would format it.
     fn dyn_method(var self, x: i64, elem: i64, bspan: Span, name: ast.Ident, args: ast.List, span: Span) -> i64 {
         let m = format(self.text(name.name));
         if self.g.rec.on {
@@ -773,7 +779,9 @@ impl Ck {
         }
         let want = if m == "pop" || m == "clear" { 0 } else if m == "insert" { 2 } else { 1 };
         if args.len != want {
-            let d = if m == "push" && args.len > 1 {
+            let d = if m == "push" && args.len > 1 && self.ty_of(x) == types.STRING {
+                Diag.error(span, format("`push` adds one byte")).help(format("push each, or add text with `append(", self.string_addr(x, bspan), ", \"...\")`"))
+            } else if m == "push" && args.len > 1 {
                 let v = self.text_or(bspan, "v");
                 Diag.error(span, format("`push` adds one value")).help(format("`append(&", v, ", a, b)` adds several"))
             } else {
@@ -838,6 +846,8 @@ impl Ck {
         };
         let ak = if place { self.place_access(x).kind } else { AccessKind.Temp };
         let shown = self.show(self.ty_of(x));
+        let string = self.ty_of(x) == types.STRING;
+        let kind = if string { "String" } else { "`[dyn]`" };
         let dt = self.g.tys.mk(Type.Dyn(elem));
         let pt = self.g.tys.mk(Type.Ptr(dt, View.Mut));
         let recv = match ak {
@@ -847,7 +857,7 @@ impl Ck {
             }
             AccessKind.Read => {
                 let what = self.text_or(bspan, "it");
-                var d = Diag.error(bspan, format("`", m, "` changes the `[dyn]`, and `", what, "` is read-only (", shown, ")"));
+                var d = Diag.error(bspan, format("`", m, "` changes the ", kind, ", and `", what, "` is read-only (", shown, ")"));
                 if let hir.ExprKind.Local(id) = self.kind_of(x) {
                     if !self.f.locals[id].param {
                         d = d.help(format("declare `", what, "` with `var`"));
@@ -858,14 +868,14 @@ impl Ck {
                 return self.err(span);
             }
             AccessKind.Temp => {
-                self.diags.push(Diag.error(bspan, format("`", m, "` changes the `[dyn]` it is called on, and this ", shown, " is a temporary value")).help(format("put it in a `var` first")));
+                self.diags.push(Diag.error(bspan, format("`", m, "` changes the ", kind, " it is called on, and this ", shown, " is a temporary value")).help(format("put it in a `var` first")));
                 self.exprs_none(args);
                 return self.err(span);
             }
         };
         if m == "push" {
             let a = self.ids_at(args, 0);
-            let v = self.expr_as(a, elem);
+            let v = if string { self.string_byte(a, x, bspan) } else { self.expr_as(a, elem) };
             if self.g.tys.contains_error(self.ty_of(v)) {
                 return self.err(span);
             }
@@ -883,6 +893,33 @@ impl Ck {
         }
         // lib/slice.kl's generic helpers.
         self.dyn_helper(m[..], name, recv, elem, shown[..], args, span)
+    }
+
+    /// `append`'s first argument for the String `x`, written at `bspan`: `&s`, or `p` for a pointer.
+    fn string_addr(self, x: i64, bspan: Span) -> String {
+        let s = self.text_or(bspan, "s");
+        match self.kind_of(x) {
+            hir.ExprKind.Deref(_) => if s[0] == '*' { format(s[1..]) } else { s },
+            _ => format("&", s),
+        }
+    }
+
+    /// The byte `s.push(a)` adds to the String `recv`, written at `bspan`: text is refused with the
+    /// way to add it.
+    fn string_byte(var self, a: i64, recv: i64, bspan: Span) -> i64 {
+        let x = self.expr(a, Some(types.U8));
+        let xt = self.ty_of(x);
+        let sp = self.ast_span(a);
+        if xt != types.STR && xt != types.STRING {
+            return self.fit(x, types.U8, sp, dest(DestKind.Other));
+        }
+        let s = self.string_addr(recv, bspan);
+        // (Of itself, a copy: a view of it can't be read while it grows.)
+        let own = xt == types.STRING && self.text_or(sp, "...") == self.text_or(bspan, "");
+        let t = if own { format(self.text_or(sp, "..."), ".clone()") } else { self.text_or(sp, "...") };
+        let ts = self.show(xt);
+        self.diags.push(Diag.error(sp, format("`push` adds one byte to a String, and this is a ", ts)).help(format("`append(", s, ", ", t, ")` adds text")));
+        self.err(sp)
     }
 }
 
@@ -2466,6 +2503,12 @@ impl Ck {
             let it = self.expr(a0, None);
             let itt = self.ty_of(it);
             if self.g.tys.contains_error(itt) || self.g.tys.is_flexible(itt) {
+                return self.err(span);
+            }
+            if shown == "String" && (itt == types.STR || itt == types.STRING) {
+                let a0s = self.ast_span(a0);
+                let ts = self.show(itt);
+                self.diags.push(Diag.error(a0s, format("`extend` takes an iterator, and this is ", types.a_code(ts[..]))).help(format("`append(&s, ", self.text_or(a0s, "..."), if self.text_or(a0s, "...") == "s" { ".clone()" } else { "" }, ")` adds text to a String `s`")));
                 return self.err(span);
             }
             // A `[dyn]T` or `box []T` itself: its `into_iter()`.

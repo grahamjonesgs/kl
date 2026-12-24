@@ -1,0 +1,85 @@
+// R1, judged on the instances: no error where no handler runs the code, or
+// where it runs only in `critical`. The handler calls `max` of two numbers,
+// which drops no `Tok`, and `show` of an `A`, not of a `B`.
+use cmp.{max};
+
+shared var live: u32 = 0;
+shared var calls: u32 = 0;
+shared var held: u32 = 0;
+shared var peak: u32 = 0;
+
+struct Tok {
+    n: u32,
+}
+
+impl Drop for Tok {
+    fn drop(var self) {
+        live -= 1;
+    }
+}
+
+struct Guard { n: u32 }
+
+impl Drop for Guard {
+    fn drop(var self) {
+        held += 1;
+    }
+}
+
+trait Shape {
+    fn area(self) -> u32;
+}
+
+struct A {
+    n: u32,
+}
+
+struct B {
+    n: u32,
+}
+
+impl Shape for A {
+    fn area(self) -> u32 {
+        self.n
+    }
+}
+
+impl Shape for B {
+    fn area(self) -> u32 {
+        calls += 1;
+        self.n
+    }
+}
+
+fn show<T: Shape>(s: *const T) -> u32 {
+    s.area()
+}
+
+every 1 ms {
+    let a = A { n: 1 };
+    peak = max(peak, live + calls + show(&a));
+    held += 1;
+    held -= 1;
+}
+
+fn guarded() -> Guard {
+    Guard { n: 1 }
+}
+
+fn main() {
+    live += 1;
+    {
+        let t = Tok { n: 2 };
+        let b = B { n: t.n };
+        print(show(&b), " ", live, "\n");
+    }
+    critical {
+        let g = Guard { n: 1 };
+        guarded();
+    }
+    wait until peak > 0;
+    print(live, " ", calls, " ", held, "\n");
+}
+
+// out: 2 1
+// out: 0 1 2

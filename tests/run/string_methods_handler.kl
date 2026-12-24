@@ -1,0 +1,35 @@
+// ST1: in an `every` handler a String's `pop`, `remove`, `swap_remove`,
+// `truncate` and `clear` work, as a `[dyn]`'s do: they neither allocate
+// nor free. tests/fail/string_methods_fail.kl has what is refused.
+// targets: x86
+
+shared var ticks: u32 = 0;
+shared var total: i64 = 0;
+var TEXT: String = [];
+
+fn work(s: *String) -> i64 {
+    var got = 1;
+    if s.len > 2 {
+        got += s.pop().unwrap_or(0) as i64 + s.remove(0) as i64 + s.swap_remove(0) as i64;
+    }
+    s.truncate(1);
+    s.clear();
+    got + s.len
+}
+
+every 1 ms {
+    if ticks == 0 {
+        var s = take(&TEXT);
+        total = work(&s);
+        swap(&s, &TEXT);
+        forget(s);
+    }
+    ticks += 1;
+}
+
+fn main() {
+    wait until ticks > 2;
+    print(total, "\n");
+}
+
+// out: 1

@@ -1,0 +1,163 @@
+// R1: outside `critical`, the main program can't update a `shared`
+// variable that a handler writes by a read and a write: the handler's
+// write in between is lost. Each `op=`, and `x = e` where `e` reads `x`,
+// however it reads it.
+
+enum State { Idle, Busy, Done }
+
+shared var count: u32 = 0;
+shared var on: bool = false;
+shared var level: f64 = 0.0;
+shared var state: State = State.Idle;
+shared var ring: [4]u16 = [0; 4];
+shared var hits: u32 = 0;
+shared var main_only: u32 = 0;
+
+every 1 ms {
+    count += 1;
+    on = !on;
+    level = 0.5;
+    state = State.Busy;
+    ring[count % 4] = main_only as u16;
+}
+
+every 2 ms {
+    hits.fetch_add(1);
+}
+
+fn twice(x: u32) -> u32 {
+    x * 2
+}
+
+fn main() {
+    let i = 2;
+    count += 1;
+    count -= twice(3);
+    count *= 2;
+    count /= 2;
+    count %= 100;
+    count &= 0xff;
+    count |= (1 << 4) | 1;
+    count ^= 1;
+    count <<= 1;
+    count >>= 1;
+    count = count + 1;
+    count = (twice(count));
+    count = critical { count } + 1;
+    count = count.load() + 1;
+    count = if on { 0 } else { count };
+    on = !on;
+    on |= true;
+    level += 1.0;
+    level = level * 0.5;
+    state = match state {
+        State.Idle => State.Busy,
+        _ => State.Done,
+    };
+    ring[i] += 1;
+    ring[i] = ring[i + 1];
+    hits += 1;
+    if on { count += 1 } else { count *= 2 }
+    print(count, ring[0], level);
+}
+
+// error: shared_updates.kl:34:5: error: `count += 1` can lose an update: the `every 1 ms` handler writes `count` too
+// error: shared_updates.kl:17:5: note: the handler writes it here
+// error: = note: it is a read, a change and a write, and the handler can run in between
+// error: = help: use the atomic operation: `count.fetch_add(1);`
+// error: shared_updates.kl:35:5: error: `count -= twice(3)` can lose an update: the `every 1 ms` handler writes `count` too
+// error: shared_updates.kl:17:5: note: the handler writes it here
+// error: = note: it is a read, a change and a write, and the handler can run in between
+// error: = help: use the atomic operation: `count.fetch_sub(twice(3));`
+// error: shared_updates.kl:36:5: error: `count *= 2` can lose an update: the `every 1 ms` handler writes `count` too
+// error: shared_updates.kl:17:5: note: the handler writes it here
+// error: = note: it is a read, a change and a write, and the handler can run in between
+// error: = help: do it with the handler held off: `critical { count *= 2; }`
+// error: shared_updates.kl:37:5: error: `count /= 2` can lose an update: the `every 1 ms` handler writes `count` too
+// error: shared_updates.kl:17:5: note: the handler writes it here
+// error: = note: it is a read, a change and a write, and the handler can run in between
+// error: = help: do it with the handler held off: `critical { count /= 2; }`
+// error: shared_updates.kl:38:5: error: `count %= 100` can lose an update: the `every 1 ms` handler writes `count` too
+// error: shared_updates.kl:17:5: note: the handler writes it here
+// error: = note: it is a read, a change and a write, and the handler can run in between
+// error: = help: do it with the handler held off: `critical { count %= 100; }`
+// error: shared_updates.kl:39:5: error: `count &= 0xff` can lose an update: the `every 1 ms` handler writes `count` too
+// error: shared_updates.kl:17:5: note: the handler writes it here
+// error: = note: it is a read, a change and a write, and the handler can run in between
+// error: = help: use the atomic operation: `count.fetch_and(0xff);`
+// error: shared_updates.kl:40:5: error: `count |= (1 << 4) | 1` can lose an update: the `every 1 ms` handler writes `count` too
+// error: shared_updates.kl:17:5: note: the handler writes it here
+// error: = note: it is a read, a change and a write, and the handler can run in between
+// error: = help: use the atomic operation: `count.fetch_or((1 << 4) | 1);`
+// error: shared_updates.kl:41:5: error: `count ^= 1` can lose an update: the `every 1 ms` handler writes `count` too
+// error: shared_updates.kl:17:5: note: the handler writes it here
+// error: = note: it is a read, a change and a write, and the handler can run in between
+// error: = help: use the atomic operation: `count.fetch_xor(1);`
+// error: shared_updates.kl:42:5: error: `count <<= 1` can lose an update: the `every 1 ms` handler writes `count` too
+// error: shared_updates.kl:17:5: note: the handler writes it here
+// error: = note: it is a read, a change and a write, and the handler can run in between
+// error: = help: do it with the handler held off: `critical { count <<= 1; }`
+// error: shared_updates.kl:43:5: error: `count >>= 1` can lose an update: the `every 1 ms` handler writes `count` too
+// error: shared_updates.kl:17:5: note: the handler writes it here
+// error: = note: it is a read, a change and a write, and the handler can run in between
+// error: = help: do it with the handler held off: `critical { count >>= 1; }`
+// error: shared_updates.kl:44:5: error: `count = ...` can lose an update: the value reads `count`, and the `every 1 ms` handler writes it too
+// error: shared_updates.kl:17:5: note: the handler writes it here
+// error: = note: it is a read, a change and a write, and the handler can run in between
+// error: = help: do it with the handler held off: `critical { count = count + 1; }`
+// error: shared_updates.kl:45:5: error: `count = ...` can lose an update: the value reads `count`, and the `every 1 ms` handler writes it too
+// error: shared_updates.kl:17:5: note: the handler writes it here
+// error: = note: it is a read, a change and a write, and the handler can run in between
+// error: = help: do it with the handler held off: `critical { count = (twice(count)); }`
+// error: shared_updates.kl:46:5: error: `count = ...` can lose an update: the value reads `count`, and the `every 1 ms` handler writes it too
+// error: shared_updates.kl:17:5: note: the handler writes it here
+// error: = note: it is a read, a change and a write, and the handler can run in between
+// error: = help: do it with the handler held off: `critical { count = critical { count } + 1; }`
+// error: shared_updates.kl:47:5: error: `count = ...` can lose an update: the value reads `count`, and the `every 1 ms` handler writes it too
+// error: shared_updates.kl:17:5: note: the handler writes it here
+// error: = note: it is a read, a change and a write, and the handler can run in between
+// error: = help: do it with the handler held off: `critical { count = count.load() + 1; }`
+// error: shared_updates.kl:48:5: error: `count = ...` can lose an update: the value reads `count`, and the `every 1 ms` handler writes it too
+// error: shared_updates.kl:17:5: note: the handler writes it here
+// error: = note: it is a read, a change and a write, and the handler can run in between
+// error: = help: do it with the handler held off: `critical { count = if on { 0 } else { count }; }`
+// error: shared_updates.kl:49:5: error: `on = ...` can lose an update: the value reads `on`, and the `every 1 ms` handler writes it too
+// error: shared_updates.kl:18:5: note: the handler writes it here
+// error: = note: it is a read, a change and a write, and the handler can run in between
+// error: = help: do it with the handler held off: `critical { on = !on; }`
+// error: shared_updates.kl:50:5: error: `on |= true` can lose an update: the `every 1 ms` handler writes `on` too
+// error: shared_updates.kl:18:5: note: the handler writes it here
+// error: = note: it is a read, a change and a write, and the handler can run in between
+// error: = help: do it with the handler held off: `critical { on |= true; }`
+// error: shared_updates.kl:51:5: error: `level += 1.0` can lose an update: the `every 1 ms` handler writes `level` too
+// error: shared_updates.kl:19:5: note: the handler writes it here
+// error: = note: it is a read, a change and a write, and the handler can run in between
+// error: = help: do it with the handler held off: `critical { level += 1.0; }`
+// error: shared_updates.kl:52:5: error: `level = ...` can lose an update: the value reads `level`, and the `every 1 ms` handler writes it too
+// error: shared_updates.kl:19:5: note: the handler writes it here
+// error: = note: it is a read, a change and a write, and the handler can run in between
+// error: = help: do it with the handler held off: `critical { level = level * 0.5; }`
+// error: shared_updates.kl:53:5: error: `state = ...` can lose an update: the value reads `state`, and the `every 1 ms` handler writes it too
+// error: shared_updates.kl:20:5: note: the handler writes it here
+// error: = note: it is a read, a change and a write, and the handler can run in between
+// error: = help: do it with the handler held off: `critical { state = ...; }`
+// error: shared_updates.kl:57:5: error: `ring[i] += 1` can lose an update: the `every 1 ms` handler writes `ring` too
+// error: shared_updates.kl:21:5: note: the handler writes it here
+// error: = note: it is a read, a change and a write, and the handler can run in between
+// error: = help: use the atomic operation: `ring[i].fetch_add(1);`
+// error: shared_updates.kl:58:5: error: `ring[i] = ...` can lose an update: the value reads `ring[i + 1]`, and the `every 1 ms` handler writes `ring` too
+// error: shared_updates.kl:21:5: note: the handler writes it here
+// error: = note: it is a read, a change and a write, and the handler can run in between
+// error: = help: do it with the handler held off: `critical { ring[i] = ring[i + 1]; }`
+// error: shared_updates.kl:59:5: error: `hits += 1` can lose an update: the `every 2 ms` handler writes `hits` too
+// error: shared_updates.kl:25:5: note: the handler writes it here
+// error: = note: it is a read, a change and a write, and the handler can run in between
+// error: = help: use the atomic operation: `hits.fetch_add(1);`
+// error: shared_updates.kl:60:13: error: `count += 1` can lose an update: the `every 1 ms` handler writes `count` too
+// error: shared_updates.kl:17:5: note: the handler writes it here
+// error: = note: it is a read, a change and a write, and the handler can run in between
+// error: = help: use the atomic operation: `count.fetch_add(1);`
+// error: shared_updates.kl:60:33: error: `count *= 2` can lose an update: the `every 1 ms` handler writes `count` too
+// error: shared_updates.kl:17:5: note: the handler writes it here
+// error: = note: it is a read, a change and a write, and the handler can run in between
+// error: = help: do it with the handler held off: `critical { count *= 2; }`

@@ -226,8 +226,8 @@ pub fn in_list(name: str, list: []const str) -> bool {
     false
 }
 
-pub fn runtime_libc() -> [46]str {
-    ["atexit", "calloc", "clock_gettime", "clock_nanosleep", "__errno_location", "_exit", "exit", "fflush", "fputc", "free", "fwrite", "getenv", "getrlimit", "ioctl", "malloc", "memcpy", "memmove", "memset", "memcmp", "nanosleep", "open", "realloc", "setitimer", "sigaction", "sigaddset", "sigdelset", "sigemptyset", "sigismember", "sigprocmask", "sigsuspend", "snprintf", "stderr", "stdout", "strcmp", "strcspn", "posix_memalign", "strerror", "strlen", "strncmp", "strtoull", "syscall", "timer_create", "timer_settime", "write", "__heap_end", "_stack_top"]
+pub fn runtime_libc() -> [48]str {
+    ["atexit", "calloc", "clock_gettime", "clock_nanosleep", "__errno_location", "_exit", "exit", "fflush", "fputc", "free", "fwrite", "getenv", "getrlimit", "ioctl", "malloc", "memcpy", "memmove", "memset", "memcmp", "nanosleep", "open", "pthread_kill", "pthread_self", "realloc", "setitimer", "sigaction", "sigaddset", "sigdelset", "sigemptyset", "sigismember", "sigprocmask", "sigsuspend", "snprintf", "stderr", "stdout", "strcmp", "strcspn", "posix_memalign", "strerror", "strlen", "strncmp", "strtoull", "syscall", "timer_create", "timer_settime", "write", "__heap_end", "_stack_top"]
 }
 
 pub fn process_libc() -> [34]str {
