@@ -1,0 +1,18 @@
+// A generic struct's field, used in its generic `impl` and through instances: definition,
+// references and rename find all of it (PF2's review, SELF_HOSTING_PLAN §155.7);
+// tests/lsp/sessions/generic_fields_rename.log.
+use geo;
+
+fn main() {
+    var p = geo.p(4);
+    p.swap();
+    let s = geo.P { a: "x", b: "y" };
+    print(p.b, p.second_of(), s.b, "\n");
+    let geo.P { a, b } = s;
+    print(a, b, "\n");
+    let m = geo.Maybe.One(3);
+    match m {
+        geo.Maybe.One(n) => print(n, "\n"),
+        geo.Maybe.Neither => {}
+    }
+}

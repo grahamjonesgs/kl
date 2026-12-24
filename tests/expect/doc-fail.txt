@@ -7977,6 +7977,17 @@ tree| frag.html file 644 n1 ba4244953d43651d
 tree| prog dir 755
 tree| prog/review_holes.kl file 644 n1 279dca77bf570b79
 
+== doc tests/fail/self_qualified/main.kl --fragment
+status 1
+err| prog/main.kl:10:15: error: module `geo` has no item `Nope`
+err| 10 | impl Make for geo.Nope {
+err|    |               ^^^^^^^^
+err|   = note: its `pub` items are: `Open`
+err| 1 error found
+tree| prog dir 755
+tree| prog/geo.kl file 644 n1 07d6f3258b1f6f3c
+tree| prog/main.kl file 644 n1 7beab89f77fd6637
+
 == doc tests/fail/sh2c2b_pip/main.kl --fragment
 status 0
 tree| frag.html file 644 n1 3177af7b2eabf97f

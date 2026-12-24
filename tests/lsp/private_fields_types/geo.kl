@@ -1,0 +1,52 @@
+// tests/lsp/private_fields_types/main.kl's module: fields whose types name the private `Tag` (`pub`
+// alone would be an error of theirs) and fields whose types don't.
+struct Tag {
+    n: i64,
+}
+
+pub struct Open {
+    pub n: i64,
+}
+
+pub struct Q<A> {
+    pub v: A,
+}
+
+pub enum E2<A> {
+    One(A),
+    Two,
+}
+
+pub struct Hides {
+    inst: Q<Tag>,
+    nested: Q<Q<Tag>>,
+    pair: (i64, Tag),
+    choice: E2<Tag>,
+    maybe: Option<(i64, Q<Tag>)>,
+    call: fn(Q<Tag>) -> i64,
+}
+
+pub struct Shows {
+    inst: Q<i64>,
+    nested: Q<Q<Open>>,
+    pair: (i64, Open),
+    choice: E2<Open>,
+    maybe: Option<(i64, Q<Open>)>,
+    call: fn(Q<Open>) -> i64,
+}
+
+fn tag(q: Q<Tag>) -> i64 {
+    q.v.n
+}
+
+fn open(q: Q<Open>) -> i64 {
+    q.v.n
+}
+
+pub fn hides() -> Hides {
+    Hides { inst: Q { v: Tag { n: 1 } }, nested: Q { v: Q { v: Tag { n: 2 } } }, pair: (3, Tag { n: 3 }), choice: E2.One(Tag { n: 4 }), maybe: None, call: tag }
+}
+
+pub fn shows() -> Shows {
+    Shows { inst: Q { v: 1 }, nested: Q { v: Q { v: Open { n: 2 } } }, pair: (3, Open { n: 3 }), choice: E2.Two, maybe: None, call: open }
+}

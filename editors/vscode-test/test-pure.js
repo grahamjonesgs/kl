@@ -263,6 +263,14 @@ delete process.env.KL_INSTALL_JSON; process.env.PATH = '/fake/bin:/usr/bin';
   check('where before a pointer type', isWhere('fn k<T>(x: T) -> i64 where *const T: Copy {'), true);
   check('no where: where < x', isWhere('let b = where < x;'), false);
   check('no where: where * y', isWhere('let b = where * y;'), false);
+  // `pub` before a field (PF2, SELF_HOSTING_PLAN §155)
+  const pubs = rules.filter((r) => r.name === 'storage.modifier.kl' && r.match.startsWith('\\bpub'));
+  const isPub = (line) => pubs.some((r) => new RegExp(r.match).test(line));
+  check('pub before an item', isPub('pub fn f() {}'), true);
+  check('pub before a field', isPub('    pub x: i64,'), true);
+  check('pub before a field on the struct\'s line', isPub('struct A { pub from: i64, to: i64 }'), true);
+  check('a field named pub', isPub('    pub: i64,'), false);
+  check('a field whose name starts with pub', isPub('    public: i64,'), false);
   check('Drop and Formatter are types', rules.some((r) => r.name === 'support.type.kl' && new RegExp(r.match).test('Formatter') && new RegExp(r.match).test('Drop')), true);
 }
 

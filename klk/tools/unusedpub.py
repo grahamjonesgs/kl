@@ -3,11 +3,14 @@
 
 `dead_code` (klc lint) looks only at private functions; in a program an unused `pub` item is dead
 too. This reads klk/*.kl as text: each top-level `pub fn|struct|enum|let|var|trait NAME` of module
-M, and each `pub fn NAME` in an inherent `impl` (a method), and looks for its users with comments
+M, each `pub fn NAME` in an inherent `impl` (a method), and each `pub NAME: T` in a struct or
+union (a field: PF2, §155; klk has none before the flag day, PF3), and looks for its users with comments
 and string contents left out:
 
 - another module: `M.NAME`, or NAME in a `use M.{...}` (a top-level item); `.NAME` or `T.NAME` (a
-  method, by name alone: any method of that name anywhere counts);
+  method, by name alone: any method of that name anywhere counts); `.NAME`, or `NAME:`, `NAME,`,
+  `NAME }` or `NAME ..` (a literal's or a pattern's; a parameter's or a variable's too), for a field, by name
+  alone likewise;
 - its own module: NAME as a word anywhere but at its definition (`.NAME` or `Self.NAME` for a
   method).
 
@@ -15,7 +18,8 @@ The users searched are klk/*.kl and lib/*.kl (klk/tools.kl and klk/main.kl are m
 others). Each item gets a verdict:
 
     unused   no user at all: delete it
-    local    only its own module uses it: drop `pub`
+    local    only its own module uses it: drop `pub` (a field nothing but its declaration names is
+             `unused`; one only built, never read, is `local` or `used`)
     shown    a struct or enum only its own module names, but a pub item of the module shows it
              (a pub function's signature, a pub type's fields or variants, a pub global's type):
              it stays pub, since the compiler refuses a private type there
@@ -81,6 +85,9 @@ def strip(text):
 
 ITEM = re.compile(r'^pub (fn|struct|enum|let|var|trait) ([A-Za-z_][A-Za-z0-9_]*)', re.M)
 IMPL = re.compile(r'^impl(?:<[^>]*>)? ([^{]*)\{', re.M)
+STRUCT = re.compile(r'^(?:pub )?(?:struct|union) ([A-Za-z_][A-Za-z0-9_]*)[^{;]*\{', re.M)
+FIELD = re.compile(r'(?<=[\s{,])pub ([A-Za-z_][A-Za-z0-9_]*)\s*:')
+FIELD_USE = re.compile(r'(?:\.([A-Za-z_][A-Za-z0-9_]*)|(?<![.\w])([A-Za-z_][A-Za-z0-9_]*)(?=\s*(?::|,|\}|\.\.)))')
 METHOD = re.compile(r'^\s+pub fn ([A-Za-z_][A-Za-z0-9_]*)', re.M)
 USE = re.compile(r'^\s*use ([a-z_][a-z0-9_]*)\.\{([^}]*)\}', re.M)
 
@@ -98,7 +105,23 @@ def items(text):
         end = len(text) if end < 0 else end
         for mm in METHOD.finditer(text, m.end(), end):
             found.append(('method', mm.group(1), ty, mm.start(1)))
+    for m in STRUCT.finditer(text):
+        for f in FIELD.finditer(text, m.end() - 1, body_end(text, m.end() - 1)):
+            found.append(('field', f.group(1), m.group(1), f.start(1)))
     return found
+
+
+def body_end(text, at):
+    """The offset after the `}` of the `{` at `at` in a stripped module text."""
+    depth = 0
+    for i in range(at, len(text)):
+        if text[i] == '{':
+            depth += 1
+        elif text[i] == '}':
+            depth -= 1
+            if depth == 0:
+                return i + 1
+    return len(text)
 
 
 def shows(kind, text, at):
@@ -138,6 +161,7 @@ def main(argv):
         parts.setdefault((path.split('/')[0], module[path]), set()).add(path)
     imported = {}  # (module, name) -> files whose `use M.{..}` names it, or that write M.NAME
     dotted = {}  # name -> files that write `.NAME` (a method's users, by name)
+    fielded = {}  # name -> {file: count of FIELD_USE's matches} (a field's users, by name)
     words = {}  # file -> {word: count}
     for path, t in srcs.items():
         for m in USE.finditer(t):
@@ -149,6 +173,9 @@ def main(argv):
         for m in re.finditer(r'\.([A-Za-z_][A-Za-z0-9_]*)', t):
             dotted.setdefault(m.group(1), {})
             dotted[m.group(1)][path] = dotted[m.group(1)].get(path, 0) + 1
+        for m in FIELD_USE.finditer(t):
+            u = fielded.setdefault(m.group(1) or m.group(2), {})
+            u[path] = u.get(path, 0) + 1
         w = {}
         for m in re.finditer(r'(?<![.\w])([A-Za-z_][A-Za-z0-9_]*)', t):
             w[m.group(1)] = w.get(m.group(1), 0) + 1
@@ -185,6 +212,12 @@ def main(argv):
                 outside = sorted(p for p in users if p not in mine)
                 inside = sum(users.get(p, 0) for p in mine)
                 label = f'{mod}.{ty}.{nm}'
+            elif kind == 'field':
+                users = fielded.get(nm, {})
+                outside = sorted(p for p in users if p not in mine)
+                # (Its declaration is one of them.)
+                inside = sum(users.get(p, 0) for p in mine) - 1
+                label = f'{mod}.{ty}.{nm}'
             else:
                 outside = sorted(imported.get((mod, nm), set()) - mine)
                 inside = sum(words[p].get(nm, 0) for p in mine) - 1
@@ -193,7 +226,7 @@ def main(argv):
                 found.append(['used', kind, label, where, ' '.join(outside[:3]), nm, mine, shows(kind, own, at), ty])
                 continue
             verdict = 'local' if inside > 0 else 'unused'
-            if kind == 'method':  # `.NAME`, or the site key `M:NAME` (named after the enclosing function)
+            if kind in ('method', 'field'):  # `.NAME`, or the site key `M:NAME` (named after the enclosing function)
                 nf = named.get('.' + nm, []) + named.get(mod + ':' + nm, [])
             else:
                 nf = named.get(mod + '.' + nm, []) + named.get(mod + ':' + nm, [])
@@ -208,7 +241,7 @@ def main(argv):
         public = {}
         for r in found:
             if r[0] in ('used', 'shown'):
-                if r[1] == 'method' and types.get((min(r[6]), r[8]), ['local'])[0] not in ('used', 'shown'):
+                if r[1] in ('method', 'field') and types.get((min(r[6]), r[8]), ['local'])[0] not in ('used', 'shown'):
                     continue
                 for p in r[6]:
                     public.setdefault(p, []).append(r[7])

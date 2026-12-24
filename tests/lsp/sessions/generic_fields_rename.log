@@ -1,0 +1,90 @@
+klc-lsp-log 1
+> 162
+{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"processId":null,"rootUri":null,"capabilities":{"workspace":{"workspaceEdit":{"documentChanges":false}}}}}
+p
+> 52
+{"jsonrpc":"2.0","method":"initialized","params":{}}
+p
+> 742
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/generic_fields/main.kl","languageId":"kl","version":1,"text":"// A generic struct's field, used in its generic `impl` and through instances: definition,\n// references and rename find all of it (PF2's review, SELF_HOSTING_PLAN §155.7);\n// tests/lsp/sessions/generic_fields_rename.log.\nuse geo;\n\nfn main() {\n    var p = geo.p(4);\n    p.swap();\n    let s = geo.P { a: \"x\", b: \"y\" };\n    print(p.b, p.second_of(), s.b, \"\\n\");\n    let geo.P { a, b } = s;\n    print(a, b, \"\\n\");\n    let m = geo.Maybe.One(3);\n    match m {\n        geo.Maybe.One(n) => print(n, \"\\n\"),\n        geo.Maybe.Neither => {}\n    }\n}\n"}}}
+p
+> 579
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/generic_fields/geo.kl","languageId":"kl","version":1,"text":"// tests/lsp/generic_fields/main.kl's module.\npub struct P<A> {\n    pub a: A,\n    pub b: A,\n}\n\npub fn p<A: Copy>(a: A) -> P<A> {\n    P { a: a, b: a }\n}\n\nimpl<A: Copy> P<A> {\n    pub fn second_of(self) -> A {\n        self.b\n    }\n\n    pub fn swap(var self) {\n        let t = self.a;\n        self.a = self.b;\n        self.b = t;\n    }\n}\n\npub enum Maybe<A> {\n    One(A),\n    Neither,\n}\n"}}}
+p
+> 176
+{"jsonrpc":"2.0","id":2,"method":"textDocument/definition","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/generic_fields/geo.kl"},"position":{"line":3,"character":8}}}
+p
+> 214
+{"jsonrpc":"2.0","id":3,"method":"textDocument/references","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/generic_fields/geo.kl"},"position":{"line":3,"character":8},"context":{"includeDeclaration":true}}}
+p
+> 191
+{"jsonrpc":"2.0","id":4,"method":"textDocument/rename","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/generic_fields/geo.kl"},"position":{"line":3,"character":8},"newName":"second"}}
+p
+> 178
+{"jsonrpc":"2.0","id":5,"method":"textDocument/definition","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/generic_fields/geo.kl"},"position":{"line":12,"character":13}}}
+p
+> 216
+{"jsonrpc":"2.0","id":6,"method":"textDocument/references","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/generic_fields/geo.kl"},"position":{"line":12,"character":13},"context":{"includeDeclaration":true}}}
+p
+> 193
+{"jsonrpc":"2.0","id":7,"method":"textDocument/rename","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/generic_fields/geo.kl"},"position":{"line":12,"character":13},"newName":"second"}}
+p
+> 178
+{"jsonrpc":"2.0","id":8,"method":"textDocument/definition","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/generic_fields/main.kl"},"position":{"line":9,"character":12}}}
+p
+> 216
+{"jsonrpc":"2.0","id":9,"method":"textDocument/references","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/generic_fields/main.kl"},"position":{"line":9,"character":12},"context":{"includeDeclaration":true}}}
+p
+> 194
+{"jsonrpc":"2.0","id":10,"method":"textDocument/rename","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/generic_fields/main.kl"},"position":{"line":9,"character":12},"newName":"second"}}
+p
+> 180
+{"jsonrpc":"2.0","id":11,"method":"textDocument/definition","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/generic_fields/main.kl"},"position":{"line":10,"character":19}}}
+p
+> 218
+{"jsonrpc":"2.0","id":12,"method":"textDocument/references","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/generic_fields/main.kl"},"position":{"line":10,"character":19},"context":{"includeDeclaration":true}}}
+p
+> 195
+{"jsonrpc":"2.0","id":13,"method":"textDocument/rename","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/generic_fields/main.kl"},"position":{"line":10,"character":19},"newName":"second"}}
+p
+> 179
+{"jsonrpc":"2.0","id":14,"method":"textDocument/definition","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/generic_fields/main.kl"},"position":{"line":9,"character":12}}}
+p
+> 217
+{"jsonrpc":"2.0","id":15,"method":"textDocument/references","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/generic_fields/main.kl"},"position":{"line":9,"character":12},"context":{"includeDeclaration":true}}}
+p
+> 197
+{"jsonrpc":"2.0","id":16,"method":"textDocument/rename","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/generic_fields/main.kl"},"position":{"line":9,"character":12},"newName":"second_of"}}
+p
+> 179
+{"jsonrpc":"2.0","id":17,"method":"textDocument/definition","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/generic_fields/main.kl"},"position":{"line":9,"character":12}}}
+p
+> 217
+{"jsonrpc":"2.0","id":18,"method":"textDocument/references","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/generic_fields/main.kl"},"position":{"line":9,"character":12},"context":{"includeDeclaration":true}}}
+p
+> 189
+{"jsonrpc":"2.0","id":19,"method":"textDocument/rename","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/generic_fields/main.kl"},"position":{"line":9,"character":12},"newName":"a"}}
+p
+> 178
+{"jsonrpc":"2.0","id":20,"method":"textDocument/definition","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/generic_fields/geo.kl"},"position":{"line":23,"character":4}}}
+p
+> 216
+{"jsonrpc":"2.0","id":21,"method":"textDocument/references","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/generic_fields/geo.kl"},"position":{"line":23,"character":4},"context":{"includeDeclaration":true}}}
+p
+> 191
+{"jsonrpc":"2.0","id":22,"method":"textDocument/rename","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/generic_fields/geo.kl"},"position":{"line":23,"character":4},"newName":"Only"}}
+p
+> 180
+{"jsonrpc":"2.0","id":23,"method":"textDocument/definition","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/generic_fields/main.kl"},"position":{"line":14,"character":18}}}
+p
+> 218
+{"jsonrpc":"2.0","id":24,"method":"textDocument/references","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/generic_fields/main.kl"},"position":{"line":14,"character":18},"context":{"includeDeclaration":true}}}
+p
+> 193
+{"jsonrpc":"2.0","id":25,"method":"textDocument/rename","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/generic_fields/main.kl"},"position":{"line":14,"character":18},"newName":"Only"}}
+p
+> 59
+{"jsonrpc":"2.0","id":26,"method":"shutdown","params":null}
+p
+> 47
+{"jsonrpc":"2.0","method":"exit","params":null}

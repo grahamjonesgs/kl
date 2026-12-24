@@ -85,6 +85,36 @@ WATCHDOG = '0'
 HANG_BUDGET = '2'
 
 
+KLC_ENV = re.compile(r'^\s*// klc-env: *([A-Za-z_][A-Za-z0-9_]*)=(.*?)\s*$', re.M)
+
+
+def klc_env(text):
+    """klc's own environment that a program's text asks for with its `// klc-env: NAME=VALUE`
+    lines (a hidden switch: `KLC_PRIVATE_FIELDS=1`, SELF_HOSTING_PLAN §148), as expect.py and
+    tests/suite.rs read them."""
+    return dict(KLC_ENV.findall(text)) if '// klc-env:' in text else {}
+
+
+def file_env(p):
+    """`klc_env` of file P."""
+    return klc_env(open(p, encoding='utf-8', errors='replace').read())
+
+
+def session_env(logf):
+    """`klc_env` of the documents a session log (its bytes, or its path) opens, together."""
+    data = logf if isinstance(logf, bytes) else open(logf, 'rb').read()
+    out = {}
+    if b'// klc-env:' not in data:
+        return out
+    for t, b in read_log(data):
+        if t == '>' and b'textDocument/didOpen' in b:
+            try:
+                out.update(klc_env(json.loads(b)['params']['textDocument']['text']))
+            except (ValueError, KeyError, TypeError):
+                pass
+    return out
+
+
 def env_of(extra=None, tmp=None):
     e = dict(os.environ)
     for k in ('KLC_LSP_LOG', 'KLC_LSP_FAULT', 'KLK_LSP_FAULT', 'KLC_TEST_CAPTURE', 'KLK_LSP_CACHECHECK', 'KLK_LSP_WATCHDOG'):
@@ -2532,6 +2562,8 @@ def form_sessions(a):
 LSPFIX = [
     ('lspfix/lsp_fix:offers#1', 'add `use [^`]*;`'),
     ('lspfix/lsp_fix:offers#2', 'make `[^`]*` `pub`'),
+    # (PF2: a struct literal's private fields; one alone has offers#2's title, so only two or more count.)
+    ('lspfix/lsp_fix:open_fields#1', 'make `[^`]*`(?:, `[^`]*`)+ `pub`'),
     ('lspfix/lsp_qfix:name_it_fixes#1', 'name the lifetime the result lives for \\(`[^`]*`\\), on what the view structs hold'),
     ('lspfix/lsp_qfix:name_it_fixes#2', 'name the lifetime the result lives for \\(`[^`]*`\\), on the views of the structs too'),
     ('lspfix/lsp_qfix:name_it_fixes#3', 'name the lifetime the result lives for \\(`[^`]*`\\)'),
@@ -2674,7 +2706,8 @@ def klk_reach(a, allowed, lsp_hit=frozenset()):
     def go(cmd_of, jobs):
         def one(job):
             p, opts = job
-            r = run([a.klc] + cmd_of(opts) + [os.path.basename(p)], os.path.dirname(p), read=OUT_MAX)
+            own = file_env(p)
+            r = run([a.klc] + cmd_of(opts) + [os.path.basename(p)], os.path.dirname(p), env=env_of(own), read=OUT_MAX)
             return set(KEY_IN_OUTPUT.findall(r[1]))
         for xs in pool(a, jobs, one):
             for x in xs:
@@ -2753,7 +2786,7 @@ def form_sites(a):
         for tg, b in read_log(open(lf, 'rb').read()):
             if tg == '>' and b'"textDocument/codeAction"' in b:
                 ids.add(json.dumps(json.loads(b).get('id')))
-        r = replay(a.klc, lf, tmp)
+        r = replay(a.klc, lf, tmp, env=env_of(session_env(lf), tmp))
         out = []
         for m in r[1].split(b'\n'):
             if not m.startswith(b'{"jsonrpc":"2.0","id":'):
@@ -2824,7 +2857,7 @@ def form_props(a):
     # on their broken text (no internal error, no klc-panic diagnostic).
     def lsp_one(f):
         rep.n += 1
-        r = replay(k, instantiate(f, tmp), tmp)
+        r = replay(k, instantiate(f, tmp), tmp, env=env_of(session_env(f), tmp))
         if r[0] not in (0, 1) or b'<panic>' in r[3] or b'an internal error' in r[1]:
             rep.differ(f'lsp crash {os.path.relpath(f, HOME)}', f'status {r[0]}')
             if b'an internal error' in r[1]:
@@ -2840,7 +2873,7 @@ def form_props(a):
         kind, name, src = item
         rep.n += 1
         if kind == 'replay':
-            r = replay(k, instantiate(src, tmp), tmp, env=env_of({'KLK_LSP_CACHECHECK': '1'}, tmp))
+            r = replay(k, instantiate(src, tmp), tmp, env=env_of(dict(session_env(src), KLK_LSP_CACHECHECK='1'), tmp))
             st, err = r[0], r[3]
         else:
             jd = tempfile.mkdtemp(prefix='cache-', dir=tmp)
@@ -3162,13 +3195,24 @@ def form_applyfix(a):
         s.note('textDocument/didClose', {'textDocument': {'uri': uri}})
         return True
 
+    def finish(s):
+        s.request('shutdown', None)
+        s.note('exit', None)
+        s.finish([], True)
+
     def shard(fs):
         xdg = os.path.join(tmp, 'xdg-' + digest(fs[0].encode()))
         fresh(xdg)
         s = None
+        have = {}  # (the server's own environment: a program's `// klc-env:` lines)
         for p in fs:
+            own = file_env(p)
+            if s is not None and own != have:
+                finish(s)
+                s = None
             if s is None:
-                s = FixSession(k, tmp, env_of({'XDG_CACHE_HOME': xdg}))
+                have = own
+                s = FixSession(k, tmp, env_of(dict(own, XDG_CACHE_HOME=xdg)))
                 if s.request('initialize', {'processId': None, 'rootUri': None, 'capabilities': {}}) is None or not s.note('initialized', {}):
                     rep.failed(rel(p), 'the server did not start')
                     s.kill()
@@ -3183,9 +3227,7 @@ def form_applyfix(a):
                 s.kill()
                 s = None
         if s is not None:
-            s.request('shutdown', None)
-            s.note('exit', None)
-            s.finish([], True)
+            finish(s)
         shutil.rmtree(xdg, ignore_errors=True)
 
     with cf.ThreadPoolExecutor(a.jobs) as ex:
@@ -3295,7 +3337,7 @@ def rename_prop(a, rep, k, p, tmp):
     g.end()
     lf = os.path.join(tmp, 'ren-' + digest(p.encode()) + '.log')
     open(lf, 'wb').write(g.log())
-    st, out = replay(k, lf, tmp)[:2]
+    st, out = replay(k, lf, tmp, env=env_of(file_env(p), tmp))[:2]
     answers = {}
     for m in out.split(b'\n'):
         try:
@@ -3439,7 +3481,7 @@ def build_ir(k, p, texts, tmp):
     for path, t in (texts or {}).items():
         if os.path.dirname(path) == d or path.startswith(d + os.sep):
             open(os.path.join(work, os.path.relpath(path, d)), 'w').write(t)
-    r = run([k, 'build', '--emit-ll', '-o', '-', '--target', 'x86_64-linux', os.path.basename(p)], work, read=OUT_MAX)
+    r = run([k, 'build', '--emit-ll', '-o', '-', '--target', 'x86_64-linux', os.path.basename(p)], work, env=env_of(file_env(p)), read=OUT_MAX)
     shutil.rmtree(work, ignore_errors=True)
     return r[1] if r[0] == 0 else None
 

@@ -1,0 +1,33 @@
+// tests/lsp/private_fields_names/main.kl's module.
+pub struct Circle {
+    pub x: i64,
+    r: i64,
+}
+
+impl Circle {
+    pub fn new(x: i64, r: i64) -> Circle {
+        Circle { x: x, r: r }
+    }
+
+    pub fn radius(self) -> i64 {
+        self.r
+    }
+}
+
+pub struct Open {
+    pub n: i64,
+}
+
+/// `pub` before a field with a lifetime.
+pub struct Words<'a> {
+    pub first: str<'a>,
+    rest: str<'a>,
+}
+
+pub fn words(s: str) -> Words {
+    Words { first: s[..1], rest: s[1..] }
+}
+
+pub fn rest<'a>(w: Words<'a>) -> str<'a> {
+    w.rest
+}

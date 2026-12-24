@@ -1,0 +1,8 @@
+// self_qualified/main.kl's module with a short name: `g.No` is as long as `Self`, `g.N` shorter.
+pub struct P {
+    pub n: i64,
+}
+
+pub struct Pt {
+    pub n: i64,
+}

@@ -2722,6 +2722,9 @@ err| leak check: 0 allocations outstanding (1 allocated, 1 freed)
 == run tests/run/scopes.kl
 exit 0
 
+== run tests/run/self_qualified/main.kl
+exit 0
+
 == run tests/run/sh2d3_try_into_generic.kl
 exit 0
 

@@ -2425,6 +2425,9 @@ fa4466fffc5fa74c klausscpu-linux tests/run/review5_nested_null.kl
 610d1bb74688ea1c x86_64-linux tests/run/scopes.kl
 ab63831c0e49dcee klausscpu-linux tests/run/scopes.kl
 86de42cc4d88e4d6 klausscpu-none tests/run/scopes.kl
+e894b1e183ab8144 x86_64-linux tests/run/self_qualified/main.kl
+541f1e29a2df5296 klausscpu-linux tests/run/self_qualified/main.kl
+a468ff056d88cd4e klausscpu-none tests/run/self_qualified/main.kl
 c0b6deb57a5ec5d7 x86_64-linux tests/run/sh2d3_try_into_generic.kl
 d3d2ad97c40ca399 klausscpu-linux tests/run/sh2d3_try_into_generic.kl
 3afcb0152f36a847 klausscpu-none tests/run/sh2d3_try_into_generic.kl

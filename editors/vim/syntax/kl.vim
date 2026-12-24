@@ -112,6 +112,8 @@ syn match klContext "^\s*\zspart\ze\s\+\h\w*\s*;"
 syn match klContext "^\s*\zspart\ze\s\+of\s\+\h\w*\s*;"
 syn match klContext "^\s*part\s\+\zsof\ze\s\+\h\w*\s*;"
 syn match klContext "\<pub\ze\s\+\(fn\|struct\|enum\|union\|let\|var\|shared\|extern\|export\|unsafe\|trait\)\>"
+" pub before a struct's or union's field (PF1): `pub x: i64` (a field named pub, `pub: i64`, is plain)
+syn match klContext "\<pub\ze\s\+\h\w*\s*:"
 " impl Type { ... }: a type's methods; self, a method's receiver; a
 " generic impl<T> Type<T> (milestone U)
 syn match klContext "\<impl\ze\s\+\h"

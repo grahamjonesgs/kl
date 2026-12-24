@@ -25429,3 +25429,179 @@ removed from klc, and only soundness bugs in this area are still fixed. Document
 - OPEN_ITEMS.md: the entries dropped are listed in OPEN_ITEMS_HISTORY.md.
 - the stored answers: 266 records of 41 guide programs re-keyed (their fence lines moved), with
   no change but the file's name and, in 138 IR digests, the name's string and its length.
+
+## 155. PF2: private fields in the tools (2026-12-23)
+
+The language server, `klc doc`, the editors' grammars and the test tools for PF1's private fields
+(§148). Everything follows the hidden switch: without `KLC_PRIVATE_FIELDS=1` no answer changes.
+
+### 155.1 What was built
+
+- **One rule.** names.kl `field_open_in` is PF1's `field_open` as a function of the tables, which
+  the language server keeps (it has no `Names`); `field_marked` says that a field is `pub` and the
+  switch is on. collect.kl `private_fields` is the one place that reads the switch.
+- **Completion** after `.` leaves out the fields that the module of the cursor can't name, and a
+  path through one (`l.tag.`) offers nothing. The library is one crate, a part is its module.
+- **Hover** on a field or a struct shows `pub` before the fields that have it. A private field's
+  hover, definition and references work from a module that may not name it, since PF1 records the
+  use.
+- **"make `r` `pub`"** (lsp_fix.kl `offers`) edits the file that declares the field: `pub` goes
+  before the field's name wherever that is on its line, in the module, a part or the open buffer.
+  It is not offered for a type of the library, nor where the field's type is private to its module
+  (`pub` alone would be an error there).
+- **"make `h`, `d` `pub`"** (lsp_fix.kl `open_fields`, new) on a struct literal refused for its
+  private fields adds every missing `pub` in one edit.
+- **"end the pattern with `..`"** (check_patterns.kl `rest_edit`, new) on a pattern that leaves out
+  private fields: a checker's fix, so `klc check --fixes` prints it.
+- **Rename.** A trait's method can take the name of a field that is private to another module (rule
+  10); a public one still refuses it.
+- **`klc doc`** leaves private fields out of the declaration and of the members and says so in the
+  declaration: `// some fields are private`, or `// its fields are private`. A bitfield's padding
+  goes with them. `--private` shows all, `pub` before the public ones. A code span naming a left out
+  field is no link.
+- **Editors.** `pub` before a field is coloured in the VS Code and vim grammars; a field named
+  `pub` (`pub: i64`) is a plain name. vscode-test's test-pure.js checks the first; vim's was
+  checked by hand with vim's `synID`.
+- **unusedpub.py** lists `pub` fields that no other module names, by name alone as for methods.
+
+### 155.2 `// klc-env:` in the test tools
+
+No stored record changed its key or its meaning; a program with the line has more records.
+
+| tool | without the lines | with them |
+|---|---|---|
+| expect.py lint, lintrun, doc | the record there was | `KEY with klc-env` |
+| expect.py on tests/lint | | the file's lint and lintfix records (none has the line yet) |
+| lspgold.py gen, live gen, multidoc | the record there was | `KEY with klc-env` |
+| lspgold.py sessions | `sessions F without klc-env` | `sessions F`, `live sessions F` |
+| sh6.py applyfix, sites --count, props (replay, cache, rename) | | as the file or the session says |
+
+lspgold.py's fault, batch, compl and columns families don't read the lines.
+
+New tests: tests/lsp/private_fields and private_fields_names with four sessions (the fixes from
+disk; with the module and the part open and changed; the patterns; renames, references, semantic
+tokens, outline), tests/doc/private (`doc ... (structs)`: the text of every struct's page, both
+switches, with and without `--private`), tests/run and tests/fail/self_qualified (155.4).
+
+### 155.3 Departures
+
+- **No completion inside a struct literal or a pattern.** The server offers no field names there
+  today, for any struct. Adding that would change records with the switch off, so it is a feature
+  of its own, not part of PF2.
+- **No semantic token** for `pub`: the server sends tokens for lifetimes and labels only, and a new
+  type changes the legend in every `initialize`. The grammars colour `pub`. A lifetime in a `pub`
+  field keeps its token (tested).
+- **The outline** shows no `pub` on a field, as it shows none on an item.
+- Renaming a field onto a private field of the same struct is still refused, also from a module
+  that can't see it: a struct can't have both.
+
+### 155.4 `Self` in `impl Trait for m.Type`
+
+The bug §148.4 found was wider than `Self { .. }`: every use of `Self` as a value (`Self.new()`,
+`Self.V`, a pattern) was refused in an impl whose type is written with its module. The parser
+replaces `Self` by the header's type only when that has no `.`; the condition is gone (parser.kl),
+and merge.kl's `path` no longer repeats a bad header's error at each `Self` (the copies' spans are
+the `Self`s). In its own commit, with tests/run/self_qualified and tests/fail/self_qualified.
+Renaming the type leaves `Self` alone (private_fields_names.log).
+
+### 155.5 What the flag day (PF3) must do for the tools
+
+0. **Seed 3 first** (RS3): seed 2 can't parse `pub` on a field, so klk can have none before it.
+1. collect.kl `private_fields()` **stays** and reads `KLC_OPEN_FIELDS=1` (off when empty or 0) in
+   place of `KLC_PRIVATE_FIELDS`: true without it. Only frozen.py sets it, for good: the frozen
+   programs are kept as they were and can't be edited. So `Names.closed_fields`, `Set.closed` and
+   `-1` as `StructDef.module`'s "unchecked" stay too. The checker, the language server and
+   `klc doc` all follow this one function.
+2. The `// klc-env: KLC_PRIVATE_FIELDS=1` lines go: tests/run/private_fields*, tests/fail/
+   private_fields*, tests/lsp/private_fields*, tests/doc/private, and the same line in the texts of
+   tests/lsp/sessions/private_fields*.log (each `> N` is its message's length: rewrite them with
+   sh6.py's `read_log` and `log_bytes`; removing the line also moves every position after it, so
+   blank it instead: `//`). With them go the records `... with klc-env` and `... without klc-env`
+   (they are reported stale; `--update-all` drops them) and expect.py's `without klc-env` builds.
+   The tools' support for `// klc-env:` can stay for the next switch.
+3. **Programs the `pub` script doesn't see or can't edit alone:**
+   - klk/tools/sh6.py's own, Python strings: `VIEW_COUNTER` (`Counter.n`), `MD_FILES`' lexer.kl
+     (`Tok.kind`, `Tok.len`; fmtx.kl reads `len`) and the crash session's `qr_text` (`Q.n`). Give
+     them their `pub` **before** lspgold.py's records are stored: `--update-all` would store the new
+     errors, and the sessions would no longer test what they are for.
+   - klk/tools/compl-progs, tests/lint's trait_seen, trait_seen2, trait_seen3 and unused_import,
+     tests/lsp/traits_review_c, tests/debug's programs with modules.
+   - klk/tools/fail-probes/sh5f_for_map_bound.kl gains errors (`iter.Map`'s fields); nothing found
+     that runs it.
+4. **The Rust tests:**
+   - tests/lsp/mod.rs, the scripted session: "completion of a File's methods" asks for
+     `"label":"fd"`; it must become one of the labels that are *not* there. (With that, and
+     traits_review_c's `pub`s, the session passes: PF2's review.)
+   - tests/suite.rs `library_tests` compares `klc check lib/X.kl` with `KLC_PRIVATE_FIELDS` set and
+     removed. After the flip both runs are the same, and it would pass while testing nothing: make
+     it `KLC_OPEN_FIELDS=1` against none. And the header comment's `// klc-env:` example there.
+5. **The guide**: docs/guide/13-modules.md says "A `pub` struct's fields and a `pub` enum's variants
+   are all visible: there is no privacy inside a type" (and "a pub struct's fields" among what must
+   not show a private type: now its `pub` fields); chapter 13's 5 programs and chapter 15's one need
+   `pub`; a paragraph for the rule and for `klc doc`'s comment.
+6. klk/tools/sh6-unreached.txt: nothing. `sites --count` sets the lines' environment since PF2, so
+   PF1's two `closed_lit` entries are gone already.
+7. Look at and store the records that change with the default. Measured at 0adfddf9 with a klc
+   whose `private_fields` says true, **no `pub` added anywhere** (so an upper bound: a program that
+   gets its `pub`s builds again, and only its hover, completion and `doc` records keep a change),
+   of 26,176 + 3,122 + 5,771 records:
+   - expect.py, 539: 241 of `doc` (every documented struct with a private field: `doc --lib`, its
+     fragment and the page with a collections.kl beside it, the sample, an example, and
+     corpus programs), the rest builds, runs and tests of the programs that need `pub`: 19 of
+     tests/run (PF1's list, §148.3: 9 for fields of modules of their own; 10 name the library's,
+     which no script may open: the 7 os_*, text_helpers, gtraits_iter_types (`iter.Enumerate.n`)
+     and gtraits_num_types (`num.TryFromIntError`)), 3 of tests/debug, traits_review_c of
+     tests/lsp, 3 of tests/libtests, the 6 of the guide, plus messages of about 30 tests/fail
+     programs (`its fields are: ... (and private ones)` and the like).
+   - expect.py lint, lintfix, lintrun, 52: the same programs, and tests/lint's four of item 3
+     (their `// lint:` marks fail until then).
+   - lspgold.py, 458: gen 214, compl 73, multidoc 61, batch 54, live 21, fault 21, columns 8,
+     sessions 6: hover's `pub`, completion without the library's private fields. The batch and
+     fault ones may need `--respec` if the number of analyses moves.
+   - **Not measured with the default on**: the suite, unitgold, selfcheck, props, applyfix,
+     `sites --count` and frozen (which keeps open fields, item 1: its records must not change).
+8. frozen.py: set `KLC_OPEN_FIELDS=1` for its runs, in the same commit as the flip.
+9. `python3 klk/tools/unusedpub.py` after the script has added klk's `pub`s: no field may be
+   `unused` or `local` (on PF1's flagged copy: 1,607 used, none else).
+10. Rebuild and install the editor's klc and the grammars for Graham's VS Code and vim
+    (editors/install-vscode.sh; the vim file is copied by hand).
+11. klk/ARCHITECTURE.md section 8: the switch's row and the sentence before the table become
+    `KLC_OPEN_FIELDS`'s, set by frozen.py.
+
+### 155.6 The checks (before the full gates)
+
+`bootstrap/build.sh`: the fixed point holds on both targets. fmt, `lint -D warnings`, the `sh6.py`
+sites and `rename_p9b.py` are clean. gates.sh `--only` build-info, corpus, expect (26,176), lint
+(1,702), lintrepo, lintrun (1,420), unittests, lspgold (5,771), lspnocache (1,228), props (21,547
+jobs), applyfix (3,845 files, 2,134 fixes) and fixedpoint: all pass. No existing record changed: the
+new tests' and the `with klc-env` ones were added. `sites --count`: every site is reached but the
+6 listed. Not run: frozen, unitgold, selfcheck and the suite. editors/vscode-test/run.sh: the
+unit part passes; its end-to-end part failed as on PF1's tree (155.7, m3).
+After these gates tests/run/self_qualified/geo.kl got `pub` on its two fields (it would need them at
+PF3). expect, lint, lintrepo, lintrun, lspgold and lspnocache ran again: they differed in that
+program's five `doc`, gen and multidoc records only, which were stored anew and checked by
+themselves (`--match self_qualified`), not by a third whole run.
+
+### 155.7 The review's fixes (2026-12-23)
+
+The review (0adfddf9): merge after fixes; no blocker, no major.
+
+- **m1.** `Self` in an impl's block was told from the header's own name by its span's length, so
+  with a type of 4 bytes or fewer (`g.Pt`) a bad header was reported at each `Self` as well, or
+  only there. merge.kl `self_at` compares the source's text (`merge` is given the `Source`). It
+  also ends a repeat at `Self.Item`. tests/fail/self_qualified has names of 3 and 4 bytes.
+- **m2.** "make `f` `pub`" was offered where the field's type named a private type inside an
+  instance's arguments (`Q<T>`), a tuple or a generic enum. lsp_fix.kl `walk_named` walks them as
+  check.kl's `named_types` does for the error. tests/lsp/private_fields_types: six such fields get
+  no offer, six like them do, and the session makes each edit: no error follows.
+- **m3.** The end-to-end test was stale since the editor has lints: tests/lsp/sample.kl has some.
+  e2e.js turns `kl.lint` off, and its `vscode` has `DiagnosticTag`. The whole run.sh passes in this
+  tree (118 unit checks, 61 end to end, lldb-dap and bare metal among them): the lldb-dap timeout
+  the review saw in its copy didn't come here.
+- **m4, n1, n2, n3.** 155.5 is complete, with n3 decided: `private_fields()` stays for frozen.py.
+  The `(structs)` doc records keep what klc printed. n4 (`pub /* c */ x:` isn't coloured) stays.
+- **A generic struct's field** (older than PF1): the checker records `p.b`, and `self.b` in
+  `impl<A> P<A>`, with the instance's id, so definition, references and rename from the declaration
+  missed those uses, and the rename's recheck refused it ("struct `P<A>` has no field `b`").
+  lsp_common.kl `same_decl` compares the templates' ids; hover still shows the instance's type.
+  In its own commit, with tests/lsp/generic_fields.

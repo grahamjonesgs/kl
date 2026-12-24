@@ -702,16 +702,21 @@ fn signatures(g: *Names, rs: *[dyn]FnRegions, dl: *const DeclLts, later: *[dyn]L
     }
 }
 
+/// Are private fields checked (PF1): the hidden switch `KLC_PRIVATE_FIELDS`, until the flag day
+/// (PF3). `klc doc` asks too. (Off when empty or 0: scripts set it.)
+pub fn private_fields() -> bool {
+    match os.getenv("KLC_PRIVATE_FIELDS") {
+        Some(v) => v.len > 0 && v != "0",
+        None => false,
+    }
+}
+
 /// `collect`: the program's names and signatures. `klrt` is the runtime's
 /// C text (runtime/klrt.c), whose names an `extern`/`export` can't take.
 pub fn collect(tree: Ast, sy: Syms, m: Module, mods: Modules, opts: CheckOptions, klrt: str, len_hook: Option<fn(*Names, i64, *Diags) -> Option<u64>>, diags: *Diags) -> Collected {
     var g = new_names(tree, sy, m, mods, opts);
     g.len_hook = len_hook;
-    // (Off when empty or 0 too: scripts set it.)
-    g.closed_fields = match os.getenv("KLC_PRIVATE_FIELDS") {
-        Some(v) => v.len > 0 && v != "0",
-        None => false,
-    };
+    g.closed_fields = private_fields();
     var rs: [dyn]FnRegions = [];
     g.reserved_names(diags);
     for i in 0..g.m.broken.len {

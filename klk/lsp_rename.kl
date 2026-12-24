@@ -313,7 +313,8 @@ fn target_at(a: *const Analysis, off: i64) -> Result<Option<Target>, String> {
         return Ok(None);
     };
     let span = found.span;
-    let def = found.def.clone();
+    // (A generic struct's field is its template's.)
+    let def = lsp_common.decl_def(a, &found.def);
     let Some(name) = def_name(a, &def) else { return Ok(None) };
     // `let _ = ...` names nothing.
     if name[..] == "_" {
@@ -454,9 +455,9 @@ fn builtin_name(b: types.Builtin) -> str {
 
 // ---- the edits -----------------------------------------------------------------------------------
 
-fn has_def(xs: []const Def, d: *const Def) -> bool {
+fn has_def(a: *const Analysis, xs: []const Def, d: *const Def) -> bool {
     for x in xs.iter() {
-        if ide.def_eq(x, d) {
+        if lsp_common.same_decl(a, x, d) {
             return true;
         }
     }
@@ -486,7 +487,7 @@ fn occurrences(a: *const Analysis, def: *const Def, name: str) -> [dyn]Span {
     var spans: [dyn]Span = [];
     for k in 0..n_uses(a) {
         let u = use_at(a, k);
-        if has_def(family[..], &u.def) {
+        if has_def(a, family[..], &u.def) {
             spans.push(u.span);
         }
     }
@@ -776,6 +777,17 @@ fn struct_has_field(te: *const Tys, sid: i64, new: str) -> bool {
     false
 }
 
+/// `struct_has_field`, counting only the fields module `m` can name (private fields, PF1).
+fn has_open_field(a: *const Analysis, sid: i64, new: str, m: i64) -> bool {
+    let te = lsp_base.end(a);
+    for i in 0..te.structs[sid].fields.len {
+        if te.structs[sid].fields[i].name[..] == new && names.field_open_in(te, &a.mm, sid, i, m) {
+            return true;
+        }
+    }
+    false
+}
+
 fn enum_has_variant(te: *const Tys, eid: i64, new: str) -> bool {
     for v in te.enums[eid].variants.iter() {
         if v.name[..] == new {
@@ -986,7 +998,9 @@ fn trait_method_clash(a: *Analysis, t: i64, mi: i64, new: str, pre: str) -> Resu
                 return Err(format(pre, ": `", shown, "` already has a function `", new, "` (", place(a, a.index.funcs[g].span.lo), "), which a call `x.", new, "()` would reach first"));
             }
             let oid = names.owner_id(o);
-            if !names.owner_is_enum(o) && struct_has_field(lsp_base.end(a), oid, new) {
+            // (A field the `impl`'s module can't see is no clash there: PF1.)
+            let im = lsp_base.top(a).traits.impls[i].module;
+            if !names.owner_is_enum(o) && has_open_field(a, oid, new, im) {
                 return Err(format(pre, ": `", shown, "` has a field `", new, "`, so `x.", new, "` would mean two things"));
             }
             if names.owner_is_enum(o) && enum_has_variant(lsp_base.end(a), oid, new) {

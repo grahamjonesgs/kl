@@ -1,0 +1,15 @@
+part of geo;
+
+pub struct Box2 {
+    pub w: i64,
+    h: i64 bits 5,
+    d: i64,
+}
+
+pub fn box2() -> Box2 {
+    Box2 { w: 1, h: 2, d: 3 }
+}
+
+fn inside(c: *const Circle) -> i64 {
+    c.r
+}

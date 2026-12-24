@@ -546,6 +546,10 @@ fn members(a: *Analysis, t: i64, pos: i64) -> [dyn]Json {
             if id >= 0 && id < te.structs.len {
                 let st = te.structs[id].clone();
                 for k in 0..st.fields.len {
+                    // (Not one private to another module: PF1.)
+                    if !lsp_common.field_seen(a, id, k, pos) {
+                        continue;
+                    }
                     // A bitfield (milestone Q2) with its width.
                     var bits: String = [];
                     if k < st.bits.len && st.bits[k] >= 0 {
@@ -1971,8 +1975,9 @@ fn complete_member(a: *Analysis, uri: str, pdot: i64, poff: i64, target: str) ->
             Type.Struct(id) => {
                 let te = lsp_base.end(a);
                 if id >= 0 && id < te.structs.len {
-                    for f in te.structs[id].fields.iter() {
-                        if f.name[..] == chain[k][..] {
+                    for i in 0..te.structs[id].fields.len {
+                        let f = &te.structs[id].fields[i];
+                        if f.name[..] == chain[k][..] && lsp_common.field_seen(a, id, i, pdot) {
                             ty = f.ty;
                             break;
                         }

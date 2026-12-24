@@ -25,7 +25,7 @@
 //! Called from pipeline.kl (whose front end the language server's analysis runs too), doc.kl,
 //! genboard.kl and klc-tools' `dump-ast` (dumpcmd.kl).
 use ast.{Ast, BoundRef, ExprKind, FnAbi, ForIter, Ident, Item, List, Module, PatKind, RangeOp, Stmt, TraitPart, TypeKind};
-use diag.{Diag, Diags, Span};
+use diag.{Diag, Diags, Source, Span};
 use diag;
 use attrs;
 use modules.{Env, Loaded, ModInfo};
@@ -446,6 +446,8 @@ pub fn item_pos(it: Item) -> i64 {
 /// works on while it runs (as `Loader` does).
 struct Merger {
     env: Env,
+    /// The files' texts, for `self_at` alone.
+    src: Source,
     sy: Syms,
     tree: Ast,
     diags: Diags,
@@ -460,9 +462,10 @@ struct Merger {
 
 /// Merges the modules' items into one tree, named by their keys, and resolves what is resolved
 /// here. J's library regions come from `load` (`Loaded.regions`) and are kept in `Modules`.
-pub fn merge(l: Loaded, env: *const Env, diags: *Diags, table: *Syms, tree: *Ast) -> Merged {
+pub fn merge(l: Loaded, src: *Source, env: *const Env, diags: *Diags, table: *Syms, tree: *Ast) -> Merged {
     var g = Merger {
         env: Env { lib: format(env.lib), no_i: env.no_i, no_j: env.no_j, no_disk: env.no_disk, context: env.context.clone(), imports: env.imports },
+        src: take(src),
         sy: take(table),
         tree: take(tree),
         diags: take(diags),
@@ -484,6 +487,7 @@ pub fn merge(l: Loaded, env: *const Env, diags: *Diags, table: *Syms, tree: *Ast
     ADDS = [];
     var out = g.run(take(&l.parsed), take(&l.infos));
     out.mods.j_regions = regions;
+    *src = take(&g.src);
     *table = take(&g.sy);
     *tree = take(&g.tree);
     *diags = take(&g.diags);
@@ -1370,6 +1374,14 @@ impl Merger {
         self.tree.bounds[id] = x;
     }
 
+    /// Is what is written at `span` a `Self`: the parser put its `impl`'s type there (parser.kl
+    /// `subst_self`)? By the text: a type's name can be as short (`g.Pt`).
+    fn self_at(self, span: Span) -> bool {
+        let f = &self.src.files[self.src.file_at(span.lo)];
+        let lo = span.lo as i64 - f.base;
+        lo >= 0 && lo + 4 <= f.text.len && f.text[lo..lo + 4] == "Self"
+    }
+
     /// A qualified name `m.x` written at `span` (in a type, a struct literal
     /// or a pattern, where it can be nothing else): checked; its key.
     fn path(var self, name: i64, span: Span, what: str) -> i64 {
@@ -1380,11 +1392,15 @@ impl Merger {
         }
         let m = format(text[..d]);
         let x = format(text[d + 1..]);
+        // (What is wrong with an `impl`'s type is said at its header alone, not at each `Self`.)
+        let copy = self.self_at(span);
         match self.mods.used(self.m, m[..]) {
             Some(u) => match u.dep {
                 Some(dep) => {
                     mark_qual(&u);
-                    self.check_ref(dep, m[..], x[..], span);
+                    if !copy {
+                        self.check_ref(dep, m[..], x[..], span);
+                    }
                     // The key, by the module's own name (milestone W's `cmp`).
                     let key = self.mods.item_key(dep, x[..]);
                     return self.intern(key[..]);
@@ -1392,7 +1408,7 @@ impl Merger {
                 None => self.broken.push(text),
             },
             None => {
-                if !self.is_broken(text[..]) {
+                if !copy && !self.is_broken(text[..]) {
                     if self.local_shadow(m[..]) {
                         // `use ops;` would bring in the program's own
                         // `ops.kl`, not the embedded library (milestone I).

@@ -421,3 +421,334 @@ read| index ["m.f", "function", "m", "m.html#fn.f", "F, from its part's g."]
 read| index ["m.g", "function", "m", "m.html#fn.g", "G, which is one: this example fails, at mp.kl's line 5."]
 read| index ["z", "module", "prog/z.kl", "z.html", "Module z: the zeds, documented here."]
 read| index ["z.z", "function", "z", "z.html#fn.z", "Z, which is two."]
+
+== doc tests/doc/private/main.kl (structs)
+status 0
+doc| module · prog/shapes.kl
+doc| use shapes;
+doc| Shapes: Circle.x is a link, Circle.r only with --private.
+doc| 1 item that isn't pub left out (klc doc --private shows them).
+doc| Structs
+doc| structCircle
+doc| pub struct Circle {
+doc|     x: i64,
+doc|     r: i64,
+doc|     id: i64,
+doc| }
+doc| Some fields are private.
+doc| Fields
+doc| #x: i64
+doc| Where it is.
+doc| #r: i64
+doc| How big it is.
+doc| #id: i64
+doc| Automatic
+doc| Copy, Clone, PartialEq, Eq, Debug, Display
+doc| Methods and associated functions
+doc| methodnewassociated function
+doc| pub fn new(x: i64, r: i64) -> Circle
+doc| A circle.
+doc| methodradius
+doc| pub fn radius(self) -> i64
+doc| Its radius.
+doc| structReg
+doc| pub struct Reg {
+doc|     mode: u32 bits 4,
+doc|     _: u32 bits 12,
+doc|     size: u32 bits 16,
+doc| }
+doc| All its fields are pub: its padding is shown.
+doc| Fields
+doc| #mode: u32 bits 4
+doc| The mode.
+doc| #size: u32 bits 16
+doc| Automatic
+doc| Copy, Clone, PartialEq, Eq, Debug, Display
+doc| structHalf
+doc| pub struct Half {
+doc|     mode: u32 bits 4,
+doc|     _: u32 bits 12,
+doc|     size: u32 bits 16,
+doc| }
+doc| One bitfield is private: its padding is left out too.
+doc| Fields
+doc| #mode: u32 bits 4
+doc| #size: u32 bits 16
+doc| Automatic
+doc| Copy, Clone, PartialEq, Eq, Debug, Display
+doc| structClosed
+doc| pub struct Closed<T> {
+doc|     value: T,
+doc| }
+doc| All its fields are private.
+doc| Fields
+doc| #value: T
+doc| Automatic
+doc| Copy, Clone, PartialEq, Eq, Debug, Display (for type arguments that have them)
+doc| structEmpty
+doc| pub struct Empty {}
+doc| No fields.
+doc| Automatic
+doc| Copy, Clone, PartialEq, Eq, Debug, Display
+doc| Unions
+doc| unionWord
+doc| pub union Word {
+doc|     u: u64,
+doc|     f: f64,
+doc| }
+doc| A union, field by field.
+doc| Fields
+doc| #u: u64
+doc| #f: f64
+doc| Automatic
+doc| Copy, Clone, Debug, Display
+
+== doc tests/doc/private/main.kl --private (structs)
+status 0
+doc| module · prog/shapes.kl
+doc| use shapes;
+doc| Shapes: Circle.x is a link, Circle.r only with --private.
+doc| Structs
+doc| structCircle
+doc| pub struct Circle {
+doc|     x: i64,
+doc|     r: i64,
+doc|     id: i64,
+doc| }
+doc| Some fields are private.
+doc| Fields
+doc| #x: i64
+doc| Where it is.
+doc| #r: i64
+doc| How big it is.
+doc| #id: i64
+doc| Automatic
+doc| Copy, Clone, PartialEq, Eq, Debug, Display
+doc| Methods and associated functions
+doc| methodnewassociated function
+doc| pub fn new(x: i64, r: i64) -> Circle
+doc| A circle.
+doc| methodradius
+doc| pub fn radius(self) -> i64
+doc| Its radius.
+doc| structReg
+doc| pub struct Reg {
+doc|     mode: u32 bits 4,
+doc|     _: u32 bits 12,
+doc|     size: u32 bits 16,
+doc| }
+doc| All its fields are pub: its padding is shown.
+doc| Fields
+doc| #mode: u32 bits 4
+doc| The mode.
+doc| #size: u32 bits 16
+doc| Automatic
+doc| Copy, Clone, PartialEq, Eq, Debug, Display
+doc| structHalf
+doc| pub struct Half {
+doc|     mode: u32 bits 4,
+doc|     _: u32 bits 12,
+doc|     size: u32 bits 16,
+doc| }
+doc| One bitfield is private: its padding is left out too.
+doc| Fields
+doc| #mode: u32 bits 4
+doc| #size: u32 bits 16
+doc| Automatic
+doc| Copy, Clone, PartialEq, Eq, Debug, Display
+doc| structClosed
+doc| pub struct Closed<T> {
+doc|     value: T,
+doc| }
+doc| All its fields are private.
+doc| Fields
+doc| #value: T
+doc| Automatic
+doc| Copy, Clone, PartialEq, Eq, Debug, Display (for type arguments that have them)
+doc| structEmpty
+doc| pub struct Empty {}
+doc| No fields.
+doc| Automatic
+doc| Copy, Clone, PartialEq, Eq, Debug, Display
+doc| structOwnprivate
+doc| struct Own {
+doc|     n: i64,
+doc| }
+doc| No documentation.
+doc| Fields
+doc| #n: i64
+doc| Automatic
+doc| Copy, Clone, PartialEq, Eq, Debug, Display
+doc| Unions
+doc| unionWord
+doc| pub union Word {
+doc|     u: u64,
+doc|     f: f64,
+doc| }
+doc| A union, field by field.
+doc| Fields
+doc| #u: u64
+doc| #f: f64
+doc| Automatic
+doc| Copy, Clone, Debug, Display
+
+== doc tests/doc/private/main.kl --private with klc-env (structs)
+status 0
+doc| module · prog/shapes.kl
+doc| use shapes;
+doc| Shapes: Circle.x is a link, Circle.r only with --private.
+doc| Structs
+doc| structCircle
+doc| pub struct Circle {
+doc|     pub x: i64,
+doc|     r: i64,
+doc|     id: i64,
+doc| }
+doc| Some fields are private.
+doc| Fields
+doc| #x: i64
+doc| Where it is.
+doc| #r: i64
+doc| How big it is.
+doc| #id: i64
+doc| Automatic
+doc| Copy, Clone, PartialEq, Eq, Debug, Display
+doc| Methods and associated functions
+doc| methodnewassociated function
+doc| pub fn new(x: i64, r: i64) -> Circle
+doc| A circle.
+doc| methodradius
+doc| pub fn radius(self) -> i64
+doc| Its radius.
+doc| structReg
+doc| pub struct Reg {
+doc|     pub mode: u32 bits 4,
+doc|     _: u32 bits 12,
+doc|     pub size: u32 bits 16,
+doc| }
+doc| All its fields are pub: its padding is shown.
+doc| Fields
+doc| #mode: u32 bits 4
+doc| The mode.
+doc| #size: u32 bits 16
+doc| Automatic
+doc| Copy, Clone, PartialEq, Eq, Debug, Display
+doc| structHalf
+doc| pub struct Half {
+doc|     pub mode: u32 bits 4,
+doc|     _: u32 bits 12,
+doc|     size: u32 bits 16,
+doc| }
+doc| One bitfield is private: its padding is left out too.
+doc| Fields
+doc| #mode: u32 bits 4
+doc| #size: u32 bits 16
+doc| Automatic
+doc| Copy, Clone, PartialEq, Eq, Debug, Display
+doc| structClosed
+doc| pub struct Closed<T> {
+doc|     value: T,
+doc| }
+doc| All its fields are private.
+doc| Fields
+doc| #value: T
+doc| Automatic
+doc| Copy, Clone, PartialEq, Eq, Debug, Display (for type arguments that have them)
+doc| structEmpty
+doc| pub struct Empty {}
+doc| No fields.
+doc| Automatic
+doc| Copy, Clone, PartialEq, Eq, Debug, Display
+doc| structOwnprivate
+doc| struct Own {
+doc|     n: i64,
+doc| }
+doc| No documentation.
+doc| Fields
+doc| #n: i64
+doc| Automatic
+doc| Copy, Clone, PartialEq, Eq, Debug, Display
+doc| Unions
+doc| unionWord
+doc| pub union Word {
+doc|     pub u: u64,
+doc|     f: f64,
+doc| }
+doc| A union, field by field.
+doc| Fields
+doc| #u: u64
+doc| #f: f64
+doc| Automatic
+doc| Copy, Clone, Debug, Display
+
+== doc tests/doc/private/main.kl with klc-env (structs)
+status 0
+doc| module · prog/shapes.kl
+doc| use shapes;
+doc| Shapes: Circle.x is a link, Circle.r only with --private.
+doc| 1 item that isn't pub left out (klc doc --private shows them).
+doc| Structs
+doc| structCircle
+doc| pub struct Circle {
+doc|     pub x: i64,
+doc|     // some fields are private
+doc| }
+doc| Some fields are private.
+doc| Fields
+doc| #x: i64
+doc| Where it is.
+doc| Automatic
+doc| Copy, Clone, PartialEq, Eq, Debug, Display
+doc| Methods and associated functions
+doc| methodnewassociated function
+doc| pub fn new(x: i64, r: i64) -> Circle
+doc| A circle.
+doc| methodradius
+doc| pub fn radius(self) -> i64
+doc| Its radius.
+doc| structReg
+doc| pub struct Reg {
+doc|     pub mode: u32 bits 4,
+doc|     _: u32 bits 12,
+doc|     pub size: u32 bits 16,
+doc| }
+doc| All its fields are pub: its padding is shown.
+doc| Fields
+doc| #mode: u32 bits 4
+doc| The mode.
+doc| #size: u32 bits 16
+doc| Automatic
+doc| Copy, Clone, PartialEq, Eq, Debug, Display
+doc| structHalf
+doc| pub struct Half {
+doc|     pub mode: u32 bits 4,
+doc|     // some fields are private
+doc| }
+doc| One bitfield is private: its padding is left out too.
+doc| Fields
+doc| #mode: u32 bits 4
+doc| Automatic
+doc| Copy, Clone, PartialEq, Eq, Debug, Display
+doc| structClosed
+doc| pub struct Closed<T> {
+doc|     // its fields are private
+doc| }
+doc| All its fields are private.
+doc| Automatic
+doc| Copy, Clone, PartialEq, Eq, Debug, Display (for type arguments that have them)
+doc| structEmpty
+doc| pub struct Empty {}
+doc| No fields.
+doc| Automatic
+doc| Copy, Clone, PartialEq, Eq, Debug, Display
+doc| Unions
+doc| unionWord
+doc| pub union Word {
+doc|     pub u: u64,
+doc|     // some fields are private
+doc| }
+doc| A union, field by field.
+doc| Fields
+doc| #u: u64
+doc| Automatic
+doc| Copy, Clone, Debug, Display

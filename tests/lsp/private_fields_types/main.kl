@@ -1,0 +1,14 @@
+// "make `f` `pub`" by the field's type (PF2, SELF_HOSTING_PLAN §155): offered for each field of
+// `Shows`, for none of `Hides`; tests/lsp/sessions/private_fields_types.log applies it.
+// klc-env: KLC_PRIVATE_FIELDS=1
+use geo;
+
+fn main() {
+    let h = geo.hides();
+    print(&h.inst, &h.nested, &h.pair, &h.choice, &h.maybe, "\n");
+    let c = &h.call;
+    let s = geo.shows();
+    print(&s.inst, &s.nested, &s.pair, &s.choice, &s.maybe, "\n");
+    let d = &s.call;
+    let x = geo.Hides {};
+}
