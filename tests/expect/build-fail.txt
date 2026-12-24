@@ -23284,17 +23284,41 @@ err| 6 errors found
 
 == build tests/fail/self_qualified/main.kl
 status 1
-err| tests/fail/self_qualified/main.kl:10:15: error: module `geo` has no item `Nope`
-err| 10 | impl Make for geo.Nope {
+err| tests/fail/self_qualified/main.kl:11:15: error: module `geo` has no item `Nope`
+err| 11 | impl Make for geo.Nope {
 err|    |               ^^^^^^^^
 err|   = note: its `pub` items are: `Open`
-err| tests/fail/self_qualified/main.kl:18:9: error: missing field `n` in `geo.Open` literal
-err| 18 |         Self { m: n }
+err| tests/fail/self_qualified/main.kl:19:9: error: missing field `n` in `geo.Open` literal
+err| 19 |         Self { m: n }
 err|    |         ^^^^^^^^^^^^^
-err| tests/fail/self_qualified/main.kl:18:16: error: struct `geo.Open` has no field `m`
-err| 18 |         Self { m: n }
+err| tests/fail/self_qualified/main.kl:19:16: error: struct `geo.Open` has no field `m`
+err| 19 |         Self { m: n }
 err|    |                ^
-err| 3 errors found
+err| tests/fail/self_qualified/main.kl:24:15: error: module `g` has no item `No`
+err| 24 | impl Make for g.No {
+err|    |               ^^^^
+err|   = note: its `pub` items are: `P`, `Pt`
+err| tests/fail/self_qualified/main.kl:30:15: error: module `g` has no item `N`
+err| 30 | impl Make for g.N {
+err|    |               ^^^
+err|   = note: its `pub` items are: `P`, `Pt`
+err| tests/fail/self_qualified/main.kl:36:15: error: unknown type `q.Hh`: this file doesn't use a module `q`
+err| 36 | impl Make for q.Hh {
+err|    |               ^^^^
+err|   = help: to use module `q`'s items, add `use q;` to this file
+err| tests/fail/self_qualified/main.kl:42:15: error: unknown type `q.H`: this file doesn't use a module `q`
+err| 42 | impl Make for q.H {
+err|    |               ^^^
+err|   = help: to use module `q`'s items, add `use q;` to this file
+err| tests/fail/self_qualified/main.kl:54:15: error: module `geo` has no item `Missing`
+err| 54 | impl Give for geo.Missing {
+err|    |               ^^^^^^^^^^^
+err|   = note: its `pub` items are: `Open`
+err| tests/fail/self_qualified/main.kl:63:13: error: unknown type `Selflet.A`: this file doesn't use a module `Selflet`
+err| 63 | fn other(a: Selflet.A) {}
+err|    |             ^^^^^^^^^
+err|   = help: to use module `Selflet`'s items, add `use Selflet;` to this file
+err| 9 errors found
 
 == build tests/fail/sh2c2b_pip/main.kl
 status 1

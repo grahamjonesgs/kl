@@ -1555,69 +1555,69 @@ same-as base
 
 == batch gen tests/fail/collect_routes_fail.kl | analysis:1,analysis:13
 status 0
-msgs 135 f22f529698e24cde
-blk 0 1213918054ee d70d98c65a64 17a25c7f16c4 0ec320ba37e1 f585f3215184 d3d80bad97e9 357b99404f51 da2908bebefb
+msgs 135 e77903360c4331a7
+blk 0 1213918054ee d70d98c65a64 17a25c7f16c4 0ec320ba37e1 f9380bbc9530 d3d80bad97e9 357b99404f51 da2908bebefb
 blk 8 0739db7c9062
 err| <panic>
 err| <panic>
 
 == batch gen tests/fail/collect_routes_fail.kl | analysis:13
 status 0
-msgs 135 fd621157fe394b9b
-blk 0 35c67ef6039b 7c48c0881af6 7eef3deb4ac0 b0d718cfd68a e4c163f62ae5 ac8bb9bd81f0 357b99404f51 da2908bebefb
+msgs 135 abce778776515697
+blk 0 35c67ef6039b 7c48c0881af6 7eef3deb4ac0 b0d718cfd68a c0f45d88d8c0 ac8bb9bd81f0 357b99404f51 da2908bebefb
 blk 8 0739db7c9062
 err| <panic>
 
 == batch gen tests/fail/collect_routes_fail.kl | analysis:3
 status 0
-msgs 135 1bb019a1afb1b5a5
-blk 0 35c67ef6039b 7c48c0881af6 7eef3deb4ac0 b0d718cfd68a e4c163f62ae5 ac8bb9bd81f0 90e9b8f69b9b da2908bebefb
+msgs 135 ebae9837f6f2fc9f
+blk 0 35c67ef6039b 7c48c0881af6 7eef3deb4ac0 b0d718cfd68a c0f45d88d8c0 ac8bb9bd81f0 90e9b8f69b9b da2908bebefb
 blk 8 9b10df02f951
 err| <panic>
 
 == batch gen tests/fail/collect_routes_fail.kl | analysis:6
 status 0
-msgs 135 8b30837d7082ec3d
-blk 0 35c67ef6039b 7c48c0881af6 7eef3deb4ac0 b0d718cfd68a e4c163f62ae5 ac8bb9bd81f0 357b99404f51 da2908bebefb
+msgs 135 0e8502ceb4ab83e4
+blk 0 35c67ef6039b 7c48c0881af6 7eef3deb4ac0 b0d718cfd68a c0f45d88d8c0 ac8bb9bd81f0 357b99404f51 da2908bebefb
 blk 8 9b10df02f951
 err| <panic>
 
 == batch gen tests/fail/collect_routes_fail.kl | analysis:6,analysis:7
 status 0
-msgs 135 a473468828825935
-blk 0 35c67ef6039b 7c48c0881af6 7eef3deb4ac0 b0d718cfd68a e4c163f62ae5 ac8bb9bd81f0 357b99404f51 c5322db317a4
+msgs 135 9688970c6ff3a601
+blk 0 35c67ef6039b 7c48c0881af6 7eef3deb4ac0 b0d718cfd68a c0f45d88d8c0 ac8bb9bd81f0 357b99404f51 c5322db317a4
 blk 8 9b10df02f951
 err| <panic>
 err| <panic>
 
 == batch gen tests/fail/collect_routes_fail.kl | analysis:6,probe:13
 status 0
-msgs 135 8b30837d7082ec3d
-blk 0 35c67ef6039b 7c48c0881af6 7eef3deb4ac0 b0d718cfd68a e4c163f62ae5 ac8bb9bd81f0 357b99404f51 da2908bebefb
+msgs 135 0e8502ceb4ab83e4
+blk 0 35c67ef6039b 7c48c0881af6 7eef3deb4ac0 b0d718cfd68a c0f45d88d8c0 ac8bb9bd81f0 357b99404f51 da2908bebefb
 blk 8 9b10df02f951
 err| <panic>
 err| <panic>
 
 == batch gen tests/fail/collect_routes_fail.kl | analysis:6,request:textDocument/completion:17
 status 0
-msgs 135 5c828143afbdecb7
-blk 0 35c67ef6039b 7c48c0881af6 7eef3deb4ac0 b0d718cfd68a e4c163f62ae5 ac8bb9bd81f0 357b99404f51 0eac7f5169ae
+msgs 135 1b2c4a001002dd65
+blk 0 35c67ef6039b 7c48c0881af6 7eef3deb4ac0 b0d718cfd68a c0f45d88d8c0 ac8bb9bd81f0 357b99404f51 0eac7f5169ae
 blk 8 9b10df02f951
 err| <panic>
 err| <panic>
 
 == batch gen tests/fail/collect_routes_fail.kl | analysis:6,request:textDocument/hover:17
 status 0
-msgs 135 2df9bf7a74acaaad
-blk 0 35c67ef6039b 7c48c0881af6 7eef3deb4ac0 b0d718cfd68a e4c163f62ae5 ac8bb9bd81f0 357b99404f51 da2908bebefb
+msgs 135 7084c060c24d6c0d
+blk 0 35c67ef6039b 7c48c0881af6 7eef3deb4ac0 b0d718cfd68a c0f45d88d8c0 ac8bb9bd81f0 357b99404f51 da2908bebefb
 blk 8 c79f6edfda68
 err| <panic>
 err| <panic>
 
 == batch gen tests/fail/collect_routes_fail.kl | analysis:9
 status 0
-msgs 135 8b30837d7082ec3d
-blk 0 35c67ef6039b 7c48c0881af6 7eef3deb4ac0 b0d718cfd68a e4c163f62ae5 ac8bb9bd81f0 357b99404f51 da2908bebefb
+msgs 135 0e8502ceb4ab83e4
+blk 0 35c67ef6039b 7c48c0881af6 7eef3deb4ac0 b0d718cfd68a c0f45d88d8c0 ac8bb9bd81f0 357b99404f51 da2908bebefb
 blk 8 9b10df02f951
 err| <panic>
 
@@ -1638,50 +1638,50 @@ same-as base
 
 == batch gen tests/fail/collect_routes_fail.kl | base
 status 0
-msgs 135 8b30837d7082ec3d
-blk 0 35c67ef6039b 7c48c0881af6 7eef3deb4ac0 b0d718cfd68a e4c163f62ae5 ac8bb9bd81f0 357b99404f51 da2908bebefb
+msgs 135 0e8502ceb4ab83e4
+blk 0 35c67ef6039b 7c48c0881af6 7eef3deb4ac0 b0d718cfd68a c0f45d88d8c0 ac8bb9bd81f0 357b99404f51 da2908bebefb
 blk 8 9b10df02f951
 
 == batch gen tests/fail/collect_routes_fail.kl | probe:1
 status 0
-msgs 135 b5bd10151d402fba
-blk 0 35c67ef6039b 7c48c0881af6 03c799193b0a b0d718cfd68a e4c163f62ae5 ac8bb9bd81f0 357b99404f51 da2908bebefb
+msgs 135 c01210697afd2361
+blk 0 35c67ef6039b 7c48c0881af6 03c799193b0a b0d718cfd68a c0f45d88d8c0 ac8bb9bd81f0 357b99404f51 da2908bebefb
 blk 8 9b10df02f951
 err| <panic>
 
 == batch gen tests/fail/collect_routes_fail.kl | probe:1,answered:textDocument/completion:6
 status 0
-msgs 135 b5bd10151d402fba
-blk 0 35c67ef6039b 7c48c0881af6 03c799193b0a b0d718cfd68a e4c163f62ae5 ac8bb9bd81f0 357b99404f51 da2908bebefb
+msgs 135 c01210697afd2361
+blk 0 35c67ef6039b 7c48c0881af6 03c799193b0a b0d718cfd68a c0f45d88d8c0 ac8bb9bd81f0 357b99404f51 da2908bebefb
 blk 8 9b10df02f951
 panics 1
 
 == batch gen tests/fail/collect_routes_fail.kl | probe:1,write:textDocument/completion:6
 status 0
-msgs 135 31a8ea2d04720fba
-blk 0 35c67ef6039b 7c48c0881af6 7706991b79c4 b0d718cfd68a e4c163f62ae5 ac8bb9bd81f0 357b99404f51 da2908bebefb
+msgs 135 35861f1807d9228c
+blk 0 35c67ef6039b 7c48c0881af6 7706991b79c4 b0d718cfd68a c0f45d88d8c0 ac8bb9bd81f0 357b99404f51 da2908bebefb
 blk 8 9b10df02f951
 err| <panic>
 err| <panic>
 
 == batch gen tests/fail/collect_routes_fail.kl | probe:13
 status 0
-msgs 135 8b30837d7082ec3d
-blk 0 35c67ef6039b 7c48c0881af6 7eef3deb4ac0 b0d718cfd68a e4c163f62ae5 ac8bb9bd81f0 357b99404f51 da2908bebefb
+msgs 135 0e8502ceb4ab83e4
+blk 0 35c67ef6039b 7c48c0881af6 7eef3deb4ac0 b0d718cfd68a c0f45d88d8c0 ac8bb9bd81f0 357b99404f51 da2908bebefb
 blk 8 9b10df02f951
 err| <panic>
 
 == batch gen tests/fail/collect_routes_fail.kl | probe:7
 status 0
-msgs 135 6e7324ec9c90b80c
-blk 0 35c67ef6039b 7c48c0881af6 7eef3deb4ac0 b0d718cfd68a e249bae0d8e0 ac8bb9bd81f0 357b99404f51 da2908bebefb
+msgs 135 12c2ba13282c7423
+blk 0 35c67ef6039b 7c48c0881af6 7eef3deb4ac0 b0d718cfd68a 2f002d0f0807 ac8bb9bd81f0 357b99404f51 da2908bebefb
 blk 8 9b10df02f951
 err| <panic>
 
 == batch gen tests/fail/collect_routes_fail.kl | probe:7,answered:textDocument/rename:3
 status 0
-msgs 135 6e7324ec9c90b80c
-blk 0 35c67ef6039b 7c48c0881af6 7eef3deb4ac0 b0d718cfd68a e249bae0d8e0 ac8bb9bd81f0 357b99404f51 da2908bebefb
+msgs 135 12c2ba13282c7423
+blk 0 35c67ef6039b 7c48c0881af6 7eef3deb4ac0 b0d718cfd68a 2f002d0f0807 ac8bb9bd81f0 357b99404f51 da2908bebefb
 blk 8 9b10df02f951
 panics 1
 
@@ -1695,8 +1695,8 @@ err| <panic>
 
 == batch gen tests/fail/collect_routes_fail.kl | probe:7,write:textDocument/rename:3
 status 0
-msgs 135 7f2d04fbd83000c7
-blk 0 35c67ef6039b 7c48c0881af6 7eef3deb4ac0 b0d718cfd68a 4cd810e52ee8 ac8bb9bd81f0 357b99404f51 da2908bebefb
+msgs 135 e1e78e460e5d7c8d
+blk 0 35c67ef6039b 7c48c0881af6 7eef3deb4ac0 b0d718cfd68a 6b186f911e6e ac8bb9bd81f0 357b99404f51 da2908bebefb
 blk 8 9b10df02f951
 err| <panic>
 err| <panic>
@@ -1709,57 +1709,57 @@ same-as base
 
 == batch gen tests/fail/collect_routes_fail.kl | request:textDocument/completion:17
 status 0
-msgs 135 5c828143afbdecb7
-blk 0 35c67ef6039b 7c48c0881af6 7eef3deb4ac0 b0d718cfd68a e4c163f62ae5 ac8bb9bd81f0 357b99404f51 0eac7f5169ae
+msgs 135 1b2c4a001002dd65
+blk 0 35c67ef6039b 7c48c0881af6 7eef3deb4ac0 b0d718cfd68a c0f45d88d8c0 ac8bb9bd81f0 357b99404f51 0eac7f5169ae
 blk 8 9b10df02f951
 err| <panic>
 
 == batch gen tests/fail/collect_routes_fail.kl | request:textDocument/completion:9
 status 0
-msgs 135 db4e1272936b4e97
-blk 0 35c67ef6039b 7c48c0881af6 7eef3deb4ac0 b0d718cfd68a 012b746b1a39 ac8bb9bd81f0 357b99404f51 da2908bebefb
+msgs 135 1f6d1bd11b2c7fa6
+blk 0 35c67ef6039b 7c48c0881af6 7eef3deb4ac0 b0d718cfd68a 00f90adca3a6 ac8bb9bd81f0 357b99404f51 da2908bebefb
 blk 8 9b10df02f951
 err| <panic>
 
 == batch gen tests/fail/collect_routes_fail.kl | request:textDocument/hover:17
 status 0
-msgs 135 2df9bf7a74acaaad
-blk 0 35c67ef6039b 7c48c0881af6 7eef3deb4ac0 b0d718cfd68a e4c163f62ae5 ac8bb9bd81f0 357b99404f51 da2908bebefb
+msgs 135 7084c060c24d6c0d
+blk 0 35c67ef6039b 7c48c0881af6 7eef3deb4ac0 b0d718cfd68a c0f45d88d8c0 ac8bb9bd81f0 357b99404f51 da2908bebefb
 blk 8 c79f6edfda68
 err| <panic>
 
 == batch gen tests/fail/collect_routes_fail.kl | request:textDocument/hover:9
 status 0
-msgs 135 e99d4f685fd01a57
-blk 0 35c67ef6039b 7c48c0881af6 7eef3deb4ac0 b0d718cfd68a 93fac8887f71 ac8bb9bd81f0 357b99404f51 da2908bebefb
+msgs 135 16dc4a1f857387eb
+blk 0 35c67ef6039b 7c48c0881af6 7eef3deb4ac0 b0d718cfd68a 93b26b9daa9b ac8bb9bd81f0 357b99404f51 da2908bebefb
 blk 8 9b10df02f951
 err| <panic>
 
 == batch gen tests/fail/collect_routes_fail.kl | write:textDocument/completion:17
 status 0
-msgs 135 5c828143afbdecb7
-blk 0 35c67ef6039b 7c48c0881af6 7eef3deb4ac0 b0d718cfd68a e4c163f62ae5 ac8bb9bd81f0 357b99404f51 0eac7f5169ae
+msgs 135 1b2c4a001002dd65
+blk 0 35c67ef6039b 7c48c0881af6 7eef3deb4ac0 b0d718cfd68a c0f45d88d8c0 ac8bb9bd81f0 357b99404f51 0eac7f5169ae
 blk 8 9b10df02f951
 err| <panic>
 
 == batch gen tests/fail/collect_routes_fail.kl | write:textDocument/completion:9
 status 0
-msgs 135 db4e1272936b4e97
-blk 0 35c67ef6039b 7c48c0881af6 7eef3deb4ac0 b0d718cfd68a 012b746b1a39 ac8bb9bd81f0 357b99404f51 da2908bebefb
+msgs 135 1f6d1bd11b2c7fa6
+blk 0 35c67ef6039b 7c48c0881af6 7eef3deb4ac0 b0d718cfd68a 00f90adca3a6 ac8bb9bd81f0 357b99404f51 da2908bebefb
 blk 8 9b10df02f951
 err| <panic>
 
 == batch gen tests/fail/collect_routes_fail.kl | write:textDocument/hover:17
 status 0
-msgs 135 2df9bf7a74acaaad
-blk 0 35c67ef6039b 7c48c0881af6 7eef3deb4ac0 b0d718cfd68a e4c163f62ae5 ac8bb9bd81f0 357b99404f51 da2908bebefb
+msgs 135 7084c060c24d6c0d
+blk 0 35c67ef6039b 7c48c0881af6 7eef3deb4ac0 b0d718cfd68a c0f45d88d8c0 ac8bb9bd81f0 357b99404f51 da2908bebefb
 blk 8 c79f6edfda68
 err| <panic>
 
 == batch gen tests/fail/collect_routes_fail.kl | write:textDocument/hover:9
 status 0
-msgs 135 e99d4f685fd01a57
-blk 0 35c67ef6039b 7c48c0881af6 7eef3deb4ac0 b0d718cfd68a 93fac8887f71 ac8bb9bd81f0 357b99404f51 da2908bebefb
+msgs 135 16dc4a1f857387eb
+blk 0 35c67ef6039b 7c48c0881af6 7eef3deb4ac0 b0d718cfd68a 93b26b9daa9b ac8bb9bd81f0 357b99404f51 da2908bebefb
 blk 8 9b10df02f951
 err| <panic>
 

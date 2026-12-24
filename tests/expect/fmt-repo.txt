@@ -6722,6 +6722,9 @@ same
 == fmt tests/fail/review_holes.kl
 same
 
+== fmt tests/fail/self_qualified/g.kl
+same
+
 == fmt tests/fail/self_qualified/geo.kl
 same
 
@@ -8798,6 +8801,12 @@ same
 == fmt tests/lsp/fixes_x/main.kl
 same
 
+== fmt tests/lsp/generic_fields/geo.kl
+same
+
+== fmt tests/lsp/generic_fields/main.kl
+same
+
 == fmt tests/lsp/generics/main.kl
 same
 
@@ -8859,6 +8868,12 @@ same
 same
 
 == fmt tests/lsp/private_fields_names/main.kl
+same
+
+== fmt tests/lsp/private_fields_types/geo.kl
+same
+
+== fmt tests/lsp/private_fields_types/main.kl
 same
 
 == fmt tests/lsp/rename/main.kl
