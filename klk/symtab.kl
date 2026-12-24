@@ -65,13 +65,14 @@ pub let W_NONE: i64 = 47;
 pub let W_OK: i64 = 48;
 pub let W_ERR: i64 = 49;
 let W_ITER: i64 = 50;
+pub let W_QUEUE: i64 = 51;
 
-let WORDS: [51]str = [
+let WORDS: [52]str = [
     "pub", "impl", "use", "trait", "union", "device", "interrupt", "every", "shared", "extern",
     "export", "test", "Self", "self", "move", "raw", "dyn", "where", "type", "wait", "until",
     "change", "from", "within", "ms", "s", "ack", "at", "reg", "critical", "bit", "bits", "R", "W",
     "RW", "static", "_", "intrinsic", "derive", "allow", "rev", "step_by", "alloc", "str",
-    "String", "bool", "Some", "None", "Ok", "Err", "iter",
+    "String", "bool", "Some", "None", "Ok", "Err", "iter", "queue",
 ];
 
 /// The interned texts.

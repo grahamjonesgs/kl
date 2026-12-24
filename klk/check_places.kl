@@ -1564,6 +1564,9 @@ impl Ck {
         // Only this access is the place written (milestone Q2).
         let store = self.union_store;
         self.union_store = false;
+        if let Some(q) = self.queue_named(base) {
+            return self.queue_field(q, field, span);
+        }
         if let Some(x) = self.type_base(base, field, expected, span) {
             return x;
         }

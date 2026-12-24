@@ -1,0 +1,27 @@
+// `wait q` where no handler pushes to `q`: only the main program does, or the
+// handler only pops (HQ1). (`mine` is fine: `fill` pushes to it.)
+shared queue out: [4]u8;
+shared queue tx: [4]u8;
+shared queue mine: [4]u8;
+
+fn fill() { mine.push(1); }
+
+every 1 ms {
+    let x = tx.pop();
+    fill();
+}
+
+fn next<T>(x: T) -> T {
+    print(wait tx);
+    x
+}
+
+fn main() {
+    out.push(1);
+    print(wait out, next(1), next(true), wait mine);
+}
+
+// error: queue_no_push.kl:15:11: error: this `wait` can never end: no handler pushes to `tx`
+// error: = note: the main program is waiting here, so only a handler can; `tx.pop()` takes an event without waiting
+// error: queue_no_push.kl:21:11: error: this `wait` can never end: no handler pushes to `out`
+// error: = note: the main program is waiting here, so only a handler can; `out.pop()` takes an event without waiting

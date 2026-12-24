@@ -1,0 +1,36 @@
+// What a `shared queue` may be declared as (HQ1).
+struct Name { text: String }
+struct Handle { fd: i32 }
+impl Drop for Handle { fn drop(var self) {} }
+
+shared queue a: [0]u8;
+shared queue b: [65537]u8;
+shared queue c: u8;
+shared queue d: [dyn]u8;
+shared queue e: [4]Name;
+shared queue f: [4]*const u8;
+shared queue g: [4]Handle;
+shared queue h: [4]fn();
+shared queue i: [4]Missing;
+shared queue ok: [65536]u8;
+
+fn main() {
+    a.push(1);
+    let x = wait c;
+    d.pop();
+    print(ok.len);
+}
+
+// error: queue_decls.kl:6:14: error: a queue holds 1 to 65536 events, not 0
+// error: queue_decls.kl:7:14: error: a queue holds 1 to 65536 events, not 65537
+// error: queue_decls.kl:8:14: error: a queue is declared with a fixed length: `shared queue c: [16]Event;`
+// error: queue_decls.kl:9:14: error: a queue is declared with a fixed length: `shared queue d: [16]Event;`
+// error: queue_decls.kl:10:14: error: a queue can't hold values of type Name
+// error: = note: it is a `shared` variable, which holds integers, f64, bools, enums, and structs, tuples and fixed arrays of those: no owner (a String, `box` or `[dyn]`), no view, no function value, no type with a `Drop`
+// error: queue_decls.kl:11:14: error: a queue can't hold values of type *const u8
+// error: = note: it is a `shared` variable, which holds integers, f64, bools, enums, and structs, tuples and fixed arrays of those: no owner (a String, `box` or `[dyn]`), no view, no function value, no type with a `Drop`
+// error: queue_decls.kl:12:14: error: a queue can't hold values of type Handle
+// error: = note: it is a `shared` variable, which holds integers, f64, bools, enums, and structs, tuples and fixed arrays of those: no owner (a String, `box` or `[dyn]`), no view, no function value, no type with a `Drop`
+// error: queue_decls.kl:13:14: error: a queue can't hold values of type fn()
+// error: = note: it is a `shared` variable, which holds integers, f64, bools, enums, and structs, tuples and fixed arrays of those: no owner (a String, `box` or `[dyn]`), no view, no function value, no type with a `Drop`
+// error: queue_decls.kl:14:20: error: unknown type `Missing`

@@ -1119,8 +1119,18 @@ fn deadlock(ck: *check.Ck, facts: []const Facts, done: *[dyn]u32, f: i64, why: s
             continue;
         }
         done.push(sp.lo);
-        var d = Diag.error(*sp, format("this `wait until` can never end: it waits for a `shared` variable, but ", why))
-            .note(None, format("only an interrupt handler (or `every`) can change the variable, and none can run there"));
+        // (`wait q`'s, of a queue, or `wait until`'s.)
+        let queue = match ck.text_of(*sp) {
+            Some(t) => !diag.starts_with(trimtext.trim(t[4..]), "until"),
+            None => false,
+        };
+        var d = if queue {
+            Diag.error(*sp, format("this `wait` can never end: it waits for a handler's `push`, but ", why))
+                .note(None, format("`QUEUE.pop()` takes an event without waiting"))
+        } else {
+            Diag.error(*sp, format("this `wait until` can never end: it waits for a `shared` variable, but ", why))
+                .note(None, format("only an interrupt handler (or `every`) can change the variable, and none can run there"))
+        };
         if let Some(a) = at {
             d = d.note(Some(a), format("`", fname, "` is called here", via_c(export)));
         }

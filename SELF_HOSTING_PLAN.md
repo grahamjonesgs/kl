@@ -26105,3 +26105,27 @@ and test_roots.kl keep their lines. The server's fix (unit.rs `quick_fix_shared`
 quick_fix_shared.log) needs the server to run mono for it, as it does for races. Programs refused now
 through a type parameter no instance of which writes would be accepted, and closures' and trait objects'
 races refused: a change in what is accepted, so the user's to decide.
+
+### 163.3 HQ1: `shared queue`
+
+`shared queue events: [N]T;`, `events.push(e)`, `.pop()`, `.len`, `.lost` and `wait events`
+(check_machine.kl "`shared queue`").
+
+- **The type** is a tuple, `(queue.Ends, [N]T)` (names.kl `queue_type`), all zeroes; no program can write
+  or see it, since the queue's name isn't a value (`queue_value`). A push or pop is a call of lib/queue.kl's
+  `put` or `get` on views of the two parts, in `critical` unless the code is already in one or in a
+  handler. The pushed value goes into a hidden local first. `.len` and `.lost` are one volatile read.
+- **`wait q`** is made as syntax nodes, `loop { wait until q.len > 0; if let Some(e) = q.pop() { break e; } }`,
+  and checked as such, so every later stage sees forms it knows. It is a `WaitChange` with `queue` set.
+- **lib/queue.kl** is loaded, as `$queue`, only when a file of the program declares a queue: no other
+  program's IR changes. `use queue;` is still the program's own module.
+- **Where it could never end**: in a handler and in `critical` (the checker), in functions they call and
+  in a program without handlers (contexts.kl `deadlock`), and where no handler pushes to `q` (races.kl, on
+  the instances: a handler's push is a writable slice of the queue).
+- **Size** on bare metal at -O2: 128 bytes of code more than one shared struct and a flag. The indexes
+  aren't checked; `put` keeps its index in u32 so that LLVM sees that the checks of `p[i..i + 1]` can't fail
+  (as i64 they brought in 3.3 KB of panics).
+
+New fields other modules use, for private fields: `GlobalDecl.queue`, `WaitChange.queue` (ast.kl),
+`GlobalSig.queue` (names.kl). In lib/queue.kl every field of `Ends` stays private: only that file and klc's
+checker, which goes by the field's number, touch them.

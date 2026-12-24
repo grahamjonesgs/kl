@@ -1,0 +1,10 @@
+// `wait q` in a program without a handler (HQ1).
+shared queue q: [4]u8;
+
+fn main() {
+    q.push(1);
+    print(wait q);
+}
+
+// error: queue_no_handler.kl:6:11: error: this `wait` can never end: it waits for a handler's `push`, but the program has no interrupt handler or `every` to change it
+// error: = note: `QUEUE.pop()` takes an event without waiting

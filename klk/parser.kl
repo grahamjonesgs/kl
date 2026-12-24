@@ -1318,13 +1318,14 @@ impl Parser {
         self.push(Diag.error(at, format("Kl has no `const` declarations: a constant is `let NAME = value;`")).note(None, format("`const` only makes read-only views: `*const T` and `[]const T`")));
     }
 
-    /// `shared var` or `shared let`.
+    /// `shared var`, `shared let` or `shared queue NAME`.
     fn at_shared(self) -> bool {
         if !self.at_word(symtab.W_SHARED) {
             return false;
         }
         match self.peek_at(1) {
             Tok.Var | Tok.Let => true,
+            Tok.Ident(w) => w == symtab.W_QUEUE && is_ident(self.peek_at(2)),
             _ => false,
         }
     }
@@ -1339,6 +1340,9 @@ impl Parser {
         var shared: Option<Span> = None;
         if self.at_shared() {
             shared = Some(self.bump().span);
+            if self.at_word(symtab.W_QUEUE) {
+                return self.queue_decl(shared);
+            }
         }
         let mutable = self.bump().tok == Tok.Var;
         let name = self.ident("a variable name")?;
@@ -1359,7 +1363,24 @@ impl Parser {
         self.bump();
         let init = self.expr()?;
         self.expect(Tok.Semi, "`;`")?;
-        Ok(GlobalDecl { name: name, public: false, mutable: mutable, shared: shared, ty: ty, init: init, attrs: ast.empty(), extern_: None, owner: None })
+        Ok(GlobalDecl { name: name, public: false, mutable: mutable, shared: shared, ty: ty, init: init, attrs: ast.empty(), extern_: None, owner: None, queue: false })
+    }
+
+    /// `shared queue NAME: [N]T;`, from `queue` on.
+    fn queue_decl(var self, shared: Option<Span>) -> Result<GlobalDecl, ()> {
+        self.bump();
+        let name = self.ident("the queue's name")?;
+        self.expect(Tok.Colon, "`:`, and how many of what the queue holds (`[16]Event`)")?;
+        let ty = self.type_expr()?;
+        if self.at(Tok.Eq) {
+            let at = self.span();
+            self.bump();
+            let v = self.expr()?;
+            self.push(Diag.error(at.to(self.expr_span(v)), format("a queue takes no initial value: it starts empty")));
+        }
+        self.expect(Tok.Semi, "`;`")?;
+        let init = self.new_expr(ExprKind.ArrayLit(ast.empty()), name.span);
+        Ok(GlobalDecl { name: name, public: false, mutable: true, shared: shared, ty: Some(ty), init: init, attrs: ast.empty(), extern_: None, owner: None, queue: true })
     }
 
     /// `extern let NAME: T;` or `extern var NAME: T;`.
@@ -1400,7 +1421,7 @@ impl Parser {
         self.expect(Tok.Semi, "`;` (an `extern` variable is declared without a value)")?;
         let end = self.prev_span();
         let init = self.new_expr(ExprKind.Unit, end);
-        Ok(GlobalDecl { name: name, public: false, mutable: mutable, shared: None, ty: Some(ty), init: init, attrs: ast.empty(), extern_: Some(at), owner: None })
+        Ok(GlobalDecl { name: name, public: false, mutable: mutable, shared: None, ty: Some(ty), init: init, attrs: ast.empty(), extern_: Some(at), owner: None, queue: false })
     }
 
     /// `interrupt Dev.source { body }`.
@@ -2150,7 +2171,7 @@ impl Parser {
                             Some(v) => v,
                             None => self.new_expr(ExprKind.Unit, c.span),
                         };
-                        items.push(Item.Global(GlobalDecl { name: c.name, public: c.public, mutable: false, shared: None, ty: Some(c.ty), init: init, attrs: ast.empty(), extern_: None, owner: Some(ty) }));
+                        items.push(Item.Global(GlobalDecl { name: c.name, public: c.public, mutable: false, shared: None, ty: Some(c.ty), init: init, attrs: ast.empty(), extern_: None, owner: Some(ty), queue: false }));
                     }
                     Err(()) => self.sync_method(),
                 }
@@ -4403,6 +4424,9 @@ impl Parser {
         if name == symtab.W_WAIT && self.peek_at(1) == Tok.Ident(symtab.W_CHANGE) {
             return self.wait_change();
         }
+        if name == symtab.W_WAIT && self.peek_at(1) != Tok.Ident(symtab.W_UNTIL) && is_ident(self.peek_at(1)) {
+            return self.wait_queue();
+        }
         if self.peek_at(1) == Tok.LParen {
             if let Some(op) = layout_op(self.name(name)) {
                 // `size_of(T)`, `align_of(T)`, `offset_of(T, field)`: the
@@ -4634,8 +4658,21 @@ impl Parser {
             self.push(Diag.error(here, format("`else` after a `wait change` needs a timeout before it")).note(None, format("write `wait change REG within N ms else { ... }`; without `within` the wait has no end")));
             return Err(());
         }
-        let w = put(&self.tree.waits, WaitChange { reg: reg, from: from, within: within });
+        let w = put(&self.tree.waits, WaitChange { reg: reg, queue: false, from: from, within: within });
         Ok(self.new_expr(ExprKind.WaitChange(w), start.to(end)))
+    }
+
+    /// `wait QUEUE` or `wait MODULE.QUEUE` (`wait` is next).
+    fn wait_queue(var self) -> Result<i64, ()> {
+        let start = self.bump().span;
+        let n = self.ident("a queue")?;
+        var q = self.new_expr(ExprKind.Name(n.name), n.span);
+        while self.eat(Tok.Dot) {
+            let f = self.ident("a queue")?;
+            q = self.new_expr(ExprKind.Field(q, f), n.span.to(f.span));
+        }
+        let w = put(&self.tree.waits, WaitChange { reg: q, queue: true, from: None, within: None });
+        Ok(self.new_expr(ExprKind.WaitChange(w), start.to(self.prev_span())))
     }
 
     fn struct_lit(var self, name: Ident) -> Result<i64, ()> {
@@ -5896,7 +5933,7 @@ impl Parser {
                 append(o, " }");
             }
             Item.Global(g) => {
-                append(o, if g.public { "pub " } else { "" }, if g.shared.is_some() { "shared " } else { "" }, if g.extern_.is_some() { "extern " } else { "" }, if g.mutable { "var " } else { "let " });
+                append(o, if g.public { "pub " } else { "" }, if g.shared.is_some() { "shared " } else { "" }, if g.extern_.is_some() { "extern " } else { "" }, if g.queue { "queue " } else if g.mutable { "var " } else { "let " });
                 if let Some(ow) = g.owner {
                     append(o, self.ut_name(ow), "::");
                 }
@@ -5905,7 +5942,7 @@ impl Parser {
                     append(o, ": ");
                     self.ut_ty(o, t);
                 }
-                if g.extern_.is_none() {
+                if g.extern_.is_none() && !g.queue {
                     append(o, " = ");
                     self.ut_ex(o, g.init);
                 }
@@ -6349,7 +6386,7 @@ impl Parser {
             }
             ExprKind.WaitChange(w) => {
                 let wc = self.tree.waits[w];
-                append(o, "(wait-change ");
+                append(o, if wc.queue { "(wait " } else { "(wait-change " });
                 self.ut_ex(o, wc.reg);
                 if let Some(f) = wc.from {
                     append(o, " from ");
@@ -6792,6 +6829,9 @@ test fn parse_try_and_wait() {
     assert_eq(Parser.ut_expr("f()?"), "(? (call f))");
     assert_eq(Parser.ut_expr("a?? + b?"), "(+ (? (? a)) (? b))");
     assert_eq(Parser.ut_expr("Ok(x?)"), "(call Ok (? x))");
+    assert_eq(Parser.ut_clean("pub shared queue q: [4]E;\nlet queue: i64 = 1;\nshared var queue2: u8 = 0;\n"), "pub shared queue q: [_]E\nlet queue: i64 = 1\nshared var queue2: u8 = 0\n");
+    assert_eq(Parser.ut_errors_of("shared queue q: [4]E = [];"), "21..25 a queue takes no initial value: it starts empty\n");
+    assert_eq(Parser.ut_expr("wait rx.events"), "(wait (. rx events))");
     assert_eq(Parser.ut_expr("wait change d.status"), "(wait-change (. d status))");
     assert_eq(Parser.ut_expr("wait change d.r from 0 within 10 ms else { 1 }"), "(wait-change (. d r) from 0 within 10 ms else {1})");
 }

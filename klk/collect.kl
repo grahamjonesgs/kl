@@ -848,7 +848,8 @@ pub fn collect(tree: Ast, sy: Syms, m: Module, mods: Modules, opts: CheckOptions
         }
         let Item.Global(v) = g.m.items[g.globals[k].decl] else { continue };
         if let Some(te) = v.ty {
-            g.globals[k].ty = Some(g.resolve_type(te, diags));
+            let t = g.resolve_type(te, diags);
+            g.globals[k].ty = Some(if g.globals[k].queue { g.queue_type(t) } else { t });
         }
     }
     c_globals(&g, klrt, diags);

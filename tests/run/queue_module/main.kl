@@ -1,0 +1,21 @@
+// A `pub shared queue` of another module: `wait rx.ticks`, `rx.ticks.pop()`.
+// A local variable or a module of the program may be called `queue`, and one
+// may hide a queue's name.
+use rx;
+use queue;
+
+every 1 ms { rx.tick(); }
+
+fn main() {
+    let a = wait rx.ticks;
+    let b = wait rx.ticks;
+    print(b.n > a.n, " ", rx.first(), " ", rx.ticks.len <= 4, " ", rx.ticks.lost == 0 || rx.ticks.lost > 0, "\n");
+    while rx.ticks.pop().is_some() {}
+    print(queue.size(), "\n");
+    let ticks = [1, 2, 3];
+    print(ticks.len, "\n");
+}
+
+// out: true 1 true true
+// out: 7
+// out: 3

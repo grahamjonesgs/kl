@@ -1097,6 +1097,14 @@ value it names or reads from a top-level variable):
   in a program with no handler at all, could never end.
 - **No INT_MASK writes** in a handler (below).
 
+**`shared queue events: [16]Event;`** is a queue between handlers and the
+main program: `events.push(e)` (false when full: `e` is dropped and counted
+in `events.lost`), `events.pop()` (an `Option`), `events.len`, and
+`wait events`, which sleeps until there is one. Both sides may push and pop;
+each operation runs in a `critical` of its own outside a handler. The code
+is lib/queue.kl, loaded only for a program that declares a queue (about 130
+bytes on bare metal for the first).
+
 **`interrupt Dev.source { ... }`** is an interrupt handler, for bare metal
 (`--target klausscpu-none`) only. Under Linux the kernel owns every source
 a program could use (the timer, Ethernet/SD and VGA vsync; the blitter's

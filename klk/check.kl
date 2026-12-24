@@ -1210,6 +1210,9 @@ pub fn clear_pre() {
     PRE = [];
 }
 
+/// What a `shared` variable may hold (`shareable`), after "a `shared` variable".
+let SHARED_HOLDS: str = " holds integers, f64, bools, enums, and structs, tuples and fixed arrays of those: no owner (a String, `box` or `[dyn]`), no view, no function value, no type with a `Drop`";
+
 /// Where a checked value goes, for the message when a read-only view is given where a
 /// writable one is needed (and LT2x's positions: `Dest.ty`).
 pub enum DestKind {
@@ -2490,6 +2493,46 @@ impl Ck {
         }
     }
 
+    /// A `shared queue`: its length and events checked; it starts as zeroes.
+    fn queue_global(var self, id: i64) -> hir.Global {
+        let sig = &self.g.globals[id];
+        let name = sig.name.clone();
+        let span = sig.span;
+        let section = sig.attrs.section.clone();
+        let align = sig.attrs.align;
+        var ty = sig.ty.unwrap_or(types.ERROR);
+        if !self.g.tys.contains_error(ty) {
+            let good = match self.g.queue_of(id) {
+                None => {
+                    self.diags.push(Diag.error(span, format("a queue is declared with a fixed length: `shared queue ", name, ": [16]Event;`")));
+                    false
+                }
+                Some((n, t)) => {
+                    if self.g.tys.contains_error(t) {
+                        // (Reported.)
+                        false
+                    } else if n < 1 || n > 65536 {
+                        self.diags.push(Diag.error(span, format("a queue holds 1 to 65536 events, not ", n)));
+                        false
+                    } else if !self.shareable(t) {
+                        let shown = self.show(t);
+                        self.diags.push(Diag.error(span, format("a queue can't hold values of type ", shown)).note(None, format("it is a `shared` variable, which", SHARED_HOLDS)));
+                        false
+                    } else {
+                        self.check_size(ty, span)
+                    }
+                }
+            };
+            if !good {
+                ty = types.ERROR;
+                // (So that its uses say nothing more.)
+                self.g.globals[id].ty = Some(ty);
+            }
+        }
+        let init = if ty == types.ERROR { self.err(span) } else { self.mk(hir.ExprKind.Null, ty, span) };
+        hir.Global { name: name, ty: ty, mutable: true, shared: true, init: init, span: span, section: section, align: align, extern_: false }
+    }
+
     /// The HIR of the C global `id`'s declaration (`extern let`, `extern var`): its type, and
     /// no value.
     fn c_declaration(var self, id: i64) -> hir.Global {
@@ -2545,6 +2588,9 @@ impl Ck {
     /// A top-level variable named in an expression: a C global (`c_global`), a `var` (refused
     /// in a top-level initial value), or a `let` (evaluated now if it hasn't been).
     fn global_ref(var self, id: i64, span: Span) -> i64 {
+        if self.g.globals[id].queue {
+            return self.queue_value(id, span);
+        }
         if self.g.globals[id].extern_ {
             return self.c_global(id, span);
         }
@@ -2783,6 +2829,9 @@ impl Ck {
     /// value, which must be a constant (folded here); a zero-filled section's must be zero,
     /// and a `shared` variable's type `shareable`.
     fn global(var self, v: ast.GlobalDecl, id: i64, written: Option<i64>) -> hir.Global {
+        if v.queue {
+            return self.queue_global(id);
+        }
         let before = self.error_count();
         self.f.scopes.push(collections.HashMap.new());
         let vname = format(self.g.sy.text(v.name.name));
@@ -2850,7 +2899,7 @@ impl Ck {
             let shown = self.show(ty);
             self.diags.push(
                 Diag.error(v.name.span, format("a `shared` variable can't have type ", shown))
-                .note(None, format("a `shared` variable holds integers, f64, bools, enums, and structs, tuples and fixed arrays of those: no owner (a String, `box` or `[dyn]`), no view, no function value, no type with a `Drop`")),
+                .note(None, format("a `shared` variable", SHARED_HOLDS)),
             );
         }
         hir.Global { name: name, ty: ty, mutable: mutable, shared: shared, init: init, span: span, section: section, align: align, extern_: false }

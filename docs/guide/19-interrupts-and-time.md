@@ -130,6 +130,68 @@ ABAABABA
   second; periods with a larger common divisor (10 ms and 15 ms tick every
   5 ms) tick less often.
 
+## Events: a shared queue
+
+Most handlers have something to tell the main program: a key was pressed, a
+byte arrived. A `shared queue` carries such events, in order, and `wait`
+takes the oldest, asleep until there is one:
+
+```kl hw targets=x86,linux,baremetal
+struct Event { key: u8, down: bool }
+
+shared queue events: [8]Event;      // room for 8, empty at the start
+
+var step: u8 = 0;                   // the handler's own
+
+every 5 ms {
+    if step < 4 {
+        events.push(Event { key: step / 2, down: step % 2 == 0 });
+        step += 1;
+    }
+}
+
+fn main() {
+    for _ in 0..4 {
+        let e = wait events;
+        print("key ", e.key, if e.down { " down" } else { " up" }, "\n");
+    }
+    print(events.len, " waiting, ", events.lost, " lost\n");
+}
+```
+```text output
+key 0 down
+key 0 up
+key 1 down
+key 1 up
+0 waiting, 0 lost
+```
+
+| | gives | |
+|---|---|---|
+| `q.push(e)` | `bool` | adds `e` at the end; `false` if the queue is full |
+| `q.pop()` | `Option<T>` | the oldest, or `None`; doesn't wait |
+| `wait q` | `T` | the oldest, as soon as there is one |
+| `q.len` | `i64` | how many are in it |
+| `q.lost` | `u32` | how many `push`es found it full since the start (it wraps) |
+
+- **A full queue drops the new event** and counts it in `lost`: a handler
+  can't wait for room. What is in the queue stays, in order. To keep the
+  newest instead, make room in the handler:
+  `if !q.push(e) { q.pop(); q.push(e); }`.
+- **Both sides may push and pop**, in as many places as you like. For a
+  device that sends, `main` pushes and the handler pops.
+- **Each `push` and `pop` is whole**: outside a handler it runs in `critical`
+  by itself, so you need none. Two of them, or `if q.len > 0 { q.pop() }`,
+  are two steps, and a handler can come in between.
+- **What it holds** is what a `shared` variable may (below): numbers,
+  `bool`s, enums, and structs, tuples and arrays of those. The length is a
+  constant, 1 to 65536, and the queue takes no initial value.
+- **The queue isn't a value**: it can't be copied, printed, indexed or
+  pointed to. The five forms are all there is. A `pub shared queue` of
+  module `rx` is `rx.events.pop()` and `wait rx.events`.
+- **`wait q` is an error where it could never end**: in a handler, in
+  `critical`, and in a program where no handler pushes to `q`.
+
 ## shared and critical
 
 A variable that both the main program and a handler use, with one of them

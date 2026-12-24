@@ -16,6 +16,9 @@ part of contexts;
 //   of a `shared` variable (R2), whatever the handlers do. That a view taken in `critical` ends
 //   before it does is the borrow check's (loans.kl `past_critical`).
 //
+// A `shared queue`'s operations are safe wherever they are (check_machine.kl puts each in `critical`),
+// and its length is one number; but a `wait` for one that no handler pushes to is refused here.
+//
 // Judged after monomorphization, on the instances: there the drops' plans say what is dropped and
 // where, `impl_fns` which function an operation runs, and the vtables what a call through a trait
 // object may reach, so no worst case is needed. (A function named as a value may be called
@@ -69,6 +72,12 @@ struct Use {
     within: i64,
 }
 
+/// `wait q`.
+struct QueueWait {
+    id: i64,
+    span: Span,
+}
+
 /// A function that may be called, and where. `held`: called where no handler can come in; false
 /// for a function named as a value, which may be called later. `sure`: false if it is only one of
 /// those that may be called there (a function value, a trait object of several types, C's calls).
@@ -101,12 +110,13 @@ struct RaceFacts {
     lspans: [dyn]Span,
     lnames: [dyn]String,
     uses: [dyn]Use,
+    waits: [dyn]QueueWait,
     links: [dyn]Link,
     ops: [dyn]Op,
 }
 
 fn new_race_facts() -> RaceFacts {
-    RaceFacts { held: 0, part_of: -1, ltys: [], lspans: [], lnames: [], uses: [], links: [], ops: [] }
+    RaceFacts { held: 0, part_of: -1, ltys: [], lspans: [], lnames: [], uses: [], waits: [], links: [], ops: [] }
 }
 
 // ---- races: the walk's records ----
@@ -355,6 +365,16 @@ fn race_expr(h: *const Hir, t: *Tys, c: *const Cx, x: *Facts, e: i64) {
             }
         }
         ExprKind.Slice(q, _) => viewed(h, t, c, x, e, q, true),
+        // (`wait q`'s: the condition has its span, `wait until`'s is inside it.)
+        ExprKind.WaitShared(v) => {
+            if h.exprs[v].span == h.exprs[e].span {
+                if let ExprKind.Binary(_, n, _) = h.exprs[v].kind {
+                    if let ExprKind.Cast(l) = h.exprs[n].kind {
+                        x.race[0].waits.push(QueueWait { id: global_root(h, t, l), span: h.exprs[e].span });
+                    }
+                }
+            }
+        }
         _ => {}
     }
 }
@@ -547,6 +567,8 @@ impl Reach {
 struct ByHandler {
     /// Does the variable hold structs (tuples, enums with values)?
     parts: bool,
+    /// Does a handler push to it (a queue)?
+    pushed: bool,
     writer: i64,
     wspan: Span,
     wfn: i64,
@@ -638,7 +660,7 @@ fn races(p: *hir.Program, h: *const Hir, info: []const HInfo, out: *Diags) {
     let none = Span { lo: 0, hi: 0 };
     var by: [dyn]ByHandler = [];
     for i in 0..p.globals.len {
-        by.push(ByHandler { parts: shared_parts(&p.tys, &p.globals[i]), writer: -1, wspan: none, wfn: -1, user: -1, uspan: none, ufn: -1 });
+        by.push(ByHandler { parts: shared_parts(&p.tys, &p.globals[i]), pushed: false, writer: -1, wspan: none, wfn: -1, user: -1, uspan: none, ufn: -1 });
     }
     var hreach: [dyn]Reach = [];
     for k in 0..2 * p.handlers.len {
@@ -649,6 +671,8 @@ fn races(p: *hir.Program, h: *const Hir, info: []const HInfo, out: *Diags) {
             }
             for u in facts[f].uses.iter() {
                 let b = &by[u.id];
+                // (lib/queue.kl's `put` takes a view of the events it may write, `get` one it may not.)
+                b.pushed = b.pushed || (u.sliced && u.kind == UseKind.Write);
                 if u.kind != UseKind.Read && (b.writer < 0 || (k % 2 == 0 && b.writer % 2 == 1) || (b.writer == k && u.span.lo < b.wspan.lo)) {
                     b.writer = k;
                     b.wspan = u.span;
@@ -684,6 +708,20 @@ fn races(p: *hir.Program, h: *const Hir, info: []const HInfo, out: *Diags) {
                 continue;
             }
             found.insert(j, Race { f: f, u: i });
+        }
+    }
+    var told: [dyn]u32 = [];
+    for f in 0..n {
+        if !all.seen[f] {
+            continue;
+        }
+        for w in fs[f].waits.iter() {
+            if !by[w.id].pushed && !has_u32(told[..], w.span.lo) {
+                told.push(w.span.lo);
+                let q = p.globals[w.id].name[..];
+                out.push(Diag.error(w.span, format("this `wait` can never end: no handler pushes to `", q, "`"))
+                    .note(None, format("the main program is waiting here, so only a handler can; `", q, ".pop()` takes an event without waiting")));
+            }
         }
     }
     for r in found.iter() {
@@ -779,6 +817,17 @@ fn fn_base(p: *const hir.Program, f: i64) -> str {
     if i >= 0 { n[..i] } else { n }
 }
 
+/// Is struct `id` a `shared queue`'s type, `(queue.Ends, [N]T)`?
+fn is_queue(t: *const Tys, id: i64) -> bool {
+    if !t.is_tuple_struct(id) || t.structs[id].fields.len != 2 {
+        return false;
+    }
+    match t.ty(t.structs[id].fields[0].ty) {
+        Type.Struct(e) => t.structs[e].name == "$queue.Ends",
+        _ => false,
+    }
+}
+
 /// Does the `shared` variable `g` hold structs, tuples or enums with values?
 fn shared_parts(t: *Tys, g: *const hir.Global) -> bool {
     if !g.shared {
@@ -788,7 +837,8 @@ fn shared_parts(t: *Tys, g: *const hir.Global) -> bool {
     loop {
         match t.ty(ty) {
             Type.Array(e, _) => ty = e,
-            Type.Struct(_) | Type.Tagged(_) => return true,
+            Type.Struct(id) => return !is_queue(t, id),
+            Type.Tagged(_) => return true,
             _ => return false,
         }
     }

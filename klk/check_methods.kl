@@ -81,6 +81,9 @@ impl Ck {
     /// parameter's function (outlined, `o.type_path`); else a method of the value `base`
     /// (`path_call_on`).
     fn path_call(var self, callee: i64, base: i64, m: ast.Ident, args: ast.List, expected: Option<i64>, span: Span) -> i64 {
+        if let Some(q) = self.queue_named(base) {
+            return self.queue_call(q, m, args, span);
+        }
         // `Dev.f(...)`, `Dev.reg.m(...)`, `Dev.reg.field.m(...)`, with
         // `.trigger()` (outlined: `mo`).
         let db = self.mo.device_base;

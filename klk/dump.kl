@@ -788,6 +788,9 @@ fn item(o: *String, c: Ctx, it: Item) {
             each(o, c, g.attrs, attr);
             append(o, ", extern_: ");
             opt_span(o, g.extern_);
+            if g.queue {
+                append(o, ", queue: true");
+            }
             append(o, ", owner: ");
             opt_ident(o, c, g.owner);
             append(o, " })");
@@ -1409,7 +1412,7 @@ fn expr(o: *String, c: Ctx, i: i64) {
         }
         ExprKind.WaitChange(w) => {
             let x = c.a.waits[w];
-            append(o, "WaitChange(WaitChange { reg: ");
+            append(o, "WaitChange(WaitChange { ", if x.queue { "queue" } else { "reg" }, ": ");
             expr(o, c, x.reg);
             append(o, ", from: ");
             opt(o, c, x.from, expr);
