@@ -25333,3 +25333,84 @@ characters, shortened in the IR) are the PC's too and older than this branch.
 - **M5, the editor**: package.json's four target lists, and util.js, debug.js, tasks.js, language.js
   and extension.js, name x86_64-linux as the host's target.
 - **On a Mac nothing limits a compiler's memory** in the tests: a runaway one would fill the machine.
+
+## 158. MAC5: the VS Code extension on a Mac (2026-12-24)
+
+Step M5 of the macOS port, on branch mac5 from mac3 (65650add). Extension 0.18.0. No change to klc,
+lib/ or the runtime.
+
+### 158.1 What the extension does
+
+It runs where the files are, so "this machine" is `process.platform` there: `util.hostTarget()` is
+arm64-macos on a Mac (an Intel build of VS Code under Rosetta says x64, so the processor isn't asked)
+and x86_64-linux otherwise. With VS Code on a Mac connected to the PC by Remote-SSH the extension runs on
+the PC and everything is the PC's; `"extensionKind": ["workspace"]` now says so in package.json (it was
+already VS Code's rule for an extension with a `main` and no `extensionKind`).
+
+- **The target.** `kl.target`'s default was x86_64-linux, which a Mac can't use, and a setting's
+  default can't depend on the machine. It is now `auto`: this machine for checking, Run, Run tests
+  and Debug; klausscpu-linux for **Build**, as plain `klc build` (§157.3). `auto` is accepted in a task and a
+  launch configuration too, and the configurations the extension offers use it.
+- **A change on the PC as well**: Kl: Build with no target set built for x86_64-linux and now builds
+  for the board. The task's first line says so and names the other choice. A target that is set means what
+  it did.
+- **The other computer's target** (a launch.json from the PC opened on a Mac): Run, Run tests and Debug use
+  this machine; Debug says so in the Kl output. Build and the checker take it as it is.
+- **No KlaussCPU clang**: Build shows klc's own message (§157.3); a debug start puts its first line in
+  the notification, with what to do.
+- **lldb-dap** for a Mac's own programs: `kl.lldbDapPath`, else `xcrun -f lldb-dap` (Xcode 16 or later, or its
+  command-line tools), else PATH's. Not klausscpu-llvm's, which is for KlaussCPU's targets: macOS
+  lets Apple's signed debugserver debug.
+- **OUT.dSYM** lies beside the program in `.kl-build/arm64-macos/`, where lldb looks; the Kl output says when it
+  is missing.
+- **klc not found**: one message, from the language server, the commands and Debug: where it was
+  looked for (the setting, PATH, the checkout recorded at install) and what to do. A klc built for another
+  kind of machine is named as that.
+
+editors/install-vscode.sh runs in macOS's bash 3.2 and finds the `code` inside Visual Studio Code.app when PATH
+has none.
+
+### 158.2 Tests
+
+- **editors/vscode-test/test-host.js** (new, in run.sh): the extension with a fake platform, processor,
+  files, programs and vscode, as a Mac and as the PC: tasks, the server's target, package.json's
+  lists, debug configurations, the messages, the status bar and the picker. Three faults put in on
+  purpose (the host by processor, Build for the machine, the other computer's target kept) are found.
+- **A fault of the two harnesses**: a failed check printed and then hung (gjs doesn't leave its loop on `exit` in a
+  promise's callback). They now end with status 1 or 2.
+
+### 158.3 Checks
+
+**On the PC.** The klc under test is this tree's own (`bootstrap/build.sh`; the fixed point holds).
+
+- Unit tests: 100, 13 and 64 passed.
+- `run.sh`: its end-to-end part fails at "diagnostics of a good file", as before this branch
+  (tests/lsp/sample.kl has a lint; pf2 sets `kl.lint` false in the harness). With pf2's e2e.js the same
+  extension passes all 61 checks, among them breakpoints through lldb-dap on the PC and on the emulator.
+- `klc fmt --check docs editors` is clean. Chapter 22's program is still at line 550 and its 8 stored
+  answers hold: no record changed.
+- The suite's `debug` part (lldb and kl_lldb.py on the PC and the emulator, chapter 22's program): 40 passed.
+  The rest of the suite and the other gates weren't run.
+
+**On the Mac** (macOS 27, inside ~/kl-port/m5, with mac3's klc from ~/kl-port/m3):
+
+- The task command lines the extension makes for a Mac, in a file name with a space, a quote and
+  an accent: Run (plain, with arguments, checked, from an x86_64-linux target), Run tests, one test,
+  the tests of a board target, Build for arm64-macos. Build with `auto` ends in klc's message.
+- `klc build -g` twice into `.kl-build/arm64-macos/`: the .dSYM is where the extension looks, has the program's UUID
+  and names the .kl file.
+- `klc lsp` with the extension's requests: diagnostics, hover, definition (into the library's copy too),
+  formatting, an edit, shutdown.
+- install-vscode.sh, with a stand-in for `code` and its application, and a HOME inside m5: with and without
+  a klc, `--dry-run`, an old hand-copied extension moved aside.
+- `xcrun -f lldb-dap` finds Xcode's. kl_lldb.py parses in the system's Python 3.9.
+
+**Not tried**: VS Code on a Mac, and any debugging session there (macOS asks for a permission).
+The emulator on a Mac (klausscc and klausscpu-llvm aren't there).
+
+### 158.4 Left
+
+- The steps to try by hand on the Mac: install, Run, Run tests, Debug, then a Remote-SSH window (the guide's
+  chapter 22, "On a Mac").
+- A clean checkout still can't build klc on a Mac before the reseed (§157.1).
+- After pf2 merges, run.sh should pass whole.
