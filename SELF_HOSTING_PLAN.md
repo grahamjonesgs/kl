@@ -26104,7 +26104,8 @@ From a clean tree of main's head, with its own build/klc:
    pf3.patch, commit it and run the script again: it goes on after commit 1.
 3. `bootstrap/build.sh`, then `python3 klk/tools/sh6.py sites`, committed (two lines move).
 4. The review, then gates.sh. Stored records in their own commit. main's own records must be
-   complete before this. `--against` the klc of before; unitproof.py for unitgold.
+   complete before this. `--against` the klc of before; unitproof.py for unitgold. TMPDIR not under
+   ~/.cache: it has more folders than a rename without a .git reads (50,000), and two lsp tests fail there.
 5. Remove klk/tools/pf3. Install the editor's klc and grammars for Graham (§155.5 item 10).
 
 ### 161.4 Departures
@@ -26144,10 +26145,10 @@ fields in 41 files. The seed: 72 s, 11,747,164 bytes. unusedpub.py: every `pub` 
 (these three on the first tree).
 
 Records, sampled with the klc of before and after (one in ten of expect.py and lspgold.py, one in five of
-lint, one in 25 of frozen.py, all of unitgold; every changed test by name): **no test fails its own
-lines**. What changes is what §155.5 item 7 foresaw, scaled up:
+lint, one in 25 of frozen.py, all of unitgold; every changed test by name). What changes is what §155.5 item 7 foresaw, scaled up:
 
-- expect.py some 400, mostly `doc`; lspgold.py some 400 (hover, completion, digests); lint a few dozen.
+- expect.py some 400, mostly `doc`; lspgold.py some 400 (hover, completion, digests). The other
+  families were run in full on the final tree: §161.6.
 - unitgold 193 of 777, not foreseen: `pub ` in lib/ moves the positions in its dumps. unitproof.py: 192
   differ in positions only; one message is now "its fields are private".
 - frozen.py: a few, from changed library comments and rewritten tests. The frozen programs keep open fields.
@@ -26155,4 +26156,34 @@ lines**. What changes is what §155.5 item 7 foresaw, scaled up:
 - The IR of programs that weren't edited doesn't change. (It did in the first rehearsal: one comment line
   added to lib/os.kl moved every panic position after it. The patch now keeps lib/'s line numbers.)
 
-@@
+### 161.6 The review (2026-12-24: go after fixes)
+
+- **M1.** Tests whose errors or pages *disappear* when a field is private. convert.py follows errors that
+  appear, so it can't see them. modules_private_type, sh2c2b_pip and the doc tests' programs got `pub` on
+  those fields. Looked for more by comparing what `check` and `lint` say with the klc of before and after
+  for every .kl file of tests/, examples/ and klk/tools: no other test loses an error by accident. One more
+  broke, tests/fail/rev_fail (its line quoted a library type's fields), and doc unit's
+  lt2_builtin_links_call_form would have passed while testing nothing.
+- **M2, m1.** flagday.sh stops on a failed or crashed conversion and on a failed unusedpub.py (tried with
+  stubs), refuses staged changes, and runs again after commit 1. **m2.** unitproof.py needs a dump from both.
+- **M3.** tests/run/os_pipe makes its Files through a raw pointer, not /dev/fd. Not run on the board.
+- **m3, m4 and the nits.** README, lib/text.kl, chapters 13 and 16, collect.kl's comment. lt2_f_h01,
+  viewadapters_impls, lt2_f_v10 and v11 keep bodies that build nothing: a program can't build those types.
+- **m5.** "No test fails its own lines" had come from expect.py, which checks a program's own lines where
+  it runs or lints it, but not tests/fail's `// error:` lines. Now checked: all 1,693 of tests/fail pass.
+
+flagday.sh was run again on int20 at 300cb5c9 with the final patch. On that tree, with an -O2 klc:
+
+| check | result |
+|---|---|
+| the new klc on klk's two programs, `lint -D warnings` | clean |
+| expect.py `build`, `run`, `test`, `doctest`, `lint`, `lintfix`, `lintrun`, whole | no job fails its own lines; the records that change are the edited tests', the private fields' tests', the new keys of chapters 13 and 21 and of README, and messages that list a library type's fields |
+| the same: IR digests of tests/run, tests/hw, examples | change for 4 programs, all edited: os_command_bad_fields, os_file_empty, os_pipe, text_helpers |
+| suite: rev_fail, klc doc, doc unit, modules_private, os_pipe, klctest, fmt unit | pass |
+| suite: lsp (90 jobs, the scripted session among them) | pass; the two of rename without a .git only with a TMPDIR outside ~/.cache, before PF3 too |
+| suite, on int20 at 87629268: modules, sh2c2b_pip, os_, private_fields, folders, traits_, lt2_f, viewadapters, lt2w_s24, lt2w_s16, text_, gtraits_, dyn_modules, iter, chapters 5, 13, 15, 16 and 21, debug, klc fmt | pass |
+
+lib/prelude.kl as a program of its own is refused before and after; its record changes (17 more messages).
+
+**Not run**: the whole suite, selfcheck, props, applyfix, a whole lspgold.py, frozen.py, or expect.py `doc`,
+bootstrap/build.sh on this tree, the board and a Mac.
