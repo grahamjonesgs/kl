@@ -2506,8 +2506,9 @@ def main():
             if k not in keys and (full or k in a.update_keys):
                 stale[k] = s_
     if full and set(fams) >= set(FAMILIES):
-        # (A Mac's own record of a job that is gone. The lint families' are left to a Mac.)
-        stale.update({k: MAC_SHARD for k in mac if k not in keys and not k.startswith('lint')})
+        # (A Mac's own record of a job that is gone. The lint families' are left to a Mac. One with a common
+        # record too goes with it, below.)
+        stale.update({k: MAC_SHARD for k in mac if k not in keys and k not in stale and not k.startswith('lint')})
     if a.against and changes:
         texts = gold.against(a, 'expect.py', [(k, jobs_by_key[k]) for k in changes], lambda c, j, tag: run_full(a, c, j, tag), a.against, a.compiler)
         for k, t in texts.items():
@@ -2524,9 +2525,12 @@ def main():
                 print(f'expect.py: {k}: not stored: this record is updated on the PC')
         accepted = ours
         changes = {k: (MAC_SHARD, c[1], {}) for k, c in changes.items()}
+    mac_too = False
     for k in accepted:
         if k in stale:
             del stored[stale[k]][k]
+            if stored[MAC_SHARD].pop(k, None) is not None:
+                mac_too = True
             continue
         sh, lines, rs = changes[k]
         stored[sh][k] = lines
@@ -2534,6 +2538,8 @@ def main():
     if accepted:
         for s_ in sorted({changes[k][0] if k in changes else stale[k] for k in accepted}):
             write_shard(s_, stored[s_])
+        if mac_too:
+            write_shard(MAC_SHARD, stored[MAC_SHARD])
         if any(k in changes and changes[k][2] for k in accepted):
             # (Not on a Mac. In suite.rs's order, so `KL_BLESS_IR=1 cargo test --manifest-path tests/Cargo.toml` writes the same file.)
             write_sums(sum_order, sums)

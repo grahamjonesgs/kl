@@ -119,11 +119,11 @@ build/klc test --doc prog.kl                      # run the doc comments' exampl
 build/klc gen-board ../klaussCPU/MMIO_MAP.md lib/board.overrides > lib/board.kl
 ```
 
-**The Kl klc** (SH6h, SELF_HOSTING_PLAN §76). `bootstrap/build.sh` needs xz,
-python3 and the host clang, no Rust: it builds the compiler of the committed
-seed (`bootstrap/klc-seed.bc.xz`, LLVM bitcode of an earlier klc at both
-targets, with `bootstrap/SEED`), which builds this tree's compiler (klk/main.kl),
-which builds itself; the two must give the same IR at both targets (the
+**The Kl klc** (SH6h, SELF_HOSTING_PLAN §76). `bootstrap/build.sh` needs xz
+(or python3's lzma), python3 and the host clang, no Rust: it builds the compiler of the committed
+seed (`bootstrap/klc-seed.bc.xz`, LLVM bitcode of an earlier klc at each
+hosted target, with `bootstrap/SEED`), which builds this tree's compiler (klk/main.kl),
+which builds itself; the two must give the same IR at each target (the
 fixed point), and the second is installed as `build/klc`, with the tools
 (`fmt`, `doc`, `lsp`, `gen-board`, `test --doc`: klk/tools.kl) as
 `build/klc-tools` beside it. `klc fmt|doc|lsp|gen-board` and `klc test
@@ -145,7 +145,7 @@ those variables.
   in git at seed 2's source commit (the tags `seed-1`, `seed-2` name each seed's source commit).
   `bootstrap/build.sh --verify-seed` checks the chain in one command: seed 1 rebuilt by the Rust klc of its
   commit (built by cargo at the tag), seed 2 by seed 1's chain at its commit, and seed 2 by itself; each
-  must be the committed module at both targets, as one LLVM's llvm-dis shows the two (so a newer LLVM than
+  must be the committed module at each target it has, as one LLVM's llvm-dis shows the two (so a newer LLVM than
   the seed's still verifies it; SEED records the exact llvm-as builds, rustc and the klausscpu-llvm commit).
   `bootstrap/reseed.sh --with build/klc` makes a new seed when the compiler's source wants a
   language feature the seed's compiler lacks (one merge adds the feature,
@@ -3379,9 +3379,11 @@ ssh root@board 'cd /data && tar xzf kl-native.tar.gz && sh kl-native/check.sh'
 
 ## klc on a Mac (Apple silicon)
 
-klc builds itself on a Mac (macOS 14 or later, Apple silicon) from a clean checkout, and makes
-programs for it (`arm64-macos`). It needs Apple's command-line tools (`xcode-select --install`: they
-have clang and python3) and nothing else; xz isn't needed.
+klc builds itself on a Mac (Apple silicon) from a clean checkout, and makes programs for it
+(`arm64-macos`). It needs Apple's command-line tools (`xcode-select --install`: they have clang and
+python3) and nothing else; xz isn't needed. It was tested on macOS 27.3 with Apple clang 21 (Xcode 27),
+and on no older version: an older clang may not read the seed's bitcode, and `bootstrap/build.sh` then
+says so (`clang --version` gives yours).
 
 ```
 bootstrap/build.sh                          # build/klc and build/klc-tools, from the seed (about 2 minutes)

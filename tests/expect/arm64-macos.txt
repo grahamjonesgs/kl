@@ -6,6 +6,7 @@
 exit 133
 err| before
 err| C returned
+
 == test --doc tests/doc/outcomes/outcomes.kl
 status 1
 out| ok    passes (outcomes.kl:9)
@@ -130,6 +131,7 @@ err|   |                               ^^^^^
 err|   = note: the value goes to the arm above
 err|   = help: if the ranges are meant to be apart, end the one above with `..` (`a..b` leaves out b)
 dir unchanged
+
 == test --doc tests/doc/outcomes/outcomes.kl (stray doctest files)
 status 1
 out| ok    passes (outcomes.kl:9)
@@ -254,6 +256,7 @@ err|   |                               ^^^^^
 err|   = note: the value goes to the arm above
 err|   = help: if the ranges are meant to be apart, end the one above with `..` (`a..b` leaves out b)
 dir unchanged
+
 == test --doc tests/doc/outcomes/outcomes.kl --checked
 status 1
 out| ok    passes (outcomes.kl:9)
@@ -392,6 +395,7 @@ err|   |                               ^^^^^
 err|   = note: the value goes to the arm above
 err|   = help: if the ranges are meant to be apart, end the one above with `..` (`a..b` leaves out b)
 dir unchanged
+
 == test --doc tests/doc/outcomes/outcomes.kl --leak-check
 status 1
 out| ok    passes (outcomes.kl:9)
@@ -530,6 +534,7 @@ err|   |                               ^^^^^
 err|   = note: the value goes to the arm above
 err|   = help: if the ranges are meant to be apart, end the one above with `..` (`a..b` leaves out b)
 dir unchanged
+
 == test --doc tests/doc/outcomes/outcomes.kl --mmio mock
 status 1
 out| ok    passes (outcomes.kl:9)

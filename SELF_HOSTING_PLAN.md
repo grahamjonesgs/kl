@@ -25290,9 +25290,11 @@ A checked build keeps every block in a table sorted by address, and adds to its 
 addresses mostly grow. macOS's don't: each allocation moved half the table, and
 tests/run/autodrop_list_long.kl (three million blocks; 0.3 s on Linux) didn't end in 100 s. On macOS
 a checked build now cuts its blocks from one 64 GiB reservation, in order (klrt.c `arena_get`; it
-gives nothing back anyway). Nothing changes on Linux or bare metal. cabi.kl reserves `mmap` there, the
-five names Apple's clang calls by itself (`__stack_chk_fail` and the like, §152.2), and
-`__chkstk_darwin` in a program that loads the process family.
+gives nothing back anyway). Linux and bare metal behave as before: the object is the same without
+`--checked`, and with it one store of 0 moved. cabi.kl reserves `mmap` there, the five names Apple's
+clang calls by itself (`__stack_chk_fail` and the like, §152.2), the two it makes of Kl code
+(`memset_pattern16` of a fill loop, `__exp10` of 10.0's `powf`), and `__chkstk_darwin` in a program
+that loads the process family.
 
 ### 157.6 Results
 
@@ -25333,3 +25335,21 @@ characters, shortened in the IR) are the PC's too and older than this branch.
 - **M5, the editor**: package.json's four target lists, and util.js, debug.js, tasks.js, language.js
   and extension.js, name x86_64-linux as the host's target.
 - **On a Mac nothing limits a compiler's memory** in the tests: a runaway one would fill the machine.
+
+### 157.9 The review's fixes
+
+- **m1**: tests/fmtunit.rs looks for "internal error" anywhere on stderr again, except in a source line
+  that a syntax error quotes (`5 | TEXT`): one of fuzz_mutations' inputs is refused with the words in its
+  own text, on the PC too. The repository's `klc fmt --check` must exit 1.
+- **m2**: `--verify-seed` compares each seed's `part-` lines with the targets of its source commit
+  (klk/targets.kl there) before any chain work, and stops when one is missing.
+- **m3**: `memset_pattern16` and `__exp10` can't be exported at arm64-macos. The suite's test builds a
+  program of fills and of 10.0's `powf`, and asks that both be called there. Apple clang 21 fills 2, 4, 8
+  and 16-byte elements with memset_pattern16 alone (no memset_pattern4 or 8), at -O1 to -O3.
+- **m4**: README names the macOS and the clang tested, and claims no older one; a failed c0 says
+  which LLVM made the seed and which clang this is.
+- **Nits**: expect.py removes a gone job's common and Mac records in one update; the C ABI job asks for
+  2,000 signatures and 100,000 scalars, and abi.py stops what hangs after 600 s.
+- **Found, not changed**: at -O1 and above clang makes `bcmp` of a `memcmp` compared with 0, on x86_64 and
+  on KlaussCPU, and cabi.kl doesn't reserve `bcmp`: a program that exports its own takes the place of
+  `==` on strings, without a word. It is older than the Mac work.

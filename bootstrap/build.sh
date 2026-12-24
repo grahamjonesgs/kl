@@ -48,7 +48,8 @@
 #         a klc already built in a checkout of the tag: `git worktree add DIR seed-1`, then
 #         `cargo build --release` in DIR and `--rust-klc DIR/target/release/klc`; a Kl klc is
 #         refused: one with klc-tools or BUILD-INFO beside it, or without rustc's library in it),
-#         whose --emit-ll at both targets must be the seed (the diverse check);
+#         whose --emit-ll at the seed's targets must be the seed (the diverse check);
+#   - each seed in SEED has a part for every target its source commit's klc makes its seed for;
 #   - in each seed's check, the seed's runtime (its klrt.c.xz) must be runtime/klrt.c at its source
 #     commit, and its tag `seed-N`, where this clone has it, the commit bootstrap/SEED gives
 #     (without the tag the commit is used, and a note says so: `git fetch --tags`).
@@ -73,7 +74,7 @@
 #
 # Needs: xz (or python3's lzma), python3 (libpin.py's check, the sources' digest), /usr/bin/time, a
 # host clang (KLC_CLANG, else clang) that reads the seed's bitcode for HOST (its LLVM no older than
-# SEED's `llvm-HOST`; on a Mac Apple's command-line tools, version 21 or later, are enough); for --verify-seed git, cargo (seed 1's Rust klc, built at the tag seed-1;
+# SEED's `llvm-HOST`; on a Mac the clang of Apple's command-line tools, tested with version 21); for --verify-seed git, cargo (seed 1's Rust klc, built at the tag seed-1;
 # not with --rust-klc) and, per target, an LLVM's llvm-as and llvm-dis (the
 # same directory) that read that target's seed: x86_64-linux's and arm64-macos's beside the host clang, or
 # KLC_LLVM_AS_X86 (an llvm-as; llvm-dis beside it); klausscpu-linux's in
@@ -132,8 +133,8 @@ seed_entries() {
     awk -v n="$1" '$1 == "seed" { cur = $2 } cur != "" && (n == 0 || cur < n) && NF'
 }
 
-# seed_targets N: the targets seed N has a part for (arm64-macos since the first seed made from a
-# source that knows it).
+# seed_targets N: the targets seed N has a part for, as SEED says (arm64-macos since the first seed
+# made from a source that knows it; --verify-seed checks that none is missing).
 seed_targets() {
     awk -v n="$1" '$1 == "seed" { cur = $2 } cur == n && sub(/^part-/, "", $1) { print $1 }' "$REPO/bootstrap/SEED"
 }
@@ -204,7 +205,7 @@ chain() {
     echo "bootstrap: seed $n (source $(seed_field "$n" commit | cut -c1-12)), in $W"
     # The seed's bitcode (HOST's part of the archive) and runtime, checked against SEED.
     if ! seed_targets "$n" | grep -qx "$HOST"; then
-        die "seed $n has no $HOST part (bootstrap/SEED): it was made before klc had that target, so this checkout can't be built from it on this machine. Take a checkout with a newer seed, or make one on the PC: bootstrap/reseed.sh"
+        die "seed $n has no $HOST part (bootstrap/SEED): it was made before klc had that target, or its part-$HOST line is missing, so this checkout can't be built from it on this machine. Take a checkout with a newer seed, or make one on the PC: bootstrap/reseed.sh"
     fi
     unpack_part "$n" "$HOST" "$REPO/bootstrap" "$W/seed.bc" || exit 1
     f=$(seed_field "$n" klrt)
@@ -219,7 +220,11 @@ chain() {
         # MACOS_TARGET.)
         on_mac && AS=(-target arm64-apple-macosx14) || AS=()
         run c0 "$CLANG" ${AS[@]+"${AS[@]}"} -O2 -Wno-unknown-warning-option -Wno-gcc-install-dir-libstdcxx -Wno-override-module \
-            "$W/seed.bc" "$W/seed-klrt.c" -o "$W/c0" -DKL_PROCESS -DKL_MMIO_MOCK -lm || exit 1
+            "$W/seed.bc" "$W/seed-klrt.c" -o "$W/c0" -DKL_PROCESS -DKL_MMIO_MOCK -lm || {
+            echo "    (the seed's bitcode is LLVM $(seed_field "$n" "llvm-$HOST")'s: a clang older than that may not read it, with \"Invalid record\" or \"Unknown attribute\"."
+            echo "    This one is $("$CLANG" --version 2> /dev/null | head -n 1).$(on_mac && echo " On a Mac it was tested with Apple clang 21, Xcode 27's: update the command-line tools."))"
+            exit 1
+        }
         echo "c1: this tree's compiler, by the seed's"
         run c1 "$W/c0" build --target "$HOST" klk/main.kl -o "$W/c1" || exit 1
         echo "c2 and IR_b: by c1"
@@ -590,6 +595,12 @@ while [ "$n" -ge 1 ]; do
     c=$(seed_field "$n" commit)
     [ -n "$c" ] || die "bootstrap/SEED's seed $n has no commit"
     need "$c^{commit}" "seed $n's source commit $c"
+    # (A part SEED doesn't name is compared with nothing below: MAC3's review, m2.)
+    mkdir -p "$V/at-$n/klk"
+    git -C "$REPO" show "$c:klk/targets.kl" > "$V/at-$n/klk/targets.kl" 2> /dev/null
+    want=$(ir_targets "$V/at-$n" | tr ' ' '\n' | sort)
+    have=$(seed_targets "$n" | sort)
+    [ "$have" = "$want" ] || die "--verify-seed: bootstrap/SEED's seed $n has parts for$(printf ' %s' $have), and its source commit ${c:0:12} makes them for$(printf ' %s' $want)"
     if [ "$n" != "$newest" ]; then
         nc=$(seed_field $((n + 1)) commit)
         for f in "$(seed_field "$n" archive)" "$(seed_field "$n" klrt)"; do

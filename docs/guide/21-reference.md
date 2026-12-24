@@ -1369,7 +1369,7 @@ klc lint  --list | --explain NAME | --names
 | `FILE.c` | a C file to compile with the target's clang and C library and link (chapter 16) |
 | `-l NAME`, `-lNAME` | link the library NAME (on bare metal, picolibc's) |
 | `-o OUT` | the output (default: the input without `.kl`, or `.ll` with `--emit-ll`; `-` writes IR to stdout) |
-| `--target` | `x86_64-linux`, `klausscpu-linux` (default), `klausscpu-none` |
+| `--target` | `x86_64-linux`, `arm64-macos`, `klausscpu-linux` (default), `klausscpu-none` |
 | `--mmio` | `linux` (the kernel driver; the default for `klausscpu-linux`) or `mock` (the default for `x86_64-linux` and `arm64-macos`, which has only it). Not for bare metal |
 | `--emit-ll` | write LLVM IR instead of an executable (C files and `-l` aren't used) |
 | `-g` | debug information (DWARF) for lldb and gdb; makes `-O0` the default level (chapter 22) |

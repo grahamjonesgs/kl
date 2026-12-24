@@ -235,9 +235,10 @@ pub fn process_libc() -> [34]str {
 }
 
 /// What the runtime calls on macOS besides `runtime_libc` (klrt.c's `__APPLE__` parts and what
-/// clang makes of them; Linux's names stay refused there).
-pub fn macos_libc() -> [12]str {
-    ["__error", "__stack_chk_fail", "__stack_chk_guard", "__stderrp", "__stdoutp", "_tlv_bootstrap", "bzero", "getpid", "mmap", "pthread_main_np", "pthread_threadid_np", "read"]
+/// clang makes of them; Linux's names stay refused there), and what Apple's clang makes of Kl code:
+/// `memset_pattern16` of a loop that fills 2, 4, 8 or 16-byte elements, `__exp10` of 10.0's `powf`.
+pub fn macos_libc() -> [14]str {
+    ["__error", "__exp10", "__stack_chk_fail", "__stack_chk_guard", "__stderrp", "__stdoutp", "_tlv_bootstrap", "bzero", "getpid", "memset_pattern16", "mmap", "pthread_main_np", "pthread_threadid_np", "read"]
 }
 
 /// The same besides `process_libc`, in a program that loads one of the process family.

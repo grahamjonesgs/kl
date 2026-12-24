@@ -1250,9 +1250,12 @@ fn runtime_host() -> Result<(), String> {
 /// the two programs; SELF_HOSTING_PLAN §150), for this machine's C ABI. (`abi.py --checked`, `-O 0`
 /// and `--seed N` are for a change of lower.kl's `c_sig`.)
 fn c_abi() -> Result<(), String> {
+    // (abi.py stops a compiler or a program that hangs.)
     let o = Command::new("python3").arg(crate::repo().join("tests/abi/abi.py")).args(["--klc", klc_path()]).output().map_err(|e| format!("can't run python3: {e}"))?;
     let out = show(&o.stdout);
-    if !o.status.success() || !out.contains(" scalars checked, 0 wrong") {
+    // Its last line: `N signatures, M scalars checked, 0 wrong`; about 2,300 and 126,000.
+    let counts: Vec<u64> = out.lines().last().unwrap_or("").split(|c: char| !c.is_ascii_digit()).filter_map(|w| w.parse().ok()).collect();
+    if !o.status.success() || !out.contains(" scalars checked, 0 wrong") || counts.len() != 3 || counts[0] < 2000 || counts[1] < 100_000 {
         return Err(format!("status {:?}\n{out}{}", o.status.code(), show(&o.stderr)));
     }
     Ok(())
@@ -1684,7 +1687,7 @@ fn runtime_symbols_reserved() -> Result<(), String> {
     // SELF_HOSTING_PLAN §152.2) are refused as exports at arm64-macos, the second list only in a
     // program that loads the process family, and free at x86_64-linux.
     {
-        let always = ["__error", "__stack_chk_fail", "__stack_chk_guard", "__stderrp", "__stdoutp", "_tlv_bootstrap", "bzero", "getpid", "mmap", "pthread_main_np", "pthread_threadid_np", "read"];
+        let always = ["__error", "__exp10", "__stack_chk_fail", "__stack_chk_guard", "__stderrp", "__stdoutp", "_tlv_bootstrap", "bzero", "getpid", "memset_pattern16", "mmap", "pthread_main_np", "pthread_threadid_np", "read"];
         let process = ["__chkstk_darwin", "_NSGetExecutablePath", "getppid", "kevent", "kqueue", "pthread_create", "pthread_detach", "pthread_sigmask", "realpath"];
         let body: String = always.iter().chain(&process).map(|s| format!("export fn {s}() {{}}\n")).collect::<String>() + "fn main() {}\n";
         let f = dir.join("exports-macos.kl");
@@ -1706,8 +1709,16 @@ fn runtime_symbols_reserved() -> Result<(), String> {
     // and compiler-rt's soft float on KlaussCPU), the undefined symbols of
     // f64 programs' objects at -O0 and -O2, can't be exported either.
     let root = crate::repo();
+    // (And a program of fills and of 10.0's `powf`, of which Apple's clang makes calls of its own:
+    // `memset_pattern16`, `__exp10`.)
+    let fills = dir.join("fills.kl");
+    let fill = |t: &str, v: &str| format!("fn fill_{t}(a: []{t}) {{ for i in 0..a.len {{ a[i] = {v}; }} }}\nexport fn use_{t}(p: *raw {t}, n: i64) {{ fill_{t}(unsafe {{ p[..n] as []{t} }}); }}\n");
+    let text = "struct Pair { a: i64, b: i64 }\n".to_string() + &fill("i16", "291") + &fill("i32", "19088743") + &fill("i64", "81985529216486895") + &fill("f64", "1.5") + &fill("Pair", "Pair { a: 7, b: 9 }")
+        + "export fn ten(x: f64) -> f64 { let t: f64 = 10.0; t.powf(x) }\nfn main() {}\n";
+    std::fs::write(&fills, text).unwrap();
+    let fills = fills.to_str().unwrap();
     let mut fsyms: Vec<String> = Vec::new();
-    for prog in ["tests/run/float_methods.kl", "tests/run/float_exact.kl", "tests/run/float_basics.kl", "examples/sensor_maths.kl"] {
+    for prog in [fills, "tests/run/float_methods.kl", "tests/run/float_exact.kl", "tests/run/float_basics.kl", "examples/sensor_maths.kl"] {
         for (target, cc, triple) in [(HOST_TARGET, PathBuf::from("clang"), if cfg!(target_os = "macos") { "arm64-apple-macosx14" } else { "x86_64-unknown-linux-gnu" }), ("klausscpu-none", bin.join("clang"), "klausscpu-unknown-elf")] {
             if target != HOST_TARGET && !cc.exists() {
                 continue;
@@ -1734,6 +1745,9 @@ fn runtime_symbols_reserved() -> Result<(), String> {
     // (`floor` is an instruction on arm64.)
     if !fsyms.iter().any(|s| s == "sin") || !(cfg!(target_os = "macos") || fsyms.iter().any(|s| s == "floor")) {
         return Err(format!("the f64 programs' objects don't call libm: {fsyms:?}"));
+    }
+    if cfg!(target_os = "macos") && !["memset_pattern16", "__exp10"].iter().all(|n| fsyms.iter().any(|s| s == n)) {
+        return Err(format!("the program of fills doesn't call memset_pattern16 and __exp10: {fsyms:?}"));
     }
     let prog: String = fsyms.iter().map(|s| format!("export fn {s}() {{}}\n")).collect::<String>() + "fn main() {}\n";
     std::fs::write(&f, prog).unwrap();
