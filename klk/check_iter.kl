@@ -337,7 +337,7 @@ impl Ck {
                     return Some(self.seq_fail(d, args, span));
                 }
             }
-            arg = self.mk(hir.ExprKind.Slice(recv, None, None, false), want, bspan);
+            arg = self.mk(hir.ExprKind.Slice(recv, hir.WHOLE), want, bspan);
         } else {
             arg = self.fit(recv, want, bspan, Dest { kind: DestKind.Arg, a: m.clone(), b: format("self"), ty: 0 });
         }
@@ -526,7 +526,7 @@ impl Ck {
                 return Some(self.err(span));
             }
             let st = self.g.tys.mk(Type.Slice(elem, View.Mut));
-            recv = self.mk(hir.ExprKind.Slice(x, None, None, false), st, bspan);
+            recv = self.mk(hir.ExprKind.Slice(x, hir.WHOLE), st, bspan);
         }
         let params = self.g.funcs[fid].params.clone();
         let ret = self.g.funcs[fid].ret;

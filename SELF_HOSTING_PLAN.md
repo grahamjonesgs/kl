@@ -25903,3 +25903,116 @@ tests/lsp/folders_fields with its session, tests/fail/ffi_names_clang, tests/run
 Chapter 14 has "On a Mac" at its end (what holds there, `--target arm64-macos`, Linux's error
 numbers, the mock); `arm64-macos` is in chapter 1's targets, chapter 16's and chapter 21's toolchain
 tables. MAC3 had done chapter 21's options and `KLC_HOST`.
+
+## 160. MEM1: klc's memory on its own source, 121 → 101 MB (2026-12-24)
+
+Branch `mem1` (worktree ~/Documents/src/kl-mem1; scratch ~/.cache/kl-mem1-tmp), from int20 996ecd97.
+Sizes are KiB (`/usr/bin/time`'s %M). The ceiling (123,904) is unchanged; int20 was 2 to 3 MB under it.
+
+### 160.1 What was alive at the peak
+
+Measured with a preloaded library that keeps every live block with its call stack and lists them, with
+their resident pages, at each `KLK_PHASES` line. int20's klc on its own source, klausscpu-linux:
+
+| | end of checking | end of mono |
+|---|---|---|
+| HIR expressions (447,301, then 476,326, of 80 bytes) | 34,948 | 37,216 |
+| the HIR's other tables | 11,461 | 13,795 |
+| the syntax tree (its last chunk of expressions 3,540; statements 3,916, types 2,316, patterns 2,104, id lists 1,652, blocks 1,140) | 16,745 | 0 |
+| the sources: `read_file`'s Strings 7,705 (5,600 of text), line starts 1,513 | 9,464 | 15,068 (a second copy, `Program.texts`, 5,604) |
+| names, types, the merged module | 8,366 | 3,249 |
+| the functions and their locals | 6,372 | 6,272 (counted with the rest) |
+| symbols and maps | 3,891 | 454 |
+| lifetimes (`regions.of_fn`) | 3,159 | 3,159 |
+| the rest | 605 | 75 |
+| **alive** | **95,011** | **79,288** |
+| the process (RSS) | 114,704 | 118,972 |
+
+So the live data peaked at the end of checking, but the process peaked later, in the lowering
+(121,660). The gap is the heap's holes: a table that grows by doubling leaves its old blocks, and the
+tree's 17 MB, once freed, stayed with the C library. glibc raises its `mmap` threshold as large blocks
+are freed (§45.1), so most of klc's tables end up in its heap.
+
+**Why module folders cost 4 to 5 MB, and races.kl 3 MB.** Not their tables: it is their source text,
+which klc compiles. int19's klc and mf1's klc peak the same on int19's source; each branch's source
+costs the same with any of the four compilers:
+
+| klausscpu-linux, source of | int19 | mf1 (+1,559 lines) | hw-a (+1,000) | int20 (+2,844) |
+|---|---|---|---|---|
+| int19's klc | 116,268 | 118,976 | 119,172 | 122,528 |
+| mf1's klc | 116,356 | 121,600 | 119,720 | 120,484 |
+| hw-a's klc | 115,988 | 118,376 | 119,168 | 122,420 |
+| int20's klc | 116,800 | 120,424 | 119,392 | 120,872 |
+| int20's klc, `MALLOC_MMAP_THRESHOLD_=131072` | 101,600 | 102,344 | 102,152 | 103,776 |
+| **this branch's klc** | 99,908 | 101,308 | 101,016 | 101,732 |
+
+With glibc's threshold fixed (few holes) 1,000 lines cost about 0.8 MB; the rest of the 3 to 5 MB was
+holes, which moved by 1 to 3 MB with any change of the input.
+
+### 160.2 What changed
+
+One commit each; int20's source, the highest of four runs (which vary by about 1 MB):
+
+| | x86_64-linux | klausscpu-linux |
+|---|---|---|
+| int20 (996ecd97) | 120,256 | 121,460 |
+| 1. a HIR expression in 64 bytes, not 80 | 112,908 | 114,432 |
+| 2. one copy of the sources; the bridge moves the functions | 114,004 | 113,840 |
+| 3. the syntax tree's pages given back when it is freed | 107,360 | 107,596 |
+| 4. the HIR's tables reserved from the tree's lengths | 101,584 | 104,484 |
+| 5. a source's text without `read_file`'s unused room | **99,896** | **100,608** |
+
+1. **hir.kl `Expr`.** A few rare variants made every expression 80 bytes. A slice's bounds are out of line
+   (`Hir.bounds`, as `Hir.waits` are; `WHOLE` for `x[..]`), `RegAccess`'s bit numbers are `u8`, and
+   `AtomicOrder` is a `u8` enum (an enum without a tag type takes 8 bytes). A unit test holds the 64.
+2. **`Program.src`** is the run's `Source`, moved in at the bridge and back to `Driven.src` at each way
+   out of `stages` that gives results; `Program.texts` is gone. The bridge took each function by two
+   copies and now moves it. The peak didn't move with this commit alone (it was in the holes), but
+   5.6 MB less is alive from the bridge to the end, where the peak would be now.
+3. **`Ast.give_back`** (spill.kl `give_back_table`, SHM1's `madvise`) just before the tree is freed.
+4. **`Hir.reserve_for`**: room for 1.25 to 2.5 times the tree's lengths, so no table of the HIR grows
+   by doubling. Pages not touched cost nothing.
+5. **`Source.add`** copies a text whose String has more than an eighth of its room unused.
+
+Commits 3 and 4 depend on no C library: the board's musl gets them too. What the board gains wasn't
+measured (its peak is capped by its RAM, §45.9).
+
+### 160.3 Speed
+
+`perf stat`, seven interleaved runs, int20's source: user instructions 32.04 → 31.88 G (x86_64-linux)
+and 32.06 → 31.88 G (klausscpu-linux), −0.5%; the least cycles 15.1 → 14.4 G and 12.8 → 12.2 G (a loaded
+machine: read them as no slower).
+
+### 160.4 What is left, and its cost
+
+The end of checking and the lowering are level now (99,760 and 100,600), so more needs both.
+
+- **The tree's statements, patterns and blocks released body by body**, as `Exprs` are: about 7 MB off
+  the end of checking, nothing off the lowering. `Exprs` made generic, and some 100 indexed reads changed
+  to `at` (SHM2's parked branch did a version of it).
+- **`u32` for the HIR's id lists and the line starts**: about 1.8 MB, both peaks; casts at each reader.
+- **`Block.drops` and `Arm.drops` out of line** (24 bytes, nearly always empty; an id in their place): about 1 MB, both peaks.
+- **`regions.of_fn`'s records** (3.2 MB, fifteen small arrays a function): most functions have one or two
+  lifetimes and could share their records. Not looked into.
+- **A `mallopt` call** in the PC's runtime would hide the holes that are left (now 3 to 5 MB); not worth it.
+
+### 160.5 Checks
+
+Against int20's klc (996ecd97), outside the lock:
+
+| check | result |
+|---|---|
+| bootstrap/build.sh (seed, c1, c2, IR at three targets) | the fixed point holds |
+| stage 2's peak on this branch's source, by hand, two runs | 100,720 / 100,808 (x86_64 / klausscpu-linux; ceiling 123,904) |
+| klk/main.kl by both klcs: IR at both targets, dumps B, C, D | identical |
+| the 3,131 programs of tests/, examples/ and lib/: messages, exit and IR at three targets, `check --diag-keys`; one in four also `-g`, `--checked`, `--lib`, `--test`, `lint`, `dump-ide`; one in eight the dumps and `--fixes` | 0 differ |
+| lspgold sessions, gen, compl, multidoc, fault, one in ten (464 jobs) | both klcs give the same answers; the same 48 differ from the stored records (int20's records weren't stored yet) |
+| a `--leak-check` klc on klk/main.kl, both targets | 0 outstanding |
+| a `--checked` klc on one in ten of tests/run and tests/fail | no check failed, same messages and exits |
+| fmt; `lint -D warnings` on klk; `sh6.py sites` (the same 316, their line numbers regenerated); `rename_p9b.py --check`; unusedpub.py | clean |
+
+**Not run**: fixedpoint.sh itself (`--dumps --checked`), which waited behind three batches for the lock,
+and the other heavy gates; they come after int20 is on main.
+
+**Found, not changed**: a `--leak-check` klc leaves 3 allocations on four of the sampled programs
+(tests/run/autodrop_in_flight, autodrop_temps, closures_drop, lt2u_w11_wrap_drop_alive). int20's does too.

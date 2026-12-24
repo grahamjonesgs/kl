@@ -622,14 +622,15 @@ fn expr(h: *const Hir, t: *Tys, c: *const Cx, x: *Facts, e: i64) {
             }
         }
         ExprKind.AddrOf(p) => place(h, t, c, x, p),
-        ExprKind.Slice(b, lo, hi, _) => {
+        ExprKind.Slice(b, bs) => {
+            let r = h.bounds[bs];
             if global_root(h, t, b) >= 0 && is_array(t, h.exprs[b].ty) {
                 place(h, t, c, x, b);
             } else {
                 expr(h, t, c, x, b);
             }
-            opt(h, t, c, x, lo);
-            opt(h, t, c, x, hi);
+            opt(h, t, c, x, r.lo);
+            opt(h, t, c, x, r.hi);
         }
         ExprKind.Int(_) | ExprKind.Float(_) | ExprKind.Bool(_) | ExprKind.Str(_) | ExprKind.Local(_) | ExprKind.Null | ExprKind.EmptyGrowable | ExprKind.IrqDisable => {}
         ExprKind.Continue(_, _) | ExprKind.LayoutOf(_, _, _) | ExprKind.AssocConst(_, _, _) | ExprKind.RegRead(_) => {}

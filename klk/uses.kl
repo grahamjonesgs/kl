@@ -244,7 +244,10 @@ impl Walk {
             ExprKind.Retype(x) => self.expr(h, tys, x, if writable(tys, ty) { Ctx.Write } else { Ctx.Read }),
             ExprKind.Unsize(x) => self.expr(h, tys, x, c),
             ExprKind.BoxNew(x) => self.expr(h, tys, x, Ctx.Value),
-            ExprKind.Slice(b, lo, hi, _) => self.slice(h, tys, ty, b, lo, hi),
+            ExprKind.Slice(b, bs) => {
+                let r = h.bounds[bs];
+                self.slice(h, tys, ty, b, r.lo, r.hi)
+            }
             ExprKind.Len(x) => self.expr(h, tys, x, Ctx.Read),
             ExprKind.Cap(x) => self.expr(h, tys, x, Ctx.Read),
             ExprKind.Clone(x) => self.expr(h, tys, x, Ctx.Read),

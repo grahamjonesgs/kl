@@ -88,7 +88,10 @@ impl Source {
                 line_starts.push(i + 1);
             }
         }
-        self.files.push(File { path: path, text: text, base: base, line_starts: line_starts });
+        // (`os.read_file`'s String has up to half its room unused, and the texts are held to the
+        // end: an exact copy.)
+        let exact = if text.cap - text.len > text.len / 8 { text.clone() } else { text };
+        self.files.push(File { path: path, text: exact, base: base, line_starts: line_starts });
         base
     }
 

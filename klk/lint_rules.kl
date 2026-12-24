@@ -338,7 +338,7 @@ fn has_effect(p: *const Program, e: i64) -> bool {
             ExprKind.Call(_, _, _, _) | ExprKind.DynCall(_, _, _, _) | ExprKind.CallIndirect(_, _) => return true,
             ExprKind.Print(_, _) | ExprKind.Alloc(_) | ExprKind.BoxNew(_) | ExprKind.Panic(_) => return true,
             ExprKind.RegRead(_) | ExprKind.RegWrite(_, _) | ExprKind.RegCompound(_, _, _) | ExprKind.RegWait(_) => return true,
-            ExprKind.Index(_, _) | ExprKind.Slice(_, _, _, _) | ExprKind.Atomic(_, _, _, _) | ExprKind.Free(_) => return true,
+            ExprKind.Index(_, _) | ExprKind.Slice(_, _) | ExprKind.Atomic(_, _, _, _) | ExprKind.Free(_) => return true,
             ExprKind.IrqDisable | ExprKind.IrqRestore(_) | ExprKind.WaitShared(_) | ExprKind.WaitPoll(_) => return true,
             ExprKind.Deref(q) => {
                 if raw_ptr(p, p.hir.exprs[q].ty) {
@@ -3880,7 +3880,7 @@ fn base_of(p: *const Program, e: i64, wide: bool) -> i64 {
         ExprKind.AddrOf(b) => if wide { b } else { -1 },
         ExprKind.Retype(b) => if wide { b } else { -1 },
         ExprKind.Unsize(b) => if wide { b } else { -1 },
-        ExprKind.Slice(b, _, _, _) => if wide { b } else { -1 },
+        ExprKind.Slice(b, _) => if wide { b } else { -1 },
         _ => -1,
     }
 }

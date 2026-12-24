@@ -823,7 +823,7 @@ impl Ck {
         let vt = self.ty_of(v);
         let is_raw_t = self.g.tys.is_raw(target);
         if is_raw_t && self.raw_from(vt) == Some(target) {
-            let k = if self.g.tys.is_growable(vt) { hir.ExprKind.Slice(v, None, None, false) } else { hir.ExprKind.Retype(v) };
+            let k = if self.g.tys.is_growable(vt) { hir.ExprKind.Slice(v, hir.WHOLE) } else { hir.ExprKind.Retype(v) };
             return self.mk(k, target, span);
         }
         if let Type.Ptr(_, View.Raw) = self.g.tys.ty(vt) {

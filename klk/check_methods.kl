@@ -2633,7 +2633,7 @@ impl Ck {
             let p3 = self.mk(hir.ExprKind.Local(pl), pt, span);
             let d3 = self.mk(hir.ExprKind.Deref(p3), dt, span);
             let st = self.g.tys.mk(Type.Slice(elem, View.Mut));
-            let sl = self.mk(hir.ExprKind.Slice(d3, None, None, false), st, span);
+            let sl = self.mk(hir.ExprKind.Slice(d3, hir.WHOLE), st, span);
             let i4 = self.mk(hir.ExprKind.Local(il), types.I64, span);
             tail = self.helper_call(name.span, fid, gens, [elem][..], [sl, i4][..], span);
         } else {

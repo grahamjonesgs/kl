@@ -4065,7 +4065,10 @@ impl Lw {
             ExprKind.Print(args, to) => self.print_values(args, to, e.span),
             ExprKind.Field(_, _) => self.ex_field(id),
             ExprKind.Index(_, _) => self.ex_index(id),
-            ExprKind.Slice(base, lo, hi, inclusive) => self.slice(base, lo, hi, inclusive, id),
+            ExprKind.Slice(base, bs) => {
+                let r = self.p.hir.bounds[bs];
+                self.slice(base, r.lo, r.hi, r.inclusive, id)
+            }
             ExprKind.Len(_) => self.ex_len(id),
             ExprKind.If(c, then, els) => self.if_expr(c, then, els, e.ty),
             ExprKind.While(_, _) => self.ex_while(id),
@@ -4778,8 +4781,8 @@ impl Lw {
         var lo = 0;
         var width = 64;
         if acc.has_field {
-            lo = acc.lo;
-            width = acc.width;
+            lo = acc.lo as i64;
+            width = acc.width as i64;
         } else if let Some(s) = self.p.regs[acc.reg].read {
             width = s.width;
         }
@@ -4891,8 +4894,8 @@ impl Lw {
         var lo = 0;
         var width = 64;
         if acc.has_field {
-            lo = acc.lo;
-            width = acc.width;
+            lo = acc.lo as i64;
+            width = acc.width as i64;
         } else {
             let side = if from_shadow { self.p.regs[acc.reg].write } else { self.p.regs[acc.reg].read };
             if let Some(s) = side {
@@ -4961,8 +4964,8 @@ impl Lw {
         }
         var v = x.clone();
         if acc.has_field {
-            let lo = acc.lo;
-            let width = acc.width;
+            let lo = acc.lo as i64;
+            let width = acc.width as i64;
             let m: u64 = if width >= 64 { 0xFFFF_FFFF_FFFF_FFFF } else { (1 << width as u64) - 1 };
             let b = base.unwrap();
             let keep = self.vline();
@@ -6089,12 +6092,13 @@ impl Lw {
             }
             ExprKind.Match(x, _) => kids.push(x),
             ExprKind.StructLit(_, vs) => push_all(&kids, self.p.hir.items(vs)[..]),
-            ExprKind.Slice(b, lo_, hi_, _) => {
+            ExprKind.Slice(b, bs) => {
+                let r = self.p.hir.bounds[bs];
                 kids.push(b);
-                if let Some(x) = lo_ {
+                if let Some(x) = r.lo {
                     kids.push(x);
                 }
-                if let Some(x) = hi_ {
+                if let Some(x) = r.hi {
                     kids.push(x);
                 }
             }

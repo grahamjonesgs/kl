@@ -1332,7 +1332,7 @@ fn written_after(g: *Names, h: *const Hir, fs: []const check.Done, decl: Span, a
                 }
                 let inner = match h.exprs[e].kind {
                     ExprKind.AddrOf(y) => Some(y),
-                    ExprKind.Slice(y, _, _, _) => Some(y),
+                    ExprKind.Slice(y, _) => Some(y),
                     _ => None,
                 };
                 let Some(y) = inner else { continue };

@@ -31,7 +31,7 @@ use collections;
 use hash;
 use diag.{Span};
 use diag;
-use ast.{BinOp, UnOp, LayoutOp, FnAbi, List};
+use ast.{Ast, BinOp, UnOp, LayoutOp, FnAbi, List};
 use types.{Tys, Type, View, Form, Sub};
 use types;
 use device.{RegDef};
@@ -227,7 +227,7 @@ impl AtomicOp {
     }
 }
 
-pub enum AtomicOrder {
+pub enum AtomicOrder: u8 {
     Relaxed,
     Release,
     Acquire,
@@ -449,10 +449,10 @@ pub enum BindMode {
 /// `lo`, `width` bits wide; `ty` the value's type.
 pub struct RegAccess {
     reg: i64,
-    has_field: bool,
-    lo: i64,
-    width: i64,
     ty: i64,
+    has_field: bool,
+    lo: u8,
+    width: u8,
 }
 
 /// `RegWait`: `old` an expression id; the timeout is
@@ -467,11 +467,25 @@ pub struct RegWait {
     within_block: i64,
 }
 
+/// `Bounds`: a slice's `lo..hi`, each an expression id or none; `inclusive` for `..=`.
+pub struct Bounds {
+    lo: Option<i64>,
+    hi: Option<i64>,
+    inclusive: bool,
+}
+
+/// The `Hir.bounds` id of `x[..]`, made first.
+pub let WHOLE: i64 = 0;
+
 // ---- the tree ---------------------------------------------------------------------
 
 /// `ExprKind`: ids of `Hir.exprs` (`x`), lists of them (`List`), blocks
 /// (`Hir.blocks`), arms (a `List` of `Hir.arms` ids), strings
 /// (`Hir.strs`), drop plans (`Hir.drop_plans`).
+///
+/// Keep every variant within 40 bytes, so that an `Expr` is 64 (a test below): klc on its own
+/// source has some 450,000 of them alive at its peak. What a rare variant needs more is
+/// out of line (`waits`, `bounds`).
 pub enum ExprKind {
     Int(u64),
     Float(u64),
@@ -529,7 +543,8 @@ pub enum ExprKind {
     RegWait(i64),
     Field(i64, i64),
     Index(i64, i64),
-    Slice(i64, Option<i64>, Option<i64>, bool),
+    /// What is sliced, a `Hir.bounds` id (`WHOLE` for `x[..]`).
+    Slice(i64, i64),
     Len(i64),
     Cap(i64),
     /// The condition, the block, the `else`.
@@ -671,6 +686,8 @@ pub struct Hir {
     ids: [dyn]i64,
     strs: [dyn]String,
     waits: [dyn]RegWait,
+    /// The slices' bounds (`slice_bounds`).
+    bounds: [dyn]Bounds,
     drop_plans: [dyn]DropPlans,
     plans: [dyn]PlanNode,
     plan_index: collections.HashMap<PlanNode, i64>,
@@ -687,14 +704,29 @@ impl Hir {
             ids: [],
             strs: [],
             waits: [],
+            bounds: [],
             drop_plans: [],
             plans: [],
             plan_index: collections.HashMap.new(),
         };
+        h.bounds.push(Bounds { lo: None, hi: None, inclusive: false });
         h.plan(PlanTag.None, 0, 0);
         h.plan(PlanTag.Whole, 0, 0);
         h.plan(PlanTag.Nil, 0, 0);
         h
+    }
+
+    /// Room for the HIR of the tree `t`, with the copies hoist.kl and mono.kl add: on klc's own
+    /// source each table ends 1.1 to 2.3 times as long as the tree's (`arms` the most). A table
+    /// that grows by doubling leaves its old blocks as holes in the heap; room not used costs no
+    /// memory (its pages are never touched).
+    pub fn reserve_for(var self, t: *const Ast) {
+        self.exprs.reserve(t.exprs.len / 4 * 5);
+        self.stmts.reserve(t.stmts.len / 4 * 5);
+        self.blocks.reserve(t.blocks.len / 2 * 3);
+        self.arms.reserve(t.arms.len / 2 * 5);
+        self.pats.reserve(t.pats.len / 2 * 3);
+        self.ids.reserve(t.ids.len / 2 * 3);
     }
 
     pub fn expr(var self, kind: ExprKind, ty: i64, span: Span) -> i64 {
@@ -732,6 +764,15 @@ impl Hir {
     pub fn wait(var self, w: RegWait) -> i64 {
         self.waits.push(w);
         self.waits.len - 1
+    }
+
+    /// The id of the bounds `lo..hi`, for `Slice`.
+    pub fn slice_bounds(var self, lo: Option<i64>, hi: Option<i64>, inclusive: bool) -> i64 {
+        if lo.is_none() && hi.is_none() && !inclusive {
+            return WHOLE;
+        }
+        self.bounds.push(Bounds { lo: lo, hi: hi, inclusive: inclusive });
+        self.bounds.len - 1
     }
 
     pub fn drop_plan(var self, d: DropPlans) -> i64 {
@@ -1031,14 +1072,15 @@ impl Hir {
                     is_block.push(true);
                 }
             }
-            ExprKind.Slice(b, lo, hi, _) => {
+            ExprKind.Slice(b, bs) => {
+                let r = self.bounds[bs];
                 kids.push(b);
                 is_block.push(false);
-                if let Some(x) = lo {
+                if let Some(x) = r.lo {
                     kids.push(x);
                     is_block.push(false);
                 }
-                if let Some(x) = hi {
+                if let Some(x) = r.hi {
                     kids.push(x);
                     is_block.push(false);
                 }
@@ -1449,11 +1491,6 @@ pub struct DropHidden {
     hidden: bool,
 }
 
-pub struct SrcText {
-    base: i64,
-    text: String,
-}
-
 pub struct OwnWhere {
     ty: i64,
     note: String,
@@ -1834,7 +1871,9 @@ pub struct Program {
     reached: [dyn]bool,
     impl_fns: collections.HashMap<ImplFnKey, i64>,
     drop_hidden: [dyn]DropHidden,
-    texts: [dyn]SrcText,
+    /// The run's sources, held here from the bridge to the end of the passes, and given back to
+    /// `Driven.src` at each way out (pipeline.kl `stages`): one copy of the texts.
+    src: diag.Source,
     /// Expression ids, by `Traits.values` index.
     assoc_values: [dyn]Option<i64>,
     may_grow: [dyn]Option<i64>,
@@ -1901,7 +1940,7 @@ impl Program {
             reached: [],
             impl_fns: collections.HashMap.new(),
             drop_hidden: [],
-            texts: [],
+            src: diag.Source.new(),
             assoc_values: [],
             may_grow: [],
             static_edges: [],
@@ -2293,14 +2332,14 @@ impl Program {
     }
 
     /// `text_around`: the text before and after `pos` in its file (the
-    /// split point as an index into `texts[i].text`; -1 for none).
+    /// split point as an index into `src.files[i].text`; -1 for none).
     pub fn text_around(self, pos: i64) -> Pair2 {
-        var i = self.texts.len;
+        var i = self.src.files.len;
         while i > 0 {
             i -= 1;
-            if self.texts[i].base <= pos {
-                let at = pos - self.texts[i].base;
-                if at <= self.texts[i].text.len {
+            if self.src.files[i].base <= pos {
+                let at = pos - self.src.files[i].base;
+                if at <= self.src.files[i].text.len {
                     return Pair2 { file: i, at: at };
                 }
                 return Pair2 { file: -1, at: 0 };
@@ -2315,7 +2354,7 @@ impl Program {
         if a.file < 0 {
             return "";
         }
-        self.texts[a.file].text[..a.at]
+        self.src.files[a.file].text[..a.at]
     }
 
     /// `text_around(pos).1`: the text of `pos`'s file from it.
@@ -2324,7 +2363,7 @@ impl Program {
         if a.file < 0 {
             return "";
         }
-        self.texts[a.file].text[a.at..]
+        self.src.files[a.file].text[a.at..]
     }
 
     pub fn drop_is_prelude(self, pos: i64) -> bool {
@@ -2513,7 +2552,7 @@ impl Program {
     }
 }
 
-/// `text_around`'s answer: the file (`texts` index, -1 for none) and the
+/// `text_around`'s answer: the file (`src.files` index, -1 for none) and the
 /// split point in its text.
 pub struct Pair2 {
     file: i64,
@@ -2557,6 +2596,10 @@ test fn plans_interned() {
     assert(d.at(Some(3)) == bx);
     assert(d.at(Some(4)) == PLAN_NONE);
     assert(d.at(None) == PLAN_NONE);
+}
+
+test fn expr_is_small() {
+    assert(size_of(Expr) <= 64);
 }
 
 test fn walker_orders() {

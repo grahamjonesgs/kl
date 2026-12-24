@@ -289,7 +289,7 @@ impl Shapes {
                     self.refuse(span, format("can't take a pointer to this ", shown(p, p.hir.exprs[place].ty), ": it holds a view, so it is a view itself (plan §38.37, G2e)"));
                 }
             }
-            ExprKind.Slice(b, _, _, _) => {
+            ExprKind.Slice(b, _) => {
                 let bt = p.hir.exprs[b].ty;
                 if view_of_view(p, et).is_some() && !elem_viewable(p, bt) && bt != types.STR {
                     self.refuse(span, format("a slice of this `", shown(p, bt), "` would view views klc doesn't follow: a view of it is a view of a view"));

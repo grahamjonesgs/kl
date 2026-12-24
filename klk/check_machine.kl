@@ -223,7 +223,7 @@ impl Ck {
             return hir.RegAccess { reg: r, has_field: false, lo: 0, width: 0, ty: ty };
         }
         let fd = &self.g.regs[r].fields[f];
-        hir.RegAccess { reg: r, has_field: true, lo: fd.lo, width: fd.width, ty: ty }
+        hir.RegAccess { reg: r, has_field: true, lo: fd.lo as u8, width: fd.width as u8, ty: ty }
     }
 
     /// `reg_name`: `Rgb.led1.r`.
@@ -366,7 +366,7 @@ impl Ck {
                 .note(None, format("add `within T ms else { ... }`, or wait outside")));
         }
         let width = if acc.has_field {
-            acc.width
+            acc.width as i64
         } else {
             match self.g.regs[r].read {
                 Some(s) => s.width,
@@ -721,7 +721,7 @@ impl Ck {
             reg = def.full_name.clone();
             if acc.has_field {
                 for f in def.fields.iter() {
-                    if f.lo == acc.lo {
+                    if f.lo == acc.lo as i64 {
                         reg = format(def.full_name, ".", f.name);
                         break;
                     }
