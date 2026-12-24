@@ -26046,12 +26046,12 @@ in another folder's file that uses the program as a module (`far_used`).
   so one that comes later is missed: it takes over 10,000 files nearer than it. A notice (`window/showMessage`)
   says that the search was cut short, with the edits.
 - **A folder beside the project stops nothing**: 2,000 files and 4,000 folders are read of each, all of them
-  level by level (50,000 folders in all), and what is past that is left out. A user of the module there is missed;
-  a notice names the folder.
+  level by level, the nearest first, up to 10,000 files and 50,000 folders in all of them, and what is past that is
+  left out. A user of the module there is missed; a notice names the first such folder, once for a project in a session.
 - **Which folders are beside the project** (`beside_has_kl`): those of the folder above it, or else of the one
   above that, if one of them has a `.kl` file at most four folders down (tests/unit/geo/more/t.kl beside src/; two
-  in §149.4), among the first 4,000 folders. A program further down is missed, unseen, unless a `.git` or a client's
-  folder holds both.
+  in §149.4). After 4,000 folders with none, it isn't known: both are read, within the limits above, and the
+  notice says what wasn't (but not `/`, which would be the whole system). A program further down is missed, unseen, unless a `.git` or a client's folder holds both.
 - **Not searched**: folders named `.x` (.ci/t.kl), and links to folders; and with a `.git` in the file's own tree
   and no client's folder above it, what is outside it (the program that has a submodule). A link to the changed
   file itself is found, with the files beside the link.

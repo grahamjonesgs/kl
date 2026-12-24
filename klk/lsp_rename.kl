@@ -2559,9 +2559,10 @@ struct FarUse {
 /// other folders (a directory without a `.kl` file costs little: 7,000 of a build's take 0.1 s).
 let FAR_FILES: i64 = 10000;
 let FAR_DIRS: i64 = 100000;
-/// And of each folder beside the project, and of all of those.
+/// And of each folder beside the project, and of all of those together.
 let NEAR_FILES: i64 = 2000;
 let NEAR_DIRS: i64 = 4000;
+let NEAR_ALL_FILES: i64 = 10000;
 let NEAR_ALL: i64 = 50000;
 
 /// May `text` have a `use` of a module by a path (`use a.b`)? Read as bytes, so that most files
@@ -2771,9 +2772,19 @@ fn scan_roots(decl: str, roots: []const String) -> (String, String) {
             if up.len == 0 {
                 break;
             }
-            if beside_has_kl(up[..], but[..]) {
-                best = up;
-                break;
+            match beside_has_kl(up[..], but[..]) {
+                Some(true) => {
+                    best = up;
+                    break;
+                }
+                Some(false) => {}
+                // (Not known: these are read, as far as their limits go, and those above looked at. But
+                // not the whole system beside a program in a directory of `/`.)
+                None => {
+                    if up != "/" {
+                        best = up.clone();
+                    }
+                }
             }
             but = up;
         }
@@ -2794,8 +2805,9 @@ let BESIDE_DEEP: i64 = 4;
 let BESIDE_DIRS: i64 = 4000;
 
 /// Has a directory in `dir` other than `but` a `.kl` file, itself (level 1) or below it, down to level
-/// `BESIDE_DEEP`? Level by level, `BESIDE_DIRS` folders at most.
-fn beside_has_kl(dir: str, but: str) -> bool {
+/// `BESIDE_DEEP`? Level by level; None when there is none in the first `BESIDE_DIRS` folders, and more
+/// folders.
+fn beside_has_kl(dir: str, but: str) -> Option<bool> {
     var at: [dyn]String = [];
     at.push(format(dir));
     var read = 0;
@@ -2810,11 +2822,11 @@ fn beside_has_kl(dir: str, but: str) -> bool {
                         continue;
                     }
                     if read == BESIDE_DIRS {
-                        return false;
+                        return None;
                     }
                     read += 1;
                     if lsp_complete.has_kl(p[..]) {
-                        return true;
+                        return Some(true);
                     }
                     below.push(p);
                 }
@@ -2822,7 +2834,7 @@ fn beside_has_kl(dir: str, but: str) -> bool {
         }
         at = below;
     }
-    false
+    Some(false)
 }
 
 /// Reads the directory `dir`: adds its directories to `dirs` (not `done`, which has been read, nor
@@ -2898,9 +2910,10 @@ fn far_project(top: str, from: str, open: []const OpenRef, decl: *const Decl, ou
 }
 
 /// Reads the folders beside `project` up to `top` (`scan_roots`), all of them level by level, so that
-/// a big one doesn't keep klc from a small one. They may be other projects: what is past
-/// `NEAR_FILES` and `NEAR_DIRS` in one is left out, and neither that nor a broken `use` in one stops
-/// the rename. The folders not read whole.
+/// a big one doesn't keep klc from a small one, the nearest to the project first in each level. They
+/// may be other projects: what is past `NEAR_FILES` and `NEAR_DIRS` in one is left out, and past
+/// `NEAR_ALL_FILES` and `NEAR_ALL` in all; neither that nor a broken `use` in one stops the rename. The
+/// folders not read whole.
 fn far_near(project: str, top: str, open: []const OpenRef, decl: *const Decl, out: *[dyn]FarUse) -> [dyn]String {
     var dirs: [dyn]String = [];
     // For each of `dirs`, which folder beside the project it is in; for each of those, what was read.
@@ -2924,7 +2937,8 @@ fn far_near(project: str, top: str, open: []const OpenRef, decl: *const Decl, ou
         part.push(false);
     }
     var at = 0;
-    while at < dirs.len && at < NEAR_ALL {
+    var files = 0;
+    while at < dirs.len && at < NEAR_ALL && files <= NEAR_ALL_FILES {
         let w = of[at];
         let dir = take(&dirs[at]);
         at += 1;
@@ -2932,7 +2946,9 @@ fn far_near(project: str, top: str, open: []const OpenRef, decl: *const Decl, ou
             part[w] = true;
             continue;
         }
-        n_files[w] += far_dir(dir[..], "", open, decl, &dirs, out);
+        let n = far_dir(dir[..], "", open, decl, &dirs, out);
+        n_files[w] += n;
+        files += n;
         while of.len < dirs.len {
             if n_dirs[w] < NEAR_DIRS {
                 n_dirs[w] += 1;
@@ -2955,12 +2971,21 @@ fn far_near(project: str, top: str, open: []const OpenRef, decl: *const Decl, ou
     out
 }
 
+/// What `far_uses` found and what it read.
+struct Far {
+    uses: [dyn]FarUse,
+    /// The project's directory.
+    project: String,
+    /// What kept klc from reading the project or a client's folder whole, if something did.
+    cut: Option<String>,
+    /// The folders beside the project not read whole.
+    part: [dyn]String,
+}
+
 /// The `use`s by a path in the open documents and in the `.kl` files of the project, of the client's
 /// other folders (`roots`) and of the folders beside the project (`scan_roots`); a client that names
-/// no folder: in the open documents' directories too. And what kept klc from reading the
-/// project or a client's folder whole, if something did; and the folders beside the project it didn't
-/// read whole.
-fn far_uses(open: []const OpenRef, file: str, roots: []const String) -> ([dyn]FarUse, Option<String>, [dyn]String) {
+/// no folder: in the open documents' directories too.
+fn far_uses(open: []const OpenRef, file: str, roots: []const String) -> Far {
     let decl = Decl { stem: format(paths.file_stem(file).unwrap_or("")), key: file_key(file) };
     var out: [dyn]FarUse = [];
     for d in open.iter() {
@@ -2976,7 +3001,7 @@ fn far_uses(open: []const OpenRef, file: str, roots: []const String) -> ([dyn]Fa
         }
     }
     if cut.is_some() {
-        return (out, cut, []);
+        return Far { uses: out, project: project, cut: cut, part: [] };
     }
     if roots.len == 0 {
         // (What is beside a document, not what is under it: it may be in a home directory.)
@@ -2991,7 +3016,7 @@ fn far_uses(open: []const OpenRef, file: str, roots: []const String) -> ([dyn]Fa
     }
     let near = Decl { stem: [], key: decl.key.clone() };
     let part = far_near(project[..], top[..], open, &near, &out);
-    (out, None, part)
+    Far { uses: out, project: project, cut: None, part: part }
 }
 
 /// The files a rename of an item of `decl` may analyse, and their module graph.
@@ -3391,6 +3416,7 @@ fn rename_in(sv: *Server, p: *const Json) -> Result<Json, String> {
     var home: Option<Def> = None;
     // What a user may be missed in, for a notice with the edits.
     var unread: Option<String> = None;
+    var project: String = [];
     if let What.Def(def0) = *tw {
         let fam = lsp_traits.family(&an[0], def0);
         var hd: Def = (*def0).clone();
@@ -3404,13 +3430,18 @@ fn rename_in(sv: *Server, p: *const Json) -> Result<Json, String> {
             let k = lsp_common.mod_at(&an[0], decl.lo as i64);
             // (The module's own file, a part's declaration too.)
             let Some(decl_file) = file_path(&an[0], lsp_base.own_file(&an[0], k)) else { return Err(format("the declaration is in klc's library")) };
-            let (far, cut, part) = far_uses(sv.open_docs()[..], decl_file[..], sv.roots[..]);
+            var found = far_uses(sv.open_docs()[..], decl_file[..], sv.roots[..]);
+            let far = take(&found.uses);
+            let cut = take(&found.cut);
             // (No `use` by a path seen: as in a program without folders.)
             if far.len > 0 && cut.is_some() {
                 let (shown, _) = textfmt.lossy(lsp_base.last_part(decl_file[..]));
                 return Err(format("klc can't look through all the files that may use ", shown, ": ", cut.unwrap(), ". So it won't rename `", t.name, "`: rename it by hand, or open a smaller folder in the editor"));
             }
-            unread = not_read(cut, part[..]);
+            if !in_list_s(sv.unread_told[..], found.project[..]) {
+                unread = not_read(cut, found.part[..]);
+                project = take(&found.project);
+            }
             var doc_is_program = false;
             for it in an[0].m.items.iter() {
                 if let Item.Fn(f) = *it {
@@ -3551,9 +3582,10 @@ fn rename_in(sv: *Server, p: *const Json) -> Result<Json, String> {
         let _ = verify_with(&an[i], all[..], tg[..], rn[..])?;
     }
     let r = edits_json(sv, all)?;
-    // (The answer itself can't carry a warning.)
+    // (The answer itself can't carry a warning. Once for a project: nobody can do much about it.)
     if let Some(m) = unread {
-        let msg = format(rn, ": ", m, ". A use of it there isn't changed");
+        let msg = format(rn, ": ", m, ". A use of it there, if any, isn't changed. (Said once for this project.)");
+        sv.unread_told.push(project);
         sv.notify("window/showMessage", Obj.new().put("type", json.n(2)).put("message", Json.Str(msg)).done());
     }
     Ok(r)
@@ -3570,7 +3602,7 @@ fn not_read(cut: Option<String>, part: []const String) -> Option<String> {
     }
     let (first, _) = textfmt.lossy(part[0][..]);
     let more = if part.len > 1 { format(" and ", part.len - 1, " more beside it") } else { [] };
-    Some(format("klc didn't look through all of the big folder ", first, more))
+    Some(format("klc didn't look through all of the folder ", first, more))
 }
 
 /// A rename's edits as a WorkspaceEdit: `changes` by URI, or `documentChanges` with each open
@@ -3914,8 +3946,8 @@ test fn uses_by_a_path() {
     far_uses_of("/p/q/r/main.kl", text, &decl, &out);
     var all: String = [];
     for u in out.iter() {
-        append(&all, u.written, "=", u.key, " ");
+        append(&all, if u.broken { "broken " } else { "" }, u.written, "=", u.key, " ");
     }
-    assert_eq(all[..], "geo.shapes=/p/q/r/geo/shapes.kl super.super.util=/p/util.kl net.more=/p/q/r/net/more.kl far.off=/p/q/r/far/off.kl super.b=/p/q/b.kl c.super.d=/p/q/r/c/super/d.kl ");
+    assert_eq(all[..], "geo.shapes=/p/q/r/geo/shapes.kl super.super.util=/p/util.kl net.more=/p/q/r/net/more.kl far.off=/p/q/r/far/off.kl super.b=/p/q/b.kl c.super.d=/p/q/r/c/super/d.kl broken =/p/q/r/a.kl ");
     assert(!may_use_far("use a;\nuse b.{c};\nlet user = because.x;\n// used. here"));
 }

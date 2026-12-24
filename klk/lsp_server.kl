@@ -194,6 +194,9 @@ pub struct Server {
     publishing: bool,
     abandoned: bool,
     stats: bool,
+    /// The projects (their directories) a rename's notice of files it didn't read was given for:
+    /// once each (lsp_rename.kl `not_read`; a restarted worker gives it again).
+    unread_told: [dyn]String,
 }
 
 /// C2: a document whose analysis the watchdog stopped: its URI, the digest of its text then
@@ -547,7 +550,7 @@ impl Server {
                 lsp_log.PROBES.specs.push(s.n);
             }
         }
-        Server { log: Log.from_env(), docs: [], target: format(editor_target(build.host_known())), shutdown: false, roots: [], doc_changes: false, faults: faults, ctl: ctl, replaying: false, restoring: false, poisoned: [], nocache: env_on("KLK_LSP_NOCACHE"), gen: 0, cachecheck: env_on("KLK_LSP_CACHECHECK"), checking: false, lost: [], lost_open: [], capturing: false, captured: [], slow: [], publishing: false, abandoned: false, stats: env_on("KLK_LSP_STATS") }
+        Server { log: Log.from_env(), docs: [], target: format(editor_target(build.host_known())), shutdown: false, roots: [], doc_changes: false, faults: faults, ctl: ctl, replaying: false, restoring: false, poisoned: [], nocache: env_on("KLK_LSP_NOCACHE"), gen: 0, cachecheck: env_on("KLK_LSP_CACHECHECK"), checking: false, lost: [], lost_open: [], capturing: false, captured: [], slow: [], publishing: false, abandoned: false, stats: env_on("KLK_LSP_STATS"), unread_told: [] }
     }
 
     /// Tells the supervisor `line` (a worker's control line; nothing alone, or while replaying

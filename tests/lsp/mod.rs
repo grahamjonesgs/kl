@@ -2353,6 +2353,8 @@ pub fn folders_users() -> Result<(), String> {
         ("main.kl", "pub fn part() -> i64 {\n    1\n}\n\nfn main() {\n    print(part());\n}\n"),
         ("t/check.kl", "use super.main as m;\n\nfn main() {\n    print(m.part());\n}\n"),
     ];
+    // (That user's edited program has its error, so it is analysed in full as it was, the 4th probe: that fails.)
+    const FAILS: &str = "an internal error in the full analysis";
     let hopped: &[&str] = &["lib/geo/size.kl", "lib/all.kl", "app/extra.kl", "t/one.kl"];
     let all: &[&str] = &["lib/shape.kl", "a/sq.kl", "a/main.kl", "b/main.kl"];
     let cases: &[(&str, &[(&str, &str)], &str, &str, Result<&[&str], &str>)] = &[
@@ -2369,6 +2371,7 @@ pub fn folders_users() -> Result<(), String> {
         ("a user of a user whose `use` is broken", hop_wrong, "lib/size.kl", "unit", Err("t.kl mentions `all` (a module that uses size.kl) and has a syntax error")),
         ("a module beside it, which that `use` can't mean", hop_wrong, "lib/lone.kl", "one", Ok(&["lib/lone.kl"])),
         ("a user with an error after the names", late, "lib/size.kl", "unit", Ok(&["lib/size.kl", "app/main.kl"])),
+        (FAILS, late, "lib/size.kl", "unit", Err("klc can't analyse main.kl (an internal error), so it can't check the edits")),
         ("a program's own function", own, "main.kl", "part", Ok(&["main.kl", "t/check.kl"])),
     ];
     for (i, (what, files, in_, from, want)) in cases.iter().enumerate() {
@@ -2381,7 +2384,7 @@ pub fn folders_users() -> Result<(), String> {
             std::fs::write(&f, t).map_err(|e| e.to_string())?;
         }
         let root = format!("file://{}", base.display());
-        let mut s = Session::start();
+        let mut s = Session::start_env(if *what == FAILS { &[("KLK_LSP_FAULT", "probe:4")] } else { &[] });
         let r = (|| {
             s.request(1, "initialize", &format!(r#"{{"processId":null,"capabilities":{{}},"rootUri":{}}}"#, q(&root)))?;
             s.notify("initialized", "{}");
@@ -2445,8 +2448,15 @@ pub fn folders_search() -> Result<(), String> {
             s.notify("initialized", "{}");
             let u = format!("{root}/{file}");
             open(&mut s, &u, util);
-            let r = result(s.request(id, "textDocument/rename", &rename_at(&u, pos(util, "top", 0, 0), "zed")));
-            Ok::<_, String>((r, s.notes.iter().filter(|m| m.contains("window/showMessage")).cloned().collect::<String>()))
+            let ask = rename_at(&u, pos(util, "top", 0, 0), "zed");
+            let r = result(s.request(id, "textDocument/rename", &ask));
+            let said: Vec<String> = s.notes.iter().filter(|m| m.contains("window/showMessage")).cloned().collect();
+            // (Again: no second notice.)
+            let _ = s.request(id + 100, "textDocument/rename", &ask)?;
+            if s.notes.iter().filter(|m| m.contains("window/showMessage")).count() != said.len() {
+                return Err("the notice came twice".into());
+            }
+            Ok::<_, String>((r, said.concat()))
         })();
         let _ = s.child.kill();
         let _ = s.child.wait();
@@ -2463,7 +2473,32 @@ pub fn folders_search() -> Result<(), String> {
         put("two/lib/util.kl", util)?;
         let (r, said) = ask(4, &format!("file://{}/two/lib", base.display()), "util.kl")?;
         has("a big folder beside it", &r?.to_string(), &["lib/util.kl"])?;
-        has("the notice", &said, &["klc didn't look through all of the big folder ", "/two/web. A use of it there isn't changed"])?;
+        has("the notice", &said, &["klc didn't look through all of the folder ", "/two/web. A use of it there, if any, isn't changed"])?;
+        // (src/ alone; a user in tests/unit/, and big folders without a `.kl` file, some listed before tests/.)
+        for (n, d) in ["aa", "m", "tests/unit", "node_modules", "zz_modules"].iter().enumerate() {
+            for i in 0..if n == 2 { 0 } else { 4100 } {
+                std::fs::create_dir_all(base.join(format!("three/{d}/d{i}"))).map_err(|e| e.to_string())?;
+            }
+            if n == 2 {
+                put("three/tests/unit/u.kl", "use super.super.src.util;\n\nfn main() {\n    print(util.top());\n}\n")?;
+            }
+        }
+        put("three/src/util.kl", util)?;
+        let (r, said) = ask(5, &format!("file://{}/three/src", base.display()), "util.kl")?;
+        has("big folders before tests/", &r?.to_string(), &["src/util.kl", "tests/unit/u.kl"])?;
+        has("their notice", &said, &["klc didn't look through all of the folder ", " more beside it"])?;
+        // (Six folders beside it, none too big, together over the limit of them all.)
+        put("four/lib/util.kl", util)?;
+        put("four/app/main.kl", user)?;
+        for i in 0..6 {
+            std::fs::create_dir_all(base.join(format!("four/n{i}/a/b"))).map_err(|e| e.to_string())?;
+            for k in 0..1900 {
+                std::fs::write(base.join(format!("four/n{i}/a/{}f{k}.kl", if k < 1800 { "" } else { "b/" })), "").map_err(|e| e.to_string())?;
+            }
+        }
+        let (r, said) = ask(6, &format!("file://{}/four/lib", base.display()), "util.kl")?;
+        has("many folders beside it", &r?.to_string(), &["lib/util.kl", "app/main.kl"])?;
+        has("their notice", &said, &["klc didn't look through all of the folder ", "/four/n"])?;
         for i in 0..10_001 {
             if i % 1000 == 0 {
                 std::fs::create_dir_all(base.join(format!("proj/gen/{}", i / 1000))).map_err(|e| e.to_string())?;
