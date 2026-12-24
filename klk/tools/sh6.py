@@ -34,8 +34,10 @@ fails, 1 on a failure or a harness failure.
                     ~/.cache/kl-sh6-corpus/sessions)
 """
 import argparse
+import bisect
 import concurrent.futures as cf
 import hashlib
+import itertools
 import json
 import os
 import platform
@@ -3238,19 +3240,19 @@ def form_applyfix(a):
 def apply_edits(text, edits):
     """Apply LSP text edits (UTF-16 positions) to a text."""
     lines_start = [0] + [i + 1 for i, c in enumerate(text) if c == '\n']
+    units = {}   # a line's UTF-16 offset at each of its characters, made once: a line may be long
 
     def off(q):
         ln = q['line']
         if ln >= len(lines_start):
             return len(text)
         s = lines_start[ln]
-        e = lines_start[ln + 1] - 1 if ln + 1 < len(lines_start) else len(text)
-        units = 0
-        for i in range(s, e):
-            if units >= q['character']:
-                return i
-            units += len(text[i].encode('utf-16-le')) // 2
-        return e
+        if ln not in units:
+            e = lines_start[ln + 1] - 1 if ln + 1 < len(lines_start) else len(text)
+            line = text[s:e]
+            units[ln] = range(e - s) if line.isascii() else [0, *itertools.accumulate(1 + (c > '\uffff') for c in line)][:-1]
+        # (The first character at or after the position; the line's end past its last.)
+        return s + bisect.bisect_left(units[ln], q['character'])
     es = sorted(((off(e['range']['start']), off(e['range']['end']), e['newText']) for e in edits), reverse=True)
     for lo, hi, t in es:
         text = text[:lo] + t + text[hi:]
