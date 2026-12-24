@@ -90,8 +90,8 @@ lib/c.kl#doc5	s 0	o 25b636343d30	e -
 lib/c.kl#doc5#mut	s 0	o 628c990831e2	e -
 lib/c.kl#doc6	s 0	o e21777a5a52d	e -
 lib/c.kl#doc6#mut	s 0	o d52ae50c2961	e -
-lib/child.kl#doc0	s 0	o 09c1213bb058	e -
-lib/child.kl#doc0#mut	s 0	o 5f57971f05df	e -
+lib/child.kl#doc0	s 0	o 358f90d914fc	e -
+lib/child.kl#doc0#mut	s 0	o 3f53ce7fa27b	e -
 lib/child.kl#doc1	s 0	o de88eed0a290	e -
 lib/child.kl#doc1#mut	s 0	o 2476f3ddb327	e -
 lib/child.kl#doc10	s 0	o 408fd3cbafc4	e -
@@ -576,8 +576,8 @@ lib/fmt.kl#doc8	s 0	o 86eca2ca60c6	e -
 lib/fmt.kl#doc8#mut	s 0	o db18e217d680	e -
 lib/fmt.kl#doc9	s 0	o f97819db2145	e -
 lib/fmt.kl#doc9#mut	s 0	o 7839c50026f5	e -
-lib/fs.kl#doc0	s 0	o 8b1fbab3367c	e -
-lib/fs.kl#doc0#mut	s 0	o 19ea1d34885f	e -
+lib/fs.kl#doc0	s 0	o 60095dd47beb	e -
+lib/fs.kl#doc0#mut	s 0	o 6b48433f0190	e -
 lib/fs.kl#doc1	s 0	o 975f744c897c	e -
 lib/fs.kl#doc1#mut	s 0	o 86c20a6bf27b	e -
 lib/fs.kl#doc10	s 0	o 40da9c286c8b	e -
@@ -742,8 +742,8 @@ lib/ops.kl#doc8	s 0	o d74b2cd8dcd6	e -
 lib/ops.kl#doc8#mut	s 0	o d74b2cd8dcd6	e -
 lib/ops.kl#doc9	s 0	o 2271e633943c	e -
 lib/ops.kl#doc9#mut	s 0	o 4359bf6236d7	e -
-lib/os.kl#doc0	s 0	o 2ea7bc7da734	e -
-lib/os.kl#doc0#mut	s 0	o 2a6e73a92a8b	e -
+lib/os.kl#doc0	s 0	o 7bd452ea6e62	e -
+lib/os.kl#doc0#mut	s 0	o d93cef34689a	e -
 lib/os.kl#doc1	s 0	o 84949e156802	e -
 lib/os.kl#doc1#mut	s 0	o 84949e156802	e -
 lib/os.kl#doc10	s 0	o 01b5d43775c6	e -
@@ -966,8 +966,8 @@ lib/prelude.kl#doc8	s 0	o 6716b5981532	e -
 lib/prelude.kl#doc8#mut	s 0	o df263be25f73	e -
 lib/prelude.kl#doc9	s 0	o 9e60b5f53de0	e -
 lib/prelude.kl#doc9#mut	s 0	o 9e60b5f53de0	e -
-lib/process.kl#doc0	s 0	o e3bf1f97dc01	e -
-lib/process.kl#doc0#mut	s 0	o 47480ea5b420	e -
+lib/process.kl#doc0	s 0	o f9768857cf0f	e -
+lib/process.kl#doc0#mut	s 0	o 436dc100518d	e -
 lib/process.kl#doc1	s 0	o d4a125acc072	e -
 lib/process.kl#doc1#mut	s 0	o a7a66bdd30f2	e -
 lib/process.kl#doc10	s 0	o e41d5cdd1f27	e -
