@@ -26131,7 +26131,7 @@ From a clean tree of main's head, with its own build/klc:
    pf3.patch, commit it and run the script again: it goes on after commit 1.
 3. `bootstrap/build.sh`, then `python3 klk/tools/sh6.py sites`, committed (two lines move).
 4. The review, then gates.sh. Stored records in their own commit. main's own records must be
-   complete before this. `--against` the klc of before; unitproof.py for unitgold. TMPDIR not under
+   complete before this. `--against` the klc of before; unitproof.py for unitgold. TMPDIR and `--log` not under
    ~/.cache: it has more folders than a rename without a .git reads (50,000), and two lsp tests fail there.
 5. Remove klk/tools/pf3. Install the editor's klc and grammars for Graham (§155.5 item 10).
 
@@ -26233,7 +26233,7 @@ c4a9b4d0 (a section here and tests/board.sh) before the conversion; it is merged
 **A test tool**: sh6.py's `apply_edits` counted a line's UTF-16 columns from its start for each edit, so
 props took 37 minutes, not 14, when its sample had chain16384.kl. It counts them once for a line now.
 
-**The records**: 1,604 changed. The klc of 300cb5c9 can't be the K0 of `--against`: the tools run each klc
+**The records**: 1,603 changed. The klc of 300cb5c9 can't be the K0 of `--against`: the tools run each klc
 with this tree's lib/, and it refuses a library that isn't its own. K0 was the new klc with
 `KLC_OPEN_FIELDS=1`: from the stored record to K0 is what the edited text does, from K0 to the new klc what
 the default does.
@@ -26242,7 +26242,7 @@ the default does.
 |---|---|---|---|---|
 | a key of the guide or README moved or is new (stale + new) | 127 + 139 | 22 + 24 | | |
 | the second record of a `// klc-env:` test, which has one now | 33 | 6 | 46 | |
-| the test or program was edited | 157 | 4 | 106 | 135 |
+| the test or program was edited | 157 | 3 | 106 | 135 |
 | only the library's text changed (`pub`, comments) | 112 | | 95 | 1 |
 | only the default changed | 121 | | 278 | |
 | death points that no longer exist (lt2_f_orphan5's list, recomputed) | | | 4 | |
@@ -26263,4 +26263,15 @@ How each class was checked:
 - **frozen.** Every key belongs to an edited file; the one probe is a copy of the old lib/text.kl, which
   is no longer the library's text.
 
-Nothing was left unexplained.
+Nothing was left unexplained. One record was stored that shouldn't have been, and was put back: the
+rewritten fs_tests.kl dropped a `close()`'s Result, a new lint warning filed under "edited". The gate
+lintrepo found it.
+
+**What the first run of the gates found besides**, none of it in klc:
+
+- lspgold, lspnocache: klc's rename refused, "there are too many to read". The logs, and so the tools'
+  work directories, were under ~/.cache, which now holds more than `FAR_DIRS` (50,000) folders. gates.sh
+  refuses such a place for `--log` and TMPDIR, and its default is a folder in TMPDIR.
+- props: the rename of `TryFromIntError` in tests/run/gtraits_num_types/num.kl changes the IR read back. It
+  ends a clash with lib/'s `num.TryFromIntError`, which loses its `$`. main's klc gives the same 55 lines;
+  with the `$`, the spacing and one repeated constant masked, nothing differs. Now in `RENAME_IR_KNOWN`.
