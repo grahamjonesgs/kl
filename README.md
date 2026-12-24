@@ -141,10 +141,10 @@ on the board, the board's defaults. So link klc rather than copy it
 checkouts through the link's target); a copy needs klc-tools beside it and
 those variables.
 
-- **The seeds**: bootstrap/ holds seed 2 (RS, SELF_HOSTING_PLAN §117: klk with module parts); seed 1 is
-  in git at seed 2's source commit (the tags `seed-1`, `seed-2` name each seed's source commit).
+- **The seeds**: bootstrap/ holds seed 3 (RS3, SELF_HOSTING_PLAN §161: klk with `pub` fields); an older one is
+  in git at the next seed's source commit (the tags `seed-1`, `seed-2`, `seed-3` name each seed's).
   `bootstrap/build.sh --verify-seed` checks the chain in one command: seed 1 rebuilt by the Rust klc of its
-  commit (built by cargo at the tag), seed 2 by seed 1's chain at its commit, and seed 2 by itself; each
+  commit (built by cargo at the tag), each later seed by the one before it, and the newest by itself; each
   must be the committed module at each target it has, as one LLVM's llvm-dis shows the two (so a newer LLVM than
   the seed's still verifies it; SEED records the exact llvm-as builds, rustc and the klausscpu-llvm commit).
   `bootstrap/reseed.sh --with build/klc` makes a new seed when the compiler's source wants a
