@@ -98,6 +98,13 @@ struct Cx {
     shared: [dyn]bool,
     refs: [dyn][dyn]i64,
     vt: [dyn]VtFns,
+    /// By function: is it lib/queue.kl's `next` (`wait q within ...`)?
+    next: [dyn]bool,
+}
+
+/// Is a function named `n` lib/queue.kl's `next`, or an instance of it?
+fn is_next(n: str) -> bool {
+    diag.starts_with(n, "$queue.next")
 }
 
 fn heap(x: *Facts, op: str, span: Span) {
@@ -520,6 +527,9 @@ fn expr(h: *const Hir, t: *Tys, c: *const Cx, x: *Facts, e: i64) {
         ExprKind.Call(f, targs, args, _) => {
             call(x, f);
             link(x, f, true, span);
+            if f < c.next.len && c.next[f] {
+                x.waits.push(span);
+            }
             trait_call(t, x, f, targs);
             exprs(h, t, c, x, args);
         }
@@ -767,12 +777,12 @@ fn reachable(facts: []const Facts, root: i64) -> [dyn]bool {
     seen
 }
 
-fn cx_of(regs: []const RegDef, refs: [dyn][dyn]i64, vt: [dyn]VtFns, shared: [dyn]bool) -> Cx {
+fn cx_of(regs: []const RegDef, refs: [dyn][dyn]i64, vt: [dyn]VtFns, shared: [dyn]bool, next: [dyn]bool) -> Cx {
     var mask: [dyn]bool = [];
     for i in 0..regs.len {
         mask.push(regs[i].addr == INT_MASK);
     }
-    Cx { mask: mask, shared: shared, refs: refs, vt: vt }
+    Cx { mask: mask, shared: shared, refs: refs, vt: vt, next: next }
 }
 
 /// A message's text with the internal names as users write them: `diag.shown_key`'s, and J's
@@ -849,7 +859,11 @@ pub fn contexts(ck: *check.Ck) {
         }
         refs.push(v);
     }
-    let c = cx_of(ck.g.regs[..], refs, [], []);
+    var next: [dyn]bool = [];
+    for f in ck.g.funcs.iter() {
+        next.push(is_next(f.key[..]));
+    }
+    let c = cx_of(ck.g.regs[..], refs, [], [], next);
     var facts: [dyn]Facts = [];
     for f in 0..n {
         var x = new_facts();
@@ -1120,12 +1134,11 @@ fn deadlock(ck: *check.Ck, facts: []const Facts, done: *[dyn]u32, f: i64, why: s
         }
         done.push(sp.lo);
         // (`wait q`'s, of a queue, or `wait until`'s.)
-        let queue = match ck.text_of(*sp) {
-            Some(t) => !diag.starts_with(trimtext.trim(t[4..]), "until"),
-            None => false,
-        };
+        let text = ck.text_of(*sp).unwrap_or("wait until");
+        let queue = !diag.starts_with(trimtext.trim(text[4..]), "until");
+        let can = if diag.contains(text, "within") { "only time out" } else { "never end" };
         var d = if queue {
-            Diag.error(*sp, format("this `wait` can never end: it waits for a handler's `push`, but ", why))
+            Diag.error(*sp, format("this `wait` can ", can, ": it waits for a handler's `push`, but ", why))
                 .note(None, format("`QUEUE.pop()` takes an event without waiting"))
         } else {
             Diag.error(*sp, format("this `wait until` can never end: it waits for a `shared` variable, but ", why))
@@ -1243,7 +1256,11 @@ fn post_cx(p: *hir.Program, h: *const Hir, shared: [dyn]bool) -> Cx {
         func_refs(h, gl.init, &v);
         refs.push(v);
     }
-    cx_of(p.regs[..], refs, vt, shared)
+    var next: [dyn]bool = [];
+    for f in p.funcs.iter() {
+        next.push(is_next(f.name[..]));
+    }
+    cx_of(p.regs[..], refs, vt, shared, next)
 }
 
 /// Every expression of block `b`, at any depth, in pre-order (each before its children; an

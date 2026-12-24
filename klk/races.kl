@@ -365,6 +365,14 @@ fn race_expr(h: *const Hir, t: *Tys, c: *const Cx, x: *Facts, e: i64) {
             }
         }
         ExprKind.Slice(q, _) => viewed(h, t, c, x, e, q, true),
+        // (`wait q within ...`.)
+        ExprKind.Call(f, _, vals, _) => {
+            if c.next[f] {
+                if let ExprKind.AddrOf(q) = h.exprs[h.ids[vals.start]].kind {
+                    x.race[0].waits.push(QueueWait { id: global_root(h, t, q), span: h.exprs[e].span });
+                }
+            }
+        }
         // (`wait q`'s: the condition has its span, `wait until`'s is inside it.)
         ExprKind.WaitShared(v) => {
             if h.exprs[v].span == h.exprs[e].span {
@@ -567,6 +575,8 @@ impl Reach {
 struct ByHandler {
     /// Does the variable hold structs (tuples, enums with values)?
     parts: bool,
+    /// Is it a `shared queue`?
+    queue: bool,
     /// Does a handler push to it (a queue)?
     pushed: bool,
     writer: i64,
@@ -660,7 +670,7 @@ fn races(p: *hir.Program, h: *const Hir, info: []const HInfo, out: *Diags) {
     let none = Span { lo: 0, hi: 0 };
     var by: [dyn]ByHandler = [];
     for i in 0..p.globals.len {
-        by.push(ByHandler { parts: shared_parts(&p.tys, &p.globals[i]), pushed: false, writer: -1, wspan: none, wfn: -1, user: -1, uspan: none, ufn: -1 });
+        by.push(ByHandler { queue: queue_global(&p.tys, &p.globals[i]), parts: shared_parts(&p.tys, &p.globals[i]), pushed: false, writer: -1, wspan: none, wfn: -1, user: -1, uspan: none, ufn: -1 });
     }
     var hreach: [dyn]Reach = [];
     for k in 0..2 * p.handlers.len {
@@ -719,7 +729,8 @@ fn races(p: *hir.Program, h: *const Hir, info: []const HInfo, out: *Diags) {
             if !by[w.id].pushed && !has_u32(told[..], w.span.lo) {
                 told.push(w.span.lo);
                 let q = p.globals[w.id].name[..];
-                out.push(Diag.error(w.span, format("this `wait` can never end: no handler pushes to `", q, "`"))
+                let can = if diag.contains(text_of(p, w.span).unwrap_or(""), "within") { "only time out" } else { "never end" };
+                out.push(Diag.error(w.span, format("this `wait` can ", can, ": no handler pushes to `", q, "`"))
                     .note(None, format("the main program is waiting here, so only a handler can; `", q, ".pop()` takes an event without waiting")));
             }
         }
@@ -778,7 +789,8 @@ fn is_test(p: *const hir.Program, f: i64) -> bool {
 }
 
 fn refused(u: *const Use, by: []const ByHandler) -> bool {
-    if u.held {
+    // (A queue's views are given to lib/queue.kl only, which takes care itself.)
+    if u.held || by[u.id].queue {
         return false;
     }
     if u.view || by[u.id].parts {
@@ -817,6 +829,14 @@ fn fn_base(p: *const hir.Program, f: i64) -> str {
     if i >= 0 { n[..i] } else { n }
 }
 
+/// Is `g` a `shared queue`?
+fn queue_global(t: *Tys, g: *const hir.Global) -> bool {
+    match t.ty(g.ty) {
+        Type.Struct(id) => g.shared && is_queue(t, id),
+        _ => false,
+    }
+}
+
 /// Is struct `id` a `shared queue`'s type, `(queue.Ends, [N]T)`?
 fn is_queue(t: *const Tys, id: i64) -> bool {
     if !t.is_tuple_struct(id) || t.structs[id].fields.len != 2 {
@@ -837,8 +857,7 @@ fn shared_parts(t: *Tys, g: *const hir.Global) -> bool {
     loop {
         match t.ty(ty) {
             Type.Array(e, _) => ty = e,
-            Type.Struct(id) => return !is_queue(t, id),
-            Type.Tagged(_) => return true,
+            Type.Struct(_) | Type.Tagged(_) => return true,
             _ => return false,
         }
     }

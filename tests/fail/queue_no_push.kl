@@ -19,9 +19,13 @@ fn next<T>(x: T) -> T {
 fn main() {
     out.push(1);
     print(wait out, next(1), next(true), wait mine);
+    let a = wait out within 5 ms;
+    let b = wait mine within 5 ms else { return };
 }
 
 // error: queue_no_push.kl:15:11: error: this `wait` can never end: no handler pushes to `tx`
 // error: = note: the main program is waiting here, so only a handler can; `tx.pop()` takes an event without waiting
 // error: queue_no_push.kl:21:11: error: this `wait` can never end: no handler pushes to `out`
+// error: = note: the main program is waiting here, so only a handler can; `out.pop()` takes an event without waiting
+// error: queue_no_push.kl:22:13: error: this `wait` can only time out: no handler pushes to `out`
 // error: = note: the main program is waiting here, so only a handler can; `out.pop()` takes an event without waiting

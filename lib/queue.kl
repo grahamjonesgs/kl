@@ -4,8 +4,15 @@
 //! calls it: `q.push(e)` is `put` and `q.pop()` is `get`, on the queue's two parts, in `critical`
 //! outside a handler. A queue starts as zeroes.
 //!
+//! `wait q within T ms` is `next`.
+//!
 //! The indexes are always in range (`at < N`, `n <= N`, and only the code here changes them), so
 //! they aren't checked: the checks' messages would cost bare metal several KB.
+
+// runtime/klrt.c: the moment `t` times `scale` ms from now, and a sleep until an interrupt or
+// that moment (0 when it has come).
+extern fn kl_irq_deadline(t: i64, signed: i64, scale: i64) -> i64;
+extern fn kl_irq_wait_until(until: i64) -> i64;
 
 struct Ends {
     at: u32,
@@ -41,4 +48,20 @@ fn get<T: Copy>(q: *Ends, buf: []const T) -> Option<T> {
     }
     q.n -= 1;
     Some(e)
+}
+
+/// Takes the oldest, waiting for one until `t` times `scale` ms are over; not at all if `t` is 0.
+fn next<T: Copy>(q: *Ends, buf: []const T, t: i64, signed: i64, scale: i64) -> Option<T> {
+    let until = unsafe { kl_irq_deadline(t, signed, scale) };
+    loop {
+        critical {
+            if q.n > 0 {
+                return get(q, buf);
+            }
+            // (It lets the handlers in while it sleeps, and so does the end of `critical`.)
+            if unsafe { kl_irq_wait_until(until) } == 0 {
+                return None;
+            }
+        }
+    }
 }

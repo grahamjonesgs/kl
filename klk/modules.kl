@@ -666,7 +666,8 @@ impl Loader {
         let rstem = stem(root_path[..]);
         var own_library = false;
         if given.is_none() {
-            if let Some(lt) = self.env.library(rstem[..]) {
+            let lib = if rstem == "queue" { self.env.lib_file("queue") } else { self.env.library(rstem[..]) };
+            if let Some(lt) = lib {
                 own_library = lt == self.src.files[0].text;
             }
         }

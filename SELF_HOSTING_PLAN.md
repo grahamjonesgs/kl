@@ -26129,3 +26129,21 @@ races refused: a change in what is accepted, so the user's to decide.
 New fields other modules use, for private fields: `GlobalDecl.queue`, `WaitChange.queue` (ast.kl),
 `GlobalSig.queue` (names.kl). In lib/queue.kl every field of `Ends` stays private: only that file and klc's
 checker, which goes by the field's number, touch them.
+
+### 163.4 HQ2: `wait q within T`
+
+- **Not syntax nodes this time** but one call of lib/queue.kl's `next` (check_machine.kl `wait_within`):
+  look and take in `critical`, else sleep in it (`kl_irq_wait_until` lets the handlers in) until the
+  deadline, made once. With `else` a `match` on its Option. No new form in the HIR, so no later stage
+  changed but the two that look for waits: contexts.kl and races.kl know `next` by its name (`Cx.next`).
+- **The design had** a timed `WaitSharedFor` in the HIR and a C function that looks at a pointer. The call
+  needs neither, and gives the same to a program's author.
+- **klrt.c**: `kl_irq_deadline` and `kl_irq_wait_until`. Hosted: HOST_CLOCK and pselect with SIGALRM let in.
+  Bare metal: WAIT has no timeout, so it is used only while the timer (unmasked) is sure to interrupt
+  before the deadline; else it returns, and `next` looks again. Only lib/queue.kl may declare
+  `kl_irq_` functions (collect.kl).
+- **Where it could only time out** it is refused like `wait q`, with those words.
+- Tests: tests/run/queue_within.kl, tests/hw/irq_queue_within.kl (0, shorter than a tick, longer, timer
+  masked), tests/hw/debounce.kl (the mock), debounce_board.kl (the emulator), tests/fail/queue_within*.kl;
+  examples/debounce.kl. **Not tested**: macOS's pselect, and the board (its Linux, its timer, and what a
+  `critical` costs there).

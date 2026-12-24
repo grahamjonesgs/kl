@@ -1,0 +1,17 @@
+// `wait q within T` in code that runs with interrupts off: it could
+// only time out (HQ2).
+shared queue q: [4]u8;
+
+every 1 ms {
+    q.push(1);
+}
+
+fn inner() -> bool { (wait q within 1 ms).is_some() }
+
+fn main() {
+    let a = wait q within 5 ms;
+    let b = critical { inner() };
+}
+
+// error: queue_within_calls.kl:9:22: error: this `wait` can only time out: it waits for a handler's `push`, but it is called inside `critical`, where interrupts are off
+// error: = note: `QUEUE.pop()` takes an event without waiting

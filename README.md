@@ -1100,7 +1100,8 @@ value it names or reads from a top-level variable):
 **`shared queue events: [16]Event;`** is a queue between handlers and the
 main program: `events.push(e)` (false when full: `e` is dropped and counted
 in `events.lost`), `events.pop()` (an `Option`), `events.len`, and
-`wait events`, which sleeps until there is one. Both sides may push and pop;
+`wait events`, which sleeps until there is one (`within 100 ms`: an
+`Option`, or `else { ... }`, as `wait change`'s). Both sides may push and pop;
 each operation runs in a `critical` of its own outside a handler. The code
 is lib/queue.kl, loaded only for a program that declares a queue (about 130
 bytes on bare metal for the first).

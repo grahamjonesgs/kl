@@ -171,6 +171,8 @@ key 1 up
 | `q.push(e)` | `bool` | adds `e` at the end; `false` if the queue is full |
 | `q.pop()` | `Option<T>` | the oldest, or `None`; doesn't wait |
 | `wait q` | `T` | the oldest, as soon as there is one |
+| `wait q within N ms` (or `s`) | `Option<T>` | the same, or `None` when the time is up |
+| `wait q within N ms else { ... }` | `T` | the same; the block runs when the time is up, and leaves or gives a `T` |
 | `q.len` | `i64` | how many are in it |
 | `q.lost` | `u32` | how many `push`es found it full since the start (it wraps) |
 
@@ -187,10 +189,45 @@ key 1 up
   `bool`s, enums, and structs, tuples and arrays of those. The length is a
   constant, 1 to 65536, and the queue takes no initial value.
 - **The queue isn't a value**: it can't be copied, printed, indexed or
-  pointed to. The five forms are all there is. A `pub shared queue` of
+  pointed to. These forms are all there is. A `pub shared queue` of
   module `rx` is `rx.events.pop()` and `wait rx.events`.
 - **`wait q` is an error where it could never end**: in a handler, in
-  `critical`, and in a program where no handler pushes to `q`.
+  `critical`, and in a program where no handler pushes to `q`. So is
+  `wait q within ...` there: it could only time out.
+- **`within` never gives up early**: at least that time passes, by the clock
+  that `Timer.clock_ms` shows on bare metal. `within 0 ms` only looks. The
+  program sleeps meanwhile; on bare metal the last timer tick before the
+  end is spent looking at the clock, and so is the whole time if the timer
+  is masked.
+
+`within` makes "until nothing has happened for a while" one line:
+
+```kl hw targets=x86,linux,baremetal
+shared queue keys: [8]u8;
+
+var ticks: u32 = 0;
+
+every 5 ms {
+    ticks += 1;
+    if ticks <= 3 { keys.push(ticks as u8); }
+}
+
+fn main() {
+    loop {
+        let k = wait keys within 300 ms else { break };
+        print("key ", k, "\n");
+    }
+    print("quiet\n");
+}
+```
+```text output
+key 1
+key 2
+key 3
+quiet
+```
+
+examples/debounce.kl reads bouncing switches this way.
 
 ## shared and critical
 

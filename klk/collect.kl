@@ -368,6 +368,9 @@ fn c_names(g: *Names, klrt: str, diags: *Diags) {
                 os_runtime = (om.is_some() && om.unwrap() == here) || in_modules(family[..], here);
             } else if starts_with(sym[..], "kl_f64_") {
                 os_runtime = g.mods.list[here].builtin || g.mods.list[here].own_library;
+            } else if starts_with(sym[..], "kl_irq_") {
+                // (lib/queue.kl's.)
+                os_runtime = g.mods.list[here].name == "$queue" || g.mods.list[here].own_library;
             }
         }
         if cabi.reserved(sym[..], klrt) && !os_runtime {

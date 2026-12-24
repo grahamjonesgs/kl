@@ -1,0 +1,57 @@
+// examples/debounce.kl's program with a shorter end (HQ2). On the mock the
+// switches bounce by the handler's reads of them, one a millisecond: switch
+// 0 is on at reads 3 and 4 only (a bounce: no event), then from read 8;
+// switch 2 from read 10; switch 0 goes off again at read 20.
+use board;
+use display;
+
+/// A switch has changed when it has read differently this many times running.
+let STABLE: u8 = 5;
+
+/// A switch, now on or off.
+struct Event { bit: u8, on: bool, at_ms: u32 }
+
+// The handler's own.
+var debounced: u16 = 0;
+var held: [16]u8 = [0; 16];
+var now_ms: u32 = 0;
+
+shared queue events: [16]Event;
+
+every 1 ms {
+    now_ms += 1;
+    let changed = Board.switches ^ debounced;
+    for bit in 0..16 {
+        let mask: u16 = 1 << bit;
+        if changed & mask == 0 {
+            held[bit] = 0;
+            continue;
+        }
+        held[bit] += 1;
+        if held[bit] < STABLE { continue; }
+        held[bit] = 0;
+        debounced ^= mask;
+        events.push(Event { bit: bit as u8, on: debounced & mask != 0, at_ms: now_ms });
+    }
+}
+
+fn main() {
+    var leds: u16 = 0;
+    var changes: u32 = 0;
+    loop {
+        let e = wait events within 500 ms else { break };
+        if e.on { leds |= 1 << e.bit; } else { leds &= !(1 << e.bit); }
+        changes += 1;
+        Board.leds = leds;
+        Seg7.all = display.bcd(changes);
+        print(e.at_ms, " ms: sw", e.bit, if e.on { " on" } else { " off" }, "\n");
+    }
+    print(changes, " changes, ", events.lost, " lost, leds ", leds, "\n");
+}
+
+// mock: 0xf0040008=0,0xf0040008@3=0x1,0xf0040008@5=0,0xf0040008@8=0x1,0xf0040008@10=0x5,0xf0040008@20=0x4
+// targets: x86
+// out: 13 ms: sw0 on
+// out: 15 ms: sw2 on
+// out: 25 ms: sw0 off
+// out: 3 changes, 0 lost, leds 4

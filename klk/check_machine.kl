@@ -1037,6 +1037,7 @@ impl Ck {
     /// `wait q`: `loop { wait until q.len > 0; if let Some(e) = q.pop() { break e; } }` (a loop,
     /// for a handler may pop too).
     fn wait_queue(var self, w: i64, expected: Option<i64>, span: Span) -> i64 {
+        let within = self.g.tree.waits[w].within;
         let q = self.g.tree.waits[w].reg;
         let Some(id) = self.queue_named(q) else {
             let x = self.expr(q, None);
@@ -1045,16 +1046,17 @@ impl Ck {
                 self.diags.push(Diag.error(self.ast_span(q), format("`wait` takes a `shared queue`, and this is ", shown))
                     .note(None, format("`wait until COND;` waits for a condition, and `wait change REG` for a device's register")));
             }
-            return self.err(span);
+            return self.wait_rest(self.g.tree.waits[w], None, span);
         };
-        if self.g.queue_of(id).is_none() {
-            return self.err(span);
-        }
+        let Some((_, elem)) = self.g.queue_of(id) else { return self.wait_rest(self.g.tree.waits[w], None, span) };
         if self.f.critical > 0 || self.f.handler.is_some() {
             let here = if self.f.critical > 0 { format("inside `critical`") } else { format("in ", self.f.handler.clone().unwrap()) };
-            self.diags.push(Diag.error(span, format("this `wait` can never end: interrupts are off ", here, ", so nothing can arrive in `", self.g.globals[id].name, "`"))
+            self.diags.push(Diag.error(span, format("this `wait` can ", if within.is_some() { "only time out" } else { "never end" }, ": interrupts are off ", here, ", so nothing can arrive in `", self.g.globals[id].name, "`"))
                 .note(None, format("`", self.g.globals[id].name, ".pop()` takes an event without waiting")));
-            return self.err(span);
+            return self.wait_rest(self.g.tree.waits[w], Some(elem), span);
+        }
+        if let Some(wi) = within {
+            return self.wait_within(id, elem, wi, span);
         }
         // (The nodes are made here, with the wait's span: none is recorded for the editor.)
         let on = self.g.rec.on;
@@ -1077,6 +1079,77 @@ impl Ck {
         let x = self.expr(l, expected);
         self.g.rec.on = on;
         x
+    }
+
+    /// `wait q within T ms|s [else B]`: lib/queue.kl's `next`, an `Option`; with `else`,
+    /// `match next(...) { None => B, Some(e) => e }`.
+    fn wait_within(var self, id: i64, elem: i64, wi: ast.Within, span: Span) -> i64 {
+        let t = self.expr(wi.time, None);
+        self.require_int(t, self.ast_span(wi.time), "the timeout");
+        let tt = self.ty_of(t);
+        if self.g.tys.contains_error(tt) {
+            if let Some(b) = wi.els {
+                self.block(b, Some(elem));
+            }
+            return self.err(span);
+        }
+        // (An untyped literal is an i64. The runtime takes the 64 bits, and whether they are signed.)
+        let signed = match self.g.tys.ty(tt) {
+            Type.Int(k) => k.signed(),
+            _ => true,
+        };
+        let sl = self.g.tys.mk(Type.Slice(elem, View.Const));
+        let ends = self.queue_part(id, 0, span);
+        let et = self.g.tys.mk(Type.Ptr(self.ty_of(ends), View.Mut));
+        let buf = self.queue_part(id, 1, span);
+        var vals: [dyn]i64 = [];
+        vals.push(self.mk(hir.ExprKind.AddrOf(ends), et, span));
+        vals.push(self.mk(hir.ExprKind.Slice(buf, hir.WHOLE), sl, span));
+        vals.push(if tt == types.I64 { t } else { self.mk(hir.ExprKind.Cast(t), types.I64, span) });
+        vals.push(self.mk(hir.ExprKind.Int(if signed { 1 } else { 0 }), types.I64, span));
+        vals.push(self.mk(hir.ExprKind.Int(if self.text(wi.unit.name) == "s" { 1000 } else { 1 }), types.I64, span));
+        let k = self.g.intern("$queue.next");
+        let fid = match self.g.func_ids.get(&k) {
+            Some(f) => *f,
+            None => return self.err(span),
+        };
+        let gens = copy_i64s(self.g.funcs[fid].generics[..]);
+        let got = self.helper_call(span, fid, gens[..], [elem][..], vals[..], span);
+        let Some(b) = wi.els else { return got };
+        let els = self.block(b, Some(elem));
+        let found = self.hir.blocks[els].ty;
+        // (As `wait change`'s: a block without a value makes the wait a statement.)
+        let unit = found == types.UNIT && elem != types.UNIT;
+        if !unit && !self.compatible(found, elem) {
+            let ab = self.g.tree.blocks[b];
+            let at = match ab.tail {
+                Some(x) => self.ast_span(x),
+                None => ab.span,
+            };
+            let qn = self.g.globals[id].name.clone();
+            let msg = format("mismatched types: the `else` block gives ", self.show(found), ", but `", qn, "` holds ", self.show(elem), " (give a ", self.show(elem), " or nothing)");
+            self.error(at, msg);
+        }
+        let result = if unit { types.UNIT } else { elem };
+        let none_l = ast.List { start: 0, len: 0 };
+        let e = self.declare_hidden("wait.e", elem, false, span);
+        let bind = self.hir.pat(hir.Pat.Bind(e, hir.BindMode.Value));
+        let bl = self.hir.list([bind][..]);
+        let some = self.hir.pat(hir.Pat.Variant(1, bl));
+        let none = self.hir.pat(hir.Pat.Variant(0, none_l));
+        let v = if unit {
+            let eb = self.hir.block(none_l, None, types.UNIT);
+            self.mk(hir.ExprKind.Block(eb), types.UNIT, span)
+        } else {
+            self.mk(hir.ExprKind.Local(e), elem, span)
+        };
+        let eb = self.mk(hir.ExprKind.Block(els), found, self.g.tree.blocks[b].span);
+        let p1 = self.hir.list([none][..]);
+        let p2 = self.hir.list([some][..]);
+        let a1 = self.hir.arm(p1, None, eb);
+        let a2 = self.hir.arm(p2, None, v);
+        let arms = self.hir.list([a1, a2][..]);
+        self.mk(hir.ExprKind.Match(got, arms), result, span)
     }
 
     fn tree_expr(var self, kind: ast.ExprKind, span: Span) -> i64 {
