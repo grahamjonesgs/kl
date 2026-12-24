@@ -1,0 +1,38 @@
+// A function given as a value is told as such: klc can't tell where it is
+// called. In `critical` (in `main`, and in a function that only `critical`
+// calls, where nothing is wrong), and outside it.
+shared var ticks: u32 = 0;
+
+every 1 ms { ticks += 1; }
+
+fn clear() { ticks = ticks / 2; }
+
+fn half() { ticks /= 2; }
+
+fn twice() { ticks *= 2; }
+
+fn with(f: fn()) { f(); }
+
+fn step() { with(clear); }
+
+fn main() {
+    critical { step(); }
+    critical { with(half); }
+    with(twice);
+}
+
+// error: shared_updates_given.kl:8:14: error: `ticks = ...` can lose an update: the value reads `ticks`, and the `every` handler writes it too
+// error: shared_updates_given.kl:6:14: note: the handler writes it here
+// error: = note: it is a read, a change and a write, and the handler can run in between
+// error: shared_updates_given.kl:16:18: note: `clear` is given as a value here, so klc can't tell where it is called: it may be after `critical` ends
+// error: = help: do it with the handler held off: `critical { ticks = ticks / 2; }`
+// error: shared_updates_given.kl:10:13: error: `ticks /= 2` can lose an update: the `every` handler writes `ticks` too
+// error: shared_updates_given.kl:6:14: note: the handler writes it here
+// error: = note: it is a read, a change and a write, and the handler can run in between
+// error: shared_updates_given.kl:20:21: note: `half` is given as a value here, so klc can't tell where it is called: it may be after `critical` ends
+// error: = help: do it with the handler held off: `critical { ticks /= 2; }`
+// error: shared_updates_given.kl:12:14: error: `ticks *= 2` can lose an update: the `every` handler writes `ticks` too
+// error: shared_updates_given.kl:6:14: note: the handler writes it here
+// error: = note: it is a read, a change and a write, and the handler can run in between
+// error: shared_updates_given.kl:21:10: note: `twice` is given as a value here, so klc can't tell where it is called: it may be outside `critical`
+// error: = help: do it with the handler held off: `critical { ticks *= 2; }`

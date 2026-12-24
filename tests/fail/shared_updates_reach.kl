@@ -102,7 +102,7 @@ fn main() {
 // error: shared_updates_reach.kl:14:5: note: the handler writes it here
 // error: shared_updates_reach.kl:10:5: note: `bump` is called from the `every` handler here
 // error: = note: it is a read, a change and a write, and the handler can run in between
-// error: shared_updates_reach.kl:73:24: note: `named` may be called from the main program here, outside `critical`
+// error: shared_updates_reach.kl:73:24: note: `named` is given as a value here, so klc can't tell where it is called: it may be after `critical` ends
 // error: = help: use the atomic operation: `count.fetch_add(3);`
 // error: shared_updates_reach.kl:44:9: error: `count += 4` can lose an update: the `every` handler writes `count` too
 // error: shared_updates_reach.kl:14:5: note: the handler writes it here

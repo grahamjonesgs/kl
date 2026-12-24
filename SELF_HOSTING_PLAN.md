@@ -26208,7 +26208,7 @@ races refused: a change in what is accepted, so the user's to decide.
 - **The stored answers** of the server and the docs change where they list the keywords or the built-ins.
 
 New fields other modules use, for private fields: `GlobalDecl.queue`, `WaitChange.queue` (ast.kl),
-`GlobalSig.queue` (names.kl), `GlobalInfo.queue` (ide.kl). In lib/queue.kl every field of `Ends` stays private: only that file and klc's
+`GlobalSig.queue` (names.kl), `GlobalInfo.queue` (ide.kl), `ItemMeta.queue` (merge.kl's own). In lib/queue.kl every field of `Ends` stays private: only that file and klc's
 checker, which goes by the field's number, touch them.
 
 ### 163.6 After the review of HQ1 to HQ3 (bc0ecfd3)
@@ -26228,3 +26228,11 @@ checker, which goes by the field's number, touch them.
 - **A hole in R1's and R2's rules**, found while checking M1's kind: `let f = critical { pick() }; f();`, where
   `pick` gives a function that updates a shared variable, was accepted. A function named as a value anywhere in the
   main program's code now counts as called in open code (races.kl `Link.value`), as one named in `main` did.
+- **After the second look** (f26914b1): a function given as a value is told as such ("klc can't tell where it is
+  called: it may be after `critical` ends", or "outside `critical`"; races.kl `Reach.value` and `kept`).
+  `wait q within T` works out `T` in a hidden local first, so `T` may use a queue.
+- **The timer tests**: tests/run/every_several.kl and every_fast_tick.kl no longer fail on a loaded machine (2,000
+  runs each beside 72 busy processes: 202 and 449 failed before, none now), and the exact order is tested in
+  tests/hw/irq_every_order.kl. every_several.kl sees one handler inside another: A spins for 30,000 additions in its
+  first five runs (100 of 100 runs of a faulty runtime caught, 1 of 40 before). At 100 MHz that is 2.1 ms at -O2 and
+  7.2 ms at -O0 (7 and 24 cycles an addition in the emulator) of the 10 ms period.

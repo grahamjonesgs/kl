@@ -12,6 +12,7 @@
 //   "A B C" is seen as soon as one of those is on time, and only if the
 //   order is right.
 // tests/hw/irq_every_order.kl has the exact sequence, on bare metal.
+shared var spin: i64 = 0;
 shared var busy: bool = false;
 shared var overlaps: i64 = 0;
 shared var last: u8 = 'C';          // of A and C, the one that ran last
@@ -33,6 +34,11 @@ fn note(c: u8) {
         }
         last = c;
         between = false;
+    }
+    // C is due with A: time for its timer to go off, if it could. (Five times
+    // only: on a 100 MHz board at -O0 this takes 7 of the 10 ms.)
+    if c == 'A' && pairs < 5 {
+        for i in 0..30000 { spin += 1; }
     }
     busy = false;
 }
