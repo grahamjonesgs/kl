@@ -22,10 +22,16 @@ def send(cmd, args=None):
     global seq; seq += 1
     b = json.dumps({"seq": seq, "type": "request", "command": cmd, "arguments": args or {}}).encode()
     proc.stdin.write(b"Content-Length: %d\r\n\r\n" % len(b) + b); proc.stdin.flush(); return seq
+# Messages a wait passed over, for a later one: lldb-dap answers `launch` before
+# or after its `initialized` event, as it happens.
+kept = []
 def wait(pred, timeout=60):
+    for i, m in enumerate(kept):
+        if pred(m): return kept.pop(i)
     while True:
         m = msgs.get(timeout=timeout)
         if pred(m): return m
+        kept.append(m)
 def request(cmd, args=None):
     s = send(cmd, args)
     return wait(lambda m: m.get("type") == "response" and m.get("request_seq") == s)
