@@ -9,11 +9,6 @@ status 0
 
 == lint tests/libtests/fs_tests.kl
 status 0
-err| tests/libtests/fs_tests.kl:72:5: warning: the `Result` of this call is never looked at
-err| 72 |     take(&f).close();
-err|    |     ^^^^^^^^^^^^^^^^
-err|   = help: an `Err` here is lost: handle it, or write `let _ = ...;` to drop it on purpose
-err|   = note: lint `unused_result` (correctness)
 
 == lint tests/libtests/process_tests.kl
 status 0
