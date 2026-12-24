@@ -25296,7 +25296,29 @@ five names Apple's clang calls by itself (`__stack_chk_fail` and the like, §152
 
 ### 157.6 Results
 
-**RESULTS_PENDING**
+At 3481e742. The Mac's checkout was a clean clone of it with a test seed made on the PC (seed 3, with
+the arm64-macos part); `--verify-seed` holds for that seed on the PC, back to the Rust klc.
+
+- **The bootstrap on the Mac:** `bootstrap/build.sh`, 1 min 46 s; the fixed point holds at the three
+  targets and the IR digests are the PC's (x86_64-linux cdaa9a05f46a1e82, klausscpu-linux
+  7c1cd77350802e03, arm64-macos c988a3ffb1636c26).
+
+| Gate | The Mac (all of gates.sh, 50 min) | The PC (the ten asked for) |
+|---|---|---|
+| build-info, corpus, lintrepo, unittests (110), fixedpoint | pass | pass |
+| suite | 10,499 passed, 0 failed; 3 categories skipped | 16,721 passed, 0 failed |
+| expect | 26,137 jobs, 97 differ | 97 differ |
+| lint | 1,700 jobs, 0 differ | 0 differ |
+| lspgold | 5,703 jobs, 40 differ | 5,708 jobs, 40 differ |
+| frozen | 52,713 jobs, 11 differ | 11 differ |
+| lintrun, unitgold, lspnocache | 1 new; 192 of 777 differ; 2 of 1,166 differ | not run |
+| selfcheck, applyfix | pass (10,216 and 3,835 jobs) | not run |
+| props | 21,678 jobs, 6 differ | not run |
+
+The differences of expect, lspgold, frozen, lintrun, unitgold and lspnocache are int19's own, whose
+records aren't stored yet: the same keys and the same new answers as int19's klc gives on the PC,
+line by line. The 6 of props (`rename` in tests/run/fx1_long_local_names.kl: names over 1,000
+characters, shortened in the IR) are the PC's too and older than this branch.
 
 ### 157.7 Records
 
