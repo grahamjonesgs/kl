@@ -2507,9 +2507,10 @@ struct FarUse {
     key: String,
 }
 
-/// How many `.kl` files and directories `far_uses` reads.
+/// How many `.kl` files and directories `far_uses` reads. (Directories are cheap to read, and a
+/// checkout's build output may be thousands of them with no `.kl` file.)
 let FAR_FILES: i64 = 10000;
-let FAR_DIRS: i64 = 4000;
+let FAR_DIRS: i64 = 50000;
 
 /// May `text` have a `use` of a module by a path (`use a.b`)? Read as bytes, so that most files
 /// needn't be lexed; a comment inside the `use` counts as one.

@@ -24985,7 +24985,8 @@ work on folders. What else changed:
   c/d/app/main.kl, unseen. Hidden folders
   and links to folders are left out; the nearest folders are read first. The `use`s are read from the
   tokens, so a syntax error hides none. Names no folder reaches rename as before.
-- The limit: 10,000 files or 4,000 folders. Past it the rename is refused if a `use` by a path was
+- The limit: 10,000 files or 50,000 folders (4,000 before int20: a checkout with an old build
+  output of 7,000 folders refused every such rename). Past it the rename is refused if a `use` by a path was
   seen among those read or open; with none seen it goes ahead, as before MF1.
 
 ### 149.5 Departures from the design, and limits
