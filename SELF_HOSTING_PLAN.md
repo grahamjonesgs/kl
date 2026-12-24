@@ -26601,6 +26601,8 @@ Branch `int21` (worktree ~/Documents/src/kl-int21; scratch ~/.cache/kl-int21-tmp
     `unchecked_names`). "already names the module" quotes the file's own `use` line.
 - **HQ's own gap**: no signature help in an unfinished `q.push(`, for the use was recorded after the count
   of arguments was checked.
+- **HQ's too**: klrt.c calls `pselect` since `wait q within T`, and an `export fn` could take that name, so that the
+  runtime's waits would have run the program's function (cabi.kl `runtime_libc`).
 - **Looked at, no clash**: shared structs and queues in modules of folders, plain, `--checked` and
   `--leak-check`; rename, references, hover and definition of a queue across folders; `klc doc`'s pages;
   105 fixes applied for the fail tests of queues, shared variables and folders.
