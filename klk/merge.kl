@@ -1769,13 +1769,7 @@ impl Merger {
                         self.check_ref(dep, m[..], fname[..], f.span);
                         key = self.mods.item_key(dep, fname[..]);
                     }
-                    None => {
-                        // (Not another module's item: `os.x`, this file's `os` refused.)
-                        if self.mods.item(&self.sy, key[..]).is_some() {
-                            key = format("?", key);
-                        }
-                        self.broken.push(format(key));
-                    }
+                    None => self.broken.push(format(key)),
                 }
                 let k = self.intern(key[..]);
                 self.tree.exprs.set(e, ast.Expr { kind: ExprKind.Name(k), span: b.span.to(f.span) });
