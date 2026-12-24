@@ -214,7 +214,7 @@ ide.use_	check:method_value_of#1	klk/check_traits.kl:2119
 did_you_mean	check:no_function#1	klk/check_traits.kl:2383
 fix	collect:c_names#1	klk/collect.kl:302
 fix	collect:c_names#2	klk/collect.kl:341
-fix	contexts:contexts#1	klk/contexts.kl:1058
+fix	contexts:contexts#1	klk/contexts.kl:1059
 fix	graph:drop_warning#1	klk/graph.kl:5962
 fix	graph:drop_warning#2	klk/graph.kl:5970
 lspfix	lsp_fix:offers#1	klk/lsp_fix.kl:277
@@ -295,11 +295,11 @@ ide.held_results	pipeline:stages#1	klk/pipeline.kl:1295
 ide.dropped	pipeline:stages#1	klk/pipeline.kl:1305
 ide.note	pipeline:graph_notes#1	klk/pipeline.kl:1635
 ide.note	pipeline:f8_notes#1	klk/pipeline.kl:1690
-fix	contexts:lost_update#3	klk/races.kl:852
-fix	contexts:lost_update#1	klk/races.kl:886
-fix	contexts:lost_update#2	klk/races.kl:894
-fix	contexts:torn_array#1	klk/races.kl:913
-fix	contexts:torn_array#2	klk/races.kl:919
+fix	contexts:lost_update#3	klk/races.kl:862
+fix	contexts:lost_update#1	klk/races.kl:896
+fix	contexts:lost_update#2	klk/races.kl:904
+fix	contexts:torn_array#1	klk/races.kl:923
+fix	contexts:torn_array#2	klk/races.kl:929
 fix	regions:decl#1	klk/regions.kl:865
 fix	regions:decl#2	klk/regions.kl:904
 fix	regions:pos#1	klk/regions.kl:1148

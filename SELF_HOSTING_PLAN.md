@@ -25826,11 +25826,8 @@ characters, shortened in the IR) are the PC's too and older than this branch.
 - **n6, the merge with int19**: its `("process", "x86_64-linux")` case of the export test is kept, and
   fmtunit.rs has the check of m1, which finds what int19's own fix (§153.2) finds and more. The
   records §157.6 counts as int19's are stored now (§153), and props' 6 are fixed there.
-- **Found, not changed**: at -O1 and above clang makes `bcmp` of a `memcmp` compared with 0, on x86_64 and
-  on KlaussCPU, and cabi.kl doesn't reserve `bcmp`: a program that exports its own takes the place of
-  `==` on strings, without a word. It is older than the Mac work.
 - **Names clang makes of klc's code** (int20): from -O1 on, clang turns `memcmp(..) == 0` into `bcmp`, which
-  wasn't reserved, so a program's `export fn bcmp` broke `==` ("abcd" == "abce" was true on x86_64).
+  wasn't reserved, so a program's `export fn bcmp` broke `==` ("abcd" == "abce" was true on x86_64). It is older than the Mac work.
   Listed, not guessed: the undefined symbols that the IR doesn't name, of the 4,602 programs that
   build (tests/run, tests/hw, tests/libtests and examples at the four targets) at -O1, -O2 and -O3, and
   of klrt.c's objects in each configuration at -O0 to -O3 (not for macOS: its headers aren't here).

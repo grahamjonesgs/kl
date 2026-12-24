@@ -83,8 +83,6 @@ struct Op {
 }
 
 struct RaceFacts {
-    /// Does the walk record these (`races`' own)?
-    on: bool,
     held: i64,
     /// An expression already recorded: the base of a larger place, an atomic operation's pointer.
     part_of: i64,
@@ -98,43 +96,55 @@ struct RaceFacts {
 }
 
 fn new_race_facts() -> RaceFacts {
-    RaceFacts { on: false, held: 0, part_of: -1, ltys: [], lspans: [], lnames: [], uses: [], links: [], ops: [] }
+    RaceFacts { held: 0, part_of: -1, ltys: [], lspans: [], lnames: [], uses: [], links: [], ops: [] }
 }
 
 // ---- races: the walk's records ----
 
+/// Code where no handler can come in begins (`by` 1) or ends (-1).
+fn hold(x: *Facts, by: i64) {
+    if x.race.len > 0 {
+        x.race[0].held += by;
+    }
+}
+
+/// How many uses are recorded.
+fn uses_len(x: *const Facts) -> i64 {
+    if x.race.len > 0 { x.race[0].uses.len } else { 0 }
+}
+
 /// Function `f` is called (`called`) or named as a value at `span`.
 fn link(x: *Facts, f: i64, called: bool, span: Span) {
-    if x.race.on && f >= 0 {
-        x.race.links.push(Link { f: f, held: called && x.race.held > 0, sure: called, span: span, how: [] });
+    if x.race.len > 0 && f >= 0 {
+        x.race[0].links.push(Link { f: f, held: called && x.race[0].held > 0, sure: called, span: span, how: [] });
     }
 }
 
 /// One of `fs` is called at `span`, through a trait object.
 fn link_any(x: *Facts, fs: []const i64, span: Span) {
     for f in fs {
-        if x.race.on && f >= 0 {
-            x.race.links.push(Link { f: f, held: x.race.held > 0, sure: fs.len == 1, span: span, how: [] });
+        if x.race.len > 0 && f >= 0 {
+            x.race[0].links.push(Link { f: f, held: x.race[0].held > 0, sure: fs.len == 1, span: span, how: [] });
         }
     }
 }
 
 fn runs(x: *Facts, tr: i64, ty: i64, span: Span) {
-    if x.race.on {
-        x.race.ops.push(Op { tr: tr, ty: ty, plan: hir.PLAN_WHOLE, held: x.race.held > 0, span: span, how: [] });
+    if x.race.len > 0 {
+        x.race[0].ops.push(Op { tr: tr, ty: ty, plan: hir.PLAN_WHOLE, held: x.race[0].held > 0, span: span, how: [] });
     }
 }
 
 /// A value of type `ty` is dropped as `plan` says.
 fn dropped(x: *Facts, ty: i64, plan: i64, span: Span, how: str) {
-    if x.race.on && plan != hir.PLAN_NONE {
-        x.race.ops.push(Op { tr: types.DROP, ty: ty, plan: plan, held: x.race.held > 0, span: span, how: format(how) });
+    if x.race.len > 0 && plan != hir.PLAN_NONE {
+        x.race[0].ops.push(Op { tr: types.DROP, ty: ty, plan: plan, held: x.race[0].held > 0, span: span, how: format(how) });
     }
 }
 
 /// The same, by the plans `plans` (`Hir.drop_plans`): at the scope's end and at each exit.
 fn drops_plans(h: *const Hir, x: *Facts, ty: i64, plans: i64, span: Span, how: str) {
-    if !x.race.on {
+    if x.race.len == 0 {
         return;
     }
     let d = &h.drop_plans[plans];
@@ -147,17 +157,17 @@ fn drops_plans(h: *const Hir, x: *Facts, ty: i64, plans: i64, span: Span, how: s
 }
 
 fn drops_local(h: *const Hir, x: *Facts, sd: *const hir.ScopeDrop) {
-    if !x.race.on {
+    if x.race.len == 0 {
         return;
     }
-    let n = &x.race.lnames[sd.local];
+    let n = &x.race[0].lnames[sd.local];
     let how = if diag.contains(n[..], "$") { format("as this temporary value is dropped") } else { format("when `", *n, "` is dropped") };
-    drops_plans(h, x, x.race.ltys[sd.local], sd.plans, x.race.lspans[sd.local], how[..]);
+    drops_plans(h, x, x.race[0].ltys[sd.local], sd.plans, x.race[0].lspans[sd.local], how[..]);
 }
 
 /// Makes the operations of `x` links to the functions they run.
 fn resolve(p: *hir.Program, h: *const Hir, x: *Facts) {
-    let ops = take(&x.race.ops);
+    let ops = take(&x.race[0].ops);
     for o in ops.iter() {
         var seen: [dyn]i64 = [];
         if o.tr == types.DROP {
@@ -220,7 +230,7 @@ fn run_impls(p: *hir.Program, x: *Facts, o: *const Op, ty: i64, sure: bool, seen
     for mi in 0..p.tys.traits.defs[o.tr].methods.len {
         let key = hir.ImplFnKey { tr: o.tr, m: mi, ty: ty };
         if let Some(f) = p.impl_fns.get(&key) {
-            x.race.links.push(Link { f: *f, held: o.held, sure: sure && !other && !found, span: o.span, how: o.how.clone() });
+            x.race[0].links.push(Link { f: *f, held: o.held, sure: sure && !other && !found, span: o.span, how: o.how.clone() });
             found = true;
         }
     }
@@ -281,35 +291,35 @@ fn shared_root(h: *const Hir, t: *Tys, c: *const Cx, p: i64) -> i64 {
 fn a_use(h: *const Hir, t: *Tys, x: *const Facts, id: i64, kind: UseKind, p: i64) -> Use {
     let span = h.exprs[p].span;
     let ty = h.exprs[p].ty;
-    Use { id: id, kind: kind, held: x.race.held > 0, array: is_array(t, ty), atomic: false, span: span, value: span, op: None, int: t.is_int(ty), waits: false, within: -1, call: None, read: span }
+    Use { id: id, kind: kind, held: x.race[0].held > 0, array: is_array(t, ty), atomic: false, span: span, value: span, op: None, int: t.is_int(ty), waits: false, within: -1, call: None, read: span }
 }
 
 /// Expression `e` before its children: a use of a `shared` variable.
 fn race_expr(h: *const Hir, t: *Tys, c: *const Cx, x: *Facts, e: i64) {
-    let part = x.race.part_of == e;
-    x.race.part_of = -1;
+    let part = x.race[0].part_of == e;
+    x.race[0].part_of = -1;
     match h.exprs[e].kind {
         ExprKind.Global(_) | ExprKind.Field(_, _) | ExprKind.Index(_, _) => {
             let g = shared_root(h, t, c, e);
             if g >= 0 && !part {
-                x.race.uses.push(a_use(h, t, x, g, UseKind.Read, e));
+                x.race[0].uses.push(a_use(h, t, x, g, UseKind.Read, e));
             }
             match h.exprs[e].kind {
-                ExprKind.Field(b, _) => x.race.part_of = b,
-                ExprKind.Index(b, _) => x.race.part_of = b,
+                ExprKind.Field(b, _) => x.race[0].part_of = b,
+                ExprKind.Index(b, _) => x.race[0].part_of = b,
                 _ => {}
             }
         }
         // (An array's length isn't read from it.)
-        ExprKind.Len(b) => x.race.part_of = b,
+        ExprKind.Len(b) => x.race[0].part_of = b,
         ExprKind.Atomic(op, p, _, _) => {
             if let ExprKind.AddrOf(q) = h.exprs[p].kind {
                 let g = shared_root(h, t, c, q);
                 if g >= 0 {
                     var u = a_use(h, t, x, g, if op.writes() { UseKind.Write } else { UseKind.Read }, q);
                     u.atomic = true;
-                    x.race.uses.push(u);
-                    x.race.part_of = p;
+                    x.race[0].uses.push(u);
+                    x.race[0].part_of = p;
                 }
             }
         }
@@ -317,7 +327,7 @@ fn race_expr(h: *const Hir, t: *Tys, c: *const Cx, x: *Facts, e: i64) {
         ExprKind.AddrOf(q) => {
             let g = shared_root(h, t, c, q);
             if g >= 0 && !part {
-                x.race.uses.push(a_use(h, t, x, g, UseKind.Write, q));
+                x.race[0].uses.push(a_use(h, t, x, g, UseKind.Write, q));
             }
         }
         _ => {}
@@ -330,7 +340,7 @@ fn assigned(h: *const Hir, t: *Tys, c: *const Cx, x: *Facts, p: i64, v: i64, fro
     if g < 0 {
         return;
     }
-    let me = x.race.uses.len;
+    let me = x.race[0].uses.len;
     let r = reads_in(x, g, from, me);
     var u = a_use(h, t, x, g, if r.is_some() { UseKind.Update } else { UseKind.Write }, p);
     u.value = h.exprs[v].span;
@@ -338,15 +348,15 @@ fn assigned(h: *const Hir, t: *Tys, c: *const Cx, x: *Facts, p: i64, v: i64, fro
     if let Some(s) = r {
         u.read = s;
     }
-    x.race.uses.push(u);
+    x.race[0].uses.push(u);
 }
 
 /// The uses from `from` on, in the value of the assignment `me`: where the first that reads variable
 /// `g` is.
 fn reads_in(x: *Facts, g: i64, from: i64, me: i64) -> Option<Span> {
     var r: Option<Span> = None;
-    for i in from..x.race.uses.len {
-        let u = &x.race.uses[i];
+    for i in from..x.race[0].uses.len {
+        let u = &x.race[0].uses[i];
         if r.is_none() && u.id == g && (u.kind != UseKind.Write || u.atomic) {
             r = Some(u.span);
         }
@@ -369,7 +379,7 @@ fn stored(h: *const Hir, t: *Tys, c: *const Cx, x: *Facts, op: hir.AtomicOp, q: 
             return;
         }
         if let Some(s) = reads_in(x, g, me + 1, me) {
-            let u = &x.race.uses[me];
+            let u = &x.race[0].uses[me];
             u.kind = UseKind.Update;
             u.call = Some(span);
             u.read = s;
@@ -387,7 +397,7 @@ fn updated(h: *const Hir, t: *Tys, c: *const Cx, x: *Facts, op: ast.BinOp, p: i6
     u.value = h.exprs[v].span;
     u.op = Some(op);
     u.waits = waits_in(h, v);
-    x.race.uses.push(u);
+    x.race[0].uses.push(u);
 }
 
 fn waits_in(h: *const Hir, v: i64) -> bool {
@@ -417,7 +427,7 @@ struct Reach {
 
 /// The functions reached from `roots`, with `open_only` by calls where a handler may come in, with
 /// `sure_only` by calls that surely call them. A C function called may call any `export fn`.
-fn reach_links(facts: []const Facts, roots: []const i64, open_only: bool, sure_only: bool, exports: []const i64, extern_: []const bool) -> Reach {
+fn reach_links(facts: []const RaceFacts, roots: []const i64, open_only: bool, sure_only: bool, exports: []const i64, extern_: []const bool) -> Reach {
     let n = facts.len;
     var r = new_reach(n);
     var todo: [dyn]i64 = [];
@@ -428,7 +438,7 @@ fn reach_links(facts: []const Facts, roots: []const i64, open_only: bool, sure_o
     while qi < todo.len {
         let f = todo[qi];
         qi += 1;
-        for l in facts[f].race.links.iter() {
+        for l in facts[f].links.iter() {
             if (open_only && l.held) || (sure_only && !l.sure) {
                 continue;
             }
@@ -508,11 +518,11 @@ fn races(p: *hir.Program, h: *const Hir, info: []const HInfo, out: *Diags) {
     }
     let c = post_cx(p, h, shared);
     let n = p.funcs.len;
-    var facts: [dyn]Facts = [];
+    var facts: [dyn]RaceFacts = [];
     var extern_: [dyn]bool = [];
     var exports: [dyn]i64 = [];
     for f in 0..n {
-        facts.push(new_facts());
+        facts.push(new_race_facts());
         extern_.push(p.funcs[f].is_extern());
         if let FnAbi.Export(_) = p.funcs[f].abi {
             exports.push(f);
@@ -552,21 +562,21 @@ fn races(p: *hir.Program, h: *const Hir, info: []const HInfo, out: *Diags) {
             continue;
         }
         var x = new_facts();
-        x.race.on = true;
+        x.race.push(new_race_facts());
         for l in p.funcs[f].locals.iter() {
-            x.race.ltys.push(l.ty);
-            x.race.lspans.push(l.span);
-            x.race.lnames.push(l.name.clone());
+            x.race[0].ltys.push(l.ty);
+            x.race[0].lspans.push(l.span);
+            x.race[0].lnames.push(l.name.clone());
         }
         for sd in p.funcs[f].param_drops.iter() {
             drops_local(h, &x, sd);
         }
         block(h, &p.tys, &c, &x, p.funcs[f].body);
         resolve(p, h, &x);
-        for l in x.race.links.iter() {
+        facts[f] = x.race.remove(0);
+        for l in facts[f].links.iter() {
             all.root(&todo, l.f);
         }
-        facts[f] = x;
     }
     let none = Span { lo: 0, hi: 0 };
     var by: [dyn]ByHandler = [];
@@ -580,7 +590,7 @@ fn races(p: *hir.Program, h: *const Hir, info: []const HInfo, out: *Diags) {
             if !r.seen[f] {
                 continue;
             }
-            for u in facts[f].race.uses.iter() {
+            for u in facts[f].uses.iter() {
                 let b = &by[u.id];
                 if u.kind != UseKind.Read && (b.writer < 0 || (k % 2 == 0 && b.writer % 2 == 1) || (b.writer == k && u.span.lo < b.wspan.lo)) {
                     b.writer = k;
@@ -596,31 +606,31 @@ fn races(p: *hir.Program, h: *const Hir, info: []const HInfo, out: *Diags) {
         }
         hreach.push(r);
     }
-    let fs: []const Facts = facts[..];
+    let fs: []const RaceFacts = facts[..];
     let open = reach_links(fs, roots[..], true, false, exports[..], extern_[..]);
     var found: [dyn]Race = [];
     for f in 0..n {
         if !open.seen[f] {
             continue;
         }
-        let us = fs[f].race.uses[..];
+        let us = fs[f].uses[..];
         for i in 0..us.len {
             if !refused(&us[i], by[..]) || (us[i].within >= 0 && refused(&us[us[i].within], by[..])) {
                 continue;
             }
             // In the order of the text; one for all the instances of a generic function.
             var j = found.len;
-            while j > 0 && fs[found[j - 1].f].race.uses[found[j - 1].u].span.lo > us[i].span.lo {
+            while j > 0 && fs[found[j - 1].f].uses[found[j - 1].u].span.lo > us[i].span.lo {
                 j -= 1;
             }
-            if j > 0 && fs[found[j - 1].f].race.uses[found[j - 1].u].span.lo == us[i].span.lo {
+            if j > 0 && fs[found[j - 1].f].uses[found[j - 1].u].span.lo == us[i].span.lo {
                 continue;
             }
             found.insert(j, Race { f: f, u: i });
         }
     }
     for r in found.iter() {
-        let u = &fs[r.f].race.uses[r.u];
+        let u = &fs[r.f].uses[r.u];
         let b = by[u.id];
         let lost = u.kind == UseKind.Update && b.writer >= 0;
         let k = if lost || u.kind == UseKind.Read { b.writer } else { b.user };

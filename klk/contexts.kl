@@ -75,12 +75,13 @@ struct Facts {
     /// Has it a drop the drop half planned (a block's, an arm's, an
     /// assignment's old value)? (`handler_post`'s.)
     drops: bool,
-    /// races.kl's facts.
-    race: RaceFacts,
+    /// races.kl's facts: one in `races`' own walk, else none (the other walks keep a `Facts` for
+    /// every function).
+    race: [dyn]RaceFacts,
 }
 
 fn new_facts() -> Facts {
-    Facts { calls: [], crit_calls: [], waits: [], mask_writes: [], crit: 0, heap: [], reads: [], writes: [], drops: false, race: new_race_facts() }
+    Facts { calls: [], crit_calls: [], waits: [], mask_writes: [], crit: 0, heap: [], reads: [], writes: [], drops: false, race: [] }
 }
 
 /// A vtable's slot functions (-1 for none), by its dyn type.
@@ -443,7 +444,7 @@ fn block(h: *const Hir, t: *Tys, c: *const Cx, x: *Facts, b: i64) {
     }
     if crit {
         x.crit += 1;
-        x.race.held += 1;
+        hold(x, 1);
     }
     for sd in bl.drops.iter() {
         x.drops = true;
@@ -457,7 +458,7 @@ fn block(h: *const Hir, t: *Tys, c: *const Cx, x: *Facts, b: i64) {
     }
     if crit {
         x.crit -= 1;
-        x.race.held -= 1;
+        hold(x, -1);
     }
 }
 
@@ -470,7 +471,7 @@ fn stmt(h: *const Hir, t: *Tys, c: *const Cx, x: *Facts, s: i64) {
                 x.drops = true;
                 dropped(x, h.exprs[p].ty, plan, h.exprs[p].span, "as the old value here is replaced");
             }
-            let from = x.race.uses.len;
+            let from = uses_len(x);
             expr(h, t, c, x, v);
             assigned(h, t, c, x, p, v, from);
             place(h, t, c, x, p);
@@ -549,9 +550,9 @@ fn expr(h: *const Hir, t: *Tys, c: *const Cx, x: *Facts, e: i64) {
         ExprKind.WaitShared(v) => {
             x.waits.push(span);
             // (Tested with interrupts off, unlike `WaitPoll`'s.)
-            x.race.held += 1;
+            hold(x, 1);
             expr(h, t, c, x, v);
-            x.race.held -= 1;
+            hold(x, -1);
         }
         ExprKind.WaitPoll(v) => expr(h, t, c, x, v),
         ExprKind.RegWrite(acc, v) => {
@@ -649,7 +650,7 @@ fn expr(h: *const Hir, t: *Tys, c: *const Cx, x: *Facts, e: i64) {
             expr(h, t, c, x, b);
         }
         ExprKind.Atomic(op, p, args, _) => {
-            let me = x.race.uses.len - 1;
+            let me = uses_len(x) - 1;
             expr(h, t, c, x, p);
             exprs(h, t, c, x, args);
             stored(h, t, c, x, op, p, me, span);
