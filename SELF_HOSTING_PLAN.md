@@ -26082,8 +26082,10 @@ done**: branch `pf3` holds the script, its patch and this section only.
   the session logs too. A second run adds nothing, so it can follow a merge.
 - **pf3.patch**: the hand edits. The default and `KLC_OPEN_FIELDS`; lib/'s 22 open fields; the
   tools' own programs; the guide (chapters 13, 15, 21), README and ARCHITECTURE; the Rust tests;
-  the tests that used the library's private fields.
-- **flagday.sh** runs both, with their checks, and makes the two commits.
+  the tests that used the library's private fields; and the tests whose errors or pages *disappear*
+  when a field is private, which convert.py can't see (§161.6).
+- **flagday.sh** runs both, with their checks, and makes the two commits. It stops if the conversion or
+  a check fails, and can be run again after commit 1. An uncommitted seed may lie in bootstrap/, not staged.
 - **unitproof.py** shows that unitgold's changed dumps differ in positions only.
 
 ### 161.2 For someone whose program breaks
@@ -26098,8 +26100,8 @@ From a clean tree of main's head, with its own build/klc:
 
 1. `bootstrap/reseed.sh --with build/klc`; commit bootstrap/. The source commit is on main: tag it
    `seed-3` and push the tag.
-2. `klk/tools/pf3/flagday.sh`: two commits. If `git apply -3` leaves conflicts, resolve them and run the
-   rest of step 2 by hand.
+2. `klk/tools/pf3/flagday.sh`: two commits. If `git apply -3` leaves conflicts, drop them, mend
+   pf3.patch, commit it and run the script again: it goes on after commit 1.
 3. `bootstrap/build.sh`, then `python3 klk/tools/sh6.py sites`, committed (two lines move).
 4. The review, then gates.sh. Stored records in their own commit. main's own records must be
    complete before this. `--against` the klc of before; unitproof.py for unitgold.
@@ -26114,9 +26116,16 @@ From a clean tree of main's head, with its own build/klc:
   which a program can no longer name.
 - **The help of a refused literal** with no constructor to name is new.
 
-**For Graham**: a type can't have a method with the name of its own field, private or not, so Rust's
-getter (`fn level(&self)` for a private `level`) is refused. Chapter 13 says so. With private fields it
-will be met more often; whether to allow it is a language question, not part of this step.
+**For Graham**, two open questions; neither is part of this step:
+
+- **No way between an `os.File` and a descriptor.** `fd` is private and nothing gives it out or takes one,
+  so an opened File can't go to `child.poll` or a C function, and a pipe's or socket's descriptor from C
+  can't become a File. The design left it until a program needs it; tests/run/os_pipe.kl does, and writes
+  the File through a raw pointer. `raw_fd()` and `os.File.from_fd` would close it. Chapter 16 ("Not there
+  yet") says so.
+- **Getters.** A type can't have a method with the name of its own field, private or not, so Rust's
+  getter (`fn level(&self)` for a private `level`) is refused. Chapter 13 says so. With private fields it
+  will be met more often.
 
 ### 161.5 The rehearsals (throwaway seed 3, from a388e069; nothing of it is committed)
 
@@ -26146,5 +26155,4 @@ lines**. What changes is what §155.5 item 7 foresaw, scaled up:
 - The IR of programs that weren't edited doesn't change. (It did in the first rehearsal: one comment line
   added to lib/os.kl moved every panic position after it. The patch now keeps lib/'s line numbers.)
 
-**Not run**: the suite, selfcheck, props, applyfix, a whole run of any record tool, and the fixed point
-on 228f3c61.
+@@

@@ -1,7 +1,45 @@
 diff --git a/README.md b/README.md
-index 0006079b..80cb603a 100644
+index 0006079b..9e164e48 100644
 --- a/README.md
 +++ b/README.md
+@@ -885,8 +885,8 @@ with `fmt.print_bin(sw as u64, 16)`; tests/run/fmt_numbers.kl tests the rest.
+ 
+ lib/text.kl, pure code on every target, allocating nothing. What it
+ returns is a view of the str given (the one-input rule); a split keeps
+-only a position (`pub struct Split { at, sep, done }`), and takes the str
+-again at each step.
++only a position (`pub struct Split`, its fields the module's own), and
++takes the str again at each step.
+ 
+ | Item | Gives |
+ |---|---|
+@@ -896,7 +896,7 @@ again at each step.
+ | `text.trim(s)`, `trim_start(s)`, `trim_end(s)` | `s` without spaces, tabs, CRs and LFs at the ends |
+ | `text.starts_with(s, p)`, `ends_with(s, p)`, `contains(s, p)` | bool |
+ | `text.find_char(s, c: u8) -> Option<i64>`, `text.find(s, p) -> Option<i64>` | the first index, or `None` |
+-| `text.split(sep: u8) -> Split`, `text.next(sp: *Split, s) -> Option<str>` | the next field between separators, empty ones included; `None` after the last (`sp.done` once it is given); also the method `sp.next(s)` |
++| `text.split(sep: u8) -> Split`, `text.next(sp: *Split, s) -> Option<str>` | the next field between separators, empty ones included; `None` after the last; also the method `sp.next(s)` |
+ | `text.next_word(sp, s) -> Option<str>` | the next non-empty field, `None` when none is left; also `sp.next_word(s)` |
+ | `text.is_space(c: u8) -> bool` | space, tab, CR or LF |
+ 
+@@ -914,7 +914,7 @@ for secrets.
+ 
+ | Item | Gives |
+ |---|---|
+-| `pub struct Rng { state: u64 }` | a generator (a value: a copy goes on from the same state) |
++| `pub struct Rng` (its state is private) | a generator (a value: a copy goes on from the same state) |
+ | `random.seed(n: u64) -> Rng` | a generator seeded with `n` |
+ | `random.next(r: *Rng) -> u64` | the next 64 bits; `rng.next()`, `rng.below(n)` and `rng.range(lo, hi)` are these as methods |
+ | `random.below(r, n: u64) -> u64` | 0 to `n` - 1, by rejection: no modulo bias (`n` 0 panics) |
+@@ -1559,7 +1559,7 @@ the program's file, the one given to klc, is the root. The guide's chapter
+ 
+ ```
+ // shapes.kl                                  // main.kl
+-pub struct Rect { w: i64, h: i64 }            use shapes;
++pub struct Rect { pub w: i64, pub h: i64 }    use shapes;
+ pub enum Kind { Tall, Wide }                  use shapes.{area};
+ pub let MAX: i64 = 100;
+                                               fn main() {
 @@ -1583,10 +1583,13 @@ fn mul(a: i64, b: i64) -> i64 { a * b }               shapes.Kind.Wide => {}
    build main.kl` reads every module it reaches: a program is still
    compiled whole, with the same commands and toolchain.
@@ -20,7 +58,7 @@ index 0006079b..80cb603a 100644
    program's items. A module can't take a built-in's name (`print`,
    `i64`, ...), as the program can't.
 diff --git a/docs/guide/13-modules.md b/docs/guide/13-modules.md
-index d3002151..6b0d9cbd 100644
+index d3002151..7fe49474 100644
 --- a/docs/guide/13-modules.md
 +++ b/docs/guide/13-modules.md
 @@ -14,7 +14,7 @@ file `shapes.kl` next to the program that follows it):
@@ -32,7 +70,12 @@ index d3002151..6b0d9cbd 100644
  
  pub enum Kind { Tall, Wide, Square }
  
-@@ -79,11 +79,12 @@ front:
+@@ -75,15 +75,16 @@ front:
+ | a function | `shapes.area(&r)`, or `shapes.area` as a function value |
+ | a constant or variable | `shapes.MAX_SIDE` (a `pub var` can be assigned: `stats.total = 0;`) |
+ | a type, wherever a type goes | `shapes.Rect` in a parameter, a field, `let r: shapes.Rect`, `alloc(shapes.Rect)`, `[]shapes.Rect` |
+-| a struct literal | `shapes.Rect { w: 3, h: 4 }` |
++| a struct literal (when all its fields are `pub`) | `shapes.Rect { w: 3, h: 4 }` |
  | an enum's variant, in values and patterns | `shapes.Kind.Wide`, `shapes.Shape.Circle(r)` |
  | a type's `pub` function or method (chapter 8) | `shapes.Rect.new(2, 3)`, `r.area()` |
  
@@ -238,6 +281,19 @@ index bfe1ddda..34794f8c 100644
  
  pub fn taxicab(a: Point, b: Point) -> i64 {
      abs(a.x - b.x) + abs(a.y - b.y)
+diff --git a/docs/guide/16-calling-c.md b/docs/guide/16-calling-c.md
+index 440ca1b6..c8c33918 100644
+--- a/docs/guide/16-calling-c.md
++++ b/docs/guide/16-calling-c.md
+@@ -1003,3 +1003,8 @@ the C function klc made for it.
+   function that returns the variable's address.
+ - C calling Kl through function values: C calls Kl only by an `export
+   fn`'s name (C can take its address, as `sort.c` does above).
++- A descriptor out of an `os.File`, or an `os.File` made from a C one: the
++  file's fields are `os`'s own, and nothing gives them out or takes them. A
++  program that gets a descriptor from C (`pipe`, `socket`) reads, writes and
++  closes it with C's functions, and can give it to `child.poll`; an opened
++  `os.File` can go to neither.
 diff --git a/docs/guide/21-reference.md b/docs/guide/21-reference.md
 index 2f4f50c5..a90cb1f7 100644
 --- a/docs/guide/21-reference.md
@@ -316,10 +372,10 @@ index 4a297826..2a77ebcd 100644
  | `KLK_LINT_PROBE=1` | lint.kl `round_fixes` | `lint --fix` also applies the editor's probe fixes (`single_match`'s and `question_mark`'s `match` form) | tests/lint |
  | `KLK_LINT_PAUSE=1` | lint.kl | `lint --fix` waits for a line on stdin before it writes | expect.py (`lint --fix` never damages the file: KF21, §131) |
 diff --git a/klk/check.kl b/klk/check.kl
-index 4c43e092..6476c8bd 100644
+index 60b677fa..f6b55f4c 100644
 --- a/klk/check.kl
 +++ b/klk/check.kl
-@@ -3102,8 +3102,8 @@ impl Ck {
+@@ -3103,8 +3103,8 @@ impl Ck {
      /// `private_in_public`: a module's `pub` item can't show a private type
      /// of the module in its interface (Rust's "private type in public
      /// interface"): a `pub` function's parameters and result, a `pub`
@@ -331,7 +387,7 @@ index 4c43e092..6476c8bd 100644
      /// such a type, though they'd hold its values. Nor a private trait as a
      /// `pub` function's bound or a `pub` trait's supertrait. One of `check`'s
 diff --git a/klk/check_places.kl b/klk/check_places.kl
-index 7a519179..a68a8aaf 100644
+index 13580091..41d52fe7 100644
 --- a/klk/check_places.kl
 +++ b/klk/check_places.kl
 @@ -1841,7 +1841,7 @@ impl Ck {
@@ -370,18 +426,19 @@ index 7a519179..a68a8aaf 100644
          self.diags.push(d);
          true
 diff --git a/klk/collect.kl b/klk/collect.kl
-index d5b55f52..5d4066d7 100644
+index d5b55f52..4678d2bb 100644
 --- a/klk/collect.kl
 +++ b/klk/collect.kl
-@@ -711,12 +711,13 @@ fn signatures(g: *Names, rs: *[dyn]FnRegions, dl: *const DeclLts, later: *[dyn]L
+@@ -711,12 +711,14 @@ fn signatures(g: *Names, rs: *[dyn]FnRegions, dl: *const DeclLts, later: *[dyn]L
      }
  }
  
 -/// Are private fields checked (PF1): the hidden switch `KLC_PRIVATE_FIELDS`, until the flag day
 -/// (PF3). `klc doc` asks too. (Off when empty or 0: scripts set it.)
 +/// Are private fields checked? Yes, but with the hidden switch `KLC_OPEN_FIELDS` (PF3), for the
-+/// frozen programs, kept as they were before a field had a `pub` (frozen.py). `klc doc` asks too.
-+/// (No switch when empty or 0: scripts set it.)
++/// frozen programs, kept as they were before a field had a `pub` (frozen.py), and a test that must
++/// name a library's private field (its `// klc-env:` line). `klc doc` asks too. (No switch when
++/// empty or 0: scripts set it.)
  pub fn private_fields() -> bool {
 -    match os.getenv("KLC_PRIVATE_FIELDS") {
 -        Some(v) => v.len > 0 && v != "0",
@@ -593,7 +650,7 @@ index c0df473b..451f9693 100644
  
  /// The entries of the directory at `path`, in the order the system gives them (not sorted),
 diff --git a/lib/os.kl b/lib/os.kl
-index 324ee86c..04a1c1f7 100644
+index 324ee86c..c34cf3ab 100644
 --- a/lib/os.kl
 +++ b/lib/os.kl
 @@ -70,8 +70,8 @@ fn has_nul(s: str) -> bool {
@@ -646,6 +703,114 @@ index 2b8430e3..a03796a6 100644
  }
  
  /// `$TMPDIR` if it is an absolute path, else "/tmp".
+diff --git a/lib/text.kl b/lib/text.kl
+index 15f33dfa..b7625452 100644
+--- a/lib/text.kl
++++ b/lib/text.kl
+@@ -136,8 +136,8 @@ pub fn contains(s: str, needle: str) -> bool {
+ 
+ /// A split of a str on a character, as it goes: where the next field
+ /// starts. Fields are what lies between the separators, so "a,,b" has
+-/// three ("a", "" and "b") and "" one (""). `done` is true once the last
+-/// field has been given (`next` gives `None` from then on).
++/// three ("a", "" and "b") and "" one (""). Once the last field has been
++/// given, `next` gives `None`, and goes on giving it.
+ pub struct Split {
+     at: i64,
+     /// The separator, a byte. (Not a u8: the one-input rule would take a
+@@ -158,7 +158,7 @@ pub fn split(sep: u8) -> Split {
+ }
+ 
+ /// The next field of `s` (the same str each time); `None` once the last
+-/// was given (`sp.done`).
++/// was given.
+ pub fn next(sp: *Split, s: str) -> Option<str> {
+     if sp.done || sp.at > s.len {
+         sp.done = true;
+diff --git a/tests/doc/mod.rs b/tests/doc/mod.rs
+index e51d7ca5..d4d67d6f 100644
+--- a/tests/doc/mod.rs
++++ b/tests/doc/mod.rs
+@@ -320,7 +320,7 @@ pub fn names(out_dir: &Path) -> Result<(), String> {
+     let _ = std::fs::remove_dir_all(&dir);
+     std::fs::create_dir_all(&dir).unwrap();
+     std::fs::write(dir.join("main.kl"), "use fmt;\nuse index;\nuse builtins;\n\n/// The screen width.\npub let width: i64 = 80;\n\n/// Where it starts.\npub fn start() -> i64 {\n    0\n}\n\nfn main() {\n    print(index.f(), builtins.g(), width, start(), \"\\n\");\n}\n").unwrap();
+-    std::fs::write(dir.join("index.kl"), "//! A module named index.\n\n/// F; see `width` and `start`.\npub fn f() -> i64 {\n    1\n}\n\n/// A header, packed (milestone H).\n#[repr(C, packed)]\npub struct Hdr {\n    kind: u8,\n    len: u32,\n}\n\n/// A DMA buffer.\n#[unsafe(link_section = \".kl_dma\")]\n#[align(64)]\npub var BUF: [8]u8 = [0; 8];\n\n/// C's printf (milestone Q2).\npub extern fn printf(fmt: *const u8, ...) -> i32;\n\n/// A counter C keeps (milestone Q2).\npub extern var counter: i32;\n\n/// A C union (milestone Q2).\npub union Word {\n    /// As a number.\n    n: u32,\n    bytes: [4]u8,\n}\n\n/// C bitfields (milestone Q2).\npub struct Mode {\n    /// On or off.\n    on: bool bits 1,\n    _: u8 bits 0,\n    speed: u8 bits 3,\n}\n").unwrap();
++    std::fs::write(dir.join("index.kl"), "//! A module named index.\n\n/// F; see `width` and `start`.\npub fn f() -> i64 {\n    1\n}\n\n/// A header, packed (milestone H).\n#[repr(C, packed)]\npub struct Hdr {\n    kind: u8,\n    len: u32,\n}\n\n/// A DMA buffer.\n#[unsafe(link_section = \".kl_dma\")]\n#[align(64)]\npub var BUF: [8]u8 = [0; 8];\n\n/// C's printf (milestone Q2).\npub extern fn printf(fmt: *const u8, ...) -> i32;\n\n/// A counter C keeps (milestone Q2).\npub extern var counter: i32;\n\n/// A C union (milestone Q2).\npub union Word {\n    /// As a number.\n    pub n: u32,\n    pub bytes: [4]u8,\n}\n\n/// C bitfields (milestone Q2).\npub struct Mode {\n    /// On or off.\n    pub on: bool bits 1,\n    _: u8 bits 0,\n    pub speed: u8 bits 3,\n}\n").unwrap();
+     std::fs::write(dir.join("builtins.kl"), "//! A module named builtins.\n\n/// G.\npub fn g() -> i64 {\n    2\n}\n").unwrap();
+     let out = dir.join("out");
+     let o = klc(&["doc", dir.join("main.kl").to_str().unwrap(), "-o", out.to_str().unwrap()]);
+@@ -414,9 +414,11 @@ pub fn library_pages(out_dir: &Path) -> Result<(), String> {
+     expect(&mut p, "atomic", &atomic, "id=\"fn.fence\"");
+     expect(&mut p, "atomic", &atomic, "id=\"fn.compiler_fence\"");
+     // lib/iter.kl's one-line structs (milestone I-b): the struct's comment
+-    // once, not again under each field (the tools review's NIT 2).
++    // once, and their private fields not at all (doc unit's
++    // lt2_builtin_links_call_form has a one-line struct with a `pub` field).
+     let iter = read("iter.html");
+-    expect(&mut p, "iter", &iter, "id=\"field.Enumerate.iter\"");
++    expect(&mut p, "iter", &iter, "id=\"struct.Enumerate\"");
++    refuse(&mut p, "iter", &iter, "id=\"field.Enumerate.iter\"");
+     let n = iter.matches("<p>The items of <code>iter</code> with their numbers from 0").count();
+     if n != 1 {
+         p.push(format!("iter: Enumerate's comment {n} times"));
+@@ -524,7 +526,7 @@ pub fn doc_tests(out_dir: &Path) -> Result<(), String> {
+     // bounds linked, never an instance; its examples run.
+     std::fs::write(
+         dir.join("g.kl"),
+-        "/// A stack of values.\npub struct Stack<T> {\n    items: [dyn]T,\n}\n\nimpl<T> Stack<T> {\n    /// An empty stack.\n    pub fn new() -> Self {\n        Stack { items: [] }\n    }\n}\n\nimpl<T: Copy> Stack<T> {\n    /// The bottom value.\n    pub fn first(self) -> T {\n        self.items[0]\n    }\n}\n\n/// The larger of two values:\n///\n/// ```kl\n/// assert_eq(g.max(3, 4), 4);\n/// var s: g.Stack<u8> = g.Stack.new();\n/// append(&s.items, 7);\n/// assert_eq(s.first(), 7);\n/// free(s.items);\n/// ```\npub fn max<T: PartialOrd + Copy>(a: T, b: T) -> T {\n    if b > a { b } else { a }\n}\n\n/// Used with an instance, which the page doesn't list.\npub fn top() -> u8 {\n    var s: Stack<u8> = Stack.new();\n    append(&s.items, 1);\n    let x = s.first();\n    free(s.items);\n    x\n}\n",
++        "/// A stack of values.\npub struct Stack<T> {\n    pub items: [dyn]T,\n}\n\nimpl<T> Stack<T> {\n    /// An empty stack.\n    pub fn new() -> Self {\n        Stack { items: [] }\n    }\n}\n\nimpl<T: Copy> Stack<T> {\n    /// The bottom value.\n    pub fn first(self) -> T {\n        self.items[0]\n    }\n}\n\n/// The larger of two values:\n///\n/// ```kl\n/// assert_eq(g.max(3, 4), 4);\n/// var s: g.Stack<u8> = g.Stack.new();\n/// append(&s.items, 7);\n/// assert_eq(s.first(), 7);\n/// free(s.items);\n/// ```\npub fn max<T: PartialOrd + Copy>(a: T, b: T) -> T {\n    if b > a { b } else { a }\n}\n\n/// Used with an instance, which the page doesn't list.\npub fn top() -> u8 {\n    var s: Stack<u8> = Stack.new();\n    append(&s.items, 1);\n    let x = s.first();\n    free(s.items);\n    x\n}\n",
+     )
+     .unwrap();
+     let o = klc(&["test", "--doc", dir.join("g.kl").to_str().unwrap()]);
+diff --git a/tests/doc/sample/shapes.kl b/tests/doc/sample/shapes.kl
+index 0aac5896..27843ff3 100644
+--- a/tests/doc/sample/shapes.kl
++++ b/tests/doc/sample/shapes.kl
+@@ -15,9 +15,9 @@ use text;
+ /// A point on the grid.
+ pub struct Point {
+     /// Across, from the left.
+-    x: i64,
++    pub x: i64,
+     /// Down, from the top.
+-    y: i64,
++    pub y: i64,
+ }
+ 
+ /// A shape: its size in the variant.
+diff --git a/tests/doc/unit.rs b/tests/doc/unit.rs
+index 9e5b5fa1..26894801 100644
+--- a/tests/doc/unit.rs
++++ b/tests/doc/unit.rs
+@@ -1114,22 +1114,24 @@ fn lifetimes_as_written(o: &Path) {
+ /// LT2's built-in methods are linked by their call form only (LD412): a
+ /// bare `iter` is usually a field, as lib/iter.kl's adapters' are.
+ fn lt2_builtin_links_call_form(o: &Path) {
+-    let site = site_of(o, &[("main.kl", "/// Uses `iter()` and `bytes()`; its field `iter` is a name.\npub struct S { iter: i64 }\nfn main() {}\n")], false);
++    let site = site_of(o, &[("main.kl", "/// Uses `iter()` and `bytes()`; its field `iter` is a name.\npub struct S { pub iter: i64 }\nfn main() {}\n")], false);
+     let main = page(&site, "main.html");
+     let s = section(main, "struct.S");
+     assert!(s.contains("href=\"builtins.html#fn.iter\"") && s.contains("href=\"builtins.html#fn.bytes\""), "{s}");
+     assert_eq!(s.matches("builtins.html#fn.iter\"").count(), 1, "{s}");
++    // The field is on the page, and the one-line struct's comment is given once, not again under it.
++    assert!(s.contains("id=\"field.S.iter\"") && plain(s).matches("is a name").count() == 1, "{s}");
+ }
+ 
+ /// Milestone LT1b-2c (plan §38.30.17): a declaration of two lifetimes
+ /// shows both, its fields with theirs, and its `impl`'s methods theirs.
+ fn two_lifetimes_as_written(o: &Path) {
+-    let prog = "/// Two views.\npub struct Two<'a, 'b> { x: str<'a>, y: str<'b> }\n\n/// Tokens.\npub enum Tok<'a, 'b> { A(str<'a>), B(str<'b>) }\n\nimpl<'a, 'b> Two<'a, 'b> {\n    /// The y.\n    pub fn gy(self) -> str<'b> { self.y }\n}\n\nfn main() {}\n";
++    let prog = "/// Two views.\npub struct Two<'a, 'b> { pub x: str<'a>, pub y: str<'b> }\n\n/// Tokens.\npub enum Tok<'a, 'b> { A(str<'a>), B(str<'b>) }\n\nimpl<'a, 'b> Two<'a, 'b> {\n    /// The y.\n    pub fn gy(self) -> str<'b> { self.y }\n}\n\nfn main() {}\n";
+     let site = site_of(o, &[("main.kl", prog)], false);
+     let m = page(&site, "main.html");
+     let flat = |s: String| s.replace("&#39;", "'").split_whitespace().collect::<Vec<_>>().join(" ");
+     let t = flat(plain(section(m, "struct.Two")));
+-    assert!(t.contains("pub struct Two<'a, 'b> {") && t.contains("x: str<'a>") && t.contains("y: str<'b>"), "{t}");
++    assert!(t.contains("pub struct Two<'a, 'b> {") && t.contains("pub x: str<'a>") && t.contains("pub y: str<'b>"), "{t}");
+     let e = flat(plain(section(m, "enum.Tok")));
+     assert!(e.contains("pub enum Tok<'a, 'b>"), "{e}");
+     let g = flat(plain(section(m, "method.Two.gy")));
 diff --git a/tests/fail/lt2_f_h01_override_provided_zip.kl b/tests/fail/lt2_f_h01_override_provided_zip.kl
 index 73c3e4dd..5533a18d 100644
 --- a/tests/fail/lt2_f_h01_override_provided_zip.kl
@@ -698,6 +863,18 @@ index 404086c7..2764ef09 100644
  fn main() {
      var v: [dyn][dyn]i64 = [];
      v.push([]); v[0].push(7); v.push([]);
+diff --git a/tests/fail/modules_private_type/vault.kl b/tests/fail/modules_private_type/vault.kl
+index fabfff37..5e751f80 100644
+--- a/tests/fail/modules_private_type/vault.kl
++++ b/tests/fail/modules_private_type/vault.kl
+@@ -1,6 +1,6 @@
+ struct Secret { pub pin: i64 }
+ enum Mode { Locked, Open(i64) }
+-pub struct Box2 { s: Secret, m: Mode }
++pub struct Box2 { pub s: Secret, pub m: Mode }
+ pub fn make() -> Secret { Secret { pin: 1234 } }
+ pub fn check(s: *const Secret) -> bool { s.pin == 1234 }
+ pub enum Lock { Held(Secret), Free }
 diff --git a/tests/fail/os_command_fields.kl b/tests/fail/os_command_fields.kl
 new file mode 100644
 index 00000000..3ae0bddd
@@ -722,6 +899,35 @@ index 00000000..3ae0bddd
 +// error: os_command_fields.kl:10:7: error: the field `open` of `os.File` is private to module `os`
 +// error: os_command_fields.kl:11:13: error: the field `fd` of `os.File` is private to module `os`
 +// error: 4 errors found
+diff --git a/tests/fail/rev_fail.kl b/tests/fail/rev_fail.kl
+index 7ca06bbf..7c2039ee 100644
+--- a/tests/fail/rev_fail.kl
++++ b/tests/fail/rev_fail.kl
+@@ -60,5 +60,5 @@ fn main() {
+ // error: rev_fail.kl:31:29: error: `Down` has no method `rev`: it isn't `DoubleEndedIterator`
+ // error: = help: give it one: `impl DoubleEndedIterator for Down { fn next_back(var self) -> Option<..> { ... } }`
+ // error: rev_fail.kl:33:27: error: struct `iter.IntoIter<i64>` has no method `rposition`
+-// error: = note: its fields are: v, i
++// error: = note: its fields are private
+ // error: = note: `rposition`: it goes backwards counting from the front, which needs the iterator's length (`ExactSizeIterator`), which Kl doesn't have yet: `rev()` then `position`, and count from the back
+diff --git a/tests/fail/sh2c2b_pip/vault.kl b/tests/fail/sh2c2b_pip/vault.kl
+index 11a16df1..6302a8e1 100644
+--- a/tests/fail/sh2c2b_pip/vault.kl
++++ b/tests/fail/sh2c2b_pip/vault.kl
+@@ -15,11 +15,11 @@ trait Inner {
+ 
+ pub trait Outer: Inner + Secret {}
+ 
+-pub struct Shown { h: Hidden, m: [dyn]Mode }
++pub struct Shown { pub h: Hidden, pub m: [dyn]Mode }
+ 
+ pub struct Gen<T> { t: T }
+ 
+-pub struct GenM { g: Gen<Mode>, o: Option<(i64, Payload)> }
++pub struct GenM { pub g: Gen<Mode>, pub o: Option<(i64, Payload)> }
+ 
+ pub enum Out { A(Option<Hidden>), B(Gen<Mode>), C(i64) }
+ 
 diff --git a/tests/fail/viewadapters_impls.kl b/tests/fail/viewadapters_impls.kl
 index 022cc4f0..44de4ff4 100644
 --- a/tests/fail/viewadapters_impls.kl
@@ -867,32 +1073,41 @@ index c078cf0a..3df9d45b 100644
  // out: read_file: 4
  // stderr: leak check: 1 file still open
 diff --git a/tests/run/os_pipe.kl b/tests/run/os_pipe.kl
-index 9ec0b390..186069f4 100644
+index 9ec0b390..399ad376 100644
 --- a/tests/run/os_pipe.kl
 +++ b/tests/run/os_pipe.kl
-@@ -25,8 +25,14 @@ fn byte_at(i: i64) -> u8 {
+@@ -25,8 +25,24 @@ fn byte_at(i: i64) -> u8 {
      (i % 251) as u8
  }
  
-+/// The end `fd` of a pipe as a File (whose fields are os's own): opened again by its name.
-+fn end_of(fd: i32) -> String {
-+    format("/dev/fd/", fd)
++/// os.File's fields (they are os's own).
++struct RawFile { fd: i32, open: bool, ahead: box []u8, have: i64, at: i64 }
++
++/// The end `fd` of a pipe as a File.
++fn end_of(fd: i32) -> Result<os.File, os.Error> {
++    var f = os.open("/dev/null")?;
++    // (The empty File, as `take` leaves it.)
++    take(&f).close()?;
++    unsafe {
++        let r = &f as *raw os.File as *raw RawFile;
++        (*r).fd = fd;
++        (*r).open = true;
++    }
++    Ok(f)
 +}
 +
  fn reader(fd: i32) -> Result<(), os.Error> {
 -    var r = os.File { fd: fd, open: true, ahead: null, have: 0, at: 0 };
-+    var r = os.open(end_of(fd)[..])?;
-+    unsafe { close(fd); }
++    var r = end_of(fd)?;
      var buf: [1000]u8 = [0; 1000];
      var total: i64 = 0;
      var wrong: i64 = 0;
-@@ -66,7 +72,8 @@ fn main() -> Result<(), os.Error> {
+@@ -66,7 +82,7 @@ fn main() -> Result<(), os.Error> {
      for i in 0..SIZE {
          data[i] = byte_at(i);
      }
 -    let w = os.File { fd: fds[1], open: true, ahead: null, have: 0, at: 0 };
-+    let w = os.append_to(end_of(fds[1])[..])?;
-+    unsafe { close(fds[1]); }
++    let w = end_of(fds[1])?;
      for k in 0..ROUNDS {
          w.write(data)?;
      }
