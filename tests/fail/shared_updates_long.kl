@@ -1,0 +1,37 @@
+// The fixes of an element, and of a row, whose text is too long for a message: the message
+// shortens it, the fix must not.
+
+shared var pressed_count_by_button: [8]u64 = [0; 8];
+shared var rows_of_recent_presses: [4][2]u32 = [[0; 2]; 4];
+
+every 10 ms {
+    pressed_count_by_button[1] += 1;
+    rows_of_recent_presses[1][0] = 7;
+}
+
+fn number_of_the_button_that_was_pressed_last(k: i64) -> i64 {
+    k & 3
+}
+
+fn main() {
+    pressed_count_by_button[number_of_the_button_that_was_pressed_last(5) + 1] += 1;
+    pressed_count_by_button[number_of_the_button_that_was_pressed_last(5) + 1] = pressed_count_by_button[1] + 1;
+    let row = rows_of_recent_presses[number_of_the_button_that_was_pressed_last(5) + 1];
+    rows_of_recent_presses[number_of_the_button_that_was_pressed_last(5) + 1] = [1, 2];
+    print(row[0]);
+}
+
+// error: shared_updates_long.kl:17:5: error: `pressed_count_by_button[...] += ...` can lose an update: the `every` handler writes `pressed_count_by_button` too
+// error: shared_updates_long.kl:8:5: note: the handler writes it here
+// error: = note: it is a read, a change and a write, and the handler can run in between
+// error: = help: use the atomic operation: `pressed_count_by_button[...].fetch_add(...);`
+// error: shared_updates_long.kl:18:5: error: `pressed_count_by_button[...] = ...` can lose an update: the value reads `pressed_count_by_button[1]`, and the `every` handler writes `pressed_count_by_button` too
+// error: shared_updates_long.kl:8:5: note: the handler writes it here
+// error: = note: it is a read, a change and a write, and the handler can run in between
+// error: = help: do it with the handler held off: `critical { pressed_count_by_button[...] = ...; }`
+// error: shared_updates_long.kl:19:15: error: copying all of `rows_of_recent_presses[...]` can see the handler's update half done: the `every` handler writes it
+// error: shared_updates_long.kl:9:5: note: the handler writes it here
+// error: = help: copy it with the handler held off: `critical { rows_of_recent_presses[...] }`, or read one element at a time
+// error: shared_updates_long.kl:20:5: error: writing all of `rows_of_recent_presses[...]` can be seen half done: the `every` handler uses it
+// error: shared_updates_long.kl:9:5: note: the handler uses it here
+// error: = help: write it with the handler held off: `critical { rows_of_recent_presses[...] = ...; }`, or write one element at a time
