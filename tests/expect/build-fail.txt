@@ -4564,29 +4564,6 @@ err|   |     ^
 err|   = help: if other modules should use it, add `pub` in tests/fail/folders_fields/geo/shapes.kl: `pub h: i64`
 err| 9 errors found
 
-== build tests/fail/folders_fields/main.kl without klc-env
-status 1
-err| tests/fail/folders_fields/main.kl:20:12: error: module `geo.more` has no item `Twig`
-err| 20 | fn leaf(l: Selflet.Twig) {}
-err|    |            ^^^^^^^^^^^^
-err|   = note: its `pub` items are: `Leaf`, `new`
-err| tests/fail/folders_fields/main.kl:23:13: error: module `geo.more` has no item `make`
-err| 23 |     Selflet.make(1);
-err|    |             ^^^^
-err|   = note: its `pub` items are: `Leaf`, `new`
-err| tests/fail/folders_fields/main.kl:25:18: error: struct `geo.shapes.Rect` has no field `nope`
-err| 25 |     print(r.h, r.nope, inner.peek(&r), "\n");
-err|    |                  ^^^^
-err|   = note: its fields are: w, h, d
-err| tests/fail/folders_fields/main.kl:26:13: error: missing fields `h`, `d` in `geo.shapes.Rect` literal
-err| 26 |     let s = sh.Rect { w: 1 };
-err|    |             ^^^^^^^^^^^^^^^^
-err| tests/fail/folders_fields/main.kl:27:9: error: this pattern doesn't name the fields `h`, `d` of `geo.shapes.Rect`
-err| 27 |     let sh.Rect { w } = r;
-err|    |         ^^^^^^^^^^^^^
-err|   = help: name each field, or end the pattern with `..` to ignore the others
-err| 5 errors found
-
 == build tests/fail/folders_fixes/main.kl
 status 1
 err| tests/fail/folders_fixes/main.kl:13:7: error: the method `flat` needs `X: flat.Flat`
@@ -4792,10 +4769,6 @@ err| 1 | pub struct Deep { z: i64 }
 err|   |                   ^
 err|   = help: if other modules should use it, add `pub` in tests/fail/folders_pubfields/net/m.kl: `pub z: i64`
 err| 3 errors found
-
-== build tests/fail/folders_pubfields/main.kl without klc-env
-status 0
-ir 2f82815129cb9d75
 
 == build tests/fail/folders_syntax.kl
 status 1
@@ -12910,7 +12883,7 @@ err|   = help: write a function for the concrete iterator (`fn take_two(it: *ite
 err| tests/fail/lt2_f_b02_user_impl_iter_boxdyn.kl:20:8: error: struct `iter.Iter<Rest>` has no method `sink`
 err| 20 |     it.sink()
 err|    |        ^^^^
-err|   = note: its fields are: s
+err|   = note: its fields are private
 err|   = note: Kl's `Iterator` has: next, count, last, nth, sum, product, max, min, enumerate, zip, chain, take, skip, step_by, peekable, map, filter, filter_map, take_while, skip_while, map_while, inspect, flat_map, scan, for_each, fold, reduce, any, all, find, find_map, position, max_by_key, min_by_key, max_by, min_by, collect, partition
 err| 2 errors found
 
@@ -12924,7 +12897,7 @@ err|   = help: write a function for the concrete iterator (`fn take_two(it: *ite
 err| tests/fail/lt2_f_b03_user_impl_iter_outparam.kl:18:8: error: struct `iter.Iter<Rest>` has no method `put`
 err| 18 |     it.put(keep);
 err|    |        ^^^
-err|   = note: its fields are: s
+err|   = note: its fields are private
 err|   = note: Kl's `Iterator` has: next, count, last, nth, sum, product, max, min, enumerate, zip, chain, take, skip, step_by, peekable, map, filter, filter_map, take_while, skip_while, map_while, inspect, flat_map, scan, for_each, fold, reduce, any, all, find, find_map, position, max_by_key, min_by_key, max_by, min_by, collect, partition
 err| 2 errors found
 
@@ -12938,7 +12911,7 @@ err|   = help: write a function for the concrete iterator (`fn take_two(it: *ite
 err| tests/fail/lt2_f_b05_user_impl_iter_store_self.kl:14:12: error: struct `iter.Iter<i64>` has no method `reset`
 err| 14 |         it.reset(w[..]);
 err|    |            ^^^^^
-err|   = note: its fields are: s
+err|   = note: its fields are private
 err|   = note: Kl's `Iterator` has: next, count, last, nth, sum, product, max, min, enumerate, zip, chain, take, skip, step_by, peekable, map, filter, filter_map, take_while, skip_while, map_while, inspect, flat_map, scan, for_each, fold, reduce, any, all, find, find_map, position, max_by_key, min_by_key, max_by, min_by, collect, partition
 err| 2 errors found
 
@@ -13013,7 +12986,7 @@ err|   = help: write a function for the concrete iterator (`fn take_two(it: *ite
 err| tests/fail/lt2_f_orphan4.kl:10:14: error: struct `iter.Iter<str>` has no method `stash`
 err| 10 |     print(it.stash(), "\n");
 err|    |              ^^^^^
-err|   = note: its fields are: s
+err|   = note: its fields are private
 err|   = note: Kl's `Iterator` has: next, count, last, nth, sum, product, max, min, enumerate, zip, chain, take, skip, step_by, peekable, map, filter, filter_map, take_while, skip_while, map_while, inspect, flat_map, scan, for_each, fold, reduce, any, all, find, find_map, position, max_by_key, min_by_key, max_by, min_by, collect, partition
 err| 2 errors found
 
@@ -13027,7 +13000,7 @@ err|   = help: write a function for the concrete iterator (`fn take_two(it: *ite
 err| tests/fail/lt2_f_orphan5.kl:17:8: error: struct `iter.Iter<Rest>` has no method `stash`
 err| 17 |     it.stash()
 err|    |        ^^^^^
-err|   = note: its fields are: s
+err|   = note: its fields are private
 err|   = note: Kl's `Iterator` has: next, count, last, nth, sum, product, max, min, enumerate, zip, chain, take, skip, step_by, peekable, map, filter, filter_map, take_while, skip_while, map_while, inspect, flat_map, scan, for_each, fold, reduce, any, all, find, find_map, position, max_by_key, min_by_key, max_by, min_by, collect, partition
 err| 2 errors found
 
@@ -13041,7 +13014,7 @@ err|   = help: write a function for the concrete iterator (`fn take_two(it: *ite
 err| tests/fail/lt2_f_orphan9.kl:16:8: error: struct `iter.Iter<Rest>` has no method `stash`
 err| 16 |     it.stash(&keep);
 err|    |        ^^^^^
-err|   = note: its fields are: s
+err|   = note: its fields are private
 err|   = note: Kl's `Iterator` has: next, count, last, nth, sum, product, max, min, enumerate, zip, chain, take, skip, step_by, peekable, map, filter, filter_map, take_while, skip_while, map_while, inspect, flat_map, scan, for_each, fold, reduce, any, all, find, find_map, position, max_by_key, min_by_key, max_by, min_by, collect, partition
 err| 2 errors found
 
@@ -13064,7 +13037,7 @@ err|   = help: write a function for the concrete iterator (`fn take_two(it: *ite
 err| tests/fail/lt2_f_v01_default_method.kl:9:8: error: struct `iter.Iter<Rest>` has no method `go`
 err| 9 |     it.go(keep);
 err|   |        ^^
-err|   = note: its fields are: s
+err|   = note: its fields are private
 err|   = note: Kl's `Iterator` has: next, count, last, nth, sum, product, max, min, enumerate, zip, chain, take, skip, step_by, peekable, map, filter, filter_map, take_while, skip_while, map_while, inspect, flat_map, scan, for_each, fold, reduce, any, all, find, find_map, position, max_by_key, min_by_key, max_by, min_by, collect, partition
 err| 2 errors found
 
@@ -13106,7 +13079,7 @@ err|   = help: keep indexes into the text, or a String
 err| tests/fail/lt2_f_v04_blanket_iterator.kl:11:8: error: struct `iter.Iter<Rest>` has no method `grab`
 err| 11 |     it.grab(&its);
 err|    |        ^^^^
-err|   = note: its fields are: s
+err|   = note: its fields are private
 err|   = note: Kl's `Iterator` has: next, count, last, nth, sum, product, max, min, enumerate, zip, chain, take, skip, step_by, peekable, map, filter, filter_map, take_while, skip_while, map_while, inspect, flat_map, scan, for_each, fold, reduce, any, all, find, find_map, position, max_by_key, min_by_key, max_by, min_by, collect, partition
 err| 3 errors found
 
@@ -13176,14 +13149,14 @@ err| 1 error found
 == build tests/fail/lt2_f_v11_itermut_prog_impl.kl
 status 1
 err| tests/fail/lt2_f_v11_itermut_prog_impl.kl:4:1: error: not yet: an `impl` of yours for klc's generic `iter.IterMut<T>`
-err| 4 | impl<T> Dup for iter.IterMut<T> { type E = T; fn dup(var self) -> iter.IterMut<T> { iter.IterMut { s: self.s } } }
+err| 4 | impl<T> Dup for iter.IterMut<T> { type E = T; fn dup(var self) -> iter.IterMut<T> { panic("") } }
 err|   | ^^^^
 err|   = note: its type parameter may be a view (`iter()` over view structs gives `Iter<Rest>`), and klc's own `next` must stay the only one its iterators run (plan §38.37, LD637; LT2w's W1)
 err|   = help: write a function for the concrete iterator (`fn take_two(it: *iter.IterMut<i64>)`), or implement the trait for a struct of yours
 err| tests/fail/lt2_f_v11_itermut_prog_impl.kl:8:15: error: struct `iter.IterMut<i64>` has no method `dup`
 err| 8 |     var b = a.dup();
 err|   |               ^^^
-err|   = note: its fields are: s
+err|   = note: its fields are private
 err|   = note: Kl's `Iterator` has: next, count, last, nth, sum, product, max, min, enumerate, zip, chain, take, skip, step_by, peekable, map, filter, filter_map, take_while, skip_while, map_while, inspect, flat_map, scan, for_each, fold, reduce, any, all, find, find_map, position, max_by_key, min_by_key, max_by, min_by, collect, partition
 err| 2 errors found
 
@@ -13206,7 +13179,7 @@ err|   = help: write a function for the concrete iterator (`fn take_two(it: *ite
 err| tests/fail/lt2_f_v13_recv_through_ptr.kl:10:7: error: struct `iter.Iter<Rest>` has no method `put`
 err| 10 |     p.put(keep);
 err|    |       ^^^
-err|   = note: its fields are: s
+err|   = note: its fields are private
 err|   = note: Kl's `Iterator` has: next, count, last, nth, sum, product, max, min, enumerate, zip, chain, take, skip, step_by, peekable, map, filter, filter_map, take_while, skip_while, map_while, inspect, flat_map, scan, for_each, fold, reduce, any, all, find, find_map, position, max_by_key, min_by_key, max_by, min_by, collect, partition
 err| 2 errors found
 
@@ -13220,7 +13193,7 @@ err|   = help: write a function for the concrete iterator (`fn take_two(it: *ite
 err| tests/fail/lt2_f_v14_str_iter_ownrs.kl:12:8: error: struct `iter.Iter<Rest>` has no method `put`
 err| 12 |     it.put(keep);
 err|    |        ^^^
-err|   = note: its fields are: s
+err|   = note: its fields are private
 err|   = note: Kl's `Iterator` has: next, count, last, nth, sum, product, max, min, enumerate, zip, chain, take, skip, step_by, peekable, map, filter, filter_map, take_while, skip_while, map_while, inspect, flat_map, scan, for_each, fold, reduce, any, all, find, find_map, position, max_by_key, min_by_key, max_by, min_by, collect, partition
 err| 2 errors found
 
@@ -15663,7 +15636,7 @@ status 1
 err| tests/fail/lt2w_s16_copied_mut.kl:5:31: error: struct `iter.IterMut<i64>` has no method `copied`
 err| 5 |     let s: i64 = v.iter_mut().copied().sum();
 err|   |                               ^^^^^^
-err|   = note: its fields are: s
+err|   = note: its fields are private
 err|   = note: Kl's `Iterator` has: next, count, last, nth, sum, product, max, min, enumerate, zip, chain, take, skip, step_by, peekable, map, filter, filter_map, take_while, skip_while, map_while, inspect, flat_map, scan, for_each, fold, reduce, any, all, find, find_map, position, max_by_key, min_by_key, max_by, min_by, collect, partition
 err| 1 error found
 
@@ -15751,31 +15724,41 @@ err| 3 errors found
 
 == build tests/fail/lt2w_s24_peeked_store.kl
 status 1
-err| tests/fail/lt2w_s24_peeked_store.kl:11:16: error: this gives the tuple `p` two views of `v[..]`, and one of them is writable
-err| 11 |     p.peeked = Some(Some(x));
+err| tests/fail/lt2w_s24_peeked_store.kl:13:16: error: this gives the tuple `p` two views of `v[..]`, and one of them is writable
+err| 13 |     p.peeked = Some(Some(x));
 err|    |                ^^^^^^^^^^^^^
-err| tests/fail/lt2w_s24_peeked_store.kl:9:13: note: the view given is taken here, of `v[..]`
-err| 9 |     let x = p.next().unwrap();
-err|   |             ^^^^^^^^
-err| tests/fail/lt2w_s24_peeked_store.kl:8:13: note: `p` holds a view of `v[..]`, taken here
-err| 8 |     var p = v.iter_mut().peekable();
-err|   |             ^^^^^^^^^^^^^^^^^^^^^^^
+err| tests/fail/lt2w_s24_peeked_store.kl:11:13: note: the view given is taken here, of `v[..]`
+err| 11 |     let x = p.next().unwrap();
+err|    |             ^^^^^^^^
+err| tests/fail/lt2w_s24_peeked_store.kl:10:13: note: `p` holds a view of `v[..]`, taken here
+err| 10 |     var p = v.iter_mut().peekable();
+err|    |             ^^^^^^^^^^^^^^^^^^^^^^^
 err|   = note: whatever gets a tuple takes its views to be apart, as a function takes its view parameters, so it may write through one of them while it reads through the other
-err| tests/fail/lt2w_s24_peeked_store.kl:12:5: note: and the tuple is used here, while it may hold both
-err| 12 |     p.for_each(|e| { e.clear(); e.push(1); e.push(2); });
+err| tests/fail/lt2w_s24_peeked_store.kl:14:5: note: and the tuple is used here, while it may hold both
+err| 14 |     p.for_each(|e| { e.clear(); e.push(1); e.push(2); });
 err|    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 err|   = help: give the element a view apart from what `p` holds, or make the view where it is used; to swap two elements, assign both before `p` is used (`let x = p.0; p.0 = p.1; p.1 = x;`) or the whole tuple (`p = (p.1, p.0);`)
-err| tests/fail/lt2w_s24_peeked_store.kl:12:5: error: cannot lend a writable view of `v[..]` to this call while a view of `v[..]` is in use
-err| 12 |     p.for_each(|e| { e.clear(); e.push(1); e.push(2); });
+err| tests/fail/lt2w_s24_peeked_store.kl:14:5: error: cannot lend a writable view of `v[..]` to this call while a view of `v[..]` is in use
+err| 14 |     p.for_each(|e| { e.clear(); e.push(1); e.push(2); });
 err|    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-err| tests/fail/lt2w_s24_peeked_store.kl:10:13: note: the view is taken here
-err| 10 |     let c = &x[0];
+err| tests/fail/lt2w_s24_peeked_store.kl:12:13: note: the view is taken here
+err| 12 |     let c = &x[0];
 err|    |             ^^^^^
-err| tests/fail/lt2w_s24_peeked_store.kl:13:11: note: and used here, later
-err| 13 |     print(*c, "\n");
+err| tests/fail/lt2w_s24_peeked_store.kl:15:11: note: and used here, later
+err| 15 |     print(*c, "\n");
 err|    |           ^^
 err|   = note: while a view is in use, nothing else may write what it views (and nothing may read what a writable view views); finish with the view first, keep an index instead of a view, or copy the value out
 err| 2 errors found
+
+== build tests/fail/lt2w_s24_peeked_store.kl without klc-env
+status 1
+err| tests/fail/lt2w_s24_peeked_store.kl:13:7: error: the field `peeked` of `iter.Peekable` is private to module `iter`
+err| 13 |     p.peeked = Some(Some(x));
+err|    |       ^^^^^^
+err| lib/iter.kl:116:38: note: `peeked` is declared here, without `pub`
+err| 116 | pub struct Peekable<I, T> { iter: I, peeked: Option<Option<T>> }
+err|     |                                      ^^^^^^
+err| 1 error found
 
 == build tests/fail/lt2w_template_itermut_dyn.kl
 status 1
@@ -20151,15 +20134,15 @@ err| 10 errors found
 == build tests/fail/modules_private_type/main.kl
 status 1
 err| tests/fail/modules_private_type/vault.kl:3:12: error: the pub struct `Box2` shows the private struct `Secret` in its field `s`
-err| 3 | pub struct Box2 { s: Secret, m: Mode }
+err| 3 | pub struct Box2 { pub s: Secret, pub m: Mode }
 err|   |            ^^^^
 err| tests/fail/modules_private_type/vault.kl:1:8: note: `Secret` is declared here, without `pub`
-err| 1 | struct Secret { pin: i64 }
+err| 1 | struct Secret { pub pin: i64 }
 err|   |        ^^^^^^
 err|   = note: other modules couldn't name the type of what they get or give here
 err|   = help: make `Secret` pub, or `Box2` private
 err| tests/fail/modules_private_type/vault.kl:3:12: error: the pub struct `Box2` shows the private enum `Mode` in its field `m`
-err| 3 | pub struct Box2 { s: Secret, m: Mode }
+err| 3 | pub struct Box2 { pub s: Secret, pub m: Mode }
 err|   |            ^^^^
 err| tests/fail/modules_private_type/vault.kl:2:6: note: `Mode` is declared here, without `pub`
 err| 2 | enum Mode { Locked, Open(i64) }
@@ -20170,7 +20153,7 @@ err| tests/fail/modules_private_type/vault.kl:4:8: error: the pub function `make
 err| 4 | pub fn make() -> Secret { Secret { pin: 1234 } }
 err|   |        ^^^^
 err| tests/fail/modules_private_type/vault.kl:1:8: note: `Secret` is declared here, without `pub`
-err| 1 | struct Secret { pin: i64 }
+err| 1 | struct Secret { pub pin: i64 }
 err|   |        ^^^^^^
 err|   = note: other modules couldn't name the type of what they get or give here
 err|   = help: make `Secret` pub, or `make` private
@@ -20178,7 +20161,7 @@ err| tests/fail/modules_private_type/vault.kl:5:8: error: the pub function `chec
 err| 5 | pub fn check(s: *const Secret) -> bool { s.pin == 1234 }
 err|   |        ^^^^^
 err| tests/fail/modules_private_type/vault.kl:1:8: note: `Secret` is declared here, without `pub`
-err| 1 | struct Secret { pin: i64 }
+err| 1 | struct Secret { pub pin: i64 }
 err|   |        ^^^^^^
 err|   = note: other modules couldn't name the type of what they get or give here
 err|   = help: make `Secret` pub, or `check` private
@@ -20186,7 +20169,7 @@ err| tests/fail/modules_private_type/vault.kl:6:10: error: the pub enum `Lock` s
 err| 6 | pub enum Lock { Held(Secret), Free }
 err|   |          ^^^^
 err| tests/fail/modules_private_type/vault.kl:1:8: note: `Secret` is declared here, without `pub`
-err| 1 | struct Secret { pin: i64 }
+err| 1 | struct Secret { pub pin: i64 }
 err|   |        ^^^^^^
 err|   = note: other modules couldn't name the type of what they get or give here
 err|   = help: make `Secret` pub, or `Lock` private
@@ -20202,7 +20185,7 @@ err| tests/fail/modules_private_type/vault.kl:12:8: error: the pub function `pai
 err| 12 | pub fn pair() -> (i64, Secret) { (1, Secret { pin: 1 }) }
 err|    |        ^^^^
 err| tests/fail/modules_private_type/vault.kl:1:8: note: `Secret` is declared here, without `pub`
-err| 1 | struct Secret { pin: i64 }
+err| 1 | struct Secret { pub pin: i64 }
 err|   |        ^^^^^^
 err|   = note: other modules couldn't name the type of what they get or give here
 err|   = help: make `Secret` pub, or `pair` private
@@ -21211,6 +21194,31 @@ err|   = note: on bare metal there is no operating system: no arguments, files, 
 err|   = help: for the UART (input and output), `use uart;`; or build with `--target klausscpu-linux`
 err| 1 error found
 
+== build tests/fail/os_command_fields.kl
+status 1
+err| tests/fail/os_command_fields.kl:7:13: error: `process.Command` can't be built here: its fields `prog`, `argv`, `bad` are private to module `process`
+err| 7 |     let c = process.Command { prog: format("echo"), argv: format("x"), bad: false };
+err|   |             ^^^^^^^^^^^^^^^
+err|   = note: a struct literal gives every field, so only the library can write one
+err|   = help: call a function of `process` that makes one: `process.Command.new`
+err| tests/fail/os_command_fields.kl:8:13: error: `os.File` can't be built here: its fields `fd`, `open`, `ahead`, `have`, `at` are private to module `os`
+err| 8 |     let f = os.File { fd: 0, open: true, ahead: null, have: 0, at: 0 };
+err|   |             ^^^^^^^
+err|   = note: a struct literal gives every field, so only the library can write one
+err| tests/fail/os_command_fields.kl:10:7: error: the field `open` of `os.File` is private to module `os`
+err| 10 |     g.open = false;
+err|    |       ^^^^
+err| lib/os.kl:292:5: note: `open` is declared here, without `pub`
+err| 292 |     open: bool,
+err|     |     ^^^^
+err| tests/fail/os_command_fields.kl:11:13: error: the field `fd` of `os.File` is private to module `os`
+err| 11 |     print(g.fd, "\n");
+err|    |             ^^
+err| lib/os.kl:290:5: note: `fd` is declared here, without `pub`
+err| 290 |     fd: i32,
+err|     |     ^^
+err| 4 errors found
+
 == build tests/fail/os_file_let.kl
 status 1
 err| tests/fail/os_file_let.kl:8:5: error: the method `os.File.read_line` takes `var self`, a writable view, but a pointer to a `let` variable is read-only
@@ -21918,10 +21926,12 @@ err| tests/fail/private_fields/main.kl:27:13: error: `geo.Closed` can't be built
 err| 27 |     let k = geo.Closed {};
 err|    |             ^^^^^^^^^^
 err|   = note: a struct literal gives every field, so only module `geo` can write one
+err|   = help: if other modules should make one, add `pub` in tests/fail/private_fields/geo.kl before `p`, `q`
 err| tests/fail/private_fields/main.kl:28:14: error: `geo.Closed` can't be built here: its fields `p`, `q` are private to module `geo`
 err| 28 |     let k2 = geo.Closed { p: 1, q: [1, true], z: 3 };
 err|    |              ^^^^^^^^^^
 err|   = note: a struct literal gives every field, so only module `geo` can write one
+err|   = help: if other modules should make one, add `pub` in tests/fail/private_fields/geo.kl before `p`, `q`
 err| tests/fail/private_fields/main.kl:28:36: error: mismatched types: expected i64, found [2]bool
 err| 28 |     let k2 = geo.Closed { p: 1, q: [1, true], z: 3 };
 err|    |                                    ^^^^^^^^^
@@ -22001,64 +22011,7 @@ err| 622 | pub struct Iter<'a, T> { s: []const T }
 err|     |                          ^
 err| 27 errors found
 
-== build tests/fail/private_fields/main.kl without klc-env
-status 1
-err| tests/fail/private_fields/main.kl:14:7: error: struct `geo.Closed` has no field `pp`
-err| 14 |     k.pp + k.p
-err|    |       ^^
-err|   = note: its fields are: p, q
-err| tests/fail/private_fields/main.kl:24:63: error: unknown name `undefined_name`
-err| 24 |     let d = geo.Circle { centre: geo.Point { x: 1, y: 2 }, r: undefined_name, on: null };
-err|    |                                                               ^^^^^^^^^^^^^^
-err| tests/fail/private_fields/main.kl:25:13: error: missing fields `r`, `on` in `geo.Circle` literal
-err| 25 |     let e = geo.Circle { centre: geo.Point { x: 1, y: 2 } };
-err|    |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-err| tests/fail/private_fields/main.kl:26:29: error: can't tell which `Option` type `None` is here
-err| 26 |     let g = Pair { a: 1, b: None };
-err|    |                             ^^^^
-err|   = note: `None`, `Ok(x)` and `Err(e)` take their type from where they are used: a variable's declared type, a parameter, the function's result, or the other branch of an `if` or `match`
-err|   = help: give the variable a type: `let x: Option<i64> = None;`
-err| tests/fail/private_fields/main.kl:27:13: error: missing fields `p`, `q` in `geo.Closed` literal
-err| 27 |     let k = geo.Closed {};
-err|    |             ^^^^^^^^^^^^^
-err| tests/fail/private_fields/main.kl:28:36: error: mismatched types: expected i64, found [2]bool
-err| 28 |     let k2 = geo.Closed { p: 1, q: [1, true], z: 3 };
-err|    |                                    ^^^^^^^^^
-err| tests/fail/private_fields/main.kl:28:37: error: mismatched types: expected bool, found i64
-err| 28 |     let k2 = geo.Closed { p: 1, q: [1, true], z: 3 };
-err|    |                                     ^
-err| tests/fail/private_fields/main.kl:28:47: error: struct `geo.Closed` has no field `z`
-err| 28 |     let k2 = geo.Closed { p: 1, q: [1, true], z: 3 };
-err|    |                                               ^
-err| tests/fail/private_fields/main.kl:40:13: error: struct `geo.Circle` has no field `radias`
-err| 40 |     print(c.radias, c.nothing(), "\n");
-err|    |             ^^^^^^
-err|   = note: its fields are: centre, r, on
-err| tests/fail/private_fields/main.kl:40:23: error: struct `geo.Circle` has no method `nothing`
-err| 40 |     print(c.radias, c.nothing(), "\n");
-err|    |                       ^^^^^^^
-err|   = note: its methods are: radius; its fields are: centre, r, on
-err| tests/fail/private_fields/main.kl:43:13: error: struct `iter.Iter<i64>` has no field `at`
-err| 43 |     print(n.at, n.s, "\n");
-err|    |             ^^
-err|   = note: its fields are: s
-err| 11 errors found
-
 == build tests/fail/private_fields_borrow/main.kl
-status 1
-err| tests/fail/private_fields_borrow/main.kl:9:5: error: cannot append to `s` while a read-only view of `s[..]` is in use
-err| 9 |     append(&s, "!");
-err|   |     ^^^^^^^^^^^^^^^
-err| tests/fail/private_fields_borrow/main.kl:8:13: note: the view is taken here
-err| 8 |     let w = geo.words(s[..]);
-err|   |             ^^^^^^^^^^^^^^^^
-err| tests/fail/private_fields_borrow/main.kl:10:16: note: and used here, later
-err| 10 |     print(w.n, w.text(), "\n");
-err|    |                ^^^^^^^^
-err|   = note: growing, freeing, moving or replacing an owner can move what it holds elsewhere, and the view would point at freed memory; finish with the view first (or take it again afterwards), or keep an index instead of a view
-err| 1 error found
-
-== build tests/fail/private_fields_borrow/main.kl without klc-env
 status 1
 err| tests/fail/private_fields_borrow/main.kl:9:5: error: cannot append to `s` while a read-only view of `s[..]` is in use
 err| 9 |     append(&s, "!");
@@ -22090,6 +22043,7 @@ err| tests/fail/private_fields_more/main.kl:22:24: error: `geo.Small` can't be b
 err| 22 | let SMALL: geo.Small = geo.Small { n: 1 };
 err|    |                        ^^^^^^^^^
 err|   = note: a struct literal gives every field, so only module `geo` can write one
+err|   = help: if other modules should make one, add `pub` in tests/fail/private_fields_more/geo.kl before `n`
 err| tests/fail/private_fields_more/main.kl:23:34: error: the field `len` of `geo.Set` is private to module `geo`
 err| 23 | let AT: i64 = offset_of(geo.Set, len);
 err|    |                                  ^^^
@@ -22152,25 +22106,7 @@ err|    |     ^^^^
 err|   = help: if other modules should use it, add `pub` in tests/fail/private_fields_more/geo.kl: `pub long: ...`
 err| 12 errors found
 
-== build tests/fail/private_fields_more/main.kl without klc-env
-status 1
-err| tests/fail/private_fields_more/main.kl:40:11: error: cannot call a value of type i64 (not a function)
-err| 40 |     print(s.len(), "\n");
-err|    |           ^^^^^
-err| 1 error found
-
 == build tests/fail/private_fields_moves/main.kl
-status 1
-err| tests/fail/private_fields_moves/main.kl:8:11: error: `a.n` is used here, but `a` was moved
-err| 8 |     print(a.n, b.n, "\n");
-err|   |           ^^^
-err| tests/fail/private_fields_moves/main.kl:7:13: note: `a` is moved here
-err| 7 |     let b = a;
-err|   |             ^
-err|   = note: `a` is a geo.Named, which owns memory: `let`, assignment, passing it by value and returning it move it. To use it without moving it, lend it (a function whose parameter is a view, `*T` or `[]T`, borrows it), copy it with `clone(a)`, or give it a new value before using it again
-err| 1 error found
-
-== build tests/fail/private_fields_moves/main.kl without klc-env
 status 1
 err| tests/fail/private_fields_moves/main.kl:8:11: error: `a.n` is used here, but `a` was moved
 err| 8 |     print(a.n, b.n, "\n");
@@ -22228,45 +22164,6 @@ err|    |        ^^^^^
 err|   = note: other modules couldn't name the type of what they get or give here
 err|   = help: make `Index` pub, or `Table` private
 err| 8 errors found
-
-== build tests/fail/private_fields_patterns/main.kl without klc-env
-status 1
-err| tests/fail/private_fields_patterns/main.kl:10:9: error: this pattern doesn't name the fields `r`, `s` of `geo.Circle`
-err| 10 |     let geo.Circle { x: x1, y: y1 } = c;
-err|    |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^
-err|   = help: name each field, or end the pattern with `..` to ignore the others
-err| tests/fail/private_fields_patterns/main.kl:11:9: error: this pattern doesn't name the fields `y`, `r`, `s` of `geo.Circle`
-err| 11 |     let geo.Circle { x: x2 } = c;
-err|    |         ^^^^^^^^^^^^^^^^^^^^
-err|   = help: name each field, or end the pattern with `..` to ignore the others
-err| tests/fail/private_fields_patterns/main.kl:15:9: error: this pattern doesn't name the fields `r`, `s` of `geo.Circle`
-err| 15 |         geo.Circle { x: 1, y } => {}
-err|    |         ^^^^^^^^^^^^^^^^^^^^^^
-err|   = help: name each field, or end the pattern with `..` to ignore the others
-err| tests/fail/private_fields_patterns/main.kl:18:25: error: struct `geo.Circle` has no field `z`
-err| 18 |     if let geo.Circle { z, .. } = c {
-err|    |                         ^
-err| tests/fail/private_fields_patterns/main.kl:22:9: error: this pattern doesn't name the field `s` of `geo.Circle`
-err| 22 |     let geo.Circle { x: x4, y: y4, r: r4 } = c;
-err|    |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-err|   = help: name each field, or end the pattern with `..` to ignore the others
-err| tests/fail/private_fields_patterns/geo.kl:19:12: error: the pub struct `Table` shows the private struct `Index` in its field `ix`
-err| 19 | pub struct Table {
-err|    |            ^^^^^
-err| tests/fail/private_fields_patterns/geo.kl:14:8: note: `Index` is declared here, without `pub`
-err| 14 | struct Index {
-err|    |        ^^^^^
-err|   = note: other modules couldn't name the type of what they get or give here
-err|   = help: make `Index` pub, or `Table` private
-err| tests/fail/private_fields_patterns/geo.kl:19:12: error: the pub struct `Table` shows the private struct `Index` in its field `shown`
-err| 19 | pub struct Table {
-err|    |            ^^^^^
-err| tests/fail/private_fields_patterns/geo.kl:14:8: note: `Index` is declared here, without `pub`
-err| 14 | struct Index {
-err|    |        ^^^^^
-err|   = note: other modules couldn't name the type of what they get or give here
-err|   = help: make `Index` pub, or `Table` private
-err| 7 errors found
 
 == build tests/fail/private_fields_syntax.kl
 status 1
@@ -23323,7 +23220,7 @@ err|   = help: give it one: `impl DoubleEndedIterator for Down { fn next_back(va
 err| tests/fail/rev_fail.kl:33:27: error: struct `iter.IntoIter<i64>` has no method `rposition`
 err| 33 |     let j = w.into_iter().rposition(|x| x == 1);
 err|    |                           ^^^^^^^^^
-err|   = note: its fields are: v, i
+err|   = note: its fields are private
 err|   = note: `rposition`: it goes backwards counting from the front, which needs the iterator's length (`ExactSizeIterator`), which Kl doesn't have yet: `rev()` then `position`, and count from the back
 err| 10 errors found
 
@@ -23827,7 +23724,7 @@ err| 8 | trait Secret {
 err|   |       ^^^^^^
 err|   = help: make the supertrait `pub`
 err| tests/fail/sh2c2b_pip/vault.kl:18:12: error: the pub struct `Shown` shows the private struct `Hidden` in its field `h`
-err| 18 | pub struct Shown { h: Hidden, m: [dyn]Mode }
+err| 18 | pub struct Shown { pub h: Hidden, pub m: [dyn]Mode }
 err|    |            ^^^^^
 err| tests/fail/sh2c2b_pip/vault.kl:2:8: note: `Hidden` is declared here, without `pub`
 err| 2 | struct Hidden { v: i64 }
@@ -23835,7 +23732,7 @@ err|   |        ^^^^^^
 err|   = note: other modules couldn't name the type of what they get or give here
 err|   = help: make `Hidden` pub, or `Shown` private
 err| tests/fail/sh2c2b_pip/vault.kl:18:12: error: the pub struct `Shown` shows the private enum `Mode` in its field `m`
-err| 18 | pub struct Shown { h: Hidden, m: [dyn]Mode }
+err| 18 | pub struct Shown { pub h: Hidden, pub m: [dyn]Mode }
 err|    |            ^^^^^
 err| tests/fail/sh2c2b_pip/vault.kl:4:6: note: `Mode` is declared here, without `pub`
 err| 4 | enum Mode { On, Off }
@@ -23843,7 +23740,7 @@ err|   |      ^^^^
 err|   = note: other modules couldn't name the type of what they get or give here
 err|   = help: make `Mode` pub, or `Shown` private
 err| tests/fail/sh2c2b_pip/vault.kl:22:12: error: the pub struct `GenM` shows the private enum `Mode` in its field `g`
-err| 22 | pub struct GenM { g: Gen<Mode>, o: Option<(i64, Payload)> }
+err| 22 | pub struct GenM { pub g: Gen<Mode>, pub o: Option<(i64, Payload)> }
 err|    |            ^^^^
 err| tests/fail/sh2c2b_pip/vault.kl:4:6: note: `Mode` is declared here, without `pub`
 err| 4 | enum Mode { On, Off }
@@ -23851,7 +23748,7 @@ err|   |      ^^^^
 err|   = note: other modules couldn't name the type of what they get or give here
 err|   = help: make `Mode` pub, or `GenM` private
 err| tests/fail/sh2c2b_pip/vault.kl:22:12: error: the pub struct `GenM` shows the private enum `Payload` in its field `o`
-err| 22 | pub struct GenM { g: Gen<Mode>, o: Option<(i64, Payload)> }
+err| 22 | pub struct GenM { pub g: Gen<Mode>, pub o: Option<(i64, Payload)> }
 err|    |            ^^^^
 err| tests/fail/sh2c2b_pip/vault.kl:6:6: note: `Payload` is declared here, without `pub`
 err| 6 | enum Payload { One(Hidden), Two(i64) }

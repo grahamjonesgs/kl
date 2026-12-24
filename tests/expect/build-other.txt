@@ -9,61 +9,61 @@ ir eb60baef7a279390
 status 0
 ir 7c0fecc6e46d7894
 
-== build README.md/readme_1839.kl x86_64-linux
+== build README.md/readme_1842.kl x86_64-linux
 status 0
-ir ec6c13d7fb02518f
+ir 064e049d2478e3c5
 
-== build README.md/readme_1918.kl x86_64-linux
+== build README.md/readme_1921.kl x86_64-linux
 status 0
-ir ef55431c750b1fb0
+ir f338c273f2928c7c
 
-== build README.md/readme_1997.kl x86_64-linux
+== build README.md/readme_2000.kl x86_64-linux
 status 0
-ir 7731c50b5b518cc2
+ir 5e8466dfb88f9b26
 
-== build README.md/readme_2076.kl x86_64-linux
+== build README.md/readme_2079.kl x86_64-linux
 status 0
-ir 20e766f1deca3752
+ir 8892ae5e55e93369
 
-== build README.md/readme_2146.kl klausscpu-none
+== build README.md/readme_2149.kl klausscpu-none
 status 0
-ir afd682d778651313
+ir 6ef2881fdf006e5b
 
-== build README.md/readme_2228.kl x86_64-linux
+== build README.md/readme_2231.kl x86_64-linux
 status 0
-ir 115cbddeb7b54140
+ir d7811f8fc7e1514e
 
-== build README.md/readme_2291.kl x86_64-linux
+== build README.md/readme_2294.kl x86_64-linux
 status 0
-ir e7490b72b892164a
+ir 1b99973f6fb6f06d
 
-== build README.md/readme_2340.kl x86_64-linux
+== build README.md/readme_2343.kl x86_64-linux
 status 0
-ir 96e31f09f435940d
+ir 352e1fb872f46a02
 
-== build README.md/readme_2387.kl x86_64-linux
+== build README.md/readme_2390.kl x86_64-linux
 status 0
-ir 22f168b56e8d079c
+ir 2194c784f122c814
 
-== build README.md/readme_2444.kl x86_64-linux
+== build README.md/readme_2447.kl x86_64-linux
 status 0
-ir 5cae5c236883876c
+ir 3b6f3673d7c6bcb4
 
-== build README.md/readme_2632.kl x86_64-linux
+== build README.md/readme_2635.kl x86_64-linux
 status 0
-ir 9d3647e623b0fbbd
+ir 2ffbb7e3d2b9d994
 
-== build README.md/readme_2712.kl x86_64-linux
+== build README.md/readme_2715.kl x86_64-linux
 status 0
-ir 0d1ffab850cdc03d
+ir b9d120f448b44cac
 
-== build README.md/readme_2847.kl x86_64-linux
+== build README.md/readme_2850.kl x86_64-linux
 status 0
-ir 3990661d1c42549c
+ir a39cc3307433080c
 
-== build README.md/readme_2948.kl x86_64-linux
+== build README.md/readme_2951.kl x86_64-linux
 status 0
-ir 2c0493e5385d60b5
+ir 672147fdeccffaed
 
 == build README.md/readme_590.kl x86_64-linux
 status 0
@@ -1867,507 +1867,11 @@ err| 11 errors found
 
 == build lib/prelude.kl test x86_64-linux --checked
 status 1
-err| prelude.kl:14:11: error: `Clone` can't name a trait: the prelude has a trait `Clone`, which every file sees
-err| 14 | pub trait Clone {
-err|    |           ^^^^^
-err|   = help: pick another name
-err| prelude.kl:20:11: error: `Copy` can't name a trait: the prelude has a trait `Copy`, which every file sees
-err| 20 | pub trait Copy: Clone {}
-err|    |           ^^^^
-err|   = help: pick another name
-err| prelude.kl:23:11: error: `PartialEq` can't name a trait: the prelude has a trait `PartialEq`, which every file sees
-err| 23 | pub trait PartialEq {
-err|    |           ^^^^^^^^^
-err|   = help: pick another name
-err| prelude.kl:32:11: error: `Eq` can't name a trait: the prelude has a trait `Eq`, which every file sees
-err| 32 | pub trait Eq: PartialEq {}
-err|    |           ^^
-err|   = help: pick another name
-err| prelude.kl:36:11: error: `PartialOrd` can't name a trait: the prelude has a trait `PartialOrd`, which every file sees
-err| 36 | pub trait PartialOrd: PartialEq {
-err|    |           ^^^^^^^^^^
-err|   = help: pick another name
-err| prelude.kl:65:11: error: `Ord` can't name a trait: the prelude has a trait `Ord`, which every file sees
-err| 65 | pub trait Ord: Eq + PartialOrd {
-err|    |           ^^^
-err|   = help: pick another name
-err| prelude.kl:70:12: error: `<` on two values of type `Self` needs `Self: PartialOrd`
-err| 70 |         if other < self {
-err|    |            ^^^^^^^^^^^^
-err| prelude.kl:65:11: note: `Self` is declared here, with the bounds `Ord`
-err| 65 | pub trait Ord: Eq + PartialOrd {
-err|    |           ^^^
-err|   = note: a generic function may do with a `Self` only what its bounds allow, so that every type its callers give works
-err|   = help: add the bound: `trait Ord`
-err| prelude.kl:81:12: error: `<` on two values of type `Self` needs `Self: PartialOrd`
-err| 81 |         if other < self {
-err|    |            ^^^^^^^^^^^^
-err| prelude.kl:65:11: note: `Self` is declared here, with the bounds `Ord`
-err| 65 | pub trait Ord: Eq + PartialOrd {
-err|    |           ^^^
-err|   = note: a generic function may do with a `Self` only what its bounds allow, so that every type its callers give works
-err|   = help: add the bound: `trait Ord`
-err| prelude.kl:92:12: error: `<` on two values of type `Self` needs `Self: PartialOrd`
-err| 92 |         if hi < lo {
-err|    |            ^^^^^^^
-err| prelude.kl:65:11: note: `Self` is declared here, with the bounds `Ord`
-err| 65 | pub trait Ord: Eq + PartialOrd {
-err|    |           ^^^
-err|   = note: a generic function may do with a `Self` only what its bounds allow, so that every type its callers give works
-err|   = help: add the bound: `trait Ord`
-err| prelude.kl:95:12: error: `<` on two values of type `Self` needs `Self: PartialOrd`
-err| 95 |         if self < lo {
-err|    |            ^^^^^^^^^
-err| prelude.kl:65:11: note: `Self` is declared here, with the bounds `Ord`
-err| 65 | pub trait Ord: Eq + PartialOrd {
-err|    |           ^^^
-err|   = note: a generic function may do with a `Self` only what its bounds allow, so that every type its callers give works
-err|   = help: add the bound: `trait Ord`
-err| prelude.kl:99:19: error: `<` on two values of type `Self` needs `Self: PartialOrd`
-err| 99 |         } else if hi < self {
-err|    |                   ^^^^^^^^^
-err| prelude.kl:65:11: note: `Self` is declared here, with the bounds `Ord`
-err| 65 | pub trait Ord: Eq + PartialOrd {
-err|    |           ^^^
-err|   = note: a generic function may do with a `Self` only what its bounds allow, so that every type its callers give works
-err|   = help: add the bound: `trait Ord`
-err| prelude.kl:113:11: error: `Debug` can't name a trait: the prelude has a trait `Debug`, which every file sees
-err| 113 | pub trait Debug {
-err|     |           ^^^^^
-err|   = help: pick another name
-err| prelude.kl:119:11: error: `Display` can't name a trait: the prelude has a trait `Display`, which every file sees
-err| 119 | pub trait Display {
-err|     |           ^^^^^^^
-err|   = help: pick another name
-err| prelude.kl:209:9: error: `Self` isn't `Iterator<Item = Self.Item>`, which `iter.Sum.sum` needs of `I`
-err| 209 |         S.sum(self)
-err|     |         ^^^^^^^^^^^
-err| lib/iter.kl:184:15: note: the bound is here
-err| 184 |     fn sum<I: Iterator<Item = A>>(it: I) -> Self;
-err|     |               ^^^^^^^^^^^^^^^^^^
-err|   = note: `Iterator` here is the prelude's: a name of this module's own hides it, so it can't be named in this module
-err|   = help: add the bound: `Self: Iterator`
-err| prelude.kl:214:9: error: `Self` isn't `Iterator<Item = Self.Item>`, which `iter.Product.product` needs of `I`
-err| 214 |         P.product(self)
-err|     |         ^^^^^^^^^^^^^^^
-err| lib/iter.kl:190:19: note: the bound is here
-err| 190 |     fn product<I: Iterator<Item = A>>(it: I) -> Self;
-err|     |                   ^^^^^^^^^^^^^^^^^^
-err|   = note: `Iterator` here is the prelude's: a name of this module's own hides it, so it can't be named in this module
-err|   = help: add the bound: `Self: Iterator`
-err| prelude.kl:290:18: error: `FnMut(...)`: only `Fn`, `FnMut` and `FnOnce` take their arguments in parentheses
-err| 290 |     fn map<B, F: FnMut(Self.Item) -> B>(self: Self, f: F) -> iter.Map<Self, F, B> {
-err|     |                  ^^^^^^
-err|   = help: write `FnMut<...>`
-err| prelude.kl:295:18: error: `FnMut(...)`: only `Fn`, `FnMut` and `FnOnce` take their arguments in parentheses
-err| 295 |     fn filter<P: FnMut(*const Self.Item) -> bool>(self: Self, pred: P) -> iter.Filter<Self, P> {
-err|     |                  ^^^^^^
-err|   = help: write `FnMut<...>`
-err| prelude.kl:300:25: error: `FnMut(...)`: only `Fn`, `FnMut` and `FnOnce` take their arguments in parentheses
-err| 300 |     fn filter_map<B, F: FnMut(Self.Item) -> Option<B>>(self: Self, f: F) -> iter.FilterMap<Self, F, B> {
-err|     |                         ^^^^^^
-err|   = help: write `FnMut<...>`
-err| prelude.kl:305:22: error: `FnMut(...)`: only `Fn`, `FnMut` and `FnOnce` take their arguments in parentheses
-err| 305 |     fn take_while<P: FnMut(*const Self.Item) -> bool>(self: Self, pred: P) -> iter.TakeWhile<Self, P> {
-err|     |                      ^^^^^^
-err|   = help: write `FnMut<...>`
-err| prelude.kl:310:22: error: `FnMut(...)`: only `Fn`, `FnMut` and `FnOnce` take their arguments in parentheses
-err| 310 |     fn skip_while<P: FnMut(*const Self.Item) -> bool>(self: Self, pred: P) -> iter.SkipWhile<Self, P> {
-err|     |                      ^^^^^^
-err|   = help: write `FnMut<...>`
-err| prelude.kl:315:24: error: `FnMut(...)`: only `Fn`, `FnMut` and `FnOnce` take their arguments in parentheses
-err| 315 |     fn map_while<B, F: FnMut(Self.Item) -> Option<B>>(self: Self, f: F) -> iter.MapWhile<Self, F, B> {
-err|     |                        ^^^^^^
-err|   = help: write `FnMut<...>`
-err| prelude.kl:320:19: error: `FnMut(...)`: only `Fn`, `FnMut` and `FnOnce` take their arguments in parentheses
-err| 320 |     fn inspect<F: FnMut(*const Self.Item)>(self: Self, f: F) -> iter.Inspect<Self, F> {
-err|     |                   ^^^^^^
-err|   = help: write `FnMut<...>`
-err| prelude.kl:326:33: error: `FnMut(...)`: only `Fn`, `FnMut` and `FnOnce` take their arguments in parentheses
-err| 326 |     fn flat_map<U: Iterator, F: FnMut(Self.Item) -> U>(self: Self, f: F) -> iter.FlatMap<Self, F, U> {
-err|     |                                 ^^^^^^
-err|   = help: write `FnMut<...>`
-err| prelude.kl:332:23: error: `FnMut(...)`: only `Fn`, `FnMut` and `FnOnce` take their arguments in parentheses
-err| 332 |     fn scan<St, B, F: FnMut(*St, Self.Item) -> Option<B>>(self: Self, state: St, f: F) -> iter.Scan<Self, St, F, B> {
-err|     |                       ^^^^^^
-err|   = help: write `FnMut<...>`
-err| prelude.kl:337:20: error: `FnMut(...)`: only `Fn`, `FnMut` and `FnOnce` take their arguments in parentheses
-err| 337 |     fn for_each<F: FnMut(Self.Item)>(self: Self, f: F) {
-err|     |                    ^^^^^^
-err|   = help: write `FnMut<...>`
-err| prelude.kl:341:13: error: `f` is a variable of type F, not a function
-err| 341 |             f(x);
-err|     |             ^
-err| prelude.kl:347:19: error: `FnMut(...)`: only `Fn`, `FnMut` and `FnOnce` take their arguments in parentheses
-err| 347 |     fn fold<B, F: FnMut(B, Self.Item) -> B>(self: Self, init: B, f: F) -> B {
-err|     |                   ^^^^^^
-err|   = help: write `FnMut<...>`
-err| prelude.kl:352:19: error: `f` is a variable of type F, not a function
-err| 352 |             acc = f(acc, x);
-err|     |                   ^
-err| prelude.kl:358:18: error: `FnMut(...)`: only `Fn`, `FnMut` and `FnOnce` take their arguments in parentheses
-err| 358 |     fn reduce<F: FnMut(Self.Item, Self.Item) -> Self.Item>(self: Self, f: F) -> Option<Self.Item> {
-err|     |                  ^^^^^^
-err|   = help: write `FnMut<...>`
-err| prelude.kl:361:14: error: `F` isn't `FnMut`, which `Iterator.fold` needs of `F`
-err| 361 |         Some(it.fold(first, f))
-err|     |              ^^^^^^^^^^^^^^^^^
-err| prelude.kl:347:19: note: the bound is here
-err| 347 |     fn fold<B, F: FnMut(B, Self.Item) -> B>(self: Self, init: B, f: F) -> B {
-err|     |                   ^^^^^^^^^^^^^^^^^^^^^^^^
-err|   = help: add the bound: `F: FnMut`
-err| prelude.kl:365:15: error: `FnMut(...)`: only `Fn`, `FnMut` and `FnOnce` take their arguments in parentheses
-err| 365 |     fn any<F: FnMut(Self.Item) -> bool>(var self, f: F) -> bool {
-err|     |               ^^^^^^
-err|   = help: write `FnMut<...>`
-err| prelude.kl:368:16: error: `f` is a variable of type F, not a function
-err| 368 |             if f(x) {
-err|     |                ^
-err| prelude.kl:377:15: error: `FnMut(...)`: only `Fn`, `FnMut` and `FnOnce` take their arguments in parentheses
-err| 377 |     fn all<F: FnMut(Self.Item) -> bool>(var self, f: F) -> bool {
-err|     |               ^^^^^^
-err|   = help: write `FnMut<...>`
-err| prelude.kl:380:17: error: `f` is a variable of type F, not a function
-err| 380 |             if !f(x) {
-err|     |                 ^
-err| prelude.kl:389:16: error: `FnMut(...)`: only `Fn`, `FnMut` and `FnOnce` take their arguments in parentheses
-err| 389 |     fn find<P: FnMut(*const Self.Item) -> bool>(var self, pred: P) -> Option<Self.Item> {
-err|     |                ^^^^^^
-err|   = help: write `FnMut<...>`
-err| prelude.kl:392:16: error: `pred` is a variable of type P, not a function
-err| 392 |             if pred(&x) {
-err|     |                ^^^^
-err| prelude.kl:400:23: error: `FnMut(...)`: only `Fn`, `FnMut` and `FnOnce` take their arguments in parentheses
-err| 400 |     fn find_map<B, F: FnMut(Self.Item) -> Option<B>>(var self, f: F) -> Option<B> {
-err|     |                       ^^^^^^
-err|   = help: write `FnMut<...>`
-err| prelude.kl:403:30: error: `f` is a variable of type F, not a function
-err| 403 |             if let Some(y) = f(x) {
-err|     |                              ^
-err| prelude.kl:412:20: error: `FnMut(...)`: only `Fn`, `FnMut` and `FnOnce` take their arguments in parentheses
-err| 412 |     fn position<P: FnMut(Self.Item) -> bool>(var self, pred: P) -> Option<i64> {
-err|     |                    ^^^^^^
-err|   = help: write `FnMut<...>`
-err| prelude.kl:416:16: error: `pred` is a variable of type P, not a function
-err| 416 |             if pred(x) {
-err|     |                ^^^^
-err| prelude.kl:426:30: error: `FnMut(...)`: only `Fn`, `FnMut` and `FnOnce` take their arguments in parentheses
-err| 426 |     fn max_by_key<B: Ord, F: FnMut(*const Self.Item) -> B>(self: Self, f: F) -> Option<Self.Item> {
-err|     |                              ^^^^^^
-err|   = help: write `FnMut<...>`
-err| prelude.kl:430:24: error: `f` is a variable of type F, not a function
-err| 430 |         var best_key = f(&best);
-err|     |                        ^
-err| prelude.kl:432:21: error: `f` is a variable of type F, not a function
-err| 432 |             let k = f(&x);
-err|     |                     ^
-err| prelude.kl:446:30: error: `FnMut(...)`: only `Fn`, `FnMut` and `FnOnce` take their arguments in parentheses
-err| 446 |     fn min_by_key<B: Ord, F: FnMut(*const Self.Item) -> B>(self: Self, f: F) -> Option<Self.Item> {
-err|     |                              ^^^^^^
-err|   = help: write `FnMut<...>`
-err| prelude.kl:450:24: error: `f` is a variable of type F, not a function
-err| 450 |         var best_key = f(&best);
-err|     |                        ^
-err| prelude.kl:452:21: error: `f` is a variable of type F, not a function
-err| 452 |             let k = f(&x);
-err|     |                     ^
-err| prelude.kl:466:18: error: `FnMut(...)`: only `Fn`, `FnMut` and `FnOnce` take their arguments in parentheses
-err| 466 |     fn max_by<F: FnMut(*const Self.Item, *const Self.Item) -> cmp.Ordering>(self: Self, compare: F) -> Option<Self.Item> {
-err|     |                  ^^^^^^
-err|   = help: write `FnMut<...>`
-err| prelude.kl:471:19: error: `compare` is a variable of type F, not a function
-err| 471 |             match compare(&best, &x) {
-err|     |                   ^^^^^^^
-err| prelude.kl:483:18: error: `FnMut(...)`: only `Fn`, `FnMut` and `FnOnce` take their arguments in parentheses
-err| 483 |     fn min_by<F: FnMut(*const Self.Item, *const Self.Item) -> cmp.Ordering>(self: Self, compare: F) -> Option<Self.Item> {
-err|     |                  ^^^^^^
-err|   = help: write `FnMut<...>`
-err| prelude.kl:488:19: error: `compare` is a variable of type F, not a function
-err| 488 |             match compare(&best, &x) {
-err|     |                   ^^^^^^^
-err| prelude.kl:512:21: error: `FnMut(...)`: only `Fn`, `FnMut` and `FnOnce` take their arguments in parentheses
-err| 512 |     fn partition<F: FnMut(*const Self.Item) -> bool>(self: Self, f: F) -> ([dyn]Self.Item, [dyn]Self.Item) {
-err|     |                     ^^^^^^
-err|   = help: write `FnMut<...>`
-err| prelude.kl:516:18: error: cannot iterate over Self (use an array, slice, str or a range `a..b`)
-err| 516 |         for x in self {
-err|     |                  ^^^^
-err| prelude.kl:517:16: error: `f` is a variable of type F, not a function
-err| 517 |             if f(&x) {
-err|     |                ^
-err| prelude.kl:582:18: error: cannot iterate over I (use an array, slice, str or a range `a..b`)
-err| 582 |         for x in it {
-err|     |                  ^^
-err| prelude.kl:592:18: error: cannot iterate over I (use an array, slice, str or a range `a..b`)
-err| 592 |         for x in it {
-err|     |                  ^^
-err| prelude.kl:639:17: error: `FnMut(...)`: only `Fn`, `FnMut` and `FnOnce` take their arguments in parentheses
-err| 639 |     fn rfind<P: FnMut(*const Self.Item) -> bool>(var self, pred: P) -> Option<Self.Item> {
-err|     |                 ^^^^^^
-err|   = help: write `FnMut<...>`
-err| prelude.kl:642:16: error: `pred` is a variable of type P, not a function
-err| 642 |             if pred(&x) {
-err|     |                ^^^^
-err| prelude.kl:650:20: error: `FnMut(...)`: only `Fn`, `FnMut` and `FnOnce` take their arguments in parentheses
-err| 650 |     fn rfold<B, F: FnMut(B, Self.Item) -> B>(self: Self, init: B, f: F) -> B {
-err|     |                    ^^^^^^
-err|   = help: write `FnMut<...>`
-err| prelude.kl:655:19: error: `f` is a variable of type F, not a function
-err| 655 |             acc = f(acc, x);
-err|     |                   ^
-err| 59 errors found
+err# 18739 bytes sha256 bc00323e964e3c8a
 
 == build lib/prelude.kl test x86_64-linux -g
 status 1
-err| prelude.kl:14:11: error: `Clone` can't name a trait: the prelude has a trait `Clone`, which every file sees
-err| 14 | pub trait Clone {
-err|    |           ^^^^^
-err|   = help: pick another name
-err| prelude.kl:20:11: error: `Copy` can't name a trait: the prelude has a trait `Copy`, which every file sees
-err| 20 | pub trait Copy: Clone {}
-err|    |           ^^^^
-err|   = help: pick another name
-err| prelude.kl:23:11: error: `PartialEq` can't name a trait: the prelude has a trait `PartialEq`, which every file sees
-err| 23 | pub trait PartialEq {
-err|    |           ^^^^^^^^^
-err|   = help: pick another name
-err| prelude.kl:32:11: error: `Eq` can't name a trait: the prelude has a trait `Eq`, which every file sees
-err| 32 | pub trait Eq: PartialEq {}
-err|    |           ^^
-err|   = help: pick another name
-err| prelude.kl:36:11: error: `PartialOrd` can't name a trait: the prelude has a trait `PartialOrd`, which every file sees
-err| 36 | pub trait PartialOrd: PartialEq {
-err|    |           ^^^^^^^^^^
-err|   = help: pick another name
-err| prelude.kl:65:11: error: `Ord` can't name a trait: the prelude has a trait `Ord`, which every file sees
-err| 65 | pub trait Ord: Eq + PartialOrd {
-err|    |           ^^^
-err|   = help: pick another name
-err| prelude.kl:70:12: error: `<` on two values of type `Self` needs `Self: PartialOrd`
-err| 70 |         if other < self {
-err|    |            ^^^^^^^^^^^^
-err| prelude.kl:65:11: note: `Self` is declared here, with the bounds `Ord`
-err| 65 | pub trait Ord: Eq + PartialOrd {
-err|    |           ^^^
-err|   = note: a generic function may do with a `Self` only what its bounds allow, so that every type its callers give works
-err|   = help: add the bound: `trait Ord`
-err| prelude.kl:81:12: error: `<` on two values of type `Self` needs `Self: PartialOrd`
-err| 81 |         if other < self {
-err|    |            ^^^^^^^^^^^^
-err| prelude.kl:65:11: note: `Self` is declared here, with the bounds `Ord`
-err| 65 | pub trait Ord: Eq + PartialOrd {
-err|    |           ^^^
-err|   = note: a generic function may do with a `Self` only what its bounds allow, so that every type its callers give works
-err|   = help: add the bound: `trait Ord`
-err| prelude.kl:92:12: error: `<` on two values of type `Self` needs `Self: PartialOrd`
-err| 92 |         if hi < lo {
-err|    |            ^^^^^^^
-err| prelude.kl:65:11: note: `Self` is declared here, with the bounds `Ord`
-err| 65 | pub trait Ord: Eq + PartialOrd {
-err|    |           ^^^
-err|   = note: a generic function may do with a `Self` only what its bounds allow, so that every type its callers give works
-err|   = help: add the bound: `trait Ord`
-err| prelude.kl:95:12: error: `<` on two values of type `Self` needs `Self: PartialOrd`
-err| 95 |         if self < lo {
-err|    |            ^^^^^^^^^
-err| prelude.kl:65:11: note: `Self` is declared here, with the bounds `Ord`
-err| 65 | pub trait Ord: Eq + PartialOrd {
-err|    |           ^^^
-err|   = note: a generic function may do with a `Self` only what its bounds allow, so that every type its callers give works
-err|   = help: add the bound: `trait Ord`
-err| prelude.kl:99:19: error: `<` on two values of type `Self` needs `Self: PartialOrd`
-err| 99 |         } else if hi < self {
-err|    |                   ^^^^^^^^^
-err| prelude.kl:65:11: note: `Self` is declared here, with the bounds `Ord`
-err| 65 | pub trait Ord: Eq + PartialOrd {
-err|    |           ^^^
-err|   = note: a generic function may do with a `Self` only what its bounds allow, so that every type its callers give works
-err|   = help: add the bound: `trait Ord`
-err| prelude.kl:113:11: error: `Debug` can't name a trait: the prelude has a trait `Debug`, which every file sees
-err| 113 | pub trait Debug {
-err|     |           ^^^^^
-err|   = help: pick another name
-err| prelude.kl:119:11: error: `Display` can't name a trait: the prelude has a trait `Display`, which every file sees
-err| 119 | pub trait Display {
-err|     |           ^^^^^^^
-err|   = help: pick another name
-err| prelude.kl:209:9: error: `Self` isn't `Iterator<Item = Self.Item>`, which `iter.Sum.sum` needs of `I`
-err| 209 |         S.sum(self)
-err|     |         ^^^^^^^^^^^
-err| lib/iter.kl:184:15: note: the bound is here
-err| 184 |     fn sum<I: Iterator<Item = A>>(it: I) -> Self;
-err|     |               ^^^^^^^^^^^^^^^^^^
-err|   = note: `Iterator` here is the prelude's: a name of this module's own hides it, so it can't be named in this module
-err|   = help: add the bound: `Self: Iterator`
-err| prelude.kl:214:9: error: `Self` isn't `Iterator<Item = Self.Item>`, which `iter.Product.product` needs of `I`
-err| 214 |         P.product(self)
-err|     |         ^^^^^^^^^^^^^^^
-err| lib/iter.kl:190:19: note: the bound is here
-err| 190 |     fn product<I: Iterator<Item = A>>(it: I) -> Self;
-err|     |                   ^^^^^^^^^^^^^^^^^^
-err|   = note: `Iterator` here is the prelude's: a name of this module's own hides it, so it can't be named in this module
-err|   = help: add the bound: `Self: Iterator`
-err| prelude.kl:290:18: error: `FnMut(...)`: only `Fn`, `FnMut` and `FnOnce` take their arguments in parentheses
-err| 290 |     fn map<B, F: FnMut(Self.Item) -> B>(self: Self, f: F) -> iter.Map<Self, F, B> {
-err|     |                  ^^^^^^
-err|   = help: write `FnMut<...>`
-err| prelude.kl:295:18: error: `FnMut(...)`: only `Fn`, `FnMut` and `FnOnce` take their arguments in parentheses
-err| 295 |     fn filter<P: FnMut(*const Self.Item) -> bool>(self: Self, pred: P) -> iter.Filter<Self, P> {
-err|     |                  ^^^^^^
-err|   = help: write `FnMut<...>`
-err| prelude.kl:300:25: error: `FnMut(...)`: only `Fn`, `FnMut` and `FnOnce` take their arguments in parentheses
-err| 300 |     fn filter_map<B, F: FnMut(Self.Item) -> Option<B>>(self: Self, f: F) -> iter.FilterMap<Self, F, B> {
-err|     |                         ^^^^^^
-err|   = help: write `FnMut<...>`
-err| prelude.kl:305:22: error: `FnMut(...)`: only `Fn`, `FnMut` and `FnOnce` take their arguments in parentheses
-err| 305 |     fn take_while<P: FnMut(*const Self.Item) -> bool>(self: Self, pred: P) -> iter.TakeWhile<Self, P> {
-err|     |                      ^^^^^^
-err|   = help: write `FnMut<...>`
-err| prelude.kl:310:22: error: `FnMut(...)`: only `Fn`, `FnMut` and `FnOnce` take their arguments in parentheses
-err| 310 |     fn skip_while<P: FnMut(*const Self.Item) -> bool>(self: Self, pred: P) -> iter.SkipWhile<Self, P> {
-err|     |                      ^^^^^^
-err|   = help: write `FnMut<...>`
-err| prelude.kl:315:24: error: `FnMut(...)`: only `Fn`, `FnMut` and `FnOnce` take their arguments in parentheses
-err| 315 |     fn map_while<B, F: FnMut(Self.Item) -> Option<B>>(self: Self, f: F) -> iter.MapWhile<Self, F, B> {
-err|     |                        ^^^^^^
-err|   = help: write `FnMut<...>`
-err| prelude.kl:320:19: error: `FnMut(...)`: only `Fn`, `FnMut` and `FnOnce` take their arguments in parentheses
-err| 320 |     fn inspect<F: FnMut(*const Self.Item)>(self: Self, f: F) -> iter.Inspect<Self, F> {
-err|     |                   ^^^^^^
-err|   = help: write `FnMut<...>`
-err| prelude.kl:326:33: error: `FnMut(...)`: only `Fn`, `FnMut` and `FnOnce` take their arguments in parentheses
-err| 326 |     fn flat_map<U: Iterator, F: FnMut(Self.Item) -> U>(self: Self, f: F) -> iter.FlatMap<Self, F, U> {
-err|     |                                 ^^^^^^
-err|   = help: write `FnMut<...>`
-err| prelude.kl:332:23: error: `FnMut(...)`: only `Fn`, `FnMut` and `FnOnce` take their arguments in parentheses
-err| 332 |     fn scan<St, B, F: FnMut(*St, Self.Item) -> Option<B>>(self: Self, state: St, f: F) -> iter.Scan<Self, St, F, B> {
-err|     |                       ^^^^^^
-err|   = help: write `FnMut<...>`
-err| prelude.kl:337:20: error: `FnMut(...)`: only `Fn`, `FnMut` and `FnOnce` take their arguments in parentheses
-err| 337 |     fn for_each<F: FnMut(Self.Item)>(self: Self, f: F) {
-err|     |                    ^^^^^^
-err|   = help: write `FnMut<...>`
-err| prelude.kl:341:13: error: `f` is a variable of type F, not a function
-err| 341 |             f(x);
-err|     |             ^
-err| prelude.kl:347:19: error: `FnMut(...)`: only `Fn`, `FnMut` and `FnOnce` take their arguments in parentheses
-err| 347 |     fn fold<B, F: FnMut(B, Self.Item) -> B>(self: Self, init: B, f: F) -> B {
-err|     |                   ^^^^^^
-err|   = help: write `FnMut<...>`
-err| prelude.kl:352:19: error: `f` is a variable of type F, not a function
-err| 352 |             acc = f(acc, x);
-err|     |                   ^
-err| prelude.kl:358:18: error: `FnMut(...)`: only `Fn`, `FnMut` and `FnOnce` take their arguments in parentheses
-err| 358 |     fn reduce<F: FnMut(Self.Item, Self.Item) -> Self.Item>(self: Self, f: F) -> Option<Self.Item> {
-err|     |                  ^^^^^^
-err|   = help: write `FnMut<...>`
-err| prelude.kl:361:14: error: `F` isn't `FnMut`, which `Iterator.fold` needs of `F`
-err| 361 |         Some(it.fold(first, f))
-err|     |              ^^^^^^^^^^^^^^^^^
-err| prelude.kl:347:19: note: the bound is here
-err| 347 |     fn fold<B, F: FnMut(B, Self.Item) -> B>(self: Self, init: B, f: F) -> B {
-err|     |                   ^^^^^^^^^^^^^^^^^^^^^^^^
-err|   = help: add the bound: `F: FnMut`
-err| prelude.kl:365:15: error: `FnMut(...)`: only `Fn`, `FnMut` and `FnOnce` take their arguments in parentheses
-err| 365 |     fn any<F: FnMut(Self.Item) -> bool>(var self, f: F) -> bool {
-err|     |               ^^^^^^
-err|   = help: write `FnMut<...>`
-err| prelude.kl:368:16: error: `f` is a variable of type F, not a function
-err| 368 |             if f(x) {
-err|     |                ^
-err| prelude.kl:377:15: error: `FnMut(...)`: only `Fn`, `FnMut` and `FnOnce` take their arguments in parentheses
-err| 377 |     fn all<F: FnMut(Self.Item) -> bool>(var self, f: F) -> bool {
-err|     |               ^^^^^^
-err|   = help: write `FnMut<...>`
-err| prelude.kl:380:17: error: `f` is a variable of type F, not a function
-err| 380 |             if !f(x) {
-err|     |                 ^
-err| prelude.kl:389:16: error: `FnMut(...)`: only `Fn`, `FnMut` and `FnOnce` take their arguments in parentheses
-err| 389 |     fn find<P: FnMut(*const Self.Item) -> bool>(var self, pred: P) -> Option<Self.Item> {
-err|     |                ^^^^^^
-err|   = help: write `FnMut<...>`
-err| prelude.kl:392:16: error: `pred` is a variable of type P, not a function
-err| 392 |             if pred(&x) {
-err|     |                ^^^^
-err| prelude.kl:400:23: error: `FnMut(...)`: only `Fn`, `FnMut` and `FnOnce` take their arguments in parentheses
-err| 400 |     fn find_map<B, F: FnMut(Self.Item) -> Option<B>>(var self, f: F) -> Option<B> {
-err|     |                       ^^^^^^
-err|   = help: write `FnMut<...>`
-err| prelude.kl:403:30: error: `f` is a variable of type F, not a function
-err| 403 |             if let Some(y) = f(x) {
-err|     |                              ^
-err| prelude.kl:412:20: error: `FnMut(...)`: only `Fn`, `FnMut` and `FnOnce` take their arguments in parentheses
-err| 412 |     fn position<P: FnMut(Self.Item) -> bool>(var self, pred: P) -> Option<i64> {
-err|     |                    ^^^^^^
-err|   = help: write `FnMut<...>`
-err| prelude.kl:416:16: error: `pred` is a variable of type P, not a function
-err| 416 |             if pred(x) {
-err|     |                ^^^^
-err| prelude.kl:426:30: error: `FnMut(...)`: only `Fn`, `FnMut` and `FnOnce` take their arguments in parentheses
-err| 426 |     fn max_by_key<B: Ord, F: FnMut(*const Self.Item) -> B>(self: Self, f: F) -> Option<Self.Item> {
-err|     |                              ^^^^^^
-err|   = help: write `FnMut<...>`
-err| prelude.kl:430:24: error: `f` is a variable of type F, not a function
-err| 430 |         var best_key = f(&best);
-err|     |                        ^
-err| prelude.kl:432:21: error: `f` is a variable of type F, not a function
-err| 432 |             let k = f(&x);
-err|     |                     ^
-err| prelude.kl:446:30: error: `FnMut(...)`: only `Fn`, `FnMut` and `FnOnce` take their arguments in parentheses
-err| 446 |     fn min_by_key<B: Ord, F: FnMut(*const Self.Item) -> B>(self: Self, f: F) -> Option<Self.Item> {
-err|     |                              ^^^^^^
-err|   = help: write `FnMut<...>`
-err| prelude.kl:450:24: error: `f` is a variable of type F, not a function
-err| 450 |         var best_key = f(&best);
-err|     |                        ^
-err| prelude.kl:452:21: error: `f` is a variable of type F, not a function
-err| 452 |             let k = f(&x);
-err|     |                     ^
-err| prelude.kl:466:18: error: `FnMut(...)`: only `Fn`, `FnMut` and `FnOnce` take their arguments in parentheses
-err| 466 |     fn max_by<F: FnMut(*const Self.Item, *const Self.Item) -> cmp.Ordering>(self: Self, compare: F) -> Option<Self.Item> {
-err|     |                  ^^^^^^
-err|   = help: write `FnMut<...>`
-err| prelude.kl:471:19: error: `compare` is a variable of type F, not a function
-err| 471 |             match compare(&best, &x) {
-err|     |                   ^^^^^^^
-err| prelude.kl:483:18: error: `FnMut(...)`: only `Fn`, `FnMut` and `FnOnce` take their arguments in parentheses
-err| 483 |     fn min_by<F: FnMut(*const Self.Item, *const Self.Item) -> cmp.Ordering>(self: Self, compare: F) -> Option<Self.Item> {
-err|     |                  ^^^^^^
-err|   = help: write `FnMut<...>`
-err| prelude.kl:488:19: error: `compare` is a variable of type F, not a function
-err| 488 |             match compare(&best, &x) {
-err|     |                   ^^^^^^^
-err| prelude.kl:512:21: error: `FnMut(...)`: only `Fn`, `FnMut` and `FnOnce` take their arguments in parentheses
-err| 512 |     fn partition<F: FnMut(*const Self.Item) -> bool>(self: Self, f: F) -> ([dyn]Self.Item, [dyn]Self.Item) {
-err|     |                     ^^^^^^
-err|   = help: write `FnMut<...>`
-err| prelude.kl:516:18: error: cannot iterate over Self (use an array, slice, str or a range `a..b`)
-err| 516 |         for x in self {
-err|     |                  ^^^^
-err| prelude.kl:517:16: error: `f` is a variable of type F, not a function
-err| 517 |             if f(&x) {
-err|     |                ^
-err| prelude.kl:582:18: error: cannot iterate over I (use an array, slice, str or a range `a..b`)
-err| 582 |         for x in it {
-err|     |                  ^^
-err| prelude.kl:592:18: error: cannot iterate over I (use an array, slice, str or a range `a..b`)
-err| 592 |         for x in it {
-err|     |                  ^^
-err| prelude.kl:639:17: error: `FnMut(...)`: only `Fn`, `FnMut` and `FnOnce` take their arguments in parentheses
-err| 639 |     fn rfind<P: FnMut(*const Self.Item) -> bool>(var self, pred: P) -> Option<Self.Item> {
-err|     |                 ^^^^^^
-err|   = help: write `FnMut<...>`
-err| prelude.kl:642:16: error: `pred` is a variable of type P, not a function
-err| 642 |             if pred(&x) {
-err|     |                ^^^^
-err| prelude.kl:650:20: error: `FnMut(...)`: only `Fn`, `FnMut` and `FnOnce` take their arguments in parentheses
-err| 650 |     fn rfold<B, F: FnMut(B, Self.Item) -> B>(self: Self, init: B, f: F) -> B {
-err|     |                    ^^^^^^
-err|   = help: write `FnMut<...>`
-err| prelude.kl:655:19: error: `f` is a variable of type F, not a function
-err| 655 |             acc = f(acc, x);
-err|     |                   ^
-err| 59 errors found
+err# 18739 bytes sha256 bc00323e964e3c8a
 
 == build lib/process.kl test x86_64-linux --checked
 status 0
@@ -3523,27 +3027,84 @@ ir 5b169227d97cbab3
 
 == build tests/lsp/folders_fields/main.kl klausscpu-linux
 status 1
-err| tests/lsp/folders_fields/main.kl:24:9: error: this pattern doesn't name the fields `h`, `d` of `geo.shapes.Rect`
+err| tests/lsp/folders_fields/main.kl:18:5: error: `geo.shapes.Rect` can't be built here: its fields `h`, `d` are private to module `geo.shapes`
+err| 18 |     sh.Rect { w: 1, h: 2, d: 3 }
+err|    |     ^^^^^^^
+err|   = note: a struct literal gives every field, so only module `geo.shapes` can write one
+err|   = help: call a function of `geo.shapes` that makes one: `sh.Rect.new`
+err| tests/lsp/folders_fields/main.kl:23:18: error: the field `h` of `geo.shapes.Rect` is private to module `geo.shapes`
+err| 23 |     print(r.w, r.h, util.peek(&r), "\n");
+err|    |                  ^
+err| tests/lsp/folders_fields/geo/shapes.kl:2:31: note: `h` is declared here, without `pub`
+err| 2 | pub struct Rect { pub w: i64, h: i64, d: i64 }
+err|   |                               ^
+err|   = help: if other modules should use it, add `pub` in tests/lsp/folders_fields/geo/shapes.kl: `pub h: i64`
+err| tests/lsp/folders_fields/main.kl:24:9: error: this pattern doesn't name every field of `geo.shapes.Rect`, and some are private to module `geo.shapes`
 err| 24 |     let sh.Rect { w } = lit();
 err|    |         ^^^^^^^^^^^^^
-err|   = help: name each field, or end the pattern with `..` to ignore the others
-err| 1 error found
+err|   = help: end the pattern with `..`
+err| tests/lsp/folders_fields/util.kl:4:7: error: the field `h` of `geo.shapes.Rect` is private to module `geo.shapes`
+err| 4 |     r.h
+err|   |       ^
+err| tests/lsp/folders_fields/geo/shapes.kl:2:31: note: `h` is declared here, without `pub`
+err| 2 | pub struct Rect { pub w: i64, h: i64, d: i64 }
+err|   |                               ^
+err|   = help: if other modules should use it, add `pub` in tests/lsp/folders_fields/geo/shapes.kl: `pub h: i64`
+err| 4 errors found
 
 == build tests/lsp/folders_fields/main.kl klausscpu-none
 status 1
-err| tests/lsp/folders_fields/main.kl:24:9: error: this pattern doesn't name the fields `h`, `d` of `geo.shapes.Rect`
+err| tests/lsp/folders_fields/main.kl:18:5: error: `geo.shapes.Rect` can't be built here: its fields `h`, `d` are private to module `geo.shapes`
+err| 18 |     sh.Rect { w: 1, h: 2, d: 3 }
+err|    |     ^^^^^^^
+err|   = note: a struct literal gives every field, so only module `geo.shapes` can write one
+err|   = help: call a function of `geo.shapes` that makes one: `sh.Rect.new`
+err| tests/lsp/folders_fields/main.kl:23:18: error: the field `h` of `geo.shapes.Rect` is private to module `geo.shapes`
+err| 23 |     print(r.w, r.h, util.peek(&r), "\n");
+err|    |                  ^
+err| tests/lsp/folders_fields/geo/shapes.kl:2:31: note: `h` is declared here, without `pub`
+err| 2 | pub struct Rect { pub w: i64, h: i64, d: i64 }
+err|   |                               ^
+err|   = help: if other modules should use it, add `pub` in tests/lsp/folders_fields/geo/shapes.kl: `pub h: i64`
+err| tests/lsp/folders_fields/main.kl:24:9: error: this pattern doesn't name every field of `geo.shapes.Rect`, and some are private to module `geo.shapes`
 err| 24 |     let sh.Rect { w } = lit();
 err|    |         ^^^^^^^^^^^^^
-err|   = help: name each field, or end the pattern with `..` to ignore the others
-err| 1 error found
+err|   = help: end the pattern with `..`
+err| tests/lsp/folders_fields/util.kl:4:7: error: the field `h` of `geo.shapes.Rect` is private to module `geo.shapes`
+err| 4 |     r.h
+err|   |       ^
+err| tests/lsp/folders_fields/geo/shapes.kl:2:31: note: `h` is declared here, without `pub`
+err| 2 | pub struct Rect { pub w: i64, h: i64, d: i64 }
+err|   |                               ^
+err|   = help: if other modules should use it, add `pub` in tests/lsp/folders_fields/geo/shapes.kl: `pub h: i64`
+err| 4 errors found
 
 == build tests/lsp/folders_fields/main.kl x86_64-linux
 status 1
-err| tests/lsp/folders_fields/main.kl:24:9: error: this pattern doesn't name the fields `h`, `d` of `geo.shapes.Rect`
+err| tests/lsp/folders_fields/main.kl:18:5: error: `geo.shapes.Rect` can't be built here: its fields `h`, `d` are private to module `geo.shapes`
+err| 18 |     sh.Rect { w: 1, h: 2, d: 3 }
+err|    |     ^^^^^^^
+err|   = note: a struct literal gives every field, so only module `geo.shapes` can write one
+err|   = help: call a function of `geo.shapes` that makes one: `sh.Rect.new`
+err| tests/lsp/folders_fields/main.kl:23:18: error: the field `h` of `geo.shapes.Rect` is private to module `geo.shapes`
+err| 23 |     print(r.w, r.h, util.peek(&r), "\n");
+err|    |                  ^
+err| tests/lsp/folders_fields/geo/shapes.kl:2:31: note: `h` is declared here, without `pub`
+err| 2 | pub struct Rect { pub w: i64, h: i64, d: i64 }
+err|   |                               ^
+err|   = help: if other modules should use it, add `pub` in tests/lsp/folders_fields/geo/shapes.kl: `pub h: i64`
+err| tests/lsp/folders_fields/main.kl:24:9: error: this pattern doesn't name every field of `geo.shapes.Rect`, and some are private to module `geo.shapes`
 err| 24 |     let sh.Rect { w } = lit();
 err|    |         ^^^^^^^^^^^^^
-err|   = help: name each field, or end the pattern with `..` to ignore the others
-err| 1 error found
+err|   = help: end the pattern with `..`
+err| tests/lsp/folders_fields/util.kl:4:7: error: the field `h` of `geo.shapes.Rect` is private to module `geo.shapes`
+err| 4 |     r.h
+err|   |       ^
+err| tests/lsp/folders_fields/geo/shapes.kl:2:31: note: `h` is declared here, without `pub`
+err| 2 | pub struct Rect { pub w: i64, h: i64, d: i64 }
+err|   |                               ^
+err|   = help: if other modules should use it, add `pub` in tests/lsp/folders_fields/geo/shapes.kl: `pub h: i64`
+err| 4 errors found
 
 == build tests/lsp/generic_fields/main.kl klausscpu-linux
 status 0
@@ -3655,22 +3216,69 @@ ir 06d798cb52fdf543
 
 == build tests/lsp/private_fields/main.kl klausscpu-linux
 status 1
-err| tests/lsp/private_fields/main.kl:16:9: error: this pattern doesn't name the field `r` of `geo.Circle`
+err| tests/lsp/private_fields/main.kl:8:5: error: `geo.Circle` can't be built here: its field `r` is private to module `geo`
+err| 8 |     Circle { x: 1, r: 2 }
+err|   |     ^^^^^^
+err|   = note: a struct literal gives every field, so only module `geo` can write one
+err|   = help: call a function of `geo` that makes one: `geo.Circle.new`
+err| tests/lsp/private_fields/main.kl:12:13: error: the field `r` of `geo.Circle` is private to module `geo`
+err| 12 |     c.x + c.r
+err|    |             ^
+err| tests/lsp/private_fields/geo.kl:9:5: note: `r` is declared here, without `pub`
+err| 9 |     r: i64,
+err|   |     ^
+err|   = help: if other modules should use it, add `pub` in tests/lsp/private_fields/geo.kl: `pub r: i64`
+err| tests/lsp/private_fields/main.kl:16:9: error: this pattern doesn't name every field of `geo.Circle`, and some are private to module `geo`
 err| 16 |     let Circle { x } = c;
 err|    |         ^^^^^^^^^^^^
-err|   = help: name each field, or end the pattern with `..` to ignore the others
-err| tests/lsp/private_fields/main.kl:31:13: error: missing fields `h`, `d` in `geo.Box2` literal
-err| 31 |     let q = geo.Box2 { w: 1 };
-err|    |             ^^^^^^^^^^^^^^^^^
-err| tests/lsp/private_fields/geo.kl:28:12: error: the pub struct `Line` shows the private struct `Tag` in its field `tag`
+err|   = help: end the pattern with `..`
+err| tests/lsp/private_fields/main.kl:17:23: error: the field `b` of `geo.Pair` is private to module `geo`
+err| 17 |     let geo.Pair { a, b } = geo.pair(1, 2);
+err|    |                       ^
+err| tests/lsp/private_fields/geo.kl:40:5: note: `b` is declared here, without `pub`
+err| 40 |     b: B,
+err|    |     ^
+err|   = help: if other modules should use it, add `pub` in tests/lsp/private_fields/geo.kl: `pub b: B`
+err| tests/lsp/private_fields/main.kl:22:13: error: the field `raw` of `process.ExitStatus` is private to module `process`
+err| 22 |     print(e.raw, "\n");
+err|    |             ^^^
+err| lib/process.kl:72:5: note: `raw` is declared here, without `pub`
+err| 72 |     raw: i64,
+err|    |     ^^^
+err| tests/lsp/private_fields/main.kl:29:13: error: the field `to` of `geo.Line` is private to module `geo`
+err| 29 |     print(l.to, l.tag.n, b.h, "\n");
+err|    |             ^^
+err| tests/lsp/private_fields/geo.kl:28:34: note: `to` is declared here, without `pub`
 err| 28 | pub struct Line { pub from: i64, to: i64, tag: Tag }
-err|    |            ^^^^
-err| tests/lsp/private_fields/geo.kl:30:8: note: `Tag` is declared here, without `pub`
-err| 30 | struct Tag {
-err|    |        ^^^
-err|   = note: other modules couldn't name the type of what they get or give here
-err|   = help: make `Tag` pub, or `Line` private
-err| 3 errors found
+err|    |                                  ^^
+err|   = help: if other modules should use it, add `pub` in tests/lsp/private_fields/geo.kl: `pub to: i64`
+err| tests/lsp/private_fields/main.kl:29:19: error: the field `tag` of `geo.Line` is private to module `geo`
+err| 29 |     print(l.to, l.tag.n, b.h, "\n");
+err|    |                   ^^^
+err| tests/lsp/private_fields/geo.kl:28:43: note: `tag` is declared here, without `pub`
+err| 28 | pub struct Line { pub from: i64, to: i64, tag: Tag }
+err|    |                                           ^^^
+err|   = help: if other modules should use it, add `pub` in tests/lsp/private_fields/geo.kl: `pub tag: Tag`
+err| tests/lsp/private_fields/main.kl:29:28: error: the field `h` of `geo.Box2` is private to module `geo`
+err| 29 |     print(l.to, l.tag.n, b.h, "\n");
+err|    |                            ^
+err| tests/lsp/private_fields/geo_more.kl:5:5: note: `h` is declared here, without `pub`
+err| 5 |     h: i64 bits 5,
+err|   |     ^
+err|   = help: if other modules should use it, add `pub` in tests/lsp/private_fields/geo_more.kl: `pub h: i64 bits 5`
+err| tests/lsp/private_fields/main.kl:31:13: error: `geo.Box2` can't be built here: its fields `h`, `d` are private to module `geo`
+err| 31 |     let q = geo.Box2 { w: 1 };
+err|    |             ^^^^^^^^
+err|   = note: a struct literal gives every field, so only module `geo` can write one
+err|   = help: if other modules should make one, add `pub` in tests/lsp/private_fields/geo_more.kl before `h`, `d`
+err| tests/lsp/private_fields/main.kl:32:13: error: the field `b` of `geo.Pair` is private to module `geo`
+err| 32 |     print(p.b, c.radius(), "\n");
+err|    |             ^
+err| tests/lsp/private_fields/geo.kl:40:5: note: `b` is declared here, without `pub`
+err| 40 |     b: B,
+err|    |     ^
+err|   = help: if other modules should use it, add `pub` in tests/lsp/private_fields/geo.kl: `pub b: B`
+err| 10 errors found
 
 == build tests/lsp/private_fields/main.kl klausscpu-none
 status 1
@@ -3679,41 +3287,135 @@ err| 5 | use process;
 err|   | ^^^^^^^^^^^^
 err|   = note: on bare metal there is no operating system: no processes to run and no temporary files
 err|   = help: build with `--target klausscpu-linux`
-err| tests/lsp/private_fields/main.kl:16:9: error: this pattern doesn't name the field `r` of `geo.Circle`
+err| tests/lsp/private_fields/main.kl:8:5: error: `geo.Circle` can't be built here: its field `r` is private to module `geo`
+err| 8 |     Circle { x: 1, r: 2 }
+err|   |     ^^^^^^
+err|   = note: a struct literal gives every field, so only module `geo` can write one
+err|   = help: call a function of `geo` that makes one: `geo.Circle.new`
+err| tests/lsp/private_fields/main.kl:12:13: error: the field `r` of `geo.Circle` is private to module `geo`
+err| 12 |     c.x + c.r
+err|    |             ^
+err| tests/lsp/private_fields/geo.kl:9:5: note: `r` is declared here, without `pub`
+err| 9 |     r: i64,
+err|   |     ^
+err|   = help: if other modules should use it, add `pub` in tests/lsp/private_fields/geo.kl: `pub r: i64`
+err| tests/lsp/private_fields/main.kl:16:9: error: this pattern doesn't name every field of `geo.Circle`, and some are private to module `geo`
 err| 16 |     let Circle { x } = c;
 err|    |         ^^^^^^^^^^^^
-err|   = help: name each field, or end the pattern with `..` to ignore the others
-err| tests/lsp/private_fields/main.kl:31:13: error: missing fields `h`, `d` in `geo.Box2` literal
-err| 31 |     let q = geo.Box2 { w: 1 };
-err|    |             ^^^^^^^^^^^^^^^^^
-err| tests/lsp/private_fields/geo.kl:28:12: error: the pub struct `Line` shows the private struct `Tag` in its field `tag`
+err|   = help: end the pattern with `..`
+err| tests/lsp/private_fields/main.kl:17:23: error: the field `b` of `geo.Pair` is private to module `geo`
+err| 17 |     let geo.Pair { a, b } = geo.pair(1, 2);
+err|    |                       ^
+err| tests/lsp/private_fields/geo.kl:40:5: note: `b` is declared here, without `pub`
+err| 40 |     b: B,
+err|    |     ^
+err|   = help: if other modules should use it, add `pub` in tests/lsp/private_fields/geo.kl: `pub b: B`
+err| tests/lsp/private_fields/main.kl:22:13: error: the field `raw` of `process.ExitStatus` is private to module `process`
+err| 22 |     print(e.raw, "\n");
+err|    |             ^^^
+err| lib/process.kl:72:5: note: `raw` is declared here, without `pub`
+err| 72 |     raw: i64,
+err|    |     ^^^
+err| tests/lsp/private_fields/main.kl:29:13: error: the field `to` of `geo.Line` is private to module `geo`
+err| 29 |     print(l.to, l.tag.n, b.h, "\n");
+err|    |             ^^
+err| tests/lsp/private_fields/geo.kl:28:34: note: `to` is declared here, without `pub`
 err| 28 | pub struct Line { pub from: i64, to: i64, tag: Tag }
-err|    |            ^^^^
-err| tests/lsp/private_fields/geo.kl:30:8: note: `Tag` is declared here, without `pub`
-err| 30 | struct Tag {
-err|    |        ^^^
-err|   = note: other modules couldn't name the type of what they get or give here
-err|   = help: make `Tag` pub, or `Line` private
-err| 4 errors found
+err|    |                                  ^^
+err|   = help: if other modules should use it, add `pub` in tests/lsp/private_fields/geo.kl: `pub to: i64`
+err| tests/lsp/private_fields/main.kl:29:19: error: the field `tag` of `geo.Line` is private to module `geo`
+err| 29 |     print(l.to, l.tag.n, b.h, "\n");
+err|    |                   ^^^
+err| tests/lsp/private_fields/geo.kl:28:43: note: `tag` is declared here, without `pub`
+err| 28 | pub struct Line { pub from: i64, to: i64, tag: Tag }
+err|    |                                           ^^^
+err|   = help: if other modules should use it, add `pub` in tests/lsp/private_fields/geo.kl: `pub tag: Tag`
+err| tests/lsp/private_fields/main.kl:29:28: error: the field `h` of `geo.Box2` is private to module `geo`
+err| 29 |     print(l.to, l.tag.n, b.h, "\n");
+err|    |                            ^
+err| tests/lsp/private_fields/geo_more.kl:5:5: note: `h` is declared here, without `pub`
+err| 5 |     h: i64 bits 5,
+err|   |     ^
+err|   = help: if other modules should use it, add `pub` in tests/lsp/private_fields/geo_more.kl: `pub h: i64 bits 5`
+err| tests/lsp/private_fields/main.kl:31:13: error: `geo.Box2` can't be built here: its fields `h`, `d` are private to module `geo`
+err| 31 |     let q = geo.Box2 { w: 1 };
+err|    |             ^^^^^^^^
+err|   = note: a struct literal gives every field, so only module `geo` can write one
+err|   = help: if other modules should make one, add `pub` in tests/lsp/private_fields/geo_more.kl before `h`, `d`
+err| tests/lsp/private_fields/main.kl:32:13: error: the field `b` of `geo.Pair` is private to module `geo`
+err| 32 |     print(p.b, c.radius(), "\n");
+err|    |             ^
+err| tests/lsp/private_fields/geo.kl:40:5: note: `b` is declared here, without `pub`
+err| 40 |     b: B,
+err|    |     ^
+err|   = help: if other modules should use it, add `pub` in tests/lsp/private_fields/geo.kl: `pub b: B`
+err| 11 errors found
 
 == build tests/lsp/private_fields/main.kl x86_64-linux
 status 1
-err| tests/lsp/private_fields/main.kl:16:9: error: this pattern doesn't name the field `r` of `geo.Circle`
+err| tests/lsp/private_fields/main.kl:8:5: error: `geo.Circle` can't be built here: its field `r` is private to module `geo`
+err| 8 |     Circle { x: 1, r: 2 }
+err|   |     ^^^^^^
+err|   = note: a struct literal gives every field, so only module `geo` can write one
+err|   = help: call a function of `geo` that makes one: `geo.Circle.new`
+err| tests/lsp/private_fields/main.kl:12:13: error: the field `r` of `geo.Circle` is private to module `geo`
+err| 12 |     c.x + c.r
+err|    |             ^
+err| tests/lsp/private_fields/geo.kl:9:5: note: `r` is declared here, without `pub`
+err| 9 |     r: i64,
+err|   |     ^
+err|   = help: if other modules should use it, add `pub` in tests/lsp/private_fields/geo.kl: `pub r: i64`
+err| tests/lsp/private_fields/main.kl:16:9: error: this pattern doesn't name every field of `geo.Circle`, and some are private to module `geo`
 err| 16 |     let Circle { x } = c;
 err|    |         ^^^^^^^^^^^^
-err|   = help: name each field, or end the pattern with `..` to ignore the others
-err| tests/lsp/private_fields/main.kl:31:13: error: missing fields `h`, `d` in `geo.Box2` literal
-err| 31 |     let q = geo.Box2 { w: 1 };
-err|    |             ^^^^^^^^^^^^^^^^^
-err| tests/lsp/private_fields/geo.kl:28:12: error: the pub struct `Line` shows the private struct `Tag` in its field `tag`
+err|   = help: end the pattern with `..`
+err| tests/lsp/private_fields/main.kl:17:23: error: the field `b` of `geo.Pair` is private to module `geo`
+err| 17 |     let geo.Pair { a, b } = geo.pair(1, 2);
+err|    |                       ^
+err| tests/lsp/private_fields/geo.kl:40:5: note: `b` is declared here, without `pub`
+err| 40 |     b: B,
+err|    |     ^
+err|   = help: if other modules should use it, add `pub` in tests/lsp/private_fields/geo.kl: `pub b: B`
+err| tests/lsp/private_fields/main.kl:22:13: error: the field `raw` of `process.ExitStatus` is private to module `process`
+err| 22 |     print(e.raw, "\n");
+err|    |             ^^^
+err| lib/process.kl:72:5: note: `raw` is declared here, without `pub`
+err| 72 |     raw: i64,
+err|    |     ^^^
+err| tests/lsp/private_fields/main.kl:29:13: error: the field `to` of `geo.Line` is private to module `geo`
+err| 29 |     print(l.to, l.tag.n, b.h, "\n");
+err|    |             ^^
+err| tests/lsp/private_fields/geo.kl:28:34: note: `to` is declared here, without `pub`
 err| 28 | pub struct Line { pub from: i64, to: i64, tag: Tag }
-err|    |            ^^^^
-err| tests/lsp/private_fields/geo.kl:30:8: note: `Tag` is declared here, without `pub`
-err| 30 | struct Tag {
-err|    |        ^^^
-err|   = note: other modules couldn't name the type of what they get or give here
-err|   = help: make `Tag` pub, or `Line` private
-err| 3 errors found
+err|    |                                  ^^
+err|   = help: if other modules should use it, add `pub` in tests/lsp/private_fields/geo.kl: `pub to: i64`
+err| tests/lsp/private_fields/main.kl:29:19: error: the field `tag` of `geo.Line` is private to module `geo`
+err| 29 |     print(l.to, l.tag.n, b.h, "\n");
+err|    |                   ^^^
+err| tests/lsp/private_fields/geo.kl:28:43: note: `tag` is declared here, without `pub`
+err| 28 | pub struct Line { pub from: i64, to: i64, tag: Tag }
+err|    |                                           ^^^
+err|   = help: if other modules should use it, add `pub` in tests/lsp/private_fields/geo.kl: `pub tag: Tag`
+err| tests/lsp/private_fields/main.kl:29:28: error: the field `h` of `geo.Box2` is private to module `geo`
+err| 29 |     print(l.to, l.tag.n, b.h, "\n");
+err|    |                            ^
+err| tests/lsp/private_fields/geo_more.kl:5:5: note: `h` is declared here, without `pub`
+err| 5 |     h: i64 bits 5,
+err|   |     ^
+err|   = help: if other modules should use it, add `pub` in tests/lsp/private_fields/geo_more.kl: `pub h: i64 bits 5`
+err| tests/lsp/private_fields/main.kl:31:13: error: `geo.Box2` can't be built here: its fields `h`, `d` are private to module `geo`
+err| 31 |     let q = geo.Box2 { w: 1 };
+err|    |             ^^^^^^^^
+err|   = note: a struct literal gives every field, so only module `geo` can write one
+err|   = help: if other modules should make one, add `pub` in tests/lsp/private_fields/geo_more.kl before `h`, `d`
+err| tests/lsp/private_fields/main.kl:32:13: error: the field `b` of `geo.Pair` is private to module `geo`
+err| 32 |     print(p.b, c.radius(), "\n");
+err|    |             ^
+err| tests/lsp/private_fields/geo.kl:40:5: note: `b` is declared here, without `pub`
+err| 40 |     b: B,
+err|    |     ^
+err|   = help: if other modules should use it, add `pub` in tests/lsp/private_fields/geo.kl: `pub b: B`
+err| 10 errors found
 
 == build tests/lsp/private_fields_names/main.kl klausscpu-linux
 status 0
@@ -3729,168 +3431,282 @@ ir 2db1ccb5480554e4
 
 == build tests/lsp/private_fields_types/main.kl klausscpu-linux
 status 1
-err| tests/lsp/private_fields_types/main.kl:13:13: error: missing fields `inst`, `nested`, `pair`, `choice`, `maybe`, `call` in `geo.Hides` literal
+err| tests/lsp/private_fields_types/main.kl:8:14: error: the field `inst` of `geo.Hides` is private to module `geo`
+err| 8 |     print(&h.inst, &h.nested, &h.pair, &h.choice, &h.maybe, "\n");
+err|   |              ^^^^
+err| tests/lsp/private_fields_types/geo.kl:21:5: note: `inst` is declared here, without `pub`
+err| 21 |     inst: Q<Tag>,
+err|    |     ^^^^
+err|   = help: if other modules should use it, add `pub` in tests/lsp/private_fields_types/geo.kl: `pub inst: Q<Tag>`
+err| tests/lsp/private_fields_types/main.kl:8:23: error: the field `nested` of `geo.Hides` is private to module `geo`
+err| 8 |     print(&h.inst, &h.nested, &h.pair, &h.choice, &h.maybe, "\n");
+err|   |                       ^^^^^^
+err| tests/lsp/private_fields_types/geo.kl:22:5: note: `nested` is declared here, without `pub`
+err| 22 |     nested: Q<Q<Tag>>,
+err|    |     ^^^^^^
+err|   = help: if other modules should use it, add `pub` in tests/lsp/private_fields_types/geo.kl: `pub nested: Q<Q<Tag>>`
+err| tests/lsp/private_fields_types/main.kl:8:34: error: the field `pair` of `geo.Hides` is private to module `geo`
+err| 8 |     print(&h.inst, &h.nested, &h.pair, &h.choice, &h.maybe, "\n");
+err|   |                                  ^^^^
+err| tests/lsp/private_fields_types/geo.kl:23:5: note: `pair` is declared here, without `pub`
+err| 23 |     pair: (i64, Tag),
+err|    |     ^^^^
+err|   = help: if other modules should use it, add `pub` in tests/lsp/private_fields_types/geo.kl: `pub pair: (i64, Tag)`
+err| tests/lsp/private_fields_types/main.kl:8:43: error: the field `choice` of `geo.Hides` is private to module `geo`
+err| 8 |     print(&h.inst, &h.nested, &h.pair, &h.choice, &h.maybe, "\n");
+err|   |                                           ^^^^^^
+err| tests/lsp/private_fields_types/geo.kl:24:5: note: `choice` is declared here, without `pub`
+err| 24 |     choice: E2<Tag>,
+err|    |     ^^^^^^
+err|   = help: if other modules should use it, add `pub` in tests/lsp/private_fields_types/geo.kl: `pub choice: E2<Tag>`
+err| tests/lsp/private_fields_types/main.kl:8:54: error: the field `maybe` of `geo.Hides` is private to module `geo`
+err| 8 |     print(&h.inst, &h.nested, &h.pair, &h.choice, &h.maybe, "\n");
+err|   |                                                      ^^^^^
+err| tests/lsp/private_fields_types/geo.kl:25:5: note: `maybe` is declared here, without `pub`
+err| 25 |     maybe: Option<(i64, Q<Tag>)>,
+err|    |     ^^^^^
+err|   = help: if other modules should use it, add `pub` in tests/lsp/private_fields_types/geo.kl: `pub maybe: Option<(i64, Q<Tag>)>`
+err| tests/lsp/private_fields_types/main.kl:9:16: error: the field `call` of `geo.Hides` is private to module `geo`
+err| 9 |     let c = &h.call;
+err|   |                ^^^^
+err| tests/lsp/private_fields_types/geo.kl:26:5: note: `call` is declared here, without `pub`
+err| 26 |     call: fn(Q<Tag>) -> i64,
+err|    |     ^^^^
+err|   = help: if other modules should use it, add `pub` in tests/lsp/private_fields_types/geo.kl: `pub call: fn(Q<Tag>) -> i64`
+err| tests/lsp/private_fields_types/main.kl:11:14: error: the field `inst` of `geo.Shows` is private to module `geo`
+err| 11 |     print(&s.inst, &s.nested, &s.pair, &s.choice, &s.maybe, "\n");
+err|    |              ^^^^
+err| tests/lsp/private_fields_types/geo.kl:30:5: note: `inst` is declared here, without `pub`
+err| 30 |     inst: Q<i64>,
+err|    |     ^^^^
+err|   = help: if other modules should use it, add `pub` in tests/lsp/private_fields_types/geo.kl: `pub inst: Q<i64>`
+err| tests/lsp/private_fields_types/main.kl:11:23: error: the field `nested` of `geo.Shows` is private to module `geo`
+err| 11 |     print(&s.inst, &s.nested, &s.pair, &s.choice, &s.maybe, "\n");
+err|    |                       ^^^^^^
+err| tests/lsp/private_fields_types/geo.kl:31:5: note: `nested` is declared here, without `pub`
+err| 31 |     nested: Q<Q<Open>>,
+err|    |     ^^^^^^
+err|   = help: if other modules should use it, add `pub` in tests/lsp/private_fields_types/geo.kl: `pub nested: Q<Q<Open>>`
+err| tests/lsp/private_fields_types/main.kl:11:34: error: the field `pair` of `geo.Shows` is private to module `geo`
+err| 11 |     print(&s.inst, &s.nested, &s.pair, &s.choice, &s.maybe, "\n");
+err|    |                                  ^^^^
+err| tests/lsp/private_fields_types/geo.kl:32:5: note: `pair` is declared here, without `pub`
+err| 32 |     pair: (i64, Open),
+err|    |     ^^^^
+err|   = help: if other modules should use it, add `pub` in tests/lsp/private_fields_types/geo.kl: `pub pair: (i64, Open)`
+err| tests/lsp/private_fields_types/main.kl:11:43: error: the field `choice` of `geo.Shows` is private to module `geo`
+err| 11 |     print(&s.inst, &s.nested, &s.pair, &s.choice, &s.maybe, "\n");
+err|    |                                           ^^^^^^
+err| tests/lsp/private_fields_types/geo.kl:33:5: note: `choice` is declared here, without `pub`
+err| 33 |     choice: E2<Open>,
+err|    |     ^^^^^^
+err|   = help: if other modules should use it, add `pub` in tests/lsp/private_fields_types/geo.kl: `pub choice: E2<Open>`
+err| tests/lsp/private_fields_types/main.kl:11:54: error: the field `maybe` of `geo.Shows` is private to module `geo`
+err| 11 |     print(&s.inst, &s.nested, &s.pair, &s.choice, &s.maybe, "\n");
+err|    |                                                      ^^^^^
+err| tests/lsp/private_fields_types/geo.kl:34:5: note: `maybe` is declared here, without `pub`
+err| 34 |     maybe: Option<(i64, Q<Open>)>,
+err|    |     ^^^^^
+err|   = help: if other modules should use it, add `pub` in tests/lsp/private_fields_types/geo.kl: `pub maybe: Option<(i64, Q<Open>)>`
+err| tests/lsp/private_fields_types/main.kl:12:16: error: the field `call` of `geo.Shows` is private to module `geo`
+err| 12 |     let d = &s.call;
+err|    |                ^^^^
+err| tests/lsp/private_fields_types/geo.kl:35:5: note: `call` is declared here, without `pub`
+err| 35 |     call: fn(Q<Open>) -> i64,
+err|    |     ^^^^
+err|   = help: if other modules should use it, add `pub` in tests/lsp/private_fields_types/geo.kl: `pub call: fn(Q<Open>) -> i64`
+err| tests/lsp/private_fields_types/main.kl:13:13: error: `geo.Hides` can't be built here: its fields `inst`, `nested`, `pair`, `choice`, `maybe`, `call` are private to module `geo`
 err| 13 |     let x = geo.Hides {};
-err|    |             ^^^^^^^^^^^^
-err| tests/lsp/private_fields_types/geo.kl:20:12: error: the pub struct `Hides` shows the private struct `Tag` in its field `inst`
-err| 20 | pub struct Hides {
-err|    |            ^^^^^
-err| tests/lsp/private_fields_types/geo.kl:3:8: note: `Tag` is declared here, without `pub`
-err| 3 | struct Tag {
-err|   |        ^^^
-err|   = note: other modules couldn't name the type of what they get or give here
-err|   = help: make `Tag` pub, or `Hides` private
-err| tests/lsp/private_fields_types/geo.kl:20:12: error: the pub struct `Hides` shows the private struct `Tag` in its field `nested`
-err| 20 | pub struct Hides {
-err|    |            ^^^^^
-err| tests/lsp/private_fields_types/geo.kl:3:8: note: `Tag` is declared here, without `pub`
-err| 3 | struct Tag {
-err|   |        ^^^
-err|   = note: other modules couldn't name the type of what they get or give here
-err|   = help: make `Tag` pub, or `Hides` private
-err| tests/lsp/private_fields_types/geo.kl:20:12: error: the pub struct `Hides` shows the private struct `Tag` in its field `pair`
-err| 20 | pub struct Hides {
-err|    |            ^^^^^
-err| tests/lsp/private_fields_types/geo.kl:3:8: note: `Tag` is declared here, without `pub`
-err| 3 | struct Tag {
-err|   |        ^^^
-err|   = note: other modules couldn't name the type of what they get or give here
-err|   = help: make `Tag` pub, or `Hides` private
-err| tests/lsp/private_fields_types/geo.kl:20:12: error: the pub struct `Hides` shows the private struct `Tag` in its field `choice`
-err| 20 | pub struct Hides {
-err|    |            ^^^^^
-err| tests/lsp/private_fields_types/geo.kl:3:8: note: `Tag` is declared here, without `pub`
-err| 3 | struct Tag {
-err|   |        ^^^
-err|   = note: other modules couldn't name the type of what they get or give here
-err|   = help: make `Tag` pub, or `Hides` private
-err| tests/lsp/private_fields_types/geo.kl:20:12: error: the pub struct `Hides` shows the private struct `Tag` in its field `maybe`
-err| 20 | pub struct Hides {
-err|    |            ^^^^^
-err| tests/lsp/private_fields_types/geo.kl:3:8: note: `Tag` is declared here, without `pub`
-err| 3 | struct Tag {
-err|   |        ^^^
-err|   = note: other modules couldn't name the type of what they get or give here
-err|   = help: make `Tag` pub, or `Hides` private
-err| tests/lsp/private_fields_types/geo.kl:20:12: error: the pub struct `Hides` shows the private struct `Tag` in its field `call`
-err| 20 | pub struct Hides {
-err|    |            ^^^^^
-err| tests/lsp/private_fields_types/geo.kl:3:8: note: `Tag` is declared here, without `pub`
-err| 3 | struct Tag {
-err|   |        ^^^
-err|   = note: other modules couldn't name the type of what they get or give here
-err|   = help: make `Tag` pub, or `Hides` private
-err| 7 errors found
+err|    |             ^^^^^^^^^
+err|   = note: a struct literal gives every field, so only module `geo` can write one
+err|   = help: if other modules should make one, add `pub` in tests/lsp/private_fields_types/geo.kl before `inst`, `nested`, `pair`, `choice`, `maybe`, `call`
+err| 13 errors found
 
 == build tests/lsp/private_fields_types/main.kl klausscpu-none
 status 1
-err| tests/lsp/private_fields_types/main.kl:13:13: error: missing fields `inst`, `nested`, `pair`, `choice`, `maybe`, `call` in `geo.Hides` literal
+err| tests/lsp/private_fields_types/main.kl:8:14: error: the field `inst` of `geo.Hides` is private to module `geo`
+err| 8 |     print(&h.inst, &h.nested, &h.pair, &h.choice, &h.maybe, "\n");
+err|   |              ^^^^
+err| tests/lsp/private_fields_types/geo.kl:21:5: note: `inst` is declared here, without `pub`
+err| 21 |     inst: Q<Tag>,
+err|    |     ^^^^
+err|   = help: if other modules should use it, add `pub` in tests/lsp/private_fields_types/geo.kl: `pub inst: Q<Tag>`
+err| tests/lsp/private_fields_types/main.kl:8:23: error: the field `nested` of `geo.Hides` is private to module `geo`
+err| 8 |     print(&h.inst, &h.nested, &h.pair, &h.choice, &h.maybe, "\n");
+err|   |                       ^^^^^^
+err| tests/lsp/private_fields_types/geo.kl:22:5: note: `nested` is declared here, without `pub`
+err| 22 |     nested: Q<Q<Tag>>,
+err|    |     ^^^^^^
+err|   = help: if other modules should use it, add `pub` in tests/lsp/private_fields_types/geo.kl: `pub nested: Q<Q<Tag>>`
+err| tests/lsp/private_fields_types/main.kl:8:34: error: the field `pair` of `geo.Hides` is private to module `geo`
+err| 8 |     print(&h.inst, &h.nested, &h.pair, &h.choice, &h.maybe, "\n");
+err|   |                                  ^^^^
+err| tests/lsp/private_fields_types/geo.kl:23:5: note: `pair` is declared here, without `pub`
+err| 23 |     pair: (i64, Tag),
+err|    |     ^^^^
+err|   = help: if other modules should use it, add `pub` in tests/lsp/private_fields_types/geo.kl: `pub pair: (i64, Tag)`
+err| tests/lsp/private_fields_types/main.kl:8:43: error: the field `choice` of `geo.Hides` is private to module `geo`
+err| 8 |     print(&h.inst, &h.nested, &h.pair, &h.choice, &h.maybe, "\n");
+err|   |                                           ^^^^^^
+err| tests/lsp/private_fields_types/geo.kl:24:5: note: `choice` is declared here, without `pub`
+err| 24 |     choice: E2<Tag>,
+err|    |     ^^^^^^
+err|   = help: if other modules should use it, add `pub` in tests/lsp/private_fields_types/geo.kl: `pub choice: E2<Tag>`
+err| tests/lsp/private_fields_types/main.kl:8:54: error: the field `maybe` of `geo.Hides` is private to module `geo`
+err| 8 |     print(&h.inst, &h.nested, &h.pair, &h.choice, &h.maybe, "\n");
+err|   |                                                      ^^^^^
+err| tests/lsp/private_fields_types/geo.kl:25:5: note: `maybe` is declared here, without `pub`
+err| 25 |     maybe: Option<(i64, Q<Tag>)>,
+err|    |     ^^^^^
+err|   = help: if other modules should use it, add `pub` in tests/lsp/private_fields_types/geo.kl: `pub maybe: Option<(i64, Q<Tag>)>`
+err| tests/lsp/private_fields_types/main.kl:9:16: error: the field `call` of `geo.Hides` is private to module `geo`
+err| 9 |     let c = &h.call;
+err|   |                ^^^^
+err| tests/lsp/private_fields_types/geo.kl:26:5: note: `call` is declared here, without `pub`
+err| 26 |     call: fn(Q<Tag>) -> i64,
+err|    |     ^^^^
+err|   = help: if other modules should use it, add `pub` in tests/lsp/private_fields_types/geo.kl: `pub call: fn(Q<Tag>) -> i64`
+err| tests/lsp/private_fields_types/main.kl:11:14: error: the field `inst` of `geo.Shows` is private to module `geo`
+err| 11 |     print(&s.inst, &s.nested, &s.pair, &s.choice, &s.maybe, "\n");
+err|    |              ^^^^
+err| tests/lsp/private_fields_types/geo.kl:30:5: note: `inst` is declared here, without `pub`
+err| 30 |     inst: Q<i64>,
+err|    |     ^^^^
+err|   = help: if other modules should use it, add `pub` in tests/lsp/private_fields_types/geo.kl: `pub inst: Q<i64>`
+err| tests/lsp/private_fields_types/main.kl:11:23: error: the field `nested` of `geo.Shows` is private to module `geo`
+err| 11 |     print(&s.inst, &s.nested, &s.pair, &s.choice, &s.maybe, "\n");
+err|    |                       ^^^^^^
+err| tests/lsp/private_fields_types/geo.kl:31:5: note: `nested` is declared here, without `pub`
+err| 31 |     nested: Q<Q<Open>>,
+err|    |     ^^^^^^
+err|   = help: if other modules should use it, add `pub` in tests/lsp/private_fields_types/geo.kl: `pub nested: Q<Q<Open>>`
+err| tests/lsp/private_fields_types/main.kl:11:34: error: the field `pair` of `geo.Shows` is private to module `geo`
+err| 11 |     print(&s.inst, &s.nested, &s.pair, &s.choice, &s.maybe, "\n");
+err|    |                                  ^^^^
+err| tests/lsp/private_fields_types/geo.kl:32:5: note: `pair` is declared here, without `pub`
+err| 32 |     pair: (i64, Open),
+err|    |     ^^^^
+err|   = help: if other modules should use it, add `pub` in tests/lsp/private_fields_types/geo.kl: `pub pair: (i64, Open)`
+err| tests/lsp/private_fields_types/main.kl:11:43: error: the field `choice` of `geo.Shows` is private to module `geo`
+err| 11 |     print(&s.inst, &s.nested, &s.pair, &s.choice, &s.maybe, "\n");
+err|    |                                           ^^^^^^
+err| tests/lsp/private_fields_types/geo.kl:33:5: note: `choice` is declared here, without `pub`
+err| 33 |     choice: E2<Open>,
+err|    |     ^^^^^^
+err|   = help: if other modules should use it, add `pub` in tests/lsp/private_fields_types/geo.kl: `pub choice: E2<Open>`
+err| tests/lsp/private_fields_types/main.kl:11:54: error: the field `maybe` of `geo.Shows` is private to module `geo`
+err| 11 |     print(&s.inst, &s.nested, &s.pair, &s.choice, &s.maybe, "\n");
+err|    |                                                      ^^^^^
+err| tests/lsp/private_fields_types/geo.kl:34:5: note: `maybe` is declared here, without `pub`
+err| 34 |     maybe: Option<(i64, Q<Open>)>,
+err|    |     ^^^^^
+err|   = help: if other modules should use it, add `pub` in tests/lsp/private_fields_types/geo.kl: `pub maybe: Option<(i64, Q<Open>)>`
+err| tests/lsp/private_fields_types/main.kl:12:16: error: the field `call` of `geo.Shows` is private to module `geo`
+err| 12 |     let d = &s.call;
+err|    |                ^^^^
+err| tests/lsp/private_fields_types/geo.kl:35:5: note: `call` is declared here, without `pub`
+err| 35 |     call: fn(Q<Open>) -> i64,
+err|    |     ^^^^
+err|   = help: if other modules should use it, add `pub` in tests/lsp/private_fields_types/geo.kl: `pub call: fn(Q<Open>) -> i64`
+err| tests/lsp/private_fields_types/main.kl:13:13: error: `geo.Hides` can't be built here: its fields `inst`, `nested`, `pair`, `choice`, `maybe`, `call` are private to module `geo`
 err| 13 |     let x = geo.Hides {};
-err|    |             ^^^^^^^^^^^^
-err| tests/lsp/private_fields_types/geo.kl:20:12: error: the pub struct `Hides` shows the private struct `Tag` in its field `inst`
-err| 20 | pub struct Hides {
-err|    |            ^^^^^
-err| tests/lsp/private_fields_types/geo.kl:3:8: note: `Tag` is declared here, without `pub`
-err| 3 | struct Tag {
-err|   |        ^^^
-err|   = note: other modules couldn't name the type of what they get or give here
-err|   = help: make `Tag` pub, or `Hides` private
-err| tests/lsp/private_fields_types/geo.kl:20:12: error: the pub struct `Hides` shows the private struct `Tag` in its field `nested`
-err| 20 | pub struct Hides {
-err|    |            ^^^^^
-err| tests/lsp/private_fields_types/geo.kl:3:8: note: `Tag` is declared here, without `pub`
-err| 3 | struct Tag {
-err|   |        ^^^
-err|   = note: other modules couldn't name the type of what they get or give here
-err|   = help: make `Tag` pub, or `Hides` private
-err| tests/lsp/private_fields_types/geo.kl:20:12: error: the pub struct `Hides` shows the private struct `Tag` in its field `pair`
-err| 20 | pub struct Hides {
-err|    |            ^^^^^
-err| tests/lsp/private_fields_types/geo.kl:3:8: note: `Tag` is declared here, without `pub`
-err| 3 | struct Tag {
-err|   |        ^^^
-err|   = note: other modules couldn't name the type of what they get or give here
-err|   = help: make `Tag` pub, or `Hides` private
-err| tests/lsp/private_fields_types/geo.kl:20:12: error: the pub struct `Hides` shows the private struct `Tag` in its field `choice`
-err| 20 | pub struct Hides {
-err|    |            ^^^^^
-err| tests/lsp/private_fields_types/geo.kl:3:8: note: `Tag` is declared here, without `pub`
-err| 3 | struct Tag {
-err|   |        ^^^
-err|   = note: other modules couldn't name the type of what they get or give here
-err|   = help: make `Tag` pub, or `Hides` private
-err| tests/lsp/private_fields_types/geo.kl:20:12: error: the pub struct `Hides` shows the private struct `Tag` in its field `maybe`
-err| 20 | pub struct Hides {
-err|    |            ^^^^^
-err| tests/lsp/private_fields_types/geo.kl:3:8: note: `Tag` is declared here, without `pub`
-err| 3 | struct Tag {
-err|   |        ^^^
-err|   = note: other modules couldn't name the type of what they get or give here
-err|   = help: make `Tag` pub, or `Hides` private
-err| tests/lsp/private_fields_types/geo.kl:20:12: error: the pub struct `Hides` shows the private struct `Tag` in its field `call`
-err| 20 | pub struct Hides {
-err|    |            ^^^^^
-err| tests/lsp/private_fields_types/geo.kl:3:8: note: `Tag` is declared here, without `pub`
-err| 3 | struct Tag {
-err|   |        ^^^
-err|   = note: other modules couldn't name the type of what they get or give here
-err|   = help: make `Tag` pub, or `Hides` private
-err| 7 errors found
+err|    |             ^^^^^^^^^
+err|   = note: a struct literal gives every field, so only module `geo` can write one
+err|   = help: if other modules should make one, add `pub` in tests/lsp/private_fields_types/geo.kl before `inst`, `nested`, `pair`, `choice`, `maybe`, `call`
+err| 13 errors found
 
 == build tests/lsp/private_fields_types/main.kl x86_64-linux
 status 1
-err| tests/lsp/private_fields_types/main.kl:13:13: error: missing fields `inst`, `nested`, `pair`, `choice`, `maybe`, `call` in `geo.Hides` literal
+err| tests/lsp/private_fields_types/main.kl:8:14: error: the field `inst` of `geo.Hides` is private to module `geo`
+err| 8 |     print(&h.inst, &h.nested, &h.pair, &h.choice, &h.maybe, "\n");
+err|   |              ^^^^
+err| tests/lsp/private_fields_types/geo.kl:21:5: note: `inst` is declared here, without `pub`
+err| 21 |     inst: Q<Tag>,
+err|    |     ^^^^
+err|   = help: if other modules should use it, add `pub` in tests/lsp/private_fields_types/geo.kl: `pub inst: Q<Tag>`
+err| tests/lsp/private_fields_types/main.kl:8:23: error: the field `nested` of `geo.Hides` is private to module `geo`
+err| 8 |     print(&h.inst, &h.nested, &h.pair, &h.choice, &h.maybe, "\n");
+err|   |                       ^^^^^^
+err| tests/lsp/private_fields_types/geo.kl:22:5: note: `nested` is declared here, without `pub`
+err| 22 |     nested: Q<Q<Tag>>,
+err|    |     ^^^^^^
+err|   = help: if other modules should use it, add `pub` in tests/lsp/private_fields_types/geo.kl: `pub nested: Q<Q<Tag>>`
+err| tests/lsp/private_fields_types/main.kl:8:34: error: the field `pair` of `geo.Hides` is private to module `geo`
+err| 8 |     print(&h.inst, &h.nested, &h.pair, &h.choice, &h.maybe, "\n");
+err|   |                                  ^^^^
+err| tests/lsp/private_fields_types/geo.kl:23:5: note: `pair` is declared here, without `pub`
+err| 23 |     pair: (i64, Tag),
+err|    |     ^^^^
+err|   = help: if other modules should use it, add `pub` in tests/lsp/private_fields_types/geo.kl: `pub pair: (i64, Tag)`
+err| tests/lsp/private_fields_types/main.kl:8:43: error: the field `choice` of `geo.Hides` is private to module `geo`
+err| 8 |     print(&h.inst, &h.nested, &h.pair, &h.choice, &h.maybe, "\n");
+err|   |                                           ^^^^^^
+err| tests/lsp/private_fields_types/geo.kl:24:5: note: `choice` is declared here, without `pub`
+err| 24 |     choice: E2<Tag>,
+err|    |     ^^^^^^
+err|   = help: if other modules should use it, add `pub` in tests/lsp/private_fields_types/geo.kl: `pub choice: E2<Tag>`
+err| tests/lsp/private_fields_types/main.kl:8:54: error: the field `maybe` of `geo.Hides` is private to module `geo`
+err| 8 |     print(&h.inst, &h.nested, &h.pair, &h.choice, &h.maybe, "\n");
+err|   |                                                      ^^^^^
+err| tests/lsp/private_fields_types/geo.kl:25:5: note: `maybe` is declared here, without `pub`
+err| 25 |     maybe: Option<(i64, Q<Tag>)>,
+err|    |     ^^^^^
+err|   = help: if other modules should use it, add `pub` in tests/lsp/private_fields_types/geo.kl: `pub maybe: Option<(i64, Q<Tag>)>`
+err| tests/lsp/private_fields_types/main.kl:9:16: error: the field `call` of `geo.Hides` is private to module `geo`
+err| 9 |     let c = &h.call;
+err|   |                ^^^^
+err| tests/lsp/private_fields_types/geo.kl:26:5: note: `call` is declared here, without `pub`
+err| 26 |     call: fn(Q<Tag>) -> i64,
+err|    |     ^^^^
+err|   = help: if other modules should use it, add `pub` in tests/lsp/private_fields_types/geo.kl: `pub call: fn(Q<Tag>) -> i64`
+err| tests/lsp/private_fields_types/main.kl:11:14: error: the field `inst` of `geo.Shows` is private to module `geo`
+err| 11 |     print(&s.inst, &s.nested, &s.pair, &s.choice, &s.maybe, "\n");
+err|    |              ^^^^
+err| tests/lsp/private_fields_types/geo.kl:30:5: note: `inst` is declared here, without `pub`
+err| 30 |     inst: Q<i64>,
+err|    |     ^^^^
+err|   = help: if other modules should use it, add `pub` in tests/lsp/private_fields_types/geo.kl: `pub inst: Q<i64>`
+err| tests/lsp/private_fields_types/main.kl:11:23: error: the field `nested` of `geo.Shows` is private to module `geo`
+err| 11 |     print(&s.inst, &s.nested, &s.pair, &s.choice, &s.maybe, "\n");
+err|    |                       ^^^^^^
+err| tests/lsp/private_fields_types/geo.kl:31:5: note: `nested` is declared here, without `pub`
+err| 31 |     nested: Q<Q<Open>>,
+err|    |     ^^^^^^
+err|   = help: if other modules should use it, add `pub` in tests/lsp/private_fields_types/geo.kl: `pub nested: Q<Q<Open>>`
+err| tests/lsp/private_fields_types/main.kl:11:34: error: the field `pair` of `geo.Shows` is private to module `geo`
+err| 11 |     print(&s.inst, &s.nested, &s.pair, &s.choice, &s.maybe, "\n");
+err|    |                                  ^^^^
+err| tests/lsp/private_fields_types/geo.kl:32:5: note: `pair` is declared here, without `pub`
+err| 32 |     pair: (i64, Open),
+err|    |     ^^^^
+err|   = help: if other modules should use it, add `pub` in tests/lsp/private_fields_types/geo.kl: `pub pair: (i64, Open)`
+err| tests/lsp/private_fields_types/main.kl:11:43: error: the field `choice` of `geo.Shows` is private to module `geo`
+err| 11 |     print(&s.inst, &s.nested, &s.pair, &s.choice, &s.maybe, "\n");
+err|    |                                           ^^^^^^
+err| tests/lsp/private_fields_types/geo.kl:33:5: note: `choice` is declared here, without `pub`
+err| 33 |     choice: E2<Open>,
+err|    |     ^^^^^^
+err|   = help: if other modules should use it, add `pub` in tests/lsp/private_fields_types/geo.kl: `pub choice: E2<Open>`
+err| tests/lsp/private_fields_types/main.kl:11:54: error: the field `maybe` of `geo.Shows` is private to module `geo`
+err| 11 |     print(&s.inst, &s.nested, &s.pair, &s.choice, &s.maybe, "\n");
+err|    |                                                      ^^^^^
+err| tests/lsp/private_fields_types/geo.kl:34:5: note: `maybe` is declared here, without `pub`
+err| 34 |     maybe: Option<(i64, Q<Open>)>,
+err|    |     ^^^^^
+err|   = help: if other modules should use it, add `pub` in tests/lsp/private_fields_types/geo.kl: `pub maybe: Option<(i64, Q<Open>)>`
+err| tests/lsp/private_fields_types/main.kl:12:16: error: the field `call` of `geo.Shows` is private to module `geo`
+err| 12 |     let d = &s.call;
+err|    |                ^^^^
+err| tests/lsp/private_fields_types/geo.kl:35:5: note: `call` is declared here, without `pub`
+err| 35 |     call: fn(Q<Open>) -> i64,
+err|    |     ^^^^
+err|   = help: if other modules should use it, add `pub` in tests/lsp/private_fields_types/geo.kl: `pub call: fn(Q<Open>) -> i64`
+err| tests/lsp/private_fields_types/main.kl:13:13: error: `geo.Hides` can't be built here: its fields `inst`, `nested`, `pair`, `choice`, `maybe`, `call` are private to module `geo`
 err| 13 |     let x = geo.Hides {};
-err|    |             ^^^^^^^^^^^^
-err| tests/lsp/private_fields_types/geo.kl:20:12: error: the pub struct `Hides` shows the private struct `Tag` in its field `inst`
-err| 20 | pub struct Hides {
-err|    |            ^^^^^
-err| tests/lsp/private_fields_types/geo.kl:3:8: note: `Tag` is declared here, without `pub`
-err| 3 | struct Tag {
-err|   |        ^^^
-err|   = note: other modules couldn't name the type of what they get or give here
-err|   = help: make `Tag` pub, or `Hides` private
-err| tests/lsp/private_fields_types/geo.kl:20:12: error: the pub struct `Hides` shows the private struct `Tag` in its field `nested`
-err| 20 | pub struct Hides {
-err|    |            ^^^^^
-err| tests/lsp/private_fields_types/geo.kl:3:8: note: `Tag` is declared here, without `pub`
-err| 3 | struct Tag {
-err|   |        ^^^
-err|   = note: other modules couldn't name the type of what they get or give here
-err|   = help: make `Tag` pub, or `Hides` private
-err| tests/lsp/private_fields_types/geo.kl:20:12: error: the pub struct `Hides` shows the private struct `Tag` in its field `pair`
-err| 20 | pub struct Hides {
-err|    |            ^^^^^
-err| tests/lsp/private_fields_types/geo.kl:3:8: note: `Tag` is declared here, without `pub`
-err| 3 | struct Tag {
-err|   |        ^^^
-err|   = note: other modules couldn't name the type of what they get or give here
-err|   = help: make `Tag` pub, or `Hides` private
-err| tests/lsp/private_fields_types/geo.kl:20:12: error: the pub struct `Hides` shows the private struct `Tag` in its field `choice`
-err| 20 | pub struct Hides {
-err|    |            ^^^^^
-err| tests/lsp/private_fields_types/geo.kl:3:8: note: `Tag` is declared here, without `pub`
-err| 3 | struct Tag {
-err|   |        ^^^
-err|   = note: other modules couldn't name the type of what they get or give here
-err|   = help: make `Tag` pub, or `Hides` private
-err| tests/lsp/private_fields_types/geo.kl:20:12: error: the pub struct `Hides` shows the private struct `Tag` in its field `maybe`
-err| 20 | pub struct Hides {
-err|    |            ^^^^^
-err| tests/lsp/private_fields_types/geo.kl:3:8: note: `Tag` is declared here, without `pub`
-err| 3 | struct Tag {
-err|   |        ^^^
-err|   = note: other modules couldn't name the type of what they get or give here
-err|   = help: make `Tag` pub, or `Hides` private
-err| tests/lsp/private_fields_types/geo.kl:20:12: error: the pub struct `Hides` shows the private struct `Tag` in its field `call`
-err| 20 | pub struct Hides {
-err|    |            ^^^^^
-err| tests/lsp/private_fields_types/geo.kl:3:8: note: `Tag` is declared here, without `pub`
-err| 3 | struct Tag {
-err|   |        ^^^
-err|   = note: other modules couldn't name the type of what they get or give here
-err|   = help: make `Tag` pub, or `Hides` private
-err| 7 errors found
+err|    |             ^^^^^^^^^
+err|   = note: a struct literal gives every field, so only module `geo` can write one
+err|   = help: if other modules should make one, add `pub` in tests/lsp/private_fields_types/geo.kl before `inst`, `nested`, `pair`, `choice`, `maybe`, `call`
+err| 13 errors found
 
 == build tests/lsp/rename/main.kl klausscpu-linux
 status 0

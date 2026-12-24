@@ -8467,10 +8467,6 @@ status 0
 status 0
 ir 3f21f658955b99ad
 
-== build tests/run/folders_fields/main.kl without klc-env
-status 0
-ir 29d7623f9916f825
-
 == build tests/run/folders_fields/main.kl x86_64-linux
 status 0
 
@@ -26805,21 +26801,21 @@ status 0
 
 == build tests/run/os_command_bad_fields.kl klausscpu-linux --checked
 status 0
-ir b9205769b9f70701
+ir 21b386a91b87cd9b
 
 == build tests/run/os_command_bad_fields.kl klausscpu-linux -g
 status 0
-ir 10057baf5104cec3
+ir e344b7e6a889b647
 
 == build tests/run/os_command_bad_fields.kl klausscpu-none
 status 1
-err| tests/run/os_command_bad_fields.kl:4:1: error: module `os` is for programs under Linux, and this one is built for bare metal (klausscpu-none)
-err| 4 | use os;
+err| tests/run/os_command_bad_fields.kl:5:1: error: module `os` is for programs under Linux, and this one is built for bare metal (klausscpu-none)
+err| 5 | use os;
 err|   | ^^^^^^^
 err|   = note: on bare metal there is no operating system: no arguments, files, environment or exit status
 err|   = help: for the UART (input and output), `use uart;`; or build with `--target klausscpu-linux`
-err| tests/run/os_command_bad_fields.kl:5:1: error: module `process` is for programs under Linux, and this one is built for bare metal (klausscpu-none)
-err| 5 | use process;
+err| tests/run/os_command_bad_fields.kl:6:1: error: module `process` is for programs under Linux, and this one is built for bare metal (klausscpu-none)
+err| 6 | use process;
 err|   | ^^^^^^^^^^^^
 err|   = note: on bare metal there is no operating system: no processes to run and no temporary files
 err|   = help: build with `--target klausscpu-linux`
@@ -26827,13 +26823,13 @@ err| 2 errors found
 
 == build tests/run/os_command_bad_fields.kl klausscpu-none -g
 status 1
-err| tests/run/os_command_bad_fields.kl:4:1: error: module `os` is for programs under Linux, and this one is built for bare metal (klausscpu-none)
-err| 4 | use os;
+err| tests/run/os_command_bad_fields.kl:5:1: error: module `os` is for programs under Linux, and this one is built for bare metal (klausscpu-none)
+err| 5 | use os;
 err|   | ^^^^^^^
 err|   = note: on bare metal there is no operating system: no arguments, files, environment or exit status
 err|   = help: for the UART (input and output), `use uart;`; or build with `--target klausscpu-linux`
-err| tests/run/os_command_bad_fields.kl:5:1: error: module `process` is for programs under Linux, and this one is built for bare metal (klausscpu-none)
-err| 5 | use process;
+err| tests/run/os_command_bad_fields.kl:6:1: error: module `process` is for programs under Linux, and this one is built for bare metal (klausscpu-none)
+err| 6 | use process;
 err|   | ^^^^^^^^^^^^
 err|   = note: on bare metal there is no operating system: no processes to run and no temporary files
 err|   = help: build with `--target klausscpu-linux`
@@ -26844,15 +26840,15 @@ status 0
 
 == build tests/run/os_command_bad_fields.kl x86_64-linux --checked
 status 0
-ir ea06d3bcdca3a903
+ir 9956b5575180ea29
 
 == build tests/run/os_command_bad_fields.kl x86_64-linux -g
 status 0
-ir 5b54458effdfca81
+ir ef1a9ae507d0b4c5
 
 == build tests/run/os_command_bad_fields.kl x86_64-linux -g --checked
 status 0
-ir f1484d95765b1d7d
+ir 792dd30088605553
 
 == build tests/run/os_command_output.kl klausscpu-linux
 status 0
@@ -27099,11 +27095,11 @@ status 0
 
 == build tests/run/os_file_empty.kl klausscpu-linux --checked
 status 0
-ir ebc1705c8cb9fbb6
+ir 4642e1ebf78c866e
 
 == build tests/run/os_file_empty.kl klausscpu-linux -g
 status 0
-ir dd3e6ad112e6ed8b
+ir 02cc36d23471ddb7
 
 == build tests/run/os_file_empty.kl klausscpu-none
 status 1
@@ -27128,15 +27124,15 @@ status 0
 
 == build tests/run/os_file_empty.kl x86_64-linux --checked
 status 0
-ir c7153d0e75234b98
+ir e7cfe1e44de92070
 
 == build tests/run/os_file_empty.kl x86_64-linux -g
 status 0
-ir 2174a2ddb7fbac21
+ir 1f04cc6f74872e51
 
 == build tests/run/os_file_empty.kl x86_64-linux -g --checked
 status 0
-ir d001f5694000db87
+ir 6305586c70a3b040
 
 == build tests/run/os_files.kl klausscpu-linux
 status 0
@@ -27319,11 +27315,11 @@ status 0
 
 == build tests/run/os_pipe.kl klausscpu-linux --checked
 status 0
-ir dbb9550cca44d121
+ir 337f70b4a7cf8c35
 
 == build tests/run/os_pipe.kl klausscpu-linux -g
 status 0
-ir d158a5f3156d95ba
+ir a48b29aa0950ecbe
 
 == build tests/run/os_pipe.kl klausscpu-none
 status 1
@@ -27348,15 +27344,15 @@ status 0
 
 == build tests/run/os_pipe.kl x86_64-linux --checked
 status 0
-ir 30f8d4c9ca7619d3
+ir 1ba76c7ce7d4491b
 
 == build tests/run/os_pipe.kl x86_64-linux -g
 status 0
-ir 299c346c97c9c138
+ir 651a573cbf5480a4
 
 == build tests/run/os_pipe.kl x86_64-linux -g --checked
 status 0
-ir 119be1ec930c07c7
+ir 677aa120093551c3
 
 == build tests/run/os_prompt.kl klausscpu-linux
 status 0
@@ -28562,10 +28558,6 @@ status 0
 status 0
 ir c7423cbc34e48371
 
-== build tests/run/private_fields/main.kl without klc-env
-status 0
-ir b9d932e4cb05c73a
-
 == build tests/run/private_fields/main.kl x86_64-linux
 status 0
 
@@ -28598,32 +28590,6 @@ status 0
 == build tests/run/private_fields_methods/main.kl klausscpu-none -g
 status 0
 ir 0190935505f16de8
-
-== build tests/run/private_fields_methods/main.kl without klc-env
-status 1
-err| tests/run/private_fields_methods/main.kl:14:8: error: `area` is a field of `geo.Square`: the trait's method would be hidden by it in `x.area(...)`
-err| 14 |     fn area(self) -> i64 {
-err|    |        ^^^^
-err|   = help: rename the field
-err| tests/run/private_fields_methods/main.kl:18:8: error: `label` is a field of `geo.Square`: the trait's method would be hidden by it in `x.label(...)`
-err| 18 |     fn label(self) -> str {
-err|    |        ^^^^^
-err|   = help: rename the field
-err| tests/run/private_fields_methods/main.kl:29:11: error: cannot call a value of type i64 (not a function)
-err| 29 |     print(s.area(), " ", s.label(), " ", through(&s), " ", s.inside(), "\n");
-err|    |           ^^^^^^
-err| tests/run/private_fields_methods/main.kl:29:26: error: this function value (fn(i64) -> i64) takes 1 argument but 0 were given
-err| 29 |     print(s.area(), " ", s.label(), " ", through(&s), " ", s.inside(), "\n");
-err|    |                          ^^^^^^^^^
-err| tests/run/private_fields_methods/geo.kl:7:12: error: the pub struct `Square` shows the private struct `Hidden` in its field `hidden`
-err| 7 | pub struct Square {
-err|   |            ^^^^^^
-err| tests/run/private_fields_methods/geo.kl:1:8: note: `Hidden` is declared here, without `pub`
-err| 1 | struct Hidden {
-err|   |        ^^^^^^
-err|   = note: other modules couldn't name the type of what they get or give here
-err|   = help: make `Hidden` pub, or `Square` private
-err| 5 errors found
 
 == build tests/run/private_fields_methods/main.kl x86_64-linux
 status 0
@@ -30770,33 +30736,33 @@ status 0
 
 == build tests/run/text_helpers.kl klausscpu-linux --checked
 status 0
-ir ac91b92f13a6f455
+ir f3e96ec79d05f344
 
 == build tests/run/text_helpers.kl klausscpu-linux -g
 status 0
-ir c57a8fb6b61262fe
+ir fb932bab5f33c201
 
 == build tests/run/text_helpers.kl klausscpu-none
 status 0
 
 == build tests/run/text_helpers.kl klausscpu-none -g
 status 0
-ir b48e915606fa7723
+ir c0ca58c77dc6b836
 
 == build tests/run/text_helpers.kl x86_64-linux
 status 0
 
 == build tests/run/text_helpers.kl x86_64-linux --checked
 status 0
-ir 6b76120e9da028b3
+ir e964ed2faaef423e
 
 == build tests/run/text_helpers.kl x86_64-linux -g
 status 0
-ir c489adf52a5bac5c
+ir 53396707a343f753
 
 == build tests/run/text_helpers.kl x86_64-linux -g --checked
 status 0
-ir 334506371497e140
+ir d6924493d82924dc
 
 == build tests/run/traits_bare_fn_value.kl klausscpu-linux
 status 0

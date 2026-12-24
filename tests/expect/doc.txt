@@ -106,54 +106,54 @@ out|   doc comments' Kl examples.
 status 0
 out| klc doc: wrote out (21 modules, 374 items, 44 files); open out/index.html
 tree| out dir 755
-tree| out/ascii.html file 644 n1 ecd1982cf89f8131
-tree| out/ascii.kl.html file 644 n1 90aa24867cdc24a7
-tree| out/atomic.html file 644 n1 19d7c245e7b3e31b
-tree| out/atomic.kl.html file 644 n1 572adc4c0db284b7
-tree| out/board.html file 644 n1 60c1595eda40355e
-tree| out/board.kl.html file 644 n1 2a75a16faf7b9c49
-tree| out/builtins.html file 644 n1 da79da85fa947298
-tree| out/c.html file 644 n1 d8185fdf1e5350e9
-tree| out/c.kl.html file 644 n1 1c41a56b71d2271b
-tree| out/child.html file 644 n1 0dd7d8bb0445b0c2
-tree| out/child.kl.html file 644 n1 c8eb7b0088df3148
-tree| out/cmp.html file 644 n1 c3d38b8a0f7f989c
-tree| out/cmp.kl.html file 644 n1 c71458d88dc6b161
-tree| out/collections.html file 644 n1 139d2ba9fc01d06f
-tree| out/collections.kl.html file 644 n1 81fcf10d5eb138f6
-tree| out/cpu.html file 644 n1 44ca5a7e969c3655
-tree| out/cpu.kl.html file 644 n1 b0e6d8b752a99bbb
-tree| out/display.html file 644 n1 73e208539a746527
-tree| out/display.kl.html file 644 n1 fe41116e4323f28a
-tree| out/fixed.html file 644 n1 5ccbeda5df2c645c
-tree| out/fixed.kl.html file 644 n1 98298bd558b740b3
-tree| out/fmt.html file 644 n1 55f08a4f3117e621
-tree| out/fmt.kl.html file 644 n1 90e503d156e47307
-tree| out/fs.html file 644 n1 f3dcb4fb53cb1fdd
-tree| out/fs.kl.html file 644 n1 a9b4113540b7aebc
-tree| out/hash.html file 644 n1 38d88e4d46b9312b
-tree| out/hash.kl.html file 644 n1 317fb35c75f07fed
-tree| out/index.html file 644 n1 757244c3ddced720
-tree| out/iter.html file 644 n1 d5715a7c675194e9
-tree| out/iter.kl.html file 644 n1 3bad3d41dcb1ea1f
-tree| out/num.html file 644 n1 de2afd40b092f1d8
-tree| out/num.kl.html file 644 n1 dac6d14c12b62ba6
-tree| out/ops.html file 644 n1 96e3c93aa478d149
-tree| out/ops.kl.html file 644 n1 c1bc4c8c304a3bc9
-tree| out/os.html file 644 n1 58d5a228bad843b3
-tree| out/os.kl.html file 644 n1 b1385bb7afa9e7c0
-tree| out/process.html file 644 n1 0412c56d62add97c
-tree| out/process.kl.html file 644 n1 8e8d3be624df1d79
-tree| out/random.html file 644 n1 2143f2b1b33b2499
-tree| out/random.kl.html file 644 n1 17155468a11b7140
-tree| out/text.html file 644 n1 653492c423dc4aac
-tree| out/text.kl.html file 644 n1 78e32f936c1b6e4b
-tree| out/uart.html file 644 n1 a18965d49afc9c0a
-tree| out/uart.kl.html file 644 n1 b313f221033440ea
+tree| out/ascii.html file 644 n1 7ce3854662a564a7
+tree| out/ascii.kl.html file 644 n1 d8eb6dc4bd462755
+tree| out/atomic.html file 644 n1 1370c4c40d463abe
+tree| out/atomic.kl.html file 644 n1 7d32ff3bfba937ce
+tree| out/board.html file 644 n1 e4f8c51c0f1d5199
+tree| out/board.kl.html file 644 n1 ff8153c7d119bdd6
+tree| out/builtins.html file 644 n1 db1f0b4cf7f0fdf4
+tree| out/c.html file 644 n1 4372db8742b456eb
+tree| out/c.kl.html file 644 n1 36154d24a07e670c
+tree| out/child.html file 644 n1 b412416fc4640c9f
+tree| out/child.kl.html file 644 n1 fe1ad444cc44eb56
+tree| out/cmp.html file 644 n1 666e5dd36da68d2d
+tree| out/cmp.kl.html file 644 n1 930be4efa3dd4582
+tree| out/collections.html file 644 n1 98713fbba8589f14
+tree| out/collections.kl.html file 644 n1 1c5e16657c2a8c40
+tree| out/cpu.html file 644 n1 b4ba355b53c05fe5
+tree| out/cpu.kl.html file 644 n1 9c1438927bf2ab00
+tree| out/display.html file 644 n1 29e9cc3084442348
+tree| out/display.kl.html file 644 n1 4570dff4d3d734b8
+tree| out/fixed.html file 644 n1 ea4959906e9ecc70
+tree| out/fixed.kl.html file 644 n1 c060b24095b76123
+tree| out/fmt.html file 644 n1 e2e3e9105e886402
+tree| out/fmt.kl.html file 644 n1 6a738c34d08b83bd
+tree| out/fs.html file 644 n1 5a627928829e9b65
+tree| out/fs.kl.html file 644 n1 afc2f4981f893f13
+tree| out/hash.html file 644 n1 076094109a2d0b4b
+tree| out/hash.kl.html file 644 n1 3e2ad749f4e17e9e
+tree| out/index.html file 644 n1 377360e103fd80e8
+tree| out/iter.html file 644 n1 a85d9469cf0631b6
+tree| out/iter.kl.html file 644 n1 efcb7254dae6c8a8
+tree| out/num.html file 644 n1 569bdfe49d043179
+tree| out/num.kl.html file 644 n1 da5b6be0048c632e
+tree| out/ops.html file 644 n1 5fd41d875ca129fa
+tree| out/ops.kl.html file 644 n1 f12c60cac4fb7bfa
+tree| out/os.html file 644 n1 46c8232d8b395546
+tree| out/os.kl.html file 644 n1 e9f5e3cc19fcac07
+tree| out/process.html file 644 n1 a1b9db4b2dd3bb6e
+tree| out/process.kl.html file 644 n1 13f6fec38c3ee775
+tree| out/random.html file 644 n1 284515f87ba2f8ea
+tree| out/random.kl.html file 644 n1 29c98485adc010c6
+tree| out/text.html file 644 n1 bfa69ae5826d3c97
+tree| out/text.kl.html file 644 n1 dbc73b08b1d8e153
+tree| out/uart.html file 644 n1 899a5f53753f40ca
+tree| out/uart.kl.html file 644 n1 a8509b949d1f554d
 
 == doc --lib --fragment
 status 0
-out# 836701 bytes sha256 a4639c278731fc37
+out# 802856 bytes sha256 feb0fe1581c00dcd
 
 == doc --lib --fragment f.html -o o
 status 2
@@ -185,50 +185,50 @@ tree| help file 644 n1 da69f286f03c0d21
 status 0
 out| klc doc: wrote out (21 modules, 496 items, 44 files); open out/index.html
 tree| out dir 755
-tree| out/ascii.html file 644 n1 7055743a928e86d1
-tree| out/ascii.kl.html file 644 n1 534eeed19b565e53
-tree| out/atomic.html file 644 n1 b099bbfc20541201
-tree| out/atomic.kl.html file 644 n1 c8fa7c20a3978515
-tree| out/board.html file 644 n1 7b712becfd2c6700
-tree| out/board.kl.html file 644 n1 63881dbe7de610bc
-tree| out/builtins.html file 644 n1 673bd171d461e837
-tree| out/c.html file 644 n1 c1312b22ac516027
-tree| out/c.kl.html file 644 n1 2573f3a00c9f9a30
-tree| out/child.html file 644 n1 435de0ffefd6ca14
-tree| out/child.kl.html file 644 n1 bf4085d5170c5aa0
-tree| out/cmp.html file 644 n1 5c34507db628028b
-tree| out/cmp.kl.html file 644 n1 381c847724ba5f99
-tree| out/collections.html file 644 n1 62c7e6f8fbbc0ee2
-tree| out/collections.kl.html file 644 n1 a8c557b426ebaf6e
-tree| out/cpu.html file 644 n1 2b73b2553b968e12
-tree| out/cpu.kl.html file 644 n1 208cfbe0586a7c32
-tree| out/display.html file 644 n1 6621611c53729b5b
-tree| out/display.kl.html file 644 n1 285f9c2ef3545588
-tree| out/fixed.html file 644 n1 1064cc5a0e3c048d
-tree| out/fixed.kl.html file 644 n1 d1ff1f17979c1ba5
-tree| out/fmt.html file 644 n1 85e2860e2f3182fb
-tree| out/fmt.kl.html file 644 n1 1992332bcf21559f
-tree| out/fs.html file 644 n1 132bf1fa13d9c876
-tree| out/fs.kl.html file 644 n1 f892675b159a56e4
-tree| out/hash.html file 644 n1 5eb25863dc307047
-tree| out/hash.kl.html file 644 n1 968e420c8eb4042c
-tree| out/index.html file 644 n1 1017d84836efa24a
-tree| out/iter.html file 644 n1 96245faeef69742f
-tree| out/iter.kl.html file 644 n1 1b498293be159657
-tree| out/num.html file 644 n1 4fa4a3e9d979cfab
-tree| out/num.kl.html file 644 n1 30d2f18266f7f5c8
-tree| out/ops.html file 644 n1 a5d2c9b8e38ebc2a
-tree| out/ops.kl.html file 644 n1 fa9b888b69278474
-tree| out/os.html file 644 n1 1487591e0674f7fa
-tree| out/os.kl.html file 644 n1 de432d0ac32cd8de
-tree| out/process.html file 644 n1 1ef3b9b073ec7e8b
-tree| out/process.kl.html file 644 n1 d63bedc4bb42fb94
-tree| out/random.html file 644 n1 fd98159ddb02596f
-tree| out/random.kl.html file 644 n1 5ad7eed4f3936648
-tree| out/text.html file 644 n1 f3fb985dd305b0dd
-tree| out/text.kl.html file 644 n1 da449c6d195ab75c
-tree| out/uart.html file 644 n1 4fca8b305308a247
-tree| out/uart.kl.html file 644 n1 aa835dc172948af3
+tree| out/ascii.html file 644 n1 0b920f39a0cdb886
+tree| out/ascii.kl.html file 644 n1 609ccd8a76fe7795
+tree| out/atomic.html file 644 n1 3c35fd5b8fb05d4d
+tree| out/atomic.kl.html file 644 n1 471b3bcc63855577
+tree| out/board.html file 644 n1 e5b03c4ddfd2f21f
+tree| out/board.kl.html file 644 n1 50bce8373d23be8d
+tree| out/builtins.html file 644 n1 6871cb34c69f2880
+tree| out/c.html file 644 n1 9bdb17a8d69e927f
+tree| out/c.kl.html file 644 n1 525bb9bba736ec2a
+tree| out/child.html file 644 n1 7188f152bedd5c83
+tree| out/child.kl.html file 644 n1 a7f909c5600005d6
+tree| out/cmp.html file 644 n1 9a71528b050eec46
+tree| out/cmp.kl.html file 644 n1 33b05429d9d9bd64
+tree| out/collections.html file 644 n1 7c71dbeda4bf97c5
+tree| out/collections.kl.html file 644 n1 e5af1a470349e0f9
+tree| out/cpu.html file 644 n1 8bd35a6e9aed5777
+tree| out/cpu.kl.html file 644 n1 100a28f4e214a288
+tree| out/display.html file 644 n1 97214ac131ee66cc
+tree| out/display.kl.html file 644 n1 e5b6a3d61c957006
+tree| out/fixed.html file 644 n1 e1472a6a7302ab7d
+tree| out/fixed.kl.html file 644 n1 ccac1247b233b499
+tree| out/fmt.html file 644 n1 123286504913cb4c
+tree| out/fmt.kl.html file 644 n1 6888deb209948c71
+tree| out/fs.html file 644 n1 54412fe7d0636eab
+tree| out/fs.kl.html file 644 n1 bcbab94f584307c6
+tree| out/hash.html file 644 n1 0298285a960463c9
+tree| out/hash.kl.html file 644 n1 48588f86edfe81ff
+tree| out/index.html file 644 n1 6eac0574cdfb7119
+tree| out/iter.html file 644 n1 f959e129b72a6f15
+tree| out/iter.kl.html file 644 n1 66adaf17c3034dc4
+tree| out/num.html file 644 n1 1fc4e908c0f2d6df
+tree| out/num.kl.html file 644 n1 4b613a9d05ffd4b0
+tree| out/ops.html file 644 n1 43f5156c3d02a691
+tree| out/ops.kl.html file 644 n1 80986cdefa9cba93
+tree| out/os.html file 644 n1 81d4257146fcebc2
+tree| out/os.kl.html file 644 n1 4f3f6f1a79776c1e
+tree| out/process.html file 644 n1 4ef18b44375f703e
+tree| out/process.kl.html file 644 n1 342dce96f9afaee9
+tree| out/random.html file 644 n1 79eb8effe29dbd64
+tree| out/random.kl.html file 644 n1 9429bc211d9f95a3
+tree| out/text.html file 644 n1 24e13aa1e83959d3
+tree| out/text.kl.html file 644 n1 ef6b3777ac197c70
+tree| out/uart.html file 644 n1 6058715e4aec0869
+tree| out/uart.kl.html file 644 n1 88ef15c3e6628082
 
 == doc --lib --source-url u
 status 2
@@ -294,7 +294,7 @@ tree| help file 644 n1 da69f286f03c0d21
 
 == doc --lib with a collections.kl here
 status 0
-out# 763460 bytes sha256 4395c93d76c97fbc
+out# 738527 bytes sha256 748d984c77d94318
 tree| collections.kl file 644 n1 4bf5a51c679193a7
 
 == doc --lib x.kl
@@ -431,265 +431,6 @@ doc| 1 item that isn't pub left out (klc doc --private shows them).
 doc| Structs
 doc| structCircle
 doc| pub struct Circle {
-doc|     x: i64,
-doc|     r: i64,
-doc|     id: i64,
-doc| }
-doc| Some fields are private.
-doc| Fields
-doc| #x: i64
-doc| Where it is.
-doc| #r: i64
-doc| How big it is.
-doc| #id: i64
-doc| Automatic
-doc| Copy, Clone, PartialEq, Eq, Debug, Display
-doc| Methods and associated functions
-doc| methodnewassociated function
-doc| pub fn new(x: i64, r: i64) -> Circle
-doc| A circle.
-doc| methodradius
-doc| pub fn radius(self) -> i64
-doc| Its radius.
-doc| structReg
-doc| pub struct Reg {
-doc|     mode: u32 bits 4,
-doc|     _: u32 bits 12,
-doc|     size: u32 bits 16,
-doc| }
-doc| All its fields are pub: its padding is shown.
-doc| Fields
-doc| #mode: u32 bits 4
-doc| The mode.
-doc| #size: u32 bits 16
-doc| Automatic
-doc| Copy, Clone, PartialEq, Eq, Debug, Display
-doc| structHalf
-doc| pub struct Half {
-doc|     mode: u32 bits 4,
-doc|     _: u32 bits 12,
-doc|     size: u32 bits 16,
-doc| }
-doc| One bitfield is private: its padding is left out too.
-doc| Fields
-doc| #mode: u32 bits 4
-doc| #size: u32 bits 16
-doc| Automatic
-doc| Copy, Clone, PartialEq, Eq, Debug, Display
-doc| structClosed
-doc| pub struct Closed<T> {
-doc|     value: T,
-doc| }
-doc| All its fields are private.
-doc| Fields
-doc| #value: T
-doc| Automatic
-doc| Copy, Clone, PartialEq, Eq, Debug, Display (for type arguments that have them)
-doc| structEmpty
-doc| pub struct Empty {}
-doc| No fields.
-doc| Automatic
-doc| Copy, Clone, PartialEq, Eq, Debug, Display
-doc| Unions
-doc| unionWord
-doc| pub union Word {
-doc|     u: u64,
-doc|     f: f64,
-doc| }
-doc| A union, field by field.
-doc| Fields
-doc| #u: u64
-doc| #f: f64
-doc| Automatic
-doc| Copy, Clone, Debug, Display
-
-== doc tests/doc/private/main.kl --private (structs)
-status 0
-doc| module · prog/shapes.kl
-doc| use shapes;
-doc| Shapes: Circle.x is a link, Circle.r only with --private.
-doc| Structs
-doc| structCircle
-doc| pub struct Circle {
-doc|     x: i64,
-doc|     r: i64,
-doc|     id: i64,
-doc| }
-doc| Some fields are private.
-doc| Fields
-doc| #x: i64
-doc| Where it is.
-doc| #r: i64
-doc| How big it is.
-doc| #id: i64
-doc| Automatic
-doc| Copy, Clone, PartialEq, Eq, Debug, Display
-doc| Methods and associated functions
-doc| methodnewassociated function
-doc| pub fn new(x: i64, r: i64) -> Circle
-doc| A circle.
-doc| methodradius
-doc| pub fn radius(self) -> i64
-doc| Its radius.
-doc| structReg
-doc| pub struct Reg {
-doc|     mode: u32 bits 4,
-doc|     _: u32 bits 12,
-doc|     size: u32 bits 16,
-doc| }
-doc| All its fields are pub: its padding is shown.
-doc| Fields
-doc| #mode: u32 bits 4
-doc| The mode.
-doc| #size: u32 bits 16
-doc| Automatic
-doc| Copy, Clone, PartialEq, Eq, Debug, Display
-doc| structHalf
-doc| pub struct Half {
-doc|     mode: u32 bits 4,
-doc|     _: u32 bits 12,
-doc|     size: u32 bits 16,
-doc| }
-doc| One bitfield is private: its padding is left out too.
-doc| Fields
-doc| #mode: u32 bits 4
-doc| #size: u32 bits 16
-doc| Automatic
-doc| Copy, Clone, PartialEq, Eq, Debug, Display
-doc| structClosed
-doc| pub struct Closed<T> {
-doc|     value: T,
-doc| }
-doc| All its fields are private.
-doc| Fields
-doc| #value: T
-doc| Automatic
-doc| Copy, Clone, PartialEq, Eq, Debug, Display (for type arguments that have them)
-doc| structEmpty
-doc| pub struct Empty {}
-doc| No fields.
-doc| Automatic
-doc| Copy, Clone, PartialEq, Eq, Debug, Display
-doc| structOwnprivate
-doc| struct Own {
-doc|     n: i64,
-doc| }
-doc| No documentation.
-doc| Fields
-doc| #n: i64
-doc| Automatic
-doc| Copy, Clone, PartialEq, Eq, Debug, Display
-doc| Unions
-doc| unionWord
-doc| pub union Word {
-doc|     u: u64,
-doc|     f: f64,
-doc| }
-doc| A union, field by field.
-doc| Fields
-doc| #u: u64
-doc| #f: f64
-doc| Automatic
-doc| Copy, Clone, Debug, Display
-
-== doc tests/doc/private/main.kl --private with klc-env (structs)
-status 0
-doc| module · prog/shapes.kl
-doc| use shapes;
-doc| Shapes: Circle.x is a link, Circle.r only with --private.
-doc| Structs
-doc| structCircle
-doc| pub struct Circle {
-doc|     pub x: i64,
-doc|     r: i64,
-doc|     id: i64,
-doc| }
-doc| Some fields are private.
-doc| Fields
-doc| #x: i64
-doc| Where it is.
-doc| #r: i64
-doc| How big it is.
-doc| #id: i64
-doc| Automatic
-doc| Copy, Clone, PartialEq, Eq, Debug, Display
-doc| Methods and associated functions
-doc| methodnewassociated function
-doc| pub fn new(x: i64, r: i64) -> Circle
-doc| A circle.
-doc| methodradius
-doc| pub fn radius(self) -> i64
-doc| Its radius.
-doc| structReg
-doc| pub struct Reg {
-doc|     pub mode: u32 bits 4,
-doc|     _: u32 bits 12,
-doc|     pub size: u32 bits 16,
-doc| }
-doc| All its fields are pub: its padding is shown.
-doc| Fields
-doc| #mode: u32 bits 4
-doc| The mode.
-doc| #size: u32 bits 16
-doc| Automatic
-doc| Copy, Clone, PartialEq, Eq, Debug, Display
-doc| structHalf
-doc| pub struct Half {
-doc|     pub mode: u32 bits 4,
-doc|     _: u32 bits 12,
-doc|     size: u32 bits 16,
-doc| }
-doc| One bitfield is private: its padding is left out too.
-doc| Fields
-doc| #mode: u32 bits 4
-doc| #size: u32 bits 16
-doc| Automatic
-doc| Copy, Clone, PartialEq, Eq, Debug, Display
-doc| structClosed
-doc| pub struct Closed<T> {
-doc|     value: T,
-doc| }
-doc| All its fields are private.
-doc| Fields
-doc| #value: T
-doc| Automatic
-doc| Copy, Clone, PartialEq, Eq, Debug, Display (for type arguments that have them)
-doc| structEmpty
-doc| pub struct Empty {}
-doc| No fields.
-doc| Automatic
-doc| Copy, Clone, PartialEq, Eq, Debug, Display
-doc| structOwnprivate
-doc| struct Own {
-doc|     n: i64,
-doc| }
-doc| No documentation.
-doc| Fields
-doc| #n: i64
-doc| Automatic
-doc| Copy, Clone, PartialEq, Eq, Debug, Display
-doc| Unions
-doc| unionWord
-doc| pub union Word {
-doc|     pub u: u64,
-doc|     f: f64,
-doc| }
-doc| A union, field by field.
-doc| Fields
-doc| #u: u64
-doc| #f: f64
-doc| Automatic
-doc| Copy, Clone, Debug, Display
-
-== doc tests/doc/private/main.kl with klc-env (structs)
-status 0
-doc| module · prog/shapes.kl
-doc| use shapes;
-doc| Shapes: Circle.x is a link, Circle.r only with --private.
-doc| 1 item that isn't pub left out (klc doc --private shows them).
-doc| Structs
-doc| structCircle
-doc| pub struct Circle {
 doc|     pub x: i64,
 doc|     // some fields are private
 doc| }
@@ -750,5 +491,94 @@ doc| }
 doc| A union, field by field.
 doc| Fields
 doc| #u: u64
+doc| Automatic
+doc| Copy, Clone, Debug, Display
+
+== doc tests/doc/private/main.kl --private (structs)
+status 0
+doc| module · prog/shapes.kl
+doc| use shapes;
+doc| Shapes: Circle.x is a link, Circle.r only with --private.
+doc| Structs
+doc| structCircle
+doc| pub struct Circle {
+doc|     pub x: i64,
+doc|     r: i64,
+doc|     id: i64,
+doc| }
+doc| Some fields are private.
+doc| Fields
+doc| #x: i64
+doc| Where it is.
+doc| #r: i64
+doc| How big it is.
+doc| #id: i64
+doc| Automatic
+doc| Copy, Clone, PartialEq, Eq, Debug, Display
+doc| Methods and associated functions
+doc| methodnewassociated function
+doc| pub fn new(x: i64, r: i64) -> Circle
+doc| A circle.
+doc| methodradius
+doc| pub fn radius(self) -> i64
+doc| Its radius.
+doc| structReg
+doc| pub struct Reg {
+doc|     pub mode: u32 bits 4,
+doc|     _: u32 bits 12,
+doc|     pub size: u32 bits 16,
+doc| }
+doc| All its fields are pub: its padding is shown.
+doc| Fields
+doc| #mode: u32 bits 4
+doc| The mode.
+doc| #size: u32 bits 16
+doc| Automatic
+doc| Copy, Clone, PartialEq, Eq, Debug, Display
+doc| structHalf
+doc| pub struct Half {
+doc|     pub mode: u32 bits 4,
+doc|     _: u32 bits 12,
+doc|     size: u32 bits 16,
+doc| }
+doc| One bitfield is private: its padding is left out too.
+doc| Fields
+doc| #mode: u32 bits 4
+doc| #size: u32 bits 16
+doc| Automatic
+doc| Copy, Clone, PartialEq, Eq, Debug, Display
+doc| structClosed
+doc| pub struct Closed<T> {
+doc|     value: T,
+doc| }
+doc| All its fields are private.
+doc| Fields
+doc| #value: T
+doc| Automatic
+doc| Copy, Clone, PartialEq, Eq, Debug, Display (for type arguments that have them)
+doc| structEmpty
+doc| pub struct Empty {}
+doc| No fields.
+doc| Automatic
+doc| Copy, Clone, PartialEq, Eq, Debug, Display
+doc| structOwnprivate
+doc| struct Own {
+doc|     n: i64,
+doc| }
+doc| No documentation.
+doc| Fields
+doc| #n: i64
+doc| Automatic
+doc| Copy, Clone, PartialEq, Eq, Debug, Display
+doc| Unions
+doc| unionWord
+doc| pub union Word {
+doc|     pub u: u64,
+doc|     f: f64,
+doc| }
+doc| A union, field by field.
+doc| Fields
+doc| #u: u64
+doc| #f: f64
 doc| Automatic
 doc| Copy, Clone, Debug, Display

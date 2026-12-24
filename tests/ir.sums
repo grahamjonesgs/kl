@@ -2241,8 +2241,8 @@ ef69948994c1650e x86_64-linux tests/run/option_views.kl
 1ce863e170adea2c klausscpu-none tests/run/option_views.kl
 96542453cc1a7520 x86_64-linux tests/run/os_args.kl
 e897f7ced57064f2 klausscpu-linux tests/run/os_args.kl
-d528ae9dc59beece x86_64-linux tests/run/os_command_bad_fields.kl
-f24a5af8cb709fbc klausscpu-linux tests/run/os_command_bad_fields.kl
+0c38943c96c43190 x86_64-linux tests/run/os_command_bad_fields.kl
+f9eed48cad1f1682 klausscpu-linux tests/run/os_command_bad_fields.kl
 c60646591da3f56a x86_64-linux tests/run/os_command_output.kl
 488a6103fe0fcdac klausscpu-linux tests/run/os_command_output.kl
 d31b4ef1cc0d8414 x86_64-linux tests/run/os_command_status.kl
@@ -2253,8 +2253,8 @@ e6b76e366b4005f2 klausscpu-linux tests/run/os_command_status.kl
 3aae8b1e5f2cefe0 klausscpu-linux tests/run/os_exit.kl
 04aa1ff4b52cb229 x86_64-linux tests/run/os_exit_range.kl
 5c2a84ccd662de9b klausscpu-linux tests/run/os_exit_range.kl
-c3ff3bbd7505deca x86_64-linux tests/run/os_file_empty.kl
-f004b23b3bd8ff08 klausscpu-linux tests/run/os_file_empty.kl
+8fbb5dccfe0cbe71 x86_64-linux tests/run/os_file_empty.kl
+6f4092402143d21f klausscpu-linux tests/run/os_file_empty.kl
 d8a3f83f217a1cfe x86_64-linux tests/run/os_files.kl
 3dd6a2a22923f704 klausscpu-linux tests/run/os_files.kl
 463133e141ff937b x86_64-linux tests/run/os_leak_file.kl
@@ -2263,8 +2263,8 @@ d8a3f83f217a1cfe x86_64-linux tests/run/os_files.kl
 632297e78a8077d8 klausscpu-linux tests/run/os_path_nul.kl
 60d749f9e5aa714d x86_64-linux tests/run/os_permission.kl
 09cc14fc7e4f6363 klausscpu-linux tests/run/os_permission.kl
-56a26b73ff326b5b x86_64-linux tests/run/os_pipe.kl
-da74f97cef0a7ee5 klausscpu-linux tests/run/os_pipe.kl
+a032174ad84399de x86_64-linux tests/run/os_pipe.kl
+a4b5be5c47cd59d0 klausscpu-linux tests/run/os_pipe.kl
 761c74ee4a188b9f x86_64-linux tests/run/os_prompt.kl
 3f7f620733c59b8d klausscpu-linux tests/run/os_prompt.kl
 e099d73ae4d6d360 x86_64-linux tests/run/os_spawn_export_own/main.kl
@@ -2533,9 +2533,9 @@ c1bc54b047a6dc46 x86_64-linux tests/run/strmap_wordcount.kl
 925042d14ce4d525 x86_64-linux tests/run/tagged_unions.kl
 87f6e06819b34b73 klausscpu-linux tests/run/tagged_unions.kl
 2fd566cb321f2541 klausscpu-none tests/run/tagged_unions.kl
-b0ddb2cd013bd75d x86_64-linux tests/run/text_helpers.kl
-e6707fa7ee8a38c7 klausscpu-linux tests/run/text_helpers.kl
-91e41a0698b68c09 klausscpu-none tests/run/text_helpers.kl
+c5b32290fd0020e2 x86_64-linux tests/run/text_helpers.kl
+c3f78efeaae818fc klausscpu-linux tests/run/text_helpers.kl
+0c4c2c99162b2d70 klausscpu-none tests/run/text_helpers.kl
 37a19e815a351c88 x86_64-linux tests/run/traits_bare_fn_value.kl
 56a7ee71073371fe klausscpu-linux tests/run/traits_bare_fn_value.kl
 754c0bac6657f8ea klausscpu-none tests/run/traits_bare_fn_value.kl

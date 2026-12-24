@@ -799,103 +799,115 @@ same
 == fmt docs/guide/12-operators-and-conversions.md:958
 same
 
-== fmt docs/guide/13-modules.md:112
-same
-
-== fmt docs/guide/13-modules.md:124
+== fmt docs/guide/13-modules.md:114
 same
 
 == fmt docs/guide/13-modules.md:13
 same
 
-== fmt docs/guide/13-modules.md:164
+== fmt docs/guide/13-modules.md:135
 same
 
-== fmt docs/guide/13-modules.md:173
+== fmt docs/guide/13-modules.md:154
 same
 
-== fmt docs/guide/13-modules.md:181
+== fmt docs/guide/13-modules.md:162
 same
 
-== fmt docs/guide/13-modules.md:221
+== fmt docs/guide/13-modules.md:206
 same
 
-== fmt docs/guide/13-modules.md:227
+== fmt docs/guide/13-modules.md:218
 same
 
-== fmt docs/guide/13-modules.md:240
+== fmt docs/guide/13-modules.md:258
 same
 
-== fmt docs/guide/13-modules.md:247
+== fmt docs/guide/13-modules.md:267
 same
 
-== fmt docs/guide/13-modules.md:290
+== fmt docs/guide/13-modules.md:275
 same
 
-== fmt docs/guide/13-modules.md:294
+== fmt docs/guide/13-modules.md:315
 same
 
-== fmt docs/guide/13-modules.md:365
+== fmt docs/guide/13-modules.md:321
 same
 
-== fmt docs/guide/13-modules.md:399
+== fmt docs/guide/13-modules.md:334
+same
+
+== fmt docs/guide/13-modules.md:341
+same
+
+== fmt docs/guide/13-modules.md:384
+same
+
+== fmt docs/guide/13-modules.md:388
 same
 
 == fmt docs/guide/13-modules.md:40
 same
 
-== fmt docs/guide/13-modules.md:427
+== fmt docs/guide/13-modules.md:459
 same
 
-== fmt docs/guide/13-modules.md:470
+== fmt docs/guide/13-modules.md:493
 same
 
 == fmt docs/guide/13-modules.md:521
 same
 
-== fmt docs/guide/13-modules.md:541
+== fmt docs/guide/13-modules.md:564
 same
 
-== fmt docs/guide/13-modules.md:554
+== fmt docs/guide/13-modules.md:615
 same
 
-== fmt docs/guide/13-modules.md:573
+== fmt docs/guide/13-modules.md:635
 same
 
-== fmt docs/guide/13-modules.md:579
+== fmt docs/guide/13-modules.md:648
 same
 
-== fmt docs/guide/13-modules.md:583
+== fmt docs/guide/13-modules.md:667
 same
 
-== fmt docs/guide/13-modules.md:628
+== fmt docs/guide/13-modules.md:673
 same
 
-== fmt docs/guide/13-modules.md:658
+== fmt docs/guide/13-modules.md:677
 same
 
-== fmt docs/guide/13-modules.md:741
+== fmt docs/guide/13-modules.md:722
 same
 
 == fmt docs/guide/13-modules.md:752
 same
 
-== fmt docs/guide/13-modules.md:765
+== fmt docs/guide/13-modules.md:836
 same
 
-== fmt docs/guide/13-modules.md:799
+== fmt docs/guide/13-modules.md:847
 same
 
-== fmt docs/guide/13-modules.md:805
+== fmt docs/guide/13-modules.md:860
 same
 
-== fmt docs/guide/13-modules.md:811
+== fmt docs/guide/13-modules.md:894
 same
 
-== fmt docs/guide/13-modules.md:90
+== fmt docs/guide/13-modules.md:900
 same
 
-== fmt docs/guide/13-modules.md:94
+== fmt docs/guide/13-modules.md:906
+same
+
+== fmt docs/guide/13-modules.md:91
+same
+
+== fmt docs/guide/13-modules.md:95
 same
 
 == fmt docs/guide/14-programs-on-linux.md:145
@@ -1171,10 +1183,10 @@ same
 == fmt docs/guide/21-reference.md:10
 same
 
-== fmt docs/guide/21-reference.md:1309
+== fmt docs/guide/21-reference.md:1311
 same
 
-== fmt docs/guide/21-reference.md:1562
+== fmt docs/guide/21-reference.md:1565
 status 1
 err| klc fmt: <stdin> has syntax errors; it is left as it is
 err| <stdin>:22:21: error: comparison operators cannot be chained (`<` after `<`); use parentheses
@@ -6388,6 +6400,9 @@ same
 same
 
 == fmt tests/fail/os_baremetal.kl
+same
+
+== fmt tests/fail/os_command_fields.kl
 same
 
 == fmt tests/fail/os_file_let.kl

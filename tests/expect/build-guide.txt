@@ -5482,137 +5482,129 @@ ir 9af58496572bb353
 status 0
 ir ae93d98a7ae75fa0
 
-== build guide/guide-13-modules-L124/main.kl klausscpu-linux
+== build guide/guide-13-modules-L135/main.kl klausscpu-linux
 status 0
-ir 2930db0f1810ab08
+ir 205fb7fa7c8149d4
 
-== build guide/guide-13-modules-L124/main.kl klausscpu-linux --checked
+== build guide/guide-13-modules-L135/main.kl klausscpu-linux --checked
 status 0
-ir 36fb02d04b54ea14
+ir 7fe8fd84f4f60e31
 
-== build guide/guide-13-modules-L124/main.kl klausscpu-linux -g
+== build guide/guide-13-modules-L135/main.kl klausscpu-linux -g
 status 0
-ir 066bf4a5215372c8
+ir 2d73b3b37a6e01d0
 
-== build guide/guide-13-modules-L124/main.kl x86_64-linux
+== build guide/guide-13-modules-L135/main.kl x86_64-linux
 status 0
-ir b0db44fa110bf026
+ir 5ffb75482f841cfe
 
-== build guide/guide-13-modules-L124/main.kl x86_64-linux --checked
+== build guide/guide-13-modules-L135/main.kl x86_64-linux --checked
 status 0
-ir 4ec759e82844b466
+ir b1877e5cac939a63
 
-== build guide/guide-13-modules-L124/main.kl x86_64-linux -g
+== build guide/guide-13-modules-L135/main.kl x86_64-linux -g
 status 0
-ir 47764eee0195dfa6
+ir ecdfdbc72cc6f7b6
 
-== build guide/guide-13-modules-L181/main.kl klausscpu-linux
-status 0
-ir 4970c4a4191ac6d0
-
-== build guide/guide-13-modules-L181/main.kl klausscpu-linux --checked
-status 0
-ir e01ef49594e1144f
-
-== build guide/guide-13-modules-L181/main.kl klausscpu-linux -g
-status 0
-ir 639d0f3ea3ab7055
-
-== build guide/guide-13-modules-L181/main.kl x86_64-linux
-status 0
-ir b62358b337bd3812
-
-== build guide/guide-13-modules-L181/main.kl x86_64-linux --checked
-status 0
-ir defff0d3b7568dd9
-
-== build guide/guide-13-modules-L181/main.kl x86_64-linux -g
-status 0
-ir 8f8c554ea577931b
-
-== build guide/guide-13-modules-L247/main.kl klausscpu-linux
-status 0
-ir 6e8bde2580e0b24f
-
-== build guide/guide-13-modules-L247/main.kl klausscpu-linux --checked
-status 0
-ir 0978ba9997e35cc5
-
-== build guide/guide-13-modules-L247/main.kl klausscpu-linux -g
-status 0
-ir 9ae18515851a641b
-
-== build guide/guide-13-modules-L247/main.kl x86_64-linux
-status 0
-ir e4524bccbe5d3e99
-
-== build guide/guide-13-modules-L247/main.kl x86_64-linux --checked
-status 0
-ir 817d3417e8f0ea47
-
-== build guide/guide-13-modules-L247/main.kl x86_64-linux -g
-status 0
-ir 133f32f6bda836f1
-
-== build guide/guide-13-modules-L294/main.kl x86_64-linux
+== build guide/guide-13-modules-L162/main.kl x86_64-linux
 status 1
-err| guide-13-modules-L294/main.kl:1:5: error: no module `geo.shapse`: there is no file `guide-13-modules-L294/geo/shapse.kl`
+err| guide-13-modules-L162/main.kl:5:7: error: the field `level` of `tank.Tank` is private to module `tank`
+err| 5 |     t.level = 500;
+err|   |       ^^^^^
+err| guide-13-modules-L162/tank.kl:1:43: note: `level` is declared here, without `pub`
+err| 1 | pub struct Tank { pub id: i64, size: i64, level: i64 }
+err|   |                                           ^^^^^
+err|   = help: if other modules should use it, add `pub` in guide-13-modules-L162/tank.kl: `pub level: i64`
+err| guide-13-modules-L162/main.kl:6:13: error: `tank.Tank` can't be built here: its fields `size`, `level` are private to module `tank`
+err| 6 |     let u = tank.Tank { id: 8, size: 9, level: 10 };
+err|   |             ^^^^^^^^^
+err|   = note: a struct literal gives every field, so only module `tank` can write one
+err|   = help: call a function of `tank` that makes one: `tank.Tank.new`
+err| 2 errors found
+
+== build guide/guide-13-modules-L218/main.kl klausscpu-linux
+status 0
+ir eb34fab79eaac366
+
+== build guide/guide-13-modules-L218/main.kl klausscpu-linux --checked
+status 0
+ir fa6e033cad5ede68
+
+== build guide/guide-13-modules-L218/main.kl klausscpu-linux -g
+status 0
+ir 5712a9fb4ad952a2
+
+== build guide/guide-13-modules-L218/main.kl x86_64-linux
+status 0
+ir 1d1f493031899604
+
+== build guide/guide-13-modules-L218/main.kl x86_64-linux --checked
+status 0
+ir 9eb6027527aed822
+
+== build guide/guide-13-modules-L218/main.kl x86_64-linux -g
+status 0
+ir c854409bc2ad9118
+
+== build guide/guide-13-modules-L275/main.kl klausscpu-linux
+status 0
+ir 08acf3588d56d664
+
+== build guide/guide-13-modules-L275/main.kl klausscpu-linux --checked
+status 0
+ir 023b88a23335a315
+
+== build guide/guide-13-modules-L275/main.kl klausscpu-linux -g
+status 0
+ir 82deed2bdeea93e7
+
+== build guide/guide-13-modules-L275/main.kl x86_64-linux
+status 0
+ir b902aaa8dfe306c6
+
+== build guide/guide-13-modules-L275/main.kl x86_64-linux --checked
+status 0
+ir 26ba6fa37321731f
+
+== build guide/guide-13-modules-L275/main.kl x86_64-linux -g
+status 0
+ir 0c0b8b7c5d56f6fd
+
+== build guide/guide-13-modules-L341/main.kl klausscpu-linux
+status 0
+ir a76418397f6d0c9c
+
+== build guide/guide-13-modules-L341/main.kl klausscpu-linux --checked
+status 0
+ir 69148e13e9d427f7
+
+== build guide/guide-13-modules-L341/main.kl klausscpu-linux -g
+status 0
+ir 31eba98a97b35a90
+
+== build guide/guide-13-modules-L341/main.kl x86_64-linux
+status 0
+ir 5c0f4c249e424de2
+
+== build guide/guide-13-modules-L341/main.kl x86_64-linux --checked
+status 0
+ir 4dd052d67b36db81
+
+== build guide/guide-13-modules-L341/main.kl x86_64-linux -g
+status 0
+ir 4c9d2be9a6199a8a
+
+== build guide/guide-13-modules-L388/main.kl x86_64-linux
+status 1
+err| guide-13-modules-L388/main.kl:1:5: error: no module `geo.shapse`: there is no file `guide-13-modules-L388/geo/shapse.kl`
 err| 1 | use geo.shapse;
 err|   |     ^^^^^^^^^^
 err|   = help: did you mean `geo.shapes`?
-err| guide-13-modules-L294/main.kl:2:5: error: no module `geo.shapes.Rect`: there is no file `guide-13-modules-L294/geo/shapes/Rect.kl`
+err| guide-13-modules-L388/main.kl:2:5: error: no module `geo.shapes.Rect`: there is no file `guide-13-modules-L388/geo/shapes/Rect.kl`
 err| 2 | use geo.shapes.Rect;
 err|   |     ^^^^^^^^^^^^^^^
 err|   = help: `Rect` is an item of module `geo.shapes`: write `use geo.shapes.{Rect};`
 err| 2 errors found
-
-== build guide/guide-13-modules-L365.kl klausscpu-linux
-status 0
-ir 28d12c6591c326b2
-
-== build guide/guide-13-modules-L365.kl klausscpu-linux --checked
-status 0
-ir 65e7f75347fa7021
-
-== build guide/guide-13-modules-L365.kl klausscpu-linux -g
-status 0
-ir 07858e4a37702c4f
-
-== build guide/guide-13-modules-L365.kl x86_64-linux
-status 0
-ir 01cfabf6a5413270
-
-== build guide/guide-13-modules-L365.kl x86_64-linux --checked
-status 0
-ir 3d0b1cc592215377
-
-== build guide/guide-13-modules-L365.kl x86_64-linux -g
-status 0
-ir c09522623e432939
-
-== build guide/guide-13-modules-L399.kl klausscpu-linux
-status 0
-ir ddfbf938f964f648
-
-== build guide/guide-13-modules-L399.kl klausscpu-linux --checked
-status 0
-ir 043fe8e8b3a7c4bf
-
-== build guide/guide-13-modules-L399.kl klausscpu-linux -g
-status 0
-ir 5e35c9b302a3a5c4
-
-== build guide/guide-13-modules-L399.kl x86_64-linux
-status 0
-ir 119459c97446fcda
-
-== build guide/guide-13-modules-L399.kl x86_64-linux --checked
-status 0
-ir 8db4eb872c972e65
-
-== build guide/guide-13-modules-L399.kl x86_64-linux -g
-status 0
-ir aaf8b5c7532d8ffa
 
 == build guide/guide-13-modules-L40/main.kl klausscpu-linux
 status 0
@@ -5638,155 +5630,203 @@ ir 0b2fd94516b0b21c
 status 0
 ir da79804b8b60d566
 
-== build guide/guide-13-modules-L427.kl klausscpu-linux
+== build guide/guide-13-modules-L459.kl klausscpu-linux
 status 0
-ir 32141a7ab81c244b
+ir fbc927e1ba40d860
 
-== build guide/guide-13-modules-L427.kl klausscpu-linux --checked
+== build guide/guide-13-modules-L459.kl klausscpu-linux --checked
 status 0
-ir 766c1416976c02cf
+ir 32ecbec655df8ffb
 
-== build guide/guide-13-modules-L427.kl klausscpu-linux -g
+== build guide/guide-13-modules-L459.kl klausscpu-linux -g
 status 0
-ir 3675e168e0319a24
+ir 25a9f2fbb0dbfd6f
 
-== build guide/guide-13-modules-L427.kl x86_64-linux
+== build guide/guide-13-modules-L459.kl x86_64-linux
 status 0
-ir 8f13e4e36dea9791
+ir 034a287b44c56776
 
-== build guide/guide-13-modules-L427.kl x86_64-linux --checked
+== build guide/guide-13-modules-L459.kl x86_64-linux --checked
 status 0
-ir 41bf532389221801
+ir 7981e17536bfad29
 
-== build guide/guide-13-modules-L427.kl x86_64-linux -g
+== build guide/guide-13-modules-L459.kl x86_64-linux -g
 status 0
-ir fa75db5cbc2fb7ce
+ir a45e60032a4b3a51
 
-== build guide/guide-13-modules-L470.kl klausscpu-linux
+== build guide/guide-13-modules-L493.kl klausscpu-linux
 status 0
-ir c1b38a89bed21084
+ir b439bff92c4553d5
 
-== build guide/guide-13-modules-L470.kl klausscpu-linux --checked
+== build guide/guide-13-modules-L493.kl klausscpu-linux --checked
 status 0
-ir 1ba7d8992abc7af6
+ir 130a0984ae22f27e
 
-== build guide/guide-13-modules-L470.kl klausscpu-linux -g
+== build guide/guide-13-modules-L493.kl klausscpu-linux -g
 status 0
-ir 8f7a3223de82067f
+ir bd0b9e8caac71c68
 
-== build guide/guide-13-modules-L470.kl x86_64-linux
+== build guide/guide-13-modules-L493.kl x86_64-linux
 status 0
-ir 2a22ec3e4e0940f6
+ir 4d5013795b55e947
 
-== build guide/guide-13-modules-L470.kl x86_64-linux --checked
+== build guide/guide-13-modules-L493.kl x86_64-linux --checked
 status 0
-ir f7e91d1d4b1ab31c
+ir a2b489354cc9fdac
 
-== build guide/guide-13-modules-L470.kl x86_64-linux -g
+== build guide/guide-13-modules-L493.kl x86_64-linux -g
 status 0
-ir e54421ca29fabfd5
+ir 1d7b1e0c28be9e1e
 
-== build guide/guide-13-modules-L554/main.kl klausscpu-linux
+== build guide/guide-13-modules-L521.kl klausscpu-linux
 status 0
-ir 88f496f8e249455d
+ir 46540da67984a5ec
 
-== build guide/guide-13-modules-L554/main.kl klausscpu-linux --checked
+== build guide/guide-13-modules-L521.kl klausscpu-linux --checked
 status 0
-ir b6ba20fa8d14d4fa
+ir 4ba0309208a24af8
 
-== build guide/guide-13-modules-L554/main.kl klausscpu-linux -g
+== build guide/guide-13-modules-L521.kl klausscpu-linux -g
 status 0
-ir a70167b492908f7d
+ir d92cccc0079fd0be
 
-== build guide/guide-13-modules-L554/main.kl x86_64-linux
+== build guide/guide-13-modules-L521.kl x86_64-linux
 status 0
-ir 2b87eb218ed30c23
+ir 589003728d66d85e
 
-== build guide/guide-13-modules-L554/main.kl x86_64-linux --checked
+== build guide/guide-13-modules-L521.kl x86_64-linux --checked
 status 0
-ir f2f6afba5a2cf0ec
+ir e7c6d6c5032f8dae
 
-== build guide/guide-13-modules-L554/main.kl x86_64-linux -g
+== build guide/guide-13-modules-L521.kl x86_64-linux -g
 status 0
-ir 3f1d47accfc8d907
+ir 3d4e411e20861c38
 
-== build guide/guide-13-modules-L583/main.kl x86_64-linux
+== build guide/guide-13-modules-L564.kl klausscpu-linux
+status 0
+ir 483b116756cf924a
+
+== build guide/guide-13-modules-L564.kl klausscpu-linux --checked
+status 0
+ir dd33e31551026280
+
+== build guide/guide-13-modules-L564.kl klausscpu-linux -g
+status 0
+ir 8fe03196e95d245b
+
+== build guide/guide-13-modules-L564.kl x86_64-linux
+status 0
+ir c24e7cf95a9e63ec
+
+== build guide/guide-13-modules-L564.kl x86_64-linux --checked
+status 0
+ir 522689a5167478ce
+
+== build guide/guide-13-modules-L564.kl x86_64-linux -g
+status 0
+ir 304a6c0bc1c23671
+
+== build guide/guide-13-modules-L648/main.kl klausscpu-linux
+status 0
+ir d04073098a8ebb21
+
+== build guide/guide-13-modules-L648/main.kl klausscpu-linux --checked
+status 0
+ir e0224a4c4286976e
+
+== build guide/guide-13-modules-L648/main.kl klausscpu-linux -g
+status 0
+ir e347073a2d3df221
+
+== build guide/guide-13-modules-L648/main.kl x86_64-linux
+status 0
+ir efa844f48fe27363
+
+== build guide/guide-13-modules-L648/main.kl x86_64-linux --checked
+status 0
+ir 3bdb4893bf993f0c
+
+== build guide/guide-13-modules-L648/main.kl x86_64-linux -g
+status 0
+ir 28b254adfd1c4963
+
+== build guide/guide-13-modules-L677/main.kl x86_64-linux
 status 1
-err| guide-13-modules-L583/main.kl:4:1: error: `impl shapes.Shape for geo.Point` must be in the module of the trait or of the type
+err| guide-13-modules-L677/main.kl:4:1: error: `impl shapes.Shape for geo.Point` must be in the module of the trait or of the type
 err| 4 | impl shapes.Shape for geo.Point {
 err|   | ^^^^
 err|   = note: `shapes.Shape` is declared in module `shapes`, and geo.Point in module `geo`
 err|   = note: so no two modules can give a type the same trait, and combining modules never makes a conflict (Rust's orphan rule, with modules for crates)
 err| 1 error found
 
-== build guide/guide-13-modules-L658/main.kl klausscpu-linux
+== build guide/guide-13-modules-L752/main.kl klausscpu-linux
 status 0
-ir 5389507228baa09b
+ir b90a8f8f7dc31fb1
 
-== build guide/guide-13-modules-L658/main.kl klausscpu-linux --checked
+== build guide/guide-13-modules-L752/main.kl klausscpu-linux --checked
 status 0
-ir 90bfecd674c3b183
+ir 9733e533f6c31f26
 
-== build guide/guide-13-modules-L658/main.kl klausscpu-linux -g
+== build guide/guide-13-modules-L752/main.kl klausscpu-linux -g
 status 0
-ir eed8379b6798d093
+ir 15e6fdbab29f0743
 
-== build guide/guide-13-modules-L658/main.kl x86_64-linux
+== build guide/guide-13-modules-L752/main.kl x86_64-linux
 status 0
-ir ffa21b2ea06b8c61
+ir fe92c0d41b146f67
 
-== build guide/guide-13-modules-L658/main.kl x86_64-linux --checked
+== build guide/guide-13-modules-L752/main.kl x86_64-linux --checked
 status 0
-ir c7614dad1f9d3a1d
+ir 8c60051a16e1d234
 
-== build guide/guide-13-modules-L658/main.kl x86_64-linux -g
+== build guide/guide-13-modules-L752/main.kl x86_64-linux -g
 status 0
-ir 21e7ba3b17728a6d
+ir 67879ac7fd82d2b5
 
-== build guide/guide-13-modules-L765/main.kl klausscpu-linux
+== build guide/guide-13-modules-L860/main.kl klausscpu-linux
 status 0
-ir e5d19b34905f9cc7
+ir 0bb69f2a69238abd
 
-== build guide/guide-13-modules-L765/main.kl klausscpu-linux --checked
+== build guide/guide-13-modules-L860/main.kl klausscpu-linux --checked
 status 0
-ir c561c0aaba1a64df
+ir bf6d75ddfa58bd67
 
-== build guide/guide-13-modules-L765/main.kl klausscpu-linux -g
+== build guide/guide-13-modules-L860/main.kl klausscpu-linux -g
 status 0
-ir 3d1871182a6d2399
+ir 85417db4b910b649
 
-== build guide/guide-13-modules-L765/main.kl x86_64-linux
+== build guide/guide-13-modules-L860/main.kl x86_64-linux
 status 0
-ir 27975026e5b01955
+ir b9cc3b684556c72f
 
-== build guide/guide-13-modules-L765/main.kl x86_64-linux --checked
+== build guide/guide-13-modules-L860/main.kl x86_64-linux --checked
 status 0
-ir 83d3c81a63df5fe5
+ir 36a15d7c4a1eb085
 
-== build guide/guide-13-modules-L765/main.kl x86_64-linux -g
+== build guide/guide-13-modules-L860/main.kl x86_64-linux -g
 status 0
-ir 5ca85d6b7afdbed3
+ir 3b72edefb516744b
 
-== build guide/guide-13-modules-L811/main.kl x86_64-linux
+== build guide/guide-13-modules-L906/main.kl x86_64-linux
 status 1
-err| guide-13-modules-L811/main.kl:1:5: error: `tools_more` is a part of module `tools`, not a module: it can't be used on its own
+err| guide-13-modules-L906/main.kl:1:5: error: `tools_more` is a part of module `tools`, not a module: it can't be used on its own
 err| 1 | use tools_more;
 err|   |     ^^^^^^^^^^
-err| guide-13-modules-L811/tools_more.kl:1:1: note: `guide-13-modules-L811/tools_more.kl` starts with `part of tools;`
+err| guide-13-modules-L906/tools_more.kl:1:1: note: `guide-13-modules-L906/tools_more.kl` starts with `part of tools;`
 err| 1 | part of tools;
 err|   | ^^^^^^^^^^^^^^
 err|   = help: write `use tools;`: a part's items are its module's
 err| 1 error found
 
-== build guide/guide-13-modules-L94/main.kl x86_64-linux
+== build guide/guide-13-modules-L95/main.kl x86_64-linux
 status 1
-err| guide-13-modules-L94/main.kl:4:17: error: the function `code` is private to module `vault`
+err| guide-13-modules-L95/main.kl:4:17: error: the function `code` is private to module `vault`
 err| 4 |     print(vault.code(), "\n");
 err|   |                 ^^^^
-err| guide-13-modules-L94/vault.kl:1:4: note: `code` is declared here, without `pub`
+err| guide-13-modules-L95/vault.kl:1:4: note: `code` is declared here, without `pub`
 err| 1 | fn code() -> i64 { 42 }
 err|   |    ^^^^
-err|   = help: if other modules should use it, add `pub` in guide-13-modules-L94/vault.kl: `pub fn code`
+err|   = help: if other modules should use it, add `pub` in guide-13-modules-L95/vault.kl: `pub fn code`
 err| 1 error found
 
 == build guide/guide-14-programs-on-linux-L145.kl klausscpu-linux
@@ -7743,83 +7783,83 @@ ir 9a1518789aaac01d
 status 0
 ir e22efdbc1c72f949
 
-== build guide/guide-21-reference-L1309.kl klausscpu-linux
+== build guide/guide-21-reference-L1311.kl klausscpu-linux
 status 0
-ir 4e304221ab10d635
+ir 1cb49d884e3e9dd8
 
-== build guide/guide-21-reference-L1309.kl klausscpu-linux --checked
+== build guide/guide-21-reference-L1311.kl klausscpu-linux --checked
 status 0
-ir c3f8ba2a06370790
+ir 0820d09e3075bb35
 
-== build guide/guide-21-reference-L1309.kl klausscpu-linux -g
+== build guide/guide-21-reference-L1311.kl klausscpu-linux -g
 status 0
-ir d667ae60f4930fe6
+ir 33d4bf39e5a3f2a2
 
-== build guide/guide-21-reference-L1309.kl x86_64-linux
+== build guide/guide-21-reference-L1311.kl x86_64-linux
 status 0
-ir a463ed8c5a025b23
+ir 1bc3aee14726278e
 
-== build guide/guide-21-reference-L1309.kl x86_64-linux --checked
+== build guide/guide-21-reference-L1311.kl x86_64-linux --checked
 status 0
-ir 3ae88cf71d195ffe
+ir 774af19a4f95b2cb
 
-== build guide/guide-21-reference-L1309.kl x86_64-linux -g
+== build guide/guide-21-reference-L1311.kl x86_64-linux -g
 status 0
-ir 934decb7c84f0428
+ir 24a3d41ec5aa27ac
 
-== build guide/guide-21-reference-L1562.kl x86_64-linux
+== build guide/guide-21-reference-L1565.kl x86_64-linux
 status 1
-err| guide-21-reference-L1562.kl:8:13: error: mismatched types for `+`: i32 and i64 (convert one with `as`)
+err| guide-21-reference-L1565.kl:8:13: error: mismatched types for `+`: i32 and i64 (convert one with `as`)
 err| 8 |     let c = a + b;
 err|   |             ^^^^^
-err| guide-21-reference-L1562.kl:10:5: error: cannot assign to `n`, which is not declared with `var`
+err| guide-21-reference-L1565.kl:10:5: error: cannot assign to `n`, which is not declared with `var`
 err| 10 |     n = 2;
 err|    |     ^
-err| guide-21-reference-L1562.kl:9:9: note: `n` is declared here; use `var` to make it mutable
+err| guide-21-reference-L1565.kl:9:9: note: `n` is declared here; use `var` to make it mutable
 err| 9 |     let n = 1;
 err|   |         ^
-err| guide-21-reference-L1562.kl:11:21: error: literal 256 is out of range for u8 (0..=255)
+err| guide-21-reference-L1565.kl:11:21: error: literal 256 is out of range for u8 (0..=255)
 err| 11 |     let small: u8 = 256;
 err|    |                     ^^^
-err| guide-21-reference-L1562.kl:12:5: error: non-exhaustive match: `i64.MIN..=0`, `2..=i64.MAX` not covered
+err| guide-21-reference-L1565.kl:12:5: error: non-exhaustive match: `i64.MIN..=0`, `2..=i64.MAX` not covered
 err| 12 |     match n {
 err|    |     ^
 err|   = note: add arms for them, or a `_` arm
-err| guide-21-reference-L1562.kl:15:5: error: `add` takes 2 arguments but 1 was given
+err| guide-21-reference-L1565.kl:15:5: error: `add` takes 2 arguments but 1 was given
 err| 15 |     add(1);
 err|    |     ^^^^^^
-err| guide-21-reference-L1562.kl:3:4: note: the function is declared here
+err| guide-21-reference-L1565.kl:3:4: note: the function is declared here
 err| 3 | fn add(a: i32, b: i32) -> i32 { a + b }
 err|   |    ^^^
-err| guide-21-reference-L1562.kl:16:11: error: unknown name `undefined_name`
+err| guide-21-reference-L1565.kl:16:11: error: unknown name `undefined_name`
 err| 16 |     print(undefined_name);
 err|    |           ^^^^^^^^^^^^^^
-err| guide-21-reference-L1562.kl:17:14: error: cannot take the address of a temporary value; store it in a `var` first
+err| guide-21-reference-L1565.kl:17:14: error: cannot take the address of a temporary value; store it in a `var` first
 err| 17 |     let r = &5;
 err|    |              ^
-err| guide-21-reference-L1562.kl:18:18: error: mismatched types: expected i32, found str
+err| guide-21-reference-L1565.kl:18:18: error: mismatched types: expected i32, found str
 err| 18 |     let s: i32 = "text";
 err|    |                  ^^^^^^
-err| guide-21-reference-L1562.kl:19:13: error: missing field `y` in `P` literal
+err| guide-21-reference-L1565.kl:19:13: error: missing field `y` in `P` literal
 err| 19 |     let q = P { x: 1 };
 err|    |             ^^^^^^^^^^
-err| guide-21-reference-L1562.kl:20:24: error: `if` without `else` can't produce a value (found i64)
+err| guide-21-reference-L1565.kl:20:24: error: `if` without `else` can't produce a value (found i64)
 err| 20 |     let v = if n > 0 { 1 };
 err|    |                        ^
-err| guide-21-reference-L1562.kl:21:5: error: unknown function `nope`
+err| guide-21-reference-L1565.kl:21:5: error: unknown function `nope`
 err| 21 |     nope();
 err|    |     ^^^^
-err| guide-21-reference-L1562.kl:22:21: error: comparison operators cannot be chained (`<` after `<`); use parentheses
+err| guide-21-reference-L1565.kl:22:21: error: comparison operators cannot be chained (`<` after `<`); use parentheses
 err| 22 |     let bad = 3 < 4 < 5;
 err|    |                     ^
-err| guide-21-reference-L1562.kl:23:13: error: unknown name `Dir`
+err| guide-21-reference-L1565.kl:23:13: error: unknown name `Dir`
 err| 23 |     let t = Dir.North;
 err|    |             ^^^
-err| guide-21-reference-L1562.kl:24:13: error: cannot cast str to bool (`as` converts between integers and f64, bools and C-like enums to integers, and integers to bools and C-like enums)
+err| guide-21-reference-L1565.kl:24:13: error: cannot cast str to bool (`as` converts between integers and f64, bools and C-like enums to integers, and integers to bools and C-like enums)
 err| 24 |     let u = "1" as bool;
 err|    |             ^^^^^^^^^^^
 err|   = note: `as` also makes a raw pointer of the same type from a view or an owner (`p as *raw T`, `xs as []raw T`), and, in `unsafe`, a view or owner back from one; and a raw pointer of any type from another (`p as *raw u8`)
-err| guide-21-reference-L1562.kl:25:21: error: mismatched types: expected [3]i64, found [2]i64
+err| guide-21-reference-L1565.kl:25:21: error: mismatched types: expected [3]i64, found [2]i64
 err| 25 |     let w: [3]i64 = [1, 2];
 err|    |                     ^^^^^^
 err| 15 errors found
