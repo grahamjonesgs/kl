@@ -1,0 +1,24 @@
+// The same in a handler, by a helper.
+struct D { x: u8 }
+
+shared var n: u8 = 0;
+
+impl Drop for D {
+    fn drop(var self) { wait until n > 200; }
+}
+
+fn step() {
+    let d = D { x: 1 };
+    n += d.x;
+}
+
+every 1 ms { step(); }
+
+fn main() {
+    print(n);
+}
+
+// error: wait_in_drop_handler.kl:7:25: error: this `wait until` can never end: it runs in the `every` handler, with interrupts off
+// error: wait_in_drop_handler.kl:11:9: note: `D.drop` runs when `d` is dropped, in `step`
+// error: wait_in_drop_handler.kl:15:14: note: `step` is called from the `every` handler here
+// error: = note: only an interrupt handler (or `every`) can end the wait

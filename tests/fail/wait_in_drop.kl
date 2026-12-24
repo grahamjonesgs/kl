@@ -1,0 +1,41 @@
+// A wait that only a handler ends, in a `Drop` that runs in `critical`: it
+// would hang. Dropped outside `critical` it is fine (`Late`).
+struct D { x: u8 }
+struct E { x: u8 }
+struct Late { x: u8 }
+
+shared queue q: [4]u8;
+shared var n: u8 = 0;
+
+impl Drop for D {
+    fn drop(var self) { wait until n > 200; }
+}
+
+impl Drop for E {
+    fn drop(var self) { let _ = wait q; }
+}
+
+impl Drop for Late {
+    fn drop(var self) { wait until n > 100; }
+}
+
+every 1 ms {
+    n += 1;
+    q.push(1);
+}
+
+fn main() {
+    critical {
+        let d = D { x: 1 };
+        let es = [E { x: 1 }, E { x: 2 }];
+    }
+    let late = critical { Late { x: 1 } };
+    print(late.x);
+}
+
+// error: wait_in_drop.kl:11:25: error: this `wait until` can never end: it runs inside `critical`, where interrupts are off
+// error: wait_in_drop.kl:29:13: note: `D.drop` runs when `d` is dropped, in the main program
+// error: = note: only an interrupt handler (or `every`) can end the wait
+// error: wait_in_drop.kl:15:33: error: this `wait` can never end: it runs inside `critical`, where interrupts are off
+// error: wait_in_drop.kl:30:13: note: `E.drop` runs when `es` is dropped, in the main program
+// error: = note: only an interrupt handler (or `every`) can end the wait

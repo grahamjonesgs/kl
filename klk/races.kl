@@ -112,12 +112,14 @@ struct RaceFacts {
     lnames: [dyn]String,
     uses: [dyn]Use,
     waits: [dyn]QueueWait,
+    /// Every wait that only a handler ends (`Facts.waits`).
+    sleeps: [dyn]Wait,
     links: [dyn]Link,
     ops: [dyn]Op,
 }
 
 fn new_race_facts() -> RaceFacts {
-    RaceFacts { held: 0, part_of: -1, ltys: [], lspans: [], lnames: [], uses: [], waits: [], links: [], ops: [] }
+    RaceFacts { held: 0, part_of: -1, ltys: [], lspans: [], lnames: [], uses: [], waits: [], sleeps: [], links: [], ops: [] }
 }
 
 // ---- races: the walk's records ----
@@ -664,6 +666,7 @@ fn races(p: *hir.Program, h: *const Hir, info: []const HInfo, out: *Diags) {
         block(h, &p.tys, &c, &x, p.funcs[f].body);
         resolve(p, h, &x);
         facts[f] = x.race.remove(0);
+        facts[f].sleeps = take(&x.waits);
         for l in facts[f].links.iter() {
             all.root(&todo, l.f);
         }
@@ -735,6 +738,7 @@ fn races(p: *hir.Program, h: *const Hir, info: []const HInfo, out: *Diags) {
             }
         }
     }
+    hung(p, info, fs, &all, hreach[..], roots[..], extern_[..], out);
     for r in found.iter() {
         let u = &fs[r.f].uses[r.u];
         let b = by[u.id];
@@ -755,6 +759,71 @@ fn races(p: *hir.Program, h: *const Hir, info: []const HInfo, out: *Diags) {
             d = d.note(None, format("it is a read, a change and a write, and the handler can run in between"));
         }
         out.push(path(p, d, &open, r.f, "the main program", ", outside `critical`"));
+    }
+}
+
+/// The waits that can never end which contexts.kl can't see, for it knows no drops: in a function that
+/// a drop (or another operation of a trait) runs in `critical`, in a handler, or in a program without
+/// a handler. (Only calls that surely come: `Link.sure`.)
+fn hung(p: *hir.Program, info: []const HInfo, facts: []const RaceFacts, all: *const Reach, hreach: []const Reach, roots: []const i64, extern_: []const bool, out: *Diags) {
+    var told: [dyn]u32 = [];
+    if p.handlers.len == 0 {
+        for f in 0..facts.len {
+            if all.seen[f] {
+                hung_in(p, facts, all, f, "the program has no interrupt handler or `every` to end it", "the main program", &told, out);
+            }
+        }
+    }
+    for k in 0..p.handlers.len {
+        let r = &hreach[2 * k];
+        for f in 0..facts.len {
+            if r.seen[f] {
+                hung_in(p, facts, r, f, format("it runs in ", info[k].what, ", with interrupts off")[..], info[k].what[..], &told, out);
+            }
+        }
+    }
+    let none: [dyn]i64 = [];
+    let main = reach_links(facts, roots, false, true, none[..], extern_);
+    var r = new_reach(facts.len);
+    var todo: [dyn]i64 = [];
+    for f in 0..facts.len {
+        if main.seen[f] {
+            for l in facts[f].links.iter() {
+                if l.held && l.sure {
+                    r.met(&todo, f, l);
+                }
+            }
+        }
+    }
+    var qi = 0;
+    while qi < todo.len {
+        let f = todo[qi];
+        qi += 1;
+        for l in facts[f].links.iter() {
+            if l.sure {
+                r.met(&todo, f, l);
+            }
+        }
+    }
+    for f in 0..facts.len {
+        if r.seen[f] {
+            hung_in(p, facts, &r, f, "it runs inside `critical`, where interrupts are off", "the main program", &told, out);
+        }
+    }
+}
+
+fn hung_in(p: *hir.Program, facts: []const RaceFacts, r: *const Reach, f: i64, why: str, root: str, told: *[dyn]u32, out: *Diags) {
+    for w in facts[f].sleeps.iter() {
+        if has_u32(told[..], w.span.lo) {
+            continue;
+        }
+        told.push(w.span.lo);
+        let d = if w.form == WaitForm.Until {
+            Diag.error(w.span, format("this `wait until` can never end: ", why))
+        } else {
+            Diag.error(w.span, format("this `wait` can ", w.form.can(), ": ", why))
+        };
+        out.push(path(p, d, r, f, root, "").note(None, format("only an interrupt handler (or `every`) can end the wait")));
     }
 }
 

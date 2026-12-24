@@ -26169,3 +26169,6 @@ checker, which goes by the field's number, touch them.
 - **m2**: `kl_irq_wait_until` sleeps on bare metal only if INT_VEC0 is set too.
 - **m3**: a wait's form is recorded (contexts.kl `WaitForm`); no text is searched.
 - **Not done**: after `wait ` completion doesn't list the queues first.
+- **A wait in a `Drop`** that `critical`, a handler or a program without a handler runs hung, and is an error
+  now (races.kl `hung`; `wait until` too, which klc accepted before HQ1). contexts.kl's check walks the program
+  before the drops are planned; this one uses races.kl's links, and only calls that surely come.
