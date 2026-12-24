@@ -1440,6 +1440,7 @@ fn front(pl: *Plan, marks: *[10]i64, parts: *CheckedParts, rt: *String) -> check
     // here, before the drop; a function body's expressions are gone even earlier, once the checker
     // has checked the function.)
     phase_note(ck.g.tree.exprs.note()[..]);
+    ck.g.tree.give_back();
     drop(take(&ck.g.tree));
     phase("ast");
     marks[0] = ck.diags.list.len;

@@ -1007,7 +1007,7 @@ impl Exprs {
         }
         // (Its pages go back to the system whether or not the C library
         // returns the block itself.)
-        spill.give_back(&self.chunks[c][0] as u64, self.chunks[c].len * size_of(Expr));
+        spill.give_back_table(self.chunks[c][..]);
         self.chunks[c] = [];
         self.gone += 1;
     }
@@ -1097,6 +1097,23 @@ impl Ast {
             range_ops: [],
             fors: [],
         }
+    }
+
+    /// Gives the big tables' pages back to the system, just before the tree is freed (pipeline.kl
+    /// `front`): the C library may keep the blocks (spill.kl `give_back`), and the rest of the run
+    /// would then sit on top of them.
+    pub fn give_back(self) {
+        for c in self.exprs.chunks.iter() {
+            spill.give_back_table((*c)[..]);
+        }
+        spill.give_back_table(self.ids[..]);
+        spill.give_back_table(self.stmts[..]);
+        spill.give_back_table(self.pats[..]);
+        spill.give_back_table(self.types[..]);
+        spill.give_back_table(self.blocks[..]);
+        spill.give_back_table(self.arms[..]);
+        spill.give_back_table(self.fors[..]);
+        spill.give_back_table(self.params[..]);
     }
 
     /// A list of the ids `v`.
