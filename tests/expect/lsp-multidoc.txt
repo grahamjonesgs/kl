@@ -583,13 +583,13 @@ blk 0 5aad80dd4551 c6cb56c6b0b5
 
 == multidoc corpus tests/klctest/folders/main.kl modules-first
 status 0
-msgs 33 ceab8a854d1adb96
-blk 0 851e45a0d8f6 2d4f06a2ebce ed7242a021a4
+msgs 33 93fd8e33dc89f844
+blk 0 335a24ede493 f193cc4a0633 ed7242a021a4
 
 == multidoc corpus tests/klctest/folders/main.kl program-first
 status 0
-msgs 28 83d2507515772df1
-blk 0 a420d5fb6a56 251a5ec091ce
+msgs 28 499bc8de6180c0b8
+blk 0 e0ce7e2dbcfd 251a5ec091ce
 
 == multidoc corpus tests/klctest/modules/main.kl modules-first
 status 0
@@ -843,13 +843,13 @@ blk 0 0ce7a35e9796 8bc3705f9b30
 
 == multidoc corpus tests/run/folders/main.kl modules-first
 status 0
-msgs 51 0aaa6dddf4d77f64
-blk 0 09ddeb0f797c 3a53d8e68c4d 02af5faf998f 80406a05901c
+msgs 51 5b4e3f7a6ce14977
+blk 0 bdd84397a3f1 3a53d8e68c4d 685cba79ae96 80406a05901c
 
 == multidoc corpus tests/run/folders/main.kl program-first
 status 0
-msgs 45 610bb639aecc877a
-blk 0 e897de5e7abf e3776f979b40 c9ee8f48936c
+msgs 45 369df1a3bb1b1b0f
+blk 0 e897de5e7abf 98839796ca1f c9ee8f48936c
 
 == multidoc corpus tests/run/folders_names/main.kl modules-first
 status 0
@@ -1088,8 +1088,8 @@ blk 0 6f4a3f5688b9 f193e095003c 9c79cbf37b75 f4a3a1c3a867
 
 == multidoc corpus tests/run/traits_modules/main.kl program-first
 status 0
-msgs 45 a5f1b9a93a561ef0
-blk 0 52db42caf30f c5481782ea0f f6f45a7c3249
+msgs 45 9085a5d8166e0b41
+blk 0 52db42caf30f c946099058e9 f6f45a7c3249
 
 == multidoc corpus tests/run/traits_names/main.kl modules-first
 status 0
@@ -1098,8 +1098,8 @@ blk 0 07e30bcd563b 862f9b908337 4daf713e9c20 74c4e2b7df68
 
 == multidoc corpus tests/run/traits_names/main.kl program-first
 status 0
-msgs 45 da2dfad21e98453f
-blk 0 dc7907023807 c4df54fbb933 e2c7331585e0
+msgs 45 ca6c6f0e0ecdb848
+blk 0 dc7907023807 a8c6fea42143 e2c7331585e0
 
 == multidoc corpus tests/run/traits_shadow/main.kl modules-first
 status 0

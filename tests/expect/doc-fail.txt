@@ -993,7 +993,7 @@ tree| prog/geo/shapes.kl file 644 n1 b0c0f05b22e67c1f
 
 == doc tests/fail/folders_fixes/main.kl --fragment
 status 0
-tree| frag.html file 644 n1 c1279e1e1ff0461a
+tree| frag.html file 644 n1 2cfac55fd068c204
 tree| prog dir 755
 tree| prog/flat.kl file 644 n1 0438c35bf86a9b02
 tree| prog/geo dir 755
@@ -1004,7 +1004,7 @@ tree| prog/net/m.kl file 644 n1 aee436550dde9912
 
 == doc tests/fail/folders_header/main.kl --fragment
 status 0
-tree| frag.html file 644 n1 9652788baa89ecbf
+tree| frag.html file 644 n1 b799046b8d692773
 tree| prog dir 755
 tree| prog/geo dir 755
 tree| prog/geo_shapes.kl file 644 n1 dc5eee9d660c1f0e
@@ -1024,7 +1024,7 @@ err|   = help: rename `prog/os.kl` (a module is named after its file)
 err| 1 error found
 tree| prog dir 755
 tree| prog/geo dir 755
-tree| prog/main.kl file 644 n1 5bfd671d2cd5dad8
+tree| prog/main.kl file 644 n1 5fe8438ea7fd40f9
 tree| prog/os.kl file 644 n1 fd24157a7149d78e
 tree| prog/geo/a.kl file 644 n1 53c34b53699c2397
 tree| prog/geo/b.kl file 644 n1 005cd08e7949cf2e
@@ -1058,7 +1058,7 @@ tree| prog/geo/b.kl file 644 n1 005cd08e7949cf2e
 
 == doc tests/fail/folders_link/main.kl --fragment
 status 0
-tree| frag.html file 644 n1 f0a7ce02dc56c702
+tree| frag.html file 644 n1 c778f167ce032b44
 tree| prog dir 755
 tree| prog/geo dir 755
 tree| prog/link dir 755
@@ -1109,7 +1109,7 @@ tree| prog/geo/traits.kl file 644 n1 300c0650e9e3c6e1
 
 == doc tests/fail/folders_pubfields/main.kl --fragment
 status 0
-tree| frag.html file 644 n1 696b2b534fc7ac66
+tree| frag.html file 644 n1 2dbad923ff1df2c3
 tree| prog dir 755
 tree| prog/geo dir 755
 tree| prog/main.kl file 644 n1 f805139441ca6ac4
@@ -9119,7 +9119,7 @@ tree| prog/shared_updates_fixes.kl file 644 n1 d727acc236514629
 
 == doc tests/fail/shared_updates_folders/main.kl --fragment
 status 0
-tree| frag.html file 644 n1 b8278507e0bd0864
+tree| frag.html file 644 n1 db291e7ebc271f17
 tree| prog dir 755
 tree| prog/geo dir 755
 tree| prog/main.kl file 644 n1 b2c678b2df050e09

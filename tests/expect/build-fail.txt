@@ -4673,10 +4673,7 @@ err| 1 | use super.os;
 err|   |     ^^^^^^^^
 err|   = note: an item's name, `os.x`, must say which module it is in, so a program can't have both
 err|   = help: rename `tests/fail/folders_library/os.kl` (a module is named after its file)
-err| tests/fail/folders_library/geo/b.kl:4:15: error: mismatched types: expected i64, found str
-err| 4 |     os.eprint("hi\n");
-err|   |               ^^^^^^
-err| 2 errors found
+err| 1 error found
 
 == build tests/fail/folders_library2/main.kl
 status 1

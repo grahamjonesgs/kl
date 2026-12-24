@@ -24968,6 +24968,8 @@ byte-identical, before and after. They hold no generic closure: a frozen probe
 
 ### 149.4 The language server until MF2
 
+(§162 has what MF2 made of it: completion of paths and rename across folders.)
+
 Hover, definition, references, symbols, diagnostics and quick fixes work by position and module, and
 work on folders. What else changed:
 
@@ -24986,7 +24988,7 @@ work on folders. What else changed:
   and links to folders are left out; the nearest folders are read first. The `use`s are read from the
   tokens, so a syntax error hides none. Names no folder reaches rename as before.
 - The limit: 10,000 files or 50,000 folders (4,000 before int20: a checkout with an old build
-  output of 7,000 folders refused every such rename). Past it the rename is refused if a `use` by a path was
+  output of 7,000 folders refused every such rename; 100,000 since MF2, §162.1). Past it the rename is refused if a `use` by a path was
   seen among those read or open; with none seen it goes ahead, as before MF1.
 
 ### 149.5 Departures from the design, and limits
@@ -24997,8 +24999,7 @@ work on folders. What else changed:
 - A list binds the module as well (`use net.util.{send};` binds `util`), as before, so two folders'
   `util` can't both have lists: one needs `use net.util as net_util;` and qualified names. The error's
   help says so.
-- `klc doc` names a page geo_shapes.html (`geo_shapes-module.html` beside a geo_shapes.kl), not
-  geo.shapes.html; grouping the index by folder, and a link written `[shapes.Rect]`, are MF2's.
+- `klc doc` named a page geo_shapes.html, not geo.shapes.html, until MF2 (§162.3).
 - A C header names a struct by its key with `_`: `geo.shapes.Rect` is `geo_shapes_Rect`, and so is a
   `Rect` of a module geo_shapes.kl. Both in one library's interface are an error naming the two
   (cheader.kl `Gen.clash`); the names themselves are as before.
@@ -26094,3 +26095,144 @@ and the other heavy gates; they come after int20 is on main.
 
 **Found, not changed**: a `--leak-check` klc leaves 3 allocations on four of the sampled programs
 (tests/run/autodrop_in_flight, autodrop_temps, closures_drop, lt2u_w11_wrap_drop_alive). int20's does too.
+
+## 162. MF2: folders in the language server, `klc doc` and the grammars (2026-12-24)
+
+Built to the module folders' design, parts B and C, on MF1 (§149).
+
+### 162.1 Rename across folders
+
+A rename of a module's item changes it in every folder that uses it. lsp_rename.kl `users_of` starts
+as the rename did (the `.kl` files beside the declaring file, and the open documents), then adds the
+folder of each file whose `use` by a path (`far_uses`, MF1's search) names the declaring file or one
+that reaches it by the module graph, and again until no folder is new: a use of a use is found, from
+folder to folder. The rest is as before: `choose` picks the programs and the modules no program
+loads, each is analysed, renamed in and checked again with the edits. A program's own item is renamed
+in another folder's file that uses the program as a module (`far_used`).
+
+- **Where it looks** (`scan_roots`, `far_uses`). First the project: the directory above the file with a `.git`,
+  or the highest of the client's folders that holds the file, the higher of the two; with neither, the highest one
+  above with a `.kl` file. Then the client's other folders. Last, with no `.git`, the folders beside the project
+  by §149.4's rule: tests/ beside an opened src/ is often the same program, but may be another project. A client
+  that names no folder: the open documents' own directories too, not what is below them (one may be a home directory).
+- **The limits**: 400 `.kl` files in all the folders that use the module (`MAX_SCAN`, was one folder's);
+  10,000 `.kl` files or 100,000 folders in the project, and in each other folder of the client's. Past them the
+  rename is refused, naming the folder and the limit. (MF1's 4,000 folders were too few: a checkout with a build's
+  target/ has 7,362, and an empty folder costs next to nothing to read.) Nothing is skipped by its name but `.x`. The design would
+  have it go on with what was found and say so; an answer to a rename can't carry a warning, and the
+  files left out would be broken unseen. As before, a search cut short with no `use` by a path seen goes ahead,
+  so one that comes later is missed: it takes over 10,000 files nearer than it. A notice (`window/showMessage`)
+  says that the search was cut short, with the edits.
+- **A folder beside the project stops nothing**: 2,000 files and 4,000 folders are read of each, all of them
+  level by level, the nearest first, up to 10,000 files and 50,000 folders in all of them, and what is past that is
+  left out. A user of the module there is missed; a notice names the first such folder, once for a project in a session.
+- **Which folders are beside the project** (`beside_has_kl`): those of the folder above it, or else of the one
+  above that, if one of them has a `.kl` file at most four folders down (tests/unit/geo/more/t.kl beside src/; two
+  in §149.4). After 4,000 folders with none, it isn't known: both are read, within the limits above, and the
+  notice says what wasn't. `/` is never the folder above, since anyone's files are in /tmp: with /src and
+  /tests in a container, open both. A program further down is missed, unseen, unless a `.git` or a client's folder
+  holds both.
+- **Not searched**: folders named `.x` (.ci/t.kl), and links to folders; and with a `.git` in the file's own tree
+  and no client's folder above it, what is outside it (the program that has a submodule). A link to the changed
+  file itself is found, with the files beside the link.
+- **A broken `use`** (`use super.lib x;`, `usee super.x;`) in the project, whose words lead to the module's
+  file or its folder, in a file whose code names the module, or to the file of a module that loads it: the rename
+  is refused, as for a file beside the module. (Only then: one broken file in tests/ would else refuse every
+  rename of a namesake.) A misspelled `use` with no `super` isn't seen.
+- **An `impl`'s method** is searched for from its trait's file, not from the `impl`'s. This changes
+  programs with no folder: F2 on `area` in one program's `impl` missed another program beside it with
+  an `impl` of its own of the same trait, which no longer built. From the trait's file it was right.
+- A file in another folder is named by its path in a refusal, as names repeat between folders.
+- **Still out of reach**: with no `.git` and no client's folder, a file in a folder that is neither
+  near nor beside an open document (a/b/lib/x.kl renamed, c/d/app/main.kl closed). Nothing says the
+  two belong together; a wider search would read a home directory whole.
+
+#### The time it takes
+
+A rename of `parent` in klk/paths.kl, in a checkout with 7,447 folders, took 42 s on a busy machine, and
+the server stops a request at 60 s. The phases (the optimised klc, load about 36; two programs use the
+module, main.kl and tools.kl):
+
+| phase | before |
+|---|---|
+| the document's own analysis | 0.07 s |
+| walking the folders, reading, looking for `use`s | 0.21 s |
+| the module graph | 0.17 s |
+| the two programs' analyses | 11.1 s |
+| parsing every file again | 0.28 s |
+| the uses and the edits | **15.0 s** |
+| the names not checked | 0.31 s |
+| the two edited programs' analyses, and comparing | 12.1 s |
+
+- **`shorthands`** compared every use of a local with every use of a field: now two sorted lists, walked once
+  (`in_both`), and only when a field or a local is renamed, as it is read only then.
+- **The programs' analyses before the edits stop after the names** (`probe_names`, pipeline.kl
+  `NAMES_ONLY`): about four fifths of an analysis is the ownership, borrow and instance checks, which add no use
+  to the index. Their errors were only counted, to see that the edits add none. If the edited program, still
+  checked in full, has no error there is nothing to compare; if it has one, the program before the edits is
+  analysed in full then (`in_full`) and compared as before. A program with an error found by then isn't
+  stopped.
+
+On a quieter machine (load 6 to 10), twice each: 20.0 and 18.8 s before, 11.3 and 11.5 s with the first, **7.8
+and 8.6 s** with both. What is left is the two full analyses of the edited programs (about 6 s). Checking the two
+at once, in two processes, would be the next step; not now.
+
+### 162.2 Completion
+
+lsp_complete.kl `use_path_names`. After `use `: the files beside, now the folders with a `.kl` file
+in them (at most three levels down) as `folder (geo)`, `super` where the folder above
+has a `.kl` file or another folder with one, and klc's libraries. After `use geo.` or `use super.`: that
+folder's modules and folders. After a path that names a module, `use shapes.`, its `pub` items, each
+inserted as the list a `use` takes: `Rect` gives `use shapes.{Rect}`. (MF1 had made that empty: the
+item by itself would be a file shapes/Rect.kl.) A program goes up as a module does: `use super.src.util;`
+in tests/t.kl.
+
+A file added, moved or removed needs nothing new: an analysis records each path it looked for, found
+or not, with its folder (§89), and is made again when one changes. tests/lsp/mod.rs `folders_paths` holds that.
+
+### 162.3 `klc doc`
+
+A module's page is geo.shapes.html. Its other files count as taken too (`page_files`): the source of
+`geo.shapes` is geo.shapes.kl.html, which is also the page a geo/shapes/kl.kl would have, so that one
+is geo.shapes.kl-module.html. The index and the sidebar list the modules with no folder first, then
+each folder's under `geo/`. In a doc comment a module is named by the word the file has for it
+(`shapes.Rect` with `use geo.shapes;`, an `as` name, a module's own last word in itself) or in full. The
+pages of a program with no folder and no `as` are the same bytes.
+
+### 162.4 The rest
+
+- **The grammars** (VS Code's and Vim's) colour `super` in a `use`'s path as a keyword.
+- **N3 of MF1's review**: after "two modules are called `os`", `os.eprint` in the refused file gave a second error,
+  about the other `os`'s item. The names so refused go from the loader to merge.kl (`Loaded.shared`,
+  `Merger.refused`), and `os.x` there names nothing. A `use` refused for a cycle still finds what it
+  found: rename and references in modules_cycle rely on it.
+- `Loaded.shared` is used by merge.kl but has no `pub`: the committed seed doesn't know a field's `pub` (it
+  is seed 2, older than PF1), so it is for pf3's conversion to add.
+- **lspgold.py** leaves a `use`'s folders and `super` out of a digest, as it does the files beside the
+  document (`no_modules`), so a folder added to tests/run changes no record there. What it leaves out it checks: the folders
+  and `super` against the disk (`folders_problem`, `super_problem`; lspgold_test.py). A folder's own listing (`use geo.`) is kept.
+
+### 162.5 The stored answers
+
+93 records, on int20 300cb5c9. Each was asked of int20's klc too, whose answer is the old record, so each
+change is MF2's.
+
+| records | cause |
+|---|---|
+| 26 changed, 2 new (sessions folders_complete, live and not) | completion after `use X.` gives X's items; it gave nothing (162.2) |
+| 12 | a rename that was refused because a file in another folder uses the module (162.1) |
+| 5 | both of these |
+| 3 | the same rename, now refused for an error in one of the files |
+| 4 | completion at a `use` offers the folders and `super`, in a session kept whole (one of them the first cause too). lib/prelude.kl and lib/slice.kl are such: a library file's list has no libraries of klc's, so it is kept |
+| 1 (`gen tests/fail/folders_library`) | N3's second error is gone (162.4), and the first cause |
+| 2 (open_documents_in_order_of_their_uris) | the refusal names a file in another folder by its path |
+| 2 (`multidoc corpus`, traits_modules and traits_names, program first) | an `impl`'s method is searched for from its trait's file: the open main.kl calls it and has an error by then, so the rename is refused; it was left out unseen |
+| 4 (`fault gen tests/fail/modules_borrow`, `probe:N`) | that program has a borrow error, so rename analyses it in full after the edits (162.1): one probe more, and the Nth is in another request |
+| 30 `doc` | `klc doc` of 12 programs with folders: a module's page is geo.shapes.html (162.3) |
+| 1 `build` | N3, as above |
+| 1 frozen `fmtmut` | the text of tests/fail/folders_library/main.kl changed; int20's klc gives the same |
+
+The server's jobs compared: 2,364 of 5,873, all those that complete after `use X.` or `use` in lib/, have a module of
+their own, rename, or open several documents, and 800 at random of the others. One of the first 300 at random differed
+(lib/prelude.kl); lib/'s and the programs' with modules were added for it, and none of the next 500 did. `klc doc`'s
+jobs were all compared. The whole runs are the next integration's.

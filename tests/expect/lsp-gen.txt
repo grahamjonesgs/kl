@@ -621,8 +621,8 @@ tree 0 e3b0c44298fc1c14
 
 == gen lib/prelude.kl
 status 0
-msgs 129 216b68d0792b00eb
-blk 0 00bbd6b4a871 835fa27bb191 1aa77697fd08 2124b5ba819b b2a3d67231ca 7618d3f008c8 fcd824a5e1e7 bf317ec544d3
+msgs 129 86f04934ec4d3392
+blk 0 00bbd6b4a871 835fa27bb191 1aa77697fd08 2124b5ba819b b2a3d67231ca 7618d3f008c8 fcd824a5e1e7 b2651735568e
 blk 8 6f7ca26798e1
 tree 4 2d4d65917f28eedb
 
@@ -641,8 +641,8 @@ tree 4 be3fbe7d6bd34815
 
 == gen lib/slice.kl
 status 0
-msgs 133 59ce4ac9cfcc3bbb
-blk 0 d09d2c1b9602 e317fdd77f6b 6befaacc4d31 15e3fffca04f 68b400c94031 bcb66fe268cb c78745294197 66d6ee630717
+msgs 133 80e51fb63b0141ae
+blk 0 d09d2c1b9602 e317fdd77f6b 6befaacc4d31 15e3fffca04f 68b400c94031 bcb66fe268cb c78745294197 f4f34d96df27
 blk 8 5f5148dcd741
 tree 4 b4069d71341eb5be
 
@@ -738,8 +738,8 @@ tree 0 e3b0c44298fc1c14
 
 == gen tests/debug/folders/main.kl
 status 0
-msgs 116 9aca5a02b3294c00
-blk 0 5d24dcf150e8 c01fe0b76fb6 b4ac54183806 8136b6e9b05e bc940b65e188 96e891e5461f 367dfd91a306 ca967497f387
+msgs 116 10b8e7e559182f54
+blk 0 8218c670c846 c01fe0b76fb6 b4ac54183806 f719b9ed0234 bc940b65e188 96e891e5461f 367dfd91a306 ca967497f387
 tree 0 e3b0c44298fc1c14
 
 == gen tests/debug/generics/main.kl
@@ -930,8 +930,8 @@ tree 4 f917fa4f23c44931
 
 == gen tests/fail/atomic_own_ordering/main.kl
 status 0
-msgs 117 d787993ab700cade
-blk 0 a67fef5526b4 a1f80d832b96 e03d8261d6dc 24e275e20fed c28db3f97af1 d301de7d42ed b3092db6e945 d2c39d6392e6
+msgs 117 f42dffa70e4478cf
+blk 0 97cdb3291a74 a1f80d832b96 e03d8261d6dc 24e275e20fed c28db3f97af1 d301de7d42ed b3092db6e945 d2c39d6392e6
 tree 0 e3b0c44298fc1c14
 
 == gen tests/fail/autodrop_drop_type.kl
@@ -1574,8 +1574,8 @@ tree 0 e3b0c44298fc1c14
 
 == gen tests/fail/ffi_builtin_names.kl
 status 1
-msgs 117 7e5577784632414a
-blk 0 962aa54f7174 5cbd711738e2 ffa3a97a8fb6 a8aa02ae2a71 b82c5567ce6f f7035fa06f84 29f9e6c1b803 411088a84da6
+msgs 117 b49c36c4cb677fe7
+blk 0 14e0f1507ae9 5cbd711738e2 ffa3a97a8fb6 a8aa02ae2a71 b82c5567ce6f f7035fa06f84 29f9e6c1b803 411088a84da6
 tree 4 39e927f98ad13e16
 
 == gen tests/fail/ffi_calls.kl
@@ -1752,35 +1752,35 @@ tree 0 e3b0c44298fc1c14
 
 == gen tests/fail/folders_clash/main.kl
 status 1
-msgs 193 5feca5fe9d62e135
-blk 0 2076359ebb85 ccc7161e0011 2241c3d57cfe 82e705e980e2 60c45450f51f 1ef59a87669a ac7fbf808248 c74c93fd1f19
-blk 8 8264ceaf1f4c c77378c7fb7b c5de790616cd 2ad1c7ee261d a6b28c15cc40
+msgs 193 7c2473ba5f202efb
+blk 0 688abc2b51a1 ccc7161e0011 242cbbbac3e1 82e705e980e2 60c45450f51f 1ef59a87669a ac7fbf808248 c74c93fd1f19
+blk 8 8264ceaf1f4c 9a52fac3b6c7 c5de790616cd 2ad1c7ee261d a6b28c15cc40
 tree 0 e3b0c44298fc1c14
 
 == gen tests/fail/folders_cycle/main.kl
 status 0
-msgs 114 0499606653fbcbbd
-blk 0 73539f78cf81 04a0061891ee f0b61a91bc2a f568cad72e6c 282d47616922 16a6dc972027 7fc6387e29f2 422e71b5021b
+msgs 114 95960aadc3d81ce2
+blk 0 9b3686ec4bde 04a0061891ee f0b61a91bc2a f568cad72e6c 808c7fc378b3 16a6dc972027 7fc6387e29f2 422e71b5021b
 tree 0 e3b0c44298fc1c14
 
 == gen tests/fail/folders_fields/main.kl
 status 0
-msgs 144 f9359981e0f7337c
-blk 0 ada076b32351 1a4a7c980b98 782f1d4a7c83 cb4add776352 9807aa4f0d7b fbafe548ff40 6c3bbee5d0d0 a70823b71d4f
+msgs 144 c849df07f11fd5c2
+blk 0 ada076b32351 1a4a7c980b98 782f1d4a7c83 cb4add776352 efdb65ab41fc fbafe548ff40 6c3bbee5d0d0 a70823b71d4f
 blk 8 f58ce6a08a71
 tree 0 e3b0c44298fc1c14
 
 == gen tests/fail/folders_fields/main.kl with klc-env
 status 0
-msgs 144 4145ca614106eb20
-blk 0 c269fc399ec8 1a4a7c980b98 782f1d4a7c83 f70ef2483cdb 59ad00429774 a4432d11686c 290e87d1fb25 a09013d2bc16
+msgs 144 eb2de056e96f936e
+blk 0 c269fc399ec8 1a4a7c980b98 782f1d4a7c83 f70ef2483cdb 43fd9c5819cf a4432d11686c 290e87d1fb25 a09013d2bc16
 blk 8 5b00b8b0f2b3
 tree 0 e3b0c44298fc1c14
 
 == gen tests/fail/folders_fixes/main.kl
 status 0
-msgs 156 3a67ecd990f8c32f
-blk 0 45c9e233b4d5 2f52c40789ca 353ef6f8c928 42ef566144e3 4d455364c64e 8f0de55ce5b5 cfb24d713271 7bb326dcd676
+msgs 156 3ab7d3d209f7867b
+blk 0 45c9e233b4d5 2f52c40789ca 353ef6f8c928 42ef566144e3 49d227a8198b 8f0de55ce5b5 cfb24d713271 7bb326dcd676
 blk 8 bfd50ab4535b e3eb9c25af27
 tree 4 f7d1cea41fd56ff6
 
@@ -1793,21 +1793,21 @@ tree 0 e3b0c44298fc1c14
 
 == gen tests/fail/folders_library/main.kl
 status 0
-msgs 117 031e05a4795a6bf1
-blk 0 b07427ca3c92 c5151d6d5d3c 363c4d804422 2c24415fdff5 a214629ae7d3 3af7b21a4a27 4ebe7ee22783 3ff2df5a455d
+msgs 117 19d3bee63d45c5d8
+blk 0 a5cf54dd2c1f c5151d6d5d3c 363c4d804422 e6b6adfe6149 7db23c59534c aed631dac470 2cfe5f4174cf 3ff2df5a455d
 tree 0 e3b0c44298fc1c14
 
 == gen tests/fail/folders_library2/main.kl
 status 0
-msgs 130 50d41938b9d1258f
-blk 0 0607c1160fb4 27510f2f82ce eb7fbd6dd509 8cd1ec1db540 ab94a12dc1df 1ca7f0688a40 57bf968ad268 074c5da16290
+msgs 130 ae11bd8f06fe5fce
+blk 0 04d96328a0f8 27510f2f82ce eb7fbd6dd509 d600f9e8c505 ab94a12dc1df 1ca7f0688a40 57bf968ad268 074c5da16290
 blk 8 c15b8ac192d6
 tree 0 e3b0c44298fc1c14
 
 == gen tests/fail/folders_link/main.kl
 status 0
-msgs 99 00f0f257b339bf37
-blk 0 0132549f6dd0 264d96918a80 aeaafc5a7e71 b06985c6fad1 e0782eab89b7 ced6f799dd61 830282f9e176
+msgs 99 6d8ca3ec68fc2aa0
+blk 0 a7418c84b224 264d96918a80 aeaafc5a7e71 b06985c6fad1 e0782eab89b7 ced6f799dd61 830282f9e176
 tree 0 e3b0c44298fc1c14
 
 == gen tests/fail/folders_private/main.kl
@@ -1819,28 +1819,28 @@ tree 0 e3b0c44298fc1c14
 
 == gen tests/fail/folders_pubfields/main.kl
 status 1
-msgs 125 eed450b264e37a13
-blk 0 1a4221f3f8cd 00147746de78 e2e4eba45413 5b2aac43f9b2 6e578f08fb32 a4729f352c5d 15d2aebec8cf d2eb712fa349
+msgs 125 29f9a96ab0e837d3
+blk 0 bad518fc6419 00147746de78 e2e4eba45413 5b2aac43f9b2 6e578f08fb32 a4729f352c5d 15d2aebec8cf d2eb712fa349
 tree 0 e3b0c44298fc1c14
 
 == gen tests/fail/folders_pubfields/main.kl with klc-env
 status 1
-msgs 125 7671a4b061315b4d
-blk 0 3d2acbadb53d 1d8ce549a014 5fe3a1d19f80 4807e126d523 0f27ca5d011f 79f5ccdbe3bb b9e407d2a7da ee45ad47e6fc
+msgs 125 079735c3117e45e3
+blk 0 a499a38aa94d 1d8ce549a014 5fe3a1d19f80 4807e126d523 0f27ca5d011f 79f5ccdbe3bb b9e407d2a7da ee45ad47e6fc
 tree 0 e3b0c44298fc1c14
 
 == gen tests/fail/folders_syntax.kl
 status 0
-msgs 139 cbd04c964b847fb7
-blk 0 15cc42d3e365 430a340c706f 01dac9d7b888 a17e33d370c6 d84c7395f43b 957c367c950c fad4982d310c 181ecd788a83
+msgs 139 ae3d0ebfa6bcf34c
+blk 0 15cc42d3e365 430a340c706f e4976960e3c5 a17e33d370c6 d84c7395f43b 957c367c950c fad4982d310c 181ecd788a83
 blk 8 cbc41d8f072d
 tree 0 e3b0c44298fc1c14
 
 == gen tests/fail/folders_unknown/main.kl
 status 0
-msgs 196 c34745a7859ae9ba
-blk 0 5085e05e055c 2fdb58351b03 8264fcc5e228 cd4e5493c5db 13b609c8f264 802142b4981c 562f55645f74 261db407506f
-blk 8 470ea74615ae 0eca0ceedf29 7713658466ef c8caa3b33426 656f2d7275b7
+msgs 196 3ecea2842868ff7e
+blk 0 210dfe14a791 2fdb58351b03 030b19c13585 cd4e5493c5db d131d47b54ba 802142b4981c 562f55645f74 261db407506f
+blk 8 470ea74615ae 6146793e5931 7713658466ef c8caa3b33426 656f2d7275b7
 tree 0 e3b0c44298fc1c14
 
 == gen tests/fail/format_handler.kl
@@ -8009,8 +8009,8 @@ tree 4 071c5d8a0b3d2b07
 
 == gen tests/fail/modules_import_clash/main.kl
 status 0
-msgs 161 810a6da8667044a2
-blk 0 9b0205937b15 55d59942afbf b3c99ff291fd 32ff625caf0e 25c8d60a8948 e4c8edae0f14 b8a90fd5fc58 c7f6c21e5c23
+msgs 161 99f84006554ffd77
+blk 0 9b0205937b15 94bf7448e851 b3c99ff291fd 32ff625caf0e 25c8d60a8948 e4c8edae0f14 b8a90fd5fc58 c7f6c21e5c23
 blk 8 b8c759437530 4a3d8e904a9f 13af6a63a4f8
 tree 0 e3b0c44298fc1c14
 
@@ -8047,8 +8047,8 @@ tree 0 e3b0c44298fc1c14
 
 == gen tests/fail/modules_syntax.kl
 status 0
-msgs 114 d47f6842af49f18d
-blk 0 9183ce512778 d897daf489f2 9a4b2ffc6c22 7af23669fdca 3fef4fb46619 80a05f9a1f88 baf1b51ca1fd 827180d768d8
+msgs 114 e08043ddad878e78
+blk 0 2f92d704ee40 d897daf489f2 9a4b2ffc6c22 7af23669fdca 3fef4fb46619 80a05f9a1f88 baf1b51ca1fd 827180d768d8
 tree 0 e3b0c44298fc1c14
 
 == gen tests/fail/modules_unknown/main.kl
@@ -10058,8 +10058,8 @@ tree 0 e3b0c44298fc1c14
 
 == gen tests/fail/shared_updates_folders/main.kl
 status 1
-msgs 187 1e224501af1a92ff
-blk 0 b3e85efdf171 cc2ad659b923 c064a2b5f1f8 356db113caa2 83e3a887a77d 5d0cef900208 e8ab8436d43c 45689c4017dd
+msgs 187 f02372b438107133
+blk 0 5b49281d0a4c cc2ad659b923 c064a2b5f1f8 356db113caa2 83e3a887a77d 5d0cef900208 e8ab8436d43c 3565721d17b2
 blk 8 74b917b776e0 e816059a6bc2 b33e17b1547f 775d73f9d73f
 tree 0 e3b0c44298fc1c14
 
@@ -10752,8 +10752,8 @@ tree 4 d79193dae511ea2f
 
 == gen tests/fail/vareview_core_op35c.kl
 status 0
-msgs 182 36923e8126be6316
-blk 0 4d15b7cecb3f 8667d0ed3107 8b73ed5529e5 b37e496947b2 8349d7a9c5ff 4945c936037d eb179b44b590 ca40e6e53419
+msgs 182 40b923aff87e4f57
+blk 0 d2f6e3942a0a 8667d0ed3107 8b73ed5529e5 b37e496947b2 8349d7a9c5ff 4945c936037d eb179b44b590 ca40e6e53419
 blk 8 3190c7ba95c5 2c8188cfa451 43cd56181a15 01b959702704
 tree 6 a92fe3f3f784a72d
 
@@ -12902,8 +12902,8 @@ tree 0 e3b0c44298fc1c14
 
 == gen tests/klctest/folders/main.kl
 status 0
-msgs 115 4dcc73458481a3de
-blk 0 aaec9694cbb6 15428ce43203 3695fec1c7fe ed2d686d9ea7 1cc14a7ca77c 259977c5ae76 0a8c544e6319 5ce4f910b60b
+msgs 115 b5dd7a291c327424
+blk 0 2b7d62fd0b79 15428ce43203 3695fec1c7fe ed2d686d9ea7 1cc14a7ca77c 259977c5ae76 0a8c544e6319 5ce4f910b60b
 tree 0 e3b0c44298fc1c14
 
 == gen tests/klctest/modules/main.kl
@@ -12973,22 +12973,22 @@ tree 0 e3b0c44298fc1c14
 
 == gen tests/lsp/folders/main.kl
 status 1
-msgs 203 e4537d5797699e1c
-blk 0 539adc4e33f6 8f29fe0a32ad 90157b27025a 4dd6d903905e 99c267292343 23be41cb729d 1e44db91f091 f86e83e8a7d1
+msgs 203 4c6c44bf52ccb956
+blk 0 7a063d088de3 8f29fe0a32ad 90157b27025a 4dd6d903905e 99c267292343 23be41cb729d 1e44db91f091 f86e83e8a7d1
 blk 8 a891870c070d 09c79775ad01 a3ed8fa85361 5da2edf9fe92 bc6c47e3d157
 tree 0 e3b0c44298fc1c14
 
 == gen tests/lsp/folders_fields/main.kl
 status 0
-msgs 163 65840aed9125d8bb
-blk 0 d340c32816dd 7beb71dd2b98 d4d2e85fc7b3 5d614fa82fcf 1dda54a16981 52770c8e07a4 f561aecbc2ff a0b4b0a83712
+msgs 163 74616d4199b72bc5
+blk 0 d340c32816dd 7beb71dd2b98 d4d2e85fc7b3 5d614fa82fcf 1dda54a16981 4bcfc2f55267 f561aecbc2ff a0b4b0a83712
 blk 8 4038e2cd943f 6a835e8cb837 e1524444d9d9
 tree 0 e3b0c44298fc1c14
 
 == gen tests/lsp/folders_fields/main.kl with klc-env
 status 0
-msgs 163 a6b34169e1d17a6c
-blk 0 b50f6046012a 7beb71dd2b98 59ef857809b0 ba60802a5282 0397e10c1d04 da16b8c7d298 c10151a262ff c3a8fae51a98
+msgs 163 d4398c0cd234a856
+blk 0 b50f6046012a 7beb71dd2b98 59ef857809b0 ba60802a5282 0397e10c1d04 e7e1cededf31 c10151a262ff c3a8fae51a98
 blk 8 5ea1fa574103 46264bae8435 eac1d3edc5e5
 tree 0 e3b0c44298fc1c14
 
@@ -14858,34 +14858,34 @@ tree 0 e3b0c44298fc1c14
 
 == gen tests/run/folders/main.kl
 status 1
-msgs 154 263c0a196c7a53ae
-blk 0 375a3b506b58 b554dc016d0f 30c56d3c18d1 cce2ef35ff5a ec4b61fbfde2 95586c3ba792 905205b55cb1 c7a8d9f50f7a
+msgs 154 655333e4ecd7e98b
+blk 0 375a3b506b58 b554dc016d0f 30c56d3c18d1 cce2ef35ff5a 1d21a1401dbb 95586c3ba792 905205b55cb1 c7a8d9f50f7a
 blk 8 de6cf96e4619 3a57540aa135
 tree 0 e3b0c44298fc1c14
 
 == gen tests/run/folders_ffi/main.kl
 status 0
-msgs 148 11f4b476430fd9ba
-blk 0 5a1030118694 0800d92dd5c0 90a7fed846fa b8a749a92eba ebf6f3c3bb46 75c22bce224a 4b6794ee2be8 d1a9794074d7
+msgs 148 53c099faa6818c4b
+blk 0 648aa1e485ce 0800d92dd5c0 90a7fed846fa b8a749a92eba ebf6f3c3bb46 75c22bce224a 4b6794ee2be8 d1a9794074d7
 blk 8 125172b6f147 94663ae628ff
 tree 0 e3b0c44298fc1c14
 
 == gen tests/run/folders_fields/main.kl
 status 1
-msgs 128 49e513f3a34e5585
-blk 0 b605018ea0b7 229b03fe4824 28a517e7c55c 6ac42077df77 adbac58d0867 65e8ba7e44ec 27f34a644340 ce6f2c284e21
+msgs 128 4be8178af227f9c1
+blk 0 b605018ea0b7 229b03fe4824 28a517e7c55c 6ac42077df77 1779447292ed 65e8ba7e44ec 27f34a644340 ce6f2c284e21
 tree 0 e3b0c44298fc1c14
 
 == gen tests/run/folders_fields/main.kl with klc-env
 status 1
-msgs 128 3135fdf4e0efe0f7
-blk 0 65b17b0b2369 b80a6d830ee8 057e8b7f6778 6ac42077df77 adbac58d0867 65e8ba7e44ec 865f2e117800 d4f8cd3d2073
+msgs 128 da173f9e7f21bece
+blk 0 65b17b0b2369 b80a6d830ee8 057e8b7f6778 6ac42077df77 1779447292ed 65e8ba7e44ec 865f2e117800 d4f8cd3d2073
 tree 0 e3b0c44298fc1c14
 
 == gen tests/run/folders_names/main.kl
 status 0
-msgs 165 155904a2d8c6d037
-blk 0 794f9d235465 1fcda0589162 f5e762fb064a 0b4091e9ed91 0d5d90142a94 303b5676dabe f82c0b3ce376 5698c8028d2e
+msgs 165 535c59038e1c06ca
+blk 0 759de81f0ac0 1fcda0589162 f5e762fb064a 0b4091e9ed91 0d5d90142a94 303b5676dabe f82c0b3ce376 5698c8028d2e
 blk 8 e0db47fc37a7 2ca6bf27f231 6a5bb9c561d2
 tree 0 e3b0c44298fc1c14
 
@@ -19362,9 +19362,9 @@ tree 4 f7d1cea41fd56ff6
 
 == gen tests/run/traits_modules/main.kl
 status 0
-msgs 195 6b54dc96d0d68e11
-blk 0 c79ea83d6b73 40b0f069e25b 2b64618705f3 2bbe3be1b10b 3b586cfb937b a44bed0b6039 4599e7c1891f 7681071b5c67
-blk 8 eacf35a25f80 f5e4cb96bd82 e9eedd7fa95f 0004758cd6ce 1eca65be3588
+msgs 195 5c746f6696269d8c
+blk 0 03c7b8eb464b 40b0f069e25b 2b64618705f3 2bbe3be1b10b 3b586cfb937b a44bed0b6039 4599e7c1891f 7681071b5c67
+blk 8 70a61da2e7c6 f5e4cb96bd82 e9eedd7fa95f 0004758cd6ce 1eca65be3588
 tree 0 e3b0c44298fc1c14
 
 == gen tests/run/traits_names/main.kl

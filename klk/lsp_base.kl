@@ -510,6 +510,9 @@ pub struct Analysis {
     /// The failed analysis (its one diagnostic is `FAILED`): the supervisor's poisoned documents
     /// keep it across a worker's restart (super.kl).
     failed: bool,
+    /// It stopped after the names, with no error so far (`probe_names`): what is wrong in the
+    /// phases after them isn't in `diags`.
+    names_only: bool,
     /// The last phase it ran (pipeline.kl `Analyzed.reached`; `REACHED_FRONT` when failed): a
     /// program's analysis that stopped early may hide its modules' later errors (`hides`).
     reached: i64,
@@ -1189,7 +1192,7 @@ pub fn analyze_asking(uri: str, text: String, target: str, open: [dyn]OpenRef, c
         src.add(path, text);
         var ds: [dyn]Diag = [];
         ds.push(Diag.error(Span.new(0, 0), format(FAILED)));
-        return Some(Analysis { uri: format(uri), open: open, program: program, context: clone_strs(context), reads: [], src: src, lines: lines, mods: [], diags: ds, failed: true, reached: pipeline.REACHED_FRONT, ends: [], index: ide.Index.new(false, false), tys: Tys.new(), m: empty_module(), mm: empty_modules(), tree: ast.Ast.new(), sy: Syms.new(), labels: [], decls: [], view: None, linted: false, lints: 1, probes: [], attributes: true, scopes: [] });
+        return Some(Analysis { uri: format(uri), open: open, program: program, context: clone_strs(context), reads: [], src: src, lines: lines, mods: [], diags: ds, failed: true, names_only: false, reached: pipeline.REACHED_FRONT, ends: [], index: ide.Index.new(false, false), tys: Tys.new(), m: empty_module(), mm: empty_modules(), tree: ast.Ast.new(), sy: Syms.new(), labels: [], decls: [], view: None, linted: false, lints: 1, probes: [], attributes: true, scopes: [] });
     }
     OPEN = open;
     READS = [];
@@ -1248,8 +1251,8 @@ pub fn analyze_asking(uri: str, text: String, target: str, open: [dyn]OpenRef, c
     }
     let tys = if r.tys.len > 0 { take(&r.tys[0]) } else { Tys.new() };
     var a = match take(&FRONT) {
-        Some(f) => Analysis { uri: format(uri), open: open, program: program, context: clone_strs(context), reads: reads, src: r.src, lines: lines, mods: r.mods, diags: ld.diags, failed: false, reached: r.reached, ends: ends, index: take(&r.index), tys: tys, m: f.m, mm: f.mm, tree: f.tree, sy: f.sy, labels: f.labels, decls: [], view: None, linted: linted, lints: ld.from, probes: ld.probes, attributes: ld.attributes, scopes: ld.scopes },
-        None => Analysis { uri: format(uri), open: open, program: program, context: clone_strs(context), reads: reads, src: r.src, lines: lines, mods: r.mods, diags: ld.diags, failed: false, reached: r.reached, ends: ends, index: take(&r.index), tys: tys, m: empty_module(), mm: empty_modules(), tree: ast.Ast.new(), sy: Syms.new(), labels: [], decls: [], view: None, linted: linted, lints: ld.from, probes: ld.probes, attributes: ld.attributes, scopes: ld.scopes },
+        Some(f) => Analysis { uri: format(uri), open: open, program: program, context: clone_strs(context), reads: reads, src: r.src, lines: lines, mods: r.mods, diags: ld.diags, failed: false, names_only: r.names_only, reached: r.reached, ends: ends, index: take(&r.index), tys: tys, m: f.m, mm: f.mm, tree: f.tree, sy: f.sy, labels: f.labels, decls: [], view: None, linted: linted, lints: ld.from, probes: ld.probes, attributes: ld.attributes, scopes: ld.scopes },
+        None => Analysis { uri: format(uri), open: open, program: program, context: clone_strs(context), reads: reads, src: r.src, lines: lines, mods: r.mods, diags: ld.diags, failed: false, names_only: r.names_only, reached: r.reached, ends: ends, index: take(&r.index), tys: tys, m: empty_module(), mm: empty_modules(), tree: ast.Ast.new(), sy: Syms.new(), labels: [], decls: [], view: None, linted: linted, lints: ld.from, probes: ld.probes, attributes: ld.attributes, scopes: ld.scopes },
     };
     a.decls = declarations(&a);
     Some(a)
@@ -1273,6 +1276,16 @@ pub fn probe_analysis(uri: str, text: String, target: str, open: [dyn]OpenRef, c
         lsp_log.PROBES.panicked = true;
     }
     lsp_log.probe_end();
+    a
+}
+
+/// `probe_analysis`, stopped once the names and types are known if there is no error so far
+/// (`names_only`): most of an analysis' time is after that. For rename's analyses of the programs
+/// before its edits.
+pub fn probe_names(uri: str, text: String, target: str, open: [dyn]OpenRef, context: []const String, program: Option<String>) -> Analysis {
+    pipeline.NAMES_ONLY = true;
+    let a = probe_analysis(uri, text, target, open, context, program);
+    pipeline.NAMES_ONLY = false;
     a
 }
 

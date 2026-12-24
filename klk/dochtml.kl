@@ -975,15 +975,81 @@ fn nav_li(out: *String, current: str, file: str, label: str) {
     append(out, "<li><a", cur, " href=\"", escape(file), "\">", label, "</a></li>\n");
 }
 
-/// The sidebar's list of every page (`current` "" for none).
+/// The folder of page `p`'s module as a path (`geo/solid`), "" for none.
+fn folder(set: *const Set, p: i64) -> String {
+    // (A program's name may have a dot, geo.x.kl's: no folder.)
+    let n = if set.pages[p].m == 0 { "" } else { set.pages[p].name[..] };
+    var d = n.len;
+    while d > 0 && n[d - 1] != '.' {
+        d -= 1;
+    }
+    var out: String = [];
+    for i in 0..d - 1 {
+        diag.push_byte(&out, if n[i] == '.' { '/' } else { n[i] });
+    }
+    out
+}
+
+/// The folders of the pages' modules, sorted.
+fn folders(set: *const Set) -> [dyn]String {
+    var out: [dyn]String = [];
+    for p in 0..set.pages.len {
+        let d = folder(set, p);
+        var had = d.len == 0;
+        for x in out.iter() {
+            had = had || *x == d;
+        }
+        if !had {
+            out.push(d);
+        }
+    }
+    out.sort();
+    out
+}
+
+/// The index's entry of page `i`.
+fn card(set: *const Set, i: i64) -> String {
+    let p = &set.pages[i];
+    var what = "module";
+    if p.program {
+        what = "program";
+    } else if p.builtin {
+        what = "library";
+    }
+    var n = p.items.len;
+    for k in 0..p.items.len {
+        n += p.items[k].methods.len;
+    }
+    var count: String = [];
+    if p.devices.len == 0 {
+        count = format(n, " items");
+    } else {
+        count = format(p.devices.len, " devices");
+    }
+    format("<li><a href=\"", escape(p.file[..]), "\"><code>", escape(p.name[..]), "</code></a> <span class=\"kind\">", what, "</span> <span class=\"path\">", escape(p.path[..]), " · ", count, "</span><p>", escape(markdown.summary(p.intro.text[..])[..]), "</p></li>\n")
+}
+
+/// The sidebar's list of every page (`current` "" for none), those in folders by folder.
 fn pages_nav(set: *const Set, current: str) -> String {
     var out = format("<p class=\"navtitle\">Pages</p>\n<ol class=\"navlist\">\n");
     nav_li(&out, current, "index.html", "Index");
+    let dirs = folders(set);
     for i in 0..set.pages.len {
         let p = &set.pages[i];
-        nav_li(&out, current, p.file[..], format("<code>", escape(p.name[..]), "</code>")[..]);
+        if folder(set, i).len == 0 {
+            nav_li(&out, current, p.file[..], format("<code>", escape(p.name[..]), "</code>")[..]);
+        }
     }
     nav_li(&out, current, "builtins.html", "Built-ins");
+    for d in dirs.iter() {
+        append(&out, "<li class=\"navgroup\"><a>", escape(d[..]), "/</a></li>\n");
+        for i in 0..set.pages.len {
+            let p = &set.pages[i];
+            if folder(set, i) == *d {
+                nav_li(&out, current, p.file[..], format("<code>", escape(p.name[..]), "</code>")[..]);
+            }
+        }
+    }
     append(&out, "</ol>\n");
     out
 }
@@ -1081,26 +1147,21 @@ pub fn site(set: *const Set, prelude: str) -> [dyn]SiteFile {
     }
     append(&cc, "<ul class=\"cards\">\n");
     for i in 0..set.pages.len {
-        let p = &set.pages[i];
-        var what = "module";
-        if p.program {
-            what = "program";
-        } else if p.builtin {
-            what = "library";
+        if folder(set, i).len == 0 {
+            append(&cc, card(set, i));
         }
-        var n = p.items.len;
-        for k in 0..p.items.len {
-            n += p.items[k].methods.len;
-        }
-        var count: String = [];
-        if p.devices.len == 0 {
-            count = format(n, " items");
-        } else {
-            count = format(p.devices.len, " devices");
-        }
-        append(&cc, "<li><a href=\"", escape(p.file[..]), "\"><code>", escape(p.name[..]), "</code></a> <span class=\"kind\">", what, "</span> <span class=\"path\">", escape(p.path[..]), " · ", count, "</span><p>", escape(markdown.summary(p.intro.text[..])[..]), "</p></li>\n");
     }
     append(&cc, "<li><a href=\"builtins.html\">Built-ins</a> <span class=\"kind\">language</span><p>print, format, assert, alloc, free, append; Option and Result; strings, slices and arrays; the types.</p></li>\n</ul>\n");
+    let dirs = folders(set);
+    for d in dirs.iter() {
+        append(&cc, "<h2 class=\"folder\"><code>", escape(d[..]), "/</code></h2>\n<ul class=\"cards\">\n");
+        for i in 0..set.pages.len {
+            if folder(set, i) == *d {
+                append(&cc, card(set, i));
+            }
+        }
+        append(&cc, "</ul>\n");
+    }
     out.push(SiteFile { name: format("index.html"), html: document(title[..], sub, pages_nav(set, "index.html")[..], cc[..], index[..]) });
 
     // A page per module, and its source.

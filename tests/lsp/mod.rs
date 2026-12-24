@@ -1551,9 +1551,9 @@ fn refused(s: &mut Session, id: u32, what: &str, uri: &str, p: (usize, usize), n
 }
 
 /// Rename in a project of folders side by side with no `.git` and no file at its top (src/ and
-/// tests/, SELF_HOSTING_PLAN §149.4): refused for an item that a file of another folder uses, open
-/// or not, whether the client names the project's folder (`rootUri`, `workspaceFolders`) or
-/// nothing; and done for one that none can see.
+/// tests/, SELF_HOSTING_PLAN §162): an item that a file of another folder uses, open or not, is
+/// renamed there too, whether the client names the project's folder (`rootUri`,
+/// `workspaceFolders`) or nothing, from its file and from a file that uses it.
 pub fn folders_apart() -> Result<(), String> {
     // (Not in the checkout, which has a `.git`.)
     let dir = std::env::temp_dir().join(format!("kl-lsp-folders-{}", std::process::id()));
@@ -1578,11 +1578,17 @@ pub fn folders_apart() -> Result<(), String> {
             let (u, m) = (format!("{root}/src/util.kl"), format!("{root}/src/main.kl"));
             open(&mut s, &u, util);
             open(&mut s, &m, main);
-            refused(&mut s, 2, what, &u, pos(util, "top", 0, 0), "zed", &["tests/deep/t.kl uses its module from another folder (`use super.super.src.util;`)"])?;
-            refused(&mut s, 3, what, &m, pos(main, "top", 0, 0), "zed", &["another folder"])?;
-            if what == "no folder" {
-                // (It reads folders above the temporary one too, maybe past its limit.)
-                return Ok(());
+            for (id, uri, at) in [(2, &u, pos(util, "top", 0, 0)), (3, &m, pos(main, "top", 0, 0))] {
+                match result(s.request(id, "textDocument/rename", &rename_at(uri, at, "zed"))) {
+                    Ok(r) => {
+                        has(what, &apply_edits(&r, &u, util), &["pub fn zed()"])?;
+                        has(what, &apply_edits(&r, &m, main), &["util.zed()"])?;
+                        has(what, &r.to_string(), &["tests/deep/t.kl"])?;
+                    }
+                    // (It reads folders above the temporary one too, maybe past its limit.)
+                    Err(msg) if what == "no folder" => return has(what, &msg, &["there are too many to read"]),
+                    Err(msg) => return Err(format!("{what}: {msg}")),
+                }
             }
             let r = result(s.request(4, "textDocument/rename", &rename_at(&m, pos(main, "local", 0, 0), "zed")))?;
             has(what, &apply_edits(&r, &m, main), &["fn zed() -> i64", "print(zed())"])
@@ -2256,12 +2262,15 @@ pub fn folders_layouts() -> Result<(), String> {
     let apart: Vec<(&str, String)> = vec![("src/util.kl", util.into()), ("src/main.kl", own.into()), ("tests/t.kl", user("super.src.util"))];
     let lib: Vec<(&str, String)> = vec![("lib/geo/util.kl", util.into()), ("app/main.kl", user("super.lib.geo.util"))];
     let alone: Vec<(&str, String)> = apart[..2].to_vec();
-    // (The files, the client's folders, the file to rename in, and the one the refusal names.)
+    let mut deep = alone.clone();
+    deep.push(("tests/unit/geo/more/t.kl", user("super.super.super.super.src.util")));
+    // (The files, the client's folders, the file to rename in, and the one in another folder.)
     let cases: Vec<(&str, &Vec<(&str, String)>, &[&str], &str, Option<&str>)> = vec![
-        ("src and tests open", &apart, &["src", "tests"], "src/util.kl", Some("tests/t.kl uses its module")),
-        ("src open", &apart, &["src"], "src/util.kl", Some("tests/t.kl uses its module")),
-        ("tests open", &apart, &["tests"], "src/util.kl", Some("tests/t.kl uses its module")),
-        ("lib/geo and app, none open", &lib, &[], "lib/geo/util.kl", Some("app/main.kl uses its module")),
+        ("src and tests open", &apart, &["src", "tests"], "src/util.kl", Some("tests/t.kl")),
+        ("src open", &apart, &["src"], "src/util.kl", Some("tests/t.kl")),
+        ("tests open", &apart, &["tests"], "src/util.kl", Some("tests/t.kl")),
+        ("lib/geo and app, none open", &lib, &[], "lib/geo/util.kl", Some("app/main.kl")),
+        ("src open, tests/ with programs four folders down only", &deep, &["src"], "src/util.kl", Some("tests/unit/geo/more/t.kl")),
         ("only src, open", &alone, &["src"], "src/util.kl", None),
     ];
     for (i, (what, files, folders, target, by)) in cases.into_iter().enumerate() {
@@ -2282,13 +2291,10 @@ pub fn folders_layouts() -> Result<(), String> {
             s.notify("initialized", "{}");
             let u = format!("{root}/{target}");
             open(&mut s, &u, util);
-            match by {
-                Some(by) => refused(&mut s, 2, what, &u, pos(util, "top", 0, 0), "zed", &[by]),
-                None => {
-                    let r = result(s.request(2, "textDocument/rename", &rename_at(&u, pos(util, "top", 0, 0), "zed")))?;
-                    has(what, &r.to_string(), &["src/util.kl", "src/main.kl"])
-                }
-            }
+            let r = result(s.request(2, "textDocument/rename", &rename_at(&u, pos(util, "top", 0, 0), "zed")))?.to_string();
+            has(what, &r, &[target])?;
+            has(what, &r, &by.into_iter().collect::<Vec<_>>())?;
+            if target == "src/util.kl" { has(what, &r, &["src/main.kl"]) } else { Ok(()) }
         })();
         let _ = s.child.kill();
         let _ = s.child.wait();
@@ -2296,6 +2302,288 @@ pub fn folders_layouts() -> Result<(), String> {
         let _ = std::fs::remove_dir_all(&base);
     }
     Ok(())
+}
+
+/// Rename across folders (MF2, SELF_HOSTING_PLAN §162): each case renames `from` in the file `in_`
+/// to `zed`, by a client that names the project's folder. Every file that says `from` in the end
+/// must be edited, and no other; or the rename refused with the message given.
+pub fn folders_users() -> Result<(), String> {
+    type Files = &'static [(&'static str, &'static str)];
+    let shape = "pub trait Shape {\n    fn area(self) -> i64;\n}\n";
+    let hop: Files = &[
+        ("lib/geo/size.kl", "pub fn unit() -> i64 {\n    1\n}\n"),
+        // (Two folders on: app/ reaches it through lib/all.kl alone; t/one.kl is a module no program loads.)
+        ("lib/all.kl", "use geo.size as sz;\n\npub fn whole() -> i64 {\n    sz.unit()\n}\n"),
+        ("app/main.kl", "use super.lib.all;\nuse extra;\n\nfn main() {\n    print(all.whole(), extra.more());\n}\n"),
+        ("app/extra.kl", "use super.lib.geo.size.{unit};\n\npub fn more() -> i64 {\n    unit()\n}\n"),
+        ("t/one.kl", "use super.lib.geo.size;\n\npub fn t() -> i64 {\n    size.unit()\n}\n"),
+        // (Another module of the name, with a name of its own.)
+        ("other/size.kl", "pub fn unit() -> i64 {\n    2\n}\n"),
+        ("other/main.kl", "use size;\n\nfn main() {\n    print(size.unit());\n}\n"),
+    ];
+    let traits: &[(&str, &str)] = &[
+        ("lib/shape.kl", shape),
+        ("a/sq.kl", "use super.lib.shape;\n\npub struct Sq { pub w: i64 }\n\nimpl shape.Shape for Sq {\n    fn area(self) -> i64 {\n        self.w\n    }\n}\n"),
+        ("a/main.kl", "use super.lib.shape;\nuse sq;\n\nfn main() {\n    print(sq.Sq { w: 2 }.area());\n}\n"),
+        ("b/main.kl", "use super.lib.shape;\n\nstruct Dot { n: i64 }\n\nimpl shape.Shape for Dot {\n    fn area(self) -> i64 {\n        self.n\n    }\n}\n\nfn main() {\n    print(Dot { n: 0 }.area());\n}\n"),
+    ];
+    let broken: Files = &[
+        ("lib/size.kl", "pub fn unit() -> i64 {\n    1\n}\n"),
+        ("app/main.kl", "use super.lib.size;\n\nfn main() {\n    print(size.unit(;\n}\n"),
+    ];
+    let wrong: Files = &[
+        ("lib/size.kl", "pub fn unit() -> i64 {\n    1\n}\n"),
+        ("app/t.kl", "use super.lib size;\n\nfn main() {\n    print(size.unit());\n}\n"),
+        ("near/size.kl", "pub fn unit() -> i64 {\n    2\n}\n"),
+        ("near/main.kl", "use size;\n\nfn main() {\n    print(size.unit());\n}\n"),
+    ];
+    let hop_wrong: Files = &[
+        ("lib/size.kl", "pub fn unit() -> i64 {\n    1\n}\n"),
+        ("lib/all.kl", "use size;\n\npub struct All { pub n: i64 }\n\npub fn whole() -> i64 {\n    size.unit()\n}\n"),
+        ("lib/lone.kl", "pub fn one() -> i64 {\n    1\n}\n"),
+        ("app/t.kl", "use super.lib all;\n\nfn main() {\n    print(all.whole());\n}\n"),
+    ];
+    // (An error of the borrow check, after the names: rename's own first analysis stops before it.)
+    let late: Files = &[
+        ("lib/size.kl", "pub fn unit() -> i64 {\n    1\n}\n"),
+        ("app/main.kl", "use super.lib.size;\n\nfn main() {\n    let s: String = format(\"a\");\n    let t = s;\n    print(s, t, size.unit());\n}\n"),
+    ];
+    // (The program is the module of a program in another folder.)
+    let own: Files = &[
+        ("main.kl", "pub fn part() -> i64 {\n    1\n}\n\nfn main() {\n    print(part());\n}\n"),
+        ("t/check.kl", "use super.main as m;\n\nfn main() {\n    print(m.part());\n}\n"),
+    ];
+    // (That user's edited program has its error, so it is analysed in full as it was, the 4th probe: that fails.)
+    const FAILS: &str = "an internal error in the full analysis";
+    let hopped: &[&str] = &["lib/geo/size.kl", "lib/all.kl", "app/extra.kl", "t/one.kl"];
+    let all: &[&str] = &["lib/shape.kl", "a/sq.kl", "a/main.kl", "b/main.kl"];
+    let cases: &[(&str, &[(&str, &str)], &str, &str, Result<&[&str], &str>)] = &[
+        ("from the module", hop, "lib/geo/size.kl", "unit", Ok(hopped)),
+        ("from a user's list", hop, "app/extra.kl", "unit", Ok(hopped)),
+        ("from an `as` name's item", hop, "lib/all.kl", "unit", Ok(hopped)),
+        ("a namesake", hop, "other/size.kl", "unit", Ok(&["other/size.kl", "other/main.kl"])),
+        ("a trait's method", traits, "lib/shape.kl", "area", Ok(all)),
+        ("an impl's method", traits, "a/sq.kl", "area", Ok(all)),
+        ("a method's call", traits, "b/main.kl", "area", Ok(all)),
+        ("a user with a syntax error", broken, "lib/size.kl", "unit", Err("main.kl has a syntax error")),
+        ("a user whose `use` is broken", wrong, "lib/size.kl", "unit", Err("t.kl mentions `size` and has a syntax error")),
+        ("its namesake, which that `use` can't mean", wrong, "near/size.kl", "unit", Ok(&["near/size.kl", "near/main.kl"])),
+        ("a user of a user whose `use` is broken", hop_wrong, "lib/size.kl", "unit", Err("t.kl mentions `all` (a module that uses size.kl) and has a syntax error")),
+        ("a module beside it, which that `use` can't mean", hop_wrong, "lib/lone.kl", "one", Ok(&["lib/lone.kl"])),
+        ("a user with an error after the names", late, "lib/size.kl", "unit", Ok(&["lib/size.kl", "app/main.kl"])),
+        (FAILS, late, "lib/size.kl", "unit", Err("klc can't analyse main.kl (an internal error), so it can't check the edits")),
+        ("a program's own function", own, "main.kl", "part", Ok(&["main.kl", "t/check.kl"])),
+    ];
+    for (i, (what, files, in_, from, want)) in cases.iter().enumerate() {
+        let base = std::env::temp_dir().join(format!("kl-lsp-users-{}-{i}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(base.join(".git")).map_err(|e| e.to_string())?;
+        for (p, t) in *files {
+            let f = base.join(p);
+            std::fs::create_dir_all(f.parent().unwrap()).map_err(|e| e.to_string())?;
+            std::fs::write(&f, t).map_err(|e| e.to_string())?;
+        }
+        let root = format!("file://{}", base.display());
+        let mut s = Session::start_env(if *what == FAILS { &[("KLK_LSP_FAULT", "probe:4")] } else { &[] });
+        let r = (|| {
+            s.request(1, "initialize", &format!(r#"{{"processId":null,"capabilities":{{}},"rootUri":{}}}"#, q(&root)))?;
+            s.notify("initialized", "{}");
+            let text = files.iter().find(|f| f.0 == *in_).unwrap().1;
+            let u = format!("{root}/{in_}");
+            open(&mut s, &u, text);
+            let ask = rename_at(&u, pos(text, from, 0, 0), "zed");
+            let users = match want {
+                Ok(users) => *users,
+                Err(msg) => return match result(s.request(2, "textDocument/rename", &ask)) {
+                    Ok(r) => Err(format!("renamed, not refused: {r}")),
+                    Err(e) => has("the refusal", &e, &[msg]),
+                },
+            };
+            let r = result(s.request(2, "textDocument/rename", &ask))?;
+            for (p, t) in *files {
+                let new = apply_edits(&r, &format!("{root}/{p}"), t);
+                let to = if users.contains(p) { t.replace(from, "zed") } else { t.to_string() };
+                if new != to {
+                    return Err(format!("{p} is\n{new}\nnot\n{to}"));
+                }
+            }
+            Ok(())
+        })();
+        let _ = s.child.kill();
+        let _ = s.child.wait();
+        let _ = std::fs::remove_dir_all(&base);
+        r.map_err(|e| format!("{what}: {e}"))?;
+    }
+    Ok(())
+}
+
+/// How far a rename looks for a file that uses the module (SELF_HOSTING_PLAN §162.1), the client's
+/// folder named: past thousands of folders without a `.kl` file (a build's), whether in the project or
+/// in the one beside it; and refused, saying what is too big, past 10,000 `.kl` files. A link to the
+/// module's file is found.
+pub fn folders_search() -> Result<(), String> {
+    let base = std::env::temp_dir().join(format!("kl-lsp-search-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    let util = "pub fn top() -> i64 {\n    1\n}\n";
+    let user = "use super.lib.util;\n\nfn main() {\n    print(util.top());\n}\n";
+    let put = |p: &str, t: &str| {
+        let f = base.join(p);
+        std::fs::create_dir_all(f.parent().unwrap()).and_then(|()| std::fs::write(&f, t)).map_err(|e| e.to_string())
+    };
+    put("proj/lib/util.kl", util)?;
+    put("proj/app/main.kl", user)?;
+    put("proj/near/main.kl", "use util;\n\nfn main() {\n    print(util.top());\n}\n")?;
+    std::os::unix::fs::symlink("../lib/util.kl", base.join("proj/near/util.kl")).map_err(|e| e.to_string())?;
+    put("web/a/tool.kl", "use super.b.c;\n\nfn main() {}\n")?;
+    for i in 0..4200 {
+        for top in ["proj/target", "web/node_modules"] {
+            std::fs::create_dir_all(base.join(format!("{top}/d{i}"))).map_err(|e| e.to_string())?;
+        }
+    }
+    let root = format!("file://{}/proj", base.display());
+    let ask = |id: u32, root: &str, file: &str| {
+        let mut s = Session::start();
+        let r = (|| {
+            s.request(1, "initialize", &format!(r#"{{"processId":null,"capabilities":{{}},"rootUri":{}}}"#, q(root)))?;
+            s.notify("initialized", "{}");
+            let u = format!("{root}/{file}");
+            open(&mut s, &u, util);
+            let ask = rename_at(&u, pos(util, "top", 0, 0), "zed");
+            let r = result(s.request(id, "textDocument/rename", &ask));
+            let said: Vec<String> = s.notes.iter().filter(|m| m.contains("window/showMessage")).cloned().collect();
+            // (Again: no second notice.)
+            let _ = s.request(id + 100, "textDocument/rename", &ask)?;
+            if s.notes.iter().filter(|m| m.contains("window/showMessage")).count() != said.len() {
+                return Err("the notice came twice".into());
+            }
+            Ok::<_, String>((r, said.concat()))
+        })();
+        let _ = s.child.kill();
+        let _ = s.child.wait();
+        r
+    };
+    let r = (|| {
+        let (r, said): (Result<Json, String>, String) = ask(2, &root, "lib/util.kl")?;
+        has("many folders", &r?.to_string(), &["lib/util.kl", "app/main.kl", "near/main.kl"])?;
+        if !said.is_empty() {
+            return Err(format!("a notice, with nothing left out: {said}"));
+        }
+        // (lib/ alone, and web/ beside it with more folders than are read of such a one: a notice.)
+        std::fs::create_dir_all(base.join("two")).and_then(|()| std::fs::rename(base.join("web"), base.join("two/web"))).map_err(|e| e.to_string())?;
+        put("two/lib/util.kl", util)?;
+        let (r, said) = ask(4, &format!("file://{}/two/lib", base.display()), "util.kl")?;
+        has("a big folder beside it", &r?.to_string(), &["lib/util.kl"])?;
+        has("the notice", &said, &["klc didn't look through all of the folder ", "/two/web. A use of it there, if any, isn't changed"])?;
+        // (src/ alone; a user in tests/unit/, and big folders without a `.kl` file, some listed before tests/.)
+        for (n, d) in ["aa", "m", "tests/unit", "node_modules", "zz_modules"].iter().enumerate() {
+            for i in 0..if n == 2 { 0 } else { 4100 } {
+                std::fs::create_dir_all(base.join(format!("three/{d}/d{i}"))).map_err(|e| e.to_string())?;
+            }
+            if n == 2 {
+                put("three/tests/unit/u.kl", "use super.super.src.util;\n\nfn main() {\n    print(util.top());\n}\n")?;
+            }
+        }
+        put("three/src/util.kl", util)?;
+        let (r, said) = ask(5, &format!("file://{}/three/src", base.display()), "util.kl")?;
+        has("big folders before tests/", &r?.to_string(), &["src/util.kl", "tests/unit/u.kl"])?;
+        has("their notice", &said, &["klc didn't look through all of the folder ", " more beside it"])?;
+        // (Six folders beside it, none too big, together over the limit of them all.)
+        put("four/lib/util.kl", util)?;
+        put("four/app/main.kl", user)?;
+        for i in 0..6 {
+            std::fs::create_dir_all(base.join(format!("four/n{i}/a/b"))).map_err(|e| e.to_string())?;
+            for k in 0..1900 {
+                std::fs::write(base.join(format!("four/n{i}/a/{}f{k}.kl", if k < 1800 { "" } else { "b/" })), "").map_err(|e| e.to_string())?;
+            }
+        }
+        let (r, said) = ask(6, &format!("file://{}/four/lib", base.display()), "util.kl")?;
+        has("many folders beside it", &r?.to_string(), &["lib/util.kl", "app/main.kl"])?;
+        has("their notice", &said, &["klc didn't look through all of the folder ", "/four/n"])?;
+        for i in 0..10_001 {
+            if i % 1000 == 0 {
+                std::fs::create_dir_all(base.join(format!("proj/gen/{}", i / 1000))).map_err(|e| e.to_string())?;
+            }
+            std::fs::write(base.join(format!("proj/gen/{}/f{i}.kl", i / 1000)), "").map_err(|e| e.to_string())?;
+        }
+        match ask(3, &root, "lib/util.kl")?.0 {
+            Ok(r) => Err(format!("too many files: renamed, not refused: {r}")),
+            Err(msg) => has("too many files", &msg, &["may use util.kl", "/proj has more than 10000 .kl files", "open a smaller folder"]),
+        }
+    })();
+    let _ = std::fs::remove_dir_all(&base);
+    r
+}
+
+/// Completion after `use`, `use geo.`, `use super.` and `use geo.shapes.`, and a file added to a
+/// folder, then moved: the program that uses it is analysed again.
+pub fn folders_paths() -> Result<(), String> {
+    let dir = std::env::temp_dir().join(format!("kl-lsp-paths-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let main = "use geo.shapes;\n\nfn main() {\n    print(shapes.one());\n}\n";
+    // (A program below the project's top goes up from its folder.)
+    let test = "use super.near;\n\nfn main() {\n    print(near.N);\n}\n";
+    let shapes = "use solid.cube;\n\npub fn one() -> i64 {\n    cube.side()\n}\n";
+    let cube = "pub fn side() -> i64 {\n    1\n}\n";
+    for (p, t) in [("main.kl", main), ("near.kl", "pub let N: i64 = 1;\n"), ("t/t.kl", test), ("geo/solid/cube.kl", cube), ("docs/note.txt", "no module\n")] {
+        let f = dir.join(p);
+        std::fs::create_dir_all(f.parent().unwrap()).map_err(|e| e.to_string())?;
+        std::fs::write(&f, t).map_err(|e| e.to_string())?;
+    }
+    let root = format!("file://{}", dir.display());
+    let mut s = Session::start();
+    let r = (|| {
+        s.request(1, "initialize", &format!(r#"{{"processId":null,"capabilities":{{}},"rootUri":{}}}"#, q(&root)))?;
+        s.notify("initialized", "{}");
+        let (m, g, t) = (format!("{root}/main.kl"), format!("{root}/geo/shapes.kl"), format!("{root}/t/t.kl"));
+        open(&mut s, &m, main);
+        has("no geo/shapes.kl", &s.latest_diagnostics(&m)?, &["geo/shapes.kl"])?;
+        // Added; its folder solid/ is there.
+        std::fs::write(dir.join("geo/shapes.kl"), shapes).map_err(|e| e.to_string())?;
+        let mut version = 1;
+        let mut again = |s: &mut Session, uri: &str, text: &str| {
+            version += 1;
+            s.notify("textDocument/didChange", &format!(r#"{{"textDocument":{{"uri":{},"version":{version}}},"contentChanges":[{{"text":{}}}]}}"#, q(uri), q(text)));
+        };
+        again(&mut s, &m, &format!("{main}\n"));
+        has("geo/shapes.kl added", &s.latest_diagnostics(&m)?, &[r#""diagnostics":[]"#])?;
+        open(&mut s, &g, shapes);
+        open(&mut s, &t, test);
+        let mut id = 10;
+        for (uri, line, want, not) in [
+            (&m, "use ", &[r#""label":"near""#, r#""label":"geo""#, r#""kind":19"#, r#""label":"os""#][..], &[r#""label":"docs""#][..]),
+            (&m, "use geo.", &[r#""label":"shapes""#, r#""label":"solid""#], &[r#""label":"near""#, r#""label":"os""#]),
+            (&m, "use geo.so", &[r#""label":"solid""#], &[]),
+            (&m, "use geo.solid.", &[r#""label":"cube""#], &[r#""label":"shapes""#]),
+            (&m, "use geo.solid.cube.", &[r#""insertText":"{side}""#], &[]),
+            (&m, "use near.", &[r#""insertText":"{N}""#], &[]),
+            (&m, "use super.", &[r#""detail":"folder (super."#], &[]),
+            (&t, "use ", &[r#""label":"super""#], &[]),
+            (&t, "use super.", &[r#""label":"near""#, r#""label":"geo""#], &[]),
+            (&t, "use super.geo.", &[r#""label":"shapes""#], &[]),
+            (&t, "use super.near.", &[r#""insertText":"{N}""#], &[]),
+            (&m, "use nothing.", &[], &[r#""label""#]),
+            (&g, "use ", &[r#""label":"super""#, r#""label":"solid""#], &[r#""label":"near""#]),
+            (&g, "use super.", &[r#""label":"near""#, r#""label":"geo""#], &[]),
+            (&g, "use super.near.", &[r#""insertText":"{N}""#], &[]),
+        ] {
+            let text = if *uri == m { main } else if *uri == t { test } else { shapes };
+            again(&mut s, uri, &format!("{line}\n{text}"));
+            id += 1;
+            let c = s.request(id, "textDocument/completion", &at(uri, (0, line.len())))?;
+            has(&format!("after `{line}`"), &c, want)?;
+            lacks(&format!("after `{line}`"), &c, not)?;
+            again(&mut s, uri, text);
+        }
+        // Moved: the folder's file is gone.
+        s.notify("textDocument/didClose", &format!(r#"{{"textDocument":{{"uri":{}}}}}"#, q(&g)));
+        std::fs::rename(dir.join("geo/shapes.kl"), dir.join("shapes.kl")).map_err(|e| e.to_string())?;
+        again(&mut s, &m, &format!("{main}\n\n"));
+        has("geo/shapes.kl moved", &s.latest_diagnostics(&m)?, &["geo/shapes.kl"])
+    })();
+    let _ = s.child.kill();
+    let _ = s.child.wait();
+    let _ = std::fs::remove_dir_all(&dir);
+    r
 }
 
 /// A document's messages say names as its own program does, whatever was analysed before it: x/a.kl

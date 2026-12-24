@@ -459,7 +459,7 @@ tests/fail/folders_header/geo_shapes.kl	s 1	o -	e 4166a0368acc
 tests/fail/folders_header/main.kl	s 0	o 42f52b22c6c8	e -
 tests/fail/folders_library/geo/a.kl	s 1	o -	e c08a2728071b
 tests/fail/folders_library/geo/b.kl	s 1	o -	e 024d33158c0f
-tests/fail/folders_library/main.kl	s 0	o 25f6f63e5e92	e -
+tests/fail/folders_library/main.kl	s 0	o 19021b5adeb8	e -
 tests/fail/folders_library/os.kl	s 1	o -	e 0aaaf11a1c33
 tests/fail/folders_library2/geo/a.kl	s 1	o -	e 7760674b5ff1
 tests/fail/folders_library2/geo/b.kl	s 1	o -	e 81c09b75ff18

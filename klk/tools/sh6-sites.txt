@@ -229,7 +229,7 @@ lspfix	lsp_qfix:collect_strings#1	klk/lsp_qfix.kl:576
 lspfix	lsp_qfix:deref_twice#1	klk/lsp_qfix.kl:657
 lspfix	lsp_qfix:holder_param#1	klk/lsp_qfix.kl:747
 lspfix	lsp_qfix:holder_result#1	klk/lsp_qfix.kl:779
-fix	merge:check_ref#1	klk/merge.kl:1141
+fix	merge:check_ref#1	klk/merge.kl:1145
 fix	moves:check_use#1	klk/moves.kl:945
 fix	moves:escape_warnings#1	klk/moves.kl:1455
 fix	names:declare_params#1	klk/names.kl:888
@@ -291,10 +291,10 @@ ide.view_verdicts	pipeline:checked_parts#2	klk/pipeline.kl:186
 ide.verdicts	pipeline:checked_parts#1	klk/pipeline.kl:203
 ide.enums	pipeline:checked_parts#1	klk/pipeline.kl:204
 ide.note	pipeline:bridge#1	klk/pipeline.kl:453
-ide.held_results	pipeline:stages#1	klk/pipeline.kl:1301
-ide.dropped	pipeline:stages#1	klk/pipeline.kl:1311
-ide.note	pipeline:graph_notes#1	klk/pipeline.kl:1644
-ide.note	pipeline:f8_notes#1	klk/pipeline.kl:1699
+ide.held_results	pipeline:stages#1	klk/pipeline.kl:1313
+ide.dropped	pipeline:stages#1	klk/pipeline.kl:1323
+ide.note	pipeline:graph_notes#1	klk/pipeline.kl:1656
+ide.note	pipeline:f8_notes#1	klk/pipeline.kl:1711
 fix	contexts:lost_update#3	klk/races.kl:862
 fix	contexts:lost_update#1	klk/races.kl:896
 fix	contexts:lost_update#2	klk/races.kl:904

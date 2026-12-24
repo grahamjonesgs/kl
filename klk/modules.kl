@@ -215,6 +215,8 @@ pub struct Loaded {
     /// In a program with folders or `as` (else empty): for each module, the names with dots its
     /// own text has (merge.kl `Writer`).
     chains: [dyn][dyn]String,
+    /// The names two modules would have had (`Loader.shared_name`): a `use` of the second is refused.
+    shared: [dyn]String,
 }
 
 /// Where the libraries come from, and the hidden switches.
@@ -497,7 +499,7 @@ pub fn load_files(env: Env, src: *Source, diags: *Diags, table: *Syms, tree: *As
     *diags = take(&l.diags);
     *table = take(&l.sy);
     *tree = take(&l.tree);
-    Loaded { parsed: take(&l.parsed), infos: take(&l.infos), regions: regions, chains: chains }
+    Loaded { parsed: take(&l.parsed), infos: take(&l.infos), regions: regions, chains: chains, shared: take(&l.shared) }
 }
 
 /// The names with dots in `t` (`a.b.c`), its comments left out.

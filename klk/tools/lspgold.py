@@ -267,17 +267,22 @@ def err_lines(err):
 
 
 LIB_DETAIL = "klc's library ("
+NAME = re.compile(r'[A-Za-z_][A-Za-z0-9_]*')
+KEYWORDS = {'super', *re.findall(r'"(\w+)"', re.search(r'pub let KEYWORDS.*?\];', open(os.path.join(os.path.dirname(__file__), '..', 'lsp_complete.kl')).read(), re.S).group())}
 
 
 def no_modules(m, wants=None):
     """A reply to completion at a `use` (klk's `module_names`: every item a module, `module (F.kl)`
-    or `klc's library (...)`) without its `module (F.kl)` items: they list the program's
+    or `klc's library (...)`, a folder, `folder (D)`, or `super`) without its `module (F.kl)` and
+    folder items and `super` (MF2): they list the program's
     directory, so every file added to tests/run or tests/fail would change the record of each
     generated session there that completes at an import (the merge of 238e108 changed 2,600).
     Only such a reply: name completion's module items, the program's own imports, depend on its
     `use`s alone and are kept (§81.7, the h2prep review's MINOR-1). What is left out is checked
     instead (`listing_problem`); the committed sessions keep it (lsp-sessions, whole)."""
-    if b'"kind":9' not in m or b'module (' not in m:
+    # (By the libraries, which such a reply always has: when the files, the folders or `super` are
+    # missing, that is to be found below.)
+    if LIB_DETAIL.encode() not in m:
         return m, None
     try:
         o = json.loads(m)
@@ -287,10 +292,14 @@ def no_modules(m, wants=None):
     items = r.get('items') if isinstance(r, dict) else r
     if not isinstance(items, list) or not items:
         return m, None
-    if not all(isinstance(x, dict) and x.get('kind') == 9 and str(x.get('detail', '')).startswith(('module (', LIB_DETAIL)) for x in items):
+    if not all(isinstance(x, dict) and (x.get('kind') == 9 and str(x.get('detail', '')).startswith(('module (', LIB_DETAIL)) or is_folder(x) or is_super(x)) for x in items):
         return m, None
+    # (After `use geo.`: a folder's modules, without the libraries; whole.)
+    if not any(str(x.get('detail', '')).startswith(LIB_DETAIL) for x in items):
+        return m, None
+    folders = [x for x in items if is_folder(x)]
     listing = [x for x in items if str(x.get('detail', '')).startswith('module (')]
-    keep = [x for x in items if not str(x.get('detail', '')).startswith('module (')]
+    keep = [x for x in items if str(x.get('detail', '')).startswith(LIB_DETAIL)]
     if isinstance(r, dict):
         r['items'] = keep
     else:
@@ -298,7 +307,63 @@ def no_modules(m, wants=None):
     why = listing_problem(listing)
     if not why and wants and json.dumps(o.get('id')) in wants:
         why = listing_incomplete(listing, *wants[json.dumps(o.get('id'))])
+        why = why or folders_problem(folders, wants[json.dumps(o.get('id'))][0])
+        why = why or super_problem(sum(is_super(x) for x in items), wants[json.dumps(o.get('id'))][0])
     return json.dumps(o, ensure_ascii=False, separators=(',', ':')).encode(), why
+
+
+def is_folder(x):
+    return x.get('kind') == 19 and str(x.get('detail', '')).startswith('folder (')
+
+
+def is_super(x):
+    return x.get('kind') == 14 and x.get('label') == 'super'
+
+
+def holds_kl(q, deep):
+    """Has the directory `q` a `.kl` file, or one of those in it, `deep` levels down at most (klk's)?"""
+    try:
+        es = list(os.scandir(q))
+    except OSError:
+        return False
+    if any(e.name.endswith('.kl') and len(e.name) > 3 and e.name[0] != '.' for e in es):
+        return True
+    return deep > 1 and any(e.is_dir(follow_symlinks=False) and plain_name(e.name) and holds_kl(e.path, deep - 1) for e in es)
+
+
+def plain_name(n):
+    return NAME.fullmatch(n) and n not in KEYWORDS
+
+
+def folders_problem(folders, doc):
+    """What is wrong with an import completion's folders: each `D` with detail `folder (D)`, sorted
+    and once each, and those directories beside the document that have a `.kl` file at most two
+    levels below them and a name a `use` can have. None when nothing is."""
+    got = [str(x.get('label', '')) for x in folders]
+    for x in folders:
+        if x.get('detail') != f'folder ({x.get("label")})':
+            return f'the folder {x.get("label")!r} has detail {x.get("detail")!r}'
+    try:
+        want = sorted(e.name for e in os.scandir(os.path.dirname(doc)) if e.is_dir() and plain_name(e.name) and holds_kl(e.path, 3))
+    except OSError:
+        return None
+    return None if got == want else f'the folders are {got!r}, not {want!r}'
+
+
+def super_problem(n, doc):
+    """What is wrong with an import completion's `super` items, `n` of them: one where the folder
+    above the document's has a `.kl` file or another folder with one. None when nothing is."""
+    d = os.path.dirname(doc)
+    above = os.path.dirname(d)
+    if not d or above == d:
+        want = 0
+    else:
+        try:
+            es = list(os.scandir(above))
+        except OSError:
+            return None
+        want = int(holds_kl(above, 1) or any(e.is_dir(follow_symlinks=False) and e.name != os.path.basename(d) and plain_name(e.name) and holds_kl(e.path, 2) for e in es))
+    return None if n == want else f'`super` is there {n} times, not {want}'
 
 
 def listing_problem(listing):
