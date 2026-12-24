@@ -1281,6 +1281,15 @@ blk 0 ca6a1427d752 10ed10cda8c8 3062f0e25bc0 6d0bd878aaeb 1cf73d36f994 3174ab0df
 blk 8 cb962c5fce93 7d2e2ecdbfd4 1941db45a049 a9a26dea4408 387b66e0d3eb 99b8073a7c4c
 tree 0 e3b0c44298fc1c14
 
+== live gen tests/fail/shared_updates_values.kl
+status 0
+ran-to-end 1
+msgs 277 31ef84fdaa82873c
+blk 0 2d63e38977dc 4cd71a88abfb 906a25755621 7360f7f1f0d1 752aec2ee48d 0c88188effce 79db6b35730c 0b725d390aa1
+blk 8 cdce5a74ee83 2f5988960cf0 c918eba97886 4ee9edc0edef 5be5a65d754c f7a1f6a17e71 783777fb56c5 efe211d1e113
+blk 16 af74f70ddd91 b0eef3c85b05
+tree 0 e3b0c44298fc1c14
+
 == live gen tests/fail/static_str.kl
 status 0
 ran-to-end 1
@@ -1581,9 +1590,9 @@ tree 0 e3b0c44298fc1c14
 == live gen tests/fail/viewstructs_heldof_q76.kl
 status 0
 ran-to-end 1
-msgs 374 ca6f8b657e6829af
+msgs 374 69ba5ffab247900b
 blk 0 445ab0293522 3ac7212e9918 3eb80f638d5e e283f580b425 c7c69e0f67cd f5209f8c114a 8e48670e1a49 ca18e643910e
-blk 8 82767a7ca45a 220927b70678 a7acd1105974 a787e05c47ed 04a92b93f5c9 dc247c43351d 9b05b2a347c1 2594b4187185
+blk 8 82767a7ca45a d24d2f000a67 a7acd1105974 a787e05c47ed 04a92b93f5c9 dc247c43351d 9b05b2a347c1 2594b4187185
 blk 16 a253d9b74c10 c245266181e3 5846b66e8e5c 188155a6efb8 e2ebf187bd37 5b9df4b2b0da c7323ed3720e b148ff19161b
 tree 0 e3b0c44298fc1c14
 
@@ -1762,10 +1771,10 @@ tree 0 e3b0c44298fc1c14
 == live gen tests/run/autodrop_handlers.kl
 status 0
 ran-to-end 1
-msgs 311 98521d48480cfc5f
-blk 0 10528012a853 57d83c796561 1b31156f6240 698a538b8e82 78f463426f84 bb2b3c4a24be e961b5ee172b 04aa378420f3
-blk 8 af25c6f152eb e4c8c5eb0d10 8d0e5adc85a0 bb836cbc1c07 7229c8865348 03f54679544b 5b4cda043a4b 302c10188722
-blk 16 e415f5031d63 3916cbe9b633 f7cdb08d85ee f75c91bf314a
+msgs 311 3549d3a650e66e1b
+blk 0 10528012a853 57d83c796561 7fd8b0d8a466 2aaceb84dfdb 89211b0b5765 cf65a81852f2 5e280a330d03 7aa1146d3d28
+blk 8 c211b109bcf5 116cbed9a636 f72d0cc7533f 2516f7d3a7d4 f914d2cd8afc 7ccd19f0fb5b 9a024130e607 27013bc441d4
+blk 16 cdc5dcbde2be eaae9df8239b 070e9e001b10 afa528c0b3d2
 tree 0 e3b0c44298fc1c14
 
 == live gen tests/run/block_value_ap1.kl
@@ -1874,10 +1883,10 @@ tree 4 e55404d46f03a0bd
 == live gen tests/run/equality_shared.kl
 status 0
 ran-to-end 1
-msgs 269 1373fa1d0c4c269e
-blk 0 45238c1502e7 3f3b6843c19b d6330a93cfe5 b5e3b487b0a1 a4b6d1c7b538 e76dcade5876 b14b2007baf3 3a8d81b180f6
-blk 8 1ea7360c3f60 9cf5f200fea2 3a7a8beb83ad 7c7439b2e098 87be9039395a f86058a06e45 d02dd03a0c28 5b4df70f9a9e
-blk 16 d543c2d9d691
+msgs 275 9f4c5ecb88f5998f
+blk 0 45238c1502e7 3f3b6843c19b d6330a93cfe5 1448f0d4d8d9 a4b6d1c7b538 afb4bb6b61f3 d69cf4a0b7e8 5e05bea30144
+blk 8 382a0741f43a 2795c7ad7d54 a0da4cf71f3e 6fa682ff26ee 40b3f738c655 acae5d9c425e 8374fa83db8e e9432a3d0b82
+blk 16 95d300c7070f e34f0ecee790
 tree 0 e3b0c44298fc1c14
 
 == live gen tests/run/ffi_atomic/main.kl
@@ -3208,8 +3217,8 @@ tree 0 e3b0c44298fc1c14
 == live sessions lt2_builtins_completion_hover.log
 status 1
 ran-to-end 1
-msgs 30 10047c21bff9cf3d
-blk 0 f87ca5f0e601 3ebbe97fdb01
+msgs 30 338d80902502934b
+blk 0 f87ca5f0e601 4225918f4ebf
 tree 0 e3b0c44298fc1c14
 
 == live sessions lt2u_own_call_hover.log

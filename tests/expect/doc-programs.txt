@@ -2536,16 +2536,16 @@ out| klc doc: wrote out (1 modules, 0 items, 4 files); open out/index.html
 tree| out dir 755
 tree| prog dir 755
 tree| out/autodrop_handlers.html file 644 n1 f5749466a6286451
-tree| out/autodrop_handlers.kl.html file 644 n1 a296253589e300b3
+tree| out/autodrop_handlers.kl.html file 644 n1 26ebf63aacbddf38
 tree| out/builtins.html file 644 n1 3f6651f47debbb63
 tree| out/index.html file 644 n1 3b7c29ae454e73b5
-tree| prog/autodrop_handlers.kl file 644 n1 062aef0efe29b193
+tree| prog/autodrop_handlers.kl file 644 n1 e60c42d7e2829242
 
 == doc tests/run/autodrop_handlers.kl --fragment
 status 0
 tree| frag.html file 644 n1 6947b483b30eb6d5
 tree| prog dir 755
-tree| prog/autodrop_handlers.kl file 644 n1 062aef0efe29b193
+tree| prog/autodrop_handlers.kl file 644 n1 e60c42d7e2829242
 
 == doc tests/run/autodrop_handlers.kl --private
 status 0
@@ -2553,10 +2553,10 @@ out| klc doc: wrote out (1 modules, 5 items, 4 files); open out/index.html
 tree| out dir 755
 tree| prog dir 755
 tree| out/autodrop_handlers.html file 644 n1 834216dc329d53e8
-tree| out/autodrop_handlers.kl.html file 644 n1 01d0a2efc4673908
+tree| out/autodrop_handlers.kl.html file 644 n1 ad3f481d947bfc06
 tree| out/builtins.html file 644 n1 1810bfd90d0a399c
 tree| out/index.html file 644 n1 abdf98d793e7c570
-tree| prog/autodrop_handlers.kl file 644 n1 062aef0efe29b193
+tree| prog/autodrop_handlers.kl file 644 n1 e60c42d7e2829242
 
 == doc tests/run/autodrop_hoist_live.kl
 status 0
@@ -3612,15 +3612,15 @@ tree| out dir 755
 tree| prog dir 755
 tree| out/builtins.html file 644 n1 6449e4f188d1ad47
 tree| out/checked_every.html file 644 n1 4d3a5ddfad985f32
-tree| out/checked_every.kl.html file 644 n1 6f9ddbc6d2bbc25d
+tree| out/checked_every.kl.html file 644 n1 0b8a670be5913a8b
 tree| out/index.html file 644 n1 1018c0b7fda366af
-tree| prog/checked_every.kl file 644 n1 aee11229aea95666
+tree| prog/checked_every.kl file 644 n1 282a02cdbe5fc371
 
 == doc tests/run/checked_every.kl --fragment
 status 0
 tree| frag.html file 644 n1 d1f334d7292d8839
 tree| prog dir 755
-tree| prog/checked_every.kl file 644 n1 aee11229aea95666
+tree| prog/checked_every.kl file 644 n1 282a02cdbe5fc371
 
 == doc tests/run/checked_every.kl --private
 status 0
@@ -3629,9 +3629,9 @@ tree| out dir 755
 tree| prog dir 755
 tree| out/builtins.html file 644 n1 b59d6930f58c71db
 tree| out/checked_every.html file 644 n1 5cf4dfa74c73aba0
-tree| out/checked_every.kl.html file 644 n1 4dc57bd9453090c8
+tree| out/checked_every.kl.html file 644 n1 4196337ab0f0d4c8
 tree| out/index.html file 644 n1 879ac7669e64cd15
-tree| prog/checked_every.kl file 644 n1 aee11229aea95666
+tree| prog/checked_every.kl file 644 n1 282a02cdbe5fc371
 
 == doc tests/run/checked_free_middle.kl
 status 0
@@ -6620,15 +6620,15 @@ tree| out dir 755
 tree| prog dir 755
 tree| out/builtins.html file 644 n1 c8c884ca6074f478
 tree| out/equality_shared.html file 644 n1 73de8e9b5d66b2fe
-tree| out/equality_shared.kl.html file 644 n1 98d82503259ed8b7
+tree| out/equality_shared.kl.html file 644 n1 9c161b100d8ddfd4
 tree| out/index.html file 644 n1 a87d01d2f8eb48d7
-tree| prog/equality_shared.kl file 644 n1 58b656cab87f31ba
+tree| prog/equality_shared.kl file 644 n1 4d291260a43afc8c
 
 == doc tests/run/equality_shared.kl --fragment
 status 0
 tree| frag.html file 644 n1 17f58b378284036b
 tree| prog dir 755
-tree| prog/equality_shared.kl file 644 n1 58b656cab87f31ba
+tree| prog/equality_shared.kl file 644 n1 4d291260a43afc8c
 
 == doc tests/run/equality_shared.kl --private
 status 0
@@ -6636,10 +6636,10 @@ out| klc doc: wrote out (1 modules, 4 items, 4 files); open out/index.html
 tree| out dir 755
 tree| prog dir 755
 tree| out/builtins.html file 644 n1 b3047f67c74ed749
-tree| out/equality_shared.html file 644 n1 9a57bad5df6f11d5
-tree| out/equality_shared.kl.html file 644 n1 0da126bd93292a7c
+tree| out/equality_shared.html file 644 n1 1c12fc74fec4b281
+tree| out/equality_shared.kl.html file 644 n1 bf69a9e3e176ab60
 tree| out/index.html file 644 n1 ea1c355ff44ba1e9
-tree| prog/equality_shared.kl file 644 n1 58b656cab87f31ba
+tree| prog/equality_shared.kl file 644 n1 4d291260a43afc8c
 
 == doc tests/run/every_critical.kl
 status 0
@@ -6844,6 +6844,68 @@ tree| out/every_several.html file 644 n1 afde62c410005dd1
 tree| out/every_several.kl.html file 644 n1 da8efeca77a975cc
 tree| out/index.html file 644 n1 8f3fff6c20de299d
 tree| prog/every_several.kl file 644 n1 cb23b227e4dabdd6
+
+== doc tests/run/every_threads_one/main.kl
+status 0
+out| klc doc: wrote out (1 modules, 0 items, 4 files); open out/index.html
+tree| out dir 755
+tree| prog dir 755
+tree| out/builtins.html file 644 n1 4628874d9de868c2
+tree| out/index.html file 644 n1 4dfd2cc5943595fa
+tree| out/main.html file 644 n1 a7a056ee05dd44df
+tree| out/main.kl.html file 644 n1 0fa04c3de804f150
+tree| prog/main.kl file 644 n1 8bb937df1437cdc7
+tree| prog/threads.c file 644 n1 a042422825621d53
+
+== doc tests/run/every_threads_one/main.kl --fragment
+status 0
+tree| frag.html file 644 n1 6b553a8ff39792e4
+tree| prog dir 755
+tree| prog/main.kl file 644 n1 8bb937df1437cdc7
+tree| prog/threads.c file 644 n1 a042422825621d53
+
+== doc tests/run/every_threads_one/main.kl --private
+status 0
+out| klc doc: wrote out (1 modules, 6 items, 4 files); open out/index.html
+tree| out dir 755
+tree| prog dir 755
+tree| out/builtins.html file 644 n1 bfe462a667786f60
+tree| out/index.html file 644 n1 8349804fc5cf22a9
+tree| out/main.html file 644 n1 5c658d31953ddf26
+tree| out/main.kl.html file 644 n1 f240873b64f2c55f
+tree| prog/main.kl file 644 n1 8bb937df1437cdc7
+tree| prog/threads.c file 644 n1 a042422825621d53
+
+== doc tests/run/every_threads_several/main.kl
+status 0
+out| klc doc: wrote out (1 modules, 0 items, 4 files); open out/index.html
+tree| out dir 755
+tree| prog dir 755
+tree| out/builtins.html file 644 n1 4628874d9de868c2
+tree| out/index.html file 644 n1 4dfd2cc5943595fa
+tree| out/main.html file 644 n1 01af1d855e4e04dc
+tree| out/main.kl.html file 644 n1 322710189d74cd0e
+tree| prog/main.kl file 644 n1 66fc9d2aed44ddb2
+tree| prog/threads.c file 644 n1 a042422825621d53
+
+== doc tests/run/every_threads_several/main.kl --fragment
+status 0
+tree| frag.html file 644 n1 57c1b1ed0064be30
+tree| prog dir 755
+tree| prog/main.kl file 644 n1 66fc9d2aed44ddb2
+tree| prog/threads.c file 644 n1 a042422825621d53
+
+== doc tests/run/every_threads_several/main.kl --private
+status 0
+out| klc doc: wrote out (1 modules, 7 items, 4 files); open out/index.html
+tree| out dir 755
+tree| prog dir 755
+tree| out/builtins.html file 644 n1 6a76b95a6de68f79
+tree| out/index.html file 644 n1 a65dd4df659c5c3d
+tree| out/main.html file 644 n1 1cdb98900261b5e3
+tree| out/main.kl.html file 644 n1 82f6ff437404024c
+tree| prog/main.kl file 644 n1 66fc9d2aed44ddb2
+tree| prog/threads.c file 644 n1 a042422825621d53
 
 == doc tests/run/exit_code.kl
 status 0
@@ -26672,6 +26734,94 @@ tree| out/sh6s3_qualified_len.html file 644 n1 29ae877fdc5d20b9
 tree| out/sh6s3_qualified_len.kl.html file 644 n1 819cadd14b7a1047
 tree| prog/sh6s3_qualified_len.kl file 644 n1 7fa614486c066563
 
+== doc tests/run/shared_updates.kl
+status 0
+out| klc doc: wrote out (1 modules, 0 items, 4 files); open out/index.html
+tree| out dir 755
+tree| prog dir 755
+tree| out/builtins.html file 644 n1 7940d1f1db838de2
+tree| out/index.html file 644 n1 9ed6a454a4fc708c
+tree| out/shared_updates.html file 644 n1 2bf9399a36a5731f
+tree| out/shared_updates.kl.html file 644 n1 cef1925d65b1e3b3
+tree| prog/shared_updates.kl file 644 n1 9a0d009f844e02d7
+
+== doc tests/run/shared_updates.kl --fragment
+status 0
+tree| frag.html file 644 n1 fe7ed11f94a08619
+tree| prog dir 755
+tree| prog/shared_updates.kl file 644 n1 9a0d009f844e02d7
+
+== doc tests/run/shared_updates.kl --private
+status 0
+out| klc doc: wrote out (1 modules, 19 items, 4 files); open out/index.html
+tree| out dir 755
+tree| prog dir 755
+tree| out/builtins.html file 644 n1 9d8c382eda82271e
+tree| out/index.html file 644 n1 5f892af613dbf594
+tree| out/shared_updates.html file 644 n1 09c6745fc173fb67
+tree| out/shared_updates.kl.html file 644 n1 777879f13395709f
+tree| prog/shared_updates.kl file 644 n1 9a0d009f844e02d7
+
+== doc tests/run/shared_updates_fine.kl
+status 0
+out| klc doc: wrote out (2 modules, 11 items, 6 files); open out/index.html
+tree| out dir 755
+tree| prog dir 755
+tree| out/builtins.html file 644 n1 69d3c63b052dea83
+tree| out/cmp.html file 644 n1 460f0a97815fec8c
+tree| out/cmp.kl.html file 644 n1 718f1ae10be52609
+tree| out/index.html file 644 n1 b9c36e4c36854fa6
+tree| out/shared_updates_fine.html file 644 n1 aa1cbec9dca08ade
+tree| out/shared_updates_fine.kl.html file 644 n1 414b98813c3bb9e0
+tree| prog/shared_updates_fine.kl file 644 n1 d4147e855baa9289
+
+== doc tests/run/shared_updates_fine.kl --fragment
+status 0
+tree| frag.html file 644 n1 d819fd6ff58d0a66
+tree| prog dir 755
+tree| prog/shared_updates_fine.kl file 644 n1 d4147e855baa9289
+
+== doc tests/run/shared_updates_fine.kl --private
+status 0
+out| klc doc: wrote out (2 modules, 23 items, 6 files); open out/index.html
+tree| out dir 755
+tree| prog dir 755
+tree| out/builtins.html file 644 n1 02dc9b296fb54acd
+tree| out/cmp.html file 644 n1 5bcea6f9d43f5de3
+tree| out/cmp.kl.html file 644 n1 1b3c1efaa7e29495
+tree| out/index.html file 644 n1 8961df74dcba5b68
+tree| out/shared_updates_fine.html file 644 n1 6459fade3c50793d
+tree| out/shared_updates_fine.kl.html file 644 n1 c944b7748a4015e2
+tree| prog/shared_updates_fine.kl file 644 n1 d4147e855baa9289
+
+== doc tests/run/shared_updates_test.kl
+status 0
+out| klc doc: wrote out (1 modules, 0 items, 4 files); open out/index.html
+tree| out dir 755
+tree| prog dir 755
+tree| out/builtins.html file 644 n1 98d5f13523d379f0
+tree| out/index.html file 644 n1 86cd308876e1e679
+tree| out/shared_updates_test.html file 644 n1 117f7fff52d81bc8
+tree| out/shared_updates_test.kl.html file 644 n1 06f11c668af36b30
+tree| prog/shared_updates_test.kl file 644 n1 f281beb52f1fa2ba
+
+== doc tests/run/shared_updates_test.kl --fragment
+status 0
+tree| frag.html file 644 n1 5824026f71c85a2d
+tree| prog dir 755
+tree| prog/shared_updates_test.kl file 644 n1 f281beb52f1fa2ba
+
+== doc tests/run/shared_updates_test.kl --private
+status 0
+out| klc doc: wrote out (1 modules, 3 items, 4 files); open out/index.html
+tree| out dir 755
+tree| prog dir 755
+tree| out/builtins.html file 644 n1 09a7edae90f457e3
+tree| out/index.html file 644 n1 b0015f6b5bd5aa11
+tree| out/shared_updates_test.html file 644 n1 d757d09bc0dde295
+tree| out/shared_updates_test.kl.html file 644 n1 1df2f586571a281f
+tree| prog/shared_updates_test.kl file 644 n1 f281beb52f1fa2ba
+
 == doc tests/run/sieve.kl
 status 0
 out| klc doc: wrote out (1 modules, 0 items, 4 files); open out/index.html
@@ -26951,6 +27101,62 @@ tree| out/index.html file 644 n1 28875402b106ed31
 tree| out/string_builder.html file 644 n1 08c01c2cc2cc4992
 tree| out/string_builder.kl.html file 644 n1 14e7d048410df20e
 tree| prog/string_builder.kl file 644 n1 eed668d8ec19ef56
+
+== doc tests/run/string_methods.kl
+status 0
+out| klc doc: wrote out (1 modules, 0 items, 4 files); open out/index.html
+tree| out dir 755
+tree| prog dir 755
+tree| out/builtins.html file 644 n1 331aeac8b0bfb49e
+tree| out/index.html file 644 n1 0c06300cb965ca54
+tree| out/string_methods.html file 644 n1 8c4e126c4d9ea95e
+tree| out/string_methods.kl.html file 644 n1 783d910875b7106e
+tree| prog/string_methods.kl file 644 n1 8e155563fc6b5ce4
+
+== doc tests/run/string_methods.kl --fragment
+status 0
+tree| frag.html file 644 n1 38a091aa977128e0
+tree| prog dir 755
+tree| prog/string_methods.kl file 644 n1 8e155563fc6b5ce4
+
+== doc tests/run/string_methods.kl --private
+status 0
+out| klc doc: wrote out (1 modules, 5 items, 4 files); open out/index.html
+tree| out dir 755
+tree| prog dir 755
+tree| out/builtins.html file 644 n1 f988b5b38784fe39
+tree| out/index.html file 644 n1 ce0229237cf61a56
+tree| out/string_methods.html file 644 n1 c826052e92a42248
+tree| out/string_methods.kl.html file 644 n1 758133f4c2c708f8
+tree| prog/string_methods.kl file 644 n1 8e155563fc6b5ce4
+
+== doc tests/run/string_methods_handler.kl
+status 0
+out| klc doc: wrote out (1 modules, 0 items, 4 files); open out/index.html
+tree| out dir 755
+tree| prog dir 755
+tree| out/builtins.html file 644 n1 62268a10494167a1
+tree| out/index.html file 644 n1 7d41ed3819185428
+tree| out/string_methods_handler.html file 644 n1 bee1307989cc05ed
+tree| out/string_methods_handler.kl.html file 644 n1 59c53319a00a9564
+tree| prog/string_methods_handler.kl file 644 n1 63c19d979c92bb22
+
+== doc tests/run/string_methods_handler.kl --fragment
+status 0
+tree| frag.html file 644 n1 84aa282d0b4e418d
+tree| prog dir 755
+tree| prog/string_methods_handler.kl file 644 n1 63c19d979c92bb22
+
+== doc tests/run/string_methods_handler.kl --private
+status 0
+out| klc doc: wrote out (1 modules, 5 items, 4 files); open out/index.html
+tree| out dir 755
+tree| prog dir 755
+tree| out/builtins.html file 644 n1 6d668c2ce21c0f41
+tree| out/index.html file 644 n1 c91914c593be577d
+tree| out/string_methods_handler.html file 644 n1 97196272b016369f
+tree| out/string_methods_handler.kl.html file 644 n1 f4b58c021ac18690
+tree| prog/string_methods_handler.kl file 644 n1 63c19d979c92bb22
 
 == doc tests/run/string_order.kl
 status 0

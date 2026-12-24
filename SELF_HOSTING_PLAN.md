@@ -25696,7 +25696,29 @@ parameter. It could be judged on the instances the same way.
 
 ### 156.4 The stored answers
 
-RECORDS
+Every record that differs from int19's (d60cc442) was listed with its cause; none is unexplained.
+Each `changed` one was judged before it was stored.
+
+| records | cause | proof |
+|---|---|---|
+| 206 re-keyed | the guide's programs and blocks moved down | their text is equal; the new klc gives all 206 old records under the old names; under the new ones the IR (37,047 lines) is equal but for the file's name and its length |
+| 15 re-keyed | README's programs moved | the same; IR equal but for the name |
+| 266 new | the new tests | the suite's own lines pass |
+| 12 new | two new programs in the guide | the same |
+| 1 new | `fmt klk/races.kl` | a new file |
+| 72 changed | the six edited tests, their mutants and editor sessions | int19's klc gives the same 54 IRs and 27 refusals on their new text and on the shared_updates programs' (9 programs, 3 targets, plain, `-g`, `--checked`) |
+| 50 changed | completion lists a String's methods (ST1) | with int19's lsp_complete.kl in this tree none of them differs |
+| 7 changed | ST1: a String has these methods: 4 probes and 3 mutants that call `push`, `pop`, `extend`, `clear` | the old error was "no method"; two probes are accepted now, the others have the right error |
+| 7 changed | the new help for a character literal of several bytes | the only difference in the text |
+| 2 changed | R1: two probes are old copies of autodrop_handlers.kl and equality_shared.kl | refused now, rightly |
+| 1 changed | RT0: the size and sum of a built hello.kl | its IR is equal; klrt.c is in the binary |
+
+In tests/ir.sums 9 digests changed, all of edited programs, and 18 are new. No unedited program that was
+accepted has other IR; the two that are refused now are the old copies.
+
+After storing, gates.sh's build-info, expect, lint, lintrun, unitgold, frozen and lspgold pass.
+**Memory:** klc on itself for klausscpu-linux peaks at about 118,880 KiB (int19: 115,930; ceiling
+123,904). The old klc needs the same 3 MB more for the new source: it is the price of about 1,000 lines.
 
 ## 157. MAC3: the bootstrap and the test tools on a Mac (2026-12-24)
 

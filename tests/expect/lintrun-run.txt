@@ -588,6 +588,12 @@ unchanged
 == lintrun tests/run/every_several.kl
 unchanged
 
+== lintrun tests/run/every_threads_one/main.kl
+unchanged
+
+== lintrun tests/run/every_threads_several/main.kl
+unchanged
+
 == lintrun tests/run/exit_code.kl
 klc lint: tests/run/exit_code.kl: fixed 1 (needless_return 1)
 run as stored
@@ -2685,6 +2691,13 @@ unchanged
 == lintrun tests/run/sh6s3_qualified_len.kl
 unchanged
 
+== lintrun tests/run/shared_updates.kl
+unchanged
+
+== lintrun tests/run/shared_updates_fine.kl
+klc lint: tests/run/shared_updates_fine.kl: fixed 1 (unused_variable 1)
+run as stored
+
 == lintrun tests/run/sieve.kl
 unchanged
 
@@ -2713,6 +2726,12 @@ unchanged
 unchanged
 
 == lintrun tests/run/string_builder.kl
+unchanged
+
+== lintrun tests/run/string_methods.kl
+unchanged
+
+== lintrun tests/run/string_methods_handler.kl
 unchanged
 
 == lintrun tests/run/string_order.kl
