@@ -1628,13 +1628,14 @@ fn runtime_symbols_reserved() -> Result<(), String> {
     }
     // The names klrt.c calls on macOS only (its `__APPLE__` parts; `nm -u` of its object there,
     // SELF_HOSTING_PLAN §152.2) are refused as exports at arm64-macos, the second list only in a
-    // program that loads the process family, and free at x86_64-linux.
+    // program that loads the process family, and free at x86_64-linux (tried without the family:
+    // its own externs, `read` among them, clash with an export of the same name anyway).
     {
         let always = ["__error", "bzero", "getpid", "pthread_main_np", "pthread_threadid_np", "read"];
         let process = ["_NSGetExecutablePath", "getppid", "kevent", "kqueue", "pthread_create", "pthread_detach", "pthread_sigmask", "realpath"];
         let body: String = always.iter().chain(&process).map(|s| format!("export fn {s}() {{}}\n")).collect::<String>() + "fn main() {}\n";
         let f = dir.join("exports-macos.kl");
-        for (lib, target) in [("", "arm64-macos"), ("process", "arm64-macos"), ("fs", "arm64-macos"), ("child", "arm64-macos"), ("", "x86_64-linux"), ("process", "x86_64-linux")] {
+        for (lib, target) in [("", "arm64-macos"), ("process", "arm64-macos"), ("fs", "arm64-macos"), ("child", "arm64-macos"), ("", "x86_64-linux")] {
             let head = if lib.is_empty() { String::new() } else { format!("use {lib};\n") };
             std::fs::write(&f, head + &body).unwrap();
             let o = klc(&["build", f.to_str().unwrap(), "--emit-ll", "-o", "-", "--target", target]);
