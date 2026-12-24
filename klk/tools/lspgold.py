@@ -268,7 +268,8 @@ def err_lines(err):
 
 LIB_DETAIL = "klc's library ("
 NAME = re.compile(r'[A-Za-z_][A-Za-z0-9_]*')
-KEYWORDS = {'super', *re.findall(r'"(\w+)"', re.search(r'pub let KEYWORDS.*?\];', open(os.path.join(os.path.dirname(__file__), '..', 'lsp_complete.kl')).read(), re.S).group())}
+# (The lexer's words only: `every`, `queue` and the like are names, and `use every;` is right.)
+KEYWORDS = {'super', *re.findall(r'^        "(\w+)" => Tok', open(os.path.join(os.path.dirname(__file__), '..', 'lexer.kl')).read(), re.M)}
 
 
 def no_modules(m, wants=None):
