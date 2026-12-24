@@ -944,21 +944,21 @@ status 0
 
 == build tests/hw/irq_queue.kl klausscpu-linux
 status 1
-err| tests/hw/irq_queue.kl:20:1: error: `interrupt` handlers are for bare metal only (`--target klausscpu-none`)
-err| 20 | interrupt Timer.tick {
+err| tests/hw/irq_queue.kl:21:1: error: `interrupt` handlers are for bare metal only (`--target klausscpu-none`)
+err| 21 | interrupt Timer.tick {
 err|    | ^^^^^^^^^^^^^^^^^^^^
 err|   = note: under Linux the kernel owns every interrupt source a program could use: the timer, Ethernet/SD and VGA vsync (and the blitter's can't be given to user space)
 err|   = note: for periodic work use `every N ms { ... }`: it runs from a timer signal under Linux and from the timer interrupt on bare metal
-err| tests/hw/irq_queue.kl:40:5: error: `Timer.period` (0xF00F0030) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
-err| 40 |     Timer.period = 2003;
+err| tests/hw/irq_queue.kl:41:5: error: `Timer.period` (0xF00F0030) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 41 |     Timer.period = 2003;
 err|    |     ^^^^^^^^^^^^
 err|   = note: the whitelisted registers are: Rgb.led1, Rgb.led2, Seg7.low, Seg7.high, Seg7.all, Seg7.blank, Seg7.raw, Seg7.mode, Board.leds, Board.switches, Timer.count, Timer.clock_ms, Timer.cpu_features
 err|   = note: a bare-metal program (`--target klausscpu-none`) can use every register
-err| tests/hw/irq_queue.kl:41:5: error: `Timer.mask` (0xF00F0000) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
-err| 41 |     Timer.mask.timer = 1;
+err| tests/hw/irq_queue.kl:42:5: error: `Timer.mask` (0xF00F0000) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 42 |     Timer.mask.timer = 1;
 err|    |     ^^^^^^^^^^^^^^^^
-err| tests/hw/irq_queue.kl:77:5: error: `Timer.mask` (0xF00F0000) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
-err| 77 |     Timer.mask.timer = 0;
+err| tests/hw/irq_queue.kl:80:5: error: `Timer.mask` (0xF00F0000) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 80 |     Timer.mask.timer = 0;
 err|    |     ^^^^^^^^^^^^^^^^
 err| 4 errors found
 
@@ -967,8 +967,8 @@ status 0
 
 == build tests/hw/irq_queue.kl x86_64-linux
 status 1
-err| tests/hw/irq_queue.kl:20:1: error: `interrupt` handlers are for bare metal only (`--target klausscpu-none`)
-err| 20 | interrupt Timer.tick {
+err| tests/hw/irq_queue.kl:21:1: error: `interrupt` handlers are for bare metal only (`--target klausscpu-none`)
+err| 21 | interrupt Timer.tick {
 err|    | ^^^^^^^^^^^^^^^^^^^^
 err|   = note: under Linux the kernel owns every interrupt source a program could use: the timer, Ethernet/SD and VGA vsync (and the blitter's can't be given to user space)
 err|   = note: for periodic work use `every N ms { ... }`: it runs from a timer signal under Linux and from the timer interrupt on bare metal

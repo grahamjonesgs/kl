@@ -142,7 +142,7 @@ tree| prog/call_views.kl file 644 n1 362282edcd8e9c37
 
 == doc tests/fail/child_baremetal.kl --fragment
 status 0
-tree| frag.html file 644 n1 e536c00dc26042d9
+tree| frag.html file 644 n1 6737a83c3ab386d5
 tree| prog dir 755
 tree| prog/child_baremetal.kl file 644 n1 e61330f20fa3327e
 
@@ -993,7 +993,7 @@ tree| prog/geo/shapes.kl file 644 n1 b0c0f05b22e67c1f
 
 == doc tests/fail/folders_fixes/main.kl --fragment
 status 0
-tree| frag.html file 644 n1 2cfac55fd068c204
+tree| frag.html file 644 n1 ae80e2f089a45866
 tree| prog dir 755
 tree| prog/flat.kl file 644 n1 0438c35bf86a9b02
 tree| prog/geo dir 755
@@ -1004,12 +1004,12 @@ tree| prog/net/m.kl file 644 n1 aee436550dde9912
 
 == doc tests/fail/folders_header/main.kl --fragment
 status 0
-tree| frag.html file 644 n1 b799046b8d692773
+tree| frag.html file 644 n1 bc23fd3aecc32576
 tree| prog dir 755
 tree| prog/geo dir 755
-tree| prog/geo_shapes.kl file 644 n1 dc5eee9d660c1f0e
+tree| prog/geo_shapes.kl file 644 n1 07278225df27ba69
 tree| prog/main.kl file 644 n1 5fde896081984c2d
-tree| prog/geo/shapes.kl file 644 n1 dc5eee9d660c1f0e
+tree| prog/geo/shapes.kl file 644 n1 07278225df27ba69
 
 == doc tests/fail/folders_library/main.kl --fragment
 status 1
@@ -1058,7 +1058,7 @@ tree| prog/geo/b.kl file 644 n1 005cd08e7949cf2e
 
 == doc tests/fail/folders_link/main.kl --fragment
 status 0
-tree| frag.html file 644 n1 c778f167ce032b44
+tree| frag.html file 644 n1 f00f85c662b1b4bd
 tree| prog dir 755
 tree| prog/geo dir 755
 tree| prog/link dir 755
@@ -1109,13 +1109,36 @@ tree| prog/geo/traits.kl file 644 n1 300c0650e9e3c6e1
 
 == doc tests/fail/folders_pubfields/main.kl --fragment
 status 0
-tree| frag.html file 644 n1 2dbad923ff1df2c3
+tree| frag.html file 644 n1 be73761bb4037c0f
 tree| prog dir 755
 tree| prog/geo dir 755
-tree| prog/main.kl file 644 n1 f805139441ca6ac4
+tree| prog/main.kl file 644 n1 0ad9c112fdeb923e
 tree| prog/net dir 755
 tree| prog/geo/shapes.kl file 644 n1 13a98acd02ba850b
 tree| prog/net/m.kl file 644 n1 2a93d6b5317e1c4b
+
+== doc tests/fail/folders_queue/main.kl --fragment
+status 1
+err| prog/main.kl:11:15: error: the variable `own` is private to module `net.rx`
+err| 11 |     wait recv.own;
+err|    |               ^^^
+err| prog/net/rx.kl:10:14: note: `own` is declared here, without `pub`
+err| 10 | shared queue own: [2]u32;
+err|    |              ^^^
+err|   = help: if other modules should use it, add `pub` in prog/net/rx.kl: `pub shared queue own`
+err| 1 error found
+tree| prog dir 755
+tree| prog/main.kl file 644 n1 9c9b06dff303f321
+tree| prog/net dir 755
+tree| prog/net/rx.kl file 644 n1 139f2fdee21b1b87
+
+== doc tests/fail/folders_shared/main.kl --fragment
+status 0
+tree| frag.html file 644 n1 dc109d96f5424bad
+tree| prog dir 755
+tree| prog/main.kl file 644 n1 e7863db2388b0668
+tree| prog/net dir 755
+tree| prog/net/rx.kl file 644 n1 b8743b24f1f9c82e
 
 == doc tests/fail/folders_syntax.kl --fragment
 status 1
@@ -1254,7 +1277,7 @@ tree| prog/from_int_clash.kl file 644 n1 fbbc3e97a90c4e31
 
 == doc tests/fail/fs_baremetal.kl --fragment
 status 0
-tree| frag.html file 644 n1 0899d436c9639270
+tree| frag.html file 644 n1 9530cac4b1728b6d
 tree| prog dir 755
 tree| prog/fs_baremetal.kl file 644 n1 2581a45511dadd3a
 
@@ -1323,7 +1346,7 @@ tree| prog/fx1_long_line.kl file 644 n1 2a9f4937119f3706
 
 == doc tests/fail/generics_bounds.kl --fragment
 status 0
-tree| frag.html file 644 n1 ac6aca08fca43b96
+tree| frag.html file 644 n1 d14bdfeec309fce6
 tree| prog dir 755
 tree| prog/generics_bounds.kl file 644 n1 89846bf7b8393200
 
@@ -1523,9 +1546,9 @@ tree| prog/gtraits_drop_recursion.kl file 644 n1 b7cb226c6106aad1
 
 == doc tests/fail/gtraits_handlers/main.kl --fragment
 status 0
-tree| frag.html file 644 n1 7abf74e904f46197
+tree| frag.html file 644 n1 1a7a978c55023c9c
 tree| prog dir 755
-tree| prog/big.kl file 644 n1 75ab343d1b1aca7b
+tree| prog/big.kl file 644 n1 26cb3175123f45c4
 tree| prog/main.kl file 644 n1 adaaba86b957ef0a
 
 == doc tests/fail/gtraits_impl_bound_self_proj.kl --fragment
@@ -1590,14 +1613,14 @@ tree| prog/gtraits_iter_fail.kl file 644 n1 69ac4cc7a3673ab4
 
 == doc tests/fail/gtraits_iter_handlers/main.kl --fragment
 status 0
-tree| frag.html file 644 n1 806c32333f290307
+tree| frag.html file 644 n1 8fdfc0c82cfe297f
 tree| prog dir 755
 tree| prog/big.kl file 644 n1 d7d405d83cf9f92d
 tree| prog/main.kl file 644 n1 5a883c6ec6938eee
 
 == doc tests/fail/gtraits_iter_hidden/main.kl --fragment
 status 0
-tree| frag.html file 644 n1 e008ea39864351b1
+tree| frag.html file 644 n1 c420bf45d219a4d2
 tree| prog dir 755
 tree| prog/counts.kl file 644 n1 60e9071acafdde86
 tree| prog/main.kl file 644 n1 8e5aba7740ec6b9c
@@ -1823,7 +1846,7 @@ tree| prog/gtraits_where_own_moves.kl file 644 n1 0f022d39e4d3c15f
 
 == doc tests/fail/gtraits_where_stricter_more.kl --fragment
 status 0
-tree| frag.html file 644 n1 9d668f4b18f5ff28
+tree| frag.html file 644 n1 bc0ccb111c4215e6
 tree| prog dir 755
 tree| prog/gtraits_where_stricter_more.kl file 644 n1 cb194a65e5a1ce74
 
@@ -1835,49 +1858,49 @@ tree| prog/guard_cover.kl file 644 n1 c6f9e11b85a34d6f
 
 == doc tests/fail/hashmap_get_mut_then_remove.kl --fragment
 status 0
-tree| frag.html file 644 n1 aed320bfe78e1bac
+tree| frag.html file 644 n1 5704ac22ab2793af
 tree| prog dir 755
 tree| prog/hashmap_get_mut_then_remove.kl file 644 n1 faa70eba4e116529
 
 == doc tests/fail/hashmap_get_mut_twice.kl --fragment
 status 0
-tree| frag.html file 644 n1 f426f1d943876db8
+tree| frag.html file 644 n1 0a55fa1ae321e5c2
 tree| prog dir 755
 tree| prog/hashmap_get_mut_twice.kl file 644 n1 6fd9ac65b25a3678
 
 == doc tests/fail/hashmap_get_then_drop.kl --fragment
 status 0
-tree| frag.html file 644 n1 97fa59ed1f20955e
+tree| frag.html file 644 n1 7039630bc992f19b
 tree| prog dir 755
 tree| prog/hashmap_get_then_drop.kl file 644 n1 dbfc9259c092a5d3
 
 == doc tests/fail/hashmap_get_then_insert.kl --fragment
 status 0
-tree| frag.html file 644 n1 5ac00017c66c3f9c
+tree| frag.html file 644 n1 72ffd57e58f8fa19
 tree| prog dir 755
 tree| prog/hashmap_get_then_insert.kl file 644 n1 0b01852d4eb96cbb
 
 == doc tests/fail/hashmap_keys_then_remove.kl --fragment
 status 0
-tree| frag.html file 644 n1 fe310be2068d170c
+tree| frag.html file 644 n1 2ad0f5703e9df69c
 tree| prog dir 755
 tree| prog/hashmap_keys_then_remove.kl file 644 n1 27f917bb212aa570
 
 == doc tests/fail/hashmap_str_key.kl --fragment
 status 0
-tree| frag.html file 644 n1 584ebb8897adbdf1
+tree| frag.html file 644 n1 22f263bb5fee9f23
 tree| prog dir 755
 tree| prog/hashmap_str_key.kl file 644 n1 aa8bdc2c8ad54f4b
 
 == doc tests/fail/hashmap_values_mut_then_insert.kl --fragment
 status 0
-tree| frag.html file 644 n1 7a00c89acd7676c6
+tree| frag.html file 644 n1 c4f824e993ebd705
 tree| prog dir 755
 tree| prog/hashmap_values_mut_then_insert.kl file 644 n1 067368748542e8f2
 
 == doc tests/fail/hashmap_view_key.kl --fragment
 status 0
-tree| frag.html file 644 n1 6bf6cc17bdc2ef55
+tree| frag.html file 644 n1 f506bbe18b3a5dc2
 tree| prog dir 755
 tree| prog/hashmap_view_key.kl file 644 n1 0e697a7abefaeba3
 
@@ -3054,7 +3077,7 @@ tree| prog/lint_attributes_refused_place.kl file 644 n1 15c8490dff807a51
 
 == doc tests/fail/linux_lib_methods.kl --fragment
 status 0
-tree| frag.html file 644 n1 160d3301d0d58073
+tree| frag.html file 644 n1 c881280fd1e54d77
 tree| prog dir 755
 tree| prog/linux_lib_methods.kl file 644 n1 880ef4c87efd048f
 
@@ -3808,25 +3831,25 @@ tree| prog/lt2_c18_iter_mut_viewstructs.kl file 644 n1 2995f0351f50a0c2
 
 == doc tests/fail/lt2_f_b01_user_impl_for_iter.kl --fragment
 status 0
-tree| frag.html file 644 n1 b6918ca02aa49d9b
+tree| frag.html file 644 n1 c10dd22f9852c1ea
 tree| prog dir 755
 tree| prog/lt2_f_b01_user_impl_for_iter.kl file 644 n1 e59e36257d923bbd
 
 == doc tests/fail/lt2_f_b02_user_impl_iter_boxdyn.kl --fragment
 status 0
-tree| frag.html file 644 n1 2289a0ec614a873a
+tree| frag.html file 644 n1 108c2e60bb992a32
 tree| prog dir 755
 tree| prog/lt2_f_b02_user_impl_iter_boxdyn.kl file 644 n1 38d054e5f102d314
 
 == doc tests/fail/lt2_f_b03_user_impl_iter_outparam.kl --fragment
 status 0
-tree| frag.html file 644 n1 121ac1920a78b433
+tree| frag.html file 644 n1 2f12022829d447aa
 tree| prog dir 755
 tree| prog/lt2_f_b03_user_impl_iter_outparam.kl file 644 n1 7722190761daf2f6
 
 == doc tests/fail/lt2_f_b05_user_impl_iter_store_self.kl --fragment
 status 0
-tree| frag.html file 644 n1 3829c3ef2259966b
+tree| frag.html file 644 n1 7cba8fbe9fdd1bef
 tree| prog dir 755
 tree| prog/lt2_f_b05_user_impl_iter_store_self.kl file 644 n1 49bfdd75815e941a
 
@@ -3844,9 +3867,9 @@ tree| prog/lt2_f_dyn_coerce.kl file 644 n1 3f87511e8b6150f0
 
 == doc tests/fail/lt2_f_h01_override_provided_zip.kl --fragment
 status 0
-tree| frag.html file 644 n1 4417865a8c0afa0c
+tree| frag.html file 644 n1 6e07c805b32f8c4a
 tree| prog dir 755
-tree| prog/lt2_f_h01_override_provided_zip.kl file 644 n1 557ccc941c81da11
+tree| prog/lt2_f_h01_override_provided_zip.kl file 644 n1 eeac1d90f69ca962
 
 == doc tests/fail/lt2_f_im1.kl --fragment
 status 0
@@ -3874,19 +3897,19 @@ tree| prog/lt2_f_o01_dyn_coerce.kl file 644 n1 ae8cae790a7d30ad
 
 == doc tests/fail/lt2_f_orphan4.kl --fragment
 status 0
-tree| frag.html file 644 n1 904f19550e2bcbcb
+tree| frag.html file 644 n1 0915511c3ecf9af7
 tree| prog dir 755
 tree| prog/lt2_f_orphan4.kl file 644 n1 65edaa34a8352fb2
 
 == doc tests/fail/lt2_f_orphan5.kl --fragment
 status 0
-tree| frag.html file 644 n1 43ef4997f723f979
+tree| frag.html file 644 n1 6764020f3679f668
 tree| prog dir 755
 tree| prog/lt2_f_orphan5.kl file 644 n1 1387665db95acec1
 
 == doc tests/fail/lt2_f_orphan9.kl --fragment
 status 0
-tree| frag.html file 644 n1 0dc01733c5ed70f5
+tree| frag.html file 644 n1 61645cfee5e6cdef
 tree| prog dir 755
 tree| prog/lt2_f_orphan9.kl file 644 n1 a61c4a1ee7e70860
 
@@ -3898,13 +3921,13 @@ tree| prog/lt2_f_r6a.kl file 644 n1 da7b68ef0445a8d6
 
 == doc tests/fail/lt2_f_v01_default_method.kl --fragment
 status 0
-tree| frag.html file 644 n1 5532a9f6458ba143
+tree| frag.html file 644 n1 79ad1b17bdac6dd4
 tree| prog dir 755
 tree| prog/lt2_f_v01_default_method.kl file 644 n1 5e08e6e978295587
 
 == doc tests/fail/lt2_f_v02_blanket_iter_rest.kl --fragment
 status 0
-tree| frag.html file 644 n1 e7faab8d3145356c
+tree| frag.html file 644 n1 4854a2480e82690f
 tree| prog dir 755
 tree| prog/lt2_f_v02_blanket_iter_rest.kl file 644 n1 372baaff5ed8328e
 
@@ -3916,61 +3939,61 @@ tree| prog/lt2_f_v03_blanket_prog_viewstruct.kl file 644 n1 dbe0e5f3035bec5b
 
 == doc tests/fail/lt2_f_v04_blanket_iterator.kl --fragment
 status 0
-tree| frag.html file 644 n1 929bd6d3ef423fb2
+tree| frag.html file 644 n1 e82dc58dedcdb1d9
 tree| prog dir 755
 tree| prog/lt2_f_v04_blanket_iterator.kl file 644 n1 2ab1b76213be1413
 
 == doc tests/fail/lt2_f_v05_dyn_prog_trait.kl --fragment
 status 0
-tree| frag.html file 644 n1 d1e48b7b6677758d
+tree| frag.html file 644 n1 7298967561bebdbb
 tree| prog dir 755
 tree| prog/lt2_f_v05_dyn_prog_trait.kl file 644 n1 ccd74615a23be025
 
 == doc tests/fail/lt2_f_v06_fn_value.kl --fragment
 status 0
-tree| frag.html file 644 n1 cc727e265edc7e6f
+tree| frag.html file 644 n1 71acc900db8f1280
 tree| prog dir 755
 tree| prog/lt2_f_v06_fn_value.kl file 644 n1 dffcbe691730f668
 
 == doc tests/fail/lt2_f_v07_generic_fn_iter_param.kl --fragment
 status 0
-tree| frag.html file 644 n1 d7314ca9bb1400e0
+tree| frag.html file 644 n1 9a1c27c0f061c1db
 tree| prog dir 755
 tree| prog/lt2_f_v07_generic_fn_iter_param.kl file 644 n1 33d969a9bb222110
 
 == doc tests/fail/lt2_f_v09_ufcs_type_path.kl --fragment
 status 0
-tree| frag.html file 644 n1 560c9b88f4a5ea87
+tree| frag.html file 644 n1 6ac64e56cc7ae1c2
 tree| prog dir 755
 tree| prog/lt2_f_v09_ufcs_type_path.kl file 644 n1 41078bccb657d4fb
 
 == doc tests/fail/lt2_f_v10_bytes_prog_impl.kl --fragment
 status 0
-tree| frag.html file 644 n1 244d04e5d1bebe2c
+tree| frag.html file 644 n1 36a68156ae21d56e
 tree| prog dir 755
-tree| prog/lt2_f_v10_bytes_prog_impl.kl file 644 n1 411c4749a6a54427
+tree| prog/lt2_f_v10_bytes_prog_impl.kl file 644 n1 b47e49201a4842f0
 
 == doc tests/fail/lt2_f_v11_itermut_prog_impl.kl --fragment
 status 0
-tree| frag.html file 644 n1 a6db20517fae8675
+tree| frag.html file 644 n1 5c02a68ca019ce4c
 tree| prog dir 755
-tree| prog/lt2_f_v11_itermut_prog_impl.kl file 644 n1 2c0592cb8cdbec2c
+tree| prog/lt2_f_v11_itermut_prog_impl.kl file 644 n1 99c002817e66a90f
 
 == doc tests/fail/lt2_f_v12_drop_impl_iter.kl --fragment
 status 0
-tree| frag.html file 644 n1 d38ffb65ba3656a6
+tree| frag.html file 644 n1 1ee108c0e932c5d3
 tree| prog dir 755
 tree| prog/lt2_f_v12_drop_impl_iter.kl file 644 n1 eea59e56c82d8dc7
 
 == doc tests/fail/lt2_f_v13_recv_through_ptr.kl --fragment
 status 0
-tree| frag.html file 644 n1 6c92c4989203dc44
+tree| frag.html file 644 n1 94662c72046a9299
 tree| prog dir 755
 tree| prog/lt2_f_v13_recv_through_ptr.kl file 644 n1 61e214b6f08e03b7
 
 == doc tests/fail/lt2_f_v14_str_iter_ownrs.kl --fragment
 status 0
-tree| frag.html file 644 n1 048e854763a30108
+tree| frag.html file 644 n1 3ebc262c4d967b59
 tree| prog dir 755
 tree| prog/lt2_f_v14_str_iter_ownrs.kl file 644 n1 a697d40dcdaaae92
 
@@ -4930,7 +4953,7 @@ tree| prog/lt2w_c14_apply_dyn_fnmut.kl file 644 n1 ecc34951c28c1683
 
 == doc tests/fail/lt2w_c15_prog_struct_itermut.kl --fragment
 status 0
-tree| frag.html file 644 n1 874edcf127708c29
+tree| frag.html file 644 n1 466354336f7774fa
 tree| prog dir 755
 tree| prog/lt2w_c15_prog_struct_itermut.kl file 644 n1 6d73e6e58b9ce133
 
@@ -4954,7 +4977,7 @@ tree| prog/lt2w_c20_peek.kl file 644 n1 37b415c6fef5c3c4
 
 == doc tests/fail/lt2w_c21_prog_sum_impl.kl --fragment
 status 0
-tree| frag.html file 644 n1 f3d7ac760895dfe7
+tree| frag.html file 644 n1 38dc51ae21554cc0
 tree| prog dir 755
 tree| prog/lt2w_c21_prog_sum_impl.kl file 644 n1 d1486e5119c07b74
 
@@ -5188,7 +5211,7 @@ tree| prog/lt2w_s23_boxed_pusher.kl file 644 n1 7a864f917cc92159
 status 0
 tree| frag.html file 644 n1 db4c37912bf99064
 tree| prog dir 755
-tree| prog/lt2w_s24_peeked_store.kl file 644 n1 2b27d7b27b9cc226
+tree| prog/lt2w_s24_peeked_store.kl file 644 n1 9324ba1b3b7d17e5
 
 == doc tests/fail/lt2w_template_itermut_dyn.kl --fragment
 status 0
@@ -5776,13 +5799,13 @@ tree| prog/lt3b_m9_collect_into_part.kl file 644 n1 ececae4f8309200d
 
 == doc tests/fail/lt3b_m9_other_param.kl --fragment
 status 0
-tree| frag.html file 644 n1 1eb2239579d0f01c
+tree| frag.html file 644 n1 7d7878f1944938ec
 tree| prog dir 755
 tree| prog/lt3b_m9_other_param.kl file 644 n1 5cc3019a47b8e704
 
 == doc tests/fail/lt3b_m9_store_bytes.kl --fragment
 status 0
-tree| frag.html file 644 n1 c33b03276c88afe9
+tree| frag.html file 644 n1 fc06e9524ea54df9
 tree| prog dir 755
 tree| prog/lt3b_m9_store_bytes.kl file 644 n1 9bb4590a507e9967
 
@@ -5794,7 +5817,7 @@ tree| prog/lt3b_m9_store_item_field.kl file 644 n1 78e68a4606d25926
 
 == doc tests/fail/lt3b_m9_store_iter.kl --fragment
 status 0
-tree| frag.html file 644 n1 a4505eb65ddc09c3
+tree| frag.html file 644 n1 5dfc6d6571aeab00
 tree| prog dir 755
 tree| prog/lt3b_m9_store_iter.kl file 644 n1 2a20d7b741d0c087
 
@@ -5806,7 +5829,7 @@ tree| prog/lt3b_m9_store_peeked.kl file 644 n1 3eed53e830ed0a4b
 
 == doc tests/fail/lt3b_swap_iter_attack.kl --fragment
 status 0
-tree| frag.html file 644 n1 3b6d1242b81c943f
+tree| frag.html file 644 n1 9630f9fffa60a06d
 tree| prog dir 755
 tree| prog/lt3b_swap_iter_attack.kl file 644 n1 07e13954156e80e0
 
@@ -6885,14 +6908,14 @@ tree| prog/text.kl file 644 n1 d4014a41e2ceded7
 
 == doc tests/fail/modules_borrow/main.kl --fragment
 status 0
-tree| frag.html file 644 n1 e43de57a9db62839
+tree| frag.html file 644 n1 3901f6b65bab391b
 tree| prog dir 755
 tree| prog/main.kl file 644 n1 a557ba3146c0a24f
 tree| prog/store.kl file 644 n1 4066dd3b7c4396b5
 
 == doc tests/fail/modules_builtin_names/main.kl --fragment
 status 0
-tree| frag.html file 644 n1 fbfe1c64b477d75d
+tree| frag.html file 644 n1 924a65c397c91389
 tree| prog dir 755
 tree| prog/log.kl file 644 n1 18e503fe9e717079
 tree| prog/main.kl file 644 n1 072f894b01a44486
@@ -7069,10 +7092,10 @@ tree| prog/vault.kl file 644 n1 a5f73de5526556ae
 
 == doc tests/fail/modules_private_type/main.kl --fragment
 status 0
-tree| frag.html file 644 n1 e73f24b1e0370564
+tree| frag.html file 644 n1 2bfea394c913ef7f
 tree| prog dir 755
 tree| prog/main.kl file 644 n1 5407ebbd63941139
-tree| prog/vault.kl file 644 n1 eeb07b80cc8040ca
+tree| prog/vault.kl file 644 n1 a186b65840cbdba2
 
 == doc tests/fail/modules_root_only/main.kl --fragment
 status 1
@@ -7157,11 +7180,11 @@ tree| prog/tools.kl file 644 n1 bd73e64d93e45654
 
 == doc tests/fail/modules_unknown_types/main.kl --fragment
 status 0
-tree| frag.html file 644 n1 a107a340fbe6c551
+tree| frag.html file 644 n1 6bac3a2dbee42f23
 tree| prog dir 755
 tree| prog/m.kl file 644 n1 7db479ebf2bc667d
 tree| prog/main.kl file 644 n1 3af0aebd78e17e1b
-tree| prog/shapes.kl file 644 n1 c6e94e94e2af93fd
+tree| prog/shapes.kl file 644 n1 6e98e0f36ea7af0e
 
 == doc tests/fail/modules_unreadable/main.kl --fragment
 status 1
@@ -7384,25 +7407,25 @@ tree| prog/option_types.kl file 644 n1 6a0e9d38c78a71f0
 
 == doc tests/fail/os_baremetal.kl --fragment
 status 0
-tree| frag.html file 644 n1 6dcdee782e52a460
+tree| frag.html file 644 n1 36b5be8d1d54495e
 tree| prog dir 755
 tree| prog/os_baremetal.kl file 644 n1 3a285c70249cb11e
 
 == doc tests/fail/os_command_fields.kl --fragment
 status 0
-tree| frag.html file 644 n1 c2e61d992b0a6ced
+tree| frag.html file 644 n1 e7b3c5d18386f685
 tree| prog dir 755
 tree| prog/os_command_fields.kl file 644 n1 dd99e1595536aa29
 
 == doc tests/fail/os_file_let.kl --fragment
 status 0
-tree| frag.html file 644 n1 ce9f599ca7f3ea7b
+tree| frag.html file 644 n1 d7887fc8ce41712d
 tree| prog dir 755
 tree| prog/os_file_let.kl file 644 n1 7c5ee5c8b4bbd07d
 
 == doc tests/fail/os_file_moved.kl --fragment
 status 0
-tree| frag.html file 644 n1 f327bf939b9078d5
+tree| frag.html file 644 n1 c77d192b89a5c110
 tree| prog dir 755
 tree| prog/os_file_moved.kl file 644 n1 6478d2bc5c1ce810
 
@@ -7417,7 +7440,7 @@ tree| prog/os_misuse.kl file 644 n1 5f0f3dbb246136d7
 
 == doc tests/fail/os_runtime_names.kl --fragment
 status 0
-tree| frag.html file 644 n1 09b5743cc460a2e1
+tree| frag.html file 644 n1 33fadd5ebeb03dff
 tree| prog dir 755
 tree| prog/os_runtime_names.kl file 644 n1 cceedf58e5dacb29
 
@@ -7707,39 +7730,39 @@ tree| prog/print_errors.kl file 644 n1 5b8659edfbd5cf2d
 
 == doc tests/fail/private_fields/main.kl --fragment
 status 0
-tree| frag.html file 644 n1 a4f5f3512a5610bb
+tree| frag.html file 644 n1 d9f3d7344381f505
 tree| prog dir 755
 tree| prog/geo.kl file 644 n1 bdbaf185708833c6
 tree| prog/geo_more.kl file 644 n1 6b0b02d63feadb98
-tree| prog/main.kl file 644 n1 fce24d6cb15cb710
+tree| prog/main.kl file 644 n1 2076790bca17a12f
 
 == doc tests/fail/private_fields_borrow/main.kl --fragment
 status 0
-tree| frag.html file 644 n1 5474370913e28c9d
+tree| frag.html file 644 n1 2b27ad16dee071fc
 tree| prog dir 755
 tree| prog/geo.kl file 644 n1 3b86045d9d680d1c
-tree| prog/main.kl file 644 n1 53c27dda2cd6eac4
+tree| prog/main.kl file 644 n1 e2b2b05c62d6e46b
 
 == doc tests/fail/private_fields_more/main.kl --fragment
 status 0
-tree| frag.html file 644 n1 1090bcb217bbeece
+tree| frag.html file 644 n1 b3ecb484944eb5d8
 tree| prog dir 755
 tree| prog/geo.kl file 644 n1 7b502097be486c2f
-tree| prog/main.kl file 644 n1 17a47576243ef221
+tree| prog/main.kl file 644 n1 35b560138f1004a4
 
 == doc tests/fail/private_fields_moves/main.kl --fragment
 status 0
-tree| frag.html file 644 n1 10c05080ebc7943c
+tree| frag.html file 644 n1 2ef7d73b03401b8e
 tree| prog dir 755
 tree| prog/geo.kl file 644 n1 02038ee16a210103
-tree| prog/main.kl file 644 n1 e592147690a522a2
+tree| prog/main.kl file 644 n1 ee8340c480246466
 
 == doc tests/fail/private_fields_patterns/main.kl --fragment
 status 0
-tree| frag.html file 644 n1 4e313d8e0cc78daf
+tree| frag.html file 644 n1 a42d7e0a44155b07
 tree| prog dir 755
 tree| prog/geo.kl file 644 n1 a75abeab595ea3f3
-tree| prog/main.kl file 644 n1 643c6b465a38c704
+tree| prog/main.kl file 644 n1 96cdba25a0654d63
 
 == doc tests/fail/private_fields_syntax.kl --fragment
 status 1
@@ -7779,7 +7802,7 @@ tree| prog/private_fields_syntax.kl file 644 n1 396db3cb42285f36
 
 == doc tests/fail/process_baremetal.kl --fragment
 status 0
-tree| frag.html file 644 n1 4d1cae4930b91e20
+tree| frag.html file 644 n1 1d48a4b85fa143a4
 tree| prog dir 755
 tree| prog/process_baremetal.kl file 644 n1 77fdfaeb4ab86792
 
@@ -8121,7 +8144,7 @@ tree| prog/r9h_zip.kl file 644 n1 d7cbb1c6a797889f
 
 == doc tests/fail/random_linux.kl --fragment
 status 0
-tree| frag.html file 644 n1 cf3573ac01afd2a8
+tree| frag.html file 644 n1 9a3cb84e5f22a646
 tree| prog dir 755
 tree| prog/random_linux.kl file 644 n1 1bd5b527790beffd
 
@@ -8268,7 +8291,7 @@ tree| prog/rest_pattern_errors.kl file 644 n1 43878e32b4922910
 status 0
 tree| frag.html file 644 n1 f23700e7e649681c
 tree| prog dir 755
-tree| prog/rev_fail.kl file 644 n1 89b16d86b3c2cafe
+tree| prog/rev_fail.kl file 644 n1 1dc6f6027e7c7370
 
 == doc tests/fail/rev_hidden_fail.kl --fragment
 status 0
@@ -8470,10 +8493,10 @@ tree| prog/main.kl file 644 n1 1ac0689ce17268ee
 
 == doc tests/fail/sh2c2b_pip/main.kl --fragment
 status 0
-tree| frag.html file 644 n1 709ca278d82d9b1f
+tree| frag.html file 644 n1 abdad85c90a7e77d
 tree| prog dir 755
 tree| prog/main.kl file 644 n1 b4b8eb6f190bcf1e
-tree| prog/vault.kl file 644 n1 284c16ef31b8a54e
+tree| prog/vault.kl file 644 n1 a81e6100ea655627
 
 == doc tests/fail/sh5a1_r9_index_holder.kl --fragment
 status 0
@@ -9119,7 +9142,7 @@ tree| prog/sh5m_view_block_closure_viewadapters_jkind.kl file 644 n1 e0bb7287446
 
 == doc tests/fail/sh5m_view_block_iter_lt2_f_v08_copied_prog_impl.kl --fragment
 status 0
-tree| frag.html file 644 n1 ee9d2688ba1eb77f
+tree| frag.html file 644 n1 3a9b3464322f0843
 tree| prog dir 755
 tree| prog/sh5m_view_block_iter_lt2_f_v08_copied_prog_impl.kl file 644 n1 9cf01a22df7ab1b2
 
@@ -9251,7 +9274,7 @@ tree| prog/shared_updates_fixes.kl file 644 n1 d727acc236514629
 
 == doc tests/fail/shared_updates_folders/main.kl --fragment
 status 0
-tree| frag.html file 644 n1 db291e7ebc271f17
+tree| frag.html file 644 n1 394e0d904001249a
 tree| prog dir 755
 tree| prog/geo dir 755
 tree| prog/main.kl file 644 n1 b2c678b2df050e09
@@ -9400,7 +9423,7 @@ tree| prog/test_roots.kl file 644 n1 beb7272ab091e516
 
 == doc tests/fail/text_borrow.kl --fragment
 status 0
-tree| frag.html file 644 n1 0dd6de116f8fcf6d
+tree| frag.html file 644 n1 b2a94d055abd16d0
 tree| prog dir 755
 tree| prog/text_borrow.kl file 644 n1 2fbaf869f521a875
 
@@ -9484,7 +9507,7 @@ tree| prog/traits_messages.kl file 644 n1 f4ba1d814a157ed8
 
 == doc tests/fail/traits_orphan/main.kl --fragment
 status 0
-tree| frag.html file 644 n1 da0456ac5d516dc3
+tree| frag.html file 644 n1 6793c5ea8913b30e
 tree| prog dir 755
 tree| prog/geo.kl file 644 n1 7dd420714ed9084d
 tree| prog/main.kl file 644 n1 4f232b2f4ae71243
@@ -9641,10 +9664,10 @@ tree| prog/traits_syntax.kl file 644 n1 a53027406e58a4c1
 
 == doc tests/fail/traits_unseen/main.kl --fragment
 status 0
-tree| frag.html file 644 n1 de5d0f490de61b82
+tree| frag.html file 644 n1 a204a1d718217c21
 tree| prog dir 755
 tree| prog/draw.kl file 644 n1 5a231f9b846a359f
-tree| prog/geo.kl file 644 n1 7dd420714ed9084d
+tree| prog/geo.kl file 644 n1 dce13ed0e9e1bfb9
 tree| prog/main.kl file 644 n1 b666c5178e315646
 tree| prog/shapes.kl file 644 n1 3f8ae5a625ed1509
 
@@ -10735,9 +10758,9 @@ tree| prog/viewadapters_captured.kl file 644 n1 ac33c60fe916891b
 
 == doc tests/fail/viewadapters_impls.kl --fragment
 status 0
-tree| frag.html file 644 n1 34cee5ae24a29b00
+tree| frag.html file 644 n1 011f36e2c2fd1e1a
 tree| prog dir 755
-tree| prog/viewadapters_impls.kl file 644 n1 8d41e6abce17716c
+tree| prog/viewadapters_impls.kl file 644 n1 606c97d7d38eb43f
 
 == doc tests/fail/viewadapters_keeps.kl --fragment
 status 0
@@ -10753,7 +10776,7 @@ tree| prog/viewadapters_loans.kl file 644 n1 9c2e2d20b65a3a95
 
 == doc tests/fail/viewadapters_mixed.kl --fragment
 status 0
-tree| frag.html file 644 n1 8b2af4faaf3e71a9
+tree| frag.html file 644 n1 8e853452171edebd
 tree| prog dir 755
 tree| prog/viewadapters_mixed.kl file 644 n1 6b797b60b042e689
 

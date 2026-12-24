@@ -26635,3 +26635,25 @@ convert.py puts `pub` on 16 fields, and a second round finds none:
 klk's IR is the same before and after (klk/main.kl and klk/tools.kl at x86_64-linux and klausscpu-linux,
 both compiled by int21's klc, which has private fields off). With private fields on: klk builds and has no lint
 warning, no new `pub` is unused, the guide needs no change, and the 1,719 fail tests hold.
+
+### 164.3 The stored answers
+
+The branches' records were merged by key; where two had changed the same one it was judged anew. 885 records are stored: 736
+changed, 67 new, 82 gone, with 5 lines of tests/ir.sums. Each key's full output was taken from five trees, each with its
+own klc: int20, `mf2`, `hw-b-queue`, `pf3` and int21.
+
+| records | cause | proof |
+|---|---|---|
+| 322 changed: `doc` | the queue's section on the built-ins page, `pub` and private fields in pages, and for 13 the pages named with dots | int21's page is int20's with the sum of the branches' changes, item by item; in folders_names only the anchors' numbers move, and they are PF3's |
+| 7 changed: `doc` | a branch's new test in the other branch's form: private fields left out, `pub`, the queue's section | read |
+| 372 changed: `lsp` | the same three branches: `queue` in lists, `pub`, `use` paths and renames | no item that isn't a branch's, none of a branch's missing |
+| 22 changed: `lsp` | a text one branch edited, answered with another's change | equal to that branch's but for the word `queue`, the library's path or digest, or the rename across folders |
+| 6 changed: `lsp` | §164.1's fixes: signature help in `q.push(`, a rename to `queue`, the module `queue` in a `use` | read |
+| 5 changed (2 `build`, 1 `lint`, 1 `lsp`, 1 frozen) | irq_queue.kl, edited | read |
+| 2 changed (1 `lsp`, 1 frozen) | queue_module/rx.kl, converted | read |
+| 26 new, 40 gone | programs of the guide and README on other lines | the 21 with IR, built under one name by four klcs: the same IR; the others' records are the same |
+| 42 gone | PF3 removed them: one record for a `// klc-env:` test; orphan5's death points | gone in PF3's records |
+| 41 new | tests folders_queue and folders_shared | their own lines pass |
+
+lspgold.py's own check of the folders in a completion left out names like `every`, which a `use` can name:
+it reads the lexer's keywords now. No record was changed for that.

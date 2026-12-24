@@ -648,6 +648,9 @@ d14bd3b11c839af7 klausscpu-linux tests/run/folders_fields/main.kl
 0e8eb2af9a49e86a x86_64-linux tests/run/folders_names/main.kl
 1bee55daaddb6a4c klausscpu-linux tests/run/folders_names/main.kl
 5f22df7852d35140 klausscpu-none tests/run/folders_names/main.kl
+2dcf700d538e7e48 x86_64-linux tests/run/folders_queue/main.kl
+0af5c1b35029b896 klausscpu-linux tests/run/folders_queue/main.kl
+ea9d98a43eea5ff9 klausscpu-none tests/run/folders_queue/main.kl
 d1ade24f34c68ef2 x86_64-linux tests/run/for_loops.kl
 22e0dcb776b43b40 klausscpu-linux tests/run/for_loops.kl
 9d7221cda93aa730 klausscpu-none tests/run/for_loops.kl
@@ -3303,7 +3306,7 @@ b9980768e7e25a40 klausscpu-none tests/hw/irq_ack.kl
 8418335d3c34fe7e x86_64-linux tests/hw/irq_every_order.kl
 a9e47de904c0d250 klausscpu-linux tests/hw/irq_every_order.kl
 c334eb099f8f5686 klausscpu-none tests/hw/irq_every_order.kl
-ff458346237d7ce6 klausscpu-none tests/hw/irq_queue.kl
+5cc9cc0e9c1805c8 klausscpu-none tests/hw/irq_queue.kl
 6c2442a95041ba2d klausscpu-none tests/hw/irq_queue_closure_pop.kl
 2bac54d50ab2291a klausscpu-none tests/hw/irq_queue_closure_push.kl
 8fdb69e316cb1221 klausscpu-none tests/hw/irq_queue_no_timer.kl

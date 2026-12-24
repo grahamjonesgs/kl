@@ -839,7 +839,7 @@ exit 0
 == run guide/guide-21-reference-L10.kl
 exit 0
 
-== run guide/guide-21-reference-L1311.kl
+== run guide/guide-21-reference-L1313.kl
 exit 0
 
 == run guide/guide-22-editing-and-debugging-L550.kl

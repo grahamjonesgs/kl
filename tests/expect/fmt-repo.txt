@@ -1198,10 +1198,10 @@ same
 == fmt docs/guide/21-reference.md:10
 same
 
-== fmt docs/guide/21-reference.md:1311
+== fmt docs/guide/21-reference.md:1313
 same
 
-== fmt docs/guide/21-reference.md:1565
+== fmt docs/guide/21-reference.md:1568
 status 1
 err| klc fmt: <stdin> has syntax errors; it is left as it is
 err| <stdin>:22:21: error: comparison operators cannot be chained (`<` after `<`); use parentheses
@@ -3106,6 +3106,18 @@ same
 same
 
 == fmt tests/fail/folders_pubfields/net/m.kl
+same
+
+== fmt tests/fail/folders_queue/main.kl
+same
+
+== fmt tests/fail/folders_queue/net/rx.kl
+same
+
+== fmt tests/fail/folders_shared/main.kl
+same
+
+== fmt tests/fail/folders_shared/net/rx.kl
 same
 
 == fmt tests/fail/folders_syntax.kl
@@ -10390,6 +10402,18 @@ same
 same
 
 == fmt tests/run/folders_names/shapes.kl
+same
+
+== fmt tests/run/folders_queue/dev/queue.kl
+same
+
+== fmt tests/run/folders_queue/main.kl
+same
+
+== fmt tests/run/folders_queue/net/queue/ring.kl
+same
+
+== fmt tests/run/folders_queue/net/rx.kl
 same
 
 == fmt tests/run/for_loops.kl

@@ -1933,6 +1933,9 @@ status 0
 == lint tests/run/folders_names/main.kl
 status 0
 
+== lint tests/run/folders_queue/main.kl
+status 0
+
 == lint tests/run/for_loops.kl
 status 0
 err| tests/run/for_loops.kl:18:9: warning: `x` is never read

@@ -859,7 +859,7 @@ status 0
 == lint guide/guide-21-reference-L10.kl
 status 0
 
-== lint guide/guide-21-reference-L1311.kl
+== lint guide/guide-21-reference-L1313.kl
 status 0
 
 == lint guide/guide-22-editing-and-debugging-L550.kl

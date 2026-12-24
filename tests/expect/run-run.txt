@@ -840,6 +840,9 @@ exit 0
 == run tests/run/folders_names/main.kl
 exit 0
 
+== run tests/run/folders_queue/main.kl
+exit 0
+
 == run tests/run/for_loops.kl
 exit 0
 

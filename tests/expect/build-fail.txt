@@ -4767,6 +4767,73 @@ err|   |                   ^
 err|   = help: if other modules should use it, add `pub` in tests/fail/folders_pubfields/net/m.kl: `pub z: i64`
 err| 3 errors found
 
+== build tests/fail/folders_queue/main.kl
+status 1
+err| tests/fail/folders_queue/main.kl:6:13: error: the queue `net.rx.events` isn't a value
+err| 6 |     let q = recv.events;
+err|   |             ^^^^^^^^^^^
+err|   = note: what a queue does: `recv.events.push(e)`, `recv.events.pop()`, `recv.events.len`, `recv.events.lost` and `wait recv.events`
+err| tests/fail/folders_queue/main.kl:7:17: error: `push` of the queue `net.rx.events` must be called: `recv.events.push(e)`
+err| 7 |     recv.events.push;
+err|   |                 ^^^^
+err|   = note: what a queue does: `recv.events.push(e)`, `recv.events.pop()`, `recv.events.len`, `recv.events.lost` and `wait recv.events`
+err| tests/fail/folders_queue/main.kl:8:17: error: `len` isn't called: `recv.events.len`
+err| 8 |     recv.events.len();
+err|   |                 ^^^
+err|   = note: what a queue does: `recv.events.push(e)`, `recv.events.pop()`, `recv.events.len`, `recv.events.lost` and `wait recv.events`
+err| tests/fail/folders_queue/main.kl:9:16: error: `wait until` doesn't wait for a queue's events, and `net.rx.events` is a queue
+err| 9 |     wait until recv.events;
+err|   |                ^^^^^^^^^^^
+err|   = help: write `wait recv.events`: it takes the oldest event, and waits until there is one
+err| tests/fail/folders_queue/main.kl:10:24: error: this `wait` can never end: interrupts are off inside `critical`, so nothing can arrive in `net.rx.events`
+err| 10 |     critical { let e = wait recv.events; }
+err|    |                        ^^^^^^^^^^^^^^^^
+err|   = note: `recv.events.pop()` takes an event without waiting
+err| tests/fail/folders_queue/main.kl:11:15: error: the variable `own` is private to module `net.rx`
+err| 11 |     wait recv.own;
+err|    |               ^^^
+err| tests/fail/folders_queue/net/rx.kl:10:14: note: `own` is declared here, without `pub`
+err| 10 | shared queue own: [2]u32;
+err|    |              ^^^
+err|   = help: if other modules should use it, add `pub` in tests/fail/folders_queue/net/rx.kl: `pub shared queue own`
+err| 6 errors found
+
+== build tests/fail/folders_shared/main.kl
+status 1
+err| tests/fail/folders_shared/main.kl:10:5: error: the shared struct `net.rx.last` can be used only in `critical` or in a handler
+err| 10 |     recv.last.lo += 1;
+err|    |     ^^^^^^^^^^^^^^^^^
+err| tests/fail/folders_shared/main.kl:7:14: note: the handler writes it here
+err| 7 | every 1 ms { recv.last = recv.Pair { lo: 1, hi: 2 }; }
+err|   |              ^^^^^^^^^
+err|   = note: it is several values, and a handler can change them between two uses
+err|   = help: do it with the handler held off: `critical { recv.last.lo += 1; }`
+err| tests/fail/folders_shared/main.kl:11:11: error: the shared struct `net.rx.last` can be used only in `critical` or in a handler
+err| 11 |     print(recv.last.lo, " ", recv.last.hi, "\n");
+err|    |           ^^^^^^^^^^^^
+err| tests/fail/folders_shared/main.kl:7:14: note: the handler writes it here
+err| 7 | every 1 ms { recv.last = recv.Pair { lo: 1, hi: 2 }; }
+err|   |              ^^^^^^^^^
+err|   = note: it is several values, and a handler can change them between two uses
+err|   = help: copy all of it once: `let v = critical { recv.last };`, then use `v.lo` (parts copied one by one may be of two moments)
+err| tests/fail/folders_shared/main.kl:11:30: error: the shared struct `net.rx.last` can be used only in `critical` or in a handler
+err| 11 |     print(recv.last.lo, " ", recv.last.hi, "\n");
+err|    |                              ^^^^^^^^^^^^
+err| tests/fail/folders_shared/main.kl:7:14: note: the handler writes it here
+err| 7 | every 1 ms { recv.last = recv.Pair { lo: 1, hi: 2 }; }
+err|   |              ^^^^^^^^^
+err|   = note: it is several values, and a handler can change them between two uses
+err|   = help: copy all of it once: `let v = critical { recv.last };`, then use `v.hi` (parts copied one by one may be of two moments)
+err| tests/fail/folders_shared/main.kl:12:13: error: this `wait` can never end: no handler pushes to `net.rx.events`
+err| 12 |     let e = wait recv.events;
+err|    |             ^^^^^^^^^^^^^^^^
+err|   = note: the main program is waiting here, so only a handler can; `recv.events.pop()` takes an event without waiting
+err| tests/fail/folders_shared/main.kl:13:13: error: this `wait` can never end: no handler pushes to `idle`
+err| 13 |     let i = wait idle;
+err|    |             ^^^^^^^^^
+err|   = note: the main program is waiting here, so only a handler can; `idle.pop()` takes an event without waiting
+err| 5 errors found
+
 == build tests/fail/folders_syntax.kl
 status 1
 err| tests/fail/folders_syntax.kl:3:9: error: `super.` can only start a module's path

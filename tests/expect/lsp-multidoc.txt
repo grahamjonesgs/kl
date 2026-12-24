@@ -953,8 +953,8 @@ blk 0 238e3819f9f8 83d806c5cca8
 
 == multidoc corpus tests/run/queue_module/main.kl modules-first
 status 0
-msgs 51 73c3c14340fa3e9f
-blk 0 9fff9c0b98d9 8100af85c1a3 6b1c5e90a87a 870e176245b2
+msgs 51 6375098aff0f2ea8
+blk 0 ee65d15b33e0 8100af85c1a3 6b1c5e90a87a 870e176245b2
 
 == multidoc corpus tests/run/queue_module/main.kl program-first
 status 0

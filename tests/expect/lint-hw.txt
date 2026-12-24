@@ -156,14 +156,6 @@ status 0
 
 == lint tests/hw/irq_queue.kl
 status 0
-err| tests/hw/irq_queue.kl:46:9: warning: `got_m` is assigned to, but never read
-err| 46 |     var got_m: u32 = 0;
-err|    |         ^^^^^
-err| tests/hw/irq_queue.kl:60:17: note: first stored into here
-err| 60 |                 got_m += 1;
-err|    |                 ^^^^^
-err|   = help: remove it and what is stored into it, or use the value
-err|   = note: lint `unused_variable` (unused)
 
 == lint tests/hw/irq_queue_closure_pop.kl
 status 0

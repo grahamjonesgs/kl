@@ -7890,83 +7890,83 @@ ir 9a1518789aaac01d
 status 0
 ir e22efdbc1c72f949
 
-== build guide/guide-21-reference-L1311.kl klausscpu-linux
+== build guide/guide-21-reference-L1313.kl klausscpu-linux
 status 0
-ir 1cb49d884e3e9dd8
+ir f30b29ab6a737b36
 
-== build guide/guide-21-reference-L1311.kl klausscpu-linux --checked
+== build guide/guide-21-reference-L1313.kl klausscpu-linux --checked
 status 0
-ir 0820d09e3075bb35
+ir 3eb67f2631da925f
 
-== build guide/guide-21-reference-L1311.kl klausscpu-linux -g
+== build guide/guide-21-reference-L1313.kl klausscpu-linux -g
 status 0
-ir 33d4bf39e5a3f2a2
+ir d7d63d52821e2782
 
-== build guide/guide-21-reference-L1311.kl x86_64-linux
+== build guide/guide-21-reference-L1313.kl x86_64-linux
 status 0
-ir 1bc3aee14726278e
+ir bc1851dcbc927be8
 
-== build guide/guide-21-reference-L1311.kl x86_64-linux --checked
+== build guide/guide-21-reference-L1313.kl x86_64-linux --checked
 status 0
-ir 774af19a4f95b2cb
+ir 6edb7cd440c0bbd9
 
-== build guide/guide-21-reference-L1311.kl x86_64-linux -g
+== build guide/guide-21-reference-L1313.kl x86_64-linux -g
 status 0
-ir 24a3d41ec5aa27ac
+ir 89b839a8d4838fe4
 
-== build guide/guide-21-reference-L1565.kl x86_64-linux
+== build guide/guide-21-reference-L1568.kl x86_64-linux
 status 1
-err| guide-21-reference-L1565.kl:8:13: error: mismatched types for `+`: i32 and i64 (convert one with `as`)
+err| guide-21-reference-L1568.kl:8:13: error: mismatched types for `+`: i32 and i64 (convert one with `as`)
 err| 8 |     let c = a + b;
 err|   |             ^^^^^
-err| guide-21-reference-L1565.kl:10:5: error: cannot assign to `n`, which is not declared with `var`
+err| guide-21-reference-L1568.kl:10:5: error: cannot assign to `n`, which is not declared with `var`
 err| 10 |     n = 2;
 err|    |     ^
-err| guide-21-reference-L1565.kl:9:9: note: `n` is declared here; use `var` to make it mutable
+err| guide-21-reference-L1568.kl:9:9: note: `n` is declared here; use `var` to make it mutable
 err| 9 |     let n = 1;
 err|   |         ^
-err| guide-21-reference-L1565.kl:11:21: error: literal 256 is out of range for u8 (0..=255)
+err| guide-21-reference-L1568.kl:11:21: error: literal 256 is out of range for u8 (0..=255)
 err| 11 |     let small: u8 = 256;
 err|    |                     ^^^
-err| guide-21-reference-L1565.kl:12:5: error: non-exhaustive match: `i64.MIN..=0`, `2..=i64.MAX` not covered
+err| guide-21-reference-L1568.kl:12:5: error: non-exhaustive match: `i64.MIN..=0`, `2..=i64.MAX` not covered
 err| 12 |     match n {
 err|    |     ^
 err|   = note: add arms for them, or a `_` arm
-err| guide-21-reference-L1565.kl:15:5: error: `add` takes 2 arguments but 1 was given
+err| guide-21-reference-L1568.kl:15:5: error: `add` takes 2 arguments but 1 was given
 err| 15 |     add(1);
 err|    |     ^^^^^^
-err| guide-21-reference-L1565.kl:3:4: note: the function is declared here
+err| guide-21-reference-L1568.kl:3:4: note: the function is declared here
 err| 3 | fn add(a: i32, b: i32) -> i32 { a + b }
 err|   |    ^^^
-err| guide-21-reference-L1565.kl:16:11: error: unknown name `undefined_name`
+err| guide-21-reference-L1568.kl:16:11: error: unknown name `undefined_name`
 err| 16 |     print(undefined_name);
 err|    |           ^^^^^^^^^^^^^^
-err| guide-21-reference-L1565.kl:17:14: error: cannot take the address of a temporary value; store it in a `var` first
+err| guide-21-reference-L1568.kl:17:14: error: cannot take the address of a temporary value; store it in a `var` first
 err| 17 |     let r = &5;
 err|    |              ^
-err| guide-21-reference-L1565.kl:18:18: error: mismatched types: expected i32, found str
+err| guide-21-reference-L1568.kl:18:18: error: mismatched types: expected i32, found str
 err| 18 |     let s: i32 = "text";
 err|    |                  ^^^^^^
-err| guide-21-reference-L1565.kl:19:13: error: missing field `y` in `P` literal
+err| guide-21-reference-L1568.kl:19:13: error: missing field `y` in `P` literal
 err| 19 |     let q = P { x: 1 };
 err|    |             ^^^^^^^^^^
-err| guide-21-reference-L1565.kl:20:24: error: `if` without `else` can't produce a value (found i64)
+err| guide-21-reference-L1568.kl:20:24: error: `if` without `else` can't produce a value (found i64)
 err| 20 |     let v = if n > 0 { 1 };
 err|    |                        ^
-err| guide-21-reference-L1565.kl:21:5: error: unknown function `nope`
+err| guide-21-reference-L1568.kl:21:5: error: unknown function `nope`
 err| 21 |     nope();
 err|    |     ^^^^
-err| guide-21-reference-L1565.kl:22:21: error: comparison operators cannot be chained (`<` after `<`); use parentheses
+err| guide-21-reference-L1568.kl:22:21: error: comparison operators cannot be chained (`<` after `<`); use parentheses
 err| 22 |     let bad = 3 < 4 < 5;
 err|    |                     ^
-err| guide-21-reference-L1565.kl:23:13: error: unknown name `Dir`
+err| guide-21-reference-L1568.kl:23:13: error: unknown name `Dir`
 err| 23 |     let t = Dir.North;
 err|    |             ^^^
-err| guide-21-reference-L1565.kl:24:13: error: cannot cast str to bool (`as` converts between integers and f64, bools and C-like enums to integers, and integers to bools and C-like enums)
+err| guide-21-reference-L1568.kl:24:13: error: cannot cast str to bool (`as` converts between integers and f64, bools and C-like enums to integers, and integers to bools and C-like enums)
 err| 24 |     let u = "1" as bool;
 err|    |             ^^^^^^^^^^^
 err|   = note: `as` also makes a raw pointer of the same type from a view or an owner (`p as *raw T`, `xs as []raw T`), and, in `unsafe`, a view or owner back from one; and a raw pointer of any type from another (`p as *raw u8`)
-err| guide-21-reference-L1565.kl:25:21: error: mismatched types: expected [3]i64, found [2]i64
+err| guide-21-reference-L1568.kl:25:21: error: mismatched types: expected [3]i64, found [2]i64
 err| 25 |     let w: [3]i64 = [1, 2];
 err|    |                     ^^^^^^
 err| 15 errors found

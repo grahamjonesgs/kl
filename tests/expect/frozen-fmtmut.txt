@@ -479,6 +479,10 @@ tests/fail/folders_private/main.kl	s 1	o -	e e24fc2f71da0
 tests/fail/folders_pubfields/geo/shapes.kl	s 1	o -	e 4442ebd513e5
 tests/fail/folders_pubfields/main.kl	s 1	o -	e 81178fe83e42
 tests/fail/folders_pubfields/net/m.kl	s 0	o 2a93d6b5317e	e -
+tests/fail/folders_queue/main.kl	s 1	o -	e e1bf99e48a28
+tests/fail/folders_queue/net/rx.kl	s 1	o -	e 2660bc968782
+tests/fail/folders_shared/main.kl	s 0	o e7863db2388b	e -
+tests/fail/folders_shared/net/rx.kl	s 1	o -	e d0f054d8c03b
 tests/fail/folders_syntax.kl	s 1	o -	e 3286cdbe09a2
 tests/fail/folders_unknown/geo/shapes.kl	s 1	o -	e ac6fd3fa80c7
 tests/fail/folders_unknown/geo/shapes_more.kl	s 0	o e6bbc8412f53	e -
@@ -2396,7 +2400,7 @@ tests/hw/gtraits_irq.kl	s 1	o -	e dab37180a43a
 tests/hw/irq_ack.kl	s 1	o -	e 62b28873245e
 tests/hw/irq_ack_shadowed.kl	s 0	o f83c74b87324	e -
 tests/hw/irq_every_order.kl	s 0	o 0a3b8649f0f3	e -
-tests/hw/irq_queue.kl	s 1	o -	e 46ea20d74908
+tests/hw/irq_queue.kl	s 1	o -	e ec45817a5f7e
 tests/hw/irq_queue_closure_pop.kl	s 1	o -	e fd0542924ee4
 tests/hw/irq_queue_closure_push.kl	s 0	o bc51deaf39ca	e -
 tests/hw/irq_queue_no_timer.kl	s 1	o -	e 6d4679221dd9
@@ -2908,6 +2912,10 @@ tests/run/folders_names/geo/shapes.kl	s 1	o -	e 837541a7f354
 tests/run/folders_names/geo_shapes.kl	s 1	o -	e 68658665d291
 tests/run/folders_names/main.kl	s 0	o c46f210c14f6	e -
 tests/run/folders_names/shapes.kl	s 1	o -	e c5c6a2caca00
+tests/run/folders_queue/dev/queue.kl	s 0	o 08346ecdd966	e -
+tests/run/folders_queue/main.kl	s 0	o 3e5e7eecec9a	e -
+tests/run/folders_queue/net/queue/ring.kl	s 1	o -	e 404fe7a6d797
+tests/run/folders_queue/net/rx.kl	s 1	o -	e cb7ca20c42a5
 tests/run/for_loops.kl	s 1	o -	e 9de32d534d64
 tests/run/format_early_return.kl	s 0	o 26e01a9ace19	e -
 tests/run/fx1_bom.kl	s 0	o 64315939f666	e -
@@ -3525,7 +3533,7 @@ tests/run/private_fields_methods/main.kl	s 1	o -	e daf53c1edfc2
 tests/run/queue.kl	s 0	o 770884a1d6bf	e -
 tests/run/queue_module/main.kl	s 1	o -	e aea28cf01fca
 tests/run/queue_module/queue.kl	s 0	o ae7bc43f7c6f	e -
-tests/run/queue_module/rx.kl	s 0	o 69e207212dfb	e -
+tests/run/queue_module/rx.kl	s 0	o 7c53932eb642	e -
 tests/run/queue_within.kl	s 1	o -	e 337a0e6e3ca1
 tests/run/r9h_reads_ok.kl	s 1	o -	e 7ac859598154
 tests/run/random_no_trng.kl	s 0	o 0c1456a0a9bc	e -

@@ -8515,6 +8515,39 @@ ir 6af0d6f0af029b1d
 status 0
 ir 6a7848f164dcd06f
 
+== build tests/run/folders_queue/main.kl klausscpu-linux
+status 0
+
+== build tests/run/folders_queue/main.kl klausscpu-linux --checked
+status 0
+ir 623c977ee524a210
+
+== build tests/run/folders_queue/main.kl klausscpu-linux -g
+status 0
+ir 37b8bf39970afdcd
+
+== build tests/run/folders_queue/main.kl klausscpu-none
+status 0
+
+== build tests/run/folders_queue/main.kl klausscpu-none -g
+status 0
+ir a56072c3139ea8fa
+
+== build tests/run/folders_queue/main.kl x86_64-linux
+status 0
+
+== build tests/run/folders_queue/main.kl x86_64-linux --checked
+status 0
+ir 99f6d27a097e409e
+
+== build tests/run/folders_queue/main.kl x86_64-linux -g
+status 0
+ir d4f3c8f2382ccf8b
+
+== build tests/run/folders_queue/main.kl x86_64-linux -g --checked
+status 0
+ir 3280210dc43383f9
+
 == build tests/run/for_loops.kl klausscpu-linux
 status 0
 
