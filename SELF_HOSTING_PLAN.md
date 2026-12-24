@@ -26102,7 +26102,9 @@ in another folder's file that uses the program as a module (`far_used`).
 - **Which folders are beside the project** (`beside_has_kl`): those of the folder above it, or else of the one
   above that, if one of them has a `.kl` file at most four folders down (tests/unit/geo/more/t.kl beside src/; two
   in §149.4). After 4,000 folders with none, it isn't known: both are read, within the limits above, and the
-  notice says what wasn't (but not `/`, which would be the whole system). A program further down is missed, unseen, unless a `.git` or a client's folder holds both.
+  notice says what wasn't. `/` is never the folder above, since anyone's files are in /tmp: with /src and
+  /tests in a container, open both. A program further down is missed, unseen, unless a `.git` or a client's folder
+  holds both.
 - **Not searched**: folders named `.x` (.ci/t.kl), and links to folders; and with a `.git` in the file's own tree
   and no client's folder above it, what is outside it (the program that has a submodule). A link to the changed
   file itself is found, with the files beside the link.

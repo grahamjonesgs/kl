@@ -1767,7 +1767,7 @@ fn open_documents_in_order_of_their_uris() {
         h.open(&format!("file:///kl-kf11-{i}/x{i}.kl"), "// uses util\nfn f( {\n");
     }
     let r = rename_in(&mut h, uu, util, "helper", 0, "assist");
-    assert!(r.as_ref().is_err_and(|m| m.starts_with("x0.kl mentions `util` and has a syntax error")), "{r:?}");
+    assert!(r.as_ref().is_err_and(|m| m.starts_with("/kl-kf11-0/x0.kl mentions `util` and has a syntax error")), "{r:?}");
     // One file open under two URIs (`.` in a path is no component): a
     // program's module is read from the first by URI, `./util.kl`.
     let (mu, main) = ("file:///kl-kf11/main.kl", "use util;\n\nfn main() {\n    let x: i64 = util.helper();\n    print(x);\n}\n");

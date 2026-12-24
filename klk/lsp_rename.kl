@@ -2769,7 +2769,8 @@ fn scan_roots(decl: str, roots: []const String) -> (String, String) {
         var but = best.clone();
         for _ in 0..2 {
             let up = format(paths.parent(but[..]).unwrap_or(""));
-            if up.len == 0 {
+            // (Never the whole system, for a program in a directory of `/`: /tmp has anyone's files.)
+            if up.len == 0 || up == "/" {
                 break;
             }
             match beside_has_kl(up[..], but[..]) {
@@ -2778,13 +2779,8 @@ fn scan_roots(decl: str, roots: []const String) -> (String, String) {
                     break;
                 }
                 Some(false) => {}
-                // (Not known: these are read, as far as their limits go, and those above looked at. But
-                // not the whole system beside a program in a directory of `/`.)
-                None => {
-                    if up != "/" {
-                        best = up.clone();
-                    }
-                }
+                // (Not known: these are read, as far as their limits go, and those above looked at.)
+                None => best = up.clone(),
             }
             but = up;
         }
