@@ -4,6 +4,7 @@
 // variable of another folder updated in `critical`.
 // klc-env: KLC_PRIVATE_FIELDS=1
 use geo.shapes as sh;
+use geo.more as Selflet;
 
 trait Turn {
     fn first() -> Self;
@@ -51,7 +52,13 @@ every 5 ms {
     sh.made |= 0;
 }
 
+// (A name that only starts with `Self`.)
+fn leaf(l: Selflet.Leaf) -> i64 {
+    l.n
+}
+
 fn main() {
+    print(leaf(Selflet.new(7)), "\n");
     let r = sh.Rect.first().turn();
     print(r.w, " ", r.area(), "\n");
     let p = sh.Point.first().turn();
@@ -68,6 +75,7 @@ fn main() {
     print(s, "\n");
 }
 
+// out: 7
 // out: 2 2
 // out: 0 1
 // out: 2
