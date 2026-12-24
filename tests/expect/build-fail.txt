@@ -4420,6 +4420,402 @@ err| 35 |     w(1, 2);
 err|    |     ^^^^^^^
 err| 21 errors found
 
+== build tests/fail/folders_clash/main.kl
+status 1
+err| tests/fail/folders_clash/main.kl:4:5: error: two modules used here are called `util`: `geo.util` and `net.util`
+err| 4 | use net.util;
+err|   |     ^^^^^^^^
+err| tests/fail/folders_clash/main.kl:3:1: note: the first is here
+err| 3 | use geo.util;
+err|   | ^^^^^^^^^^^^^
+err|   = help: give one another name: `use net.util as net_util;`
+err| tests/fail/folders_clash/main.kl:5:5: error: two modules used here are called `util`: `geo.util` and `net.util`
+err| 5 | use net.util.{send};
+err|   |     ^^^^^^^^
+err| tests/fail/folders_clash/main.kl:3:1: note: the first is here
+err| 3 | use geo.util;
+err|   | ^^^^^^^^^^^^^
+err|   = help: give one another name (`use net.util as net_util;`) and write its items `net_util.x`: a `use` with a list names its module too
+err| tests/fail/folders_clash/main.kl:6:5: error: two modules used here are called `util`: `geo.util` and `util`
+err| 6 | use util as util;
+err|   |     ^^^^
+err| tests/fail/folders_clash/main.kl:3:1: note: the first is here
+err| 3 | use geo.util;
+err|   | ^^^^^^^^^^^^^
+err|   = help: give one another name: `use util as util2;`
+err| tests/fail/folders_clash/main.kl:8:5: error: `use geo.shapes;` appears twice
+err| 8 | use geo.shapes;
+err|   |     ^^^^^^^^^^
+err| tests/fail/folders_clash/main.kl:7:1: note: the first is here
+err| 7 | use geo.shapes;
+err|   | ^^^^^^^^^^^^^^^
+err| tests/fail/folders_clash/main.kl:10:19: error: module `Rect` has the same name as `geo.shapes.Rect`, which `use geo.shapes.{Rect}` brings in as `Rect`
+err| 10 | use geo.shapes as Rect;
+err|    |                   ^^^^
+err| tests/fail/folders_clash/main.kl:9:17: note: `geo.shapes.Rect` is brought in as `Rect` here
+err| 9 | use geo.shapes.{Rect};
+err|   |                 ^^^^
+err|   = note: `Rect.x` must mean one thing: an item of module `Rect`
+err|   = help: leave `Rect` out of the list and write `shapes.Rect`
+err| tests/fail/folders_clash/main.kl:11:19: error: a module can't be named `None`: it is a variant of the built-in `Option`
+err| 11 | use geo.shapes as None;
+err|    |                   ^^^^
+err|   = help: pick another name after `as`
+err| tests/fail/folders_clash/main.kl:12:9: error: module `maths` has the same name as a function of this module
+err| 12 | use geo.maths;
+err|    |         ^^^^^
+err| tests/fail/folders_clash/main.kl:15:4: note: the function `maths` is defined here
+err| 15 | fn maths() {}
+err|    |    ^^^^^
+err|   = note: `maths.x` must mean one thing: an item of module `maths`
+err|   = help: rename the function, or give the module another name in this file: `use geo.maths as maths_mod;`
+err| tests/fail/folders_clash/main.kl:18:9: error: `plane` is the name of a module this file uses, so it can't name a local variable
+err| 18 |     let plane = 1;
+err|    |         ^^^^^
+err| tests/fail/folders_clash/main.kl:13:1: note: `use geo.maths as plane;` brings it in here
+err| 13 | use geo.maths as plane;
+err|    | ^^^^^^^^^^^^^^^^^^^^^^^
+err|   = note: `plane.x` must mean one thing: an item of module `plane`
+err|   = help: rename the variable
+err| tests/fail/folders_clash/geo/shapes.kl:2:5: error: `use super.geo.maths;` appears twice
+err| 2 | use super.geo.maths;
+err|   |     ^^^^^^^^^^^^^^^
+err| tests/fail/folders_clash/geo/shapes.kl:1:1: note: the first is here
+err| 1 | use maths;
+err|   | ^^^^^^^^^^
+err| 9 errors found
+
+== build tests/fail/folders_cycle/main.kl
+status 1
+err| tests/fail/folders_cycle/b.kl:1:5: error: `use geo.a;` makes a cycle of modules: geo.a -> b -> geo.a
+err| 1 | use geo.a;
+err|   |     ^^^^^
+err|   = note: a module is compiled after the modules it uses, so modules can't use each other in a cycle
+err|   = help: move what the modules in the cycle share into a module of its own, which they can all use
+err| tests/fail/folders_cycle/geo/back.kl:1:5: error: `use super.main;` makes a cycle of modules: main -> geo.back -> main
+err| 1 | use super.main;
+err|   |     ^^^^^^^^^^
+err|   = note: a module is compiled after the modules it uses, so modules can't use each other in a cycle
+err|   = help: move what the modules in the cycle share into a module of its own, which they can all use
+err| 2 errors found
+
+== build tests/fail/folders_fixes/main.kl
+status 1
+err| tests/fail/folders_fixes/main.kl:13:7: error: the method `flat` needs `X: flat.Flat`
+err| 13 |     p.flat()
+err|    |       ^^^^
+err| tests/fail/folders_fixes/main.kl:12:11: note: `X` is declared here, with no bounds
+err| 12 | fn method<X>(p: X) -> i64 {
+err|    |           ^
+err|   = note: a generic function may do with an `X` only what its bounds allow, so that every type its callers give works
+err|   = help: add the bound: `fn method<X: q.Flat>`
+err| tests/fail/folders_fixes/main.kl:17:5: error: `X` isn't `geo.m.Side`, which `geo.m.wide` needs: `X` has no bounds
+err| 17 |     m.wide(&p)
+err|    |     ^^^^^^^^^^
+err| tests/fail/folders_fixes/geo/m.kl:42:16: note: the bound is here
+err| 42 | pub fn wide<T: Side>(x: *const T) -> i64 {
+err|    |                ^^^^
+err|   = help: add the bound: `fn bound<X: m.Side>`
+err| tests/fail/folders_fixes/main.kl:21:7: error: `X.N` could be `geo.m.Side`'s or `net.m.Side`'s: say which
+err| 21 |     X.N
+err|    |       ^
+err|   = help: write `<X as m.Side>.N` or `<X as other.Side>.N`
+err| tests/fail/folders_fixes/main.kl:25:21: error: `X.Item` could be `geo.m.Side`'s or `net.m.Side`'s: say which
+err| 25 |     let v: Option<X.Item> = None;
+err|    |                     ^^^^
+err|   = help: write `<X as m.Side>.Item` or `<X as other.Side>.Item`
+err| tests/fail/folders_fixes/main.kl:28:6: error: `impl geo.m.Kinds` is missing the constant `FIRST`
+err| 28 | impl m.Kinds for Mine {}
+err|    |      ^^^^^^^
+err| tests/fail/folders_fixes/geo/m.kl:34:11: note: trait `geo.m.Kinds` is declared here
+err| 34 | pub trait Kinds {
+err|    |           ^^^^^
+err|   = help: give it its value: `let FIRST: ... = ...;`
+err| tests/fail/folders_fixes/main.kl:32:13: error: `side` is a method of both `geo.m.Side` and `net.m.Side` for an `i64`: say which
+err| 32 |     print(n.side());
+err|    |             ^^^^
+err|   = help: write `m.Side.side(&n)` or `other.Side.side(&n)`
+err| tests/fail/folders_fixes/main.kl:33:13: error: can't tell what `collect` builds here: nothing says which collection
+err| 33 |     let v = [1, 2].iter().map(|x| m.made(*x)).collect();
+err|    |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+err|   = note: `collect` builds the type expected of it (`[dyn]T`, `String`, `Option<..>`, a type of yours), and Kl doesn't guess one
+err|   = help: give the result a type (`let v: [dyn]m.P = ...`) or write `.collect.<[dyn]m.P>()`
+err| tests/fail/folders_fixes/main.kl:34:11: error: calling the unsafe fn `geo.m.raw` needs an `unsafe` block
+err| 34 |     print(m.raw());
+err|    |           ^^^^^
+err| tests/fail/folders_fixes/geo/m.kl:46:15: note: it is declared `unsafe fn` here
+err| 46 | pub unsafe fn raw() -> i64 {
+err|    |               ^^^
+err|   = note: an `unsafe fn` relies on its caller for something the compiler can't check (its doc comment says what); write the call inside `unsafe { ... }` once you have made sure of it
+err|   = help: `unsafe { m.raw(...) }`
+err| tests/fail/folders_fixes/main.kl:36:9: error: `Flat` here is a new name that matches every value, not the variant; write `m.Kind.Flat`
+err| 36 |         Flat => {}
+err|    |         ^^^^
+err| tests/fail/folders_fixes/main.kl:39:5: error: `+=` needs `geo.m.P: ops.AddAssign`
+err| 39 |     p += m.made(2);
+err|    |     ^^^^^^^^^^^^^^
+err|   = note: `geo.m.P` has `ops.Add`, but `a += b` is `ops.AddAssign`'s method, never `a = a + b` (Rust's rule)
+err|   = help: implement it: `impl ops.AddAssign for m.P`
+err| tests/fail/folders_fixes/main.kl:40:11: error: unknown name `geo`
+err| 40 |     print(geo.m.made(3).a);
+err|    |           ^^^^^
+err|   = help: module `geo.m` is `m` in this file: write `m`
+err| tests/fail/folders_fixes/main.kl:43:21: error: `side` is a method of both `geo.m.Side` and `net.m.Side` for an `i64`: say which
+err| 43 |     print(flat.size.side());
+err|    |                     ^^^^
+err|   = help: write `m.Side.side(&flat.size)` or `other.Side.side(&flat.size)`
+err| 12 errors found
+
+== build tests/fail/folders_header/main.kl
+status 1
+err| tests/fail/folders_header/main.kl:10:11: error: the library's C header would have two structs called `geo_shapes_Rect`: `geo_shapes.Rect` and `geo.shapes.Rect`
+err| 10 | export fn second(r: *const shapes.Rect) -> i32 {
+err|    |           ^^^^^^
+err|   = note: C has no modules, so a struct's C name is its module's name and its own, joined with `_`
+err|   = help: rename one of the structs, or its module's file
+err| 1 error found
+
+== build tests/fail/folders_library/main.kl
+status 1
+err| tests/fail/folders_library/geo/b.kl:1:5: error: two modules are called `os`: `tests/fail/folders_library/os.kl` and klc's library `os`, which `use os;` brings in
+err| 1 | use os;
+err|   |     ^^
+err| tests/fail/folders_library/geo/a.kl:1:5: note: `tests/fail/folders_library/os.kl` is used here
+err| 1 | use super.os;
+err|   |     ^^^^^^^^
+err|   = note: an item's name, `os.x`, must say which module it is in, so a program can't have both
+err|   = help: rename `tests/fail/folders_library/os.kl` (a module is named after its file)
+err| tests/fail/folders_library/geo/b.kl:4:15: error: mismatched types: expected i64, found str
+err| 4 |     os.eprint("hi\n");
+err|   |               ^^^^^^
+err| 2 errors found
+
+== build tests/fail/folders_library2/main.kl
+status 1
+err| tests/fail/folders_library2/main.kl:5:5: error: two modules are called `hash`: `tests/fail/folders_library2/hash.kl` and klc's library `hash`, which `use collections;` brings in
+err| 5 | use collections;
+err|   |     ^^^^^^^^^^^
+err| tests/fail/folders_library2/main.kl:4:5: note: `tests/fail/folders_library2/hash.kl` is used here
+err| 4 | use hash;
+err|   |     ^^^^
+err|   = note: an item's name, `hash.x`, must say which module it is in, so a program can't have both
+err|   = help: rename `tests/fail/folders_library2/hash.kl` (a module is named after its file)
+err| tests/fail/folders_library2/geo/a.kl:1:5: error: two modules are called `os`: `tests/fail/folders_library2/os.kl` and klc's library `os`, which `use os;` brings in
+err| 1 | use super.os;
+err|   |     ^^^^^^^^
+err| tests/fail/folders_library2/geo/b.kl:1:5: note: klc's library `os` comes in here
+err| 1 | use os;
+err|   |     ^^
+err|   = note: an item's name, `os.x`, must say which module it is in, so a program can't have both
+err|   = help: rename `tests/fail/folders_library2/os.kl` (a module is named after its file)
+err| 2 errors found
+
+== build tests/fail/folders_link/main.kl
+status 1
+err| tests/fail/folders_link/main.kl:4:5: error: `tests/fail/folders_link/geo/b.kl` and `tests/fail/folders_link/geo/a.kl` are the same file, so `geo.b` would be module `geo.a` again under another name
+err| 4 | use geo.b;
+err|   |     ^^^^^
+err|   = note: a file is one module, with one name: its file's (one of the two names is a link to the other)
+err|   = help: write `use geo.a;`
+err| tests/fail/folders_link/main.kl:5:5: error: `tests/fail/folders_link/link/a.kl` and `tests/fail/folders_link/geo/a.kl` are the same file, so `link.a` would be module `geo.a` again under another name
+err| 5 | use link.a as c;
+err|   |     ^^^^^^
+err|   = note: a file is one module, with one name: its file's (one of the two names is a link to the other)
+err|   = help: write `use geo.a;`
+err| 2 errors found
+
+== build tests/fail/folders_private/main.kl
+status 1
+err| tests/fail/folders_private/main.kl:4:16: error: `use geo.maths.{mul}` brings in `mul`, but this module defines a struct `mul` too
+err| 4 | use geo.maths.{mul};
+err|   |                ^^^
+err| tests/fail/folders_private/main.kl:7:8: note: the struct `mul` is defined here
+err| 7 | struct mul { n: i64 }
+err|   |        ^^^
+err|   = help: rename one, or leave `mul` out of the list and write `maths.mul`
+err| tests/fail/folders_private/main.kl:10:8: error: the function `hidden` is private to module `geo.shapes`
+err| 10 |     sh.hidden();
+err|    |        ^^^^^^
+err| tests/fail/folders_private/geo/shapes.kl:5:4: note: `hidden` is declared here, without `pub`
+err| 5 | fn hidden() {}
+err|   |    ^^^^^^
+err|   = help: if other modules should use it, add `pub` in tests/fail/folders_private/geo/shapes.kl: `pub fn hidden`
+err| tests/fail/folders_private/main.kl:11:8: error: module `geo.shapes` has no item `nothing`
+err| 11 |     sh.nothing();
+err|    |        ^^^^^^^
+err|   = note: its `pub` items are: `Rect`
+err| tests/fail/folders_private/main.kl:12:29: error: struct `geo.shapes.Rect` has no field `k`
+err| 12 |     let r = sh.Rect { w: 1, k: 2 };
+err|    |                             ^
+err| tests/fail/folders_private/main.kl:13:20: error: `geo.shapes.Rect` has no associated type `Item`
+err| 13 |     let q: sh.Rect.Item = 1;
+err|    |                    ^^^^
+err|   = note: no trait `geo.shapes.Rect` implements gives it one
+err| tests/fail/folders_private/main.kl:14:7: error: the method `secret` of `geo.shapes.Rect` is private to module `geo.shapes`
+err| 14 |     r.secret();
+err|    |       ^^^^^^
+err| tests/fail/folders_private/geo/shapes.kl:8:8: note: `secret` is declared here, without `pub`
+err| 8 |     fn secret(self) {}
+err|   |        ^^^^^^
+err|   = help: if other modules should use it, add `pub` in tests/fail/folders_private/geo/shapes.kl: `pub fn secret`
+err| tests/fail/folders_private/main.kl:15:7: error: a `geo.shapes.Rect` has no method `shown` here
+err| 15 |     r.shown();
+err|    |       ^^^^^
+err|   = note: the trait `geo.traits.Show` has it, and a trait's methods are found only where the trait is seen
+err|   = help: add `use geo.traits;`
+err| tests/fail/folders_private/main.kl:16:11: error: unknown name `shapes`
+err| 16 |     print(shapes.Rect.new(), Rect, "\n");
+err|    |           ^^^^^^
+err| tests/fail/folders_private/main.kl:16:30: error: unknown name `Rect`
+err| 16 |     print(shapes.Rect.new(), Rect, "\n");
+err|    |                              ^^^^
+err|   = help: `Rect` is module `geo.shapes`'s: write `sh.Rect`, or bring it in with `use geo.shapes.{Rect};`
+err| tests/fail/folders_private/main.kl:17:12: error: module `geo.shapes` has no item `Rcet`
+err| 17 |     let s: sh.Rcet = r;
+err|    |            ^^^^^^^
+err|   = note: its `pub` items are: `Rect`
+err|   = help: did you mean `sh.Rect`?
+err| tests/fail/folders_private/main.kl:20:6: error: methods of `sh.Rect` can only be defined in module `sh`
+err| 20 | impl sh.Rect {
+err|    |      ^^^^^^^
+err|   = note: an `impl` block must be in the same module as its type, so a type's methods are all in one place
+err|   = help: write a function here that takes a `sh.Rect`, or add the method in module `sh`
+err| 11 errors found
+
+== build tests/fail/folders_pubfields/main.kl
+status 1
+err| tests/fail/folders_pubfields/main.kl:7:13: error: `geo.shapes.Rect` can't be built here: its field `w` is private to module `geo.shapes`
+err| 7 |     let r = sh.Rect { w: 1, h: 2 };
+err|   |             ^^^^^^^
+err|   = note: a struct literal gives every field, so only module `geo.shapes` can write one
+err|   = help: call a function of `geo.shapes` that makes one: `sh.Rect.square`
+err| tests/fail/folders_pubfields/main.kl:9:18: error: the field `w` of `geo.shapes.Rect` is private to module `geo.shapes`
+err| 9 |     print(r.h, q.w, sh.depth);
+err|   |                  ^
+err| tests/fail/folders_pubfields/geo/shapes.kl:3:19: note: `w` is declared here, without `pub`
+err| 3 | pub struct Rect { w: i64, pub h: i64 }
+err|   |                   ^
+err|   = help: if other modules should use it, add `pub` in tests/fail/folders_pubfields/geo/shapes.kl: `pub w: i64`
+err| tests/fail/folders_pubfields/geo/shapes.kl:9:36: error: the field `z` of `net.m.Deep` is private to module `net.m`
+err| 9 | pub fn depth(x: m.Deep) -> i64 { x.z }
+err|   |                                    ^
+err| tests/fail/folders_pubfields/net/m.kl:1:19: note: `z` is declared here, without `pub`
+err| 1 | pub struct Deep { z: i64 }
+err|   |                   ^
+err|   = help: if other modules should use it, add `pub` in tests/fail/folders_pubfields/net/m.kl: `pub z: i64`
+err| 3 errors found
+
+== build tests/fail/folders_pubfields/main.kl without klc-env
+status 0
+ir 2f82815129cb9d75
+
+== build tests/fail/folders_syntax.kl
+status 1
+err| tests/fail/folders_syntax.kl:3:9: error: `super.` can only start a module's path
+err| 3 | use geo.super.shapes;
+err|   |         ^^^^^
+err|   = note: `super.` goes up one folder from this file's, so no folder can be called `super`
+err| tests/fail/folders_syntax.kl:4:5: error: no module `geo.shapes`: there is no file `tests/fail/geo/shapes.kl`
+err| 4 | use geo.shapes.{Rect} as sh;
+err|   |     ^^^^^^^^^^
+err|   = note: there is no folder `tests/fail/geo`
+err| tests/fail/folders_syntax.kl:4:23: error: `as` can't follow a list of names
+err| 4 | use geo.shapes.{Rect} as sh;
+err|   |                       ^^^^^
+err|   = help: name the module in a `use` of its own: `use geo.shapes as sh;`
+err| tests/fail/folders_syntax.kl:5:5: error: `use geo.shapes;` appears twice
+err| 5 | use geo.shapes as self;
+err|   |     ^^^^^^^^^^
+err| tests/fail/folders_syntax.kl:4:1: note: the first is here
+err| 4 | use geo.shapes.{Rect} as sh;
+err|   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+err| tests/fail/folders_syntax.kl:5:19: error: a module can't be named `self`
+err| 5 | use geo.shapes as self;
+err|   |                   ^^^^
+err|   = help: pick another name: `use geo.shapes as other;`
+err| tests/fail/folders_syntax.kl:6:16: error: expected `{` and the names to bring in
+err| 6 | use geo.shapes.*;
+err|   |                ^
+err|   = note: write `use geo.shapes.{a, b};` to use a module's items without `shapes.` (there are no glob imports)
+err| tests/fail/folders_syntax.kl:7:11: error: expected a module name after `super.`
+err| 7 | use super.;
+err|   |           ^
+err|   = note: `super.` goes up one folder: `use super.util;` is the file util.kl there
+err| tests/fail/folders_syntax.kl:8:5: error: `use geo.shapes;` appears twice
+err| 8 | use geo.shapes as super;
+err|   |     ^^^^^^^^^^
+err| tests/fail/folders_syntax.kl:4:1: note: the first is here
+err| 4 | use geo.shapes.{Rect} as sh;
+err|   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+err| tests/fail/folders_syntax.kl:8:19: error: a module can't be named `super`
+err| 8 | use geo.shapes as super;
+err|   |                   ^^^^^
+err|   = help: pick another name: `use geo.shapes as other;`
+err| tests/fail/folders_syntax.kl:10:1: error: expected a module name after `super.`
+err| 10 | test fn t() {}
+err|    | ^^^^
+err|   = note: `super.` goes up one folder: `use super.util;` is the file util.kl there
+err| tests/fail/folders_syntax.kl:11:13: error: expected `;`, found `fn`
+err| 11 | use geo.Rect
+err|    |             ^
+err|   = note: `use geo.Rect;` is the module `geo/Rect.kl`; to bring in an item of module `geo`: `use geo.{Rect};`
+err| tests/fail/folders_syntax.kl:13:18: error: expected the module's name in this file, found `;`
+err| 13 | use geo.shapes as;
+err|    |                  ^
+err| 12 errors found
+
+== build tests/fail/folders_unknown/main.kl
+status 1
+err| tests/fail/folders_unknown/main.kl:5:5: error: no module `geo.shapse`: there is no file `tests/fail/folders_unknown/geo/shapse.kl`
+err| 5 | use geo.shapse;
+err|   |     ^^^^^^^^^^
+err|   = help: did you mean `geo.shapes`?
+err| tests/fail/folders_unknown/main.kl:6:5: error: no module `goe.shapes`: there is no file `tests/fail/folders_unknown/goe/shapes.kl`
+err| 6 | use goe.shapes;
+err|   |     ^^^^^^^^^^
+err|   = note: there is no folder `tests/fail/folders_unknown/goe`
+err|   = help: did you mean `geo.shapes`?
+err| tests/fail/folders_unknown/main.kl:7:5: error: no module `nothing.here`: there is no file `tests/fail/folders_unknown/nothing/here.kl`
+err| 7 | use nothing.here;
+err|   |     ^^^^^^^^^^^^
+err|   = note: there is no folder `tests/fail/folders_unknown/nothing`
+err| tests/fail/folders_unknown/main.kl:8:5: error: no module `geo`: there is no file `tests/fail/folders_unknown/geo.kl`, and klc has no built-in library `geo`
+err| 8 | use geo;
+err|   |     ^^^
+err|   = note: `geo` is a folder: name a module in it: `use geo.shapes;`, `use geo.shapes_more;`
+err| tests/fail/folders_unknown/main.kl:9:5: error: no module `random.seed`: there is no file `tests/fail/folders_unknown/random/seed.kl`
+err| 9 | use random.seed;
+err|   |     ^^^^^^^^^^^
+err|   = help: `seed` is an item of module `random`: write `use random.{seed};`
+err| tests/fail/folders_unknown/main.kl:10:5: error: no module `geo.shapes.Rect`: there is no file `tests/fail/folders_unknown/geo/shapes/Rect.kl`
+err| 10 | use geo.shapes.Rect;
+err|    |     ^^^^^^^^^^^^^^^
+err|   = help: `Rect` is an item of module `geo.shapes`: write `use geo.shapes.{Rect};`
+err| tests/fail/folders_unknown/main.kl:11:5: error: no module `geo.shapes.area`: there is no file `tests/fail/folders_unknown/geo/shapes/area.kl`
+err| 11 | use geo.shapes.area as far;
+err|    |     ^^^^^^^^^^^^^^^
+err|   = help: `area` is an item of module `geo.shapes`: write `use geo.shapes.{area};`
+err| tests/fail/folders_unknown/main.kl:13:5: error: `geo.shapes_more` is a part of module `geo.shapes`, not a module: it can't be used on its own
+err| 13 | use geo.shapes_more;
+err|    |     ^^^^^^^^^^^^^^^
+err| tests/fail/folders_unknown/geo/shapes_more.kl:1:1: note: `tests/fail/folders_unknown/geo/shapes_more.kl` starts with `part of shapes;`
+err| 1 | part of shapes;
+err|   | ^^^^^^^^^^^^^^^
+err|   = help: write `use geo.shapes;`: a part's items are its module's
+err| tests/fail/folders_unknown/main.kl:14:5: error: `super.super.super.super.super.super.super.super.super.super.super.super.super.super.super.super.super.super.super.super.super.super.super.super.x` goes up past the top folder, `/`
+err| 14 | use super.super.super.super.super.super.super.super.super.super.super.super.super.super.super.super.super.super.super.super.super.super.super.super.x;
+err|    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+err|   = note: `super.` goes up one folder, and this file is in `{repo}/tests/fail/folders_unknown`
+err| tests/fail/folders_unknown/net/sender.kl:1:5: error: no module `sendr`: there is no file `tests/fail/folders_unknown/net/sendr.kl`, and klc has no built-in library `sendr`
+err| 1 | use sendr;
+err|   |     ^^^^^
+err|   = note: klc's built-in libraries are: `board`, `display`, `uart`, `fmt`, `text`, `random`, `c`, `os`, `cpu`, `atomic`, `hash`, `collections`, `process`, `ascii`, `fs`, `child`, `iter`, `fixed`, `ops`, `num`, `cmp`
+err| tests/fail/folders_unknown/net/sender.kl:2:5: error: no module `super.utl`: there is no file `tests/fail/folders_unknown/utl.kl`
+err| 2 | use super.utl;
+err|   |     ^^^^^^^^^
+err|   = help: did you mean `super.util`?
+err| 11 errors found
+
 == build tests/fail/format_handler.kl
 status 1
 err| tests/fail/format_handler.kl:6:5: error: `format` can't be used in an interrupt or `every` handler, or in code it calls
@@ -19521,7 +19917,7 @@ err| tests/fail/modules_clash/main.kl:15:8: note: the struct `wheel` is defined 
 err| 15 | struct wheel { n: i64 }
 err|    |        ^^^^^
 err|   = note: `wheel.x` must mean one thing: an item of module `wheel`
-err|   = help: rename the struct
+err|   = help: rename the struct, or give the module another name in this file: `use wheel as wheel_mod;`
 err| tests/fail/modules_clash/main.kl:18:9: error: `tools` is the name of a module this file uses, so it can't name a local variable
 err| 18 |     let tools = 1;
 err|    |         ^^^^^

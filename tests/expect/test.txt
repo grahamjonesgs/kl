@@ -530,6 +530,63 @@ out|         left: 1
 out|        right: 3
 out| 1 passed, 6 failed
 
+== test tests/klctest/folders/geo/shapes.kl
+status 1
+out| ok    squares
+out| FAIL  panics_here (geo/shapes.kl:12:5: assertion failed: left == right)
+out|         left: 9
+out|        right: 8
+out| 1 passed, 1 failed
+
+== test tests/klctest/folders/main.kl --checked --timeout 3
+status 1
+out| ok    whole
+out| ok    geo.shapes.squares
+out| FAIL  geo.shapes.panics_here (geo/shapes.kl:12:5: assertion failed: left == right)
+out|         left: 9
+out|        right: 8
+out|       --- output
+out|       leak check: 0 allocations outstanding (0 allocated, 0 freed)
+out| 2 passed, 1 failed
+
+== test tests/klctest/folders/main.kl --filter geo.shapes.
+status 1
+out| ok    geo.shapes.squares
+out| FAIL  geo.shapes.panics_here (geo/shapes.kl:12:5: assertion failed: left == right)
+out|         left: 9
+out|        right: 8
+out| 1 passed, 1 failed
+
+== test tests/klctest/folders/main.kl --leak-check --timeout 3
+status 1
+out| ok    whole
+out| ok    geo.shapes.squares
+out| FAIL  geo.shapes.panics_here (geo/shapes.kl:12:5: assertion failed: left == right)
+out|         left: 9
+out|        right: 8
+out|       --- output
+out|       leak check: 0 allocations outstanding (0 allocated, 0 freed)
+out| 2 passed, 1 failed
+
+== test tests/klctest/folders/main.kl --timeout 3
+status 1
+out| ok    whole
+out| ok    geo.shapes.squares
+out| FAIL  geo.shapes.panics_here (geo/shapes.kl:12:5: assertion failed: left == right)
+out|         left: 9
+out|        right: 8
+out| 2 passed, 1 failed
+
+== test tests/klctest/folders/tests/t.kl
+status 1
+out| ok    from_below
+out| ok    super.geo.shapes.squares
+out| FAIL  super.geo.shapes.panics_here (geo/shapes.kl:12:5: assertion failed: left == right)
+out|         left: 9
+out|        right: 8
+out| ok    more.more_is_four
+out| 3 passed, 1 failed
+
 == test tests/klctest/modules/main.kl
 status 0
 out| ok    doubles
