@@ -26184,3 +26184,28 @@ pages of a program with no folder and no `as` are the same bytes.
 - **lspgold.py** leaves a `use`'s folders and `super` out of a digest, as it does the files beside the
   document (`no_modules`), so a folder added to tests/run changes no record there. What it leaves out it checks: the folders
   and `super` against the disk (`folders_problem`, `super_problem`; lspgold_test.py). A folder's own listing (`use geo.`) is kept.
+
+### 162.5 The stored answers
+
+93 records, on int20 300cb5c9. Each was asked of int20's klc too, whose answer is the old record, so each
+change is MF2's.
+
+| records | cause |
+|---|---|
+| 26 changed, 2 new (sessions folders_complete, live and not) | completion after `use X.` gives X's items; it gave nothing (162.2) |
+| 12 | a rename that was refused because a file in another folder uses the module (162.1) |
+| 5 | both of these |
+| 3 | the same rename, now refused for an error in one of the files |
+| 4 | completion at a `use` offers the folders and `super`, in a session kept whole (one of them the first cause too). lib/prelude.kl and lib/slice.kl are such: a library file's list has no libraries of klc's, so it is kept |
+| 1 (`gen tests/fail/folders_library`) | N3's second error is gone (162.4), and the first cause |
+| 2 (open_documents_in_order_of_their_uris) | the refusal names a file in another folder by its path |
+| 2 (`multidoc corpus`, traits_modules and traits_names, program first) | an `impl`'s method is searched for from its trait's file: the open main.kl calls it and has an error by then, so the rename is refused; it was left out unseen |
+| 4 (`fault gen tests/fail/modules_borrow`, `probe:N`) | that program has a borrow error, so rename analyses it in full after the edits (162.1): one probe more, and the Nth is in another request |
+| 30 `doc` | `klc doc` of 12 programs with folders: a module's page is geo.shapes.html (162.3) |
+| 1 `build` | N3, as above |
+| 1 frozen `fmtmut` | the text of tests/fail/folders_library/main.kl changed; int20's klc gives the same |
+
+The server's jobs compared: 2,364 of 5,873, all those that complete after `use X.` or `use` in lib/, have a module of
+their own, rename, or open several documents, and 800 at random of the others. One of the first 300 at random differed
+(lib/prelude.kl); lib/'s and the programs' with modules were added for it, and none of the next 500 did. `klc doc`'s
+jobs were all compared. The whole runs are the next integration's.

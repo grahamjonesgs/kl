@@ -759,18 +759,18 @@ status 0
 out| klc doc: wrote out (5 modules, 7 items, 12 files); open out/index.html
 tree| out dir 755
 tree| prog dir 755
-tree| out/beside.html file 644 n1 56d81c656665e15d
-tree| out/beside.kl.html file 644 n1 a0bdfe6cc00938ab
-tree| out/builtins.html file 644 n1 1b352027c0e771be
-tree| out/geo_inner.html file 644 n1 069da4f396bb3532
-tree| out/geo_inner.kl.html file 644 n1 21bbd606c585d218
-tree| out/geo_shapes.html file 644 n1 229da30a65055aca
-tree| out/geo_shapes.kl.html file 644 n1 d8dcf56126849bff
-tree| out/index.html file 644 n1 b59bee7b85307b42
-tree| out/main.html file 644 n1 5f31f8bc7b14a220
-tree| out/main.kl.html file 644 n1 5f93e5854fff35e7
-tree| out/util.html file 644 n1 a3d094303e635c6a
-tree| out/util.kl.html file 644 n1 ce305d660a4b8eef
+tree| out/beside.html file 644 n1 0756763efb6517c7
+tree| out/beside.kl.html file 644 n1 97e68008e66a40ee
+tree| out/builtins.html file 644 n1 fa91c34e7c7ec6d2
+tree| out/geo.inner.html file 644 n1 046c1bf3c2ed25f0
+tree| out/geo.inner.kl.html file 644 n1 89f5569c0011a771
+tree| out/geo.shapes.html file 644 n1 c470297d2436c2cb
+tree| out/geo.shapes.kl.html file 644 n1 3a3793e2e6910843
+tree| out/index.html file 644 n1 ea7110a07b596820
+tree| out/main.html file 644 n1 e9ab02c9acdeb4bf
+tree| out/main.kl.html file 644 n1 8d120c2eb242db00
+tree| out/util.html file 644 n1 fb8db7a10666732c
+tree| out/util.kl.html file 644 n1 269a3adbdccdc07d
 tree| prog/beside.kl file 644 n1 6e37974c952a5cfe
 tree| prog/geo dir 755
 tree| prog/main.kl file 644 n1 8481ac0218abc902
@@ -780,7 +780,7 @@ tree| prog/geo/shapes.kl file 644 n1 0ed717e047abf0e9
 
 == doc tests/lsp/folders/main.kl --fragment
 status 0
-tree| frag.html file 644 n1 4d37a70196faf9b0
+tree| frag.html file 644 n1 f3335802d9733cab
 tree| prog dir 755
 tree| prog/beside.kl file 644 n1 6e37974c952a5cfe
 tree| prog/geo dir 755
@@ -794,18 +794,18 @@ status 0
 out| klc doc: wrote out (5 modules, 10 items, 12 files); open out/index.html
 tree| out dir 755
 tree| prog dir 755
-tree| out/beside.html file 644 n1 9a6a80454b39d94b
-tree| out/beside.kl.html file 644 n1 7ed2aa1472f28cb7
-tree| out/builtins.html file 644 n1 c58564369a0205d9
-tree| out/geo_inner.html file 644 n1 f541c6cb842c3016
-tree| out/geo_inner.kl.html file 644 n1 4829a1fa06a79817
-tree| out/geo_shapes.html file 644 n1 66e85579beeb9b26
-tree| out/geo_shapes.kl.html file 644 n1 fd5af411051c6d9b
-tree| out/index.html file 644 n1 98f9d4e858e8ab9f
-tree| out/main.html file 644 n1 81a7c724fe6523ba
-tree| out/main.kl.html file 644 n1 0dbed4b1137ce51c
-tree| out/util.html file 644 n1 38f564ce397dbfb5
-tree| out/util.kl.html file 644 n1 aef0de40d58e36aa
+tree| out/beside.html file 644 n1 c3a2b862be659695
+tree| out/beside.kl.html file 644 n1 eedda7e51b2f9479
+tree| out/builtins.html file 644 n1 66a218253c4d0143
+tree| out/geo.inner.html file 644 n1 d227d7a5f7c4b6a4
+tree| out/geo.inner.kl.html file 644 n1 e1fcc55e46033abb
+tree| out/geo.shapes.html file 644 n1 7ebe256ea4afb11f
+tree| out/geo.shapes.kl.html file 644 n1 c071a657e5f8923e
+tree| out/index.html file 644 n1 07333bb35b08c0ab
+tree| out/main.html file 644 n1 7c3b5003278dfa5a
+tree| out/main.kl.html file 644 n1 fe5aebf7f3008594
+tree| out/util.html file 644 n1 10e8688502e27b99
+tree| out/util.kl.html file 644 n1 1a2a0973ffa12b62
 tree| prog/beside.kl file 644 n1 6e37974c952a5cfe
 tree| prog/geo dir 755
 tree| prog/main.kl file 644 n1 8481ac0218abc902
@@ -818,14 +818,14 @@ status 0
 out| klc doc: wrote out (3 modules, 4 items, 8 files); open out/index.html
 tree| out dir 755
 tree| prog dir 755
-tree| out/builtins.html file 644 n1 c581bdbff3c81351
-tree| out/geo_shapes.html file 644 n1 31c91787d0472965
-tree| out/geo_shapes.kl.html file 644 n1 8915ebcd5c7716d6
-tree| out/index.html file 644 n1 07f4d75a6e8d145a
-tree| out/main.html file 644 n1 1257d7024d402443
-tree| out/main.kl.html file 644 n1 9f3656d7b889f395
-tree| out/util.html file 644 n1 834720c19905ada1
-tree| out/util.kl.html file 644 n1 2b35c314ec068ebd
+tree| out/builtins.html file 644 n1 fdcee7cb84e10b5e
+tree| out/geo.shapes.html file 644 n1 b5e7d044e4f9e242
+tree| out/geo.shapes.kl.html file 644 n1 a84c99b99170c5b1
+tree| out/index.html file 644 n1 601591c013108111
+tree| out/main.html file 644 n1 77f13e77bc9b847c
+tree| out/main.kl.html file 644 n1 b9dd4ae5c017bbe9
+tree| out/util.html file 644 n1 95c81b1aa2be70dd
+tree| out/util.kl.html file 644 n1 18f3db2e7a1e733c
 tree| prog/geo dir 755
 tree| prog/main.kl file 644 n1 e245d8b8beffd383
 tree| prog/util.kl file 644 n1 eb4fcf6da641b802
@@ -833,7 +833,7 @@ tree| prog/geo/shapes.kl file 644 n1 d77f498e60feb785
 
 == doc tests/lsp/folders_fields/main.kl --fragment
 status 0
-tree| frag.html file 644 n1 a244c65569cd07f6
+tree| frag.html file 644 n1 98e57a7b20dfef1f
 tree| prog dir 755
 tree| prog/geo dir 755
 tree| prog/main.kl file 644 n1 e245d8b8beffd383
@@ -842,7 +842,7 @@ tree| prog/geo/shapes.kl file 644 n1 d77f498e60feb785
 
 == doc tests/lsp/folders_fields/main.kl --fragment with klc-env
 status 0
-tree| frag.html file 644 n1 dab8fe5362984a5c
+tree| frag.html file 644 n1 b97ab3a098c032c0
 tree| prog dir 755
 tree| prog/geo dir 755
 tree| prog/main.kl file 644 n1 e245d8b8beffd383
@@ -854,14 +854,14 @@ status 0
 out| klc doc: wrote out (3 modules, 7 items, 8 files); open out/index.html
 tree| out dir 755
 tree| prog dir 755
-tree| out/builtins.html file 644 n1 45ea0c96674c5931
-tree| out/geo_shapes.html file 644 n1 194bb96d3e00a058
-tree| out/geo_shapes.kl.html file 644 n1 bc494789247a209a
-tree| out/index.html file 644 n1 36478c3e304be768
-tree| out/main.html file 644 n1 911a0b7a02b31b7c
-tree| out/main.kl.html file 644 n1 78df0f954116f134
-tree| out/util.html file 644 n1 fc47d2268a058b31
-tree| out/util.kl.html file 644 n1 d42d4e50c3ac07aa
+tree| out/builtins.html file 644 n1 6fbe851fe2abf3c0
+tree| out/geo.shapes.html file 644 n1 5e125f187a65d135
+tree| out/geo.shapes.kl.html file 644 n1 f2cc7455bae0cb0b
+tree| out/index.html file 644 n1 c2929c09bd55e517
+tree| out/main.html file 644 n1 212885021abfa699
+tree| out/main.kl.html file 644 n1 e6bb92fc8cc11d6e
+tree| out/util.html file 644 n1 6a35d741833908b1
+tree| out/util.kl.html file 644 n1 8df01881ace406a2
 tree| prog/geo dir 755
 tree| prog/main.kl file 644 n1 e245d8b8beffd383
 tree| prog/util.kl file 644 n1 eb4fcf6da641b802
@@ -872,14 +872,14 @@ status 0
 out| klc doc: wrote out (3 modules, 7 items, 8 files); open out/index.html
 tree| out dir 755
 tree| prog dir 755
-tree| out/builtins.html file 644 n1 45ea0c96674c5931
-tree| out/geo_shapes.html file 644 n1 26c27906443fb6f3
-tree| out/geo_shapes.kl.html file 644 n1 bc494789247a209a
-tree| out/index.html file 644 n1 36478c3e304be768
-tree| out/main.html file 644 n1 911a0b7a02b31b7c
-tree| out/main.kl.html file 644 n1 78df0f954116f134
-tree| out/util.html file 644 n1 fc47d2268a058b31
-tree| out/util.kl.html file 644 n1 d42d4e50c3ac07aa
+tree| out/builtins.html file 644 n1 6fbe851fe2abf3c0
+tree| out/geo.shapes.html file 644 n1 b53d5f655773f3b7
+tree| out/geo.shapes.kl.html file 644 n1 f2cc7455bae0cb0b
+tree| out/index.html file 644 n1 c2929c09bd55e517
+tree| out/main.html file 644 n1 212885021abfa699
+tree| out/main.kl.html file 644 n1 e6bb92fc8cc11d6e
+tree| out/util.html file 644 n1 6a35d741833908b1
+tree| out/util.kl.html file 644 n1 8df01881ace406a2
 tree| prog/geo dir 755
 tree| prog/main.kl file 644 n1 e245d8b8beffd383
 tree| prog/util.kl file 644 n1 eb4fcf6da641b802
@@ -890,14 +890,14 @@ status 0
 out| klc doc: wrote out (3 modules, 4 items, 8 files); open out/index.html
 tree| out dir 755
 tree| prog dir 755
-tree| out/builtins.html file 644 n1 b9ed987ca45d8252
-tree| out/geo_shapes.html file 644 n1 1539594607cfeac6
-tree| out/geo_shapes.kl.html file 644 n1 f65776e846a927b9
-tree| out/index.html file 644 n1 49f973891340ea61
-tree| out/main.html file 644 n1 24847e19ca58a93e
-tree| out/main.kl.html file 644 n1 a989a30e2f899c97
-tree| out/util.html file 644 n1 bb1b46476d65413b
-tree| out/util.kl.html file 644 n1 2504f852778bff9b
+tree| out/builtins.html file 644 n1 27349eeb6e86d964
+tree| out/geo.shapes.html file 644 n1 b6f3fd910c363ccd
+tree| out/geo.shapes.kl.html file 644 n1 24ae00b913cce684
+tree| out/index.html file 644 n1 9729683fd13a1533
+tree| out/main.html file 644 n1 1f463dd7d5151a26
+tree| out/main.kl.html file 644 n1 9dd3d42c6c25b889
+tree| out/util.html file 644 n1 0161f4bbc11ac1d8
+tree| out/util.kl.html file 644 n1 eed8dfcfbabacae7
 tree| prog/geo dir 755
 tree| prog/main.kl file 644 n1 e245d8b8beffd383
 tree| prog/util.kl file 644 n1 eb4fcf6da641b802
@@ -8568,27 +8568,27 @@ status 0
 out| klc doc: wrote out (9 modules, 44 items, 21 files); open out/index.html
 tree| out dir 755
 tree| prog dir 755
-tree| out/builtins.html file 644 n1 fe4061c5a5bb74a5
-tree| out/fmt.html file 644 n1 6a03695249022a68
-tree| out/fmt.kl.html file 644 n1 411826cd5a4df463
-tree| out/geo_maths.html file 644 n1 cb3d8484f4b1f169
-tree| out/geo_maths.kl.html file 644 n1 d85cbffdd58b80c7
-tree| out/geo_shapes.html file 644 n1 5bba40f0f467e8b1
-tree| out/geo_shapes.kl.html file 644 n1 84b5bbf9a49e0456
-tree| out/geo_shapes.shapes_more.kl.html file 644 n1 2186b7aad8782d84
-tree| out/geo_solid_cube.html file 644 n1 ad16c50131cd5934
-tree| out/geo_solid_cube.kl.html file 644 n1 0b3e375f253d4f1d
-tree| out/geo_util.html file 644 n1 13ba3d399d9b2ffa
-tree| out/geo_util.kl.html file 644 n1 4842385fffbbacfd
-tree| out/index.html file 644 n1 4c2bb693db7dcc35
-tree| out/main.html file 644 n1 3343ca7246fca1bc
-tree| out/main.kl.html file 644 n1 a0048af50ecef737
-tree| out/maths.html file 644 n1 5bd454101da67d55
-tree| out/maths.kl.html file 644 n1 a11312603140a9a5
-tree| out/net_util.html file 644 n1 4eca0c6fecffcc86
-tree| out/net_util.kl.html file 644 n1 8c2974b3584b69b2
-tree| out/util.html file 644 n1 cf36dbbcda33025b
-tree| out/util.kl.html file 644 n1 72dbb17611dbf04a
+tree| out/builtins.html file 644 n1 c78fb7e8868d52f4
+tree| out/fmt.html file 644 n1 133fdca3ba930d6b
+tree| out/fmt.kl.html file 644 n1 0b65c32bbb086cf6
+tree| out/geo.maths.html file 644 n1 85860b93c9bc58c4
+tree| out/geo.maths.kl.html file 644 n1 a5d37bc2bfeda141
+tree| out/geo.shapes.html file 644 n1 6e0e22c96b7bb19f
+tree| out/geo.shapes.kl.html file 644 n1 b9c3a27d7fceb595
+tree| out/geo.shapes.shapes_more.kl.html file 644 n1 f76a1c5fc6520c2f
+tree| out/geo.solid.cube.html file 644 n1 e8ab5416150ddb1e
+tree| out/geo.solid.cube.kl.html file 644 n1 ce8965c5d0007852
+tree| out/geo.util.html file 644 n1 f1919e333a3e23e2
+tree| out/geo.util.kl.html file 644 n1 806dfd0c41256d2e
+tree| out/index.html file 644 n1 201949fe20f878ae
+tree| out/main.html file 644 n1 fbbdb961bb108efb
+tree| out/main.kl.html file 644 n1 de63fd509b2f5271
+tree| out/maths.html file 644 n1 7b375df0061d8e68
+tree| out/maths.kl.html file 644 n1 dac8c39bdb5318ba
+tree| out/net.util.html file 644 n1 5d03b7a30ffd92c7
+tree| out/net.util.kl.html file 644 n1 60a90cc2325a57e0
+tree| out/util.html file 644 n1 0d0a0030199f8cae
+tree| out/util.kl.html file 644 n1 47dcb70904d14781
 tree| prog/geo dir 755
 tree| prog/main.kl file 644 n1 62b6be204ed5d7da
 tree| prog/maths.kl file 644 n1 23b1b54744a3215d
@@ -8604,7 +8604,7 @@ tree| prog/net/util.kl file 644 n1 53886a369cab90ed
 
 == doc tests/run/folders/main.kl --fragment
 status 0
-tree| frag.html file 644 n1 478ed4b230b44bb8
+tree| frag.html file 644 n1 28834a3dac754f12
 tree| prog dir 755
 tree| prog/geo dir 755
 tree| prog/main.kl file 644 n1 62b6be204ed5d7da
@@ -8624,27 +8624,27 @@ status 0
 out| klc doc: wrote out (9 modules, 59 items, 21 files); open out/index.html
 tree| out dir 755
 tree| prog dir 755
-tree| out/builtins.html file 644 n1 939e1237d146fff9
-tree| out/fmt.html file 644 n1 1f3391cb2de16dce
-tree| out/fmt.kl.html file 644 n1 85993479a383c0bd
-tree| out/geo_maths.html file 644 n1 2f5a8cda52276fb4
-tree| out/geo_maths.kl.html file 644 n1 d8363ba9b21a5465
-tree| out/geo_shapes.html file 644 n1 525d828cddf9886b
-tree| out/geo_shapes.kl.html file 644 n1 fd2fb6d8580f75f6
-tree| out/geo_shapes.shapes_more.kl.html file 644 n1 55265620ab7fc2e8
-tree| out/geo_solid_cube.html file 644 n1 f349895299bc945c
-tree| out/geo_solid_cube.kl.html file 644 n1 9ee07ff1b135e766
-tree| out/geo_util.html file 644 n1 5de327de397a3f5c
-tree| out/geo_util.kl.html file 644 n1 01cf2de56d6df895
-tree| out/index.html file 644 n1 8b996ec4298f5dce
-tree| out/main.html file 644 n1 54d9b65739631b98
-tree| out/main.kl.html file 644 n1 00e061f650e0b26e
-tree| out/maths.html file 644 n1 e43a72c466f0ee23
-tree| out/maths.kl.html file 644 n1 6419627787195b07
-tree| out/net_util.html file 644 n1 9416b317d42dba99
-tree| out/net_util.kl.html file 644 n1 56e5d1eeae52cc71
-tree| out/util.html file 644 n1 7bdc9105c20a280a
-tree| out/util.kl.html file 644 n1 e15cbe21e1120a6a
+tree| out/builtins.html file 644 n1 c3d0a5a2a2804834
+tree| out/fmt.html file 644 n1 ca9e9382bbd0c5ff
+tree| out/fmt.kl.html file 644 n1 2aabff4365847165
+tree| out/geo.maths.html file 644 n1 dcd554ca951e4523
+tree| out/geo.maths.kl.html file 644 n1 9a080b7f99d30890
+tree| out/geo.shapes.html file 644 n1 98e59528b65aa331
+tree| out/geo.shapes.kl.html file 644 n1 e54cb576b40a0af3
+tree| out/geo.shapes.shapes_more.kl.html file 644 n1 5a73098050744d4d
+tree| out/geo.solid.cube.html file 644 n1 cf4e1e81958c59df
+tree| out/geo.solid.cube.kl.html file 644 n1 177af16dc40e9e02
+tree| out/geo.util.html file 644 n1 5fecabdc216a8a28
+tree| out/geo.util.kl.html file 644 n1 cf25a23351b994eb
+tree| out/index.html file 644 n1 6a17c204b761dfa3
+tree| out/main.html file 644 n1 eea42d69110b1191
+tree| out/main.kl.html file 644 n1 735c358908ec24f9
+tree| out/maths.html file 644 n1 5afe66273980a142
+tree| out/maths.kl.html file 644 n1 c944a1302baeb3a9
+tree| out/net.util.html file 644 n1 b5ebc10e6bb61cfb
+tree| out/net.util.kl.html file 644 n1 6e416dda1088312b
+tree| out/util.html file 644 n1 531a0ba90014d535
+tree| out/util.kl.html file 644 n1 74d9c94582e0ef2c
 tree| prog/geo dir 755
 tree| prog/main.kl file 644 n1 62b6be204ed5d7da
 tree| prog/maths.kl file 644 n1 23b1b54744a3215d
@@ -8663,12 +8663,12 @@ status 0
 out| klc doc: wrote out (2 modules, 7 items, 6 files); open out/index.html
 tree| out dir 755
 tree| prog dir 755
-tree| out/builtins.html file 644 n1 0334bbf9f81ee81a
-tree| out/geo_cside.html file 644 n1 a362c70035ad63fa
-tree| out/geo_cside.kl.html file 644 n1 ce37ab281d4b7dc7
-tree| out/index.html file 644 n1 bd52aca5c4a53b51
-tree| out/main.html file 644 n1 a3e628b76f2b25a2
-tree| out/main.kl.html file 644 n1 41fc1ff03c2db258
+tree| out/builtins.html file 644 n1 bf3611d1d21d9a9c
+tree| out/geo.cside.html file 644 n1 b05f8bdca8c8d8d7
+tree| out/geo.cside.kl.html file 644 n1 b1b76ed7811d01de
+tree| out/index.html file 644 n1 cf848fda81afe743
+tree| out/main.html file 644 n1 2c4a5189f7ddcccc
+tree| out/main.kl.html file 644 n1 333529e46ffb9511
 tree| prog/geo dir 755
 tree| prog/main.kl file 644 n1 b34c898edcbb0a2c
 tree| prog/side.c file 644 n1 27130a8930862b69
@@ -8676,7 +8676,7 @@ tree| prog/geo/cside.kl file 644 n1 7856982f7cafe807
 
 == doc tests/run/folders_ffi/main.kl --fragment
 status 0
-tree| frag.html file 644 n1 54f018e7720d40d6
+tree| frag.html file 644 n1 baabacd241323d9d
 tree| prog dir 755
 tree| prog/geo dir 755
 tree| prog/main.kl file 644 n1 b34c898edcbb0a2c
@@ -8688,12 +8688,12 @@ status 0
 out| klc doc: wrote out (2 modules, 8 items, 6 files); open out/index.html
 tree| out dir 755
 tree| prog dir 755
-tree| out/builtins.html file 644 n1 6f3e250971870b93
-tree| out/geo_cside.html file 644 n1 0341cfad87dc890f
-tree| out/geo_cside.kl.html file 644 n1 6ee09226394ce162
-tree| out/index.html file 644 n1 f9e899ba8a86b2af
-tree| out/main.html file 644 n1 8d51ab83a6ec3668
-tree| out/main.kl.html file 644 n1 e6f0f008d9fa0b6c
+tree| out/builtins.html file 644 n1 de1ba9d0a94401e5
+tree| out/geo.cside.html file 644 n1 47ad67860885a75b
+tree| out/geo.cside.kl.html file 644 n1 85c115060555abfe
+tree| out/index.html file 644 n1 31240cf9050e64e6
+tree| out/main.html file 644 n1 a1adff129617e298
+tree| out/main.kl.html file 644 n1 646b26da73939814
 tree| prog/geo dir 755
 tree| prog/main.kl file 644 n1 b34c898edcbb0a2c
 tree| prog/side.c file 644 n1 27130a8930862b69
@@ -8704,14 +8704,14 @@ status 0
 out| klc doc: wrote out (3 modules, 9 items, 8 files); open out/index.html
 tree| out dir 755
 tree| prog dir 755
-tree| out/builtins.html file 644 n1 73f6eb62406549ab
-tree| out/geo_more.html file 644 n1 e363261296761012
-tree| out/geo_more.kl.html file 644 n1 3bd7f2bb4747a43b
-tree| out/geo_shapes.html file 644 n1 0f6f66ada84e40d4
-tree| out/geo_shapes.kl.html file 644 n1 2b6bb76db1beeec0
-tree| out/index.html file 644 n1 f029d9d20c1d8ba8
-tree| out/main.html file 644 n1 2c32c6bd7cc6aa91
-tree| out/main.kl.html file 644 n1 f3db1799db34f478
+tree| out/builtins.html file 644 n1 b825b678bc75e581
+tree| out/geo.more.html file 644 n1 175ea45b4d1cbf3d
+tree| out/geo.more.kl.html file 644 n1 02b8197566d3a68a
+tree| out/geo.shapes.html file 644 n1 72db800f7e61e4fd
+tree| out/geo.shapes.kl.html file 644 n1 7231d4bc50ddb9eb
+tree| out/index.html file 644 n1 a9db916520c4d446
+tree| out/main.html file 644 n1 649f4a9d25a79819
+tree| out/main.kl.html file 644 n1 ad48a6eab09f19ab
 tree| prog/geo dir 755
 tree| prog/main.kl file 644 n1 cbc791e53a8b6fdb
 tree| prog/geo/more.kl file 644 n1 26d1735f8bc512f2
@@ -8719,7 +8719,7 @@ tree| prog/geo/shapes.kl file 644 n1 1c9515a6723026e7
 
 == doc tests/run/folders_fields/main.kl --fragment
 status 0
-tree| frag.html file 644 n1 50fa07eaf9c29d1f
+tree| frag.html file 644 n1 baa0d171486f3a42
 tree| prog dir 755
 tree| prog/geo dir 755
 tree| prog/main.kl file 644 n1 cbc791e53a8b6fdb
@@ -8728,7 +8728,7 @@ tree| prog/geo/shapes.kl file 644 n1 1c9515a6723026e7
 
 == doc tests/run/folders_fields/main.kl --fragment with klc-env
 status 0
-tree| frag.html file 644 n1 4cc99f695537ed0b
+tree| frag.html file 644 n1 6b5d063b79829102
 tree| prog dir 755
 tree| prog/geo dir 755
 tree| prog/main.kl file 644 n1 cbc791e53a8b6fdb
@@ -8740,14 +8740,14 @@ status 0
 out| klc doc: wrote out (3 modules, 13 items, 8 files); open out/index.html
 tree| out dir 755
 tree| prog dir 755
-tree| out/builtins.html file 644 n1 19e199e3a3216982
-tree| out/geo_more.html file 644 n1 e10a288eafa8119c
-tree| out/geo_more.kl.html file 644 n1 49f8206ccf78e134
-tree| out/geo_shapes.html file 644 n1 3980604cb0c1f542
-tree| out/geo_shapes.kl.html file 644 n1 f058f4f7f81ec580
-tree| out/index.html file 644 n1 b8eab8cc29ad670b
-tree| out/main.html file 644 n1 8cc9cec8a258c871
-tree| out/main.kl.html file 644 n1 48c9d66f0e8d17e3
+tree| out/builtins.html file 644 n1 0406bf305a3f1944
+tree| out/geo.more.html file 644 n1 81abf5dd3f15189c
+tree| out/geo.more.kl.html file 644 n1 5c8c584493f7e4b3
+tree| out/geo.shapes.html file 644 n1 b22a2fd4934cd964
+tree| out/geo.shapes.kl.html file 644 n1 05b04e1c9d1a548e
+tree| out/index.html file 644 n1 95bf03ef8ef9d267
+tree| out/main.html file 644 n1 8444ac23c9369169
+tree| out/main.kl.html file 644 n1 455d5288d852151c
 tree| prog/geo dir 755
 tree| prog/main.kl file 644 n1 cbc791e53a8b6fdb
 tree| prog/geo/more.kl file 644 n1 26d1735f8bc512f2
@@ -8758,14 +8758,14 @@ status 0
 out| klc doc: wrote out (3 modules, 13 items, 8 files); open out/index.html
 tree| out dir 755
 tree| prog dir 755
-tree| out/builtins.html file 644 n1 19e199e3a3216982
-tree| out/geo_more.html file 644 n1 2fb55f253af2f1aa
-tree| out/geo_more.kl.html file 644 n1 49f8206ccf78e134
-tree| out/geo_shapes.html file 644 n1 fcb35541e3eef1ef
-tree| out/geo_shapes.kl.html file 644 n1 f058f4f7f81ec580
-tree| out/index.html file 644 n1 b8eab8cc29ad670b
-tree| out/main.html file 644 n1 8cc9cec8a258c871
-tree| out/main.kl.html file 644 n1 48c9d66f0e8d17e3
+tree| out/builtins.html file 644 n1 0406bf305a3f1944
+tree| out/geo.more.html file 644 n1 a251d393129c66ad
+tree| out/geo.more.kl.html file 644 n1 5c8c584493f7e4b3
+tree| out/geo.shapes.html file 644 n1 8b6e8f681f9905dd
+tree| out/geo.shapes.kl.html file 644 n1 05b04e1c9d1a548e
+tree| out/index.html file 644 n1 95bf03ef8ef9d267
+tree| out/main.html file 644 n1 8444ac23c9369169
+tree| out/main.kl.html file 644 n1 455d5288d852151c
 tree| prog/geo dir 755
 tree| prog/main.kl file 644 n1 cbc791e53a8b6fdb
 tree| prog/geo/more.kl file 644 n1 26d1735f8bc512f2
@@ -8776,14 +8776,14 @@ status 0
 out| klc doc: wrote out (3 modules, 9 items, 8 files); open out/index.html
 tree| out dir 755
 tree| prog dir 755
-tree| out/builtins.html file 644 n1 dc029a8785652e63
-tree| out/geo_more.html file 644 n1 d2fa3148939b198c
-tree| out/geo_more.kl.html file 644 n1 a634d440b572b917
-tree| out/geo_shapes.html file 644 n1 4ba1b462a2c2065d
-tree| out/geo_shapes.kl.html file 644 n1 725e2393c4c94ae3
-tree| out/index.html file 644 n1 572a9ee4cb26427b
-tree| out/main.html file 644 n1 8f0b04db51e3e4ed
-tree| out/main.kl.html file 644 n1 92cb71550a788b51
+tree| out/builtins.html file 644 n1 c83dd9fa2a23560d
+tree| out/geo.more.html file 644 n1 1c9131e819fc3abf
+tree| out/geo.more.kl.html file 644 n1 a4b93ec1239b2285
+tree| out/geo.shapes.html file 644 n1 8f650a88f9092250
+tree| out/geo.shapes.kl.html file 644 n1 fd734fb7bc4490ac
+tree| out/index.html file 644 n1 1760c72432cb271f
+tree| out/main.html file 644 n1 5ea4494bdb5062ed
+tree| out/main.kl.html file 644 n1 441eb1f7a89763ea
 tree| prog/geo dir 755
 tree| prog/main.kl file 644 n1 cbc791e53a8b6fdb
 tree| prog/geo/more.kl file 644 n1 26d1735f8bc512f2
@@ -8794,18 +8794,18 @@ status 0
 out| klc doc: wrote out (5 modules, 12 items, 12 files); open out/index.html
 tree| out dir 755
 tree| prog dir 755
-tree| out/builtins.html file 644 n1 88bfab28f9612b83
-tree| out/geo.html file 644 n1 e6513640d8654c30
-tree| out/geo.kl.html file 644 n1 25112a3dd94adfc1
-tree| out/geo_shapes-module.html file 644 n1 432bdb2e4ff10810
-tree| out/geo_shapes-module.kl.html file 644 n1 d9242a149a6601d0
-tree| out/geo_shapes.html file 644 n1 e7a3646dd4d02f91
-tree| out/geo_shapes.kl.html file 644 n1 614ad487cb296905
-tree| out/index.html file 644 n1 b86b5a8b73300bc6
-tree| out/main.html file 644 n1 057379994ac0d67d
-tree| out/main.kl.html file 644 n1 b461cbd07c27efe6
-tree| out/shapes.html file 644 n1 2a96dcfc19879cb7
-tree| out/shapes.kl.html file 644 n1 3797d462a1339e3d
+tree| out/builtins.html file 644 n1 7360de276d902dc7
+tree| out/geo.html file 644 n1 03fe9e21395a738a
+tree| out/geo.kl.html file 644 n1 4193edbc37cf925e
+tree| out/geo.shapes.html file 644 n1 d08286100f72579c
+tree| out/geo.shapes.kl.html file 644 n1 f95c7375da9330b4
+tree| out/geo_shapes.html file 644 n1 261ed805b7dcefeb
+tree| out/geo_shapes.kl.html file 644 n1 576b2409d900f529
+tree| out/index.html file 644 n1 6707ee0e80eab5f8
+tree| out/main.html file 644 n1 95b579f84eb62e46
+tree| out/main.kl.html file 644 n1 73736bf504679a60
+tree| out/shapes.html file 644 n1 b53435651b6bf608
+tree| out/shapes.kl.html file 644 n1 34303c1a129b2e28
 tree| prog/geo dir 755
 tree| prog/geo.kl file 644 n1 e9dc8f326c79244e
 tree| prog/geo_shapes.kl file 644 n1 4075d7a59d0169fd
@@ -8815,7 +8815,7 @@ tree| prog/geo/shapes.kl file 644 n1 425aaa657df1040c
 
 == doc tests/run/folders_names/main.kl --fragment
 status 0
-tree| frag.html file 644 n1 fd0ba6a115975e8a
+tree| frag.html file 644 n1 80c6ce3851d0a0cf
 tree| prog dir 755
 tree| prog/geo dir 755
 tree| prog/geo.kl file 644 n1 e9dc8f326c79244e
@@ -8829,18 +8829,18 @@ status 0
 out| klc doc: wrote out (5 modules, 14 items, 12 files); open out/index.html
 tree| out dir 755
 tree| prog dir 755
-tree| out/builtins.html file 644 n1 bdfa7ac3f79b217a
-tree| out/geo.html file 644 n1 53aa29fa5a08e9f4
-tree| out/geo.kl.html file 644 n1 3db2f2de9cc3b955
-tree| out/geo_shapes-module.html file 644 n1 59741e713f76f170
-tree| out/geo_shapes-module.kl.html file 644 n1 695b058fc2ad246c
-tree| out/geo_shapes.html file 644 n1 a45ed3ea2ab43ae2
-tree| out/geo_shapes.kl.html file 644 n1 06be7062ea4105ce
-tree| out/index.html file 644 n1 929489d184919d1b
-tree| out/main.html file 644 n1 aafb1bbc5b8f3a73
-tree| out/main.kl.html file 644 n1 ae4d6d34fcabdbd5
-tree| out/shapes.html file 644 n1 51412eeda2e64c0a
-tree| out/shapes.kl.html file 644 n1 0b82971091b2f78e
+tree| out/builtins.html file 644 n1 5339376754c45b4f
+tree| out/geo.html file 644 n1 8facf08d24efb78a
+tree| out/geo.kl.html file 644 n1 c4d2eb3ab8e28787
+tree| out/geo.shapes.html file 644 n1 bdd20c301d3bf0d4
+tree| out/geo.shapes.kl.html file 644 n1 7fd3b3faa1ae4a15
+tree| out/geo_shapes.html file 644 n1 e25392dba1c6061d
+tree| out/geo_shapes.kl.html file 644 n1 0cf93666fb62640f
+tree| out/index.html file 644 n1 1c81b3e337ac7592
+tree| out/main.html file 644 n1 f75fee496f6279f0
+tree| out/main.kl.html file 644 n1 b0c799fc9ac5c17d
+tree| out/shapes.html file 644 n1 7711edca10c87dc1
+tree| out/shapes.kl.html file 644 n1 1c707d6ca8572b9f
 tree| prog/geo dir 755
 tree| prog/geo.kl file 644 n1 e9dc8f326c79244e
 tree| prog/geo_shapes.kl file 644 n1 4075d7a59d0169fd
