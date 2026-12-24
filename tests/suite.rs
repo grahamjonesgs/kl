@@ -1685,7 +1685,8 @@ fn runtime_symbols_reserved() -> Result<(), String> {
     }
     // The names klrt.c calls on macOS only (its `__APPLE__` parts; `nm -u` of its object there,
     // SELF_HOSTING_PLAN §152.2) are refused as exports at arm64-macos, the second list only in a
-    // program that loads the process family, and free at x86_64-linux.
+    // program that loads the process family, and free at x86_64-linux, with
+    // the family too (but for the two names lib/process.kl declares itself).
     {
         let always = ["__error", "__exp10", "__stack_chk_fail", "__stack_chk_guard", "__stderrp", "__stdoutp", "_tlv_bootstrap", "bzero", "getpid", "memset_pattern16", "mmap", "pthread_main_np", "pthread_threadid_np", "read"];
         let process = ["__chkstk_darwin", "_NSGetExecutablePath", "getppid", "kevent", "kqueue", "pthread_create", "pthread_detach", "pthread_sigmask", "realpath"];

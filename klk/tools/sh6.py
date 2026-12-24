@@ -3327,6 +3327,9 @@ def rename_prop(a, rep, k, p, tmp):
             rep.count(f'rename {kind} kept')
             continue
         back = replace_word(ir, new.encode(), old.encode())
+        # (A local's IR name is cut to lower.kl's LOCAL_NAME_CAP, 256 bytes: read that back too.)
+        if len(old) > 256:
+            back = replace_word(back, new.encode()[:256], old.encode()[:256])
         # (A shorthand field pattern renamed grows, `W { w }` to `W { q: w }`:
         # columns move then, as for a longer name.)
         grows = any(len(e['newText']) != e['range']['end']['character'] - e['range']['start']['character'] or e['range']['start']['line'] != e['range']['end']['line'] for es in changes.values() for e in es)
