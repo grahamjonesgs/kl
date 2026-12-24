@@ -26276,6 +26276,12 @@ lintrepo found it.
 - props: the rename of `TryFromIntError` in tests/run/gtraits_num_types/num.kl changes the IR read back. It
   ends a clash with lib/'s `num.TryFromIntError`, which loses its `$`. main's klc gives the same 55 lines;
   with the `$`, the spacing and one repeated constant masked, nothing differs. Now in `RENAME_IR_KNOWN`.
+- the suite: run/every_several.kl -O2 only, which fails now and then on a loaded machine.
+
+**The gates**, the whole of them again at 732f7fcb, logs and TMPDIR under /tmp: all 16 pass, 69 minutes
+(expect 0 of its jobs differ, lspgold 0 of 5,823, lspnocache 0 of 1,251, frozen 0 of 52,915, props 0 of
+21,845; the suite 16,903 passed). `bootstrap/build.sh --verify-seed`
+holds: seed 3 from itself, from seed 2, and each seed back to the Rust klc. The board and a Mac were not run.
 
 ## 162. MF2: folders in the language server, `klc doc` and the grammars (2026-12-24)
 
