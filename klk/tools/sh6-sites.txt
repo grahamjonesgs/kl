@@ -229,7 +229,7 @@ lspfix	lsp_qfix:collect_strings#1	klk/lsp_qfix.kl:576
 lspfix	lsp_qfix:deref_twice#1	klk/lsp_qfix.kl:657
 lspfix	lsp_qfix:holder_param#1	klk/lsp_qfix.kl:747
 lspfix	lsp_qfix:holder_result#1	klk/lsp_qfix.kl:779
-fix	merge:check_ref#1	klk/merge.kl:826
+fix	merge:check_ref#1	klk/merge.kl:831
 fix	moves:check_use#1	klk/moves.kl:945
 fix	moves:escape_warnings#1	klk/moves.kl:1455
 fix	names:declare_params#1	klk/names.kl:890

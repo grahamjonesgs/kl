@@ -7,7 +7,6 @@
 //! lsp_traits.kl (trait methods, operations), lsp_iter.kl (built-in iterator methods) and
 //! lsp_lifetimes.kl (lifetimes and labels).
 use diag.{Span};
-use ide;
 use ide.{Def, Use};
 use types.{Type};
 use merge;
