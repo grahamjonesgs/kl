@@ -38,7 +38,7 @@ fn note(c: u8) {
     // C is due with A: time for its timer to go off, if it could. (Five times
     // only: on a 100 MHz board at -O0 this takes 7 of the 10 ms.)
     if c == 'A' && pairs < 5 {
-        for i in 0..30000 { spin += 1; }
+        for _ in 0..30000 { spin += 1; }
     }
     busy = false;
 }
