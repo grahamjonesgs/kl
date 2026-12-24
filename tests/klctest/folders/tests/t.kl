@@ -1,0 +1,7 @@
+use super.util;
+use super.geo.shapes;
+use super.tests.more;
+
+test fn from_below() {
+    assert_eq(shapes.square(util.two()), more.four());
+}

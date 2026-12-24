@@ -1,0 +1,4 @@
+// The program's own `util`.
+pub fn name() -> str {
+    "util"
+}

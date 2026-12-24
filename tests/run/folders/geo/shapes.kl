@@ -1,0 +1,47 @@
+//! geo/shapes.kl, with a part beside it.
+use maths;
+use super.util;
+
+part shapes_more;
+
+pub trait Shape {
+    fn area(self) -> i64;
+}
+
+#[derive(Copy, Clone, PartialEq)]
+pub struct Rect { w: i64, h: i64 }
+
+pub enum Kind { Tall, Wide, Square }
+
+pub let UNIT: i64 = 1;
+
+pub var made: i64 = 0;
+
+impl Rect {
+    pub let MAX: i64 = 1000;
+}
+
+impl Shape for Rect {
+    fn area(self) -> i64 {
+        area(self)
+    }
+}
+
+pub fn area(r: *const Rect) -> i64 {
+    made += util.name().len;
+    maths.mul(r.w, r.h)
+}
+
+/// The Fibonacci numbers, and what an associated type of a folder's type is.
+pub struct Fib { a: i64, b: i64 }
+
+impl Iterator for Fib {
+    type Item = i64;
+
+    fn next(var self) -> Option<Self.Item> {
+        let x = self.a;
+        self.a = self.b;
+        self.b += x;
+        Some(x)
+    }
+}

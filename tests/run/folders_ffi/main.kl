@@ -1,0 +1,16 @@
+// C names of a folder's module (SELF_HOSTING_PLAN §149): its `extern fn` and `extern var` are C's
+// `scale` and `geo_count`, and its `export fn` is called from C by its own name, whatever folder
+// the module is in; a union and a packed struct of a folder cross as any other.
+use geo.cside as side;
+
+fn main() {
+    print(side.scaled(7), " ", unsafe { side.scale(2) }, "\n");
+    print(unsafe { side.geo_count }, "\n");
+    let p = side.Pt { tag: 1, x: 40 };
+    print(unsafe { side.via_c(&p) }, "\n");
+}
+
+// c: side.c
+// out: 21 6
+// out: 2
+// out: 42

@@ -529,7 +529,7 @@ fn example_program(code: str, module: Option<str>) -> String {
             let t = trim(ls[i][..]);
             if starts(t, "use ") {
                 let r = t[4..];
-                if starts(r, m) && r.len > m.len && (r[m.len] == ';' || r[m.len] == '.') {
+                if starts(r, m) && (starts(r[m.len..], ";") || starts(r[m.len..], ".{")) {
                     uses = true;
                 }
             }

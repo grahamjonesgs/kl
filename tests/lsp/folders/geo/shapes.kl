@@ -1,0 +1,18 @@
+use super.util;
+use inner;
+
+pub struct Rect { w: i64 }
+
+pub trait Big {
+    fn big(self) -> i64;
+}
+
+impl Rect {
+    pub fn new(w: i64) -> Rect {
+        Rect { w: w }
+    }
+
+    pub fn area(self) -> i64 {
+        util.twice(self.w) + inner.one()
+    }
+}

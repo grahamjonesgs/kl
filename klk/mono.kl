@@ -55,6 +55,7 @@ use instreg;
 use instcheck;
 use contexts;
 use lintnames;
+use symtab;
 
 let MAX_DEPTH: i64 = 32;
 let MAX_NAME: i64 = 1024;
@@ -955,7 +956,7 @@ impl Mono {
     fn instance_symbol(var self, key: str, k: i64, targs: []const i64, form: Form) -> String {
         let i = diag.find_from(key, "::", 0);
         let head = if i >= 0 { key[0..i] } else { key };
-        let j = diag.find_from(head, ".", 0);
+        let j = symtab.mod_end(head);
         if j >= 0 {
             let name = self.inst_name(key[j + 1..], k, targs, form);
             return format("\"kl.", head[0..j], "::", name, "\"");
@@ -1125,7 +1126,7 @@ impl Mono {
             }
         }
         let key = self.p.tys.traits.defs[t].name.clone();
-        let dot = diag.find_from(key[..], ".", 0);
+        let dot = symtab.mod_end(key[..]);
         var module: String = [];
         var has_mod = false;
         var local = format(key[..]);
@@ -4947,16 +4948,16 @@ impl Mono {
         var module: String = [];
         var has_module = false;
         var local: String = [];
-        match text.find_char(key[..], '.') {
-            Some(i) => {
-                let m = key[0..i];
-                if !(m.len > 0 && m[0] == '$') || form == Form.Linkage {
-                    module = format(m);
-                    has_module = true;
-                }
-                local = format(key[i + 1..]);
+        let i = symtab.mod_end(key[..]);
+        if i >= 0 {
+            let m = key[0..i];
+            if !(m.len > 0 && m[0] == '$') || form == Form.Linkage {
+                module = format(m);
+                has_module = true;
             }
-            None => local = key.clone(),
+            local = format(key[i + 1..]);
+        } else {
+            local = key.clone();
         }
         var ty = self.p.tys.type_name(s, form);
         for a in self.p.tys.elems(self.p.tys.inst_args(own)) {

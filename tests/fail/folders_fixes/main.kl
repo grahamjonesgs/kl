@@ -1,0 +1,72 @@
+// What a help or a quick fix tells the reader to write names a module's items as this file does
+// (`m.Side`, `other.Side`, `q.Flat`), never by the module's own name (`geo.m.Side`), which isn't
+// code. (`sh6.py applyfix` applies the fixes.)
+use geo.m;
+use net.m as other;
+use flat as q;
+
+struct Mine {
+    size: i64,
+}
+
+fn method<X>(p: X) -> i64 {
+    p.flat()
+}
+
+fn bound<X>(p: X) -> i64 {
+    m.wide(&p)
+}
+
+fn consts<X: m.Side + other.Side>(p: X) -> i64 {
+    X.N
+}
+
+fn types<X: m.Side + other.Side>(p: X) {
+    let v: Option<X.Item> = None;
+}
+
+impl m.Kinds for Mine {}
+
+fn main() {
+    let n = 5;
+    print(n.side());
+    let v = [1, 2].iter().map(|x| m.made(*x)).collect();
+    print(m.raw());
+    match m.Kind.Flat {
+        Flat => {}
+    }
+    var p = m.made(1);
+    p += m.made(2);
+    print(geo.m.made(3).a);
+    // Text copied from this file stays: `flat` here is a variable, not the module.
+    let flat = Mine { size: 1 };
+    print(flat.size.side());
+}
+
+// error: main.kl:13:7: error: the method `flat` needs `X: flat.Flat`
+// error: = note: a generic function may do with an `X` only what its bounds allow, so that every type its callers give works
+// error: = help: add the bound: `fn method<X: q.Flat>`
+// error: main.kl:17:5: error: `X` isn't `geo.m.Side`, which `geo.m.wide` needs: `X` has no bounds
+// error: = help: add the bound: `fn bound<X: m.Side>`
+// error: main.kl:21:7: error: `X.N` could be `geo.m.Side`'s or `net.m.Side`'s: say which
+// error: = help: write `<X as m.Side>.N` or `<X as other.Side>.N`
+// error: main.kl:25:21: error: `X.Item` could be `geo.m.Side`'s or `net.m.Side`'s: say which
+// error: = help: write `<X as m.Side>.Item` or `<X as other.Side>.Item`
+// error: main.kl:28:6: error: `impl geo.m.Kinds` is missing the constant `FIRST`
+// error: = help: give it its value: `let FIRST: ... = ...;`
+// error: main.kl:32:13: error: `side` is a method of both `geo.m.Side` and `net.m.Side` for an `i64`: say which
+// error: = help: write `m.Side.side(&n)` or `other.Side.side(&n)`
+// error: main.kl:33:13: error: can't tell what `collect` builds here: nothing says which collection
+// error: = note: `collect` builds the type expected of it (`[dyn]T`, `String`, `Option<..>`, a type of yours), and Kl doesn't guess one
+// error: = help: give the result a type (`let v: [dyn]m.P = ...`) or write `.collect.<[dyn]m.P>()`
+// error: main.kl:34:11: error: calling the unsafe fn `geo.m.raw` needs an `unsafe` block
+// error: = note: an `unsafe fn` relies on its caller for something the compiler can't check (its doc comment says what); write the call inside `unsafe { ... }` once you have made sure of it
+// error: = help: `unsafe { m.raw(...) }`
+// error: main.kl:36:9: error: `Flat` here is a new name that matches every value, not the variant; write `m.Kind.Flat`
+// error: main.kl:39:5: error: `+=` needs `geo.m.P: ops.AddAssign`
+// error: = note: `geo.m.P` has `ops.Add`, but `a += b` is `ops.AddAssign`'s method, never `a = a + b` (Rust's rule)
+// error: = help: implement it: `impl ops.AddAssign for m.P`
+// error: main.kl:40:11: error: unknown name `geo`
+// error: = help: module `geo.m` is `m` in this file: write `m`
+// error: main.kl:43:21: error: `side` is a method of both `geo.m.Side` and `net.m.Side` for an `i64`: say which
+// error: = help: write `m.Side.side(&flat.size)` or `other.Side.side(&flat.size)`

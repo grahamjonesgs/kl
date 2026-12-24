@@ -1,0 +1,9 @@
+use super.net.m;
+
+pub struct Rect { w: i64, pub h: i64 }
+
+impl Rect {
+    pub fn square(w: i64) -> Rect { Rect { w: w, h: w } }
+}
+
+pub fn depth(x: m.Deep) -> i64 { x.z }

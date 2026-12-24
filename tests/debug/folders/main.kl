@@ -1,0 +1,12 @@
+// lldb on modules in folders (tests/debug/mod.rs `lldb_folders`): their functions and types show
+// by the modules' names, `geo.shapes.norm1`, `geo.shapes.Point`, `geo.shapes.Point.twice`, though
+// this file calls the module `sh`.
+use geo.shapes as sh;
+
+fn main() {
+    let p = sh.Point { x: 3, y: -4 };
+    let n = sh.norm1(&p);
+    print(n + p.twice(), "\n");
+}
+
+// out: 13

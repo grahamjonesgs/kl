@@ -1122,17 +1122,40 @@ impl Parser {
         }
     }
 
-    /// `use NAME;` or `use NAME.{a, b};` (`use` is next).
+    /// `use NAME;`, `use NAME.{a, b};` or `use NAME as OTHER;` (`use` is next), NAME a module's
+    /// path: `super.` for each folder up, then folders, then the module's name. `super` is special
+    /// only in front of a `.` and a name, so a module super.kl keeps its `use super;`.
     fn use_decl(var self) -> Result<ast.Use, ()> {
         let start = self.bump().span; // `use`
-        let name = self.ident("a module name")?;
+        var name = self.ident("a module name")?;
+        var at = name.span;
+        var ups = 0;
+        var folders: [dyn]i64 = [];
+        while self.at(Tok.Dot) && is_ident(self.peek_at(1)) && self.path_goes_on() {
+            self.bump();
+            if self.name(name.name) != "super" {
+                folders.push(self.new_ident(name));
+            } else if folders.len == 0 {
+                ups += 1;
+            } else {
+                self.push(Diag.error(name.span, format("`super.` can only start a module's path")).note(None, format("`super.` goes up one folder from this file's, so no folder can be called `super`")));
+                return Err(());
+            }
+            name = self.ident("a module name")?;
+            at = at.to(name.span);
+        }
         var names: [dyn]i64 = [];
         let listed = self.at(Tok.Dot);
         if self.eat(Tok.Dot) {
             if !self.at(Tok.LBrace) {
                 let at = self.span();
                 let n = self.name(name.name);
-                let d = Diag.error(at, format("expected `{` and the names to bring in")).note(None, format("write `use ", n, ".{a, b};` to use a module's items without `", n, ".` (there are no glob imports)"));
+                let pre = self.use_folders(ups, folders[..]);
+                let d = if n == "super" && !self.at(Tok.Star) {
+                    Diag.error(at, format("expected a module name after `super.`")).note(None, format("`super.` goes up one folder: `use super.util;` is the file util.kl there"))
+                } else {
+                    Diag.error(at, format("expected `{` and the names to bring in")).note(None, format("write `use ", pre, n, ".{a, b};` to use a module's items without `", n, ".` (there are no glob imports)"))
+                };
                 self.push(d);
                 return Err(());
             }
@@ -1149,9 +1172,68 @@ impl Parser {
                 self.diags.error(close, format("`use NAME.{}` brings in nothing: list some names, or write `use NAME;`"));
             }
         }
+        var alias: Option<Ident> = None;
+        if self.at(Tok.As) {
+            let asp = self.bump().span;
+            let other = self.ident("the module's name in this file")?;
+            let n = format(self.use_folders(ups, folders[..]), self.name(name.name));
+            let o = format(self.name(other.name));
+            if listed {
+                self.push(Diag.error(asp.to(other.span), format("`as` can't follow a list of names")).help(format("name the module in a `use` of its own: `use ", n, " as ", o, ";`")));
+            } else if o == "self" || o == "Self" || o == "super" || o == "_" {
+                self.push(Diag.error(other.span, format("a module can't be named `", o, "`")).help(format("pick another name: `use ", n, " as other;`")));
+            } else {
+                alias = Some(other);
+            }
+        }
+        if !self.at(Tok.Semi) && !listed && alias.is_none() && folders.len > 0 && !self.at(Tok.Error) && !(self.at(Tok.Eof) && self.diags.has_errors()) {
+            // (`use geo.area` for `use geo.{area};`: the likely slip.)
+            let pre = self.use_folders(ups, folders[..]);
+            let dir = pre[..pre.len - 1];
+            var path: String = [];
+            for _ in 0..ups {
+                append(&path, "../");
+            }
+            for f in folders.iter() {
+                append(&path, self.name(self.tree.idents[*f].name), "/");
+            }
+            let n = format(self.name(name.name));
+            let end = self.prev_span().hi;
+            self.push(
+                Diag.error(sp(end, end + 1), format("expected `;`, found ", lexer.describe(self.peek(), &self.sy)))
+                .note(None, format("`use ", pre, n, ";` is the module `", path, n, ".kl`; to bring in an item of module `", dir, "`: `use ", dir, ".{", n, "};`")),
+            );
+            return Err(());
+        }
         let end = self.expect(Tok.Semi, "`;`")?;
         let l = self.list(names[..]);
-        Ok(ast.Use { name: name, names: l, listed: listed, span: start.to(end) })
+        let fl = self.list(folders[..]);
+        Ok(ast.Use { name: name, names: l, listed: listed, span: start.to(end), ups: ups, path: fl, alias: alias, at: at })
+    }
+
+    /// At a `.` and a word in a `use`: is the word the path's? One right after the `.` is; one
+    /// apart from it only if the `use` goes on after it, so `use geo.`, not finished, doesn't take
+    /// the next line's `test`, `part` or `use`.
+    fn path_goes_on(self) -> bool {
+        if self.toks[self.pos].span.hi == self.toks[self.pos + 1].span.lo {
+            return true;
+        }
+        match self.peek_at(2) {
+            Tok.Semi | Tok.Dot | Tok.As => true,
+            _ => false,
+        }
+    }
+
+    /// What a `use` writes before its module's last word: `super.geo.`.
+    fn use_folders(self, ups: i64, folders: []const i64) -> String {
+        var s: String = [];
+        for _ in 0..ups {
+            append(&s, "super.");
+        }
+        for f in folders {
+            append(&s, self.name(self.tree.idents[f].name), ".");
+        }
+        s
     }
 
     /// At `part NAME;` or `part of NAME;`, the whole shape: anything else starting with the word
@@ -5616,7 +5698,17 @@ impl Parser {
         var o: String = [];
         for k in 0..m.uses.len {
             let u = &m.uses[k];
-            append(&o, "use ", self.sy.text(u.name.name));
+            append(&o, "use ");
+            for _ in 0..u.ups {
+                append(&o, "super.");
+            }
+            for i in 0..u.path.len {
+                append(&o, self.sy.text(self.tree.idents[self.tree.at(u.path, i)].name), ".");
+            }
+            append(&o, self.sy.text(u.name.name));
+            if let Some(x) = u.alias {
+                append(&o, " as ", self.sy.text(x.name));
+            }
             if u.listed {
                 append(&o, ".{");
                 self.ut_idents(&o, u.names);
@@ -6736,6 +6828,7 @@ test fn parse_traits_and_impls() {
 
 test fn parse_devices_handlers_uses_and_parts() {
     assert_eq(Parser.ut_clean("device Dev at 0xF009_0000 {\n    reg data: R u8 @ 0x00 consuming;\n    reg status: R u2 @ 0x08 { empty: bit 0, full: bits 2..1 }\n    reg kick: W @ 0x18 trigger;\n    interrupt tick = 0 ack Dev.status = 2;\n}\ninterrupt Dev.tick { n += 1; }\nevery 10 ms { }\n"), "device Dev @ 4027121664 { reg data: R u8 @ 0 consuming; reg status: R u2 @ 8 { empty: bit 0, full: bits 2..1 }; reg kick: W @ 24 trigger; irq tick = 0 ack Dev.status = 2; }\ninterrupt Dev.tick\nevery 10 ms\n");
+    assert_eq(Parser.ut_clean("use geo.shapes;\nuse super.super.a.b.{x};\nuse net.util as nu;\nuse super;\nuse super.{y};\nuse super.super;\nuse a.super;\n"), "use geo.shapes\nuse super.super.a.b.{x}\nuse net.util as nu\nuse super\nuse super.{y}\nuse super.super\nuse a.super\n");
     assert_eq(Parser.ut_clean("use os;\nuse text.{starts_with, trim};\npart a;\npart b;\nfn f() {}\n"), "use os\nuse text.{starts_with, trim}\npart a\npart b\nfn f()\n");
     assert_eq(Parser.ut_clean("part of check;\nfn f() {}\n"), "part of check\nfn f()\n");
     // `part` is a word only in the shapes `part NAME;` and `part of NAME;`.
@@ -6773,7 +6866,17 @@ test fn parse_part_and_use_errors() {
     assert_eq(p.ut_items(&pm), "part of m\nfn f()\n");
     assert_eq(Parser.ut_errors_of("part of;\n"), "0..8 `part of;` names no module\n");
     assert_eq(Parser.ut_errors_of("use m.{};\n"), "7..8 `use NAME.{}` brings in nothing: list some names, or write `use NAME;`\n");
-    assert_eq(Parser.ut_errors_of("use m.f;\n"), "6..7 expected `{` and the names to bring in\n");
+    assert_eq(Parser.ut_errors_of("use m.*;\n"), "6..7 expected `{` and the names to bring in\n");
+    assert_eq(Parser.ut_errors_of("use a.super.b;\n"), "6..11 `super.` can only start a module's path\n");
+    assert_eq(Parser.ut_errors_of("use m.{a} as n;\n"), "10..14 `as` can't follow a list of names\n");
+    assert_eq(Parser.ut_errors_of("use m as self;\n"), "9..13 a module can't be named `self`\n");
+    assert_eq(Parser.ut_errors_of("use m as super;\n"), "9..14 a module can't be named `super`\n");
+    // An unfinished path doesn't take the next line's word; a path over two lines is one.
+    assert_eq(Parser.ut_errors_of("use m.\ntest fn f() {}\n"), "7..11 expected `{` and the names to bring in\n");
+    assert_eq(Parser.ut_errors_of("use m.\npart b;\n"), "7..11 expected `{` and the names to bring in\n");
+    assert_eq(Parser.ut_errors_of("use m.\nuse n;\n"), "7..10 expected `{` and the names to bring in\n");
+    assert_eq(Parser.ut_errors_of("use m.\n    n;\nuse a\n    . b as c;\n"), "");
+    assert_eq(Parser.ut_errors_of("use m.n\nfn f() {}\n"), "7..8 expected `;`, found `fn`\n");
 }
 
 test fn parse_item_errors() {

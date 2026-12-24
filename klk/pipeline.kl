@@ -1217,7 +1217,7 @@ fn stages(pl: *Plan, d: *Driven) {
     }
     // `--lib`'s header (cheader.kl), from the checked program.
     if pl.header {
-        d.header = cheader.header(&p, d.src.files[0].path[..]);
+        d.header = cheader.header(&p, d.src.files[0].path[..], &d.diags);
     }
     if d.bugs.len > 0 {
         d.stage = STOP_BRIDGE;

@@ -211,6 +211,104 @@ though the program's `use board;` would do: then the module stands alone,
 for another program, and for the editor when the module is open without
 its program.
 
+## Folders
+
+The files of a bigger program can be sorted into folders. `use geo.shapes;`
+is the file `geo/shapes.kl`, in the folder `geo` beside the file that says
+it, and the file writes that module's items `shapes.x`: the last word is
+the name.
+
+```kl module=util
+pub fn twice(n: i64) -> i64 {
+    2 * n
+}
+```
+
+```kl module=geo/shapes
+// geo/shapes.kl
+use super.util;
+
+pub struct Rect { w: i64, h: i64 }
+
+impl Rect {
+    pub fn round(self) -> i64 {
+        util.twice(self.w + self.h)
+    }
+}
+```
+
+```kl module=net/shapes
+// net/shapes.kl
+pub fn hello() -> str {
+    "a net"
+}
+```
+
+```kl
+// main.kl
+use geo.shapes;
+use net.shapes as net_shapes;
+use geo.shapes.{Rect};
+
+fn main() {
+    let r = Rect { w: 3, h: 4 };
+    print(r.round(), " ", shapes.Rect { w: 1, h: 1 }.round(), "\n");
+    print(net_shapes.hello(), "\n");
+}
+```
+```text output
+14 4
+a net
+```
+
+- **`super.` goes up one folder.** `use super.util;` in `geo/shapes.kl` is
+  the `util.kl` beside the folder `geo`; `use super.super.util;` goes up two.
+  It can only start the path.
+- **A path always starts from the file that says it**, not from the program.
+  Inside `geo`, a module beside `shapes.kl` is plain `use inner;`, as in a
+  program without folders, so a folder can be moved, or used by another
+  program, as it is.
+- **`as` gives a module another name in this file**: `use net.shapes as
+  net_shapes;`. Two modules whose last words are the same need it, and it
+  works for any module, a library too (`use fmt as f;`). It can't follow a
+  list: `use net.shapes.{hello};` names the module `shapes` as well.
+- **A folder isn't a module**: `use geo;` is `geo.kl`, never the folder. A
+  program may have both `geo.kl` and `geo/`, and neither sees into the other.
+- **A path with a folder never means one of klc's libraries**: `use
+  geo.fmt;` is `geo/fmt.kl`. But a file beside the program that has a
+  library's name, such as `os.kl` used by `use super.os;`, is module `os` as
+  the library is, so a program that uses both, even through another of klc's
+  libraries, is refused: rename the file.
+- **`use geo.shapes;` names a file, not an item**: for `area` of module
+  `geo`, write `use geo.{area};`.
+
+klc's messages, the debugger, `klc test` and `klc doc` name such a module
+by its path from the program's file, whatever a file calls it: `geo.shapes`,
+the type `geo.shapes.Rect`, the test `geo.shapes.fits`. A misspelt path is
+an error that names the file klc looked for:
+
+```kl module=geo/shapes
+pub struct Rect { w: i64 }
+```
+
+```kl fail
+use geo.shapse;
+use geo.shapes.Rect;
+
+fn main() {}
+```
+```text error
+error: no module `geo.shapse`: there is no file
+= help: did you mean `geo.shapes`?
+error: no module `geo.shapes.Rect`: there is no file
+= help: `Rect` is an item of module `geo.shapes`: write `use geo.shapes.{Rect};`
+```
+
+A file is one module with one name, so a link that would give it a second
+one is an error, and so is a cycle, through folders or not. In the editor,
+renaming an item that a file in another folder uses is refused for now:
+rename it by hand.
+
 ## Where modules come from
 
 `use NAME;` looks for `NAME.kl` in the directory of the file that says it,

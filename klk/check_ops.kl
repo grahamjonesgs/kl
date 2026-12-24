@@ -1578,9 +1578,9 @@ impl Ck {
                 if !proj {
                     let be = types.bound_edit(&self.g.tys.params[p], &self.g.tys.traits, self.g.text_after(self.g.tys.params[p].decl.hi), bound[..]);
                     let fix = self.with_use_ops(be.a, be.b, span);
-                    d = d.help(format("add the bound: `", pn, ": ", bound, "` (with `use ops;`)")).fix(format("add the bound `", bound, "`"), fix, "fix/check:op_error#1");
+                    d = d.help(format("add the bound: `", pn, ": ", bound, "`", self.with_ops(span))).fix(format("add the bound `", bound, "`"), fix, "fix/check:op_error#1");
                 } else {
-                    d = d.help(format("add `where ", pn, ": ", bound, "` (with `use ops;`)"));
+                    d = d.help(format("add `where ", pn, ": ", bound, "`", self.with_ops(span)));
                 }
             }
             Type.Struct(_) | Type.Enum(_) | Type.Tagged(_) => {
@@ -1605,12 +1605,29 @@ impl Ck {
     fn with_use_ops(self, at: Span, e: String, pos: Span) -> [dyn]diag.Edit {
         let m = self.g.mods.at(pos.lo as i64);
         var out: [dyn]diag.Edit = [];
-        if self.g.mods.used(m, "ops").is_none() {
+        if self.g.mods.used(m, "ops").is_none() && !self.ops_renamed(m) {
             let base = self.g.mods.list[m].base as u32;
             out.push(diag.Edit { span: Span { lo: base, hi: base }, text: format("use ops;\n") });
         }
         out.push(diag.Edit { span: at, text: e });
         out
+    }
+
+    /// Does module `m` use `ops` by another name (`use ops as o;`)?
+    fn ops_renamed(self, m: i64) -> bool {
+        for u in self.g.mods.list[m].uses.iter() {
+            if let Some(d) = u.dep {
+                if self.g.mods.shown_name(d) == "ops" && u.name != "ops" {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
+    /// What a help at `pos` that names a trait of `ops` adds.
+    fn with_ops(self, pos: Span) -> str {
+        if self.ops_renamed(self.g.mods.at(pos.lo as i64)) { "" } else { " (with `use ops;`)" }
     }
 
     /// `op_help`: the help naming the `ops` trait for an operator main's
@@ -1640,7 +1657,7 @@ impl Ck {
                 let decl = self.g.tys.params[p].decl;
                 let be = types.bound_edit(&self.g.tys.params[p], &self.g.tys.traits, self.g.text_after(decl.hi), bound[..]);
                 let fix = self.with_use_ops(be.a, be.b, decl);
-                d.help(format("add the bound: `", pn, ": ", bound, "` (with `use ops;`)")).fix(format("add the bound `", bound, "`"), fix, "fix/check:op_help#1")
+                d.help(format("add the bound: `", pn, ": ", bound, "`", self.with_ops(decl))).fix(format("add the bound `", bound, "`"), fix, "fix/check:op_help#1")
             }
             Type.Struct(_) | Type.Enum(_) | Type.Tagged(_) => {
                 if self.g.tys.is_tuple(t) || self.g.tys.range_of(t).is_some() || self.builtin_receiver(t).is_some() {

@@ -44,7 +44,9 @@ use ide;
 use trimtext;
 use ast.{Ast, Module, Item, FnAbi, Recv, Ident, List};
 use ast;
+use symtab;
 use symtab.{Syms};
+use modules;
 use merge.{Modules};
 use merge;
 use types.{Tys, Type, View, IntTy, Builtin, BuiltinStruct, ParamOf, ParamDef, StructDef, EnumDef, VariantDef, Head, TraitMethod, TyInst, Sub, Why};
@@ -452,11 +454,7 @@ pub struct DynPend {
 
 /// `bare`: a key without its module (`m.f` is `f`).
 pub fn bare(key: str) -> str {
-    let i = find_from(key, ".", 0);
-    if i < 0 {
-        return key;
-    }
-    key[i + 1..]
+    key[symtab.mod_end(key) + 1..]
 }
 
 /// The C symbol of an `extern fn` or `export fn` keyed `key`: its own name (`c.strlen` is
@@ -688,7 +686,7 @@ impl Names {
     /// `item_key`'s module part is internal (the prelude's).
     fn internal_item(self, key: i64) -> bool {
         let k = self.text(key);
-        let i = find_from(k, ".", 0);
+        let i = symtab.mod_end(k);
         i > 0 && is_internal(k[..i])
     }
 
@@ -808,7 +806,7 @@ impl Names {
                     continue;
                 }
                 for u in mi.uses.iter() {
-                    if u.name == "os" && u.dep == Some(os) {
+                    if u.dep == Some(os) {
                         diags.push(
                             Diag.error(u.span, format("module `os` is for programs under Linux, and this one is built for bare metal (klausscpu-none)"))
                             .note(None, format("on bare metal there is no operating system: no arguments, files, environment or exit status"))
@@ -832,7 +830,7 @@ impl Names {
                 continue;
             }
             for u in mi.uses.iter() {
-                if u.name == lib && u.dep == Some(pm) {
+                if u.dep == Some(pm) {
                     diags.push(
                         Diag.error(u.span, format("module `", lib, "` is for programs under Linux, and this one is built for bare metal (klausscpu-none)"))
                         .note(None, format("on bare metal there is no operating system: ", what))
@@ -1024,6 +1022,29 @@ impl Names {
         Some(format(line))
     }
 
+    /// An unknown name `n` (at `span`, in module `m`) that starts a used module's own name, as
+    /// messages write it: `geo.shapes.area(r)`, which this file writes `shapes.area(r)`.
+    fn own_name(self, n: str, span: Span, what: str, m: i64) -> Option<Diag> {
+        let rest = self.text_after(span.hi);
+        for u in self.mods.list[m].uses.iter() {
+            let Some(dep) = u.dep else { continue };
+            let own = self.mods.list[dep].name[..];
+            let k = own.len - n.len;
+            // (`m.x` too, in a file that says `use m as q;`.)
+            if u.name == own || !starts_with(own, n) || (k > 0 && own[n.len] != '.') || !starts_with(rest, own[n.len..]) || k >= rest.len || rest[k] != '.' {
+                continue;
+            }
+            let at = Span { lo: span.lo, hi: span.hi + k as u32 };
+            return Some(
+                Diag.error(at, format("unknown ", what, " `", n, "`"))
+                .help(format("module `", own, "` is `", u.name, "` in this file: write `", u.name, "`"))
+                .fix(format("write `", u.name, "`"), diag.edit1(at, u.name.clone()), "fix/names:own_name#1")
+                .as_written(),
+            );
+        }
+        None
+    }
+
     /// `module_note`: an unknown name `n` (a `what`, at `span`) that the modules explain: a
     /// module's name, another module's item not brought in, or (in a module) the program's item.
     pub fn module_note(self, n: str, span: Span, what: str) -> Option<Diag> {
@@ -1031,20 +1052,26 @@ impl Names {
         if let Some(u) = self.mods.used(m, n) {
             return Some(
                 Diag.error(span, format("`", n, "` is a module, not a ", if what == "name" { "value" } else { what }))
-                .note(Some(u.span), format("`use ", n, ";` brings it in here"))
+                .note(Some(u.span), format("`", self.mods.use_said(m, u.dep, n), "` brings it in here"))
                 .help(format("its items are written `", n, ".name`")),
             );
         }
         if m < 0 || m >= self.mods.list.len {
             return None;
         }
+        if let Some(d) = self.own_name(n, span, what, m) {
+            return Some(d);
+        }
         for u in self.mods.list[m].uses.iter() {
             let key = format(u.name, ".", n);
-            if u.dep.is_some() {
-                if let Some(it) = self.mods.item(&self.sy, key[..]) {
+            if let Some(dep) = u.dep {
+                // (Not an internal library's: its key isn't its name.)
+                let ik = if merge.internal(self.mods.list[dep].name[..]) { key.clone() } else { self.mods.item_key(dep, n) };
+                if let Some(it) = self.mods.item(&self.sy, ik[..]) {
                     if it.public {
-                        let d = Diag.error(span, format("unknown ", what, " `", n, "`")).help(format("`", n, "` is module `", u.name, "`'s: write `", key, "`, or bring it in with `use ", u.name, ".{", n, "};`"));
-                        return Some(d.fix(format("write `", key, "`"), diag.edit1(span, key), "fix/names:module_note#1"));
+                        let path = if merge.internal(self.mods.list[dep].name[..]) { u.name.clone() } else { modules.use_path(&self.mods.list[m], &self.mods.list[dep]) };
+                        let d = Diag.error(span, format("unknown ", what, " `", n, "`")).help(format("`", n, "` is module `", self.mods.shown_name(dep), "`'s: write `", key, "`, or bring it in with `use ", path, ".{", n, "};`"));
+                        return Some(d.fix(format("write `", key, "`"), diag.edit1(span, key), "fix/names:module_note#1").as_written());
                     }
                 }
             }
@@ -2845,7 +2872,7 @@ impl Names {
             ast.TypeKind.Name(nsym) => {
                 let n = format(self.text(nsym));
                 if contains(n[..], ".") {
-                    if let Some(pp) = self.projection_parts(n[..], te.span, sc) {
+                    if let Some(pp) = self.projection_parts(te_id, n[..], te.span, sc) {
                         // The names' spans from the end (the base may be
                         // written otherwise than it reads).
                         var nms: [dyn]String = [];
@@ -5089,7 +5116,12 @@ fn count_dots(s: str) -> i64 {
 impl Names {
     /// `projection_base`: the dotted type `n` as a projection's start and
     /// the associated types' names after it.
-    fn projection_parts(var self, n: str, at: Span, sc: Scope) -> Option<ProjParts> {
+    fn projection_parts(var self, te_id: i64, n: str, at: Span, sc: Scope) -> Option<ProjParts> {
+        // (Through a folder's module or `as`: merge.kl knows where the item's key ends.)
+        if let Some(e) = self.mods.bases.get(&te_id) {
+            let e = *e;
+            return if e < n.len { Some(ProjParts { base: format(n[..e]), rest: format(n[e + 1..]) }) } else { None };
+        }
         let d = find_from(n, ".", 0);
         if d < 0 {
             return None;

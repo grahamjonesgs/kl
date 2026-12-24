@@ -261,6 +261,8 @@ pub struct Diag {
     /// A warning's lint: its index in lintnames.kl, or -1 (an error, an unnamed warning). Not
     /// rendered by `klc build` and the like (`klc lint` adds `= note: lint NAME (GROUP)`).
     lint: i64,
+    /// Its helps and fixes name items as the file at `span` writes them already (`RESPELL`).
+    written: bool,
 }
 
 /// One edit: `[(span, text)]`.
@@ -280,23 +282,30 @@ pub fn edit2(s1: Span, t1: String, s2: Span, t2: String) -> [dyn]Edit {
 
 impl Diag {
     pub fn error(span: Span, msg: String) -> Diag {
-        Diag { span: span, warning: false, msg: msg, notes: [], helps: [], fixes: [], lint: -1 }
+        Diag { span: span, warning: false, msg: msg, notes: [], helps: [], fixes: [], lint: -1, written: false }
     }
 
     /// A warning. (Not named `warning`: a field and a method can't share a name, §1h item 9.)
     pub fn new_warning(span: Span, msg: String) -> Diag {
-        Diag { span: span, warning: true, msg: msg, notes: [], helps: [], fixes: [], lint: -1 }
+        Diag { span: span, warning: true, msg: msg, notes: [], helps: [], fixes: [], lint: -1, written: false }
     }
 
     /// A compiler warning that is the lint `k` (lintnames.kl's constant, one of klc's own; L7):
     /// `#[allow(NAME)]` around it silences it (`Diags.push`).
     pub fn lint_warning(k: i64, span: Span, msg: String) -> Diag {
-        Diag { span: span, warning: true, msg: msg, notes: [], helps: [], fixes: [], lint: k }
+        Diag { span: span, warning: true, msg: msg, notes: [], helps: [], fixes: [], lint: k, written: false }
     }
 
     pub fn note(self: Self, span: Option<Span>, msg: String) -> Diag {
         var d = self;
         d.notes.push(Note { span: span, msg: msg });
+        d
+    }
+
+    /// This diagnostic, whose helps and fixes name items as its file writes them (`written`).
+    pub fn as_written(self: Self) -> Diag {
+        var d = self;
+        d.written = true;
         d
     }
 
@@ -540,6 +549,15 @@ pub struct LintScope {
 /// attrs.kl `lint_scopes`; empty when it has none): what `Diags.push` reads.
 pub var LINT_SCOPES: [dyn]LintScope = [];
 
+/// Makes a diagnostic's helps and fixes name the items of modules in folders, or used `as` another
+/// name, as its file writes them (merge.kl `respell`; None for a program with neither).
+pub var RESPELL: Option<fn(*Diag)> = None;
+
+/// Is `c` a letter, a digit or `_`?
+pub fn is_word(c: u8) -> bool {
+    (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_'
+}
+
 /// Is the lint `k` at allow at offset `pos` by the attributes of `scopes` (the default being
 /// warn)? The scopes holding `pos` apply from the widest in, so the innermost wins, and one
 /// scope's settings left to right; `#[warn]` and `#[deny]` undo an outer `#[allow]`.
@@ -587,7 +605,13 @@ impl Diags {
                 return;
             }
         }
-        self.list.push(shown_diag(d));
+        var d = shown_diag(d);
+        if !d.written {
+            if let Some(f) = RESPELL {
+                f(&d);
+            }
+        }
+        self.list.push(d);
     }
 
     pub fn error(var self, span: Span, msg: String) {

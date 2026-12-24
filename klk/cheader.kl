@@ -66,6 +66,8 @@ struct Gen {
     /// The structs defined so far, in order.
     done: [dyn]i64,
     out: String,
+    /// Two structs of one C name, by their Kl names: a header C refuses.
+    clash: Option<(String, String)>,
 }
 
 impl Gen {
@@ -126,8 +128,13 @@ impl Gen {
                 return;
             }
         }
-        self.done.push(id);
         let name = c_name(tys.structs[id].name[..]);
+        for d in self.done.iter() {
+            if self.clash.is_none() && c_name(tys.structs[*d].name[..]) == name {
+                self.clash = Some((tys.structs[*d].name.clone(), tys.structs[id].name.clone()));
+            }
+        }
+        self.done.push(id);
         let nf = tys.structs[id].fields.len;
         let packed = tys.structs[id].packed;
         let align = tys.structs[id].align;
@@ -183,8 +190,9 @@ impl Gen {
     }
 }
 
-/// The header of the library made from the program at `path`.
-pub fn header(p: *Program, path: str) -> String {
+/// The header of the library made from the program at `path`. Two structs in it of one C name
+/// (`geo.shapes.Rect` and `geo_shapes.Rect`) are an error.
+pub fn header(p: *Program, path: str, diags: *diag.Diags) -> String {
     var i = path.len;
     while i > 0 && path[i - 1] != '/' {
         i -= 1;
@@ -232,7 +240,7 @@ pub fn header(p: *Program, path: str) -> String {
         k += n;
     }
     append(&guard, "_H");
-    var g = Gen { done: [], out: [] };
+    var g = Gen { done: [], out: [], clash: None };
     var protos: String = [];
     var never = false;
     for f in p.funcs.iter() {
@@ -253,6 +261,13 @@ pub fn header(p: *Program, path: str) -> String {
         let head = format(names.c_symbol(f.name[..]), "(", ps, ")");
         let d = g.decl(&p.tys, f.ret, head[..]);
         append(&protos, if f.ret == types.NEVER { "KL_NORETURN " } else { "" }, d, ";\n");
+        if let Some((a, b)) = take(&g.clash) {
+            diags.push(
+                diag.Diag.error(f.span, format("the library's C header would have two structs called `", c_name(b[..]), "`: `", diag.shown_key(a[..]), "` and `", diag.shown_key(b[..]), "`"))
+                .note(None, format("C has no modules, so a struct's C name is its module's name and its own, joined with `_`"))
+                .help(format("rename one of the structs, or its module's file")),
+            );
+        }
     }
     let noreturn = if never { "#ifndef KL_NORETURN\n#ifdef __cplusplus\n#define KL_NORETURN [[noreturn]]\n#else\n#define KL_NORETURN _Noreturn\n#endif\n#endif\n\n" } else { "" };
     format("/* ", file, "'s `export fn`s, for the C program linking its library (made by klc build --lib). */\n#ifndef ", guard, "\n#define ", guard, "\n\n#include <stdbool.h>\n#include <stdint.h>\n\n", noreturn, "#ifdef __cplusplus\nextern \"C\" {\n#endif\n\n", g.out, protos, "\n#ifdef __cplusplus\n}\n#endif\n\n#endif\n")

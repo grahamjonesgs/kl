@@ -1550,6 +1550,51 @@ fn refused(s: &mut Session, id: u32, what: &str, uri: &str, p: (usize, usize), n
     }
 }
 
+/// Rename in a project of folders side by side with no `.git` and no file at its top (src/ and
+/// tests/, SELF_HOSTING_PLAN §149.4): refused for an item that a file of another folder uses, open
+/// or not, whether the client names the project's folder (`rootUri`, `workspaceFolders`) or
+/// nothing; and done for one that none can see.
+pub fn folders_apart() -> Result<(), String> {
+    // (Not in the checkout, which has a `.git`.)
+    let dir = std::env::temp_dir().join(format!("kl-lsp-folders-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let util = "pub fn top() -> i64 {\n    1\n}\n";
+    let main = "use util;\n\nfn local() -> i64 {\n    util.top()\n}\n\nfn main() {\n    print(local());\n}\n";
+    for (p, t) in [("src/util.kl", util), ("src/main.kl", main), ("tests/deep/t.kl", "use super.super.src.util;\n\ntest fn t() {\n    assert_eq(util.top(), 1);\n}\n")] {
+        let f = dir.join(p);
+        std::fs::create_dir_all(f.parent().unwrap()).map_err(|e| e.to_string())?;
+        std::fs::write(&f, t).map_err(|e| e.to_string())?;
+    }
+    let root = format!("file://{}", dir.display());
+    for (what, params) in [
+        ("rootUri", format!(r#"{{"processId":null,"capabilities":{{}},"rootUri":{}}}"#, q(&root))),
+        ("workspaceFolders", format!(r#"{{"processId":null,"capabilities":{{}},"rootUri":null,"workspaceFolders":[{{"uri":{},"name":"p"}}]}}"#, q(&root))),
+        ("no folder", r#"{"processId":null,"capabilities":{}}"#.to_string()),
+    ] {
+        let mut s = Session::start();
+        let r = (|| {
+            s.request(1, "initialize", &params)?;
+            s.notify("initialized", "{}");
+            let (u, m) = (format!("{root}/src/util.kl"), format!("{root}/src/main.kl"));
+            open(&mut s, &u, util);
+            open(&mut s, &m, main);
+            refused(&mut s, 2, what, &u, pos(util, "top", 0, 0), "zed", &["tests/deep/t.kl uses its module from another folder (`use super.super.src.util;`)"])?;
+            refused(&mut s, 3, what, &m, pos(main, "top", 0, 0), "zed", &["another folder"])?;
+            if what == "no folder" {
+                // (It reads folders above the temporary one too, maybe past its limit.)
+                return Ok(());
+            }
+            let r = result(s.request(4, "textDocument/rename", &rename_at(&m, pos(main, "local", 0, 0), "zed")))?;
+            has(what, &apply_edits(&r, &m, main), &["fn zed() -> i64", "print(zed())"])
+        })();
+        let _ = s.child.kill();
+        let _ = s.child.wait();
+        r?;
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+    Ok(())
+}
+
 /// Rename (milestone L, tests/lsp/rename): prepareRename's range and
 /// placeholder; locals, labels, fields, variants, methods, types,
 /// functions and constants renamed in every file of the program (a
@@ -2199,4 +2244,85 @@ fn closures(s: &mut Session) -> Result<(), String> {
 fn at_pos(text: &str, pat: &str, nth: usize, delta: usize) -> String {
     let (l, c) = pos(text, pat, nth, delta);
     format!(r#"{{"line":{l},"character":{c}}}"#)
+}
+
+/// Where rename looks for a file that uses an item from another folder when nothing has a `.git`
+/// (SELF_HOSTING_PLAN §149.4): each of the client's folders, and the folders beside the file's. The
+/// file that uses it is open in none of these.
+pub fn folders_layouts() -> Result<(), String> {
+    let util = "pub fn top() -> i64 {\n    1\n}\n";
+    let own = "use util;\n\nfn main() {\n    print(util.top());\n}\n";
+    let user = |path: &str| format!("use {path};\n\nfn main() {{\n    print(util.top());\n}}\n");
+    let apart: Vec<(&str, String)> = vec![("src/util.kl", util.into()), ("src/main.kl", own.into()), ("tests/t.kl", user("super.src.util"))];
+    let lib: Vec<(&str, String)> = vec![("lib/geo/util.kl", util.into()), ("app/main.kl", user("super.lib.geo.util"))];
+    let alone: Vec<(&str, String)> = apart[..2].to_vec();
+    // (The files, the client's folders, the file to rename in, and the one the refusal names.)
+    let cases: Vec<(&str, &Vec<(&str, String)>, &[&str], &str, Option<&str>)> = vec![
+        ("src and tests open", &apart, &["src", "tests"], "src/util.kl", Some("tests/t.kl uses its module")),
+        ("src open", &apart, &["src"], "src/util.kl", Some("tests/t.kl uses its module")),
+        ("tests open", &apart, &["tests"], "src/util.kl", Some("tests/t.kl uses its module")),
+        ("lib/geo and app, none open", &lib, &[], "lib/geo/util.kl", Some("app/main.kl uses its module")),
+        ("only src, open", &alone, &["src"], "src/util.kl", None),
+    ];
+    for (i, (what, files, folders, target, by)) in cases.into_iter().enumerate() {
+        // (Alone in a directory of its own: the search goes up from the project.)
+        let base = std::env::temp_dir().join(format!("kl-lsp-layout-{}-{i}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let dir = base.join("a/b/project");
+        for (p, t) in files {
+            let f = dir.join(p);
+            std::fs::create_dir_all(f.parent().unwrap()).map_err(|e| e.to_string())?;
+            std::fs::write(&f, t).map_err(|e| e.to_string())?;
+        }
+        let root = format!("file://{}", dir.display());
+        let list: Vec<String> = folders.iter().map(|f| format!(r#"{{"uri":{},"name":{}}}"#, q(&format!("{root}/{f}")), q(f))).collect();
+        let mut s = Session::start();
+        let r = (|| {
+            s.request(1, "initialize", &format!(r#"{{"processId":null,"rootUri":null,"capabilities":{{}},"workspaceFolders":[{}]}}"#, list.join(",")))?;
+            s.notify("initialized", "{}");
+            let u = format!("{root}/{target}");
+            open(&mut s, &u, util);
+            match by {
+                Some(by) => refused(&mut s, 2, what, &u, pos(util, "top", 0, 0), "zed", &[by]),
+                None => {
+                    let r = result(s.request(2, "textDocument/rename", &rename_at(&u, pos(util, "top", 0, 0), "zed")))?;
+                    has(what, &r.to_string(), &["src/util.kl", "src/main.kl"])
+                }
+            }
+        })();
+        let _ = s.child.kill();
+        let _ = s.child.wait();
+        r?;
+        let _ = std::fs::remove_dir_all(&base);
+    }
+    Ok(())
+}
+
+/// A document's messages say names as its own program does, whatever was analysed before it: x/a.kl
+/// calls module `m` `q`, and y/f.kl, whose error is found before the modules are merged, calls it `m`.
+pub fn respelt_alone() -> Result<(), String> {
+    let dir = std::env::temp_dir().join(format!("kl-lsp-respelt-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let m = "pub struct P { a: i64 }\npub trait T {\n    fn tt(self) -> i64;\n}\npub fn gen<X: T>(x: X) -> i64 {\n    1\n}\n";
+    let a = "use m as q;\n\nfn main() {\n    q.gen(1);\n}\n";
+    let f = "use m;\n\nimpl m.P {\n    fn z(self) {}\n}\n\nfn main() {}\n";
+    for (p, t) in [("x/m.kl", m), ("y/m.kl", m), ("x/a.kl", a), ("y/f.kl", f)] {
+        let to = dir.join(p);
+        std::fs::create_dir_all(to.parent().unwrap()).map_err(|e| e.to_string())?;
+        std::fs::write(&to, t).map_err(|e| e.to_string())?;
+    }
+    let mut s = Session::start();
+    let r = (|| {
+        s.request(1, "initialize", r#"{"processId":null,"rootUri":null,"capabilities":{}}"#)?;
+        s.notify("initialized", "{}");
+        let (ua, uf) = (format!("file://{}/x/a.kl", dir.display()), format!("file://{}/y/f.kl", dir.display()));
+        open(&mut s, &ua, a);
+        has("x/a.kl", &s.latest_diagnostics(&ua)?, &["which `m.gen` needs"])?;
+        open(&mut s, &uf, f);
+        has("y/f.kl after x/a.kl", &s.latest_diagnostics(&uf)?, &["a function here that takes a `m.P`"])
+    })();
+    let _ = s.child.kill();
+    let _ = s.child.wait();
+    let _ = std::fs::remove_dir_all(&dir);
+    r
 }

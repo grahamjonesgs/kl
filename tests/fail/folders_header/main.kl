@@ -1,0 +1,17 @@
+// A C header has no modules: `geo_shapes.Rect` and `geo.shapes.Rect` would both be `struct
+// geo_shapes_Rect` in it.
+use geo_shapes;
+use geo.shapes;
+
+export fn first(r: *const geo_shapes.Rect) -> i32 {
+    r.a
+}
+
+export fn second(r: *const shapes.Rect) -> i32 {
+    r.a
+}
+
+// flags: --lib
+// error: main.kl:10:11: error: the library's C header would have two structs called `geo_shapes_Rect`: `geo_shapes.Rect` and `geo.shapes.Rect`
+// error: = note: C has no modules, so a struct's C name is its module's name and its own, joined with `_`
+// error: = help: rename one of the structs, or its module's file

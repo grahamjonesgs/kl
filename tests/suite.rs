@@ -1779,6 +1779,17 @@ fn klc_test_cli(baremetal: bool) -> Result<(), String> {
     expect("--filter matching nothing", run("modules", &["main.kl", "--filter", "nope"]), "no test matches: no test's name contains `nope` (of 4)\n0 passed, 0 failed\n", 1);
     expect("--filter --exact", run("modules", &["main.kl", "--filter", "doubles", "--exact"]), "ok    doubles\n1 passed, 0 failed\n", 0);
     expect("--filter --exact, a part of a name", run("modules", &["main.kl", "--filter", "double", "--exact"]), "no test matches: no test's name is `double` (of 4)\n0 passed, 0 failed\n", 1);
+    // Modules in folders (SELF_HOSTING_PLAN §149): their tests' names, and a program of tests in a
+    // folder of its own, using the others by `super.`.
+    let square = "geo/shapes.kl:12:5: assertion failed: left == right)\n        left: 9\n       right: 8\n";
+    expect("folders/main.kl", run("folders", &["main.kl"]), &format!("ok    whole\nok    geo.shapes.squares\nFAIL  geo.shapes.panics_here ({square}2 passed, 1 failed\n"), 1);
+    expect("folders/main.kl --filter", run("folders", &["main.kl", "--filter", "geo.shapes.sq"]), "ok    geo.shapes.squares\n1 passed, 0 failed\n", 0);
+    expect(
+        "folders/tests/t.kl",
+        run("folders", &["tests/t.kl"]),
+        &format!("ok    from_below\nok    super.geo.shapes.squares\nFAIL  super.geo.shapes.panics_here ({square}ok    more.more_is_four\n3 passed, 1 failed\n"),
+        1,
+    );
     // Every way to fail: a panic, `assert_eq`, an `Err`, an exit status,
     // the time limit; and the arguments after `--`.
     let failing = "\
@@ -1883,6 +1894,20 @@ FAIL  spins (baremetal.kl:14:9: timed out after 1 s)
     if problems.is_empty() { Ok(()) } else { Err(problems.join("\n")) }
 }
 
+/// A program directory's files into `to`, and its folders' (modules in folders), but `main.kl`.
+fn copy_modules(from: &Path, to: &Path) {
+    std::fs::create_dir_all(to).unwrap();
+    for f in std::fs::read_dir(from).unwrap() {
+        let f = f.unwrap().path();
+        let t = to.join(f.file_name().unwrap());
+        if f.is_dir() {
+            copy_modules(&f, &t);
+        } else if f.file_name().is_some_and(|n| n != "main.kl") {
+            std::fs::copy(&f, t).unwrap();
+        }
+    }
+}
+
 /// A file of tests (`// klc-test: NAME.kl`, the guide's ```` ```kl
 /// test=NAME.kl ````): copied as NAME.kl, with its directory's modules,
 /// and run with `klc test NAME.kl` there; its output and status checked.
@@ -1892,12 +1917,7 @@ fn klc_test_file(path: &Path, name: &str, out_dir: &Path) -> Result<(), String> 
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();
     if path.file_name().is_some_and(|f| f == "main.kl") {
-        for f in std::fs::read_dir(path.parent().unwrap()).unwrap() {
-            let f = f.unwrap().path();
-            if f.file_name().is_some_and(|n| n != "main.kl") {
-                std::fs::copy(&f, d.join(f.file_name().unwrap())).unwrap();
-            }
-        }
+        copy_modules(path.parent().unwrap(), &d);
     }
     std::fs::copy(path, d.join(name)).unwrap();
     let o = Command::new(KLC).arg("test").arg(name).args(&exp.flags).current_dir(&d).stdin(std::process::Stdio::null()).output().expect("klc runs");
@@ -2789,6 +2809,8 @@ fn main() {
         let d2 = d.clone();
         jobs.push(("debug: lldb on a program of modules (tests/debug/modules)".into(), Box::new(move || debug::lldb_modules(&d2))));
         let d2 = d.clone();
+        jobs.push(("debug: lldb on modules in folders (tests/debug/folders)".into(), Box::new(move || debug::lldb_folders(&d2))));
+        let d2 = d.clone();
         jobs.push(("debug: lldb on methods (tests/debug/methods)".into(), Box::new(move || debug::lldb_methods(&d2))));
         let d2 = d.clone();
         jobs.push(("debug: lldb at a function's name, its parameters stored (tests/debug/entry)".into(), Box::new(move || debug::lldb_entry(&d2, false))));
@@ -2844,6 +2866,11 @@ fn main() {
     }
     if filter.as_ref().is_none_or(|f| "lsp".contains(f.as_str())) {
         jobs.push(("klc lsp: a scripted session (tests/lsp/sample.kl)".into(), Box::new(lsp::session)));
+    }
+    if filter.as_ref().is_none_or(|f| "lsp folders".contains(f.as_str())) {
+        jobs.push(("klc lsp: rename in a project of folders (no .git)".into(), Box::new(lsp::folders_apart)));
+        jobs.push(("klc lsp: rename from folders side by side (no .git)".into(), Box::new(lsp::folders_layouts)));
+        jobs.push(("klc lsp: folders: a document's names after another's".into(), Box::new(lsp::respelt_alone)));
     }
     // The Rust klc's lsp_tests.rs, ported (h2).
     if filter.as_ref().is_none_or(|f| "lsp unit".contains(f.as_str())) {

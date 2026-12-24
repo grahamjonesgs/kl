@@ -1,0 +1,24 @@
+// Modules whose names nearly meet (SELF_HOSTING_PLAN §149): geo_shapes.kl, geo/shapes.kl, shapes.kl
+// and geo.kl, whose type `shapes` has an associated type: `geo.shapes.Item` is that type's, never
+// an item of module `geo.shapes`.
+use geo;
+use geo.shapes;
+use geo_shapes;
+use shapes as plain;
+
+fn wide(x: geo.shapes.Item) -> i64 {
+    x as i64
+}
+
+fn main() {
+    print(shapes.name(), " ", geo_shapes.name(), " ", plain.name(), " ", geo.name(), "\n");
+    let a = shapes.Item { n: 1 };
+    let b = geo_shapes.Item { n: 2 };
+    let c = plain.Item { n: 3 };
+    print(a, b, c, " ", a.twice(), b.twice(), c.twice(), "\n");
+    print(wide(200), " ", geo.shapes { n: 4 }.first(), "\n");
+}
+
+// out: geo/shapes geo_shapes shapes geo
+// out: <geo/shapes 1><geo_shapes 2><shapes 3> 246
+// out: 200 4

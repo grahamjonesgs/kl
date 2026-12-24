@@ -1,0 +1,8 @@
+// Its name is `more`: `super.tests` is the program's own folder.
+pub fn four() -> i64 {
+    4
+}
+
+test fn more_is_four() {
+    assert_eq(four(), 4);
+}

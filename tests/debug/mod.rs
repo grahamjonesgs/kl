@@ -451,6 +451,52 @@ pub fn lldb_modules(out_dir: &Path) -> Result<(), String> {
     in_order(&out, &expect)
 }
 
+/// lldb on modules in folders (SELF_HOSTING_PLAN §149): tests/debug/folders' functions, methods and
+/// types by their modules' names, `geo.shapes.norm1`, though the program calls the module `sh`.
+pub fn lldb_folders(out_dir: &Path) -> Result<(), String> {
+    let src = crate::repo().join("tests/debug/folders/main.kl");
+    let exe = out_dir.join("folders.lldb-pc");
+    let b = Command::new(KLC).args(["build", src.to_str().unwrap(), "-g", "--target", "x86_64-linux", "-o"]).arg(&exe).output().unwrap();
+    if !b.status.success() {
+        return Err(format!("build failed:\n{}", show(&b.stderr)));
+    }
+    let script = vec![
+        format!("command script import {}", formatters().display()),
+        format!("target create {}", exe.display()),
+        "breakpoint set --name geo.shapes.norm1".into(),
+        "breakpoint set --name geo.shapes.Point.twice".into(),
+        "breakpoint set --file shapes.kl --line 9".into(),
+        "run".into(),
+        "continue".into(),
+        "bt".into(),
+        "frame variable k".into(),
+        "up".into(),
+        "frame variable p".into(),
+        "continue".into(),
+        "bt".into(),
+        "continue".into(),
+    ];
+    let expect: Vec<String> = [
+        "stop reason = breakpoint 1.1",
+        "`geo.shapes.norm1(p=0x",
+        "at shapes.kl:7",
+        "stop reason = breakpoint 3.1",
+        "`geo.shapes.norm1(p=",
+        "at shapes.kl:9",
+        "`kl.main at main.kl:8",
+        "(geo.shapes.Kind) k = Near(3)",
+        "(geo.shapes.Point) p = (x = 3, y = -4)",
+        "stop reason = breakpoint 2.1",
+        "`geo.shapes.Point.twice(self=",
+        "exited with status = 0",
+    ]
+    .iter()
+    .map(|s| s.to_string())
+    .collect();
+    let out = lldb(&script, out_dir, "folders")?;
+    in_order(&out, &expect)
+}
+
 /// lldb on methods (milestone R): tests/debug/methods has a method of
 /// the program's (`Counter.bump`) and of a module's type
 /// (`shapes.Rect.area`). Breakpoints by those names (`b Counter.bump`,

@@ -1,0 +1,16 @@
+part of shapes;
+
+impl Fib {
+    pub fn iter_five(self) -> [5]i64 {
+        var f = Fib { a: self.a, b: self.b };
+        var out = [0; 5];
+        for i in 0..5 {
+            out[i] = f.next().unwrap();
+        }
+        out
+    }
+}
+
+pub fn kind(r: *const Rect) -> Kind {
+    if r.w > r.h { Kind.Wide } else if r.w < r.h { Kind.Tall } else { Kind.Square }
+}

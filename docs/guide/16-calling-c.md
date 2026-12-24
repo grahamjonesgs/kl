@@ -872,8 +872,10 @@ A Kl file without `fn main` can be a library for a C program, as Rust's
 `staticlib`: `klc build --lib stats.kl` writes the static library
 `libstats.a` (the file's code and its modules', Kl's runtime, and any C
 files given) and the C header `stats.h` beside it, with a prototype for
-each `export fn` and the structs they take. The C program includes the
-header and links the library:
+each `export fn` and the structs they take. A module's struct has the
+module's name in front (`geo.shapes.Rect` is `struct geo_shapes_Rect`), and
+two structs that would get one C name are an error. The C program includes
+the header and links the library:
 
 ```
 klc build --lib stats.kl                    # libstats.a and stats.h

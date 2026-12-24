@@ -190,6 +190,107 @@ pub fn join(dir: str, name: str) -> String {
     format(dir, "/", name)
 }
 
+/// The directory above `dir` (a path `parent` gave: "" is the current one), as text: `a` for
+/// `a/b`, "" for `a`, `..` for "" and `.`, `../..` for `..`, `/` for `/a`.
+pub fn up(dir: str) -> String {
+    if dir.len == 0 || dir == "." {
+        return format("..");
+    }
+    let (start, end, pend) = last_component(dir);
+    if dir[start..end] == ".." {
+        return format(dir[..end], "/..");
+    }
+    if start == 0 {
+        return format("");
+    }
+    if dir[start..end] == "." {
+        return up(dir[..pend]);
+    }
+    format(dir[..pend])
+}
+
+/// The path `p`, taken from the directory `cwd` (absolute) when it is relative, without `.`, `..`
+/// and doubled `/`s: by its text alone (a link in it isn't followed).
+pub fn absolute(cwd: str, p: str) -> String {
+    let whole = if p.len > 0 && p[0] == '/' { format(p) } else { format(cwd, "/", p) };
+    var out: String = [];
+    var i = 0;
+    while i < whole.len {
+        var j = i;
+        while j < whole.len && whole[j] != '/' {
+            j += 1;
+        }
+        let c = whole[i..j];
+        if c == ".." {
+            var k = out.len;
+            while k > 0 && out[k - 1] != '/' {
+                k -= 1;
+            }
+            out = format(out[..if k > 0 { k - 1 } else { 0 }]);
+        } else if c.len > 0 && c != "." {
+            append(&out, "/", c);
+        }
+        i = j + 1;
+    }
+    if out.len == 0 {
+        return format("/");
+    }
+    out
+}
+
+/// The way from directory `from` to directory `to` (both `absolute`'s): how many go up, and the
+/// path down from there ("" for none).
+pub fn between(from: str, to: str) -> (i64, String) {
+    // Where the last component they share ends (0: only `/`).
+    var same = 0;
+    let a = if from == "/" { "" } else { from };
+    let b = if to == "/" { "" } else { to };
+    var i = 0;
+    while i <= a.len && i <= b.len {
+        let ea = i == a.len || a[i] == '/';
+        let eb = i == b.len || b[i] == '/';
+        if ea && eb {
+            same = i;
+        }
+        if i == a.len || i == b.len || a[i] != b[i] {
+            break;
+        }
+        i += 1;
+    }
+    var ups = 0;
+    for c in a[same..] {
+        if c == '/' {
+            ups += 1;
+        }
+    }
+    let down = b[same..];
+    (ups, format(if down.len > 0 { down[1..] } else { down }))
+}
+
+test fn folders() {
+    assert_eq(up(""), "..");
+    assert_eq(up("."), "..");
+    assert_eq(up(".."), "../..");
+    assert_eq(up("a"), "");
+    assert_eq(up("./a"), ".");
+    assert_eq(up("a/b"), "a");
+    assert_eq(up("a/.."), "a/../..");
+    assert_eq(up("/a"), "/");
+    assert_eq(up("/a/b"), "/a");
+    assert_eq(absolute("/w/x", ""), "/w/x");
+    assert_eq(absolute("/w/x", "."), "/w/x");
+    assert_eq(absolute("/w/x", "../y//z/./"), "/w/y/z");
+    assert_eq(absolute("/w", "../../.."), "/");
+    assert_eq(absolute("/w", "/a/../b"), "/b");
+    let ways = [("/p", "/p", 0, ""), ("/p", "/p/geo", 0, "geo"), ("/p/geo", "/p", 1, ""), ("/p/geo", "/p/net/x", 1, "net/x"), ("/p/ab", "/p/a", 1, "a"), ("/p/a", "/p/ab", 1, "ab"), ("/", "/a", 0, "a"), ("/a", "/", 1, ""), ("/a", "/b", 1, "b"), ("/", "/", 0, "")];
+    for i in 0..ways.len {
+        let t = ways[i];
+        let (n, d) = between(t.0, t.1);
+        assert_eq(n, t.2);
+        assert_eq(d, t.3);
+    }
+}
+
 test fn utf8_validation() {
     assert_eq(valid_up_to("abc"), 3);
     assert_eq(valid_up_to("a\xc3\xa9b"), 4);

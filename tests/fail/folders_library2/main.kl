@@ -1,0 +1,24 @@
+// As folders_library, the library loaded first; and `hash`, which klc's `collections` uses.
+use geo.b;
+use geo.a;
+use hash;
+use collections;
+
+fn main() {
+    a.f();
+    b.f();
+    print(hash.mine(), "\n");
+}
+
+// error: main.kl:5:5: error: two modules are called `hash`: `
+// error: /hash.kl` and klc's library `hash`, which `use collections;` brings in
+// error: main.kl:4:5: note: `
+// error: /hash.kl` is used here
+// error: = note: an item's name, `hash.x`, must say which module it is in, so a program can't have both
+// error: = help: rename `
+// error: geo/a.kl:1:5: error: two modules are called `os`: `
+// error: /os.kl` and klc's library `os`, which `use os;` brings in
+// error: geo/b.kl:1:5: note: klc's library `os` comes in here
+// error: = note: an item's name, `os.x`, must say which module it is in, so a program can't have both
+// error: = help: rename `
+// error: 2 errors found

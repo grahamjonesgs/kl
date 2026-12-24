@@ -715,7 +715,7 @@ impl Ck {
                 }
                 if hit {
                     let en = self.g.tys.enums[eid].name.clone();
-                    self.error(id.span, format("`", n, "` here is a new name that matches every value, not the variant; write `", en, ".", n, "`"));
+                    self.error(id.span, format("`", n, "` here is a new name that matches every value, not the variant; write `", merge.as_code(format(en, ".", n)[..], id.span.lo), "`"));
                 }
             }
         }

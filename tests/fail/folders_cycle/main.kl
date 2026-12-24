@@ -1,0 +1,15 @@
+// A cycle through folders is an error as any other (SELF_HOSTING_PLAN §149), and names the
+// modules by their folders; the program's file can't be used from below it.
+use geo.a;
+use geo.back;
+
+fn main() {
+    a.f();
+}
+
+// error: b.kl:1:5: error: `use geo.a;` makes a cycle of modules: geo.a -> b -> geo.a
+// error: = note: a module is compiled after the modules it uses, so modules can't use each other in a cycle
+// error: = help: move what the modules in the cycle share into a module of its own, which they can all use
+// error: geo/back.kl:1:5: error: `use super.main;` makes a cycle of modules: main -> geo.back -> main
+// error: = note: a module is compiled after the modules it uses, so modules can't use each other in a cycle
+// error: = help: move what the modules in the cycle share into a module of its own, which they can all use

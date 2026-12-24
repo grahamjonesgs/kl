@@ -1,0 +1,17 @@
+// A file and klc's library of one name: `os.kl`, reached by `use super.os;`, and the library `os`.
+// They would be one module `os` (its `os.eprint` the library's for both). The file is loaded first.
+use geo.a;
+use geo.b;
+
+fn main() {
+    a.f();
+    b.f();
+}
+
+// error: geo/b.kl:1:5: error: two modules are called `os`: `
+// error: /os.kl` and klc's library `os`, which `use os;` brings in
+// error: geo/a.kl:1:5: note: `
+// error: /os.kl` is used here
+// error: = note: an item's name, `os.x`, must say which module it is in, so a program can't have both
+// error: = help: rename `
+// error: 1 error found
