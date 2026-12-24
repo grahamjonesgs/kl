@@ -25312,11 +25312,103 @@ x86_64 IR retargeted to arm64-apple-macosx14 and linked with this klrt.c, as M0 
 
 ### 152.6 Left
 
-- The macOS names above in cabi.kl, after mac1.
-- README's list of lib/os.kl's externs still names `clock_gettime`, `nanosleep` and
-  `__errno_location`.
+(The macOS names in cabi.kl and README's list of lib/os.kl's externs: done, §153.2.)
+
 - cabi.kl's `process_runtime` lacks `kl_os_exe_path`: harmless.
 - The board run of the programs that load `os` or `process`.
+
+## 153. int19: MAC2C, PF1, MAC1, MAC2 and the lifetime freeze (2026-12-24)
+
+Branch `int19` (worktree ~/Documents/src/kl-int19; scratch ~/.cache/kl-int19-tmp): main f795c910
+with `mac2c` (§151), `pf1` (§148), `mac1` (§150), `mac2` (§152) and `ltfreeze` (§154), merged at
+e91c9090. Git's only conflicts were this plan and klk/tools/sh6-sites.txt.
+
+### 153.1 The merge
+
+- **Build**: the fixed point holds (84,917,429 bytes x86_64-linux, 84,918,122 klausscpu-linux);
+  with 153.2, 84,929,775 and 84,930,468.
+- **sh6-sites.txt** regenerated: 308 sites, the 306 and PF1's two `closed_lit`.
+- **What git can't see**: gates.sh's 66 modules, ARCHITECTURE's invariants (40, PF1's, is the last,
+  none twice), this plan's section numbers, libtext.kl and the reserved names agree. No clash.
+- **Records.** The gates that judge records (expect, lint, lintrun, unitgold, lspgold, frozen), run on
+  the merge alone, differ in 3, each a new test of one branch meeting another: PF1's
+  tests/fail/private_fields under MAC2's lib/ (its `klc doc` fragment and its language-server
+  session), and MAC1's ffi_unnamed_bits, which had no `lintrun` record (MAC1 hadn't run that gate).
+
+### 153.2 The follow-ups
+
+- **cabi.kl** `macos_libc` (6 names) and `macos_process_libc` (8): §152.2's lists, refused as
+  `export fn`s at arm64-macos only, the second list in a program that loads the process family.
+  suite.rs `runtime_symbols_reserved` checks them, and that they are free at x86_64-linux.
+- **lib/'s four headers** (os, fs, process, child) say "the hosted targets (x86_64-linux,
+  klausscpu-linux, macOS)" (MAC1's review, n3), with the lines and the length in bytes as before, so no
+  position in lib/ moved. README names arm64-macos where it lists targets or hosts, and the externs
+  lib/os.kl has now. The guide says nothing of macOS yet (chapter 14, chapter 21's tables).
+- **Guide chapter 21**: two lifetimes may be declared, and `+ 'a` is taken at the top of a parameter's
+  or result's type (three places; appendix A had it right).
+- **Two checks, not klc.** The merge's new files move what two sampled checks pick:
+  - sh6.py's rename property took tests/run/fx1_long_local_names.kl, whose names are over
+    `LOCAL_NAME_CAP` (§135): it read only the whole name back, not the cut one in the IR. int18's
+    klc gives the same 6 differences. It now reads the cut form too, and the program is judged.
+  - fmtunit.rs `fuzz_mutations` took a quoted source line for klc's own: a comment there has the
+    words "internal error". It now looks at the start of a line.
+
+### 153.3 The records: 341 (Graham approved updates that are proven to come from these steps)
+
+| Kind | Records | From |
+|---|---|---|
+| `klc doc` pages and fragments | 97 | 153.2's headers (one also from 153.1) |
+| lintrun | 1 | 153.1, new |
+| Language server | 40 | the headers (one also from 153.1) |
+| Unit dumps | 192 | the headers: os.kl's digest in the file table |
+| Frozen (mdmut 8, fmtmut 3) | 11 | the headers, which are the inputs |
+
+**The proof** (~/.cache/kl-int19-tmp: side.py, judge20.py, j3.py): the full output of each record
+from the merge's klc and from 153.2's, each in its own tree. With the 6 changed lines of lib/ replaced
+by the new ones, all 329 outputs of the first, third and fourth kinds are equal but for digests; the
+doc pages' digests (706 files) change exactly where the page shown does, and the others are the
+digests of lib/ itself. For the 11 frozen ones the two compilers give the same output on the new
+input. The two records of private_fields were compared with PF1's klc: lib/os.kl's added sentence, a
+position in lib/process.kl one line up (38 bytes), and the library copies' digests. No IR digest, no
+program's output or exit status and no diagnostic changed.
+
+### 153.4 The full gates
+
+At 3c5bce66, inside the lock (~/.cache/kl-int19-tmp/gates-full.log): 14 of 16 pass; props and suite
+fail on the two checks of 153.2. At 56a33a2a, with those fixed (klc is the same binary), props passes
+and suite's fuzz too; suite fails on a known flake, "a module of over 1 MiB of code links" (killed after 30 s
+under load), which passed in the first run and passes alone, twice.
+
+| gate | result |
+|---|---|
+| build-info, corpus | current (66 klk modules, no tool module), the stored corpus |
+| expect | 26,137 jobs, 0 differ, 0 stale |
+| lint (lint, lintfix) | 1,700 jobs, 0 differ |
+| lintrepo | clean |
+| lintrun | 1,418 jobs, 0 differ |
+| unitgold | 777 programs, 0 differ |
+| unittests | 92 + 110 passed |
+| lspgold | 5,708 jobs, 0 differ, 0 stale, 0 unstable |
+| lspnocache | 1,171 jobs (sampled), 0 differ |
+| frozen | 52,713 jobs, 0 differ, 0 property failures |
+| selfcheck | 10,216 jobs, 10,196 clean, 20 skipped |
+| props | 21,677 jobs, 0 differ (second run) |
+| applyfix | 3,835 jobs, 2,109 fixes, 0 differ |
+| fixedpoint (`--dumps`) | holds; peaks 115,748 / 116,288 KiB (x86_64 / klausscpu-linux; ceiling 123,904) |
+| suite | 16,719 passed, 1 failed in each run: the fuzz check, then the flake; each passes in the other or alone; 0 categories skipped |
+
+The peaks are about 4 to 6 MB over int18's (109,632 / 112,468, §146): 7 MB are left under the ceiling.
+
+### 153.5 The board
+
+The programs whose IR changed at klausscpu-linux, or are new, 31: tests/run's
+autodrop_block_values_os, c_library, every_fast_tick, extern_never_returns, main_result_errno,
+print_eprint, print_os_error, os_args, os_command_bad_fields, os_command_output, os_command_status,
+os_eprint, os_exit, os_exit_range, os_file_empty, os_files, os_leak_file, os_path_nul,
+os_permission, os_pipe, os_prompt, os_stdin, os_stdin_big, os_stdin_empty, os_stdin_end, os_tempfile,
+os_tempfile_relative_tmpdir and os_time; new: ffi_unnamed_bits, private_fields and
+private_fields_methods. kl-board-delta.sh finds only the new ones by itself (the others' files
+didn't change): give it `KL_PROGS`.
 
 ## 154. The lifetime freeze (2026-12-23)
 
