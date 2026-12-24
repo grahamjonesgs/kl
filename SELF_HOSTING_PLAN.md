@@ -25200,3 +25200,71 @@ removed from klc, and only soundness bugs in this area are still fixed. Document
 - OPEN_ITEMS.md: the entries dropped are listed in OPEN_ITEMS_HISTORY.md.
 - the stored answers: 266 records of 41 guide programs re-keyed (their fence lines moved), with
   no change but the file's name and, in 138 IR digests, the name's string and its length.
+
+## 156. HW-A: the String methods, `every` on the program's thread, no lost updates (2026-12-23)
+
+Steps ST1, RT0 and R1 of the interrupt design (~/.cache/kl-hw1/design.md), branch `hw-a`. Graham's
+decisions: a possible lost update is an error with a fix; so is copying a whole shared array a handler
+writes; a String has all of `[dyn]u8`'s methods. R2 (shared structs) and the queue aren't started.
+
+### 156.1 ST1: a String has a `[dyn]u8`'s methods
+
+check_methods.kl `path_call_on` gives a String to `dyn_method` with element `u8`, through a `*[dyn]u8`
+of its address (one layout). `s.push('a')` adds the byte, where `append(&s, 'a')` adds `97`; `push` or
+`extend` of text says to use `append`. The guide says that Kl doesn't promise UTF-8. A character
+literal of several bytes has a help.
+
+### 156.2 RT0: the `every` handlers on the program's own thread
+
+`critical` blocks SIGALRM for the calling thread only, and the kernel may give a process's signal to
+any thread, so a C library's thread could run a handler inside `main`'s `critical`: tests/run
+every_threads_one and every_threads_several showed 20 of 20 sections changed. klrt.c `every_signal`
+now sends the signal on to the thread that started the timer (`pthread_kill`). On macOS the code is
+the same, untested. Not covered: a Kl `export fn` that C calls on another thread. `pthread_kill` and
+`pthread_self` are names an `export fn` can't take.
+
+### 156.3 R1: the rules
+
+races.kl, a part of contexts.kl. In code of the main program where a handler may come in, refused are
+`x op= e`, `x = e`, `x.store(e)` and `x.swap(e)` with `e` reading `x`, if a handler writes `x`; a use of
+a whole shared array a handler writes; and an assignment of one a handler uses. The design's sketch
+judged them before monomorphization, on the generic code; so did the first version, and the review
+found drops it didn't follow and handlers blamed for what they don't do.
+
+**Judged on the instances** (`contexts.handler_checks`, called by mono's `run_handled`), not the
+review's cheaper fix, because:
+
+- the drops' plans are there, so every drop is followed, on both sides (temporaries, discarded and
+  replaced values, parameters of generic functions, early returns, what a `match` leaves, what a `box
+  dyn` holds), and where it is, so one in `critical` is fine;
+- `Program.impl_fns` and the vtables say which functions an operation or a call through a trait object
+  runs, so nothing takes the worst case over all `impl`s, and fail/sh5h2_handler_before_all_zero.kl,
+  refused by the first version though no handler touches its variable, is as it was;
+- the editor shows mono's errors and offers their fixes already;
+- it costs nothing without a handler and a `shared` variable (klk has neither: `klc check klk/main.kl`
+  takes the same time and memory as before, 116 MiB at most on x86_64), and else walks only the
+  functions the program reaches.
+
+It was a rewrite of one file, less than a day. The price: the rules are the last check, so they report
+nothing while the program has another error, and a generic function no one calls isn't judged.
+
+Where a call may be one of several functions (a trait object of several types, a function named as a
+value, an `export fn` through C) every one counts, and the messages say "may write" and "may be
+called". The atomic fix writes `{ x.fetch_add(e); }` where the assignment is a value; `sh6.py applyfix`
+fails these fixes on any new error, as they are the last check's.
+
+What isn't caught is in the guide's chapter 19: what spans two statements or a call, variables that
+belong together, arrays written an element at a time, device registers, C.
+
+**Programs.** The design foresaw five, and those five changed: tests/run/checked_every.kl (a real race,
+now `fetch_add`), equality_shared.kl, tests/hw atomic_irq.kl, irq_shared_copy.kl and irq_shared_array.kl.
+A sixth, tests/run/autodrop_handlers.kl, is a real race too (a `Drop` both sides run, after the last
+read, so harmless there), now `fetch_add`. None in the examples, the guide or lib.
+
+**Seen, not changed:** the older rule that such a variable must be `shared` misses writes in closures
+given to generic functions and calls through trait objects, and takes the worst case for a type
+parameter. It could be judged on the instances the same way.
+
+### 156.4 The stored answers
+
+RECORDS
