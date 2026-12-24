@@ -26095,12 +26095,12 @@ and the other heavy gates; they come after int20 is on main.
 **Found, not changed**: a `--leak-check` klc leaves 3 allocations on four of the sampled programs
 (tests/run/autodrop_in_flight, autodrop_temps, closures_drop, lt2u_w11_wrap_drop_alive). int20's does too.
 
-## 161. RS3 and PF3: seed 3, and fields private by default (prepared 2026-12-24)
+## 161. RS3 and PF3: seed 3, and fields private by default (done 2026-12-24)
 
-The design: ~/.cache/kl-modpriv/design.md part A; PF1 §148, PF2 §155. **Prepared and rehearsed, not
-done**: branch `pf3` holds the script, its patch and this section only.
+The design: ~/.cache/kl-modpriv/design.md part A; PF1 §148, PF2 §155. **Done: §161.7.** §161.1 to
+161.6 are the preparation, as written before the day.
 
-### 161.1 What there is (klk/tools/pf3/; PF3's last commit removes it)
+### 161.1 What there was (klk/tools/pf3/, removed after the day; it is in git at fd414019)
 
 - **convert.py** puts `pub` on each field another module names. It asks the compiler: each privacy error
   has a note at the field's declaration, a refused literal names its fields; repeated until nothing is
@@ -26214,3 +26214,53 @@ lib/prelude.kl as a program of its own is refused before and after; its record c
 
 **Not run**: the whole suite, selfcheck, props, applyfix, a whole lspgold.py, frozen.py, or expect.py `doc`,
 bootstrap/build.sh on this tree, the board and a Mac.
+
+### 161.7 The day (2026-12-24)
+
+**Seed 3** is built from main at 300cb5c9 (tag `seed-3`), 48 s with that commit's klc:
+
+| part | bytes |
+|---|---|
+| klc-seed.bc.xz | 11,796,820 (bitcode 28,610,340 x86_64-linux, 28,615,368 klausscpu-linux, 28,779,104 arm64-macos) |
+| klrt.c.xz | 34,580 |
+
+The klc and klc-tools it builds are byte for byte those seed 2 builds from the same tree. main moved to
+c4a9b4d0 (a section here and tests/board.sh) before the conversion; it is merged, and the seed stays.
+
+**The conversion**: flagday.sh 1 min 38 s, a second conversion adds nothing; `bootstrap/build.sh --jobs 1`
+3 min 23 s, the fixed point holds at the three targets; sites (two lines), fmt, lint, rename_p9b clean.
+
+**A test tool**: sh6.py's `apply_edits` counted a line's UTF-16 columns from its start for each edit, so
+props took 37 minutes, not 14, when its sample had chain16384.kl. It counts them once for a line now.
+
+**The records**: 1,604 changed. The klc of 300cb5c9 can't be the K0 of `--against`: the tools run each klc
+with this tree's lib/, and it refuses a library that isn't its own. K0 was the new klc with
+`KLC_OPEN_FIELDS=1`: from the stored record to K0 is what the edited text does, from K0 to the new klc what
+the default does.
+
+| cause | expect | lint | lspgold | frozen |
+|---|---|---|---|---|
+| a key of the guide or README moved or is new (stale + new) | 127 + 139 | 22 + 24 | | |
+| the second record of a `// klc-env:` test, which has one now | 33 | 6 | 46 | |
+| the test or program was edited | 157 | 4 | 106 | 135 |
+| only the library's text changed (`pub`, comments) | 112 | | 95 | 1 |
+| only the default changed | 121 | | 278 | |
+| death points that no longer exist (lt2_f_orphan5's list, recomputed) | | | 4 | |
+
+unitgold: 194, of which 193 differ in positions only (`pub ` in lib/) and m10_library_names in one message.
+
+How each class was checked:
+
+- **Moved keys.** The old guide's and README's programs, under their old names, built by the new klc (with
+  the fields open where the old text needs it): all 80 give the old record's IR. The refused ones have the
+  old messages.
+- **The default.** Every changed line of expect.py sorted by kind. Pages lose private fields, their notes
+  and their search entries and say "its fields are private"; programs get the privacy errors. IR depends on
+  the switch for two programs only, which must be refused: os_command_fields and chapter 13's new example.
+  lspgold's answers compared message by message: completion loses fields and nothing else outside the
+  private fields' own tests; hover shows `pub`; the new diagnostics and fixes are the privacy ones.
+- **Edited programs.** The IR digests of tests/run, tests/hw and examples change for the four of §161.6.
+- **frozen.** Every key belongs to an edited file; the one probe is a copy of the old lib/text.kl, which
+  is no longer the library's text.
+
+Nothing was left unexplained.
