@@ -67,7 +67,7 @@ import sh6  # noqa: E402
 REPO = expect.REPO
 
 
-from klpaths import default_klc  # noqa: E402 (one copy, §81.7)
+from klpaths import as_on_the_pc, default_klc  # noqa: E402 (one copy, §81.7)
 EXPECT = expect.EXPECT
 FAMILIES = ['probes', 'ownmut', 'fmtmut', 'mdmut', 'genboard']
 GENBOARD = os.path.join(REPO, 'tests/genboard')
@@ -211,7 +211,8 @@ def ensure_corpus(log=print):
     tmp = tempfile.mkdtemp(prefix='kl-sh5-corpus.unpack-', dir=parent)
     try:
         with tarfile.open(archive, 'r:xz') as t:
-            t.extractall(tmp, filter='data')
+            # (Python before 3.12, a Mac's 3.9, may not know `filter`; the archive is the repository's own.)
+            t.extractall(tmp, **({'filter': 'data'} if hasattr(tarfile, 'data_filter') else {}))
         got = os.path.join(tmp, os.path.basename(SH5_CORPUS))
         n, dg = corpus_tree(got)
         if (n, dg) != (want_n, want_tree):
@@ -493,6 +494,7 @@ def main():
     ap.add_argument('--ensure-corpus', action='store_true', help='only check the probe corpus, unpacking it from its archive where it is missing; exit 0 when it is ready')
     gold.add_args(ap)
     a = ap.parse_args()
+    as_on_the_pc()
     if a.ensure_corpus:
         why = ensure_corpus()
         print(f'frozen.py: FAIL: {why}' if why else f'frozen.py: the probe corpus at {SH5_CORPUS} is the stored one')

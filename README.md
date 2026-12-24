@@ -105,9 +105,9 @@ test fn adds() {                            // `klc test` runs it
 ```
 bootstrap/build.sh                   # build/klc and build/klc-tools, from the seed (about 6 minutes)
 
-build/klc run prog.kl                # build for this machine (x86_64) and run
+build/klc run prog.kl                # build for this machine and run
 build/klc build prog.kl -o prog --target x86_64-linux
-build/klc build prog.kl -o prog                   # for the board's Linux (the default target)
+build/klc build prog.kl -o prog                   # for the board's Linux (the default, on a Mac too)
 build/klc build prog.kl -o prog.elf --target klausscpu-none   # bare metal
 build/klc build prog.kl --emit-ll -o -            # print the LLVM IR
 build/klc run prog.kl helpers.c -l m              # with C files and a library (F)
@@ -119,11 +119,11 @@ build/klc test --doc prog.kl                      # run the doc comments' exampl
 build/klc gen-board ../klaussCPU/MMIO_MAP.md lib/board.overrides > lib/board.kl
 ```
 
-**The Kl klc** (SH6h, SELF_HOSTING_PLAN §76). `bootstrap/build.sh` needs xz,
-python3 and the host clang, no Rust: it builds the compiler of the committed
-seed (`bootstrap/klc-seed.bc.xz`, LLVM bitcode of an earlier klc at both
-targets, with `bootstrap/SEED`), which builds this tree's compiler (klk/main.kl),
-which builds itself; the two must give the same IR at both targets (the
+**The Kl klc** (SH6h, SELF_HOSTING_PLAN §76). `bootstrap/build.sh` needs xz
+(or python3's lzma), python3 and the host clang, no Rust: it builds the compiler of the committed
+seed (`bootstrap/klc-seed.bc.xz`, LLVM bitcode of an earlier klc at each
+hosted target, with `bootstrap/SEED`), which builds this tree's compiler (klk/main.kl),
+which builds itself; the two must give the same IR at each target (the
 fixed point), and the second is installed as `build/klc`, with the tools
 (`fmt`, `doc`, `lsp`, `gen-board`, `test --doc`: klk/tools.kl) as
 `build/klc-tools` beside it. `klc fmt|doc|lsp|gen-board` and `klc test
@@ -145,7 +145,7 @@ those variables.
   in git at seed 2's source commit (the tags `seed-1`, `seed-2` name each seed's source commit).
   `bootstrap/build.sh --verify-seed` checks the chain in one command: seed 1 rebuilt by the Rust klc of its
   commit (built by cargo at the tag), seed 2 by seed 1's chain at its commit, and seed 2 by itself; each
-  must be the committed module at both targets, as one LLVM's llvm-dis shows the two (so a newer LLVM than
+  must be the committed module at each target it has, as one LLVM's llvm-dis shows the two (so a newer LLVM than
   the seed's still verifies it; SEED records the exact llvm-as builds, rustc and the klausscpu-llvm commit).
   `bootstrap/reseed.sh --with build/klc` makes a new seed when the compiler's source wants a
   language feature the seed's compiler lacks (one merge adds the feature,
@@ -3380,7 +3380,39 @@ scp target/kl-native.tar.gz root@board:/data/
 ssh root@board 'cd /data && tar xzf kl-native.tar.gz && sh kl-native/check.sh'
 ```
 
-Self-hosting (klc written in Kl) is not started.
+## klc on a Mac (Apple silicon)
+
+klc builds itself on a Mac (Apple silicon) from a clean checkout, and makes programs for it
+(`arm64-macos`). It needs Apple's command-line tools (`xcode-select --install`: they have clang and
+python3) and nothing else; xz isn't needed. It was tested on macOS 27.3 with Apple clang 21 (Xcode 27),
+and on no older version: an older clang may not read the seed's bitcode, and `bootstrap/build.sh` then
+says so (`clang --version` gives yours).
+
+```
+bootstrap/build.sh                          # build/klc and build/klc-tools, from the seed (about 2 minutes)
+build/klc run prog.kl                       # build for the Mac and run
+build/klc test prog.kl                      # its `test fn`s, on the Mac
+build/klc build prog.kl --target arm64-macos -o prog
+build/klc build prog.kl                     # for the board's Linux, as on every machine
+```
+
+- **Plain `klc build` makes a program for the board** (klausscpu-linux), on a Mac as on the PC.
+  That needs a KlaussCPU clang: the klausscpu-runtime and klausscpu-llvm checkouts beside kl's, or
+  `KLC_KLAUSSCPU_CLANG`. Without one klc says so, and names `--target arm64-macos`.
+- **The clang** for `arm64-macos` is `clang` on PATH, else /usr/bin/clang; `KLC_CLANG` overrides.
+- **The seed** (bootstrap/SEED) must have a part for the Mac: `bootstrap/build.sh` says when it
+  has none. `bootstrap/reseed.sh`, run on the PC, makes one for all three targets.
+- **What macOS hasn't**: `--mmio linux` (the board's driver; `mock` is the default there), and
+  `ulimit -v`: the memory ceilings of the build and the tests are only for Linux.
+- **The tests** (they need cargo for the suite; nothing is downloaded):
+
+```
+klk/tools/gates.sh                          # the gates that make sense on a Mac; the others say why not
+cargo test --release --offline --manifest-path tests/Cargo.toml --no-fail-fast
+```
+
+  tests/macos-skip.txt lists the programs left out on a Mac, and tests/expect/arm64-macos.txt holds
+  the stored answers that are a Mac's own.
 
 ## Debug information
 

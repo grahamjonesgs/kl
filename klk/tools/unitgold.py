@@ -46,7 +46,6 @@ import difflib
 import hashlib
 import os
 import re
-import resource
 import shutil
 import subprocess
 import sys
@@ -55,7 +54,7 @@ import tempfile
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 
-from klpaths import default_klc, pair_problem  # noqa: E402 (one copy, §81.7)
+from klpaths import default_klc, limit_memory, pair_problem  # noqa: E402 (one copy, §81.7)
 import gold  # noqa: E402
 PROGRAMS = os.path.join(REPO, 'tests/unit/programs.txt')
 EXPECT = os.path.join(REPO, 'tests/expect')
@@ -67,9 +66,7 @@ TIMEOUT = 300
 
 
 def limits():
-    soft, hard = resource.getrlimit(resource.RLIMIT_AS)
-    want = 4 << 30 if hard == resource.RLIM_INFINITY else min(4 << 30, hard)
-    resource.setrlimit(resource.RLIMIT_AS, (want, hard))
+    limit_memory()
 
 
 # ---- judging -------------------------------------------------------------------------------

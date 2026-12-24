@@ -39,13 +39,19 @@ enum Fmt {
     Other(String),
 }
 
+/// Does stderr have an internal error's message (klfmt.kl's `klc fmt: internal error`, diag.kl's `error:
+/// internal error in klc`, or any other line with the words)? Not a source line a syntax error quotes
+/// (`5 | TEXT`): the repository's text has the words too, and a mutated one is refused with them.
+fn internal_error(err: &str) -> bool {
+    let quoted = |l: &str| l.trim_start().split_once(" |").is_some_and(|(n, _)| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()));
+    err.lines().any(|l| l.contains("internal error") && !quoted(l))
+}
+
 fn format(src: &str) -> Fmt {
     let (code, out, err) = klc_fmt(&["--stdin"], src, None);
-    // (klc's own line, not a source line quoted under an error: a comment may say "internal error".)
-    let internal = err.lines().any(|l| l.starts_with("klc fmt: internal error") || l.starts_with("error: internal error"));
     match code {
         Some(0) if err.is_empty() => Fmt::Ok(out),
-        Some(1) if out.is_empty() && err.contains("has syntax errors; it is left as it is") && !internal => Fmt::Syntax(err),
+        Some(1) if out.is_empty() && err.contains("has syntax errors; it is left as it is") && !internal_error(&err) => Fmt::Syntax(err),
         _ => Fmt::Other(format!("status {code:?}\n--- stdout\n{out}--- stderr\n{err}")),
     }
 }
@@ -281,7 +287,7 @@ fn syntax_errors_are_refused(out_dir: &Path) {
     for bad in ["fn main() {\n", "fn main() { let x = ; }\n", "fn main() { \"open }\n", "fn main() { /* open }\n", "fn main() { let c = 'ab'; }\n", "fn main() } {\n"] {
         std::fs::write(dir.join("bad.kl"), bad).unwrap();
         let (code, out, err) = klc_fmt(&["--check", "bad.kl"], "", Some(&dir));
-        assert!(code == Some(1) && out.is_empty() && err.contains("klc fmt: bad.kl has syntax errors; it is left as it is") && !err.contains("internal error"), "{bad:?} gave {code:?}\n{out}{err}");
+        assert!(code == Some(1) && out.is_empty() && err.contains("klc fmt: bad.kl has syntax errors; it is left as it is") && !internal_error(&err), "{bad:?} gave {code:?}\n{out}{err}");
         let m = &err[err.find('\n').unwrap() + 1..];
         assert!(m.contains("bad.kl:"), "{m}");
         assert_eq!(std::fs::read_to_string(dir.join("bad.kl")).unwrap(), bad, "the file was changed");
@@ -485,8 +491,9 @@ fn repository_formats_idempotently(_: &Path) {
     let readable = files.iter().filter(|p| std::fs::read_to_string(p).is_ok()).count();
     assert!(readable > 400, "only {readable} files");
     let rel: Vec<String> = files.iter().map(|p| p.strip_prefix(repo()).unwrap().display().to_string()).collect();
-    let (_, out, err) = klc_fmt(&["--check", "examples", "lib", "tests", "docs", "editors"], "", Some(&repo()));
-    assert!(!err.contains("internal error") && !err.contains("panicked"), "{err}");
+    let (code, out, err) = klc_fmt(&["--check", "examples", "lib", "tests", "docs", "editors"], "", Some(&repo()));
+    // (1: tests/fail's files with syntax errors, and tests/fmt's inputs.)
+    assert!(code == Some(1) && !internal_error(&err) && !err.contains("panicked"), "{code:?}\n{err}");
     let mut refused = 0;
     for l in err.lines().filter(|l| l.starts_with("klc fmt: ")) {
         let Some(name) = l.strip_prefix("klc fmt: ").and_then(|r| r.strip_suffix(" has syntax errors; it is left as it is")) else {

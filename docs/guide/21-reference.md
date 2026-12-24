@@ -1378,17 +1378,17 @@ klc lint  --list | --explain NAME | --names
 | `FILE.c` | a C file to compile with the target's clang and C library and link (chapter 16) |
 | `-l NAME`, `-lNAME` | link the library NAME (on bare metal, picolibc's) |
 | `-o OUT` | the output (default: the input without `.kl`, or `.ll` with `--emit-ll`; `-` writes IR to stdout) |
-| `--target` | `x86_64-linux`, `klausscpu-linux` (default), `klausscpu-none` |
-| `--mmio` | `linux` (the kernel driver; the default for `klausscpu-linux`) or `mock` (the default for `x86_64-linux`). Not for bare metal |
+| `--target` | `x86_64-linux`, `arm64-macos`, `klausscpu-linux` (default), `klausscpu-none` |
+| `--mmio` | `linux` (the kernel driver; the default for `klausscpu-linux`) or `mock` (the default for `x86_64-linux` and `arm64-macos`, which has only it). Not for bare metal |
 | `--emit-ll` | write LLVM IR instead of an executable (C files and `-l` aren't used) |
 | `-g` | debug information (DWARF) for lldb and gdb; makes `-O0` the default level (chapter 22) |
 | `-O0`..`-O3` | clang's level (default `-O2`, or `-O0` with `-g`) |
 | `--leak-check` | count heap blocks and report what is left at exit, and the `os.File`s still open |
 | `--checked` | a checked build: panic on use after free, double free, a bad `free`, stale views of a `[dyn]` or String that grew, and pointers into returned frames (chapter 6), which only `unsafe` code can do; slower, never reuses freed memory, implies `--leak-check` |
-| `--lib` | `klc build` only: a static library for a C program (`libFILE.a`, with the C header `FILE.h` of its `export fn`s beside it) from a file without `fn main`; x86_64-linux and klausscpu-linux (chapter 16) |
+| `--lib` | `klc build` only: a static library for a C program (`libFILE.a`, with the C header `FILE.h` of its `export fn`s beside it) from a file without `fn main`; not for bare metal (chapter 16) |
 
-`klc run` builds for the machine klc runs on (x86_64 on the PC, the board's
-Linux on the board) into a private temporary directory, runs the program
+`klc run` builds for the machine klc runs on (x86_64 on the PC, macOS on a
+Mac, the board's Linux on the board) into a private temporary directory, runs the program
 with the arguments after `--` (and klc's standard input), and exits with
 its status. It takes no `-o`, `--target` or `--emit-ll`.
 
@@ -1505,7 +1505,7 @@ bare metal.
 | `KLC_KLAUSSCPU_CLANG` | klc | the cross clang for the board's Linux |
 | `KLAUSSCPU_LLVM_BIN` | klc | bare metal: the directory with clang and ld.lld |
 | `KLC_KLAUSSCPU_RUNTIME` | klc | bare metal: the klausscpu-runtime checkout, or the kit |
-| `KLC_HOST` | klc | `x86_64-linux` or `klausscpu-linux`: behave as on that machine (tests) |
+| `KLC_HOST` | klc | `x86_64-linux`, `klausscpu-linux` or `arm64-macos`: behave as on that machine (tests) |
 | `KLC_KLAUSSCC` | `klc test` | bare metal: the klausscc emulator (default: the checkout next to klc's, else `klausscc` on PATH) |
 | `KLC_TEST` | a test program | the number of the test to run (`klc test` sets it) |
 | `KL_MMIO_LOG` | the mock | a file for the access log (default: stderr, each line prefixed `mmio: `) |

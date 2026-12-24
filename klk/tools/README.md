@@ -23,6 +23,9 @@ memory cap), the `kl-oracle-full.lock` flock (one whole-corpus run at a time) an
     timeout 3h ~/.cache/kl-heavy.sh flock -o ~/.cache/kl-oracle-full.lock \
         env GATES_CARGO="$HOME/.cache/kl-cargo-slot.sh cargo" klk/tools/gates.sh
 
+On a Mac it runs every gate too, on programs built for the Mac (tests/expect/README,
+tests/macos-skip.txt, SELF_HOSTING_PLAN §157).
+
 gates.sh takes no lock itself: its caller must (above). `--only G,G`, `--skip G,G` and `--quick`
 (every 10th job of the stored-answer gates) narrow it: a narrowed run is not a merge gate. `--log
 DIR` keeps each gate's output; `--no-probes` leaves the probe corpus out and says so. DIR/summary.txt

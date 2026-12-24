@@ -134,8 +134,8 @@ test fn temp_dirs_and_names() -> Result<(), os.Error> {
 }
 
 test fn paths() -> Result<(), os.Error> {
-    let real = canonicalize("/tmp/../tmp/.")?;
-    assert_eq(real[..], "/tmp");
+    let real = canonicalize("/usr/../usr/.")?;
+    assert_eq(real[..], "/usr");
     assert(canonicalize("/no/such/path").is_err());
     assert(is_dir("/tmp") && !is_file("/tmp"));
     assert(!is_file("/no/such/path") && !is_dir("a\0b"));

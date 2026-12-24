@@ -1,8 +1,58 @@
 """The checkout and the default compiler, shared by klk/tools' Python tools (SELF_HOSTING_PLAN
 §81.7: one copy of `default_klc()`, not nine)."""
 import os
+import resource
+import subprocess
+import sys
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+
+# The target of a program for the machine the tools run on: x86_64 Linux, or a Mac
+# (SELF_HOSTING_PLAN §157).
+ON_MAC = sys.platform == 'darwin'
+HOST_TARGET = 'arm64-macos' if ON_MAC else 'x86_64-linux'
+
+
+def limit_memory(want=4 << 30):
+    """In a child, before its program: at most WANT bytes of address space, or the hard limit where
+    that is less. (macOS has no such limit: nothing.)"""
+    if ON_MAC:
+        return
+    soft, hard = resource.getrlimit(resource.RLIMIT_AS)
+    resource.setrlimit(resource.RLIMIT_AS, (want if hard == resource.RLIM_INFINITY else min(want, hard), hard))
+
+
+def as_on_the_pc():
+    """On a Mac: the compilers run from here on take the machine for the PC (KLC_HOST), for a tool
+    whose stored answers build and run no program for it."""
+    if ON_MAC:
+        os.environ['KLC_HOST'] = 'x86_64-linux'
+
+
+def children_of(pid):
+    """A process's children (each thread's), by /proc, or on a Mac pgrep."""
+    out = []
+    if ON_MAC:
+        return [int(x) for x in subprocess.run(['pgrep', '-P', str(pid)], capture_output=True, text=True).stdout.split()]
+    try:
+        for t in os.listdir(f'/proc/{pid}/task'):
+            with open(f'/proc/{pid}/task/{t}/children') as f:
+                out += [int(x) for x in f.read().split()]
+    except OSError:
+        pass
+    return out
+
+
+def cmdline_of(pid):
+    """A process's command line, its words separated by spaces, or None when it is gone."""
+    if ON_MAC:
+        return subprocess.run(['ps', '-ww', '-o', 'command=', '-p', str(pid)], capture_output=True, text=True).stdout.rstrip('\n') or None
+    try:
+        with open(f'/proc/{pid}/cmdline', 'rb') as f:
+            return f.read().replace(b'\0', b' ').decode('utf-8', 'replace')
+    except OSError:
+        return None
 
 
 def default_klc():

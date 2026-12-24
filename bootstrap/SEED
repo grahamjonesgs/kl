@@ -4,7 +4,7 @@
 # `seed N-1`, the seed before it, for a later one), the LLVM (llvm-as) that made each bitcode: its
 # version, and `llvm-as-T`, its --version's version and build lines and the revision it embeds
 # (bootstrap/build.sh's llvm_ver), the package of the host's, the klausscpu-llvm checkout's
-# commit, and for the first seed the Rust klc's rustc; the archive (both targets' bitcode, one xz
+# commit, and for the first seed the Rust klc's rustc; the archive (each target's bitcode, one xz
 # stream) and its sha256, each part's offset, size and sha256 in the unpacked stream, and the
 # runtime's (klrt.c's sha256 and size; --verify-seed also checks it is runtime/klrt.c at the
 # source commit). Written by bootstrap/reseed.sh; checked by

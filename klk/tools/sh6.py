@@ -57,7 +57,7 @@ import stages  # noqa: E402
 REPO = stages.REPO
 
 
-from klpaths import default_klc, pair_problem  # noqa: E402 (one copy, §81.7)
+from klpaths import ON_MAC, as_on_the_pc, children_of, cmdline_of, default_klc, pair_problem  # noqa: E402 (one copy, §81.7)
 HOME = os.path.expanduser('~')
 SH6 = os.path.join(HOME, '.cache/kl-sh6-corpus')
 SH5_CORPUS = os.path.join(HOME, '.cache/kl-sh5-corpus')
@@ -1186,31 +1186,15 @@ def lsp_fixtures(tmp):
     return out
 
 
-def children_of(pid):
-    """A process's children, by /proc."""
-    out = []
-    try:
-        for t in os.listdir(f'/proc/{pid}/task'):
-            with open(f'/proc/{pid}/task/{t}/children') as f:
-                out += [int(x) for x in f.read().split()]
-    except OSError:
-        pass
-    return out
-
-
 def workers_of(pid):
     """The language server workers (`klc-tools lsp --worker`) under process `pid` (`klc lsp` runs
-    `klc-tools lsp`, the supervisor, which runs them), by /proc."""
+    `klc-tools lsp`, the supervisor, which runs them)."""
     out, todo = [], [pid]
     while todo:
         for c in children_of(todo.pop()):
             todo.append(c)
-            try:
-                with open(f'/proc/{c}/cmdline', 'rb') as f:
-                    if b'\0--worker' in f.read():
-                        out.append(c)
-            except OSError:
-                pass
+            if ' --worker' in (cmdline_of(c) or ''):
+                out.append(c)
     return out
 
 
@@ -1242,6 +1226,11 @@ def worker_waits(pid):
     with its end), so then it has no batch, and a SIGSTOP lands between batches (§130). Reading
     `syscall` needs ptrace access to the worker (the test's grandchild: Yama's scope 1 allows it;
     scope 2 or 3 make the wait fail, loudly, as `<the worker never waited for a batch>`)."""
+    if ON_MAC:
+        # (Nothing tells what a thread waits in without a debugger's permission: 0.5 s after the
+        # last answer the worker has asked for its next batch.)
+        time.sleep(0.5)
+        return True
     nr = READ_SYSCALL.get(platform.machine())
     if nr is None:
         raise RuntimeError(f'sh6.py worker_waits: read\'s syscall number on {platform.machine()} is unknown (READ_SYSCALL)')
@@ -1255,6 +1244,8 @@ def worker_waits(pid):
 
 def all_stopped(pid):
     """Has every thread of process `pid` stopped (state `T`)?"""
+    if ON_MAC:
+        return subprocess.run(['ps', '-o', 'state=', '-p', str(pid)], capture_output=True, text=True).stdout.startswith('T')
     sts = [x[x.rindex(')') + 2] for x in task_files(pid, 'stat') if ')' in x]
     return bool(sts) and all(c == 'T' for c in sts)
 
@@ -3795,6 +3786,7 @@ def main():
     for name in FORMS:
         add_args(sub.add_parser(name), name)
     a = ap.parse_args()
+    as_on_the_pc()
     # (klc finds lib/ and the runtime through KLK_LIB, `lib` by default; the
     # forms run in temporary directories. SH6c.)
     os.environ.setdefault('KLK_LIB', os.path.join(REPO, 'lib'))

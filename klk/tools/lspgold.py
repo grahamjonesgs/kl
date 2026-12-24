@@ -194,7 +194,7 @@ import stages  # noqa: E402
 REPO = sh6.REPO
 
 
-from klpaths import default_klc, pair_problem  # noqa: E402 (one copy, §81.7)
+from klpaths import ON_MAC, as_on_the_pc, children_of, cmdline_of, default_klc, pair_problem  # noqa: E402 (one copy, §81.7)
 EXPECT = os.path.join(REPO, 'tests/expect')
 FAMILIES = ['sessions', 'gen', 'compl', 'columns', 'live', 'fault', 'batch', 'stress', 'multidoc']
 BLOCK = 16
@@ -484,7 +484,8 @@ def compl_sessions(tmp):
     n = sh6_compl.unicode_corpus(out, n, every, seed, stable_mode=True)
     n = sh6_compl.unicode_corpus(out, n, every * 4, seed, big=True, stable_mode=True)
     n = sh6_compl.split_sessions(out, n, every // 2, seed, stable_mode=True)
-    sh6_compl.odd_sessions(out, n, os.path.join(tmp, 'compl', 'files'))
+    if not ON_MAC:
+        sh6_compl.odd_sessions(out, n, os.path.join(tmp, 'compl', 'files'))
     res = []
     for f in sorted(os.listdir(out)):
         # (The file's number is its place in the run: the name without it is the key.)
@@ -725,7 +726,8 @@ def stale_job(ctx, jd, spec, variant='plain'):
     if not gold.full():
         rec = rec[:-1]  # (no tree)
     rec.insert(1, f'abandoned {err.count(b"klc lsp: abandoned")}')
-    rec.insert(2, f'live: {verdict(mask(btr.split(b"\n")) if btr else [], msgs)} (base status {bst})')
+    live = verdict(mask(btr.split(b'\n')) if btr else [], msgs)
+    rec.insert(2, f'live: {live} (base status {bst})')
     rec.insert(3, f'replay: {verdict(mask(rbase), mask(rgot))} (status {rst}, base status {rbst})')
     return Result(rec, msgs)
 
@@ -1039,16 +1041,11 @@ class LiveServer:
         out, todo = [], [self.p.pid]
         while todo:
             pid = todo.pop()
-            try:
-                cl = open(f'/proc/{pid}/cmdline', 'rb').read().replace(b'\0', b' ').decode('utf-8', 'replace')
-            except OSError:
+            cl = cmdline_of(pid)
+            if cl is None:
                 continue
             out.append((pid, cl))
-            for t in os.listdir(f'/proc/{pid}/task'):
-                try:
-                    todo += [int(x) for x in open(f'/proc/{pid}/task/{t}/children').read().split()]
-                except OSError:
-                    pass
+            todo += children_of(pid)
         return out
 
     def worker(self):
@@ -1369,6 +1366,16 @@ def jobs_stress(ctx):
             + [Job('stress', 'stress rename cancelled', lambda c, jd: killed_job(c, jd, 'cancel'), 1)]
             + [Job('stress', f'stress rename cancelled {w}', lambda c, jd, w=w: cancel_job(c, jd, w), 1) for w in ('in analysis', 'late notification', 'late request', 'news')])
 
+
+# The records whose jobs a Mac hasn't, and why (they aren't stale there).
+CLASH = "its files Board.kl and board.kl are one file on APFS (tests/macos-skip.txt)"
+NOT_ON_A_MAC = {
+    'compl odd_names': "file names that aren't UTF-8, which APFS refuses",
+    'gen tests/fail/modules_clash/main.kl': CLASH,
+    'multidoc corpus tests/fail/modules_clash/main.kl modules-first': CLASH,
+    'multidoc corpus tests/fail/modules_clash/main.kl program-first': CLASH,
+    'stress unread answers': "it sees the worker blocked, and the supervisor's peak memory, in Linux's /proc",
+}
 
 JOBS = {'sessions': jobs_sessions, 'gen': jobs_gen, 'compl': jobs_compl, 'columns': jobs_columns, 'live': jobs_live, 'fault': jobs_fault, 'batch': jobs_batch, 'stress': jobs_stress, 'multidoc': jobs_multidoc}
 
@@ -1849,6 +1856,7 @@ def main():
                          'server\'s adaptive budget). The `hang:` records and the SIGSTOP fixture set their own budget')
     gold.add_args(ap)
     a = ap.parse_args()
+    as_on_the_pc()
     sh6.WATCHDOG = None if a.watchdog == 'default' else a.watchdog
     a.compiler = os.path.abspath(a.compiler)
     if not os.access(a.compiler, os.X_OK):
@@ -1898,6 +1906,8 @@ def main():
     all_jobs = []
     for f in fams:
         all_jobs += JOBS[f](ctx)
+    if ON_MAC:
+        all_jobs = [j for j in all_jobs if j.key not in NOT_ON_A_MAC]
     keys = {}
     for j in all_jobs:
         if j.key in keys:
@@ -1997,7 +2007,9 @@ def main():
     stale = {}
     for s_, recs in stored.items():
         for k in recs:
-            if k not in keys and (full or k in a.update_keys):
+            if ON_MAC and k in NOT_ON_A_MAC and k not in keys:
+                print(f'lspgold.py: not on a Mac: {k}: {NOT_ON_A_MAC[k]}')
+            elif k not in keys and (full or k in a.update_keys):
                 stale[k] = s_
     raw = {}
     if a.against and job_of:

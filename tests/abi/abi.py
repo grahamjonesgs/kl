@@ -28,11 +28,12 @@ The signatures:
   - random signatures (--random N, 400);
   - variadic C functions, called by Kl with every promoted type after each kind of named parameter.
 
-It exits 0 if every check holds."""
+It exits 0 if every check holds. tests/suite.rs runs it (`-- abi`) for the machine it runs on."""
 import argparse, os, random, subprocess, sys, tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
+LIMIT = 600  # seconds for the compiler, and for the program: one that hangs fails the test
 
 
 class Scalar:
@@ -426,10 +427,10 @@ def main():
                 f.write(text)
         if a.ll:
             return subprocess.run([a.klc, 'build', 'abi.kl', *opts, '--emit-ll', '-o', 'abi.ll'], cwd=d).returncode
-        p = subprocess.run([a.klc, 'build', 'abi.kl', 'abi.c', *opts, f'-O{a.O}', '-o', 'abi'], cwd=d)
+        p = subprocess.run([a.klc, 'build', 'abi.kl', 'abi.c', *opts, f'-O{a.O}', '-o', 'abi'], cwd=d, timeout=LIMIT)
         if p.returncode:
             return p.returncode
-        p = subprocess.run([os.path.join(d, 'abi')], cwd=d, capture_output=True, text=True, errors='replace')
+        p = subprocess.run([os.path.join(d, 'abi')], cwd=d, capture_output=True, text=True, errors='replace', timeout=LIMIT)
         out = (p.stdout + p.stderr).splitlines()
         print('\n'.join(out[:60] + ([f'({len(out) - 60} lines more)'] if len(out) > 60 else [])))
         if p.returncode < 0:
@@ -438,4 +439,7 @@ def main():
 
 
 if __name__ == '__main__':
-    sys.exit(main())
+    try:
+        sys.exit(main())
+    except subprocess.TimeoutExpired as e:
+        sys.exit(f'abi.py: {e.cmd[0]} was stopped after {e.timeout} s')

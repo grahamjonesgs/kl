@@ -4,8 +4,9 @@
 //! - `tests/run/*.kl`, `tests/hw/*.kl` (hardware) and `examples/*.kl` (the
 //!   demos) are programs, run on the targets their `// targets:` line
 //!   names (default `x86 linux baremetal`):
-//!   - `x86`: built for x86_64-linux at -O0 and -O2 and run, with the mock
-//!     MMIO backend (runtime/klrt.c);
+//!   - `x86`: built for the machine the suite runs on (`host_target`:
+//!     x86_64-linux, or arm64-macos on a Mac) at -O0 and -O2 and run, with
+//!     the mock MMIO backend (runtime/klrt.c);
 //!   - `linux`: built (not run) for klausscpu-linux when the KlaussCPU
 //!     clang is available; tests/board.sh runs them on the board;
 //!   - `baremetal`: built for klausscpu-none at -O0 and -O2 and run on the
@@ -114,6 +115,10 @@
 //!   driver (`wait change`'s KLMMIO_WAIT calls, retries and fallbacks).
 //! - the runtime's own functions for errno, the clock, signals and timers do
 //!   what lib/ expects of the host (tests/rt/host.c; also run by hand on a Mac).
+//! - on a Mac, "x86" runs are for the Mac itself (`HOST_TARGET`), and
+//!   tests/macos-skip.txt's are left out (`skip  ...`, SELF_HOSTING_PLAN §157).
+//! - Kl and C pass each other every shape of value as this machine's C ABI
+//!   says (tests/abi/abi.py; `-- abi`).
 //! - klc behaves as on the board with KLC_HOST=klausscpu-linux (K6: no
 //!   x86_64, bare metal only with a kit, the board's clang).
 //!   tests/board-native.sh tests the real thing on the board.
@@ -125,6 +130,9 @@
 //! run when NAME is part of that key (`cargo test -- lsp`), and the
 //! remaining few only without a NAME. `bridge` runs klc's bridge guards
 //! through its hidden `KLK_BRIDGE_FAULT`.
+//! On a Mac (SELF_HOSTING_PLAN §157) what needs Linux is left out, each with a `skip` line: the
+//! runtime's Linux driver, and limits on klc's address space, which macOS hasn't.
+//!
 //! KL_SKIP_KLAUSSCPU=1 skips the klausscpu-linux builds, KL_SKIP_BAREMETAL=1
 //! the bare-metal runs.
 
@@ -150,6 +158,9 @@ const KLC: Klc = Klc;
 
 #[derive(Clone, Copy)]
 struct Klc;
+
+/// The target of a program for the machine the suite runs on.
+pub const HOST_TARGET: &str = if cfg!(target_os = "macos") { "arm64-macos" } else { "x86_64-linux" };
 
 fn klc_path() -> &'static str {
     static P: std::sync::OnceLock<String> = std::sync::OnceLock::new();
@@ -194,7 +205,12 @@ fn stale_klc() -> Option<String> {
     }
     use std::io::Write;
     use std::process::Stdio;
-    let mut child = Command::new("sha256sum").stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().ok()?;
+    // (An older macOS may have shasum only.)
+    let mut sum = if cfg!(target_os = "macos") { Command::new("shasum") } else { Command::new("sha256sum") };
+    if cfg!(target_os = "macos") {
+        sum.args(["-a", "256"]);
+    }
+    let mut child = sum.stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().ok()?;
     let mut stdin = child.stdin.take()?;
     let writer = std::thread::spawn(move || stdin.write_all(&stream));
     let out = child.wait_with_output().ok()?;
@@ -511,6 +527,15 @@ fn output_with_input(cmd: &mut Command, input: Option<Vec<u8>>, limit: std::time
     Ok(Output { status, stdout: out.join().unwrap(), stderr: err.join().unwrap() })
 }
 
+/// The tests of tests/macos-skip.txt that a Mac leaves out, each with its reason; None elsewhere.
+fn skipped_here(name: &str) -> Option<String> {
+    if !cfg!(target_os = "macos") {
+        return None;
+    }
+    let list = std::fs::read_to_string(crate::repo().join("tests/macos-skip.txt")).unwrap();
+    list.lines().filter(|l| !l.starts_with('#')).find_map(|l| l.split_once('\t').filter(|(n, _)| *n == name).map(|(_, why)| why.to_string()))
+}
+
 /// A program's exit status; killed by a signal: 128 + its number, as a
 /// shell says.
 fn exit_code(st: &std::process::ExitStatus) -> Option<i32> {
@@ -577,7 +602,12 @@ enum Build {
 fn run_test(path: &Path, out_dir: &Path, opt: &str, build: Build) -> Result<(), String> {
     let checked = build == Build::Checked;
     let src = std::fs::read_to_string(path).unwrap();
-    let exp = parse_expect(&src);
+    let mut exp = parse_expect(&src);
+    if cfg!(target_os = "macos") && exp.exit == 132 {
+        // klc's trap: SIGILL on x86_64 (ud2), SIGTRAP on arm64 (brk).
+        exp.exit = 133;
+    }
+    let exp = exp;
     let stem = stem(path);
     let chk = match build {
         Build::Plain => "",
@@ -585,7 +615,7 @@ fn run_test(path: &Path, out_dir: &Path, opt: &str, build: Build) -> Result<(), 
         Build::Debug => "-g",
     };
     let exe = out_dir.join(format!("{stem}{opt}{chk}"));
-    let mut args = vec!["build", path.to_str().unwrap(), "--target", "x86_64-linux", opt, "-o", exe.to_str().unwrap()];
+    let mut args = vec!["build", path.to_str().unwrap(), "--target", HOST_TARGET, opt, "-o", exe.to_str().unwrap()];
     args.extend(exp.flags.iter().map(String::as_str));
     let cs = c_args(path, &exp);
     args.extend(cs.iter().map(String::as_str));
@@ -599,7 +629,7 @@ fn run_test(path: &Path, out_dir: &Path, opt: &str, build: Build) -> Result<(), 
     let b = match &exp.c_main {
         // A library for C (milestone Q2): the archive, then the C program.
         Some(main_c) => {
-            lib_build = link_c_main(path, main_c, &args, &exe, &host_clang(), "x86_64-linux", build == Build::Debug)?;
+            lib_build = link_c_main(path, main_c, &args, &exe, &host_clang(), HOST_TARGET, build == Build::Debug)?;
             &lib_build
         }
         None => {
@@ -758,7 +788,7 @@ fn board_build(path: &Path, out_dir: &Path, checked: bool) -> Result<(), String>
     if b.status.success() { Ok(()) } else { Err(format!("klausscpu build failed:\n{}", show(&b.stderr))) }
 }
 
-/// The C compiler for x86_64-linux: KLC_CLANG, else `clang`.
+/// The C compiler for this machine: KLC_CLANG, else `clang`.
 fn host_clang() -> PathBuf {
     std::env::var_os("KLC_CLANG").map_or_else(|| PathBuf::from("clang"), PathBuf::from)
 }
@@ -1083,6 +1113,12 @@ fn board_host_in(dir: &Path) -> Result<(), String> {
     expect(&o, 2, "`run` builds for klausscpu-linux (this machine) only", "klc run --target x86_64-linux")?;
     let o = board(&["build", "hello.kl", "-o", "x"], &[("KLC_CLANG", "/nonexistent/clang")]);
     expect(&o, 1, "klc on the board runs the board's clang, /opt/llvm/bin/clang", "no clang")?;
+    // On a Mac too the default target is the board's Linux: without a KlaussCPU clang klc says so
+    // and how to build for the Mac (the user's decision, SELF_HOSTING_PLAN §157).
+    let mac = [("KLC_HOST", "arm64-macos"), ("KLC_KLAUSSCPU_CLANG", "/nonexistent/klausscpu-clang")];
+    let o = board(&["build", "hello.kl", "-o", "x"], &mac);
+    expect(&o, 1, "makes a program for the board's Linux (klausscpu-linux) on every machine, a Mac too", "klc build on a Mac without a KlaussCPU clang")?;
+    expect(&o, 1, "for this Mac: `klc build --target arm64-macos`", "klc build on a Mac without a KlaussCPU clang")?;
     // The IR needs no clang; the default target is the board's Linux.
     let o = board(&["build", "hello.kl", "--emit-ll", "-o", "-"], &[("KLC_CLANG", "/nonexistent/clang")]);
     if !o.status.success() || !show(&o.stdout).contains("target triple = \"klausscpu-unknown-linux-musl\"") {
@@ -1210,6 +1246,21 @@ fn runtime_host() -> Result<(), String> {
     Ok(())
 }
 
+/// Every shape of value between Kl and C, both ways, checked at run time (tests/abi/abi.py makes
+/// the two programs; SELF_HOSTING_PLAN §150), for this machine's C ABI. (`abi.py --checked`, `-O 0`
+/// and `--seed N` are for a change of lower.kl's `c_sig`.)
+fn c_abi() -> Result<(), String> {
+    // (abi.py stops a compiler or a program that hangs.)
+    let o = Command::new("python3").arg(crate::repo().join("tests/abi/abi.py")).args(["--klc", klc_path()]).output().map_err(|e| format!("can't run python3: {e}"))?;
+    let out = show(&o.stdout);
+    // Its last line: `N signatures, M scalars checked, 0 wrong`; about 2,300 and 126,000.
+    let counts: Vec<u64> = out.lines().last().unwrap_or("").split(|c: char| !c.is_ascii_digit()).filter_map(|w| w.parse().ok()).collect();
+    if !o.status.success() || !out.contains(" scalars checked, 0 wrong") || counts.len() != 3 || counts[0] < 2000 || counts[1] < 100_000 {
+        return Err(format!("status {:?}\n{out}{}", o.status.code(), show(&o.stderr)));
+    }
+    Ok(())
+}
+
 /// The runtime's Linux backend (`--mmio linux`) against tests/shim/klmmio.c,
 /// a fake /dev/klausscpu-mmio with a fake clock (LD_PRELOAD): KLMMIO_WAIT
 /// in pieces of at most an hour, EINTR retried for the time left, a
@@ -1260,14 +1311,14 @@ fn linux_backend() -> Result<(), String> {
 /// tests/checked/paths.kl: each of its cases (picked by the switches)
 /// reads or writes freed memory, or a dead frame, along one of the code
 /// generator's paths; each must panic with its `// case N:` message on the
-/// line marked `<N>`. On x86_64 (the mock's switches), and with `bare` on
+/// line marked `<N>`. On this machine (the mock's switches), and with `bare` on
 /// the klausscc emulator.
 fn checked_paths(opt: &str, bare: bool) -> Result<(), String> {
     let root = crate::repo().join("tests");
     let src = std::fs::read_to_string(root.join("checked/paths.kl")).unwrap();
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("kl-tests/checked");
     std::fs::create_dir_all(&dir).unwrap();
-    let target = if bare { "klausscpu-none" } else { "x86_64-linux" };
+    let target = if bare { "klausscpu-none" } else { HOST_TARGET };
     let exe = dir.join(format!("paths{opt}-{target}"));
     let b = Command::new(KLC)
         .current_dir(&root)
@@ -1387,14 +1438,14 @@ fn bridge_fault() -> Result<(), String> {
     let exe = dir.join("p");
     let e = exe.to_str().unwrap();
     // (Without the fault the program builds, checks and passes its test.)
-    for args in [vec!["build", p, "--target", "x86_64-linux", "-o", e], vec!["check", p, "--target", "x86_64-linux"], vec!["test", p]] {
+    for args in [vec!["build", p, "--target", HOST_TARGET, "-o", e], vec!["check", p, "--target", HOST_TARGET], vec!["test", p]] {
         let o = Command::new(KLC).args(&args).current_dir(&dir).env_remove("KLK_BRIDGE_FAULT").output().expect("can't run klc");
         if !o.status.success() {
             return Err(format!("{args:?} without the fault: {:?}\n{}", o.status.code(), show(&o.stderr)));
         }
     }
     for (reason, args) in [
-        ("error-type", vec!["build", p, "--target", "x86_64-linux", "-o", e]),
+        ("error-type", vec!["build", p, "--target", HOST_TARGET, "-o", e]),
         ("unchecked-function", vec!["check", p, "--target", "x86_64-linux"]),
         ("test-missing", vec!["test", p]),
     ] {
@@ -1432,17 +1483,17 @@ fn c_files_cli() -> Result<(), String> {
     // `klc run` with a C file and libraries in both spellings, in any order.
     let o = klc(&["run", "main.kl", "-l", "c", "twice.c", "-lc"]);
     expect(&o, 3, "42 5\n", "klc run main.kl twice.c -l c -lc")?;
-    let o = klc(&["build", "main.kl", "twice.c", "--target", "x86_64-linux", "-o", "prog"]);
+    let o = klc(&["build", "main.kl", "twice.c", "--target", HOST_TARGET, "-o", "prog"]);
     if !o.status.success() || !dir.join("prog").exists() {
         return Err(format!("klc build main.kl twice.c failed:\n{}", show(&o.stderr)));
     }
-    let o = klc(&["build", "main.kl", "--target", "x86_64-linux", "-o", "prog"]);
+    let o = klc(&["build", "main.kl", "--target", HOST_TARGET, "-o", "prog"]);
     expect(&o, 1, "twice", "a C function without its C file (the linker's error)")?;
-    let o = klc(&["build", "main.kl", "missing.c", "--target", "x86_64-linux", "-o", "prog"]);
+    let o = klc(&["build", "main.kl", "missing.c", "--target", HOST_TARGET, "-o", "prog"]);
     expect(&o, 1, "klc: can't find the C file missing.c", "a missing C file")?;
-    let o = klc(&["build", "main.kl", "twice.c", "bad.c", "--target", "x86_64-linux", "-o", "prog"]);
+    let o = klc(&["build", "main.kl", "twice.c", "bad.c", "--target", HOST_TARGET, "-o", "prog"]);
     expect(&o, 1, "bad.c:1:", "a C file that doesn't compile (clang's message)")?;
-    let o = klc(&["build", "main.kl", "twice.c", "-l", "kl_no_such_library", "--target", "x86_64-linux", "-o", "prog"]);
+    let o = klc(&["build", "main.kl", "twice.c", "-l", "kl_no_such_library", "--target", HOST_TARGET, "-o", "prog"]);
     expect(&o, 1, "kl_no_such_library", "an unknown library")?;
     let o = klc(&["build", "main.kl", "twice.c", "-l"]);
     expect(&o, 2, "-l needs a library name", "-l without a name")?;
@@ -1468,7 +1519,7 @@ fn lib_header_cli() -> Result<(), String> {
     w("sensor.c", "#include \"sensor.h\"\nint raw_read(void) { return SENSOR_SCALE; }\n");
     w("sensor.h", users);
     let klc = |args: &[&str]| Command::new(KLC).current_dir(&dir).args(args).output().expect("can't run klc");
-    let o = klc(&["build", "--lib", "sensor.kl", "sensor.c", "--target", "x86_64-linux"]);
+    let o = klc(&["build", "--lib", "sensor.kl", "sensor.c", "--target", HOST_TARGET]);
     let err = show(&o.stderr);
     if o.status.code() != Some(1) || !err.contains("sensor.h is there and klc didn't write it") {
         return Err(format!("expected a refusal to replace sensor.h, got {:?}:\n{err}", o.status.code()));
@@ -1477,7 +1528,7 @@ fn lib_header_cli() -> Result<(), String> {
         return Err("the refused build wrote sensor.h or libsensor.a".into());
     }
     for k in 0..2 {
-        let o = klc(&["build", "--lib", "sensor.kl", "sensor.c", "--target", "x86_64-linux", "-o", "out/libsensor.a"]);
+        let o = klc(&["build", "--lib", "sensor.kl", "sensor.c", "--target", HOST_TARGET, "-o", "out/libsensor.a"]);
         let h = std::fs::read_to_string(dir.join("out/sensor.h")).unwrap_or_default();
         if !o.status.success() || !h.contains("int32_t sensor_value(void);") {
             return Err(format!("build {} with -o out/libsensor.a: {:?}\n{}\n{h}", k + 1, o.status.code(), show(&o.stderr)));
@@ -1545,6 +1596,14 @@ fn runtime_symbols_reserved() -> Result<(), String> {
     std::fs::create_dir_all(&dir).unwrap();
     let klrt = crate::repo().join("runtime/klrt.c");
     let bin = debug::llvm_bin();
+    // An object's undefined symbols by their C names. (On a Mac Apple's nm lists them, and each
+    // has a `_` before its C name, and some a variant after it: `_realpath$DARWIN_EXTSN`.)
+    let undefined = |obj: &Path| -> Result<Vec<String>, String> {
+        let mac = cfg!(target_os = "macos");
+        let nm = if mac { PathBuf::from("nm") } else { bin.join("llvm-nm") };
+        let o = Command::new(&nm).arg(if mac { "-u" } else { "--undefined-only" }).arg(obj).output().map_err(|e| format!("can't run {}: {e}", nm.display()))?;
+        Ok(show(&o.stdout).lines().filter_map(|l| l.split_whitespace().last()).map(|s| if mac { s.strip_prefix('_').unwrap_or(s).split('$').next().unwrap() } else { s }.to_string()).collect())
+    };
     let rt = sibling("klausscpu-runtime");
     let hosted = [vec!["-DKL_MMIO_MOCK"], vec!["-DKL_MMIO_LINUX"], vec!["-DKL_MMIO_MOCK", "-DKL_LEAK_CHECK", "-DKL_CHECKED"], vec!["-DKL_MMIO_LINUX", "-DKL_LEAK_CHECK", "-DKL_CHECKED"]];
     let mut builds: Vec<(PathBuf, Vec<String>)> = Vec::new();
@@ -1571,10 +1630,9 @@ fn runtime_symbols_reserved() -> Result<(), String> {
         if !o.status.success() {
             return Err(format!("{} {flags:?} klrt.c failed:\n{}", cc.display(), show(&o.stderr)));
         }
-        let o = Command::new(bin.join("llvm-nm")).arg("--undefined-only").arg(&obj).output().map_err(|e| format!("can't run llvm-nm: {e}"))?;
-        for l in show(&o.stdout).lines() {
-            if let Some(s) = l.split_whitespace().last().filter(|s| !syms.iter().any(|x| x == s)) {
-                syms.push(s.to_string());
+        for s in undefined(&obj)? {
+            if !syms.contains(&s) {
+                syms.push(s);
             }
         }
     }
@@ -1584,7 +1642,7 @@ fn runtime_symbols_reserved() -> Result<(), String> {
     let prog: String = syms.iter().map(|s| format!("export fn {s}() {{}}\n")).collect::<String>() + "fn main() {}\n";
     let f = dir.join("exports.kl");
     std::fs::write(&f, prog).unwrap();
-    let o = klc(&["build", f.to_str().unwrap(), "--emit-ll", "-o", "-", "--target", "x86_64-linux"]);
+    let o = klc(&["build", f.to_str().unwrap(), "--emit-ll", "-o", "-", "--target", HOST_TARGET]);
     let err = show(&o.stderr);
     let missed: Vec<&String> = syms.iter().filter(|s| !err.contains(&format!("error: `{s}` is"))).collect();
     if o.status.code() != Some(1) || !missed.is_empty() {
@@ -1598,8 +1656,7 @@ fn runtime_symbols_reserved() -> Result<(), String> {
         if !o.status.success() {
             return Err(format!("klrt.c -DKL_PROCESS failed:\n{}", show(&o.stderr)));
         }
-        let o = Command::new(bin.join("llvm-nm")).arg("--undefined-only").arg(&obj).output().map_err(|e| format!("can't run llvm-nm: {e}"))?;
-        let extra: Vec<String> = show(&o.stdout).lines().filter_map(|l| l.split_whitespace().last()).filter(|s| !syms.iter().any(|x| x == s)).map(|s| s.to_string()).collect();
+        let extra: Vec<String> = undefined(&obj)?.into_iter().filter(|s| !syms.contains(s)).collect();
         if extra.len() < 10 {
             return Err(format!("too few process symbols: {extra:?}"));
         }
@@ -1608,7 +1665,7 @@ fn runtime_symbols_reserved() -> Result<(), String> {
         for lib in ["process", "fs", "child"] {
             let f = dir.join(format!("exports-{lib}.kl"));
             std::fs::write(&f, format!("use {lib};\n{body}")).unwrap();
-            let o = klc(&["build", f.to_str().unwrap(), "--emit-ll", "-o", "-", "--target", "x86_64-linux"]);
+            let o = klc(&["build", f.to_str().unwrap(), "--emit-ll", "-o", "-", "--target", HOST_TARGET]);
             let err = show(&o.stderr);
             let missed: Vec<&String> = extra.iter().filter(|s| !err.contains(&format!("error: `{s}` is"))).collect();
             if o.status.code() != Some(1) || !missed.is_empty() {
@@ -1621,22 +1678,24 @@ fn runtime_symbols_reserved() -> Result<(), String> {
         }
         let f = dir.join("exports-noproc.kl");
         std::fs::write(&f, &body).unwrap();
-        let o = klc(&["build", f.to_str().unwrap(), "--emit-ll", "-o", "-", "--target", "x86_64-linux"]);
+        let o = klc(&["build", f.to_str().unwrap(), "--emit-ll", "-o", "-", "--target", HOST_TARGET]);
         if !o.status.success() {
             return Err(format!("the process helpers' C names must be free in a program that doesn't use `process`:\n{}", show(&o.stderr)));
         }
     }
     // The names klrt.c calls on macOS only (its `__APPLE__` parts; `nm -u` of its object there,
     // SELF_HOSTING_PLAN §152.2) are refused as exports at arm64-macos, the second list only in a
-    // program that loads the process family, and free at x86_64-linux (tried without the family:
-    // its own externs, `read` among them, clash with an export of the same name anyway).
+    // program that loads the process family, and free at x86_64-linux, with
+    // the family too (but for the two names lib/process.kl declares itself).
     {
-        let always = ["__error", "bzero", "getpid", "pthread_main_np", "pthread_threadid_np", "read"];
-        let process = ["_NSGetExecutablePath", "getppid", "kevent", "kqueue", "pthread_create", "pthread_detach", "pthread_sigmask", "realpath"];
+        let always = ["__error", "__exp10", "__stack_chk_fail", "__stack_chk_guard", "__stderrp", "__stdoutp", "_tlv_bootstrap", "bzero", "getpid", "memset_pattern16", "mmap", "pthread_main_np", "pthread_threadid_np", "read"];
+        let process = ["__chkstk_darwin", "_NSGetExecutablePath", "getppid", "kevent", "kqueue", "pthread_create", "pthread_detach", "pthread_sigmask", "realpath"];
         let body: String = always.iter().chain(&process).map(|s| format!("export fn {s}() {{}}\n")).collect::<String>() + "fn main() {}\n";
         let f = dir.join("exports-macos.kl");
-        for (lib, target) in [("", "arm64-macos"), ("process", "arm64-macos"), ("fs", "arm64-macos"), ("child", "arm64-macos"), ("", "x86_64-linux")] {
+        for (lib, target) in [("", "arm64-macos"), ("process", "arm64-macos"), ("fs", "arm64-macos"), ("child", "arm64-macos"), ("", "x86_64-linux"), ("process", "x86_64-linux")] {
             let head = if lib.is_empty() { String::new() } else { format!("use {lib};\n") };
+            // (lib/process.kl declares these two `extern`, so no program that uses it can export them.)
+            let body = if target == "x86_64-linux" && lib == "process" { body.replace("export fn read() {}\n", "").replace("export fn realpath() {}\n", "") } else { body.clone() };
             std::fs::write(&f, head + &body).unwrap();
             let o = klc(&["build", f.to_str().unwrap(), "--emit-ll", "-o", "-", "--target", target]);
             let err = show(&o.stderr);
@@ -1651,10 +1710,18 @@ fn runtime_symbols_reserved() -> Result<(), String> {
     // and compiler-rt's soft float on KlaussCPU), the undefined symbols of
     // f64 programs' objects at -O0 and -O2, can't be exported either.
     let root = crate::repo();
+    // (And a program of fills and of 10.0's `powf`, of which Apple's clang makes calls of its own:
+    // `memset_pattern16`, `__exp10`.)
+    let fills = dir.join("fills.kl");
+    let fill = |t: &str, v: &str| format!("fn fill_{t}(a: []{t}) {{ for i in 0..a.len {{ a[i] = {v}; }} }}\nexport fn use_{t}(p: *raw {t}, n: i64) {{ fill_{t}(unsafe {{ p[..n] as []{t} }}); }}\n");
+    let text = "struct Pair { a: i64, b: i64 }\n".to_string() + &fill("i16", "291") + &fill("i32", "19088743") + &fill("i64", "81985529216486895") + &fill("f64", "1.5") + &fill("Pair", "Pair { a: 7, b: 9 }")
+        + "export fn ten(x: f64) -> f64 { let t: f64 = 10.0; t.powf(x) }\nfn main() {}\n";
+    std::fs::write(&fills, text).unwrap();
+    let fills = fills.to_str().unwrap();
     let mut fsyms: Vec<String> = Vec::new();
-    for prog in ["tests/run/float_methods.kl", "tests/run/float_exact.kl", "tests/run/float_basics.kl", "examples/sensor_maths.kl"] {
-        for (target, cc, triple) in [("x86_64-linux", PathBuf::from("clang"), "x86_64-unknown-linux-gnu"), ("klausscpu-none", bin.join("clang"), "klausscpu-unknown-elf")] {
-            if target != "x86_64-linux" && !cc.exists() {
+    for prog in [fills, "tests/run/float_methods.kl", "tests/run/float_exact.kl", "tests/run/float_basics.kl", "examples/sensor_maths.kl"] {
+        for (target, cc, triple) in [(HOST_TARGET, PathBuf::from("clang"), if cfg!(target_os = "macos") { "arm64-apple-macosx14" } else { "x86_64-unknown-linux-gnu" }), ("klausscpu-none", bin.join("clang"), "klausscpu-unknown-elf")] {
+            if target != HOST_TARGET && !cc.exists() {
                 continue;
             }
             let ll = dir.join("f.ll");
@@ -1668,21 +1735,24 @@ fn runtime_symbols_reserved() -> Result<(), String> {
                 if !o.status.success() {
                     return Err(format!("{} {prog} {target} {opt}:\n{}", cc.display(), show(&o.stderr)));
                 }
-                let o = Command::new(bin.join("llvm-nm")).arg("--undefined-only").arg(&obj).output().map_err(|e| format!("can't run llvm-nm: {e}"))?;
-                for l in show(&o.stdout).lines() {
-                    if let Some(s) = l.split_whitespace().last().filter(|s| !s.starts_with("kl_") && !syms.iter().any(|x| x == s) && !fsyms.iter().any(|x| x == s)) {
-                        fsyms.push(s.to_string());
+                for s in undefined(&obj)? {
+                    if !s.starts_with("kl_") && !syms.contains(&s) && !fsyms.contains(&s) {
+                        fsyms.push(s);
                     }
                 }
             }
         }
     }
-    if !fsyms.iter().any(|s| s == "sin") || !fsyms.iter().any(|s| s == "floor") {
+    // (`floor` is an instruction on arm64.)
+    if !fsyms.iter().any(|s| s == "sin") || !(cfg!(target_os = "macos") || fsyms.iter().any(|s| s == "floor")) {
         return Err(format!("the f64 programs' objects don't call libm: {fsyms:?}"));
+    }
+    if cfg!(target_os = "macos") && !["memset_pattern16", "__exp10"].iter().all(|n| fsyms.iter().any(|s| s == n)) {
+        return Err(format!("the program of fills doesn't call memset_pattern16 and __exp10: {fsyms:?}"));
     }
     let prog: String = fsyms.iter().map(|s| format!("export fn {s}() {{}}\n")).collect::<String>() + "fn main() {}\n";
     std::fs::write(&f, prog).unwrap();
-    let o = klc(&["build", f.to_str().unwrap(), "--emit-ll", "-o", "-", "--target", "x86_64-linux"]);
+    let o = klc(&["build", f.to_str().unwrap(), "--emit-ll", "-o", "-", "--target", HOST_TARGET]);
     let err = show(&o.stderr);
     let missed: Vec<&String> = fsyms.iter().filter(|s| !err.contains(&format!("error: `{s}` is"))).collect();
     if o.status.code() != Some(1) || !missed.is_empty() {
@@ -1866,7 +1936,7 @@ ok    sees_arguments
         problems.borrow_mut().push(format!("broken.kl: expected klc's error and status 1, got {:?}:\n{}{}", broken.2, broken.0, broken.1));
     }
     let bad = run(".", &["failing.kl", "--target", "klausscpu-linux"]);
-    if bad.2 != Some(2) || !bad.1.contains("`test` runs the tests, so it builds for this machine (x86_64-linux) or for bare metal") {
+    if bad.2 != Some(2) || !bad.1.contains(&format!("`test` runs the tests, so it builds for this machine ({HOST_TARGET}) or for bare metal")) {
         problems.borrow_mut().push(format!("--target klausscpu-linux on the PC: expected a usage error, got {:?}:\n{}", bad.2, bad.1));
     }
     if baremetal {
@@ -2273,7 +2343,9 @@ fn deep_nesting(out_dir: &Path) -> Result<(), String> {
     // crash.
     let hello = dir.join("ulimit_hello.kl");
     std::fs::write(&hello, "fn main() {\n    print(\"hello\\n\");\n}\n").unwrap();
-    for lim in ["250000", "300000", "1000000"] {
+    // (macOS has no such limit.)
+    let limits: &[&str] = if cfg!(target_os = "macos") { &[] } else { &["250000", "300000", "1000000"] };
+    for lim in limits {
         let klc = |f: &Path| Command::new("sh").args(["-c", "ulimit -v $0 && exec \"$@\"", lim, klc_path(), "build", "--emit-ll", "-o", "-"]).arg(f).output().expect("sh runs");
         let o = klc(&hello);
         if !o.status.success() {
@@ -2310,7 +2382,7 @@ fn deep_nesting(out_dir: &Path) -> Result<(), String> {
 fn global_repeat_memory(out_dir: &Path) -> Result<(), String> {
     let f = out_dir.join("global_repeat_memory.kl");
     std::fs::write(&f, "var G: [16777216]u8 = [1; 16777216];\nfn main() { print(G[5], \"\\n\"); }\n").map_err(|e| e.to_string())?;
-    let o = output_within(Command::new("sh").args(["-c", "ulimit -v 900000; exec \"$0\" build \"$1\" --target x86_64-linux --emit-ll -o /dev/null", klc_path(), f.to_str().unwrap()]), FAIL_TIMEOUT)?;
+    let o = output_within(Command::new("sh").args(["-c", if cfg!(target_os = "macos") { "exec \"$0\" build \"$1\" --target x86_64-linux --emit-ll -o /dev/null" } else { "ulimit -v 900000; exec \"$0\" build \"$1\" --target x86_64-linux --emit-ll -o /dev/null" }, klc_path(), f.to_str().unwrap()]), FAIL_TIMEOUT)?;
     if !o.status.success() {
         return Err(format!("status {:?}\n{}", o.status.code(), show(&o.stderr)));
     }
@@ -2537,7 +2609,7 @@ fn nested_instances(out_dir: &Path) -> Result<(), String> {
     std::fs::write(&f, src).map_err(|e| e.to_string())?;
     let exe = out_dir.join("nested_instances");
     let start = std::time::Instant::now();
-    let o = output_within(Command::new(KLC).args(["build", f.to_str().unwrap(), "--target", "x86_64-linux", "-o", exe.to_str().unwrap()]), FAIL_TIMEOUT)?;
+    let o = output_within(Command::new(KLC).args(["build", f.to_str().unwrap(), "--target", HOST_TARGET, "-o", exe.to_str().unwrap()]), FAIL_TIMEOUT)?;
     if !o.status.success() {
         return Err(format!("klc refused it:\n{}", show(&o.stderr)));
     }
@@ -2733,7 +2805,15 @@ fn main() {
     for (dir, path) in programs {
         for p in kl_files(&path, &filter) {
             let name = if dir.is_empty() { file_name(&p) } else { format!("{dir}/{}", file_name(&p)) };
+            if let Some(why) = skipped_here(&name) {
+                println!("skip  {name}: {why}");
+                continue;
+            }
             let exp = parse_expect(&std::fs::read_to_string(&p).unwrap());
+            if cfg!(target_os = "macos") && exp.flags.join(" ").contains("--mmio linux") {
+                println!("skip  {name}: --mmio linux is Linux's klausscpu-mmio driver");
+                continue;
+            }
             let targets = exp.targets.unwrap_or_else(|| ["x86", "linux", "baremetal"].map(String::from).to_vec());
             let on = |t: &str| targets.iter().any(|x| x == t);
             if let Some(kname) = exp.klc_test.clone() {
@@ -2957,16 +3037,24 @@ fn main() {
             jobs.push((format!("klc doc: every program of tests and examples, part {}", k + 1), Box::new(move || doc::every_program(&d, &files))));
         }
     }
-    if filter.is_none() {
+    if filter.as_ref().is_none_or(|f| "klc on the board (KLC_HOST)".contains(f.as_str())) {
         jobs.push(("klc on the board (KLC_HOST)".into(), Box::new(board_host)));
+    }
+    if filter.is_none() {
         jobs.push(("C files and -l on klc's command line".into(), Box::new(c_files_cli)));
         jobs.push(("klc dump-ast, the oracle of klk's front end (SH1)".into(), Box::new(dump_ast_cli)));
         jobs.push(("README.md's programs compile".into(), Box::new(readme_programs)));
         jobs.push(("klc build --lib doesn't replace a header it didn't write".into(), Box::new(lib_header_cli)));
-        if debug::available() {
-            jobs.push(("export fn can't take a C library name the runtime or f64 code calls".into(), Box::new(runtime_symbols_reserved)));
+    }
+    if filter.as_ref().is_none_or(|f| "export fn and the runtime's C names".contains(f.as_str())) && (debug::available() || cfg!(target_os = "macos")) {
+        jobs.push(("export fn can't take a C library name the runtime or f64 code calls".into(), Box::new(runtime_symbols_reserved)));
+    }
+    if filter.is_none() {
+        if cfg!(target_os = "macos") {
+            println!("skip  the Linux runtime against a fake driver (Linux only)");
+        } else {
+            jobs.push(("the Linux runtime against a fake driver".into(), Box::new(linux_backend)));
         }
-        jobs.push(("the Linux runtime against a fake driver".into(), Box::new(linux_backend)));
         jobs.push(("the runtime and the host system (tests/rt/host.c)".into(), Box::new(runtime_host)));
         if sibling("klaussCPU/MMIO_MAP.md").exists() {
             jobs.push(("lib/board.kl is current".into(), Box::new(board_kl_current)));
@@ -2976,8 +3064,15 @@ fn main() {
             jobs.push(("lib/board.kl linux = the driver's whitelist".into(), Box::new(board_kl_whitelist)));
         }
     }
+    if filter.as_ref().is_none_or(|f| "the C ABI (tests/abi/abi.py)".contains(f.as_str())) {
+        jobs.push(("the C ABI against this machine's C compiler (tests/abi/abi.py)".into(), Box::new(c_abi)));
+    }
     for p in kl_files(&root.join("fail"), &filter) {
         let name = format!("fail/{}", file_name(&p));
+        if let Some(why) = skipped_here(&name) {
+            println!("skip  {name}: {why}");
+            continue;
+        }
         let d = out_dir.clone();
         jobs.push((name, Box::new(move || fail_test(&p, &d))));
     }

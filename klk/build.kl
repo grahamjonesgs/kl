@@ -371,6 +371,9 @@ fn no_apple_tools() -> str<'static> {
     ""
 }
 
+/// The rest of `run_clang`'s message on a Mac without the KlaussCPU toolchain.
+let NO_KLAUSSCPU_ON_MAC: str = "\n  `klc build` makes a program for the board's Linux (klausscpu-linux) on every machine, a Mac too, unless --target names another\n  for this Mac: `klc build --target arm64-macos` (`klc run` and `klc test` build for it by themselves)\n  for the board: put the klausscpu-runtime and klausscpu-llvm checkouts beside kl's, or set KLC_KLAUSSCPU_CLANG";
+
 /// Run a hosted build's clang (for `target`); an error names it.
 fn run_clang(cmd: process.Command, clang: str, target: str) -> Result<(), String> {
     match cmd.status() {
@@ -388,7 +391,9 @@ fn run_clang(cmd: process.Command, clang: str, target: str) -> Result<(), String
                 } else if is_macos(target) {
                     hint = if os.getenv("KLC_CLANG").is_some() { " (KLC_CLANG names it)" } else { " (klc on a Mac runs Apple's clang: `xcode-select --install` installs it; or set KLC_CLANG)" };
                 } else if on_mac() {
-                    return Err(format("klc: can't run ", clang, ": ", io_text(e), " (it builds for ", target, "; a program for this Mac is built with `--target arm64-macos`)"));
+                    // (The default target is the board's on every machine, so a plain `klc build`
+                    // on a Mac without the KlaussCPU toolchain ends here.)
+                    return Err(format("klc: there is no KlaussCPU clang at ", clang, NO_KLAUSSCPU_ON_MAC));
                 } else {
                     hint = no_checkout_hint(clang);
                 }

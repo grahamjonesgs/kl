@@ -4,11 +4,11 @@
 #   bootstrap/reseed.sh --with KLC
 #
 # KLC (build/klc, which bootstrap/build.sh built from this tree; seed 1 was made with the Rust klc
-# of its own commit, git tag seed-1, before h2 removed it) writes klk/main.kl's IR at x86_64-linux and
-# klausscpu-linux (`build --emit-ll`, from the repository root). Each is turned into bitcode by its
-# LLVM's llvm-as (the host clang's for x86_64-linux, which the build's clang must read;
-# klausscpu-llvm's for klausscpu-linux, the board's clang); the two, x86_64-linux's first, are
-# compressed (xz -9e) together into bootstrap/klc-seed.bc.xz, runtime/klrt.c into
+# of its own commit, git tag seed-1, before h2 removed it) writes klk/main.kl's IR at x86_64-linux,
+# klausscpu-linux and arm64-macos (`build --emit-ll`, from the repository root). Each is turned into
+# bitcode by its LLVM's llvm-as (the host clang's for x86_64-linux and arm64-macos, which the
+# build's clang must read, on a Mac Apple's; klausscpu-llvm's for klausscpu-linux, the board's
+# clang); the three, x86_64-linux's first, are compressed (xz -9e) together into bootstrap/klc-seed.bc.xz, runtime/klrt.c into
 # bootstrap/klrt.c.xz, and an entry is added to bootstrap/SEED: the source commit (HEAD, whose
 # klk/, lib/ and runtime/ must be committed), the previous seed (`seed N-1`), the
 # LLVMs (each llvm-as's version, its `llvm-as-T` line: build.sh's llvm_ver; the host's package;
@@ -27,6 +27,7 @@
 set -u
 cd "$(dirname "$0")/.." || exit 2
 REPO=$PWD
+. bootstrap/host.sh || exit 2
 KLC=
 while [ $# -gt 0 ]; do
     case "$1" in
@@ -36,6 +37,7 @@ while [ $# -gt 0 ]; do
     shift
 done
 die() { echo "reseed: $*" >&2; exit 1; }
+[ "$HOST" = x86_64-linux ] || die "runs on x86_64 Linux: it needs an LLVM's llvm-as for each target (a Mac's part is made there too: the IR doesn't depend on where klc runs)"
 [ -n "$KLC" ] || die "--with KLC is needed"
 [ -z "$(git status --porcelain -- klk lib runtime)" ] || die "klk/, lib/ or runtime/ have changes: commit them first (the seed names its source commit)"
 # (The source commit's bootstrap/ is the previous seed's chain, which --verify-seed runs there, and
@@ -58,15 +60,16 @@ last=$(awk '$1 == "seed" { n = $2 } END { print n + 0 }' "$SEED")
 n=$((last + 1))
 prev="seed $last"
 [ "$last" -ge 1 ] || die "$SEED has no seed: the chain starts at seed 1 (git tag seed-1)"
-# (Both targets' bitcode in one xz stream, x86_64-linux's first: the two are nearly the same
-# program, so the second costs little; apart, each would be ~11.7 MB.)
+# (Each target's bitcode in one xz stream, x86_64-linux's first: they are nearly the same
+# program, so a further one costs little; apart, each would be ~11.7 MB. xz -9 finds a repetition
+# up to 64 MiB back: the part before is under half of that.)
 declare -A FILE
 off=0
 : > "$W/seed.bc"
-for t in x86_64-linux klausscpu-linux; do
+for t in $(ir_targets .); do
     (ulimit -v 8000000; "$KLC" build --emit-ll --target "$t" klk/main.kl -o "$W/$t.ll") || die "$KLC fails at $t"
-    as=$AS_K
-    [ $t = x86_64-linux ] && as=$AS_X86
+    as=$AS_X86
+    [ $t = klausscpu-linux ] && as=$AS_K
     "$as" "$W/$t.ll" -o "$W/$t.bc" || die "llvm-as fails at $t"
     size=$(wc -c < "$W/$t.bc")
     FILE[$t]="$off $size $(sha256sum < "$W/$t.bc" | cut -d' ' -f1)"
@@ -104,14 +107,17 @@ KCOMMIT=$(git -C "$(dirname "$(readlink -f "$AS_K")")" rev-parse HEAD 2>/dev/nul
     echo "previous $prev"
     echo "llvm-x86_64-linux $(ver "$AS_X86")"
     echo "llvm-klausscpu-linux $(ver "$AS_K")"
+    echo "llvm-arm64-macos $(ver "$AS_X86")"
     echo "llvm-as-x86_64-linux $(llvm_ver "$AS_X86")"
     echo "llvm-as-klausscpu-linux $(llvm_ver "$AS_K")"
+    echo "llvm-as-arm64-macos $(llvm_ver "$AS_X86")"
     package x86_64-linux "$AS_X86"
     package klausscpu-linux "$AS_K"
     echo "klausscpu-llvm $KCOMMIT"
     echo "archive klc-seed.bc.xz $(sha256sum < bootstrap/klc-seed.bc.xz | cut -d' ' -f1)"
     echo "part-x86_64-linux ${FILE[x86_64-linux]}"
     echo "part-klausscpu-linux ${FILE[klausscpu-linux]}"
+    echo "part-arm64-macos ${FILE[arm64-macos]}"
     echo "klrt klrt.c.xz $(sha256sum < runtime/klrt.c | cut -d' ' -f1) $(wc -c < runtime/klrt.c)"
 } >> "$SEED"
 echo "reseed: seed $n written; commit bootstrap/ (and when it is merged: git tag -a seed-$n <its source commit>, git push origin seed-$n)"

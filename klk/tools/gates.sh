@@ -61,6 +61,9 @@
 # caller must (`flock -o ~/.cache/kl-oracle-full.lock`, klk/tools/README.md; refactor_check.py takes
 # the corpus lock when it runs gates.sh). Exit 0 iff every gate run passed; the summary lists each.
 #
+# On a Mac every gate runs too: the stored answers are the PC's, but for tests/expect/arm64-macos.txt
+# and what tests/macos-skip.txt leaves out; the programs run are built for the Mac (§157).
+#
 # DIR/summary.txt (klk/tools/refactor_check.py --from-log DIR reads it; SELF_HOSTING_PLAN §87.6):
 # removed at the start, then written as the run ends, however it ends (an EXIT trap): `gates-summary
 # 2`; `klc K`; the tree judged, taken at the start (klk/tools/treeid.py: `head`, `dirty`,
@@ -70,6 +73,7 @@
 set -u
 cd "$(dirname "$0")/../.." || exit 2
 REPO=$PWD
+. bootstrap/host.sh || exit 2
 K=$REPO/build/klc
 ONLY=
 SKIP=
@@ -90,7 +94,10 @@ while [ $# -gt 0 ]; do
     esac
     shift
 done
-[ -n "$LOG" ] || LOG=$(mktemp -d "$HOME/.cache/kl-gates.XXXXXX") || exit 2
+[ -n "$LOG" ] || LOG=$(mktemp -d "${XDG_CACHE_HOME:-$HOME/.cache}/kl-gates.XXXXXX") || exit 2
+# (A Mac has no KlaussCPU toolchain or emulator: the suite's categories that need them are left out,
+# and counted, as with --allow-skips. SELF_HOSTING_PLAN §157 says what each gate judges there.)
+on_mac && ALLOW_SKIPS=1
 want() {
     { [ -z "$ONLY" ] || [[ $ONLY == *",$1,"* ]]; } && [[ $SKIP != *",$1,"* ]]
 }
@@ -100,8 +107,8 @@ RESULTS=()
 NOTES=()
 FLAGS=()
 [ $QUICK = 1 ] && FLAGS+=(--quick)
-[ -n "$ONLY" ] && FLAGS+=("--only ${ONLY:1:-1}")
-[ -n "$SKIP" ] && FLAGS+=("--skip ${SKIP:1:-1}")
+[ -n "$ONLY" ] && ONLY1=${ONLY#,} && FLAGS+=("--only ${ONLY1%,}")
+[ -n "$SKIP" ] && SKIP1=${SKIP#,} && FLAGS+=("--skip ${SKIP1%,}")
 [ $NO_PROBES = 1 ] && FLAGS+=(--no-probes)
 [ $ALLOW_SKIPS = 1 ] && FLAGS+=(--allow-skips)
 # (The summary: an old one never outlives this run; the tree is taken now, before any gate.)
@@ -191,7 +198,7 @@ build_info() {
         # (The `klc` record is for K itself, which may be named otherwise: the review's MINOR 2.)
         if [ "$b" = klc ]; then f=$K; else f=$d/$b; fi
         rec=$(sed -n "s/^$b \([0-9a-f]\{16\}\)\$/\1/p" "$d/BUILD-INFO")
-        sha=$(sha256sum < "$f" | cut -c1-16)
+        sha=$(sha256 < "$f" | cut -c1-16)
         if [ "$rec" != "$sha" ]; then
             echo "$f isn't the one BUILD-INFO records for $b (sha256 $sha, BUILD-INFO ${rec:-none}): rebuild the pair with bootstrap/build.sh"
             return 1
@@ -237,7 +244,7 @@ props() {
 selfcheck() {
     local pr=()
     [ $PROBES != 0 ] && pr=(--probes "$PROBES")
-    python3 klk/tools/stages.py selfcheck --klk "$K" --guide "$WORK/guide" --jobs "$(nproc)" "${pr[@]}"
+    python3 klk/tools/stages.py selfcheck --klk "$K" --guide "$WORK/guide" --jobs "$(cpus)" ${pr[@]+"${pr[@]}"}
 }
 
 applyfix() {
@@ -247,7 +254,7 @@ applyfix() {
 fixedpoint() {
     local q=()
     [ $QUICK = 1 ] && q=(--quick)
-    klk/tools/fixedpoint.sh --klc "$K" --dumps "${q[@]}" --out "$WORK/fixedpoint"
+    klk/tools/fixedpoint.sh --klc "$K" --dumps ${q[@]+"${q[@]}"} --out "$WORK/fixedpoint"
 }
 
 unittests() {
@@ -269,7 +276,8 @@ suite() {
     # tests count the descriptors a child is given, with one to spare. Only here, so a lock the
     # caller holds through an inherited descriptor is kept for the other gates: the re-check's NIT-R2.)
     (
-        for fd in /proc/$BASHPID/fd/*; do
+        # (/dev/fd: this subshell's own, on Linux and on a Mac.)
+        for fd in /dev/fd/*; do
             fd=${fd##*/}
             [ "$fd" -gt 2 ] 2>/dev/null && eval "exec $fd>&-" 2>/dev/null
         done
@@ -317,7 +325,7 @@ gate unitgold python3 klk/tools/unitgold.py --compiler "$K" --tmp "$WORK/unitgol
 gate unittests unittests
 gate lspgold python3 klk/tools/lspgold.py --compiler "$K" --every $EVERY --tmp "$WORK/lspgold"
 gate lspnocache python3 klk/tools/lspgold.py --compiler "$K" --nocache --every $EVERY --tmp "$WORK/lspnocache"
-gate frozen python3 klk/tools/frozen.py --compiler "$K" --every $EVERY --tmp "$WORK/frozen" "${FROZEN_ARGS[@]}"
+gate frozen python3 klk/tools/frozen.py --compiler "$K" --every $EVERY --tmp "$WORK/frozen" ${FROZEN_ARGS[@]+"${FROZEN_ARGS[@]}"}
 gate selfcheck selfcheck
 gate props props
 gate applyfix applyfix

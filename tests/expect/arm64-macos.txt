@@ -1,0 +1,661 @@
+# A Mac's own expected results: the records of the other files whose answer there is truly the
+# machine's (SELF_HOSTING_PLAN §157). klk/tools/expect.py on a Mac reads them in place of those,
+# and its --update writes here only.
+
+== run tests/run/extern_never_returns/main.kl
+exit 133
+err| before
+err| C returned
+
+== test --doc tests/doc/outcomes/outcomes.kl
+status 1
+out| ok    passes (outcomes.kl:9)
+out| FAIL  no_compile (outcomes.kl:17) (does not compile)
+out|       doctest_1.kl:2:14: error: mismatched types: expected i64, found str
+out|       2 | let y: i64 = "no";
+out|         |              ^^^^
+out|       1 error found
+out|       --- the example as compiled
+out|         1 fn main() {
+out|         2 let y: i64 = "no";
+out|         3 }
+out| FAIL  panics (outcomes.kl:24) (panic at doctest_2.kl:4:9: index out of bounds: the len is 0 but the index is 3)
+out|       before
+out|       panic at doctest_2.kl:4:9: index out of bounds: the len is 0 but the index is 3
+out|       --- the example as compiled
+out|         1 fn main() {
+out|         2 let v: [dyn]i64 = [];
+out|         3 print("before\n");
+out|         4 let x = v[3];
+out|         5 }
+out| FAIL  exits (outcomes.kl:33) (exit status 3)
+out|       bye
+out|       --- the example as compiled
+out|         1 use os;
+out|         2 fn main() {
+out|         3 os.eprint("bye\n");
+out|         4 os.exit(3);
+out|         5 }
+out| FAIL  bad_utf8 (outcomes.kl:42) (exit status 1)
+out|       ��a
+out|       --- the example as compiled
+out|         1 use os;
+out|         2 fn main() {
+out|         3 let b: [3]u8 = [0xff, 0xfe, 'a'];
+out|         4 print(b[..] as str, "\n");
+out|         5 os.exit(1);
+out|         6 }
+out| FAIL  lone_cr (outcomes.kl:52) (exit status 1)
+out|       progress\x0d
+out|       --- the example as compiled
+out|         1 use os;
+out|         2 fn main() {
+out|         3 print("progress\r");
+out|         4 os.exit(1);
+out|         5 }
+out| FAIL  unicode_blank (outcomes.kl:61) (exit status 2)
+out|       --- the example as compiled
+out|         1 use os;
+out|         2 fn main() {
+out|         3 let b: [5]u8 = [0xc2, 0xa0, 0xe3, 0x80, 0x80];
+out|         4 print(b[..] as str, "\n");
+out|         5 os.exit(2);
+out|         6 }
+out| FAIL  sigxcpu (outcomes.kl:71) (killed (signal: 24 (SIGXCPU)))
+out|       --- the example as compiled
+out|         1 extern fn raise(sig: i32) -> i32;
+out|         2 fn main() {
+out|         3 unsafe {
+out|         4     let _ = raise(24);
+out|         5 }
+out|         6 }
+out| FAIL  sigsys (outcomes.kl:81) (killed (signal: 12 (SIGUSR2)))
+out|       --- the example as compiled
+out|         1 extern fn raise(sig: i32) -> i32;
+out|         2 fn main() {
+out|         3 unsafe {
+out|         4     let _ = raise(31);
+out|         5 }
+out|         6 }
+out| FAIL  sigabrt (outcomes.kl:91) (killed (signal: 6 (SIGABRT)))
+out|       --- the example as compiled
+out|         1 extern fn abort();
+out|         2 fn main() {
+out|         3 unsafe {
+out|         4     abort();
+out|         5 }
+out|         6 }
+out| ok    leaks (outcomes.kl:101)
+out| ok    warns (outcomes.kl:110)
+out| FAIL  warns_no_compile (outcomes.kl:119) (does not compile)
+out|       doctest_12.kl:3:31: warning: multiple patterns overlap on their endpoints: this range and one above both match `5`
+out|       3 | let y = match x { 0..=5 => 1, 5..=9 => 2, _ => 3 };
+out|         |                               ^^^^^
+out|         = note: the value goes to the arm above
+out|         = help: if the ranges are meant to be apart, end the one above with `..` (`a..b` leaves out b)
+out|       doctest_12.kl:4:14: error: mismatched types: expected i64, found str
+out|       4 | let z: i64 = "s";
+out|         |              ^^^
+out|       1 error found
+out|       --- the example as compiled
+out|         1 fn main() {
+out|         2 let x: i64 = 5;
+out|         3 let y = match x { 0..=5 => 1, 5..=9 => 2, _ => 3 };
+out|         4 let z: i64 = "s";
+out|         5 }
+out| ok    built_only (outcomes.kl:128) (built, not run)
+out| FAIL  untested (outcomes.kl:152) (panic at doctest_14.kl:2:1: expected)
+out|       panic at doctest_14.kl:2:1: expected
+out|       --- the example as compiled
+out|         1 fn main() {
+out|         2 panic("expected");
+out|         3 }
+out| skip  targets (outcomes.kl:167) (for baremetal, not x86)
+out| ok    targets (outcomes.kl:171)
+out| ok    hoisted (outcomes.kl:178)
+out| FAIL  whole (outcomes.kl:188) (panic at doctest_18.kl:2:5: from main)
+out|       panic at doctest_18.kl:2:5: from main
+out|       --- the example as compiled
+out|         1 fn main() {
+out|         2     panic("from main");
+out|         3 }
+out| ok    helper.twice (helper.kl:5)
+out| 7 passed, 12 failed, 1 skipped
+err| warning: outcomes.kl:148: the fence ```should_panic isn't Kl, so it isn't tested (write ```kl no_run, ```kl ignore or ```text)
+err| warning: outcomes.kl:152: unknown word `should_panic` in the fence's info string `kl,should_panic`: klc test --doc knows no_run, ignore, fragment
+err| warning: outcomes.kl:156: the fence ```compile_fail isn't Kl, so it isn't tested (write ```kl no_run, ```kl ignore or ```text)
+err| warning: outcomes.kl:160: the fence ```norun isn't Kl, so it isn't tested (write ```kl no_run, ```kl ignore or ```text)
+err| doctest_11.kl:3:31: warning: multiple patterns overlap on their endpoints: this range and one above both match `5`
+err| 3 | let y = match x { 0..=5 => 1, 5..=9 => 2, _ => 3 };
+err|   |                               ^^^^^
+err|   = note: the value goes to the arm above
+err|   = help: if the ranges are meant to be apart, end the one above with `..` (`a..b` leaves out b)
+dir unchanged
+
+== test --doc tests/doc/outcomes/outcomes.kl (stray doctest files)
+status 1
+out| ok    passes (outcomes.kl:9)
+out| FAIL  no_compile (outcomes.kl:17) (does not compile)
+out|       doctest_1.kl:2:14: error: mismatched types: expected i64, found str
+out|       2 | let y: i64 = "no";
+out|         |              ^^^^
+out|       1 error found
+out|       --- the example as compiled
+out|         1 fn main() {
+out|         2 let y: i64 = "no";
+out|         3 }
+out| FAIL  panics (outcomes.kl:24) (panic at doctest_2.kl:4:9: index out of bounds: the len is 0 but the index is 3)
+out|       before
+out|       panic at doctest_2.kl:4:9: index out of bounds: the len is 0 but the index is 3
+out|       --- the example as compiled
+out|         1 fn main() {
+out|         2 let v: [dyn]i64 = [];
+out|         3 print("before\n");
+out|         4 let x = v[3];
+out|         5 }
+out| FAIL  exits (outcomes.kl:33) (exit status 3)
+out|       bye
+out|       --- the example as compiled
+out|         1 use os;
+out|         2 fn main() {
+out|         3 os.eprint("bye\n");
+out|         4 os.exit(3);
+out|         5 }
+out| FAIL  bad_utf8 (outcomes.kl:42) (exit status 1)
+out|       ��a
+out|       --- the example as compiled
+out|         1 use os;
+out|         2 fn main() {
+out|         3 let b: [3]u8 = [0xff, 0xfe, 'a'];
+out|         4 print(b[..] as str, "\n");
+out|         5 os.exit(1);
+out|         6 }
+out| FAIL  lone_cr (outcomes.kl:52) (exit status 1)
+out|       progress\x0d
+out|       --- the example as compiled
+out|         1 use os;
+out|         2 fn main() {
+out|         3 print("progress\r");
+out|         4 os.exit(1);
+out|         5 }
+out| FAIL  unicode_blank (outcomes.kl:61) (exit status 2)
+out|       --- the example as compiled
+out|         1 use os;
+out|         2 fn main() {
+out|         3 let b: [5]u8 = [0xc2, 0xa0, 0xe3, 0x80, 0x80];
+out|         4 print(b[..] as str, "\n");
+out|         5 os.exit(2);
+out|         6 }
+out| FAIL  sigxcpu (outcomes.kl:71) (killed (signal: 24 (SIGXCPU)))
+out|       --- the example as compiled
+out|         1 extern fn raise(sig: i32) -> i32;
+out|         2 fn main() {
+out|         3 unsafe {
+out|         4     let _ = raise(24);
+out|         5 }
+out|         6 }
+out| FAIL  sigsys (outcomes.kl:81) (killed (signal: 12 (SIGUSR2)))
+out|       --- the example as compiled
+out|         1 extern fn raise(sig: i32) -> i32;
+out|         2 fn main() {
+out|         3 unsafe {
+out|         4     let _ = raise(31);
+out|         5 }
+out|         6 }
+out| FAIL  sigabrt (outcomes.kl:91) (killed (signal: 6 (SIGABRT)))
+out|       --- the example as compiled
+out|         1 extern fn abort();
+out|         2 fn main() {
+out|         3 unsafe {
+out|         4     abort();
+out|         5 }
+out|         6 }
+out| ok    leaks (outcomes.kl:101)
+out| ok    warns (outcomes.kl:110)
+out| FAIL  warns_no_compile (outcomes.kl:119) (does not compile)
+out|       doctest_12.kl:3:31: warning: multiple patterns overlap on their endpoints: this range and one above both match `5`
+out|       3 | let y = match x { 0..=5 => 1, 5..=9 => 2, _ => 3 };
+out|         |                               ^^^^^
+out|         = note: the value goes to the arm above
+out|         = help: if the ranges are meant to be apart, end the one above with `..` (`a..b` leaves out b)
+out|       doctest_12.kl:4:14: error: mismatched types: expected i64, found str
+out|       4 | let z: i64 = "s";
+out|         |              ^^^
+out|       1 error found
+out|       --- the example as compiled
+out|         1 fn main() {
+out|         2 let x: i64 = 5;
+out|         3 let y = match x { 0..=5 => 1, 5..=9 => 2, _ => 3 };
+out|         4 let z: i64 = "s";
+out|         5 }
+out| ok    built_only (outcomes.kl:128) (built, not run)
+out| FAIL  untested (outcomes.kl:152) (panic at doctest_14.kl:2:1: expected)
+out|       panic at doctest_14.kl:2:1: expected
+out|       --- the example as compiled
+out|         1 fn main() {
+out|         2 panic("expected");
+out|         3 }
+out| skip  targets (outcomes.kl:167) (for baremetal, not x86)
+out| ok    targets (outcomes.kl:171)
+out| ok    hoisted (outcomes.kl:178)
+out| FAIL  whole (outcomes.kl:188) (panic at doctest_18.kl:2:5: from main)
+out|       panic at doctest_18.kl:2:5: from main
+out|       --- the example as compiled
+out|         1 fn main() {
+out|         2     panic("from main");
+out|         3 }
+out| ok    helper.twice (helper.kl:5)
+out| 7 passed, 12 failed, 1 skipped
+err| warning: outcomes.kl:148: the fence ```should_panic isn't Kl, so it isn't tested (write ```kl no_run, ```kl ignore or ```text)
+err| warning: outcomes.kl:152: unknown word `should_panic` in the fence's info string `kl,should_panic`: klc test --doc knows no_run, ignore, fragment
+err| warning: outcomes.kl:156: the fence ```compile_fail isn't Kl, so it isn't tested (write ```kl no_run, ```kl ignore or ```text)
+err| warning: outcomes.kl:160: the fence ```norun isn't Kl, so it isn't tested (write ```kl no_run, ```kl ignore or ```text)
+err| doctest_11.kl:3:31: warning: multiple patterns overlap on their endpoints: this range and one above both match `5`
+err| 3 | let y = match x { 0..=5 => 1, 5..=9 => 2, _ => 3 };
+err|   |                               ^^^^^
+err|   = note: the value goes to the arm above
+err|   = help: if the ranges are meant to be apart, end the one above with `..` (`a..b` leaves out b)
+dir unchanged
+
+== test --doc tests/doc/outcomes/outcomes.kl --checked
+status 1
+out| ok    passes (outcomes.kl:9)
+out| FAIL  no_compile (outcomes.kl:17) (does not compile)
+out|       doctest_1.kl:2:14: error: mismatched types: expected i64, found str
+out|       2 | let y: i64 = "no";
+out|         |              ^^^^
+out|       1 error found
+out|       --- the example as compiled
+out|         1 fn main() {
+out|         2 let y: i64 = "no";
+out|         3 }
+out| FAIL  panics (outcomes.kl:24) (panic at doctest_2.kl:4:9: index out of bounds: the len is 0 but the index is 3)
+out|       before
+out|       panic at doctest_2.kl:4:9: index out of bounds: the len is 0 but the index is 3
+out|       leak check: 0 allocations outstanding (0 allocated, 0 freed)
+out|       --- the example as compiled
+out|         1 fn main() {
+out|         2 let v: [dyn]i64 = [];
+out|         3 print("before\n");
+out|         4 let x = v[3];
+out|         5 }
+out| FAIL  exits (outcomes.kl:33) (exit status 3)
+out|       bye
+out|       leak check: 0 allocations outstanding (0 allocated, 0 freed)
+out|       --- the example as compiled
+out|         1 use os;
+out|         2 fn main() {
+out|         3 os.eprint("bye\n");
+out|         4 os.exit(3);
+out|         5 }
+out| FAIL  bad_utf8 (outcomes.kl:42) (exit status 1)
+out|       ��a
+out|       leak check: 0 allocations outstanding (0 allocated, 0 freed)
+out|       --- the example as compiled
+out|         1 use os;
+out|         2 fn main() {
+out|         3 let b: [3]u8 = [0xff, 0xfe, 'a'];
+out|         4 print(b[..] as str, "\n");
+out|         5 os.exit(1);
+out|         6 }
+out| FAIL  lone_cr (outcomes.kl:52) (exit status 1)
+out|       progress\x0dleak check: 0 allocations outstanding (0 allocated, 0 freed)
+out|       --- the example as compiled
+out|         1 use os;
+out|         2 fn main() {
+out|         3 print("progress\r");
+out|         4 os.exit(1);
+out|         5 }
+out| FAIL  unicode_blank (outcomes.kl:61) (exit status 2)
+out|        　
+out|       leak check: 0 allocations outstanding (0 allocated, 0 freed)
+out|       --- the example as compiled
+out|         1 use os;
+out|         2 fn main() {
+out|         3 let b: [5]u8 = [0xc2, 0xa0, 0xe3, 0x80, 0x80];
+out|         4 print(b[..] as str, "\n");
+out|         5 os.exit(2);
+out|         6 }
+out| FAIL  sigxcpu (outcomes.kl:71) (killed (signal: 24 (SIGXCPU)))
+out|       --- the example as compiled
+out|         1 extern fn raise(sig: i32) -> i32;
+out|         2 fn main() {
+out|         3 unsafe {
+out|         4     let _ = raise(24);
+out|         5 }
+out|         6 }
+out| FAIL  sigsys (outcomes.kl:81) (killed (signal: 12 (SIGUSR2)))
+out|       --- the example as compiled
+out|         1 extern fn raise(sig: i32) -> i32;
+out|         2 fn main() {
+out|         3 unsafe {
+out|         4     let _ = raise(31);
+out|         5 }
+out|         6 }
+out| FAIL  sigabrt (outcomes.kl:91) (killed (signal: 6 (SIGABRT)))
+out|       --- the example as compiled
+out|         1 extern fn abort();
+out|         2 fn main() {
+out|         3 unsafe {
+out|         4     abort();
+out|         5 }
+out|         6 }
+out| FAIL  leaks (outcomes.kl:101) (leak check: 1 allocations outstanding (1 allocated, 0 freed))
+out|       leak check: 1 allocations outstanding (1 allocated, 0 freed)
+out|       --- the example as compiled
+out|         1 fn main() {
+out|         2 var v: [dyn]i64 = [];
+out|         3 v.push(1);
+out|         4 forget(v);
+out|         5 }
+out| ok    warns (outcomes.kl:110)
+out| FAIL  warns_no_compile (outcomes.kl:119) (does not compile)
+out|       doctest_12.kl:3:31: warning: multiple patterns overlap on their endpoints: this range and one above both match `5`
+out|       3 | let y = match x { 0..=5 => 1, 5..=9 => 2, _ => 3 };
+out|         |                               ^^^^^
+out|         = note: the value goes to the arm above
+out|         = help: if the ranges are meant to be apart, end the one above with `..` (`a..b` leaves out b)
+out|       doctest_12.kl:4:14: error: mismatched types: expected i64, found str
+out|       4 | let z: i64 = "s";
+out|         |              ^^^
+out|       1 error found
+out|       --- the example as compiled
+out|         1 fn main() {
+out|         2 let x: i64 = 5;
+out|         3 let y = match x { 0..=5 => 1, 5..=9 => 2, _ => 3 };
+out|         4 let z: i64 = "s";
+out|         5 }
+out| ok    built_only (outcomes.kl:128) (built, not run)
+out| FAIL  untested (outcomes.kl:152) (panic at doctest_14.kl:2:1: expected)
+out|       panic at doctest_14.kl:2:1: expected
+out|       leak check: 0 allocations outstanding (0 allocated, 0 freed)
+out|       --- the example as compiled
+out|         1 fn main() {
+out|         2 panic("expected");
+out|         3 }
+out| skip  targets (outcomes.kl:167) (for baremetal, not x86)
+out| ok    targets (outcomes.kl:171)
+out| ok    hoisted (outcomes.kl:178)
+out| FAIL  whole (outcomes.kl:188) (panic at doctest_18.kl:2:5: from main)
+out|       panic at doctest_18.kl:2:5: from main
+out|       leak check: 0 allocations outstanding (0 allocated, 0 freed)
+out|       --- the example as compiled
+out|         1 fn main() {
+out|         2     panic("from main");
+out|         3 }
+out| ok    helper.twice (helper.kl:5)
+out| 6 passed, 13 failed, 1 skipped
+err| warning: outcomes.kl:148: the fence ```should_panic isn't Kl, so it isn't tested (write ```kl no_run, ```kl ignore or ```text)
+err| warning: outcomes.kl:152: unknown word `should_panic` in the fence's info string `kl,should_panic`: klc test --doc knows no_run, ignore, fragment
+err| warning: outcomes.kl:156: the fence ```compile_fail isn't Kl, so it isn't tested (write ```kl no_run, ```kl ignore or ```text)
+err| warning: outcomes.kl:160: the fence ```norun isn't Kl, so it isn't tested (write ```kl no_run, ```kl ignore or ```text)
+err| doctest_11.kl:3:31: warning: multiple patterns overlap on their endpoints: this range and one above both match `5`
+err| 3 | let y = match x { 0..=5 => 1, 5..=9 => 2, _ => 3 };
+err|   |                               ^^^^^
+err|   = note: the value goes to the arm above
+err|   = help: if the ranges are meant to be apart, end the one above with `..` (`a..b` leaves out b)
+dir unchanged
+
+== test --doc tests/doc/outcomes/outcomes.kl --leak-check
+status 1
+out| ok    passes (outcomes.kl:9)
+out| FAIL  no_compile (outcomes.kl:17) (does not compile)
+out|       doctest_1.kl:2:14: error: mismatched types: expected i64, found str
+out|       2 | let y: i64 = "no";
+out|         |              ^^^^
+out|       1 error found
+out|       --- the example as compiled
+out|         1 fn main() {
+out|         2 let y: i64 = "no";
+out|         3 }
+out| FAIL  panics (outcomes.kl:24) (panic at doctest_2.kl:4:9: index out of bounds: the len is 0 but the index is 3)
+out|       before
+out|       panic at doctest_2.kl:4:9: index out of bounds: the len is 0 but the index is 3
+out|       leak check: 0 allocations outstanding (0 allocated, 0 freed)
+out|       --- the example as compiled
+out|         1 fn main() {
+out|         2 let v: [dyn]i64 = [];
+out|         3 print("before\n");
+out|         4 let x = v[3];
+out|         5 }
+out| FAIL  exits (outcomes.kl:33) (exit status 3)
+out|       bye
+out|       leak check: 0 allocations outstanding (0 allocated, 0 freed)
+out|       --- the example as compiled
+out|         1 use os;
+out|         2 fn main() {
+out|         3 os.eprint("bye\n");
+out|         4 os.exit(3);
+out|         5 }
+out| FAIL  bad_utf8 (outcomes.kl:42) (exit status 1)
+out|       ��a
+out|       leak check: 0 allocations outstanding (0 allocated, 0 freed)
+out|       --- the example as compiled
+out|         1 use os;
+out|         2 fn main() {
+out|         3 let b: [3]u8 = [0xff, 0xfe, 'a'];
+out|         4 print(b[..] as str, "\n");
+out|         5 os.exit(1);
+out|         6 }
+out| FAIL  lone_cr (outcomes.kl:52) (exit status 1)
+out|       progress\x0dleak check: 0 allocations outstanding (0 allocated, 0 freed)
+out|       --- the example as compiled
+out|         1 use os;
+out|         2 fn main() {
+out|         3 print("progress\r");
+out|         4 os.exit(1);
+out|         5 }
+out| FAIL  unicode_blank (outcomes.kl:61) (exit status 2)
+out|        　
+out|       leak check: 0 allocations outstanding (0 allocated, 0 freed)
+out|       --- the example as compiled
+out|         1 use os;
+out|         2 fn main() {
+out|         3 let b: [5]u8 = [0xc2, 0xa0, 0xe3, 0x80, 0x80];
+out|         4 print(b[..] as str, "\n");
+out|         5 os.exit(2);
+out|         6 }
+out| FAIL  sigxcpu (outcomes.kl:71) (killed (signal: 24 (SIGXCPU)))
+out|       --- the example as compiled
+out|         1 extern fn raise(sig: i32) -> i32;
+out|         2 fn main() {
+out|         3 unsafe {
+out|         4     let _ = raise(24);
+out|         5 }
+out|         6 }
+out| FAIL  sigsys (outcomes.kl:81) (killed (signal: 12 (SIGUSR2)))
+out|       --- the example as compiled
+out|         1 extern fn raise(sig: i32) -> i32;
+out|         2 fn main() {
+out|         3 unsafe {
+out|         4     let _ = raise(31);
+out|         5 }
+out|         6 }
+out| FAIL  sigabrt (outcomes.kl:91) (killed (signal: 6 (SIGABRT)))
+out|       --- the example as compiled
+out|         1 extern fn abort();
+out|         2 fn main() {
+out|         3 unsafe {
+out|         4     abort();
+out|         5 }
+out|         6 }
+out| FAIL  leaks (outcomes.kl:101) (leak check: 1 allocations outstanding (1 allocated, 0 freed))
+out|       leak check: 1 allocations outstanding (1 allocated, 0 freed)
+out|       --- the example as compiled
+out|         1 fn main() {
+out|         2 var v: [dyn]i64 = [];
+out|         3 v.push(1);
+out|         4 forget(v);
+out|         5 }
+out| ok    warns (outcomes.kl:110)
+out| FAIL  warns_no_compile (outcomes.kl:119) (does not compile)
+out|       doctest_12.kl:3:31: warning: multiple patterns overlap on their endpoints: this range and one above both match `5`
+out|       3 | let y = match x { 0..=5 => 1, 5..=9 => 2, _ => 3 };
+out|         |                               ^^^^^
+out|         = note: the value goes to the arm above
+out|         = help: if the ranges are meant to be apart, end the one above with `..` (`a..b` leaves out b)
+out|       doctest_12.kl:4:14: error: mismatched types: expected i64, found str
+out|       4 | let z: i64 = "s";
+out|         |              ^^^
+out|       1 error found
+out|       --- the example as compiled
+out|         1 fn main() {
+out|         2 let x: i64 = 5;
+out|         3 let y = match x { 0..=5 => 1, 5..=9 => 2, _ => 3 };
+out|         4 let z: i64 = "s";
+out|         5 }
+out| ok    built_only (outcomes.kl:128) (built, not run)
+out| FAIL  untested (outcomes.kl:152) (panic at doctest_14.kl:2:1: expected)
+out|       panic at doctest_14.kl:2:1: expected
+out|       leak check: 0 allocations outstanding (0 allocated, 0 freed)
+out|       --- the example as compiled
+out|         1 fn main() {
+out|         2 panic("expected");
+out|         3 }
+out| skip  targets (outcomes.kl:167) (for baremetal, not x86)
+out| ok    targets (outcomes.kl:171)
+out| ok    hoisted (outcomes.kl:178)
+out| FAIL  whole (outcomes.kl:188) (panic at doctest_18.kl:2:5: from main)
+out|       panic at doctest_18.kl:2:5: from main
+out|       leak check: 0 allocations outstanding (0 allocated, 0 freed)
+out|       --- the example as compiled
+out|         1 fn main() {
+out|         2     panic("from main");
+out|         3 }
+out| ok    helper.twice (helper.kl:5)
+out| 6 passed, 13 failed, 1 skipped
+err| warning: outcomes.kl:148: the fence ```should_panic isn't Kl, so it isn't tested (write ```kl no_run, ```kl ignore or ```text)
+err| warning: outcomes.kl:152: unknown word `should_panic` in the fence's info string `kl,should_panic`: klc test --doc knows no_run, ignore, fragment
+err| warning: outcomes.kl:156: the fence ```compile_fail isn't Kl, so it isn't tested (write ```kl no_run, ```kl ignore or ```text)
+err| warning: outcomes.kl:160: the fence ```norun isn't Kl, so it isn't tested (write ```kl no_run, ```kl ignore or ```text)
+err| doctest_11.kl:3:31: warning: multiple patterns overlap on their endpoints: this range and one above both match `5`
+err| 3 | let y = match x { 0..=5 => 1, 5..=9 => 2, _ => 3 };
+err|   |                               ^^^^^
+err|   = note: the value goes to the arm above
+err|   = help: if the ranges are meant to be apart, end the one above with `..` (`a..b` leaves out b)
+dir unchanged
+
+== test --doc tests/doc/outcomes/outcomes.kl --mmio mock
+status 1
+out| ok    passes (outcomes.kl:9)
+out| FAIL  no_compile (outcomes.kl:17) (does not compile)
+out|       doctest_1.kl:2:14: error: mismatched types: expected i64, found str
+out|       2 | let y: i64 = "no";
+out|         |              ^^^^
+out|       1 error found
+out|       --- the example as compiled
+out|         1 fn main() {
+out|         2 let y: i64 = "no";
+out|         3 }
+out| FAIL  panics (outcomes.kl:24) (panic at doctest_2.kl:4:9: index out of bounds: the len is 0 but the index is 3)
+out|       before
+out|       panic at doctest_2.kl:4:9: index out of bounds: the len is 0 but the index is 3
+out|       --- the example as compiled
+out|         1 fn main() {
+out|         2 let v: [dyn]i64 = [];
+out|         3 print("before\n");
+out|         4 let x = v[3];
+out|         5 }
+out| FAIL  exits (outcomes.kl:33) (exit status 3)
+out|       bye
+out|       --- the example as compiled
+out|         1 use os;
+out|         2 fn main() {
+out|         3 os.eprint("bye\n");
+out|         4 os.exit(3);
+out|         5 }
+out| FAIL  bad_utf8 (outcomes.kl:42) (exit status 1)
+out|       ��a
+out|       --- the example as compiled
+out|         1 use os;
+out|         2 fn main() {
+out|         3 let b: [3]u8 = [0xff, 0xfe, 'a'];
+out|         4 print(b[..] as str, "\n");
+out|         5 os.exit(1);
+out|         6 }
+out| FAIL  lone_cr (outcomes.kl:52) (exit status 1)
+out|       progress\x0d
+out|       --- the example as compiled
+out|         1 use os;
+out|         2 fn main() {
+out|         3 print("progress\r");
+out|         4 os.exit(1);
+out|         5 }
+out| FAIL  unicode_blank (outcomes.kl:61) (exit status 2)
+out|       --- the example as compiled
+out|         1 use os;
+out|         2 fn main() {
+out|         3 let b: [5]u8 = [0xc2, 0xa0, 0xe3, 0x80, 0x80];
+out|         4 print(b[..] as str, "\n");
+out|         5 os.exit(2);
+out|         6 }
+out| FAIL  sigxcpu (outcomes.kl:71) (killed (signal: 24 (SIGXCPU)))
+out|       --- the example as compiled
+out|         1 extern fn raise(sig: i32) -> i32;
+out|         2 fn main() {
+out|         3 unsafe {
+out|         4     let _ = raise(24);
+out|         5 }
+out|         6 }
+out| FAIL  sigsys (outcomes.kl:81) (killed (signal: 12 (SIGUSR2)))
+out|       --- the example as compiled
+out|         1 extern fn raise(sig: i32) -> i32;
+out|         2 fn main() {
+out|         3 unsafe {
+out|         4     let _ = raise(31);
+out|         5 }
+out|         6 }
+out| FAIL  sigabrt (outcomes.kl:91) (killed (signal: 6 (SIGABRT)))
+out|       --- the example as compiled
+out|         1 extern fn abort();
+out|         2 fn main() {
+out|         3 unsafe {
+out|         4     abort();
+out|         5 }
+out|         6 }
+out| ok    leaks (outcomes.kl:101)
+out| ok    warns (outcomes.kl:110)
+out| FAIL  warns_no_compile (outcomes.kl:119) (does not compile)
+out|       doctest_12.kl:3:31: warning: multiple patterns overlap on their endpoints: this range and one above both match `5`
+out|       3 | let y = match x { 0..=5 => 1, 5..=9 => 2, _ => 3 };
+out|         |                               ^^^^^
+out|         = note: the value goes to the arm above
+out|         = help: if the ranges are meant to be apart, end the one above with `..` (`a..b` leaves out b)
+out|       doctest_12.kl:4:14: error: mismatched types: expected i64, found str
+out|       4 | let z: i64 = "s";
+out|         |              ^^^
+out|       1 error found
+out|       --- the example as compiled
+out|         1 fn main() {
+out|         2 let x: i64 = 5;
+out|         3 let y = match x { 0..=5 => 1, 5..=9 => 2, _ => 3 };
+out|         4 let z: i64 = "s";
+out|         5 }
+out| ok    built_only (outcomes.kl:128) (built, not run)
+out| FAIL  untested (outcomes.kl:152) (panic at doctest_14.kl:2:1: expected)
+out|       panic at doctest_14.kl:2:1: expected
+out|       --- the example as compiled
+out|         1 fn main() {
+out|         2 panic("expected");
+out|         3 }
+out| skip  targets (outcomes.kl:167) (for baremetal, not x86)
+out| ok    targets (outcomes.kl:171)
+out| ok    hoisted (outcomes.kl:178)
+out| FAIL  whole (outcomes.kl:188) (panic at doctest_18.kl:2:5: from main)
+out|       panic at doctest_18.kl:2:5: from main
+out|       --- the example as compiled
+out|         1 fn main() {
+out|         2     panic("from main");
+out|         3 }
+out| ok    helper.twice (helper.kl:5)
+out| 7 passed, 12 failed, 1 skipped
+err| warning: outcomes.kl:148: the fence ```should_panic isn't Kl, so it isn't tested (write ```kl no_run, ```kl ignore or ```text)
+err| warning: outcomes.kl:152: unknown word `should_panic` in the fence's info string `kl,should_panic`: klc test --doc knows no_run, ignore, fragment
+err| warning: outcomes.kl:156: the fence ```compile_fail isn't Kl, so it isn't tested (write ```kl no_run, ```kl ignore or ```text)
+err| warning: outcomes.kl:160: the fence ```norun isn't Kl, so it isn't tested (write ```kl no_run, ```kl ignore or ```text)
+err| doctest_11.kl:3:31: warning: multiple patterns overlap on their endpoints: this range and one above both match `5`
+err| 3 | let y = match x { 0..=5 => 1, 5..=9 => 2, _ => 3 };
+err|   |                               ^^^^^
+err|   = note: the value goes to the arm above
+err|   = help: if the ranges are meant to be apart, end the one above with `..` (`a..b` leaves out b)
+dir unchanged

@@ -47,7 +47,7 @@ klc run hello.kl
 ```
 
 `klc run` builds the program for the machine klc is running on and runs it.
-On your PC that is x86_64 Linux. On the board it is the board's own Linux.
+On your PC that is x86_64 Linux, on a Mac macOS, on the board its own Linux.
 The exit status is the program's: `klc run` passes it on, so a shell can test
 it. Arguments for the program go after `--` (`klc run hello.kl -- one
 two`); chapter 14 shows how a program reads them.

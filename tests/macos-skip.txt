@@ -1,0 +1,6 @@
+# Programs of tests/run and tests/fail that a Mac leaves out: NAME (as the suite prints it), a tab,
+# why. tests/suite.rs and klk/tools/expect.py read it on a Mac only (SELF_HOSTING_PLAN §157).
+fail/modules_clash/main.kl	its files Board.kl and board.kl are one file where names don't differ by case (APFS by default)
+run/cpu_syscall_extern.kl	an unknown system call kills the program on macOS (SIGSYS), and Linux says ENOSYS
+run/os_tempfile.kl	prints /tmp/..'s real path, and macOS's /tmp is a link to private/tmp (tests/libtests/process_tests.kl has the same calls)
+run/os_tempfile_relative_tmpdir.kl	writes in the system's /tmp, not under $TMPDIR

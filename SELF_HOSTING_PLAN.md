@@ -25605,3 +25605,159 @@ The review (0adfddf9): merge after fixes; no blocker, no major.
   missed those uses, and the rename's recheck refused it ("struct `P<A>` has no field `b`").
   lsp_common.kl `same_decl` compares the templates' ids; hover still shows the instance's type.
   In its own commit, with tests/lsp/generic_fields.
+
+## 157. MAC3: the bootstrap and the test tools on a Mac (2026-12-24)
+
+Steps M3 and M4 of the macOS port, on branch mac3 from int19 (which holds §150 to §152). From a clean
+checkout `bootstrap/build.sh` builds klc on a Mac with nothing but Apple's command-line tools, and
+`klk/tools/gates.sh` and the suite run there. README's "klc on a Mac" has the commands.
+
+### 157.1 The seed: a third part, `arm64-macos`
+
+The committed seed is klc's bitcode for x86_64-linux and klausscpu-linux. A Mac can't start from
+either. Its seed part is klc's own IR for `arm64-macos`, emitted on the PC (`klc build --emit-ll
+--target arm64-macos klk/main.kl`) and assembled by the PC's llvm-as, like the other parts:
+
+- **No Mac is needed to make it**, and `bootstrap/build.sh --verify-seed` checks it on the PC as
+  it does the other two: rebuilt from the seed's commit, each part must be the same bytes.
+- **It is ordinary**: the same three lines in SEED (`llvm-`, `llvm-as-`, `part-`), one loop in reseed.sh.
+- **Size**: the parts are nearly the same text, and xz sees that: 11,117,620 → 11,555,868 bytes.
+- **The bitcode's version**: LLVM 21.1.8 writes it; Apple clang 21 (Xcode 27) reads it. A Mac with
+  an older Apple clang may refuse it ("Invalid record", "Unknown attribute"): newer tools are the
+  answer, or a seed made by an older llvm-as.
+
+Rejected: retargeting the x86_64 part (`clang -target arm64-apple-macosx14` over it). M0 did that,
+and it ran; but the IR has x86_64's C ABI in it (`byval` arguments, structs in two registers), Linux's
+constants and no `use os` for macOS. It works only while klc's sources happen to pass nothing that
+differs: nothing checks it. Also rejected: a compiler binary in the repository (it can't be read or
+rebuilt to the same bytes: its signature and SDK differ).
+
+**The committed seed isn't replaced here.** It has no Mac part, so until the reseed planned after
+the language changes, `bootstrap/build.sh` on a Mac stops at once and says so:
+
+    bootstrap: the seed has no arm64-macos part ...
+
+`bootstrap/reseed.sh` (on the PC) makes the three parts from now on. The Mac runs below used a scratch
+seed made by it, committed in a scratch clone only.
+
+### 157.2 The bootstrap
+
+- **bootstrap/host.sh** (new, sourced by build.sh, build-tools.sh, fixedpoint.sh, gates.sh and
+  lint-repo.sh) knows the machine: `HOST`, `ir_targets`, `limit_memory` (nothing on a Mac: macOS
+  has no `ulimit -v`), `sha256`, `unxz_cat` (python3's lzma where there is no xz), `cpus`, `timed`
+  (seconds and peak memory, from GNU time or a Mac's `/usr/bin/time -l`). The scripts run in macOS's
+  bash 3.2, whose `set -u` refuses an empty `"${a[@]}"`.
+- **The fixed point is at three targets** on every machine: IR_b and IR_c of klk/main.kl for
+  x86_64-linux, klausscpu-linux and arm64-macos, their digests in BUILD-INFO (`ir TARGET DIGEST`).
+  So one line tells whether a Mac's klc is the PC's.
+- **fixedpoint.sh** compares two linked compilers without their ad hoc signatures on a Mac (the linker
+  signs with the file's name) and without their `LC_UUID`: two links of one program differ in those
+  16 bytes and nowhere else.
+- **The memory ceiling** (§45.10) is judged on Linux only; a Mac prints its peak.
+
+### 157.3 The default target
+
+The user's decision of 2026-12-23: plain `klc build` means klausscpu-linux on every machine; `klc
+run` and `klc test` use the machine itself. On a Mac without a KlaussCPU clang the build ends with
+
+    klc: there is no KlaussCPU clang at PATH
+      `klc build` makes a program for the board's Linux (klausscpu-linux) on every machine, a Mac too, ...
+      for this Mac: `klc build --target arm64-macos` ...
+      for the board: put the klausscpu-runtime and klausscpu-llvm checkouts beside kl's, or set KLC_KLAUSSCPU_CLANG
+
+The suite's "klc on the board (KLC_HOST)" checks it on the PC too, with KLC_HOST=arm64-macos.
+
+### 157.4 The test tools
+
+- **tests/suite.rs**: `HOST_TARGET` in place of x86_64-linux wherever a program is run. klc's trap
+  is SIGILL on x86_64 and SIGTRAP on arm64, so `// exit: 132` is 133 there. tests/macos-skip.txt
+  lists what a Mac leaves out, each with its reason (4 programs); `--mmio linux` programs are left
+  out by their flag. All are printed (`skip  NAME: why`).
+- **The stored answers.** One set of records. The families that only compile run on a Mac with
+  KLC_HOST=x86_64-linux, so their answers are the PC's to the byte. The families that run programs
+  (run, test, test --doc, lintfix, lintrun) build for the Mac. Where the answer is the machine's own,
+  tests/expect/arm64-macos.txt holds it: 6 records, five of the doc-test outcomes (no core dumped;
+  signal 31 is SIGUSR2 there, SIGSYS on Linux) and one of klc's trap (SIGTRAP for SIGILL). On a Mac
+  `--update` writes that file and no other.
+- **What a Mac lacks** is counted, not passed over: jobs that need the KlaussCPU toolchain (30), a Linux
+  linker (32), or file names that aren't UTF-8 (8; APFS refuses them).
+- **The C ABI test** (tests/abi/abi.py, §150) is a job of the suite (`-- abi`): every shape of value,
+  both ways, for the machine's own ABI (on the PC 2,313 signatures, 126,476 scalars, 35 s).
+- **Library tests made portable** (tests/libtests): the process group from /proc or `ps`, owner ids
+  from `ls -ldn`, a real path that isn't a link on macOS.
+- **Python tools**: /proc's children and command lines by `pgrep` and `ps`; the fixture that stops the
+  language server's worker waits half a second in place of reading its system call. Five lspgold
+  jobs aren't made on a Mac (`NOT_ON_A_MAC` there: one needs /proc, four a file name APFS hasn't).
+
+### 157.5 A runtime fix found by it: `--checked` on macOS
+
+A checked build keeps every block in a table sorted by address, and adds to its end, since malloc's
+addresses mostly grow. macOS's don't: each allocation moved half the table, and
+tests/run/autodrop_list_long.kl (three million blocks; 0.3 s on Linux) didn't end in 100 s. On macOS
+a checked build now cuts its blocks from one 64 GiB reservation, in order (klrt.c `arena_get`; it
+gives nothing back anyway). Linux and bare metal behave as before: the object is the same without
+`--checked`, and with it one store of 0 moved. cabi.kl reserves `mmap` there, the five names Apple's
+clang calls by itself (`__stack_chk_fail` and the like, §152.2), the two it makes of Kl code
+(`memset_pattern16` of a fill loop, `__exp10` of 10.0's `powf`), and `__chkstk_darwin` in a program
+that loads the process family.
+
+### 157.6 Results
+
+At 3481e742. The Mac's checkout was a clean clone of it with a test seed made on the PC (seed 3, with
+the arm64-macos part); `--verify-seed` holds for that seed on the PC, back to the Rust klc.
+
+- **The bootstrap on the Mac:** `bootstrap/build.sh`, 1 min 46 s; the fixed point holds at the three
+  targets and the IR digests are the PC's (x86_64-linux cdaa9a05f46a1e82, klausscpu-linux
+  7c1cd77350802e03, arm64-macos c988a3ffb1636c26).
+
+| Gate | The Mac (all of gates.sh, 50 min) | The PC (the ten asked for) |
+|---|---|---|
+| build-info, corpus, lintrepo, unittests (110), fixedpoint | pass | pass |
+| suite | 10,499 passed, 0 failed; 3 categories skipped | 16,721 passed, 0 failed |
+| expect | 26,137 jobs, 97 differ | 97 differ |
+| lint | 1,700 jobs, 0 differ | 0 differ |
+| lspgold | 5,703 jobs, 40 differ | 5,708 jobs, 40 differ |
+| frozen | 52,713 jobs, 11 differ | 11 differ |
+| lintrun, unitgold, lspnocache | 1 new; 192 of 777 differ; 2 of 1,166 differ | not run |
+| selfcheck, applyfix | pass (10,216 and 3,835 jobs) | not run |
+| props | 21,678 jobs, 6 differ | not run |
+
+The differences of expect, lspgold, frozen, lintrun, unitgold and lspnocache are int19's own, whose
+records aren't stored yet: the same keys and the same new answers as int19's klc gives on the PC,
+line by line. The 6 of props (`rename` in tests/run/fx1_long_local_names.kl: names over 1,000
+characters, shortened in the IR) are the PC's too and older than this branch.
+
+### 157.7 Records
+
+| Kind | Records | Proof |
+|---|---|---|
+| frozen.py's fmtmut: the mutants of tests/libtests/child_tests.kl, fs_tests.kl, process_tests.kl | 3 changed | the inputs were edited; int19's klc, without this branch, gives the same three new answers on them |
+| tests/expect/arm64-macos.txt | 6 new | a Mac's own, read only there; each differs from its common record in the signals named in §157.4 and nowhere else |
+
+### 157.8 Left
+
+- **The reseed** (with `bootstrap/reseed.sh`): a clean checkout of main starts on a Mac only after it.
+- **M5, the editor**: package.json's four target lists, and util.js, debug.js, tasks.js, language.js
+  and extension.js, name x86_64-linux as the host's target.
+- **On a Mac nothing limits a compiler's memory** in the tests: a runaway one would fill the machine.
+
+### 157.9 The review's fixes
+
+- **m1**: tests/fmtunit.rs looks for "internal error" anywhere on stderr again, except in a source line
+  that a syntax error quotes (`5 | TEXT`): one of fuzz_mutations' inputs is refused with the words in its
+  own text, on the PC too. The repository's `klc fmt --check` must exit 1.
+- **m2**: `--verify-seed` compares each seed's `part-` lines with the targets of its source commit
+  (klk/targets.kl there) before any chain work, and stops when one is missing.
+- **m3**: `memset_pattern16` and `__exp10` can't be exported at arm64-macos. The suite's test builds a
+  program of fills and of 10.0's `powf`, and asks that both be called there. Apple clang 21 fills 2, 4, 8
+  and 16-byte elements with memset_pattern16 alone (no memset_pattern4 or 8), at -O1 to -O3.
+- **m4**: README names the macOS and the clang tested, and claims no older one; a failed c0 says
+  which LLVM made the seed and which clang this is.
+- **Nits**: expect.py removes a gone job's common and Mac records in one update; the C ABI job asks for
+  2,000 signatures and 100,000 scalars, and abi.py stops what hangs after 600 s.
+- **n6, the merge with int19**: its `("process", "x86_64-linux")` case of the export test is kept, and
+  fmtunit.rs has the check of m1, which finds what int19's own fix (§153.2) finds and more. The
+  records §157.6 counts as int19's are stored now (§153), and props' 6 are fixed there.
+- **Found, not changed**: at -O1 and above clang makes `bcmp` of a `memcmp` compared with 0, on x86_64 and
+  on KlaussCPU, and cabi.kl doesn't reserve `bcmp`: a program that exports its own takes the place of
+  `==` on strings, without a word. It is older than the Mac work.

@@ -10,12 +10,14 @@
 # (the IR's source_filename), `--target` always given, `ulimit -v 8000000`
 # and the default stack (never raised here: klk raises its own, S1):
 #   0  klc build --emit-ll --target T klk/main.kl           klc-T.ll
-#   1  klc build --target x86_64-linux klk/main.kl          klk1
+#   1  klc build --target HOST klk/main.kl                  klk1
 #   2  klk1 build --pinned ... klk/main.kl          klk2, s2-T.ll
 #   3  klk2 the same                                        klk3, s3-T.ll
-# for T in x86_64-linux and klausscpu-linux. The comparisons, byte for byte:
+# for T in x86_64-linux, klausscpu-linux and arm64-macos; HOST is this machine's target
+# (x86_64-linux, or arm64-macos on a Mac: bootstrap/host.sh). The comparisons, byte for byte:
 #   1. s2-T.ll == klc-T.ll (both T): klk is klc on its own source
-#   2. klk2 == klk1: the same IR and the same clang give the same executable
+#   2. klk2 == klk1: the same IR and the same clang give the same executable (on a Mac but for
+#      the linker's ad hoc signature, which names the file)
 #   3. s3-T.ll == s2-T.ll and klk3 == klk2: the fixed point proper
 # --quick: comparison 1 only (no klk2, no stage 3). The standing gate of
 # every later klk step is `--quick --dumps` (Revision 1, MINOR 2; SH4-2's
@@ -61,7 +63,8 @@
 # at each target must be at most klk/tools/peak-ceiling.txt's (KiB), and
 # stage 2 runs with KLK_PHASES=1 so that klk's `exprs:` line shows the
 # checker gave expressions back (ast.kl `Exprs.release`): "chunks gone 0"
-# (a parser recording bodies out of order turns releasing off) fails. Exit 0 iff
+# (a parser recording bodies out of order turns releasing off) fails. (On a Mac the peak is shown
+# only: macOS counts the pages klk gave back until it needs them.) Exit 0 iff
 # every stage asked for ran and every comparison holds.
 # --out DIR must be new or empty (no output of an earlier run is ever
 # compared); the default is a new directory under ~/.cache (disk, not the
@@ -79,6 +82,9 @@
 set -u
 cd "$(dirname "$0")/../.." || exit 2
 REPO=$PWD
+. bootstrap/host.sh || exit 2
+[ -n "$HOST" ] || { echo "fixedpoint: this machine ($(uname -sm)) is no host of klc's" >&2; exit 2; }
+CACHE=${XDG_CACHE_HOME:-$HOME/.cache}
 KLC=$REPO/build/klc
 KLK1=
 OUT=
@@ -114,7 +120,7 @@ if [ -n "$OUT" ]; then
 fi
 MADE=0
 if [ -z "$OUT" ]; then
-    mkdir -p "$HOME/.cache" && OUT=$(mktemp -d "$HOME/.cache/fixedpoint.XXXXXX") || exit 2
+    mkdir -p "$CACHE" && OUT=$(mktemp -d "$CACHE/fixedpoint.XXXXXX") || exit 2
     MADE=1
 elif [ -n "$(ls -A "$OUT")" ]; then
     echo "fixedpoint: --out $OUT isn't empty (an earlier run's outputs would be compared): give a new directory" >&2
@@ -135,9 +141,8 @@ if ! python3 klk/tools/libpin.py --check; then
     echo "fixedpoint: FAILS (klk/libtext.kl isn't the library's)"
     exit 1
 fi
-if [ $CHECKED = 1 ]; then ulimit -v 24000000; else ulimit -v 8000000; fi
-ulimit -c 0
-TARGETS="x86_64-linux klausscpu-linux"
+if [ $CHECKED = 1 ]; then limit_memory 24000000; else limit_memory 8000000; fi
+TARGETS=$(ir_targets .)
 FAIL=0
 echo "fixedpoint: klc $KLC, out $OUT"
 
@@ -146,7 +151,7 @@ echo "fixedpoint: klc $KLC, out $OUT"
 run() {
     local label=$1
     shift
-    /usr/bin/time -f '%e %M' -o "$OUT/$label.time" timeout --foreground 1800 "$@" > "$OUT/$label.out" 2> "$OUT/$label.err"
+    timed "$OUT/$label.time" 1800 "$@" > "$OUT/$label.out" 2> "$OUT/$label.err"
     local rc=$?
     local t m
     read -r t m < <(tail -n 1 "$OUT/$label.time")
@@ -167,6 +172,34 @@ same() {
     fi
 }
 
+# same_exe NAME A B: byte-equal executables. On a Mac without their signatures and their LC_UUID
+# (16 bytes Apple's linker makes from more than the output's text: two links of the same inputs, in
+# two temporary directories, differ there and nowhere else).
+same_exe() {
+    if on_mac; then
+        local f
+        for f in "$2" "$3"; do
+            cp "$f" "$f.unsigned" && codesign --remove-signature "$f.unsigned" || { echo "  $1: codesign fails on $f"; FAIL=1; return; }
+            python3 - "$f.unsigned" <<'E' || { echo "  $1: $f isn't a 64-bit Mach-O file with one UUID"; FAIL=1; return; }
+import struct, sys
+b = bytearray(open(sys.argv[1], 'rb').read())
+magic, _, _, _, ncmds = struct.unpack_from('<5I', b)
+at, n = 32, 0
+for _ in range(ncmds if magic == 0xfeedfacf else 0):
+    cmd, size = struct.unpack_from('<2I', b, at)
+    if cmd == 0x1b:
+        b[at + 8:at + 24] = bytes(16)
+        n += 1
+    at += size
+open(sys.argv[1], 'wb').write(b)
+sys.exit(n != 1)
+E
+        done
+        set -- "$1" "$2.unsigned" "$3.unsigned"
+    fi
+    same "$@"
+}
+
 # ir_by LABEL KLK: KLK's IR of klk/main.kl at each target, LABEL-T.ll
 # (with KLK_PHASES=1: its lines go to stderr, LABEL-T.err).
 ir_by() {
@@ -183,7 +216,9 @@ ratchet() {
     ceil=$(grep -v '^#' klk/tools/peak-ceiling.txt | head -n 1)
     for t in $TARGETS; do
         read -r _ m < <(tail -n 1 "$OUT/s2-$t.time")
-        if [ "$m" -le "$ceil" ]; then
+        if on_mac; then
+            echo "  peak s2-$t: $m KiB (the ceiling $ceil is Linux's)"
+        elif [ "$m" -le "$ceil" ]; then
             echo "  peak s2-$t: $m KiB, at most $ceil (peak-ceiling.txt)"
         else
             echo "  peak s2-$t: $m KiB, OVER the ceiling $ceil (klk/tools/peak-ceiling.txt; SELF_HOSTING_PLAN §45.7)"
@@ -220,7 +255,7 @@ tools1() {
     if [ -n "$KLK1" ] && [ -x "$(dirname "$KLK1")/klc-tools" ]; then
         cp "$(dirname "$KLK1")/klc-tools" "$OUT/klc-tools"
     elif [ $DUMPS = 1 ]; then
-        run klc-tools1 "$KLC" build --target x86_64-linux klk/tools.kl -o "$OUT/klc-tools"
+        run klc-tools1 "$KLC" build --target "$HOST" klk/tools.kl -o "$OUT/klc-tools"
     else
         ln -s "$(dirname "$KLC")/klc-tools" "$OUT/klc-tools"
     fi
@@ -239,7 +274,7 @@ done
 
 if [ -z "$KLK1" ]; then
     echo "stage 1: klk1 (klc's)"
-    run klk1 "$KLC" build --target x86_64-linux klk/main.kl -o "$OUT/klk1" || { echo "fixedpoint: FAILS (klc can't build klk)"; exit 1; }
+    run klk1 "$KLC" build --target "$HOST" klk/main.kl -o "$OUT/klk1" || { echo "fixedpoint: FAILS (klc can't build klk)"; exit 1; }
     tools1 || { echo "fixedpoint: FAILS (klc can't build klc-tools)"; exit 1; }
     library || { echo "fixedpoint: FAILS (the library check didn't run)"; exit 1; }
 fi
@@ -255,17 +290,17 @@ ratchet
 
 KLK2=
 if [ $QUICK = 0 ]; then
-    run klk2 "$OUT/klk1" build --pinned --target x86_64-linux klk/main.kl -o "$OUT/klk2" && KLK2=$OUT/klk2 || FAIL=1
+    run klk2 "$OUT/klk1" build --pinned --target "$HOST" klk/main.kl -o "$OUT/klk2" && KLK2=$OUT/klk2 || FAIL=1
     echo "comparison 2: klk2 == klk1"
-    same klk2 "$OUT/klk2" "$OUT/klk1"
+    same_exe klk2 "$OUT/klk2" "$OUT/klk1"
     echo "stage 3: klk2 on klk"
     ir_by s3 "$OUT/klk2"
-    run klk3 "$OUT/klk2" build --pinned --target x86_64-linux klk/main.kl -o "$OUT/klk3" || FAIL=1
+    run klk3 "$OUT/klk2" build --pinned --target "$HOST" klk/main.kl -o "$OUT/klk3" || FAIL=1
     echo "comparison 3: s3 == s2, klk3 == klk2"
     for t in $TARGETS; do
         same "s3-$t.ll" "$OUT/s3-$t.ll" "$OUT/s2-$t.ll"
     done
-    same klk3 "$OUT/klk3" "$OUT/klk2"
+    same_exe klk3 "$OUT/klk3" "$OUT/klk2"
 fi
 
 # variant NAME FLAGS...: stage 1 by `klc build FLAGS`, its s2 against klc's.
@@ -273,7 +308,7 @@ variant() {
     local name=$1
     shift
     echo "variant $name: klc build $*"
-    run "klk1$name" "$KLC" build "$@" --target x86_64-linux klk/main.kl -o "$OUT/klk1$name" || { FAIL=1; return; }
+    run "klk1$name" "$KLC" build "$@" --target "$HOST" klk/main.kl -o "$OUT/klk1$name" || { FAIL=1; return; }
     ir_by "s2$name" "$OUT/klk1$name"
     local t
     for t in $TARGETS; do
