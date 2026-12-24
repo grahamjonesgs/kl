@@ -1475,6 +1475,16 @@ fn pub_items(a: *Analysis, m: i64) -> [dyn]Json {
     out
 }
 
+/// The key of `x` in the module this file calls `m`.
+fn queue_key(a: *Analysis, m: str, x: str) -> String {
+    if let Some(u) = a.mm.used(a.home(), m) {
+        if let Some(d) = u.dep {
+            return format(a.mm.list[d].name, ".", x);
+        }
+    }
+    format(m, ".", x)
+}
+
 /// What a `shared queue` of `elem`s does, after `q.`.
 fn queue_items(elem: str) -> [dyn]Json {
     var out: [dyn]Json = [];
@@ -1781,7 +1791,7 @@ fn complete_member(a: *Analysis, uri: str, pdot: i64, poff: i64, target: str) ->
     }
     // `q.` of a `shared queue`: what it does.
     if root_ok && chain.len <= 2 {
-        let key = if chain.len == 2 { format(root, ".", chain[1]) } else if a.mm.list.len > 0 { a.mm.key(&a.sy, root[..], pdot) } else { root.clone() };
+        let key = if chain.len == 2 { queue_key(a, root[..], chain[1][..]) } else if a.mm.list.len > 0 { a.mm.key(&a.sy, root[..], pdot) } else { root.clone() };
         for g in 0..a.index.globals.len {
             if a.index.globals[g].name != key {
                 continue;

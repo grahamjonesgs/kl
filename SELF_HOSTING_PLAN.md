@@ -26157,3 +26157,15 @@ races refused: a change in what is accepted, so the user's to decide.
 New fields other modules use, for private fields: `GlobalDecl.queue`, `WaitChange.queue` (ast.kl),
 `GlobalSig.queue` (names.kl), `GlobalInfo.queue` (ide.kl). In lib/queue.kl every field of `Ends` stays private: only that file and klc's
 checker, which goes by the field's number, touch them.
+
+### 163.6 After the review of HQ1 to HQ3 (bc0ecfd3)
+
+- **M1**: a push or pop in a closure always makes its own `critical` (`queue_call`): the closure may be
+  written in `critical` or a handler and called elsewhere. It is the only code made by where it is
+  *written*. The rest that looks at `f.critical` refuses waits, on the safe side. R1's and R2's rules judge a
+  closure where it is called; `defer`red code and drops inside `critical` run before the restore (read in the IR).
+- **m1**: `wait` before `within`, `ms` or `s` in a wait's `from` and `within` operands is a variable's name again
+  (parser.kl `in_wait`; not inside brackets there).
+- **m2**: `kl_irq_wait_until` sleeps on bare metal only if INT_VEC0 is set too.
+- **m3**: a wait's form is recorded (contexts.kl `WaitForm`); no text is searched.
+- **Not done**: after `wait ` completion doesn't list the queues first.

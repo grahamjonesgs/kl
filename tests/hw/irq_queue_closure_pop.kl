@@ -1,0 +1,34 @@
+// A closure written in `critical` and called outside it pops in a `critical`
+// of its own: every event once, in order (the review of HQ1, M1).
+use board;
+shared queue q: [4]u32;
+var sent: u32 = 0;
+shared var ticks: u32 = 0;
+shared var ok: u32 = 0;
+interrupt Timer.tick {
+    ticks += 1;
+    sent += 1;
+    if q.push(sent) { ok += 1; } else { sent -= 1; }
+}
+fn main() {
+    let take = critical { || q.pop() };
+    Timer.period = 703;
+    Timer.mask.timer = 1;
+    var last: u32 = 0;
+    var got: u32 = 0;
+    var bad: u32 = 0;
+    while ticks < 3000 {
+        if let Some(e) = take() {
+            got += 1;
+            if e != last + 1 { bad += 1; }
+            last = e;
+        }
+    }
+    Timer.mask.timer = 0;
+    while let Some(_) = q.pop() { got += 1; }
+    print(bad, " ", ok == got, " ", got > 100, "\n");
+}
+
+// targets: baremetal
+// max-instructions: 400000000
+// out: 0 true true

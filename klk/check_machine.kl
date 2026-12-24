@@ -312,6 +312,9 @@ impl Ck {
             RegPath.Reg(r, f) => (r, f),
             RegPath.Bad => return self.wait_rest(w, None, span),
             RegPath.No => {
+                if self.wait_named(w.reg, "wait change") {
+                    return self.wait_rest(w, None, span);
+                }
                 // Not a register: unless that is already reported.
                 let x = self.expr(w.reg, None);
                 if self.ty_of(x) != types.ERROR {
@@ -844,6 +847,9 @@ impl Ck {
     /// `wait until COND;`: the statement's expression, or `-1 - it` when
     /// it diverges (`stmt_inner`'s `(Stmt.Expr(x), d)`, kept small).
     fn wait_until(var self, cond: i64, span: Span) -> i64 {
+        if self.wait_named(cond, "wait until") {
+            return self.err(span);
+        }
         let c = self.expr_as(cond, types.BOOL);
         let d = self.ty_of(c) == types.NEVER;
         var shared = false;
@@ -917,6 +923,14 @@ impl Ck {
             ide.use_(&self.g.rec, span, Def.Global(id), "ide.use_/check:queue_named#1");
         }
         Some(id)
+    }
+
+    /// `wait change q` and `wait until q`, `q` a queue: how to wait for its events.
+    fn wait_named(var self, e: i64, form: str) -> bool {
+        let Some(id) = self.queue_named(e) else { return false };
+        let q = self.g.globals[id].name.clone();
+        self.diags.push(Diag.error(self.ast_span(e), format("`", form, "` doesn't wait for a queue's events, and `", q, "` is a queue")).help(format("write `wait ", q, "`: it takes the oldest event, and waits until there is one")));
+        true
     }
 
     /// The queue `id` used as if it were a value.
@@ -1022,7 +1036,8 @@ impl Ck {
         let gens = copy_i64s(self.g.funcs[fid].generics[..]);
         var x = self.helper_call(m.span, fid, gens[..], [elem][..], vals[..], span);
         let ty = self.ty_of(x);
-        if self.f.handler.is_none() && self.f.critical == 0 {
+        // (A closure's body runs where it is called, wherever it is written.)
+        if self.f.closures.len > 0 || (self.f.handler.is_none() && self.f.critical == 0) {
             let b = self.hir.block(ast.List { start: 0, len: 0 }, Some(x), ty);
             x = self.in_critical(b, span);
         }
@@ -1049,6 +1064,9 @@ impl Ck {
             return self.wait_rest(self.g.tree.waits[w], None, span);
         };
         let Some((_, elem)) = self.g.queue_of(id) else { return self.wait_rest(self.g.tree.waits[w], None, span) };
+        if self.g.rec.on {
+            ide.use_(&self.g.rec, Span { lo: span.lo, hi: span.lo + 4 }, Def.Builtin(format("wait.queue")), "ide.use_/check:wait_queue#1");
+        }
         if self.f.critical > 0 || self.f.handler.is_some() {
             let here = if self.f.critical > 0 { format("inside `critical`") } else { format("in ", self.f.handler.clone().unwrap()) };
             self.diags.push(Diag.error(span, format("this `wait` can ", if within.is_some() { "only time out" } else { "never end" }, ": interrupts are off ", here, ", so nothing can arrive in `", self.g.globals[id].name, "`"))

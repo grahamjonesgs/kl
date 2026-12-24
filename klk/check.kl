@@ -2504,7 +2504,11 @@ impl Ck {
         if !self.g.tys.contains_error(ty) {
             let good = match self.g.queue_of(id) {
                 None => {
-                    self.diags.push(Diag.error(span, format("a queue is declared with a fixed length: `shared queue ", name, ": [16]Event;`")));
+                    // (A bad length is reported already.)
+                    let told = self.g.queue_bad(id);
+                    if !told {
+                        self.diags.push(Diag.error(span, format("a queue is declared with a fixed length: `shared queue ", name, ": [16]Event;`")));
+                    }
                     false
                 }
                 Some((n, t)) => {

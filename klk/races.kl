@@ -72,9 +72,10 @@ struct Use {
     within: i64,
 }
 
-/// `wait q`.
+/// `wait q` or `wait q within ...`.
 struct QueueWait {
     id: i64,
+    form: WaitForm,
     span: Span,
 }
 
@@ -369,7 +370,7 @@ fn race_expr(h: *const Hir, t: *Tys, c: *const Cx, x: *Facts, e: i64) {
         ExprKind.Call(f, _, vals, _) => {
             if c.next[f] {
                 if let ExprKind.AddrOf(q) = h.exprs[h.ids[vals.start]].kind {
-                    x.race[0].waits.push(QueueWait { id: global_root(h, t, q), span: h.exprs[e].span });
+                    x.race[0].waits.push(QueueWait { id: global_root(h, t, q), form: WaitForm.Within, span: h.exprs[e].span });
                 }
             }
         }
@@ -378,7 +379,7 @@ fn race_expr(h: *const Hir, t: *Tys, c: *const Cx, x: *Facts, e: i64) {
             if h.exprs[v].span == h.exprs[e].span {
                 if let ExprKind.Binary(_, n, _) = h.exprs[v].kind {
                     if let ExprKind.Cast(l) = h.exprs[n].kind {
-                        x.race[0].waits.push(QueueWait { id: global_root(h, t, l), span: h.exprs[e].span });
+                        x.race[0].waits.push(QueueWait { id: global_root(h, t, l), form: WaitForm.Queue, span: h.exprs[e].span });
                     }
                 }
             }
@@ -729,8 +730,7 @@ fn races(p: *hir.Program, h: *const Hir, info: []const HInfo, out: *Diags) {
             if !by[w.id].pushed && !has_u32(told[..], w.span.lo) {
                 told.push(w.span.lo);
                 let q = p.globals[w.id].name[..];
-                let can = if diag.contains(text_of(p, w.span).unwrap_or(""), "within") { "only time out" } else { "never end" };
-                out.push(Diag.error(w.span, format("this `wait` can ", can, ": no handler pushes to `", q, "`"))
+                out.push(Diag.error(w.span, format("this `wait` can ", w.form.can(), ": no handler pushes to `", q, "`"))
                     .note(None, format("the main program is waiting here, so only a handler can; `", q, ".pop()` takes an event without waiting")));
             }
         }

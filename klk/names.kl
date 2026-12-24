@@ -564,6 +564,13 @@ impl Names {
         }
     }
 
+    /// Has queue `id` a type that is an error, reported where it is written?
+    pub fn queue_bad(self, id: i64) -> bool {
+        let Some(t) = self.globals[id].ty else { return true };
+        let Type.Struct(s) = self.tys.ty(t) else { return true };
+        self.tys.contains_error(self.tys.structs[s].fields[1].ty)
+    }
+
     pub fn intern(var self, s: str) -> i64 {
         self.sy.intern(s)
     }

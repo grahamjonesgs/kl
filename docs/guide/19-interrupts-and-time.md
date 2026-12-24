@@ -179,7 +179,8 @@ key 1 up
 - **A full queue drops the new event** and counts it in `lost`: a handler
   can't wait for room. What is in the queue stays, in order. To keep the
   newest instead, make room in the handler:
-  `if !q.push(e) { q.pop(); q.push(e); }`.
+  `if !q.push(e) { q.pop(); q.push(e); }`. (`lost` goes up by one then too:
+  the event taken out is lost.)
 - **Both sides may push and pop**, in as many places as you like. For a
   device that sends, `main` pushes and the handler pops.
 - **Each `push` and `pop` is whole**: outside a handler it runs in `critical`

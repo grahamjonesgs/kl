@@ -40,6 +40,7 @@
 #include <limits.h>
 #include <poll.h>
 #include <spawn.h>
+#include <sys/select.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
 #endif
@@ -626,6 +627,7 @@ void kl_irq_wait(int64_t on)
  *   in one step. */
 #define BM_CLOCK_MS (*(volatile uint64_t *)0xF00F0040u)
 #define BM_INT_MASK (*(volatile uint64_t *)0xF00F0000u)
+#define BM_INT_VEC0 (*(volatile uint64_t *)0xF00F0010u)
 #define BM_TIMER_PERIOD (*(volatile uint64_t *)0xF00F0030u)
 #define BM_TIMER_COUNT (*(volatile uint64_t *)0xF00F0038u)
 
@@ -644,7 +646,8 @@ int64_t kl_irq_wait_until(int64_t until)
 	int64_t left = until - (int64_t)BM_CLOCK_MS;
 	if (left <= 0)
 		return 0;
-	if (BM_INT_MASK & 1) {
+	/* (A source without a handler, its vector 0, doesn't end a WAIT.) */
+	if ((BM_INT_MASK & 1) && BM_INT_VEC0) {
 		/* (The clock's millisecond may be nearly over: one less.) */
 		uint64_t period = BM_TIMER_PERIOD, count = BM_TIMER_COUNT;
 		uint64_t tick = count < period ? period - count : 0;

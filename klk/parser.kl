@@ -204,6 +204,7 @@ fn parse_roles(tokens: [dyn]Token, diags: *Diags, table: *Syms, tree: *Ast, role
         diags: take(diags),
         sy: take(table),
         no_struct: false,
+        in_wait: false,
         in_cast: false,
         body_depth: 0,
         bound_lts: [],
@@ -302,6 +303,9 @@ struct Parser {
     /// Set while parsing the head of `if`, `while` and `for`, where `x {`
     /// starts the body rather than a struct literal.
     no_struct: bool,
+    /// In the `from` or `within` operand of a wait, outside brackets: there `wait` before `within`,
+    /// `ms` or `s` is a variable's name.
+    in_wait: bool,
     /// Parsing the type after `as`.
     in_cast: bool,
     /// Inside a function's body: a lifetime written in a type there is
@@ -585,9 +589,12 @@ impl Parser {
     /// `expr` with the struct-literal restriction set to `no_struct`.
     fn expr_ns(var self, no_struct: bool) -> Result<i64, ()> {
         let saved = self.no_struct;
+        let waits = self.in_wait;
         self.no_struct = no_struct;
+        self.in_wait = false;
         let r = self.expr();
         self.no_struct = saved;
+        self.in_wait = waits;
         r
     }
 
@@ -3739,9 +3746,12 @@ impl Parser {
         let start = self.bump().span;
         // Inside braces struct literals are allowed again.
         let saved = self.no_struct;
+        let waits = self.in_wait;
         self.no_struct = false;
+        self.in_wait = false;
         let r = self.block_rest(start);
         self.no_struct = saved;
+        self.in_wait = waits;
         self.leave();
         r
     }
@@ -4142,9 +4152,12 @@ impl Parser {
                     self.mark(Role.Postfix);
                     self.bump();
                     let saved = self.no_struct;
+                    let waits = self.in_wait;
                     self.no_struct = false;
+                    self.in_wait = false;
                     let r = self.comma_list(Tok.RParen);
                     self.no_struct = saved;
+                    self.in_wait = waits;
                     let args = r?;
                     let end = self.expect(Tok.RParen, "`)` or `,`")?;
                     let at = self.expr_span(e).to(end);
@@ -4198,9 +4211,12 @@ impl Parser {
                     self.mark(Role.Postfix);
                     self.bump();
                     let saved = self.no_struct;
+                    let waits = self.in_wait;
                     self.no_struct = false;
+                    self.in_wait = false;
                     let r = self.index_or_slice(e);
                     self.no_struct = saved;
+                    self.in_wait = waits;
                     e = r?;
                 }
                 Tok.Question => {
@@ -4376,9 +4392,12 @@ impl Parser {
             Tok.LBracket => {
                 self.bump();
                 let saved = self.no_struct;
+                let waits = self.in_wait;
                 self.no_struct = false;
+                self.in_wait = false;
                 let r = self.array_lit(start);
                 self.no_struct = saved;
+                self.in_wait = waits;
                 return r;
             }
             _ if self.at_block_like() => return self.block_like(),
@@ -4425,7 +4444,7 @@ impl Parser {
         if name == symtab.W_WAIT && self.peek_at(1) == Tok.Ident(symtab.W_CHANGE) {
             return self.wait_change();
         }
-        if name == symtab.W_WAIT && self.peek_at(1) != Tok.Ident(symtab.W_UNTIL) && is_ident(self.peek_at(1)) {
+        if name == symtab.W_WAIT && self.peek_at(1) != Tok.Ident(symtab.W_UNTIL) && is_ident(self.peek_at(1)) && !self.wait_is_name() {
             return self.wait_queue();
         }
         if self.peek_at(1) == Tok.LParen {
@@ -4632,7 +4651,11 @@ impl Parser {
         if self.at_word(symtab.W_FROM) {
             self.bump();
             // Above comparisons and `&&`/`||`, which apply to the result.
-            from = Some(self.binary(4)?);
+            let waits = self.in_wait;
+            self.in_wait = true;
+            let old = self.binary(4);
+            self.in_wait = waits;
+            from = Some(old?);
         }
         var end = self.prev_span();
         let within = self.within_part("wait change", "wait change REG", &end)?;
@@ -4646,7 +4669,11 @@ impl Parser {
         var within: Option<Within> = None;
         if self.at_word(symtab.W_WITHIN) {
             self.bump();
-            let t = self.expr()?;
+            let waits = self.in_wait;
+            self.in_wait = true;
+            let time = self.expr();
+            self.in_wait = waits;
+            let t = time?;
             if !(self.at_word(symtab.W_MS) || self.at_word(symtab.W_S)) {
                 self.error_here("`ms` or `s` (the timeout's unit)");
                 return Err(());
@@ -4668,6 +4695,12 @@ impl Parser {
             return Err(());
         }
         Ok(within)
+    }
+
+    /// Is `wait` (next) a variable's name in a wait's operand: `wait change R within wait ms`?
+    fn wait_is_name(self) -> bool {
+        let t = self.peek_at(1);
+        self.in_wait && (t == Tok.Ident(symtab.W_WITHIN) || t == Tok.Ident(symtab.W_MS) || t == Tok.Ident(symtab.W_S))
     }
 
     /// `wait QUEUE [within T ms|s [else BLOCK]]` or `wait MODULE.QUEUE` (`wait` is next).
@@ -4871,10 +4904,13 @@ impl Parser {
         let scrutinee = self.cond_expr()?;
         self.expect(Tok.LBrace, "`{` and the match arms")?;
         let saved = self.no_struct;
+        let waits = self.in_wait;
         self.no_struct = false;
+        self.in_wait = false;
         var arms: [dyn]i64 = [];
         let r = self.match_arms(&arms);
         self.no_struct = saved;
+        self.in_wait = waits;
         let broken = r?;
         let end = self.expect(Tok.RBrace, "`}`")?;
         let al = self.list(arms[..]);
@@ -5639,7 +5675,7 @@ impl Parser {
         var tree = Ast.new();
         let toks = lexer.lex(src, 0, &diags, &sy);
         *m = parse(toks, &diags, &sy, &tree);
-        Parser { roles: [], toks: [], pos: 0, impls: [], tree: tree, diags: diags, sy: sy, no_struct: false, in_cast: false, body_depth: 0, bound_lts: [], t_outs: [], intrinsic_next: false, depth: 0, too_deep: false, height: 0, beside: [], too_long: false, bound_subject: None, move_decl: None, move_names: [], lt_cuts: [], attributed: [] }
+        Parser { roles: [], toks: [], pos: 0, impls: [], tree: tree, diags: diags, sy: sy, no_struct: false, in_wait: false, in_cast: false, body_depth: 0, bound_lts: [], t_outs: [], intrinsic_next: false, depth: 0, too_deep: false, height: 0, beside: [], too_long: false, bound_subject: None, move_decl: None, move_names: [], lt_cuts: [], attributed: [] }
     }
 
     /// An empty module, for `ut_of` to fill.

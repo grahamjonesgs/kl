@@ -58,6 +58,21 @@ struct HeapUse {
     span: Span,
 }
 
+/// Which form a wait is: `wait until`, `wait q` or `wait q within ...`.
+enum WaitForm { Until, Queue, Within }
+
+impl WaitForm {
+    /// What a wait that nothing can end does.
+    fn can(self) -> str {
+        if *self == WaitForm.Within { "only time out" } else { "never end" }
+    }
+}
+
+struct Wait {
+    span: Span,
+    form: WaitForm,
+}
+
 /// What a function does that matters for handlers: the functions it may call (directly, or as a
 /// value: a function named as a value may be called from wherever the value goes), its uses of the
 /// heap, its reads and writes of top-level variables, its waits on `shared` variables and its
@@ -66,7 +81,7 @@ struct Facts {
     calls: [dyn]i64,
     /// Calls (and function values) inside `critical`.
     crit_calls: [dyn]i64,
-    waits: [dyn]Span,
+    waits: [dyn]Wait,
     mask_writes: [dyn]Span,
     crit: i64,
     heap: [dyn]HeapUse,
@@ -528,7 +543,7 @@ fn expr(h: *const Hir, t: *Tys, c: *const Cx, x: *Facts, e: i64) {
             call(x, f);
             link(x, f, true, span);
             if f < c.next.len && c.next[f] {
-                x.waits.push(span);
+                x.waits.push(Wait { span: span, form: WaitForm.Within });
             }
             trait_call(t, x, f, targs);
             exprs(h, t, c, x, args);
@@ -558,7 +573,8 @@ fn expr(h: *const Hir, t: *Tys, c: *const Cx, x: *Facts, e: i64) {
             expr(h, t, c, x, b);
         }
         ExprKind.WaitShared(v) => {
-            x.waits.push(span);
+            // (`wait q`'s condition is made by the checker, with the wait's own span.)
+            x.waits.push(Wait { span: span, form: if h.exprs[v].span == span { WaitForm.Queue } else { WaitForm.Until } });
             // (Tested with interrupts off, unlike `WaitPoll`'s.)
             hold(x, 1);
             expr(h, t, c, x, v);
@@ -1128,17 +1144,14 @@ fn first(facts: []const Facts, reach: []const bool, k: i64, write: bool) -> Opti
 
 /// `deadlock`: each `wait until` on shared variables in `f`, once.
 fn deadlock(ck: *check.Ck, facts: []const Facts, done: *[dyn]u32, f: i64, why: str, at: Option<Span>, fname: str, export: bool) {
-    for sp in facts[f].waits.iter() {
+    for w in facts[f].waits.iter() {
+        let sp = &w.span;
         if has_u32(done[..], sp.lo) {
             continue;
         }
         done.push(sp.lo);
-        // (`wait q`'s, of a queue, or `wait until`'s.)
-        let text = ck.text_of(*sp).unwrap_or("wait until");
-        let queue = !diag.starts_with(trimtext.trim(text[4..]), "until");
-        let can = if diag.contains(text, "within") { "only time out" } else { "never end" };
-        var d = if queue {
-            Diag.error(*sp, format("this `wait` can ", can, ": it waits for a handler's `push`, but ", why))
+        var d = if w.form != WaitForm.Until {
+            Diag.error(*sp, format("this `wait` can ", w.form.can(), ": it waits for a handler's `push`, but ", why))
                 .note(None, format("`QUEUE.pop()` takes an event without waiting"))
         } else {
             Diag.error(*sp, format("this `wait until` can never end: it waits for a `shared` variable, but ", why))
@@ -1614,7 +1627,7 @@ fn handler_lang_calls(p: *hir.Program, h: *const Hir, c: *const Cx, info: []cons
             }
             if desc.len == 0 && x.waits.len > 0 {
                 desc = format("a wait");
-                sp = x.waits[0];
+                sp = x.waits[0].span;
             }
             if desc.len > 0 {
                 let fs = p.fn_shown(f);

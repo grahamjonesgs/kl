@@ -104,7 +104,7 @@ syn match klContext "\<\(shared\s\+\)\@<=queue\ze\s\+\h"
 syn match klContext "\<move\ze\s*|"
 syn match klContext "\<wait\ze\s\+until\>"
 " `wait QUEUE` (a name follows, not an operator's word)
-syn match klContext "\<wait\ze\s\+\(\(until\|change\|as\|in\|else\)\>\)\@!\h"
+syn match klContext "\<wait\ze\s\+\(\(until\|change\|as\|in\|else\|within\|ms\|s\)\>\)\@!\h"
 syn match klContext "\<\(wait\s\+\)\@<=until\>"
 syn match klContext "\<every\ze\s\+[0-9]"
 syn match klContext "\<\(every\s\+[0-9][0-9_]*\s*\)\@<=m\?s\>"
