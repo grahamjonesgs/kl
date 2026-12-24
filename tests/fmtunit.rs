@@ -41,9 +41,11 @@ enum Fmt {
 
 fn format(src: &str) -> Fmt {
     let (code, out, err) = klc_fmt(&["--stdin"], src, None);
+    // (klc's own line, not a source line quoted under an error: a comment may say "internal error".)
+    let internal = err.lines().any(|l| l.starts_with("klc fmt: internal error") || l.starts_with("error: internal error"));
     match code {
         Some(0) if err.is_empty() => Fmt::Ok(out),
-        Some(1) if out.is_empty() && err.contains("has syntax errors; it is left as it is") && !err.contains("internal error") => Fmt::Syntax(err),
+        Some(1) if out.is_empty() && err.contains("has syntax errors; it is left as it is") && !internal => Fmt::Syntax(err),
         _ => Fmt::Other(format!("status {code:?}\n--- stdout\n{out}--- stderr\n{err}")),
     }
 }
