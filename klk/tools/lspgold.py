@@ -280,7 +280,8 @@ def no_modules(m, wants=None):
     Only such a reply: name completion's module items, the program's own imports, depend on its
     `use`s alone and are kept (§81.7, the h2prep review's MINOR-1). What is left out is checked
     instead (`listing_problem`); the committed sessions keep it (lsp-sessions, whole)."""
-    if b'"kind":9' not in m or b'module (' not in m:
+    # (`super` or a folder may be there with no file beside the document.)
+    if b'"kind":9' not in m or not (b'module (' in m or b'"detail":"folder (' in m or b'"label":"super"' in m):
         return m, None
     try:
         o = json.loads(m)

@@ -2576,8 +2576,8 @@ fn skip_ws(t: str, from: i64) -> i64 {
 
 /// Adds the `use`s by a path of the file `path`, its text `text`, to `out`: from its tokens, so a
 /// syntax error elsewhere in it hides none. In a file that names the module of `decl` in its
-/// code, a `use` or a `super.` that isn't written as one should be counts as a `use` of it: nobody can
-/// tell what it names, and the rename refuses the file (`programs_using`).
+/// code, a `use` or a `super.` that isn't written as one should be, and whose words lead to `decl` or
+/// its folder (`leads_to`), counts as a `use` of it: the rename refuses the file (`programs_using`).
 fn far_uses_of(path: str, text: str, decl: *const Decl, out: *[dyn]FarUse) {
     if !may_use_far(text) && (decl.stem.len == 0 || !has_word(text, decl.stem[..])) {
         return;
@@ -2588,8 +2588,8 @@ fn far_uses_of(path: str, text: str, decl: *const Decl, out: *[dyn]FarUse) {
     var sy = Syms.new();
     let (t, _) = textfmt.lossy(text);
     let toks = lexer.lex(t[..], 0, &d, &sy);
-    for t in toks.iter() {
-        if let Tok.Ident(w) = t.tok {
+    for k in toks.iter() {
+        if let Tok.Ident(w) = k.tok {
             named = named || sy.text(w) == decl.stem;
         }
     }
@@ -2599,9 +2599,10 @@ fn far_uses_of(path: str, text: str, decl: *const Decl, out: *[dyn]FarUse) {
         let Tok.Ident(u) = toks[i - 1].tok else { continue };
         if sy.text(u) != "use" {
             // (`usee super.x;`: a `super.` in a `use` was read with it, below.)
-            broken = broken || (sy.text(u) == "super" && toks[i].tok == Tok.Dot);
+            broken = broken || (sy.text(u) == "super" && toks[i].tok == Tok.Dot && leads_to(path, t[..], toks[..], i - 1, &sy, decl));
             continue;
         }
+        let first = i;
         var words: [dyn]String = [];
         while i < toks.len {
             let Tok.Ident(w) = toks[i].tok else { break };
@@ -2619,7 +2620,7 @@ fn far_uses_of(path: str, text: str, decl: *const Decl, out: *[dyn]FarUse) {
             }
             i += 1;
         }
-        broken = broken || (words.len > 0 && !ends_use(toks[..], i));
+        broken = broken || (words.len > 0 && !ends_use(toks[..], i) && leads_to(path, t[..], toks[..], first, &sy, decl));
         if words.len < 2 {
             continue;
         }
@@ -2640,6 +2641,29 @@ fn far_uses_of(path: str, text: str, decl: *const Decl, out: *[dyn]FarUse) {
     if broken && named {
         out.push(FarUse { path: format(path), written: [], key: decl.key.clone(), broken: true });
     }
+}
+
+/// May the broken `use` of the file `path` whose path starts at token `from` mean `decl`: do its words up
+/// to the line's end, whatever is between them, or the first of them, lead to that file, or all to
+/// its folder (`use super.lib.`)?
+fn leads_to(path: str, text: str, toks: []const Token, from: i64, sy: *const Syms, decl: *const Decl) -> bool {
+    let dir = format(paths.parent(path).unwrap_or(""));
+    var rel: String = [];
+    var i = from;
+    while i < toks.len && toks[i].tok != Tok.Semi && toks[i].tok != Tok.Eof {
+        if i > from && toks[i - 1].span.hi <= toks[i].span.lo && toks[i].span.lo as i64 <= text.len && diag.contains(text[toks[i - 1].span.hi as i64..toks[i].span.lo as i64], "\n") {
+            break;
+        }
+        if let Tok.Ident(w) = toks[i].tok {
+            append(&rel, if rel.len > 0 { "/" } else { "" }, if sy.text(w) == "super" { ".." } else { sy.text(w) });
+            let p = paths.absolute(if dir.len > 0 { dir[..] } else { "/" }, rel[..]);
+            if file_key(format(p, ".kl")[..]) == decl.key {
+                return true;
+            }
+        }
+        i += 1;
+    }
+    file_key(paths.absolute(if dir.len > 0 { dir[..] } else { "/" }, rel[..])[..]) == paths.parent(decl.key[..]).unwrap_or("") && rel.len > 0
 }
 
 /// Is what follows a `use`'s path at token `i` what may: `;`, `as`, or `.{` and a list to its `}`?

@@ -64,8 +64,10 @@ class Listing(unittest.TestCase):
             open(f, 'w').close()
         self.doc = os.path.join(self.t.name, 'p/main.kl')
 
-    def why(self, *extra):
-        items = [{'label': 'util', 'kind': 9, 'detail': 'module (util.kl)'}, *extra, {'label': 'os', 'kind': 9, 'detail': "klc's library (lib/os.kl)"}]
+    def why(self, *extra, beside=None):
+        if beside is None:
+            beside = [{'label': 'util', 'kind': 9, 'detail': 'module (util.kl)'}]
+        items = [*beside, *extra, {'label': 'os', 'kind': 9, 'detail': "klc's library (lib/os.kl)"}]
         m = json.dumps({'jsonrpc': '2.0', 'id': 1, 'result': items}, separators=(',', ':')).encode()
         got, why = lspgold.no_modules(m, {'1': (self.doc, (self.doc,))})
         self.assertEqual([x['label'] for x in json.loads(got)['result']], ['os'])
@@ -79,6 +81,9 @@ class Listing(unittest.TestCase):
         self.assertIn('the folders are', self.why(up))
         self.assertIn('the folders are', self.why(folder('geo'), folder('match'), up))
         self.assertIn('`super`', self.why(folder('geo')))
+        # (No file beside the document.)
+        os.remove(os.path.join(self.t.name, 'p/util.kl'))
+        self.assertIsNone(self.why(folder('geo'), up, beside=[]))
 
 
 class Dropped(unittest.TestCase):

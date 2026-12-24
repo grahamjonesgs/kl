@@ -2331,6 +2331,8 @@ pub fn folders_users() -> Result<(), String> {
     let wrong: Files = &[
         ("lib/size.kl", "pub fn unit() -> i64 {\n    1\n}\n"),
         ("app/t.kl", "use super.lib size;\n\nfn main() {\n    print(size.unit());\n}\n"),
+        ("near/size.kl", "pub fn unit() -> i64 {\n    2\n}\n"),
+        ("near/main.kl", "use size;\n\nfn main() {\n    print(size.unit());\n}\n"),
     ];
     // (The program is the module of a program in another folder.)
     let own: Files = &[
@@ -2349,6 +2351,7 @@ pub fn folders_users() -> Result<(), String> {
         ("a method's call", traits, "b/main.kl", "area", Ok(all)),
         ("a user with a syntax error", broken, "lib/size.kl", "unit", Err("main.kl has a syntax error")),
         ("a user whose `use` is broken", wrong, "lib/size.kl", "unit", Err("t.kl mentions `size` and has a syntax error")),
+        ("its namesake, which that `use` can't mean", wrong, "near/size.kl", "unit", Ok(&["near/size.kl", "near/main.kl"])),
         ("a program's own function", own, "main.kl", "part", Ok(&["main.kl", "t/check.kl"])),
     ];
     for (i, (what, files, in_, from, want)) in cases.iter().enumerate() {
