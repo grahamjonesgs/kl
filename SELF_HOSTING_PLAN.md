@@ -25970,8 +25970,10 @@ One commit each; int20's source, the highest of four runs (which vary by about 1
    copies and now moves it. The peak didn't move with this commit alone (it was in the holes), but
    5.6 MB less is alive from the bridge to the end, where the peak would be now.
 3. **`Ast.give_back`** (spill.kl `give_back_table`, SHM1's `madvise`) just before the tree is freed.
-4. **`Hir.reserve_for`**: room for 1.25 to 2.5 times the tree's lengths, so no table of the HIR grows
-   by doubling. Pages not touched cost nothing.
+4. **`Hir.reserve_for`** asks for room for 1.25 to 2.5 times the tree's lengths, so no table of the HIR
+   grows by doubling. The runtime rounds that up to 4·2^k elements, so a table may get nearly twice
+   as much: on klc's source 557,541 expressions are asked for and 1,048,576 given, a mapping of 67 MB of
+   which 30 are used. Pages not touched cost address space only.
 5. **`Source.add`** copies a text whose String has more than an eighth of its room unused.
 
 Commits 3 and 4 depend on no C library: the board's musl gets them too. What the board gains wasn't

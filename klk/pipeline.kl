@@ -1079,6 +1079,10 @@ fn drive(plan: Plan) -> Driven {
     if d.ends.len != d.reached + 1 {
         panic("pipeline: the run's phase ends disagree with its last phase");
     }
+    // (`stages` lends the sources to the Program: a way out must have put them back.)
+    if d.stage != STOP_ABANDONED && d.src.files.len == 0 {
+        panic("pipeline: the run's sources weren't put back");
+    }
     d
 }
 
@@ -1311,8 +1315,6 @@ fn stages(pl: *Plan, d: *Driven) {
     d.regions = nreg;
     if pl.prog_at == STOP_C || d.diags.has_errors() {
         d.src = take(&q.src);
-    }
-    if pl.prog_at == STOP_C || d.diags.has_errors() {
         d.stage = STOP_C;
         if pl.prog_at == STOP_C {
             d.prog = Some(q);
