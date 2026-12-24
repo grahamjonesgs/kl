@@ -1728,6 +1728,12 @@ status 0
 == lint tests/run/every_several.kl
 status 0
 
+== lint tests/run/every_threads_one/main.kl
+status 0
+
+== lint tests/run/every_threads_several/main.kl
+status 0
+
 == lint tests/run/exit_code.kl
 status 0
 err| tests/run/exit_code.kl:6:5: warning: `return` at the end of a function: the body's value is returned anyway
@@ -4809,6 +4815,40 @@ status 0
 == lint tests/run/sh6s3_qualified_len.kl
 status 0
 
+== lint tests/run/shared_updates.kl
+status 0
+
+== lint tests/run/shared_updates_fine.kl
+status 0
+err| tests/run/shared_updates_fine.kl:77:13: warning: `g` is never read
+err| 77 |         let g = Guard { n: 1 };
+err|    |             ^
+err|   = help: name it `_g` to keep it
+err|   = note: lint `unused_variable` (unused)
+
+== lint tests/run/shared_updates_test.kl
+status 1
+err| tests/run/shared_updates_test.kl:13:5: error: `count -= 1` can lose an update: the `every` handler writes `count` too
+err| 13 |     count -= 1;
+err|    |     ^^^^^^^^^^
+err| tests/run/shared_updates_test.kl:9:5: note: the handler writes it here
+err| 9 |     count += 1;
+err|   |     ^^^^^
+err|   = note: it is a read, a change and a write, and the handler can run in between
+err| tests/run/shared_updates_test.kl:22:5: note: `reset` is called from `updates` here, outside `critical`
+err| 22 |     reset();
+err|    |     ^^^^^^^
+err|   = help: use the atomic operation: `count.fetch_sub(1);`
+err| tests/run/shared_updates_test.kl:21:5: error: `count += 1` can lose an update: the `every` handler writes `count` too
+err| 21 |     count += 1;
+err|    |     ^^^^^^^^^^
+err| tests/run/shared_updates_test.kl:9:5: note: the handler writes it here
+err| 9 |     count += 1;
+err|   |     ^^^^^
+err|   = note: it is a read, a change and a write, and the handler can run in between
+err|   = help: use the atomic operation: `count.fetch_add(1);`
+err| 2 errors found
+
 == lint tests/run/sieve.kl
 status 0
 
@@ -4837,6 +4877,12 @@ status 0
 status 0
 
 == lint tests/run/string_builder.kl
+status 0
+
+== lint tests/run/string_methods.kl
+status 0
+
+== lint tests/run/string_methods_handler.kl
 status 0
 
 == lint tests/run/string_order.kl

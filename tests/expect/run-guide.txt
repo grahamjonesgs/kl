@@ -157,28 +157,31 @@ exit 0
 == run guide/guide-05-structs-arrays-slices-strings-L5.kl
 exit 0
 
-== run guide/guide-05-structs-arrays-slices-strings-L524.kl
+== run guide/guide-05-structs-arrays-slices-strings-L517.kl
 exit 0
 
-== run guide/guide-05-structs-arrays-slices-strings-L552.kl
+== run guide/guide-05-structs-arrays-slices-strings-L557.kl
 exit 0
 
-== run guide/guide-05-structs-arrays-slices-strings-L593.kl
+== run guide/guide-05-structs-arrays-slices-strings-L585.kl
 exit 0
 
-== run guide/guide-05-structs-arrays-slices-strings-L617.kl
+== run guide/guide-05-structs-arrays-slices-strings-L626.kl
 exit 0
 
-== run guide/guide-05-structs-arrays-slices-strings-L658.kl
+== run guide/guide-05-structs-arrays-slices-strings-L650.kl
 exit 0
 
 == run guide/guide-05-structs-arrays-slices-strings-L67.kl
 exit 0
 
-== run guide/guide-05-structs-arrays-slices-strings-L710.kl
+== run guide/guide-05-structs-arrays-slices-strings-L691.kl
 exit 0
 
-== run guide/guide-05-structs-arrays-slices-strings-L735.kl
+== run guide/guide-05-structs-arrays-slices-strings-L743.kl
+exit 0
+
+== run guide/guide-05-structs-arrays-slices-strings-L768.kl
 exit 0
 
 == run guide/guide-05-structs-arrays-slices-strings-L88.kl
@@ -779,37 +782,37 @@ exit 0
 exit 101
 err| panic at guide-18-bare-metal-L85.kl:5:11: index out of bounds: the len is 3 but the index is 3
 
-== run guide/guide-19-interrupts-and-time-L171.kl
+== run guide/guide-19-interrupts-and-time-L174.kl
 exit 0
 
 == run guide/guide-19-interrupts-and-time-L18.kl
 exit 0
 
-== run guide/guide-19-interrupts-and-time-L370.kl
+== run guide/guide-19-interrupts-and-time-L459.kl
 exit 0
 
-== run guide/guide-19-interrupts-and-time-L415.kl
+== run guide/guide-19-interrupts-and-time-L504.kl
 exit 0
 
-== run guide/guide-19-interrupts-and-time-L454.kl
+== run guide/guide-19-interrupts-and-time-L543.kl
 exit 0
 
-== run guide/guide-19-interrupts-and-time-L492.kl
+== run guide/guide-19-interrupts-and-time-L581.kl
 exit 0
 
-== run guide/guide-19-interrupts-and-time-L523.kl
+== run guide/guide-19-interrupts-and-time-L612.kl
 exit 0
 
-== run guide/guide-19-interrupts-and-time-L588.kl
+== run guide/guide-19-interrupts-and-time-L677.kl
 exit 0
 
-== run guide/guide-19-interrupts-and-time-L730.kl
+== run guide/guide-19-interrupts-and-time-L80.kl
 exit 0
 
-== run guide/guide-19-interrupts-and-time-L78.kl
+== run guide/guide-19-interrupts-and-time-L819.kl
 exit 0
 
-== run guide/guide-19-interrupts-and-time-L792.kl
+== run guide/guide-19-interrupts-and-time-L881.kl
 exit 0
 
 == run guide/guide-20-a-worked-project-L124.kl

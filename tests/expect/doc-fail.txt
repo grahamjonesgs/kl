@@ -8692,11 +8692,71 @@ tree| frag.html file 644 n1 2a58378ccd6d4b35
 tree| prog dir 755
 tree| prog/sh6s3_trait_default_closure.kl file 644 n1 33487f9663b0d3ab
 
+== doc tests/fail/shared_arrays.kl --fragment
+status 0
+tree| frag.html file 644 n1 5a2d906605576e66
+tree| prog dir 755
+tree| prog/shared_arrays.kl file 644 n1 77414b237c922649
+
 == doc tests/fail/shared_errors.kl --fragment
 status 0
 tree| frag.html file 644 n1 7b2d5efd0aafd07a
 tree| prog dir 755
 tree| prog/shared_errors.kl file 644 n1 76cd5e720cd2f56a
+
+== doc tests/fail/shared_updates.kl --fragment
+status 0
+tree| frag.html file 644 n1 bc3729ff9818893c
+tree| prog dir 755
+tree| prog/shared_updates.kl file 644 n1 a5b55abb19a66afa
+
+== doc tests/fail/shared_updates_drops.kl --fragment
+status 0
+tree| frag.html file 644 n1 8464f5122e422000
+tree| prog dir 755
+tree| prog/shared_updates_drops.kl file 644 n1 be5b81c29ba91fb6
+
+== doc tests/fail/shared_updates_drops_handler.kl --fragment
+status 0
+tree| frag.html file 644 n1 91484716494c9a04
+tree| prog dir 755
+tree| prog/shared_updates_drops_handler.kl file 644 n1 d4ade3e20bea0e91
+
+== doc tests/fail/shared_updates_fixes.kl --fragment
+status 0
+tree| frag.html file 644 n1 c219eb0f5048f6ef
+tree| prog dir 755
+tree| prog/shared_updates_fixes.kl file 644 n1 d727acc236514629
+
+== doc tests/fail/shared_updates_long.kl --fragment
+status 0
+tree| frag.html file 644 n1 66b448907bbed189
+tree| prog dir 755
+tree| prog/shared_updates_long.kl file 644 n1 3916e8521ad429f4
+
+== doc tests/fail/shared_updates_may.kl --fragment
+status 0
+tree| frag.html file 644 n1 01a844469606ee21
+tree| prog dir 755
+tree| prog/shared_updates_may.kl file 644 n1 07aa48efd9a8f72d
+
+== doc tests/fail/shared_updates_reach.kl --fragment
+status 0
+tree| frag.html file 644 n1 0589b9311df02c09
+tree| prog dir 755
+tree| prog/shared_updates_reach.kl file 644 n1 90f0f31b3e69dfb0
+
+== doc tests/fail/shared_updates_store.kl --fragment
+status 0
+tree| frag.html file 644 n1 54861c381308d524
+tree| prog dir 755
+tree| prog/shared_updates_store.kl file 644 n1 4ed37d8e32670362
+
+== doc tests/fail/shared_updates_values.kl --fragment
+status 0
+tree| frag.html file 644 n1 21102130b9c0fb67
+tree| prog dir 755
+tree| prog/shared_updates_values.kl file 644 n1 c8a9932aafd38fc8
 
 == doc tests/fail/size_behind_ptr.kl --fragment
 status 0
@@ -8733,6 +8793,24 @@ status 0
 tree| frag.html file 644 n1 96a7bc2d8874c33d
 tree| prog dir 755
 tree| prog/static_view_user.kl file 644 n1 2b273ec9553ef7e0
+
+== doc tests/fail/string_methods_fail.kl --fragment
+status 0
+tree| frag.html file 644 n1 b807e69362013e09
+tree| prog dir 755
+tree| prog/string_methods_fail.kl file 644 n1 5a839367ee3e0bbc
+
+== doc tests/fail/string_methods_handler.kl --fragment
+status 0
+tree| frag.html file 644 n1 6a558c88afff4213
+tree| prog dir 755
+tree| prog/string_methods_handler.kl file 644 n1 656aecd619869030
+
+== doc tests/fail/string_methods_loans.kl --fragment
+status 0
+tree| frag.html file 644 n1 f8cea0bab129cd13
+tree| prog dir 755
+tree| prog/string_methods_loans.kl file 644 n1 f944059f53d28050
 
 == doc tests/fail/struct_errors.kl --fragment
 status 0
@@ -9134,6 +9212,7 @@ status 1
 err| prog/unicode_positions.kl:4:13: error: character literal must be one byte (ASCII)
 err| 4 |     let c = 'é';
 err|   |             ^^
+err|   = help: text holds it as its UTF-8 bytes: `"é"`, or `append(&s, "é")` to add it to a String
 err| prog/unicode_positions.kl:5:5: error: unexpected character `é`
 err| 5 |     é
 err|   |     ^

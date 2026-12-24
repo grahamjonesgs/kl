@@ -156,28 +156,31 @@ status 0
 == lint guide/guide-05-structs-arrays-slices-strings-L5.kl
 status 0
 
-== lint guide/guide-05-structs-arrays-slices-strings-L524.kl
+== lint guide/guide-05-structs-arrays-slices-strings-L517.kl
 status 0
 
-== lint guide/guide-05-structs-arrays-slices-strings-L552.kl
+== lint guide/guide-05-structs-arrays-slices-strings-L557.kl
 status 0
 
-== lint guide/guide-05-structs-arrays-slices-strings-L593.kl
+== lint guide/guide-05-structs-arrays-slices-strings-L585.kl
 status 0
 
-== lint guide/guide-05-structs-arrays-slices-strings-L617.kl
+== lint guide/guide-05-structs-arrays-slices-strings-L626.kl
 status 0
 
-== lint guide/guide-05-structs-arrays-slices-strings-L658.kl
+== lint guide/guide-05-structs-arrays-slices-strings-L650.kl
 status 0
 
 == lint guide/guide-05-structs-arrays-slices-strings-L67.kl
 status 0
 
-== lint guide/guide-05-structs-arrays-slices-strings-L710.kl
+== lint guide/guide-05-structs-arrays-slices-strings-L691.kl
 status 0
 
-== lint guide/guide-05-structs-arrays-slices-strings-L735.kl
+== lint guide/guide-05-structs-arrays-slices-strings-L743.kl
+status 0
+
+== lint guide/guide-05-structs-arrays-slices-strings-L768.kl
 status 0
 
 == lint guide/guide-05-structs-arrays-slices-strings-L88.kl
@@ -793,40 +796,40 @@ status 0
 == lint guide/guide-18-bare-metal-L85.kl
 status 0
 
-== lint guide/guide-19-interrupts-and-time-L171.kl
+== lint guide/guide-19-interrupts-and-time-L174.kl
 status 0
 
 == lint guide/guide-19-interrupts-and-time-L18.kl
 status 0
 
-== lint guide/guide-19-interrupts-and-time-L370.kl
+== lint guide/guide-19-interrupts-and-time-L459.kl
 status 0
 
-== lint guide/guide-19-interrupts-and-time-L415.kl
+== lint guide/guide-19-interrupts-and-time-L504.kl
 status 0
 
-== lint guide/guide-19-interrupts-and-time-L454.kl
+== lint guide/guide-19-interrupts-and-time-L543.kl
 status 0
 
-== lint guide/guide-19-interrupts-and-time-L492.kl
+== lint guide/guide-19-interrupts-and-time-L581.kl
 status 0
 
-== lint guide/guide-19-interrupts-and-time-L523.kl
+== lint guide/guide-19-interrupts-and-time-L612.kl
 status 0
 
-== lint guide/guide-19-interrupts-and-time-L588.kl
+== lint guide/guide-19-interrupts-and-time-L677.kl
 status 0
 
-== lint guide/guide-19-interrupts-and-time-L657.kl
+== lint guide/guide-19-interrupts-and-time-L746.kl
 status 0
 
-== lint guide/guide-19-interrupts-and-time-L730.kl
+== lint guide/guide-19-interrupts-and-time-L80.kl
 status 0
 
-== lint guide/guide-19-interrupts-and-time-L78.kl
+== lint guide/guide-19-interrupts-and-time-L819.kl
 status 0
 
-== lint guide/guide-19-interrupts-and-time-L792.kl
+== lint guide/guide-19-interrupts-and-time-L881.kl
 status 0
 
 == lint guide/guide-20-a-worked-project-L124.kl

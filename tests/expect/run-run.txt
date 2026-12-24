@@ -661,6 +661,12 @@ exit 0
 == run tests/run/every_several.kl
 exit 0
 
+== run tests/run/every_threads_one/main.kl
+exit 0
+
+== run tests/run/every_threads_several/main.kl
+exit 0
+
 == run tests/run/exit_code.kl
 exit 42
 
@@ -2749,6 +2755,12 @@ exit 0
 == run tests/run/sh6s3_qualified_len.kl
 exit 0
 
+== run tests/run/shared_updates.kl
+exit 0
+
+== run tests/run/shared_updates_fine.kl
+exit 0
+
 == run tests/run/sieve.kl
 exit 0
 
@@ -2784,6 +2796,13 @@ err| panic at tests/run/step_by_zero.kl:8:21: step_by needs a step above 0, not 
 == run tests/run/string_builder.kl
 exit 0
 err| leak check: 0 allocations outstanding (6 allocated, 6 freed)
+
+== run tests/run/string_methods.kl
+exit 0
+err| leak check: 0 allocations outstanding (7 allocated, 7 freed)
+
+== run tests/run/string_methods_handler.kl
+exit 0
 
 == run tests/run/string_order.kl
 exit 0

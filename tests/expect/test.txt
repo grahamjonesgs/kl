@@ -821,3 +821,26 @@ out| ok    temp_files
 out| ok    temp_dirs_and_names
 out| ok    paths
 out| 10 passed, 0 failed
+
+== test tests/run/shared_updates_test.kl
+status 1
+err| main.kl:13:5: error: `count -= 1` can lose an update: the `every` handler writes `count` too
+err| 13 |     count -= 1;
+err|    |     ^^^^^^^^^^
+err| main.kl:9:5: note: the handler writes it here
+err| 9 |     count += 1;
+err|   |     ^^^^^
+err|   = note: it is a read, a change and a write, and the handler can run in between
+err| main.kl:22:5: note: `reset` is called from `updates` here, outside `critical`
+err| 22 |     reset();
+err|    |     ^^^^^^^
+err|   = help: use the atomic operation: `count.fetch_sub(1);`
+err| main.kl:21:5: error: `count += 1` can lose an update: the `every` handler writes `count` too
+err| 21 |     count += 1;
+err|    |     ^^^^^^^^^^
+err| main.kl:9:5: note: the handler writes it here
+err| 9 |     count += 1;
+err|   |     ^^^^^
+err|   = note: it is a read, a change and a write, and the handler can run in between
+err|   = help: use the atomic operation: `count.fetch_add(1);`
+err| 2 errors found

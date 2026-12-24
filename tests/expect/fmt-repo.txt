@@ -217,31 +217,34 @@ same
 == fmt docs/guide/05-structs-arrays-slices-strings.md:51
 same
 
-== fmt docs/guide/05-structs-arrays-slices-strings.md:524
+== fmt docs/guide/05-structs-arrays-slices-strings.md:517
 same
 
-== fmt docs/guide/05-structs-arrays-slices-strings.md:552
+== fmt docs/guide/05-structs-arrays-slices-strings.md:557
 same
 
-== fmt docs/guide/05-structs-arrays-slices-strings.md:593
+== fmt docs/guide/05-structs-arrays-slices-strings.md:585
 same
 
-== fmt docs/guide/05-structs-arrays-slices-strings.md:617
+== fmt docs/guide/05-structs-arrays-slices-strings.md:626
 same
 
-== fmt docs/guide/05-structs-arrays-slices-strings.md:658
+== fmt docs/guide/05-structs-arrays-slices-strings.md:650
 same
 
 == fmt docs/guide/05-structs-arrays-slices-strings.md:67
 same
 
-== fmt docs/guide/05-structs-arrays-slices-strings.md:682
+== fmt docs/guide/05-structs-arrays-slices-strings.md:691
 same
 
-== fmt docs/guide/05-structs-arrays-slices-strings.md:710
+== fmt docs/guide/05-structs-arrays-slices-strings.md:715
 same
 
-== fmt docs/guide/05-structs-arrays-slices-strings.md:735
+== fmt docs/guide/05-structs-arrays-slices-strings.md:743
+same
+
+== fmt docs/guide/05-structs-arrays-slices-strings.md:768
 same
 
 == fmt docs/guide/05-structs-arrays-slices-strings.md:88
@@ -1072,67 +1075,70 @@ same
 == fmt docs/guide/18-bare-metal.md:85
 same
 
-== fmt docs/guide/19-interrupts-and-time.md:137
+== fmt docs/guide/19-interrupts-and-time.md:139
 same
 
-== fmt docs/guide/19-interrupts-and-time.md:171
+== fmt docs/guide/19-interrupts-and-time.md:174
 same
 
 == fmt docs/guide/19-interrupts-and-time.md:18
 same
 
-== fmt docs/guide/19-interrupts-and-time.md:241
+== fmt docs/guide/19-interrupts-and-time.md:215
 same
 
-== fmt docs/guide/19-interrupts-and-time.md:260
+== fmt docs/guide/19-interrupts-and-time.md:330
 same
 
-== fmt docs/guide/19-interrupts-and-time.md:284
+== fmt docs/guide/19-interrupts-and-time.md:349
 same
 
-== fmt docs/guide/19-interrupts-and-time.md:314
+== fmt docs/guide/19-interrupts-and-time.md:373
 same
 
-== fmt docs/guide/19-interrupts-and-time.md:339
+== fmt docs/guide/19-interrupts-and-time.md:403
 same
 
-== fmt docs/guide/19-interrupts-and-time.md:370
+== fmt docs/guide/19-interrupts-and-time.md:428
 same
 
-== fmt docs/guide/19-interrupts-and-time.md:415
+== fmt docs/guide/19-interrupts-and-time.md:459
 same
 
-== fmt docs/guide/19-interrupts-and-time.md:454
+== fmt docs/guide/19-interrupts-and-time.md:504
 same
 
-== fmt docs/guide/19-interrupts-and-time.md:492
+== fmt docs/guide/19-interrupts-and-time.md:543
 same
 
-== fmt docs/guide/19-interrupts-and-time.md:523
+== fmt docs/guide/19-interrupts-and-time.md:581
 same
 
-== fmt docs/guide/19-interrupts-and-time.md:550
+== fmt docs/guide/19-interrupts-and-time.md:612
 same
 
-== fmt docs/guide/19-interrupts-and-time.md:588
+== fmt docs/guide/19-interrupts-and-time.md:639
 same
 
-== fmt docs/guide/19-interrupts-and-time.md:657
+== fmt docs/guide/19-interrupts-and-time.md:677
 same
 
-== fmt docs/guide/19-interrupts-and-time.md:698
+== fmt docs/guide/19-interrupts-and-time.md:746
 same
 
-== fmt docs/guide/19-interrupts-and-time.md:730
+== fmt docs/guide/19-interrupts-and-time.md:787
 same
 
-== fmt docs/guide/19-interrupts-and-time.md:78
+== fmt docs/guide/19-interrupts-and-time.md:80
 same
 
-== fmt docs/guide/19-interrupts-and-time.md:792
+== fmt docs/guide/19-interrupts-and-time.md:819
 same
 
-== fmt docs/guide/19-interrupts-and-time.md:833
+== fmt docs/guide/19-interrupts-and-time.md:881
+same
+
+== fmt docs/guide/19-interrupts-and-time.md:922
 same
 
 == fmt docs/guide/20-a-worked-project.md:124
@@ -1584,6 +1590,9 @@ same
 same
 
 == fmt klk/plainargs.kl
+same
+
+== fmt klk/races.kl
 same
 
 == fmt klk/recviews.kl
@@ -7076,7 +7085,37 @@ same
 == fmt tests/fail/sh6s3_trait_default_closure.kl
 same
 
+== fmt tests/fail/shared_arrays.kl
+same
+
 == fmt tests/fail/shared_errors.kl
+same
+
+== fmt tests/fail/shared_updates.kl
+same
+
+== fmt tests/fail/shared_updates_drops.kl
+same
+
+== fmt tests/fail/shared_updates_drops_handler.kl
+same
+
+== fmt tests/fail/shared_updates_fixes.kl
+same
+
+== fmt tests/fail/shared_updates_long.kl
+same
+
+== fmt tests/fail/shared_updates_may.kl
+same
+
+== fmt tests/fail/shared_updates_reach.kl
+same
+
+== fmt tests/fail/shared_updates_store.kl
+same
+
+== fmt tests/fail/shared_updates_values.kl
 same
 
 == fmt tests/fail/size_behind_ptr.kl
@@ -7095,6 +7134,15 @@ same
 same
 
 == fmt tests/fail/static_view_user.kl
+same
+
+== fmt tests/fail/string_methods_fail.kl
+same
+
+== fmt tests/fail/string_methods_handler.kl
+same
+
+== fmt tests/fail/string_methods_loans.kl
 same
 
 == fmt tests/fail/struct_errors.kl
@@ -7346,6 +7394,7 @@ err| klc fmt: <stdin> has syntax errors; it is left as it is
 err| <stdin>:4:13: error: character literal must be one byte (ASCII)
 err| 4 |     let c = 'é';
 err|   |             ^^
+err|   = help: text holds it as its UTF-8 bytes: `"é"`, or `append(&s, "é")` to add it to a String
 err| <stdin>:5:5: error: unexpected character `é`
 err| 5 |     é
 err|   |     ^
@@ -9645,6 +9694,12 @@ same
 == fmt tests/run/every_several.kl
 same
 
+== fmt tests/run/every_threads_one/main.kl
+same
+
+== fmt tests/run/every_threads_several/main.kl
+same
+
 == fmt tests/run/exit_code.kl
 same
 
@@ -11754,6 +11809,15 @@ same
 == fmt tests/run/sh6s3_qualified_len.kl
 same
 
+== fmt tests/run/shared_updates.kl
+same
+
+== fmt tests/run/shared_updates_fine.kl
+same
+
+== fmt tests/run/shared_updates_test.kl
+same
+
 == fmt tests/run/sieve.kl
 same
 
@@ -11782,6 +11846,12 @@ same
 same
 
 == fmt tests/run/string_builder.kl
+same
+
+== fmt tests/run/string_methods.kl
+same
+
+== fmt tests/run/string_methods_handler.kl
 same
 
 == fmt tests/run/string_order.kl
