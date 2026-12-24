@@ -258,6 +258,14 @@ pub fn f64_runtime(name: str) -> bool {
     in_list(name, f64_libm()[..]) || (starts_with(name, "__") && contains(name, "df"))
 }
 
+/// A function clang calls for klc's own code though neither the IR nor klrt.c names it: from -O1 on,
+/// `memcmp(..) == 0` (`==` on strings, slices, structs) is `bcmp` with glibc and musl, and
+/// KlaussCPU's atomic operations are compiler-rt's `__sync_*`. Refused at every target, as
+/// `runtime_libc`. (Listed from the objects' undefined symbols: SELF_HOSTING_PLAN §157.9.)
+pub fn clang_calls(name: str) -> bool {
+    name == "bcmp" || starts_with(name, "__sync_")
+}
+
 pub fn c_variadic() -> [28]str {
     ["printf", "fprintf", "dprintf", "sprintf", "snprintf", "asprintf", "scanf", "fscanf", "sscanf", "wprintf", "fwprintf", "swprintf", "wscanf", "fwscanf", "swscanf", "syslog", "open", "openat", "fcntl", "ioctl", "execl", "execle", "execlp", "prctl", "ptrace", "mq_open", "sem_open", "ulimit"]
 }

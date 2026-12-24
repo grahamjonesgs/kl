@@ -1667,8 +1667,8 @@ fn main() {                                  // klc run main.kl helpers.c
   klc's runtime uses (its `kl_` functions, `memcmp`); an extern and an
   export of one name is an error; an `export fn` can't take the name of a
   C library function the runtime calls (cabi.rs `RUNTIME_LIBC`: klrt.c's
-  undefined symbols, checked by tests/suite.rs, and memcpy, memmove,
-  memset), since the runtime's calls would reach it. Declarations of one C
+  undefined symbols, checked by tests/suite.rs, and memcpy, memmove, memset), nor of
+  one clang calls for klc's code (`bcmp`, `__sync_*`): those calls would reach it. Declarations of one C
   function agree when their calls pass the same: a raw pointer is any
   pointer, a 64-bit integer either signedness, an enum its tag. A module's
   `extern fn` may take a built-in function's name (called only qualified,

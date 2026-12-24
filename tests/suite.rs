@@ -1718,9 +1718,21 @@ fn runtime_symbols_reserved() -> Result<(), String> {
         + "export fn ten(x: f64) -> f64 { let t: f64 = 10.0; t.powf(x) }\nfn main() {}\n";
     std::fs::write(&fills, text).unwrap();
     let fills = fills.to_str().unwrap();
+    // (And one of comparisons and atomic operations: clang makes `bcmp` of `memcmp(..) == 0`, and
+    // KlaussCPU's atomic operations are calls of compiler-rt's `__sync_*`.)
+    let made = dir.join("made.kl");
+    let mut text = "shared var a1: u8 = 0;\nshared var a2: u16 = 0;\nshared var a4: u32 = 0;\nshared var a8: i64 = 0;\nexport fn same(a: *raw u8, b: *raw u8, n: i64) -> bool { unsafe { a[..n] as []u8 == b[..n] as []u8 } }\nfn main() {\n".to_string();
+    for v in ["a1", "a2", "a4", "a8"] {
+        for op in ["fetch_add", "fetch_sub", "fetch_and", "fetch_or", "fetch_xor", "fetch_nand", "fetch_min", "fetch_max", "swap"] {
+            text += &format!("    {v}.{op}(1);\n");
+        }
+        text += &format!("    match {v}.compare_exchange(1, 2) {{ _ => {{}} }}\n");
+    }
+    std::fs::write(&made, text + "}\n").unwrap();
+    let made = made.to_str().unwrap();
     let mut fsyms: Vec<String> = Vec::new();
-    for prog in [fills, "tests/run/float_methods.kl", "tests/run/float_exact.kl", "tests/run/float_basics.kl", "examples/sensor_maths.kl"] {
-        for (target, cc, triple) in [(HOST_TARGET, PathBuf::from("clang"), if cfg!(target_os = "macos") { "arm64-apple-macosx14" } else { "x86_64-unknown-linux-gnu" }), ("klausscpu-none", bin.join("clang"), "klausscpu-unknown-elf")] {
+    for prog in [fills, made, "tests/run/float_methods.kl", "tests/run/float_exact.kl", "tests/run/float_basics.kl", "examples/sensor_maths.kl"] {
+        for (target, cc, triple) in [(HOST_TARGET, PathBuf::from("clang"), if cfg!(target_os = "macos") { "arm64-apple-macosx14" } else { "x86_64-unknown-linux-gnu" }), ("klausscpu-linux", bin.join("clang"), "klausscpu-unknown-linux-musl"), ("klausscpu-none", bin.join("clang"), "klausscpu-unknown-elf")] {
             if target != HOST_TARGET && !cc.exists() {
                 continue;
             }
@@ -1729,7 +1741,7 @@ fn runtime_symbols_reserved() -> Result<(), String> {
             if !o.status.success() {
                 return Err(format!("klc build {prog} --target {target}:\n{}", show(&o.stderr)));
             }
-            for opt in ["-O0", "-O2"] {
+            for opt in ["-O0", "-O1", "-O2", "-O3"] {
                 let obj = dir.join("f.o");
                 let o = Command::new(&cc).arg(format!("--target={triple}")).args([opt, "-c", "-x", "ir"]).arg(&ll).arg("-o").arg(&obj).output().map_err(|e| format!("can't run {}: {e}", cc.display()))?;
                 if !o.status.success() {
@@ -1747,6 +1759,9 @@ fn runtime_symbols_reserved() -> Result<(), String> {
     if !fsyms.iter().any(|s| s == "sin") || !(cfg!(target_os = "macos") || fsyms.iter().any(|s| s == "floor")) {
         return Err(format!("the f64 programs' objects don't call libm: {fsyms:?}"));
     }
+    if !cfg!(target_os = "macos") && !fsyms.iter().any(|s| s == "bcmp") || bin.join("clang").exists() && fsyms.iter().filter(|s| s.starts_with("__sync_")).count() < 30 {
+        return Err(format!("the program of comparisons and atomics doesn't call bcmp and __sync_*: {fsyms:?}"));
+    }
     if cfg!(target_os = "macos") && !["memset_pattern16", "__exp10"].iter().all(|n| fsyms.iter().any(|s| s == n)) {
         return Err(format!("the program of fills doesn't call memset_pattern16 and __exp10: {fsyms:?}"));
     }
@@ -1756,7 +1771,7 @@ fn runtime_symbols_reserved() -> Result<(), String> {
     let err = show(&o.stderr);
     let missed: Vec<&String> = fsyms.iter().filter(|s| !err.contains(&format!("error: `{s}` is"))).collect();
     if o.status.code() != Some(1) || !missed.is_empty() {
-        return Err(format!("export fns of the functions klc's f64 code calls {missed:?} aren't rejected:\n{err}"));
+        return Err(format!("export fns of the functions clang calls for klc's code {missed:?} aren't rejected:\n{err}"));
     }
     Ok(())
 }

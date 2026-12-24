@@ -1158,8 +1158,8 @@ klc build --lib lib.kl [a.c ...]       a static library for a C program: liblib.
   of one C function must agree as C does: a raw pointer is any pointer, a
   64-bit integer either signedness); not `main`, nor a name klc's runtime
   uses (its own `kl_` functions, `memcmp`); an `export fn` not the name of
-  a C library function the runtime calls (`malloc`, `write`, `memcpy`,
-  ...). A module's `extern fn` may take a built-in's name and be called
+  a C library function the runtime or klc's own code calls (`malloc`, `memcpy`,
+  `bcmp`, ...). A module's `extern fn` may take a built-in's name and be called
   qualified from other modules (`c.free` is C's free); in its own module
   a plain call of that name is an error.
 - **Checking**: an extern call's view arguments and result follow the

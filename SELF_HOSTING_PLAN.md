@@ -25829,6 +25829,18 @@ characters, shortened in the IR) are the PC's too and older than this branch.
 - **Found, not changed**: at -O1 and above clang makes `bcmp` of a `memcmp` compared with 0, on x86_64 and
   on KlaussCPU, and cabi.kl doesn't reserve `bcmp`: a program that exports its own takes the place of
   `==` on strings, without a word. It is older than the Mac work.
+- **Names clang makes of klc's code** (int20): from -O1 on, clang turns `memcmp(..) == 0` into `bcmp`, which
+  wasn't reserved, so a program's `export fn bcmp` broke `==` ("abcd" == "abce" was true on x86_64).
+  Listed, not guessed: the undefined symbols that the IR doesn't name, of the 4,602 programs that
+  build (tests/run, tests/hw, tests/libtests and examples at the four targets) at -O1, -O2 and -O3, and
+  of klrt.c's objects in each configuration at -O0 to -O3 (not for macOS: its headers aren't here).
+  Two kinds weren't refused: `bcmp`, at x86_64-linux and klausscpu-linux (clang makes none for bare metal
+  or macOS), and compiler-rt's `__sync_*`, which KlaussCPU's atomic operations are, at both its targets.
+  cabi.kl `clang_calls` refuses both as `export fn`s at every target, as `runtime_libc`'s names are; an
+  `extern fn bcmp` is still fine. The rest (`memcpy`, `memset`, `memmove`, libm's, the soft float's, Apple's
+  `bzero` and `memset_pattern16`) were refused already; klrt.c's objects add none. The suite's test builds a
+  program of comparisons and atomics at -O0 to -O3 and asks for both kinds; tests/fail/ffi_names_clang,
+  tests/run/ffi_bcmp.
 
 ## 159. int20: folders, private fields in the tools, macOS bootstrap, HW-A (2026-12-24)
 
