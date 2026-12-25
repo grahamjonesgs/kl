@@ -259,7 +259,7 @@ runs the tests of the program's own file and of every module it uses.
 A module's tests are named `module.name`:
 
 ```kl module=geometry
-pub struct Point { x: i64, y: i64 }
+pub struct Point { pub x: i64, pub y: i64 }
 
 pub fn taxicab(a: Point, b: Point) -> i64 {
     abs(a.x - b.x) + abs(a.y - b.y)

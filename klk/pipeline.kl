@@ -143,8 +143,8 @@ fn usage() -> ! {
 
 /// The verdicts the checker's parts between hooks A and B work out (`checked_parts`).
 pub struct CheckedParts {
-    vd: hir.Verdicts,
-    vv: Option<hir.ViewVerdicts>,
+    pub vd: hir.Verdicts,
+    pub vv: Option<hir.ViewVerdicts>,
     /// The obligations as checking recorded them, before these parts take
     /// them (`--sh5`'s records at hook A; SH5b-2): `SH5_A`'s, empty
     /// without it.
@@ -262,7 +262,7 @@ fn bridge(ck: check.Ck) -> Bridged {
     var pnames: [dyn]String = [];
     // (The functions refused for an error type: checked, so not missing.)
     var errty: [dyn]bool = [];
-    for d in c.funcs.iter() {
+    for d in c.funcs.iter_mut() {
         while by.len <= d.id {
             by.push(None);
             pnames.push([]);
@@ -275,7 +275,7 @@ fn bridge(ck: check.Ck) -> Bridged {
             bugs.push(format("error-type"));
             errty[d.id] = true;
         } else {
-            by[d.id] = Some(f.clone());
+            by[d.id] = Some(take(&d.func));
         }
         pnames[d.id] = d.name.clone();
     }
@@ -285,7 +285,7 @@ fn bridge(ck: check.Ck) -> Bridged {
     var out = Bridged { prog: Program.new(Tys.new(), hir.Hir.new()), bugs: [], rec: take(&g.rec) };
     for k in 0..by.len {
         match by[k] {
-            Some(f) => p.funcs.push(f.clone()),
+            Some(f) => p.funcs.push(take(f)),
             None => {
                 missing = true;
                 if !errty[k] {
@@ -908,6 +908,8 @@ let STOP_D: i64 = 4;
 /// one of its asks (`Plan.cancel`), so it ended there. Nothing it found is given back (no
 /// diagnostic, no index, no type table): its caller drops the run whole.
 let STOP_ABANDONED: i64 = 5;
+/// Not a pass: `Plan.names`, after the walks of a program with no error so far.
+let STOP_NAMES: i64 = 6;
 
 /// `Plan.tys`: no type table kept.
 let TYS_NONE: i64 = 0;
@@ -997,12 +999,14 @@ struct Plan {
     /// analysis for a publish (the hook set); `klc`, `klc lint`, requests, probes and restores
     /// never set it.
     cancel: bool,
+    /// `NAMES_ONLY`: stop before the ownership stages if there is no error so far (`STOP_NAMES`).
+    names: bool,
 }
 
 impl Plan {
     /// A plan for `path` at `target` with MMIO model `mmio` (resolved).
     pub fn new(path: str, target: str, mmio: str) -> Plan {
-        Plan { path: format(path), text: None, target: format(target), mmio: format(mmio), lib: [], test: false, c_lib: false, record: false, sites: false, module_ok: false, context: [], begun: None, ide: false, all_libs: false, hover: false, lint: false, sh5: false, header: false, bugs_at_once: false, prog_at: STOP_NONE, tys: TYS_NONE, mods: false, flowing: false, phases: PHASES_NONE, cancel: false }
+        Plan { path: format(path), text: None, target: format(target), mmio: format(mmio), lib: [], test: false, c_lib: false, record: false, sites: false, module_ok: false, context: [], begun: None, ide: false, all_libs: false, hover: false, lint: false, sh5: false, header: false, bugs_at_once: false, prog_at: STOP_NONE, tys: TYS_NONE, mods: false, flowing: false, phases: PHASES_NONE, cancel: false, names: false }
     }
 }
 
@@ -1078,6 +1082,10 @@ fn drive(plan: Plan) -> Driven {
     step(&pl, "", "lsp.end");
     if d.ends.len != d.reached + 1 {
         panic("pipeline: the run's phase ends disagree with its last phase");
+    }
+    // (`stages` lends the sources to the Program: a way out must have put them back.)
+    if d.stage != STOP_ABANDONED && d.src.files.len == 0 {
+        panic("pipeline: the run's sources weren't put back");
     }
     d
 }
@@ -1167,11 +1175,9 @@ fn stages(pl: *Plan, d: *Driven) {
     p.verdicts = parts.vd;
     p.view_verdicts = parts.vv;
     step(pl, "bridge", "lsp.bridge");
-    // The source texts (`Program.texts`, from the checker's `Source`: SH3e1's built review, NIT 2)
-    // and which are the libraries'.
-    for f in d.src.files.iter() {
-        p.texts.push(hir.SrcText { base: f.base, text: f.text.clone() });
-    }
+    // The sources (`Program.src`: moved, not copied; back to `d.src` at each way out below that
+    // gives the run's results) and which are the libraries'.
+    p.src = take(&d.src);
     for x in texts_lib.iter() {
         p.texts_lib.push(*x);
     }
@@ -1200,7 +1206,7 @@ fn stages(pl: *Plan, d: *Driven) {
     if pl.lint {
         if let Some(h) = LINT_HOOK {
             let iu = merge.take_imports();
-            h(&p, &d.index, &iu, &d.src);
+            h(&p, &d.index, &iu, &p.src);
         }
     }
     step(pl, "", "lsp.walks");
@@ -1208,22 +1214,34 @@ fn stages(pl: *Plan, d: *Driven) {
     if cancelled(pl, d, CANCEL_WALKS) {
         return;
     }
+    // (Nothing after this adds a use to the index. With an error it goes on, so that the errors
+    // are all there.)
+    if pl.names && d.bugs.len == 0 && !d.diags.has_errors() {
+        d.src = take(&p.src);
+        d.stage = STOP_NAMES;
+        keep_tys(pl, d, &p.tys);
+        return;
+    }
     // The two `STOP_B` tests: B with a walk error stops first, as the build always did; B without
     // one stops after the header and the bugs (the bugs, exit 70, win over the dump).
     if pl.prog_at == STOP_B && d.diags.has_errors() {
+        d.src = take(&p.src);
         d.stage = STOP_B;
         d.prog = Some(p);
         return;
     }
     // `--lib`'s header (cheader.kl), from the checked program.
     if pl.header {
-        d.header = cheader.header(&p, d.src.files[0].path[..]);
+        let root = p.src.files[0].path.clone();
+        d.header = cheader.header(&p, root[..], &d.diags);
     }
     if d.bugs.len > 0 {
+        d.src = take(&p.src);
         d.stage = STOP_BRIDGE;
         return;
     }
     if pl.prog_at == STOP_B {
+        d.src = take(&p.src);
         d.stage = STOP_B;
         d.prog = Some(p);
         return;
@@ -1308,6 +1326,7 @@ fn stages(pl: *Plan, d: *Driven) {
     step(pl, "", "lsp.hover_texts");
     d.regions = nreg;
     if pl.prog_at == STOP_C || d.diags.has_errors() {
+        d.src = take(&q.src);
         d.stage = STOP_C;
         if pl.prog_at == STOP_C {
             d.prog = Some(q);
@@ -1350,6 +1369,7 @@ fn stages(pl: *Plan, d: *Driven) {
     }
     d.mono_ok = !r.diags.has_errors() && r.reached;
     d.regions = nreg + r.regions;
+    d.src = take(&r.prog.src);
     d.stage = STOP_D;
     if pl.prog_at == STOP_D {
         d.prog = Some(take(&r.prog));
@@ -1401,7 +1421,7 @@ fn front(pl: *Plan, marks: *[10]i64, parts: *CheckedParts, rt: *String) -> check
     let env2 = modules.Env { lib: format(env.lib), no_i: env.no_i, no_j: env.no_j, no_disk: false, context: env.context.clone(), imports: env.imports };
     let l = modules.load_files(env, &src, &diags, &sy, &tree);
     phase("parse");
-    let g = merge.merge(l, &env2, &diags, &sy, &tree);
+    let g = merge.merge(l, &src, &env2, &diags, &sy, &tree);
     phase("merge");
     // (The language server's outline, from the merged module before the checker: lsp_symbols.kl;
     // set only in the server.)
@@ -1434,6 +1454,7 @@ fn front(pl: *Plan, marks: *[10]i64, parts: *CheckedParts, rt: *String) -> check
     // here, before the drop; a function body's expressions are gone even earlier, once the checker
     // has checked the function.)
     phase_note(ck.g.tree.exprs.note()[..]);
+    ck.g.tree.give_back();
     drop(take(&ck.g.tree));
     phase("ast");
     marks[0] = ck.diags.list.len;
@@ -1702,11 +1723,11 @@ fn is_const_ptr(t: *const Tys, x: i64) -> bool {
 /// (the recorder on, the index dropped: sh6.py's on/off form), `--module`
 /// (a file without `fn main` as a module), and klc-tools' `dump-ide` dump.
 pub struct CheckMode {
-    keys: bool,
-    fixes: bool,
-    record: bool,
-    module_ok: bool,
-    ide: bool,
+    pub keys: bool,
+    pub fixes: bool,
+    pub record: bool,
+    pub module_ok: bool,
+    pub ide: bool,
 }
 
 /// `klc check` of `path` (or klc-tools' `dump-ide`, `mode.ide`, dumpcmd.kl `ide_cmd`, and `check
@@ -1804,8 +1825,8 @@ fn lib_texts(csrc: *const Source, g: *const names.Names) -> [dyn]bool {
 
 /// A pass's diagnostics' range.
 pub struct Range2 {
-    a: i64,
-    b: i64,
+    pub a: i64,
+    pub b: i64,
 }
 
 /// The passes `checked_parts` runs (SH5b-1), in its order.
@@ -2109,8 +2130,8 @@ fn run_cmd3(args: []const str, test: bool, run: bool, stack0: u64) {
 /// A doc test's example built (`build_text`): the exit status `compile_link` gives (0 built, 1
 /// refused) and, unless 0, its messages.
 pub struct Built {
-    code: i64,
-    msg: String,
+    pub code: i64,
+    pub msg: String,
 }
 
 /// klc-tools' `test --doc` (SH6d's review fix-up, BLOCKER 1 and MAJOR 4): an example built in
@@ -2502,6 +2523,11 @@ pub var LINT_HOOK: Option<fn(*const hir.Program, *const ide.Index, *const merge.
 /// analysis given back is `Analyzed.abandoned`, with nothing in it.
 pub var CANCEL_HOOK: Option<fn(i64) -> bool> = None;
 
+/// `analyze_text_m` stops before the ownership stages if there is no error so far
+/// (`Analyzed.names_only`). lsp_base.kl `probe_names` sets it around rename's analyses of the
+/// programs before the edits, which need the names and not the later verdicts.
+pub var NAMES_ONLY: bool = false;
+
 /// R5's cancel points, in the run's order: after the front end (before the bridge); after the
 /// walks and hook B (before the ownership stages); between the ownership stages' functions
 /// (ownstage.kl `STOP_HOOK`, asked after each function); after the ownership stages (their
@@ -2545,28 +2571,30 @@ pub var OWN_LOOP: i64 = 0;
 /// diagnostic in the order a build gives them, the modules, and what was recorded (ide.kl, for
 /// SH6f2's methods).
 pub struct Analyzed {
-    src: Source,
-    diags: Diags,
+    pub src: Source,
+    pub diags: Diags,
     /// The modules (`Modules.list`: the document is module 0).
-    mods: [dyn]modules.ModInfo,
-    index: ide.Index,
+    pub mods: [dyn]modules.ModInfo,
+    pub index: ide.Index,
     /// The type table at the end (the checker's, the bridge's or mono's, whole): the index's
     /// types are its ids (SH6f2's methods name them). Empty if nothing was checked.
-    tys: [dyn]types.Tys,
+    pub tys: [dyn]types.Tys,
     /// The bridge found a state only a klk bug makes (`Bridged.bugs`): the analysis is a failed
     /// one, as when the checker crashes (lsp_base.kl `FAILED`, no index).
-    failed: bool,
+    pub failed: bool,
     /// R5: `CANCEL_HOOK` ended the analysis early (`STOP_ABANDONED`): nothing in it is to be read
     /// (no diagnostic, no index); the server drops it whole.
-    abandoned: bool,
+    pub abandoned: bool,
+    /// `NAMES_ONLY` stopped it before the ownership stages, with no error so far (`STOP_NAMES`).
+    pub names_only: bool,
     /// The last phase the analysis ran (`REACHED_FRONT` .. `REACHED_ALL`): an error stops the
     /// phases after the one that found it, for every module (the language server's fallback,
     /// lsp_server.kl `publish`, SELF_HOSTING_PLAN §92.8 and §92.10).
-    reached: i64,
+    pub reached: i64,
     /// `diags`' count at the end of each phase that ran, from `REACHED_FRONT` to `reached`: the
     /// diagnostics of phases after phase k are `diags.list[ends[k]..]` (the fallback takes only
     /// those its program's analysis couldn't show).
-    ends: [dyn]i64,
+    pub ends: [dyn]i64,
 }
 
 /// `Analyzed.reached`, the phases in order, each run only if none before it found an error. The
@@ -2624,12 +2652,13 @@ pub fn analyze_text_m(path: str, text: String, target: str, mmio: Option<str>, l
     pl.mods = true;
     pl.phases = PHASES_LSP;
     pl.cancel = CANCEL_HOOK.is_some();
+    pl.names = NAMES_ONLY;
     let d = drive(pl);
     if d.stage == STOP_ABANDONED {
-        return Analyzed { src: Source.new(), diags: Diags.new(), mods: [], index: ide.Index.new(false, false), tys: [], failed: false, abandoned: true, reached: REACHED_FRONT, ends: [] };
+        return Analyzed { src: Source.new(), diags: Diags.new(), mods: [], index: ide.Index.new(false, false), tys: [], failed: false, abandoned: true, names_only: false, reached: REACHED_FRONT, ends: [] };
     }
     if d.bugs.len > 0 {
-        return Analyzed { src: d.src, diags: d.diags, mods: d.mods, index: ide.Index.new(false, false), tys: [], failed: true, abandoned: false, reached: REACHED_FRONT, ends: [] };
+        return Analyzed { src: d.src, diags: d.diags, mods: d.mods, index: ide.Index.new(false, false), tys: [], failed: true, abandoned: false, names_only: false, reached: REACHED_FRONT, ends: [] };
     }
-    Analyzed { src: d.src, diags: d.diags, mods: d.mods, index: d.index, tys: d.tys, failed: false, abandoned: false, reached: d.reached, ends: d.ends }
+    Analyzed { src: d.src, diags: d.diags, mods: d.mods, index: d.index, tys: d.tys, failed: false, abandoned: false, names_only: d.stage == STOP_NAMES, reached: d.reached, ends: d.ends }
 }

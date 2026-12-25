@@ -1,0 +1,28 @@
+// Queues and shared structs of modules in folders (int21, SELF_HOSTING_PLAN §164): a queue of a
+// module called by another name (`as`), used here and from the folder beside; a folder and a module
+// of the program called `queue`, with a type `Ends` and a function `put` as lib/queue.kl has.
+use net.rx as recv;
+use net.queue.ring;
+use dev.queue;
+
+shared queue mine: [3]recv.Ev;
+
+every 1 ms {
+    recv.tick();
+    mine.push(recv.Ev { n: 5, kind: recv.Kind.Odd });
+}
+
+fn main() {
+    let a = wait recv.events;
+    let b = wait recv.events within 10 s else { return; };
+    print(b.n > a.n, " ", recv.first() > 0, " ", recv.events.len <= 4, "\n");
+    let c = wait mine;
+    print(c.n, " ", match c.kind { recv.Kind.Odd => "odd", _ => "even" }, "\n");
+    let p = critical { recv.last };
+    print(p.lo == p.hi, " ", queue.size(), queue.put(2), ring.cap(), " ", queue.Ends { n: 4 }.n, "\n");
+    while queue.grab().is_some() {}
+}
+
+// out: true true true
+// out: 5 odd
+// out: true 729 4

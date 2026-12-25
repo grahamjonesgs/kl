@@ -91,15 +91,15 @@ pub fn p_payload(v: i64, k: i64) -> i64 {
 }
 
 pub struct PathRec {
-    rk: i64,
-    rid: i64,
-    proj: [dyn]i64,
+    pub rk: i64,
+    pub rid: i64,
+    pub proj: [dyn]i64,
 }
 
 /// The paths of one function, interned.
 pub struct Paths {
-    recs: [dyn]PathRec,
-    index: collections.StrMap<i64>,
+    pub recs: [dyn]PathRec,
+    pub index: collections.StrMap<i64>,
 }
 
 impl Paths {
@@ -257,8 +257,8 @@ pub let BF_CLAMP: i64 = 8;
 /// A list in the builder's `pool` (`n` -1: no list at all, as against an
 /// empty one).
 pub struct VL {
-    at: i64,
-    n: i64,
+    pub at: i64,
+    pub n: i64,
 }
 
 /// An event of a block, every kind (SH5a1). Variables, locals, sites and ids
@@ -408,6 +408,10 @@ pub enum Ev {
     /// `return` (its span), or the body's end (its closing brace). No
     /// analysis but the fixes' looks at it.
     Mark(Span),
+    /// A handler can come in from here on: the end of the outermost `critical`
+    /// (its span, false), or of a `wait until`'s condition (its span, true). A
+    /// view of a `shared` variable taken inside it must not be live (R2).
+    Reopen(Span, bool),
     /// `(id, owner kind (O_*), owner id, path, exit, rest)`: an automatic
     /// drop point (milestone A, plan §27.5): the owner's value at `path` (-1:
     /// a place drops.kl doesn't follow, reached through a view, a raw
@@ -444,19 +448,19 @@ pub enum Ev {
 /// the variable holding the writing view's place loans, where the builder
 /// knows it (a flow needs its roots).
 pub struct HeldWriteRec {
-    new: i64,
-    via: i64,
-    path: VL,
-    span: Span,
-    dest: i64,
-    src: i64,
-    holder: i64,
-    ty: i64,
-    static_only: bool,
-    leaf: VL,
+    pub new: i64,
+    pub via: i64,
+    pub path: VL,
+    pub span: Span,
+    pub dest: i64,
+    pub src: i64,
+    pub holder: i64,
+    pub ty: i64,
+    pub static_only: bool,
+    pub leaf: VL,
     /// A type, -1 for none.
-    target: i64,
-    view: i64,
+    pub target: i64,
+    pub view: i64,
 }
 
 /// `Ev.Flow`'s fields: a flow (milestone LT1+, plan §38.35 F2): what `from`
@@ -469,22 +473,22 @@ pub struct HeldWriteRec {
 /// what it points to (the lifetimes there), and the function flows (F3).
 /// `callee`: the called function's name (a string, -1 none), for messages.
 pub struct FlowRec {
-    lent: VL,
-    from: VL,
-    span: Span,
-    store: bool,
-    callee: i64,
+    pub lent: VL,
+    pub from: VL,
+    pub span: Span,
+    pub store: bool,
+    pub callee: i64,
 }
 
 /// A capture of `Ev.Captures`: its variable, whether it writes (its field's
 /// type), its name, its first use in the body, and whether it is a
 /// closure.
 pub struct CapRec {
-    v: i64,
-    w: bool,
-    name: i64,
-    at: Span,
-    cl: bool,
+    pub v: i64,
+    pub w: bool,
+    pub name: i64,
+    pub at: Span,
+    pub cl: bool,
 }
 
 /// A view element of a tuple literal (`Ev.Elems`, milestone TH): its
@@ -494,20 +498,20 @@ pub struct CapRec {
 /// elements of which tuple values it is made from is loans.kl's dataflow
 /// (`Ev.Part`, plan §31).
 pub struct ElemRec {
-    v: i64,
-    ty: i64,
-    write: bool,
-    span: Span,
-    name: i64,
+    pub v: i64,
+    pub ty: i64,
+    pub write: bool,
+    pub span: Span,
+    pub name: i64,
 }
 
 /// A field of `Ev.Made`: the element's path (`[k]`, a variant's
 /// `[VARIANT | v, k]`), its variable (-1: it holds no view), and whether it
 /// holds no writable view (§31.3).
 pub struct MadeField {
-    path: VL,
-    v: i64,
-    ro: bool,
+    pub path: VL,
+    pub v: i64,
+    pub ro: bool,
 }
 
 /// `Ev.ElemAssign`'s fields: a value given to the element at `at` of a
@@ -529,24 +533,24 @@ pub struct MadeField {
 /// checked apart from the leaf and its siblings unconditionally and refused
 /// where made, and no fact of the new value is mapped at or below the leaf.
 pub struct ElemAssignRec {
-    new: i64,
-    old: i64,
-    tuple: i64,
-    ty: i64,
-    at: VL,
-    others: VL,
-    leaves: VL,
-    write: bool,
-    span: Span,
-    name: i64,
-    in_leaf: bool,
+    pub new: i64,
+    pub old: i64,
+    pub tuple: i64,
+    pub ty: i64,
+    pub at: VL,
+    pub others: VL,
+    pub leaves: VL,
+    pub write: bool,
+    pub span: Span,
+    pub name: i64,
+    pub in_leaf: bool,
 }
 
 /// `Ev.Overwrite`'s fields: the place's key (`place_key`, a string; -1:
 /// it has none) and the drop warning.
 pub struct OverwriteRec {
-    key: i64,
-    warn: diag.Diag,
+    pub key: i64,
+    pub warn: diag.Diag,
 }
 
 /// The rest of an `Ev.Drop`: the span; `call`, the user `Drop` it may run
@@ -557,15 +561,15 @@ pub struct OverwriteRec {
 /// struct whose drop runs code uses and lends these loans, where it drops
 /// something (a variable, -1 none).
 pub struct DropX {
-    span: Span,
-    call: i64,
-    after: Option<Span>,
-    held: i64,
+    pub span: Span,
+    pub call: i64,
+    pub after: Option<Span>,
+    pub held: i64,
 }
 
 pub struct BBlock {
-    evs: [dyn]Ev,
-    succ: [dyn]i64,
+    pub evs: [dyn]Ev,
+    pub succ: [dyn]i64,
 }
 
 /// What a move moves out of, for its write-back (milestone A, plan §27.4),
@@ -576,29 +580,29 @@ pub let MS_BIND: i64 = 1;
 pub let MS_TEMP: i64 = 2;
 
 pub struct MoveSite {
-    k: i64,
-    id: i64,
+    pub k: i64,
+    pub id: i64,
 }
 
 /// A temporary: the expression that makes it, its type and span.
 pub struct TempRec {
-    e: i64,
-    ty: i64,
+    pub e: i64,
+    pub ty: i64,
     span: Span,
 }
 
 /// What a `match` arm leaves of the value it matched: the arm and its plan.
 pub struct Rest {
-    arm: i64,
-    plan: i64,
+    pub arm: i64,
+    pub plan: i64,
 }
 
 /// `call_sites`' value: the callee's name for messages (`get`,
 /// `VN.index_mut`, "the function value") and whether the program doesn't
 /// write the call (`c[i]`'s `index`/`index_mut`).
 pub struct CallSite {
-    name: String,
-    h: bool,
+    pub name: String,
+    pub h: bool,
 }
 
 /// `sites`' key: a span and a tag.
@@ -647,10 +651,10 @@ pub let HC_CHILD: i64 = 1;
 pub let HC_COPY: i64 = 2;
 
 pub struct ClassRec {
-    class: i64,
-    some: bool,
-    part: [dyn]i64,
-    exact: bool,
+    pub class: i64,
+    pub some: bool,
+    pub part: [dyn]i64,
+    pub exact: bool,
 }
 
 // ---- frames -----------------------------------------------------------------------
@@ -717,9 +721,9 @@ pub struct Bd {
     o: Outlined,
     /// `raw_sources_of`'s walk, when on.
     rb: RawBase,
-    p: Program,
-    f: i64,
-    blocks: [dyn]BBlock,
+    pub p: Program,
+    pub f: i64,
+    pub blocks: [dyn]BBlock,
     /// The block being filled; -1 after a jump (what follows is
     /// unreachable, and goes into a block with no way in).
     cur: i64,
@@ -730,27 +734,27 @@ pub struct Bd {
     /// Each local's variable, -1 for none (milestone LT1x, R4: `Ev.Merge`'s
     /// lent closure follows a loan rooted at a local to what that local
     /// holds).
-    local_var: [dyn]i64,
+    pub local_var: [dyn]i64,
     loops: [dyn]LoopCtx,
     /// What runs at each scope's exits (milestone A: the deferred
     /// statements, the locals' and temporaries' drops), innermost last.
     frames: [dyn]Frame,
     /// The span of the statement being built (where its drops are told).
-    cur_span: Span,
+    pub cur_span: Span,
     /// The drop points so far (milestone A).
     drop_ids: i64,
     view_roots: collections.HashMap<i64, ViewRoots>,
     /// Each expression's temporary root number, by expression id.
     temp_ids: collections.HashMap<i64, i64>,
     /// Milestone A: each temporary that owns, by its root number.
-    temps: collections.HashMap<i64, TempRec>,
+    pub temps: collections.HashMap<i64, TempRec>,
     /// What each move (by id) moves out of.
-    move_sites: collections.HashMap<i64, MoveSite>,
+    pub move_sites: collections.HashMap<i64, MoveSite>,
     /// Each arm of a `match` on a temporary that owns, with what it drops of
     /// the temporary (the parts no binding takes).
-    rests: [dyn]Rest,
+    pub rests: [dyn]Rest,
     /// The method receivers' hidden locals, temporaries of their statement.
-    temp_locals: collections.HashSet<i64>,
+    pub temp_locals: collections.HashSet<i64>,
     /// Emitting a deferred statement: where it is.
     in_defer: Option<Span>,
     /// Running an exit's items: the last deferred statement run so far.
@@ -770,20 +774,20 @@ pub struct Bd {
     ro_scrut: i64,
     sites: collections.HashMap<SiteKey, i64>,
     /// The source span of each loan site.
-    site_spans: [dyn]Span,
+    pub site_spans: [dyn]Span,
     /// The sites that are `for` loops' views of their sequence.
-    loop_sites: collections.HashSet<i64>,
+    pub loop_sites: collections.HashSet<i64>,
     /// The sites that are a `for` loop's view of each element (milestone
     /// LT1+, LD726's message only).
-    elem_sites: collections.HashSet<i64>,
+    pub elem_sites: collections.HashSet<i64>,
     /// The sites that are a `match`'s hold of what it matches.
-    match_sites: collections.HashSet<i64>,
+    pub match_sites: collections.HashSet<i64>,
     /// The sites that are the view a call returns (`CallSite`).
-    call_sites: collections.HashMap<i64, CallSite>,
+    pub call_sites: collections.HashMap<i64, CallSite>,
     /// The sites of the results of admitted calls (milestone LT2, R5), a
     /// side set beside `call_sites` (milestone LT3b, M9, LD471): only R6's
     /// note reads it.
-    r5_sites: collections.HashSet<i64>,
+    pub r5_sites: collections.HashSet<i64>,
     /// `call_result` is making an admitted call's result (milestone LT3b,
     /// M9): its sites go into `r5_sites` too.
     r5_mark: bool,
@@ -793,7 +797,7 @@ pub struct Bd {
     clamp_r5: bool,
     /// For each temporary view variable made from another view (`&p.f`,
     /// `s[1..]`, a call's result): that view (-1 none).
-    bases: [dyn]i64,
+    pub bases: [dyn]i64,
     /// A view closure's receiver's captures' variables (milestone J), by
     /// (local, field).
     capture_vars: collections.HashMap<IdPair, i64>,
@@ -803,10 +807,10 @@ pub struct Bd {
     /// A call's arguments that are view instances or views of one
     /// (milestone V-a): two conflict only where one of the overlapping loans
     /// is writable (`Ev.Args`).
-    per_loan: collections.HashSet<i64>,
+    pub per_loan: collections.HashSet<i64>,
     /// The literals of view instances (milestone V-a), by span: their
     /// struct's name, for TH's messages.
-    lit_names: collections.HashMap<IdPair, String>,
+    pub lit_names: collections.HashMap<IdPair, String>,
     /// Loans by type (milestone V-a, plan §32.5, VA26): in a function whose
     /// typed tree has a view instance type, each view closure type made here
     /// (its template struct) and the variable with the loans of its last
@@ -833,17 +837,17 @@ pub struct Bd {
     /// -1 not yet, 0, 1.
     lt2x_c: i64,
     /// The held results' classes (milestone V-b, §37.4.3).
-    classes: collections.HashMap<i64, ClassRec>,
+    pub classes: collections.HashMap<i64, ClassRec>,
     /// The functions that store across their parameters' parts, directly or
     /// through a call (milestone LT1x, R2): a call of one is followed by
     /// `Ev.Merge`. Empty in pass 1 and for `held_classes`.
-    xpart: collections.HashSet<i64>,
+    pub xpart: collections.HashSet<i64>,
     /// The functions that store into what a parameter points to (milestone
     /// LT1+, plan §38.35 F3): a direct call of one is followed by `Ev.Flow`s
     /// routed by its signature (F4), in place of the merge.
-    flowing: collections.HashSet<i64>,
+    pub flowing: collections.HashSet<i64>,
     /// Was an `Ev.Flow` emitted (milestone LT1+)? (For messages only.)
-    any_flow: bool,
+    pub any_flow: bool,
     /// Each owning temporary's (or value in flight's) variable, by its root
     /// number (milestone V-b: its drop may use its views, VB56).
     temp_vars: collections.HashMap<i64, i64>,
@@ -859,7 +863,7 @@ pub struct Bd {
     vec_places: collections.HashMap<i64, i64>,
     moves: i64,
     /// Errors found while building (a move out of a borrowed place, ...).
-    errors: [dyn]Diag,
+    pub errors: [dyn]Diag,
     /// The call `call_shared` is about to route is an admitted call
     /// (milestone LT2, R5: its result is a child of every view argument).
     r5_next: bool,
@@ -885,7 +889,7 @@ pub struct Bd {
     /// the next place borrow may be rooted at a holder local. `hinfo`:
     /// holders.kl's judgement of its str holders (LD557, LD587). `use_what`:
     /// what the parent does with a holder, for X7's message.
-    active: bool,
+    pub active: bool,
     hold_ok: bool,
     trans_ok: bool,
     tail_ok: bool,
@@ -893,26 +897,26 @@ pub struct Bd {
     hinfo: HolderInfo,
     use_what: Option<String>,
     // ---- the graph's tables: places, lists, strings and kinds' fields ----
-    paths: Paths,
-    pool: [dyn]i64,
-    vls: [dyn]VL,
-    strs: [dyn]String,
-    hws: [dyn]HeldWriteRec,
-    flows: [dyn]FlowRec,
-    caps: [dyn]CapRec,
-    elems: [dyn]ElemRec,
-    mfields: [dyn]MadeField,
-    eas: [dyn]ElemAssignRec,
-    ows: [dyn]OverwriteRec,
-    dropx: [dyn]DropX,
+    pub paths: Paths,
+    pub pool: [dyn]i64,
+    pub vls: [dyn]VL,
+    pub strs: [dyn]String,
+    pub hws: [dyn]HeldWriteRec,
+    pub flows: [dyn]FlowRec,
+    pub caps: [dyn]CapRec,
+    pub elems: [dyn]ElemRec,
+    pub mfields: [dyn]MadeField,
+    pub eas: [dyn]ElemAssignRec,
+    pub ows: [dyn]OverwriteRec,
+    pub dropx: [dyn]DropX,
     /// Each view and its hidden held snapshot (milestone LT1+, F2's link):
     /// `held_of`'s pairs, the view locals' and the parameters'. Read only by
     /// `Ev.Flow`.
-    held_pairs: [dyn]IdPair,
+    pub held_pairs: [dyn]IdPair,
     /// The variables holding views' place loans only (`place_of`'s, the view
     /// locals'): a flow doesn't change where a view points (the built
     /// review's MINOR 2). Read only by `Ev.Flow`.
-    place_vars: [dyn]i64,
+    pub place_vars: [dyn]i64,
     /// The callees whose class the graph read (`classes`). Written only:
     /// its reader, the replay of `held_classes`' runs, went at P3.
     class_read: collections.HashSet<i64>,
@@ -2313,7 +2317,7 @@ impl Bd {
             ExprKind.Field(b, _) => self.roots_of(b, calls, out),
             ExprKind.Index(b, _) => self.roots_of(b, calls, out),
             ExprKind.Deref(b) => self.roots_of(b, calls, out),
-            ExprKind.Slice(b, _, _, _) => self.roots_of(b, calls, out),
+            ExprKind.Slice(b, _) => self.roots_of(b, calls, out),
             ExprKind.Retype(b) => self.roots_of(b, calls, out),
             ExprKind.Unsize(b) => self.roots_of(b, calls, out),
             ExprKind.Block(b) => {
@@ -2397,7 +2401,7 @@ impl Bd {
             return;
         }
         match self.kind(self.strip(y)) {
-            ExprKind.Slice(_, _, _, _) => {}
+            ExprKind.Slice(_, _) => {}
             ExprKind.AddrOf(_) => {}
             ExprKind.Field(_, _) => {}
             ExprKind.Index(_, _) => {}
@@ -2407,7 +2411,7 @@ impl Bd {
         var r = self.strip(y);
         loop {
             match self.kind(r) {
-                ExprKind.Slice(b, _, _, _) => r = self.strip(b),
+                ExprKind.Slice(b, _) => r = self.strip(b),
                 ExprKind.AddrOf(b) => r = self.strip(b),
                 ExprKind.Field(b, _) => r = self.strip(b),
                 ExprKind.Index(b, _) => r = self.strip(b),
@@ -2758,7 +2762,7 @@ impl Bd {
         match self.kind(e) {
             ExprKind.Deref(x) => self.through_raw(x),
             ExprKind.Index(x, _) => self.through_raw(x),
-            ExprKind.Slice(x, _, _, _) => self.through_raw(x),
+            ExprKind.Slice(x, _) => self.through_raw(x),
             ExprKind.Field(x, _) => self.through_raw(x),
             ExprKind.Temp(x, _) => self.through_raw(x),
             ExprKind.MoveOut(x) => self.through_raw(x),
@@ -3075,8 +3079,8 @@ struct OwnerPlace {
 
 /// `closure_param_text`'s answer.
 pub struct ClosureText {
-    text: String,
-    ty: i64,
+    pub text: String,
+    pub ty: i64,
 }
 
 // ---- places for messages ----
@@ -4661,7 +4665,7 @@ impl Bd {
         var r = false;
         match self.kind(e) {
             ExprKind.AddrOf(_) => r = true,
-            ExprKind.Slice(_, _, _, _) => r = true,
+            ExprKind.Slice(_, _) => r = true,
             ExprKind.Retype(_) => r = true,
             _ => {}
         }
@@ -5431,7 +5435,10 @@ fn impure_bound(b: *Bd, x: Option<i64>) -> bool {
 
 fn ek_slice(b: *Bd, e: i64, fl: i64) -> i64 {
     match b.kind(e) {
-        ExprKind.Slice(base, lo, hi, _) => b.slice_arm(e, base, lo, hi, fl),
+        ExprKind.Slice(base, bs) => {
+            let r = b.p.hir.bounds[bs];
+            b.slice_arm(e, base, r.lo, r.hi, fl)
+        }
         _ => FALL,
     }
 }
@@ -5524,7 +5531,7 @@ impl Bd {
     fn is_lend_form(self, e: i64) -> bool {
         match self.kind(e) {
             ExprKind.AddrOf(_) => true,
-            ExprKind.Slice(_, _, _, _) => true,
+            ExprKind.Slice(_, _) => true,
             ExprKind.Retype(_) => true,
             _ => false,
         }
@@ -5583,6 +5590,10 @@ impl Bd {
         }
         match self.kind(x) {
             ExprKind.Block(b) => {
+                // (The value of `critical` is copied before the interrupts are back on.)
+                if self.critical_block(b) {
+                    return;
+                }
                 if let Some(t) = self.p.hir.blocks[b].tail {
                     self.tail_places(t, span, out);
                 }
@@ -5602,6 +5613,18 @@ impl Bd {
                 }
             }
             _ => {}
+        }
+    }
+
+    /// Is block `b` a `critical`'s (check_machine.kl)?
+    fn critical_block(self, b: i64) -> bool {
+        let stmts = self.p.hir.blocks[b].stmts;
+        if stmts.len == 0 {
+            return false;
+        }
+        match self.p.hir.stmts[self.p.hir.ids[stmts.start]] {
+            hir.Stmt.Let(id, _) => self.p.funcs[self.f].locals[id].name == "critical.on",
+            _ => false,
         }
     }
 
@@ -5873,12 +5896,13 @@ impl Bd {
             ExprKind.Len(b) => self.calm(b),
             ExprKind.Cap(b) => self.calm(b),
             ExprKind.Index(b, i) => self.calm(b) && self.calm(i),
-            ExprKind.Slice(b, lo, hi, _) => {
-                let lo_ok = match lo {
+            ExprKind.Slice(b, bs) => {
+                let r = self.p.hir.bounds[bs];
+                let lo_ok = match r.lo {
                     Some(x) => self.calm(x),
                     None => true,
                 };
-                let hi_ok = match hi {
+                let hi_ok = match r.hi {
                     Some(x) => self.calm(x),
                     None => true,
                 };
@@ -6104,7 +6128,7 @@ impl Bd {
         if is_str && str_of_slice {
             // `bytes as str`: the str views what the slice views.
             self.read_next = match self.kind(x) {
-                ExprKind.Slice(_, _, _, _) => true,
+                ExprKind.Slice(_, _) => true,
                 ExprKind.Retype(_) => true,
                 _ => false,
             };
@@ -6245,7 +6269,23 @@ impl Bd {
         }
         self.expr(x, false);
         self.consume(x);
+        if let ExprKind.IrqRestore(_) = self.kind(e) {
+            let s = self.espan(e);
+            if !self.inner_critical(s) {
+                self.emit(Ev.Reopen(s, false));
+            }
+        }
         FALL
+    }
+
+    /// Is the `critical` at `s` inside another one of this function? (Each declares a local.)
+    fn inner_critical(self, s: Span) -> bool {
+        for l in self.p.funcs[self.f].locals.iter() {
+            if l.name == "critical.on" && l.span.lo <= s.lo && l.span.hi >= s.hi && !(l.span.lo == s.lo && l.span.hi == s.hi) {
+                return true;
+            }
+        }
+        false
     }
 
     /// `[v]` or `[]` as the sources of a copy.
@@ -7034,14 +7074,15 @@ fn ek_loops(b: *Bd, e: i64, fl: i64) -> i64 {
         }
         ExprKind.ForEach(id, seq, body) => b.for_each(id, seq, body),
         ExprKind.ForEachRef(id, seq, body, w) => b.for_each_ref(id, seq, body, w),
-        ExprKind.WaitShared(x) => b.wait_loop(x),
-        ExprKind.WaitPoll(x) => b.wait_loop(x),
+        ExprKind.WaitShared(x) => b.wait_loop(x, true),
+        ExprKind.WaitPoll(x) => b.wait_loop(x, false),
         _ => FALL,
     }
 }
 
 impl Bd {
-    fn wait_loop(var self, x: i64) -> i64 {
+    /// `held`: is it tested with no handler able to come in (`WaitShared`)?
+    fn wait_loop(var self, x: i64, held: bool) -> i64 {
         let head = self.new_block();
         let exit = self.new_block();
         self.goto(head);
@@ -7049,6 +7090,9 @@ impl Bd {
         self.push_frame(FK_TEMP + DA_COND);
         self.expr(x, false);
         self.pop_frame();
+        if held {
+            self.emit(Ev.Reopen(self.espan(x), true));
+        }
         self.branch2(head, exit);
         self.cur = exit;
         NONE
@@ -8671,7 +8715,7 @@ impl Bd {
                         made.push(y);
                     }
                 }
-                ExprKind.Slice(y, _, _, _) => {
+                ExprKind.Slice(y, _) => {
                     if raw {
                         made.push(y);
                     }
@@ -9935,7 +9979,7 @@ fn ek_index(k: ExprKind) -> i64 {
     match k {
         ExprKind.FuncRef(_, _) => EK_FUNCREF,
         ExprKind.AddrOf(_) => EK_ADDROF,
-        ExprKind.Slice(_, _, _, _) => EK_SLICE,
+        ExprKind.Slice(_, _) => EK_SLICE,
         ExprKind.Retype(_) => EK_RETYPE,
         ExprKind.Alloc(_) => EK_ALLOC,
         ExprKind.ArrayLit(_) => EK_ARRAYLIT,
@@ -10353,8 +10397,8 @@ pub var NOTES: [dyn]HoverNote = [];
 
 /// One `NOTES` line.
 pub struct HoverNote {
-    span: Span,
-    text: String,
+    pub span: Span,
+    pub text: String,
 }
 
 impl Bd {

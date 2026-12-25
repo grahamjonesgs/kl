@@ -1,0 +1,22 @@
+// The rules of a shared struct and of a queue no handler fills, for modules in folders (int21,
+// SELF_HOSTING_PLAN §164): the fixes and notes use this file's word.
+use net.rx as recv;
+
+shared queue idle: [2]u32;
+
+every 1 ms { recv.last = recv.Pair { lo: 1, hi: 2 }; }
+
+fn main() {
+    recv.last.lo += 1;
+    print(recv.last.lo, " ", recv.last.hi, "\n");
+    let e = wait recv.events;
+    let i = wait idle;
+}
+
+// error: main.kl:10:5: error: the shared struct `net.rx.last` can be used only in `critical` or in a handler
+// error: = help: do it with the handler held off: `critical { recv.last.lo += 1; }`
+// error: main.kl:11:11: error: the shared struct `net.rx.last` can be used only in `critical` or in a handler
+// error: = help: copy all of it once: `let v = critical { recv.last };`, then use `v.lo` (parts copied one by one may be of two moments)
+// error: main.kl:12:13: error: this `wait` can never end: no handler pushes to `net.rx.events`
+// error: = note: the main program is waiting here, so only a handler can; `recv.events.pop()` takes an event without waiting
+// error: main.kl:13:13: error: this `wait` can never end: no handler pushes to `idle`

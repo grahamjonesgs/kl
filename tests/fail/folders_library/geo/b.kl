@@ -1,0 +1,5 @@
+use os;
+
+pub fn f() {
+    os.eprint("hi\n");
+}

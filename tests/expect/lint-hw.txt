@@ -11,16 +11,16 @@ err|   = note: lint `unused_variable` (unused)
 
 == lint tests/hw/atomic_irq.kl
 status 0
-err| tests/hw/atomic_irq.kl:29:9: warning: `swaps` is assigned to, but never read
-err| 29 |     var swaps: u64 = 0;
+err| tests/hw/atomic_irq.kl:26:9: warning: `swaps` is assigned to, but never read
+err| 26 |     var swaps: u64 = 0;
 err|    |         ^^^^^
-err| tests/hw/atomic_irq.kl:37:13: note: first stored into here
-err| 37 |             swaps += 1;
+err| tests/hw/atomic_irq.kl:34:13: note: first stored into here
+err| 34 |             swaps += 1;
 err|    |             ^^^^^
 err|   = help: remove it and what is stored into it, or use the value
 err|   = note: lint `unused_variable` (unused)
-err| tests/hw/atomic_irq.kl:30:9: warning: `i` is never read
-err| 30 |     for i in 0..n {
+err| tests/hw/atomic_irq.kl:27:9: warning: `i` is never read
+err| 27 |     for i in 0..n {
 err|    |         ^
 err|   = help: name it `_i` to keep it
 err|   = note: lint `unused_variable` (unused)
@@ -108,6 +108,12 @@ status 0
 == lint tests/hw/cpu_tlb.kl
 status 0
 
+== lint tests/hw/debounce.kl
+status 0
+
+== lint tests/hw/debounce_board.kl
+status 0
+
 == lint tests/hw/dyn_cycles.kl
 status 0
 
@@ -145,6 +151,24 @@ err|   = note: lint `useless_critical` (clarity)
 == lint tests/hw/irq_ack_shadowed.kl
 status 0
 
+== lint tests/hw/irq_every_order.kl
+status 0
+
+== lint tests/hw/irq_queue.kl
+status 0
+
+== lint tests/hw/irq_queue_closure_pop.kl
+status 0
+
+== lint tests/hw/irq_queue_closure_push.kl
+status 0
+
+== lint tests/hw/irq_queue_no_timer.kl
+status 0
+
+== lint tests/hw/irq_queue_within.kl
+status 0
+
 == lint tests/hw/irq_shadowed.kl
 status 0
 
@@ -152,6 +176,9 @@ status 0
 status 0
 
 == lint tests/hw/irq_shared_copy.kl
+status 0
+
+== lint tests/hw/irq_shared_structs.kl
 status 0
 
 == lint tests/hw/lint_klc_warnings_hw.kl
@@ -259,6 +286,9 @@ err|   = help: write `!(wait change Board.switches.sw0 from last)`
 err|   = note: lint `bool_compare` (clarity)
 
 == lint tests/hw/wait_change_timing.kl
+status 0
+
+== lint tests/hw/wait_names.kl
 status 0
 
 == lint tests/hw/wait_option.kl

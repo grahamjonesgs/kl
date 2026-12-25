@@ -267,7 +267,7 @@ impl Ck {
         match self.kind_of(x) {
             hir.ExprKind.AddrOf(p) => self.needs_of(p, &ds),
             // (A slice of a view: writable if the view is; of an owner: if the place is.)
-            hir.ExprKind.Slice(b, _, _, _) => match self.g.tys.ty(self.ty_of(b)) {
+            hir.ExprKind.Slice(b, _) => match self.g.tys.ty(self.ty_of(b)) {
                 Type.Slice(_, View.Mut) | Type.Slice(_, View.Raw) | Type.Ptr(_, View.Mut) => self.view_needs(b, &ds),
                 _ => self.needs_of(b, &ds),
             },
@@ -356,7 +356,7 @@ impl Ck {
             hir.ExprKind.Index(b, _) => self.view_needs(b, out),
             hir.ExprKind.Deref(b) => self.view_needs(b, out),
             hir.ExprKind.Retype(b) => self.view_needs(b, out),
-            hir.ExprKind.Slice(b, _, _, _) => self.view_needs(b, out),
+            hir.ExprKind.Slice(b, _) => self.view_needs(b, out),
             _ => {}
         }
     }
@@ -527,7 +527,7 @@ impl Ck {
     fn const_origin(var self, x: i64, kind: str) -> Origin {
         let other = Origin { origin: format("this ", kind, " is read-only"), notes: [], fix: None };
         match self.kind_of(x) {
-            hir.ExprKind.Slice(b, _, _, _) => {
+            hir.ExprKind.Slice(b, _) => {
                 let bt = self.ty_of(b);
                 if let Type.Slice(_, _) = self.g.tys.ty(bt) {
                     let h = self.holder(b);
@@ -1564,6 +1564,9 @@ impl Ck {
         // Only this access is the place written (milestone Q2).
         let store = self.union_store;
         self.union_store = false;
+        if let Some(q) = self.queue_named(base) {
+            return self.queue_field(q, field, span);
+        }
         if let Some(x) = self.type_base(base, field, expected, span) {
             return x;
         }
@@ -1841,7 +1844,7 @@ impl Ck {
     /// Every name written in the source that is resolved to a field asks this: `field_access`,
     /// `struct_lit`, `struct_pattern` and `layout` (`offset_of`).
     fn field_visible(var self, id: i64, i: i64, at: Span) -> bool {
-        // (Without the check, or for a tuple, at once: the usual case until PF3.)
+        // (For a `pub` field, a tuple or with fields open, at once.)
         let d = &self.g.tys.structs[self.g.struct_decl_of(id)];
         if d.module < 0 || (i < d.pubs.len && d.pubs[i]) {
             return true;
@@ -1930,8 +1933,12 @@ impl Ck {
             return false;
         }
         var hidden: [dyn]String = [];
+        var first = 0;
         for i in 0..self.g.tys.structs[id].fields.len {
             if !self.field_visible(id, i, name.span) {
+                if hidden.len == 0 {
+                    first = i;
+                }
                 hidden.push(format("`", self.g.tys.structs[id].fields[i].name, "`"));
             }
         }
@@ -1959,6 +1966,12 @@ impl Ck {
         let makers = self.makers(id);
         if makers.len > 0 {
             d = d.help(format("call a function of `", mn, "` that makes one: ", names.join(makers[..], ", ")));
+        } else if !lib {
+            // (No function to call: the fields are the reader's to open.)
+            if let Some(f) = self.g.field_decl(id, first) {
+                let file = self.g.mods.list[self.g.tys.structs[self.g.struct_decl_of(id)].module].file_path(f.name.span.lo as i64);
+                d = d.help(format("if other modules should make one, add `pub` in ", file, " before ", names.join(hidden[..], ", ")));
+            }
         }
         self.diags.push(d);
         true
@@ -2068,14 +2081,6 @@ impl Ck {
         }
     }
 
-    /// `shared_no_view`: a pointer or slice into a `shared` variable.
-    fn shared_no_view(var self, p: i64, span: Span, what: str) {
-        let Some(id) = self.shared_var(p) else { return };
-        let name = self.g.globals[id].name.clone();
-        self.diags.push(Diag.error(span, format("can't ", what, " the `shared` variable `", name, "`"))
-            .note(None, format("every access to a `shared` variable is volatile, and a pointer or slice would lose that; copy the value into a local first")));
-    }
-
     /// `misaligned_no_view`: a pointer or slice into a field of a packed
     /// struct.
     fn misaligned_no_view(var self, p: i64, span: Span, what: str) {
@@ -2088,17 +2093,10 @@ impl Ck {
             .help(format("copy it into a local first (`let v = x.", fname, ";`), and write it back with an assignment")));
     }
 
-    /// The `shared` place `p` (`shared_no_view`), else the packed field
-    /// (`misaligned_no_view`), reported; with `both` (a slice: the check
-    /// goes on after either) each, and false. True when one was reported
-    /// and the caller stops.
+    /// The packed field `p` (`misaligned_no_view`), reported: true, unless `both` (a slice: the
+    /// check goes on after it). (A view of a `shared` variable is races.kl's to judge: it is
+    /// allowed in `critical` and in handlers.)
     fn no_view(var self, p: i64, span: Span, what: str, both: bool) -> bool {
-        if self.shared_var(p).is_some() {
-            self.shared_no_view(p, span, what);
-            if !both {
-                return true;
-            }
-        }
         if self.misaligned_at(p).is_some() {
             self.misaligned_no_view(p, span, what);
             return !both;
@@ -2106,8 +2104,8 @@ impl Ck {
         false
     }
 
-    /// `addr_of`'s places with no address: a register's value, a `shared`
-    /// variable and a packed field (true when reported).
+    /// `addr_of`'s places with no address: a register's value and a packed
+    /// field (true when reported).
     fn addr_no_view(var self, p: i64, xspan: Span) -> bool {
         if let hir.ExprKind.RegRead(_) = self.kind_of(p) {
             self.error(xspan, format("a device register has no address to point to (each use reads the register)"));
@@ -2116,8 +2114,7 @@ impl Ck {
         self.no_view(p, xspan, "point to", false)
     }
 
-    /// `slice`'s: a slice of a `shared` variable or a packed field is
-    /// reported, and the slice goes on.
+    /// `slice`'s: a slice of a packed field is reported, and the slice goes on.
     fn slice_no_view(var self, p: i64, bspan: Span) {
         self.no_view(p, bspan, "slice", true);
     }

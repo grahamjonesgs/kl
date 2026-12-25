@@ -47,8 +47,8 @@ fn targ_at(a: *const Analysis, span: Span, p: i64) -> Option<i64> {
 
 /// A conversion's `from` and its `impl`.
 pub struct Conversion {
-    func: i64,
-    imp: i64,
+    pub func: i64,
+    pub imp: i64,
 }
 
 /// `x.into()` or `x.try_into()` at `span` (plan §28.4): the `from` (`try_from`) of
@@ -505,8 +505,8 @@ pub fn op_uses(a: *const Analysis, fns: []const i64) -> [dyn]Span {
 
 /// A hover's place and text.
 pub struct Hov {
-    span: Span,
-    text: String,
+    pub span: Span,
+    pub text: String,
 }
 
 /// `Self` under the cursor where the checker records nothing: in a trait, the type implementing it;

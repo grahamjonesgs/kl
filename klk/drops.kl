@@ -60,11 +60,11 @@ struct EscEnt {
 /// pointer's, whether the local surely holds its value there, and the
 /// deferred statement the drop comes after.
 pub struct Escape {
-    l: i64,
-    at: Span,
-    made: Span,
-    sure: bool,
-    after: Option<Span>,
+    pub l: i64,
+    pub at: Span,
+    pub made: Span,
+    pub sure: bool,
+    pub after: Option<Span>,
 }
 
 fn sorted_insert(xs: *[dyn]i64, x: i64) {
@@ -220,11 +220,11 @@ fn esc_get(xs: []const EscEnt, l: i64) -> Option<Span> {
 /// (-1: the scope's end), its plan, and the moves that made it not held
 /// there (`overlap`, for a merge).
 pub struct Point {
-    id: i64,
+    pub id: i64,
     ok: i64,
     oid: i64,
     exit: i64,
-    plan: i64,
+    pub plan: i64,
     overlap: [dyn]i64,
 }
 
@@ -235,13 +235,13 @@ pub struct Point {
 /// (plan §27.6).
 pub struct FnDrops {
     f: i64,
-    points: [dyn]Point,
+    pub points: [dyn]Point,
     writebacks: [dyn]i64,
     move_sites: collections.HashMap<i64, MoveSite>,
     temp_addr: collections.HashMap<i64, i64>,
     rests: [dyn]Rest,
     temp_locals: collections.HashSet<i64>,
-    escapes: [dyn]Escape,
+    pub escapes: [dyn]Escape,
 }
 
 /// Each block's place in a reverse post-order of the graph (unreachable
@@ -1169,8 +1169,8 @@ pub fn number_exits(p: *Program) {
 /// One local's hover line (`hover_texts`): where it is declared, and
 /// where it is dropped.
 pub struct HoverText {
-    span: Span,
-    text: String,
+    pub span: Span,
+    pub text: String,
 }
 
 /// One exit's kind and position (`hover_texts`).
@@ -1186,7 +1186,7 @@ struct Found {
     text: String,
 }
 
-/// The newlines of each of the program's texts (`Program.texts`), for `hover_line`: the line of a
+/// The newlines of each of the program's texts (`Program.src`), for `hover_line`: the line of a
 /// drop is found by a binary search, not by counting the newlines before it in its file each time
 /// (R7, SELF_HOSTING_PLAN §118: that count made the drop texts quadratic in a file's size, 0.7 s of
 /// klk/main.kl's 2.7 s analysis).
@@ -1199,7 +1199,7 @@ impl HoverLines {
     /// The newlines of `p`'s texts.
     fn new(p: *const Program) -> HoverLines {
         var nl: [dyn][dyn]i64 = [];
-        for t in p.texts.iter() {
+        for t in p.src.files.iter() {
             var v: [dyn]i64 = [];
             let b = t.text[..];
             for i in 0..b.len {
@@ -1238,7 +1238,7 @@ fn hover_starts(p: *const Program, pos: i64, s: str) -> bool {
     if a.file < 0 {
         return false;
     }
-    let t = p.texts[a.file].text[a.at..];
+    let t = p.src.files[a.file].text[a.at..];
     t.len >= s.len && t[..s.len] == s
 }
 

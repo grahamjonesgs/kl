@@ -156,7 +156,7 @@
           }
         },
         {
-          "match": "\\b(shared)\\s+(var)\\b",
+          "match": "\\b(shared)\\s+(var|queue(?=\\s+[A-Za-z_]))\\b",
           "captures": {
             "1": { "name": "storage.modifier.kl" },
             "2": { "name": "storage.type.kl" }
@@ -180,6 +180,11 @@
           "comment": "pub before an item another module may use, or a method",
           "name": "storage.modifier.kl",
           "match": "\\bpub(?=\\s+(?:fn|struct|enum|union|let|var|shared|extern|export|unsafe|trait)\\b)"
+        },
+        {
+          "comment": "pub before a struct's or union's field (PF1); a field named pub (`pub: i64`) is a plain name",
+          "name": "storage.modifier.kl",
+          "match": "\\bpub(?=\\s+[A-Za-z_][A-Za-z0-9_]*\\s*:)"
         },
         {
           "comment": "impl Type { ... }: a type's methods (impl is a word only before a name), or a generic impl<T> Type<T> (milestone U)",
@@ -235,10 +240,14 @@
           "match": "\\b(?:(?:extern|export|test)(?=\\s+fn\\b)|extern(?=\\s+(?:let|var)\\b))"
         },
         {
-          "match": "\\b(use)\\s+([A-Za-z_][A-Za-z0-9_]*)",
+          "comment": "use geo.shapes; use super.util; use geo.shapes as sh; (super, the folder above, is a word only there, before a dot)",
+          "match": "\\b(use)\\s+((?:super\\.)*)([A-Za-z_][A-Za-z0-9_]*(?:\\.[A-Za-z_][A-Za-z0-9_]*)*)(?:\\s+(as)\\s+([A-Za-z_][A-Za-z0-9_]*))?",
           "captures": {
             "1": { "name": "keyword.control.import.kl" },
-            "2": { "name": "entity.name.namespace.kl" }
+            "2": { "name": "keyword.control.import.kl" },
+            "3": { "name": "entity.name.namespace.kl" },
+            "4": { "name": "keyword.control.import.kl" },
+            "5": { "name": "entity.name.namespace.kl" }
           }
         },
         {
@@ -341,6 +350,13 @@
           "captures": {
             "1": { "name": "keyword.control.kl" },
             "2": { "name": "keyword.control.kl" }
+          }
+        },
+        {
+          "comment": "wait QUEUE, wait MODULE.QUEUE: a name follows (not an operator's word)",
+          "match": "\\b(wait)(?=\\s+(?!(?:until|change|as|in|else|within|ms|s)\\b)[A-Za-z_])",
+          "captures": {
+            "1": { "name": "keyword.control.kl" }
           }
         },
         {

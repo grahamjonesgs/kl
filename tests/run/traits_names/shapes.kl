@@ -7,7 +7,7 @@ pub trait Shape {
     }
 }
 
-pub struct Point { x: i64 }
+pub struct Point { pub x: i64 }
 
 impl Shape for Point {
     fn area(self) -> i64 {

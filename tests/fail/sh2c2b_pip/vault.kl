@@ -15,11 +15,11 @@ trait Inner {
 
 pub trait Outer: Inner + Secret {}
 
-pub struct Shown { h: Hidden, m: [dyn]Mode }
+pub struct Shown { pub h: Hidden, pub m: [dyn]Mode }
 
 pub struct Gen<T> { t: T }
 
-pub struct GenM { g: Gen<Mode>, o: Option<(i64, Payload)> }
+pub struct GenM { pub g: Gen<Mode>, pub o: Option<(i64, Payload)> }
 
 pub enum Out { A(Option<Hidden>), B(Gen<Mode>), C(i64) }
 

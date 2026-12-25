@@ -11,7 +11,8 @@ const HERE = KL + '/editors/vscode-test';
 // The klc under test: the Kl klc bootstrap/build.sh installs (build/klc, with klc-tools beside
 // it), or KL_E2E_KLC (the Rust klc, target/debug/klc, for comparison).
 const KLC = imports.gi.GLib.getenv('KL_E2E_KLC') || KL + '/build/klc';
-const settings = { 'kl.target': 'x86_64-linux', 'kl.klcPath': KLC, 'kl.debug.port': 0 };
+// (No lints: tests/lsp/sample.kl has some on purpose, and the checks here are of the errors.)
+const settings = { 'kl.target': 'x86_64-linux', 'kl.klcPath': KLC, 'kl.debug.port': 0, 'kl.lint': false };
 const providers = {};
 const collections = {};
 const messages = [];
@@ -45,6 +46,7 @@ const vscode = {
   Diagnostic: class { constructor(r, m, s) { this.range = r; this.message = m; this.severity = s; } },
   DiagnosticRelatedInformation: class { constructor(l, m) { this.location = l; this.message = m; } },
   DiagnosticSeverity: { Error: 0, Warning: 1, Information: 2, Hint: 3 },
+  DiagnosticTag: { Unnecessary: 1, Deprecated: 2 },
   CompletionItem: class { constructor(l, k) { this.label = l; this.kind = k; } },
   CompletionList: class { constructor(items, inc) { this.items = items; this.isIncomplete = inc; } },
   SnippetString: class { constructor(v) { this.value = v; } },

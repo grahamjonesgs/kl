@@ -1381,7 +1381,7 @@ pub fn kind_name(k: hir.ExprKind) -> str {
         hir.ExprKind.RegWait(_) => "RegWait",
         hir.ExprKind.Field(_, _) => "Field",
         hir.ExprKind.Index(_, _) => "Index",
-        hir.ExprKind.Slice(_, _, _, _) => "Slice",
+        hir.ExprKind.Slice(_, _) => "Slice",
         hir.ExprKind.Len(_) => "Len",
         hir.ExprKind.Cap(_) => "Cap",
         hir.ExprKind.If(_, _, _) => "If",
@@ -1634,11 +1634,12 @@ fn pr_payload(o: *String, c: PrCtx, k: hir.ExprKind) {
             append(o, " .", k);
             pr_sub(o, c, x);
         }
-        hir.ExprKind.Slice(x, lo, hi, incl) => {
-            append(o, " ", incl);
+        hir.ExprKind.Slice(x, bs) => {
+            let r = c.h.bounds[bs];
+            append(o, " ", r.inclusive);
             pr_sub(o, c, x);
-            pr_opt(o, c, lo);
-            pr_opt(o, c, hi);
+            pr_opt(o, c, r.lo);
+            pr_opt(o, c, r.hi);
         }
         hir.ExprKind.If(cond, then, els) => {
             pr_sub(o, c, cond);

@@ -3784,6 +3784,20 @@ err|   = note: klc makes the program's C `main`, which runs Kl's `fn main`
 err|   = help: write `fn main` without `export`
 err| 6 errors found
 
+== build tests/fail/ffi_names_clang.kl
+status 1
+err| tests/fail/ffi_names_clang.kl:3:11: error: `bcmp` is a function clang calls for klc's own comparisons (`==` on strings, slices, arrays and structs), so an `export fn` can't take its name
+err| 3 | export fn bcmp(a: *raw u8, b: *raw u8, n: u64) -> i32 { 0 }
+err|   |           ^^^^
+err|   = note: the program would define `bcmp` in its place, and those operations would call this function
+err|   = help: rename the function
+err| tests/fail/ffi_names_clang.kl:4:11: error: `__sync_fetch_and_add_4` is a function clang calls for klc's own atomic operations, so an `export fn` can't take its name
+err| 4 | export fn __sync_fetch_and_add_4(p: *raw u32, n: u32) -> u32 { 0 }
+err|   |           ^^^^^^^^^^^^^^^^^^^^^^
+err|   = note: the program would define `__sync_fetch_and_add_4` in its place, and those operations would call this function
+err|   = help: rename the function
+err| 2 errors found
+
 == build tests/fail/ffi_option.kl
 status 1
 err| tests/fail/ffi_option.kl:4:31: error: the extern fn `lookup` can't return Option<i64> across C: Option<i64> can't cross to C: Kl's `Option` and `Result` have no C layout
@@ -4419,6 +4433,513 @@ err| tests/fail/fn_value_errors.kl:35:5: error: `w` takes 1 argument but 2 were 
 err| 35 |     w(1, 2);
 err|    |     ^^^^^^^
 err| 21 errors found
+
+== build tests/fail/folders_clash/main.kl
+status 1
+err| tests/fail/folders_clash/main.kl:4:5: error: two modules used here are called `util`: `geo.util` and `net.util`
+err| 4 | use net.util;
+err|   |     ^^^^^^^^
+err| tests/fail/folders_clash/main.kl:3:1: note: the first is here
+err| 3 | use geo.util;
+err|   | ^^^^^^^^^^^^^
+err|   = help: give one another name: `use net.util as net_util;`
+err| tests/fail/folders_clash/main.kl:5:5: error: two modules used here are called `util`: `geo.util` and `net.util`
+err| 5 | use net.util.{send};
+err|   |     ^^^^^^^^
+err| tests/fail/folders_clash/main.kl:3:1: note: the first is here
+err| 3 | use geo.util;
+err|   | ^^^^^^^^^^^^^
+err|   = help: give one another name (`use net.util as net_util;`) and write its items `net_util.x`: a `use` with a list names its module too
+err| tests/fail/folders_clash/main.kl:6:5: error: two modules used here are called `util`: `geo.util` and `util`
+err| 6 | use util as util;
+err|   |     ^^^^
+err| tests/fail/folders_clash/main.kl:3:1: note: the first is here
+err| 3 | use geo.util;
+err|   | ^^^^^^^^^^^^^
+err|   = help: give one another name: `use util as util2;`
+err| tests/fail/folders_clash/main.kl:8:5: error: `use geo.shapes;` appears twice
+err| 8 | use geo.shapes;
+err|   |     ^^^^^^^^^^
+err| tests/fail/folders_clash/main.kl:7:1: note: the first is here
+err| 7 | use geo.shapes;
+err|   | ^^^^^^^^^^^^^^^
+err| tests/fail/folders_clash/main.kl:10:19: error: module `Rect` has the same name as `geo.shapes.Rect`, which `use geo.shapes.{Rect}` brings in as `Rect`
+err| 10 | use geo.shapes as Rect;
+err|    |                   ^^^^
+err| tests/fail/folders_clash/main.kl:9:17: note: `geo.shapes.Rect` is brought in as `Rect` here
+err| 9 | use geo.shapes.{Rect};
+err|   |                 ^^^^
+err|   = note: `Rect.x` must mean one thing: an item of module `Rect`
+err|   = help: leave `Rect` out of the list and write `shapes.Rect`
+err| tests/fail/folders_clash/main.kl:11:19: error: a module can't be named `None`: it is a variant of the built-in `Option`
+err| 11 | use geo.shapes as None;
+err|    |                   ^^^^
+err|   = help: pick another name after `as`
+err| tests/fail/folders_clash/main.kl:12:9: error: module `maths` has the same name as a function of this module
+err| 12 | use geo.maths;
+err|    |         ^^^^^
+err| tests/fail/folders_clash/main.kl:15:4: note: the function `maths` is defined here
+err| 15 | fn maths() {}
+err|    |    ^^^^^
+err|   = note: `maths.x` must mean one thing: an item of module `maths`
+err|   = help: rename the function, or give the module another name in this file: `use geo.maths as maths_mod;`
+err| tests/fail/folders_clash/main.kl:18:9: error: `plane` is the name of a module this file uses, so it can't name a local variable
+err| 18 |     let plane = 1;
+err|    |         ^^^^^
+err| tests/fail/folders_clash/main.kl:13:1: note: `use geo.maths as plane;` brings it in here
+err| 13 | use geo.maths as plane;
+err|    | ^^^^^^^^^^^^^^^^^^^^^^^
+err|   = note: `plane.x` must mean one thing: an item of module `plane`
+err|   = help: rename the variable
+err| tests/fail/folders_clash/geo/shapes.kl:2:5: error: `use super.geo.maths;` appears twice
+err| 2 | use super.geo.maths;
+err|   |     ^^^^^^^^^^^^^^^
+err| tests/fail/folders_clash/geo/shapes.kl:1:1: note: the first is here
+err| 1 | use maths;
+err|   | ^^^^^^^^^^
+err| 9 errors found
+
+== build tests/fail/folders_cycle/main.kl
+status 1
+err| tests/fail/folders_cycle/b.kl:1:5: error: `use geo.a;` makes a cycle of modules: geo.a -> b -> geo.a
+err| 1 | use geo.a;
+err|   |     ^^^^^
+err|   = note: a module is compiled after the modules it uses, so modules can't use each other in a cycle
+err|   = help: move what the modules in the cycle share into a module of its own, which they can all use
+err| tests/fail/folders_cycle/geo/back.kl:1:5: error: `use super.main;` makes a cycle of modules: main -> geo.back -> main
+err| 1 | use super.main;
+err|   |     ^^^^^^^^^^
+err|   = note: a module is compiled after the modules it uses, so modules can't use each other in a cycle
+err|   = help: move what the modules in the cycle share into a module of its own, which they can all use
+err| 2 errors found
+
+== build tests/fail/folders_fields/main.kl
+status 1
+err| tests/fail/folders_fields/main.kl:15:9: error: `geo.shapes.Rect` can't be built here: its fields `h`, `d` are private to module `geo.shapes`
+err| 15 |         Self { w: self.h, h: 1, d: 0 }
+err|    |         ^^^^
+err|   = note: a struct literal gives every field, so only module `geo.shapes` can write one
+err|   = help: call a function of `geo.shapes` that makes one: `sh.Rect.new`
+err| tests/fail/folders_fields/main.kl:15:24: error: the field `h` of `geo.shapes.Rect` is private to module `geo.shapes`
+err| 15 |         Self { w: self.h, h: 1, d: 0 }
+err|    |                        ^
+err| tests/fail/folders_fields/geo/shapes.kl:4:5: note: `h` is declared here, without `pub`
+err| 4 |     h: i64,
+err|   |     ^
+err|   = help: if other modules should use it, add `pub` in tests/fail/folders_fields/geo/shapes.kl: `pub h: i64`
+err| tests/fail/folders_fields/main.kl:20:12: error: module `geo.more` has no item `Twig`
+err| 20 | fn leaf(l: Selflet.Twig) {}
+err|    |            ^^^^^^^^^^^^
+err|   = note: its `pub` items are: `Leaf`, `new`
+err| tests/fail/folders_fields/main.kl:23:13: error: module `geo.more` has no item `make`
+err| 23 |     Selflet.make(1);
+err|    |             ^^^^
+err|   = note: its `pub` items are: `Leaf`, `new`
+err| tests/fail/folders_fields/main.kl:25:13: error: the field `h` of `geo.shapes.Rect` is private to module `geo.shapes`
+err| 25 |     print(r.h, r.nope, inner.peek(&r), "\n");
+err|    |             ^
+err| tests/fail/folders_fields/geo/shapes.kl:4:5: note: `h` is declared here, without `pub`
+err| 4 |     h: i64,
+err|   |     ^
+err|   = help: if other modules should use it, add `pub` in tests/fail/folders_fields/geo/shapes.kl: `pub h: i64`
+err| tests/fail/folders_fields/main.kl:25:18: error: struct `geo.shapes.Rect` has no field `nope`
+err| 25 |     print(r.h, r.nope, inner.peek(&r), "\n");
+err|    |                  ^^^^
+err|   = note: its fields are: w (and private ones)
+err| tests/fail/folders_fields/main.kl:26:13: error: `geo.shapes.Rect` can't be built here: its fields `h`, `d` are private to module `geo.shapes`
+err| 26 |     let s = sh.Rect { w: 1 };
+err|    |             ^^^^^^^
+err|   = note: a struct literal gives every field, so only module `geo.shapes` can write one
+err|   = help: call a function of `geo.shapes` that makes one: `sh.Rect.new`
+err| tests/fail/folders_fields/main.kl:27:9: error: this pattern doesn't name every field of `geo.shapes.Rect`, and some are private to module `geo.shapes`
+err| 27 |     let sh.Rect { w } = r;
+err|    |         ^^^^^^^^^^^^^
+err|   = help: end the pattern with `..`
+err| tests/fail/folders_fields/geo/inner.kl:5:7: error: the field `h` of `geo.shapes.Rect` is private to module `geo.shapes`
+err| 5 |     r.h
+err|   |       ^
+err| tests/fail/folders_fields/geo/shapes.kl:4:5: note: `h` is declared here, without `pub`
+err| 4 |     h: i64,
+err|   |     ^
+err|   = help: if other modules should use it, add `pub` in tests/fail/folders_fields/geo/shapes.kl: `pub h: i64`
+err| 9 errors found
+
+== build tests/fail/folders_fixes/main.kl
+status 1
+err| tests/fail/folders_fixes/main.kl:13:7: error: the method `flat` needs `X: flat.Flat`
+err| 13 |     p.flat()
+err|    |       ^^^^
+err| tests/fail/folders_fixes/main.kl:12:11: note: `X` is declared here, with no bounds
+err| 12 | fn method<X>(p: X) -> i64 {
+err|    |           ^
+err|   = note: a generic function may do with an `X` only what its bounds allow, so that every type its callers give works
+err|   = help: add the bound: `fn method<X: q.Flat>`
+err| tests/fail/folders_fixes/main.kl:17:5: error: `X` isn't `geo.m.Side`, which `geo.m.wide` needs: `X` has no bounds
+err| 17 |     m.wide(&p)
+err|    |     ^^^^^^^^^^
+err| tests/fail/folders_fixes/geo/m.kl:42:16: note: the bound is here
+err| 42 | pub fn wide<T: Side>(x: *const T) -> i64 {
+err|    |                ^^^^
+err|   = help: add the bound: `fn bound<X: m.Side>`
+err| tests/fail/folders_fixes/main.kl:21:7: error: `X.N` could be `geo.m.Side`'s or `net.m.Side`'s: say which
+err| 21 |     X.N
+err|    |       ^
+err|   = help: write `<X as m.Side>.N` or `<X as other.Side>.N`
+err| tests/fail/folders_fixes/main.kl:25:21: error: `X.Item` could be `geo.m.Side`'s or `net.m.Side`'s: say which
+err| 25 |     let v: Option<X.Item> = None;
+err|    |                     ^^^^
+err|   = help: write `<X as m.Side>.Item` or `<X as other.Side>.Item`
+err| tests/fail/folders_fixes/main.kl:28:6: error: `impl geo.m.Kinds` is missing the constant `FIRST`
+err| 28 | impl m.Kinds for Mine {}
+err|    |      ^^^^^^^
+err| tests/fail/folders_fixes/geo/m.kl:34:11: note: trait `geo.m.Kinds` is declared here
+err| 34 | pub trait Kinds {
+err|    |           ^^^^^
+err|   = help: give it its value: `let FIRST: ... = ...;`
+err| tests/fail/folders_fixes/main.kl:32:13: error: `side` is a method of both `geo.m.Side` and `net.m.Side` for an `i64`: say which
+err| 32 |     print(n.side());
+err|    |             ^^^^
+err|   = help: write `m.Side.side(&n)` or `other.Side.side(&n)`
+err| tests/fail/folders_fixes/main.kl:33:13: error: can't tell what `collect` builds here: nothing says which collection
+err| 33 |     let v = [1, 2].iter().map(|x| m.made(*x)).collect();
+err|    |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+err|   = note: `collect` builds the type expected of it (`[dyn]T`, `String`, `Option<..>`, a type of yours), and Kl doesn't guess one
+err|   = help: give the result a type (`let v: [dyn]m.P = ...`) or write `.collect.<[dyn]m.P>()`
+err| tests/fail/folders_fixes/main.kl:34:11: error: calling the unsafe fn `geo.m.raw` needs an `unsafe` block
+err| 34 |     print(m.raw());
+err|    |           ^^^^^
+err| tests/fail/folders_fixes/geo/m.kl:46:15: note: it is declared `unsafe fn` here
+err| 46 | pub unsafe fn raw() -> i64 {
+err|    |               ^^^
+err|   = note: an `unsafe fn` relies on its caller for something the compiler can't check (its doc comment says what); write the call inside `unsafe { ... }` once you have made sure of it
+err|   = help: `unsafe { m.raw(...) }`
+err| tests/fail/folders_fixes/main.kl:36:9: error: `Flat` here is a new name that matches every value, not the variant; write `m.Kind.Flat`
+err| 36 |         Flat => {}
+err|    |         ^^^^
+err| tests/fail/folders_fixes/main.kl:39:5: error: `+=` needs `geo.m.P: ops.AddAssign`
+err| 39 |     p += m.made(2);
+err|    |     ^^^^^^^^^^^^^^
+err|   = note: `geo.m.P` has `ops.Add`, but `a += b` is `ops.AddAssign`'s method, never `a = a + b` (Rust's rule)
+err|   = help: implement it: `impl ops.AddAssign for m.P`
+err| tests/fail/folders_fixes/main.kl:40:11: error: unknown name `geo`
+err| 40 |     print(geo.m.made(3).a);
+err|    |           ^^^^^
+err|   = help: module `geo.m` is `m` in this file: write `m`
+err| tests/fail/folders_fixes/main.kl:43:21: error: `side` is a method of both `geo.m.Side` and `net.m.Side` for an `i64`: say which
+err| 43 |     print(flat.size.side());
+err|    |                     ^^^^
+err|   = help: write `m.Side.side(&flat.size)` or `other.Side.side(&flat.size)`
+err| 12 errors found
+
+== build tests/fail/folders_header/main.kl
+status 1
+err| tests/fail/folders_header/main.kl:10:11: error: the library's C header would have two structs called `geo_shapes_Rect`: `geo_shapes.Rect` and `geo.shapes.Rect`
+err| 10 | export fn second(r: *const shapes.Rect) -> i32 {
+err|    |           ^^^^^^
+err|   = note: C has no modules, so a struct's C name is its module's name and its own, joined with `_`
+err|   = help: rename one of the structs, or its module's file
+err| 1 error found
+
+== build tests/fail/folders_library/main.kl
+status 1
+err| tests/fail/folders_library/geo/b.kl:1:5: error: two modules are called `os`: `tests/fail/folders_library/os.kl` and klc's library `os`, which `use os;` brings in
+err| 1 | use os;
+err|   |     ^^
+err| tests/fail/folders_library/geo/a.kl:1:5: note: `tests/fail/folders_library/os.kl` is used here
+err| 1 | use super.os;
+err|   |     ^^^^^^^^
+err|   = note: an item's name, `os.x`, must say which module it is in, so a program can't have both
+err|   = help: rename `tests/fail/folders_library/os.kl` (a module is named after its file)
+err| 1 error found
+
+== build tests/fail/folders_library2/main.kl
+status 1
+err| tests/fail/folders_library2/main.kl:5:5: error: two modules are called `hash`: `tests/fail/folders_library2/hash.kl` and klc's library `hash`, which `use collections;` brings in
+err| 5 | use collections;
+err|   |     ^^^^^^^^^^^
+err| tests/fail/folders_library2/main.kl:4:5: note: `tests/fail/folders_library2/hash.kl` is used here
+err| 4 | use hash;
+err|   |     ^^^^
+err|   = note: an item's name, `hash.x`, must say which module it is in, so a program can't have both
+err|   = help: rename `tests/fail/folders_library2/hash.kl` (a module is named after its file)
+err| tests/fail/folders_library2/geo/a.kl:1:5: error: two modules are called `os`: `tests/fail/folders_library2/os.kl` and klc's library `os`, which `use os;` brings in
+err| 1 | use super.os;
+err|   |     ^^^^^^^^
+err| tests/fail/folders_library2/geo/b.kl:1:5: note: klc's library `os` comes in here
+err| 1 | use os;
+err|   |     ^^
+err|   = note: an item's name, `os.x`, must say which module it is in, so a program can't have both
+err|   = help: rename `tests/fail/folders_library2/os.kl` (a module is named after its file)
+err| 2 errors found
+
+== build tests/fail/folders_link/main.kl
+status 1
+err| tests/fail/folders_link/main.kl:4:5: error: `tests/fail/folders_link/geo/b.kl` and `tests/fail/folders_link/geo/a.kl` are the same file, so `geo.b` would be module `geo.a` again under another name
+err| 4 | use geo.b;
+err|   |     ^^^^^
+err|   = note: a file is one module, with one name: its file's (one of the two names is a link to the other)
+err|   = help: write `use geo.a;`
+err| tests/fail/folders_link/main.kl:5:5: error: `tests/fail/folders_link/link/a.kl` and `tests/fail/folders_link/geo/a.kl` are the same file, so `link.a` would be module `geo.a` again under another name
+err| 5 | use link.a as c;
+err|   |     ^^^^^^
+err|   = note: a file is one module, with one name: its file's (one of the two names is a link to the other)
+err|   = help: write `use geo.a;`
+err| 2 errors found
+
+== build tests/fail/folders_private/main.kl
+status 1
+err| tests/fail/folders_private/main.kl:4:16: error: `use geo.maths.{mul}` brings in `mul`, but this module defines a struct `mul` too
+err| 4 | use geo.maths.{mul};
+err|   |                ^^^
+err| tests/fail/folders_private/main.kl:7:8: note: the struct `mul` is defined here
+err| 7 | struct mul { n: i64 }
+err|   |        ^^^
+err|   = help: rename one, or leave `mul` out of the list and write `maths.mul`
+err| tests/fail/folders_private/main.kl:10:8: error: the function `hidden` is private to module `geo.shapes`
+err| 10 |     sh.hidden();
+err|    |        ^^^^^^
+err| tests/fail/folders_private/geo/shapes.kl:5:4: note: `hidden` is declared here, without `pub`
+err| 5 | fn hidden() {}
+err|   |    ^^^^^^
+err|   = help: if other modules should use it, add `pub` in tests/fail/folders_private/geo/shapes.kl: `pub fn hidden`
+err| tests/fail/folders_private/main.kl:11:8: error: module `geo.shapes` has no item `nothing`
+err| 11 |     sh.nothing();
+err|    |        ^^^^^^^
+err|   = note: its `pub` items are: `Rect`
+err| tests/fail/folders_private/main.kl:12:29: error: struct `geo.shapes.Rect` has no field `k`
+err| 12 |     let r = sh.Rect { w: 1, k: 2 };
+err|    |                             ^
+err| tests/fail/folders_private/main.kl:13:20: error: `geo.shapes.Rect` has no associated type `Item`
+err| 13 |     let q: sh.Rect.Item = 1;
+err|    |                    ^^^^
+err|   = note: no trait `geo.shapes.Rect` implements gives it one
+err| tests/fail/folders_private/main.kl:14:7: error: the method `secret` of `geo.shapes.Rect` is private to module `geo.shapes`
+err| 14 |     r.secret();
+err|    |       ^^^^^^
+err| tests/fail/folders_private/geo/shapes.kl:8:8: note: `secret` is declared here, without `pub`
+err| 8 |     fn secret(self) {}
+err|   |        ^^^^^^
+err|   = help: if other modules should use it, add `pub` in tests/fail/folders_private/geo/shapes.kl: `pub fn secret`
+err| tests/fail/folders_private/main.kl:15:7: error: a `geo.shapes.Rect` has no method `shown` here
+err| 15 |     r.shown();
+err|    |       ^^^^^
+err|   = note: the trait `geo.traits.Show` has it, and a trait's methods are found only where the trait is seen
+err|   = help: add `use geo.traits;`
+err| tests/fail/folders_private/main.kl:16:11: error: unknown name `shapes`
+err| 16 |     print(shapes.Rect.new(), Rect, "\n");
+err|    |           ^^^^^^
+err| tests/fail/folders_private/main.kl:16:30: error: unknown name `Rect`
+err| 16 |     print(shapes.Rect.new(), Rect, "\n");
+err|    |                              ^^^^
+err|   = help: `Rect` is module `geo.shapes`'s: write `sh.Rect`, or bring it in with `use geo.shapes.{Rect};`
+err| tests/fail/folders_private/main.kl:17:12: error: module `geo.shapes` has no item `Rcet`
+err| 17 |     let s: sh.Rcet = r;
+err|    |            ^^^^^^^
+err|   = note: its `pub` items are: `Rect`
+err|   = help: did you mean `sh.Rect`?
+err| tests/fail/folders_private/main.kl:20:6: error: methods of `sh.Rect` can only be defined in module `sh`
+err| 20 | impl sh.Rect {
+err|    |      ^^^^^^^
+err|   = note: an `impl` block must be in the same module as its type, so a type's methods are all in one place
+err|   = help: write a function here that takes a `sh.Rect`, or add the method in module `sh`
+err| 11 errors found
+
+== build tests/fail/folders_pubfields/main.kl
+status 1
+err| tests/fail/folders_pubfields/main.kl:7:13: error: `geo.shapes.Rect` can't be built here: its field `w` is private to module `geo.shapes`
+err| 7 |     let r = sh.Rect { w: 1, h: 2 };
+err|   |             ^^^^^^^
+err|   = note: a struct literal gives every field, so only module `geo.shapes` can write one
+err|   = help: call a function of `geo.shapes` that makes one: `sh.Rect.square`
+err| tests/fail/folders_pubfields/main.kl:9:18: error: the field `w` of `geo.shapes.Rect` is private to module `geo.shapes`
+err| 9 |     print(r.h, q.w, sh.depth);
+err|   |                  ^
+err| tests/fail/folders_pubfields/geo/shapes.kl:3:19: note: `w` is declared here, without `pub`
+err| 3 | pub struct Rect { w: i64, pub h: i64 }
+err|   |                   ^
+err|   = help: if other modules should use it, add `pub` in tests/fail/folders_pubfields/geo/shapes.kl: `pub w: i64`
+err| tests/fail/folders_pubfields/geo/shapes.kl:9:36: error: the field `z` of `net.m.Deep` is private to module `net.m`
+err| 9 | pub fn depth(x: m.Deep) -> i64 { x.z }
+err|   |                                    ^
+err| tests/fail/folders_pubfields/net/m.kl:1:19: note: `z` is declared here, without `pub`
+err| 1 | pub struct Deep { z: i64 }
+err|   |                   ^
+err|   = help: if other modules should use it, add `pub` in tests/fail/folders_pubfields/net/m.kl: `pub z: i64`
+err| 3 errors found
+
+== build tests/fail/folders_queue/main.kl
+status 1
+err| tests/fail/folders_queue/main.kl:6:13: error: the queue `net.rx.events` isn't a value
+err| 6 |     let q = recv.events;
+err|   |             ^^^^^^^^^^^
+err|   = note: what a queue does: `recv.events.push(e)`, `recv.events.pop()`, `recv.events.len`, `recv.events.lost` and `wait recv.events`
+err| tests/fail/folders_queue/main.kl:7:17: error: `push` of the queue `net.rx.events` must be called: `recv.events.push(e)`
+err| 7 |     recv.events.push;
+err|   |                 ^^^^
+err|   = note: what a queue does: `recv.events.push(e)`, `recv.events.pop()`, `recv.events.len`, `recv.events.lost` and `wait recv.events`
+err| tests/fail/folders_queue/main.kl:8:17: error: `len` isn't called: `recv.events.len`
+err| 8 |     recv.events.len();
+err|   |                 ^^^
+err|   = note: what a queue does: `recv.events.push(e)`, `recv.events.pop()`, `recv.events.len`, `recv.events.lost` and `wait recv.events`
+err| tests/fail/folders_queue/main.kl:9:16: error: `wait until` doesn't wait for a queue's events, and `net.rx.events` is a queue
+err| 9 |     wait until recv.events;
+err|   |                ^^^^^^^^^^^
+err|   = help: write `wait recv.events`: it takes the oldest event, and waits until there is one
+err| tests/fail/folders_queue/main.kl:10:24: error: this `wait` can never end: interrupts are off inside `critical`, so nothing can arrive in `net.rx.events`
+err| 10 |     critical { let e = wait recv.events; }
+err|    |                        ^^^^^^^^^^^^^^^^
+err|   = note: `recv.events.pop()` takes an event without waiting
+err| tests/fail/folders_queue/main.kl:11:15: error: the variable `own` is private to module `net.rx`
+err| 11 |     wait recv.own;
+err|    |               ^^^
+err| tests/fail/folders_queue/net/rx.kl:10:14: note: `own` is declared here, without `pub`
+err| 10 | shared queue own: [2]u32;
+err|    |              ^^^
+err|   = help: if other modules should use it, add `pub` in tests/fail/folders_queue/net/rx.kl: `pub shared queue own`
+err| 6 errors found
+
+== build tests/fail/folders_shared/main.kl
+status 1
+err| tests/fail/folders_shared/main.kl:10:5: error: the shared struct `net.rx.last` can be used only in `critical` or in a handler
+err| 10 |     recv.last.lo += 1;
+err|    |     ^^^^^^^^^^^^^^^^^
+err| tests/fail/folders_shared/main.kl:7:14: note: the handler writes it here
+err| 7 | every 1 ms { recv.last = recv.Pair { lo: 1, hi: 2 }; }
+err|   |              ^^^^^^^^^
+err|   = note: it is several values, and a handler can change them between two uses
+err|   = help: do it with the handler held off: `critical { recv.last.lo += 1; }`
+err| tests/fail/folders_shared/main.kl:11:11: error: the shared struct `net.rx.last` can be used only in `critical` or in a handler
+err| 11 |     print(recv.last.lo, " ", recv.last.hi, "\n");
+err|    |           ^^^^^^^^^^^^
+err| tests/fail/folders_shared/main.kl:7:14: note: the handler writes it here
+err| 7 | every 1 ms { recv.last = recv.Pair { lo: 1, hi: 2 }; }
+err|   |              ^^^^^^^^^
+err|   = note: it is several values, and a handler can change them between two uses
+err|   = help: copy all of it once: `let v = critical { recv.last };`, then use `v.lo` (parts copied one by one may be of two moments)
+err| tests/fail/folders_shared/main.kl:11:30: error: the shared struct `net.rx.last` can be used only in `critical` or in a handler
+err| 11 |     print(recv.last.lo, " ", recv.last.hi, "\n");
+err|    |                              ^^^^^^^^^^^^
+err| tests/fail/folders_shared/main.kl:7:14: note: the handler writes it here
+err| 7 | every 1 ms { recv.last = recv.Pair { lo: 1, hi: 2 }; }
+err|   |              ^^^^^^^^^
+err|   = note: it is several values, and a handler can change them between two uses
+err|   = help: copy all of it once: `let v = critical { recv.last };`, then use `v.hi` (parts copied one by one may be of two moments)
+err| tests/fail/folders_shared/main.kl:12:13: error: this `wait` can never end: no handler pushes to `net.rx.events`
+err| 12 |     let e = wait recv.events;
+err|    |             ^^^^^^^^^^^^^^^^
+err|   = note: the main program is waiting here, so only a handler can; `recv.events.pop()` takes an event without waiting
+err| tests/fail/folders_shared/main.kl:13:13: error: this `wait` can never end: no handler pushes to `idle`
+err| 13 |     let i = wait idle;
+err|    |             ^^^^^^^^^
+err|   = note: the main program is waiting here, so only a handler can; `idle.pop()` takes an event without waiting
+err| 5 errors found
+
+== build tests/fail/folders_syntax.kl
+status 1
+err| tests/fail/folders_syntax.kl:3:9: error: `super.` can only start a module's path
+err| 3 | use geo.super.shapes;
+err|   |         ^^^^^
+err|   = note: `super.` goes up one folder from this file's, so no folder can be called `super`
+err| tests/fail/folders_syntax.kl:4:5: error: no module `geo.shapes`: there is no file `tests/fail/geo/shapes.kl`
+err| 4 | use geo.shapes.{Rect} as sh;
+err|   |     ^^^^^^^^^^
+err|   = note: there is no folder `tests/fail/geo`
+err| tests/fail/folders_syntax.kl:4:23: error: `as` can't follow a list of names
+err| 4 | use geo.shapes.{Rect} as sh;
+err|   |                       ^^^^^
+err|   = help: name the module in a `use` of its own: `use geo.shapes as sh;`
+err| tests/fail/folders_syntax.kl:5:5: error: `use geo.shapes;` appears twice
+err| 5 | use geo.shapes as self;
+err|   |     ^^^^^^^^^^
+err| tests/fail/folders_syntax.kl:4:1: note: the first is here
+err| 4 | use geo.shapes.{Rect} as sh;
+err|   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+err| tests/fail/folders_syntax.kl:5:19: error: a module can't be named `self`
+err| 5 | use geo.shapes as self;
+err|   |                   ^^^^
+err|   = help: pick another name: `use geo.shapes as other;`
+err| tests/fail/folders_syntax.kl:6:16: error: expected `{` and the names to bring in
+err| 6 | use geo.shapes.*;
+err|   |                ^
+err|   = note: write `use geo.shapes.{a, b};` to use a module's items without `shapes.` (there are no glob imports)
+err| tests/fail/folders_syntax.kl:7:11: error: expected a module name after `super.`
+err| 7 | use super.;
+err|   |           ^
+err|   = note: `super.` goes up one folder: `use super.util;` is the file util.kl there
+err| tests/fail/folders_syntax.kl:8:5: error: `use geo.shapes;` appears twice
+err| 8 | use geo.shapes as super;
+err|   |     ^^^^^^^^^^
+err| tests/fail/folders_syntax.kl:4:1: note: the first is here
+err| 4 | use geo.shapes.{Rect} as sh;
+err|   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+err| tests/fail/folders_syntax.kl:8:19: error: a module can't be named `super`
+err| 8 | use geo.shapes as super;
+err|   |                   ^^^^^
+err|   = help: pick another name: `use geo.shapes as other;`
+err| tests/fail/folders_syntax.kl:10:1: error: expected a module name after `super.`
+err| 10 | test fn t() {}
+err|    | ^^^^
+err|   = note: `super.` goes up one folder: `use super.util;` is the file util.kl there
+err| tests/fail/folders_syntax.kl:11:13: error: expected `;`, found `fn`
+err| 11 | use geo.Rect
+err|    |             ^
+err|   = note: `use geo.Rect;` is the module `geo/Rect.kl`; to bring in an item of module `geo`: `use geo.{Rect};`
+err| tests/fail/folders_syntax.kl:13:18: error: expected the module's name in this file, found `;`
+err| 13 | use geo.shapes as;
+err|    |                  ^
+err| 12 errors found
+
+== build tests/fail/folders_unknown/main.kl
+status 1
+err| tests/fail/folders_unknown/main.kl:5:5: error: no module `geo.shapse`: there is no file `tests/fail/folders_unknown/geo/shapse.kl`
+err| 5 | use geo.shapse;
+err|   |     ^^^^^^^^^^
+err|   = help: did you mean `geo.shapes`?
+err| tests/fail/folders_unknown/main.kl:6:5: error: no module `goe.shapes`: there is no file `tests/fail/folders_unknown/goe/shapes.kl`
+err| 6 | use goe.shapes;
+err|   |     ^^^^^^^^^^
+err|   = note: there is no folder `tests/fail/folders_unknown/goe`
+err|   = help: did you mean `geo.shapes`?
+err| tests/fail/folders_unknown/main.kl:7:5: error: no module `nothing.here`: there is no file `tests/fail/folders_unknown/nothing/here.kl`
+err| 7 | use nothing.here;
+err|   |     ^^^^^^^^^^^^
+err|   = note: there is no folder `tests/fail/folders_unknown/nothing`
+err| tests/fail/folders_unknown/main.kl:8:5: error: no module `geo`: there is no file `tests/fail/folders_unknown/geo.kl`, and klc has no built-in library `geo`
+err| 8 | use geo;
+err|   |     ^^^
+err|   = note: `geo` is a folder: name a module in it: `use geo.shapes;`, `use geo.shapes_more;`
+err| tests/fail/folders_unknown/main.kl:9:5: error: no module `random.seed`: there is no file `tests/fail/folders_unknown/random/seed.kl`
+err| 9 | use random.seed;
+err|   |     ^^^^^^^^^^^
+err|   = help: `seed` is an item of module `random`: write `use random.{seed};`
+err| tests/fail/folders_unknown/main.kl:10:5: error: no module `geo.shapes.Rect`: there is no file `tests/fail/folders_unknown/geo/shapes/Rect.kl`
+err| 10 | use geo.shapes.Rect;
+err|    |     ^^^^^^^^^^^^^^^
+err|   = help: `Rect` is an item of module `geo.shapes`: write `use geo.shapes.{Rect};`
+err| tests/fail/folders_unknown/main.kl:11:5: error: no module `geo.shapes.area`: there is no file `tests/fail/folders_unknown/geo/shapes/area.kl`
+err| 11 | use geo.shapes.area as far;
+err|    |     ^^^^^^^^^^^^^^^
+err|   = help: `area` is an item of module `geo.shapes`: write `use geo.shapes.{area};`
+err| tests/fail/folders_unknown/main.kl:13:5: error: `geo.shapes_more` is a part of module `geo.shapes`, not a module: it can't be used on its own
+err| 13 | use geo.shapes_more;
+err|    |     ^^^^^^^^^^^^^^^
+err| tests/fail/folders_unknown/geo/shapes_more.kl:1:1: note: `tests/fail/folders_unknown/geo/shapes_more.kl` starts with `part of shapes;`
+err| 1 | part of shapes;
+err|   | ^^^^^^^^^^^^^^^
+err|   = help: write `use geo.shapes;`: a part's items are its module's
+err| tests/fail/folders_unknown/main.kl:14:5: error: `super.super.super.super.super.super.super.super.super.super.super.super.super.super.super.super.super.super.super.super.super.super.super.super.x` goes up past the top folder, `/`
+err| 14 | use super.super.super.super.super.super.super.super.super.super.super.super.super.super.super.super.super.super.super.super.super.super.super.super.x;
+err|    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+err|   = note: `super.` goes up one folder, and this file is in `{repo}/tests/fail/folders_unknown`
+err| tests/fail/folders_unknown/net/sender.kl:1:5: error: no module `sendr`: there is no file `tests/fail/folders_unknown/net/sendr.kl`, and klc has no built-in library `sendr`
+err| 1 | use sendr;
+err|   |     ^^^^^
+err|   = note: klc's built-in libraries are: `board`, `display`, `uart`, `fmt`, `text`, `random`, `c`, `os`, `cpu`, `atomic`, `hash`, `collections`, `process`, `ascii`, `fs`, `child`, `iter`, `fixed`, `ops`, `num`, `cmp`
+err| tests/fail/folders_unknown/net/sender.kl:2:5: error: no module `super.utl`: there is no file `tests/fail/folders_unknown/utl.kl`
+err| 2 | use super.utl;
+err|   |     ^^^^^^^^^
+err|   = help: did you mean `super.util`?
+err| 11 errors found
 
 == build tests/fail/format_handler.kl
 status 1
@@ -12426,7 +12947,7 @@ err|   = help: write a function for the concrete iterator (`fn take_two(it: *ite
 err| tests/fail/lt2_f_b02_user_impl_iter_boxdyn.kl:20:8: error: struct `iter.Iter<Rest>` has no method `sink`
 err| 20 |     it.sink()
 err|    |        ^^^^
-err|   = note: its fields are: s
+err|   = note: its fields are private
 err|   = note: Kl's `Iterator` has: next, count, last, nth, sum, product, max, min, enumerate, zip, chain, take, skip, step_by, peekable, map, filter, filter_map, take_while, skip_while, map_while, inspect, flat_map, scan, for_each, fold, reduce, any, all, find, find_map, position, max_by_key, min_by_key, max_by, min_by, collect, partition
 err| 2 errors found
 
@@ -12440,7 +12961,7 @@ err|   = help: write a function for the concrete iterator (`fn take_two(it: *ite
 err| tests/fail/lt2_f_b03_user_impl_iter_outparam.kl:18:8: error: struct `iter.Iter<Rest>` has no method `put`
 err| 18 |     it.put(keep);
 err|    |        ^^^
-err|   = note: its fields are: s
+err|   = note: its fields are private
 err|   = note: Kl's `Iterator` has: next, count, last, nth, sum, product, max, min, enumerate, zip, chain, take, skip, step_by, peekable, map, filter, filter_map, take_while, skip_while, map_while, inspect, flat_map, scan, for_each, fold, reduce, any, all, find, find_map, position, max_by_key, min_by_key, max_by, min_by, collect, partition
 err| 2 errors found
 
@@ -12454,7 +12975,7 @@ err|   = help: write a function for the concrete iterator (`fn take_two(it: *ite
 err| tests/fail/lt2_f_b05_user_impl_iter_store_self.kl:14:12: error: struct `iter.Iter<i64>` has no method `reset`
 err| 14 |         it.reset(w[..]);
 err|    |            ^^^^^
-err|   = note: its fields are: s
+err|   = note: its fields are private
 err|   = note: Kl's `Iterator` has: next, count, last, nth, sum, product, max, min, enumerate, zip, chain, take, skip, step_by, peekable, map, filter, filter_map, take_while, skip_while, map_while, inspect, flat_map, scan, for_each, fold, reduce, any, all, find, find_map, position, max_by_key, min_by_key, max_by, min_by, collect, partition
 err| 2 errors found
 
@@ -12529,7 +13050,7 @@ err|   = help: write a function for the concrete iterator (`fn take_two(it: *ite
 err| tests/fail/lt2_f_orphan4.kl:10:14: error: struct `iter.Iter<str>` has no method `stash`
 err| 10 |     print(it.stash(), "\n");
 err|    |              ^^^^^
-err|   = note: its fields are: s
+err|   = note: its fields are private
 err|   = note: Kl's `Iterator` has: next, count, last, nth, sum, product, max, min, enumerate, zip, chain, take, skip, step_by, peekable, map, filter, filter_map, take_while, skip_while, map_while, inspect, flat_map, scan, for_each, fold, reduce, any, all, find, find_map, position, max_by_key, min_by_key, max_by, min_by, collect, partition
 err| 2 errors found
 
@@ -12543,7 +13064,7 @@ err|   = help: write a function for the concrete iterator (`fn take_two(it: *ite
 err| tests/fail/lt2_f_orphan5.kl:17:8: error: struct `iter.Iter<Rest>` has no method `stash`
 err| 17 |     it.stash()
 err|    |        ^^^^^
-err|   = note: its fields are: s
+err|   = note: its fields are private
 err|   = note: Kl's `Iterator` has: next, count, last, nth, sum, product, max, min, enumerate, zip, chain, take, skip, step_by, peekable, map, filter, filter_map, take_while, skip_while, map_while, inspect, flat_map, scan, for_each, fold, reduce, any, all, find, find_map, position, max_by_key, min_by_key, max_by, min_by, collect, partition
 err| 2 errors found
 
@@ -12557,7 +13078,7 @@ err|   = help: write a function for the concrete iterator (`fn take_two(it: *ite
 err| tests/fail/lt2_f_orphan9.kl:16:8: error: struct `iter.Iter<Rest>` has no method `stash`
 err| 16 |     it.stash(&keep);
 err|    |        ^^^^^
-err|   = note: its fields are: s
+err|   = note: its fields are private
 err|   = note: Kl's `Iterator` has: next, count, last, nth, sum, product, max, min, enumerate, zip, chain, take, skip, step_by, peekable, map, filter, filter_map, take_while, skip_while, map_while, inspect, flat_map, scan, for_each, fold, reduce, any, all, find, find_map, position, max_by_key, min_by_key, max_by, min_by, collect, partition
 err| 2 errors found
 
@@ -12580,7 +13101,7 @@ err|   = help: write a function for the concrete iterator (`fn take_two(it: *ite
 err| tests/fail/lt2_f_v01_default_method.kl:9:8: error: struct `iter.Iter<Rest>` has no method `go`
 err| 9 |     it.go(keep);
 err|   |        ^^
-err|   = note: its fields are: s
+err|   = note: its fields are private
 err|   = note: Kl's `Iterator` has: next, count, last, nth, sum, product, max, min, enumerate, zip, chain, take, skip, step_by, peekable, map, filter, filter_map, take_while, skip_while, map_while, inspect, flat_map, scan, for_each, fold, reduce, any, all, find, find_map, position, max_by_key, min_by_key, max_by, min_by, collect, partition
 err| 2 errors found
 
@@ -12622,7 +13143,7 @@ err|   = help: keep indexes into the text, or a String
 err| tests/fail/lt2_f_v04_blanket_iterator.kl:11:8: error: struct `iter.Iter<Rest>` has no method `grab`
 err| 11 |     it.grab(&its);
 err|    |        ^^^^
-err|   = note: its fields are: s
+err|   = note: its fields are private
 err|   = note: Kl's `Iterator` has: next, count, last, nth, sum, product, max, min, enumerate, zip, chain, take, skip, step_by, peekable, map, filter, filter_map, take_while, skip_while, map_while, inspect, flat_map, scan, for_each, fold, reduce, any, all, find, find_map, position, max_by_key, min_by_key, max_by, min_by, collect, partition
 err| 3 errors found
 
@@ -12692,14 +13213,14 @@ err| 1 error found
 == build tests/fail/lt2_f_v11_itermut_prog_impl.kl
 status 1
 err| tests/fail/lt2_f_v11_itermut_prog_impl.kl:4:1: error: not yet: an `impl` of yours for klc's generic `iter.IterMut<T>`
-err| 4 | impl<T> Dup for iter.IterMut<T> { type E = T; fn dup(var self) -> iter.IterMut<T> { iter.IterMut { s: self.s } } }
+err| 4 | impl<T> Dup for iter.IterMut<T> { type E = T; fn dup(var self) -> iter.IterMut<T> { panic("") } }
 err|   | ^^^^
 err|   = note: its type parameter may be a view (`iter()` over view structs gives `Iter<Rest>`), and klc's own `next` must stay the only one its iterators run (plan §38.37, LD637; LT2w's W1)
 err|   = help: write a function for the concrete iterator (`fn take_two(it: *iter.IterMut<i64>)`), or implement the trait for a struct of yours
 err| tests/fail/lt2_f_v11_itermut_prog_impl.kl:8:15: error: struct `iter.IterMut<i64>` has no method `dup`
 err| 8 |     var b = a.dup();
 err|   |               ^^^
-err|   = note: its fields are: s
+err|   = note: its fields are private
 err|   = note: Kl's `Iterator` has: next, count, last, nth, sum, product, max, min, enumerate, zip, chain, take, skip, step_by, peekable, map, filter, filter_map, take_while, skip_while, map_while, inspect, flat_map, scan, for_each, fold, reduce, any, all, find, find_map, position, max_by_key, min_by_key, max_by, min_by, collect, partition
 err| 2 errors found
 
@@ -12722,7 +13243,7 @@ err|   = help: write a function for the concrete iterator (`fn take_two(it: *ite
 err| tests/fail/lt2_f_v13_recv_through_ptr.kl:10:7: error: struct `iter.Iter<Rest>` has no method `put`
 err| 10 |     p.put(keep);
 err|    |       ^^^
-err|   = note: its fields are: s
+err|   = note: its fields are private
 err|   = note: Kl's `Iterator` has: next, count, last, nth, sum, product, max, min, enumerate, zip, chain, take, skip, step_by, peekable, map, filter, filter_map, take_while, skip_while, map_while, inspect, flat_map, scan, for_each, fold, reduce, any, all, find, find_map, position, max_by_key, min_by_key, max_by, min_by, collect, partition
 err| 2 errors found
 
@@ -12736,7 +13257,7 @@ err|   = help: write a function for the concrete iterator (`fn take_two(it: *ite
 err| tests/fail/lt2_f_v14_str_iter_ownrs.kl:12:8: error: struct `iter.Iter<Rest>` has no method `put`
 err| 12 |     it.put(keep);
 err|    |        ^^^
-err|   = note: its fields are: s
+err|   = note: its fields are private
 err|   = note: Kl's `Iterator` has: next, count, last, nth, sum, product, max, min, enumerate, zip, chain, take, skip, step_by, peekable, map, filter, filter_map, take_while, skip_while, map_while, inspect, flat_map, scan, for_each, fold, reduce, any, all, find, find_map, position, max_by_key, min_by_key, max_by, min_by, collect, partition
 err| 2 errors found
 
@@ -15179,7 +15700,7 @@ status 1
 err| tests/fail/lt2w_s16_copied_mut.kl:5:31: error: struct `iter.IterMut<i64>` has no method `copied`
 err| 5 |     let s: i64 = v.iter_mut().copied().sum();
 err|   |                               ^^^^^^
-err|   = note: its fields are: s
+err|   = note: its fields are private
 err|   = note: Kl's `Iterator` has: next, count, last, nth, sum, product, max, min, enumerate, zip, chain, take, skip, step_by, peekable, map, filter, filter_map, take_while, skip_while, map_while, inspect, flat_map, scan, for_each, fold, reduce, any, all, find, find_map, position, max_by_key, min_by_key, max_by, min_by, collect, partition
 err| 1 error found
 
@@ -15267,31 +15788,41 @@ err| 3 errors found
 
 == build tests/fail/lt2w_s24_peeked_store.kl
 status 1
-err| tests/fail/lt2w_s24_peeked_store.kl:11:16: error: this gives the tuple `p` two views of `v[..]`, and one of them is writable
-err| 11 |     p.peeked = Some(Some(x));
+err| tests/fail/lt2w_s24_peeked_store.kl:13:16: error: this gives the tuple `p` two views of `v[..]`, and one of them is writable
+err| 13 |     p.peeked = Some(Some(x));
 err|    |                ^^^^^^^^^^^^^
-err| tests/fail/lt2w_s24_peeked_store.kl:9:13: note: the view given is taken here, of `v[..]`
-err| 9 |     let x = p.next().unwrap();
-err|   |             ^^^^^^^^
-err| tests/fail/lt2w_s24_peeked_store.kl:8:13: note: `p` holds a view of `v[..]`, taken here
-err| 8 |     var p = v.iter_mut().peekable();
-err|   |             ^^^^^^^^^^^^^^^^^^^^^^^
+err| tests/fail/lt2w_s24_peeked_store.kl:11:13: note: the view given is taken here, of `v[..]`
+err| 11 |     let x = p.next().unwrap();
+err|    |             ^^^^^^^^
+err| tests/fail/lt2w_s24_peeked_store.kl:10:13: note: `p` holds a view of `v[..]`, taken here
+err| 10 |     var p = v.iter_mut().peekable();
+err|    |             ^^^^^^^^^^^^^^^^^^^^^^^
 err|   = note: whatever gets a tuple takes its views to be apart, as a function takes its view parameters, so it may write through one of them while it reads through the other
-err| tests/fail/lt2w_s24_peeked_store.kl:12:5: note: and the tuple is used here, while it may hold both
-err| 12 |     p.for_each(|e| { e.clear(); e.push(1); e.push(2); });
+err| tests/fail/lt2w_s24_peeked_store.kl:14:5: note: and the tuple is used here, while it may hold both
+err| 14 |     p.for_each(|e| { e.clear(); e.push(1); e.push(2); });
 err|    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 err|   = help: give the element a view apart from what `p` holds, or make the view where it is used; to swap two elements, assign both before `p` is used (`let x = p.0; p.0 = p.1; p.1 = x;`) or the whole tuple (`p = (p.1, p.0);`)
-err| tests/fail/lt2w_s24_peeked_store.kl:12:5: error: cannot lend a writable view of `v[..]` to this call while a view of `v[..]` is in use
-err| 12 |     p.for_each(|e| { e.clear(); e.push(1); e.push(2); });
+err| tests/fail/lt2w_s24_peeked_store.kl:14:5: error: cannot lend a writable view of `v[..]` to this call while a view of `v[..]` is in use
+err| 14 |     p.for_each(|e| { e.clear(); e.push(1); e.push(2); });
 err|    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-err| tests/fail/lt2w_s24_peeked_store.kl:10:13: note: the view is taken here
-err| 10 |     let c = &x[0];
+err| tests/fail/lt2w_s24_peeked_store.kl:12:13: note: the view is taken here
+err| 12 |     let c = &x[0];
 err|    |             ^^^^^
-err| tests/fail/lt2w_s24_peeked_store.kl:13:11: note: and used here, later
-err| 13 |     print(*c, "\n");
+err| tests/fail/lt2w_s24_peeked_store.kl:15:11: note: and used here, later
+err| 15 |     print(*c, "\n");
 err|    |           ^^
 err|   = note: while a view is in use, nothing else may write what it views (and nothing may read what a writable view views); finish with the view first, keep an index instead of a view, or copy the value out
 err| 2 errors found
+
+== build tests/fail/lt2w_s24_peeked_store.kl without klc-env
+status 1
+err| tests/fail/lt2w_s24_peeked_store.kl:13:7: error: the field `peeked` of `iter.Peekable` is private to module `iter`
+err| 13 |     p.peeked = Some(Some(x));
+err|    |       ^^^^^^
+err| lib/iter.kl:116:38: note: `peeked` is declared here, without `pub`
+err| 116 | pub struct Peekable<I, T> { iter: I, peeked: Option<Option<T>> }
+err|     |                                      ^^^^^^
+err| 1 error found
 
 == build tests/fail/lt2w_template_itermut_dyn.kl
 status 1
@@ -19180,10 +19711,6 @@ err| tests/fail/methods_calls.kl:42:5: error: can't call a method through a raw 
 err| 42 |     raw.len();
 err|    |     ^^^
 err|   = note: the compiler doesn't check what a raw pointer points to; write the use inside `unsafe { ... }`, where checking it is up to you (a `--checked` build still checks it when it runs)
-err| tests/fail/methods_calls.kl:43:14: error: can't call a method of the `shared` variable `M`
-err| 43 |     let on = M.on();
-err|    |              ^
-err|   = note: every access to a `shared` variable is volatile, and a pointer or slice would lose that; copy the value into a local first
 err| tests/fail/methods_calls.kl:45:7: error: enum `E` has no method `nope`
 err| 45 |     e.nope();
 err|    |       ^^^^
@@ -19193,7 +19720,7 @@ err| 46 |     E.flop();
 err|    |       ^^^^
 err|   = note: its variants are: A, B; its functions are: flip
 err|   = help: did you mean `flip`?
-err| 20 errors found
+err| 19 errors found
 
 == build tests/fail/methods_decl.kl
 status 1
@@ -19521,7 +20048,7 @@ err| tests/fail/modules_clash/main.kl:15:8: note: the struct `wheel` is defined 
 err| 15 | struct wheel { n: i64 }
 err|    |        ^^^^^
 err|   = note: `wheel.x` must mean one thing: an item of module `wheel`
-err|   = help: rename the struct
+err|   = help: rename the struct, or give the module another name in this file: `use wheel as wheel_mod;`
 err| tests/fail/modules_clash/main.kl:18:9: error: `tools` is the name of a module this file uses, so it can't name a local variable
 err| 18 |     let tools = 1;
 err|    |         ^^^^^
@@ -19667,15 +20194,15 @@ err| 10 errors found
 == build tests/fail/modules_private_type/main.kl
 status 1
 err| tests/fail/modules_private_type/vault.kl:3:12: error: the pub struct `Box2` shows the private struct `Secret` in its field `s`
-err| 3 | pub struct Box2 { s: Secret, m: Mode }
+err| 3 | pub struct Box2 { pub s: Secret, pub m: Mode }
 err|   |            ^^^^
 err| tests/fail/modules_private_type/vault.kl:1:8: note: `Secret` is declared here, without `pub`
-err| 1 | struct Secret { pin: i64 }
+err| 1 | struct Secret { pub pin: i64 }
 err|   |        ^^^^^^
 err|   = note: other modules couldn't name the type of what they get or give here
 err|   = help: make `Secret` pub, or `Box2` private
 err| tests/fail/modules_private_type/vault.kl:3:12: error: the pub struct `Box2` shows the private enum `Mode` in its field `m`
-err| 3 | pub struct Box2 { s: Secret, m: Mode }
+err| 3 | pub struct Box2 { pub s: Secret, pub m: Mode }
 err|   |            ^^^^
 err| tests/fail/modules_private_type/vault.kl:2:6: note: `Mode` is declared here, without `pub`
 err| 2 | enum Mode { Locked, Open(i64) }
@@ -19686,7 +20213,7 @@ err| tests/fail/modules_private_type/vault.kl:4:8: error: the pub function `make
 err| 4 | pub fn make() -> Secret { Secret { pin: 1234 } }
 err|   |        ^^^^
 err| tests/fail/modules_private_type/vault.kl:1:8: note: `Secret` is declared here, without `pub`
-err| 1 | struct Secret { pin: i64 }
+err| 1 | struct Secret { pub pin: i64 }
 err|   |        ^^^^^^
 err|   = note: other modules couldn't name the type of what they get or give here
 err|   = help: make `Secret` pub, or `make` private
@@ -19694,7 +20221,7 @@ err| tests/fail/modules_private_type/vault.kl:5:8: error: the pub function `chec
 err| 5 | pub fn check(s: *const Secret) -> bool { s.pin == 1234 }
 err|   |        ^^^^^
 err| tests/fail/modules_private_type/vault.kl:1:8: note: `Secret` is declared here, without `pub`
-err| 1 | struct Secret { pin: i64 }
+err| 1 | struct Secret { pub pin: i64 }
 err|   |        ^^^^^^
 err|   = note: other modules couldn't name the type of what they get or give here
 err|   = help: make `Secret` pub, or `check` private
@@ -19702,7 +20229,7 @@ err| tests/fail/modules_private_type/vault.kl:6:10: error: the pub enum `Lock` s
 err| 6 | pub enum Lock { Held(Secret), Free }
 err|   |          ^^^^
 err| tests/fail/modules_private_type/vault.kl:1:8: note: `Secret` is declared here, without `pub`
-err| 1 | struct Secret { pin: i64 }
+err| 1 | struct Secret { pub pin: i64 }
 err|   |        ^^^^^^
 err|   = note: other modules couldn't name the type of what they get or give here
 err|   = help: make `Secret` pub, or `Lock` private
@@ -19718,7 +20245,7 @@ err| tests/fail/modules_private_type/vault.kl:12:8: error: the pub function `pai
 err| 12 | pub fn pair() -> (i64, Secret) { (1, Secret { pin: 1 }) }
 err|    |        ^^^^
 err| tests/fail/modules_private_type/vault.kl:1:8: note: `Secret` is declared here, without `pub`
-err| 1 | struct Secret { pin: i64 }
+err| 1 | struct Secret { pub pin: i64 }
 err|   |        ^^^^^^
 err|   = note: other modules couldn't name the type of what they get or give here
 err|   = help: make `Secret` pub, or `pair` private
@@ -20727,6 +21254,31 @@ err|   = note: on bare metal there is no operating system: no arguments, files, 
 err|   = help: for the UART (input and output), `use uart;`; or build with `--target klausscpu-linux`
 err| 1 error found
 
+== build tests/fail/os_command_fields.kl
+status 1
+err| tests/fail/os_command_fields.kl:7:13: error: `process.Command` can't be built here: its fields `prog`, `argv`, `bad` are private to module `process`
+err| 7 |     let c = process.Command { prog: format("echo"), argv: format("x"), bad: false };
+err|   |             ^^^^^^^^^^^^^^^
+err|   = note: a struct literal gives every field, so only the library can write one
+err|   = help: call a function of `process` that makes one: `process.Command.new`
+err| tests/fail/os_command_fields.kl:8:13: error: `os.File` can't be built here: its fields `fd`, `open`, `ahead`, `have`, `at` are private to module `os`
+err| 8 |     let f = os.File { fd: 0, open: true, ahead: null, have: 0, at: 0 };
+err|   |             ^^^^^^^
+err|   = note: a struct literal gives every field, so only the library can write one
+err| tests/fail/os_command_fields.kl:10:7: error: the field `open` of `os.File` is private to module `os`
+err| 10 |     g.open = false;
+err|    |       ^^^^
+err| lib/os.kl:292:5: note: `open` is declared here, without `pub`
+err| 292 |     open: bool,
+err|     |     ^^^^
+err| tests/fail/os_command_fields.kl:11:13: error: the field `fd` of `os.File` is private to module `os`
+err| 11 |     print(g.fd, "\n");
+err|    |             ^^
+err| lib/os.kl:290:5: note: `fd` is declared here, without `pub`
+err| 290 |     fd: i32,
+err|     |     ^^
+err| 4 errors found
+
 == build tests/fail/os_file_let.kl
 status 1
 err| tests/fail/os_file_let.kl:8:5: error: the method `os.File.read_line` takes `var self`, a writable view, but a pointer to a `let` variable is read-only
@@ -21434,10 +21986,12 @@ err| tests/fail/private_fields/main.kl:27:13: error: `geo.Closed` can't be built
 err| 27 |     let k = geo.Closed {};
 err|    |             ^^^^^^^^^^
 err|   = note: a struct literal gives every field, so only module `geo` can write one
+err|   = help: if other modules should make one, add `pub` in tests/fail/private_fields/geo.kl before `p`, `q`
 err| tests/fail/private_fields/main.kl:28:14: error: `geo.Closed` can't be built here: its fields `p`, `q` are private to module `geo`
 err| 28 |     let k2 = geo.Closed { p: 1, q: [1, true], z: 3 };
 err|    |              ^^^^^^^^^^
 err|   = note: a struct literal gives every field, so only module `geo` can write one
+err|   = help: if other modules should make one, add `pub` in tests/fail/private_fields/geo.kl before `p`, `q`
 err| tests/fail/private_fields/main.kl:28:36: error: mismatched types: expected i64, found [2]bool
 err| 28 |     let k2 = geo.Closed { p: 1, q: [1, true], z: 3 };
 err|    |                                    ^^^^^^^^^
@@ -21517,64 +22071,7 @@ err| 622 | pub struct Iter<'a, T> { s: []const T }
 err|     |                          ^
 err| 27 errors found
 
-== build tests/fail/private_fields/main.kl without klc-env
-status 1
-err| tests/fail/private_fields/main.kl:14:7: error: struct `geo.Closed` has no field `pp`
-err| 14 |     k.pp + k.p
-err|    |       ^^
-err|   = note: its fields are: p, q
-err| tests/fail/private_fields/main.kl:24:63: error: unknown name `undefined_name`
-err| 24 |     let d = geo.Circle { centre: geo.Point { x: 1, y: 2 }, r: undefined_name, on: null };
-err|    |                                                               ^^^^^^^^^^^^^^
-err| tests/fail/private_fields/main.kl:25:13: error: missing fields `r`, `on` in `geo.Circle` literal
-err| 25 |     let e = geo.Circle { centre: geo.Point { x: 1, y: 2 } };
-err|    |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-err| tests/fail/private_fields/main.kl:26:29: error: can't tell which `Option` type `None` is here
-err| 26 |     let g = Pair { a: 1, b: None };
-err|    |                             ^^^^
-err|   = note: `None`, `Ok(x)` and `Err(e)` take their type from where they are used: a variable's declared type, a parameter, the function's result, or the other branch of an `if` or `match`
-err|   = help: give the variable a type: `let x: Option<i64> = None;`
-err| tests/fail/private_fields/main.kl:27:13: error: missing fields `p`, `q` in `geo.Closed` literal
-err| 27 |     let k = geo.Closed {};
-err|    |             ^^^^^^^^^^^^^
-err| tests/fail/private_fields/main.kl:28:36: error: mismatched types: expected i64, found [2]bool
-err| 28 |     let k2 = geo.Closed { p: 1, q: [1, true], z: 3 };
-err|    |                                    ^^^^^^^^^
-err| tests/fail/private_fields/main.kl:28:37: error: mismatched types: expected bool, found i64
-err| 28 |     let k2 = geo.Closed { p: 1, q: [1, true], z: 3 };
-err|    |                                     ^
-err| tests/fail/private_fields/main.kl:28:47: error: struct `geo.Closed` has no field `z`
-err| 28 |     let k2 = geo.Closed { p: 1, q: [1, true], z: 3 };
-err|    |                                               ^
-err| tests/fail/private_fields/main.kl:40:13: error: struct `geo.Circle` has no field `radias`
-err| 40 |     print(c.radias, c.nothing(), "\n");
-err|    |             ^^^^^^
-err|   = note: its fields are: centre, r, on
-err| tests/fail/private_fields/main.kl:40:23: error: struct `geo.Circle` has no method `nothing`
-err| 40 |     print(c.radias, c.nothing(), "\n");
-err|    |                       ^^^^^^^
-err|   = note: its methods are: radius; its fields are: centre, r, on
-err| tests/fail/private_fields/main.kl:43:13: error: struct `iter.Iter<i64>` has no field `at`
-err| 43 |     print(n.at, n.s, "\n");
-err|    |             ^^
-err|   = note: its fields are: s
-err| 11 errors found
-
 == build tests/fail/private_fields_borrow/main.kl
-status 1
-err| tests/fail/private_fields_borrow/main.kl:9:5: error: cannot append to `s` while a read-only view of `s[..]` is in use
-err| 9 |     append(&s, "!");
-err|   |     ^^^^^^^^^^^^^^^
-err| tests/fail/private_fields_borrow/main.kl:8:13: note: the view is taken here
-err| 8 |     let w = geo.words(s[..]);
-err|   |             ^^^^^^^^^^^^^^^^
-err| tests/fail/private_fields_borrow/main.kl:10:16: note: and used here, later
-err| 10 |     print(w.n, w.text(), "\n");
-err|    |                ^^^^^^^^
-err|   = note: growing, freeing, moving or replacing an owner can move what it holds elsewhere, and the view would point at freed memory; finish with the view first (or take it again afterwards), or keep an index instead of a view
-err| 1 error found
-
-== build tests/fail/private_fields_borrow/main.kl without klc-env
 status 1
 err| tests/fail/private_fields_borrow/main.kl:9:5: error: cannot append to `s` while a read-only view of `s[..]` is in use
 err| 9 |     append(&s, "!");
@@ -21606,6 +22103,7 @@ err| tests/fail/private_fields_more/main.kl:22:24: error: `geo.Small` can't be b
 err| 22 | let SMALL: geo.Small = geo.Small { n: 1 };
 err|    |                        ^^^^^^^^^
 err|   = note: a struct literal gives every field, so only module `geo` can write one
+err|   = help: if other modules should make one, add `pub` in tests/fail/private_fields_more/geo.kl before `n`
 err| tests/fail/private_fields_more/main.kl:23:34: error: the field `len` of `geo.Set` is private to module `geo`
 err| 23 | let AT: i64 = offset_of(geo.Set, len);
 err|    |                                  ^^^
@@ -21668,25 +22166,7 @@ err|    |     ^^^^
 err|   = help: if other modules should use it, add `pub` in tests/fail/private_fields_more/geo.kl: `pub long: ...`
 err| 12 errors found
 
-== build tests/fail/private_fields_more/main.kl without klc-env
-status 1
-err| tests/fail/private_fields_more/main.kl:40:11: error: cannot call a value of type i64 (not a function)
-err| 40 |     print(s.len(), "\n");
-err|    |           ^^^^^
-err| 1 error found
-
 == build tests/fail/private_fields_moves/main.kl
-status 1
-err| tests/fail/private_fields_moves/main.kl:8:11: error: `a.n` is used here, but `a` was moved
-err| 8 |     print(a.n, b.n, "\n");
-err|   |           ^^^
-err| tests/fail/private_fields_moves/main.kl:7:13: note: `a` is moved here
-err| 7 |     let b = a;
-err|   |             ^
-err|   = note: `a` is a geo.Named, which owns memory: `let`, assignment, passing it by value and returning it move it. To use it without moving it, lend it (a function whose parameter is a view, `*T` or `[]T`, borrows it), copy it with `clone(a)`, or give it a new value before using it again
-err| 1 error found
-
-== build tests/fail/private_fields_moves/main.kl without klc-env
 status 1
 err| tests/fail/private_fields_moves/main.kl:8:11: error: `a.n` is used here, but `a` was moved
 err| 8 |     print(a.n, b.n, "\n");
@@ -21745,45 +22225,6 @@ err|   = note: other modules couldn't name the type of what they get or give her
 err|   = help: make `Index` pub, or `Table` private
 err| 8 errors found
 
-== build tests/fail/private_fields_patterns/main.kl without klc-env
-status 1
-err| tests/fail/private_fields_patterns/main.kl:10:9: error: this pattern doesn't name the fields `r`, `s` of `geo.Circle`
-err| 10 |     let geo.Circle { x: x1, y: y1 } = c;
-err|    |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^
-err|   = help: name each field, or end the pattern with `..` to ignore the others
-err| tests/fail/private_fields_patterns/main.kl:11:9: error: this pattern doesn't name the fields `y`, `r`, `s` of `geo.Circle`
-err| 11 |     let geo.Circle { x: x2 } = c;
-err|    |         ^^^^^^^^^^^^^^^^^^^^
-err|   = help: name each field, or end the pattern with `..` to ignore the others
-err| tests/fail/private_fields_patterns/main.kl:15:9: error: this pattern doesn't name the fields `r`, `s` of `geo.Circle`
-err| 15 |         geo.Circle { x: 1, y } => {}
-err|    |         ^^^^^^^^^^^^^^^^^^^^^^
-err|   = help: name each field, or end the pattern with `..` to ignore the others
-err| tests/fail/private_fields_patterns/main.kl:18:25: error: struct `geo.Circle` has no field `z`
-err| 18 |     if let geo.Circle { z, .. } = c {
-err|    |                         ^
-err| tests/fail/private_fields_patterns/main.kl:22:9: error: this pattern doesn't name the field `s` of `geo.Circle`
-err| 22 |     let geo.Circle { x: x4, y: y4, r: r4 } = c;
-err|    |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-err|   = help: name each field, or end the pattern with `..` to ignore the others
-err| tests/fail/private_fields_patterns/geo.kl:19:12: error: the pub struct `Table` shows the private struct `Index` in its field `ix`
-err| 19 | pub struct Table {
-err|    |            ^^^^^
-err| tests/fail/private_fields_patterns/geo.kl:14:8: note: `Index` is declared here, without `pub`
-err| 14 | struct Index {
-err|    |        ^^^^^
-err|   = note: other modules couldn't name the type of what they get or give here
-err|   = help: make `Index` pub, or `Table` private
-err| tests/fail/private_fields_patterns/geo.kl:19:12: error: the pub struct `Table` shows the private struct `Index` in its field `shown`
-err| 19 | pub struct Table {
-err|    |            ^^^^^
-err| tests/fail/private_fields_patterns/geo.kl:14:8: note: `Index` is declared here, without `pub`
-err| 14 | struct Index {
-err|    |        ^^^^^
-err|   = note: other modules couldn't name the type of what they get or give here
-err|   = help: make `Index` pub, or `Table` private
-err| 7 errors found
-
 == build tests/fail/private_fields_syntax.kl
 status 1
 err| tests/fail/private_fields_syntax.kl:3:5: error: a field's `pub` takes no `(...)`: a field is private to its module, or `pub`
@@ -21826,6 +22267,297 @@ err|   | ^^^^^^^^^^^^
 err|   = note: on bare metal there is no operating system: no processes to run and no temporary files
 err|   = help: build with `--target klausscpu-linux`
 err| 1 error found
+
+== build tests/fail/queue_decls.kl
+status 1
+err| tests/fail/queue_decls.kl:6:14: error: a queue holds 1 to 65536 events, not 0
+err| 6 | shared queue a: [0]u8;
+err|   |              ^
+err| tests/fail/queue_decls.kl:7:14: error: a queue holds 1 to 65536 events, not 65537
+err| 7 | shared queue b: [65537]u8;
+err|   |              ^
+err| tests/fail/queue_decls.kl:8:14: error: a queue is declared with a fixed length: `shared queue c: [16]Event;`
+err| 8 | shared queue c: u8;
+err|   |              ^
+err| tests/fail/queue_decls.kl:9:14: error: a queue is declared with a fixed length: `shared queue d: [16]Event;`
+err| 9 | shared queue d: [dyn]u8;
+err|   |              ^
+err| tests/fail/queue_decls.kl:10:14: error: a queue can't hold values of type Name
+err| 10 | shared queue e: [4]Name;
+err|    |              ^
+err|   = note: it is a `shared` variable, which holds integers, f64, bools, enums, and structs, tuples and fixed arrays of those: no owner (a String, `box` or `[dyn]`), no view, no function value, no type with a `Drop`
+err| tests/fail/queue_decls.kl:11:14: error: a queue can't hold values of type *const u8
+err| 11 | shared queue f: [4]*const u8;
+err|    |              ^
+err|   = note: it is a `shared` variable, which holds integers, f64, bools, enums, and structs, tuples and fixed arrays of those: no owner (a String, `box` or `[dyn]`), no view, no function value, no type with a `Drop`
+err| tests/fail/queue_decls.kl:12:14: error: a queue can't hold values of type Handle
+err| 12 | shared queue g: [4]Handle;
+err|    |              ^
+err|   = note: it is a `shared` variable, which holds integers, f64, bools, enums, and structs, tuples and fixed arrays of those: no owner (a String, `box` or `[dyn]`), no view, no function value, no type with a `Drop`
+err| tests/fail/queue_decls.kl:13:14: error: a queue can't hold values of type fn()
+err| 13 | shared queue h: [4]fn();
+err|    |              ^
+err|   = note: it is a `shared` variable, which holds integers, f64, bools, enums, and structs, tuples and fixed arrays of those: no owner (a String, `box` or `[dyn]`), no view, no function value, no type with a `Drop`
+err| tests/fail/queue_decls.kl:14:20: error: unknown type `Missing`
+err| 14 | shared queue i: [4]Missing;
+err|    |                    ^^^^^^^
+err| 9 errors found
+
+== build tests/fail/queue_init.kl
+status 1
+err| tests/fail/queue_init.kl:2:23: error: a queue takes no initial value: it starts empty
+err| 2 | shared queue a: [4]u8 = [0; 4];
+err|   |                       ^^^^^^^^
+err| 1 error found
+
+== build tests/fail/queue_no_handler.kl
+status 1
+err| tests/fail/queue_no_handler.kl:6:11: error: this `wait` can never end: it waits for a handler's `push`, but the program has no interrupt handler or `every` to change it
+err| 6 |     print(wait q);
+err|   |           ^^^^^^
+err|   = note: `QUEUE.pop()` takes an event without waiting
+err| tests/fail/queue_no_handler.kl:7:13: error: this `wait` can only time out: it waits for a handler's `push`, but the program has no interrupt handler or `every` to change it
+err| 7 |     let a = wait q within 1 ms;
+err|   |             ^^^^^^^^^^^^^^^^^^
+err|   = note: `QUEUE.pop()` takes an event without waiting
+err| 2 errors found
+
+== build tests/fail/queue_no_length.kl
+status 1
+err| tests/fail/queue_no_length.kl:2:15: error: expected `:`, and how many of what the queue holds (`[16]Event`), found `;`
+err| 2 | shared queue a;
+err|   |               ^
+err| 1 error found
+
+== build tests/fail/queue_no_push.kl
+status 1
+err| tests/fail/queue_no_push.kl:15:11: error: this `wait` can never end: no handler pushes to `tx`
+err| 15 |     print(wait tx);
+err|    |           ^^^^^^^
+err|   = note: the main program is waiting here, so only a handler can; `tx.pop()` takes an event without waiting
+err| tests/fail/queue_no_push.kl:21:11: error: this `wait` can never end: no handler pushes to `out`
+err| 21 |     print(wait out, next(1), next(true), wait mine);
+err|    |           ^^^^^^^^
+err|   = note: the main program is waiting here, so only a handler can; `out.pop()` takes an event without waiting
+err| tests/fail/queue_no_push.kl:22:13: error: this `wait` can only time out: no handler pushes to `out`
+err| 22 |     let a = wait out within 5 ms;
+err|    |             ^^^^^^^^^^^^^^^^^^^^
+err|   = note: the main program is waiting here, so only a handler can; `out.pop()` takes an event without waiting
+err| 3 errors found
+
+== build tests/fail/queue_other_waits.kl
+status 1
+err| tests/fail/queue_other_waits.kl:4:20: error: an array length can't be negative (this one is -4)
+err| 4 | shared queue bad: [N - 7]u8;
+err|   |                    ^^^^^
+err| tests/fail/queue_other_waits.kl:13:16: error: `wait until` doesn't wait for a queue's events, and `q` is a queue
+err| 13 |     wait until q;
+err|    |                ^
+err|   = help: write `wait q`: it takes the oldest event, and waits until there is one
+err| tests/fail/queue_other_waits.kl:14:17: error: `wait change` doesn't wait for a queue's events, and `q` is a queue
+err| 14 |     wait change q;
+err|    |                 ^
+err|   = help: write `wait q`: it takes the oldest event, and waits until there is one
+err| tests/fail/queue_other_waits.kl:15:25: error: `wait change` doesn't wait for a queue's events, and `q` is a queue
+err| 15 |     let a = wait change q within 5 ms;
+err|    |                         ^
+err|   = help: write `wait q`: it takes the oldest event, and waits until there is one
+err| 4 errors found
+
+== build tests/fail/queue_uses.kl
+status 1
+err| tests/fail/queue_uses.kl:12:14: error: the queue `events` isn't a value
+err| 12 | let N: i64 = events.len;
+err|    |              ^^^^^^^^^^
+err|   = note: what a queue does: `events.push(e)`, `events.pop()`, `events.len`, `events.lost` and `wait events`
+err| tests/fail/queue_uses.kl:15:13: error: the queue `events` isn't a value
+err| 15 |     let a = events;
+err|    |             ^^^^^^
+err|   = note: what a queue does: `events.push(e)`, `events.pop()`, `events.len`, `events.lost` and `wait events`
+err| tests/fail/queue_uses.kl:16:14: error: the queue `events` isn't a value
+err| 16 |     let b = &events;
+err|    |              ^^^^^^
+err|   = note: what a queue does: `events.push(e)`, `events.pop()`, `events.len`, `events.lost` and `wait events`
+err| tests/fail/queue_uses.kl:17:11: error: the queue `events` isn't a value
+err| 17 |     print(events, "\n");
+err|    |           ^^^^^^
+err|   = note: what a queue does: `events.push(e)`, `events.pop()`, `events.len`, `events.lost` and `wait events`
+err| tests/fail/queue_uses.kl:18:11: error: the queue `events` isn't a value
+err| 18 |     print(events[0].a);
+err|    |           ^^^^^^
+err|   = note: what a queue does: `events.push(e)`, `events.pop()`, `events.len`, `events.lost` and `wait events`
+err| tests/fail/queue_uses.kl:19:12: error: the queue `events` isn't a value
+err| 19 |     len_of(events[..]);
+err|    |            ^^^^^^
+err|   = note: what a queue does: `events.push(e)`, `events.pop()`, `events.len`, `events.lost` and `wait events`
+err| tests/fail/queue_uses.kl:20:12: error: the queue `events` isn't a value
+err| 20 |     takes(&events);
+err|    |            ^^^^^^
+err|   = note: what a queue does: `events.push(e)`, `events.pop()`, `events.len`, `events.lost` and `wait events`
+err| tests/fail/queue_uses.kl:21:5: error: the queue `events` isn't a value
+err| 21 |     events = [Event { a: 0, b: 0 }; 4];
+err|    |     ^^^^^^
+err|   = note: what a queue does: `events.push(e)`, `events.pop()`, `events.len`, `events.lost` and `wait events`
+err| tests/fail/queue_uses.kl:22:14: error: the queue `events` isn't a value
+err| 22 |     for e in events { print(e.a); }
+err|    |              ^^^^^^
+err|   = note: what a queue does: `events.push(e)`, `events.pop()`, `events.len`, `events.lost` and `wait events`
+err| tests/fail/queue_uses.kl:23:18: error: `len` isn't called: `events.len`
+err| 23 |     print(events.len(), events.lost());
+err|    |                  ^^^
+err|   = note: what a queue does: `events.push(e)`, `events.pop()`, `events.len`, `events.lost` and `wait events`
+err| tests/fail/queue_uses.kl:23:32: error: `lost` isn't called: `events.lost`
+err| 23 |     print(events.len(), events.lost());
+err|    |                                ^^^^
+err|   = note: what a queue does: `events.push(e)`, `events.pop()`, `events.len`, `events.lost` and `wait events`
+err| tests/fail/queue_uses.kl:24:18: error: `push` of the queue `events` must be called: `events.push(e)`
+err| 24 |     print(events.push, events.pop);
+err|    |                  ^^^^
+err|   = note: what a queue does: `events.push(e)`, `events.pop()`, `events.len`, `events.lost` and `wait events`
+err| tests/fail/queue_uses.kl:24:31: error: `pop` of the queue `events` must be called: `events.pop()`
+err| 24 |     print(events.push, events.pop);
+err|    |                               ^^^
+err|   = note: what a queue does: `events.push(e)`, `events.pop()`, `events.len`, `events.lost` and `wait events`
+err| tests/fail/queue_uses.kl:25:18: error: the queue `events` has no field `first`
+err| 25 |     print(events.first, events.cap);
+err|    |                  ^^^^^
+err|   = note: what a queue does: `events.push(e)`, `events.pop()`, `events.len`, `events.lost` and `wait events`
+err| tests/fail/queue_uses.kl:25:32: error: the queue `events` has no field `cap`
+err| 25 |     print(events.first, events.cap);
+err|    |                                ^^^
+err|   = note: what a queue does: `events.push(e)`, `events.pop()`, `events.len`, `events.lost` and `wait events`
+err| tests/fail/queue_uses.kl:26:12: error: the queue `events` has no method `clear`
+err| 26 |     events.clear();
+err|    |            ^^^^^
+err|   = note: what a queue does: `events.push(e)`, `events.pop()`, `events.len`, `events.lost` and `wait events`
+err| tests/fail/queue_uses.kl:27:5: error: `events.push` takes one value, the event, but 0 were given
+err| 27 |     events.push();
+err|    |     ^^^^^^^^^^^^^
+err| tests/fail/queue_uses.kl:28:5: error: `events.push` takes one value, the event, but 2 were given
+err| 28 |     events.push(Event { a: 0, b: 0 }, 2);
+err|    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+err| tests/fail/queue_uses.kl:29:5: error: `events.pop` takes no values, but 1 was given
+err| 29 |     events.pop(1);
+err|    |     ^^^^^^^^^^^^^
+err| tests/fail/queue_uses.kl:30:17: error: mismatched types: expected Event, found i64
+err| 30 |     events.push(7);
+err|    |                 ^
+err| tests/fail/queue_uses.kl:31:20: error: mismatched types: expected Event, found Option<Event>
+err| 31 |     let x: Event = events.pop();
+err|    |                    ^^^^^^^^^^^^
+err| tests/fail/queue_uses.kl:32:5: error: invalid left-hand side of assignment
+err| 32 |     events.len = 0;
+err|    |     ^^^^^^^^^^
+err| tests/fail/queue_uses.kl:33:5: error: invalid left-hand side of assignment
+err| 33 |     events.lost = 0;
+err|    |     ^^^^^^^^^^^
+err| tests/fail/queue_uses.kl:34:5: error: invalid left-hand side of assignment
+err| 34 |     events.lost += 1;
+err|    |     ^^^^^^^^^^^
+err| tests/fail/queue_uses.kl:35:14: error: cannot take the address of a temporary value; store it in a `var` first
+err| 35 |     let p = &events.lost;
+err|    |              ^^^^^^^^^^^
+err| tests/fail/queue_uses.kl:37:10: error: `wait` takes a `shared queue`, and this is i64
+err| 37 |     wait n;
+err|    |          ^
+err|   = note: `wait until COND;` waits for a condition, and `wait change REG` for a device's register
+err| tests/fail/queue_uses.kl:38:10: error: `wait` takes a `shared queue`, and this is i64
+err| 38 |     wait events.len;
+err|    |          ^^^^^^^^^^
+err|   = note: `wait until COND;` waits for a condition, and `wait change REG` for a device's register
+err| tests/fail/queue_uses.kl:39:17: error: mismatched types: expected u8, found Event
+err| 39 |     let c: u8 = wait events;
+err|    |                 ^^^^^^^^^^^
+err| 28 errors found
+
+== build tests/fail/queue_wait_calls.kl
+status 1
+err| tests/fail/queue_wait_calls.kl:5:19: error: this `wait` can never end: it waits for a handler's `push`, but it is called from the `every` handler, which runs with interrupts off
+err| 5 | fn next() -> u8 { wait q }
+err|   |                   ^^^^^^
+err|   = note: `QUEUE.pop()` takes an event without waiting
+err| tests/fail/queue_wait_calls.kl:11:1: note: `next` is called here
+err| 11 | every 1 ms {
+err|    | ^^^^^^^^^^
+err| tests/fail/queue_wait_calls.kl:7:20: error: this `wait` can never end: it waits for a handler's `push`, but it is called inside `critical`, where interrupts are off
+err| 7 | fn other() -> u8 { wait r }
+err|   |                    ^^^^^^
+err|   = note: `QUEUE.pop()` takes an event without waiting
+err| 2 errors found
+
+== build tests/fail/queue_wait_never.kl
+status 1
+err| tests/fail/queue_wait_never.kl:6:13: error: this `wait` can never end: interrupts are off in the `every` handler, so nothing can arrive in `q`
+err| 6 |     let a = wait q;
+err|   |             ^^^^^^
+err|   = note: `q.pop()` takes an event without waiting
+err| tests/fail/queue_wait_never.kl:10:24: error: this `wait` can never end: interrupts are off inside `critical`, so nothing can arrive in `q`
+err| 10 |     let c = critical { wait q };
+err|    |                        ^^^^^^
+err|   = note: `q.pop()` takes an event without waiting
+err| 2 errors found
+
+== build tests/fail/queue_within.kl
+status 1
+err| tests/fail/queue_within.kl:8:13: error: this `wait` can only time out: interrupts are off in the `every` handler, so nothing can arrive in `q`
+err| 8 |     let a = wait q within 1 ms;
+err|   |             ^^^^^^^^^^^^^^^^^^
+err|   = note: `q.pop()` takes an event without waiting
+err| tests/fail/queue_within.kl:12:24: error: this `wait` can only time out: interrupts are off inside `critical`, so nothing can arrive in `q`
+err| 12 |     let a = critical { wait q within 5 ms };
+err|    |                        ^^^^^^^^^^^^^^^^^^
+err|   = note: `q.pop()` takes an event without waiting
+err| tests/fail/queue_within.kl:13:27: error: the timeout must be an integer, found f64
+err| 13 |     let d = wait q within 1.5 ms;
+err|    |                           ^^^
+err| tests/fail/queue_within.kl:14:27: error: the timeout must be an integer, found bool
+err| 14 |     let e = wait q within true ms else { return };
+err|    |                           ^^^^
+err| tests/fail/queue_within.kl:15:39: error: mismatched types: the `else` block gives i64, but `q` holds Event (give a Event or nothing)
+err| 15 |     let f = wait q within 1 ms else { 7 };
+err|    |                                       ^
+err| tests/fail/queue_within.kl:16:20: error: mismatched types: expected Event, found Option<Event>
+err| 16 |     let g: Event = wait q within 1 ms;
+err|    |                    ^^^^^^^^^^^^^^^^^^
+err| tests/fail/queue_within.kl:17:19: error: mismatched types: expected bool, found Event
+err| 17 |     let h: bool = wait q within 1 ms else { return };
+err|    |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+err| tests/fail/queue_within.kl:18:18: error: unknown name `nothing`
+err| 18 |     let i = wait nothing within 1 ms;
+err|    |                  ^^^^^^^
+err| 8 errors found
+
+== build tests/fail/queue_within_calls.kl
+status 1
+err| tests/fail/queue_within_calls.kl:9:22: error: this `wait` can only time out: it waits for a handler's `push`, but it is called inside `critical`, where interrupts are off
+err| 9 | fn inner() -> bool { (wait q within 1 ms).is_some() }
+err|   |                      ^^^^^^^^^^^^^^^^^^^^
+err|   = note: `QUEUE.pop()` takes an event without waiting
+err| 1 error found
+
+== build tests/fail/queue_within_named.kl
+status 1
+err| tests/fail/queue_within_named.kl:10:14: error: this `wait` can never end: it waits for a handler's `push`, but it is called inside `critical`, where interrupts are off
+err| 10 | fn inner() { wait /* within */ within_q; }
+err|    |              ^^^^^^^^^^^^^^^^^^^^^^^^^^
+err|   = note: `QUEUE.pop()` takes an event without waiting
+err| 1 error found
+
+== build tests/fail/queue_within_syntax.kl
+status 1
+err| tests/fail/queue_within_syntax.kl:9:20: error: `else` after a `wait` needs a timeout before it
+err| 9 |     let a = wait q else { return };
+err|   |                    ^^^^
+err|   = note: write `wait QUEUE within N ms else { ... }`; without `within` the wait has no end
+err| tests/fail/queue_within_syntax.kl:10:28: error: expected `ms` or `s` (the timeout's unit), found `;`
+err| 10 |     let b = wait q within 5;
+err|    |                            ^
+err| tests/fail/queue_within_syntax.kl:11:19: error: this `else` is the `wait`'s, so the let-else has none
+err| 11 |     let Some(c) = wait q within 5 ms else { return };
+err|    |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+err|   = note: a `wait ... within` takes the `else` after it as what to do on a timeout
+err|   = help: put the wait in parentheses: `let Some(v) = (wait Q within T ms) else { ... };`
+err| 3 errors found
 
 == build tests/fail/quick_errors.kl
 status 1
@@ -22839,7 +23571,7 @@ err|   = help: give it one: `impl DoubleEndedIterator for Down { fn next_back(va
 err| tests/fail/rev_fail.kl:33:27: error: struct `iter.IntoIter<i64>` has no method `rposition`
 err| 33 |     let j = w.into_iter().rposition(|x| x == 1);
 err|    |                           ^^^^^^^^^
-err|   = note: its fields are: v, i
+err|   = note: its fields are private
 err|   = note: `rposition`: it goes backwards counting from the front, which needs the iterator's length (`ExactSizeIterator`), which Kl doesn't have yet: `rev()` then `position`, and count from the back
 err| 10 errors found
 
@@ -23282,6 +24014,44 @@ err|    |           ^^
 err|   = note: while a view is in use, nothing else may write what it views (and nothing may read what a writable view views); finish with the view first, keep an index instead of a view, or copy the value out
 err| 6 errors found
 
+== build tests/fail/self_qualified/main.kl
+status 1
+err| tests/fail/self_qualified/main.kl:11:15: error: module `geo` has no item `Nope`
+err| 11 | impl Make for geo.Nope {
+err|    |               ^^^^^^^^
+err|   = note: its `pub` items are: `Open`
+err| tests/fail/self_qualified/main.kl:19:9: error: missing field `n` in `geo.Open` literal
+err| 19 |         Self { m: n }
+err|    |         ^^^^^^^^^^^^^
+err| tests/fail/self_qualified/main.kl:19:16: error: struct `geo.Open` has no field `m`
+err| 19 |         Self { m: n }
+err|    |                ^
+err| tests/fail/self_qualified/main.kl:24:15: error: module `g` has no item `No`
+err| 24 | impl Make for g.No {
+err|    |               ^^^^
+err|   = note: its `pub` items are: `P`, `Pt`
+err| tests/fail/self_qualified/main.kl:30:15: error: module `g` has no item `N`
+err| 30 | impl Make for g.N {
+err|    |               ^^^
+err|   = note: its `pub` items are: `P`, `Pt`
+err| tests/fail/self_qualified/main.kl:36:15: error: unknown type `q.Hh`: this file doesn't use a module `q`
+err| 36 | impl Make for q.Hh {
+err|    |               ^^^^
+err|   = help: to use module `q`'s items, add `use q;` to this file
+err| tests/fail/self_qualified/main.kl:42:15: error: unknown type `q.H`: this file doesn't use a module `q`
+err| 42 | impl Make for q.H {
+err|    |               ^^^
+err|   = help: to use module `q`'s items, add `use q;` to this file
+err| tests/fail/self_qualified/main.kl:54:15: error: module `geo` has no item `Missing`
+err| 54 | impl Give for geo.Missing {
+err|    |               ^^^^^^^^^^^
+err|   = note: its `pub` items are: `Open`
+err| tests/fail/self_qualified/main.kl:63:13: error: unknown type `Selflet.A`: this file doesn't use a module `Selflet`
+err| 63 | fn other(a: Selflet.A) {}
+err|    |             ^^^^^^^^^
+err|   = help: to use module `Selflet`'s items, add `use Selflet;` to this file
+err| 9 errors found
+
 == build tests/fail/sh2c2b_pip/main.kl
 status 1
 err| tests/fail/sh2c2b_pip/main.kl:6:15: error: the constant `vault.Api.SECRET` is private to its module
@@ -23305,7 +24075,7 @@ err| 8 | trait Secret {
 err|   |       ^^^^^^
 err|   = help: make the supertrait `pub`
 err| tests/fail/sh2c2b_pip/vault.kl:18:12: error: the pub struct `Shown` shows the private struct `Hidden` in its field `h`
-err| 18 | pub struct Shown { h: Hidden, m: [dyn]Mode }
+err| 18 | pub struct Shown { pub h: Hidden, pub m: [dyn]Mode }
 err|    |            ^^^^^
 err| tests/fail/sh2c2b_pip/vault.kl:2:8: note: `Hidden` is declared here, without `pub`
 err| 2 | struct Hidden { v: i64 }
@@ -23313,7 +24083,7 @@ err|   |        ^^^^^^
 err|   = note: other modules couldn't name the type of what they get or give here
 err|   = help: make `Hidden` pub, or `Shown` private
 err| tests/fail/sh2c2b_pip/vault.kl:18:12: error: the pub struct `Shown` shows the private enum `Mode` in its field `m`
-err| 18 | pub struct Shown { h: Hidden, m: [dyn]Mode }
+err| 18 | pub struct Shown { pub h: Hidden, pub m: [dyn]Mode }
 err|    |            ^^^^^
 err| tests/fail/sh2c2b_pip/vault.kl:4:6: note: `Mode` is declared here, without `pub`
 err| 4 | enum Mode { On, Off }
@@ -23321,7 +24091,7 @@ err|   |      ^^^^
 err|   = note: other modules couldn't name the type of what they get or give here
 err|   = help: make `Mode` pub, or `Shown` private
 err| tests/fail/sh2c2b_pip/vault.kl:22:12: error: the pub struct `GenM` shows the private enum `Mode` in its field `g`
-err| 22 | pub struct GenM { g: Gen<Mode>, o: Option<(i64, Payload)> }
+err| 22 | pub struct GenM { pub g: Gen<Mode>, pub o: Option<(i64, Payload)> }
 err|    |            ^^^^
 err| tests/fail/sh2c2b_pip/vault.kl:4:6: note: `Mode` is declared here, without `pub`
 err| 4 | enum Mode { On, Off }
@@ -23329,7 +24099,7 @@ err|   |      ^^^^
 err|   = note: other modules couldn't name the type of what they get or give here
 err|   = help: make `Mode` pub, or `GenM` private
 err| tests/fail/sh2c2b_pip/vault.kl:22:12: error: the pub struct `GenM` shows the private enum `Payload` in its field `o`
-err| 22 | pub struct GenM { g: Gen<Mode>, o: Option<(i64, Payload)> }
+err| 22 | pub struct GenM { pub g: Gen<Mode>, pub o: Option<(i64, Payload)> }
 err|    |            ^^^^
 err| tests/fail/sh2c2b_pip/vault.kl:6:6: note: `Payload` is declared here, without `pub`
 err| 6 | enum Payload { One(Hidden), Two(i64) }
@@ -25297,36 +26067,1435 @@ err|   |                  ^^^^^^^^^^^^^^^
 err|   = note: an associated constant's value is a constant expression, as a top-level `let`'s: literals, constants, arithmetic on klc's numbers, and struct, tuple and array literals of them
 err| 1 error found
 
+== build tests/fail/shared_alone.kl
+status 1
+err| tests/fail/shared_alone.kl:10:14: error: can't point to the shared variable `ok` here: a handler could change it meanwhile
+err| 10 |     let p = &ok;
+err|    |              ^^
+err|   = help: do the work inside `critical { ... }`, or copy the value into a local
+err| tests/fail/shared_alone.kl:11:14: error: can't point to the shared variable `buf` here: a handler could change it meanwhile
+err| 11 |     let q = &buf[1];
+err|    |              ^^^^^^
+err|   = help: do the work inside `critical { ... }`, or copy the value into a local
+err| tests/fail/shared_alone.kl:12:14: error: can't point to the shared variable `grid` here: a handler could change it meanwhile
+err| 12 |     let r = &grid[0];
+err|    |              ^^^^^^^
+err|   = help: do the work inside `critical { ... }`, or copy the value into a local
+err| tests/fail/shared_alone.kl:14:11: error: can't slice the shared variable `buf` here: a handler could change it meanwhile
+err| 14 |     print(buf[..3].len);
+err|    |           ^^^
+err|   = help: do the work inside `critical { ... }`, or copy the value into a local
+err| tests/fail/shared_alone.kl:15:11: error: the shared tuple `pair` can be used only in `critical` or in a handler
+err| 15 |     print(pair.0);
+err|    |           ^^^^^^
+err|   = note: it is several values, and a handler can change them between two uses
+err|   = help: copy all of it once: `let v = critical { pair };`, then use `v.0` (parts copied one by one may be of two moments)
+err| 5 errors found
+
+== build tests/fail/shared_arrays.kl
+status 1
+err| tests/fail/shared_arrays.kl:20:13: error: copying all of `ring` can see the handler's update half done: the `every` handler writes it
+err| 20 |     let c = ring;
+err|    |             ^^^^
+err| tests/fail/shared_arrays.kl:11:5: note: the handler writes it here
+err| 11 |     ring[0] += out[1];
+err|    |     ^^^^^^^
+err|   = help: copy it with the handler held off: `critical { ring }`, or read one element at a time
+err| tests/fail/shared_arrays.kl:21:17: error: copying all of `ring` can see the handler's update half done: the `every` handler writes it
+err| 21 |     let n = sum(ring);
+err|    |                 ^^^^
+err| tests/fail/shared_arrays.kl:11:5: note: the handler writes it here
+err| 11 |     ring[0] += out[1];
+err|    |     ^^^^^^^
+err|   = help: copy it with the handler held off: `critical { ring }`, or read one element at a time
+err| tests/fail/shared_arrays.kl:22:14: error: copying all of `ring` can see the handler's update half done: the `every` handler writes it
+err| 22 |     for x in ring {
+err|    |              ^^^^
+err| tests/fail/shared_arrays.kl:11:5: note: the handler writes it here
+err| 11 |     ring[0] += out[1];
+err|    |     ^^^^^^^
+err|   = help: copy it with the handler held off: `(critical { ring })`, or read one element at a time
+err| tests/fail/shared_arrays.kl:25:8: error: copying all of `ring` can see the handler's update half done: the `every` handler writes it
+err| 25 |     if ring == [1, 2, 3, 4] {
+err|    |        ^^^^
+err| tests/fail/shared_arrays.kl:11:5: note: the handler writes it here
+err| 11 |     ring[0] += out[1];
+err|    |     ^^^^^^^
+err|   = help: copy it with the handler held off: `(critical { ring })`, or read one element at a time
+err| tests/fail/shared_arrays.kl:28:11: error: copying all of `ring` can see the handler's update half done: the `every` handler writes it
+err| 28 |     print(ring, rows[1], (ring, 1));
+err|    |           ^^^^
+err| tests/fail/shared_arrays.kl:11:5: note: the handler writes it here
+err| 11 |     ring[0] += out[1];
+err|    |     ^^^^^^^
+err|   = help: copy it with the handler held off: `critical { ring }`, or read one element at a time
+err| tests/fail/shared_arrays.kl:28:17: error: copying all of `rows[1]` can see the handler's update half done: the `every` handler writes it
+err| 28 |     print(ring, rows[1], (ring, 1));
+err|    |                 ^^^^^^^
+err| tests/fail/shared_arrays.kl:12:5: note: the handler writes it here
+err| 12 |     rows[1][2] = 9;
+err|    |     ^^^^^^^^^^
+err|   = help: copy it with the handler held off: `critical { rows[1] }`, or read one element at a time
+err| tests/fail/shared_arrays.kl:28:27: error: copying all of `ring` can see the handler's update half done: the `every` handler writes it
+err| 28 |     print(ring, rows[1], (ring, 1));
+err|    |                           ^^^^
+err| tests/fail/shared_arrays.kl:11:5: note: the handler writes it here
+err| 11 |     ring[0] += out[1];
+err|    |     ^^^^^^^
+err|   = help: copy it with the handler held off: `critical { ring }`, or read one element at a time
+err| tests/fail/shared_arrays.kl:29:13: error: copying all of `rows` can see the handler's update half done: the `every` handler writes it
+err| 29 |     let r = rows;
+err|    |             ^^^^
+err| tests/fail/shared_arrays.kl:12:5: note: the handler writes it here
+err| 12 |     rows[1][2] = 9;
+err|    |     ^^^^^^^^^^
+err|   = help: copy it with the handler held off: `critical { rows }`, or read one element at a time
+err| tests/fail/shared_arrays.kl:30:12: error: copying all of `ring` can see the handler's update half done: the `every` handler writes it
+err| 30 |     mine = ring;
+err|    |            ^^^^
+err| tests/fail/shared_arrays.kl:11:5: note: the handler writes it here
+err| 11 |     ring[0] += out[1];
+err|    |     ^^^^^^^
+err|   = help: copy it with the handler held off: `critical { ring }`, or read one element at a time
+err| tests/fail/shared_arrays.kl:31:5: error: writing all of `out` can be seen half done: the `every` handler uses it
+err| 31 |     out = [1; 4];
+err|    |     ^^^^^^^^^^^^
+err| tests/fail/shared_arrays.kl:11:16: note: the handler uses it here
+err| 11 |     ring[0] += out[1];
+err|    |                ^^^^^^
+err|   = help: write it with the handler held off: `critical { out = [1; 4]; }`, or write one element at a time
+err| tests/fail/shared_arrays.kl:32:5: error: writing all of `out` can be seen half done: the `every` handler uses it
+err| 32 |     out = ring;
+err|    |     ^^^^^^^^^^
+err| tests/fail/shared_arrays.kl:11:16: note: the handler uses it here
+err| 11 |     ring[0] += out[1];
+err|    |                ^^^^^^
+err|   = help: write it with the handler held off: `critical { out = ring; }`, or write one element at a time
+err| tests/fail/shared_arrays.kl:33:5: error: writing all of `ring` can be seen half done: the `every` handler uses it
+err| 33 |     ring = [0; 4];
+err|    |     ^^^^^^^^^^^^^
+err| tests/fail/shared_arrays.kl:11:5: note: the handler uses it here
+err| 11 |     ring[0] += out[1];
+err|    |     ^^^^^^^
+err|   = help: write it with the handler held off: `critical { ring = [0; 4]; }`, or write one element at a time
+err| tests/fail/shared_arrays.kl:34:5: error: `rows[0] = ...` can lose an update: the value reads `rows[1]`, and the `every` handler writes `rows` too
+err| 34 |     rows[0] = rows[1];
+err|    |     ^^^^^^^^^^^^^^^^^
+err| tests/fail/shared_arrays.kl:12:5: note: the handler writes it here
+err| 12 |     rows[1][2] = 9;
+err|    |     ^^^^^^^^^^
+err|   = note: it is a read, a change and a write, and the handler can run in between
+err|   = help: do it with the handler held off: `critical { rows[0] = rows[1]; }`
+err| 13 errors found
+
+== build tests/fail/shared_borrow.kl
+status 1
+err| tests/fail/shared_borrow.kl:28:10: error: can't point to the shared variable `count` here: a handler can change it meanwhile
+err| 28 |     add(&count);
+err|    |          ^^^^^
+err| tests/fail/shared_borrow.kl:17:14: note: the handler writes it here
+err| 17 |     let p = &count;
+err|    |              ^^^^^
+err| tests/fail/shared_borrow.kl:42:5: note: `helper` is called from the main program here, outside `critical`
+err| 42 |     helper();
+err|    |     ^^^^^^^^
+err|   = help: do the work inside `critical { ... }`, or copy the value into a local
+err| tests/fail/shared_borrow.kl:32:14: error: can't point to the shared variable `count` here: a handler can change it meanwhile
+err| 32 |     let p = &count;
+err|    |              ^^^^^
+err| tests/fail/shared_borrow.kl:17:14: note: the handler writes it here
+err| 17 |     let p = &count;
+err|    |              ^^^^^
+err|   = help: do the work inside `critical { ... }`, or copy the value into a local
+err| tests/fail/shared_borrow.kl:34:13: error: can't slice the shared variable `ring` here: a handler can change it meanwhile
+err| 34 |     let s = ring[1..];
+err|    |             ^^^^
+err| tests/fail/shared_borrow.kl:19:5: note: the handler writes it here
+err| 19 |     ring[count % 4] = 1;
+err|    |     ^^^^^^^^^^^^^^^
+err|   = help: do the work inside `critical { ... }`, or copy the value into a local
+err| tests/fail/shared_borrow.kl:36:14: error: can't point to the shared variable `ring` here: a handler can change it meanwhile
+err| 36 |     let q = &ring[2];
+err|    |              ^^^^^^^
+err| tests/fail/shared_borrow.kl:19:5: note: the handler writes it here
+err| 19 |     ring[count % 4] = 1;
+err|    |     ^^^^^^^^^^^^^^^
+err|   = help: do the work inside `critical { ... }`, or copy the value into a local
+err| tests/fail/shared_borrow.kl:38:5: error: can't call a method on the shared variable `last` here: a handler can change it meanwhile
+err| 38 |     last.clear();
+err|    |     ^^^^
+err| tests/fail/shared_borrow.kl:20:5: note: the handler writes it here
+err| 20 |     last.at = count;
+err|    |     ^^^^^^^
+err|   = help: do the work inside `critical { ... }`, or copy the value into a local
+err| tests/fail/shared_borrow.kl:39:5: error: can't call a method on the shared variable `ring` here: a handler can change it meanwhile
+err| 39 |     ring.sort();
+err|    |     ^^^^
+err| tests/fail/shared_borrow.kl:19:5: note: the handler writes it here
+err| 19 |     ring[count % 4] = 1;
+err|    |     ^^^^^^^^^^^^^^^
+err|   = help: do the work inside `critical { ... }`, or copy the value into a local
+err| tests/fail/shared_borrow.kl:40:11: error: can't call a method on the shared variable `ring` here: a handler can change it meanwhile
+err| 40 |     print(ring.iter().count());
+err|    |           ^^^^
+err| tests/fail/shared_borrow.kl:19:5: note: the handler writes it here
+err| 19 |     ring[count % 4] = 1;
+err|    |     ^^^^^^^^^^^^^^^
+err|   = help: do the work inside `critical { ... }`, or copy the value into a local
+err| tests/fail/shared_borrow.kl:41:15: error: can't point to the shared variable `ring` here: a handler can change it meanwhile
+err| 41 |     for x in &ring { *x = 0; }
+err|    |               ^^^^
+err| tests/fail/shared_borrow.kl:19:5: note: the handler writes it here
+err| 19 |     ring[count % 4] = 1;
+err|    |     ^^^^^^^^^^^^^^^
+err|   = help: do the work inside `critical { ... }`, or copy the value into a local
+err| 8 errors found
+
 == build tests/fail/shared_errors.kl
 status 1
 err| tests/fail/shared_errors.kl:6:1: error: `shared let never` would never change, so it needs no `shared`
 err| 6 | shared let never: u32 = 1;
 err|   | ^^^^^^
 err|   = note: `shared` is for variables that interrupt handlers and the main program both use: `shared var`
-err| tests/fail/shared_errors.kl:7:12: error: a `shared` variable can't have type P
-err| 7 | shared var point: P = P { x: 1 };
-err|   |            ^^^^^
-err|   = note: `shared` variables are integers, f64, bools, C-like enums, or fixed arrays of them: values that one volatile access reads or writes whole
 err| tests/fail/shared_errors.kl:8:12: error: a `shared` variable can't have type str
 err| 8 | shared var name: str = "x";
 err|   |            ^^^^
-err|   = note: `shared` variables are integers, f64, bools, C-like enums, or fixed arrays of them: values that one volatile access reads or writes whole
-err| tests/fail/shared_errors.kl:13:14: error: can't point to the `shared` variable `ok`
-err| 13 |     let p = &ok;
-err|    |              ^^
-err|   = note: every access to a `shared` variable is volatile, and a pointer or slice would lose that; copy the value into a local first
-err| tests/fail/shared_errors.kl:14:14: error: can't point to the `shared` variable `buf`
-err| 14 |     let q = &buf[1];
-err|    |              ^^^^^^
-err|   = note: every access to a `shared` variable is volatile, and a pointer or slice would lose that; copy the value into a local first
-err| tests/fail/shared_errors.kl:15:13: error: can't slice the `shared` variable `buf`
-err| 15 |     let s = buf[..];
-err|    |             ^^^
-err|   = note: every access to a `shared` variable is volatile, and a pointer or slice would lose that; copy the value into a local first
-err| tests/fail/shared_errors.kl:16:14: error: can't point to the `shared` variable `grid`
-err| 16 |     let r = &grid[0];
-err|    |              ^^^^^^^
-err|   = note: every access to a `shared` variable is volatile, and a pointer or slice would lose that; copy the value into a local first
+err|   = note: a `shared` variable holds integers, f64, bools, enums, and structs, tuples and fixed arrays of those: no owner (a String, `box` or `[dyn]`), no view, no function value, no type with a `Drop`
+err| 2 errors found
+
+== build tests/fail/shared_owners.kl
+status 1
+err| tests/fail/shared_owners.kl:22:12: error: a `shared` variable can't have type String
+err| 22 | shared var s: String = [];
+err|    |            ^
+err|   = note: a `shared` variable holds integers, f64, bools, enums, and structs, tuples and fixed arrays of those: no owner (a String, `box` or `[dyn]`), no view, no function value, no type with a `Drop`
+err| tests/fail/shared_owners.kl:23:12: error: a `shared` variable can't have type [dyn]u8
+err| 23 | shared var v: [dyn]u8 = [];
+err|    |            ^
+err|   = note: a `shared` variable holds integers, f64, bools, enums, and structs, tuples and fixed arrays of those: no owner (a String, `box` or `[dyn]`), no view, no function value, no type with a `Drop`
+err| tests/fail/shared_owners.kl:24:12: error: a `shared` variable can't have type Named
+err| 24 | shared var named: Named = Named { id: 1, name: [] };
+err|    |            ^^^^^
+err|   = note: a `shared` variable holds integers, f64, bools, enums, and structs, tuples and fixed arrays of those: no owner (a String, `box` or `[dyn]`), no view, no function value, no type with a `Drop`
+err| tests/fail/shared_owners.kl:25:12: error: a `shared` variable can't have type Option<Deep>
+err| 25 | shared var deep: Option<Deep> = None;
+err|    |            ^^^^
+err|   = note: a `shared` variable holds integers, f64, bools, enums, and structs, tuples and fixed arrays of those: no owner (a String, `box` or `[dyn]`), no view, no function value, no type with a `Drop`
+err| tests/fail/shared_owners.kl:26:12: error: a `shared` variable can't have type Guard
+err| 26 | shared var guard: Guard = Guard { n: 1 };
+err|    |            ^^^^^
+err|   = note: a `shared` variable holds integers, f64, bools, enums, and structs, tuples and fixed arrays of those: no owner (a String, `box` or `[dyn]`), no view, no function value, no type with a `Drop`
+err| tests/fail/shared_owners.kl:27:12: error: a `shared` variable can't have type Call
+err| 27 | shared var call: Call = Call { f: twice };
+err|    |            ^^^^
+err|   = note: a `shared` variable holds integers, f64, bools, enums, and structs, tuples and fixed arrays of those: no owner (a String, `box` or `[dyn]`), no view, no function value, no type with a `Drop`
+err| tests/fail/shared_owners.kl:28:12: error: a `shared` variable can't have type Msg
+err| 28 | shared var msg: Msg = Msg.Quit;
+err|    |            ^^^
+err|   = note: a `shared` variable holds integers, f64, bools, enums, and structs, tuples and fixed arrays of those: no owner (a String, `box` or `[dyn]`), no view, no function value, no type with a `Drop`
+err| tests/fail/shared_owners.kl:29:12: error: a `shared` variable can't have type fn(i64) -> i64
+err| 29 | shared var f: fn(i64) -> i64 = twice;
+err|    |            ^
+err|   = note: a `shared` variable holds integers, f64, bools, enums, and structs, tuples and fixed arrays of those: no owner (a String, `box` or `[dyn]`), no view, no function value, no type with a `Drop`
+err| 8 errors found
+
+== build tests/fail/shared_parts.kl
+status 1
+err| tests/fail/shared_parts.kl:26:25: error: the shared struct `p` can be used only in `critical` or in a handler
+err| 26 | fn two() -> bool { same(p.lo, p.hi) }
+err|    |                         ^^^^
+err| tests/fail/shared_parts.kl:13:5: note: the handler writes it here
+err| 13 |     p.lo += 1;
+err|    |     ^^^^
+err|   = note: it is several values, and a handler can change them between two uses
+err| tests/fail/shared_parts.kl:49:11: note: `two` is called from the main program here, outside `critical`
+err| 49 |     print(two(), half(), closure(), deep(1), one(), whole());
+err|    |           ^^^^^
+err|   = help: copy all of it once: `let v = critical { p };`, then use `v.lo` (parts copied one by one may be of two moments)
+err| tests/fail/shared_parts.kl:26:31: error: the shared struct `p` can be used only in `critical` or in a handler
+err| 26 | fn two() -> bool { same(p.lo, p.hi) }
+err|    |                               ^^^^
+err| tests/fail/shared_parts.kl:13:5: note: the handler writes it here
+err| 13 |     p.lo += 1;
+err|    |     ^^^^
+err|   = note: it is several values, and a handler can change them between two uses
+err| tests/fail/shared_parts.kl:49:11: note: `two` is called from the main program here, outside `critical`
+err| 49 |     print(two(), half(), closure(), deep(1), one(), whole());
+err|    |           ^^^^^
+err|   = help: copy all of it once: `let v = critical { p };`, then use `v.hi` (parts copied one by one may be of two moments)
+err| tests/fail/shared_parts.kl:28:45: error: the shared struct `p` can be used only in `critical` or in a handler
+err| 28 | fn half() -> bool { same(critical { p.lo }, p.hi) }
+err|    |                                             ^^^^
+err| tests/fail/shared_parts.kl:13:5: note: the handler writes it here
+err| 13 |     p.lo += 1;
+err|    |     ^^^^
+err|   = note: it is several values, and a handler can change them between two uses
+err| tests/fail/shared_parts.kl:49:18: note: `half` is called from the main program here, outside `critical`
+err| 49 |     print(two(), half(), closure(), deep(1), one(), whole());
+err|    |                  ^^^^^^
+err|   = help: copy all of it once: `let v = critical { p };`, then use `v.hi` (parts copied one by one may be of two moments)
+err| tests/fail/shared_parts.kl:31:16: error: the shared struct `p` can be used only in `critical` or in a handler
+err| 31 |     let f = || p.lo;
+err|    |                ^^^^
+err| tests/fail/shared_parts.kl:13:5: note: the handler writes it here
+err| 13 |     p.lo += 1;
+err|    |     ^^^^
+err|   = note: it is several values, and a handler can change them between two uses
+err| tests/fail/shared_parts.kl:32:5: note: `{closure@shared_parts.kl:31:13}` is called from `closure` here, outside `critical`
+err| 32 |     f() + p.hi
+err|    |     ^^^
+err| tests/fail/shared_parts.kl:49:26: note: `closure` is called from the main program here, outside `critical`
+err| 49 |     print(two(), half(), closure(), deep(1), one(), whole());
+err|    |                          ^^^^^^^^^
+err|   = help: copy all of it once: `let v = critical { p };`, then use `v.lo` (parts copied one by one may be of two moments)
+err| tests/fail/shared_parts.kl:32:11: error: the shared struct `p` can be used only in `critical` or in a handler
+err| 32 |     f() + p.hi
+err|    |           ^^^^
+err| tests/fail/shared_parts.kl:13:5: note: the handler writes it here
+err| 13 |     p.lo += 1;
+err|    |     ^^^^
+err|   = note: it is several values, and a handler can change them between two uses
+err| tests/fail/shared_parts.kl:49:26: note: `closure` is called from the main program here, outside `critical`
+err| 49 |     print(two(), half(), closure(), deep(1), one(), whole());
+err|    |                          ^^^^^^^^^
+err|   = help: copy all of it once: `let v = critical { p };`, then use `v.hi` (parts copied one by one may be of two moments)
+err| tests/fail/shared_parts.kl:35:26: error: the shared array of structs `ring` can be used only in `critical` or in a handler
+err| 35 | fn deep(i: i64) -> u32 { ring[i].pair.lo + ring[i].n }
+err|    |                          ^^^^^^^^^^^^^^^
+err| tests/fail/shared_parts.kl:15:5: note: the handler writes it here
+err| 15 |     ring[tick % 4].n = tick;
+err|    |     ^^^^^^^^^^^^^^^^
+err|   = note: it is several values, and a handler can change them between two uses
+err| tests/fail/shared_parts.kl:49:37: note: `deep` is called from the main program here, outside `critical`
+err| 49 |     print(two(), half(), closure(), deep(1), one(), whole());
+err|    |                                     ^^^^^^^
+err|   = help: copy all of it once: `let v = critical { ring[i] };`, then use `v.pair.lo` (parts copied one by one may be of two moments)
+err| tests/fail/shared_parts.kl:35:44: error: the shared array of structs `ring` can be used only in `critical` or in a handler
+err| 35 | fn deep(i: i64) -> u32 { ring[i].pair.lo + ring[i].n }
+err|    |                                            ^^^^^^^^^
+err| tests/fail/shared_parts.kl:15:5: note: the handler writes it here
+err| 15 |     ring[tick % 4].n = tick;
+err|    |     ^^^^^^^^^^^^^^^^
+err|   = note: it is several values, and a handler can change them between two uses
+err| tests/fail/shared_parts.kl:49:37: note: `deep` is called from the main program here, outside `critical`
+err| 49 |     print(two(), half(), closure(), deep(1), one(), whole());
+err|    |                                     ^^^^^^^
+err|   = help: copy all of it once: `let v = critical { ring[i] };`, then use `v.n` (parts copied one by one may be of two moments)
+err| tests/fail/shared_parts.kl:37:19: error: the shared struct `p` can be used only in `critical` or in a handler
+err| 37 | fn one() -> u32 { p.lo }
+err|    |                   ^^^^
+err| tests/fail/shared_parts.kl:13:5: note: the handler writes it here
+err| 13 |     p.lo += 1;
+err|    |     ^^^^
+err|   = note: it is several values, and a handler can change them between two uses
+err| tests/fail/shared_parts.kl:49:46: note: `one` is called from the main program here, outside `critical`
+err| 49 |     print(two(), half(), closure(), deep(1), one(), whole());
+err|    |                                              ^^^^^
+err|   = help: copy it with the handler held off: `(critical { p.lo })`
+err| tests/fail/shared_parts.kl:40:13: error: the shared struct `p` can be used only in `critical` or in a handler
+err| 40 |     let a = p;
+err|    |             ^
+err| tests/fail/shared_parts.kl:13:5: note: the handler writes it here
+err| 13 |     p.lo += 1;
+err|    |     ^^^^
+err|   = note: it is several values, and a handler can change them between two uses
+err| tests/fail/shared_parts.kl:49:53: note: `whole` is called from the main program here, outside `critical`
+err| 49 |     print(two(), half(), closure(), deep(1), one(), whole());
+err|    |                                                     ^^^^^^^
+err|   = help: copy it with the handler held off: `critical { p }`
+err| tests/fail/shared_parts.kl:41:13: error: the shared struct `p` can be used only in `critical` or in a handler
+err| 41 |     let b = p;
+err|    |             ^
+err| tests/fail/shared_parts.kl:13:5: note: the handler writes it here
+err| 13 |     p.lo += 1;
+err|    |     ^^^^
+err|   = note: it is several values, and a handler can change them between two uses
+err| tests/fail/shared_parts.kl:49:53: note: `whole` is called from the main program here, outside `critical`
+err| 49 |     print(two(), half(), closure(), deep(1), one(), whole());
+err|    |                                                     ^^^^^^^
+err|   = help: copy it with the handler held off: `critical { p }`
+err| tests/fail/shared_parts.kl:46:5: error: the shared struct `p` can be used only in `critical` or in a handler
+err| 46 |     p.lo = slow();
+err|    |     ^^^^^^^^^^^^^
+err| tests/fail/shared_parts.kl:13:5: note: the handler writes it here
+err| 13 |     p.lo += 1;
+err|    |     ^^^^
+err|   = note: it is several values, and a handler can change them between two uses
+err|   = help: work the value out first (the call may wait, which `critical` can't): `let v = slow();`, then `critical { p.lo = v; }`
+err| tests/fail/shared_parts.kl:47:5: error: the shared struct `p` can be used only in `critical` or in a handler
+err| 47 |     p.hi += slow();
+err|    |     ^^^^^^^^^^^^^^
+err| tests/fail/shared_parts.kl:13:5: note: the handler writes it here
+err| 13 |     p.lo += 1;
+err|    |     ^^^^
+err|   = note: it is several values, and a handler can change them between two uses
+err|   = help: work the value out first (the call may wait, which `critical` can't): `let v = slow();`, then `critical { p.hi += v; }`
+err| tests/fail/shared_parts.kl:48:5: error: the shared struct `p` can be used only in `critical` or in a handler
+err| 48 |     p.lo = same(p.lo, 3) as u32;
+err|    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+err| tests/fail/shared_parts.kl:13:5: note: the handler writes it here
+err| 13 |     p.lo += 1;
+err|    |     ^^^^
+err|   = note: it is several values, and a handler can change them between two uses
+err|   = help: do it with the handler held off: `critical { p.lo = same(p.lo, 3) as u32; }`
+err| 13 errors found
+
+== build tests/fail/shared_structs.kl
+status 1
+err| tests/fail/shared_structs.kl:22:5: error: the shared struct `last` can be used only in `critical` or in a handler
+err| 22 |     last.raw += 1;
+err|    |     ^^^^^^^^^^^^^
+err| tests/fail/shared_structs.kl:14:5: note: the handler writes it here
+err| 14 |     last.at += 1;
+err|    |     ^^^^^^^
+err|   = note: it is several values, and a handler can change them between two uses
+err| tests/fail/shared_structs.kl:39:5: note: `note_it` is called from the main program here, outside `critical`
+err| 39 |     note_it();
+err|    |     ^^^^^^^^^
+err|   = help: do it with the handler held off: `critical { last.raw += 1; }`
+err| tests/fail/shared_structs.kl:26:11: error: the shared struct `last` can be used only in `critical` or in a handler
+err| 26 |     print(last.raw);
+err|    |           ^^^^^^^^
+err| tests/fail/shared_structs.kl:14:5: note: the handler writes it here
+err| 14 |     last.at += 1;
+err|    |     ^^^^^^^
+err|   = note: it is several values, and a handler can change them between two uses
+err|   = help: copy all of it once: `let v = critical { last };`, then use `v.raw` (parts copied one by one may be of two moments)
+err| tests/fail/shared_structs.kl:27:13: error: the shared struct `last` can be used only in `critical` or in a handler
+err| 27 |     let r = last;
+err|    |             ^^^^
+err| tests/fail/shared_structs.kl:14:5: note: the handler writes it here
+err| 14 |     last.at += 1;
+err|    |     ^^^^^^^
+err|   = note: it is several values, and a handler can change them between two uses
+err|   = help: copy it with the handler held off: `critical { last }`
+err| tests/fail/shared_structs.kl:28:5: error: the shared struct `last` can be used only in `critical` or in a handler
+err| 28 |     last = Reading { raw: 1, at: 2 };
+err|    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+err| tests/fail/shared_structs.kl:14:5: note: the handler writes it here
+err| 14 |     last.at += 1;
+err|    |     ^^^^^^^
+err|   = note: it is several values, and a handler can change them between two uses
+err|   = help: do it with the handler held off: `critical { last = Reading { raw: 1, at: 2 }; }`
+err| tests/fail/shared_structs.kl:29:5: error: the shared struct `last` can be used only in `critical` or in a handler
+err| 29 |     last.at = 3;
+err|    |     ^^^^^^^^^^^
+err| tests/fail/shared_structs.kl:14:5: note: the handler writes it here
+err| 14 |     last.at += 1;
+err|    |     ^^^^^^^
+err|   = note: it is several values, and a handler can change them between two uses
+err|   = help: do it with the handler held off: `critical { last.at = 3; }`
+err| tests/fail/shared_structs.kl:30:5: error: the shared struct `last` can be used only in `critical` or in a handler
+err| 30 |     last.raw += 1;
+err|    |     ^^^^^^^^^^^^^
+err| tests/fail/shared_structs.kl:14:5: note: the handler writes it here
+err| 14 |     last.at += 1;
+err|    |     ^^^^^^^
+err|   = note: it is several values, and a handler can change them between two uses
+err|   = help: do it with the handler held off: `critical { last.raw += 1; }`
+err| tests/fail/shared_structs.kl:31:5: error: the shared struct `last` can be used only in `critical` or in a handler
+err| 31 |     last.at.fetch_add(1);
+err|    |     ^^^^^^^
+err| tests/fail/shared_structs.kl:14:5: note: the handler writes it here
+err| 14 |     last.at += 1;
+err|    |     ^^^^^^^
+err|   = note: it is several values, and a handler can change them between two uses
+err|   = help: in `critical` plain operations do: `critical { ... }`
+err| tests/fail/shared_structs.kl:32:13: error: the shared array of structs `ring` can be used only in `critical` or in a handler
+err| 32 |     let x = ring[1].at;
+err|    |             ^^^^^^^^^^
+err| tests/fail/shared_structs.kl:15:5: note: the handler writes it here
+err| 15 |     ring[last.at % 4] = last;
+err|    |     ^^^^^^^^^^^^^^^^^
+err|   = note: it is several values, and a handler can change them between two uses
+err|   = help: copy all of it once: `let v = critical { ring[1] };`, then use `v.at` (parts copied one by one may be of two moments)
+err| tests/fail/shared_structs.kl:34:18: error: the shared tuple `both` can be used only in `critical` or in a handler
+err| 34 |     let (a, b) = both;
+err|    |                  ^^^^
+err| tests/fail/shared_structs.kl:16:5: note: the handler writes it here
+err| 16 |     both = (last.at, last.at);
+err|    |     ^^^^
+err|   = note: it is several values, and a handler can change them between two uses
+err|   = help: copy it with the handler held off: `critical { both }`
+err| tests/fail/shared_structs.kl:35:22: error: the shared enum `opt` can be used only in `critical` or in a handler
+err| 35 |     if let Some(v) = opt {
+err|    |                      ^^^
+err| tests/fail/shared_structs.kl:17:5: note: the handler writes it here
+err| 17 |     opt = Some(last.at);
+err|    |     ^^^
+err|   = note: it is several values, and a handler can change them between two uses
+err|   = help: copy it with the handler held off: `(critical { opt })`
+err| tests/fail/shared_structs.kl:38:11: error: the shared array of structs `ring` can be used only in `critical` or in a handler
+err| 38 |     print(ring[2], mine.raw);
+err|    |           ^^^^^^^
+err| tests/fail/shared_structs.kl:15:5: note: the handler writes it here
+err| 15 |     ring[last.at % 4] = last;
+err|    |     ^^^^^^^^^^^^^^^^^
+err|   = note: it is several values, and a handler can change them between two uses
+err|   = help: copy it with the handler held off: `critical { ring[2] }`
+err| tests/fail/shared_structs.kl:38:20: error: the shared struct `mine` can be used only in `critical` or in a handler
+err| 38 |     print(ring[2], mine.raw);
+err|    |                    ^^^^^^^^
+err|   = note: it is several values, and a handler can change them between two uses
+err|   = help: copy it with the handler held off: `critical { mine.raw }`
+err| 12 errors found
+
+== build tests/fail/shared_updates.kl
+status 1
+err| tests/fail/shared_updates.kl:34:5: error: `count += 1` can lose an update: the `every 1 ms` handler writes `count` too
+err| 34 |     count += 1;
+err|    |     ^^^^^^^^^^
+err| tests/fail/shared_updates.kl:17:5: note: the handler writes it here
+err| 17 |     count += 1;
+err|    |     ^^^^^
+err|   = note: it is a read, a change and a write, and the handler can run in between
+err|   = help: use the atomic operation: `count.fetch_add(1);`
+err| tests/fail/shared_updates.kl:35:5: error: `count -= twice(3)` can lose an update: the `every 1 ms` handler writes `count` too
+err| 35 |     count -= twice(3);
+err|    |     ^^^^^^^^^^^^^^^^^
+err| tests/fail/shared_updates.kl:17:5: note: the handler writes it here
+err| 17 |     count += 1;
+err|    |     ^^^^^
+err|   = note: it is a read, a change and a write, and the handler can run in between
+err|   = help: use the atomic operation: `count.fetch_sub(twice(3));`
+err| tests/fail/shared_updates.kl:36:5: error: `count *= 2` can lose an update: the `every 1 ms` handler writes `count` too
+err| 36 |     count *= 2;
+err|    |     ^^^^^^^^^^
+err| tests/fail/shared_updates.kl:17:5: note: the handler writes it here
+err| 17 |     count += 1;
+err|    |     ^^^^^
+err|   = note: it is a read, a change and a write, and the handler can run in between
+err|   = help: do it with the handler held off: `critical { count *= 2; }`
+err| tests/fail/shared_updates.kl:37:5: error: `count /= 2` can lose an update: the `every 1 ms` handler writes `count` too
+err| 37 |     count /= 2;
+err|    |     ^^^^^^^^^^
+err| tests/fail/shared_updates.kl:17:5: note: the handler writes it here
+err| 17 |     count += 1;
+err|    |     ^^^^^
+err|   = note: it is a read, a change and a write, and the handler can run in between
+err|   = help: do it with the handler held off: `critical { count /= 2; }`
+err| tests/fail/shared_updates.kl:38:5: error: `count %= 100` can lose an update: the `every 1 ms` handler writes `count` too
+err| 38 |     count %= 100;
+err|    |     ^^^^^^^^^^^^
+err| tests/fail/shared_updates.kl:17:5: note: the handler writes it here
+err| 17 |     count += 1;
+err|    |     ^^^^^
+err|   = note: it is a read, a change and a write, and the handler can run in between
+err|   = help: do it with the handler held off: `critical { count %= 100; }`
+err| tests/fail/shared_updates.kl:39:5: error: `count &= 0xff` can lose an update: the `every 1 ms` handler writes `count` too
+err| 39 |     count &= 0xff;
+err|    |     ^^^^^^^^^^^^^
+err| tests/fail/shared_updates.kl:17:5: note: the handler writes it here
+err| 17 |     count += 1;
+err|    |     ^^^^^
+err|   = note: it is a read, a change and a write, and the handler can run in between
+err|   = help: use the atomic operation: `count.fetch_and(0xff);`
+err| tests/fail/shared_updates.kl:40:5: error: `count |= (1 << 4) | 1` can lose an update: the `every 1 ms` handler writes `count` too
+err| 40 |     count |= (1 << 4) | 1;
+err|    |     ^^^^^^^^^^^^^^^^^^^^^
+err| tests/fail/shared_updates.kl:17:5: note: the handler writes it here
+err| 17 |     count += 1;
+err|    |     ^^^^^
+err|   = note: it is a read, a change and a write, and the handler can run in between
+err|   = help: use the atomic operation: `count.fetch_or((1 << 4) | 1);`
+err| tests/fail/shared_updates.kl:41:5: error: `count ^= 1` can lose an update: the `every 1 ms` handler writes `count` too
+err| 41 |     count ^= 1;
+err|    |     ^^^^^^^^^^
+err| tests/fail/shared_updates.kl:17:5: note: the handler writes it here
+err| 17 |     count += 1;
+err|    |     ^^^^^
+err|   = note: it is a read, a change and a write, and the handler can run in between
+err|   = help: use the atomic operation: `count.fetch_xor(1);`
+err| tests/fail/shared_updates.kl:42:5: error: `count <<= 1` can lose an update: the `every 1 ms` handler writes `count` too
+err| 42 |     count <<= 1;
+err|    |     ^^^^^^^^^^^
+err| tests/fail/shared_updates.kl:17:5: note: the handler writes it here
+err| 17 |     count += 1;
+err|    |     ^^^^^
+err|   = note: it is a read, a change and a write, and the handler can run in between
+err|   = help: do it with the handler held off: `critical { count <<= 1; }`
+err| tests/fail/shared_updates.kl:43:5: error: `count >>= 1` can lose an update: the `every 1 ms` handler writes `count` too
+err| 43 |     count >>= 1;
+err|    |     ^^^^^^^^^^^
+err| tests/fail/shared_updates.kl:17:5: note: the handler writes it here
+err| 17 |     count += 1;
+err|    |     ^^^^^
+err|   = note: it is a read, a change and a write, and the handler can run in between
+err|   = help: do it with the handler held off: `critical { count >>= 1; }`
+err| tests/fail/shared_updates.kl:44:5: error: `count = ...` can lose an update: the value reads `count`, and the `every 1 ms` handler writes it too
+err| 44 |     count = count + 1;
+err|    |     ^^^^^^^^^^^^^^^^^
+err| tests/fail/shared_updates.kl:17:5: note: the handler writes it here
+err| 17 |     count += 1;
+err|    |     ^^^^^
+err|   = note: it is a read, a change and a write, and the handler can run in between
+err|   = help: do it with the handler held off: `critical { count = count + 1; }`
+err| tests/fail/shared_updates.kl:45:5: error: `count = ...` can lose an update: the value reads `count`, and the `every 1 ms` handler writes it too
+err| 45 |     count = (twice(count));
+err|    |     ^^^^^^^^^^^^^^^^^^^^^^
+err| tests/fail/shared_updates.kl:17:5: note: the handler writes it here
+err| 17 |     count += 1;
+err|    |     ^^^^^
+err|   = note: it is a read, a change and a write, and the handler can run in between
+err|   = help: do it with the handler held off: `critical { count = (twice(count)); }`
+err| tests/fail/shared_updates.kl:46:5: error: `count = ...` can lose an update: the value reads `count`, and the `every 1 ms` handler writes it too
+err| 46 |     count = critical { count } + 1;
+err|    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+err| tests/fail/shared_updates.kl:17:5: note: the handler writes it here
+err| 17 |     count += 1;
+err|    |     ^^^^^
+err|   = note: it is a read, a change and a write, and the handler can run in between
+err|   = help: do it with the handler held off: `critical { count = critical { count } + 1; }`
+err| tests/fail/shared_updates.kl:47:5: error: `count = ...` can lose an update: the value reads `count`, and the `every 1 ms` handler writes it too
+err| 47 |     count = count.load() + 1;
+err|    |     ^^^^^^^^^^^^^^^^^^^^^^^^
+err| tests/fail/shared_updates.kl:17:5: note: the handler writes it here
+err| 17 |     count += 1;
+err|    |     ^^^^^
+err|   = note: it is a read, a change and a write, and the handler can run in between
+err|   = help: do it with the handler held off: `critical { count = count.load() + 1; }`
+err| tests/fail/shared_updates.kl:48:5: error: `count = ...` can lose an update: the value reads `count`, and the `every 1 ms` handler writes it too
+err| 48 |     count = if on { 0 } else { count };
+err|    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+err| tests/fail/shared_updates.kl:17:5: note: the handler writes it here
+err| 17 |     count += 1;
+err|    |     ^^^^^
+err|   = note: it is a read, a change and a write, and the handler can run in between
+err|   = help: do it with the handler held off: `critical { count = if on { 0 } else { count }; }`
+err| tests/fail/shared_updates.kl:49:5: error: `on = ...` can lose an update: the value reads `on`, and the `every 1 ms` handler writes it too
+err| 49 |     on = !on;
+err|    |     ^^^^^^^^
+err| tests/fail/shared_updates.kl:18:5: note: the handler writes it here
+err| 18 |     on = !on;
+err|    |     ^^
+err|   = note: it is a read, a change and a write, and the handler can run in between
+err|   = help: do it with the handler held off: `critical { on = !on; }`
+err| tests/fail/shared_updates.kl:50:5: error: `on |= true` can lose an update: the `every 1 ms` handler writes `on` too
+err| 50 |     on |= true;
+err|    |     ^^^^^^^^^^
+err| tests/fail/shared_updates.kl:18:5: note: the handler writes it here
+err| 18 |     on = !on;
+err|    |     ^^
+err|   = note: it is a read, a change and a write, and the handler can run in between
+err|   = help: do it with the handler held off: `critical { on |= true; }`
+err| tests/fail/shared_updates.kl:51:5: error: `level += 1.0` can lose an update: the `every 1 ms` handler writes `level` too
+err| 51 |     level += 1.0;
+err|    |     ^^^^^^^^^^^^
+err| tests/fail/shared_updates.kl:19:5: note: the handler writes it here
+err| 19 |     level = 0.5;
+err|    |     ^^^^^
+err|   = note: it is a read, a change and a write, and the handler can run in between
+err|   = help: do it with the handler held off: `critical { level += 1.0; }`
+err| tests/fail/shared_updates.kl:52:5: error: `level = ...` can lose an update: the value reads `level`, and the `every 1 ms` handler writes it too
+err| 52 |     level = level * 0.5;
+err|    |     ^^^^^^^^^^^^^^^^^^^
+err| tests/fail/shared_updates.kl:19:5: note: the handler writes it here
+err| 19 |     level = 0.5;
+err|    |     ^^^^^
+err|   = note: it is a read, a change and a write, and the handler can run in between
+err|   = help: do it with the handler held off: `critical { level = level * 0.5; }`
+err| tests/fail/shared_updates.kl:53:5: error: `state = ...` can lose an update: the value reads `state`, and the `every 1 ms` handler writes it too
+err| 53 |     state = match state {
+err|    |     ^
+err| tests/fail/shared_updates.kl:20:5: note: the handler writes it here
+err| 20 |     state = State.Busy;
+err|    |     ^^^^^
+err|   = note: it is a read, a change and a write, and the handler can run in between
+err|   = help: do it with the handler held off: `critical { state = ...; }`
+err| tests/fail/shared_updates.kl:57:5: error: `ring[i] += 1` can lose an update: the `every 1 ms` handler writes `ring` too
+err| 57 |     ring[i] += 1;
+err|    |     ^^^^^^^^^^^^
+err| tests/fail/shared_updates.kl:21:5: note: the handler writes it here
+err| 21 |     ring[count % 4] = main_only as u16;
+err|    |     ^^^^^^^^^^^^^^^
+err|   = note: it is a read, a change and a write, and the handler can run in between
+err|   = help: use the atomic operation: `ring[i].fetch_add(1);`
+err| tests/fail/shared_updates.kl:58:5: error: `ring[i] = ...` can lose an update: the value reads `ring[i + 1]`, and the `every 1 ms` handler writes `ring` too
+err| 58 |     ring[i] = ring[i + 1];
+err|    |     ^^^^^^^^^^^^^^^^^^^^^
+err| tests/fail/shared_updates.kl:21:5: note: the handler writes it here
+err| 21 |     ring[count % 4] = main_only as u16;
+err|    |     ^^^^^^^^^^^^^^^
+err|   = note: it is a read, a change and a write, and the handler can run in between
+err|   = help: do it with the handler held off: `critical { ring[i] = ring[i + 1]; }`
+err| tests/fail/shared_updates.kl:59:5: error: `hits += 1` can lose an update: the `every 2 ms` handler writes `hits` too
+err| 59 |     hits += 1;
+err|    |     ^^^^^^^^^
+err| tests/fail/shared_updates.kl:25:5: note: the handler writes it here
+err| 25 |     hits.fetch_add(1);
+err|    |     ^^^^
+err|   = note: it is a read, a change and a write, and the handler can run in between
+err|   = help: use the atomic operation: `hits.fetch_add(1);`
+err| tests/fail/shared_updates.kl:60:13: error: `count += 1` can lose an update: the `every 1 ms` handler writes `count` too
+err| 60 |     if on { count += 1 } else { count *= 2 }
+err|    |             ^^^^^^^^^^
+err| tests/fail/shared_updates.kl:17:5: note: the handler writes it here
+err| 17 |     count += 1;
+err|    |     ^^^^^
+err|   = note: it is a read, a change and a write, and the handler can run in between
+err|   = help: use the atomic operation: `count.fetch_add(1);`
+err| tests/fail/shared_updates.kl:60:33: error: `count *= 2` can lose an update: the `every 1 ms` handler writes `count` too
+err| 60 |     if on { count += 1 } else { count *= 2 }
+err|    |                                 ^^^^^^^^^^
+err| tests/fail/shared_updates.kl:17:5: note: the handler writes it here
+err| 17 |     count += 1;
+err|    |     ^^^^^
+err|   = note: it is a read, a change and a write, and the handler can run in between
+err|   = help: do it with the handler held off: `critical { count *= 2; }`
+err| 25 errors found
+
+== build tests/fail/shared_updates_drops.kl
+status 1
+err| tests/fail/shared_updates_drops.kl:24:47: error: `c[0] += 1` can lose an update: the `every` handler writes `c` too
+err| 24 | impl Drop for Discarded { fn drop(var self) { c[0] += 1; } }
+err|    |                                               ^^^^^^^^^
+err| tests/fail/shared_updates_drops.kl:8:9: note: the handler writes it here
+err| 8 |         c[i] += 1;
+err|   |         ^^^^
+err|   = note: it is a read, a change and a write, and the handler can run in between
+err| tests/fail/shared_updates_drops.kl:56:5: note: `Discarded.drop` runs as this temporary value is dropped, in the main program, outside `critical`
+err| 56 |     discarded();
+err|    |     ^^^^^^^^^^^
+err|   = help: use the atomic operation: `c[0].fetch_add(1);`
+err| tests/fail/shared_updates_drops.kl:25:47: error: `c[1] += 1` can lose an update: the `every` handler writes `c` too
+err| 25 | impl Drop for Temporary { fn drop(var self) { c[1] += 1; } }
+err|    |                                               ^^^^^^^^^
+err| tests/fail/shared_updates_drops.kl:8:9: note: the handler writes it here
+err| 8 |         c[i] += 1;
+err|   |         ^^^^
+err|   = note: it is a read, a change and a write, and the handler can run in between
+err| tests/fail/shared_updates_drops.kl:57:11: note: `Temporary.drop` runs as this temporary value is dropped, in the main program, outside `critical`
+err| 57 |     print(temporary().n);
+err|    |           ^^^^^^^^^^^
+err|   = help: use the atomic operation: `c[1].fetch_add(1);`
+err| tests/fail/shared_updates_drops.kl:26:45: error: `c[2] += 1` can lose an update: the `every` handler writes `c` too
+err| 26 | impl Drop for Ignored { fn drop(var self) { c[2] += 1; } }
+err|    |                                             ^^^^^^^^^
+err| tests/fail/shared_updates_drops.kl:8:9: note: the handler writes it here
+err| 8 |         c[i] += 1;
+err|   |         ^^^^
+err|   = note: it is a read, a change and a write, and the handler can run in between
+err| tests/fail/shared_updates_drops.kl:58:13: note: `Ignored.drop` runs as this temporary value is dropped, in the main program, outside `critical`
+err| 58 |     let _ = Ignored { n: 1 };
+err|    |             ^^^^^^^^^^^^^^^^
+err|   = help: use the atomic operation: `c[2].fetch_add(1);`
+err| tests/fail/shared_updates_drops.kl:27:45: error: `c[3] += 1` can lose an update: the `every` handler writes `c` too
+err| 27 | impl Drop for Literal { fn drop(var self) { c[3] += 1; } }
+err|    |                                             ^^^^^^^^^
+err| tests/fail/shared_updates_drops.kl:8:9: note: the handler writes it here
+err| 8 |         c[i] += 1;
+err|   |         ^^^^
+err|   = note: it is a read, a change and a write, and the handler can run in between
+err| tests/fail/shared_updates_drops.kl:59:5: note: `Literal.drop` runs as this temporary value is dropped, in the main program, outside `critical`
+err| 59 |     Literal { n: 1 };
+err|    |     ^^^^^^^^^^^^^^^^
+err|   = help: use the atomic operation: `c[3].fetch_add(1);`
+err| tests/fail/shared_updates_drops.kl:28:46: error: `c[4] += 1` can lose an update: the `every` handler writes `c` too
+err| 28 | impl Drop for Argument { fn drop(var self) { c[4] += 1; } }
+err|    |                                              ^^^^^^^^^
+err| tests/fail/shared_updates_drops.kl:8:9: note: the handler writes it here
+err| 8 |         c[i] += 1;
+err|   |         ^^^^
+err|   = note: it is a read, a change and a write, and the handler can run in between
+err| tests/fail/shared_updates_drops.kl:42:11: note: `Argument.drop` runs when `x` is dropped, in `eat<Argument>`, outside `critical`
+err| 42 | fn eat<T>(x: T) {}
+err|    |           ^
+err| tests/fail/shared_updates_drops.kl:60:5: note: `eat<Argument>` is called from the main program here, outside `critical`
+err| 60 |     eat(Argument { n: 1 });
+err|    |     ^^^^^^^^^^^^^^^^^^^^^^
+err|   = help: use the atomic operation: `c[4].fetch_add(1);`
+err| tests/fail/shared_updates_drops.kl:29:45: error: `c[5] += 1` can lose an update: the `every` handler writes `c` too
+err| 29 | impl Drop for Matched { fn drop(var self) { c[5] += 1; } }
+err|    |                                             ^^^^^^^^^
+err| tests/fail/shared_updates_drops.kl:8:9: note: the handler writes it here
+err| 8 |         c[i] += 1;
+err|   |         ^^^^
+err|   = note: it is a read, a change and a write, and the handler can run in between
+err| tests/fail/shared_updates_drops.kl:61:8: note: `Matched.drop` runs as what the `match` leaves of this value is dropped, in the main program, outside `critical`
+err| 61 |     if matched().is_some() {
+err|    |        ^^^^^^^^^
+err|   = help: use the atomic operation: `c[5].fetch_add(1);`
+err| tests/fail/shared_updates_drops.kl:30:46: error: `c[6] += 1` can lose an update: the `every` handler writes `c` too
+err| 30 | impl Drop for Replaced { fn drop(var self) { c[6] += 1; } }
+err|    |                                              ^^^^^^^^^
+err| tests/fail/shared_updates_drops.kl:8:9: note: the handler writes it here
+err| 8 |         c[i] += 1;
+err|   |         ^^^^
+err|   = note: it is a read, a change and a write, and the handler can run in between
+err| tests/fail/shared_updates_drops.kl:64:5: note: `Replaced.drop` runs as the old value here is replaced, in the main program, outside `critical`
+err| 64 |     global = None;
+err|    |     ^^^^^^
+err|   = help: use the atomic operation: `c[6].fetch_add(1);`
+err| tests/fail/shared_updates_drops.kl:31:43: error: `c[7] += 1` can lose an update: the `every` handler writes `c` too
+err| 31 | impl Drop for Boxed { fn drop(var self) { c[7] += 1; } }
+err|    |                                           ^^^^^^^^^
+err| tests/fail/shared_updates_drops.kl:8:9: note: the handler writes it here
+err| 8 |         c[i] += 1;
+err|   |         ^^^^
+err|   = note: it is a read, a change and a write, and the handler can run in between
+err| tests/fail/shared_updates_drops.kl:65:9: note: `Boxed.drop` runs when `b` is dropped, in the main program, outside `critical`
+err| 65 |     let b = named();
+err|    |         ^
+err|   = help: use the atomic operation: `c[7].fetch_add(1);`
+err| tests/fail/shared_updates_drops.kl:32:43: error: `c[8] += 1` can lose an update: the `every` handler writes `c` too
+err| 32 | impl Drop for Early { fn drop(var self) { c[8] += 1; } }
+err|    |                                           ^^^^^^^^^
+err| tests/fail/shared_updates_drops.kl:8:9: note: the handler writes it here
+err| 8 |         c[i] += 1;
+err|   |         ^^^^
+err|   = note: it is a read, a change and a write, and the handler can run in between
+err| tests/fail/shared_updates_drops.kl:47:9: note: `Early.drop` runs when `e` is dropped, in `early`, outside `critical`
+err| 47 |     let e = Early { n: 1 };
+err|    |         ^
+err| tests/fail/shared_updates_drops.kl:66:21: note: `early` is called from the main program here, outside `critical`
+err| 66 |     print(b.name(), early(1));
+err|    |                     ^^^^^^^^
+err|   = help: use the atomic operation: `c[8].fetch_add(1);`
+err| tests/fail/shared_updates_drops.kl:33:45: error: `c[9] += 1` can lose an update: the `every` handler writes `c` too
+err| 33 | impl Drop for Element { fn drop(var self) { c[9] += 1; } }
+err|    |                                             ^^^^^^^^^
+err| tests/fail/shared_updates_drops.kl:8:9: note: the handler writes it here
+err| 8 |         c[i] += 1;
+err|   |         ^^^^
+err|   = note: it is a read, a change and a write, and the handler can run in between
+err| tests/fail/shared_updates_drops.kl:67:9: note: `Element.drop` runs when `v` is dropped, in the main program, outside `critical`
+err| 67 |     var v: [dyn]Element = [];
+err|    |         ^
+err|   = help: use the atomic operation: `c[9].fetch_add(1);`
+err| 10 errors found
+
+== build tests/fail/shared_updates_drops_handler.kl
+status 1
+err| tests/fail/shared_updates_drops_handler.kl:35:5: error: `a += 1` can lose an update: the `every` handler writes `a` too
+err| 35 |     a += 1;
+err|    |     ^^^^^^
+err| tests/fail/shared_updates_drops_handler.kl:13:9: note: the handler writes it here
+err| 13 |         a += 1;
+err|    |         ^
+err| tests/fail/shared_updates_drops_handler.kl:30:5: note: `A.drop` runs as this temporary value is dropped, in the `every` handler
+err| 30 |     make();
+err|    |     ^^^^^^
+err|   = note: it is a read, a change and a write, and the handler can run in between
+err|   = help: use the atomic operation: `a.fetch_add(1);`
+err| tests/fail/shared_updates_drops_handler.kl:36:5: error: `b += 1` can lose an update: the `every` handler writes `b` too
+err| 36 |     b += 1;
+err|    |     ^^^^^^
+err| tests/fail/shared_updates_drops_handler.kl:19:9: note: the handler writes it here
+err| 19 |         b.fetch_add(1);
+err|    |         ^
+err| tests/fail/shared_updates_drops_handler.kl:27:11: note: `B.drop` runs when `x` is dropped, in `eat<B>`
+err| 27 | fn eat<T>(x: T) {}
+err|    |           ^
+err| tests/fail/shared_updates_drops_handler.kl:31:5: note: `eat<B>` is called from the `every` handler here
+err| 31 |     eat(B { n: 1 });
+err|    |     ^^^^^^^^^^^^^^^
+err|   = note: it is a read, a change and a write, and the handler can run in between
+err|   = help: use the atomic operation: `b.fetch_add(1);`
+err| 2 errors found
+
+== build tests/fail/shared_updates_fixes.kl
+status 1
+err| tests/fail/shared_updates_fixes.kl:10:5: error: `x *= 2` can lose an update: the `every` handler writes `x` too
+err| 10 |     x *= 2;
+err|    |     ^^^^^^
+err| tests/fail/shared_updates_fixes.kl:7:14: note: the handler writes it here
+err| 7 | every 1 ms { x += 1; a[0] = 1.0; }
+err|   |              ^
+err|   = note: it is a read, a change and a write, and the handler can run in between
+err|   = help: do it with the handler held off: `critical { x *= 2; }`
+err| tests/fail/shared_updates_fixes.kl:11:11: error: `x *= 3` can lose an update: the `every` handler writes `x` too
+err| 11 |     defer x *= 3;
+err|    |           ^^^^^^
+err| tests/fail/shared_updates_fixes.kl:7:14: note: the handler writes it here
+err| 7 | every 1 ms { x += 1; a[0] = 1.0; }
+err|   |              ^
+err|   = note: it is a read, a change and a write, and the handler can run in between
+err|   = help: do it with the handler held off: `critical { x *= 3; }`
+err| tests/fail/shared_updates_fixes.kl:12:5: error: `x += ")".len as u32` can lose an update: the `every` handler writes `x` too
+err| 12 |     x += ")".len as u32;
+err|    |     ^^^^^^^^^^^^^^^^^^^
+err| tests/fail/shared_updates_fixes.kl:7:14: note: the handler writes it here
+err| 7 | every 1 ms { x += 1; a[0] = 1.0; }
+err|   |              ^
+err|   = note: it is a read, a change and a write, and the handler can run in between
+err|   = help: use the atomic operation: `x.fetch_add(")".len as u32);`
+err| tests/fail/shared_updates_fixes.kl:13:5: error: `x = ...` can lose an update: the value reads `x`, and the `every` handler writes it too
+err| 13 |     x = (x + (1 /* ) */));
+err|    |     ^^^^^^^^^^^^^^^^^^^^^
+err| tests/fail/shared_updates_fixes.kl:7:14: note: the handler writes it here
+err| 7 | every 1 ms { x += 1; a[0] = 1.0; }
+err|   |              ^
+err|   = note: it is a read, a change and a write, and the handler can run in between
+err|   = help: do it with the handler held off: `critical { x = (x + (1 /* ) */)); }`
+err| tests/fail/shared_updates_fixes.kl:14:20: error: `x <<= 1` can lose an update: the `every` handler writes `x` too
+err| 14 |     match x { 1 => x <<= 1, _ => {} }
+err|    |                    ^^^^^^^
+err| tests/fail/shared_updates_fixes.kl:7:14: note: the handler writes it here
+err| 7 | every 1 ms { x += 1; a[0] = 1.0; }
+err|   |              ^
+err|   = note: it is a read, a change and a write, and the handler can run in between
+err|   = help: do it with the handler held off: `critical { x <<= 1; }`
+err| tests/fail/shared_updates_fixes.kl:15:5: error: `a = ...` can lose an update: the value reads `a[1]`, and the `every` handler writes `a` too
+err| 15 |     a = [
+err|    |     ^
+err| tests/fail/shared_updates_fixes.kl:7:22: note: the handler writes it here
+err| 7 | every 1 ms { x += 1; a[0] = 1.0; }
+err|   |                      ^^^^
+err|   = note: it is a read, a change and a write, and the handler can run in between
+err|   = help: do it with the handler held off: `critical { a = ...; }`
+err| tests/fail/shared_updates_fixes.kl:19:5: error: `x += (1)` can lose an update: the `every` handler writes `x` too
+err| 19 |     x += (1); // a tail
+err|    |     ^^^^^^^^
+err| tests/fail/shared_updates_fixes.kl:7:14: note: the handler writes it here
+err| 7 | every 1 ms { x += 1; a[0] = 1.0; }
+err|   |              ^
+err|   = note: it is a read, a change and a write, and the handler can run in between
+err|   = help: use the atomic operation: `x.fetch_add((1));`
+err| tests/fail/shared_updates_fixes.kl:20:5: error: `x *= { wait until x > 3; 2 }` can lose an update: the `every` handler writes `x` too
+err| 20 |     x *= { wait until x > 3; 2 };
+err|    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+err| tests/fail/shared_updates_fixes.kl:7:14: note: the handler writes it here
+err| 7 | every 1 ms { x += 1; a[0] = 1.0; }
+err|   |              ^
+err|   = note: it is a read, a change and a write, and the handler can run in between
+err|   = help: the value waits, which `critical` can't: read it into a local first (`let v = ...;`), then `critical { x *= v; }`
+err| tests/fail/shared_updates_fixes.kl:21:16: error: `x *= 5` can lose an update: the `every` handler writes `x` too
+err| 21 |     let y = || x *= 5;
+err|    |                ^^^^^^
+err| tests/fail/shared_updates_fixes.kl:7:14: note: the handler writes it here
+err| 7 | every 1 ms { x += 1; a[0] = 1.0; }
+err|   |              ^
+err|   = note: it is a read, a change and a write, and the handler can run in between
+err| tests/fail/shared_updates_fixes.kl:22:5: note: `{closure@shared_updates_fixes.kl:21:13}` is called from the main program here, outside `critical`
+err| 22 |     y();
+err|    |     ^^^
+err|   = help: do it with the handler held off: `critical { x *= 5; }`
+err| 9 errors found
+
+== build tests/fail/shared_updates_folders/main.kl
+status 1
+err| tests/fail/shared_updates_folders/main.kl:13:5: error: `sh.count += 1` can lose an update: the `every` handler writes `sh.count` too
+err| 13 |     sh.count += 1;
+err|    |     ^^^^^^^^^^^^^
+err| tests/fail/shared_updates_folders/main.kl:7:5: note: the handler writes it here
+err| 7 |     sh.count += 1;
+err|   |     ^^^^^^^^
+err|   = note: it is a read, a change and a write, and the handler can run in between
+err|   = help: use the atomic operation: `sh.count.fetch_add(1);`
+err| tests/fail/shared_updates_folders/main.kl:14:5: error: `shapes.count = ...` can lose an update: the value reads `shapes.count`, and the `every` handler writes it too
+err| 14 |     shapes.count = shapes.count * 2;
+err|    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+err| tests/fail/shared_updates_folders/main.kl:8:5: note: the handler writes it here
+err| 8 |     shapes.count += 1;
+err|   |     ^^^^^^^^^^^^
+err|   = note: it is a read, a change and a write, and the handler can run in between
+err|   = help: do it with the handler held off: `critical { shapes.count = shapes.count * 2; }`
+err| tests/fail/shared_updates_folders/main.kl:15:5: error: `sh.table[...] += ...` can lose an update: the `every` handler writes `sh.table` too
+err| 15 |     sh.table[sh.at(1000 + 1000, 2000 + 2000) + sh.at(1000 + 1000, 2000 + 2000)] += 1;
+err|    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+err| tests/fail/shared_updates_folders/main.kl:9:5: note: the handler writes it here
+err| 9 |     sh.table[1] = 3;
+err|   |     ^^^^^^^^^^^
+err|   = note: it is a read, a change and a write, and the handler can run in between
+err|   = help: use the atomic operation: `sh.table[...].fetch_add(...);`
+err| tests/fail/shared_updates_folders/main.kl:16:13: error: copying all of `sh.table` can see the handler's update half done: the `every` handler writes it
+err| 16 |     let t = sh.table;
+err|    |             ^^^^^^^^
+err| tests/fail/shared_updates_folders/main.kl:9:5: note: the handler writes it here
+err| 9 |     sh.table[1] = 3;
+err|   |     ^^^^^^^^^^^
+err|   = help: copy it with the handler held off: `critical { sh.table }`, or read one element at a time
+err| tests/fail/shared_updates_folders/geo/shapes.kl:6:5: error: `count += 1` can lose an update: the `every` handler writes `count` too
+err| 6 |     count += 1;
+err|   |     ^^^^^^^^^^
+err| tests/fail/shared_updates_folders/main.kl:7:5: note: the handler writes it here
+err| 7 |     sh.count += 1;
+err|   |     ^^^^^^^^
+err|   = note: it is a read, a change and a write, and the handler can run in between
+err| tests/fail/shared_updates_folders/main.kl:18:5: note: `geo.shapes.bump` is called from the main program here, outside `critical`
+err| 18 |     sh.bump();
+err|    |     ^^^^^^^^^
+err|   = help: use the atomic operation: `count.fetch_add(1);`
+err| 5 errors found
+
+== build tests/fail/shared_updates_given.kl
+status 1
+err| tests/fail/shared_updates_given.kl:8:14: error: `ticks = ...` can lose an update: the value reads `ticks`, and the `every` handler writes it too
+err| 8 | fn clear() { ticks = ticks / 2; }
+err|   |              ^^^^^^^^^^^^^^^^^
+err| tests/fail/shared_updates_given.kl:6:14: note: the handler writes it here
+err| 6 | every 1 ms { ticks += 1; }
+err|   |              ^^^^^
+err|   = note: it is a read, a change and a write, and the handler can run in between
+err| tests/fail/shared_updates_given.kl:16:18: note: `clear` is given as a value here, so klc can't tell where it is called: it may be after `critical` ends
+err| 16 | fn step() { with(clear); }
+err|    |                  ^^^^^
+err|   = help: do it with the handler held off: `critical { ticks = ticks / 2; }`
+err| tests/fail/shared_updates_given.kl:10:13: error: `ticks /= 2` can lose an update: the `every` handler writes `ticks` too
+err| 10 | fn half() { ticks /= 2; }
+err|    |             ^^^^^^^^^^
+err| tests/fail/shared_updates_given.kl:6:14: note: the handler writes it here
+err| 6 | every 1 ms { ticks += 1; }
+err|   |              ^^^^^
+err|   = note: it is a read, a change and a write, and the handler can run in between
+err| tests/fail/shared_updates_given.kl:20:21: note: `half` is given as a value here, so klc can't tell where it is called: it may be after `critical` ends
+err| 20 |     critical { with(half); }
+err|    |                     ^^^^
+err|   = help: do it with the handler held off: `critical { ticks /= 2; }`
+err| tests/fail/shared_updates_given.kl:12:14: error: `ticks *= 2` can lose an update: the `every` handler writes `ticks` too
+err| 12 | fn twice() { ticks *= 2; }
+err|    |              ^^^^^^^^^^
+err| tests/fail/shared_updates_given.kl:6:14: note: the handler writes it here
+err| 6 | every 1 ms { ticks += 1; }
+err|   |              ^^^^^
+err|   = note: it is a read, a change and a write, and the handler can run in between
+err| tests/fail/shared_updates_given.kl:21:10: note: `twice` is given as a value here, so klc can't tell where it is called: it may be outside `critical`
+err| 21 |     with(twice);
+err|    |          ^^^^^
+err|   = help: do it with the handler held off: `critical { ticks *= 2; }`
+err| 3 errors found
+
+== build tests/fail/shared_updates_long.kl
+status 1
+err| tests/fail/shared_updates_long.kl:17:5: error: `pressed_count_by_button[...] += ...` can lose an update: the `every` handler writes `pressed_count_by_button` too
+err| 17 |     pressed_count_by_button[number_of_the_button_that_was_pressed_last(5) + 1] += 1;
+err|    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+err| tests/fail/shared_updates_long.kl:8:5: note: the handler writes it here
+err| 8 |     pressed_count_by_button[1] += 1;
+err|   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^
+err|   = note: it is a read, a change and a write, and the handler can run in between
+err|   = help: use the atomic operation: `pressed_count_by_button[...].fetch_add(...);`
+err| tests/fail/shared_updates_long.kl:18:5: error: `pressed_count_by_button[...] = ...` can lose an update: the value reads `pressed_count_by_button[1]`, and the `every` handler writes `pressed_count_by_button` too
+err| 18 |     pressed_count_by_button[number_of_the_button_that_was_pressed_last(5) + 1] = pressed_count_by_button[1] + 1;
+err|    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+err| tests/fail/shared_updates_long.kl:8:5: note: the handler writes it here
+err| 8 |     pressed_count_by_button[1] += 1;
+err|   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^
+err|   = note: it is a read, a change and a write, and the handler can run in between
+err|   = help: do it with the handler held off: `critical { pressed_count_by_button[...] = ...; }`
+err| tests/fail/shared_updates_long.kl:19:15: error: copying all of `rows_of_recent_presses[...]` can see the handler's update half done: the `every` handler writes it
+err| 19 |     let row = rows_of_recent_presses[number_of_the_button_that_was_pressed_last(5) + 1];
+err|    |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+err| tests/fail/shared_updates_long.kl:9:5: note: the handler writes it here
+err| 9 |     rows_of_recent_presses[1][0] = 7;
+err|   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+err|   = help: copy it with the handler held off: `critical { rows_of_recent_presses[...] }`, or read one element at a time
+err| tests/fail/shared_updates_long.kl:20:5: error: writing all of `rows_of_recent_presses[...]` can be seen half done: the `every` handler uses it
+err| 20 |     rows_of_recent_presses[number_of_the_button_that_was_pressed_last(5) + 1] = [1, 2];
+err|    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+err| tests/fail/shared_updates_long.kl:9:5: note: the handler uses it here
+err| 9 |     rows_of_recent_presses[1][0] = 7;
+err|   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+err|   = help: write it with the handler held off: `critical { rows_of_recent_presses[...] = ...; }`, or write one element at a time
+err| 4 errors found
+
+== build tests/fail/shared_updates_may.kl
+status 1
+err| tests/fail/shared_updates_may.kl:52:5: error: `b += 1` can lose an update: the `every` handler may write `b` too
+err| 52 |     b += 1;
+err|    |     ^^^^^^
+err| tests/fail/shared_updates_may.kl:29:9: note: the handler may write it here
+err| 29 |         b += 1;
+err|    |         ^
+err| tests/fail/shared_updates_may.kl:35:5: note: `B.touch` may be called from `touch` here
+err| 35 |     s.touch();
+err|    |     ^^^^^^^^^
+err| tests/fail/shared_updates_may.kl:46:5: note: `touch` is called from the `every` handler here
+err| 46 |     touch(&x);
+err|    |     ^^^^^^^^^
+err|   = note: it is a read, a change and a write, and the handler can run in between
+err|   = help: use the atomic operation: `b.fetch_add(1);`
+err| tests/fail/shared_updates_may.kl:53:5: error: `c += 1` can lose an update: the `every` handler may write `c` too
+err| 53 |     c += 1;
+err|    |     ^^^^^^
+err| tests/fail/shared_updates_may.kl:39:5: note: the handler may write it here
+err| 39 |     c += 1;
+err|    |     ^
+err| tests/fail/shared_updates_may.kl:47:15: note: `bump` may be called from the `every` handler here
+err| 47 |     let fs = [bump, other];
+err|    |               ^^^^
+err|   = note: it is a read, a change and a write, and the handler can run in between
+err|   = help: use the atomic operation: `c.fetch_add(1);`
+err| tests/fail/shared_updates_may.kl:54:13: error: copying all of `ring` can see the handler's update half done: the `every` handler may write it
+err| 54 |     let r = ring;
+err|    |             ^^^^
+err| tests/fail/shared_updates_may.kl:30:9: note: the handler may write it here
+err| 30 |         ring[0] = 1;
+err|    |         ^^^^^^^
+err| tests/fail/shared_updates_may.kl:35:5: note: `B.touch` may be called from `touch` here
+err| 35 |     s.touch();
+err|    |     ^^^^^^^^^
+err| tests/fail/shared_updates_may.kl:46:5: note: `touch` is called from the `every` handler here
+err| 46 |     touch(&x);
+err|    |     ^^^^^^^^^
+err|   = help: copy it with the handler held off: `critical { ring }`, or read one element at a time
+err| tests/fail/shared_updates_may.kl:55:5: error: writing all of `ring` can be seen half done: the `every` handler may use it
+err| 55 |     ring = r;
+err|    |     ^^^^^^^^
+err| tests/fail/shared_updates_may.kl:30:9: note: the handler may use it here
+err| 30 |         ring[0] = 1;
+err|    |         ^^^^^^^
+err| tests/fail/shared_updates_may.kl:35:5: note: `B.touch` may be called from `touch` here
+err| 35 |     s.touch();
+err|    |     ^^^^^^^^^
+err| tests/fail/shared_updates_may.kl:46:5: note: `touch` is called from the `every` handler here
+err| 46 |     touch(&x);
+err|    |     ^^^^^^^^^
+err|   = help: write it with the handler held off: `critical { ring = r; }`, or write one element at a time
+err| 4 errors found
+
+== build tests/fail/shared_updates_reach.kl
+status 1
+err| tests/fail/shared_updates_reach.kl:14:5: error: `count += 1` can lose an update: the `every` handler writes `count` too
+err| 14 |     count += 1;
+err|    |     ^^^^^^^^^^
+err| tests/fail/shared_updates_reach.kl:14:5: note: the handler writes it here
+err| 14 |     count += 1;
+err|    |     ^^^^^
+err| tests/fail/shared_updates_reach.kl:10:5: note: `bump` is called from the `every` handler here
+err| 10 |     bump();
+err|    |     ^^^^^^
+err|   = note: it is a read, a change and a write, and the handler can run in between
+err| tests/fail/shared_updates_reach.kl:71:5: note: `bump` is called from the main program here, outside `critical`
+err| 71 |     bump();
+err|    |     ^^^^^^
+err|   = help: use the atomic operation: `count.fetch_add(1);`
+err| tests/fail/shared_updates_reach.kl:22:5: error: `count += 2` can lose an update: the `every` handler writes `count` too
+err| 22 |     count += 2;
+err|    |     ^^^^^^^^^^
+err| tests/fail/shared_updates_reach.kl:14:5: note: the handler writes it here
+err| 14 |     count += 1;
+err|    |     ^^^^^
+err| tests/fail/shared_updates_reach.kl:10:5: note: `bump` is called from the `every` handler here
+err| 10 |     bump();
+err|    |     ^^^^^^
+err|   = note: it is a read, a change and a write, and the handler can run in between
+err| tests/fail/shared_updates_reach.kl:18:5: note: `deeper` is called from `step` here, outside `critical`
+err| 18 |     deeper();
+err|    |     ^^^^^^^^
+err| tests/fail/shared_updates_reach.kl:72:5: note: `step` is called from the main program here, outside `critical`
+err| 72 |     step();
+err|    |     ^^^^^^
+err|   = help: use the atomic operation: `count.fetch_add(2);`
+err| tests/fail/shared_updates_reach.kl:26:5: error: `count += 3` can lose an update: the `every` handler writes `count` too
+err| 26 |     count += 3;
+err|    |     ^^^^^^^^^^
+err| tests/fail/shared_updates_reach.kl:14:5: note: the handler writes it here
+err| 14 |     count += 1;
+err|    |     ^^^^^
+err| tests/fail/shared_updates_reach.kl:10:5: note: `bump` is called from the `every` handler here
+err| 10 |     bump();
+err|    |     ^^^^^^
+err|   = note: it is a read, a change and a write, and the handler can run in between
+err| tests/fail/shared_updates_reach.kl:73:24: note: `named` is given as a value here, so klc can't tell where it is called: it may be after `critical` ends
+err| 73 |     let f = critical { named };
+err|    |                        ^^^^^
+err|   = help: use the atomic operation: `count.fetch_add(3);`
+err| tests/fail/shared_updates_reach.kl:44:9: error: `count += 4` can lose an update: the `every` handler writes `count` too
+err| 44 |         count += 4;
+err|    |         ^^^^^^^^^^
+err| tests/fail/shared_updates_reach.kl:14:5: note: the handler writes it here
+err| 14 |     count += 1;
+err|    |     ^^^^^
+err| tests/fail/shared_updates_reach.kl:10:5: note: `bump` is called from the `every` handler here
+err| 10 |     bump();
+err|    |     ^^^^^^
+err|   = note: it is a read, a change and a write, and the handler can run in between
+err| tests/fail/shared_updates_reach.kl:79:5: note: `A.tick` is called from the main program here, outside `critical`
+err| 79 |     b.tick();
+err|    |     ^^^^^^^^
+err|   = help: use the atomic operation: `count.fetch_add(4);`
+err| tests/fail/shared_updates_reach.kl:50:9: error: `count += 5` can lose an update: the `every` handler writes `count` too
+err| 50 |         count += 5;
+err|    |         ^^^^^^^^^^
+err| tests/fail/shared_updates_reach.kl:14:5: note: the handler writes it here
+err| 14 |     count += 1;
+err|    |     ^^^^^
+err| tests/fail/shared_updates_reach.kl:10:5: note: `bump` is called from the `every` handler here
+err| 10 |     bump();
+err|    |     ^^^^^^
+err|   = note: it is a read, a change and a write, and the handler can run in between
+err| tests/fail/shared_updates_reach.kl:55:5: note: `B.tick` is called from `tick_all<B>` here, outside `critical`
+err| 55 |     t.tick();
+err|    |     ^^^^^^^^
+err| tests/fail/shared_updates_reach.kl:81:5: note: `tick_all<B>` is called from the main program here, outside `critical`
+err| 81 |     tick_all(&two);
+err|    |     ^^^^^^^^^^^^^^
+err|   = help: use the atomic operation: `count.fetch_add(5);`
+err| tests/fail/shared_updates_reach.kl:60:9: error: `count += 6` can lose an update: the `every` handler writes `count` too
+err| 60 |         count += 6;
+err|    |         ^^^^^^^^^^
+err| tests/fail/shared_updates_reach.kl:14:5: note: the handler writes it here
+err| 14 |     count += 1;
+err|    |     ^^^^^
+err| tests/fail/shared_updates_reach.kl:10:5: note: `bump` is called from the `every` handler here
+err| 10 |     bump();
+err|    |     ^^^^^^
+err|   = note: it is a read, a change and a write, and the handler can run in between
+err| tests/fail/shared_updates_reach.kl:84:9: note: `C.drop` runs when `c` is dropped, in the main program, outside `critical`
+err| 84 |     let c = C {};
+err|    |         ^
+err|   = help: use the atomic operation: `count.fetch_add(6);`
+err| tests/fail/shared_updates_reach.kl:67:5: error: `count += 7` can lose an update: the `every` handler writes `count` too
+err| 67 |     count += 7;
+err|    |     ^^^^^^^^^^
+err| tests/fail/shared_updates_reach.kl:14:5: note: the handler writes it here
+err| 14 |     count += 1;
+err|    |     ^^^^^
+err| tests/fail/shared_updates_reach.kl:10:5: note: `bump` is called from the `every` handler here
+err| 10 |     bump();
+err|    |     ^^^^^^
+err|   = note: it is a read, a change and a write, and the handler can run in between
+err| tests/fail/shared_updates_reach.kl:85:20: note: `kl_from_c` may be called from the main program here, outside `critical`
+err| 85 |     print(unsafe { abs(1) }, size_of(C), "\n");
+err|    |                    ^^^^^^
+err|   = help: use the atomic operation: `count.fetch_add(7);`
+err| tests/fail/shared_updates_reach.kl:75:24: error: `count += n` can lose an update: the `every` handler writes `count` too
+err| 75 |     let add = |n: u32| count += n;
+err|    |                        ^^^^^^^^^^
+err| tests/fail/shared_updates_reach.kl:14:5: note: the handler writes it here
+err| 14 |     count += 1;
+err|    |     ^^^^^
+err| tests/fail/shared_updates_reach.kl:10:5: note: `bump` is called from the `every` handler here
+err| 10 |     bump();
+err|    |     ^^^^^^
+err|   = note: it is a read, a change and a write, and the handler can run in between
+err| tests/fail/shared_updates_reach.kl:76:5: note: `{closure@shared_updates_reach.kl:75:15}` is called from the main program here, outside `critical`
+err| 76 |     add(1);
+err|    |     ^^^^^^
+err|   = help: use the atomic operation: `count.fetch_add(n);`
+err| tests/fail/shared_updates_reach.kl:77:12: error: `count *= 2` can lose an update: the `every` handler writes `count` too
+err| 77 |     run(|| count *= 2);
+err|    |            ^^^^^^^^^^
+err| tests/fail/shared_updates_reach.kl:14:5: note: the handler writes it here
+err| 14 |     count += 1;
+err|    |     ^^^^^
+err| tests/fail/shared_updates_reach.kl:10:5: note: `bump` is called from the `every` handler here
+err| 10 |     bump();
+err|    |     ^^^^^^
+err|   = note: it is a read, a change and a write, and the handler can run in between
+err| tests/fail/shared_updates_reach.kl:31:5: note: `{closure@shared_updates_reach.kl:77:9}` is called from `run<{closure@shared_updates_reach.kl:77:9}>` here, outside `critical`
+err| 31 |     g();
+err|    |     ^^^
+err| tests/fail/shared_updates_reach.kl:77:5: note: `run<{closure@shared_updates_reach.kl:77:9}>` is called from the main program here, outside `critical`
+err| 77 |     run(|| count *= 2);
+err|    |     ^^^^^^^^^^^^^^^^^^
+err|   = help: do it with the handler held off: `critical { count *= 2; }`
+err| tests/fail/shared_updates_reach.kl:82:38: error: `count /= 3` can lose an update: the `every` handler writes `count` too
+err| 82 |     let boxed: box dyn Fn() = box || count /= 3;
+err|    |                                      ^^^^^^^^^^
+err| tests/fail/shared_updates_reach.kl:14:5: note: the handler writes it here
+err| 14 |     count += 1;
+err|    |     ^^^^^
+err| tests/fail/shared_updates_reach.kl:10:5: note: `bump` is called from the `every` handler here
+err| 10 |     bump();
+err|    |     ^^^^^^
+err|   = note: it is a read, a change and a write, and the handler can run in between
+err| tests/fail/shared_updates_reach.kl:83:5: note: `{closure@shared_updates_reach.kl:82:35}` is called from the main program here, outside `critical`
+err| 83 |     boxed();
+err|    |     ^^^^^^^
+err|   = help: do it with the handler held off: `critical { count /= 3; }`
+err| 10 errors found
+
+== build tests/fail/shared_updates_store.kl
+status 1
+err| tests/fail/shared_updates_store.kl:14:5: error: `x.store(x.load() + 1)` can lose an update: the value reads `x`, and the `every` handler writes `x` too
+err| 14 |     x.store(x.load() + 1);
+err|    |     ^^^^^^^^^^^^^^^^^^^^^
+err| tests/fail/shared_updates_store.kl:9:5: note: the handler writes it here
+err| 9 |     x += 1;
+err|   |     ^
+err|   = note: it is a read, a change and a write, and the handler can run in between
+err|   = help: do it with the handler held off: `critical { x.store(x.load() + 1) }`
+err| tests/fail/shared_updates_store.kl:15:5: error: `x.store(x + 1)` can lose an update: the value reads `x`, and the `every` handler writes `x` too
+err| 15 |     x.store(x + 1);
+err|    |     ^^^^^^^^^^^^^^
+err| tests/fail/shared_updates_store.kl:9:5: note: the handler writes it here
+err| 9 |     x += 1;
+err|   |     ^
+err|   = note: it is a read, a change and a write, and the handler can run in between
+err|   = help: do it with the handler held off: `critical { x.store(x + 1) }`
+err| tests/fail/shared_updates_store.kl:16:15: error: `x.swap(x * 2)` can lose an update: the value reads `x`, and the `every` handler writes `x` too
+err| 16 |     let old = x.swap(x * 2);
+err|    |               ^^^^^^^^^^^^^
+err| tests/fail/shared_updates_store.kl:9:5: note: the handler writes it here
+err| 9 |     x += 1;
+err|   |     ^
+err|   = note: it is a read, a change and a write, and the handler can run in between
+err|   = help: do it with the handler held off: `critical { x.swap(x * 2) }`
+err| tests/fail/shared_updates_store.kl:17:8: error: `x.swap(x + 1)` can lose an update: the value reads `x`, and the `every` handler writes `x` too
+err| 17 |     if x.swap(x + 1) == 3 {
+err|    |        ^^^^^^^^^^^^^
+err| tests/fail/shared_updates_store.kl:9:5: note: the handler writes it here
+err| 9 |     x += 1;
+err|   |     ^
+err|   = note: it is a read, a change and a write, and the handler can run in between
+err|   = help: do it with the handler held off: `(critical { x.swap(x + 1) })`
+err| tests/fail/shared_updates_store.kl:20:5: error: `ring[1].store(ring[0].load())` can lose an update: the value reads `ring[0]`, and the `every` handler writes `ring` too
+err| 20 |     ring[1].store(ring[0].load());
+err|    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+err| tests/fail/shared_updates_store.kl:10:5: note: the handler writes it here
+err| 10 |     ring[0] += 1;
+err|    |     ^^^^^^^
+err|   = note: it is a read, a change and a write, and the handler can run in between
+err|   = help: do it with the handler held off: `critical { ring[1].store(ring[0].load()) }`
+err| tests/fail/shared_updates_store.kl:22:14: error: `x.store(x - 1)` can lose an update: the value reads `x`, and the `every` handler writes `x` too
+err| 22 |         0 => x.store(x - 1),
+err|    |              ^^^^^^^^^^^^^^
+err| tests/fail/shared_updates_store.kl:9:5: note: the handler writes it here
+err| 9 |     x += 1;
+err|   |     ^
+err|   = note: it is a read, a change and a write, and the handler can run in between
+err|   = help: do it with the handler held off: `critical { x.store(x - 1) }`
+err| 6 errors found
+
+== build tests/fail/shared_updates_value.kl
+status 1
+err| tests/fail/shared_updates_value.kl:5:13: error: `count += 1` can lose an update: the `every` handler writes `count` too
+err| 5 | fn bump() { count += 1; }
+err|   |             ^^^^^^^^^^
+err| tests/fail/shared_updates_value.kl:9:14: note: the handler writes it here
+err| 9 | every 1 ms { count += 1; }
+err|   |              ^^^^^
+err|   = note: it is a read, a change and a write, and the handler can run in between
+err| tests/fail/shared_updates_value.kl:7:21: note: `bump` is given as a value here, so klc can't tell where it is called: it may be after `critical` ends
+err| 7 | fn pick() -> fn() { bump }
+err|   |                     ^^^^
+err|   = help: use the atomic operation: `count.fetch_add(1);`
+err| 1 error found
+
+== build tests/fail/shared_updates_values.kl
+status 1
+err| tests/fail/shared_updates_values.kl:17:14: error: `count += 1` can lose an update: the `every` handler writes `count` too
+err| 17 |         1 => count += 1,
+err|    |              ^^^^^^^^^^
+err| tests/fail/shared_updates_values.kl:8:5: note: the handler writes it here
+err| 8 |     count += 1;
+err|   |     ^^^^^
+err|   = note: it is a read, a change and a write, and the handler can run in between
+err| tests/fail/shared_updates_values.kl:27:5: note: `arm` is called from the main program here, outside `critical`
+err| 27 |     arm(1);
+err|    |     ^^^^^^
+err|   = help: use the atomic operation: `count.fetch_add(1);`
+err| tests/fail/shared_updates_values.kl:23:16: error: `count += 1` can lose an update: the `every` handler writes `count` too
+err| 23 |     if n > 1 { count += 1 } else { count -= 1 }
+err|    |                ^^^^^^^^^^
+err| tests/fail/shared_updates_values.kl:8:5: note: the handler writes it here
+err| 8 |     count += 1;
+err|   |     ^^^^^
+err|   = note: it is a read, a change and a write, and the handler can run in between
+err| tests/fail/shared_updates_values.kl:28:5: note: `tail` is called from the main program here, outside `critical`
+err| 28 |     tail(2);
+err|    |     ^^^^^^^
+err|   = help: use the atomic operation: `count.fetch_add(1);`
+err| tests/fail/shared_updates_values.kl:23:36: error: `count -= 1` can lose an update: the `every` handler writes `count` too
+err| 23 |     if n > 1 { count += 1 } else { count -= 1 }
+err|    |                                    ^^^^^^^^^^
+err| tests/fail/shared_updates_values.kl:8:5: note: the handler writes it here
+err| 8 |     count += 1;
+err|   |     ^^^^^
+err|   = note: it is a read, a change and a write, and the handler can run in between
+err| tests/fail/shared_updates_values.kl:28:5: note: `tail` is called from the main program here, outside `critical`
+err| 28 |     tail(2);
+err|    |     ^^^^^^^
+err|   = help: use the atomic operation: `count.fetch_sub(1);`
+err| tests/fail/shared_updates_values.kl:29:12: error: `count += 1` can lose an update: the `every` handler writes `count` too
+err| 29 |     run(|| count += 1);
+err|    |            ^^^^^^^^^^
+err| tests/fail/shared_updates_values.kl:8:5: note: the handler writes it here
+err| 8 |     count += 1;
+err|   |     ^^^^^
+err|   = note: it is a read, a change and a write, and the handler can run in between
+err| tests/fail/shared_updates_values.kl:12:5: note: `{closure@shared_updates_values.kl:29:9}` is called from `run<{closure@shared_updates_values.kl:29:9}>` here, outside `critical`
+err| 12 |     f();
+err|    |     ^^^
+err| tests/fail/shared_updates_values.kl:29:5: note: `run<{closure@shared_updates_values.kl:29:9}>` is called from the main program here, outside `critical`
+err| 29 |     run(|| count += 1);
+err|    |     ^^^^^^^^^^^^^^^^^^
+err|   = help: use the atomic operation: `count.fetch_add(1);`
+err| tests/fail/shared_updates_values.kl:30:34: error: `count |= 1` can lose an update: the `every` handler writes `count` too
+err| 30 |     let h: box dyn Fn() = box || count |= 1;
+err|    |                                  ^^^^^^^^^^
+err| tests/fail/shared_updates_values.kl:8:5: note: the handler writes it here
+err| 8 |     count += 1;
+err|   |     ^^^^^
+err|   = note: it is a read, a change and a write, and the handler can run in between
+err| tests/fail/shared_updates_values.kl:31:5: note: `{closure@shared_updates_values.kl:30:31}` may be called from the main program here, outside `critical`
+err| 31 |     h();
+err|    |     ^^^
+err|   = help: use the atomic operation: `count.fetch_or(1);`
+err| tests/fail/shared_updates_values.kl:32:11: error: `count &= 3` can lose an update: the `every` handler writes `count` too
+err| 32 |     defer count &= 3;
+err|    |           ^^^^^^^^^^
+err| tests/fail/shared_updates_values.kl:8:5: note: the handler writes it here
+err| 8 |     count += 1;
+err|   |     ^^^^^
+err|   = note: it is a read, a change and a write, and the handler can run in between
+err|   = help: use the atomic operation: `count.fetch_and(3);`
+err| tests/fail/shared_updates_values.kl:34:33: error: `count ^= 1` can lose an update: the `every` handler writes `count` too
+err| 34 |     let g = critical { boxed(|| count ^= 1) };
+err|    |                                 ^^^^^^^^^^
+err| tests/fail/shared_updates_values.kl:8:5: note: the handler writes it here
+err| 8 |     count += 1;
+err|   |     ^^^^^
+err|   = note: it is a read, a change and a write, and the handler can run in between
+err| tests/fail/shared_updates_values.kl:31:5: note: `{closure@shared_updates_values.kl:34:30}` may be called from the main program here, outside `critical`
+err| 31 |     h();
+err|    |     ^^^
+err|   = help: use the atomic operation: `count.fetch_xor(1);`
+err| 7 errors found
+
+== build tests/fail/shared_views_escape.kl
+status 1
+err| tests/fail/shared_views_escape.kl:20:24: error: this view of `ring` is still in use after `critical` ends, where a handler can change `ring`
+err| 20 |     let p = critical { &ring[0] };
+err|    |                        ^^^^^^^^
+err| tests/fail/shared_views_escape.kl:21:11: note: it is used here
+err| 21 |     print(p.at);
+err|    |           ^^^^
+err|   = help: use it inside the block, or copy the value out
+err| tests/fail/shared_views_escape.kl:28:13: error: this view of `bytes` is still in use after `critical` ends, where a handler can change `bytes`
+err| 28 |         s = bytes[..4];
+err|    |             ^^^^^^^^^^
+err| tests/fail/shared_views_escape.kl:31:11: note: it is used here
+err| 31 |     print(s[0]);
+err|    |           ^^^^
+err|   = help: use it inside the block, or copy the value out
+err| tests/fail/shared_views_escape.kl:37:19: error: this view of `ring` is still in use after `critical` ends, where a handler can change `ring`
+err| 37 |             break &ring[1];
+err|    |                   ^^^^^^^^
+err| tests/fail/shared_views_escape.kl:40:5: note: it is used here
+err| 40 |     p.at = 1;
+err|    |     ^^^^
+err|   = help: use it inside the block, or copy the value out
+err| tests/fail/shared_views_escape.kl:49:26: error: this view of `ring` is still in use after `critical` ends, where a handler can change `ring`
+err| 49 |                 p = Some(&ring[i]);
+err|    |                          ^^^^^^^^
+err| tests/fail/shared_views_escape.kl:53:36: note: it is used here
+err| 53 |         if let Some(q) = p { print(q.raw); }
+err|    |                                    ^^^^^
+err|   = help: use it inside the block, or copy the value out
+err| tests/fail/shared_views_escape.kl:58:36: error: this view of `ring` is still in use after `critical` ends, where a handler can change `ring`
+err| 58 |     let h = critical { Holder { p: &ring[2] } };
+err|    |                                    ^^^^^^^^
+err| tests/fail/shared_views_escape.kl:59:11: note: it is used here
+err| 59 |     print(h.p.at);
+err|    |           ^^^^^^
+err|   = help: use it inside the block, or copy the value out
+err| tests/fail/shared_views_escape.kl:68:32: error: this view of `ring` is still in use after `critical` ends, where a handler can change `ring`
+err| 68 |     let g = critical { let r = &ring[3]; move || r.at };
+err|    |                                ^^^^^^^^
+err| tests/fail/shared_views_escape.kl:69:11: note: it is used here
+err| 69 |     print(g());
+err|    |           ^^^
+err|   = help: use it inside the block, or copy the value out
+err| tests/fail/shared_views_escape.kl:77:24: error: this view of `ring` is still in use after `critical` ends, where a handler can change `ring`
+err| 77 |     let a = critical { first(&ring[0]) };
+err|    |                        ^^^^^^^^^^^^^^^
+err| tests/fail/shared_views_escape.kl:78:11: note: it is used here
+err| 78 |     print(*a);
+err|    |           ^^
+err|   = help: use it inside the block, or copy the value out
 err| 7 errors found
 
 == build tests/fail/size_behind_ptr.kl
@@ -25477,6 +27646,116 @@ err| 10 | fn first() -> *const i64 {
 err|    |               ^^^^^^^^^^
 err|   = note: a function may return a view only when exactly one of its parameters is a view that it could view (one whose target holds, or is, what the result points at): the result then views what that argument views (with none, it may return only a static str)
 err|   = note: return an index (or several), an owner (a `box T`, a `[dyn]T`, a String), or a copy of the value; or split the function so that one view parameter is left
+err| 2 errors found
+
+== build tests/fail/string_methods_fail.kl
+status 1
+err| tests/fail/string_methods_fail.kl:6:5: error: `push` changes the String, and `p` is read-only (String)
+err| 6 |     p.push('x');
+err|   |     ^
+err| tests/fail/string_methods_fail.kl:10:12: error: `push` adds one byte to a String, and this is a str
+err| 10 |     p.push("text");
+err|    |            ^^^^^^
+err|   = help: `append(p, "text")` adds text
+err| tests/fail/string_methods_fail.kl:15:12: error: `push` adds one byte to a String, and this is a str
+err| 15 |     s.push("ab");
+err|    |            ^^^^
+err|   = help: `append(&s, "ab")` adds text
+err| tests/fail/string_methods_fail.kl:16:12: error: `push` adds one byte to a String, and this is a String
+err| 16 |     s.push(format("ab"));
+err|    |            ^^^^^^^^^^^^
+err|   = help: `append(&s, format("ab"))` adds text
+err| tests/fail/string_methods_fail.kl:17:12: error: literal 300 is out of range for u8 (0..=255)
+err| 17 |     s.push(300);
+err|    |            ^^^
+err| tests/fail/string_methods_fail.kl:19:12: error: mismatched types: expected u8, found i64
+err| 19 |     s.push(n);
+err|    |            ^
+err| tests/fail/string_methods_fail.kl:20:5: error: `push` adds one byte
+err| 20 |     s.push('a', 'b');
+err|    |     ^^^^^^^^^^^^^^^^
+err|   = help: push each, or add text with `append(&s, "...")`
+err| tests/fail/string_methods_fail.kl:22:5: error: `clear` changes the String, and `ro` is read-only (String)
+err| 22 |     ro.clear();
+err|    |     ^^
+err|   = help: declare `ro` with `var`
+err| tests/fail/string_methods_fail.kl:23:5: error: `push` changes the String it is called on, and this String is a temporary value
+err| 23 |     format("y").push('z');
+err|    |     ^^^^^^^^^^^
+err|   = help: put it in a `var` first
+err| tests/fail/string_methods_fail.kl:24:17: error: mismatched types: expected u8, found str
+err| 24 |     s.insert(0, "x");
+err|    |                 ^^^
+err| tests/fail/string_methods_fail.kl:25:14: error: `extend` takes an iterator, and this is a `str`
+err| 25 |     s.extend("abc");
+err|    |              ^^^^^
+err|   = help: `append(&s, "abc")` adds text to a String `s`
+err| tests/fail/string_methods_fail.kl:26:7: error: type String has no method `sort`
+err| 26 |     s.sort();
+err|    |       ^^^^
+err|   = note: methods are declared on structs and enums (in `impl Type { ... }`) and by traits; a built-in type has only the few Kl gives it (the guide's chapter 21)
+err| 12 errors found
+
+== build tests/fail/string_methods_handler.kl
+status 1
+err| tests/fail/string_methods_handler.kl:6:5: error: `append` can't be used in an interrupt or `every` handler, or in code it calls
+err| 6 |     s.push('t');
+err|   |     ^^^^^^^^^^^
+err|   = note: the heap isn't safe there: under Linux it runs in a signal handler, where malloc isn't safe; on bare metal it interrupts the program, which may be inside malloc
+err| tests/fail/string_methods_handler.kl:12:1: note: `add` is called from the `every` handler
+err| 12 | every 1 ms {
+err|    | ^^^^^^^^^^
+err| tests/fail/string_methods_handler.kl:7:5: error: `reserve` can't be used in an interrupt or `every` handler, or in code it calls
+err| 7 |     s.reserve(3);
+err|   |     ^^^^^^^^^^^^
+err|   = note: the heap isn't safe there: under Linux it runs in a signal handler, where malloc isn't safe; on bare metal it interrupts the program, which may be inside malloc
+err| tests/fail/string_methods_handler.kl:12:1: note: `add` is called from the `every` handler
+err| 12 | every 1 ms {
+err|    | ^^^^^^^^^^
+err| tests/fail/string_methods_handler.kl:8:5: error: `append` can't be used in an interrupt or `every` handler, or in code it calls
+err| 8 |     s.insert(0, 'u');
+err|   |     ^^^^^^^^^^^^^^^^
+err|   = note: the heap isn't safe there: under Linux it runs in a signal handler, where malloc isn't safe; on bare metal it interrupts the program, which may be inside malloc
+err| tests/fail/string_methods_handler.kl:12:1: note: `add` is called from the `every` handler
+err| 12 | every 1 ms {
+err|    | ^^^^^^^^^^
+err| tests/fail/string_methods_handler.kl:12:1: error: the `every` handler reaches `append` (the heap) in `slice.extend_from_slice`, klc's library
+err| 12 | every 1 ms {
+err|    | ^^^^^^^^^^
+err| lib/slice.kl:309:9: note: it is here
+err| 309 |         append(v, clone(xs[k]));
+err|     |         ^^^^^^^^^^^^^^^^^^^^^^^
+err|   = note: `slice.extend_from_slice` is called from `add`
+err|   = note: `add` is called from the `every` handler
+err|   = note: the heap isn't safe there: under Linux it runs in a signal handler, where malloc isn't safe; on bare metal it interrupts the program, which may be inside malloc
+err| tests/fail/string_methods_handler.kl:13:5: error: `append` can't be used in an interrupt or `every` handler, or in code it calls
+err| 13 |     NOTE.push('t');
+err|    |     ^^^^^^^^^^^^^^
+err|   = note: the heap isn't safe there: under Linux it runs in a signal handler, where malloc isn't safe; on bare metal it interrupts the program, which may be inside malloc
+err| 5 errors found
+
+== build tests/fail/string_methods_loans.kl
+status 1
+err| tests/fail/string_methods_loans.kl:7:5: error: cannot append to `s` while a read-only view of `s[..]` is in use
+err| 7 |     s.push('c');
+err|   |     ^^^^^^^^^^^
+err| tests/fail/string_methods_loans.kl:6:18: note: the view is taken here
+err| 6 |     let v: str = s;
+err|   |                  ^
+err| tests/fail/string_methods_loans.kl:8:11: note: and used here, later
+err| 8 |     print(v, "\n");
+err|   |           ^
+err|   = note: growing, freeing, moving or replacing an owner can move what it holds elsewhere, and the view would point at freed memory; finish with the view first (or take it again afterwards), or keep an index instead of a view
+err| tests/fail/string_methods_loans.kl:9:19: error: cannot lend a writable view of `s` to this call while a view of `s` is in use
+err| 9 |     s.insert(0, { s.clear(); 'x' });
+err|   |                   ^^^^^^^^^
+err| tests/fail/string_methods_loans.kl:9:5: note: the view is taken here
+err| 9 |     s.insert(0, { s.clear(); 'x' });
+err|   |     ^
+err| tests/fail/string_methods_loans.kl:9:5: note: and used here, later
+err| 9 |     s.insert(0, { s.clear(); 'x' });
+err|   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+err|   = note: while a view is in use, nothing else may write what it views (and nothing may read what a writable view views); finish with the view first, keep an index instead of a view, or copy the value out
 err| 2 errors found
 
 == build tests/fail/struct_errors.kl
@@ -27516,6 +29795,7 @@ err|   |                                  ^^^
 err| tests/fail/unicode_positions.kl:4:13: error: character literal must be one byte (ASCII)
 err| 4 |     let c = 'é';
 err|   |             ^^
+err|   = help: text holds it as its UTF-8 bytes: `"é"`, or `append(&s, "é")` to add it to a String
 err| tests/fail/unicode_positions.kl:5:5: error: unexpected character `é`
 err| 5 |     é
 err|   |     ^
@@ -32160,6 +34440,46 @@ err| tests/fail/wait_equal_critical.kl:8:16: error: this `wait until` can never 
 err| 8 |     critical { wait until buf == [1, 2]; }
 err|   |                ^^^^^^^^^^^^^^^^^^^^^^^^^
 err|   = note: only an interrupt handler (or `every`) can change the variable, and none can run here
+err| 1 error found
+
+== build tests/fail/wait_in_drop.kl
+status 1
+err| tests/fail/wait_in_drop.kl:11:25: error: this `wait until` can never end: it runs inside `critical`, where interrupts are off
+err| 11 |     fn drop(var self) { wait until n > 200; }
+err|    |                         ^^^^^^^^^^^^^^^^^^^
+err| tests/fail/wait_in_drop.kl:29:13: note: `D.drop` runs when `d` is dropped, in the main program
+err| 29 |         let d = D { x: 1 };
+err|    |             ^
+err|   = note: only an interrupt handler (or `every`) can end the wait
+err| tests/fail/wait_in_drop.kl:15:33: error: this `wait` can never end: it runs inside `critical`, where interrupts are off
+err| 15 |     fn drop(var self) { let _ = wait q; }
+err|    |                                 ^^^^^^
+err| tests/fail/wait_in_drop.kl:30:13: note: `E.drop` runs when `es` is dropped, in the main program
+err| 30 |         let es = [E { x: 1 }, E { x: 2 }];
+err|    |             ^^
+err|   = note: only an interrupt handler (or `every`) can end the wait
+err| 2 errors found
+
+== build tests/fail/wait_in_drop_alone.kl
+status 1
+err| tests/fail/wait_in_drop_alone.kl:7:25: error: this `wait until` can never end: the program has no interrupt handler or `every` to end it
+err| 7 |     fn drop(var self) { wait until n > 200; }
+err|   |                         ^^^^^^^^^^^^^^^^^^^
+err|   = note: only an interrupt handler (or `every`) can end the wait
+err| 1 error found
+
+== build tests/fail/wait_in_drop_handler.kl
+status 1
+err| tests/fail/wait_in_drop_handler.kl:7:25: error: this `wait until` can never end: it runs in the `every` handler, with interrupts off
+err| 7 |     fn drop(var self) { wait until n > 200; }
+err|   |                         ^^^^^^^^^^^^^^^^^^^
+err| tests/fail/wait_in_drop_handler.kl:11:9: note: `D.drop` runs when `d` is dropped, in `step`
+err| 11 |     let d = D { x: 1 };
+err|    |         ^
+err| tests/fail/wait_in_drop_handler.kl:15:14: note: `step` is called from the `every` handler here
+err| 15 | every 1 ms { step(); }
+err|    |              ^^^^^^
+err|   = note: only an interrupt handler (or `every`) can end the wait
 err| 1 error found
 
 == build tests/fail/wait_no_handler.kl

@@ -34,8 +34,10 @@ fails, 1 on a failure or a harness failure.
                     ~/.cache/kl-sh6-corpus/sessions)
 """
 import argparse
+import bisect
 import concurrent.futures as cf
 import hashlib
+import itertools
 import json
 import os
 import platform
@@ -83,6 +85,36 @@ SESSION_MAX = 40000
 # default). The watchdog's own fixtures set HANG_BUDGET (`hang_env`).
 WATCHDOG = '0'
 HANG_BUDGET = '2'
+
+
+KLC_ENV = re.compile(r'^\s*// klc-env: *([A-Za-z_][A-Za-z0-9_]*)=(.*?)\s*$', re.M)
+
+
+def klc_env(text):
+    """klc's own environment that a program's text asks for with its `// klc-env: NAME=VALUE`
+    lines (a hidden switch: `KLC_OPEN_FIELDS=1`, SELF_HOSTING_PLAN §161), as expect.py and
+    tests/suite.rs read them."""
+    return dict(KLC_ENV.findall(text)) if '// klc-env:' in text else {}
+
+
+def file_env(p):
+    """`klc_env` of file P."""
+    return klc_env(open(p, encoding='utf-8', errors='replace').read())
+
+
+def session_env(logf):
+    """`klc_env` of the documents a session log (its bytes, or its path) opens, together."""
+    data = logf if isinstance(logf, bytes) else open(logf, 'rb').read()
+    out = {}
+    if b'// klc-env:' not in data:
+        return out
+    for t, b in read_log(data):
+        if t == '>' and b'textDocument/didOpen' in b:
+            try:
+                out.update(klc_env(json.loads(b)['params']['textDocument']['text']))
+            except (ValueError, KeyError, TypeError):
+                pass
+    return out
 
 
 def env_of(extra=None, tmp=None):
@@ -1019,7 +1051,7 @@ def lsp_fixtures(tmp):
     # `viewed`), and CRASH_MOD's death is there. Then pr.kl fixed: qr.kl viewed again.
     st[0] = 0
     PR, PR2, QR = u('pr.kl'), u('pr2.kl'), u('qr.kl')
-    qr_text = '// ' + CRASH_MOD + '\npub struct Q {\n    n: i64,\n}\n\npub fn three(q: Q) -> i64 {\n    q.n + 3\n}\n'
+    qr_text = '// ' + CRASH_MOD + '\npub struct Q {\n    pub n: i64,\n}\n\npub fn three(q: Q) -> i64 {\n    q.n + 3\n}\n'
     pr_text = 'use qr;\n\nfn main() {\n    print(qr.three(qr.Q { n: 1 }));\n}\n'
     pr2_text = 'use qr;\n\nfn main() {\n    print(qr.three(qr.Q { n: 2 }) + 1);\n}\n'
     pr_bad = pr_text.replace('}));\n}\n', '}));\n    let w = nope_p;\n}\n')
@@ -1595,7 +1627,7 @@ MD_DISK = 'kl/disk'
 # The stand-ins of klk's shape: two programs sharing most of their modules (as klk/main.kl and
 # klk/tools.kl do), main.kl sorting first; check.kl is main.kl's alone, fmtx.kl tools.kl's.
 MD_FILES = {
-    'lexer.kl': 'pub struct Tok {\n    kind: i64,\n    len: i64,\n}\n\npub fn lex(s: str) -> [dyn]Tok {\n    var out: [dyn]Tok = [];\n'
+    'lexer.kl': 'pub struct Tok {\n    pub kind: i64,\n    pub len: i64,\n}\n\npub fn lex(s: str) -> [dyn]Tok {\n    var out: [dyn]Tok = [];\n'
                 '    for i in 0..s.len {\n        out.push(Tok { kind: s[i] as i64, len: 1 });\n    }\n    out\n}\n',
     'types.kl': 'use lexer;\n\npub fn count(s: str) -> i64 {\n    let toks = lexer.lex(s);\n    toks.len\n}\n',
     'check.kl': 'use types;\n\npub fn check(s: str) -> bool {\n    types.count(s) > 0\n}\n',
@@ -1836,7 +1868,7 @@ def md_fixture_sessions():
 VIEW_MAIN = ('use counter;\n\ntrait Extra {\n    fn bonus(self) -> i64;\n}\n\nimpl Extra for counter.Counter {\n'
              '    fn bonus(self) -> i64 {\n        5\n    }\n}\n\nfn main() {\n    let c = counter.Counter { n: 0 };\n'
              '    print(c.bonus(), counter.get(c), "\\n");\n}\n')
-VIEW_COUNTER = 'pub struct Counter { n: i64 }\n\npub fn get(c: Counter) -> i64 {\n    c.n\n}\n'
+VIEW_COUNTER = 'pub struct Counter { pub n: i64 }\n\npub fn get(c: Counter) -> i64 {\n    c.n\n}\n'
 # The corpus's two (the review's s5): in traits_names geo.kl `area` is shapes.Shape's (main.kl's
 # private `Named` has one too), in gtraits_iter_symbols_own counter.kl `next` and `nth` are the
 # prelude's `Iterator`'s (main.kl's own private `Iterator` hides the prelude's there alone).
@@ -2523,6 +2555,8 @@ def form_sessions(a):
 LSPFIX = [
     ('lspfix/lsp_fix:offers#1', 'add `use [^`]*;`'),
     ('lspfix/lsp_fix:offers#2', 'make `[^`]*` `pub`'),
+    # (PF2: a struct literal's private fields; one alone has offers#2's title, so only two or more count.)
+    ('lspfix/lsp_fix:open_fields#1', 'make `[^`]*`(?:, `[^`]*`)+ `pub`'),
     ('lspfix/lsp_qfix:name_it_fixes#1', 'name the lifetime the result lives for \\(`[^`]*`\\), on what the view structs hold'),
     ('lspfix/lsp_qfix:name_it_fixes#2', 'name the lifetime the result lives for \\(`[^`]*`\\), on the views of the structs too'),
     ('lspfix/lsp_qfix:name_it_fixes#3', 'name the lifetime the result lives for \\(`[^`]*`\\)'),
@@ -2665,7 +2699,8 @@ def klk_reach(a, allowed, lsp_hit=frozenset()):
     def go(cmd_of, jobs):
         def one(job):
             p, opts = job
-            r = run([a.klc] + cmd_of(opts) + [os.path.basename(p)], os.path.dirname(p), read=OUT_MAX)
+            own = file_env(p)
+            r = run([a.klc] + cmd_of(opts) + [os.path.basename(p)], os.path.dirname(p), env=env_of(own), read=OUT_MAX)
             return set(KEY_IN_OUTPUT.findall(r[1]))
         for xs in pool(a, jobs, one):
             for x in xs:
@@ -2744,7 +2779,7 @@ def form_sites(a):
         for tg, b in read_log(open(lf, 'rb').read()):
             if tg == '>' and b'"textDocument/codeAction"' in b:
                 ids.add(json.dumps(json.loads(b).get('id')))
-        r = replay(a.klc, lf, tmp)
+        r = replay(a.klc, lf, tmp, env=env_of(session_env(lf), tmp))
         out = []
         for m in r[1].split(b'\n'):
             if not m.startswith(b'{"jsonrpc":"2.0","id":'):
@@ -2815,7 +2850,7 @@ def form_props(a):
     # on their broken text (no internal error, no klc-panic diagnostic).
     def lsp_one(f):
         rep.n += 1
-        r = replay(k, instantiate(f, tmp), tmp)
+        r = replay(k, instantiate(f, tmp), tmp, env=env_of(session_env(f), tmp))
         if r[0] not in (0, 1) or b'<panic>' in r[3] or b'an internal error' in r[1]:
             rep.differ(f'lsp crash {os.path.relpath(f, HOME)}', f'status {r[0]}')
             if b'an internal error' in r[1]:
@@ -2831,7 +2866,7 @@ def form_props(a):
         kind, name, src = item
         rep.n += 1
         if kind == 'replay':
-            r = replay(k, instantiate(src, tmp), tmp, env=env_of({'KLK_LSP_CACHECHECK': '1'}, tmp))
+            r = replay(k, instantiate(src, tmp), tmp, env=env_of(dict(session_env(src), KLK_LSP_CACHECHECK='1'), tmp))
             st, err = r[0], r[3]
         else:
             jd = tempfile.mkdtemp(prefix='cache-', dir=tmp)
@@ -2983,6 +3018,28 @@ def applyfix_files(a):
     return [p for p in kl_files(a) if not p.startswith(klk) and p != prelude]
 
 
+def torn_parts(src, edits):
+    """A fix that reads one field of a `shared` struct in a `critical` of its own, in a function
+    that reads another part of that variable elsewhere: accepted, but the two reads are of two
+    moments (SELF_HOSTING_PLAN §163.1). The variable, or None."""
+    for e in edits:
+        m = re.match(r'\(?critical \{ ([A-Za-z_]\w*)[^{};=]*\.\w+ \}\)?$', e['newText'])
+        # (`rx.last` of module `rx` is all of a variable.)
+        if not m or re.search(r'^\s*use\b.*\b' + m[1] + r'\b', src, re.M):
+            continue
+        lines = src.split('\n')
+        lo = hi = e['range']['start']['line']
+        while lo > 0 and not re.match(r'(?=\S).*\bfn\b', lines[lo]):
+            lo -= 1
+        while hi + 1 < len(lines) and lines[hi][:1] != '}' and not re.match(r'(?=\S).*\bfn\b', lines[hi + 1]):
+            hi += 1
+        body = re.sub(r'//.*', '', '\n'.join(lines[lo:hi + 1]))
+        reads = re.findall(r'(?<![\w.])' + m[1] + r'(?:\[[^\]]*\])?\.\w+(?![\w(])(?!\s*[-+*/|&^]?=[^=])', body)
+        if len(reads) > 1:
+            return m[1]
+    return None
+
+
 def form_applyfix(a):
     """Every quick fix the language server offers, applied and the file
     checked again (the Fable review's 3.3, KF16). A fix fails when its
@@ -2992,7 +3049,8 @@ def form_applyfix(a):
     for an undeclared or unknown name (KF16b), `error` for any other after
     a fix of a warning or a lint (the L2 review's MAJOR-1; a fix of an error
     may reveal the next one); or the diagnostic it fixes is still there (as
-    many with its message as before). The
+    many with its message as before); or it copies one field of a `shared`
+    struct where the function reads another too (`torn`). The
     known ones, each with its reason, are in applyfix-known.txt; one not
     met fails a full run."""
     from urllib.parse import unquote
@@ -3079,6 +3137,9 @@ def form_applyfix(a):
                         judge(p, title, 'syntax', f'overlapping edits in {u}')
                         texts = None
                         break
+                    torn = torn_parts(src, edits)
+                    if torn:
+                        judge(p, title, 'torn', f'{torn} is read in two places of the function, and the fix copies one')
                     texts[u] = apply_edits(src, edits)
                 if texts is None:
                     continue
@@ -3142,6 +3203,9 @@ def form_applyfix(a):
                 # (guide 22): the next error it reveals is no failure; 36 such in
                 # the corpus, SELF_HOSTING_PLAN §129.9.)
                 strict = any(x.get('severity') != 1 or x.get('code') is not None for x in act.get('diagnostics') or [])
+                # (The rules of klk/races.kl run last, on a program with no other error: a fix of
+                # one reveals none, so any new error is the fix's own.)
+                strict = strict or any(m in f[1] for f in fixes for m in ('can lose an update', "can see the handler's update half done", 'can be seen half done'))
                 for kk, nn in after.items():
                     if kk[0] == 1 and nn > before.get(kk, 0):
                         if "isn't declared" in kk[1] or 'unknown name' in kk[1]:
@@ -3153,13 +3217,24 @@ def form_applyfix(a):
         s.note('textDocument/didClose', {'textDocument': {'uri': uri}})
         return True
 
+    def finish(s):
+        s.request('shutdown', None)
+        s.note('exit', None)
+        s.finish([], True)
+
     def shard(fs):
         xdg = os.path.join(tmp, 'xdg-' + digest(fs[0].encode()))
         fresh(xdg)
         s = None
+        have = {}  # (the server's own environment: a program's `// klc-env:` lines)
         for p in fs:
+            own = file_env(p)
+            if s is not None and own != have:
+                finish(s)
+                s = None
             if s is None:
-                s = FixSession(k, tmp, env_of({'XDG_CACHE_HOME': xdg}))
+                have = own
+                s = FixSession(k, tmp, env_of(dict(own, XDG_CACHE_HOME=xdg)))
                 if s.request('initialize', {'processId': None, 'rootUri': None, 'capabilities': {}}) is None or not s.note('initialized', {}):
                     rep.failed(rel(p), 'the server did not start')
                     s.kill()
@@ -3174,9 +3249,7 @@ def form_applyfix(a):
                 s.kill()
                 s = None
         if s is not None:
-            s.request('shutdown', None)
-            s.note('exit', None)
-            s.finish([], True)
+            finish(s)
         shutil.rmtree(xdg, ignore_errors=True)
 
     with cf.ThreadPoolExecutor(a.jobs) as ex:
@@ -3193,19 +3266,19 @@ def form_applyfix(a):
 def apply_edits(text, edits):
     """Apply LSP text edits (UTF-16 positions) to a text."""
     lines_start = [0] + [i + 1 for i, c in enumerate(text) if c == '\n']
+    units = {}   # a line's UTF-16 offset at each of its characters, made once: a line may be long
 
     def off(q):
         ln = q['line']
         if ln >= len(lines_start):
             return len(text)
         s = lines_start[ln]
-        e = lines_start[ln + 1] - 1 if ln + 1 < len(lines_start) else len(text)
-        units = 0
-        for i in range(s, e):
-            if units >= q['character']:
-                return i
-            units += len(text[i].encode('utf-16-le')) // 2
-        return e
+        if ln not in units:
+            e = lines_start[ln + 1] - 1 if ln + 1 < len(lines_start) else len(text)
+            line = text[s:e]
+            units[ln] = range(e - s) if line.isascii() else [0, *itertools.accumulate(1 + (c > '\uffff') for c in line)][:-1]
+        # (The first character at or after the position; the line's end past its last.)
+        return s + bisect.bisect_left(units[ln], q['character'])
     es = sorted(((off(e['range']['start']), off(e['range']['end']), e['newText']) for e in edits), reverse=True)
     for lo, hi, t in es:
         text = text[:lo] + t + text[hi:]
@@ -3286,7 +3359,7 @@ def rename_prop(a, rep, k, p, tmp):
     g.end()
     lf = os.path.join(tmp, 'ren-' + digest(p.encode()) + '.log')
     open(lf, 'wb').write(g.log())
-    st, out = replay(k, lf, tmp)[:2]
+    st, out = replay(k, lf, tmp, env=env_of(file_env(p), tmp))[:2]
     answers = {}
     for m in out.split(b'\n'):
         try:
@@ -3327,6 +3400,9 @@ def rename_prop(a, rep, k, p, tmp):
             rep.count(f'rename {kind} kept')
             continue
         back = replace_word(ir, new.encode(), old.encode())
+        # (A local's IR name is cut to lower.kl's LOCAL_NAME_CAP, 256 bytes: read that back too.)
+        if len(old) > 256:
+            back = replace_word(back, new.encode()[:256], old.encode()[:256])
         # (A shorthand field pattern renamed grows, `W { w }` to `W { q: w }`:
         # columns move then, as for a longer name.)
         grows = any(len(e['newText']) != e['range']['end']['character'] - e['range']['start']['character'] or e['range']['start']['line'] != e['range']['end']['line'] for es in changes.values() for e in es)
@@ -3363,6 +3439,9 @@ RENAME_IR_KNOWN = {
     # program's (from iter.kl, R4b) ends the clash, so they are named `iter.Enumerate<..>` (and an
     # `<invalid Option<..>>` constant is made again): right, but not the same IR read back.
     ('tests/run/gtraits_iter_types/main.kl', 'tests/run/gtraits_iter_types/iter.kl', 'Enumerate'),
+    # The same with the program's num.kl and lib/'s `num.TryFromIntError` (the rotating sample came
+    # to it on PF3's day; the klc before PF3 gives the same difference, SELF_HOSTING_PLAN §161.7).
+    ('tests/run/gtraits_num_types/main.kl', 'tests/run/gtraits_num_types/num.kl', 'TryFromIntError'),
 }
 
 
@@ -3427,7 +3506,7 @@ def build_ir(k, p, texts, tmp):
     for path, t in (texts or {}).items():
         if os.path.dirname(path) == d or path.startswith(d + os.sep):
             open(os.path.join(work, os.path.relpath(path, d)), 'w').write(t)
-    r = run([k, 'build', '--emit-ll', '-o', '-', '--target', 'x86_64-linux', os.path.basename(p)], work, read=OUT_MAX)
+    r = run([k, 'build', '--emit-ll', '-o', '-', '--target', 'x86_64-linux', os.path.basename(p)], work, env=env_of(file_env(p)), read=OUT_MAX)
     shutil.rmtree(work, ignore_errors=True)
     return r[1] if r[0] == 0 else None
 

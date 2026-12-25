@@ -1,0 +1,6 @@
+// A queue's type is written (HQ1).
+shared queue a;
+
+fn main() {}
+
+// error: queue_no_length.kl:2:15: error: expected `:`, and how many of what the queue holds (`[16]Event`), found `;`

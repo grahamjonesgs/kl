@@ -382,7 +382,7 @@ fn leaves(p: *Program, f: i64, e: i64, inner: *[dyn]i64, out: *[dyn]i64) {
     let ety = p.hir.exprs[e].ty;
     let leaf = match p.hir.exprs[e].kind {
         ExprKind.Retype(x) => lent(p, e_ty_view(p, ety), x, inner[..]),
-        ExprKind.Slice(x, None, None, false) => lent(p, e_ty_view(p, ety), x, inner[..]),
+        ExprKind.Slice(x, bs) => bs == hir.WHOLE && lent(p, e_ty_view(p, ety), x, inner[..]),
         _ => false,
     };
     if leaf {
@@ -453,7 +453,7 @@ fn rewrite(p: *Program, f: i64, leaf: i64, extended: bool) -> i64 {
                 x = y;
             }
         }
-        ExprKind.Slice(y, _, _, _) => {
+        ExprKind.Slice(y, _) => {
             if !is_never(p, lty) && leaf_is_lend(p, lty, y) {
                 x = y;
             }

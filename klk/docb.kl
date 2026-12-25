@@ -21,9 +21,9 @@ use text;
 
 /// A built-in group: its id, title and introduction (Markdown).
 pub struct Group {
-    id: str,
-    title: str,
-    intro: str,
+    pub id: str,
+    pub title: str,
+    pub intro: str,
 }
 
 /// One built-in: a function, a method of `Option` or `Result`, an
@@ -31,15 +31,15 @@ pub struct Group {
 /// span may give it (the rest are empty).
 pub struct Builtin {
     /// Its group's id (`GROUPS`).
-    group: str,
+    pub group: str,
     /// Its anchor on the built-ins page.
-    id: str,
-    nnames: i64,
-    names: [12]str,
+    pub id: str,
+    pub nnames: i64,
+    pub names: [12]str,
     /// How it is called or written, in Kl's syntax.
-    sig: str,
+    pub sig: str,
     /// What it does: Markdown.
-    doc: str,
+    pub doc: str,
 }
 
 /// The index in `BUILTINS` of the built-in a code span's text names.
@@ -66,8 +66,8 @@ pub fn first_paragraph(doc: str) -> str {
 /// What the language server shows for a built-in: its signature and
 /// description.
 pub struct Lsp {
-    sig: String,
-    doc: String,
+    pub sig: String,
+    pub doc: String,
 }
 
 /// What the language server shows for the built-in it calls `name`
@@ -90,20 +90,20 @@ pub fn lsp(name: str) -> Option<Lsp> {
 /// A method of one of the prelude's traits, as lib/prelude.kl declares it
 /// (milestone W's review, T12).
 pub struct PreludeMethod {
-    name: String,
+    pub name: String,
     /// Its signature as written, without the body or `;`.
-    sig: String,
+    pub sig: String,
     /// Has the trait a body for it (an `impl` needn't write it)?
-    provided: bool,
+    pub provided: bool,
     /// Its doc comment (Markdown).
-    doc: String,
+    pub doc: String,
 }
 
 /// One of the prelude's traits as lib/prelude.kl declares it (`prelude_trait`).
 pub struct PreludeTrait {
     /// Its declaration, each provided method's body left out (`{ ... }`).
-    decl: String,
-    methods: [dyn]PreludeMethod,
+    pub decl: String,
+    pub methods: [dyn]PreludeMethod,
 }
 
 /// `s` with each `from` replaced by `to` (Rust's `str::replace`).
@@ -230,17 +230,18 @@ pub fn prelude_trait(prelude: str, name: str) -> Option<PreludeTrait> {
 // ---- the tables (generated from the retired Rust klc's doc_builtins.rs until h2) ----
 
 /// `GROUPS`' length.
-pub let NGROUPS: i64 = 12;
+pub let NGROUPS: i64 = 13;
 /// `BUILTINS`' length.
-pub let NBUILTINS: i64 = 207;
+pub let NBUILTINS: i64 = 212;
 
 /// The groups, in the built-ins page's order.
-pub let GROUPS: [12]Group = [
+pub let GROUPS: [13]Group = [
     Group { id: "printing", title: "Printing and formatting", intro: "`print`, `format` and `append` to a String take any values and write each as `print` does: a string at the top level as it is, anything else as it would be written in Kl (`Point { x: 1, y: 2 }`, `[1, 2]`, `Some(3)`, `Shape.Circle(5)`), with the strings inside it quoted. The guide's chapter 5 has the table." },
     Group { id: "checks", title: "Assertions and panics", intro: "A panic prints `panic at FILE:LINE:COL: MESSAGE` (to stderr, or the UART on bare metal) and ends the program with exit status 101. `klc test` reports a test's panic as its failure." },
     Group { id: "memory", title: "Memory", intro: "The owners (`box T`, `box []T`, `[dyn]T` and `String`) are made by `alloc`, `[]` and `append`, and dropped (freed, with what they own) at the end of their scope; `drop` and `free` give them back earlier, `forget` never; `take`, `swap` and `clone` move and copy them. The guide's chapter 6." },
     Group { id: "layout", title: "Memory layout", intro: "The size, alignment and field offsets klc gives a type, the same on every target and, for a struct that crosses to C, the same as C's: compile-time integers, usable in constants and array lengths (not in a struct's or enum's own array lengths, which are worked out before the layouts). `#[repr(packed)]`, `#[repr(packed(N))]` and `#[repr(align(N))]` change a struct's layout. The guide's chapter 17." },
     Group { id: "atomics", title: "Atomic operations", intro: "Read-modify-writes that no interrupt handler (or signal handler under Linux) can come between, on a `shared` integer or bool variable (or an element of a shared array) or through a pointer to one: Rust's names, sequentially consistent unless given one of `atomic.Ordering`'s weaker orderings (lib/atomic.kl). On KlaussCPU each read-modify-write is a call of `__sync_*`, whatever the ordering: musl's LR/SC loops under Linux, klausscpu-runtime's (interrupts off) on bare metal. The guide's chapter 19." },
+    Group { id: "queues", title: "Shared queues", intro: "`shared queue events: [16]Event;` carries events from interrupt and `every` handlers to the main program, or back, in order. The queue isn't a value: these are all it does. The guide's chapter 19." },
     Group { id: "option", title: "Option", intro: "`Option<T>` is a value that may be absent: `Some(x)` or `None`. The variants are written bare, and the type comes from where they are used. An `Option` of an owner is an owner, one of a view a view. The guide's chapter 9." },
     Group { id: "result", title: "Result", intro: "`Result<T, E>` is a value or an error: `Ok(x)` or `Err(e)`. `?` returns an error to the caller: as it is when the function's error type is the same, else converted with `From` (`impl From<E1> for E2`; the guide's chapter 12). The guide's chapter 9." },
     Group { id: "strings", title: "Strings, slices and growable arrays", intro: "What `str`, `String`, arrays, slices and `[dyn]T` do without a library. `text` has more for strs (trimming, finding, splitting, `parse_int`), and `fmt` numbers padded to a width." },
@@ -250,7 +251,7 @@ pub let GROUPS: [12]Group = [
     Group { id: "bounds", title: "The prelude", intro: "The traits every file sees (milestone W; lib/prelude.kl): U's eight bounds, now traits (Rust's names), and `Drop`; with `Formatter` and `drop`. A generic item's type parameter may do only what its bounds allow, `fn max<T: PartialOrd + Copy>`, so that every type its callers give works. Which built-in and automatic types have each trait is decided by the operation it stands for, the same code that checks the operation on a type written out; a struct or enum may implement `Clone`, `PartialEq`, `Eq`, `PartialOrd`, `Ord`, `Debug`, `Display` and `Drop` itself (`impl Display for Point { ... }`), or derive an order (`#[derive(PartialOrd, Ord)]`), and the operations then use it, inside other values too. Each line of examples below is checked against that code by klc's tests. Where Kl differs from Rust: every type is `Display` (Kl prints any value), `==` on a `box T` compares addresses (as on any pointer), `Copy` is structural (a type that owns no memory and has no `Drop` copies), and a value whose bytes are all zero isn't given to its `Drop`. The guide's chapters 10 and 11." },
 ];
 
-pub let BUILTINS: [207]Builtin = [
+pub let BUILTINS: [212]Builtin = [
     Builtin { group: "printing", id: "fn.print", nnames: 1, names: ["print", "", "", "", "", "", "", "", "", "", "", ""], sig: "fn print(values...)", doc: "Writes each value in turn, with no separator and no newline: standard output under Linux, the UART on bare metal. A string at the top level is written as it is; any other value as it would be written in Kl, strings inside it quoted. It allocates nothing, so handlers may print.\n\n```kl\nstruct Point { x: i64, y: i64 }\n\nfn main() {\n    let p = Point { x: 1, y: 2 };\n    print(\"p = \", p, \", sum \", p.x + p.y, \"\\n\");   // p = Point { x: 1, y: 2 }, sum 3\n}\n```" },
     Builtin { group: "printing", id: "fn.format", nnames: 1, names: ["format", "", "", "", "", "", "", "", "", "", "", ""], sig: "fn format(values...) -> String", doc: "A new String holding the values' text, as `print` would write them. It allocates, so it can't be used in a handler. The String is dropped (freed) at the end of its scope.\n\n```kl\nlet s = format(\"x=\", 42, \" ok=\", true);\nassert_eq(s, \"x=42 ok=true\");\n```" },
     Builtin { group: "printing", id: "fn.eprint", nnames: 2, names: ["os.eprint", "eprint", "", "", "", "", "", "", "", "", "", ""], sig: "fn os.eprint(values...)", doc: "Writes the values as `print` does, to standard error. What `print` has buffered is written first, so the two keep their order. Linux only, with `use os;`." },
@@ -268,6 +269,11 @@ pub let BUILTINS: [207]Builtin = [
     Builtin { group: "memory", id: "fn.clone", nnames: 1, names: ["clone", "", "", "", "", "", "", "", "", "", "", ""], sig: "fn clone(x: T) -> T", doc: "A deep copy of an owner: every owner inside it is copied too, so the copy and the original can be freed separately." },
     Builtin { group: "memory", id: "field.len", nnames: 4, names: ["len", ".len", "cap", ".cap", "", "", "", "", "", "", "", ""], sig: "xs.len: i64\nxs.cap: i64", doc: "`len` is the number of elements of an array, slice, `[dyn]T` or `box []T`, or of bytes of a str or String. `cap` is how many elements a `[dyn]T` or String holds before it grows." },
     Builtin { group: "memory", id: "fn.trigger", nnames: 2, names: ["trigger", ".trigger()", "", "", "", "", "", "", "", "", "", ""], sig: "Dev.reg.trigger()", doc: "Writes a `trigger` register, one where any write acts and the value is ignored (`Seg7.blank.trigger()`)." },
+    Builtin { group: "queues", id: "queue.push", nnames: 1, names: ["queue.push", "", "", "", "", "", "", "", "", "", "", ""], sig: "q.push(e: T) -> bool", doc: "Adds `e` at the end of the `shared queue` `q`. When it is full, `e` is dropped, `q.lost` goes up by one and the result is `false`: a handler can't wait for room. To keep the newest instead: `if !q.push(e) { q.pop(); q.push(e); }` in the handler. Outside a handler each push runs in a `critical` of its own.\n\n```kl\nshared queue keys: [2]u8;\n\nevery 1 ms {\n    let _ = keys.len;\n}\n\nfn main() {\n    assert(keys.push(1) && keys.push(2));\n    assert(!keys.push(3));\n    assert_eq(keys.lost, 1);\n    assert_eq(keys.pop(), Some(1));\n}\n```" },
+    Builtin { group: "queues", id: "queue.pop", nnames: 1, names: ["queue.pop", "", "", "", "", "", "", "", "", "", "", ""], sig: "q.pop() -> Option<T>", doc: "Takes the oldest event out of the `shared queue` `q`, or gives `None` at once if it is empty. `wait q` waits for one." },
+    Builtin { group: "queues", id: "queue.len", nnames: 1, names: ["queue.len", "", "", "", "", "", "", "", "", "", "", ""], sig: "q.len: i64", doc: "How many events are in the `shared queue` `q`. A handler can change it at any moment, so take an event with `q.pop()`, not by looking at `len` first." },
+    Builtin { group: "queues", id: "queue.lost", nnames: 1, names: ["queue.lost", "", "", "", "", "", "", "", "", "", "", ""], sig: "q.lost: u32", doc: "How many `push`es found the `shared queue` `q` full, and were dropped, since the program started (it wraps at 2^32)." },
+    Builtin { group: "queues", id: "wait.queue", nnames: 1, names: ["wait.queue", "", "", "", "", "", "", "", "", "", "", ""], sig: "wait q -> T\nwait q within N ms -> Option<T>\nwait q within N ms else { ... } -> T", doc: "Takes the oldest event out of the `shared queue` `q`, asleep until there is one. With `within` (`ms` or `s`), `None` when that time is up first, or the `else` block, which leaves or gives a `T`. An error where nothing could arrive: in a handler, in `critical`, and when no handler pushes to `q`.\n\n```kl\nshared queue ticks: [4]u32;\n\nvar n: u32 = 0;\n\nevery 1 ms {\n    n += 1;\n    if n <= 2 { ticks.push(n); }\n}\n\nfn main() {\n    assert_eq(wait ticks, 1);\n    assert_eq(wait ticks, 2);\n    assert((wait ticks within 5 ms).is_none());\n}\n```" },
     Builtin { group: "option", id: "type.Option", nnames: 1, names: ["Option", "", "", "", "", "", "", "", "", "", "", ""], sig: "enum Option<T> { Some(T), None }", doc: "A value that may be absent. `if let Some(x) = o { ... }`, `match`, `while let` and `let Some(x) = o else { ... };` take it apart; `o?` gives the value or returns `None` from the function at once.\n\n```kl\nfn first_even(xs: []const i64) -> Option<i64> {\n    for x in xs {\n        if x % 2 == 0 {\n            return Some(x);\n        }\n    }\n    None\n}\n\nfn main() {\n    assert_eq(first_even([1, 4, 5][..]), Some(4));\n    assert(first_even([1, 3][..]).is_none());\n}\n```" },
     Builtin { group: "option", id: "variant.Option.Some", nnames: 1, names: ["Some", "", "", "", "", "", "", "", "", "", "", ""], sig: "Some(x: T) -> Option<T>", doc: "An `Option<T>` holding `x`. Its type comes from `x`, or from where it is used." },
     Builtin { group: "option", id: "variant.Option.None", nnames: 1, names: ["None", "", "", "", "", "", "", "", "", "", "", ""], sig: "None: Option<T>", doc: "An `Option<T>` holding nothing. Its type comes from where it is used: a declared type, a parameter, a result, the other side of `==`." },

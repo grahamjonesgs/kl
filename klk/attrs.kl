@@ -43,15 +43,15 @@ let MAX_ALIGN: i64 = 65536;
 /// What a struct's `#[repr(...)]` says: `packed` (Some(1)) or `packed(N)` (Some(N)), and
 /// `align(N)`; None where it says nothing.
 pub struct Repr {
-    packed: Option<i64>,
-    align: Option<i64>,
+    pub packed: Option<i64>,
+    pub align: Option<i64>,
 }
 
 /// What a top-level variable's attributes say: its section and alignment, None where they say
 /// nothing.
 pub struct GlobalAttrs {
-    section: Option<String>,
-    align: Option<i64>,
+    pub section: Option<String>,
+    pub align: Option<i64>,
 }
 
 fn name_of(syms: *const Syms, a: *const Attr) -> str {

@@ -25,10 +25,11 @@
 //! Called from pipeline.kl (whose front end the language server's analysis runs too), doc.kl,
 //! genboard.kl and klc-tools' `dump-ast` (dumpcmd.kl).
 use ast.{Ast, BoundRef, ExprKind, FnAbi, ForIter, Ident, Item, List, Module, PatKind, RangeOp, Stmt, TraitPart, TypeKind};
-use diag.{Diag, Diags, Span};
+use diag.{Diag, Diags, Source, Span};
 use diag;
 use attrs;
 use modules.{Env, Loaded, ModInfo};
+use symtab;
 use symtab.{Syms};
 use collections;
 use paths;
@@ -58,62 +59,70 @@ pub fn kind_name(k: Kind) -> str {
 /// What an item is, for messages: its module, its name as declared (a
 /// symbol), `pub`, its name's span and its kind.
 pub struct ItemMeta {
-    module: i64,
-    name: i64,
-    public: bool,
-    span: Span,
-    kind: Kind,
+    pub module: i64,
+    pub name: i64,
+    pub public: bool,
+    pub span: Span,
+    pub kind: Kind,
+    /// Is it a `shared queue` (a `Variable`)?
+    queue: bool,
 }
 
 /// What a `use m.{a}` brings in as `a`: the key, and where `a` is written.
 pub struct Import {
-    key: i64,
-    span: Span,
+    pub key: i64,
+    pub span: Span,
 }
 
 /// A module's `use` of `name`: the module (None if not found) and the
 /// declaration's span.
 pub struct Used {
-    dep: Option<i64>,
-    span: Span,
+    pub dep: Option<i64>,
+    pub span: Span,
 }
 
 /// The program's modules: the program's file is module 0.
 pub struct Modules {
-    list: [dyn]ModInfo,
+    pub list: [dyn]ModInfo,
     /// Each module's imports: name -> what it brings in.
-    imports: [dyn]collections.HashMap<i64, Import>,
+    pub imports: [dyn]collections.HashMap<i64, Import>,
     /// Every item that parsed (not devices), by key.
-    items: collections.HashMap<i64, ItemMeta>,
+    pub items: collections.HashMap<i64, ItemMeta>,
     /// Every item's key, those that failed to parse included.
-    keys: collections.HashSet<i64>,
+    pub keys: collections.HashSet<i64>,
     /// Every device's name (they are global).
-    devices: collections.HashSet<i64>,
+    pub devices: collections.HashSet<i64>,
     /// Milestone J's library regions loaded.
-    j_regions: [dyn]Span,
+    pub j_regions: [dyn]Span,
+    /// The type names (their nodes) written through a module whose name isn't the word written (a
+    /// folder's, `as`'s): how much of the name's text is the item's key, what follows being
+    /// associated types (`shapes.Fib.Item`, the text then `geo.shapes.Fib.Item`). The text alone
+    /// can't tell: `geo` may be a type of the file.
+    pub bases: collections.HashMap<i64, i64>,
 }
 
 /// `merge`'s result: the merged tree and the modules.
 pub struct Merged {
-    m: Module,
-    mods: Modules,
+    pub m: Module,
+    pub mods: Modules,
 }
 
 /// L3 (`klc lint`'s `unused_import`): a `use` of one of the program's modules, as written.
 pub struct UseRec {
     /// The module whose file holds it.
-    module: i64,
+    pub module: i64,
     /// The whole `use ...;`.
-    span: Span,
-    /// The module's name in it.
-    name: Span,
+    pub span: Span,
+    /// The module's path in it, and the name it goes by in the file (a symbol).
+    pub name: Span,
+    pub bound: i64,
     /// The names it lists (`use m.{a, b}`), each where it is written.
-    names: [dyn]Span,
-    listed: bool,
+    pub names: [dyn]Span,
+    pub listed: bool,
     /// The module it names (-1: not found): the edge `module -> dep` that dropping every `use`
     /// of it in the file cuts. `klc lint` judges the removals together against `ADDS` (lint_rules
     /// `removable`; the L3 review's M1).
-    dep: i64,
+    pub dep: i64,
 }
 
 /// L3: whether the import records are kept (`Env.imports`: the ide recorder's switch, so
@@ -134,11 +143,11 @@ var ADDS: [dyn]bool = [];
 
 /// L3: the import records, taken out for `klc lint` (pipeline.kl gives them to `LINT_HOOK`).
 pub struct ImportUses {
-    on: bool,
-    uses: [dyn]UseRec,
-    names: [dyn]u32,
-    quals: [dyn]u32,
-    adds: [dyn]bool,
+    pub on: bool,
+    pub uses: [dyn]UseRec,
+    pub names: [dyn]u32,
+    pub quals: [dyn]u32,
+    pub adds: [dyn]bool,
 }
 
 /// L3: the import records made since the last `merge`, taken (none are kept after).
@@ -224,6 +233,86 @@ impl Modules {
         } else {
             format(self.list[dep].name, ".", x)
         }
+    }
+
+    /// The name module `m` uses module `dep` by (its first `use` of it), if it does.
+    fn word_of(self, m: i64, dep: i64) -> Option<str> {
+        if m < 0 || m >= self.list.len {
+            return None;
+        }
+        for u in self.list[m].uses.iter() {
+            if u.dep == Some(dep) {
+                return Some(u.name[..]);
+            }
+        }
+        None
+    }
+
+    /// The name module `m` writes module `j` by: its `use`'s, or that of the `use` it must add, put
+    /// in `needs` as the text after `use ` (`util`, `geo.shapes`, `net.util as net_util`).
+    pub fn word_needed(self, m: i64, j: i64, needs: *[dyn]String) -> String {
+        if let Some(w) = self.word_of(m, j) {
+            return format(w);
+        }
+        var need = modules.use_path(&self.list[m], &self.list[j]);
+        var word = need.clone();
+        let d = symtab.mod_end(need[..]);
+        if d >= 0 {
+            word = format(need[d + 1..]);
+        }
+        // Another module the file uses by that word?
+        var taken = false;
+        for u in self.list[m].uses.iter() {
+            if u.name == word {
+                if d < 0 && !diag.contains(self.name_of(u.dep), ".") {
+                    return word;
+                }
+                taken = true;
+            }
+        }
+        for n in needs.iter() {
+            if *n == need {
+                return word;
+            }
+            let i = diag.find_from(n[..], " as ", 0);
+            taken = taken || (if i >= 0 { n[i + 4..] } else { n[symtab.mod_end(n[..]) + 1..] }) == word;
+        }
+        if taken {
+            let name = self.list[j].name[..];
+            word = if diag.contains(name, ".") { diag.replace(name, ".", "_") } else { format(name, "_mod") };
+            append(&need, " as ", word);
+            for n in needs.iter() {
+                if *n == need {
+                    return word;
+                }
+            }
+        }
+        needs.push(need);
+        word
+    }
+
+    /// What module `m` wrote to use module `dep` as `name`, but for a list's names: `use geo.shapes
+    /// as sh;`.
+    pub fn use_said(self, m: i64, dep: Option<i64>, name: str) -> String {
+        let path = match dep {
+            Some(d) => modules.use_path(&self.list[m], &self.list[d]),
+            None => format(name),
+        };
+        let e = symtab.mod_end(path[..]);
+        if path[e + 1..] == name { format("use ", path, ";") } else { format("use ", path, " as ", name, ";") }
+    }
+
+    fn name_of(self, dep: Option<i64>) -> str {
+        match dep {
+            Some(d) => self.list[d].name[..],
+            None => "",
+        }
+    }
+
+    /// Module `m` as messages name it: a library's internal name without its `$`.
+    pub fn shown_name(self, m: i64) -> str {
+        let n = self.list[m].name[..];
+        if internal(n) { n[1..] } else { n }
     }
 
     /// Is `k` an item's key?
@@ -359,11 +448,15 @@ pub fn item_pos(it: Item) -> i64 {
 /// works on while it runs (as `Loader` does).
 struct Merger {
     env: Env,
+    /// The files' texts, for `self_at` alone.
+    src: Source,
     sy: Syms,
     tree: Ast,
     diags: Diags,
     mods: Modules,
     broken: [dyn]String,
+    /// `Loaded.shared`: `os.x`, where the file's own `use` of `os` is refused, isn't the other `os`'s.
+    shared: [dyn]String,
     /// The module of the item being rewritten.
     m: i64,
     /// The type parameters of the item being rewritten (`T` of `T.Item`
@@ -373,19 +466,25 @@ struct Merger {
 
 /// Merges the modules' items into one tree, named by their keys, and resolves what is resolved
 /// here. J's library regions come from `load` (`Loaded.regions`) and are kept in `Modules`.
-pub fn merge(l: Loaded, env: *const Env, diags: *Diags, table: *Syms, tree: *Ast) -> Merged {
+pub fn merge(l: Loaded, src: *Source, env: *const Env, diags: *Diags, table: *Syms, tree: *Ast) -> Merged {
     var g = Merger {
         env: Env { lib: format(env.lib), no_i: env.no_i, no_j: env.no_j, no_disk: env.no_disk, context: env.context.clone(), imports: env.imports },
+        src: take(src),
         sy: take(table),
         tree: take(tree),
         diags: take(diags),
-        mods: Modules { list: [], imports: [], items: collections.HashMap.new(), keys: collections.HashSet.new(), devices: collections.HashSet.new(), j_regions: [] },
+        mods: Modules { list: [], imports: [], items: collections.HashMap.new(), keys: collections.HashSet.new(), devices: collections.HashSet.new(), j_regions: [], bases: collections.HashMap.new() },
         broken: [],
+        shared: [],
         m: 0,
         tparams: [],
     };
     var l = l;
     let regions = take(&l.regions);
+    let chains = take(&l.chains);
+    g.shared = take(&l.shared);
+    diag.RESPELL = None;
+    WRITER = None;
     // (L3: `klc lint`'s import records, made afresh for each program when the recorder is on.)
     IMPORTS_ON = env.imports;
     USE_RECS = [];
@@ -394,12 +493,198 @@ pub fn merge(l: Loaded, env: *const Env, diags: *Diags, table: *Syms, tree: *Ast
     ADDS = [];
     var out = g.run(take(&l.parsed), take(&l.infos));
     out.mods.j_regions = regions;
+    *src = take(&g.src);
     *table = take(&g.sy);
     *tree = take(&g.tree);
     *diags = take(&g.diags);
     // (L7: the program's lint attributes, for `Diags.push` to silence the compiler's named
     // warnings.)
     diag.LINT_SCOPES = attrs.lint_scopes(&out.m, tree, table);
+    if chains.len > 0 {
+        WRITER = Some(writer(&out.mods, table, chains[..]));
+        diag.RESPELL = Some(respell);
+    }
+    out
+}
+
+/// What `respell` needs of a program with folders or `as`: its modules (their names and `use`s
+/// only), its items as messages name them (`geo.shapes.Rect`), and for each module the item names
+/// its own text already has where they mean something else (`m.x`, `m` a variable, in a file that
+/// calls module `m` something else): a message may quote them.
+struct Writer {
+    mods: Modules,
+    items: collections.StrSet,
+    quoted: [dyn]collections.StrSet,
+}
+
+var WRITER: Option<Writer> = None;
+
+fn writer(mods: *const Modules, sy: *const Syms, chains: []const [dyn]String) -> Writer {
+    var w = Writer {
+        mods: Modules { list: [], imports: [], items: collections.HashMap.new(), keys: collections.HashSet.new(), devices: collections.HashSet.new(), j_regions: [], bases: collections.HashMap.new() },
+        items: collections.StrSet.new(),
+        quoted: [],
+    };
+    for m in mods.list.iter() {
+        var uses: [dyn]modules.ModUse = [];
+        for u in m.uses.iter() {
+            uses.push(modules.ModUse { name: u.name.clone(), dep: u.dep, span: u.span });
+        }
+        w.mods.list.push(ModInfo { name: m.name.clone(), path: m.path.clone(), disk: None, builtin: m.builtin, own_library: m.own_library, base: m.base, uses: uses, via: None, parts: [], dir: m.dir.clone() });
+    }
+    for k in mods.items.keys() {
+        let key = sy.text(k);
+        if symtab.mod_end(key) >= 0 {
+            w.items.insert(format(if internal(key) { key[1..] } else { key }));
+        }
+    }
+    for m in 0..chains.len {
+        var q = collections.StrSet.new();
+        for c in chains[m].iter() {
+            if let Some((_, end)) = w.named(c[..]) {
+                q.insert(format(c[..end]));
+            }
+        }
+        w.quoted.push(q);
+    }
+    w
+}
+
+impl Writer {
+    /// The item that starts `s` (`geo.shapes.Rect.new`), by its module's own name: the module, and
+    /// where in `s` the item's name ends.
+    fn named(self, s: str) -> Option<(i64, i64)> {
+        var end = s.len;
+        while end > 0 {
+            if self.items.contains(s[..end]) {
+                let d = symtab.mod_end(s[..end]);
+                for j in 1..self.mods.list.len {
+                    if self.mods.shown_name(j) == s[..d] {
+                        return Some((j, end));
+                    }
+                }
+            }
+            end -= 1;
+            while end > 0 && s[end] != '.' {
+                end -= 1;
+            }
+        }
+        None
+    }
+
+    /// The code `s` with each item named as module `m` writes it; the `use`s it must add for that
+    /// go on `needs`.
+    fn code(self, s: str, m: i64, needs: *[dyn]String) -> String {
+        var out: String = [];
+        var i = 0;
+        while i < s.len {
+            if !diag.is_word(s[i]) {
+                diag.push_byte(&out, s[i]);
+                i += 1;
+                continue;
+            }
+            let start = i;
+            while i < s.len && (diag.is_word(s[i]) || (s[i] == '.' && i + 1 < s.len && diag.is_word(s[i + 1]))) {
+                i += 1;
+            }
+            let word = s[start..i];
+            let lone = (start == 0 || (s[start - 1] != '.' && s[start - 1] != '$')) && !(start >= 4 && s[start - 4..start] == "use ");
+            let Some((j, end)) = self.named(word) else {
+                append(&out, word);
+                continue;
+            };
+            let d = symtab.mod_end(word[..end]);
+            let own = word[..d];
+            if !lone || (m < self.quoted.len && self.quoted[m].contains(word[..end])) {
+                append(&out, word);
+            } else if j == m {
+                append(&out, word[d + 1..]);
+            } else if self.mods.word_of(m, j).is_some() || diag.contains(own, ".") || self.mods.used(m, own).is_some() {
+                append(&out, self.mods.word_needed(m, j, needs), word[d..]);
+            } else {
+                append(&out, word);
+            }
+        }
+        out
+    }
+
+    /// The message `s` with the code in it, between backticks, as `code`; one that needs a `use`
+    /// says so.
+    fn message(self, s: str, m: i64) -> String {
+        var out: String = [];
+        var needs: [dyn]String = [];
+        var i = 0;
+        while i < s.len {
+            let a = diag.find_from(s, "`", i);
+            let b = if a < 0 { -1 } else { diag.find_from(s, "`", a + 1) };
+            if b < 0 {
+                break;
+            }
+            append(&out, s[i..a + 1], self.code(s[a + 1..b], m, &needs), "`");
+            i = b + 1;
+        }
+        append(&out, s[i..]);
+        for k in 0..needs.len {
+            append(&out, if k == 0 { " (with `use " } else { ", `use " }, needs[k], ";`", if k + 1 == needs.len { ")" } else { "" });
+        }
+        out
+    }
+}
+
+/// `diag.RESPELL`: `d`'s helps, the notes that say what to write, and its fixes name items as the
+/// file at `d.span` writes them: `sh.Rect` for `geo.shapes.Rect` where it says `use geo.shapes as
+/// sh;`. Its message, and its other notes, name modules by their own names.
+fn respell(d: *diag.Diag) {
+    let Some(w) = take(&WRITER) else { return };
+    let m = w.mods.at(d.span.lo as i64);
+    for i in 0..d.helps.len {
+        d.helps[i] = w.message(d.helps[i][..], m);
+    }
+    for i in 0..d.notes.len {
+        let n = d.notes[i].msg[..];
+        if diag.starts_with(n, "add ") || diag.starts_with(n, "write ") {
+            d.notes[i].msg = w.message(n, m);
+        }
+    }
+    for i in 0..d.fixes.len {
+        d.fixes[i].title = w.message(d.fixes[i].title[..], m);
+        // (An edit in another file writes that file's names, and adds its `use`s there.)
+        var edits: [dyn]diag.Edit = [];
+        var mods: [dyn]i64 = [];
+        for e in d.fixes[i].edits.iter() {
+            let at = w.mods.at(e.span.lo as i64);
+            if !has(mods[..], at) {
+                mods.push(at);
+            }
+        }
+        for at in mods.iter() {
+            var needs: [dyn]String = [];
+            for k in 0..d.fixes[i].edits.len {
+                if w.mods.at(d.fixes[i].edits[k].span.lo as i64) == *at {
+                    d.fixes[i].edits[k].text = w.code(d.fixes[i].edits[k].text[..], *at, &needs);
+                }
+            }
+            let base = w.mods.list[*at].base as u32;
+            var k = needs.len;
+            while k > 0 {
+                k -= 1;
+                edits.push(diag.Edit { span: Span { lo: base, hi: base }, text: format("use ", needs[k], ";\n") });
+            }
+        }
+        if edits.len > 0 {
+            edits.extend_from_slice(d.fixes[i].edits[..]);
+            d.fixes[i].edits = edits;
+        }
+    }
+    WRITER = Some(w);
+}
+
+/// `s`, code in a message at position `at`, as `respell` writes a help's.
+pub fn as_code(s: str, at: u32) -> String {
+    let Some(w) = take(&WRITER) else { return format(s) };
+    var needs: [dyn]String = [];
+    let out = w.code(s, w.mods.at(at as i64), &needs);
+    WRITER = Some(w);
     out
 }
 
@@ -501,8 +786,7 @@ impl Merger {
         }
         for m in 0..uses_of.len {
             for u in uses_of[m].iter() {
-                let uname = self.text(u.name.name);
-                let dep = match self.mods.used(m, uname[..]) {
+                let dep = match self.used_at(m, u) {
                     Some(x) => x.dep,
                     None => None,
                 };
@@ -514,7 +798,8 @@ impl Merger {
                     Some(d) => d,
                     None => -1,
                 };
-                USE_RECS.push(UseRec { module: m, span: u.span, name: u.name.span, names: names, listed: u.listed, dep: di });
+                let bound = u.bound().name;
+                USE_RECS.push(UseRec { module: m, span: u.span, name: u.at, bound: bound, names: names, listed: u.listed, dep: di });
             }
         }
         ADDS = adds;
@@ -618,19 +903,49 @@ impl Merger {
             out.items.push(item);
             return;
         };
+        let queue = match item {
+            Item.Global(g) => g.queue,
+            _ => false,
+        };
         let key = qualify(m, mname, self.sy.text(id.name));
         let k = self.intern(key[..]);
         self.mods.keys.insert(k);
         if !self.mods.items.contains_key(&k) {
-            self.mods.items.insert(k, ItemMeta { module: m, name: id.name, public: public, span: id.span, kind: kind });
+            self.mods.items.insert(k, ItemMeta { module: m, name: id.name, public: public, span: id.span, kind: kind, queue: queue });
         }
         out.items.push(renamed(item, k));
     }
 
+    /// What `u` of module `m` names: its own entry, else the first of its name (a module used
+    /// twice has one: modules.kl `visit`).
+    fn used_at(self, m: i64, u: *const ast.Use) -> Option<Used> {
+        for x in self.mods.list[m].uses.iter() {
+            if x.span == u.span {
+                return Some(Used { dep: x.dep, span: x.span });
+            }
+        }
+        self.mods.used(m, self.sy.text(u.bound().name))
+    }
+
+    /// How module `m` writes the item keyed `key` of a module it uses: `shapes.Rect` for
+    /// `geo.shapes.Rect`.
+    fn written_key(self, m: i64, key: str) -> String {
+        let d = symtab.mod_end(key);
+        if d >= 0 {
+            if let Some(it) = self.mods.item(&self.sy, key) {
+                if let Some(w) = self.mods.word_of(m, it.module) {
+                    return format(w, key[d..]);
+                }
+            }
+        }
+        format(key)
+    }
+
     /// One `use u.{a, b}` of module `m` (merge's second loop).
     fn use_list(var self, m: i64, u: ast.Use, out: *const Module) {
-        let uname = self.text(u.name.name);
-        let Some(used) = self.mods.used(m, uname[..]) else { return };
+        let path = modules.use_text(&self.tree, &self.sy, &u);
+        let uname = self.text(u.bound().name);
+        let Some(used) = self.used_at(m, &u) else { return };
         for i in 0..u.names.len {
             let a = self.tree.idents[self.tree.at(u.names, i)];
             let aname = self.text(a.name);
@@ -638,6 +953,8 @@ impl Merger {
                 Some(dep) => self.mods.item_key(dep, aname[..]),
                 None => format(uname, ".", aname),
             };
+            // (As this file would write it.)
+            let here = format(uname, ".", aname);
             let found = match used.dep {
                 Some(dep) => self.check_ref(dep, uname[..], aname[..], a.span),
                 None => {
@@ -658,7 +975,7 @@ impl Merger {
                 // but only qualified: here `free` is Kl's.
                 self.push(
                     Diag.error(a.span, format("`", aname, "` is a built-in function, so `", key, "` can't be brought in unqualified"))
-                    .help(format("write `", key, "` where you call it, and leave `", aname, "` out of the list")),
+                    .help(format("write `", here, "` where you call it, and leave `", aname, "` out of the list")),
                 );
                 continue;
             }
@@ -675,9 +992,9 @@ impl Merger {
             if let Some(it) = self.mods.item(&self.sy, own[..]) {
                 let kn = kind_name(it.kind);
                 self.push(
-                    Diag.error(a.span, format("`use ", uname, ".{", aname, "}` brings in `", aname, "`, but this module defines a ", kn, " `", aname, "` too"))
+                    Diag.error(a.span, format("`use ", path, ".{", aname, "}` brings in `", aname, "`, but this module defines a ", kn, " `", aname, "` too"))
                     .note(Some(it.span), format("the ", kn, " `", aname, "` is defined here"))
-                    .help(format("rename one, or leave `", aname, "` out of the list and write `", key, "`")),
+                    .help(format("rename one, or leave `", aname, "` out of the list and write `", here, "`")),
                 );
                 continue;
             }
@@ -685,7 +1002,7 @@ impl Merger {
                 self.push(
                     Diag.error(a.span, format("`", aname, "` is already the name of a device"))
                     .note(None, format("devices are visible in every module, so nothing brought in may take a device's name"))
-                    .help(format("leave `", aname, "` out of the list and write `", key, "`")),
+                    .help(format("leave `", aname, "` out of the list and write `", here, "`")),
                 );
                 continue;
             }
@@ -697,7 +1014,8 @@ impl Merger {
     fn module_clashes(var self, m: i64, uses: []const ast.Use) {
         var seen: [dyn]i64 = [];
         for u in uses {
-            let ns = u.name.name;
+            let bound = u.bound();
+            let ns = bound.name;
             if has(seen[..], ns) {
                 continue;
             }
@@ -706,7 +1024,8 @@ impl Merger {
             // built-in things.
             if let Some(what) = reserved_module(n[..]) {
                 seen.push(ns);
-                self.push(Diag.error(u.name.span, format("a module can't be named `", n, "`: ", what)).help(format("rename the file `", n, ".kl`")));
+                let help = if u.alias.is_some() { format("pick another name after `as`") } else { format("rename the file `", n, ".kl`") };
+                self.push(Diag.error(bound.span, format("a module can't be named `", n, "`: ", what)).help(help));
                 continue;
             }
             match self.mods.used(m, n[..]) {
@@ -718,31 +1037,39 @@ impl Merger {
                 None => continue,
             }
             seen.push(ns);
+            let path = modules.use_text(&self.tree, &self.sy, &u);
             let own = qualify(m, self.mods.list[m].name[..], n[..]);
             if let Some(it) = self.mods.item(&self.sy, own[..]) {
                 let kn = kind_name(it.kind);
                 self.push(
-                    Diag.error(u.name.span, format("module `", n, "` has the same name as a ", kn, " of this module"))
+                    Diag.error(bound.span, format("module `", n, "` has the same name as a ", kn, " of this module"))
                     .note(Some(it.span), format("the ", kn, " `", n, "` is defined here"))
                     .note(None, format("`", n, ".x` must mean one thing: an item of module `", n, "`"))
-                    .help(format("rename the ", kn)),
+                    .help(format("rename the ", kn, ", or give the module another name in this file: `use ", path, " as ", n, "_mod;`")),
                 );
             } else if let Some(im) = self.mods.import(&self.sy, m, n[..]) {
                 let key = self.text(im.key);
-                let d = dot(key[..]);
+                let here = self.written_key(m, key[..]);
                 var from: String = [];
+                let d = symtab.mod_end(key[..]);
                 if d >= 0 {
                     from = format(key[..d]);
+                    // (As the `use` says it.)
+                    if let Some(it) = self.mods.item(&self.sy, key[..]) {
+                        if !internal(self.mods.list[it.module].name[..]) {
+                            from = modules.use_path(&self.mods.list[m], &self.mods.list[it.module]);
+                        }
+                    }
                 }
                 self.push(
-                    Diag.error(u.name.span, format("module `", n, "` has the same name as `", key, "`, which `use ", from, ".{", n, "}` brings in as `", n, "`"))
+                    Diag.error(bound.span, format("module `", n, "` has the same name as `", key, "`, which `use ", from, ".{", n, "}` brings in as `", n, "`"))
                     .note(Some(im.span), format("`", key, "` is brought in as `", n, "` here"))
                     .note(None, format("`", n, ".x` must mean one thing: an item of module `", n, "`"))
-                    .help(format("leave `", n, "` out of the list and write `", key, "`")),
+                    .help(format("leave `", n, "` out of the list and write `", here, "`")),
                 );
             } else if self.mods.devices.contains(&ns) {
                 self.push(
-                    Diag.error(u.name.span, format("module `", n, "` has the same name as a device"))
+                    Diag.error(bound.span, format("module `", n, "` has the same name as a device"))
                     .note(None, format("devices are visible in every module, so `", n, ".x` would mean both a register and a module's item")),
                 );
             }
@@ -755,6 +1082,8 @@ impl Merger {
     /// such item.
     fn check_ref(var self, dep: i64, mname: str, x: str, span: Span) -> bool {
         let key = self.mods.item_key(dep, x);
+        // The module's own name, for the messages (`mname` is this file's word for it).
+        let modname = format(self.mods.shown_name(dep));
         // A built-in of the embedded library `os`, called like `print` (milestone S).
         if self.mods.list[dep].builtin && self.mods.list[dep].name[..] == "os" && listed(OS_BUILTINS[..], x) {
             return true;
@@ -770,10 +1099,11 @@ impl Merger {
                 Kind.Struct => "struct",
                 Kind.Enum => "enum",
                 Kind.Constant => "let",
+                Kind.Variable if it.queue => "shared queue",
                 _ => "var",
             };
             self.push(
-                Diag.error(span, format("the ", kind_name(it.kind), " `", x, "` is private to module `", mname, "`"))
+                Diag.error(span, format("the ", kind_name(it.kind), " `", x, "` is private to module `", modname, "`"))
                 .note(Some(it.span), format("`", x, "` is declared here, without `pub`"))
                 .help(format("if other modules should use it, add `pub` in ", path, ": `pub ", what, " ", x, "`")),
             );
@@ -782,10 +1112,10 @@ impl Merger {
         if self.mods.has_key(&self.sy, key[..]) {
             return true;
         }
-        var d = Diag.error(span, format("module `", mname, "` has no item `", x, "`"));
+        var d = Diag.error(span, format("module `", modname, "` has no item `", x, "`"));
         // The program's own module hiding the embedded library of its name
         // (milestone I): `ops.Sub` meant the library's.
-        if !self.mods.list[dep].builtin && self.hides_lib(self.mods.list[dep].name[..], x) {
+        if !self.mods.list[dep].builtin && self.hides_lib(self.mods.list[dep].name[..], x) && self.mods.list[dep].name == mname {
             d = d
                 .note(None, format("`", x, "` is an item of klc's library `", mname, "`, but this program's own module `", mname, "` hides that library, so klc's `", mname, ".", x, "` can't be named here"))
                 .help(format("rename the program's `", mname, ".kl` (and its `use ", mname, ";`) to name klc's `", mname, ".", x, "`"));
@@ -805,7 +1135,7 @@ impl Merger {
             }
             pubs.sort();
             if pubs.len == 0 {
-                d = d.note(None, format("module `", mname, "` (", self.mods.list[dep].path, ") has no `pub` items"));
+                d = d.note(None, format("module `", modname, "` (", self.mods.list[dep].path, ") has no `pub` items"));
             } else if pubs.len <= 12 {
                 var list: String = [];
                 for i in 0..pubs.len {
@@ -1055,6 +1385,25 @@ impl Merger {
         self.tree.bounds[id] = x;
     }
 
+    /// Is what is written at `span` a `Self`: the parser put its `impl`'s type there (parser.kl
+    /// `subst_self`)? By the text: a type's name can be as short (`g.Pt`).
+    fn self_at(self, span: Span) -> bool {
+        let f = &self.src.files[self.src.file_at(span.lo)];
+        let lo = span.lo as i64 - f.base;
+        lo >= 0 && lo + 4 <= f.text.len && f.text[lo..lo + 4] == "Self" && (lo + 4 == f.text.len || !diag.is_word(f.text[lo + 4]))
+    }
+
+    /// The key of `key` (`m.x`), whose module's `use` is refused: itself, or one no item has where
+    /// another module took the name `m` first (so that `m.x` isn't taken for that one's item).
+    fn refused(self, m: str, key: str) -> String {
+        for s in self.shared.iter() {
+            if s[..] == m {
+                return format("?", key);
+            }
+        }
+        format(key)
+    }
+
     /// A qualified name `m.x` written at `span` (in a type, a struct literal
     /// or a pattern, where it can be nothing else): checked; its key.
     fn path(var self, name: i64, span: Span, what: str) -> i64 {
@@ -1065,19 +1414,27 @@ impl Merger {
         }
         let m = format(text[..d]);
         let x = format(text[d + 1..]);
+        // (What is wrong with an `impl`'s type is said at its header alone, not at each `Self`.)
+        let copy = self.self_at(span);
         match self.mods.used(self.m, m[..]) {
             Some(u) => match u.dep {
                 Some(dep) => {
                     mark_qual(&u);
-                    self.check_ref(dep, m[..], x[..], span);
+                    if !copy {
+                        self.check_ref(dep, m[..], x[..], span);
+                    }
                     // The key, by the module's own name (milestone W's `cmp`).
                     let key = self.mods.item_key(dep, x[..]);
                     return self.intern(key[..]);
                 }
-                None => self.broken.push(text),
+                None => {
+                    let key = self.refused(m[..], text[..]);
+                    self.broken.push(format(key));
+                    return self.intern(key[..]);
+                }
             },
             None => {
-                if !self.is_broken(text[..]) {
+                if !copy && !self.is_broken(text[..]) {
                     if self.local_shadow(m[..]) {
                         // `use ops;` would bring in the program's own
                         // `ops.kl`, not the embedded library (milestone I).
@@ -1162,6 +1519,7 @@ impl Merger {
                     let at = Span.new(span.lo as i64, span.lo as i64 + key.len);
                     let k = self.intern(key[..]);
                     let k2 = self.path(k, at, "type");
+                    self.keep_base(t, head[..], k2);
                     let whole = format(self.sy.text(k2), ".", rest[d2 + 1..]);
                     let kw = self.intern(whole[..]);
                     self.tree.types[t].kind = TypeKind.Name(kw);
@@ -1172,7 +1530,19 @@ impl Merger {
             }
         }
         let k = self.path(n, span, "type");
+        if d >= 0 {
+            self.keep_base(t, text[..d], k);
+        }
         self.tree.types[t].kind = TypeKind.Name(k);
+    }
+
+    /// The type `t`, written `head.Type...`, names the item keyed `key` (`Modules.bases`).
+    fn keep_base(var self, t: i64, head: str, key: i64) {
+        let k = self.sy.text(key);
+        let d = symtab.mod_end(k);
+        if d >= 0 && !internal(k) && k[..d] != head {
+            self.mods.bases.insert(t, k.len);
+        }
     }
 
     /// The enums and structs a pattern names (`m.E.V`, `m.P { .. }`), at any
@@ -1420,7 +1790,13 @@ impl Merger {
             ExprKind.Char(_) => {}
             ExprKind.Bool(_) => {}
             ExprKind.Str(_) => {}
-            ExprKind.Name(_) => {}
+            // (With a `.` only where the parser put an `impl`'s type `m.T` for `Self`: `Self.new()`.)
+            ExprKind.Name(n) => {
+                let k = self.path(n, x.span, "name");
+                if k != n {
+                    self.tree.exprs.set(e, ast.Expr { kind: ExprKind.Name(k), span: x.span });
+                }
+            }
             ExprKind.Null => {}
             ExprKind.Continue(_) => {}
             ExprKind.Unit => {}
@@ -1441,7 +1817,10 @@ impl Merger {
                         self.check_ref(dep, m[..], fname[..], f.span);
                         key = self.mods.item_key(dep, fname[..]);
                     }
-                    None => self.broken.push(format(key)),
+                    None => {
+                        key = self.refused(m[..], key[..]);
+                        self.broken.push(format(key));
+                    }
                 }
                 let k = self.intern(key[..]);
                 self.tree.exprs.set(e, ast.Expr { kind: ExprKind.Name(k), span: b.span.to(f.span) });

@@ -1,0 +1,87 @@
+// `wait q within T ms|s [else ...]` (HQ2): the oldest event, or a timeout,
+// never before its time.
+use os;
+
+struct Event { n: u32, at: u32 }
+
+shared queue events: [4]Event;
+shared queue never: [2]u8;
+shared var on: bool = false;
+var n: u32 = 0;
+
+every 5 ms {
+    if on {
+        n += 1;
+        events.push(Event { n: n, at: n * 5 });
+    }
+    // (For klc's rule: a handler may push to it.)
+    if n > 1000000 { never.push(1); }
+}
+
+fn first() -> u32 {
+    let e = wait events within 2 s else { return 0 };
+    e.n
+}
+
+fn give_up() -> i64 {
+    for i in 0..10 {
+        let b = wait never within 1 ms else {
+            if i < 3 { continue; }
+            break;
+        };
+        return b as i64;
+    }
+    -1
+}
+
+// At least `ms` pass, and not very many more.
+fn takes(ms: u64) -> bool {
+    let start = now();
+    let r = wait never within ms ms;
+    let took = now() - start;
+    r.is_none() && took + 1 >= ms && took < ms + 1000
+}
+
+fn main() {
+    // The time is up: 0, negative, shorter than a tick, longer; `s`; any integer type.
+    print((wait never within 0 ms).is_none(), " ", (wait never within -5 ms).is_none(), " ", takes(2), " ", takes(23), "\n");
+    let t: u8 = 1;
+    let small: i16 = -300;
+    print((wait events within t ms).is_none(), " ", (wait events within small s).is_none(), "\n");
+    print(give_up(), "\n");
+    // `else` with a value, and without one.
+    print(wait never within 1 ms else { 9 }, "\n");
+    var late = 0;
+    wait never within 1 ms else { late += 1; };
+    print(late, "\n");
+
+    on = true;
+    print(first() >= 1, "\n");
+    if let Some(e) = wait events within 1 s { print(e.at == e.n * 5, "\n"); }
+    let Some(e) = (wait events within u64.MAX s) else { panic("no") };
+    let f = wait events within i64.MAX ms else { panic("no") };
+    print(f.n > e.n, "\n");
+    on = false;
+    while events.pop().is_some() {}
+    // One is there already: no waiting.
+    events.push(Event { n: 77, at: 0 });
+    print((wait events within 0 ms).unwrap().n, " ", events.len, "\n");
+    // The time may come from a queue, the waited one too.
+    never.push(3);
+    never.push(8);
+    print((wait never within never.pop().unwrap_or(5) ms).unwrap(), " ", (wait never within never.pop().unwrap_or(5) ms else { 0 }), "\n");
+}
+
+fn now() -> u64 { os.now_ms() }
+
+// targets: x86 linux
+// out: true true true true
+// out: true true
+// out: -1
+// out: 9
+// out: 1
+// out: true
+// out: true
+// out: true
+// out: 77 0
+// out: 8 0

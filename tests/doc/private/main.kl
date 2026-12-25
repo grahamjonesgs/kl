@@ -1,0 +1,8 @@
+//! `klc doc` and private fields (PF2, SELF_HOSTING_PLAN §155): a field without `pub` is left out,
+//! and the declaration says so; `--private` shows them all, `pub` before those that have it.
+//
+use shapes;
+
+fn main() {
+    print(shapes.Circle.new(1, 2).radius(), "\n");
+}

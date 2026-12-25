@@ -36,8 +36,8 @@ impl Pos {
 
 /// Why a type can't cross to C, and the help.
 pub struct Problem {
-    why: String,
-    help: String,
+    pub why: String,
+    pub help: String,
 }
 
 fn no(why: String, help: String) -> Option<Problem> {
@@ -226,8 +226,8 @@ pub fn in_list(name: str, list: []const str) -> bool {
     false
 }
 
-pub fn runtime_libc() -> [46]str {
-    ["atexit", "calloc", "clock_gettime", "clock_nanosleep", "__errno_location", "_exit", "exit", "fflush", "fputc", "free", "fwrite", "getenv", "getrlimit", "ioctl", "malloc", "memcpy", "memmove", "memset", "memcmp", "nanosleep", "open", "realloc", "setitimer", "sigaction", "sigaddset", "sigdelset", "sigemptyset", "sigismember", "sigprocmask", "sigsuspend", "snprintf", "stderr", "stdout", "strcmp", "strcspn", "posix_memalign", "strerror", "strlen", "strncmp", "strtoull", "syscall", "timer_create", "timer_settime", "write", "__heap_end", "_stack_top"]
+pub fn runtime_libc() -> [49]str {
+    ["atexit", "calloc", "clock_gettime", "clock_nanosleep", "__errno_location", "_exit", "exit", "fflush", "fputc", "free", "fwrite", "getenv", "getrlimit", "ioctl", "malloc", "memcpy", "memmove", "memset", "memcmp", "nanosleep", "open", "pthread_kill", "pthread_self", "realloc", "setitimer", "sigaction", "sigaddset", "sigdelset", "sigemptyset", "sigismember", "sigprocmask", "sigsuspend", "snprintf", "stderr", "stdout", "strcmp", "strcspn", "posix_memalign", "pselect", "strerror", "strlen", "strncmp", "strtoull", "syscall", "timer_create", "timer_settime", "write", "__heap_end", "_stack_top"]
 }
 
 pub fn process_libc() -> [34]str {
@@ -235,9 +235,10 @@ pub fn process_libc() -> [34]str {
 }
 
 /// What the runtime calls on macOS besides `runtime_libc` (klrt.c's `__APPLE__` parts and what
-/// clang makes of them; Linux's names stay refused there).
-pub fn macos_libc() -> [12]str {
-    ["__error", "__stack_chk_fail", "__stack_chk_guard", "__stderrp", "__stdoutp", "_tlv_bootstrap", "bzero", "getpid", "mmap", "pthread_main_np", "pthread_threadid_np", "read"]
+/// clang makes of them; Linux's names stay refused there), and what Apple's clang makes of Kl code:
+/// `memset_pattern16` of a loop that fills 2, 4, 8 or 16-byte elements, `__exp10` of 10.0's `powf`.
+pub fn macos_libc() -> [14]str {
+    ["__error", "__exp10", "__stack_chk_fail", "__stack_chk_guard", "__stderrp", "__stdoutp", "_tlv_bootstrap", "bzero", "getpid", "memset_pattern16", "mmap", "pthread_main_np", "pthread_threadid_np", "read"]
 }
 
 /// The same besides `process_libc`, in a program that loads one of the process family.
@@ -255,6 +256,14 @@ pub fn f64_libm() -> [25]str {
 
 pub fn f64_runtime(name: str) -> bool {
     in_list(name, f64_libm()[..]) || (starts_with(name, "__") && contains(name, "df"))
+}
+
+/// A function clang calls for klc's own code though neither the IR nor klrt.c names it: from -O1 on,
+/// `memcmp(..) == 0` (`==` on strings, slices, structs) is `bcmp` with glibc and musl, and
+/// KlaussCPU's atomic operations are compiler-rt's `__sync_*`. Refused at every target, as
+/// `runtime_libc`. (Listed from the objects' undefined symbols: SELF_HOSTING_PLAN §157.9.)
+pub fn clang_calls(name: str) -> bool {
+    name == "bcmp" || starts_with(name, "__sync_")
 }
 
 pub fn c_variadic() -> [28]str {

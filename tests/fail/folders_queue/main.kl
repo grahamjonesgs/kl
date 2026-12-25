@@ -1,0 +1,22 @@
+// What the messages about a queue and a shared struct of a module in a folder tell to write is this
+// file's word for the module (`recv`), not its path (int21, SELF_HOSTING_PLAN §164).
+use net.rx as recv;
+
+fn main() {
+    let q = recv.events;
+    recv.events.push;
+    recv.events.len();
+    wait until recv.events;
+    critical { let e = wait recv.events; }
+    wait recv.own;
+}
+
+// error: main.kl:6:13: error: the queue `net.rx.events` isn't a value
+// error: = note: what a queue does: `recv.events.push(e)`, `recv.events.pop()`, `recv.events.len`, `recv.events.lost` and `wait recv.events`
+// error: main.kl:7:17: error: `push` of the queue `net.rx.events` must be called: `recv.events.push(e)`
+// error: main.kl:8:17: error: `len` isn't called: `recv.events.len`
+// error: main.kl:9:16: error: `wait until` doesn't wait for a queue's events, and `net.rx.events` is a queue
+// error: = help: write `wait recv.events`: it takes the oldest event, and waits until there is one
+// error: main.kl:10:24: error: this `wait` can never end: interrupts are off inside `critical`, so nothing can arrive in `net.rx.events`
+// error: = note: `recv.events.pop()` takes an event without waiting
+// error: main.kl:11:15: error: the variable `own` is private to module `net.rx`

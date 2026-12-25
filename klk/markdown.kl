@@ -254,9 +254,9 @@ fn block(kind: i64) -> Block {
 pub struct CodeBlock {
     /// The info string (` ```kl no_run ` gives `kl no_run`).
     info: String,
-    text: String,
+    pub text: String,
     /// The line of its first line of code, 0-based, in the document.
-    line: i64,
+    pub line: i64,
 }
 
 /// Is `w` one of the words of an info string after the language that `klc test --doc` knows
@@ -1402,9 +1402,9 @@ pub fn class_name(c: i64) -> str {
 
 /// One piece of Kl source: its class and its bytes `lo..hi`.
 pub struct Tok {
-    class: i64,
-    lo: i64,
-    hi: i64,
+    pub class: i64,
+    pub lo: i64,
+    pub hi: i64,
 }
 
 // The words the guide's page colours (tools/build-guide-html.py's KEYWORDS), by class.

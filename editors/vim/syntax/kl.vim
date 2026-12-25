@@ -97,21 +97,28 @@ syn match klCall     "\<[a-z_]\w*\ze\s*\.\s*<[^()]*>\s*("
 syn match klCall     "\.\s*\zs[a-z_]\w*\ze\s*\.\s*<[^()]*>\s*("
 
 " Contextual words (only highlighted where they are syntax)
-syn match klContext "\<shared\ze\s\+var\>"
+syn match klContext "\<shared\ze\s\+\(var\|queue\)\>"
+syn match klContext "\<\(shared\s\+\)\@<=queue\ze\s\+\h"
 " Milestone J: `move` before a closure's `|` or `||` (a value named `move` before `|`
 " is coloured so too: no pattern tells them apart)
 syn match klContext "\<move\ze\s*|"
 syn match klContext "\<wait\ze\s\+until\>"
+" `wait QUEUE` (a name follows, not an operator's word)
+syn match klContext "\<wait\ze\s\+\(\(until\|change\|as\|in\|else\|within\|ms\|s\)\>\)\@!\h"
 syn match klContext "\<\(wait\s\+\)\@<=until\>"
 syn match klContext "\<every\ze\s\+[0-9]"
 syn match klContext "\<\(every\s\+[0-9][0-9_]*\s*\)\@<=m\?s\>"
 syn match klContext "\<critical\ze\s*{"
 syn match klContext "\<use\ze\s\+\h"
+" Folders (MF1): `use super.util;`, `use super.super.geo.shapes;` (`super` a word only there)
+syn match klContext "\(\<use\s\+\)\@<=\(super\s*\.\s*\)\+"
 " P8b: `part NAME;` and `part of NAME;`, words only there (at a line's start)
 syn match klContext "^\s*\zspart\ze\s\+\h\w*\s*;"
 syn match klContext "^\s*\zspart\ze\s\+of\s\+\h\w*\s*;"
 syn match klContext "^\s*part\s\+\zsof\ze\s\+\h\w*\s*;"
 syn match klContext "\<pub\ze\s\+\(fn\|struct\|enum\|union\|let\|var\|shared\|extern\|export\|unsafe\|trait\)\>"
+" pub before a struct's or union's field (PF1): `pub x: i64` (a field named pub, `pub: i64`, is plain)
+syn match klContext "\<pub\ze\s\+\h\w*\s*:"
 " impl Type { ... }: a type's methods; self, a method's receiver; a
 " generic impl<T> Type<T> (milestone U)
 syn match klContext "\<impl\ze\s\+\h"

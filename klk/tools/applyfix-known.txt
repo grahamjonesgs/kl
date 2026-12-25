@@ -8,3 +8,4 @@ tests/lsp/sites/impl_items.kl	add the missing type	still	the item goes at the im
 tests/fail/lifetimes_static_bound_t08.kl	write `'static` for `'b`	still	a chain: `fn g<'b: 'static, 'a: 'b>` becomes `fn g<'a: 'static>`, the same error on `'a`, which the same fix then removes
 tests/fail/lt2x_c08_marked_field.kl	remove the mark	scope	`struct H<'a> { b: box dyn Show + 'a }` holds no view, but `+ 'a` in a field is a use of the mark: deleting the mark leaves `'a` undeclared. The fix would have to delete the `+ 'a` too (the field type's bound lifetime is not in the AST), so it stays; the error is the ordinary "isn't declared"
 tests/lsp/sites/parse.kl	remove the mark	scope	the same: a marked struct whose field has `+ 'a`
+tests/fail/folders_fixes/main.kl	add the missing constant	syntax	a placeholder on purpose, as gtraits_decl.kl's: `let FIRST: m.Kind;` asks for its value

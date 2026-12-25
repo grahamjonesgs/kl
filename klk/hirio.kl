@@ -39,34 +39,34 @@ use dumphir;
 
 /// A `file` line: a source file of the program.
 pub struct FileRec {
-    base: i64,
-    len: i64,
-    fnv: u64,
-    path: String,
+    pub base: i64,
+    pub len: i64,
+    pub fnv: u64,
+    pub path: String,
 }
 
 pub struct Dump {
     /// `B`, `C` or `D`.
-    at: String,
-    target: String,
-    mmio: String,
-    test: bool,
-    lib: bool,
-    files: [dyn]FileRec,
+    pub at: String,
+    pub target: String,
+    pub mmio: String,
+    pub test: bool,
+    pub lib: bool,
+    pub files: [dyn]FileRec,
     /// Whether the hook was reached (else no program: `hook X not reached`).
-    reached: bool,
+    pub reached: bool,
     /// `at-hook diagnostics N`.
-    at_diags: i64,
-    prog: Program,
-    f8_on: bool,
+    pub at_diags: i64,
+    pub prog: Program,
+    pub f8_on: bool,
     /// `inst_regions`' count (the regions themselves are SH5's records,
     /// left out of the dump).
-    inst_regions: i64,
+    pub inst_regions: i64,
     /// `proj-count`: the parameters `Traits.proj_index` has seen (klk's
     /// `Tys.proj_seen`, kept at 0 so that klk's index rebuilds itself).
-    proj_count: i64,
+    pub proj_count: i64,
     /// The lines after the program, as they are.
-    tail: [dyn]String,
+    pub tail: [dyn]String,
 }
 
 // ---- names of the enums the dump prints in the `{:?}` form ------------------------
@@ -498,7 +498,7 @@ impl Pw {
             ExprKind.RegCompound(_, _, _) => self.w_reg_compound(o, k),
             ExprKind.RegWait(_) => self.w_reg_wait(o, k),
             ExprKind.Field(_, _) => self.w_field(o, k),
-            ExprKind.Slice(_, _, _, _) => self.w_slice(o, k),
+            ExprKind.Slice(_, _) => self.w_slice(o, k),
             ExprKind.If(_, _, _) => self.w_if(o, k),
             ExprKind.While(_, _) => self.w_while(o, k),
             ExprKind.Loop(_) => self.w_loop(o, k),
@@ -745,11 +745,12 @@ impl Pw {
 
     /// `Slice`.
     fn w_slice(self, o: *String, k: ExprKind) {
-        let ExprKind.Slice(x, lo, hi, incl) = k else { return };
-        append(o, " ", incl);
+        let ExprKind.Slice(x, bs) = k else { return };
+        let r = self.h.bounds[bs];
+        append(o, " ", r.inclusive);
         self.sub(o, x);
-        self.opt(o, lo);
-        self.opt(o, hi);
+        self.opt(o, r.lo);
+        self.opt(o, r.hi);
     }
 
     /// `If`.
@@ -1885,10 +1886,10 @@ fn wprog_rest(o: *String, d: *const Dump) {
         append(o, "(", p.drop_hidden[i].base, ", ", p.drop_hidden[i].hidden, ")");
     }
     append(o, "]\n");
-    // (The program's source texts, by length and digest.)
-    for x in p.texts.iter() {
-        append(o, "text ", x.base, " len ", x.text.len, " fnv ");
-        textfmt.hex16(o, textfmt.fnv(x.text[..]));
+    // (The program's source texts, by length and digest, as its `file` lines.)
+    for x in d.files.iter() {
+        append(o, "text ", x.base, " len ", x.len, " fnv ");
+        textfmt.hex16(o, x.fnv);
         append(o, "\n");
     }
     append(o, "may_grow [");

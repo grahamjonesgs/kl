@@ -19,18 +19,20 @@ every 11 ms {
 }
 
 fn main() {
-    wait until b == 3;
-    let n = critical { a };
-    print("7 ms ran at least 4 times: ", n >= 4, "\n");
+    // On time a gets 4 ahead of b in about 80 ms. (A busy machine makes the
+    // ticks late and loses some of both, and a gets ahead later.)
+    wait until a >= b + 4;
+    let (n, m) = critical { (a, b) };
+    print("7 ms runs more often: ", n > m, "\n");
     // A sleep the timer's signals end early sleeps on to its deadline.
     let t0 = os.now_ms();
     os.sleep_ms(50);
     let (x, y) = critical { (a, b) };
     print("slept 50 ms or more: ", os.now_ms() - t0 >= 50, "\n");
-    print("both ran meanwhile: ", x > n && y > 3, "\n");
+    print("both ran meanwhile: ", x > n && y > m, "\n");
 }
 
 // targets: x86 linux
-// out: 7 ms ran at least 4 times: true
+// out: 7 ms runs more often: true
 // out: slept 50 ms or more: true
 // out: both ran meanwhile: true

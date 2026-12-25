@@ -3,7 +3,7 @@
 use shapes;
 
 #[derive(PartialOrd, Ord)]
-pub struct Point { x: i64, y: i64 }
+pub struct Point { pub x: i64, pub y: i64 }
 
 impl shapes.Shape for Point {
     fn area(self) -> i64 {
@@ -11,7 +11,7 @@ impl shapes.Shape for Point {
     }
 }
 
-pub struct Wrap<T> { t: T }
+pub struct Wrap<T> { pub t: T }
 
 impl<T: shapes.Shape> shapes.Shape for Wrap<T> {
     fn area(self) -> i64 {

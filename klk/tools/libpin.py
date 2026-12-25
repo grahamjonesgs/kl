@@ -12,8 +12,8 @@ refuses to run for a `klc` built with another library.
   libpin.py          write klk/libtext.kl from lib/ and runtime/klrt.c
   libpin.py --check  exit 1 if klk/libtext.kl isn't current, or a lib/*.kl isn't embedded
 
-The files are klk/modules.kl's LIBRARY_NAMES (read from it: the SH6h review's m2), the prelude and
-lib/slice.kl (check_lib's list), in that order.
+The files are klk/modules.kl's LIBRARY_NAMES (read from it: the SH6h review's m2), the prelude,
+lib/slice.kl and lib/queue.kl, in that order.
 """
 import os, re, sys
 
@@ -21,7 +21,7 @@ REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 
 
 def names():
-    """modules.kl's LIBRARY_NAMES, the prelude and lib/slice.kl (check_lib's list)."""
+    """modules.kl's LIBRARY_NAMES, the prelude, lib/slice.kl and lib/queue.kl."""
     src = open(os.path.join(REPO, "klk", "modules.kl")).read()
     m = re.search(r'^pub let LIBRARY_NAMES: \[(\d+)\]str = \[([^\]]*)\];$', src, re.M)
     if not m:
@@ -29,7 +29,7 @@ def names():
     got = re.findall(r'"([a-z0-9_]+)"', m.group(2))
     if not got or len(got) != int(m.group(1)) or len(got) != len(m.group(2).split(',')):
         sys.exit("libpin.py: can't read klk/modules.kl's LIBRARY_NAMES")
-    return got + ["prelude", "slice"]
+    return got + ["prelude", "slice", "queue"]
 
 
 NAMES = names()

@@ -1,0 +1,40 @@
+// Two modules of one last name need `as` (SELF_HOSTING_PLAN §149); so does a module named like
+// something of the file's. One module twice under one name is a slip, by whatever path.
+use geo.util;
+use net.util;
+use net.util.{send};
+use util as util;
+use geo.shapes;
+use geo.shapes;
+use geo.shapes.{Rect};
+use geo.shapes as Rect;
+use geo.shapes as None;
+use geo.maths;
+use geo.maths as plane;
+
+fn maths() {}
+
+fn main() {
+    let plane = 1;
+    print(util.one(), send(), plane, "\n");
+}
+
+// error: main.kl:4:5: error: two modules used here are called `util`: `geo.util` and `net.util`
+// error: = help: give one another name: `use net.util as net_util;`
+// error: main.kl:5:5: error: two modules used here are called `util`: `geo.util` and `net.util`
+// error: = help: give one another name (`use net.util as net_util;`) and write its items `net_util.x`: a `use` with a list names its module too
+// error: main.kl:6:5: error: two modules used here are called `util`: `geo.util` and `util`
+// error: = help: give one another name: `use util as util2;`
+// error: main.kl:8:5: error: `use geo.shapes;` appears twice
+// error: main.kl:10:19: error: module `Rect` has the same name as `geo.shapes.Rect`, which `use geo.shapes.{Rect}` brings in as `Rect`
+// error: = note: `Rect.x` must mean one thing: an item of module `Rect`
+// error: = help: leave `Rect` out of the list and write `shapes.Rect`
+// error: main.kl:11:19: error: a module can't be named `None`: it is a variant of the built-in `Option`
+// error: = help: pick another name after `as`
+// error: main.kl:12:9: error: module `maths` has the same name as a function of this module
+// error: = note: `maths.x` must mean one thing: an item of module `maths`
+// error: = help: rename the function, or give the module another name in this file: `use geo.maths as maths_mod;`
+// error: main.kl:18:9: error: `plane` is the name of a module this file uses, so it can't name a local variable
+// error: = note: `plane.x` must mean one thing: an item of module `plane`
+// error: = help: rename the variable
+// error: geo/shapes.kl:2:5: error: `use super.geo.maths;` appears twice

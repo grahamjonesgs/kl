@@ -12,8 +12,8 @@
 //!
 //! Main items: `new_file` (a new file of a random name; also klfmt.kl's), `File`, `create`,
 //! `choose` (the directory: klk's `--spill-dir`,
-//! the output's directory, $TMPDIR, the current directory), `give_back`
-//! (returns freed pages to the OS); `put`, `out`, `say` and `to_stdout` write a
+//! the output's directory, $TMPDIR, the current directory), `give_back` and `give_back_table`
+//! (return freed pages to the OS); `put`, `out`, `say` and `to_stdout` write a
 //! command's output (a failed write, as to a closed pipe, ends klk with exit 1).
 //!
 //! Relies on: os, c, process, child. Called from lower.kl (`Ir`), pipeline.kl, main.kl
@@ -42,10 +42,10 @@ let MADV_DONTNEED: i32 = 4;
 /// Gives the whole pages inside the `n` bytes at `addr` back to the
 /// system (SHM1, ast.kl `Exprs`: a block about to be freed, which the C
 /// library may keep: glibc keeps one under its mmap threshold, and that
-/// threshold rises as klk frees large blocks). They read as zeros after;
-/// nothing reads them before the block is freed. A failure only keeps
-/// the memory.
-pub fn give_back(addr: u64, n: i64) {
+/// threshold rises as klk frees large blocks). On Linux they read as zeros
+/// after; on macOS the call is only a hint, and may save nothing. Nothing
+/// reads them before the block is freed. A failure only keeps the memory.
+fn give_back(addr: u64, n: i64) {
     let pg = unsafe { getpagesize() } as u64;
     if pg == 0 || n <= 0 {
         return;
@@ -54,6 +54,13 @@ pub fn give_back(addr: u64, n: i64) {
     let hi = (addr + n as u64) / pg * pg;
     if hi > lo {
         let _ = unsafe { madvise(lo as *raw u8, hi - lo, MADV_DONTNEED) };
+    }
+}
+
+/// `give_back` for a table about to be freed (its elements own nothing, so freeing it reads none).
+pub fn give_back_table<T: Copy>(v: []const T) {
+    if v.len > 0 {
+        give_back(&v[0] as u64, v.len * size_of(T));
     }
 }
 

@@ -1,0 +1,28 @@
+// A module in a folder that isn't there (SELF_HOSTING_PLAN §149): the file looked for, and what
+// may have been meant: a name near it, the folder of another spelling, an item of the module the
+// path starts with (a library's, a file's). A folder isn't a module. `super.` stops at `/`, and a
+// part in a folder names its module with the folder.
+use geo.shapse;
+use goe.shapes;
+use nothing.here;
+use geo;
+use random.seed;
+use geo.shapes.Rect;
+use geo.shapes.area as far;
+use net.sender;
+use geo.shapes_more;
+use super.super.super.super.super.super.super.super.super.super.super.super.super.super.super.super.super.super.super.super.super.super.super.super.x;
+
+fn main() {}
+
+// error: = help: did you mean `geo.shapes`?
+// error: = help: did you mean `geo.shapes`?
+// error: = note: `geo` is a folder: name a module in it: `use geo.shapes;`, `use geo.shapes_more;`
+// error: = help: `seed` is an item of module `random`: write `use random.{seed};`
+// error: = help: `Rect` is an item of module `geo.shapes`: write `use geo.shapes.{Rect};`
+// error: = help: `area` is an item of module `geo.shapes`: write `use geo.shapes.{area};`
+// error: main.kl:13:5: error: `geo.shapes_more` is a part of module `geo.shapes`, not a module: it can't be used on its own
+// error: = help: write `use geo.shapes;`: a part's items are its module's
+// error: main.kl:14:5: error: `super.super.super.super.super.super.super.super.super.super.super.super.super.super.super.super.super.super.super.super.super.super.super.super.x` goes up past the top folder, `/`
+// error: = note: klc's built-in libraries are: `board`, `display`, `uart`, `fmt`, `text`, `random`, `c`, `os`, `cpu`, `atomic`, `hash`, `collections`, `process`, `ascii`, `fs`, `child`, `iter`, `fixed`, `ops`, `num`, `cmp`
+// error: = help: did you mean `super.util`?

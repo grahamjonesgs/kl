@@ -1,0 +1,61 @@
+// R1: the quick fixes put an assignment in `critical` where it stands: in
+// a statement after a comment, after `defer`, in a `match` arm, on several
+// lines, with parentheses the value ends in; no fix wraps a wait.
+
+shared var x: u32 = 0;
+shared var a: [2]f64 = [0.0; 2];
+every 1 ms { x += 1; a[0] = 1.0; }
+fn main() {
+    // a comment
+    x *= 2;
+    defer x *= 3;
+    x += ")".len as u32;
+    x = (x + (1 /* ) */));
+    match x { 1 => x <<= 1, _ => {} }
+    a = [
+        a[1],
+        2.0,
+    ];
+    x += (1); // a tail
+    x *= { wait until x > 3; 2 };
+    let y = || x *= 5;
+    y();
+}
+
+// error: shared_updates_fixes.kl:10:5: error: `x *= 2` can lose an update: the `every` handler writes `x` too
+// error: shared_updates_fixes.kl:7:14: note: the handler writes it here
+// error: = note: it is a read, a change and a write, and the handler can run in between
+// error: = help: do it with the handler held off: `critical { x *= 2; }`
+// error: shared_updates_fixes.kl:11:11: error: `x *= 3` can lose an update: the `every` handler writes `x` too
+// error: shared_updates_fixes.kl:7:14: note: the handler writes it here
+// error: = note: it is a read, a change and a write, and the handler can run in between
+// error: = help: do it with the handler held off: `critical { x *= 3; }`
+// error: shared_updates_fixes.kl:12:5: error: `x += ")".len as u32` can lose an update: the `every` handler writes `x` too
+// error: shared_updates_fixes.kl:7:14: note: the handler writes it here
+// error: = note: it is a read, a change and a write, and the handler can run in between
+// error: = help: use the atomic operation: `x.fetch_add(")".len as u32);`
+// error: shared_updates_fixes.kl:13:5: error: `x = ...` can lose an update: the value reads `x`, and the `every` handler writes it too
+// error: shared_updates_fixes.kl:7:14: note: the handler writes it here
+// error: = note: it is a read, a change and a write, and the handler can run in between
+// error: = help: do it with the handler held off: `critical { x = (x + (1 /* ) */)); }`
+// error: shared_updates_fixes.kl:14:20: error: `x <<= 1` can lose an update: the `every` handler writes `x` too
+// error: shared_updates_fixes.kl:7:14: note: the handler writes it here
+// error: = note: it is a read, a change and a write, and the handler can run in between
+// error: = help: do it with the handler held off: `critical { x <<= 1; }`
+// error: shared_updates_fixes.kl:15:5: error: `a = ...` can lose an update: the value reads `a[1]`, and the `every` handler writes `a` too
+// error: shared_updates_fixes.kl:7:22: note: the handler writes it here
+// error: = note: it is a read, a change and a write, and the handler can run in between
+// error: = help: do it with the handler held off: `critical { a = ...; }`
+// error: shared_updates_fixes.kl:19:5: error: `x += (1)` can lose an update: the `every` handler writes `x` too
+// error: shared_updates_fixes.kl:7:14: note: the handler writes it here
+// error: = note: it is a read, a change and a write, and the handler can run in between
+// error: = help: use the atomic operation: `x.fetch_add((1));`
+// error: shared_updates_fixes.kl:20:5: error: `x *= { wait until x > 3; 2 }` can lose an update: the `every` handler writes `x` too
+// error: shared_updates_fixes.kl:7:14: note: the handler writes it here
+// error: = note: it is a read, a change and a write, and the handler can run in between
+// error: = help: the value waits, which `critical` can't: read it into a local first (`let v = ...;`), then `critical { x *= v; }`
+// error: shared_updates_fixes.kl:21:16: error: `x *= 5` can lose an update: the `every` handler writes `x` too
+// error: shared_updates_fixes.kl:7:14: note: the handler writes it here
+// error: = note: it is a read, a change and a write, and the handler can run in between
+// error: shared_updates_fixes.kl:22:5: note: `{closure@shared_updates_fixes.kl:21:13}` is called from the main program here, outside `critical`
+// error: = help: do it with the handler held off: `critical { x *= 5; }`

@@ -1,0 +1,28 @@
+//! Events of the receiver, kept in a folder.
+
+/// One event.
+pub struct Ev { n: u32, kind: Kind }
+
+pub enum Kind { Even, Odd }
+
+/// What came in.
+pub shared queue events: [4]Ev;
+shared queue own: [2]u32;
+
+/// The last pair, whole.
+pub struct Pair { lo: u32, hi: u32 }
+pub shared var last: Pair = Pair { lo: 0, hi: 0 };
+
+var n: u32 = 0;
+
+/// For the program's `every`.
+pub fn tick() {
+    n += 1;
+    events.push(Ev { n: n, kind: if n % 2 == 0 { Kind.Even } else { Kind.Odd } });
+    own.push(n);
+    last = Pair { lo: n, hi: n };
+}
+
+pub fn first() -> u32 {
+    wait own
+}

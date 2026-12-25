@@ -1048,18 +1048,18 @@ pub struct Linted {
     /// skipped file, left out; one at deny an error), then from `from` on what the lint pass
     /// adds: under `attributes no` each lint attribute's error, and the rules' diagnostics shown
     /// (each `Diag.lint` its lintnames.kl index; one at deny an error).
-    diags: [dyn]Diag,
-    from: i64,
+    pub diags: [dyn]Diag,
+    pub from: i64,
     /// For each of `diags[from..]`: are its fixes probes, offered only when the program with
     /// their edits checks (the lint design's 2.7: `single_match`, `question_mark`'s `match`
     /// form, and `needless_var_self` on a `pub` method or one that reaches a method `--fix`
     /// leaves: the fixes of these that `--fix` doesn't apply)?
-    probes: [dyn]bool,
+    pub probes: [dyn]bool,
     /// May the program take lint attributes (its `.kllint` doesn't say `attributes no`)?
-    attributes: bool,
+    pub attributes: bool,
     /// The program's lint attributes (lint_scope.kl's `SCOPES`): the language server offers
     /// "allow on item" only where no attribute on the item or inside it would undo it.
-    scopes: [dyn]lint_scope.Scope,
+    pub scopes: [dyn]lint_scope.Scope,
 }
 
 /// The configuration and levels of the program `editor_begin` set up (None: its `.kllint` was
@@ -1078,8 +1078,8 @@ pub var CONFIG_READS: [dyn]ConfigRead = [];
 /// A `.kllint` path the language server's `config_for` looked at, and what it found there (the
 /// text it parsed, if any).
 pub struct ConfigRead {
-    path: String,
-    got: paths.Read,
+    pub path: String,
+    pub got: paths.Read,
 }
 
 /// L2: before the language server analyses the program at `path`: its configuration read as

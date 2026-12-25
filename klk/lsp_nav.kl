@@ -7,7 +7,6 @@
 //! lsp_traits.kl (trait methods, operations), lsp_iter.kl (built-in iterator methods) and
 //! lsp_lifetimes.kl (lifetimes and labels).
 use diag.{Span};
-use ide;
 use ide.{Def, Use};
 use types.{Type};
 use merge;
@@ -283,12 +282,12 @@ pub fn references(a: *Analysis, uri: str, off: i64, target: str) -> Option<Json>
     }
     var spans: [dyn]Span = [];
     for u in a.index.uses.iter() {
-        if matches(&u.def, &def, family[..]) {
+        if matches(a, &u.def, &def, family[..]) {
             spans.push(u.span);
         }
     }
     for u in a.decls.iter() {
-        if matches(&u.def, &def, family[..]) {
+        if matches(a, &u.def, &def, family[..]) {
             spans.push(u.span);
         }
     }
@@ -349,12 +348,12 @@ pub fn references(a: *Analysis, uri: str, off: i64, target: str) -> Option<Json>
     Some(locations(a, out[..]))
 }
 
-fn matches(d: *const Def, def: *const Def, family: []const Def) -> bool {
-    if ide.def_eq(d, def) {
+fn matches(a: *const Analysis, d: *const Def, def: *const Def, family: []const Def) -> bool {
+    if lsp_common.same_decl(a, d, def) {
         return true;
     }
     for f in family.iter() {
-        if ide.def_eq(d, f) {
+        if lsp_common.same_decl(a, d, f) {
             return true;
         }
     }

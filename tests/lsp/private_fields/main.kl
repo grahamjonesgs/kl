@@ -1,0 +1,33 @@
+// Private fields in the editor (PF2, SELF_HOSTING_PLAN §155): tests/lsp/sessions/private_fields.log.
+//
+use geo;
+use geo.{Circle};
+use process;
+
+fn lit() -> Circle {
+    Circle { x: 1, r: 2 }
+}
+
+fn read(c: *const Circle) -> i64 {
+    c.x + c.r
+}
+
+fn match_it(c: Circle) -> i64 {
+    let Circle { x } = c;
+    let geo.Pair { a, b } = geo.pair(1, 2);
+    x + a
+}
+
+fn library(e: process.ExitStatus) {
+    print(e.raw, "\n");
+}
+
+fn main() {
+    let c = Circle.new(1, 2);
+    let l = geo.line();
+    let b = geo.box2();
+    print(l.to, l.tag.n, b.h, "\n");
+    let p = geo.pair(1, 2);
+    let q = geo.Box2 { w: 1 };
+    print(p.b, c.radius(), "\n");
+}

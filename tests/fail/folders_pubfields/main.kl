@@ -1,0 +1,16 @@
+//
+// Private fields (SELF_HOSTING_PLAN §148) across folders: the module is named by its path, and the
+// function to call as this file writes it.
+use geo.shapes as sh;
+
+fn main() {
+    let r = sh.Rect { w: 1, h: 2 };
+    let q = sh.Rect.square(3);
+    print(r.h, q.w, sh.depth);
+}
+
+// error: main.kl:7:13: error: `geo.shapes.Rect` can't be built here: its field `w` is private to module `geo.shapes`
+// error: = help: call a function of `geo.shapes` that makes one: `sh.Rect.square`
+// error: main.kl:9:18: error: the field `w` of `geo.shapes.Rect` is private to module `geo.shapes`
+// error: shapes.kl:3:19: note: `w` is declared here, without `pub`
+// error: shapes.kl:9:36: error: the field `z` of `net.m.Deep` is private to module `net.m`

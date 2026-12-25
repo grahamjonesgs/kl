@@ -2,7 +2,7 @@
 // and by another module.
 
 pub struct Stack<T> {
-    items: [dyn]T,
+    pub items: [dyn]T,
 }
 
 impl<T> Stack<T> {

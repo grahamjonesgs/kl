@@ -1,0 +1,31 @@
+// Private fields and renames (PF2, SELF_HOSTING_PLAN §155): names that a private field of another
+// module's type doesn't take, `Self` in a qualified type's impl.
+//
+use geo;
+
+trait Measure {
+    fn measure(self) -> i64;
+}
+
+impl Measure for geo.Circle {
+    fn measure(self) -> i64 {
+        self.radius() + self.x
+    }
+}
+
+trait Make {
+    fn make(k: i64) -> Self;
+}
+
+impl Make for geo.Open {
+    fn make(k: i64) -> Self {
+        Self { n: k }
+    }
+}
+
+fn main() {
+    let c = geo.Circle.new(1, 2);
+    let o = geo.Open.make(3);
+    let w = geo.words("kl");
+    print(c.measure(), " ", c.x, " ", o.n, " ", w.first, geo.rest(w), "\n");
+}

@@ -1,6 +1,6 @@
 // Private fields (PF1): in a trait's `impl` written in another module, in constants and array
 // lengths, in nested patterns; a call of a field that is no function; the help's declaration.
-// klc-env: KLC_PRIVATE_FIELDS=1
+//
 use geo;
 use geo.{Set};
 

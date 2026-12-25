@@ -355,8 +355,8 @@ insertion index (is 5) should be <= len (is 1)
 on a new `var v: [dyn]T = [];` is Rust's `Vec::with_capacity(n)`, which Kl
 doesn't have; `reserve_exact`, `shrink_to_fit`, `drain`, `split_off`,
 `dedup`, `first`, `last`, `is_empty` and `contains` aren't there either
-(`v.len == 0` is the length test). A `String` has none of these methods:
-it has `append(&s, ...)` (chapter 6).
+(`v.len == 0` is the length test). A `String` has all of these methods, as
+a `[dyn]u8`: "Strings", below, shows them.
 
 On a `[dyn]str`, `push`, `insert`, `truncate`, `clear` and `reserve` work;
 `pop`, `remove`, `swap_remove`, `extend` and `extend_from_slice` are refused
@@ -510,7 +510,40 @@ may span lines
 
 `for b in s` visits each byte as a `u8`. `s[i]` is a `u8`; `s[a..b]` is a `str`.
 `==` compares strings byte by byte. There is no concatenation operator: to
-build a string, use a `String` (chapter 6).
+build a string, use a `String` (chapter 6). `append(&s, ...)` adds the text
+of any values to it, and it has every method of a `[dyn]u8` (above), all in
+bytes:
+
+```kl
+fn main() {
+    var s: String = [];
+    s.push('a');               // one byte: "a"
+    append(&s, 'a');           // the value, as `print` writes it: "a97"
+    s.insert(0, '<');
+    s.push('>');
+    print(s, " ", s.len, " ", s.pop(), "\n");
+    s.truncate(1);             // the first byte; the room is kept
+    s.extend_from_slice("= text");
+    print(s, "\n");
+    s.clear();
+    append(&s, "é");           // two bytes
+    s.push(0xff);              // any byte may go in
+    print(s.len, " ", s[0], " ", s[2], "\n");
+}
+```
+```text output
+<a97> 5 Some(62)
+<= text
+3 195 255
+```
+
+A character literal is a number, a `u8`, so `print('A')` writes `65`;
+`print("A")` writes the letter. And a `String` or `str` is bytes: **Kl
+doesn't promise that they are UTF-8.** Nothing checks it, `push`, `s[i] =
+b`, `truncate` and `as str` can all make text that isn't (half of an `é`,
+say), and `print` writes the bytes as they are. A character outside ASCII
+is several bytes, so it isn't a character literal: add it as text,
+`append(&s, "é")`.
 
 Since a str is bytes, it goes wherever a `[]const u8` is expected (a
 String's text too), and `as str` makes bytes a str, for printing or

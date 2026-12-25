@@ -225,16 +225,17 @@ impl<'p> R9w<'p> {
             // (W4, MAJOR 2 of LT2w's built review: a writable slice of a
             // place reached through a writable item's view; then its
             // bounds are walked.)
-            ExprKind.Slice(b, lo, hi, _) => {
+            ExprKind.Slice(b, bs) => {
+                let r = self.p.hir.bounds[bs];
                 let et = self.p.hir.exprs[e].ty;
                 if writable_np(self.p, et, 0) {
                     let q = holders.r9_root(self.p, self.wps[..], b);
                     if q >= 0 {
                         self.push(e, q, true);
-                        if let Some(x) = lo {
+                        if let Some(x) = r.lo {
                             self.expr(x);
                         }
-                        if let Some(x) = hi {
+                        if let Some(x) = r.hi {
                             self.expr(x);
                         }
                         return;

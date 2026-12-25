@@ -27,8 +27,8 @@ use lintnames;
 
 /// A half-open byte range `lo..hi` in the position space of all files.
 pub struct Span {
-    lo: u32,
-    hi: u32,
+    pub lo: u32,
+    pub hi: u32,
 }
 
 impl Span {
@@ -47,24 +47,24 @@ impl Span {
 /// One source file with its line table.
 pub struct File {
     /// The path as given (or `lib/NAME.kl` for an embedded library).
-    path: String,
-    text: String,
+    pub path: String,
+    pub text: String,
     /// Where the file starts in the position space shared by all files.
-    base: i64,
+    pub base: i64,
     /// The byte offset (within the file) of the start of each line.
-    line_starts: [dyn]i64,
+    pub line_starts: [dyn]i64,
 }
 
 /// Where a position is: its file, and its 1-based line and column.
 pub struct Loc {
-    file: i64,
-    line: i64,
-    col: i64,
+    pub file: i64,
+    pub line: i64,
+    pub col: i64,
 }
 
 /// The files of one compilation: the program, then the modules it uses.
 pub struct Source {
-    files: [dyn]File,
+    pub files: [dyn]File,
 }
 
 impl Source {
@@ -88,7 +88,10 @@ impl Source {
                 line_starts.push(i + 1);
             }
         }
-        self.files.push(File { path: path, text: text, base: base, line_starts: line_starts });
+        // (`os.read_file`'s String has up to half its room unused, and the texts are held to the
+        // end: an exact copy.)
+        let exact = if text.cap - text.len > text.len / 8 { text.clone() } else { text };
+        self.files.push(File { path: path, text: exact, base: base, line_starts: line_starts });
         base
     }
 
@@ -228,39 +231,41 @@ pub fn char_count(s: str) -> i64 {
 
 /// A secondary message, pointing somewhere or not.
 pub struct Note {
-    span: Option<Span>,
-    msg: String,
+    pub span: Option<Span>,
+    pub msg: String,
 }
 
 /// One edit of a fix: replace `span` (in the position space of all files)
 /// by `text`; an empty span inserts.
 pub struct Edit {
-    span: Span,
-    text: String,
+    pub span: Span,
+    pub text: String,
 }
 
 /// A mechanical fix of a diagnostic (the language server's quick fix).
 pub struct Fix {
-    title: String,
-    edits: [dyn]Edit,
+    pub title: String,
+    pub edits: [dyn]Edit,
     /// Where the compiler makes it: the site map's key (`fix/MODULE:FUNCTION#K` or
     /// `did_you_mean/...`), which `--fixes` prints. Never shown to users.
-    site: String,
+    pub site: String,
 }
 
 /// An error or a warning. Warnings are shown but don't stop compilation.
 pub struct Diag {
-    span: Span,
-    warning: bool,
-    msg: String,
-    notes: [dyn]Note,
+    pub span: Span,
+    pub warning: bool,
+    pub msg: String,
+    pub notes: [dyn]Note,
     /// Suggestions (`= help: ...`), after the notes.
-    helps: [dyn]String,
+    pub helps: [dyn]String,
     /// The quick fixes (not rendered).
-    fixes: [dyn]Fix,
+    pub fixes: [dyn]Fix,
     /// A warning's lint: its index in lintnames.kl, or -1 (an error, an unnamed warning). Not
     /// rendered by `klc build` and the like (`klc lint` adds `= note: lint NAME (GROUP)`).
-    lint: i64,
+    pub lint: i64,
+    /// Its helps and fixes name items as the file at `span` writes them already (`RESPELL`).
+    written: bool,
 }
 
 /// One edit: `[(span, text)]`.
@@ -280,23 +285,30 @@ pub fn edit2(s1: Span, t1: String, s2: Span, t2: String) -> [dyn]Edit {
 
 impl Diag {
     pub fn error(span: Span, msg: String) -> Diag {
-        Diag { span: span, warning: false, msg: msg, notes: [], helps: [], fixes: [], lint: -1 }
+        Diag { span: span, warning: false, msg: msg, notes: [], helps: [], fixes: [], lint: -1, written: false }
     }
 
     /// A warning. (Not named `warning`: a field and a method can't share a name, §1h item 9.)
     pub fn new_warning(span: Span, msg: String) -> Diag {
-        Diag { span: span, warning: true, msg: msg, notes: [], helps: [], fixes: [], lint: -1 }
+        Diag { span: span, warning: true, msg: msg, notes: [], helps: [], fixes: [], lint: -1, written: false }
     }
 
     /// A compiler warning that is the lint `k` (lintnames.kl's constant, one of klc's own; L7):
     /// `#[allow(NAME)]` around it silences it (`Diags.push`).
     pub fn lint_warning(k: i64, span: Span, msg: String) -> Diag {
-        Diag { span: span, warning: true, msg: msg, notes: [], helps: [], fixes: [], lint: k }
+        Diag { span: span, warning: true, msg: msg, notes: [], helps: [], fixes: [], lint: k, written: false }
     }
 
     pub fn note(self: Self, span: Option<Span>, msg: String) -> Diag {
         var d = self;
         d.notes.push(Note { span: span, msg: msg });
+        d
+    }
+
+    /// This diagnostic, whose helps and fixes name items as its file writes them (`written`).
+    pub fn as_written(self: Self) -> Diag {
+        var d = self;
+        d.written = true;
         d
     }
 
@@ -530,15 +542,24 @@ pub fn repeat(out: *String, s: str, n: i64) {
 /// levels its attributes set, in order, each word (a group, `all`) spread over its lints
 /// (lintnames.kl indexes).
 pub struct LintScope {
-    lo: u32,
-    hi: u32,
-    lints: [dyn]i64,
-    levels: [dyn]i64,
+    pub lo: u32,
+    pub hi: u32,
+    pub lints: [dyn]i64,
+    pub levels: [dyn]i64,
 }
 
 /// The lint attributes of the program last merged (merge.kl sets it after each merge, from
 /// attrs.kl `lint_scopes`; empty when it has none): what `Diags.push` reads.
 pub var LINT_SCOPES: [dyn]LintScope = [];
+
+/// Makes a diagnostic's helps and fixes name the items of modules in folders, or used `as` another
+/// name, as its file writes them (merge.kl `respell`; None for a program with neither).
+pub var RESPELL: Option<fn(*Diag)> = None;
+
+/// Is `c` a letter, a digit or `_`?
+pub fn is_word(c: u8) -> bool {
+    (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_'
+}
 
 /// Is the lint `k` at allow at offset `pos` by the attributes of `scopes` (the default being
 /// warn)? The scopes holding `pos` apply from the widest in, so the innermost wins, and one
@@ -569,7 +590,7 @@ pub fn lint_allowed(scopes: []const LintScope, k: i64, pos: u32) -> bool {
 
 /// Every diagnostic of the phases, in the order they were pushed.
 pub struct Diags {
-    list: [dyn]Diag,
+    pub list: [dyn]Diag,
 }
 
 impl Diags {
@@ -587,7 +608,13 @@ impl Diags {
                 return;
             }
         }
-        self.list.push(shown_diag(d));
+        var d = shown_diag(d);
+        if !d.written {
+            if let Some(f) = RESPELL {
+                f(&d);
+            }
+        }
+        self.list.push(d);
     }
 
     pub fn error(var self, span: Span, msg: String) {

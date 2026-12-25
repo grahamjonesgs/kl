@@ -1,0 +1,114 @@
+// R2's advice (the review's M1 and m1): two fields each read in a `critical`
+// of its own may be of two moments, so where a function reads more than one,
+// the error says to copy the whole. An assignment whose value calls a
+// function is worked out first: the function may wait.
+struct Pair { lo: u32, hi: u32 }
+struct Deep { n: u32, pair: Pair }
+
+shared var p: Pair = Pair { lo: 0, hi: 0 };
+shared var ring: [4]Deep = [Deep { n: 0, pair: Pair { lo: 0, hi: 0 } }; 4];
+shared var tick: u32 = 0;
+
+every 1 ms {
+    p.lo += 1;
+    p.hi += 1;
+    ring[tick % 4].n = tick;
+    tick += 1;
+}
+
+fn same(a: u32, b: u32) -> bool { a == b }
+
+fn slow() -> u32 {
+    wait until tick > 3;
+    3
+}
+
+fn two() -> bool { same(p.lo, p.hi) }
+
+fn half() -> bool { same(critical { p.lo }, p.hi) }
+
+fn closure() -> u32 {
+    let f = || p.lo;
+    f() + p.hi
+}
+
+fn deep(i: i64) -> u32 { ring[i].pair.lo + ring[i].n }
+
+fn one() -> u32 { p.lo }
+
+fn whole() -> bool {
+    let a = p;
+    let b = p;
+    a.lo == b.lo
+}
+
+fn main() {
+    p.lo = slow();
+    p.hi += slow();
+    p.lo = same(p.lo, 3) as u32;
+    print(two(), half(), closure(), deep(1), one(), whole());
+}
+
+// error: shared_parts.kl:26:25: error: the shared struct `p` can be used only in `critical` or in a handler
+// error: shared_parts.kl:13:5: note: the handler writes it here
+// error: = note: it is several values, and a handler can change them between two uses
+// error: shared_parts.kl:49:11: note: `two` is called from the main program here, outside `critical`
+// error: = help: copy all of it once: `let v = critical { p };`, then use `v.lo` (parts copied one by one may be of two moments)
+// error: shared_parts.kl:26:31: error: the shared struct `p` can be used only in `critical` or in a handler
+// error: shared_parts.kl:13:5: note: the handler writes it here
+// error: = note: it is several values, and a handler can change them between two uses
+// error: shared_parts.kl:49:11: note: `two` is called from the main program here, outside `critical`
+// error: = help: copy all of it once: `let v = critical { p };`, then use `v.hi` (parts copied one by one may be of two moments)
+// error: shared_parts.kl:28:45: error: the shared struct `p` can be used only in `critical` or in a handler
+// error: shared_parts.kl:13:5: note: the handler writes it here
+// error: = note: it is several values, and a handler can change them between two uses
+// error: shared_parts.kl:49:18: note: `half` is called from the main program here, outside `critical`
+// error: = help: copy all of it once: `let v = critical { p };`, then use `v.hi` (parts copied one by one may be of two moments)
+// error: shared_parts.kl:31:16: error: the shared struct `p` can be used only in `critical` or in a handler
+// error: shared_parts.kl:13:5: note: the handler writes it here
+// error: = note: it is several values, and a handler can change them between two uses
+// error: shared_parts.kl:32:5: note: `{closure@shared_parts.kl:31:13}` is called from `closure` here, outside `critical`
+// error: shared_parts.kl:49:26: note: `closure` is called from the main program here, outside `critical`
+// error: = help: copy all of it once: `let v = critical { p };`, then use `v.lo` (parts copied one by one may be of two moments)
+// error: shared_parts.kl:32:11: error: the shared struct `p` can be used only in `critical` or in a handler
+// error: shared_parts.kl:13:5: note: the handler writes it here
+// error: = note: it is several values, and a handler can change them between two uses
+// error: shared_parts.kl:49:26: note: `closure` is called from the main program here, outside `critical`
+// error: = help: copy all of it once: `let v = critical { p };`, then use `v.hi` (parts copied one by one may be of two moments)
+// error: shared_parts.kl:35:26: error: the shared array of structs `ring` can be used only in `critical` or in a handler
+// error: shared_parts.kl:15:5: note: the handler writes it here
+// error: = note: it is several values, and a handler can change them between two uses
+// error: shared_parts.kl:49:37: note: `deep` is called from the main program here, outside `critical`
+// error: = help: copy all of it once: `let v = critical { ring[i] };`, then use `v.pair.lo` (parts copied one by one may be of two moments)
+// error: shared_parts.kl:35:44: error: the shared array of structs `ring` can be used only in `critical` or in a handler
+// error: shared_parts.kl:15:5: note: the handler writes it here
+// error: = note: it is several values, and a handler can change them between two uses
+// error: shared_parts.kl:49:37: note: `deep` is called from the main program here, outside `critical`
+// error: = help: copy all of it once: `let v = critical { ring[i] };`, then use `v.n` (parts copied one by one may be of two moments)
+// error: shared_parts.kl:37:19: error: the shared struct `p` can be used only in `critical` or in a handler
+// error: shared_parts.kl:13:5: note: the handler writes it here
+// error: = note: it is several values, and a handler can change them between two uses
+// error: shared_parts.kl:49:46: note: `one` is called from the main program here, outside `critical`
+// error: = help: copy it with the handler held off: `(critical { p.lo })`
+// error: shared_parts.kl:40:13: error: the shared struct `p` can be used only in `critical` or in a handler
+// error: shared_parts.kl:13:5: note: the handler writes it here
+// error: = note: it is several values, and a handler can change them between two uses
+// error: shared_parts.kl:49:53: note: `whole` is called from the main program here, outside `critical`
+// error: = help: copy it with the handler held off: `critical { p }`
+// error: shared_parts.kl:41:13: error: the shared struct `p` can be used only in `critical` or in a handler
+// error: shared_parts.kl:13:5: note: the handler writes it here
+// error: = note: it is several values, and a handler can change them between two uses
+// error: shared_parts.kl:49:53: note: `whole` is called from the main program here, outside `critical`
+// error: = help: copy it with the handler held off: `critical { p }`
+// error: shared_parts.kl:46:5: error: the shared struct `p` can be used only in `critical` or in a handler
+// error: shared_parts.kl:13:5: note: the handler writes it here
+// error: = note: it is several values, and a handler can change them between two uses
+// error: = help: work the value out first (the call may wait, which `critical` can't): `let v = slow();`, then `critical { p.lo = v; }`
+// error: shared_parts.kl:47:5: error: the shared struct `p` can be used only in `critical` or in a handler
+// error: shared_parts.kl:13:5: note: the handler writes it here
+// error: = note: it is several values, and a handler can change them between two uses
+// error: = help: work the value out first (the call may wait, which `critical` can't): `let v = slow();`, then `critical { p.hi += v; }`
+// error: shared_parts.kl:48:5: error: the shared struct `p` can be used only in `critical` or in a handler
+// error: shared_parts.kl:13:5: note: the handler writes it here
+// error: = note: it is several values, and a handler can change them between two uses
+// error: = help: do it with the handler held off: `critical { p.lo = same(p.lo, 3) as u32; }`

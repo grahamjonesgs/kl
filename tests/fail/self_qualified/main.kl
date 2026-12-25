@@ -1,0 +1,78 @@
+// A bad type in an impl's header (`geo.Nope`) is reported there, and not again at each `Self` in
+// the block (PF2, SELF_HOSTING_PLAN §155.4). `Self` with a type that has no such field is an
+// error at its place.
+use geo;
+use g;
+
+trait Make {
+    fn make(n: i64) -> Self;
+}
+
+impl Make for geo.Nope {
+    fn make(n: i64) -> Self {
+        Self { n: n }
+    }
+}
+
+impl Make for geo.Open {
+    fn make(n: i64) -> Self {
+        Self { m: n }
+    }
+}
+
+// Names as short as `Self`, and shorter.
+impl Make for g.No {
+    fn make(n: i64) -> Self {
+        Self { n: n }
+    }
+}
+
+impl Make for g.N {
+    fn make(n: i64) -> Self {
+        Self { n: n }
+    }
+}
+
+impl Make for q.Hh {
+    fn make(n: i64) -> Self {
+        Self { n: n }
+    }
+}
+
+impl Make for q.H {
+    fn make(n: i64) -> Self {
+        Self { n: n }
+    }
+}
+
+// `Self` before a `.` too.
+trait Give {
+    type Item;
+    fn give() -> Self.Item;
+}
+
+impl Give for geo.Missing {
+    type Item = i64;
+
+    fn give() -> Self.Item {
+        1
+    }
+}
+
+// A name that only starts with `Self` isn't one: its module's error, whole.
+fn other(a: Selflet.A) {}
+
+fn main() {
+    print(geo.Open.make(3).n, "\n");
+}
+
+// error: main.kl:11:15: error: module `geo` has no item `Nope`
+// error: main.kl:19:9: error: missing field `n` in `geo.Open` literal
+// error: main.kl:19:16: error: struct `geo.Open` has no field `m`
+// error: main.kl:24:15: error: module `g` has no item `No`
+// error: main.kl:30:15: error: module `g` has no item `N`
+// error: main.kl:36:15: error: unknown type `q.Hh`: this file doesn't use a module `q`
+// error: main.kl:42:15: error: unknown type `q.H`: this file doesn't use a module `q`
+// error: main.kl:54:15: error: module `geo` has no item `Missing`
+// error: main.kl:63:13: error: unknown type `Selflet.A`: this file doesn't use a module `Selflet`
+// error: 9 errors found

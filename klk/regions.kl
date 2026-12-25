@@ -18,6 +18,7 @@
 //! lsp_lifetimes.kl (`writes_lifetimes`). The regions it makes (`FnRegions`) are what
 //! loans.kl, boxviews.kl and the other ownership stages read.
 
+use merge;
 use collections;
 use diag.{Diag, Diags, Span};
 use diag;
@@ -77,7 +78,7 @@ pub struct DeclLts {
     structs: collections.HashMap<i64, [dyn]String>,
     enums: collections.HashMap<i64, [dyn]String>,
     /// The two-lifetime declarations' leaves, by `DeclKey`.
-    leaves: collections.HashMap<i64, [dyn]Leaf>,
+    pub leaves: collections.HashMap<i64, [dyn]Leaf>,
     split_errs: [dyn]SplitErr,
 }
 
@@ -757,7 +758,7 @@ fn header(g: *Names, lts: List, args: List, decl: []const String, ty: str, at: S
             } else if named >= decl_n {
                 format("`'", ln, "` isn't used by the `impl`'s type: `", st, "` takes ", decl_n, " ", plural(decl_n), ": delete `'", ln, "`")
             } else {
-                format("`'", ln, "` isn't used by the `impl`'s type: write `", st, "<'", ln, ">`")
+                format("`'", ln, "` isn't used by the `impl`'s type: write `", merge.as_code(st[..], l.name.span.lo), "<'", ln, ">`")
             };
             out.push(Diag.error(l.name.span, d));
         }

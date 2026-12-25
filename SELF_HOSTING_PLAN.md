@@ -24917,6 +24917,141 @@ sites and `rename_p9b.py` are clean. gates.sh `--only` build-info, corpus, expec
 pass. No existing record changed; 109 were added, all of the new tests (tests/ir.sums has 6 lines
 more). suite.rs `private_fields` (23 jobs) and `klctest` (3) pass.
 
+## 149. MF0 and MF1: modules in folders (2026-12-23)
+
+Graham's decision (2026-12-23): `use a.b;` loads `a/b.kl`, `use super.b;` goes up one folder. The
+design is ~/.cache/kl-modpriv/design.md part B; MF0 and MF1 are its first two steps, on branch `mf1`
+from main 6acf13a3. The guide's chapter 13 ("Folders") is the description for users.
+
+### 149.1 The rules, in short
+
+- A path starts from the folder of the file that says it: `use geo.shapes;` is geo/shapes.kl there,
+  each `super.` in front goes up one. A path with a folder never finds a built-in library.
+- It binds the last word: `shapes.Rect`. `use PATH as NAME;` binds NAME instead, for any module. Two
+  modules bound to one name in a file are an error whose help gives the `as`.
+- A module's own name, in messages, symbols, debug information, test names and documentation, is its
+  path from the program's folder: `geo.shapes`, `super.util` above it.
+- A folder isn't a module; parts stay beside their module's file; cycles and one file under two names
+  (links) stay errors. `use super;` still means a module super.kl (klk has one).
+
+No program valid before means anything else now: a dotted `use` was a syntax error.
+
+### 149.2 MF0
+
+`symtab.mod_end(key)`: where an item's key (`module.item`, `module.Type::f`) is split at its module,
+the last `.` before the first `::`, `<` or `{`, a closure's `.` left out (`geo.f.{closure#0}`) unless
+it is the only one: a generic closure of the program's file has always split at `f`
+(`kl.f::{closure#0}<u8>`), so its symbol stays. Twelve places that split at the first `.` use it
+(lower.kl, mono.kl, names.kl `bare`, merge.kl, contexts.kl, collect.kl, lsp_common.kl). No behaviour
+changed: 68 IR files (klk itself, and the module programs at three targets, plain and `-g`) are
+byte-identical, before and after. They hold no generic closure: a frozen probe
+(p-52c4c569adc4f4a0) found the first version moving such symbols.
+
+### 149.3 MF1
+
+- **Parser**: `Use` has `ups`, `path`, `alias` and `at` (the written path); `use_decl`. dump.kl prints
+  them only where present, so no stored dump changes.
+- **Loader** (modules.kl): `ModInfo.dir`, the folder of a module's file, absolute and tidied by its
+  text; a module's name is the way from the program's folder to it (paths.kl `between`), so it doesn't
+  depend on which `use` came first. Identity is the canonical path, as before. `ModUse.name` is the
+  bound name.
+- **merge.kl and the checker** already mapped a bound name to a module. What names a module in a
+  message now says its own name, and what tells the reader to write something says it as this file
+  would (`word_needed`, `use_said`, `written_key`).
+- **`Modules.bases`**: a type written `shapes.Fib.Item` becomes `geo.shapes.Fib.Item`, and the text no
+  longer says where the item's key ends (`geo` may be a type of the file). merge.kl knows, and records
+  it by the type's node; `projection_parts` asks there first.
+- **`unused_import`** compares bound names.
+- **Doc tests** add `use MODULE;` to a module's example unless it has one (`use geo.shapes;` isn't one
+  of module `geo`). The guide's extractors (expect.py, tests/guide/mod.rs) make geo/shapes.kl of a
+  `kl module=geo/shapes` block.
+
+### 149.4 The language server until MF2
+
+(§162 has what MF2 made of it: completion of paths and rename across folders.)
+
+Hover, definition, references, symbols, diagnostics and quick fixes work by position and module, and
+work on folders. What else changed:
+
+- An analysis' context names a program's modules as the document's own folder would (`super.util`).
+- `use geo.` completes nothing yet; `use geo.shapes.{` completes the module's items.
+- **Rename refuses** when a file in another folder may see the changed names (`not_far`): some `use`
+  by a path names the declaring file, or a module beside it that loads it; and the same for every
+  other file the rename edits (a trait's method declared elsewhere). The files searched are the open
+  documents and every `.kl` file in the client's folders (`workspaceFolders`, else `rootUri`), all of
+  them, and under the nearest folder above the file with a `.git`. With no `.git`: under the highest
+  folder above with a `.kl` file, or the one above that if another folder in it has some too, at most
+  one level further down (src/ beside tests/unit/), or, if none has, the next one up by the same
+  rule (lib/geo/ and app/). No further, or a home directory with programs in it would be read whole:
+  so with no `.git`, a/b/lib/x.kl renamed from an editor that names no folder above it breaks
+  c/d/app/main.kl, unseen. Hidden folders
+  and links to folders are left out; the nearest folders are read first. The `use`s are read from the
+  tokens, so a syntax error hides none. Names no folder reaches rename as before.
+- The limit: 10,000 files or 50,000 folders (4,000 before int20: a checkout with an old build
+  output of 7,000 folders refused every such rename; 100,000 since MF2, §162.1). Past it the rename is refused if a `use` by a path was
+  seen among those read or open; with none seen it goes ahead, as before MF1.
+
+### 149.5 Departures from the design, and limits
+
+- `Use.at` and `Modules.bases` are new; `ModInfo.folder` is `dir`.
+- The design's rule for names (tidied by text) is used for the folder too: in a folder reached through
+  a link, `super.` goes back to where the link is, not to the link's target.
+- A list binds the module as well (`use net.util.{send};` binds `util`), as before, so two folders'
+  `util` can't both have lists: one needs `use net.util as net_util;` and qualified names. The error's
+  help says so.
+- `klc doc` named a page geo_shapes.html, not geo.shapes.html, until MF2 (§162.3).
+- A C header names a struct by its key with `_`: `geo.shapes.Rect` is `geo_shapes_Rect`, and so is a
+  `Rect` of a module geo_shapes.kl. Both in one library's interface are an error naming the two
+  (cheader.kl `Gen.clash`); the names themselves are as before.
+- A module's own name can be a klc library's: `os.kl` above a folder is module `os` by `use super.os;`.
+  A program that has both is refused, whichever comes first (`Loader.shared_name`), and the error
+  names the `use` that brings the library in. **So is one with no folder**: its own hash.kl beside
+  `use collections;`, whose text uses the library `hash`, or process.kl beside `use child;`. That
+  gave "defined twice" for each item the two shared, and was accepted if they shared none, by luck.
+  Refusing it always is the supervisor's choice (2026-12-24), to be confirmed by Graham: the rule is
+  simple, and relaxing it later breaks nothing. The libraries that yield to a file of their name
+  (`YIELDING`) still do, while nothing in the program uses the library. A name with the older
+  "`use os;` is ambiguous" error gets that one only.
+
+### 149.6 What a message tells the reader to write
+
+The checker's helps and quick fixes print items by `show` and `trait_name`: by the module's own name,
+`geo.shapes.Rect`, which isn't code where the file says `use geo.shapes;` or `use shapes as sh;`. Some
+fifty places make such texts, so they are respelt in one: `Diags.push` calls `diag.RESPELL`, merge.kl's
+`respell`, on each diagnostic of a program with a folder or an `as` (a program with neither has no hook,
+and no text of its changes; `load_files` takes it away, so the language server's next document isn't
+respelt with the last one's names). In helps, in notes that start "add" or "write", and in fixes, each item is
+named by the word the diagnostic's file has for its module, bare in its own module; a module the file
+doesn't use gets its `use`, as an edit or in the help. Messages keep the module's own name. Two limits:
+a diagnostic whose text is already as written says so (`as_written`: merge's word for it could be
+another module's own name), and a name that the file's own text has with another meaning (`m.x`, `m` a
+variable, in a file that calls module `m` something else) is left, since a message may quote it.
+
+### 149.7 Records changed, and the checks
+
+Compared with int19's records (d60cc442), and each read against int19's klc. No stored IR digest changed.
+
+- **24 records of programs that were there changed.** The clash's help adds "or give the module another
+  name in this file: `use wheel as wheel_mod;`": modules_clash/main.kl, 5 (build, doc, gen, multidoc
+  in both orders). A `use X.` with no `{` yet, 19 of the language server's (gen 5, live 2, compl 12):
+  completion after the `.` offered X's items and gives nothing now, since `use X.Item` says a file
+  X/Item.kl (MF2 gives completion there); in review_d3a and review_d3b the error is "expected `;`" with
+  the note on `use X.{Item};`, not "expected `{`"; and odd_names' note says `use x.kl.{a, b};`.
+- **133 new keys of documents' programs, 117 old ones gone**: the lines of README.md and of chapters 13, 16
+  and 21 moved. int19's klc gives the same answers under the new keys, but for chapter 13's new
+  programs with folders, which it refuses.
+- **The new tests' own**, 215, and theirs in frozen-fmtmut.txt and tests/ir.sums (9 digests): tests/run/folders,
+  folders_ffi and folders_names, tests/fail/folders_*, tests/klctest/folders, tests/lint/folders,
+  tests/lsp/folders.
+
+The proofs found one fault: a last nit's fix (a refused `use`'s name reaching no item, so that no
+second error follows "two modules are called") made rename in modules_cycle, a program with no
+folder, refuse. It was taken back, and its three records are int19's again.
+
+Passed on that tree: bootstrap/build.sh (the fixed point), fmt, lint, `sh6.py sites`, `rename_p9b.py
+--check`, 68 IR files against int19's klc, all of expect, lint, lintrun and lspgold, frozen's fmtmut, and
+the suite's `folders`. The gates run on int20.
+
 ## 150. MAC1: the compiler's part of the macOS ARM64 port (2026-12-23)
 
 Branch `mac1` from 6acf13a3: a fourth target, `arm64-macos`, and a Mac as a host. The runtime
@@ -25181,11 +25316,109 @@ x86_64 IR retargeted to arm64-apple-macosx14 and linked with this klrt.c, as M0 
 
 ### 152.6 Left
 
-- The macOS names above in cabi.kl, after mac1.
-- README's list of lib/os.kl's externs still names `clock_gettime`, `nanosleep` and
-  `__errno_location`.
+(The macOS names in cabi.kl and README's list of lib/os.kl's externs: done, §153.2.)
+
 - cabi.kl's `process_runtime` lacks `kl_os_exe_path`: harmless.
 - The board run of the programs that load `os` or `process`.
+
+## 153. int19: MAC2C, PF1, MAC1, MAC2 and the lifetime freeze (2026-12-24)
+
+Branch `int19` (worktree ~/Documents/src/kl-int19; scratch ~/.cache/kl-int19-tmp): main f795c910
+with `mac2c` (§151), `pf1` (§148), `mac1` (§150), `mac2` (§152) and `ltfreeze` (§154), merged at
+e91c9090. Git's only conflicts were this plan and klk/tools/sh6-sites.txt.
+
+### 153.1 The merge
+
+- **Build**: the fixed point holds (84,917,429 bytes x86_64-linux, 84,918,122 klausscpu-linux);
+  with 153.2, 84,929,775 and 84,930,468.
+- **sh6-sites.txt** regenerated: 308 sites, the 306 and PF1's two `closed_lit`.
+- **What git can't see**: gates.sh's 66 modules, ARCHITECTURE's invariants (40, PF1's, is the last,
+  none twice), this plan's section numbers, libtext.kl and the reserved names agree. No clash.
+- **Records.** The gates that judge records (expect, lint, lintrun, unitgold, lspgold, frozen), run on
+  the merge alone, differ in 3, each a new test of one branch meeting another: PF1's
+  tests/fail/private_fields under MAC2's lib/ (its `klc doc` fragment and its language-server
+  session), and MAC1's ffi_unnamed_bits, which had no `lintrun` record (MAC1 hadn't run that gate).
+
+### 153.2 The follow-ups
+
+- **cabi.kl** `macos_libc` (6 names) and `macos_process_libc` (8): §152.2's lists, refused as
+  `export fn`s at arm64-macos only, the second list in a program that loads the process family.
+  suite.rs `runtime_symbols_reserved` checks them, and that they are free at x86_64-linux.
+- **lib/'s four headers** (os, fs, process, child) say "the hosted targets (x86_64-linux,
+  klausscpu-linux, macOS)" (MAC1's review, n3), with the lines and the length in bytes as before, so no
+  position in lib/ moved. README names arm64-macos where it lists targets or hosts, and the externs
+  lib/os.kl has now. The guide says nothing of macOS yet (chapter 14, chapter 21's tables).
+- **Guide chapter 21**: two lifetimes may be declared, and `+ 'a` is taken at the top of a parameter's
+  or result's type (three places; appendix A had it right).
+- **Two checks, not klc.** The merge's new files move what two sampled checks pick:
+  - sh6.py's rename property took tests/run/fx1_long_local_names.kl, whose names are over
+    `LOCAL_NAME_CAP` (§135): it read only the whole name back, not the cut one in the IR. int18's
+    klc gives the same 6 differences. It now reads the cut form too, and the program is judged.
+  - fmtunit.rs `fuzz_mutations` took a quoted source line for klc's own: a comment there has the
+    words "internal error". It now looks at the start of a line.
+
+### 153.3 The records: 341 (Graham approved updates that are proven to come from these steps)
+
+| Kind | Records | From |
+|---|---|---|
+| `klc doc` pages and fragments | 97 | 153.2's headers (one also from 153.1) |
+| lintrun | 1 | 153.1, new |
+| Language server | 40 | the headers (one also from 153.1) |
+| Unit dumps | 192 | the headers: os.kl's digest in the file table |
+| Frozen (mdmut 8, fmtmut 3) | 11 | the headers, which are the inputs |
+
+**The proof** (~/.cache/kl-int19-tmp: side.py, judge20.py, j3.py): the full output of each record
+from the merge's klc and from 153.2's, each in its own tree. With the 6 changed lines of lib/ replaced
+by the new ones, all 329 outputs of the first, third and fourth kinds are equal but for digests; the
+doc pages' digests (706 files) change exactly where the page shown does, and the others are the
+digests of lib/ itself. For the 11 frozen ones the two compilers give the same output on the new
+input. The two records of private_fields were compared with PF1's klc: lib/os.kl's added sentence, a
+position in lib/process.kl one line up (38 bytes), and the library copies' digests. No IR digest, no
+program's output or exit status and no diagnostic changed.
+
+### 153.4 The full gates
+
+At 3c5bce66, inside the lock (~/.cache/kl-int19-tmp/gates-full.log): 14 of 16 pass; props and suite
+fail on the two checks of 153.2. At 56a33a2a, with those fixed (klc is the same binary), props passes
+and suite's fuzz too; suite fails on a known flake, "a module of over 1 MiB of code links" (killed after 30 s
+under load), which passed in the first run and passes alone, twice.
+
+| gate | result |
+|---|---|
+| build-info, corpus | current (66 klk modules, no tool module), the stored corpus |
+| expect | 26,137 jobs, 0 differ, 0 stale |
+| lint (lint, lintfix) | 1,700 jobs, 0 differ |
+| lintrepo | clean |
+| lintrun | 1,418 jobs, 0 differ |
+| unitgold | 777 programs, 0 differ |
+| unittests | 92 + 110 passed |
+| lspgold | 5,708 jobs, 0 differ, 0 stale, 0 unstable |
+| lspnocache | 1,171 jobs (sampled), 0 differ |
+| frozen | 52,713 jobs, 0 differ, 0 property failures |
+| selfcheck | 10,216 jobs, 10,196 clean, 20 skipped |
+| props | 21,677 jobs, 0 differ (second run) |
+| applyfix | 3,835 jobs, 2,109 fixes, 0 differ |
+| fixedpoint (`--dumps`) | holds; peaks 115,748 / 116,288 KiB (x86_64 / klausscpu-linux; ceiling 123,904) |
+| suite | 16,719 passed, 1 failed in each run: the fuzz check, then the flake; each passes in the other or alone; 0 categories skipped |
+
+The peaks are about 4 to 6 MB over int18's (109,632 / 112,468, §146): 7 MB are left under the ceiling.
+
+### 153.5 The board
+
+30 programs (60 kit entries at -O2 and -O0, plain and checked). Those whose IR changed at klausscpu-linux:
+tests/run's autodrop_block_values_os, c_library, every_fast_tick, main_result_errno, print_eprint,
+print_os_error, os_args, os_command_bad_fields, os_command_output, os_command_status, os_eprint,
+os_exit, os_exit_range, os_file_empty, os_files, os_leak_file, os_path_nul, os_permission, os_pipe,
+os_prompt, os_stdin, os_stdin_big, os_stdin_empty, os_stdin_end, os_tempfile,
+os_tempfile_relative_tmpdir and os_time; ffi_ext, whose C file changed; new: ffi_unnamed_bits and
+private_fields. (extern_never_returns, whose IR changed too, and private_fields_methods are
+`targets: x86`: no kit has them.) kl-board-delta.sh finds only the last three by itself, since the others'
+files didn't change: give it `KL_PROGS`. With `KL_DRY=1` it builds both kits here.
+
+**Done 2026-12-24, 03:24, at 3c5bce66** (the same klc; 33 programs, these and every_several,
+extern_never_returns, private_fields_methods): 62 of 62 kit entries plain and 62 of 62 checked
+(~/.cache/kl-int19-board/delta.log). `c_library` needs `target/klausscpu-runtime` to be a link to the
+runtime checkout, because the kit's root is target/delta-kitroot.
 
 ## 154. The lifetime freeze (2026-12-23)
 
@@ -25200,6 +25433,293 @@ removed from klc, and only soundness bugs in this area are still fixed. Document
 - OPEN_ITEMS.md: the entries dropped are listed in OPEN_ITEMS_HISTORY.md.
 - the stored answers: 266 records of 41 guide programs re-keyed (their fence lines moved), with
   no change but the file's name and, in 138 IR digests, the name's string and its length.
+
+## 155. PF2: private fields in the tools (2026-12-23)
+
+The language server, `klc doc`, the editors' grammars and the test tools for PF1's private fields
+(§148). Everything follows the hidden switch: without `KLC_PRIVATE_FIELDS=1` no answer changes.
+
+### 155.1 What was built
+
+- **One rule.** names.kl `field_open_in` is PF1's `field_open` as a function of the tables, which
+  the language server keeps (it has no `Names`); `field_marked` says that a field is `pub` and the
+  switch is on. collect.kl `private_fields` is the one place that reads the switch.
+- **Completion** after `.` leaves out the fields that the module of the cursor can't name, and a
+  path through one (`l.tag.`) offers nothing. The library is one crate, a part is its module.
+- **Hover** on a field or a struct shows `pub` before the fields that have it. A private field's
+  hover, definition and references work from a module that may not name it, since PF1 records the
+  use.
+- **"make `r` `pub`"** (lsp_fix.kl `offers`) edits the file that declares the field: `pub` goes
+  before the field's name wherever that is on its line, in the module, a part or the open buffer.
+  It is not offered for a type of the library, nor where the field's type is private to its module
+  (`pub` alone would be an error there).
+- **"make `h`, `d` `pub`"** (lsp_fix.kl `open_fields`, new) on a struct literal refused for its
+  private fields adds every missing `pub` in one edit.
+- **"end the pattern with `..`"** (check_patterns.kl `rest_edit`, new) on a pattern that leaves out
+  private fields: a checker's fix, so `klc check --fixes` prints it.
+- **Rename.** A trait's method can take the name of a field that is private to another module (rule
+  10); a public one still refuses it.
+- **`klc doc`** leaves private fields out of the declaration and of the members and says so in the
+  declaration: `// some fields are private`, or `// its fields are private`. A bitfield's padding
+  goes with them. `--private` shows all, `pub` before the public ones. A code span naming a left out
+  field is no link.
+- **Editors.** `pub` before a field is coloured in the VS Code and vim grammars; a field named
+  `pub` (`pub: i64`) is a plain name. vscode-test's test-pure.js checks the first; vim's was
+  checked by hand with vim's `synID`.
+- **unusedpub.py** lists `pub` fields that no other module names, by name alone as for methods.
+
+### 155.2 `// klc-env:` in the test tools
+
+No stored record changed its key or its meaning; a program with the line has more records.
+
+| tool | without the lines | with them |
+|---|---|---|
+| expect.py lint, lintrun, doc | the record there was | `KEY with klc-env` |
+| expect.py on tests/lint | | the file's lint and lintfix records (none has the line yet) |
+| lspgold.py gen, live gen, multidoc | the record there was | `KEY with klc-env` |
+| lspgold.py sessions | `sessions F without klc-env` | `sessions F`, `live sessions F` |
+| sh6.py applyfix, sites --count, props (replay, cache, rename) | | as the file or the session says |
+
+lspgold.py's fault, batch, compl and columns families don't read the lines.
+
+New tests: tests/lsp/private_fields and private_fields_names with four sessions (the fixes from
+disk; with the module and the part open and changed; the patterns; renames, references, semantic
+tokens, outline), tests/doc/private (`doc ... (structs)`: the text of every struct's page, both
+switches, with and without `--private`), tests/run and tests/fail/self_qualified (155.4).
+
+### 155.3 Departures
+
+- **No completion inside a struct literal or a pattern.** The server offers no field names there
+  today, for any struct. Adding that would change records with the switch off, so it is a feature
+  of its own, not part of PF2.
+- **No semantic token** for `pub`: the server sends tokens for lifetimes and labels only, and a new
+  type changes the legend in every `initialize`. The grammars colour `pub`. A lifetime in a `pub`
+  field keeps its token (tested).
+- **The outline** shows no `pub` on a field, as it shows none on an item.
+- Renaming a field onto a private field of the same struct is still refused, also from a module
+  that can't see it: a struct can't have both.
+
+### 155.4 `Self` in `impl Trait for m.Type`
+
+The bug §148.4 found was wider than `Self { .. }`: every use of `Self` as a value (`Self.new()`,
+`Self.V`, a pattern) was refused in an impl whose type is written with its module. The parser
+replaces `Self` by the header's type only when that has no `.`; the condition is gone (parser.kl),
+and merge.kl's `path` no longer repeats a bad header's error at each `Self` (the copies' spans are
+the `Self`s). In its own commit, with tests/run/self_qualified and tests/fail/self_qualified.
+Renaming the type leaves `Self` alone (private_fields_names.log).
+
+### 155.5 What the flag day (PF3) must do for the tools
+
+0. **Seed 3 first** (RS3): seed 2 can't parse `pub` on a field, so klk can have none before it.
+1. collect.kl `private_fields()` **stays** and reads `KLC_OPEN_FIELDS=1` (off when empty or 0) in
+   place of `KLC_PRIVATE_FIELDS`: true without it. Only frozen.py sets it, for good: the frozen
+   programs are kept as they were and can't be edited. So `Names.closed_fields`, `Set.closed` and
+   `-1` as `StructDef.module`'s "unchecked" stay too. The checker, the language server and
+   `klc doc` all follow this one function.
+2. The `// klc-env: KLC_PRIVATE_FIELDS=1` lines go: tests/run/private_fields*, tests/fail/
+   private_fields*, tests/lsp/private_fields*, tests/doc/private, and the same line in the texts of
+   tests/lsp/sessions/private_fields*.log (each `> N` is its message's length: rewrite them with
+   sh6.py's `read_log` and `log_bytes`; removing the line also moves every position after it, so
+   blank it instead: `//`). With them go the records `... with klc-env` and `... without klc-env`
+   (they are reported stale; `--update-all` drops them) and expect.py's `without klc-env` builds.
+   The tools' support for `// klc-env:` can stay for the next switch.
+3. **Programs the `pub` script doesn't see or can't edit alone:**
+   - klk/tools/sh6.py's own, Python strings: `VIEW_COUNTER` (`Counter.n`), `MD_FILES`' lexer.kl
+     (`Tok.kind`, `Tok.len`; fmtx.kl reads `len`) and the crash session's `qr_text` (`Q.n`). Give
+     them their `pub` **before** lspgold.py's records are stored: `--update-all` would store the new
+     errors, and the sessions would no longer test what they are for.
+   - klk/tools/compl-progs, tests/lint's trait_seen, trait_seen2, trait_seen3 and unused_import,
+     tests/lsp/traits_review_c, tests/debug's programs with modules.
+   - klk/tools/fail-probes/sh5f_for_map_bound.kl gains errors (`iter.Map`'s fields); nothing found
+     that runs it.
+4. **The Rust tests:**
+   - tests/lsp/mod.rs, the scripted session: "completion of a File's methods" asks for
+     `"label":"fd"`; it must become one of the labels that are *not* there. (With that, and
+     traits_review_c's `pub`s, the session passes: PF2's review.)
+   - tests/suite.rs `library_tests` compares `klc check lib/X.kl` with `KLC_PRIVATE_FIELDS` set and
+     removed. After the flip both runs are the same, and it would pass while testing nothing: make
+     it `KLC_OPEN_FIELDS=1` against none. And the header comment's `// klc-env:` example there.
+5. **The guide**: docs/guide/13-modules.md says "A `pub` struct's fields and a `pub` enum's variants
+   are all visible: there is no privacy inside a type" (and "a pub struct's fields" among what must
+   not show a private type: now its `pub` fields); chapter 13's 5 programs and chapter 15's one need
+   `pub`; a paragraph for the rule and for `klc doc`'s comment.
+6. klk/tools/sh6-unreached.txt: nothing. `sites --count` sets the lines' environment since PF2, so
+   PF1's two `closed_lit` entries are gone already.
+7. Look at and store the records that change with the default. Measured at 0adfddf9 with a klc
+   whose `private_fields` says true, **no `pub` added anywhere** (so an upper bound: a program that
+   gets its `pub`s builds again, and only its hover, completion and `doc` records keep a change),
+   of 26,176 + 3,122 + 5,771 records:
+   - expect.py, 539: 241 of `doc` (every documented struct with a private field: `doc --lib`, its
+     fragment and the page with a collections.kl beside it, the sample, an example, and
+     corpus programs), the rest builds, runs and tests of the programs that need `pub`: 19 of
+     tests/run (PF1's list, §148.3: 9 for fields of modules of their own; 10 name the library's,
+     which no script may open: the 7 os_*, text_helpers, gtraits_iter_types (`iter.Enumerate.n`)
+     and gtraits_num_types (`num.TryFromIntError`)), 3 of tests/debug, traits_review_c of
+     tests/lsp, 3 of tests/libtests, the 6 of the guide, plus messages of about 30 tests/fail
+     programs (`its fields are: ... (and private ones)` and the like).
+   - expect.py lint, lintfix, lintrun, 52: the same programs, and tests/lint's four of item 3
+     (their `// lint:` marks fail until then).
+   - lspgold.py, 458: gen 214, compl 73, multidoc 61, batch 54, live 21, fault 21, columns 8,
+     sessions 6: hover's `pub`, completion without the library's private fields. The batch and
+     fault ones may need `--respec` if the number of analyses moves.
+   - **Not measured with the default on**: the suite, unitgold, selfcheck, props, applyfix,
+     `sites --count` and frozen (which keeps open fields, item 1: its records must not change).
+8. frozen.py: set `KLC_OPEN_FIELDS=1` for its runs, in the same commit as the flip.
+9. `python3 klk/tools/unusedpub.py` after the script has added klk's `pub`s: no field may be
+   `unused` or `local` (on PF1's flagged copy: 1,607 used, none else).
+10. Rebuild and install the editor's klc and the grammars for Graham's VS Code and vim
+    (editors/install-vscode.sh; the vim file is copied by hand).
+11. klk/ARCHITECTURE.md section 8: the switch's row and the sentence before the table become
+    `KLC_OPEN_FIELDS`'s, set by frozen.py.
+
+### 155.6 The checks (before the full gates)
+
+`bootstrap/build.sh`: the fixed point holds on both targets. fmt, `lint -D warnings`, the `sh6.py`
+sites and `rename_p9b.py` are clean. gates.sh `--only` build-info, corpus, expect (26,176), lint
+(1,702), lintrepo, lintrun (1,420), unittests, lspgold (5,771), lspnocache (1,228), props (21,547
+jobs), applyfix (3,845 files, 2,134 fixes) and fixedpoint: all pass. No existing record changed: the
+new tests' and the `with klc-env` ones were added. `sites --count`: every site is reached but the
+6 listed. Not run: frozen, unitgold, selfcheck and the suite. editors/vscode-test/run.sh: the
+unit part passes; its end-to-end part failed as on PF1's tree (155.7, m3).
+After these gates tests/run/self_qualified/geo.kl got `pub` on its two fields (it would need them at
+PF3). expect, lint, lintrepo, lintrun, lspgold and lspnocache ran again: they differed in that
+program's five `doc`, gen and multidoc records only, which were stored anew and checked by
+themselves (`--match self_qualified`), not by a third whole run.
+
+### 155.7 The review's fixes (2026-12-23)
+
+The review (0adfddf9): merge after fixes; no blocker, no major.
+
+- **m1.** `Self` in an impl's block was told from the header's own name by its span's length, so
+  with a type of 4 bytes or fewer (`g.Pt`) a bad header was reported at each `Self` as well, or
+  only there. merge.kl `self_at` compares the source's text (`merge` is given the `Source`). It
+  also ends a repeat at `Self.Item`. A name that only starts so (`Selflet.A`) isn't one: the first
+  version took it for one, which proving the records showed. tests/fail/self_qualified has names of
+  3 and 4 bytes, and `Selflet.A`.
+- **m2.** "make `f` `pub`" was offered where the field's type named a private type inside an
+  instance's arguments (`Q<T>`), a tuple or a generic enum. lsp_fix.kl `walk_named` walks them as
+  check.kl's `named_types` does for the error. tests/lsp/private_fields_types: six such fields get
+  no offer, six like them do, and the session makes each edit: no error follows.
+- **m3.** The end-to-end test was stale since the editor has lints: tests/lsp/sample.kl has some.
+  e2e.js turns `kl.lint` off, and its `vscode` has `DiagnosticTag`. The whole run.sh passes in this
+  tree (118 unit checks, 61 end to end, lldb-dap and bare metal among them). The lldb-dap timeout
+  the review saw was a race in dap_kl.py: lldb-dap answers `launch` before or after `initialized`,
+  and an early answer was dropped, then waited for. The driver keeps what a wait passes over.
+- **m4, n1, n2, n3.** 155.5 is complete, with n3 decided: `private_fields()` stays for frozen.py.
+  The `(structs)` doc records keep what klc printed. n4 (`pub /* c */ x:` isn't coloured) stays.
+- **A generic struct's field** (older than PF1): the checker records `p.b`, and `self.b` in
+  `impl<A> P<A>`, with the instance's id, so definition, references and rename from the declaration
+  missed those uses, and the rename's recheck refused it ("struct `P<A>` has no field `b`").
+  lsp_common.kl `same_decl` compares the templates' ids; hover still shows the instance's type.
+  In its own commit, with tests/lsp/generic_fields.
+
+**int19 merged** (its §153): `CheckOptions.macos` beside `merge`'s `&src`; sh6-sites.txt regenerated.
+
+**Stored records** (tests/expect; 350 changed, 39 new, none gone; only the programs this step
+touches were run, the full gates being int20's):
+
+- The generic-field fix, language server only. The answers that changed are to four requests:
+  definition (735 that had none), references (1,082 with more), rename (408 no longer refused, 55
+  refused for another reason) and prepareRename (55 no longer refused); nothing else, tokens and
+  hover included. Each answer was judged without the server's word: nothing it said before is gone,
+  each added location's text is the field's name, and each allowed rename (234 distinct) was applied
+  and compiled: no error, or for a program with errors as many as before. The compiler without the
+  fix gives the stored record in each (327 records).
+- int19 meeting PF2's own programs: process.kl's lines and the library's hash in
+  tests/lsp/private_fields's and tests/fail/private_fields's records, the pages of `os` and
+  `process` and the search index in its six doc records.
+- m1: `Self.Out` in tests/run/gtraits_impl_bound_self_proj.kl, half edited, no longer says to add
+  `use P;` for a type parameter `P`. self_qualified's own, its test changed.
+
+## 156. HW-A: the String methods, `every` on the program's thread, no lost updates (2026-12-23)
+
+Steps ST1, RT0 and R1 of the interrupt design (~/.cache/kl-hw1/design.md), branch `hw-a`. Graham's
+decisions: a possible lost update is an error with a fix; so is copying a whole shared array a handler
+writes; a String has all of `[dyn]u8`'s methods. R2 (shared structs) and the queue aren't started.
+
+### 156.1 ST1: a String has a `[dyn]u8`'s methods
+
+check_methods.kl `path_call_on` gives a String to `dyn_method` with element `u8`, through a `*[dyn]u8`
+of its address (one layout). `s.push('a')` adds the byte, where `append(&s, 'a')` adds `97`; `push` or
+`extend` of text says to use `append`. The guide says that Kl doesn't promise UTF-8. A character
+literal of several bytes has a help.
+
+### 156.2 RT0: the `every` handlers on the program's own thread
+
+`critical` blocks SIGALRM for the calling thread only, and the kernel may give a process's signal to
+any thread, so a C library's thread could run a handler inside `main`'s `critical`: tests/run
+every_threads_one and every_threads_several showed 20 of 20 sections changed. klrt.c `every_signal`
+now sends the signal on to the thread that started the timer (`pthread_kill`). On macOS the code is
+the same, untested. Not covered: a Kl `export fn` that C calls on another thread. `pthread_kill` and
+`pthread_self` are names an `export fn` can't take.
+
+### 156.3 R1: the rules
+
+races.kl, a part of contexts.kl. In code of the main program where a handler may come in, refused are
+`x op= e`, `x = e`, `x.store(e)` and `x.swap(e)` with `e` reading `x`, if a handler writes `x`; a use of
+a whole shared array a handler writes; and an assignment of one a handler uses. The design's sketch
+judged them before monomorphization, on the generic code; so did the first version, and the review
+found drops it didn't follow and handlers blamed for what they don't do.
+
+**Judged on the instances** (`contexts.handler_checks`, called by mono's `run_handled`), not the
+review's cheaper fix, because:
+
+- the drops' plans are there, so every drop is followed, on both sides (temporaries, discarded and
+  replaced values, parameters of generic functions, early returns, what a `match` leaves, what a `box
+  dyn` holds), and where it is, so one in `critical` is fine;
+- `Program.impl_fns` and the vtables say which functions an operation or a call through a trait object
+  runs, so nothing takes the worst case over all `impl`s, and fail/sh5h2_handler_before_all_zero.kl,
+  refused by the first version though no handler touches its variable, is as it was;
+- the editor shows mono's errors and offers their fixes already;
+- it costs nothing without a handler and a `shared` variable (klk has neither: `klc check klk/main.kl`
+  takes the same time and memory as before, 116 MiB at most on x86_64), and else walks only the
+  functions the program reaches.
+
+It was a rewrite of one file, less than a day. The price: the rules are the last check, so they report
+nothing while the program has another error, and a generic function no one calls isn't judged.
+
+Where a call may be one of several functions (a trait object of several types, a function named as a
+value, an `export fn` through C) every one counts, and the messages say "may write" and "may be
+called". The atomic fix writes `{ x.fetch_add(e); }` where the assignment is a value; `sh6.py applyfix`
+fails these fixes on any new error, as they are the last check's.
+
+What isn't caught is in the guide's chapter 19: what spans two statements or a call, variables that
+belong together, arrays written an element at a time, device registers, C.
+
+**Programs.** The design foresaw five, and those five changed: tests/run/checked_every.kl (a real race,
+now `fetch_add`), equality_shared.kl, tests/hw atomic_irq.kl, irq_shared_copy.kl and irq_shared_array.kl.
+A sixth, tests/run/autodrop_handlers.kl, is a real race too (a `Drop` both sides run, after the last
+read, so harmless there), now `fetch_add`. None in the examples, the guide or lib.
+
+**Seen, not changed:** the older rule that such a variable must be `shared` misses writes in closures
+given to generic functions and calls through trait objects, and takes the worst case for a type
+parameter. It could be judged on the instances the same way.
+
+### 156.4 The stored answers
+
+Every record that differs from int19's (d60cc442) was listed with its cause; none is unexplained.
+Each `changed` one was judged before it was stored.
+
+| records | cause | proof |
+|---|---|---|
+| 206 re-keyed | the guide's programs and blocks moved down | their text is equal; the new klc gives all 206 old records under the old names; under the new ones the IR (37,047 lines) is equal but for the file's name and its length |
+| 15 re-keyed | README's programs moved | the same; IR equal but for the name |
+| 266 new | the new tests | the suite's own lines pass |
+| 12 new | two new programs in the guide | the same |
+| 1 new | `fmt klk/races.kl` | a new file |
+| 72 changed | the six edited tests, their mutants and editor sessions | int19's klc gives the same 54 IRs and 27 refusals on their new text and on the shared_updates programs' (9 programs, 3 targets, plain, `-g`, `--checked`) |
+| 50 changed | completion lists a String's methods (ST1) | with int19's lsp_complete.kl in this tree none of them differs |
+| 7 changed | ST1: a String has these methods: 4 probes and 3 mutants that call `push`, `pop`, `extend`, `clear` | the old error was "no method"; two probes are accepted now, the others have the right error |
+| 7 changed | the new help for a character literal of several bytes | the only difference in the text |
+| 2 changed | R1: two probes are old copies of autodrop_handlers.kl and equality_shared.kl | refused now, rightly |
+| 1 changed | RT0: the size and sum of a built hello.kl | its IR is equal; klrt.c is in the binary |
+
+In tests/ir.sums 9 digests changed, all of edited programs, and 18 are new. No unedited program that was
+accepted has other IR; the two that are refused now are the old copies.
+
+After storing, gates.sh's build-info, expect, lint, lintrun, unitgold, frozen and lspgold pass.
+**Memory:** klc on itself for klausscpu-linux peaks at about 118,880 KiB (int19: 115,930; ceiling
+123,904). The old klc needs the same 3 MB more for the new source: it is the price of about 1,000 lines.
 
 ## 157. MAC3: the bootstrap and the test tools on a Mac (2026-12-24)
 
@@ -25290,9 +25810,11 @@ A checked build keeps every block in a table sorted by address, and adds to its 
 addresses mostly grow. macOS's don't: each allocation moved half the table, and
 tests/run/autodrop_list_long.kl (three million blocks; 0.3 s on Linux) didn't end in 100 s. On macOS
 a checked build now cuts its blocks from one 64 GiB reservation, in order (klrt.c `arena_get`; it
-gives nothing back anyway). Nothing changes on Linux or bare metal. cabi.kl reserves `mmap` there, the
-five names Apple's clang calls by itself (`__stack_chk_fail` and the like, §152.2), and
-`__chkstk_darwin` in a program that loads the process family.
+gives nothing back anyway). Linux and bare metal behave as before: the object is the same without
+`--checked`, and with it one store of 0 moved. cabi.kl reserves `mmap` there, the five names Apple's
+clang calls by itself (`__stack_chk_fail` and the like, §152.2), the two it makes of Kl code
+(`memset_pattern16` of a fill loop, `__exp10` of 10.0's `powf`), and `__chkstk_darwin` in a program
+that loads the process family.
 
 ### 157.6 Results
 
@@ -25414,3 +25936,827 @@ The emulator on a Mac (klausscc and klausscpu-llvm aren't there).
   chapter 22, "On a Mac").
 - A clean checkout still can't build klc on a Mac before the reseed (§157.1).
 - After pf2 merges, run.sh should pass whole.
+
+### 157.9 The review's fixes
+
+- **m1**: tests/fmtunit.rs looks for "internal error" anywhere on stderr again, except in a source line
+  that a syntax error quotes (`5 | TEXT`): one of fuzz_mutations' inputs is refused with the words in its
+  own text, on the PC too. The repository's `klc fmt --check` must exit 1.
+- **m2**: `--verify-seed` compares each seed's `part-` lines with the targets of its source commit
+  (klk/targets.kl there) before any chain work, and stops when one is missing.
+- **m3**: `memset_pattern16` and `__exp10` can't be exported at arm64-macos. The suite's test builds a
+  program of fills and of 10.0's `powf`, and asks that both be called there. Apple clang 21 fills 2, 4, 8
+  and 16-byte elements with memset_pattern16 alone (no memset_pattern4 or 8), at -O1 to -O3.
+- **m4**: README names the macOS and the clang tested, and claims no older one; a failed c0 says
+  which LLVM made the seed and which clang this is.
+- **Nits**: expect.py removes a gone job's common and Mac records in one update; the C ABI job asks for
+  2,000 signatures and 100,000 scalars, and abi.py stops what hangs after 600 s.
+- **n6, the merge with int19**: its `("process", "x86_64-linux")` case of the export test is kept, and
+  fmtunit.rs has the check of m1, which finds what int19's own fix (§153.2) finds and more. The
+  records §157.6 counts as int19's are stored now (§153), and props' 6 are fixed there.
+- **Names clang makes of klc's code** (int20): from -O1 on, clang turns `memcmp(..) == 0` into `bcmp`, which
+  wasn't reserved, so a program's `export fn bcmp` broke `==` ("abcd" == "abce" was true on x86_64). It is older than the Mac work.
+  Listed, not guessed: the undefined symbols that the IR doesn't name, of the 4,602 programs that
+  build (tests/run, tests/hw, tests/libtests and examples at the four targets) at -O1, -O2 and -O3, and
+  of klrt.c's objects in each configuration at -O0 to -O3 (not for macOS: its headers aren't here).
+  Two kinds weren't refused: `bcmp`, at x86_64-linux and klausscpu-linux (clang makes none for bare metal
+  or macOS), and compiler-rt's `__sync_*`, which KlaussCPU's atomic operations are, at both its targets.
+  cabi.kl `clang_calls` refuses both as `export fn`s at every target, as `runtime_libc`'s names are; an
+  `extern fn bcmp` is still fine. The rest (`memcpy`, `memset`, `memmove`, libm's, the soft float's, Apple's
+  `bzero` and `memset_pattern16`) were refused already; klrt.c's objects add none. The suite's test builds a
+  program of comparisons and atomics at -O0 to -O3 and asks for both kinds; tests/fail/ffi_names_clang,
+  tests/run/ffi_bcmp.
+- **Decided (Graham, 2026-12-25)**: Kl: Build with no target set makes a program for the board on
+  every machine, the PC too, as plain `klc build` does.
+
+## 159. int20: folders, private fields in the tools, macOS bootstrap, HW-A (2026-12-24)
+
+Branch `int20` (worktree ~/Documents/src/kl-int20; scratch ~/.cache/kl-int20-tmp): main 954ba88e
+with `mf1` 563cdb7b (§149), `pf2` 613a40e5 (§155), `mac3` 8fec5404 (§157), `hw-a` c671f681 (§156)
+and `mem1` 8326204b (§160). `mac5`, `mf2` and `pf3` aren't in it.
+
+### 159.1 The merge
+
+- **Git's conflicts**: this plan, expect.py's `lintrun` (MF1's environments, MAC3's skips: both kept),
+  contexts.kl's `use`s, and libtext.kl, regenerated. sh6-sites.txt is regenerated: 316 sites.
+- **Clashes git can't see:**
+  - `Self` as a value (`Self.new()`, `Self.UNIT`, a variant) in `impl Turn for sh.Rect` was "unknown
+    name `sh.Rect`" when the module is in a folder or used `as` another name. PF2 lets the parser put
+    `sh.Rect` there; MF1 made a file's word for a module differ from its key; merge.kl resolved such a
+    name in types, literals and patterns only. It does so in expressions now (`expr`, `ExprKind.Name`).
+    `self_at`, by which a `Self`'s own errors are left out, stops at a word's end (PF2's last fix), so a
+    module a file calls `Selflet` keeps its errors; it asks diag.kl's `is_word`, which MF1 had added.
+  - lsp_nav.kl's `use ide;`: its last uses went, and the lint refused it.
+  - merge.kl's `word_of` needn't be `pub` (unusedpub.py).
+- **Looked at, no clash**: races.kl's messages and fixes quote the file's own text, so they say `sh.count`
+  where the file does (`respell` leaves them: a name the text has is `quoted`); the `pub` fixes edit
+  the field's file in its folder, from the program and from another module; `klc doc`'s page of a
+  dotted module leaves its private fields out; rename refuses a field across folders; a String's new
+  methods are completed; gates.sh's 66 modules; ARCHITECTURE's invariants; the C names an `export fn`
+  can't take. Every program of tests/run, examples, tests/libtests, tests/hw and tests/debug (1,213)
+  gives `klc check` the same answer as int19's klc at x86_64-linux and klausscpu-none, but the new
+  tests of these branches.
+- **Found on the way in races.kl** (HW-A's own; that branch has it too): the fix for an element whose text is over 60 characters
+  lost its index (`table[LONG] += 1` became `table.fetch_add(1)`), and the copy of such a row became
+  `critical { the array }`. The fix has the place as written now, and the message `table[...]`; and a
+  `var` that needn't be one.
+
+- **`bcmp`**: §157.9's last item, done here: an `export fn` can't take it, nor `__sync_*`.
+- **Rename's limit**: 50,000 folders, not 4,000 (lsp_rename.kl `FAR_DIRS`; §149): a checkout with an old
+  build output of 7,000 folders refused every rename of a module's item.
+- **MEM1's review**: `drive` checks that each way out put the sources back; two comments.
+- **Tests out of date**: the scripted session said that a String has no `push`; fmtunit.rs allowed fewer
+  than 70 refused files, and MF1 added two (68 to 70).
+
+New tests: tests/run/folders_fields, tests/fail/folders_fields, tests/fail/shared_updates_folders,
+tests/lsp/folders_fields with its session, tests/fail/ffi_names_clang, tests/run/ffi_bcmp.
+
+### 159.2 The guide on macOS
+
+Chapter 14 has "On a Mac" at its end (what holds there, `--target arm64-macos`, Linux's error
+numbers, the mock); `arm64-macos` is in chapter 1's targets, chapter 16's and chapter 21's toolchain
+tables. MAC3 had done chapter 21's options and `KLC_HOST`.
+
+### 159.3 The stored answers
+
+The branches' own records were merged by key; one key had been changed by two of them. A run of the
+record tools on the result listed what still differed. Each key was then asked of every branch's klc
+(with its own library: the tools' KLK_LIB makes a klc of another klrt.c refuse to run).
+
+| records | cause | proof |
+|---|---|---|
+| 14 re-keyed, 28 old keys gone | README's programs moved (both MF1 and HW-A had stored their own line numbers) | the 19 texts are equal, in order; int20's klc gives every record under HW-A's names |
+| 1 changed: `gen tests/run/generics_owners.kl` | PF2 (generic fields) and HW-A (a String's methods) | each changed hunk is one of theirs |
+| 31 new | tests/run/ffi_bcmp and its mutants | the same from int19's klc and every branch's |
+| 5 new | tests/fail/ffi_names_clang | the refusal of `bcmp`, new here; its own lines pass |
+| 68 new | the three folders_fields tests | MF1's klc gives the same where only folders matter; else folders with PF2's `Self` and private fields, and `t.push` of HW-A |
+| 10 new | tests/fail/shared_updates_folders | HW-A's race errors in MF1's folders |
+| 1 new | folders_pubfields `with klc-env` | MF1's test under PF2's rule for such tests |
+| 16 new | format mutants of PF2's new tests | the same from int19's klc and every branch's |
+
+6 digests are new in tests/ir.sums (the two new run tests). No existing program's IR or refusal changed.
+MEM1 changes none.
+
+### 159.4 The gates and the board
+
+At 300cb5c9, `build/klc` from `bootstrap/build.sh` (sources 4ebce76f; the fixed point holds at the three
+targets): **all 16 gates pass in one run, nothing rerun** (1 h 41 min; props is 37 min of it: sh6.py's `apply_edits`
+walks a line of 65,550 characters for every edit). expect 26,593 jobs, lspgold 5,871, frozen 52,910, props
+21,792, applyfix 3,967 (2,277 fixes), unittests 114, the suite 16,893 with no category skipped.
+`fixedpoint.sh --dumps --checked` holds too: a `--checked` klc compiles klc to the same IR, no leak.
+Later commits change this plan and tests/board.sh only.
+
+**klc's peak on itself**, KiB (the ceiling stays 123,904):
+
+| | int19 | before MEM1 | int20 |
+|---|---|---|---|
+| x86_64-linux | 114,948 | 120,260 to 121,312 | 98,048 to 100,492 |
+| klausscpu-linux | 115,512 | 121,668 to 121,680 | 101,356 to 102,456 |
+
+**For the board** (nothing of int20 has run on it yet):
+
+- Linux, plain and checked (`KL_BASE=954ba88e ~/.cache/kl-board-delta.sh`; its kits build): autodrop_handlers,
+  checked_every, equality_shared, every_threads_one, every_threads_several, ffi_bcmp, folders, folders_ffi,
+  folders_fields, folders_names, self_qualified, shared_updates, shared_updates_fine, string_methods.
+- Bare metal, by hand: tests/hw atomic_irq, irq_shared_copy, irq_shared_array; and of those above
+  autodrop_handlers, checked_every, equality_shared, shared_updates, shared_updates_fine, string_methods.
+- Not for the kit: string_methods_handler (`targets: x86`) and shared_updates_test (for `klc test`; tests/board.sh
+  leaves such files out now, or no kit would build).
+- klrt.c changed (RT0, MAC3), so every program's binary did, though its IR didn't: a full run is worth it.
+
+## 160. MEM1: klc's memory on its own source, 121 → 101 MB (2026-12-24)
+
+Branch `mem1` (worktree ~/Documents/src/kl-mem1; scratch ~/.cache/kl-mem1-tmp), from int20 996ecd97.
+Sizes are KiB (`/usr/bin/time`'s %M). The ceiling (123,904) is unchanged; int20 was 2 to 3 MB under it.
+
+### 160.1 What was alive at the peak
+
+Measured with a preloaded library that keeps every live block with its call stack and lists them, with
+their resident pages, at each `KLK_PHASES` line. int20's klc on its own source, klausscpu-linux:
+
+| | end of checking | end of mono |
+|---|---|---|
+| HIR expressions (447,301, then 476,326, of 80 bytes) | 34,948 | 37,216 |
+| the HIR's other tables | 11,461 | 13,795 |
+| the syntax tree (its last chunk of expressions 3,540; statements 3,916, types 2,316, patterns 2,104, id lists 1,652, blocks 1,140) | 16,745 | 0 |
+| the sources: `read_file`'s Strings 7,705 (5,600 of text), line starts 1,513 | 9,464 | 15,068 (a second copy, `Program.texts`, 5,604) |
+| names, types, the merged module | 8,366 | 3,249 |
+| the functions and their locals | 6,372 | 6,272 (counted with the rest) |
+| symbols and maps | 3,891 | 454 |
+| lifetimes (`regions.of_fn`) | 3,159 | 3,159 |
+| the rest | 605 | 75 |
+| **alive** | **95,011** | **79,288** |
+| the process (RSS) | 114,704 | 118,972 |
+
+So the live data peaked at the end of checking, but the process peaked later, in the lowering
+(121,660). The gap is the heap's holes: a table that grows by doubling leaves its old blocks, and the
+tree's 17 MB, once freed, stayed with the C library. glibc raises its `mmap` threshold as large blocks
+are freed (§45.1), so most of klc's tables end up in its heap.
+
+**Why module folders cost 4 to 5 MB, and races.kl 3 MB.** Not their tables: it is their source text,
+which klc compiles. int19's klc and mf1's klc peak the same on int19's source; each branch's source
+costs the same with any of the four compilers:
+
+| klausscpu-linux, source of | int19 | mf1 (+1,559 lines) | hw-a (+1,000) | int20 (+2,844) |
+|---|---|---|---|---|
+| int19's klc | 116,268 | 118,976 | 119,172 | 122,528 |
+| mf1's klc | 116,356 | 121,600 | 119,720 | 120,484 |
+| hw-a's klc | 115,988 | 118,376 | 119,168 | 122,420 |
+| int20's klc | 116,800 | 120,424 | 119,392 | 120,872 |
+| int20's klc, `MALLOC_MMAP_THRESHOLD_=131072` | 101,600 | 102,344 | 102,152 | 103,776 |
+| **this branch's klc** | 99,908 | 101,308 | 101,016 | 101,732 |
+
+With glibc's threshold fixed (few holes) 1,000 lines cost about 0.8 MB; the rest of the 3 to 5 MB was
+holes, which moved by 1 to 3 MB with any change of the input.
+
+### 160.2 What changed
+
+One commit each; int20's source, the highest of four runs (which vary by about 1 MB):
+
+| | x86_64-linux | klausscpu-linux |
+|---|---|---|
+| int20 (996ecd97) | 120,256 | 121,460 |
+| 1. a HIR expression in 64 bytes, not 80 | 112,908 | 114,432 |
+| 2. one copy of the sources; the bridge moves the functions | 114,004 | 113,840 |
+| 3. the syntax tree's pages given back when it is freed | 107,360 | 107,596 |
+| 4. the HIR's tables reserved from the tree's lengths | 101,584 | 104,484 |
+| 5. a source's text without `read_file`'s unused room | **99,896** | **100,608** |
+
+1. **hir.kl `Expr`.** A few rare variants made every expression 80 bytes. A slice's bounds are out of line
+   (`Hir.bounds`, as `Hir.waits` are; `WHOLE` for `x[..]`), `RegAccess`'s bit numbers are `u8`, and
+   `AtomicOrder` is a `u8` enum (an enum without a tag type takes 8 bytes). A unit test holds the 64.
+2. **`Program.src`** is the run's `Source`, moved in at the bridge and back to `Driven.src` at each way
+   out of `stages` that gives results; `Program.texts` is gone. The bridge took each function by two
+   copies and now moves it. The peak didn't move with this commit alone (it was in the holes), but
+   5.6 MB less is alive from the bridge to the end, where the peak would be now.
+3. **`Ast.give_back`** (spill.kl `give_back_table`, SHM1's `madvise`) just before the tree is freed.
+4. **`Hir.reserve_for`** asks for room for 1.25 to 2.5 times the tree's lengths, so no table of the HIR
+   grows by doubling. The runtime rounds that up to 4·2^k elements, so a table may get nearly twice
+   as much: on klc's source 557,541 expressions are asked for and 1,048,576 given, a mapping of 67 MB of
+   which 30 are used. Pages not touched cost address space only.
+5. **`Source.add`** copies a text whose String has more than an eighth of its room unused.
+
+Commits 3 and 4 depend on no C library: the board's musl gets them too. What the board gains wasn't
+measured (its peak is capped by its RAM, §45.9).
+
+### 160.3 Speed
+
+`perf stat`, seven interleaved runs, int20's source: user instructions 32.04 → 31.88 G (x86_64-linux)
+and 32.06 → 31.88 G (klausscpu-linux), −0.5%; the least cycles 15.1 → 14.4 G and 12.8 → 12.2 G (a loaded
+machine: read them as no slower).
+
+### 160.4 What is left, and its cost
+
+The end of checking and the lowering are level now (99,760 and 100,600), so more needs both.
+
+- **The tree's statements, patterns and blocks released body by body**, as `Exprs` are: about 7 MB off
+  the end of checking, nothing off the lowering. `Exprs` made generic, and some 100 indexed reads changed
+  to `at` (SHM2's parked branch did a version of it).
+- **`u32` for the HIR's id lists and the line starts**: about 1.8 MB, both peaks; casts at each reader.
+- **`Block.drops` and `Arm.drops` out of line** (24 bytes, nearly always empty; an id in their place): about 1 MB, both peaks.
+- **`regions.of_fn`'s records** (3.2 MB, fifteen small arrays a function): most functions have one or two
+  lifetimes and could share their records. Not looked into.
+- **A `mallopt` call** in the PC's runtime would hide the holes that are left (now 3 to 5 MB); not worth it.
+
+### 160.5 Checks
+
+Against int20's klc (996ecd97), outside the lock:
+
+| check | result |
+|---|---|
+| bootstrap/build.sh (seed, c1, c2, IR at three targets) | the fixed point holds |
+| stage 2's peak on this branch's source, by hand, two runs | 100,720 / 100,808 (x86_64 / klausscpu-linux; ceiling 123,904) |
+| klk/main.kl by both klcs: IR at both targets, dumps B, C, D | identical |
+| the 3,131 programs of tests/, examples/ and lib/: messages, exit and IR at three targets, `check --diag-keys`; one in four also `-g`, `--checked`, `--lib`, `--test`, `lint`, `dump-ide`; one in eight the dumps and `--fixes` | 0 differ |
+| lspgold sessions, gen, compl, multidoc, fault, one in ten (464 jobs) | both klcs give the same answers; the same 48 differ from the stored records (int20's records weren't stored yet) |
+| a `--leak-check` klc on klk/main.kl, both targets | 0 outstanding |
+| a `--checked` klc on one in ten of tests/run and tests/fail | no check failed, same messages and exits |
+| fmt; `lint -D warnings` on klk; `sh6.py sites` (the same 316, their line numbers regenerated); `rename_p9b.py --check`; unusedpub.py | clean |
+
+**Not run**: fixedpoint.sh itself (`--dumps --checked`), which waited behind three batches for the lock,
+and the other heavy gates; they come after int20 is on main.
+
+**Found, not changed**: a `--leak-check` klc leaves 3 allocations on four of the sampled programs
+(tests/run/autodrop_in_flight, autodrop_temps, closures_drop, lt2u_w11_wrap_drop_alive). int20's does too.
+
+## 161. RS3 and PF3: seed 3, and fields private by default (done 2026-12-24)
+
+The design: ~/.cache/kl-modpriv/design.md part A; PF1 §148, PF2 §155. **Done: §161.7.** §161.1 to
+161.6 are the preparation, as written before the day.
+
+### 161.1 What there was (klk/tools/pf3/, removed after the day; it is in git at fd414019)
+
+- **convert.py** puts `pub` on each field another module names. It asks the compiler: each privacy error
+  has a note at the field's declaration, a refused literal names its fields; repeated until nothing is
+  added. klk's two programs, then every .kl program of tests/, examples/ and the tools at three targets.
+  `--guide` lists what the guide's programs still need. `--env` blanks the tests' `// klc-env:` lines, in
+  the session logs too. A second run adds nothing, so it can follow a merge.
+- **pf3.patch**: the hand edits. The default and `KLC_OPEN_FIELDS`; lib/'s 22 open fields; the
+  tools' own programs; the guide (chapters 13, 15, 21), README and ARCHITECTURE; the Rust tests;
+  the tests that used the library's private fields; and the tests whose errors or pages *disappear*
+  when a field is private, which convert.py can't see (§161.6).
+- **flagday.sh** runs both, with their checks, and makes the two commits. It stops if the conversion or
+  a check fails, and can be run again after commit 1. An uncommitted seed may lie in bootstrap/, not staged.
+- **unitproof.py** shows that unitgold's changed dumps differ in positions only.
+
+### 161.2 For someone whose program breaks
+
+The error names the field, points at its declaration and says to add `pub` there; the editor's fix does it
+in the declaring file. A refused literal names the type's constructor if it has one, and if not says which
+fields to open and where. Chapter 13 has a note for older programs. The repository has no CHANGES file.
+
+### 161.3 The day
+
+From a clean tree of main's head, with its own build/klc:
+
+1. `bootstrap/reseed.sh --with build/klc`; commit bootstrap/. The source commit is on main: tag it
+   `seed-3` and push the tag.
+2. `klk/tools/pf3/flagday.sh`: two commits. If `git apply -3` leaves conflicts, drop them, mend
+   pf3.patch, commit it and run the script again: it goes on after commit 1.
+3. `bootstrap/build.sh`, then `python3 klk/tools/sh6.py sites`, committed (two lines move).
+4. The review, then gates.sh. Stored records in their own commit. main's own records must be
+   complete before this. `--against` the klc of before; unitproof.py for unitgold. TMPDIR and `--log` not under
+   ~/.cache: it has more folders than a rename without a .git reads (50,000), and two lsp tests fail there.
+5. Remove klk/tools/pf3. Install the editor's klc and grammars for Graham (§155.5 item 10).
+
+### 161.4 Departures
+
+- **`os.Error.errno` stays open**: 22 library fields, not the design's 21. The design counted reads; klk
+  itself builds `os.Error { errno: n }` in three files, as a program that calls C must. The type has no
+  invariant, and a constructor in lib/os.kl would have moved the IR of every program that uses `os`.
+- **tests/fail/lt2w_s24_peeked_store** runs with `KLC_OPEN_FIELDS=1`: it stores into `Peekable`'s field,
+  which a program can no longer name.
+- **The help of a refused literal** with no constructor to name is new.
+
+**For Graham**, two open questions; neither is part of this step:
+
+- **No way between an `os.File` and a descriptor.** `fd` is private and nothing gives it out or takes one,
+  so an opened File can't go to `child.poll` or a C function, and a pipe's or socket's descriptor from C
+  can't become a File. The design left it until a program needs it; tests/run/os_pipe.kl does, and writes
+  the File through a raw pointer. `raw_fd()` and `os.File.from_fd` would close it. Chapter 16 ("Not there
+  yet") says so.
+- **Getters.** A type can't have a method with the name of its own field, private or not, so Rust's
+  getter (`fn level(&self)` for a private `level`) is refused. Chapter 13 says so. With private fields it
+  will be met more often.
+
+### 161.5 The rehearsals (throwaway seed 3, from a388e069; nothing of it is committed)
+
+| | int20 at c09552ab | int20 at 228f3c61 (with MEM1) | c09552ab + MEM1 + MF2 |
+|---|---|---|---|
+| flagday.sh | 2 min 8 s | 4 min 9 s (loaded machine) | 6 min 37 s (loaded machine) |
+| klk's fields | 1,603 in 57 files | 1,605 in 57 files | 1,606 in 57 files |
+| klk's IR before and after the conversion, 2 programs × 2 targets | identical | identical | identical |
+| the patch | applies | applies | applies |
+| the new klc accepts klk | yes | yes | not run |
+| bootstrap/build.sh | 5 min 26 s, the fixed point holds at 3 targets | not run (`--fast` build) | not run |
+
+Merging MEM1 and MF2 conflicts with nothing here but sh6-sites.txt, which is generated. The programs: 61
+fields in 41 files. The seed: 72 s, 11,747,164 bytes. unusedpub.py: every `pub` field is used.
+`lint -D warnings`, `rename_p9b.py --check`: clean. `sites --count`: only the 6 listed are unreached
+(these three on the first tree).
+
+Records, sampled with the klc of before and after (one in ten of expect.py and lspgold.py, one in five of
+lint, one in 25 of frozen.py, all of unitgold; every changed test by name). What changes is what §155.5 item 7 foresaw, scaled up:
+
+- expect.py some 400, mostly `doc`; lspgold.py some 400 (hover, completion, digests). The other
+  families were run in full on the final tree: §161.6.
+- unitgold 193 of 777, not foreseen: `pub ` in lib/ moves the positions in its dumps. unitproof.py: 192
+  differ in positions only; one message is now "its fields are private".
+- frozen.py: a few, from changed library comments and rewritten tests. The frozen programs keep open fields.
+- The guide's programs are keyed by line, so those after chapter 13's new section get new keys.
+- The IR of programs that weren't edited doesn't change. (It did in the first rehearsal: one comment line
+  added to lib/os.kl moved every panic position after it. The patch now keeps lib/'s line numbers.)
+
+### 161.6 The review (2026-12-24: go after fixes)
+
+- **M1.** Tests whose errors or pages *disappear* when a field is private. convert.py follows errors that
+  appear, so it can't see them. modules_private_type, sh2c2b_pip and the doc tests' programs got `pub` on
+  those fields. Looked for more by comparing what `check` and `lint` say with the klc of before and after
+  for every .kl file of tests/, examples/ and klk/tools: no other test loses an error by accident. One more
+  broke, tests/fail/rev_fail (its line quoted a library type's fields), and doc unit's
+  lt2_builtin_links_call_form would have passed while testing nothing.
+- **M2, m1.** flagday.sh stops on a failed or crashed conversion and on a failed unusedpub.py (tried with
+  stubs), refuses staged changes, and runs again after commit 1. **m2.** unitproof.py needs a dump from both.
+- **M3.** tests/run/os_pipe makes its Files through a raw pointer, not /dev/fd. Not run on the board.
+- **m3, m4 and the nits.** README, lib/text.kl, chapters 13 and 16, collect.kl's comment. lt2_f_h01,
+  viewadapters_impls, lt2_f_v10 and v11 keep bodies that build nothing: a program can't build those types.
+- **m5.** "No test fails its own lines" had come from expect.py, which checks a program's own lines where
+  it runs or lints it, but not tests/fail's `// error:` lines. Now checked: all 1,693 of tests/fail pass.
+
+flagday.sh was run again on int20 at 300cb5c9 with the final patch. On that tree, with an -O2 klc:
+
+| check | result |
+|---|---|
+| the new klc on klk's two programs, `lint -D warnings` | clean |
+| expect.py `build`, `run`, `test`, `doctest`, `lint`, `lintfix`, `lintrun`, whole | no job fails its own lines; the records that change are the edited tests', the private fields' tests', the new keys of chapters 13 and 21 and of README, and messages that list a library type's fields |
+| the same: IR digests of tests/run, tests/hw, examples | change for 4 programs, all edited: os_command_bad_fields, os_file_empty, os_pipe, text_helpers |
+| suite: rev_fail, klc doc, doc unit, modules_private, os_pipe, klctest, fmt unit | pass |
+| suite: lsp (90 jobs, the scripted session among them) | pass; the two of rename without a .git only with a TMPDIR outside ~/.cache, before PF3 too |
+| suite, on int20 at 87629268: modules, sh2c2b_pip, os_, private_fields, folders, traits_, lt2_f, viewadapters, lt2w_s24, lt2w_s16, text_, gtraits_, dyn_modules, iter, chapters 5, 13, 15, 16 and 21, debug, klc fmt | pass |
+
+lib/prelude.kl as a program of its own is refused before and after; its record changes (17 more messages).
+
+**Not run**: the whole suite, selfcheck, props, applyfix, a whole lspgold.py, frozen.py, or expect.py `doc`,
+bootstrap/build.sh on this tree, the board and a Mac.
+
+### 161.7 The day (2026-12-24)
+
+**Seed 3** is built from main at 300cb5c9 (tag `seed-3`), 48 s with that commit's klc:
+
+| part | bytes |
+|---|---|
+| klc-seed.bc.xz | 11,796,820 (bitcode 28,610,340 x86_64-linux, 28,615,368 klausscpu-linux, 28,779,104 arm64-macos) |
+| klrt.c.xz | 34,580 |
+
+The klc and klc-tools it builds are byte for byte those seed 2 builds from the same tree. main moved to
+c4a9b4d0 (a section here and tests/board.sh) before the conversion; it is merged, and the seed stays.
+
+**The conversion**: flagday.sh 1 min 38 s, a second conversion adds nothing; `bootstrap/build.sh --jobs 1`
+3 min 23 s, the fixed point holds at the three targets; sites (two lines), fmt, lint, rename_p9b clean.
+
+**A test tool**: sh6.py's `apply_edits` counted a line's UTF-16 columns from its start for each edit, so
+props took 37 minutes, not 14, when its sample had chain16384.kl. It counts them once for a line now.
+
+**The records**: 1,603 changed. The klc of 300cb5c9 can't be the K0 of `--against`: the tools run each klc
+with this tree's lib/, and it refuses a library that isn't its own. K0 was the new klc with
+`KLC_OPEN_FIELDS=1`: from the stored record to K0 is what the edited text does, from K0 to the new klc what
+the default does.
+
+| cause | expect | lint | lspgold | frozen |
+|---|---|---|---|---|
+| a key of the guide or README moved or is new (stale + new) | 127 + 139 | 22 + 24 | | |
+| the second record of a `// klc-env:` test, which has one now | 33 | 6 | 46 | |
+| the test or program was edited | 157 | 3 | 106 | 135 |
+| only the library's text changed (`pub`, comments) | 112 | | 95 | 1 |
+| only the default changed | 121 | | 278 | |
+| death points that no longer exist (lt2_f_orphan5's list, recomputed) | | | 4 | |
+
+unitgold: 194, of which 193 differ in positions only (`pub ` in lib/) and m10_library_names in one message.
+
+How each class was checked:
+
+- **Moved keys.** The old guide's and README's programs, under their old names, built by the new klc (with
+  the fields open where the old text needs it): all 80 give the old record's IR. The refused ones have the
+  old messages.
+- **The default.** Every changed line of expect.py sorted by kind. Pages lose private fields, their notes
+  and their search entries and say "its fields are private"; programs get the privacy errors. IR depends on
+  the switch for two programs only, which must be refused: os_command_fields and chapter 13's new example.
+  lspgold's answers compared message by message: completion loses fields and nothing else outside the
+  private fields' own tests; hover shows `pub`; the new diagnostics and fixes are the privacy ones.
+- **Edited programs.** The IR digests of tests/run, tests/hw and examples change for the four of §161.6.
+- **frozen.** Every key belongs to an edited file; the one probe is a copy of the old lib/text.kl, which
+  is no longer the library's text.
+
+Nothing was left unexplained. One record was stored that shouldn't have been, and was put back: the
+rewritten fs_tests.kl dropped a `close()`'s Result, a new lint warning filed under "edited". The gate
+lintrepo found it.
+
+**What the first run of the gates found besides**, none of it in klc:
+
+- lspgold, lspnocache: klc's rename refused, "there are too many to read". The logs, and so the tools'
+  work directories, were under ~/.cache, which now holds more than `FAR_DIRS` (50,000) folders. gates.sh
+  refuses such a place for `--log` and TMPDIR, and its default is a folder in TMPDIR.
+- props: the rename of `TryFromIntError` in tests/run/gtraits_num_types/num.kl changes the IR read back. It
+  ends a clash with lib/'s `num.TryFromIntError`, which loses its `$`. main's klc gives the same 55 lines;
+  with the `$`, the spacing and one repeated constant masked, nothing differs. Now in `RENAME_IR_KNOWN`.
+- the suite: run/every_several.kl -O2 only, which fails now and then on a loaded machine.
+
+**The gates**, the whole of them again at 732f7fcb, logs and TMPDIR under /tmp: all 16 pass, 69 minutes
+(expect 0 of its jobs differ, lspgold 0 of 5,823, lspnocache 0 of 1,251, frozen 0 of 52,915, props 0 of
+21,845; the suite 16,903 passed). `bootstrap/build.sh --verify-seed`
+holds: seed 3 from itself, from seed 2, and each seed back to the Rust klc. The board and a Mac were not run.
+
+## 162. MF2: folders in the language server, `klc doc` and the grammars (2026-12-24)
+
+Built to the module folders' design, parts B and C, on MF1 (§149).
+
+### 162.1 Rename across folders
+
+A rename of a module's item changes it in every folder that uses it. lsp_rename.kl `users_of` starts
+as the rename did (the `.kl` files beside the declaring file, and the open documents), then adds the
+folder of each file whose `use` by a path (`far_uses`, MF1's search) names the declaring file or one
+that reaches it by the module graph, and again until no folder is new: a use of a use is found, from
+folder to folder. The rest is as before: `choose` picks the programs and the modules no program
+loads, each is analysed, renamed in and checked again with the edits. A program's own item is renamed
+in another folder's file that uses the program as a module (`far_used`).
+
+- **Where it looks** (`scan_roots`, `far_uses`). First the project: the directory above the file with a `.git`,
+  or the highest of the client's folders that holds the file, the higher of the two; with neither, the highest one
+  above with a `.kl` file. Then the client's other folders. Last, with no `.git`, the folders beside the project
+  by §149.4's rule: tests/ beside an opened src/ is often the same program, but may be another project. A client
+  that names no folder: the open documents' own directories too, not what is below them (one may be a home directory).
+- **The limits**: 400 `.kl` files in all the folders that use the module (`MAX_SCAN`, was one folder's);
+  10,000 `.kl` files or 100,000 folders in the project, and in each other folder of the client's. Past them the
+  rename is refused, naming the folder and the limit. (MF1's 4,000 folders were too few: a checkout with a build's
+  target/ has 7,362, and an empty folder costs next to nothing to read.) Nothing is skipped by its name but `.x`. The design would
+  have it go on with what was found and say so; an answer to a rename can't carry a warning, and the
+  files left out would be broken unseen. As before, a search cut short with no `use` by a path seen goes ahead,
+  so one that comes later is missed: it takes over 10,000 files nearer than it. A notice (`window/showMessage`)
+  says that the search was cut short, with the edits.
+- **A folder beside the project stops nothing**: 2,000 files and 4,000 folders are read of each, all of them
+  level by level, the nearest first, up to 10,000 files and 50,000 folders in all of them, and what is past that is
+  left out. A user of the module there is missed; a notice names the first such folder, once for a project in a session.
+- **Which folders are beside the project** (`beside_has_kl`): those of the folder above it, or else of the one
+  above that, if one of them has a `.kl` file at most four folders down (tests/unit/geo/more/t.kl beside src/; two
+  in §149.4). After 4,000 folders with none, it isn't known: both are read, within the limits above, and the
+  notice says what wasn't. `/` is never the folder above, since anyone's files are in /tmp: with /src and
+  /tests in a container, open both. A program further down is missed, unseen, unless a `.git` or a client's folder
+  holds both.
+- **Not searched**: folders named `.x` (.ci/t.kl), and links to folders; and with a `.git` in the file's own tree
+  and no client's folder above it, what is outside it (the program that has a submodule). A link to the changed
+  file itself is found, with the files beside the link.
+- **A broken `use`** (`use super.lib x;`, `usee super.x;`) in the project, whose words lead to the module's
+  file or its folder, in a file whose code names the module, or to the file of a module that loads it: the rename
+  is refused, as for a file beside the module. (Only then: one broken file in tests/ would else refuse every
+  rename of a namesake.) A misspelled `use` with no `super` isn't seen.
+- **An `impl`'s method** is searched for from its trait's file, not from the `impl`'s. This changes
+  programs with no folder: F2 on `area` in one program's `impl` missed another program beside it with
+  an `impl` of its own of the same trait, which no longer built. From the trait's file it was right.
+- A file in another folder is named by its path in a refusal, as names repeat between folders.
+- **Still out of reach**: with no `.git` and no client's folder, a file in a folder that is neither
+  near nor beside an open document (a/b/lib/x.kl renamed, c/d/app/main.kl closed). Nothing says the
+  two belong together; a wider search would read a home directory whole.
+
+#### The time it takes
+
+A rename of `parent` in klk/paths.kl, in a checkout with 7,447 folders, took 42 s on a busy machine, and
+the server stops a request at 60 s. The phases (the optimised klc, load about 36; two programs use the
+module, main.kl and tools.kl):
+
+| phase | before |
+|---|---|
+| the document's own analysis | 0.07 s |
+| walking the folders, reading, looking for `use`s | 0.21 s |
+| the module graph | 0.17 s |
+| the two programs' analyses | 11.1 s |
+| parsing every file again | 0.28 s |
+| the uses and the edits | **15.0 s** |
+| the names not checked | 0.31 s |
+| the two edited programs' analyses, and comparing | 12.1 s |
+
+- **`shorthands`** compared every use of a local with every use of a field: now two sorted lists, walked once
+  (`in_both`), and only when a field or a local is renamed, as it is read only then.
+- **The programs' analyses before the edits stop after the names** (`probe_names`, pipeline.kl
+  `NAMES_ONLY`): about four fifths of an analysis is the ownership, borrow and instance checks, which add no use
+  to the index. Their errors were only counted, to see that the edits add none. If the edited program, still
+  checked in full, has no error there is nothing to compare; if it has one, the program before the edits is
+  analysed in full then (`in_full`) and compared as before. A program with an error found by then isn't
+  stopped.
+
+On a quieter machine (load 6 to 10), twice each: 20.0 and 18.8 s before, 11.3 and 11.5 s with the first, **7.8
+and 8.6 s** with both. What is left is the two full analyses of the edited programs (about 6 s). Checking the two
+at once, in two processes, would be the next step; not now.
+
+### 162.2 Completion
+
+lsp_complete.kl `use_path_names`. After `use `: the files beside, now the folders with a `.kl` file
+in them (at most three levels down) as `folder (geo)`, `super` where the folder above
+has a `.kl` file or another folder with one, and klc's libraries. After `use geo.` or `use super.`: that
+folder's modules and folders. After a path that names a module, `use shapes.`, its `pub` items, each
+inserted as the list a `use` takes: `Rect` gives `use shapes.{Rect}`. (MF1 had made that empty: the
+item by itself would be a file shapes/Rect.kl.) A program goes up as a module does: `use super.src.util;`
+in tests/t.kl.
+
+A file added, moved or removed needs nothing new: an analysis records each path it looked for, found
+or not, with its folder (§89), and is made again when one changes. tests/lsp/mod.rs `folders_paths` holds that.
+
+### 162.3 `klc doc`
+
+A module's page is geo.shapes.html. Its other files count as taken too (`page_files`): the source of
+`geo.shapes` is geo.shapes.kl.html, which is also the page a geo/shapes/kl.kl would have, so that one
+is geo.shapes.kl-module.html. The index and the sidebar list the modules with no folder first, then
+each folder's under `geo/`. In a doc comment a module is named by the word the file has for it
+(`shapes.Rect` with `use geo.shapes;`, an `as` name, a module's own last word in itself) or in full. The
+pages of a program with no folder and no `as` are the same bytes.
+
+### 162.4 The rest
+
+- **The grammars** (VS Code's and Vim's) colour `super` in a `use`'s path as a keyword.
+- **N3 of MF1's review**: after "two modules are called `os`", `os.eprint` in the refused file gave a second error,
+  about the other `os`'s item. The names so refused go from the loader to merge.kl (`Loaded.shared`,
+  `Merger.refused`), and `os.x` there names nothing. A `use` refused for a cycle still finds what it
+  found: rename and references in modules_cycle rely on it.
+- `Loaded.shared` is used by merge.kl but has no `pub`: the committed seed doesn't know a field's `pub` (it
+  is seed 2, older than PF1), so it is for pf3's conversion to add.
+- **lspgold.py** leaves a `use`'s folders and `super` out of a digest, as it does the files beside the
+  document (`no_modules`), so a folder added to tests/run changes no record there. What it leaves out it checks: the folders
+  and `super` against the disk (`folders_problem`, `super_problem`; lspgold_test.py). A folder's own listing (`use geo.`) is kept.
+
+### 162.5 The stored answers
+
+93 records, on int20 300cb5c9. Each was asked of int20's klc too, whose answer is the old record, so each
+change is MF2's.
+
+| records | cause |
+|---|---|
+| 26 changed, 2 new (sessions folders_complete, live and not) | completion after `use X.` gives X's items; it gave nothing (162.2) |
+| 12 | a rename that was refused because a file in another folder uses the module (162.1) |
+| 5 | both of these |
+| 3 | the same rename, now refused for an error in one of the files |
+| 4 | completion at a `use` offers the folders and `super`, in a session kept whole (one of them the first cause too). lib/prelude.kl and lib/slice.kl are such: a library file's list has no libraries of klc's, so it is kept |
+| 1 (`gen tests/fail/folders_library`) | N3's second error is gone (162.4), and the first cause |
+| 2 (open_documents_in_order_of_their_uris) | the refusal names a file in another folder by its path |
+| 2 (`multidoc corpus`, traits_modules and traits_names, program first) | an `impl`'s method is searched for from its trait's file: the open main.kl calls it and has an error by then, so the rename is refused; it was left out unseen |
+| 4 (`fault gen tests/fail/modules_borrow`, `probe:N`) | that program has a borrow error, so rename analyses it in full after the edits (162.1): one probe more, and the Nth is in another request |
+| 30 `doc` | `klc doc` of 12 programs with folders: a module's page is geo.shapes.html (162.3) |
+| 1 `build` | N3, as above |
+| 1 frozen `fmtmut` | the text of tests/fail/folders_library/main.kl changed; int20's klc gives the same |
+
+The server's jobs compared: 2,364 of 5,873, all those that complete after `use X.` or `use` in lib/, have a module of
+their own, rename, or open several documents, and 800 at random of the others. One of the first 300 at random differed
+(lib/prelude.kl); lib/'s and the programs' with modules were added for it, and none of the next 500 did. `klc doc`'s
+jobs were all compared. The whole runs are the next integration's.
+
+## 163. HW-B: shared structs and the event queue (2026-12-24)
+
+Steps R2 and HQ1 to HQ3 of the interrupt design (~/.cache/kl-hw1/design.md), branch `hw-b` from int20
+87629268. The user's decisions are §156's, and: a full queue drops the new event, counts it in
+`events.lost`, and `push` returns false.
+
+### 163.1 R2: shared structs, and views of shared variables
+
+A `shared` variable may hold structs, tuples, enums with values and arrays of them, with no owner, view,
+function value or `Drop` at any depth (check.kl `shareable`). In the main program's open code (§156.3's:
+where a handler may come in) races.kl refuses any use of such a variable, one field or an atomic
+operation on one too, and any view of any `shared` variable: `&x`, `x[..]`, a method that takes one. Both
+hold whatever the handlers do, and without one (`handler_checks` runs `races` then too), as "can't point
+to a `shared` variable" did in every program. The checker's own refusals of views went.
+
+**A view must end before its `critical`.** graph.kl emits `Ev.Reopen` where the outermost `critical` of a
+function restores the interrupts, on every way out, and after the condition of a `wait until` that
+sleeps. There loans.kl `past_critical` refuses a view of a `shared` variable that was taken inside and is
+still live. It isn't a write event, as the design had it: a write would have become an effect of the
+function, and its callers' views would have clashed with it. A nested `critical` emits none: its end
+leaves the handlers held off.
+
+**The lowering.** A struct is copied by an ordinary memcpy, but still into a temporary of its own, as
+arrays are: `critical { last }` must not give out the variable's address, to be read after the
+interrupts are back on. Scalars and arrays of them stay volatile. A slice of a shared array is now one of
+the array, not of a copy. **With LTO between the program and klrt.c this must be looked at again**: that
+`kl_irq_disable` and `kl_irq_restore` can't be seen into is what keeps the copy between them.
+
+Records: none stored yet. No IR of an existing program may change.
+
+Found while testing: `critical { ring } == x` was refused, since `==` holds its left side's place while
+the right side runs. A `critical`'s value is copied before its end (lower.kl `block_value`), whatever it
+is read through, so graph.kl `tail_places` doesn't look into one (tests/run/shared_structs.kl `copies`).
+
+**After the review** (merge after fixes; 780531c2). Its major finding was in the advice: "copy it in
+`critical`" for each of `p.lo` and `p.hi` gave two copies of two moments, accepted and torn (181 of 500
+ticks). Where the function (its closures too) reads the variable in another place, `only_held` now says
+to copy the whole once, and offers no fix; `sh6.py applyfix` fails a fix that would (`torn`; 9 of them
+with 780531c2's klc on tests/fail/shared_*.kl, none now). Two functions that read a field each aren't
+seen; the guide says so. An assignment whose value calls a function gets "work the value out first", for
+the function may wait (tests/fail/shared_parts.kl).
+
+New fields other modules use, for private fields: none. (`Ev.Reopen` is an enum's variant; races.kl's
+and contexts.kl's new fields are their own.)
+
+### 163.2 The older "must be `shared`" rule: what judging it on the instances takes
+
+`contexts` judges it after the check, on the generic functions, from `Facts.reads` and `writes`. It
+misses an unshared variable changed in a closure given to a generic function or in a method called
+through a trait object, and takes every implementation for a type parameter's. races.kl's walk of the
+instances after mono already has the calls and which functions a handler reaches. It would need:
+
+- the uses of unshared, mutable globals there too (it looks only at `shared` ones), and this rule's
+  choice of the two places to show;
+- `ck.shareable` for the quick fix, which must then be worked out before mono, for each global;
+- each error once, not once per instance (races.kl does so by place).
+
+It would then come after the loans and only in a program without other errors. tests/fail/ffi_handler_c.kl
+has it beside a heap error, so that program must be split in two; ffi_shared_via_c.kl, irq_globals.kl
+and test_roots.kl keep their lines. The server's fix (unit.rs `quick_fix_shared` and the session
+quick_fix_shared.log) needs the server to run mono for it, as it does for races. Programs refused now
+through a type parameter no instance of which writes would be accepted, and closures' and trait objects'
+races refused: a change in what is accepted, so the user's to decide.
+
+### 163.3 HQ1: `shared queue`
+
+`shared queue events: [N]T;`, `events.push(e)`, `.pop()`, `.len`, `.lost` and `wait events`
+(check_machine.kl "`shared queue`").
+
+- **The type** is a tuple, `(queue.Ends, [N]T)` (names.kl `queue_type`), all zeroes; no program can write
+  or see it, since the queue's name isn't a value (`queue_value`). A push or pop is a call of lib/queue.kl's
+  `put` or `get` on views of the two parts, in `critical` unless the code is already in one or in a
+  handler. The pushed value goes into a hidden local first. `.len` and `.lost` are one volatile read.
+- **`wait q`** is made as syntax nodes, `loop { wait until q.len > 0; if let Some(e) = q.pop() { break e; } }`,
+  and checked as such, so every later stage sees forms it knows. It is a `WaitChange` with `queue` set.
+- **lib/queue.kl** is loaded, as `$queue`, only when a file of the program declares a queue: no other
+  program's IR changes. `use queue;` is still the program's own module.
+- **Where it could never end**: in a handler and in `critical` (the checker), in functions they call and
+  in a program without handlers (contexts.kl `deadlock`), and where no handler pushes to `q` (races.kl, on
+  the instances: a handler's push is a writable slice of the queue).
+- **Size** on bare metal at -O2: 128 bytes of code more than one shared struct and a flag. The indexes
+  aren't checked; `put` keeps its index in u32 so that LLVM sees that the checks of `p[i..i + 1]` can't fail
+  (as i64 they brought in 3.3 KB of panics).
+
+### 163.4 HQ2: `wait q within T`
+
+- **Not syntax nodes this time** but one call of lib/queue.kl's `next` (check_machine.kl `wait_within`):
+  look and take in `critical`, else sleep in it (`kl_irq_wait_until` lets the handlers in) until the
+  deadline, made once. With `else` a `match` on its Option. No new form in the HIR, so no later stage
+  changed but the two that look for waits: contexts.kl and races.kl know `next` by its name (`Cx.next`).
+- **The design had** a timed `WaitSharedFor` in the HIR and a C function that looks at a pointer. The call
+  needs neither, and gives the same to a program's author.
+- **klrt.c**: `kl_irq_deadline` and `kl_irq_wait_until`. Hosted: HOST_CLOCK and pselect with SIGALRM let in.
+  Bare metal: WAIT has no timeout, so it is used only while the timer (unmasked) is sure to interrupt
+  before the deadline; else it returns, and `next` looks again. Only lib/queue.kl may declare
+  `kl_irq_` functions (collect.kl).
+- **Where it could only time out** it is refused like `wait q`, with those words.
+- Tests: tests/run/queue_within.kl, tests/hw/irq_queue_within.kl (0, shorter than a tick, longer, timer
+  masked), tests/hw/debounce.kl (the mock), debounce_board.kl (the emulator), tests/fail/queue_within*.kl;
+  examples/debounce.kl. **Not tested**: macOS's pselect, and the board (its Linux, its timer, and what a
+  `critical` costs there).
+
+### 163.5 HQ3: the language server, klc doc and the editors
+
+- **Hover**: a queue shows its declaration, `shared queue events: [8]Event`; `push`, `pop`, `len` and
+  `lost` the built-ins' page's texts (docb.kl, a new group "Shared queues", with `wait q`). The checker
+  records them as `queue.push` and so on.
+- **Completion** after `q.` offers those four (its type's `0`, `1` and `clone` before); `queue` is a keyword.
+- **klc doc** writes the declaration without an initial value; doc examples may hold a `shared queue` at
+  their top. The VS Code and vim grammars know `shared queue` and `wait NAME`.
+- **The stored answers** of the server and the docs change where they list the keywords or the built-ins.
+
+New fields other modules use, for private fields: `GlobalDecl.queue`, `WaitChange.queue` (ast.kl),
+`GlobalSig.queue` (names.kl), `GlobalInfo.queue` (ide.kl), `ItemMeta.queue` (merge.kl's own). In lib/queue.kl every field of `Ends` stays private: only that file and klc's
+checker, which goes by the field's number, touch them.
+
+### 163.6 After the review of HQ1 to HQ3 (bc0ecfd3)
+
+- **M1**: a push or pop in a closure always makes its own `critical` (`queue_call`): the closure may be
+  written in `critical` or a handler and called elsewhere. It is the only code made by where it is
+  *written*. The rest that looks at `f.critical` refuses waits, on the safe side. R1's and R2's rules judge a
+  closure where it is called; `defer`red code and drops inside `critical` run before the restore (read in the IR).
+- **m1**: `wait` before `within`, `ms` or `s` in a wait's `from` and `within` operands is a variable's name again
+  (parser.kl `in_wait`; not inside brackets there).
+- **m2**: `kl_irq_wait_until` sleeps on bare metal only if INT_VEC0 is set too.
+- **m3**: a wait's form is recorded (contexts.kl `WaitForm`); no text is searched.
+- **Not done**: after `wait ` completion doesn't list the queues first.
+- **A wait in a `Drop`** that `critical`, a handler or a program without a handler runs hung, and is an error
+  now (races.kl `hung`; `wait until` too, which klc accepted before HQ1). contexts.kl's check walks the program
+  before the drops are planned; this one uses races.kl's links, and only calls that surely come.
+- **A hole in R1's and R2's rules**, found while checking M1's kind: `let f = critical { pick() }; f();`, where
+  `pick` gives a function that updates a shared variable, was accepted. A function named as a value anywhere in the
+  main program's code now counts as called in open code (races.kl `Link.value`), as one named in `main` did.
+- **After the second look** (f26914b1): a function given as a value is told as such ("klc can't tell where it is
+  called: it may be after `critical` ends", or "outside `critical`"; races.kl `Reach.value` and `kept`).
+  `wait q within T` works out `T` in a hidden local first, so `T` may use a queue.
+- **The timer tests**: tests/run/every_several.kl and every_fast_tick.kl no longer fail on a loaded machine (2,000
+  runs each beside 72 busy processes: 202 and 449 failed before, none now), and the exact order is tested in
+  tests/hw/irq_every_order.kl. every_several.kl sees one handler inside another: A spins for 30,000 additions in its
+  first five runs (100 of 100 runs of a faulty runtime caught, 1 of 40 before). At 100 MHz that is 2.1 ms at -O2 and
+  7.2 ms at -O0 (7 and 24 cycles an addition in the emulator) of the 10 ms period.
+
+### 163.7 The stored answers
+
+Every record of expect.py, lspgold.py and frozen.py was judged on main (c4a9b4d0) merged into this branch: 9,461
+changed, 564 are new and 152 old keys are gone. Main's klc (int20's build) gives the records stored before.
+
+| records | cause | proof |
+|---|---|---|
+| 5,100 changed: `doc`, `doctest` | HQ3: five built-ins and the group "Shared queues" on the built-ins page, which every page and search index holds | both klcs' pages of the unedited programs compared: only added lines, the same ones each time, but for links where a program has a name of its own used there (`q`, `e`) |
+| 4,297 changed: `lsp` | HQ3: `queue` among the keywords a completion lists | both klcs' full answers: equal once that item is taken out |
+| 4 changed: `gen` of irq_call_errors, wait_change_errors, wait_change_every; a mutant of tests/fmt | HQ1: `wait NAME` is a form now, so the errors for a file broken there differ (`wait un`, `wait changelet`) | read |
+| 2 changed: quick_fix_no_shared_for_a_struct | R2: `shared var` is offered for a struct | read |
+| 8 changed | R2: methods_calls.kl and shared_errors.kl, whose refusals went | read; the tests are edited |
+| 8 changed: frozen probes | R2: the note on what a `shared` variable may hold; no second error for its use | both klcs' texts read; refused before and after |
+| 39 changed | the reviews' fixes: shared_updates_reach.kl (the note), every_several.kl, every_fast_tick.kl (edited) | read; 5 of them digests in tests/ir.sums |
+| 1 changed: `cli build hello.kl -o -` | klrt.c (HQ2's waits) in a linked program | its IR is the same |
+| 187 new, 152 gone, 2 changed | the guide's and README's programs moved by some lines, and new ones | paired by their text; both klcs give the same for each that moved |
+| 377 new | the new tests, examples/debounce.kl and lib/queue.kl: R2 73, HQ1 130, HQ2 92, later 82 | their own lines pass |
+
+**No digest of an unedited program's IR changed**, no record of a program that klc accepted became a refusal. Two traps: a KLK_LIB with another klrt.c makes an older klc refuse to run (give it its
+own library), and lspgold.py's rename sessions look in the folders above $TMPDIR, so that must not be a crowded one.
+
+## 164. int21: folders in the tools and the event queue (2026-12-24)
+
+Branch `int21` (worktree ~/Documents/src/kl-int21; scratch ~/.cache/kl-int21-tmp): main c4a9b4d0 with
+`mf2` 8427995e (§162), `hw-b-queue` 0519973c (§163) and `pf3` (§161; it goes onto main first).
+
+### 164.1 The merge
+
+- **Git's conflicts**: this plan; fmtunit.rs's limit of refused files (73 now); sh6-sites.txt (322 sites)
+  and libtext.kl, regenerated.
+- **Clashes git can't see:**
+  - The notes about a queue wrote the name's key, so in a folder's module they named a queue the file
+    can't write (`net.rx.q`). `queue_forms`, "must be called", "isn't called" and the `.pop()` note of a
+    `critical` wait (check_machine.kl), and "no handler pushes" (races.kl), use `merge.as_code`.
+  - HQ1 put `queue` among the keywords, and MF2's completion of a `use` path leaves out names a file
+    can't write: a folder or module `queue` wasn't offered. `lexer.keyword` decides now, so `critical`,
+    `change` and the like, which are names too, are offered as well.
+  - A rename to `queue` was refused, though it is a name but in `shared queue NAME` (`reserved`,
+    `unchecked_names`). "already names the module" quotes the file's own `use` line.
+- **HQ's own gap**: no signature help in an unfinished `q.push(`, for the use was recorded after the count
+  of arguments was checked.
+- **HQ's too**: klrt.c calls `pselect` since `wait q within T`, and an `export fn` could take that name, so that the
+  runtime's waits would have run the program's function (cabi.kl `runtime_libc`).
+- **Looked at, no clash**: shared structs and queues in modules of folders, plain, `--checked` and
+  `--leak-check`; rename, references, hover and definition of a queue across folders; `klc doc`'s pages;
+  105 fixes applied for the fail tests of queues, shared variables and folders.
+- **tests/hw/irq_queue.kl** counted the events of `main` it took and never looked at the count. It counts every
+  event taken now: as many as were accepted.
+
+New tests: tests/run/folders_queue, tests/fail/folders_queue, tests/fail/folders_shared,
+tests/lsp/sessions/folders_queue.log. The suite's test of a `use` path's completion no longer depends
+on what lies above TMPDIR.
+
+### 164.2 The conversion for private fields
+
+Tried on `pf3` 5883334c in a worktree thrown away, then done in the merge of 732f7fcb. Git's conflicts are in seven of klk's files, each
+where int21 has a field beside ones pf3 made `pub`; also this plan, libtext.kl and sh6-sites.txt.
+convert.py puts `pub` on 16 fields, and a second round finds none:
+
+- klk, 8: `ast.GlobalDecl.queue`, `ast.WaitChange.queue`, `ide.GlobalInfo.queue`, `names.GlobalSig.queue`,
+  `modules.Loaded.shared`; and three that no branch had listed, `lsp_base.Analysis.names_only`,
+  `pipeline.Analyzed.names_only`, `lsp_server.Server.unread_told`. `ItemMeta.queue` stays
+  private: only merge.kl names it.
+- Tests, 8 in 4 files: tests/fail/folders_shared/net/rx.kl, tests/run/folders_queue/dev/queue.kl and
+  net/rx.kl, tests/run/queue_module/rx.kl.
+
+klk's IR is the same before and after (klk/main.kl and klk/tools.kl at x86_64-linux and klausscpu-linux,
+both compiled by int21's klc, which has private fields off). With private fields on: klk builds and has no lint
+warning, no new `pub` is unused, the guide needs no change, and the 1,719 fail tests hold.
+
+### 164.3 The stored answers
+
+The branches' records were merged by key; where two had changed the same one it was judged anew. 885 records are stored: 736
+changed, 67 new, 82 gone, with 5 lines of tests/ir.sums. Each key's full output was taken from five trees, each with its
+own klc: int20, `mf2`, `hw-b-queue`, `pf3` and int21.
+
+| records | cause | proof |
+|---|---|---|
+| 322 changed: `doc` | the queue's section on the built-ins page, `pub` and private fields in pages, and for 13 the pages named with dots | int21's page is int20's with the sum of the branches' changes, item by item; in folders_names only the anchors' numbers move, and they are PF3's |
+| 7 changed: `doc` | a branch's new test in the other branch's form: private fields left out, `pub`, the queue's section | read |
+| 372 changed: `lsp` | the same three branches: `queue` in lists, `pub`, `use` paths and renames | no item that isn't a branch's, none of a branch's missing |
+| 22 changed: `lsp` | a text one branch edited, answered with another's change | equal to that branch's but for the word `queue`, the library's path or digest, or the rename across folders |
+| 6 changed: `lsp` | §164.1's fixes: signature help in `q.push(`, a rename to `queue`, the module `queue` in a `use` | read |
+| 5 changed (2 `build`, 1 `lint`, 1 `lsp`, 1 frozen) | irq_queue.kl, edited | read |
+| 2 changed (1 `lsp`, 1 frozen) | queue_module/rx.kl, converted | read |
+| 26 new, 40 gone | programs of the guide and README on other lines | the 21 with IR, built under one name by four klcs: the same IR; the others' records are the same |
+| 42 gone | PF3 removed them: one record for a `// klc-env:` test; orphan5's death points | gone in PF3's records |
+| 41 new | tests folders_queue and folders_shared | their own lines pass |
+
+lspgold.py's own check of the folders in a completion left out names like `every`, which a `use` can name:
+it reads the lexer's keywords now. No record was changed for that.
+
+### 164.4 The gates and the board
+
+`bootstrap/build.sh --jobs 1` from seed 3 at 77d4b191: the fixed point holds at the three targets. klc's peak on
+klk/main.kl: 99,684 KiB at x86_64-linux, 102,676 KiB at klausscpu-linux (the ceiling is 123,904).
+
+All 16 gates pass at 7ecb7307, in one run, none rerun: suite 17,055, expect.py 26,819, lint 1,747, lintrun 1,442,
+lspgold.py 5,881 and 1,261 with no cache, frozen.py 53,008, unitgold 777, unittests 115, selfcheck 10,392, props
+22,092, applyfix 4,025 (2,301 fixes). `fixedpoint.sh --dumps --checked` holds.
+
+**Not run**: the board and a Mac. klrt.c changed (`kl_irq_deadline`, `kl_irq_wait_until`), so the board needs a full
+run, plain and checked. New there:
+
+- bare metal: tests/hw debounce_board, irq_every_order, irq_queue, irq_queue_closure_pop, irq_queue_closure_push,
+  irq_queue_no_timer, irq_queue_within, irq_shared_structs; tests/run queue, queue_module, shared_structs,
+  folders_queue, every_several; examples/debounce;
+- the board's Linux: tests/run queue, queue_module, queue_within, shared_structs, folders_queue, every_several,
+  every_fast_tick; examples/debounce.
+
+tests/hw debounce and wait_names are for x86_64 only.

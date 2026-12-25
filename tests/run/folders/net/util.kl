@@ -1,0 +1,13 @@
+//! net/util.kl: another `util`, and a folder beside its own.
+use super.geo.shapes;
+
+pub fn name() -> str {
+    "net.util"
+}
+
+#[derive(Copy, Clone)]
+pub struct Tag { pub n: i64 }
+
+pub fn send(r: *const shapes.Rect) -> i64 {
+    shapes.area(r) + 100
+}

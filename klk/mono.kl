@@ -55,6 +55,7 @@ use instreg;
 use instcheck;
 use contexts;
 use lintnames;
+use symtab;
 
 let MAX_DEPTH: i64 = 32;
 let MAX_NAME: i64 = 1024;
@@ -96,7 +97,7 @@ pub struct Reach {
 pub var SC_MONO: Option<fn(*Mono, i64, []const i64)> = None;
 
 pub struct Mono {
-    p: Program,
+    pub p: Program,
     diags: Diags,
     /// (template, type argument list) to the instance.
     insts: collections.HashMap<IdPair, i64>,
@@ -131,7 +132,7 @@ pub struct Mono {
     regions: i64,
     /// The whole program's xpart and flowing sets, which the instance
     /// check is seeded with (SH5d, SH5h-2).
-    xseed: instcheck.Seed,
+    pub xseed: instcheck.Seed,
     /// mono's five passes' ranges, `from, to` each in the order the passes run, indexes
     /// into `diags` (`klk check --diag-keys`, SH5h-2).
     marks: [dyn]i64,
@@ -414,9 +415,9 @@ impl Mono {
     /// (`texts_lib`), not its text: a library loaded with regions blanked is
     /// the library too (KF8b).
     fn in_library(self, span: Span) -> bool {
-        var k = self.p.texts.len - 1;
+        var k = self.p.src.files.len - 1;
         while k >= 0 {
-            if self.p.texts[k].base <= span.lo as i64 {
+            if self.p.src.files[k].base <= span.lo as i64 {
                 return k < self.p.texts_lib.len && self.p.texts_lib[k];
             }
             k -= 1;
@@ -661,18 +662,17 @@ impl Mono {
                 }
                 ExprKind.RegWait(self.p.hir.wait(nw))
             }
-            ExprKind.Slice(_, lo, hi, incl) => {
+            ExprKind.Slice(_, bs) => {
+                var r = self.p.hir.bounds[bs];
                 var k = 1;
-                var nlo: Option<i64> = None;
-                var nhi: Option<i64> = None;
-                if lo.is_some() {
-                    nlo = Some(kids[k]);
+                if r.lo.is_some() {
+                    r.lo = Some(kids[k]);
                     k += 1;
                 }
-                if hi.is_some() {
-                    nhi = Some(kids[k]);
+                if r.hi.is_some() {
+                    r.hi = Some(kids[k]);
                 }
-                ExprKind.Slice(kids[0], nlo, nhi, incl)
+                ExprKind.Slice(kids[0], self.p.hir.slice_bounds(r.lo, r.hi, r.inclusive))
             }
             ExprKind.If(_, _, els) => {
                 if els.is_some() {
@@ -955,7 +955,7 @@ impl Mono {
     fn instance_symbol(var self, key: str, k: i64, targs: []const i64, form: Form) -> String {
         let i = diag.find_from(key, "::", 0);
         let head = if i >= 0 { key[0..i] } else { key };
-        let j = diag.find_from(head, ".", 0);
+        let j = symtab.mod_end(head);
         if j >= 0 {
             let name = self.inst_name(key[j + 1..], k, targs, form);
             return format("\"kl.", head[0..j], "::", name, "\"");
@@ -1125,7 +1125,7 @@ impl Mono {
             }
         }
         let key = self.p.tys.traits.defs[t].name.clone();
-        let dot = diag.find_from(key[..], ".", 0);
+        let dot = symtab.mod_end(key[..]);
         var module: String = [];
         var has_mod = false;
         var local = format(key[..]);
@@ -2641,12 +2641,12 @@ impl Mono {
     fn text_of(self, span: Span) -> Option<String> {
         let lo = span.lo as i64;
         let hi = span.hi as i64;
-        var i = self.p.texts.len;
+        var i = self.p.src.files.len;
         while i > 0 {
             i -= 1;
-            let b = self.p.texts[i].base;
+            let b = self.p.src.files[i].base;
             if b <= lo {
-                let tx = &self.p.texts[i].text;
+                let tx = &self.p.src.files[i].text;
                 if hi < b || hi - b > tx.len || lo - b > hi - b {
                     return None;
                 }
@@ -2936,8 +2936,8 @@ struct Panic {
 
 /// A type an automatic drop drops, and where (`dropped_types`).
 pub struct Dropped {
-    ty: i64,
-    span: Span,
+    pub ty: i64,
+    pub span: Span,
 }
 
 impl Mono {
@@ -3761,18 +3761,18 @@ impl Mono {
 /// What `run_handled` gives back: the program, whether hook D is reached, the
 /// diagnostics it pushed, mono's passes' ranges.
 pub struct MonoOut {
-    prog: Program,
-    reached: bool,
-    diags: Diags,
+    pub prog: Program,
+    pub reached: bool,
+    pub diags: Diags,
     /// `inst_regions`' keys added (`check_instances`, SH5h-1).
-    regions: i64,
+    pub regions: i64,
     /// mono's five passes' ranges, as `Mono`'s (`klk check`, SH5h-2).
-    marks: [dyn]i64,
+    pub marks: [dyn]i64,
     /// `diags`' count at the end of each of `run_handled`'s steps that ran, in order: the
     /// instances (with LT2u's checks), `parts_too_large`, the handlers' rules, the lost types,
     /// and the last (the symbols and `all_zero_warnings`). An error ends the steps, so all five
     /// ran exactly when `reached` (pipeline.kl `Analyzed.ends`, the language server's fallback).
-    steps: [dyn]i64,
+    pub steps: [dyn]i64,
 }
 
 /// The `may_grow` flags (`klk build`, at hook B): the
@@ -4947,16 +4947,16 @@ impl Mono {
         var module: String = [];
         var has_module = false;
         var local: String = [];
-        match text.find_char(key[..], '.') {
-            Some(i) => {
-                let m = key[0..i];
-                if !(m.len > 0 && m[0] == '$') || form == Form.Linkage {
-                    module = format(m);
-                    has_module = true;
-                }
-                local = format(key[i + 1..]);
+        let i = symtab.mod_end(key[..]);
+        if i >= 0 {
+            let m = key[0..i];
+            if !(m.len > 0 && m[0] == '$') || form == Form.Linkage {
+                module = format(m);
+                has_module = true;
             }
-            None => local = key.clone(),
+            local = format(key[i + 1..]);
+        } else {
+            local = key.clone();
         }
         var ty = self.p.tys.type_name(s, form);
         for a in self.p.tys.elems(self.p.tys.inst_args(own)) {

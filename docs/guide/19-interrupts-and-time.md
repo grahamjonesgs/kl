@@ -50,6 +50,8 @@ several (below).
   `every`, from a POSIX timer for several), and the body runs in the
   signal handler. That preempts the main program wherever it is, just like an
   interrupt. The body doesn't nest: `SIGALRM` is blocked while it runs.
+  It always runs on the program's own thread, also when linked C code has
+  threads of its own.
 
 Either way, the body preempts `main` at any point, so **`main` and the body
 must be careful with shared data**. The language gives you the pieces.
@@ -75,7 +77,7 @@ start, from one dispatcher that shares the one timer among them:
 
 Either way the handlers run at the same times, in the same order:
 
-```kl targets=x86,linux,baremetal
+```kl targets=linux,baremetal
 shared var log: [8]u8 = [0; 8];
 shared var n: i64 = 0;
 
@@ -128,6 +130,106 @@ ABAABABA
   second; periods with a larger common divisor (10 ms and 15 ms tick every
   5 ms) tick less often.
 
+## Events: a shared queue
+
+Most handlers have something to tell the main program: a key was pressed, a
+byte arrived. A `shared queue` carries such events, in order, and `wait`
+takes the oldest, asleep until there is one:
+
+```kl hw targets=x86,linux,baremetal
+struct Event { key: u8, down: bool }
+
+shared queue events: [8]Event;      // room for 8, empty at the start
+
+var step: u8 = 0;                   // the handler's own
+
+every 5 ms {
+    if step < 4 {
+        events.push(Event { key: step / 2, down: step % 2 == 0 });
+        step += 1;
+    }
+}
+
+fn main() {
+    for _ in 0..4 {
+        let e = wait events;
+        print("key ", e.key, if e.down { " down" } else { " up" }, "\n");
+    }
+    print(events.len, " waiting, ", events.lost, " lost\n");
+}
+```
+```text output
+key 0 down
+key 0 up
+key 1 down
+key 1 up
+0 waiting, 0 lost
+```
+
+| | gives | |
+|---|---|---|
+| `q.push(e)` | `bool` | adds `e` at the end; `false` if the queue is full |
+| `q.pop()` | `Option<T>` | the oldest, or `None`; doesn't wait |
+| `wait q` | `T` | the oldest, as soon as there is one |
+| `wait q within N ms` (or `s`) | `Option<T>` | the same, or `None` when the time is up |
+| `wait q within N ms else { ... }` | `T` | the same; the block runs when the time is up, and leaves or gives a `T` |
+| `q.len` | `i64` | how many are in it |
+| `q.lost` | `u32` | how many `push`es found it full since the start (it wraps) |
+
+- **A full queue drops the new event** and counts it in `lost`: a handler
+  can't wait for room. What is in the queue stays, in order. To keep the
+  newest instead, make room in the handler:
+  `if !q.push(e) { q.pop(); q.push(e); }`. (`lost` goes up by one then too:
+  the event taken out is lost.)
+- **Both sides may push and pop**, in as many places as you like. For a
+  device that sends, `main` pushes and the handler pops.
+- **Each `push` and `pop` is whole**: outside a handler it runs in `critical`
+  by itself, so you need none. Two of them, or `if q.len > 0 { q.pop() }`,
+  are two steps, and a handler can come in between.
+- **What it holds** is what a `shared` variable may (below): numbers,
+  `bool`s, enums, and structs, tuples and arrays of those. The length is a
+  constant, 1 to 65536, and the queue takes no initial value.
+- **The queue isn't a value**: it can't be copied, printed, indexed or
+  pointed to. These forms are all there is. A `pub shared queue` of
+  module `rx` is `rx.events.pop()` and `wait rx.events`.
+- **`wait q` is an error where it could never end**: in a handler, in
+  `critical`, and in a program where no handler pushes to `q`. So is
+  `wait q within ...` there: it could only time out.
+- **`within` never gives up early**: at least that time passes, by the clock
+  that `Timer.clock_ms` shows on bare metal. `within 0 ms` only looks. The
+  program sleeps meanwhile; on bare metal the last timer tick before the
+  end is spent looking at the clock, and so is the whole time if the timer
+  is masked.
+
+`within` makes "until nothing has happened for a while" one line:
+
+```kl hw targets=x86,linux,baremetal
+shared queue keys: [8]u8;
+
+var ticks: u32 = 0;
+
+every 5 ms {
+    ticks += 1;
+    if ticks <= 3 { keys.push(ticks as u8); }
+}
+
+fn main() {
+    loop {
+        let k = wait keys within 300 ms else { break };
+        print("key ", k, "\n");
+    }
+    print("quiet\n");
+}
+```
+```text output
+key 1
+key 2
+key 3
+quiet
+```
+
+examples/debounce.kl reads bouncing switches this way.
+
 ## shared and critical
 
 A variable that both the main program and a handler use, with one of them
@@ -152,17 +254,22 @@ error: `count` is used by the `every` handler and used by the main program, so i
 note: declare it `shared var count`, so that every access reads or writes memory
 ```
 
-A `shared var` makes every access a volatile load or store, so each read sees
-the other side's last write. A variable only the handler uses (a private
+A `shared var` lives in memory for both sides: each read sees the other
+side's last write. A variable only the handler uses (a private
 `var`) needn't be shared.
 
-- A shared variable is an integer, a `bool`, a C-like enum, or a fixed array of
-  them: things that one load or store reads or writes whole. It can't be
-  pointed to (`&ticks`) or sliced, because accesses through a pointer
-  wouldn't be volatile. Copy it into a local.
+- A shared variable holds integers, `f64`s, `bool`s and enums, or structs,
+  tuples and fixed arrays of them. It can't hold a String, a `box`, a
+  `[dyn]`, a view, a function or anything with a `Drop`. A number, `bool` or
+  plain enum is read or written whole by one load or store; a struct isn't,
+  so it has a rule of its own ("Shared structs", below).
+- It can be pointed to (`&ticks`), sliced, or lent to a method only where no
+  handler can come in: in `critical` or in a handler. Elsewhere, copy it
+  into a local.
 - `shared let` is an error (a `let` never changes).
 - Each element of a shared array is accessed on its own. A whole-array copy
-  can see a handler's update half done.
+  could see a handler's update half done, so it must be in `critical`
+  ("Updates and whole arrays", below).
 
 `critical { ... }` runs its block with interrupts off (under Linux, with
 `SIGALRM` blocked) and restores the previous state however it is left: the
@@ -201,6 +308,182 @@ integer, the atomic operations below are lighter). Keep it short, since the hand
 can't run meanwhile. Critical blocks nest (an inner one leaves interrupts off),
 and in a handler, which already runs with interrupts off, `critical` has no
 effect (klc warns).
+
+### Updates and whole arrays
+
+`count += 1` is a read, an add and a write. If the handler adds 1 between
+`main`'s read and its write, `main` writes the old value plus one, and the
+handler's update is lost. So `main` can't update a shared variable that a
+handler writes, unless the handler is held off:
+
+```kl fail
+shared var count: u32 = 0;
+shared var log: [4]u32 = [0; 4];
+
+every 10 ms {
+    count += 1;              // a handler: nothing interrupts it
+    log[count % 4] = count;
+}
+
+fn main() {
+    count += 1;
+    count = count * 2;
+    let c = log;
+    print(c, "\n");
+}
+```
+```text error
+error: `count += 1` can lose an update: the `every` handler writes `count` too
+help: use the atomic operation: `count.fetch_add(1);`
+error: `count = ...` can lose an update: the value reads `count`, and the `every` handler writes it too
+help: do it with the handler held off: `critical { count = count * 2; }`
+error: copying all of `log` can see the handler's update half done: the `every` handler writes it
+help: copy it with the handler held off: `critical { log }`, or read one element at a time
+```
+
+The two rules, for code of the main program outside `critical`:
+
+- **Updates.** If a handler writes `x`, then `x += e` (and every other
+  `op=`) is an error, and so are `x = e`, `x.store(e)` and
+  `x.swap(e)` where `e` reads `x`. A `critical`
+  or a `.load()` around the read alone doesn't help. Use an atomic
+  operation (below), or put the whole statement in `critical`. The editor
+  offers the fix.
+- **Whole arrays.** If a handler writes the array `a`, then `let c = a;`,
+  `for x in a`, `a == b`, `print(a)` and any other use of all of it (or of
+  a whole row of it) is an error; and `a = b;` is one if a handler reads or
+  writes `a`. Take a copy, `let c = critical { a };`, or go element by
+  element (`for i in 0..a.len`).
+
+Everything else stays as it was: reading one shared variable or element,
+writing one with a value that doesn't read it (`count = 0;`), `a.len`, and
+updating a variable that handlers only read. A handler needs none of this.
+
+A function that both sides call is held to the rules if the main program
+reaches it outside `critical`: the error is in the function, and a note says
+where `main` calls it. The main program is all that doesn't run in a
+handler: `main`, a `test fn`, an `export fn` C calls, and what they call. A
+function named as a value (`let f = bump;`) counts as called outside
+`critical`, wherever it is named, since it may be called later. The
+condition of a `wait until` that sleeps (below) is tested with the handler
+held off, so `wait until a == [1, 2, 3];` is fine; one that calls a function
+polls instead, and isn't.
+
+What runs without being called counts too: a `Drop`, where a value is
+dropped, an `==` or a `Display` of yours, a call through a `dyn` (any type
+the program makes one of). These rules run last: they report nothing while
+the program has another error.
+
+**What klc doesn't catch.** The rules look at one statement at a time. These
+compile, and can go wrong in the same way; `critical` around all of it, or
+an atomic operation, is the cure for each:
+
+- **Check, then act**: `if n < 8 { n = 0; }`. The handler can run between
+  the two.
+- **A read kept in a local**: `let c = count; count = c + 1;`.
+- **A read hidden in a call**: `count = next();`, where `next` reads
+  `count`.
+- **Read, then reset**: `total += ticks; ticks = 0;` loses a tick that comes
+  in between. `total += ticks.swap(0);` doesn't.
+- **Variables that belong together**, read one after the other, as `lo` and
+  `hi` above. One shared struct is the cure (below).
+- **Two fields in two `critical`s**: `same(critical { p.lo }, critical { p.hi })`
+  reads them at two moments, and so do two functions that read one each.
+  Copy all of it once: `let v = critical { p };`, then `v.lo` and `v.hi`.
+  Two fields written in two `critical`s are the same mistake.
+- **An array written one element at a time** by `main`, while the handler
+  reads it.
+- **Device registers** that both sides change: `Board.leds |= 1`, and a
+  write of one field, are a read and a write of the register. Put `main`'s in
+  `critical`.
+- **What isn't Kl's**: C code, C's own signal handlers and threads, a device
+  that writes memory (DMA), and `unsafe` code that turns interrupts on or
+  uses a raw pointer to a shared variable outside `critical`.
+
+### Shared structs
+
+Values that belong together go in one shared struct (or tuple, or an enum
+with values, or an array of those). It takes several loads to read one, so
+the main program may use it only in `critical`, all of it or one field. A
+handler uses it freely:
+
+```kl hw targets=x86,linux,baremetal
+use board;
+
+struct Reading { raw: u16, at: u32 }
+
+shared var last: Reading = Reading { raw: 0, at: 0 };
+shared var ring: [4]Reading = [Reading { raw: 0, at: 0 }; 4];
+
+every 5 ms {
+    last = Reading { raw: last.raw + 2, at: last.at + 1 };
+    let slot = &ring[last.at % 4];       // a handler may point into it
+    *slot = last;
+}
+
+fn clear(r: *Reading) {
+    r.raw = 0;
+    r.at = 0;
+}
+
+fn main() {
+    wait until last.at >= 3;             // tested with the handler held off
+    let r = critical { last };           // a copy, used outside
+    print(r.raw as u32 == r.at * 2, "\n");
+    critical { clear(&ring[3]); }        // lent, inside
+}
+```
+```text output
+true
+```
+
+Without `critical` it is an error, and so is a view that is still in use
+when its `critical` ends:
+
+```kl fail
+struct Reading { raw: u16, at: u32 }
+
+shared var last: Reading = Reading { raw: 0, at: 0 };
+
+every 10 ms {
+    last.at += 1;
+}
+
+fn main() {
+    print(last.at);
+}
+```
+```text error
+error: the shared struct `last` can be used only in `critical` or in a handler
+note: it is several values, and a handler can change them between two uses
+help: copy it with the handler held off: `critical { last.at }`
+```
+
+```kl fail
+struct Reading { raw: u16, at: u32 }
+
+shared var last: Reading = Reading { raw: 0, at: 0 };
+
+every 10 ms {
+    last.at += 1;
+}
+
+fn main() {
+    let p = critical { &last };
+    print(p.at);
+}
+```
+```text error
+error: this view of `last` is still in use after `critical` ends, where a handler can change `last`
+help: use it inside the block, or copy the value out
+```
+
+These two rules hold whatever the handlers do, and in a program without any.
+The condition of a `wait until` that sleeps counts as `critical`. One that
+calls a function doesn't sleep: for an `Option`, `wait until opt != None;`
+does, and `wait until (critical { opt }).is_some();` asks again and again. The atomic
+operations aren't for a shared struct's fields in the main program: in
+`critical`, `last.at += 1` does.
 
 ### Rules for handlers
 
@@ -446,8 +729,8 @@ fn main() {
 
 `count += 1` on a shared variable is three steps: a load, an add, a store. A
 handler that runs between the load and the store, and adds too, has its add
-lost when the store writes the old value plus one. `critical` prevents that;
-so do atomic operations, which are single steps no handler can come between,
+lost when the store writes the old value plus one (so klc refuses it, above).
+`critical` prevents that; so do atomic operations, which are single steps no handler can come between,
 and need no interrupts off. They are methods of a `shared` integer or bool
 (or of an element of a shared array), with Rust's names:
 

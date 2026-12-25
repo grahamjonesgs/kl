@@ -1,0 +1,21 @@
+//! geo/util.kl.
+pub struct Pair<A, B> { pub a: A, pub b: B }
+
+impl<A, B> Pair<A, B> {
+    pub fn new(a: A, b: B) -> Pair<A, B> {
+        Pair { a: a, b: b }
+    }
+
+    pub fn map<C, F: Fn(B) -> C>(self: Self, f: F) -> Pair<A, C> {
+        let Pair { a, b } = self;
+        Pair { a: a, b: f(b) }
+    }
+}
+
+pub fn larger<T: Copy + PartialOrd>(a: T, b: T) -> T {
+    if a > b { a } else { b }
+}
+
+pub fn name() -> str {
+    "geo.util"
+}

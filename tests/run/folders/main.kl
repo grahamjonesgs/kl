@@ -1,0 +1,85 @@
+// Modules in folders (SELF_HOSTING_PLAN §149): `use a.b;` is a/b.kl beside the using file,
+// `super.` goes up one folder, `as` names a module here. Two folders each have a `util`, and so
+// does the program; geo/shapes.kl is reached from here, from geo/solid/cube.kl (`super.shapes`)
+// and through net/util.kl (`super.geo.shapes`), and is one module: its counter counts them all.
+// Generics, traits, methods, associated types, closures, trait objects, a part in a folder, and a
+// library under another name.
+use geo.shapes;
+use geo.shapes.{Rect, Shape};
+use geo.solid.cube;
+use geo.util as geo_util;
+use net.util as net_util;
+use net.util as wire;
+use util;
+use fmt as f;
+use maths;
+
+// (A type and a type parameter named as folders: `shapes.Fib.Item` is still the module's.)
+struct geo { n: i64 }
+
+fn first<net: Copy>(xs: []const net, y: net_util.Tag) -> (net, net_util.Tag) {
+    (xs[0], y)
+}
+
+fn second(s: shapes.Fib.Item, p: geo_util.Pair<i64, shapes.Rect>) -> i64 {
+    s + p.b.w
+}
+
+fn total(xs: []const box dyn Shape) -> i64 {
+    var t = 0;
+    for i in 0..xs.len {
+        t += xs[i].area();
+    }
+    t
+}
+
+impl Shape for geo {
+    fn area(self) -> i64 {
+        self.n
+    }
+}
+
+fn name(k: shapes.Kind) -> str {
+    match k {
+        shapes.Kind.Tall => "tall",
+        shapes.Kind.Wide => "wide",
+        _ => "square",
+    }
+}
+
+fn main() {
+    let r = shapes.Rect { w: 3, h: 4 };
+    let Rect { w, h } = r;
+    print(w, "x", h, " ", r.area(), " ", shapes.area(&r), " ", name(shapes.kind(&r)), "\n");
+    print(r, " ", shapes.UNIT, " ", shapes.Rect.MAX, "\n");
+    print(util.name(), " ", geo_util.name(), " ", net_util.name(), " ", wire.name(), " ", maths.sq(7), "\n");
+    let c = cube.Cube { side: 2, base: Rect { w: 2, h: 2 } };
+    print(c.area(), " ", c.volume(), " ", net_util.send(&r), "\n");
+    print("made ", shapes.made, "\n");
+    print(first([7, 8][..], net_util.Tag { n: 1 }), " ", second(5, geo_util.Pair { a: 1, b: r }), "\n");
+    var xs: [dyn]box dyn Shape = [];
+    xs.push(box Rect { w: 1, h: 5 });
+    xs.push(box geo { n: 6 });
+    xs.push(box cube.unit());
+    print(total(xs[..]), "\n");
+    let p = geo_util.Pair.new("k", 9).map(|x| x + shapes.UNIT);
+    print(p.a, p.b, " ", geo_util.larger(3, 8), " ", geo_util.larger("a", "b"), "\n");
+    var fib = shapes.Fib { a: 0, b: 1 };
+    for x in fib.iter_five() {
+        print(x, " ");
+    }
+    print("\n");
+    f.print_hex(0xbeef, 6);
+    print("\n");
+}
+
+// out: 3x4 12 12 tall
+// out: Rect { w: 3, h: 4 } 1 1000
+// out: util geo.util net.util net.util 49
+// out: 24 8 112
+// out: made 16
+// out: (7, Tag { n: 1 }) 8
+// out: 17
+// out: k10 8 b
+// out: 0 1 1 2 3 
+// out: 00beef

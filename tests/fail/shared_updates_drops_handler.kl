@@ -1,0 +1,49 @@
+// R1: the handler's side of a `Drop`: `main`'s update is refused when the
+// handler drops a value whose `Drop` writes the variable, a temporary or in
+// generic code.
+
+shared var a: u32 = 0;
+shared var b: u32 = 0;
+
+struct A { n: i64 }
+struct B { n: i64 }
+
+impl Drop for A {
+    fn drop(var self) {
+        a += 1;
+    }
+}
+
+impl Drop for B {
+    fn drop(var self) {
+        b.fetch_add(1);
+    }
+}
+
+fn make() -> A {
+    A { n: 1 }
+}
+
+fn eat<T>(x: T) {}
+
+every 1 ms {
+    make();
+    eat(B { n: 1 });
+}
+
+fn main() {
+    a += 1;
+    b += 1;
+}
+
+// error: shared_updates_drops_handler.kl:35:5: error: `a += 1` can lose an update: the `every` handler writes `a` too
+// error: shared_updates_drops_handler.kl:13:9: note: the handler writes it here
+// error: shared_updates_drops_handler.kl:30:5: note: `A.drop` runs as this temporary value is dropped, in the `every` handler
+// error: = note: it is a read, a change and a write, and the handler can run in between
+// error: = help: use the atomic operation: `a.fetch_add(1);`
+// error: shared_updates_drops_handler.kl:36:5: error: `b += 1` can lose an update: the `every` handler writes `b` too
+// error: shared_updates_drops_handler.kl:19:9: note: the handler writes it here
+// error: shared_updates_drops_handler.kl:27:11: note: `B.drop` runs when `x` is dropped, in `eat<B>`
+// error: shared_updates_drops_handler.kl:31:5: note: `eat<B>` is called from the `every` handler here
+// error: = note: it is a read, a change and a write, and the handler can run in between
+// error: = help: use the atomic operation: `b.fetch_add(1);`

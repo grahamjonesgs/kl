@@ -1,0 +1,17 @@
+pub struct Item { pub n: i64 }
+
+impl Item {
+    pub fn twice(self) -> i64 {
+        self.n * 2
+    }
+}
+
+impl Display for Item {
+    fn fmt(self, f: *Formatter) {
+        f.write(format("<geo_shapes ", self.n, ">"));
+    }
+}
+
+pub fn name() -> str {
+    "geo_shapes"
+}

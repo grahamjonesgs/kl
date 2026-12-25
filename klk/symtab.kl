@@ -65,13 +65,14 @@ pub let W_NONE: i64 = 47;
 pub let W_OK: i64 = 48;
 pub let W_ERR: i64 = 49;
 let W_ITER: i64 = 50;
+pub let W_QUEUE: i64 = 51;
 
-let WORDS: [51]str = [
+let WORDS: [52]str = [
     "pub", "impl", "use", "trait", "union", "device", "interrupt", "every", "shared", "extern",
     "export", "test", "Self", "self", "move", "raw", "dyn", "where", "type", "wait", "until",
     "change", "from", "within", "ms", "s", "ack", "at", "reg", "critical", "bit", "bits", "R", "W",
     "RW", "static", "_", "intrinsic", "derive", "allow", "rev", "step_by", "alloc", "str",
-    "String", "bool", "Some", "None", "Ok", "Err", "iter",
+    "String", "bool", "Some", "None", "Ok", "Err", "iter", "queue",
 ];
 
 /// The interned texts.
@@ -103,6 +104,41 @@ impl Syms {
     pub fn text(self, id: i64) -> str {
         self.set.as_slice()[id][..]
     }
+}
+
+/// Where an item's key splits: the `.` between its module's name and the item's, or -1 for an item
+/// of the program's file (`util.max`, `util.Stack::push`, `util.Pair<geo.P>`, `max`). The one
+/// place that knows it: a module in a folder has a name with dots (`geo.shapes`), and an item's
+/// name has none, so it is the last `.` before the first `::`, `<` or `{`, a closure's (`f` in
+/// `geo.f.{closure#0}`) left out. A closure of the program's file, `f.{closure#0}`, splits at its
+/// `.`, as if `f` were a module: its instances' symbols have always been `kl.f::{closure#0}<u8>`.
+pub fn mod_end(key: str) -> i64 {
+    var at = -1;
+    for i in 0..key.len {
+        let c = key[i];
+        if c == '<' || c == '{' || (c == ':' && i + 1 < key.len && key[i + 1] == ':') {
+            break;
+        }
+        if c == '.' && (at < 0 || !(i + 1 < key.len && key[i + 1] == '{')) {
+            at = i;
+        }
+    }
+    at
+}
+
+test fn keys_split_at_the_module() {
+    assert_eq(mod_end("max"), -1);
+    assert_eq(mod_end("Stack::push"), -1);
+    assert_eq(mod_end("Pair<geo.P>"), -1);
+    assert_eq(mod_end("main.{closure#0}"), 4);
+    assert_eq(mod_end("util.max"), 4);
+    assert_eq(mod_end("$prelude.Ord"), 8);
+    assert_eq(mod_end("util.Stack::push"), 4);
+    assert_eq(mod_end("util.Pair<geo.P>"), 4);
+    assert_eq(mod_end("util.max.{closure#1}"), 4);
+    assert_eq(mod_end("geo.shapes.Rect::area"), 10);
+    assert_eq(mod_end("geo.shapes.f.{closure#1}"), 10);
+    assert_eq(mod_end("super.src.geo.area"), 13);
 }
 
 test fn words_have_their_ids() {

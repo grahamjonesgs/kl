@@ -1,0 +1,54 @@
+klc-lsp-log 1
+> 161
+{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"processId":null,"rootUri":null,"capabilities":{"workspace":{"workspaceEdit":{"documentChanges":true}}}}}
+p
+> 52
+{"jsonrpc":"2.0","method":"initialized","params":{}}
+p
+> 862
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/private_fields/main.kl","languageId":"kl","version":1,"text":"// Private fields in the editor (PF2, SELF_HOSTING_PLAN §155): tests/lsp/sessions/private_fields.log.\n//\nuse geo;\nuse geo.{Circle};\nuse process;\n\nfn lit() -> Circle {\n    Circle { x: 1, r: 2 }\n}\n\nfn read(c: *const Circle) -> i64 {\n    c.x + c.r\n}\n\nfn match_it(c: Circle) -> i64 {\n    let Circle { x } = c;\n    let geo.Pair { a, b } = geo.pair(1, 2);\n    x + a\n}\n\nfn library(e: process.ExitStatus) {\n    print(e.raw, \"\\n\");\n}\n\nfn main() {\n    let c = Circle.new(1, 2);\n    let l = geo.line();\n    let b = geo.box2();\n    print(l.to, l.tag.n, b.h, \"\\n\");\n    let p = geo.pair(1, 2);\n    let q = geo.Box2 { w: 1 };\n    print(p.b, c.radius(), \"\\n\");\n}\n"}}}
+p
+> 1287
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/private_fields/geo.kl","languageId":"kl","version":1,"text":"// a line more\n// tests/lsp/private_fields/main.kl's module; geo_more.kl is a part of it.\npart geo_more;\n\n/// A circle.\npub struct Circle {\n    /// Where it is.\n    pub x: i64,\n    /// How big it is.\n    /// tidy\n    r /* the radius */: i64,\n}\n\nimpl Circle {\n    pub fn new(x: i64, r: i64) -> Circle {\n        Circle { x: x, r: r }\n    }\n\n    pub fn radius(self) -> i64 {\n        self.r\n    }\n\n    // (A hidden field of this name is not in the way of the method: rule 10.)\n    pub fn size(self) -> i64 {\n        self.r * 2\n    }\n}\n\n// On one line; `tag` shows a type of geo's own, so `pub` alone would be an error.\npub struct Line { pub from: i64, to: i64, tag: Tag }\n\nstruct Tag {\n    n: i64,\n}\n\npub fn line() -> Line {\n    Line { from: 1, to: 2, tag: Tag { n: 3 } }\n}\n\npub struct Pair<A, B> {\n    pub a: A,\n    b: B,\n}\n\npub fn pair<A, B>(a: A, b: B) -> Pair<A, B> {\n    Pair { a: a, b: b }\n}\n\npub union Word {\n    pub u: u64,\n    f: f64,\n}\n\n/// A view: `pub` before a field with a lifetime.\npub struct Name<'a> {\n    pub text: str<'a>,\n    rest: str<'a>,\n}\n"}}}
+p
+> 378
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/private_fields/geo_more.kl","languageId":"kl","version":1,"text":"part of geo;\n\n\npub struct Box2 {\n    pub w: i64,\n    h: i64 bits 5,\n    d: i64,\n}\n\npub fn box2() -> Box2 {\n    Box2 { w: 1, h: 2, d: 3 }\n}\n\nfn inside(c: *const Circle) -> i64 {\n    c.r\n}\n"}}}
+p
+> 245
+{"jsonrpc":"2.0","id":2,"method":"textDocument/codeAction","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/private_fields/main.kl"},"range":{"start":{"line":0,"character":0},"end":{"line":33,"character":0}},"context":{"diagnostics":[]}}}
+p
+> 173
+{"jsonrpc":"2.0","id":3,"method":"textDocument/hover","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/private_fields/geo.kl"},"position":{"line":19,"character":13}}}
+p
+> 171
+{"jsonrpc":"2.0","id":4,"method":"textDocument/hover","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/private_fields/geo.kl"},"position":{"line":7,"character":8}}}
+p
+> 172
+{"jsonrpc":"2.0","id":5,"method":"textDocument/hover","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/private_fields/geo.kl"},"position":{"line":10,"character":4}}}
+p
+> 216
+{"jsonrpc":"2.0","id":6,"method":"textDocument/references","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/private_fields/geo.kl"},"position":{"line":19,"character":13},"context":{"includeDeclaration":true}}}
+p
+> 1287
+{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/private_fields/geo.kl","version":2},"contentChanges":[{"text":"// a line more\n// tests/lsp/private_fields/main.kl's module; geo_more.kl is a part of it.\npart geo_more;\n\n/// A circle.\npub struct Circle {\n    /// Where it is.\n    pub x: i64,\n    /// How big it is.\n    /// tidy\n    r /* the radius */: i64,\n}\n\nimpl Circle {\n    pub fn new(x: i64, r: i64) -> Circle {\n        Circle { x: x, r: r }\n    }\n\n    pub fn radius(self) -> i64 {\n        self.r\n    }\n\n    // (A hidden field of this name is not in the way of the method: rule 10.)\n    pub fn size(self) -> i64 {\n        self.\n    }\n}\n\n// On one line; `tag` shows a type of geo's own, so `pub` alone would be an error.\npub struct Line { pub from: i64, to: i64, tag: Tag }\n\nstruct Tag {\n    n: i64,\n}\n\npub fn line() -> Line {\n    Line { from: 1, to: 2, tag: Tag { n: 3 } }\n}\n\npub struct Pair<A, B> {\n    pub a: A,\n    b: B,\n}\n\npub fn pair<A, B>(a: A, b: B) -> Pair<A, B> {\n    Pair { a: a, b: b }\n}\n\npub union Word {\n    pub u: u64,\n    f: f64,\n}\n\n/// A view: `pub` before a field with a lifetime.\npub struct Name<'a> {\n    pub text: str<'a>,\n    rest: str<'a>,\n}\n"}]}}
+p
+> 178
+{"jsonrpc":"2.0","id":7,"method":"textDocument/completion","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/private_fields/geo.kl"},"position":{"line":24,"character":13}}}
+p
+> 380
+{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/private_fields/geo_more.kl","version":2},"contentChanges":[{"text":"part of geo;\n\npub struct Box2 {\n    pub w: i64,\n    h: i64 bits 5,\n    d: i64,\n}\n\npub fn box2() -> Box2 {\n    Box2 { w: 1, h: 2, d: 3 }\n}\n\nfn inside(c: *const Circle) -> i64 {\n    c.\n}\n"}]}}
+p
+> 182
+{"jsonrpc":"2.0","id":8,"method":"textDocument/completion","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/private_fields/geo_more.kl"},"position":{"line":13,"character":6}}}
+p
+> 1249
+{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/private_fields/geo.kl","version":3},"contentChanges":[{"text":"// tests/lsp/private_fields/main.kl's module; geo_more.kl is a part of it.\npart geo_more;\n\n/// A circle.\npub struct Circle {\n    /// Where it is.\n    pub x: i64,\n    /// How big it is.\n    pub r: i64,\n}\n\nimpl Circle {\n    pub fn new(x: i64, r: i64) -> Circle {\n        Circle { x: x, r: r }\n    }\n\n    pub fn radius(self) -> i64 {\n        self.r\n    }\n\n    // (A hidden field of this name is not in the way of the method: rule 10.)\n    pub fn size(self) -> i64 {\n        self.r * 2\n    }\n}\n\n// On one line; `tag` shows a type of geo's own, so `pub` alone would be an error.\npub struct Line { pub from: i64, to: i64, tag: Tag }\n\nstruct Tag {\n    n: i64,\n}\n\npub fn line() -> Line {\n    Line { from: 1, to: 2, tag: Tag { n: 3 } }\n}\n\npub struct Pair<A, B> {\n    pub a: A,\n    b: B,\n}\n\npub fn pair<A, B>(a: A, b: B) -> Pair<A, B> {\n    Pair { a: a, b: b }\n}\n\npub union Word {\n    pub u: u64,\n    f: f64,\n}\n\n/// A view: `pub` before a field with a lifetime.\npub struct Name<'a> {\n    pub text: str<'a>,\n    rest: str<'a>,\n}\n"}]}}
+p
+> 245
+{"jsonrpc":"2.0","id":9,"method":"textDocument/codeAction","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/private_fields/main.kl"},"range":{"start":{"line":0,"character":0},"end":{"line":33,"character":0}},"context":{"diagnostics":[]}}}
+p
+> 59
+{"jsonrpc":"2.0","id":10,"method":"shutdown","params":null}
+p
+> 47
+{"jsonrpc":"2.0","method":"exit","params":null}

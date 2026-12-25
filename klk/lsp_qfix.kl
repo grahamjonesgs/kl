@@ -25,9 +25,9 @@ use lsp_lifetimes.{Pos};
 /// A fix as the server offers it: a title and edits (in the analysis' position space); `site`, the
 /// key of the place that made it.
 pub struct Offer {
-    title: String,
-    edits: [dyn]Edit,
-    site: String,
+    pub title: String,
+    pub edits: [dyn]Edit,
+    pub site: String,
 }
 
 // ---- strings, with the behaviour of Rust's str methods ----------------------------------------

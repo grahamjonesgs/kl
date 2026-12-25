@@ -1,0 +1,19 @@
+//! A module that gives its events by a `pub shared queue`.
+
+pub struct Tick { pub n: u32 }
+
+pub shared queue ticks: [4]Tick;
+shared queue own: [2]u32;
+
+var n: u32 = 0;
+
+/// For the program's `every`.
+pub fn tick() {
+    n += 1;
+    ticks.push(Tick { n: n });
+    own.push(n);
+}
+
+pub fn first() -> u32 {
+    wait own
+}

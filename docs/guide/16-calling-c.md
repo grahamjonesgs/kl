@@ -872,8 +872,10 @@ A Kl file without `fn main` can be a library for a C program, as Rust's
 `staticlib`: `klc build --lib stats.kl` writes the static library
 `libstats.a` (the file's code and its modules', Kl's runtime, and any C
 files given) and the C header `stats.h` beside it, with a prototype for
-each `export fn` and the structs they take. The C program includes the
-header and links the library:
+each `export fn` and the structs they take. A module's struct has the
+module's name in front (`geo.shapes.Rect` is `struct geo_shapes_Rect`), and
+two structs that would get one C name are an error. The C program includes
+the header and links the library:
 
 ```
 klc build --lib stats.kl                    # libstats.a and stats.h
@@ -966,7 +968,7 @@ What a library doesn't have:
 - `fn main` (an error: the C program has its own) and `every` or
   interrupt handlers (an error: the C program owns the timer and signals);
 - the program's arguments: `os.args()` is empty (C's `main` has them);
-- bare metal: `--lib` is for `x86_64-linux` and `klausscpu-linux`, since
+- bare metal: `--lib` is for the targets with an operating system, since
   a bare-metal C program starts in crt0, which runs no constructors and
   halts when `main` returns;
 - `klc run` and `klc test`: a library doesn't run on its own;
@@ -981,6 +983,7 @@ time, as when Kl calls C and C calls back.
 | Target | C compiler and C library |
 |---|---|
 | `x86_64-linux` | the PC's `clang` (`KLC_CLANG`) and its C library (glibc) |
+| `arm64-macos`, on a Mac | Apple's `clang` (`KLC_CLANG`) and macOS's C library |
 | `klausscpu-linux` from the PC | klausscpu-runtime's `klausscpu-clang` wrapper and the board's sysroot (musl), linked static |
 | `klausscpu-linux` on the board | the board's own clang (/opt/llvm) and C library |
 | `klausscpu-none` | klausscpu-llvm's clang with picolibc's headers; `-l NAME` takes picolibc's libraries (libm), or the kit's on the board |
@@ -1000,3 +1003,8 @@ the C function klc made for it.
   function that returns the variable's address.
 - C calling Kl through function values: C calls Kl only by an `export
   fn`'s name (C can take its address, as `sort.c` does above).
+- A descriptor out of an `os.File`, or an `os.File` made from a C one: the
+  file's fields are `os`'s own, and nothing gives them out or takes them. A
+  program that gets a descriptor from C (`pipe`, `socket`) reads, writes and
+  closes it with C's functions, and can give it to `child.poll`; an opened
+  `os.File` can go to neither.

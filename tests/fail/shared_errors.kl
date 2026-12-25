@@ -1,5 +1,5 @@
-// `shared`: only for `var`; scalars and arrays of them; no pointers into
-// it or slices of it.
+// `shared`: only for `var`, and only for values without owners and views.
+// (Views of one: shared_borrow.kl, shared_alone.kl.)
 struct P { x: i32 }
 
 shared var ok: u32 = 0;
@@ -10,20 +10,11 @@ shared var buf: [4]u8 = [0; 4];
 shared var grid: [2][2]bool = [[false; 2]; 2];
 
 fn main() {
-    let p = &ok;
-    let q = &buf[1];
-    let s = buf[..];
-    let r = &grid[0];
     var copy = buf;
     let t = copy[..];
 }
 
 // error: shared_errors.kl:6:1: error: `shared let never` would never change, so it needs no `shared`
-// error: shared_errors.kl:7:12: error: a `shared` variable can't have type P
-// error: note: `shared` variables are integers, f64, bools, C-like enums, or fixed arrays of them
+// error: = note: `shared` is for variables that interrupt handlers and the main program both use: `shared var`
 // error: shared_errors.kl:8:12: error: a `shared` variable can't have type str
-// error: shared_errors.kl:13:14: error: can't point to the `shared` variable `ok`
-// error: shared_errors.kl:14:14: error: can't point to the `shared` variable `buf`
-// error: shared_errors.kl:15:13: error: can't slice the `shared` variable `buf`
-// error: shared_errors.kl:16:14: error: can't point to the `shared` variable `grid`
-// error: 7 errors found
+// error: = note: a `shared` variable holds integers, f64, bools, enums, and structs, tuples and fixed arrays of those: no owner (a String, `box` or `[dyn]`), no view, no function value, no type with a `Drop`

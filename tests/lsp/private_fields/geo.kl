@@ -1,0 +1,56 @@
+// tests/lsp/private_fields/main.kl's module; geo_more.kl is a part of it.
+part geo_more;
+
+/// A circle.
+pub struct Circle {
+    /// Where it is.
+    pub x: i64,
+    /// How big it is.
+    r: i64,
+}
+
+impl Circle {
+    pub fn new(x: i64, r: i64) -> Circle {
+        Circle { x: x, r: r }
+    }
+
+    pub fn radius(self) -> i64 {
+        self.r
+    }
+
+    // (A hidden field of this name is not in the way of the method: rule 10.)
+    pub fn size(self) -> i64 {
+        self.r * 2
+    }
+}
+
+// On one line; `tag` shows a type of geo's own, so `pub` alone would be an error.
+pub struct Line { pub from: i64, to: i64, tag: Tag }
+
+struct Tag {
+    n: i64,
+}
+
+pub fn line() -> Line {
+    Line { from: 1, to: 2, tag: Tag { n: 3 } }
+}
+
+pub struct Pair<A, B> {
+    pub a: A,
+    b: B,
+}
+
+pub fn pair<A, B>(a: A, b: B) -> Pair<A, B> {
+    Pair { a: a, b: b }
+}
+
+pub union Word {
+    pub u: u64,
+    f: f64,
+}
+
+/// A view: `pub` before a field with a lifetime.
+pub struct Name<'a> {
+    pub text: str<'a>,
+    rest: str<'a>,
+}

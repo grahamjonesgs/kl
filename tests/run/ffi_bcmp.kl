@@ -1,0 +1,10 @@
+// C interop: C's `bcmp` can still be declared and called; only its definition is klc's to refuse.
+extern fn bcmp(a: *const u8, b: *const u8, n: u64) -> i32;
+
+fn main() {
+    let a = "abcd";
+    let b = "abce";
+    print(unsafe { bcmp(&a[0], &b[0], 3) } == 0, " ", unsafe { bcmp(&a[0], &b[0], 4) } == 0, " ", a == b, "\n");
+}
+
+// out: true false false

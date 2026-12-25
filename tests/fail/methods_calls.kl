@@ -63,7 +63,6 @@ fn main() {
 // error: methods_calls.kl:39:7: error: calling the unsafe fn `P.risky` needs an `unsafe` block
 // error: methods_calls.kl:40:13: error: `P.risky` is an `unsafe fn`: it can only be called, in `unsafe` code, not used as a function value
 // error: methods_calls.kl:42:5: error: can't call a method through a raw pointer outside an `unsafe` block
-// error: methods_calls.kl:43:14: error: can't call a method of the `shared` variable `M`
 // error: methods_calls.kl:45:7: error: enum `E` has no method `nope`
 // error: methods_calls.kl:46:7: error: enum `E` has no variant `flop`
 // error: = help: this method has a read-only `self`: declare it `var self` to call methods that change it

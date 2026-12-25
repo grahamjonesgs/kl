@@ -661,6 +661,12 @@ exit 0
 == run tests/run/every_several.kl
 exit 0
 
+== run tests/run/every_threads_one/main.kl
+exit 0
+
+== run tests/run/every_threads_several/main.kl
+exit 0
+
 == run tests/run/exit_code.kl
 exit 42
 
@@ -687,6 +693,9 @@ exit 0
 exit 0
 
 == run tests/run/ffi_atomic/main.kl
+exit 0
+
+== run tests/run/ffi_bcmp.kl
 exit 0
 
 == run tests/run/ffi_checked/main.kl
@@ -817,6 +826,21 @@ exit 0
 exit 0
 
 == run tests/run/fn_values.kl
+exit 0
+
+== run tests/run/folders/main.kl
+exit 0
+
+== run tests/run/folders_ffi/main.kl
+exit 0
+
+== run tests/run/folders_fields/main.kl
+exit 0
+
+== run tests/run/folders_names/main.kl
+exit 0
+
+== run tests/run/folders_queue/main.kl
 exit 0
 
 == run tests/run/for_loops.kl
@@ -2623,6 +2647,15 @@ exit 0
 == run tests/run/private_fields_methods/main.kl
 exit 0
 
+== run tests/run/queue.kl
+exit 0
+
+== run tests/run/queue_module/main.kl
+exit 0
+
+== run tests/run/queue_within.kl
+exit 0
+
 == run tests/run/r9h_reads_ok.kl
 exit 0
 
@@ -2722,6 +2755,9 @@ err| leak check: 0 allocations outstanding (1 allocated, 1 freed)
 == run tests/run/scopes.kl
 exit 0
 
+== run tests/run/self_qualified/main.kl
+exit 0
+
 == run tests/run/sh2d3_try_into_generic.kl
 exit 0
 
@@ -2747,6 +2783,15 @@ exit 0
 exit 0
 
 == run tests/run/sh6s3_qualified_len.kl
+exit 0
+
+== run tests/run/shared_structs.kl
+exit 0
+
+== run tests/run/shared_updates.kl
+exit 0
+
+== run tests/run/shared_updates_fine.kl
 exit 0
 
 == run tests/run/sieve.kl
@@ -2784,6 +2829,13 @@ err| panic at tests/run/step_by_zero.kl:8:21: step_by needs a step above 0, not 
 == run tests/run/string_builder.kl
 exit 0
 err| leak check: 0 allocations outstanding (6 allocated, 6 freed)
+
+== run tests/run/string_methods.kl
+exit 0
+err| leak check: 0 allocations outstanding (7 allocated, 7 freed)
+
+== run tests/run/string_methods_handler.kl
+exit 0
 
 == run tests/run/string_order.kl
 exit 0

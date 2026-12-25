@@ -1,0 +1,19 @@
+// `wait q within T`'s syntax (HQ2).
+shared queue q: [4]u8;
+
+every 1 ms {
+    q.push(1);
+}
+
+fn main() {
+    let a = wait q else { return };
+    let b = wait q within 5;
+    let Some(c) = wait q within 5 ms else { return };
+}
+
+// error: queue_within_syntax.kl:9:20: error: `else` after a `wait` needs a timeout before it
+// error: = note: write `wait QUEUE within N ms else { ... }`; without `within` the wait has no end
+// error: queue_within_syntax.kl:10:28: error: expected `ms` or `s` (the timeout's unit), found `;`
+// error: queue_within_syntax.kl:11:19: error: this `else` is the `wait`'s, so the let-else has none
+// error: = note: a `wait ... within` takes the `else` after it as what to do on a timeout
+// error: = help: put the wait in parentheses: `let Some(v) = (wait Q within T ms) else { ... };`

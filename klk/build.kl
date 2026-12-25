@@ -30,22 +30,22 @@ use targets.{HOST_LIST, is_host_name, is_hosted, is_board_linux, is_macos};
 
 /// The build's options (the fields `klk build` takes).
 pub struct Opts {
-    input: String,
-    output: String,
-    target: String,
+    pub input: String,
+    pub output: String,
+    pub target: String,
     /// `linux`, `mock` or `direct`.
-    mmio: String,
-    opt: i64,
-    leak_check: bool,
-    checked: bool,
-    debug: bool,
-    c_files: [dyn]String,
-    libs: [dyn]String,
-    lib: bool,
+    pub mmio: String,
+    pub opt: i64,
+    pub leak_check: bool,
+    pub checked: bool,
+    pub debug: bool,
+    pub c_files: [dyn]String,
+    pub libs: [dyn]String,
+    pub lib: bool,
     /// A library directory a developer named (`--libdir`, `KLK_LIB`; "" if none): the
     /// checkouts next to klk's repository are found from it, else from the executable
     /// (`checkout`).
-    libdir: String,
+    pub libdir: String,
 }
 
 /// The temporary directory and the files written in it, removed at the

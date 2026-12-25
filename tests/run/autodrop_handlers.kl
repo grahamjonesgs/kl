@@ -12,7 +12,7 @@ struct Tok {
 
 impl Drop for Tok {
     fn drop(var self) {
-        drops += 1;
+        drops.fetch_add(1);
     }
 }
 

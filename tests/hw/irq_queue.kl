@@ -1,0 +1,93 @@
+// `shared queue` under a fast timer (every 2003 cycles), both sides pushing
+// and popping: every event arrives once and whole, in the order it was
+// pushed, and `lost` counts exactly those that were refused.
+use board;
+
+struct Event { n: u32, from_main: bool, twice: u64 }
+
+shared queue up: [5]Event;
+shared queue down: [3]Event;
+
+shared var ticks: u32 = 0;
+shared var refused_h: u32 = 0;
+shared var bad_h: u32 = 0;
+shared var down_got: u32 = 0;
+
+shared var sent_h: u32 = 0;
+
+// The handler's own.
+var last_down: u32 = 0;
+
+interrupt Timer.tick {
+    for _ in 0..ticks % 4 {
+        sent_h += 1;
+        if !up.push(Event { n: sent_h, from_main: false, twice: sent_h as u64 * 2 }) { refused_h += 1; }
+    }
+    if ticks % 3 == 0 {
+        if let Some(e) = down.pop() {
+            if e.n != last_down + 1 || e.twice != e.n as u64 * 2 { bad_h += 1; }
+            last_down = e.n;
+            down_got += 1;
+        }
+    }
+    // (The handler takes one now and then too.)
+    if ticks % 50 == 0 && up.pop().is_some() {
+        up.push(Event { n: 0, from_main: false, twice: 0 });
+    }
+    ticks += 1;
+}
+
+fn main() {
+    Timer.period = 2003;
+    Timer.mask.timer = 1;
+    var bad = 0;
+    var last_h: u32 = 0;
+    var last_m: u32 = 0;
+    var sent_m: u32 = 0;
+    // Every event taken here (the handler puts one back for each it takes).
+    var got: u32 = 0;
+    var refused_m: u32 = 0;
+    var sent_down: u32 = 0;
+    while ticks < 600 {
+        sent_m += 1;
+        if !up.push(Event { n: sent_m, from_main: true, twice: sent_m as u64 * 2 }) { refused_m += 1; }
+        if down.push(Event { n: sent_down + 1, from_main: true, twice: (sent_down as u64 + 1) * 2 }) { sent_down += 1; }
+        for _ in 0..3 {
+            let Some(e) = up.pop() else { break };
+            got += 1;
+            if e.twice != e.n as u64 * 2 { bad += 1; }
+            if e.n == 0 { continue; }
+            if e.from_main {
+                if e.n <= last_m { bad += 1; }
+                last_m = e.n;
+            } else {
+                if e.n <= last_h { bad += 1; }
+                last_h = e.n;
+            }
+        }
+        // (Not drained for a while: the queue fills.)
+        if sent_m % 16 == 0 {
+            let t = ticks;
+            wait until ticks >= t + 4;
+        }
+    }
+    // (With the timer still on: `wait` needs a handler to end it.)
+    for _ in 0..20 {
+        let e = wait up;
+        got += 1;
+        if e.twice != e.n as u64 * 2 { bad += 1; }
+    }
+    Timer.mask.timer = 0;
+    while let Some(_) = up.pop() { got += 1; }
+    let down_left = down.len as u32;
+    print("bad: ", bad, ", by the handler: ", bad_h, "\n");
+    print("lost: ", refused_m + refused_h == up.lost, ", some: ", up.lost > 0, "\n");
+    print("up: ", sent_m + sent_h - up.lost == got, "\n");
+    print("down: ", sent_down == down_got + down_left, ", some: ", down_got > 100, "\n");
+}
+
+// targets: baremetal
+// out: bad: 0, by the handler: 0
+// out: lost: true, some: true
+// out: up: true
+// out: down: true, some: true

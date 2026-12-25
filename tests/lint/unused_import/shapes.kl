@@ -1,6 +1,6 @@
 // A module of unused_import's test (main.kl).
 pub struct Sq {
-    side: i64,
+    pub side: i64,
 }
 
 pub struct Tri {

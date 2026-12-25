@@ -1414,14 +1414,17 @@ fn quick_fix_unsafe_call_before_a_postfix() {
 }
 
 fn quick_fix_no_shared_for_a_struct() {
-    // The review's r05: a struct can't be `shared`, so no fix is offered.
-    let mut h = Harness::new(Target::KlausscpuNone);
-    let prog = "struct P { a: i64, b: i64 }\n\nvar pt: P = P { a: 0, b: 0 };\n\nevery 10 ms {\n    pt.a += 1;\n}\n\nfn main() {\n    print(pt.a, \"\\n\");\n}\n";
-    h.open(FIX_MAIN, prog);
-    let d = h.diagnostics(FIX_MAIN);
-    assert!(d.iter().any(|d| d.get("message").str().is_some_and(|m| m.contains("must be `shared`"))), "{d:?}");
-    let actions = h.request("textDocument/codeAction", all_of(FIX_MAIN)).unwrap();
-    assert!(!actions.to_string().contains("shared var"), "{actions}");
+    // R2: a struct may be `shared` (its uses in `main` then need `critical`), so the fix is
+    // offered; a struct with an owner in it may not, so it isn't (the review's r05).
+    for (field, value, offered) in [("i64", "0", true), ("String", "[]", false)] {
+        let mut h = Harness::new(Target::KlausscpuNone);
+        let prog = format!("struct P {{ a: i64, b: {field} }}\n\nvar pt: P = P {{ a: 0, b: {value} }};\n\nevery 10 ms {{\n    pt.a += 1;\n}}\n\nfn main() {{\n    print(pt.a, \"\\n\");\n}}\n");
+        h.open(FIX_MAIN, &prog);
+        let d = h.diagnostics(FIX_MAIN);
+        assert!(d.iter().any(|d| d.get("message").str().is_some_and(|m| m.contains("must be `shared`"))), "{d:?}");
+        let actions = h.request("textDocument/codeAction", all_of(FIX_MAIN)).unwrap();
+        assert_eq!(actions.to_string().contains("declare `pt` `shared var`"), offered, "{actions}");
+    }
 }
 
 /// A codeAction request over the first 100 lines.
@@ -1767,7 +1770,7 @@ fn open_documents_in_order_of_their_uris() {
         h.open(&format!("file:///kl-kf11-{i}/x{i}.kl"), "// uses util\nfn f( {\n");
     }
     let r = rename_in(&mut h, uu, util, "helper", 0, "assist");
-    assert!(r.as_ref().is_err_and(|m| m.starts_with("x0.kl mentions `util` and has a syntax error")), "{r:?}");
+    assert!(r.as_ref().is_err_and(|m| m.starts_with("/kl-kf11-0/x0.kl mentions `util` and has a syntax error")), "{r:?}");
     // One file open under two URIs (`.` in a path is no component): a
     // program's module is read from the first by URI, `./util.kl`.
     let (mu, main) = ("file:///kl-kf11/main.kl", "use util;\n\nfn main() {\n    let x: i64 = util.helper();\n    print(x);\n}\n");

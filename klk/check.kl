@@ -91,6 +91,7 @@ use libregions;
 use cabi;
 use process;
 use merge;
+use modules;
 use expand;
 use ide;
 use ide.{Def};
@@ -332,31 +333,31 @@ fn new_fs(ret: i64) -> Fs {
 
 /// A function as checking left it: its HIR.
 pub struct Done {
-    id: i64,
-    func: Func,
+    pub id: i64,
+    pub func: Func,
     /// The key of a function `Names` doesn't have (a handler's, a
     /// closure's body), else empty.
-    name: String,
+    pub name: String,
 }
 
 /// An item checked (a function, a top-level variable, an associated constant, a handler,
 /// an item-level pass: `enter`, `exit`): its label and the diagnostics pushed while it was
 /// checked, `from` to `to`. Read only by hook A's dump (dumphir.kl `items`).
 pub struct ItemRange {
-    label: String,
-    from: i64,
-    to: i64,
+    pub label: String,
+    pub from: i64,
+    pub to: i64,
 }
 
 pub struct Ck {
-    g: Names,
-    diags: Diags,
-    hir: Hir,
-    regions: [dyn]FnRegions,
-    opts: CheckOptions,
+    pub g: Names,
+    pub diags: Diags,
+    pub hir: Hir,
+    pub regions: [dyn]FnRegions,
+    pub opts: CheckOptions,
     f: Fs,
-    funcs: [dyn]Done,
-    items: [dyn]ItemRange,
+    pub funcs: [dyn]Done,
+    pub items: [dyn]ItemRange,
     /// The items being checked (indexes of `items`).
     item_stack: [dyn]i64,
     /// The closures' bodies, in the order they are made (each's id `CLOSURE_BASE` on until
@@ -373,7 +374,7 @@ pub struct Ck {
     /// obligations) and the closure calls built without `targs_ok` (the SH2c2c review's
     /// MINOR 4). The bridge's `sh5-admitted` check (pipeline.kl `admitting`) skips them;
     /// `--self-check` gets them as `Program.admitted.exempt`.
-    exempt_calls: collections.HashSet<i64>,
+    pub exempt_calls: collections.HashSet<i64>,
     /// In `take` and `swap`'s arguments: no raw-view warning (M1-b).
     no_raw_view_warning: bool,
     /// In `take`'s argument (milestone V-b, VB50, VB55).
@@ -391,7 +392,7 @@ pub struct Ck {
     /// The exhaustiveness check's patterns and step count (cover.kl).
     cov: cover.Cov,
     /// The top-level variables as checked (`check_globals`, `const_global`).
-    globals_out: [dyn]Option<hir.Global>,
+    pub globals_out: [dyn]Option<hir.Global>,
     /// Each top-level variable's state (0 not yet, 1 being evaluated, 2 done), the
     /// constants being evaluated (`const_stack`, for a cycle's message) and those whose
     /// dependencies `const_deps_first` is evaluating (`const_pre`).
@@ -400,7 +401,7 @@ pub struct Ck {
     const_pre: [dyn]i64,
     /// The associated constants' values, in `Traits.values`' order (`assoc_values`; the
     /// bridge puts them in the program).
-    assoc_out: [dyn]Option<i64>,
+    pub assoc_out: [dyn]Option<i64>,
     /// `vs_self`: a view struct's own `impl`'s method being called, its
     /// `Self` parameter.
     vs_self: Option<i64>,
@@ -413,20 +414,20 @@ pub struct Ck {
     /// The machine's outlined entries (`MachOutlined`: registers, atomics, `critical`).
     mo: MachOutlined,
     /// The handlers `handler_items` collected.
-    handlers_out: [dyn]HandlerOut,
+    pub handlers_out: [dyn]HandlerOut,
     /// The calls, and the functions named as values (`LinuxCall`), for contexts.kl
     /// `linux_library_uses`.
-    linux_calls: [dyn]LinuxCall,
+    pub linux_calls: [dyn]LinuxCall,
     /// `check_linux`'s uses of a register Linux refuses in the embedded libraries
     /// (function, register, span): refused where the program calls the function
     /// (contexts.kl `linux_library_uses`).
-    linux_lib: [dyn]LinuxLibUse,
+    pub linux_lib: [dyn]LinuxLibUse,
     /// Each call of a program's `Index` (`trait_index`), its span (lo, hi): the program's
     /// `index_calls` at hook B: graph.kl marks such a call site hidden (written `a[i]`).
-    index_calls: [dyn]hir.IdPair,
+    pub index_calls: [dyn]hir.IdPair,
     /// Per named function checked, the first expression of an error type (the function's
     /// span, its span): the program's `lost_at`, for mono's error.
-    lost_at: [dyn]hir.LostAt,
+    pub lost_at: [dyn]hir.LostAt,
     /// The trait objects' outlined entries (`DynOutlined`), and LT2x's positions for them
     /// (`DynPos`).
     dy: DynOutlined,
@@ -445,7 +446,7 @@ pub struct Ck {
     /// What the checker admitted (the program's `admitted` at hook B, milestone LT2): the
     /// calls with an `Own` admission and the function values of a program's templates
     /// given a plain view.
-    admitted: hir.Admitted,
+    pub admitted: hir.Admitted,
     /// Checking `collect_option` or `collect_result`, whose rule uses record nothing
     /// (ED25).
     rule_template: bool,
@@ -893,7 +894,7 @@ impl Ck {
             let m = self.g.mods.at(span.lo as i64);
             if let Some(u) = self.g.mods.used(m, text[..]) {
                 self.diags.push(Diag.error(span, format("`", text, "` is the name of a module this file uses, so it can't name a local variable"))
-                    .note(Some(u.span), format("`use ", text, ";` brings it in here"))
+                    .note(Some(u.span), format("`", self.g.mods.use_said(m, u.dep, text[..]), "` brings it in here"))
                     .note(None, format("`", text, ".x` must mean one thing: an item of module `", text, "`"))
                     .help(format("rename the variable")));
             }
@@ -932,6 +933,7 @@ pub fn check(c: Collected, diags: Diags, src: diag.Source) -> Ck {
     var ck = new_ck(c.g, diags, src, c.regions);
     // (From here the checker works lengths out itself: `give_lens`.)
     ck.g.len_hook = None;
+    ck.hir.reserve_for(&ck.g.tree);
     ck.check_globals();
     if ck.g.rec.on {
         top_level(&ck, "ide.top_level/check:check#1");
@@ -1031,7 +1033,7 @@ fn top_level(ck: *Ck, site: str) {
                 }
             }
         }
-        ix.globals.push(ide.GlobalInfo { name: x.name.clone(), ty: x.ty, mutable: x.mutable, shared: x.shared, span: x.span, attrs: shown, extern_: x.extern_ });
+        ix.globals.push(ide.GlobalInfo { name: x.name.clone(), ty: x.ty, mutable: x.mutable, shared: x.shared, queue: x.queue, span: x.span, attrs: shown, extern_: x.extern_ });
     }
     ck.g.rec = ix;
 }
@@ -1207,6 +1209,9 @@ pub fn len_hook(g: *Names, e: i64, diags: *Diags) -> Option<u64> {
 pub fn clear_pre() {
     PRE = [];
 }
+
+/// What a `shared` variable may hold (`shareable`), after "a `shared` variable".
+let SHARED_HOLDS: str = " holds integers, f64, bools, enums, and structs, tuples and fixed arrays of those: no owner (a String, `box` or `[dyn]`), no view, no function value, no type with a `Drop`";
 
 /// Where a checked value goes, for the message when a read-only view is given where a
 /// writable one is needed (and LT2x's positions: `Dest.ty`).
@@ -1494,7 +1499,8 @@ impl Ck {
                 Diag.error(tspan, format("`impl ", tname, "` is missing the method", s, " ", names.join(nl[..], ", ")))
                 .note(Some(dspan), format("trait `", tname, "` is declared here"))
                 .help(format("implement the missing method", s))
-                .fix(format("implement the missing method", s), edits, "fix/check:missing_methods#1"),
+                .fix(format("implement the missing method", s), edits, "fix/check:missing_methods#1")
+                .as_written(),
             );
         }
     }
@@ -1708,27 +1714,7 @@ impl Ck {
                 }
             }
         }
-        for u in self.g.mods.list[m].uses.iter() {
-            if u.dep == Some(j) {
-                return format(u.name, ".", x);
-            }
-        }
-        let un = if modname.len > 0 && modname[0] == '$' { modname[1..] } else { modname };
-        var used = false;
-        for u in self.g.mods.list[m].uses.iter() {
-            if u.name[..] == un {
-                used = true;
-            }
-        }
-        for n in needs.iter() {
-            if n[..] == un {
-                used = true;
-            }
-        }
-        if !used {
-            needs.push(format(un));
-        }
-        format(un, ".", x)
+        format(self.g.mods.word_needed(m, j, needs), ".", x)
     }
 
     /// The fix of `impl Into<W> for S` (and `TryInto`), added to the error traits.kl's
@@ -2507,6 +2493,50 @@ impl Ck {
         }
     }
 
+    /// A `shared queue`: its length and events checked; it starts as zeroes.
+    fn queue_global(var self, id: i64) -> hir.Global {
+        let sig = &self.g.globals[id];
+        let name = sig.name.clone();
+        let span = sig.span;
+        let section = sig.attrs.section.clone();
+        let align = sig.attrs.align;
+        var ty = sig.ty.unwrap_or(types.ERROR);
+        if !self.g.tys.contains_error(ty) {
+            let good = match self.g.queue_of(id) {
+                None => {
+                    // (A bad length is reported already.)
+                    let told = self.g.queue_bad(id);
+                    if !told {
+                        self.diags.push(Diag.error(span, format("a queue is declared with a fixed length: `shared queue ", name, ": [16]Event;`")));
+                    }
+                    false
+                }
+                Some((n, t)) => {
+                    if self.g.tys.contains_error(t) {
+                        // (Reported.)
+                        false
+                    } else if n < 1 || n > 65536 {
+                        self.diags.push(Diag.error(span, format("a queue holds 1 to 65536 events, not ", n)));
+                        false
+                    } else if !self.shareable(t) {
+                        let shown = self.show(t);
+                        self.diags.push(Diag.error(span, format("a queue can't hold values of type ", shown)).note(None, format("it is a `shared` variable, which", SHARED_HOLDS)));
+                        false
+                    } else {
+                        self.check_size(ty, span)
+                    }
+                }
+            };
+            if !good {
+                ty = types.ERROR;
+                // (So that its uses say nothing more.)
+                self.g.globals[id].ty = Some(ty);
+            }
+        }
+        let init = if ty == types.ERROR { self.err(span) } else { self.mk(hir.ExprKind.Null, ty, span) };
+        hir.Global { name: name, ty: ty, mutable: true, shared: true, init: init, span: span, section: section, align: align, extern_: false }
+    }
+
     /// The HIR of the C global `id`'s declaration (`extern let`, `extern var`): its type, and
     /// no value.
     fn c_declaration(var self, id: i64) -> hir.Global {
@@ -2562,6 +2592,9 @@ impl Ck {
     /// A top-level variable named in an expression: a C global (`c_global`), a `var` (refused
     /// in a top-level initial value), or a `let` (evaluated now if it hasn't been).
     fn global_ref(var self, id: i64, span: Span) -> i64 {
+        if self.g.globals[id].queue {
+            return self.queue_value(id, span);
+        }
         if self.g.globals[id].extern_ {
             return self.c_global(id, span);
         }
@@ -2800,6 +2833,9 @@ impl Ck {
     /// value, which must be a constant (folded here); a zero-filled section's must be zero,
     /// and a `shared` variable's type `shareable`.
     fn global(var self, v: ast.GlobalDecl, id: i64, written: Option<i64>) -> hir.Global {
+        if v.queue {
+            return self.queue_global(id);
+        }
         let before = self.error_count();
         self.f.scopes.push(collections.HashMap.new());
         let vname = format(self.g.sy.text(v.name.name));
@@ -2867,7 +2903,7 @@ impl Ck {
             let shown = self.show(ty);
             self.diags.push(
                 Diag.error(v.name.span, format("a `shared` variable can't have type ", shown))
-                .note(None, format("`shared` variables are integers, f64, bools, C-like enums, or fixed arrays of them: values that one volatile access reads or writes whole")),
+                .note(None, format("a `shared` variable", SHARED_HOLDS)),
             );
         }
         hir.Global { name: name, ty: ty, mutable: mutable, shared: shared, init: init, span: span, section: section, align: align, extern_: false }
@@ -2885,11 +2921,39 @@ impl Ck {
     }
 
     /// May a `shared` variable have type `t`? Scalars that one volatile access reads or writes
-    /// whole, and fixed arrays of them.
-    pub fn shareable(self, t: i64) -> bool {
+    /// whole, and structs, tuples, enums with values and fixed arrays of them (R2): always `Copy`,
+    /// nothing with a `Drop`. (It ends: a type holds itself only through a pointer, refused here.)
+    pub fn shareable(var self, t: i64) -> bool {
         match self.g.tys.ty(t) {
-            Type.Int(_) | Type.F64 | Type.Bool | Type.Enum(_) => true,
+            Type.Int(_) | Type.F64 | Type.Bool => true,
+            Type.Enum(_) => !self.g.tys.has_drop(t),
             Type.Array(e, _) => self.shareable(e),
+            Type.Struct(id) => {
+                if self.g.tys.has_drop(t) {
+                    return false;
+                }
+                for i in 0..self.g.tys.structs[id].fields.len {
+                    let ft = self.g.tys.structs[id].fields[i].ty;
+                    if !self.shareable(ft) {
+                        return false;
+                    }
+                }
+                true
+            }
+            Type.Tagged(id) => {
+                if self.g.tys.has_drop(t) {
+                    return false;
+                }
+                for i in 0..self.g.tys.enums[id].variants.len {
+                    let fs = self.g.tys.enums[id].variants[i].fields;
+                    for ft in self.g.tys.elems(fs) {
+                        if !self.shareable(ft) {
+                            return false;
+                        }
+                    }
+                }
+                true
+            }
             _ => false,
         }
     }
@@ -3120,8 +3184,8 @@ impl Ck {
     /// `private_in_public`: a module's `pub` item can't show a private type
     /// of the module in its interface (Rust's "private type in public
     /// interface"): a `pub` function's parameters and result, a `pub`
-    /// struct's `pub` fields (PF1; all of them while private fields are
-    /// off), a `pub` enum's values, a `pub` global's type, and
+    /// struct's `pub` fields (all of them with `KLC_OPEN_FIELDS`
+    /// on), a `pub` enum's values, a `pub` global's type, and
     /// those of a `pub` type's `pub` methods. Other modules couldn't name
     /// such a type, though they'd hold its values. Nor a private trait as a
     /// `pub` function's bound or a `pub` trait's supertrait. One of `check`'s

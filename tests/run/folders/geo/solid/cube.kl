@@ -1,0 +1,22 @@
+//! geo/solid/cube.kl: up one folder, and up two.
+use super.shapes;
+use super.super.maths;
+use super.maths as plane;
+
+pub struct Cube { pub side: i64, pub base: shapes.Rect }
+
+impl shapes.Shape for Cube {
+    fn area(self) -> i64 {
+        6 * maths.sq(self.side)
+    }
+}
+
+impl Cube {
+    pub fn volume(self) -> i64 {
+        plane.mul(self.side, shapes.area(&self.base))
+    }
+}
+
+pub fn unit() -> Cube {
+    Cube { side: 1, base: shapes.Rect { w: 1, h: 1 } }
+}

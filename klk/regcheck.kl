@@ -19,8 +19,8 @@ use names.{Names};
 
 /// A read of a consuming register: the register's id and the read's span.
 pub struct RegSpan {
-    reg: i64,
-    span: Span,
+    pub reg: i64,
+    pub span: Span,
 }
 
 /// `consuming_reads`: the consuming-register reads that one evaluation of
@@ -97,12 +97,13 @@ pub fn consuming_reads(h: *const Hir, regs: []const RegDef, e: i64, out: *[dyn]R
             list(h, regs, args, out);
         }
         ExprKind.StructLit(_, xs) => list(h, regs, xs, out),
-        ExprKind.Slice(b, lo, hi, _) => {
+        ExprKind.Slice(b, bs) => {
+            let r = h.bounds[bs];
             consuming_reads(h, regs, b, out);
-            if let Some(y) = lo {
+            if let Some(y) = r.lo {
                 consuming_reads(h, regs, y, out);
             }
-            if let Some(y) = hi {
+            if let Some(y) = r.hi {
                 consuming_reads(h, regs, y, out);
             }
         }

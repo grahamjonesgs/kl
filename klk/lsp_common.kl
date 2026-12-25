@@ -25,6 +25,7 @@
 use diag;
 use diag.{Span, Diags};
 use ast;
+use symtab;
 use symtab.{Syms};
 use lexer;
 use lexer.{Tok};
@@ -35,6 +36,7 @@ use types.{Type, Sub, Form};
 use device;
 use names;
 use merge;
+use modules;
 use docb;
 use text;
 use json;
@@ -69,6 +71,27 @@ pub fn builtin_hover(name: str) -> String {
         Some(l) => format(md_code(l.sig[..]), "\n\n", l.doc),
         None => [],
     }
+}
+
+/// Global `id`'s type as its declaration writes it: a `shared queue`'s is `[N]T`.
+pub fn global_type(a: *Analysis, id: i64) -> Option<String> {
+    let t = a.index.globals[id].ty?;
+    if a.index.globals[id].queue {
+        if let Some((n, e)) = queue_of(a, id) {
+            return Some(format("[", n, "]", show(a, e)));
+        }
+    }
+    Some(show(a, t))
+}
+
+/// The length and the element type of the `shared queue` that global `id` is.
+pub fn queue_of(a: *Analysis, id: i64) -> Option<(u64, i64)> {
+    if !a.index.globals[id].queue {
+        return None;
+    }
+    let Type.Struct(s) = a.tys.ty(a.index.globals[id].ty?) else { return None };
+    let Type.Array(e, n) = a.tys.ty(a.tys.structs[s].fields[1].ty) else { return None };
+    Some((n, e))
 }
 
 /// A hover's markdown with an item's doc comment after it.
@@ -138,6 +161,16 @@ pub fn mod_at(a: *const Analysis, pos: i64) -> i64 {
         return 0;
     }
     a.mm.at(pos)
+}
+
+/// May the code at `pos` name field `i` of struct `id` (private fields, PF1)?
+pub fn field_seen(a: *const Analysis, id: i64, i: i64, pos: i64) -> bool {
+    names.field_open_in(lsp_base.end(a), &a.mm, id, i, mod_at(a, pos))
+}
+
+/// `pub ` before a field that says so, as the hovers write its declaration.
+pub fn field_mark(a: *const Analysis, id: i64, i: i64) -> String {
+    if names.field_marked(lsp_base.end(a), id, i) { format("pub ") } else { [] }
 }
 
 /// The text of span `sp` in its own file, "" if it isn't one.
@@ -263,54 +296,86 @@ pub fn smallest_expr(a: *const Analysis, off: i64) -> Option<ExprRec> {
 /// The context modules an analysis was made with (for a probe of the same document): those of
 /// its program, beside the ones it uses.
 pub fn probe_context(a: *const Analysis) -> [dyn]String {
-    var out: [dyn]String = [];
     if a.program.is_none() || a.mm.list.len == 0 {
-        return out;
+        return [];
     }
-    for k in 1..a.mm.list.len {
-        let n = a.mm.list[k].name[..];
-        var used = false;
-        for u in a.mm.list[0].uses.iter() {
-            if u.name[..] == n {
-                used = true;
-                break;
-            }
-        }
-        if !used {
-            out.push(format(n));
-        }
-    }
-    out
+    not_used_by(a, 0)
 }
 
 /// `probe_context` of module `m` of a program's analysis `a` (for a probe under a view that
 /// falls back to the module's own, lsp_complete_traits.kl `probe`): the program's modules but `m`
 /// and those `m` uses, as the module's own analysis would have them.
 pub fn program_context(a: *const Analysis, m: i64) -> [dyn]String {
-    var out: [dyn]String = [];
     if m <= 0 || m >= a.mm.list.len {
-        return out;
+        return [];
     }
+    not_used_by(a, m)
+}
+
+/// The modules of `a` but its program and `m` that `m` doesn't use, as `m`'s context names them.
+fn not_used_by(a: *const Analysis, m: i64) -> [dyn]String {
+    var out: [dyn]String = [];
     for k in 1..a.mm.list.len {
         if k == m {
             continue;
         }
-        let n = a.mm.list[k].name[..];
+        let to = &a.mm.list[k];
         var used = false;
         for u in a.mm.list[m].uses.iter() {
-            if u.name[..] == n {
+            // (A library by its name: `use cmp;` isn't a use of `$cmp` here.)
+            if if to.builtin { u.name == to.name } else { u.dep == Some(k) } {
                 used = true;
                 break;
             }
         }
         if !used {
-            out.push(format(n));
+            out.push(modules.context_name(&a.mm.list[m], to));
         }
     }
     out
 }
 
 // ---- where definitions are -----------------------------------------------------------------------
+
+/// The definition as it is declared: the checker records a field of a generic struct (a variant of
+/// a generic enum) with the instance's id (`p.b`, `p` a `P<i64>`), which hover shows; its
+/// declaration is the template's.
+pub fn decl_def(a: *const Analysis, def: *const Def) -> Def {
+    let te = lsp_base.end(a);
+    match *def {
+        Def.Field(id, i) => {
+            if id >= 0 && id < te.structs.len {
+                if let Some(x) = te.structs[id].inst {
+                    return Def.Field(x.tm, i);
+                }
+            }
+        }
+        Def.Variant(id, i) => {
+            if id >= 0 && id < te.enums.len {
+                if let Some(x) = te.enums[id].inst {
+                    return Def.Variant(x.tm, i);
+                }
+            }
+        }
+        _ => {}
+    }
+    def.clone()
+}
+
+/// Are `x` and `y` one declaration (`decl_def`)?
+pub fn same_decl(a: *const Analysis, x: *const Def, y: *const Def) -> bool {
+    if ide.def_eq(x, y) {
+        return true;
+    }
+    match *x {
+        Def.Field(_, _) | Def.Variant(_, _) => {
+            let dx = decl_def(a, x);
+            let dy = decl_def(a, y);
+            ide.def_eq(&dx, &dy)
+        }
+        _ => false,
+    }
+}
 
 /// Where a definition is declared.
 pub fn def_span(a: *const Analysis, def: *const Def) -> Option<Span> {
@@ -325,7 +390,7 @@ pub fn def_span(a: *const Analysis, def: *const Def) -> Option<Span> {
         Def.Device(id) => if id >= 0 && id < ix.device_spans.len { Some(ix.device_spans[id]) } else { None },
         Def.Field(_, _) | Def.Variant(_, _) | Def.Reg(_) | Def.RegField(_, _) => {
             for d in a.decls.iter() {
-                if ide.def_eq(&d.def, def) {
+                if same_decl(a, &d.def, def) {
                     return Some(d.span);
                 }
             }
@@ -407,8 +472,8 @@ pub fn impl_headers(a: *const Analysis, def: *const Def) -> [dyn]Span {
 
 /// A name token of the text: its span and its name.
 pub struct IdentAt {
-    span: Span,
-    name: String,
+    pub span: Span,
+    pub name: String,
 }
 
 /// The identifiers of span `sp` (in its own file), lexed.
@@ -829,9 +894,9 @@ fn inst_text_of(a: *Analysis, tr: i64, args: [dyn]i64, binds: [dyn]types.Pair, s
 /// `impl` (an index into the traits' `impls`) for a function an `impl` writes (-1 for the trait's
 /// declaration).
 pub struct TraitFnOf {
-    t: i64,
-    mi: i64,
-    imp: i64,
+    pub t: i64,
+    pub mi: i64,
+    pub imp: i64,
 }
 
 pub fn trait_fn(a: *const Analysis, f: i64) -> Option<TraitFnOf> {
@@ -880,8 +945,8 @@ fn impl_trait_text(a: *Analysis, i: i64) -> String {
 /// An associated type's or constant's declaration as its trait writes it: `type Item: Copy;`,
 /// `let MIN: Self;`, from its source; and its name's span.
 pub struct AssocDecl {
-    decl: String,
-    span: Span,
+    pub decl: String,
+    pub span: Span,
 }
 
 pub fn assoc_decl(a: *const Analysis, def: *const Def) -> Option<AssocDecl> {
@@ -993,31 +1058,7 @@ fn key_in(a: *const Analysis, key: str, m: i64, needs: *[dyn]String) -> String {
             }
         }
     }
-    for u in a.mm.list[m].uses.iter() {
-        if u.dep == Some(j) {
-            return format(u.name, ".", x);
-        }
-    }
-    var u0 = 0;
-    while u0 < modname.len && modname[u0] == '$' {
-        u0 += 1;
-    }
-    let un = modname[u0..];
-    var used = false;
-    for u in a.mm.list[m].uses.iter() {
-        if u.name[..] == un {
-            used = true;
-        }
-    }
-    for n in needs.iter() {
-        if n[..] == un {
-            used = true;
-        }
-    }
-    if !used {
-        needs.push(format(un));
-    }
-    format(un, ".", x)
+    format(a.mm.word_needed(m, j, needs), ".", x)
 }
 
 /// A type's or trait's name as shown with each key as module `m` writes it.
@@ -1323,8 +1364,8 @@ pub fn type_functions_where(a: *Analysis, o: i64, recv: bool, pos: i64, keep: []
 
 /// A trait as code sees it: as written there, and its id.
 pub struct SeenTrait {
-    name: String,
-    t: i64,
+    pub name: String,
+    pub t: i64,
 }
 
 /// The traits code at `pos` sees by name: the prelude's (where no name of its own hides them),
@@ -1348,7 +1389,7 @@ pub fn traits_seen(a: *const Analysis, pos: i64, qualified: bool) -> [dyn]SeenTr
         // Milestone I: the prelude's new traits (`From`, ...) as W's, unless hidden; a library's
         // (`$ops`) as `ops.Add` where the module uses it.
         let n = td.name[..];
-        let dot = diag.find_from(n, ".", 0);
+        let dot = symtab.mod_end(n);
         let lib = if dot >= 0 { n[..dot] } else { "" };
         let bare = if dot >= 0 { n[dot + 1..] } else { n };
         if lib == "$prelude" {

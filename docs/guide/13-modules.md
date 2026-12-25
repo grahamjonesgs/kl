@@ -14,7 +14,7 @@ file `shapes.kl` next to the program that follows it):
 // shapes.kl
 
 /// A rectangle, `w` by `h`.
-pub struct Rect { w: i64, h: i64 }
+pub struct Rect { pub w: i64, pub h: i64 }
 
 pub enum Kind { Tall, Wide, Square }
 
@@ -75,15 +75,16 @@ front:
 | a function | `shapes.area(&r)`, or `shapes.area` as a function value |
 | a constant or variable | `shapes.MAX_SIDE` (a `pub var` can be assigned: `stats.total = 0;`) |
 | a type, wherever a type goes | `shapes.Rect` in a parameter, a field, `let r: shapes.Rect`, `alloc(shapes.Rect)`, `[]shapes.Rect` |
-| a struct literal | `shapes.Rect { w: 3, h: 4 }` |
+| a struct literal (when all its fields are `pub`) | `shapes.Rect { w: 3, h: 4 }` |
 | an enum's variant, in values and patterns | `shapes.Kind.Wide`, `shapes.Shape.Circle(r)` |
 | a type's `pub` function or method (chapter 8) | `shapes.Rect.new(2, 3)`, `r.area()` |
 
-A `pub` struct's fields and a `pub` enum's variants are all visible: there
-is no privacy inside a type. A `pub` item can't show a private type of its
-module, either: a pub function's parameters and result, a pub struct's
-fields, a pub enum's values and a pub global's type must be types other
-modules can name (make the type `pub` too). Using a private item from
+A struct's fields are private too, each unless it is marked `pub` (the next
+section); a `pub` enum's variants and their values are all visible. A `pub`
+item can't show a private type of its module: a pub function's parameters
+and result, a pub struct's `pub` fields, a pub enum's values and a pub
+global's type must be types other modules can name (make the type `pub`
+too). Using a private item from
 another module is an error that says where the item is and how to make it
 visible:
 
@@ -104,13 +105,106 @@ note: `code` is declared here, without `pub`
 = help: if other modules should use it, add `pub` in
 ```
 
+## Private fields
+
+A field without `pub` can be named only in the struct's own module (its file
+and its parts). So a module can keep a promise about its type, whatever the
+rest of the program does:
+
+```kl module=tank
+/// A tank never holds more than it can.
+pub struct Tank {
+    pub id: i64,
+    size: i64,
+    level: i64,
+}
+
+impl Tank {
+    pub fn new(id: i64, size: i64) -> Tank {
+        Tank { id: id, size: size, level: 0 }
+    }
+
+    pub fn filled(self) -> i64 { self.level }
+
+    pub fn fill(var self, n: i64) {
+        self.level = if self.level + n > self.size { self.size } else { self.level + n };
+    }
+}
+```
+
+```kl
+use tank;
+
+fn main() {
+    var t = tank.Tank.new(7, 100);
+    t.fill(70);
+    t.fill(70);
+    print("tank ", t.id, ": ", t.filled(), "\n");
+}
+```
+```text output
+tank 7: 100
+```
+
+Outside `tank`, `t.level = 500` is an error, and so is reading `t.size`,
+naming either in a pattern, or taking its address. A struct literal gives
+every field, so only the module can write one of a struct with a private
+field; others call a function that makes one:
+
+```kl module=tank
+pub struct Tank { pub id: i64, size: i64, level: i64 }
+
+impl Tank {
+    pub fn new(id: i64, size: i64) -> Tank { Tank { id: id, size: size, level: 0 } }
+}
+```
+
+```kl fail
+use tank;
+
+fn main() {
+    var t = tank.Tank.new(7, 100);
+    t.level = 500;
+    let u = tank.Tank { id: 8, size: 9, level: 10 };
+}
+```
+```text error
+error: the field `level` of `tank.Tank` is private to module `tank`
+note: `level` is declared here, without `pub`
+= help: if other modules should use it, add `pub` in
+error: `tank.Tank` can't be built here: its fields `size`, `level` are private to module `tank`
+= help: call a function of `tank` that makes one: `tank.Tank.new`
+```
+
+- A pattern in another module names the `pub` fields it wants and ends in
+  `..`: `tank.Tank { id, .. }`.
+- A type's own method can't have the name of one of its fields, private or
+  not (chapter 8): `filled` reads `level` here.
+- `==`, `print(t)`, `clone`, moving and dropping work on the whole value,
+  private fields included, in every module. So does the borrow checker,
+  whose messages may name one.
+- `pub` on a field of a private struct is allowed and changes nothing.
+  Unions are as structs. An enum's values take no `pub`.
+- A private field stops others from *choosing* its value, not from having a
+  zero one: `alloc(tank.Tank)` and `take(&t)` give a `Tank` whose fields are
+  all zero. A type's methods must be right for that value too.
+- klc's libraries keep most of their types' fields private: `os.File`,
+  `collections.HashMap` or an iterator is used by its methods.
+
+**A program written before fields were private** (Kl before 2026-12-24) gets
+these errors where one module uses another's fields. Add `pub` in front of
+the field where the error's note points, `pub level: i64,`: in an editor, the
+quick fix "make `level` `pub`" does it, in the other file too. A private
+field of a klc library has no such fix: use the type's methods, `text.next`
+for a `text.Split`, say.
+
 ## Bringing names in: `use m.{a, b}`
 
 `use shapes.{area, Rect};` brings those `pub` items in under their own
 names, beside `use shapes;`. The qualified names still work:
 
 ```kl module=shapes
-pub struct Rect { w: i64, h: i64 }
+pub struct Rect { pub w: i64, pub h: i64 }
 
 pub fn area(r: *const Rect) -> i64 {
     r.w * r.h
@@ -210,6 +304,104 @@ A module that uses the board's devices should say `use board;` itself,
 though the program's `use board;` would do: then the module stands alone,
 for another program, and for the editor when the module is open without
 its program.
+
+## Folders
+
+The files of a bigger program can be sorted into folders. `use geo.shapes;`
+is the file `geo/shapes.kl`, in the folder `geo` beside the file that says
+it, and the file writes that module's items `shapes.x`: the last word is
+the name.
+
+```kl module=util
+pub fn twice(n: i64) -> i64 {
+    2 * n
+}
+```
+
+```kl module=geo/shapes
+// geo/shapes.kl
+use super.util;
+
+pub struct Rect { pub w: i64, pub h: i64 }
+
+impl Rect {
+    pub fn round(self) -> i64 {
+        util.twice(self.w + self.h)
+    }
+}
+```
+
+```kl module=net/shapes
+// net/shapes.kl
+pub fn hello() -> str {
+    "a net"
+}
+```
+
+```kl
+// main.kl
+use geo.shapes;
+use net.shapes as net_shapes;
+use geo.shapes.{Rect};
+
+fn main() {
+    let r = Rect { w: 3, h: 4 };
+    print(r.round(), " ", shapes.Rect { w: 1, h: 1 }.round(), "\n");
+    print(net_shapes.hello(), "\n");
+}
+```
+```text output
+14 4
+a net
+```
+
+- **`super.` goes up one folder.** `use super.util;` in `geo/shapes.kl` is
+  the `util.kl` beside the folder `geo`; `use super.super.util;` goes up two.
+  It can only start the path.
+- **A path always starts from the file that says it**, not from the program.
+  Inside `geo`, a module beside `shapes.kl` is plain `use inner;`, as in a
+  program without folders, so a folder can be moved, or used by another
+  program, as it is.
+- **`as` gives a module another name in this file**: `use net.shapes as
+  net_shapes;`. Two modules whose last words are the same need it, and it
+  works for any module, a library too (`use fmt as f;`). It can't follow a
+  list: `use net.shapes.{hello};` names the module `shapes` as well.
+- **A folder isn't a module**: `use geo;` is `geo.kl`, never the folder. A
+  program may have both `geo.kl` and `geo/`, and neither sees into the other.
+- **A path with a folder never means one of klc's libraries**: `use
+  geo.fmt;` is `geo/fmt.kl`. But a file beside the program that has a
+  library's name, such as `os.kl` used by `use super.os;`, is module `os` as
+  the library is, so a program that uses both, even through another of klc's
+  libraries, is refused: rename the file.
+- **`use geo.shapes;` names a file, not an item**: for `area` of module
+  `geo`, write `use geo.{area};`.
+
+klc's messages, the debugger, `klc test` and `klc doc` name such a module
+by its path from the program's file, whatever a file calls it: `geo.shapes`,
+the type `geo.shapes.Rect`, the test `geo.shapes.fits`. A misspelt path is
+an error that names the file klc looked for:
+
+```kl module=geo/shapes
+pub struct Rect { pub w: i64 }
+```
+
+```kl fail
+use geo.shapse;
+use geo.shapes.Rect;
+
+fn main() {}
+```
+```text error
+error: no module `geo.shapse`: there is no file
+= help: did you mean `geo.shapes`?
+error: no module `geo.shapes.Rect`: there is no file
+= help: `Rect` is an item of module `geo.shapes`: write `use geo.shapes.{Rect};`
+```
+
+A file is one module with one name, so a link that would give it a second
+one is an error, and so is a cycle, through folders or not. Renaming an
+item in the editor (F2) changes the files that use it in every folder, and
+`klc doc` lists a program's modules by folder.
 
 ## Where modules come from
 
@@ -443,7 +635,7 @@ pub fn twice<T: Shape>(x: *const T) -> i64 {
 ```kl module=geo
 use shapes;
 
-pub struct Point { x: i64, y: i64 }
+pub struct Point { pub x: i64, pub y: i64 }
 
 /// A type's `impl` of another module's trait is in the type's module.
 impl shapes.Shape for Point {
@@ -479,7 +671,7 @@ pub trait Shape {
 ```
 
 ```kl module=geo
-pub struct Point { x: i64, y: i64 }
+pub struct Point { pub x: i64, pub y: i64 }
 ```
 
 ```kl fail
@@ -535,9 +727,9 @@ blocks between ```` ``` ```` fences. A code span that names an item
 /// A point on the grid.
 pub struct Point {
     /// Across, from the left.
-    x: i64,
+    pub x: i64,
     /// Down, from the top.
-    y: i64,
+    pub y: i64,
 }
 
 /// The Manhattan distance between `a` and `b`: the steps along the grid
@@ -579,7 +771,8 @@ built-ins (`print`, `alloc`, `Option` and the rest), a sidebar of the
 page's items, and a search box over all of them (press `/`). The pages
 are self-contained HTML, with nothing fetched from the network, so they
 can be copied anywhere. Items that aren't `pub` are left out (the page
-says how many); `--private` shows them too. A module's devices become
+says how many), and so are a struct's private fields (its declaration says
+`// some fields are private`); `--private` shows them too. A module's devices become
 tables of their registers: offsets, addresses, access modes, fields and
 attributes. A type's entry lists its trait implementations (its derives
 and `impl`s, from any module) and the prelude's traits it has without
@@ -644,7 +837,7 @@ starts with `part of MODULE;`:
 // shapes.kl
 part shapes_area;
 
-pub struct Rect { w: i64, h: i64 }
+pub struct Rect { pub w: i64, pub h: i64 }
 
 pub fn describe(r: *const Rect) -> i64 {
     r.area() + margin()

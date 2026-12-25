@@ -104,6 +104,39 @@ err|   = note: under Linux the kernel owns every interrupt source a program coul
 err|   = note: for periodic work use `every N ms { ... }`: it runs from a timer signal under Linux and from the timer interrupt on bare metal
 err| 1 error found
 
+== build examples/debounce.kl klausscpu-linux
+status 0
+
+== build examples/debounce.kl klausscpu-linux --checked
+status 0
+ir d7572e0fed68463d
+
+== build examples/debounce.kl klausscpu-linux -g
+status 0
+ir 9709546b3bf90c31
+
+== build examples/debounce.kl klausscpu-none
+status 0
+
+== build examples/debounce.kl klausscpu-none -g
+status 0
+ir 80914866e2d26e7e
+
+== build examples/debounce.kl x86_64-linux
+status 0
+
+== build examples/debounce.kl x86_64-linux --checked
+status 0
+ir 9238365bd9e14cf3
+
+== build examples/debounce.kl x86_64-linux -g
+status 0
+ir 213bda577abe1997
+
+== build examples/debounce.kl x86_64-linux -g --checked
+status 0
+ir 24cff62898fc9c54
+
 == build examples/display_art.kl klausscpu-linux
 status 0
 

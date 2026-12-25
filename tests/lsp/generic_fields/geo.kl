@@ -1,0 +1,26 @@
+// tests/lsp/generic_fields/main.kl's module.
+pub struct P<A> {
+    pub a: A,
+    pub b: A,
+}
+
+pub fn p<A: Copy>(a: A) -> P<A> {
+    P { a: a, b: a }
+}
+
+impl<A: Copy> P<A> {
+    pub fn second_of(self) -> A {
+        self.b
+    }
+
+    pub fn swap(var self) {
+        let t = self.a;
+        self.a = self.b;
+        self.b = t;
+    }
+}
+
+pub enum Maybe<A> {
+    One(A),
+    Neither,
+}

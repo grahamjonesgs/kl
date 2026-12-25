@@ -31,7 +31,7 @@ use collections;
 use hash;
 use diag.{Span};
 use diag;
-use ast.{BinOp, UnOp, LayoutOp, FnAbi, List};
+use ast.{Ast, BinOp, UnOp, LayoutOp, FnAbi, List};
 use types.{Tys, Type, View, Form, Sub};
 use types;
 use device.{RegDef};
@@ -58,9 +58,9 @@ pub enum PlanTag {
 }
 
 pub struct PlanNode {
-    tag: PlanTag,
-    a: i64,
-    b: i64,
+    pub tag: PlanTag,
+    pub a: i64,
+    pub b: i64,
 }
 
 impl PartialEq for PlanNode {
@@ -87,14 +87,14 @@ let PLAN_NIL: i64 = 2;
 
 /// An exit (its expression id) and the plan there.
 pub struct ExitPlan {
-    exit: i64,
-    plan: i64,
+    pub exit: i64,
+    pub plan: i64,
 }
 
 /// `DropPlans`: the plan at the scope's end, and at each exit leaving it.
 pub struct DropPlans {
-    end: i64,
-    exits: [dyn]ExitPlan,
+    pub end: i64,
+    pub exits: [dyn]ExitPlan,
 }
 
 impl DropPlans {
@@ -145,15 +145,15 @@ impl DropPlans {
 
 /// `ScopeDrop`: `plans` is a `DropPlans` id (`Hir.drop_plans`).
 pub struct ScopeDrop {
-    local: i64,
-    plans: i64,
-    temp: bool,
+    pub local: i64,
+    pub plans: i64,
+    pub temp: bool,
 }
 
 /// An entry of `Block.drops`: a position and a `ScopeDrop`.
 pub struct StmtDrop {
-    at: i64,
-    drop: ScopeDrop,
+    pub at: i64,
+    pub drop: ScopeDrop,
 }
 
 // ---- small enums ------------------------------------------------------------------
@@ -227,7 +227,7 @@ impl AtomicOp {
     }
 }
 
-pub enum AtomicOrder {
+pub enum AtomicOrder: u8 {
     Relaxed,
     Release,
     Acquire,
@@ -268,8 +268,8 @@ impl AtomicOrder {
 
 /// `AtomicOrders`: success and failure.
 pub struct AtomicOrders {
-    ok: AtomicOrder,
-    fail: AtomicOrder,
+    pub ok: AtomicOrder,
+    pub fail: AtomicOrder,
 }
 
 pub fn seq_cst() -> AtomicOrders {
@@ -448,11 +448,11 @@ pub enum BindMode {
 /// `RegAccess`: register `reg`, or, when `has_field`, its field at bit
 /// `lo`, `width` bits wide; `ty` the value's type.
 pub struct RegAccess {
-    reg: i64,
-    has_field: bool,
-    lo: i64,
-    width: i64,
-    ty: i64,
+    pub reg: i64,
+    pub ty: i64,
+    pub has_field: bool,
+    pub lo: u8,
+    pub width: u8,
 }
 
 /// `RegWait`: `old` an expression id; the timeout is
@@ -460,18 +460,32 @@ pub struct RegAccess {
 /// (the timeout's unit in ms, 1 or 1000, not a time) and
 /// `within_block` (a block id).
 pub struct RegWait {
-    acc: RegAccess,
-    old: Option<i64>,
-    within: Option<i64>,
-    within_ms: u64,
-    within_block: i64,
+    pub acc: RegAccess,
+    pub old: Option<i64>,
+    pub within: Option<i64>,
+    pub within_ms: u64,
+    pub within_block: i64,
 }
+
+/// `Bounds`: a slice's `lo..hi`, each an expression id or none; `inclusive` for `..=`.
+pub struct Bounds {
+    pub lo: Option<i64>,
+    pub hi: Option<i64>,
+    pub inclusive: bool,
+}
+
+/// The `Hir.bounds` id of `x[..]`, made first.
+pub let WHOLE: i64 = 0;
 
 // ---- the tree ---------------------------------------------------------------------
 
 /// `ExprKind`: ids of `Hir.exprs` (`x`), lists of them (`List`), blocks
 /// (`Hir.blocks`), arms (a `List` of `Hir.arms` ids), strings
 /// (`Hir.strs`), drop plans (`Hir.drop_plans`).
+///
+/// Keep every variant within 40 bytes, so that an `Expr` is 64 (a test below): klc on its own
+/// source has some 450,000 of them alive at its peak. What a rare variant needs more is
+/// out of line (`waits`, `bounds`).
 pub enum ExprKind {
     Int(u64),
     Float(u64),
@@ -529,7 +543,8 @@ pub enum ExprKind {
     RegWait(i64),
     Field(i64, i64),
     Index(i64, i64),
-    Slice(i64, Option<i64>, Option<i64>, bool),
+    /// What is sliced, a `Hir.bounds` id (`WHOLE` for `x[..]`).
+    Slice(i64, i64),
     Len(i64),
     Cap(i64),
     /// The condition, the block, the `else`.
@@ -554,9 +569,9 @@ pub enum ExprKind {
 }
 
 pub struct Expr {
-    kind: ExprKind,
-    ty: i64,
-    span: Span,
+    pub kind: ExprKind,
+    pub ty: i64,
+    pub span: Span,
 }
 
 /// `Stmt`: expression ids; `Assign`'s plan; `Defer`'s statement id.
@@ -570,20 +585,20 @@ pub enum Stmt {
 
 /// `Block`: statement ids (a `List`), the tail, its type, where it ends.
 pub struct Block {
-    stmts: List,
-    tail: Option<i64>,
-    ty: i64,
-    end: Span,
-    drops: [dyn]StmtDrop,
+    pub stmts: List,
+    pub tail: Option<i64>,
+    pub ty: i64,
+    pub end: Span,
+    pub drops: [dyn]StmtDrop,
 }
 
 pub struct Arm {
     /// `Hir.pats` ids.
-    pats: List,
-    guard: Option<i64>,
-    body: i64,
-    drops: [dyn]ScopeDrop,
-    rest: i64,
+    pub pats: List,
+    pub guard: Option<i64>,
+    pub body: i64,
+    pub drops: [dyn]ScopeDrop,
+    pub rest: i64,
 }
 
 /// `Pat`: lists of `Hir.pats` ids; `Str` a `Hir.strs` id.
@@ -601,43 +616,43 @@ pub enum Pat {
 }
 
 pub struct Local {
-    name: String,
-    ty: i64,
-    span: Span,
-    param: bool,
+    pub name: String,
+    pub ty: i64,
+    pub span: Span,
+    pub param: bool,
 }
 
 /// `Func.inst`: the template and its type arguments (a `Ty` list).
 pub struct FnInst {
-    tm: i64,
-    args: i64,
+    pub tm: i64,
+    pub args: i64,
 }
 
 /// `Func.sym`: the symbol and the shown name.
 pub struct FnSym {
-    sym: String,
-    shown: String,
+    pub sym: String,
+    pub shown: String,
 }
 
 pub struct Func {
-    name: String,
-    params: [dyn]i64,
-    ret: i64,
-    locals: [dyn]Local,
+    pub name: String,
+    pub params: [dyn]i64,
+    pub ret: i64,
+    pub locals: [dyn]Local,
     /// A `Hir.blocks` id.
-    body: i64,
-    span: Span,
-    end: Span,
-    abi: FnAbi,
-    variadic: bool,
-    tparams: [dyn]i64,
-    impl_tparams: i64,
-    inst: Option<FnInst>,
-    sym: Option<FnSym>,
-    trait_decl: Option<i64>,
-    param_drops: [dyn]ScopeDrop,
+    pub body: i64,
+    pub span: Span,
+    pub end: Span,
+    pub abi: FnAbi,
+    pub variadic: bool,
+    pub tparams: [dyn]i64,
+    pub impl_tparams: i64,
+    pub inst: Option<FnInst>,
+    pub sym: Option<FnSym>,
+    pub trait_decl: Option<i64>,
+    pub param_drops: [dyn]ScopeDrop,
     /// A `Program.regions` id (names/regions' `FnRegions`).
-    regions: Option<i64>,
+    pub regions: Option<i64>,
 }
 
 impl Func {
@@ -662,17 +677,19 @@ impl Func {
 
 /// The arenas: every node of a program's functions, globals and constants.
 pub struct Hir {
-    exprs: [dyn]Expr,
-    stmts: [dyn]Stmt,
-    blocks: [dyn]Block,
-    arms: [dyn]Arm,
-    pats: [dyn]Pat,
+    pub exprs: [dyn]Expr,
+    pub stmts: [dyn]Stmt,
+    pub blocks: [dyn]Block,
+    pub arms: [dyn]Arm,
+    pub pats: [dyn]Pat,
     /// The lists' ids (and `StructLit`'s field numbers).
-    ids: [dyn]i64,
-    strs: [dyn]String,
-    waits: [dyn]RegWait,
-    drop_plans: [dyn]DropPlans,
-    plans: [dyn]PlanNode,
+    pub ids: [dyn]i64,
+    pub strs: [dyn]String,
+    pub waits: [dyn]RegWait,
+    /// The slices' bounds (`slice_bounds`).
+    pub bounds: [dyn]Bounds,
+    pub drop_plans: [dyn]DropPlans,
+    pub plans: [dyn]PlanNode,
     plan_index: collections.HashMap<PlanNode, i64>,
 }
 
@@ -687,14 +704,30 @@ impl Hir {
             ids: [],
             strs: [],
             waits: [],
+            bounds: [],
             drop_plans: [],
             plans: [],
             plan_index: collections.HashMap.new(),
         };
+        h.bounds.push(Bounds { lo: None, hi: None, inclusive: false });
         h.plan(PlanTag.None, 0, 0);
         h.plan(PlanTag.Whole, 0, 0);
         h.plan(PlanTag.Nil, 0, 0);
         h
+    }
+
+    /// Room for the HIR of the tree `t`, with the copies hoist.kl and mono.kl add: on klc's own
+    /// source each table ends 1.1 to 2.3 times as long as the tree's (`arms` the most). A table
+    /// that grows by doubling leaves its old blocks as holes in the heap. The runtime rounds the
+    /// room asked for up to 4 * 2^k elements (klrt.c `dyn_reserve`), so a table may get nearly twice
+    /// what is asked here; room not used costs address space only (its pages are never touched).
+    pub fn reserve_for(var self, t: *const Ast) {
+        self.exprs.reserve(t.exprs.len / 4 * 5);
+        self.stmts.reserve(t.stmts.len / 4 * 5);
+        self.blocks.reserve(t.blocks.len / 2 * 3);
+        self.arms.reserve(t.arms.len / 2 * 5);
+        self.pats.reserve(t.pats.len / 2 * 3);
+        self.ids.reserve(t.ids.len / 2 * 3);
     }
 
     pub fn expr(var self, kind: ExprKind, ty: i64, span: Span) -> i64 {
@@ -732,6 +765,15 @@ impl Hir {
     pub fn wait(var self, w: RegWait) -> i64 {
         self.waits.push(w);
         self.waits.len - 1
+    }
+
+    /// The id of the bounds `lo..hi`, for `Slice`.
+    pub fn slice_bounds(var self, lo: Option<i64>, hi: Option<i64>, inclusive: bool) -> i64 {
+        if lo.is_none() && hi.is_none() && !inclusive {
+            return WHOLE;
+        }
+        self.bounds.push(Bounds { lo: lo, hi: hi, inclusive: inclusive });
+        self.bounds.len - 1
     }
 
     pub fn drop_plan(var self, d: DropPlans) -> i64 {
@@ -1031,14 +1073,15 @@ impl Hir {
                     is_block.push(true);
                 }
             }
-            ExprKind.Slice(b, lo, hi, _) => {
+            ExprKind.Slice(b, bs) => {
+                let r = self.bounds[bs];
                 kids.push(b);
                 is_block.push(false);
-                if let Some(x) = lo {
+                if let Some(x) = r.lo {
                     kids.push(x);
                     is_block.push(false);
                 }
-                if let Some(x) = hi {
+                if let Some(x) = r.hi {
                     kids.push(x);
                     is_block.push(false);
                 }
@@ -1258,8 +1301,8 @@ struct Walk {
 
 /// A pair of ids as a table key: `(FuncId, type list)`, a span's `(lo, hi)`.
 pub struct IdPair {
-    a: i64,
-    b: i64,
+    pub a: i64,
+    pub b: i64,
 }
 
 impl hash.Hash for IdPair {
@@ -1279,26 +1322,26 @@ impl Eq for IdPair {}
 
 /// An entry of `Admitted.closure_structs`: a struct and its fields.
 pub struct ClosureAdmit {
-    st: i64,
-    fields: [dyn]i64,
+    pub st: i64,
+    pub fields: [dyn]i64,
 }
 
 /// `Admitted` (milestone LT2, plan §38.29.12.2): call ids are i64s, 0 for
 /// none (`CallId.NONE`).
 pub struct Admitted {
-    calls: collections.HashSet<i64>,
-    closures: collections.HashMap<i64, [dyn]i64>,
-    closure_structs: [dyn]ClosureAdmit,
-    exempt: collections.HashSet<i64>,
-    own: collections.HashSet<i64>,
+    pub calls: collections.HashSet<i64>,
+    pub closures: collections.HashMap<i64, [dyn]i64>,
+    pub closure_structs: [dyn]ClosureAdmit,
+    pub exempt: collections.HashSet<i64>,
+    pub own: collections.HashSet<i64>,
     /// `(FuncId, type list)`.
-    own_values: collections.HashSet<IdPair>,
+    pub own_values: collections.HashSet<IdPair>,
     /// Spans `(lo, hi)`.
-    boxed_views: collections.HashSet<IdPair>,
+    pub boxed_views: collections.HashSet<IdPair>,
     /// `lt2x_any`, worked out once: -1 not yet, 0, 1.
     lt2x_any: i64,
-    str_collect: bool,
-    w_calls: collections.HashSet<i64>,
+    pub str_collect: bool,
+    pub w_calls: collections.HashSet<i64>,
 }
 
 impl Admitted {
@@ -1377,33 +1420,33 @@ pub enum SlotFn {
 /// `Vtable` (milestone Y): the concrete type, the dyn type (a `DynT`
 /// node), the slots, the symbols.
 pub struct Vtable {
-    concrete: i64,
-    dt: i64,
-    slots: [dyn]Option<SlotFn>,
-    sym: String,
-    sym2: String,
-    boxed: bool,
+    pub concrete: i64,
+    pub dt: i64,
+    pub slots: [dyn]Option<SlotFn>,
+    pub sym: String,
+    pub sym2: String,
+    pub boxed: bool,
 }
 
 pub struct Test {
-    func: i64,
-    run: i64,
-    name: String,
-    span: Span,
-    library: bool,
+    pub func: i64,
+    pub run: i64,
+    pub name: String,
+    pub span: Span,
+    pub library: bool,
 }
 
 pub struct Global {
-    name: String,
-    ty: i64,
-    mutable: bool,
-    shared: bool,
+    pub name: String,
+    pub ty: i64,
+    pub mutable: bool,
+    pub shared: bool,
     /// An expression id.
-    init: i64,
-    span: Span,
-    section: Option<String>,
-    align: Option<i64>,
-    extern_: bool,
+    pub init: i64,
+    pub span: Span,
+    pub section: Option<String>,
+    pub align: Option<i64>,
+    pub extern_: bool,
 }
 
 pub enum HandlerKind {
@@ -1412,20 +1455,20 @@ pub enum HandlerKind {
 }
 
 pub struct Handler {
-    kind: HandlerKind,
-    source: i64,
+    pub kind: HandlerKind,
+    pub source: i64,
     /// `ack`: the register and its value, when `has_ack`.
-    has_ack: bool,
-    ack_reg: i64,
-    ack_value: u64,
-    func: i64,
+    pub has_ack: bool,
+    pub ack_reg: i64,
+    pub ack_value: u64,
+    pub func: i64,
 }
 
 /// `impl_fns`' key: (trait, method, type).
 pub struct ImplFnKey {
-    tr: i64,
-    m: i64,
-    ty: i64,
+    pub tr: i64,
+    pub m: i64,
+    pub ty: i64,
 }
 
 impl hash.Hash for ImplFnKey {
@@ -1445,34 +1488,29 @@ impl PartialEq for ImplFnKey {
 impl Eq for ImplFnKey {}
 
 pub struct DropHidden {
-    base: i64,
-    hidden: bool,
-}
-
-pub struct SrcText {
-    base: i64,
-    text: String,
+    pub base: i64,
+    pub hidden: bool,
 }
 
 pub struct OwnWhere {
-    ty: i64,
-    note: String,
+    pub ty: i64,
+    pub note: String,
 }
 
 pub struct ProjStop {
-    root: i64,
-    note: String,
-    help: String,
+    pub root: i64,
+    pub note: String,
+    pub help: String,
 }
 
 pub struct LostAt {
-    func: Span,
-    at: Span,
+    pub func: Span,
+    pub at: Span,
 }
 
 pub struct TOutlive {
-    param: i64,
-    lt: String,
+    pub param: i64,
+    pub lt: String,
 }
 
 // ---- `FnRegions` (SH2a1; regions.kl computes them) ------
@@ -1485,21 +1523,21 @@ pub let VARIANT: i64 = 2147483648;
 
 /// `Split`: a parameter of a two-lifetime type, by value or behind a view.
 pub struct Split {
-    decl: i64,
-    held: bool,
-    a: i64,
-    b: i64,
+    pub decl: i64,
+    pub held: bool,
+    pub a: i64,
+    pub b: i64,
 }
 
 pub struct RetSplit {
-    decl: i64,
-    a: i64,
-    b: i64,
+    pub decl: i64,
+    pub a: i64,
+    pub b: i64,
 }
 
 pub struct TOut {
-    a: i64,
-    b: i64,
+    pub a: i64,
+    pub b: i64,
 }
 
 /// `Ret`: 0 not a view, 1 the labels, 2 E6 pending (parameter `ret_pending`).
@@ -1508,21 +1546,21 @@ pub let RET_LABELS: i64 = 1;
 pub let RET_E6: i64 = 2;
 
 pub struct FnRegions {
-    trait_fn: bool,
-    by_regions: bool,
-    names: [dyn]String,
-    own: [dyn][dyn]i64,
-    held: [dyn][dyn]i64,
-    ret_kind: i64,
-    ret_labels: [dyn]i64,
-    ret_pending: i64,
-    out: [dyn][dyn]bool,
-    split: [dyn]Option<Split>,
-    ret_split: Option<RetSplit>,
-    t_out: [dyn]TOut,
-    obj: [dyn]Option<i64>,
-    obj_ret: Option<i64>,
-    ret_f8: [dyn]i64,
+    pub trait_fn: bool,
+    pub by_regions: bool,
+    pub names: [dyn]String,
+    pub own: [dyn][dyn]i64,
+    pub held: [dyn][dyn]i64,
+    pub ret_kind: i64,
+    pub ret_labels: [dyn]i64,
+    pub ret_pending: i64,
+    pub out: [dyn][dyn]bool,
+    pub split: [dyn]Option<Split>,
+    pub ret_split: Option<RetSplit>,
+    pub t_out: [dyn]TOut,
+    pub obj: [dyn]Option<i64>,
+    pub obj_ret: Option<i64>,
+    pub ret_f8: [dyn]i64,
 }
 
 pub fn has(xs: []const i64, x: i64) -> bool {
@@ -1681,15 +1719,15 @@ impl FnRegions {
 
 /// A two-lifetime declaration's leaf: a path and the lifetime (0 or 1).
 pub struct Leaf {
-    path: [dyn]i64,
-    j: i64,
+    pub path: [dyn]i64,
+    pub j: i64,
 }
 
 /// `split_ty`'s answer.
 pub struct SplitTy {
-    by_view: bool,
-    ty: i64,
-    leaves: [dyn]Leaf,
+    pub by_view: bool,
+    pub ty: i64,
+    pub leaves: [dyn]Leaf,
 }
 
 pub fn copy_leaves(xs: []const Leaf) -> [dyn]Leaf {
@@ -1705,20 +1743,20 @@ pub fn copy_leaves(xs: []const Leaf) -> [dyn]Leaf {
 /// growing unless the argument is `from` itself (the part `may_grow_of`
 /// reads).
 pub struct GrowEdge {
-    from: i64,
-    to: i64,
-    growing: bool,
+    pub from: i64,
+    pub to: i64,
+    pub growing: bool,
     /// Left out of the expansive-cycle test (`undecided`):
     /// in the raw dumps since SH2d3's built review, MINOR 3.
-    undecided: bool,
+    pub undecided: bool,
 }
 
 // ---- the checker's verdicts (callonly.kl, viewparams.kl; SH5b) ----------------
 
 /// Why a parameter isn't call-only (or result-only): where, and what.
 pub struct Reason {
-    span: Span,
-    what: String,
+    pub span: Span,
+    pub what: String,
 }
 
 impl Clone for Reason {
@@ -1730,8 +1768,8 @@ impl Clone for Reason {
 /// The verdicts: (function, parameter) → None when it is call-only
 /// (result-only), else the first reason it isn't.
 pub struct Verdicts {
-    call_only: collections.HashMap<IdPair, Option<Reason>>,
-    result_only: collections.HashMap<IdPair, Option<Reason>>,
+    pub call_only: collections.HashMap<IdPair, Option<Reason>>,
+    pub result_only: collections.HashMap<IdPair, Option<Reason>>,
 }
 
 impl Verdicts {
@@ -1782,7 +1820,7 @@ impl Verdicts {
 /// The verdicts: parameter → None when it admits views, else the first
 /// reason it doesn't.
 pub struct ViewVerdicts {
-    admits: collections.HashMap<i64, Option<Reason>>,
+    pub admits: collections.HashMap<i64, Option<Reason>>,
 }
 
 impl ViewVerdicts {
@@ -1820,61 +1858,63 @@ pub let NO_IDS: [0]i64 = [];
 /// traits are `tys`'s; its nodes `hir`'s. (`verdicts` and `view_verdicts`
 /// are the checker's, SH2b's; the regions' tables come with regions.kl.)
 pub struct Program {
-    tys: Tys,
-    hir: Hir,
-    funcs: [dyn]Func,
-    main: i64,
-    globals: [dyn]Global,
-    c_library: bool,
-    handlers: [dyn]Handler,
-    os: bool,
-    process: bool,
-    tests: [dyn]Test,
-    lazy: [dyn]bool,
-    reached: [dyn]bool,
-    impl_fns: collections.HashMap<ImplFnKey, i64>,
-    drop_hidden: [dyn]DropHidden,
-    texts: [dyn]SrcText,
+    pub tys: Tys,
+    pub hir: Hir,
+    pub funcs: [dyn]Func,
+    pub main: i64,
+    pub globals: [dyn]Global,
+    pub c_library: bool,
+    pub handlers: [dyn]Handler,
+    pub os: bool,
+    pub process: bool,
+    pub tests: [dyn]Test,
+    pub lazy: [dyn]bool,
+    pub reached: [dyn]bool,
+    pub impl_fns: collections.HashMap<ImplFnKey, i64>,
+    pub drop_hidden: [dyn]DropHidden,
+    /// The run's sources, held here from the bridge to the end of the passes, and given back to
+    /// `Driven.src` at each way out (pipeline.kl `stages`): one copy of the texts.
+    pub src: diag.Source,
     /// Expression ids, by `Traits.values` index.
-    assoc_values: [dyn]Option<i64>,
-    may_grow: [dyn]Option<i64>,
+    pub assoc_values: [dyn]Option<i64>,
+    pub may_grow: [dyn]Option<i64>,
     /// The expansive-cycle test's static edges (`static_edges`;
     /// the raw dump's, SH3c-fix): `may_grow` is recomputed from them with
     /// the automatic drops' edges after hook C.
-    static_edges: [dyn]GrowEdge,
-    own_wheres: [dyn]OwnWhere,
-    proj_stops: [dyn]ProjStop,
-    lost_at: [dyn]LostAt,
+    pub static_edges: [dyn]GrowEdge,
+    pub own_wheres: [dyn]OwnWhere,
+    pub proj_stops: [dyn]ProjStop,
+    pub lost_at: [dyn]LostAt,
     /// Spans `(lo, hi)`.
-    index_calls: collections.HashSet<IdPair>,
-    admitted: Admitted,
-    vtables: [dyn]Vtable,
-    t_outlives: collections.HashMap<i64, [dyn]TOutlive>,
-    own_instances: collections.HashSet<i64>,
-    last_call_id: i64,
-    struct_spans: [dyn]Span,
-    enum_spans: [dyn]Span,
-    f8: bool,
-    f8_forms: collections.HashSet<IdPair>,
-    f8_written: collections.HashSet<IdPair>,
-    f8_locals: collections.HashMap<i64, [dyn]i64>,
-    f8_fns: collections.HashSet<i64>,
+    pub index_calls: collections.HashSet<IdPair>,
+    pub admitted: Admitted,
+    pub vtables: [dyn]Vtable,
+    pub t_outlives: collections.HashMap<i64, [dyn]TOutlive>,
+    pub own_instances: collections.HashSet<i64>,
+    pub last_call_id: i64,
+    pub struct_spans: [dyn]Span,
+    pub enum_spans: [dyn]Span,
+    pub f8: bool,
+    pub f8_forms: collections.HashSet<IdPair>,
+    pub f8_written: collections.HashSet<IdPair>,
+    pub f8_locals: collections.HashMap<i64, [dyn]i64>,
+    pub f8_fns: collections.HashSet<i64>,
     /// `Func.regions` ids.
-    regions: [dyn]FnRegions,
+    pub regions: [dyn]FnRegions,
     /// An instance's G3 regions (milestone LT2u), by (template, type
     /// argument list).
-    inst_regions: collections.HashMap<IdPair, FnRegions>,
+    pub inst_regions: collections.HashMap<IdPair, FnRegions>,
     /// The two-lifetime declarations' leaves, by owner code (`DeclKey`).
-    lt_leaves: collections.HashMap<i64, [dyn]Leaf>,
+    pub lt_leaves: collections.HashMap<i64, [dyn]Leaf>,
     /// The devices' registers (SH4b's).
-    regs: [dyn]RegDef,
+    pub regs: [dyn]RegDef,
     /// J's call-only and result-only verdicts (callonly.kl; SH5b).
-    verdicts: Verdicts,
+    pub verdicts: Verdicts,
     /// V-a's, when worked out (viewparams.kl; SH5b).
-    view_verdicts: Option<ViewVerdicts>,
+    pub view_verdicts: Option<ViewVerdicts>,
     /// Is `texts[i]` one of the embedded library's files (mono.kl
     /// `in_library`; SH5b)?
-    texts_lib: [dyn]bool,
+    pub texts_lib: [dyn]bool,
 }
 
 fn gcd(a: u64, b: u64) -> u64 {
@@ -1901,7 +1941,7 @@ impl Program {
             reached: [],
             impl_fns: collections.HashMap.new(),
             drop_hidden: [],
-            texts: [],
+            src: diag.Source.new(),
             assoc_values: [],
             may_grow: [],
             static_edges: [],
@@ -2293,14 +2333,14 @@ impl Program {
     }
 
     /// `text_around`: the text before and after `pos` in its file (the
-    /// split point as an index into `texts[i].text`; -1 for none).
+    /// split point as an index into `src.files[i].text`; -1 for none).
     pub fn text_around(self, pos: i64) -> Pair2 {
-        var i = self.texts.len;
+        var i = self.src.files.len;
         while i > 0 {
             i -= 1;
-            if self.texts[i].base <= pos {
-                let at = pos - self.texts[i].base;
-                if at <= self.texts[i].text.len {
+            if self.src.files[i].base <= pos {
+                let at = pos - self.src.files[i].base;
+                if at <= self.src.files[i].text.len {
                     return Pair2 { file: i, at: at };
                 }
                 return Pair2 { file: -1, at: 0 };
@@ -2315,7 +2355,7 @@ impl Program {
         if a.file < 0 {
             return "";
         }
-        self.texts[a.file].text[..a.at]
+        self.src.files[a.file].text[..a.at]
     }
 
     /// `text_around(pos).1`: the text of `pos`'s file from it.
@@ -2324,7 +2364,7 @@ impl Program {
         if a.file < 0 {
             return "";
         }
-        self.texts[a.file].text[a.at..]
+        self.src.files[a.file].text[a.at..]
     }
 
     pub fn drop_is_prelude(self, pos: i64) -> bool {
@@ -2513,11 +2553,11 @@ impl Program {
     }
 }
 
-/// `text_around`'s answer: the file (`texts` index, -1 for none) and the
+/// `text_around`'s answer: the file (`src.files` index, -1 for none) and the
 /// split point in its text.
 pub struct Pair2 {
-    file: i64,
-    at: i64,
+    pub file: i64,
+    pub at: i64,
 }
 
 /// `shown` for a message, milestone I's libraries
@@ -2557,6 +2597,10 @@ test fn plans_interned() {
     assert(d.at(Some(3)) == bx);
     assert(d.at(Some(4)) == PLAN_NONE);
     assert(d.at(None) == PLAN_NONE);
+}
+
+test fn expr_is_small() {
+    assert(size_of(Expr) <= 64);
 }
 
 test fn walker_orders() {

@@ -1,0 +1,4 @@
+// self_qualified/main.kl's module.
+pub struct Open {
+    pub n: i64,
+}

@@ -976,14 +976,14 @@ pub fn impls_keep(g: *Names, v: *const Verdicts, diags: *Diags) {
 
 /// A call's place and the parameter it gave an argument for.
 pub struct SpanParam {
-    span: Span,
-    p: i64,
+    pub span: Span,
+    pub p: i64,
 }
 
 /// Why V-a's rule can't rescue J's obligation at `at` (viewparams.kl).
 pub struct JWhy {
-    at: SpanParam,
-    why: Reason,
+    pub at: SpanParam,
+    pub why: Reason,
 }
 
 pub fn same_span(a: Span, b: Span) -> bool {
@@ -1332,7 +1332,7 @@ fn written_after(g: *Names, h: *const Hir, fs: []const check.Done, decl: Span, a
                 }
                 let inner = match h.exprs[e].kind {
                     ExprKind.AddrOf(y) => Some(y),
-                    ExprKind.Slice(y, _, _, _) => Some(y),
+                    ExprKind.Slice(y, _) => Some(y),
                     _ => None,
                 };
                 let Some(y) = inner else { continue };

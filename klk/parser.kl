@@ -204,6 +204,7 @@ fn parse_roles(tokens: [dyn]Token, diags: *Diags, table: *Syms, tree: *Ast, role
         diags: take(diags),
         sy: take(table),
         no_struct: false,
+        in_wait: false,
         in_cast: false,
         body_depth: 0,
         bound_lts: [],
@@ -302,6 +303,9 @@ struct Parser {
     /// Set while parsing the head of `if`, `while` and `for`, where `x {`
     /// starts the body rather than a struct literal.
     no_struct: bool,
+    /// In the `from` or `within` operand of a wait, outside brackets: there `wait` before `within`,
+    /// `ms` or `s` is a variable's name.
+    in_wait: bool,
     /// Parsing the type after `as`.
     in_cast: bool,
     /// Inside a function's body: a lifetime written in a type there is
@@ -585,9 +589,12 @@ impl Parser {
     /// `expr` with the struct-literal restriction set to `no_struct`.
     fn expr_ns(var self, no_struct: bool) -> Result<i64, ()> {
         let saved = self.no_struct;
+        let waits = self.in_wait;
         self.no_struct = no_struct;
+        self.in_wait = false;
         let r = self.expr();
         self.no_struct = saved;
+        self.in_wait = waits;
         r
     }
 
@@ -1122,17 +1129,40 @@ impl Parser {
         }
     }
 
-    /// `use NAME;` or `use NAME.{a, b};` (`use` is next).
+    /// `use NAME;`, `use NAME.{a, b};` or `use NAME as OTHER;` (`use` is next), NAME a module's
+    /// path: `super.` for each folder up, then folders, then the module's name. `super` is special
+    /// only in front of a `.` and a name, so a module super.kl keeps its `use super;`.
     fn use_decl(var self) -> Result<ast.Use, ()> {
         let start = self.bump().span; // `use`
-        let name = self.ident("a module name")?;
+        var name = self.ident("a module name")?;
+        var at = name.span;
+        var ups = 0;
+        var folders: [dyn]i64 = [];
+        while self.at(Tok.Dot) && is_ident(self.peek_at(1)) && self.path_goes_on() {
+            self.bump();
+            if self.name(name.name) != "super" {
+                folders.push(self.new_ident(name));
+            } else if folders.len == 0 {
+                ups += 1;
+            } else {
+                self.push(Diag.error(name.span, format("`super.` can only start a module's path")).note(None, format("`super.` goes up one folder from this file's, so no folder can be called `super`")));
+                return Err(());
+            }
+            name = self.ident("a module name")?;
+            at = at.to(name.span);
+        }
         var names: [dyn]i64 = [];
         let listed = self.at(Tok.Dot);
         if self.eat(Tok.Dot) {
             if !self.at(Tok.LBrace) {
                 let at = self.span();
                 let n = self.name(name.name);
-                let d = Diag.error(at, format("expected `{` and the names to bring in")).note(None, format("write `use ", n, ".{a, b};` to use a module's items without `", n, ".` (there are no glob imports)"));
+                let pre = self.use_folders(ups, folders[..]);
+                let d = if n == "super" && !self.at(Tok.Star) {
+                    Diag.error(at, format("expected a module name after `super.`")).note(None, format("`super.` goes up one folder: `use super.util;` is the file util.kl there"))
+                } else {
+                    Diag.error(at, format("expected `{` and the names to bring in")).note(None, format("write `use ", pre, n, ".{a, b};` to use a module's items without `", n, ".` (there are no glob imports)"))
+                };
                 self.push(d);
                 return Err(());
             }
@@ -1149,9 +1179,68 @@ impl Parser {
                 self.diags.error(close, format("`use NAME.{}` brings in nothing: list some names, or write `use NAME;`"));
             }
         }
+        var alias: Option<Ident> = None;
+        if self.at(Tok.As) {
+            let asp = self.bump().span;
+            let other = self.ident("the module's name in this file")?;
+            let n = format(self.use_folders(ups, folders[..]), self.name(name.name));
+            let o = format(self.name(other.name));
+            if listed {
+                self.push(Diag.error(asp.to(other.span), format("`as` can't follow a list of names")).help(format("name the module in a `use` of its own: `use ", n, " as ", o, ";`")));
+            } else if o == "self" || o == "Self" || o == "super" || o == "_" {
+                self.push(Diag.error(other.span, format("a module can't be named `", o, "`")).help(format("pick another name: `use ", n, " as other;`")));
+            } else {
+                alias = Some(other);
+            }
+        }
+        if !self.at(Tok.Semi) && !listed && alias.is_none() && folders.len > 0 && !self.at(Tok.Error) && !(self.at(Tok.Eof) && self.diags.has_errors()) {
+            // (`use geo.area` for `use geo.{area};`: the likely slip.)
+            let pre = self.use_folders(ups, folders[..]);
+            let dir = pre[..pre.len - 1];
+            var path: String = [];
+            for _ in 0..ups {
+                append(&path, "../");
+            }
+            for f in folders.iter() {
+                append(&path, self.name(self.tree.idents[*f].name), "/");
+            }
+            let n = format(self.name(name.name));
+            let end = self.prev_span().hi;
+            self.push(
+                Diag.error(sp(end, end + 1), format("expected `;`, found ", lexer.describe(self.peek(), &self.sy)))
+                .note(None, format("`use ", pre, n, ";` is the module `", path, n, ".kl`; to bring in an item of module `", dir, "`: `use ", dir, ".{", n, "};`")),
+            );
+            return Err(());
+        }
         let end = self.expect(Tok.Semi, "`;`")?;
         let l = self.list(names[..]);
-        Ok(ast.Use { name: name, names: l, listed: listed, span: start.to(end) })
+        let fl = self.list(folders[..]);
+        Ok(ast.Use { name: name, names: l, listed: listed, span: start.to(end), ups: ups, path: fl, alias: alias, at: at })
+    }
+
+    /// At a `.` and a word in a `use`: is the word the path's? One right after the `.` is; one
+    /// apart from it only if the `use` goes on after it, so `use geo.`, not finished, doesn't take
+    /// the next line's `test`, `part` or `use`.
+    fn path_goes_on(self) -> bool {
+        if self.toks[self.pos].span.hi == self.toks[self.pos + 1].span.lo {
+            return true;
+        }
+        match self.peek_at(2) {
+            Tok.Semi | Tok.Dot | Tok.As => true,
+            _ => false,
+        }
+    }
+
+    /// What a `use` writes before its module's last word: `super.geo.`.
+    fn use_folders(self, ups: i64, folders: []const i64) -> String {
+        var s: String = [];
+        for _ in 0..ups {
+            append(&s, "super.");
+        }
+        for f in folders {
+            append(&s, self.name(self.tree.idents[f].name), ".");
+        }
+        s
     }
 
     /// At `part NAME;` or `part of NAME;`, the whole shape: anything else starting with the word
@@ -1236,13 +1325,14 @@ impl Parser {
         self.push(Diag.error(at, format("Kl has no `const` declarations: a constant is `let NAME = value;`")).note(None, format("`const` only makes read-only views: `*const T` and `[]const T`")));
     }
 
-    /// `shared var` or `shared let`.
+    /// `shared var`, `shared let` or `shared queue NAME`.
     fn at_shared(self) -> bool {
         if !self.at_word(symtab.W_SHARED) {
             return false;
         }
         match self.peek_at(1) {
             Tok.Var | Tok.Let => true,
+            Tok.Ident(w) => w == symtab.W_QUEUE && is_ident(self.peek_at(2)),
             _ => false,
         }
     }
@@ -1257,6 +1347,9 @@ impl Parser {
         var shared: Option<Span> = None;
         if self.at_shared() {
             shared = Some(self.bump().span);
+            if self.at_word(symtab.W_QUEUE) {
+                return self.queue_decl(shared);
+            }
         }
         let mutable = self.bump().tok == Tok.Var;
         let name = self.ident("a variable name")?;
@@ -1277,7 +1370,24 @@ impl Parser {
         self.bump();
         let init = self.expr()?;
         self.expect(Tok.Semi, "`;`")?;
-        Ok(GlobalDecl { name: name, public: false, mutable: mutable, shared: shared, ty: ty, init: init, attrs: ast.empty(), extern_: None, owner: None })
+        Ok(GlobalDecl { name: name, public: false, mutable: mutable, shared: shared, ty: ty, init: init, attrs: ast.empty(), extern_: None, owner: None, queue: false })
+    }
+
+    /// `shared queue NAME: [N]T;`, from `queue` on.
+    fn queue_decl(var self, shared: Option<Span>) -> Result<GlobalDecl, ()> {
+        self.bump();
+        let name = self.ident("the queue's name")?;
+        self.expect(Tok.Colon, "`:`, and how many of what the queue holds (`[16]Event`)")?;
+        let ty = self.type_expr()?;
+        if self.at(Tok.Eq) {
+            let at = self.span();
+            self.bump();
+            let v = self.expr()?;
+            self.push(Diag.error(at.to(self.expr_span(v)), format("a queue takes no initial value: it starts empty")));
+        }
+        self.expect(Tok.Semi, "`;`")?;
+        let init = self.new_expr(ExprKind.ArrayLit(ast.empty()), name.span);
+        Ok(GlobalDecl { name: name, public: false, mutable: true, shared: shared, ty: Some(ty), init: init, attrs: ast.empty(), extern_: None, owner: None, queue: true })
     }
 
     /// `extern let NAME: T;` or `extern var NAME: T;`.
@@ -1318,7 +1428,7 @@ impl Parser {
         self.expect(Tok.Semi, "`;` (an `extern` variable is declared without a value)")?;
         let end = self.prev_span();
         let init = self.new_expr(ExprKind.Unit, end);
-        Ok(GlobalDecl { name: name, public: false, mutable: mutable, shared: None, ty: Some(ty), init: init, attrs: ast.empty(), extern_: Some(at), owner: None })
+        Ok(GlobalDecl { name: name, public: false, mutable: mutable, shared: None, ty: Some(ty), init: init, attrs: ast.empty(), extern_: Some(at), owner: None, queue: false })
     }
 
     /// `interrupt Dev.source { body }`.
@@ -2068,7 +2178,7 @@ impl Parser {
                             Some(v) => v,
                             None => self.new_expr(ExprKind.Unit, c.span),
                         };
-                        items.push(Item.Global(GlobalDecl { name: c.name, public: c.public, mutable: false, shared: None, ty: Some(c.ty), init: init, attrs: ast.empty(), extern_: None, owner: Some(ty) }));
+                        items.push(Item.Global(GlobalDecl { name: c.name, public: c.public, mutable: false, shared: None, ty: Some(c.ty), init: init, attrs: ast.empty(), extern_: None, owner: Some(ty), queue: false }));
                     }
                     Err(()) => self.sync_method(),
                 }
@@ -2733,12 +2843,13 @@ impl Parser {
         }
         let id = start.lo;
         // `Self` is replaced by the type's name for a struct or enum named
-        // alone; for a built-in or generic type it is resolved.
+        // alone or with its module (`m.Type`); for a built-in or generic type
+        // it is resolved.
         let hx = self.tree.types[head];
         var subst_name: Option<i64> = None;
         if let TypeKind.Name(n) = hx.kind {
             let s = self.name(n);
-            if generics.len == 0 && !diag.contains(s, ".") && !plain_builtin_type(s) && n != symtab.W_SELF_TYPE {
+            if generics.len == 0 && !plain_builtin_type(s) && n != symtab.W_SELF_TYPE {
                 subst_name = Some(n);
             }
         }
@@ -3635,9 +3746,12 @@ impl Parser {
         let start = self.bump().span;
         // Inside braces struct literals are allowed again.
         let saved = self.no_struct;
+        let waits = self.in_wait;
         self.no_struct = false;
+        self.in_wait = false;
         let r = self.block_rest(start);
         self.no_struct = saved;
+        self.in_wait = waits;
         self.leave();
         r
     }
@@ -3815,10 +3929,11 @@ impl Parser {
                 if let Some(wi) = self.tree.waits[w].within {
                     if wi.els.is_some() {
                         let at = self.expr_span(init);
+                        let what = if self.tree.waits[w].queue { "wait" } else { "wait change" };
                         self.push(
-                            Diag.error(at, format("this `else` is the `wait change`'s, so the let-else has none"))
-                            .note(None, format("a `wait change ... within` takes the `else` after it as what to do on a timeout"))
-                            .help(format("put the wait in parentheses: `let Some(v) = (wait change R within T ms) else { ... };`")),
+                            Diag.error(at, format("this `else` is the `", what, "`'s, so the let-else has none"))
+                            .note(None, format("a `", what, " ... within` takes the `else` after it as what to do on a timeout"))
+                            .help(format("put the wait in parentheses: `let Some(v) = (", if what == "wait" { "wait Q" } else { "wait change R" }, " within T ms) else { ... };`")),
                         );
                         return Err(());
                     }
@@ -4037,9 +4152,12 @@ impl Parser {
                     self.mark(Role.Postfix);
                     self.bump();
                     let saved = self.no_struct;
+                    let waits = self.in_wait;
                     self.no_struct = false;
+                    self.in_wait = false;
                     let r = self.comma_list(Tok.RParen);
                     self.no_struct = saved;
+                    self.in_wait = waits;
                     let args = r?;
                     let end = self.expect(Tok.RParen, "`)` or `,`")?;
                     let at = self.expr_span(e).to(end);
@@ -4093,9 +4211,12 @@ impl Parser {
                     self.mark(Role.Postfix);
                     self.bump();
                     let saved = self.no_struct;
+                    let waits = self.in_wait;
                     self.no_struct = false;
+                    self.in_wait = false;
                     let r = self.index_or_slice(e);
                     self.no_struct = saved;
+                    self.in_wait = waits;
                     e = r?;
                 }
                 Tok.Question => {
@@ -4271,9 +4392,12 @@ impl Parser {
             Tok.LBracket => {
                 self.bump();
                 let saved = self.no_struct;
+                let waits = self.in_wait;
                 self.no_struct = false;
+                self.in_wait = false;
                 let r = self.array_lit(start);
                 self.no_struct = saved;
+                self.in_wait = waits;
                 return r;
             }
             _ if self.at_block_like() => return self.block_like(),
@@ -4319,6 +4443,9 @@ impl Parser {
         }
         if name == symtab.W_WAIT && self.peek_at(1) == Tok.Ident(symtab.W_CHANGE) {
             return self.wait_change();
+        }
+        if name == symtab.W_WAIT && self.peek_at(1) != Tok.Ident(symtab.W_UNTIL) && is_ident(self.peek_at(1)) && !self.wait_is_name() {
+            return self.wait_queue();
         }
         if self.peek_at(1) == Tok.LParen {
             if let Some(op) = layout_op(self.name(name)) {
@@ -4524,13 +4651,29 @@ impl Parser {
         if self.at_word(symtab.W_FROM) {
             self.bump();
             // Above comparisons and `&&`/`||`, which apply to the result.
-            from = Some(self.binary(4)?);
+            let waits = self.in_wait;
+            self.in_wait = true;
+            let old = self.binary(4);
+            self.in_wait = waits;
+            from = Some(old?);
         }
         var end = self.prev_span();
+        let within = self.within_part("wait change", "wait change REG", &end)?;
+        let w = put(&self.tree.waits, WaitChange { reg: reg, queue: false, from: from, within: within });
+        Ok(self.new_expr(ExprKind.WaitChange(w), start.to(end)))
+    }
+
+    /// `[within T ms|s [else BLOCK]]` of the wait `what` (as written: `form`), whose end so far is
+    /// `end`.
+    fn within_part(var self, what: str, form: str, end: *Span) -> Result<Option<Within>, ()> {
         var within: Option<Within> = None;
         if self.at_word(symtab.W_WITHIN) {
             self.bump();
-            let t = self.expr()?;
+            let waits = self.in_wait;
+            self.in_wait = true;
+            let time = self.expr();
+            self.in_wait = waits;
+            let t = time?;
             if !(self.at_word(symtab.W_MS) || self.at_word(symtab.W_S)) {
                 self.error_here("`ms` or `s` (the timeout's unit)");
                 return Err(());
@@ -4540,18 +4683,38 @@ impl Parser {
             var els: Option<i64> = None;
             if self.eat(Tok.Else) {
                 let b = self.block()?;
-                end = self.tree.blocks[b].span;
+                *end = self.tree.blocks[b].span;
                 els = Some(b);
             } else {
-                end = unit.span;
+                *end = unit.span;
             }
             within = Some(Within { time: t, unit: unit, els: els });
         } else if self.at(Tok.Else) {
             let here = self.span();
-            self.push(Diag.error(here, format("`else` after a `wait change` needs a timeout before it")).note(None, format("write `wait change REG within N ms else { ... }`; without `within` the wait has no end")));
+            self.push(Diag.error(here, format("`else` after a `", what, "` needs a timeout before it")).note(None, format("write `", form, " within N ms else { ... }`; without `within` the wait has no end")));
             return Err(());
         }
-        let w = put(&self.tree.waits, WaitChange { reg: reg, from: from, within: within });
+        Ok(within)
+    }
+
+    /// Is `wait` (next) a variable's name in a wait's operand: `wait change R within wait ms`?
+    fn wait_is_name(self) -> bool {
+        let t = self.peek_at(1);
+        self.in_wait && (t == Tok.Ident(symtab.W_WITHIN) || t == Tok.Ident(symtab.W_MS) || t == Tok.Ident(symtab.W_S))
+    }
+
+    /// `wait QUEUE [within T ms|s [else BLOCK]]` or `wait MODULE.QUEUE` (`wait` is next).
+    fn wait_queue(var self) -> Result<i64, ()> {
+        let start = self.bump().span;
+        let n = self.ident("a queue")?;
+        var q = self.new_expr(ExprKind.Name(n.name), n.span);
+        while self.eat(Tok.Dot) {
+            let f = self.ident("a queue")?;
+            q = self.new_expr(ExprKind.Field(q, f), n.span.to(f.span));
+        }
+        var end = self.prev_span();
+        let within = self.within_part("wait", "wait QUEUE", &end)?;
+        let w = put(&self.tree.waits, WaitChange { reg: q, queue: true, from: None, within: within });
         Ok(self.new_expr(ExprKind.WaitChange(w), start.to(end)))
     }
 
@@ -4741,10 +4904,13 @@ impl Parser {
         let scrutinee = self.cond_expr()?;
         self.expect(Tok.LBrace, "`{` and the match arms")?;
         let saved = self.no_struct;
+        let waits = self.in_wait;
         self.no_struct = false;
+        self.in_wait = false;
         var arms: [dyn]i64 = [];
         let r = self.match_arms(&arms);
         self.no_struct = saved;
+        self.in_wait = waits;
         let broken = r?;
         let end = self.expect(Tok.RBrace, "`}`")?;
         let al = self.list(arms[..]);
@@ -5509,7 +5675,7 @@ impl Parser {
         var tree = Ast.new();
         let toks = lexer.lex(src, 0, &diags, &sy);
         *m = parse(toks, &diags, &sy, &tree);
-        Parser { roles: [], toks: [], pos: 0, impls: [], tree: tree, diags: diags, sy: sy, no_struct: false, in_cast: false, body_depth: 0, bound_lts: [], t_outs: [], intrinsic_next: false, depth: 0, too_deep: false, height: 0, beside: [], too_long: false, bound_subject: None, move_decl: None, move_names: [], lt_cuts: [], attributed: [] }
+        Parser { roles: [], toks: [], pos: 0, impls: [], tree: tree, diags: diags, sy: sy, no_struct: false, in_wait: false, in_cast: false, body_depth: 0, bound_lts: [], t_outs: [], intrinsic_next: false, depth: 0, too_deep: false, height: 0, beside: [], too_long: false, bound_subject: None, move_decl: None, move_names: [], lt_cuts: [], attributed: [] }
     }
 
     /// An empty module, for `ut_of` to fill.
@@ -5616,7 +5782,17 @@ impl Parser {
         var o: String = [];
         for k in 0..m.uses.len {
             let u = &m.uses[k];
-            append(&o, "use ", self.sy.text(u.name.name));
+            append(&o, "use ");
+            for _ in 0..u.ups {
+                append(&o, "super.");
+            }
+            for i in 0..u.path.len {
+                append(&o, self.sy.text(self.tree.idents[self.tree.at(u.path, i)].name), ".");
+            }
+            append(&o, self.sy.text(u.name.name));
+            if let Some(x) = u.alias {
+                append(&o, " as ", self.sy.text(x.name));
+            }
             if u.listed {
                 append(&o, ".{");
                 self.ut_idents(&o, u.names);
@@ -5803,7 +5979,7 @@ impl Parser {
                 append(o, " }");
             }
             Item.Global(g) => {
-                append(o, if g.public { "pub " } else { "" }, if g.shared.is_some() { "shared " } else { "" }, if g.extern_.is_some() { "extern " } else { "" }, if g.mutable { "var " } else { "let " });
+                append(o, if g.public { "pub " } else { "" }, if g.shared.is_some() { "shared " } else { "" }, if g.extern_.is_some() { "extern " } else { "" }, if g.queue { "queue " } else if g.mutable { "var " } else { "let " });
                 if let Some(ow) = g.owner {
                     append(o, self.ut_name(ow), "::");
                 }
@@ -5812,7 +5988,7 @@ impl Parser {
                     append(o, ": ");
                     self.ut_ty(o, t);
                 }
-                if g.extern_.is_none() {
+                if g.extern_.is_none() && !g.queue {
                     append(o, " = ");
                     self.ut_ex(o, g.init);
                 }
@@ -6256,7 +6432,7 @@ impl Parser {
             }
             ExprKind.WaitChange(w) => {
                 let wc = self.tree.waits[w];
-                append(o, "(wait-change ");
+                append(o, if wc.queue { "(wait " } else { "(wait-change " });
                 self.ut_ex(o, wc.reg);
                 if let Some(f) = wc.from {
                     append(o, " from ");
@@ -6699,6 +6875,9 @@ test fn parse_try_and_wait() {
     assert_eq(Parser.ut_expr("f()?"), "(? (call f))");
     assert_eq(Parser.ut_expr("a?? + b?"), "(+ (? (? a)) (? b))");
     assert_eq(Parser.ut_expr("Ok(x?)"), "(call Ok (? x))");
+    assert_eq(Parser.ut_clean("pub shared queue q: [4]E;\nlet queue: i64 = 1;\nshared var queue2: u8 = 0;\n"), "pub shared queue q: [_]E\nlet queue: i64 = 1\nshared var queue2: u8 = 0\n");
+    assert_eq(Parser.ut_errors_of("shared queue q: [4]E = [];"), "21..25 a queue takes no initial value: it starts empty\n");
+    assert_eq(Parser.ut_expr("wait rx.events"), "(wait (. rx events))");
     assert_eq(Parser.ut_expr("wait change d.status"), "(wait-change (. d status))");
     assert_eq(Parser.ut_expr("wait change d.r from 0 within 10 ms else { 1 }"), "(wait-change (. d r) from 0 within 10 ms else {1})");
 }
@@ -6736,6 +6915,7 @@ test fn parse_traits_and_impls() {
 
 test fn parse_devices_handlers_uses_and_parts() {
     assert_eq(Parser.ut_clean("device Dev at 0xF009_0000 {\n    reg data: R u8 @ 0x00 consuming;\n    reg status: R u2 @ 0x08 { empty: bit 0, full: bits 2..1 }\n    reg kick: W @ 0x18 trigger;\n    interrupt tick = 0 ack Dev.status = 2;\n}\ninterrupt Dev.tick { n += 1; }\nevery 10 ms { }\n"), "device Dev @ 4027121664 { reg data: R u8 @ 0 consuming; reg status: R u2 @ 8 { empty: bit 0, full: bits 2..1 }; reg kick: W @ 24 trigger; irq tick = 0 ack Dev.status = 2; }\ninterrupt Dev.tick\nevery 10 ms\n");
+    assert_eq(Parser.ut_clean("use geo.shapes;\nuse super.super.a.b.{x};\nuse net.util as nu;\nuse super;\nuse super.{y};\nuse super.super;\nuse a.super;\n"), "use geo.shapes\nuse super.super.a.b.{x}\nuse net.util as nu\nuse super\nuse super.{y}\nuse super.super\nuse a.super\n");
     assert_eq(Parser.ut_clean("use os;\nuse text.{starts_with, trim};\npart a;\npart b;\nfn f() {}\n"), "use os\nuse text.{starts_with, trim}\npart a\npart b\nfn f()\n");
     assert_eq(Parser.ut_clean("part of check;\nfn f() {}\n"), "part of check\nfn f()\n");
     // `part` is a word only in the shapes `part NAME;` and `part of NAME;`.
@@ -6773,7 +6953,17 @@ test fn parse_part_and_use_errors() {
     assert_eq(p.ut_items(&pm), "part of m\nfn f()\n");
     assert_eq(Parser.ut_errors_of("part of;\n"), "0..8 `part of;` names no module\n");
     assert_eq(Parser.ut_errors_of("use m.{};\n"), "7..8 `use NAME.{}` brings in nothing: list some names, or write `use NAME;`\n");
-    assert_eq(Parser.ut_errors_of("use m.f;\n"), "6..7 expected `{` and the names to bring in\n");
+    assert_eq(Parser.ut_errors_of("use m.*;\n"), "6..7 expected `{` and the names to bring in\n");
+    assert_eq(Parser.ut_errors_of("use a.super.b;\n"), "6..11 `super.` can only start a module's path\n");
+    assert_eq(Parser.ut_errors_of("use m.{a} as n;\n"), "10..14 `as` can't follow a list of names\n");
+    assert_eq(Parser.ut_errors_of("use m as self;\n"), "9..13 a module can't be named `self`\n");
+    assert_eq(Parser.ut_errors_of("use m as super;\n"), "9..14 a module can't be named `super`\n");
+    // An unfinished path doesn't take the next line's word; a path over two lines is one.
+    assert_eq(Parser.ut_errors_of("use m.\ntest fn f() {}\n"), "7..11 expected `{` and the names to bring in\n");
+    assert_eq(Parser.ut_errors_of("use m.\npart b;\n"), "7..11 expected `{` and the names to bring in\n");
+    assert_eq(Parser.ut_errors_of("use m.\nuse n;\n"), "7..10 expected `{` and the names to bring in\n");
+    assert_eq(Parser.ut_errors_of("use m.\n    n;\nuse a\n    . b as c;\n"), "");
+    assert_eq(Parser.ut_errors_of("use m.n\nfn f() {}\n"), "7..8 expected `;`, found `fn`\n");
 }
 
 test fn parse_item_errors() {

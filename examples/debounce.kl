@@ -1,0 +1,58 @@
+// Debounced slide switches: the LED above each switch follows it, the
+// 7-segment display counts the changes, and each one is printed. A
+// mechanical switch bounces for some milliseconds, so the handler reads the
+// switches every millisecond and reports one as changed when it has read
+// the same 5 times running. The events go to the main program through a
+// `shared queue`, and the program ends after 10 s without one.
+use board;
+use display;
+
+/// A switch has changed when it has read differently this many times running.
+let STABLE: u8 = 5;
+
+/// A switch, now on or off.
+struct Event { bit: u8, on: bool, at_ms: u32 }
+
+// The handler's own.
+var debounced: u16 = 0;
+var held: [16]u8 = [0; 16];
+var now_ms: u32 = 0;
+
+shared queue events: [16]Event;
+
+every 1 ms {
+    now_ms += 1;
+    let changed = Board.switches ^ debounced;
+    for bit in 0..16 {
+        let mask: u16 = 1 << bit;
+        if changed & mask == 0 {
+            held[bit] = 0;
+            continue;
+        }
+        held[bit] += 1;
+        if held[bit] < STABLE { continue; }
+        held[bit] = 0;
+        debounced ^= mask;
+        events.push(Event { bit: bit as u8, on: debounced & mask != 0, at_ms: now_ms });
+    }
+}
+
+fn main() {
+    var leds: u16 = 0;
+    var changes: u32 = 0;
+    loop {
+        let e = wait events within 10 s else { break };
+        if e.on { leds |= 1 << e.bit; } else { leds &= !(1 << e.bit); }
+        changes += 1;
+        Board.leds = leds;
+        Seg7.all = display.bcd(changes);
+        print(e.at_ms, " ms: sw", e.bit, if e.on { " on" } else { " off" }, "\n");
+    }
+    print(changes, " changes, ", events.lost, " lost, leds ", leds, "\n");
+}
+
+// It needs someone at the board: tests/board.sh builds it but doesn't run
+// it. tests/hw/debounce.kl runs the same loop on the mock.
+// targets: linux baremetal
+// board: manual
+// out: 0 changes, 0 lost, leds 0

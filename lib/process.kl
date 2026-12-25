@@ -141,9 +141,9 @@ impl Display for ExitStatus {
 /// What `Command.output` captured: how the program ended, and what it wrote to standard
 /// output and error (bytes: a String holds any).
 pub struct Output {
-    status: ExitStatus,
-    stdout: String,
-    stderr: String,
+    pub status: ExitStatus,
+    pub stdout: String,
+    pub stderr: String,
 }
 
 // ---- Command --------------------------------------------------------------
@@ -151,8 +151,8 @@ pub struct Output {
 /// A program to run, with its arguments (`Command.new("clang").arg("-c").arg("a.c")`).
 pub struct Command {
     prog: String,
-    /// The arguments, each followed by a NUL byte. (The fields of a pub struct are visible, so
-    /// the runtime takes the count from this buffer's length and never trusts another field.)
+    /// The arguments, each followed by a NUL byte. (The runtime takes
+    /// the count from this buffer's length and never trusts another field.)
     argv: String,
     /// Did the program's name or an argument hold a NUL byte (it can't be passed)?
     bad: bool,
@@ -288,8 +288,8 @@ fn drain(a: i32, b: i32, x: *String, y: *String) -> i64 {
 /// A temporary file, open for reading and writing, and where it is. The caller closes the
 /// file and removes `path` with `os.remove`.
 pub struct TempFile {
-    file: os.File,
-    path: String,
+    pub file: os.File,
+    pub path: String,
 }
 
 /// `$TMPDIR` if it is an absolute path, else "/tmp".

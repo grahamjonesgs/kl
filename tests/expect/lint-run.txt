@@ -1728,6 +1728,12 @@ status 0
 == lint tests/run/every_several.kl
 status 0
 
+== lint tests/run/every_threads_one/main.kl
+status 0
+
+== lint tests/run/every_threads_several/main.kl
+status 0
+
 == lint tests/run/exit_code.kl
 status 0
 err| tests/run/exit_code.kl:6:5: warning: `return` at the end of a function: the body's value is returned anyway
@@ -1765,6 +1771,9 @@ status 0
 status 0
 
 == lint tests/run/ffi_atomic/main.kl
+status 0
+
+== lint tests/run/ffi_bcmp.kl
 status 0
 
 == lint tests/run/ffi_checked/main.kl
@@ -1905,6 +1914,26 @@ status 0
 status 0
 
 == lint tests/run/fn_values.kl
+status 0
+
+== lint tests/run/folders/main.kl
+status 0
+err| tests/run/folders/main.kl:67:9: warning: `fib` is never changed, so it needn't be a `var`
+err| 67 |     var fib = shapes.Fib { a: 0, b: 1 };
+err|    |         ^^^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
+
+== lint tests/run/folders_ffi/main.kl
+status 0
+
+== lint tests/run/folders_fields/main.kl
+status 0
+
+== lint tests/run/folders_names/main.kl
+status 0
+
+== lint tests/run/folders_queue/main.kl
 status 0
 
 == lint tests/run/for_loops.kl
@@ -4466,23 +4495,23 @@ status 0
 
 == lint tests/run/os_file_empty.kl
 status 0
-err| tests/run/os_file_empty.kl:30:5: warning: the `Result` of this call is never looked at
-err| 30 |     a.close();
+err| tests/run/os_file_empty.kl:29:5: warning: the `Result` of this call is never looked at
+err| 29 |     a.close();
 err|    |     ^^^^^^^^^
 err|   = help: an `Err` here is lost: handle it, or write `let _ = ...;` to drop it on purpose
 err|   = note: lint `unused_result` (correctness)
-err| tests/run/os_file_empty.kl:32:5: warning: the `Result` of this call is never looked at
-err| 32 |     b.close();
+err| tests/run/os_file_empty.kl:31:5: warning: the `Result` of this call is never looked at
+err| 31 |     b.close();
 err|    |     ^^^^^^^^^
 err|   = help: an `Err` here is lost: handle it, or write `let _ = ...;` to drop it on purpose
 err|   = note: lint `unused_result` (correctness)
-err| tests/run/os_file_empty.kl:34:9: warning: `bx` is never changed, so it needn't be a `var`
-err| 34 |     var bx = alloc(os.File);
+err| tests/run/os_file_empty.kl:33:9: warning: `bx` is never changed, so it needn't be a `var`
+err| 33 |     var bx = alloc(os.File);
 err|    |         ^^
 err|   = help: declare it with `let`
 err|   = note: lint `needless_var` (clarity)
-err| tests/run/os_file_empty.kl:38:9: warning: `left` is never read
-err| 38 |     let left = os.open(p)?;
+err| tests/run/os_file_empty.kl:37:9: warning: `left` is never read
+err| 37 |     let left = os.open(p)?;
 err|    |         ^^^^
 err|   = help: name it `_left` to keep it
 err|   = note: lint `unused_variable` (unused)
@@ -4516,8 +4545,8 @@ status 0
 
 == lint tests/run/os_pipe.kl
 status 0
-err| tests/run/os_pipe.kl:70:9: warning: `k` is never read
-err| 70 |     for k in 0..ROUNDS {
+err| tests/run/os_pipe.kl:86:9: warning: `k` is never read
+err| 86 |     for k in 0..ROUNDS {
 err|    |         ^
 err|   = help: name it `_k` to keep it
 err|   = note: lint `unused_variable` (unused)
@@ -4640,30 +4669,16 @@ status 0
 status 0
 
 == lint tests/run/private_fields_methods/main.kl
-status 1
-err| tests/run/private_fields_methods/main.kl:14:8: error: `area` is a field of `geo.Square`: the trait's method would be hidden by it in `x.area(...)`
-err| 14 |     fn area(self) -> i64 {
-err|    |        ^^^^
-err|   = help: rename the field
-err| tests/run/private_fields_methods/main.kl:18:8: error: `label` is a field of `geo.Square`: the trait's method would be hidden by it in `x.label(...)`
-err| 18 |     fn label(self) -> str {
-err|    |        ^^^^^
-err|   = help: rename the field
-err| tests/run/private_fields_methods/main.kl:29:11: error: cannot call a value of type i64 (not a function)
-err| 29 |     print(s.area(), " ", s.label(), " ", through(&s), " ", s.inside(), "\n");
-err|    |           ^^^^^^
-err| tests/run/private_fields_methods/main.kl:29:26: error: this function value (fn(i64) -> i64) takes 1 argument but 0 were given
-err| 29 |     print(s.area(), " ", s.label(), " ", through(&s), " ", s.inside(), "\n");
-err|    |                          ^^^^^^^^^
-err| tests/run/private_fields_methods/geo.kl:7:12: error: the pub struct `Square` shows the private struct `Hidden` in its field `hidden`
-err| 7 | pub struct Square {
-err|   |            ^^^^^^
-err| tests/run/private_fields_methods/geo.kl:1:8: note: `Hidden` is declared here, without `pub`
-err| 1 | struct Hidden {
-err|   |        ^^^^^^
-err|   = note: other modules couldn't name the type of what they get or give here
-err|   = help: make `Hidden` pub, or `Square` private
-err| 5 errors found
+status 0
+
+== lint tests/run/queue.kl
+status 0
+
+== lint tests/run/queue_module/main.kl
+status 0
+
+== lint tests/run/queue_within.kl
+status 0
 
 == lint tests/run/r9h_reads_ok.kl
 status 0
@@ -4777,6 +4792,9 @@ err|    |         ^^^^^
 err|   = help: declare it with `let`
 err|   = note: lint `needless_var` (clarity)
 
+== lint tests/run/self_qualified/main.kl
+status 0
+
 == lint tests/run/sh2d3_try_into_generic.kl
 status 0
 
@@ -4809,6 +4827,48 @@ status 0
 == lint tests/run/sh6s3_qualified_len.kl
 status 0
 
+== lint tests/run/shared_structs.kl
+status 0
+err| tests/run/shared_structs.kl:98:9: warning: a `match` with one arm and `_ => {}` is an `if let`
+err| 98 |         match ev {
+err|    |         ^^^^^^^^
+err|   = help: write `if let PATTERN = ... { .. }`
+err|   = note: lint `single_match` (style)
+
+== lint tests/run/shared_updates.kl
+status 0
+
+== lint tests/run/shared_updates_fine.kl
+status 0
+err| tests/run/shared_updates_fine.kl:77:13: warning: `g` is never read
+err| 77 |         let g = Guard { n: 1 };
+err|    |             ^
+err|   = help: name it `_g` to keep it
+err|   = note: lint `unused_variable` (unused)
+
+== lint tests/run/shared_updates_test.kl
+status 1
+err| tests/run/shared_updates_test.kl:13:5: error: `count -= 1` can lose an update: the `every` handler writes `count` too
+err| 13 |     count -= 1;
+err|    |     ^^^^^^^^^^
+err| tests/run/shared_updates_test.kl:9:5: note: the handler writes it here
+err| 9 |     count += 1;
+err|   |     ^^^^^
+err|   = note: it is a read, a change and a write, and the handler can run in between
+err| tests/run/shared_updates_test.kl:22:5: note: `reset` is called from `updates` here, outside `critical`
+err| 22 |     reset();
+err|    |     ^^^^^^^
+err|   = help: use the atomic operation: `count.fetch_sub(1);`
+err| tests/run/shared_updates_test.kl:21:5: error: `count += 1` can lose an update: the `every` handler writes `count` too
+err| 21 |     count += 1;
+err|    |     ^^^^^^^^^^
+err| tests/run/shared_updates_test.kl:9:5: note: the handler writes it here
+err| 9 |     count += 1;
+err|   |     ^^^^^
+err|   = note: it is a read, a change and a write, and the handler can run in between
+err|   = help: use the atomic operation: `count.fetch_add(1);`
+err| 2 errors found
+
 == lint tests/run/sieve.kl
 status 0
 
@@ -4837,6 +4897,12 @@ status 0
 status 0
 
 == lint tests/run/string_builder.kl
+status 0
+
+== lint tests/run/string_methods.kl
+status 0
+
+== lint tests/run/string_methods_handler.kl
 status 0
 
 == lint tests/run/string_order.kl

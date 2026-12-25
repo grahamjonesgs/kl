@@ -1229,33 +1229,33 @@ status 0
 
 == build tests/run/autodrop_handlers.kl klausscpu-linux --checked
 status 0
-ir 6b498150cb78bd9f
+ir 81deec51db30115a
 
 == build tests/run/autodrop_handlers.kl klausscpu-linux -g
 status 0
-ir 968dc7802a0b9a83
+ir 92e83ee0dfc11f74
 
 == build tests/run/autodrop_handlers.kl klausscpu-none
 status 0
 
 == build tests/run/autodrop_handlers.kl klausscpu-none -g
 status 0
-ir 65e8ee7b1e760cc8
+ir 527fac3cc55bd747
 
 == build tests/run/autodrop_handlers.kl x86_64-linux
 status 0
 
 == build tests/run/autodrop_handlers.kl x86_64-linux --checked
 status 0
-ir 2cf980ab28db7d79
+ir 08c8fd9a8567aa44
 
 == build tests/run/autodrop_handlers.kl x86_64-linux -g
 status 0
-ir d3a1caa2f39a9e41
+ir ad3d7a61c580bf1e
 
 == build tests/run/autodrop_handlers.kl x86_64-linux -g --checked
 status 0
-ir 919244ad799b41d3
+ir 9d23efae0cc60842
 
 == build tests/run/autodrop_hoist_live.kl klausscpu-linux
 status 0
@@ -2609,15 +2609,15 @@ ir 815b08631cbd892a
 
 == build tests/run/checked_every.kl klausscpu-linux
 status 0
-ir 2be2b30dc1207ff6
+ir e09235d26f3658f3
 
 == build tests/run/checked_every.kl klausscpu-none
 status 0
-ir 0626e5213d1791bd
+ir c649ee147f0638c4
 
 == build tests/run/checked_every.kl x86_64-linux
 status 0
-ir d4ae5a0df21ac160
+ir b6ba5b9ee307f2f5
 
 == build tests/run/checked_free_middle.kl klausscpu-linux
 status 0
@@ -6503,33 +6503,33 @@ status 0
 
 == build tests/run/equality_shared.kl klausscpu-linux --checked
 status 0
-ir 51e1eb095e37db40
+ir ce3642a723ca5665
 
 == build tests/run/equality_shared.kl klausscpu-linux -g
 status 0
-ir 222348162b6f251b
+ir c5cae4a4db5f56d1
 
 == build tests/run/equality_shared.kl klausscpu-none
 status 0
 
 == build tests/run/equality_shared.kl klausscpu-none -g
 status 0
-ir e7284b3b64e9834a
+ir ca1f29ea16ee08a6
 
 == build tests/run/equality_shared.kl x86_64-linux
 status 0
 
 == build tests/run/equality_shared.kl x86_64-linux --checked
 status 0
-ir 8659466b52457e32
+ir e2706993e440ea27
 
 == build tests/run/equality_shared.kl x86_64-linux -g
 status 0
-ir 173a48974751dd01
+ir 2924cfca73a0c6b3
 
 == build tests/run/equality_shared.kl x86_64-linux -g --checked
 status 0
-ir 29a33520e45e3e7f
+ir 9b1a3de6500e6901
 
 == build tests/run/every_critical.kl klausscpu-linux
 status 0
@@ -6569,11 +6569,11 @@ status 0
 
 == build tests/run/every_fast_tick.kl klausscpu-linux --checked
 status 0
-ir 9d395bed69253705
+ir a3da106583668fa1
 
 == build tests/run/every_fast_tick.kl klausscpu-linux -g
 status 0
-ir 8e4e5fe353858e37
+ir 5c64b924c92ae25f
 
 == build tests/run/every_fast_tick.kl klausscpu-none
 status 1
@@ -6598,15 +6598,15 @@ status 0
 
 == build tests/run/every_fast_tick.kl x86_64-linux --checked
 status 0
-ir 90424465e164cdff
+ir c606cfbff1b5a1e3
 
 == build tests/run/every_fast_tick.kl x86_64-linux -g
 status 0
-ir 1f8ff88db2f11eb1
+ir 96d28eb1f8df4add
 
 == build tests/run/every_fast_tick.kl x86_64-linux -g --checked
 status 0
-ir b874f64f9a090654
+ir c215278c07c703a6
 
 == build tests/run/every_panic.kl klausscpu-linux
 status 0
@@ -6745,33 +6745,99 @@ status 0
 
 == build tests/run/every_several.kl klausscpu-linux --checked
 status 0
-ir cf3fecbc83929c61
+ir 1e5c04e6f24850e1
 
 == build tests/run/every_several.kl klausscpu-linux -g
 status 0
-ir e695682a57cc5695
+ir 1ad64897e084928d
 
 == build tests/run/every_several.kl klausscpu-none
 status 0
 
 == build tests/run/every_several.kl klausscpu-none -g
 status 0
-ir 91fd291dce54bf0a
+ir 4123324180b5e87b
 
 == build tests/run/every_several.kl x86_64-linux
 status 0
 
 == build tests/run/every_several.kl x86_64-linux --checked
 status 0
-ir b0d6ba7284c0b827
+ir cf773ad8e24cda47
 
 == build tests/run/every_several.kl x86_64-linux -g
 status 0
-ir 14c2401b15e828c3
+ir ba4a1cedd957fa3f
 
 == build tests/run/every_several.kl x86_64-linux -g --checked
 status 0
-ir 04c17072abba787d
+ir f7f3a566c961f8e2
+
+== build tests/run/every_threads_one/main.kl klausscpu-linux
+status 0
+
+== build tests/run/every_threads_one/main.kl klausscpu-linux --checked
+status 0
+ir 722f58207c8f3c2c
+
+== build tests/run/every_threads_one/main.kl klausscpu-linux -g
+status 0
+ir 6a774eb4835fe3dd
+
+== build tests/run/every_threads_one/main.kl klausscpu-none
+status 0
+
+== build tests/run/every_threads_one/main.kl klausscpu-none -g
+status 0
+ir fe32f9efe81b9a86
+
+== build tests/run/every_threads_one/main.kl x86_64-linux
+status 0
+
+== build tests/run/every_threads_one/main.kl x86_64-linux --checked
+status 0
+ir 48ad51673856c4ca
+
+== build tests/run/every_threads_one/main.kl x86_64-linux -g
+status 0
+ir 9f0df3896617f8c7
+
+== build tests/run/every_threads_one/main.kl x86_64-linux -g --checked
+status 0
+ir a2154ae8681d42b2
+
+== build tests/run/every_threads_several/main.kl klausscpu-linux
+status 0
+
+== build tests/run/every_threads_several/main.kl klausscpu-linux --checked
+status 0
+ir 1fdcf649d85765ee
+
+== build tests/run/every_threads_several/main.kl klausscpu-linux -g
+status 0
+ir fcd19a971b75698a
+
+== build tests/run/every_threads_several/main.kl klausscpu-none
+status 0
+
+== build tests/run/every_threads_several/main.kl klausscpu-none -g
+status 0
+ir ca5c97c650f01fbd
+
+== build tests/run/every_threads_several/main.kl x86_64-linux
+status 0
+
+== build tests/run/every_threads_several/main.kl x86_64-linux --checked
+status 0
+ir f40b1887f4db6750
+
+== build tests/run/every_threads_several/main.kl x86_64-linux -g
+status 0
+ir bf1e5d90cd063040
+
+== build tests/run/every_threads_several/main.kl x86_64-linux -g --checked
+status 0
+ir eff939ef5f91ccbe
 
 == build tests/run/exit_code.kl klausscpu-linux
 status 0
@@ -7047,6 +7113,39 @@ ir 1ed4e0b9ca125dcc
 == build tests/run/ffi_atomic/main.kl x86_64-linux -g --checked
 status 0
 ir 99ce19744f6eb246
+
+== build tests/run/ffi_bcmp.kl klausscpu-linux
+status 0
+
+== build tests/run/ffi_bcmp.kl klausscpu-linux --checked
+status 0
+ir e6431c1da47e660d
+
+== build tests/run/ffi_bcmp.kl klausscpu-linux -g
+status 0
+ir 8e5160e663f320af
+
+== build tests/run/ffi_bcmp.kl klausscpu-none
+status 0
+
+== build tests/run/ffi_bcmp.kl klausscpu-none -g
+status 0
+ir 50680b322cb0896e
+
+== build tests/run/ffi_bcmp.kl x86_64-linux
+status 0
+
+== build tests/run/ffi_bcmp.kl x86_64-linux --checked
+status 0
+ir 2f8741cb1f02bf5f
+
+== build tests/run/ffi_bcmp.kl x86_64-linux -g
+status 0
+ir 36067cab01de7aa1
+
+== build tests/run/ffi_bcmp.kl x86_64-linux -g --checked
+status 0
+ir 831082b76e6bcee1
 
 == build tests/run/ffi_checked/main.kl klausscpu-linux
 status 0
@@ -8283,6 +8382,171 @@ ir eb73471f730f3f39
 == build tests/run/fn_values.kl x86_64-linux -g --checked
 status 0
 ir 4c7cc040d91f4d04
+
+== build tests/run/folders/main.kl klausscpu-linux
+status 0
+
+== build tests/run/folders/main.kl klausscpu-linux --checked
+status 0
+ir 38e62faf7b0f1b15
+
+== build tests/run/folders/main.kl klausscpu-linux -g
+status 0
+ir 32ad4d8c988d28c3
+
+== build tests/run/folders/main.kl klausscpu-none
+status 0
+
+== build tests/run/folders/main.kl klausscpu-none -g
+status 0
+ir 57bbbfd31beb49e0
+
+== build tests/run/folders/main.kl x86_64-linux
+status 0
+
+== build tests/run/folders/main.kl x86_64-linux --checked
+status 0
+ir 42c583a7b817cce7
+
+== build tests/run/folders/main.kl x86_64-linux -g
+status 0
+ir 47f5ed4ccc9a2d95
+
+== build tests/run/folders/main.kl x86_64-linux -g --checked
+status 0
+ir 537157dc1dda77fb
+
+== build tests/run/folders_ffi/main.kl klausscpu-linux
+status 0
+
+== build tests/run/folders_ffi/main.kl klausscpu-linux --checked
+status 0
+ir f65c50d9d5cb5762
+
+== build tests/run/folders_ffi/main.kl klausscpu-linux -g
+status 0
+ir 73f203413cd0e2ad
+
+== build tests/run/folders_ffi/main.kl klausscpu-none
+status 0
+
+== build tests/run/folders_ffi/main.kl klausscpu-none -g
+status 0
+ir 61ab611be296108a
+
+== build tests/run/folders_ffi/main.kl x86_64-linux
+status 0
+
+== build tests/run/folders_ffi/main.kl x86_64-linux --checked
+status 0
+ir 6167faaba8c2a554
+
+== build tests/run/folders_ffi/main.kl x86_64-linux -g
+status 0
+ir b410d1840a5814cf
+
+== build tests/run/folders_ffi/main.kl x86_64-linux -g --checked
+status 0
+ir 7adfeda1f835717a
+
+== build tests/run/folders_fields/main.kl klausscpu-linux
+status 0
+
+== build tests/run/folders_fields/main.kl klausscpu-linux --checked
+status 0
+ir 62035d59de22de8d
+
+== build tests/run/folders_fields/main.kl klausscpu-linux -g
+status 0
+ir 2df44dc6f0bca3e8
+
+== build tests/run/folders_fields/main.kl klausscpu-none
+status 0
+
+== build tests/run/folders_fields/main.kl klausscpu-none -g
+status 0
+ir 3f21f658955b99ad
+
+== build tests/run/folders_fields/main.kl x86_64-linux
+status 0
+
+== build tests/run/folders_fields/main.kl x86_64-linux --checked
+status 0
+ir 8ac94ed31f752653
+
+== build tests/run/folders_fields/main.kl x86_64-linux -g
+status 0
+ir 333c5fcba8eb09b6
+
+== build tests/run/folders_fields/main.kl x86_64-linux -g --checked
+status 0
+ir feadfbdd9d66e20b
+
+== build tests/run/folders_names/main.kl klausscpu-linux
+status 0
+
+== build tests/run/folders_names/main.kl klausscpu-linux --checked
+status 0
+ir 205b906b07a8451f
+
+== build tests/run/folders_names/main.kl klausscpu-linux -g
+status 0
+ir 5219bb85b25f1d33
+
+== build tests/run/folders_names/main.kl klausscpu-none
+status 0
+
+== build tests/run/folders_names/main.kl klausscpu-none -g
+status 0
+ir 40dd3f63065314e2
+
+== build tests/run/folders_names/main.kl x86_64-linux
+status 0
+
+== build tests/run/folders_names/main.kl x86_64-linux --checked
+status 0
+ir 5a8450f10ae634b9
+
+== build tests/run/folders_names/main.kl x86_64-linux -g
+status 0
+ir 6af0d6f0af029b1d
+
+== build tests/run/folders_names/main.kl x86_64-linux -g --checked
+status 0
+ir 6a7848f164dcd06f
+
+== build tests/run/folders_queue/main.kl klausscpu-linux
+status 0
+
+== build tests/run/folders_queue/main.kl klausscpu-linux --checked
+status 0
+ir 623c977ee524a210
+
+== build tests/run/folders_queue/main.kl klausscpu-linux -g
+status 0
+ir 37b8bf39970afdcd
+
+== build tests/run/folders_queue/main.kl klausscpu-none
+status 0
+
+== build tests/run/folders_queue/main.kl klausscpu-none -g
+status 0
+ir a56072c3139ea8fa
+
+== build tests/run/folders_queue/main.kl x86_64-linux
+status 0
+
+== build tests/run/folders_queue/main.kl x86_64-linux --checked
+status 0
+ir 99f6d27a097e409e
+
+== build tests/run/folders_queue/main.kl x86_64-linux -g
+status 0
+ir d4f3c8f2382ccf8b
+
+== build tests/run/folders_queue/main.kl x86_64-linux -g --checked
+status 0
+ir 3280210dc43383f9
 
 == build tests/run/for_loops.kl klausscpu-linux
 status 0
@@ -26570,21 +26834,21 @@ status 0
 
 == build tests/run/os_command_bad_fields.kl klausscpu-linux --checked
 status 0
-ir b9205769b9f70701
+ir 21b386a91b87cd9b
 
 == build tests/run/os_command_bad_fields.kl klausscpu-linux -g
 status 0
-ir 10057baf5104cec3
+ir e344b7e6a889b647
 
 == build tests/run/os_command_bad_fields.kl klausscpu-none
 status 1
-err| tests/run/os_command_bad_fields.kl:4:1: error: module `os` is for programs under Linux, and this one is built for bare metal (klausscpu-none)
-err| 4 | use os;
+err| tests/run/os_command_bad_fields.kl:5:1: error: module `os` is for programs under Linux, and this one is built for bare metal (klausscpu-none)
+err| 5 | use os;
 err|   | ^^^^^^^
 err|   = note: on bare metal there is no operating system: no arguments, files, environment or exit status
 err|   = help: for the UART (input and output), `use uart;`; or build with `--target klausscpu-linux`
-err| tests/run/os_command_bad_fields.kl:5:1: error: module `process` is for programs under Linux, and this one is built for bare metal (klausscpu-none)
-err| 5 | use process;
+err| tests/run/os_command_bad_fields.kl:6:1: error: module `process` is for programs under Linux, and this one is built for bare metal (klausscpu-none)
+err| 6 | use process;
 err|   | ^^^^^^^^^^^^
 err|   = note: on bare metal there is no operating system: no processes to run and no temporary files
 err|   = help: build with `--target klausscpu-linux`
@@ -26592,13 +26856,13 @@ err| 2 errors found
 
 == build tests/run/os_command_bad_fields.kl klausscpu-none -g
 status 1
-err| tests/run/os_command_bad_fields.kl:4:1: error: module `os` is for programs under Linux, and this one is built for bare metal (klausscpu-none)
-err| 4 | use os;
+err| tests/run/os_command_bad_fields.kl:5:1: error: module `os` is for programs under Linux, and this one is built for bare metal (klausscpu-none)
+err| 5 | use os;
 err|   | ^^^^^^^
 err|   = note: on bare metal there is no operating system: no arguments, files, environment or exit status
 err|   = help: for the UART (input and output), `use uart;`; or build with `--target klausscpu-linux`
-err| tests/run/os_command_bad_fields.kl:5:1: error: module `process` is for programs under Linux, and this one is built for bare metal (klausscpu-none)
-err| 5 | use process;
+err| tests/run/os_command_bad_fields.kl:6:1: error: module `process` is for programs under Linux, and this one is built for bare metal (klausscpu-none)
+err| 6 | use process;
 err|   | ^^^^^^^^^^^^
 err|   = note: on bare metal there is no operating system: no processes to run and no temporary files
 err|   = help: build with `--target klausscpu-linux`
@@ -26609,15 +26873,15 @@ status 0
 
 == build tests/run/os_command_bad_fields.kl x86_64-linux --checked
 status 0
-ir ea06d3bcdca3a903
+ir 9956b5575180ea29
 
 == build tests/run/os_command_bad_fields.kl x86_64-linux -g
 status 0
-ir 5b54458effdfca81
+ir ef1a9ae507d0b4c5
 
 == build tests/run/os_command_bad_fields.kl x86_64-linux -g --checked
 status 0
-ir f1484d95765b1d7d
+ir 792dd30088605553
 
 == build tests/run/os_command_output.kl klausscpu-linux
 status 0
@@ -26864,11 +27128,11 @@ status 0
 
 == build tests/run/os_file_empty.kl klausscpu-linux --checked
 status 0
-ir ebc1705c8cb9fbb6
+ir 4642e1ebf78c866e
 
 == build tests/run/os_file_empty.kl klausscpu-linux -g
 status 0
-ir dd3e6ad112e6ed8b
+ir 02cc36d23471ddb7
 
 == build tests/run/os_file_empty.kl klausscpu-none
 status 1
@@ -26893,15 +27157,15 @@ status 0
 
 == build tests/run/os_file_empty.kl x86_64-linux --checked
 status 0
-ir c7153d0e75234b98
+ir e7cfe1e44de92070
 
 == build tests/run/os_file_empty.kl x86_64-linux -g
 status 0
-ir 2174a2ddb7fbac21
+ir 1f04cc6f74872e51
 
 == build tests/run/os_file_empty.kl x86_64-linux -g --checked
 status 0
-ir d001f5694000db87
+ir 6305586c70a3b040
 
 == build tests/run/os_files.kl klausscpu-linux
 status 0
@@ -27084,11 +27348,11 @@ status 0
 
 == build tests/run/os_pipe.kl klausscpu-linux --checked
 status 0
-ir dbb9550cca44d121
+ir 337f70b4a7cf8c35
 
 == build tests/run/os_pipe.kl klausscpu-linux -g
 status 0
-ir d158a5f3156d95ba
+ir a48b29aa0950ecbe
 
 == build tests/run/os_pipe.kl klausscpu-none
 status 1
@@ -27113,15 +27377,15 @@ status 0
 
 == build tests/run/os_pipe.kl x86_64-linux --checked
 status 0
-ir 30f8d4c9ca7619d3
+ir 1ba76c7ce7d4491b
 
 == build tests/run/os_pipe.kl x86_64-linux -g
 status 0
-ir 299c346c97c9c138
+ir 651a573cbf5480a4
 
 == build tests/run/os_pipe.kl x86_64-linux -g --checked
 status 0
-ir 119be1ec930c07c7
+ir 677aa120093551c3
 
 == build tests/run/os_prompt.kl klausscpu-linux
 status 0
@@ -28327,10 +28591,6 @@ status 0
 status 0
 ir c7423cbc34e48371
 
-== build tests/run/private_fields/main.kl without klc-env
-status 0
-ir b9d932e4cb05c73a
-
 == build tests/run/private_fields/main.kl x86_64-linux
 status 0
 
@@ -28364,32 +28624,6 @@ status 0
 status 0
 ir 0190935505f16de8
 
-== build tests/run/private_fields_methods/main.kl without klc-env
-status 1
-err| tests/run/private_fields_methods/main.kl:14:8: error: `area` is a field of `geo.Square`: the trait's method would be hidden by it in `x.area(...)`
-err| 14 |     fn area(self) -> i64 {
-err|    |        ^^^^
-err|   = help: rename the field
-err| tests/run/private_fields_methods/main.kl:18:8: error: `label` is a field of `geo.Square`: the trait's method would be hidden by it in `x.label(...)`
-err| 18 |     fn label(self) -> str {
-err|    |        ^^^^^
-err|   = help: rename the field
-err| tests/run/private_fields_methods/main.kl:29:11: error: cannot call a value of type i64 (not a function)
-err| 29 |     print(s.area(), " ", s.label(), " ", through(&s), " ", s.inside(), "\n");
-err|    |           ^^^^^^
-err| tests/run/private_fields_methods/main.kl:29:26: error: this function value (fn(i64) -> i64) takes 1 argument but 0 were given
-err| 29 |     print(s.area(), " ", s.label(), " ", through(&s), " ", s.inside(), "\n");
-err|    |                          ^^^^^^^^^
-err| tests/run/private_fields_methods/geo.kl:7:12: error: the pub struct `Square` shows the private struct `Hidden` in its field `hidden`
-err| 7 | pub struct Square {
-err|   |            ^^^^^^
-err| tests/run/private_fields_methods/geo.kl:1:8: note: `Hidden` is declared here, without `pub`
-err| 1 | struct Hidden {
-err|   |        ^^^^^^
-err|   = note: other modules couldn't name the type of what they get or give here
-err|   = help: make `Hidden` pub, or `Square` private
-err| 5 errors found
-
 == build tests/run/private_fields_methods/main.kl x86_64-linux
 status 0
 
@@ -28404,6 +28638,116 @@ ir 8b0375e788ed18a7
 == build tests/run/private_fields_methods/main.kl x86_64-linux -g --checked
 status 0
 ir bfbbba55ba56d7ac
+
+== build tests/run/queue.kl klausscpu-linux
+status 0
+
+== build tests/run/queue.kl klausscpu-linux --checked
+status 0
+ir ffc4987c3a6dd9ac
+
+== build tests/run/queue.kl klausscpu-linux -g
+status 0
+ir e8dffacc6068d9a7
+
+== build tests/run/queue.kl klausscpu-none
+status 0
+
+== build tests/run/queue.kl klausscpu-none -g
+status 0
+ir 9cc20b83e46d80ea
+
+== build tests/run/queue.kl x86_64-linux
+status 0
+
+== build tests/run/queue.kl x86_64-linux --checked
+status 0
+ir 4c97840f987b38e2
+
+== build tests/run/queue.kl x86_64-linux -g
+status 0
+ir acbb933023da1bcd
+
+== build tests/run/queue.kl x86_64-linux -g --checked
+status 0
+ir 2f46d984f1a28d84
+
+== build tests/run/queue_module/main.kl klausscpu-linux
+status 0
+
+== build tests/run/queue_module/main.kl klausscpu-linux --checked
+status 0
+ir 262d8e4d922421c7
+
+== build tests/run/queue_module/main.kl klausscpu-linux -g
+status 0
+ir 0c320cd94038cfb6
+
+== build tests/run/queue_module/main.kl klausscpu-none
+status 0
+
+== build tests/run/queue_module/main.kl klausscpu-none -g
+status 0
+ir 1235c907dff0669f
+
+== build tests/run/queue_module/main.kl x86_64-linux
+status 0
+
+== build tests/run/queue_module/main.kl x86_64-linux --checked
+status 0
+ir 14070162dca875e5
+
+== build tests/run/queue_module/main.kl x86_64-linux -g
+status 0
+ir 445012eb2c23be18
+
+== build tests/run/queue_module/main.kl x86_64-linux -g --checked
+status 0
+ir 2f36b134a0db9672
+
+== build tests/run/queue_within.kl klausscpu-linux
+status 0
+
+== build tests/run/queue_within.kl klausscpu-linux --checked
+status 0
+ir 1eedd27e0b5244e9
+
+== build tests/run/queue_within.kl klausscpu-linux -g
+status 0
+ir ee7bfbb2dee3813f
+
+== build tests/run/queue_within.kl klausscpu-none
+status 1
+err| tests/run/queue_within.kl:3:1: error: module `os` is for programs under Linux, and this one is built for bare metal (klausscpu-none)
+err| 3 | use os;
+err|   | ^^^^^^^
+err|   = note: on bare metal there is no operating system: no arguments, files, environment or exit status
+err|   = help: for the UART (input and output), `use uart;`; or build with `--target klausscpu-linux`
+err| 1 error found
+
+== build tests/run/queue_within.kl klausscpu-none -g
+status 1
+err| tests/run/queue_within.kl:3:1: error: module `os` is for programs under Linux, and this one is built for bare metal (klausscpu-none)
+err| 3 | use os;
+err|   | ^^^^^^^
+err|   = note: on bare metal there is no operating system: no arguments, files, environment or exit status
+err|   = help: for the UART (input and output), `use uart;`; or build with `--target klausscpu-linux`
+err| 1 error found
+
+== build tests/run/queue_within.kl x86_64-linux
+status 0
+
+== build tests/run/queue_within.kl x86_64-linux --checked
+status 0
+ir 09ff03d9e261a6ff
+
+== build tests/run/queue_within.kl x86_64-linux -g
+status 0
+ir 221a540df681d1e5
+
+== build tests/run/queue_within.kl x86_64-linux -g --checked
+status 0
+ir ffa2dacab9ce5a67
 
 == build tests/run/r9h_reads_ok.kl klausscpu-linux
 status 0
@@ -29510,6 +29854,39 @@ ir a1f799e0b1d30aab
 status 0
 ir b529f040a88d0be8
 
+== build tests/run/self_qualified/main.kl klausscpu-linux
+status 0
+
+== build tests/run/self_qualified/main.kl klausscpu-linux --checked
+status 0
+ir 9535ba8a33b42e74
+
+== build tests/run/self_qualified/main.kl klausscpu-linux -g
+status 0
+ir 1a0a29499a7a4d9e
+
+== build tests/run/self_qualified/main.kl klausscpu-none
+status 0
+
+== build tests/run/self_qualified/main.kl klausscpu-none -g
+status 0
+ir 03e802132e2fc2d3
+
+== build tests/run/self_qualified/main.kl x86_64-linux
+status 0
+
+== build tests/run/self_qualified/main.kl x86_64-linux --checked
+status 0
+ir 3ce89fd1c1d08d8a
+
+== build tests/run/self_qualified/main.kl x86_64-linux -g
+status 0
+ir a93ad51ae6774464
+
+== build tests/run/self_qualified/main.kl x86_64-linux -g --checked
+status 0
+ir 555bc994fe92acc1
+
 == build tests/run/sh2d3_try_into_generic.kl klausscpu-linux
 status 0
 
@@ -29806,6 +30183,168 @@ ir 12ad2ae63b36c080
 == build tests/run/sh6s3_qualified_len.kl x86_64-linux -g --checked
 status 0
 ir 9439ac24fc0c6e04
+
+== build tests/run/shared_structs.kl klausscpu-linux
+status 0
+
+== build tests/run/shared_structs.kl klausscpu-linux --checked
+status 0
+ir 83761f9642f99ace
+
+== build tests/run/shared_structs.kl klausscpu-linux -g
+status 0
+ir 9532c502e0cad01c
+
+== build tests/run/shared_structs.kl klausscpu-none
+status 0
+
+== build tests/run/shared_structs.kl klausscpu-none -g
+status 0
+ir d9d3e01672354cc7
+
+== build tests/run/shared_structs.kl x86_64-linux
+status 0
+
+== build tests/run/shared_structs.kl x86_64-linux --checked
+status 0
+ir d2a3b7545bd4ad80
+
+== build tests/run/shared_structs.kl x86_64-linux -g
+status 0
+ir 3271873c3dc2a952
+
+== build tests/run/shared_structs.kl x86_64-linux -g --checked
+status 0
+ir b6d37b3ae2e5d711
+
+== build tests/run/shared_updates.kl klausscpu-linux
+status 0
+
+== build tests/run/shared_updates.kl klausscpu-linux --checked
+status 0
+ir c09e098b221d1109
+
+== build tests/run/shared_updates.kl klausscpu-linux -g
+status 0
+ir 99d8dea4363cb78e
+
+== build tests/run/shared_updates.kl klausscpu-none
+status 0
+
+== build tests/run/shared_updates.kl klausscpu-none -g
+status 0
+ir 2115e8def2e6aef7
+
+== build tests/run/shared_updates.kl x86_64-linux
+status 0
+
+== build tests/run/shared_updates.kl x86_64-linux --checked
+status 0
+ir ea454767bbc67e8b
+
+== build tests/run/shared_updates.kl x86_64-linux -g
+status 0
+ir 9ceffad9574107f0
+
+== build tests/run/shared_updates.kl x86_64-linux -g --checked
+status 0
+ir c2a990a048272b9d
+
+== build tests/run/shared_updates_fine.kl klausscpu-linux
+status 0
+
+== build tests/run/shared_updates_fine.kl klausscpu-linux --checked
+status 0
+ir e7e98052ca7d7b8b
+
+== build tests/run/shared_updates_fine.kl klausscpu-linux -g
+status 0
+ir 615253b8a8b70a71
+
+== build tests/run/shared_updates_fine.kl klausscpu-none
+status 0
+
+== build tests/run/shared_updates_fine.kl klausscpu-none -g
+status 0
+ir e185ab1b4dd7f39e
+
+== build tests/run/shared_updates_fine.kl x86_64-linux
+status 0
+
+== build tests/run/shared_updates_fine.kl x86_64-linux --checked
+status 0
+ir 89849652ae7408d9
+
+== build tests/run/shared_updates_fine.kl x86_64-linux -g
+status 0
+ir 9c209df81d6687af
+
+== build tests/run/shared_updates_fine.kl x86_64-linux -g --checked
+status 0
+ir c6bc1c1ff3dc5c83
+
+== build tests/run/shared_updates_test.kl klausscpu-linux
+status 1
+err| tests/run/shared_updates_test.kl:1:1: error: the program has no `main` function
+err| 1 | // R1: a `test fn` is a root of the main program's code, as `main` is: what
+err|   | ^
+err| 1 error found
+
+== build tests/run/shared_updates_test.kl klausscpu-linux --checked
+status 1
+err| tests/run/shared_updates_test.kl:1:1: error: the program has no `main` function
+err| 1 | // R1: a `test fn` is a root of the main program's code, as `main` is: what
+err|   | ^
+err| 1 error found
+
+== build tests/run/shared_updates_test.kl klausscpu-linux -g
+status 1
+err| tests/run/shared_updates_test.kl:1:1: error: the program has no `main` function
+err| 1 | // R1: a `test fn` is a root of the main program's code, as `main` is: what
+err|   | ^
+err| 1 error found
+
+== build tests/run/shared_updates_test.kl klausscpu-none
+status 1
+err| tests/run/shared_updates_test.kl:1:1: error: the program has no `main` function
+err| 1 | // R1: a `test fn` is a root of the main program's code, as `main` is: what
+err|   | ^
+err| 1 error found
+
+== build tests/run/shared_updates_test.kl klausscpu-none -g
+status 1
+err| tests/run/shared_updates_test.kl:1:1: error: the program has no `main` function
+err| 1 | // R1: a `test fn` is a root of the main program's code, as `main` is: what
+err|   | ^
+err| 1 error found
+
+== build tests/run/shared_updates_test.kl x86_64-linux
+status 1
+err| tests/run/shared_updates_test.kl:1:1: error: the program has no `main` function
+err| 1 | // R1: a `test fn` is a root of the main program's code, as `main` is: what
+err|   | ^
+err| 1 error found
+
+== build tests/run/shared_updates_test.kl x86_64-linux --checked
+status 1
+err| tests/run/shared_updates_test.kl:1:1: error: the program has no `main` function
+err| 1 | // R1: a `test fn` is a root of the main program's code, as `main` is: what
+err|   | ^
+err| 1 error found
+
+== build tests/run/shared_updates_test.kl x86_64-linux -g
+status 1
+err| tests/run/shared_updates_test.kl:1:1: error: the program has no `main` function
+err| 1 | // R1: a `test fn` is a root of the main program's code, as `main` is: what
+err|   | ^
+err| 1 error found
+
+== build tests/run/shared_updates_test.kl x86_64-linux -g --checked
+status 1
+err| tests/run/shared_updates_test.kl:1:1: error: the program has no `main` function
+err| 1 | // R1: a `test fn` is a root of the main program's code, as `main` is: what
+err|   | ^
+err| 1 error found
 
 == build tests/run/sieve.kl klausscpu-linux
 status 0
@@ -30137,6 +30676,72 @@ ir 0d9f4cfb710bdcd5
 status 0
 ir 747712217e1df613
 
+== build tests/run/string_methods.kl klausscpu-linux
+status 0
+
+== build tests/run/string_methods.kl klausscpu-linux --checked
+status 0
+ir 6b01ef74e5ac947d
+
+== build tests/run/string_methods.kl klausscpu-linux -g
+status 0
+ir 65485e12b24fe75d
+
+== build tests/run/string_methods.kl klausscpu-none
+status 0
+
+== build tests/run/string_methods.kl klausscpu-none -g
+status 0
+ir 324dcb6218da3ffc
+
+== build tests/run/string_methods.kl x86_64-linux
+status 0
+
+== build tests/run/string_methods.kl x86_64-linux --checked
+status 0
+ir e2f13452a73945b3
+
+== build tests/run/string_methods.kl x86_64-linux -g
+status 0
+ir d66d55ee9577f2f3
+
+== build tests/run/string_methods.kl x86_64-linux -g --checked
+status 0
+ir 3834a47664240a96
+
+== build tests/run/string_methods_handler.kl klausscpu-linux
+status 0
+
+== build tests/run/string_methods_handler.kl klausscpu-linux --checked
+status 0
+ir 84e53ad621719ed9
+
+== build tests/run/string_methods_handler.kl klausscpu-linux -g
+status 0
+ir 069340ae723a5002
+
+== build tests/run/string_methods_handler.kl klausscpu-none
+status 0
+
+== build tests/run/string_methods_handler.kl klausscpu-none -g
+status 0
+ir 153b3b8cbcc44385
+
+== build tests/run/string_methods_handler.kl x86_64-linux
+status 0
+
+== build tests/run/string_methods_handler.kl x86_64-linux --checked
+status 0
+ir 55d36650506e76ab
+
+== build tests/run/string_methods_handler.kl x86_64-linux -g
+status 0
+ir ba82313862346fe4
+
+== build tests/run/string_methods_handler.kl x86_64-linux -g --checked
+status 0
+ir 73f7198d01c1759e
+
 == build tests/run/string_order.kl klausscpu-linux
 status 0
 
@@ -30307,33 +30912,33 @@ status 0
 
 == build tests/run/text_helpers.kl klausscpu-linux --checked
 status 0
-ir ac91b92f13a6f455
+ir f3e96ec79d05f344
 
 == build tests/run/text_helpers.kl klausscpu-linux -g
 status 0
-ir c57a8fb6b61262fe
+ir fb932bab5f33c201
 
 == build tests/run/text_helpers.kl klausscpu-none
 status 0
 
 == build tests/run/text_helpers.kl klausscpu-none -g
 status 0
-ir b48e915606fa7723
+ir c0ca58c77dc6b836
 
 == build tests/run/text_helpers.kl x86_64-linux
 status 0
 
 == build tests/run/text_helpers.kl x86_64-linux --checked
 status 0
-ir 6b76120e9da028b3
+ir e964ed2faaef423e
 
 == build tests/run/text_helpers.kl x86_64-linux -g
 status 0
-ir c489adf52a5bac5c
+ir 53396707a343f753
 
 == build tests/run/text_helpers.kl x86_64-linux -g --checked
 status 0
-ir 334506371497e140
+ir d6924493d82924dc
 
 == build tests/run/traits_bare_fn_value.kl klausscpu-linux
 status 0

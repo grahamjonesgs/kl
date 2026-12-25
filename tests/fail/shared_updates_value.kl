@@ -1,0 +1,20 @@
+// A function named as a value in code that only `critical` calls: what it
+// gives is called later, outside (found in the review of HQ1's M1).
+shared var count: u32 = 0;
+
+fn bump() { count += 1; }
+
+fn pick() -> fn() { bump }
+
+every 1 ms { count += 1; }
+
+fn main() {
+    let f = critical { pick() };
+    f();
+}
+
+// error: shared_updates_value.kl:5:13: error: `count += 1` can lose an update: the `every` handler writes `count` too
+// error: shared_updates_value.kl:9:14: note: the handler writes it here
+// error: = note: it is a read, a change and a write, and the handler can run in between
+// error: shared_updates_value.kl:7:21: note: `bump` is given as a value here, so klc can't tell where it is called: it may be after `critical` ends
+// error: = help: use the atomic operation: `count.fetch_add(1);`

@@ -1,0 +1,34 @@
+// ST1: what grows a String is refused in a handler, as for a `[dyn]`.
+
+var NOTE: String = [];
+
+fn add(s: *String) {
+    s.push('t');
+    s.reserve(3);
+    s.insert(0, 'u');
+    s.extend_from_slice("v");
+}
+
+every 1 ms {
+    NOTE.push('t');
+    add(&NOTE);
+}
+
+fn main() {}
+
+// error: string_methods_handler.kl:6:5: error: `append` can't be used in an interrupt or `every` handler, or in code it calls
+// error: = note: the heap isn't safe there: under Linux it runs in a signal handler, where malloc isn't safe; on bare metal it interrupts the program, which may be inside malloc
+// error: string_methods_handler.kl:12:1: note: `add` is called from the `every` handler
+// error: string_methods_handler.kl:7:5: error: `reserve` can't be used in an interrupt or `every` handler, or in code it calls
+// error: = note: the heap isn't safe there: under Linux it runs in a signal handler, where malloc isn't safe; on bare metal it interrupts the program, which may be inside malloc
+// error: string_methods_handler.kl:12:1: note: `add` is called from the `every` handler
+// error: string_methods_handler.kl:8:5: error: `append` can't be used in an interrupt or `every` handler, or in code it calls
+// error: = note: the heap isn't safe there: under Linux it runs in a signal handler, where malloc isn't safe; on bare metal it interrupts the program, which may be inside malloc
+// error: string_methods_handler.kl:12:1: note: `add` is called from the `every` handler
+// error: string_methods_handler.kl:12:1: error: the `every` handler reaches `append` (the heap) in `slice.extend_from_slice`, klc's library
+// error: lib/slice.kl:309:9: note: it is here
+// error: = note: `slice.extend_from_slice` is called from `add`
+// error: = note: `add` is called from the `every` handler
+// error: = note: the heap isn't safe there: under Linux it runs in a signal handler, where malloc isn't safe; on bare metal it interrupts the program, which may be inside malloc
+// error: string_methods_handler.kl:13:5: error: `append` can't be used in an interrupt or `every` handler, or in code it calls
+// error: = note: the heap isn't safe there: under Linux it runs in a signal handler, where malloc isn't safe; on bare metal it interrupts the program, which may be inside malloc

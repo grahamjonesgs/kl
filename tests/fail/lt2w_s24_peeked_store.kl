@@ -2,6 +2,8 @@
 // LD670: a program stores an already-given writable item back into
 // `peeked` (main accepts the read-only twin, m30), keeps a child of it, and a
 // template clears the element. R5 must invalidate `c` at the for_each call.
+// (`peeked` is private to klc's iter since PF3; the rule is still worth its test.)
+// klc-env: KLC_OPEN_FIELDS=1
 fn main() {
     var v: [dyn][dyn]i64 = [];
     v.push([]); v[0].push(7); v.push([]);

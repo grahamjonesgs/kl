@@ -119,11 +119,11 @@ build/klc test --doc prog.kl                      # run the doc comments' exampl
 build/klc gen-board ../klaussCPU/MMIO_MAP.md lib/board.overrides > lib/board.kl
 ```
 
-**The Kl klc** (SH6h, SELF_HOSTING_PLAN §76). `bootstrap/build.sh` needs xz,
-python3 and the host clang, no Rust: it builds the compiler of the committed
-seed (`bootstrap/klc-seed.bc.xz`, LLVM bitcode of an earlier klc at both
-targets, with `bootstrap/SEED`), which builds this tree's compiler (klk/main.kl),
-which builds itself; the two must give the same IR at both targets (the
+**The Kl klc** (SH6h, SELF_HOSTING_PLAN §76). `bootstrap/build.sh` needs xz
+(or python3's lzma), python3 and the host clang, no Rust: it builds the compiler of the committed
+seed (`bootstrap/klc-seed.bc.xz`, LLVM bitcode of an earlier klc at each
+hosted target, with `bootstrap/SEED`), which builds this tree's compiler (klk/main.kl),
+which builds itself; the two must give the same IR at each target (the
 fixed point), and the second is installed as `build/klc`, with the tools
 (`fmt`, `doc`, `lsp`, `gen-board`, `test --doc`: klk/tools.kl) as
 `build/klc-tools` beside it. `klc fmt|doc|lsp|gen-board` and `klc test
@@ -141,11 +141,11 @@ on the board, the board's defaults. So link klc rather than copy it
 checkouts through the link's target); a copy needs klc-tools beside it and
 those variables.
 
-- **The seeds**: bootstrap/ holds seed 2 (RS, SELF_HOSTING_PLAN §117: klk with module parts); seed 1 is
-  in git at seed 2's source commit (the tags `seed-1`, `seed-2` name each seed's source commit).
+- **The seeds**: bootstrap/ holds seed 3 (RS3, SELF_HOSTING_PLAN §161: klk with `pub` fields); an older one is
+  in git at the next seed's source commit (the tags `seed-1`, `seed-2`, `seed-3` name each seed's).
   `bootstrap/build.sh --verify-seed` checks the chain in one command: seed 1 rebuilt by the Rust klc of its
-  commit (built by cargo at the tag), seed 2 by seed 1's chain at its commit, and seed 2 by itself; each
-  must be the committed module at both targets, as one LLVM's llvm-dis shows the two (so a newer LLVM than
+  commit (built by cargo at the tag), each later seed by the one before it, and the newest by itself; each
+  must be the committed module at each target it has, as one LLVM's llvm-dis shows the two (so a newer LLVM than
   the seed's still verifies it; SEED records the exact llvm-as builds, rustc and the klausscpu-llvm commit).
   `bootstrap/reseed.sh --with build/klc` makes a new seed when the compiler's source wants a
   language feature the seed's compiler lacks (one merge adds the feature,
@@ -885,8 +885,8 @@ with `fmt.print_bin(sw as u64, 16)`; tests/run/fmt_numbers.kl tests the rest.
 
 lib/text.kl, pure code on every target, allocating nothing. What it
 returns is a view of the str given (the one-input rule); a split keeps
-only a position (`pub struct Split { at, sep, done }`), and takes the str
-again at each step.
+only a position (`pub struct Split`, its fields the module's own), and
+takes the str again at each step.
 
 | Item | Gives |
 |---|---|
@@ -896,7 +896,7 @@ again at each step.
 | `text.trim(s)`, `trim_start(s)`, `trim_end(s)` | `s` without spaces, tabs, CRs and LFs at the ends |
 | `text.starts_with(s, p)`, `ends_with(s, p)`, `contains(s, p)` | bool |
 | `text.find_char(s, c: u8) -> Option<i64>`, `text.find(s, p) -> Option<i64>` | the first index, or `None` |
-| `text.split(sep: u8) -> Split`, `text.next(sp: *Split, s) -> Option<str>` | the next field between separators, empty ones included; `None` after the last (`sp.done` once it is given); also the method `sp.next(s)` |
+| `text.split(sep: u8) -> Split`, `text.next(sp: *Split, s) -> Option<str>` | the next field between separators, empty ones included; `None` after the last; also the method `sp.next(s)` |
 | `text.next_word(sp, s) -> Option<str>` | the next non-empty field, `None` when none is left; also `sp.next_word(s)` |
 | `text.is_space(c: u8) -> bool` | space, tab, CR or LF |
 
@@ -914,7 +914,7 @@ for secrets.
 
 | Item | Gives |
 |---|---|
-| `pub struct Rng { state: u64 }` | a generator (a value: a copy goes on from the same state) |
+| `pub struct Rng` (its state is private) | a generator (a value: a copy goes on from the same state) |
 | `random.seed(n: u64) -> Rng` | a generator seeded with `n` |
 | `random.next(r: *Rng) -> u64` | the next 64 bits; `rng.next()`, `rng.below(n)` and `rng.range(lo, hi)` are these as methods |
 | `random.below(r, n: u64) -> u64` | 0 to `n` - 1, by rejection: no modulo bias (`n` 0 panics) |
@@ -1055,12 +1055,17 @@ other side's last write. That includes reading or writing an element
 (`ring[i] += 1` is a volatile load and store), copying a whole array (a
 volatile memcpy), `for x in ring` (which copies first) and each test of a
 `wait until`.
-- A shared variable is an integer, bool or C-like enum, or a fixed array
-  of them: values that one load or store reads or writes whole (each
-  element of an array is accessed on its own, so a whole-array copy can
-  see a handler's update half done: copy it inside `critical`).
-- It can't be pointed to (`&ticks`) or sliced (`ring[..]`): accesses
-  through a pointer or slice wouldn't be volatile. Copy it into a local.
+- A shared variable is an integer, f64, bool or C-like enum, which one load
+  or store reads or writes whole; or a fixed array of them (each element is
+  accessed on its own, so a whole-array copy could see a handler's update
+  half done: it must be inside `critical`); or a struct, tuple or enum with
+  values, or an array of those, none with an owner, a view, a function or a
+  `Drop` in it (R2). A struct takes several loads, so the main program uses
+  one, or a field of one, only inside `critical`; its copy is an ordinary
+  memcpy there.
+- It can be pointed to (`&ticks`), sliced (`ring[..]`) or lent to a method
+  only inside `critical` and in handlers, and the view must be finished
+  with before the `critical` ends. Elsewhere, copy it into a local.
 - A whole-array copy is a loop of volatile loads and stores of the element
   type, never a memcpy, which may copy bytes and tear an element.
 - **Shadowed registers** are shared state too (the compiler's copy). In a
@@ -1082,10 +1087,24 @@ value it names or reads from a top-level variable):
   other's writes. A `var` only handlers use (`pattern` above) and `let`
   constants are fine. (Taking a variable's address, or slicing a global
   array, counts as writing it.) The message names both uses.
+- **No lost updates or half-done arrays in the main program** (R1):
+  outside `critical` it can't update (`x += e`, `x = e` with `e` reading
+  `x`) a `shared` variable a handler writes, nor copy a whole shared array
+  a handler writes, nor assign one a handler uses. An atomic operation or
+  `critical` does it. The guide's chapter 19 lists what this doesn't catch.
 - **No waiting where nothing can run**: a `wait until` on shared
   variables in a function called from a handler or inside `critical`, or
   in a program with no handler at all, could never end.
 - **No INT_MASK writes** in a handler (below).
+
+**`shared queue events: [16]Event;`** is a queue between handlers and the
+main program: `events.push(e)` (false when full: `e` is dropped and counted
+in `events.lost`), `events.pop()` (an `Option`), `events.len`, and
+`wait events`, which sleeps until there is one (`within 100 ms`: an
+`Option`, or `else { ... }`, as `wait change`'s). Both sides may push and pop;
+each operation runs in a `critical` of its own outside a handler. The code
+is lib/queue.kl, loaded only for a program that declares a queue (about 130
+bytes on bare metal for the first).
 
 **`interrupt Dev.source { ... }`** is an interrupt handler, for bare metal
 (`--target klausscpu-none`) only. Under Linux the kernel owns every source
@@ -1554,7 +1573,7 @@ the program's file, the one given to klc, is the root. The guide's chapter
 
 ```
 // shapes.kl                                  // main.kl
-pub struct Rect { w: i64, h: i64 }            use shapes;
+pub struct Rect { pub w: i64, pub h: i64 }    use shapes;
 pub enum Kind { Tall, Wide }                  use shapes.{area};
 pub let MAX: i64 = 100;
                                               fn main() {
@@ -1569,16 +1588,22 @@ fn mul(a: i64, b: i64) -> i64 { a * b }               shapes.Kind.Wide => {}
 
 - **Finding modules**: `use NAME;` takes NAME.kl in the directory of the
   file that says it, else klc's built-in library lib/NAME.kl (a built-in
-  library finds only built-in ones); both is an error naming both. Modules
+  library finds only built-in ones); both is an error naming both. `use
+  geo.shapes;` takes geo/shapes.kl from there (its items are `shapes.x`),
+  `use super.util;` util.kl one folder up, and `as` gives a module another
+  name in the file; none of these ever finds a library. Modules
   may use modules, not in a cycle (the error names it); each is read and
   compiled once, however many use it, so its globals exist once. `klc
   build main.kl` reads every module it reaches: a program is still
   compiled whole, with the same commands and toolchain.
 - **Visibility**: items are private unless `pub`: `fn`, `struct`, `enum`,
-  top-level `let`, `var`, `shared var` (Kl has no type aliases). A pub
-  type's fields and variants are all visible, and a pub item can't show a
+  top-level `let`, `var`, `shared var` (Kl has no type aliases), and each
+  field of a struct or union (PF3, 2026-12-24): only its module names a
+  private field, in an access, a literal, a pattern or `offset_of`, so only
+  it writes a literal of such a struct. A pub enum's variants and values are
+  all visible, and a pub item can't show a
   private type of its module (in a pub function's parameters or result, a
-  pub struct's fields, a pub enum's values, a pub global's type). A
+  pub struct's `pub` fields, a pub enum's values, a pub global's type). A
   module's own items are visible in it unqualified; it can't see the
   program's items. A module can't take a built-in's name (`print`,
   `i64`, ...), as the program can't.
@@ -1659,8 +1684,8 @@ fn main() {                                  // klc run main.kl helpers.c
   klc's runtime uses (its `kl_` functions, `memcmp`); an extern and an
   export of one name is an error; an `export fn` can't take the name of a
   C library function the runtime calls (cabi.rs `RUNTIME_LIBC`: klrt.c's
-  undefined symbols, checked by tests/suite.rs, and memcpy, memmove,
-  memset), since the runtime's calls would reach it. Declarations of one C
+  undefined symbols, checked by tests/suite.rs, and memcpy, memmove, memset), nor of
+  one clang calls for klc's code (`bcmp`, `__sync_*`): those calls would reach it. Declarations of one C
   function agree when their calls pass the same: a raw pointer is any
   pointer, a 64-bit integer either signedness, an enum its tag. A module's
   `extern fn` may take a built-in function's name (called only qualified,
@@ -3180,7 +3205,8 @@ changes its IR (not its output): `Chain` fuses each side as Rust's does
   element across `push`, `extend` from an iterator viewing the array).
   Not in E: `with_capacity`, `reserve_exact`, `shrink_to_fit`, `drain`,
   `split_off`, `dedup`, `first`, `last`, `is_empty`, `contains`, an
-  `Extend` trait, `String`'s `push_str`/`pop`/`clear`.
+  `Extend` trait. A String has all of them too, as a `[dyn]u8` (ST1; no
+  `push_str`: `append(&s, t)`).
 - **Handlers**: `push`, `insert`, `extend`, `extend_from_slice`, `reserve`,
   `collect`, `partition` and `unzip` allocate and are refused in an
   interrupt or `every` handler (with the heap messages, naming the library
@@ -3379,9 +3405,11 @@ ssh root@board 'cd /data && tar xzf kl-native.tar.gz && sh kl-native/check.sh'
 
 ## klc on a Mac (Apple silicon)
 
-klc builds itself on a Mac (macOS 14 or later, Apple silicon) from a clean checkout, and makes
-programs for it (`arm64-macos`). It needs Apple's command-line tools (`xcode-select --install`: they
-have clang and python3) and nothing else; xz isn't needed.
+klc builds itself on a Mac (Apple silicon) from a clean checkout, and makes programs for it
+(`arm64-macos`). It needs Apple's command-line tools (`xcode-select --install`: they have clang and
+python3) and nothing else; xz isn't needed. It was tested on macOS 27.3 with Apple clang 21 (Xcode 27),
+and on no older version: an older clang may not read the seed's bitcode, and `bootstrap/build.sh` then
+says so (`clang --version` gives yours).
 
 ```
 bootstrap/build.sh                          # build/klc and build/klc-tools, from the seed (about 2 minutes)

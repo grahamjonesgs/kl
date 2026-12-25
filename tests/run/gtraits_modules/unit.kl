@@ -3,7 +3,7 @@
 use conv;
 use geo;
 
-pub struct Unit { n: i64 }
+pub struct Unit { pub n: i64 }
 
 impl conv.Scale<Unit> for geo.Pt {
     type Out = i64;

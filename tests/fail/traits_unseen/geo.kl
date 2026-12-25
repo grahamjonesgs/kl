@@ -1,1 +1,1 @@
-pub struct Point { x: i64, y: i64 }
+pub struct Point { pub x: i64, pub y: i64 }

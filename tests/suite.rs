@@ -25,7 +25,7 @@
 //!                    the UART output, which must then start with the
 //!                    expected stdout)
 //!   // klc-env: K=V  an environment variable of klc's own when it builds the
-//!                    test (a hidden switch: KLC_PRIVATE_FIELDS=1)
+//!                    test (a hidden switch: KLC_OPEN_FIELDS=1)
 //!   // flags: ARGS   extra klc options (e.g. --leak-check)
 //!   // c: FILE.c     a C file (next to the program) compiled and linked
 //!                    with it (`klc build prog.kl FILE.c`); C interop, F
@@ -1250,9 +1250,12 @@ fn runtime_host() -> Result<(), String> {
 /// the two programs; SELF_HOSTING_PLAN §150), for this machine's C ABI. (`abi.py --checked`, `-O 0`
 /// and `--seed N` are for a change of lower.kl's `c_sig`.)
 fn c_abi() -> Result<(), String> {
+    // (abi.py stops a compiler or a program that hangs.)
     let o = Command::new("python3").arg(crate::repo().join("tests/abi/abi.py")).args(["--klc", klc_path()]).output().map_err(|e| format!("can't run python3: {e}"))?;
     let out = show(&o.stdout);
-    if !o.status.success() || !out.contains(" scalars checked, 0 wrong") {
+    // Its last line: `N signatures, M scalars checked, 0 wrong`; about 2,300 and 126,000.
+    let counts: Vec<u64> = out.lines().last().unwrap_or("").split(|c: char| !c.is_ascii_digit()).filter_map(|w| w.parse().ok()).collect();
+    if !o.status.success() || !out.contains(" scalars checked, 0 wrong") || counts.len() != 3 || counts[0] < 2000 || counts[1] < 100_000 {
         return Err(format!("status {:?}\n{out}{}", o.status.code(), show(&o.stderr)));
     }
     Ok(())
@@ -1682,9 +1685,10 @@ fn runtime_symbols_reserved() -> Result<(), String> {
     }
     // The names klrt.c calls on macOS only (its `__APPLE__` parts; `nm -u` of its object there,
     // SELF_HOSTING_PLAN §152.2) are refused as exports at arm64-macos, the second list only in a
-    // program that loads the process family, and free at x86_64-linux.
+    // program that loads the process family, and free at x86_64-linux, with
+    // the family too (but for the two names lib/process.kl declares itself).
     {
-        let always = ["__error", "__stack_chk_fail", "__stack_chk_guard", "__stderrp", "__stdoutp", "_tlv_bootstrap", "bzero", "getpid", "mmap", "pthread_main_np", "pthread_threadid_np", "read"];
+        let always = ["__error", "__exp10", "__stack_chk_fail", "__stack_chk_guard", "__stderrp", "__stdoutp", "_tlv_bootstrap", "bzero", "getpid", "memset_pattern16", "mmap", "pthread_main_np", "pthread_threadid_np", "read"];
         let process = ["__chkstk_darwin", "_NSGetExecutablePath", "getppid", "kevent", "kqueue", "pthread_create", "pthread_detach", "pthread_sigmask", "realpath"];
         let body: String = always.iter().chain(&process).map(|s| format!("export fn {s}() {{}}\n")).collect::<String>() + "fn main() {}\n";
         let f = dir.join("exports-macos.kl");
@@ -1706,9 +1710,29 @@ fn runtime_symbols_reserved() -> Result<(), String> {
     // and compiler-rt's soft float on KlaussCPU), the undefined symbols of
     // f64 programs' objects at -O0 and -O2, can't be exported either.
     let root = crate::repo();
+    // (And a program of fills and of 10.0's `powf`, of which Apple's clang makes calls of its own:
+    // `memset_pattern16`, `__exp10`.)
+    let fills = dir.join("fills.kl");
+    let fill = |t: &str, v: &str| format!("fn fill_{t}(a: []{t}) {{ for i in 0..a.len {{ a[i] = {v}; }} }}\nexport fn use_{t}(p: *raw {t}, n: i64) {{ fill_{t}(unsafe {{ p[..n] as []{t} }}); }}\n");
+    let text = "struct Pair { a: i64, b: i64 }\n".to_string() + &fill("i16", "291") + &fill("i32", "19088743") + &fill("i64", "81985529216486895") + &fill("f64", "1.5") + &fill("Pair", "Pair { a: 7, b: 9 }")
+        + "export fn ten(x: f64) -> f64 { let t: f64 = 10.0; t.powf(x) }\nfn main() {}\n";
+    std::fs::write(&fills, text).unwrap();
+    let fills = fills.to_str().unwrap();
+    // (And one of comparisons and atomic operations: clang makes `bcmp` of `memcmp(..) == 0`, and
+    // KlaussCPU's atomic operations are calls of compiler-rt's `__sync_*`.)
+    let made = dir.join("made.kl");
+    let mut text = "shared var a1: u8 = 0;\nshared var a2: u16 = 0;\nshared var a4: u32 = 0;\nshared var a8: i64 = 0;\nexport fn same(a: *raw u8, b: *raw u8, n: i64) -> bool { unsafe { a[..n] as []u8 == b[..n] as []u8 } }\nfn main() {\n".to_string();
+    for v in ["a1", "a2", "a4", "a8"] {
+        for op in ["fetch_add", "fetch_sub", "fetch_and", "fetch_or", "fetch_xor", "fetch_nand", "fetch_min", "fetch_max", "swap"] {
+            text += &format!("    {v}.{op}(1);\n");
+        }
+        text += &format!("    match {v}.compare_exchange(1, 2) {{ _ => {{}} }}\n");
+    }
+    std::fs::write(&made, text + "}\n").unwrap();
+    let made = made.to_str().unwrap();
     let mut fsyms: Vec<String> = Vec::new();
-    for prog in ["tests/run/float_methods.kl", "tests/run/float_exact.kl", "tests/run/float_basics.kl", "examples/sensor_maths.kl"] {
-        for (target, cc, triple) in [(HOST_TARGET, PathBuf::from("clang"), if cfg!(target_os = "macos") { "arm64-apple-macosx14" } else { "x86_64-unknown-linux-gnu" }), ("klausscpu-none", bin.join("clang"), "klausscpu-unknown-elf")] {
+    for prog in [fills, made, "tests/run/float_methods.kl", "tests/run/float_exact.kl", "tests/run/float_basics.kl", "examples/sensor_maths.kl"] {
+        for (target, cc, triple) in [(HOST_TARGET, PathBuf::from("clang"), if cfg!(target_os = "macos") { "arm64-apple-macosx14" } else { "x86_64-unknown-linux-gnu" }), ("klausscpu-linux", bin.join("clang"), "klausscpu-unknown-linux-musl"), ("klausscpu-none", bin.join("clang"), "klausscpu-unknown-elf")] {
             if target != HOST_TARGET && !cc.exists() {
                 continue;
             }
@@ -1717,7 +1741,7 @@ fn runtime_symbols_reserved() -> Result<(), String> {
             if !o.status.success() {
                 return Err(format!("klc build {prog} --target {target}:\n{}", show(&o.stderr)));
             }
-            for opt in ["-O0", "-O2"] {
+            for opt in ["-O0", "-O1", "-O2", "-O3"] {
                 let obj = dir.join("f.o");
                 let o = Command::new(&cc).arg(format!("--target={triple}")).args([opt, "-c", "-x", "ir"]).arg(&ll).arg("-o").arg(&obj).output().map_err(|e| format!("can't run {}: {e}", cc.display()))?;
                 if !o.status.success() {
@@ -1735,13 +1759,19 @@ fn runtime_symbols_reserved() -> Result<(), String> {
     if !fsyms.iter().any(|s| s == "sin") || !(cfg!(target_os = "macos") || fsyms.iter().any(|s| s == "floor")) {
         return Err(format!("the f64 programs' objects don't call libm: {fsyms:?}"));
     }
+    if !cfg!(target_os = "macos") && !fsyms.iter().any(|s| s == "bcmp") || bin.join("clang").exists() && fsyms.iter().filter(|s| s.starts_with("__sync_")).count() < 30 {
+        return Err(format!("the program of comparisons and atomics doesn't call bcmp and __sync_*: {fsyms:?}"));
+    }
+    if cfg!(target_os = "macos") && !["memset_pattern16", "__exp10"].iter().all(|n| fsyms.iter().any(|s| s == n)) {
+        return Err(format!("the program of fills doesn't call memset_pattern16 and __exp10: {fsyms:?}"));
+    }
     let prog: String = fsyms.iter().map(|s| format!("export fn {s}() {{}}\n")).collect::<String>() + "fn main() {}\n";
     std::fs::write(&f, prog).unwrap();
     let o = klc(&["build", f.to_str().unwrap(), "--emit-ll", "-o", "-", "--target", HOST_TARGET]);
     let err = show(&o.stderr);
     let missed: Vec<&String> = fsyms.iter().filter(|s| !err.contains(&format!("error: `{s}` is"))).collect();
     if o.status.code() != Some(1) || !missed.is_empty() {
-        return Err(format!("export fns of the functions klc's f64 code calls {missed:?} aren't rejected:\n{err}"));
+        return Err(format!("export fns of the functions clang calls for klc's code {missed:?} aren't rejected:\n{err}"));
     }
     Ok(())
 }
@@ -1834,6 +1864,17 @@ fn klc_test_cli(baremetal: bool) -> Result<(), String> {
     expect("--filter matching nothing", run("modules", &["main.kl", "--filter", "nope"]), "no test matches: no test's name contains `nope` (of 4)\n0 passed, 0 failed\n", 1);
     expect("--filter --exact", run("modules", &["main.kl", "--filter", "doubles", "--exact"]), "ok    doubles\n1 passed, 0 failed\n", 0);
     expect("--filter --exact, a part of a name", run("modules", &["main.kl", "--filter", "double", "--exact"]), "no test matches: no test's name is `double` (of 4)\n0 passed, 0 failed\n", 1);
+    // Modules in folders (SELF_HOSTING_PLAN §149): their tests' names, and a program of tests in a
+    // folder of its own, using the others by `super.`.
+    let square = "geo/shapes.kl:12:5: assertion failed: left == right)\n        left: 9\n       right: 8\n";
+    expect("folders/main.kl", run("folders", &["main.kl"]), &format!("ok    whole\nok    geo.shapes.squares\nFAIL  geo.shapes.panics_here ({square}2 passed, 1 failed\n"), 1);
+    expect("folders/main.kl --filter", run("folders", &["main.kl", "--filter", "geo.shapes.sq"]), "ok    geo.shapes.squares\n1 passed, 0 failed\n", 0);
+    expect(
+        "folders/tests/t.kl",
+        run("folders", &["tests/t.kl"]),
+        &format!("ok    from_below\nok    super.geo.shapes.squares\nFAIL  super.geo.shapes.panics_here ({square}ok    more.more_is_four\n3 passed, 1 failed\n"),
+        1,
+    );
     // Every way to fail: a panic, `assert_eq`, an `Err`, an exit status,
     // the time limit; and the arguments after `--`.
     let failing = "\
@@ -1938,6 +1979,20 @@ FAIL  spins (baremetal.kl:14:9: timed out after 1 s)
     if problems.is_empty() { Ok(()) } else { Err(problems.join("\n")) }
 }
 
+/// A program directory's files into `to`, and its folders' (modules in folders), but `main.kl`.
+fn copy_modules(from: &Path, to: &Path) {
+    std::fs::create_dir_all(to).unwrap();
+    for f in std::fs::read_dir(from).unwrap() {
+        let f = f.unwrap().path();
+        let t = to.join(f.file_name().unwrap());
+        if f.is_dir() {
+            copy_modules(&f, &t);
+        } else if f.file_name().is_some_and(|n| n != "main.kl") {
+            std::fs::copy(&f, t).unwrap();
+        }
+    }
+}
+
 /// A file of tests (`// klc-test: NAME.kl`, the guide's ```` ```kl
 /// test=NAME.kl ````): copied as NAME.kl, with its directory's modules,
 /// and run with `klc test NAME.kl` there; its output and status checked.
@@ -1947,12 +2002,7 @@ fn klc_test_file(path: &Path, name: &str, out_dir: &Path) -> Result<(), String> 
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();
     if path.file_name().is_some_and(|f| f == "main.kl") {
-        for f in std::fs::read_dir(path.parent().unwrap()).unwrap() {
-            let f = f.unwrap().path();
-            if f.file_name().is_some_and(|n| n != "main.kl") {
-                std::fs::copy(&f, d.join(f.file_name().unwrap())).unwrap();
-            }
-        }
+        copy_modules(path.parent().unwrap(), &d);
     }
     std::fs::copy(path, d.join(name)).unwrap();
     let o = Command::new(KLC).arg("test").arg(name).args(&exp.flags).current_dir(&d).stdin(std::process::Stdio::null()).output().expect("klc runs");
@@ -1994,24 +2044,24 @@ fn library_tests(out_dir: &Path) -> Result<(), String> {
             }
         }
     }
-    // PF1: the library is one crate, so with private fields on, a library's own file opened as
+    // PF1: the library is one crate, so though fields are private, a library's own file opened as
     // the program (`own_library`) still names the other libraries' private fields: klc says the
-    // same as without. (lib/prelude.kl isn't one that `use` can name.)
+    // same as with them open. (lib/prelude.kl isn't one that `use` can name.)
     for p in kl_files(&lib, &None) {
         if stem(&p) == "prelude" {
             continue;
         }
-        let [off, on] = [false, true].map(|on| {
+        let [closed, open] = [false, true].map(|open| {
             let mut cmd = Command::new(KLC);
-            cmd.arg("check").arg(&p).env_remove("KLC_PRIVATE_FIELDS").stdin(std::process::Stdio::null());
-            if on {
-                cmd.env("KLC_PRIVATE_FIELDS", "1");
+            cmd.arg("check").arg(&p).env_remove("KLC_OPEN_FIELDS").stdin(std::process::Stdio::null());
+            if open {
+                cmd.env("KLC_OPEN_FIELDS", "1");
             }
             let o = cmd.output().expect("klc runs");
             (o.status.code(), show(&o.stderr))
         });
-        if off != on {
-            problems.push(format!("klc check {}: with KLC_PRIVATE_FIELDS=1 {on:?}, without {off:?}", p.display()));
+        if closed != open {
+            problems.push(format!("klc check {}: with KLC_OPEN_FIELDS=1 {open:?}, without {closed:?}", p.display()));
         }
     }
     if ran < 4 {
@@ -2854,6 +2904,8 @@ fn main() {
         let d2 = d.clone();
         jobs.push(("debug: lldb on a program of modules (tests/debug/modules)".into(), Box::new(move || debug::lldb_modules(&d2))));
         let d2 = d.clone();
+        jobs.push(("debug: lldb on modules in folders (tests/debug/folders)".into(), Box::new(move || debug::lldb_folders(&d2))));
+        let d2 = d.clone();
         jobs.push(("debug: lldb on methods (tests/debug/methods)".into(), Box::new(move || debug::lldb_methods(&d2))));
         let d2 = d.clone();
         jobs.push(("debug: lldb at a function's name, its parameters stored (tests/debug/entry)".into(), Box::new(move || debug::lldb_entry(&d2, false))));
@@ -2909,6 +2961,14 @@ fn main() {
     }
     if filter.as_ref().is_none_or(|f| "lsp".contains(f.as_str())) {
         jobs.push(("klc lsp: a scripted session (tests/lsp/sample.kl)".into(), Box::new(lsp::session)));
+    }
+    if filter.as_ref().is_none_or(|f| "lsp folders".contains(f.as_str())) {
+        jobs.push(("klc lsp: rename in a project of folders (no .git)".into(), Box::new(lsp::folders_apart)));
+        jobs.push(("klc lsp: rename from folders side by side (no .git)".into(), Box::new(lsp::folders_layouts)));
+        jobs.push(("klc lsp: folders: rename in every folder that uses it".into(), Box::new(lsp::folders_users)));
+        jobs.push(("klc lsp: folders: how far a rename looks".into(), Box::new(lsp::folders_search)));
+        jobs.push(("klc lsp: folders: completion of a use's path, a file added and moved".into(), Box::new(lsp::folders_paths)));
+        jobs.push(("klc lsp: folders: a document's names after another's".into(), Box::new(lsp::respelt_alone)));
     }
     // The Rust klc's lsp_tests.rs, ported (h2).
     if filter.as_ref().is_none_or(|f| "lsp unit".contains(f.as_str())) {
@@ -2984,6 +3044,8 @@ fn main() {
         jobs.push(("klc doc: klc's libraries, the built-ins and the board's registers".into(), Box::new(move || doc::library_pages(&d))));
         let d = out_dir.clone();
         jobs.push(("klc doc: a program's names stay its own; modules named index and builtins".into(), Box::new(move || doc::names(&d))));
+        let d = out_dir.clone();
+        jobs.push(("klc doc: a program with folders".into(), Box::new(move || doc::folders(&d))));
         let d = out_dir.clone();
         jobs.push(("klc doc: klc test --doc (the sample, failures, the libraries)".into(), Box::new(move || doc::doc_tests(&d))));
         let mut all = Vec::new();

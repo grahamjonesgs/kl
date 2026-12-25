@@ -1,0 +1,19 @@
+// ST1: a view of a String's text can't outlive a method that changes it,
+// nor can an argument change the String the method is called on.
+
+fn main() {
+    var s = format("ab");
+    let v: str = s;
+    s.push('c');
+    print(v, "\n");
+    s.insert(0, { s.clear(); 'x' });
+}
+
+// error: string_methods_loans.kl:7:5: error: cannot append to `s` while a read-only view of `s[..]` is in use
+// error: string_methods_loans.kl:6:18: note: the view is taken here
+// error: string_methods_loans.kl:8:11: note: and used here, later
+// error: = note: growing, freeing, moving or replacing an owner can move what it holds elsewhere, and the view would point at freed memory; finish with the view first (or take it again afterwards), or keep an index instead of a view
+// error: string_methods_loans.kl:9:19: error: cannot lend a writable view of `s` to this call while a view of `s` is in use
+// error: string_methods_loans.kl:9:5: note: the view is taken here
+// error: string_methods_loans.kl:9:5: note: and used here, later
+// error: = note: while a view is in use, nothing else may write what it views (and nothing may read what a writable view views); finish with the view first, keep an index instead of a view, or copy the value out

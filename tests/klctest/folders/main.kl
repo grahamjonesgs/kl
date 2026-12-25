@@ -1,0 +1,10 @@
+// The tests of modules in folders (SELF_HOSTING_PLAN §149): `geo.shapes.squares`. tests/t.kl, the
+// program's tests in a folder of their own, uses them by `super.`.
+use geo.shapes;
+use util;
+
+test fn whole() {
+    assert_eq(shapes.square(util.two()), 4);
+}
+
+fn main() {}

@@ -217,31 +217,34 @@ same
 == fmt docs/guide/05-structs-arrays-slices-strings.md:51
 same
 
-== fmt docs/guide/05-structs-arrays-slices-strings.md:524
+== fmt docs/guide/05-structs-arrays-slices-strings.md:517
 same
 
-== fmt docs/guide/05-structs-arrays-slices-strings.md:552
+== fmt docs/guide/05-structs-arrays-slices-strings.md:557
 same
 
-== fmt docs/guide/05-structs-arrays-slices-strings.md:593
+== fmt docs/guide/05-structs-arrays-slices-strings.md:585
 same
 
-== fmt docs/guide/05-structs-arrays-slices-strings.md:617
+== fmt docs/guide/05-structs-arrays-slices-strings.md:626
 same
 
-== fmt docs/guide/05-structs-arrays-slices-strings.md:658
+== fmt docs/guide/05-structs-arrays-slices-strings.md:650
 same
 
 == fmt docs/guide/05-structs-arrays-slices-strings.md:67
 same
 
-== fmt docs/guide/05-structs-arrays-slices-strings.md:682
+== fmt docs/guide/05-structs-arrays-slices-strings.md:691
 same
 
-== fmt docs/guide/05-structs-arrays-slices-strings.md:710
+== fmt docs/guide/05-structs-arrays-slices-strings.md:715
 same
 
-== fmt docs/guide/05-structs-arrays-slices-strings.md:735
+== fmt docs/guide/05-structs-arrays-slices-strings.md:743
+same
+
+== fmt docs/guide/05-structs-arrays-slices-strings.md:768
 same
 
 == fmt docs/guide/05-structs-arrays-slices-strings.md:88
@@ -796,85 +799,115 @@ same
 == fmt docs/guide/12-operators-and-conversions.md:958
 same
 
-== fmt docs/guide/13-modules.md:112
-same
-
-== fmt docs/guide/13-modules.md:124
+== fmt docs/guide/13-modules.md:114
 same
 
 == fmt docs/guide/13-modules.md:13
 same
 
-== fmt docs/guide/13-modules.md:164
+== fmt docs/guide/13-modules.md:135
 same
 
-== fmt docs/guide/13-modules.md:173
+== fmt docs/guide/13-modules.md:154
 same
 
-== fmt docs/guide/13-modules.md:181
+== fmt docs/guide/13-modules.md:162
+same
+
+== fmt docs/guide/13-modules.md:206
+same
+
+== fmt docs/guide/13-modules.md:218
+same
+
+== fmt docs/guide/13-modules.md:258
 same
 
 == fmt docs/guide/13-modules.md:267
 same
 
-== fmt docs/guide/13-modules.md:301
+== fmt docs/guide/13-modules.md:275
 same
 
-== fmt docs/guide/13-modules.md:329
+== fmt docs/guide/13-modules.md:315
 same
 
-== fmt docs/guide/13-modules.md:372
+== fmt docs/guide/13-modules.md:321
+same
+
+== fmt docs/guide/13-modules.md:334
+same
+
+== fmt docs/guide/13-modules.md:341
+same
+
+== fmt docs/guide/13-modules.md:384
+same
+
+== fmt docs/guide/13-modules.md:388
 same
 
 == fmt docs/guide/13-modules.md:40
 same
 
-== fmt docs/guide/13-modules.md:423
+== fmt docs/guide/13-modules.md:459
 same
 
-== fmt docs/guide/13-modules.md:443
+== fmt docs/guide/13-modules.md:493
 same
 
-== fmt docs/guide/13-modules.md:456
+== fmt docs/guide/13-modules.md:521
 same
 
-== fmt docs/guide/13-modules.md:475
+== fmt docs/guide/13-modules.md:564
 same
 
-== fmt docs/guide/13-modules.md:481
+== fmt docs/guide/13-modules.md:615
 same
 
-== fmt docs/guide/13-modules.md:485
+== fmt docs/guide/13-modules.md:635
 same
 
-== fmt docs/guide/13-modules.md:530
-same
-
-== fmt docs/guide/13-modules.md:560
-same
-
-== fmt docs/guide/13-modules.md:643
-same
-
-== fmt docs/guide/13-modules.md:654
+== fmt docs/guide/13-modules.md:648
 same
 
 == fmt docs/guide/13-modules.md:667
 same
 
-== fmt docs/guide/13-modules.md:701
+== fmt docs/guide/13-modules.md:673
 same
 
-== fmt docs/guide/13-modules.md:707
+== fmt docs/guide/13-modules.md:677
 same
 
-== fmt docs/guide/13-modules.md:713
+== fmt docs/guide/13-modules.md:722
 same
 
-== fmt docs/guide/13-modules.md:90
+== fmt docs/guide/13-modules.md:752
 same
 
-== fmt docs/guide/13-modules.md:94
+== fmt docs/guide/13-modules.md:836
+same
+
+== fmt docs/guide/13-modules.md:847
+same
+
+== fmt docs/guide/13-modules.md:860
+same
+
+== fmt docs/guide/13-modules.md:894
+same
+
+== fmt docs/guide/13-modules.md:900
+same
+
+== fmt docs/guide/13-modules.md:906
+same
+
+== fmt docs/guide/13-modules.md:91
+same
+
+== fmt docs/guide/13-modules.md:95
 same
 
 == fmt docs/guide/14-programs-on-linux.md:145
@@ -988,7 +1021,7 @@ same
 == fmt docs/guide/16-calling-c.md:84
 same
 
-== fmt docs/guide/16-calling-c.md:897
+== fmt docs/guide/16-calling-c.md:899
 same
 
 == fmt docs/guide/17-talking-to-the-hardware.md:115
@@ -1072,67 +1105,85 @@ same
 == fmt docs/guide/18-bare-metal.md:85
 same
 
-== fmt docs/guide/19-interrupts-and-time.md:137
+== fmt docs/guide/19-interrupts-and-time.md:1013
 same
 
-== fmt docs/guide/19-interrupts-and-time.md:171
+== fmt docs/guide/19-interrupts-and-time.md:1075
+same
+
+== fmt docs/guide/19-interrupts-and-time.md:1116
+same
+
+== fmt docs/guide/19-interrupts-and-time.md:139
 same
 
 == fmt docs/guide/19-interrupts-and-time.md:18
 same
 
-== fmt docs/guide/19-interrupts-and-time.md:241
+== fmt docs/guide/19-interrupts-and-time.md:206
 same
 
-== fmt docs/guide/19-interrupts-and-time.md:260
+== fmt docs/guide/19-interrupts-and-time.md:239
 same
 
-== fmt docs/guide/19-interrupts-and-time.md:284
+== fmt docs/guide/19-interrupts-and-time.md:278
 same
 
-== fmt docs/guide/19-interrupts-and-time.md:314
+== fmt docs/guide/19-interrupts-and-time.md:319
 same
 
-== fmt docs/guide/19-interrupts-and-time.md:339
+== fmt docs/guide/19-interrupts-and-time.md:410
 same
 
-== fmt docs/guide/19-interrupts-and-time.md:370
+== fmt docs/guide/19-interrupts-and-time.md:443
 same
 
-== fmt docs/guide/19-interrupts-and-time.md:415
+== fmt docs/guide/19-interrupts-and-time.md:462
 same
 
-== fmt docs/guide/19-interrupts-and-time.md:454
+== fmt docs/guide/19-interrupts-and-time.md:524
 same
 
-== fmt docs/guide/19-interrupts-and-time.md:492
+== fmt docs/guide/19-interrupts-and-time.md:543
 same
 
-== fmt docs/guide/19-interrupts-and-time.md:523
+== fmt docs/guide/19-interrupts-and-time.md:567
 same
 
-== fmt docs/guide/19-interrupts-and-time.md:550
+== fmt docs/guide/19-interrupts-and-time.md:597
 same
 
-== fmt docs/guide/19-interrupts-and-time.md:588
+== fmt docs/guide/19-interrupts-and-time.md:622
 same
 
-== fmt docs/guide/19-interrupts-and-time.md:657
+== fmt docs/guide/19-interrupts-and-time.md:653
 same
 
 == fmt docs/guide/19-interrupts-and-time.md:698
 same
 
-== fmt docs/guide/19-interrupts-and-time.md:730
+== fmt docs/guide/19-interrupts-and-time.md:737
 same
 
-== fmt docs/guide/19-interrupts-and-time.md:78
+== fmt docs/guide/19-interrupts-and-time.md:775
 same
 
-== fmt docs/guide/19-interrupts-and-time.md:792
+== fmt docs/guide/19-interrupts-and-time.md:80
+same
+
+== fmt docs/guide/19-interrupts-and-time.md:806
 same
 
 == fmt docs/guide/19-interrupts-and-time.md:833
+same
+
+== fmt docs/guide/19-interrupts-and-time.md:871
+same
+
+== fmt docs/guide/19-interrupts-and-time.md:940
+same
+
+== fmt docs/guide/19-interrupts-and-time.md:981
 same
 
 == fmt docs/guide/20-a-worked-project.md:124
@@ -1147,10 +1198,10 @@ same
 == fmt docs/guide/21-reference.md:10
 same
 
-== fmt docs/guide/21-reference.md:1300
+== fmt docs/guide/21-reference.md:1313
 same
 
-== fmt docs/guide/21-reference.md:1553
+== fmt docs/guide/21-reference.md:1568
 status 1
 err| klc fmt: <stdin> has syntax errors; it is left as it is
 err| <stdin>:22:21: error: comparison operators cannot be chained (`<` after `<`); use parentheses
@@ -1242,6 +1293,9 @@ same
 same
 
 == fmt examples/atomic_ticks.kl
+same
+
+== fmt examples/debounce.kl
 same
 
 == fmt examples/display_art.kl
@@ -1584,6 +1638,9 @@ same
 same
 
 == fmt klk/plainargs.kl
+same
+
+== fmt klk/races.kl
 same
 
 == fmt klk/recviews.kl
@@ -2246,6 +2303,9 @@ same
 == fmt lib/process.kl
 same
 
+== fmt lib/queue.kl
+same
+
 == fmt lib/random.kl
 same
 
@@ -2292,6 +2352,12 @@ same
 same
 
 == fmt tests/debug/float/main.kl
+same
+
+== fmt tests/debug/folders/geo/shapes.kl
+same
+
+== fmt tests/debug/folders/main.kl
 same
 
 == fmt tests/debug/generics/geo.kl
@@ -2373,6 +2439,12 @@ same
 same
 
 == fmt tests/doc/parts/z.kl
+same
+
+== fmt tests/doc/private/main.kl
+same
+
+== fmt tests/doc/private/shapes.kl
 same
 
 == fmt tests/doc/sample/main.kl
@@ -2823,6 +2895,9 @@ same
 == fmt tests/fail/ffi_names.kl
 same
 
+== fmt tests/fail/ffi_names_clang.kl
+same
+
 == fmt tests/fail/ffi_option.kl
 same
 
@@ -2901,6 +2976,203 @@ err|   |                    ^^^
 err| 2 errors found
 
 == fmt tests/fail/fn_value_errors.kl
+same
+
+== fmt tests/fail/folders_clash/geo/maths.kl
+same
+
+== fmt tests/fail/folders_clash/geo/shapes.kl
+same
+
+== fmt tests/fail/folders_clash/geo/util.kl
+same
+
+== fmt tests/fail/folders_clash/main.kl
+same
+
+== fmt tests/fail/folders_clash/net/util.kl
+same
+
+== fmt tests/fail/folders_clash/util.kl
+same
+
+== fmt tests/fail/folders_cycle/b.kl
+same
+
+== fmt tests/fail/folders_cycle/geo/a.kl
+same
+
+== fmt tests/fail/folders_cycle/geo/back.kl
+same
+
+== fmt tests/fail/folders_cycle/main.kl
+same
+
+== fmt tests/fail/folders_fields/geo/inner.kl
+same
+
+== fmt tests/fail/folders_fields/geo/more.kl
+same
+
+== fmt tests/fail/folders_fields/geo/shapes.kl
+same
+
+== fmt tests/fail/folders_fields/main.kl
+same
+
+== fmt tests/fail/folders_fixes/flat.kl
+same
+
+== fmt tests/fail/folders_fixes/geo/m.kl
+same
+
+== fmt tests/fail/folders_fixes/main.kl
+same
+
+== fmt tests/fail/folders_fixes/net/m.kl
+same
+
+== fmt tests/fail/folders_header/geo/shapes.kl
+same
+
+== fmt tests/fail/folders_header/geo_shapes.kl
+same
+
+== fmt tests/fail/folders_header/main.kl
+same
+
+== fmt tests/fail/folders_library/geo/a.kl
+same
+
+== fmt tests/fail/folders_library/geo/b.kl
+same
+
+== fmt tests/fail/folders_library/main.kl
+same
+
+== fmt tests/fail/folders_library/os.kl
+same
+
+== fmt tests/fail/folders_library2/geo/a.kl
+same
+
+== fmt tests/fail/folders_library2/geo/b.kl
+same
+
+== fmt tests/fail/folders_library2/hash.kl
+same
+
+== fmt tests/fail/folders_library2/main.kl
+same
+
+== fmt tests/fail/folders_library2/os.kl
+same
+
+== fmt tests/fail/folders_link/geo/a.kl
+same
+
+== fmt tests/fail/folders_link/geo/b.kl
+same
+
+== fmt tests/fail/folders_link/main.kl
+same
+
+== fmt tests/fail/folders_private/geo/maths.kl
+same
+
+== fmt tests/fail/folders_private/geo/shapes.kl
+same
+
+== fmt tests/fail/folders_private/geo/show.kl
+same
+
+== fmt tests/fail/folders_private/geo/traits.kl
+same
+
+== fmt tests/fail/folders_private/main.kl
+status 1
+err| klc fmt: <stdin> has syntax errors; it is left as it is
+err| <stdin>:20:6: error: methods of `sh.Rect` can only be defined in module `sh`
+err| 20 | impl sh.Rect {
+err|    |      ^^^^^^^
+err|   = note: an `impl` block must be in the same module as its type, so a type's methods are all in one place
+err|   = help: write a function here that takes a `sh.Rect`, or add the method in module `sh`
+err| 1 error found
+
+== fmt tests/fail/folders_pubfields/geo/shapes.kl
+same
+
+== fmt tests/fail/folders_pubfields/main.kl
+same
+
+== fmt tests/fail/folders_pubfields/net/m.kl
+same
+
+== fmt tests/fail/folders_queue/main.kl
+same
+
+== fmt tests/fail/folders_queue/net/rx.kl
+same
+
+== fmt tests/fail/folders_shared/main.kl
+same
+
+== fmt tests/fail/folders_shared/net/rx.kl
+same
+
+== fmt tests/fail/folders_syntax.kl
+status 1
+err| klc fmt: <stdin> has syntax errors; it is left as it is
+err| <stdin>:3:9: error: `super.` can only start a module's path
+err| 3 | use geo.super.shapes;
+err|   |         ^^^^^
+err|   = note: `super.` goes up one folder from this file's, so no folder can be called `super`
+err| <stdin>:4:23: error: `as` can't follow a list of names
+err| 4 | use geo.shapes.{Rect} as sh;
+err|   |                       ^^^^^
+err|   = help: name the module in a `use` of its own: `use geo.shapes as sh;`
+err| <stdin>:5:19: error: a module can't be named `self`
+err| 5 | use geo.shapes as self;
+err|   |                   ^^^^
+err|   = help: pick another name: `use geo.shapes as other;`
+err| <stdin>:6:16: error: expected `{` and the names to bring in
+err| 6 | use geo.shapes.*;
+err|   |                ^
+err|   = note: write `use geo.shapes.{a, b};` to use a module's items without `shapes.` (there are no glob imports)
+err| <stdin>:7:11: error: expected a module name after `super.`
+err| 7 | use super.;
+err|   |           ^
+err|   = note: `super.` goes up one folder: `use super.util;` is the file util.kl there
+err| <stdin>:8:19: error: a module can't be named `super`
+err| 8 | use geo.shapes as super;
+err|   |                   ^^^^^
+err|   = help: pick another name: `use geo.shapes as other;`
+err| <stdin>:10:1: error: expected a module name after `super.`
+err| 10 | test fn t() {}
+err|    | ^^^^
+err|   = note: `super.` goes up one folder: `use super.util;` is the file util.kl there
+err| <stdin>:11:13: error: expected `;`, found `fn`
+err| 11 | use geo.Rect
+err|    |             ^
+err|   = note: `use geo.Rect;` is the module `geo/Rect.kl`; to bring in an item of module `geo`: `use geo.{Rect};`
+err| <stdin>:13:18: error: expected the module's name in this file, found `;`
+err| 13 | use geo.shapes as;
+err|    |                  ^
+err| 9 errors found
+
+== fmt tests/fail/folders_unknown/geo/shapes.kl
+same
+
+== fmt tests/fail/folders_unknown/geo/shapes_more.kl
+same
+
+== fmt tests/fail/folders_unknown/main.kl
+same
+
+== fmt tests/fail/folders_unknown/net/sender.kl
+same
+
+== fmt tests/fail/folders_unknown/util.kl
 same
 
 == fmt tests/fail/format_handler.kl
@@ -6163,6 +6435,9 @@ same
 == fmt tests/fail/os_baremetal.kl
 same
 
+== fmt tests/fail/os_command_fields.kl
+same
+
 == fmt tests/fail/os_file_let.kl
 same
 
@@ -6406,6 +6681,69 @@ err| 10 errors found
 
 == fmt tests/fail/process_baremetal.kl
 same
+
+== fmt tests/fail/queue_decls.kl
+same
+
+== fmt tests/fail/queue_init.kl
+status 1
+err| klc fmt: <stdin> has syntax errors; it is left as it is
+err| <stdin>:2:23: error: a queue takes no initial value: it starts empty
+err| 2 | shared queue a: [4]u8 = [0; 4];
+err|   |                       ^^^^^^^^
+err| 1 error found
+
+== fmt tests/fail/queue_no_handler.kl
+same
+
+== fmt tests/fail/queue_no_length.kl
+status 1
+err| klc fmt: <stdin> has syntax errors; it is left as it is
+err| <stdin>:2:15: error: expected `:`, and how many of what the queue holds (`[16]Event`), found `;`
+err| 2 | shared queue a;
+err|   |               ^
+err| 1 error found
+
+== fmt tests/fail/queue_no_push.kl
+same
+
+== fmt tests/fail/queue_other_waits.kl
+same
+
+== fmt tests/fail/queue_uses.kl
+same
+
+== fmt tests/fail/queue_wait_calls.kl
+same
+
+== fmt tests/fail/queue_wait_never.kl
+same
+
+== fmt tests/fail/queue_within.kl
+same
+
+== fmt tests/fail/queue_within_calls.kl
+same
+
+== fmt tests/fail/queue_within_named.kl
+same
+
+== fmt tests/fail/queue_within_syntax.kl
+status 1
+err| klc fmt: <stdin> has syntax errors; it is left as it is
+err| <stdin>:9:20: error: `else` after a `wait` needs a timeout before it
+err| 9 |     let a = wait q else { return };
+err|   |                    ^^^^
+err|   = note: write `wait QUEUE within N ms else { ... }`; without `within` the wait has no end
+err| <stdin>:10:28: error: expected `ms` or `s` (the timeout's unit), found `;`
+err| 10 |     let b = wait q within 5;
+err|    |                            ^
+err| <stdin>:11:19: error: this `else` is the `wait`'s, so the let-else has none
+err| 11 |     let Some(c) = wait q within 5 ms else { return };
+err|    |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+err|   = note: a `wait ... within` takes the `else` after it as what to do on a timeout
+err|   = help: put the wait in parentheses: `let Some(v) = (wait Q within T ms) else { ... };`
+err| 3 errors found
 
 == fmt tests/fail/quick_errors.kl
 same
@@ -6714,6 +7052,15 @@ same
 same
 
 == fmt tests/fail/review_holes.kl
+same
+
+== fmt tests/fail/self_qualified/g.kl
+same
+
+== fmt tests/fail/self_qualified/geo.kl
+same
+
+== fmt tests/fail/self_qualified/main.kl
 same
 
 == fmt tests/fail/sh2c2b_pip/main.kl
@@ -7076,7 +7423,70 @@ same
 == fmt tests/fail/sh6s3_trait_default_closure.kl
 same
 
+== fmt tests/fail/shared_alone.kl
+same
+
+== fmt tests/fail/shared_arrays.kl
+same
+
+== fmt tests/fail/shared_borrow.kl
+same
+
 == fmt tests/fail/shared_errors.kl
+same
+
+== fmt tests/fail/shared_owners.kl
+same
+
+== fmt tests/fail/shared_parts.kl
+same
+
+== fmt tests/fail/shared_structs.kl
+same
+
+== fmt tests/fail/shared_updates.kl
+same
+
+== fmt tests/fail/shared_updates_drops.kl
+same
+
+== fmt tests/fail/shared_updates_drops_handler.kl
+same
+
+== fmt tests/fail/shared_updates_fixes.kl
+same
+
+== fmt tests/fail/shared_updates_folders/geo/shapes.kl
+same
+
+== fmt tests/fail/shared_updates_folders/main.kl
+same
+
+== fmt tests/fail/shared_updates_folders/net/shapes.kl
+same
+
+== fmt tests/fail/shared_updates_given.kl
+same
+
+== fmt tests/fail/shared_updates_long.kl
+same
+
+== fmt tests/fail/shared_updates_may.kl
+same
+
+== fmt tests/fail/shared_updates_reach.kl
+same
+
+== fmt tests/fail/shared_updates_store.kl
+same
+
+== fmt tests/fail/shared_updates_value.kl
+same
+
+== fmt tests/fail/shared_updates_values.kl
+same
+
+== fmt tests/fail/shared_views_escape.kl
 same
 
 == fmt tests/fail/size_behind_ptr.kl
@@ -7095,6 +7505,15 @@ same
 same
 
 == fmt tests/fail/static_view_user.kl
+same
+
+== fmt tests/fail/string_methods_fail.kl
+same
+
+== fmt tests/fail/string_methods_handler.kl
+same
+
+== fmt tests/fail/string_methods_loans.kl
 same
 
 == fmt tests/fail/struct_errors.kl
@@ -7346,6 +7765,7 @@ err| klc fmt: <stdin> has syntax errors; it is left as it is
 err| <stdin>:4:13: error: character literal must be one byte (ASCII)
 err| 4 |     let c = 'é';
 err|   |             ^^
+err|   = help: text holds it as its UTF-8 bytes: `"é"`, or `append(&s, "é")` to add it to a String
 err| <stdin>:5:5: error: unexpected character `é`
 err| 5 |     é
 err|   |     ^
@@ -8267,6 +8687,15 @@ err| 3 errors found
 == fmt tests/fail/wait_equal_critical.kl
 same
 
+== fmt tests/fail/wait_in_drop.kl
+same
+
+== fmt tests/fail/wait_in_drop_alone.kl
+same
+
+== fmt tests/fail/wait_in_drop_handler.kl
+same
+
 == fmt tests/fail/wait_no_handler.kl
 same
 
@@ -8315,6 +8744,12 @@ same
 == fmt tests/hw/cpu_tlb.kl
 same
 
+== fmt tests/hw/debounce.kl
+same
+
+== fmt tests/hw/debounce_board.kl
+same
+
 == fmt tests/hw/dyn_cycles.kl
 same
 
@@ -8342,6 +8777,24 @@ same
 == fmt tests/hw/irq_ack_shadowed.kl
 same
 
+== fmt tests/hw/irq_every_order.kl
+same
+
+== fmt tests/hw/irq_queue.kl
+same
+
+== fmt tests/hw/irq_queue_closure_pop.kl
+same
+
+== fmt tests/hw/irq_queue_closure_push.kl
+same
+
+== fmt tests/hw/irq_queue_no_timer.kl
+same
+
+== fmt tests/hw/irq_queue_within.kl
+same
+
 == fmt tests/hw/irq_shadowed.kl
 same
 
@@ -8349,6 +8802,9 @@ same
 same
 
 == fmt tests/hw/irq_shared_copy.kl
+same
+
+== fmt tests/hw/irq_shared_structs.kl
 same
 
 == fmt tests/hw/lint_klc_warnings_hw.kl
@@ -8423,6 +8879,9 @@ same
 == fmt tests/hw/wait_change_timing.kl
 same
 
+== fmt tests/hw/wait_names.kl
+same
+
 == fmt tests/hw/wait_option.kl
 same
 
@@ -8451,6 +8910,21 @@ same
 same
 
 == fmt tests/klctest/failing.kl
+same
+
+== fmt tests/klctest/folders/geo/shapes.kl
+same
+
+== fmt tests/klctest/folders/main.kl
+same
+
+== fmt tests/klctest/folders/tests/more.kl
+same
+
+== fmt tests/klctest/folders/tests/t.kl
+same
+
+== fmt tests/klctest/folders/util.kl
 same
 
 == fmt tests/klctest/modules/main.kl
@@ -8511,6 +8985,24 @@ same
 same
 
 == fmt tests/lint/fix_fallback.kl
+same
+
+== fmt tests/lint/folders/geo/far.kl
+same
+
+== fmt tests/lint/folders/geo/idle.kl
+same
+
+== fmt tests/lint/folders/geo/other.kl
+same
+
+== fmt tests/lint/folders/geo/used.kl
+same
+
+== fmt tests/lint/folders/main.kl
+same
+
+== fmt tests/lint/folders/up.kl
 same
 
 == fmt tests/lint/if_same_then_else.kl
@@ -8786,6 +9278,36 @@ same
 == fmt tests/lsp/fixes_x/main.kl
 same
 
+== fmt tests/lsp/folders/beside.kl
+same
+
+== fmt tests/lsp/folders/geo/inner.kl
+same
+
+== fmt tests/lsp/folders/geo/shapes.kl
+same
+
+== fmt tests/lsp/folders/main.kl
+same
+
+== fmt tests/lsp/folders/util.kl
+same
+
+== fmt tests/lsp/folders_fields/geo/shapes.kl
+same
+
+== fmt tests/lsp/folders_fields/main.kl
+same
+
+== fmt tests/lsp/folders_fields/util.kl
+same
+
+== fmt tests/lsp/generic_fields/geo.kl
+same
+
+== fmt tests/lsp/generic_fields/main.kl
+same
+
 == fmt tests/lsp/generics/main.kl
 same
 
@@ -8832,6 +9354,27 @@ same
 same
 
 == fmt tests/lsp/mods/shapes.kl
+same
+
+== fmt tests/lsp/private_fields/geo.kl
+same
+
+== fmt tests/lsp/private_fields/geo_more.kl
+same
+
+== fmt tests/lsp/private_fields/main.kl
+same
+
+== fmt tests/lsp/private_fields_names/geo.kl
+same
+
+== fmt tests/lsp/private_fields_names/main.kl
+same
+
+== fmt tests/lsp/private_fields_types/geo.kl
+same
+
+== fmt tests/lsp/private_fields_types/main.kl
 same
 
 == fmt tests/lsp/rename/main.kl
@@ -9645,6 +10188,12 @@ same
 == fmt tests/run/every_several.kl
 same
 
+== fmt tests/run/every_threads_one/main.kl
+same
+
+== fmt tests/run/every_threads_several/main.kl
+same
+
 == fmt tests/run/exit_code.kl
 same
 
@@ -9667,6 +10216,9 @@ same
 same
 
 == fmt tests/run/ffi_atomic/main.kl
+same
+
+== fmt tests/run/ffi_bcmp.kl
 same
 
 == fmt tests/run/ffi_checked/main.kl
@@ -9793,6 +10345,75 @@ same
 same
 
 == fmt tests/run/fn_values.kl
+same
+
+== fmt tests/run/folders/geo/maths.kl
+same
+
+== fmt tests/run/folders/geo/shapes.kl
+same
+
+== fmt tests/run/folders/geo/shapes_more.kl
+same
+
+== fmt tests/run/folders/geo/solid/cube.kl
+same
+
+== fmt tests/run/folders/geo/util.kl
+same
+
+== fmt tests/run/folders/main.kl
+same
+
+== fmt tests/run/folders/maths.kl
+same
+
+== fmt tests/run/folders/net/util.kl
+same
+
+== fmt tests/run/folders/util.kl
+same
+
+== fmt tests/run/folders_ffi/geo/cside.kl
+same
+
+== fmt tests/run/folders_ffi/main.kl
+same
+
+== fmt tests/run/folders_fields/geo/more.kl
+same
+
+== fmt tests/run/folders_fields/geo/shapes.kl
+same
+
+== fmt tests/run/folders_fields/main.kl
+same
+
+== fmt tests/run/folders_names/geo.kl
+same
+
+== fmt tests/run/folders_names/geo/shapes.kl
+same
+
+== fmt tests/run/folders_names/geo_shapes.kl
+same
+
+== fmt tests/run/folders_names/main.kl
+same
+
+== fmt tests/run/folders_names/shapes.kl
+same
+
+== fmt tests/run/folders_queue/dev/queue.kl
+same
+
+== fmt tests/run/folders_queue/main.kl
+same
+
+== fmt tests/run/folders_queue/net/queue/ring.kl
+same
+
+== fmt tests/run/folders_queue/net/rx.kl
 same
 
 == fmt tests/run/for_loops.kl
@@ -11637,6 +12258,21 @@ same
 == fmt tests/run/private_fields_methods/main.kl
 same
 
+== fmt tests/run/queue.kl
+same
+
+== fmt tests/run/queue_module/main.kl
+same
+
+== fmt tests/run/queue_module/queue.kl
+same
+
+== fmt tests/run/queue_module/rx.kl
+same
+
+== fmt tests/run/queue_within.kl
+same
+
 == fmt tests/run/r9h_reads_ok.kl
 same
 
@@ -11727,6 +12363,12 @@ same
 == fmt tests/run/scopes.kl
 same
 
+== fmt tests/run/self_qualified/geo.kl
+same
+
+== fmt tests/run/self_qualified/main.kl
+same
+
 == fmt tests/run/sh2d3_try_into_generic.kl
 same
 
@@ -11752,6 +12394,18 @@ same
 same
 
 == fmt tests/run/sh6s3_qualified_len.kl
+same
+
+== fmt tests/run/shared_structs.kl
+same
+
+== fmt tests/run/shared_updates.kl
+same
+
+== fmt tests/run/shared_updates_fine.kl
+same
+
+== fmt tests/run/shared_updates_test.kl
 same
 
 == fmt tests/run/sieve.kl
@@ -11782,6 +12436,12 @@ same
 same
 
 == fmt tests/run/string_builder.kl
+same
+
+== fmt tests/run/string_methods.kl
+same
+
+== fmt tests/run/string_methods_handler.kl
 same
 
 == fmt tests/run/string_order.kl

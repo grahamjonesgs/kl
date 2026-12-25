@@ -1,0 +1,14 @@
+// `wait q within T` with the timer unmasked but without a handler: the
+// timer doesn't end a WAIT then, so the time is polled (the review of HQ2, m2).
+use board;
+shared queue q: [4]u8;
+interrupt Timer.blitter { q.push(1); }
+fn main() {
+    Timer.mask.timer = 1;
+    let s = Timer.clock_ms;
+    let r = wait q within 30 ms;
+    print(r, " after ", Timer.clock_ms - s, "\n");
+}
+
+// targets: baremetal
+// out: None after 30

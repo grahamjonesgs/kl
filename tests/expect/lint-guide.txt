@@ -156,28 +156,31 @@ status 0
 == lint guide/guide-05-structs-arrays-slices-strings-L5.kl
 status 0
 
-== lint guide/guide-05-structs-arrays-slices-strings-L524.kl
+== lint guide/guide-05-structs-arrays-slices-strings-L517.kl
 status 0
 
-== lint guide/guide-05-structs-arrays-slices-strings-L552.kl
+== lint guide/guide-05-structs-arrays-slices-strings-L557.kl
 status 0
 
-== lint guide/guide-05-structs-arrays-slices-strings-L593.kl
+== lint guide/guide-05-structs-arrays-slices-strings-L585.kl
 status 0
 
-== lint guide/guide-05-structs-arrays-slices-strings-L617.kl
+== lint guide/guide-05-structs-arrays-slices-strings-L626.kl
 status 0
 
-== lint guide/guide-05-structs-arrays-slices-strings-L658.kl
+== lint guide/guide-05-structs-arrays-slices-strings-L650.kl
 status 0
 
 == lint guide/guide-05-structs-arrays-slices-strings-L67.kl
 status 0
 
-== lint guide/guide-05-structs-arrays-slices-strings-L710.kl
+== lint guide/guide-05-structs-arrays-slices-strings-L691.kl
 status 0
 
-== lint guide/guide-05-structs-arrays-slices-strings-L735.kl
+== lint guide/guide-05-structs-arrays-slices-strings-L743.kl
+status 0
+
+== lint guide/guide-05-structs-arrays-slices-strings-L768.kl
 status 0
 
 == lint guide/guide-05-structs-arrays-slices-strings-L88.kl
@@ -596,34 +599,40 @@ status 0
 == lint guide/guide-12-operators-and-conversions-L958.kl
 status 0
 
-== lint guide/guide-13-modules-L124/main.kl
+== lint guide/guide-13-modules-L135/main.kl
 status 0
 
-== lint guide/guide-13-modules-L181/main.kl
+== lint guide/guide-13-modules-L218/main.kl
 status 0
 
-== lint guide/guide-13-modules-L267.kl
+== lint guide/guide-13-modules-L275/main.kl
 status 0
 
-== lint guide/guide-13-modules-L301.kl
-status 0
-
-== lint guide/guide-13-modules-L329.kl
-status 0
-
-== lint guide/guide-13-modules-L372.kl
+== lint guide/guide-13-modules-L341/main.kl
 status 0
 
 == lint guide/guide-13-modules-L40/main.kl
 status 0
 
-== lint guide/guide-13-modules-L456/main.kl
+== lint guide/guide-13-modules-L459.kl
 status 0
 
-== lint guide/guide-13-modules-L560/main.kl
+== lint guide/guide-13-modules-L493.kl
 status 0
 
-== lint guide/guide-13-modules-L667/main.kl
+== lint guide/guide-13-modules-L521.kl
+status 0
+
+== lint guide/guide-13-modules-L564.kl
+status 0
+
+== lint guide/guide-13-modules-L648/main.kl
+status 0
+
+== lint guide/guide-13-modules-L752/main.kl
+status 0
+
+== lint guide/guide-13-modules-L860/main.kl
 status 0
 
 == lint guide/guide-14-programs-on-linux-L145.kl
@@ -722,7 +731,7 @@ status 0
 == lint guide/guide-16-calling-c-L84/main.kl
 status 0
 
-== lint guide/guide-16-calling-c-L897/main.kl
+== lint guide/guide-16-calling-c-L899/main.kl
 status 0
 
 == lint guide/guide-17-talking-to-the-hardware-L115.kl
@@ -793,40 +802,49 @@ status 0
 == lint guide/guide-18-bare-metal-L85.kl
 status 0
 
-== lint guide/guide-19-interrupts-and-time-L171.kl
+== lint guide/guide-19-interrupts-and-time-L1013.kl
+status 0
+
+== lint guide/guide-19-interrupts-and-time-L1075.kl
+status 0
+
+== lint guide/guide-19-interrupts-and-time-L139.kl
 status 0
 
 == lint guide/guide-19-interrupts-and-time-L18.kl
 status 0
 
-== lint guide/guide-19-interrupts-and-time-L370.kl
+== lint guide/guide-19-interrupts-and-time-L206.kl
 status 0
 
-== lint guide/guide-19-interrupts-and-time-L415.kl
+== lint guide/guide-19-interrupts-and-time-L278.kl
 status 0
 
-== lint guide/guide-19-interrupts-and-time-L454.kl
+== lint guide/guide-19-interrupts-and-time-L410.kl
 status 0
 
-== lint guide/guide-19-interrupts-and-time-L492.kl
+== lint guide/guide-19-interrupts-and-time-L653.kl
 status 0
 
-== lint guide/guide-19-interrupts-and-time-L523.kl
+== lint guide/guide-19-interrupts-and-time-L698.kl
 status 0
 
-== lint guide/guide-19-interrupts-and-time-L588.kl
+== lint guide/guide-19-interrupts-and-time-L737.kl
 status 0
 
-== lint guide/guide-19-interrupts-and-time-L657.kl
+== lint guide/guide-19-interrupts-and-time-L775.kl
 status 0
 
-== lint guide/guide-19-interrupts-and-time-L730.kl
+== lint guide/guide-19-interrupts-and-time-L80.kl
 status 0
 
-== lint guide/guide-19-interrupts-and-time-L78.kl
+== lint guide/guide-19-interrupts-and-time-L806.kl
 status 0
 
-== lint guide/guide-19-interrupts-and-time-L792.kl
+== lint guide/guide-19-interrupts-and-time-L871.kl
+status 0
+
+== lint guide/guide-19-interrupts-and-time-L940.kl
 status 0
 
 == lint guide/guide-20-a-worked-project-L124.kl
@@ -841,7 +859,7 @@ status 0
 == lint guide/guide-21-reference-L10.kl
 status 0
 
-== lint guide/guide-21-reference-L1300.kl
+== lint guide/guide-21-reference-L1313.kl
 status 0
 
 == lint guide/guide-22-editing-and-debugging-L550.kl

@@ -30,6 +30,7 @@
 #ifndef KL_BAREMETAL
 #include <errno.h>
 #include <fcntl.h>
+#include <pthread.h>
 #include <signal.h>
 #include <sys/time.h>
 #include <time.h>
@@ -39,6 +40,7 @@
 #include <limits.h>
 #include <poll.h>
 #include <spawn.h>
+#include <sys/select.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
 #endif
@@ -63,7 +65,6 @@
 #define sig_host(s) (s)
 #else
 #include <mach-o/dyld.h>
-#include <pthread.h>
 #include <sys/event.h>
 
 /* (macOS's CLOCK_MONOTONIC goes on while the machine sleeps, and has steps
@@ -592,7 +593,8 @@ _Noreturn void kl_panic_tag(int64_t tag, int64_t tag_signed, const char *name,
  *   off, without taking it (CPU_ARCHITECTURE.md §12, §13.1).
  * - Hosted: the `every` timer's SIGALRM is blocked and unblocked with
  *   sigprocmask, and sigsuspend waits; without an `every` there is nothing
- *   to turn off (the calls do nothing).
+ *   to turn off (the calls do nothing). Both act on the calling thread,
+ *   the program's own, where every_signal runs the handlers.
  */
 #ifdef KL_BAREMETAL
 int64_t kl_irq_disable(void)
@@ -612,7 +614,50 @@ void kl_irq_wait(int64_t on)
 	if (on)
 		__asm__ volatile("wait" ::: "memory");
 }
+
+/* `wait QUEUE within T` (lib/queue.kl). kl_irq_deadline gives the moment T
+ * (`scale` ms each) from now, INT64_MAX for never. kl_irq_wait_until, called
+ * with interrupts off, gives 0 when it has come; else it sleeps until an
+ * interrupt or that moment, or returns early, and gives 1: the caller looks
+ * again.
+ * - Bare metal: CLOCK_MS. WAIT has no timeout, so it is used only while the
+ *   timer is sure to interrupt before the moment; the last tick is polled,
+ *   and so is all of it when the timer is masked.
+ * - Hosted: HOST_CLOCK in ns, and pselect, which lets SIGALRM in and sleeps
+ *   in one step. */
+#define BM_CLOCK_MS (*(volatile uint64_t *)0xF00F0040u)
+#define BM_INT_MASK (*(volatile uint64_t *)0xF00F0000u)
+#define BM_INT_VEC0 (*(volatile uint64_t *)0xF00F0010u)
+#define BM_TIMER_PERIOD (*(volatile uint64_t *)0xF00F0030u)
+#define BM_TIMER_COUNT (*(volatile uint64_t *)0xF00F0038u)
+
+int64_t kl_irq_deadline(int64_t t, int64_t t_signed, int64_t scale)
+{
+	if (t_signed && t < 0)
+		t = 0;
+	uint64_t now = BM_CLOCK_MS;
+	if ((uint64_t)t > (INT64_MAX - now) / (uint64_t)scale)
+		return INT64_MAX;
+	return (int64_t)(now + (uint64_t)t * (uint64_t)scale);
+}
+
+int64_t kl_irq_wait_until(int64_t until)
+{
+	int64_t left = until - (int64_t)BM_CLOCK_MS;
+	if (left <= 0)
+		return 0;
+	/* (A source without a handler, its vector 0, doesn't end a WAIT.) */
+	if ((BM_INT_MASK & 1) && BM_INT_VEC0) {
+		/* (The clock's millisecond may be nearly over: one less.) */
+		uint64_t period = BM_TIMER_PERIOD, count = BM_TIMER_COUNT;
+		uint64_t tick = count < period ? period - count : 0;
+		if ((int64_t)(tick / 100000) + 2 <= left)
+			__asm__ volatile("wait" ::: "memory");
+	}
+	return 1;
+}
 #else
+static int64_t mono_ns(void);
 static void alarm_set(sigset_t *s)
 {
 	sigemptyset(s);
@@ -648,7 +693,34 @@ void kl_irq_wait(int64_t on)
 	sigsuspend(&cur); /* returns after the handler ran, SIGALRM blocked again */
 }
 
+int64_t kl_irq_deadline(int64_t t, int64_t t_signed, int64_t scale)
+{
+	if (t_signed && t < 0)
+		t = 0;
+	int64_t now = mono_ns(), unit = scale * 1000000;
+	if ((uint64_t)t > (uint64_t)(INT64_MAX - now) / (uint64_t)unit)
+		return INT64_MAX;
+	return now + t * unit;
+}
+
+int64_t kl_irq_wait_until(int64_t until)
+{
+	int64_t left = until - mono_ns();
+	if (left <= 0)
+		return 0;
+	sigset_t cur;
+	sigprocmask(SIG_SETMASK, NULL, &cur);
+	sigdelset(&cur, SIGALRM);
+	/* (macOS refuses a very long timeout.) */
+	int64_t s = left / 1000000000;
+	struct timespec ts = { s < 1000000 ? (time_t)s : 1000000, (long)(left % 1000000000) };
+	pselect(0, NULL, NULL, NULL, &ts, &cur);
+	return 1;
+}
+
 static void (*every_fn)(void);
+/* The program's own thread: the one that started the timer. */
+static pthread_t every_thread;
 
 /* Several `every` handlers (milestone Q2): their count, periods (ms),
  * bodies (in declaration order) and next deadlines (ns on HOST_CLOCK),
@@ -729,11 +801,21 @@ static void every_dispatch(void)
 }
 
 /* The `every` body runs in the signal handler. errno is the interrupted
- * code's: the body's system calls (write, ioctl) mustn't change it. */
+ * code's: the body's system calls (write, ioctl) mustn't change it.
+ * The timer signals the process, so with threads (linked C code's: Kl has
+ * none) the kernel may pick any that doesn't block SIGALRM, as it does
+ * while the program's own thread is in `critical` or has its mask set.
+ * There the body would run beside the program, and kl_irq_wait would sleep
+ * on: the signal is passed on to the program's thread, which takes it when
+ * it unblocks it. (pthread_kill and pthread_self are async-signal-safe.) */
 static void every_signal(int sig)
 {
-	(void)sig;
 	int e = errno;
+	if (pthread_self() != every_thread) {
+		pthread_kill(every_thread, sig);
+		errno = e;
+		return;
+	}
 	kl_in_handler = 1;
 	every_fn();
 	kl_in_handler = 0;
@@ -774,6 +856,7 @@ static void every_stop(void)
 void kl_every_start(int64_t ms, void (*body)(void))
 {
 	every_fn = body;
+	every_thread = pthread_self();
 	fflush(stdout);
 	kl_signals = 1;
 	atexit(every_stop);
@@ -815,6 +898,7 @@ void kl_every_start_several(int64_t n, const int64_t *ms, void (*const *bodies)(
 #endif
 	every_n = n;
 	every_fn = every_dispatch;
+	every_thread = pthread_self();
 	kl_signals = 1;
 	atexit(every_stop);
 	struct sigaction sa;

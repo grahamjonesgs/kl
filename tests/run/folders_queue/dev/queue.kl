@@ -1,0 +1,11 @@
+//! The program's own `queue`, in a folder.
+use super.net.rx as r;
+
+pub struct Ends { pub n: i64 }
+
+pub fn size() -> i64 { 7 }
+
+/// Takes one from the folder beside.
+pub fn grab() -> Option<r.Ev> { r.events.pop() }
+
+pub fn put(x: i64) -> i64 { x }

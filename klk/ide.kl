@@ -151,201 +151,203 @@ pub fn def_debug(o: *String, d: *const Def) {
 
 /// A name used (or declared) at `span`, and what it refers to.
 pub struct Use {
-    span: Span,
-    def: Def,
+    pub span: Span,
+    pub def: Def,
 }
 
 /// An expression checked, and its type.
 pub struct ExprRec {
-    span: Span,
-    ty: i64,
+    pub span: Span,
+    pub ty: i64,
 }
 
 /// A local variable as declared.
 pub struct Local {
-    name: String,
-    ty: i64,
+    pub name: String,
+    pub ty: i64,
     /// Its name where it is declared.
-    decl: Span,
+    pub decl: Span,
     /// `let`, `var`, `param`, `for` or `match`.
-    kind: String,
+    pub kind: String,
     /// Where the name can be used.
-    scope: Span,
+    pub scope: Span,
 }
 
 /// A type parameter and the type an instantiation gives it.
 pub struct ParamTy {
-    p: i64,
-    t: i64,
+    pub p: i64,
+    pub t: i64,
 }
 
 /// The type arguments each use of a generic item gives.
 pub struct InstRec {
-    span: Span,
-    targs: [dyn]ParamTy,
+    pub span: Span,
+    pub targs: [dyn]ParamTy,
 }
 
 /// What answers an operation for one of its values: the `impl` and its
 /// function (None for a derive).
 pub struct Answer {
-    imp: i64,
-    func: Option<i64>,
+    pub imp: i64,
+    pub func: Option<i64>,
 }
 
 pub struct OpRec {
-    span: Span,
-    answers: [dyn]Answer,
+    pub span: Span,
+    pub answers: [dyn]Answer,
 }
 
 /// A line for the hover at a span (`drops`, `notes`, `held`).
 pub struct TextRec {
-    span: Span,
-    text: String,
+    pub span: Span,
+    pub text: String,
 }
 
 /// An associated item's use: the `impl` giving it (if known), its type.
 pub struct AssocRec {
-    span: Span,
-    imp: Option<i64>,
-    ty: i64,
+    pub span: Span,
+    pub imp: Option<i64>,
+    pub ty: i64,
 }
 
 /// A call-only or result-only verdict (milestone J).
 pub struct Verdict {
-    f: i64,
-    p: i64,
-    call: bool,
-    why: Option<String>,
+    pub f: i64,
+    pub p: i64,
+    pub call: bool,
+    pub why: Option<String>,
 }
 
 /// V-a's verdict on a type parameter.
 pub struct ViewVerdict {
-    p: i64,
-    why: Option<String>,
+    pub p: i64,
+    pub why: Option<String>,
 }
 
 /// A call that sets a whole part (`top_level`, `enums`, `verdicts`, `view_verdicts`) or edits
 /// records (`unuse`, `reuse`, `retype`, `rescope`, `rekind`, `forget`): the report, what it was
 /// given, the lengths of `uses` and `locals` when it was made, and its site.
 pub struct Call {
-    what: String,
-    args: String,
-    uses: i64,
-    locals: i64,
-    site: String,
+    pub what: String,
+    pub args: String,
+    pub uses: i64,
+    pub locals: i64,
+    pub site: String,
 }
 
 /// What a function of an `impl` block is (milestone R; names.kl's method record), for hovers.
 pub struct SigMethod {
     /// klk's owner code (names.kl `owner_is_enum`, `owner_id`).
-    owner: i64,
-    name: String,
-    recv: Option<Recv>,
-    public: bool,
+    pub owner: i64,
+    pub name: String,
+    pub recv: Option<Recv>,
+    pub public: bool,
 }
 
 /// `TraitFn`: `Decl(trait, method)` or `Impl(impl, method)`.
 pub struct SigTraitFn {
-    decl: bool,
-    a: i64,
-    b: i64,
+    pub decl: bool,
+    pub a: i64,
+    pub b: i64,
 }
 
 /// `(Type, TraitInst)`.
 pub struct TyInstRec {
-    ty: i64,
-    inst: i64,
+    pub ty: i64,
+    pub inst: i64,
 }
 
 /// A function's signature, for hovers.
 pub struct Sig {
-    name: String,
-    param_names: [dyn]String,
-    params: [dyn]i64,
-    ret: i64,
-    span: Span,
-    abi: FnAbi,
-    unsafe_: bool,
-    method: Option<SigMethod>,
-    test: bool,
-    variadic: bool,
-    generics: [dyn]i64,
-    impl_generics: i64,
-    trait_fn: Option<SigTraitFn>,
-    recv: Option<Recv>,
-    wheres: [dyn]TyInstRec,
-    local_bounds: [dyn]TyInstRec,
-    regions: Option<FnRegions>,
+    pub name: String,
+    pub param_names: [dyn]String,
+    pub params: [dyn]i64,
+    pub ret: i64,
+    pub span: Span,
+    pub abi: FnAbi,
+    pub unsafe_: bool,
+    pub method: Option<SigMethod>,
+    pub test: bool,
+    pub variadic: bool,
+    pub generics: [dyn]i64,
+    pub impl_generics: i64,
+    pub trait_fn: Option<SigTraitFn>,
+    pub recv: Option<Recv>,
+    pub wheres: [dyn]TyInstRec,
+    pub local_bounds: [dyn]TyInstRec,
+    pub regions: Option<FnRegions>,
 }
 
 /// A top-level variable, for hovers.
 pub struct GlobalInfo {
-    name: String,
-    ty: Option<i64>,
-    mutable: bool,
-    shared: bool,
-    span: Span,
+    pub name: String,
+    pub ty: Option<i64>,
+    pub mutable: bool,
+    pub shared: bool,
+    /// Is it a `shared queue`? (Its type is then `(queue.Ends, [N]T)`.)
+    pub queue: bool,
+    pub span: Span,
     /// Its attributes as written (`#[align(64)]`).
-    attrs: [dyn]String,
-    extern_: bool,
+    pub attrs: [dyn]String,
+    pub extern_: bool,
 }
 
 /// What the checker reported, each record beside its site.
 pub struct Index {
     /// Recording: false makes every report a no-op.
-    on: bool,
+    pub on: bool,
     /// Each record's site key kept beside it (the `s_*` lists, `calls`):
     /// only `klc dump-ide` prints them, for the gates; the language server
     /// records without them (SH6e's review, MINOR 6).
     sites: bool,
-    uses: [dyn]Use,
-    s_uses: [dyn]String,
-    exprs: [dyn]ExprRec,
-    s_exprs: [dyn]String,
-    locals: [dyn]Local,
-    s_locals: [dyn]String,
-    insts: [dyn]InstRec,
-    s_insts: [dyn]String,
-    ops: [dyn]OpRec,
-    s_ops: [dyn]String,
-    drops: [dyn]TextRec,
-    s_drops: [dyn]String,
-    notes: [dyn]TextRec,
-    s_notes: [dyn]String,
-    assoc: [dyn]AssocRec,
-    s_assoc: [dyn]String,
-    held: [dyn]TextRec,
-    s_held: [dyn]String,
-    calls: [dyn]Call,
-    verdicts: [dyn]Verdict,
+    pub uses: [dyn]Use,
+    pub s_uses: [dyn]String,
+    pub exprs: [dyn]ExprRec,
+    pub s_exprs: [dyn]String,
+    pub locals: [dyn]Local,
+    pub s_locals: [dyn]String,
+    pub insts: [dyn]InstRec,
+    pub s_insts: [dyn]String,
+    pub ops: [dyn]OpRec,
+    pub s_ops: [dyn]String,
+    pub drops: [dyn]TextRec,
+    pub s_drops: [dyn]String,
+    pub notes: [dyn]TextRec,
+    pub s_notes: [dyn]String,
+    pub assoc: [dyn]AssocRec,
+    pub s_assoc: [dyn]String,
+    pub held: [dyn]TextRec,
+    pub s_held: [dyn]String,
+    pub calls: [dyn]Call,
+    pub verdicts: [dyn]Verdict,
     /// One per admitted parameter, in the map's order; sorted by parameter when printed
     /// (dumpide.kl).
-    view_verdicts: [dyn]ViewVerdict,
+    pub view_verdicts: [dyn]ViewVerdict,
     /// The top level, as the checker saw it (`top_level`): the type
     /// tables then (0 or 1), and again once every body is checked
     /// (`enums`: the instances and tuples the bodies made).
-    tys_top: [dyn]Tys,
-    tys_end: [dyn]Tys,
-    struct_spans: [dyn]Span,
-    enum_spans: [dyn]Span,
-    devices: [dyn]DeviceDef,
-    device_spans: [dyn]Span,
-    regs: [dyn]RegDef,
-    funcs: [dyn]Sig,
-    globals: [dyn]GlobalInfo,
+    pub tys_top: [dyn]Tys,
+    pub tys_end: [dyn]Tys,
+    pub struct_spans: [dyn]Span,
+    pub enum_spans: [dyn]Span,
+    pub devices: [dyn]DeviceDef,
+    pub device_spans: [dyn]Span,
+    pub regs: [dyn]RegDef,
+    pub funcs: [dyn]Sig,
+    pub globals: [dyn]GlobalInfo,
     /// The locals (by their names' spans where declared) a write needed declared `var`, and
     /// the methods' `self`s a write needed `var self` (`wrote`; L3, `klc lint`'s `needless_var`
     /// and `needless_var_self`). Not printed: `klc dump-ide` shows nothing of it.
-    wrote: [dyn]Span,
+    pub wrote: [dyn]Span,
     /// The locals and `self`s a `var self` method's receiver needed writable, with the method
     /// called (`wrote_call`; L3): needed only as long as the method takes `var self`. Not printed.
-    wrote_calls: [dyn]WroteCall,
+    pub wrote_calls: [dyn]WroteCall,
 }
 
 /// `Index.wrote_calls`' record: a declaration's name span and the method called on it.
 pub struct WroteCall {
-    decl: Span,
-    callee: i64,
+    pub decl: Span,
+    pub callee: i64,
 }
 
 impl Index {

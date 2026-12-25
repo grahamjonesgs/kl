@@ -1,7 +1,7 @@
 // Private fields (PF1, SELF_HOSTING_PLAN §148): a field private to another module isn't in the way
 // of a method of its name, so a library can add one without breaking its users. (With the check
 // off the `impl` is refused: "the trait's method would be hidden".)
-// klc-env: KLC_PRIVATE_FIELDS=1
+//
 // targets: x86
 use geo;
 

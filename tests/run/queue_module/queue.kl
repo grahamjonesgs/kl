@@ -1,0 +1,3 @@
+//! Not klc's lib/queue.kl.
+
+pub fn size() -> i64 { 7 }

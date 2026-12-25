@@ -1,0 +1,17 @@
+pub trait First {
+    type Item;
+    fn first(self) -> i64;
+}
+
+pub struct shapes { pub n: i64 }
+
+impl First for shapes {
+    type Item = u8;
+    fn first(self) -> i64 {
+        self.n
+    }
+}
+
+pub fn name() -> str {
+    "geo"
+}

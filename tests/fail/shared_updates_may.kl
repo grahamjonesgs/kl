@@ -1,0 +1,82 @@
+// R1: what a handler may run, but klc can't tell: a call through a trait
+// object of two types, a function named as a value. The messages say so.
+
+trait Shape {
+    fn touch(self);
+}
+
+struct A {
+    n: i64,
+}
+
+struct B {
+    n: i64,
+}
+
+shared var a: u32 = 0;
+shared var b: u32 = 0;
+shared var c: u32 = 0;
+shared var ring: [4]u32 = [0; 4];
+
+impl Shape for A {
+    fn touch(self) {
+        a += 1;
+    }
+}
+
+impl Shape for B {
+    fn touch(self) {
+        b += 1;
+        ring[0] = 1;
+    }
+}
+
+fn touch(s: *const dyn Shape) {
+    s.touch();
+}
+
+fn bump() {
+    c += 1;
+}
+
+fn other() {}
+
+every 1 ms {
+    let x = A { n: 1 };
+    touch(&x);
+    let fs = [bump, other];
+    fs[1]();
+}
+
+fn main() {
+    b += 1;
+    c += 1;
+    let r = ring;
+    ring = r;
+    let y = B { n: 1 };
+    critical {
+        touch(&y);
+    }
+}
+
+// error: shared_updates_may.kl:52:5: error: `b += 1` can lose an update: the `every` handler may write `b` too
+// error: shared_updates_may.kl:29:9: note: the handler may write it here
+// error: shared_updates_may.kl:35:5: note: `B.touch` may be called from `touch` here
+// error: shared_updates_may.kl:46:5: note: `touch` is called from the `every` handler here
+// error: = note: it is a read, a change and a write, and the handler can run in between
+// error: = help: use the atomic operation: `b.fetch_add(1);`
+// error: shared_updates_may.kl:53:5: error: `c += 1` can lose an update: the `every` handler may write `c` too
+// error: shared_updates_may.kl:39:5: note: the handler may write it here
+// error: shared_updates_may.kl:47:15: note: `bump` may be called from the `every` handler here
+// error: = note: it is a read, a change and a write, and the handler can run in between
+// error: = help: use the atomic operation: `c.fetch_add(1);`
+// error: shared_updates_may.kl:54:13: error: copying all of `ring` can see the handler's update half done: the `every` handler may write it
+// error: shared_updates_may.kl:30:9: note: the handler may write it here
+// error: shared_updates_may.kl:35:5: note: `B.touch` may be called from `touch` here
+// error: shared_updates_may.kl:46:5: note: `touch` is called from the `every` handler here
+// error: = help: copy it with the handler held off: `critical { ring }`, or read one element at a time
+// error: shared_updates_may.kl:55:5: error: writing all of `ring` can be seen half done: the `every` handler may use it
+// error: shared_updates_may.kl:30:9: note: the handler may use it here
+// error: shared_updates_may.kl:35:5: note: `B.touch` may be called from `touch` here
+// error: shared_updates_may.kl:46:5: note: `touch` is called from the `every` handler here
+// error: = help: write it with the handler held off: `critical { ring = r; }`, or write one element at a time

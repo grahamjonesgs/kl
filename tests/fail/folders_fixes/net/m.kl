@@ -1,0 +1,13 @@
+pub trait Side {
+    let N: i64;
+    type Item;
+    fn side(self) -> i64;
+}
+
+impl Side for i64 {
+    let N: i64 = 2;
+    type Item = u8;
+    fn side(self) -> i64 {
+        2
+    }
+}

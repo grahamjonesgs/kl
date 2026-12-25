@@ -115,7 +115,7 @@ n=2 3 0 0 true 200
   struct enum match as true false defer null const box unsafe` (`unsafe
   fn` too).
 - **Contextual words**, ordinary names elsewhere: `use pub device reg interrupt
-  shared every critical wait until change from within ms s ack at consuming trigger shadowed
+  shared queue every critical wait until change from within ms s ack at consuming trigger shadowed
   linux waitable R W RW bit bits`, `raw` after `*` or `[]` in a type,
   `dyn` in `[dyn]T` and before a trait's name in a type (a trait object;
   `dyn` followed by `where` is a type named `dyn`),
@@ -149,7 +149,7 @@ n=2 3 0 0 true 200
 | `[]T` | slice: pointer and length, a view |
 | `[]const T` | read-only slice: reads only; a `[]T` converts to it |
 | `[dyn]T` | growable array on the heap; an owner: moves |
-| `String` | growable string builder (`[dyn]u8` that formats); an owner: moves |
+| `String` | growable string builder (`[dyn]u8` that formats, with a `[dyn]u8`'s methods); bytes: Kl doesn't promise UTF-8; an owner: moves |
 | `*T` | pointer; `null`; a view |
 | `*const T` | read-only pointer; a `*T` converts to it |
 | `box T` | the owner of a `T` on the heap (`alloc(T)`); `null`; moves |
@@ -267,6 +267,7 @@ let|var pattern [: T] = e else { diverging };          (binds the pattern's name
 let|var pattern [: T] = e;  (a pattern that matches every value: `let (a, b) = pair;`)
 defer stmt;                 { block }                  critical { block }       unsafe { block }
 wait until cond;            wait change REG [from OLD] [within T ms|s [else { ... }]]   (no `else`: an Option)
+wait QUEUE [within T ms|s [else { ... }]]               (no `else`: an Option)
 ```
 
 Patterns, nesting to any depth: `_`, a name, an integer or character
@@ -310,9 +311,10 @@ also a labelled block (an unlabelled `break` never leaves a block).
 ## Items
 
 ```text
-fn name(a: T, ...) [-> R] { }            struct Name { f: T, ... }     (R may be `()`, or `!`: never returns)
+fn name(a: T, ...) [-> R] { }            struct Name { f: T, pub g: T, ... }     (R may be `()`, or `!`: never returns)
 enum Name [: int] { A, B = 3, C(T, U) }   let|var NAME [: T] = const;   (may use `let` constants)
 shared var NAME: T = const;               use NAME;   use NAME.{a, b};
+shared queue NAME: [N]T;
 pub fn ...   pub struct ...   pub enum ...   pub let|var ...   pub shared var ...   (visible to other modules)
 extern fn name(a: T, ...) [-> R];         export fn name(a: T, ...) [-> R] { }   (C interop; also pub)
 extern let|var NAME: T;                   (a C global: every use is `unsafe`; also pub)
@@ -798,7 +800,7 @@ an associated type.)
   after every trait's method of their name.
 - **Collecting, the vector and `rev`** (milestone E): `collect`,
   `partition`, `unzip` (chapter 12), `rev`, `next_back`, `nth_back`, `rfind`
-  and `rfold` (chapter 12), and a `[dyn]T`'s `push`, `pop`, `insert`,
+  and `rfold` (chapter 12), and a `[dyn]T`'s or String's `push`, `pop`, `insert`,
   `remove`, `swap_remove`, `truncate`, `clear`, `extend`,
   `extend_from_slice` and `reserve` (chapters 5 and 6; the table of built-in
   calls above). They are found after every method of the program's, so a
@@ -941,20 +943,31 @@ program's file is the root. Chapter 13.
 ```text
 use NAME;            NAME.kl next to this file, else klc's library lib/NAME.kl (both: an error, but a `cmp.kl` or `atomic.kl` wins)
 use NAME.{a, b};     also: NAME's pub items a and b, written unqualified here
+use DIR.NAME;        DIR/NAME.kl, from this file's directory; its items are NAME.x (`use DIR.NAME.{a};` too)
+use super.NAME;      NAME.kl one folder up (`super.super.`: two); only in front of the path
+use PATH as OTHER;   the module goes by OTHER in this file (not after a list)
 NAME.f(x)   NAME.CONST   NAME.Type   NAME.Type { f: v }   alloc(NAME.Type)   NAME.Enum.Variant
 part NAME;           in a module's file: NAME.kl next to it is a part of this module (in this order)
 part of MODULE;      first in a part's file: the module whose file lists it
 ```
 
 - Items are private unless `pub` (`fn`, `struct`, `enum`, top-level `let`,
-  `var`, `shared var`); a pub type's fields and variants are all visible;
-  a pub item's interface can't show a private type of its module.
+  `var`, `shared var`, and each field of a struct or union); a pub enum's
+  variants and values are all visible. A struct literal names every field, so
+  one with a private field is written only in its module; a pattern elsewhere
+  ends in `..`. A pub item's interface can't show a private type of its module.
 - A module sees its own items unqualified, the modules it uses, and the
   devices; not the program's items. Devices (and their interrupt sources)
   are global, in every module, unqualified.
 - `fn main`, `interrupt` and `every` only in the program's file (or one of
   its parts).
 - Modules may use modules, never in a cycle; each is compiled once.
+- A folder isn't a module: `use DIR;` is DIR.kl. A path with a folder never
+  names one of klc's libraries. Messages, debug information, tests and
+  documentation name a module by its path from the program's file:
+  `geo.shapes`, or `super.util` above it.
+- Two modules used in one file can't go by one name: give one another with
+  `as`.
 - A part's items are its module's: the same names, private ones too, the
   module's `use`s and its types' methods. A part has no `use` and no parts
   of its own, and can't be `use`d; given to klc (or open in the editor), a
@@ -1104,7 +1117,7 @@ free (dropping `b`)`).
 | `panic(msg)` | prints `panic at FILE:LINE:COL: msg` and exits with 101 |
 | `os.eprint(a, b, ...)` | as `print`, to stderr (`use os;`, Linux only; stdout's buffer is written first) |
 | `xs.len`, `xs.cap` | length and capacity (`i64`) |
-| `v.push(x)` | adds one value to a writable `[dyn]T`: `append(&v, x)` |
+| `v.push(x)` | adds one value to a writable `[dyn]T`: `append(&v, x)`. A String has this method and the next five rows' as a `[dyn]u8`, in bytes: `s.push('a')` adds `a`, where `append(&s, 'a')` adds `97` |
 | `v.pop()` | the last element out of a `[dyn]T`, as `Option<T>` |
 | `v.insert(i, x)`, `v.remove(i)`, `v.swap_remove(i)` | puts `x` at index `i` (`i <= len`); takes element `i` out, moving the later ones down (`i < len`); takes element `i` out and puts the last in its place. A bad index panics before anything changes, with Rust's message |
 | `v.truncate(n)`, `v.clear()` | drops the elements from index `n` on (all if `n <= 0`), in index order; drops them all. The room is kept |
@@ -1149,8 +1162,8 @@ klc build --lib lib.kl [a.c ...]       a static library for a C program: liblib.
   of one C function must agree as C does: a raw pointer is any pointer, a
   64-bit integer either signedness); not `main`, nor a name klc's runtime
   uses (its own `kl_` functions, `memcmp`); an `export fn` not the name of
-  a C library function the runtime calls (`malloc`, `write`, `memcpy`,
-  ...). A module's `extern fn` may take a built-in's name and be called
+  a C library function the runtime or klc's own code calls (`malloc`, `memcpy`,
+  `bcmp`, ...). A module's `extern fn` may take a built-in's name and be called
   qualified from other modules (`c.free` is C's free); in its own module
   a plain call of that name is an error.
 - **Checking**: an extern call's view arguments and result follow the
@@ -1339,6 +1352,7 @@ directories and child processes" lists every item. Like `process`, each is a mod
 ```text
 Dev.reg            Dev.reg.field          read as a value, assign to write
 wait until cond;   wait change Dev.reg[.field] [from V] [within T ms|s else { ... }]
+shared queue Q: [N]T;   Q.push(e)   Q.pop()   wait Q [within T ms|s [else { ... }]]   Q.len   Q.lost
 ```
 
 Register modes `R W RW`; attributes `consuming trigger shadowed linux waitable`;
@@ -1369,7 +1383,7 @@ klc lint  --list | --explain NAME | --names
 | `FILE.c` | a C file to compile with the target's clang and C library and link (chapter 16) |
 | `-l NAME`, `-lNAME` | link the library NAME (on bare metal, picolibc's) |
 | `-o OUT` | the output (default: the input without `.kl`, or `.ll` with `--emit-ll`; `-` writes IR to stdout) |
-| `--target` | `x86_64-linux`, `klausscpu-linux` (default), `klausscpu-none` |
+| `--target` | `x86_64-linux`, `arm64-macos`, `klausscpu-linux` (default), `klausscpu-none` |
 | `--mmio` | `linux` (the kernel driver; the default for `klausscpu-linux`) or `mock` (the default for `x86_64-linux` and `arm64-macos`, which has only it). Not for bare metal |
 | `--emit-ll` | write LLVM IR instead of an executable (C files and `-l` aren't used) |
 | `-g` | debug information (DWARF) for lldb and gdb; makes `-O0` the default level (chapter 22) |
@@ -1438,7 +1452,8 @@ implementations under it (and "Automatic": the prelude's traits it has
 without an `impl`, as klc's checker decides them from the declarations;
 none for a type whose declaration klc refuses),
 a trait's `impl`s of every module, and every device as a table of
-registers. The program must parse and its modules be found, but it isn't
+registers. A struct's private fields are left out without `--private`, and its
+declaration says so. The program must parse and its modules be found, but it isn't
 type-checked: signatures are shown as written. The
 pages are self-contained (styles, script and logo inside; no network) and
 have a search box. Only the files it writes are replaced in DIR.
@@ -1480,13 +1495,13 @@ program was killed by a signal.
 | Target | Compiler | Overridden by |
 |---|---|---|
 | `x86_64-linux` | `clang` from PATH | `KLC_CLANG` |
+| `arm64-macos` (on a Mac only) | `clang` from PATH, else `/usr/bin/clang` | `KLC_CLANG` |
 | `klausscpu-linux` (from the PC) | `../klausscpu-runtime/linux/rustc/klausscpu-clang` | `KLC_KLAUSSCPU_CLANG` |
 | `klausscpu-none` | `../klausscpu-llvm/build/bin` clang and ld.lld; `../klausscpu-runtime` with `picolibc-install` | `KLAUSSCPU_LLVM_BIN`, `KLC_KLAUSSCPU_RUNTIME` |
 | on the board | `clang` from PATH (`/opt/llvm/bin`) | `KLC_CLANG` |
 
-A program's C files are compiled by the same compiler with the target's C
-library: glibc on the PC, the board's musl sysroot, picolibc's headers on
-bare metal.
+A program's C files are compiled by the same compiler with the target's C library:
+glibc on the PC, macOS's on a Mac, the board's musl sysroot, picolibc's headers on bare metal.
 
 ### Environment variables
 
@@ -1649,6 +1664,12 @@ error: mismatched types: expected [3]i64, found [2]i64
 | `N is too wide for the B-bit field` | the constant doesn't fit the field |
 | `can't be used in a klausscpu-linux program` | the register isn't on the Linux whitelist |
 | `` `count` is used by the `every` handler and used by the main program, so it must be `shared` `` | declare it `shared var` |
+| `` `count += 1` can lose an update: the `every` handler writes `count` too `` (and `` `count = ...` can lose an update: the value reads `count` ``) | an atomic operation (`count.fetch_add(1)`), or the statement in `critical` (chapter 19) |
+| `` copying all of `ring` can see the handler's update half done `` (and `` writing all of `ring` can be seen half done ``) | `critical { ring }`, or one element at a time (chapter 19) |
+| `` the shared struct `last` can be used only in `critical` or in a handler `` (a tuple, an enum with values, an array of structs too) | copy it: `critical { last }`; or do the work in `critical` (chapter 19) |
+| `` can't point to the shared variable `ring` here `` (and `` can't slice ``) | do the work in `critical`, or copy the value into a local |
+| `` this view of `ring` is still in use after `critical` ends `` | use it inside the block, or copy the value out |
+| `` a `shared` variable can't have type String `` | no owners, views or functions in one: numbers, `bool`s, enums, and structs, tuples and arrays of those |
 | `` `append` can't be used in an interrupt or `every` handler `` | no heap in handlers |
 | `` `interrupt` handlers are for bare metal only `` | use `every N ms` under Linux |
 | `a top-level variable's initial value must be a constant` | no calls; only `let` constants, not `var`s |
@@ -1657,6 +1678,8 @@ error: mismatched types: expected [3]i64, found [2]i64
 | `` `break` with a value only works in `loop` `` | `while` and `for` give no value: store it in a variable, or use `loop` |
 | `` unknown label `'x`: no enclosing loop has it `` | a label names a loop around the `break` or `continue` |
 | `mismatched types for `==`: [3]i64 and [2]i64` | `==` needs one type (or arrays, slices and `[dyn]` of one element type, or str and String) |
+| `` the queue `events` isn't a value `` | use `events.push(e)`, `events.pop()`, `events.len`, `events.lost` or `wait events` (chapter 19) |
+| `` this `wait` can never end ``, `` can only time out `` | nothing can arrive in the queue there: no handler pushes to it, or interrupts are off; `q.pop()` doesn't wait |
 | `` this `wait until` can never end `` | it waits for a shared variable where nothing can change it |
 | `the method `T.f` takes `var self`, a writable view, but ...` | call it on a `var` (or a `*T`), or declare the method `self` if it only reads |
 | `` `len` is a method of `T`, so it must be called `` | `p.len()`; `T.len` is the function value |
@@ -1667,6 +1690,9 @@ error: mismatched types: expected [3]i64, found [2]i64
 | `` `T` has two functions named `f` `` | one name per function of a type, across its `impl` blocks |
 | `methods of `m.T` can only be defined in module `m`` | add the method there, or write a function here |
 | `` the method `f` of `m.T` is private to module `m` `` | add `pub` to it in `m` |
+| `` the field `f` of `m.T` is private to module `m` `` | add `pub` before it where the note says (`pub f: i64`), or use a method; a library's field: a method |
+| `` `m.T` can't be built here: its field `f` is private to module `m` `` | call a function of `m` that makes one (the help names some), or make its fields `pub` |
+| `this pattern doesn't name every field of `m.T`, and some are private to module `m`` | end the pattern with `..` |
 | `a receiver is `self`, `var self` or `self: Self`` | write one of those as the first parameter |
 | `the method `T.f` takes `var self`, which needs a place to change, and this T is a temporary value` | store it in a `var`, then call |
 | `a device register has no address to point to ..., so the method `T.f` (`var self`) can't change it` | read the register into a `var`, call, write it back |
@@ -1801,9 +1827,7 @@ error: mismatched types: expected [3]i64, found [2]i64
   C; no variable at a fixed address (use `ADDR as *raw T`); LR/SC aren't
   intrinsics of their own (the atomic operations use them under Linux).
 - **Modules are simple**: a program is compiled whole (every module, every
-  time); a module's files sit next to each other (no directories of
-  modules, no `use a.b`); no glob imports, no re-exports (`pub use`), no
-  private fields.
+  time); no glob imports, no re-exports (`pub use`).
 - **Lifetimes** (appendix A): one or two lifetimes per struct or enum
   (not two in one place), none in a
   trait's methods, a global's type, a `fn` type or a `where` clause's type

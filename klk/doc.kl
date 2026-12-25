@@ -65,8 +65,8 @@ use ascii;
 
 /// A doc comment: its Markdown, and the source line (1-based) of each of its lines.
 pub struct Doc {
-    text: String,
-    lines: [dyn]i64,
+    pub text: String,
+    pub lines: [dyn]i64,
 }
 
 impl Doc {
@@ -86,16 +86,16 @@ impl Doc {
 /// Where a link goes: a module's page (by index in `Set.pages`) or the built-ins page (`page` -1),
 /// and an anchor there.
 pub struct Link {
-    page: i64,
-    anchor: String,
+    pub page: i64,
+    pub anchor: String,
 }
 
 /// A piece of a signature: its text, its colour class (markdown.kl's `tokens` classes, "" for none)
 /// and where it links.
 pub struct Piece {
-    text: String,
-    class: str,
-    link: Option<Link>,
+    pub text: String,
+    pub class: str,
+    pub link: Option<Link>,
 }
 
 pub enum Kind {
@@ -124,113 +124,113 @@ pub fn kind_word(k: Kind) -> str {
 
 /// A field, a variant, a trait's item, an `impl`, a derive.
 pub struct Member {
-    name: String,
-    id: String,
-    sig: [dyn]Piece,
-    doc: Doc,
-    line: i64,
+    pub name: String,
+    pub id: String,
+    pub sig: [dyn]Piece,
+    pub doc: Doc,
+    pub line: i64,
     /// The page whose source holds it, if not its item's (an `impl` in another module); -1 if its
     /// item's.
-    at: i64,
+    pub at: i64,
 }
 
 /// A documented item.
 pub struct Item {
-    kind: Kind,
-    name: String,
+    pub kind: Kind,
+    pub name: String,
     /// Its name for doc tests and the search: `text.trim`, `text.Split.next`.
-    full: String,
-    id: String,
-    sig: [dyn]Piece,
-    doc: Doc,
-    line: i64,
-    public: bool,
+    pub full: String,
+    pub id: String,
+    pub sig: [dyn]Piece,
+    pub doc: Doc,
+    pub line: i64,
+    pub public: bool,
     /// Fields or variants.
-    members: [dyn]Member,
+    pub members: [dyn]Member,
     /// A type's methods and associated functions.
-    methods: [dyn]Item,
+    pub methods: [dyn]Item,
     /// `unsafe`, `C function`, `exported to C`, `associated function`.
-    badges: [dyn]str,
+    pub badges: [dyn]str,
     /// A type's trait implementations: its `impl`s, in any module, and its derives.
-    impls: [dyn]Member,
+    pub impls: [dyn]Member,
     /// A type's "Automatic" traits: the prelude's it has without an `impl`, as linked pieces.
-    auto: [dyn]Piece,
+    pub auto: [dyn]Piece,
 }
 
 pub struct RegField {
-    name: String,
+    pub name: String,
     /// `3` or `7..4`.
-    bits: String,
-    ty: Option<String>,
+    pub bits: String,
+    pub ty: Option<String>,
 }
 
 pub struct Reg {
-    name: String,
-    id: String,
-    offset: Wide,
+    pub name: String,
+    pub id: String,
+    pub offset: Wide,
     /// As declared: `RW u12`, `W u16, R u32`, `W`.
-    modes: String,
-    attrs: [dyn]String,
-    fields: [dyn]RegField,
+    pub modes: String,
+    pub attrs: [dyn]String,
+    pub fields: [dyn]RegField,
     /// The comment ending its line (lib/board.kl: the map's name).
-    note: Option<String>,
-    doc: Doc,
+    pub note: Option<String>,
+    pub doc: Doc,
 }
 
 pub struct Irq {
-    name: String,
-    id: String,
-    source: Wide,
+    pub name: String,
+    pub id: String,
+    pub source: Wide,
     /// `Blit.status = 2`.
-    ack: Option<String>,
+    pub ack: Option<String>,
 }
 
 pub struct Device {
-    name: String,
-    id: String,
-    base: Wide,
-    doc: Doc,
-    line: i64,
-    regs: [dyn]Reg,
-    irqs: [dyn]Irq,
+    pub name: String,
+    pub id: String,
+    pub base: Wide,
+    pub doc: Doc,
+    pub line: i64,
+    pub regs: [dyn]Reg,
+    pub irqs: [dyn]Irq,
     /// Its `// not generated: ...` lines (lib/board.kl).
-    skipped: [dyn]String,
+    pub skipped: [dyn]String,
 }
 
 /// One module's page.
 pub struct Page {
     /// Its index in `Modules.list`.
-    m: i64,
-    name: String,
+    pub m: i64,
+    pub name: String,
     /// The page's file, `text.html`, and its source page's.
-    file: String,
-    src_file: String,
+    pub file: String,
+    pub src_file: String,
     /// Its path as klc shows it: `lib/text.kl`, `shapes.kl`.
-    path: String,
-    builtin: bool,
+    pub path: String,
+    pub builtin: bool,
     /// The program's file (it has `fn main`).
-    program: bool,
-    intro: Doc,
-    items: [dyn]Item,
-    devices: [dyn]Device,
+    pub program: bool,
+    pub intro: Doc,
+    pub items: [dyn]Item,
+    pub devices: [dyn]Device,
     /// How many items were left out for not being `pub`.
-    hidden: i64,
+    pub hidden: i64,
     /// The module's text: its file's, then its parts' (P8b), each from a line of its own, so a
     /// line number here (`Item.line`, `Doc.lines`) names one file's line (`place`).
-    text: String,
+    pub text: String,
     /// A module with parts (P8b): its own file, then each part, as `text` holds them; none
     /// without parts (`text` is then the file's, and `src_file` its source page).
-    files: [dyn]PageFile,
+    pub files: [dyn]PageFile,
 }
 
 /// One file of a module with parts (P8b): its path as `Page.path` is shown, its source page, the
 /// lines of `Page.text` before it, and its bytes there.
 pub struct PageFile {
-    path: String,
-    src_file: String,
+    pub path: String,
+    pub src_file: String,
     first: i64,
-    lo: i64,
-    hi: i64,
+    pub lo: i64,
+    pub hi: i64,
 }
 
 /// Where line `line` of page `p`'s text is: the file's path as shown, its source page and the
@@ -259,11 +259,14 @@ struct PageLine {
 pub struct Set {
     /// The program's directory as klc shows paths (`dir/`), or "" (the fragment's source links are
     /// relative to it).
-    base_dir: String,
-    pages: [dyn]Page,
+    pub base_dir: String,
+    pub pages: [dyn]Page,
     /// `--lib`: the embedded libraries.
-    lib: bool,
-    private: bool,
+    pub lib: bool,
+    pub private: bool,
+    /// Private fields are checked (PF1, collect.kl `private_fields`): a field without `pub` is left
+    /// out unless `private`, and one with it shows it.
+    closed: bool,
     /// What each name (an item's, a type's member's `TYPE::name`) links to.
     targets: collections.StrMap<Link>,
     mods: Modules,
@@ -543,8 +546,19 @@ fn is_word_char(c: u8) -> bool {
 // ---- Set -----------------------------------------------------------------------------------
 
 /// Does `q`, a dotted name, start (before its first `.`) with a name `info` can see: its own, or
-/// a module it uses?
-fn visible_in(info: *const modules.ModInfo, q: str) -> bool {
+/// a module it uses; or, in full, with one in a folder (`geo.shapes`)?
+fn visible_in(mods: *const Modules, m: i64, q: str) -> bool {
+    let info = &mods.list[m];
+    if in_full(info.name[..], q) {
+        return true;
+    }
+    for u in info.uses.iter() {
+        if let Some(j) = u.dep {
+            if in_full(mods.list[j].name[..], q) {
+                return true;
+            }
+        }
+    }
     var e = 0;
     while e < q.len && q[e] != '.' {
         e += 1;
@@ -559,6 +573,11 @@ fn visible_in(info: *const modules.ModInfo, q: str) -> bool {
         }
     }
     false
+}
+
+/// Is `q` a name in the module `name`, one in a folder, written in full?
+fn in_full(name: str, q: str) -> bool {
+    has_dot(name) && q.len > name.len && q[..name.len] == name && q[name.len] == '.'
 }
 
 /// Is `t` made of non-empty words of letters, digits and `_`, separated by `.`?
@@ -604,6 +623,11 @@ fn has_dot(t: str) -> bool {
 }
 
 impl Set {
+    /// Is field `f` documented (private fields, PF1)?
+    fn field_shown(self, f: *const ast.FieldDecl) -> bool {
+        !self.closed || self.private || f.public
+    }
+
     fn lookup(self, key: str) -> Option<Link> {
         match self.targets.get(key) {
             Some(l) => Some(Link { page: l.page, anchor: l.anchor.clone() }),
@@ -611,11 +635,54 @@ impl Set {
         }
     }
 
+    /// The key of `t` as module `m`'s file writes it, where its first word isn't its module's own
+    /// name: `shapes.Rect` with `use geo.shapes;` or in geo/shapes.kl itself (`geo.shapes.Rect`),
+    /// `sh.Rect` with `use shapes as sh;`.
+    fn by_word(self, m: i64, t: str) -> Option<String> {
+        if m < 0 || m >= self.mods.list.len || !has_dot(t) {
+            return None;
+        }
+        var e = 0;
+        while t[e] != '.' {
+            e += 1;
+        }
+        let first = t[..e];
+        let info = &self.mods.list[m];
+        for u in info.uses.iter() {
+            if u.name[..] == first {
+                if let Some(j) = u.dep {
+                    let n = self.mods.list[j].name[..];
+                    if n != first && !merge.internal(n) {
+                        return Some(format(n, t[e..]));
+                    }
+                }
+                return None;
+            }
+        }
+        let own = info.name[..];
+        let d = rfind_dot(own);
+        if d >= 0 && own[d + 1..] == first {
+            return Some(format(own, t[e..]));
+        }
+        None
+    }
+
     /// What a code span in module `m`'s doc comments (`m` -1: the built-ins page's) names: an item,
     /// a type's member, a module's item, a built-in.
     pub fn resolve(self, m: i64, tx: str) -> Option<Link> {
         let tt = trimtext.trim(tx);
         let t = if text.ends_with(tt, "()") { tt[..tt.len - 2] } else { tt };
+        if let Some(k) = self.by_word(m, t) {
+            if let Some(l) = self.lookup(k[..]) {
+                return Some(l);
+            }
+            let d = rfind_dot(k[..]);
+            if d >= 0 {
+                if let Some(l) = self.lookup(format(k[..d], "::", k[d + 1..])[..]) {
+                    return Some(l);
+                }
+            }
+        }
         if !dotted_name(t) {
             return match builtin_link(t) {
                 Some(l) => Some(l),
@@ -628,7 +695,7 @@ impl Set {
         let has_module = m > 0 && m < self.mods.list.len;
         if m >= 0 {
             let pos = if m < self.mods.list.len { self.mods.list[m].base } else { 0 };
-            if !has_dot(t) || !has_module || visible_in(&self.mods.list[m], t) {
+            if !has_dot(t) || !has_module || visible_in(&self.mods, m, t) {
                 let k = self.mods.key(&self.sy, t, pos);
                 if let Some(l) = self.lookup(k[..]) {
                     return Some(l);
@@ -638,7 +705,7 @@ impl Set {
             if d >= 0 {
                 let ty = t[..d];
                 let mem = t[d + 1..];
-                if !has_dot(ty) || !has_module || visible_in(&self.mods.list[m], ty) {
+                if !has_dot(ty) || !has_module || visible_in(&self.mods, m, ty) {
                     let tk = self.mods.key(&self.sy, ty, pos);
                     if let Some(l) = self.lookup(format(tk, "::", mem)[..]) {
                         return Some(l);
@@ -1647,9 +1714,9 @@ fn device_doc(b: *const B, d: ast.DeviceDecl, t: str, ls: *const Lines) -> Devic
 // ---- building the pages ---------------------------------------------------------------------
 
 pub struct Options {
-    input: Option<String>,
-    lib: bool,
-    private: bool,
+    pub input: Option<String>,
+    pub lib: bool,
+    pub private: bool,
 }
 
 /// The text of the libraries' program: one that uses each.
@@ -1709,7 +1776,7 @@ fn load(opts: *const Options, path: String, tx: String) -> Result<Loaded, String
     let all0 = libregions.ALL;
     libregions.ALL = true;
     let l = modules.load_files(env, &src, &diags, &sy, &tree);
-    let g = merge.merge(l, &env2, &diags, &sy, &tree);
+    let g = merge.merge(l, &src, &env2, &diags, &sy, &tree);
     libregions.ALL = all0;
     if diags.has_errors() {
         return Err(diags.render_all(&src));
@@ -1783,17 +1850,42 @@ fn once(seen: *collections.StrSet, id: *String) {
     }
 }
 
+/// A module's page's file name without `.html`: its name, each folder's too (`file_safe`), with the
+/// dots.
+fn page_name(name: str) -> String {
+    var out: String = [];
+    var lo = 0;
+    for i in 0..name.len + 1 {
+        if i == name.len || name[i] == '.' {
+            append(&out, if lo > 0 { "." } else { "" }, file_safe(name[lo..i]));
+            lo = i + 1;
+        }
+    }
+    out
+}
+
+/// The files of the module `info`'s pages: its own, and its source's or each of its files'.
+fn page_files(base: str, info: *const modules.ModInfo) -> [dyn]String {
+    var out: [dyn]String = [];
+    out.push(format(base, ".html"));
+    out.push(format(base, ".kl.html"));
+    for p in info.parts.iter() {
+        out.push(format(base, ".", p.name, ".kl.html"));
+    }
+    out
+}
+
 /// The pages of a loaded program.
 fn build(ld: Loaded, opts: *const Options) -> Set {
     PART_LINES = [];
     var l = ld;
-    var b = B { set: Set { base_dir: [], pages: [], lib: opts.lib, private: opts.private, targets: collections.StrMap.new(), mods: take(&l.mods), sy: take(&l.sy) }, tree: take(&l.tree), src: take(&l.src) };
+    var b = B { set: Set { base_dir: [], pages: [], lib: opts.lib, private: opts.private, closed: collect.private_fields(), targets: collections.StrMap.new(), mods: take(&l.mods), sy: take(&l.sy) }, tree: take(&l.tree), src: take(&l.src) };
     let module = take(&l.m);
     let main_here = has_main(&module, &b.set.sy);
     let first = if opts.lib { 1 } else { 0 };
     var used_files: [dyn]String = [];
-    used_files.push(format("index"));
-    used_files.push(format("builtins"));
+    used_files.push(format("index.html"));
+    used_files.push(format("builtins.html"));
     for m in first..b.set.mods.list.len {
         // The prelude has no page of its own (the built-ins page shows it). lib/cmp.kl, lib/ops.kl,
         // lib/num.kl and lib/iter.kl (loaded as `$cmp`, `$ops`, `$num`, `$iter`) have one when a
@@ -1820,11 +1912,23 @@ fn build(ld: Loaded, opts: *const Options) -> Set {
             }
         }
         let shown_name = format(trim_dots(diag.shown_key(format(nm, "."))[..]));
-        var base = file_safe(shown_name[..]);
-        while str_in(used_files[..], base[..]) {
+        // (geo.shapes.html for geo/shapes.kl. Its page and its source's are new names: that of
+        // `geo.shapes` is geo.shapes.kl.html, the page of a geo/shapes/kl.kl.)
+        var base = page_name(shown_name[..]);
+        loop {
+            let pages_of = page_files(base[..], &b.set.mods.list[m]);
+            var taken = false;
+            for f in pages_of.iter() {
+                taken = taken || str_in(used_files[..], f[..]);
+            }
+            if !taken {
+                for f in pages_of.iter() {
+                    used_files.push(f.clone());
+                }
+                break;
+            }
             append(&base, "-module");
         }
-        used_files.push(base.clone());
         var ftext: String = [];
         var files: [dyn]PageFile = [];
         if b.set.mods.list[m].parts.len == 0 {
@@ -1893,6 +1997,9 @@ fn build(ld: Loaded, opts: *const Options) -> Set {
                     b.set.targets.insert(key, link_of(p, format("struct.", n)[..]));
                     for fi in 0..s.fields.len {
                         let f = b.tree.fields[b.tree.at(s.fields, fi)];
+                        if !b.set.field_shown(&f) {
+                            continue;
+                        }
                         let fname = b.set.sy.text(f.name.name);
                         b.set.targets.insert(format(key, "::", fname)[..], link_of(p, format("field.", n, ".", fname)[..]));
                     }
@@ -2642,9 +2749,33 @@ fn build_item(b: *B, k: *const Knowledge, module: *const Module, it: ast.Item, p
             }
             var hi = s.name.span.hi as i64;
             var any_hi = false;
+            // The named fields shown and left out (private ones, PF1).
+            var shown = 0;
+            var hidden = 0;
+            for i in 0..s.fields.len {
+                let f = b.tree.fields[b.tree.at(s.fields, i)];
+                if f.bits.is_none() || b.set.sy.text(f.name.name) != "_" {
+                    if b.set.field_shown(&f) {
+                        shown += 1;
+                    } else {
+                        hidden += 1;
+                    }
+                }
+            }
             for i in 0..s.fields.len {
                 let f = b.tree.fields[b.tree.at(s.fields, i)];
                 let fname = b.set.sy.text(f.name.name);
+                let fh = b.tree.types[f.ty].span.hi as i64;
+                if !any_hi || fh > hi {
+                    hi = fh;
+                    any_hi = true;
+                }
+                // (A bitfield's padding, `_`, goes with the private ones: it says nothing alone.)
+                let padding = f.bits.is_some() && fname == "_";
+                let skip = if padding { hidden > 0 } else { !b.set.field_shown(&f) };
+                if skip {
+                    continue;
+                }
                 var ms: [dyn]Piece = [];
                 ms.push(piece(fname, "", None));
                 ms.push(piece(": ", "", None));
@@ -2658,20 +2789,23 @@ fn build_item(b: *B, k: *const Knowledge, module: *const Module, it: ast.Item, p
                     ms.push(piece(format(" ", ns)[..], "", None));
                 }
                 sig.push(piece("    ", "", None));
+                if b.set.closed && f.public {
+                    sig.push(piece("pub", "kw", None));
+                    sig.push(piece(" ", "", None));
+                }
                 for j in 0..ms.len {
                     sig.push(clone_piece(&ms[j]));
                 }
                 sig.push(piece(",\n", "", None));
-                let fh = b.tree.types[f.ty].span.hi as i64;
-                if !any_hi || fh > hi {
-                    hi = fh;
-                    any_hi = true;
-                }
-                if f.bits.is_some() && fname == "_" {
+                if padding {
                     continue;
                 }
                 let fl = line_of(&b.src, f.name.span);
                 members.push(member(fname, format("field.", name, ".", fname)[..], ms, member_doc(t, ls, fl, line), fl));
+            }
+            if hidden > 0 {
+                sig.push(piece(if shown > 0 { "    // some fields are private" } else { "    // its fields are private" }, "com", None));
+                sig.push(piece("\n", "", None));
             }
             if s.fields.len > 0 {
                 sig.push(piece("}", "", None));
@@ -2823,7 +2957,7 @@ fn build_item(b: *B, k: *const Knowledge, module: *const Module, it: ast.Item, p
                 words.push("var");
             } else {
                 words.push("shared");
-                words.push("var");
+                words.push(if g.queue { "queue" } else { "var" });
             }
             // `#[align(N)]` and the section, as written, as a struct's attributes are.
             var sig: [dyn]Piece = [];
@@ -2840,7 +2974,7 @@ fn build_item(b: *B, k: *const Knowledge, module: *const Module, it: ast.Item, p
                 sig.push(piece(": ", "", None));
                 b.ty_pieces(tg, None, &sig);
             }
-            if g.extern_.is_none() {
+            if g.extern_.is_none() && !g.queue {
                 sig.push(piece(" = ", "", None));
                 let ip = init_pieces(span_text(&b.src, b.tree.exprs.at(g.init).span));
                 for i in 0..ip.len {

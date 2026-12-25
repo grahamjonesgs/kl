@@ -1,36 +1,57 @@
 // Several `every` handlers (milestone Q): each runs when its period is up,
 // in declaration order when both are due at once, never one inside another;
 // a one-shot timer for the next due one under Linux (Q2), a tick at the gcd
-// (5 ms) on bare metal. A every 10 ms, B every 15: A B A A B A B A A B ...
-shared var log: [10]u8 = [0; 10];
-shared var n: i64 = 0;
+// (5 ms) on bare metal.
+//
+// A machine too busy to run the program for a while makes the ticks late, and
+// runs missed are lost, so this checks only what holds then too:
+// - A and C have the same period, so they are always due together: A, C, A,
+//   C, ... without an exception.
+// - B is due with both every 30 ms and runs between them then, as it is
+//   declared between them. At all other times it is before A or after C. So
+//   "A B C" is seen as soon as one of those is on time, and only if the
+//   order is right.
+// tests/hw/irq_every_order.kl has the exact sequence, on bare metal.
+shared var spin: i64 = 0;
 shared var busy: bool = false;
 shared var overlaps: i64 = 0;
+shared var last: u8 = 'C';          // of A and C, the one that ran last
+shared var between: bool = false;   // has B run since?
+shared var pairs: i64 = 0;
+shared var wrong: i64 = 0;
+shared var together: i64 = 0;
 
 fn note(c: u8) {
-    if busy {
-        overlaps += 1;
-    }
+    if busy { overlaps += 1; }
     busy = true;
-    if n < 10 {
-        log[n] = c;
-        n += 1;
+    if c == 'B' {
+        between = true;
+    } else {
+        if c == last { wrong += 1; }
+        if c == 'C' {
+            pairs += 1;
+            if between { together += 1; }
+        }
+        last = c;
+        between = false;
+    }
+    // C is due with A: time for its timer to go off, if it could. (Five times
+    // only: on a 100 MHz board at -O0 this takes 7 of the 10 ms.)
+    if c == 'A' && pairs < 5 {
+        for _ in 0..30000 { spin += 1; }
     }
     busy = false;
 }
 
-every 10 ms {
-    note('A');
-}
+every 10 ms { note('A'); }
 
-every 15 ms {
-    note('B');
-}
+every 15 ms { note('B'); }
+
+every 10 ms { note('C'); }
 
 fn main() {
-    wait until n == 10;
-    let seen = critical { log };
-    print(seen[..] as str, " overlaps: ", overlaps, "\n");
+    wait until pairs >= 10 && together >= 3;
+    print("out of order: ", wrong, ", overlaps: ", overlaps, "\n");
 }
 
-// out: ABAABABAAB overlaps: 0
+// out: out of order: 0, overlaps: 0

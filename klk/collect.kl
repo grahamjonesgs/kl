@@ -28,6 +28,7 @@ use diag.{Diag, Diags, Span, find_from, starts_with};
 use diag;
 use ast.{Ast, Module, Item, FnAbi, FnDecl};
 use ast;
+use symtab;
 use symtab.{Syms};
 use merge.{Modules};
 use types.{Type, View, IntTy, Builtin};
@@ -44,8 +45,8 @@ use traits;
 /// `collect`'s result: the table and each function's regions (`FnSig.regions`
 /// indexes `regions`).
 pub struct Collected {
-    g: Names,
-    regions: [dyn]FnRegions,
+    pub g: Names,
+    pub regions: [dyn]FnRegions,
 }
 
 fn generic_fn_refusals(g: *Names, f: FnDecl, diags: *Diags) {
@@ -351,6 +352,15 @@ fn c_names(g: *Names, klrt: str, diags: *Diags) {
             );
             continue;
         }
+        if export && cabi.clang_calls(sym[..]) {
+            let what = if sym == "bcmp" { "comparisons (`==` on strings, slices, arrays and structs)" } else { "atomic operations" };
+            diags.push(
+                Diag.error(f.name.span, format("`", sym, "` is a function clang calls for klc's own ", what, ", so an `export fn` can't take its name"))
+                .note(None, format("the program would define `", sym, "` in its place, and those operations would call this function"))
+                .help(format("rename the function")),
+            );
+            continue;
+        }
         var os_runtime = false;
         if !export {
             if starts_with(sym[..], "kl_os_") {
@@ -358,6 +368,9 @@ fn c_names(g: *Names, klrt: str, diags: *Diags) {
                 os_runtime = (om.is_some() && om.unwrap() == here) || in_modules(family[..], here);
             } else if starts_with(sym[..], "kl_f64_") {
                 os_runtime = g.mods.list[here].builtin || g.mods.list[here].own_library;
+            } else if starts_with(sym[..], "kl_irq_") {
+                // (lib/queue.kl's.)
+                os_runtime = g.mods.list[here].name == "$queue" || g.mods.list[here].own_library;
             }
         }
         if cabi.reserved(sym[..], klrt) && !os_runtime {
@@ -416,7 +429,7 @@ fn c_names(g: *Names, klrt: str, diags: *Diags) {
                     let there_key = if swap { key.clone() } else { pkey.clone() };
                     var lib: String = [];
                     if module_builtin(g, there) {
-                        let dot = find_from(there_key[..], ".", 0);
+                        let dot = symtab.mod_end(there_key[..]);
                         let m = if dot >= 0 { there_key[..dot] } else { there_key[..] };
                         lib = format(" (in klc's library `", m, "`)");
                     }
@@ -701,16 +714,23 @@ fn signatures(g: *Names, rs: *[dyn]FnRegions, dl: *const DeclLts, later: *[dyn]L
     }
 }
 
+/// Are private fields checked? Yes, but with the hidden switch `KLC_OPEN_FIELDS` (PF3), for the
+/// frozen programs, kept as they were before a field had a `pub` (frozen.py), and a test that must
+/// name a library's private field (its `// klc-env:` line). `klc doc` asks too. (No switch when
+/// empty or 0: scripts set it.)
+pub fn private_fields() -> bool {
+    match os.getenv("KLC_OPEN_FIELDS") {
+        Some(v) => v.len == 0 || v == "0",
+        None => true,
+    }
+}
+
 /// `collect`: the program's names and signatures. `klrt` is the runtime's
 /// C text (runtime/klrt.c), whose names an `extern`/`export` can't take.
 pub fn collect(tree: Ast, sy: Syms, m: Module, mods: Modules, opts: CheckOptions, klrt: str, len_hook: Option<fn(*Names, i64, *Diags) -> Option<u64>>, diags: *Diags) -> Collected {
     var g = new_names(tree, sy, m, mods, opts);
     g.len_hook = len_hook;
-    // (Off when empty or 0 too: scripts set it.)
-    g.closed_fields = match os.getenv("KLC_PRIVATE_FIELDS") {
-        Some(v) => v.len > 0 && v != "0",
-        None => false,
-    };
+    g.closed_fields = private_fields();
     var rs: [dyn]FnRegions = [];
     g.reserved_names(diags);
     for i in 0..g.m.broken.len {
@@ -833,7 +853,8 @@ pub fn collect(tree: Ast, sy: Syms, m: Module, mods: Modules, opts: CheckOptions
         }
         let Item.Global(v) = g.m.items[g.globals[k].decl] else { continue };
         if let Some(te) = v.ty {
-            g.globals[k].ty = Some(g.resolve_type(te, diags));
+            let t = g.resolve_type(te, diags);
+            g.globals[k].ty = Some(if g.globals[k].queue { g.queue_type(t) } else { t });
         }
     }
     c_globals(&g, klrt, diags);

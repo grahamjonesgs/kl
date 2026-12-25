@@ -24,57 +24,57 @@ use ovf;
 let IRQ_SOURCES: i64 = 4;
 
 pub struct IrqDef {
-    name: String,
-    full_name: String,
-    source: i64,
+    pub name: String,
+    pub full_name: String,
+    pub source: i64,
     /// `ack`: the register and the value, when `has_ack`.
-    has_ack: bool,
-    ack_reg: i64,
-    ack_value: u64,
-    span: Span,
+    pub has_ack: bool,
+    pub ack_reg: i64,
+    pub ack_value: u64,
+    pub span: Span,
 }
 
 pub struct DeviceDef {
-    name: String,
-    regs: [dyn]i64,
-    irqs: [dyn]IrqDef,
+    pub name: String,
+    pub regs: [dyn]i64,
+    pub irqs: [dyn]IrqDef,
 }
 
 /// What a field's `as E` names: the enum's type, tag type, tag values and
 /// name.
 pub struct FieldEnum {
-    ty: i64,
-    tag: IntTy,
-    values: [dyn]Wide,
-    name: String,
+    pub ty: i64,
+    pub tag: IntTy,
+    pub values: [dyn]Wide,
+    pub name: String,
 }
 
 pub struct Side {
-    ty: IntTy,
-    width: i64,
+    pub ty: IntTy,
+    pub width: i64,
 }
 
 pub struct FieldDef {
-    name: String,
-    lo: i64,
-    width: i64,
-    ty: i64,
+    pub name: String,
+    pub lo: i64,
+    pub width: i64,
+    pub ty: i64,
 }
 
 pub struct RegDef {
-    full_name: String,
-    name: String,
-    addr: u64,
-    readable: bool,
-    writable: bool,
-    read: Option<Side>,
-    write: Option<Side>,
-    consuming: bool,
-    trigger: bool,
-    shadowed: bool,
-    linux: bool,
-    waitable: bool,
-    fields: [dyn]FieldDef,
+    pub full_name: String,
+    pub name: String,
+    pub addr: u64,
+    pub readable: bool,
+    pub writable: bool,
+    pub read: Option<Side>,
+    pub write: Option<Side>,
+    pub consuming: bool,
+    pub trigger: bool,
+    pub shadowed: bool,
+    pub linux: bool,
+    pub waitable: bool,
+    pub fields: [dyn]FieldDef,
 }
 
 impl RegDef {
@@ -282,8 +282,8 @@ pub fn collect<F: FnMut(i64, *Diags) -> Option<FieldEnum>>(tree: *const Ast, sym
 }
 
 pub struct Devices {
-    devices: [dyn]DeviceDef,
-    regs: [dyn]RegDef,
+    pub devices: [dyn]DeviceDef,
+    pub regs: [dyn]RegDef,
 }
 
 fn resolve_ack(syms: *const Syms, devices: []const DeviceDef, regs: []const RegDef, dev: Ident, reg: Ident, val: Wide, vspan: Span, diags: *Diags) -> Option<i64> {

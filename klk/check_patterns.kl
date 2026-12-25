@@ -715,7 +715,7 @@ impl Ck {
                 }
                 if hit {
                     let en = self.g.tys.enums[eid].name.clone();
-                    self.error(id.span, format("`", n, "` here is a new name that matches every value, not the variant; write `", en, ".", n, "`"));
+                    self.error(id.span, format("`", n, "` here is a new name that matches every value, not the variant; write `", merge.as_code(format(en, ".", n)[..], id.span.lo), "`"));
                 }
             }
         }
@@ -876,8 +876,12 @@ impl Ck {
                 return self.wild_pat();
             }
             let mn = self.module_shown(id);
-            self.diags.push(Diag.error(pspan, format("this pattern doesn't name every field of `", hir.shown_msg(dname[..]), "`, and some are private to module `", mn, "`"))
-                .help(format("end the pattern with `..`")));
+            var d = Diag.error(pspan, format("this pattern doesn't name every field of `", hir.shown_msg(dname[..]), "`, and some are private to module `", mn, "`"))
+                .help(format("end the pattern with `..`"));
+            if let Some(edit) = self.rest_edit(name, fields, pspan) {
+                d = d.fix(format("end the pattern with `..`"), edit, "fix/check:struct_pattern#1");
+            }
+            self.diags.push(d);
         } else if !rest && missing.len > 0 {
             let s = if missing.len == 1 { "" } else { "s" };
             self.diags.push(Diag.error(pspan, format("this pattern doesn't name the field", s, " ", names.join(missing[..], ", "), " of `", dname, "`"))
@@ -890,6 +894,40 @@ impl Ck {
         }
         let l = self.hir.list(out[..]);
         self.hir.pat(hir.Pat.Struct(l))
+    }
+
+    /// The edit that ends the pattern `name { fields }` at `pspan` with `..`: after its last field
+    /// (and the `,` there may be after it), or in its empty braces.
+    fn rest_edit(self, name: ast.Ident, fields: ast.List, pspan: Span) -> Option<[dyn]diag.Edit> {
+        var from = name.span.hi;
+        if fields.len > 0 {
+            let fp = self.g.tree.field_pats[self.ids_at(fields, fields.len - 1)];
+            let hi = self.g.tree.pats[fp.pat].span.hi;
+            from = if hi > fp.name.span.hi { hi } else { fp.name.span.hi };
+        }
+        let after = self.g.text_of(Span { lo: from, hi: pspan.hi })?;
+        let k = after.len - trimtext.trim_start(after).len;
+        if k >= after.len {
+            return None;
+        }
+        let c = after[k];
+        var at = from + k as u32 + 1;
+        var text = format(" ..");
+        if fields.len == 0 {
+            if c != '{' {
+                return None;
+            }
+            if k + 1 < after.len && after[k + 1] == '}' {
+                text = format(" .. ");
+            }
+        } else if c == '}' || c == '/' {
+            at = from;
+            text = format(", ..");
+        } else if c != ',' {
+            // (A pattern in parentheses, say, whose span leaves them out.)
+            return None;
+        }
+        Some(diag.edit1(Span { lo: at, hi: at }, text))
     }
 
     fn field_patterns_as_error(var self, fields: ast.List, multi: bool, seen: *[dyn]String) {

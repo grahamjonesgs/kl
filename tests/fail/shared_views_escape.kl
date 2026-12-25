@@ -1,0 +1,122 @@
+// R2: a view of a `shared` variable ends before its `critical` does: it can't
+// leave by the block's value, a variable declared outside, a `break`, a
+// `return`, a loop's next pass, a struct or a closure that holds it, or the
+// condition of a `wait until`.
+
+struct Reading { raw: u16, at: u32 }
+struct Holder<'a> { p: *'a Reading }
+
+shared var ring: [4]Reading = [Reading { raw: 0, at: 0 }; 4];
+shared var bytes: [8]u8 = [0; 8];
+shared var go: bool = false;
+
+every 1 ms {
+    ring[0].at += 1;
+    bytes[0] = 1;
+    go = true;
+}
+
+fn by_value() {
+    let p = critical { &ring[0] };
+    print(p.at);
+}
+
+fn by_variable() {
+    let none: [1]u8 = [0];
+    var s: []const u8 = none[..];
+    critical {
+        s = bytes[..4];
+        print(s.len);
+    }
+    print(s[0]);
+}
+
+fn by_break() {
+    let p = critical {
+        loop {
+            break &ring[1];
+        }
+    };
+    p.at = 1;
+}
+
+fn by_loop_exit() {
+    var p: Option<*Reading> = None;
+    for i in 0..2 {
+        critical {
+            loop {
+                if i == 1 { break; }
+                p = Some(&ring[i]);
+                break;
+            }
+        }
+        if let Some(q) = p { print(q.raw); }
+    }
+}
+
+fn by_struct() {
+    let h = critical { Holder { p: &ring[2] } };
+    print(h.p.at);
+}
+
+fn by_closure() {
+    critical {
+        let r = &ring[3];
+        let f = || r.at;
+        print(f());
+    }
+    let g = critical { let r = &ring[3]; move || r.at };
+    print(g());
+}
+
+fn first(p: *const Reading) -> *const u32 {
+    &p.at
+}
+
+fn by_call() {
+    let a = critical { first(&ring[0]) };
+    print(*a);
+}
+
+fn fine() -> u32 {
+    let n = critical { let p = &ring[0]; p.at };
+    critical {
+        let p = &ring[1];
+        critical { p.at += 1; }
+        p.at += 1;
+        return p.at + n;
+    }
+}
+
+fn main() {
+    by_value();
+    by_variable();
+    by_break();
+    by_loop_exit();
+    by_struct();
+    by_closure();
+    by_call();
+    print(fine());
+}
+
+// error: shared_views_escape.kl:20:24: error: this view of `ring` is still in use after `critical` ends, where a handler can change `ring`
+// error: shared_views_escape.kl:21:11: note: it is used here
+// error: = help: use it inside the block, or copy the value out
+// error: shared_views_escape.kl:28:13: error: this view of `bytes` is still in use after `critical` ends, where a handler can change `bytes`
+// error: shared_views_escape.kl:31:11: note: it is used here
+// error: = help: use it inside the block, or copy the value out
+// error: shared_views_escape.kl:37:19: error: this view of `ring` is still in use after `critical` ends, where a handler can change `ring`
+// error: shared_views_escape.kl:40:5: note: it is used here
+// error: = help: use it inside the block, or copy the value out
+// error: shared_views_escape.kl:49:26: error: this view of `ring` is still in use after `critical` ends, where a handler can change `ring`
+// error: shared_views_escape.kl:53:36: note: it is used here
+// error: = help: use it inside the block, or copy the value out
+// error: shared_views_escape.kl:58:36: error: this view of `ring` is still in use after `critical` ends, where a handler can change `ring`
+// error: shared_views_escape.kl:59:11: note: it is used here
+// error: = help: use it inside the block, or copy the value out
+// error: shared_views_escape.kl:68:32: error: this view of `ring` is still in use after `critical` ends, where a handler can change `ring`
+// error: shared_views_escape.kl:69:11: note: it is used here
+// error: = help: use it inside the block, or copy the value out
+// error: shared_views_escape.kl:77:24: error: this view of `ring` is still in use after `critical` ends, where a handler can change `ring`
+// error: shared_views_escape.kl:78:11: note: it is used here
+// error: = help: use it inside the block, or copy the value out

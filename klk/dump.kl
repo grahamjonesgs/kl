@@ -205,8 +205,8 @@ pub fn fixes(out: *String, diags: *const Diags) {
 
 /// What printing a node reads: the arenas and the symbols.
 pub struct Ctx<'a> {
-    a: *const Ast,
-    sy: *const Syms,
+    pub a: *const Ast,
+    pub sy: *const Syms,
 }
 
 /// One file's tree: `item`, `use`, `broken`, `impl` and `move_name` lines.
@@ -228,6 +228,18 @@ fn tree_rest(o: *String, c: Ctx, m: *const Module) {
         idents(o, c, u.names);
         append(o, ", listed: ", u.listed, ", span: ");
         dspan(o, u.span);
+        // (A folder's module and `as`, only when written, so a dump without them is as before.)
+        if u.ups > 0 {
+            append(o, ", ups: ", u.ups);
+        }
+        if u.path.len > 0 {
+            append(o, ", path: ");
+            idents(o, c, u.path);
+        }
+        if let Some(x) = u.alias {
+            append(o, ", alias: ");
+            ident(o, c, x);
+        }
         append(o, " }\n");
     }
     for b in m.broken.iter() {
@@ -776,6 +788,9 @@ fn item(o: *String, c: Ctx, it: Item) {
             each(o, c, g.attrs, attr);
             append(o, ", extern_: ");
             opt_span(o, g.extern_);
+            if g.queue {
+                append(o, ", queue: true");
+            }
             append(o, ", owner: ");
             opt_ident(o, c, g.owner);
             append(o, " })");
@@ -1397,7 +1412,7 @@ fn expr(o: *String, c: Ctx, i: i64) {
         }
         ExprKind.WaitChange(w) => {
             let x = c.a.waits[w];
-            append(o, "WaitChange(WaitChange { reg: ");
+            append(o, "WaitChange(WaitChange { ", if x.queue { "queue" } else { "reg" }, ": ");
             expr(o, c, x.reg);
             append(o, ", from: ");
             opt(o, c, x.from, expr);

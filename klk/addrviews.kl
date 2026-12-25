@@ -466,12 +466,13 @@ impl<'p> Walk<'p> {
                 self.expr(b, Ctx.Through);
                 self.expr(i, Ctx.Other);
             }
-            ExprKind.Slice(b, lo, hi, _) => {
+            ExprKind.Slice(b, bs) => {
+                let r = self.p.hir.bounds[bs];
                 self.expr(b, Ctx.Through);
-                if let Some(x) = lo {
+                if let Some(x) = r.lo {
                     self.expr(x, Ctx.Other);
                 }
-                if let Some(x) = hi {
+                if let Some(x) = r.hi {
                     self.expr(x, Ctx.Other);
                 }
             }

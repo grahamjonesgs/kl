@@ -77,7 +77,7 @@ pub struct Log {
     target: String,
     done: bool,
     /// An analysis failed since the last event was logged.
-    panicked: bool,
+    pub panicked: bool,
 }
 
 /// The logs made so far by this process (a directory's file names count them).
@@ -244,8 +244,8 @@ pub let EV_EOF: i64 = 4;
 
 /// One event of a log: its kind and its text (a target's name, a message's body).
 pub struct Event {
-    kind: i64,
-    text: String,
+    pub kind: i64,
+    pub text: String,
 }
 
 /// The events of a log that a replay gives the server (what it sent, its panics and exit are what
@@ -352,12 +352,12 @@ let F_STALE_START: i64 = 11;
 /// logged `! panic`), the probes counted since the server started (`probe:N`) and the counts
 /// `probe:` names.
 pub struct Probes {
-    ctl: i64,
-    n: i64,
-    fail: [dyn]i64,
-    panicked: bool,
-    count: i64,
-    specs: [dyn]i64,
+    pub ctl: i64,
+    pub n: i64,
+    pub fail: [dyn]i64,
+    pub panicked: bool,
+    pub count: i64,
+    pub specs: [dyn]i64,
 }
 
 pub var PROBES: Probes = Probes { ctl: -1, n: 0, fail: [], panicked: false, count: 0, specs: [] };
@@ -407,9 +407,9 @@ pub fn probe_end() {
 /// One fault: its kind, method (requests and writes) and count; `at`, `stale:N:K`'s cancel point,
 /// and `ask`, `stale:N:K:J`'s J (1 without; 0 for every other kind).
 pub struct Spec {
-    kind: i64,
+    pub kind: i64,
     method: String,
-    n: i64,
+    pub n: i64,
     at: i64,
     ask: i64,
 }
@@ -422,22 +422,22 @@ pub struct Count {
 
 /// The faults to inject and the counts so far (analyses; requests and notifications by method).
 pub struct Faults {
-    specs: [dyn]Spec,
-    analyses: i64,
+    pub specs: [dyn]Spec,
+    pub analyses: i64,
     /// The analyses made again in restores (`restore:N`), and the publishes' notifications
     /// (`published:N`).
-    restores: i64,
-    pubs: i64,
-    requests: [dyn]Count,
+    pub restores: i64,
+    pub pubs: i64,
+    pub requests: [dyn]Count,
     /// A `write:` fault's request is being handled: its method.
-    writing: Option<String>,
+    pub writing: Option<String>,
     /// An `answered:` fault's request is being handled: its method.
-    answering: Option<String>,
+    pub answering: Option<String>,
     /// C2: a `hang:METHOD[:N]` names the request or notification whose count `request` or
     /// `notify` just took: the worker hangs as its handling starts.
-    hanging: bool,
+    pub hanging: bool,
     /// R5: the analyses publishes have been about to make (`stale:N`).
-    stales: i64,
+    pub stales: i64,
 }
 
 impl Faults {

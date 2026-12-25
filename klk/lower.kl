@@ -51,6 +51,7 @@ use cabi;
 use machine;
 use dynobj;
 use spill;
+use symtab;
 use textfmt;
 use debuginfo;
 use attrs;
@@ -253,15 +254,19 @@ pub fn func_symbol(name: str) -> String {
     if let Some(i) = text.find(name, "::") {
         let ty = name[0..i];
         let f = name[i + 2..];
-        match text.find_char(ty, '.') {
-            Some(j) => append(&o, "\"kl.", ty[0..j], "::", ty[j + 1..], ".", f, "\""),
-            None => append(&o, "\"kl::", ty, ".", f, "\""),
+        let j = symtab.mod_end(ty);
+        if j >= 0 {
+            append(&o, "\"kl.", ty[0..j], "::", ty[j + 1..], ".", f, "\"");
+        } else {
+            append(&o, "\"kl::", ty, ".", f, "\"");
         }
         return o;
     }
-    match text.find_char(name, '.') {
-        Some(j) => append(&o, "\"kl.", name[0..j], "::", name[j + 1..], "\""),
-        None => append(&o, "kl.", name),
+    let j = symtab.mod_end(name);
+    if j >= 0 {
+        append(&o, "\"kl.", name[0..j], "::", name[j + 1..], "\"");
+    } else {
+        append(&o, "kl.", name);
     }
     o
 }
@@ -1443,9 +1448,9 @@ fn cmp_key3(a: [3]i64, b: [3]i64) -> cmp.Ordering {
 /// How the code is made (SH6c): a checked build (`--checked`), and debug
 /// information (`-g`) with `dir`, the directory the compilation runs in.
 pub struct Codegen {
-    checked: bool,
-    debug: bool,
-    dir: String,
+    pub checked: bool,
+    pub debug: bool,
+    pub dir: String,
 }
 
 /// Neither (what every build without `--checked` or `-g` gets).
@@ -2716,7 +2721,10 @@ impl Lw {
     }
 
     fn copy_v(var self, t: i64, dst: str, src: str, volatile: bool) {
-        if volatile {
+        // (A struct of a `shared` variable's is used only where no handler can come in: races.kl. Its
+        // copy needn't be volatile, and `kl_irq_disable` and `kl_irq_restore`, calls the optimiser
+        // can't see into, keep it between them. With LTO this must be looked at again.)
+        if volatile && (self.f.c_volatile || self.scalars(t)) {
             self.copy_elems(t, dst, src);
             return;
         }
@@ -2727,6 +2735,15 @@ impl Lw {
         append(&self.f.body, "ptrtoint ptr ", end, " to i64\n");
         self.line();
         append(&self.f.body, "call void @llvm.memcpy.p0.p0.i64(ptr ", dst, ", ptr ", src, ", i64 ", size, ", i1 false)\n");
+    }
+
+    /// Is type `t` a scalar, or an array of them?
+    fn scalars(self, t: i64) -> bool {
+        match self.p.tys.ty(t) {
+            Type.Array(e, _) => self.scalars(e),
+            Type.Struct(_) | Type.Tagged(_) => false,
+            _ => true,
+        }
     }
 
     fn copy_elems(var self, t: i64, dst: str, src: str) {
@@ -4060,7 +4077,10 @@ impl Lw {
             ExprKind.Print(args, to) => self.print_values(args, to, e.span),
             ExprKind.Field(_, _) => self.ex_field(id),
             ExprKind.Index(_, _) => self.ex_index(id),
-            ExprKind.Slice(base, lo, hi, inclusive) => self.slice(base, lo, hi, inclusive, id),
+            ExprKind.Slice(base, bs) => {
+                let r = self.p.hir.bounds[bs];
+                self.slice(base, r.lo, r.hi, r.inclusive, id)
+            }
             ExprKind.Len(_) => self.ex_len(id),
             ExprKind.If(c, then, els) => self.if_expr(c, then, els, e.ty),
             ExprKind.While(_, _) => self.ex_while(id),
@@ -4773,8 +4793,8 @@ impl Lw {
         var lo = 0;
         var width = 64;
         if acc.has_field {
-            lo = acc.lo;
-            width = acc.width;
+            lo = acc.lo as i64;
+            width = acc.width as i64;
         } else if let Some(s) = self.p.regs[acc.reg].read {
             width = s.width;
         }
@@ -4886,8 +4906,8 @@ impl Lw {
         var lo = 0;
         var width = 64;
         if acc.has_field {
-            lo = acc.lo;
-            width = acc.width;
+            lo = acc.lo as i64;
+            width = acc.width as i64;
         } else {
             let side = if from_shadow { self.p.regs[acc.reg].write } else { self.p.regs[acc.reg].read };
             if let Some(s) = side {
@@ -4956,8 +4976,8 @@ impl Lw {
         }
         var v = x.clone();
         if acc.has_field {
-            let lo = acc.lo;
-            let width = acc.width;
+            let lo = acc.lo as i64;
+            let width = acc.width as i64;
             let m: u64 = if width >= 64 { 0xFFFF_FFFF_FFFF_FFFF } else { (1 << width as u64) - 1 };
             let b = base.unwrap();
             let keep = self.vline();
@@ -6084,12 +6104,13 @@ impl Lw {
             }
             ExprKind.Match(x, _) => kids.push(x),
             ExprKind.StructLit(_, vs) => push_all(&kids, self.p.hir.items(vs)[..]),
-            ExprKind.Slice(b, lo_, hi_, _) => {
+            ExprKind.Slice(b, bs) => {
+                let r = self.p.hir.bounds[bs];
                 kids.push(b);
-                if let Some(x) = lo_ {
+                if let Some(x) = r.lo {
                     kids.push(x);
                 }
-                if let Some(x) = hi_ {
+                if let Some(x) = r.hi {
                     kids.push(x);
                 }
             }
@@ -8674,7 +8695,9 @@ impl Lw {
         if let Type.Ptr(et, _) = self.p.tys.ty(bt) {
             return self.slice_ptr(base, et, lo_, hi_.unwrap(), inclusive, id);
         }
-        let bv = self.expr(base);
+        // (A `shared` array's value is a copy; a view of it is wanted. The base of `C[..]` in a
+        // `wait until` on C's variables stays as it was.)
+        let bv = if self.is_array(bt) && !self.f.c_volatile && self.shared_place(base) { Val.M(self.place(base)) } else { self.expr(base) };
         let lo_pure = match lo_ {
             Some(x) => self.pure(x),
             None => true,

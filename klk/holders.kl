@@ -46,9 +46,9 @@ pub var SC_OWNING: Option<fn(*const Program, i64) -> bool> = None;
 /// literal: `dyn_exprs`); and the spans of the strs stored into a holder
 /// local that aren't static (`nonstatic`: graph.kl's W4 joins only those).
 pub struct HolderInfo {
-    dynamic: [dyn]i64,
-    dyn_exprs: collections.HashSet<IdPair>,
-    nonstatic: collections.HashSet<IdPair>,
+    pub dynamic: [dyn]i64,
+    pub dyn_exprs: collections.HashSet<IdPair>,
+    pub nonstatic: collections.HashSet<IdPair>,
 }
 
 impl HolderInfo {
@@ -535,7 +535,7 @@ impl<'a> Ss<'a> {
             ExprKind.Retype(x) => self.raw_ty(self.ety(x)) || self.raw_of(x),
             ExprKind.Deref(x) => self.raw_ptr(self.ety(x)) || self.raw_of(x),
             ExprKind.Index(b, _) => self.raw_ty(self.ety(b)) || self.raw_of(b),
-            ExprKind.Slice(b, _, _, _) => self.raw_ty(self.ety(b)) || self.raw_of(b),
+            ExprKind.Slice(b, _) => self.raw_ty(self.ety(b)) || self.raw_of(b),
             ExprKind.Field(b, _) => self.raw_of(b),
             ExprKind.Temp(b, _) => self.raw_of(b),
             ExprKind.MoveOut(b) => self.raw_of(b),
@@ -634,7 +634,7 @@ impl<'a> Ss<'a> {
                 let bt = self.ety(b);
                 self.p.tys.str_holder(bt) && self.why_holder(b)
             }
-            ExprKind.Slice(b, _, _, _) => {
+            ExprKind.Slice(b, _) => {
                 let bt = self.ety(b);
                 if bt == types.STR {
                     return self.why(b);
@@ -1136,7 +1136,7 @@ impl<'a> Ss<'a> {
                 }
                 None
             }
-            ExprKind.Slice(b, _, _, _) => {
+            ExprKind.Slice(b, _) => {
                 let bt = self.ety(b);
                 if bt == types.STR {
                     return self.why_text(b);

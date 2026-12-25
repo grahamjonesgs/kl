@@ -1,0 +1,15 @@
+// C interop: an `export fn` can't take the name of a function that clang calls for klc's own code
+// (at -O1 and above `==` on strings became a call of the program's `bcmp`, which said "equal").
+export fn bcmp(a: *raw u8, b: *raw u8, n: u64) -> i32 { 0 }
+export fn __sync_fetch_and_add_4(p: *raw u32, n: u32) -> u32 { 0 }
+
+fn main() {
+    let a = format("abc", "d");
+    let b = format("abc", "e");
+    print(if a == b { "equal" } else { "different" }, "\n");
+}
+
+// error: ffi_names_clang.kl:3:11: error: `bcmp` is a function clang calls for klc's own comparisons (`==` on strings, slices, arrays and structs), so an `export fn` can't take its name
+// error: = note: the program would define `bcmp` in its place, and those operations would call this function
+// error: = help: rename the function
+// error: ffi_names_clang.kl:4:11: error: `__sync_fetch_and_add_4` is a function clang calls for klc's own atomic operations, so an `export fn` can't take its name
