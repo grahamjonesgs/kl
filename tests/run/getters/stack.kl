@@ -15,7 +15,7 @@ impl Stack {
     }
 
     pub fn len(self) -> i64 {
-        return self.len;
+        self.len
     }
 
     pub fn top(self) -> Option<i64> {

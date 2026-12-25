@@ -208,7 +208,9 @@ pub(super) fn traits_review_c(s: &mut Session) -> Result<(), String> {
     let area = pos(&text, "fn area(self) -> i64;", 0, 3);
     refused(s, 2093, "rename to another method of the trait", &uri, area, "twice", &["trait `Shape` already has a method `twice`"])?;
     refused(s, 2094, "rename to a prelude method", &uri, area, "eq", &["also has trait `PartialEq`'s method `eq`"])?;
-    refused(s, 2095, "rename to a field", &uri, area, "side", &["`Square` has a field `side`"])?;
+    // (`side` is a private field: `s.side()` is the method, SELF_HOSTING_PLAN §165.)
+    let r = result(s.request(2095, "textDocument/rename", &rename_at(&uri, area, "side")))?;
+    has("rename to a private field's name", &apply_edits(&r, &uri, &text), &["fn side(self) -> i64;", "s.side()", "self.side * self.side"])?;
     refused(s, 2096, "rename of a prelude trait's method", &uri, eq_at, "same", &["`eq` is a method of the prelude's trait `PartialEq`"])?;
     let r = result(s.request(2097, "textDocument/rename", &rename_at(&uri, pos(&text, "Perim}", 0, 0), "Edge")))?;
     has("rename of a trait brought in by `use m.{T}`", &apply_edits(&r, &uri, &text), &["use geo.{Edge};"])?;

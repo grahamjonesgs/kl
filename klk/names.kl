@@ -4503,7 +4503,7 @@ impl Names {
             let called = match self.tys.called(ft) {
                 types.Called.Never => false,
                 types.Called.Always => true,
-                types.Called.Param(p) => self.param_called(id, p),
+                types.Called.Param(p) => self.param_called(id, i, p),
             };
             let private = field_private(&self.tys, id, i);
             if private && !called {
@@ -4537,12 +4537,11 @@ impl Names {
         self.tell_clashes(found, out[..], diags);
     }
 
-    /// Does the type parameter `p` of struct `id` have an `Fn` bound: its own, or that of a
-    /// function's parameter given for it in the function's signature (`impl<F: Fn()> S<F>`)?
-    fn param_called(self, id: i64, p: i64) -> bool {
-        if self.fn_bounded(p, -1) {
-            return true;
-        }
+    /// Can field `i` of struct `id`, whose type is its type parameter `p`, be called: has a
+    /// function that may name the field a type parameter with an `Fn` bound in the place of `p`, in
+    /// its signature (`impl<F: Fn()> S<F>`)? (A struct's own parameters take no bounds. Another
+    /// module's functions don't count: `x.f(...)` can't be the field there.)
+    fn param_called(self, id: i64, i: i64, p: i64) -> bool {
         var k = -1;
         for j in 0..self.tys.structs[id].params.len {
             if self.tys.structs[id].params[j] == p {
@@ -4553,6 +4552,9 @@ impl Names {
             return false;
         }
         for fi in 0..self.funcs.len {
+            if !self.field_open(id, i, self.mods.at(self.funcs[fi].span.lo as i64)) {
+                continue;
+            }
             for j in 0..self.funcs[fi].params.len + 1 {
                 var t = if j < self.funcs[fi].params.len { self.funcs[fi].params[j] } else { self.funcs[fi].ret };
                 while let Type.Ptr(g, _) = self.tys.ty(t) {
@@ -4573,16 +4575,12 @@ impl Names {
         false
     }
 
-    /// Does the type parameter `p` have an `Fn` bound, or one in function `fi`'s own `where` (-1:
-    /// no function)?
+    /// Does the type parameter `p` have an `Fn` bound, or one in function `fi`'s own `where`?
     fn fn_bounded(self, p: i64, fi: i64) -> bool {
         for i in self.tys.params[p].insts.iter() {
             if self.tys.traits.lang.fn_kind(self.tys.inst_trait(*i)).is_some() {
                 return true;
             }
-        }
-        if fi < 0 {
-            return false;
         }
         for w in self.funcs[fi].local_bounds.iter() {
             if let Type.Param(q) = self.tys.ty(w.ty) {

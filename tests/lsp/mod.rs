@@ -1718,13 +1718,15 @@ fn rename(s: &mut Session) -> Result<(), String> {
     refused(s, 231, "a constant hidden by a local", &muri, at_("LIMIT {", 1), "sum", &["the local variable `sum`", "would hide it"])?;
     refused(s, 232, "a label around a label", &muri, at_("'outer: for", 1), "cols", &["the loop at main.kl:12:9 inside or around it is labelled `'cols`"])?;
     refused(s, 237, "a label inside a label", &muri, at_("continue 'cols", 11), "outer", &["is labelled `'outer`"])?;
-    refused(s, 233, "a field clash", &muri, at_("g.read()", 3), "level", &["`util.Gauge` already has a field `level`"])?;
+    // (A private field's name: `g.level()` is the method, SELF_HOSTING_PLAN §165.)
+    let e = result(s.request(233, "textDocument/rename", &rename_at(&muri, at_("g.read()", 3), "level")))?;
+    has("a method takes a private field's name", &e.to_string(), &["util.kl", "main.kl", "\"newText\":\"level\""])?;
     refused(s, 234, "a variant clash", &muri, at_("Dial.High", 6), "Low", &["enum `util.Dial` already has a variant `Low`"])?;
     refused(s, 235, "a module item clash", &muri, at_("util.quad", 6), "helper", &["module `util` already has a function `helper`"])?;
     refused(s, 236, "an item brought in", &muri, at_("fn total", 4), "helper", &["already brings in `util.helper` as `helper`"])?;
 
     // A program of one file: the refusals that need their own code.
-    let one = "use board;\nuse text;\n\ndevice Lamp at 0xF0090000 {\n    reg level : RW u32 @ 0x0;\n}\n\nstruct P { x: i64 }\n\nimpl P {\n    fn get(self) -> i64 {\n        self.x\n    }\n\n    fn make() -> Self {\n        Self { x: 1 }\n    }\n}\n\nexport fn kl_tick(n: i64) -> i64 {\n    n\n}\n\nfn main() {\n    let o = Some(1);\n    let p = P.make();\n    Board.leds = 1;\n    Lamp.level = 2;\n    print(o, p.get(), text.parse_int(\"1\"), kl_tick(1));\n}\n";
+    let one = "use board;\nuse text;\n\ndevice Lamp at 0xF0090000 {\n    reg level : RW u32 @ 0x0;\n}\n\nstruct P { pub x: i64 }\n\nimpl P {\n    fn get(self) -> i64 {\n        self.x\n    }\n\n    fn make() -> Self {\n        Self { x: 1 }\n    }\n}\n\nexport fn kl_tick(n: i64) -> i64 {\n    n\n}\n\nfn main() {\n    let o = Some(1);\n    let p = P.make();\n    Board.leds = 1;\n    Lamp.level = 2;\n    print(o, p.get(), text.parse_int(\"1\"), kl_tick(1));\n}\n";
     let ouri2 = format!("file://{}", dir.join("one.kl").display());
     open(s, &ouri2, one);
     let at1 = |pat: &str, d: usize| pos(one, pat, 0, d);

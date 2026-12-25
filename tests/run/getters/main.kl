@@ -24,6 +24,13 @@ fn sized<T: Sized>(x: *const T) -> i64 {
     x.size() + x.twice()
 }
 
+/// A bound here doesn't make the field `value` of `Cell`, private to its module, one that can be
+/// called.
+fn call<F: Fn(i64) -> i64>(c: *const stack.Cell<F>) -> i64 {
+    let f = c.value();
+    f(c.count())
+}
+
 fn main() {
     var s = Stack.new("s", 2);
     print(s.push(4), " ", s.push(5), " ", s.push(6), "\n");
@@ -32,6 +39,9 @@ fn main() {
     print(f(&s), "\n");
     let c = stack.Cell.new(7);
     print(*c.value(), " ", c.count(), " ", c.both(), "\n");
+    let k = 40;
+    let w = stack.Cell.new(|x: i64| x + k);
+    print(call(&w), "\n");
     let q = stack.Square.new(3);
     print(q.size(), " ", q.twice(), " ", sized(&q), " ", stack.square_inside(&q, &q), "\n");
     print(stack.downs(), " ", stack.Down.from(3).count(), "\n");
@@ -43,6 +53,7 @@ fn main() {
 // out: 2 Some(5) s 2 8
 // out: 2
 // out: 7 1 2
+// out: 41
 // out: 9 18 27 41
 // out: 44 3
 // out: 10 12 2
