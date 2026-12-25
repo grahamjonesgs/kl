@@ -1478,6 +1478,13 @@ tree| frag.html file 644 n1 bb1c88d0fd82ec98
 tree| prog dir 755
 tree| prog/generics_views.kl file 644 n1 eee5c0a25b72c0cd
 
+== doc tests/fail/getters/main.kl --fragment
+status 0
+tree| frag.html file 644 n1 2f625af8e21ce66a
+tree| prog dir 755
+tree| prog/geo.kl file 644 n1 479b18ad53ab1cac
+tree| prog/main.kl file 644 n1 f43264ae7422f993
+
 == doc tests/fail/global_errors.kl --fragment
 status 0
 tree| frag.html file 644 n1 093ef9db2643c1fb
@@ -1647,7 +1654,7 @@ tree| prog/gtraits_iter_orphan.kl file 644 n1 e2a22fa5ee352f89
 status 0
 tree| frag.html file 644 n1 18182d12be5f39f5
 tree| prog dir 755
-tree| prog/gtraits_iter_review_tools.kl file 644 n1 e8a208eddf6cdd71
+tree| prog/gtraits_iter_review_tools.kl file 644 n1 846cdbfdad2252b7
 
 == doc tests/fail/gtraits_iter_stricter.kl --fragment
 status 0
@@ -6803,7 +6810,7 @@ tree| prog/methods_calls.kl file 644 n1 772be053bbb241c3
 status 0
 tree| frag.html file 644 n1 25656dabb9f6aca0
 tree| prog dir 755
-tree| prog/methods_decl.kl file 644 n1 2606f965abe9549b
+tree| prog/methods_decl.kl file 644 n1 de4d878b0280b1f2
 
 == doc tests/fail/methods_hidden_names.kl --fragment
 status 0
@@ -9443,7 +9450,7 @@ tree| prog/traits_calls.kl file 644 n1 1574f8cffcce448a
 status 0
 tree| frag.html file 644 n1 98d472c529edbf66
 tree| prog dir 755
-tree| prog/traits_decl.kl file 644 n1 94c8febee0b4717e
+tree| prog/traits_decl.kl file 644 n1 f154ac6852bfac97
 
 == doc tests/fail/traits_drop.kl --fragment
 status 0

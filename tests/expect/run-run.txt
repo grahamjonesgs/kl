@@ -913,6 +913,9 @@ err| leak check: 0 allocations outstanding (1 allocated, 1 freed)
 == run tests/run/generics_views.kl
 exit 0
 
+== run tests/run/getters/main.kl
+exit 0
+
 == run tests/run/globals.kl
 exit 0
 err| leak check: 0 allocations outstanding (2 allocated, 2 freed)

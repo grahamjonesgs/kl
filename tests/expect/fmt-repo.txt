@@ -3323,6 +3323,12 @@ same
 == fmt tests/fail/generics_views.kl
 same
 
+== fmt tests/fail/getters/geo.kl
+same
+
+== fmt tests/fail/getters/main.kl
+same
+
 == fmt tests/fail/global_errors.kl
 same
 
@@ -9320,6 +9326,12 @@ same
 == fmt tests/lsp/generics_review/main.kl
 same
 
+== fmt tests/lsp/getters/geo.kl
+same
+
+== fmt tests/lsp/getters/main.kl
+same
+
 == fmt tests/lsp/gtraits/main.kl
 same
 
@@ -10480,6 +10492,12 @@ same
 same
 
 == fmt tests/run/generics_views.kl
+same
+
+== fmt tests/run/getters/main.kl
+same
+
+== fmt tests/run/getters/stack.kl
 same
 
 == fmt tests/run/globals.kl

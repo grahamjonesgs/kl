@@ -2151,6 +2151,9 @@ err|   = note: lint `needless_var` (clarity)
 == lint tests/run/generics_views.kl
 status 0
 
+== lint tests/run/getters/main.kl
+status 0
+
 == lint tests/run/globals.kl
 status 0
 

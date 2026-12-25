@@ -5799,6 +5799,126 @@ err|    |     ^^^^^^^^^^^^^^
 err|   = note: a returned view must view what the view parameter `s` views; return a value instead (a copy, an owner, or an index)
 err| 5 errors found
 
+== build tests/fail/getters/main.kl
+status 1
+err| tests/fail/getters/main.kl:10:13: error: the field `len` of `geo.Ring` is private to module `geo`
+err| 10 |     print(r.len, "\n");
+err|    |             ^^^
+err| tests/fail/getters/geo.kl:5:5: note: `len` is declared here, without `pub`
+err| 5 |     len: i64,
+err|   |     ^^^
+err|   = help: call the method `len`: `.len()`
+err| tests/fail/getters/main.kl:11:13: error: the field `size` of `geo.Ring` is private to module `geo`
+err| 11 |     print(r.size, "\n");
+err|    |             ^^^^
+err| tests/fail/getters/geo.kl:6:5: note: `size` is declared here, without `pub`
+err| 6 |     size: i64,
+err|   |     ^^^^
+err|   = help: call `geo.Sized`'s method `size`: `.size()`
+err| tests/fail/getters/main.kl:12:13: error: the field `hidden` of `geo.Ring` is private to module `geo`
+err| 12 |     print(r.hidden, "\n");
+err|    |             ^^^^^^
+err| tests/fail/getters/geo.kl:7:5: note: `hidden` is declared here, without `pub`
+err| 7 |     hidden: i64,
+err|   |     ^^^^^^
+err|   = help: the method `hidden` is private too: if other modules should use it, make it `pub` and call `.hidden()`
+err| tests/fail/getters/main.kl:13:13: error: the field `made` of `geo.Ring` is private to module `geo`
+err| 13 |     print(r.made, "\n");
+err|    |             ^^^^
+err| tests/fail/getters/geo.kl:8:5: note: `made` is declared here, without `pub`
+err| 8 |     made: i64,
+err|   |     ^^^^
+err|   = help: the type's function `geo.Ring.made` has that name: call it `geo.Ring.made(...)`
+err| tests/fail/getters/main.kl:14:13: error: the field `at` of `geo.Ring` is private to module `geo`
+err| 14 |     print(r.at, "\n");
+err|    |             ^^
+err| tests/fail/getters/geo.kl:9:5: note: `at` is declared here, without `pub`
+err| 9 |     at: i64,
+err|   |     ^^
+err|   = help: call the method `at`: `.at(...)`
+err| tests/fail/getters/main.kl:15:13: error: the field `tag` of `geo.Ring` is private to module `geo`
+err| 15 |     print(r.tag, "\n");
+err|    |             ^^^
+err| tests/fail/getters/geo.kl:10:5: note: `tag` is declared here, without `pub`
+err| 10 |     tag: i64,
+err|    |     ^^^
+err|   = help: if other modules should use it, add `pub` in tests/fail/getters/geo.kl: `pub tag: i64`
+err| tests/fail/getters/main.kl:18:13: error: the field `value` of `geo.Gen` is private to module `geo`
+err| 18 |     print(g.value, "\n");
+err|    |             ^^^^^
+err| tests/fail/getters/geo.kl:46:5: note: `value` is declared here, without `pub`
+err| 46 |     value: T,
+err|    |     ^^^^^
+err|   = help: call the method `value`: `.value()`
+err| tests/fail/getters/geo.kl:67:12: error: `geo.Open` has a field `n`, so it can't have a method of that name
+err| 67 |     pub fn n(self) -> i64 {
+err|    |            ^
+err| tests/fail/getters/geo.kl:60:12: note: `geo.Open` is declared here
+err| 60 | pub struct Open {
+err|    |            ^^^^
+err|   = note: `value.n` must mean one thing: a field or a method
+err|   = help: rename the method, or make the field private: a method may have the name of a field without `pub`
+err| tests/fail/getters/geo.kl:71:12: error: `geo.Open` has a field `g`, so it can't have a method of that name
+err| 71 |     pub fn g(self) -> i64 {
+err|    |            ^
+err| tests/fail/getters/geo.kl:60:12: note: `geo.Open` is declared here
+err| 60 | pub struct Open {
+err|    |            ^^^^
+err|   = note: `value.g` must mean one thing: a field or a method
+err|   = help: rename the method
+err| tests/fail/getters/geo.kl:81:8: error: `m` is a field of `geo.Open`: the trait's method would be hidden by it in `x.m(...)`
+err| 81 |     fn m(self) -> i64 {
+err|    |        ^
+err|   = help: rename the field, or make it private: a method may have the name of a field without `pub`
+err| tests/fail/getters/geo.kl:95:12: error: `geo.Calls` has a field `f` that can be called, so it can't have a method of that name
+err| 95 |     pub fn f(self) -> i64 {
+err|    |            ^
+err| tests/fail/getters/geo.kl:88:5: note: `f` is declared here, of type fn(i64) -> i64
+err| 88 |     f: fn(i64) -> i64,
+err|    |     ^
+err|   = note: `value.f(...)` must mean one thing: a call of the field or of the method
+err|   = help: rename the method
+err| tests/fail/getters/geo.kl:99:12: error: `geo.Calls` has a field `h` that can be called, so it can't have a method of that name
+err| 99 |     pub fn h(self) -> i64 {
+err|    |            ^
+err| tests/fail/getters/geo.kl:89:5: note: `h` is declared here, of type box fn(i64) -> i64
+err| 89 |     h: box fn(i64) -> i64,
+err|    |     ^
+err|   = note: `value.h(...)` must mean one thing: a call of the field or of the method
+err|   = help: rename the method
+err| tests/fail/getters/geo.kl:103:12: error: `geo.Calls` has a field `b` that can be called, so it can't have a method of that name
+err| 103 |     pub fn b(self) -> i64 {
+err|     |            ^
+err| tests/fail/getters/geo.kl:90:5: note: `b` is declared here, of type box dyn Fn(i64) -> i64
+err| 90 |     b: box dyn Fn(i64) -> i64,
+err|    |     ^
+err|   = note: `value.b(...)` must mean one thing: a call of the field or of the method
+err|   = help: rename the method
+err| tests/fail/getters/geo.kl:124:12: error: `geo.Later` has a field `f` that can be called, so it can't have a method of that name
+err| 124 |     pub fn f(self) -> i64 {
+err|     |            ^
+err| tests/fail/getters/geo.kl:120:5: note: `f` is declared here, of type F
+err| 120 |     f: F,
+err|     |     ^
+err|   = note: `value.f(...)` must mean one thing: a call of the field or of the method
+err|   = help: rename the method
+err| tests/fail/getters/geo.kl:140:12: error: `geo.Where` has a field `f` that can be called, so it can't have a method of that name
+err| 140 |     pub fn f(self) -> i64 {
+err|     |            ^
+err| tests/fail/getters/geo.kl:136:5: note: `f` is declared here, of type F
+err| 136 |     f: F,
+err|     |     ^
+err|   = note: `value.f(...)` must mean one thing: a call of the field or of the method
+err|   = help: rename the method
+err| tests/fail/getters/geo.kl:159:8: error: `f` is a field of `geo.Any`: the trait's method would be hidden by it in `x.f(...)`
+err| 159 |     fn f(self) -> i64 {
+err|     |        ^
+err|   = help: rename the field
+err| tests/fail/getters/geo.kl:178:5: error: cannot call a value of type i64 (not a function)
+err| 178 |     g.two()
+err|     |     ^^^^^
+err| 17 errors found
+
 == build tests/fail/global_errors.kl
 status 1
 err| tests/fail/global_errors.kl:7:14: error: a top-level variable's initial value must be a constant
@@ -6628,7 +6748,7 @@ err| tests/fail/gtraits_iter_review_tools.kl:20:13: error: cannot call a value o
 err| 20 |     let z = Tally { count: 0 }.count();
 err|    |             ^^^^^^^^^^^^^^^^^^^^^^^^
 err|   = note: `count` is a field of `Tally`, which comes before `Iterator.count`: a struct's field is found before a trait's method
-err|   = help: call the method as `Iterator.count(x)`, or rename the field
+err|   = help: call the method as `Iterator.count(x)`, make the field private, or rename the field
 err| tests/fail/gtraits_iter_review_tools.kl:23:9: error: `for` can't give `w` the elements by value: each is a String, which owns memory
 err| 23 |     for w in words {
 err|    |         ^
@@ -19743,10 +19863,10 @@ err| tests/fail/methods_decl.kl:25:8: error: `P` has a field `x`, so it can't ha
 err| 25 |     fn x(self) -> i64 { 1 }
 err|    |        ^
 err| tests/fail/methods_decl.kl:6:8: note: `P` is declared here
-err| 6 | struct P { x: i64 }
+err| 6 | struct P { pub x: i64 }
 err|   |        ^
 err|   = note: `value.x` must mean one thing: a field or a method
-err|   = help: rename the method
+err|   = help: rename the method, or make the field private: a method may have the name of a field without `pub`
 err| tests/fail/methods_decl.kl:26:5: error: an `extern fn` can't be a method: C names its functions by plain names
 err| 26 |     extern fn abs(v: i32) -> i32;
 err|    |     ^^^^^^
@@ -28053,7 +28173,7 @@ err|   = note: a type has at most one implementation of a trait, for all of it
 err| tests/fail/traits_decl.kl:93:8: error: `area` is a field of `Field`: the trait's method would be hidden by it in `x.area(...)`
 err| 93 |     fn area(self) -> i64 { 0 }
 err|    |        ^^^^
-err|   = help: rename the field
+err|   = help: rename the field, or make it private: a method may have the name of a field without `pub`
 err| tests/fail/traits_decl.kl:97:10: error: `Display` can't be derived
 err| 97 | #[derive(Display, Drop, Shape, Hash)]
 err|    |          ^^^^^^^

@@ -482,6 +482,18 @@ doc| pub struct Empty {}
 doc| No fields.
 doc| Automatic
 doc| Copy, Clone, PartialEq, Eq, Debug, Display
+doc| structGauge
+doc| pub struct Gauge {
+doc|     // its fields are private
+doc| }
+doc| A method with a private field's name (SELF_HOSTING_PLAN §165): Gauge.level is a link to the
+doc| method, with --private too.
+doc| Automatic
+doc| Copy, Clone, PartialEq, Eq, Debug, Display
+doc| Methods and associated functions
+doc| methodlevel
+doc| pub fn level(self) -> i64
+doc| The method.
 doc| Unions
 doc| unionWord
 doc| pub union Word {
@@ -570,6 +582,21 @@ doc| Fields
 doc| #n: i64
 doc| Automatic
 doc| Copy, Clone, PartialEq, Eq, Debug, Display
+doc| structGauge
+doc| pub struct Gauge {
+doc|     level: i64,
+doc| }
+doc| A method with a private field's name (SELF_HOSTING_PLAN §165): Gauge.level is a link to the
+doc| method, with --private too.
+doc| Fields
+doc| #level: i64
+doc| The field.
+doc| Automatic
+doc| Copy, Clone, PartialEq, Eq, Debug, Display
+doc| Methods and associated functions
+doc| methodlevel
+doc| pub fn level(self) -> i64
+doc| The method.
 doc| Unions
 doc| unionWord
 doc| pub union Word {

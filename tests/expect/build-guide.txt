@@ -5484,27 +5484,27 @@ ir ae93d98a7ae75fa0
 
 == build guide/guide-13-modules-L135/main.kl klausscpu-linux
 status 0
-ir 205fb7fa7c8149d4
+ir bf2671956e762e5b
 
 == build guide/guide-13-modules-L135/main.kl klausscpu-linux --checked
 status 0
-ir 7fe8fd84f4f60e31
+ir 595b3d6fcca317c9
 
 == build guide/guide-13-modules-L135/main.kl klausscpu-linux -g
 status 0
-ir 2d73b3b37a6e01d0
+ir 451abfc5b9ed67fd
 
 == build guide/guide-13-modules-L135/main.kl x86_64-linux
 status 0
-ir 5ffb75482f841cfe
+ir e9d1864d50509f01
 
 == build guide/guide-13-modules-L135/main.kl x86_64-linux --checked
 status 0
-ir b1877e5cac939a63
+ir 4373a74e38e33b23
 
 == build guide/guide-13-modules-L135/main.kl x86_64-linux -g
 status 0
-ir ecdfdbc72cc6f7b6
+ir df76c7461bbc2b93
 
 == build guide/guide-13-modules-L162/main.kl x86_64-linux
 status 1

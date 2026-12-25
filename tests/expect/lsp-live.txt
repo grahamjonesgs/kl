@@ -1000,9 +1000,9 @@ tree 0 e3b0c44298fc1c14
 == live gen tests/fail/methods_hidden_names.kl
 status 0
 ran-to-end 1
-msgs 300 4a7867ec67c2cf7e
+msgs 300 b63520b802efd562
 blk 0 deecde70e17a d8591e92dbe3 bace33f663c2 f9fe50339c4d ea4aad3d7dcf e18ad504fcdd 9fb96ea39a4b 6c98a66f68fe
-blk 8 0ef6d524ca31 4be6bb39d1a3 133d1d5e070f 61523a58b579 1ae5dd9b6901 4f43e9a4c4a2 017deb035d35 eebac3d35d5f
+blk 8 0ef6d524ca31 4be6bb39d1a3 a0d6e2e7f87c 61523a58b579 1ae5dd9b6901 4f43e9a4c4a2 017deb035d35 eebac3d35d5f
 blk 16 aeb603f0ac9a 8b7d3bc99d0b 128d74269233
 tree 0 e3b0c44298fc1c14
 
@@ -1518,9 +1518,9 @@ tree 0 e3b0c44298fc1c14
 == live gen tests/fail/viewstructs_const_q60.kl
 status 0
 ran-to-end 1
-msgs 303 e369edf4398a1856
+msgs 303 f1e16a1a95d71167
 blk 0 92cad60fcb18 a9aff588029e 054e490e6f08 7adbe8c2098f e05183311342 25d6a02d2fe7 78d1b33051d9 c714f9a5e5c8
-blk 8 4c3cdfb40d1f a16a1712c7eb 1aae91a5bac6 bbe581890d52 763bbd565e66 f91088a3d860 05e603772892 730f36700c25
+blk 8 4c3cdfb40d1f a16a1712c7eb b91a8fecb0e3 bbe581890d52 763bbd565e66 f91088a3d860 05e603772892 730f36700c25
 blk 16 8fb8ba42f440 61ea3bbce167 ecbec0a537ab
 tree 0 e3b0c44298fc1c14
 
@@ -1608,9 +1608,9 @@ tree 0 e3b0c44298fc1c14
 == live gen tests/fail/viewstructs_items_lending.kl
 status 0
 ran-to-end 1
-msgs 374 1d79ed6dc9c4163b
+msgs 374 08f005e23cc18ea7
 blk 0 3eb83c8d2192 65f41f16d861 1f9c093d1c20 4c383e655cff 52e47a2082d0 d61cb06c3630 a122e16ea7eb b348c9a91982
-blk 8 7e51cb7c057c 271a66f8774a bc12f143d1e0 1f3fbc131dc3 96b5500893f9 a6a123461731 bc79e2878fd6 de3c2888638c
+blk 8 7e51cb7c057c 271a66f8774a bc12f143d1e0 1f3fbc131dc3 96b5500893f9 a6a123461731 bc79e2878fd6 1d75c34e3031
 blk 16 b620b9303e1f 715f1b10fa07 4de0e1761944 3a3d764238b5 c71598f55c0e af59d46bb884 61616dd7a873 3ca0bc9d37cf
 tree 4 f7d1cea41fd56ff6
 
@@ -2724,8 +2724,8 @@ tree 0 e3b0c44298fc1c14
 == live sessions folders_complete.log
 status 1
 ran-to-end 1
-msgs 90 58d2d10e32974040
-blk 0 83bde14c36eb e4d508100138 e87cc3c780ee dc558019619c 0ca095bff795 d9c3e1328305
+msgs 90 3c919cea7ce5e543
+blk 0 83bde14c36eb e4d508100138 84baa735d2c3 dc558019619c 0ca095bff795 d9c3e1328305
 tree 0 e3b0c44298fc1c14
 
 == live sessions folders_fields.log
@@ -2754,6 +2754,20 @@ status 0
 ran-to-end 1
 msgs 59 c60f1985a703cc5e
 blk 0 a67a423444fb 5680bb568b43 d49d2c1da8c6 2e361f15078d
+tree 0 e3b0c44298fc1c14
+
+== live sessions getters.log
+status 0
+ran-to-end 1
+msgs 60 9e323be5c0742bf4
+blk 0 431338acd557 5947c2723f32 b4c9eb4ca84a b089fde5e8f3
+tree 0 e3b0c44298fc1c14
+
+== live sessions getters_rename.log
+status 0
+ran-to-end 1
+msgs 45 bedd358812123a85
+blk 0 396ed7b4784f 17d6e13a2477 7f2828024905
 tree 0 e3b0c44298fc1c14
 
 == live sessions gtraits_review_completion.2.log

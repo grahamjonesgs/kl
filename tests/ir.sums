@@ -711,6 +711,9 @@ aaf8e8b3c6559028 x86_64-linux tests/run/generics_structs.kl
 acf3486a3ef97781 x86_64-linux tests/run/generics_views.kl
 55a3f4f295fb75bf klausscpu-linux tests/run/generics_views.kl
 988b9bbfe0eea1e5 klausscpu-none tests/run/generics_views.kl
+6ea0481f0162ba20 x86_64-linux tests/run/getters/main.kl
+1845e9a0b66095fe klausscpu-linux tests/run/getters/main.kl
+c32e17b72f83090a klausscpu-none tests/run/getters/main.kl
 d703466291318330 x86_64-linux tests/run/globals.kl
 8d52982d2f4bf066 klausscpu-linux tests/run/globals.kl
 20f8f2551b846292 klausscpu-none tests/run/globals.kl

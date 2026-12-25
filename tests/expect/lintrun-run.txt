@@ -829,6 +829,9 @@ run as stored
 == lintrun tests/run/generics_views.kl
 unchanged
 
+== lintrun tests/run/getters/main.kl
+unchanged
+
 == lintrun tests/run/globals.kl
 unchanged
 
