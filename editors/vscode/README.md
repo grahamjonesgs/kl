@@ -189,7 +189,9 @@ no npm, no build step.
   `auto`: the machine the extension runs on for checking, running, testing and
   debugging, and the board's Linux for Kl: Build, as plain `klc build`
   on every machine. (Before, Kl: Build with no target set built for x86_64-linux;
-  choose that target to have it so.) When klc isn't found, the
+  choose that target to have it so. A saved task `{"type": "kl", "action": "build"}`
+  changes too: give it `"target": "x86_64-linux"` if something else, such as a
+  hand-written `lldb-dap` configuration, uses its program.) When klc isn't found, the
   message says where it was looked for and what to do.
 - **Target** in the status bar (`auto`, `x86_64-linux`, `arm64-macos`,
   `klausscpu-linux`, `klausscpu-none`) while a `.kl` file is active; click it to change
@@ -265,7 +267,8 @@ editors/install-vscode.sh            # works in macOS's bash; uses the `code` in
   runs on the PC (`"extensionKind": ["workspace"]`), and everything is the
   PC's: klc, the target `auto`, lldb-dap. It must be installed there. The
   Mac's user settings apply in that window too: set a path that is one
-  machine's in the settings' Remote tab.
+  machine's in the settings' Remote tab, and so `kl.target` if you chose
+  `arm64-macos`, which the PC can't build.
 
 ## Settings
 

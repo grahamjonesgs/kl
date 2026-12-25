@@ -860,7 +860,8 @@ Then reload the VS Code window, and for debugging install the **LLDB DAP** exten
 
 VS Code gives the Mac's user settings to a remote window too. A path that is right on one machine only
 (`kl.klcPath`, `kl.lldbDapPath`) belongs in the settings' **Remote** tab for the PC, or in the
-folder's own settings.
+folder's own settings. So does `kl.target`: with `arm64-macos` chosen on the Mac, Kl: Build
+on the PC is refused.
 
 ## Vim and other editors
 

@@ -25856,6 +25856,36 @@ characters, shortened in the IR) are the PC's too and older than this branch.
   and extension.js, name x86_64-linux as the host's target.
 - **On a Mac nothing limits a compiler's memory** in the tests: a runaway one would fill the machine.
 
+### 157.9 The review's fixes
+
+- **m1**: tests/fmtunit.rs looks for "internal error" anywhere on stderr again, except in a source line
+  that a syntax error quotes (`5 | TEXT`): one of fuzz_mutations' inputs is refused with the words in its
+  own text, on the PC too. The repository's `klc fmt --check` must exit 1.
+- **m2**: `--verify-seed` compares each seed's `part-` lines with the targets of its source commit
+  (klk/targets.kl there) before any chain work, and stops when one is missing.
+- **m3**: `memset_pattern16` and `__exp10` can't be exported at arm64-macos. The suite's test builds a
+  program of fills and of 10.0's `powf`, and asks that both be called there. Apple clang 21 fills 2, 4, 8
+  and 16-byte elements with memset_pattern16 alone (no memset_pattern4 or 8), at -O1 to -O3.
+- **m4**: README names the macOS and the clang tested, and claims no older one; a failed c0 says
+  which LLVM made the seed and which clang this is.
+- **Nits**: expect.py removes a gone job's common and Mac records in one update; the C ABI job asks for
+  2,000 signatures and 100,000 scalars, and abi.py stops what hangs after 600 s.
+- **n6, the merge with int19**: its `("process", "x86_64-linux")` case of the export test is kept, and
+  fmtunit.rs has the check of m1, which finds what int19's own fix (§153.2) finds and more. The
+  records §157.6 counts as int19's are stored now (§153), and props' 6 are fixed there.
+- **Names clang makes of klc's code** (int20): from -O1 on, clang turns `memcmp(..) == 0` into `bcmp`, which
+  wasn't reserved, so a program's `export fn bcmp` broke `==` ("abcd" == "abce" was true on x86_64). It is older than the Mac work.
+  Listed, not guessed: the undefined symbols that the IR doesn't name, of the 4,602 programs that
+  build (tests/run, tests/hw, tests/libtests and examples at the four targets) at -O1, -O2 and -O3, and
+  of klrt.c's objects in each configuration at -O0 to -O3 (not for macOS: its headers aren't here).
+  Two kinds weren't refused: `bcmp`, at x86_64-linux and klausscpu-linux (clang makes none for bare metal
+  or macOS), and compiler-rt's `__sync_*`, which KlaussCPU's atomic operations are, at both its targets.
+  cabi.kl `clang_calls` refuses both as `export fn`s at every target, as `runtime_libc`'s names are; an
+  `extern fn bcmp` is still fine. The rest (`memcpy`, `memset`, `memmove`, libm's, the soft float's, Apple's
+  `bzero` and `memset_pattern16`) were refused already; klrt.c's objects add none. The suite's test builds a
+  program of comparisons and atomics at -O0 to -O3 and asks for both kinds; tests/fail/ffi_names_clang,
+  tests/run/ffi_bcmp.
+
 ## 158. MAC5: the VS Code extension on a Mac (2026-12-24)
 
 Step M5 of the macOS port, on branch mac5 from mac3 (65650add). Extension 0.18.0. No change to klc,
@@ -25935,39 +25965,16 @@ The emulator on a Mac (klausscc and klausscpu-llvm aren't there).
 - The steps to try by hand on the Mac: install, Run, Run tests, Debug, then a Remote-SSH window (the guide's
   chapter 22, "On a Mac").
 - A clean checkout still can't build klc on a Mac before the reseed (§157.1).
-- After pf2 merges, run.sh should pass whole.
-
-### 157.9 The review's fixes
-
-- **m1**: tests/fmtunit.rs looks for "internal error" anywhere on stderr again, except in a source line
-  that a syntax error quotes (`5 | TEXT`): one of fuzz_mutations' inputs is refused with the words in its
-  own text, on the PC too. The repository's `klc fmt --check` must exit 1.
-- **m2**: `--verify-seed` compares each seed's `part-` lines with the targets of its source commit
-  (klk/targets.kl there) before any chain work, and stops when one is missing.
-- **m3**: `memset_pattern16` and `__exp10` can't be exported at arm64-macos. The suite's test builds a
-  program of fills and of 10.0's `powf`, and asks that both be called there. Apple clang 21 fills 2, 4, 8
-  and 16-byte elements with memset_pattern16 alone (no memset_pattern4 or 8), at -O1 to -O3.
-- **m4**: README names the macOS and the clang tested, and claims no older one; a failed c0 says
-  which LLVM made the seed and which clang this is.
-- **Nits**: expect.py removes a gone job's common and Mac records in one update; the C ABI job asks for
-  2,000 signatures and 100,000 scalars, and abi.py stops what hangs after 600 s.
-- **n6, the merge with int19**: its `("process", "x86_64-linux")` case of the export test is kept, and
-  fmtunit.rs has the check of m1, which finds what int19's own fix (§153.2) finds and more. The
-  records §157.6 counts as int19's are stored now (§153), and props' 6 are fixed there.
-- **Names clang makes of klc's code** (int20): from -O1 on, clang turns `memcmp(..) == 0` into `bcmp`, which
-  wasn't reserved, so a program's `export fn bcmp` broke `==` ("abcd" == "abce" was true on x86_64). It is older than the Mac work.
-  Listed, not guessed: the undefined symbols that the IR doesn't name, of the 4,602 programs that
-  build (tests/run, tests/hw, tests/libtests and examples at the four targets) at -O1, -O2 and -O3, and
-  of klrt.c's objects in each configuration at -O0 to -O3 (not for macOS: its headers aren't here).
-  Two kinds weren't refused: `bcmp`, at x86_64-linux and klausscpu-linux (clang makes none for bare metal
-  or macOS), and compiler-rt's `__sync_*`, which KlaussCPU's atomic operations are, at both its targets.
-  cabi.kl `clang_calls` refuses both as `export fn`s at every target, as `runtime_libc`'s names are; an
-  `extern fn bcmp` is still fine. The rest (`memcpy`, `memset`, `memmove`, libm's, the soft float's, Apple's
-  `bzero` and `memset_pattern16`) were refused already; klrt.c's objects add none. The suite's test builds a
-  program of comparisons and atomics at -O0 to -O3 and asks for both kinds; tests/fail/ffi_names_clang,
-  tests/run/ffi_bcmp.
+- After the merge with main (pf2 is in), run.sh passes whole: 61 checks end to end.
 - **Decided (Graham, 2026-12-25)**: Kl: Build with no target set makes a program for the board on
   every machine, the PC too, as plain `klc build` does.
+
+### 158.5 The review's fixes (2026-12-25)
+
+- A debug start for KlaussCPU builds before it looks for lldb-dap, so that a computer without the
+  KlaussCPU checkouts is told about them. The PC's form of that klc message is known too.
+- A task's own `"target": "auto"` no longer gets the status bar hint; the Kl output says PATH when lldb-dap came from there.
+- The README and chapter 22 say that saved build tasks change, and that `kl.target` goes along to a remote window.
 
 ## 159. int20: folders, private fields in the tools, macOS bootstrap, HW-A (2026-12-24)
 

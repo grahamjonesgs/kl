@@ -163,6 +163,15 @@ class KlDebug {
     if (!vscode.extensions.getExtension(LLDB_DAP_EXTENSION)) {
       return this.fail(`debugging needs the "LLDB DAP" extension (${LLDB_DAP_EXTENSION}); install it (with Remote-SSH: on the remote host).`);
     }
+    // For KlaussCPU build first: without its checkouts both clang and lldb-dap
+    // are missing, and klc's message says what to do about it.
+    const out = util.buildOutput(program, target);
+    const make = () => {
+      this.stopAll(); // servers from an earlier session would hold the port
+      return this.build(klc, program, target, out, !!config.checked);
+    };
+    const klauss = target !== util.hostTarget();
+    if (klauss && !(await make())) return undefined;
     const dap = await this.findLldbDap(cfg.get('lldbDapPath'), klc, target);
     if (!dap.found) {
       return this.fail(dap.from === 'xcrun'
@@ -171,11 +180,7 @@ class KlDebug {
     }
     this.out.appendLine(`[debug] lldb-dap: ${dap.path} (${dap.from})`);
 
-    // Servers from an earlier session would hold the port.
-    this.stopAll();
-
-    const out = util.buildOutput(program, target);
-    if (!(await this.build(klc, program, target, out, !!config.checked))) return undefined;
+    if (!klauss && !(await make())) return undefined;
     if (token && token.isCancellationRequested) return undefined;
 
     // Everything not ours passes through to lldb-dap (sourceMap, preLaunchTask, ...).
@@ -249,8 +254,9 @@ class KlDebug {
   async findLldbDap(setting, klc, target) {
     if (setting || target !== 'arm64-macos') return util.toolPath(setting, klc, 'klausscpu-llvm/build/bin/lldb-dap', 'lldb-dap');
     const r = await runProcess('/usr/bin/xcrun', ['-f', 'lldb-dap'], {}, this.out);
-    const p = (r.code === 0 && util.xcrunPath(r.output)) || util.which('lldb-dap');
-    return { path: p || 'lldb-dap', found: !!p, from: 'xcrun' };
+    const xcode = r.code === 0 && util.xcrunPath(r.output);
+    const p = xcode || util.which('lldb-dap');
+    return { path: p || 'lldb-dap', found: !!p, from: p && !xcode ? 'PATH' : 'xcrun' };
   }
 
   // klc build -g; the errors go to the output, the Problems view and a notification.
@@ -264,8 +270,8 @@ class KlDebug {
     if (r.code === 0) return true;
     if (r.code === null) return this.fail(`cannot run klc ("${klc}"): ${util.spawnError(klc, r.error)}. Set kl.klcPath.`) || false;
     // A Mac (or PC) without KlaussCPU's toolchain: klc's first line says it
-    // (build.kl: the board's Linux, then bare metal).
-    const noClang = /^klc: (there is no KlaussCPU clang at .*|.* is missing) *(\(bare metal needs .*)?$/m.exec(r.output);
+    // (build.kl: the board's Linux on a Mac, on the PC, then bare metal).
+    const noClang = /^klc: (there is no KlaussCPU clang at .*|can't run .*klausscpu-clang: No such file or directory|.* is missing) *(\((?:os error|bare metal needs) .*)?$/m.exec(r.output);
     if (noClang) {
       return this.fail(`cannot build for ${target}: ${noClang[1]}. Put the klausscpu-runtime and klausscpu-llvm checkouts beside kl's, or choose ${util.hostTarget()} (${util.hostName()}) as the target.`) || false;
     }

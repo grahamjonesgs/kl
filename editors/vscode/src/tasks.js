@@ -66,7 +66,8 @@ function taskSpec(def) {
 
   if (action === 'build') {
     // Nobody chose the board: say so, before a Mac or PC without its toolchain fails.
-    const note = !wanted || wanted === util.AUTO
+    // (A task's own `auto` was chosen, and the status bar can't change it.)
+    const note = !def.target && (!wanted || wanted === util.AUTO)
       ? `kl: Build makes a program for the board's Linux (${target}), as klc build does; for ${util.hostName()}, set the target to ${util.hostTarget()} (click it in the status bar)`
       : undefined;
     return Object.assign(spec, { args: ['-c', buildThenScript(outDir, build, undefined, note)] });

@@ -93,6 +93,7 @@ for (const [h, own] of [[MAC, 'arm64-macos'], [PC, 'x86_64-linux']]) {
     [4, true, `exec ${KLC} build ${file} --target klausscpu-linux -o /w/.kl-build/klausscpu-linux/prog`]);
   check('Build for the machine, chosen: no such line' + w, script(spec({ action: 'build', target: own })),
     ['set -e', `mkdir -p /w/.kl-build/${own}`, `exec ${KLC} build ${file} --target ${own} -o /w/.kl-build/${own}/prog`]);
+  check('Build, a task\'s own auto: no status bar hint' + w, [spec({ action: 'build' }), spec({ action: 'build', target: 'auto' })].map((s) => /status bar/.test(JSON.stringify(s))), [true, false]);
   settings.target = own;
   check('Build, kl.target the machine' + w, spec({ action: 'build' }).name, `Build prog.kl (${own})`);
   delete settings.target;
@@ -178,7 +179,8 @@ return (async () => {
   c = await resolve({});
   check('else PATH\'s', c && c.debugAdapterExecutable, '/usr/bin/lldb-dap');
   delete __vfs['/usr/bin/lldb-dap'];
-  // klc's own words, from a Mac (SELF_HOSTING_PLAN §157.3, §158).
+  // klc's own words, from a Mac (SELF_HOSTING_PLAN §157.3, §158), which has no KlaussCPU lldb-dap either.
+  delete __vfs[DAP_KL];
   for (const [target, said] of [
     ['klausscpu-linux', 'klc: there is no KlaussCPU clang at /src/kl/../klausscpu-runtime/linux/rustc/klausscpu-clang\n  `klc build` makes ...\n'],
     ['klausscpu-none', "klc: /src/kl/../klausscpu-llvm/build/bin/clang is missing (bare metal needs klausscpu-llvm's build/bin, or KLAUSSCPU_LLVM_BIN, and ...)\n"],
@@ -187,6 +189,10 @@ return (async () => {
     c = await resolve({ target });
     check('no KlaussCPU clang, ' + target, [c, errors.length, /cannot build for \S+: .*\/(klausscpu-)?clang( is missing)?\. Put .*choose arm64-macos \(this Mac\)/.test(errors[0]), ran.some((r) => r.includes('xcrun'))], [undefined, 1, true, false]);
   }
+  programs[KLC] = (args) => ({ make: [outOf(args)] });
+  c = await resolve({ target: 'klausscpu-none' });
+  check('no KlaussCPU lldb-dap: said after the build', [c, errors.length, /cannot find lldb-dap/.test(errors[0]), ran.length], [undefined, 1, true, 1]);
+  __vfs[DAP_KL] = { exec: true };
   delete __vfs[KLC];
   c = await resolve({});
   check('debug without klc', [c, /cannot find klc/.test(errors[0]), ran.length], [undefined, true, 0]);
@@ -199,6 +205,10 @@ return (async () => {
     c = await resolve(target ? { target } : {});
     check(`debug on the PC, target ${target}`, [c && c.program, c && c.debugAdapterExecutable, ran.length, log.some((l) => /dSYM/.test(l))], ['/w/.kl-build/x86_64-linux/prog', DAP_KL, 1, false]);
   }
+
+  programs[KLC] = () => ({ code: 1, err: "klc: can't run /src/kl/../klausscpu-runtime/linux/rustc/klausscpu-clang: No such file or directory (os error 2)\n" });
+  c = await resolve({ target: 'klausscpu-linux' });
+  check('no KlaussCPU clang on the PC', [c, errors.length, /cannot build for klausscpu-linux: can't run .*klausscpu-clang: No such file or directory\. Put .*choose x86_64-linux \(this PC\)/.test(errors[0])], [undefined, 1, true]);
 
   // ---- the status bar and the picker ----
   const ext = requireExt('extension.js');
