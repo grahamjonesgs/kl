@@ -1055,6 +1055,41 @@ tree| out/main.kl.html file 644 n1 dcd018a467a9e42c
 tree| prog/geo.kl file 644 n1 613420be89dda65a
 tree| prog/main.kl file 644 n1 ce9f86a270900a2c
 
+== doc tests/lsp/getters_open/main.kl
+status 0
+out| klc doc: wrote out (2 modules, 13 items, 6 files); open out/index.html
+tree| out dir 755
+tree| prog dir 755
+tree| out/builtins.html file 644 n1 563e0508f9debdd8
+tree| out/index.html file 644 n1 509beb9c5e17cc3a
+tree| out/lim.html file 644 n1 7297aede88e43da7
+tree| out/lim.kl.html file 644 n1 a35e276c81563887
+tree| out/main.html file 644 n1 6b3fb451bbd42233
+tree| out/main.kl.html file 644 n1 dd98c34c71a7f9a5
+tree| prog/lim.kl file 644 n1 e9d6dffa74305ff2
+tree| prog/main.kl file 644 n1 77e43939dffdbf54
+
+== doc tests/lsp/getters_open/main.kl --fragment
+status 0
+tree| frag.html file 644 n1 d81d639d4be259a8
+tree| prog dir 755
+tree| prog/lim.kl file 644 n1 e9d6dffa74305ff2
+tree| prog/main.kl file 644 n1 77e43939dffdbf54
+
+== doc tests/lsp/getters_open/main.kl --private
+status 0
+out| klc doc: wrote out (2 modules, 15 items, 6 files); open out/index.html
+tree| out dir 755
+tree| prog dir 755
+tree| out/builtins.html file 644 n1 ea60ede0f8034375
+tree| out/index.html file 644 n1 04c64b7ea0c66353
+tree| out/lim.html file 644 n1 b3881ef9f19610d9
+tree| out/lim.kl.html file 644 n1 4de67a018391bc0e
+tree| out/main.html file 644 n1 639cddb5c09c2698
+tree| out/main.kl.html file 644 n1 da0e3cc5cf08eedb
+tree| prog/lim.kl file 644 n1 e9d6dffa74305ff2
+tree| prog/main.kl file 644 n1 77e43939dffdbf54
+
 == doc tests/lsp/gtraits/main.kl
 status 0
 out| klc doc: wrote out (2 modules, 24 items, 6 files); open out/index.html
@@ -9345,38 +9380,38 @@ tree| prog/generics_views.kl file 644 n1 491c64e4d589c131
 
 == doc tests/run/getters/main.kl
 status 0
-out| klc doc: wrote out (2 modules, 19 items, 6 files); open out/index.html
-tree| out dir 755
-tree| prog dir 755
-tree| out/builtins.html file 644 n1 5e0baeeb26c0f3bd
-tree| out/index.html file 644 n1 f92c20648b382a50
-tree| out/main.html file 644 n1 17b9de3e1fdb110c
-tree| out/main.kl.html file 644 n1 b00bf69512ab4040
-tree| out/stack.html file 644 n1 837f2551f98580c3
-tree| out/stack.kl.html file 644 n1 685658c0bb4310aa
-tree| prog/main.kl file 644 n1 74206c8885fe3914
-tree| prog/stack.kl file 644 n1 d4481dedd2a68094
-
-== doc tests/run/getters/main.kl --fragment
-status 0
-tree| frag.html file 644 n1 d8da502cbca22f10
-tree| prog dir 755
-tree| prog/main.kl file 644 n1 74206c8885fe3914
-tree| prog/stack.kl file 644 n1 d4481dedd2a68094
-
-== doc tests/run/getters/main.kl --private
-status 0
 out| klc doc: wrote out (2 modules, 27 items, 6 files); open out/index.html
 tree| out dir 755
 tree| prog dir 755
-tree| out/builtins.html file 644 n1 7665833a4cf24020
-tree| out/index.html file 644 n1 b646abe4768c9d32
-tree| out/main.html file 644 n1 9ffa780d7e19a3ab
-tree| out/main.kl.html file 644 n1 81718d42b9ec5322
-tree| out/stack.html file 644 n1 4b5731029e5b1915
-tree| out/stack.kl.html file 644 n1 32eb6eba0e86b727
-tree| prog/main.kl file 644 n1 74206c8885fe3914
-tree| prog/stack.kl file 644 n1 d4481dedd2a68094
+tree| out/builtins.html file 644 n1 534ebdb0ee576d93
+tree| out/index.html file 644 n1 c2b4f69cd4577e55
+tree| out/main.html file 644 n1 25c9eddf875a850f
+tree| out/main.kl.html file 644 n1 104304e0664fc429
+tree| out/stack.html file 644 n1 7332f9b65aa6a925
+tree| out/stack.kl.html file 644 n1 6f9d7e5070bfa4fb
+tree| prog/main.kl file 644 n1 6fdaa1904ae9ad3b
+tree| prog/stack.kl file 644 n1 189b6ef95ad8de99
+
+== doc tests/run/getters/main.kl --fragment
+status 0
+tree| frag.html file 644 n1 0eb5c046d6c72788
+tree| prog dir 755
+tree| prog/main.kl file 644 n1 6fdaa1904ae9ad3b
+tree| prog/stack.kl file 644 n1 189b6ef95ad8de99
+
+== doc tests/run/getters/main.kl --private
+status 0
+out| klc doc: wrote out (2 modules, 40 items, 6 files); open out/index.html
+tree| out dir 755
+tree| prog dir 755
+tree| out/builtins.html file 644 n1 84ba791349ac66eb
+tree| out/index.html file 644 n1 28ce2416c4861138
+tree| out/main.html file 644 n1 f44ad8929b74777b
+tree| out/main.kl.html file 644 n1 190d70b16340a30a
+tree| out/stack.html file 644 n1 c9e0ac443d5f06b1
+tree| out/stack.kl.html file 644 n1 8dc7db04cbd345e1
+tree| prog/main.kl file 644 n1 6fdaa1904ae9ad3b
+tree| prog/stack.kl file 644 n1 189b6ef95ad8de99
 
 == doc tests/run/globals.kl
 status 0

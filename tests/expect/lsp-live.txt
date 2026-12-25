@@ -2724,8 +2724,8 @@ tree 0 e3b0c44298fc1c14
 == live sessions folders_complete.log
 status 1
 ran-to-end 1
-msgs 90 3c919cea7ce5e543
-blk 0 83bde14c36eb e4d508100138 84baa735d2c3 dc558019619c 0ca095bff795 d9c3e1328305
+msgs 90 5ffa75cc494a8497
+blk 0 83bde14c36eb e4d508100138 47863f19453e dc558019619c 0ca095bff795 d9c3e1328305
 tree 0 e3b0c44298fc1c14
 
 == live sessions folders_fields.log
@@ -2763,11 +2763,18 @@ msgs 60 9e323be5c0742bf4
 blk 0 431338acd557 5947c2723f32 b4c9eb4ca84a b089fde5e8f3
 tree 0 e3b0c44298fc1c14
 
+== live sessions getters_open.log
+status 0
+ran-to-end 1
+msgs 46 145e78b32907ba67
+blk 0 94a9572ffd65 d2a74cdc64ba 58837952da40
+tree 0 e3b0c44298fc1c14
+
 == live sessions getters_rename.log
 status 0
 ran-to-end 1
-msgs 45 bedd358812123a85
-blk 0 396ed7b4784f 17d6e13a2477 7f2828024905
+msgs 45 cff2ea6d6e69fe54
+blk 0 396ed7b4784f 17d6e13a2477 6955ddb2ee00
 tree 0 e3b0c44298fc1c14
 
 == live sessions gtraits_review_completion.2.log

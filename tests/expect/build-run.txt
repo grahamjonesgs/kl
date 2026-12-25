@@ -9213,33 +9213,33 @@ status 0
 
 == build tests/run/getters/main.kl klausscpu-linux --checked
 status 0
-ir f03f117ebe83d55e
+ir 738acba3e0374e7a
 
 == build tests/run/getters/main.kl klausscpu-linux -g
 status 0
-ir 3aa0bea9c6fb352c
+ir 2043d8345b2b19f1
 
 == build tests/run/getters/main.kl klausscpu-none
 status 0
 
 == build tests/run/getters/main.kl klausscpu-none -g
 status 0
-ir 48749aacef7b2da0
+ir ca698e1b669cc637
 
 == build tests/run/getters/main.kl x86_64-linux
 status 0
 
 == build tests/run/getters/main.kl x86_64-linux --checked
 status 0
-ir 0957369f1ff1f2bc
+ir 8bd0ab8c4c0e437c
 
 == build tests/run/getters/main.kl x86_64-linux -g
 status 0
-ir 6d557059e86b11da
+ir b678ae3c6bc210af
 
 == build tests/run/getters/main.kl x86_64-linux -g --checked
 status 0
-ir 74d1102d9ae1a6f5
+ir 1abb8ae4fb9246bd
 
 == build tests/run/globals.kl klausscpu-linux
 status 0

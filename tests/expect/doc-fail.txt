@@ -1480,10 +1480,10 @@ tree| prog/generics_views.kl file 644 n1 eee5c0a25b72c0cd
 
 == doc tests/fail/getters/main.kl --fragment
 status 0
-tree| frag.html file 644 n1 2f625af8e21ce66a
+tree| frag.html file 644 n1 d162ea4204590fcb
 tree| prog dir 755
-tree| prog/geo.kl file 644 n1 479b18ad53ab1cac
-tree| prog/main.kl file 644 n1 f43264ae7422f993
+tree| prog/geo.kl file 644 n1 e9a9e88091ba952f
+tree| prog/main.kl file 644 n1 3e59cc4e4c07e43b
 
 == doc tests/fail/global_errors.kl --fragment
 status 0

@@ -9332,6 +9332,12 @@ same
 == fmt tests/lsp/getters/main.kl
 same
 
+== fmt tests/lsp/getters_open/lim.kl
+same
+
+== fmt tests/lsp/getters_open/main.kl
+same
+
 == fmt tests/lsp/gtraits/main.kl
 same
 

@@ -3196,6 +3196,18 @@ ir 47269f97afd3c9cb
 status 0
 ir 96ab27b27d93ae0b
 
+== build tests/lsp/getters_open/main.kl klausscpu-linux
+status 0
+ir a165e589ba4b22f9
+
+== build tests/lsp/getters_open/main.kl klausscpu-none
+status 0
+ir 8c77116d91276833
+
+== build tests/lsp/getters_open/main.kl x86_64-linux
+status 0
+ir 4f2006cc949fd73b
+
 == build tests/lsp/gtraits/main.kl klausscpu-linux
 status 0
 ir c21a2281beb2fd8d
