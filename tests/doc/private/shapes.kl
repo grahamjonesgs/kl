@@ -53,3 +53,17 @@ pub struct Empty {}
 struct Own {
     n: i64,
 }
+
+/// A method with a private field's name (SELF_HOSTING_PLAN §165): `Gauge.level` is a link to the
+/// method, with `--private` too.
+pub struct Gauge {
+    /// The field.
+    level: i64,
+}
+
+impl Gauge {
+    /// The method.
+    pub fn level(self) -> i64 {
+        self.level
+    }
+}

@@ -3,7 +3,7 @@
 // the one-input rule for receivers.
 use board;
 
-struct P { x: i64 }
+struct P { pub x: i64 }
 enum E { A, B }
 fn helper() {}
 

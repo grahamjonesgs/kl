@@ -1,0 +1,85 @@
+klc-lsp-log 1
+> 162
+{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"processId":null,"rootUri":null,"capabilities":{"workspace":{"workspaceEdit":{"documentChanges":false}}}}}
+p
+> 52
+{"jsonrpc":"2.0","method":"initialized","params":{}}
+p
+> 466
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/getters/main.kl","languageId":"kl","version":1,"text":"// Getters in the language server (SELF_HOSTING_PLAN §165): a private field and a method of one name.\n//\nuse geo;\n\nfn main() {\n    let r = geo.Ring.new(1);\n    let g = geo.Gen.new(|x| x + 1);\n    print(r.len(), \" \", r.total(3), \" \", r.size(), \" \", r.both(), \" \", g.run(), \"\\n\");\n}\n"}}}
+p
+> 1378
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/getters/geo.kl","languageId":"kl","version":1,"text":"// tests/lsp/getters/main.kl's module.\n/// A ring.\npub struct Ring {\n    /// The field.\n    len: i64,\n    /// Another, with no method of its name.\n    amount: i64,\n    pub open: i64,\n    hook: fn(i64) -> i64,\n}\n\nfn same(x: i64) -> i64 {\n    x\n}\n\nimpl Ring {\n    pub fn new(n: i64) -> Ring {\n        Ring { len: n, amount: 2, open: 3, hook: same }\n    }\n\n    /// The method.\n    pub fn len(self) -> i64 {\n        self.len + self.hook(0)\n    }\n\n    /// The amount, `k` times.\n    pub fn total(self, k: i64) -> i64 {\n        self.amount * k\n    }\n\n    pub fn both(self) -> i64 {\n        self.len + self.len() + self.total(2)\n    }\n}\n\npub trait Sized {\n    fn size(self) -> i64;\n}\n\nimpl Sized for Ring {\n    fn size(self) -> i64 {\n        self.amount\n    }\n}\n\npub struct Gen<F> {\n    value: F,\n    k: i64,\n}\n\nimpl<F: Fn(i64) -> i64> Gen<F> {\n    pub fn new(value: F) -> Gen<F> {\n        Gen { value: value, k: 1 }\n    }\n\n    pub fn run(self) -> i64 {\n        self.value(self.k)\n    }\n}\n\n/// Closed: a literal elsewhere is refused.\npub struct Shut {\n    a: i64,\n    b: i64,\n}\n\nimpl Shut {\n    pub fn a(self) -> i64 {\n        self.a + self.b\n    }\n}\n"}}}
+p
+> 166
+{"jsonrpc":"2.0","id":2,"method":"textDocument/hover","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/getters/geo.kl"},"position":{"line":31,"character":13}}}
+p
+> 171
+{"jsonrpc":"2.0","id":3,"method":"textDocument/definition","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/getters/geo.kl"},"position":{"line":31,"character":13}}}
+p
+> 209
+{"jsonrpc":"2.0","id":4,"method":"textDocument/references","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/getters/geo.kl"},"position":{"line":31,"character":13},"context":{"includeDeclaration":true}}}
+p
+> 166
+{"jsonrpc":"2.0","id":5,"method":"textDocument/hover","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/getters/geo.kl"},"position":{"line":31,"character":24}}}
+p
+> 171
+{"jsonrpc":"2.0","id":6,"method":"textDocument/definition","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/getters/geo.kl"},"position":{"line":31,"character":24}}}
+p
+> 209
+{"jsonrpc":"2.0","id":7,"method":"textDocument/references","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/getters/geo.kl"},"position":{"line":31,"character":24},"context":{"includeDeclaration":true}}}
+p
+> 166
+{"jsonrpc":"2.0","id":8,"method":"textDocument/hover","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/getters/main.kl"},"position":{"line":7,"character":12}}}
+p
+> 171
+{"jsonrpc":"2.0","id":9,"method":"textDocument/definition","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/getters/main.kl"},"position":{"line":7,"character":12}}}
+p
+> 210
+{"jsonrpc":"2.0","id":10,"method":"textDocument/references","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/getters/main.kl"},"position":{"line":7,"character":12},"context":{"includeDeclaration":true}}}
+p
+> 175
+{"jsonrpc":"2.0","id":11,"method":"textDocument/signatureHelp","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/getters/geo.kl"},"position":{"line":31,"character":28}}}
+p
+> 175
+{"jsonrpc":"2.0","id":12,"method":"textDocument/signatureHelp","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/getters/geo.kl"},"position":{"line":31,"character":43}}}
+p
+> 175
+{"jsonrpc":"2.0","id":13,"method":"textDocument/signatureHelp","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/getters/main.kl"},"position":{"line":7,"character":32}}}
+p
+> 1351
+{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/getters/geo.kl","version":2},"contentChanges":[{"text":"// tests/lsp/getters/main.kl's module.\n/// A ring.\npub struct Ring {\n    /// The field.\n    len: i64,\n    /// Another, with no method of its name.\n    amount: i64,\n    pub open: i64,\n    hook: fn(i64) -> i64,\n}\n\nfn same(x: i64) -> i64 {\n    x\n}\n\nimpl Ring {\n    pub fn new(n: i64) -> Ring {\n        Ring { len: n, amount: 2, open: 3, hook: same }\n    }\n\n    /// The method.\n    pub fn len(self) -> i64 {\n        self.len + self.hook(0)\n    }\n\n    /// The amount, `k` times.\n    pub fn total(self, k: i64) -> i64 {\n        self.amount * k\n    }\n\n    pub fn both(self) -> i64 {\n        self.\n    }\n}\n\npub trait Sized {\n    fn size(self) -> i64;\n}\n\nimpl Sized for Ring {\n    fn size(self) -> i64 {\n        self.amount\n    }\n}\n\npub struct Gen<F> {\n    value: F,\n    k: i64,\n}\n\nimpl<F: Fn(i64) -> i64> Gen<F> {\n    pub fn new(value: F) -> Gen<F> {\n        Gen { value: value, k: 1 }\n    }\n\n    pub fn run(self) -> i64 {\n        self.value(self.k)\n    }\n}\n\n/// Closed: a literal elsewhere is refused.\npub struct Shut {\n    a: i64,\n    b: i64,\n}\n\nimpl Shut {\n    pub fn a(self) -> i64 {\n        self.a + self.b\n    }\n}\n"}]}}
+p
+> 172
+{"jsonrpc":"2.0","id":14,"method":"textDocument/completion","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/getters/geo.kl"},"position":{"line":31,"character":13}}}
+p
+> 1383
+{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/getters/geo.kl","version":3},"contentChanges":[{"text":"// tests/lsp/getters/main.kl's module.\n/// A ring.\npub struct Ring {\n    /// The field.\n    len: i64,\n    /// Another, with no method of its name.\n    amount: i64,\n    pub open: i64,\n    hook: fn(i64) -> i64,\n}\n\nfn same(x: i64) -> i64 {\n    x\n}\n\nimpl Ring {\n    pub fn new(n: i64) -> Ring {\n        Ring { len: n, amount: 2, open: 3, hook: same }\n    }\n\n    /// The method.\n    pub fn len(self) -> i64 {\n        self.len + self.hook(0)\n    }\n\n    /// The amount, `k` times.\n    pub fn total(self, k: i64) -> i64 {\n        self.amount * k\n    }\n\n    pub fn both(self) -> i64 {\n        self.len + self.len() + self.total(2)\n    }\n}\n\npub trait Sized {\n    fn size(self) -> i64;\n}\n\nimpl Sized for Ring {\n    fn size(self) -> i64 {\n        self.amount\n    }\n}\n\npub struct Gen<F> {\n    value: F,\n    k: i64,\n}\n\nimpl<F: Fn(i64) -> i64> Gen<F> {\n    pub fn new(value: F) -> Gen<F> {\n        Gen { value: value, k: 1 }\n    }\n\n    pub fn run(self) -> i64 {\n        self.value(self.k)\n    }\n}\n\n/// Closed: a literal elsewhere is refused.\npub struct Shut {\n    a: i64,\n    b: i64,\n}\n\nimpl Shut {\n    pub fn a(self) -> i64 {\n        self.a + self.b\n    }\n}\n"}]}}
+p
+> 479
+{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/getters/main.kl","version":2},"contentChanges":[{"text":"// Getters in the language server (SELF_HOSTING_PLAN §165): a private field and a method of one name.\n//\nuse geo;\n\nfn main() {\n    let r = geo.Ring.new(1);\n    let g = geo.Gen.new(|x| x + 1);\n    r.\n    print(r.len(), \" \", r.total(3), \" \", r.size(), \" \", r.both(), \" \", g.run(), \"\\n\");\n}\n"}]}}
+p
+> 171
+{"jsonrpc":"2.0","id":15,"method":"textDocument/completion","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/getters/main.kl"},"position":{"line":7,"character":6}}}
+p
+> 469
+{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/getters/main.kl","version":3},"contentChanges":[{"text":"// Getters in the language server (SELF_HOSTING_PLAN §165): a private field and a method of one name.\n//\nuse geo;\n\nfn main() {\n    let r = geo.Ring.new(1);\n    let g = geo.Gen.new(|x| x + 1);\n    print(r.len, \" \", r.total(3), \" \", r.size(), \" \", r.amount, \" \", g.run(), \"\\n\");\n}\n"}]}}
+p
+> 240
+{"jsonrpc":"2.0","id":16,"method":"textDocument/codeAction","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/getters/main.kl"},"range":{"start":{"line":7,"character":13},"end":{"line":7,"character":13}},"context":{"diagnostics":[]}}}
+p
+> 240
+{"jsonrpc":"2.0","id":17,"method":"textDocument/codeAction","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/getters/main.kl"},"range":{"start":{"line":7,"character":57},"end":{"line":7,"character":57}},"context":{"diagnostics":[]}}}
+p
+> 509
+{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/getters/main.kl","version":4},"contentChanges":[{"text":"// Getters in the language server (SELF_HOSTING_PLAN §165): a private field and a method of one name.\n//\nuse geo;\n\nfn main() {\n    let r = geo.Ring.new(1);\n    let z = geo.Shut { a: 1, b: 2 };\n    let g = geo.Gen.new(|x| x + 1);\n    print(r.len(), \" \", r.total(3), \" \", r.size(), \" \", r.both(), \" \", g.run(), \"\\n\");\n}\n"}]}}
+p
+> 240
+{"jsonrpc":"2.0","id":18,"method":"textDocument/codeAction","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/getters/main.kl"},"range":{"start":{"line":6,"character":17},"end":{"line":6,"character":17}},"context":{"diagnostics":[]}}}
+p
+> 59
+{"jsonrpc":"2.0","id":19,"method":"shutdown","params":null}
+p
+> 45
+{"jsonrpc":"2.0","method":"exit","params":{}}
+p

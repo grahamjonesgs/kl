@@ -998,7 +998,8 @@ violation looks like. The references name klk modules; the plans' wording is in 
     (SELF_HOSTING_PLAN §148): check_places.kl `field_access`, check_exprs.kl `struct_lit` (through
     `closed_lit`, but for a union), check_patterns.kl `struct_pattern` and check_ops.kl `layout`
     (`offset_of`), the four that record a `Def.Field`; check_methods.kl `path_call_on` and traits.kl
-    `impl_clashes` ask so that a hidden field doesn't hide a method. Relied on: nothing after the
+    `impl_clashes` ask so that a hidden field doesn't hide a method (nor does a private one that
+    can't be called, `Tys.called`: SELF_HOSTING_PLAN §165). Relied on: nothing after the
     checker, which works on field numbers; a missed place lets a program name a private field, and
     nothing worse. A new form that names a field needs the call, and a case in
     tests/fail/private_fields. The tools ask the same rule, `names.field_open_in` (PF2, §155):

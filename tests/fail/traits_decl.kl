@@ -23,7 +23,7 @@ trait Loads {
 
 struct Square { side: i64 }
 struct Rect { w: i64, h: i64 }
-struct Field { area: i64 }
+struct Field { pub area: i64 }
 struct Stack<T> { items: [dyn]T }
 union Bits { i: i64, f: f64 }
 

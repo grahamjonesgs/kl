@@ -211,6 +211,15 @@ pub enum Type {
     Erased(i64),
 }
 
+/// Can a value of a type be called, `x.f(...)` with `f` a field of that type (`Tys.called`)?
+pub enum Called {
+    Never,
+    Always,
+    /// The type parameter, or a view of it: where it has an `Fn` bound, or is a closure's type in
+    /// an instance.
+    Param(i64),
+}
+
 pub enum BuiltinStruct {
     Range,
     RangeInclusive,
@@ -1850,6 +1859,20 @@ impl Tys {
     }
 
     // ---- closures, tuples, `fn` arguments ---------------------------------
+
+    /// Can a value of type `t` be called: a function, a closure, a trait object of an `Fn` trait, a
+    /// type parameter, or a pointer to one of these (any pointer: a little more than the checker's
+    /// `callable`)? Known once the traits are (collect.kl).
+    pub fn called(var self, t: i64) -> Called {
+        match self.ty(t) {
+            Type.Fn(_, _) => Called.Always,
+            Type.Param(p) => Called.Param(p),
+            Type.Struct(_) => if self.is_closure(t) { Called.Always } else { Called.Never },
+            Type.DynPtr(dt, _) => if self.dyn_fn_kind(dt).is_some() { Called.Always } else { Called.Never },
+            Type.Ptr(g, _) => self.called(g),
+            _ => Called.Never,
+        }
+    }
 
     /// `closure_of`: the `ClosureDef` (in `tm`) and the arguments.
     pub fn closure_of(var self, id: i64) -> Option<InstOf> {

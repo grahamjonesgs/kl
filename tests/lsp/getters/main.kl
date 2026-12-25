@@ -1,0 +1,9 @@
+// Getters in the language server (SELF_HOSTING_PLAN §165): a private field and a method of one name.
+//
+use geo;
+
+fn main() {
+    let r = geo.Ring.new(1);
+    let g = geo.Gen.new(|x| x + 1);
+    print(r.len(), " ", r.total(3), " ", r.size(), " ", r.both(), " ", g.run(), "\n");
+}

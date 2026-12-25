@@ -1662,8 +1662,11 @@ impl Ck {
         }
         if !call {
             if let Some(o) = owner_of(&self.g.tys, self.ty_of(b0)) {
+                // (Without a call a private field of the same name comes first, where it can't be
+                // seen too: `private_field` names the method.)
+                let is_field = !names.owner_is_enum(o) && names.field_named(&self.g.tys, names.owner_id(o), fname[..]) >= 0;
                 let mk = hir.IdPair { a: o, b: field.name };
-                if let Some(fidp) = self.g.methods.get(&mk) {
+                if let Some(fidp) = if is_field { None } else { self.g.methods.get(&mk) } {
                     let fid = *fidp;
                     if self.g.rec.on {
                         ide.use_(&self.g.rec, field.span, Def.Func(fid), "ide.use_/check:field_access#1");
@@ -1874,15 +1877,64 @@ impl Ck {
         let m = self.g.tys.structs[self.g.struct_decl_of(id)].module;
         let fname = self.g.tys.structs[id].fields[i].name.clone();
         var d = Diag.error(at, format("the field `", fname, "` of `", self.struct_shown(id), "` is private to module `", self.module_shown(id), "`"));
+        let getter = self.getter_help(id, fname[..], at);
         if let Some(f) = self.g.field_decl(id, i) {
             d = d.note(Some(f.name.span), format("`", fname, "` is declared here, without `pub`"));
-            // (The library's fields aren't the reader's to open.)
-            if !self.g.of_library(m) {
+            // (The library's fields aren't the reader's to open; one with a method's name can't
+            // be `pub`.)
+            if getter.is_none() && !self.g.of_library(m) {
                 let file = self.g.mods.list[m].file_path(f.name.span.lo as i64);
                 d = d.help(format("if other modules should use it, add `pub` in ", file, ": `pub ", fname, ": ", self.field_type_text(&f), "`"));
             }
         }
+        if let Some(h) = getter {
+            d = d.help(h);
+        }
         self.diags.push(d);
+    }
+
+    /// The help for the private field `fname` of struct `id` named at `at`, where it can't be seen,
+    /// when the type has a method of that name (its own, or a trait's): call it. None if it has none.
+    fn getter_help(var self, id: i64, fname: str, at: Span) -> Option<String> {
+        var fid = -1;
+        if let Some(s) = self.g.sy.find(fname) {
+            let mk = hir.IdPair { a: names.owner_struct(self.g.struct_decl_of(id)), b: s };
+            if let Some(fp) = self.g.methods.get(&mk) {
+                fid = *fp;
+            }
+        }
+        if fid >= 0 {
+            let (recv, public) = match self.g.funcs[fid].method {
+                Some(m) => (m.recv.is_some(), m.public),
+                None => return None,
+            };
+            let seen = public || self.module_at(at.lo as i64) == self.g.mods.at(self.g.funcs[fid].span.lo as i64);
+            if !recv && !seen {
+                return Some(format("the type's function `", fname, "` has that name, so the field can't be `pub`"));
+            }
+            if !recv {
+                return Some(format("the type's function `", self.struct_shown(id), ".", fname, "` has that name: call it `", self.struct_shown(id), ".", fname, "(...)`"));
+            }
+            let args = if self.g.funcs[fid].params.len > 1 { "..." } else { "" };
+            if seen {
+                return Some(format("call the method `", fname, "`: `.", fname, "(", args, ")`"));
+            }
+            return Some(format("the method `", fname, "` is private too: if other modules should use it, make it `pub` and call `.", fname, "(", args, ")`"));
+        }
+        let t = names.trait_with_method(&self.g.tys, id, fname);
+        if t < 0 {
+            return None;
+        }
+        if !i64_in(self.traits_visible(at)[..], t) {
+            return Some(format("`", self.g.trait_name(t), ".", fname, "`, a trait's method, has that name, so the field can't be `pub`"));
+        }
+        var args = "";
+        for k in self.g.tys.traits.defs[t].methods.iter() {
+            if k.name == fname && k.func >= 0 && self.g.funcs[k.func].params.len > 1 {
+                args = "...";
+            }
+        }
+        Some(format("call `", self.g.trait_name(t), "`'s method `", fname, "`: `.", fname, "(", args, ")`"))
     }
 
     /// Field `f`'s type as written, with its `bits N`; `...` for one over several lines or with a
@@ -1895,11 +1947,10 @@ impl Ck {
         if diag.contains(s[..], "\n") || diag.contains(s[..], "//") || diag.contains(s[..], "/*") { format("...") } else { s }
     }
 
-    /// Is a value of type `t` never one that can be called?
+    /// Is a value of type `t` never one that can be called? (One of a type parameter's type may be.)
     fn never_called(var self, t: i64) -> bool {
-        match self.g.tys.ty(t) {
-            Type.Int(_) | Type.F64 | Type.Bool | Type.Str | Type.String | Type.Array(_, _) | Type.Slice(_, _) | Type.Dyn(_) | Type.Enum(_) | Type.Tagged(_) => true,
-            Type.Struct(_) => !self.g.tys.is_closure(t),
+        match self.g.tys.called(t) {
+            types.Called.Never => true,
             _ => false,
         }
     }
@@ -1966,7 +2017,7 @@ impl Ck {
         let makers = self.makers(id);
         if makers.len > 0 {
             d = d.help(format("call a function of `", mn, "` that makes one: ", names.join(makers[..], ", ")));
-        } else if !lib {
+        } else if !lib && !self.getter_among(id, name.span) {
             // (No function to call: the fields are the reader's to open.)
             if let Some(f) = self.g.field_decl(id, first) {
                 let file = self.g.mods.list[self.g.tys.structs[self.g.struct_decl_of(id)].module].file_path(f.name.span.lo as i64);
@@ -1975,6 +2026,18 @@ impl Ck {
         }
         self.diags.push(d);
         true
+    }
+
+    /// Has struct `id` a method with the name of a field that can't be seen at `at`, which then
+    /// can't be made `pub`?
+    fn getter_among(var self, id: i64, at: Span) -> bool {
+        for i in 0..self.g.tys.structs[id].fields.len {
+            let n = self.g.tys.structs[id].fields[i].name.clone();
+            if !self.field_visible(id, i, at) && self.getter_help(id, n[..], at).is_some() {
+                return true;
+            }
+        }
+        false
     }
 
     /// The value of field initialiser `fi` of a literal `closed_lit` refused, checked for errors

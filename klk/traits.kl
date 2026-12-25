@@ -895,7 +895,9 @@ fn bounds_differ(g: *const Names, a: []const i64, b: []const i64) -> bool {
 }
 
 /// A written method named like a field of its struct or a variant of its
-/// enum (plan §25.8: R's rule, for the methods an `impl` writes).
+/// enum (plan §25.8: R's rule, for the methods an `impl` writes). Not a private field that can
+/// never be called: `x.f(...)` is the method then (SELF_HOSTING_PLAN §165). One of a type
+/// parameter's type can be, in an instance, and there the field comes before a trait's method.
 pub fn impl_clashes(g: *Names, diags: *Diags) {
     for idx in 0..g.tys.traits.impls.len {
         let tr = g.tys.traits.impls[idx].trait_;
@@ -911,14 +913,23 @@ pub fn impl_clashes(g: *Names, diags: *Diags) {
             let mname = g.tys.traits.defs[tr].methods[mi].name.clone();
             var what = "";
             var tn: String = [];
+            var help = "";
             match g.tys.traits.impls[idx].head {
                 Head.Struct(s) => {
                     // (A field the `impl`'s module can't see hides nothing there: PF1.)
                     let here = g.mods.at(g.funcs[fid].span.lo as i64);
-                    for i in 0..g.tys.structs[s].fields.len {
-                        if g.tys.structs[s].fields[i].name == mname && g.field_open(s, i, here) {
+                    let i = names.field_named(&g.tys, s, mname[..]);
+                    if i >= 0 && g.field_open(s, i, here) {
+                        let never = match g.tys.called(g.tys.structs[s].fields[i].ty) {
+                            types.Called.Never => true,
+                            _ => false,
+                        };
+                        if !(never && names.field_private(&g.tys, s, i)) {
                             what = "field";
                             tn = g.tys.structs[s].name.clone();
+                            if never && g.tys.structs[s].module == here {
+                                help = ", or make it private: a method may have the name of a field without `pub`";
+                            }
                         }
                     }
                 }
@@ -936,7 +947,7 @@ pub fn impl_clashes(g: *Names, diags: *Diags) {
                 continue;
             }
             let call = if what == "field" { format("`x.", mname, "(...)`") } else { format("`", tn, ".", mname, "`") };
-            diags.push(Diag.error(g.funcs[fid].span, format("`", mname, "` is a ", what, " of `", tn, "`: the trait's method would be hidden by it in ", call)).help(format("rename the ", what)));
+            diags.push(Diag.error(g.funcs[fid].span, format("`", mname, "` is a ", what, " of `", tn, "`: the trait's method would be hidden by it in ", call)).help(format("rename the ", what, help)));
         }
     }
 }

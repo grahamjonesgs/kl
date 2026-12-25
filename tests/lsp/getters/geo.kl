@@ -1,0 +1,71 @@
+// tests/lsp/getters/main.kl's module.
+/// A ring.
+pub struct Ring {
+    /// The field.
+    len: i64,
+    /// Another, with no method of its name.
+    amount: i64,
+    pub open: i64,
+    hook: fn(i64) -> i64,
+}
+
+fn same(x: i64) -> i64 {
+    x
+}
+
+impl Ring {
+    pub fn new(n: i64) -> Ring {
+        Ring { len: n, amount: 2, open: 3, hook: same }
+    }
+
+    /// The method.
+    pub fn len(self) -> i64 {
+        self.len + self.hook(0)
+    }
+
+    /// The amount, `k` times.
+    pub fn total(self, k: i64) -> i64 {
+        self.amount * k
+    }
+
+    pub fn both(self) -> i64 {
+        self.len + self.len() + self.total(2)
+    }
+}
+
+pub trait Sized {
+    fn size(self) -> i64;
+}
+
+impl Sized for Ring {
+    fn size(self) -> i64 {
+        self.amount
+    }
+}
+
+pub struct Gen<F> {
+    value: F,
+    k: i64,
+}
+
+impl<F: Fn(i64) -> i64> Gen<F> {
+    pub fn new(value: F) -> Gen<F> {
+        Gen { value: value, k: 1 }
+    }
+
+    pub fn run(self) -> i64 {
+        self.value(self.k)
+    }
+}
+
+/// Closed: a literal elsewhere is refused.
+pub struct Shut {
+    a: i64,
+    b: i64,
+}
+
+impl Shut {
+    pub fn a(self) -> i64 {
+        self.a + self.b
+    }
+}

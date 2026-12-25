@@ -2069,12 +2069,15 @@ impl Ck {
                     }
                     // A field named like one of `Iterator`'s methods on an
                     // iterator (IB17's trap).
-                    if let hir.ExprKind.Field(fb, _) = self.kind_of(f) {
+                    if let hir.ExprKind.Field(fb, fi) = self.kind_of(f) {
                         let fbt = self.ty_of(fb);
                         if self.iterator_named(nn[..]) && self.g.tys.is_iterator(fbt) {
                             let ty = self.show(fbt);
+                            // (A private field doesn't, unless its type is a type parameter:
+                            // SELF_HOSTING_PLAN §165.)
+                            let or = if self.may_hide(fbt, fi, n.span) { ", make the field private," } else { "," };
                             d = d.note(None, format("`", nn, "` is a field of `", ty, "`, which comes before `Iterator.", nn, "`: a struct's field is found before a trait's method"))
-                                .help(format("call the method as `Iterator.", nn, "(x)`, or rename the field"));
+                                .help(format("call the method as `Iterator.", nn, "(x)`", or, " or rename the field"));
                         }
                     }
                 }
@@ -2083,6 +2086,15 @@ impl Ck {
                 self.err(span)
             }
         }
+    }
+
+    /// Would making field `i` of the struct type `t` private let `x.f(...)`, written at `at`, be a
+    /// trait's method (SELF_HOSTING_PLAN §165)? A `pub` field of this module's type that can't be
+    /// called.
+    fn may_hide(var self, t: i64, i: i64, at: Span) -> bool {
+        let Type.Struct(id) = self.g.tys.ty(t) else { return false };
+        let tm = self.g.struct_decl_of(id);
+        self.g.tys.structs[tm].module == self.module_at(at.lo as i64) && !names.field_private(&self.g.tys, id, i) && self.never_called(self.g.tys.structs[tm].fields[i].ty)
     }
 
     /// Does the prelude's `Iterator` have a method `n`?

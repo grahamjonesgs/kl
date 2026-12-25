@@ -363,7 +363,8 @@ fn field_type(a: *const Analysis, decl: Span) -> Option<i64> {
 }
 
 /// "make `r` `pub`" on a struct literal refused for the struct's private fields (PF1): `pub` before
-/// each of them. None for the library's struct, or a field `pub` alone would make an error of.
+/// each of them. None for the library's struct, or a field `pub` alone would make an error of: one
+/// of a private type, or with the name of a method of the type (SELF_HOSTING_PLAN §165).
 fn open_fields(a: *const Analysis, d: *const Diag) -> Option<Offer> {
     if !diag.contains(d.msg[..], "` can't be built here: its field") {
         return None;
@@ -387,6 +388,10 @@ fn open_fields(a: *const Analysis, d: *const Diag) -> Option<Offer> {
             continue;
         }
         if is_builtin(a, lsp_common.mod_at(a, u.span.lo as i64)) || shows_private_type(a, u.span) {
+            return None;
+        }
+        let fname = lsp_base.end(a).structs[id].fields[i].name[..];
+        if lsp_rename.owner_fn(a, names.owner_struct(id), fname) >= 0 || names.trait_with_method(lsp_base.end(a), id, fname) >= 0 {
             return None;
         }
         es.push(Edit { span: Span { lo: u.span.lo, hi: u.span.lo }, text: format("pub ") });

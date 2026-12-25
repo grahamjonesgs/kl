@@ -772,7 +772,7 @@ fn same_param_of(x: types.ParamOf, y: types.ParamOf) -> bool {
 }
 
 /// A function of the owner `o` (a method or associated function) named `new`: its index, or -1.
-fn owner_fn(a: *const Analysis, o: i64, new: str) -> i64 {
+pub fn owner_fn(a: *const Analysis, o: i64, new: str) -> i64 {
     for i in 0..a.index.funcs.len {
         if let Some(gm) = a.index.funcs[i].method {
             if gm.owner == o && gm.name[..] == new {
@@ -783,24 +783,26 @@ fn owner_fn(a: *const Analysis, o: i64, new: str) -> i64 {
     -1
 }
 
-fn struct_has_field(te: *const Tys, sid: i64, new: str) -> bool {
-    for f in te.structs[sid].fields.iter() {
-        if f.name[..] == new {
-            return true;
-        }
+/// May field `i` of struct `sid` have the name of a method of the type (SELF_HOSTING_PLAN §165):
+/// it is private and can't be called? One of a type parameter's type may not have a trait's
+/// (`by_trait`); for the type's own, its bounds say, which the check of the edits asks.
+fn shares_name(a: *Analysis, sid: i64, i: i64, by_trait: bool) -> bool {
+    if !names.field_private(lsp_base.end(a), sid, i) {
+        return false;
     }
-    false
+    let ft = lsp_base.end(a).structs[sid].fields[i].ty;
+    match a.tys.called(ft) {
+        types.Called.Never => true,
+        types.Called.Always => false,
+        types.Called.Param(_) => !by_trait,
+    }
 }
 
-/// `struct_has_field`, counting only the fields module `m` can name (private fields, PF1).
-fn has_open_field(a: *const Analysis, sid: i64, new: str, m: i64) -> bool {
-    let te = lsp_base.end(a);
-    for i in 0..te.structs[sid].fields.len {
-        if te.structs[sid].fields[i].name[..] == new && names.field_open_in(te, &a.mm, sid, i, m) {
-            return true;
-        }
-    }
-    false
+/// Has struct `sid` a field `new` that module `m` can name and that a trait's method can't share
+/// its name with?
+fn has_open_field(a: *Analysis, sid: i64, new: str, m: i64) -> bool {
+    let i = names.field_named(lsp_base.end(a), sid, new);
+    i >= 0 && names.field_open_in(lsp_base.end(a), &a.mm, sid, i, m) && !shares_name(a, sid, i, true)
 }
 
 fn enum_has_variant(te: *const Tys, eid: i64, new: str) -> bool {
@@ -846,20 +848,22 @@ fn clash(a: *Analysis, def: *const Def, new: str, occ: []const Span) -> Result<(
                 return Err(format(pre, ": `", owner, "` already has a function `", new, "` (", place(a, a.index.funcs[g].span.lo), ")"));
             }
             let oid = names.owner_id(mo);
-            if !names.owner_is_enum(mo) && struct_has_field(lsp_base.end(a), oid, new) {
+            let fi = if names.owner_is_enum(mo) { -1 } else { names.field_named(lsp_base.end(a), oid, new) };
+            if fi >= 0 && !shares_name(a, oid, fi, false) {
                 return Err(format(pre, ": `", owner, "` already has a field `", new, "`, so `x.", new, "` would mean two things"));
             }
             if names.owner_is_enum(mo) && enum_has_variant(lsp_base.end(a), oid, new) {
                 return Err(format(pre, ": `", owner, "` already has a variant `", new, "`, so `", owner, ".", new, "` would mean two things"));
             }
         }
-        Def.Field(sid, _) => {
+        Def.Field(sid, fi) => {
             let te = lsp_base.end(a);
-            if struct_has_field(te, sid, new) {
+            if names.field_named(te, sid, new) >= 0 {
                 return Err(format(pre, ": struct `", te.structs[sid].name, "` already has a field `", new, "`"));
             }
             let g = owner_fn(a, names.owner_struct(sid), new);
-            if g >= 0 {
+            if g >= 0 && !shares_name(a, sid, fi, false) {
+                let te = lsp_base.end(a);
                 return Err(format(pre, ": `", te.structs[sid].name, "` already has a method `", new, "` (", place(a, a.index.funcs[g].span.lo), "), so `x.", new, "` would mean two things"));
             }
         }
@@ -1013,7 +1017,8 @@ fn trait_method_clash(a: *Analysis, t: i64, mi: i64, new: str, pre: str) -> Resu
                 return Err(format(pre, ": `", shown, "` already has a function `", new, "` (", place(a, a.index.funcs[g].span.lo), "), which a call `x.", new, "()` would reach first"));
             }
             let oid = names.owner_id(o);
-            // (A field the `impl`'s module can't see is no clash there: PF1.)
+            // (A field the `impl`'s module can't see is no clash there: PF1; nor is a private one
+            // that can't be called: §165.)
             let im = lsp_base.top(a).traits.impls[i].module;
             if !names.owner_is_enum(o) && has_open_field(a, oid, new, im) {
                 return Err(format(pre, ": `", shown, "` has a field `", new, "`, so `x.", new, "` would mean two things"));

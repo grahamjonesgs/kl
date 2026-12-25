@@ -1,0 +1,150 @@
+// tests/run/getters/main.kl's module: each type has methods named as its private fields.
+
+/// `len`, `top` and `name` are fields, private to this module, and methods.
+pub struct Stack {
+    items: [dyn]i64,
+    len: i64,
+    top: Option<i64>,
+    name: String,
+    pub limit: i64,
+}
+
+impl Stack {
+    pub fn new(name: str, limit: i64) -> Stack {
+        Stack { items: [], len: 0, top: None, name: format(name), limit: limit }
+    }
+
+    pub fn len(self) -> i64 {
+        return self.len;
+    }
+
+    pub fn top(self) -> Option<i64> {
+        self.top
+    }
+
+    pub fn name(self) -> str {
+        self.name[..]
+    }
+
+    /// The method `len` and the field, side by side; the field written and lent.
+    pub fn push(var self, x: i64) -> bool {
+        if self.len() == self.limit {
+            return false;
+        }
+        self.items.push(x);
+        self.len += 1;
+        self.top = Some(x);
+        bump(&self.len, 0);
+        self.len == self.len()
+    }
+}
+
+fn bump(n: *i64, by: i64) {
+    *n += by;
+}
+
+/// Here a field of another value, a pattern's, a closure's and a layout's are the fields.
+pub fn inside(s: *Stack) -> i64 {
+    let mark = Mark { len: s.len };
+    let Mark { len } = mark;
+    let n = s.len;
+    let f = |k: i64| k + n;
+    f(len) + s.limit + mark.len() + offset_of(Mark, len)
+}
+
+struct Mark {
+    len: i64,
+}
+
+impl Mark {
+    fn len(self) -> i64 {
+        self.len
+    }
+}
+
+/// A generic type's getter: a view of the field.
+pub struct Cell<T> {
+    value: T,
+    count: i64,
+}
+
+impl<T> Cell<T> {
+    pub fn new(value: T) -> Cell<T> {
+        Cell { value: value, count: 1 }
+    }
+
+    pub fn value(self) -> *const T {
+        &self.value
+    }
+
+    pub fn count(self) -> i64 {
+        self.count
+    }
+
+    pub fn both(self) -> i64 {
+        self.count + self.count()
+    }
+}
+
+pub trait Sized {
+    fn size(self) -> i64;
+
+    fn twice(self) -> i64 {
+        self.size() * 2
+    }
+}
+
+/// A trait's methods, one written and one the trait's own, named as private fields.
+#[derive(PartialEq)]
+pub struct Square {
+    pub side: i64,
+    size: i64,
+    twice: bool,
+    eq: i64,
+}
+
+impl Square {
+    pub fn new(side: i64) -> Square {
+        Square { side: side, size: side * side, twice: true, eq: 5 }
+    }
+}
+
+impl Sized for Square {
+    fn size(self) -> i64 {
+        self.size
+    }
+}
+
+pub fn square_inside(a: *const Square, b: *const Square) -> i64 {
+    let n = if a.twice && a.eq(b) { a.eq } else { 0 };
+    a.size() + a.twice() + a.size + n
+}
+
+/// An iterator with a field named as one of `Iterator`'s methods.
+pub struct Down {
+    count: i64,
+}
+
+impl Down {
+    pub fn from(n: i64) -> Down {
+        Down { count: n }
+    }
+}
+
+impl Iterator for Down {
+    type Item = i64;
+
+    fn next(var self) -> Option<i64> {
+        if self.count == 0 {
+            return None;
+        }
+        self.count -= 1;
+        Some(self.count)
+    }
+}
+
+pub fn downs() -> i64 {
+    let d = Down.from(4);
+    let n = d.count;
+    n * 10 + d.count()
+}

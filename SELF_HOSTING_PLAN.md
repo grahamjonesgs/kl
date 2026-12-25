@@ -26242,9 +26242,8 @@ From a clean tree of main's head, with its own build/klc:
   can't become a File. The design left it until a program needs it; tests/run/os_pipe.kl does, and writes
   the File through a raw pointer. `raw_fd()` and `os.File.from_fd` would close it. Chapter 16 ("Not there
   yet") says so.
-- **Getters.** A type can't have a method with the name of its own field, private or not, so Rust's
-  getter (`fn level(&self)` for a private `level`) is refused. Chapter 13 says so. With private fields it
-  will be met more often.
+- **Getters (done: §165).** A type couldn't have a method with the name of its own field, private or not, so
+  Rust's getter (`fn level(&self)` for a private `level`) was refused.
 
 ### 161.5 The rehearsals (throwaway seed 3, from a388e069; nothing of it is committed)
 

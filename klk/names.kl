@@ -478,6 +478,41 @@ pub fn field_marked(tys: *const Tys, id: i64, i: i64) -> bool {
     d.module >= 0 && i < d.pubs.len && d.pubs[i]
 }
 
+/// Is field `i` of struct `id` private (to its module, or to the library)? False where fields
+/// aren't checked. A method may have the name of such a field, if a call can't mean the field
+/// (SELF_HOSTING_PLAN §165).
+pub fn field_private(tys: *const Tys, id: i64, i: i64) -> bool {
+    let d = &tys.structs[template_of(tys, id)];
+    d.module >= 0 && !(i < d.pubs.len && d.pubs[i])
+}
+
+/// The field of struct `id` named `name`, or -1.
+pub fn field_named(tys: *const Tys, id: i64, name: str) -> i64 {
+    for i in 0..tys.structs[id].fields.len {
+        if tys.structs[id].fields[i].name == name {
+            return i;
+        }
+    }
+    -1
+}
+
+/// A trait that struct `id` implements, for any arguments, with a method named `name`, or -1.
+pub fn trait_with_method(tys: *const Tys, id: i64, name: str) -> i64 {
+    let tm = template_of(tys, id);
+    for im in tys.traits.impls.iter() {
+        let Head.Struct(s) = im.head else { continue };
+        if s != tm || im.trait_ < 0 {
+            continue;
+        }
+        for m in tys.traits.defs[im.trait_].methods.iter() {
+            if m.name == name {
+                return im.trait_;
+            }
+        }
+    }
+    -1
+}
+
 /// `Names.of_library`.
 fn library_module(mods: *const Modules, m: i64) -> bool {
     m >= 0 && m < mods.list.len && (mods.list[m].builtin || mods.list[m].own_library)
@@ -4389,76 +4424,174 @@ impl Names {
         }
     }
 
-    /// `method_clashes`: a method named as a field or variant (or a C-like
-    /// enum's `from_int`).
+    /// `method_clashes`: a method named as a variant of its enum (or a C-like enum's `from_int`). A
+    /// struct's: `field_clashes`.
     pub fn method_clashes(var self, diags: *Diags) {
         var found: [dyn]Diag = [];
         var out: [dyn]IdPair = [];
         for fi in 0..self.funcs.len {
-            let o = match self.funcs[fi].method {
-                Some(m) => m.owner,
+            let (o, mname) = match self.funcs[fi].method {
+                Some(m) => (m.owner, m.name.clone()),
                 None => continue,
             };
-            let mname = match self.funcs[fi].method {
-                Some(m) => m.name.clone(),
-                None => continue,
-            };
+            if !owner_is_enum(o) {
+                continue;
+            }
             let fspan = self.funcs[fi].span;
             let tn = self.owner_name(o);
-            var what = "";
-            var at = Span.new(0, 0);
-            if !owner_is_enum(o) {
-                let id = owner_id(o);
-                var hit = false;
-                for f in self.tys.structs[id].fields.iter() {
-                    if f.name == mname {
-                        hit = true;
-                    }
+            let id = owner_id(o);
+            var hit = false;
+            for v in self.tys.enums[id].variants.iter() {
+                if v.name == mname {
+                    hit = true;
                 }
-                if !hit {
-                    continue;
+            }
+            if !hit {
+                if !self.tys.enums[id].tagged && mname == "from_int" {
+                    out.push(IdPair { a: o, b: self.sy.intern(mname[..]) });
+                    found.push(
+                        Diag.error(fspan, format("`", tn, "` is a C-like enum, so it has a built-in function `from_int` (an integer to an `Option<", tn, ">`), and it can't have a method of that name"))
+                        .note(None, format("`", tn, ".from_int(n)` must mean one thing"))
+                        .help(format("rename the method")),
+                    );
                 }
-                what = "field";
-                at = self.struct_spans[id];
-            } else {
-                let id = owner_id(o);
-                var hit = false;
-                for v in self.tys.enums[id].variants.iter() {
-                    if v.name == mname {
-                        hit = true;
-                    }
-                }
-                if !hit {
-                    if !self.tys.enums[id].tagged && mname == "from_int" {
-                        out.push(IdPair { a: o, b: self.sy.intern(mname[..]) });
-                        found.push(
-                            Diag.error(fspan, format("`", tn, "` is a C-like enum, so it has a built-in function `from_int` (an integer to an `Option<", tn, ">`), and it can't have a method of that name"))
-                            .note(None, format("`", tn, ".from_int(n)` must mean one thing"))
-                            .help(format("rename the method")),
-                        );
-                    }
-                    continue;
-                }
-                what = "variant";
-                at = self.enum_spans[id];
+                continue;
             }
             out.push(IdPair { a: o, b: self.sy.intern(mname[..]) });
-            let call = if what == "field" { format("`value.", mname, "`") } else { format("`", tn, ".", mname, "`") };
-            let other = if what == "field" { "a field" } else { "a variant" };
             found.push(
-                Diag.error(fspan, format("`", tn, "` has a ", what, " `", mname, "`, so it can't have a method of that name"))
-                .note(Some(at), format("`", tn, "` is declared here"))
-                .note(None, format(call, " must mean one thing: ", other, " or a method"))
+                Diag.error(fspan, format("`", tn, "` has a variant `", mname, "`, so it can't have a method of that name"))
+                .note(Some(self.enum_spans[id]), format("`", tn, "` is declared here"))
+                .note(None, format("`", tn, ".", mname, "` must mean one thing: a variant or a method"))
                 .help(format("rename the method")),
             );
         }
-        found.sort_by_key(|d| d.span.lo);
-        for i in 0..found.len {
-            diags.push(take(&found[i]));
+        self.tell_clashes(found, out[..], diags);
+    }
+
+    /// The clashes `found`, in the source's order; the methods `out` give up their names.
+    fn tell_clashes(var self, found: [dyn]Diag, out: []const IdPair, diags: *Diags) {
+        var ds = found;
+        ds.sort_by_key(|d| d.span.lo);
+        for i in 0..ds.len {
+            diags.push(take(&ds[i]));
         }
-        for k in out.iter() {
-            self.methods.remove(k);
+        for i in 0..out.len {
+            self.methods.remove(&out[i]);
         }
+    }
+
+    /// A method named as a field of its struct, unless the field is private and can't be called:
+    /// `x.f` is that field and `x.f(...)` the method (SELF_HOSTING_PLAN §165). Once every signature
+    /// and its bounds are known.
+    pub fn field_clashes(var self, diags: *Diags) {
+        var found: [dyn]Diag = [];
+        var out: [dyn]IdPair = [];
+        for fi in 0..self.funcs.len {
+            let (o, mname) = match self.funcs[fi].method {
+                Some(m) => (m.owner, m.name.clone()),
+                None => continue,
+            };
+            if owner_is_enum(o) {
+                continue;
+            }
+            let id = owner_id(o);
+            let i = field_named(&self.tys, id, mname[..]);
+            if i < 0 {
+                continue;
+            }
+            let ft = self.tys.structs[id].fields[i].ty;
+            let called = match self.tys.called(ft) {
+                types.Called.Never => false,
+                types.Called.Always => true,
+                types.Called.Param(p) => self.param_called(id, p),
+            };
+            let private = field_private(&self.tys, id, i);
+            if private && !called {
+                continue;
+            }
+            out.push(IdPair { a: o, b: self.sy.intern(mname[..]) });
+            let tn = self.owner_name(o);
+            let fspan = self.funcs[fi].span;
+            if !private {
+                // (Where fields aren't checked, there is no private field to make it.)
+                let apt = !called && self.tys.structs[id].module >= 0;
+                found.push(
+                    Diag.error(fspan, format("`", tn, "` has a field `", mname, "`, so it can't have a method of that name"))
+                    .note(Some(self.struct_spans[id]), format("`", tn, "` is declared here"))
+                    .note(None, format("`value.", mname, "` must mean one thing: a field or a method"))
+                    .help(if apt { format("rename the method, or make the field private: a method may have the name of a field without `pub`") } else { format("rename the method") }),
+                );
+                continue;
+            }
+            let at = match self.field_decl(id, i) {
+                Some(f) => f.name.span,
+                None => self.struct_spans[id],
+            };
+            found.push(
+                Diag.error(fspan, format("`", tn, "` has a field `", mname, "` that can be called, so it can't have a method of that name"))
+                .note(Some(at), format("`", mname, "` is declared here, of type ", self.tys.show(ft)))
+                .note(None, format("`value.", mname, "(...)` must mean one thing: a call of the field or of the method"))
+                .help(format("rename the method")),
+            );
+        }
+        self.tell_clashes(found, out[..], diags);
+    }
+
+    /// Does the type parameter `p` of struct `id` have an `Fn` bound: its own, or that of a
+    /// function's parameter given for it in the function's signature (`impl<F: Fn()> S<F>`)?
+    fn param_called(self, id: i64, p: i64) -> bool {
+        if self.fn_bounded(p, -1) {
+            return true;
+        }
+        var k = -1;
+        for j in 0..self.tys.structs[id].params.len {
+            if self.tys.structs[id].params[j] == p {
+                k = j;
+            }
+        }
+        if k < 0 {
+            return false;
+        }
+        for fi in 0..self.funcs.len {
+            for j in 0..self.funcs[fi].params.len + 1 {
+                var t = if j < self.funcs[fi].params.len { self.funcs[fi].params[j] } else { self.funcs[fi].ret };
+                while let Type.Ptr(g, _) = self.tys.ty(t) {
+                    t = g;
+                }
+                let Type.Struct(s) = self.tys.ty(t) else { continue };
+                let Some(x) = self.tys.structs[s].inst else { continue };
+                if x.tm != id {
+                    continue;
+                }
+                if let Type.Param(q) = self.tys.ty(self.tys.elems(x.args)[k]) {
+                    if self.fn_bounded(q, fi) {
+                        return true;
+                    }
+                }
+            }
+        }
+        false
+    }
+
+    /// Does the type parameter `p` have an `Fn` bound, or one in function `fi`'s own `where` (-1:
+    /// no function)?
+    fn fn_bounded(self, p: i64, fi: i64) -> bool {
+        for i in self.tys.params[p].insts.iter() {
+            if self.tys.traits.lang.fn_kind(self.tys.inst_trait(*i)).is_some() {
+                return true;
+            }
+        }
+        if fi < 0 {
+            return false;
+        }
+        for w in self.funcs[fi].local_bounds.iter() {
+            if let Type.Param(q) = self.tys.ty(w.ty) {
+                if q == p && self.tys.traits.lang.fn_kind(self.tys.inst_trait(w.inst)).is_some() {
+                    return true;
+                }
+            }
+        }
+        false
     }
 }
 

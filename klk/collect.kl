@@ -846,6 +846,7 @@ pub fn collect(tree: Ast, sy: Syms, m: Module, mods: Modules, opts: CheckOptions
         g.lt_taken = [];
     }
     traits.impl_signatures(&g, diags);
+    g.field_clashes(diags);
     traits.impl_clashes(&g, diags);
     for k in 0..g.globals.len {
         if g.globals[k].constant() {

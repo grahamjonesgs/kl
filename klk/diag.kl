@@ -288,7 +288,7 @@ impl Diag {
         Diag { span: span, warning: false, msg: msg, notes: [], helps: [], fixes: [], lint: -1, written: false }
     }
 
-    /// A warning. (Not named `warning`: a field and a method can't share a name, §1h item 9.)
+    /// A warning. (Not named `warning`: a method can't have the name of a `pub` field.)
     pub fn new_warning(span: Span, msg: String) -> Diag {
         Diag { span: span, warning: true, msg: msg, notes: [], helps: [], fixes: [], lint: -1, written: false }
     }

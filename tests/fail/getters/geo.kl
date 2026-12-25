@@ -1,0 +1,179 @@
+// tests/fail/getters/main.kl's module: the methods that can't have a field's name, and getters.
+
+/// Getters: allowed.
+pub struct Ring {
+    len: i64,
+    size: i64,
+    hidden: i64,
+    made: i64,
+    at: i64,
+    tag: i64,
+}
+
+impl Ring {
+    pub fn new() -> Ring {
+        Ring { len: 1, size: 2, hidden: 3, made: 4, at: 5, tag: 6 }
+    }
+
+    pub fn len(self) -> i64 {
+        self.len
+    }
+
+    fn hidden(self) -> i64 {
+        self.hidden
+    }
+
+    pub fn made() -> i64 {
+        4
+    }
+
+    pub fn at(self, k: i64) -> i64 {
+        self.at + k
+    }
+}
+
+pub trait Sized {
+    fn size(self) -> i64;
+}
+
+impl Sized for Ring {
+    fn size(self) -> i64 {
+        self.size
+    }
+}
+
+pub struct Gen<T> {
+    value: T,
+}
+
+impl<T> Gen<T> {
+    pub fn new(value: T) -> Gen<T> {
+        Gen { value: value }
+    }
+
+    pub fn value(self) -> *const T {
+        &self.value
+    }
+}
+
+/// A public field's name.
+pub struct Open {
+    pub n: i64,
+    pub g: fn(i64) -> i64,
+    pub m: i64,
+}
+
+impl Open {
+    pub fn n(self) -> i64 {
+        self.n
+    }
+
+    pub fn g(self) -> i64 {
+        1
+    }
+}
+
+trait Count {
+    fn m(self) -> i64;
+}
+
+impl Count for Open {
+    fn m(self) -> i64 {
+        self.m
+    }
+}
+
+/// Fields that can be called.
+pub struct Calls {
+    f: fn(i64) -> i64,
+    h: box fn(i64) -> i64,
+    b: box dyn Fn(i64) -> i64,
+    ok: Option<fn(i64) -> i64>,
+}
+
+impl Calls {
+    pub fn f(self) -> i64 {
+        1
+    }
+
+    pub fn h(self) -> i64 {
+        2
+    }
+
+    pub fn b(self) -> i64 {
+        3
+    }
+
+    /// An `Option` can't be called.
+    pub fn ok(self) -> bool {
+        self.ok.is_some()
+    }
+
+    /// Here `f` is still the field.
+    pub fn run(self) -> i64 {
+        self.f(1)
+    }
+}
+
+/// A type parameter with an `Fn` bound: an `impl`'s, a function's.
+pub struct Later<F> {
+    f: F,
+}
+
+impl<F> Later<F> {
+    pub fn f(self) -> i64 {
+        1
+    }
+}
+
+impl<F: Fn(i64) -> i64> Later<F> {
+    pub fn run(self) -> i64 {
+        2
+    }
+}
+
+pub struct Where<F> {
+    f: F,
+}
+
+impl<F> Where<F> {
+    pub fn f(self) -> i64 {
+        1
+    }
+}
+
+fn run<F>(w: *const Where<F>) -> i64 where F: Fn(i64) -> i64 {
+    3
+}
+
+trait Call {
+    fn f(self) -> i64;
+}
+
+/// A trait's method and a field of a type parameter's type: an instance's may be a closure's.
+struct Any<T> {
+    f: T,
+}
+
+impl<T> Call for Any<T> {
+    fn f(self) -> i64 {
+        1
+    }
+}
+
+trait Two {
+    fn two(self) -> i64 {
+        2
+    }
+}
+
+struct Given<T> {
+    two: T,
+}
+
+impl<T> Two for Given<T> {}
+
+/// The trait's own method, likewise: the field comes first, for every `T`.
+fn given(g: *const Given<i64>) -> i64 {
+    g.two()
+}

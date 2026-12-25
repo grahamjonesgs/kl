@@ -1,10 +1,10 @@
 // Milestone I-b's tools review (MINOR 3, NIT 4, NIT 6): `.rev()` makes no
 // value because Kl's iterators only go forwards; `into_iter` on a String
-// or an array names what has it; a field named like an `Iterator` method
+// or an array names what has it; a `pub` field named like an `Iterator` method
 // on an iterator says it comes first; a `for` over an owning `[dyn]T` by
 // value suggests `.into_iter()` (a fix).
 
-struct Tally { count: i64 }
+struct Tally { pub count: i64 }
 
 impl Iterator for Tally {
     type Item = i64;
@@ -29,6 +29,6 @@ fn main() {
 // error: = note: `into_iter()` is a `[dyn]T`'s or a `box []T`'s (it moves the elements out); a `String` has none: loop over it with `for`
 // error: gtraits_iter_review_tools.kl:20:13: error: cannot call a value of type i64 (not a function)
 // error: = note: `count` is a field of `Tally`, which comes before `Iterator.count`: a struct's field is found before a trait's method
-// error: = help: call the method as `Iterator.count(x)`, or rename the field
+// error: = help: call the method as `Iterator.count(x)`, make the field private, or rename the field
 // error: gtraits_iter_review_tools.kl:23:9: error: `for` can't give `w` the elements by value: each is a String, which owns memory
 // error: = help: or consume the array, which gives the elements by value: `.into_iter()`

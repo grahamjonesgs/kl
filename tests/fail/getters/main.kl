@@ -1,0 +1,66 @@
+// Getters (SELF_HOSTING_PLAN §165): the methods that can't have a field's name, and a private
+// field named, without a call, where only the method can be.
+//
+use geo;
+use geo.{Sized};
+
+fn main() {
+    let r = geo.Ring.new();
+    print(r.len(), " ", r.size(), " ", r.at(1), "\n");
+    print(r.len, "\n");
+    print(r.size, "\n");
+    print(r.hidden, "\n");
+    print(r.made, "\n");
+    print(r.at, "\n");
+    print(r.tag, "\n");
+    let g = geo.Gen.new(1);
+    print(*g.value(), "\n");
+    print(g.value, "\n");
+}
+
+// error: main.kl:10:13: error: the field `len` of `geo.Ring` is private to module `geo`
+// error: geo.kl:5:5: note: `len` is declared here, without `pub`
+// error: = help: call the method `len`: `.len()`
+// error: main.kl:11:13: error: the field `size` of `geo.Ring` is private to module `geo`
+// error: geo.kl:6:5: note: `size` is declared here, without `pub`
+// error: = help: call `geo.Sized`'s method `size`: `.size()`
+// error: main.kl:12:13: error: the field `hidden` of `geo.Ring` is private to module `geo`
+// error: geo.kl:7:5: note: `hidden` is declared here, without `pub`
+// error: = help: the method `hidden` is private too: if other modules should use it, make it `pub` and call `.hidden()`
+// error: main.kl:13:13: error: the field `made` of `geo.Ring` is private to module `geo`
+// error: geo.kl:8:5: note: `made` is declared here, without `pub`
+// error: = help: the type's function `geo.Ring.made` has that name: call it `geo.Ring.made(...)`
+// error: main.kl:14:13: error: the field `at` of `geo.Ring` is private to module `geo`
+// error: geo.kl:9:5: note: `at` is declared here, without `pub`
+// error: = help: call the method `at`: `.at(...)`
+// error: main.kl:15:13: error: the field `tag` of `geo.Ring` is private to module `geo`
+// error: geo.kl:10:5: note: `tag` is declared here, without `pub`
+// error: `pub tag: i64`
+// error: main.kl:18:13: error: the field `value` of `geo.Gen` is private to module `geo`
+// error: geo.kl:46:5: note: `value` is declared here, without `pub`
+// error: = help: call the method `value`: `.value()`
+// error: geo.kl:67:12: error: `geo.Open` has a field `n`, so it can't have a method of that name
+// error: geo.kl:60:12: note: `geo.Open` is declared here
+// error: = note: `value.n` must mean one thing: a field or a method
+// error: = help: rename the method, or make the field private: a method may have the name of a field without `pub`
+// error: geo.kl:71:12: error: `geo.Open` has a field `g`, so it can't have a method of that name
+// error: = note: `value.g` must mean one thing: a field or a method
+// error: = help: rename the method
+// error: geo.kl:81:8: error: `m` is a field of `geo.Open`: the trait's method would be hidden by it in `x.m(...)`
+// error: = help: rename the field, or make it private: a method may have the name of a field without `pub`
+// error: geo.kl:95:12: error: `geo.Calls` has a field `f` that can be called, so it can't have a method of that name
+// error: geo.kl:88:5: note: `f` is declared here, of type fn(i64) -> i64
+// error: = note: `value.f(...)` must mean one thing: a call of the field or of the method
+// error: geo.kl:99:12: error: `geo.Calls` has a field `h` that can be called, so it can't have a method of that name
+// error: geo.kl:89:5: note: `h` is declared here, of type box fn(i64) -> i64
+// error: = note: `value.h(...)` must mean one thing: a call of the field or of the method
+// error: geo.kl:103:12: error: `geo.Calls` has a field `b` that can be called, so it can't have a method of that name
+// error: geo.kl:90:5: note: `b` is declared here, of type box dyn Fn(i64) -> i64
+// error: = note: `value.b(...)` must mean one thing: a call of the field or of the method
+// error: geo.kl:124:12: error: `geo.Later` has a field `f` that can be called, so it can't have a method of that name
+// error: geo.kl:120:5: note: `f` is declared here, of type F
+// error: geo.kl:140:12: error: `geo.Where` has a field `f` that can be called, so it can't have a method of that name
+// error: geo.kl:136:5: note: `f` is declared here, of type F
+// error: geo.kl:159:8: error: `f` is a field of `geo.Any`: the trait's method would be hidden by it in `x.f(...)`
+// error: = help: rename the field
+// error: geo.kl:178:5: error: cannot call a value of type i64 (not a function)

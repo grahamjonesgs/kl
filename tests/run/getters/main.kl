@@ -1,0 +1,48 @@
+// Getters (SELF_HOSTING_PLAN §165): a method may have the name of a private field. `x.f` is the
+// field, in its module; `x.f(...)` is the method, there and elsewhere.
+//
+use stack;
+use stack.{Sized, Stack};
+
+trait Named {
+    fn limits(self) -> i64;
+}
+
+/// This file's own type: its private fields are private to this file.
+struct Local {
+    limits: i64,
+    inner: Stack,
+}
+
+impl Named for Local {
+    fn limits(self) -> i64 {
+        self.limits + self.inner.len()
+    }
+}
+
+fn sized<T: Sized>(x: *const T) -> i64 {
+    x.size() + x.twice()
+}
+
+fn main() {
+    var s = Stack.new("s", 2);
+    print(s.push(4), " ", s.push(5), " ", s.push(6), "\n");
+    print(s.len(), " ", s.top(), " ", s.name(), " ", s.limit, " ", stack.inside(&s), "\n");
+    let f = Stack.len;
+    print(f(&s), "\n");
+    let c = stack.Cell.new(7);
+    print(*c.value(), " ", c.count(), " ", c.both(), "\n");
+    let q = stack.Square.new(3);
+    print(q.size(), " ", q.twice(), " ", sized(&q), " ", stack.square_inside(&q, &q), "\n");
+    print(stack.downs(), " ", stack.Down.from(3).count(), "\n");
+    let l = Local { limits: 10, inner: s };
+    print(l.limits, " ", l.limits(), " ", l.inner.len(), "\n");
+}
+
+// out: true true false
+// out: 2 Some(5) s 2 8
+// out: 2
+// out: 7 1 2
+// out: 9 18 27 41
+// out: 44 3
+// out: 10 12 2

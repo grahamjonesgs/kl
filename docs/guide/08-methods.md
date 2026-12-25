@@ -282,8 +282,8 @@ true
 ```
 
 `Shape.square` and `Shape.Circle` are both written after the enum's name,
-so a function can't have a variant's name; nor can a struct's method have
-a field's name (`p.x` must mean one thing).
+so a function can't have a variant's name. A struct's method can have a field's, if the
+field isn't `pub` and can't be called: `p.x` is the field, `p.x()` the method (chapter 13).
 
 ## Chains, and methods as values
 

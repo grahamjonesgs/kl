@@ -357,8 +357,8 @@ m.Point.new(1)   p.len()                   another module's type: its pub functi
   literal, a register field) is kept for a `self` call; `var self` needs a
   place, as `&` does, and an `if`, `match` or block value that owns memory
   can't be viewed (it would move the owner into the temporary).
-- No two functions of one type may have one name; a method can't have one of
-  its struct's fields' names, nor a function one of its enum's variants'.
+- No two functions of one type may have one name, nor a function one of its enum's variants'. A method
+  can have a field's if the field is private and can't be called: `x.f` is the field, `x.f(...)` the method.
 - No inherent methods of your own on built-in types (`str`, slices,
   `[dyn]T`, String, integers, `Option`, `Result`; the last two have
   built-in ones; a trait's methods can be implemented for them, below),
@@ -1686,7 +1686,7 @@ error: mismatched types: expected [3]i64, found [2]i64
 | `` `new` is an associated function of `T` (it has no `self`) `` | call it on the type: `T.new(...)` |
 | `struct `T` has no method `f`` / `` `T` has no function `f` `` | the note lists its methods and fields, or its functions |
 | `type i64 has no method `f`` | methods are only on structs and enums |
-| `` `T` has a field `x`, so it can't have a method of that name `` | rename the method (or a variant, for an enum) |
+| `` `T` has a field `x`, so it can't have a method of that name `` | rename the method (or a variant, for an enum), or make the field private, if it can't be called |
 | `` `T` has two functions named `f` `` | one name per function of a type, across its `impl` blocks |
 | `methods of `m.T` can only be defined in module `m`` | add the method there, or write a function here |
 | `` the method `f` of `m.T` is private to module `m` `` | add `pub` to it in `m` |

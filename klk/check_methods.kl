@@ -233,12 +233,10 @@ impl Ck {
         let dt = self.ty_of(d);
         var field_fn = false;
         if let Type.Struct(id) = self.g.tys.ty(dt) {
-            // (A field private to another module isn't in the way of a trait's method: PF1.)
-            for i in 0..self.g.tys.structs[id].fields.len {
-                if self.g.tys.structs[id].fields[i].name == mname && self.field_visible(id, i, m.span) {
-                    field_fn = true;
-                }
-            }
+            // (A field private to another module isn't in the way of a trait's method: PF1. Nor is
+            // a private one that can't be called, in any instance: SELF_HOSTING_PLAN §165.)
+            let i = names.field_named(&self.g.tys, id, mname[..]);
+            field_fn = i >= 0 && self.field_visible(id, i, m.span) && !(names.field_private(&self.g.tys, id, i) && self.never_called(self.g.tys.structs[self.g.struct_decl_of(id)].fields[i].ty));
         }
         // (A receiver under a name already refused, `m.T` of a module
         // that failed to load, isn't looked up among the traits: no

@@ -124,7 +124,7 @@ impl Tank {
         Tank { id: id, size: size, level: 0 }
     }
 
-    pub fn filled(self) -> i64 { self.level }
+    pub fn level(self) -> i64 { self.level }
 
     pub fn fill(var self, n: i64) {
         self.level = if self.level + n > self.size { self.size } else { self.level + n };
@@ -139,7 +139,7 @@ fn main() {
     var t = tank.Tank.new(7, 100);
     t.fill(70);
     t.fill(70);
-    print("tank ", t.id, ": ", t.filled(), "\n");
+    print("tank ", t.id, ": ", t.level(), "\n");
 }
 ```
 ```text output
@@ -178,8 +178,9 @@ error: `tank.Tank` can't be built here: its fields `size`, `level` are private t
 
 - A pattern in another module names the `pub` fields it wants and ends in
   `..`: `tank.Tank { id, .. }`.
-- A type's own method can't have the name of one of its fields, private or
-  not (chapter 8): `filled` reads `level` here.
+- A method can have a private field's name, as `level` here: `t.level()` is the method, in every
+  module, and `self.level` the field, in its own. It can't have a `pub` field's name, nor that of
+  a field that can be called (a function, a closure): `t.f(1)` would mean two things.
 - `==`, `print(t)`, `clone`, moving and dropping work on the whole value,
   private fields included, in every module. So does the borrow checker,
   whose messages may name one.
@@ -194,9 +195,8 @@ error: `tank.Tank` can't be built here: its fields `size`, `level` are private t
 **A program written before fields were private** (Kl before 2026-12-24) gets
 these errors where one module uses another's fields. Add `pub` in front of
 the field where the error's note points, `pub level: i64,`: in an editor, the
-quick fix "make `level` `pub`" does it, in the other file too. A private
-field of a klc library has no such fix: use the type's methods, `text.next`
-for a `text.Split`, say.
+quick fix "make `level` `pub`" does it, in the other file too. A private field of
+a klc library has no such fix: use its methods (`text.next` for a `text.Split`).
 
 ## Bringing names in: `use m.{a, b}`
 
