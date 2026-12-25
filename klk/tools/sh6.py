@@ -3442,6 +3442,10 @@ RENAME_IR_KNOWN = {
     # The same with the program's num.kl and lib/'s `num.TryFromIntError` (the rotating sample came
     # to it on PF3's day; the klc before PF3 gives the same difference, SELF_HOSTING_PLAN §161.7).
     ('tests/run/gtraits_num_types/main.kl', 'tests/run/gtraits_num_types/num.kl', 'TryFromIntError'),
+    # One constant again, "Enumerate { iter: ", of the program's `Enumerate` and lib/iter.kl's: the
+    # program's field renamed splits it (the rotating sample came to it on the getters' branch; main's
+    # klc gives the same IR, SELF_HOSTING_PLAN §165.3).
+    ('tests/run/gtraits_iter_symbols/main.kl', 'tests/run/gtraits_iter_symbols/iter.kl', 'iter'),
 }
 
 
