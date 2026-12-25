@@ -148,3 +148,84 @@ pub fn downs() -> i64 {
     let n = d.count;
     n * 10 + d.count()
 }
+
+/// A getter beside a field of any type. Where the field can be called, `x.f(...)` is refused: the
+/// field is named first, or the method through its type.
+pub struct Hold<T> {
+    f: T,
+}
+
+impl<T> Hold<T> {
+    pub fn new(f: T) -> Hold<T> {
+        Hold { f: f }
+    }
+
+    pub fn f(self) -> i64 {
+        1
+    }
+
+    /// Without a bound `f` can't be called: the method, for a closure too.
+    pub fn plain(self) -> i64 {
+        self.f() + (self.f)()
+    }
+}
+
+fn lent<F: Fn(i64) -> i64>(h: *const Hold<F>) -> i64 {
+    let g = &h.f;
+    g(10) + Hold.f(h)
+}
+
+fn once<F: FnOnce(i64) -> i64>(h: Hold<F>) -> i64 {
+    let g = h.f;
+    g(20)
+}
+
+fn five(x: i64) -> i64 {
+    x + 5
+}
+
+pub fn held() {
+    let q: fn(i64) -> i64 = five;
+    let a = Hold.new(q);
+    let g = a.f;
+    print(g(1), " ", Hold.f(&a), " ", a.plain(), "\n");
+    let b: Hold<box dyn Fn(i64) -> i64> = Hold { f: box |x: i64| x * 2 };
+    let g = &b.f;
+    print(g(4), " ", Hold.f(&b), "\n");
+    let k = 3;
+    let c = Hold.new(|x: i64| x + k);
+    print(lent(&c), " ", c.plain(), " ", once(c), "\n");
+    var n = 0;
+    let d = Hold { f: |x: i64| { n += x; n } };
+    let g = d.f;
+    print(g(7), "\n");
+}
+
+pub trait Told {
+    fn told(self) -> i64;
+
+    fn hook(self) -> i64 {
+        11
+    }
+}
+
+/// A trait's own method and a field that can be called: the field where it can be seen, as ever.
+pub struct Hooked {
+    hook: fn() -> i64,
+}
+
+fn seven() -> i64 {
+    7
+}
+
+impl Hooked {
+    pub fn new() -> Hooked {
+        Hooked { hook: seven }
+    }
+}
+
+impl Told for Hooked {
+    fn told(self) -> i64 {
+        self.hook()
+    }
+}

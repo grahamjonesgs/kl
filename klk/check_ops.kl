@@ -1130,7 +1130,7 @@ impl Ck {
                 return self.err(span);
             }
             if !self.field_visible(sid, k, f.span) {
-                self.private_field(sid, k, f.span);
+                self.private_field(sid, k, f.span, false);
                 return self.err(span);
             }
         }

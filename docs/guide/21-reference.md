@@ -357,8 +357,8 @@ m.Point.new(1)   p.len()                   another module's type: its pub functi
   literal, a register field) is kept for a `self` call; `var self` needs a
   place, as `&` does, and an `if`, `match` or block value that owns memory
   can't be viewed (it would move the owner into the temporary).
-- No two functions of one type may have one name, nor a function one of its enum's variants'. A method
-  can have a field's if the field is private and can't be called: `x.f` is the field, `x.f(...)` the method.
+- No two functions of one type may have one name, nor a function one of its enum's variants'. A method can have
+  a private field's that can't be called: `x.f` is the field, `x.f(...)` the method (chapter 13, for a `T` too).
 - No inherent methods of your own on built-in types (`str`, slices,
   `[dyn]T`, String, integers, `Option`, `Result`; the last two have
   built-in ones; a trait's methods can be implemented for them, below),

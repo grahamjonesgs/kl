@@ -178,25 +178,25 @@ error: `tank.Tank` can't be built here: its fields `size`, `level` are private t
 
 - A pattern in another module names the `pub` fields it wants and ends in
   `..`: `tank.Tank { id, .. }`.
-- A method can have a private field's name, as `level` here: `t.level()` is the method, in every
-  module, and `self.level` the field, in its own. It can't have a `pub` field's name, nor that of
-  a field that can be called (a function, a closure): `t.f(1)` would mean two things.
-- `==`, `print(t)`, `clone`, moving and dropping work on the whole value,
-  private fields included, in every module. So does the borrow checker,
-  whose messages may name one.
-- `pub` on a field of a private struct is allowed and changes nothing.
-  Unions are as structs. An enum's values take no `pub`.
-- A private field stops others from *choosing* its value, not from having a
-  zero one: `alloc(tank.Tank)` and `take(&t)` give a `Tank` whose fields are
-  all zero. A type's methods must be right for that value too.
-- klc's libraries keep most of their types' fields private: `os.File`,
-  `collections.HashMap` or an iterator is used by its methods.
+- A method can have a private field's name, as `level` here: `self.level` is the field, in its own
+  module, and `t.level()`, or `(t.level)()`, the method. It can't have a `pub` field's name, nor that
+  of a field that can be called (a function, a closure): `t.f(1)` would mean two things.
+- If the field's type is a type parameter, a call `t.f(1)` is an error where the field can be seen and
+  called: `T` is a function's or a closure's type there, or has an `Fn` bound. To call the field, write
+  `let g = &t.f;` (or `t.f`, for a function) and `g(1)`; to call the method, `Tank.f(&t)`.
+- A method that an `impl` of a trait writes can't have the name of such a field at all. One it leaves to
+  the trait can have any field's; `t.f()` is then the field, where it can be seen and might be called.
+- `==`, `print(t)`, `clone`, moving and dropping work on the whole value, private fields included, in
+  every module. So does the borrow checker, whose messages may name one.
+- `pub` on a field of a private struct changes nothing. Unions are as structs; an enum's values take none.
+- A private field stops others from *choosing* its value, not from having a zero one: `alloc(tank.Tank)`
+  and `take(&t)` give one whose fields are all zero. A type's methods must be right for that value too.
+- klc's libraries keep most of their types' fields private: `os.File` or an iterator is used by its methods.
 
-**A program written before fields were private** (Kl before 2026-12-24) gets
-these errors where one module uses another's fields. Add `pub` in front of
-the field where the error's note points, `pub level: i64,`: in an editor, the
-quick fix "make `level` `pub`" does it, in the other file too. A private field of
-a klc library has no such fix: use its methods (`text.next` for a `text.Split`).
+**A program written before fields were private** (Kl before 2026-12-24) gets these errors where one
+module uses another's fields. Add `pub` in front of the field where the error's note points, `pub level:
+i64,`: in an editor, the quick fix "make `level` `pub`" does it, in the other file too. A private field
+of a klc library has no such fix: use its methods (`text.next` for a `text.Split`).
 
 ## Bringing names in: `use m.{a, b}`
 

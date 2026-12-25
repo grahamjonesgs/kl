@@ -26774,22 +26774,23 @@ Graham's decision, for §161.4's open question. As in Rust, a type may have a pr
 
 ### 165.1 The rule
 
-- **`x.f` is the field, `x.f(...)` the method**, in the field's module and outside it. Outside, `x.f` is an
-  error that says to call the method.
+- **`x.f` is the field, `x.f(...)` the method**, for a private field and a method of the type of one name.
+  `(x.f)()` is the method too, unlike in Rust. Outside the field's module `x.f` is an error that says to call the method.
 - A method can't have the name of a **`pub` field**. The help says to rename it or, for a field that can't be
   called, to make the field private.
-- Nor of a private field that **can be called**: a function, a closure, a `dyn Fn`, or a pointer to one
-  (types.kl `Tys.called`). `x.f(1)` calls such a field, so it would mean two things. (Kl has no type aliases.)
-- **A type parameter** is such a type when it has an `Fn` bound: in an `impl` of the type, or in the signature of
-  any function of the field's module that takes or gives the type. (Another module's bound can't break a
-  library's getter.) Without one the pair is allowed (`Cell<T>`'s `value()`), and
-  `x.f(...)` is the method in every instance, one with a closure too.
-- **A trait's method** follows the same rule with one difference: a private field whose type is a type parameter
-  always comes first, as before. A struct's field that can be called is found before a trait's method, so if
-  the pair were allowed, `x.f()` would be the method for a `Cell<i64>` and the field for a `Cell<fn() -> i64>`.
-- A trait's own body (a default method) and a derived method were never refused at the `impl`; `x.f()` was
-  an error where the field could be seen. For a private field that can't be called it is now the method. So
-  `count` as a private field of an iterator no longer hides `Iterator.count`.
+- Nor of a private field that **can be called** whatever the type's arguments: a function, a closure, a `dyn Fn`,
+  or a pointer to one (types.kl `Tys.called`). `x.f(1)` calls such a field. (Kl has no type aliases.)
+- **A field of a type parameter's type** may have a getter (`Cell<T>`'s `value()`). A call `x.f(...)` is refused
+  where the field can be seen and, for that `x`, can be called: `T` is one of the types above, or a parameter
+  with an `Fn` bound in scope. Without the getter it called the field, so it would change its meaning silently.
+  The help gives both ways out: `let g = &x.f` (or `x.f`) and `g(...)`, or `T.f(&x)`. In a body where `T` has no
+  bound it is the method, for a closure's instance too, and so it is outside the field's module.
+- **A method that an `impl` of a trait writes** can't have the name of a visible field whose type is a type
+  parameter: the field comes before a trait's method in a call, as before this change.
+- **A method that no `impl` writes** (a trait's own body, a derived one) was never refused for a field. `x.f()` is
+  the field where it can be seen and might be called (a function, a `T`), and the method elsewhere, as before: so
+  one `x.f()` can call a private closure in its module and the trait's method outside. New: beside a private
+  field that can't be called it is the method in the module too, where it was an error. Such a field can be `pub`.
 - An enum's variants, and a field private to another module (§148's rule 10), are as before. So is every type
   under `KLC_OPEN_FIELDS=1`, where no field is private.
 
@@ -26797,19 +26798,21 @@ No program that compiled changes its meaning: each pair allowed now, and each ca
 
 ### 165.2 What was done
 
-- names.kl `field_clashes` (new; `method_clashes` keeps the enums) runs once the signatures and bounds are known,
-  since only then is it known whether a `dyn` or a type parameter can be called. traits.kl `impl_clashes`.
+- names.kl `field_clashes` (new; `method_clashes` keeps the enums), once the signatures are known; traits.kl
+  `impl_clashes`; check_methods.kl `field_called_too`, the check at a call. (The first version refused a type
+  parameter's pair by the bounds in the module's signatures. The review found `S<fn() -> i64>`, `S<box F>`,
+  `Option<S<F>>` and values used only in a body that it missed: a getter took over their calls silently.)
 - check_places.kl `field_access` and check_methods.kl `path_call_on`: the two lookups. `getter_help`: the help of
   a private field named elsewhere. When the type has a method of that name it says to call it, and no longer to
-  add `pub`, which would make the clash; so the editor's "make `f` `pub`" goes too, for a struct literal as well
+  add `pub`, which would make the clash (for a write, that a method is needed that does it); so the editor's "make `f` `pub`" goes too, for a struct literal as well
   (lsp_fix.kl `open_fields`).
 - Rename (lsp_rename.kl `shares_name`): a method may take a private field's name and the reverse, by the same
-  rule; the bounds of a type parameter are judged by the check of the edits. Renaming one of a pair leaves the other.
+  rule; a call that would mean both is found by the check of the edits. Renaming one of a pair leaves the other.
 - Completion, hover, definition, references, signature help and `klc doc` needed nothing. In the module completion
   offers both. A doc comment's `T.f` links to the method, with `--private` too.
 - klk uses no such pair: seed 3 couldn't build it.
 - Tests: tests/run/getters, tests/fail/getters, tests/lsp/getters with the sessions getters and getters_rename,
-  a type in tests/doc/private. methods_decl, traits_decl and gtraits_iter_review_tools got a `pub`, to keep their
+  tests/lsp/getters_open with getters_open, a type in tests/doc/private. methods_decl, traits_decl and gtraits_iter_review_tools got a `pub`, to keep their
   errors. Chapters 8, 13 (its tank has a getter now) and 21.
 
 ### 165.3 Results

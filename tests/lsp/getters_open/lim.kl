@@ -1,0 +1,75 @@
+// tests/lsp/getters_open/main.kl's module.
+/// Fields named as a derived method and as one of `Iterator`'s own: an `impl` writes neither.
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+pub struct Lim {
+    max: i64,
+    count: i64,
+}
+
+impl Lim {
+    pub fn total(self) -> i64 {
+        self.max + self.count
+    }
+}
+
+impl Iterator for Lim {
+    type Item = i64;
+
+    fn next(var self) -> Option<i64> {
+        None
+    }
+}
+
+pub fn lim() -> Lim {
+    Lim { max: 2, count: 3 }
+}
+
+/// A literal elsewhere is refused.
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+pub struct Ends {
+    min: i64,
+    max: i64,
+}
+
+/// `inner` is never called where it could be.
+pub struct Plain<T> {
+    inner: T,
+}
+
+impl<T> Plain<T> {
+    pub fn new(x: T) -> Plain<T> {
+        Plain { inner: x }
+    }
+
+    pub fn get(self) -> i64 {
+        1
+    }
+
+    pub fn twice(self) -> i64 {
+        self.get() * 2
+    }
+}
+
+/// `inner` is called, in `run`, and `get` where it could be.
+pub struct Held<T> {
+    inner: T,
+    outer: T,
+}
+
+impl<T> Held<T> {
+    pub fn new(x: T, y: T) -> Held<T> {
+        Held { inner: x, outer: y }
+    }
+
+    pub fn get(self) -> i64 {
+        1
+    }
+}
+
+pub fn run(h: *const Held<fn(i64) -> i64>) -> i64 {
+    h.inner(1)
+}
+
+pub fn get(h: *const Held<fn(i64) -> i64>) -> i64 {
+    h.get()
+}

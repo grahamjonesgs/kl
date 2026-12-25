@@ -2902,7 +2902,7 @@ impl Ck {
                 }
                 // (A union's: another struct's literal with a private field is refused above.)
                 if !self.field_visible(id, found, fi.name.span) {
-                    self.private_field(id, found, fi.name.span);
+                    self.private_field(id, found, fi.name.span, false);
                 }
                 seen[found] = true;
                 let t = self.g.tys.structs[id].fields[found].ty;

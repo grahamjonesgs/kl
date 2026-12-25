@@ -16,6 +16,13 @@ fn main() {
     let g = geo.Gen.new(1);
     print(*g.value(), "\n");
     print(g.value, "\n");
+    let l = geo.lim();
+    print(l.max, " ", l.count, "\n");
+    let e = geo.Ends { min: 1, max: 2 };
+    var w = geo.Ring.new();
+    w.len = 3;
+    w.size += 1;
+    w.tag = 4;
 }
 
 // error: main.kl:10:13: error: the field `len` of `geo.Ring` is private to module `geo`
@@ -35,15 +42,34 @@ fn main() {
 // error: = help: call the method `at`: `.at(...)`
 // error: main.kl:15:13: error: the field `tag` of `geo.Ring` is private to module `geo`
 // error: geo.kl:10:5: note: `tag` is declared here, without `pub`
-// error: `pub tag: i64`
+// error: = help: if other modules should use it, add `pub` in geo.kl: `pub tag: i64`
 // error: main.kl:18:13: error: the field `value` of `geo.Gen` is private to module `geo`
 // error: geo.kl:46:5: note: `value` is declared here, without `pub`
 // error: = help: call the method `value`: `.value()`
+// error: main.kl:20:13: error: the field `max` of `geo.Lim` is private to module `geo`
+// error: geo.kl:223:5: note: `max` is declared here, without `pub`
+// error: = help: if other modules should use it, add `pub` in geo.kl: `pub max: i64`
+// error: main.kl:20:25: error: the field `count` of `geo.Lim` is private to module `geo`
+// error: geo.kl:224:5: note: `count` is declared here, without `pub`
+// error: = help: if other modules should use it, add `pub` in geo.kl: `pub count: i64`
+// error: main.kl:21:13: error: `geo.Ends` can't be built here: its fields `min`, `max` are private to module `geo`
+// error: = note: a struct literal gives every field, so only module `geo` can write one
+// error: = help: if other modules should make one, add `pub` in geo.kl before `min`, `max`
+// error: main.kl:23:7: error: the field `len` of `geo.Ring` is private to module `geo`
+// error: geo.kl:5:5: note: `len` is declared here, without `pub`
+// error: = help: `geo.Ring` has a method `len`, so the field can't be `pub`: if other modules should change it, write a method that does
+// error: main.kl:24:7: error: the field `size` of `geo.Ring` is private to module `geo`
+// error: geo.kl:6:5: note: `size` is declared here, without `pub`
+// error: = help: `geo.Ring` has a method `size`, so the field can't be `pub`: if other modules should change it, write a method that does
+// error: main.kl:25:7: error: the field `tag` of `geo.Ring` is private to module `geo`
+// error: geo.kl:10:5: note: `tag` is declared here, without `pub`
+// error: = help: if other modules should use it, add `pub` in geo.kl: `pub tag: i64`
 // error: geo.kl:67:12: error: `geo.Open` has a field `n`, so it can't have a method of that name
 // error: geo.kl:60:12: note: `geo.Open` is declared here
 // error: = note: `value.n` must mean one thing: a field or a method
 // error: = help: rename the method, or make the field private: a method may have the name of a field without `pub`
 // error: geo.kl:71:12: error: `geo.Open` has a field `g`, so it can't have a method of that name
+// error: geo.kl:60:12: note: `geo.Open` is declared here
 // error: = note: `value.g` must mean one thing: a field or a method
 // error: = help: rename the method
 // error: geo.kl:81:8: error: `m` is a field of `geo.Open`: the trait's method would be hidden by it in `x.m(...)`
@@ -51,16 +77,97 @@ fn main() {
 // error: geo.kl:95:12: error: `geo.Calls` has a field `f` that can be called, so it can't have a method of that name
 // error: geo.kl:88:5: note: `f` is declared here, of type fn(i64) -> i64
 // error: = note: `value.f(...)` must mean one thing: a call of the field or of the method
+// error: = help: rename the method
 // error: geo.kl:99:12: error: `geo.Calls` has a field `h` that can be called, so it can't have a method of that name
 // error: geo.kl:89:5: note: `h` is declared here, of type box fn(i64) -> i64
 // error: = note: `value.h(...)` must mean one thing: a call of the field or of the method
+// error: = help: rename the method
 // error: geo.kl:103:12: error: `geo.Calls` has a field `b` that can be called, so it can't have a method of that name
 // error: geo.kl:90:5: note: `b` is declared here, of type box dyn Fn(i64) -> i64
 // error: = note: `value.b(...)` must mean one thing: a call of the field or of the method
-// error: geo.kl:124:12: error: `geo.Later` has a field `f` that can be called, so it can't have a method of that name
-// error: geo.kl:120:5: note: `f` is declared here, of type F
-// error: geo.kl:140:12: error: `geo.Where` has a field `f` that can be called, so it can't have a method of that name
-// error: geo.kl:136:5: note: `f` is declared here, of type F
+// error: = help: rename the method
+// error: geo.kl:131:14: error: `f` is both a method of `geo.Later` and a field that can be called here, so `x.f(...)` would mean two things
+// error: geo.kl:120:5: note: the field is declared here; its type here is F
+// error: geo.kl:124:12: note: the method is declared here
+// error: = help: to call the field, name it first: `let g = &self.f`, then `g(...)`
+// error: = help: to call the method, name its type: `Later.f(...)`, with the receiver as the first argument
+// error: = help: or rename the field or the method
+// error: geo.kl:146:7: error: `f` is both a method of `geo.Where` and a field that can be called here, so `x.f(...)` would mean two things
+// error: geo.kl:136:5: note: the field is declared here; its type here is F
+// error: geo.kl:140:12: note: the method is declared here
+// error: = help: to call the field, name it first: `let g = &w.f`, then `g(...)`
+// error: = help: to call the method, name its type: `Where.f(...)`, with the receiver as the first argument
+// error: = help: or rename the field or the method
 // error: geo.kl:159:8: error: `f` is a field of `geo.Any`: the trait's method would be hidden by it in `x.f(...)`
 // error: = help: rename the field
 // error: geo.kl:178:5: error: cannot call a value of type i64 (not a function)
+// error: geo.kl:193:7: error: `f` is both a method of `geo.Later` and a field that can be called here, so `x.f(...)` would mean two things
+// error: geo.kl:120:5: note: the field is declared here; its type here is fn(i64) -> i64
+// error: geo.kl:124:12: note: the method is declared here
+// error: = help: to call the field, name it first: `let g = a.f`, then `g(...)`
+// error: = help: to call the method, name its type: `Later.f(...)`, with the receiver as the first argument
+// error: = help: or rename the field or the method
+// error: geo.kl:193:16: error: `f` is both a method of `geo.Later` and a field that can be called here, so `x.f(...)` would mean two things
+// error: geo.kl:120:5: note: the field is declared here; its type here is box dyn Fn(i64) -> i64
+// error: geo.kl:124:12: note: the method is declared here
+// error: = help: to call the field, name it first: `let g = &b.f`, then `g(...)`
+// error: = help: to call the method, name its type: `Later.f(...)`, with the receiver as the first argument
+// error: = help: or rename the field or the method
+// error: geo.kl:193:25: error: `f` is both a method of `geo.Later` and a field that can be called here, so `x.f(...)` would mean two things
+// error: geo.kl:120:5: note: the field is declared here; its type here is box F
+// error: geo.kl:124:12: note: the method is declared here
+// error: = help: to call the method, name its type: `Later.f(...)`, with the receiver as the first argument
+// error: = help: or rename the field or the method
+// error: geo.kl:193:37: error: `f` is both a method of `geo.Later` and a field that can be called here, so `x.f(...)` would mean two things
+// error: geo.kl:120:5: note: the field is declared here; its type here is F
+// error: geo.kl:124:12: note: the method is declared here
+// error: = help: to call the field, name it first: `let g = &d[0].f`, then `g(...)`
+// error: = help: to call the method, name its type: `Later.f(...)`, with the receiver as the first argument
+// error: = help: or rename the field or the method
+// error: geo.kl:193:48: error: `f` is both a method of `geo.Later` and a field that can be called here, so `x.f(...)` would mean two things
+// error: geo.kl:120:5: note: the field is declared here; its type here is F
+// error: geo.kl:124:12: note: the method is declared here
+// error: = help: to call the field, name it first: `let g = &e.s.f`, then `g(...)`
+// error: = help: to call the method, name its type: `Later.f(...)`, with the receiver as the first argument
+// error: = help: or rename the field or the method
+// error: geo.kl:193:57: error: `f` is both a method of `geo.Later` and a field that can be called here, so `x.f(...)` would mean two things
+// error: geo.kl:120:5: note: the field is declared here; its type here is G
+// error: geo.kl:124:12: note: the method is declared here
+// error: = help: to call the field, name it first: `let g = g.f`, then `g(...)`
+// error: = help: to call the method, name its type: `Later.f(...)`, with the receiver as the first argument
+// error: = help: or rename the field or the method
+// error: geo.kl:193:66: error: `f` is both a method of `geo.Later` and a field that can be called here, so `x.f(...)` would mean two things
+// error: geo.kl:120:5: note: the field is declared here; its type here is F
+// error: geo.kl:124:12: note: the method is declared here
+// error: = help: to call the field, name it first: `let g = &y.f`, then `g(...)`
+// error: = help: to call the method, name its type: `Later.f(...)`, with the receiver as the first argument
+// error: = help: or rename the field or the method
+// error: geo.kl:193:75: error: `f` is both a method of `geo.Later` and a field that can be called here, so `x.f(...)` would mean two things
+// error: geo.kl:120:5: note: the field is declared here; its type here is {closure@geo.kl:189:24}
+// error: geo.kl:124:12: note: the method is declared here
+// error: = help: to call the field, name it first: `let g = &l.f`, then `g(...)`
+// error: = help: to call the method, name its type: `Later.f(...)`, with the receiver as the first argument
+// error: = help: or rename the field or the method
+// error: geo.kl:193:84: error: `f` is both a method of `geo.Later` and a field that can be called here, so `x.f(...)` would mean two things
+// error: geo.kl:120:5: note: the field is declared here; its type here is {closure@geo.kl:191:24}
+// error: geo.kl:124:12: note: the method is declared here
+// error: = help: to call the field, name it first: `let g = m.f`, then `g(...)`
+// error: = help: to call the method, name its type: `Later.f(...)`, with the receiver as the first argument
+// error: = help: or rename the field or the method
+// error: geo.kl:193:94: error: `f` is both a method of `geo.Later` and a field that can be called here, so `x.f(...)` would mean two things
+// error: geo.kl:120:5: note: the field is declared here; its type here is fn(i64) -> i64
+// error: geo.kl:124:12: note: the method is declared here
+// error: = help: to call the field, name it first: `let g = a.f`, then `g(...)`
+// error: = help: to call the method, name its type: `Later.f(...)`, with the receiver as the first argument
+// error: = help: or rename the field or the method
+// error: geo.kl:193:110: error: `f` is both a method of `geo.Later` and a field that can be called here, so `x.f(...)` would mean two things
+// error: geo.kl:120:5: note: the field is declared here; its type here is box dyn Fn(i64) -> i64
+// error: geo.kl:124:12: note: the method is declared here
+// error: = help: to call the method, name its type: `Later.f(...)`, with the receiver as the first argument
+// error: = help: or rename the field or the method
+// error: geo.kl:216:7: error: `of` is both a method of `geo.Makes` and a field that can be called here, so `x.of(...)` would mean two things
+// error: geo.kl:206:5: note: the field is declared here; its type here is fn() -> i64
+// error: geo.kl:210:8: note: the method is declared here
+// error: = help: to call the field, name it first: `let g = m.of`, then `g(...)`
+// error: = help: to call the type's function, name the type: `Makes.of(...)`
+// error: = help: or rename the field or the method

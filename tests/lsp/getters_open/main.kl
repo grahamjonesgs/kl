@@ -1,0 +1,16 @@
+// Getters in the language server (SELF_HOSTING_PLAN §165): the fields that can be `pub`, and a type
+// parameter's field.
+//
+use lim;
+
+fn same(x: i64) -> i64 {
+    x
+}
+
+fn main() {
+    let l = lim.lim();
+    let p = lim.Plain.new(same);
+    let f: fn(i64) -> i64 = same;
+    let h = lim.Held.new(f, f);
+    print(l.total(), " ", p.twice(), " ", lim.run(&h), " ", lim.get(&h), "\n");
+}

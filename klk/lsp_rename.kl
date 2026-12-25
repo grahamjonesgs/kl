@@ -785,7 +785,7 @@ pub fn owner_fn(a: *const Analysis, o: i64, new: str) -> i64 {
 
 /// May field `i` of struct `sid` have the name of a method of the type (SELF_HOSTING_PLAN §165):
 /// it is private and can't be called? One of a type parameter's type may not have a trait's
-/// (`by_trait`); for the type's own, its bounds say, which the check of the edits asks.
+/// (`by_trait`); for the type's own, each call says, which the check of the edits asks.
 fn shares_name(a: *Analysis, sid: i64, i: i64, by_trait: bool) -> bool {
     if !names.field_private(lsp_base.end(a), sid, i) {
         return false;

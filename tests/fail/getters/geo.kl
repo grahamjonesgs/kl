@@ -115,7 +115,7 @@ impl Calls {
     }
 }
 
-/// A type parameter with an `Fn` bound: an `impl`'s, a function's.
+/// A type parameter's field and a method: a call is refused where the field can be called there.
 pub struct Later<F> {
     f: F,
 }
@@ -128,7 +128,7 @@ impl<F> Later<F> {
 
 impl<F: Fn(i64) -> i64> Later<F> {
     pub fn run(self) -> i64 {
-        2
+        self.f(2)
     }
 }
 
@@ -143,7 +143,7 @@ impl<F> Where<F> {
 }
 
 fn run<F>(w: *const Where<F>) -> i64 where F: Fn(i64) -> i64 {
-    3
+    w.f(3)
 }
 
 trait Call {
@@ -176,4 +176,68 @@ impl<T> Two for Given<T> {}
 /// The trait's own method, likewise: the field comes first, for every `T`.
 fn given(g: *const Given<i64>) -> i64 {
     g.two()
+}
+
+struct Pair<F> {
+    s: Later<F>,
+}
+
+/// The type parameter given a function, a closure, a trait object, a box; in another type; in a
+/// body alone; between parentheses; with a value in no place. Without a bound it is the method.
+fn calls<F: Fn(i64) -> i64, G: FnOnce(i64) -> i64>(a: *const Later<fn(i64) -> i64>, b: *const Later<box dyn Fn(i64) -> i64>, c: Later<box F>, d: []const Later<F>, e: *const Pair<F>, g: Later<G>, h: Option<Later<F>>) -> i64 {
+    let k = 3;
+    let l = Later { f: |x: i64| x + k };
+    var n = 0;
+    let m = Later { f: |x: i64| { n += x; n } };
+    let y = h.unwrap();
+    a.f(1) + b.f(2) + c.f(3) + d[0].f(4) + e.s.f(5) + g.f(6) + y.f(7) + l.f(8) + m.f(9) + (a.f)(10) + made().f(11)
+}
+
+fn made() -> Later<box dyn Fn(i64) -> i64> {
+    Later { f: box |x: i64| x }
+}
+
+fn unbounded<T>(x: *const Later<T>) -> i64 {
+    x.f()
+}
+
+/// A function of the type without `self`.
+struct Makes<T> {
+    of: T,
+}
+
+impl<T> Makes<T> {
+    fn of() -> i64 {
+        1
+    }
+}
+
+fn of(m: *const Makes<fn() -> i64>) -> i64 {
+    m.of()
+}
+
+/// Fields named as methods that no `impl` writes, a derived one and a trait's own: they can be `pub`.
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+pub struct Lim {
+    min: i64,
+    max: i64,
+    count: i64,
+}
+
+impl Iterator for Lim {
+    type Item = i64;
+
+    fn next(var self) -> Option<i64> {
+        None
+    }
+}
+
+pub fn lim() -> Lim {
+    Lim { min: 1, max: 2, count: 3 }
+}
+
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+pub struct Ends {
+    min: i64,
+    max: i64,
 }

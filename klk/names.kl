@@ -496,16 +496,17 @@ pub fn field_named(tys: *const Tys, id: i64, name: str) -> i64 {
     -1
 }
 
-/// A trait that struct `id` implements, for any arguments, with a method named `name`, or -1.
+/// A trait that struct `id` implements, for any arguments, whose `impl` writes a method named `name`,
+/// or -1: the methods that a `pub` field can't share its name with (traits.kl `impl_clashes`).
 pub fn trait_with_method(tys: *const Tys, id: i64, name: str) -> i64 {
     let tm = template_of(tys, id);
     for im in tys.traits.impls.iter() {
         let Head.Struct(s) = im.head else { continue };
-        if s != tm || im.trait_ < 0 {
+        if s != tm || im.trait_ < 0 || im.derived {
             continue;
         }
-        for m in tys.traits.defs[im.trait_].methods.iter() {
-            if m.name == name {
+        for i in 0..im.methods.len {
+            if im.methods[i] >= 0 && tys.traits.defs[im.trait_].methods[i].name == name {
                 return im.trait_;
             }
         }
@@ -4482,7 +4483,7 @@ impl Names {
 
     /// A method named as a field of its struct, unless the field is private and can't be called:
     /// `x.f` is that field and `x.f(...)` the method (SELF_HOSTING_PLAN §165). Once every signature
-    /// and its bounds are known.
+    /// is known.
     pub fn field_clashes(var self, diags: *Diags) {
         var found: [dyn]Diag = [];
         var out: [dyn]IdPair = [];
@@ -4500,10 +4501,11 @@ impl Names {
                 continue;
             }
             let ft = self.tys.structs[id].fields[i].ty;
+            // (One of a type parameter's type is judged at each call: check_methods.kl
+            // `field_called_too`.)
             let called = match self.tys.called(ft) {
-                types.Called.Never => false,
                 types.Called.Always => true,
-                types.Called.Param(p) => self.param_called(id, i, p),
+                _ => false,
             };
             let private = field_private(&self.tys, id, i);
             if private && !called {
@@ -4535,61 +4537,6 @@ impl Names {
             );
         }
         self.tell_clashes(found, out[..], diags);
-    }
-
-    /// Can field `i` of struct `id`, whose type is its type parameter `p`, be called: has a
-    /// function that may name the field a type parameter with an `Fn` bound in the place of `p`, in
-    /// its signature (`impl<F: Fn()> S<F>`)? (A struct's own parameters take no bounds. Another
-    /// module's functions don't count: `x.f(...)` can't be the field there.)
-    fn param_called(self, id: i64, i: i64, p: i64) -> bool {
-        var k = -1;
-        for j in 0..self.tys.structs[id].params.len {
-            if self.tys.structs[id].params[j] == p {
-                k = j;
-            }
-        }
-        if k < 0 {
-            return false;
-        }
-        for fi in 0..self.funcs.len {
-            if !self.field_open(id, i, self.mods.at(self.funcs[fi].span.lo as i64)) {
-                continue;
-            }
-            for j in 0..self.funcs[fi].params.len + 1 {
-                var t = if j < self.funcs[fi].params.len { self.funcs[fi].params[j] } else { self.funcs[fi].ret };
-                while let Type.Ptr(g, _) = self.tys.ty(t) {
-                    t = g;
-                }
-                let Type.Struct(s) = self.tys.ty(t) else { continue };
-                let Some(x) = self.tys.structs[s].inst else { continue };
-                if x.tm != id {
-                    continue;
-                }
-                if let Type.Param(q) = self.tys.ty(self.tys.elems(x.args)[k]) {
-                    if self.fn_bounded(q, fi) {
-                        return true;
-                    }
-                }
-            }
-        }
-        false
-    }
-
-    /// Does the type parameter `p` have an `Fn` bound, or one in function `fi`'s own `where`?
-    fn fn_bounded(self, p: i64, fi: i64) -> bool {
-        for i in self.tys.params[p].insts.iter() {
-            if self.tys.traits.lang.fn_kind(self.tys.inst_trait(*i)).is_some() {
-                return true;
-            }
-        }
-        for w in self.funcs[fi].local_bounds.iter() {
-            if let Type.Param(q) = self.tys.ty(w.ty) {
-                if q == p && self.tys.traits.lang.fn_kind(self.tys.inst_trait(w.inst)).is_some() {
-                    return true;
-                }
-            }
-        }
-        false
     }
 }
 

@@ -1,0 +1,64 @@
+klc-lsp-log 1
+> 162
+{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"processId":null,"rootUri":null,"capabilities":{"workspace":{"workspaceEdit":{"documentChanges":false}}}}}
+p
+> 52
+{"jsonrpc":"2.0","method":"initialized","params":{}}
+p
+> 581
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/getters_open/main.kl","languageId":"kl","version":1,"text":"// Getters in the language server (SELF_HOSTING_PLAN §165): the fields that can be `pub`, and a type\n// parameter's field.\n//\nuse lim;\n\nfn same(x: i64) -> i64 {\n    x\n}\n\nfn main() {\n    let l = lim.lim();\n    let p = lim.Plain.new(same);\n    let f: fn(i64) -> i64 = same;\n    let h = lim.Held.new(f, f);\n    print(l.total(), \" \", p.twice(), \" \", lim.run(&h), \" \", lim.get(&h), \"\\n\");\n}\n"}}}
+p
+> 1529
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/getters_open/lim.kl","languageId":"kl","version":1,"text":"// tests/lsp/getters_open/main.kl's module.\n/// Fields named as a derived method and as one of `Iterator`'s own: an `impl` writes neither.\n#[derive(PartialEq, Eq, PartialOrd, Ord)]\npub struct Lim {\n    max: i64,\n    count: i64,\n}\n\nimpl Lim {\n    pub fn total(self) -> i64 {\n        self.max + self.count\n    }\n}\n\nimpl Iterator for Lim {\n    type Item = i64;\n\n    fn next(var self) -> Option<i64> {\n        None\n    }\n}\n\npub fn lim() -> Lim {\n    Lim { max: 2, count: 3 }\n}\n\n/// A literal elsewhere is refused.\n#[derive(PartialEq, Eq, PartialOrd, Ord)]\npub struct Ends {\n    min: i64,\n    max: i64,\n}\n\n/// `inner` is never called where it could be.\npub struct Plain<T> {\n    inner: T,\n}\n\nimpl<T> Plain<T> {\n    pub fn new(x: T) -> Plain<T> {\n        Plain { inner: x }\n    }\n\n    pub fn get(self) -> i64 {\n        1\n    }\n\n    pub fn twice(self) -> i64 {\n        self.get() * 2\n    }\n}\n\n/// `inner` is called, in `run`, and `get` where it could be.\npub struct Held<T> {\n    inner: T,\n    outer: T,\n}\n\nimpl<T> Held<T> {\n    pub fn new(x: T, y: T) -> Held<T> {\n        Held { inner: x, outer: y }\n    }\n\n    pub fn get(self) -> i64 {\n        1\n    }\n}\n\npub fn run(h: *const Held<fn(i64) -> i64>) -> i64 {\n    h.inner(1)\n}\n\npub fn get(h: *const Held<fn(i64) -> i64>) -> i64 {\n    h.get()\n}\n"}}}
+p
+> 190
+{"jsonrpc":"2.0","id":2,"method":"textDocument/rename","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/getters_open/lim.kl"},"position":{"line":43,"character":11},"newName":"inner"}}
+p
+> 187
+{"jsonrpc":"2.0","id":3,"method":"textDocument/rename","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/getters_open/lim.kl"},"position":{"line":35,"character":4},"newName":"get"}}
+p
+> 190
+{"jsonrpc":"2.0","id":4,"method":"textDocument/rename","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/getters_open/lim.kl"},"position":{"line":63,"character":11},"newName":"inner"}}
+p
+> 190
+{"jsonrpc":"2.0","id":5,"method":"textDocument/rename","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/getters_open/lim.kl"},"position":{"line":63,"character":11},"newName":"outer"}}
+p
+> 187
+{"jsonrpc":"2.0","id":6,"method":"textDocument/rename","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/getters_open/lim.kl"},"position":{"line":54,"character":4},"newName":"get"}}
+p
+> 582
+{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/getters_open/main.kl","version":2},"contentChanges":[{"text":"// Getters in the language server (SELF_HOSTING_PLAN §165): the fields that can be `pub`, and a type\n// parameter's field.\n//\nuse lim;\n\nfn same(x: i64) -> i64 {\n    x\n}\n\nfn main() {\n    let l = lim.lim();\n    let p = lim.Plain.new(same);\n    let f: fn(i64) -> i64 = same;\n    let h = lim.Held.new(f, f);\n    print(l.max, \" \", p.twice(), \" \", lim.run(&h), \" \", lim.get(&h), \"\\n\");\n}\n"}]}}
+p
+> 246
+{"jsonrpc":"2.0","id":7,"method":"textDocument/codeAction","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/getters_open/main.kl"},"range":{"start":{"line":14,"character":13},"end":{"line":14,"character":13}},"context":{"diagnostics":[]}}}
+p
+> 584
+{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/getters_open/main.kl","version":3},"contentChanges":[{"text":"// Getters in the language server (SELF_HOSTING_PLAN §165): the fields that can be `pub`, and a type\n// parameter's field.\n//\nuse lim;\n\nfn same(x: i64) -> i64 {\n    x\n}\n\nfn main() {\n    let l = lim.lim();\n    let p = lim.Plain.new(same);\n    let f: fn(i64) -> i64 = same;\n    let h = lim.Held.new(f, f);\n    print(l.count, \" \", p.twice(), \" \", lim.run(&h), \" \", lim.get(&h), \"\\n\");\n}\n"}]}}
+p
+> 246
+{"jsonrpc":"2.0","id":8,"method":"textDocument/codeAction","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/getters_open/main.kl"},"range":{"start":{"line":14,"character":13},"end":{"line":14,"character":13}},"context":{"diagnostics":[]}}}
+p
+> 628
+{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/getters_open/main.kl","version":4},"contentChanges":[{"text":"// Getters in the language server (SELF_HOSTING_PLAN §165): the fields that can be `pub`, and a type\n// parameter's field.\n//\nuse lim;\n\nfn same(x: i64) -> i64 {\n    x\n}\n\nfn main() {\n    let l = lim.lim();\n    let e = lim.Ends { min: 1, max: 2 };\n    let p = lim.Plain.new(same);\n    let f: fn(i64) -> i64 = same;\n    let h = lim.Held.new(f, f);\n    print(l.total(), \" \", p.twice(), \" \", lim.run(&h), \" \", lim.get(&h), \"\\n\");\n}\n"}]}}
+p
+> 246
+{"jsonrpc":"2.0","id":9,"method":"textDocument/codeAction","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/getters_open/main.kl"},"range":{"start":{"line":11,"character":17},"end":{"line":11,"character":17}},"context":{"diagnostics":[]}}}
+p
+> 586
+{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/getters_open/main.kl","version":5},"contentChanges":[{"text":"// Getters in the language server (SELF_HOSTING_PLAN §165): the fields that can be `pub`, and a type\n// parameter's field.\n//\nuse lim;\n\nfn same(x: i64) -> i64 {\n    x\n}\n\nfn main() {\n    let l = lim.lim();\n    let p = lim.Plain.new(same);\n    let f: fn(i64) -> i64 = same;\n    let h = lim.Held.new(f, f);\n    print(l.total(), \" \", p.twice(), \" \", lim.run(&h), \" \", lim.get(&h), \"\\n\");\n}\n"}]}}
+p
+> 1539
+{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/getters_open/lim.kl","version":2},"contentChanges":[{"text":"// tests/lsp/getters_open/main.kl's module.\n/// Fields named as a derived method and as one of `Iterator`'s own: an `impl` writes neither.\n#[derive(PartialEq, Eq, PartialOrd, Ord)]\npub struct Lim {\n    max: i64,\n    count: i64,\n}\n\nimpl Lim {\n    pub fn total(self) -> i64 {\n        self.max + self.count\n    }\n}\n\nimpl Iterator for Lim {\n    type Item = i64;\n\n    fn next(var self) -> Option<i64> {\n        None\n    }\n}\n\npub fn lim() -> Lim {\n    Lim { max: 2, count: 3 }\n}\n\n/// A literal elsewhere is refused.\n#[derive(PartialEq, Eq, PartialOrd, Ord)]\npub struct Ends {\n    min: i64,\n    max: i64,\n}\n\n/// `inner` is never called where it could be.\npub struct Plain<T> {\n    inner: T,\n}\n\nimpl<T> Plain<T> {\n    pub fn new(x: T) -> Plain<T> {\n        Plain { inner: x }\n    }\n\n    pub fn get(self) -> i64 {\n        1\n    }\n\n    pub fn twice(self) -> i64 {\n        self.get() * 2\n    }\n}\n\n/// `inner` is called, in `run`, and `get` where it could be.\npub struct Held<T> {\n    inner: T,\n    outer: T,\n}\n\nimpl<T> Held<T> {\n    pub fn new(x: T, y: T) -> Held<T> {\n        Held { inner: x, outer: y }\n    }\n\n    pub fn inner(self) -> i64 {\n        1\n    }\n}\n\npub fn run(h: *const Held<fn(i64) -> i64>) -> i64 {\n    h.inner(1)\n}\n\npub fn get(h: *const Held<fn(i64) -> i64>) -> i64 {\n    h.inner(1)\n}\n"}]}}
+p
+> 244
+{"jsonrpc":"2.0","id":10,"method":"textDocument/codeAction","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/getters_open/lim.kl"},"range":{"start":{"line":69,"character":7},"end":{"line":69,"character":7}},"context":{"diagnostics":[]}}}
+p
+> 176
+{"jsonrpc":"2.0","id":11,"method":"textDocument/definition","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/getters_open/lim.kl"},"position":{"line":69,"character":7}}}
+p
+> 59
+{"jsonrpc":"2.0","id":12,"method":"shutdown","params":null}
+p
+> 45
+{"jsonrpc":"2.0","method":"exit","params":{}}
+p

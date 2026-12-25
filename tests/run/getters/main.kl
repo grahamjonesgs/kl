@@ -47,6 +47,16 @@ fn main() {
     print(stack.downs(), " ", stack.Down.from(3).count(), "\n");
     let l = Local { limits: 10, inner: s };
     print(l.limits, " ", l.limits(), " ", l.inner.len(), "\n");
+    stack.held();
+    // (Elsewhere the field can't be seen, so it is the method, whatever the type.)
+    let p: fn(i64) -> i64 = plus;
+    print(stack.Hold.new(p).f(), "\n");
+    let h = stack.Hooked.new();
+    print(h.told(), " ", h.hook(), "\n");
+}
+
+fn plus(x: i64) -> i64 {
+    x + 1
 }
 
 // out: true true false
@@ -57,3 +67,9 @@ fn main() {
 // out: 9 18 27 41
 // out: 44 3
 // out: 10 12 2
+// out: 6 1 2
+// out: 8 1
+// out: 14 2 23
+// out: 7
+// out: 1
+// out: 7 11

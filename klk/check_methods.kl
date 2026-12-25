@@ -226,6 +226,10 @@ impl Ck {
             let mk = hir.IdPair { a: self.template_owner(o), b: m.name };
             if let Some(fp) = self.g.methods.get(&mk) {
                 let fid = *fp;
+                if self.field_called_too(b, bspan, o, fid, m) {
+                    self.exprs_none(args);
+                    return self.err(span);
+                }
                 return self.method_call(b, bspan, fid, m, args, None, expected, span);
             }
         }
@@ -285,12 +289,103 @@ impl Ck {
             Some(q) => q.span,
             None => self.ast_span(callee),
         };
-        let f = self.field_access(b, bspan, m, cspan, true);
+        let f = self.field_access(b, bspan, m, cspan, true, false);
         if self.g.rec.on {
             ide.expr(&self.g.rec, cspan, self.ty_of(f), "ide.expr/check:path_call_on#1");
         }
         self.q_callee = qc;
         self.call_value(f, callee, args, span)
+    }
+
+    /// Is `x.m(...)`, a call of the method `fid` of the type `o` (`x` is `b`, written at `bspan`), a
+    /// call of its field `m` as well: a field that can be seen here, of a type parameter's type that
+    /// for this `x` can be called (SELF_HOSTING_PLAN §165)? Refused then: before the method was
+    /// written it called the field. (A field that can be called whatever the type's arguments has
+    /// refused the method itself: names.kl `field_clashes`.)
+    fn field_called_too(var self, b: i64, bspan: Span, o: i64, fid: i64, m: ast.Ident) -> bool {
+        if names.owner_is_enum(o) {
+            return false;
+        }
+        let id = names.owner_id(o);
+        let mname = format(self.text(m.name));
+        let i = names.field_named(&self.g.tys, id, mname[..]);
+        if i < 0 || !self.field_visible(id, i, m.span) {
+            return false;
+        }
+        let ft = self.g.tys.structs[id].fields[i].ty;
+        let called = match self.g.tys.called(ft) {
+            types.Called.Never => false,
+            types.Called.Always => true,
+            types.Called.Param(p) => self.param_has_fn(p),
+        };
+        if !called && !self.callable(ft) {
+            return false;
+        }
+        if self.g.rec.on {
+            ide.use_(&self.g.rec, m.span, Def.Func(fid), "ide.use_/check:field_called_too#1");
+        }
+        // (The type's name as this module writes it: the field is visible, so it is its own.)
+        let shown = self.struct_shown(id);
+        var from = 0;
+        for k in 0..shown.len {
+            if shown[k] == '.' {
+                from = k + 1;
+            }
+        }
+        var d = Diag.error(m.span, format("`", mname, "` is both a method of `", shown, "` and a field that can be called here, so `x.", mname, "(...)` would mean two things"));
+        if let Some(f) = self.g.field_decl(id, i) {
+            d = d.note(Some(f.name.span), format("the field is declared here; its type here is ", self.show(ft)));
+        }
+        d = d.note(Some(self.g.funcs[fid].span), format("the method is declared here"));
+        if let Some(by) = self.field_first(b, bspan, ft, mname[..]) {
+            d = d.help(format("to call the field, name it first: `", by, "`, then `g(...)`"));
+        }
+        let what = if self.method_has_self(fid) { format("to call the method, name its type: `", shown[from..], ".", mname, "(...)`, with the receiver as the first argument") } else { format("to call the type's function, name the type: `", shown[from..], ".", mname, "(...)`") };
+        self.diags.push(d.help(what).help(format("or rename the field or the method")));
+        true
+    }
+
+    fn method_has_self(self, fid: i64) -> bool {
+        let (_, recv, _, _) = self.method_of(fid);
+        recv.is_some()
+    }
+
+    /// `let g = x.f` or `let g = &x.f`, after which `g(...)` calls the field `f` of type `ft` of `b`
+    /// (written at `bspan`). None for a type no call takes (a `box fn()`), or a view of a value that
+    /// is in no place.
+    fn field_first(var self, b: i64, bspan: Span, ft: i64, f: str) -> Option<String> {
+        let by_value = match self.g.tys.ty(ft) {
+            Type.Fn(_, _) => true,
+            // (A `FnOnce` is moved to be called.)
+            Type.Param(p) => match self.param_fn(p) {
+                Some((k, _)) => k == 0,
+                None => return None,
+            },
+            _ => {
+                if !self.callable(ft) {
+                    return None;
+                }
+                // (A closure that holds a view is `Copy`, and `&` of it is refused.)
+                self.g.tys.view_like(ft)
+            }
+        };
+        let place = match self.kind_of(b) {
+            hir.ExprKind.Local(_) | hir.ExprKind.Global(_) | hir.ExprKind.Field(_, _) | hir.ExprKind.Index(_, _) | hir.ExprKind.Deref(_) => true,
+            _ => match self.g.tys.ty(self.ty_of(b)) {
+                Type.Ptr(_, _) => true,
+                _ => false,
+            },
+        };
+        if !by_value && !place {
+            return None;
+        }
+        let x = format(self.g.text_of(bspan).unwrap_or("x"));
+        // (Only a path as it is written: `&` before another form could take in more or less.)
+        var path = x.len <= 40;
+        for c in x[..] {
+            path = path && (diag.is_word(c) || c == '.' || c == '[' || c == ']');
+        }
+        Some(format("let g = ", if by_value { "" } else { "&" }, if path { x[..] } else { "x" }, ".", f))
     }
 
     /// `T.f` as a function value, `fid` a function of a type that isn't generic: refused if
