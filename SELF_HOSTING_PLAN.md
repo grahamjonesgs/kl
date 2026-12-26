@@ -26817,13 +26817,14 @@ No program that compiled changes its meaning: each pair allowed now, and each ca
 
 ### 165.3 Results
 
-- Stored results: 44 new records, all of the new tests, and 45 changed: 20 of files edited here (chapter 13's
-  tank 6; methods_decl, traits_decl and gtraits_iter_review_tools 9; tests/doc/private 5), 23 editor sessions with
-  a rename that is allowed now, and 2 that list the new folder tests/lsp/getters.
+- Stored results, against main: 59 new records, all of the new tests, and 45 changed: 20 of files edited here
+  (chapter 13's tank 6; methods_decl, traits_decl and gtraits_iter_review_tools 9; tests/doc/private 5; bf6f4894's
+  message says 16), 23 editor sessions with a rename that is allowed now, and 2 that list the new folders of
+  tests/lsp. None removed.
 - No other program's diagnostics, IR or output changed.
 - props found one difference, not of this change: renaming the field `iter` of gtraits_iter_symbols' `Enumerate`
   splits a string constant that it shared with lib/iter.kl's. Main's klc gives the same IR; it is on sh6.py's list
   of known ones now.
-- Passed: expect, lint, lintrepo, lintrun, unitgold, unittests, lspgold, lspnocache, applyfix, fixedpoint
-  (`--dumps`) and the whole suite (17,067).
+- Passed: expect, lint, lintrepo, lintrun, unitgold, unittests, lspgold, lspnocache, props, applyfix, fixedpoint
+  (`--dumps`) and the whole suite.
 - Not run on this branch: corpus, frozen and selfcheck, the board, macOS.

@@ -42,19 +42,19 @@ fn main() {
 // error: = help: call the method `at`: `.at(...)`
 // error: main.kl:15:13: error: the field `tag` of `geo.Ring` is private to module `geo`
 // error: geo.kl:10:5: note: `tag` is declared here, without `pub`
-// error: = help: if other modules should use it, add `pub` in geo.kl: `pub tag: i64`
+// error: `pub tag: i64`
 // error: main.kl:18:13: error: the field `value` of `geo.Gen` is private to module `geo`
 // error: geo.kl:46:5: note: `value` is declared here, without `pub`
 // error: = help: call the method `value`: `.value()`
 // error: main.kl:20:13: error: the field `max` of `geo.Lim` is private to module `geo`
 // error: geo.kl:223:5: note: `max` is declared here, without `pub`
-// error: = help: if other modules should use it, add `pub` in geo.kl: `pub max: i64`
+// error: `pub max: i64`
 // error: main.kl:20:25: error: the field `count` of `geo.Lim` is private to module `geo`
 // error: geo.kl:224:5: note: `count` is declared here, without `pub`
-// error: = help: if other modules should use it, add `pub` in geo.kl: `pub count: i64`
+// error: `pub count: i64`
 // error: main.kl:21:13: error: `geo.Ends` can't be built here: its fields `min`, `max` are private to module `geo`
 // error: = note: a struct literal gives every field, so only module `geo` can write one
-// error: = help: if other modules should make one, add `pub` in geo.kl before `min`, `max`
+// error: geo.kl before `min`, `max`
 // error: main.kl:23:7: error: the field `len` of `geo.Ring` is private to module `geo`
 // error: geo.kl:5:5: note: `len` is declared here, without `pub`
 // error: = help: `geo.Ring` has a method `len`, so the field can't be `pub`: if other modules should change it, write a method that does
@@ -63,7 +63,7 @@ fn main() {
 // error: = help: `geo.Ring` has a method `size`, so the field can't be `pub`: if other modules should change it, write a method that does
 // error: main.kl:25:7: error: the field `tag` of `geo.Ring` is private to module `geo`
 // error: geo.kl:10:5: note: `tag` is declared here, without `pub`
-// error: = help: if other modules should use it, add `pub` in geo.kl: `pub tag: i64`
+// error: `pub tag: i64`
 // error: geo.kl:67:12: error: `geo.Open` has a field `n`, so it can't have a method of that name
 // error: geo.kl:60:12: note: `geo.Open` is declared here
 // error: = note: `value.n` must mean one thing: a field or a method
