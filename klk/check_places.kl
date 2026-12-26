@@ -679,14 +679,15 @@ impl Ck {
                 return (hir.Stmt.Expr(x), self.ty_of(x) == types.NEVER);
             }
         }
-        self.field_store = match self.ast_kind(place) {
+        self.union_store = op.is_none() && match self.ast_kind(place) {
             ast.ExprKind.Field(_, _) => true,
             _ => false,
         };
-        self.union_store = op.is_none() && self.field_store;
+        let outer = self.written_place;
+        self.written_place = place;
         let p0 = self.expr(place, None);
         self.union_store = false;
-        self.field_store = false;
+        self.written_place = outer;
         // A place reached through a user index is written through
         // `index_mut`.
         let p = self.writable_place(p0);
@@ -1565,9 +1566,7 @@ impl Ck {
     fn field(var self, base: i64, field: ast.Ident, expected: Option<i64>, span: Span) -> i64 {
         // Only this access is the place written (milestone Q2).
         let store = self.union_store;
-        let written = self.field_store;
         self.union_store = false;
-        self.field_store = false;
         if let Some(q) = self.queue_named(base) {
             return self.queue_field(q, field, span);
         }
@@ -1584,7 +1583,7 @@ impl Ck {
             }
         }
         let b = self.expr(base, None);
-        let x = self.field_access(b, self.ast_span(base), field, span, false, written);
+        let x = self.field_access(b, self.ast_span(base), field, span, false);
         self.union_access(x, field, store);
         x
     }
@@ -1656,8 +1655,8 @@ impl Ck {
     /// `b0.field` once the base is checked: a struct's field (or a built-in's, a range's),
     /// through views. With `call`, the field is called (`b.f(...)`), a method of that name having
     /// been looked for before: none here is an error. Without, a method named is refused (it
-    /// must be called). `store`: an assignment writes the field.
-    fn field_access(var self, b0: i64, base_span: Span, field: ast.Ident, span: Span, call: bool, store: bool) -> i64 {
+    /// must be called).
+    fn field_access(var self, b0: i64, base_span: Span, field: ast.Ident, span: Span, call: bool) -> i64 {
         let fname = format(self.text(field.name));
         if let Type.Ptr(_, View.Raw) = self.g.tys.ty(self.ty_of(b0)) {
             if !self.raw_needs_unsafe(base_span, "read a field through a raw pointer") {
@@ -1751,7 +1750,7 @@ impl Ck {
                         ide.use_(&self.g.rec, field.span, Def.Field(id, found), "ide.use_/check:field_access#2");
                     }
                     if !self.field_visible(id, found, field.span) {
-                        self.private_field(id, found, field.span, store);
+                        self.private_field(id, found, field.span);
                         return self.err(span);
                     }
                     var t = self.g.tys.structs[id].fields[found].ty;
@@ -1876,13 +1875,33 @@ impl Ck {
         hir.shown_msg(self.g.tys.structs[self.g.struct_decl_of(id)].name[..])
     }
 
-    /// The error for field `i` of struct `id` named at `at` (written there, with `store`), where it
-    /// can't be seen.
-    fn private_field(var self, id: i64, i: i64, at: Span, store: bool) {
+    /// Does the assignment being checked write the field named at `at`, or a part of it
+    /// (`x.f = v`, `x.f[0].g += v`, `*x.f = v`)?
+    fn field_written(self, at: Span) -> bool {
+        var e = self.written_place;
+        while e >= 0 {
+            e = match self.ast_kind(e) {
+                ast.ExprKind.Field(b, n) => {
+                    if n.span == at {
+                        return true;
+                    }
+                    b
+                }
+                ast.ExprKind.Index(b, _) => b,
+                ast.ExprKind.Slice(b, _, _, _) => b,
+                ast.ExprKind.Deref(b) => b,
+                _ => -1,
+            };
+        }
+        false
+    }
+
+    /// The error for field `i` of struct `id` named at `at`, where it can't be seen.
+    fn private_field(var self, id: i64, i: i64, at: Span) {
         let m = self.g.tys.structs[self.g.struct_decl_of(id)].module;
         let fname = self.g.tys.structs[id].fields[i].name.clone();
         var d = Diag.error(at, format("the field `", fname, "` of `", self.struct_shown(id), "` is private to module `", self.module_shown(id), "`"));
-        let getter = self.getter_help(id, fname[..], at, store);
+        let getter = self.getter_help(id, fname[..], at);
         if let Some(f) = self.g.field_decl(id, i) {
             d = d.note(Some(f.name.span), format("`", fname, "` is declared here, without `pub`"));
             // (The library's fields aren't the reader's to open; one with a method's name can't
@@ -1900,9 +1919,9 @@ impl Ck {
 
     /// The help for the private field `fname` of struct `id` named at `at`, where it can't be seen,
     /// when the type has a method of that name (its own, or one an `impl` of a trait writes): call it,
-    /// or with `store`, that a method is needed that writes the field. None if it has none: the field
+    /// or where the field is written, that a method is needed that does. None if it has none: the field
     /// can be `pub` then, a trait's own body or a derived method beside it too.
-    fn getter_help(var self, id: i64, fname: str, at: Span, store: bool) -> Option<String> {
+    fn getter_help(var self, id: i64, fname: str, at: Span) -> Option<String> {
         var fid = -1;
         if let Some(s) = self.g.sy.find(fname) {
             let mk = hir.IdPair { a: names.owner_struct(self.g.struct_decl_of(id)), b: s };
@@ -1914,7 +1933,7 @@ impl Ck {
         if fid < 0 && t < 0 {
             return None;
         }
-        if store {
+        if self.field_written(at) {
             return Some(format("`", self.struct_shown(id), "` has a method `", fname, "`, so the field can't be `pub`: if other modules should change it, write a method that does"));
         }
         if fid >= 0 {
@@ -2043,7 +2062,7 @@ impl Ck {
     fn getter_among(var self, id: i64, at: Span) -> bool {
         for i in 0..self.g.tys.structs[id].fields.len {
             let n = self.g.tys.structs[id].fields[i].name.clone();
-            if !self.field_visible(id, i, at) && self.getter_help(id, n[..], at, false).is_some() {
+            if !self.field_visible(id, i, at) && self.getter_help(id, n[..], at).is_some() {
                 return true;
             }
         }

@@ -384,8 +384,9 @@ pub struct Ck {
     /// The place an assignment writes is a field: a union's is written,
     /// not read (milestone Q2).
     union_store: bool,
-    /// The same for any assignment, `x.f += v` too: the help for a private field (`getter_help`).
-    field_store: bool,
+    /// The place the assignment being checked writes, or -1: the help for a private field on the way
+    /// to it (`getter_help`).
+    written_place: i64,
     /// `range_adapters`: the spans of the `.rev()` and `.step_by(k)` calls
     /// at the top of the `for` sequence being checked, and those found on
     /// a range (the loop's adapters, innermost first; `tree.range_ops`).
@@ -1164,7 +1165,7 @@ fn new_ck(g: Names, diags: Diags, src: diag.Source, regions: [dyn]FnRegions) -> 
         take_arg: false,
         let_written: false,
         union_store: false,
-        field_store: false,
+        written_place: -1,
         adapter_spans: [],
         adapter_ops: [],
         cov: cover.Cov.new(),

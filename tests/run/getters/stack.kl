@@ -201,6 +201,25 @@ pub fn held() {
     print(g(7), "\n");
 }
 
+/// No call takes a field of these types, so `f` is the method: a `box fn`, a raw pointer, a box of a
+/// closure; or none reaches the field, through a view of a box.
+fn never(a: *const Hold<box fn(i64) -> i64>, b: *const Hold<*raw fn(i64) -> i64>, d: *box Hold<fn(i64) -> i64>) -> i64 {
+    a.f() + b.f() + d.f() + Hold.f(&**d)
+}
+
+fn boxed<F: Fn(i64) -> i64>(h: *const Hold<box F>) -> i64 {
+    h.f() * 10
+}
+
+pub fn never_field() {
+    var q: fn(i64) -> i64 = five;
+    let a = Hold { f: box q };
+    let b: Hold<*raw fn(i64) -> i64> = Hold { f: &q as *raw fn(i64) -> i64 };
+    var d = box Hold { f: q };
+    let c = Hold { f: box |x: i64| x };
+    print(never(&a, &b, &d), " ", boxed(&c), "\n");
+}
+
 pub trait Told {
     fn told(self) -> i64;
 

@@ -841,7 +841,7 @@ impl Ck {
             if pos >= 0 && !self.field_visible(id, pos, fp.name.span) {
                 named[pos] = true;
                 refused = true;
-                self.private_field(id, pos, fp.name.span, false);
+                self.private_field(id, pos, fp.name.span);
                 self.sub_pattern(fp.pat, types.ERROR, true, multi, false, seen);
             } else if pos >= 0 && self.g.tys.structs[id].bit_width(pos).is_some() {
                 named[pos] = true;

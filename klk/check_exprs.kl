@@ -577,12 +577,21 @@ impl Ck {
     /// `auto_deref`: `p.field`, `p[i]` and `p[a..b]` look through a
     /// pointer (once).
     fn auto_deref(var self, b: i64) -> i64 {
-        match self.g.tys.ty(self.ty_of(b)) {
-            Type.Ptr(t, _) => {
-                let sp = self.span_of(b);
-                self.mk(hir.ExprKind.Deref(b), t, sp)
-            }
-            _ => b,
+        let t = self.ty_of(b);
+        let to = self.auto_deref_type(t);
+        if to == t {
+            return b;
+        }
+        let sp = self.span_of(b);
+        self.mk(hir.ExprKind.Deref(b), to, sp)
+    }
+
+    /// The type `auto_deref` reaches from a value of type `t`: through one pointer. A field `x.f` is
+    /// looked for in it (`field_access`).
+    fn auto_deref_type(self, t: i64) -> i64 {
+        match self.g.tys.ty(t) {
+            Type.Ptr(to, _) => to,
+            _ => t,
         }
     }
 
@@ -2902,7 +2911,7 @@ impl Ck {
                 }
                 // (A union's: another struct's literal with a private field is refused above.)
                 if !self.field_visible(id, found, fi.name.span) {
-                    self.private_field(id, found, fi.name.span, false);
+                    self.private_field(id, found, fi.name.span);
                 }
                 seen[found] = true;
                 let t = self.g.tys.structs[id].fields[found].ty;

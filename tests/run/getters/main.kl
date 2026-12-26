@@ -48,6 +48,7 @@ fn main() {
     let l = Local { limits: 10, inner: s };
     print(l.limits, " ", l.limits(), " ", l.inner.len(), "\n");
     stack.held();
+    stack.never_field();
     // (Elsewhere the field can't be seen, so it is the method, whatever the type.)
     let p: fn(i64) -> i64 = plus;
     print(stack.Hold.new(p).f(), "\n");
@@ -71,5 +72,6 @@ fn plus(x: i64) -> i64 {
 // out: 8 1
 // out: 14 2 23
 // out: 7
+// out: 4 10
 // out: 1
 // out: 7 11

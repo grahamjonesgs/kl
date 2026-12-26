@@ -184,7 +184,7 @@ struct Pair<F> {
 
 /// The type parameter given a function, a closure, a trait object, a box; in another type; in a
 /// body alone; between parentheses; with a value in no place. Without a bound it is the method.
-fn calls<F: Fn(i64) -> i64, G: FnOnce(i64) -> i64>(a: *const Later<fn(i64) -> i64>, b: *const Later<box dyn Fn(i64) -> i64>, c: Later<box F>, d: []const Later<F>, e: *const Pair<F>, g: Later<G>, h: Option<Later<F>>) -> i64 {
+fn calls<F: Fn(i64) -> i64, G: FnOnce(i64) -> i64>(a: *const Later<fn(i64) -> i64>, b: *const Later<box dyn Fn(i64) -> i64>, c: Later<box dyn Fn(i64) -> i64>, d: []const Later<F>, e: *const Pair<F>, g: Later<G>, h: Option<Later<F>>) -> i64 {
     let k = 3;
     let l = Later { f: |x: i64| x + k };
     var n = 0;
@@ -240,4 +240,43 @@ pub fn lim() -> Lim {
 pub struct Ends {
     min: i64,
     max: i64,
+}
+
+/// Written in part from another module, too.
+pub struct Grid {
+    cells: [2]i64,
+    at: Limit,
+}
+
+pub struct Limit {
+    pub n: i64,
+}
+
+impl Grid {
+    pub fn new() -> Grid {
+        Grid { cells: [1, 2], at: Limit { n: 3 } }
+    }
+
+    pub fn cells(self) -> i64 {
+        self.cells[0]
+    }
+
+    pub fn at(self) -> i64 {
+        self.at.n
+    }
+}
+
+/// The receiver a box, a raw pointer, and taken by value.
+struct Taken<T> {
+    f: T,
+}
+
+impl<T> Taken<T> {
+    fn f(self: Self, k: i64) -> i64 {
+        k
+    }
+}
+
+fn received(b: box Later<fn(i64) -> i64>, r: *raw Later<fn(i64) -> i64>, p: *const Taken<fn(i64) -> i64>, t: Taken<fn(i64) -> i64>) -> i64 {
+    b.f() + unsafe { r.f() } + p.f(1) + t.f(1)
 }

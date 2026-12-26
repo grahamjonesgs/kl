@@ -26781,10 +26781,12 @@ Graham's decision, for §161.4's open question. As in Rust, a type may have a pr
 - Nor of a private field that **can be called** whatever the type's arguments: a function, a closure, a `dyn Fn`,
   or a pointer to one (types.kl `Tys.called`). `x.f(1)` calls such a field. (Kl has no type aliases.)
 - **A field of a type parameter's type** may have a getter (`Cell<T>`'s `value()`). A call `x.f(...)` is refused
-  where the field can be seen and, for that `x`, can be called: `T` is one of the types above, or a parameter
-  with an `Fn` bound in scope. Without the getter it called the field, so it would change its meaning silently.
-  The help gives both ways out: `let g = &x.f` (or `x.f`) and `g(...)`, or `T.f(&x)`. In a body where `T` has no
-  bound it is the method, for a closure's instance too, and so it is outside the field's module.
+  where, without the getter, it would call the field, which it would do no longer: the field can be seen and
+  reached from that `x`, and a call takes its type there (a function, a closure or a view of one, a `dyn Fn`, a
+  parameter with an `Fn` bound in scope). The help gives both ways out: `let g = &x.f` (or `x.f`) and `g(...)`,
+  or `T.f(&x)`. Else it is the method: in a body where `T` has no bound, for a closure's instance too; for a
+  `box fn()`, a `box F` or a raw pointer, which no call takes; through a view of a box (`*box S`), which reaches
+  no field; and outside the field's module.
 - **A method that an `impl` of a trait writes** can't have the name of a visible field whose type is a type
   parameter: the field comes before a trait's method in a call, as before this change.
 - **A method that no `impl` writes** (a trait's own body, a derived one) was never refused for a field. `x.f()` is
@@ -26804,7 +26806,7 @@ No program that compiled changes its meaning: each pair allowed now, and each ca
   `Option<S<F>>` and values used only in a body that it missed: a getter took over their calls silently.)
 - check_places.kl `field_access` and check_methods.kl `path_call_on`: the two lookups. `getter_help`: the help of
   a private field named elsewhere. When the type has a method of that name it says to call it, and no longer to
-  add `pub`, which would make the clash (for a write, that a method is needed that does it); so the editor's "make `f` `pub`" goes too, for a struct literal as well
+  add `pub`, which would make the clash (for a write, of a part of the field too, that a method is needed that does it); so the editor's "make `f` `pub`" goes too, for a struct literal as well
   (lsp_fix.kl `open_fields`).
 - Rename (lsp_rename.kl `shares_name`): a method may take a private field's name and the reverse, by the same
   rule; a call that would mean both is found by the check of the edits. Renaming one of a pair leaves the other.

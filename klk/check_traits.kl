@@ -1633,9 +1633,7 @@ impl Ck {
             // give, called as `x.f(...)` (`path_call_on`, its callee's span
             // in `q_callee`).
             let store = self.union_store;
-            let written = self.field_store;
             self.union_store = false;
-            self.field_store = false;
             let upto = if is_call { ns.len - 1 } else { ns.len };
             let n0 = self.q_name(ns, 0);
             let nk = self.q_name(ns, k);
@@ -1649,7 +1647,7 @@ impl Ck {
             for j in k + 1..upto {
                 let n = self.q_name(ns, j);
                 let fspan = Span { lo: bspan.lo, hi: n.span.hi };
-                x = self.field_access(x, bspan, n, fspan, false, j == ns.len - 1 && !is_call && written);
+                x = self.field_access(x, bspan, n, fspan, false);
                 self.union_access(x, n, if j == ns.len - 1 && !is_call { store } else { false });
                 if self.g.rec.on {
                     ide.expr(&self.g.rec, fspan, self.ty_of(x), "ide.expr/check:qualified_expr#2");
