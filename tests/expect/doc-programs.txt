@@ -9380,38 +9380,38 @@ tree| prog/generics_views.kl file 644 n1 491c64e4d589c131
 
 == doc tests/run/getters/main.kl
 status 0
-out| klc doc: wrote out (2 modules, 27 items, 6 files); open out/index.html
+out| klc doc: wrote out (2 modules, 28 items, 6 files); open out/index.html
 tree| out dir 755
 tree| prog dir 755
-tree| out/builtins.html file 644 n1 534ebdb0ee576d93
-tree| out/index.html file 644 n1 c2b4f69cd4577e55
-tree| out/main.html file 644 n1 25c9eddf875a850f
-tree| out/main.kl.html file 644 n1 104304e0664fc429
-tree| out/stack.html file 644 n1 7332f9b65aa6a925
-tree| out/stack.kl.html file 644 n1 6f9d7e5070bfa4fb
-tree| prog/main.kl file 644 n1 6fdaa1904ae9ad3b
-tree| prog/stack.kl file 644 n1 189b6ef95ad8de99
+tree| out/builtins.html file 644 n1 ea2151a879f4a666
+tree| out/index.html file 644 n1 8055e041a7321678
+tree| out/main.html file 644 n1 e22356082dd3847a
+tree| out/main.kl.html file 644 n1 b214bfa0de53d35d
+tree| out/stack.html file 644 n1 bcf5820732e1ed19
+tree| out/stack.kl.html file 644 n1 9a1e70318ec4f004
+tree| prog/main.kl file 644 n1 f75613ab80b3fca3
+tree| prog/stack.kl file 644 n1 3f7591f46c249d05
 
 == doc tests/run/getters/main.kl --fragment
 status 0
-tree| frag.html file 644 n1 0eb5c046d6c72788
+tree| frag.html file 644 n1 7a57c4d0a3db11e2
 tree| prog dir 755
-tree| prog/main.kl file 644 n1 6fdaa1904ae9ad3b
-tree| prog/stack.kl file 644 n1 189b6ef95ad8de99
+tree| prog/main.kl file 644 n1 f75613ab80b3fca3
+tree| prog/stack.kl file 644 n1 3f7591f46c249d05
 
 == doc tests/run/getters/main.kl --private
 status 0
-out| klc doc: wrote out (2 modules, 40 items, 6 files); open out/index.html
+out| klc doc: wrote out (2 modules, 43 items, 6 files); open out/index.html
 tree| out dir 755
 tree| prog dir 755
-tree| out/builtins.html file 644 n1 84ba791349ac66eb
-tree| out/index.html file 644 n1 28ce2416c4861138
-tree| out/main.html file 644 n1 f44ad8929b74777b
-tree| out/main.kl.html file 644 n1 190d70b16340a30a
-tree| out/stack.html file 644 n1 c9e0ac443d5f06b1
-tree| out/stack.kl.html file 644 n1 8dc7db04cbd345e1
-tree| prog/main.kl file 644 n1 6fdaa1904ae9ad3b
-tree| prog/stack.kl file 644 n1 189b6ef95ad8de99
+tree| out/builtins.html file 644 n1 7cb00fad29e3875a
+tree| out/index.html file 644 n1 750f0c94c2b309ca
+tree| out/main.html file 644 n1 61b1b3c1ed702186
+tree| out/main.kl.html file 644 n1 1c4c806df52cb485
+tree| out/stack.html file 644 n1 29d712c8397f4177
+tree| out/stack.kl.html file 644 n1 388ef3bd9556939b
+tree| prog/main.kl file 644 n1 f75613ab80b3fca3
+tree| prog/stack.kl file 644 n1 3f7591f46c249d05
 
 == doc tests/run/globals.kl
 status 0

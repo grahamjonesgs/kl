@@ -5801,7 +5801,7 @@ err| 5 errors found
 
 == build tests/fail/getters/main.kl
 status 1
-err# 17708 bytes sha256 f417fa812c9caae7
+err# 21871 bytes sha256 e424dbed60ededb2
 
 == build tests/fail/global_errors.kl
 status 1

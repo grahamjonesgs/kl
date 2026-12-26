@@ -2029,9 +2029,9 @@ tree 0 e3b0c44298fc1c14
 
 == gen tests/fail/getters/main.kl
 status 0
-msgs 157 90b260d238bbdf73
-blk 0 1bc952e985a7 c22065105e4c a2727e04a285 698db6edd09c 1b08423372fa 919ebbb36c91 87d7fea0bf37 062ea88c2fc9
-blk 8 f066158107d9 ad7265496cfc
+msgs 154 1c44d70d9c5ee951
+blk 0 7530ca37ab0c bf376d11d6d7 3e2aefd96dd7 319f3797bc90 91f697378172 220196f7ac5d f524c3d0385d f5909954cb4d
+blk 8 6e2a05a0d2a9 5c472b88a9fa
 tree 0 e3b0c44298fc1c14
 
 == gen tests/fail/global_errors.kl
@@ -15248,10 +15248,10 @@ tree 0 e3b0c44298fc1c14
 
 == gen tests/run/getters/main.kl
 status 0
-msgs 149 3de7f6cb62e3249f
-blk 0 c49939461818 932af8a8eb51 8f03395abbe1 7ba9ff425d24 6f47a4fd579d 15a1ed251123 c0a797fe752a b753431ef3f1
-blk 8 b633d9df0693 e03ada4c4cbc
-tree 4 f7d1cea41fd56ff6
+msgs 156 2828bfd92ae50e9a
+blk 0 c49939461818 932af8a8eb51 8f03395abbe1 5921dc9dfb5c 87296f013a2a d2b2afed306d b9d155a7eed9 825e8c2f444e
+blk 8 23888823a7e7 286e86236f6a
+tree 0 e3b0c44298fc1c14
 
 == gen tests/run/globals.kl
 status 1

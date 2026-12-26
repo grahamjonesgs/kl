@@ -303,7 +303,7 @@ tests/doc/parts/main.kl	s 0	o 709ea88be843	e -
 tests/doc/parts/mp.kl	s 0	o fc7a0d2d9e1e	e -
 tests/doc/parts/z.kl	s 0	o 2af04590dd74	e -
 tests/doc/private/main.kl	s 0	o 74d9c1785402	e -
-tests/doc/private/shapes.kl	s 1	o -	e ac6c41273c71
+tests/doc/private/shapes.kl	s 0	o db975e4404eb	e -
 tests/doc/sample/main.kl	s 0	o cd144d478534	e -
 tests/doc/sample/shapes.kl	s 1	o -	e 738144783249
 tests/fail/assert_eq_held.kl	s 0	o 4adf26616c49	e -
@@ -516,6 +516,8 @@ tests/fail/generics_size_values.kl	s 0	o badc6a5868f6	e -
 tests/fail/generics_syntax.kl	s 1	o -	e 8db142d6421a
 tests/fail/generics_t_rules.kl	s 0	o 2b0ac10cae2c	e -
 tests/fail/generics_views.kl	s 1	o -	e 9a33b1757a00
+tests/fail/getters/geo.kl	s 1	o -	e 56136c3e0015
+tests/fail/getters/main.kl	s 0	o 420f8b111c46	e -
 tests/fail/global_errors.kl	s 1	o -	e 4ecd0a419147
 tests/fail/gtraits_append_read_only.kl	s 1	o -	e b5021bbee219
 tests/fail/gtraits_budget.kl	s 0	o 0248af36309e	e -
@@ -546,7 +548,7 @@ tests/fail/gtraits_iter_hidden/main.kl	s 0	o 9742f950bb9e	e -
 tests/fail/gtraits_iter_into_iter_views.kl	s 0	o 576739cbdecf	e -
 tests/fail/gtraits_iter_names.kl	s 0	o 5c29bea6a2bf	e -
 tests/fail/gtraits_iter_orphan.kl	s 0	o 103497e2fbde	e -
-tests/fail/gtraits_iter_review_tools.kl	s 1	o -	e 696417b9ddf0
+tests/fail/gtraits_iter_review_tools.kl	s 1	o -	e 8e7d6b0bc55a
 tests/fail/gtraits_iter_stricter.kl	s 0	o 440e4f5156a7	e -
 tests/fail/gtraits_nits.kl	s 0	o 4218bb1a6a4d	e -
 tests/fail/gtraits_ops_fail.kl	s 1	o -	e 9bcc7ca355e6
@@ -1380,7 +1382,7 @@ tests/fail/match_many_arms.kl	s 1	o -	e 6d557da50bbd
 tests/fail/match_too_complex.kl	s 1	o -	e c9a930096abf
 tests/fail/methods_borrows.kl	s 0	o d9b3ae95289b	e -
 tests/fail/methods_calls.kl	s 0	o bb4ac2f56f78	e -
-tests/fail/methods_decl.kl	s 0	o a8a99cdd1d3e	e -
+tests/fail/methods_decl.kl	s 1	o -	e 6557694baf87
 tests/fail/methods_hidden_names.kl	s 1	o -	e 88716d650f86
 tests/fail/methods_private/main.kl	s 1	o -	e fb668f073bc8
 tests/fail/methods_private/vault.kl	s 1	o -	e 3a359020c5ef
@@ -1788,7 +1790,7 @@ tests/fail/test_roots.kl	s 0	o 89ff94748184	e -
 tests/fail/text_borrow.kl	s 1	o -	e 70a80d414e73
 tests/fail/traits_bare_fn_value.kl	s 1	o -	e 64b9954b7126
 tests/fail/traits_calls.kl	s 1	o -	e 6a1d149da57d
-tests/fail/traits_decl.kl	s 0	o 94c8febee0b4	e -
+tests/fail/traits_decl.kl	s 0	o f154ac6852bf	e -
 tests/fail/traits_drop.kl	s 1	o -	e 6aaf45ac4e42
 tests/fail/traits_drop_moves.kl	s 0	o b4170fc7aa2f	e -
 tests/fail/traits_formatter.kl	s 0	o 1be54a6fec11	e -
@@ -2580,6 +2582,10 @@ tests/lsp/generics/main.kl	s 1	o -	e 6a71d96f13dd
 tests/lsp/generics_instance/main.kl	s 1	o -	e b5f894accd08
 tests/lsp/generics_instance/util.kl	s 1	o -	e e9f737faca77
 tests/lsp/generics_review/main.kl	s 1	o -	e 09eb964b4e2c
+tests/lsp/getters/geo.kl	s 1	o -	e e25f7877e6be
+tests/lsp/getters/main.kl	s 0	o ff21ace138e6	e -
+tests/lsp/getters_open/lim.kl	s 1	o -	e 25ffde4ab2ec
+tests/lsp/getters_open/main.kl	s 1	o -	e 9bd6d5b865db
 tests/lsp/gtraits/main.kl	s 0	o fcaf66eb9e9b	e -
 tests/lsp/lint/badconfig/prog.kl	s 0	o 7585e100a309	e -
 tests/lsp/lint/geo.kl	s 1	o -	e 6edcf1118dce
@@ -2938,6 +2944,8 @@ tests/run/generics_option.kl	s 1	o -	e c324ded8a624
 tests/run/generics_owners.kl	s 0	o 94db7ca6a783	e -
 tests/run/generics_structs.kl	s 1	o -	e aa963a05938b
 tests/run/generics_views.kl	s 1	o -	e 21c34babd65e
+tests/run/getters/main.kl	s 0	o ac501bca964c	e -
+tests/run/getters/stack.kl	s 1	o -	e 6fc39bb8878d
 tests/run/globals.kl	s 1	o -	e 3d3e63ebd406
 tests/run/growth.kl	s 1	o -	e 291dae141f38
 tests/run/gtraits_adapter_chain.kl	s 1	o -	e c83f75c9d81d
