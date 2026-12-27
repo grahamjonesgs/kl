@@ -773,8 +773,9 @@ def build_jobs(ctx):
                 def fn(ctx, jd, r=r, t=t, flags=flags, key=key, checked=checked, e=e):
                     b = kl(ctx, ['build', r, '--target', t, '--emit-ll', '-o', '-'] + flags, REPO, env=klc_env(ctx, e), read=OUT_MAX)
                     res = ir_record(ctx, b, None if checked else key)
-                    # (Built at every target; it need compile only at its own.)
-                    if any(TMAP[x] == t and e.on(x) for x in TMAP):
+                    # (Built at every target; it need compile only at its own. A `// klc-test:` file has no
+                    # `main`: `klc test` runs it, and `build` refuses it.)
+                    if not e.klc_test and any(TMAP[x] == t and e.on(x) for x in TMAP):
                         res.problems += build_problems(b)
                     return res
                 jobs.append(Job('build', shard, f'build {r} {t}', fn, [] if checked else [key]))
