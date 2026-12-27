@@ -1949,6 +1949,27 @@ impl Ck {
         self.diags.push(d);
     }
 
+    /// How to call the function `fid`, `f` of the type `shown`, in backquotes: `T.f(...)`, or
+    /// `T.<TYPE>.f(...)` when its parameters don't say a type parameter of the type.
+    fn type_fn_call(var self, fid: i64, shown: str, f: str) -> String {
+        let k = self.g.funcs[fid].impl_generics;
+        var said: [dyn]i64 = [];
+        let ps = copy_i64s(self.g.funcs[fid].params[..]);
+        for p in ps.iter() {
+            self.g.tys.params_in(*p, &said);
+        }
+        var unsaid = false;
+        for i in 0..k {
+            unsaid = unsaid || !i64_in(said[..], self.g.funcs[fid].generics[i]);
+        }
+        let path = format(shown, ".", f);
+        if !unsaid {
+            return format("`", path, "(...)`");
+        }
+        let t = type_args_after(path[..], k);
+        format(t[..t.len - 1], "(...)`")
+    }
+
     /// The help for the private field `fname` of struct `id` named at `at`, where it can't be seen,
     /// when the type has a method of that name (its own, or one an `impl` of a trait writes): call it,
     /// or where the field is written, that a method is needed that does. None if it has none: the field
@@ -1978,7 +1999,7 @@ impl Ck {
                 return Some(format("the type's function `", fname, "` has that name, so the field can't be `pub`"));
             }
             if !recv {
-                return Some(format("the type's function `", self.struct_shown(id), ".", fname, "` has that name: call it `", self.struct_shown(id), ".", fname, "(...)`"));
+                return Some(format("the type's function `", self.struct_shown(id), ".", fname, "` has that name: call it ", self.type_fn_call(fid, self.struct_shown(id)[..], fname)));
             }
             let args = if self.g.funcs[fid].params.len > 1 { "..." } else { "" };
             if seen {

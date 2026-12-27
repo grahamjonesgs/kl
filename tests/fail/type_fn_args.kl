@@ -1,0 +1,79 @@
+// Type arguments written after a type's function, `S.make.<i64>`, which Kl doesn't take: one error
+// that says so and what to write (there were two that contradicted each other: `.<...>` follows a
+// generic function, and "give them"). And "can't infer" for a type's function says where they can
+// go (SELF_HOSTING_PLAN §171).
+struct S {
+    n: i64,
+}
+
+impl S {
+    fn make<T>(x: T) -> T {
+        x
+    }
+    fn plain(x: i64) -> i64 {
+        x
+    }
+    fn none<T>() -> Option<T> {
+        None
+    }
+}
+
+struct G<T> {
+    a: T,
+}
+
+impl<T> G<T> {
+    fn size() -> i64 {
+        8
+    }
+    fn wrap(a: T) -> G<T> {
+        G { a: a }
+    }
+    fn other<U>(self) -> Option<U> {
+        None
+    }
+}
+
+fn main() {
+    let a = S.make.<i64>;
+    let b = S.make.<i64>(1);
+    let c = S.plain.<i64>;
+    let d = G.<i64>.wrap.<i64>;
+    let e = G.wrap.<i64>(1);
+    let f = S.make;
+    let g = G.size();
+    let h = G.size;
+    let i = S.none();
+    let j = G.wrap(1).other();
+    let q = G.wrap;
+    // As the messages say.
+    let k: fn(i64) -> i64 = S.make;
+    let l: i64 = S.make(1);
+    let m = G.<i64>.wrap;
+    let n = G.<i64>.size() + G.wrap(1).a;
+    let o: Option<i64> = S.none();
+    let p = G.wrap(1).other.<i64>();
+}
+
+// error: type_fn_args.kl:38:13: error: `S.make` can't be given its type arguments: Kl doesn't take them after a type's function yet
+// error: = help: give the value a function type, which says them: `let f: fn(...) -> ... = S.make;`
+// error: type_fn_args.kl:39:13: error: `S.make` can't be given its type arguments
+// error: = help: leave them out: they are inferred from the arguments, then from the type the context expects (`let x: ... = S.make(...);`)
+// error: type_fn_args.kl:40:13: error: `S.plain` has no type parameters of its own, so it takes no type arguments
+// error: = help: leave out the `.<...>`
+// error: type_fn_args.kl:41:13: error: `G.wrap` has no type parameters of its own, so it takes no type arguments
+// error: = help: the type's go after its name: `G.<TYPE>.wrap`
+// error: type_fn_args.kl:42:13: error: `G.wrap` has no type parameters of its own
+// error: type_fn_args.kl:43:13: error: can't infer `T` for `S.make`
+// error: = help: give the value a function type (`let f: fn(...) -> ... = ...`)
+// error: type_fn_args.kl:44:13: error: can't infer `T` for `G.size`
+// error: = help: give them after the type's name, `G.<TYPE>.size`
+// error: type_fn_args.kl:45:13: error: can't infer `T` for `G.size`
+// error: = help: give them after the type's name, `G.<TYPE>.size`
+// error: type_fn_args.kl:46:13: error: can't infer `T` for `S.none`
+// error: = help: give the result a type (`let x: ... = ...`)
+// error: type_fn_args.kl:47:13: error: can't infer `U` for the method `G.other`
+// error: = help: give them: `.<TYPE>` after the name (the method `G.other` takes `<U>`)
+// error: type_fn_args.kl:48:13: error: can't infer `T` for `G.wrap`
+// error: = help: give them after the type's name, `G.<TYPE>.wrap`, or give the value a function type (`let f: fn(...) -> ... = ...`)
+// error: 11 errors found

@@ -4569,10 +4569,11 @@ impl Names {
                 Some(f) => f.name.span,
                 None => self.struct_spans[id],
             };
+            let takes = self.tys.call_takes(ft);
             found.push(
-                Diag.error(fspan, format("`", tn, "` has a field `", mname, "` that can be called, so it can't have a method of that name"))
+                Diag.error(fspan, format("`", tn, "` has a field `", mname, "` that ", if takes { "can be called" } else { "points to a function" }, ", so it can't have a method of that name"))
                 .note(Some(at), format("`", mname, "` is declared here, of type ", self.tys.show(ft)))
-                .note(None, format("`value.", mname, "(...)` must mean one thing: a call of the field or of the method"))
+                .note(None, if takes { format("`value.", mname, "(...)` must mean one thing: a call of the field or of the method") } else { format("a method may have a private field's name only if the field is no function, closure or pointer to one") })
                 .help(format("rename the method")),
             );
         }

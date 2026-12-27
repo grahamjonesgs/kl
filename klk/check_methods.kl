@@ -370,7 +370,7 @@ impl Ck {
         let (_, recv, _, _) = self.method_of(fid);
         // (The receiver as `receiver` passes it.)
         d = d.help(match recv {
-            None => format("to call the type's function, name the type: ", call, "(...)`"),
+            None => format("to call the type's function, name the type: ", self.type_fn_call(fid, shown[from..], mname[..])),
             Some(kind) => format("to call the method, name its type: ", call, "(", self.passed_as(b, kind), x, if self.g.funcs[fid].params.len > 1 { ", ..." } else { "" }, ")`", kept),
         });
         self.diags.push(d.help(format("or rename the field or the method")));
@@ -2103,9 +2103,44 @@ impl Ck {
             }
             _ => {}
         }
+        if self.type_fn_args(inner, cspan, false) {
+            self.exprs_none(args);
+            return self.err(span);
+        }
         self.diags.push(Diag.error(cspan, format("type arguments `.<...>` follow a generic function, `f.<i64>(...)`, a generic type, `Stack.<i64>.new()`, or a method, `x.m.<i64>(...)`")));
         self.exprs_none(args);
         self.err(span)
+    }
+
+    /// The error for type arguments after a type's function (`inner.<...>` at `span`, `inner` is
+    /// `Type.f`; `value`: not called), which takes none there: the type's own go after its name,
+    /// the function's are inferred. False, and no error, if `inner` names no such function.
+    fn type_fn_args(var self, inner: i64, span: Span, value: bool) -> bool {
+        let ast.ExprKind.Field(base, name) = self.ast_kind(inner) else { return false };
+        let Some((is_enum, id)) = self.lookup_type_name(base) else { return false };
+        let mk = hir.IdPair { a: if is_enum { names.owner_enum(id) } else { names.owner_struct(id) }, b: name.name };
+        let fid = match self.g.methods.get(&mk) {
+            Some(fp) => *fp,
+            None => return false,
+        };
+        if !self.method_visible(fid, name.span) {
+            return true;
+        }
+        let shown = hir.shown_msg(self.g.funcs[fid].key[..]);
+        let k = self.g.funcs[fid].impl_generics;
+        if self.g.funcs[fid].generics.len > k {
+            let help = if value {
+                format("give the value a function type, which says them: `let f: fn(...) -> ... = ", shown, ";`")
+            } else {
+                format("leave them out: they are inferred from the arguments, then from the type the context expects (`let x: ... = ", shown, "(...);`)")
+            };
+            self.diags.push(Diag.error(span, format("`", shown, "` can't be given its type arguments: Kl doesn't take them after a type's function yet")).help(help));
+            return true;
+        }
+        let d = Diag.error(span, format("`", shown, "` has no type parameters of its own, so it takes no type arguments"));
+        let help = if k > 0 { format("the type's go after its name: ", type_args_after(shown[..], k)) } else { format("leave out the `.<...>`") };
+        self.diags.push(d.help(help));
+        true
     }
 
     /// The error for function `id`, named `n`, used as a value at `span`
@@ -2167,6 +2202,9 @@ impl Ck {
         }
         if self.lookup_type_name(inner).is_some() {
             self.diags.push(Diag.error(span, format("this is a type with its type arguments, not a value")).help(format("name one of its functions or variants: `Stack.<i64>.new()`, `Tree.<i64>.Leaf`")));
+            return self.err(span);
+        }
+        if self.type_fn_args(inner, span, true) {
             return self.err(span);
         }
         var trait_method = false;

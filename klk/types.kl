@@ -1881,6 +1881,20 @@ impl Tys {
         }
     }
 
+    /// Does a call `x.f(...)` take a field of type `t`, one that is `Called.Always`? Not a pointer to
+    /// a function, nor a `box` of or a raw pointer to a function or a closure (check_closures.kl
+    /// `callable`).
+    pub fn call_takes(var self, t: i64) -> bool {
+        match self.ty(t) {
+            Type.Ptr(_, View.Own | View.Raw) => false,
+            Type.Ptr(g, _) => match self.ty(g) {
+                Type.Struct(_) | Type.DynPtr(_, View.Own) => true,
+                _ => false,
+            },
+            _ => true,
+        }
+    }
+
     /// `closure_of`: the `ClosureDef` (in `tm`) and the arguments.
     pub fn closure_of(var self, id: i64) -> Option<InstOf> {
         if !self.has_struct(id) {

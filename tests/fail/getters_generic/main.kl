@@ -1,0 +1,17 @@
+// The help for a private field that shares its name with a function without `self` of a generic
+// type: the call it gives has the type's arguments where the function's own don't say them
+// (SELF_HOSTING_PLAN §171).
+use shape.{Shape};
+
+fn main() {
+    let s = Shape.new(2);
+    print(s.side, s.sides, "\n");
+    // As the messages say.
+    print(Shape.side(1), Shape.<i64>.sides(3), "\n");
+}
+
+// error: main.kl:8:13: error: the field `side` of `shape.Shape` is private to module `shape`
+// error: = help: the type's function `shape.Shape.side` has that name: call it `shape.Shape.side(...)`
+// error: main.kl:8:21: error: the field `sides` of `shape.Shape` is private to module `shape`
+// error: = help: the type's function `shape.Shape.sides` has that name: call it `shape.Shape.<TYPE>.sides(...)`
+// error: 2 errors found

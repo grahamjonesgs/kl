@@ -1,0 +1,17 @@
+//! A generic type whose private fields share their names with functions without `self`.
+pub struct Shape<T> {
+    side: T,
+    sides: i64,
+}
+
+impl<T> Shape<T> {
+    pub fn new(side: T) -> Shape<T> {
+        Shape { side: side, sides: 4 }
+    }
+    pub fn side(of: T) -> T {
+        of
+    }
+    pub fn sides(n: i64) -> i64 {
+        n
+    }
+}

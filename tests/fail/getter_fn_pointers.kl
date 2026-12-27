@@ -1,0 +1,34 @@
+// A method with the name of a private field that points to a function: refused as for a function
+// (SELF_HOSTING_PLAN §165), but not as a field that "can be called", which a `box fn(...)` and a
+// raw pointer to a function can't be (§171).
+struct Calls {
+    f: fn() -> i64,
+    b: box fn() -> i64,
+    r: *raw fn() -> i64,
+    d: box dyn Fn() -> i64,
+}
+
+impl Calls {
+    fn f(self) -> i64 {
+        1
+    }
+    fn b(self) -> i64 {
+        2
+    }
+    fn r(self) -> i64 {
+        3
+    }
+    fn d(self) -> i64 {
+        4
+    }
+}
+
+fn main() {}
+
+// error: getter_fn_pointers.kl:12:8: error: `Calls` has a field `f` that can be called, so it can't have a method of that name
+// error: = note: `value.f(...)` must mean one thing: a call of the field or of the method
+// error: getter_fn_pointers.kl:15:8: error: `Calls` has a field `b` that points to a function, so it can't have a method of that name
+// error: = note: a method may have a private field's name only if the field is no function, closure or pointer to one
+// error: getter_fn_pointers.kl:18:8: error: `Calls` has a field `r` that points to a function, so it can't have a method of that name
+// error: getter_fn_pointers.kl:21:8: error: `Calls` has a field `d` that can be called, so it can't have a method of that name
+// error: 4 errors found

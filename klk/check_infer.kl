@@ -713,6 +713,17 @@ impl Ck {
             let what = shown_j(what);
             var all: [dyn]String = [];
             var ts: [dyn]String = [];
+            // (A type's own function or method: which one, and how many parameters are its `impl`'s.)
+            var tf = -1;
+            if let Some(f) = if self.fn_value_of.is_some() { self.fn_value_of } else { self.admit_live } {
+                if self.g.funcs[f].method.is_some() {
+                    tf = f;
+                }
+            }
+            let k = if tf >= 0 { self.g.funcs[tf].impl_generics } else { 0 };
+            // (`x.m(...)`, whose receiver says the type's.)
+            let called_on = starts_with(what, "the method ");
+            let own = if called_on && k > own { k } else { own };
             let from = if own < gens.len { own } else { gens.len };
             for i in from..gens.len {
                 all.push(self.g.tys.params[gens[i]].name.clone());
@@ -721,6 +732,26 @@ impl Ck {
             let list = names.join(missing[..], ", ");
             let help = if self.trait_fn_as_value {
                 format("give the value a function type that says them (`let f: fn(...) -> ... = ...`); if it can't, as for a type only a bound's binding names, call the method in a function of your own and take that function as the value")
+            } else if tf >= 0 && !called_on {
+                // (`Type.f`: only the type takes type arguments, `type_fn_args`.)
+                let typed = if self.fn_value_of.is_some() { "give the value a function type (`let f: fn(...) -> ... = ...`)" } else { "give the result a type (`let x: ... = ...`)" };
+                var fn_own = false;
+                for i in k..gens.len {
+                    fn_own = fn_own || map[i].is_none();
+                }
+                // (Those its signature doesn't have can only be written.)
+                let sig = copy_i64s(self.g.funcs[tf].params[..]);
+                var said: [dyn]i64 = [];
+                for p in sig.iter() {
+                    self.g.tys.params_in(*p, &said);
+                }
+                let ret = self.g.funcs[tf].ret;
+                self.g.tys.params_in(ret, &said);
+                var unsaid = false;
+                for i in 0..k {
+                    unsaid = unsaid || (map[i].is_none() && !i64_in(said[..], gens[i]));
+                }
+                if fn_own { format(typed) } else { format("give them after the type's name, ", type_args_after(what[1..what.len - 1], k), if unsaid { "" } else { ", or " }, if unsaid { "" } else { typed }) }
             } else {
                 format("give them: `.<", names.join(ts[..], ", "), ">` after the name (", what, " takes `<", names.join(all[..], ", "), ">`), or give the result a type (`let x: ... = ...`)")
             };
@@ -2464,4 +2495,20 @@ impl Ck {
             }
         }
     }
+}
+
+/// `Type.<TYPE>.f`, in backquotes: the function `shown` (`Type.f`) of a type with `k` type
+/// parameters, given type arguments.
+pub fn type_args_after(shown: str, k: i64) -> String {
+    var dot = 0;
+    for i in 0..shown.len {
+        if shown[i] == '.' {
+            dot = i;
+        }
+    }
+    var ts: [dyn]String = [];
+    for _ in 0..k {
+        ts.push(format("TYPE"));
+    }
+    format("`", shown[..dot], ".<", names.join(ts[..], ", "), ">", shown[dot..], "`")
 }
