@@ -22,6 +22,7 @@
 //! Relies on: doc.kl, docb.kl (the built-ins' examples), markdown.kl, modules.kl,
 //! pipeline.kl, docfs.kl, child/process/fs.
 use os;
+use diag;
 use diag.{Diags};
 use symtab.{Syms};
 use lexer.{Token, Tok};
@@ -126,7 +127,8 @@ pub fn test_doc_main(args: []const str) -> i64 {
                 return usage_error("--filter needs the text a test's name contains");
             }
             // (Read into text, KF12: a byte that isn't UTF-8 is U+FFFD.)
-            filter = Some(shown(args[i]));
+            let (f, _) = textfmt.lossy(args[i]);
+            filter = Some(f);
             i += 1;
         } else if a == "--exact" {
             exact = true;
@@ -223,7 +225,7 @@ pub fn test_doc_main(args: []const str) -> i64 {
 /// UTF-8 is U+FFFD (KF12).
 fn shown(s: str) -> String {
     let (t, _) = textfmt.lossy(s);
-    t
+    diag.controls_escaped(t[..])
 }
 
 /// A line of the report on standard output, written as it is made (KF12): false if the write

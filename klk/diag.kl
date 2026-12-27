@@ -349,22 +349,37 @@ impl Diag {
     /// Renders as `file:line:col: error: msg`, the source line and a caret.
     pub fn render(self, src: *const Source, out: *String) {
         let kind = if self.warning { "warning" } else { "error" };
-        render_one(out, src, self.span, kind, self.msg);
+        render_one(out, src, self.span, kind, printable(self.msg));
         for n in self.notes.iter() {
             match n.span {
-                Some(s) => render_one(out, src, s, "note", n.msg),
-                None => append(out, "  = note: ", n.msg, "\n"),
+                Some(s) => render_one(out, src, s, "note", printable(n.msg)),
+                None => append(out, "  = note: ", printable(n.msg), "\n"),
             }
         }
         for h in self.helps.iter() {
-            append(out, "  = help: ", *h, "\n");
+            append(out, "  = help: ", printable(*h), "\n");
         }
     }
 }
 
+/// A message, a note or a help as it is printed: `controls_escaped`, but for its own line breaks
+/// (a control character of the source, in a name or a string it quotes, would reach the terminal).
+fn printable(s: str) -> String {
+    var o: String = [];
+    var from = 0;
+    for i in 0..s.len {
+        if s[i] == '\n' {
+            append(&o, controls_escaped(s[from..i]), "\n");
+            from = i + 1;
+        }
+    }
+    append(&o, controls_escaped(s[from..]));
+    o
+}
+
 fn render_one(out: *String, src: *const Source, span: Span, kind: str, msg: str) {
     let at = src.locate(span.lo);
-    append(out, src.files[at.file].path, ":", at.line, ":", at.col, ": ", kind, ": ", msg, "\n");
+    append(out, controls_escaped(src.files[at.file].path), ":", at.line, ":", at.col, ": ", kind, ": ", msg, "\n");
     let text = src.line_text(at.file, at.line);
     // Underline the whole span when it stays on one line, else just its start.
     var last = span.hi;
@@ -1042,6 +1057,16 @@ test fn echoed_controls() {
     assert_eq(e.text, "x\\u{202e}\\u{85}\\u{61c}yy");
     assert_eq(e.pad, 22);
     assert_eq(e.width, 2);
+}
+
+test fn quoted_controls() {
+    var src = Source.new();
+    let _ = src.add(format("a\x1b[31m\xe2\x80\xae.kl"), format("x\n"));
+    let d = Diag.error(Span.new(0, 1), format("m\x1b")).note(None, format("one\ntwo\xc2\x9b")).note(Some(Span.new(0, 1)), format("n\x07")).help(format("h\xe2\x80\xae"));
+    var o: String = [];
+    d.render(&src, &o);
+    let at = "a\\x1b[31m\\u{202e}.kl:1:1: ";
+    assert_eq(o, format(at, "error: m\\x1b\n1 | x\n  | ^\n  = note: one\ntwo\\u{9b}\n", at, "note: n\\x07\n1 | x\n  | ^\n  = help: h\\u{202e}\n"));
 }
 
 test fn errors_capped() {

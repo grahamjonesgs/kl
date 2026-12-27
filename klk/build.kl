@@ -25,6 +25,7 @@ use os;
 use process;
 use lower;
 use textfmt;
+use diag;
 use fs;
 use targets.{HOST_LIST, is_host_name, is_hosted, is_board_linux, is_macos};
 
@@ -342,7 +343,7 @@ fn io_text(e: os.Error) -> String {
 /// A path as text: a byte that isn't UTF-8 is U+FFFD (the KF10 review).
 fn shown(p: str) -> String {
     let (s, _) = textfmt.lossy(p);
-    s
+    diag.controls_escaped(s[..])
 }
 
 /// The hint for a toolchain program that isn't there because this klc found no checkout: it isn't

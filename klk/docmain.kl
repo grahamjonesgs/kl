@@ -12,6 +12,7 @@ use doc;
 use dochtml;
 use docfs;
 use textfmt;
+use diag;
 use spill;
 use modules;
 
@@ -99,7 +100,8 @@ pub fn run(args: []const str) -> i64 {
             if i >= args.len {
                 return usage_err("--source-url needs a URL");
             }
-            source_url = Some(shown(args[i]));
+            let (u, _) = textfmt.lossy(args[i]);
+            source_url = Some(u);
             i += 1;
         } else if a.len > 0 && a[0] == '-' {
             return usage_err(format("unknown option `", shown(a), "`")[..]);
@@ -176,5 +178,5 @@ pub fn run(args: []const str) -> i64 {
 /// UTF-8 is U+FFFD (KF12).
 fn shown(s: str) -> String {
     let (t, _) = textfmt.lossy(s);
-    t
+    diag.controls_escaped(t[..])
 }

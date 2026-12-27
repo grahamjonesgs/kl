@@ -379,7 +379,7 @@ pub fn run(args: []const str) -> i64 {
         let cfg = match config_for(path, &o) {
             Ok(c) => c,
             Err(e) => {
-                os.eprint("klc lint: ", e, "\n");
+                os.eprint("klc lint: ", diag.controls_escaped(e), "\n");
                 return 2;
             }
         };
@@ -391,13 +391,13 @@ pub fn run(args: []const str) -> i64 {
         let run = match r {
             Ok(x) => x,
             Err(e) => {
-                os.eprint("klc lint: ", e, "\n");
+                os.eprint("klc lint: ", diag.controls_escaped(e), "\n");
                 status = 1;
                 continue;
             }
         };
         if run.a.failed {
-            os.eprint("error: internal error in klc: the analysis of ", path, " failed (please report this)\n");
+            os.eprint("error: internal error in klc: the analysis of ", diag.controls_escaped(path), " failed (please report this)\n");
             return 70;
         }
         note_root(fi, &run);
@@ -1519,7 +1519,7 @@ fn fix_entry(p: str) -> i64 {
     if at < 0 {
         let paths.Read.Text(t) = paths.read_module(p) else { return -1 };
         FIX_FULL.push(full);
-        FIX_SHOWN.push(format(p));
+        FIX_SHOWN.push(diag.controls_escaped(p));
         FIX_DISK.push(format(t[..]));
         FIX_TEXT.push(t);
         FIX_USED.push(false);
@@ -1788,11 +1788,11 @@ fn fix_root(path: str, o: *const Opts, cfg: *const Config, lv: *const Lv, canon:
             }
         }
         if total > 0 {
-            os.eprint("klc lint: ", *p, ": fixed ", total, " (", parts, ")\n");
+            os.eprint("klc lint: ", diag.controls_escaped(*p), ": fixed ", total, " (", parts, ")\n");
         }
         let (missed, mparts) = tally(no_path[..], no_lint[..], p[..]);
         if missed > 0 {
-            os.eprint("klc lint: ", *p, ": ", missed, if missed == 1 { " fix" } else { " fixes" }, " not applied (", mparts, ")\n");
+            os.eprint("klc lint: ", diag.controls_escaped(*p), ": ", missed, if missed == 1 { " fix" } else { " fixes" }, " not applied (", mparts, ")\n");
         }
     }
     Ok(r)

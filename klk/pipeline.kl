@@ -1402,7 +1402,7 @@ fn front(pl: *Plan, marks: *[10]i64, parts: *CheckedParts, rt: *String) -> check
                 t
             }
             Err(e) => {
-                os.eprint(format("klc: can't read ", text_arg(path), ": ", paths.os_error(e), "\n"));
+                os.eprint(format("klc: can't read ", diag.controls_escaped(text_arg(path)), ": ", paths.os_error(e), "\n"));
                 os.exit(1);
             }
         },

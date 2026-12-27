@@ -1627,7 +1627,7 @@ fn metadata(p: str) -> Result<fs.Meta, String> {
 /// sequence one U+FFFD (`String::from_utf8_lossy`).
 fn shown(p: str) -> String {
     let (s, _) = textfmt.lossy(p);
-    s
+    diag.controls_escaped(s[..])
 }
 
 /// `klc fmt ARGS` (ARGS after `fmt`, as given: a path needn't be UTF-8, KF12): the exit status,
@@ -1703,6 +1703,8 @@ pub fn run(args: []const str) -> i64 {
     for fi in 0..files.len {
         let path = files[fi][..];
         let name = shown(path);
+        // (On standard output, for a program that reads the list or the patch: not escaped.)
+        let (raw, _) = textfmt.lossy(path);
         let text = match os.read_file(path) {
             Ok(t) => t,
             Err(e) => {
@@ -1732,11 +1734,11 @@ pub fn run(args: []const str) -> i64 {
         // they come in order with the reports on stderr, as the retired Rust
         // klc's line-buffered output did.)
         if check_only {
-            if !write_out(format(name, "\n")[..]) {
+            if !write_out(format(raw, "\n")[..]) {
                 return 1;
             }
         } else if diff {
-            if !write_out(unified_diff(text[..], formatted[..], name[..])[..]) {
+            if !write_out(unified_diff(text[..], formatted[..], raw[..])[..]) {
                 return 1;
             }
         } else if let Err(e) = write_back(path, formatted[..], None) {
@@ -1890,8 +1892,8 @@ fn write_atomically(path: str, text: str, meta: *const fs.Meta, expect: Option<s
         }
     }
     let dir = if slash < 0 { "." } else if slash == 0 { "/" } else { path[..slash] };
-    // (The name with U+FFFD for a byte that isn't UTF-8: `shown`.)
-    let name = shown(path[slash + 1..]);
+    // (The name with U+FFFD for a byte that isn't UTF-8: `lossy`.)
+    let (name, _) = textfmt.lossy(path[slash + 1..]);
     let (fd, tmp) = match spill.new_file(paths.join(dir, format(".", name, ".klc-fmt-")[..])[..], ".tmp") {
         Ok(f) => f,
         Err(e) => return Err(fs.io_text(e)),
