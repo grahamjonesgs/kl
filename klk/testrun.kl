@@ -87,6 +87,11 @@ let PASSED: str = "\x01klc test: passed\n";
 /// in test mode): not text the test printed (the review's n2).
 let PANIC: str = "\x01panic at ";
 
+/// The same for an end that has no place in the program: a task's stack overflow found by its guard, and
+/// tasks that all wait for ever (klrt.c `task_overflow`, `task_deadlock`).
+let PANIC_NOWHERE: str = "\x01panic: ";
+let DEADLOCK: str = "\x01deadlock: ";
+
 /// How one test ended: passed (`loc` empty), or where, the message's lines
 /// and what the test printed.
 struct Outcome {
@@ -302,6 +307,35 @@ fn digits(b: str, from: i64) -> Option<i64> {
     if j > from { Some(j) } else { None }
 }
 
+/// A test stopped at `loc`: the message `body` (without a `leak check:` line, a checked build's report) and
+/// what the test printed `before` it.
+fn ended(loc: str, body: str, before: str) -> Outcome {
+    var b = body;
+    while b.len > 0 && b[b.len - 1] == '\n' {
+        b = b[0..b.len - 1];
+    }
+    var msg: [dyn]String = [];
+    var out = format(before);
+    let ls = lines(b);
+    for l in ls.iter() {
+        if starts(l[..], "leak check:") {
+            append(&out, l, "\n");
+        } else {
+            msg.push(l.clone());
+        }
+    }
+    Outcome { pass: false, loc: format(loc), msg: msg, output: out }
+}
+
+/// As `find_panic`, for an end without a place: the test's own declaration, `loc`, stands for it.
+fn find_end(t: str, loc: str) -> Option<Outcome> {
+    if let Some(at) = rfind(t, PANIC_NOWHERE) {
+        return Some(ended(loc, t[at + PANIC_NOWHERE.len..], t[0..at]));
+    }
+    let at = rfind(t, DEADLOCK)?;
+    Some(ended(loc, t[at + 1..], t[0..at]))
+}
+
 /// The runtime's panic in `text` (`\x01panic at FILE:LINE:COL: MESSAGE`):
 /// the last one, the message running to the end: its location, its
 /// message's lines, and the text before it (with the message's `leak
@@ -316,21 +350,7 @@ fn find_panic(t: str) -> Option<Outcome> {
                 if j < rest.len && rest[j] == ':' {
                     if let Some(k) = digits(rest, j + 1) {
                         if starts(rest[k..], ": ") {
-                            var body = rest[k + 2..];
-                            while body.len > 0 && body[body.len - 1] == '\n' {
-                                body = body[0..body.len - 1];
-                            }
-                            var msg: [dyn]String = [];
-                            var before = format(t[0..at]);
-                            let ls = lines(body);
-                            for l in ls.iter() {
-                                if starts(l[..], "leak check:") {
-                                    append(&before, l, "\n");
-                                } else {
-                                    msg.push(l.clone());
-                                }
-                            }
-                            return Some(Outcome { pass: false, loc: format(rest[0..k]), msg: msg, output: before });
+                            return Some(ended(rest[0..k], rest[k + 2..], t[0..at]));
                         }
                     }
                 }
@@ -539,6 +559,9 @@ fn run_native(o: *const TestOpts, exe: str, t: *const TestInfo) -> Outcome {
     if let Some(pn) = find_panic(err[..]) {
         return Outcome { pass: false, loc: pn.loc, msg: pn.msg, output: shown(format(out, pn.output)[..]) };
     }
+    if let Some(pn) = find_end(err[..], t.loc[..]) {
+        return Outcome { pass: false, loc: pn.loc, msg: pn.msg, output: shown(format(out, pn.output)[..]) };
+    }
     let got = has(err[..], PASSED);
     let passed = got && status.success();
     let why_not = match status.code() {
@@ -597,6 +620,9 @@ fn run_emulated(o: *const TestOpts, elf: str, t: *const TestInfo, dir: str) -> O
         return fail(t, format("timed out after ", secs(o.timeout[..])), shown(uart[..]));
     }
     if let Some(pn) = find_panic(uart[..]) {
+        return Outcome { pass: false, loc: pn.loc, msg: pn.msg, output: shown(pn.output[..]) };
+    }
+    if let Some(pn) = find_end(uart[..], t.loc[..]) {
         return Outcome { pass: false, loc: pn.loc, msg: pn.msg, output: shown(pn.output[..]) };
     }
     let halted = has(out[..], "stop = Halt");

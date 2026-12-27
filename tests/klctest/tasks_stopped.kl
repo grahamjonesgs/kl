@@ -1,0 +1,8 @@
+// Why a test ended whose task overflowed its stack, or whose tasks all wait for ever (SELF_HOSTING_PLAN §168.5).
+var n = 0;
+fn deeper(v: *i64) -> i64 { var k = *v + 1; let r = deeper(&k); r + k }
+task falls { wait 1 ms; var k = 1; print("before\n"); print(deeper(&k)); }
+task never { wait until n == 5; }
+fn main() {}
+test fn overflows() { run falls; }
+test fn stuck() { run never; }

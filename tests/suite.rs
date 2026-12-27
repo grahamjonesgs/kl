@@ -2010,12 +2010,8 @@ FAIL  waits_for_the_clock (mock_stopped.kl:99:5: the test can't wait after `mock
         "mock_tasks_stopped.kl",
         run(".", &["mock_tasks_stopped.kl", "--timeout", "60"]),
         "\
-FAIL  overflows_in_a_task (mock_tasks_stopped.kl:42:9: the test exited before finishing (status 101))
-      --- output
-      panic: the task `falls` overflowed its stack of 256 KB
-FAIL  waits_for_each_other (mock_tasks_stopped.kl:47:9: the test exited before finishing (status 101))
-      --- output
-      deadlock: every task is waiting, and nothing can wake one
+FAIL  overflows_in_a_task (mock_tasks_stopped.kl:42:9: the task `falls` overflowed its stack of 256 KB)
+FAIL  waits_for_each_other (mock_tasks_stopped.kl:47:9: deadlock: every task is waiting, and nothing can wake one)
         task `never` at mock_tasks_stopped.kl:26:5
 FAIL  computes_for_ever (mock_tasks_stopped.kl:31:5: the program has computed for 3 s since it was here, without using a register or waiting, so the mock's clock stands still: wait with `wait until`)
 FAIL  waits_itself (mock_tasks_stopped.kl:39:5: the test can't wait after `mock.start`: the program is paused; let time pass with `mock.run_for` or `mock.run_until`)
@@ -2024,6 +2020,19 @@ FAIL  panics_in_a_task (mock_tasks_stopped.kl:70:5: assertion failed: left == ri
        right: 1
       in task `fails`
 0 passed, 5 failed
+",
+        1,
+    );
+    expect(
+        "tasks_stopped.kl",
+        run(".", &["tasks_stopped.kl", "--timeout", "60"]),
+        "\
+FAIL  overflows (tasks_stopped.kl:7:9: the task `falls` overflowed its stack of 256 KB)
+      --- output
+      before
+FAIL  stuck (tasks_stopped.kl:8:9: deadlock: every task is waiting, and nothing can wake one)
+        task `never` at tasks_stopped.kl:5:14
+0 passed, 2 failed
 ",
         1,
     );
@@ -2090,6 +2099,19 @@ FAIL  spins (baremetal.kl:14:9: timed out after 1 s)
 ";
         expect("baremetal.kl", run(".", &["baremetal.kl", "--target", "klausscpu-none", "--timeout", "1"]), bm, 1);
         expect("baremetal.kl --checked", run(".", &["baremetal.kl", "--target", "klausscpu-none", "--checked", "--filter", "adds"]), "ok    adds\n1 passed, 0 failed\n", 0);
+        expect(
+            "tasks_stopped.kl on bare metal",
+            run(".", &["tasks_stopped.kl", "--target", "klausscpu-none", "--timeout", "60"]),
+            "\
+FAIL  overflows (tasks_stopped.kl:3:4: the task `falls` overflowed its stack of 64 KB)
+      --- output
+      before
+FAIL  stuck (tasks_stopped.kl:8:9: deadlock: every task is waiting, and nothing can wake one)
+        task `never` at tasks_stopped.kl:5:14
+0 passed, 2 failed
+",
+            1,
+        );
         let skipped: String = names[..9].iter().map(|n| format!("skip  {n} (it uses the mock: PC and Mac only)\n")).collect();
         expect("mock_calls.kl on bare metal", run(".", &["mock_calls.kl", "--target", "klausscpu-none"]), &format!("{skipped}ok    a_test_without_the_mock\n1 passed, 0 failed, 9 skipped\n"), 0);
         expect("select.kl on bare metal", run(".", &["select.kl", "--target", "klausscpu-none"]), select, 1);
