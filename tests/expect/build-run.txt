@@ -39417,6 +39417,83 @@ ir 319100c84a5107ad
 status 0
 ir 3596df76cbb4320c
 
+== build tests/run/wait_time.kl klausscpu-linux
+status 0
+
+== build tests/run/wait_time.kl klausscpu-linux --checked
+status 0
+ir 3681d1129bdb7a35
+
+== build tests/run/wait_time.kl klausscpu-linux -g
+status 0
+ir d2511e3d23ac5dd9
+
+== build tests/run/wait_time.kl klausscpu-none
+status 0
+
+== build tests/run/wait_time.kl klausscpu-none -g
+status 0
+ir ceef5bb7e28e292e
+
+== build tests/run/wait_time.kl x86_64-linux
+status 0
+
+== build tests/run/wait_time.kl x86_64-linux --checked
+status 0
+ir 21b6ab8ea17348cf
+
+== build tests/run/wait_time.kl x86_64-linux -g
+status 0
+ir a119749fcade5687
+
+== build tests/run/wait_time.kl x86_64-linux -g --checked
+status 0
+ir 476f2fd40f464541
+
+== build tests/run/wait_time_clock.kl klausscpu-linux
+status 0
+
+== build tests/run/wait_time_clock.kl klausscpu-linux --checked
+status 0
+ir 97acf720e9c34b74
+
+== build tests/run/wait_time_clock.kl klausscpu-linux -g
+status 0
+ir 849c01af35b3b0ba
+
+== build tests/run/wait_time_clock.kl klausscpu-none
+status 1
+err| tests/run/wait_time_clock.kl:2:1: error: module `os` is for programs under Linux, and this one is built for bare metal (klausscpu-none)
+err| 2 | use os;
+err|   | ^^^^^^^
+err|   = note: on bare metal there is no operating system: no arguments, files, environment or exit status
+err|   = help: for the UART (input and output), `use uart;`; or build with `--target klausscpu-linux`
+err| 1 error found
+
+== build tests/run/wait_time_clock.kl klausscpu-none -g
+status 1
+err| tests/run/wait_time_clock.kl:2:1: error: module `os` is for programs under Linux, and this one is built for bare metal (klausscpu-none)
+err| 2 | use os;
+err|   | ^^^^^^^
+err|   = note: on bare metal there is no operating system: no arguments, files, environment or exit status
+err|   = help: for the UART (input and output), `use uart;`; or build with `--target klausscpu-linux`
+err| 1 error found
+
+== build tests/run/wait_time_clock.kl x86_64-linux
+status 0
+
+== build tests/run/wait_time_clock.kl x86_64-linux --checked
+status 0
+ir 9c5ed9e773156ede
+
+== build tests/run/wait_time_clock.kl x86_64-linux -g
+status 0
+ir 1e0ac374886dd17c
+
+== build tests/run/wait_time_clock.kl x86_64-linux -g --checked
+status 0
+ir 246df7199c7714ed
+
 == build tests/run/wait_until_views.kl klausscpu-linux
 status 0
 

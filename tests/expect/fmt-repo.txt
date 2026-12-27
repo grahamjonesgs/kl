@@ -1054,43 +1054,49 @@ same
 == fmt docs/guide/17-talking-to-the-hardware.md:363
 same
 
-== fmt docs/guide/17-talking-to-the-hardware.md:385
+== fmt docs/guide/17-talking-to-the-hardware.md:386
 same
 
-== fmt docs/guide/17-talking-to-the-hardware.md:425
+== fmt docs/guide/17-talking-to-the-hardware.md:416
 same
 
-== fmt docs/guide/17-talking-to-the-hardware.md:446
+== fmt docs/guide/17-talking-to-the-hardware.md:433
 same
 
-== fmt docs/guide/17-talking-to-the-hardware.md:510
+== fmt docs/guide/17-talking-to-the-hardware.md:473
 same
 
-== fmt docs/guide/17-talking-to-the-hardware.md:542
+== fmt docs/guide/17-talking-to-the-hardware.md:494
 same
 
-== fmt docs/guide/17-talking-to-the-hardware.md:566
+== fmt docs/guide/17-talking-to-the-hardware.md:558
 same
 
-== fmt docs/guide/17-talking-to-the-hardware.md:598
+== fmt docs/guide/17-talking-to-the-hardware.md:590
 same
 
-== fmt docs/guide/17-talking-to-the-hardware.md:640
+== fmt docs/guide/17-talking-to-the-hardware.md:614
 same
 
-== fmt docs/guide/17-talking-to-the-hardware.md:702
+== fmt docs/guide/17-talking-to-the-hardware.md:646
 same
 
-== fmt docs/guide/17-talking-to-the-hardware.md:717
+== fmt docs/guide/17-talking-to-the-hardware.md:688
 same
 
-== fmt docs/guide/17-talking-to-the-hardware.md:738
+== fmt docs/guide/17-talking-to-the-hardware.md:750
 same
 
-== fmt docs/guide/17-talking-to-the-hardware.md:774
+== fmt docs/guide/17-talking-to-the-hardware.md:765
 same
 
-== fmt docs/guide/17-talking-to-the-hardware.md:804
+== fmt docs/guide/17-talking-to-the-hardware.md:786
+same
+
+== fmt docs/guide/17-talking-to-the-hardware.md:822
+same
+
+== fmt docs/guide/17-talking-to-the-hardware.md:852
 same
 
 == fmt docs/guide/18-bare-metal.md:112
@@ -1105,13 +1111,13 @@ same
 == fmt docs/guide/18-bare-metal.md:85
 same
 
-== fmt docs/guide/19-interrupts-and-time.md:1013
+== fmt docs/guide/19-interrupts-and-time.md:1017
 same
 
-== fmt docs/guide/19-interrupts-and-time.md:1075
+== fmt docs/guide/19-interrupts-and-time.md:1079
 same
 
-== fmt docs/guide/19-interrupts-and-time.md:1116
+== fmt docs/guide/19-interrupts-and-time.md:1120
 same
 
 == fmt docs/guide/19-interrupts-and-time.md:139
@@ -1180,10 +1186,10 @@ same
 == fmt docs/guide/19-interrupts-and-time.md:871
 same
 
-== fmt docs/guide/19-interrupts-and-time.md:940
+== fmt docs/guide/19-interrupts-and-time.md:944
 same
 
-== fmt docs/guide/19-interrupts-and-time.md:981
+== fmt docs/guide/19-interrupts-and-time.md:985
 same
 
 == fmt docs/guide/20-a-worked-project.md:124
@@ -1198,10 +1204,10 @@ same
 == fmt docs/guide/21-reference.md:10
 same
 
-== fmt docs/guide/21-reference.md:1313
+== fmt docs/guide/21-reference.md:1314
 same
 
-== fmt docs/guide/21-reference.md:1568
+== fmt docs/guide/21-reference.md:1570
 status 1
 err| klc fmt: <stdin> has syntax errors; it is left as it is
 err| <stdin>:22:21: error: comparison operators cannot be chained (`<` after `<`); use parentheses
@@ -8705,6 +8711,36 @@ same
 == fmt tests/fail/wait_no_handler.kl
 same
 
+== fmt tests/fail/wait_time.kl
+same
+
+== fmt tests/fail/wait_time_calls.kl
+same
+
+== fmt tests/fail/wait_time_syntax.kl
+status 1
+err| klc fmt: <stdin> has syntax errors; it is left as it is
+err| <stdin>:3:11: error: expected `ms` or `s` (the time's unit), found `;`
+err| 3 |     wait 5;
+err|   |           ^
+err| <stdin>:4:12: error: expected `ms` or `s` (the time's unit), found identifier `minutes`
+err| 4 |     wait 5 minutes;
+err|   |            ^^^^^^^
+err| <stdin>:5:9: error: expected `;`, found string literal
+err| 5 |     wait "5" s;
+err|   |         ^
+err| 3 errors found
+
+== fmt tests/fail/wait_time_us.kl
+status 1
+err| klc fmt: <stdin> has syntax errors; it is left as it is
+err| <stdin>:3:12: error: `wait` takes `ms` or `s`; it can't wait for microseconds
+err| 3 |     wait 5 us;
+err|   |            ^^
+err|   = note: an operating system can't sleep that exactly, and handing over to other code takes about that long
+err|   = help: on bare metal watch the cycle counter, 100 a microsecond: `let t = cpu.cycle(); wait until cpu.cycle() - t >= 100 * N;` (`cpu.delay(1)` is about 82 us)
+err| 1 error found
+
 == fmt tests/fail/yn_box_closure_help.kl
 same
 
@@ -8889,6 +8925,15 @@ same
 same
 
 == fmt tests/hw/wait_option.kl
+same
+
+== fmt tests/hw/wait_time.kl
+same
+
+== fmt tests/hw/wait_time_mock.kl
+same
+
+== fmt tests/hw/wait_time_plain.kl
 same
 
 == fmt tests/hw/wait_trigger.kl
@@ -13225,6 +13270,12 @@ same
 same
 
 == fmt tests/run/viewstructs_writes_whole.kl
+same
+
+== fmt tests/run/wait_time.kl
+same
+
+== fmt tests/run/wait_time_clock.kl
 same
 
 == fmt tests/run/wait_until_views.kl

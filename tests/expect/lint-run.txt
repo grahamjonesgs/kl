@@ -6696,6 +6696,12 @@ status 0
 == lint tests/run/viewstructs_writes_whole.kl
 status 0
 
+== lint tests/run/wait_time.kl
+status 0
+
+== lint tests/run/wait_time_clock.kl
+status 0
+
 == lint tests/run/wait_until_views.kl
 status 0
 err| tests/run/wait_until_views.kl:17:9: warning: `buf` is never changed, so it needn't be a `var`

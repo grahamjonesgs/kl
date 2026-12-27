@@ -98,6 +98,9 @@ unchanged
 == lintrun tests/hw/wait_option.kl
 unchanged
 
+== lintrun tests/hw/wait_time_mock.kl
+unchanged
+
 == lintrun tests/hw/wait_trigger.kl
 unchanged
 

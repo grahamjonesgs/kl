@@ -1845,6 +1845,42 @@ status 0
 == build tests/hw/wait_option.kl x86_64-linux
 status 0
 
+== build tests/hw/wait_time.kl klausscpu-linux
+status 1
+err| tests/hw/wait_time.kl:23:5: error: `Timer.mask` (0xF00F0000) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 23 |     Timer.mask.timer = 0;
+err|    |     ^^^^^^^^^^^^^^^^
+err|   = note: the whitelisted registers are: Rgb.led1, Rgb.led2, Seg7.low, Seg7.high, Seg7.all, Seg7.blank, Seg7.raw, Seg7.mode, Board.leds, Board.switches, Timer.count, Timer.clock_ms, Timer.cpu_features
+err|   = note: a bare-metal program (`--target klausscpu-none`) can use every register
+err| tests/hw/wait_time.kl:25:5: error: `Timer.mask` (0xF00F0000) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 25 |     Timer.mask.timer = 1;
+err|    |     ^^^^^^^^^^^^^^^^
+err| 2 errors found
+
+== build tests/hw/wait_time.kl klausscpu-none
+status 0
+
+== build tests/hw/wait_time.kl x86_64-linux
+status 0
+
+== build tests/hw/wait_time_mock.kl klausscpu-linux
+status 0
+
+== build tests/hw/wait_time_mock.kl klausscpu-none
+status 0
+
+== build tests/hw/wait_time_mock.kl x86_64-linux
+status 0
+
+== build tests/hw/wait_time_plain.kl klausscpu-linux
+status 0
+
+== build tests/hw/wait_time_plain.kl klausscpu-none
+status 0
+
+== build tests/hw/wait_time_plain.kl x86_64-linux
+status 0
+
 == build tests/hw/wait_trigger.kl klausscpu-linux
 status 0
 

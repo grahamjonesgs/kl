@@ -490,6 +490,8 @@ capture.move.viewadapters_writes.4 klausscpu-linux	s 0	e -	i 1cafceb225392c13
 capture.move.viewadapters_writes.4 x86_64-linux	s 0	e -	i b63f04aa58dce245
 capture.move.viewstructs_closures_q17.1 x86_64-linux	s 1	e b94500dea915	i -
 capture.move.viewstructs_owning_byvalue.1 x86_64-linux	s 0	e -	i 2fd2e705e32c76da
+capture.move.wait_time.1 x86_64-linux	s 0	e -	i a072fa3e07d713d1
+capture.move.wait_time.2 x86_64-linux	s 0	e -	i 263b873be8b6f8f8
 capture.unclone.gtraits_where_implied.1 x86_64-linux	s 0	e -	i 08bf35fbe2f322d6
 capture.unclone.kf20_format_tails_kept.1 x86_64-linux	s 0	e -	i 6e388d088ebaf9e0
 capture.unclone.kf20_format_tails_kept.2 x86_64-linux	s 1	e 88acc13d6501	i -
@@ -4906,6 +4908,10 @@ reorder.dup.viewstructs_writes_q40.3 x86_64-linux	s 0	e -	i 4d09f375ad0bdd8c
 reorder.dup.viewstructs_writes_whole.1 x86_64-linux	s 0	e -	i 1cb1bcdf4068c628
 reorder.dup.viewstructs_writes_whole.3 klausscpu-linux	s 0	e -	i b41a1270eba767bd
 reorder.dup.viewstructs_writes_whole.3 x86_64-linux	s 0	e -	i 9e51145a74cb6cdf
+reorder.dup.wait_time.1 x86_64-linux	s 0	e -	i ee4f8f3ffa829d59
+reorder.dup.wait_time.3 x86_64-linux	s 0	e -	i 45986f1df5dd0612
+reorder.dup.wait_time_clock.2 x86_64-linux	s 0	e -	i 45c99991539a1372
+reorder.dup.wait_time_clock.4 x86_64-linux	s 0	e -	i c8bc85c15d39311c
 reorder.dup.wait_until_views.1 x86_64-linux	s 0	e -	i c9dab430b619a957
 reorder.dup.wait_until_views.3 x86_64-linux	s 0	e -	i 7c92c8850b844390
 reorder.dup.word_count.1 x86_64-linux	s 0	e -	i b5d808feefa97d5c
@@ -6767,6 +6773,10 @@ reorder.swap.viewstructs_writes_q40.2 x86_64-linux	s 0	e -	i 652f3b3b1b6d88b2
 reorder.swap.viewstructs_writes_q40.4 x86_64-linux	s 0	e -	i 3ba59c99a84110fc
 reorder.swap.viewstructs_writes_whole.2 x86_64-linux	s 0	e -	i 4e1902613c0d974f
 reorder.swap.viewstructs_writes_whole.4 x86_64-linux	s 0	e -	i 9fb5c72090b867fc
+reorder.swap.wait_time.2 x86_64-linux	s 0	e -	i c9d88df3302ac43f
+reorder.swap.wait_time.4 x86_64-linux	s 0	e -	i d36feb656a0848e1
+reorder.swap.wait_time_clock.1 x86_64-linux	s 0	e -	i d8ac6befe1a11cd2
+reorder.swap.wait_time_clock.3 x86_64-linux	s 0	e -	i 3bca728c6ca75e46
 reorder.swap.wait_until_views.2 x86_64-linux	s 0	e -	i fb0bb22fdc575a14
 reorder.swap.wait_until_views.4 x86_64-linux	s 0	e -	i 74b88374a5a21526
 reorder.swap.word_count.3 x86_64-linux	s 0	e -	i 95962a2040eac819
@@ -7106,6 +7116,8 @@ rw_shared.let_closure.vareview_tools_a6_nest_plus.1 klausscpu-linux	s 1	e 716506
 rw_shared.let_closure.vareview_tools_a6_nest_plus.1 x86_64-linux	s 1	e 716506bc14aa	i -
 rw_shared.let_closure.vareview_tools_a6_nest_plus.3 x86_64-linux	s 1	e 800c207a5e3e	i -
 rw_shared.let_closure.vareview_tools_a6_nest_plus.4 x86_64-linux	s 1	e ea66012a4e66	i -
+rw_shared.let_closure.wait_time.1 x86_64-linux	s 0	e -	i 6b162d7ad991e6c1
+rw_shared.let_closure.wait_time.2 x86_64-linux	s 1	e 25eff2987bd1	i -
 rw_shared.let_iter.closures_option.1 x86_64-linux	s 0	e -	i e9c44f580efd2d6b
 rw_shared.let_iter.closures_option.3 x86_64-linux	s 1	e d3d05da1f799	i -
 rw_shared.let_iter.lt2_w07_zip_dot.1 x86_64-linux	s 0	e -	i 3afe535864e21088
@@ -10073,6 +10085,9 @@ use_after.move_arg.viewstructs_u3_calc_q88.2 x86_64-linux	s 0	e -	i 7431f84dea38
 use_after.move_arg.viewstructs_u4b_ini_q98.1 x86_64-linux	s 0	e -	i cb8ecfa59e89d118
 use_after.move_arg.viewstructs_u4b_ini_q98.2 x86_64-linux	s 0	e -	i c0edf3dc1c65361f
 use_after.move_arg.viewstructs_writes_whole.1 x86_64-linux	s 0	e -	i fb857e1137c4251d
+use_after.move_arg.wait_time.1 klausscpu-linux	s 0	e -	i da04925b7d5bf4c4
+use_after.move_arg.wait_time.1 x86_64-linux	s 0	e -	i 377fff7e00494b92
+use_after.move_arg.wait_time.2 x86_64-linux	s 0	e -	i 8e15e62332cd0699
 use_after.move_arg.word_count.2 x86_64-linux	s 0	e -	i 3f865e8c74aa8b98
 use_after.move_arg.word_count.4 klausscpu-linux	s 0	e -	i 668da0e762911c1a
 use_after.move_arg.word_count.4 x86_64-linux	s 0	e -	i d80f1d4c7a0f8860
@@ -10658,6 +10673,8 @@ view_block.other.viewstructs_writes_q05.1 x86_64-linux	s 1	e aea0c29454e8	i -
 view_block.other.viewstructs_writes_q30.1 klausscpu-linux	s 1	e ea666252c633	i -
 view_block.other.viewstructs_writes_q30.1 x86_64-linux	s 1	e ea666252c633	i -
 view_block.other.viewstructs_writes_q40.1 x86_64-linux	s 1	e 359fca59ec6b	i -
+view_block.other.wait_time_clock.1 klausscpu-linux	s 0	e -	i 6db7b820afdb35ea
+view_block.other.wait_time_clock.1 x86_64-linux	s 0	e -	i 6ae19ea63ed59674
 view_block.ref.address_expr.1 x86_64-linux	s 0	e -	i a22219d256296224
 view_block.ref.atomic_bool.1 x86_64-linux	s 0	e -	i 30695ae74d9e2a10
 view_block.ref.base_first_bl2.1 x86_64-linux	s 0	e -	i f8dc306354ba81c4

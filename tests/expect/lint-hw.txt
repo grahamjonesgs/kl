@@ -294,6 +294,15 @@ status 0
 == lint tests/hw/wait_option.kl
 status 0
 
+== lint tests/hw/wait_time.kl
+status 0
+
+== lint tests/hw/wait_time_mock.kl
+status 0
+
+== lint tests/hw/wait_time_plain.kl
+status 0
+
 == lint tests/hw/wait_trigger.kl
 status 0
 

@@ -3580,6 +3580,12 @@ unchanged
 == lintrun tests/run/viewstructs_writes_whole.kl
 unchanged
 
+== lintrun tests/run/wait_time.kl
+unchanged
+
+== lintrun tests/run/wait_time_clock.kl
+unchanged
+
 == lintrun tests/run/wait_until_views.kl
 klc lint: tests/run/wait_until_views.kl: fixed 1 (needless_var 1)
 run as stored

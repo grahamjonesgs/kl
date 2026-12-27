@@ -3259,6 +3259,11 @@ d61867814b2b694e klausscpu-none tests/run/viewstructs_writes_q40.kl
 7fc2c70b27da985d x86_64-linux tests/run/viewstructs_writes_whole.kl
 b463df670c686937 klausscpu-linux tests/run/viewstructs_writes_whole.kl
 6c0adbe80e8b8121 klausscpu-none tests/run/viewstructs_writes_whole.kl
+8fb19ac709d79b19 x86_64-linux tests/run/wait_time.kl
+9e109b00b16d6c1f klausscpu-linux tests/run/wait_time.kl
+2f50ef51580151e2 klausscpu-none tests/run/wait_time.kl
+e587c780da518e92 x86_64-linux tests/run/wait_time_clock.kl
+a590d4b520c2aa28 klausscpu-linux tests/run/wait_time_clock.kl
 04a5eab75b7b5a6a x86_64-linux tests/run/wait_until_views.kl
 23a36fdf1edb6a4c klausscpu-linux tests/run/wait_until_views.kl
 3e5f113bffd6be9d klausscpu-none tests/run/wait_until_views.kl
@@ -3381,6 +3386,14 @@ a6c514360688962b x86_64-linux tests/hw/wait_names.kl
 b8c2d0ca856f0391 klausscpu-none tests/hw/wait_names.kl
 024ce9f857414ebc x86_64-linux tests/hw/wait_option.kl
 5c67e9ee73207848 klausscpu-none tests/hw/wait_option.kl
+d4114f97e898418f x86_64-linux tests/hw/wait_time.kl
+3bfddf133f38dfcd klausscpu-none tests/hw/wait_time.kl
+77ae1a5059955641 x86_64-linux tests/hw/wait_time_mock.kl
+ea64f2ae89f2b60f klausscpu-linux tests/hw/wait_time_mock.kl
+87bb8ddccaacbef2 klausscpu-none tests/hw/wait_time_mock.kl
+af4355924ade344c x86_64-linux tests/hw/wait_time_plain.kl
+dfd5a03c21b4090a klausscpu-linux tests/hw/wait_time_plain.kl
+20db811735b24536 klausscpu-none tests/hw/wait_time_plain.kl
 564819092fd2db52 x86_64-linux tests/hw/wait_trigger.kl
 d493802e771bd208 klausscpu-linux tests/hw/wait_trigger.kl
 4dc2ecf2b8ccb33e klausscpu-none tests/hw/wait_trigger.kl

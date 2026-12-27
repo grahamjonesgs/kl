@@ -2156,6 +2156,12 @@ msgs 20 f039f261f6de2c41
 blk 0 b52833ec4757 8827f4a2fdf1
 tree 0 e3b0c44298fc1c14
 
+== compl uninoeol_tests_hw_wait_time_plain.kl
+status 0
+msgs 18 c9dd65d064382b6b
+blk 0 c0d4f8b6886e 14a116d64ca1
+tree 0 e3b0c44298fc1c14
+
 == compl uninoeol_tests_lsp_private_fields_types_main.kl
 status 0
 msgs 31 942565153ebb8dd9

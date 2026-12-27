@@ -98,6 +98,9 @@ exit 0
 == run tests/hw/wait_option.kl
 exit 0
 
+== run tests/hw/wait_time_mock.kl
+exit 0
+
 == run tests/hw/wait_trigger.kl
 exit 0
 

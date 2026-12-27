@@ -710,34 +710,37 @@ unchanged
 == lintrun guide/guide-17-talking-to-the-hardware-L363.kl
 unchanged
 
-== lintrun guide/guide-17-talking-to-the-hardware-L385.kl
+== lintrun guide/guide-17-talking-to-the-hardware-L386.kl
 unchanged
 
-== lintrun guide/guide-17-talking-to-the-hardware-L446.kl
+== lintrun guide/guide-17-talking-to-the-hardware-L433.kl
 unchanged
 
-== lintrun guide/guide-17-talking-to-the-hardware-L510.kl
+== lintrun guide/guide-17-talking-to-the-hardware-L494.kl
 unchanged
 
-== lintrun guide/guide-17-talking-to-the-hardware-L542.kl
+== lintrun guide/guide-17-talking-to-the-hardware-L558.kl
 unchanged
 
-== lintrun guide/guide-17-talking-to-the-hardware-L598.kl
+== lintrun guide/guide-17-talking-to-the-hardware-L590.kl
 unchanged
 
-== lintrun guide/guide-17-talking-to-the-hardware-L640.kl
+== lintrun guide/guide-17-talking-to-the-hardware-L646.kl
 unchanged
 
-== lintrun guide/guide-17-talking-to-the-hardware-L717.kl
+== lintrun guide/guide-17-talking-to-the-hardware-L688.kl
 unchanged
 
-== lintrun guide/guide-17-talking-to-the-hardware-L738.kl
+== lintrun guide/guide-17-talking-to-the-hardware-L765.kl
 unchanged
 
-== lintrun guide/guide-17-talking-to-the-hardware-L774.kl
+== lintrun guide/guide-17-talking-to-the-hardware-L786.kl
 unchanged
 
-== lintrun guide/guide-17-talking-to-the-hardware-L804.kl
+== lintrun guide/guide-17-talking-to-the-hardware-L822.kl
+unchanged
+
+== lintrun guide/guide-17-talking-to-the-hardware-L852.kl
 unchanged
 
 == lintrun guide/guide-18-bare-metal-L112.kl
@@ -749,10 +752,10 @@ unchanged
 == lintrun guide/guide-18-bare-metal-L85.kl
 unchanged
 
-== lintrun guide/guide-19-interrupts-and-time-L1013.kl
+== lintrun guide/guide-19-interrupts-and-time-L1017.kl
 unchanged
 
-== lintrun guide/guide-19-interrupts-and-time-L1075.kl
+== lintrun guide/guide-19-interrupts-and-time-L1079.kl
 unchanged
 
 == lintrun guide/guide-19-interrupts-and-time-L139.kl
@@ -800,7 +803,7 @@ unchanged
 == lintrun guide/guide-21-reference-L10.kl
 unchanged
 
-== lintrun guide/guide-21-reference-L1313.kl
+== lintrun guide/guide-21-reference-L1314.kl
 unchanged
 
 == lintrun guide/guide-22-editing-and-debugging-L550.kl

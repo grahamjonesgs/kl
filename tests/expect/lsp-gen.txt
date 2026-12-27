@@ -12652,6 +12652,31 @@ msgs 89 7d49216fc85ef32e
 blk 0 09a24f8ee8f9 6af71ed94521 de5481bb8e37 9cd9b4889b0a 2e75f6139add 3bf05153ec40
 tree 0 e3b0c44298fc1c14
 
+== gen tests/fail/wait_time.kl
+status 0
+msgs 128 b191d8d7ab97e070
+blk 0 58f73a0e6ff7 a745ba3a4df2 c1da0391f9af 683e0258b08b 8cc8e822b619 3ede10d6e0d7 8b7c5c50ec73 69c839c1aa06
+tree 0 e3b0c44298fc1c14
+
+== gen tests/fail/wait_time_calls.kl
+status 0
+msgs 140 88ad63b9e0868800
+blk 0 d5979dcc8d33 47e35a6545b4 8a51c40b772f 600c7f746300 754c24052296 770862713841 227502dc2fc0 20357a0696e5
+blk 8 edbe26cc4aec
+tree 0 e3b0c44298fc1c14
+
+== gen tests/fail/wait_time_syntax.kl
+status 0
+msgs 86 f037de7a91e93ff0
+blk 0 1b02d577fafc 0b4feb3c233f d67ef40803a6 6e279637a152 5850a1c51dd4 a09576e3a35a
+tree 0 e3b0c44298fc1c14
+
+== gen tests/fail/wait_time_us.kl
+status 0
+msgs 75 884c0b4e9cf648e5
+blk 0 0ac644ccc3c6 bf6ad2c962d8 7debcda958ea 387b56719baf c014a11d4229
+tree 0 e3b0c44298fc1c14
+
 == gen tests/fail/yn_box_closure_help.kl
 status 0
 msgs 153 d05b24dee5ca650e
@@ -13075,6 +13100,24 @@ msgs 147 49f183e0f59a6dae
 blk 0 c82f10ab72c8 929497de4b67 479d5ee87f05 409e5d64d19e 43941b444e1e 9e5d5152367e d5ea92caa721 0a124b30119c
 blk 8 d84757f1719f ee63ab167c94
 tree 4 be3fbe7d6bd34815
+
+== gen tests/hw/wait_time.kl
+status 0
+msgs 126 d1c64e0d263fe156
+blk 0 172eded84742 285d61c4ece3 e9625c4362dd d6e108dd647e 207e9bdb62ce 67a8edc5fe90 72e2cd81f91d 6bde5fb5e9a9
+tree 4 f471a8e559c8a34c
+
+== gen tests/hw/wait_time_mock.kl
+status 1
+msgs 113 55525a9d707e7c2d
+blk 0 19280430bce6 6be52b7ef0c7 9165dc6fbbb5 179c8bd2b5b9 24983183961e 6458baf3e697 341e2f4b893c f4016e39f730
+tree 0 e3b0c44298fc1c14
+
+== gen tests/hw/wait_time_plain.kl
+status 0
+msgs 116 b412c6c4d4069104
+blk 0 d91870472cee 752965495ecc 8dfdca6947bd e037225ea5bd dad8175c08b4 fdcbb7a9ec04 d298b9f0b4d6 e98c7e0b8771
+tree 4 f471a8e559c8a34c
 
 == gen tests/hw/wait_trigger.kl
 status 0
@@ -21194,6 +21237,20 @@ msgs 145 997e3b5b03e672d1
 blk 0 7c3c9671e437 c76e934357fe 2d5b39ae7ff4 80a2c58463f2 7e3d513c9167 1b275a626b3a 8a4395d9a551 23b80b1b1064
 blk 8 55c7d3b24123 3219dd130290
 tree 0 e3b0c44298fc1c14
+
+== gen tests/run/wait_time.kl
+status 0
+msgs 140 60c00390c2e4cdbf
+blk 0 69a7b0c204da befb549013eb f956ef7b505b 78e56970b942 f7640c2cbd4d 1f8224ce833a 210fef543454 3341406526c9
+blk 8 4173613ad1d9
+tree 0 e3b0c44298fc1c14
+
+== gen tests/run/wait_time_clock.kl
+status 1
+msgs 135 d89e5064a706ae4b
+blk 0 b05aa4966be2 933bb3c94ba2 3d39f633f63f f6ec4a532699 fb60047918bc 885ce13dd8c0 40b0d01b1c0d 17eedb2c0553
+blk 8 1531b11c739e
+tree 4 b16a42222b90669a
 
 == gen tests/run/wait_until_views.kl
 status 0

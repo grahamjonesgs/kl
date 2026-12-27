@@ -2134,6 +2134,10 @@ tests/fail/wait_in_drop.kl	s 1	o -	e 87934bb280ee
 tests/fail/wait_in_drop_alone.kl	s 0	o 620f31b3937f	e -
 tests/fail/wait_in_drop_handler.kl	s 1	o -	e d982d0e9515e
 tests/fail/wait_no_handler.kl	s 0	o 6a8d423b202b	e -
+tests/fail/wait_time.kl	s 1	o -	e 5f46a33a61f5
+tests/fail/wait_time_calls.kl	s 1	o -	e f956443d65bf
+tests/fail/wait_time_syntax.kl	s 1	o -	e 59276916f40d
+tests/fail/wait_time_us.kl	s 1	o -	e 863644c6d402
 tests/fail/yn_box_closure_help.kl	s 1	o -	e 74c6940a7855
 tests/fail/yn_moved_dyn.kl	s 0	o 1cf64d63f0b8	e -
 tests/fail/yn_null_in_refused.kl	s 1	o -	e a50d927f1e64
@@ -2437,6 +2441,9 @@ tests/hw/wait_change_precedence.kl	s 1	o -	e 4601a77502e9
 tests/hw/wait_change_timing.kl	s 0	o d698ac5ef4bc	e -
 tests/hw/wait_names.kl	s 0	o e4b045d7b6e3	e -
 tests/hw/wait_option.kl	s 0	o 68ba43315c67	e -
+tests/hw/wait_time.kl	s 1	o -	e 4bcbe7187ce6
+tests/hw/wait_time_mock.kl	s 1	o -	e 0e341a81d3d9
+tests/hw/wait_time_plain.kl	s 0	o eea78b258076	e -
 tests/hw/wait_trigger.kl	s 1	o -	e 3ae76e1dfda2
 tests/hw/whole_registers.kl	s 0	o 603ebf15eb66	e -
 tests/klctest/background.kl	s 0	o 2a3479ae71f4	e -
@@ -3853,6 +3860,8 @@ tests/run/viewstructs_writes_q05.kl	s 1	o -	e f1c49b8a6f97
 tests/run/viewstructs_writes_q30.kl	s 0	o 822c5779495f	e -
 tests/run/viewstructs_writes_q40.kl	s 0	o b08fc68a1fd9	e -
 tests/run/viewstructs_writes_whole.kl	s 1	o -	e c50a9ca4bf4a
+tests/run/wait_time.kl	s 0	o 50fd288fc2d2	e -
+tests/run/wait_time_clock.kl	s 0	o e12abb98e92c	e -
 tests/run/wait_until_views.kl	s 0	o 64b639afd119	e -
 tests/run/word_count.kl	s 1	o -	e 31f4d7cb5a87
 tests/shim/linux_wait.kl	s 1	o -	e 140a58b80e0f

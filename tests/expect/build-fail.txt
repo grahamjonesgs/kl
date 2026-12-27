@@ -34494,6 +34494,71 @@ err|   |     ^^^^^^^^^^^^^^^^
 err|   = note: only an interrupt handler (or `every`) can change the variable, and none can run there
 err| 1 error found
 
+== build tests/fail/wait_time.kl
+status 1
+err| tests/fail/wait_time.kl:6:5: error: `wait` for a time can't be used here: interrupts are off in the `every` handler
+err| 6 |     wait 1 ms;
+err|   |     ^^^^^^^^^
+err|   = note: the whole program, its handlers too, would stand still for that time
+err|   = help: wait outside; a handler can count its runs, or set a `shared` variable for the main program
+err| tests/fail/wait_time.kl:10:16: error: `wait` for a time can't be used here: interrupts are off inside `critical`
+err| 10 |     critical { wait 5 ms; }
+err|    |                ^^^^^^^^^
+err|   = note: the whole program, its handlers too, would stand still for that time
+err|   = help: wait outside; a handler can count its runs, or set a `shared` variable for the main program
+err| tests/fail/wait_time.kl:11:10: error: the time must be an integer, found f64
+err| 11 |     wait 1.5 ms;
+err|    |          ^^^
+err| tests/fail/wait_time.kl:12:10: error: the time must be an integer, found bool
+err| 12 |     wait (true) ms;
+err|    |          ^^^^^^
+err| tests/fail/wait_time.kl:13:10: error: unknown name `nothing`
+err| 13 |     wait nothing ms;
+err|    |          ^^^^^^^
+err| tests/fail/wait_time.kl:14:18: error: mismatched types: expected i64, found ()
+err| 14 |     let x: i64 = wait 2 ms;
+err|    |                  ^^^^^^^^^
+err| 6 errors found
+
+== build tests/fail/wait_time_calls.kl
+status 1
+err| tests/fail/wait_time_calls.kl:5:5: error: `wait` for a time can't be used here: it is called from the `every` handler, which runs with interrupts off
+err| 5 |     wait 5 ms;
+err|   |     ^^^^^^^^^
+err|   = note: the whole program, its handlers too, would stand still for that time
+err| tests/fail/wait_time_calls.kl:16:1: note: `nap` is called here
+err| 16 | every 10 ms {
+err|    | ^^^^^^^^^^^
+err|   = help: wait outside; a handler can count its runs, or set a `shared` variable for the main program
+err| tests/fail/wait_time_calls.kl:13:5: error: `wait` for a time can't be used here: it is called inside `critical`, where interrupts are off
+err| 13 |     wait 6 ms;
+err|    |     ^^^^^^^^^
+err|   = note: the whole program, its handlers too, would stand still for that time
+err|   = help: wait outside; a handler can count its runs, or set a `shared` variable for the main program
+err| 2 errors found
+
+== build tests/fail/wait_time_syntax.kl
+status 1
+err| tests/fail/wait_time_syntax.kl:3:11: error: expected `ms` or `s` (the time's unit), found `;`
+err| 3 |     wait 5;
+err|   |           ^
+err| tests/fail/wait_time_syntax.kl:4:12: error: expected `ms` or `s` (the time's unit), found identifier `minutes`
+err| 4 |     wait 5 minutes;
+err|   |            ^^^^^^^
+err| tests/fail/wait_time_syntax.kl:5:9: error: expected `;`, found string literal
+err| 5 |     wait "5" s;
+err|   |         ^
+err| 3 errors found
+
+== build tests/fail/wait_time_us.kl
+status 1
+err| tests/fail/wait_time_us.kl:3:12: error: `wait` takes `ms` or `s`; it can't wait for microseconds
+err| 3 |     wait 5 us;
+err|   |            ^^
+err|   = note: an operating system can't sleep that exactly, and handing over to other code takes about that long
+err|   = help: on bare metal watch the cycle counter, 100 a microsecond: `let t = cpu.cycle(); wait until cpu.cycle() - t >= 100 * N;` (`cpu.delay(1)` is about 82 us)
+err| 1 error found
+
 == build tests/fail/yn_box_closure_help.kl
 status 1
 err| tests/fail/yn_box_closure_help.kl:9:9: error: a `box` keeps this closure, and it holds `d`, a view (`*dyn Tr`), which a box can't keep

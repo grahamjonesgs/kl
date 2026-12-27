@@ -3654,6 +3654,12 @@ exit 0
 == run tests/run/viewstructs_writes_whole.kl
 exit 0
 
+== run tests/run/wait_time.kl
+exit 0
+
+== run tests/run/wait_time_clock.kl
+exit 0
+
 == run tests/run/wait_until_views.kl
 exit 0
 
