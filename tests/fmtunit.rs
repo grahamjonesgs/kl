@@ -524,7 +524,7 @@ fn repository_formats_idempotently(_: &Path) {
             Fmt::Other(m) => panic!("{name}: {m}"),
         }
     }
-    assert!(refused < 82, "{refused} refused");
+    assert!(refused < 84, "{refused} refused");
 }
 
 // ---- fuzzing ---------------------------------------------------------

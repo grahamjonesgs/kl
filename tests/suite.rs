@@ -472,14 +472,13 @@ fn stem(p: &Path) -> String {
 /// interrupts left off, would otherwise hang the suite).
 const RUN_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
 
-/// How long klc may take to refuse a tests/fail program: 30 s, 90 s when the
-/// suite itself is a debug build (`cargo test` without `--release`). Since h2
-/// klc is always build/klc, an optimized Kl build, so `debug_assertions` is
-/// the suite's profile, not klc's; the 90 s is kept as room under load.
+/// How long klc may take to refuse a tests/fail program: only a guard against a
+/// klc that doesn't end. 90 s, as match_too_complex.kl takes 5 to 7 s alone and
+/// was killed at 30 s at load 50 (SELF_HOSTING_PLAN §171).
 /// (Before h2 it was a debug Rust klc's: KF1's fix check saw one take 26 s for
 /// lt2w_fr1_g07_deep_ro_filters.kl (in tests/fail then, tests/run since KF17) at load 11, its time doubling per
 /// `.filter` of the chain; KF2 made that 0.2 s, `adapter_chains`.)
-const FAIL_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(if cfg!(debug_assertions) { 90 } else { 30 });
+const FAIL_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(90);
 
 /// How long the build of `big_module_links` may take: clang's code for 80,000 calls and lld's link of
 /// it, a few seconds on an idle machine but over 30 s on a loaded one. It only stops a hang: the
@@ -2065,7 +2064,8 @@ FAIL  stuck (tasks_stopped.kl:8:9: deadlock: every task is waiting, and nothing 
         "ok    leaves_a_child\nFAIL  spins_after_a_child (background.kl:17:9: timed out after 1 s)\n      --- output\n      started\n1 passed, 1 failed\n",
         1,
     );
-    if started.elapsed() > std::time::Duration::from_secs(10) {
+    // (The children sleep for 30 s, so a klc that waits takes longer than that; 12 s seen at load 50.)
+    if started.elapsed() > std::time::Duration::from_secs(25) {
         problems.borrow_mut().push(format!("background.kl took {:?}: klc waited for the tests' children", started.elapsed()));
     }
     // A reader that goes away (`klc test ... | head`): klc ends quietly.
