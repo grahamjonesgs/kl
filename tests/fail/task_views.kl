@@ -1,0 +1,225 @@
+// A `wait` may let another task run, which may free or grow what a top-level variable owns: no view
+// of it is in use across one (TK2). The review's programs, with each form of wait.
+use cmp;
+
+var g: [dyn]i64 = [];
+var names: [dyn]String = [];
+var name: String = [];
+var opt: Option<String> = None;
+var b: box i64 = null;
+var act: box dyn FnMut() = null;
+var flag = false;
+var shape: box dyn Shape = null;
+shared queue q: [4]i64;
+
+trait Shape {
+    fn draw(var self);
+}
+
+struct Holder<'a> {
+    s: str<'a>,
+}
+
+struct Deep {
+    xs: box []i64,
+}
+
+var deep: Deep = Deep { xs: null };
+
+fn nap() {
+    wait 1 ms;
+}
+
+fn show(s: str) {
+    wait 1 ms;
+    print(s);
+}
+
+fn fill() {
+    g.push(1);
+    q.push(1);
+}
+
+// What a function's parameter views.
+task param {
+    show(name[..]);
+}
+
+task time {
+    let v = g[..];
+    wait 1 ms;
+    print(v[0]);
+}
+
+task until_ {
+    let v = g[..];
+    wait until flag;
+    print(v[0]);
+}
+
+task until_call {
+    let v = g[..];
+    wait until g.len > 3;
+    print(v[0]);
+}
+
+task queue_ {
+    let v = g[..];
+    let x = wait q;
+    print(v[0], x);
+}
+
+task within_ {
+    let p = &g[0];
+    let x = wait q within 5 ms;
+    print(*p, x.is_some());
+}
+
+task through {
+    let s = name[..];
+    nap();
+    print(s);
+}
+
+task each {
+    for x in g {
+        wait 1 ms;
+        print(x);
+    }
+}
+
+task each_name {
+    let s = &names[0];
+    for _ in 0..2 {
+        nap();
+        print(*s);
+    }
+}
+
+task matched {
+    match opt {
+        Some(s) => {
+            wait 1 ms;
+            print(s);
+        }
+        None => {}
+    }
+}
+
+task boxed {
+    let p = &*b;
+    wait 1 ms;
+    print(*p);
+}
+
+task holds {
+    let h = Holder { s: name[..] };
+    wait 1 ms;
+    print(h.s);
+}
+
+task pair {
+    let t = (name[..], 1);
+    wait 1 ms;
+    print(t.0);
+}
+
+task captured {
+    let s = name[..];
+    let f = || print(s);
+    wait 1 ms;
+    f();
+}
+
+task in_closure {
+    let v = g[..];
+    let f = || wait 1 ms;
+    f();
+    print(v[0]);
+}
+
+task field {
+    let v = deep.xs[..];
+    wait 1 ms;
+    print(v[0]);
+}
+
+task operand {
+    let s = format(name, wait q);
+    print(s);
+}
+
+task itself {
+    act();
+}
+
+task object {
+    shape.draw();
+}
+
+task sorted {
+    g.sort_by(|x: *const i64, y: *const i64| {
+        wait 1 ms;
+        cmp.Ordering.Less
+    });
+}
+
+task filtered {
+    let v = g[..];
+    for x in v.iter().filter(|x| { nap(); **x > 1 }) {
+        print(*x);
+    }
+}
+
+task looped {
+    var v = g[..];
+    loop {
+        if v.len == 0 { break; }
+        print(v[0]);
+        wait 1 ms;
+    }
+}
+
+fn main() {
+    fill();
+    let v = g[..];
+    run;
+    print(v[0]);
+}
+
+// error: task_views.kl:45:5: error: a view of `name`, a top-level variable that owns memory, is in use across this call to `show`
+// error: = note: a function can free or grow what a top-level variable owns (it can use `name` too), which would leave the view pointing at freed memory; pass the function its own owner or a copy, use an index, or take the view after the call
+// error: task_views.kl:50:5: error: a view of `g`, a top-level variable that owns memory, is in use across this `wait`
+// error: = note: because this program has tasks: others run at a `wait`, and one can free or grow what `g` owns, which would leave the view pointing at freed memory; use an index or a copy, or take the view after the `wait`
+// error: task_views.kl:56:5: error: a view of `g`, a top-level variable that owns memory, is in use across this `wait`
+// error: task_views.kl:62:5: error: a view of `g`, a top-level variable that owns memory, is in use across this `wait`
+// error: task_views.kl:68:13: error: a view of `g`, a top-level variable that owns memory, is in use across this `wait`
+// error: task_views.kl:74:13: error: a view of `g`, a top-level variable that owns memory, is in use across this `wait`
+// error: task_views.kl:80:5: error: a view of `name`, a top-level variable that owns memory, is in use across this call to `nap`
+// error: task_views.kl:86:9: error: a view of `g`, a top-level variable that owns memory, is in use across this `wait`
+// error: task_views.kl:94:9: error: a view of `names`, a top-level variable that owns memory, is in use across this call to `nap`
+// error: = note: a function can free or grow what a top-level variable owns (it can use `names` too), which would leave the view pointing at freed memory; pass the function its own owner or a copy, use an index, or take the view after the call
+// error: task_views.kl:102:13: error: a view of `opt`, a top-level variable that owns memory, is in use across this `wait`
+// error: = note: because this program has tasks: others run at a `wait`, and one can free or grow what `opt` owns, which would leave the view pointing at freed memory; use an index or a copy, or take the view after the `wait`
+// error: task_views.kl:111:5: error: a view of `b`, a top-level variable that owns memory, is in use across this `wait`
+// error: = note: because this program has tasks: others run at a `wait`, and one can free or grow what `b` owns, which would leave the view pointing at freed memory; use an index or a copy, or take the view after the `wait`
+// error: task_views.kl:117:5: error: a view of `name`, a top-level variable that owns memory, is in use across this `wait`
+// error: = note: because this program has tasks: others run at a `wait`, and one can free or grow what `name` owns, which would leave the view pointing at freed memory; use an index or a copy, or take the view after the `wait`
+// error: task_views.kl:123:5: error: a view of `name`, a top-level variable that owns memory, is in use across this `wait`
+// error: task_views.kl:130:5: error: a view of `name`, a top-level variable that owns memory, is in use across this `wait`
+// error: task_views.kl:137:5: error: a view of `g`, a top-level variable that owns memory, is in use across this call to `{closure@task_views.kl:136:13}`
+// error: = note: a function can free or grow what a top-level variable owns (it can use `g` too), which would leave the view pointing at freed memory; pass the function its own owner or a copy, use an index, or take the view after the call
+// error: task_views.kl:143:5: error: a view of `deep`, a top-level variable that owns memory, is in use across this `wait`
+// error: = note: because this program has tasks: others run at a `wait`, and one can free or grow what `deep` owns, which would leave the view pointing at freed memory; use an index or a copy, or take the view after the `wait`
+// error: task_views.kl:148:26: error: a view of `name`, a top-level variable that owns memory, is in use across this `wait`
+// error: task_views.kl:153:5: error: a view of `act`, a top-level variable that owns memory, is in use across this call to `FnMut.call_mut`
+// error: = note: a function can free or grow what a top-level variable owns (it can use `act` too), which would leave the view pointing at freed memory; pass the function its own owner or a copy, use an index, or take the view after the call
+// error: task_views.kl:157:5: error: a view of `shape`, a top-level variable that owns memory, is in use across this call to `Shape.draw`
+// error: = note: a function can free or grow what a top-level variable owns (it can use `shape` too), which would leave the view pointing at freed memory; pass the function its own owner or a copy, use an index, or take the view after the call
+// error: task_views.kl:161:5: error: a view of `g`, a top-level variable that owns memory, is in use across this call to `slice.sort_by`
+// error: = help: call it on a local instead: `swap` `g` with a local `var`, call it there, and `swap` them back
+// error: task_views.kl:169:14: error: a view of `g`, a top-level variable that owns memory, is in use across this call to `iter`
+// error: task_views.kl:169:14: error: a view of `g`, a top-level variable that owns memory, is in use across this call to `Iterator.filter`
+// error: task_views.kl:179:9: error: a view of `g`, a top-level variable that owns memory, is in use across this `wait`
+// error: task_views.kl:186:5: error: a view of `g`, a top-level variable that owns memory, is in use across this `run`
+// error: = note: because this program has tasks: others run at a `run`, and one can free or grow what `g` owns, which would leave the view pointing at freed memory; use an index or a copy, or take the view after the `run`

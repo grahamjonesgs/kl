@@ -1,0 +1,137 @@
+// Tasks: `task NAME { ... }`, `run a, b;` and `run;` (TK2). Turns change places only at a wait, in the
+// order of `run`; `run` ends when all have; and a task runs from its beginning again.
+shared queue numbers: [4]i64;
+var count: i64 = 0;
+var flag = false;
+var log: String = [];
+
+trait Slow {
+    fn go(self) -> i64;
+}
+
+struct Nap {
+    n: i64,
+}
+
+impl Slow for Nap {
+    fn go(self) -> i64 {
+        wait self.n ms;
+        self.n
+    }
+}
+
+#[allow(all_zero_drop)]
+struct Loud {
+    name: str,
+}
+
+impl Drop for Loud {
+    fn drop(var self) {
+        print("drop ", self.name, "\n");
+    }
+}
+
+/// Each step's name, in the order they come.
+fn step(s: str) {
+    append(&log, s, " ");
+}
+
+task first {
+    step("a1");
+    wait until true;
+    step("a2");
+    wait 0 ms;
+    step("a3");
+}
+
+task second {
+    step("b1");
+    wait until count == 0;
+    step("b2");
+    flag = true;
+}
+
+task third {
+    wait until flag;
+    step("c1");
+}
+
+task producer {
+    for i in 0..6 {
+        numbers.push(i);
+        count += 1;
+        wait 5 ms;
+    }
+}
+
+task consumer {
+    var sum = 0;
+    while sum < 15 {
+        sum += wait numbers;
+    }
+    print("sum ", sum, "\n");
+    let l = wait numbers within 30 ms;
+    print("late ", l, "\n");
+}
+
+/// Waits in a method, a closure, through `dyn`, in a loop that ends early; what it owns is dropped.
+task deep {
+    let _l = Loud { name: "deep" };
+    let n = Nap { n: 2 };
+    let d: box dyn Slow = box Nap { n: 3 };
+    let f = |x: i64| -> i64 {
+        wait 1 ms;
+        x + n.go()
+    };
+    let r = f(1) + d.go();
+    print("deep ", r, "\n");
+    loop {
+        let m = Loud { name: "loop" };
+        wait until count > 3;
+        if m.name.len == 4 {
+            return;
+        }
+    }
+}
+
+/// The deadlines, not the order of `run`, decide.
+task late {
+    wait 40 ms;
+    step("late");
+}
+
+task soon {
+    wait 10 ms;
+    step("soon");
+}
+
+fn starts() {
+    run late, soon;
+}
+
+fn main() {
+    run first, second, third;
+    print(log, "\n");
+    run producer, consumer, deep;
+    print("count ", count, "\n");
+    log = [];
+    starts();
+    print(log, "\n");
+    // Again, from the beginning.
+    count = 0;
+    flag = false;
+    log = [];
+    run third, second;
+    print(log, "\n");
+}
+
+// targets: x86 baremetal
+// out: a1 b1 a2 b2 c1 a3 
+// out: deep 6
+// out: drop loop
+// out: drop deep
+// out: sum 15
+// out: late None
+// out: count 6
+// out: soon late 
+// out: b1 b2 c1 

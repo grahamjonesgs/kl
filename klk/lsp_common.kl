@@ -741,6 +741,9 @@ pub fn signature(a: *Analysis, f: i64) -> String {
         _ => "",
     };
     let uns = if s.unsafe_ { "unsafe " } else { "" };
+    if s.task {
+        return format(public, "task ", s.name);
+    }
     let test = if s.test { "test " } else { "" };
     // Milestone U: its own type parameters (a method's `impl`'s show in its types, `Stack<T>`).
     let ig = if s.impl_generics < s.generics.len { s.impl_generics } else { s.generics.len };

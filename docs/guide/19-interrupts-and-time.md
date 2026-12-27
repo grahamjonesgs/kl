@@ -992,6 +992,171 @@ Board.switches != 0`) polls.
 something again and again at even times use `every`: a loop with a `wait`
 in it takes the wait's time and its own work's.
 
+## Tasks: several things in turn
+
+Often a program has several jobs that mostly wait: blink a light, watch the
+switches, print now and then. A **task** is a job written as if it were the only
+one. Declare each at the top level, and start them with `run`:
+
+```kl targets=x86,baremetal
+shared queue readings: [8]i64;
+var finished = false;
+
+task measure {
+    for i in 1..4 {
+        wait 5 ms;
+        readings.push(i * 10);
+    }
+}
+
+task report {
+    for _ in 0..3 {
+        let r = wait readings;
+        print("reading ", r, "\n");
+    }
+    finished = true;
+}
+
+task goodbye {
+    wait until finished;
+    print("the last one is taken\n");
+}
+
+fn main() {
+    run measure, report, goodbye;
+    print("all have ended\n");
+}
+```
+```text output
+reading 10
+reading 20
+reading 30
+the last one is taken
+all have ended
+```
+
+`run a, b;` starts the tasks named; `run;` starts every task in the program.
+The line after it runs when all of them have ended. A task ends at its last line, or
+with `return`. (Most end never: `loop { ... }`.) A later `run` starts a task again
+from its first line. A task in another module that is `pub` is `run lights.blink;`.
+
+**Tasks take turns, and only at a `wait`.** One runs until it comes to a `wait`
+of any kind, in its own code or in a function it calls. Then the next goes on. So:
+
+- Between two waits nothing else changes your variables. `count += 1` in two
+  tasks needs no `shared` and no `critical`.
+- Across a `wait` everything may change. Look at a top-level variable again
+  after it, rather than at a copy from before.
+- **A task that never waits keeps the others from running.** In a long calculation
+  put a `wait 0 ms;` into the loop: it gives the others a turn.
+
+Handlers are another matter. An `every` still comes at any moment, so what it uses
+with a task is `shared`, as before. When every task waits, the program sleeps
+until a time is up or a handler has run.
+
+The waits are those you know: `wait 20 ms`, `wait until COND`,
+`wait QUEUE`, `wait change REG`, with `within` where they take it. In a program with
+tasks `wait until` may wait for an ordinary variable, as `finished` above: another
+task can change it. The first turn goes to the task named first.
+In `critical` and in a handler no other task runs, so a `wait until` there that only
+another task could end is an error, also if its condition calls a function.
+
+Tasks run on the PC and on the board without Linux. Programs for the board's Linux
+(`klausscpu-linux`) and for the Mac can't have them yet.
+
+What a `wait` may not cross is a view of something a top-level variable owns, as
+another task may free or grow it:
+
+```kl fail
+var names: [dyn]i64 = [];
+
+task reader {
+    let v = names[..];
+    wait 1 ms;
+    print(v[0], "\n");
+}
+
+task writer {
+    names.push(1);
+}
+
+fn main() {
+    run;
+}
+```
+```text error
+error: a view of `names`, a top-level variable that owns memory, is in use across this `wait`
+note: because this program has tasks: others run at a `wait`, and one can free or grow what `names` owns
+```
+
+Take the view after the `wait`, or keep an index. A task's own locals are its own: views
+of those are fine.
+
+`print("a ", wait q, " b\n")` prints its parts one by one, so another task's text may
+come between. Take the value first: `let x = wait q;`. The serial port's `uart.puts` sends its
+whole text before another task runs; two calls, or `uart.putc` for each letter, can have another
+task's text between them.
+
+### Their stacks, and what can go wrong
+
+Each task has its own stack: 64 KB on bare metal (as much as `main`), 256 KB elsewhere. One that
+overflows ends the program with a message:
+
+```text
+panic at main.kl:3:4: the task `greedy` overflowed its stack of 64 KB
+```
+
+On bare metal nothing in the hardware catches that, so in a program with tasks
+klc puts a short check at the start of each function that might need much stack. It costs 6
+to about 15 instructions a call. In the ordinary programs measured that was 0 to 8 % more
+instructions, and 20 to 60 % in ones that do little but call small functions. A small
+function that mostly returns at once can cost more still.
+Programs without tasks have no check.
+
+A handler runs on the stack of the task it interrupts, so its functions are checked too:
+the message then says `in an interrupt's handler`. C code you link in has no check of its
+own; there klc looks at the next `wait`, and an overflow by more than 4 KB can go unseen.
+Keep deep recursion in C out of tasks.
+
+If every task waits for something only another task could do, none can go on. The
+program says so and ends:
+
+```kl exit=101 targets=x86
+var a = false;
+var b = false;
+
+task one {
+    wait until a;
+    b = true;
+}
+
+task two {
+    wait until b;
+    a = true;
+}
+
+fn main() {
+    print("starting\n");
+    run;
+}
+```
+```text output
+starting
+```
+```text
+deadlock: every task is waiting, and nothing can wake one
+  task `one` at main.kl:5:5
+  task `two` at main.kl:10:5
+```
+
+- `run` belongs in `main`, or in a function `main` calls: not in a task, a handler or `critical`.
+- In `critical` and in handlers no other task gets a turn, so a wait for one there is an error.
+- A task takes no arguments and gives nothing back. Two tasks alike can each call one function
+  with their own arguments.
+- A panic in a task ends the whole program; the message ends with ``in task `NAME` ``.
+- A C function that calls back into Kl may come to a `wait` there: that is fine in a task, as long as
+  the C code can bear being left in the middle and entered again by another task.
+
 ## interrupt: bare metal only
 
 On bare metal a program can have an `interrupt` handler for each of

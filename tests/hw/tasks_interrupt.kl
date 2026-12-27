@@ -1,0 +1,45 @@
+// Tasks and an `interrupt` handler of the timer on bare metal (TK2), the handler on a task's stack.
+use board;
+
+shared var ticks: u32 = 0;
+shared queue tens: [8]u32;
+var rounds: i64 = 0;
+
+interrupt Timer.tick {
+    ticks += 1;
+    if ticks % 10 == 0 { tens.push(ticks); }
+}
+
+fn deep(n: i64) -> i64 {
+    if n == 0 { return 0; }
+    1 + deep(n - 1)
+}
+
+task works {
+    while rounds < 200 {
+        rounds += 1;
+        assert_eq(deep(100), 100);
+        wait 0 ms;
+    }
+}
+
+task takes {
+    var sum: u32 = 0;
+    for _ in 0..3 {
+        sum += wait tens;
+    }
+    print("sum ", sum, "\n");
+    wait until ticks >= 40;
+    Timer.mask.timer = 0;
+}
+
+fn main() {
+    Timer.period = 20_000;
+    Timer.mask.timer = 1;
+    run;
+    print("rounds ", rounds, "\n");
+}
+
+// targets: baremetal
+// out: sum 60
+// out: rounds 200

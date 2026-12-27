@@ -150,6 +150,8 @@ pub struct FnSig {
     pub variadic: bool,
     pub method: Option<MethodSig>,
     pub test: bool,
+    /// A task (`task NAME { .. }`): only `run` starts it.
+    pub task: bool,
     pub generics: [dyn]i64,
     pub impl_generics: i64,
     pub trait_fn: Option<TraitFn>,
@@ -433,6 +435,8 @@ pub struct Names {
     /// declares another.
     pub no_lt_help: bool,
     pub lt_taken: [dyn]String,
+    /// Does the program declare a task? Then every `wait` lets other code run.
+    pub tasks: bool,
     pub pending_mixed: [dyn]PendMixed,
     pub expansion_edges: [dyn]Edge,
     /// `dyn_pending`: the dyn types written before the traits' headers
@@ -760,6 +764,7 @@ pub fn new_names(tree: Ast, sy: Syms, m: Module, mods: Modules, opts: CheckOptio
         lt_leaves: collections.HashMap.new(),
         no_lt_help: false,
         lt_taken: [],
+        tasks: false,
         pending_mixed: [],
         expansion_edges: [],
         dyn_pending: [],
@@ -1336,6 +1341,7 @@ impl Names {
             let label = format("fnsig ", n);
             let generics = self.declare_params(f.generics, ParamOf.Func(id), None, label[..], diags);
             self.func_ids.insert(f.name.name, id);
+            self.tasks = self.tasks || f.task.is_some();
             var names: [dyn]String = [];
             for j in 0..f.params.len {
                 let p = self.tree.params[self.tree.ids[f.params.start + j]];
@@ -1352,6 +1358,7 @@ impl Names {
                 variadic: f.variadic.is_some(),
                 method: None,
                 test: f.test.is_some(),
+                task: f.task.is_some(),
                 generics: generics,
                 impl_generics: 0,
                 trait_fn: None,
@@ -1476,6 +1483,7 @@ impl Names {
             variadic: false,
             method: Some(MethodSig { owner: o, name: name, recv: recv, public: f.public }),
             test: false,
+            task: false,
             generics: generics,
             impl_generics: impl_generics,
             trait_fn: None,
@@ -5170,6 +5178,7 @@ impl Names {
             variadic: false,
             method: None,
             test: false,
+            task: false,
             generics: generics,
             impl_generics: k,
             trait_fn: Some(TraitFn.Decl(tid, idx)),
@@ -5245,6 +5254,7 @@ impl Names {
             variadic: false,
             method: None,
             test: false,
+            task: false,
             generics: generics,
             impl_generics: k,
             trait_fn: Some(TraitFn.Impl(idx, -1)),

@@ -1,0 +1,8 @@
+//! A module with a task.
+var n: i64 = 0;
+
+pub task led {
+    n += 1;
+    wait 1 ms;
+    print("led ", n, "\n");
+}

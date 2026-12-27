@@ -378,7 +378,7 @@ pub fn index_lines(o: *String, ix: *const Index, fin: *const Tys) {
             }
             None => append(o, "None"),
         }
-        append(o, " test ", f.test, " variadic ", f.variadic, " generics ");
+        append(o, " test ", f.test, if f.task { " task" } else { "" }, " variadic ", f.variadic, " generics ");
         usizes(o, f.generics[..]);
         append(o, " impl_generics ", f.impl_generics, " trait_fn ");
         match f.trait_fn {

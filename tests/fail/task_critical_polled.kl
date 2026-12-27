@@ -1,0 +1,82 @@
+// `wait until` in `critical` or a handler whose condition calls a function: an error if nothing it runs
+// reads what can change there, such as a register (TK2, review M2 and MINOR 3).
+use board;
+
+var flag = false;
+var n: i64 = 0;
+shared var ok = false;
+var list: [dyn]i64 = [];
+
+fn plain() -> bool {
+    flag
+}
+
+fn deeper() -> bool {
+    !plain() && list.len > 0
+}
+
+fn register() -> bool {
+    Board.switches == 0
+}
+
+fn counts() -> bool {
+    n += 1;
+    n > 3
+}
+
+fn waits() {
+    wait until deeper();
+}
+
+struct D {
+    x: i64,
+}
+
+impl Drop for D {
+    fn drop(var self) {
+        wait until n > self.x;
+    }
+}
+
+fn shared_one() -> bool {
+    ok
+}
+
+every 5 ms {
+    wait until shared_one();
+}
+
+task a {
+    // These can end: a register, and a condition that changes something itself.
+    critical { wait until register(); }
+    critical { wait until counts(); }
+    // (What a function value runs isn't known.)
+    let f = plain;
+    critical { wait until f(); }
+    // These can't.
+    critical { wait until plain(); }
+    critical { waits(); }
+    critical {
+        let d = D { x: 1 };
+        n += d.x;
+    }
+    wait until plain();
+}
+
+task b {
+    flag = true;
+    list.push(1);
+}
+
+fn main() {
+    run;
+    // `main`'s own, after its tasks.
+    critical { wait until plain(); }
+}
+
+// error: task_critical_polled.kl:28:5: error: this `wait until` can never end: it runs inside `critical`, where interrupts are off
+// error: = note: only another task or a handler can end the wait: its condition reads nothing else that can change, such as a register
+// error: task_critical_polled.kl:37:9: error: this `wait until` can never end: it runs inside `critical`, where interrupts are off
+// error: task_critical_polled.kl:46:5: error: this `wait until` can never end: it runs in the `every` handler, with interrupts off
+// error: task_critical_polled.kl:57:16: error: this `wait until` can never end: it runs inside `critical`, where interrupts are off
+// error: task_critical_polled.kl:74:16: error: this `wait until` can never end: it runs inside `critical`, where interrupts are off

@@ -2049,6 +2049,10 @@ impl Bd {
     }
 }
 
+/// The name of an `Ev.Call` that is a `wait` in a program with tasks, and of one that is a `run`:
+/// other tasks run at it.
+pub let WAIT_CALL: str = "$wait";
+pub let RUN_CALL: str = "$run";
 /// The start of an `Ev.Call`'s name that is an automatic drop running a
 /// user `Drop` (milestone A): the message says so.
 pub let DROP_CALL: str = "\x01";
@@ -6303,7 +6307,18 @@ fn ek_unary(b: *Bd, e: i64, fl: i64) -> i64 {
         ExprKind.Unary(_, x) => b.unary_arm(e, x),
         ExprKind.Cast(x) => b.unary_arm(e, x),
         ExprKind.IrqRestore(x) => b.unary_arm(e, x),
-        ExprKind.WaitTime(x, _) => b.unary_arm(e, x),
+        ExprKind.WaitTime(x, _) => {
+            let r = b.unary_arm(e, x);
+            b.lets_run(WAIT_CALL, b.espan(e));
+            r
+        }
+        ExprKind.Run(xs) => {
+            for y in b.p.hir.items(xs) {
+                b.expr(y, false);
+            }
+            b.lets_run(RUN_CALL, b.espan(e));
+            NONE
+        }
         ExprKind.RegWrite(_, x) => b.unary_arm(e, x),
         ExprKind.RegCompound(_, _, x) => b.unary_arm(e, x),
         _ => FALL,
@@ -6921,6 +6936,7 @@ fn ek_regwait(b: *Bd, e: i64, fl: i64) -> i64 {
             }
             if let Some(t) = b.p.hir.waits[w].within {
                 b.expr(t, false);
+                b.lets_run(WAIT_CALL, b.espan(e));
                 let els = b.new_block();
                 let join = b.new_block();
                 b.branch2(els, join);
@@ -6928,6 +6944,8 @@ fn ek_regwait(b: *Bd, e: i64, fl: i64) -> i64 {
                 b.block(b.p.hir.waits[w].within_block, false);
                 b.goto(join);
                 b.cur = join;
+            } else {
+                b.lets_run(WAIT_CALL, b.espan(e));
             }
             NONE
         }
@@ -7075,19 +7093,29 @@ fn ek_loops(b: *Bd, e: i64, fl: i64) -> i64 {
         }
         ExprKind.ForEach(id, seq, body) => b.for_each(id, seq, body),
         ExprKind.ForEachRef(id, seq, body, w) => b.for_each_ref(id, seq, body, w),
-        ExprKind.WaitShared(x) => b.wait_loop(x, true),
-        ExprKind.WaitPoll(x) => b.wait_loop(x, false),
+        ExprKind.WaitShared(x) => b.wait_loop(x, true, b.espan(e)),
+        ExprKind.WaitPoll(x) => b.wait_loop(x, false, b.espan(e)),
         _ => FALL,
     }
 }
 
 impl Bd {
+    /// Other tasks run here, if the program has any: like a call of a function that may do anything to
+    /// the top-level variables.
+    fn lets_run(var self, name: str, span: Span) {
+        if self.p.tasks && self.cur >= 0 {
+            let s = self.sid(format(name));
+            self.emit(Ev.Call(span, s));
+        }
+    }
+
     /// `held`: is it tested with no handler able to come in (`WaitShared`)?
-    fn wait_loop(var self, x: i64, held: bool) -> i64 {
+    fn wait_loop(var self, x: i64, held: bool, wspan: Span) -> i64 {
         let head = self.new_block();
         let exit = self.new_block();
         self.goto(head);
         self.cur = head;
+        self.lets_run(WAIT_CALL, wspan);
         self.push_frame(FK_TEMP + DA_COND);
         self.expr(x, false);
         self.pop_frame();
@@ -10000,6 +10028,7 @@ fn ek_index(k: ExprKind) -> i64 {
         ExprKind.Cast(_) => EK_UNARY,
         ExprKind.IrqRestore(_) => EK_UNARY,
         ExprKind.WaitTime(_, _) => EK_UNARY,
+        ExprKind.Run(_) => EK_UNARY,
         ExprKind.RegWrite(_, _) => EK_UNARY,
         ExprKind.RegCompound(_, _, _) => EK_UNARY,
         ExprKind.Binary(_, _, _) => EK_BINARY,

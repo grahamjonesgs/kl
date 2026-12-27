@@ -734,6 +734,69 @@ struct Tag {
 }
 
 /// The current function's state.
+/// Does each function check the task's stack, in a program with tasks on bare metal? The one switch.
+let STACK_CHECK: bool = true;
+/// The most stack a function without the check may use, with what it calls.
+let SMALL_STACK: i64 = 512;
+/// A task's stack, in bytes: bare metal (`main` has as much), and elsewhere (memory is used as it is
+/// touched).
+let TASK_STACK_BARE: i64 = 69632;
+let TASK_STACK_HOSTED: i64 = 262144;
+
+/// What a line of a function's IR calls.
+enum Called<'a> {
+    Nothing,
+    Fn(str<'a>),
+    /// Anything: a function value, C code, a drop.
+    Unknown,
+}
+
+/// (klc's runtime and LLVM's functions count as nothing: the runtime's own reserve is for them.)
+fn called(line: str) -> Called {
+    let Some(c) = text.find(line, "call ") else { return Called.Nothing };
+    let rest = line[c + 5..];
+    if text.contains(rest, "asm ") {
+        return Called.Nothing;
+    }
+    let Some(p) = text.find(rest, "(") else { return Called.Unknown };
+    var s = p;
+    while s > 0 && rest[s - 1] != ' ' {
+        s -= 1;
+    }
+    let f = rest[s..p];
+    if text.starts_with(f, "@kl_") || text.starts_with(f, "@llvm.") || f == "@memcmp" {
+        return Called.Nothing;
+    }
+    if f.len > 1 && f[0] == '@' && !text.starts_with(f, "@kl.") {
+        return Called.Fn(f[1..]);
+    }
+    Called.Unknown
+}
+
+/// The bytes a function's `alloca`s take, or -1 for a type whose size isn't in its name.
+fn stack_need(allocas: str) -> i64 {
+    var n = 0;
+    var at = 0;
+    while at < allocas.len {
+        var e = at;
+        while e < allocas.len && allocas[e] != '\n' {
+            e += 1;
+        }
+        let line = allocas[at..e];
+        at = e + 1;
+        let Some(a) = text.find(line, " = alloca ") else { continue };
+        let ty = line[a + 10..];
+        if ty == "ptr" || ty == "double" || ty == "{ ptr, i64 }" {
+            n += 16;
+        } else if ty.len >= 2 && ty[0] == 'i' && ty[1] >= '0' && ty[1] <= '9' && !text.contains(ty, " ") {
+            n += 8;
+        } else {
+            return -1;
+        }
+    }
+    n
+}
+
 struct Fl {
     fid: i64,
     allocas: String,
@@ -917,14 +980,135 @@ struct Lw {
     f: Fl,
     /// The module's IR as it is made (SH4-4): the spill file's state.
     ir: Ir,
+    /// The tasks whose records are made, and how many `run`s are.
+    task_recs: collections.StrSet,
+    task_runs: i64,
+    /// A program with tasks on bare metal: each function lowered that needs no stack check, by its
+    /// symbol, with the stack it may use (`checked_fn`).
+    small: collections.StrMap<i64>,
     /// A checked build (`--checked`).
     checked: bool,
+    /// `Codegen.whole`.
+    whole: bool,
     /// Debug information (`-g`), `di` its nodes.
     debug: bool,
     di: debuginfo.Di,
 }
 
 impl Lw {
+    // ---- a program with tasks: their stacks -----------------------------------------
+
+    /// The start of function `id` (its body `bt`) in a program with tasks on bare metal, which has no
+    /// guard page: is there stack left? SP is below the whole frame already, and nothing is written
+    /// to it yet but saved registers and, at -O0, a word or two of arguments that came on the stack
+    /// (`stack_check`), so a frame of any size is caught.
+    ///
+    /// Not in a function that is sure to need little (`SMALL_STACK` at most, what it calls
+    /// included): one that calls only the runtime and functions like itself, lowered before it. For those
+    /// the runtime keeps room below its limit (klrt.c `TASK_RESERVE`).
+    fn checked_fn(var self, id: i64, bt: str) -> String {
+        var need = stack_need(self.f.allocas[..]);
+        if need >= 0 {
+            // (Each value may have a slot too, at -O0.)
+            need += 8 * self.f.tmp + 128;
+            var at = 0;
+            while at < bt.len && need >= 0 && need <= SMALL_STACK {
+                var e = at;
+                while e < bt.len && bt[e] != '\n' {
+                    e += 1;
+                }
+                need = match called(bt[at..e]) {
+                    Called.Nothing => need,
+                    Called.Unknown => -1,
+                    Called.Fn(sym) => match self.small.get(sym) {
+                        Some(k) => need + *k,
+                        None => -1,
+                    },
+                };
+                at = e + 1;
+            }
+        }
+        if need >= 0 && need <= SMALL_STACK {
+            self.small.insert(func_sym(&self.p.funcs[id])[..], need);
+            return [];
+        }
+        let loc = self.loc(self.p.funcs[id].span);
+        self.stack_check(loc[..])
+    }
+
+    fn stack_check(var self, loc: str) -> String {
+        self.need_decl("@kl_stack_limit = external global i64");
+        self.need_decl("@kl_task_back = external global i64");
+        self.need_decl("declare void @kl_stack_overflow(ptr) #1");
+        if self.whole {
+            // At -O0 LLVM would keep the arguments at the frame's end before a check in several steps, and so
+            // write before it; it also needs 6 instructions this way, not 9. (Arguments that come on the
+            // stack are still copied into the new frame first, a word or two.)
+            // (`leapc` of 0 would give its own address, for it adds to the PC.)
+            let at = if loc == "null" { "setr r0, $1" } else { "leapc r0, $1" };
+            return format("  %kl.limit = load i64, ptr @kl_stack_limit\n  call void asm sideeffect \"getsp r12\\0Asubr r12, r12, $0\\0Acmprvw r12, -1\\0Ajmpgtrel .Lkl_room${:uid}\\0Aleapc r12, kl_task_back\\0Aldidx64 r12, r12, 0\\0Asetsp r12\\0A", at, "\\0Acallrel kl_stack_overflow\\0A.Lkl_room${:uid}:\", \"r,i,~{r12},~{flags}\"(i64 %kl.limit, ptr ", loc, ") nounwind\n");
+        }
+        // (The limit is the same all through one call of a function, which stays on its stack: so LLVM
+        // drops the checks of the functions it has put into this one.)
+        // (The sign of the difference in SP's 32 bits: a large frame of a stack near address 0 wraps round.)
+        // (The message is made on `main`'s stack: a frame larger than what is left has moved SP over other
+        // memory, the program itself perhaps.)
+        format("  %kl.tsp = call i64 asm \"getsp $0\", \"=r\"() nounwind memory(none)\n  %kl.limit = load i64, ptr @kl_stack_limit, !invariant.load !{}\n  %kl.left = sub i64 %kl.tsp, %kl.limit\n  %kl.left32 = trunc i64 %kl.left to i32\n  %kl.over = icmp slt i32 %kl.left32, 0\n  br i1 %kl.over, label %kl.overflow, label %kl.start, !prof !{!\"branch_weights\", i32 1, i32 1000000}\nkl.overflow:\n  %kl.back = load i64, ptr @kl_task_back\n  call void asm sideeffect \"setsp $0\", \"r\"(i64 %kl.back)\n  call void @kl_stack_overflow(ptr ", loc, ")\n  unreachable\nkl.start:\n")
+    }
+
+    /// The same check in each of klc's own functions (`helpers`: drops, clones and comparisons, which
+    /// call themselves for a nested value).
+    fn checked_helpers(var self, h: str) -> String {
+        let c = self.stack_check("null");
+        var out: String = [];
+        var at = 0;
+        while at < h.len {
+            var e = at;
+            while e < h.len && h[e] != '\n' {
+                e += 1;
+            }
+            let line = h[at..e];
+            if line == "entry:" {
+                append(&out, line, "\n");
+                // (The allocations stay first.)
+                at = e + 1;
+                while at < h.len {
+                    e = at;
+                    while e < h.len && h[e] != '\n' {
+                        e += 1;
+                    }
+                    if !text.contains(h[at..e], " = alloca ") {
+                        break;
+                    }
+                    append(&out, h[at..e], "\n");
+                    at = e + 1;
+                }
+                append(&out, c);
+                continue;
+            }
+            // (`entry` ends at the check: a `phi` comes from `kl.start`.)
+            if !self.whole && text.contains(line, "%entry") {
+                var i = 0;
+                while i < line.len {
+                    if text.starts_with(line[i..], "%entry") {
+                        append(&out, "%kl.start");
+                        i += 6;
+                    } else {
+                        out.push(line[i]);
+                        i += 1;
+                    }
+                }
+            } else {
+                append(&out, line);
+            }
+            if e < h.len {
+                append(&out, "\n");
+            }
+            at = e + 1;
+        }
+        out
+    }
+
     fn need_decl(var self, d: str) {
         for i in 0..self.decls.len {
             if self.decls[i] == d {
@@ -1451,14 +1635,17 @@ pub struct Codegen {
     pub checked: bool,
     pub debug: bool,
     pub dir: String,
+    /// -O0: the stack check is one instruction to LLVM (`stack_check`).
+    pub whole: bool,
 }
 
 /// Neither (what every build without `--checked` or `-g` gets).
 pub fn plain() -> Codegen {
-    Codegen { checked: false, debug: false, dir: [] }
+    Codegen { checked: false, debug: false, dir: [], whole: false }
 }
 
 pub fn lower_ir(p: Program, src: Source, target: str, mmio: str, test: bool, file: spill.File, cg: Codegen) -> Ir {
+    let tasks = p.tasks;
     var lw = Lw {
         o: Outlined {
             st_assign: Lw.st_assign,
@@ -1513,8 +1700,12 @@ pub fn lower_ir(p: Program, src: Source, target: str, mmio: str, test: bool, fil
         enum_names: [],
         memcmp_sizes: [],
         f: fl_new(-1),
-        ir: Ir { head: [], globals: [], mid: [], funcs: [], fruns: [], tail: [], file: file, err: [], double: false, atomics: false, pre: false, trie: Trie.new(), found: [] },
+        ir: Ir { head: [], globals: [], mid: [], funcs: [], fruns: [], tail: [], file: file, err: [], double: false, atomics: false, pre: false, trie: Trie.new(), found: [], tasks: tasks },
+        task_recs: collections.StrSet.new(),
+        task_runs: 0,
+        small: collections.StrMap.new(),
         checked: cg.checked,
+        whole: cg.whole,
         debug: cg.debug,
         di: debuginfo.Di.new(cg.dir[..]),
     };
@@ -1577,6 +1768,8 @@ pub struct Ir {
     err: String,
     double: bool,
     atomics: bool,
+    /// Does the program declare a task? (build.kl: klrt.c's KL_TASKS part.)
+    pub tasks: bool,
     /// The lazy types' scan done on each run as it is spilled (SHM3,
     /// `Lw.lazy_heads`), so the spill file is never read back for it:
     /// `pre` on, the trie of the lazy names (by their `TyHead` index) and
@@ -1956,7 +2149,12 @@ impl Lw {
             }
             self.function(id);
             let bt = self.body_text();
-            append(&funcs, self.f.allocas, bt, "}\n\n");
+            append(&funcs, self.f.allocas);
+            if STACK_CHECK && self.p.tasks && self.baremetal {
+                let c = self.checked_fn(id, bt[..]);
+                append(&funcs, c);
+            }
+            append(&funcs, bt, "}\n\n");
             self.f = fl_new(-1);
             if funcs.len >= SPILL_PIECE {
                 self.ir.spill_piece(&funcs);
@@ -1967,6 +2165,10 @@ impl Lw {
         }
         self.ir.spill_piece(&funcs);
         self.helper_bodies();
+        if STACK_CHECK && self.p.tasks && self.baremetal {
+            let h = take(&self.helpers);
+            self.helpers = self.checked_helpers(h[..]);
+        }
         // (The rest of the globals: the spill file's, then scanned with
         // the functions' text, `scan_funcs`; `self.globals` is then empty.)
         self.ir.spill_globals(&self.globals);
@@ -2210,7 +2412,11 @@ impl Lw {
     /// in a checked build, `#2`. On macOS a function that calls another keeps the frame pointer, as
     /// Apple's ABI asks (LLVM doesn't take it from the triple): backtraces and profilers follow it.
     fn attr_groups(self) -> String {
-        let fp = if self.macos { " \"frame-pointer\"=\"non-leaf\"" } else { "" };
+        let fp0 = if self.macos { " \"frame-pointer\"=\"non-leaf\"" } else { "" };
+        // With tasks, a frame touches each of its pages on the way down, so that it can't step over the
+        // guard below a task's stack. (KlaussCPU's back end can't; bare metal has `stack_check`.)
+        let probe = self.p.tasks && (text.starts_with(self.target[..], "x86_64") || text.starts_with(self.target[..], "arm64"));
+        let fp = format(fp0, if probe { " \"probe-stack\"=\"inline-asm\"" } else { "" });
         var out = format("attributes #0 = { nounwind", fp, " }\nattributes #1 = { noreturn nounwind", fp, " }\n");
         if self.checked {
             append(&out, "attributes #2 = { noinline nounwind", fp, " }\n");
@@ -3076,15 +3282,39 @@ impl Lw {
             self.set_live(f.param_drops[i].local, true);
             self.scope_drop(f.param_drops[i], f.end);
         }
+        // The library's `uart.puts` sends its text in one piece: others have their turn before it, and
+        // its waits don't let them run.
+        let whole = self.p.tasks && f.name == "uart.puts" && self.in_lib(f.span.lo);
+        if whole {
+            self.task_turn(f.span);
+            self.need_decl("declare void @kl_task_hold() #0");
+            self.emit("call void @kl_task_hold()");
+        }
         let v = self.block(f.body);
         if !self.f.terminated {
             // Falling off the end: at the closing brace.
             self.set_loc(f.end);
+            if whole {
+                self.need_decl("declare void @kl_task_release() #0");
+                self.emit("call void @kl_task_release()");
+            }
             let bt = self.p.hir.blocks[f.body].ty;
             self.ret(bt, v, None);
         }
         append(&header, self.f.allocas);
         self.f.allocas = header;
+    }
+
+    /// Is the text at `at` a library's of klc's own?
+    fn in_lib(self, at: u32) -> bool {
+        var k = self.src.files.len - 1;
+        while k >= 0 {
+            if self.src.files[k].base <= at as i64 {
+                return k < self.p.texts_lib.len && self.p.texts_lib[k];
+            }
+            k -= 1;
+        }
+        false
     }
 
     /// `ret`.
@@ -4080,7 +4310,7 @@ impl Lw {
             ExprKind.Local(_) => self.ex_local(id),
             ExprKind.Global(_) => self.ex_global(id),
             ExprKind.IrqDisable | ExprKind.IrqRestore(_) => self.ex_irq(id),
-            ExprKind.WaitShared(_) | ExprKind.WaitPoll(_) | ExprKind.WaitTime(_, _) | ExprKind.RegWait(_) => self.ex_wait(id),
+            ExprKind.WaitShared(_) | ExprKind.WaitPoll(_) | ExprKind.WaitTime(_, _) | ExprKind.Run(_) | ExprKind.RegWait(_) => self.ex_wait(id),
             ExprKind.RegRead(_) | ExprKind.RegWrite(_, _) | ExprKind.RegCompound(_, _, _) => self.ex_reg(id),
             ExprKind.Atomic(_, _, _, _) => self.ex_atomic(id),
             ExprKind.StructLit(_, _) => self.ex_struct_lit(id),
@@ -4655,9 +4885,10 @@ impl Lw {
             self.mock_at(e.span);
         }
         match e.kind {
-            ExprKind.WaitShared(c) => self.wait_shared(c),
-            ExprKind.WaitPoll(c) => self.wait_poll(c),
+            ExprKind.WaitShared(c) => self.wait_shared(c, e.span),
+            ExprKind.WaitPoll(c) => self.wait_poll(c, e.span),
             ExprKind.WaitTime(t, scale) => self.wait_time(t, scale),
+            ExprKind.Run(_) => self.run_tasks(id),
             ExprKind.RegWait(w) => {
                 let f = self.o.reg_wait;
                 f(self, w, e.ty, e.span)
@@ -4670,7 +4901,9 @@ impl Lw {
     /// the condition is false, sleep until an interrupt is pending (it
     /// wakes the CPU but isn't taken while they're off), then turn them on
     /// so it is taken, and test again.
-    fn wait_shared(var self, c: i64) -> Val {
+    /// (In a program with tasks: first the others get a turn, and the sleep lets them run.)
+    fn wait_shared(var self, c: i64, span: Span) -> Val {
+        self.task_turn(span);
         let head = self.new_label("wait.test");
         let sleep = self.new_label("wait.sleep");
         let done = self.new_label("wait.done");
@@ -4685,9 +4918,14 @@ impl Lw {
         self.cond_br(cv[..], done[..], sleep[..]);
         self.start(sleep[..]);
         self.line();
-        append(&self.f.body, "call void @kl_irq_wait(i64 ", tok, ")\n");
-        self.line();
-        append(&self.f.body, "call void @kl_irq_restore(i64 ", tok, ")\n");
+        if self.p.tasks {
+            self.need_decl("declare void @kl_task_sleep(i64) #0");
+            append(&self.f.body, "call void @kl_task_sleep(i64 ", tok, ")\n");
+        } else {
+            append(&self.f.body, "call void @kl_irq_wait(i64 ", tok, ")\n");
+            self.line();
+            append(&self.f.body, "call void @kl_irq_restore(i64 ", tok, ")\n");
+        }
         let _ = self.br(head[..]);
         self.start(done[..]);
         self.line();
@@ -4712,7 +4950,8 @@ impl Lw {
 
     /// `wait until` polling (`while !cond {}`), the C globals in the
     /// condition read volatile.
-    fn wait_poll(var self, c: i64) -> Val {
+    fn wait_poll(var self, c: i64, span: Span) -> Val {
+        self.task_turn(span);
         let head = self.new_label("wait.poll");
         let end = self.new_label("wait.done");
         self.start(head[..]);
@@ -4721,16 +4960,74 @@ impl Lw {
         let cv = self.expr(c).s();
         self.pop_frame(Some(self.p.hir.exprs[c].span));
         self.f.c_volatile = false;
-        if self.test && self.p.on_mock() {
+        if self.p.tasks || (self.test && self.p.on_mock()) {
             let more = self.new_label("wait.more");
             self.cond_br(cv[..], end[..], more[..]);
             self.start(more[..]);
-            self.mock_poll(self.p.hir.exprs[c].span);
+            if self.p.tasks {
+                self.need_decl("declare void @kl_task_poll() #0");
+                self.line();
+                append(&self.f.body, "call void @kl_task_poll()\n");
+            }
+            if self.test && self.p.on_mock() {
+                self.mock_poll(self.p.hir.exprs[c].span);
+            }
             let _ = self.br(head[..]);
         } else {
             self.cond_br(cv[..], end[..], head[..]);
         }
         self.start(end[..]);
+        Val.None
+    }
+
+    /// In a program with tasks: the other tasks' turn, before a wait's condition is tested (in the
+    /// runtime: nothing outside a task, in a handler and in `critical`).
+    fn task_turn(var self, span: Span) {
+        if !self.p.tasks {
+            return;
+        }
+        let loc = self.loc(span);
+        self.need_decl("declare void @kl_task_turn(ptr) #0");
+        self.line();
+        append(&self.f.body, "call void @kl_task_turn(ptr ", loc, ")\n");
+    }
+
+    /// `run a, b;`: the runtime's `kl_task_run(the tasks' records, how many, has the program handlers,
+    /// where)`. A record (klrt.c `struct kl_task`): the task's function, name and stack, and room
+    /// for the runtime's own.
+    fn run_tasks(var self, id: i64) -> Val {
+        let e = self.x(id);
+        let ExprKind.Run(xs) = e.kind else { return Val.None };
+        var list: String = [];
+        var n = 0;
+        for x in self.p.hir.items(xs) {
+            let ExprKind.FuncRef(f, _) = self.x(x).kind else { continue };
+            if n > 0 {
+                append(&list, ", ");
+            }
+            append(&list, "ptr @kl.task.", f);
+            n += 1;
+            if !self.task_recs.insert(format(f)[..]) {
+                continue;
+            }
+            let name = hir.shown_msg(self.p.funcs[f].name[..]);
+            let nb = self.bytes(name[..]);
+            var stack = format("null");
+            var size = TASK_STACK_HOSTED;
+            if self.baremetal {
+                size = TASK_STACK_BARE;
+                stack = format("@kl.stack.", f);
+                append(&self.globals, stack, " = internal global [", size, " x i8] zeroinitializer, align 16\n");
+            }
+            append(&self.globals, "@kl.task.", f, " = internal global { ptr, ptr, i64, ptr, i64, [8 x i64] } { ptr @", func_sym(&self.p.funcs[f]), ", ptr ", nb, ", i64 ", name.len, ", ptr ", stack, ", i64 ", size, ", [8 x i64] zeroinitializer }\n");
+        }
+        let arr = format("@kl.run.", self.task_runs);
+        self.task_runs += 1;
+        append(&self.globals, arr, " = private unnamed_addr constant [", n, " x ptr] [", list, "]\n");
+        let loc = self.loc(e.span);
+        self.need_decl("declare void @kl_task_run(ptr, i64, i64, ptr) #0");
+        self.line();
+        append(&self.f.body, "call void @kl_task_run(ptr ", arr, ", i64 ", n, ", i64 ", if self.p.handlers.len > 0 { 1 } else { 0 }, ", ptr ", loc, ")\n");
         Val.None
     }
 

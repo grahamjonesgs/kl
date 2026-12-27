@@ -713,6 +713,15 @@ fn signatures(g: *Names, rs: *[dyn]FnRegions, dl: *const DeclLts, later: *[dyn]L
         if let Some(at) = f.test {
             test_signature(g, f, at, ret, diags);
         }
+        if let Some(at) = f.task {
+            let tname = format(g.sy.text(f.name.name));
+            if bare(tname[..]) == "main" {
+                diags.push(Diag.error(f.name.span, format("`main` can't be a task")).help(format("`main` starts the tasks, with `run;`")));
+            }
+            if g.opts.c_library {
+                diags.push(Diag.error(at, format("a library for C can't have tasks")).note(None, format("a task runs while `main` is in `run`, and a library has no `main`")));
+            }
+        }
         g.funcs[id].params = params;
         g.funcs[id].ret = ret;
     }

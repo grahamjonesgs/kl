@@ -2980,6 +2980,17 @@ fn main() {
             jobs.push(("checked/paths.kl -O2 bare metal: every checked access path".into(), Box::new(move || checked_paths("-O2", true))));
         }
     }
+    if filter.as_ref().is_none_or(|f| "tail/task_tail_calls.kl".contains(f.as_str())) {
+        // Calls that LLVM makes jumps, at -O2 and unchecked only.
+        let p = repo().join("tests/tail/task_tail_calls.kl");
+        let (q, d) = (p.clone(), out_dir.clone());
+        jobs.push(("tail/task_tail_calls.kl -O2".into(), Box::new(move || run_test(&q, &d, "-O2", Build::Plain))));
+        if baremetal {
+            let d = out_dir.join("baremetal");
+            std::fs::create_dir_all(&d).unwrap();
+            jobs.push(("tail/task_tail_calls.kl -O2 bare metal".into(), Box::new(move || baremetal_test(&p, &d, "-O2", false))));
+        }
+    }
     let debug_tools = debug::available();
     if debug_tools && filter.as_ref().is_none_or(|f| "debug".contains(f.as_str())) {
         // Debug information (-g): the IR verifies, the DWARF too, and lldb

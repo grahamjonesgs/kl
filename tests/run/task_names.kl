@@ -1,0 +1,21 @@
+// `task` and `run` stay ordinary names (TK2).
+struct task {
+    run: i64,
+}
+
+fn run(n: i64) -> i64 {
+    n + 1
+}
+
+fn main() {
+    let t = task { run: run(3) };
+    let task = 5;
+    print(task + t.run, "\n");
+    var run = run(1);
+    run += 1;
+    let _ = run;
+    print(run, "\n");
+}
+
+// out: 9
+// out: 3

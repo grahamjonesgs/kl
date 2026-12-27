@@ -1,0 +1,17 @@
+// Tasks of a module: `run blink.led;`, and `run;` starts every module's (TK2).
+use blink;
+
+task here {
+    wait 5 ms;
+    print("here\n");
+}
+
+fn main() {
+    run blink.led;
+    run;
+}
+
+// targets: x86 baremetal
+// out: led 1
+// out: led 2
+// out: here

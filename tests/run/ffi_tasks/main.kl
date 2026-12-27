@@ -1,0 +1,29 @@
+// Tasks and C (TK2): a task waits for a C global and for what a C function says, which nothing tells
+// about: they are looked at again and again, also when every task waits. Not a deadlock.
+extern var level: i32;
+extern let seen: i32;
+extern fn later(ms: i32);
+extern fn is_ready() -> i32;
+
+task globals {
+    wait until unsafe { level } >= 3;
+    print("level ", unsafe { level }, "\n");
+}
+
+task calls {
+    unsafe { later(5); }
+    wait until unsafe { is_ready() } != 0;
+    print("ready\n");
+    unsafe { level = 3; }
+}
+
+fn main() {
+    run;
+    print("looked ", unsafe { seen } > 1, "\n");
+}
+
+// c: later.c
+// targets: x86
+// out: ready
+// out: level 3
+// out: looked true

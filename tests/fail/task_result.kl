@@ -1,0 +1,10 @@
+// A task gives nothing back.
+task a -> i64 {
+    5
+}
+
+fn main() {
+    run a;
+}
+
+// error: task_result.kl:2:8: error: expected `{`, found `->`

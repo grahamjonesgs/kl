@@ -1,0 +1,12 @@
+// A library for C has no `main` that could wait for tasks (TK2).
+task adds {
+    wait 1 ms;
+}
+
+export fn work() -> i64 {
+    1
+}
+
+// flags: --lib
+// error: task_library.kl:2:1: error: a library for C can't have tasks
+// error: = note: a task runs while `main` is in `run`, and a library has no `main`

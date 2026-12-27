@@ -465,6 +465,8 @@ impl<'a> Ctx<'a> {
                     k = SYM_METHOD;
                 } else if f.test.is_some() {
                     name = format("test ", raw);
+                } else if f.task.is_some() {
+                    name = format("task ", raw);
                 } else {
                     name = format(raw);
                 }

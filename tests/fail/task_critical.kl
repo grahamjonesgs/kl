@@ -1,0 +1,18 @@
+// `wait until` in `critical` or a handler in a program with tasks: no other task runs there; a
+// register's change is another matter (TK2, M6).
+use board;
+
+var y: i64 = 0;
+
+task a {
+    critical { wait until Board.switches == 0; }
+    y = 1;
+    critical { wait until y == 2; }
+}
+
+fn main() {
+    run a;
+}
+
+// error: task_critical.kl:10:16: error: this `wait until` can never end: no other task runs inside `critical`
+// error: = note: only another task can change what it waits for, and tasks change places only outside `critical` and handlers

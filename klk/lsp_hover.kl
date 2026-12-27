@@ -407,6 +407,9 @@ fn describe_func(a: *Analysis, id: i64) -> String {
     if f.test {
         what = format(what, "\n\na test: `klc test` runs it");
     }
+    if f.task {
+        what = format(what, "\n\na task: `run;` starts it with the others, `run ", f.name, ";` alone");
+    }
     if let Some(m) = f.method {
         if m.recv.is_some() {
             what = format(what, "\n\nmethod of `", lsp_common.owner_name(a, m.owner), "`");

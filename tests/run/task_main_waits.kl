@@ -1,0 +1,18 @@
+// `main` waits after its tasks for what none can do any more (TK2).
+shared queue q: [4]i64;
+
+task a {
+    q.push(1);
+}
+
+fn main() {
+    run;
+    print("one ", wait q, "\n");
+    let two = wait q;
+    print("two ", two, "\n");
+}
+
+// targets: x86 baremetal
+// exit: 101
+// out: one 1
+// stderr: this `wait` can never end: no task runs now, and no handler is on

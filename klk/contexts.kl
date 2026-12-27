@@ -63,8 +63,9 @@ struct HeapUse {
     span: Span,
 }
 
-/// Which form a wait is: `wait until`, `wait q`, `wait q within ...` or `wait N ms`.
-enum WaitForm { Until, Queue, Within, Time }
+/// Which form a wait is: `wait until`, `wait q`, `wait q within ...`, `wait N ms`, or a
+/// `run`, which waits for its tasks.
+enum WaitForm { Until, Queue, Within, Time, Run }
 
 impl WaitForm {
     /// What a wait that nothing can end does.
@@ -655,7 +656,12 @@ fn expr(h: *const Hir, t: *Tys, c: *const Cx, x: *Facts, e: i64) {
             expr(h, t, c, x, v);
             hold(x, -1);
         }
-        ExprKind.WaitPoll(v) => expr(h, t, c, x, v),
+        ExprKind.WaitPoll(v) => {
+            if x.race.len > 0 {
+                x.race[0].polls.push(PollWait { span: span, cond: h.exprs[v].span, held: x.race[0].held > 0, quiet: false, id: v });
+            }
+            expr(h, t, c, x, v);
+        }
         ExprKind.WaitTime(v, _) => {
             x.waits.push(Wait { span: span, form: WaitForm.Time });
             expr(h, t, c, x, v);
@@ -792,6 +798,17 @@ fn expr(h: *const Hir, t: *Tys, c: *const Cx, x: *Facts, e: i64) {
             }
         }
         ExprKind.ArrayLit(xs) => exprs(h, t, c, x, xs),
+        ExprKind.Run(xs) => {
+            x.waits.push(Wait { span: span, form: WaitForm.Run });
+            if x.race.len > 0 {
+                for a in h.items(xs) {
+                    if let ExprKind.FuncRef(f, _) = h.exprs[a].kind {
+                        x.race[0].tasks.push(f);
+                    }
+                }
+            }
+            exprs(h, t, c, x, xs);
+        }
         ExprKind.Variant(_, _, xs) => exprs(h, t, c, x, xs),
         ExprKind.FloatOp(_, xs) => exprs(h, t, c, x, xs),
         ExprKind.Binary(_, l, r) => {
@@ -1031,7 +1048,19 @@ pub fn contexts(ck: *check.Ck) {
         fnames.push(fname_of(ck, f, fname0[f][..]));
     }
     var waits_reported: [dyn]u32 = [];
-    if hs == 0 {
+    if ck.g.tasks && (ck.opts.user_mode || ck.opts.macos) && !ck.diags.has_errors() {
+        var at: Option<Span> = None;
+        for f in 0..ck.g.funcs.len {
+            if ck.g.funcs[f].task && at.is_none() {
+                at = Some(ck.g.funcs[f].span);
+            }
+        }
+        if let Some(sp) = at {
+            let where = if ck.opts.macos { "arm64-macos" } else { "klausscpu-linux" };
+            ck.diags.push(Diag.error(sp, format("a program for ", where, " can't have tasks yet")).note(None, format("they run on x86_64-linux and on klausscpu-none, the board without Linux")));
+        }
+    }
+    if hs == 0 && !ck.g.tasks {
         for f in 0..n {
             if in_main[f] {
                 deadlock(ck, facts[..], &waits_reported, f, false, "the program has no interrupt handler or `every` to change it", None, fnames[f][..], has(exports[..], f));
@@ -1239,18 +1268,21 @@ fn first(facts: []const Facts, reach: []const bool, k: i64, write: bool) -> Opti
 fn deadlock(ck: *check.Ck, facts: []const Facts, done: *[dyn]u32, f: i64, off: bool, why: str, at: Option<Span>, fname: str, export: bool) {
     for w in facts[f].waits.iter() {
         let sp = &w.span;
-        if has_u32(done[..], sp.lo) || w.form == WaitForm.Time && !off {
+        if has_u32(done[..], sp.lo) || (w.form == WaitForm.Time || w.form == WaitForm.Run) && !off {
             continue;
         }
         done.push(sp.lo);
         var d = if w.form == WaitForm.Time {
             regcheck.time_wait(*sp, why)
+        } else if w.form == WaitForm.Run {
+            regcheck.run_here(*sp, why)
         } else if w.form != WaitForm.Until {
             Diag.error(*sp, format("this `wait` can ", w.form.can(), ": it waits for a handler's `push`, but ", why))
                 .note(None, format("`QUEUE.pop()` takes an event without waiting"))
         } else {
-            Diag.error(*sp, format("this `wait until` can never end: it waits for a `shared` variable, but ", why))
-                .note(None, format("only an interrupt handler (or `every`) can change the variable, and none can run there"))
+            let what = if ck.g.tasks { "another task or a handler" } else { "a `shared` variable" };
+            Diag.error(*sp, format("this `wait until` can never end: it waits for ", what, ", but ", why))
+                .note(None, format("only ", if ck.g.tasks { "they" } else { "an interrupt handler (or `every`)" }, " can change the variable, and none can run there"))
         };
         if let Some(a) = at {
             d = d.note(Some(a), format("`", fname, "` is called here", via_c(export)));

@@ -1613,6 +1613,11 @@ impl Ck {
             self.exprs_none(args);
             return self.err(span);
         }
+        if self.g.funcs[id].task {
+            self.task_named(id, name_span);
+            self.exprs_none(args);
+            return self.err(span);
+        }
         if self.g.funcs[id].generics.len > 0 {
             if self.g.rec.on {
                 ide.use_(&self.g.rec, name_span, Def.Func(id), "ide.use_/check:named_call#6");
@@ -1795,7 +1800,7 @@ impl Ck {
         let fk = self.g.func_ids.keys();
         let fv = self.g.func_ids.values();
         for i in 0..fk.len {
-            if !self.g.funcs[fv[i]].test {
+            if !self.g.funcs[fv[i]].test && !self.g.funcs[fv[i]].task {
                 keys.push(fk[i]);
             }
         }

@@ -1,0 +1,7 @@
+// `run;` without a task.
+fn main() {
+    run;
+}
+
+// error: task_no_tasks.kl:3:5: error: `run` starts the program's tasks, and it has none
+// error: = help: declare one at the top level: `task blink { ... }`

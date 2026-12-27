@@ -27076,3 +27076,63 @@ the lints and lost updates, TK4 the board's Linux and the Mac.
 - Tests: tests/run/wait_time, wait_time_clock; tests/hw/wait_time, wait_time_plain, wait_time_mock; tests/fail/wait_time,
   _calls, _us, _syntax; parser.kl's unit tests; the session wait_time. Chapters 14, 17, 19, 21, README.
 - **Not tested**: the board, macOS.
+
+### 168.2 TK2: `task` and `run` on x86_64 and bare metal
+
+- **Syntax**: `task NAME { ... }` (or `pub task`) at the top level is an `Item.Fn` whose `FnDecl.task` is set; `run a, m.b;` and
+  `run;` are statements, `ExprKind.Run`. Both words stay names: `run;` is the statement only where `run` names nothing
+  else, and in a program with a task a statement `run;` that names something else is an error (`run_all`).
+- **Judged**: a task is started only by `run`. `WaitForm.Run` joins the lists of waits, so `run` is refused in handlers, `critical`
+  and (races.kl `hung`) what a task surely calls; the runtime refuses the rest. With tasks, `wait until` on Kl's
+  variables alone is `WaitShared`, `shared` or not; anything else is `WaitPoll`.
+- **A polled wait in `critical` or a handler** is judged after monomorphization, for only then klc knows what a condition's
+  functions do (races.kl `quiet_wait`): refused if the condition and all it calls are *quiet*, reading no register, C variable or
+  raw pointer and changing nothing but their own locals. An unknown function value isn't quiet. `hung_held` looks at the code
+  of `main` and of each task that surely runs in `critical`, drops included. In a program without tasks nothing
+  changes. tests/fail/task_critical_polled.
+- **Targets**: klausscpu-linux and arm64-macos refuse tasks ("yet") until TK4, after all other errors (contexts.kl).
+- **A wait is a call to anything** (graph.kl `lets_run`: `Ev.Call` of WAIT_CALL or RUN_CALL, after the operands), so the rule for views of what a global
+  owns covers it, through calls too. Only in a program with tasks: `Program.tasks`, and every new line of the checkers and
+  of lower.kl asks for it. The review's borrow programs with real waits are tests/fail/task_views (23 refusals)
+  and tests/run/tasks_owners (what is allowed, `--checked` too).
+- **Lowered**: a record per task (`@kl.task.N`), bare metal's stack in .bss (68 KB: 64 and a band of 4), an array per `run`,
+  `kl_task_run`; `kl_task_turn` before each wait's first look, `kl_task_sleep` and `kl_task_poll` in its loop.
+- **klrt.c**, under `KL_TASKS` (2 when the program links C code: then never a deadlock): kl_task_switch for KlaussCPU, x86_64 and arm64; the scheduler's rounds, described there. A handler's end adds 1 to `task_events`, which the
+  scheduler compares with interrupts off before it sleeps: no lost wake-up (150 runs of tests/run/tasks_every at 1 ms: none).
+- **Overflow, hosted**: stacks of 256 KB from mmap above a guard of 1 MB, `"probe-stack"="inline-asm"` on every function and
+  `-fstack-clash-protection` on the C files, so no frame steps over it; a handler of SIGSEGV and SIGBUS on its own stack.
+- **Overflow, bare metal**: lower.kl `checked_fn`, one constant to turn it off (`STACK_CHECK`). A function starts by comparing SP with
+  `kl_stack_limit` (12 KB above the stack's end; 0 on `main`'s stack), six instructions. A handler on a task's stack has a limit too, 8 KB above the
+  end (`kl_task_handler_in`, which asks SP whose stack it is), and the message says it was the handler
+  (tests/hw/tasks_handler_stack). The difference is taken in
+  SP's 32 bits, for a large frame below a low stack wraps round; the message is made on `main`'s stack. Left out where klc can
+  prove a function small: at most 512 bytes with all it calls. The limit's load is `!invariant.load` and `getsp` reads nothing, so
+  LLVM drops the checks of functions it inlines. At -O0 the check is one asm statement: in several steps LLVM stored
+  the arguments at the end of the new frame first, and it took nine instructions. Instructions on the emulator, start-up (169,000) taken off, without and with the check:
+
+  | program | -O2 | -O0 |
+  |---|---|---|
+  | `fib(20)` (nothing but calls) | 239,400, 230,900 (-4 %, inlined otherwise) | 219,900, 351,200 (+60 %) |
+  | `hanoi(13)` (the same, with more arguments) | 208,000, 300,900 (+45 %) | 263,300, 361,600 (+37 %) |
+  | the same with its body in `if n > 0 { }` | 189,600, 300,200 (+58 %) | |
+  | a tree of 255 boxes made, added up and dropped, 3 times | 332,500, 359,400 (+8 %) | 550,800, 587,600 (+7 %) |
+  | a quicksort of 2,000 numbers | 414,800, 440,200 (+6 %) | 1,329,100, 1,361,500 (+2 %) |
+  | 10,000 calls that return at once, `if !on { return; }` | 135,900, 195,900 (+44 %) | 171,600, 231,600 (+35 %) |
+
+  So 6 instructions a call, and about 15 where a function could return before it made its frame, for the check forces the frame
+  first. None of these is a limit: a review's function that mostly returns at once went from 6.5 to 21.5 instructions a call
+  (+230 %). Another `hanoi`, `fib` and quicksort of the review gave +20 %, -4 % and +4 %.
+- **Tried and dropped: the early return before the check.** Moving the check to a later block isn't provable: LLVM makes one frame for the whole
+  function at its start, so what comes before the check may already write in it. Then a function that begins with reads and `if C { return X; }`
+  was split in the IR: that part without a check, and the rest, with it, as `NAME.full`. `hanoi` went to -15 %, and 460 random programs
+  gave the same results, but the third review found that LLVM then puts the front into the caller, where a call that was
+  last no longer is: functions that call each other last, 30,000 deep, overflowed a stack they had run in before. It also
+  doubled a self tail call's instructions, and a method `full` could have the same name. tests/tail/task_tail_calls.kl holds the first.
+
+  C code has no check: the band's pattern is looked at when a task gives way (four words) and ends (all). C that
+  goes more than 4 KB past the end can go unseen. An interrupt in the few instructions between a too large frame's start and the
+  check pushes its registers at the bad SP.
+- `--checked`: `kl_stack_lo` is each task's own while it runs, so a view of a dead frame is told in a task too.
+- **A turn** (give way, a round's share, come back) is 174 instructions on KlaussCPU, and about 40 ns on this x86_64.
+- `dead_code` says of a task no `run` names that it is never started. klc doc, the language server and both grammars know both words.
+- **Not here**: lost updates across a wait, a loop that never waits (TK3). **Not tested**: the board, macOS.

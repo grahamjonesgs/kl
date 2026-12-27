@@ -1,0 +1,31 @@
+// Every task waits for another: the program ends and says where each is (TK2).
+shared queue q: [4]i64;
+var go = false;
+
+task one {
+    wait until go;
+    q.push(1);
+}
+
+task two {
+    let v = wait q;
+    go = v == 1;
+}
+
+task three {
+    wait 2 ms;
+    print("three ends\n");
+}
+
+fn main() {
+    run;
+}
+
+// targets: x86 baremetal
+// exit: 101
+// out: three ends
+// stderr: deadlock: every task is waiting, and nothing can wake one
+// stderr: task `one` at
+// stderr: task_deadlock.kl:6:5
+// stderr: task `two` at
+// stderr: task_deadlock.kl:11:13

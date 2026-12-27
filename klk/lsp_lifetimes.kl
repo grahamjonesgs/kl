@@ -1415,6 +1415,9 @@ pub fn signature(a: *Analysis, f: i64) -> Option<SigLine> {
             public = "pub ";
         }
     }
+    if s.task {
+        return None;
+    }
     let test = if s.test { "test " } else { "" };
     let sig = format(public, uns, abi, test, "fn ", s.name, gens, "(", join(ps[..], ", "), ")", ret, wheres);
     Some(SigLine { sig: sig, line: line(&r, fresh[..], names[..], used_fresh[..], e6_written) })

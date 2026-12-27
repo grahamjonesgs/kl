@@ -1,0 +1,30 @@
+// An overflow in klc's own code, the drop of a long chain of boxes, says so too (TK2, the second
+// review's D1). (The last field's chain is dropped in a loop, so the chain is in the first.)
+struct Node {
+    next: Option<box Node>,
+    other: Option<box Node>,
+    v: i64,
+}
+
+fn make(n: i64) -> Option<box Node> {
+    var h: Option<box Node> = None;
+    for i in 0..n {
+        h = Some(box Node { next: h, other: None, v: i });
+    }
+    h
+}
+
+task drops {
+    let _list = make(2500);
+    print("made\n");
+}
+
+fn main() {
+    run;
+    print("not reached\n");
+}
+
+// targets: baremetal
+// exit: 101
+// out: made
+// stderr: the task `drops` overflowed its stack of 64 KB

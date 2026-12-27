@@ -1271,6 +1271,10 @@ impl Loans {
                 }
             }
             let pt = moves.path_ty(b, path);
+            // What lies in the global itself (an array's element, a struct's field) may be viewed across
+            // a call or a wait: it stays where it is. That holds for an enum's payload too, though
+            // another variant may take its place, only because a pattern copies a payload that owns
+            // nothing (tests/run/tasks_owners `Word`): one that viewed it would have to count here.
             go = deref || b.p.tys.owns(pt);
         }
         self.loans.push(Loan { site: site, path: path, approx: approx, write: write, parents: to_dyn(parents), global_owner: go, param: param });
@@ -3029,6 +3033,19 @@ impl Loans {
             }
             let g = b.paths.recs[p].rid;
             let gname = hir.shown(b.p.globals[g].name[..]);
+            let waits = name0 == graph.WAIT_CALL || name0 == graph.RUN_CALL || (b.p.tasks && name0 == "$queue.next");
+            if waits {
+                let w = if name0 == graph.RUN_CALL { "`run`" } else { "`wait`" };
+                var d = Diag.error(span, format("a view of `", gname, "`, a top-level variable that owns memory, is in use across this ", w)).note(Some(self.site_span(b, l)), format("the view is taken here"));
+                if let Some(u) = self.next_use(b, st, k, i, l) {
+                    if !same_span(u, span) {
+                        d = d.note(Some(u), format("and used here, after the ", w));
+                    }
+                }
+                d = d.note(None, format("because this program has tasks: others run at a ", w, ", and one can free or grow what `", gname, "` owns, which would leave the view pointing at freed memory; use an index or a copy, or take the view after the ", w));
+                errs.push(Found { d: d, l: l, prio: 6 });
+                return;
+            }
             let callee = if text.starts_with(name[..], "the ") { name.clone() } else { format("`", name, "`") };
             let head = if text.starts_with(name[..], graph.DROP_CALL) {
                 format("a view of `", gname, "`, a top-level variable that owns memory, is in use across ", name[graph.DROP_CALL.len..])

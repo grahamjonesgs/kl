@@ -1,0 +1,22 @@
+// `wait until` reached from `critical` or a handler through a call, in a program with tasks (TK2, M6).
+var y: i64 = 0;
+shared var x: u32 = 0;
+
+every 5 ms {
+    hold();
+}
+
+fn hold() {
+    wait until x == 1;
+}
+
+task a {
+    y = 1;
+}
+
+fn main() {
+    run a;
+}
+
+// error: task_critical_handler.kl:10:5: error: this `wait until` can never end: it waits for another task or a handler, but it is called from the `every` handler, which runs with interrupts off
+// error: = note: only they can change the variable, and none can run there

@@ -491,6 +491,7 @@ impl Pw {
             ExprKind.Append(_, _) => self.w_append(o, k),
             ExprKind.StructLit(_, _) => self.w_struct_lit(o, k),
             ExprKind.ArrayLit(xs) => self.subs(o, xs),
+            ExprKind.Run(xs) => self.subs(o, xs),
             ExprKind.ArrayRepeat(_, _) => self.w_array_repeat(o, k),
             ExprKind.Unary(_, _) => self.w_unary(o, k),
             ExprKind.Binary(_, _, _) => self.w_binary(o, k),

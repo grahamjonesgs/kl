@@ -1,0 +1,19 @@
+// A task that starts another, through a function (TK2).
+fn start() {
+    run b;
+}
+
+task a {
+    start();
+}
+
+task b {
+    print("b\n");
+}
+
+fn main() {
+    run a;
+}
+
+// error: task_nested.kl:3:5: error: `run` can't be used here: it runs in the task `a`
+// error: = help: `run` belongs in `main`, or in a function that only `main` calls

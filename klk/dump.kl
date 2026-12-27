@@ -733,6 +733,10 @@ fn item(o: *String, c: Ctx, it: Item) {
             }
             append(o, ", test: ");
             opt_span(o, f.test);
+            if f.task.is_some() {
+                append(o, ", task: ");
+                opt_span(o, f.task);
+            }
             append(o, ", attrs: ");
             each(o, c, f.attrs, attr);
             append(o, " })");
@@ -1423,6 +1427,11 @@ fn expr(o: *String, c: Ctx, i: i64) {
         ExprKind.Continue(l) => {
             append(o, "Continue(");
             opt_ident(o, c, l);
+            append(o, ")");
+        }
+        ExprKind.Run(es) => {
+            append(o, "Run(");
+            each(o, c, es, expr);
             append(o, ")");
         }
         ExprKind.WaitTime(t, u) => {

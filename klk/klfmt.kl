@@ -430,7 +430,7 @@ struct Layout {
 fn block_word(t: Tok) -> bool {
     match t {
         Tok.If | Tok.Else | Tok.While | Tok.For | Tok.Loop | Tok.Match | Tok.Unsafe | Tok.Defer | Tok.Fn | Tok.Struct | Tok.Enum => true,
-        Tok.Ident(w) => w == symtab.W_IMPL || w == symtab.W_DEVICE || w == symtab.W_CRITICAL || w == symtab.W_EVERY || w == symtab.W_INTERRUPT,
+        Tok.Ident(w) => w == symtab.W_IMPL || w == symtab.W_DEVICE || w == symtab.W_CRITICAL || w == symtab.W_EVERY || w == symtab.W_INTERRUPT || w == symtab.W_TASK,
         _ => false,
     }
 }

@@ -31,6 +31,7 @@ pub struct WarnedAt {
 /// recursive path, so their bodies stay out of it, §1h 38).
 pub struct MachOutlined {
     machine_expr: fn(*Ck, i64, Option<i64>) -> i64,
+    run_all: fn(*Ck, i64, bool) -> Option<i64>,
     wait_until: fn(*Ck, i64, Span) -> i64,
     wait_write: fn(*Ck, i64, Option<ast.BinOp>, i64, Span, Span) -> i64,
     reg_assign: fn(*Ck, Option<ast.BinOp>, i64, i64, Span) -> i64,
@@ -52,6 +53,7 @@ pub struct MachOutlined {
 fn mach_outlined() -> MachOutlined {
     MachOutlined {
         machine_expr: Ck.machine_expr,
+        run_all: Ck.run_all,
         wait_until: Ck.wait_until,
         wait_write: Ck.wait_write,
         reg_assign: Ck.reg_assign,
@@ -906,6 +908,7 @@ impl Ck {
                 self.wait_change(w, span)
             }
             ast.ExprKind.WaitTime(t, u) => self.wait_time(t, u, span),
+            ast.ExprKind.Run(xs) => self.run_named(xs, span),
             ast.ExprKind.Critical(b) => self.critical(b, expected, span),
             ast.ExprKind.Time(n, unit) => self.time(n, unit, expected, span),
             _ => self.err(span),
@@ -927,6 +930,19 @@ impl Ck {
                 let here = if self.f.critical > 0 { format("inside `critical`") } else { format("in ", self.f.handler.clone().unwrap()) };
                 self.diags.push(Diag.error(span, format("this `wait until` can never end: it waits for a `shared` variable, but interrupts are off ", here))
                     .note(None, format("only an interrupt handler (or `every`) can change the variable, and none can run here")));
+            }
+            return self.mk(hir.ExprKind.WaitShared(c), types.UNIT, span);
+        }
+        if self.g.tasks && !d {
+            // Another task can end it, and only one if it reads nothing but Kl's variables.
+            shared = false;
+            if !regcheck.interrupt_only(&self.hir, &self.g, c, &shared) {
+                return self.mk(hir.ExprKind.WaitPoll(c), types.UNIT, span);
+            }
+            if self.f.critical > 0 || self.f.handler.is_some() {
+                let here = if self.f.critical > 0 { format("inside `critical`") } else { format("in ", self.f.handler.clone().unwrap()) };
+                self.diags.push(Diag.error(span, format("this `wait until` can never end: no other task runs ", here))
+                    .note(None, format("only another task can change what it waits for, and tasks change places only outside `critical` and handlers")));
             }
             return self.mk(hir.ExprKind.WaitShared(c), types.UNIT, span);
         }
@@ -967,6 +983,100 @@ impl Ck {
             self.hir.exprs[x].ty = types.NEVER;
         }
         x
+    }
+
+    /// `run;`, statement `e;` (`semi`): None if it isn't that. It starts every task. In a program without a
+    /// task, or where the name isn't free, `run` is a name like others.
+    fn run_all(var self, e: i64, semi: bool) -> Option<i64> {
+        let ast.ExprKind.Name(n) = self.ast_kind(e) else { return None };
+        if n != symtab.W_RUN || !semi {
+            return None;
+        }
+        let span = self.ast_span(e);
+        let k = self.g.key_sym("run", span);
+        var what = "";
+        if self.lookup(n).is_some() {
+            what = "variable";
+        } else if self.g.global_ids.get(&k).is_some() {
+            what = "variable";
+        } else if let Some(id) = self.g.func_ids.get(&k) {
+            what = if self.g.funcs[*id].task { "task" } else { "function" };
+        }
+        if what.len > 0 {
+            if !self.g.tasks {
+                return None;
+            }
+            self.diags.push(Diag.error(span, format("`run` is your ", what, " here, so this doesn't start the tasks")).help(format("rename the ", what)));
+            return Some(self.err(span));
+        }
+        if !self.g.tasks {
+            self.diags.push(Diag.error(span, format("`run` starts the program's tasks, and it has none")).help(format("declare one at the top level: `task blink { ... }`")));
+            return Some(self.err(span));
+        }
+        var ids: [dyn]i64 = [];
+        var spans: [dyn]Span = [];
+        for f in 0..self.g.funcs.len {
+            if self.g.funcs[f].task {
+                ids.push(f);
+                spans.push(span);
+            }
+        }
+        Some(self.run_these(ids[..], spans[..], span))
+    }
+
+    /// `run a, m.b;`.
+    fn run_named(var self, xs: ast.List, span: Span) -> i64 {
+        var ids: [dyn]i64 = [];
+        var spans: [dyn]Span = [];
+        var ok = true;
+        for i in 0..xs.len {
+            let x = self.g.tree.at(xs, i);
+            let at = self.ast_span(x);
+            let Some(id) = self.func_named(x) else {
+                // (Its error, if it is no name at all.)
+                let v = self.expr(x, None);
+                if !self.g.tys.contains_error(self.ty_of(v)) {
+                    self.diags.push(Diag.error(at, format("this isn't a task")).help(format("`run` takes the names of tasks: `task blink { ... }`, `run blink;`")));
+                }
+                ok = false;
+                continue;
+            };
+            if self.g.rec.on {
+                ide.use_(&self.g.rec, at, Def.Func(id), "ide.use_/check:run_named#1");
+            }
+            let n = hir.shown_msg(self.g.funcs[id].key[..]);
+            if !self.g.funcs[id].task {
+                self.diags.push(Diag.error(at, format("`", n, "` is a function, not a task")).note(Some(self.g.funcs[id].span), format("it is declared here")).help(format("call it, `", n, "()`, or declare a task that does: `task ", n, "_task { ", n, "(); }`")));
+                ok = false;
+                continue;
+            }
+            for j in 0..ids.len {
+                if ids[j] == id {
+                    self.diags.push(Diag.error(at, format("`", n, "` is here twice: a task runs once at a time")).help(format("write a second task that calls the same function")));
+                    ok = false;
+                }
+            }
+            ids.push(id);
+            spans.push(at);
+        }
+        if !ok {
+            return self.err(span);
+        }
+        self.run_these(ids[..], spans[..], span)
+    }
+
+    fn run_these(var self, ids: []const i64, spans: []const Span, span: Span) -> i64 {
+        if self.f.critical > 0 || self.f.handler.is_some() {
+            let why = if self.f.critical > 0 { format("inside `critical`") } else { format("in ", self.f.handler.clone().unwrap()) };
+            self.diags.push(regcheck.run_here(span, format("interrupts are off ", why)[..]));
+        }
+        var xs: [dyn]i64 = [];
+        for i in 0..ids.len {
+            let ty = self.g.tys.mk(Type.Fn(types.NIL, types.UNIT));
+            xs.push(self.mk(hir.ExprKind.FuncRef(ids[i], types.NIL), ty, spans[i]));
+        }
+        let l = self.hir.list(xs[..]);
+        self.mk(hir.ExprKind.Run(l), types.UNIT, span)
     }
 
     /// `critical { body }`: `{ let on = IrqDisable; defer IrqRestore(on);

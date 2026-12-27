@@ -1,0 +1,10 @@
+// `run;` where `run` is a variable starts nothing: an error, in a program with tasks (TK2, M5).
+task a {}
+
+fn main() {
+    let run = 5;
+    run;
+}
+
+// error: task_run_name.kl:6:5: error: `run` is your variable here, so this doesn't start the tasks
+// error: = help: rename the variable

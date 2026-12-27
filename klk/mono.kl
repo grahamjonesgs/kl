@@ -638,6 +638,7 @@ impl Mono {
             ExprKind.Reserve(_, _) => ExprKind.Reserve(kids[0], kids[1]),
             ExprKind.StructLit(fs, xs) => ExprKind.StructLit(fs, self.sub_list(xs, kids, 0)),
             ExprKind.ArrayLit(xs) => ExprKind.ArrayLit(self.sub_list(xs, kids, 0)),
+            ExprKind.Run(xs) => ExprKind.Run(self.sub_list(xs, kids, 0)),
             ExprKind.Call(g, ts, xs, c) => ExprKind.Call(g, ts, self.sub_list(xs, kids, 0), c),
             ExprKind.Variant(id, v, xs) => ExprKind.Variant(id, v, self.sub_list(xs, kids, 0)),
             ExprKind.Print(xs, to) => ExprKind.Print(self.sub_list(xs, kids, 0), to),

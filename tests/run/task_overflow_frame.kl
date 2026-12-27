@@ -1,0 +1,24 @@
+// One frame larger than the whole stack (TK2): it can't step over what guards it.
+fn big(n: i64) -> i64 {
+    var a: [200000]i64 = [n; 200000];
+    a[n] = 3;
+    wait 1 ms;
+    a[n * 2]
+}
+
+task huge {
+    wait 1 ms;
+    print(big(5), "\n");
+}
+
+task other {
+    wait 1 s;
+}
+
+fn main() {
+    run;
+}
+
+// targets: x86 baremetal
+// exit: 101
+// stderr: the task `huge` overflowed its stack of

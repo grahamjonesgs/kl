@@ -115,7 +115,7 @@ n=2 3 0 0 true 200
   struct enum match as true false defer null const box unsafe` (`unsafe
   fn` too).
 - **Contextual words**, ordinary names elsewhere: `use pub device reg interrupt
-  shared queue every critical wait until change from within ms s ack at when keeps consuming trigger shadowed
+  shared queue every critical wait until change from within ms s task run ack at when keeps consuming trigger shadowed
   linux waitable R W RW bit bits`, `raw` after `*` or `[]` in a type,
   `dyn` in `[dyn]T` and before a trait's name in a type (a trait object;
   `dyn` followed by `where` is a type named `dyn`),
@@ -269,6 +269,7 @@ defer stmt;                 { block }                  critical { block }       
 wait until cond;            wait change REG [from OLD] [within T ms|s [else { ... }]]   (no `else`: an Option)
 wait QUEUE [within T ms|s [else { ... }]]               (no `else`: an Option)
 wait N ms;                  wait N s;                  (N: any integer expression)
+task NAME { ... }           (at the top level)          run a, m.b;   run;   (every task)
 ```
 
 Patterns, nesting to any depth: `_`, a name, an integer or character
@@ -1357,6 +1358,7 @@ Dev.reg            Dev.reg.field          read as a value, assign to write
 wait until cond;   wait change Dev.reg[.field] [from V] [within T ms|s else { ... }]
 wait N ms|s;
 wait Dev.reg = v;  wait Dev.reg[.field] [within T ms|s [else { ... }]]      a register with a `when` rule
+task NAME { ... }        run a, b;   run;             (chapter 19)
 shared queue Q: [N]T;   Q.push(e)   Q.pop()   wait Q [within T ms|s [else { ... }]]   Q.len   Q.lost
 ```
 
@@ -1693,6 +1695,10 @@ error: mismatched types: expected [3]i64, found [2]i64
 | `` this `wait` can never end ``, `` can only time out `` | nothing can arrive in the queue there: no handler pushes to it, or interrupts are off; `q.pop()` doesn't wait |
 | `` `wait` for a time can't be used here `` | in a handler, in `critical` or in a function they call: everything would stand still for that time |
 | `` `wait` takes `ms` or `s` `` | there is no `wait N us`; watch `cpu.cycle()` on bare metal (chapter 17) |
+| `` `run` can't be used here `` | it is in a task, a handler or `critical`: only `main` starts tasks (chapter 19) |
+| `` is a task: only `run` starts it `` | a task isn't called: `run blink;`; what a function needs too goes in a function |
+| `` overflowed its stack of `` (at run time) | a task calls itself too deeply, or has a very large local array: use the heap or a top-level variable |
+| `` deadlock: every task is waiting `` (at run time) | each waits for what only another could do; the lines below it say where |
 | `` this `wait until` can never end `` | it waits for a shared variable where nothing can change it |
 | `the method `T.f` takes `var self`, a writable view, but ...` | call it on a `var` (or a `*T`), or declare the method `self` if it only reads |
 | `` `len` is a method of `T`, so it must be called `` | `p.len()`; `T.len` is the function value |

@@ -1,0 +1,52 @@
+// Where a task and `run` can't be used, and what they can't have (TK2).
+shared queue q: [4]i64;
+var x: i64 = 0;
+
+every 5 ms {
+    wait until x == 1;
+}
+
+task a {
+    x = 1;
+}
+
+task b {
+    critical { wait until x == 1; }
+    critical { wait 1 ms; }
+    critical { run a; }
+}
+
+fn f() {
+    x = 2;
+}
+
+task d(n: i64) {
+    x = n;
+}
+
+fn main() {
+    run a, a;
+    run f;
+    run nosuch;
+    a();
+    let k = a;
+}
+
+// error: task_errors.kl:6:5: error: this `wait until` can never end: no other task runs in the `every` handler
+// error: = note: only another task can change what it waits for, and tasks change places only outside `critical` and handlers
+// error: task_errors.kl:14:16: error: this `wait until` can never end: no other task runs inside `critical`
+// error: task_errors.kl:15:16: error: `wait` for a time can't be used here: interrupts are off inside `critical`
+// error: = note: the whole program, its handlers too, would stand still for that time
+// error: = help: wait outside; a handler can count its runs, or set a `shared` variable for the main program
+// error: task_errors.kl:16:16: error: `run` can't be used here: interrupts are off inside `critical`
+// error: = help: `run` belongs in `main`, or in a function that only `main` calls
+// error: task_errors.kl:23:7: error: a task takes no arguments
+// error: = help: write `task d { ... }`; two alike can each call one function, with arguments of its own
+// error: task_errors.kl:28:12: error: `a` is here twice: a task runs once at a time
+// error: = help: write a second task that calls the same function
+// error: task_errors.kl:29:9: error: `f` is a function, not a task
+// error: = help: call it, `f()`, or declare a task that does: `task f_task { f(); }`
+// error: task_errors.kl:30:9: error: unknown name `nosuch`
+// error: task_errors.kl:31:5: error: `a` is a task: only `run` starts it
+// error: = help: `run a;` in `main` starts it and waits until it ends; what a function may call too goes in a function
+// error: task_errors.kl:32:13: error: `a` is a task: only `run` starts it

@@ -1,0 +1,50 @@
+// A handler's code on a task's stack is checked too: the stack ends in the handler's functions, and the
+// other task's memory is untouched (TK2, review M1).
+shared var ticks: u32 = 0;
+shared var total: i64 = 0;
+
+fn rec(n: i64) -> i64 {
+    if n == 0 {
+        return 1;
+    }
+    var a: [20]i64 = [n; 20];
+    let r = rec(n - 1);
+    r + a[(n * 7) % 20] - n
+}
+
+every 5 ms {
+    ticks += 1;
+    // (No more than 8 calls while `main` runs; from the third tick on more than a task's stack.)
+    total += rec(if ticks < 3 { 8 } else { 1000 });
+}
+
+var bad: i64 = 0;
+var over = false;
+
+task one {
+    var mine: [1000]i64 = [11; 1000];
+    while !over {
+        wait 1 ms;
+    }
+    for i in 0..1000 {
+        if mine[i] != 11 {
+            bad += 1;
+        }
+    }
+    print("words changed: ", bad, "\n");
+}
+
+task two {
+    let t = critical { ticks };
+    while (critical { ticks }) - t < 10 {}
+    over = true;
+}
+
+fn main() {
+    run;
+    print("not reached\n");
+}
+
+// targets: baremetal
+// exit: 101
+// stderr: the task `two` overflowed its stack of 64 KB, in an interrupt's handler

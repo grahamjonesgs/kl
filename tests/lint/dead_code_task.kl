@@ -1,0 +1,26 @@
+// lint-args: --target x86_64-linux
+// `dead_code` and tasks (TK2): a task is used by a `run`; what only an unstarted one calls is unused.
+task started {
+    helper();
+}
+
+task never { // lint: dead_code
+    other();
+}
+
+#[allow(dead_code)]
+task kept {
+    print("kept\n");
+}
+
+fn helper() {
+    print("helper\n");
+}
+
+fn other() { // lint: dead_code
+    print("other\n");
+}
+
+fn main() {
+    run started;
+}

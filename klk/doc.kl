@@ -1279,9 +1279,12 @@ impl B {
             FnAbi.Export(_) => words.push("export"),
             _ => {}
         }
-        words.push("fn");
+        words.push(if f.task.is_some() { "task" } else { "fn" });
         var head = kw_pieces(f.public, words[..]);
         head.push(piece(name, "fn", None));
+        if f.task.is_some() {
+            return head;
+        }
         // Its lifetimes, type parameters and their bounds.
         let gp = self.lifetime_generics_pieces(f.lifetimes, f.generics);
         for i in 0..gp.len {
@@ -2633,6 +2636,9 @@ fn build_item(b: *B, k: *const Knowledge, module: *const Module, it: ast.Item, p
             }
             if f.unsafe_.is_some() {
                 badges.push("unsafe");
+            }
+            if f.task.is_some() {
+                badges.push("task");
             }
             let full = if program { format(name) } else { format(modname, ".", name) };
             let id = format("fn.", name);

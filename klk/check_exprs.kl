@@ -891,7 +891,11 @@ impl Ck {
             }
             ast.Stmt.LetElse(pat, mutable, te, init, els, span) => self.let_else(pat, mutable, te, init, els, span),
             ast.Stmt.Expr(e, semi) => {
-                let x = self.expr(e, None);
+                let all = self.mo.run_all;
+                let x = match all(self, e, semi) {
+                    Some(r) => r,
+                    None => self.expr(e, None),
+                };
                 let t = self.ty_of(x);
                 // A closure made and dropped: never called (a lint warning).
                 if let ast.ExprKind.Closure(c) = self.ast_kind(e) {
@@ -1555,7 +1559,7 @@ impl Ck {
             ast.ExprKind.LabeledBlock(label, b) => self.labeled_block(label, b, expected, span),
             ast.ExprKind.Range(lo, hi, inclusive) => self.range_lit(lo, hi, inclusive, expected, span),
             ast.ExprKind.Try(x) => self.try_expr(x, expected, span),
-            ast.ExprKind.WaitChange(_) | ast.ExprKind.WaitTime(_, _) | ast.ExprKind.Critical(_) | ast.ExprKind.Time(_, _) => {
+            ast.ExprKind.WaitChange(_) | ast.ExprKind.WaitTime(_, _) | ast.ExprKind.Run(_) | ast.ExprKind.Critical(_) | ast.ExprKind.Time(_, _) => {
                 let f = self.mo.machine_expr;
                 f(self, e, expected)
             }
@@ -1672,6 +1676,10 @@ impl Ck {
                 }
                 let at = self.g.funcs[id].span;
                 self.diags.push(test_called(n2[..], span, at));
+                return self.err(span);
+            }
+            if self.g.funcs[id].task {
+                self.task_named(id, span);
                 return self.err(span);
             }
             let intrinsic0 = match self.g.funcs[id].abi {
@@ -1850,7 +1858,7 @@ impl Ck {
             let fv = self.g.func_ids.values();
             for i in 0..fk.len {
                 let f = &self.g.funcs[fv[i]];
-                if !f.test && !f.unsafe_ && !f.is_extern() {
+                if !f.test && !f.task && !f.unsafe_ && !f.is_extern() {
                     keys.push(fk[i]);
                 }
             }
@@ -1879,6 +1887,19 @@ fn sort_dedup(xs: *[dyn]String) {
 
 /// The error for a `test fn` (`n`, declared at `at`) called or named as a value: only
 /// `klc test` runs it.
+impl Ck {
+    /// The task `id` called, or used as a value.
+    pub fn task_named(var self, id: i64, span: Span) {
+        if self.g.rec.on {
+            ide.use_(&self.g.rec, span, Def.Func(id), "ide.use_/check:task_named#1");
+        }
+        let n = hir.shown_msg(self.g.funcs[id].key[..]);
+        self.diags.push(Diag.error(span, format("`", n, "` is a task: only `run` starts it"))
+            .note(Some(self.g.funcs[id].span), format("it is declared here"))
+            .help(format("`run ", n, ";` in `main` starts it and waits until it ends; what a function may call too goes in a function")));
+    }
+}
+
 fn test_called(n: str, span: Span, at: Span) -> Diag {
     Diag.error(span, format("`", n, "` is a `test fn`: only `klc test` runs it"))
         .note(Some(at), format("it is declared here"))

@@ -116,6 +116,11 @@ syn match klContext "\<\(wait\s\+\)\@<=until\>"
 syn match klContext "\<wait\ze\s\+[0-9]"
 syn match klContext "\<wait\ze\s\+([^;]*)\s*m\?s\>"
 syn match klContext "\(\<wait\s[^;{}]*[0-9A-Za-z_)\]]\s*\)\@<=\<m\?s\ze\s*[;})]"
+" Tasks (TK2): `task NAME {` at a line's start, `run;` and `run a, m.b;` as statements
+syn match klContext "\(^\s*\(pub\s\+\)\?\)\@<=task\ze\s\+\h\w*\s*{"
+syn match klFnDecl "\(^\s*\(pub\s\+\)\?task\s\+\)\@<=\h\w*\ze\s*{"
+syn match klContext "\(\(^\|[;{}]\)\s*\)\@<=run\ze\s*;"
+syn match klContext "\(\(^\|[;{}]\)\s*\)\@<=run\ze\s\+\(\(as\|in\)\>\)\@!\h[A-Za-z0-9_., ]*;"
 syn match klContext "\<every\ze\s\+[0-9]"
 syn match klContext "\<\(every\s\+[0-9][0-9_]*\s*\)\@<=m\?s\>"
 " A time given to a function: `mock.run_for(20 ms)`, `mock.after((i * 10) ms, ...)`
@@ -128,7 +133,7 @@ syn match klContext "\(\<use\s\+\)\@<=\(super\s*\.\s*\)\+"
 syn match klContext "^\s*\zspart\ze\s\+\h\w*\s*;"
 syn match klContext "^\s*\zspart\ze\s\+of\s\+\h\w*\s*;"
 syn match klContext "^\s*part\s\+\zsof\ze\s\+\h\w*\s*;"
-syn match klContext "\<pub\ze\s\+\(fn\|struct\|enum\|union\|let\|var\|shared\|extern\|export\|unsafe\|trait\)\>"
+syn match klContext "\<pub\ze\s\+\(fn\|struct\|enum\|union\|let\|var\|shared\|extern\|export\|unsafe\|trait\|task\)\>"
 " pub before a struct's or union's field (PF1): `pub x: i64` (a field named pub, `pub: i64`, is plain)
 syn match klContext "\<pub\ze\s\+\h\w*\s*:"
 " impl Type { ... }: a type's methods; self, a method's receiver; a

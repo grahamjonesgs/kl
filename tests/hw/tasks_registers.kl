@@ -1,0 +1,43 @@
+// Tasks that wait for registers (TK2): `wait change`, with and without a time, and `wait until` on a
+// register let the others run; what the mock's script changes is seen.
+use board;
+
+var steps: i64 = 0;
+var done = false;
+
+task change {
+    let v = wait change Board.switches;
+    print("switches ", v, "\n");
+    let t = wait change Board.switches from v within 20 ms;
+    print("again ", t.is_none(), "\n");
+    done = true;
+}
+
+task level {
+    wait until Board.leds == 7;
+    print("leds ", Board.leds, "\n");
+}
+
+task counts {
+    while !done {
+        steps += 1;
+        wait 1 ms;
+    }
+    print("others ran ", steps > 5, "\n");
+}
+
+task sets {
+    wait 10 ms;
+    Board.leds = 7;
+}
+
+fn main() {
+    run;
+}
+
+// mock: 0xf0040008@5=0x9
+// targets: x86
+// out: switches 9
+// out: leds 7
+// out: again true
+// out: others ran true

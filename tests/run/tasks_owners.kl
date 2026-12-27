@@ -1,0 +1,105 @@
+// Tasks that change what others use, where the language allows it (TK2; the review's programs, with
+// real waits): each place is read after the wait. A `--checked` build tells if one is read too soon.
+enum Msg {
+    Num(i64),
+    Word(str),
+    Nothing,
+}
+
+struct Pair {
+    n: i64,
+    s: str,
+}
+
+#[allow(all_zero_drop)]
+struct Loud {
+    n: i64,
+}
+
+impl Drop for Loud {
+    fn drop(var self) {
+        print("drop ", self.n, "\n");
+    }
+}
+
+var g: [dyn]i64 = [];
+var name: String = [];
+var msg: Msg = Msg.Nothing;
+var pair: Pair = Pair { n: 0, s: "" };
+var loud: Loud = Loud { n: 1 };
+var fixed: [3]i64 = [1, 2, 3];
+var total: i64 = 0;
+var step: i64 = 0;
+shared queue q: [4]i64;
+
+/// Replaces everything while the other task waits, then lets it go on.
+task changer {
+    for i in 0..8 {
+        wait until step == i + 1;
+        var fresh: [dyn]i64 = [];
+        fresh.push(100 * i);
+        fresh.push(100 * i + 1);
+        g = fresh;
+        name = format("name ", i);
+        msg = Msg.Num(i);
+        pair = Pair { n: i, s: "changed" };
+        fixed[1] = 50 + i;
+        total += 10;
+        q.push(i);
+    }
+}
+
+fn next() -> i64 {
+    step += 1;
+    wait q
+}
+
+task user {
+    g.push(next());
+    print(g.len, " ", g[2], "\n");
+    print(name, ", ", next(), ", ", name, "\n");
+    g[0] = next();
+    g[1] += next();
+    print(g[0], " ", g[1], "\n");
+    // A copied payload: `msg` is another variant before `w` is used (loans.kl `loan`).
+    msg = Msg.Word("a word");
+    match msg {
+        Msg.Word(w) => {
+            let k = next();
+            print(w, " ", k, "\n");
+        }
+        _ => print("no\n"),
+    }
+    match msg {
+        Msg.Num(n) => print("now ", n, "\n"),
+        _ => print("no\n"),
+    }
+    let s = pair.s;
+    for x in fixed {
+        if x == 1 {
+            let _ = next();
+        }
+        print(x, " ");
+    }
+    print(s, " ", pair.s, "\n");
+    // The old value is dropped after the wait, once.
+    loud = Loud { n: 10 + next() };
+    total += next();
+    print("total ", total, "\n");
+}
+
+fn main() {
+    run;
+    print("end ", loud.n, "\n");
+}
+
+// targets: x86 baremetal
+// out: 3 0
+// out: name 0, 1, name 1
+// out: 300 304
+// out: a word 4
+// out: now 4
+// out: 1 54 3 changed changed
+// out: drop 1
+// out: total 87
+// out: end 16

@@ -1,0 +1,24 @@
+// A panic in a task ends the program, and its message says whose it is (TK2).
+var xs: [3]i64 = [1, 2, 3];
+var at: i64 = 0;
+
+task fine {
+    wait 1 s;
+}
+
+task wrong {
+    at = 3;
+    wait 1 ms;
+    print("so far\n");
+    print(xs[at], "\n");
+}
+
+fn main() {
+    run;
+}
+
+// targets: x86 baremetal
+// exit: 101
+// stderr: index out of bounds: the len is 3 but the index is 3
+// stderr: in task `wrong`
+// out: so far

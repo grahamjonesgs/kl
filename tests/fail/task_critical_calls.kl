@@ -1,0 +1,18 @@
+// `wait until` reached from `critical` through a call, in a program with tasks (TK2, M6).
+var y: i64 = 0;
+
+fn other() {
+    wait until y == 3;
+}
+
+task a {
+    y = 1;
+    critical { other(); }
+}
+
+fn main() {
+    run a;
+}
+
+// error: task_critical_calls.kl:5:5: error: this `wait until` can never end: it waits for another task or a handler, but it is called inside `critical`, where interrupts are off
+// error: = note: only they can change the variable, and none can run there

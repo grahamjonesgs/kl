@@ -65,7 +65,7 @@ impl Ck {
         }
         let ty = acc.ty;
         let c = self.rule_cond(r, rspan);
-        let poll = self.poll_loop(c, rspan, span);
+        let poll = self.rule_poll(c, rspan, span);
         let first = self.hir.stmt(hir.Stmt.Expr(poll));
         if !self.interruptible() {
             let sl = self.hir.list([first][..]);
@@ -77,6 +77,14 @@ impl Ck {
         let sl = self.hir.list([first, second][..]);
         let body = self.hir.block(sl, None, types.UNIT);
         self.mk(hir.ExprKind.Loop(body), ty, span)
+    }
+
+    /// The wait for the rule's condition `c`: with tasks the others run meanwhile.
+    fn rule_poll(var self, c: i64, rspan: Span, span: Span) -> i64 {
+        if self.g.tasks {
+            return self.mk(hir.ExprKind.WaitPoll(c), types.UNIT, span);
+        }
+        self.poll_loop(c, rspan, span)
     }
 
     /// `if COND { break value; }`, in `critical` where a handler could come between the two.
@@ -239,7 +247,7 @@ impl Ck {
             write = self.mk(hir.ExprKind.RegWrite(acc, l), types.UNIT, span);
         }
         let c = self.rule_cond(r, rspan);
-        let poll = self.poll_loop(c, rspan, span);
+        let poll = self.rule_poll(c, rspan, span);
         if !self.interruptible() {
             stmts.push(self.hir.stmt(hir.Stmt.Expr(poll)));
             stmts.push(self.hir.stmt(hir.Stmt.Expr(write)));

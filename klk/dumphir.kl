@@ -653,7 +653,7 @@ pub fn sigs(o: *String, c: *Collected, layouts: bool) {
             }
             None => append(o, "-"),
         }
-        append(o, " test ", f.test, " generics [");
+        append(o, " test ", f.test, if f.task { " task" } else { "" }, " generics [");
         for i in 0..f.generics.len {
             if i > 0 {
                 append(o, ", ");
@@ -1348,6 +1348,7 @@ pub fn kind_name(k: hir.ExprKind) -> str {
         hir.ExprKind.WaitShared(_) => "WaitShared",
         hir.ExprKind.WaitPoll(_) => "WaitPoll",
         hir.ExprKind.WaitTime(_, _) => "WaitTime",
+        hir.ExprKind.Run(_) => "Run",
         hir.ExprKind.Null => "Null",
         hir.ExprKind.AddrOf(_) => "AddrOf",
         hir.ExprKind.Deref(_) => "Deref",
@@ -1578,6 +1579,7 @@ fn pr_payload(o: *String, c: PrCtx, k: hir.ExprKind) {
             }
         }
         hir.ExprKind.ArrayLit(xs) => pr_list(o, c, xs),
+        hir.ExprKind.Run(xs) => pr_list(o, c, xs),
         hir.ExprKind.ArrayRepeat(x, n) => {
             append(o, " x", n);
             pr_sub(o, c, x);

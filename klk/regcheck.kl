@@ -298,6 +298,12 @@ fn all(h: *const Hir, g: *const Names, xs: ast.List, shared: *bool) -> bool {
     true
 }
 
+/// `run` where it can't be (`why`).
+pub fn run_here(span: Span, why: str) -> Diag {
+    Diag.error(span, format("`run` can't be used here: ", why))
+        .help(format("`run` belongs in `main`, or in a function that only `main` calls"))
+}
+
 /// `wait N ms` where interrupts are off (`why`).
 pub fn time_wait(span: Span, why: str) -> Diag {
     Diag.error(span, format("`wait` for a time can't be used here: ", why))

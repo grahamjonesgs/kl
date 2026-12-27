@@ -1,0 +1,25 @@
+// A task that calls itself too deeply is stopped, the other's memory untouched (TK2).
+fn deep(n: i64) -> i64 {
+    if n == 0 { return 0; }
+    var a: [8]i64 = [n; 8];
+    a[n % 8] = 3;
+    deep(n - 1) + a[(n * 3) % 8]
+}
+
+task small {
+    print("small ", deep(8) > 0, "\n");
+    wait 1 ms;
+}
+
+task greedy {
+    print(deep(1000000000), "\n");
+}
+
+fn main() {
+    run;
+}
+
+// targets: x86 baremetal
+// exit: 101
+// out: small true
+// stderr: the task `greedy` overflowed its stack of

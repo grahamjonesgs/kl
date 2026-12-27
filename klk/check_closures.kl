@@ -645,6 +645,7 @@ impl Ck {
             }
             ast.ExprKind.Break(_, x) => self.returns_in_opt(x),
             ast.ExprKind.WaitTime(t, _) => self.returns_in(t),
+            ast.ExprKind.Run(_) => false,
             ast.ExprKind.WaitChange(w) => {
                 let wc = self.g.tree.waits[w];
                 if self.returns_in(wc.reg) || self.returns_in_opt(wc.from) {

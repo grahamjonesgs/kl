@@ -381,6 +381,7 @@ fn bridge(ck: check.Ck) -> Bridged {
     }
     p.os = g.os_module().is_some();
     p.process = g.family_modules().len > 0;
+    p.tasks = g.tasks;
     p.c_library = c.opts.c_library;
     let mock = g.module_named("mock", true);
     p.mock = mock.is_some();
@@ -2264,6 +2265,7 @@ fn compile_link(path: str, text: Option<String>, target: str, m: str, lib: Optio
     // given.)
     var cg = lower.plain();
     cg.checked = checked_build;
+    cg.whole = opt == 0;
     if debug {
         cg.debug = true;
         cg.dir = match process.canonicalize(".") {

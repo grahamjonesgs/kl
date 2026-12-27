@@ -1,0 +1,43 @@
+// Tasks and handlers (TK2): a handler wakes a task that waits for a `shared` variable or a queue,
+// and nothing is lost between the look and the sleep.
+shared queue q: [16]u32;
+shared var ticks: u32 = 0;
+var got: u32 = 0;
+
+every 1 ms {
+    ticks += 1;
+    if ticks <= 10 { q.push(ticks); }
+}
+
+task events {
+    for i in 1..11 {
+        let e = wait q;
+        assert_eq(e, i as u32);
+        got += 1;
+    }
+}
+
+task ticking {
+    for i in 1..20 {
+        wait until ticks as i64 >= i;
+    }
+    print("ticked\n");
+}
+
+task last {
+    wait until got == 10;
+    print("got ", got, "\n");
+    let t = wait q within 2 ms;
+    print(t.is_none(), "\n");
+}
+
+fn main() {
+    run;
+    print("end\n");
+}
+
+// targets: x86 baremetal
+// out: got 10
+// out: true
+// out: ticked
+// out: end

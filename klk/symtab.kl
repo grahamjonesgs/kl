@@ -69,8 +69,10 @@ pub let W_QUEUE: i64 = 51;
 pub let W_WHEN: i64 = 52;
 pub let W_KEEPS: i64 = 53;
 pub let W_US: i64 = 54;
+pub let W_TASK: i64 = 55;
+pub let W_RUN: i64 = 56;
 
-let WORDS: [55]str = [
+let WORDS: [57]str = [
     "pub", "impl", "use", "trait", "union", "device", "interrupt", "every", "shared", "extern",
     "export", "test", "Self", "self", "move", "raw", "dyn", "where", "type", "wait", "until",
     "change", "from", "within", "ms", "s", "ack", "at", "reg", "critical", "bit", "bits", "R", "W",
@@ -78,6 +80,7 @@ let WORDS: [55]str = [
     "String", "bool", "Some", "None", "Ok", "Err", "iter", "queue",
     "when", "keeps",
     "us",
+    "task", "run",
 ];
 
 /// The interned texts.

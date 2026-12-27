@@ -1257,6 +1257,15 @@ every program and on every target, by the cycle counter on bare metal and the
 system's clock elsewhere, and is never early. Handlers run meanwhile, so in
 a handler or `critical`, or a function they call, it is an error.
 
+**Tasks**: `task blink { ... }` declares a job that runs beside the others, `run
+blink, watch;` (or `run;`, every task) starts them and returns when all have
+ended. They take turns, only at a `wait`: nothing changes between two waits, and no view of
+what a top-level variable owns may be in use across one. Each has a stack of its
+own (64 KB on bare metal, 256 KB elsewhere), and an overflow is told, by a guard page
+or, on bare metal, by a check at the start of functions. `run` in a task, and tasks
+that all wait for one another, are told too. A program without a task is
+compiled as before. The guide's chapter 19.
+
 **`wait until` on shared variables** sleeps. When the condition reads
 `shared` variables and only locals, constants and arithmetic otherwise
 (no registers, calls or pointers), only a handler can make it true. Then

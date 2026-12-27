@@ -479,8 +479,15 @@ static void panic_head(const struct kl_loc *loc)
 _Noreturn static void kl_exit(int code);
 
 /* Panics exit with status 101, as Rust programs do. */
+#ifdef KL_TASKS
+static void task_note(void);
+#endif
+
 _Noreturn static void panic_exit(void)
 {
+#ifdef KL_TASKS
+	task_note();
+#endif
 	kl_exit(101);
 }
 
@@ -596,14 +603,29 @@ _Noreturn void kl_panic_tag(int64_t tag, int64_t tag_signed, const char *name,
  *   to turn off (the calls do nothing). Both act on the calling thread,
  *   the program's own, where every_signal runs the handlers.
  */
+#ifdef KL_TASKS
+/* How many `critical`s (kl_irq_disable without its kl_irq_restore) the
+ * running code is in: a task gives way in none. */
+static volatile int irq_depth;
+#define IRQ_DEPTH(n) (irq_depth += (n))
+static int64_t task_deadline(int64_t t, int64_t t_signed, int64_t scale);
+static int64_t task_wait_until(int64_t until);
+static int64_t task_poll_over(int64_t until);
+#else
+#define IRQ_DEPTH(n) ((void)0)
+#endif
+
 #ifdef KL_BAREMETAL
 int64_t kl_irq_disable(void)
 {
-	return __builtin_klausscpu_di();
+	int64_t on = __builtin_klausscpu_di();
+	IRQ_DEPTH(1);
+	return on;
 }
 
 void kl_irq_restore(int64_t on)
 {
+	IRQ_DEPTH(-1);
 	__builtin_klausscpu_ei(on);
 }
 
@@ -633,6 +655,9 @@ void kl_irq_wait(int64_t on)
 
 int64_t kl_irq_deadline(int64_t t, int64_t t_signed, int64_t scale)
 {
+#ifdef KL_TASKS
+	return task_deadline(t, t_signed, scale);
+#endif
 	if (t_signed && t < 0)
 		t = 0;
 	uint64_t now = BM_CLOCK_MS;
@@ -643,6 +668,9 @@ int64_t kl_irq_deadline(int64_t t, int64_t t_signed, int64_t scale)
 
 int64_t kl_irq_wait_until(int64_t until)
 {
+#ifdef KL_TASKS
+	return task_wait_until(until);
+#endif
 	int64_t left = until - (int64_t)BM_CLOCK_MS;
 	if (left <= 0)
 		return 0;
@@ -714,6 +742,9 @@ static uint64_t cycle_now(void)
 
 int64_t kl_irq_poll_end(int64_t t, int64_t t_signed, int64_t scale)
 {
+#ifdef KL_TASKS
+	return task_deadline(t, t_signed, scale);
+#endif
 	if (t_signed && t < 0)
 		t = 0;
 	uint64_t now = cycle_now(), unit = (uint64_t)scale * 100000;
@@ -724,6 +755,9 @@ int64_t kl_irq_poll_end(int64_t t, int64_t t_signed, int64_t scale)
 
 int64_t kl_irq_poll_over(int64_t until)
 {
+#ifdef KL_TASKS
+	return task_poll_over(until);
+#endif
 	return (int64_t)cycle_now() >= until;
 }
 #else
@@ -741,6 +775,11 @@ static int64_t mt_clock_now(void);
 static void mt_clock_sleep(int64_t until);
 static int mt_past(int64_t until);
 static void mt_every(int64_t n, const int64_t *ms, void (*const *bodies)(void));
+#ifdef KL_TASKS
+static int mt_watching(void);
+static void mt_live(const char *what);
+static int64_t mt_handler_n;
+#endif
 #endif
 static void alarm_set(sigset_t *s)
 {
@@ -751,19 +790,25 @@ static void alarm_set(sigset_t *s)
 int64_t kl_irq_disable(void)
 {
 #ifdef KL_MOCK_TEST
-	if (mt_on)
+	if (mt_on) {
+		IRQ_DEPTH(1);
 		return mt_irq_disable();
+	}
 #endif
-	if (!kl_signals)
+	if (!kl_signals) {
+		IRQ_DEPTH(1);
 		return 0;
+	}
 	sigset_t s, old;
 	alarm_set(&s);
 	sigprocmask(SIG_BLOCK, &s, &old);
+	IRQ_DEPTH(1);
 	return !sigismember(&old, SIGALRM);
 }
 
 void kl_irq_restore(int64_t on)
 {
+	IRQ_DEPTH(-1);
 #ifdef KL_MOCK_TEST
 	if (mt_on) {
 		mt_irq_restore(on);
@@ -795,6 +840,9 @@ void kl_irq_wait(int64_t on)
 
 int64_t kl_irq_deadline(int64_t t, int64_t t_signed, int64_t scale)
 {
+#ifdef KL_TASKS
+	return task_deadline(t, t_signed, scale);
+#endif
 	if (t_signed && t < 0)
 		t = 0;
 #ifdef KL_MOCK_TEST
@@ -809,6 +857,9 @@ int64_t kl_irq_deadline(int64_t t, int64_t t_signed, int64_t scale)
 
 int64_t kl_irq_wait_until(int64_t until)
 {
+#ifdef KL_TASKS
+	return task_wait_until(until);
+#endif
 #ifdef KL_MOCK_TEST
 	if (mt_on)
 		return mt_irq_wait_until(until);
@@ -860,7 +911,7 @@ void kl_clock_sleep(int64_t until)
 	pselect(0, NULL, NULL, NULL, &ts, &cur);
 }
 
-/* (`wait REG within T`: HOST_CLOCK too.) */
+/* (`wait REG within T`: the same clock.) */
 int64_t kl_irq_poll_end(int64_t t, int64_t t_signed, int64_t scale)
 {
 	return kl_irq_deadline(t, t_signed, scale);
@@ -868,6 +919,9 @@ int64_t kl_irq_poll_end(int64_t t, int64_t t_signed, int64_t scale)
 
 int64_t kl_irq_poll_over(int64_t until)
 {
+#ifdef KL_TASKS
+	return task_poll_over(until);
+#endif
 #ifdef KL_MOCK_TEST
 	if (mt_on)
 		return mt_past(until);
@@ -875,6 +929,9 @@ int64_t kl_irq_poll_over(int64_t until)
 	return mono_ns() >= until;
 }
 
+#ifdef KL_TASKS
+static void task_event(void);
+#endif
 static void (*every_fn)(void);
 /* The program's own thread: the one that started the timer. */
 static pthread_t every_thread;
@@ -976,6 +1033,9 @@ static void every_signal(int sig)
 	kl_in_handler = 1;
 	every_fn();
 	kl_in_handler = 0;
+#ifdef KL_TASKS
+	task_event();
+#endif
 	errno = e;
 }
 
@@ -1087,6 +1147,633 @@ void kl_every_start_several(int64_t n, const int64_t *ms, void (*const *bodies)(
 static void mock_pass(int64_t ms);
 #endif
 
+/*
+ * ---- tasks (`task NAME { ... }`, `run;`) --------------------------------
+ *
+ * Only in a program with a task (KL_TASKS; 2 if it links C code, which may
+ * change what a task waits for). Each task has a stack of its own and runs
+ * until a `wait`, where kl_task_turn and the others here switch back to
+ * kl_task_run, the scheduler, on the stack of whoever said `run`.
+ *
+ * The scheduler goes round: in each round those whose time (`wait N ms`) is
+ * up run on, the earliest first, then every other task that hasn't ended,
+ * from its wait, which looks at its condition again. A round in which a task got on
+ * (ended a wait, or itself) is followed by another at once. Else, by what the
+ * tasks wait for:
+ * - one polls (a register, C's variables, what a function says): bare
+ *   metal and a test on the mock look again at once; elsewhere TASK_LOOKS rounds follow at once,
+ *   later ones 1 ms apart, until a task gets on.
+ * - else sleep until the first time waited for, or a handler; what the
+ *   others wait for (Kl's variables, a queue) changes only in another task
+ *   or a handler.
+ * - none of those can come: a deadlock, which ends the program.
+ *
+ * A handler that has run adds 1 to task_events. The scheduler notes it
+ * before a round, and sleeps, with interrupts off, only if it is still the
+ * same: so no wake-up is lost.
+ */
+#ifdef KL_TASKS
+/* What a task gave way for. */
+enum { TASK_TURN, TASK_VARS, TASK_POLL, TASK_TIME, TASK_ENDED };
+
+/* klc's record of a task (lower.kl run_tasks): five fields, and eight words
+ * for the runtime. */
+struct kl_task {
+	void (*entry)(void);
+	const char *name;
+	int64_t name_len;
+	char *stack; /* its lowest byte; NULL: made here */
+	int64_t size;
+	void *sp;
+	int64_t state;
+	int64_t until; /* INT64_MAX: no time */
+	const struct kl_loc *loc; /* of the last wait */
+	int64_t round; /* the last it ran in for its time */
+	int64_t spare[3];
+};
+
+#define TASK_LOOKS 16
+/* A checked build's end of the running stack; UINT64_MAX while SP moves from one to
+ * another, when no address is in a dead frame. */
+#ifdef KL_CHECKED
+extern uint64_t kl_stack_lo;
+#define TASK_STACK_LO(a) (kl_stack_lo = (a))
+#else
+#define TASK_STACK_LO(a) ((void)0)
+#endif
+static volatile int64_t task_events;
+static struct kl_task *task_now; /* the one that runs */
+void *kl_task_back; /* the scheduler's SP while a task runs */
+static int task_running; /* in kl_task_run */
+static int task_held; /* kl_task_hold */
+
+/* kl_task_switch(&save, to): the registers a function must keep, on the
+ * stack, then the other stack, whose registers lie there the same way. */
+void kl_task_switch(void **save, void *to);
+#if defined(__klausscpu__)
+/* (r0 to r3 and r8 to r14 are the caller's to save, and the flags die at a
+ * call.) */
+#define TASK_REGS 5
+__asm__("	.text\n	.p2align 3\n	.globl kl_task_switch\n	.type kl_task_switch, @function\n"
+	"kl_task_switch:\n"
+	"	push r15\n	push r4\n	push r5\n	push r6\n	push r7\n"
+	"	getsp r12\n	stidx64 r12, r0, 0\n	setsp r1\n"
+	"	pop r7\n	pop r6\n	pop r5\n	pop r4\n	pop r15\n	ret\n"
+	"	.size kl_task_switch, .-kl_task_switch\n");
+#elif defined(__x86_64__)
+#define TASK_REGS 6
+__asm__("	.text\n	.p2align 4\n	.globl kl_task_switch\n	.type kl_task_switch, @function\n"
+	"kl_task_switch:\n"
+	"	pushq %rbp\n	pushq %rbx\n	pushq %r12\n	pushq %r13\n	pushq %r14\n	pushq %r15\n"
+	"	movq %rsp, (%rdi)\n	movq %rsi, %rsp\n"
+	"	popq %r15\n	popq %r14\n	popq %r13\n	popq %r12\n	popq %rbx\n	popq %rbp\n	ret\n"
+	"	.size kl_task_switch, .-kl_task_switch\n");
+#elif defined(__aarch64__)
+#ifdef __APPLE__
+#define TASK_SYM "_kl_task_switch"
+#else
+#define TASK_SYM "kl_task_switch"
+#endif
+__asm__("	.text\n	.p2align 2\n	.globl " TASK_SYM "\n" TASK_SYM ":\n"
+	"	sub sp, sp, #160\n	stp x29, x30, [sp]\n"
+	"	stp x19, x20, [sp, #16]\n	stp x21, x22, [sp, #32]\n	stp x23, x24, [sp, #48]\n"
+	"	stp x25, x26, [sp, #64]\n	stp x27, x28, [sp, #80]\n"
+	"	stp d8, d9, [sp, #96]\n	stp d10, d11, [sp, #112]\n"
+	"	stp d12, d13, [sp, #128]\n	stp d14, d15, [sp, #144]\n"
+	"	mov x9, sp\n	str x9, [x0]\n	mov sp, x1\n"
+	"	ldp d14, d15, [sp, #144]\n	ldp d12, d13, [sp, #128]\n"
+	"	ldp d10, d11, [sp, #112]\n	ldp d8, d9, [sp, #96]\n"
+	"	ldp x27, x28, [sp, #80]\n	ldp x25, x26, [sp, #64]\n"
+	"	ldp x23, x24, [sp, #48]\n	ldp x21, x22, [sp, #32]\n	ldp x19, x20, [sp, #16]\n"
+	"	ldp x29, x30, [sp]\n	add sp, sp, #160\n	ret\n");
+#else
+#error "tasks: no kl_task_switch for this CPU"
+#endif
+
+#ifdef KL_BAREMETAL
+static volatile int kl_in_handler;
+#endif
+
+/* The end of a panic's message: whose it is (not of one in a handler). */
+static void task_note(void)
+{
+	if (!task_now || kl_in_handler)
+		return;
+	out_str(2, "in task `");
+	out(2, task_now->name, task_now->name_len);
+	out_str(2, "`\n");
+}
+
+/* A stack's last bytes, on bare metal: see TASK_PATTERN. */
+#ifdef KL_BAREMETAL
+#define TASK_BAND 4096
+#else
+#define TASK_BAND 0
+#endif
+
+_Noreturn static void task_overflow(const struct kl_loc *loc, const char *where)
+{
+	struct kl_task *t = task_now;
+	if (loc) {
+		panic_head(loc);
+	} else {
+		flush_stdout();
+		if (kl_test_mode)
+			out_str(2, "\001");
+		out_str(2, "panic: ");
+	}
+	out_str(2, "the task `");
+	out(2, t->name, t->name_len);
+	out_str(2, "` overflowed its stack of ");
+	out_i64(2, (t->size - TASK_BAND) / 1024);
+	out_str(2, " KB");
+	out_str(2, where);
+	out_str(2, "\n");
+	task_now = NULL; /* (the line says whose it is) */
+	kl_exit(101);
+}
+
+#ifdef KL_BAREMETAL
+/* No guard page here. klc starts a function with a look at kl_stack_limit
+ * (lower.kl checked_fn): TASK_RESERVE above the end, for the functions
+ * without the look (512 bytes at most), this runtime (printing an f64 takes
+ * 3.5 KB) and an interrupt's handler on top. The handler's code has the look
+ * too, with TASK_HANDLER_RESERVE for the functions it calls without. For C
+ * code of the program's, the last TASK_BAND bytes hold a pattern, looked at
+ * when the task gives way. */
+#define TASK_RESERVE 8192
+#define TASK_HANDLER_RESERVE 4096
+#define TASK_PATTERN 0x6b6c5f7461736b21u
+volatile uint64_t kl_stack_limit; /* 0 on `main`'s stack */
+static uint64_t handler_limit;
+
+/* (Called with SP moved to kl_task_back: lower.kl stack_check.) */
+_Noreturn void kl_stack_overflow(const struct kl_loc *loc)
+{
+	kl_stack_limit = 0;
+	task_overflow(loc, kl_in_handler ? ", in an interrupt's handler" : "");
+}
+
+/* Before and after a handler's body, interrupts off (machine.kl). */
+void kl_task_handler_in(void)
+{
+	struct kl_task *t = task_now;
+	uint64_t sp = (uint64_t)__builtin_frame_address(0);
+	handler_limit = kl_stack_limit;
+	/* (Whose stack is it? A switch may be half done.) */
+	if (t && sp - (uint64_t)t->stack < (uint64_t)t->size)
+		kl_stack_limit = (uint64_t)t->stack + TASK_BAND + TASK_HANDLER_RESERVE;
+	else
+		kl_stack_limit = 0;
+	kl_in_handler = 1;
+}
+
+void kl_task_handler_out(void)
+{
+	kl_in_handler = 0;
+	kl_stack_limit = handler_limit;
+	task_events++;
+}
+
+static void band_fill(struct kl_task *t)
+{
+	for (int64_t i = 0; i < TASK_BAND / 8; i++)
+		((uint64_t *)(void *)t->stack)[i] = TASK_PATTERN;
+}
+
+/* (Every `step`th word, from the top: C code comes from there.) */
+static void band_check(struct kl_task *t, int64_t step)
+{
+	for (int64_t i = TASK_BAND / 8 - 1; i >= 0; i -= step)
+		if (((volatile uint64_t *)(void *)t->stack)[i] != TASK_PATTERN) {
+			kl_irq_disable();
+			task_now = t;
+			task_overflow(NULL, KL_TASKS == 2 ? ", in C code" : "");
+		}
+}
+#else
+#include <sys/mman.h>
+#define TASK_GUARD (1 << 20)
+
+static void task_event(void)
+{
+	task_events++;
+}
+
+/* A stack that has run into its guard. On a stack of its own; the saved SP
+ * is looked at too, for a signal whose own frame has no room comes with no
+ * address. */
+static struct sigaction task_old_segv, task_old_bus;
+static void task_fault(int sig, siginfo_t *si, void *uc)
+{
+	struct kl_task *t = task_now;
+	uintptr_t sp = 0;
+#if defined(__x86_64__) && defined(__linux__)
+	sp = (uintptr_t)((ucontext_t *)uc)->uc_mcontext.gregs[15]; /* REG_RSP */
+#elif defined(__aarch64__) && defined(__APPLE__)
+	sp = (uintptr_t)((ucontext_t *)uc)->uc_mcontext->__ss.__sp;
+#else
+	(void)uc;
+#endif
+	uintptr_t a = (uintptr_t)si->si_addr;
+#ifdef SI_KERNEL
+	int no_frame = si->si_code == SI_KERNEL;
+#else
+	int no_frame = !a;
+#endif
+	if (t) {
+		uintptr_t lo = (uintptr_t)t->stack;
+		if ((a >= lo - TASK_GUARD && a < lo) || (no_frame && sp >= lo - TASK_GUARD && sp < lo + 16384)) {
+			kl_in_handler = 1; /* (_exit) */
+			task_overflow(NULL, "");
+		}
+	}
+	/* Not ours: as without this handler. */
+	sigaction(sig, sig == SIGSEGV ? &task_old_segv : &task_old_bus, NULL);
+}
+
+static void task_guard(int on)
+{
+	static char *alt;
+	if (!on) {
+		sigaction(SIGSEGV, &task_old_segv, NULL);
+		sigaction(SIGBUS, &task_old_bus, NULL);
+		return;
+	}
+	size_t n = 65536 + (size_t)SIGSTKSZ;
+	if (!alt)
+		alt = malloc(n);
+	stack_t ss;
+	memset(&ss, 0, sizeof ss);
+	ss.ss_sp = alt;
+	ss.ss_size = n;
+	sigaltstack(&ss, NULL);
+	struct sigaction sa;
+	memset(&sa, 0, sizeof sa);
+	sa.sa_sigaction = task_fault;
+	sigfillset(&sa.sa_mask);
+	sa.sa_flags = SA_SIGINFO | SA_ONSTACK;
+	sigaction(SIGSEGV, &sa, &task_old_segv);
+	sigaction(SIGBUS, &sa, &task_old_bus);
+}
+#endif
+
+static void task_give(int64_t state, int64_t until)
+{
+	struct kl_task *t = task_now;
+	t->state = state;
+	t->until = until;
+	TASK_STACK_LO(UINT64_MAX);
+	kl_task_switch(&t->sp, kl_task_back);
+	TASK_STACK_LO((uintptr_t)t->stack);
+}
+
+/* May the running code give way: a task's, `depth` deep in `critical`? (A
+ * test on the mock whose program is paused in a task isn't that task.) */
+static int task_can(int depth)
+{
+#ifdef KL_MOCK_TEST
+	if (mt_on && mt_watching())
+		return 0;
+#endif
+	return task_now && irq_depth == depth && !kl_in_handler && !task_held;
+}
+
+/* A task's first function. */
+static void task_start(void)
+{
+	TASK_STACK_LO((uintptr_t)task_now->stack);
+	task_now->entry();
+	task_give(TASK_ENDED, INT64_MAX);
+	__builtin_trap();
+}
+
+/* A `wait` starts: the others' turn. */
+static const struct kl_loc *task_wait_loc; /* the last wait's */
+void kl_task_turn(const struct kl_loc *loc)
+{
+	task_wait_loc = loc;
+	if (!task_can(0))
+		return;
+	task_now->loc = loc;
+	task_give(TASK_TURN, INT64_MAX);
+}
+
+/* `wait until` on Kl's variables, false so far, looked at with interrupts
+ * off (`on`: kl_irq_disable's): sleeps, and turns them on. */
+void kl_task_sleep(int64_t on)
+{
+	if (task_can(1)) {
+		kl_irq_restore(on);
+		task_give(TASK_VARS, INT64_MAX);
+		return;
+	}
+#if KL_TASKS == 1
+	/* In `main`, before or after its tasks, only a handler can help. */
+#ifdef KL_BAREMETAL
+	int none = !BM_INT_MASK;
+#elif defined(KL_MOCK_TEST)
+	int none = mt_on ? !mt_watching() && !mt_handler_n : !kl_signals;
+#else
+	int none = !kl_signals;
+#endif
+	if (none) {
+		static const char msg[] = "this `wait` can never end: no task runs now, and no handler is on";
+		kl_panic(msg, sizeof msg - 1, task_wait_loc);
+	}
+#endif
+	kl_irq_wait(on);
+	kl_irq_restore(on);
+}
+
+/* `wait until` on anything else, false so far. */
+void kl_task_poll(void)
+{
+	if (task_can(0))
+		task_give(TASK_POLL, INT64_MAX);
+}
+
+/* Until kl_task_release a task's waits don't give way: a library that sends
+ * a text in one piece. */
+void kl_task_hold(void)
+{
+	task_held++;
+}
+
+void kl_task_release(void)
+{
+	task_held--;
+}
+
+static int task_wait_time(int64_t until)
+{
+	if (!task_can(0))
+		return 0;
+	task_give(TASK_TURN, INT64_MAX);
+	while (kl_clock_now() < until)
+		task_give(TASK_TIME, until);
+	return 1;
+}
+
+/* `wait QUEUE within T` (lib/queue.kl): kl_irq_deadline, before anything
+ * else, and kl_irq_wait_until, in a `critical` of its own. */
+static int64_t task_deadline(int64_t t, int64_t t_signed, int64_t scale)
+{
+	if (t_signed && t < 0)
+		t = 0;
+	int64_t now = kl_clock_now(), unit = scale * 1000000;
+	int64_t until = (uint64_t)t > (uint64_t)(INT64_MAX - now) / (uint64_t)unit ? INT64_MAX : now + t * unit;
+	if (task_can(0))
+		task_give(TASK_TURN, INT64_MAX);
+	return until;
+}
+
+static int64_t task_wait_until(int64_t until)
+{
+	if (kl_clock_now() >= until)
+		return 0;
+	if (task_can(1)) {
+		/* (The `critical` it is called in ends and begins again.) */
+#ifdef KL_BAREMETAL
+		int64_t on = 1;
+#elif defined(KL_MOCK_TEST)
+		int64_t on = mt_on || kl_signals;
+#else
+		int64_t on = kl_signals;
+#endif
+		kl_irq_restore(on);
+		task_give(TASK_VARS, until);
+		kl_irq_disable();
+		return 1;
+	}
+	kl_clock_sleep(until);
+	return 1;
+}
+
+/* `wait REG within T` (lib/ready.kl): task_deadline, then this before each
+ * look at the register: the others' turn, and is the time over? */
+static int64_t task_poll_over(int64_t until)
+{
+	if (task_can(0))
+		task_give(TASK_POLL, INT64_MAX);
+	return kl_clock_now() >= until;
+}
+
+_Noreturn static void task_deadlock(struct kl_task *const *ts, int64_t n)
+{
+	flush_stdout();
+	if (kl_test_mode)
+		out_str(2, "\001");
+	out_str(2, "deadlock: every task is waiting, and nothing can wake one\n");
+	for (int64_t i = 0; i < n; i++) {
+		struct kl_task *t = ts[i];
+		if (t->state == TASK_ENDED)
+			continue;
+		out_str(2, "  task `");
+		out(2, t->name, t->name_len);
+		out_str(2, "` at ");
+		out(2, t->loc->file, t->loc->file_len);
+		out_str(2, ":");
+		out_i64(2, t->loc->line);
+		out_str(2, ":");
+		out_i64(2, t->loc->col);
+		out_str(2, "\n");
+	}
+	kl_exit(101);
+}
+
+static void task_make(struct kl_task *t, const struct kl_loc *loc)
+{
+#ifdef KL_BAREMETAL
+	(void)loc;
+	band_fill(t);
+#else
+	if (!t->stack) {
+		char *p = mmap(NULL, TASK_GUARD + (size_t)t->size, PROT_NONE, MAP_PRIVATE | MAP_ANON, -1, 0);
+		if (p == MAP_FAILED || mprotect(p + TASK_GUARD, (size_t)t->size, PROT_READ | PROT_WRITE) != 0) {
+			static const char msg[] = "no memory for a task's stack";
+			kl_panic(msg, sizeof msg - 1, loc);
+		}
+		t->stack = p + TASK_GUARD;
+	}
+#endif
+	/* As kl_task_switch leaves a stack, about to return into task_start;
+	 * above it a return address of 0, where a backtrace ends. */
+	uint64_t *sp = (uint64_t *)(void *)(t->stack + t->size);
+#if defined(__aarch64__)
+	sp -= 20;
+	memset(sp, 0, 160);
+	sp[1] = (uint64_t)(uintptr_t)task_start;
+#else
+	*--sp = 0;
+	*--sp = (uint64_t)(uintptr_t)task_start;
+	for (int i = 0; i < TASK_REGS; i++)
+		*--sp = 0;
+#endif
+	t->sp = sp;
+	t->state = TASK_TURN;
+	t->until = INT64_MAX;
+	t->round = 0;
+	t->loc = loc;
+}
+
+static void task_resume(struct kl_task *t)
+{
+#ifdef KL_CHECKED
+	uint64_t lo = kl_stack_lo;
+#endif
+	TASK_STACK_LO(UINT64_MAX);
+	task_now = t;
+#ifdef KL_BAREMETAL
+	/* (A handler in between puts back what it found.) */
+	kl_stack_limit = (uintptr_t)t->stack + TASK_BAND + TASK_RESERVE;
+#endif
+	kl_task_switch(&kl_task_back, t->sp);
+#ifdef KL_BAREMETAL
+	kl_stack_limit = 0;
+	band_check(t, t->state == TASK_ENDED ? 1 : 128);
+#endif
+	task_now = NULL;
+#ifdef KL_CHECKED
+	kl_stack_lo = lo;
+#endif
+}
+
+/* `run a, b;`: the n tasks from their beginnings; returns when all have
+ * ended. `handlers`: has the program any? */
+void kl_task_run(struct kl_task *const *ts, int64_t n, int64_t handlers, const struct kl_loc *loc)
+{
+#ifdef KL_MOCK_TEST
+	if (mt_on && mt_watching())
+		mt_live("start tasks");
+#endif
+	if (task_running || irq_depth || kl_in_handler) {
+		static const char msg[] = "`run` in a task, a handler or `critical`: only `main` can start tasks";
+		kl_panic(msg, sizeof msg - 1, loc);
+	}
+	task_running = 1;
+	for (int64_t i = 0; i < n; i++)
+		task_make(ts[i], loc);
+#ifndef KL_BAREMETAL
+	task_guard(1);
+#endif
+	int64_t first = 0, round = 0;
+	int looks = 0;
+#ifdef KL_MMIO_MOCK
+	int64_t began = kl_clock_now(), passed = 0;
+#endif
+	for (;;) {
+		int64_t seen = task_events, until = INT64_MAX, left = 0, last = -1;
+		int polls = 0, on_time = 0;
+		round++;
+		/* Those whose time is up, the earliest first. */
+		for (int64_t now = 0;;) {
+			struct kl_task *t = NULL;
+			for (int64_t i = 0; i < n; i++)
+				if (ts[i]->state == TASK_TIME && ts[i]->round != round && (!t || ts[i]->until < t->until))
+					t = ts[i];
+			if (t && !now)
+				now = kl_clock_now();
+			if (!t || t->until > now)
+				break;
+			t->round = round;
+			task_resume(t);
+			on_time = 1;
+		}
+		for (int64_t i = 0; i < n; i++) {
+			int64_t k = first + i < n ? first + i : first + i - n;
+			struct kl_task *t = ts[k];
+			if (t->state != TASK_ENDED && t->state != TASK_TIME && t->round != round) {
+				task_resume(t);
+				if (t->state == TASK_TURN || t->state == TASK_ENDED)
+					last = k;
+			}
+			if (t->state == TASK_ENDED)
+				continue;
+			left++;
+			polls |= t->state == TASK_POLL;
+			if (t->until < until)
+				until = t->until;
+		}
+		if (!left)
+			break;
+		if (last >= 0 || on_time) {
+			/* (Two that wait for one queue take turns.) */
+			if (last >= 0)
+				first = last + 1 < n ? last + 1 : 0;
+			looks = 0;
+			continue;
+		}
+		if (polls) {
+#ifdef KL_MOCK_TEST
+			/* (Each look moves the mock's clock.) */
+			if (mt_on)
+				continue;
+#endif
+#ifndef KL_BAREMETAL
+			if (++looks > TASK_LOOKS) {
+				int64_t ms = kl_clock_now() + 1000000;
+				if (ms < until)
+					until = ms;
+			} else
+#endif
+				continue;
+		} else if (until == INT64_MAX && !handlers) {
+#if KL_TASKS == 1
+			task_deadlock(ts, n);
+#else
+			until = kl_clock_now() + 1000000;
+#endif
+		}
+		int64_t on = kl_irq_disable();
+		if (task_events == seen)
+			kl_clock_sleep(until);
+		kl_irq_restore(on);
+#ifdef KL_MMIO_MOCK
+		/* (The mock's clock register passes by the same time.) */
+		int64_t ms = (kl_clock_now() - began) / 1000000;
+		mock_pass(ms - passed);
+		passed = ms;
+#endif
+	}
+#ifndef KL_BAREMETAL
+	task_guard(0);
+#endif
+	task_running = 0;
+}
+
+/* `wait change` in a task (kl_mmio_wait): -1 where it can't give way. */
+static uint64_t task_reg(uint64_t addr, const char *name, int64_t name_len, const struct kl_loc *loc);
+static int64_t task_reg_wait(uint64_t addr, uint64_t mask, uint64_t old, int64_t t,
+			     int64_t t_signed, int64_t scale, uint64_t *value,
+			     const char *name, int64_t name_len, const struct kl_loc *loc)
+{
+	if (!task_can(0))
+		return -1;
+	int64_t until = INT64_MAX;
+	if (scale)
+		until = task_deadline(t, t_signed, scale);
+	else
+		task_give(TASK_TURN, INT64_MAX);
+	for (;;) {
+		*value = task_reg(addr, name, name_len, loc);
+		if ((*value ^ old) & mask)
+			return 1;
+		if (kl_clock_now() >= until)
+			return 0;
+		task_give(TASK_POLL, until);
+	}
+}
+#else
+void kl_task_hold(void)
+{
+}
+
+void kl_task_release(void)
+{
+}
+#endif
+
 /* `wait T ms|s`: at least T (signed if t_signed; a negative one is 0) times
  * scale ms pass, by kl_clock_now. Handlers run meanwhile. */
 void kl_wait_time(int64_t t, int64_t t_signed, int64_t scale)
@@ -1096,6 +1783,10 @@ void kl_wait_time(int64_t t, int64_t t_signed, int64_t scale)
 	int64_t now = kl_clock_now(), unit = scale * 1000000, until = INT64_MAX - 1;
 	if ((uint64_t)t <= (uint64_t)(until - now) / (uint64_t)unit)
 		until = now + t * unit;
+#ifdef KL_TASKS
+	if (task_wait_time(until))
+		return;
+#endif
 #ifdef KL_MMIO_MOCK
 	mock_pass((until - now) / 1000000);
 #endif
@@ -4143,6 +4834,20 @@ static uint64_t wait_ms(int64_t t, int64_t t_signed, int64_t scale)
 	return (uint64_t)t * (uint64_t)scale;
 }
 
+#ifdef KL_TASKS
+static uint64_t task_reg(uint64_t addr, const char *name, int64_t name_len, const struct kl_loc *loc)
+{
+#ifdef KL_BAREMETAL
+	(void)name;
+	(void)name_len;
+	(void)loc;
+	return *(volatile uint64_t *)(uintptr_t)addr;
+#else
+	return wait_read(addr, name, name_len, loc);
+#endif
+}
+#endif
+
 #ifdef KL_BAREMETAL
 #define CLOCK_MS_NOW (*(volatile uint64_t *)0xF00F0040u)
 
@@ -4153,6 +4858,11 @@ int64_t kl_mmio_wait(uint64_t addr, uint64_t mask, uint64_t old, int64_t t,
 	(void)name;
 	(void)name_len;
 	(void)loc;
+#ifdef KL_TASKS
+	int64_t r = task_reg_wait(addr, mask, old, t, t_signed, scale, value, name, name_len, loc);
+	if (r >= 0)
+		return r;
+#endif
 	uint64_t ms = wait_ms(t, t_signed, scale);
 	volatile uint64_t *reg = (volatile uint64_t *)(uintptr_t)addr;
 	uint64_t start = CLOCK_MS_NOW;
@@ -4240,7 +4950,13 @@ int64_t kl_mmio_wait(uint64_t addr, uint64_t mask, uint64_t old, int64_t t,
 		return mt_reg_wait(addr, mask, old, wait_ms(t, t_signed, scale), value, name, name_len, loc);
 #endif
 	int e = errno;
+#ifdef KL_TASKS
+	int64_t changed = task_reg_wait(addr, mask, old, t, t_signed, scale, value, name, name_len, loc);
+	if (changed < 0)
+		changed = wait_change(addr, mask, old, wait_ms(t, t_signed, scale), value, name, name_len, loc);
+#else
 	int64_t changed = wait_change(addr, mask, old, wait_ms(t, t_signed, scale), value, name, name_len, loc);
+#endif
 #ifdef KL_MMIO_MOCK
 	wait_log(name, name_len, addr, mask, old, *value, (int)changed);
 #endif
@@ -4810,6 +5526,9 @@ static void mt_run_handler(struct mt_handler *h)
 	h->body();
 	kl_in_handler = 0;
 	mt_irq = 1;
+#ifdef KL_TASKS
+	task_event();
+#endif
 	errno = e;
 }
 
@@ -4823,6 +5542,9 @@ static void mt_run_event(void)
 	mt_looks = mt_polls = 0;
 	ev.run(ev.closure);
 	mt_outside = 0;
+#ifdef KL_TASKS
+	task_event();
+#endif
 	mt_loc = loc;
 	errno = e;
 }

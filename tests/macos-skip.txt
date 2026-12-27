@@ -4,3 +4,14 @@ fail/modules_clash/main.kl	its files Board.kl and board.kl are one file where na
 run/cpu_syscall_extern.kl	an unknown system call kills the program on macOS (SIGSYS), and Linux says ENOSYS
 run/os_tempfile.kl	prints /tmp/..'s real path, and macOS's /tmp is a link to private/tmp (tests/libtests/process_tests.kl has the same calls)
 run/os_tempfile_relative_tmpdir.kl	writes in the system's /tmp, not under $TMPDIR
+run/task_deadlock.kl	tasks: not on arm64-macos before step TK4
+run/task_main_waits.kl	tasks: not on arm64-macos before step TK4
+run/task_overflow_frame.kl	tasks: not on arm64-macos before step TK4
+run/task_overflow.kl	tasks: not on arm64-macos before step TK4
+run/task_panic.kl	tasks: not on arm64-macos before step TK4
+run/task_run_nested.kl	tasks: not on arm64-macos before step TK4
+run/tasks_every.kl	tasks: not on arm64-macos before step TK4
+run/tasks.kl	tasks: not on arm64-macos before step TK4
+run/tasks_owners.kl	tasks: not on arm64-macos before step TK4
+run/ffi_tasks/main.kl	tasks: not on arm64-macos before step TK4
+run/tasks_modules/main.kl	tasks: not on arm64-macos before step TK4

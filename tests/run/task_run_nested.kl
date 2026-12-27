@@ -1,0 +1,47 @@
+// A `run` that a task comes to through `dyn`, which only the run can tell (TK2).
+trait Job {
+    fn go(self);
+}
+
+struct Starter {
+    n: i64,
+}
+
+impl Job for Starter {
+    fn go(self) {
+        run b;
+    }
+}
+
+struct Nothing {
+    n: i64,
+}
+
+impl Job for Nothing {
+    fn go(self) {}
+}
+
+fn job(n: i64) -> box dyn Job {
+    if n == 1 { return box Starter { n: 1 }; }
+    box Nothing { n: 0 }
+}
+
+task a {
+    job(0).go();
+    job(1).go();
+}
+
+task b {
+    print("b\n");
+}
+
+fn main() {
+    run b;
+    run a;
+}
+
+// targets: x86 baremetal
+// exit: 101
+// out: b
+// stderr: only `main` can start tasks
+// stderr: in task `a`

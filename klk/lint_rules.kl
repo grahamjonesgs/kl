@@ -339,7 +339,7 @@ fn has_effect(p: *const Program, e: i64) -> bool {
             ExprKind.Print(_, _) | ExprKind.Alloc(_) | ExprKind.BoxNew(_) | ExprKind.Panic(_) => return true,
             ExprKind.RegRead(_) | ExprKind.RegWrite(_, _) | ExprKind.RegCompound(_, _, _) | ExprKind.RegWait(_) => return true,
             ExprKind.Index(_, _) | ExprKind.Slice(_, _) | ExprKind.Atomic(_, _, _, _) | ExprKind.Free(_) => return true,
-            ExprKind.IrqDisable | ExprKind.IrqRestore(_) | ExprKind.WaitShared(_) | ExprKind.WaitPoll(_) | ExprKind.WaitTime(_, _) => return true,
+            ExprKind.IrqDisable | ExprKind.IrqRestore(_) | ExprKind.WaitShared(_) | ExprKind.WaitPoll(_) | ExprKind.WaitTime(_, _) | ExprKind.Run(_) => return true,
             ExprKind.Deref(q) => {
                 if raw_ptr(p, p.hir.exprs[q].ty) {
                     return true;
@@ -1467,7 +1467,12 @@ fn dead_code(c: *Cx, p: *const Program, ix: *const ide.Index, src: *const Source
         let s = p.funcs[*f].span;
         let name = text_of(src, s);
         let what = if is_method(p, ix, *f) { "method" } else { "function" };
-        let d = Diag.new_warning(s, format(what, " `", name, "` is never used")).help(format("remove it, or call it"));
+        let task = *f < ix.funcs.len && ix.funcs[*f].task;
+        let d = if task {
+            Diag.new_warning(s, format("task `", name, "` is never started")).help(format("name it in a `run`, or remove it (`run;` starts them all)"))
+        } else {
+            Diag.new_warning(s, format(what, " `", name, "` is never used")).help(format("remove it, or call it"))
+        };
         push(c, src, DEAD_CODE, d, false);
     }
 }
@@ -1561,7 +1566,7 @@ fn written_pub(src: *const Source, s: Span) -> bool {
         if w == "pub" {
             return true;
         }
-        if words == 0 && w != "fn" {
+        if words == 0 && w != "fn" && w != "task" {
             return false;
         }
         if words > 0 && w != "unsafe" && w != "export" && w != "test" {

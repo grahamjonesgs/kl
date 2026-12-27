@@ -506,6 +506,8 @@ pub enum ExprKind {
     WaitPoll(i64),
     /// `wait T ms|s`: T, and how many ms each is.
     WaitTime(i64, u64),
+    /// `run a, b;`: the tasks' `FuncRef`s.
+    Run(List),
     Null,
     AddrOf(i64),
     Deref(i64),
@@ -1053,6 +1055,7 @@ impl Hir {
             ExprKind.Reserve(p, n) => self.push_two(p, n, kids, is_block),
             ExprKind.StructLit(_, xs) => self.push_list(xs, kids, is_block),
             ExprKind.ArrayLit(xs) => self.push_list(xs, kids, is_block),
+            ExprKind.Run(xs) => self.push_list(xs, kids, is_block),
             ExprKind.Call(_, _, xs, _) => self.push_list(xs, kids, is_block),
             ExprKind.Variant(_, _, xs) => self.push_list(xs, kids, is_block),
             ExprKind.Print(xs, _) => self.push_list(xs, kids, is_block),
@@ -1903,6 +1906,8 @@ pub struct Program {
     /// test` where the mock stands for the registers)?
     pub mock: bool,
     pub mock_tests: bool,
+    /// Does it declare a task? (Then a `wait` lets other code run.)
+    pub tasks: bool,
     pub tests: [dyn]Test,
     pub lazy: [dyn]bool,
     pub reached: [dyn]bool,
@@ -1974,6 +1979,7 @@ impl Program {
             process: false,
             mock: false,
             mock_tests: false,
+            tasks: false,
             tests: [],
             lazy: [],
             reached: [],

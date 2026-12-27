@@ -301,6 +301,7 @@ impl Walk {
             ExprKind.Call(_, _, xs, _) => self.call(h, tys, xs),
             ExprKind.DynCall(_, _, xs, _) => self.list_given(h, tys, xs),
             ExprKind.ArrayLit(xs) => self.list(h, tys, xs, Ctx.Value),
+            ExprKind.Run(xs) => self.list(h, tys, xs, Ctx.Value),
             ExprKind.Variant(_, _, xs) => self.list(h, tys, xs, Ctx.Value),
             ExprKind.FloatOp(_, xs) => self.list(h, tys, xs, Ctx.Value),
             ExprKind.CallIndirect(f, xs) => {

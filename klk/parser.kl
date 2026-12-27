@@ -625,6 +625,35 @@ impl Parser {
         self.at_word(symtab.W_TEST) && self.peek_at(1) == Tok.Fn
     }
 
+    /// `task NAME {`.
+    fn at_task(self) -> bool {
+        self.at_contextual_item(symtab.W_TASK)
+    }
+
+    /// `task NAME { body }` (`task` is next): a function without parameters that only `run` starts.
+    fn task_decl(var self) -> Result<FnDecl, ()> {
+        let at = self.bump().span; // `task`
+        let name = self.ident("a task name")?;
+        if self.at(Tok.LParen) {
+            let here = self.span();
+            self.push(Diag.error(here, format("a task takes no arguments"))
+                .help(format("write `task ", self.name(name.name), " { ... }`; two alike can each call one function, with arguments of its own")));
+            return Err(());
+        }
+        let outer = self.body_depth == 0;
+        let lo = self.tree.exprs.len;
+        self.body_depth += 1;
+        let b = self.block();
+        self.body_depth -= 1;
+        let body = b?;
+        if outer {
+            let hi = self.tree.exprs.len;
+            self.tree.exprs.body(body, lo, hi);
+        }
+        let none = ast.empty();
+        Ok(FnDecl { name: name, public: false, generics: none, lifetimes: none, abi: FnAbi.Kl, unsafe_: None, params: none, variadic: None, ret: None, wheres: none, t_outlives: none, body: body, method: None, test: None, task: Some(at), attrs: none })
+    }
+
     /// `unsafe fn` (or `unsafe extern fn`, rejected in fn_decl).
     fn at_unsafe_fn(self) -> bool {
         if !self.at(Tok.Unsafe) {
@@ -766,7 +795,7 @@ impl Parser {
                     _ => {}
                 }
                 if ok {
-                } else if self.at_shared() || self.at_abi_fn() || self.at_unsafe_fn() || self.at_extern_global() || self.at_contextual_item(symtab.W_UNION) {
+                } else if self.at_shared() || self.at_abi_fn() || self.at_unsafe_fn() || self.at_extern_global() || self.at_contextual_item(symtab.W_UNION) || self.at_task() {
                 } else if self.at_device_type() {
                 } else if self.at_contextual_item(symtab.W_DEVICE) {
                     why = Some("a device is visible in every module, so it takes no `pub`");
@@ -985,6 +1014,11 @@ impl Parser {
             f.test = Some(at);
             return Ok(Some(Item.Fn(f)));
         }
+        if self.at_task() {
+            var f = self.task_decl()?;
+            f.public = public;
+            return Ok(Some(Item.Fn(f)));
+        }
         if self.at_contextual_item(symtab.W_UNION) {
             var d = self.struct_decl()?;
             d.public = public;
@@ -1031,7 +1065,7 @@ impl Parser {
             self.const_item();
             return Err(());
         }
-        self.error_here("`fn`, `struct`, `enum`, `device`, `use`, a variable, `interrupt`, `every` or `test fn`");
+        self.error_here("`fn`, `struct`, `enum`, `device`, `use`, a variable, `interrupt`, `every`, `task` or `test fn`");
         Err(())
     }
 
@@ -1128,7 +1162,7 @@ impl Parser {
         }
         match self.peek_at(k) {
             Tok.Fn | Tok.Struct | Tok.Enum | Tok.Let | Tok.Var | Tok.Unsafe => true,
-            Tok.Ident(n) => n == symtab.W_SHARED || n == symtab.W_EXTERN || n == symtab.W_EXPORT || (n == symtab.W_UNION && is_ident(self.peek_at(k + 1))) || n == symtab.W_IMPL || n == symtab.W_TRAIT,
+            Tok.Ident(n) => n == symtab.W_SHARED || n == symtab.W_EXTERN || n == symtab.W_EXPORT || ((n == symtab.W_UNION || n == symtab.W_TASK) && is_ident(self.peek_at(k + 1))) || n == symtab.W_IMPL || n == symtab.W_TRAIT,
             _ => false,
         }
     }
@@ -1150,6 +1184,7 @@ impl Parser {
                     || n == symtab.W_EXPORT
                     || n == symtab.W_IMPL
                     || (n == symtab.W_UNION && is_ident(self.peek_at(2)))
+                    || (n == symtab.W_TASK && is_ident(self.peek_at(2)))
                     || (n == symtab.W_TEST && self.peek_at(2) == Tok.Fn)
             }
             _ => false,
@@ -1335,6 +1370,7 @@ impl Parser {
                         || self.at_extern_global()
                         || self.at_unsafe_fn()
                         || self.at_test_fn()
+                        || self.at_task()
                         || self.at_every()) => return,
                 Tok.Let | Tok.Var if depth <= 0 => return,
                 Tok.Hash if depth <= 0 && self.peek_at(1) == Tok.LBracket => return,
@@ -1620,7 +1656,7 @@ impl Parser {
                 let b = self.tree.block(ast.empty(), None, end);
                 let c = of.unwrap();
                 let method = self.method_decl(c, recv, Some(TraitPart.Decl(false)));
-                return Ok(FnDecl { name: name, public: false, generics: generics, lifetimes: lifetimes_l, abi: abi, unsafe_: unsafe_, params: params_l, variadic: variadic, ret: ret, wheres: wheres, t_outlives: t_outlives, body: b, method: Some(method), test: None, attrs: ast.empty() });
+                return Ok(FnDecl { name: name, public: false, generics: generics, lifetimes: lifetimes_l, abi: abi, unsafe_: unsafe_, params: params_l, variadic: variadic, ret: ret, wheres: wheres, t_outlives: t_outlives, body: b, method: Some(method), test: None, task: None, attrs: ast.empty() });
             }
             _ if self.at(Tok.Semi) => {
                 let here = self.span();
@@ -1648,7 +1684,7 @@ impl Parser {
             method = Some(self.method_decl(c, recv, c.trait_));
         }
         let t_outlives = self.take_t_outs();
-        Ok(FnDecl { name: name, public: false, generics: generics, lifetimes: lifetimes_l, abi: abi, unsafe_: unsafe_, params: params_l, variadic: variadic, ret: ret, wheres: wheres, t_outlives: t_outlives, body: body, method: method, test: None, attrs: ast.empty() })
+        Ok(FnDecl { name: name, public: false, generics: generics, lifetimes: lifetimes_l, abi: abi, unsafe_: unsafe_, params: params_l, variadic: variadic, ret: ret, wheres: wheres, t_outlives: t_outlives, body: body, method: method, test: None, task: None, attrs: ast.empty() })
     }
 
     /// A function's `MethodDecl`: copies of its `impl`'s parts.
@@ -3960,6 +3996,28 @@ impl Parser {
                 let end = self.expect(Tok.Semi, "`;`")?;
                 return Ok(StmtOrTail.Stmt(Stmt.WaitUntil(cond, start.to(end))));
             }
+            Tok.Ident(w) if w == symtab.W_RUN && is_ident(self.peek_at(1)) => {
+                // `run a, m.b;`
+                let start = self.bump().span;
+                var xs: [dyn]i64 = [];
+                loop {
+                    let first = self.ident("a task's name")?;
+                    var x = self.new_expr(ExprKind.Name(first.name), first.span);
+                    while self.eat(Tok.Dot) {
+                        let part = self.ident("a task's name")?;
+                        x = self.new_expr(ExprKind.Field(x, part), first.span.to(part.span));
+                    }
+                    xs.push(x);
+                    if !self.eat(Tok.Comma) {
+                        break;
+                    }
+                }
+                let at = start.to(self.prev_span());
+                let l = self.tree.list(xs[..]);
+                let e = self.new_expr(ExprKind.Run(l), at);
+                self.expect(Tok.Semi, "`;`")?;
+                return Ok(StmtOrTail.Stmt(Stmt.Expr(e, true)));
+            }
             Tok.Let | Tok.Var => {
                 if self.at_let_pattern() {
                     return self.let_else();
@@ -6112,6 +6170,9 @@ impl Parser {
                 if f.test.is_some() {
                     append(o, "test ");
                 }
+                if f.task.is_some() {
+                    append(o, "task ");
+                }
                 if f.unsafe_.is_some() {
                     append(o, "unsafe ");
                 }
@@ -6640,6 +6701,14 @@ impl Parser {
                 append(o, "(continue");
                 if let Some(n) = l {
                     append(o, " '", self.ut_name(n));
+                }
+                append(o, ")");
+            }
+            ExprKind.Run(xs) => {
+                append(o, "(run");
+                for i in 0..xs.len {
+                    append(o, " ");
+                    self.ut_ex(o, self.tree.at(xs, i));
                 }
                 append(o, ")");
             }
@@ -7204,7 +7273,7 @@ test fn parse_item_errors() {
     // Each refused item form reports once; the items after it are kept.
     var pm = Parser.ut_module();
     let p = Parser.ut_of("const X: i64 = 1;\nfn a() {}\npub impl P {}\npub device D at 0 {}\nfn b() {}\npub test fn t() {}\n+\nfn c() {}\n", &pm);
-    assert_eq(p.ut_errors(), "0..5 Kl has no `const` declarations: a constant is `let NAME = value;`\n28..31 `pub` isn't allowed here\n42..45 `pub` isn't allowed here\n73..76 `pub` isn't allowed here\n92..93 expected `fn`, `struct`, `enum`, `device`, `use`, a variable, `interrupt`, `every` or `test fn`, found `+`\n");
+    assert_eq(p.ut_errors(), "0..5 Kl has no `const` declarations: a constant is `let NAME = value;`\n28..31 `pub` isn't allowed here\n42..45 `pub` isn't allowed here\n73..76 `pub` isn't allowed here\n92..93 expected `fn`, `struct`, `enum`, `device`, `use`, a variable, `interrupt`, `every`, `task` or `test fn`, found `+`\n");
     assert_eq(p.ut_items(&pm), "fn a()\ndevice D @ 0 { }\nfn b()\ntest fn t()\nfn c()\nbroken: X\n");
     // A misplaced attribute.
     assert_eq(Parser.ut_errors_of("#[repr(C)] enum E { A }\n"), "0..10 an attribute must come before a struct, a top-level variable or a function\n");
@@ -7233,7 +7302,7 @@ test fn parse_recovery_one_error_per_statement() {
     // So does a bad item, at a top-level `let` or `var`.
     var im = Parser.ut_module();
     let i = Parser.ut_of("+\nlet X: i64 = 1;\n-\nvar Y = 2;\nfn f() {}\n", &im);
-    assert_eq(i.ut_errors(), "0..1 expected `fn`, `struct`, `enum`, `device`, `use`, a variable, `interrupt`, `every` or `test fn`, found `+`\n18..19 expected `fn`, `struct`, `enum`, `device`, `use`, a variable, `interrupt`, `every` or `test fn`, found `-`\n");
+    assert_eq(i.ut_errors(), "0..1 expected `fn`, `struct`, `enum`, `device`, `use`, a variable, `interrupt`, `every`, `task` or `test fn`, found `+`\n18..19 expected `fn`, `struct`, `enum`, `device`, `use`, a variable, `interrupt`, `every`, `task` or `test fn`, found `-`\n");
     assert_eq(i.ut_items(&im), "let X: i64 = 1\nvar Y = 2\nfn f()\n");
 }
 

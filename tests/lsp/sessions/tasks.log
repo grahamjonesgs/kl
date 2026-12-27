@@ -1,0 +1,49 @@
+klc-lsp-log 1
+> 162
+{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"processId":null,"rootUri":null,"capabilities":{"workspace":{"workspaceEdit":{"documentChanges":false}}}}}
+p
+> 52
+{"jsonrpc":"2.0","method":"initialized","params":{}}
+p
+> 2740
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file://$REPO/tests/run/tasks.kl","languageId":"kl","version":1,"text":"// Tasks: `task NAME { ... }`, `run a, b;` and `run;` (TK2). Turns change places only at a wait, in the\n// order of `run`; `run` ends when all have; and a task runs from its beginning again.\nshared queue numbers: [4]i64;\nvar count: i64 = 0;\nvar flag = false;\nvar log: String = [];\n\ntrait Slow {\n    fn go(self) -> i64;\n}\n\nstruct Nap {\n    n: i64,\n}\n\nimpl Slow for Nap {\n    fn go(self) -> i64 {\n        wait self.n ms;\n        self.n\n    }\n}\n\n#[allow(all_zero_drop)]\nstruct Loud {\n    name: str,\n}\n\nimpl Drop for Loud {\n    fn drop(var self) {\n        print(\"drop \", self.name, \"\\n\");\n    }\n}\n\n/// Each step's name, in the order they come.\nfn step(s: str) {\n    append(&log, s, \" \");\n}\n\ntask first {\n    step(\"a1\");\n    wait until true;\n    step(\"a2\");\n    wait 0 ms;\n    step(\"a3\");\n}\n\ntask second {\n    step(\"b1\");\n    wait until count == 0;\n    step(\"b2\");\n    flag = true;\n}\n\ntask third {\n    wait until flag;\n    step(\"c1\");\n}\n\ntask producer {\n    for i in 0..6 {\n        numbers.push(i);\n        count += 1;\n        wait 5 ms;\n    }\n}\n\ntask consumer {\n    var sum = 0;\n    while sum < 15 {\n        sum += wait numbers;\n    }\n    print(\"sum \", sum, \"\\n\");\n    let l = wait numbers within 30 ms;\n    print(\"late \", l, \"\\n\");\n}\n\n/// Waits in a method, a closure, through `dyn`, in a loop that ends early; what it owns is dropped.\ntask deep {\n    let _l = Loud { name: \"deep\" };\n    let n = Nap { n: 2 };\n    let d: box dyn Slow = box Nap { n: 3 };\n    let f = |x: i64| -> i64 {\n        wait 1 ms;\n        x + n.go()\n    };\n    let r = f(1) + d.go();\n    print(\"deep \", r, \"\\n\");\n    loop {\n        let m = Loud { name: \"loop\" };\n        wait until count > 3;\n        if m.name.len == 4 {\n            return;\n        }\n    }\n}\n\n/// The deadlines, not the order of `run`, decide.\ntask late {\n    wait 40 ms;\n    step(\"late\");\n}\n\ntask soon {\n    wait 10 ms;\n    step(\"soon\");\n}\n\nfn starts() {\n    run late, soon;\n}\n\nfn main() {\n    run first, second, third;\n    print(log, \"\\n\");\n    run producer, consumer, deep;\n    print(\"count \", count, \"\\n\");\n    log = [];\n    starts();\n    print(log, \"\\n\");\n    // Again, from the beginning.\n    count = 0;\n    flag = false;\n    log = [];\n    run third, second;\n    print(log, \"\\n\");\n}\n\n// out: a1 b1 a2 b2 c1 a3 \n// out: deep 6\n// out: drop loop\n// out: drop deep\n// out: sum 15\n// out: late None\n// out: count 6\n// out: soon late \n// out: b1 b2 c1 \n"}}}
+p
+> 159
+{"jsonrpc":"2.0","id":2,"method":"textDocument/hover","params":{"textDocument":{"uri":"file://$REPO/tests/run/tasks.kl"},"position":{"line":58,"character":5}}}
+p
+> 159
+{"jsonrpc":"2.0","id":3,"method":"textDocument/hover","params":{"textDocument":{"uri":"file://$REPO/tests/run/tasks.kl"},"position":{"line":58,"character":0}}}
+p
+> 160
+{"jsonrpc":"2.0","id":4,"method":"textDocument/hover","params":{"textDocument":{"uri":"file://$REPO/tests/run/tasks.kl"},"position":{"line":114,"character":8}}}
+p
+> 160
+{"jsonrpc":"2.0","id":5,"method":"textDocument/hover","params":{"textDocument":{"uri":"file://$REPO/tests/run/tasks.kl"},"position":{"line":114,"character":4}}}
+p
+> 166
+{"jsonrpc":"2.0","id":6,"method":"textDocument/definition","params":{"textDocument":{"uri":"file://$REPO/tests/run/tasks.kl"},"position":{"line":114,"character":18}}}
+p
+> 202
+{"jsonrpc":"2.0","id":7,"method":"textDocument/references","params":{"textDocument":{"uri":"file://$REPO/tests/run/tasks.kl"},"position":{"line":66,"character":5},"context":{"includeDeclaration":true}}}
+p
+> 180
+{"jsonrpc":"2.0","id":8,"method":"textDocument/rename","params":{"textDocument":{"uri":"file://$REPO/tests/run/tasks.kl"},"position":{"line":114,"character":18},"newName":"eater"}}
+p
+> 165
+{"jsonrpc":"2.0","id":9,"method":"textDocument/completion","params":{"textDocument":{"uri":"file://$REPO/tests/run/tasks.kl"},"position":{"line":114,"character":8}}}
+p
+> 165
+{"jsonrpc":"2.0","id":10,"method":"textDocument/completion","params":{"textDocument":{"uri":"file://$REPO/tests/run/tasks.kl"},"position":{"line":54,"character":4}}}
+p
+> 132
+{"jsonrpc":"2.0","id":11,"method":"textDocument/documentSymbol","params":{"textDocument":{"uri":"file://$REPO/tests/run/tasks.kl"}}}
+p
+> 137
+{"jsonrpc":"2.0","id":12,"method":"textDocument/semanticTokens/full","params":{"textDocument":{"uri":"file://$REPO/tests/run/tasks.kl"}}}
+p
+> 59
+{"jsonrpc":"2.0","id":13,"method":"shutdown","params":null}
+p
+> 33
+{"jsonrpc":"2.0","method":"exit"}
+eof

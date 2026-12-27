@@ -115,12 +115,29 @@ struct RaceFacts {
     waits: [dyn]QueueWait,
     /// Every wait that only a handler ends (`Facts.waits`).
     sleeps: [dyn]Wait,
+    /// Every `wait until` that looks again and again (`WaitPoll`).
+    polls: [dyn]PollWait,
+    /// Nothing in its body can see or make a change from outside the program (`quiet_block`).
+    quiet: bool,
+    /// The tasks its `run`s start.
+    tasks: [dyn]i64,
     links: [dyn]Link,
     ops: [dyn]Op,
 }
 
+/// A `wait until` whose condition reads more than Kl's variables: `quiet` as the condition itself is,
+/// without the functions it calls; `held`: in `critical`.
+struct PollWait {
+    span: Span,
+    cond: Span,
+    held: bool,
+    quiet: bool,
+    /// The condition.
+    id: i64,
+}
+
 fn new_race_facts() -> RaceFacts {
-    RaceFacts { held: 0, part_of: -1, ltys: [], lspans: [], lnames: [], uses: [], waits: [], sleeps: [], links: [], ops: [] }
+    RaceFacts { held: 0, part_of: -1, ltys: [], lspans: [], lnames: [], uses: [], waits: [], sleeps: [], polls: [], quiet: false, tasks: [], links: [], ops: [] }
 }
 
 // ---- races: the walk's records ----
@@ -503,6 +520,113 @@ fn calls_in(h: *const Hir, v: i64) -> bool {
     false
 }
 
+// ---- races: what a polled condition looks at ----
+//
+// `wait until f()` is looked at again and again, for klc doesn't look into `f` when it checks the wait. In
+// `critical` and in a handler that is right if the condition reads something that changes by itself (a
+// register, C's variables, a raw pointer) or changes something itself. If it does neither, it is
+// *quiet*: only another task or a handler could end the wait, and none runs there.
+
+fn quiet_block(p: *const hir.Program, h: *const Hir, b: i64) -> bool {
+    let l = h.blocks[b].stmts;
+    for i in 0..l.len {
+        if !quiet_stmt(p, h, h.ids[l.start + i]) {
+            return false;
+        }
+    }
+    match h.blocks[b].tail {
+        Some(e) => quiet_expr(p, h, e),
+        None => true,
+    }
+}
+
+fn quiet_stmt(p: *const hir.Program, h: *const Hir, s: i64) -> bool {
+    match h.stmts[s] {
+        Stmt.Let(_, v) => quiet_expr(p, h, v),
+        Stmt.Expr(v) => quiet_expr(p, h, v),
+        Stmt.Assign(q, v, _) => own_place(p, h, q) && quiet_expr(p, h, q) && quiet_expr(p, h, v),
+        Stmt.CompoundAssign(_, q, v) => own_place(p, h, q) && quiet_expr(p, h, q) && quiet_expr(p, h, v),
+        Stmt.Defer(inner) => quiet_stmt(p, h, inner),
+    }
+}
+
+fn matches_array(p: *const hir.Program, t: i64) -> bool {
+    match p.tys.ty(t) {
+        Type.Array(_, _) => true,
+        _ => false,
+    }
+}
+
+/// Is `q` in a local variable of the function, not behind a pointer or a view?
+fn own_place(p: *const hir.Program, h: *const Hir, q: i64) -> bool {
+    match h.exprs[q].kind {
+        ExprKind.Local(_) => true,
+        ExprKind.Field(b, _) => own_place(p, h, b),
+        ExprKind.Index(b, _) => matches_array(p, h.exprs[b].ty) && own_place(p, h, b),
+        _ => false,
+    }
+}
+
+/// Expression `e`, but for the functions it calls (`Link`s).
+fn quiet_expr(p: *const hir.Program, h: *const Hir, e: i64) -> bool {
+    let ok = match h.exprs[e].kind {
+        ExprKind.Global(id) => !p.globals[id].extern_,
+        ExprKind.Deref(v) => !p.tys.is_raw(h.exprs[v].ty),
+        ExprKind.Index(b, _) => !p.tys.is_raw(h.exprs[b].ty),
+        ExprKind.Atomic(op, _, _, _) => op == hir.AtomicOp.Load,
+        ExprKind.Int(_) | ExprKind.Float(_) | ExprKind.Bool(_) | ExprKind.Str(_) | ExprKind.Local(_) | ExprKind.Null => true,
+        ExprKind.IrqDisable | ExprKind.IrqRestore(_) | ExprKind.AddrOf(_) | ExprKind.Drop(_) | ExprKind.Temp(_, _) | ExprKind.MoveOut(_) => true,
+        ExprKind.Cmp(_, _, _) | ExprKind.Clone(_) | ExprKind.Retype(_) | ExprKind.Panic(_) | ExprKind.EmptyGrowable => true,
+        ExprKind.StructLit(_, _) | ExprKind.ArrayLit(_) | ExprKind.ArrayRepeat(_, _) | ExprKind.Unary(_, _) | ExprKind.Binary(_, _, _) => true,
+        ExprKind.Cast(_) | ExprKind.LayoutOf(_, _, _) | ExprKind.AssocConst(_, _, _) | ExprKind.Call(_, _, _, _) | ExprKind.FuncRef(_, _) => true,
+        ExprKind.Variant(_, _, _) | ExprKind.Field(_, _) | ExprKind.Slice(_, _) | ExprKind.Len(_) | ExprKind.Cap(_) | ExprKind.If(_, _, _) => true,
+        ExprKind.While(_, _) | ExprKind.Loop(_) | ExprKind.ForRange(_, _, _, _, _) | ExprKind.ForEach(_, _, _) | ExprKind.ForEachRef(_, _, _, _) => true,
+        ExprKind.Block(_) | ExprKind.Match(_, _) | ExprKind.Return(_, _) | ExprKind.Break(_, _, _) | ExprKind.Continue(_, _) => true,
+        ExprKind.Equal(_, _, _) | ExprKind.Order(_, _, _) | ExprKind.FloatOp(_, _) | ExprKind.BoxNew(_) | ExprKind.Unsize(_) | ExprKind.DynCall(_, _, _, _) => true,
+        // (A register, a wait, a function value that klc doesn't know, what writes through a view.)
+        _ => false,
+    };
+    if !ok {
+        return false;
+    }
+    var kids: [dyn]i64 = [];
+    var blk: [dyn]bool = [];
+    h.children(e, &kids, &blk);
+    for i in 0..kids.len {
+        if !(if blk[i] { quiet_block(p, h, kids[i]) } else { quiet_expr(p, h, kids[i]) }) {
+            return false;
+        }
+    }
+    true
+}
+
+/// Is all that wait's condition runs quiet, in function `f`?
+fn quiet_wait(facts: []const RaceFacts, f: i64, w: *const PollWait) -> bool {
+    if !w.quiet {
+        return false;
+    }
+    var seen: [dyn]i64 = [];
+    for l in facts[f].links.iter() {
+        if w.cond.lo <= l.span.lo && l.span.hi <= w.cond.hi {
+            seen.push(l.f);
+        }
+    }
+    var i = 0;
+    while i < seen.len {
+        let g = seen[i];
+        i += 1;
+        if !facts[g].quiet {
+            return false;
+        }
+        for l in facts[g].links.iter() {
+            if !has(seen[..], l.f) {
+                seen.push(l.f);
+            }
+        }
+    }
+    true
+}
+
 // ---- races: the judgement ----
 
 /// The functions reached from some roots: how each was first reached (`from`: its caller, -1 for a
@@ -646,6 +770,12 @@ fn facts_of(p: *hir.Program, h: *const Hir, c: *const Cx, f: i64) -> RaceFacts {
     resolve(p, h, &x);
     var r = x.race.remove(0);
     r.sleeps = take(&x.waits);
+    if p.tasks {
+        r.quiet = quiet_block(p, h, p.funcs[f].body);
+        for i in 0..r.polls.len {
+            r.polls[i].quiet = quiet_expr(p, h, r.polls[i].id);
+        }
+    }
     r
 }
 
@@ -721,7 +851,7 @@ fn races(p: *hir.Program, h: *const Hir, info: []const HInfo, out: *Diags) {
         any = any || g.shared;
         shared.push(g.shared);
     }
-    if !any {
+    if !any && !p.tasks {
         return;
     }
     let c = post_cx(p, h, shared);
@@ -791,11 +921,11 @@ fn races(p: *hir.Program, h: *const Hir, info: []const HInfo, out: *Diags) {
             continue;
         }
         for w in fs[f].waits.iter() {
-            if !by[w.id].pushed && !has_u32(told[..], w.span.lo) {
+            if !by[w.id].pushed && !(p.tasks && pushed_to(fs, all, w.id)) && !has_u32(told[..], w.span.lo) {
                 told.push(w.span.lo);
                 let q = p.globals[w.id].name[..];
-                out.push(Diag.error(w.span, format("this `wait` can ", w.form.can(), ": no handler pushes to `", q, "`"))
-                    .note(None, format("the main program is waiting here, so only a handler can; `", merge.as_code(q, w.span.lo), ".pop()` takes an event without waiting")));
+                out.push(Diag.error(w.span, format("this `wait` can ", w.form.can(), if p.tasks { ": nothing pushes to `" } else { ": no handler pushes to `" }, q, "`"))
+                    .note(None, format(if p.tasks { "only a handler or another task can;" } else { "the main program is waiting here, so only a handler can;" }, " `", merge.as_code(q, w.span.lo), ".pop()` takes an event without waiting")));
             }
         }
     }
@@ -823,12 +953,26 @@ fn races(p: *hir.Program, h: *const Hir, info: []const HInfo, out: *Diags) {
     }
 }
 
+/// Does any code that runs push to the queue `id`? (With tasks another of them may.)
+fn pushed_to(facts: []const RaceFacts, all: *const Reach, id: i64) -> bool {
+    for f in 0..facts.len {
+        if all.seen[f] {
+            for u in facts[f].uses.iter() {
+                if u.id == id && u.sliced && u.kind == UseKind.Write {
+                    return true;
+                }
+            }
+        }
+    }
+    false
+}
+
 /// The waits that can never end which contexts.kl can't see, for it knows no drops: in a function that
 /// a drop (or another operation of a trait) runs in `critical`, in a handler, or in a program without
 /// a handler. (Only calls that surely come: `Link.sure`.)
 fn hung(p: *hir.Program, info: []const HInfo, facts: []const RaceFacts, all: *const Reach, hreach: []const Reach, roots: []const i64, extern_: []const bool, out: *Diags) {
     var told: [dyn]u32 = [];
-    if p.handlers.len == 0 {
+    if p.handlers.len == 0 && !p.tasks {
         for f in 0..facts.len {
             if all.seen[f] {
                 hung_in(p, facts, all, f, false, "the program has no interrupt handler or `every` to end it", "the main program", &told, out);
@@ -845,6 +989,31 @@ fn hung(p: *hir.Program, info: []const HInfo, facts: []const RaceFacts, all: *co
     }
     let none: [dyn]i64 = [];
     let main = reach_links(facts, roots, false, true, none[..], extern_);
+    hung_held(p, facts, &main, "the main program", &told, out);
+    // A `run` that a task comes to (one it may only come to is the runtime's to refuse).
+    for g in 0..facts.len {
+        if !main.seen[g] {
+            continue;
+        }
+        for t in facts[g].tasks.iter() {
+            let from = [*t];
+            let r = reach_links(facts, from[..], false, true, none[..], extern_);
+            let what = format("the task `", p.funcs[*t].name, "`");
+            hung_held(p, facts, &r, what[..], &told, out);
+            for f in 0..facts.len {
+                for w in facts[f].sleeps.iter() {
+                    if r.seen[f] && w.form == WaitForm.Run && !has_u32(told[..], w.span.lo) {
+                        told.push(w.span.lo);
+                        out.push(path(p, regcheck.run_here(w.span, format("it runs in ", what)[..]), &r, f, what[..], ""));
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The waits in `critical` that can never end, in the code `main` of `root`.
+fn hung_held(p: *hir.Program, facts: []const RaceFacts, main: *const Reach, root: str, told: *[dyn]u32, out: *Diags) {
     var r = new_reach(facts.len);
     var todo: [dyn]i64 = [];
     for f in 0..facts.len {
@@ -868,19 +1037,35 @@ fn hung(p: *hir.Program, info: []const HInfo, facts: []const RaceFacts, all: *co
     }
     for f in 0..facts.len {
         if r.seen[f] {
-            hung_in(p, facts, &r, f, true, "it runs inside `critical`, where interrupts are off", "the main program", &told, out);
+            hung_in(p, facts, &r, f, true, "it runs inside `critical`, where interrupts are off", root, told, out);
+        } else if main.seen[f] {
+            hung_polls(p, facts, main, f, false, "it runs inside `critical`, where interrupts are off", root, told, out);
         }
+    }
+}
+
+/// The polled waits of `f` that only another task or a handler could end; `all`: also those that aren't
+/// themselves in `critical`.
+fn hung_polls(p: *hir.Program, facts: []const RaceFacts, r: *const Reach, f: i64, all: bool, why: str, root: str, told: *[dyn]u32, out: *Diags) {
+    for w in facts[f].polls.iter() {
+        if !(all || w.held) || has_u32(told[..], w.span.lo) || !quiet_wait(facts, f, w) {
+            continue;
+        }
+        told.push(w.span.lo);
+        let d = Diag.error(w.span, format("this `wait until` can never end: ", why));
+        out.push(path(p, d, r, f, root, "").note(None, format("only another task or a handler can end the wait: its condition reads nothing else that can change, such as a register")));
     }
 }
 
 fn hung_in(p: *hir.Program, facts: []const RaceFacts, r: *const Reach, f: i64, off: bool, why: str, root: str, told: *[dyn]u32, out: *Diags) {
     for w in facts[f].sleeps.iter() {
-        if has_u32(told[..], w.span.lo) || w.form == WaitForm.Time && !off {
+        if has_u32(told[..], w.span.lo) || (w.form == WaitForm.Time || w.form == WaitForm.Run) && !off {
             continue;
         }
         told.push(w.span.lo);
-        if w.form == WaitForm.Time {
-            out.push(path(p, regcheck.time_wait(w.span, why), r, f, root, ""));
+        if w.form == WaitForm.Time || w.form == WaitForm.Run {
+            let d = if w.form == WaitForm.Run { regcheck.run_here(w.span, why) } else { regcheck.time_wait(w.span, why) };
+            out.push(path(p, d, r, f, root, ""));
             continue;
         }
         let d = if w.form == WaitForm.Until {
@@ -888,7 +1073,10 @@ fn hung_in(p: *hir.Program, facts: []const RaceFacts, r: *const Reach, f: i64, o
         } else {
             Diag.error(w.span, format("this `wait` can ", w.form.can(), ": ", why))
         };
-        out.push(path(p, d, r, f, root, "").note(None, format("only an interrupt handler (or `every`) can end the wait")));
+        out.push(path(p, d, r, f, root, "").note(None, format(if p.tasks { "only another task or a handler" } else { "only an interrupt handler (or `every`)" }, " can end the wait")));
+    }
+    if off {
+        hung_polls(p, facts, r, f, true, why, root, told, out);
     }
 }
 

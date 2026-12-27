@@ -196,7 +196,7 @@
         {
           "comment": "pub before an item another module may use, or a method",
           "name": "storage.modifier.kl",
-          "match": "\\bpub(?=\\s+(?:fn|struct|enum|union|let|var|shared|extern|export|unsafe|trait)\\b)"
+          "match": "\\bpub(?=\\s+(?:fn|struct|enum|union|let|var|shared|extern|export|unsafe|trait|task)\\b)"
         },
         {
           "comment": "pub before a struct's or union's field (PF1); a field named pub (`pub: i64`) is a plain name",
@@ -351,6 +351,22 @@
             "2": { "name": "entity.name.type.kl" },
             "3": { "name": "punctuation.accessor.kl" },
             "4": { "name": "entity.name.function.kl" }
+          }
+        },
+        {
+          "comment": "task NAME { ... } (TK2)",
+          "match": "^\\s*(?:(pub)\\s+)?(task)\\s+([A-Za-z_][A-Za-z0-9_]*)(?=\\s*\\{)",
+          "captures": {
+            "1": { "name": "storage.modifier.kl" },
+            "2": { "name": "keyword.control.kl" },
+            "3": { "name": "entity.name.function.kl" }
+          }
+        },
+        {
+          "comment": "run; and run a, m.b; as statements",
+          "match": "(?:^|(?<=[;{}]))\\s*(run)(?=\\s*;|\\s+(?!(?:as|in)\\b)[A-Za-z_][A-Za-z0-9_., ]*;)",
+          "captures": {
+            "1": { "name": "keyword.control.kl" }
           }
         },
         {

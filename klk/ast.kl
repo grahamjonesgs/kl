@@ -330,6 +330,8 @@ pub struct FnDecl {
     pub body: i64,
     pub method: Option<MethodDecl>,
     pub test: Option<Span>,
+    /// `task NAME { body }`: where `task` is; then no parameters and no result.
+    pub task: Option<Span>,
     pub attrs: List,
 }
 
@@ -624,6 +626,9 @@ pub enum ExprKind {
     WaitChange(i64),
     /// `wait N ms|s;`: at least that time passes.
     WaitTime(i64, Ident),
+    /// `run a, m.b;`: the tasks' names. (`run;` alone is read as the name `run`: check_machine.kl
+    /// `run_all`.)
+    Run(List),
     /// `e?` (milestone O): the value in `Some(x)` or `Ok(x)`; on `None` or `Err(e)` the
     /// function returns that at once.
     Try(i64),
@@ -1523,6 +1528,7 @@ impl Ast {
                 ExprKind.WaitChange(put(&self.waits, WaitChange { reg: reg, from: from, within: within, queue: x.queue }))
             }
             ExprKind.WaitTime(t, u) => ExprKind.WaitTime(self.clone_expr(t), u),
+            ExprKind.Run(xs) => ExprKind.Run(self.clone_exprs(xs)),
             ExprKind.Try(a) => ExprKind.Try(self.clone_expr(a)),
             ExprKind.Time(a, u) => ExprKind.Time(self.clone_expr(a), u),
             ExprKind.IfLet(p, a, b, els) => {

@@ -1,0 +1,62 @@
+// Tasks on the board (TK2): two lights at their own pace, the switches watched, a handler's events; ends
+// by itself. (Nobody at the board: the switches stay.)
+use board;
+
+shared queue beats: [8]u32;
+shared var n: u32 = 0;
+var left: i64 = 2;
+
+every 10 ms {
+    n += 1;
+    if n % 5 == 0 { beats.push(n); }
+}
+
+/// Puts light `n` on or off. (Nothing waits between the read and the write: no task comes between.)
+fn light(n: i64, on: bool) {
+    let bit = (1 << n) as u16;
+    if on { Board.leds |= bit; } else { Board.leds &= !bit; }
+}
+
+task slow {
+    for i in 0..4 {
+        light(0, i % 2 == 0);
+        wait 40 ms;
+    }
+    left -= 1;
+}
+
+task fast {
+    for i in 0..10 {
+        light(1, i % 2 == 0);
+        wait 15 ms;
+    }
+    left -= 1;
+}
+
+task watch {
+    var changes = 0;
+    while left > 0 {
+        if (wait change Board.switches within 20 ms).is_some() { changes += 1; }
+    }
+    print("changes ", changes, "\n");
+}
+
+task count {
+    var sum: u32 = 0;
+    for _ in 0..3 {
+        sum += wait beats;
+    }
+    print("beats ", sum, "\n");
+}
+
+fn main() {
+    let start = Timer.clock_ms;
+    run;
+    let took = Timer.clock_ms - start;
+    print("time ", took >= 160 && took < 260, "\n");
+}
+
+// targets: x86 baremetal
+// out: beats 30
+// out: changes 0
+// out: time true
