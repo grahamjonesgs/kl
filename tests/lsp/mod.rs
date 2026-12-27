@@ -2440,6 +2440,31 @@ pub fn folders_users() -> Result<(), String> {
     Ok(())
 }
 
+/// A client that asks, ends the server's input at once while a long analysis is pending, and goes on
+/// reading: it gets both answers, and the server ends with status 1 (no `shutdown` came).
+pub fn input_ends() -> Result<(), String> {
+    let text = format!("fn main() {{\n{}}}\n", (0..3000).map(|i| format!("    let _b{i}: i64 = \"x\";\n")).collect::<String>());
+    let u = "file:///nowhere/a.kl";
+    let mut child = Command::new(KLC).arg("lsp").stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().expect("can't run klc lsp");
+    let mut input = child.stdin.take().unwrap();
+    for body in [
+        r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"capabilities":{}}}"#.to_string(),
+        r#"{"jsonrpc":"2.0","method":"initialized","params":{}}"#.to_string(),
+        format!(r#"{{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{{"textDocument":{{"uri":{},"languageId":"kl","version":1,"text":{}}}}}}}"#, q(u), q(&text)),
+        format!(r#"{{"jsonrpc":"2.0","id":2,"method":"textDocument/documentSymbol","params":{{"textDocument":{{"uri":{}}}}}}}"#, q(u)),
+    ] {
+        write!(input, "Content-Length: {}\r\n\r\n{body}", body.len()).map_err(|e| e.to_string())?;
+    }
+    drop(input);
+    let o = child.wait_with_output().map_err(|e| e.to_string())?;
+    let out = String::from_utf8_lossy(&o.stdout);
+    has("the answers", &out, &[r#""id":1,"result":{"#, r#""id":2,"result":["#])?;
+    if o.status.code() != Some(1) {
+        return Err(format!("status {:?}, not 1", o.status.code()));
+    }
+    Ok(())
+}
+
 /// How far a rename looks for a file that uses the module (SELF_HOSTING_PLAN §162.1), the client's
 /// folder named: past thousands of folders without a `.kl` file (a build's), whether in the project or
 /// in the one beside it; and refused, saying what is too big, past 10,000 `.kl` files. A link to the

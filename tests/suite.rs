@@ -3126,6 +3126,7 @@ fn main() {
         jobs.push(("klc lsp: a scripted session (tests/lsp/sample.kl)".into(), Box::new(lsp::session)));
     }
     if filter.as_ref().is_none_or(|f| "lsp folders".contains(f.as_str())) {
+        jobs.push(("klc lsp: the input ends while an analysis is pending".into(), Box::new(lsp::input_ends)));
         jobs.push(("klc lsp: rename in a project of folders (no .git)".into(), Box::new(lsp::folders_apart)));
         jobs.push(("klc lsp: rename from folders side by side (no .git)".into(), Box::new(lsp::folders_layouts)));
         jobs.push(("klc lsp: folders: rename in every folder that uses it".into(), Box::new(lsp::folders_users)));
