@@ -343,13 +343,13 @@ blk 0 dc60295b0b61 8b43581fcf72
 
 == multidoc corpus tests/fail/modules_unknown/main.kl modules-first
 status 0
-msgs 33 865c1b1487ddbd95
-blk 0 fa1aad75006e 15e81636fc22 ed7242a021a4
+msgs 33 725c3fc06b1fa43b
+blk 0 05507d11383d c37cc14d2b5d ed7242a021a4
 
 == multidoc corpus tests/fail/modules_unknown/main.kl program-first
 status 0
-msgs 28 e341d928f412884e
-blk 0 87ccc42f4fc9 794d3b19f971
+msgs 28 82714dac40e22c00
+blk 0 13305c48d0fa a34a710efc46
 
 == multidoc corpus tests/fail/modules_unknown_types/main.kl modules-first
 status 0
@@ -1161,8 +1161,8 @@ err| <panic>
 
 == multidoc fixture disk-edit
 status 0
-msgs 26 64c61180f99bf61d
-blk 0 f95059a7a151 0fe758fde680
+msgs 26 f00723a80a7c3c0b
+blk 0 529d98c3d7d0 5d42a53598d7
 
 == multidoc fixture fallback
 status 0
@@ -1221,5 +1221,5 @@ blk 0 d7f436e3936d 8b7f91d64c44 7f45b2aab68a 8ff6d549f49f 581085910294
 
 == multidoc fixture unsaved-new-file
 status 0
-msgs 21 bc223c00701c7c53
-blk 0 de62cb3224ae 948d68c301a3
+msgs 21 d0c208a0e4cd8aee
+blk 0 724511337fa0 4f2deee59b84

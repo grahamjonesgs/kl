@@ -5630,189 +5630,189 @@ ir 0b2fd94516b0b21c
 status 0
 ir da79804b8b60d566
 
-== build guide/guide-13-modules-L459.kl klausscpu-linux
+== build guide/guide-13-modules-L460.kl klausscpu-linux
 status 0
-ir fbc927e1ba40d860
+ir 155a0b019fd3b634
 
-== build guide/guide-13-modules-L459.kl klausscpu-linux --checked
+== build guide/guide-13-modules-L460.kl klausscpu-linux --checked
 status 0
-ir 32ecbec655df8ffb
+ir eae0defee49a7a8b
 
-== build guide/guide-13-modules-L459.kl klausscpu-linux -g
+== build guide/guide-13-modules-L460.kl klausscpu-linux -g
 status 0
-ir 25a9f2fbb0dbfd6f
+ir 8016cc4cdcdcb72f
 
-== build guide/guide-13-modules-L459.kl x86_64-linux
+== build guide/guide-13-modules-L460.kl x86_64-linux
 status 0
-ir 034a287b44c56776
+ir 45752d1c72ed3936
 
-== build guide/guide-13-modules-L459.kl x86_64-linux --checked
+== build guide/guide-13-modules-L460.kl x86_64-linux --checked
 status 0
-ir 7981e17536bfad29
+ir e9d2ce6e0baffc35
 
-== build guide/guide-13-modules-L459.kl x86_64-linux -g
+== build guide/guide-13-modules-L460.kl x86_64-linux -g
 status 0
-ir a45e60032a4b3a51
+ir 4ddbac5566a4fa49
 
-== build guide/guide-13-modules-L493.kl klausscpu-linux
+== build guide/guide-13-modules-L494.kl klausscpu-linux
 status 0
-ir b439bff92c4553d5
+ir 1cc99b5db04024b6
 
-== build guide/guide-13-modules-L493.kl klausscpu-linux --checked
+== build guide/guide-13-modules-L494.kl klausscpu-linux --checked
 status 0
-ir 130a0984ae22f27e
+ir 57fc66f21295fb5d
 
-== build guide/guide-13-modules-L493.kl klausscpu-linux -g
+== build guide/guide-13-modules-L494.kl klausscpu-linux -g
 status 0
-ir bd0b9e8caac71c68
+ir 0948be6446256224
 
-== build guide/guide-13-modules-L493.kl x86_64-linux
+== build guide/guide-13-modules-L494.kl x86_64-linux
 status 0
-ir 4d5013795b55e947
+ir c03ddf28d7c9bf74
 
-== build guide/guide-13-modules-L493.kl x86_64-linux --checked
+== build guide/guide-13-modules-L494.kl x86_64-linux --checked
 status 0
-ir a2b489354cc9fdac
+ir 780aa00247271eff
 
-== build guide/guide-13-modules-L493.kl x86_64-linux -g
+== build guide/guide-13-modules-L494.kl x86_64-linux -g
 status 0
-ir 1d7b1e0c28be9e1e
+ir a61d248613da7d12
 
-== build guide/guide-13-modules-L521.kl klausscpu-linux
+== build guide/guide-13-modules-L522.kl klausscpu-linux
 status 0
-ir 46540da67984a5ec
+ir 5c6740e5e91a3203
 
-== build guide/guide-13-modules-L521.kl klausscpu-linux --checked
+== build guide/guide-13-modules-L522.kl klausscpu-linux --checked
 status 0
-ir 4ba0309208a24af8
+ir b97ce2a89bc75107
 
-== build guide/guide-13-modules-L521.kl klausscpu-linux -g
+== build guide/guide-13-modules-L522.kl klausscpu-linux -g
 status 0
-ir d92cccc0079fd0be
+ir c57bf6e185d1fb1c
 
-== build guide/guide-13-modules-L521.kl x86_64-linux
+== build guide/guide-13-modules-L522.kl x86_64-linux
 status 0
-ir 589003728d66d85e
+ir 190fee459e0f4509
 
-== build guide/guide-13-modules-L521.kl x86_64-linux --checked
+== build guide/guide-13-modules-L522.kl x86_64-linux --checked
 status 0
-ir e7c6d6c5032f8dae
+ir 79ad110fc704d171
 
-== build guide/guide-13-modules-L521.kl x86_64-linux -g
+== build guide/guide-13-modules-L522.kl x86_64-linux -g
 status 0
-ir 3d4e411e20861c38
+ir 85e82b1efb4756ee
 
-== build guide/guide-13-modules-L564.kl klausscpu-linux
+== build guide/guide-13-modules-L565.kl klausscpu-linux
 status 0
-ir be553e1129fb9580
+ir 035871b31e71bbc7
 
-== build guide/guide-13-modules-L564.kl klausscpu-linux --checked
+== build guide/guide-13-modules-L565.kl klausscpu-linux --checked
 status 0
-ir bdc33b1d68d86afb
+ir 9e896aebca835308
 
-== build guide/guide-13-modules-L564.kl klausscpu-linux -g
+== build guide/guide-13-modules-L565.kl klausscpu-linux -g
 status 0
-ir f45f31f02c057942
+ir 9ee2e37dc0be648a
 
-== build guide/guide-13-modules-L564.kl x86_64-linux
+== build guide/guide-13-modules-L565.kl x86_64-linux
 status 0
-ir 09e1b6e122f213f2
+ir c239d09bc7a51ae1
 
-== build guide/guide-13-modules-L564.kl x86_64-linux --checked
+== build guide/guide-13-modules-L565.kl x86_64-linux --checked
 status 0
-ir 1b0dcaec4889b8b5
+ir 6e2757a0c4882fc2
 
-== build guide/guide-13-modules-L564.kl x86_64-linux -g
+== build guide/guide-13-modules-L565.kl x86_64-linux -g
 status 0
-ir 2e36f7b4334e8aec
+ir ed83f94d13a4e3d4
 
-== build guide/guide-13-modules-L648/main.kl klausscpu-linux
+== build guide/guide-13-modules-L649/main.kl klausscpu-linux
 status 0
-ir d04073098a8ebb21
+ir 5d2b11a0ec86cec0
 
-== build guide/guide-13-modules-L648/main.kl klausscpu-linux --checked
+== build guide/guide-13-modules-L649/main.kl klausscpu-linux --checked
 status 0
-ir e0224a4c4286976e
+ir e5884d4be9a2eec1
 
-== build guide/guide-13-modules-L648/main.kl klausscpu-linux -g
+== build guide/guide-13-modules-L649/main.kl klausscpu-linux -g
 status 0
-ir e347073a2d3df221
+ir 233e44828aa1ea47
 
-== build guide/guide-13-modules-L648/main.kl x86_64-linux
+== build guide/guide-13-modules-L649/main.kl x86_64-linux
 status 0
-ir efa844f48fe27363
+ir f45731cc6af22d2a
 
-== build guide/guide-13-modules-L648/main.kl x86_64-linux --checked
+== build guide/guide-13-modules-L649/main.kl x86_64-linux --checked
 status 0
-ir 3bdb4893bf993f0c
+ir 11200c121d50f377
 
-== build guide/guide-13-modules-L648/main.kl x86_64-linux -g
+== build guide/guide-13-modules-L649/main.kl x86_64-linux -g
 status 0
-ir 28b254adfd1c4963
+ir 18d964d18c62cd61
 
-== build guide/guide-13-modules-L677/main.kl x86_64-linux
+== build guide/guide-13-modules-L678/main.kl x86_64-linux
 status 1
-err| guide-13-modules-L677/main.kl:4:1: error: `impl shapes.Shape for geo.Point` must be in the module of the trait or of the type
+err| guide-13-modules-L678/main.kl:4:1: error: `impl shapes.Shape for geo.Point` must be in the module of the trait or of the type
 err| 4 | impl shapes.Shape for geo.Point {
 err|   | ^^^^
 err|   = note: `shapes.Shape` is declared in module `shapes`, and geo.Point in module `geo`
 err|   = note: so no two modules can give a type the same trait, and combining modules never makes a conflict (Rust's orphan rule, with modules for crates)
 err| 1 error found
 
-== build guide/guide-13-modules-L752/main.kl klausscpu-linux
+== build guide/guide-13-modules-L753/main.kl klausscpu-linux
 status 0
-ir b90a8f8f7dc31fb1
+ir e7849ec9b83a73c7
 
-== build guide/guide-13-modules-L752/main.kl klausscpu-linux --checked
+== build guide/guide-13-modules-L753/main.kl klausscpu-linux --checked
 status 0
-ir 9733e533f6c31f26
+ir 1e99569493633265
 
-== build guide/guide-13-modules-L752/main.kl klausscpu-linux -g
+== build guide/guide-13-modules-L753/main.kl klausscpu-linux -g
 status 0
-ir 15e6fdbab29f0743
+ir 31fd5ef94eb9e087
 
-== build guide/guide-13-modules-L752/main.kl x86_64-linux
+== build guide/guide-13-modules-L753/main.kl x86_64-linux
 status 0
-ir fe92c0d41b146f67
+ir 7c2621fe963637dd
 
-== build guide/guide-13-modules-L752/main.kl x86_64-linux --checked
+== build guide/guide-13-modules-L753/main.kl x86_64-linux --checked
 status 0
-ir 8c60051a16e1d234
+ir 1b37e2f89f019b93
 
-== build guide/guide-13-modules-L752/main.kl x86_64-linux -g
+== build guide/guide-13-modules-L753/main.kl x86_64-linux -g
 status 0
-ir 67879ac7fd82d2b5
+ir 2fc44eb1dd1f9b41
 
-== build guide/guide-13-modules-L860/main.kl klausscpu-linux
+== build guide/guide-13-modules-L861/main.kl klausscpu-linux
 status 0
-ir 0bb69f2a69238abd
+ir 23b9fd0ef07556ec
 
-== build guide/guide-13-modules-L860/main.kl klausscpu-linux --checked
+== build guide/guide-13-modules-L861/main.kl klausscpu-linux --checked
 status 0
-ir bf6d75ddfa58bd67
+ir 69aff2764f5dcc0d
 
-== build guide/guide-13-modules-L860/main.kl klausscpu-linux -g
+== build guide/guide-13-modules-L861/main.kl klausscpu-linux -g
 status 0
-ir 85417db4b910b649
+ir 7749e11b8664c085
 
-== build guide/guide-13-modules-L860/main.kl x86_64-linux
+== build guide/guide-13-modules-L861/main.kl x86_64-linux
 status 0
-ir b9cc3b684556c72f
+ir bd653e95618dc626
 
-== build guide/guide-13-modules-L860/main.kl x86_64-linux --checked
+== build guide/guide-13-modules-L861/main.kl x86_64-linux --checked
 status 0
-ir 36a15d7c4a1eb085
+ir ecc20fc5adb6fce3
 
-== build guide/guide-13-modules-L860/main.kl x86_64-linux -g
+== build guide/guide-13-modules-L861/main.kl x86_64-linux -g
 status 0
-ir 3b72edefb516744b
+ir 16ac66a85100e3cf
 
-== build guide/guide-13-modules-L906/main.kl x86_64-linux
+== build guide/guide-13-modules-L907/main.kl x86_64-linux
 status 1
-err| guide-13-modules-L906/main.kl:1:5: error: `tools_more` is a part of module `tools`, not a module: it can't be used on its own
+err| guide-13-modules-L907/main.kl:1:5: error: `tools_more` is a part of module `tools`, not a module: it can't be used on its own
 err| 1 | use tools_more;
 err|   |     ^^^^^^^^^^
-err| guide-13-modules-L906/tools_more.kl:1:1: note: `guide-13-modules-L906/tools_more.kl` starts with `part of tools;`
+err| guide-13-modules-L907/tools_more.kl:1:1: note: `guide-13-modules-L907/tools_more.kl` starts with `part of tools;`
 err| 1 | part of tools;
 err|   | ^^^^^^^^^^^^^^
 err|   = help: write `use tools;`: a part's items are its module's
@@ -6649,29 +6649,101 @@ ir e3aedd05e1049e5b
 status 0
 ir e0e544d3aa22a46f
 
-== build guide/guide-17-talking-to-the-hardware-L1000.kl klausscpu-linux
+== build guide/guide-17-talking-to-the-hardware-L1006.kl klausscpu-linux
 status 0
-ir 1733dd9477dd87e2
+ir 3bab7a885f39ff34
 
-== build guide/guide-17-talking-to-the-hardware-L1000.kl klausscpu-linux --checked
+== build guide/guide-17-talking-to-the-hardware-L1006.kl klausscpu-linux --checked
 status 0
-ir eecd0c2d9f074c8f
+ir 658b6493e5b190b8
 
-== build guide/guide-17-talking-to-the-hardware-L1000.kl klausscpu-linux -g
+== build guide/guide-17-talking-to-the-hardware-L1006.kl klausscpu-linux -g
 status 0
-ir 47ba56117d861051
+ir 5e8bbfaeb8cead29
 
-== build guide/guide-17-talking-to-the-hardware-L1000.kl x86_64-linux
+== build guide/guide-17-talking-to-the-hardware-L1006.kl klausscpu-none
 status 0
-ir b6b383bc7b98de00
+ir 72b67eb277b7636c
 
-== build guide/guide-17-talking-to-the-hardware-L1000.kl x86_64-linux --checked
+== build guide/guide-17-talking-to-the-hardware-L1006.kl klausscpu-none -g
 status 0
-ir 66cee1c9441602e5
+ir 8134d358c3512598
 
-== build guide/guide-17-talking-to-the-hardware-L1000.kl x86_64-linux -g
+== build guide/guide-17-talking-to-the-hardware-L1006.kl x86_64-linux
 status 0
-ir 9e4f6fd0b3464c8b
+ir a727c2f99ed0c376
+
+== build guide/guide-17-talking-to-the-hardware-L1006.kl x86_64-linux --checked
+status 0
+ir 3545212824f2d84f
+
+== build guide/guide-17-talking-to-the-hardware-L1006.kl x86_64-linux -g
+status 0
+ir feb882147a0d7def
+
+== build guide/guide-17-talking-to-the-hardware-L1027.kl klausscpu-none
+status 0
+ir 11359ff1610cb911
+
+== build guide/guide-17-talking-to-the-hardware-L1027.kl klausscpu-none -g
+status 0
+ir e2ca5cf3bb1fcf74
+
+== build guide/guide-17-talking-to-the-hardware-L1027.kl x86_64-linux
+status 0
+ir db335df15092145d
+
+== build guide/guide-17-talking-to-the-hardware-L1027.kl x86_64-linux --checked
+status 0
+ir bf0191a68d966305
+
+== build guide/guide-17-talking-to-the-hardware-L1027.kl x86_64-linux -g
+status 0
+ir ea2bfa9e72111e9f
+
+== build guide/guide-17-talking-to-the-hardware-L1063.kl klausscpu-none
+status 0
+ir 71f195f1eaeacb6b
+
+== build guide/guide-17-talking-to-the-hardware-L1063.kl klausscpu-none -g
+status 0
+ir 7c9ce88b3e6cfd4c
+
+== build guide/guide-17-talking-to-the-hardware-L1063.kl x86_64-linux
+status 0
+ir f210373ff6d7d2c2
+
+== build guide/guide-17-talking-to-the-hardware-L1063.kl x86_64-linux --checked
+status 0
+ir 01545788a68ce6b8
+
+== build guide/guide-17-talking-to-the-hardware-L1063.kl x86_64-linux -g
+status 0
+ir a5a95d1e8150b1fe
+
+== build guide/guide-17-talking-to-the-hardware-L1093.kl klausscpu-linux
+status 0
+ir 8459c96021e4f5f2
+
+== build guide/guide-17-talking-to-the-hardware-L1093.kl klausscpu-linux --checked
+status 0
+ir 1d3cad64b8282ca3
+
+== build guide/guide-17-talking-to-the-hardware-L1093.kl klausscpu-linux -g
+status 0
+ir 7f4a7d0025a59b1d
+
+== build guide/guide-17-talking-to-the-hardware-L1093.kl x86_64-linux
+status 0
+ir 872e91e0de9e3a30
+
+== build guide/guide-17-talking-to-the-hardware-L1093.kl x86_64-linux --checked
+status 0
+ir 645ba8b063e354dd
+
+== build guide/guide-17-talking-to-the-hardware-L1093.kl x86_64-linux -g
+status 0
+ir a551d4b04250ab63
 
 == build guide/guide-17-talking-to-the-hardware-L115.kl klausscpu-linux
 status 0
@@ -6817,426 +6889,379 @@ ir e81c9b845513af28
 status 0
 ir 255cbfa8cba3a9ed
 
-== build guide/guide-17-talking-to-the-hardware-L335.kl x86_64-linux
+== build guide/guide-17-talking-to-the-hardware-L331.kl x86_64-linux
+status 0
+ir a15a220f07b96ff9
+
+== build guide/guide-17-talking-to-the-hardware-L331.kl x86_64-linux --checked
+status 0
+ir fb562f236aed6d40
+
+== build guide/guide-17-talking-to-the-hardware-L331.kl x86_64-linux -g
+status 0
+ir 19365cc1f69fc7b1
+
+== build guide/guide-17-talking-to-the-hardware-L389.kl x86_64-linux
 status 1
-err| guide-17-talking-to-the-hardware-L335.kl:4:5: error: `Board.switches` is read-only, so `Board.switches` can't be written
+err| guide-17-talking-to-the-hardware-L389.kl:4:5: error: `Board.switches` is read-only, so `Board.switches` can't be written
 err| 4 |     Board.switches = 1;
 err|   |     ^^^^^^^^^^^^^^
-err| guide-17-talking-to-the-hardware-L335.kl:5:13: error: `Uart.tx_data` is write-only, so `Uart.tx_data` can't be read
+err| guide-17-talking-to-the-hardware-L389.kl:5:13: error: `Uart.tx_data` is write-only, so `Uart.tx_data` can't be read
 err| 5 |     let x = Uart.tx_data;
 err|   |             ^^^^^^^^^^^^
 err| 2 errors found
 
-== build guide/guide-17-talking-to-the-hardware-L350.kl x86_64-linux
+== build guide/guide-17-talking-to-the-hardware-L404.kl x86_64-linux
 status 1
-err| guide-17-talking-to-the-hardware-L350.kl:4:18: error: 16 is too wide for the 4-bit field `Rgb.led1.r` (0..=15, 0xF)
+err| guide-17-talking-to-the-hardware-L404.kl:4:18: error: 16 is too wide for the 4-bit field `Rgb.led1.r` (0..=15, 0xF)
 err| 4 |     Rgb.led1.r = 16;
 err|   |                  ^^
-err| guide-17-talking-to-the-hardware-L350.kl:6:18: error: mismatched types: expected u16, found u8
+err| guide-17-talking-to-the-hardware-L404.kl:6:18: error: mismatched types: expected u16, found u8
 err| 6 |     Board.leds = small;
 err|   |                  ^^^^^
 err| 2 errors found
 
-== build guide/guide-17-talking-to-the-hardware-L366.kl x86_64-linux
+== build guide/guide-17-talking-to-the-hardware-L420.kl x86_64-linux
 status 1
-err| guide-17-talking-to-the-hardware-L366.kl:4:11: error: device `Board` has no register `ledz`
+err| guide-17-talking-to-the-hardware-L420.kl:4:11: error: device `Board` has no register `ledz`
 err| 4 |     Board.ledz = 1;
 err|   |           ^^^^
 err|   = note: its registers are: leds, switches
 err|   = help: did you mean `leds`?
-err| guide-17-talking-to-the-hardware-L366.kl:5:25: error: register `Uart.status` has no field `busy`
+err| guide-17-talking-to-the-hardware-L420.kl:5:25: error: register `Uart.status` has no field `busy`
 err| 5 |     let b = Uart.status.busy;
 err|   |                         ^^^^
 err|   = note: its fields are: tx_busy, rx_empty, rx_full
 err| 2 errors found
 
-== build guide/guide-17-talking-to-the-hardware-L383.kl x86_64-linux
+== build guide/guide-17-talking-to-the-hardware-L437.kl x86_64-linux
 status 1
-err| guide-17-talking-to-the-hardware-L383.kl:4:5: error: `Seg7.blank` is a trigger: any write acts and the value is ignored
+err| guide-17-talking-to-the-hardware-L437.kl:4:5: error: `Seg7.blank` is a trigger: any write acts and the value is ignored
 err| 4 |     Seg7.blank = 1;
 err|   |     ^^^^^^^^^^
 err|   = note: write `Seg7.blank.trigger();`
 err| 1 error found
 
-== build guide/guide-17-talking-to-the-hardware-L408.kl x86_64-linux
+== build guide/guide-17-talking-to-the-hardware-L462.kl x86_64-linux
 status 0
-err| guide-17-talking-to-the-hardware-L408.kl:6:33: warning: `Fifo.data` is read twice here, and each read has a side effect (it is `consuming`)
+err| guide-17-talking-to-the-hardware-L462.kl:6:33: warning: `Fifo.data` is read twice here, and each read has a side effect (it is `consuming`)
 err| 6 |     let word = Fifo.data << 8 | Fifo.data;
 err|   |                                 ^^^^^^^^^
-err| guide-17-talking-to-the-hardware-L408.kl:6:16: note: the first read
+err| guide-17-talking-to-the-hardware-L462.kl:6:16: note: the first read
 err| 6 |     let word = Fifo.data << 8 | Fifo.data;
 err|   |                ^^^^^^^^^
 err|   = note: read it once into a variable: `let v = Fifo.data;`
-ir d92b632d1dc294ae
+ir 986aaa43421cf7f6
 
-== build guide/guide-17-talking-to-the-hardware-L408.kl x86_64-linux --checked
+== build guide/guide-17-talking-to-the-hardware-L462.kl x86_64-linux --checked
 status 0
-err| guide-17-talking-to-the-hardware-L408.kl:6:33: warning: `Fifo.data` is read twice here, and each read has a side effect (it is `consuming`)
+err| guide-17-talking-to-the-hardware-L462.kl:6:33: warning: `Fifo.data` is read twice here, and each read has a side effect (it is `consuming`)
 err| 6 |     let word = Fifo.data << 8 | Fifo.data;
 err|   |                                 ^^^^^^^^^
-err| guide-17-talking-to-the-hardware-L408.kl:6:16: note: the first read
+err| guide-17-talking-to-the-hardware-L462.kl:6:16: note: the first read
 err| 6 |     let word = Fifo.data << 8 | Fifo.data;
 err|   |                ^^^^^^^^^
 err|   = note: read it once into a variable: `let v = Fifo.data;`
-ir 56628648157d9ec3
+ir 2e1600f43443501f
 
-== build guide/guide-17-talking-to-the-hardware-L408.kl x86_64-linux -g
+== build guide/guide-17-talking-to-the-hardware-L462.kl x86_64-linux -g
 status 0
-err| guide-17-talking-to-the-hardware-L408.kl:6:33: warning: `Fifo.data` is read twice here, and each read has a side effect (it is `consuming`)
+err| guide-17-talking-to-the-hardware-L462.kl:6:33: warning: `Fifo.data` is read twice here, and each read has a side effect (it is `consuming`)
 err| 6 |     let word = Fifo.data << 8 | Fifo.data;
 err|   |                                 ^^^^^^^^^
-err| guide-17-talking-to-the-hardware-L408.kl:6:16: note: the first read
+err| guide-17-talking-to-the-hardware-L462.kl:6:16: note: the first read
 err| 6 |     let word = Fifo.data << 8 | Fifo.data;
 err|   |                ^^^^^^^^^
 err|   = note: read it once into a variable: `let v = Fifo.data;`
-ir c488d46ae0a5d52b
+ir 5e539406e69afa27
 
-== build guide/guide-17-talking-to-the-hardware-L431.kl klausscpu-linux
+== build guide/guide-17-talking-to-the-hardware-L485.kl klausscpu-linux
 status 0
-ir 0bb9f454a230589a
+ir b2e172b56f12d4f7
 
-== build guide/guide-17-talking-to-the-hardware-L431.kl klausscpu-linux --checked
+== build guide/guide-17-talking-to-the-hardware-L485.kl klausscpu-linux --checked
 status 0
-ir 4c1d581138c10632
+ir fa8a7ebbb85d691d
 
-== build guide/guide-17-talking-to-the-hardware-L431.kl klausscpu-linux -g
+== build guide/guide-17-talking-to-the-hardware-L485.kl klausscpu-linux -g
 status 0
-ir b2132e72fa2f7e6c
+ir 545ca70f0d6a56b8
 
-== build guide/guide-17-talking-to-the-hardware-L431.kl klausscpu-none
+== build guide/guide-17-talking-to-the-hardware-L485.kl klausscpu-none
 status 0
-ir 39aa1207c39128c5
+ir fc39acee3a2e547c
 
-== build guide/guide-17-talking-to-the-hardware-L431.kl klausscpu-none -g
+== build guide/guide-17-talking-to-the-hardware-L485.kl klausscpu-none -g
 status 0
-ir 5aa3eceb80afec3c
+ir 60171fe0161d805c
 
-== build guide/guide-17-talking-to-the-hardware-L431.kl x86_64-linux
+== build guide/guide-17-talking-to-the-hardware-L485.kl x86_64-linux
 status 0
-ir 6dc503300820e0a8
+ir 9881da3c5cd1b6c1
 
-== build guide/guide-17-talking-to-the-hardware-L431.kl x86_64-linux --checked
+== build guide/guide-17-talking-to-the-hardware-L485.kl x86_64-linux --checked
 status 0
-ir a15e92c7a4704c30
+ir 35b89616c66eaa97
 
-== build guide/guide-17-talking-to-the-hardware-L431.kl x86_64-linux -g
+== build guide/guide-17-talking-to-the-hardware-L485.kl x86_64-linux -g
 status 0
-ir 1da2cf5eccfdf646
+ir 1000eb7c3f0fa542
 
-== build guide/guide-17-talking-to-the-hardware-L461.kl klausscpu-none
+== build guide/guide-17-talking-to-the-hardware-L515.kl klausscpu-none
 status 0
-ir 55a32c751e54f50d
+ir d4a7b767a78def35
 
-== build guide/guide-17-talking-to-the-hardware-L461.kl klausscpu-none -g
+== build guide/guide-17-talking-to-the-hardware-L515.kl klausscpu-none -g
 status 0
-ir be46193b2b74fad6
+ir 7903ff0b80edf07a
 
-== build guide/guide-17-talking-to-the-hardware-L478.kl klausscpu-linux
+== build guide/guide-17-talking-to-the-hardware-L532.kl klausscpu-linux
 status 0
-ir 7a7b57cd5c41fd6f
+ir 7a2cc296beb951f0
 
-== build guide/guide-17-talking-to-the-hardware-L478.kl klausscpu-linux --checked
+== build guide/guide-17-talking-to-the-hardware-L532.kl klausscpu-linux --checked
 status 0
-ir 9e8069eea5de34cc
+ir ddabb1c697af88a9
 
-== build guide/guide-17-talking-to-the-hardware-L478.kl klausscpu-linux -g
+== build guide/guide-17-talking-to-the-hardware-L532.kl klausscpu-linux -g
 status 0
-ir 4a60bde49bfd3209
+ir 5b164dc91bfe009f
 
-== build guide/guide-17-talking-to-the-hardware-L478.kl klausscpu-none
+== build guide/guide-17-talking-to-the-hardware-L532.kl klausscpu-none
 status 0
-ir 960c57e3e089968c
+ir 5e8ba65dd15ef694
 
-== build guide/guide-17-talking-to-the-hardware-L478.kl klausscpu-none -g
+== build guide/guide-17-talking-to-the-hardware-L532.kl klausscpu-none -g
 status 0
-ir 51fb1220d8527bd8
+ir 34422bb9b69704c5
 
-== build guide/guide-17-talking-to-the-hardware-L478.kl x86_64-linux
+== build guide/guide-17-talking-to-the-hardware-L532.kl x86_64-linux
 status 0
-ir bdf5d1413239bda5
+ir 1f2fd291600fff4a
 
-== build guide/guide-17-talking-to-the-hardware-L478.kl x86_64-linux --checked
+== build guide/guide-17-talking-to-the-hardware-L532.kl x86_64-linux --checked
 status 0
-ir c6a434f491ab81ca
+ir fb2830248d0fa0a3
 
-== build guide/guide-17-talking-to-the-hardware-L478.kl x86_64-linux -g
+== build guide/guide-17-talking-to-the-hardware-L532.kl x86_64-linux -g
 status 0
-ir ba11e9c2ee776eb3
+ir 9c2823b3a4657729
 
-== build guide/guide-17-talking-to-the-hardware-L502.kl x86_64-linux
+== build guide/guide-17-talking-to-the-hardware-L556.kl x86_64-linux
 status 1
-err| guide-17-talking-to-the-hardware-L502.kl:6:5: error: `Uart.tx_data` can be written only when `!status.tx_busy`, and that check is used up
+err| guide-17-talking-to-the-hardware-L556.kl:6:5: error: `Uart.tx_data` can be written only when `!status.tx_busy`, and that check is used up
 err| 6 |     Uart.tx_data = 'b';
 err|   |     ^^^^^^^^^^^^^^^^^^
-err| guide-17-talking-to-the-hardware-L502.kl:5:5: note: this write of `Uart.tx_data` used it up
+err| guide-17-talking-to-the-hardware-L556.kl:5:5: note: this write of `Uart.tx_data` used it up
 err| 5 |     Uart.tx_data = 'a';
 err|   |     ^^^^^^^^^^^^^^^^^^
 err|   = note: a write before that is lost
 err|   = help: wait for it: `wait Uart.tx_data = 'b'`
 err| 1 error found
 
-== build guide/guide-17-talking-to-the-hardware-L522.kl klausscpu-none
+== build guide/guide-17-talking-to-the-hardware-L576.kl klausscpu-none
 status 0
-ir ca8a7312f10f4f68
+ir 13e1334eafc9137c
 
-== build guide/guide-17-talking-to-the-hardware-L522.kl klausscpu-none -g
+== build guide/guide-17-talking-to-the-hardware-L576.kl klausscpu-none -g
 status 0
-ir 5204a1dc9a7c5fdb
+ir 97b771b256a9d90c
 
-== build guide/guide-17-talking-to-the-hardware-L522.kl x86_64-linux
+== build guide/guide-17-talking-to-the-hardware-L576.kl x86_64-linux
 status 0
-ir 2b6246f893deb7d6
+ir cffc171eb41abf7b
 
-== build guide/guide-17-talking-to-the-hardware-L522.kl x86_64-linux --checked
+== build guide/guide-17-talking-to-the-hardware-L576.kl x86_64-linux --checked
 status 0
-ir da78479953b15d45
+ir cd23d908be52a0de
 
-== build guide/guide-17-talking-to-the-hardware-L522.kl x86_64-linux -g
+== build guide/guide-17-talking-to-the-hardware-L576.kl x86_64-linux -g
 status 0
-ir 9808f314f12bb50f
+ir f488a8ea2081a5e5
 
-== build guide/guide-17-talking-to-the-hardware-L547.kl x86_64-linux
+== build guide/guide-17-talking-to-the-hardware-L601.kl x86_64-linux
 status 0
-ir a679ee90673ca03f
+ir ac54f4cdbced1290
 
-== build guide/guide-17-talking-to-the-hardware-L547.kl x86_64-linux --checked
+== build guide/guide-17-talking-to-the-hardware-L601.kl x86_64-linux --checked
 status 0
-ir 19f5c85cb6d289b1
+ir 2a93fb0bc7c263de
 
-== build guide/guide-17-talking-to-the-hardware-L547.kl x86_64-linux -g
+== build guide/guide-17-talking-to-the-hardware-L601.kl x86_64-linux -g
 status 0
-ir 35da5c5e5660b355
+ir 101c3d9bda639595
 
-== build guide/guide-17-talking-to-the-hardware-L621.kl
+== build guide/guide-17-talking-to-the-hardware-L650.kl x86_64-linux
 status 1
-err| guide-17-talking-to-the-hardware-L621.kl:4:10: error: `Uart.tx_data` (0xF0010000) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| guide-17-talking-to-the-hardware-L650.kl:11:5: error: `Port.data` can be written only when `!status.busy`, and what was checked may be another device
+err| 11 |     q.data = 1;
+err|    |     ^^^^^^^^^^
+err| guide-17-talking-to-the-hardware-L650.kl:10:17: note: checked here
+err| 10 |     wait until !p.status.busy;
+err|    |                 ^^^^^^^^^^^^^
+err|   = note: a write before that is lost
+err|   = note: klc knows a device by where it is: a variable, a field of one, or what a pointer points to; not an element of an array. A device is another one once that place may have been set. One is remembered at a time: check right before the write
+err|   = help: check it right before the write, with the device in a variable: `let p = ...;`
+err| 1 error found
+
+== build guide/guide-17-talking-to-the-hardware-L711.kl
+status 1
+err| guide-17-talking-to-the-hardware-L711.kl:4:10: error: `Uart.tx_data` (0xF0010000) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
 err| 4 |     wait Uart.tx_data = 65;
 err|   |          ^^^^^^^^^^^^
 err|   = note: the whitelisted registers are: Rgb.led1, Rgb.led2, Seg7.low, Seg7.high, Seg7.all, Seg7.blank, Seg7.raw, Seg7.mode, Board.leds, Board.switches, Timer.count, Timer.clock_ms, Timer.cpu_features
 err|   = note: a bare-metal program (`--target klausscpu-none`) can use every register
 err| 1 error found
 
-== build guide/guide-17-talking-to-the-hardware-L642.kl x86_64-linux
+== build guide/guide-17-talking-to-the-hardware-L732.kl x86_64-linux
 status 0
-ir 9cd02fa439197821
+ir 2a823e0877ea0ae5
 
-== build guide/guide-17-talking-to-the-hardware-L642.kl x86_64-linux --checked
+== build guide/guide-17-talking-to-the-hardware-L732.kl x86_64-linux --checked
 status 0
-ir f9717dc99eb05fd4
+ir dfa1a728ad982438
 
-== build guide/guide-17-talking-to-the-hardware-L642.kl x86_64-linux -g
+== build guide/guide-17-talking-to-the-hardware-L732.kl x86_64-linux -g
 status 0
-ir 788ad315c24d6a9d
+ir 48a5e53e0d810721
 
-== build guide/guide-17-talking-to-the-hardware-L706.kl klausscpu-linux
+== build guide/guide-17-talking-to-the-hardware-L799.kl klausscpu-linux
 status 0
-ir b583d81e760d3bcc
+ir 5b15529ea2649690
 
-== build guide/guide-17-talking-to-the-hardware-L706.kl klausscpu-linux --checked
+== build guide/guide-17-talking-to-the-hardware-L799.kl klausscpu-linux --checked
 status 0
-ir 33d3a370e5dedb60
+ir 4fab7dedd3ceb528
 
-== build guide/guide-17-talking-to-the-hardware-L706.kl klausscpu-linux -g
+== build guide/guide-17-talking-to-the-hardware-L799.kl klausscpu-linux -g
 status 0
-ir cc4cf962d8ba6968
+ir 0428207bd4b90cc8
 
-== build guide/guide-17-talking-to-the-hardware-L706.kl x86_64-linux
+== build guide/guide-17-talking-to-the-hardware-L799.kl x86_64-linux
 status 0
-ir 220e628ccb24195a
+ir 0304916af8bc292e
 
-== build guide/guide-17-talking-to-the-hardware-L706.kl x86_64-linux --checked
+== build guide/guide-17-talking-to-the-hardware-L799.kl x86_64-linux --checked
 status 0
-ir b2f78530681a3e76
+ir 4ebdec8c15545faa
 
-== build guide/guide-17-talking-to-the-hardware-L706.kl x86_64-linux -g
+== build guide/guide-17-talking-to-the-hardware-L799.kl x86_64-linux -g
 status 0
-ir 4424cb0924ffb42e
+ir c2953cf4b79a80ea
 
-== build guide/guide-17-talking-to-the-hardware-L738.kl klausscpu-linux
+== build guide/guide-17-talking-to-the-hardware-L831.kl klausscpu-linux
 status 0
-ir 9c7bdc1100d9ebed
+ir 2f34466ac3d2581d
 
-== build guide/guide-17-talking-to-the-hardware-L738.kl klausscpu-linux --checked
+== build guide/guide-17-talking-to-the-hardware-L831.kl klausscpu-linux --checked
 status 0
-ir 5c365411aa4755d2
+ir df08316314c6cd34
 
-== build guide/guide-17-talking-to-the-hardware-L738.kl klausscpu-linux -g
+== build guide/guide-17-talking-to-the-hardware-L831.kl klausscpu-linux -g
 status 0
-ir 2fd2d6651f3dd53e
+ir 053d697ea2d0ef2c
 
-== build guide/guide-17-talking-to-the-hardware-L738.kl klausscpu-none
+== build guide/guide-17-talking-to-the-hardware-L831.kl klausscpu-none
 status 0
-ir 211d567822c1d19f
+ir 9d8ae6ec17c65eaf
 
-== build guide/guide-17-talking-to-the-hardware-L738.kl klausscpu-none -g
+== build guide/guide-17-talking-to-the-hardware-L831.kl klausscpu-none -g
 status 0
-ir f8efa8514a6c1166
+ir 4bf6be30f8f3a754
 
-== build guide/guide-17-talking-to-the-hardware-L738.kl x86_64-linux
+== build guide/guide-17-talking-to-the-hardware-L831.kl x86_64-linux
 status 0
-ir 4e54aa98426e6fbf
+ir 2a4d19734248d58f
 
-== build guide/guide-17-talking-to-the-hardware-L738.kl x86_64-linux --checked
+== build guide/guide-17-talking-to-the-hardware-L831.kl x86_64-linux --checked
 status 0
-ir 2c9d349c1e319538
+ir 5e23500fb1dd8b06
 
-== build guide/guide-17-talking-to-the-hardware-L738.kl x86_64-linux -g
+== build guide/guide-17-talking-to-the-hardware-L831.kl x86_64-linux -g
 status 0
-ir 4fd8d30f23cd3d6c
+ir d1f221dfb72aeed6
 
-== build guide/guide-17-talking-to-the-hardware-L762.kl x86_64-linux
+== build guide/guide-17-talking-to-the-hardware-L855.kl x86_64-linux
 status 1
-err| guide-17-talking-to-the-hardware-L762.kl:13:11: error: can't point to this u32: it is in the field `len` of the packed struct `Header`, which may be misaligned
+err| guide-17-talking-to-the-hardware-L855.kl:13:11: error: can't point to this u32: it is in the field `len` of the packed struct `Header`, which may be misaligned
 err| 13 |     bump(&h.len);
 err|    |           ^^^^^
 err|   = note: a pointer or slice to a u32 must be 4-aligned, and KlaussCPU's 16- and 32-bit stores and LR/SC trap on a misaligned address
 err|   = help: copy it into a local first (`let v = x.len;`), and write it back with an assignment
 err| 1 error found
 
-== build guide/guide-17-talking-to-the-hardware-L794.kl klausscpu-linux
+== build guide/guide-17-talking-to-the-hardware-L887.kl klausscpu-linux
 status 0
-ir dcf5f1f0107c38b4
+ir 36c1fd6801fd099d
 
-== build guide/guide-17-talking-to-the-hardware-L794.kl klausscpu-linux --checked
+== build guide/guide-17-talking-to-the-hardware-L887.kl klausscpu-linux --checked
 status 0
-ir fa9a0f14277caa88
+ir 80d93d78b87ce41d
 
-== build guide/guide-17-talking-to-the-hardware-L794.kl klausscpu-linux -g
+== build guide/guide-17-talking-to-the-hardware-L887.kl klausscpu-linux -g
 status 0
-ir 2dfd9de0c1bf2814
+ir 0006edb54227c5f0
 
-== build guide/guide-17-talking-to-the-hardware-L794.kl klausscpu-none
+== build guide/guide-17-talking-to-the-hardware-L887.kl klausscpu-none
 status 0
-ir 958ff3ec316ed464
+ir 5bd74da9297c904f
 
-== build guide/guide-17-talking-to-the-hardware-L794.kl klausscpu-none -g
+== build guide/guide-17-talking-to-the-hardware-L887.kl klausscpu-none -g
 status 0
-ir fa2b1d750fd79efa
+ir 0a1707db343691e0
 
-== build guide/guide-17-talking-to-the-hardware-L794.kl x86_64-linux
+== build guide/guide-17-talking-to-the-hardware-L887.kl x86_64-linux
 status 0
-ir 501e0124d27a921e
+ir 3e67bb6458bd55ef
 
-== build guide/guide-17-talking-to-the-hardware-L794.kl x86_64-linux --checked
+== build guide/guide-17-talking-to-the-hardware-L887.kl x86_64-linux --checked
 status 0
-ir 64cdcdf8be8eba72
+ir aa79e5816a87e277
 
-== build guide/guide-17-talking-to-the-hardware-L794.kl x86_64-linux -g
+== build guide/guide-17-talking-to-the-hardware-L887.kl x86_64-linux -g
 status 0
-ir 960cb7453044a87e
+ir 621a79f74834389a
 
-== build guide/guide-17-talking-to-the-hardware-L836.kl klausscpu-linux
+== build guide/guide-17-talking-to-the-hardware-L929.kl klausscpu-linux
 status 0
-ir f6f39fb8626a3c87
+ir 563e792b8dd4a032
 
-== build guide/guide-17-talking-to-the-hardware-L836.kl klausscpu-linux --checked
+== build guide/guide-17-talking-to-the-hardware-L929.kl klausscpu-linux --checked
 status 0
-ir 153e2f2b9246758f
+ir 19bfeb621d99110c
 
-== build guide/guide-17-talking-to-the-hardware-L836.kl klausscpu-linux -g
+== build guide/guide-17-talking-to-the-hardware-L929.kl klausscpu-linux -g
 status 0
-ir 900e1971791232f4
+ir ea44815cfb7454fc
 
-== build guide/guide-17-talking-to-the-hardware-L836.kl klausscpu-none
+== build guide/guide-17-talking-to-the-hardware-L929.kl klausscpu-none
 status 0
-ir 48733d053a3d02e1
+ir ef813559a876db16
 
-== build guide/guide-17-talking-to-the-hardware-L836.kl klausscpu-none -g
+== build guide/guide-17-talking-to-the-hardware-L929.kl klausscpu-none -g
 status 0
-ir eb4b2f376edfee53
+ir 08421d0fc8dbd201
 
-== build guide/guide-17-talking-to-the-hardware-L836.kl x86_64-linux
+== build guide/guide-17-talking-to-the-hardware-L929.kl x86_64-linux
 status 0
-ir ff750596e9edeeb5
+ir b9719ef6bf0d739c
 
-== build guide/guide-17-talking-to-the-hardware-L836.kl x86_64-linux --checked
+== build guide/guide-17-talking-to-the-hardware-L929.kl x86_64-linux --checked
 status 0
-ir deca1b50c11254e1
+ir b8a606a04cd49f02
 
-== build guide/guide-17-talking-to-the-hardware-L836.kl x86_64-linux -g
+== build guide/guide-17-talking-to-the-hardware-L929.kl x86_64-linux -g
 status 0
-ir acb10bf9433093ba
+ir c6fd33dbb635891a
 
-== build guide/guide-17-talking-to-the-hardware-L898.kl
+== build guide/guide-17-talking-to-the-hardware-L991.kl
 status 1
-err| guide-17-talking-to-the-hardware-L898.kl:5:13: error: `cpu.mfsr(Sr.EVEC)` needs supervisor mode, and a klausscpu-linux program runs in user mode
+err| guide-17-talking-to-the-hardware-L991.kl:5:13: error: `cpu.mfsr(Sr.EVEC)` needs supervisor mode, and a klausscpu-linux program runs in user mode
 err| 5 |     let v = cpu.mfsr(cpu.Sr.EVEC);
 err|   |             ^^^^^^^^
 err|   = note: user mode may read only `Sr.STATUS`, `Sr.TP` and `Sr.CYCLE` (CPU_ARCHITECTURE.md §13.2); the others belong to the kernel
 err|   = help: build it for bare metal (`--target klausscpu-none`), where the program runs in supervisor mode
 err| 1 error found
-
-== build guide/guide-17-talking-to-the-hardware-L913.kl klausscpu-linux
-status 0
-ir fe45446cb6a1fef8
-
-== build guide/guide-17-talking-to-the-hardware-L913.kl klausscpu-linux --checked
-status 0
-ir 3029683f4f7af4fd
-
-== build guide/guide-17-talking-to-the-hardware-L913.kl klausscpu-linux -g
-status 0
-ir 7ba051434434f7ef
-
-== build guide/guide-17-talking-to-the-hardware-L913.kl klausscpu-none
-status 0
-ir a4692ec8dbdb31c8
-
-== build guide/guide-17-talking-to-the-hardware-L913.kl klausscpu-none -g
-status 0
-ir 4b45c9cf79863e14
-
-== build guide/guide-17-talking-to-the-hardware-L913.kl x86_64-linux
-status 0
-ir ed896bfc5565fa5a
-
-== build guide/guide-17-talking-to-the-hardware-L913.kl x86_64-linux --checked
-status 0
-ir e6573791b8b67a74
-
-== build guide/guide-17-talking-to-the-hardware-L913.kl x86_64-linux -g
-status 0
-ir 69445e0f6201f631
-
-== build guide/guide-17-talking-to-the-hardware-L934.kl klausscpu-none
-status 0
-ir 53524662f3ade47a
-
-== build guide/guide-17-talking-to-the-hardware-L934.kl klausscpu-none -g
-status 0
-ir 77c2fa60415662ff
-
-== build guide/guide-17-talking-to-the-hardware-L934.kl x86_64-linux
-status 0
-ir 40e2c8cdf736b728
-
-== build guide/guide-17-talking-to-the-hardware-L934.kl x86_64-linux --checked
-status 0
-ir 865032b65da51d89
-
-== build guide/guide-17-talking-to-the-hardware-L934.kl x86_64-linux -g
-status 0
-ir 4b0414f8e296a228
-
-== build guide/guide-17-talking-to-the-hardware-L970.kl klausscpu-none
-status 0
-ir af352731ba36b539
-
-== build guide/guide-17-talking-to-the-hardware-L970.kl klausscpu-none -g
-status 0
-ir fa034dca28e2bd10
-
-== build guide/guide-17-talking-to-the-hardware-L970.kl x86_64-linux
-status 0
-ir a175a41885a2ff2c
-
-== build guide/guide-17-talking-to-the-hardware-L970.kl x86_64-linux --checked
-status 0
-ir ae01f33659942359
-
-== build guide/guide-17-talking-to-the-hardware-L970.kl x86_64-linux -g
-status 0
-ir 474918a2a8c9660a
 
 == build guide/guide-18-bare-metal-L114.kl klausscpu-none
 status 0
@@ -8013,83 +8038,83 @@ ir 9a1518789aaac01d
 status 0
 ir e22efdbc1c72f949
 
-== build guide/guide-21-reference-L1314.kl klausscpu-linux
+== build guide/guide-21-reference-L1316.kl klausscpu-linux
 status 0
-ir a4728945138d76b3
+ir 8de2bc5ec10e3c79
 
-== build guide/guide-21-reference-L1314.kl klausscpu-linux --checked
+== build guide/guide-21-reference-L1316.kl klausscpu-linux --checked
 status 0
-ir 0d6a2da28adb14ee
+ir 81cae73592b72708
 
-== build guide/guide-21-reference-L1314.kl klausscpu-linux -g
+== build guide/guide-21-reference-L1316.kl klausscpu-linux -g
 status 0
-ir 0fcd11936e6fd43a
+ir 97491f1112de1a5a
 
-== build guide/guide-21-reference-L1314.kl x86_64-linux
+== build guide/guide-21-reference-L1316.kl x86_64-linux
 status 0
-ir f25dfdc58fe81a81
+ir a284bb513f2fe91b
 
-== build guide/guide-21-reference-L1314.kl x86_64-linux --checked
+== build guide/guide-21-reference-L1316.kl x86_64-linux --checked
 status 0
-ir fbb3d2c4956b9824
+ir 50074de71b9a649a
 
-== build guide/guide-21-reference-L1314.kl x86_64-linux -g
+== build guide/guide-21-reference-L1316.kl x86_64-linux -g
 status 0
-ir 6c6804b1907f2a54
+ir cb4d7c13f8e3f234
 
-== build guide/guide-21-reference-L1572.kl x86_64-linux
+== build guide/guide-21-reference-L1579.kl x86_64-linux
 status 1
-err| guide-21-reference-L1572.kl:8:13: error: mismatched types for `+`: i32 and i64 (convert one with `as`)
+err| guide-21-reference-L1579.kl:8:13: error: mismatched types for `+`: i32 and i64 (convert one with `as`)
 err| 8 |     let c = a + b;
 err|   |             ^^^^^
-err| guide-21-reference-L1572.kl:10:5: error: cannot assign to `n`, which is not declared with `var`
+err| guide-21-reference-L1579.kl:10:5: error: cannot assign to `n`, which is not declared with `var`
 err| 10 |     n = 2;
 err|    |     ^
-err| guide-21-reference-L1572.kl:9:9: note: `n` is declared here; use `var` to make it mutable
+err| guide-21-reference-L1579.kl:9:9: note: `n` is declared here; use `var` to make it mutable
 err| 9 |     let n = 1;
 err|   |         ^
-err| guide-21-reference-L1572.kl:11:21: error: literal 256 is out of range for u8 (0..=255)
+err| guide-21-reference-L1579.kl:11:21: error: literal 256 is out of range for u8 (0..=255)
 err| 11 |     let small: u8 = 256;
 err|    |                     ^^^
-err| guide-21-reference-L1572.kl:12:5: error: non-exhaustive match: `i64.MIN..=0`, `2..=i64.MAX` not covered
+err| guide-21-reference-L1579.kl:12:5: error: non-exhaustive match: `i64.MIN..=0`, `2..=i64.MAX` not covered
 err| 12 |     match n {
 err|    |     ^
 err|   = note: add arms for them, or a `_` arm
-err| guide-21-reference-L1572.kl:15:5: error: `add` takes 2 arguments but 1 was given
+err| guide-21-reference-L1579.kl:15:5: error: `add` takes 2 arguments but 1 was given
 err| 15 |     add(1);
 err|    |     ^^^^^^
-err| guide-21-reference-L1572.kl:3:4: note: the function is declared here
+err| guide-21-reference-L1579.kl:3:4: note: the function is declared here
 err| 3 | fn add(a: i32, b: i32) -> i32 { a + b }
 err|   |    ^^^
-err| guide-21-reference-L1572.kl:16:11: error: unknown name `undefined_name`
+err| guide-21-reference-L1579.kl:16:11: error: unknown name `undefined_name`
 err| 16 |     print(undefined_name);
 err|    |           ^^^^^^^^^^^^^^
-err| guide-21-reference-L1572.kl:17:14: error: cannot take the address of a temporary value; store it in a `var` first
+err| guide-21-reference-L1579.kl:17:14: error: cannot take the address of a temporary value; store it in a `var` first
 err| 17 |     let r = &5;
 err|    |              ^
-err| guide-21-reference-L1572.kl:18:18: error: mismatched types: expected i32, found str
+err| guide-21-reference-L1579.kl:18:18: error: mismatched types: expected i32, found str
 err| 18 |     let s: i32 = "text";
 err|    |                  ^^^^^^
-err| guide-21-reference-L1572.kl:19:13: error: missing field `y` in `P` literal
+err| guide-21-reference-L1579.kl:19:13: error: missing field `y` in `P` literal
 err| 19 |     let q = P { x: 1 };
 err|    |             ^^^^^^^^^^
-err| guide-21-reference-L1572.kl:20:24: error: `if` without `else` can't produce a value (found i64)
+err| guide-21-reference-L1579.kl:20:24: error: `if` without `else` can't produce a value (found i64)
 err| 20 |     let v = if n > 0 { 1 };
 err|    |                        ^
-err| guide-21-reference-L1572.kl:21:5: error: unknown function `nope`
+err| guide-21-reference-L1579.kl:21:5: error: unknown function `nope`
 err| 21 |     nope();
 err|    |     ^^^^
-err| guide-21-reference-L1572.kl:22:21: error: comparison operators cannot be chained (`<` after `<`); use parentheses
+err| guide-21-reference-L1579.kl:22:21: error: comparison operators cannot be chained (`<` after `<`); use parentheses
 err| 22 |     let bad = 3 < 4 < 5;
 err|    |                     ^
-err| guide-21-reference-L1572.kl:23:13: error: unknown name `Dir`
+err| guide-21-reference-L1579.kl:23:13: error: unknown name `Dir`
 err| 23 |     let t = Dir.North;
 err|    |             ^^^
-err| guide-21-reference-L1572.kl:24:13: error: cannot cast str to bool (`as` converts between integers and f64, bools and C-like enums to integers, and integers to bools and C-like enums)
+err| guide-21-reference-L1579.kl:24:13: error: cannot cast str to bool (`as` converts between integers and f64, bools and C-like enums to integers, and integers to bools and C-like enums)
 err| 24 |     let u = "1" as bool;
 err|    |             ^^^^^^^^^^^
 err|   = note: `as` also makes a raw pointer of the same type from a view or an owner (`p as *raw T`, `xs as []raw T`), and, in `unsafe`, a view or owner back from one; and a raw pointer of any type from another (`p as *raw u8`)
-err| guide-21-reference-L1572.kl:25:21: error: mismatched types: expected [3]i64, found [2]i64
+err| guide-21-reference-L1579.kl:25:21: error: mismatched types: expected [3]i64, found [2]i64
 err| 25 |     let w: [3]i64 = [1, 2];
 err|    |                     ^^^^^^
 err| 15 errors found

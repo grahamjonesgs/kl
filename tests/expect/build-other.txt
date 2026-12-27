@@ -1,73 +1,73 @@
 # Expected results (build-other): klk/tools/expect.py writes this file (--update) and checks
 # it; SELF_HOSTING_PLAN.md §70 and tests/expect/README say what each record holds.
 
-== build README.md/readme_1007.kl klausscpu-none
+== build README.md/readme_1029.kl klausscpu-none
 status 0
-ir 3deea81ed0fde41d
+ir aae3b322e5b07d61
 
-== build README.md/readme_1035.kl x86_64-linux
+== build README.md/readme_1057.kl x86_64-linux
 status 0
-ir 8ba145c1349df1ca
+ir ec0c0353c07266d6
 
-== build README.md/readme_1256.kl x86_64-linux
+== build README.md/readme_1278.kl x86_64-linux
 status 0
-ir b79c7af8f8d30dca
+ir d7f6140238919286
 
-== build README.md/readme_1877.kl x86_64-linux
+== build README.md/readme_1899.kl x86_64-linux
 status 0
-ir 32ec56a17536ea95
+ir 76ffb69f9adcc059
 
-== build README.md/readme_1956.kl x86_64-linux
+== build README.md/readme_1978.kl x86_64-linux
 status 0
-ir 169e97e94afbdac6
+ir 7beaed593ead150a
 
-== build README.md/readme_2035.kl x86_64-linux
+== build README.md/readme_2057.kl x86_64-linux
 status 0
-ir ebd29212537f14ca
+ir c640af804ed9c526
 
-== build README.md/readme_2114.kl x86_64-linux
+== build README.md/readme_2136.kl x86_64-linux
 status 0
-ir 80e0f3b9e0f38ccb
+ir d02c0a943f04f513
 
-== build README.md/readme_2184.kl klausscpu-none
+== build README.md/readme_2206.kl klausscpu-none
 status 0
-ir 7343a080019d70a7
+ir 6c2a92e0a991bfd3
 
-== build README.md/readme_2266.kl x86_64-linux
+== build README.md/readme_2288.kl x86_64-linux
 status 0
-ir 2c58c52a23d05c02
+ir a0b8556c7e334b86
 
-== build README.md/readme_2329.kl x86_64-linux
+== build README.md/readme_2351.kl x86_64-linux
 status 0
-ir 713761bf05b902da
+ir d7c2061514e2fb39
 
-== build README.md/readme_2378.kl x86_64-linux
+== build README.md/readme_2400.kl x86_64-linux
 status 0
-ir 339e76c2d29b08a4
+ir 282573bd162f4e12
 
-== build README.md/readme_2425.kl x86_64-linux
+== build README.md/readme_2447.kl x86_64-linux
 status 0
-ir 2ec92c9677025ec5
+ir 8d002979af182c7d
 
-== build README.md/readme_2482.kl x86_64-linux
+== build README.md/readme_2504.kl x86_64-linux
 status 0
-ir 16df534c13cdc0d8
+ir 1b337107f0004610
 
-== build README.md/readme_2670.kl x86_64-linux
+== build README.md/readme_2692.kl x86_64-linux
 status 0
-ir 99529b2c9485df1b
+ir 106e55d03b346327
 
-== build README.md/readme_2750.kl x86_64-linux
+== build README.md/readme_2772.kl x86_64-linux
 status 0
-ir 40fd7fc877169547
+ir 00ce8d3300186603
 
-== build README.md/readme_2885.kl x86_64-linux
+== build README.md/readme_2907.kl x86_64-linux
 status 0
-ir 14bc8498f6dce49a
+ir e5db14bbf4642a4f
 
-== build README.md/readme_2986.kl x86_64-linux
+== build README.md/readme_3008.kl x86_64-linux
 status 0
-ir b51a4ba857a3ab49
+ir 0c51d2b43d2e0bc5
 
 == build README.md/readme_590.kl x86_64-linux
 status 0
@@ -1730,10 +1730,14 @@ err|     |                 ^^
 err| 14 errors found
 
 == build lib/mock.kl test x86_64-linux --checked
-status 0
+status 1
+err| klc: {tmp}/catch-clang.sh failed (exit status: 1)
+ir 515a660c437c26c3
 
 == build lib/mock.kl test x86_64-linux -g
-status 0
+status 1
+err| klc: {tmp}/catch-clang.sh failed (exit status: 1)
+ir f3710bc36fcc28c0
 
 == build lib/num.kl test x86_64-linux --checked
 status 0
@@ -2674,32 +2678,52 @@ ir 7599461b2d7bd2eb
 == build tests/klctest/mock_calls.kl test x86_64-linux --checked
 status 1
 err| klc: {tmp}/catch-clang.sh failed (exit status: 1)
-ir 9581fc3fd6436ed7
+ir 158ed0b6b39ea0b0
 
 == build tests/klctest/mock_calls.kl test x86_64-linux -g
 status 1
 err| klc: {tmp}/catch-clang.sh failed (exit status: 1)
-ir b8f733799b65ea81
+ir d503ef2bf76c441a
+
+== build tests/klctest/mock_checks.kl test x86_64-linux --checked
+status 1
+err| klc: {tmp}/catch-clang.sh failed (exit status: 1)
+ir b0045fe338b513f8
+
+== build tests/klctest/mock_checks.kl test x86_64-linux -g
+status 1
+err| klc: {tmp}/catch-clang.sh failed (exit status: 1)
+ir 28147a389798f812
+
+== build tests/klctest/mock_devices.kl test x86_64-linux --checked
+status 1
+err| klc: {tmp}/catch-clang.sh failed (exit status: 1)
+ir 112d7393c5b1b293
+
+== build tests/klctest/mock_devices.kl test x86_64-linux -g
+status 1
+err| klc: {tmp}/catch-clang.sh failed (exit status: 1)
+ir d5be3a7959015d22
 
 == build tests/klctest/mock_env.kl test x86_64-linux --checked
 status 1
 err| klc: {tmp}/catch-clang.sh failed (exit status: 1)
-ir dbb179bc6c81f2fb
+ir 95ae5770baf7581a
 
 == build tests/klctest/mock_env.kl test x86_64-linux -g
 status 1
 err| klc: {tmp}/catch-clang.sh failed (exit status: 1)
-ir 2d75942f3690974e
+ir f5ad882e1746aec0
 
 == build tests/klctest/mock_failing.kl test x86_64-linux --checked
 status 1
 err| klc: {tmp}/catch-clang.sh failed (exit status: 1)
-ir 21138b0df1bfb30d
+ir e57b4ab860fd6c24
 
 == build tests/klctest/mock_failing.kl test x86_64-linux -g
 status 1
 err| klc: {tmp}/catch-clang.sh failed (exit status: 1)
-ir 394d04ea3daaf982
+ir 13ffbbd9c6f5298b
 
 == build tests/klctest/mock_not_started.kl test x86_64-linux --checked
 status 1
@@ -2708,8 +2732,13 @@ err| 14 |     mock.run_for(20 ms);
 err|    |     ^^^^^^^^^^^^^^^^^^^
 err|   = note: if that is meant, write `#[allow(main_not_started)]` before the test
 err|   = help: start it at the test's beginning, or when all is set up: `mock.start(main);`
+err| mock_not_started.kl:37:5: warning: `main` isn't running in this test: nothing is
+err| 37 |     pass();
+err|    |     ^^^^^^
+err|   = note: if that is meant, write `#[allow(main_not_started)]` before the test
+err|   = help: start it at the test's beginning, or when all is set up: `mock.start(main);`
 err| klc: {tmp}/catch-clang.sh failed (exit status: 1)
-ir 2f23f406671ad5f8
+ir 6612426d5fabe2e5
 
 == build tests/klctest/mock_not_started.kl test x86_64-linux -g
 status 1
@@ -2718,38 +2747,63 @@ err| 14 |     mock.run_for(20 ms);
 err|    |     ^^^^^^^^^^^^^^^^^^^
 err|   = note: if that is meant, write `#[allow(main_not_started)]` before the test
 err|   = help: start it at the test's beginning, or when all is set up: `mock.start(main);`
+err| mock_not_started.kl:37:5: warning: `main` isn't running in this test: nothing is
+err| 37 |     pass();
+err|    |     ^^^^^^
+err|   = note: if that is meant, write `#[allow(main_not_started)]` before the test
+err|   = help: start it at the test's beginning, or when all is set up: `mock.start(main);`
 err| klc: {tmp}/catch-clang.sh failed (exit status: 1)
-ir a4cfa3bcffcca4ce
+ir 1575aaa5a08ff1b4
 
 == build tests/klctest/mock_paused.kl test x86_64-linux --checked
 status 1
 err| klc: {tmp}/catch-clang.sh failed (exit status: 1)
-ir 4b1b298689d857a5
+ir 7dd0554686a6a57c
 
 == build tests/klctest/mock_paused.kl test x86_64-linux -g
 status 1
 err| klc: {tmp}/catch-clang.sh failed (exit status: 1)
-ir 5af9018344aca203
+ir 923fe59e607dcfbe
+
+== build tests/klctest/mock_ready.kl test x86_64-linux --checked
+status 1
+err| klc: {tmp}/catch-clang.sh failed (exit status: 1)
+ir 18af7060e79e1450
+
+== build tests/klctest/mock_ready.kl test x86_64-linux -g
+status 1
+err| klc: {tmp}/catch-clang.sh failed (exit status: 1)
+ir 7a735ef060e84072
 
 == build tests/klctest/mock_start.kl test x86_64-linux --checked
 status 1
 err| klc: {tmp}/catch-clang.sh failed (exit status: 1)
-ir ed84d92aef57e68c
+ir 30594aa914af1f04
 
 == build tests/klctest/mock_start.kl test x86_64-linux -g
 status 1
 err| klc: {tmp}/catch-clang.sh failed (exit status: 1)
-ir b14430c2c2a326b8
+ir 9288317953453c72
 
 == build tests/klctest/mock_stopped.kl test x86_64-linux --checked
 status 1
 err| klc: {tmp}/catch-clang.sh failed (exit status: 1)
-ir 3fff7a600b945afb
+ir 77df5422fc3ca621
 
 == build tests/klctest/mock_stopped.kl test x86_64-linux -g
 status 1
 err| klc: {tmp}/catch-clang.sh failed (exit status: 1)
-ir 21e7ed07e33e1c70
+ir 94229adc90aec6ea
+
+== build tests/klctest/mock_waits.kl test x86_64-linux --checked
+status 1
+err| klc: {tmp}/catch-clang.sh failed (exit status: 1)
+ir 34dc77443d638795
+
+== build tests/klctest/mock_waits.kl test x86_64-linux -g
+status 1
+err| klc: {tmp}/catch-clang.sh failed (exit status: 1)
+ir 0997e24fa80a3695
 
 == build tests/klctest/modules/main.kl test x86_64-linux --checked
 status 1
@@ -2834,6 +2888,23 @@ ir 1710a872a4268534
 == build tests/lsp/collect/main.kl x86_64-linux
 status 0
 ir bfd531c8ea7307c6
+
+== build tests/lsp/device_type.kl klausscpu-linux
+status 1
+err| tests/lsp/device_type.kl:16:5: error: `Led.mode` can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 16 |     led.mode = 1;
+err|    |     ^^^^^^^^
+err|   = note: the whitelisted registers are: Left.color, Led.color
+err|   = note: a bare-metal program (`--target klausscpu-none`) can use every register
+err| 1 error found
+
+== build tests/lsp/device_type.kl klausscpu-none
+status 0
+ir 85590a517c4680af
+
+== build tests/lsp/device_type.kl x86_64-linux
+status 0
+ir 487ea569cdd15cdf
 
 == build tests/lsp/escape_fixes.kl klausscpu-linux
 status 0

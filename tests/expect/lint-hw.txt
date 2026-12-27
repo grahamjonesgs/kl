@@ -114,6 +114,63 @@ status 0
 == lint tests/hw/debounce_board.kl
 status 0
 
+== lint tests/hw/device_type.kl
+status 0
+
+== lint tests/hw/device_type_maps.kl
+status 0
+err| tests/hw/device_type_maps.kl:21:13: warning: `n` is never read
+err| 21 |         let n = Note { p: P1 };
+err|    |             ^
+err|   = help: name it `_n` to keep it
+err|   = note: lint `unused_variable` (unused)
+err| tests/hw/device_type_maps.kl:22:13: warning: `s` is never read
+err| 22 |         let s = format("x");
+err|    |             ^
+err|   = help: name it `_s` to keep it
+err|   = note: lint `unused_variable` (unused)
+
+== lint tests/hw/device_type_places.kl
+status 0
+err| tests/hw/device_type_places.kl:18:113: warning: `x` is never read
+err| 18 | struct DDriverWait { port: Port, n: i64 } impl DDriverWait { fn put(self, b: u8) { wait self.port.data = b; let x = wait self.port.rx; } }
+err|    |                                                                                                                 ^
+err|   = help: name it `_x` to keep it
+err|   = note: lint `unused_variable` (unused)
+err| tests/hw/device_type_places.kl:22:60: warning: `x` is never read
+err| 22 | fn tuple_wait() { let t = (P0, P1); wait t.1.data = 3; let x = wait t.0.rx; }
+err|    |                                                            ^
+err|   = help: name it `_x` to keep it
+err|   = note: lint `unused_variable` (unused)
+err| tests/hw/device_type_places.kl:36:39: warning: `q` is never read
+err| 36 | fn opt_case() { var p = Some(P0); let q = take(&p); var v = [P0, P1]; var d: [dyn]Port = []; d.push(P0); let e = take(&d); let a = d.pop(); d.push(P1); d.insert(0, P0); d.remove(0); let o = alloc(Option<Port>); }
+err|    |                                       ^
+err|   = help: name it `_q` to keep it
+err|   = note: lint `unused_variable` (unused)
+err| tests/hw/device_type_places.kl:36:57: warning: `v` is never read
+err| 36 | fn opt_case() { var p = Some(P0); let q = take(&p); var v = [P0, P1]; var d: [dyn]Port = []; d.push(P0); let e = take(&d); let a = d.pop(); d.push(P1); d.insert(0, P0); d.remove(0); let o = alloc(Option<Port>); }
+err|    |                                                         ^
+err|   = help: name it `_v` to keep it
+err|   = note: lint `unused_variable` (unused)
+err| tests/hw/device_type_places.kl:36:110: warning: `e` is never read
+err| 36 | fn opt_case() { var p = Some(P0); let q = take(&p); var v = [P0, P1]; var d: [dyn]Port = []; d.push(P0); let e = take(&d); let a = d.pop(); d.push(P1); d.insert(0, P0); d.remove(0); let o = alloc(Option<Port>); }
+err|    |                                                                                                              ^
+err|   = help: name it `_e` to keep it
+err|   = note: lint `unused_variable` (unused)
+err| tests/hw/device_type_places.kl:36:128: warning: `a` is never read
+err| 36 | fn opt_case() { var p = Some(P0); let q = take(&p); var v = [P0, P1]; var d: [dyn]Port = []; d.push(P0); let e = take(&d); let a = d.pop(); d.push(P1); d.insert(0, P0); d.remove(0); let o = alloc(Option<Port>); }
+err|    |                                                                                                                                ^
+err|   = help: name it `_a` to keep it
+err|   = note: lint `unused_variable` (unused)
+err| tests/hw/device_type_places.kl:36:187: warning: `o` is never read
+err| 36 | fn opt_case() { var p = Some(P0); let q = take(&p); var v = [P0, P1]; var d: [dyn]Port = []; d.push(P0); let e = take(&d); let a = d.pop(); d.push(P1); d.insert(0, P0); d.remove(0); let o = alloc(Option<Port>); }
+err|    |                                                                                                                                                                                           ^
+err|   = help: name it `_o` to keep it
+err|   = note: lint `unused_variable` (unused)
+
+== lint tests/hw/device_type_ready.kl
+status 0
+
 == lint tests/hw/dyn_cycles.kl
 status 0
 

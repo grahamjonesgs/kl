@@ -662,6 +662,153 @@ status 0
 == build tests/hw/debounce_board.kl x86_64-linux
 status 0
 
+== build tests/hw/device_type.kl klausscpu-linux
+status 0
+
+== build tests/hw/device_type.kl klausscpu-none
+status 0
+
+== build tests/hw/device_type.kl x86_64-linux
+status 0
+
+== build tests/hw/device_type_maps.kl klausscpu-linux
+status 1
+err| tests/hw/device_type_maps.kl:19:17: error: `Port.status` can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 19 |     wait until !p.status.busy;
+err|    |                 ^^^^^^^^^^^^^
+err|   = note: no register of this program's devices is marked `linux`
+err|   = note: a bare-metal program (`--target klausscpu-none`) can use every register
+err| tests/hw/device_type_maps.kl:24:5: error: `Port.data` can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 24 |     p.data = b;
+err|    |     ^^^^^^
+err| 2 errors found
+
+== build tests/hw/device_type_maps.kl klausscpu-none
+status 0
+
+== build tests/hw/device_type_maps.kl x86_64-linux
+status 0
+
+== build tests/hw/device_type_places.kl klausscpu-linux
+status 1
+err| tests/hw/device_type_places.kl:14:86: error: `Port.status` can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 14 | struct DDriver { port: Port, n: i64 } impl DDriver { fn put(var self, b: u8) { while self.port.status.busy {} self.port.data = b; self.n += 1; } fn puts(var self, s: str) { for b in s { while self.port.status.busy {} self.n += 1; self.port.data = b; } } }
+err|    |                                                                                      ^^^^^^^^^^^^^^^^^^^^^
+err|   = note: no register of this program's devices is marked `linux`
+err|   = note: a bare-metal program (`--target klausscpu-none`) can use every register
+err| tests/hw/device_type_places.kl:14:111: error: `Port.data` can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 14 | struct DDriver { port: Port, n: i64 } impl DDriver { fn put(var self, b: u8) { while self.port.status.busy {} self.port.data = b; self.n += 1; } fn puts(var self, s: str) { for b in s { while self.port.status.busy {} self.n += 1; self.port.data = b; } } }
+err|    |                                                                                                               ^^^^^^^^^^^^^^
+err| tests/hw/device_type_places.kl:14:193: error: `Port.status` can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 14 | struct DDriver { port: Port, n: i64 } impl DDriver { fn put(var self, b: u8) { while self.port.status.busy {} self.port.data = b; self.n += 1; } fn puts(var self, s: str) { for b in s { while self.port.status.busy {} self.n += 1; self.port.data = b; } } }
+err|    |                                                                                                                                                                                                 ^^^^^^^^^^^^^^^^^^^^^
+err| tests/hw/device_type_places.kl:14:231: error: `Port.data` can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 14 | struct DDriver { port: Port, n: i64 } impl DDriver { fn put(var self, b: u8) { while self.port.status.busy {} self.port.data = b; self.n += 1; } fn puts(var self, s: str) { for b in s { while self.port.status.busy {} self.n += 1; self.port.data = b; } } }
+err|    |                                                                                                                                                                                                                                       ^^^^^^^^^^^^^^
+err| tests/hw/device_type_places.kl:18:89: error: `Port.data` can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 18 | struct DDriverWait { port: Port, n: i64 } impl DDriverWait { fn put(self, b: u8) { wait self.port.data = b; let x = wait self.port.rx; } }
+err|    |                                                                                         ^^^^^^^^^^^^^^
+err| tests/hw/device_type_places.kl:18:122: error: `Port.rx` can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 18 | struct DDriverWait { port: Port, n: i64 } impl DDriverWait { fn put(self, b: u8) { wait self.port.data = b; let x = wait self.port.rx; } }
+err|    |                                                                                                                          ^^^^^^^^^^^^
+err| tests/hw/device_type_places.kl:22:42: error: `Port.data` can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 22 | fn tuple_wait() { let t = (P0, P1); wait t.1.data = 3; let x = wait t.0.rx; }
+err|    |                                          ^^^^^^^^
+err| tests/hw/device_type_places.kl:22:69: error: `Port.rx` can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 22 | fn tuple_wait() { let t = (P0, P1); wait t.1.data = 3; let x = wait t.0.rx; }
+err|    |                                                                     ^^^^^^
+err| tests/hw/device_type_places.kl:26:27: error: `Port.status` can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 26 | fn const_struct() { while CONConstStruct.port.status.busy {} CONConstStruct.port.data = 1; }
+err|    |                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+err| tests/hw/device_type_places.kl:26:62: error: `Port.data` can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 26 | fn const_struct() { while CONConstStruct.port.status.busy {} CONConstStruct.port.data = 1; }
+err|    |                                                              ^^^^^^^^^^^^^^^^^^^^^^^^
+err| tests/hw/device_type_places.kl:28:26: error: `Port.status` can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 28 | fn f_ptr(p: *Port) { if !p.status.busy { p.data = 1; } }
+err|    |                          ^^^^^^^^^^^^^
+err| tests/hw/device_type_places.kl:28:42: error: `Port.data` can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 28 | fn f_ptr(p: *Port) { if !p.status.busy { p.data = 1; } }
+err|    |                                          ^^^^^^
+err| tests/hw/device_type_places.kl:31:51: error: `Port.status` can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 31 | fn box_case() { let p = P0; let g = |b: u8| { if !p.status.busy { p.data = b; } }; g(1); }
+err|    |                                                   ^^^^^^^^^^^^^
+err| tests/hw/device_type_places.kl:31:67: error: `Port.data` can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 31 | fn box_case() { let p = P0; let g = |b: u8| { if !p.status.busy { p.data = b; } }; g(1); }
+err|    |                                                                   ^^^^^^
+err| tests/hw/device_type_places.kl:33:84: error: `Port.status` can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 33 | struct DKept { port: Port } impl DKept { fn put(self, b: u8) -> bool { let free = !self.port.status.busy; if free { self.port.data = b; } free } }
+err|    |                                                                                    ^^^^^^^^^^^^^^^^^^^^^
+err| tests/hw/device_type_places.kl:33:117: error: `Port.data` can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 33 | struct DKept { port: Port } impl DKept { fn put(self, b: u8) -> bool { let free = !self.port.status.busy; if free { self.port.data = b; } free } }
+err|    |                                                                                                                     ^^^^^^^^^^^^^^
+err| 16 errors found
+
+== build tests/hw/device_type_places.kl klausscpu-none
+status 0
+
+== build tests/hw/device_type_places.kl x86_64-linux
+status 0
+
+== build tests/hw/device_type_ready.kl klausscpu-linux
+status 1
+err| tests/hw/device_type_ready.kl:19:12: error: `Port.status` can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 19 |         if self.status.busy {
+err|    |            ^^^^^^^^^^^^^^^^
+err|   = note: no register of this program's devices is marked `linux`
+err|   = note: a bare-metal program (`--target klausscpu-none`) can use every register
+err| tests/hw/device_type_ready.kl:22:9: error: `Port.len` can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 22 |         self.len = 1;
+err|    |         ^^^^^^^^
+err| tests/hw/device_type_ready.kl:23:9: error: `Port.data` can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 23 |         self.data = b;
+err|    |         ^^^^^^^^^
+err| tests/hw/device_type_ready.kl:28:14: error: `Port.data` can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 28 |         wait self.data = b;
+err|    |              ^^^^^^^^^
+err| tests/hw/device_type_ready.kl:33:13: error: `Port.status` can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 33 |     let s = p.status;
+err|    |             ^^^^^^^^
+err| tests/hw/device_type_ready.kl:35:9: error: `Port.data` can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 35 |         p.data = 2;
+err|    |         ^^^^^^
+err| tests/hw/device_type_ready.kl:41:17: error: `Port.status` can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 41 |     wait until !p.status.busy;
+err|    |                 ^^^^^^^^^^^^^
+err| tests/hw/device_type_ready.kl:42:5: error: `Port.data` can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 42 |     p.data = 3;
+err|    |     ^^^^^^
+err| tests/hw/device_type_ready.kl:43:10: error: `Port.data` can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 43 |     wait t.b.data = 4;
+err|    |          ^^^^^^^^
+err| tests/hw/device_type_ready.kl:47:17: error: `Port.status` can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 47 |     wait until !p.status.busy;
+err|    |                 ^^^^^^^^^^^^^
+err| tests/hw/device_type_ready.kl:49:9: error: `Port.len` can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 49 |         p.len = x as u8;
+err|    |         ^^^^^
+err| tests/hw/device_type_ready.kl:51:5: error: `Port.data` can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 51 |     p.data = 5;
+err|    |     ^^^^^^
+err| tests/hw/device_type_ready.kl:58:9: error: `Port.data` can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 58 |         p.data.unchecked(7);
+err|    |         ^^^^^^
+err| tests/hw/device_type_ready.kl:59:9: error: `Port.go` can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 59 |         p.go.trigger();
+err|    |         ^^^^
+err| tests/hw/device_type_ready.kl:64:17: error: `P0.status` (0xF0A00010) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 64 |     wait until !P0.status.busy;
+err|    |                 ^^^^^^^^^^^^^^
+err| tests/hw/device_type_ready.kl:65:5: error: `P0.data` (0xF0A00000) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 65 |     P0.data = 8;
+err|    |     ^^^^^^^
+err| 16 errors found
+
+== build tests/hw/device_type_ready.kl klausscpu-none
+status 0
+
+== build tests/hw/device_type_ready.kl x86_64-linux
+status 0
+
 == build tests/hw/dyn_cycles.kl klausscpu-linux
 status 0
 

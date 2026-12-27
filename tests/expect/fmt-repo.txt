@@ -850,58 +850,58 @@ same
 == fmt docs/guide/13-modules.md:40
 same
 
-== fmt docs/guide/13-modules.md:459
+== fmt docs/guide/13-modules.md:460
 same
 
-== fmt docs/guide/13-modules.md:493
+== fmt docs/guide/13-modules.md:494
 same
 
-== fmt docs/guide/13-modules.md:521
+== fmt docs/guide/13-modules.md:522
 same
 
-== fmt docs/guide/13-modules.md:564
+== fmt docs/guide/13-modules.md:565
 same
 
-== fmt docs/guide/13-modules.md:615
+== fmt docs/guide/13-modules.md:616
 same
 
-== fmt docs/guide/13-modules.md:635
+== fmt docs/guide/13-modules.md:636
 same
 
-== fmt docs/guide/13-modules.md:648
+== fmt docs/guide/13-modules.md:649
 same
 
-== fmt docs/guide/13-modules.md:667
+== fmt docs/guide/13-modules.md:668
 same
 
-== fmt docs/guide/13-modules.md:673
+== fmt docs/guide/13-modules.md:674
 same
 
-== fmt docs/guide/13-modules.md:677
+== fmt docs/guide/13-modules.md:678
 same
 
-== fmt docs/guide/13-modules.md:722
+== fmt docs/guide/13-modules.md:723
 same
 
-== fmt docs/guide/13-modules.md:752
+== fmt docs/guide/13-modules.md:753
 same
 
-== fmt docs/guide/13-modules.md:836
+== fmt docs/guide/13-modules.md:837
 same
 
-== fmt docs/guide/13-modules.md:847
+== fmt docs/guide/13-modules.md:848
 same
 
-== fmt docs/guide/13-modules.md:860
+== fmt docs/guide/13-modules.md:861
 same
 
-== fmt docs/guide/13-modules.md:894
+== fmt docs/guide/13-modules.md:895
 same
 
-== fmt docs/guide/13-modules.md:900
+== fmt docs/guide/13-modules.md:901
 same
 
-== fmt docs/guide/13-modules.md:906
+== fmt docs/guide/13-modules.md:907
 same
 
 == fmt docs/guide/13-modules.md:91
@@ -967,6 +967,9 @@ same
 == fmt docs/guide/15-testing.md:287
 same
 
+== fmt docs/guide/15-testing.md:332
+same
+
 == fmt docs/guide/15-testing.md:52
 same
 
@@ -1024,7 +1027,16 @@ same
 == fmt docs/guide/16-calling-c.md:899
 same
 
-== fmt docs/guide/17-talking-to-the-hardware.md:1000
+== fmt docs/guide/17-talking-to-the-hardware.md:1006
+same
+
+== fmt docs/guide/17-talking-to-the-hardware.md:1027
+same
+
+== fmt docs/guide/17-talking-to-the-hardware.md:1063
+same
+
+== fmt docs/guide/17-talking-to-the-hardware.md:1093
 same
 
 == fmt docs/guide/17-talking-to-the-hardware.md:115
@@ -1045,70 +1057,67 @@ same
 == fmt docs/guide/17-talking-to-the-hardware.md:284
 same
 
-== fmt docs/guide/17-talking-to-the-hardware.md:335
+== fmt docs/guide/17-talking-to-the-hardware.md:331
 same
 
-== fmt docs/guide/17-talking-to-the-hardware.md:350
+== fmt docs/guide/17-talking-to-the-hardware.md:389
 same
 
-== fmt docs/guide/17-talking-to-the-hardware.md:366
+== fmt docs/guide/17-talking-to-the-hardware.md:404
 same
 
-== fmt docs/guide/17-talking-to-the-hardware.md:383
+== fmt docs/guide/17-talking-to-the-hardware.md:420
 same
 
-== fmt docs/guide/17-talking-to-the-hardware.md:408
+== fmt docs/guide/17-talking-to-the-hardware.md:437
 same
 
-== fmt docs/guide/17-talking-to-the-hardware.md:431
+== fmt docs/guide/17-talking-to-the-hardware.md:462
 same
 
-== fmt docs/guide/17-talking-to-the-hardware.md:461
+== fmt docs/guide/17-talking-to-the-hardware.md:485
 same
 
-== fmt docs/guide/17-talking-to-the-hardware.md:478
+== fmt docs/guide/17-talking-to-the-hardware.md:515
 same
 
-== fmt docs/guide/17-talking-to-the-hardware.md:502
+== fmt docs/guide/17-talking-to-the-hardware.md:532
 same
 
-== fmt docs/guide/17-talking-to-the-hardware.md:522
+== fmt docs/guide/17-talking-to-the-hardware.md:556
 same
 
-== fmt docs/guide/17-talking-to-the-hardware.md:547
+== fmt docs/guide/17-talking-to-the-hardware.md:576
 same
 
-== fmt docs/guide/17-talking-to-the-hardware.md:621
+== fmt docs/guide/17-talking-to-the-hardware.md:601
 same
 
-== fmt docs/guide/17-talking-to-the-hardware.md:642
+== fmt docs/guide/17-talking-to-the-hardware.md:650
 same
 
-== fmt docs/guide/17-talking-to-the-hardware.md:706
+== fmt docs/guide/17-talking-to-the-hardware.md:711
 same
 
-== fmt docs/guide/17-talking-to-the-hardware.md:738
+== fmt docs/guide/17-talking-to-the-hardware.md:732
 same
 
-== fmt docs/guide/17-talking-to-the-hardware.md:762
+== fmt docs/guide/17-talking-to-the-hardware.md:799
 same
 
-== fmt docs/guide/17-talking-to-the-hardware.md:794
+== fmt docs/guide/17-talking-to-the-hardware.md:831
 same
 
-== fmt docs/guide/17-talking-to-the-hardware.md:836
+== fmt docs/guide/17-talking-to-the-hardware.md:855
 same
 
-== fmt docs/guide/17-talking-to-the-hardware.md:898
+== fmt docs/guide/17-talking-to-the-hardware.md:887
 same
 
-== fmt docs/guide/17-talking-to-the-hardware.md:913
+== fmt docs/guide/17-talking-to-the-hardware.md:929
 same
 
-== fmt docs/guide/17-talking-to-the-hardware.md:934
-same
-
-== fmt docs/guide/17-talking-to-the-hardware.md:970
+== fmt docs/guide/17-talking-to-the-hardware.md:991
 same
 
 == fmt docs/guide/18-bare-metal.md:114
@@ -1222,10 +1231,10 @@ same
 == fmt docs/guide/21-reference.md:10
 same
 
-== fmt docs/guide/21-reference.md:1314
+== fmt docs/guide/21-reference.md:1316
 same
 
-== fmt docs/guide/21-reference.md:1572
+== fmt docs/guide/21-reference.md:1579
 status 1
 err| klc fmt: <stdin> has syntax errors; it is left as it is
 err| <stdin>:22:21: error: comparison operators cannot be chained (`<` after `<`); use parentheses
@@ -1401,6 +1410,9 @@ same
 same
 
 == fmt klk/check_closures.kl
+same
+
+== fmt klk/check_devtype.kl
 same
 
 == fmt klk/check_exprs.kl
@@ -2744,6 +2756,38 @@ err| <stdin>:14:5: error: `defer` needs a statement
 err| 14 |     defer;
 err|    |     ^^^^^
 err| 3 errors found
+
+== fmt tests/fail/device_type.kl
+status 1
+err| klc fmt: <stdin> has syntax errors; it is left as it is
+err| <stdin>:8:15: error: an interrupt belongs to one device, not to a device type: write it at the device, `device D: T at A { interrupt ...; }`
+err| 8 |     interrupt done = 0;
+err|   |               ^^^^
+err| <stdin>:16:9: error: the registers of a device with a type are the type's: only `interrupt` may stand here
+err| 16 |     reg z : R u8 @ 0x00;
+err|    |         ^
+err| 2 errors found
+
+== fmt tests/fail/device_type_drops.kl
+same
+
+== fmt tests/fail/device_type_mask.kl
+same
+
+== fmt tests/fail/device_type_places.kl
+same
+
+== fmt tests/fail/device_type_ready.kl
+same
+
+== fmt tests/fail/device_type_values.kl
+same
+
+== fmt tests/fail/device_type_ways.kl
+same
+
+== fmt tests/fail/device_type_zero.kl
+same
 
 == fmt tests/fail/dyn_c.kl
 same
@@ -4243,10 +4287,10 @@ err| <stdin>:7:1: error: an attribute must come before an item: a function, a st
 err| 7 | #[allow(useless_critical)]
 err|   | ^^^^^^^^^^^^^^^^^^^^^^^^^^
 err|   = note: `#[repr(...)]` goes on a struct, `#[unsafe(link_section = "...")]` and `#[align(N)]` on a top-level variable; the lint attributes `#[allow(...)]`, `#[warn(...)]` and `#[deny(...)]` on any item, `impl`, trait or method
-err| <stdin>:14:1: error: an attribute must come before an item: a function, a struct, an enum, a top-level variable, an `impl` or a `trait`
-err| 14 | #[allow(noop_drop)]
-err|    | ^^^^^^^^^^^^^^^^^^^
-err|   = note: `#[repr(...)]` goes on a struct, `#[unsafe(link_section = "...")]` and `#[align(N)]` on a top-level variable; the lint attributes `#[allow(...)]`, `#[warn(...)]` and `#[deny(...)]` on any item, `impl`, trait or method
+err| <stdin>:19:1: error: an attribute must come before a struct, a top-level variable or a function
+err| 19 | #[repr(C)]
+err|    | ^^^^^^^^^^
+err|   = note: `#[repr(...)]` goes on a struct, `#[unsafe(link_section = "...")]` and `#[align(N)]` on a top-level variable
 err| 2 errors found
 
 == fmt tests/fail/linux_lib_methods.kl
@@ -6203,10 +6247,19 @@ same
 == fmt tests/fail/mock_args.kl
 same
 
+== fmt tests/fail/mock_generic.kl
+same
+
 == fmt tests/fail/mock_in_program.kl
 same
 
 == fmt tests/fail/mock_start_helper.kl
+same
+
+== fmt tests/fail/mock_start_hidden.kl
+same
+
+== fmt tests/fail/mock_start_seen.kl
 same
 
 == fmt tests/fail/mock_start_writes.kl
@@ -8901,6 +8954,18 @@ same
 == fmt tests/hw/debounce_board.kl
 same
 
+== fmt tests/hw/device_type.kl
+same
+
+== fmt tests/hw/device_type_maps.kl
+same
+
+== fmt tests/hw/device_type_places.kl
+same
+
+== fmt tests/hw/device_type_ready.kl
+same
+
 == fmt tests/hw/dyn_cycles.kl
 same
 
@@ -9123,6 +9188,12 @@ same
 == fmt tests/klctest/mock_calls.kl
 same
 
+== fmt tests/klctest/mock_checks.kl
+same
+
+== fmt tests/klctest/mock_devices.kl
+same
+
 == fmt tests/klctest/mock_env.kl
 same
 
@@ -9135,10 +9206,16 @@ same
 == fmt tests/klctest/mock_paused.kl
 same
 
+== fmt tests/klctest/mock_ready.kl
+same
+
 == fmt tests/klctest/mock_start.kl
 same
 
 == fmt tests/klctest/mock_stopped.kl
+same
+
+== fmt tests/klctest/mock_waits.kl
 same
 
 == fmt tests/klctest/modules/main.kl
@@ -9484,6 +9561,9 @@ same
 same
 
 == fmt tests/lsp/collect/main.kl
+same
+
+== fmt tests/lsp/device_type.kl
 same
 
 == fmt tests/lsp/escape_fixes.kl

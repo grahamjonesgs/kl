@@ -31,6 +31,12 @@ out| ok    geometry.taxicab_is_symmetric
 out| ok    geometry.abs_of_the_minimum
 out| 3 passed, 0 failed
 
+== test guide/guide-15-testing-L332.kl
+status 0
+out| ok    blinks_while_sw0_is_up
+out| ok    sw1_says_hello
+out| 2 passed, 0 failed
+
 == test lib/ascii.kl
 status 0
 out| ok    classes
@@ -159,6 +165,21 @@ out| ok    lengths_and_zero_bytes_count
 out| ok    widths_agree
 out| ok    tuples_options_arrays
 out| 5 passed, 0 failed
+
+== test lib/mock.kl
+status 0
+out| ok    times
+out| 1 passed, 0 failed
+
+== test lib/mock.kl (a copy)
+status 0
+out| ok    times
+out| 1 passed, 0 failed
+
+== test lib/mock.kl (a copy) --checked
+status 0
+out| ok    times
+out| 1 passed, 0 failed
 
 == test lib/random.kl
 status 0
@@ -629,6 +650,48 @@ out| ok    too_much_typed
 out| ok    a_test_without_the_mock
 out| 10 passed, 0 failed
 
+== test tests/klctest/mock_checks.kl --checked --timeout 3
+status 0
+out| ok    a_check_as_a_value
+out| ok    a_generic_check
+out| ok    a_table_of_checks
+out| ok    a_number_before
+out| ok    a_register_of_one_type
+out| 5 passed, 0 failed
+
+== test tests/klctest/mock_checks.kl --leak-check --timeout 3
+status 0
+out| ok    a_check_as_a_value
+out| ok    a_generic_check
+out| ok    a_table_of_checks
+out| ok    a_number_before
+out| ok    a_register_of_one_type
+out| 5 passed, 0 failed
+
+== test tests/klctest/mock_checks.kl --timeout 3
+status 0
+out| ok    a_check_as_a_value
+out| ok    a_generic_check
+out| ok    a_table_of_checks
+out| ok    a_number_before
+out| ok    a_register_of_one_type
+out| 5 passed, 0 failed
+
+== test tests/klctest/mock_devices.kl --checked --timeout 3
+status 0
+out| ok    each_device_its_own
+out| 1 passed, 0 failed
+
+== test tests/klctest/mock_devices.kl --leak-check --timeout 3
+status 0
+out| ok    each_device_its_own
+out| 1 passed, 0 failed
+
+== test tests/klctest/mock_devices.kl --timeout 3
+status 0
+out| ok    each_device_its_own
+out| 1 passed, 0 failed
+
 == test tests/klctest/mock_env.kl --checked --timeout 3
 status 1
 out| FAIL  the_script_first (mock_env.kl:18:5: assertion failed: left == right)
@@ -711,10 +774,17 @@ out|       --- output
 out|       leak check: 0 allocations outstanding (0 allocated, 0 freed)
 out| ok    meant
 out| ok    started
-out| 2 passed, 1 failed
+out| ok    in_a_helper
+out| ok    calls_main
+out| 4 passed, 1 failed
 err| mock_not_started.kl:14:5: warning: `main` isn't running in this test: nothing is
 err| 14 |     mock.run_for(20 ms);
 err|    |     ^^^^^^^^^^^^^^^^^^^
+err|   = note: if that is meant, write `#[allow(main_not_started)]` before the test
+err|   = help: start it at the test's beginning, or when all is set up: `mock.start(main);`
+err| mock_not_started.kl:37:5: warning: `main` isn't running in this test: nothing is
+err| 37 |     pass();
+err|    |     ^^^^^^
 err|   = note: if that is meant, write `#[allow(main_not_started)]` before the test
 err|   = help: start it at the test's beginning, or when all is set up: `mock.start(main);`
 
@@ -725,10 +795,17 @@ out|       --- output
 out|       leak check: 0 allocations outstanding (0 allocated, 0 freed)
 out| ok    meant
 out| ok    started
-out| 2 passed, 1 failed
+out| ok    in_a_helper
+out| ok    calls_main
+out| 4 passed, 1 failed
 err| mock_not_started.kl:14:5: warning: `main` isn't running in this test: nothing is
 err| 14 |     mock.run_for(20 ms);
 err|    |     ^^^^^^^^^^^^^^^^^^^
+err|   = note: if that is meant, write `#[allow(main_not_started)]` before the test
+err|   = help: start it at the test's beginning, or when all is set up: `mock.start(main);`
+err| mock_not_started.kl:37:5: warning: `main` isn't running in this test: nothing is
+err| 37 |     pass();
+err|    |     ^^^^^^
 err|   = note: if that is meant, write `#[allow(main_not_started)]` before the test
 err|   = help: start it at the test's beginning, or when all is set up: `mock.start(main);`
 
@@ -737,10 +814,17 @@ status 1
 out| FAIL  no_light (mock_not_started.kl:14:5: nothing is running: start the program with `mock.start(main)`)
 out| ok    meant
 out| ok    started
-out| 2 passed, 1 failed
+out| ok    in_a_helper
+out| ok    calls_main
+out| 4 passed, 1 failed
 err| mock_not_started.kl:14:5: warning: `main` isn't running in this test: nothing is
 err| 14 |     mock.run_for(20 ms);
 err|    |     ^^^^^^^^^^^^^^^^^^^
+err|   = note: if that is meant, write `#[allow(main_not_started)]` before the test
+err|   = help: start it at the test's beginning, or when all is set up: `mock.start(main);`
+err| mock_not_started.kl:37:5: warning: `main` isn't running in this test: nothing is
+err| 37 |     pass();
+err|    |     ^^^^^^
 err|   = note: if that is meant, write `#[allow(main_not_started)]` before the test
 err|   = help: start it at the test's beginning, or when all is set up: `mock.start(main);`
 
@@ -761,6 +845,36 @@ status 0
 out| ok    stopped_in_drops
 out| ok    a_handler_waits
 out| 2 passed, 0 failed
+
+== test tests/klctest/mock_ready.kl --checked --timeout 3
+status 1
+out| ok    waits_for_a_time
+out| ok    a_program_waits_for_a_time
+out| ok    waits_until_it_is_ready
+out| ok    gives_up_in_mock_time
+out| FAIL  the_paused_program_s_time (mock_ready.kl:78:5: the test can't wait after `mock.start`: the program is paused; let time pass with `mock.run_for` or `mock.run_until`)
+out| FAIL  the_paused_program_s_device (mock_ready.kl:87:18: the test has read registers 100,000 times since the program was paused, and the clock stands still: wait with `mock.run_until`)
+out| 4 passed, 2 failed
+
+== test tests/klctest/mock_ready.kl --leak-check --timeout 3
+status 1
+out| ok    waits_for_a_time
+out| ok    a_program_waits_for_a_time
+out| ok    waits_until_it_is_ready
+out| ok    gives_up_in_mock_time
+out| FAIL  the_paused_program_s_time (mock_ready.kl:78:5: the test can't wait after `mock.start`: the program is paused; let time pass with `mock.run_for` or `mock.run_until`)
+out| FAIL  the_paused_program_s_device (mock_ready.kl:87:18: the test has read registers 100,000 times since the program was paused, and the clock stands still: wait with `mock.run_until`)
+out| 4 passed, 2 failed
+
+== test tests/klctest/mock_ready.kl --timeout 3
+status 1
+out| ok    waits_for_a_time
+out| ok    a_program_waits_for_a_time
+out| ok    waits_until_it_is_ready
+out| ok    gives_up_in_mock_time
+out| FAIL  the_paused_program_s_time (mock_ready.kl:78:5: the test can't wait after `mock.start`: the program is paused; let time pass with `mock.run_for` or `mock.run_until`)
+out| FAIL  the_paused_program_s_device (mock_ready.kl:87:18: the test has read registers 100,000 times since the program was paused, and the clock stands still: wait with `mock.run_until`)
+out| 4 passed, 2 failed
 
 == test tests/klctest/mock_start.kl --checked --timeout 3
 status 0
@@ -796,44 +910,92 @@ out| 6 passed, 0 failed
 status 1
 out| ok    runs_on
 out| FAIL  panics_in_the_program (mock_stopped.kl:15:13: one)
-out| FAIL  exits_in_the_program (mock_stopped.kl:43:9: the test exited before finishing (status 0))
-out| FAIL  computes_for_ever (mock_stopped.kl:49:9: timed out after 3 s; on the mock, time passes only as the code uses a register or waits)
-out| FAIL  starts_two (mock_stopped.kl:57:5: this test has started its program already: a test starts one)
-out| FAIL  starts_none (mock_stopped.kl:62:5: nothing is running: start the program with `mock.start(main)`)
+out| FAIL  exits_in_the_program (mock_stopped.kl:46:9: the test exited before finishing (status 0))
+out| FAIL  computes_for_ever (mock_stopped.kl:52:9: timed out after 3 s; on the mock, time passes only as the code uses a register or waits)
+out| FAIL  starts_two (mock_stopped.kl:60:5: this test has started its program already: a test starts one)
+out| FAIL  starts_none (mock_stopped.kl:65:5: nothing is running: start the program with `mock.start(main)`)
 out|       --- output
 out|       leak check: 0 allocations outstanding (0 allocated, 0 freed)
-out| FAIL  writes_a_register (mock_stopped.kl:67:5: the test can't write `Board.leds` after `mock.start`: the registers are the program's; `mock.set` changes what it reads)
-out| FAIL  waits_itself (mock_stopped.kl:71:5: the test can't sleep after `mock.start`: the program is paused; let time pass with `mock.run_for` or `mock.run_until`)
-out| FAIL  looks_for_ever (mock_stopped.kl:77:11: the test has read registers 100,000 times since the program was paused, and the clock stands still: wait with `mock.run_until`)
-out| 1 passed, 8 failed
+out| FAIL  writes_a_register (mock_stopped.kl:70:5: the test can't write `Board.leds` after `mock.start`: the registers are the program's; `mock.set` changes what it reads)
+out| FAIL  waits_itself (mock_stopped.kl:74:5: the test can't sleep after `mock.start`: the program is paused; let time pass with `mock.run_for` or `mock.run_until`)
+out| FAIL  looks_for_ever (mock_stopped.kl:80:11: the test has read registers 100,000 times since the program was paused, and the clock stands still: wait with `mock.run_until`)
+out| FAIL  calls_itself (mock_stopped.kl:91:17: the program has used up its stack (8 MiB in a test): a function that calls itself without end?)
+out| FAIL  waits_for_the_clock (mock_stopped.kl:99:5: the test can't wait after `mock.start`: the program is paused; let time pass with `mock.run_for` or `mock.run_until`)
+out| 1 passed, 10 failed
 
 == test tests/klctest/mock_stopped.kl --leak-check --timeout 3
 status 1
 out| ok    runs_on
 out| FAIL  panics_in_the_program (mock_stopped.kl:15:13: one)
-out| FAIL  exits_in_the_program (mock_stopped.kl:43:9: the test exited before finishing (status 0))
-out| FAIL  computes_for_ever (mock_stopped.kl:49:9: timed out after 3 s; on the mock, time passes only as the code uses a register or waits)
-out| FAIL  starts_two (mock_stopped.kl:57:5: this test has started its program already: a test starts one)
-out| FAIL  starts_none (mock_stopped.kl:62:5: nothing is running: start the program with `mock.start(main)`)
+out| FAIL  exits_in_the_program (mock_stopped.kl:46:9: the test exited before finishing (status 0))
+out| FAIL  computes_for_ever (mock_stopped.kl:52:9: timed out after 3 s; on the mock, time passes only as the code uses a register or waits)
+out| FAIL  starts_two (mock_stopped.kl:60:5: this test has started its program already: a test starts one)
+out| FAIL  starts_none (mock_stopped.kl:65:5: nothing is running: start the program with `mock.start(main)`)
 out|       --- output
 out|       leak check: 0 allocations outstanding (0 allocated, 0 freed)
-out| FAIL  writes_a_register (mock_stopped.kl:67:5: the test can't write `Board.leds` after `mock.start`: the registers are the program's; `mock.set` changes what it reads)
-out| FAIL  waits_itself (mock_stopped.kl:71:5: the test can't sleep after `mock.start`: the program is paused; let time pass with `mock.run_for` or `mock.run_until`)
-out| FAIL  looks_for_ever (mock_stopped.kl:77:11: the test has read registers 100,000 times since the program was paused, and the clock stands still: wait with `mock.run_until`)
-out| 1 passed, 8 failed
+out| FAIL  writes_a_register (mock_stopped.kl:70:5: the test can't write `Board.leds` after `mock.start`: the registers are the program's; `mock.set` changes what it reads)
+out| FAIL  waits_itself (mock_stopped.kl:74:5: the test can't sleep after `mock.start`: the program is paused; let time pass with `mock.run_for` or `mock.run_until`)
+out| FAIL  looks_for_ever (mock_stopped.kl:80:11: the test has read registers 100,000 times since the program was paused, and the clock stands still: wait with `mock.run_until`)
+out| FAIL  calls_itself (mock_stopped.kl:91:17: the program has used up its stack (8 MiB in a test): a function that calls itself without end?)
+out| FAIL  waits_for_the_clock (mock_stopped.kl:99:5: the test can't wait after `mock.start`: the program is paused; let time pass with `mock.run_for` or `mock.run_until`)
+out| 1 passed, 10 failed
 
 == test tests/klctest/mock_stopped.kl --timeout 3
 status 1
 out| ok    runs_on
 out| FAIL  panics_in_the_program (mock_stopped.kl:15:13: one)
-out| FAIL  exits_in_the_program (mock_stopped.kl:43:9: the test exited before finishing (status 0))
-out| FAIL  computes_for_ever (mock_stopped.kl:49:9: timed out after 3 s; on the mock, time passes only as the code uses a register or waits)
-out| FAIL  starts_two (mock_stopped.kl:57:5: this test has started its program already: a test starts one)
-out| FAIL  starts_none (mock_stopped.kl:62:5: nothing is running: start the program with `mock.start(main)`)
-out| FAIL  writes_a_register (mock_stopped.kl:67:5: the test can't write `Board.leds` after `mock.start`: the registers are the program's; `mock.set` changes what it reads)
-out| FAIL  waits_itself (mock_stopped.kl:71:5: the test can't sleep after `mock.start`: the program is paused; let time pass with `mock.run_for` or `mock.run_until`)
-out| FAIL  looks_for_ever (mock_stopped.kl:77:11: the test has read registers 100,000 times since the program was paused, and the clock stands still: wait with `mock.run_until`)
-out| 1 passed, 8 failed
+out| FAIL  exits_in_the_program (mock_stopped.kl:46:9: the test exited before finishing (status 0))
+out| FAIL  computes_for_ever (mock_stopped.kl:52:9: timed out after 3 s; on the mock, time passes only as the code uses a register or waits)
+out| FAIL  starts_two (mock_stopped.kl:60:5: this test has started its program already: a test starts one)
+out| FAIL  starts_none (mock_stopped.kl:65:5: nothing is running: start the program with `mock.start(main)`)
+out| FAIL  writes_a_register (mock_stopped.kl:70:5: the test can't write `Board.leds` after `mock.start`: the registers are the program's; `mock.set` changes what it reads)
+out| FAIL  waits_itself (mock_stopped.kl:74:5: the test can't sleep after `mock.start`: the program is paused; let time pass with `mock.run_for` or `mock.run_until`)
+out| FAIL  looks_for_ever (mock_stopped.kl:80:11: the test has read registers 100,000 times since the program was paused, and the clock stands still: wait with `mock.run_until`)
+out| FAIL  calls_itself (mock_stopped.kl:91:17: the program has used up its stack (8 MiB in a test): a function that calls itself without end?)
+out| FAIL  waits_for_the_clock (mock_stopped.kl:99:5: the test can't wait after `mock.start`: the program is paused; let time pass with `mock.run_for` or `mock.run_until`)
+out| 1 passed, 10 failed
+
+== test tests/klctest/mock_waits.kl --checked --timeout 3
+status 0
+out| ok    a_function_with_critical
+out| ok    a_function
+out| ok    a_variable_and_a_register
+out| ok    a_test_that_is_the_program
+out| ok    functions_of_registers
+out| ok    a_trigger
+out| ok    a_device_of_the_tests
+out| ok    a_very_long_time
+out| ok    an_idle_loop
+out| ok    a_while_let
+out| 10 passed, 0 failed
+
+== test tests/klctest/mock_waits.kl --leak-check --timeout 3
+status 0
+out| ok    a_function_with_critical
+out| ok    a_function
+out| ok    a_variable_and_a_register
+out| ok    a_test_that_is_the_program
+out| ok    functions_of_registers
+out| ok    a_trigger
+out| ok    a_device_of_the_tests
+out| ok    a_very_long_time
+out| ok    an_idle_loop
+out| ok    a_while_let
+out| 10 passed, 0 failed
+
+== test tests/klctest/mock_waits.kl --timeout 3
+status 0
+out| ok    a_function_with_critical
+out| ok    a_function
+out| ok    a_variable_and_a_register
+out| ok    a_test_that_is_the_program
+out| ok    functions_of_registers
+out| ok    a_trigger
+out| ok    a_device_of_the_tests
+out| ok    a_very_long_time
+out| ok    an_idle_loop
+out| ok    a_while_let
+out| 10 passed, 0 failed
 
 == test tests/klctest/modules/main.kl
 status 0

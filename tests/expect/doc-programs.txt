@@ -734,6 +734,34 @@ tree| out/main.html file 644 n1 6bfbf97e7eb46d1b
 tree| out/main.kl.html file 644 n1 01514a436be87408
 tree| prog/main.kl file 644 n1 273f630847f620a8
 
+== doc tests/lsp/device_type.kl
+status 0
+out| klc doc: wrote out (1 modules, 1 items, 4 files); open out/index.html
+tree| out dir 755
+tree| prog dir 755
+tree| out/builtins.html file 644 n1 10dfbc5da7696fc8
+tree| out/device_type.html file 644 n1 294380f307755d93
+tree| out/device_type.kl.html file 644 n1 a03deec8f00fb02f
+tree| out/index.html file 644 n1 45c98519d70b0dc7
+tree| prog/device_type.kl file 644 n1 849926c17c54ee8e
+
+== doc tests/lsp/device_type.kl --fragment
+status 0
+tree| frag.html file 644 n1 74fc68120c3ced1b
+tree| prog dir 755
+tree| prog/device_type.kl file 644 n1 849926c17c54ee8e
+
+== doc tests/lsp/device_type.kl --private
+status 0
+out| klc doc: wrote out (1 modules, 6 items, 4 files); open out/index.html
+tree| out dir 755
+tree| prog dir 755
+tree| out/builtins.html file 644 n1 54335735aaa79949
+tree| out/device_type.html file 644 n1 b09901a7a44e2410
+tree| out/device_type.kl.html file 644 n1 c582cbcf05cd8100
+tree| out/index.html file 644 n1 fcbc8ebb08967b82
+tree| prog/device_type.kl file 644 n1 849926c17c54ee8e
+
 == doc tests/lsp/escape_fixes.kl
 status 0
 out| klc doc: wrote out (1 modules, 0 items, 4 files); open out/index.html
@@ -1162,35 +1190,35 @@ status 0
 out| klc doc: wrote out (3 modules, 27 items, 8 files); open out/index.html
 tree| out dir 755
 tree| prog dir 755
-tree| out/board.html file 644 n1 93b1e5ed1ae50d2c
-tree| out/board.kl.html file 644 n1 50aa99a7acc143c2
-tree| out/builtins.html file 644 n1 eb6e40ae5de57a59
-tree| out/index.html file 644 n1 d1b810c6ee3c8896
-tree| out/main.html file 644 n1 c1b907f390b78d67
-tree| out/main.kl.html file 644 n1 48550220e85e70f7
-tree| out/mock.html file 644 n1 301c52b4dfecb8f3
-tree| out/mock.kl.html file 644 n1 ca1363d4db1089fc
+tree| out/board.html file 644 n1 1d909636e88b18d7
+tree| out/board.kl.html file 644 n1 1a13b3ca031fd541
+tree| out/builtins.html file 644 n1 fdc467db3dd6abe2
+tree| out/index.html file 644 n1 b3f25bd0c2a5a47c
+tree| out/main.html file 644 n1 dba57540914fa4dc
+tree| out/main.kl.html file 644 n1 24ece0563dd3e1ae
+tree| out/mock.html file 644 n1 3b303dace50bcc45
+tree| out/mock.kl.html file 644 n1 c48247f08ae2c2a6
 tree| prog/main.kl file 644 n1 a97a7cb9fad306bb
 
 == doc tests/lsp/mock/main.kl --fragment
 status 0
-tree| frag.html file 644 n1 1ce3bac97a857a00
+tree| frag.html file 644 n1 69f2c11d8d738440
 tree| prog dir 755
 tree| prog/main.kl file 644 n1 a97a7cb9fad306bb
 
 == doc tests/lsp/mock/main.kl --private
 status 0
-out| klc doc: wrote out (3 modules, 50 items, 8 files); open out/index.html
+out| klc doc: wrote out (3 modules, 51 items, 8 files); open out/index.html
 tree| out dir 755
 tree| prog dir 755
-tree| out/board.html file 644 n1 6669da3ed75dc0a6
-tree| out/board.kl.html file 644 n1 bdc1f133dc966eea
-tree| out/builtins.html file 644 n1 22fbd58e74de4ec5
-tree| out/index.html file 644 n1 f9e7226085761fc3
-tree| out/main.html file 644 n1 d4bbde1ced8efdff
-tree| out/main.kl.html file 644 n1 b0d40bc32af917b9
-tree| out/mock.html file 644 n1 224e7198c9997c11
-tree| out/mock.kl.html file 644 n1 db7d425db70b0717
+tree| out/board.html file 644 n1 7ec1330b5d115b9d
+tree| out/board.kl.html file 644 n1 17156692975616af
+tree| out/builtins.html file 644 n1 22d5fa8ad8b5174f
+tree| out/index.html file 644 n1 b4005ebd1a8f9bc0
+tree| out/main.html file 644 n1 23b26456d211c788
+tree| out/main.kl.html file 644 n1 a80efb9675cbf573
+tree| out/mock.html file 644 n1 f65f39e608cccd97
+tree| out/mock.kl.html file 644 n1 ec689a503f23f06d
 tree| prog/main.kl file 644 n1 a97a7cb9fad306bb
 
 == doc tests/lsp/mods/main.kl

@@ -20,6 +20,20 @@ unchanged
 == lintrun tests/hw/debounce.kl
 unchanged
 
+== lintrun tests/hw/device_type.kl
+unchanged
+
+== lintrun tests/hw/device_type_maps.kl
+klc lint: tests/hw/device_type_maps.kl: fixed 2 (unused_variable 2)
+run as stored
+
+== lintrun tests/hw/device_type_places.kl
+klc lint: tests/hw/device_type_places.kl: fixed 7 (unused_variable 7)
+run as stored
+
+== lintrun tests/hw/device_type_ready.kl
+unchanged
+
 == lintrun tests/hw/dyn_switches.kl
 unchanged
 

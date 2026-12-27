@@ -612,25 +612,25 @@ exit 0
 == run guide/guide-13-modules-L40/main.kl
 exit 0
 
-== run guide/guide-13-modules-L459.kl
+== run guide/guide-13-modules-L460.kl
 exit 0
 
-== run guide/guide-13-modules-L493.kl
+== run guide/guide-13-modules-L494.kl
 exit 0
 
-== run guide/guide-13-modules-L521.kl
+== run guide/guide-13-modules-L522.kl
 exit 0
 
-== run guide/guide-13-modules-L564.kl
+== run guide/guide-13-modules-L565.kl
 exit 0
 
-== run guide/guide-13-modules-L648/main.kl
+== run guide/guide-13-modules-L649/main.kl
 exit 0
 
-== run guide/guide-13-modules-L752/main.kl
+== run guide/guide-13-modules-L753/main.kl
 exit 0
 
-== run guide/guide-13-modules-L860/main.kl
+== run guide/guide-13-modules-L861/main.kl
 exit 0
 
 == run guide/guide-14-programs-on-linux-L145.kl
@@ -729,7 +729,16 @@ exit 0
 == run guide/guide-16-calling-c-L899/main.kl
 exit 0
 
-== run guide/guide-17-talking-to-the-hardware-L1000.kl
+== run guide/guide-17-talking-to-the-hardware-L1006.kl
+exit 0
+
+== run guide/guide-17-talking-to-the-hardware-L1027.kl
+exit 0
+
+== run guide/guide-17-talking-to-the-hardware-L1063.kl
+exit 0
+
+== run guide/guide-17-talking-to-the-hardware-L1093.kl
 exit 0
 
 == run guide/guide-17-talking-to-the-hardware-L115.kl
@@ -750,44 +759,38 @@ exit 0
 == run guide/guide-17-talking-to-the-hardware-L284.kl
 exit 0
 
-== run guide/guide-17-talking-to-the-hardware-L408.kl
+== run guide/guide-17-talking-to-the-hardware-L331.kl
 exit 0
 
-== run guide/guide-17-talking-to-the-hardware-L431.kl
+== run guide/guide-17-talking-to-the-hardware-L462.kl
 exit 0
 
-== run guide/guide-17-talking-to-the-hardware-L478.kl
+== run guide/guide-17-talking-to-the-hardware-L485.kl
 exit 0
 
-== run guide/guide-17-talking-to-the-hardware-L522.kl
+== run guide/guide-17-talking-to-the-hardware-L532.kl
 exit 0
 
-== run guide/guide-17-talking-to-the-hardware-L547.kl
+== run guide/guide-17-talking-to-the-hardware-L576.kl
 exit 0
 
-== run guide/guide-17-talking-to-the-hardware-L642.kl
+== run guide/guide-17-talking-to-the-hardware-L601.kl
+exit 0
+
+== run guide/guide-17-talking-to-the-hardware-L732.kl
 exit 101
-err| panic at guide-17-talking-to-the-hardware-L642.kl:5:5: can't write Board.leds (0xf0040000): there is no /dev/klausscpu-mmio (hardware access needs the board's Linux with the klausscpu-mmio driver)
+err| panic at guide-17-talking-to-the-hardware-L732.kl:5:5: can't write Board.leds (0xf0040000): there is no /dev/klausscpu-mmio (hardware access needs the board's Linux with the klausscpu-mmio driver)
 
-== run guide/guide-17-talking-to-the-hardware-L706.kl
+== run guide/guide-17-talking-to-the-hardware-L799.kl
 exit 0
 
-== run guide/guide-17-talking-to-the-hardware-L738.kl
+== run guide/guide-17-talking-to-the-hardware-L831.kl
 exit 0
 
-== run guide/guide-17-talking-to-the-hardware-L794.kl
+== run guide/guide-17-talking-to-the-hardware-L887.kl
 exit 0
 
-== run guide/guide-17-talking-to-the-hardware-L836.kl
-exit 0
-
-== run guide/guide-17-talking-to-the-hardware-L913.kl
-exit 0
-
-== run guide/guide-17-talking-to-the-hardware-L934.kl
-exit 0
-
-== run guide/guide-17-talking-to-the-hardware-L970.kl
+== run guide/guide-17-talking-to-the-hardware-L929.kl
 exit 0
 
 == run guide/guide-18-bare-metal-L114.kl
@@ -854,7 +857,7 @@ exit 0
 == run guide/guide-21-reference-L10.kl
 exit 0
 
-== run guide/guide-21-reference-L1314.kl
+== run guide/guide-21-reference-L1316.kl
 exit 0
 
 == run guide/guide-22-editing-and-debugging-L550.kl

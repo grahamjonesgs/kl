@@ -149,6 +149,21 @@ out|     let n = self.items.len + 1;     // before
 out|     n
 out|     self.items.len + 1              // after (--fix)
 
+== lint-cli --explain main_not_started
+status 0
+out| lint `main_not_started` (correctness, warn by default)
+out|
+out| klc's own warning (every command reports it). A test on the mock (`use mock;`) lets time pass and never starts `main`, though the program has
+out| handlers or a `main` that uses registers. Only the handlers run then: a test that expects no
+out| light, or nothing sent, may pass because the program isn't there. Start it with
+out| `mock.start(main);`. A test of a handler alone says so with `#[allow(main_not_started)]`.
+out|
+out|     test fn stays_dark() {
+out|         mock.start(main);                // without it: main_not_started
+out|         mock.run_for(20 ms);
+out|         assert_eq(mock.writes(Board.leds).len, 0);
+out|     }
+
 == lint-cli --explain match_bool
 status 0
 out| lint `match_bool` (style, warn by default; --fix applies its fix)
@@ -698,6 +713,7 @@ out| recursive_fmt               correctness  warn       klc: a `fmt` that print
 out| wait_without_timeout        correctness  warn       klc: `wait change`, or `wait` for something to arrive, with no timeout while interrupts are off
 out| consuming_read_twice        correctness  warn       klc: a `consuming` register read twice in one statement
 out| useless_critical            clarity      warn       klc: `critical` in a handler, where interrupts are off already
+out| main_not_started            correctness  warn       klc: a test lets the mock's time pass but never starts `main`
 
 == lint-cli --mmio none x.kl
 status 2
@@ -745,6 +761,7 @@ out| unused_import unused warn
 out| unused_param unused allow
 out| needless_var clarity warn
 out| needless_var_self clarity warn
+out| main_not_started correctness warn
 
 == lint-cli --target z80 x.kl
 status 2

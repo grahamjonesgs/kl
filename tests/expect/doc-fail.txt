@@ -439,6 +439,60 @@ err| 3 errors found
 tree| prog dir 755
 tree| prog/defer_errors.kl file 644 n1 cdab6fb407df71ce
 
+== doc tests/fail/device_type.kl --fragment
+status 1
+err| prog/device_type.kl:8:15: error: an interrupt belongs to one device, not to a device type: write it at the device, `device D: T at A { interrupt ...; }`
+err| 8 |     interrupt done = 0;
+err|   |               ^^^^
+err| prog/device_type.kl:16:9: error: the registers of a device with a type are the type's: only `interrupt` may stand here
+err| 16 |     reg z : R u8 @ 0x00;
+err|    |         ^
+err| 2 errors found
+tree| prog dir 755
+tree| prog/device_type.kl file 644 n1 1b2d1132ecf6f261
+
+== doc tests/fail/device_type_drops.kl --fragment
+status 0
+tree| frag.html file 644 n1 bafe3b1e14062fe3
+tree| prog dir 755
+tree| prog/device_type_drops.kl file 644 n1 5ee65b3b610e81c6
+
+== doc tests/fail/device_type_mask.kl --fragment
+status 0
+tree| frag.html file 644 n1 7b58317f10259b70
+tree| prog dir 755
+tree| prog/device_type_mask.kl file 644 n1 05fcc353e66ca2f6
+
+== doc tests/fail/device_type_places.kl --fragment
+status 0
+tree| frag.html file 644 n1 410302046d96c9a2
+tree| prog dir 755
+tree| prog/device_type_places.kl file 644 n1 4af64f197466301e
+
+== doc tests/fail/device_type_ready.kl --fragment
+status 0
+tree| frag.html file 644 n1 ddd253a875cf21ed
+tree| prog dir 755
+tree| prog/device_type_ready.kl file 644 n1 b9e28b493b5e7d44
+
+== doc tests/fail/device_type_values.kl --fragment
+status 0
+tree| frag.html file 644 n1 e0b215c86565e9e6
+tree| prog dir 755
+tree| prog/device_type_values.kl file 644 n1 9a30affc47413615
+
+== doc tests/fail/device_type_ways.kl --fragment
+status 0
+tree| frag.html file 644 n1 39f343d3163df098
+tree| prog dir 755
+tree| prog/device_type_ways.kl file 644 n1 83f132aeec1ba399
+
+== doc tests/fail/device_type_zero.kl --fragment
+status 0
+tree| frag.html file 644 n1 6d2314a7280a1f5b
+tree| prog dir 755
+tree| prog/device_type_zero.kl file 644 n1 3c10fff55b324e03
+
 == doc tests/fail/dyn_c.kl --fragment
 status 0
 tree| frag.html file 644 n1 f1e8d83645b9aaf2
@@ -1242,7 +1296,7 @@ err|   = note: `super.` goes up one folder, and this file is in `{dir}/prog`
 err| prog/net/sender.kl:1:5: error: no module `sendr`: there is no file `prog/net/sendr.kl`, and klc has no built-in library `sendr`
 err| 1 | use sendr;
 err|   |     ^^^^^
-err|   = note: klc's built-in libraries are: `board`, `display`, `uart`, `fmt`, `text`, `random`, `c`, `os`, `cpu`, `atomic`, `hash`, `collections`, `process`, `ascii`, `fs`, `child`, `iter`, `fixed`, `ops`, `num`, `cmp`
+err|   = note: klc's built-in libraries are: `board`, `display`, `uart`, `fmt`, `text`, `random`, `c`, `os`, `cpu`, `atomic`, `hash`, `collections`, `process`, `ascii`, `fs`, `child`, `iter`, `fixed`, `ops`, `num`, `cmp`, `mock`
 err| prog/net/sender.kl:2:5: error: no module `super.utl`: there is no file `prog/utl.kl`
 err| 2 | use super.utl;
 err|   |     ^^^^^^^^^
@@ -1985,7 +2039,7 @@ status 1
 err| prog/hw_syntax_errors.kl:4:5: error: no module `gadgets`: there is no file `prog/gadgets.kl`, and klc has no built-in library `gadgets`
 err| 4 | use gadgets;
 err|   |     ^^^^^^^
-err|   = note: klc's built-in libraries are: `board`, `display`, `uart`, `fmt`, `text`, `random`, `c`, `os`, `cpu`, `atomic`, `hash`, `collections`, `process`, `ascii`, `fs`, `child`, `iter`, `fixed`, `ops`, `num`, `cmp`
+err|   = note: klc's built-in libraries are: `board`, `display`, `uart`, `fmt`, `text`, `random`, `c`, `os`, `cpu`, `atomic`, `hash`, `collections`, `process`, `ascii`, `fs`, `child`, `iter`, `fixed`, `ops`, `num`, `cmp`, `mock`
 err| prog/hw_syntax_errors.kl:5:5: error: `use board;` appears twice
 err| 5 | use board;
 err|   |     ^^^^^
@@ -3074,13 +3128,13 @@ err| prog/lint_attributes_refused_place.kl:7:1: error: an attribute must come be
 err| 7 | #[allow(useless_critical)]
 err|   | ^^^^^^^^^^^^^^^^^^^^^^^^^^
 err|   = note: `#[repr(...)]` goes on a struct, `#[unsafe(link_section = "...")]` and `#[align(N)]` on a top-level variable; the lint attributes `#[allow(...)]`, `#[warn(...)]` and `#[deny(...)]` on any item, `impl`, trait or method
-err| prog/lint_attributes_refused_place.kl:14:1: error: an attribute must come before an item: a function, a struct, an enum, a top-level variable, an `impl` or a `trait`
-err| 14 | #[allow(noop_drop)]
-err|    | ^^^^^^^^^^^^^^^^^^^
-err|   = note: `#[repr(...)]` goes on a struct, `#[unsafe(link_section = "...")]` and `#[align(N)]` on a top-level variable; the lint attributes `#[allow(...)]`, `#[warn(...)]` and `#[deny(...)]` on any item, `impl`, trait or method
+err| prog/lint_attributes_refused_place.kl:19:1: error: an attribute must come before a struct, a top-level variable or a function
+err| 19 | #[repr(C)]
+err|    | ^^^^^^^^^^
+err|   = note: `#[repr(...)]` goes on a struct, `#[unsafe(link_section = "...")]` and `#[align(N)]` on a top-level variable
 err| 2 errors found
 tree| prog dir 755
-tree| prog/lint_attributes_refused_place.kl file 644 n1 15c8490dff807a51
+tree| prog/lint_attributes_refused_place.kl file 644 n1 3a70442107f85487
 
 == doc tests/fail/linux_lib_methods.kl --fragment
 status 0
@@ -6885,31 +6939,49 @@ tree| prog/methods_temporaries.kl file 644 n1 c780892b2d4e8730
 
 == doc tests/fail/mock_after_writes.kl --fragment
 status 0
-tree| frag.html file 644 n1 f5acd9f8fe0f609d
+tree| frag.html file 644 n1 1dd53f8309a752ed
 tree| prog dir 755
 tree| prog/mock_after_writes.kl file 644 n1 cb080c7f2de30ba1
 
 == doc tests/fail/mock_args.kl --fragment
 status 0
-tree| frag.html file 644 n1 9b96d258a8a5746a
+tree| frag.html file 644 n1 e9d7beba418fb928
 tree| prog dir 755
 tree| prog/mock_args.kl file 644 n1 d0183f032780fa60
 
+== doc tests/fail/mock_generic.kl --fragment
+status 0
+tree| frag.html file 644 n1 4eae85cea01834cf
+tree| prog dir 755
+tree| prog/mock_generic.kl file 644 n1 7604f959fdd7fffd
+
 == doc tests/fail/mock_in_program.kl --fragment
 status 0
-tree| frag.html file 644 n1 0eab78de9ee4295e
+tree| frag.html file 644 n1 a37ea0c673b1d04a
 tree| prog dir 755
 tree| prog/mock_in_program.kl file 644 n1 01c89c3781125c20
 
 == doc tests/fail/mock_start_helper.kl --fragment
 status 0
-tree| frag.html file 644 n1 1d60b04dc90efdf0
+tree| frag.html file 644 n1 832d2ca081348d69
 tree| prog dir 755
-tree| prog/mock_start_helper.kl file 644 n1 71ec2f49d27ab5b9
+tree| prog/mock_start_helper.kl file 644 n1 7b042a3261d1f8e1
+
+== doc tests/fail/mock_start_hidden.kl --fragment
+status 0
+tree| frag.html file 644 n1 7e0c4596da409287
+tree| prog dir 755
+tree| prog/mock_start_hidden.kl file 644 n1 0624d2114f079dc8
+
+== doc tests/fail/mock_start_seen.kl --fragment
+status 0
+tree| frag.html file 644 n1 ea393c863450392a
+tree| prog dir 755
+tree| prog/mock_start_seen.kl file 644 n1 97b1994d993a13ac
 
 == doc tests/fail/mock_start_writes.kl --fragment
 status 0
-tree| frag.html file 644 n1 a04a50c561ecb43e
+tree| frag.html file 644 n1 5c672b856979fd43
 tree| prog dir 755
 tree| prog/mock_start_writes.kl file 644 n1 30de72b1df561fdd
 
@@ -6942,13 +7014,13 @@ tree| prog/mock_time_sum.kl file 644 n1 f5042539396b1000
 
 == doc tests/fail/mock_time_word.kl --fragment
 status 0
-tree| frag.html file 644 n1 ea76cbeada8e4a46
+tree| frag.html file 644 n1 33136ab968fd0a00
 tree| prog dir 755
 tree| prog/mock_time_word.kl file 644 n1 e6df58b9d4705af0
 
 == doc tests/fail/mock_view_kept.kl --fragment
 status 0
-tree| frag.html file 644 n1 ccaab09cd8da0ed5
+tree| frag.html file 644 n1 98025819cfdcf9bb
 tree| prog dir 755
 tree| prog/mock_view_kept.kl file 644 n1 959e7e0031c10d39
 
@@ -7240,7 +7312,7 @@ status 1
 err| prog/main.kl:5:5: error: no module `nowhere`: there is no file `prog/nowhere.kl`, and klc has no built-in library `nowhere`
 err| 5 | use nowhere;
 err|   |     ^^^^^^^
-err|   = note: klc's built-in libraries are: `board`, `display`, `uart`, `fmt`, `text`, `random`, `c`, `os`, `cpu`, `atomic`, `hash`, `collections`, `process`, `ascii`, `fs`, `child`, `iter`, `fixed`, `ops`, `num`, `cmp`
+err|   = note: klc's built-in libraries are: `board`, `display`, `uart`, `fmt`, `text`, `random`, `c`, `os`, `cpu`, `atomic`, `hash`, `collections`, `process`, `ascii`, `fs`, `child`, `iter`, `fixed`, `ops`, `num`, `cmp`, `mock`
 err| prog/main.kl:11:11: error: module `tools` has no item `sharpen`
 err| 11 |     tools.sharpen();
 err|    |           ^^^^^^^
@@ -7928,7 +8000,7 @@ tree| prog/queue_other_waits.kl file 644 n1 33c04fce7fdaa4d9
 status 0
 tree| frag.html file 644 n1 78bac041b04cb34d
 tree| prog dir 755
-tree| prog/queue_uses.kl file 644 n1 5a86ccd75cfd342c
+tree| prog/queue_uses.kl file 644 n1 e60949ae5c064c35
 
 == doc tests/fail/queue_wait_calls.kl --fragment
 status 0
@@ -9743,7 +9815,7 @@ status 1
 err| prog/traits_review_d_missing_module.kl:5:5: error: no module `shapes`: there is no file `prog/shapes.kl`, and klc has no built-in library `shapes`
 err| 5 | use shapes;
 err|   |     ^^^^^^
-err|   = note: klc's built-in libraries are: `board`, `display`, `uart`, `fmt`, `text`, `random`, `c`, `os`, `cpu`, `atomic`, `hash`, `collections`, `process`, `ascii`, `fs`, `child`, `iter`, `fixed`, `ops`, `num`, `cmp`
+err|   = note: klc's built-in libraries are: `board`, `display`, `uart`, `fmt`, `text`, `random`, `c`, `os`, `cpu`, `atomic`, `hash`, `collections`, `process`, `ascii`, `fs`, `child`, `iter`, `fixed`, `ops`, `num`, `cmp`, `mock`
 err| 1 error found
 tree| prog dir 755
 tree| prog/traits_review_d_missing_module.kl file 644 n1 0191b5f2323955a5
@@ -9905,7 +9977,7 @@ tree| prog/type_mismatch.kl file 644 n1 b909568bdfaaefc8
 status 0
 tree| frag.html file 644 n1 56d7fb2d7c7e1711
 tree| prog dir 755
-tree| prog/uart_linux.kl file 644 n1 dc0776ffe0e8a55f
+tree| prog/uart_linux.kl file 644 n1 d8a01d477d2da7d1
 
 == doc tests/fail/unicode_positions.kl --fragment
 status 1

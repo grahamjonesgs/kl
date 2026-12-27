@@ -21,6 +21,7 @@ out| ok    fmt.sci_fixed (lib/fmt.kl:261)
 out| ok    fs (lib/fs.kl:9) (built, not run)
 out| ok    hash (lib/hash.kl:16)
 out| ok    iter (lib/iter.kl:10)
+out| ok    mock (lib/mock.kl:7) (built, not run)
 out| ok    os (lib/os.kl:14) (built, not run)
 out| ok    process (lib/process.kl:13) (built, not run)
 out| ok    random (lib/random.kl:6)
@@ -55,7 +56,7 @@ out| ok    built-in fn.size_of (example 1)
 out| ok    built-in fn.atomics (example 1)
 out| ok    pub trait FromIterator (lib/prelude.kl:564)
 out| ok    pub trait DoubleEndedIterator (lib/prelude.kl:606)
-out| 52 passed, 0 failed
+out| 53 passed, 0 failed
 dir unchanged
 
 == test --doc --lib --filter collections (collections.kl and fs.kl here)

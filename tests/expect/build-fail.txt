@@ -2484,6 +2484,326 @@ err| 14 |     defer;
 err|    |     ^^^^^
 err| 7 errors found
 
+== build tests/fail/device_type.kl
+status 1
+err| tests/fail/device_type.kl:7:9: error: a register of a device type can't be `shadowed`
+err| 7 |     reg c : W u8 @ 0x00 shadowed;
+err|   |         ^
+err|   = note: the kept copy would have to be one for each device; declare the device without a type
+err| tests/fail/device_type.kl:8:15: error: an interrupt belongs to one device, not to a device type: write it at the device, `device D: T at A { interrupt ...; }`
+err| 8 |     interrupt done = 0;
+err|   |               ^^^^
+err| tests/fail/device_type.kl:12:16: error: unknown type `Nope`
+err| 12 | device NoType: Nope at 0xF002_0008;
+err|    |                ^^^^
+err| tests/fail/device_type.kl:13:16: error: `i64` isn't a device type
+err| 13 | device Number: i64 at 0xF002_0010;
+err|    |                ^^^
+err|   = help: declare one with its registers: `device type NAME { reg ...; }`
+err| tests/fail/device_type.kl:14:21: error: the base address 0xF0020011 isn't 8-byte aligned (registers are 64-bit doublewords)
+err| 14 | device Odd: Lamp at 0xF002_0011;
+err|    |                     ^^^^^^^^^^^
+err| tests/fail/device_type.kl:16:9: error: the registers of a device with a type are the type's: only `interrupt` may stand here
+err| 16 |     reg z : R u8 @ 0x00;
+err|    |         ^
+err| tests/fail/device_type.kl:20:7: error: device `Lamp` has no register `nope`
+err| 20 |     p.nope = 1;
+err|    |       ^^^^
+err|   = note: its registers are: c
+err| tests/fail/device_type.kl:21:13: error: device `Lamp` has no register `at`
+err| 21 |     print(p.at);
+err|    |             ^^
+err|   = note: its registers are: c
+err| tests/fail/device_type.kl:22:13: error: a device of the type `Lamp` is declared, not made: its registers are at a fixed address
+err| 22 |     let q = Lamp { at: 5 };
+err|    |             ^^^^^^^^^^^^^^
+err|   = help: declare it: `device NAME: Lamp at ADDRESS;`, and use `NAME`
+err| tests/fail/device_type.kl:23:11: error: literal 300 is out of range for u8 (0..=255)
+err| 23 |     p.c = 300;
+err|    |           ^^^
+err| tests/fail/device_type.kl:24:10: error: `Lamp` has no function `c`
+err| 24 |     Lamp.c = 1;
+err|    |          ^
+err|   = note: `Lamp` is a type: `Lamp.f` names one of its functions, declared in `impl Lamp { ... }`
+err| tests/fail/device_type.kl:25:5: error: invalid left-hand side of assignment
+err| 25 |     One = p;
+err|    |     ^^^
+err| tests/fail/device_type.kl:26:9: error: a device can't be taken apart: use its registers, or compare it with `==`
+err| 26 |     let Lamp { at } = p;
+err|    |         ^^^^^^^^^^^
+err| 13 errors found
+
+== build tests/fail/device_type_drops.kl
+status 1
+err# 20908 bytes sha256 f8909e6fb52937b3
+
+== build tests/fail/device_type_mask.kl
+status 1
+err| tests/fail/device_type_mask.kl:9:5: error: the `every` handler (or code it calls) can't change INT_MASK
+err| 9 |     i.mask = 1;
+err|   |     ^^^^^^^^^^
+err|   = note: `iret` restores the mask the interrupt found, so the write would be undone
+err|   = note: mask the source from the main program, or turn the interrupt off at its device
+err| 1 error found
+
+== build tests/fail/device_type_places.kl
+status 1
+err# 19355 bytes sha256 6b6ffaea16764035
+
+== build tests/fail/device_type_ready.kl
+status 1
+err| tests/fail/device_type_ready.kl:27:5: error: `Port.data` can be written only when `!status.busy`, and klc can't tell that this has been checked here
+err| 27 |     p.data = 1;
+err|    |     ^^^^^^^^^^
+err|   = note: a write before that is lost
+err|   = help: wait for it: `wait p.data = 1`
+err| tests/fail/device_type_ready.kl:32:5: error: `Port.data` can be written only when `!status.busy`, and what was checked may be another device
+err| 32 |     q.data = 1;
+err|    |     ^^^^^^^^^^
+err| tests/fail/device_type_ready.kl:31:17: note: checked here
+err| 31 |     wait until !p.status.busy;
+err|    |                 ^^^^^^^^^^^^^
+err|   = note: a write before that is lost
+err|   = note: klc knows a device by where it is: a variable, a field of one, or what a pointer points to; not an element of an array. A device is another one once that place may have been set. One is remembered at a time: check right before the write
+err|   = help: check it right before the write, with the device in a variable: `let p = ...;`
+err| tests/fail/device_type_ready.kl:38:5: error: `Port.data` can be written only when `!status.busy`, and that check is used up
+err| 38 |     p.data = 1;
+err|    |     ^^^^^^^^^^
+err| tests/fail/device_type_ready.kl:37:5: note: this write of `Port.data` used it up
+err| 37 |     q.data.unchecked(1);
+err|    |     ^^^^^^^^^^^^^^^^^^^
+err|   = note: a write before that is lost
+err|   = help: wait for it: `wait p.data = 1`
+err| tests/fail/device_type_ready.kl:44:5: error: `Port.data` can be written only when `!status.busy`, and that check is used up
+err| 44 |     p.data = 1;
+err|    |     ^^^^^^^^^^
+err| tests/fail/device_type_ready.kl:43:5: note: this write of `Raw.data` used it up
+err| 43 |     wait Raw.data = 1;
+err|    |     ^^^^^^^^^^^^^^^^^
+err|   = note: a write before that is lost
+err|   = help: wait for it: `wait p.data = 1`
+err| tests/fail/device_type_ready.kl:50:5: error: `Raw.data` can be written only when `!status.busy`, and that check is used up
+err| 50 |     Raw.data = 1;
+err|    |     ^^^^^^^^^^^^
+err| tests/fail/device_type_ready.kl:49:5: note: this write of `Port.data` used it up
+err| 49 |     p.data.unchecked(1);
+err|    |     ^^^^^^^^^^^^^^^^^^^
+err|   = note: a write before that is lost
+err|   = help: wait for it: `wait Raw.data = 1`
+err| tests/fail/device_type_ready.kl:56:5: error: `Port.data` can be written only when `!status.busy`, and that check is used up
+err| 56 |     p.data = 1;
+err|    |     ^^^^^^^^^^
+err| tests/fail/device_type_ready.kl:55:5: note: this call of `Port::put` may use it up
+err| 55 |     p.put(1);
+err|    |     ^^^^^^^^
+err|   = note: a write before that is lost
+err|   = help: wait for it: `wait p.data = 1`
+err| tests/fail/device_type_ready.kl:62:5: error: `Port.data` can be written only when `!status.busy`, and that check is used up
+err| 62 |     p.data = 1;
+err|    |     ^^^^^^^^^^
+err| tests/fail/device_type_ready.kl:61:5: note: this prints, and on the board text goes out through the same UART
+err| 61 |     print("x");
+err|    |     ^^^^^^^^^^
+err|   = note: a write before that is lost
+err|   = help: wait for it: `wait p.data = 1`
+err| tests/fail/device_type_ready.kl:69:5: error: `Port.data` can be written only when `!status.busy`, and what was checked may be another device
+err| 69 |     r.data = 1;
+err|    |     ^^^^^^^^^^
+err| tests/fail/device_type_ready.kl:67:17: note: checked here
+err| 67 |     wait until !r.status.busy;
+err|    |                 ^^^^^^^^^^^^^
+err|   = note: a write before that is lost
+err|   = note: klc knows a device by where it is: a variable, a field of one, or what a pointer points to; not an element of an array. A device is another one once that place may have been set. One is remembered at a time: check right before the write
+err|   = help: check it right before the write, with the device in a variable: `let p = ...;`
+err| tests/fail/device_type_ready.kl:75:9: error: `Port.data` can be written only when `!status.busy`, and what was checked may be another device
+err| 75 |         p.data = 1;
+err|    |         ^^^^^^^^^^
+err| tests/fail/device_type_ready.kl:74:8: note: checked here
+err| 74 |     if s & 1 == 0 {
+err|    |        ^^^^^^^^^^
+err|   = note: a write before that is lost
+err|   = note: klc knows a device by where it is: a variable, a field of one, or what a pointer points to; not an element of an array. A device is another one once that place may have been set. One is remembered at a time: check right before the write
+err|   = help: check it right before the write, with the device in a variable: `let p = ...;`
+err| tests/fail/device_type_ready.kl:81:9: error: `Port.len` can be written only when `!status.busy`, and klc can't tell that this has been checked here
+err| 81 |         p.len = 1;
+err|    |         ^^^^^^^^^
+err|   = note: a write before that spoils what the device is doing
+err|   = help: wait for it: `wait p.len = 1`
+err| tests/fail/device_type_ready.kl:89:13: error: `Port.len` can be written only when `!status.busy`, and klc can't tell that this has been checked here
+err| 89 |             p.len = 1;
+err|    |             ^^^^^^^^^
+err|   = note: a write before that spoils what the device is doing
+err|   = help: wait for it: `wait p.len = 1`
+err| 11 errors found
+
+== build tests/fail/device_type_values.kl
+status 1
+err| tests/fail/device_type_values.kl:18:15: error: a device type can't have a `Drop`: `Port`'s values only say which device, and are copied freely
+err| 18 | impl Drop for Port {
+err|    |               ^^^^
+err|   = help: put the device in a struct, and give that the `Drop`
+err| tests/fail/device_type_values.kl:23:8: error: `Port` has a register `ctl`, so it can't have a method of that name
+err| 23 |     fn ctl(self) -> i64 {
+err|    |        ^^^
+err| tests/fail/device_type_values.kl:2:13: note: `Port` is declared here
+err| 2 | device type Port {
+err|   |             ^^^^
+err|   = note: `value.ctl` must mean one thing: a register or a method
+err|   = help: rename the method
+err| tests/fail/device_type_values.kl:46:12: error: device `Port` has no register `at`
+err| 46 |     id(&p).at = 0xF0F0_0000;
+err|    |            ^^
+err|   = note: its registers are: ctl
+err| tests/fail/device_type_values.kl:47:40: error: device `Port` has no register `at`
+err| 47 |     (if w.n == 1 { &p } else { &w.p }).at = 0x1000;
+err|    |                                        ^^
+err|   = note: its registers are: ctl
+err| tests/fail/device_type_values.kl:48:11: error: device `Port` has no register `at`
+err| 48 |     w.m().at += 8;
+err|    |           ^^
+err|   = note: its registers are: ctl
+err| tests/fail/device_type_values.kl:49:18: error: device `Port` has no register `at`
+err| 49 |     print(pick().at);
+err|    |                  ^^
+err|   = note: its registers are: ctl
+err| tests/fail/device_type_values.kl:50:5: error: a register is reached through a device's name or a place that holds a device
+err| 50 |     pick().ctl = 1;
+err|    |     ^^^^^^
+err|   = help: keep the device in a variable first: `let p = ...;`, then `p.ctl`
+err| tests/fail/device_type_values.kl:51:13: error: `take` can't empty this `Port`: a device has no zero value
+err| 51 |     let a = take(&p);
+err|    |             ^^^^^^^^
+err|   = note: `take` leaves the zero value behind, and a `Port` is always one of the devices the program declares
+err|   = help: `swap` it with another value of its type, or assign a new value
+err| tests/fail/device_type_values.kl:52:13: error: `take` can't empty this `W`: a device has no zero value
+err| 52 |     let b = take(&w);
+err|    |             ^^^^^^^^
+err|   = note: `take` leaves the zero value behind, and a `Port` is always one of the devices the program declares
+err|   = help: `swap` it with another value of its type, or assign a new value
+err| tests/fail/device_type_values.kl:53:13: error: `take` can't empty this `X`: a device has no zero value
+err| 53 |     let c = take(&x);
+err|    |             ^^^^^^^^
+err|   = note: `take` leaves the zero value behind, and a `Port` is always one of the devices the program declares
+err|   = help: `swap` it with another value of its type, or assign a new value
+err| tests/fail/device_type_values.kl:54:19: error: `alloc` can't make a `Port`: a device has no zero value
+err| 54 |     let d = alloc(Port);
+err|    |                   ^^^^
+err|   = note: `alloc` gives zeroed memory, and a `Port` is always one of the devices the program declares
+err|   = help: make a `Port` value first, then box it (`box x`)
+err| tests/fail/device_type_values.kl:55:19: error: `alloc` can't make a `W`: a device has no zero value
+err| 55 |     let e = alloc([]W, 3);
+err|    |                   ^^^
+err|   = note: `alloc` gives zeroed memory, and a `Port` is always one of the devices the program declares
+err|   = help: make a `W` value first, then box it (`box x`)
+err| tests/fail/device_type_values.kl:56:27: error: struct `Port` has no field `at`
+err| 56 |     print(offset_of(Port, at));
+err|    |                           ^^
+err|   = note: its fields are: $at
+err| 13 errors found
+
+== build tests/fail/device_type_ways.kl
+status 1
+err| tests/fail/device_type_ways.kl:20:70: error: `Ser.tx` can be written only when `!status.busy`, and what was checked may be another device
+err| 20 | fn kept_other(p: Ser, q: Ser) { let free = !p.status.busy; if free { q.tx = 1; } }
+err|    |                                                                      ^^^^^^^^
+err| tests/fail/device_type_ways.kl:20:63: note: checked here
+err| 20 | fn kept_other(p: Ser, q: Ser) { let free = !p.status.busy; if free { q.tx = 1; } }
+err|    |                                                               ^^^^
+err|   = note: a write before that is lost
+err|   = note: klc knows a device by where it is: a variable, a field of one, or what a pointer points to; not an element of an array. A device is another one once that place may have been set. One is remembered at a time: check right before the write
+err|   = help: check it right before the write, with the device in a variable: `let p = ...;`
+err| tests/fail/device_type_ways.kl:22:90: error: `Ser.tx` can be written only when `!status.busy`, and that is checked on only some of the ways here
+err| 22 | fn kept_changed(a: Ser, b: Ser) { var p = a; let free = !p.status.busy; p = b; if free { p.tx = 1; } }
+err|    |                                                                                          ^^^^^^^^
+err| tests/fail/device_type_ways.kl:22:58: note: checked here
+err| 22 | fn kept_changed(a: Ser, b: Ser) { var p = a; let free = !p.status.busy; p = b; if free { p.tx = 1; } }
+err|    |                                                          ^^^^^^^^^^^^^
+err|   = note: a write before that is lost
+err|   = help: wait for it: `wait p.tx = 1`
+err| tests/fail/device_type_ways.kl:24:68: error: `Ser.tx` can be written only when `!status.busy`, and klc can't tell that this has been checked here
+err| 24 | fn kept_loop(a: [2]Ser) { var free = false; for p in a { if free { p.tx = 1; } free = !p.status.busy; } }
+err|    |                                                                    ^^^^^^^^
+err|   = note: a write before that is lost
+err|   = help: wait for it: `wait p.tx = 1`
+err| tests/fail/device_type_ways.kl:26:88: error: `Ser.tx` can be written only when `!status.busy`, and what was checked may be old
+err| 26 | fn kept_used(p: Ser, q: Ser) { let free = !p.status.busy; q.tx.unchecked(1); if free { p.tx = 1; } }
+err|    |                                                                                        ^^^^^^^^
+err| tests/fail/device_type_ways.kl:26:81: note: this looks at a copy, and the device may have been used since that was read
+err| 26 | fn kept_used(p: Ser, q: Ser) { let free = !p.status.busy; q.tx.unchecked(1); if free { p.tx = 1; } }
+err|    |                                                                                 ^^^^
+err|   = note: a write before that is lost
+err|   = help: wait for it: `wait p.tx = 1`
+err| tests/fail/device_type_ways.kl:28:65: error: `Ser.tx` can be written only when `!status.busy`, and what was checked may be another device
+err| 28 | fn match_other(p: Ser, q: Ser) { match p.status.busy { false => q.tx = 1, true => {} } }
+err|    |                                                                 ^^^^^^^^
+err| tests/fail/device_type_ways.kl:28:40: note: checked here
+err| 28 | fn match_other(p: Ser, q: Ser) { match p.status.busy { false => q.tx = 1, true => {} } }
+err|    |                                        ^^^^^^^^^^^^^
+err|   = note: a write before that is lost
+err|   = note: klc knows a device by where it is: a variable, a field of one, or what a pointer points to; not an element of an array. A device is another one once that place may have been set. One is remembered at a time: check right before the write
+err|   = help: check it right before the write, with the device in a variable: `let p = ...;`
+err| tests/fail/device_type_ways.kl:30:69: error: `Ser.tx` can be written only when `!status.busy`, and that check is used up
+err| 30 | fn match_twice(p: Ser) { match p.status.busy { false => { p.tx = 1; p.tx = 2; } true => {} } }
+err|    |                                                                     ^^^^^^^^
+err| tests/fail/device_type_ways.kl:30:59: note: this write of `Ser.tx` used it up
+err| 30 | fn match_twice(p: Ser) { match p.status.busy { false => { p.tx = 1; p.tx = 2; } true => {} } }
+err|    |                                                           ^^^^^^^^
+err|   = note: a write before that is lost
+err|   = help: wait for it: `wait p.tx = 2`
+err| tests/fail/device_type_ways.kl:32:57: error: `Ser.tx` can be written only when `!status.busy`, and that check is used up
+err| 32 | fn raw(p: Ser) { wait until !p.status.busy; Raw.tx = 1; p.tx = 1; }
+err|    |                                                         ^^^^^^^^
+err| tests/fail/device_type_ways.kl:32:45: note: this write of `Raw.tx` used it up
+err| 32 | fn raw(p: Ser) { wait until !p.status.busy; Raw.tx = 1; p.tx = 1; }
+err|    |                                             ^^^^^^^^^^
+err|   = note: a write before that is lost
+err|   = help: wait for it: `wait p.tx = 1`
+err| tests/fail/device_type_ways.kl:34:59: error: `U1.tx` can be written only when `!status.busy`, and that check is used up
+err| 34 | fn raw2(p: Ser) { wait until !U1.status.busy; Raw.tx = 1; U1.tx = 1; }
+err|    |                                                           ^^^^^^^^^
+err| tests/fail/device_type_ways.kl:34:47: note: this write of `Raw.tx` used it up
+err| 34 | fn raw2(p: Ser) { wait until !U1.status.busy; Raw.tx = 1; U1.tx = 1; }
+err|    |                                               ^^^^^^^^^^
+err|   = note: a write before that is lost
+err|   = help: wait for it: `wait U1.tx = 1`
+err| tests/fail/device_type_ways.kl:36:62: error: `Two.tx` can be written only when `!st.a`, and that check is used up
+err| 36 | fn rawval(p: Ser) { wait until !Two.st.a; p.tx.unchecked(1); Two.tx = 1; }
+err|    |                                                              ^^^^^^^^^^
+err| tests/fail/device_type_ways.kl:36:43: note: this write of `Ser.tx` used it up
+err| 36 | fn rawval(p: Ser) { wait until !Two.st.a; p.tx.unchecked(1); Two.tx = 1; }
+err|    |                                           ^^^^^^^^^^^^^^^^^
+err|   = note: a write before that is lost
+err|   = help: wait for it: `wait Two.tx = 1`
+err| tests/fail/device_type_ways.kl:38:65: error: `Two.tx` can be written only when `!st.a`, and that check is used up
+err| 38 | fn tworules(p: Ser) { wait until !Two.st.a; U1.tx.unchecked(1); Two.tx = 1; }
+err|    |                                                                 ^^^^^^^^^^
+err| tests/fail/device_type_ways.kl:38:45: note: this write of `U1.tx` used it up
+err| 38 | fn tworules(p: Ser) { wait until !Two.st.a; U1.tx.unchecked(1); Two.tx = 1; }
+err|    |                                             ^^^^^^^^^^^^^^^^^^
+err|   = note: a write before that is lost
+err|   = help: wait for it: `wait Two.tx = 1`
+err| tests/fail/device_type_ways.kl:40:88: error: `Ser.tx` can be written only when `!status.busy`, and what was checked may be another device
+err| 40 | fn reassign_val(p: Ser, q: Ser) { var s = p.status; while s & 1 != 0 { s = p.status; } q.tx = 1; }
+err|    |                                                                                        ^^^^^^^^
+err| tests/fail/device_type_ways.kl:40:59: note: checked here
+err| 40 | fn reassign_val(p: Ser, q: Ser) { var s = p.status; while s & 1 != 0 { s = p.status; } q.tx = 1; }
+err|    |                                                           ^^^^^^^^^^
+err|   = note: a write before that is lost
+err|   = note: klc knows a device by where it is: a variable, a field of one, or what a pointer points to; not an element of an array. A device is another one once that place may have been set. One is remembered at a time: check right before the write
+err|   = help: check it right before the write, with the device in a variable: `let p = ...;`
+err| 11 errors found
+
+== build tests/fail/device_type_zero.kl
+status 1
+err| tests/fail/device_type_zero.kl:9:5: error: `take` would make an all-zero `Port` here, and a device has no zero value
+err| 9 |     take(x)
+err|   |     ^^^^^^^
+err|   = note: a `Port` is always one of the devices the program declares
+err| tests/fail/device_type_zero.kl:14:13: note: `emptied<Port>` is made here, in `main`
+err| 14 |     let q = emptied(&p);
+err|    |             ^^^^^^^^^^^
+err| 1 error found
+
 == build tests/fail/dyn_c.kl
 status 1
 err| tests/fail/dyn_c.kl:17:21: error: the extern fn `c_take` can't pass *const dyn Shape (parameter `s`) to or from C: a trait object (*const dyn Shape) can't cross to C: C has no vtables
@@ -4934,7 +5254,7 @@ err|   = note: `super.` goes up one folder, and this file is in `{repo}/tests/fa
 err| tests/fail/folders_unknown/net/sender.kl:1:5: error: no module `sendr`: there is no file `tests/fail/folders_unknown/net/sendr.kl`, and klc has no built-in library `sendr`
 err| 1 | use sendr;
 err|   |     ^^^^^
-err|   = note: klc's built-in libraries are: `board`, `display`, `uart`, `fmt`, `text`, `random`, `c`, `os`, `cpu`, `atomic`, `hash`, `collections`, `process`, `ascii`, `fs`, `child`, `iter`, `fixed`, `ops`, `num`, `cmp`
+err|   = note: klc's built-in libraries are: `board`, `display`, `uart`, `fmt`, `text`, `random`, `c`, `os`, `cpu`, `atomic`, `hash`, `collections`, `process`, `ascii`, `fs`, `child`, `iter`, `fixed`, `ops`, `num`, `cmp`, `mock`
 err| tests/fail/folders_unknown/net/sender.kl:2:5: error: no module `super.utl`: there is no file `tests/fail/folders_unknown/utl.kl`
 err| 2 | use super.utl;
 err|   |     ^^^^^^^^^
@@ -7716,7 +8036,7 @@ status 1
 err| tests/fail/hw_syntax_errors.kl:4:5: error: no module `gadgets`: there is no file `tests/fail/gadgets.kl`, and klc has no built-in library `gadgets`
 err| 4 | use gadgets;
 err|   |     ^^^^^^^
-err|   = note: klc's built-in libraries are: `board`, `display`, `uart`, `fmt`, `text`, `random`, `c`, `os`, `cpu`, `atomic`, `hash`, `collections`, `process`, `ascii`, `fs`, `child`, `iter`, `fixed`, `ops`, `num`, `cmp`
+err|   = note: klc's built-in libraries are: `board`, `display`, `uart`, `fmt`, `text`, `random`, `c`, `os`, `cpu`, `atomic`, `hash`, `collections`, `process`, `ascii`, `fs`, `child`, `iter`, `fixed`, `ops`, `num`, `cmp`, `mock`
 err| tests/fail/hw_syntax_errors.kl:5:5: error: `use board;` appears twice
 err| 5 | use board;
 err|   |     ^^^^^
@@ -10726,16 +11046,20 @@ err| tests/fail/lint_attributes_refused_place.kl:9:5: warning: `critical` has no
 err| 9 |     critical {
 err|   |     ^
 err|   = note: the `every` handler already runs with interrupts off (under Linux, with the timer signal blocked)
-err| tests/fail/lint_attributes_refused_place.kl:14:1: error: an attribute must come before an item: a function, a struct, an enum, a top-level variable, an `impl` or a `trait`
-err| 14 | #[allow(noop_drop)]
-err|    | ^^^^^^^^^^^^^^^^^^^
-err|   = note: `#[repr(...)]` goes on a struct, `#[unsafe(link_section = "...")]` and `#[align(N)]` on a top-level variable; the lint attributes `#[allow(...)]`, `#[warn(...)]` and `#[deny(...)]` on any item, `impl`, trait or method
-err| tests/fail/lint_attributes_refused_place.kl:16:5: warning: `forget` of an `i64` does nothing: it owns no memory and has no `Drop`
-err| 16 |     forget(1);
+err| tests/fail/lint_attributes_refused_place.kl:19:1: error: an attribute must come before a struct, a top-level variable or a function
+err| 19 | #[repr(C)]
+err|    | ^^^^^^^^^^
+err|   = note: `#[repr(...)]` goes on a struct, `#[unsafe(link_section = "...")]` and `#[align(N)]` on a top-level variable
+err| tests/fail/lint_attributes_refused_place.kl:19:1: error: `#[repr]` doesn't go on a function
+err| 19 | #[repr(C)]
+err|    | ^^^^^^^^^^
+err|   = note: `#[repr(...)]` goes on a struct, `#[link_section]` and `#[align]` on a top-level variable
+err| tests/fail/lint_attributes_refused_place.kl:21:5: warning: `forget` of an `i64` does nothing: it owns no memory and has no `Drop`
+err| 21 |     forget(1);
 err|    |     ^^^^^^^^^
 err|   = note: a value that owns nothing is copied, and nothing drops it
 err|   = help: remove the call
-err| 2 errors found
+err| 3 errors found
 
 == build tests/fail/linux_lib_methods.kl
 status 1
@@ -20028,8 +20352,8 @@ err|   = help: did you mean `switches`?
 err| tests/fail/mock_args.kl:15:5: error: `mock.set` takes 2 arguments but 1 was given
 err| 15 |     mock.set(Board.switches);
 err|    |     ^^^^^^^^^^^^^^^^^^^^^^^^
-err| lib/mock.kl:125:8: note: the function is declared here
-err| 125 | pub fn set<T: Copy>(r: Reads<T>, v: T) {
+err| lib/mock.kl:141:8: note: the function is declared here
+err| 141 | pub fn set<T: Copy>(r: Reads<T>, v: T) {
 err|     |        ^^^
 err| tests/fail/mock_args.kl:16:18: error: a time must be an integer, found bool
 err| 16 |     mock.run_for(true ms);
@@ -20038,6 +20362,39 @@ err| tests/fail/mock_args.kl:17:30: error: mismatched types: expected u16, found
 err| 17 |     mock.set(Board.switches, true);
 err|    |                              ^^^^
 err| 11 errors found
+
+== build tests/fail/mock_generic.kl
+status 1
+err| tests/fail/mock_generic.kl:17:5: error: `u16` isn't `Tr`, which `reads` needs of `T`
+err| 17 |     reads(Board.switches);
+err|    |     ^^^^^^^^^^^^^^^^^^^^^
+err| tests/fail/mock_generic.kl:8:20: note: the bound is here
+err| 8 | fn reads<T: Copy + Tr>(r: mock.Reads<T>) {}
+err|   |                    ^^
+err|   = note: a `u16` has no `impl Tr`
+err| tests/fail/mock_generic.kl:18:5: error: `u16` isn't `Tr`, which `writes` needs of `T`
+err| 18 |     writes(Board.leds, 3);
+err|    |     ^^^^^^^^^^^^^^^^^^^^^
+err| tests/fail/mock_generic.kl:9:21: note: the bound is here
+err| 9 | fn writes<T: Copy + Tr>(r: mock.Writes<T>, t: T) { t.tr(); }
+err|   |                     ^^
+err|   = note: a `u16` has no `impl Tr`
+err| tests/fail/mock_generic.kl:19:11: error: expected `)` or `,`, found identifier `s`
+err| 19 |     two(s s);
+err|    |           ^
+err| tests/fail/mock_generic.kl:20:33: error: type bool has no field `x`
+err| 20 |     mock.set(Board.switches.sw0.x, 1);
+err|    |                                 ^
+err| tests/fail/mock_generic.kl:21:14: error: mismatched types: `one_type` takes a register of type `bool`, and `Board.switches` is `u16`
+err| 21 |     one_type(Board.switches);
+err|    |              ^^^^^^^^^^^^^^
+err| tests/fail/mock_generic.kl:22:5: error: `mock.set` takes 2 arguments but 3 were given
+err| 22 |     mock.set(Board.switches, 1, 2);
+err|    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+err| lib/mock.kl:141:8: note: the function is declared here
+err| 141 | pub fn set<T: Copy>(r: Reads<T>, v: T) {
+err|     |        ^^^
+err| 6 errors found
 
 == build tests/fail/mock_in_program.kl
 status 1
@@ -20056,19 +20413,49 @@ err| 2 errors found
 
 == build tests/fail/mock_start_helper.kl
 status 1
-err| tests/fail/mock_start_helper.kl:17:5: error: this may change `n`, a variable of the program, after `mock.start`
-err| 17 |     n = 1;
-err|    |     ^
-err| tests/fail/mock_start_helper.kl:23:5: note: `boot` is called from `a` here
-err| 23 |     boot();
-err|    |     ^^^^^^
-err|   = note: a started program may be stopped in the middle of anything, and nothing but its handlers may change its variables under it
-err|   = help: set `n` before `mock.start`, in a statement of the test's own; a `defer`, a closure or a `Drop` counts as after it
 err| tests/fail/mock_start_helper.kl:30:9: error: this may change `k`, a variable of the program, after `mock.start`
 err| 30 |         k = i;
 err|    |         ^
 err|   = note: a started program may be stopped in the middle of anything, and nothing but its handlers may change its variables under it
 err|   = help: set `k` before `mock.start`, in a statement of the test's own; a `defer`, a closure or a `Drop` counts as after it
+err| 1 error found
+
+== build tests/fail/mock_start_hidden.kl
+status 1
+err| tests/fail/mock_start_hidden.kl:40:11: error: `mock.start` can't be reached through a `Drop`
+err| 40 |     { let r = Rig { on: true }; }
+err|    |           ^
+err|   = note: klc must see where the program starts, for after it the test may not change the program's variables
+err|   = help: call `mock.start` in the test itself, or in a function that it calls by name
+err| tests/fail/mock_start_hidden.kl:46:13: error: `mock.start` can't be reached through a function value
+err| 46 |     let f = go;
+err|    |             ^^
+err|   = note: klc must see where the program starts, for after it the test may not change the program's variables
+err|   = help: call `mock.start` in the test itself, or in a function that it calls by name
+err| tests/fail/mock_start_hidden.kl:53:10: error: `mock.start` can't be reached through a function value
+err| 53 |     call(go);
+err|    |          ^^
+err|   = note: klc must see where the program starts, for after it the test may not change the program's variables
+err|   = help: call `mock.start` in the test itself, or in a function that it calls by name
+err| tests/fail/mock_start_hidden.kl:61:5: error: `mock.start` can't be reached through a trait object
+err| 61 |     d.go();
+err|    |     ^^^^^^
+err|   = note: klc must see where the program starts, for after it the test may not change the program's variables
+err|   = help: call `mock.start` in the test itself, or in a function that it calls by name
+err| 4 errors found
+
+== build tests/fail/mock_start_seen.kl
+status 1
+err| tests/fail/mock_start_seen.kl:26:5: error: this may change `text`, a variable of the program, after `mock.start`
+err| 26 |     text = [];
+err|    |     ^^^^
+err|   = note: a started program may be stopped in the middle of anything, and nothing but its handlers may change its variables under it
+err|   = help: set `text` before `mock.start`, in a statement of the test's own; a `defer`, a closure or a `Drop` counts as after it
+err| tests/fail/mock_start_seen.kl:31:13: error: this may change `n`, a variable of the program, after `mock.start`
+err| 31 |     v.push(&n);
+err|    |             ^
+err|   = note: a started program may be stopped in the middle of anything, and nothing but its handlers may change its variables under it
+err|   = help: set `n` before `mock.start`, in a statement of the test's own; a `defer`, a closure or a `Drop` counts as after it
 err| 2 errors found
 
 == build tests/fail/mock_start_writes.kl
@@ -20143,8 +20530,8 @@ err|   = help: set `list` before `mock.start`, in a statement of the test's own;
 err| tests/fail/mock_start_writes.kl:84:25: error: this may change `count`, a variable of the program, after `mock.start`
 err| 84 |     mock.run_until(|| { count += 1; only_tests += 1; true }, 1 ms);
 err|    |                         ^^^^^
-err| lib/mock.kl:245:12: note: `{closure@mock_start_writes.kl:84:20}` is called from `mock.run_until<{closure@mock_start_writes.kl:84:20}>` here
-err| 245 |         if is_so() {
+err| lib/mock.kl:261:12: note: `{closure@mock_start_writes.kl:84:20}` is called from `mock.run_until<{closure@mock_start_writes.kl:84:20}>` here
+err| 261 |         if is_so() {
 err|     |            ^^^^^^^
 err| tests/fail/mock_start_writes.kl:84:5: note: `mock.run_until<{closure@mock_start_writes.kl:84:20}>` is called from `a` here
 err| 84 |     mock.run_until(|| { count += 1; only_tests += 1; true }, 1 ms);
@@ -20162,14 +20549,11 @@ err|   = help: a time's unit is a word of its own: `20 ms`
 err| tests/fail/mock_time_joined.kl:4:12: error: expected a unit, `ms` or `s` (`every 100 ms { ... }`), found `{`
 err| 4 | every 20ms {}
 err|   |            ^
-err| tests/fail/mock_time_joined.kl:9:18: error: mismatched types: expected mock.Time, found i64
-err| 9 |     mock.run_for(20ms);
-err|   |                  ^^^^
 err| tests/fail/mock_time_joined.kl:9:20: error: invalid digit for a base 10 literal
 err| 9 |     mock.run_for(20ms);
 err|   |                    ^
 err|   = help: a time's unit is a word of its own: `20 ms`
-err| 4 errors found
+err| 3 errors found
 
 == build tests/fail/mock_time_sum.kl
 status 1
@@ -20573,7 +20957,7 @@ status 1
 err| tests/fail/modules_unknown/main.kl:5:5: error: no module `nowhere`: there is no file `tests/fail/modules_unknown/nowhere.kl`, and klc has no built-in library `nowhere`
 err| 5 | use nowhere;
 err|   |     ^^^^^^^
-err|   = note: klc's built-in libraries are: `board`, `display`, `uart`, `fmt`, `text`, `random`, `c`, `os`, `cpu`, `atomic`, `hash`, `collections`, `process`, `ascii`, `fs`, `child`, `iter`, `fixed`, `ops`, `num`, `cmp`
+err|   = note: klc's built-in libraries are: `board`, `display`, `uart`, `fmt`, `text`, `random`, `c`, `os`, `cpu`, `atomic`, `hash`, `collections`, `process`, `ascii`, `fs`, `child`, `iter`, `fixed`, `ops`, `num`, `cmp`, `mock`
 err| tests/fail/modules_unknown/main.kl:11:11: error: module `tools` has no item `sharpen`
 err| 11 |     tools.sharpen();
 err|    |           ^^^^^^^
@@ -29732,7 +30116,7 @@ status 1
 err| tests/fail/traits_review_d_missing_module.kl:5:5: error: no module `shapes`: there is no file `tests/fail/shapes.kl`, and klc has no built-in library `shapes`
 err| 5 | use shapes;
 err|   |     ^^^^^^
-err|   = note: klc's built-in libraries are: `board`, `display`, `uart`, `fmt`, `text`, `random`, `c`, `os`, `cpu`, `atomic`, `hash`, `collections`, `process`, `ascii`, `fs`, `child`, `iter`, `fixed`, `ops`, `num`, `cmp`
+err|   = note: klc's built-in libraries are: `board`, `display`, `uart`, `fmt`, `text`, `random`, `c`, `os`, `cpu`, `atomic`, `hash`, `collections`, `process`, `ascii`, `fs`, `child`, `iter`, `fixed`, `ops`, `num`, `cmp`, `mock`
 err| tests/fail/traits_review_d_missing_module.kl:9:13: error: unknown struct `Rect`
 err| 9 |     let r = Rect { w: 2, h: 5 };
 err|   |             ^^^^

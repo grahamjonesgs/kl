@@ -3295,6 +3295,15 @@ f721357ce8b2b7ca klausscpu-none tests/hw/debounce.kl
 af5ecae24faa5654 x86_64-linux tests/hw/debounce_board.kl
 189fe3822712a182 klausscpu-linux tests/hw/debounce_board.kl
 f5cec8a307158a37 klausscpu-none tests/hw/debounce_board.kl
+99f2c5c76165207e x86_64-linux tests/hw/device_type.kl
+fe7833d6ca6365bc klausscpu-linux tests/hw/device_type.kl
+c2606c31593e20c0 klausscpu-none tests/hw/device_type.kl
+5eb0e563fca2b1a1 x86_64-linux tests/hw/device_type_maps.kl
+af51d8bb7b263a36 klausscpu-none tests/hw/device_type_maps.kl
+c1f0d01eee82a8ba x86_64-linux tests/hw/device_type_places.kl
+7472f3497fd78224 klausscpu-none tests/hw/device_type_places.kl
+f12c03fb1dac28c2 x86_64-linux tests/hw/device_type_ready.kl
+82204fd59fc81467 klausscpu-none tests/hw/device_type_ready.kl
 ab0deab38f7af2c1 x86_64-linux tests/hw/dyn_cycles.kl
 0115e8ec9924c82b klausscpu-linux tests/hw/dyn_cycles.kl
 bbe71fb8a16119e9 klausscpu-none tests/hw/dyn_cycles.kl
