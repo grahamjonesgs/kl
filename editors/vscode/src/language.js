@@ -669,7 +669,7 @@ class KlLanguageClient {
     if (vscode.workspace.onWillRenameFiles) {
       subs.push(vscode.workspace.onWillRenameFiles((e) => {
         const files = e.files.filter((f) => f.oldUri.scheme === 'file' && f.oldUri.toString().endsWith('.kl'));
-        if (files.length > 0 && this.running && this.willRename) e.waitUntil(this.filesRenamed(files, e.token));
+        if (files.length > 0) e.waitUntil(this.filesRenamed(files, e.token));
       }));
     }
     // Semantic tokens (0.15.0): lifetimes and loop labels told apart by
@@ -686,18 +686,21 @@ class KlLanguageClient {
     }
   }
 
-  // The edits for `files` about to be renamed; none, with a warning, when an
-  // open document changed meanwhile.
+  // The edits for `files` about to be renamed; none, with a warning, when the
+  // server can't be asked, answers with an error, or an open document changed
+  // meanwhile (the files are renamed all the same).
   async filesRenamed(files, token) {
     const params = { files: files.map((f) => ({ oldUri: f.oldUri.toString(), newUri: f.newUri.toString() })) };
-    const r = await this.send('workspace/willRenameFiles', params, token);
     try {
+      if (this.running && !this.willRename) throw new Error('this klc is too old to do it');
+      const r = await this.sendOrThrow('workspace/willRenameFiles', params, token);
       checkVersions(r);
+      return toWorkspaceEdit(r);
     } catch (e) {
-      vscode.window.showWarningMessage(e.message);
+      const names = files.map((f) => f.oldUri.toString().replace(/^.*\//, '')).join(', ');
+      vscode.window.showWarningMessage(`Kl: the \`use\`s of ${names} weren't changed: ${e.message.replace(/^Kl: /, '')}`);
       return new vscode.WorkspaceEdit();
     }
-    return toWorkspaceEdit(r);
   }
 
   async format(doc, method, extra, options, token) {

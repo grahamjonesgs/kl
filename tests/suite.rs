@@ -3183,6 +3183,7 @@ fn main() {
     if filter.as_ref().is_none_or(|f| "lsp rename files".contains(f.as_str())) {
         jobs.push(("klc lsp: rename a module, a part and an `as` name".into(), Box::new(lsp::rename_mod::files)));
         jobs.push(("klc lsp: rename: a file renamed in the editor's explorer".into(), Box::new(lsp::rename_mod::explorer)));
+        jobs.push(("klc lsp: rename: users klc can't read, a link, an example".into(), Box::new(lsp::rename_mod::doubts)));
         jobs.push(("klc lsp: rename devices, registers and fields".into(), Box::new(lsp::rename_mod::devices)));
         jobs.push(("klc lsp: rename a module: what the client can do, links, unsaved files".into(), Box::new(lsp::rename_mod::clients)));
     }

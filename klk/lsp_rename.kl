@@ -71,6 +71,8 @@ use lsp_complete;
 use lsp_nav;
 use lsp_server;
 use lsp_server.{Server};
+use ascii;
+use libtext;
 
 part lsp_rename_mod;
 
@@ -316,6 +318,11 @@ fn target_at(a: *const Analysis, off: i64) -> Result<Option<Target>, String> {
         let Some(name) = def_name(a, &u.def) else { return Ok(None) };
         renamable(a, &u.def, name[..])?;
         return Ok(Some(Target { span: u.span, name: name, what: What.Def(u.def.clone()) }));
+    }
+    // A handler's device, an `ack`'s device or register.
+    if let Some(u) = lsp_common.device_name_at(a, o) {
+        renamable(a, &u.def, word[..])?;
+        return Ok(Some(Target { span: u.span, name: word, what: What.Def(u.def.clone()) }));
     }
     let Some(found) = def_at(a, o) else {
         if word.len > 0 {
@@ -3664,7 +3671,7 @@ fn rename_in(sv: *Server, p: *const Json) -> Result<Json, String> {
     if let What.Def(d) = *tw {
         if is_device(d) {
             if let Some(decl) = decl_path(&an[rf], tw) {
-                device_elsewhere(sv, decl[..], all[..], t.name[..])?;
+                device_elsewhere(sv, decl[..], all[..], t.name[..], device_of(&an[rf], d)[..])?;
             }
         }
     }

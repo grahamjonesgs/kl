@@ -225,7 +225,9 @@ round it, and Graham's decision.
 - **open: limits of renaming modules and devices**: a file moved to another folder, a folder
   renamed and several files renamed at once aren't followed (VS Code's explorer; a message says
   so for files, nothing for a folder); a device's interrupt can't be renamed; `willRenameFiles`
-  isn't cancellable. PLAN §170.
+  isn't cancellable; a module reached through a link to a folder outside the project is renamed there
+  without a word, and a user in a linked folder inside the project isn't found; a new name that
+  differs in case alone hasn't been tried on a Mac. PLAN §170.
 - **open: LSP projections of the generic-traits work** (hover, completion, rename, signature help
   and some quick fixes on projections; `klc doc` rule listings). Status not confirmed. History:
   §1f.

@@ -3365,7 +3365,7 @@ def rename_prop(a, rep, k, p, tmp):
                 # be exactly they, review m4.)
                 g.at('textDocument/references', uri_of(dp), dtext, o, {'context': {'includeDeclaration': True}})
                 g.at('textDocument/rename', uri_of(dp), dtext, o, {'newName': new})
-                tried.append((pre + kind, t, new, g.id, o > 0 and dtext[o - 1] == "'", dp))
+                tried.append((pre + kind, t, new, g.id, o > 0 and dtext[o - 1] == "'", dtext, o))
     g.end()
     lf = os.path.join(tmp, 'ren-' + digest(p.encode()) + '.log')
     open(lf, 'wb').write(g.log())
@@ -3378,7 +3378,7 @@ def rename_prop(a, rep, k, p, tmp):
             continue
         if 'id' in j:
             answers[j['id']] = j
-    for kind, old, new, rid, mark, dp in tried:
+    for kind, old, new, rid, mark, dtext, o in tried:
         rep.n += 1
         ans = answers.get(rid)
         if ans is None or 'error' in ans or not ans.get('result'):
@@ -3389,8 +3389,10 @@ def rename_prop(a, rep, k, p, tmp):
         # (A lifetime's or a label's rename: klc's references doesn't
         # serve them.)
         known = (os.path.relpath(p, REPO), old) in RENAME_REFS_KNOWN
-        # (Nor a module's name, by `as` (§170): on `sh.area` it gives `area`'s.)
-        by_as = re.search(r'^use [^;]* as %s;' % re.escape(old), open(dp, encoding='utf-8', errors='replace').read(), re.M)
+        # (Nor a module's name, by `as` (§170): on `sh.area` it gives `area`'s. Only the name
+        # after `as`, or before a `.` and not after one.)
+        by_as = re.search(r'^use [^;]* as %s;' % re.escape(old), dtext, re.M) and (
+            re.search(r'\bas\s+$', dtext[:o]) or (dtext[o + len(old):o + len(old) + 1] == '.' and dtext[o - 1:o] != '.'))
         bad = 'no references' if mark or known or by_as else rename_vs_references(changes, answers.get(rid - 1, {}).get('result'), old, new)
         if bad == 'no references':
             rep.count('rename without references')

@@ -470,49 +470,32 @@ pub fn impl_headers(a: *const Analysis, def: *const Def) -> [dyn]Span {
     out
 }
 
-/// Where a device's or register's name is written that the checker doesn't record: handlers'
-/// headers (`interrupt Dev.x`) and `ack Dev.reg = v`; rename and references add them. (Syntax that names a device or register
-/// outside an expression must be added here: SELF_HOSTING_PLAN §170.)
-pub fn device_spans(a: *const Analysis, def: *const Def) -> [dyn]Span {
-    var out: [dyn]Span = [];
+/// The devices and registers named where the checker doesn't record it: handlers' headers
+/// (`interrupt Dev.x`) and `ack Dev.reg = v`. Rename and references use them. (Syntax that names a
+/// device or register outside an expression must be added here: SELF_HOSTING_PLAN §170.)
+fn device_names(a: *const Analysis) -> [dyn]Use {
+    var out: [dyn]Use = [];
     let ix = &a.index;
-    var dev = -1;
-    var reg = -1;
-    match *def {
-        Def.Device(d) => dev = d,
-        Def.Reg(r) => {
-            reg = r;
-            for d in 0..ix.devices.len {
-                for x in ix.devices[d].regs.iter() {
-                    if *x == r {
-                        dev = d;
-                    }
-                }
-            }
-        }
-        _ => return out,
-    }
-    if dev < 0 || dev >= ix.devices.len {
-        return out;
-    }
-    let dname = ix.devices[dev].name[..];
     for it in a.m.items.iter() {
         match *it {
             ast.Item.Interrupt(h) => {
-                if reg < 0 && a.sy.text(h.device.name) == dname {
-                    out.push(h.device.span);
+                let d = device_named(a, a.sy.text(h.device.name));
+                if d >= 0 {
+                    out.push(Use { span: h.device.span, def: Def.Device(d) });
                 }
             }
-            ast.Item.Device(d) => {
-                for i in 0..d.irqs.len {
-                    let q = a.tree.irqs[a.tree.at(d.irqs, i)];
-                    if let Some(k) = q.ack {
-                        if a.sy.text(k.dev.name) == dname {
-                            if reg < 0 {
-                                out.push(k.dev.span);
-                            } else if a.sy.text(k.reg.name) == ix.regs[reg].name {
-                                out.push(k.reg.span);
-                            }
+            ast.Item.Device(dev) => {
+                for i in 0..dev.irqs.len {
+                    let q = a.tree.irqs[a.tree.at(dev.irqs, i)];
+                    let Some(k) = q.ack else { continue };
+                    let d = device_named(a, a.sy.text(k.dev.name));
+                    if d < 0 {
+                        continue;
+                    }
+                    out.push(Use { span: k.dev.span, def: Def.Device(d) });
+                    for r in ix.devices[d].regs.iter() {
+                        if ix.regs[*r].name[..] == a.sy.text(k.reg.name) {
+                            out.push(Use { span: k.reg.span, def: Def.Reg(*r) });
                         }
                     }
                 }
@@ -521,6 +504,45 @@ pub fn device_spans(a: *const Analysis, def: *const Def) -> [dyn]Span {
         }
     }
     out
+}
+
+fn device_named(a: *const Analysis, name: str) -> i64 {
+    for d in 0..a.index.devices.len {
+        if a.index.devices[d].name[..] == name {
+            return d;
+        }
+    }
+    -1
+}
+
+/// Where `device_names` has the device or register `def`.
+pub fn device_spans(a: *const Analysis, def: *const Def) -> [dyn]Span {
+    var out: [dyn]Span = [];
+    match *def {
+        Def.Device(_) | Def.Reg(_) => {}
+        _ => return out,
+    }
+    let us = device_names(a);
+    for u in us.iter() {
+        if ide.def_eq(&u.def, def) {
+            out.push(u.span);
+        }
+    }
+    out
+}
+
+/// The device or register that `device_names` has at `off`.
+pub fn device_name_at(a: *const Analysis, off: i64) -> Option<Use> {
+    if a.mm.list.len == 0 {
+        return None;
+    }
+    let us = device_names(a);
+    for u in us.iter() {
+        if contains(u.span, off) {
+            return Some(Use { span: u.span, def: u.def.clone() });
+        }
+    }
+    None
 }
 
 /// A name token of the text: its span and its name.

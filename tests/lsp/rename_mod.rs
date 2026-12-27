@@ -11,6 +11,9 @@ type Files = &'static [(&'static str, &'static str)];
 /// The files changed, each with what is replaced in it (all of it).
 type Changes = &'static [(&'static str, &'static [(&'static str, &'static str)])];
 
+/// (300 letters.)
+const LONG: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+
 enum Want {
     /// The changes, and the file renamed (from, to).
     Done(Changes, Option<(&'static str, &'static str)>),
@@ -265,12 +268,15 @@ pub fn files() -> Result<(), String> {
         Case { what: "a library", files: CLASH, at: at("main.kl", "text.parse", 0), new: "txt", want: Refused("`text` is one of klc's libraries") },
         Case { what: "an `as` name that a local has", files: CLASH, at: at("free.kl", "as u", 3), new: "one", want: Refused("free.kl has a local variable `one`") },
         Case { what: "a `use` that waits for the name", files: WAITS, at: at("main.kl", "util", 0), new: "later", want: Refused("b.kl names a module `later` already") },
+        Case { what: "a name too long for a file", files: CLASH, at: at("main.kl", "util", 0), new: LONG, want: Refused("a file's name has at most 255 letters") },
         Case { what: "a program that doesn't parse", files: BROKEN, at: at("main.kl", "util", 0), new: "tools", want: Refused("main.kl has a syntax error") },
     ])
 }
 
 /// The file renamed in the editor's explorer.
 pub fn explorer() -> Result<(), String> {
+    const LOST: Files = &[("util.kl", "pub fn one() -> i64 {\n    1\n}\n"), ("main.kl", "use util\n\nfn main() {\n    print(util.one());\n}\n")];
+    const LOST_FAR: Files = &[("util.kl", "pub fn one() -> i64 {\n    1\n}\n"), ("t/main.kl", "use super.util\n\nfn main() {\n    print(util.one());\n}\n")];
     const QUIET: Files = &[("alone.kl", "pub fn one() -> i64 {\n    1\n}\n"), ("notes.txt", "")];
     let at = |f| (f, "", 0, 0);
     all("explorer", &[
@@ -280,6 +286,9 @@ pub fn explorer() -> Result<(), String> {
         Case { what: "a program", files: PARTS, at: at("main.kl"), new: "app-1.kl", want: Null("") },
         Case { what: "a module nothing uses", files: QUIET, at: at("alone.kl"), new: "fmt.kl", want: Null("") },
         Case { what: "another file", files: QUIET, at: at("notes.txt"), new: "n.txt", want: Null("") },
+        Case { what: "the only user's `use` broken", files: LOST, at: at("util.kl"), new: "tools.kl", want: Null("the `use`s of util.kl weren't changed: main.kl mentions `util` and has a syntax error") },
+        Case { what: "the only user's `use` broken, a move", files: LOST, at: at("util.kl"), new: "geo/util.kl", want: Null("the `use`s of util.kl weren't changed") },
+        Case { what: "the only user's `use` broken, in another folder", files: LOST_FAR, at: at("util.kl"), new: "tools.kl", want: Null("main.kl mentions `util` and has a syntax error") },
         Case { what: "a clash", files: FOLDERS, at: at("util.kl"), new: "fmt.kl", want: Null("the `use`s of util.kl weren't changed: can't rename the module `util` to `fmt`: klc has a library `fmt`") },
         Case { what: "a move", files: FOLDERS, at: at("util.kl"), new: "geo/util.kl", want: Null("only for a new name in the same folder, not for a move") },
         Case { what: "not a .kl file any more", files: FOLDERS, at: at("util.kl"), new: "util.old", want: Null("the `use`s of util.kl weren't changed") },
@@ -290,6 +299,17 @@ const DEV: &str = "enum Mode: u8 { Off = 0, On = 1 }\n\ndevice Lamp at 0xF009000
 
 /// Devices, registers and their fields.
 pub fn devices() -> Result<(), String> {
+    // A test, not a program, with a Lamp of its own: beside, in another folder, and what may be one.
+    const LIB: (&str, &str) = ("lib.kl", "pub fn high() -> bool {\n    Lamp.level > 3\n}\n");
+    const USER: (&str, &str) = ("main.kl", "use dev;\nuse lib;\n\nfn main() {\n    print(lib.high());\n}\n");
+    const TEST: &str = "use lib;\n\ndevice Lamp at 0xF00B0000 {\n    reg level : RW u32 @ 0x0;\n    reg glow : RW u32 @ 0x4;\n}\n\ndevice Light at 0xF00C0000 {\n    reg level : RW u32 @ 0x0;\n}\n\ntest fn t() {\n    Lamp.level = 9;\n    assert_eq(lib.high(), true);\n}\n";
+    const TESTED: Files = &[("dev.kl", DEV), LIB, USER, ("lib_test.kl", TEST)];
+    const TESTED_FAR: Files = &[("dev.kl", DEV), LIB, USER, ("t/m.kl", "use super.lib;\n\ndevice Lamp at 0xF00B0000 {\n    reg level : RW u32 @ 0x0;\n}\n\ntest fn t() {\n    assert_eq(lib.high(), false);\n}\n")];
+    const TESTED_BY_USE: Files = &[("dev.kl", DEV), LIB, USER, ("dev2.kl", "device Lamp at 0xF00B0000 {\n    reg level : RW u32 @ 0x0;\n}\n"), ("lib_test.kl", "use lib;\nuse dev2;\n\ntest fn t() {\n    assert_eq(lib.high(), false);\n}\n")];
+    const OWN_BROKEN: Files = &[("dev.kl", DEV), LIB, USER, ("b.kl", "use lib;\n\ndevice Lamp at 0xF00B0000 {\n    reg level : RW u32 @ 0x0;\n}\n\nfn main( {\n    print(lib.high());\n}\n")];
+    const USE_BROKEN: Files = &[("dev.kl", DEV), LIB, USER, ("b.kl", "use lib\n\ndevice Lamp at 0xF00B0000 {\n    reg level : RW u32 @ 0x0;\n}\n\nfn main() {\n    print(lib.high());\n}\n")];
+    // Tests that have no other Lamp: one uses dev, one can't be built alone.
+    const TESTED_SAME: Files = &[("dev.kl", DEV), LIB, ("mid.kl", "use lib;\n\npub fn low() -> bool {\n    !lib.high()\n}\n\ntest fn m() {\n    assert(low());\n}\n"), ("main.kl", "use dev;\nuse mid;\n\nfn main() {\n    print(mid.low());\n}\n"), ("lib_test.kl", "use lib;\nuse dev;\n\ntest fn t() {\n    assert(!lib.high());\n}\n")];
     const D: Files = &[
         ("dev.kl", DEV),
         ("lib.kl", "pub fn high() -> bool {\n    Lamp.level > 3\n}\n"),
@@ -311,6 +331,16 @@ pub fn devices() -> Result<(), String> {
         Case { what: "a register", files: D, at: at("dev.kl", "level", 0), new: "glow", want: Done(&[("dev.kl", &[("level : RW u32 @ 0x0;\n    reg status", "glow : RW u32 @ 0x0;\n    reg status")]), ("lib.kl", &[("level", "glow")]), ("main.kl", &[("Lamp.level", "Lamp.glow")])], None) },
         Case { what: "a register an `ack` names", files: D, at: at("main.kl", "status", 0), new: "state", want: Done(STATE, None) },
         Case { what: "a field", files: D, at: at("main.kl", "ready", 0), new: "up", want: Done(&[("dev.kl", &[("ready", "up")]), ("main.kl", &[("ready", "up")])], None) },
+        Case { what: "from a handler's header", files: D, at: at("main.kl", "Lamp.done", 1), new: "Light", want: Done(LIGHT, None) },
+        Case { what: "from an `ack`'s device", files: D, at: at("dev.kl", "Lamp.status", 1), new: "Light", want: Done(LIGHT, None) },
+        Case { what: "from an `ack`'s register", files: D, at: at("dev.kl", "Lamp.status", 6), new: "state", want: Done(STATE, None) },
+        Case { what: "tests with the same device", files: TESTED_SAME, at: at("dev.kl", "Lamp", 0), new: "Light", want: Done(&[("dev.kl", &[("Lamp", "Light")]), ("lib.kl", &[("Lamp", "Light")])], None) },
+        Case { what: "a test's own device", files: TESTED, at: at("dev.kl", "Lamp", 0), new: "Light", want: Refused("lib.kl names it, and is used by lib_test.kl too, which doesn't use dev.kl") },
+        Case { what: "a register of a test's own device", files: TESTED, at: at("dev.kl", "level", 0), new: "glow", want: Refused("lib.kl names it, and is used by lib_test.kl too, which doesn't use dev.kl") },
+        Case { what: "a test's own device, in another folder", files: TESTED_FAR, at: at("dev.kl", "Lamp", 0), new: "Light", want: Refused("m.kl too, which doesn't use dev.kl") },
+        Case { what: "a test's own device, by a `use`", files: TESTED_BY_USE, at: at("dev.kl", "Lamp", 0), new: "Light", want: Refused("lib.kl names it, and is used by lib_test.kl too, which doesn't use dev.kl") },
+        Case { what: "another program that doesn't parse", files: OWN_BROKEN, at: at("dev.kl", "Lamp", 0), new: "Light", want: Refused("b.kl has a syntax error, fix it first") },
+        Case { what: "another program, its `use` broken", files: USE_BROKEN, at: at("dev.kl", "Lamp", 0), new: "Light", want: Refused("b.kl has a syntax error, fix it first") },
         Case { what: "a register's clash", files: D, at: at("dev.kl", "level", 0), new: "status", want: Refused("device `Lamp` already has a register `status`") },
         Case { what: "an interrupt's name", files: D, at: at("dev.kl", "level", 0), new: "done", want: Refused("device `Lamp` already has an interrupt `done`") },
         Case { what: "a field's clash", files: D, at: at("dev.kl", "ready", 0), new: "mode", want: Refused("register `Lamp.status` already has a field `mode`") },
@@ -321,6 +351,61 @@ pub fn devices() -> Result<(), String> {
         Case { what: "a module's name", files: D, at: at("dev.kl", "Lamp", 0), new: "lib", want: Refused("`lib` already names the module `lib`") },
         Case { what: "another program's device of the name", files: TWO, at: at("dev.kl", "Lamp", 0), new: "Light", want: Refused("lib.kl names it, and is used by other.kl too, which doesn't use dev.kl") },
     ])
+}
+
+/// What a project that can't be written as text has: users that aren't UTF-8, more files than klc reads,
+/// a link to nothing at the new name, and an example that names its module.
+pub fn doubts() -> Result<(), String> {
+    let util = "/// One.\n/// ```kl\n/// use util;\n/// ```\npub fn one() -> i64 {\n    1\n}\n";
+    let main = b"use util;\n\nfn main() {\n    print(util.one());\n}\n// \xff\n".to_vec();
+    let far = b"use super.util;\n\nfn main() {\n    print(util.one());\n}\n// \xff\n".to_vec();
+    for (i, (what, user, want)) in [("beside", Some(("main.kl", main)), "main.kl mentions `util` and isn't UTF-8 text"), ("far", Some(("t/main.kl", far)), "main.kl mentions `util` and isn't UTF-8 text"), ("many", None, "has more than 10000 .kl files"), ("link", Some(("main.kl", b"use util;\n\nfn main() {}\n".to_vec())), "")].into_iter().enumerate() {
+        // (A folder of its own: `folders_apart` reads the folders beside its own.)
+        let base = std::env::temp_dir().join(format!("kl-lsp-doubts-{}-{i}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(base.join(".git")).map_err(|e| e.to_string())?;
+        write(&base, "util.kl", util)?;
+        if let Some((p, t)) = &user {
+            let f = base.join(p);
+            std::fs::create_dir_all(f.parent().unwrap()).and_then(|()| std::fs::write(&f, t)).map_err(|e| e.to_string())?;
+        } else {
+            for d in 0..101 {
+                std::fs::create_dir_all(base.join(format!("d{d}"))).map_err(|e| e.to_string())?;
+                for k in 0..100 {
+                    std::fs::write(base.join(format!("d{d}/f{k}.kl")), "").map_err(|e| e.to_string())?;
+                }
+            }
+        }
+        let root = format!("file://{}", base.display());
+        let u = format!("{root}/util.kl");
+        let mut s = Session::start();
+        let r = (|| {
+            s.request(1, "initialize", &format!(r#"{{"processId":null,"capabilities":{{"workspace":{FULL}}},"rootUri":{}}}"#, q(&root)))?;
+            if want.is_empty() {
+                std::os::unix::fs::symlink("nowhere", base.join("tools.kl")).map_err(|e| e.to_string())?;
+                let m = format!("{root}/main.kl");
+                open(&mut s, &m, "use util;\n\nfn main() {}\n");
+                let e = result(s.request(2, "textDocument/rename", &rename_at(&m, (0, 5), "tools"))).err().unwrap_or_default();
+                has("a link to nothing", &e, &["there is a file tools.kl beside it already"])?;
+                result(s.request(3, "textDocument/rename", &rename_at(&m, (0, 5), "maths")))?;
+                let said = s.notes.join("\n");
+                return has("an example", &said, &["an example in the doc comments of util.kl names `util` (line 3)"]);
+            }
+            for to in ["tools.kl", "geo/util.kl"] {
+                s.notes.clear();
+                let j = result(s.request(2, "workspace/willRenameFiles", &format!(r#"{{"files":[{{"oldUri":{},"newUri":{}}}]}}"#, q(&u), q(&format!("{root}/{to}")))))?;
+                let said: String = s.notes.iter().filter(|m| m.contains("window/showMessage")).cloned().collect();
+                has(what, &j.to_string(), &["null"])?;
+                has(what, &said, &["the `use`s of util.kl weren't changed: ", if to == "tools.kl" { want } else { "not for a move" }])?;
+            }
+            Ok(())
+        })();
+        let _ = s.child.kill();
+        let _ = s.child.wait();
+        let _ = std::fs::remove_dir_all(&base);
+        r.map_err(|e: String| format!("{what}: {e}"))?;
+    }
+    Ok(())
 }
 
 /// What a client that can't rename files is told, and what this one can.

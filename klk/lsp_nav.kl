@@ -269,6 +269,8 @@ pub fn references(a: *Analysis, uri: str, off: i64, target: str) -> Option<Json>
         if got.is_none() {
             if let Some(u) = import_at(a, off) {
                 got = Some(u.def);
+            } else if let Some(u) = lsp_common.device_name_at(a, off) {
+                got = Some(u.def);
             }
         }
     }

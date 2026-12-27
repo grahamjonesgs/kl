@@ -298,7 +298,9 @@ renamed one is (`'b` for `'a` in `fn f<'a, 'b>`).
 **A module** is named after its file, so F2 on its name (in `use
 geo.shapes;` or before the dot in `shapes.area`) renames the file too:
 `geo/shapes.kl` becomes `geo/forms.kl`, and every `use`, `part of` line and
-`shapes.` in every program of the project changes with it. A part's name in
+`shapes.` in every program of the project changes with it. Comments aren't
+changed, nor the examples in `///` comments: a message says when one of the
+module's own names it, since `klc test --doc` then fails. A part's name in
 `part shapes_area;` works the same way. The name after `as` belongs to the
 one file that says it, so renaming that changes no other file. The new
 name mustn't be a file that is there already, one of klc's libraries, or a

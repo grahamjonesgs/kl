@@ -495,3 +495,11 @@ delete process.env.KL_INSTALL_JSON;
 
 await ext.deactivate();
 check('deactivate shuts the server down', messages.some((m) => /server stopped/.test(m)), messages.slice(-4).join('\n'));
+// A module renamed in the explorer with no server to ask (0.19.0): a message says so.
+{
+  const n = messages.length;
+  let got;
+  for (const f of listeners.willRename) f({ files: [{ oldUri: Uri.file(TMP + '/mods/geo/shapes.kl'), newUri: Uri.file(TMP + '/mods/geo/forms.kl') }], token: tok, waitUntil: (p) => { got = p; } });
+  const we = got && await got;
+  check('a file renamed with the server stopped: no edits, and a message', we && we.list.length === 0 && messages.slice(n).some((m) => m.startsWith("WARN: Kl: the `use`s of shapes.kl weren't changed: the language server is not running")), JSON.stringify([we, messages.slice(n)]));
+}

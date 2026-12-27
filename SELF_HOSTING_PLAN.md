@@ -27403,3 +27403,18 @@ Stored results (bb93c60f): 606 changed, 31 new, 10 gone.
 
 Tests: tests/lsp/rename_mod.rs (55 cases, 26 of them refusals; the edits are made on the disk, and each program must print
 what it did, or for devices give the same IR), and the extension's end-to-end tests.
+
+### 170.6 The review's findings (2026-12-27)
+
+- **A device's rename and a test (F1).** `device_elsewhere` looked only at files with `fn main`, so a file of `test fn`s
+  with its own device of the name was passed over, and its meaning changed. Now whatever loads an edited file counts, if
+  it doesn't load the declaring file and a device of the name is declared somewhere in what it loads. A file that may
+  load it but has a syntax error, or isn't UTF-8, refuses the rename.
+- **A user klc can't read (F2).** `willRenameFiles` was silent when the only user had a broken `use` or wasn't UTF-8, or
+  the search was cut short: `doubt` finds these, and the notice says which. The extension gives a notice too when no
+  server runs or it answers with an error (F3).
+- **Examples (F4).** Comments aren't changed; a notice says when a ```` ``` ```` example in the module's own doc comments names it.
+- **F2 on a device in `interrupt Dev.x` or `ack Dev.reg` (F5)**: `device_names`, one list for rename and references.
+- **Names of files (F6, F7).** A name that differs in case alone, on a disk where both are one file, is allowed
+  (`case_only`: found, but not listed; not tried on a Mac). Refused: over 255 letters, and where a dangling link is.
+- **The props gate** leaves out only the name after `as` or before a `.`, not every token of that name.

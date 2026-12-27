@@ -335,6 +335,75 @@ struct Move {
     to: String,
 }
 
+/// The longest file name Linux and macOS take.
+let MAX_NAME: i64 = 255;
+
+/// Is `to` the file `real` itself, its name in other case, as on a disk that takes `util.kl` and `Util.kl`
+/// for one name: `to` is there, and its folder doesn't list it?
+fn case_only(real: str, to: str) -> bool {
+    var listed_as: [dyn]String = [];
+    if let Ok(es) = fs.read_dir(paths.parent(to).unwrap_or("/")) {
+        for e in es.iter() {
+            listed_as.push(e.name.clone());
+        }
+    }
+    fs.lstat(to).is_ok() && one_file(listed_as[..], lsp_base.last_part(real), lsp_base.last_part(to))
+}
+
+/// Of a folder that lists `there`, where both `old` and `new` are found: are they one file, by names
+/// that differ in case alone?
+fn one_file(there: []const String, old: str, new: str) -> bool {
+    if old == new || old.len != new.len || !in_list_s(there, old) || in_list_s(there, new) {
+        return false;
+    }
+    for i in 0..old.len {
+        if old[i] != new[i] && !(ascii.is_alpha(old[i]) && ascii.is_alpha(new[i]) && old[i] | 32 == new[i] | 32) {
+            return false;
+        }
+    }
+    true
+}
+
+test fn case_only_names() {
+    var one: [dyn]String = [];
+    one.push(format("util.kl"));
+    assert(one_file(one[..], "util.kl", "Util.kl"));
+    assert(!one_file(one[..], "util.kl", "tools.kl"));
+    assert(!one_file(one[..], "util.kl", "util.kl"));
+    one.push(format("Util.kl"));
+    assert(!one_file(one[..], "util.kl", "Util.kl"));
+}
+
+/// The line of the first code example in the doc comments of `text` that names the module `name`
+/// (from 1; 0: none).
+fn example_names(text: str, name: str) -> i64 {
+    var line = 0;
+    var code = false;
+    var at = 0;
+    while at < text.len {
+        let nl = diag.find_from(text, "\n", at);
+        let end = if nl < 0 { text.len } else { nl };
+        let t = text[skip_ws(text[..end], at)..end];
+        at = end + 1;
+        line += 1;
+        if t.len < 3 || !(t[..3] == "///" || t[..3] == "//!") {
+            code = false;
+            continue;
+        }
+        if diag.contains(t, "```") {
+            code = !code;
+        } else if code && has_word(t, name) {
+            return line;
+        }
+    }
+    0
+}
+
+test fn an_example_that_names_its_module() {
+    assert(example_names("//! util is one.\n\n/// One.\n/// ```kl\n/// use util;\n/// ```\npub fn one() {}\n", "util") == 5);
+    assert(example_names("/// util\n/// ```\n/// one\n/// ```\n/// util\npub fn util() {}\n", "util") == 0);
+}
+
 /// Rename the file `file` of a module or of a module's part to `new`.kl beside it, with every `use`,
 /// `part` and qualified name that says it, in every program that uses it. `by_client`: the editor
 /// renames the file itself (`will_rename`), and None when nothing names it.
@@ -374,6 +443,14 @@ fn rename_file(sv: *Server, file: str, new: str, by_client: bool) -> Result<Opti
         named = named || has_n(n.edges[..], 0) || n.owner == 0;
     }
     if by_client && !named {
+        if let Some(why) = doubt(&here, old[..], real[..], &cut) {
+            return Err(why);
+        }
+        if !in_list_s(sv.unread_told[..], found.project[..]) {
+            if let Some(m) = not_read(None, found.part[..]) {
+                tell_unread(sv, take(&found.project), format("renaming ", shown)[..], m[..]);
+            }
+        }
         return Ok(None);
     }
     module_name_ok(new)?;
@@ -381,7 +458,12 @@ fn rename_file(sv: *Server, file: str, new: str, by_client: bool) -> Result<Opti
     if modules.is_library(new) {
         return Err(format(pre, ": klc has a library `", new, "`, and `use ", new, ";` must mean one module"));
     }
-    if !by_client && (process.is_file(to[..]) || process.is_dir(to[..])) {
+    if new.len + 3 > MAX_NAME {
+        return Err(format(pre, ": a file's name has at most ", MAX_NAME, " letters"));
+    }
+    // (On a Mac's disk util.kl is there as Util.kl too: the same file, which can be renamed so.)
+    let same = !by_client && case_only(real[..], to[..]);
+    if !by_client && !same && (process.is_dir(to[..]) || fs.lstat(to[..]).is_ok()) {
         return Err(format(pre, ": there is a file ", new, ".kl beside it already"));
     }
     for d in open.iter() {
@@ -396,12 +478,12 @@ fn rename_file(sv: *Server, file: str, new: str, by_client: bool) -> Result<Opti
         for e in n.edges.iter() {
             says = says || here.g.nodes[*e].key == to_key;
         }
-        if says {
+        if says && !same {
             return Err(format(pre, ": ", shown_file(n.path[..], real[..]), " names a module `", new, "` already, which would then be this one"));
         }
     }
     for u in far.iter() {
-        if u.key == to_key {
+        if u.key == to_key && !same {
             return Err(format(pre, ": ", shown_file(u.path[..], real[..]), " names a module `", new, "` already, which would then be this one"));
         }
     }
@@ -442,6 +524,15 @@ fn rename_file(sv: *Server, file: str, new: str, by_client: bool) -> Result<Opti
         let _ = verify_moved(a, all[..], &mv, tg[..], rn[..])?;
     }
     let r = edits_json(sv, all, if by_client { None } else { Some(mv) })?;
+    for n in here.g.nodes.iter() {
+        let line = if n.key == file_key(real[..]) || n.owner == 0 { example_names(n.text[..], old[..]) } else { 0 };
+        if line == 0 {
+            continue;
+        }
+        let msg = format(rn, ": an example in the doc comments of ", lsp_base.last_part(n.path[..]), " names `", old, "` (line ", line, "). klc doesn't change comments: change it by hand, or `klc test --doc` fails");
+        sv.notify("window/showMessage", Obj.new().put("type", json.n(2)).put("message", Json.Str(msg)).done());
+        break;
+    }
     if !in_list_s(sv.unread_told[..], found.project[..]) {
         if let Some(m) = not_read(cut, found.part[..]) {
             tell_unread(sv, take(&found.project), rn[..], m[..]);
@@ -573,7 +664,7 @@ fn in_use(sv: *Server, file: str) -> bool {
             return true;
         }
     }
-    u.g.nodes[0].owner >= 0
+    u.g.nodes[0].owner >= 0 || doubt(&u, paths.file_stem(real[..]).unwrap_or(""), real[..], &found.cut).is_some()
 }
 
 // ---- devices, registers and their fields -----------------------------------------------------------
@@ -633,33 +724,128 @@ fn device_clash(a: *const Analysis, def: *const Def, new: str, occ: []const Span
     Ok(())
 }
 
-/// A device is seen without a `use`, so a file edited for one declared in `decl` may also be a module
-/// of a program that doesn't load `decl`, where the name is another device's: refused.
-fn device_elsewhere(sv: *Server, decl: str, all: []const Edit, name: str) -> Result<(), String> {
+/// The name of the device that the device, register or field `def` is or is in.
+fn device_of(a: *const Analysis, def: *const Def) -> String {
+    let ix = &a.index;
+    var reg = -1;
+    match *def {
+        Def.Device(d) => return ix.devices[d].name.clone(),
+        Def.Reg(r) => reg = r,
+        Def.RegField(r, _) => reg = r,
+        _ => return [],
+    }
+    for d in ix.devices.iter() {
+        if has_n(d.regs[..], reg) {
+            return d.name.clone();
+        }
+    }
+    []
+}
+
+/// Does `text` declare a device `name`? (Read as text, a comment's too: a yes only refuses.)
+fn declares_device(text: str, name: str) -> bool {
+    var i = 0;
+    loop {
+        let j = diag.find_from(text, "device", i);
+        if j < 0 {
+            return false;
+        }
+        i = j + 6;
+        let k = skip_ws(text, i);
+        if k > i && (j == 0 || !is_ident(text[j - 1])) && k + name.len <= text.len && text[k..k + name.len] == name && (k + name.len == text.len || !is_ident(text[k + name.len])) {
+            return true;
+        }
+    }
+}
+
+/// A device is seen without a `use`, so a file edited for `dev` (or a register of it), declared in
+/// `decl`, may also be a module of a program or a test that doesn't load `decl`, where the name is
+/// another device's: refused, and so is a file that may be one but doesn't parse. (Whatever loads the
+/// file counts, with a `fn main`, `test fn`s or neither: klc can build each.)
+fn device_elsewhere(sv: *Server, decl: str, all: []const Edit, name: str, dev: str) -> Result<(), String> {
     let open = sv.open_docs();
+    let dk = file_key(decl);
+    let lib = declares_device(libtext.text("board").unwrap_or(""), dev);
+    let pre = format("can't rename `", name, "`: ");
     var done: [dyn]String = [];
     for e in all.iter() {
         if in_list_s(done[..], e.path[..]) || lsp_base.same_file(e.path[..], decl) {
             continue;
         }
         done.push(e.path.clone());
-        let found = far_uses(open[..], e.path[..], sv.roots[..]);
+        let file = format(lsp_base.last_part(e.path[..]));
+        var found = far_uses(open[..], e.path[..], sv.roots[..]);
+        let cut = take(&found.cut);
+        if found.uses.len > 0 && cut.is_some() {
+            return Err(format(pre, "klc can't look through all the files that may use ", file, " (", cut.unwrap(), "), and devices are seen in every file of a program"));
+        }
         let stem = format(paths.file_stem(e.path[..]).unwrap_or(""));
         let u = users_of(e.path[..], open[..], found.uses[..], stem[..])?;
-        let dk = file_key(decl);
-        var d = -1;
-        for i in 0..u.g.nodes.len {
-            if u.g.nodes[i].key == dk {
-                d = i;
-            }
-        }
         let uses = u.g.reaching(0);
-        let has = if d >= 0 { u.g.reaching(d) } else { [] };
-        for i in 0..u.g.nodes.len {
-            if uses[i] && u.g.nodes[i].main && !(d >= 0 && (i == d || has[i])) {
-                return Err(format("can't rename `", name, "`: ", lsp_base.last_part(e.path[..]), " names it, and is used by ", shown_file(u.g.nodes[i].path[..], e.path[..]), " too, which doesn't use ", lsp_base.last_part(decl), ", so there the name is another device's"));
+        let users = names_reaching(&u.g, stem[..]);
+        for i in 1..u.g.nodes.len {
+            let n = &u.g.nodes[i];
+            if !n.read || n.key == dk {
+                continue;
+            }
+            let of = u.g.reached(i);
+            var loads_decl = false;
+            var own = lib || declares_device(n.text[..], dev);
+            var unsure = -1;
+            for j in 0..u.g.nodes.len {
+                if of[j] || j == i {
+                    let m = &u.g.nodes[j];
+                    loads_decl = loads_decl || m.key == dk;
+                    own = own || declares_device(m.text[..], dev);
+                    if m.read && (m.not_utf8 || !m.parses) {
+                        unsure = j;
+                    }
+                }
+            }
+            let user = uses[i] || (n.owner >= 0 && uses[n.owner]);
+            if loads_decl || !(user || (unsure == i && may_use(n, users[..]))) {
+                continue;
+            }
+            let who = shown_file(n.path[..], e.path[..]);
+            if unsure >= 0 {
+                let m = &u.g.nodes[unsure];
+                return Err(format(pre, file, " names it, and klc can't tell which device that is for ", who, ", which ", if user { "uses " } else { "mentions " }, file, ": ", shown_file(m.path[..], e.path[..]), if m.not_utf8 { " isn't UTF-8 text" } else { " has a syntax error" }, ", fix it first"));
+            }
+            if own {
+                return Err(format(pre, file, " names it, and is used by ", who, " too, which doesn't use ", lsp_base.last_part(decl), ", so there the name is another device's"));
             }
         }
     }
     Ok(())
+}
+
+/// Does the text of `n`, which may have lost a `use` to a syntax error or isn't UTF-8, have one of the
+/// modules `users` as a word?
+fn may_use(n: *const Node, users: []const String) -> bool {
+    if n.not_utf8 {
+        let (t, _) = textfmt.lossy(n.text[..]);
+        for u in users.iter() {
+            if has_word(t[..], u[..]) {
+                return true;
+            }
+        }
+        return false;
+    }
+    !n.parses && mentioned(n, users).is_some()
+}
+
+/// Why klc can't tell that nothing uses the module `old` (`u`, `cut`: its users as found): a file that
+/// mentions it but can't be read whole, or a search cut short.
+fn doubt(u: *const Users, old: str, real: str, cut: *const Option<String>) -> Option<String> {
+    let users = names_reaching(&u.g, old);
+    for k in u.ix.iter() {
+        let n = &u.g.nodes[*k];
+        if *k != 0 && may_use(n, users[..]) {
+            return Some(format(shown_file(n.path[..], real), " mentions `", old, "` and ", if n.not_utf8 { "isn't UTF-8 text" } else { "has a syntax error" }, ", so klc can't tell whether it uses the module"));
+        }
+    }
+    if let Some(c) = *cut {
+        return Some(format("klc can't look through all the files that may use it: ", c));
+    }
+    None
 }
