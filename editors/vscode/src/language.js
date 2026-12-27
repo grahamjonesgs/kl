@@ -122,10 +122,26 @@ function toWorkspaceEdit(we) {
     for (const e of we.changes[uri]) edit.replace(vscode.Uri.parse(uri), toRange(e.range), e.newText);
   }
   for (const dc of we.documentChanges || []) {
+    // A module's file renamed (0.19.0), after the edits of the old name.
+    if (dc.kind === 'rename') {
+      edit.renameFile(vscode.Uri.parse(dc.oldUri), vscode.Uri.parse(dc.newUri));
+      continue;
+    }
     if (!dc.textDocument || !Array.isArray(dc.edits)) continue;
     for (const e of dc.edits) edit.replace(vscode.Uri.parse(dc.textDocument.uri), toRange(e.range), e.newText);
   }
   return edit;
+}
+
+// Every open document a rename's edit changes must still be the version klc
+// renamed in, or none of the edit is applied: throws.
+function checkVersions(we) {
+  for (const dc of (we && we.documentChanges) || []) {
+    const v = dc.textDocument && dc.textDocument.version;
+    if (typeof v !== 'number') continue;
+    const open = vscode.workspace.textDocuments.find((d) => d.uri.toString() === dc.textDocument.uri);
+    if (open && open.version !== v) throw new Error(`Kl: ${open.uri.toString().replace(/^.*\//, '')} changed while renaming; try again`);
+  }
 }
 
 function toSignatureHelp(r) {
@@ -231,7 +247,11 @@ class KlLanguageClient {
       workspaceFolders: (vscode.workspace.workspaceFolders || []).map((f) => ({ uri: f.uri.toString(), name: f.name })),
       capabilities: {
         general: { positionEncodings: ['utf-16'] },
-        workspace: { didChangeConfiguration: { dynamicRegistration: false }, workspaceEdit: { documentChanges: true } },
+        workspace: {
+          didChangeConfiguration: { dynamicRegistration: false },
+          workspaceEdit: { documentChanges: true, resourceOperations: ['rename'] },
+          fileOperations: { willRename: true },
+        },
         textDocument: {
           synchronization: { didSave: true, willSave: false, dynamicRegistration: false },
           publishDiagnostics: { relatedInformation: true, tagSupport: { valueSet: [1, 2] } },
@@ -256,6 +276,8 @@ class KlLanguageClient {
     conn.request('initialize', params).then((res) => {
       if (this.conn !== conn) return;
       this.serverInfo = res && res.serverInfo;
+      const ws = res && res.capabilities && res.capabilities.workspace;
+      this.willRename = !!(ws && ws.fileOperations && ws.fileOperations.willRename);
       conn.notify('initialized', {});
       this.running = true;
       this.log('server initialized' + (this.serverInfo ? ` (${this.serverInfo.name} ${this.serverInfo.version || ''})` : ''));
@@ -608,14 +630,7 @@ class KlLanguageClient {
           params.newName = newName;
           const r = await this.sendOrThrow('textDocument/rename', params, token);
           if (doc.version !== version) throw new Error('Kl: the document changed while renaming; try again');
-          // Every open document the edit changes must still be the version
-          // klc renamed in, or none of the edit is applied.
-          for (const dc of (r && r.documentChanges) || []) {
-            const v = dc.textDocument && dc.textDocument.version;
-            if (typeof v !== 'number') continue;
-            const open = vscode.workspace.textDocuments.find((d) => d.uri.toString() === dc.textDocument.uri);
-            if (open && open.version !== v) throw new Error(`Kl: ${open.uri.toString().replace(/^.*\//, '')} changed while renaming; try again`);
-          }
+          checkVersions(r);
           return toWorkspaceEdit(r);
         },
       }),
@@ -648,6 +663,15 @@ class KlLanguageClient {
           });
         },
       }, { providedCodeActionKinds: [vscode.CodeActionKind.QuickFix] }));
+    // A .kl file renamed in the explorer (0.19.0): klc's edits of the `use`s
+    // and names that say it are made with it. (What klc won't do it says
+    // itself, in a window/showMessage; the file is renamed all the same.)
+    if (vscode.workspace.onWillRenameFiles) {
+      subs.push(vscode.workspace.onWillRenameFiles((e) => {
+        const files = e.files.filter((f) => f.oldUri.scheme === 'file' && f.oldUri.toString().endsWith('.kl'));
+        if (files.length > 0 && this.running && this.willRename) e.waitUntil(this.filesRenamed(files, e.token));
+      }));
+    }
     // Semantic tokens (0.15.0): lifetimes and loop labels told apart by
     // klc, over the grammar's guess.
     if (vscode.languages.registerDocumentSemanticTokensProvider && vscode.SemanticTokensLegend) {
@@ -660,6 +684,20 @@ class KlLanguageClient {
         },
       }, new vscode.SemanticTokensLegend(TOKEN_TYPES, TOKEN_MODIFIERS)));
     }
+  }
+
+  // The edits for `files` about to be renamed; none, with a warning, when an
+  // open document changed meanwhile.
+  async filesRenamed(files, token) {
+    const params = { files: files.map((f) => ({ oldUri: f.oldUri.toString(), newUri: f.newUri.toString() })) };
+    const r = await this.send('workspace/willRenameFiles', params, token);
+    try {
+      checkVersions(r);
+    } catch (e) {
+      vscode.window.showWarningMessage(e.message);
+      return new vscode.WorkspaceEdit();
+    }
+    return toWorkspaceEdit(r);
   }
 
   async format(doc, method, extra, options, token) {

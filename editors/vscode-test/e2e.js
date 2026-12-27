@@ -54,7 +54,7 @@ const vscode = {
   SymbolInformation: class { constructor(n, k, c, l) { this.name = n; this.kind = k; this.location = l; } },
   CodeLens: class { constructor(r, c) { this.range = r; this.command = c; } },
   TextEdit: class { constructor(r, t) { this.range = r; this.newText = t; } },
-  WorkspaceEdit: class { constructor() { this.list = []; } replace(uri, range, newText) { this.list.push({ uri, range, newText }); } },
+  WorkspaceEdit: class { constructor() { this.list = []; } replace(uri, range, newText) { this.list.push({ uri, range, newText }); } renameFile(from, to) { this.list.push({ from, to }); } },
   SignatureHelp: class { constructor() { this.signatures = []; this.activeSignature = 0; this.activeParameter = 0; } },
   SignatureInformation: class { constructor(label, doc) { this.label = label; this.documentation = doc; this.parameters = []; } },
   ParameterInformation: class { constructor(label, doc) { this.label = label; this.documentation = doc; } },
@@ -79,6 +79,7 @@ const vscode = {
     getWorkspaceFolder: () => undefined,
     onDidOpenTextDocument: on('open'), onDidChangeTextDocument: on('change'), onDidSaveTextDocument: on('save'), onDidCloseTextDocument: on('close'),
     onDidChangeConfiguration: on('config'),
+    onWillRenameFiles: on('willRename'),
   },
   languages: {
     createDiagnosticCollection: (name) => { const m = new Map(); const c = { name, set: (u, d) => m.set(u.toString(), d), get: (u) => m.get(u.toString()), delete: (u) => m.delete(u.toString()), clear: () => m.clear(), dispose() {}, map: m }; collections[name] = c; return c; },
@@ -228,6 +229,36 @@ try {
   noName = e.message;
 }
 check('prepareRename: not on a name', noName && noName.includes('no name here'), String(noName));
+// A module renamed (0.19.0): F2 gives the edits, then the file's rename; the
+// explorer's rename asks for the edits alone; a refusal there is a message.
+{
+  imports.gi.GLib.mkdir_with_parents(TMP + '/mods/geo', 0o755);
+  const put = (p, t) => imports.gi.GLib.file_set_contents(TMP + '/mods/' + p, t);
+  const useText = 'use geo.shapes;\n\nfn main() {\n    print(shapes.area(2));\n}\n';
+  put('geo/shapes.kl', 'pub fn area(n: i64) -> i64 {\n    n * n\n}\n');
+  put('main.kl', useText);
+  const um = doc(TMP + '/mods/main.kl', useText);
+  for (const f of listeners.open) f(um);
+  const at = posOf(useText, 'shapes.area', 1);
+  const mp = await providers.rename.prepareRename(um, at, tok);
+  check('rename a module: prepareRename', mp && mp.placeholder === 'shapes', JSON.stringify(mp));
+  const me = await providers.rename.provideRenameEdits(um, at, 'forms', tok);
+  const last = me && me.list[me.list.length - 1];
+  const text = me && applyEdits(useText, me.list.filter((e) => e.range));
+  check('rename a module: the edits, then the file', text === useText.replace(/shapes/g, 'forms') && last.from.toString().endsWith('/mods/geo/shapes.kl') && last.to.toString().endsWith('/mods/geo/forms.kl'), JSON.stringify(me));
+  const ask = async (from, to) => {
+    let got;
+    for (const f of listeners.willRename) f({ files: [{ oldUri: Uri.file(TMP + '/mods/' + from), newUri: Uri.file(TMP + '/mods/' + to) }], token: tok, waitUntil: (p) => { got = p; } });
+    return got && await got;
+  };
+  const we2 = await ask('geo/shapes.kl', 'geo/forms.kl');
+  check('a file renamed in the explorer: the edits', we2 && we2.list.every((e) => e.range) && applyEdits(useText, we2.list) === useText.replace(/shapes/g, 'forms'), JSON.stringify(we2));
+  check('another file renamed: nothing asked', await ask('notes.txt', 'n.txt') === undefined);
+  const before = messages.length;
+  const we3 = await ask('geo/shapes.kl', 'geo/fmt.kl');
+  check('a clash in the explorer: no edits, and a message', we3 && we3.list.length === 0 && messages.slice(before).some((m) => m.startsWith('WARN: ') && m.includes('klc has a library `fmt`')), JSON.stringify([we3, messages.slice(before)]));
+  for (const f of listeners.close || []) f(um);
+}
 check('signature help triggers on ( and ,', JSON.stringify(providers.signatureMeta.triggerCharacters) === '["(",","]', JSON.stringify(providers.signatureMeta));
 const sh = await providers.signature.provideSignatureHelp(dr, posOf(renText, 'add(1, 2)', 7), tok, { triggerKind: 2, triggerCharacter: ',', isRetrigger: false });
 const sig0 = sh && sh.signatures[0];

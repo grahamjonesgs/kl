@@ -3180,6 +3180,12 @@ fn main() {
         jobs.push(("klc lsp: folders: completion of a use's path, a file added and moved".into(), Box::new(lsp::folders_paths)));
         jobs.push(("klc lsp: folders: a document's names after another's".into(), Box::new(lsp::respelt_alone)));
     }
+    if filter.as_ref().is_none_or(|f| "lsp rename files".contains(f.as_str())) {
+        jobs.push(("klc lsp: rename a module, a part and an `as` name".into(), Box::new(lsp::rename_mod::files)));
+        jobs.push(("klc lsp: rename: a file renamed in the editor's explorer".into(), Box::new(lsp::rename_mod::explorer)));
+        jobs.push(("klc lsp: rename devices, registers and fields".into(), Box::new(lsp::rename_mod::devices)));
+        jobs.push(("klc lsp: rename a module: what the client can do, links, unsaved files".into(), Box::new(lsp::rename_mod::clients)));
+    }
     // The Rust klc's lsp_tests.rs, ported (h2).
     if filter.as_ref().is_none_or(|f| "lsp unit".contains(f.as_str())) {
         jobs.extend(lsp::unit::jobs(&out_dir));

@@ -10,13 +10,17 @@
 //! replaced (the last, in `m.x`). Labels (`'outer`) come from the analysis' labels (lsp_base.kl
 //! finds them while the bodies are there), lifetimes from lsp_lifetimes.kl.
 //!
+//! Devices, registers and their fields declared in the program's own files are renamed as items are
+//! (`device_spans`, `device_clash`, `device_elsewhere`). A module, a module's part and an `as` name are
+//! lsp_rename_mod.kl's, a part of this module.
+//!
 //! A module's item is renamed in every program that uses its file (`programs_using`), and so is a
 //! program's own item when another file uses the program's file as a module (`used_elsewhere`). In a
 //! program with folders the files that use it by a path (`use geo.shapes;`, `use super.util;`) are
 //! found first, in the client's folders and those above the file (`far_uses`), and each folder with
 //! one that loads the module is searched too (`users_of`; MF2, SELF_HOSTING_PLAN §162).
 //! Refused, with a message saying why: what isn't the program's own, `self`, `Self`, `main`,
-//! `extern fn` and `export fn`, modules, a program with syntax errors, a new name that isn't an
+//! `extern fn` and `export fn`, a program with syntax errors, a new name that isn't an
 //! identifier or is a keyword or built-in name, a new name that clashes (`clash`), a name in code
 //! klc didn't check (`unchecked_names`); and, as a last check, the program with the edits is
 //! analysed again: no more errors, every name referring to what it did (`verify_with`).
@@ -68,14 +72,19 @@ use lsp_nav;
 use lsp_server;
 use lsp_server.{Server};
 
+part lsp_rename_mod;
+
 // ---- names -----------------------------------------------------------------------------------
 
 /// What a rename renames: a definition, a loop's label (its declaration, quote included, and the
-/// loop), or a lifetime (its declaration, quote included).
+/// loop), a lifetime (its declaration, quote included), a module or a module's part (its file), or
+/// the name a `use` gives a module with `as` (the module, in `a.mm.list`, whose file has the `use`).
 enum What {
     Def(Def),
     Label(Span, Span),
     Lifetime(Span),
+    File(String),
+    Alias(i64),
 }
 
 /// The name under the cursor, renamable: the identifier (a label's or lifetime's without its quote)
@@ -237,7 +246,8 @@ fn words(a: *const Analysis, def: *const Def) -> String {
         Def.Field(id, _) => format("the field `", name, "` of `", lsp_base.end(a).structs[id].name, "`", at),
         Def.Variant(id, _) => format("the variant `", lsp_base.end(a).enums[id].name, ".", name, "`", at),
         Def.Device(_) => format("the device `", name, "`", at),
-        Def.Reg(_) | Def.RegField(_, _) => format("the register `", name, "`", at),
+        Def.Reg(_) => format("the register `", name, "`", at),
+        Def.RegField(_, _) => format("the register field `", name, "`", at),
         Def.Builtin(b) => format("the built-in `", b, "`"),
         Def.Param(_) => format("the type parameter `", name, "`", at),
         Def.Trait(t) => format("the trait `", trait_name(a, t), "`", at),
@@ -308,10 +318,8 @@ fn target_at(a: *const Analysis, off: i64) -> Result<Option<Target>, String> {
         return Ok(Some(Target { span: u.span, name: name, what: What.Def(u.def.clone()) }));
     }
     let Some(found) = def_at(a, o) else {
-        if word.len > 0 && a.mm.list.len > 0 {
-            if let Some(u) = a.mm.used(a.mm.at(b + lo), word[..]) {
-                return Err(module_refusal(a, word[..], u.dep));
-            }
+        if word.len > 0 {
+            return module_target(a, o);
         }
         return Ok(None);
     };
@@ -335,8 +343,8 @@ fn target_at(a: *const Analysis, off: i64) -> Result<Option<Target>, String> {
             break;
         }
         if a.mm.list.len > 0 {
-            if let Some(u) = a.mm.used(a.mm.at(span.lo as i64), t) {
-                return Err(module_refusal(a, t, u.dep));
+            if a.mm.used(a.mm.at(span.lo as i64), t).is_some() {
+                return module_target(a, o);
             }
         }
         if t == "Self" {
@@ -354,18 +362,6 @@ fn target_at(a: *const Analysis, off: i64) -> Result<Option<Target>, String> {
     let id_span = ids[k].span;
     renamable(a, &def, name[..])?;
     Ok(Some(Target { span: id_span, name: name, what: What.Def(def) }))
-}
-
-fn module_refusal(a: *const Analysis, m: str, dep: Option<i64>) -> String {
-    let file = match dep {
-        Some(d) => format(lsp_base.last_part(a.mm.list[d].path[..])),
-        None => format(m, ".kl"),
-    };
-    if file != format(m, ".kl") {
-        // (`use geo.shapes as sh;`)
-        return format("`", m, "` is what this file calls the module of ", file, " (its `use` says `as ", m, "`): renaming it isn't supported (change the `use`, and the names written `", m, ".x`)");
-    }
-    format("`", m, "` is a module, named after its file `", m, ".kl`: renaming a module isn't supported (rename the file and its `use` declarations)")
 }
 
 /// Why `def` (named `name`) can't be renamed, if it can't.
@@ -401,7 +397,6 @@ fn renamable(a: *const Analysis, def: *const Def, name: str) -> Result<(), Strin
             if in_lib {
                 return Err(format("`", name, "` is a device or register of klc's library (lib/board.kl, generated from the board's MMIO_MAP.md): it can't be renamed"));
             }
-            return Err(format("`", name, "` is a device or register: renaming devices and registers isn't supported (handlers and `ack`s name them where klc doesn't keep track)"));
         }
         _ => {}
     }
@@ -498,6 +493,10 @@ fn occurrences(a: *const Analysis, def: *const Def, name: str) -> [dyn]Span {
         if let Some(sp) = def_span(a, d) {
             spans.push(sp);
         }
+    }
+    let dh = device_spans(a, def);
+    for sp in dh.iter() {
+        spans.push(*sp);
     }
     // `impl T`.
     let ih = lsp_common.impl_headers(a, def);
@@ -914,6 +913,7 @@ fn clash(a: *Analysis, def: *const Def, new: str, occ: []const Span) -> Result<(
                 return Err(format(pre, ": `", new, "` already names ", it));
             }
         }
+        Def.Device(_) | Def.Reg(_) | Def.RegField(_, _) => return device_clash(a, def, new, occ, pre[..]),
         _ => return item_clash(a, def, new, occ, pre[..]),
     }
     Ok(())
@@ -1710,13 +1710,16 @@ fn edited(a: *const Analysis, edits: []const Edit) -> Result<Option<Edited>, Str
 }
 
 /// The map of positions from analysis `a` to `b`, its program analysed again with `edits` made;
-/// an error when the program's modules changed.
-fn mapper_to(a: *const Analysis, b: *const Analysis, edits: []const Edit, rename: str) -> Result<Mapper, String> {
+/// an error when the program's modules changed (but for `mv`'s file, at its new path).
+fn mapper_to(a: *const Analysis, b: *const Analysis, edits: []const Edit, mv: *const Move, rename: str) -> Result<Mapper, String> {
     let n = a.src.files.len;
+    let fps = paths_of(a);
     var differ = b.src.files.len != n;
     if !differ {
         for k in 0..n {
-            if b.src.files[k].path != a.src.files[k].path {
+            let was = a.src.files[k].path[..];
+            let same_path = if mv.from.len > 0 && path_is(&fps[k], mv.from[..]) { b.src.files[k].path == moved_path(was, mv) } else { b.src.files[k].path == was };
+            if !same_path {
                 differ = true;
             }
         }
@@ -1724,7 +1727,6 @@ fn mapper_to(a: *const Analysis, b: *const Analysis, edits: []const Edit, rename
     if differ {
         return Err(format(rename, ": the program's modules would change"));
     }
-    let fps = paths_of(a);
     var files: [dyn]MapFile = [];
     for k in 0..n {
         var es: [dyn]Shift = [];
@@ -1739,10 +1741,45 @@ fn mapper_to(a: *const Analysis, b: *const Analysis, edits: []const Edit, rename
     Ok(Mapper { files: files })
 }
 
-/// The edited program analysed again (a probe, from the edited texts).
-fn analyse_edited(a: *const Analysis, e: Edited, target: str) -> Analysis {
+/// No file moved.
+fn no_move() -> Move {
+    Move { from: [], to: [] }
+}
+
+/// The path `p` of `mv`'s file, as an analysis has it, after the move.
+fn moved_path(p: str, mv: *const Move) -> String {
+    paths.join(paths.parent(p).unwrap_or(""), lsp_base.last_part(mv.to[..]))
+}
+
+/// The edited program analysed again (a probe, from the edited texts), `mv`'s file at its new path.
+fn analyse_edited(a: *const Analysis, e: Edited, mv: *const Move, target: str) -> Analysis {
     let ctx = lsp_common.probe_context(a);
     var ed = e;
+    if mv.from.len > 0 {
+        // (Never in a view: `rename_file` analyses the programs themselves.)
+        let fps = paths_of(a);
+        let was: [dyn]OpenRef = take(&ed.open);
+        for d in was.iter() {
+            if !lsp_base.same_file(d.path[..], mv.from[..]) {
+                ed.open.push(OpenRef { path: d.path.clone(), uri: d.uri.clone(), text: d.text.clone() });
+            }
+        }
+        for k in 0..fps.len {
+            if path_is(&fps[k], mv.from[..]) {
+                let (shown, _) = textfmt.lossy(mv.to[..]);
+                let uri = lsp_base.path_to_uri(shown[..]);
+                if k == 0 {
+                    let t = take(&ed.texts[0]);
+                    let root = lsp_base.path_to_uri(moved_path(lsp_base.uri_to_path(a.root_uri())[..], mv)[..]);
+                    return lsp_base.probe_analysis(root[..], t, target, take(&ed.open), ctx[..], a.program.clone());
+                }
+                // (At the path the loader asks for, which may go through a link to the folder.)
+                let t = ed.texts[k].clone();
+                ed.open.push(OpenRef { path: moved_path(a.src.files[k].path[..], mv), uri: uri, text: t });
+                break;
+            }
+        }
+    }
     let t0 = take(&ed.texts[0]);
     // (File 0's URI: the program's, under a view, and the result seen as the same module.)
     var b = lsp_base.probe_analysis(a.root_uri(), t0, target, take(&ed.open), ctx[..], a.program.clone());
@@ -1797,8 +1834,9 @@ pub fn fix_checks(a: *const Analysis, edits: []const diag.Edit, fixed: *const Di
         Ok(Some(e)) => e,
         _ => return false,
     };
-    let b = analyse_edited(a, e, target);
-    let mapper = match mapper_to(a, &b, es[..], "the fix") {
+    let mv = no_move();
+    let b = analyse_edited(a, e, &mv, target);
+    let mapper = match mapper_to(a, &b, es[..], &mv, "the fix") {
         Ok(m) => m,
         Err(_) => return false,
     };
@@ -1956,9 +1994,15 @@ struct Verified {
 /// Check the program of analysis `a` with `edits` made: no more errors, and every name refers to
 /// what it did (None when no edit is in `a`'s files). `rename`: for messages.
 fn verify_with(a: *const Analysis, edits: []const Edit, target: str, rename: str) -> Result<Option<Verified>, String> {
+    let mv = no_move();
+    verify_moved(a, edits, &mv, target, rename)
+}
+
+/// `verify_with`, with `mv`'s file at its new path.
+fn verify_moved(a: *const Analysis, edits: []const Edit, mv: *const Move, target: str, rename: str) -> Result<Option<Verified>, String> {
     let Some(e) = edited(a, edits)? else { return Ok(None) };
-    let b = analyse_edited(a, e, target);
-    let mapper = mapper_to(a, &b, edits, rename)?;
+    let b = analyse_edited(a, e, mv, target);
+    let mapper = mapper_to(a, &b, edits, mv, rename)?;
     let fps = paths_of(a);
     // No new errors.
     var eb = 0;
@@ -3351,11 +3395,17 @@ pub fn prepare_rename(sv: *Server, p: *const Json) -> Option<Result<Json, String
     if k < 0 {
         return Some(Ok(Json.Null));
     }
+    let can = sv.renames_files;
     let a = sv.analysis_mut(k);
     let off = a.offset_at(line, col);
     match target_at(a, off) {
         Ok(Some(t)) => {
             let decl = decl_path(a, &t.what);
+            if let What.File(_) = t.what {
+                if !can {
+                    return Some(Err(no_file_renames(t.name[..])));
+                }
+            }
             let j = Obj.new().put("range", lsp_base.range(a, t.span)).put("placeholder", Json.Str(t.name)).done();
             // (And a name declared in a lost document: its rename edits that document. The
             // other documents it would edit are known only to the rename, which refuses them.)
@@ -3372,8 +3422,11 @@ pub fn prepare_rename(sv: *Server, p: *const Json) -> Option<Result<Json, String
 }
 
 /// The file declaring `w`, a name of analysis `a` that isn't local (None for a local, a
-/// label or a lifetime: declared in the document itself).
+/// label or a lifetime: declared in the document itself); a module's own file.
 fn decl_path(a: *const Analysis, w: *const What) -> Option<String> {
+    if let What.File(f) = *w {
+        return Some(format(f));
+    }
     if let What.Def(def) = *w {
         if !is_local(def) {
             let decl = def_span(a, def)?;
@@ -3409,6 +3462,22 @@ fn rename_in(sv: *Server, p: *const Json) -> Result<Json, String> {
     if let What.Lifetime(decl) = *tw {
         return rename_lifetime(sv, &an[0], decl, t.name[..], new[..]);
     }
+    if let What.File(file) = *tw {
+        if !sv.renames_files {
+            return Err(no_file_renames(t.name[..]));
+        }
+        if new != t.name {
+            return match rename_file(sv, file[..], new[..], false)? {
+                Some(j) => Ok(j),
+                None => edits_json(sv, [], None),
+            };
+        }
+    }
+    if let What.Alias(j) = *tw {
+        if new != t.name {
+            return rename_alias(sv, &an[0], j, t.name[..], new[..]);
+        }
+    }
     let label = is_label(&t.what);
     if label && new.len > 0 && new[0] == '\'' {
         new = format(new[1..]);
@@ -3430,6 +3499,7 @@ fn rename_in(sv: *Server, p: *const Json) -> Result<Json, String> {
         What.Def(d) => words(&an[0], d),
         What.Label(_, _) => format("the label `'", t.name, "`"),
         What.Lifetime(_) => format("the lifetime `'", t.name, "`"),
+        What.File(_) | What.Alias(_) => format("the module `", t.name, "`"),
     };
     // The programs to rename in: the document's, or those using the module the definition is in;
     // the target was found in `an[rf]` (the document's own analysis, wherever it is).
@@ -3516,21 +3586,7 @@ fn rename_in(sv: *Server, p: *const Json) -> Result<Json, String> {
     }
     // The program must parse: what doesn't parse isn't searched.
     for i in first..an.len {
-        for k in 0..an[i].src.files.len {
-            if file_builtin(&an[i], k) {
-                continue;
-            }
-            var d = Diags.new();
-            var sy = Syms.new();
-            let toks = lexer.lex(an[i].src.files[k].text[..], an[i].src.files[k].base, &d, &sy);
-            var tree = ast.Ast.new();
-            let _ = parser.parse(toks, &d, &sy, &tree);
-            for e in d.list.iter() {
-                if !e.warning {
-                    return Err(format(lsp_base.last_part(an[i].src.files[k].path[..]), " has a syntax error (", place(&an[i], e.span.lo), ": ", e.msg, "): fix it first, since what doesn't parse can't be searched for the name"));
-                }
-            }
-        }
+        must_parse(&an[i])?;
     }
     let rn = format("renaming ", what, " to `", shown_new, "`");
     var all: [dyn]Edit = [];
@@ -3573,7 +3629,7 @@ fn rename_in(sv: *Server, p: *const Json) -> Result<Json, String> {
                 clash(&an[i], &d, new[..], spans[..])?;
                 kind = def_kind(&d);
             }
-            What.Lifetime(_) => {}
+            _ => {}
         }
         let es = edits_of(&an[i], kind, spans[..], t.name[..], new[..])?;
         for e in es.iter() {
@@ -3605,14 +3661,26 @@ fn rename_in(sv: *Server, p: *const Json) -> Result<Json, String> {
     for i in first..an.len {
         let _ = verify_with(&an[i], all[..], tg[..], rn[..])?;
     }
-    let r = edits_json(sv, all)?;
-    // (The answer itself can't carry a warning. Once for a project: nobody can do much about it.)
+    if let What.Def(d) = *tw {
+        if is_device(d) {
+            if let Some(decl) = decl_path(&an[rf], tw) {
+                device_elsewhere(sv, decl[..], all[..], t.name[..])?;
+            }
+        }
+    }
+    let r = edits_json(sv, all, None)?;
     if let Some(m) = unread {
-        let msg = format(rn, ": ", m, ". A use of it there, if any, isn't changed. (Said once for this project.)");
-        sv.unread_told.push(project);
-        sv.notify("window/showMessage", Obj.new().put("type", json.n(2)).put("message", Json.Str(msg)).done());
+        tell_unread(sv, project, rn[..], m[..]);
     }
     Ok(r)
+}
+
+/// The notice that a search was cut short (`not_read`). (The answer itself can't carry a warning.
+/// Once for a project: nobody can do much about it.)
+fn tell_unread(sv: *Server, project: String, rn: str, m: str) {
+    let msg = format(rn, ": ", m, ". A use of it there, if any, isn't changed. (Said once for this project.)");
+    sv.unread_told.push(project);
+    sv.notify("window/showMessage", Obj.new().put("type", json.n(2)).put("message", Json.Str(msg)).done());
 }
 
 /// What `far_uses` didn't read, said for a notice: why the project's reading stopped (`cut`), or the
@@ -3630,8 +3698,8 @@ fn not_read(cut: Option<String>, part: []const String) -> Option<String> {
 }
 
 /// A rename's edits as a WorkspaceEdit: `changes` by URI, or `documentChanges` with each open
-/// document's version.
-fn edits_json(sv: *Server, all0: [dyn]Edit) -> Result<Json, String> {
+/// document's version; `documentChanges`, with the file's rename last, for a rename that moves `mv`.
+fn edits_json(sv: *Server, all0: [dyn]Edit, mv: Option<Move>) -> Result<Json, String> {
     // No edit of a document whose edit or didOpen was lost: the server's copy (its stale text, or
     // the disk's) is not the client's.
     for e in all0.iter() {
@@ -3690,7 +3758,7 @@ fn edits_json(sv: *Server, all0: [dyn]Edit) -> Result<Json, String> {
             lists.push(v);
         }
     }
-    if sv.doc_changes {
+    if sv.doc_changes || mv.is_some() {
         // Each document with its version (null for a file that isn't open), so the client can
         // refuse edits made for older text.
         var list: [dyn]Json = [];
@@ -3704,6 +3772,22 @@ fn edits_json(sv: *Server, all0: [dyn]Edit) -> Result<Json, String> {
             }
             let td = Obj.new().put("uri", Json.Str(uris[i].clone())).put("version", version).done();
             list.push(Obj.new().put("textDocument", td).put("edits", Json.Arr(take(&lists[i]))).done());
+        }
+        if let Some(m) = mv {
+            // (The edits are of the old name: a client makes the changes in their order.)
+            var from: String = [];
+            for d in open.iter() {
+                if lsp_base.same_file(d.path[..], m.from[..]) {
+                    from = d.uri.clone();
+                    break;
+                }
+            }
+            if from.len == 0 {
+                let (shown, _) = textfmt.lossy(m.from[..]);
+                from = lsp_base.path_to_uri(shown[..]);
+            }
+            let to = format(from[..from.len - lsp_base.last_part(from[..]).len], lsp_base.last_part(m.to[..]));
+            list.push(Obj.new().put("kind", json.s("rename")).put("oldUri", Json.Str(from)).put("newUri", Json.Str(to)).done());
         }
         return Ok(Obj.new().put("documentChanges", Json.Arr(list)).done());
     }
@@ -3728,7 +3812,7 @@ fn rename_lifetime(sv: *Server, doc: *Analysis, decl: Span, old: str, new0: str)
         return Err(format("`'", new, "` isn't a lifetime: a lifetime is `'` and a name (letters, digits and `_`, not starting with a digit)"));
     }
     if new == old {
-        return edits_json(sv, []);
+        return edits_json(sv, [], None);
     }
     if !parses(doc.text()) {
         return Err(format("the document has a syntax error: fix it first, since what doesn't parse can't be searched for the lifetime"));
@@ -3798,7 +3882,7 @@ fn rename_lifetime(sv: *Server, doc: *Analysis, decl: Span, old: str, new0: str)
             }
         }
     }
-    edits_json(sv, all)
+    edits_json(sv, all, None)
 }
 
 fn count_lts(l: *const Lifetimes) -> i64 {

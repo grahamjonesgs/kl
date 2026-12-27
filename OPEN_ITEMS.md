@@ -220,8 +220,12 @@ round it, and Graham's decision.
 
 ## Language server
 
-- **open: what the editor tools don't do**: rename of a module (its file), devices or registers;
-  quick fixes that aren't mechanical; hover on a generic call. History: §4.
+- **open: what the editor tools don't do**: quick fixes that aren't mechanical; hover on a generic
+  call. History: §4.
+- **open: limits of renaming modules and devices**: a file moved to another folder, a folder
+  renamed and several files renamed at once aren't followed (VS Code's explorer; a message says
+  so for files, nothing for a folder); a device's interrupt can't be renamed; `willRenameFiles`
+  isn't cancellable. PLAN §170.
 - **open: LSP projections of the generic-traits work** (hover, completion, rename, signature help
   and some quick fixes on projections; `klc doc` rule listings). Status not confirmed. History:
   §1f.

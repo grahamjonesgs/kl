@@ -1,0 +1,114 @@
+klc-lsp-log 1
+> 257
+{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"processId":null,"rootUri":"file://$REPO/tests/lsp/modren","capabilities":{"workspace":{"workspaceEdit":{"documentChanges":true,"resourceOperations":["rename"]},"fileOperations":{"willRename":true}}}}}
+p
+> 52
+{"jsonrpc":"2.0","method":"initialized","params":{}}
+> 669
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/modren/main.kl","languageId":"kl","version":1,"text":"// The session that renames modules and devices (tests/lsp/sessions/module_rename.log).\nuse geo.shapes;\nuse geo.shapes.{Rect};\nuse util as u;\nuse lamp;\n\nstruct Holder { shapes: i64, r: shapes.Rect }\n\nfn helper(n: i64) -> i64 {\n    u.twice(n)\n}\n\nfn main() {\n    // shapes.Rect stays in a comment.\n    let h = Holder { shapes: 1, r: shapes.Rect { w: 4 } };\n    print(h.shapes, shapes.area(&h.r), Rect { w: helper(1) }.w, \" shapes.x\\n\");\n    lamp.on(3);\n    Lamp.status.ready = false;\n}\n"}}}
+> 252
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/modren/geo/shapes_area.kl","languageId":"kl","version":1,"text":"part of shapes;\n\npub fn area(r: *const Rect) -> i64 {\n    r.w * four()\n}\n"}}}
+> 379
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/modren/lamp.kl","languageId":"kl","version":1,"text":"device Lamp at 0xF009_0000 {\n    reg level : RW u32 @ 0x0;\n    reg status : RW u32 @ 0x8 { ready: bit 0, dim: bit 1 }\n    interrupt done = 1 ack Lamp.status = 2;\n}\n\npub fn on(n: u32) {\n    Lamp.level = n;\n}\n"}}}
+> 172
+{"jsonrpc":"2.0","id":2,"method":"textDocument/prepareRename","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/modren/main.kl"},"position":{"line":1,"character":9}}}
+p
+> 173
+{"jsonrpc":"2.0","id":3,"method":"textDocument/prepareRename","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/modren/main.kl"},"position":{"line":3,"character":12}}}
+p
+> 183
+{"jsonrpc":"2.0","id":4,"method":"textDocument/rename","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/modren/main.kl"},"position":{"line":1,"character":9},"newName":"forms"}}
+p
+> 185
+{"jsonrpc":"2.0","id":5,"method":"textDocument/rename","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/modren/main.kl"},"position":{"line":15,"character":21},"newName":"forms"}}
+p
+> 194
+{"jsonrpc":"2.0","id":6,"method":"textDocument/rename","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/modren/geo/shapes_area.kl"},"position":{"line":0,"character":8},"newName":"forms"}}
+p
+> 184
+{"jsonrpc":"2.0","id":7,"method":"textDocument/rename","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/modren/main.kl"},"position":{"line":3,"character":12},"newName":"util2"}}
+p
+> 183
+{"jsonrpc":"2.0","id":8,"method":"textDocument/rename","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/modren/main.kl"},"position":{"line":9,"character":4},"newName":"util2"}}
+p
+> 183
+{"jsonrpc":"2.0","id":9,"method":"textDocument/rename","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/modren/main.kl"},"position":{"line":3,"character":4},"newName":"maths"}}
+p
+> 184
+{"jsonrpc":"2.0","id":10,"method":"textDocument/rename","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/modren/main.kl"},"position":{"line":1,"character":9},"newName":"while"}}
+p
+> 182
+{"jsonrpc":"2.0","id":11,"method":"textDocument/rename","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/modren/main.kl"},"position":{"line":1,"character":9},"newName":"fmt"}}
+p
+> 182
+{"jsonrpc":"2.0","id":12,"method":"textDocument/rename","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/modren/main.kl"},"position":{"line":1,"character":9},"newName":"a-b"}}
+p
+> 183
+{"jsonrpc":"2.0","id":13,"method":"textDocument/rename","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/modren/main.kl"},"position":{"line":1,"character":9},"newName":"lamp"}}
+p
+> 185
+{"jsonrpc":"2.0","id":14,"method":"textDocument/rename","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/modren/main.kl"},"position":{"line":1,"character":9},"newName":"helper"}}
+p
+> 190
+{"jsonrpc":"2.0","id":15,"method":"textDocument/rename","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/modren/main.kl"},"position":{"line":1,"character":9},"newName":"shapes_area"}}
+p
+> 180
+{"jsonrpc":"2.0","id":16,"method":"textDocument/rename","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/modren/main.kl"},"position":{"line":1,"character":9},"newName":"h"}}
+p
+> 182
+{"jsonrpc":"2.0","id":17,"method":"textDocument/rename","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/modren/main.kl"},"position":{"line":3,"character":4},"newName":"geo"}}
+p
+> 183
+{"jsonrpc":"2.0","id":18,"method":"textDocument/rename","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/modren/main.kl"},"position":{"line":3,"character":4},"newName":"lamp"}}
+p
+> 194
+{"jsonrpc":"2.0","id":19,"method":"workspace/willRenameFiles","params":{"files":[{"oldUri":"file://$REPO/tests/lsp/modren/geo/shapes.kl","newUri":"file://$REPO/tests/lsp/modren/geo/forms.kl"}]}}
+p
+> 205
+{"jsonrpc":"2.0","id":20,"method":"workspace/willRenameFiles","params":{"files":[{"oldUri":"file://$REPO/tests/lsp/modren/geo/shapes_area.kl","newUri":"file://$REPO/tests/lsp/modren/geo/shapes_size.kl"}]}}
+p
+> 182
+{"jsonrpc":"2.0","id":21,"method":"workspace/willRenameFiles","params":{"files":[{"oldUri":"file://$REPO/tests/lsp/modren/main.kl","newUri":"file://$REPO/tests/lsp/modren/app.kl"}]}}
+p
+> 182
+{"jsonrpc":"2.0","id":22,"method":"workspace/willRenameFiles","params":{"files":[{"oldUri":"file://$REPO/tests/lsp/modren/util.kl","newUri":"file://$REPO/tests/lsp/modren/fmt.kl"}]}}
+p
+> 187
+{"jsonrpc":"2.0","id":23,"method":"workspace/willRenameFiles","params":{"files":[{"oldUri":"file://$REPO/tests/lsp/modren/util.kl","newUri":"file://$REPO/tests/lsp/modren/geo/util.kl"}]}}
+p
+> 277
+{"jsonrpc":"2.0","id":24,"method":"workspace/willRenameFiles","params":{"files":[{"oldUri":"file://$REPO/tests/lsp/modren/util.kl","newUri":"file://$REPO/tests/lsp/modren/a.kl"},{"oldUri":"file://$REPO/tests/lsp/modren/lamp.kl","newUri":"file://$REPO/tests/lsp/modren/b.kl"}]}}
+p
+> 184
+{"jsonrpc":"2.0","id":25,"method":"textDocument/rename","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/modren/lamp.kl"},"position":{"line":0,"character":7},"newName":"Light"}}
+p
+> 185
+{"jsonrpc":"2.0","id":26,"method":"textDocument/rename","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/modren/main.kl"},"position":{"line":17,"character":4},"newName":"Light"}}
+p
+> 183
+{"jsonrpc":"2.0","id":27,"method":"textDocument/rename","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/modren/lamp.kl"},"position":{"line":1,"character":8},"newName":"glow"}}
+p
+> 184
+{"jsonrpc":"2.0","id":28,"method":"textDocument/rename","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/modren/lamp.kl"},"position":{"line":2,"character":8},"newName":"state"}}
+p
+> 183
+{"jsonrpc":"2.0","id":29,"method":"textDocument/rename","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/modren/main.kl"},"position":{"line":17,"character":16},"newName":"up"}}
+p
+> 185
+{"jsonrpc":"2.0","id":30,"method":"textDocument/rename","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/modren/lamp.kl"},"position":{"line":1,"character":8},"newName":"status"}}
+p
+> 183
+{"jsonrpc":"2.0","id":31,"method":"textDocument/rename","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/modren/lamp.kl"},"position":{"line":1,"character":8},"newName":"done"}}
+p
+> 183
+{"jsonrpc":"2.0","id":32,"method":"textDocument/rename","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/modren/lamp.kl"},"position":{"line":2,"character":32},"newName":"dim"}}
+p
+> 184
+{"jsonrpc":"2.0","id":33,"method":"textDocument/rename","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/modren/lamp.kl"},"position":{"line":0,"character":7},"newName":"Board"}}
+p
+> 185
+{"jsonrpc":"2.0","id":34,"method":"textDocument/rename","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/modren/lamp.kl"},"position":{"line":0,"character":7},"newName":"helper"}}
+p
+> 174
+{"jsonrpc":"2.0","id":35,"method":"textDocument/prepareRename","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/modren/lamp.kl"},"position":{"line":3,"character":14}}}
+p

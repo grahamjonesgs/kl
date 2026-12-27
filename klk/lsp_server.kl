@@ -145,6 +145,8 @@ pub struct Server {
     pub roots: [dyn]String,
     /// The client takes a WorkspaceEdit's `documentChanges` (rename answers so).
     pub doc_changes: bool,
+    /// The client can rename a file as part of a WorkspaceEdit (`resourceOperations` has `rename`).
+    pub renames_files: bool,
     pub faults: Faults,
     /// The supervisor's control descriptor (-1: not under a supervisor).
     pub ctl: i64,
@@ -550,7 +552,7 @@ impl Server {
                 lsp_log.PROBES.specs.push(s.n);
             }
         }
-        Server { log: Log.from_env(), docs: [], target: format(editor_target(build.host_known())), shutdown: false, roots: [], doc_changes: false, faults: faults, ctl: ctl, replaying: false, restoring: false, poisoned: [], nocache: env_on("KLK_LSP_NOCACHE"), gen: 0, cachecheck: env_on("KLK_LSP_CACHECHECK"), checking: false, lost: [], lost_open: [], capturing: false, captured: [], slow: [], publishing: false, abandoned: false, stats: env_on("KLK_LSP_STATS"), unread_told: [] }
+        Server { log: Log.from_env(), docs: [], target: format(editor_target(build.host_known())), shutdown: false, roots: [], doc_changes: false, renames_files: false, faults: faults, ctl: ctl, replaying: false, restoring: false, poisoned: [], nocache: env_on("KLK_LSP_NOCACHE"), gen: 0, cachecheck: env_on("KLK_LSP_CACHECHECK"), checking: false, lost: [], lost_open: [], capturing: false, captured: [], slow: [], publishing: false, abandoned: false, stats: env_on("KLK_LSP_STATS"), unread_told: [] }
     }
 
     /// Tells the supervisor `line` (a worker's control line; nothing alone, or while replaying

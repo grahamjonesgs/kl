@@ -1,0 +1,9 @@
+use super.util;
+
+part shapes_area;
+
+pub struct Rect { pub w: i64 }
+
+fn four() -> i64 {
+    util.twice(2)
+}

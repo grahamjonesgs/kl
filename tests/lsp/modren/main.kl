@@ -1,0 +1,19 @@
+// The session that renames modules and devices (tests/lsp/sessions/module_rename.log).
+use geo.shapes;
+use geo.shapes.{Rect};
+use util as u;
+use lamp;
+
+struct Holder { shapes: i64, r: shapes.Rect }
+
+fn helper(n: i64) -> i64 {
+    u.twice(n)
+}
+
+fn main() {
+    // shapes.Rect stays in a comment.
+    let h = Holder { shapes: 1, r: shapes.Rect { w: 4 } };
+    print(h.shapes, shapes.area(&h.r), Rect { w: helper(1) }.w, " shapes.x\n");
+    lamp.on(3);
+    Lamp.status.ready = false;
+}

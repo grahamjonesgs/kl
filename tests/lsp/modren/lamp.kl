@@ -1,0 +1,9 @@
+device Lamp at 0xF009_0000 {
+    reg level : RW u32 @ 0x0;
+    reg status : RW u32 @ 0x8 { ready: bit 0, dim: bit 1 }
+    interrupt done = 1 ack Lamp.status = 2;
+}
+
+pub fn on(n: u32) {
+    Lamp.level = n;
+}

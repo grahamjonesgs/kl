@@ -12,6 +12,9 @@ use super::KLC;
 /// Milestone W's review (agent c): the language server on trait code.
 mod traits_review_c;
 
+/// Renaming modules, devices and registers (SELF_HOSTING_PLAN §170).
+pub mod rename_mod;
+
 /// The Rust klc's lsp_tests.rs (at the git tag seed-1), ported (h2): `lsp unit: <test>`.
 pub mod unit;
 
@@ -1709,7 +1712,7 @@ fn rename(s: &mut Session) -> Result<(), String> {
     refused(s, 220, "a built-in", &muri, at_("print(count", 1), "show", &["`print` is built into Kl"])?;
     refused(s, 221, "an extern fn", &muri, at_("abs(-2)", 1), "absolute", &["`abs` is an `extern fn`", "C function's symbol"])?;
     refused(s, 222, "main", &muri, at_("fn main", 4), "start", &["`main` is where the program starts"])?;
-    refused(s, 223, "a module", &muri, at_("util.quad", 1), "tools", &["`util` is a module", "renaming a module isn't supported"])?;
+    refused(s, 223, "a module", &muri, at_("util.quad", 1), "tools", &["renaming `util` renames its file, util.kl", "this editor doesn't say that it can do that"])?;
     refused(s, 224, "not a name", &muri, at_("count = total", 1), "2x", &["`2x` isn't a name"])?;
     refused(s, 225, "a keyword", &muri, at_("count = total", 1), "while", &["`while` is a keyword or a built-in name"])?;
     refused(s, 226, "a built-in name", &muri, at_("count = total", 1), "String", &["`String` is a keyword or a built-in name"])?;
@@ -1736,7 +1739,8 @@ fn rename(s: &mut Session) -> Result<(), String> {
     refused(s, 241, "klc's library", &ouri2, at1("parse_int", 1), "parse", &["`parse_int` is part of klc's library (lib/text.kl)"])?;
     refused(s, 242, "a register", &ouri2, at1("leds", 1), "lights", &["is a device or register of klc's library (lib/board.kl"])?;
     refused(s, 243, "a device", &ouri2, at1("Board.leds", 1), "Card", &["is a device or register of klc's library"])?;
-    refused(s, 238, "the program's own device", &ouri2, at1("Lamp.level = 2", 1), "Light", &["renaming devices and registers isn't supported"])?;
+    let e = result(s.request(238, "textDocument/rename", &rename_at(&ouri2, at1("Lamp.level = 2", 1), "Light")))?;
+    has("rename of the program's own device", &apply_edits(&e, &ouri2, one), &["device Light at", "    Light.level = 2;"])?;
     refused(s, 244, "self", &ouri2, at1("self.x", 1), "me", &["`self` is a method's receiver"])?;
     refused(s, 245, "Self", &ouri2, at1("Self { x", 1), "Me", &["`Self` names the type of its `impl` block"])?;
     refused(s, 246, "an export fn", &ouri2, at1("kl_tick(1)", 1), "tick", &["`kl_tick` is an `export fn`", "C calls it by this name"])?;

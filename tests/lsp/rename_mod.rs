@@ -1,0 +1,380 @@
+//! Renaming a module, a part, an `as` name, a device, a register and a register's field (F2, and
+//! `workspace/willRenameFiles`; SELF_HOSTING_PLAN §170). Each case is a project written to a
+//! directory of its own: the answer's edits must be exactly those said, or the refusal's message; then
+//! they are made on the disk, with the file's rename, and each program must check and print what it
+//! did before (a device's: give the same IR).
+
+use super::*;
+use std::path::Path;
+
+type Files = &'static [(&'static str, &'static str)];
+/// The files changed, each with what is replaced in it (all of it).
+type Changes = &'static [(&'static str, &'static [(&'static str, &'static str)])];
+
+enum Want {
+    /// The changes, and the file renamed (from, to).
+    Done(Changes, Option<(&'static str, &'static str)>),
+    /// Refused with a message that has this.
+    Refused(&'static str),
+    /// `willRenameFiles`: null, with a notice that has this ("": without one).
+    Null(&'static str),
+}
+use Want::*;
+
+struct Case {
+    what: &'static str,
+    files: Files,
+    /// The file asked in, and the text and the occurrence of it whose start plus `d` is the cursor;
+    /// `willRenameFiles`: the file, and "" .
+    at: (&'static str, &'static str, usize, usize),
+    new: &'static str,
+    want: Want,
+}
+
+/// `caps`: the client's `workspace` capabilities.
+const FULL: &str = r#"{"workspaceEdit":{"documentChanges":true,"resourceOperations":["create","rename","delete"]},"fileOperations":{"willRename":true}}"#;
+
+fn write(base: &Path, p: &str, t: &str) -> Result<(), String> {
+    let f = base.join(p);
+    std::fs::create_dir_all(f.parent().unwrap()).and_then(|()| std::fs::write(&f, t)).map_err(|e| e.to_string())
+}
+
+/// What the program prints (its status and errors too).
+fn output(base: &Path, p: &str) -> String {
+    let o = Command::new(KLC).arg("run").arg(p).current_dir(base).output().expect("can't run klc");
+    format!("{:?}\n{}{}", o.status.code(), String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr))
+}
+
+/// The program's IR for the bare board.
+fn ir(base: &Path, p: &str) -> String {
+    let o = Command::new(KLC).args(["build", "--target", "klausscpu-none", "--emit-ll", p, "-o", "-"]).current_dir(base).output().expect("can't run klc");
+    format!("{:?}\n{}{}", o.status.code(), String::from_utf8_lossy(&o.stderr), String::from_utf8_lossy(&o.stdout))
+}
+
+/// The edits of `documentChanges` for `uri`, as `apply_edits` takes them.
+fn changed(edit: &Json, uri: &str, text: &str) -> String {
+    let mut out = text.to_string();
+    for dc in edit.get("documentChanges").arr() {
+        if dc.get("textDocument").get("uri").str() == Some(uri) {
+            let list = dc.get("edits").to_string();
+            let one = Json::parse(&format!(r#"{{"changes":{{{}:{list}}}}}"#, q(uri))).unwrap();
+            out = apply_edits(&one, uri, &out);
+        }
+    }
+    out
+}
+
+fn run(i: usize, tag: &str, c: &Case) -> Result<(), String> {
+    let base = std::env::temp_dir().join(format!("kl-lsp-{tag}-{}-{i}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    std::fs::create_dir_all(base.join(".git")).map_err(|e| e.to_string())?;
+    for (p, t) in c.files {
+        write(&base, p, t)?;
+    }
+    let device = tag == "device";
+    let programs: Vec<&str> = c.files.iter().filter(|f| f.1.contains("fn main")).map(|f| f.0).collect();
+    let look = |p: &str| if device { ir(&base, p) } else { output(&base, p) };
+    let root = format!("file://{}", base.display());
+    let mut s = Session::start();
+    let r = (|| {
+        s.request(1, "initialize", &format!(r#"{{"processId":null,"capabilities":{{"workspace":{FULL}}},"rootUri":{}}}"#, q(&root)))?;
+        s.notify("initialized", "{}");
+        let (in_, pat, nth, d) = c.at;
+        let u = format!("{root}/{in_}");
+        let got = if pat.is_empty() {
+            let new = format!("{root}/{}", c.new);
+            result(s.request(2, "workspace/willRenameFiles", &format!(r#"{{"files":[{{"oldUri":{},"newUri":{}}}]}}"#, q(&u), q(&new))))
+        } else {
+            let text = c.files.iter().find(|f| f.0 == in_).unwrap().1;
+            open(&mut s, &u, text);
+            let p = pos(text, pat, nth, d);
+            match result(s.request(3, "textDocument/prepareRename", &at(&u, p))) {
+                Ok(j) if j.is_null() => return Err("prepareRename: null".into()),
+                Err(e) if !matches!(c.want, Refused(_)) => return Err(format!("prepareRename: {e}")),
+                _ => {}
+            }
+            result(s.request(2, "textDocument/rename", &rename_at(&u, p, c.new)))
+        };
+        let said: String = s.notes.iter().filter(|m| m.contains("window/showMessage")).cloned().collect();
+        let (changes, moved) = match (&c.want, got) {
+            (Done(ch, mv), Ok(j)) => {
+                for (p, t) in c.files {
+                    let mut to = t.to_string();
+                    for (_, rs) in ch.iter().filter(|x| x.0 == *p) {
+                        for (a, b) in *rs {
+                            if !to.contains(a) {
+                                return Err(format!("the test's `{a}` isn't in {p}"));
+                            }
+                            to = to.replace(a, b);
+                        }
+                    }
+                    let new = changed(&j, &format!("{root}/{p}"), t);
+                    if new != to {
+                        return Err(format!("{p} is\n{new}\nnot\n{to}"));
+                    }
+                }
+                let last = j.get("documentChanges").arr().last().cloned().unwrap_or(Json::Null);
+                let mv_got = (last.get("kind").str() == Some("rename")).then(|| (last.get("oldUri").str().unwrap_or("").to_string(), last.get("newUri").str().unwrap_or("").to_string()));
+                let mv_want = if pat.is_empty() { None } else { mv.map(|(a, b)| (format!("{root}/{a}"), format!("{root}/{b}"))) };
+                if mv_got != mv_want {
+                    return Err(format!("the file renamed: {mv_got:?}, not {mv_want:?}"));
+                }
+                (j, *mv)
+            }
+            (Refused(m), Err(e)) => return has("the refusal", &e, &[m]),
+            (Null(m), Ok(j)) if j.is_null() => return if m.is_empty() && !said.is_empty() { Err(format!("a notice: {said}")) } else { has("the notice", &said, &[m]) },
+            (_, Ok(j)) => return Err(format!("answered {j}\n{said}")),
+            (_, Err(e)) => return Err(format!("refused: {e}")),
+        };
+        let before: Vec<String> = programs.iter().map(|p| look(p)).collect();
+        for (p, t) in c.files {
+            write(&base, p, &changed(&changes, &format!("{root}/{p}"), t))?;
+        }
+        if let Some((a, b)) = moved {
+            std::fs::rename(base.join(a), base.join(b)).map_err(|e| e.to_string())?;
+        }
+        for (p, was) in programs.iter().zip(before) {
+            let mended = c.what == "a file with a library's name";
+            if mended == was.starts_with("Some(0)") {
+                return Err(format!("{p} before: {was}"));
+            }
+            let p = match moved {
+                Some((a, b)) if a == *p => b,
+                _ => p,
+            };
+            let now = look(p);
+            if if mended { !now.starts_with("Some(0)") } else { now != was } {
+                return Err(format!("{p} gives\n{now}\nnot\n{was}"));
+            }
+        }
+        Ok(())
+    })();
+    let _ = s.child.kill();
+    let _ = s.child.wait();
+    let _ = std::fs::remove_dir_all(&base);
+    r.map_err(|e| format!("{}: {e}", c.what))
+}
+
+fn all(tag: &str, cases: &[Case]) -> Result<(), String> {
+    let bad: Vec<String> = cases.iter().enumerate().filter_map(|(i, c)| run(i, tag, c).err()).collect();
+    if bad.is_empty() { Ok(()) } else { Err(bad.join("\n\n")) }
+}
+
+const SHAPES: &str = "// The module shapes: `shapes.Rect`.\nuse super.util;\n\npub struct Rect { pub w: i64 }\n\npub enum Kind { Big, Small }\n\npub trait Area {\n    fn area(self) -> i64;\n}\n\nimpl Area for Rect {\n    fn area(self) -> i64 {\n        util.twice(self.w)\n    }\n}\n\npub fn kind(r: *const Rect) -> Kind {\n    if r.w > 3 { Kind.Big } else { Kind.Small }\n}\n";
+const MAIN: &str = "use geo.shapes;\nuse geo.shapes.{Rect};\nuse util;\n\nstruct Holder { shapes: i64, r: shapes.Rect }\n\nimpl shapes.Area for Holder {\n    fn area(self) -> i64 {\n        self.shapes + self.r.area()\n    }\n}\n\nfn show<T: shapes.Area>(x: *const T) -> i64 {\n    x.area()\n}\n\nfn main() {\n    // shapes.Rect, in a comment\n    let h = Holder { shapes: 1, r: shapes.Rect { w: 4 } };\n    let k = match shapes.kind(&h.r) {\n        shapes.Kind.Big => \"shapes.Big\",\n        shapes.Kind.Small => \"small\",\n    };\n    print(h.shapes, \" \", show(&h), \" \", k, \" \", util.twice(Rect { w: 1 }.w), \"\\n\");\n}\n";
+/// A program with folders: `shapes` by its name, by `super`, by `as`, and a namesake.
+const FOLDERS: Files = &[
+    ("main.kl", MAIN),
+    ("util.kl", "pub fn twice(n: i64) -> i64 {\n    2 * n\n}\n"),
+    ("geo/shapes.kl", SHAPES),
+    ("t/one.kl", "use super.geo.shapes as sh;\nuse super.util;\n\nfn main() {\n    let r = sh.Rect { w: util.twice(1) };\n    match sh.kind(&r) {\n        sh.Kind.Big => print(\"big\\n\"),\n        sh.Kind.Small => print(\"small\\n\"),\n    }\n}\n"),
+    ("t/mod.kl", "use super.geo.shapes;\n\npub fn w(r: *const shapes.Rect) -> i64 {\n    r.w\n}\n"),
+    ("net/shapes.kl", "pub fn hello() -> str {\n    \"a net\"\n}\n"),
+    ("net/main.kl", "use shapes;\n\nfn main() {\n    print(shapes.hello(), \"\\n\");\n}\n"),
+];
+const TO_FORMS: Changes = &[
+    ("main.kl", &[
+        ("use geo.shapes", "use geo.forms"),
+        ("r: shapes.Rect", "r: forms.Rect"),
+        ("impl shapes.Area", "impl forms.Area"),
+        ("T: shapes.Area", "T: forms.Area"),
+        ("match shapes.kind", "match forms.kind"),
+        ("        shapes.Kind", "        forms.Kind"),
+    ]),
+    ("t/one.kl", &[("use super.geo.shapes as sh", "use super.geo.forms as sh")]),
+    ("t/mod.kl", &[("use super.geo.shapes", "use super.geo.forms"), ("const shapes.Rect", "const forms.Rect")]),
+];
+const MOVED: Option<(&str, &str)> = Some(("geo/shapes.kl", "geo/forms.kl"));
+const PARTS: Files = &[
+    ("main.kl", "use calc;\n\nfn main() {\n    print(calc.add(1, 2), \" \", calc.sub(5, 1), \"\\n\");\n}\n"),
+    ("calc.kl", "part calc_sub;\npart calc_more;\n\npub fn add(a: i64, b: i64) -> i64 {\n    a + b + zero()\n}\n"),
+    ("calc_sub.kl", "part of calc;\n\npub fn sub(a: i64, b: i64) -> i64 {\n    add(a, -b)\n}\n"),
+    ("calc_more.kl", "part of calc;\n\nfn zero() -> i64 {\n    0\n}\n"),
+];
+const TO_SUMS: Changes = &[
+    ("main.kl", &[("use calc;", "use sums;"), ("calc.add", "sums.add"), ("calc.sub", "sums.sub")]),
+    ("calc_sub.kl", &[("part of calc;", "part of sums;")]),
+    ("calc_more.kl", &[("part of calc;", "part of sums;")]),
+];
+
+/// F2 on a module, a part and an `as` name.
+pub fn files() -> Result<(), String> {
+    const CLASH: Files = &[
+        ("main.kl", "use util;\nuse text;\nuse other.{thing};\n\nstruct Box2 { n: i64 }\n\nfn helper(count: i64) -> i64 {\n    count\n}\n\nfn main() {\n    let total = helper(1);\n    print(util.one(), total, thing(), Box2 { n: 1 }.n, text.parse_int(\"1\"));\n}\n"),
+        ("util.kl", "pub fn one() -> i64 {\n    1\n}\n"),
+        ("other.kl", "pub fn thing() -> i64 {\n    2\n}\n"),
+        ("free.kl", "use util as u;\n\nfn main() {\n    let one = u.one();\n    print(one);\n}\n"),
+    ];
+    const WAITS: Files = &[
+        ("util.kl", "pub fn one() -> i64 {\n    1\n}\n"),
+        ("main.kl", "use util;\n\nfn main() {\n    print(util.one());\n}\n"),
+        ("b.kl", "use later;\n\nfn main() {}\n"),
+    ];
+    const BROKEN: Files = &[
+        ("util.kl", "pub fn one() -> i64 {\n    1\n}\n"),
+        ("main.kl", "use util;\n\nfn main() {\n    print(util.one(;\n}\n"),
+    ];
+    const LIB: Files = &[
+        ("uart.kl", "pub fn one() -> i64 {\n    1\n}\n"),
+        ("a/main.kl", "use super.uart;\n\nfn main() {\n    print(uart.one(), \"\\n\");\n}\n"),
+    ];
+    const USED_IN_PART: Files = &[
+        ("util.kl", "pub fn one() -> i64 {\n    1\n}\n"),
+        ("lot.kl", "use util;\n\npart lot_more;\n"),
+        ("lot_more.kl", "part of lot;\n\npub fn two() -> i64 {\n    let extra = util.one();\n    extra + 1\n}\n"),
+        ("main.kl", "use lot as b;\n\nfn main() {\n    print(b.two(), \"\\n\");\n}\n"),
+    ];
+    let at = |f, p, d| (f, p, 0, d);
+    all("module", &[
+        Case { what: "from its `use`", files: FOLDERS, at: at("main.kl", "geo.shapes", 5), new: "forms", want: Done(TO_FORMS, MOVED) },
+        Case { what: "from a name before a dot", files: FOLDERS, at: at("main.kl", "shapes.kind", 1), new: "forms", want: Done(TO_FORMS, MOVED) },
+        Case { what: "from a type", files: FOLDERS, at: at("t/mod.kl", "shapes.Rect", 0), new: "forms", want: Done(TO_FORMS, MOVED) },
+        Case { what: "from a `use` with `as`", files: FOLDERS, at: at("t/one.kl", "geo.shapes", 6), new: "forms", want: Done(TO_FORMS, MOVED) },
+        Case { what: "from a `use` with a list", files: FOLDERS, at: at("main.kl", "shapes.{Rect}", 2), new: "forms", want: Done(TO_FORMS, MOVED) },
+        Case { what: "a namesake", files: FOLDERS, at: at("net/main.kl", "shapes;", 0), new: "forms", want: Done(&[("net/main.kl", &[("shapes", "forms")])], Some(("net/shapes.kl", "net/forms.kl"))) },
+        Case { what: "used by `super` and beside", files: FOLDERS, at: at("geo/shapes.kl", "util.twice", 1), new: "maths", want: Done(&[
+            ("main.kl", &[("use util", "use maths"), ("util.twice", "maths.twice")]),
+            ("geo/shapes.kl", &[("super.util", "super.maths"), ("util.twice", "maths.twice")]),
+            ("t/one.kl", &[("super.util", "super.maths"), ("util.twice", "maths.twice")]),
+        ], Some(("util.kl", "maths.kl"))) },
+        Case { what: "an `as` name", files: FOLDERS, at: at("t/one.kl", "as sh", 3), new: "geom", want: Done(&[("t/one.kl", &[("as sh", "as geom"), (" sh.", " geom.")])], None) },
+        Case { what: "an `as` name from a use", files: FOLDERS, at: at("t/one.kl", "sh.Rect", 1), new: "geom", want: Done(&[("t/one.kl", &[("as sh", "as geom"), (" sh.", " geom.")])], None) },
+        Case { what: "a module with parts", files: PARTS, at: at("main.kl", "calc", 0), new: "sums", want: Done(TO_SUMS, Some(("calc.kl", "sums.kl"))) },
+        Case { what: "from `part of`", files: PARTS, at: at("calc_sub.kl", "calc", 0), new: "sums", want: Done(TO_SUMS, Some(("calc.kl", "sums.kl"))) },
+        Case { what: "a part", files: PARTS, at: at("calc.kl", "calc_sub", 0), new: "calc_minus", want: Done(&[("calc.kl", &[("part calc_sub", "part calc_minus")])], Some(("calc_sub.kl", "calc_minus.kl"))) },
+        Case { what: "a library's name, given up", files: LIB, at: at("a/main.kl", "uart", 0), new: "serial", want: Done(&[("a/main.kl", &[("uart", "serial")])], Some(("uart.kl", "serial.kl"))) },
+        Case { what: "a file with a library's name", files: &[("uart.kl", "pub fn one() -> i64 {\n    1\n}\n"), ("main.kl", "use uart;\n\nfn main() {\n    print(uart.one(), \"\\n\");\n}\n")], at: at("main.kl", "uart", 0), new: "serial", want: Done(&[("main.kl", &[("uart", "serial")])], Some(("uart.kl", "serial.kl"))) },
+        Case { what: "from a part of a module that uses it", files: USED_IN_PART, at: at("lot_more.kl", "util.one", 1), new: "tools", want: Done(&[
+            ("lot.kl", &[("use util", "use tools")]),
+            ("lot_more.kl", &[("util.one", "tools.one")]),
+        ], Some(("util.kl", "tools.kl"))) },
+        Case { what: "a name that a part of a module that uses it has", files: USED_IN_PART, at: at("lot.kl", "util", 0), new: "extra", want: Refused("lot_more.kl has a local variable `extra`") },
+        // Refusals.
+        Case { what: "a file there", files: CLASH, at: at("main.kl", "util", 0), new: "other", want: Refused("there is a file other.kl beside it already") },
+        Case { what: "a library's name", files: CLASH, at: at("main.kl", "util", 0), new: "fmt", want: Refused("klc has a library `fmt`") },
+        Case { what: "a keyword", files: CLASH, at: at("main.kl", "util", 0), new: "while", want: Refused("`while` is a keyword or a built-in name") },
+        Case { what: "`super`", files: CLASH, at: at("main.kl", "util", 0), new: "super", want: Refused("`super` is a keyword") },
+        Case { what: "a bound's name", files: CLASH, at: at("main.kl", "util", 0), new: "Ord", want: Refused("`Ord` is a keyword or a built-in name") },
+        Case { what: "not a name", files: CLASH, at: at("main.kl", "util", 0), new: "my-util", want: Refused("`my-util` isn't a name a module can have") },
+        Case { what: "a path", files: CLASH, at: at("main.kl", "util", 0), new: "geo.util", want: Refused("`geo.util` isn't a name a module can have") },
+        Case { what: "a function's name", files: CLASH, at: at("main.kl", "util", 0), new: "helper", want: Refused("in main.kl, `helper` already names the function `helper`") },
+        Case { what: "a type's name", files: CLASH, at: at("main.kl", "util", 0), new: "Box2", want: Refused("`Box2` already names the struct `Box2`") },
+        Case { what: "a name brought in", files: CLASH, at: at("main.kl", "util", 0), new: "thing", want: Refused("`other.thing`, brought in as `thing`") },
+        Case { what: "a local's name", files: CLASH, at: at("main.kl", "util", 0), new: "total", want: Refused("main.kl has a local variable `total`") },
+        Case { what: "a parameter's name", files: CLASH, at: at("main.kl", "util", 0), new: "count", want: Refused("main.kl has a parameter `count`") },
+        Case { what: "a library", files: CLASH, at: at("main.kl", "text.parse", 0), new: "txt", want: Refused("`text` is one of klc's libraries") },
+        Case { what: "an `as` name that a local has", files: CLASH, at: at("free.kl", "as u", 3), new: "one", want: Refused("free.kl has a local variable `one`") },
+        Case { what: "a `use` that waits for the name", files: WAITS, at: at("main.kl", "util", 0), new: "later", want: Refused("b.kl names a module `later` already") },
+        Case { what: "a program that doesn't parse", files: BROKEN, at: at("main.kl", "util", 0), new: "tools", want: Refused("main.kl has a syntax error") },
+    ])
+}
+
+/// The file renamed in the editor's explorer.
+pub fn explorer() -> Result<(), String> {
+    const QUIET: Files = &[("alone.kl", "pub fn one() -> i64 {\n    1\n}\n"), ("notes.txt", "")];
+    let at = |f| (f, "", 0, 0);
+    all("explorer", &[
+        Case { what: "a module", files: FOLDERS, at: at("geo/shapes.kl"), new: "geo/forms.kl", want: Done(TO_FORMS, MOVED) },
+        Case { what: "a module with parts", files: PARTS, at: at("calc.kl"), new: "sums.kl", want: Done(TO_SUMS, Some(("calc.kl", "sums.kl"))) },
+        Case { what: "a part", files: PARTS, at: at("calc_sub.kl"), new: "calc_minus.kl", want: Done(&[("calc.kl", &[("part calc_sub", "part calc_minus")])], Some(("calc_sub.kl", "calc_minus.kl"))) },
+        Case { what: "a program", files: PARTS, at: at("main.kl"), new: "app-1.kl", want: Null("") },
+        Case { what: "a module nothing uses", files: QUIET, at: at("alone.kl"), new: "fmt.kl", want: Null("") },
+        Case { what: "another file", files: QUIET, at: at("notes.txt"), new: "n.txt", want: Null("") },
+        Case { what: "a clash", files: FOLDERS, at: at("util.kl"), new: "fmt.kl", want: Null("the `use`s of util.kl weren't changed: can't rename the module `util` to `fmt`: klc has a library `fmt`") },
+        Case { what: "a move", files: FOLDERS, at: at("util.kl"), new: "geo/util.kl", want: Null("only for a new name in the same folder, not for a move") },
+        Case { what: "not a .kl file any more", files: FOLDERS, at: at("util.kl"), new: "util.old", want: Null("the `use`s of util.kl weren't changed") },
+    ])
+}
+
+const DEV: &str = "enum Mode: u8 { Off = 0, On = 1 }\n\ndevice Lamp at 0xF0090000 {\n    reg level : RW u32 @ 0x0;\n    reg status : RW u32 @ 0x8 {\n        ready: bit 0,\n        mode: bits 1..1 as Mode,\n    }\n    interrupt done = 1 ack Lamp.status = 2;\n}\n\ndevice Fan at 0xF00A0000 {\n    reg level : RW u32 @ 0x0;\n}\n";
+
+/// Devices, registers and their fields.
+pub fn devices() -> Result<(), String> {
+    const D: Files = &[
+        ("dev.kl", DEV),
+        ("lib.kl", "pub fn high() -> bool {\n    Lamp.level > 3\n}\n"),
+        ("main.kl", "use dev;\nuse lib;\nuse board;\n\nfn helper() {}\n\nfn dim(n: u32) {\n    Lamp.level = n;\n    Fan.level = Lamp.level;\n}\n\ninterrupt Lamp.done {\n    Lamp.level = 0;\n}\n\nfn main() {\n    let light: u32 = 1;\n    dim(light);\n    helper();\n    if Lamp.status.ready && lib.high() {\n        Lamp.status.ready = false;\n        wait until Lamp.level == 0;\n    }\n}\n"),
+    ];
+    // (lib.kl, used by a program with a Lamp of its own.)
+    const TWO: Files = &[
+        ("dev.kl", DEV),
+        ("lib.kl", "pub fn high() -> bool {\n    Lamp.level > 3\n}\n"),
+        ("main.kl", "use dev;\nuse lib;\n\nfn main() {\n    print(lib.high());\n}\n"),
+        ("other.kl", "use lib;\n\ndevice Lamp at 0xF00B0000 {\n    reg level : RW u32 @ 0x0;\n}\n\nfn main() {\n    print(lib.high());\n}\n"),
+    ];
+    let at = |f, p, d| (f, p, 0, d);
+    const LIGHT: Changes = &[("dev.kl", &[("Lamp", "Light")]), ("lib.kl", &[("Lamp", "Light")]), ("main.kl", &[("Lamp", "Light")])];
+    const STATE: Changes = &[("dev.kl", &[("status", "state")]), ("main.kl", &[("status", "state")])];
+    all("device", &[
+        Case { what: "a device", files: D, at: at("dev.kl", "Lamp", 0), new: "Light", want: Done(LIGHT, None) },
+        Case { what: "from a use", files: D, at: at("main.kl", "Lamp.level", 1), new: "Light", want: Done(LIGHT, None) },
+        Case { what: "a register", files: D, at: at("dev.kl", "level", 0), new: "glow", want: Done(&[("dev.kl", &[("level : RW u32 @ 0x0;\n    reg status", "glow : RW u32 @ 0x0;\n    reg status")]), ("lib.kl", &[("level", "glow")]), ("main.kl", &[("Lamp.level", "Lamp.glow")])], None) },
+        Case { what: "a register an `ack` names", files: D, at: at("main.kl", "status", 0), new: "state", want: Done(STATE, None) },
+        Case { what: "a field", files: D, at: at("main.kl", "ready", 0), new: "up", want: Done(&[("dev.kl", &[("ready", "up")]), ("main.kl", &[("ready", "up")])], None) },
+        Case { what: "a register's clash", files: D, at: at("dev.kl", "level", 0), new: "status", want: Refused("device `Lamp` already has a register `status`") },
+        Case { what: "an interrupt's name", files: D, at: at("dev.kl", "level", 0), new: "done", want: Refused("device `Lamp` already has an interrupt `done`") },
+        Case { what: "a field's clash", files: D, at: at("dev.kl", "ready", 0), new: "mode", want: Refused("register `Lamp.status` already has a field `mode`") },
+        Case { what: "another device", files: D, at: at("dev.kl", "Lamp", 0), new: "Fan", want: Refused("`Fan` already names the device `Fan`") },
+        Case { what: "a library's device", files: D, at: at("dev.kl", "Lamp", 0), new: "Board", want: Refused("`Board` already names the device `Board`") },
+        Case { what: "a function", files: D, at: at("dev.kl", "Lamp", 0), new: "helper", want: Refused("in main.kl, `helper` already names the function `helper`") },
+        Case { what: "a local that would hide it", files: D, at: at("dev.kl", "Lamp", 0), new: "light", want: Refused("the local variable `light` (declared at main.kl:17:9) would hide it") },
+        Case { what: "a module's name", files: D, at: at("dev.kl", "Lamp", 0), new: "lib", want: Refused("`lib` already names the module `lib`") },
+        Case { what: "another program's device of the name", files: TWO, at: at("dev.kl", "Lamp", 0), new: "Light", want: Refused("lib.kl names it, and is used by other.kl too, which doesn't use dev.kl") },
+    ])
+}
+
+/// What a client that can't rename files is told, and what this one can.
+pub fn clients() -> Result<(), String> {
+    let base = std::env::temp_dir().join(format!("kl-lsp-client-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    let main = "use util as u;\n\nfn main() {\n    print(u.one());\n}\n";
+    let util = "pub fn one() -> i64 {\n    1\n}\n";
+    std::fs::create_dir_all(base.join(".git")).map_err(|e| e.to_string())?;
+    write(&base, "main.kl", main)?;
+    write(&base, "util.kl", util)?;
+    let root = format!("file://{}", base.display());
+    let r = (|| {
+        for full in [false, true] {
+            let mut s = Session::start();
+            let caps = if full { FULL } else { r#"{"workspaceEdit":{"documentChanges":true}}"# };
+            let i = s.request(1, "initialize", &format!(r#"{{"processId":null,"capabilities":{{"workspace":{caps}}},"rootUri":{}}}"#, q(&root)))?;
+            let u = format!("{root}/main.kl");
+            open(&mut s, &u, main);
+            let p = pos(main, "util", 0, 0);
+            let prep = result(s.request(2, "textDocument/prepareRename", &super::at(&u, p)));
+            let ren = result(s.request(3, "textDocument/rename", &rename_at(&u, p, "tools")));
+            let alias = result(s.request(4, "textDocument/rename", &rename_at(&u, pos(main, "u;", 0, 0), "t")))?;
+            // (An unsaved text of util.kl's: the names in it are the ones that count.)
+            open(&mut s, &format!("{root}/util.kl"), "use fresh;\n\npub fn one() -> i64 {\n    fresh.one()\n}\n");
+            open(&mut s, &format!("{root}/fresh.kl"), util);
+            let unsaved = result(s.request(5, "textDocument/rename", &rename_at(&format!("{root}/util.kl"), (0, 5), "stale")));
+            let _ = s.child.kill();
+            let _ = s.child.wait();
+            has("an `as` name, whatever the client", &alias.to_string(), &["\"newText\":\"t\""])?;
+            if full {
+                has("willRename offered", &i, &["\"willRename\":{\"filters\"", "**/*.kl"])?;
+                has("prepareRename", &prep?.to_string(), &["\"placeholder\":\"util\""])?;
+                has("rename", &ren?.to_string(), &["\"kind\":\"rename\"", "/tools.kl"])?;
+                has("a file never saved", &unsaved.err().unwrap_or_default(), &["fresh.kl isn't on the disk yet"])?;
+            } else {
+                lacks("willRename not offered", &i, &["willRename"])?;
+                has("prepareRename's refusal", &prep.err().unwrap_or_default(), &["this editor doesn't say that it can do that"])?;
+                has("the refusal", &ren.err().unwrap_or_default(), &["this editor doesn't say that it can do that"])?;
+            }
+        }
+        // A link to the module's file.
+        std::os::unix::fs::symlink("util.kl", base.join("lnk.kl")).map_err(|e| e.to_string())?;
+        write(&base, "main.kl", "use lnk;\n\nfn main() {\n    print(lnk.one());\n}\n")?;
+        write(&base, "two.kl", main)?;
+        let mut s = Session::start();
+        s.request(1, "initialize", &format!(r#"{{"processId":null,"capabilities":{{"workspace":{FULL}}},"rootUri":{}}}"#, q(&root)))?;
+        let u = format!("{root}/two.kl");
+        open(&mut s, &u, main);
+        let by_link = result(s.request(2, "textDocument/rename", &rename_at(&u, (0, 5), "tools")));
+        let _ = s.child.kill();
+        let _ = s.child.wait();
+        has("used through a link", &by_link.err().unwrap_or_default(), &["main.kl:1:5 uses it through a link"])
+    })();
+    let _ = std::fs::remove_dir_all(&base);
+    r
+}

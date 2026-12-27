@@ -274,7 +274,7 @@ that takes a few milliseconds.
 **Rename** (F2, or right-click > Rename Symbol) renames what the name under
 the cursor refers to, everywhere the program uses it: a local or parameter,
 a function or method, a struct, enum, field or variant, a top-level
-variable or constant, a loop's label (`'outer`, with or without the quote),
+variable or constant, a module, a device, register or register field of your own, a loop's label (`'outer`, with or without the quote),
 a lifetime (`'a`, likewise).
 It knows what each name means, as go to definition does, so another
 variable that happens to have the same name is left alone, and so are
@@ -295,11 +295,26 @@ renamed, nor can a lifetime that isn't declared, and the new name can't be
 `'static`, `'_`, or a lifetime already declared or written where the
 renamed one is (`'b` for `'a` in `fn f<'a, 'b>`).
 
+**A module** is named after its file, so F2 on its name (in `use
+geo.shapes;` or before the dot in `shapes.area`) renames the file too:
+`geo/shapes.kl` becomes `geo/forms.kl`, and every `use`, `part of` line and
+`shapes.` in every program of the project changes with it. A part's name in
+`part shapes_area;` works the same way. The name after `as` belongs to the
+one file that says it, so renaming that changes no other file. The new
+name mustn't be a file that is there already, one of klc's libraries, or a
+name that a file using the module has for something else, a local variable
+included. In VS Code you can also rename the file in the explorer: klc
+changes the `use`s, and if it can't, the file is renamed all the same and a
+message says why the `use`s weren't. Only a new name in the same folder is
+followed: after moving a file to another folder, or renaming a folder, put
+the `use`s right yourself. An editor that can't rename files for a language
+server gets a message instead.
+
 When a rename can't be done safely, nothing changes and the message says
 why. Some names can't be renamed at all: Kl's built-ins (`print`, `Some`),
 what klc's libraries declare (`text.parse_int`, `Board.leds`; their files
-aren't yours to change), `self` and `Self`, `main`, a module (it is named
-after its file), and an `extern fn` or `export fn`, whose name is the C
+aren't yours to change) and the libraries themselves, `self` and `Self`, `main`, the name of a
+device's interrupt, and an `extern fn` or `export fn`, whose name is the C
 symbol (rename it in the C code and the declaration by hand). The new name
 must be a name, not a keyword or a built-in one (`while`, `String`), and
 it mustn't clash: another item of the module, field or method of the

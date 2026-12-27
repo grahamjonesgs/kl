@@ -1,0 +1,716 @@
+part of lsp_rename;
+
+// Renaming a module (its file), a module's part (its file) and the name a `use` gives with `as`
+// (SELF_HOSTING_PLAN §170). Entry points: `module_target` (called by `target_at`), `rename_file`
+// (called by `rename_in`), `rename_alias`, `will_rename` (`workspace/willRenameFiles`: the editor
+// renames the file, klc gives the edits).
+//
+// Where a module's name is written is syntax alone: the `use`s whose path leads to its file, and,
+// in a file with such a `use` without `as`, each `NAME.` that a word follows and no `.` precedes
+// (merge.kl takes those for the module, whatever else has the name); then `part of NAME;`. The
+// edited programs are analysed with the file at its new path (`verify_moved`), so a name missed
+// is an unknown module there, and the rename is refused.
+
+/// A `use` as a file writes it: its path's last word, `as`'s name, the name the file knows the
+/// module by, the file the path leads to (absolute, by its text alone), and the module (-1: not
+/// found).
+struct UseSeen {
+    name: Span,
+    alias: Option<Span>,
+    bound: String,
+    file: String,
+    dep: i64,
+}
+
+/// A `NAME.` before a word: the name.
+struct WordAt {
+    span: Span,
+    name: String,
+}
+
+/// The module names of one file: its module's `use`s (its own text's, whichever of the module's files
+/// it is), and in this file the `NAME.`s, `part of NAME;` and the `part NAME;`s.
+struct ModNames {
+    uses: [dyn]UseSeen,
+    words: [dyn]WordAt,
+    of: Option<Span>,
+    parts: [dyn]WordAt,
+}
+
+/// The text of file `k` parsed at its base.
+struct ParsedFile {
+    toks: [dyn]Token,
+    sy: Syms,
+    tree: ast.Ast,
+    m: ast.Module,
+}
+
+fn parse_file(a: *const Analysis, k: i64) -> ParsedFile {
+    var d = Diags.new();
+    var sy = Syms.new();
+    let f = &a.src.files[k];
+    let toks = lexer.lex(f.text[..], f.base, &d, &sy);
+    let again = lexer.lex(f.text[..], f.base, &d, &sy);
+    var tree = ast.Ast.new();
+    let m = parser.parse(again, &d, &sy, &tree);
+    ParsedFile { toks: toks, sy: sy, tree: tree, m: m }
+}
+
+/// The files of module `j` (indices in `a.src.files`): its own, then its parts'.
+fn files_of(a: *const Analysis, j: i64) -> [dyn]i64 {
+    var out: [dyn]i64 = [];
+    let own = lsp_base.own_file(a, j);
+    if own >= 0 {
+        out.push(own);
+    }
+    for k in 0..a.src.files.len {
+        if k != own && lsp_common.mod_at(a, a.src.files[k].base) == j && modules.part_at(&a.mm.list[j], a.src.files[k].base).is_some() {
+            out.push(k);
+        }
+    }
+    out
+}
+
+/// The `use`s of module `j`, from its own file's text.
+fn uses_seen(a: *const Analysis, j: i64, p: *const ParsedFile) -> [dyn]UseSeen {
+    var out: [dyn]UseSeen = [];
+    for u in p.m.uses.iter() {
+        var rel: String = [];
+        for _ in 0..u.ups {
+            append(&rel, "../");
+        }
+        for i in 0..u.path.len {
+            append(&rel, p.sy.text(p.tree.idents[p.tree.at(u.path, i)].name), "/");
+        }
+        append(&rel, p.sy.text(u.name.name), ".kl");
+        let bound = format(p.sy.text(u.bound().name));
+        var dep = -1;
+        if let Some(x) = a.mm.used(j, bound[..]) {
+            dep = x.dep.unwrap_or(-1);
+        }
+        let alias = match u.alias {
+            Some(x) => Some(x.span),
+            None => None,
+        };
+        out.push(UseSeen { name: u.name.span, alias: alias, bound: bound, file: paths.absolute(a.mm.list[j].dir[..], rel[..]), dep: dep });
+    }
+    out
+}
+
+/// The `NAME.`s of file `p`: a name with a `.` and a word after it, and no `.` before it, outside the
+/// `use`s.
+fn words_in(p: *const ParsedFile) -> [dyn]WordAt {
+    var out: [dyn]WordAt = [];
+    for i in 0..p.toks.len {
+        let Tok.Ident(n) = p.toks[i].tok else { continue };
+        if i + 2 >= p.toks.len || p.toks[i + 1].tok != Tok.Dot || !is_ident_tok(p.toks[i + 2].tok) || (i > 0 && p.toks[i - 1].tok == Tok.Dot) {
+            continue;
+        }
+        let sp = p.toks[i].span;
+        var in_use = false;
+        for u in p.m.uses.iter() {
+            if u.span.lo <= sp.lo && sp.hi <= u.span.hi {
+                in_use = true;
+                break;
+            }
+        }
+        if !in_use {
+            out.push(WordAt { span: sp, name: format(p.sy.text(n)) });
+        }
+    }
+    out
+}
+
+/// The module names of file `k` of `a`, not one of klc's libraries.
+fn mod_names(a: *const Analysis, k: i64) -> ModNames {
+    let j = lsp_common.mod_at(a, a.src.files[k].base);
+    let own = lsp_base.own_file(a, j);
+    let p = parse_file(a, k);
+    let uses = if k == own || own < 0 {
+        uses_seen(a, j, &p)
+    } else {
+        let q = parse_file(a, own);
+        uses_seen(a, j, &q)
+    };
+    var of: Option<Span> = None;
+    var parts: [dyn]WordAt = [];
+    for x in p.m.parts.iter() {
+        if x.of {
+            of = Some(x.name.span);
+        } else {
+            parts.push(WordAt { span: x.name.span, name: format(p.sy.text(x.name.name)) });
+        }
+    }
+    ModNames { uses: uses, words: words_in(&p), of: of, parts: parts }
+}
+
+/// The module `j`'s directory and `name`.kl in it.
+fn beside(a: *const Analysis, j: i64, name: str) -> String {
+    paths.join(a.mm.list[j].dir[..], format(name, ".kl")[..])
+}
+
+/// The module, part or `as` name written at `off`, renamable: Ok(None) if none is, Err(why) for one of
+/// klc's libraries and for a module klc didn't find.
+fn module_target(a: *const Analysis, off: i64) -> Result<Option<Target>, String> {
+    if a.mm.list.len == 0 {
+        return Ok(None);
+    }
+    let k = a.src.file_at(off as u32);
+    if k < 0 || k >= a.src.files.len || file_builtin(a, k) {
+        return Ok(None);
+    }
+    let f = &a.src.files[k];
+    let j = lsp_common.mod_at(a, f.base);
+    let seen = mod_names(a, k);
+    var by = -1;
+    var at = Span.new(0, 0);
+    // (A part's own file has no `use`s.)
+    for i in 0..seen.uses.len {
+        let u = &seen.uses[i];
+        if (u.name.lo as i64) < f.base || (u.name.lo as i64) > f.base + f.text.len {
+            continue;
+        }
+        if contains(u.name, off) {
+            by = i;
+            at = u.name;
+        }
+        if let Some(x) = u.alias {
+            if contains(x, off) {
+                return Ok(Some(Target { span: x, name: u.bound.clone(), what: What.Alias(j) }));
+            }
+        }
+    }
+    for w in seen.words.iter() {
+        if by < 0 && contains(w.span, off) {
+            for i in 0..seen.uses.len {
+                if seen.uses[i].bound == w.name {
+                    if seen.uses[i].alias.is_some() {
+                        return Ok(Some(Target { span: w.span, name: w.name.clone(), what: What.Alias(j) }));
+                    }
+                    by = i;
+                    at = w.span;
+                    break;
+                }
+            }
+        }
+    }
+    if by >= 0 {
+        let u = &seen.uses[by];
+        let n = format(paths.file_stem(u.file[..]).unwrap_or(""));
+        if u.dep >= 0 && a.mm.list[u.dep].builtin {
+            return Err(format("`", n, "` is one of klc's libraries: it can't be renamed (to call it something else in this file, write `use ", n, " as NAME;`)"));
+        }
+        if u.dep < 0 && !process.is_file(u.file[..]) {
+            return Err(format("klc finds no file for the module `", n, "`, so there is nothing to rename"));
+        }
+        return Ok(Some(Target { span: at, name: n, what: What.File(u.file.clone()) }));
+    }
+    if let Some(x) = seen.of {
+        if contains(x, off) {
+            let n = format(a.text_at(x.lo as i64, x.hi as i64));
+            let file = beside(a, j, n[..]);
+            return Ok(Some(Target { span: x, name: n, what: What.File(file) }));
+        }
+    }
+    for x in seen.parts.iter() {
+        if contains(x.span, off) {
+            return Ok(Some(Target { span: x.span, name: x.name.clone(), what: What.File(beside(a, j, x.name[..])) }));
+        }
+    }
+    Ok(None)
+}
+
+/// Why this client can't be given the rename of a file.
+fn no_file_renames(name: str) -> String {
+    format("renaming `", name, "` renames its file, ", name, ".kl, and this editor doesn't say that it can do that for klc: rename the file, and its `use`s, by hand")
+}
+
+/// A name for a module or for `as`: why it can't be one.
+fn module_name_ok(new: str) -> Result<(), String> {
+    if new == "super" || reserved(new) || keyword(new) || names.bound_named(new).is_some() {
+        return Err(format("`", new, "` is a keyword or a built-in name of Kl, so no module can have it: pick another name"));
+    }
+    if !identifier(new) {
+        return Err(format("`", new, "` isn't a name a module can have: a name is letters, digits and `_`, not starting with a digit"));
+    }
+    Ok(())
+}
+
+/// Why the files of module `j`, which write a module `old.x`, can't write it `new.x`: something there
+/// has the name `new`.
+fn word_clash(a: *const Analysis, j: i64, new: str, pre: str) -> Result<(), String> {
+    let fs_ = files_of(a, j);
+    for k in fs_.iter() {
+        let f = &a.src.files[*k];
+        let file = format(lsp_base.last_part(f.path[..]));
+        if let Some(it) = item_seen(a, f.base as u32, new) {
+            return Err(format(pre, ": in ", file, ", `", new, "` already names ", it));
+        }
+        for l in a.index.locals.iter() {
+            if l.name[..] == new && (l.decl.lo as i64) >= f.base && (l.decl.lo as i64) <= f.base + f.text.len {
+                return Err(format(pre, ": ", file, " has a ", kind_word(l.kind[..]), " `", new, "` (", place(a, l.decl.lo), "), and `", new, ".x` must mean one thing"));
+            }
+        }
+        // (In code that wasn't checked too.)
+        let p = parse_file(a, *k);
+        let ws = words_in(&p);
+        for w in ws.iter() {
+            if w.name == new {
+                return Err(format(pre, ": `", new, ".` at ", place(a, w.span.lo), " means something else"));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Adds the edit of the name at `sp` to `all`, once.
+fn add_edit(a: *const Analysis, sp: Span, new: str, all: *[dyn]Edit) -> Result<(), String> {
+    let k = a.src.file_at(sp.lo);
+    let Some(path) = file_path(a, k) else {
+        return Err(format("klc would have to change its library (", a.src.files[k].path, ") to rename this"));
+    };
+    let base = a.src.files[k].base;
+    let e = Edit { path: path, lo: sp.lo as i64 - base, hi: sp.hi as i64 - base, text: format(new), label: -1 };
+    for x in all.iter() {
+        if edit_eq(x, &e) {
+            return Ok(());
+        }
+    }
+    all.push(e);
+    Ok(())
+}
+
+/// The edits of the `NAME.`s of module `j`'s files that are `old`.
+fn word_edits(a: *const Analysis, j: i64, old: str, new: str, all: *[dyn]Edit) -> Result<(), String> {
+    let fs_ = files_of(a, j);
+    for k in fs_.iter() {
+        let p = parse_file(a, *k);
+        let ws = words_in(&p);
+        for w in ws.iter() {
+            if w.name == old {
+                add_edit(a, w.span, new, all)?;
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Rename the name `old` that module `j`'s file gives a module with `as`: that file's (and its parts')
+/// alone.
+fn rename_alias(sv: *Server, a: *const Analysis, j: i64, old: str, new: str) -> Result<Json, String> {
+    module_name_ok(new)?;
+    must_parse(a)?;
+    let rn = format("renaming `", old, "` to `", new, "`");
+    word_clash(a, j, new, format("can't rename `", old, "` to `", new, "`")[..])?;
+    var all: [dyn]Edit = [];
+    let own = lsp_base.own_file(a, j);
+    let p = parse_file(a, own);
+    let us = uses_seen(a, j, &p);
+    for u in us.iter() {
+        if u.bound[..] == old {
+            match u.alias {
+                Some(x) => add_edit(a, x, new, &all)?,
+                None => return Err(format("two `use`s give the name `", old, "`: fix that first")),
+            }
+        }
+    }
+    word_edits(a, j, old, new, &all)?;
+    let tg = sv.target.clone();
+    let _ = verify_with(a, all[..], tg[..], rn[..])?;
+    edits_json(sv, all, None)
+}
+
+/// Is `file` itself, or the directory it is in, reached by its own name: not a link to `real`?
+fn is_link(file: str, real: str) -> bool {
+    let dir = paths.parent(file).unwrap_or("");
+    match lsp_base.canonical(if dir.len > 0 { dir } else { "/" }) {
+        Some(d) => paths.join(d[..], lsp_base.last_part(file)) != real,
+        None => false,
+    }
+}
+
+/// A file a rename moves: from, to (both canonical but for the last word).
+struct Move {
+    from: String,
+    to: String,
+}
+
+/// Rename the file `file` of a module or of a module's part to `new`.kl beside it, with every `use`,
+/// `part` and qualified name that says it, in every program that uses it. `by_client`: the editor
+/// renames the file itself (`will_rename`), and None when nothing names it.
+fn rename_file(sv: *Server, file: str, new: str, by_client: bool) -> Result<Option<Json>, String> {
+    let old = format(paths.file_stem(file).unwrap_or(""));
+    let shown = format(old, ".kl");
+    let Some(real) = lsp_base.canonical(file) else {
+        return Err(format(shown, " isn't on the disk yet: save it first"));
+    };
+    if !process.is_file(file) {
+        return Err(format("there is no file ", shown, " any more"));
+    }
+    if is_link(file, real[..]) {
+        return Err(format(shown, " is a link to ", real, ": rename the file and the link by hand"));
+    }
+    if let Some(msg) = sv.lost_at(real[..]) {
+        return Err(msg);
+    }
+    let to = paths.join(paths.parent(real[..]).unwrap_or("/"), format(new, ".kl")[..]);
+    let open = sv.open_docs();
+    var found = far_uses(open[..], real[..], sv.roots[..]);
+    let far = take(&found.uses);
+    let cut = take(&found.cut);
+    let here = users_of(real[..], open[..], far[..], old[..])?;
+    // Is it a part? Then its module's users are looked at.
+    let owner = here.g.nodes[0].owner;
+    var base = real.clone();
+    if owner >= 0 {
+        base = here.g.nodes[owner].path.clone();
+        if let Some(c) = lsp_base.canonical(base[..]) {
+            base = c;
+        }
+    }
+    let to_key = file_key(to[..]);
+    var named = false;
+    for n in here.g.nodes.iter() {
+        named = named || has_n(n.edges[..], 0) || n.owner == 0;
+    }
+    if by_client && !named {
+        return Ok(None);
+    }
+    module_name_ok(new)?;
+    let pre = format("can't rename the module `", old, "` to `", new, "`");
+    if modules.is_library(new) {
+        return Err(format(pre, ": klc has a library `", new, "`, and `use ", new, ";` must mean one module"));
+    }
+    if !by_client && (process.is_file(to[..]) || process.is_dir(to[..])) {
+        return Err(format(pre, ": there is a file ", new, ".kl beside it already"));
+    }
+    for d in open.iter() {
+        if lsp_base.same_file(d.path[..], to[..]) && !lsp_base.same_file(d.path[..], real[..]) {
+            return Err(format(pre, ": a document ", new, ".kl is open already"));
+        }
+    }
+    // A `use` that says the new name already, and finds nothing, would find this file.
+    for i in 0..here.g.nodes.len {
+        let n = &here.g.nodes[i];
+        var says = n.owner >= 0 && here.g.nodes[n.owner].key == to_key;
+        for e in n.edges.iter() {
+            says = says || here.g.nodes[*e].key == to_key;
+        }
+        if says {
+            return Err(format(pre, ": ", shown_file(n.path[..], real[..]), " names a module `", new, "` already, which would then be this one"));
+        }
+    }
+    for u in far.iter() {
+        if u.key == to_key {
+            return Err(format(pre, ": ", shown_file(u.path[..], real[..]), " names a module `", new, "` already, which would then be this one"));
+        }
+    }
+    if far.len > 0 && cut.is_some() {
+        return Err(format("klc can't look through all the files that may use ", shown, ": ", cut.unwrap(), ". So it won't rename `", old, "`: rename it by hand, or open a smaller folder in the editor"));
+    }
+    // The programs that load it.
+    var far2: [dyn]FarUse = far;
+    if owner >= 0 {
+        var f2 = far_uses(open[..], base[..], sv.roots[..]);
+        far2 = take(&f2.uses);
+    }
+    var none: Option<Analysis> = None;
+    let (got, _) = programs_using(sv, base[..], far2[..], &none, None)?;
+    var an = got;
+    if an.len == 0 {
+        // (Nothing uses it: the module by itself, for its parts.)
+        let n = if owner >= 0 { &here.g.nodes[owner] } else { &here.g.nodes[0] };
+        let ctx: [dyn]String = [];
+        an.push(lsp_base.probe_names(n.uri[..], n.text.clone(), sv.target[..], sv.open_docs(), ctx[..], None));
+    }
+    let rn = format("renaming the module `", old, "` to `", new, "`");
+    var all: [dyn]Edit = [];
+    for a in an.iter() {
+        if a.failed || a.mm.list.len == 0 {
+            return Err(format("klc can't analyse ", lsp_base.last_part(a.src.files[0].path[..]), " (an internal error), so it can't rename safely: rename by hand, and please report it"));
+        }
+        must_parse(a)?;
+        for j in 0..a.mm.list.len {
+            if !a.mm.list[j].builtin {
+                file_edits(a, j, real[..], old[..], new, pre[..], &all)?;
+            }
+        }
+    }
+    let mv = Move { from: real.clone(), to: to.clone() };
+    let tg = sv.target.clone();
+    for a in an.iter() {
+        let _ = verify_moved(a, all[..], &mv, tg[..], rn[..])?;
+    }
+    let r = edits_json(sv, all, if by_client { None } else { Some(mv) })?;
+    if !in_list_s(sv.unread_told[..], found.project[..]) {
+        if let Some(m) = not_read(cut, found.part[..]) {
+            tell_unread(sv, take(&found.project), rn[..], m[..]);
+        }
+    }
+    Ok(Some(r))
+}
+
+/// The edits in module `j`'s files for the rename of the file `real` from `old`.kl to `new`.kl.
+fn file_edits(a: *const Analysis, j: i64, real: str, old: str, new: str, pre: str, all: *[dyn]Edit) -> Result<(), String> {
+    let own = lsp_base.own_file(a, j);
+    if own < 0 {
+        return Ok(());
+    }
+    let p = parse_file(a, own);
+    let us = uses_seen(a, j, &p);
+    var bare = false;
+    for u in us.iter() {
+        // (A library's `use`, with a file of its name beside: not this one.)
+        if !lsp_base.same_file(u.file[..], real) || (u.dep >= 0 && a.mm.list[u.dep].builtin) {
+            continue;
+        }
+        if is_link(u.file[..], real) {
+            return Err(format(pre, ": ", place(a, u.name.lo), " uses it through a link, ", u.file));
+        }
+        add_edit(a, u.name, new, all)?;
+        bare = bare || u.alias.is_none();
+    }
+    if bare {
+        word_clash(a, j, new, pre)?;
+        word_edits(a, j, old, new, all)?;
+    }
+    // The file's own module: its parts say `part of`; or it is one of module `j`'s parts.
+    for x in p.m.parts.iter() {
+        if !x.of && p.sy.text(x.name.name) == old && lsp_base.same_file(beside(a, j, old)[..], real) {
+            add_edit(a, x.name.span, new, all)?;
+        }
+    }
+    if let Some(me) = file_path(a, own) {
+        if lsp_base.same_file(me[..], real) {
+            let fs_ = files_of(a, j);
+            for k in fs_.iter() {
+                let q = parse_file(a, *k);
+                for x in q.m.parts.iter() {
+                    if x.of && q.sy.text(x.name.name) == old {
+                        add_edit(a, x.name.span, new, all)?;
+                    }
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Every file of `a`'s program must parse: what doesn't isn't searched.
+fn must_parse(a: *const Analysis) -> Result<(), String> {
+    for k in 0..a.src.files.len {
+        if file_builtin(a, k) {
+            continue;
+        }
+        var d = Diags.new();
+        var sy = Syms.new();
+        let toks = lexer.lex(a.src.files[k].text[..], a.src.files[k].base, &d, &sy);
+        var tree = ast.Ast.new();
+        let _ = parser.parse(toks, &d, &sy, &tree);
+        for e in d.list.iter() {
+            if !e.warning {
+                return Err(format(lsp_base.last_part(a.src.files[k].path[..]), " has a syntax error (", place(a, e.span.lo), ": ", e.msg, "): fix it first, since what doesn't parse can't be searched for the name"));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// `workspace/willRenameFiles`: the edits for a file the editor is about to rename, null when there are
+/// none. An editor shows no error of this request, so a refusal is a notice, and the file is renamed
+/// without them.
+pub fn will_rename(sv: *Server, p: *const Json) -> Json {
+    var moves: [dyn]Move = [];
+    if let Some(j) = p.at(["files"][..]) {
+        if let Json.Arr(list) = *j {
+            for f in list.iter() {
+                let from = lsp_base.uri_to_path(f.str_at(["oldUri"][..]).unwrap_or(""));
+                if from.len > 3 && from[from.len - 3..] == ".kl" {
+                    moves.push(Move { from: from, to: lsp_base.uri_to_path(f.str_at(["newUri"][..]).unwrap_or("")) });
+                }
+            }
+        }
+    }
+    for m in moves.iter() {
+        var why: String = [];
+        let new = lsp_base.last_part(m.to[..]);
+        if moves.len == 1 && lsp_base.same_file(paths.parent(m.from[..]).unwrap_or("/"), paths.parent(m.to[..]).unwrap_or("/")) && new.len > 3 && new[new.len - 3..] == ".kl" {
+            match rename_file(sv, m.from[..], new[..new.len - 3], true) {
+                Ok(Some(j)) => return j,
+                Ok(None) => continue,
+                Err(e) => why = e,
+            }
+        } else {
+            if !in_use(sv, m.from[..]) {
+                continue;
+            }
+            why = if moves.len > 1 { format("klc does it for one file at a time") } else { format("klc does it only for a new name in the same folder, not for a move") };
+        }
+        let msg = format("the `use`s of ", lsp_base.last_part(m.from[..]), " weren't changed: ", why);
+        sv.notify("window/showMessage", Obj.new().put("type", json.n(2)).put("message", Json.Str(msg)).done());
+        return Json.Null;
+    }
+    Json.Null
+}
+
+/// Does a file name `file` in a `use` or `part`, or does it name others (which a move would lose)?
+/// (Yes when klc can't tell.)
+fn in_use(sv: *Server, file: str) -> bool {
+    let real = match lsp_base.canonical(file) {
+        Some(c) => c,
+        None => return false,
+    };
+    let open = sv.open_docs();
+    let found = far_uses(open[..], real[..], sv.roots[..]);
+    let Ok(u) = users_of(real[..], open[..], found.uses[..], "it") else { return true };
+    for e in u.g.nodes[0].edges.iter() {
+        if u.g.nodes[*e].read {
+            return true;
+        }
+    }
+    for n in u.g.nodes.iter() {
+        if has_n(n.edges[..], 0) || n.owner == 0 {
+            return true;
+        }
+    }
+    u.g.nodes[0].owner >= 0
+}
+
+// ---- devices, registers and their fields -----------------------------------------------------------
+
+fn is_device(d: *const Def) -> bool {
+    match *d {
+        Def.Device(_) | Def.Reg(_) | Def.RegField(_, _) => true,
+        _ => false,
+    }
+}
+
+/// Where a device's or register's name is written that the checker doesn't record: handlers'
+/// headers (`interrupt Dev.x`) and `ack Dev.reg = v`. (Syntax that names a device or register
+/// outside an expression must be added here: SELF_HOSTING_PLAN §170.)
+fn device_spans(a: *const Analysis, def: *const Def) -> [dyn]Span {
+    var out: [dyn]Span = [];
+    let ix = &a.index;
+    var dev = -1;
+    var reg = -1;
+    match *def {
+        Def.Device(d) => dev = d,
+        Def.Reg(r) => {
+            reg = r;
+            for d in 0..ix.devices.len {
+                if has_n(ix.devices[d].regs[..], r) {
+                    dev = d;
+                }
+            }
+        }
+        _ => return out,
+    }
+    if dev < 0 || dev >= ix.devices.len {
+        return out;
+    }
+    let dname = ix.devices[dev].name[..];
+    for it in a.m.items.iter() {
+        match *it {
+            Item.Interrupt(h) => {
+                if reg < 0 && a.sy.text(h.device.name) == dname {
+                    out.push(h.device.span);
+                }
+            }
+            Item.Device(d) => {
+                for i in 0..d.irqs.len {
+                    let q = a.tree.irqs[a.tree.at(d.irqs, i)];
+                    if let Some(k) = q.ack {
+                        if a.sy.text(k.dev.name) == dname {
+                            if reg < 0 {
+                                out.push(k.dev.span);
+                            } else if a.sy.text(k.reg.name) == ix.regs[reg].name {
+                                out.push(k.reg.span);
+                            }
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
+/// `clash` for a device, a register or a register's field.
+fn device_clash(a: *const Analysis, def: *const Def, new: str, occ: []const Span, pre: str) -> Result<(), String> {
+    let ix = &a.index;
+    match *def {
+        Def.Device(_) => {
+            // Devices are seen in every module.
+            for j in 0..a.mm.list.len {
+                if !a.mm.list[j].builtin {
+                    if let Some(it) = item_seen(a, a.mm.list[j].base as u32, new) {
+                        let file = format(lsp_base.last_part(a.mm.list[j].path[..]));
+                        return Err(format(pre, ": in ", file, ", `", new, "` already names ", it, ", and devices are seen in every module"));
+                    }
+                }
+            }
+            for sp in occ.iter() {
+                let l = visible_local(a, sp.lo, new, def);
+                if l >= 0 {
+                    return Err(format(pre, ": at ", place(a, sp.lo), ", the ", kind_word(ix.locals[l].kind[..]), " `", new, "` (declared at ", place(a, ix.locals[l].decl.lo), ") would hide it"));
+                }
+            }
+        }
+        Def.Reg(r) => {
+            for d in ix.devices.iter() {
+                if !has_n(d.regs[..], r) {
+                    continue;
+                }
+                for x in d.regs.iter() {
+                    if ix.regs[*x].name[..] == new {
+                        return Err(format(pre, ": device `", d.name, "` already has a register `", new, "`"));
+                    }
+                }
+                for q in d.irqs.iter() {
+                    if q.name[..] == new {
+                        return Err(format(pre, ": device `", d.name, "` already has an interrupt `", new, "`"));
+                    }
+                }
+            }
+        }
+        Def.RegField(r, _) => {
+            if ix.regs[r].field(new).is_some() {
+                return Err(format(pre, ": register `", ix.regs[r].full_name, "` already has a field `", new, "`"));
+            }
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
+/// A device is seen without a `use`, so a file edited for one declared in `decl` may also be a module
+/// of a program that doesn't load `decl`, where the name is another device's: refused.
+fn device_elsewhere(sv: *Server, decl: str, all: []const Edit, name: str) -> Result<(), String> {
+    let open = sv.open_docs();
+    var done: [dyn]String = [];
+    for e in all.iter() {
+        if in_list_s(done[..], e.path[..]) || lsp_base.same_file(e.path[..], decl) {
+            continue;
+        }
+        done.push(e.path.clone());
+        let found = far_uses(open[..], e.path[..], sv.roots[..]);
+        let stem = format(paths.file_stem(e.path[..]).unwrap_or(""));
+        let u = users_of(e.path[..], open[..], found.uses[..], stem[..])?;
+        let dk = file_key(decl);
+        var d = -1;
+        for i in 0..u.g.nodes.len {
+            if u.g.nodes[i].key == dk {
+                d = i;
+            }
+        }
+        let uses = u.g.reaching(0);
+        let has = if d >= 0 { u.g.reaching(d) } else { [] };
+        for i in 0..u.g.nodes.len {
+            if uses[i] && u.g.nodes[i].main && !(d >= 0 && (i == d || has[i])) {
+                return Err(format("can't rename `", name, "`: ", lsp_base.last_part(e.path[..]), " names it, and is used by ", shown_file(u.g.nodes[i].path[..], e.path[..]), " too, which doesn't use ", lsp_base.last_part(decl), ", so there the name is another device's"));
+            }
+        }
+    }
+    Ok(())
+}

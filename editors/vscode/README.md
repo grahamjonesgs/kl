@@ -193,6 +193,13 @@ no npm, no build step.
   changes too: give it `"target": "x86_64-linux"` if something else, such as a
   hand-written `lldb-dap` configuration, uses its program.) When klc isn't found, the
   message says where it was looked for and what to do.
+- **Renaming a module** (0.19.0): F2 on a module's name (in `use shapes;`,
+  or before the dot in `shapes.area`) renames its file and every `use` and
+  name that says it, in every folder. Renaming a `.kl` file in the explorer
+  changes the `use`s too. When klc can't do it safely, F2 shows why and
+  changes nothing; the explorer renames the file, and a message says why the
+  `use`s weren't changed. A file moved to another folder isn't followed. F2
+  also renames your own devices, registers and their fields.
 - **Target** in the status bar (`auto`, `x86_64-linux`, `arm64-macos`,
   `klausscpu-linux`, `klausscpu-none`) while a `.kl` file is active; click it to change
   `kl.target` (in the workspace settings when a folder is open, else the

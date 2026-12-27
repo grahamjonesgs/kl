@@ -27201,6 +27201,58 @@ Lifetimes, trait objects, writing generics and C are left to the full guide. Sin
 short part each on a register that must be ready (section 2), tasks (section 3) and `use mock;` (section 9). Linked from README.md and docs/guide/README.md, and appendix Q
 of tools/build-guide-html.py's page. Its programs are guide programs like any chapter's (tests/guide/mod.rs).
 
+## 170. Rename: modules (their files), parts, `as` names, devices and registers (2026-12-27)
+
+Branch `edrename` (worktree ~/Documents/src/kl-edrename) from main 05d8b284. From OPEN_ITEMS, "what the
+editor tools don't do". The code is klk/lsp_rename_mod.kl, a part of lsp_rename.kl.
+
+### 170.1 A module
+
+F2 on a module's name (in a `use`, before the dot, in `part of NAME;`, or a part's name in `part NAME;`)
+renames the file beside itself and every name that says it.
+
+- **Where the name is written is syntax**: the `use`s whose path leads to the file; in a module with such a
+  `use` without `as`, each `NAME.` before a word and not after a `.` (merge.kl takes just those for the
+  module); `part of NAME;` and `part NAME;`. The programs are §162's (`far_uses`, `users_of`,
+  `programs_using`), a part's being its module's.
+- **The check** is rename's own (`verify_moved`): each program is analysed again with the edits made and the
+  file at its new path; it must have no new error, the same modules, and every name must mean what it did.
+- **The answer** is `documentChanges`: the edits, by the old URIs, then `{"kind":"rename"}`. Only for a client
+  with `workspaceEdit.resourceOperations` that has `rename`; others are told to do it by hand, at
+  `prepareRename` already. An `as` name needs no file and works for every client.
+- **`workspace/willRenameFiles`** (offered to a client that has it) gives the edits alone. An editor shows no
+  error of this request, so a refusal is a `window/showMessage` and null: the file is then renamed and the
+  `use`s aren't. It is silent when nothing names the file, which is also what happens if an editor asks
+  again after F2's own rename of the file.
+- **Refused**: klc's libraries; a new name that is a keyword, built in, not an identifier, a library, a `.kl`
+  file beside, an open document's, already named by a `use` or `part` (which would then find this file), or
+  that means something in a file writing `NAME.` (an item, an import, a module, a device, a local, a
+  `new.` in code klc didn't check); a file used through a link; a file never saved; a program that doesn't
+  parse; a search cut short.
+
+### 170.2 Devices, registers, fields
+
+Those of the program's own files are renamed as items are. The checker records their uses in expressions;
+`device_spans` adds the two places it doesn't: a handler's `interrupt Dev.x` and an `ack Dev.reg = v`.
+A device is seen without a `use`, so a file edited may also belong to a program that has another device of that
+name and not this one: refused (`device_elsewhere`).
+
+**New syntax that names a device or register outside a checked expression** must record the use (`ide.use_`)
+or be added to `device_spans`. The unchecked-names net doesn't catch an omission inside a `device`
+declaration (`syntax_spans` covers the whole of it); the second analysis does, as an unknown name.
+
+### 170.3 The extension (0.19.0)
+
+It declares `resourceOperations: ['rename']` and `fileOperations.willRename`, applies the file's rename
+(`WorkspaceEdit.renameFile`) and asks at `onWillRenameFiles` for `.kl` files, with rename's check that no open
+document changed meanwhile.
+
+### 170.4 Not done
+
+A file moved to another folder and several files at once (a notice says so), a folder renamed (nothing is
+said: the client asks for files only); a device's interrupt (it has no definition in the index);
+cancelling `willRenameFiles`.
+
 ## 171. Upkeep: messages and test tools (2026-12-27)
 
 A batch of small open items: wording, and tests that depended on the machine. No program is accepted

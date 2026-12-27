@@ -211,7 +211,22 @@ fn request(sv: *Server, method: str, id: Json, p0: *const Json) -> Option<i64> {
             },
             None => false,
         };
-        result = Some(capabilities());
+        sv.renames_files = false;
+        if let Some(j) = p.at(["capabilities", "workspace", "workspaceEdit", "resourceOperations"][..]) {
+            if let Json.Arr(ops) = *j {
+                for o in ops.iter() {
+                    sv.renames_files = sv.renames_files || o.str() == Some("rename");
+                }
+            }
+        }
+        let tells = match p.at(["capabilities", "workspace", "fileOperations", "willRename"][..]) {
+            Some(j) => match *j {
+                Json.Bool(b) => b,
+                _ => false,
+            },
+            None => false,
+        };
+        result = Some(capabilities(tells));
     } else if method[..] == "shutdown" {
         sv.shutdown = true;
         result = Some(Json.Null);
@@ -229,6 +244,8 @@ fn request(sv: *Server, method: str, id: Json, p0: *const Json) -> Option<i64> {
         result = Some(formatting(sv, &p, false));
     } else if method[..] == "textDocument/rangeFormatting" {
         result = Some(formatting(sv, &p, true));
+    } else if method[..] == "workspace/willRenameFiles" {
+        result = Some(lsp_rename.will_rename(sv, &p));
     } else if method[..] == "workspace/symbol" {
         result = Some(workspace_symbols(sv, &p));
     } else if method[..] == "textDocument/semanticTokens/full" {
@@ -316,11 +333,11 @@ fn roots_of(p: *const Json) -> [dyn]String {
     out
 }
 
-/// What the server can do (`initialize`'s answer).
-fn capabilities() -> Json {
+/// What the server can do (`initialize`'s answer). `tells`: the client asks before it renames a file.
+fn capabilities(tells: bool) -> Json {
     let sync = Obj.new().put("openClose", json.b(true)).put("change", json.n(1)).put("save", Obj.new().put("includeText", json.b(false)).done()).done();
     let legend = Obj.new().put("tokenTypes", strs(lsp_tokens.TOKEN_TYPES[..])).put("tokenModifiers", strs(lsp_tokens.TOKEN_MODIFIERS[..])).done();
-    let caps = Obj.new()
+    var caps = Obj.new()
         .put("textDocumentSync", sync)
         .put("hoverProvider", json.b(true))
         .put("definitionProvider", json.b(true))
@@ -334,9 +351,15 @@ fn capabilities() -> Json {
         .put("renameProvider", Obj.new().put("prepareProvider", json.b(true)).done())
         .put("signatureHelpProvider", Obj.new().put("triggerCharacters", strs(["(", ","][..])).put("retriggerCharacters", strs([")"][..])).done())
         .put("codeActionProvider", Obj.new().put("codeActionKinds", strs(["quickfix"][..])).done())
-        .put("semanticTokensProvider", Obj.new().put("legend", legend).put("full", json.b(true)).done())
-        .done();
-    Obj.new().put("capabilities", caps).put("serverInfo", Obj.new().put("name", json.s("klc")).put("version", json.s(VERSION)).done()).done()
+        .put("semanticTokensProvider", Obj.new().put("legend", legend).put("full", json.b(true)).done());
+    if tells {
+        let pattern = Obj.new().put("glob", json.s("**/*.kl")).put("matches", json.s("file")).done();
+        var filters: [dyn]Json = [];
+        filters.push(Obj.new().put("scheme", json.s("file")).put("pattern", pattern).done());
+        let will = Obj.new().put("willRename", Obj.new().put("filters", Json.Arr(filters)).done()).done();
+        caps.add("workspace", Obj.new().put("fileOperations", will).done());
+    }
+    Obj.new().put("capabilities", caps.done()).put("serverInfo", Obj.new().put("name", json.s("klc")).put("version", json.s(VERSION)).done()).done()
 }
 
 /// `textDocument/formatting` and (`range`) `rangeFormatting`: the edits `klc fmt` makes, one

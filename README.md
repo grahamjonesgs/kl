@@ -3675,16 +3675,20 @@ klk/ide.kl recording what the checker resolves. It gives:
   structs, enums, fields, variants, top-level variables and constants, and
   labels; what is renamed is what the checker resolved, plus `impl T` and
   `use m.{x}` lists; strings and comments never. Refused with a message:
-  built-ins, `Option`/`Result` and their variants, klc's libraries,
-  devices and registers, `self`, `Self`, `main`, `extern fn` and `export
-  fn` (the name is the C symbol), modules, a program with a syntax error,
+  built-ins, `Option`/`Result` and their variants, klc's libraries and
+  their devices, `self`, `Self`, `main`, `extern fn` and `export
+  fn` (the name is the C symbol), a program with a syntax error,
   a new name that isn't an identifier or is a keyword or built-in name,
   and clashes (an item of the module, a field or method of the type, a
   variant, a label around or inside, a local or item visible where the
   name is declared or used), and a name that also appears where the
   checker didn't look (after an error), named with that error. Then the
   program with the edits is checked again: no new error, and every name
-  (an unknown one too) must refer to what it did;
+  (an unknown one too) must refer to what it did. A module or a part
+  (klk/lsp_rename_mod.kl, SELF_HOSTING_PLAN §170) is renamed with its file,
+  a `rename` resource operation after the edits, if the client has
+  `workspaceEdit.resourceOperations` with `rename`;
+  `workspace/willRenameFiles` answers the same edits without it;
 - signature help (L, klk/lsp_sig.kl): inside a call's parentheses
   (triggered by `(` and `,`), the signature, the active parameter and the
   `///` doc comment; the call is found in the tokens and the callee in the

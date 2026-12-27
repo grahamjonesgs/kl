@@ -470,7 +470,8 @@ checker would otherwise end a session that should survive it.
   `identity`, lsp_base.kl `canonical`'s memo): a link retargeted to a file with the same text
   keeps the stale identity, as before R2 and under `KLK_LSP_NOCACHE=1` (OPEN_ITEMS_HISTORY, R2 review
   follow-ups). Request families are in lsp_hover, lsp_nav, lsp_complete (+ lsp_complete_traits),
-  lsp_symbols, lsp_tokens, lsp_sig, lsp_rename, lsp_fix and lsp_qfix, with shared helpers in
+  lsp_symbols, lsp_tokens, lsp_sig, lsp_rename (+ its part lsp_rename_mod: modules, their files,
+  devices), lsp_fix and lsp_qfix, with shared helpers in
   lsp_base, lsp_common, lsp_iter, lsp_lifetimes, lsp_traits, and lsp_log (session logs and the
   fault injection `KLK_LSP_FAULT` used by the tests).
 - `klc-tools lsp --replay FILE` runs a session log through the server in one process.

@@ -1,0 +1,5 @@
+part of shapes;
+
+pub fn area(r: *const Rect) -> i64 {
+    r.w * four()
+}
