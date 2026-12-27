@@ -31,7 +31,7 @@ fn ptr_case() { var p = P0; f_ptr(&p); }
 fn box_case() { let p = P0; let g = |b: u8| { if !p.status.busy { p.data = b; } }; g(1); }
 
 struct DKept { port: Port } impl DKept { fn put(self, b: u8) -> bool { let free = !self.port.status.busy; if free { self.port.data = b; } free } }
-fn kept() { let d = DKept { port: P0 }; print(d.put(1)); }
+fn kept() { let d = DKept { port: P0 }; print(d.put(1), "\n"); }
 
 fn opt_case() { var p = Some(P0); let q = take(&p); var v = [P0, P1]; var d: [dyn]Port = []; d.push(P0); let e = take(&d); let a = d.pop(); d.push(P1); d.insert(0, P0); d.remove(0); let o = alloc(Option<Port>); }
 
