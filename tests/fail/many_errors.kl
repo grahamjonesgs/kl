@@ -1,0 +1,35 @@
+// More errors than are shown: the first 100, then how many more there are (SELF_HOSTING_PLAN
+// §171).
+fn main() {
+    ` ` ` ` `
+    ` ` ` ` `
+    ` ` ` ` `
+    ` ` ` ` `
+    ` ` ` ` `
+    ` ` ` ` `
+    ` ` ` ` `
+    ` ` ` ` `
+    ` ` ` ` `
+    ` ` ` ` `
+    ` ` ` ` `
+    ` ` ` ` `
+    ` ` ` ` `
+    ` ` ` ` `
+    ` ` ` ` `
+    ` ` ` ` `
+    ` ` ` ` `
+    ` ` ` ` `
+    ` ` ` ` `
+    ` ` ` ` `
+    ` ` ` ` `
+    ` ` ` ` `
+    ` ` ` ` `
+    ` ` ` ` `
+    ` ` ` ` `
+    ` ` ` ` `
+}
+
+// error: many_errors.kl:4:5: error: unexpected character ```
+// error: many_errors.kl:23:13: error: unexpected character
+// error: ... and 30 more errors, not shown
+// error: 130 errors found

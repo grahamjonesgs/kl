@@ -1,0 +1,13 @@
+// A bidirectional or a C1 control character in a line that an error shows: escaped, so that the
+// terminal shows the text in the order klc reads it, with the caret under its place
+// (SELF_HOSTING_PLAN §171).
+fn main() {
+    let a: i64 = "‮abc‬"; // ⁦x2J
+    ‏
+}
+
+// error: hidden_controls.kl:5:18: error: mismatched types: expected i64, found str
+// error: 5 |     let a: i64 = "\u{202e}abc\u{202c}"; // \u{2066}x\u{9b}2J
+// error: hidden_controls.kl:6:5: error: unexpected character `\u{200f}`
+// error: 6 |     \u{200f}
+// error: 2 errors found
