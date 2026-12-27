@@ -4710,7 +4710,11 @@ impl Parser {
     /// syntax error but for the words of the other waits, so a unit there decides, whatever comes
     /// before it: `wait n * 2 ms`, `wait (n) ms`, which would else begin as a queue's name or a call
     /// of a function `wait`. (`us` too: `wait_time` says what to write.)
+    /// In a wait's operands `wait` is a name (tests/hw/wait_names), and so it is before `within`.
     fn wait_time_ahead(self) -> bool {
+        if self.in_wait || self.peek_at(1) == Tok.Ident(symtab.W_WITHIN) {
+            return false;
+        }
         match self.peek_at(1) {
             // (A number after `wait` is nothing else: its unit is missing.)
             Tok.Int(_) | Tok.Float(_) => return true,
@@ -6966,6 +6970,7 @@ test fn parse_try_and_wait() {
     assert_eq(Parser.ut_expr("wait(n)"), "(call wait n)");
     assert_eq(Parser.ut_expr("wait - ms"), "(- wait ms)");
     assert_eq(Parser.ut_expr("wait * s"), "(* wait s)");
+    assert_eq(Parser.ut_expr("wait wait(3) ms"), "(wait-time (call wait 3) ms)");
     assert_eq(Parser.ut_expr("wait q within n ms"), "(wait q within n ms)");
     assert_eq(Parser.ut_expr("wait change d.status"), "(wait-change (. d status))");
     assert_eq(Parser.ut_expr("wait change d.r from 0 within 10 ms else { 1 }"), "(wait-change (. d r) from 0 within 10 ms else {1})");
