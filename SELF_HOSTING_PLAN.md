@@ -26829,3 +26829,29 @@ No program that compiled changes its meaning: each pair allowed now, and each ca
   of known ones now.
 - The 16 gates passed on 56d05f87 but for frozen's 12 fmtmut records above, not stored then.
 - Not run: the board, macOS.
+
+## 168. TK: cooperative tasks
+
+The design: ~/.cache/kl-hw2/tasks/design.md. Steps: TK1 `wait N ms`, TK2 tasks on x86_64 and bare metal, TK3
+the lints and lost updates, TK4 the board's Linux and the Mac.
+
+### 168.1 TK1: `wait N ms|s`
+
+- **Syntax**: `wait EXPR ms` and `wait EXPR s`, an expression of type (). parser.kl `wait_time_ahead` looks ahead for
+  a unit right after an expression, which was a syntax error everywhere, so `wait (n) ms` and `wait n * 2 ms` work
+  and a function or variable named `wait`, `ms` or `s` means what it did. klfmt.kl `wait_time` does the same over
+  its pieces, to write `wait (n) ms` with a space. A number after `wait` without a unit, and `us`, have messages.
+- **AST** `WaitTime(time, unit)`, **HIR** `WaitTime(time, ms each)`, lowered to a call of klrt.c's `kl_wait_time`, which is
+  declared only in a program that has one: no other program's IR changes.
+- **Where it is refused**: in a handler and `critical`, also through calls (contexts.kl and races.kl, the lists of waits they
+  have; `WaitForm.Time`; regcheck.kl `time_wait` is the message). Not in a program without handlers: nothing need end it.
+- **klrt.c**: one clock and one sleep, `kl_clock_now()` in ns and `kl_clock_sleep(until)`, called with interrupts off. Bare
+  metal: the cycle counter; DELAY if no interrupt source is on, WAIT while the timer is sure to come first, else it
+  returns and the caller looks again. (CLOCK_MS, which `within` uses, could end a wait up to 1 ms early.) Hosted:
+  HOST_CLOCK and pselect with SIGALRM let in. The mock's time passes with it (`mock_pass`).
+  **For the merge with HT**: with `mt_on` both must use the mock's clock, and `kl_wait_time` must not call `mock_pass`.
+- The editor: hover (docb.kl `wait.time`, a new group Waiting on the built-ins page), rename (the unit is no name:
+  `within_units`), completion's `wait` as before; both grammars.
+- Tests: tests/run/wait_time, wait_time_clock; tests/hw/wait_time, wait_time_plain, wait_time_mock; tests/fail/wait_time,
+  _calls, _us, _syntax; parser.kl's unit tests; the session wait_time. Chapters 14, 17, 19, 21, README.
+- **Not tested**: the board, macOS.

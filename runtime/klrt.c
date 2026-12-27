@@ -656,6 +656,51 @@ int64_t kl_irq_wait_until(int64_t until)
 	}
 	return 1;
 }
+
+/* The clock of a program's waits (`wait N ms`): nanoseconds, which only grow.
+ * kl_clock_sleep(until), called with interrupts off, sleeps until that moment
+ * or an interrupt, and may return early: the caller turns interrupts back on
+ * (so that the handler runs) and looks again. INT64_MAX: only an interrupt ends
+ * it, so one must be able to come.
+ * - Bare metal: the cycle counter (100 MHz), as CLOCK_MS could end a wait a
+ *   millisecond early. DELAY when no interrupt source is on; WAIT, which has no
+ *   timeout, only while the timer is sure to come before the moment; else it
+ *   returns, and the caller watches the clock.
+ * - Hosted: HOST_CLOCK, and pselect, which lets SIGALRM in and sleeps in one
+ *   step. */
+#define BM_CYCLE_NS 10
+int64_t kl_clock_now(void)
+{
+	uint64_t c;
+	__asm__ volatile("mfsr %0, 8" : "=r"(c)::"memory");
+	return (int64_t)(c * BM_CYCLE_NS);
+}
+
+void kl_clock_sleep(int64_t until)
+{
+	int64_t left = (until - kl_clock_now()) / BM_CYCLE_NS;
+	if (left <= 0)
+		return;
+	uint64_t mask = BM_INT_MASK;
+	if (!mask) {
+		/* DELAY's unit is 8192 cycles, its operand 32 bits. */
+		uint64_t units = (uint64_t)left >> 13;
+		if (units > UINT32_MAX)
+			units = UINT32_MAX;
+		if (units)
+			__asm__ volatile("delayr %0" ::"r"(units) : "memory");
+		return;
+	}
+	if (until != INT64_MAX) {
+		if (!(mask & 1) || !BM_INT_VEC0)
+			return;
+		uint64_t period = BM_TIMER_PERIOD, count = BM_TIMER_COUNT;
+		int64_t tick = count < period ? (int64_t)(period - count) : 0;
+		if (tick + 100 > left)
+			return;
+	}
+	__asm__ volatile("wait" ::: "memory");
+}
 #else
 static int64_t mono_ns(void);
 static void alarm_set(sigset_t *s)
@@ -716,6 +761,30 @@ int64_t kl_irq_wait_until(int64_t until)
 	struct timespec ts = { s < 1000000 ? (time_t)s : 1000000, (long)(left % 1000000000) };
 	pselect(0, NULL, NULL, NULL, &ts, &cur);
 	return 1;
+}
+
+/* The clock of a program's waits, and its sleep: see the bare-metal ones. */
+int64_t kl_clock_now(void)
+{
+	return mono_ns();
+}
+
+void kl_clock_sleep(int64_t until)
+{
+	sigset_t cur;
+	sigprocmask(SIG_SETMASK, NULL, &cur);
+	sigdelset(&cur, SIGALRM);
+	if (until == INT64_MAX) {
+		sigsuspend(&cur);
+		return;
+	}
+	int64_t left = until - mono_ns();
+	if (left <= 0)
+		return;
+	/* (macOS refuses a very long timeout.) */
+	int64_t s = left / 1000000000;
+	struct timespec ts = { s < 1000000 ? (time_t)s : 1000000, (long)(left % 1000000000) };
+	pselect(0, NULL, NULL, NULL, &ts, &cur);
 }
 
 static void (*every_fn)(void);
@@ -913,6 +982,29 @@ void kl_every_start_several(int64_t n, const int64_t *ms, void (*const *bodies)(
 	every_arm();
 }
 #endif
+
+#ifdef KL_MMIO_MOCK
+static void mock_pass(int64_t ms);
+#endif
+
+/* `wait T ms|s`: at least T (signed if t_signed; a negative one is 0) times
+ * scale ms pass, by kl_clock_now. Handlers run meanwhile. */
+void kl_wait_time(int64_t t, int64_t t_signed, int64_t scale)
+{
+	if (t_signed && t < 0)
+		t = 0;
+	int64_t now = kl_clock_now(), unit = scale * 1000000, until = INT64_MAX - 1;
+	if ((uint64_t)t <= (uint64_t)(until - now) / (uint64_t)unit)
+		until = now + t * unit;
+#ifdef KL_MMIO_MOCK
+	mock_pass((until - now) / 1000000);
+#endif
+	while (kl_clock_now() < until) {
+		int64_t on = kl_irq_disable();
+		kl_clock_sleep(until);
+		kl_irq_restore(on);
+	}
+}
 
 /* ---- the heap ------------------------------------------------------- */
 
@@ -3449,6 +3541,17 @@ static int mock_named(uint64_t addr)
 		if (mock_regs[i].addr == addr)
 			return mock_regs[i].set;
 	return 0;
+}
+
+/* `wait N ms`: mock time passes with the real time (CLOCK_MS too while it
+ * counts its reads, mock_sample). */
+static void mock_pass(int64_t ms)
+{
+	int64_t on = kl_irq_disable();
+	mock_advance((uint64_t)ms * MOCK_MS);
+	if (!mock_named(MOCK_CLOCK_MS))
+		mock_regs[mock_index(MOCK_CLOCK_MS)].value += (uint64_t)ms;
+	kl_irq_restore(on);
 }
 
 /* Typed bytes move into the RX FIFO as mock time passes: one every

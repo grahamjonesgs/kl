@@ -1553,7 +1553,7 @@ impl Ck {
             ast.ExprKind.LabeledBlock(label, b) => self.labeled_block(label, b, expected, span),
             ast.ExprKind.Range(lo, hi, inclusive) => self.range_lit(lo, hi, inclusive, expected, span),
             ast.ExprKind.Try(x) => self.try_expr(x, expected, span),
-            ast.ExprKind.WaitChange(_) | ast.ExprKind.Critical(_) => {
+            ast.ExprKind.WaitChange(_) | ast.ExprKind.WaitTime(_, _) | ast.ExprKind.Critical(_) => {
                 let f = self.mo.machine_expr;
                 f(self, e, expected)
             }

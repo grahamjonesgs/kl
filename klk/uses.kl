@@ -263,6 +263,7 @@ impl Walk {
                 self.expr(h, tys, x, g);
             }
             ExprKind.IrqRestore(x) => self.expr(h, tys, x, Ctx.Value),
+            ExprKind.WaitTime(x, _) => self.expr(h, tys, x, Ctx.Value),
             ExprKind.Free(x) => self.expr(h, tys, x, Ctx.Value),
             ExprKind.Drop(x) => self.expr(h, tys, x, Ctx.Value),
             ExprKind.Forget(x) => self.expr(h, tys, x, Ctx.Value),

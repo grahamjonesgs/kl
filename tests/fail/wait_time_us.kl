@@ -1,0 +1,7 @@
+// `wait N us`: what to write for it (TK1).
+fn main() {
+    wait 5 us;
+}
+
+// error: wait_time_us.kl:3:12: error: `wait` takes `ms` or `s`; it can't wait for microseconds
+// error: = help: on bare metal watch the cycle counter, 100 a microsecond: `let t = cpu.cycle(); wait until cpu.cycle() - t >= 100 * N;` (`cpu.delay(1)` is about 82 us)

@@ -1115,10 +1115,10 @@ fn item_clash(a: *const Analysis, def: *const Def, new: str, occ: []const Span, 
 
 // ---- names klc didn't check ------------------------------------------------------------------------
 
-/// The units of `wait change ... within T ms` in the bodies of the items of file `f` (the
+/// The units of `wait T ms` and `wait change ... within T ms` in the bodies of the items of file `f` (the
 /// analysis keeps no bodies, so the file is parsed again, lexed at its base).
 fn within_units(f: *const diag.File, out: *[dyn]Span) {
-    if !diag.contains(f.text[..], "within") {
+    if !diag.contains(f.text[..], "wait") {
         return;
     }
     var d = Diags.new();
@@ -1276,6 +1276,10 @@ fn units_expr(tree: *const ast.Ast, id: i64, out: *[dyn]Span) {
         ast.ExprKind.Return(x) => units_opt(tree, x, out),
         ast.ExprKind.Break(_, x) => units_opt(tree, x, out),
         ast.ExprKind.Closure(cl) => units_expr(tree, tree.closures[cl].body, out),
+        ast.ExprKind.WaitTime(t, u) => {
+            out.push(u.span);
+            units_expr(tree, t, out);
+        }
         ast.ExprKind.WaitChange(w) => {
             let wc = tree.waits[w];
             if let Some(wi) = wc.within {
@@ -1296,7 +1300,7 @@ fn units_expr(tree: *const ast.Ast, id: i64, out: *[dyn]Span) {
 
 /// The spans of names that are syntax, not uses klc records: the `use` declarations, `impl T`
 /// headers, devices, handlers' headers, the words `union` and `bits N` and an unnamed bitfield's
-/// `_`, and the units of `wait change ... within T ms` (the units of the files `want`
+/// `_`, and the units of `wait T ms` and `wait change ... within T ms` (the units of the files `want`
 /// holds, the only ones asked about).
 fn syntax_spans(a: *const Analysis, want: []const bool) -> [dyn]Span {
     var out: [dyn]Span = [];

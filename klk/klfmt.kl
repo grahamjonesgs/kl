@@ -963,11 +963,59 @@ impl Layout {
         self.indent[self.line_of[k]]
     }
 
+    /// Does the `(` at piece `k`, after `wait`, begin the time of `wait (n) ms`? (parser.kl's
+    /// `wait_time_ahead`: a unit right after an expression is nothing else.)
+    fn wait_time(self, k: i64) -> bool {
+        var depth = 0;
+        var ended = false;
+        for j in k..self.pieces.len {
+            let p = &self.pieces[j];
+            if !p.has {
+                continue;
+            }
+            if p.is_open() {
+                if depth == 0 && p.tok == Tok.LBrace {
+                    return false;
+                }
+                depth += 1;
+                ended = false;
+                continue;
+            }
+            if p.is_close() {
+                if depth == 0 {
+                    return false;
+                }
+                depth -= 1;
+                ended = true;
+                continue;
+            }
+            if depth > 0 {
+                continue;
+            }
+            match p.tok {
+                Tok.Semi | Tok.Comma | Tok.Eq | Tok.FatArrow | Tok.Eof => return false,
+                Tok.Ident(w) => {
+                    if ended {
+                        return w == symtab.W_MS || w == symtab.W_S;
+                    }
+                    ended = true;
+                }
+                Tok.Int(_) => ended = true,
+                _ => ended = false,
+            }
+        }
+        false
+    }
+
     /// Spaces between pieces `a` and `b` on one line, by the rules alone.
     fn space(self, a: i64, b: i64, sy: *Syms) -> i64 {
         let pa = &self.pieces[a];
         let pb = &self.pieces[b];
         if pa.has && pb.has {
+            // `wait (n) ms`: no call of a function `wait`.
+            if pb.tok == Tok.LParen && pa.tok == Tok.Ident(symtab.W_WAIT) && self.wait_time(b) {
+                return 1;
+            }
             let n = tok_space(pa.tok, pa.role, self.tight[a], pb.tok, pb.role, self.tight[b]);
             // Never glue two tokens into a different one (`> >`, `& &x`).
             if n == 0 && !joinable(pa.text[..], pa.tok, pb.text[..], pb.tok, sy) {

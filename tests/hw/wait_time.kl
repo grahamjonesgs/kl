@@ -1,0 +1,36 @@
+// `wait N ms` on bare metal (TK1): by the cycle counter, to within 0.1 ms,
+// asleep between a timer's ticks, and with the timer masked.
+use board;
+use cpu;
+
+shared var ticks: u32 = 0;
+
+every 10 ms {
+    ticks += 1;
+}
+
+// Does `wait ms ms` take that long, and at most 0.1 ms more?
+fn right(ms: u64) -> bool {
+    let start = cpu.cycle();
+    wait ms ms;
+    let took = cpu.cycle() - start;
+    took >= ms * 100000 && took < ms * 100000 + 10000
+}
+
+fn main() {
+    print(right(0), " ", right(1), " ", right(3), " ", right(10), " ", right(35), "\n");
+    print(ticks >= 4 && ticks <= 5, "\n");
+    Timer.mask.timer = 0;
+    print(right(0), " ", right(4), " ", right(25), "\n");
+    Timer.mask.timer = 1;
+    let before = ticks;
+    wait 1 s;
+    print(ticks - before >= 99, "\n");
+}
+
+// targets: baremetal
+// max-instructions: 5000000
+// out: true true true true true
+// out: true
+// out: true true true
+// out: true

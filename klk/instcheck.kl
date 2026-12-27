@@ -436,6 +436,7 @@ impl Shapes {
             // Device, atomic and register kinds (G2b): none may touch a view.
             ExprKind.WaitShared(x) => self.device(p, e, x, no_list()),
             ExprKind.WaitPoll(x) => self.device(p, e, x, no_list()),
+            ExprKind.WaitTime(x, _) => self.device(p, e, x, no_list()),
             ExprKind.Atomic(_, x, xs, _) => self.device(p, e, x, xs),
             ExprKind.RegWrite(_, x) => self.device(p, e, x, no_list()),
             ExprKind.RegCompound(_, _, x) => self.device(p, e, x, no_list()),

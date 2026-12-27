@@ -536,7 +536,8 @@ slept at least 25 ms: true
 ```
 
 A sleep lasts its whole time even when an `every` handler's timer
-interrupts it.
+interrupts it. `wait 25 ms;` (chapter 17) does the same in every program,
+bare metal too, and needs no `use`.
 
 ## What `os` doesn't do (yet)
 

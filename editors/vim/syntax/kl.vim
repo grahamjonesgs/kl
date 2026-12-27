@@ -106,6 +106,10 @@ syn match klContext "\<wait\ze\s\+until\>"
 " `wait QUEUE` (a name follows, not an operator's word)
 syn match klContext "\<wait\ze\s\+\(\(until\|change\|as\|in\|else\|within\|ms\|s\)\>\)\@!\h"
 syn match klContext "\<\(wait\s\+\)\@<=until\>"
+" `wait 500 ms`, `wait (n * 2) ms`
+syn match klContext "\<wait\ze\s\+[0-9]"
+syn match klContext "\<wait\ze\s\+([^;]*)\s*m\?s\>"
+syn match klContext "\(\<wait\s[^;{}]*[0-9A-Za-z_)\]]\s*\)\@<=\<m\?s\ze\s*[;})]"
 syn match klContext "\<every\ze\s\+[0-9]"
 syn match klContext "\<\(every\s\+[0-9][0-9_]*\s*\)\@<=m\?s\>"
 syn match klContext "\<critical\ze\s*{"

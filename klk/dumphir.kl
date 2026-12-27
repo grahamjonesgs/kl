@@ -1343,6 +1343,7 @@ pub fn kind_name(k: hir.ExprKind) -> str {
         hir.ExprKind.IrqRestore(_) => "IrqRestore",
         hir.ExprKind.WaitShared(_) => "WaitShared",
         hir.ExprKind.WaitPoll(_) => "WaitPoll",
+        hir.ExprKind.WaitTime(_, _) => "WaitTime",
         hir.ExprKind.Null => "Null",
         hir.ExprKind.AddrOf(_) => "AddrOf",
         hir.ExprKind.Deref(_) => "Deref",
@@ -1509,6 +1510,10 @@ fn pr_payload(o: *String, c: PrCtx, k: hir.ExprKind) {
         hir.ExprKind.IrqRestore(x) => pr_sub(o, c, x),
         hir.ExprKind.WaitShared(x) => pr_sub(o, c, x),
         hir.ExprKind.WaitPoll(x) => pr_sub(o, c, x),
+        hir.ExprKind.WaitTime(x, scale) => {
+            append(o, " ", scale);
+            pr_sub(o, c, x);
+        }
         hir.ExprKind.AddrOf(x) => pr_sub(o, c, x),
         hir.ExprKind.Deref(x) => pr_sub(o, c, x),
         hir.ExprKind.Free(x) => pr_sub(o, c, x),

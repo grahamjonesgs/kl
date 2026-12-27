@@ -498,6 +498,8 @@ pub enum ExprKind {
     IrqRestore(i64),
     WaitShared(i64),
     WaitPoll(i64),
+    /// `wait T ms|s`: T, and how many ms each is.
+    WaitTime(i64, u64),
     Null,
     AddrOf(i64),
     Deref(i64),
@@ -935,6 +937,10 @@ impl Hir {
                 is_block.push(false);
             }
             ExprKind.WaitShared(x) => {
+                kids.push(x);
+                is_block.push(false);
+            }
+            ExprKind.WaitTime(x, _) => {
                 kids.push(x);
                 is_block.push(false);
             }

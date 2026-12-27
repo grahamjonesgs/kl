@@ -1,0 +1,24 @@
+// `wait N ms`: its time, and where nothing else could run meanwhile (TK1).
+shared var n: u32 = 0;
+
+every 1 ms {
+    n += 1;
+    wait 1 ms;
+}
+
+fn main() {
+    critical { wait 5 ms; }
+    wait 1.5 ms;
+    wait (true) ms;
+    wait nothing ms;
+    let x: i64 = wait 2 ms;
+}
+
+// error: wait_time.kl:6:5: error: `wait` for a time can't be used here: interrupts are off in the `every` handler
+// error: = help: wait outside; a handler can count its runs, or set a `shared` variable for the main program
+// error: wait_time.kl:10:16: error: `wait` for a time can't be used here: interrupts are off inside `critical`
+// error: = help: wait outside; a handler can count its runs, or set a `shared` variable for the main program
+// error: wait_time.kl:11:10: error: the time must be an integer, found f64
+// error: wait_time.kl:12:10: error: the time must be an integer, found bool
+// error: wait_time.kl:13:10: error: unknown name `nothing`
+// error: wait_time.kl:14:18: error: mismatched types: expected i64, found ()

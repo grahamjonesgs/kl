@@ -456,6 +456,10 @@ impl Pw {
             ExprKind.IrqRestore(x) => self.sub(o, x),
             ExprKind.WaitShared(x) => self.sub(o, x),
             ExprKind.WaitPoll(x) => self.sub(o, x),
+            ExprKind.WaitTime(x, scale) => {
+                append(o, " ", scale);
+                self.sub(o, x);
+            }
             ExprKind.AddrOf(x) => self.sub(o, x),
             ExprKind.Deref(x) => self.sub(o, x),
             ExprKind.Free(x) => self.sub(o, x),

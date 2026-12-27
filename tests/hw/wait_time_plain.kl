@@ -1,0 +1,14 @@
+// `wait N ms` on bare metal in a program without a handler: DELAY, then the
+// clock (TK1). 300 ms in few instructions: it doesn't spin.
+use cpu;
+
+fn main() {
+    let start = cpu.cycle();
+    wait 300 ms;
+    let took = cpu.cycle() - start;
+    print(took >= 30000000 && took < 30010000, "\n");
+}
+
+// targets: baremetal
+// max-instructions: 200000
+// out: true

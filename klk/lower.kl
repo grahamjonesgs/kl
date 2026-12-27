@@ -4059,7 +4059,7 @@ impl Lw {
             ExprKind.Local(_) => self.ex_local(id),
             ExprKind.Global(_) => self.ex_global(id),
             ExprKind.IrqDisable | ExprKind.IrqRestore(_) => self.ex_irq(id),
-            ExprKind.WaitShared(_) | ExprKind.WaitPoll(_) | ExprKind.RegWait(_) => self.ex_wait(id),
+            ExprKind.WaitShared(_) | ExprKind.WaitPoll(_) | ExprKind.WaitTime(_, _) | ExprKind.RegWait(_) => self.ex_wait(id),
             ExprKind.RegRead(_) | ExprKind.RegWrite(_, _) | ExprKind.RegCompound(_, _, _) => self.ex_reg(id),
             ExprKind.Atomic(_, _, _, _) => self.ex_atomic(id),
             ExprKind.StructLit(_, _) => self.ex_struct_lit(id),
@@ -4633,6 +4633,7 @@ impl Lw {
         match e.kind {
             ExprKind.WaitShared(c) => self.wait_shared(c),
             ExprKind.WaitPoll(c) => self.wait_poll(c),
+            ExprKind.WaitTime(t, scale) => self.wait_time(t, scale),
             ExprKind.RegWait(w) => {
                 let f = self.o.reg_wait;
                 f(self, w, e.ty, e.span)
@@ -4667,6 +4668,21 @@ impl Lw {
         self.start(done[..]);
         self.line();
         append(&self.f.body, "call void @kl_irq_restore(i64 ", tok, ")\n");
+        Val.None
+    }
+
+    /// `wait T ms|s`: the runtime's `kl_wait_time(T as 64 bits, is T signed, ms each)`.
+    fn wait_time(var self, x: i64, scale: u64) -> Val {
+        let v = self.expr(x).s();
+        let ty = self.ety(x);
+        let signed = match self.int_ty(ty) {
+            Some(it) => it.signed(),
+            None => true,
+        };
+        let t = self.widen_i64(v, ty);
+        self.need_decl("declare void @kl_wait_time(i64, i64, i64) #0");
+        self.line();
+        append(&self.f.body, "call void @kl_wait_time(i64 ", t, ", i64 ", if signed { 1 } else { 0 }, ", i64 ", scale, ")\n");
         Val.None
     }
 

@@ -339,7 +339,7 @@ fn has_effect(p: *const Program, e: i64) -> bool {
             ExprKind.Print(_, _) | ExprKind.Alloc(_) | ExprKind.BoxNew(_) | ExprKind.Panic(_) => return true,
             ExprKind.RegRead(_) | ExprKind.RegWrite(_, _) | ExprKind.RegCompound(_, _, _) | ExprKind.RegWait(_) => return true,
             ExprKind.Index(_, _) | ExprKind.Slice(_, _) | ExprKind.Atomic(_, _, _, _) | ExprKind.Free(_) => return true,
-            ExprKind.IrqDisable | ExprKind.IrqRestore(_) | ExprKind.WaitShared(_) | ExprKind.WaitPoll(_) => return true,
+            ExprKind.IrqDisable | ExprKind.IrqRestore(_) | ExprKind.WaitShared(_) | ExprKind.WaitPoll(_) | ExprKind.WaitTime(_, _) => return true,
             ExprKind.Deref(q) => {
                 if raw_ptr(p, p.hir.exprs[q].ty) {
                     return true;

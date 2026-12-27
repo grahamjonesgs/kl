@@ -33,6 +33,7 @@ use device.{RegDef};
 use names.{TraitFn};
 use check;
 use dynobj;
+use regcheck;
 use device;
 use wide;
 use names;
@@ -58,8 +59,8 @@ struct HeapUse {
     span: Span,
 }
 
-/// Which form a wait is: `wait until`, `wait q` or `wait q within ...`.
-enum WaitForm { Until, Queue, Within }
+/// Which form a wait is: `wait until`, `wait q`, `wait q within ...` or `wait N ms`.
+enum WaitForm { Until, Queue, Within, Time }
 
 impl WaitForm {
     /// What a wait that nothing can end does.
@@ -581,6 +582,10 @@ fn expr(h: *const Hir, t: *Tys, c: *const Cx, x: *Facts, e: i64) {
             hold(x, -1);
         }
         ExprKind.WaitPoll(v) => expr(h, t, c, x, v),
+        ExprKind.WaitTime(v, _) => {
+            x.waits.push(Wait { span: span, form: WaitForm.Time });
+            expr(h, t, c, x, v);
+        }
         ExprKind.RegWrite(acc, v) => {
             if acc.reg >= 0 && acc.reg < c.mask.len && c.mask[acc.reg] {
                 x.mask_writes.push(span);
@@ -942,7 +947,7 @@ pub fn contexts(ck: *check.Ck) {
     if hs == 0 {
         for f in 0..n {
             if in_main[f] {
-                deadlock(ck, facts[..], &waits_reported, f, "the program has no interrupt handler or `every` to change it", None, fnames[f][..], has(exports[..], f));
+                deadlock(ck, facts[..], &waits_reported, f, false, "the program has no interrupt handler or `every` to change it", None, fnames[f][..], has(exports[..], f));
             }
         }
     }
@@ -953,7 +958,7 @@ pub fn contexts(ck: *check.Ck) {
         let why = format("it is called from ", what, ", which runs with interrupts off");
         for f in 0..n {
             if in_hs[k][f] && f != hf {
-                deadlock(ck, facts[..], &waits_reported, f, why[..], Some(hspan), fnames[f][..], has(exports[..], f));
+                deadlock(ck, facts[..], &waits_reported, f, true, why[..], Some(hspan), fnames[f][..], has(exports[..], f));
             }
         }
         for f in 0..n {
@@ -972,7 +977,7 @@ pub fn contexts(ck: *check.Ck) {
             let r = reachable(facts[..], *callee);
             for k in 0..n {
                 if r[k] {
-                    deadlock(ck, facts[..], &waits_reported, k, "it is called inside `critical`, where interrupts are off", None, fnames[k][..], has(exports[..], k));
+                    deadlock(ck, facts[..], &waits_reported, k, true, "it is called inside `critical`, where interrupts are off", None, fnames[k][..], has(exports[..], k));
                 }
             }
         }
@@ -1142,15 +1147,18 @@ fn first(facts: []const Facts, reach: []const bool, k: i64, write: bool) -> Opti
     best
 }
 
-/// `deadlock`: each `wait until` on shared variables in `f`, once.
-fn deadlock(ck: *check.Ck, facts: []const Facts, done: *[dyn]u32, f: i64, why: str, at: Option<Span>, fname: str, export: bool) {
+/// `deadlock`: each `wait until` on shared variables in `f`, once. `off`: interrupts are off there
+/// (then a `wait N ms` is refused too).
+fn deadlock(ck: *check.Ck, facts: []const Facts, done: *[dyn]u32, f: i64, off: bool, why: str, at: Option<Span>, fname: str, export: bool) {
     for w in facts[f].waits.iter() {
         let sp = &w.span;
-        if has_u32(done[..], sp.lo) {
+        if has_u32(done[..], sp.lo) || w.form == WaitForm.Time && !off {
             continue;
         }
         done.push(sp.lo);
-        var d = if w.form != WaitForm.Until {
+        var d = if w.form == WaitForm.Time {
+            regcheck.time_wait(*sp, why)
+        } else if w.form != WaitForm.Until {
             Diag.error(*sp, format("this `wait` can ", w.form.can(), ": it waits for a handler's `push`, but ", why))
                 .note(None, format("`QUEUE.pop()` takes an event without waiting"))
         } else {

@@ -893,6 +893,7 @@ fn label_expr(tree: *const ast.Ast, sy: *const Syms, id: i64, stack: *[dyn]i64, 
                 label_use(sy, li, stack[..], out);
             }
         }
+        ast.ExprKind.WaitTime(t, _) => label_expr(tree, sy, t, stack, out),
         ast.ExprKind.WaitChange(w) => {
             let wc = tree.waits[w];
             label_expr(tree, sy, wc.reg, stack, out);

@@ -1,0 +1,26 @@
+// `wait N ms` by the system's clock: never early, with and without an `every` handler's signal (TK1).
+use os;
+
+shared var n: u32 = 0;
+
+every 3 ms {
+    n += 1;
+}
+
+fn takes(ms: u64) -> bool {
+    let start = os.now_ms();
+    wait ms ms;
+    let took = os.now_ms() - start;
+    took + 1 >= ms && took < ms + 2000
+}
+
+fn main() {
+    print(takes(0), " ", takes(1), " ", takes(20), " ", takes(50), "\n");
+    let start = os.now_ms();
+    wait 1 s;
+    print(os.now_ms() - start >= 999, " ", n > 5, "\n");
+}
+
+// targets: x86 linux
+// out: true true true true
+// out: true true

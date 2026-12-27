@@ -1,0 +1,10 @@
+// `wait N ms`: no unit, and one that isn't a unit (TK1).
+fn main() {
+    wait 5;
+    wait 5 minutes;
+    wait "5" s;
+}
+
+// error: wait_time_syntax.kl:3:11: error: expected `ms` or `s` (the time's unit), found `;`
+// error: wait_time_syntax.kl:4:12: error: expected `ms` or `s` (the time's unit), found identifier `minutes`
+// error: wait_time_syntax.kl:5:9: error: expected `;`, found string literal

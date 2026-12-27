@@ -353,6 +353,22 @@
           }
         },
         {
+          "comment": "wait N ms|s: a time",
+          "match": "\\b(wait)\\s+([0-9][0-9_]*)\\s*(ms|s)\\b",
+          "captures": {
+            "1": { "name": "keyword.control.kl" },
+            "2": { "name": "constant.numeric.kl" },
+            "3": { "name": "storage.modifier.unit.kl" }
+          }
+        },
+        {
+          "comment": "wait (N) ms|s: a time in parentheses",
+          "match": "\\b(wait)(?=\\s*\\([^;]*\\)\\s*(?:ms|s)\\b)",
+          "captures": {
+            "1": { "name": "keyword.control.kl" }
+          }
+        },
+        {
           "comment": "wait QUEUE, wait MODULE.QUEUE: a name follows (not an operator's word)",
           "match": "\\b(wait)(?=\\s+(?!(?:until|change|as|in|else|within|ms|s)\\b)[A-Za-z_])",
           "captures": {

@@ -1,0 +1,49 @@
+klc-lsp-log 1
+> 162
+{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"processId":null,"rootUri":null,"capabilities":{"workspace":{"workspaceEdit":{"documentChanges":false}}}}}
+p
+> 52
+{"jsonrpc":"2.0","method":"initialized","params":{}}
+p
+> 1647
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file://$REPO/tests/run/wait_time.kl","languageId":"kl","version":1,"text":"// `wait N ms|s` (TK1): at least that long, any integer type and expression.\nshared var ticks: u32 = 0;\n\nevery 1 ms {\n    ticks += 1;\n}\n\nstruct Beat { ms: i64, times: [2]u16 }\n\nfn half(n: i64) -> i64 {\n    n / 2\n}\n\n// `wait`, `ms`, `s` and `us` stay ordinary names.\nfn names() -> i64 {\n    let ms = 4;\n    let s = 2;\n    let us = 1;\n    let wait = |n: i64| n + ms;\n    let t = wait(s) - us;\n    wait (ms) ms;\n    wait s ms;\n    t\n}\n\nfn early(n: i64) -> i64 {\n    wait (if n > 0 { n } else { return 7 }) ms;\n    n\n}\n\nfn main() {\n    wait 5 ms;\n    let b = Beat { ms: 3, times: [1, 2] };\n    let n = 4;\n    wait n ms;\n    wait (n) ms;\n    wait (n + 1) * 2 ms;\n    wait n * 2 ms;\n    wait half(n) ms;\n    wait b.ms ms;\n    wait b.times[1] ms;\n    let u: u8 = 3;\n    wait u ms;\n    // 5 + 4 + 4 + 10 + 8 + 2 + 3 + 2 + 3 ms: under Linux ticks may be lost, but not all.\n    print(ticks >= 4, \"\\n\");\n\n    // 0 and less don't wait.\n    let small: i8 = -100;\n    wait 0 ms;\n    wait -5 ms;\n    wait small s;\n    if ticks == 0 {\n        let most: u64 = 0xFFFF_FFFF_FFFF_FFFF;\n        wait most s;\n    }\n\n    // An expression of type ().\n    let nothing = wait 1 ms;\n    print(nothing == (), \"\\n\");\n    let nap = |n: u32| wait n ms;\n    nap(1);\n    match n {\n        4 => wait 1 ms,\n        _ => wait 100 s,\n    }\n    print(names(), \" \", early(2), \" \", early(0), \"\\n\");\n}\n\n// out: true\n// out: true\n// out: 5 2 7\n"}}}
+p
+> 163
+{"jsonrpc":"2.0","id":2,"method":"textDocument/hover","params":{"textDocument":{"uri":"file://$REPO/tests/run/wait_time.kl"},"position":{"line":31,"character":4}}}
+p
+> 163
+{"jsonrpc":"2.0","id":3,"method":"textDocument/hover","params":{"textDocument":{"uri":"file://$REPO/tests/run/wait_time.kl"},"position":{"line":37,"character":9}}}
+p
+> 179
+{"jsonrpc":"2.0","id":4,"method":"textDocument/rename","params":{"textDocument":{"uri":"file://$REPO/tests/run/wait_time.kl"},"position":{"line":37,"character":9},"newName":"ms"}}
+p
+> 183
+{"jsonrpc":"2.0","id":5,"method":"textDocument/rename","params":{"textDocument":{"uri":"file://$REPO/tests/run/wait_time.kl"},"position":{"line":20,"character":10},"newName":"count"}}
+p
+> 183
+{"jsonrpc":"2.0","id":6,"method":"textDocument/rename","params":{"textDocument":{"uri":"file://$REPO/tests/run/wait_time.kl"},"position":{"line":20,"character":14},"newName":"count"}}
+p
+> 206
+{"jsonrpc":"2.0","id":7,"method":"textDocument/references","params":{"textDocument":{"uri":"file://$REPO/tests/run/wait_time.kl"},"position":{"line":38,"character":9},"context":{"includeDeclaration":true}}}
+p
+> 169
+{"jsonrpc":"2.0","id":8,"method":"textDocument/definition","params":{"textDocument":{"uri":"file://$REPO/tests/run/wait_time.kl"},"position":{"line":40,"character":11}}}
+p
+> 182
+{"jsonrpc":"2.0","id":9,"method":"textDocument/rename","params":{"textDocument":{"uri":"file://$REPO/tests/run/wait_time.kl"},"position":{"line":20,"character":4},"newName":"sleep"}}
+p
+> 141
+{"jsonrpc":"2.0","id":10,"method":"textDocument/semanticTokens/full","params":{"textDocument":{"uri":"file://$REPO/tests/run/wait_time.kl"}}}
+p
+> 1663
+{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file://$REPO/tests/run/wait_time.kl","version":2},"contentChanges":[{"text":"// `wait N ms|s` (TK1): at least that long, any integer type and expression.\nshared var ticks: u32 = 0;\n\nevery 1 ms {\n    ticks += 1;\n}\n\nstruct Beat { ms: i64, times: [2]u16 }\n\nfn half(n: i64) -> i64 {\n    n / 2\n}\n\n// `wait`, `ms`, `s` and `us` stay ordinary names.\nfn names() -> i64 {\n    let ms = 4;\n    let s = 2;\n    let us = 1;\n    let wait = |n: i64| n + ms;\n    let t = wait(s) - us;\n    wait (ms) ms;\n    wait s ms;\n    t\n}\n\nfn early(n: i64) -> i64 {\n    wait (if n > 0 { n } else { return 7 }) ms;\n    n\n}\n\nfn main() {\n    wait \n    wait 5 ms;\n    let b = Beat { ms: 3, times: [1, 2] };\n    let n = 4;\n    wait n ms;\n    wait (n) ms;\n    wait (n + 1) * 2 ms;\n    wait n * 2 ms;\n    wait half(n) ms;\n    wait b.ms ms;\n    wait b.times[1] ms;\n    let u: u8 = 3;\n    wait u ms;\n    // 5 + 4 + 4 + 10 + 8 + 2 + 3 + 2 + 3 ms: under Linux ticks may be lost, but not all.\n    print(ticks >= 4, \"\\n\");\n\n    // 0 and less don't wait.\n    let small: i8 = -100;\n    wait 0 ms;\n    wait -5 ms;\n    wait small s;\n    if ticks == 0 {\n        let most: u64 = 0xFFFF_FFFF_FFFF_FFFF;\n        wait most s;\n    }\n\n    // An expression of type ().\n    let nothing = wait 1 ms;\n    print(nothing == (), \"\\n\");\n    let nap = |n: u32| wait n ms;\n    nap(1);\n    match n {\n        4 => wait 1 ms,\n        _ => wait 100 s,\n    }\n    print(names(), \" \", early(2), \" \", early(0), \"\\n\");\n}\n\n// out: true\n// out: true\n// out: 5 2 7\n"}]}}
+p
+> 169
+{"jsonrpc":"2.0","id":11,"method":"textDocument/completion","params":{"textDocument":{"uri":"file://$REPO/tests/run/wait_time.kl"},"position":{"line":31,"character":9}}}
+p
+> 59
+{"jsonrpc":"2.0","id":12,"method":"shutdown","params":null}
+p
+> 33
+{"jsonrpc":"2.0","method":"exit"}
+eof

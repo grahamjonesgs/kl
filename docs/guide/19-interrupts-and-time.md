@@ -932,6 +932,10 @@ again. An interrupt between the test and the sleep can't be missed. That is why
 A condition that also reads a register (`wait until ticks > 3 ||
 Board.switches != 0`) polls.
 
+`wait 100 ms;` (chapter 17) sleeps too, and handlers run while it does. To do
+something again and again at even times use `every`: a loop with a `wait`
+in it takes the wait's time and its own work's.
+
 ## interrupt: bare metal only
 
 On bare metal a program can have an `interrupt` handler for each of

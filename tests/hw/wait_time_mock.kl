@@ -1,0 +1,12 @@
+// `wait N ms` on the mock (TK1): the board's clock moves with it (and by 1 ms at each read of it).
+use board;
+
+fn main() {
+    let start = Timer.clock_ms;
+    wait 20 ms;
+    let took = Timer.clock_ms - start;
+    print(took >= 20 && took <= 22, "\n");
+}
+
+// targets: x86
+// out: true

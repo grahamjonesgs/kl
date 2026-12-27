@@ -605,6 +605,8 @@ pub enum ExprKind {
     /// value is the new value, or the `else` block's on a timeout.
     /// Also `wait QUEUE` (`WaitChange.queue`): the queue's oldest event, waiting if it is empty.
     WaitChange(i64),
+    /// `wait N ms|s;`: at least that time passes.
+    WaitTime(i64, Ident),
     /// `e?` (milestone O): the value in `Some(x)` or `Ok(x)`; on `None` or `Err(e)` the
     /// function returns that at once.
     Try(i64),
@@ -1498,6 +1500,7 @@ impl Ast {
                 };
                 ExprKind.WaitChange(put(&self.waits, WaitChange { reg: reg, from: from, within: within, queue: x.queue }))
             }
+            ExprKind.WaitTime(t, u) => ExprKind.WaitTime(self.clone_expr(t), u),
             ExprKind.Try(a) => ExprKind.Try(self.clone_expr(a)),
             ExprKind.IfLet(p, a, b, els) => {
                 let p2 = self.clone_pat(p);

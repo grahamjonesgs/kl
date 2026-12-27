@@ -604,6 +604,7 @@ impl Mono {
             ExprKind.IrqRestore(_) => ExprKind.IrqRestore(kids[0]),
             ExprKind.WaitShared(_) => ExprKind.WaitShared(kids[0]),
             ExprKind.WaitPoll(_) => ExprKind.WaitPoll(kids[0]),
+            ExprKind.WaitTime(_, scale) => ExprKind.WaitTime(kids[0], scale),
             ExprKind.AddrOf(_) => ExprKind.AddrOf(kids[0]),
             ExprKind.Deref(_) => ExprKind.Deref(kids[0]),
             ExprKind.Free(_) => ExprKind.Free(kids[0]),

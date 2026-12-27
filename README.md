@@ -679,7 +679,7 @@ device Uart at 0xF001_0000 {
   literals `0` and `1` (`Timer.mask.timer = 1`).
 - `wait until cond;` polls: it evaluates `cond` until it is true
   (`wait until !Uart.status.tx_busy;`). To wait for a register to change,
-  with a timeout, use `wait change` (below).
+  with a timeout, use `wait change` (below); for a time to pass, `wait 20 ms;`.
 - A register has no address: `&Dev.reg` is an error.
 
 **Checks.** These are compile errors, each naming the register:
@@ -1213,6 +1213,12 @@ leaves interrupts off. Bare metal it is the CPU's `di` (which returns the
 old enable bit) and `ei`; under Linux, sigprocmask; in a hosted program
 without `every` there is nothing to turn off. In a handler, which already
 runs with interrupts off, it has no effect, and klc warns.
+
+**`wait N ms`** (or `s`) lets a time pass, asleep where it can; N is any
+integer expression (`wait n * 2 ms`), and 0 or less doesn't wait. It works in
+every program and on every target, by the cycle counter on bare metal and the
+system's clock elsewhere, and is never early. Handlers run meanwhile, so in
+a handler or `critical`, or a function they call, it is an error.
 
 **`wait until` on shared variables** sleeps. When the condition reads
 `shared` variables and only locals, constants and arithmetic otherwise

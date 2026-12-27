@@ -268,6 +268,7 @@ let|var pattern [: T] = e;  (a pattern that matches every value: `let (a, b) = p
 defer stmt;                 { block }                  critical { block }       unsafe { block }
 wait until cond;            wait change REG [from OLD] [within T ms|s [else { ... }]]   (no `else`: an Option)
 wait QUEUE [within T ms|s [else { ... }]]               (no `else`: an Option)
+wait N ms;                  wait N s;                  (N: any integer expression)
 ```
 
 Patterns, nesting to any depth: `_`, a name, an integer or character
@@ -1352,6 +1353,7 @@ directories and child processes" lists every item. Like `process`, each is a mod
 ```text
 Dev.reg            Dev.reg.field          read as a value, assign to write
 wait until cond;   wait change Dev.reg[.field] [from V] [within T ms|s else { ... }]
+wait N ms|s;
 shared queue Q: [N]T;   Q.push(e)   Q.pop()   wait Q [within T ms|s [else { ... }]]   Q.len   Q.lost
 ```
 
@@ -1680,6 +1682,8 @@ error: mismatched types: expected [3]i64, found [2]i64
 | `mismatched types for `==`: [3]i64 and [2]i64` | `==` needs one type (or arrays, slices and `[dyn]` of one element type, or str and String) |
 | `` the queue `events` isn't a value `` | use `events.push(e)`, `events.pop()`, `events.len`, `events.lost` or `wait events` (chapter 19) |
 | `` this `wait` can never end ``, `` can only time out `` | nothing can arrive in the queue there: no handler pushes to it, or interrupts are off; `q.pop()` doesn't wait |
+| `` `wait` for a time can't be used here `` | in a handler, in `critical` or in a function they call: everything would stand still for that time |
+| `` `wait` takes `ms` or `s` `` | there is no `wait N us`; watch `cpu.cycle()` on bare metal (chapter 17) |
 | `` this `wait until` can never end `` | it waits for a shared variable where nothing can change it |
 | `the method `T.f` takes `var self`, a writable view, but ...` | call it on a `var` (or a `*T`), or declare the method `self` if it only reads |
 | `` `len` is a method of `T`, so it must be called `` | `p.len()`; `T.len` is the function value |

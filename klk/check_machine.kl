@@ -839,6 +839,7 @@ impl Ck {
                 }
                 self.wait_change(w, span)
             }
+            ast.ExprKind.WaitTime(t, u) => self.wait_time(t, u, span),
             ast.ExprKind.Critical(b) => self.critical(b, expected, span),
             _ => self.err(span),
         }
@@ -872,6 +873,28 @@ impl Ck {
         let body = self.hir.block(none, None, types.UNIT);
         let x = self.mk(hir.ExprKind.While(not, body), types.UNIT, span);
         if d { -1 - x } else { x }
+    }
+
+    /// `wait T ms|s`. In `critical` and in a handler it is an error: nothing else could run meanwhile.
+    fn wait_time(var self, time: i64, unit: ast.Ident, span: Span) -> i64 {
+        if self.g.rec.on {
+            ide.use_(&self.g.rec, Span { lo: span.lo, hi: span.lo + 4 }, Def.Builtin(format("wait.time")), "ide.use_/check:wait_time#1");
+        }
+        let t = self.expr(time, None);
+        self.require_int(t, self.ast_span(time), "the time");
+        if self.g.tys.contains_error(self.ty_of(t)) {
+            return self.err(span);
+        }
+        if self.f.critical > 0 || self.f.handler.is_some() {
+            let why = if self.f.critical > 0 { format("inside `critical`") } else { format("in ", self.f.handler.clone().unwrap()) };
+            self.diags.push(regcheck.time_wait(span, format("interrupts are off ", why)[..]));
+        }
+        let scale: u64 = if self.text(unit.name) == "s" { 1000 } else { 1 };
+        let x = self.mk(hir.ExprKind.WaitTime(t, scale), types.UNIT, span);
+        if self.ty_of(t) == types.NEVER {
+            self.hir.exprs[x].ty = types.NEVER;
+        }
+        x
     }
 
     /// `critical { body }`: `{ let on = IrqDisable; defer IrqRestore(on);

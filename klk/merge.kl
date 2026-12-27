@@ -1776,6 +1776,7 @@ impl Merger {
                 self.expr(a);
                 self.block(b);
             }
+            ExprKind.WaitTime(t, _) => self.expr(t),
             ExprKind.WaitChange(w) => {
                 let wc = self.tree.waits[w];
                 self.expr(wc.reg);

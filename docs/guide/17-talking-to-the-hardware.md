@@ -378,6 +378,54 @@ warning: `Fifo.data` is read twice here, and each read has a side effect (it is 
 note: read it once into a variable: `let v = Fifo.data;`
 ```
 
+## Waiting for a time
+
+`wait 20 ms;` lets 20 milliseconds pass, `wait 2 s;` two seconds. It needs
+no library and works on the PC, under Linux and on bare metal:
+
+```kl hw targets=x86,linux,baremetal
+use board;
+
+fn main() {
+    var pause = 1;
+    for led in 0..4 {
+        Board.leds = 1 << led;
+        wait pause ms;
+        pause *= 2;
+    }
+    wait pause / 2 ms;
+    print("done\n");
+}
+```
+```text output
+done
+```
+
+The time is any integer expression, without parentheses too. At least that
+long passes, never less, and 0 or a negative number doesn't wait. The
+program sleeps if it can: under Linux always, on bare metal with the
+CPU's `DELAY`, or `WAIT` while a timer interrupt is coming, and the last
+bit is spent looking at the cycle counter. So on bare metal it is right to
+a few microseconds. Interrupt and `every` handlers (chapter 19) run
+meanwhile. In a handler itself, and in `critical`, the wait is an error,
+since the whole program would stand still.
+
+There is no `wait 50 us;`. An operating system can't sleep that exactly. On
+bare metal watch the cycle counter, which counts 100 a microsecond:
+
+```kl hw targets=baremetal
+use cpu;
+
+fn main() {
+    let start = cpu.cycle();
+    wait until cpu.cycle() - start >= 100 * 50;
+    print(cpu.cycle() - start < 100 * 60, "\n");
+}
+```
+```text output
+true
+```
+
 ## Waiting for a register
 
 `wait until cond;` evaluates `cond` over and over until it is true:

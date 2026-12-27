@@ -1410,6 +1410,13 @@ fn expr(o: *String, c: Ctx, i: i64) {
             opt_ident(o, c, l);
             append(o, ")");
         }
+        ExprKind.WaitTime(t, u) => {
+            append(o, "WaitTime(");
+            expr(o, c, t);
+            append(o, ", ");
+            ident(o, c, u);
+            append(o, ")");
+        }
         ExprKind.WaitChange(w) => {
             let x = c.a.waits[w];
             append(o, "WaitChange(WaitChange { ", if x.queue { "queue" } else { "reg" }, ": ");

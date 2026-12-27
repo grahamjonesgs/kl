@@ -4444,6 +4444,9 @@ impl Parser {
         if name == symtab.W_WAIT && self.peek_at(1) == Tok.Ident(symtab.W_CHANGE) {
             return self.wait_change();
         }
+        if name == symtab.W_WAIT && self.peek_at(1) != Tok.Ident(symtab.W_UNTIL) && self.wait_time_ahead() {
+            return self.wait_time();
+        }
         if name == symtab.W_WAIT && self.peek_at(1) != Tok.Ident(symtab.W_UNTIL) && is_ident(self.peek_at(1)) && !self.wait_is_name() {
             return self.wait_queue();
         }
@@ -4701,6 +4704,77 @@ impl Parser {
     fn wait_is_name(self) -> bool {
         let t = self.peek_at(1);
         self.in_wait && (t == Tok.Ident(symtab.W_WITHIN) || t == Tok.Ident(symtab.W_MS) || t == Tok.Ident(symtab.W_S))
+    }
+
+    /// Does `wait EXPR ms|s` start here (`wait` is next)? A name right after an expression is a
+    /// syntax error but for the words of the other waits, so a unit there decides, whatever comes
+    /// before it: `wait n * 2 ms`, `wait (n) ms`, which would else begin as a queue's name or a call
+    /// of a function `wait`. (`us` too: `wait_time` says what to write.)
+    fn wait_time_ahead(self) -> bool {
+        match self.peek_at(1) {
+            // (A number after `wait` is nothing else: its unit is missing.)
+            Tok.Int(_) | Tok.Float(_) => return true,
+            Tok.Ident(_) | Tok.LParen | Tok.Minus => {}
+            _ => return false,
+        }
+        var depth = 0;
+        var k = 1;
+        var ended = false;
+        loop {
+            let t = self.peek_at(k);
+            match t {
+                Tok.LParen | Tok.LBracket | Tok.LBrace => {
+                    if depth == 0 && t == Tok.LBrace {
+                        return false;
+                    }
+                    depth += 1;
+                    ended = false;
+                }
+                Tok.RParen | Tok.RBracket | Tok.RBrace => {
+                    if depth == 0 {
+                        return false;
+                    }
+                    depth -= 1;
+                    ended = true;
+                }
+                Tok.Semi | Tok.Comma | Tok.Eq | Tok.FatArrow if depth == 0 => return false,
+                Tok.Eof | Tok.Error => return false,
+                Tok.Ident(w) => {
+                    if depth == 0 && ended {
+                        return w == symtab.W_MS || w == symtab.W_S || self.name(w) == "us";
+                    }
+                    ended = true;
+                }
+                Tok.Int(_) | Tok.Float(_) | Tok.Char(_) | Tok.Str(_) | Tok.True | Tok.False => ended = true,
+                _ => ended = false,
+            }
+            k += 1;
+        }
+    }
+
+    /// `wait EXPR ms|s` (`wait` is next, and `wait_time_ahead`).
+    fn wait_time(var self) -> Result<i64, ()> {
+        let start = self.bump().span;
+        let waits = self.in_wait;
+        self.in_wait = true;
+        let time = self.expr();
+        self.in_wait = waits;
+        let t = time?;
+        if !(self.at_word(symtab.W_MS) || self.at_word(symtab.W_S)) {
+            if let Tok.Ident(w) = self.peek() {
+                if self.name(w) == "us" {
+                    let here = self.span();
+                    self.push(Diag.error(here, format("`wait` takes `ms` or `s`; it can't wait for microseconds"))
+                        .note(None, format("an operating system can't sleep that exactly, and handing over to other code takes about that long"))
+                        .help(format("on bare metal watch the cycle counter, 100 a microsecond: `let t = cpu.cycle(); wait until cpu.cycle() - t >= 100 * N;` (`cpu.delay(1)` is about 82 us)")));
+                    return Err(());
+                }
+            }
+            self.error_here("`ms` or `s` (the time's unit)");
+            return Err(());
+        }
+        let unit = self.ident("a unit")?;
+        Ok(self.new_expr(ExprKind.WaitTime(t, unit), start.to(unit.span)))
     }
 
     /// `wait QUEUE [within T ms|s [else BLOCK]]` or `wait MODULE.QUEUE` (`wait` is next).
@@ -6430,6 +6504,11 @@ impl Parser {
                 }
                 append(o, ")");
             }
+            ExprKind.WaitTime(t, u) => {
+                append(o, "(wait-time ");
+                self.ut_ex(o, t);
+                append(o, " ", self.ut_name(u), ")");
+            }
             ExprKind.WaitChange(w) => {
                 let wc = self.tree.waits[w];
                 append(o, if wc.queue { "(wait " } else { "(wait-change " });
@@ -6878,6 +6957,16 @@ test fn parse_try_and_wait() {
     assert_eq(Parser.ut_clean("pub shared queue q: [4]E;\nlet queue: i64 = 1;\nshared var queue2: u8 = 0;\n"), "pub shared queue q: [_]E\nlet queue: i64 = 1\nshared var queue2: u8 = 0\n");
     assert_eq(Parser.ut_errors_of("shared queue q: [4]E = [];"), "21..25 a queue takes no initial value: it starts empty\n");
     assert_eq(Parser.ut_expr("wait rx.events"), "(wait (. rx events))");
+    assert_eq(Parser.ut_expr("wait 5 ms"), "(wait-time 5 ms)");
+    assert_eq(Parser.ut_expr("wait n * 2 ms"), "(wait-time (* n 2) ms)");
+    assert_eq(Parser.ut_expr("wait (n) s"), "(wait-time n s)");
+    assert_eq(Parser.ut_expr("wait f(a, b).c[1] ms"), "(wait-time (index (. (call f a b) c) 1) ms)");
+    assert_eq(Parser.ut_expr("wait -n ms"), "(wait-time (- n) ms)");
+    assert_eq(Parser.ut_expr("wait ms ms"), "(wait-time ms ms)");
+    assert_eq(Parser.ut_expr("wait(n)"), "(call wait n)");
+    assert_eq(Parser.ut_expr("wait - ms"), "(- wait ms)");
+    assert_eq(Parser.ut_expr("wait * s"), "(* wait s)");
+    assert_eq(Parser.ut_expr("wait q within n ms"), "(wait q within n ms)");
     assert_eq(Parser.ut_expr("wait change d.status"), "(wait-change (. d status))");
     assert_eq(Parser.ut_expr("wait change d.r from 0 within 10 ms else { 1 }"), "(wait-change (. d r) from 0 within 10 ms else {1})");
 }

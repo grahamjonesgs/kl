@@ -480,7 +480,7 @@ fn waits_in(h: *const Hir, v: i64) -> bool {
     walk_expr(h, v, &xs);
     for e in xs.iter() {
         match h.exprs[*e].kind {
-            ExprKind.WaitShared(_) | ExprKind.WaitPoll(_) | ExprKind.RegWait(_) => return true,
+            ExprKind.WaitShared(_) | ExprKind.WaitPoll(_) | ExprKind.WaitTime(_, _) | ExprKind.RegWait(_) => return true,
             _ => {}
         }
     }
@@ -800,7 +800,7 @@ fn hung(p: *hir.Program, info: []const HInfo, facts: []const RaceFacts, all: *co
     if p.handlers.len == 0 {
         for f in 0..facts.len {
             if all.seen[f] {
-                hung_in(p, facts, all, f, "the program has no interrupt handler or `every` to end it", "the main program", &told, out);
+                hung_in(p, facts, all, f, false, "the program has no interrupt handler or `every` to end it", "the main program", &told, out);
             }
         }
     }
@@ -808,7 +808,7 @@ fn hung(p: *hir.Program, info: []const HInfo, facts: []const RaceFacts, all: *co
         let r = &hreach[2 * k];
         for f in 0..facts.len {
             if r.seen[f] {
-                hung_in(p, facts, r, f, format("it runs in ", info[k].what, ", with interrupts off")[..], info[k].what[..], &told, out);
+                hung_in(p, facts, r, f, true, format("it runs in ", info[k].what, ", with interrupts off")[..], info[k].what[..], &told, out);
             }
         }
     }
@@ -837,17 +837,21 @@ fn hung(p: *hir.Program, info: []const HInfo, facts: []const RaceFacts, all: *co
     }
     for f in 0..facts.len {
         if r.seen[f] {
-            hung_in(p, facts, &r, f, "it runs inside `critical`, where interrupts are off", "the main program", &told, out);
+            hung_in(p, facts, &r, f, true, "it runs inside `critical`, where interrupts are off", "the main program", &told, out);
         }
     }
 }
 
-fn hung_in(p: *hir.Program, facts: []const RaceFacts, r: *const Reach, f: i64, why: str, root: str, told: *[dyn]u32, out: *Diags) {
+fn hung_in(p: *hir.Program, facts: []const RaceFacts, r: *const Reach, f: i64, off: bool, why: str, root: str, told: *[dyn]u32, out: *Diags) {
     for w in facts[f].sleeps.iter() {
-        if has_u32(told[..], w.span.lo) {
+        if has_u32(told[..], w.span.lo) || w.form == WaitForm.Time && !off {
             continue;
         }
         told.push(w.span.lo);
+        if w.form == WaitForm.Time {
+            out.push(path(p, regcheck.time_wait(w.span, why), r, f, root, ""));
+            continue;
+        }
         let d = if w.form == WaitForm.Until {
             Diag.error(w.span, format("this `wait until` can never end: ", why))
         } else {
