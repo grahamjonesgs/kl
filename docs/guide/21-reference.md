@@ -115,7 +115,7 @@ n=2 3 0 0 true 200
   struct enum match as true false defer null const box unsafe` (`unsafe
   fn` too).
 - **Contextual words**, ordinary names elsewhere: `use pub device reg interrupt
-  shared queue every critical wait until change from within ms s ack at consuming trigger shadowed
+  shared queue every critical wait until change from within ms s ack at when keeps consuming trigger shadowed
   linux waitable R W RW bit bits`, `raw` after `*` or `[]` in a type,
   `dyn` in `[dyn]T` and before a trait's name in a type (a trait object;
   `dyn` followed by `where` is a type named `dyn`),
@@ -1354,11 +1354,13 @@ directories and child processes" lists every item. Like `process`, each is a mod
 Dev.reg            Dev.reg.field          read as a value, assign to write
 wait until cond;   wait change Dev.reg[.field] [from V] [within T ms|s else { ... }]
 wait N ms|s;
+wait Dev.reg = v;  wait Dev.reg[.field] [within T ms|s [else { ... }]]      a register with a `when` rule
 shared queue Q: [N]T;   Q.push(e)   Q.pop()   wait Q [within T ms|s [else { ... }]]   Q.len   Q.lost
 ```
 
 Register modes `R W RW`; attributes `consuming trigger shadowed linux waitable`;
-fields `name: bit N` or `name: bits HI..LO [as Enum]`. The board's devices are
+then a rule, `when COND [keeps]`; fields `name: bit N` or
+`name: bits HI..LO [as Enum]`. The board's devices are
 `Rgb Seg7 Board Uart Timer Cache Perf Trng Blit Aes Gcm Vga`. See chapter 17
 and `lib/board.kl`.
 

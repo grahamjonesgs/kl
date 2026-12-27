@@ -278,6 +278,50 @@ device NAME at BASE {
 | `linux` | the board's Linux driver allows it (next section) |
 | `waitable` | the driver can wait for it to change in the kernel (chapter 19) |
 
+After the attributes a register may have a **rule**, `when COND`, which says
+when it is ready:
+
+```kl hw targets=x86
+device Link at 0xF009_0000 {
+    reg data   : W u8 @ 0x00 when !status.busy;
+    reg got    : R u8 @ 0x08 consuming when !status.empty;
+    reg status : R u8 @ 0x10 { busy: bit 0, empty: bit 1 }
+    reg speed  : RW u16 @ 0x18 when !status.busy keeps;
+}
+
+fn main() {
+    wait Link.speed = 300;
+    wait Link.data = 'K';
+    let answer = wait Link.got within 5 ms else { 0 };
+    print(answer, "\n");
+}
+```
+```text output
+0
+```
+
+The rule is about writes, or about reads if the register can't be written.
+`wait` (below) uses it. A rule is made of tests of the same device's
+registers, named without the device:
+
+| Test | True when |
+|---|---|
+| `status.ready`, `!status.busy` | a one-bit field is 1, or 0 |
+| `state == 2`, `status.level == 3` | a register or a field has this value |
+| `status & 0x30 == 0x10` | these bits have this value |
+| `status & 4 != 0` | this bit is 1 |
+
+`&&` and `||` join tests. A rule can't test a `consuming` register, since
+looking at it would change it.
+
+`keeps` says that a write needs the condition but doesn't end it. Writing
+`speed` starts nothing, so the link is still ready afterwards; writing `data`
+makes it busy.
+
+The board's rules are in `lib/board.kl`: for the UART, the random number
+generator, the blitter, AES and GCM, and the second-level cache's control
+register.
+
 ## What the compiler checks
 
 A field write on a readable register is a read-modify-write. On a write-only
@@ -446,6 +490,66 @@ fn main() {
 ```text output
 done
 ```
+
+### Until it is ready: `wait` and a register
+
+A device that is busy loses what you write to it, and one with nothing to give
+gives an old value. Nothing tells you. The UART takes one byte at a time, and
+sending one takes 3.3 µs, so the second byte of this program is lost:
+
+```kl hw targets=x86
+use board;
+
+fn main() {
+    wait until !Uart.status.tx_busy;
+    Uart.tx_data = 'a';
+    Uart.tx_data = 'b';      // lost
+    wait until !Uart.status.tx_busy;
+    Uart.tx_data = '\n';
+}
+```
+```text output
+a
+```
+
+`lib/board.kl` says when the register is ready
+(`reg tx_data : W u8 @ 0x00 when !status.tx_busy;`), and `wait` before the
+write waits for that:
+
+```kl hw targets=x86,baremetal
+use board;
+
+fn main() {
+    for c in "ab\r\n" {
+        wait Uart.tx_data = c;
+    }
+}
+```
+```text uart
+ab
+```
+
+| Form | Does |
+|---|---|
+| `wait Uart.tx_data = b;` | works out `b`, waits until the register is ready, writes |
+| `let b = wait Uart.rx_data;` | waits until the register is ready, reads |
+| `wait Uart.rx_data within 5 ms` | the same for at most 5 ms: an `Option`, `None` when the time is up |
+| `wait Uart.rx_data within 5 ms else { 0 }` | the same, with a value (or a `return`, a `break`...) instead of `None` |
+
+The unit is `ms` or `s`. `within 0 ms` looks once. A write has no `within`.
+
+Use these forms rather than a `wait until` and a plain access when the program
+has handlers (chapter 19). A handler that sends a byte itself can run just
+after your `wait until`, and then your byte is lost after all. `wait
+Uart.tx_data = b;` looks and writes with interrupts off, and looks again if a
+handler came first. Interrupts are off only for that moment, not while it
+waits.
+
+A handler and `critical` may use `wait REG` too, but everything else stands
+still until the device is ready. That is 3.3 µs for a byte sent, but for a
+byte received it is until someone types one.
+
+If the device never gets ready, `wait REG` never ends, as `wait until`.
 
 This is polling, so it uses the CPU. Chapter 19 has `wait change`, which asks
 the kernel to sleep until a register changes.

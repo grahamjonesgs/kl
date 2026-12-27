@@ -649,6 +649,12 @@ device Uart at 0xF001_0000 {
   - `linux`: the board's Linux driver allows it (see Linux below);
   - `waitable`: the driver can wait for it to change (`wait change`,
     below). It must be readable and not `consuming`.
+- **A rule**, `when COND` or `when COND keeps`, after the attributes: when the
+  register is ready to be written (to be read, if it can't be written). COND is
+  made of tests of the same device's readable, not `consuming` registers: a
+  one-bit field or its `!`, `REG == N`, `REG.FIELD == N`, `REG & MASK == N`,
+  `REG & BIT != 0`, joined by `&&` and `||`. With `keeps` a write doesn't end
+  the condition. `reg tx_data : W u8 @ 0x00 when !status.tx_busy;`
 - **Fields**, in braces: `name: bit N` (a bool) or `name: bits HI..LO` (the
   smallest unsigned type that holds it), or either with `as E` for a C-like
   enum whose values fit the field (`speed: bits 3..2 as Speed`). Fields
@@ -680,6 +686,11 @@ device Uart at 0xF001_0000 {
 - `wait until cond;` polls: it evaluates `cond` until it is true
   (`wait until !Uart.status.tx_busy;`). To wait for a register to change,
   with a timeout, use `wait change` (below); for a time to pass, `wait 20 ms;`.
+- `wait Dev.reg = value;`, `wait Dev.reg` and `wait Dev.reg within T ms|s [else
+  { ... }]` (a read; an `Option` without `else`) wait until the register's rule
+  holds, then access it. `value` is worked out first. When the program has
+  handlers, the last look and the access are in one `critical`, so no handler
+  comes between them. They may be used in a handler and in `critical`.
 - A register has no address: `&Dev.reg` is an error.
 
 **Checks.** These are compile errors, each naming the register:
@@ -731,7 +742,7 @@ klc gen-board ../klaussCPU/MMIO_MAP.md lib/board.overrides > lib/board.kl
 - lib/board.overrides says what the tables don't: which sections to
   generate and their device names, name prefixes to strip, and per
   register a name, a type where the table has no width, `consuming`,
-  `trigger`, `shadowed`, `linux` and fields. Every register it names must
+  `trigger`, `shadowed`, `linux`, `when COND [keeps]` and fields. Every register it names must
   be in its table, so a change to the map that breaks it is caught. The
   output is compiled before it is printed.
 - The suite checks that lib/board.kl is what the generator makes of

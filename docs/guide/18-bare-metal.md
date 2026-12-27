@@ -107,7 +107,9 @@ contains the message.
 `print` is built on the `Uart` device. To read what is typed, or to write
 single bytes, use the `uart` module (lib/uart.kl, one of klc's libraries;
 chapter 13). The transmitter takes one byte at a time, and **a byte written
-while it is busy is lost**, so its functions wait first:
+while it is busy is lost**, so its functions wait first, with `wait
+Uart.tx_data = b;` (chapter 17). They may be used in the main program and in a
+handler (chapter 19) at the same time:
 
 ```kl hw targets=x86,baremetal
 use uart;
