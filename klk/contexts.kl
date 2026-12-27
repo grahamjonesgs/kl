@@ -428,12 +428,25 @@ fn trait_call(t: *Tys, x: *Facts, f: i64, targs: i64) {
     }
 }
 
+/// The functions the constant `id` holds: who reads it, or takes its address, may call them.
+fn names_functions(c: *const Cx, x: *Facts, id: i64, span: Span) {
+    if id < c.refs.len {
+        for f in c.refs[id].iter() {
+            call(x, *f);
+            link(x, *f, false, span);
+        }
+    }
+}
+
 /// A place that is written (assigned, or its address taken): its root top-level variable is
 /// written; what its index expressions read is read. A place not inside a top-level variable is
 /// walked as an expression.
 fn place(h: *const Hir, t: *Tys, c: *const Cx, x: *Facts, p: i64) {
     match h.exprs[p].kind {
-        ExprKind.Global(id) => x.writes.push(GUse { id: id, span: h.exprs[p].span }),
+        ExprKind.Global(id) => {
+            x.writes.push(GUse { id: id, span: h.exprs[p].span });
+            names_functions(c, x, id, h.exprs[p].span);
+        }
         ExprKind.Field(b, _) => {
             if global_root(h, t, b) >= 0 {
                 place(h, t, c, x, b);
@@ -533,12 +546,7 @@ fn expr(h: *const Hir, t: *Tys, c: *const Cx, x: *Facts, e: i64) {
     match h.exprs[e].kind {
         ExprKind.Global(id) => {
             x.reads.push(GUse { id: id, span: span });
-            if id < c.refs.len {
-                for f in c.refs[id].iter() {
-                    call(x, *f);
-                    link(x, *f, false, span);
-                }
-            }
+            names_functions(c, x, id, span);
         }
         ExprKind.Call(f, targs, args, _) => {
             call(x, f);

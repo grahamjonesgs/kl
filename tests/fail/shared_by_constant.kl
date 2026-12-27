@@ -1,0 +1,70 @@
+// A function reached only through the address of a constant that holds it: the rule for updates of `shared` variables sees
+// what it does, in the main program and in a handler (contexts.kl `names_functions`).
+struct Ops {
+    f: fn(),
+}
+
+impl Ops {
+    fn go(self) {
+        (self.f)();
+    }
+}
+
+shared var a: u32 = 0;
+shared var b: u32 = 0;
+shared var c: u32 = 0;
+shared var d: u32 = 0;
+
+fn add_a() {
+    a += 1;
+}
+
+fn add_b() {
+    b += 1;
+}
+
+fn add_c() {
+    c += 1;
+}
+
+fn add_d() {
+    d += 1;
+}
+
+let BY_ADDRESS: Ops = Ops { f: add_a };
+let BY_METHOD: Ops = Ops { f: add_b };
+let TABLE: [2]Ops = [Ops { f: add_c }, Ops { f: add_c }];
+let IN_HANDLER: Ops = Ops { f: add_d };
+
+fn call(o: *const Ops) {
+    (o.f)();
+}
+
+every 1 ms {
+    a += 1;
+    b += 1;
+    c += 1;
+    call(&IN_HANDLER);
+}
+
+fn main() {
+    call(&BY_ADDRESS);
+    BY_METHOD.go();
+    for o in TABLE.iter() {
+        call(o);
+    }
+    d += 1;
+}
+// error: shared_by_constant.kl:19:5: error: `a += 1` can lose an update: the `every` handler writes `a` too
+// error: shared_by_constant.kl:44:5: note: the handler writes it here
+// error: shared_by_constant.kl:51:11: note: `add_a` is given as a value here, so klc can't tell where it is called: it may be outside `critical`
+// error: shared_by_constant.kl:23:5: error: `b += 1` can lose an update: the `every` handler writes `b` too
+// error: shared_by_constant.kl:45:5: note: the handler writes it here
+// error: shared_by_constant.kl:52:5: note: `add_b` is given as a value here, so klc can't tell where it is called: it may be outside `critical`
+// error: shared_by_constant.kl:27:5: error: `c += 1` can lose an update: the `every` handler writes `c` too
+// error: shared_by_constant.kl:46:5: note: the handler writes it here
+// error: shared_by_constant.kl:53:14: note: `add_c` is given as a value here, so klc can't tell where it is called: it may be outside `critical`
+// error: shared_by_constant.kl:56:5: error: `d += 1` can lose an update: the `every` handler may write `d` too
+// error: shared_by_constant.kl:31:5: note: the handler may write it here
+// error: shared_by_constant.kl:47:11: note: `add_d` may be called from the `every` handler here
+// error: 4 errors found
