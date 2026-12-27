@@ -2332,6 +2332,9 @@ impl Lw {
         }
         let params = if self.p.os { "i32 signext %argc, ptr %argv" } else { "" };
         let sh = machine.start_handlers(&self.p, self.baremetal);
+        if self.baremetal && self.p.every_ms().is_some() {
+            append(&out, "declare void @kl_every_fresh() #0\n");
+        }
         // (With a test on the mock, each test starts them, for its clock.)
         let on_mock = self.test && self.p.on_mock();
         if !on_mock {

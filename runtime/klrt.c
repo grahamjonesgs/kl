@@ -666,6 +666,24 @@ int64_t kl_irq_deadline(int64_t t, int64_t t_signed, int64_t scale)
 	return (int64_t)(now + (uint64_t)t * (uint64_t)scale);
 }
 
+/* Before an `every` program's timer is started, its period just written: a
+ * tick that came due during the start-up (the timer runs from reset) is let
+ * go, or the first one would come before `main`, and each a period early.
+ * Only an interrupt taken clears INT_PENDING's bit: one with a handler that
+ * does nothing. (The next tick is a period away.) */
+void kl_irq_no_tick(void);
+__asm__("	.text\n	.p2align 3\n	.type kl_irq_no_tick, @function\nkl_irq_no_tick:\n	iret\n"
+	"	.size kl_irq_no_tick, .-kl_irq_no_tick\n");
+#define BM_INT_PENDING (*(volatile uint64_t *)0xF00F0008u)
+void kl_every_fresh(void)
+{
+	BM_INT_VEC0 = (uint64_t)(uintptr_t)kl_irq_no_tick;
+	BM_INT_MASK |= 1;
+	while (BM_INT_PENDING & 1)
+		;
+	BM_INT_MASK &= ~(uint64_t)1;
+}
+
 int64_t kl_irq_wait_until(int64_t until)
 {
 #ifdef KL_TASKS

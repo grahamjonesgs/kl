@@ -252,7 +252,8 @@ pub fn start_handlers(p: *Program, baremetal: bool) -> String {
         // Writing TIMER_PERIOD restarts the count.
         append(&out, "  store volatile i64 ", ms * CYCLES_PER_MS, ", ");
         mmio_ptr(&out, TIMER_PERIOD);
-        append(&out, ", align 8\n");
+        // (A tick due since the reset is let go: the first comes a period from now.)
+        append(&out, ", align 8\n  call void @kl_every_fresh()\n");
     }
     let ss = sources(p);
     for i in 0..ss.len {

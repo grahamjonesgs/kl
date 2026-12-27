@@ -1,0 +1,38 @@
+// On bare metal the timer runs from reset. A tick that comes due while the program starts (here clearing
+// four tasks' stacks takes over 10 ms) isn't the first of `every`: that comes a period after the start.
+use board;
+
+shared var ticks = 0;
+var early = 0;
+
+every 10 ms {
+    ticks += 1;
+}
+
+task a {
+    wait 1 ms;
+    early += critical { ticks };
+}
+
+task b {
+    wait 1 ms;
+}
+
+task c {
+    wait 1 ms;
+}
+
+task d {
+    wait 15 ms;
+    print("then ", critical { ticks }, "\n");
+}
+
+fn main() {
+    let t = critical { ticks };
+    run;
+    print("at the start ", t, " ", early, "\n");
+}
+
+// targets: baremetal
+// out: then 1
+// out: at the start 0 0

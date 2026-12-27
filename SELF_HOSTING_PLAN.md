@@ -27182,6 +27182,10 @@ What §166 and §167 needed of the tasks, and the reverse.
   `--checked` holds for both. A task's overflow is `task_fault`'s, which hands any other fault to the mock's own handler.
 - **The rule on variables** (mocktests.kl): what a `run` starts is the program's, and in a test after `mock.start` it is the
   test's (`runs_code`). `mock.start` in a task is refused.
+- **The first tick of `every` on bare metal** comes a period after the start (klrt.c `kl_every_fresh`). The timer runs from reset, and one that
+  came due while the program started ran its handler before `main`, with each later one a period early: seen with four tasks,
+  whose stacks take over 10 ms to clear, and as old as `every`. INT_PENDING has no way to clear the bit but the
+  interrupt itself, so it is taken once with a handler that does nothing. tests/hw/every_first_tick.
 - **`klc test`** gives a task's overflow and a deadlock as the test's reason, at the test's own place if the message has none
   (testrun.kl `find_end`); it said "the test exited before finishing". tests/klctest/tasks_stopped.
 - tests/klctest/mock_tasks (the same in 60 runs), mock_tasks_stopped; tests/fail/mock_start_task; tests/hw/tasks_devices.
