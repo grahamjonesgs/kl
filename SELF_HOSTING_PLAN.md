@@ -27190,3 +27190,93 @@ What §166 and §167 needed of the tasks, and the reverse.
 - **`klc test`** gives a task's overflow and a deadlock as the test's reason, at the test's own place if the message has none
   (testrun.kl `find_end`); it said "the test exited before finishing". tests/klctest/tasks_stopped.
 - tests/klctest/mock_tasks (the same in 60 runs), mock_tasks_stopped; tests/fail/mock_start_task; tests/hw/tasks_devices.
+
+## 171. Upkeep: messages and test tools (2026-12-27)
+
+A batch of small open items: wording, and tests that depended on the machine. No program is accepted
+or refused that wasn't before, and no program's IR changes.
+
+### 171.1 Messages
+
+- **At most 100 errors are shown** (diag.kl `ERROR_CAP`), the first in source order, then `... and
+  19900 more errors, not shown` and the count of them all. Warnings are always shown. The language
+  server still gets every error.
+- **An echoed line shows a C1 control (U+0080 to U+009F) or a bidirectional one as `\u{202e}`**, with
+  the caret under its place (`hidden_char`); so does a message that quotes the character. Before, the
+  line could show in another order than klc reads it.
+- **A module's file that isn't UTF-8** is reported with the line, the column and the byte (it was an
+  offset); `klc fmt` says them too (it said only "not UTF-8 text"). Rename's refusal still doesn't.
+- **`take` of a `str`**, or of a tuple holding a view, says that a view has no zero value, not that it
+  holds a closure.
+- **A missing `TryInto` bound** names the type wanted, `TryInto<Self.A>`, not the `Result` that
+  `try_into` gives; the quick fix adds the right bound with it.
+- **The notes on a refused lifetime** say "one or two lifetimes per struct or enum"; there were two
+  forms of the note, one of them old.
+- **`S.make.<i64>`** gets one error, which says that a type's function takes no type arguments of its
+  own yet and what to write; so does the call `S.make.<i64>(1)`. "Can't infer" for a type's function says
+  what helps: `G.<TYPE>.size`, or a type for the result or the value, and for a method only its own type
+  parameters. Before, it said to write what klc refuses.
+- **A private field that points to a function** (`box fn()`, `*raw fn()`; §165) beside a method of its
+  name: the message no longer says the field "can be called" (types.kl `call_takes`).
+- **The call that a private field's help gives** is `A.<TYPE>.f(...)` where the parameters of `f` don't
+  say the type's arguments.
+
+### 171.2 Tools
+
+- lspgold and lspnocache: the generated session of tests/fail/folders_unknown asked for completions
+  after `super.super.super.super.`, which list the folders above the checkout. Such a position gets a
+  hover now (sh6.py `leaves_repo`). Checked in a checkout four folders down: the record is the same.
+- lspgold's `stress close after 67108864 bytes`: the client ended its input at once, and whether the
+  second document was analysed first depended on the load. It waits for the outline and both documents'
+  diagnostics now, and the record holds each message's digest: it checks more than before (the second
+  document's answer), but no longer an end of input that comes while an analysis is pending. The same
+  record with pauses of 0.3 s and 1.5 s between the messages.
+- The suite's `a module of over 1 MiB of code links` has 240 s in place of 30, and a
+  refusal (`FAIL_TIMEOUT`) 90 s in every build: the limits only stop a hang (match_too_complex.kl was
+  killed at 30 s at load 50; alone it takes 5 to 7 s). background.kl has 25 s in place of 10, still under
+  the 30 s its children sleep.
+- `fault watchdog sigstop`, listed as flaky: 36 of 36 runs right at load 19 to 21; dropped from the list.
+- The props gate runs `sh6.py onoff` on every 10th program (0.5 min).
+- check's `unmet_value` and `written_instance`, which nothing called, are gone.
+
+- **expect.py stored wrong records.** A guide block that must compile and doesn't, or whose error text is
+  wrong, was an ordinary new record, which `--update-all` stored. Now every program that must compile
+  (tests/run, tests/hw, examples and the guide, at their targets) or must not (tests/fail, the guide's
+  `fail` blocks) is held to its own lines as the suite holds it, with its `// warning:` and
+  `// no-error:` lines. One that fails is listed (`OWN`) and its record refused, also with `--force` or
+  by name. expect_test.py checks it with a stand-in for klc, in the unittests gate. No record stored
+  so far is wrong in this way (all 26,873 jobs run). A `// klc-test:` file, which has no `main`, is judged by
+  its test record.
+
+### 171.3 Looked at and left
+
+- **Fixed already**: the `?` message that called itself a klc bug (KF3-3; tests/fail/lt2w_template_itermut_dyn.kl).
+- **Still so**, their entries now say it: `partition` or `extend` in a handler reported at the library's line; the check time of tuples of views (400 of
+  them, copied 5 times: 6.8 s); `klc build --lib` for klausscpu-linux without `-ffunction-sections`; in a folder whose name holds byte 0xFF, a `use` finds no file.
+- **For a decision**: `S.make.<i64>` as Rust has it is a language change.
+
+### 171.4 Tests and records
+
+Each message has a test that fails with the compiler before it: tests/fail/hidden_controls, many_errors,
+take_views, type_fn_args, getter_fn_pointers and getters_generic are new; getters, lifetimes_not_yet,
+kf17_tryinto_generic_after_where and modules_unreadable have new lines. diag.kl has two new unit tests.
+
+Records, all for the messages above; tests/ir.sums is unchanged:
+
+| Records | New | Changed | Why |
+|---|---|---|---|
+| build | 6 | 18 | new tests; 15 the lifetime note, 3 their own message |
+| fmt | 7 | 3 | new tests; the place of the bad byte |
+| doc | 6 | 4 | new tests; messages |
+| lsp | 8 | 33 | new tests; messages; the folders_unknown and stress sessions (171.2) |
+| frozen probes | 0 | 59 | mostly the lifetime note; `take`, `Pair.mk.<..>`, bad bytes, the cap |
+| frozen fmtmut | 7 | 13 | new tests; changed test files; bad bytes, the cap, a hidden character |
+| unit | 0 | 3 | the lifetime note |
+
+The suite's limit on files `klc fmt` refuses is 75 (73 before): hidden_controls and many_errors have
+syntax errors on purpose.
+
+Gates: all 16 pass, over three runs of the same klc (sources a3ecfb47). The first passed 13; lintrun and
+the suite failed because they didn't follow these changes yet, props because /tmp was full. Then expect, lintrun,
+unittests, props and applyfix passed again with the changed tools, and last the suite. Only tests and
+expect.py changed between the runs.
