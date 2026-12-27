@@ -23,8 +23,6 @@ removed from `klc`; soundness bugs are still fixed, and the bugs and wrong messa
 listed. What would reopen it: a real program that needs a refused form and has no reasonable way
 round it, and Graham's decision.
 
-- **open: some refusals' notes still say "one lifetime per struct"** (two are taken). History: the
-  LT1 to LT3 entries in section 1.
 - **open: limits of the borrow check itself** (programs Rust accepts and Kl refuses): one array's
   elements are one place; a view of a global owner can't be held across a call; `for` can't bind
   owning elements. History: §2, §1h items 16 and 31.
@@ -47,8 +45,8 @@ round it, and Graham's decision.
 - **open: Rust's blanket `Into` for every `From`** is not Kl's (KF17's option (b)). And `x.into()`
   on a type parameter is allowed by a bound anywhere, not only the function's own (sound; Rust
   accepts it). PLAN §88; History: KF17 and KF18.
-- **open: a type's generic function as a value with type arguments** (`S.mk.<i64>`) is refused
-  with two errors that contradict each other (KF3 MINOR 3). History: §1h, KF3.
+- **open: type arguments after a type's function**, `S.make.<i64>` and `S.make.<i64>(1)`, which Rust
+  takes, are refused (with one message since PLAN §171). A language change. History: §1h, KF3.
 - **open: LD62 is enforced only for pointer, `box` and array-of-pointer elements**: by-value
   `[dyn]F`/`[dyn]S`, generic `[dyn]T` and slices holding view instances are not walked (no unsafe
   route found). A `Type.Slice` arm in `hvi_go` is the follow-up. PLAN §88.3; History: KF17 and
@@ -113,8 +111,8 @@ round it, and Graham's decision.
 ### Acceptance and soundness
 
 - **open: handler rules check exact instances** (WD16's worst case), and a `collect`, `partition`,
-  `unzip` or `extend` in a handler is reported inside the library, not at the program's call.
-  Status not confirmed. History: §2.
+  `unzip` or `extend` in a handler is reported inside the library, not at the program's call
+  (confirmed 2026-12-27: `partition` and `extend`; the note names the handler, not the call's line). History: §2.
 - **open: interrupt-driven tables of callbacks can't be written** (YD38; an accepted design
   limit). History: §1.
 
@@ -125,8 +123,8 @@ round it, and Graham's decision.
   900 MB); long `str` comparison chains (gigabytes); very wide structs and tuples. PLAN §98;
   History: KF19 and D3, KF2.
 - **open: the borrow checker's cost on tuples of views** (about n²/2 facts for n views; copies
-  multiply it). Accepted by Graham 2026-12-02, to be optimised later. Status not confirmed for
-  klk. History: §2 ("TH's compile time").
+  multiply it). Accepted by Graham 2026-12-02, to be optimised later. Confirmed in klk
+  2026-12-27: 5 copies of a tuple of 100 views 0.2 s, 200 1.0 s, 400 6.8 s. History: §2 ("TH's compile time").
 - **open: a printing that may run user code holds every value across the whole printing**, so
   safe programs such as `print(W { .. }, " ", G)` are refused (WD15/M4). With it: the refusal can
   name the `Debug` impl where `Display` runs, and the `redundant_format` fix is offered where the
@@ -139,15 +137,10 @@ round it, and Graham's decision.
 
 ### Messages
 
-- **open: `take` of a `str` says "it holds a closure that holds a view"**; it should say a `str`
-  is a view. History: §2.
-- **open: the number of errors isn't capped** (20 KB of NUL bytes gives 20,000 errors); echoed
-  lines don't escape C1 or bidirectional controls, and the cap counts characters, not columns.
-  PLAN §135; History: FX1.
-- **open: a module's file that isn't UTF-8 is reported without a line and column** (at its `use`,
-  in rename, `klc fmt` and `klc doc`); `utf8_error` could give the position. PLAN §98; History:
-  KF19 and D3.
-- **open: the `TryInto` refusal names the wrong argument.** History: KF17 and KF18.
+- **open: an echoed line's columns count characters**, so the caret is off beside a wide, a combining
+  or an invisible one (a zero-width space). PLAN §135, §171; History: FX1.
+- **open: rename's refusal for a file that isn't UTF-8** doesn't say where the bad byte is. PLAN §98,
+  §171.
 - **open: "remove the mark" leaves `'a` undeclared** on `struct H<'a> { b: box dyn Show + 'a }`
   (in applyfix-known.txt), and `item_cut` drops comments inside what it deletes. PLAN §84;
   History: KF16.
@@ -161,19 +154,15 @@ round it, and Graham's decision.
 - **open: klc's IR names a library type's argument by the program's module names**
   (`$iter.Enumerate` or `iter.Enumerate`); sh6.py's `RENAME_IR_KNOWN` carries the one case. PLAN
   §123.8; History: §2.
-- **open: `?` in a template's call of `xs.iter_mut().map(..)` at trait-object elements says "klc
-  bug: ... isn't in LT2's audited set"** where it should say "not yet". Status not confirmed.
-  History: §1g (LT2u, MINOR 3).
 
 ### Inside klk
 
 - **open: the unspilled IR branches in lower.kl** (the `!self.file.is_open()` paths) are reached
   by no build: `lower_ir`'s only caller passes `spill.choose`'s file, which is always open. FX4
   deleted only `spill.none` (the older entry in History: Phase B1 asks for both). PLAN §145.1.
-- **open: unused or dead code**: check's `unmet_value` is never called; check `type_base#3` can't
-  be reached (`trait_name_expr` in the `TypeArgs` arm is always `None`: was the inner name
-  meant?); instcheck's unseeded path has no caller (kept as a guard). PLAN §114, §99; History:
-  P8c, Phase B2, Phase B1.
+- **open: unused or dead code**: check `type_base#3` can't be reached (`trait_name_expr`
+  in the `TypeArgs` arm is always `None`: was the inner name meant?); instcheck's unseeded path has
+  no caller (kept as a guard). PLAN §114, §99; History: P8c, Phase B2, Phase B1.
 - **open: the `same_heads` fallback in lower.kl has never run in any gate.** History: §6.
 - **open: two lint-fix sites are reachable but untested** (attrs `fn_attrs#2` and
   `block_attrs#1`: an attribute close to a lint attribute's name; a test needs new stored
@@ -262,8 +251,8 @@ round it, and Graham's decision.
 - **open: module parts in the editor**: `use` completion lists parts; no go to definition on
   `part NAME;`; rename's safety net and R3's fallback have edge cases; `klc build part.kl` builds
   the module. PLAN §110; History: P8b.
-- **open: non-8-bit-clean path handling**: in a directory whose name holds byte 0xFF a hover
-  answers wrongly. Status not confirmed. History: C3.
+- **open: non-8-bit-clean path handling**: in a directory whose name holds byte 0xFF a program without
+  modules is answered right, but a `use` of a module there finds no file (2026-12-27). History: C3.
 - **open: `documentSymbol` lexes the module on each request** (26 ms on check.kl). History: R4b.
 - **open: C3 gives a module's analysis back only after asking `program_of` in the restore** (more
   work than needed with several programs open). History: C3.
@@ -298,8 +287,9 @@ round it, and Graham's decision.
 - **open: ld.lld's "InputSection too large for range extension thunk" prints a garbage offset** (a
   shift for an addition in klausscpu-llvm's lld/ELF/Relocations.cpp; cosmetic, for Graham).
   History: §3.
-- **open: `klc build --lib` for klausscpu-linux is not given `-ffunction-sections`**, so an archive
-  with more than 1 MiB of code would fail to link. Status not confirmed. History: KF4.
+- **open: `klc build --lib` for klausscpu-linux is not given `-ffunction-sections`** (still so
+  2026-12-27, build.kl), so an archive
+  with more than 1 MiB of code would fail to link. History: KF4.
 
 ## Tooling and tests
 
@@ -309,14 +299,10 @@ round it, and Graham's decision.
 - **open: unusedpub.py is not a gate**, and its limits (block comments, `'\''`, one-line
   signatures); `KLC_HOST=bogus klc --help-env` is refused. A `dead_code` lint over `pub` items of
   programs would be the lasting fix. PLAN §139; History: FX2, FX4.
-- **open: flaky under load**: lspgold `stress close after 67108864 bytes`; the suite's `a module of
-  over 1 MiB of code links` (a 30 s limit); lspnocache `fault watchdog sigstop` (its cause was
-  fixed in R5; seen listed as a flake since). PLAN §130.5, §128.3; History: C1 to C3, P6, int13.
 - **open: the harness's hang budget of 2 s is tight** on a swapping machine; nothing guards
   `lsp_base.analyze` being given `failed` for quiet analyses. History: C1.
 - **open: the props gate's rename sample takes every 4th program by index**, so a new corpus file
   reshuffles it. History: §4.
-- **open: `sh6.py onoff` is not run by gates.sh.** PLAN §85.6.
 - **open: an added or removed klk module is noticed only by expect's `fmt-repo` records.** History:
   h2prep.
 - **open: guide programs are keyed by fence line**, so a line added before one re-keys its

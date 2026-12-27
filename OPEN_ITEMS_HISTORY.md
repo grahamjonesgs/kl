@@ -5892,3 +5892,10 @@ the board's own klc (native kit) 101 passed, 0 failed; bare metal 11 of 12, plai
 (`reaction` needs a person at the switches, as always); `board-check --boot` 19 PASS, 0 FAIL.
 Installed on the board the same day: /usr/bin/klc and klc-tools of 6acf13a3; the Rust-built klc is
 kept as /usr/bin/klc-rust-20261208. Log: ~/.cache/kl-fullboard-1223/full.log.
+
+## Closed 2026-12-27 (PLAN §171)
+
+The entries taken out of OPEN_ITEMS.md: the notes that said one lifetime per struct; the two errors for
+`S.mk.<i64>`; `take` of a `str`; no cap on the errors shown; a module's file that isn't UTF-8 (rename's
+half stays open); the `TryInto` refusal's argument; the `?` message that called itself a klc bug (done
+already in KF3-3); the tests flaky under load; `sh6.py onoff`, which no gate ran; `unmet_value`, dead code.
