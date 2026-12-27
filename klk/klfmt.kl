@@ -1711,8 +1711,8 @@ pub fn run(args: []const str) -> i64 {
                 continue;
             }
         };
-        if paths.valid_up_to(text[..]) != text.len {
-            os.eprint("klc fmt: ", name, ": not UTF-8 text\n");
+        if let Some(m) = paths.utf8_error(name[..], text[..]) {
+            os.eprint("klc fmt: ", m, "\n");
             failed = true;
             continue;
         }
@@ -1766,8 +1766,8 @@ fn fmt_stdin() -> i64 {
             }
         }
     }
-    if paths.valid_up_to(text[..]) != text.len {
-        os.eprint("klc fmt: standard input isn't UTF-8 text\n");
+    if let Some(m) = paths.utf8_error("<stdin>", text[..]) {
+        os.eprint("klc fmt: ", m, "\n");
         return 1;
     }
     match format_text(text[..], "<stdin>") {

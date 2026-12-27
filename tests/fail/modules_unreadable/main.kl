@@ -7,5 +7,5 @@ fn main() {
 }
 
 // error: main.kl:3:5: error: can't read `
-// error: modules_unreadable/text.kl`: it isn't UTF-8 text (a bad byte at offset 6)
+// error: modules_unreadable/text.kl`: it isn't UTF-8 text (line 1, column 7: byte 0xe9)
 // error: 1 error found

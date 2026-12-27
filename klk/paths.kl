@@ -50,7 +50,7 @@ pub enum Read {
 
 /// A module's text, from the disk: `Missing` if there is no such file, else
 /// the text or why it can't be read; a file that isn't UTF-8 can't be, "it
-/// isn't UTF-8 text (a bad byte at offset N)".
+/// isn't UTF-8 text (line L, column C: byte 0xNN)".
 pub fn read_module(p: str) -> Read {
     match os.read_file(p) {
         Err(e) => match e.kind() {
@@ -58,21 +58,25 @@ pub fn read_module(p: str) -> Read {
             _ => Read.Failed(os_error(e)),
         },
         Ok(t) => {
-            let v = valid_up_to(t);
-            if v < t.len {
-                Read.Failed(format("it isn't UTF-8 text (a bad byte at offset ", v, ")"))
-            } else {
-                Read.Text(t)
+            match bad_byte(t) {
+                Some(b) => Read.Failed(format("it isn't UTF-8 text (line ", b.line, ", column ", b.col, ": byte 0x", b.hex, ")")),
+                None => Read.Text(t),
             }
         }
     }
 }
 
-/// D3 (decision 7): what a file `shown` whose bytes are `t` says if they
-/// aren't all UTF-8: `FILE:LINE:COL: invalid UTF-8 (byte 0xNN)`, at the
-/// first byte that doesn't start a valid character (LINE and COL from 1,
-/// COL counting characters, as diagnostics do); None if they all are.
-pub fn utf8_error(shown: str, t: str) -> Option<String> {
+/// Where a file whose bytes are `t` stops being UTF-8.
+struct BadByte {
+    line: i64,
+    col: i64,
+    /// The byte, as two hex digits.
+    hex: String,
+}
+
+/// The first byte of `t` that doesn't start a valid UTF-8 character, its line and column from 1
+/// (the column counting characters, as diagnostics do); None if `t` is all UTF-8.
+fn bad_byte(t: str) -> Option<BadByte> {
     let v = valid_up_to(t);
     if v >= t.len {
         return None;
@@ -95,7 +99,14 @@ pub fn utf8_error(shown: str, t: str) -> Option<String> {
     let digits = "0123456789abcdef";
     let b = t[v] as i64;
     let hex: [2]u8 = [digits[b / 16], digits[b % 16]];
-    Some(format(shown, ":", line, ":", col, ": invalid UTF-8 (byte 0x", hex[..] as str, ")"))
+    Some(BadByte { line: line, col: col, hex: format(hex[..] as str) })
+}
+
+/// D3 (decision 7): what a file `shown` whose bytes are `t` says if they
+/// aren't all UTF-8: `FILE:LINE:COL: invalid UTF-8 (byte 0xNN)` (`bad_byte`); None if they all are.
+pub fn utf8_error(shown: str, t: str) -> Option<String> {
+    let b = bad_byte(t)?;
+    Some(format(shown, ":", b.line, ":", b.col, ": invalid UTF-8 (byte 0x", b.hex, ")"))
 }
 
 /// A file's text, or why it can't be had: an OS error's text (`os_error`), or
