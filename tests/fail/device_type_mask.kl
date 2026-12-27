@@ -1,0 +1,22 @@
+// Device types: INT_MASK changed through a device value in a handler.
+device type Ic {
+    reg mask : RW u32 @ 0x00;
+}
+
+device Ic0: Ic at 0xF00F_0000;
+
+fn set(i: Ic) {
+    i.mask = 1;
+}
+
+every 1 ms {
+    set(Ic0);
+}
+
+fn main() {
+    critical {
+        Ic0.mask = 3;
+    }
+}
+// error: device_type_mask.kl:9:5: error: the `every` handler (or code it calls) can't change INT_MASK
+// error: 1 error found

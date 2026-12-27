@@ -563,6 +563,12 @@ pub fn impl_heads(g: *Names, diags: *Diags) {
         }
         if tid == types.DROP {
             if let Head.Struct(s) = head {
+                if g.tys.structs[s].device >= 0 {
+                    diags.push(Diag.error(hte.span, format("a device type can't have a `Drop`: `", shown, "`'s values only say which device, and are copied freely"))
+                        .help(format("put the device in a struct, and give that the `Drop`")));
+                    g.tys.traits.impls[idx].trait_ = -1;
+                    continue;
+                }
                 if g.tys.structs[s].union {
                     diags.push(Diag.error(hte.span, format("a union can't have a `Drop`: `", shown, "`'s fields are plain data, which nothing frees")));
                     g.tys.traits.impls[idx].trait_ = -1;

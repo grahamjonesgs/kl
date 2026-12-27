@@ -881,7 +881,12 @@ fn reachable(facts: []const Facts, root: i64) -> [dyn]bool {
 fn cx_of(regs: []const RegDef, refs: [dyn][dyn]i64, vt: [dyn]VtFns, shared: [dyn]bool, next: [dyn]bool) -> Cx {
     var mask: [dyn]bool = [];
     for i in 0..regs.len {
-        mask.push(regs[i].addr == INT_MASK);
+        // (A device type's may be at any of its devices'.)
+        var is = regs[i].of_type < 0 && regs[i].addr == INT_MASK;
+        for a in regs[i].at.iter() {
+            is = is || *a == INT_MASK;
+        }
+        mask.push(is);
     }
     Cx { mask: mask, shared: shared, refs: refs, vt: vt, next: next }
 }

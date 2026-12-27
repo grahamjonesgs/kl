@@ -1366,7 +1366,8 @@ then a rule, `when COND [keeps]`; fields `name: bit N` or
 and `lib/board.kl`.
 
 A device declared with a `device type` is a value of 8 bytes, its address: it can be
-copied, passed, stored and compared with `==`, and the type can have methods. Any other
+copied, passed, stored and compared with `==`, and the type can have methods. It has no
+zero value (`take`, `alloc`) and no `Drop`. Any other
 device isn't a value.
 
 ## klc

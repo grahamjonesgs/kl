@@ -369,7 +369,9 @@ struct, and `pub device type` lets other modules use it.
 
 A few rules:
 
-- You can't make a device in the program; you declare it, with its address.
+- You can't make a device in the program; you declare it, with its address. So `take`
+  and `alloc`, which make a zero value, don't accept one, and it has no `Drop`.
+- A method can't have the name of a register.
 - A register of a device type can't be `shadowed`.
 - An interrupt belongs to one device, not to the type:
   `device A: T at ADDR { interrupt done = 1; }`.
@@ -642,7 +644,8 @@ busy too, such as `Trng.ctrl.reseed`, and a pointer to a device's address is out
 its sight.
 
 With a device type, a look counts for the one device you looked at, and klc knows
-that device by its variable:
+that device by where it is: a variable, a field such as `self.port`, or what a pointer
+points to:
 
 ```kl fail hw
 device type Port {
@@ -664,14 +667,17 @@ fn main() {
 ```
 ```text error
 error: `Port.data` can be written only when `!status.busy`, and what was checked may be another device
-note: checked here; klc knows a device by the variable it is in
+note: checked here
 note: a write before that is lost
-help: wait for it: `wait q.data = 1`
+note: klc knows a device by where it is: a variable, a field of one, or what a pointer points to; not an element of an array. A device is another one once that place may have been set. One is remembered at a time: check right before the write
+help: check it right before the write, with the device in a variable: `let p = ...;`
 ```
 
-For a device in a struct's field or an array, put it in a variable first (`let p =
-two.a;`), or use `wait`. A write through any value of the type ends the check, because
-two variables may hold the same device.
+For a device in an array, put it in a variable first: `let p = ALL[i];`, then
+`wait p.data = 1`. klc remembers one look at a time, so look at one device, use it, and
+then look at the next. A write through any value of the type ends the check, because two
+variables may hold the same device. So does anything that may put another device in the
+place, such as a call of a method that can change `self`.
 
 A handler and `critical` may use `wait REG` too, but everything else stands
 still until the device is ready. That is 3.3 µs for a byte sent, but for a

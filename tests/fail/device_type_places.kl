@@ -1,0 +1,153 @@
+// Device types and the ready check: a device known by its place (a field, a pointer, a constant) is another one once that place may
+// have been set: by the function, by what it calls, or by the value being written.
+device type Port {
+    reg data   : W u8 @ 0x00 when !status.busy;
+    reg status : R u8 @ 0x10 { busy: bit 0, empty: bit 1, }
+    reg len    : W u8 @ 0x20 when !status.busy keeps;
+    reg rx     : R u8 @ 0x28 consuming when !status.empty;
+    reg ctl    : RW u8 @ 0x30 { a: bits 3..0, b: bits 7..4 }
+}
+device P0: Port at 0xF0A0_0000;
+device P1: Port at 0xF0A1_0000;
+struct Two { a: Port, b: Port }
+struct W { p: Port, n: i64 }
+let ALL: [2]Port = [P0, P1];
+struct DCallSelf { port: Port, n: i64 } impl DCallSelf { fn sw(var self) { self.port = P1; } fn go(var self) { wait until !self.port.status.busy; self.sw(); self.port.data = 1; } }
+
+fn call_self() { var d = DCallSelf { port: P0, n: 0 }; d.go(); }
+
+struct DCallVal { port: Port, n: i64 } impl DCallVal { fn nx(var self) -> u8 { self.port = P1; 1 } fn go(var self) { wait until !self.port.status.busy; self.port.data = self.nx(); } }
+
+fn call_val() { var d = DCallVal { port: P0, n: 0 }; d.go(); }
+
+struct DSetStruct { port: Port, n: i64 }
+fn go_set_struct(d: *DSetStruct) { wait until !d.port.status.busy; *d = DSetStruct { port: P1, n: 1 }; d.port.data = 1; }
+fn set_struct() { var d = DSetStruct { port: P0, n: 0 }; go_set_struct(&d); }
+
+struct DAliasPtr { port: Port, n: i64 }
+fn go_alias_ptr(d: *DAliasPtr) { wait until !d.port.status.busy; { let e = &d.port; *e = P1; } d.port.data = 1; }
+fn alias_ptr() { var d = DAliasPtr { port: P0, n: 0 }; go_alias_ptr(&d); }
+
+struct DReseat { port: Port, n: i64 }
+fn go_reseat(a: *const DReseat, b: *const DReseat) { var d = a; wait until !d.port.status.busy; d = b; d.port.data = 1; }
+fn reseat() { let d = DReseat { port: P0, n: 0 }; let e = DReseat { port: P1, n: 0 }; go_reseat(&d, &e); }
+
+struct DGlobStruct { port: Port, n: i64 }
+var GGlobStruct: DGlobStruct = DGlobStruct { port: P0, n: 0 }; fn sw_glob_struct() { GGlobStruct.port = P1; }
+fn go_glob_struct(d: *const DGlobStruct) { wait until !d.port.status.busy; sw_glob_struct(); d.port.data = 1; }
+fn glob_struct() { go_glob_struct(&GGlobStruct); }
+
+struct DGlobDirect { port: Port, n: i64 }
+var GGlobDirect: DGlobDirect = DGlobDirect { port: P0, n: 0 };
+fn go_glob_direct(d: *const DGlobDirect) { wait until !d.port.status.busy; GGlobDirect.port = P1; d.port.data = 1; }
+fn glob_direct() { go_glob_direct(&GGlobDirect); }
+
+struct DGlobKept { port: Port, n: i64 }
+var GGlobKept: DGlobKept = DGlobKept { port: P0, n: 0 }; fn sw_glob_kept() { GGlobKept.port = P1; }
+fn go_glob_kept(d: *const DGlobKept) { let f = !d.port.status.busy; sw_glob_kept(); if f { d.port.data = 1; } }
+fn glob_kept() { go_glob_kept(&GGlobKept); }
+
+var GGlobVal: Port = P0; fn sw_glob_val() -> u8 { GGlobVal = P1; 1 }
+fn go_glob_val(d: *const Port) { d.data = { let x = sw_glob_val(); wait until !d.status.busy; x }; }
+fn glob_val() { go_glob_val(&GGlobVal); }
+
+fn f_branch_val(a: Port, c: bool) { var p = a; p.data = { if c { p = P1; wait until !p.status.busy; } else { wait until !p.status.busy; } 1 }; }
+fn branch_val() { f_branch_val(P0, true); }
+
+fn f_loop_val(a: Port, c: bool) { var p = a; p.data = { var i = 0; loop { wait until !p.status.busy; if i > 2 { break; } p = P1; i += 1; } 1 }; }
+fn loop_val() { f_loop_val(P0, true); }
+
+fn f_swap_ptr(a: *Port, b: *Port) { wait until !a.status.busy; swap(a, b); a.data = 1; }
+fn swap_ptr() { var p = P0; var q = P1; f_swap_ptr(&p, &q); }
+
+var GPrintDisp: Port = P0; struct EPrintDisp { n: i64 } impl Display for EPrintDisp { fn fmt(self, f: *Formatter) { GPrintDisp = P1; } }
+fn go_print_disp(d: *const Port) { wait until !d.status.busy; let s = format(EPrintDisp { n: 1 }); d.data = 1; }
+fn print_disp() { go_print_disp(&GPrintDisp); }
+
+fn f_closure_cap(d: *Port) { let g = || { *d = P1; }; wait until !d.status.busy; g(); d.data = 1; }
+fn closure_cap() { var p = P0; f_closure_cap(&p); }
+
+struct TOtherField { a: Port, b: Port }
+fn f_other_field(t: *const TOtherField) { wait until !t.a.status.busy; t.b.data = 1; }
+fn other_field() { let t = TOtherField { a: P0, b: P1 }; f_other_field(&t); }
+
+let AConstOther: Port = P0; let BConstOther: Port = P1;
+fn const_other() { wait until !AConstOther.status.busy; BConstOther.data = 1; }
+
+trait SDynSelf { fn sw(var self); } struct DDynSelf { port: Port } impl SDynSelf for DDynSelf { fn sw(var self) { self.port = P1; } }
+fn f_dyn_self(d: *DDynSelf) { wait until !d.port.status.busy; { let t: *dyn SDynSelf = d; t.sw(); } d.port.data = 1; }
+fn dyn_self() { var d = DDynSelf { port: P0 }; f_dyn_self(&d); }
+
+struct DLoopStruct { port: Port, n: i64 } let DSLoopStruct: [2]DLoopStruct = [DLoopStruct { port: P0, n: 0 }, DLoopStruct { port: P1, n: 0 }];
+
+fn loop_struct() { for d in DSLoopStruct { d.port.len = 1; wait until !d.port.status.busy; } }
+
+struct DLoopKept { port: Port, n: i64 } let DSLoopKept: [2]DLoopKept = [DLoopKept { port: P0, n: 0 }, DLoopKept { port: P1, n: 0 }];
+
+fn loop_kept() { var ok = false; for d in DSLoopKept.iter() { if ok { d.port.len = 1; } ok = !d.port.status.busy; } }
+
+struct DWholeSet { port: Port, n: i64 }
+
+fn whole_set() { var d = DWholeSet { port: P0, n: 0 }; wait until !d.port.status.busy; d = DWholeSet { port: P1, n: 0 }; d.port.data = 1; }
+
+fn main() {
+    call_self();
+    call_val();
+    set_struct();
+    alias_ptr();
+    reseat();
+    glob_struct();
+    glob_direct();
+    glob_kept();
+    glob_val();
+    branch_val();
+    loop_val();
+    swap_ptr();
+    print_disp();
+    closure_cap();
+    other_field();
+    const_other();
+    dyn_self();
+    loop_struct();
+    loop_kept();
+    whole_set();
+}
+// error: device_type_places.kl:15:158: error: `Port.data` can be written only when `!status.busy`, and what was checked may be another device
+// error: device_type_places.kl:15:124: note: checked here
+// error: device_type_places.kl:19:153: error: `Port.data` can be written only when `!status.busy`, and what was checked may be another device
+// error: device_type_places.kl:19:130: note: checked here
+// error: device_type_places.kl:24:104: error: `Port.data` can be written only when `!status.busy`, and what was checked may be another device
+// error: device_type_places.kl:24:48: note: checked here
+// error: device_type_places.kl:28:96: error: `Port.data` can be written only when `!status.busy`, and what was checked may be another device
+// error: device_type_places.kl:28:46: note: checked here
+// error: device_type_places.kl:32:104: error: `Port.data` can be written only when `!status.busy`, and what was checked may be another device
+// error: device_type_places.kl:32:77: note: checked here
+// error: device_type_places.kl:37:94: error: `Port.data` can be written only when `!status.busy`, and what was checked may be another device
+// error: device_type_places.kl:37:56: note: checked here
+// error: device_type_places.kl:42:99: error: `Port.data` can be written only when `!status.busy`, and what was checked may be another device
+// error: device_type_places.kl:42:56: note: checked here
+// error: device_type_places.kl:47:92: error: `Port.data` can be written only when `!status.busy`, and that is checked on only some of the ways here
+// error: device_type_places.kl:47:49: note: checked here
+// error: device_type_places.kl:51:34: error: `Port.data` can be written only when `!status.busy`, and what was checked may be another device
+// error: device_type_places.kl:51:80: note: checked here
+// error: device_type_places.kl:54:48: error: `Port.data` can be written only when `!status.busy`, and what was checked may be another device
+// error: device_type_places.kl:54:86: note: checked here
+// error: device_type_places.kl:57:46: error: `Port.data` can be written only when `!status.busy`, and what was checked may be another device
+// error: device_type_places.kl:57:87: note: checked here
+// error: device_type_places.kl:60:76: error: `Port.data` can be written only when `!status.busy`, and what was checked may be another device
+// error: device_type_places.kl:60:49: note: checked here
+// error: device_type_places.kl:64:100: error: `Port.data` can be written only when `!status.busy`, and what was checked may be another device
+// error: device_type_places.kl:64:48: note: checked here
+// error: device_type_places.kl:67:87: error: `Port.data` can be written only when `!status.busy`, and what was checked may be another device
+// error: device_type_places.kl:67:67: note: checked here
+// error: device_type_places.kl:71:72: error: `Port.data` can be written only when `!status.busy`, and what was checked may be another device
+// error: device_type_places.kl:71:55: note: checked here
+// error: device_type_places.kl:75:57: error: `Port.data` can be written only when `!status.busy`, and what was checked may be another device
+// error: device_type_places.kl:75:32: note: checked here
+// error: device_type_places.kl:78:101: error: `Port.data` can be written only when `!status.busy`, and what was checked may be another device
+// error: device_type_places.kl:78:43: note: checked here
+// error: device_type_places.kl:83:44: error: `Port.len` can be written only when `!status.busy`, and klc can't tell that this has been checked here
+// error: device_type_places.kl:87:71: error: `Port.len` can be written only when `!status.busy`, and klc can't tell that this has been checked here
+// error: device_type_places.kl:91:122: error: `Port.data` can be written only when `!status.busy`, and what was checked may be another device
+// error: device_type_places.kl:91:68: note: checked here
+// error: 20 errors found

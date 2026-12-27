@@ -9,9 +9,9 @@ part of check;
 
 /// The device value of the access being checked: its hidden local and what that is set to; -1, -1
 /// for a device declared by name.
-struct DevBase {
-    local: i64,
-    init: i64,
+pub struct DevBase {
+    pub local: i64,
+    pub init: i64,
 }
 
 impl Ck {
@@ -87,6 +87,19 @@ impl Ck {
         }
         let ast.ExprKind.Field(p, _) = self.ast_kind(b) else { return false };
         self.peek_dev(p) >= 0
+    }
+
+    /// The error for `x.name`, `x` a value of the device type `d` that is no place `dev_reg_of` knows, as a call's result.
+    fn not_a_register(var self, d: i64, bspan: Span, name: ast.Ident) {
+        let nm = format(self.text(name.name));
+        for r in self.g.devices[d].regs.iter() {
+            if self.g.regs[*r].name == nm {
+                let x = Diag.error(bspan, format("a register is reached through a device's name or a place that holds a device"));
+                self.diags.push(x.help(format("keep the device in a variable first: `let p = ...;`, then `p.", nm, "`")));
+                return;
+            }
+        }
+        self.find_reg(d, name);
     }
 
     /// The device type value `p` of a register path is checked and kept for its accesses.

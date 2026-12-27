@@ -2614,6 +2614,13 @@ impl Ck {
             }
         }
         if name == "take" {
+            if let Some(d) = self.g.tys.zero_device(t) {
+                let shown = self.show(t);
+                self.diags.push(Diag.error(span, format("`take` can't empty this `", shown, "`: a device has no zero value"))
+                    .note(None, format("`take` leaves the zero value behind, and a `", d, "` is always one of the devices the program declares"))
+                    .help(format("`swap` it with another value of its type, or assign a new value")));
+                return self.err(span);
+            }
             return self.mk(hir.ExprKind.Take(ps[0]), t, span);
         }
         self.mk(hir.ExprKind.Swap(ps[0], ps[1]), types.UNIT, span)

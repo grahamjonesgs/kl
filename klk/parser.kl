@@ -3206,7 +3206,8 @@ impl Parser {
         let id = put(&self.tree.dev_types, d);
         let num = self.sy.intern("u64");
         let ty = self.new_type(TypeKind.Name(num), name.span, ast.empty());
-        let at = Ident { name: symtab.W_AT, span: name.span };
+        // (No name a program can write.)
+        let at = Ident { name: self.intern("$at"), span: name.span };
         let f = put(&self.tree.fields, FieldDecl { public: false, name: at, ty: ty, bits: None });
         let fl = self.list([f][..]);
         Ok(StructDecl { name: name, public: false, generics: ast.empty(), views: None, lifetimes: ast.empty(), fields: fl, attrs: ast.empty(), union: None, device: id })
@@ -4222,6 +4223,18 @@ impl Parser {
         self.postfix_ops(e, beside)
     }
 
+    /// A tuple's element, the number `n` (next).
+    fn element(var self, n: Wide) -> Ident {
+        let at = self.bump().span;
+        var s: String = [];
+        n.udec(&s);
+        // Only plain decimal, as written.
+        if (at.hi - at.lo) as i64 != s.len {
+            self.diags.error(at, format("a tuple's element is named by a plain decimal number (`t.0`, `t.1`), without a leading zero, `_`, prefix or suffix"));
+        }
+        Ident { name: self.intern(s[..]), span: at }
+    }
+
     /// The calls, fields, indexes and `?`s after `e`.
     /// `beside`: `postfix`'s `chain_start` (KF2: each operation is a link
     /// of the chain, but a call of a field or of type arguments, a method
@@ -4283,14 +4296,7 @@ impl Parser {
                     // `t.0`: a tuple's element.
                     var field = Ident { name: 0, span: self.span() };
                     if let Tok.Int(n) = self.peek() {
-                        let at = self.bump().span;
-                        var s: String = [];
-                        n.udec(&s);
-                        // Only plain decimal, as written.
-                        if (at.hi - at.lo) as i64 != s.len {
-                            self.diags.error(at, format("a tuple's element is named by a plain decimal number (`t.0`, `t.1`), without a leading zero, `_`, prefix or suffix"));
-                        }
-                        field = Ident { name: self.intern(s[..]), span: at };
+                        field = self.element(n);
                     } else {
                         field = self.ident("a field name")?;
                     }
@@ -4877,7 +4883,8 @@ impl Parser {
         let n = self.ident("a queue or a register")?;
         var q = self.new_expr(ExprKind.Name(n.name), n.span);
         while self.eat(Tok.Dot) {
-            let f = self.ident("a queue or a register")?;
+            // (`wait t.0.data`: a device in a tuple.)
+            let f = if let Tok.Int(k) = self.peek() { self.element(k) } else { self.ident("a queue or a register")? };
             q = self.new_expr(ExprKind.Field(q, f), n.span.to(f.span));
         }
         var end = self.prev_span();

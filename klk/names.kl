@@ -4490,6 +4490,16 @@ impl Names {
         }
     }
 
+    /// Has the device type `d` a register `n`?
+    fn has_reg(self, d: i64, n: str) -> bool {
+        for r in self.devices[d].regs.iter() {
+            if self.regs[*r].name == n {
+                return true;
+            }
+        }
+        false
+    }
+
     /// A method named as a field of its struct, unless the field is private and can't be called:
     /// `x.f` is that field and `x.f(...)` the method (SELF_HOSTING_PLAN §165). Once every signature
     /// is known.
@@ -4505,6 +4515,19 @@ impl Names {
                 continue;
             }
             let id = owner_id(o);
+            if self.tys.structs[id].device >= 0 {
+                if self.has_reg(self.tys.structs[id].device, mname[..]) {
+                    let tn = self.owner_name(o);
+                    out.push(IdPair { a: o, b: self.sy.intern(mname[..]) });
+                    found.push(
+                        Diag.error(self.funcs[fi].span, format("`", tn, "` has a register `", mname, "`, so it can't have a method of that name"))
+                        .note(Some(self.struct_spans[id]), format("`", tn, "` is declared here"))
+                        .note(None, format("`value.", mname, "` must mean one thing: a register or a method"))
+                        .help(format("rename the method")),
+                    );
+                }
+                continue;
+            }
             let i = field_named(&self.tys, id, mname[..]);
             if i < 0 {
                 continue;

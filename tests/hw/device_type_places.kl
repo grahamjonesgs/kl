@@ -1,0 +1,49 @@
+// Device types in drivers: the ready check knows a device by its place, a field of `self`, a constant, what a pointer points to.
+device type Port {
+    reg data   : W u8 @ 0x00 when !status.busy;
+    reg status : R u8 @ 0x10 { busy: bit 0, empty: bit 1, }
+    reg len    : W u8 @ 0x20 when !status.busy keeps;
+    reg rx     : R u8 @ 0x28 consuming when !status.empty;
+    reg ctl    : RW u8 @ 0x30 { a: bits 3..0, b: bits 7..4 }
+}
+device P0: Port at 0xF0A0_0000;
+device P1: Port at 0xF0A1_0000;
+struct Two { a: Port, b: Port }
+struct W { p: Port, n: i64 }
+let ALL: [2]Port = [P0, P1];
+struct DDriver { port: Port, n: i64 } impl DDriver { fn put(var self, b: u8) { while self.port.status.busy {} self.port.data = b; self.n += 1; } fn puts(var self, s: str) { for b in s { while self.port.status.busy {} self.n += 1; self.port.data = b; } } }
+
+fn driver() { var d = DDriver { port: P0, n: 0 }; d.put(1); d.puts("ab"); }
+
+struct DDriverWait { port: Port, n: i64 } impl DDriverWait { fn put(self, b: u8) { wait self.port.data = b; let x = wait self.port.rx; } }
+
+fn driver_wait() { let d = DDriverWait { port: P0, n: 0 }; d.put(1); }
+
+fn tuple_wait() { let t = (P0, P1); wait t.1.data = 3; let x = wait t.0.rx; }
+
+struct DConstStruct { port: Port, n: i64 } let CONConstStruct: DConstStruct = DConstStruct { port: P0, n: 0 };
+
+fn const_struct() { while CONConstStruct.port.status.busy {} CONConstStruct.port.data = 1; }
+
+fn f_ptr(p: *Port) { if !p.status.busy { p.data = 1; } }
+fn ptr_case() { var p = P0; f_ptr(&p); }
+
+fn box_case() { let p = P0; let g = |b: u8| { if !p.status.busy { p.data = b; } }; g(1); }
+
+struct DKept { port: Port } impl DKept { fn put(self, b: u8) -> bool { let free = !self.port.status.busy; if free { self.port.data = b; } free } }
+fn kept() { let d = DKept { port: P0 }; print(d.put(1)); }
+
+fn opt_case() { var p = Some(P0); let q = take(&p); var v = [P0, P1]; var d: [dyn]Port = []; d.push(P0); let e = take(&d); let a = d.pop(); d.push(P1); d.insert(0, P0); d.remove(0); let o = alloc(Option<Port>); }
+
+fn main() {
+    driver();
+    driver_wait();
+    tuple_wait();
+    const_struct();
+    ptr_case();
+    box_case();
+    kept();
+    opt_case();
+}
+// out: true
+// targets: x86

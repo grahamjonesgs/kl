@@ -1,0 +1,19 @@
+// Device types: `take` and `alloc` in a generic function of the program's, for a type that holds a device.
+device type Port {
+    reg ctl : RW u8 @ 0x00;
+}
+
+device P0: Port at 0xF0A0_0000;
+
+fn emptied<T>(x: *T) -> T {
+    take(x)
+}
+
+fn main() {
+    var p = P0;
+    let q = emptied(&p);
+    p.ctl = 1;
+}
+// error: device_type_zero.kl:9:5: error: `take` would make an all-zero `Port` here, and a device has no zero value
+// error: device_type_zero.kl:14:13: note: `emptied<Port>` is made here, in `main`
+// error: 1 error found

@@ -61,6 +61,9 @@ struct Rules {
     by_value: [dyn]bool,
     /// The rules a `print` uses up.
     by_print: [dyn]bool,
+    /// Has the program a device type, and a top-level variable that something may change and that leads to a device?
+    dev_types: bool,
+    dev_vars: bool,
     /// The rules a handler may use up: the first such handler, or -1.
     by_handler: [dyn]i64,
 }
@@ -129,10 +132,31 @@ struct State {
     roots: [dyn]Root,
 }
 
-/// The hidden local `local` holds the device in `who`: a local, or itself if that isn't known.
+/// The hidden local `local` holds the device in `who`: a local or a path (`Flow.paths`), or itself if that isn't known.
 struct Root {
     local: i64,
     who: i64,
+}
+
+/// A place a device is in, by the way to it: `self.port`, `*p`, a constant. Its number, for a `who`, is the number of the function's
+/// locals and its index.
+struct DevPath {
+    /// A local, or -1 - g for the constant g.
+    root: i64,
+    /// The fields' numbers, and -1 for each pointer.
+    steps: [dyn]i64,
+    way: Way,
+}
+
+/// What can change what is in the place.
+#[derive(Copy, PartialEq)]
+enum Way {
+    /// Setting its variable.
+    Own,
+    /// It is behind a `*const`: setting a top-level variable, too.
+    View,
+    /// It is behind a pointer to write through: whatever has another such pointer, too.
+    Lent,
 }
 
 /// What a block runs at its end and when it is left: a `defer`'s statement, or the rules its
@@ -158,6 +182,7 @@ struct Flow {
     loops: [dyn]LoopAt,
     /// The locals something may change through a pointer.
     lent: [dyn]i64,
+    paths: [dyn]DevPath,
     /// Which of its locals are parameters.
     params: [dyn]bool,
     /// How many times something was used up, or a variable set: what a condition says counts only if there was
@@ -608,6 +633,50 @@ fn is_value(c: *const RegCopy, n: u64, eq: bool) -> Option<Alts> {
 
 // ---- what the functions use up ----
 
+/// May a value of type `ty` hold a device, or lead to one?
+fn leads_to_device(t: *const Tys, ty: i64) -> bool {
+    var seen: [dyn]i64 = [];
+    device_in(t, ty, &seen)
+}
+
+fn device_in(t: *const Tys, ty: i64, seen: *[dyn]i64) -> bool {
+    if has(seen[..], ty) {
+        return false;
+    }
+    seen.push(ty);
+    match t.ty(ty) {
+        Type.Int(_) | Type.F64 | Type.Bool | Type.Str | Type.String | Type.Enum(_) | Type.Unit | Type.Never | Type.Error => false,
+        // (A function has nothing but the top-level variables.)
+        Type.Fn(_, _) => false,
+        Type.Array(x, _) => device_in(t, x, seen),
+        Type.Slice(x, _) => device_in(t, x, seen),
+        Type.Ptr(x, _) => device_in(t, x, seen),
+        Type.Dyn(x) => device_in(t, x, seen),
+        Type.Struct(id) => {
+            if t.structs[id].device >= 0 || t.structs[id].closure.is_some() {
+                return true;
+            }
+            let fs = t.sfields(id);
+            for k in fs.iter() {
+                if device_in(t, *k, seen) {
+                    return true;
+                }
+            }
+            false
+        }
+        Type.Tagged(id) => {
+            let fs = t.all_vfields(id);
+            for k in fs.iter() {
+                if device_in(t, *k, seen) {
+                    return true;
+                }
+            }
+            false
+        }
+        _ => true,
+    }
+}
+
 /// The rule that an access to check asks for: a write's, or a read's of a register that can't be
 /// written.
 fn asked(p: *const hir.Program, r: *const Rules, acc: *const hir.RegAccess, write: bool) -> i64 {
@@ -654,7 +723,7 @@ fn add_used(to: *[dyn]bool, from: []const bool) -> bool {
 
 /// The program's rules, and what each function may use up.
 fn rules_of(p: *hir.Program, h: *const Hir, r: *const Reached) -> Rules {
-    var o = Rules { of_reg: [], as_: [], rules: [], cuts: [], used: [], by_value: [], by_print: [], by_handler: [] };
+    var o = Rules { of_reg: [], as_: [], rules: [], cuts: [], used: [], by_value: [], by_print: [], dev_types: false, dev_vars: false, by_handler: [] };
     for i in 0..p.regs.len {
         let nodes = match p.regs[i].rule {
             Some(u) => u.nodes.len,
@@ -683,6 +752,14 @@ fn rules_of(p: *hir.Program, h: *const Hir, r: *const Reached) -> Rules {
             }
         }
         o.as_.push(g);
+    }
+    for d in p.tys.structs.iter() {
+        o.dev_types = o.dev_types || d.device >= 0;
+    }
+    if o.dev_types {
+        for g in p.globals.iter() {
+            o.dev_vars = o.dev_vars || ((g.mutable || g.shared || g.extern_) && leads_to_device(&p.tys, g.ty));
+        }
     }
     let nr = o.rules.len;
     for a in 0..nr {
@@ -879,6 +956,14 @@ fn join(a: *const State, b: *const State) -> State {
             }
         }
     }
+    o.roots = [];
+    for c in a.roots.iter() {
+        for d in b.roots.iter() {
+            if c.local == d.local && c.who == d.who {
+                o.roots.push(*c);
+            }
+        }
+    }
     o.conds = [];
     for c in a.conds.iter() {
         for d in b.conds.iter() {
@@ -893,7 +978,7 @@ fn join(a: *const State, b: *const State) -> State {
 
 /// Has `b` seen as much as `a` (one of `a`'s states later in a loop)?
 fn same_seen(a: *const State, b: *const State) -> bool {
-    if a.dead != b.dead || a.copies.len != b.copies.len || a.conds.len != b.conds.len {
+    if a.dead != b.dead || a.copies.len != b.copies.len || a.conds.len != b.conds.len || a.roots.len != b.roots.len {
         return false;
     }
     for i in 0..a.conds.len {
@@ -1023,57 +1108,143 @@ impl Flow {
 
     /// The local `id` is set to `v`, a device value: which device that is.
     fn name_root(var self, p: *hir.Program, h: *const Hir, id: i64, v: i64) {
-        var i = self.s.roots.len - 1;
-        while i >= 0 {
-            if self.s.roots[i].local == id {
-                self.s.roots.remove(i);
-            }
-            i -= 1;
-        }
         // (Set again, in a loop: it may be another device now.)
         self.forget_who(id);
-        let e = plain(h, v);
-        let q = match h.exprs[e].kind {
-            ExprKind.Local(q) => q,
-            ExprKind.Deref(x) => match h.exprs[plain(h, x)].kind {
-                ExprKind.Local(q) if p.tys.ty(self.x.race[0].ltys[q]) == Type.Ptr(h.exprs[e].ty, View.Const) => q,
-                _ => return,
-            },
-            _ => return,
-        };
-        for l in self.lent.iter() {
-            if *l == q {
-                return;
-            }
-        }
-        self.s.roots.push(Root { local: id, who: q });
-    }
-
-    /// The local `id` may hold another device now.
-    fn forget_who(var self, id: i64) {
-        // (-1: a place in no local. It is what a declared device's checks have, too.)
-        if id < 0 {
+        var steps: [dyn]i64 = [];
+        var way = Way.Own;
+        let Some(root) = self.path_to(p, h, v, &steps, &way) else { return };
+        if root >= 0 && steps.len == 0 {
+            self.s.roots.push(Root { local: id, who: root });
             return;
         }
+        var k = 0;
+        while k < self.paths.len && !(self.paths[k].root == root && self.paths[k].steps == steps) {
+            k += 1;
+        }
+        if k == self.paths.len {
+            self.paths.push(DevPath { root: root, steps: steps, way: way });
+        }
+        self.s.roots.push(Root { local: id, who: self.params.len + k });
+    }
+
+    /// The way to the place `e0`: its root, if it is one that can be told to be the same later.
+    fn path_to(self, p: *hir.Program, h: *const Hir, e0: i64, steps: *[dyn]i64, way: *Way) -> Option<i64> {
+        let e = plain(h, e0);
+        match h.exprs[e].kind {
+            ExprKind.Local(q) if !has(self.lent[..], q) => Some(q),
+            ExprKind.Global(g) if !p.globals[g].mutable && !p.globals[g].shared && !p.globals[g].extern_ => Some(-1 - g),
+            ExprKind.Field(x, k) => {
+                let root = self.path_to(p, h, x, steps, way)?;
+                steps.push(k);
+                Some(root)
+            }
+            ExprKind.Deref(x) => {
+                let root = self.path_to(p, h, x, steps, way)?;
+                match p.tys.ty(h.exprs[x].ty) {
+                    Type.Ptr(_, View.Const) => {
+                        if *way == Way.Own {
+                            *way = Way.View;
+                        }
+                    }
+                    Type.Ptr(_, View.Mut) => *way = Way.Lent,
+                    _ => return None,
+                }
+                steps.push(-1);
+                Some(root)
+            }
+            _ => None,
+        }
+    }
+
+    /// The local that the device `who` is found from; -1 for none.
+    fn who_root(self, who: i64) -> i64 {
+        let k = who - self.params.len;
+        if k < 0 { who } else { self.paths[k].root }
+    }
+
+    fn who_way(self, who: i64) -> Way {
+        let k = who - self.params.len;
+        if k < 0 { Way.Own } else { self.paths[k].way }
+    }
+
+    /// The local `id` may hold another device now, or a pointer to one.
+    fn forget_who(var self, id: i64) {
+        self.forget_devices(id, false, false);
+    }
+
+    /// Forgets which devices are in the places found from the local `id` (-1: none), and in those behind a `*const` (`views`) or
+    /// another pointer (`lent`).
+    fn forget_devices(var self, id: i64, views: bool, lent: bool) {
+        // (Below 0: a declared device's.)
+        var gone: [dyn]bool = [];
+        for who in 0..self.params.len + self.paths.len {
+            let way = self.who_way(who);
+            gone.push(id >= 0 && self.who_root(who) == id || views && way == Way.View || lent && way == Way.Lent);
+        }
         for b in 0..self.s.seen.len {
-            if self.s.seen[b].ok && self.s.seen[b].who == id {
+            if self.s.seen[b].ok && self.s.seen[b].who >= 0 && gone[self.s.seen[b].who] {
                 self.s.seen[b].ok = false;
                 self.s.seen[b].why = Why.Other;
             }
         }
         var i = self.s.copies.len - 1;
         while i >= 0 {
-            if self.s.copies[i].who == id {
+            if self.s.copies[i].who >= 0 && gone[self.s.copies[i].who] {
                 self.s.copies.remove(i);
             }
             i -= 1;
         }
         i = self.s.conds.len - 1;
         while i >= 0 {
-            if says_of(&self.s.conds[i].yes, id) || says_of(&self.s.conds[i].no, id) {
+            if says_of(&self.s.conds[i].yes, gone[..]) || says_of(&self.s.conds[i].no, gone[..]) {
                 self.s.conds.remove(i);
             }
             i -= 1;
+        }
+        // (An access under way, `p.data = { p = q; 1 }`, is still of the device before.)
+        i = self.s.roots.len - 1;
+        while i >= 0 {
+            if self.s.roots[i].local == id || gone[self.s.roots[i].who] {
+                self.s.roots.remove(i);
+            }
+            i -= 1;
+        }
+    }
+
+    /// The place `pl` is set.
+    fn place_set(var self, p: *hir.Program, h: *const Hir, r: *const Rules, pl: i64) {
+        if !r.dev_types || !leads_to_device(&p.tys, h.exprs[pl].ty) {
+            return;
+        }
+        let id = own_root(p, h, pl);
+        if id >= 0 {
+            self.forget_who(id);
+        } else {
+            self.forget_devices(-1, true, true);
+        }
+    }
+
+    /// Does `a` say something of a device in a variable that each turn of a loop may set?
+    fn of_the_turn(self, a: *const Option<Alts>) -> bool {
+        var gone: [dyn]bool = [];
+        for who in 0..self.params.len + self.paths.len {
+            let q = self.who_root(who);
+            gone.push(q >= 0 && !self.params[q]);
+        }
+        says_of(a, gone[..])
+    }
+
+    /// Something else runs, with `args`: it may set the top-level variables, and what `args` lead to.
+    fn others_run(var self, p: *const hir.Program, h: *const Hir, r: *const Rules, args: []const i64) {
+        if !r.dev_types || self.paths.len == 0 {
+            return;
+        }
+        var lent = r.dev_vars;
+        for a in args {
+            lent = lent || leads_to_device(&p.tys, h.exprs[a].ty);
+        }
+        if lent {
+            self.forget_devices(-1, r.dev_vars, true);
         }
     }
 
@@ -1127,12 +1298,12 @@ impl Flow {
     }
 }
 
-/// Does `a` say something of the device in `who`?
-fn says_of(a: *const Option<Alts>, who: i64) -> bool {
+/// Does `a` say something of a device that is `gone`?
+fn says_of(a: *const Option<Alts>, gone: []const bool) -> bool {
     if let Some(x) = *a {
         for c in x.any.iter() {
             for b in c.iter() {
-                if b.who == who {
+                if b.who >= 0 && gone[b.who] {
                     return true;
                 }
             }
@@ -1247,7 +1418,7 @@ fn flow_stmt(p: *hir.Program, h: *const Hir, c: *const Cx, r: *const Rules, info
                 }
             }
             w.cuts += 1;
-            w.forget_who(place_root(h, pl));
+            w.place_set(p, h, r, pl);
         }
         Stmt.CompoundAssign(_, pl, v) => {
             flow(p, h, c, r, info, w, v);
@@ -1256,7 +1427,7 @@ fn flow_stmt(p: *hir.Program, h: *const Hir, c: *const Cx, r: *const Rules, info
                 w.forget_local(id);
             }
             w.cuts += 1;
-            w.forget_who(place_root(h, pl));
+            w.place_set(p, h, r, pl);
         }
         Stmt.Defer(inner) => {
             let k = w.frames.len - 1;
@@ -1265,15 +1436,27 @@ fn flow_stmt(p: *hir.Program, h: *const Hir, c: *const Cx, r: *const Rules, info
     }
 }
 
-/// The local a place is in, or behind; -1 for none.
-fn place_root(h: *const Hir, e0: i64) -> i64 {
+/// The local whose own storage the place `e0` is in; -1 if it is behind a view, or in no local.
+fn own_root(p: *hir.Program, h: *const Hir, e0: i64) -> i64 {
     var e = e0;
     loop {
         match h.exprs[e].kind {
             ExprKind.Local(id) => return id,
             ExprKind.Field(x, _) => e = x,
-            ExprKind.Index(x, _) => e = x,
-            ExprKind.Deref(x) => e = x,
+            ExprKind.Index(x, _) => {
+                match p.tys.ty(h.exprs[x].ty) {
+                    Type.Array(_, _) | Type.Dyn(_) => {}
+                    _ => return -1,
+                }
+                e = x;
+            }
+            ExprKind.Deref(x) => {
+                match p.tys.ty(h.exprs[x].ty) {
+                    Type.Ptr(_, View.Own) => {}
+                    _ => return -1,
+                }
+                e = x;
+            }
             _ => return -1,
         }
     }
@@ -1340,7 +1523,7 @@ fn flow_loop(p: *hir.Program, h: *const Hir, c: *const Cx, r: *const Rules, info
         var turn = join(&w.s, &l.again);
         // (A local set in each turn holds another device in the next.)
         for i in 0..turn.seen.len {
-            let q = turn.seen[i].who;
+            let q = w.who_root(turn.seen[i].who);
             if turn.seen[i].ok && q >= 0 && !w.params[q] {
                 turn.seen[i].ok = false;
                 turn.seen[i].why = Why.Other;
@@ -1348,9 +1531,16 @@ fn flow_loop(p: *hir.Program, h: *const Hir, c: *const Cx, r: *const Rules, info
         }
         var ci = turn.copies.len - 1;
         while ci >= 0 {
-            let q = turn.copies[ci].who;
+            let q = w.who_root(turn.copies[ci].who);
             if q >= 0 && !w.params[q] {
                 turn.copies.remove(ci);
+            }
+            ci -= 1;
+        }
+        ci = turn.conds.len - 1;
+        while ci >= 0 {
+            if w.of_the_turn(&turn.conds[ci].yes) || w.of_the_turn(&turn.conds[ci].no) {
+                turn.conds.remove(ci);
             }
             ci -= 1;
         }
@@ -1527,6 +1717,7 @@ fn flow(p: *hir.Program, h: *const Hir, c: *const Cx, r: *const Rules, info: []c
         }
         ExprKind.Call(f, _, args, _) => {
             flow_list(p, h, c, r, info, w, args);
+            w.others_run(p, h, r, h.ids[args.start..args.start + args.len]);
             let why = if r.used[f].len > 0 && p.funcs[f].is_extern() { Why.C } else { Why.Call(f) };
             w.cut(p, r, r.used[f][..], why, span);
             if h.exprs[e].ty == types.NEVER {
@@ -1536,10 +1727,13 @@ fn flow(p: *hir.Program, h: *const Hir, c: *const Cx, r: *const Rules, info: []c
         ExprKind.CallIndirect(f, args) => {
             flow(p, h, c, r, info, w, f);
             flow_list(p, h, c, r, info, w, args);
+            w.others_run(p, h, r, h.ids[args.start..args.start + args.len]);
+            w.others_run(p, h, r, [f][..]);
             w.cut(p, r, r.by_value[..], Why.Value, span);
         }
         ExprKind.DynCall(_, slot, args, _) => {
             flow_list(p, h, c, r, info, w, args);
+            w.others_run(p, h, r, h.ids[args.start..args.start + args.len]);
             var fs: [dyn]i64 = [];
             if args.len > 0 {
                 dyn_targets(c, &p.tys, h.exprs[h.ids[args.start]].ty, slot, &fs);
@@ -1566,6 +1760,13 @@ fn flow(p: *hir.Program, h: *const Hir, c: *const Cx, r: *const Rules, info: []c
                 } else {
                     flow(p, h, c, r, info, w, kids[i]);
                 }
+            }
+            // (`swap`, `take`, a `drop` and an `impl`'s function may set places too.)
+            match h.exprs[e].kind {
+                ExprKind.Swap(a, b) => w.others_run(p, h, r, [a, b][..]),
+                ExprKind.Take(a) => w.others_run(p, h, r, [a][..]),
+                ExprKind.Equal(_, _, _) | ExprKind.Order(_, _, _) | ExprKind.Cmp(_, _, _) | ExprKind.Clone(_) | ExprKind.Temp(_, _) | ExprKind.Drop(_) | ExprKind.Append(_, _) | ExprKind.Print(_, _) => w.others_run(p, h, r, h.ids[0..0]),
+                _ => {}
             }
             flow_op(p, h, c, r, w, e);
         }
@@ -1696,7 +1897,8 @@ fn ready(p: *hir.Program, h: *const Hir, info: []const HInfo, out: *Diags) {
             if let ExprKind.AddrOf(y) = h.exprs[*e].kind {
                 match p.tys.ty(h.exprs[*e].ty) {
                     Type.Ptr(_, View.Const) => {}
-                    _ => lent.push(place_root(h, y)),
+                    // (What is behind a pointer isn't the local's: a call, or a write through another, ends what is known of it.)
+                    _ => lent.push(own_root(p, h, y)),
                 }
             }
         }
@@ -1705,7 +1907,7 @@ fn ready(p: *hir.Program, h: *const Hir, info: []const HInfo, out: *Diags) {
         for _ in 0..r.rules.len {
             s.seen.push(Seen { ok: false, who: -1, at: nowhere, why: Why.Never, by: nowhere });
         }
-        var w = Flow { s: s, open: open.seen[f], frames: [], loops: [], lent: lent, params: params, cuts: 0, x: x, told: take(&told), errs: [] };
+        var w = Flow { s: s, open: open.seen[f], frames: [], loops: [], lent: lent, paths: [], params: params, cuts: 0, x: x, told: take(&told), errs: [] };
         flow_block(p, h, &c, &r, info, &w, p.funcs[f].body);
         told = take(&w.told);
         for d in take(&w.errs).into_iter() {
@@ -1737,7 +1939,7 @@ fn not_ready(p: *const hir.Program, k: i64, s: *const Seen, write: bool, whole: 
     d = match s.why {
         Why.Never => d,
         Why.Some => d.note(Some(s.at), format("checked here")),
-        Why.Other => d.note(Some(s.at), format("checked here; klc knows a device by the variable it is in")),
+        Why.Other => d.note(Some(s.at), format("checked here")),
         Why.Old => d.note(Some(s.at), format("this looks at a copy, and the device may have been used since that was read")),
         Why.Handler(i) => {
             let (hs, hw) = if i < info.len { (Some(info[i].span), info[i].what.clone()) } else { (None, format("a handler")) };
@@ -1762,6 +1964,26 @@ fn not_ready(p: *const hir.Program, k: i64, s: *const Seen, write: bool, whole: 
     } else {
         format("a write before that is lost")
     });
+    // (`wait` takes a name and fields.)
+    let named = match text_of(p, span) {
+        Some(t) => {
+            var i = 0;
+            while i < t.len && (diag.is_word(t[i]) || t[i] == '.') {
+                i += 1;
+            }
+            i == t.len || t[i] == ' ' || t[i] == '='
+        }
+        None => true,
+    };
+    if p.regs[k].of_type >= 0 {
+        if let Why.Other = s.why {
+            d = d.note(None, format("klc knows a device by where it is: a variable, a field of one, or what a pointer points to; not an element of an array. A device is another one once that place may have been set. One is remembered at a time: check right before the ", what));
+            return d.help(format("check it right before the ", what, ", with the device in a variable: `let p = ...;`"));
+        }
+        if !named {
+            return d.help(format("keep the device in a variable and wait there: `let p = ...;`, then `wait p.", p.regs[k].name, if write { " = ...;`" } else { "`" }));
+        }
+    }
     if !whole {
         return d.help(format("wait before it: `wait until`, with the condition of the rule; or write the whole value: `wait ", name, " = ...;`"));
     }

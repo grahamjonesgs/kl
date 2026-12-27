@@ -1366,6 +1366,19 @@ impl Ck {
             );
             return self.err(span);
         }
+        let made = match self.g.tys.ty(t) {
+            Type.Slice(e, _) => e,
+            _ => t,
+        };
+        if let Some(d) = self.g.tys.zero_device(made) {
+            let shown = self.show(made);
+            self.diags.push(
+                Diag.error(tspan, format("`alloc` can't make ", types.a_code(shown[..]), ": a device has no zero value"))
+                .note(None, format("`alloc` gives zeroed memory, and a `", d, "` is always one of the devices the program declares"))
+                .help(format("make a `", shown, "` value first, then box it (`box x`)")),
+            );
+            return self.err(span);
+        }
         match self.g.tys.ty(t) {
             Type.Slice(_, View.Const | View.Raw) => {
                 let w = match self.g.tys.ty(t) {
@@ -1732,6 +1745,11 @@ impl Ck {
         // (An `Option`'s or `Result`'s: the enum arm below, whose message
         // lists the methods, the traits' too.)
         match self.g.tys.ty(bt) {
+            // (A device value's registers are found by its place, `dev_reg_of`; it has nothing else.)
+            Type.Struct(id) if self.g.tys.structs[id].device >= 0 && !call => {
+                self.not_a_register(self.g.tys.structs[id].device, base_span, field);
+                self.err(span)
+            }
             Type.Struct(id) => {
                 if self.g.tys.is_closure(bt) {
                     // A closure: its captures aren't fields, and it has no

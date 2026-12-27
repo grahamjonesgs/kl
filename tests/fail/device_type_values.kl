@@ -1,0 +1,72 @@
+// Device types: a value is always one of the declared devices, so there is no zero one, no field to write, and no `Drop`.
+device type Port {
+    reg ctl : RW u8 @ 0x00;
+}
+
+device P0: Port at 0xF0A0_0000;
+
+struct W {
+    p: Port,
+    n: i64,
+}
+
+enum X {
+    A(Port),
+    B,
+}
+
+impl Drop for Port {
+    fn drop(var self) {}
+}
+
+impl Port {
+    fn ctl(self) -> i64 {
+        3
+    }
+}
+
+fn id(p: *Port) -> *Port {
+    p
+}
+
+fn pick() -> Port {
+    P0
+}
+
+impl W {
+    fn m(var self) -> *Port {
+        &self.p
+    }
+}
+
+fn main() {
+    var p = P0;
+    var w = W { p: P0, n: 1 };
+    var x = X.A(P0);
+    id(&p).at = 0xF0F0_0000;
+    (if w.n == 1 { &p } else { &w.p }).at = 0x1000;
+    w.m().at += 8;
+    print(pick().at);
+    pick().ctl = 1;
+    let a = take(&p);
+    let b = take(&w);
+    let c = take(&x);
+    let d = alloc(Port);
+    let e = alloc([]W, 3);
+    print(offset_of(Port, at));
+}
+// error: device_type_values.kl:18:15: error: a device type can't have a `Drop`: `Port`'s values only say which device, and are copied freely
+// error: device_type_values.kl:23:8: error: `Port` has a register `ctl`, so it can't have a method of that name
+// error: device_type_values.kl:2:13: note: `Port` is declared here
+// error: device_type_values.kl:46:12: error: device `Port` has no register `at`
+// error: device_type_values.kl:47:40: error: device `Port` has no register `at`
+// error: device_type_values.kl:48:11: error: device `Port` has no register `at`
+// error: device_type_values.kl:49:18: error: device `Port` has no register `at`
+// error: device_type_values.kl:50:5: error: a register is reached through a device's name or a place that holds a device
+// error: device_type_values.kl:51:13: error: `take` can't empty this `Port`: a device has no zero value
+// error: device_type_values.kl:52:13: error: `take` can't empty this `W`: a device has no zero value
+// error: device_type_values.kl:53:13: error: `take` can't empty this `X`: a device has no zero value
+// error: device_type_values.kl:54:19: error: `alloc` can't make a `Port`: a device has no zero value
+// error: device_type_values.kl:55:19: error: `alloc` can't make a `W`: a device has no zero value
+// error: device_type_values.kl:56:27: error: struct `Port` has no field `at`
+// error: 13 errors found

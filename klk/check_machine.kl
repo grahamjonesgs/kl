@@ -1159,7 +1159,8 @@ impl Ck {
             if !self.g.tys.contains_error(self.ty_of(x)) {
                 let shown = self.show(self.ty_of(x));
                 self.diags.push(Diag.error(self.ast_span(q), format("`wait` takes a `shared queue` or a register with a `when` rule, and this is ", shown))
-                    .note(None, format("`wait until COND;` waits for a condition, and `wait change REG` for a device's register")));
+                    .note(None, format("`wait until COND;` waits for a condition, and `wait change REG` for a device's register"))
+                    .note(None, format("for a device in an array, or that a call gives, keep it in a variable first: `let p = ...;`, then `wait p.REG`")));
             }
             return self.wait_rest(self.g.tree.waits[w], None, span);
         };

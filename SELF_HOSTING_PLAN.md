@@ -26969,14 +26969,21 @@ fn red(p: Led) { p.color = 0xF00; }
   (check_devtype.kl). So captures, moves and the analyses see `p` in ordinary code. lower.kl takes the address from that local
   (`reg_addr`); a closure's body renumbers it with its other locals.
 - The checker asks whether a place is a device without checking it (`peek_dev`), and only in a program that declares a device
-  type.
-- The ready check: a type's rule is one rule, over the type and offsets. A look holds for one device, known by the local it came
-  from (`State.roots`; `self` behind a read-only pointer too). What can't be named so (a field, an element, a local lent for writing) is
-  another device each time. An access ends the checks of every register that may be at the same address: of any value of the
-  type, of each device declared with it, and of any other device there. A variable set again, or in the next turn of a loop, is another device.
-- A register without a rule uses up the rules of all that may be at its address (`Rules.as_`, a list now), and one with a rule those of the
-  others there too.
-- One rule remembers one device at a time: after looking at `p` and then at `q`, only `q` counts.
+  type. A register of what isn't a place (`pick().ctl`) is refused, with `let p = ...;` as the way out.
+- A value is always a declared device's. The hidden field has a name no program can write, and the field lookup refuses a device
+  struct; no literal, pattern, cast or `Drop`; `take` and `alloc` refuse a type whose zero value holds a device
+  (`Tys.zero_device`), in instances of the program's generics too (mono.kl `zero_devices`). `unsafe` (a union, C) can make one.
+- The ready check: a type's rule is one rule, over the type and offsets. A look holds for one device, known by its place
+  (`Flow.path_to`): a local or a constant, then fields and pointers. Not an element, not a mutable top-level variable, not a local lent for
+  writing. Setting the local ends it (`forget_devices`); for a place behind a pointer, so does setting any place behind a pointer that may lead to a
+  device, and a call given something that does (or any call, if a top-level variable of the program leads to a device). This holds for the access under way
+  too: `p.data = { p = q; 1 }` writes to the old `p`, which isn't `p` any more.
+- An access ends the checks of every register that may be at the same address: of any value of the
+  type, of each device declared with it, and of any other device there. A register without a rule uses up the rules of all that may
+  be at its address (`Rules.as_`, a list now), and one with a rule those of the others there too.
+- In the next turn of a loop a variable that isn't a parameter is another device. One rule remembers one device at a time: after looking
+  at `p` and then at `q`, only `q` counts.
+- `wait ALL[i].data` can't be written: `wait q[i]` is the wait for an event of `q`, and then its element. `wait t.0.data` can.
 
 #### 167.5.3 Existing programs
 

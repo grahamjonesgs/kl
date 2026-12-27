@@ -5629,6 +5629,38 @@ impl Tys {
         None
     }
 
+    /// The device type of which the all-zero value of `t` holds a value (`take`, `alloc`): no declared device's.
+    pub fn zero_device(self, t: i64) -> Option<String> {
+        match self.ty(t) {
+            Type.Struct(id) => {
+                if self.structs[id].device >= 0 {
+                    return Some(self.structs[id].name.clone());
+                }
+                for f in self.structs[id].fields.iter() {
+                    if let Some(x) = self.zero_device(f.ty) {
+                        return Some(x);
+                    }
+                }
+                None
+            }
+            // (The first variant's.)
+            Type.Tagged(id) => {
+                if self.enums[id].variants.len == 0 {
+                    return None;
+                }
+                let fs = self.vfields(id, 0);
+                for f in fs.iter() {
+                    if let Some(x) = self.zero_device(*f) {
+                        return Some(x);
+                    }
+                }
+                None
+            }
+            Type.Array(e, _) => self.zero_device(e),
+            _ => None,
+        }
+    }
+
     pub fn holds_union(var self, t: i64) -> Option<String> {
         var seen: [dyn]i64 = [];
         self.holds_union_go(t, false, &seen)

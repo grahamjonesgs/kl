@@ -3846,10 +3846,50 @@ impl Mono {
         n0 = self.diags.list.len;
         self.mixed_in_instances(first);
         self.range(n0); // mixed_inst
+        self.zero_devices(first);
         // (`--self-check`, SH6i: the debug recheck and `recheck_drops`.)
         if let Some(h) = SC_MONO {
             if !self.diags.has_errors() {
                 h(self, first, admitted.as_slice());
+            }
+        }
+    }
+
+    /// `take` and `alloc` in the instances of the program's own generic functions: a device has no zero value (the
+    /// checker refuses the others; what klc's library takes, it leaves out of use).
+    fn zero_devices(var self, first: i64) {
+        var any = false;
+        for d in self.p.tys.structs.iter() {
+            any = any || d.device >= 0;
+        }
+        if !any || self.diags.has_errors() {
+            return;
+        }
+        for id in first..self.p.funcs.len {
+            let Some(fi) = self.p.funcs[id].inst else { continue };
+            if self.p.funcs[id].bodiless() || self.lib_template(fi.tm) {
+                continue;
+            }
+            var es: [dyn]i64 = [];
+            self.p.hir.pre_block(self.p.funcs[id].body, &es);
+            for e in es {
+                if e < 0 {
+                    continue;
+                }
+                let t = self.p.hir.exprs[e].ty;
+                let (word, made) = match self.p.hir.exprs[e].kind {
+                    ExprKind.Take(_) => ("take", t),
+                    ExprKind.Alloc(_) => ("alloc", self.p.tys.inner(t).unwrap_or(t)),
+                    _ => continue,
+                };
+                if let Some(d) = self.p.tys.zero_device(made) {
+                    let shown = self.tname(made);
+                    let x = Diag.error(self.p.hir.exprs[e].span, format("`", word, "` would make an all-zero `", shown, "` here, and a device has no zero value"))
+                        .note(None, format("a `", d, "` is always one of the devices the program declares"));
+                    let dd = self.chain(id, x);
+                    self.diags.push(dd);
+                    return;
+                }
             }
         }
     }

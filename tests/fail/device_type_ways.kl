@@ -68,14 +68,14 @@ fn main() {
     other_dev_ok(U1);
 }
 // error: device_type_ways.kl:20:70: error: `Ser.tx` can be written only when `!status.busy`, and what was checked may be another device
-// error: device_type_ways.kl:20:63: note: checked here; klc knows a device by the variable it is in
+// error: device_type_ways.kl:20:63: note: checked here
 // error: device_type_ways.kl:22:90: error: `Ser.tx` can be written only when `!status.busy`, and that is checked on only some of the ways here
 // error: device_type_ways.kl:22:58: note: checked here
 // error: device_type_ways.kl:24:68: error: `Ser.tx` can be written only when `!status.busy`, and klc can't tell that this has been checked here
 // error: device_type_ways.kl:26:88: error: `Ser.tx` can be written only when `!status.busy`, and what was checked may be old
 // error: device_type_ways.kl:26:81: note: this looks at a copy, and the device may have been used since that was read
 // error: device_type_ways.kl:28:65: error: `Ser.tx` can be written only when `!status.busy`, and what was checked may be another device
-// error: device_type_ways.kl:28:40: note: checked here; klc knows a device by the variable it is in
+// error: device_type_ways.kl:28:40: note: checked here
 // error: device_type_ways.kl:30:69: error: `Ser.tx` can be written only when `!status.busy`, and that check is used up
 // error: device_type_ways.kl:30:59: note: this write of `Ser.tx` used it up
 // error: device_type_ways.kl:32:57: error: `Ser.tx` can be written only when `!status.busy`, and that check is used up
@@ -87,5 +87,5 @@ fn main() {
 // error: device_type_ways.kl:38:65: error: `Two.tx` can be written only when `!st.a`, and that check is used up
 // error: device_type_ways.kl:38:45: note: this write of `U1.tx` used it up
 // error: device_type_ways.kl:40:88: error: `Ser.tx` can be written only when `!status.busy`, and what was checked may be another device
-// error: device_type_ways.kl:40:59: note: checked here; klc knows a device by the variable it is in
+// error: device_type_ways.kl:40:59: note: checked here
 // error: 11 errors found

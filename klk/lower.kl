@@ -11180,6 +11180,14 @@ impl Lw {
             self.put_lit(g, format(sname, " { .. }")[..]);
             return;
         }
+        // A device: its type and address.
+        if self.p.tys.structs[id].device >= 0 {
+            self.put_lit(g, format(short_name(self.p.tys.structs[id].name[..]), " at ")[..]);
+            let a = g.v();
+            append(&g.body, "load i64, ptr %v\n");
+            append(&g.body, "  call void @kl_put_hex(ptr %k, i64 ", a, ")\n");
+            return;
+        }
         // An instance prints as its template (milestone U, D16).
         var tid = id;
         if let Some(io) = self.p.tys.structs[id].inst {

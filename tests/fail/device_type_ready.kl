@@ -107,13 +107,21 @@ fn main() {
 }
 // error: device_type_ready.kl:27:5: error: `Port.data` can be written only when `!status.busy`, and klc can't tell that this has been checked here
 // error: device_type_ready.kl:32:5: error: `Port.data` can be written only when `!status.busy`, and what was checked may be another device
+// error: device_type_ready.kl:31:17: note: checked here
 // error: device_type_ready.kl:38:5: error: `Port.data` can be written only when `!status.busy`, and that check is used up
+// error: device_type_ready.kl:37:5: note: this write of `Port.data` used it up
 // error: device_type_ready.kl:44:5: error: `Port.data` can be written only when `!status.busy`, and that check is used up
+// error: device_type_ready.kl:43:5: note: this write of `Raw.data` used it up
 // error: device_type_ready.kl:50:5: error: `Raw.data` can be written only when `!status.busy`, and that check is used up
+// error: device_type_ready.kl:49:5: note: this write of `Port.data` used it up
 // error: device_type_ready.kl:56:5: error: `Port.data` can be written only when `!status.busy`, and that check is used up
+// error: device_type_ready.kl:55:5: note: this call of `Port::put` may use it up
 // error: device_type_ready.kl:62:5: error: `Port.data` can be written only when `!status.busy`, and that check is used up
+// error: device_type_ready.kl:61:5: note: this prints, and on the board text goes out through the same UART
 // error: device_type_ready.kl:69:5: error: `Port.data` can be written only when `!status.busy`, and what was checked may be another device
+// error: device_type_ready.kl:67:17: note: checked here
 // error: device_type_ready.kl:75:9: error: `Port.data` can be written only when `!status.busy`, and what was checked may be another device
+// error: device_type_ready.kl:74:8: note: checked here
 // error: device_type_ready.kl:81:9: error: `Port.len` can be written only when `!status.busy`, and klc can't tell that this has been checked here
 // error: device_type_ready.kl:89:13: error: `Port.len` can be written only when `!status.busy`, and klc can't tell that this has been checked here
 // error: 11 errors found
