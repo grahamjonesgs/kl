@@ -4670,6 +4670,7 @@ impl Names {
                 of = self.device_type(te, diags);
                 if of >= 0 {
                     d.regs = self.tree.dev_types[self.dev_decls[self.dev_type_at(of)]].regs;
+                    self.tys.structs[of].at_zero = self.tys.structs[of].at_zero || d.base.v.hi == 0 && d.base.v.lo == 0;
                 }
             }
             decls.push(d);

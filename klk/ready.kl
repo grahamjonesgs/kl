@@ -159,11 +159,20 @@ enum Way {
     Lent,
 }
 
-/// What a block runs at its end and when it is left: a `defer`'s statement, or the rules its
-/// drops may use up.
+/// What a block runs at its end and when it is left: a `defer`'s statement, or its drops.
 enum AtEnd {
     Defer(i64),
-    Drops([dyn]bool),
+    Drops(Ran),
+}
+
+/// What `impl`s' functions run on the way (drops, `==`, a `print`) may do.
+struct Ran {
+    /// The rules they may use up.
+    used: [dyn]bool,
+    /// Is there one at all?
+    any: bool,
+    /// Does what one is given lead to a device?
+    lent: bool,
 }
 
 struct LoopAt {
@@ -1213,7 +1222,7 @@ impl Flow {
 
     /// The place `pl` is set.
     fn place_set(var self, p: *hir.Program, h: *const Hir, r: *const Rules, pl: i64) {
-        if !r.dev_types || !leads_to_device(&p.tys, h.exprs[pl].ty) {
+        if !r.dev_types || !leads_to_device(&p.tys, h.exprs[pl].ty) && !in_device_union(p, h, pl) {
             return;
         }
         let id = own_root(p, h, pl);
@@ -1245,6 +1254,7 @@ impl Flow {
         }
         if lent {
             self.forget_devices(-1, r.dev_vars, true);
+            self.cuts += 1;
         }
     }
 
@@ -1266,17 +1276,32 @@ impl Flow {
     }
 
     /// Records what the drops noted in `x` run: the rules they may use up.
-    fn dropped_now(var self, p: *hir.Program, h: *const Hir, r: *const Rules) -> [dyn]bool {
-        var u = none_used(r.rules.len);
+    fn dropped_now(var self, p: *hir.Program, h: *const Hir, r: *const Rules) -> Ran {
+        var u = Ran { used: none_used(r.rules.len), any: false, lent: false };
         if self.x.race[0].ops.len > 0 {
             resolve(p, h, &self.x);
         }
         for l in self.x.race[0].links.iter() {
-            add_used(&u, r.used[l.f][..]);
+            add_used(&u.used, r.used[l.f][..]);
+            u.any = true;
+            if r.dev_types && !u.lent {
+                for k in p.funcs[l.f].params.iter() {
+                    u.lent = u.lent || leads_to_device(&p.tys, p.funcs[l.f].locals[*k].ty);
+                }
+            }
         }
         self.x.race[0].links = [];
         self.x.race[0].ops = [];
         u
+    }
+
+    /// What `dropped_now` found has run.
+    fn ran(var self, p: *const hir.Program, r: *const Rules, u: *const Ran, why: Why, span: Span) {
+        if u.any && self.paths.len > 0 && (r.dev_vars || u.lent) {
+            self.forget_devices(-1, r.dev_vars, true);
+            self.cuts += 1;
+        }
+        self.cut(p, r, u.used[..], why, span);
     }
 
     /// The access `acc` at `span`, checked.
@@ -1373,17 +1398,15 @@ fn leave(p: *hir.Program, h: *const Hir, c: *const Cx, r: *const Rules, info: []
         var i = w.frames[k].len - 1;
         while i >= 0 && !w.s.dead {
             var st = -1;
-            var u = none_used(r.rules.len);
+            var u = Ran { used: [], any: false, lent: false };
             match w.frames[k][i] {
                 AtEnd.Defer(s) => st = s,
-                AtEnd.Drops(d) => {
-                    add_used(&u, d);
-                }
+                AtEnd.Drops(d) => u = d.clone(),
             }
             if st >= 0 {
                 flow_stmt(p, h, c, r, info, w, st);
             } else {
-                w.cut(p, r, u[..], Why.Drop, span);
+                w.ran(p, r, &u, Why.Drop, span);
             }
             i -= 1;
         }
@@ -1409,7 +1432,7 @@ fn flow_stmt(p: *hir.Program, h: *const Hir, c: *const Cx, r: *const Rules, info
             if plan != hir.PLAN_NONE {
                 dropped(&w.x, h.exprs[pl].ty, plan, h.exprs[pl].span, "");
                 let u = w.dropped_now(p, h, r);
-                w.cut(p, r, u[..], Why.Drop, h.exprs[pl].span);
+                w.ran(p, r, &u, Why.Drop, h.exprs[pl].span);
             }
             if let ExprKind.Local(id) = h.exprs[pl].kind {
                 w.forget_local(id);
@@ -1432,6 +1455,26 @@ fn flow_stmt(p: *hir.Program, h: *const Hir, c: *const Cx, r: *const Rules, info
         Stmt.Defer(inner) => {
             let k = w.frames.len - 1;
             w.frames[k].push(AtEnd.Defer(inner));
+        }
+    }
+}
+
+/// Is the place `e0` in a union that may hold a device too (another field's bytes)?
+fn in_device_union(p: *hir.Program, h: *const Hir, e0: i64) -> bool {
+    var e = e0;
+    loop {
+        match h.exprs[e].kind {
+            ExprKind.Field(x, _) => {
+                if let Type.Struct(id) = p.tys.ty(h.exprs[x].ty) {
+                    if p.tys.structs[id].union && leads_to_device(&p.tys, h.exprs[x].ty) {
+                        return true;
+                    }
+                }
+                e = x;
+            }
+            ExprKind.Index(x, _) => e = x,
+            ExprKind.Deref(x) => e = x,
+            _ => return false,
         }
     }
 }
@@ -1800,7 +1843,7 @@ fn flow_op(p: *hir.Program, h: *const Hir, c: *const Cx, r: *const Rules, w: *Fl
         ExprKind.Temp(_, _) | ExprKind.Drop(_) => Why.Drop,
         _ => Why.Value,
     };
-    w.cut(p, r, u[..], why, span);
+    w.ran(p, r, &u, why, span);
 }
 
 /// The values `xs` are shown.

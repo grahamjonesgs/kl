@@ -2791,10 +2791,18 @@ impl Ck {
                 let methods = self.method_names(o, true, None);
                 let dn = hir.shown_msg(self.g.tys.structs[id].name[..]);
                 var note = format("its fields are", fl);
+                let dev = self.g.tys.structs[id].device;
+                if dev >= 0 {
+                    var rs: [dyn]String = [];
+                    for r in self.g.devices[dev].regs.iter() {
+                        rs.push(self.g.regs[*r].name.clone());
+                    }
+                    note = format("its registers are: ", names.join(rs[..], ", "));
+                }
                 if methods.len > 0 {
                     note = format("its methods are: ", names.join(methods[..], ", "), "; ", note);
                 }
-                var d = Diag.error(field.span, format("struct `", dn, "` has no method `", fname, "`")).note(None, note);
+                var d = Diag.error(field.span, format(if dev >= 0 { "device type `" } else { "struct `" }, dn, "` has no method `", fname, "`")).note(None, note);
                 if let Some(n) = self.iterator_method_note(bt, fname[..], field.span) {
                     d = d.note(None, n);
                 }

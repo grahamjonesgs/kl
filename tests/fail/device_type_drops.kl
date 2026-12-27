@@ -1,0 +1,135 @@
+// The ready check and drops: what a `Drop` sets is set, wherever the value is dropped (a block's end, an assignment, a `match`,
+// `break`, `continue`, a loop's turn, a `box`, an array). The same for a call in a condition and a union's other field.
+device type U {
+    reg data : W u8 @ 0x00 when !status.busy;
+    reg len : W u8 @ 0x08 when !status.busy keeps;
+    reg status : R u8 @ 0x10 { busy: bit 0 }
+}
+device Real: U at 0xF001_0000;
+device Idle: U at 0xF002_0000;
+var CUR: U = Idle;
+struct Back { u: U }
+impl Drop for Back { fn drop(var self) { CUR = self.u; } }
+struct Lend<'a> { m: *'a U, live: bool }
+impl<'a> Drop for Lend<'a> { fn drop(var self) { *self.m = Real; } }
+trait Tr { fn go(self); }
+impl Tr for Back { fn go(self) {} }
+fn chg() -> bool { CUR = Real; true }
+
+fn f_end(r: *const U) { wait until !r.status.busy; { let b = Back { u: Real }; } r.data = 66; }
+
+fn f_assign(r: *const U) { var b = Back { u: Real }; wait until !r.status.busy; b = Back { u: Idle }; r.data = 66; }
+
+fn f_arm(r: *const U) { let o = Some(Back { u: Real }); wait until !r.status.busy; match o { Some(b) => {} None => {} } r.data = 66; }
+
+fn f_brk(r: *const U) { wait until !r.status.busy; loop { let b = Back { u: Real }; break; } r.data = 66; }
+
+fn f_cont(r: *const U) { wait until !r.status.busy; for i in 0..2 { r.len = 1; let b = Back { u: Real }; if i == 0 { continue; } } }
+
+fn f_turn(r: *const U) { wait until !r.status.busy; for i in 0..2 { r.len = 1; let b = Back { u: Real }; } }
+
+fn f_dfr(r: *const U) { wait until !r.status.busy; { defer chg(); } r.data = 66; }
+
+fn f_lent(r: *U) { wait until !r.status.busy; { let b = Lend { m: r, live: true }; } r.data = 66; }
+
+fn mk2<'a>(r: *'a U) -> Lend<'a> { Lend { m: r, live: true } }
+fn f_lenttemp(r: *U) { wait until !r.status.busy; mk2(r); r.data = 66; }
+
+fn f_lentdrop(r: *U) { wait until !r.status.busy; let b = Lend { m: r, live: true }; drop(b); r.data = 66; }
+
+fn f_kept(r: *const U) { let b = !r.status.busy; { let q = Back { u: Real }; } if b { r.data = 1; } }
+
+fn f_condcall(r: *const U) { if !r.status.busy && chg() { r.data = 1; } }
+
+fn f_conddrop(r: *const U) { if !r.status.busy && { let q = Back { u: Real }; true } { r.data = 1; } }
+
+fn f_keptcall(r: *const U) { let k = !r.status.busy && chg(); if k { r.data = 1; } }
+
+fn f_boxed(r: *const U) { wait until !r.status.busy; { let b = box Back { u: Real }; } r.data = 66; }
+
+fn f_dyn(r: *const U) { wait until !r.status.busy; { let b: box dyn Tr = box Back { u: Real }; } r.data = 66; }
+
+fn f_vec(r: *const U) { wait until !r.status.busy; { var v: [dyn]Back = []; v.push(Back { u: Real }); } r.data = 66; }
+
+fn f_clear(r: *const U) { var v: [dyn]Back = []; v.push(Back { u: Real }); wait until !r.status.busy; v.clear(); r.data = 66; }
+
+fn f_append(r: *const U) { var v: [dyn]Back = []; v.push(Back { u: Real }); wait until !r.status.busy; v = []; r.data = 66; }
+
+fn f_retq(r: *const U) { wait until !r.status.busy; let k = { let b = Back { u: Real }; 3 as u8 }; r.data = k; }
+
+fn eat<T>(x: T) {}
+fn f_gen(r: *const U) { wait until !r.status.busy; eat(Back { u: Real }); r.data = 66; }
+
+union V { a: u64, p: U }
+fn f_union(r: *const U) { var u = V { p: Idle }; unsafe { wait until !u.p.status.busy; u.a = 5; u.p.data = 1; } }
+
+fn main() {
+    var o = Idle;
+    f_end(&CUR);
+    f_assign(&CUR);
+    f_arm(&CUR);
+    f_brk(&CUR);
+    f_cont(&CUR);
+    f_turn(&CUR);
+    f_dfr(&CUR);
+    f_lent(&o);
+    f_lenttemp(&o);
+    f_lentdrop(&o);
+    f_kept(&CUR);
+    f_condcall(&CUR);
+    f_conddrop(&CUR);
+    f_keptcall(&CUR);
+    f_boxed(&CUR);
+    f_dyn(&CUR);
+    f_vec(&CUR);
+    f_clear(&CUR);
+    f_append(&CUR);
+    f_retq(&CUR);
+    f_gen(&CUR);
+    f_union(&CUR);
+}
+// error: device_type_drops.kl:19:82: error: `U.data` can be written only when `!status.busy`, and what was checked may be another device
+// error: device_type_drops.kl:19:37: note: checked here
+// error: device_type_drops.kl:21:103: error: `U.data` can be written only when `!status.busy`, and what was checked may be another device
+// error: device_type_drops.kl:21:66: note: checked here
+// error: device_type_drops.kl:23:121: error: `U.data` can be written only when `!status.busy`, and what was checked may be another device
+// error: device_type_drops.kl:23:69: note: checked here
+// error: device_type_drops.kl:25:94: error: `U.data` can be written only when `!status.busy`, and what was checked may be another device
+// error: device_type_drops.kl:25:37: note: checked here
+// error: device_type_drops.kl:27:69: error: `U.len` can be written only when `!status.busy`, and what was checked may be another device
+// error: device_type_drops.kl:27:38: note: checked here
+// error: device_type_drops.kl:29:69: error: `U.len` can be written only when `!status.busy`, and what was checked may be another device
+// error: device_type_drops.kl:29:38: note: checked here
+// error: device_type_drops.kl:31:69: error: `U.data` can be written only when `!status.busy`, and what was checked may be another device
+// error: device_type_drops.kl:31:37: note: checked here
+// error: device_type_drops.kl:33:86: error: `U.data` can be written only when `!status.busy`, and what was checked may be another device
+// error: device_type_drops.kl:33:32: note: checked here
+// error: device_type_drops.kl:36:59: error: `U.data` can be written only when `!status.busy`, and what was checked may be another device
+// error: device_type_drops.kl:36:36: note: checked here
+// error: device_type_drops.kl:38:95: error: `U.data` can be written only when `!status.busy`, and what was checked may be another device
+// error: device_type_drops.kl:38:36: note: checked here
+// error: device_type_drops.kl:40:87: error: `U.data` can be written only when `!status.busy`, and that is checked on only some of the ways here
+// error: device_type_drops.kl:40:35: note: checked here
+// error: device_type_drops.kl:42:59: error: `U.data` can be written only when `!status.busy`, and what was checked may be another device
+// error: device_type_drops.kl:42:34: note: checked here
+// error: device_type_drops.kl:44:88: error: `U.data` can be written only when `!status.busy`, and what was checked may be another device
+// error: device_type_drops.kl:44:34: note: checked here
+// error: device_type_drops.kl:46:70: error: `U.data` can be written only when `!status.busy`, and what was checked may be another device
+// error: device_type_drops.kl:46:39: note: checked here
+// error: device_type_drops.kl:48:88: error: `U.data` can be written only when `!status.busy`, and what was checked may be another device
+// error: device_type_drops.kl:48:39: note: checked here
+// error: device_type_drops.kl:50:98: error: `U.data` can be written only when `!status.busy`, and what was checked may be another device
+// error: device_type_drops.kl:50:37: note: checked here
+// error: device_type_drops.kl:52:105: error: `U.data` can be written only when `!status.busy`, and what was checked may be another device
+// error: device_type_drops.kl:52:37: note: checked here
+// error: device_type_drops.kl:54:114: error: `U.data` can be written only when `!status.busy`, and what was checked may be another device
+// error: device_type_drops.kl:54:88: note: checked here
+// error: device_type_drops.kl:56:112: error: `U.data` can be written only when `!status.busy`, and what was checked may be another device
+// error: device_type_drops.kl:56:89: note: checked here
+// error: device_type_drops.kl:58:100: error: `U.data` can be written only when `!status.busy`, and what was checked may be another device
+// error: device_type_drops.kl:58:38: note: checked here
+// error: device_type_drops.kl:61:75: error: `U.data` can be written only when `!status.busy`, and what was checked may be another device
+// error: device_type_drops.kl:61:37: note: checked here
+// error: device_type_drops.kl:64:97: error: `U.data` can be written only when `!status.busy`, and what was checked may be another device
+// error: device_type_drops.kl:64:71: note: checked here
+// error: 22 errors found

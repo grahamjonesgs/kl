@@ -3668,6 +3668,7 @@ impl Mono {
                 }
             }
         } else if n.tag == Tg.Struct && !self.p.tys.structs[n.a].union {
+            r = self.p.tys.structs[n.a].device >= 0 && !self.p.tys.structs[n.a].at_zero;
             for f in self.p.tys.sfields(n.a) {
                 if !r && self.never_zero(f, z) {
                     r = true;
@@ -3867,7 +3868,7 @@ impl Mono {
         }
         for id in first..self.p.funcs.len {
             let Some(fi) = self.p.funcs[id].inst else { continue };
-            if self.p.funcs[id].bodiless() || self.lib_template(fi.tm) {
+            if self.p.funcs[id].bodiless() || self.in_library(self.p.funcs[fi.tm].span) {
                 continue;
             }
             var es: [dyn]i64 = [];

@@ -1,0 +1,42 @@
+// Devices in the library's maps, and drops that leave the checked device alone.
+use collections.{HashMap, StrMap};
+
+device type Port {
+    reg data : W u8 @ 0x00 when !status.busy;
+    reg status : R u8 @ 0x10 { busy: bit 0 }
+}
+device P0: Port at 0xF0A0_0000;
+device P1: Port at 0xF0A1_0000;
+
+struct Info { p: Port, n: i64 }
+
+struct Note { p: Port }
+impl Drop for Note {
+    fn drop(var self) { print("note of ", self.p, "\n"); }
+}
+
+fn send(p: Port, b: u8) {
+    wait until !p.status.busy;
+    {
+        let n = Note { p: P1 };
+        let s = format("x");
+    }
+    p.data = b;
+}
+
+fn main() {
+    var m: HashMap<i64, Port> = HashMap.new();
+    m.insert(1, P0);
+    m.insert(2, P0);
+    m.insert(1, P1);
+    let k = 1;
+    print(m.remove(&k), " ", m.len(), "\n");
+    for p in m.values() { send(p, 1); }
+    var s: StrMap<Info> = StrMap.new();
+    s.insert("a", Info { p: P1, n: 7 });
+    if let Some(i) = s.get("a") { print(i.p, " ", i.n, "\n"); }
+}
+// out: Some(Port at 0xf0a10000) 1
+// out: note of Port at 0xf0a10000
+// out: Port at 0xf0a10000 7
+// targets: x86

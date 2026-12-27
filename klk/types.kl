@@ -384,6 +384,8 @@ pub struct StructDef {
     /// `device type`: its registers' `DeviceDef` in `Names.devices` (known after
     /// `collect_devices`), -1 for any other struct.
     pub device: i64,
+    /// Is one of its devices at address 0?
+    pub at_zero: bool,
 }
 
 impl StructDef {
@@ -406,6 +408,7 @@ impl StructDef {
             pubs: [],
             module: -1,
             device: -1,
+            at_zero: false,
         }
     }
 

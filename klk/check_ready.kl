@@ -293,7 +293,7 @@ impl Ck {
             return -1;
         }
         if self.g.rec.on {
-            ide.use_(&self.g.rec, m.span, Def.Builtin(format("unchecked")), "ide.use_/check:unchecked#1");
+            ide.use_(&self.g.rec, m.span, Def.Builtin(format("unchecked")), "ide.use_/check:unchecked_at#1");
         }
         let write = self.g.regs[r].writable;
         let name = self.reg_name(r, f);
