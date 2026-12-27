@@ -27146,7 +27146,8 @@ klk/taskrules.kl, a part of contexts.kl, after races.kl's rules and with its fac
   same place. The two must be in one `run` (`started_together`): a `run` returns when its tasks have ended, and a task can't start others.
   Fields must agree, and the other task's element be the same number: a local's number and value are a task's own. `x += f()` reads after the wait and
   is right. Not seen, and said in the guide: several statements, `a[i]`, a `[dyn]`'s elements, a pointer, a method's `self`, a read in a
-  called function. `self.x = self.x + f()` was left out: klc can't tell that two `self`s are one variable.
+  called function, a read carried on through two `let`s. A rare false alarm: a block that waits and then looks at `x` again itself
+  (`s = { let old = s; wait 1 ms; if s == old { 5 } else { s } };`). `self.x = self.x + f()` was left out: klc can't tell that two `self`s are one variable.
   tests/lint/lost_updates, tests/run/tasks_no_lost_update and tasks_tests_alone.
   *Not an error*, as it was at first: a program that keeps the other task out itself (`wait until !busy; busy = true; x = x + f(); busy = false;`), or
   in which one waits for a flag that the other sets last, is right and looks the same.

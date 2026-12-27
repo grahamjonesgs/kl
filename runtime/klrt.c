@@ -670,7 +670,9 @@ int64_t kl_irq_deadline(int64_t t, int64_t t_signed, int64_t scale)
  * tick that came due during the start-up (the timer runs from reset) is let
  * go, or the first one would come before `main`, and each a period early.
  * Only an interrupt taken clears INT_PENDING's bit: one with a handler that
- * does nothing. (The next tick is a period away.) */
+ * does nothing. (The next tick is a period away. It is taken within a few
+ * instructions; but not while a debugger steps by instructions, or with
+ * interrupts off: then it stays, and the program goes on.) */
 void kl_irq_no_tick(void);
 __asm__("	.text\n	.p2align 3\n	.type kl_irq_no_tick, @function\nkl_irq_no_tick:\n	iret\n"
 	"	.size kl_irq_no_tick, .-kl_irq_no_tick\n");
@@ -679,7 +681,7 @@ void kl_every_fresh(void)
 {
 	BM_INT_VEC0 = (uint64_t)(uintptr_t)kl_irq_no_tick;
 	BM_INT_MASK |= 1;
-	while (BM_INT_PENDING & 1)
+	for (int i = 0; i < 100 && (BM_INT_PENDING & 1); i++)
 		;
 	BM_INT_MASK &= ~(uint64_t)1;
 }

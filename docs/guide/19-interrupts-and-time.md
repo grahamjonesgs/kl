@@ -1235,6 +1235,10 @@ source's vector register. **Unmasking is the program's job**: set the device
 up (`Timer.period`), then set the source's `mask` bit when you are ready, and
 clear it to stop. A handler runs with interrupts off and may `return`.
 
+The timer runs from reset, so a tick may be waiting already when you unmask
+it. The handler then runs at once, and the first full period comes after that.
+(The start-up code of `every` lets such a tick go.)
+
 | Handler | Source | Acknowledge |
 |---|---|---|
 | `Timer.tick` | 0, the periodic timer (`Timer.period` cycles) | none; the dispatch clears it |
