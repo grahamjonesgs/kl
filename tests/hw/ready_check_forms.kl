@@ -20,7 +20,27 @@ fn send() {
     wait Port.tx = 1;
 }
 
+// A handler that uses a number in a table doesn't call the functions there.
+struct Op {
+    code: i64,
+    run: fn(),
+}
+
+fn allocates() {
+    var v: [dyn]i64 = [];
+    v.push(1);
+}
+
+let OPS: [2]Op = [Op { code: 1, run: allocates }, Op { code: 2, run: allocates }];
+var state: Op = Op { code: 0, run: allocates };
+
+fn number(p: *const i64) -> i64 {
+    *p
+}
+
 every 1 s {
+    state.code += OPS[1].code;
+    state.code = number(&OPS[0].code);
     send();
 }
 
@@ -71,6 +91,7 @@ fn matches() {
 }
 
 fn main() {
+    (OPS[0].run)();
     masks();
     kept();
     matches();

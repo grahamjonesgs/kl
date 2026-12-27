@@ -138,7 +138,8 @@ struct Flow {
     loops: [dyn]LoopAt,
     /// The locals that something may change through a pointer.
     lent: [dyn]i64,
-    /// How many times something was used up.
+    /// How many times something was used up, or a variable set: what a condition says counts only if there was
+    /// none of that on the way (`s & 1 == 0 && { s = Dev.status; true }`).
     cuts: i64,
     /// The function's locals, for the drops.
     x: Facts,
@@ -319,6 +320,12 @@ fn bits_of(p: *hir.Program, h: *const Hir, s: *const State, e0: i64) -> Option<R
         ExprKind.Cast(x) => {
             var c = bits_of(p, h, s, x)?;
             let Type.Int(k) = p.tys.ty(h.exprs[e].ty) else { return None };
+            // (The upper bits are copies of the sign.)
+            if let Type.Int(j) = p.tys.ty(h.exprs[x].ty) {
+                if j.signed() && j.bits() < k.bits() {
+                    return None;
+                }
+            }
             c.mask = c.mask & low_bits(k.bits());
             Some(c)
         }
@@ -1047,6 +1054,7 @@ fn flow_stmt(p: *hir.Program, h: *const Hir, c: *const Cx, r: *const Rules, info
                     w.set_local(p, h, r, id, v, before);
                 }
             }
+            w.cuts += 1;
         }
         Stmt.CompoundAssign(_, pl, v) => {
             flow(p, h, c, r, info, w, v);
@@ -1054,6 +1062,7 @@ fn flow_stmt(p: *hir.Program, h: *const Hir, c: *const Cx, r: *const Rules, info
             if let ExprKind.Local(id) = h.exprs[pl].kind {
                 w.forget_local(id);
             }
+            w.cuts += 1;
         }
         Stmt.Defer(inner) => {
             let k = w.frames.len - 1;
@@ -1106,7 +1115,7 @@ fn ways(p: *hir.Program, h: *const Hir, c: *const Cx, r: *const Rules, info: []c
             Ways { yes: clone_state(&w.s), no: clone_state(&w.s) }
         }
     };
-    // (Not if the condition used up on the way what it looked at.)
+    // (Not if the condition used up on the way what it looked at, or set a variable. Its parts have said theirs.)
     if w.cuts == before {
         let old = old_copy(h, &w.s, e);
         let t = said(p, h, &w.s, e, false);

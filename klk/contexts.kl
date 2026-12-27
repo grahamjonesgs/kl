@@ -96,10 +96,13 @@ struct Facts {
     /// races.kl's facts: one in `races`' own walk, else none (the other walks keep a `Facts` for
     /// every function).
     race: [dyn]RaceFacts,
+    /// A place in a top-level variable is walked whose own value is no function, or that is only written: the
+    /// functions the variable holds aren't reached.
+    apart: bool,
 }
 
 fn new_facts() -> Facts {
-    Facts { calls: [], crit_calls: [], waits: [], mask_writes: [], crit: 0, heap: [], reads: [], writes: [], drops: false, race: [] }
+    Facts { calls: [], crit_calls: [], waits: [], mask_writes: [], crit: 0, heap: [], reads: [], writes: [], drops: false, race: [], apart: false }
 }
 
 /// A vtable's slot functions (-1 for none), by its dyn type.
@@ -430,9 +433,52 @@ fn trait_call(t: *Tys, x: *Facts, f: i64, targs: i64) {
     }
 }
 
+/// May a value of type `ty` lead to a function: is there one in it, or behind it?
+fn leads_to_function(t: *const Tys, ty: i64, seen: *[dyn]i64) -> bool {
+    if has(seen[..], ty) {
+        return false;
+    }
+    seen.push(ty);
+    match t.ty(ty) {
+        Type.Int(_) | Type.F64 | Type.Bool | Type.Str | Type.String | Type.Enum(_) | Type.Unit | Type.Never => false,
+        Type.Array(x, _) => leads_to_function(t, x, seen),
+        Type.Slice(x, _) => leads_to_function(t, x, seen),
+        Type.Ptr(x, _) => leads_to_function(t, x, seen),
+        Type.Struct(id) => {
+            let fs = t.sfields(id);
+            for k in fs.iter() {
+                if leads_to_function(t, *k, seen) {
+                    return true;
+                }
+            }
+            t.structs[id].union
+        }
+        Type.Tagged(id) => {
+            let fs = t.all_vfields(id);
+            for k in fs.iter() {
+                if leads_to_function(t, *k, seen) {
+                    return true;
+                }
+            }
+            false
+        }
+        _ => true,
+    }
+}
+
+/// Is the place `p` part of a top-level variable that holds functions, but not itself a way to one (`OPS.count`)?
+fn apart(h: *const Hir, t: *Tys, c: *const Cx, p: i64) -> bool {
+    let id = global_root(h, t, p);
+    if id < 0 || id >= c.refs.len || c.refs[id].len == 0 {
+        return false;
+    }
+    var seen: [dyn]i64 = [];
+    !leads_to_function(t, h.exprs[p].ty, &seen)
+}
+
 /// The functions the constant `id` holds: who reads it, or takes its address, may call them.
 fn names_functions(c: *const Cx, x: *Facts, id: i64, span: Span) {
-    if id < c.refs.len {
+    if id < c.refs.len && !x.apart {
         for f in c.refs[id].iter() {
             call(x, *f);
             link(x, *f, false, span);
@@ -459,13 +505,29 @@ fn place(h: *const Hir, t: *Tys, c: *const Cx, x: *Facts, p: i64) {
         ExprKind.Index(b, i) => {
             if global_root(h, t, b) >= 0 {
                 place(h, t, c, x, b);
-                expr(h, t, c, x, i);
+                index(h, t, c, x, i);
             } else {
                 expr(h, t, c, x, p);
             }
         }
         _ => expr(h, t, c, x, p),
     }
+}
+
+/// `place`, of one that is only written (`only`), or whose address is taken.
+fn place_at(h: *const Hir, t: *Tys, c: *const Cx, x: *Facts, p: i64, only: bool) {
+    let was = x.apart;
+    x.apart = if only { global_root(h, t, p) >= 0 } else { apart(h, t, c, p) };
+    place(h, t, c, x, p);
+    x.apart = was;
+}
+
+/// An index in a place: what it reads is on its own.
+fn index(h: *const Hir, t: *Tys, c: *const Cx, x: *Facts, i: i64) {
+    let was = x.apart;
+    x.apart = false;
+    expr(h, t, c, x, i);
+    x.apart = was;
 }
 
 /// The facts of a block, with `critical` (as the checker desugars it: a first `let` of
@@ -512,12 +574,12 @@ fn stmt(h: *const Hir, t: *Tys, c: *const Cx, x: *Facts, s: i64) {
             let from = uses_len(x);
             expr(h, t, c, x, v);
             assigned(h, t, c, x, p, v, from);
-            place(h, t, c, x, p);
+            place_at(h, t, c, x, p, true);
         }
         Stmt.CompoundAssign(op, p, v) => {
             expr(h, t, c, x, v);
             updated(h, t, c, x, op, p, v);
-            place(h, t, c, x, p);
+            place_at(h, t, c, x, p, true);
             let r = global_root(h, t, p);
             if r >= 0 {
                 x.reads.push(GUse { id: r, span: h.exprs[p].span });
@@ -662,11 +724,11 @@ fn expr(h: *const Hir, t: *Tys, c: *const Cx, x: *Facts, e: i64) {
                 expr(h, t, c, x, a);
             }
         }
-        ExprKind.AddrOf(p) => place(h, t, c, x, p),
+        ExprKind.AddrOf(p) => place_at(h, t, c, x, p, false),
         ExprKind.Slice(b, bs) => {
             let r = h.bounds[bs];
             if global_root(h, t, b) >= 0 && is_array(t, h.exprs[b].ty) {
-                place(h, t, c, x, b);
+                place_at(h, t, c, x, b, false);
             } else {
                 expr(h, t, c, x, b);
             }
@@ -681,7 +743,12 @@ fn expr(h: *const Hir, t: *Tys, c: *const Cx, x: *Facts, e: i64) {
         ExprKind.ArrayRepeat(v, _) => expr(h, t, c, x, v),
         ExprKind.Unary(_, v) => expr(h, t, c, x, v),
         ExprKind.Cast(v) => expr(h, t, c, x, v),
-        ExprKind.Field(v, _) => expr(h, t, c, x, v),
+        ExprKind.Field(v, _) => {
+            let was = x.apart;
+            x.apart = was || apart(h, t, c, e);
+            expr(h, t, c, x, v);
+            x.apart = was;
+        }
         ExprKind.Len(v) => expr(h, t, c, x, v),
         ExprKind.Cap(v) => expr(h, t, c, x, v),
         ExprKind.Retype(v) => expr(h, t, c, x, v),
@@ -730,8 +797,11 @@ fn expr(h: *const Hir, t: *Tys, c: *const Cx, x: *Facts, e: i64) {
             expr(h, t, c, x, r);
         }
         ExprKind.Index(l, r) => {
+            let was = x.apart;
+            x.apart = was || apart(h, t, c, e);
             expr(h, t, c, x, l);
-            expr(h, t, c, x, r);
+            x.apart = was;
+            index(h, t, c, x, r);
         }
         ExprKind.CallIndirect(f, args) => {
             expr(h, t, c, x, f);

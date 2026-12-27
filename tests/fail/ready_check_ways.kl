@@ -184,6 +184,24 @@ fn forms(n: u8) {
     }
 }
 
+// A look at a variable that is set again before the condition's end, or whose sign was copied up.
+fn set_on_the_way() {
+    var s = Port.status;
+    send();
+    if s & 1 == 0 && { s = Port.status; true } {
+        Port.tx = 1;
+    }
+    var ok = !Port.status.busy;
+    send();
+    let f = ok && { ok = !Port.status.busy; true };
+    if f {
+        Port.tx = 1;
+    }
+    if (Port.status as i8 as u16) & 1 == 0 {
+        Port.tx = 1;
+    }
+}
+
 fn main() {
     arm_break();
     if_let_break();
@@ -194,6 +212,7 @@ fn main() {
     constant();
     other_name();
     forms(1);
+    set_on_the_way();
 }
 // error: ready_check_ways.kl:46:5: error: `Port.tx` can be written only when `!status.busy`, and that check is used up
 // error: ready_check_ways.kl:42:27: note: a value is dropped here, and its `drop` may use it up
@@ -228,4 +247,10 @@ fn main() {
 // error: ready_check_ways.kl:168:19: note: this write of `Port.tx` used it up
 // error: ready_check_ways.kl:183:9: error: `Port.tx` can be written only when `!status.busy`, and that check is used up
 // error: ready_check_ways.kl:180:9: note: this write of `Port.tx` used it up
-// error: 18 errors found
+// error: ready_check_ways.kl:192:9: error: `Port.tx` can be written only when `!status.busy`, and what was checked may be old
+// error: ready_check_ways.kl:191:8: note: this looks at a copy, and the device may have been used since that was read
+// error: ready_check_ways.kl:198:9: error: `Port.tx` can be written only when `!status.busy`, and what was checked may be old
+// error: ready_check_ways.kl:196:13: note: this looks at a copy, and the device may have been used since that was read
+// error: ready_check_ways.kl:201:9: error: `Port.tx` can be written only when `!status.busy`, and that check is used up
+// error: ready_check_ways.kl:198:9: note: this write of `Port.tx` used it up
+// error: 21 errors found

@@ -26901,8 +26901,11 @@ function the rule was seen to hold, and nothing since may have ended that.
   `status & 1 == 0` proves `!status.busy`, and so does another device's name for the same register.
 - **A copy** (`let s = Uart.status;`, or a condition, `let free = !Uart.status.tx_busy;`) counts as long as nothing may have used
   the device since it was read.
+- What a condition says is said by its parts, each where it is read. The whole says nothing more if a variable is set or something
+  used up on the way (`s & 1 == 0 && { s = Uart.status; true }`).
 - Understood: fields, `&` with a mask (a number, a constant with a name, `|`, `&`, `^`, `<<` and `!` of these), `>>` by a constant,
-  `==` and `!=` with a constant, `match` with a number or a bool in an arm. Not `<`, not a pattern with `|` or a range.
+  `==` and `!=` with a constant, `match` with a number or a bool in an arm. Not `<`, not a pattern with `|` or a range,
+  not a signed number made wider.
 - **Ended by**: a write whose rule reads the same bits and doesn't say `keeps`; such a `consuming` read; a call that may do either
   (functions, closures, function values, trait objects, `impl`s run by an operator or a print, drops); a program's C function (not the
   libraries': they use no device); `print`, `eprint`, for the rule of the register at 0xF001_0000.
@@ -26925,7 +26928,8 @@ pointers; code that nothing calls, and files without a `main`.
   access. `RegAccess.unchecked` (hir.kl) marks what isn't asked. races.kl's collecting of facts is a function of its own now
   (`reached`), used by both. check_ready.kl `unchecked`, `trust`.
 - Before it, a commit of its own: a constant whose address is taken (`&OPS`, `OPS.go()`, `TABLE.iter()`) names the functions it
-  holds (contexts.kl `names_functions`). The rule for updates of `shared` variables had this hole on main. No program of the corpus is
+  holds (contexts.kl `names_functions`). Not when a part of it is only written, or is read or lent and leads to no function itself
+  (`STATE.count += 1`, `&OPS[1].code`). The rule for updates of `shared` variables had this hole on main. No program of the corpus is
   refused for it.
 - `uart.try_getc` looks once before its `critical`: polling costs what it did before DT1.
 - Completion, signature help, hover, `klc doc`'s built-ins (`fn.unchecked`), the quick fix.

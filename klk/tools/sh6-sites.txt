@@ -221,7 +221,7 @@ ide.use_	check:method_value_of#1	klk/check_traits.kl:2119
 did_you_mean	check:no_function#1	klk/check_traits.kl:2383
 fix	collect:c_names#1	klk/collect.kl:302
 fix	collect:c_names#2	klk/collect.kl:341
-fix	contexts:contexts#1	klk/contexts.kl:1100
+fix	contexts:contexts#1	klk/contexts.kl:1170
 fix	graph:drop_warning#1	klk/graph.kl:5986
 fix	graph:drop_warning#2	klk/graph.kl:5994
 lspfix	lsp_fix:offers#1	klk/lsp_fix.kl:277
@@ -309,7 +309,7 @@ fix	contexts:torn_array#1	klk/races.kl:1220
 fix	contexts:torn_array#2	klk/races.kl:1226
 fix	contexts:only_held#1	klk/races.kl:1269
 fix	contexts:only_held#2	klk/races.kl:1285
-fix	contexts:not_ready#1	klk/ready.kl:1548
+fix	contexts:not_ready#1	klk/ready.kl:1557
 fix	regions:decl#1	klk/regions.kl:865
 fix	regions:decl#2	klk/regions.kl:904
 fix	regions:pos#1	klk/regions.kl:1148
