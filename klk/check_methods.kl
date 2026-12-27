@@ -2123,6 +2123,10 @@ impl Ck {
             Some(fp) => *fp,
             None => return false,
         };
+        if self.g.rec.on {
+            self.record_type_name(is_enum, id, base, "ide.use_/check:type_fn_args#1", "ide.use_/check:type_fn_args#2");
+            ide.use_(&self.g.rec, name.span, Def.Func(fid), "ide.use_/check:type_fn_args#3");
+        }
         if !self.method_visible(fid, name.span) {
             return true;
         }

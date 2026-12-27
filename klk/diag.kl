@@ -630,7 +630,7 @@ pub fn lint_allowed(scopes: []const LintScope, k: i64, pos: u32) -> bool {
 }
 
 /// The most errors `render_all` shows: a file that isn't Kl at all (a binary one, 20 KB of NUL
-/// bytes) has one for each byte. The language server and `klc lint` are given them all.
+/// bytes) has one for each byte. The language server is given them all.
 let ERROR_CAP: i64 = 100;
 
 /// Every diagnostic of the phases, in the order they were pushed.
