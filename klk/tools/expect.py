@@ -735,6 +735,13 @@ def build_problems(r):
     return [] if r[0] == 0 else [f'it must compile, and klc gives status {r[0]}']
 
 
+def must_build(e, t):
+    """Whether a program of tests/run, tests/hw or examples must compile at target T: it is built at
+    every one, and need compile only at its own. A `// klc-test:` file has no `main`: `klc test`
+    runs it, and `build` refuses it."""
+    return not e.klc_test and any(TMAP[x] == t and e.on(x) for x in TMAP)
+
+
 def both_envs(e):
     """[(the key's ending, klc's own environment)] of a program's records without its `// klc-env:`
     lines and, if it has some, with them."""
@@ -773,9 +780,7 @@ def build_jobs(ctx):
                 def fn(ctx, jd, r=r, t=t, flags=flags, key=key, checked=checked, e=e):
                     b = kl(ctx, ['build', r, '--target', t, '--emit-ll', '-o', '-'] + flags, REPO, env=klc_env(ctx, e), read=OUT_MAX)
                     res = ir_record(ctx, b, None if checked else key)
-                    # (Built at every target; it need compile only at its own. A `// klc-test:` file has no
-                    # `main`: `klc test` runs it, and `build` refuses it.)
-                    if not e.klc_test and any(TMAP[x] == t and e.on(x) for x in TMAP):
+                    if must_build(e, t):
                         res.problems += build_problems(b)
                     return res
                 jobs.append(Job('build', shard, f'build {r} {t}', fn, [] if checked else [key]))
@@ -789,7 +794,11 @@ def build_jobs(ctx):
                     more += [('klausscpu-linux', ['--checked']), ('x86_64-linux', ['-g', '--checked'])]
                 for t, extra in more:
                     def fn(ctx, jd, r=r, flags=flags, extra=extra, t=t, e=e):
-                        return ir_record(ctx, kl(ctx, ['build', r, '--target', t, '--emit-ll', '-o', '-'] + flags + extra, REPO, env=klc_env(ctx, e), read=OUT_MAX))
+                        b = kl(ctx, ['build', r, '--target', t, '--emit-ll', '-o', '-'] + flags + extra, REPO, env=klc_env(ctx, e), read=OUT_MAX)
+                        res = ir_record(ctx, b)
+                        if must_build(e, t):
+                            res.problems += build_problems(b)
+                        return res
                     jobs.append(Job('build', shard, f'build {r} {t} {" ".join(extra)}', fn))
     # tests/fail: fail_test's builds.
     for p in kl_files(os.path.join(REPO, 'tests/fail')):
@@ -833,14 +842,22 @@ def build_jobs(ctx):
         for t in tgs:
             for v in variants:
                 def fn(ctx, jd, r=r, t=t, keep=keep, v=v):
-                    return ir_record(ctx, kl(ctx, ['build', r, '--target', t, '--emit-ll', '-o', '-'] + keep + v, REPO, read=OUT_MAX))
+                    b = kl(ctx, ['build', r, '--target', t, '--emit-ll', '-o', '-'] + keep + v, REPO, read=OUT_MAX)
+                    res = ir_record(ctx, b)
+                    # (tests/lsp's are unfinished programs, for the editor; some of stage-edge's are to be refused.)
+                    if r.startswith(('tests/debug/', 'tests/shim/')):
+                        res.problems += build_problems(b)
+                    return res
                 jobs.append(Job('build', 'build-other', f'build {r} {t}' + (f' {v[0]}' if v else ''), fn))
     # README.md's programs.
     for p, t in readme_programs(os.path.join(ctx.tmp, 'readme')):
         name = os.path.basename(p)
 
         def fn(ctx, jd, name=name, t=t):
-            return ir_record(ctx, kl(ctx, ['build', name, '--target', t, '--emit-ll', '-o', '-'], os.path.join(ctx.tmp, 'readme'), read=OUT_MAX))
+            b = kl(ctx, ['build', name, '--target', t, '--emit-ll', '-o', '-'], os.path.join(ctx.tmp, 'readme'), read=OUT_MAX)
+            res = ir_record(ctx, b)
+            res.problems += build_problems(b)
+            return res
         jobs.append(Job('build', 'build-other', f'build README.md/{name} {t}', fn))
     # The guide's programs, at their targets (and a `fail` one at x86_64-linux).
     for p in guide_files(ctx):
@@ -2548,7 +2565,7 @@ def main():
     sums = read_sums()
     sum_order = [k for j in all_jobs for k in j.sums]
     diffs, problems, unstable, harness = [], [], [], []
-    own_failed = set()  # the jobs with problems
+    own_failed = set()  # the jobs with problems, or that the harness failed: never stored
     changes = {}  # key -> (shard, lines, sums): the records the compiler gives that differ
     msgs = {}     # key -> its difference as printed
     skipped = {}
@@ -2562,6 +2579,7 @@ def main():
             continue
         if any(ln.startswith('HARNESS ') for ln in r.lines):
             harness.append(f'HARNESS {j.key}: {r.lines[-1]}')
+            own_failed.add(j.key)
         if a.twice and outs[1].lines != r.lines:
             unstable.append(f'UNSTABLE {j.key}\n' + udiff('\n'.join(r.lines), '\n'.join(outs[1].lines), a.diff_lines or 10 ** 9))
         for p in r.problems:
@@ -2599,13 +2617,7 @@ def main():
             msgs[k] += '\n' + t
     unstable_keys = {u.split('\n', 1)[0][len('UNSTABLE '):] for u in unstable}
     changed = [k for k in changes if k not in unstable_keys] + list(stale)
-    accepted, refused = gold.decide(a, 'expect.py', changed, existing={k for recs in stored.values() for k in recs})
-    # (A record of a program that fails its own lines is never stored, named or forced: SELF_HOSTING_PLAN §171.)
-    for k in accepted:
-        if k in own_failed:
-            print(f'expect.py: {k}: REFUSED, not stored: the program fails its own lines (OWN, below)')
-            refused = True
-    accepted = [k for k in accepted if k not in own_failed]
+    accepted, refused = gold.decide(a, 'expect.py', changed, existing={k for recs in stored.values() for k in recs}, never=own_failed)
     stored[MAC_SHARD] = mac
     if ON_MAC:
         # (Its answers go in its own file; the IR's digests are the PC's to change.)

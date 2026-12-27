@@ -42,6 +42,40 @@ class OwnLines(unittest.TestCase):
             expect.main()
         return out.getvalue(), stored
 
+    def job(self, answer, match, *args):
+        """expect.py's run of the repository's jobs MATCH, klc's answer to ARGV `answer(argv)`: (output, stored)."""
+        tmp = tempfile.mkdtemp(prefix='kl-expect-test-')
+        self.addCleanup(shutil.rmtree, tmp)
+        stored, out = [], io.StringIO()
+        argv = ['expect.py', '--compiler', sys.executable, '--only', 'build', '--match', match, '--tmp', tmp, '--keep-tmp', *args]
+        with mock.patch.multiple(expect, guide_files=lambda ctx: [], kl=lambda ctx, a, *r, **k: answer(a), pair_problem=lambda c: None,
+                                 fnv_setup=lambda t: None, fnv1a=lambda b: 'h', read_shard=lambda s: {},
+                                 write_shard=lambda s, recs: stored.extend(recs), write_sums=lambda o, s: None), \
+                mock.patch.object(sys, 'argv', argv), contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+            expect.main()
+        return out.getvalue(), stored
+
+    def test_other_builds_and_programs(self):
+        # (`-g` and `--checked` alone fail: their records are refused, the plain ones stored.)
+        extra = lambda a: REFUSED if '-g' in a or '--checked' in a else GOOD
+        for force in ([], ['--force']):
+            out, stored = self.job(extra, 'tests/run/hello.kl', '--update-all', *force)
+            self.assertEqual(sorted(stored), [f'build tests/run/hello.kl {t}' for t in ('klausscpu-linux', 'klausscpu-none', 'x86_64-linux')])
+            self.assertEqual(sum(x.startswith('OWN ') for x in out.split('\n')), 6)
+            for match in ('README.md/', 'tests/debug/', 'tests/shim/'):
+                out, stored = self.job(lambda a: REFUSED, match, '--update-all', *force)
+                self.assertIn('OWN ', out, match)
+                self.assertEqual(stored, [], match)
+
+    def test_a_harness_failure(self):
+        def full(a):
+            raise OSError(28, 'No space left on device')
+        for args in (['--update-all'], ['--update-all', '--force'], ['--update', 'build tests/fail/take_views.kl']):
+            out, stored = self.job(full, 'tests/fail/take_views', *args)
+            self.assertIn('HARNESS build tests/fail/take_views.kl: ', out)
+            self.assertIn('REFUSED', out)
+            self.assertEqual(stored, [], args)
+
     def refused(self, src, answer, family='build', key='build guide/guide-x-L1.kl x86_64-linux'):
         for args in (['--update-all'], ['--update-all', '--force'], ['--update', key]):
             out, stored = self.run_one(src, answer, family, *args)

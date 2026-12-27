@@ -78,7 +78,19 @@ def wanted(a, *keys):
     return not a.update_keys or any(k in a.update_keys for k in keys)
 
 
-def decide(a, tool, changed, names=None, existing=None):
+def decide(a, tool, changed, names=None, existing=None, never=()):
+    """`_decide`'s, without the keys NEVER, whatever the arguments: a program that fails its own
+    lines, or a job the harness itself failed (a full disk), has no record worth storing
+    (SELF_HOSTING_PLAN §171)."""
+    accepted, refused = _decide(a, tool, changed, names, existing)
+    for k in accepted:
+        if k in never:
+            print(f'{tool}: {k}: REFUSED, not stored: it fails its own lines, or the harness failed (OWN or HARNESS, below)')
+            refused = True
+    return [k for k in accepted if k not in never], refused
+
+
+def _decide(a, tool, changed, names, existing):
     """The records an update stores, of CHANGED (their keys, in order): (accepted, refused).
     NAMES: key -> the other names a record answers to (frozen.py's `FAMILY KEY`). EXISTING: the
     keys stored before the run. Prints why a named key stores nothing, and a refusal.

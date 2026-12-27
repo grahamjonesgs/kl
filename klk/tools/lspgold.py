@@ -2035,6 +2035,7 @@ def main():
     shards = sorted({j.shard for j in all_jobs} | {'lsp-' + f for f in fams})
     stored = {s: read_shard(s) for s in shards}
     unstable, harness, skipped = [], [], {}
+    never = set()  # (the jobs whose fault never fired: not stored)
     changes, msgs, job_of = {}, {}, {}
     for i, j in enumerate(jobs):
         outs = got[i]
@@ -2052,6 +2053,7 @@ def main():
             unstable.append(f'UNSTABLE {j.key}\n' + udiff(r.lines, outs[1].lines, a.diff_lines or 10 ** 9))
         if 'not fired' in r.lines:
             harness.append(f'HARNESS {j.key}: the fault never fired (no panic report in the server\'s stderr)')
+            never.add(j.key)
         old = stored[j.shard].get(j.key)
         # (klk's own fault: its transcript, the report taken out, against the base's.)
         base_cmp = getattr(r, 'same_as_base', None)
@@ -2100,7 +2102,7 @@ def main():
                 json.dump(raw, f)
     unstable_keys = {u.split('\n', 1)[0][len('UNSTABLE '):] for u in unstable}
     changed = [k for k in changes if k not in unstable_keys] + list(stale)
-    accepted, refused = gold.decide(a, 'lspgold.py', changed, existing={k for recs in stored.values() for k in recs})
+    accepted, refused = gold.decide(a, 'lspgold.py', changed, existing={k for recs in stored.values() for k in recs}, never=never)
     touched = set()
     kept_back = []
     for k in accepted:
