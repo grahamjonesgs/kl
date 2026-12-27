@@ -1,0 +1,70 @@
+klc-lsp-log 1
+> 162
+{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"processId":null,"rootUri":null,"capabilities":{"workspace":{"workspaceEdit":{"documentChanges":false}}}}}
+p
+> 52
+{"jsonrpc":"2.0","method":"initialized","params":{}}
+p
+> 661
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/device_type.kl","languageId":"kl","version":1,"text":"// Device types in the language server (DT3): hover, completion, definition, references, rename, outline.\n/// One light.\ndevice type Led {\n    /// Its three colours.\n    reg color : RW u12 @ 0x00 linux { r: bits 11..8, g: bits 7..4, b: bits 3..0 }\n    reg mode  : RW u8 @ 0x08;\n}\n\ndevice Left: Led at 0xF002_0000;\n\nimpl Led {\n    fn red(self) { self.color.r = 15; }\n}\n\nfn show(led: Led) {\n    led.mode = 1;\n    led.red();\n}\n\nfn main() {\n    show(Left);\n    Left.color = 0;\n}\n"}}}
+p
+> 137
+{"jsonrpc":"2.0","id":2,"method":"textDocument/documentSymbol","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/device_type.kl"}}}
+p
+> 165
+{"jsonrpc":"2.0","id":3,"method":"textDocument/hover","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/device_type.kl"},"position":{"line":2,"character":13}}}
+p
+> 164
+{"jsonrpc":"2.0","id":4,"method":"textDocument/hover","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/device_type.kl"},"position":{"line":8,"character":8}}}
+p
+> 165
+{"jsonrpc":"2.0","id":5,"method":"textDocument/hover","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/device_type.kl"},"position":{"line":8,"character":14}}}
+p
+> 165
+{"jsonrpc":"2.0","id":6,"method":"textDocument/hover","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/device_type.kl"},"position":{"line":15,"character":9}}}
+p
+> 166
+{"jsonrpc":"2.0","id":7,"method":"textDocument/hover","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/device_type.kl"},"position":{"line":21,"character":10}}}
+p
+> 166
+{"jsonrpc":"2.0","id":8,"method":"textDocument/hover","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/device_type.kl"},"position":{"line":11,"character":30}}}
+p
+> 166
+{"jsonrpc":"2.0","id":9,"method":"textDocument/hover","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/device_type.kl"},"position":{"line":20,"character":10}}}
+p
+> 171
+{"jsonrpc":"2.0","id":10,"method":"textDocument/completion","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/device_type.kl"},"position":{"line":15,"character":8}}}
+p
+> 171
+{"jsonrpc":"2.0","id":11,"method":"textDocument/completion","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/device_type.kl"},"position":{"line":21,"character":9}}}
+p
+> 171
+{"jsonrpc":"2.0","id":12,"method":"textDocument/completion","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/device_type.kl"},"position":{"line":16,"character":8}}}
+p
+> 172
+{"jsonrpc":"2.0","id":13,"method":"textDocument/definition","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/device_type.kl"},"position":{"line":21,"character":10}}}
+p
+> 171
+{"jsonrpc":"2.0","id":14,"method":"textDocument/definition","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/device_type.kl"},"position":{"line":15,"character":9}}}
+p
+> 171
+{"jsonrpc":"2.0","id":15,"method":"textDocument/definition","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/device_type.kl"},"position":{"line":8,"character":14}}}
+p
+> 172
+{"jsonrpc":"2.0","id":16,"method":"textDocument/definition","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/device_type.kl"},"position":{"line":11,"character":30}}}
+p
+> 210
+{"jsonrpc":"2.0","id":17,"method":"textDocument/references","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/device_type.kl"},"position":{"line":21,"character":10},"context":{"includeDeclaration":true}}}
+p
+> 184
+{"jsonrpc":"2.0","id":18,"method":"textDocument/rename","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/device_type.kl"},"position":{"line":5,"character":9},"newName":"speed"}}
+p
+> 185
+{"jsonrpc":"2.0","id":19,"method":"textDocument/rename","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/device_type.kl"},"position":{"line":2,"character":13},"newName":"Light"}}
+p
+> 59
+{"jsonrpc":"2.0","id":20,"method":"shutdown","params":null}
+p
+> 47
+{"jsonrpc":"2.0","method":"exit","params":null}
+p

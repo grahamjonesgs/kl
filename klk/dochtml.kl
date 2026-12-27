@@ -556,7 +556,7 @@ fn devices(set: *const Set, c: *const Ctx, p: i64, h: i64) -> String {
             } else {
                 lx = format(linux, " of ", d.regs.len);
             }
-            append(&out, "<tr><td><a href=\"#", escape(id_of(set, c, p, d.id[..])[..]), "\"><code>", escape(d.name[..]), "</code></a></td><td><code>", addr(d.base), "</code></td><td>", d.regs.len, "</td><td>", lx, "</td><td>", irqs, "</td></tr>\n");
+            append(&out, "<tr><td><a href=\"#", escape(id_of(set, c, p, d.id[..])[..]), "\"><code>", escape(d.name[..]), "</code></a></td><td>", if d.whole_type { format("a type") } else { format("<code>", addr(d.base), "</code>") }, "</td><td>", d.regs.len, "</td><td>", lx, "</td><td>", irqs, "</td></tr>\n");
         }
         append(&out, "</tbody></table></div>\n");
     }
@@ -586,9 +586,11 @@ fn devices(set: *const Set, c: *const Ctx, p: i64, h: i64) -> String {
 fn device(set: *const Set, c: *const Ctx, p: i64, d: *const Device, here: Here, h: i64, note_head: str) -> String {
     let m = set.pages[p].m;
     let id = id_of(set, c, p, d.id[..]);
+    let of = if d.of.len > 0 { format("a <code>", escape(d.of[..]), "</code> ") } else { format("") };
+    let place = if d.whole_type { format("") } else { format("<span class=\"addr\">", of, "at <code>", addr(d.base), "</code></span>") };
     var out: String = [];
-    append(&out, "<section class=\"item device\" id=\"", escape(id[..]), "\">\n<div class=\"item-head\"><span class=\"kind\">device</span>");
-    append(&out, "<h", h, "><a href=\"#", escape(id[..]), "\">", escape(d.name[..]), "</a></h", h, "><span class=\"addr\">at <code>", addr(d.base), "</code></span>", src_link(set, c, p, d.line), "</div>\n");
+    append(&out, "<section class=\"item device\" id=\"", escape(id[..]), "\">\n<div class=\"item-head\"><span class=\"kind\">", if d.whole_type { "device type" } else { "device" }, "</span>");
+    append(&out, "<h", h, "><a href=\"#", escape(id[..]), "\">", escape(d.name[..]), "</a></h", h, ">", place, src_link(set, c, p, d.line), "</div>\n");
     if !blank(d.doc.text[..]) {
         append(&out, "<div class=\"doc\">\n", md(set, c, here, m, d.doc.text[..], h + 1), "</div>\n");
     }
@@ -630,7 +632,7 @@ fn device(set: *const Set, c: *const Ctx, p: i64, d: *const Device, here: Here, 
             }
             var off: String = [];
             hex_wide(&off, r.offset, 2);
-            append(&out, "<tr id=\"", escape(rid[..]), "\"><td><a class=\"anchor\" href=\"#", escape(rid[..]), "\">#</a><code>", escape(d.name[..]), ".", escape(r.name[..]), "</code>", dc, "</td><td><code>0x", off, "</code></td><td><code>", addr(wide.add(d.base, r.offset)), "</code></td><td><code>", escape(r.modes[..]), "</code></td><td>", fields, "</td><td>", attrs, "</td>");
+            append(&out, "<tr id=\"", escape(rid[..]), "\"><td><a class=\"anchor\" href=\"#", escape(rid[..]), "\">#</a><code>", escape(d.name[..]), ".", escape(r.name[..]), "</code>", dc, "</td><td><code>0x", off, "</code></td><td>", if d.whole_type { format("") } else { format("<code>", addr(wide.add(d.base, r.offset)), "</code>") }, "</td><td><code>", escape(r.modes[..]), "</code></td><td>", fields, "</td><td>", attrs, "</td>");
             if notes {
                 append(&out, "<td>");
                 if let Some(n) = r.note {
@@ -903,10 +905,10 @@ fn search_index(set: *const Set, prelude: str) -> [dyn]Entry {
         }
         for di in 0..page.devices.len {
             let d = &page.devices[di];
-            entry(&out, clone(d.name), "device", clone(page.name), format(page.file, "#", d.id), format("at ", addr(d.base)));
+            entry(&out, clone(d.name), if d.whole_type { "device type" } else { "device" }, clone(page.name), format(page.file, "#", d.id), if d.whole_type { format("") } else { format("at ", addr(d.base)) });
             for ri in 0..d.regs.len {
                 let r = &d.regs[ri];
-                var what = format(r.modes, " at ", addr(wide.add(d.base, r.offset)));
+                var what = format(r.modes, if d.whole_type { " at offset " } else { " at " }, addr(wide.add(d.base, r.offset)));
                 if let Some(n) = r.note {
                     append(&what, " (", n, ")");
                 }

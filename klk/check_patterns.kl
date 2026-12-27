@@ -785,6 +785,11 @@ impl Ck {
         if self.g.rec.on {
             ide.use_(&self.g.rec, name.span, Def.Struct(id0), "ide.use_/check:struct_pattern#1");
         }
+        if self.g.tys.structs[id0].device >= 0 {
+            self.error(pspan, format("a device can't be taken apart: use its registers, or compare it with `==`"));
+            self.field_patterns_as_error(fields, multi, seen);
+            return self.wild_pat();
+        }
         if skip {
             self.field_patterns_as_error(fields, multi, seen);
             return self.wild_pat();

@@ -536,6 +536,7 @@ pub struct Analysis {
     /// The loop labels of the document's items (`capture`, by `label_block` and `label_expr`),
     /// found while the bodies were there.
     pub labels: [dyn]LabelInfo,
+
     /// The declarations of the items, matched to the checker's ids.
     pub decls: [dyn]ide.Use,
     /// Set while a request about one of this program's modules reads this analysis (Graham's
@@ -646,6 +647,7 @@ pub fn capture(m: *const ast.Module, mm: *const merge.Modules, tree: *const ast.
     t.variants = tree.variants.clone();
     t.regs = tree.regs.clone();
     t.reg_modes = tree.reg_modes.clone();
+    t.dev_types = tree.dev_types.clone();
     t.reg_fields = tree.reg_fields.clone();
     t.irqs = tree.irqs.clone();
     t.t_outlives = tree.t_outlives.clone();
@@ -1342,6 +1344,44 @@ fn same(x: Span, y: Span) -> bool {
     x.lo == y.lo && x.hi == y.hi
 }
 
+/// The registers and fields declared in the device (or device type) `id`.
+fn device_uses(a: *const Analysis, id: i64, regs: ast.List, out: *[dyn]ide.Use) {
+    let ix = &a.index;
+    for k in 0..regs.len {
+        let r = a.tree.regs[a.tree.at(regs, k)];
+        let rn = a.sy.text(r.name.name);
+        var rid = -1;
+        if id < ix.devices.len {
+            for q in ix.devices[id].regs.iter() {
+                if *q >= 0 && *q < ix.regs.len && ix.regs[*q].name[..] == rn {
+                    rid = *q;
+                    break;
+                }
+            }
+        }
+        if rid < 0 {
+            continue;
+        }
+        out.push(ide.Use { span: r.name.span, def: ide.Def.Reg(rid) });
+        // (The registers and fields its `when` rule names.)
+        if let Some(u) = ix.regs[rid].rule {
+            for w in u.uses.iter() {
+                out.push(ide.Use { span: w.span, def: if w.field >= 0 { ide.Def.RegField(w.reg, w.field) } else { ide.Def.Reg(w.reg) } });
+            }
+        }
+        for j in 0..r.fields.len {
+            let f = a.tree.reg_fields[a.tree.at(r.fields, j)];
+            let fname = a.sy.text(f.name.name);
+            for fi in 0..ix.regs[rid].fields.len {
+                if ix.regs[rid].fields[fi].name[..] == fname {
+                    out.push(ide.Use { span: f.name.span, def: ide.Def.RegField(rid, fi) });
+                    break;
+                }
+            }
+        }
+    }
+}
+
 /// The declarations of the items, matched to the checker's ids.
 fn declarations(a: *const Analysis) -> [dyn]ide.Use {
     let ix = &a.index;
@@ -1377,6 +1417,12 @@ fn declarations(a: *const Analysis) -> [dyn]ide.Use {
                 for id in 0..ix.struct_spans.len {
                     if same(ix.struct_spans[id], sd.name.span) {
                         out.push(ide.Use { span: sd.name.span, def: ide.Def.Struct(id) });
+                        if sd.device >= 0 {
+                            if id < te.structs.len {
+                                device_uses(a, te.structs[id].device, a.tree.dev_types[sd.device].regs, &out);
+                            }
+                            break;
+                        }
                         for i in 0..sd.fields.len {
                             let f = a.tree.fields[a.tree.at(sd.fields, i)];
                             if id < te.structs.len && i < te.structs[id].fields.len && te.structs[id].fields[i].name[..] == a.sy.text(f.name.name) {
@@ -1408,39 +1454,7 @@ fn declarations(a: *const Analysis) -> [dyn]ide.Use {
                         continue;
                     }
                     out.push(ide.Use { span: dd.name.span, def: ide.Def.Device(id) });
-                    for k in 0..dd.regs.len {
-                        let r = a.tree.regs[a.tree.at(dd.regs, k)];
-                        let rn = a.sy.text(r.name.name);
-                        var rid = -1;
-                        if id < ix.devices.len {
-                            for q in ix.devices[id].regs.iter() {
-                                if *q >= 0 && *q < ix.regs.len && ix.regs[*q].name[..] == rn {
-                                    rid = *q;
-                                    break;
-                                }
-                            }
-                        }
-                        if rid < 0 {
-                            continue;
-                        }
-                        out.push(ide.Use { span: r.name.span, def: ide.Def.Reg(rid) });
-                        // (The registers and fields its `when` rule names.)
-                        if let Some(u) = ix.regs[rid].rule {
-                            for w in u.uses.iter() {
-                                out.push(ide.Use { span: w.span, def: if w.field >= 0 { ide.Def.RegField(w.reg, w.field) } else { ide.Def.Reg(w.reg) } });
-                            }
-                        }
-                        for j in 0..r.fields.len {
-                            let f = a.tree.reg_fields[a.tree.at(r.fields, j)];
-                            let fname = a.sy.text(f.name.name);
-                            for fi in 0..ix.regs[rid].fields.len {
-                                if ix.regs[rid].fields[fi].name[..] == fname {
-                                    out.push(ide.Use { span: f.name.span, def: ide.Def.RegField(rid, fi) });
-                                    break;
-                                }
-                            }
-                        }
-                    }
+                    device_uses(a, id, dd.regs, &out);
                     break;
                 }
             }

@@ -752,6 +752,10 @@ fn item(o: *String, c: Ctx, it: Item) {
             each(o, c, d.attrs, attr);
             append(o, ", union: ");
             opt_span(o, d.union);
+            if d.device >= 0 {
+                append(o, ", device: ");
+                each(o, c, c.a.dev_types[d.device].regs, reg_decl);
+            }
             append(o, " })");
         }
         Item.Enum(d) => {
@@ -774,6 +778,10 @@ fn item(o: *String, c: Ctx, it: Item) {
         Item.Device(d) => {
             append(o, "Device(DeviceDecl { name: ");
             ident(o, c, d.name);
+            if d.ty.is_some() {
+                append(o, ", ty: ");
+                opt(o, c, d.ty, ty);
+            }
             append(o, ", base: ");
             num(o, d.base);
             append(o, ", regs: ");

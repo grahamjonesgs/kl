@@ -42,7 +42,7 @@ pub struct MachOutlined {
     recv_register: fn(*Ck, i64, Span, str),
     addr_no_view: fn(*Ck, i64, Span) -> bool,
     slice_no_view: fn(*Ck, i64, Span),
-    device_value: fn(*Ck, i64, Span),
+    device_value: fn(*Ck, i64, Span) -> i64,
     warn_stmt: fn(*Ck, i64),
     warn_tail: fn(*Ck, i64),
     /// (The F8 records, kept out of `addr_of`'s frame: SH5f.)
@@ -97,6 +97,21 @@ impl Ck {
         }
     }
 
+    /// The register that stands in the program for `r` of the device `d`: its device type's.
+    fn declared_reg(self, d: i64, r: i64) -> i64 {
+        let s = self.g.devices[d].ty;
+        if s < 0 || self.g.devices[d].whole_type {
+            return r;
+        }
+        let t = self.g.tys.structs[s].device;
+        for x in self.g.devices[t].regs.iter() {
+            if self.g.regs[*x].name == self.g.regs[r].name {
+                return *x;
+            }
+        }
+        r
+    }
+
     /// `find_reg`: the register of device `d` called `name`, or None
     /// (reported).
     fn find_reg(var self, d: i64, name: ast.Ident) -> Option<i64> {
@@ -104,7 +119,7 @@ impl Ck {
         for r in self.g.devices[d].regs.iter() {
             if self.g.regs[*r].name == nm {
                 if self.g.rec.on {
-                    ide.use_(&self.g.rec, name.span, Def.Reg(*r), "ide.use_/check:find_reg#1");
+                    ide.use_(&self.g.rec, name.span, Def.Reg(self.declared_reg(d, *r)), "ide.use_/check:find_reg#1");
                 }
                 return Some(*r);
             }
@@ -120,13 +135,20 @@ impl Ck {
     }
 
     /// `name`'s device: `Dev` (the name `n0`) used as a value.
-    fn device_value(var self, n0: i64, span: Span) {
+    fn device_value(var self, n0: i64, span: Span) -> i64 {
         let ns = format(self.text(n0));
         let n = ns[..];
         let k = self.g.key_sym(n, span);
         let d = *self.g.device_ids.get(&k).unwrap();
+        if self.g.devices[d].ty >= 0 {
+            if self.g.rec.on {
+                ide.use_(&self.g.rec, span, Def.Device(d), "ide.use_/check:device_value#1");
+            }
+            return self.dev_const(d, span);
+        }
         let ex = if self.g.devices[d].regs.len > 0 { self.g.regs[self.g.devices[d].regs[0]].name.clone() } else { format("reg") };
         self.error(span, format("`", n, "` is a device, not a value; use one of its registers (`", n, ".", ex, "`)"));
+        self.err(span)
     }
 
     /// `reg_path` of `base.last`: `Dev.reg` or `Dev.reg.field`.
@@ -140,17 +162,35 @@ impl Ck {
                 None => RegPath.Bad,
             };
         }
+        let s0 = self.peek_dev(base);
+        if s0 >= 0 {
+            self.dev_bind(base);
+            return match self.find_reg(self.g.tys.structs[s0].device, last) {
+                Some(r) => RegPath.Reg(r, -1),
+                None => RegPath.Bad,
+            };
+        }
         let ast.ExprKind.Field(dev, reg) = self.ast_kind(base) else { return RegPath.No };
-        let Some(d) = self.device_name(dev) else { return RegPath.No };
-        if self.g.rec.on {
-            ide.use_(&self.g.rec, self.ast_span(dev), Def.Device(d), "ide.use_/check:reg_path#2");
+        var d = -1;
+        if let Some(x) = self.device_name(dev) {
+            d = x;
+            if self.g.rec.on {
+                ide.use_(&self.g.rec, self.ast_span(dev), Def.Device(d), "ide.use_/check:reg_path#2");
+            }
+        } else {
+            let s = self.peek_dev(dev);
+            if s < 0 {
+                return RegPath.No;
+            }
+            self.dev_bind(dev);
+            d = self.g.tys.structs[s].device;
         }
         let Some(r) = self.find_reg(d, reg) else { return RegPath.Bad };
         let lname = format(self.text(last.name));
         match self.g.regs[r].field(lname[..]) {
             Some(f) => {
                 if self.g.rec.on {
-                    ide.use_(&self.g.rec, last.span, Def.RegField(r, f), "ide.use_/check:reg_path#3");
+                    ide.use_(&self.g.rec, last.span, Def.RegField(self.declared_reg(d, r), f), "ide.use_/check:reg_path#3");
                 }
                 RegPath.Reg(r, f)
             }
@@ -201,7 +241,8 @@ impl Ck {
             }
         }
         let def = &self.g.regs[r];
-        let msg = format("`", def.full_name, "` (0x", device.hex_upper(Wide.of(def.addr)), ") can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists");
+        let where_ = if def.of_type >= 0 { format("") } else { format(" (0x", device.hex_upper(Wide.of(def.addr)), ")") };
+        let msg = format("`", def.full_name, "`", where_, " can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists");
         let note = if allowed.len == 0 { format("no register of this program's devices is marked `linux`") } else { format("the whitelisted registers are: ", names.join(allowed[..], ", ")) };
         // The notes once per compilation.
         var first = true;
@@ -222,10 +263,10 @@ impl Ck {
     /// whose value has type `ty`.
     fn access(self, r: i64, f: i64, ty: i64) -> hir.RegAccess {
         if f < 0 {
-            return hir.RegAccess { reg: r, has_field: false, lo: 0, width: 0, ty: ty, unchecked: false };
+            return hir.RegAccess { reg: r, has_field: false, lo: 0, width: 0, ty: ty, unchecked: false, base: self.dev.local };
         }
         let fd = &self.g.regs[r].fields[f];
-        hir.RegAccess { reg: r, has_field: true, lo: fd.lo as u8, width: fd.width as u8, ty: ty, unchecked: false }
+        hir.RegAccess { reg: r, has_field: true, lo: fd.lo as u8, width: fd.width as u8, ty: ty, unchecked: false, base: self.dev.local }
     }
 
     /// `reg_name`: `Rgb.led1.r`.
@@ -284,11 +325,13 @@ impl Ck {
     /// `field`'s and `type_base`'s register: `base.last` read, when it is
     /// one (-1: not a register path).
     fn reg_value(var self, base: i64, last: ast.Ident, span: Span) -> i64 {
-        match self.reg_path(base, last) {
+        let outer = self.dev_enter();
+        let x = match self.reg_path(base, last) {
             RegPath.No => -1,
             RegPath.Bad => self.err(span),
             RegPath.Reg(r, f) => self.reg_read(r, f, span),
-        }
+        };
+        self.dev_leave(outer, x)
     }
 
     /// `wait_change`'s rest after an error: the parts still checked for
@@ -308,6 +351,12 @@ impl Ck {
 
     /// `wait change REG [from OLD] [within T ms else { ... }]`.
     fn wait_change(var self, wid: i64, span: Span) -> i64 {
+        let outer = self.dev_enter();
+        let x = self.wait_change_at(wid, span);
+        self.dev_leave(outer, x)
+    }
+
+    fn wait_change_at(var self, wid: i64, span: Span) -> i64 {
         let w = self.g.tree.waits[wid];
         let rspan = self.ast_span(w.reg);
         let (r, f) = match self.reg_path_of(w.reg) {
@@ -476,14 +525,16 @@ impl Ck {
     /// (it diverges if its type is `!`), or -1 for a place that isn't a
     /// register.
     fn reg_assign(var self, op: Option<ast.BinOp>, place: i64, value: i64, span: Span) -> i64 {
-        match self.reg_path_of(place) {
+        let outer = self.dev_enter();
+        let x = match self.reg_path_of(place) {
             RegPath.No => -1,
             RegPath.Bad => {
                 self.discarded_value(value, None);
                 self.err(span)
             }
             RegPath.Reg(r, f) => self.reg_write(r, f, value, op, self.ast_span(place), span),
-        }
+        };
+        self.dev_leave(outer, x)
     }
 
     /// `reg_write`: `Dev.reg = value`, `Dev.reg.field = value` and their
@@ -667,6 +718,13 @@ impl Ck {
     /// `Dev.reg.field`)?
     fn device_base(var self, base: i64) -> bool {
         if self.names_device(base) {
+            // (`Left.red()`, a method of its type.)
+            return match self.device_name(base) {
+                Some(d) => self.g.devices[d].ty < 0,
+                None => true,
+            };
+        }
+        if self.dev_place(base) {
             return true;
         }
         let ast.ExprKind.Field(b, _) = self.ast_kind(base) else { return false };
@@ -680,7 +738,8 @@ impl Ck {
         if self.text(m.name) != "trigger" {
             return -1;
         }
-        match self.reg_path_of(base) {
+        let outer = self.dev_enter();
+        let x = match self.reg_path_of(base) {
             RegPath.No => -1,
             RegPath.Bad => self.err(span),
             RegPath.Reg(r, f) => {
@@ -689,7 +748,8 @@ impl Ck {
                 }
                 self.trigger(r, f, args, self.ast_span(base), span)
             }
-        }
+        };
+        self.dev_leave(outer, x)
     }
 
     /// `Dev.reg.trigger()`.

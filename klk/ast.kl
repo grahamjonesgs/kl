@@ -242,8 +242,12 @@ pub struct EveryDecl {
     pub span: Span,
 }
 
+/// `device D at A {..}`; `device D: T at A;` (`ty`, no registers of its own); in `Ast.dev_types`
+/// a `device type`'s registers (base 0).
 pub struct DeviceDecl {
     pub name: Ident,
+    /// (A type expression.)
+    pub ty: Option<i64>,
     pub base: NumSpan,
     pub regs: List,
     pub irqs: List,
@@ -372,6 +376,9 @@ pub struct StructDecl {
     pub fields: List,
     pub attrs: List,
     pub union: Option<Span>,
+    /// `device type`: its declaration (`Ast.dev_types`), -1 for none. Its one field is the device's
+    /// address, which the program can't name.
+    pub device: i64,
 }
 
 pub struct EnumDecl {
@@ -1053,6 +1060,7 @@ pub struct Ast {
     pub variants: [dyn]VariantDecl,
     pub regs: [dyn]RegDecl,
     pub reg_modes: [dyn]RegMode,
+    pub dev_types: [dyn]DeviceDecl,
     pub reg_fields: [dyn]RegFieldDecl,
     pub irqs: [dyn]IrqDecl,
     pub t_outlives: [dyn]TOutlives,
@@ -1101,6 +1109,7 @@ impl Ast {
             variants: [],
             regs: [],
             reg_modes: [],
+            dev_types: [],
             reg_fields: [],
             irqs: [],
             t_outlives: [],

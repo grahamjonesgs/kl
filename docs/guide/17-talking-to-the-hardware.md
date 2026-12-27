@@ -323,6 +323,58 @@ The board's rules are in `lib/board.kl`: for the UART, the random number
 generator, the blitter, AES and GCM, and the second-level cache's control
 register.
 
+### Several devices of one kind
+
+The board has two RGB LEDs with the same register. A **device type** declares the
+registers once, and each device says its type and its address:
+
+```kl hw targets=x86
+device type Led {
+    reg color : RW u12 @ 0x00 linux { r: bits 11..8, g: bits 7..4, b: bits 3..0 }
+}
+
+device Left: Led at 0xF002_0000;
+device Right: Led at 0xF002_0008;
+
+impl Led {
+    fn red(self) {
+        self.color = 0xF00;
+    }
+}
+
+fn blue(led: Led, level: u8) {
+    led.color.b = level;
+}
+
+fn main() {
+    let leds = [Left, Right];
+    for led in leds {
+        led.red();
+    }
+    blue(Right, 7);
+    print(Left.color, " ", Right.color, " ", leds[0] == Left, "\n");
+}
+```
+```text output
+3840 3847 true
+```
+
+Such a device is a value. You can pass it to a function, keep it in a variable, a
+struct or an array, and compare it. The value is only the address, 8 bytes, and
+copying it doesn't touch the device. A function is compiled once and works for each
+device of the type.
+
+`Left.color` works as with any other device. The type can have methods, like a
+struct, and `pub device type` lets other modules use it.
+
+A few rules:
+
+- You can't make a device in the program; you declare it, with its address.
+- A register of a device type can't be `shadowed`.
+- An interrupt belongs to one device, not to the type:
+  `device A: T at ADDR { interrupt done = 1; }`.
+- A device declared without a type, such as `Uart`, isn't a value.
+
 ## What the compiler checks
 
 A field write on a readable register is a read-modify-write. On a write-only
@@ -588,6 +640,38 @@ plain access, and nobody looks.
 The compiler can't see everything. A write to another register can make a device
 busy too, such as `Trng.ctrl.reseed`, and a pointer to a device's address is out of
 its sight.
+
+With a device type, a look counts for the one device you looked at, and klc knows
+that device by its variable:
+
+```kl fail hw
+device type Port {
+    reg data   : W u8 @ 0x00 when !status.busy;
+    reg status : R u8 @ 0x10 { busy: bit 0, }
+}
+
+device A0: Port at 0xF00A_0000;
+device A1: Port at 0xF00B_0000;
+
+fn send(p: Port, q: Port) {
+    wait until !p.status.busy;
+    q.data = 1;
+}
+
+fn main() {
+    send(A0, A1);
+}
+```
+```text error
+error: `Port.data` can be written only when `!status.busy`, and what was checked may be another device
+note: checked here; klc knows a device by the variable it is in
+note: a write before that is lost
+help: wait for it: `wait q.data = 1`
+```
+
+For a device in a struct's field or an array, put it in a variable first (`let p =
+two.a;`), or use `wait`. A write through any value of the type ends the check, because
+two variables may hold the same device.
 
 A handler and `critical` may use `wait REG` too, but everything else stands
 still until the device is ready. That is 3.3 µs for a byte sent, but for a

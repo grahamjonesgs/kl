@@ -1,0 +1,87 @@
+// Device types (DT3): registers declared once, for devices at several addresses; a device as a value.
+/// One of the board's two RGB LEDs.
+device type Led {
+    reg color : RW u12 @ 0x00 linux { r: bits 11..8, g: bits 7..4, b: bits 3..0 }
+}
+
+device Left: Led at 0xF002_0000;
+device Right: Led at 0xF002_0008;
+
+let LEDS: [2]Led = [Left, Right];
+
+impl Led {
+    fn red(self) {
+        self.color = 0xF00;
+    }
+
+    fn sum(self) -> i64 {
+        self.color.r as i64 + self.color.g as i64 + self.color.b as i64
+    }
+}
+
+struct Lamp {
+    led: Led,
+    level: u8,
+}
+
+impl Lamp {
+    fn dim(var self) {
+        self.level -= 1;
+        self.led.color.g = self.level;
+    }
+}
+
+fn blue(led: Led, v: u8) {
+    led.color.b = v;
+}
+
+fn pick(right: bool) -> Led {
+    if right { Right } else { Left }
+}
+
+fn both<T: Copy>(a: T, b: T) -> [2]T {
+    [a, b]
+}
+
+fn each<F: Fn(Led)>(f: F) {
+    for led in LEDS {
+        f(led);
+    }
+}
+
+fn main() {
+    for led in LEDS {
+        led.red();
+    }
+    print(Left.color, " ", Right.color, "\n");
+    blue(Left, 3);
+    LEDS[1].color.b = 7;
+    var lamp = Lamp { led: Right, level: 5 };
+    lamp.dim();
+    print(Left.sum(), " ", Right.sum(), "\n");
+    let v: u8 = 9;
+    each(|led| { led.color.r = v; });
+    for led in both(Right, Left) {
+        led.color ^= 0x00F;
+    }
+    print(Left.color, " ", Right.color, "\n");
+    let p = pick(true);
+    print(p == Right, " ", p != Left, " ", LEDS[0] == Left, " ", LEDS[0] == p, "\n");
+    // A value keeps the device it was given.
+    var q = Left;
+    q.color = 1;
+    q = p;
+    q.color = 2;
+    print(Left.color, " ", Right.color, "\n");
+    let o: Option<Led> = Some(Left);
+    if let Some(led) = o {
+        led.color = 77;
+    }
+    print(Left.color, "\n");
+}
+// out: 3840 3840
+// out: 18 26
+// out: 2316 2376
+// out: true true true false
+// out: 1 2
+// out: 77

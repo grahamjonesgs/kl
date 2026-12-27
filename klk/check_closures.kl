@@ -1190,6 +1190,25 @@ impl Ck {
             seen_e.insert(e);
             match self.hir.exprs[e].kind {
                 hir.ExprKind.Local(id) => self.hir.exprs[e].kind = hir.ExprKind.Local(fix_local(id, start, offset)),
+                // (A device value's register names its local, check_devtype.kl.)
+                hir.ExprKind.RegRead(acc) if acc.base >= 0 => {
+                    var a = acc;
+                    a.base = fix_local(a.base, start, offset);
+                    self.hir.exprs[e].kind = hir.ExprKind.RegRead(a);
+                }
+                hir.ExprKind.RegWrite(acc, v) if acc.base >= 0 => {
+                    var a = acc;
+                    a.base = fix_local(a.base, start, offset);
+                    self.hir.exprs[e].kind = hir.ExprKind.RegWrite(a, v);
+                }
+                hir.ExprKind.RegCompound(op, acc, v) if acc.base >= 0 => {
+                    var a = acc;
+                    a.base = fix_local(a.base, start, offset);
+                    self.hir.exprs[e].kind = hir.ExprKind.RegCompound(op, a, v);
+                }
+                hir.ExprKind.RegWait(w) if self.hir.waits[w].acc.base >= 0 => {
+                    self.hir.waits[w].acc.base = fix_local(self.hir.waits[w].acc.base, start, offset);
+                }
                 hir.ExprKind.ForRange(id, a, b, c, d) => self.hir.exprs[e].kind = hir.ExprKind.ForRange(fix_local(id, start, offset), a, b, c, d),
                 hir.ExprKind.ForEach(id, a, b) => self.hir.exprs[e].kind = hir.ExprKind.ForEach(fix_local(id, start, offset), a, b),
                 hir.ExprKind.ForEachRef(id, a, b, c) => self.hir.exprs[e].kind = hir.ExprKind.ForEachRef(fix_local(id, start, offset), a, b, c),

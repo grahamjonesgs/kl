@@ -27,6 +27,12 @@ impl Ck {
 
     /// `wait REG [within ..]`, the `waits` entry `w`; -1 when it doesn't name a register.
     fn wait_reg(var self, w: i64, span: Span) -> i64 {
+        let outer = self.dev_enter();
+        let x = self.wait_reg_at(w, span);
+        self.dev_leave(outer, x)
+    }
+
+    fn wait_reg_at(var self, w: i64, span: Span) -> i64 {
         let wc = self.g.tree.waits[w];
         if !self.device_path(wc.reg) {
             return -1;
@@ -172,6 +178,12 @@ impl Ck {
 
     /// `wait REG = VALUE;`, `w` the `waits` entry of the place; -1 when it doesn't name a register.
     fn wait_write(var self, w: i64, op: Option<ast.BinOp>, value: i64, pspan: Span, span: Span) -> i64 {
+        let outer = self.dev_enter();
+        let x = self.wait_write_at(w, op, value, pspan, span);
+        self.dev_leave(outer, x)
+    }
+
+    fn wait_write_at(var self, w: i64, op: Option<ast.BinOp>, value: i64, pspan: Span, span: Span) -> i64 {
         let wc = self.g.tree.waits[w];
         if !wc.queue || !self.device_path(wc.reg) {
             return -1;
@@ -267,6 +279,12 @@ impl Ck {
     /// `Dev.reg.unchecked(v)` and `Dev.reg.unchecked()`: the plain write or read of a register with a
     /// `when` rule, whose program knows better (-1: not this).
     fn unchecked(var self, base: i64, m: ast.Ident, args: ast.List, span: Span) -> i64 {
+        let outer = self.dev_enter();
+        let x = self.unchecked_at(base, m, args, span);
+        self.dev_leave(outer, x)
+    }
+
+    fn unchecked_at(var self, base: i64, m: ast.Ident, args: ast.List, span: Span) -> i64 {
         if self.text(m.name) != "unchecked" {
             return -1;
         }

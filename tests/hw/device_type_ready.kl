@@ -1,0 +1,68 @@
+// The ready check with device types (DT2, DT3): what klc accepts. tests/fail/device_type_ready.kl has the refusals.
+device type Port {
+    reg data   : W u8 @ 0x00 when !status.busy;
+    reg status : R u8 @ 0x10 { busy: bit 0, }
+    reg len    : W u8 @ 0x20 when !status.busy keeps;
+    reg go     : W @ 0x28 trigger;
+}
+
+device P0: Port at 0xF0A0_0000;
+device P1: Port at 0xF0A1_0000;
+
+struct Two {
+    a: Port,
+    b: Port,
+}
+
+impl Port {
+    fn put(self, b: u8) -> bool {
+        if self.status.busy {
+            return false;
+        }
+        self.len = 1;
+        self.data = b;
+        true
+    }
+
+    fn send(self, b: u8) {
+        wait self.data = b;
+    }
+}
+
+fn copy(p: Port) {
+    let s = p.status;
+    if s & 1 == 0 {
+        p.data = 2;
+    }
+}
+
+fn part(t: Two) {
+    let p = t.a;
+    wait until !p.status.busy;
+    p.data = 3;
+    wait t.b.data = 4;
+}
+
+fn many(p: Port, n: i64) {
+    wait until !p.status.busy;
+    for x in 0..n {
+        p.len = x as u8;
+    }
+    p.data = 5;
+}
+
+fn main() {
+    print(P0.put(1), "\n");
+    for p in [P0, P1] {
+        p.send(6);
+        p.data.unchecked(7);
+        p.go.trigger();
+    }
+    copy(P0);
+    part(Two { a: P0, b: P1 });
+    many(P1, 2);
+    wait until !P0.status.busy;
+    P0.data = 8;
+}
+// targets: x86
+// out: true

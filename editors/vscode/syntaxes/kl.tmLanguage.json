@@ -148,6 +148,23 @@
           }
         },
         {
+          "match": "\\b(device)\\s+(type)\\s+(?!at\\b)([A-Za-z_][A-Za-z0-9_]*)",
+          "captures": {
+            "1": { "name": "storage.type.kl" },
+            "2": { "name": "storage.type.kl" },
+            "3": { "name": "entity.name.type.kl" }
+          }
+        },
+        {
+          "match": "\\b(device)\\s+([A-Za-z_][A-Za-z0-9_]*)\\s*:\\s*([A-Za-z_][A-Za-z0-9_.]*)\\s+(at)\\b",
+          "captures": {
+            "1": { "name": "storage.type.kl" },
+            "2": { "name": "entity.name.type.kl" },
+            "3": { "name": "entity.name.type.kl" },
+            "4": { "name": "keyword.other.kl" }
+          }
+        },
+        {
           "match": "\\b(device)\\s+([A-Za-z_][A-Za-z0-9_]*)(?:\\s+(at)\\b)?",
           "captures": {
             "1": { "name": "storage.type.kl" },

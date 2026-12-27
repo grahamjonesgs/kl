@@ -88,6 +88,9 @@ syn match klDeclKw "\<union\ze\s\+\h"
 syn match klTypeDecl "\<union\>\s\+\zs\h\w*"
 syn match klTypeDecl "\<device\>\s\+\zs\h\w*"
 syn keyword klDeclKw device
+" `device type Name` (`type` is a word of its own only here)
+syn match klDeclKw "\<device\s\+type\ze\s\+\h"
+syn match klTypeDecl "\<device\s\+type\s\+\zs\h\w*"
 syn match klCall     "\<[a-z_]\w*\ze\s*("
 syn match klProp     "\.\s*\zs[a-z_]\w*"
 syn match klVariant  "\(\<[A-Z]\w*\.\)\@<=[A-Z]\w*\>"

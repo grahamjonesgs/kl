@@ -192,6 +192,7 @@ parts, split by domain (P8c, SELF_HOSTING_PLAN §121; check.kl's header lists th
 | check_traits.kl | 2,463 | bounds and their messages and fixes, a function's own `where`, `Into` by `From`, trait functions as values, qualified paths, `ambiguous` |
 | check_infer.kl | 2,454 | generic calls, type arguments, admissions (LT2w, R3′, R9), instances, generic traits' candidates, the expansive-cycle edges |
 | check_machine.kl | 1,348 | device registers, consuming reads, `wait until`, `critical`, atomics, `interrupt` and `every` handlers |
+| check_devtype.kl | 131 | values of a `device type`: their registers (the value is kept in a hidden local, `RegAccess.base`), a declared device as a value |
 | check_ready.kl | 340 | registers with a `when` rule: `wait REG`, its `within`, `wait REG = v;` |
 
 A part has no `use`s (check.kl's serve all), and its items come after check.kl's in the

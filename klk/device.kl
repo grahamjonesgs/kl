@@ -37,6 +37,11 @@ pub struct IrqDef {
 
 pub struct DeviceDef {
     pub name: String,
+    /// The struct id of its `device type`, or -1; `whole_type`: it is the type itself (its registers'
+    /// addresses are offsets).
+    pub ty: i64,
+    pub whole_type: bool,
+    pub base: u64,
     pub regs: [dyn]i64,
     pub irqs: [dyn]IrqDef,
 }
@@ -78,6 +83,10 @@ pub struct RegDef {
     /// `when COND [keeps]`: when the register may be used (written, if it can be).
     pub rule: Option<Rule>,
     pub fields: [dyn]FieldDef,
+    /// A device type's own register: the type's struct id (-1 for a device's), and the register's address in
+    /// each device declared with the type.
+    pub of_type: i64,
+    pub at: [dyn]u64,
 }
 
 /// A register's ready rule (plan §167): tests of bits of the same device's registers, joined by
@@ -197,12 +206,15 @@ fn resolve_side(tree: *const Ast, syms: *const Syms, te: i64, diags: *Diags) -> 
 
 /// `collect`: the devices and their registers; `enum_type`
 /// resolves a field's `as E` (names.kl's closure).
-pub fn collect<F: FnMut(i64, *Diags) -> Option<FieldEnum>>(tree: *const Ast, syms: *const Syms, decls: []const DeviceDecl, enum_type: F, diags: *Diags) -> Devices {
+pub fn collect<F: FnMut(i64, *Diags) -> Option<FieldEnum>>(tree: *const Ast, syms: *const Syms, decls: []const DeviceDecl, types_from: i64, enum_type: F, diags: *Diags) -> Devices {
     var enum_type = enum_type;
     var devices: [dyn]DeviceDef = [];
     var regs: [dyn]RegDef = [];
+    // What is wrong with a type's registers is told once, at the type, not for each of its devices.
+    var told = Diags.new();
     for di in 0..decls.len {
         let d = decls[di];
+        let rdiags = if d.ty.is_some() { &told } else { diags };
         let bv = d.base.v;
         let bspan = d.base.span;
         var base: u64 = 0;
@@ -232,7 +244,7 @@ pub fn collect<F: FnMut(i64, *Diags) -> Option<FieldEnum>>(tree: *const Ast, sym
                 }
             }
             if let Some(p) = prev {
-                diags.push(Diag.error(r.name.span, format("register `", n, "` is declared twice in `", dname, "`")).note(Some(p), format("first declared here")));
+                rdiags.push(Diag.error(r.name.span, format("register `", n, "` is declared twice in `", dname, "`")).note(Some(p), format("first declared here")));
                 continue;
             }
             names.push(r.name.name);
@@ -240,7 +252,7 @@ pub fn collect<F: FnMut(i64, *Diags) -> Option<FieldEnum>>(tree: *const Ast, sym
             let off = r.offset.v;
             let ospan = r.offset.span;
             if off.lo % 8 != 0 {
-                diags.error(ospan, format("offset 0x", hex_upper(off), " isn't a multiple of 8 (registers are 64-bit doublewords at 8-byte offsets)"));
+                rdiags.error(ospan, format("offset 0x", hex_upper(off), " isn't a multiple of 8 (registers are 64-bit doublewords at 8-byte offsets)"));
             }
             var at = -1;
             for k in 0..offs.len {
@@ -250,7 +262,7 @@ pub fn collect<F: FnMut(i64, *Diags) -> Option<FieldEnum>>(tree: *const Ast, sym
             }
             if at >= 0 {
                 let other = syms.text(off_names[at]);
-                diags.push(Diag.error(ospan, format("`", n, "` and `", other, "` are both at offset 0x", hex_upper(off))).note(Some(off_spans[at]), format("`", other, "` is declared here")));
+                rdiags.push(Diag.error(ospan, format("`", n, "` and `", other, "` are both at offset 0x", hex_upper(off))).note(Some(off_spans[at]), format("`", other, "` is declared here")));
                 off_names[at] = r.name.name;
                 off_spans[at] = r.name.span;
             } else {
@@ -264,9 +276,12 @@ pub fn collect<F: FnMut(i64, *Diags) -> Option<FieldEnum>>(tree: *const Ast, sym
             if sum.hi == 0 && sum.lo <= 0xffff_ffff_ffff_fff8 && !(off.hi != 0) {
                 addr = sum.lo;
             } else {
-                diags.error(ospan, format("the register's address is beyond 64 bits"));
+                diags.error(if d.ty.is_some() { bspan } else { ospan }, format("the register's address is beyond 64 bits"));
             }
-            let reg = reg_def(tree, syms, &d, &r, addr, &enum_type, diags);
+            let reg = reg_def(tree, syms, &d, &r, addr, &enum_type, rdiags);
+            if di >= types_from && reg.shadowed {
+                diags.push(Diag.error(r.name.span, format("a register of a device type can't be `shadowed`")).note(None, format("the kept copy would have to be one for each device; declare the device without a type")));
+            }
             if r.when.is_some() {
                 ruled.push(Ruled { decl: ri, reg: regs.len });
             }
@@ -276,10 +291,10 @@ pub fn collect<F: FnMut(i64, *Diags) -> Option<FieldEnum>>(tree: *const Ast, sym
         // (A rule may name a register declared after its own.)
         for u in ruled.iter() {
             let r = tree.regs[tree.ids[d.regs.start + u.decl]];
-            let rule = reg_rule(tree, syms, dname, ids[..], regs[..], u.reg, &r, diags);
+            let rule = reg_rule(tree, syms, dname, ids[..], regs[..], u.reg, &r, rdiags);
             regs[u.reg].rule = rule;
         }
-        devices.push(DeviceDef { name: format(dname), regs: ids, irqs: [] });
+        devices.push(DeviceDef { name: format(dname), ty: -1, whole_type: di >= types_from, base: base, regs: ids, irqs: [] });
     }
     for di in 0..decls.len {
         let d = decls[di];
@@ -316,7 +331,7 @@ pub fn collect<F: FnMut(i64, *Diags) -> Option<FieldEnum>>(tree: *const Ast, sym
             }
             var irq = IrqDef { name: format(n), full_name: full_name, source: src.lo as i64, has_ack: false, ack_reg: -1, ack_value: 0, span: q.name.span };
             if let Some(a) = q.ack {
-                if let Some(r) = resolve_ack(syms, devices[..], regs[..], a.dev, a.reg, a.v.v, a.v.span, diags) {
+                if let Some(r) = resolve_ack(syms, devices[..types_from], regs[..], a.dev, a.reg, a.v.v, a.v.span, diags) {
                     irq.has_ack = true;
                     irq.ack_reg = r;
                     irq.ack_value = a.v.v.lo;
@@ -715,6 +730,8 @@ fn reg_def<F: FnMut(i64, *Diags) -> Option<FieldEnum>>(tree: *const Ast, syms: *
         waitable: false,
         rule: None,
         fields: [],
+        of_type: -1,
+        at: [],
     };
     for ai in 0..r.attrs.len {
         let a = tree.idents[tree.ids[r.attrs.start + ai]];

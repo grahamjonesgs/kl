@@ -287,6 +287,9 @@ pub struct Names {
     pub devices: [dyn]DeviceDef,
     pub device_ids: collections.HashMap<i64, i64>,
     pub device_spans: [dyn]Span,
+    /// The `device type`s: their struct ids, their declarations (`Ast.dev_types`).
+    pub dev_structs: [dyn]i64,
+    pub dev_decls: [dyn]i64,
     pub regs: [dyn]RegDef,
     pub funcs: [dyn]FnSig,
     pub func_ids: collections.HashMap<i64, i64>,
@@ -698,6 +701,8 @@ pub fn new_names(tree: Ast, sy: Syms, m: Module, mods: Modules, opts: CheckOptio
         devices: [],
         device_ids: collections.HashMap.new(),
         device_spans: [],
+        dev_structs: [],
+        dev_decls: [],
         regs: [],
         funcs: [],
         func_ids: collections.HashMap.new(),
@@ -1229,6 +1234,10 @@ impl Names {
                     d.union = s.union.is_some();
                     d.params = params;
                     d.views = s.views.is_some();
+                    if s.device >= 0 {
+                        self.dev_structs.push(id);
+                        self.dev_decls.push(s.device);
+                    }
                     self.tys.structs.push(d);
                     self.struct_spans.push(s.name.span);
                     sdecls.push(idx);
@@ -4570,6 +4579,8 @@ fn x_reaches(edges: []const XEdge, from: i64, to: i64) -> bool {
 
 struct AskedEnum {
     te: i64,
+    /// Given already. (Each device of a device type asks for the type's enums again.)
+    used: bool,
     fe: Option<FieldEnum>,
     ds: Diags,
 }
@@ -4598,13 +4609,56 @@ impl Names {
         }
     }
 
+    /// The place of the struct `s` in `dev_structs`, or -1.
+    fn dev_type_at(self, s: i64) -> i64 {
+        for k in 0..self.dev_structs.len {
+            if self.dev_structs[k] == s {
+                return k;
+            }
+        }
+        -1
+    }
+
+    /// The struct id of the device type a device is declared with, or -1 (reported).
+    fn device_type(var self, te: i64, diags: *Diags) -> i64 {
+        let t = self.resolve_type(te, diags);
+        match self.tys.ty(t) {
+            Type.Struct(s) if self.dev_type_at(s) >= 0 => s,
+            Type.Error => -1,
+            _ => {
+                let s = self.tys.show(t);
+                diags.push(Diag.error(self.tree.types[te].span, format("`", s, "` isn't a device type")).help(format("declare one with its registers: `device type NAME { reg ...; }`")));
+                -1
+            }
+        }
+    }
+
     /// The devices: `device.collect`, its `as E` types resolved first (a
     /// dry run tells which it asks for).
     pub fn collect_devices(var self, ddecls: []const i64, diags: *Diags) {
         var decls: [dyn]ast.DeviceDecl = [];
+        // Each device's type (a struct id), -1 for none.
+        var tys: [dyn]i64 = [];
         for i in ddecls {
-            let Item.Device(d) = self.m.items[i] else { continue };
+            let Item.Device(d0) = self.m.items[i] else { continue };
+            var d = d0;
+            var of = -1;
+            if let Some(te) = d.ty {
+                of = self.device_type(te, diags);
+                if of >= 0 {
+                    d.regs = self.tree.dev_types[self.dev_decls[self.dev_type_at(of)]].regs;
+                }
+            }
             decls.push(d);
+            tys.push(of);
+        }
+        // The types themselves come after all devices, so a device's number is its place in
+        // `device_spans`.
+        let types_from = decls.len;
+        for k in 0..self.dev_structs.len {
+            decls.push(self.tree.dev_types[self.dev_decls[k]]);
+            tys.push(self.dev_structs[k]);
+            self.tys.structs[self.dev_structs[k]].device = types_from + k;
         }
         var asked: [dyn]i64 = [];
         var scratch = Diags.new();
@@ -4613,7 +4667,7 @@ impl Names {
                 asked.push(te);
                 None
             };
-            device.collect(&self.tree, &self.sy, decls[..], ask, &scratch);
+            device.collect(&self.tree, &self.sy, decls[..], types_from, ask, &scratch);
         }
         var answers: [dyn]AskedEnum = [];
         // (An answer's diagnostics are told when the real run asks, in
@@ -4621,11 +4675,12 @@ impl Names {
         for te in asked.iter() {
             var ds = Diags.new();
             let fe = self.field_enum(*te, &ds);
-            answers.push(AskedEnum { te: *te, fe: fe, ds: ds });
+            answers.push(AskedEnum { te: *te, used: false, fe: fe, ds: ds });
         }
         let answer = |te: i64, d: *Diags| -> Option<FieldEnum> {
             for i in 0..answers.len {
-                if answers[i].te == te {
+                if answers[i].te == te && !answers[i].used {
+                    answers[i].used = true;
                     var ds = take(&answers[i].ds.list);
                     for k in 0..ds.len {
                         d.push(take(&ds[k]));
@@ -4635,9 +4690,24 @@ impl Names {
             }
             None
         };
-        let out = device.collect(&self.tree, &self.sy, decls[..], answer, diags);
+        let out = device.collect(&self.tree, &self.sy, decls[..], types_from, answer, diags);
         self.devices = out.devices;
         self.regs = out.regs;
+        for i in 0..self.devices.len {
+            self.devices[i].ty = tys[i];
+            if i < types_from {
+                continue;
+            }
+            let own = self.devices[i].regs.clone();
+            for r in own.iter() {
+                self.regs[*r].of_type = tys[i];
+                for k in 0..types_from {
+                    if tys[k] == tys[i] {
+                        self.regs[*r].at.push(self.devices[k].base + self.regs[*r].addr);
+                    }
+                }
+            }
+        }
     }
 }
 

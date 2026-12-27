@@ -1,0 +1,45 @@
+// Device types (DT3): what klc refuses.
+device type Lamp {
+    reg c : RW u8 @ 0x00;
+}
+
+device type Kept {
+    reg c : W u8 @ 0x00 shadowed;
+    interrupt done = 0;
+}
+
+device One: Lamp at 0xF002_0000;
+device NoType: Nope at 0xF002_0008;
+device Number: i64 at 0xF002_0010;
+device Odd: Lamp at 0xF002_0011;
+device Extra: Lamp at 0xF002_0018 {
+    reg z : R u8 @ 0x00;
+}
+
+fn f(p: Lamp) {
+    p.nope = 1;
+    print(p.at);
+    let q = Lamp { at: 5 };
+    p.c = 300;
+    Lamp.c = 1;
+    One = p;
+    let Lamp { at } = p;
+}
+
+fn main() {
+    f(One);
+}
+// error: device_type.kl:7:9: error: a register of a device type can't be `shadowed`
+// error: device_type.kl:8:15: error: an interrupt belongs to one device, not to a device type: write it at the device, `device D: T at A { interrupt ...; }`
+// error: device_type.kl:12:16: error: unknown type `Nope`
+// error: device_type.kl:13:16: error: `i64` isn't a device type
+// error: device_type.kl:14:21: error: the base address 0xF0020011 isn't 8-byte aligned (registers are 64-bit doublewords)
+// error: device_type.kl:16:9: error: the registers of a device with a type are the type's: only `interrupt` may stand here
+// error: device_type.kl:20:7: error: device `Lamp` has no register `nope`
+// error: device_type.kl:21:13: error: device `Lamp` has no register `at`
+// error: device_type.kl:22:13: error: a device of the type `Lamp` is declared, not made: its registers are at a fixed address
+// error: device_type.kl:23:11: error: literal 300 is out of range for u8 (0..=255)
+// error: device_type.kl:24:10: error: `Lamp` has no function `c`
+// error: device_type.kl:25:5: error: invalid left-hand side of assignment
+// error: device_type.kl:26:9: error: a device can't be taken apart: use its registers, or compare it with `==`
+// error: 13 errors found

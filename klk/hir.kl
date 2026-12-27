@@ -455,6 +455,9 @@ pub struct RegAccess {
     pub width: u8,
     /// Not asked whether the register is ready (ready.kl): `wait REG`'s own access, `.unchecked`.
     pub unchecked: bool,
+    /// A `device type`'s register: the local that holds the device (a hidden one,
+    /// check_devtype.kl), `reg`'s address being the offset in it; -1 for a declared device's.
+    pub base: i64,
 }
 
 /// `RegWait`: `old` an expression id; the timeout is

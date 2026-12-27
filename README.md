@@ -664,6 +664,12 @@ device Uart at 0xF001_0000 {
   enum whose values fit the field (`speed: bits 3..2 as Speed`). Fields
   can't overlap or leave the register's width, and a register read and
   written in different formats can't have them.
+- `device type T { reg ...; }` declares registers without an address, and `device D: T at
+  A;` a device of the type (`{ interrupt ...; }` may follow). `D` is then a value of the
+  type `T`, its 8-byte address: it is `Copy`, has `==`, and goes into parameters,
+  structs, arrays and globals; `d.reg` is an access. `T` can have an `impl` and be `pub`. Its
+  registers can't be `shadowed`. A ready check (`when`) holds for the device it looked at, known by
+  its variable, and an access through any value of the type ends it.
 - `device` blocks may appear in any program, not just lib/board.kl. They
   may also declare interrupt sources (K5, below).
 

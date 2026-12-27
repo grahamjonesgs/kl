@@ -605,6 +605,11 @@ impl Parser {
         self.at_word(kw) && is_ident(self.peek_at(1))
     }
 
+    /// `device type Name {` (`device type at 0x..` is a device called `type`).
+    fn at_device_type(self) -> bool {
+        self.at_word(symtab.W_DEVICE) && self.peek_at(1) == Tok.Ident(symtab.W_TYPE) && is_ident(self.peek_at(2)) && !(self.peek_at(2) == Tok.Ident(symtab.W_AT) && self.peek_at(3) != Tok.LBrace)
+    }
+
     /// `impl Name` or `impl<T> Name<T>`.
     fn at_impl(self) -> bool {
         self.at_contextual_item(symtab.W_IMPL) || (self.at_word(symtab.W_IMPL) && self.peek_at(1) == Tok.Lt)
@@ -760,6 +765,7 @@ impl Parser {
                 }
                 if ok {
                 } else if self.at_shared() || self.at_abi_fn() || self.at_unsafe_fn() || self.at_extern_global() || self.at_contextual_item(symtab.W_UNION) {
+                } else if self.at_device_type() {
                 } else if self.at_contextual_item(symtab.W_DEVICE) {
                     why = Some("a device is visible in every module, so it takes no `pub`");
                 } else if self.at_contextual_item(symtab.W_INTERRUPT) || self.at_every() {
@@ -981,6 +987,11 @@ impl Parser {
             var g = self.extern_global_decl()?;
             g.public = public;
             return Ok(Some(Item.Global(g)));
+        }
+        if self.at_device_type() {
+            var s = self.device_type_decl()?;
+            s.public = public;
+            return Ok(Some(Item.Struct(s)));
         }
         if self.at_contextual_item(symtab.W_DEVICE) {
             return Ok(Some(Item.Device(self.device_decl()?)));
@@ -3073,7 +3084,7 @@ impl Parser {
         self.expect(Tok.RBrace, "`}` or `,`")?;
         let ll = self.list(lifetimes[..]);
         let fl = self.list(fields[..]);
-        Ok(StructDecl { name: name, public: false, generics: generics, views: views, lifetimes: ll, fields: fl, attrs: ast.empty(), union: union })
+        Ok(StructDecl { name: name, public: false, generics: generics, views: views, lifetimes: ll, fields: fl, attrs: ast.empty(), union: union, device: -1 })
     }
 
     /// A field's `pub`, taken if it is there (PF1). `pub` is a marker before a name only: `pub:
@@ -3180,16 +3191,61 @@ impl Parser {
         }
     }
 
-    /// `device Name at ADDR { reg ...; ... }`.
+    /// `device type Name { reg ...; ... }`: a struct of one field, the address, with the registers
+    /// in `dev_types`.
+    fn device_type_decl(var self) -> Result<StructDecl, ()> {
+        self.bump(); // `device`
+        self.bump(); // `type`
+        let name = self.ident("a device type's name")?;
+        if self.at_word(symtab.W_AT) {
+            self.error_here("`{`: a device type has no address, each of its devices has (`device Left: Led at 0xF002_0000;`)");
+            return Err(());
+        }
+        let zero = NumSpan { v: Wide.of(0), span: name.span };
+        let d = self.device_body(name, zero, true)?;
+        let id = put(&self.tree.dev_types, d);
+        let num = self.sy.intern("u64");
+        let ty = self.new_type(TypeKind.Name(num), name.span, ast.empty());
+        let at = Ident { name: symtab.W_AT, span: name.span };
+        let f = put(&self.tree.fields, FieldDecl { public: false, name: at, ty: ty, bits: None });
+        let fl = self.list([f][..]);
+        Ok(StructDecl { name: name, public: false, generics: ast.empty(), views: None, lifetimes: ast.empty(), fields: fl, attrs: ast.empty(), union: None, device: id })
+    }
+
+    /// `device Name at ADDR { reg ...; ... }` or `device Name: Type at ADDR;`.
     fn device_decl(var self) -> Result<DeviceDecl, ()> {
         self.bump(); // `device`
         let name = self.ident("a device name")?;
+        var ty: Option<i64> = None;
+        if self.eat(Tok.Colon) {
+            ty = Some(self.type_expr()?);
+        }
         if !self.at_word(symtab.W_AT) {
             self.error_here("`at` and the device's base address");
             return Err(());
         }
         self.bump();
         let base = self.int_lit("the device's base address (an integer literal)")?;
+        if ty.is_some() {
+            if !self.at(Tok.LBrace) {
+                self.expect(Tok.Semi, "`;`")?;
+                return Ok(DeviceDecl { name: name, ty: ty, base: base, regs: ast.empty(), irqs: ast.empty() });
+            }
+            // Only interrupts: the registers are the type's.
+            var d = self.device_body(name, base, false)?;
+            d.ty = ty;
+            if d.regs.len > 0 {
+                let r = self.tree.regs[self.tree.at(d.regs, 0)];
+                self.diags.error(r.name.span, format("the registers of a device with a type are the type's: only `interrupt` may stand here"));
+                d.regs = ast.empty();
+            }
+            return Ok(d);
+        }
+        self.device_body(name, base, false)
+    }
+
+    /// `{ reg ...; interrupt ...; }`, a device's or (`whole_type`) a device type's.
+    fn device_body(var self, name: Ident, base: NumSpan, whole_type: bool) -> Result<DeviceDecl, ()> {
         self.expect(Tok.LBrace, "`{`")?;
         var regs: [dyn]i64 = [];
         var irqs: [dyn]i64 = [];
@@ -3214,6 +3270,10 @@ impl Parser {
             } else if self.at_word(symtab.W_INTERRUPT) {
                 self.bump();
                 let q = self.irq_decl()?;
+                if whole_type {
+                    self.diags.error(q.name.span, format("an interrupt belongs to one device, not to a device type: write it at the device, `device D: T at A { interrupt ...; }`"));
+                    continue;
+                }
                 irqs.push(put(&self.tree.irqs, q));
             } else if self.at(Tok.Semi) {
                 self.bump();
@@ -3225,7 +3285,7 @@ impl Parser {
         self.bump();
         let rl = self.list(regs[..]);
         let il = self.list(irqs[..]);
-        Ok(DeviceDecl { name: name, base: base, regs: rl, irqs: il })
+        Ok(DeviceDecl { name: name, ty: None, base: base, regs: rl, irqs: il })
     }
 
     /// After `interrupt` in a device: `NAME = N [ack Dev.reg = V];`.

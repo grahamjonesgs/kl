@@ -190,6 +190,9 @@ pub struct Device {
     pub name: String,
     pub id: String,
     pub base: Wide,
+    /// `device type`; or `device`, with its type as written, if it has one.
+    pub whole_type: bool,
+    pub of: String,
     pub doc: Doc,
     pub line: i64,
     pub regs: [dyn]Reg,
@@ -1712,7 +1715,10 @@ fn device_doc(b: *const B, d: ast.DeviceDecl, t: str, ls: *const Lines) -> Devic
         }
         k += 1;
     }
-    Device { name: format(dname), id: format("device.", dname), base: d.base.v, doc: doc_above(t, ls, line), line: line, regs: regs, irqs: irqs, skipped: skipped }
+    Device { name: format(dname), id: format("device.", dname), base: d.base.v, whole_type: false, of: match d.ty {
+        Some(t) => format(span_text(&b.src, b.tree.types[t].span)),
+        None => [],
+    }, doc: doc_above(t, ls, line), line: line, regs: regs, irqs: irqs, skipped: skipped }
 }
 
 // ---- building the pages ---------------------------------------------------------------------
@@ -2736,7 +2742,7 @@ fn build_item(b: *B, k: *const Knowledge, module: *const Module, it: ast.Item, p
                 let a = b.tree.attrs[b.tree.at(s.attrs, i)];
                 sig.push(piece(format(attrs.shown(&b.tree, &b.set.sy, &a), "\n")[..], "kw", None));
             }
-            let kw = kw_pieces(s.public, [if s.union.is_some() { "union" } else { "struct" }][..]);
+            let kw = kw_pieces(s.public, [if s.device >= 0 { "device type" } else if s.union.is_some() { "union" } else { "struct" }][..]);
             for i in 0..kw.len {
                 sig.push(clone_piece(&kw[i]));
             }
@@ -2746,8 +2752,16 @@ fn build_item(b: *B, k: *const Knowledge, module: *const Module, it: ast.Item, p
                 sig.push(clone_piece(&mg[i]));
             }
             var members: [dyn]Member = [];
-            if s.fields.len == 0 {
-                sig.push(piece(" {}", "", None));
+            // (A device type's registers have a table of their own.)
+            var nf = s.fields.len;
+            if s.device >= 0 {
+                var dev = device_doc(b, b.tree.dev_types[s.device], t, ls);
+                dev.whole_type = true;
+                b.set.pages[p].devices.push(dev);
+                nf = 0;
+            }
+            if nf == 0 {
+                sig.push(piece(if s.device >= 0 { " { .. }" } else { " {}" }, "", None));
             } else {
                 sig.push(piece(" {\n", "", None));
             }
@@ -2756,7 +2770,7 @@ fn build_item(b: *B, k: *const Knowledge, module: *const Module, it: ast.Item, p
             // The named fields shown and left out (private ones, PF1).
             var shown = 0;
             var hidden = 0;
-            for i in 0..s.fields.len {
+            for i in 0..nf {
                 let f = b.tree.fields[b.tree.at(s.fields, i)];
                 if f.bits.is_none() || b.set.sy.text(f.name.name) != "_" {
                     if b.set.field_shown(&f) {
@@ -2766,7 +2780,7 @@ fn build_item(b: *B, k: *const Knowledge, module: *const Module, it: ast.Item, p
                     }
                 }
             }
-            for i in 0..s.fields.len {
+            for i in 0..nf {
                 let f = b.tree.fields[b.tree.at(s.fields, i)];
                 let fname = b.set.sy.text(f.name.name);
                 let fh = b.tree.types[f.ty].span.hi as i64;
@@ -2811,7 +2825,7 @@ fn build_item(b: *B, k: *const Knowledge, module: *const Module, it: ast.Item, p
                 sig.push(piece(if shown > 0 { "    // some fields are private" } else { "    // its fields are private" }, "com", None));
                 sig.push(piece("\n", "", None));
             }
-            if s.fields.len > 0 {
+            if nf > 0 {
                 sig.push(piece("}", "", None));
             }
             var auto: [dyn]Piece = [];

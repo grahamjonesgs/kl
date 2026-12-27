@@ -1739,7 +1739,7 @@ impl Ck {
             self.error(span, format("`", ns, "` is a type, not a value", hint));
         } else if self.g.device_ids.get(&k).is_some() {
             let f = self.mo.device_value;
-            f(self, n, span);
+            return f(self, n, span);
         } else if ns == "Self" {
             self.diags.push(Diag.error(span, format("`Self` names the type of an `impl` block, and this isn't in one")).help(format("write the type's name")));
         } else if types.Builtin.from_name(ns).is_some() {
@@ -2802,6 +2802,11 @@ impl Ck {
             }
             return self.err(span);
         };
+        if self.g.tys.structs[id0].device >= 0 {
+            self.diags.push(Diag.error(span, format("a device of the type `", ns, "` is declared, not made: its registers are at a fixed address"))
+                .help(format("declare it: `device NAME: ", ns, " at ADDRESS;`, and use `NAME`")));
+            return self.err(span);
+        }
         // Private fields (PF1): one error for the literal. Its values are still checked, against
         // their fields' types where the struct isn't generic.
         let closed = self.o.closed_lit;

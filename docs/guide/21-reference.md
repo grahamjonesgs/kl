@@ -330,6 +330,7 @@ impl<T: B, U> Name<T, U> { ... }          (an `impl` of a generic type, for all 
 trait Name [: B + B] { fn ...; fn ... { } }   impl Trait for Type { fn ... }   #[derive(PartialOrd, Ord)]   (traits: below)
 test fn name() [-> Result<(), E>] { }     (a test: checked always, built and run only by `klc test`; chapter 15)
 device Name at ADDR { reg r : MODE [T] @ OFF [attrs] [{ fields }] interrupt s = N [ack Dev.reg = V]; }
+[pub] device type T { reg ...; }          device Name: T at ADDR;   device Name: T at ADDR { interrupt ...; }
 interrupt Dev.source { }   (bare metal)   every N ms|s { }   (any number; due at once: declaration order)
 ```
 
@@ -1363,6 +1364,10 @@ then a rule, `when COND [keeps]`; fields `name: bit N` or
 `name: bits HI..LO [as Enum]`. The board's devices are
 `Rgb Seg7 Board Uart Timer Cache Perf Trng Blit Aes Gcm Vga`. See chapter 17
 and `lib/board.kl`.
+
+A device declared with a `device type` is a value of 8 bytes, its address: it can be
+copied, passed, stored and compared with `==`, and the type can have methods. Any other
+device isn't a value.
 
 ## klc
 

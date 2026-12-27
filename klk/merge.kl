@@ -1277,6 +1277,9 @@ impl Merger {
                     let fd = self.tree.fields[self.tree.at(s.fields, i)];
                     self.ty(fd.ty);
                 }
+                if s.device >= 0 {
+                    self.device_regs(self.tree.dev_types[s.device].regs);
+                }
             }
             Item.Enum(e) => {
                 self.opt_ty(e.tag);
@@ -1288,17 +1291,8 @@ impl Merger {
                 }
             }
             Item.Device(d) => {
-                for i in 0..d.regs.len {
-                    let r = self.tree.regs[self.tree.at(d.regs, i)];
-                    for k in 0..r.modes.len {
-                        let md = self.tree.reg_modes[self.tree.at(r.modes, k)];
-                        self.opt_ty(md.ty);
-                    }
-                    for k in 0..r.fields.len {
-                        let fd = self.tree.reg_fields[self.tree.at(r.fields, k)];
-                        self.opt_ty(fd.ty);
-                    }
-                }
+                self.opt_ty(d.ty);
+                self.device_regs(d.regs);
             }
             Item.Global(g) => {
                 self.opt_ty(g.ty);
@@ -1460,6 +1454,21 @@ impl Merger {
         for i in 0..l.len {
             let t = self.tree.at(l, i);
             self.ty(t);
+        }
+    }
+
+    /// The types a device's (or a device type's) registers name.
+    fn device_regs(var self, regs: ast.List) {
+        for i in 0..regs.len {
+            let r = self.tree.regs[self.tree.at(regs, i)];
+            for k in 0..r.modes.len {
+                let md = self.tree.reg_modes[self.tree.at(r.modes, k)];
+                self.opt_ty(md.ty);
+            }
+            for k in 0..r.fields.len {
+                let fd = self.tree.reg_fields[self.tree.at(r.fields, k)];
+                self.opt_ty(fd.ty);
+            }
         }
     }
 

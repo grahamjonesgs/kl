@@ -40,7 +40,7 @@
 //! check_patterns (patterns, `match`); check_traits (bounds, `where`, qualified paths,
 //! trait functions as values); check_infer (generic calls, type arguments, admissions,
 //! settling); check_machine (device registers, atomics, `wait until`,
-//! `critical`, handlers); check_ready (`wait REG`). The quick fixes have no part of their own: each sits with its
+//! `critical`, handlers); check_ready (`wait REG`); check_devtype (values of a `device type`). The quick fixes have no part of their own: each sits with its
 //! error.
 //!
 //! Relies on: names.kl, collect.kl, traits.kl, types.kl, hir.kl, ast.kl, diag.kl, cover.kl,
@@ -117,6 +117,7 @@ part check_traits;
 part check_infer;
 part check_machine;
 part check_ready;
+part check_devtype;
 
 /// What declared a local (for messages).
 pub enum LocalKind {
@@ -385,6 +386,8 @@ pub struct Ck {
     /// The place an assignment writes is a field: a union's is written,
     /// not read (milestone Q2).
     union_store: bool,
+    /// check_devtype.kl: the device value of the register access being checked.
+    dev: DevBase,
     /// The place the assignment being checked writes, or -1: the help for a private field on the way
     /// to it (`getter_help`).
     written_place: i64,
@@ -1166,6 +1169,7 @@ fn new_ck(g: Names, diags: Diags, src: diag.Source, regions: [dyn]FnRegions) -> 
         take_arg: false,
         let_written: false,
         union_store: false,
+        dev: DevBase { local: -1, init: -1 },
         written_place: -1,
         adapter_spans: [],
         adapter_ops: [],

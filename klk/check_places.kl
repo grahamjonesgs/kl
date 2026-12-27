@@ -754,6 +754,9 @@ impl Ck {
 
     /// Is `e` a path `Dev.reg...` rooted in a device's name (not a local)?
     fn device_path(self, e: i64) -> bool {
+        if self.dev_place(e) {
+            return true;
+        }
         match self.ast_kind(e) {
             ast.ExprKind.Field(b, _) => self.device_path(b),
             ast.ExprKind.Name(n) => {
@@ -1579,6 +1582,10 @@ impl Ck {
         }
         if let Some(x) = self.type_base(base, field, expected, span) {
             return x;
+        }
+        if self.dev_reg_of(base, field.name) {
+            let f = self.mo.reg_value;
+            return f(self, base, field, span);
         }
         if let ast.ExprKind.Field(_, _) = self.ast_kind(base) {
             if self.device_path(base) {

@@ -1475,6 +1475,9 @@ fn pr_reg(o: *String, c: PrCtx, a: hir.RegAccess) {
     if a.unchecked {
         append(o, " unchecked");
     }
+    if a.base >= 0 {
+        append(o, " base ", a.base);
+    }
 }
 
 /// `RegWait`: the register, the old value or `-`, and `within SCALE T

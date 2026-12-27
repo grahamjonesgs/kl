@@ -1,0 +1,91 @@
+// Device types and the forms of the ready check: a kept condition, `match` and a status read again hold for the device they are of;
+// a register without a rule, or with another one, at the same address uses up a check.
+device type Ser {
+    reg tx     : W u8 @ 0x00 when !status.busy;
+    reg status : R u8 @ 0x10 { busy: bit 0 }
+}
+
+device U1: Ser at 0xF0A0_0000;
+device U2: Ser at 0xF0B0_0000;
+
+device Raw at 0xF0A0_0000 {
+    reg tx : W u8 @ 0x00;
+}
+
+device Two at 0xF0A0_0000 {
+    reg tx : W u8 @ 0x00 when !st.a;
+    reg st : R u8 @ 0x20 { a: bit 0 }
+}
+
+fn kept_other(p: Ser, q: Ser) { let free = !p.status.busy; if free { q.tx = 1; } }
+
+fn kept_changed(a: Ser, b: Ser) { var p = a; let free = !p.status.busy; p = b; if free { p.tx = 1; } }
+
+fn kept_loop(a: [2]Ser) { var free = false; for p in a { if free { p.tx = 1; } free = !p.status.busy; } }
+
+fn kept_used(p: Ser, q: Ser) { let free = !p.status.busy; q.tx.unchecked(1); if free { p.tx = 1; } }
+
+fn match_other(p: Ser, q: Ser) { match p.status.busy { false => q.tx = 1, true => {} } }
+
+fn match_twice(p: Ser) { match p.status.busy { false => { p.tx = 1; p.tx = 2; } true => {} } }
+
+fn raw(p: Ser) { wait until !p.status.busy; Raw.tx = 1; p.tx = 1; }
+
+fn raw2(p: Ser) { wait until !U1.status.busy; Raw.tx = 1; U1.tx = 1; }
+
+fn rawval(p: Ser) { wait until !Two.st.a; p.tx.unchecked(1); Two.tx = 1; }
+
+fn tworules(p: Ser) { wait until !Two.st.a; U1.tx.unchecked(1); Two.tx = 1; }
+
+fn reassign_val(p: Ser, q: Ser) { var s = p.status; while s & 1 != 0 { s = p.status; } q.tx = 1; }
+
+fn kept_ok(p: Ser) { let free = !p.status.busy; if free { p.tx = 1; } }
+
+fn match_ok(p: Ser) { match p.status.busy { false => p.tx = 1, true => {} } }
+
+fn poll_ok(p: Ser) { var s = p.status; while s & 1 != 0 { s = p.status; } p.tx = 1; }
+
+fn shift_eq_ok(p: Ser) { if (p.status >> 0) & 1 == 0 { p.tx = 1; } if p.status.busy == false { p.tx = 1; } }
+
+fn other_dev_ok(p: Ser) { wait until !U1.status.busy; U2.tx.unchecked(1); U1.tx = 1; }
+
+fn main() {
+    kept_other(U1, U2);
+    kept_changed(U1, U2);
+    kept_loop([U1, U2]);
+    kept_used(U1, U2);
+    match_other(U1, U2);
+    match_twice(U1);
+    raw(U1);
+    raw2(U1);
+    rawval(U1);
+    tworules(U1);
+    reassign_val(U1, U2);
+    kept_ok(U1);
+    match_ok(U1);
+    poll_ok(U1);
+    shift_eq_ok(U1);
+    other_dev_ok(U1);
+}
+// error: device_type_ways.kl:20:70: error: `Ser.tx` can be written only when `!status.busy`, and what was checked may be another device
+// error: device_type_ways.kl:20:63: note: checked here; klc knows a device by the variable it is in
+// error: device_type_ways.kl:22:90: error: `Ser.tx` can be written only when `!status.busy`, and that is checked on only some of the ways here
+// error: device_type_ways.kl:22:58: note: checked here
+// error: device_type_ways.kl:24:68: error: `Ser.tx` can be written only when `!status.busy`, and klc can't tell that this has been checked here
+// error: device_type_ways.kl:26:88: error: `Ser.tx` can be written only when `!status.busy`, and what was checked may be old
+// error: device_type_ways.kl:26:81: note: this looks at a copy, and the device may have been used since that was read
+// error: device_type_ways.kl:28:65: error: `Ser.tx` can be written only when `!status.busy`, and what was checked may be another device
+// error: device_type_ways.kl:28:40: note: checked here; klc knows a device by the variable it is in
+// error: device_type_ways.kl:30:69: error: `Ser.tx` can be written only when `!status.busy`, and that check is used up
+// error: device_type_ways.kl:30:59: note: this write of `Ser.tx` used it up
+// error: device_type_ways.kl:32:57: error: `Ser.tx` can be written only when `!status.busy`, and that check is used up
+// error: device_type_ways.kl:32:45: note: this write of `Raw.tx` used it up
+// error: device_type_ways.kl:34:59: error: `U1.tx` can be written only when `!status.busy`, and that check is used up
+// error: device_type_ways.kl:34:47: note: this write of `Raw.tx` used it up
+// error: device_type_ways.kl:36:62: error: `Two.tx` can be written only when `!st.a`, and that check is used up
+// error: device_type_ways.kl:36:43: note: this write of `Ser.tx` used it up
+// error: device_type_ways.kl:38:65: error: `Two.tx` can be written only when `!st.a`, and that check is used up
+// error: device_type_ways.kl:38:45: note: this write of `U1.tx` used it up
+// error: device_type_ways.kl:40:88: error: `Ser.tx` can be written only when `!status.busy`, and what was checked may be another device
+// error: device_type_ways.kl:40:59: note: checked here; klc knows a device by the variable it is in
+// error: 11 errors found

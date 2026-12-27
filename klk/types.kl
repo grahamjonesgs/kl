@@ -381,6 +381,9 @@ pub struct StructDef {
     /// is off (names.kl `Names.closed_fields`).
     pub pubs: [dyn]bool,
     pub module: i64,
+    /// `device type`: its registers' `DeviceDef` in `Names.devices` (known after
+    /// `collect_devices`), -1 for any other struct.
+    pub device: i64,
 }
 
 impl StructDef {
@@ -402,6 +405,7 @@ impl StructDef {
             views: false,
             pubs: [],
             module: -1,
+            device: -1,
         }
     }
 

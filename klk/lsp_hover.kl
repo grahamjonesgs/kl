@@ -460,6 +460,12 @@ fn describe_struct(a: *Analysis, id: i64) -> String {
         return [];
     }
     let st = lsp_base.end(a).structs[id].clone();
+    if st.device >= 0 && st.device < a.index.devices.len {
+        let doc = if id < a.index.struct_spans.len { doc_comment(a, a.index.struct_spans[id]) } else { format("") };
+        var out = md_code(format("device type ", st.name)[..]);
+        append(&out, reg_table(a, a.index.devices[st.device].regs[..], "offset"));
+        return with_doc(out, doc[..]);
+    }
     let (has_two, td) = two_parts(a, st.name[..]);
     // Milestone Q2: bitfields with their width, the unnamed ones too.
     var fields: [dyn]String = [];
@@ -623,13 +629,20 @@ fn describe_device(a: *Analysis, id: i64) -> String {
         Some(b) => format(" at 0x", device.hex_upper(b)),
         None => format(""),
     };
-    var out = md_code(format("device ", d.name, at)[..]);
-    append(&out, "\n\n| register | access | address |\n|---|---|---|\n");
-    for r in d.regs.iter() {
-        if *r < 0 || *r >= a.index.regs.len {
+    let of = if d.ty >= 0 { format(": ", lsp_base.end(a).structs[d.ty].name) } else { format("") };
+    var out = md_code(format("device ", d.name, of, at)[..]);
+    append(&out, reg_table(a, d.regs[..], "address"));
+    out
+}
+
+/// The table of registers `regs`; `where_` heads the column of their addresses or offsets.
+fn reg_table(a: *const Analysis, regs: []const i64, where_: str) -> String {
+    var out = format("\n\n| register | access | ", where_, " |\n|---|---|---|\n");
+    for r in regs {
+        if r < 0 || r >= a.index.regs.len {
             continue;
         }
-        let rd = &a.index.regs[*r];
+        let rd = &a.index.regs[r];
         append(&out, "| `", rd.name, "` | `", lsp_common.reg_modes(rd), "` | 0x", hex(rd.addr), " |\n");
     }
     out
@@ -641,7 +654,7 @@ fn describe_reg(a: *Analysis, r: i64) -> String {
     }
     let rd = a.index.regs[r].clone();
     var out = md_code(format("reg ", rd.full_name, " : ", lsp_common.reg_modes(&rd))[..]);
-    append(&out, "\n\nat 0x", hex(rd.addr));
+    append(&out, if rd.of_type >= 0 { "\n\nat the device's address + 0x" } else { "\n\nat 0x" }, hex(rd.addr));
     if rd.readable && rd.writable {
         append(&out, "; read: ", lsp_common.side(rd.read), "; write: ", lsp_common.side(rd.write));
     } else if rd.readable {

@@ -1,0 +1,119 @@
+// The ready check with device types (DT2, DT3): a look at one device says nothing of another, and an access through any
+// value of the type, or of a device at the same address, uses it up.
+device type Port {
+    reg data   : W u8 @ 0x00 when !status.busy;
+    reg status : R u8 @ 0x10 { busy: bit 0, }
+    reg len    : W u8 @ 0x20 when !status.busy keeps;
+}
+
+device P0: Port at 0xF001_0000;
+device P1: Port at 0xF005_0000;
+
+// The second one's registers again.
+device Raw at 0xF005_0000 {
+    reg data   : W u8 @ 0x00 when !status.busy;
+    reg status : R u8 @ 0x10 { busy: bit 0, }
+}
+
+let ALL: [2]Port = [P0, P1];
+
+impl Port {
+    fn put(self, b: u8) {
+        self.data.unchecked(b);
+    }
+}
+
+fn never(p: Port) {
+    p.data = 1;
+}
+
+fn other(p: Port, q: Port) {
+    wait until !p.status.busy;
+    q.data = 1;
+}
+
+fn by_other(p: Port, q: Port) {
+    wait until !p.status.busy;
+    q.data.unchecked(1);
+    p.data = 1;
+}
+
+fn by_raw(p: Port) {
+    wait until !p.status.busy;
+    wait Raw.data = 1;
+    p.data = 1;
+}
+
+fn raw_by_value(p: Port) {
+    wait until !Raw.status.busy;
+    p.data.unchecked(1);
+    Raw.data = 1;
+}
+
+fn by_method(p: Port) {
+    wait until !p.status.busy;
+    p.put(1);
+    p.data = 1;
+}
+
+fn by_print(p: Port) {
+    wait until !p.status.busy;
+    print("x");
+    p.data = 1;
+}
+
+fn set_again(p: Port, q: Port) {
+    var r = p;
+    wait until !r.status.busy;
+    r = q;
+    r.data = 1;
+}
+
+fn copy(p: Port, q: Port) {
+    let s = q.status;
+    if s & 1 == 0 {
+        p.data = 1;
+    }
+}
+
+fn next_turn() {
+    for p in ALL {
+        p.len = 1;
+        wait until !p.status.busy;
+    }
+}
+
+fn next_match(o: Option<Port>) {
+    for _ in 0..2 {
+        if let Some(p) = o {
+            p.len = 1;
+            wait until !p.status.busy;
+        }
+    }
+}
+
+fn main() {
+    never(P0);
+    other(P0, P1);
+    by_other(P0, P1);
+    by_raw(P0);
+    raw_by_value(P1);
+    by_method(P0);
+    by_print(P0);
+    set_again(P0, P1);
+    copy(P0, P1);
+    next_turn();
+    next_match(Some(P0));
+}
+// error: device_type_ready.kl:27:5: error: `Port.data` can be written only when `!status.busy`, and klc can't tell that this has been checked here
+// error: device_type_ready.kl:32:5: error: `Port.data` can be written only when `!status.busy`, and what was checked may be another device
+// error: device_type_ready.kl:38:5: error: `Port.data` can be written only when `!status.busy`, and that check is used up
+// error: device_type_ready.kl:44:5: error: `Port.data` can be written only when `!status.busy`, and that check is used up
+// error: device_type_ready.kl:50:5: error: `Raw.data` can be written only when `!status.busy`, and that check is used up
+// error: device_type_ready.kl:56:5: error: `Port.data` can be written only when `!status.busy`, and that check is used up
+// error: device_type_ready.kl:62:5: error: `Port.data` can be written only when `!status.busy`, and that check is used up
+// error: device_type_ready.kl:69:5: error: `Port.data` can be written only when `!status.busy`, and what was checked may be another device
+// error: device_type_ready.kl:75:9: error: `Port.data` can be written only when `!status.busy`, and what was checked may be another device
+// error: device_type_ready.kl:81:9: error: `Port.len` can be written only when `!status.busy`, and klc can't tell that this has been checked here
+// error: device_type_ready.kl:89:13: error: `Port.len` can be written only when `!status.busy`, and klc can't tell that this has been checked here
+// error: 11 errors found

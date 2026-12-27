@@ -26947,6 +26947,41 @@ DT1's compiler against DT2's: 4,144 files (examples, tests, lib, the guide's pro
   over (their own device over the UART's address, without a rule).
 - **IR**: no other program's changes, but for users of lib/uart.kl (`try_getc`). No message changes.
 
+### 167.5 DT3: device types (2026-12-27)
+
+#### 167.5.1 What there is
+
+```
+device type Led { reg color : RW u12 @ 0x00 linux { r: bits 11..8, g: bits 7..4, b: bits 3..0 } }
+device Left: Led at 0xF002_0000;
+fn red(p: Led) { p.color = 0xF00; }
+```
+
+- A value is the 8-byte address, `Copy`, `==`; it comes only from a declared device. Methods, `pub`, generic
+  functions, arrays, structs and globals as for a struct, which it is inside (`StructDecl.device`, one field that can't be named).
+- `Left.color` is an access as of any declared device: `Left` has its own copy of the type's registers at its address.
+- Not there: `shadowed` in a type, interrupts of a type (a device has its own: `device D: T at A { interrupt ..; }`), an instance's
+  name when it is printed, `mock` arguments through a value.
+
+#### 167.5.2 How
+
+- An access through a value, `p.color`, is `{ let dev = p; access }`: `RegAccess.base` names the hidden local
+  (check_devtype.kl). So captures, moves and the analyses see `p` in ordinary code. lower.kl takes the address from that local
+  (`reg_addr`); a closure's body renumbers it with its other locals.
+- The checker asks whether a place is a device without checking it (`peek_dev`), and only in a program that declares a device
+  type.
+- The ready check: a type's rule is one rule, over the type and offsets. A look holds for one device, known by the local it came
+  from (`State.roots`; `self` behind a read-only pointer too). What can't be named so (a field, an element, a local lent for writing) is
+  another device each time. An access ends the checks of every register that may be at the same address: of any value of the
+  type, of each device declared with it, and of any other device there. A variable set again, or in the next turn of a loop, is another device.
+- A register without a rule uses up the rules of all that may be at its address (`Rules.as_`, a list now), and one with a rule those of the
+  others there too.
+- One rule remembers one device at a time: after looking at `p` and then at `q`, only `q` counts.
+
+#### 167.5.3 Existing programs
+
+DT2's compiler against DT3's: 4,149 files, 3 targets. Only the five new tests differ, in messages or IR.
+
 ## 168. TK: cooperative tasks
 
 The design: ~/.cache/kl-hw2/tasks/design.md. Steps: TK1 `wait N ms`, TK2 tasks on x86_64 and bare metal, TK3

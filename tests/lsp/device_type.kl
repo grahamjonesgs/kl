@@ -1,0 +1,23 @@
+// Device types in the language server (DT3): hover, completion, definition, references, rename, outline.
+/// One light.
+device type Led {
+    /// Its three colours.
+    reg color : RW u12 @ 0x00 linux { r: bits 11..8, g: bits 7..4, b: bits 3..0 }
+    reg mode  : RW u8 @ 0x08;
+}
+
+device Left: Led at 0xF002_0000;
+
+impl Led {
+    fn red(self) { self.color.r = 15; }
+}
+
+fn show(led: Led) {
+    led.mode = 1;
+    led.red();
+}
+
+fn main() {
+    show(Left);
+    Left.color = 0;
+}

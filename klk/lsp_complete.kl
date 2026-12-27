@@ -551,7 +551,18 @@ fn members(a: *Analysis, t: i64, pos: i64) -> [dyn]Json {
             let te = lsp_base.end(a);
             if id >= 0 && id < te.structs.len {
                 let st = te.structs[id].clone();
+                // A device type's registers.
+                if st.device >= 0 && st.device < a.index.devices.len {
+                    let regs = a.index.devices[st.device].regs.clone();
+                    for r in regs.iter() {
+                        let rd = &a.index.regs[*r];
+                        out.push(item(rd.name[..], CI_PROPERTY, lsp_common.reg_modes(rd), ""));
+                    }
+                }
                 for k in 0..st.fields.len {
+                    if st.device >= 0 {
+                        break;
+                    }
                     // (Not one private to another module: PF1.)
                     if !lsp_common.field_seen(a, id, k, pos) {
                         continue;
@@ -2034,7 +2045,7 @@ fn complete_member(a: *Analysis, uri: str, pdot: i64, poff: i64, target: str) ->
             }
         }
         for di in 0..a.index.devices.len {
-            if a.index.devices[di].name[..] != root[..] {
+            if a.index.devices[di].name[..] != root[..] || a.index.devices[di].whole_type {
                 continue;
             }
             let regs = a.index.devices[di].regs.clone();
@@ -2043,6 +2054,13 @@ fn complete_member(a: *Analysis, uri: str, pdot: i64, poff: i64, target: str) ->
                 for r in regs.iter() {
                     let rd = &a.index.regs[*r];
                     out.push(item(rd.name[..], CI_PROPERTY, lsp_common.reg_modes(rd), ""));
+                }
+                // Its type's methods.
+                if a.index.devices[di].ty >= 0 {
+                    let ms = lsp_common.type_functions(a, a.index.devices[di].ty * 2, true, pdot);
+                    for j in ms.iter() {
+                        out.push(j.clone());
+                    }
                 }
                 return out;
             }

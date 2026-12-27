@@ -1,0 +1,131 @@
+//! part of check: values of a `device type` (plan §167): their registers, a declared device as a
+//! value.
+//!
+//! A value is a struct of one hidden field, the address. An access `p.color` first keeps `p` in a hidden
+//! local (`let dev = p;`), which the `RegAccess` names (`base`), so the analyses see `p` used once, by
+//! ordinary code, and lowering takes the address from that local.
+
+part of check;
+
+/// The device value of the access being checked: its hidden local and what that is set to; -1, -1
+/// for a device declared by name.
+struct DevBase {
+    local: i64,
+    init: i64,
+}
+
+impl Ck {
+    /// The device type (a struct id) of the place `e`, found without checking it (nothing is reported);
+    /// -1 for anything else.
+    fn peek_dev(self, e: i64) -> i64 {
+        // (Most programs have no device type.)
+        if self.g.dev_structs.len == 0 {
+            return -1;
+        }
+        match self.g.tys.ty(self.peek_ty(e)) {
+            Type.Struct(s) if self.g.tys.structs[s].device >= 0 => s,
+            _ => -1,
+        }
+    }
+
+    /// The type of a place made of names, fields, elements and `*`, through views; ERROR if not known.
+    fn peek_ty(self, e: i64) -> i64 {
+        let t = match self.ast_kind(e) {
+            ast.ExprKind.Name(n) => {
+                if let Some(l) = self.lookup(n) {
+                    self.f.locals[l].ty
+                } else {
+                    let k = self.g.mods.key(&self.g.sy, self.text(n), self.ast_span(e).lo as i64);
+                    match self.g.sy.find(k[..]) {
+                        Some(ks) => match self.g.global_ids.get(&ks) {
+                            Some(g) => self.g.globals[*g].ty.unwrap_or(types.ERROR),
+                            None => types.ERROR,
+                        },
+                        None => types.ERROR,
+                    }
+                }
+            }
+            ast.ExprKind.Field(b, f) => match self.g.tys.ty(self.peek_ty(b)) {
+                Type.Struct(s) => {
+                    let k = names.field_named(&self.g.tys, s, self.text(f.name));
+                    if k >= 0 { self.g.tys.structs[s].fields[k].ty } else { types.ERROR }
+                }
+                _ => types.ERROR,
+            },
+            ast.ExprKind.Index(b, _) => match self.g.tys.ty(self.peek_ty(b)) {
+                Type.Array(t, _) => t,
+                Type.Slice(t, _) => t,
+                Type.Dyn(t) => t,
+                _ => types.ERROR,
+            },
+            ast.ExprKind.Deref(b) => self.peek_ty(b),
+            _ => types.ERROR,
+        };
+        match self.g.tys.ty(t) {
+            Type.Ptr(_, View.Raw) => types.ERROR,
+            Type.Ptr(x, _) => x,
+            _ => t,
+        }
+    }
+
+    /// Is `p.name` asked of a device value `p`, and not one of its type's methods?
+    fn dev_reg_of(self, p: i64, name: i64) -> bool {
+        let s = self.peek_dev(p);
+        let k = hir.IdPair { a: s * 2, b: name };
+        s >= 0 && self.g.methods.get(&k).is_none()
+    }
+
+    /// Is `e` `p.reg` or `p.reg.field`, `p` a value of a device type? (Its methods aren't.)
+    fn dev_place(self, e: i64) -> bool {
+        if self.g.dev_structs.len == 0 {
+            return false;
+        }
+        let ast.ExprKind.Field(b, f) = self.ast_kind(e) else { return false };
+        let s = self.peek_dev(b);
+        if s >= 0 {
+            return self.dev_reg_of(b, f.name);
+        }
+        let ast.ExprKind.Field(p, _) = self.ast_kind(b) else { return false };
+        self.peek_dev(p) >= 0
+    }
+
+    /// The device type value `p` of a register path is checked and kept for its accesses.
+    fn dev_bind(var self, p: i64) {
+        let span = self.ast_span(p);
+        var x = self.expr(p, None);
+        x = self.auto_deref(x);
+        self.dev.local = self.declare_hidden("dev", self.ty_of(x), false, span);
+        self.dev.init = x;
+    }
+
+    /// Starts an access: what is being checked around it is put by.
+    fn dev_enter(var self) -> DevBase {
+        let outer = self.dev;
+        self.dev = DevBase { local: -1, init: -1 };
+        outer
+    }
+
+    /// Ends it: `x`, after `let dev = p;` if it is a device value's.
+    fn dev_leave(var self, outer: DevBase, x: i64) -> i64 {
+        let d = self.dev;
+        self.dev = outer;
+        if x < 0 || d.local < 0 {
+            return x;
+        }
+        let span = self.hir.exprs[x].span;
+        let ty = self.ty_of(x);
+        let s = self.hir.stmt(hir.Stmt.Let(d.local, d.init));
+        let sl = self.hir.list([s][..]);
+        let blk = self.hir.block(sl, Some(x), ty);
+        self.mk(hir.ExprKind.Block(blk), ty, span)
+    }
+
+    /// The declared device `d` (`device Left: Led at A;`) as a value.
+    fn dev_const(var self, d: i64, span: Span) -> i64 {
+        let ty = self.g.tys.mk(Type.Struct(self.g.devices[d].ty));
+        let a = self.mk(hir.ExprKind.Int(self.g.devices[d].base), self.g.tys.int(types.IntTy.U64), span);
+        let nl = self.hir.list([0][..]);
+        let vl = self.hir.list([a][..]);
+        self.mk(hir.ExprKind.StructLit(nl, vl), ty, span)
+    }
+}

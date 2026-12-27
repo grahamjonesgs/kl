@@ -233,6 +233,42 @@ impl<'a> Ctx<'a> {
         }
     }
 
+    /// The symbols of a device's registers.
+    fn reg_symbols(self, list: ast.List) -> [dyn]Json {
+        var regs: [dyn]Json = [];
+        for i in 0..list.len {
+            let r = self.tree.regs[self.tree.at(list, i)];
+            var fs: [dyn]Json = [];
+            var last = match r.when {
+                Some(w) => w.span,
+                None => r.offset.span,
+            };
+            for j in 0..r.fields.len {
+                let f = self.tree.reg_fields[self.tree.at(r.fields, j)];
+                fs.push(self.symbol(self.name(f.name), [], SYM_FIELD, f.span, f.name.span, []));
+                last = f.span;
+            }
+            let rend = last.to(r.offset.span);
+            var modes: String = [];
+            for j in 0..r.modes.len {
+                let md = self.tree.reg_modes[self.tree.at(r.modes, j)];
+                if j > 0 {
+                    append(&modes, ", ");
+                }
+                append(&modes, match md.mode {
+                    ast.Mode.R => "R",
+                    ast.Mode.W => "W",
+                    ast.Mode.RW => "RW",
+                });
+                if let Some(t) = md.ty {
+                    append(&modes, " ", self.type_text(t));
+                }
+            }
+            regs.push(self.symbol(self.name(r.name), modes, SYM_PROPERTY, rend, r.name.span, fs));
+        }
+        regs
+    }
+
     /// An item's whole span (decision 7): from its first token (its attributes, then the words
     /// before its name) to its end, the `}` closing its first `{` (`braces`: not a variable's,
     /// whose initializer may be a block) or the first `;`, outside brackets. `at` is a position in
@@ -442,6 +478,11 @@ impl<'a> Ctx<'a> {
                 if !self.in_main(sd.name.span.lo) {
                     return;
                 }
+                if sd.device >= 0 {
+                    let regs = self.reg_symbols(self.tree.dev_types[sd.device].regs);
+                    out.push(self.symbol(self.name(sd.name), format("device type"), SYM_STRUCT, self.full(sd.name.span, true), sd.name.span, regs));
+                    return;
+                }
                 var ch: [dyn]Json = [];
                 for i in 0..sd.fields.len {
                     let f = self.tree.fields[self.tree.at(sd.fields, i)];
@@ -468,37 +509,7 @@ impl<'a> Ctx<'a> {
                 if !self.in_main(dd.name.span.lo) {
                     return;
                 }
-                var regs: [dyn]Json = [];
-                for i in 0..dd.regs.len {
-                    let r = self.tree.regs[self.tree.at(dd.regs, i)];
-                    var fs: [dyn]Json = [];
-                    var last = match r.when {
-                        Some(w) => w.span,
-                        None => r.offset.span,
-                    };
-                    for j in 0..r.fields.len {
-                        let f = self.tree.reg_fields[self.tree.at(r.fields, j)];
-                        fs.push(self.symbol(self.name(f.name), [], SYM_FIELD, f.span, f.name.span, []));
-                        last = f.span;
-                    }
-                    let rend = last.to(r.offset.span);
-                    var modes: String = [];
-                    for j in 0..r.modes.len {
-                        let md = self.tree.reg_modes[self.tree.at(r.modes, j)];
-                        if j > 0 {
-                            append(&modes, ", ");
-                        }
-                        append(&modes, match md.mode {
-                            ast.Mode.R => "R",
-                            ast.Mode.W => "W",
-                            ast.Mode.RW => "RW",
-                        });
-                        if let Some(t) = md.ty {
-                            append(&modes, " ", self.type_text(t));
-                        }
-                    }
-                    regs.push(self.symbol(self.name(r.name), modes, SYM_PROPERTY, rend, r.name.span, fs));
-                }
+                let regs = self.reg_symbols(dd.regs);
                 var hex: String = [];
                 upper_hex(&hex, dd.base.v);
                 out.push(self.symbol(self.name(dd.name), format("device at 0x", hex), SYM_MODULE, self.full(dd.name.span, true), dd.name.span, regs));

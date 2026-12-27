@@ -435,6 +435,9 @@ impl Pw {
         if a.unchecked {
             append(o, " unchecked");
         }
+        if a.base >= 0 {
+            append(o, " base ", a.base);
+        }
     }
 
     fn expr(self, o: *String, e: i64) {
