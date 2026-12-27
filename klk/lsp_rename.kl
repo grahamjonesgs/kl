@@ -3597,6 +3597,8 @@ fn rename_in(sv: *Server, p: *const Json) -> Result<Json, String> {
     }
     let rn = format("renaming ", what, " to `", shown_new, "`");
     var all: [dyn]Edit = [];
+    // (The devices whose names the edits may stand by, `device_elsewhere`.)
+    var devs: [dyn]String = [];
     for i in first..an.len {
         var spans: [dyn]Span = [];
         var kind = 0;
@@ -3633,6 +3635,7 @@ fn rename_in(sv: *Server, p: *const Json) -> Result<Json, String> {
                     }
                 }
                 spans = occurrences(&an[i], &d, t.name[..]);
+                devices_of(&an[i], &d, &devs);
                 clash(&an[i], &d, new[..], spans[..])?;
                 kind = def_kind(&d);
             }
@@ -3671,7 +3674,7 @@ fn rename_in(sv: *Server, p: *const Json) -> Result<Json, String> {
     if let What.Def(d) = *tw {
         if is_device(d) {
             if let Some(decl) = decl_path(&an[rf], tw) {
-                device_elsewhere(sv, decl[..], all[..], t.name[..], device_of(&an[rf], d)[..])?;
+                device_elsewhere(sv, decl[..], all[..], t.name[..], devs[..])?;
             }
         }
     }

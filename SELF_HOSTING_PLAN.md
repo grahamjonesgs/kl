@@ -27418,3 +27418,14 @@ what it did, or for devices give the same IR), and the extension's end-to-end te
 - **Names of files (F6, F7).** A name that differs in case alone, on a disk where both are one file, is allowed
   (`case_only`: found, but not listed; not tried on a Mac). Refused: over 255 letters, and where a dangling link is.
 - **The props gate** leaves out only the name after `as` or before a `.`, not every token of that name.
+
+### 170.7 On the hardware-test branch (device types, `when` rules, `mock`)
+
+Branch `edrename-hw`: `edrename` rebased onto `hwtest` c3657092, without its stored results (to be made again there).
+
+- The checker already records what the new syntax names: a rule's registers and fields and a type's (lsp_base.kl
+  `device_uses`), a device as a value, `device D: T`, and `mock.set(D.reg, ..)`, which is a checked call.
+- `device_names`: an `ack` of a device with a type finds the register in its type (`registers_of`).
+- `device_elsewhere`: a register of a `device type` may stand by the name of any device of the type, so a file with a
+  device of its own by one of those names counts (`devices_of`).
+- Tests: rename_mod.rs `device_types`, 21 cases; a renamed project's hardware tests must still pass.

@@ -74,8 +74,26 @@ fn run(i: usize, tag: &str, c: &Case) -> Result<(), String> {
     for (p, t) in c.files {
         write(&base, p, t)?;
     }
-    let device = tag == "device";
+    let device = tag.starts_with("device");
+    let old: String = c.files.iter().find(|f| f.0 == c.at.0 && !c.at.1.is_empty()).map_or(String::new(), |f| {
+        let at = f.1.match_indices(c.at.1).nth(c.at.2).map_or(0, |m| m.0) + c.at.3;
+        let word = |b: u8| b.is_ascii_alphanumeric() || b == b'_';
+        let lo = (0..at).rev().take_while(|&i| word(f.1.as_bytes()[i])).last().unwrap_or(at);
+        f.1[lo..].chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '_').collect()
+    });
+    let old = old.as_str();
     let programs: Vec<&str> = c.files.iter().filter(|f| f.1.contains("fn main")).map(|f| f.0).collect();
+    // (A device's program: its IR; its tests, if it can be built alone, must pass.)
+    let tests: Vec<&str> = c.files.iter().filter(|f| device && f.1.contains("test fn") && (f.1.contains("device ") || f.1.contains("use dev;") || f.1.contains("use leds;"))).map(|f| f.0).collect();
+    let tested = || -> Result<(), String> {
+        for p in &tests {
+            let o = Command::new(KLC).arg("test").arg(p).current_dir(&base).output().expect("can't run klc");
+            if !o.status.success() {
+                return Err(format!("klc test {p}: {}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr)));
+            }
+        }
+        Ok(())
+    };
     let look = |p: &str| if device { ir(&base, p) } else { output(&base, p) };
     let root = format!("file://{}", base.display());
     let mut s = Session::start();
@@ -129,6 +147,7 @@ fn run(i: usize, tag: &str, c: &Case) -> Result<(), String> {
             (_, Ok(j)) => return Err(format!("answered {j}\n{said}")),
             (_, Err(e)) => return Err(format!("refused: {e}")),
         };
+        tested()?;
         let before: Vec<String> = programs.iter().map(|p| look(p)).collect();
         for (p, t) in c.files {
             write(&base, p, &changed(&changes, &format!("{root}/{p}"), t))?;
@@ -145,12 +164,13 @@ fn run(i: usize, tag: &str, c: &Case) -> Result<(), String> {
                 Some((a, b)) if a == *p => b,
                 _ => p,
             };
-            let now = look(p);
+            // (A type's, a method's or a module's name is in the IR: the new one is as long.)
+            let now = if tag == "device-types" { look(p).replace(c.new, old) } else { look(p) };
             if if mended { !now.starts_with("Some(0)") } else { now != was } {
                 return Err(format!("{p} gives\n{now}\nnot\n{was}"));
             }
         }
-        Ok(())
+        tested()
     })();
     let _ = s.child.kill();
     let _ = s.child.wait();
@@ -302,7 +322,7 @@ pub fn devices() -> Result<(), String> {
     // A test, not a program, with a Lamp of its own: beside, in another folder, and what may be one.
     const LIB: (&str, &str) = ("lib.kl", "pub fn high() -> bool {\n    Lamp.level > 3\n}\n");
     const USER: (&str, &str) = ("main.kl", "use dev;\nuse lib;\n\nfn main() {\n    print(lib.high());\n}\n");
-    const TEST: &str = "use lib;\n\ndevice Lamp at 0xF00B0000 {\n    reg level : RW u32 @ 0x0;\n    reg glow : RW u32 @ 0x4;\n}\n\ndevice Light at 0xF00C0000 {\n    reg level : RW u32 @ 0x0;\n}\n\ntest fn t() {\n    Lamp.level = 9;\n    assert_eq(lib.high(), true);\n}\n";
+    const TEST: &str = "use lib;\n\ndevice Lamp at 0xF00B0000 {\n    reg level : RW u32 @ 0x0;\n    reg glow : RW u32 @ 0x8;\n}\n\ndevice Light at 0xF00C0000 {\n    reg level : RW u32 @ 0x0;\n}\n\ntest fn t() {\n    Lamp.level = 9;\n    assert_eq(lib.high(), true);\n}\n";
     const TESTED: Files = &[("dev.kl", DEV), LIB, USER, ("lib_test.kl", TEST)];
     const TESTED_FAR: Files = &[("dev.kl", DEV), LIB, USER, ("t/m.kl", "use super.lib;\n\ndevice Lamp at 0xF00B0000 {\n    reg level : RW u32 @ 0x0;\n}\n\ntest fn t() {\n    assert_eq(lib.high(), false);\n}\n")];
     const TESTED_BY_USE: Files = &[("dev.kl", DEV), LIB, USER, ("dev2.kl", "device Lamp at 0xF00B0000 {\n    reg level : RW u32 @ 0x0;\n}\n"), ("lib_test.kl", "use lib;\nuse dev2;\n\ntest fn t() {\n    assert_eq(lib.high(), false);\n}\n")];
@@ -350,6 +370,51 @@ pub fn devices() -> Result<(), String> {
         Case { what: "a local that would hide it", files: D, at: at("dev.kl", "Lamp", 0), new: "light", want: Refused("the local variable `light` (declared at main.kl:17:9) would hide it") },
         Case { what: "a module's name", files: D, at: at("dev.kl", "Lamp", 0), new: "lib", want: Refused("`lib` already names the module `lib`") },
         Case { what: "another program's device of the name", files: TWO, at: at("dev.kl", "Lamp", 0), new: "Light", want: Refused("lib.kl names it, and is used by other.kl too, which doesn't use dev.kl") },
+    ])
+}
+
+/// Device types and their devices, `when` rules, and the registers a hardware test names (`mock.set`).
+pub fn device_types() -> Result<(), String> {
+    const LEDS: &str = "/// One light.\npub device type Led {\n    reg color : RW u12 @ 0x00 { r: bits 11..8, g: bits 7..4, b: bits 3..0 }\n    reg mode  : RW u8 @ 0x08;\n}\n\ndevice Left: Led at 0xF009_0000 {\n    interrupt done = 1 ack Left.mode = 2;\n}\ndevice Right: Led at 0xF009_0010;\n\nimpl Led {\n    pub fn red(self) {\n        self.color.r = 15;\n        self.mode = 1;\n    }\n}\n";
+    const D: Files = &[
+        ("leds.kl", LEDS),
+        ("port.kl", "device Port at 0xF0A0_0000 {\n    reg tx     : W u8 @ 0x00 when !status.busy;\n    reg rx     : R u8 @ 0x08 consuming when !status.empty;\n    reg size   : RW u16 @ 0x10 when run & 1 == 0 keeps;\n    reg run    : RW u32 @ 0x18 when !status.busy || run == 0;\n    reg status : R u8 @ 0x20 { busy: bit 0, empty: bit 1 }\n}\n\npub fn send(c: u8) {\n    wait Port.tx = c;\n    let _ = wait Port.rx within 5 ms else { 0 };\n    wait until !Port.status.busy;\n}\n"),
+        ("main.kl", "use leds;\nuse leds.{Led};\nuse port;\n\nstruct Two { a: Led, b: leds.Led }\n\nfn show(led: Led) {\n    led.color.g = 2;\n    led.red();\n}\n\ninterrupt Left.done {\n}\n\nfn main() {\n    show(Left);\n    Left.color = 0;\n    let t = Two { a: Left, b: Right };\n    t.a.color.b = 1;\n    let all = [Left, Right];\n    for l in all {\n        l.color = 3;\n    }\n    port.send(1);\n}\n"),
+        ("lamp_test.kl", "use mock;\nuse leds;\nuse leds.{Led};\n\nfn prog() {\n    loop {\n        Left.color = 5;\n        wait 1 ms;\n    }\n}\n\ntest fn t() {\n    mock.start(prog);\n    mock.set(Right.color.r, 1);\n    mock.run_for(5 ms);\n    assert_eq(mock.last(Left.color), Some(5));\n    mock.after(2 ms, || mock.set(Right.color, 0));\n}\n"),
+    ];
+    // (lib.kl names a device, `Left`: lib_test.kl's is another, of another type.)
+    const OWN: Files = &[
+        ("leds.kl", LEDS),
+        ("lib.kl", "pub fn dark() -> bool {\n    Left.color == 0\n}\n"),
+        ("main.kl", "use leds;\nuse lib;\n\nfn main() {\n    print(lib.dark());\n}\n"),
+        ("lib_test.kl", "use lib;\n\ndevice type Bulb {\n    reg color : RW u8 @ 0x00;\n    reg shade : RW u8 @ 0x08;\n}\n\ndevice Left: Bulb at 0xF009_0100;\n\ntest fn t() {\n    Left.color = 1;\n    assert(!lib.dark());\n}\n"),
+    ];
+    let at = |f, p, d| (f, p, 0, d);
+    const LED: Changes = &[("leds.kl", &[("Led", "Lam")]), ("main.kl", &[("Led", "Lam")]), ("lamp_test.kl", &[("Led", "Lam")])];
+    const LEFT: Changes = &[("leds.kl", &[("Left", "West")]), ("main.kl", &[("Left", "West")]), ("lamp_test.kl", &[("Left", "West")])];
+    const COLOR: Changes = &[("leds.kl", &[("color", "shade")]), ("main.kl", &[("color", "shade")]), ("lamp_test.kl", &[("color", "shade")])];
+    all("device-types", &[
+        Case { what: "a device type", files: D, at: at("leds.kl", "Led", 0), new: "Lam", want: Done(LED, None) },
+        Case { what: "a device type, from a use", files: D, at: at("main.kl", "Led)", 0), new: "Lam", want: Done(LED, None) },
+        Case { what: "a device of a type", files: D, at: at("leds.kl", "Left", 0), new: "West", want: Done(LEFT, None) },
+        Case { what: "a device as a value", files: D, at: at("main.kl", "Left)", 0), new: "West", want: Done(LEFT, None) },
+        Case { what: "a device a test names", files: D, at: at("lamp_test.kl", "Left", 0), new: "West", want: Done(LEFT, None) },
+        Case { what: "a type's register", files: D, at: at("leds.kl", "color", 0), new: "shade", want: Done(COLOR, None) },
+        Case { what: "a type's register, from a value", files: D, at: at("main.kl", "led.color", 4), new: "shade", want: Done(COLOR, None) },
+        Case { what: "a type's register, from `mock.set`", files: D, at: at("lamp_test.kl", "Right.color", 6), new: "shade", want: Done(COLOR, None) },
+        Case { what: "a type's register an `ack` names", files: D, at: at("leds.kl", "Left.mode", 5), new: "kind", want: Done(&[("leds.kl", &[("mode", "kind")])], None) },
+        Case { what: "a type's method", files: D, at: at("main.kl", "led.red", 4), new: "rud", want: Done(&[("leds.kl", &[("fn red", "fn rud")]), ("main.kl", &[("led.red", "led.rud")])], None) },
+        Case { what: "a type's module", files: D, at: at("main.kl", "leds", 0), new: "lite", want: Done(&[("main.kl", &[("leds", "lite")]), ("lamp_test.kl", &[("leds", "lite")])], Some(("leds.kl", "lite.kl"))) },
+        Case { what: "a register a rule names", files: D, at: at("port.kl", "status", 0), new: "states", want: Done(&[("port.kl", &[("status", "states")])], None) },
+        Case { what: "a field a rule names", files: D, at: at("port.kl", "busy", 0), new: "full", want: Done(&[("port.kl", &[("busy", "full")])], None) },
+        Case { what: "a register, from a rule", files: D, at: at("port.kl", "run & 1", 0), new: "go", want: Done(&[("port.kl", &[("run", "go")])], None) },
+        Case { what: "a device waited for", files: D, at: at("port.kl", "wait Port.tx", 5), new: "Gate", want: Done(&[("port.kl", &[("Port", "Gate")])], None) },
+        Case { what: "a type's register's clash", files: D, at: at("leds.kl", "color", 0), new: "mode", want: Refused("device type `Led` already has a register `mode`") },
+        Case { what: "a register named as a method", files: D, at: at("leds.kl", "color", 0), new: "red", want: Refused("`leds.Led` has a register `red`, so it can't have a method of that name") },
+        Case { what: "a device named as its type", files: D, at: at("leds.kl", "Left", 0), new: "Led", want: Refused("`Led` already names") },
+        Case { what: "a type named as a device", files: D, at: at("leds.kl", "Led", 0), new: "Right", want: Refused("`Right` is a device, and devices are seen in every module") },
+        Case { what: "a type's register, a test's own device", files: OWN, at: at("leds.kl", "color", 0), new: "shade", want: Refused("lib.kl names it, and is used by lib_test.kl too, which doesn't use leds.kl") },
+        Case { what: "a device of a type, a test's own device", files: OWN, at: at("leds.kl", "Left", 0), new: "West", want: Refused("lib.kl names it, and is used by lib_test.kl too, which doesn't use leds.kl") },
     ])
 }
 

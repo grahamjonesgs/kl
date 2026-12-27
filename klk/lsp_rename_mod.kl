@@ -704,7 +704,7 @@ fn device_clash(a: *const Analysis, def: *const Def, new: str, occ: []const Span
                 }
                 for x in d.regs.iter() {
                     if ix.regs[*x].name[..] == new {
-                        return Err(format(pre, ": device `", d.name, "` already has a register `", new, "`"));
+                        return Err(format(pre, ": device ", if d.whole_type { "type " } else { "" }, "`", d.name, "` already has a register `", new, "`"));
                     }
                 }
                 for q in d.irqs.iter() {
@@ -724,22 +724,35 @@ fn device_clash(a: *const Analysis, def: *const Def, new: str, occ: []const Span
     Ok(())
 }
 
-/// The name of the device that the device, register or field `def` is or is in.
-fn device_of(a: *const Analysis, def: *const Def) -> String {
+/// Adds to `out` the names of the devices that the device, register or field `def` is or is in: every
+/// device of its type, for a `device type`'s.
+fn devices_of(a: *const Analysis, def: *const Def, out: *[dyn]String) {
     let ix = &a.index;
     var reg = -1;
+    var only = -1;
     match *def {
-        Def.Device(d) => return ix.devices[d].name.clone(),
+        Def.Device(d) => only = d,
         Def.Reg(r) => reg = r,
         Def.RegField(r, _) => reg = r,
-        _ => return [],
+        _ => return,
     }
-    for d in ix.devices.iter() {
-        if has_n(d.regs[..], reg) {
-            return d.name.clone();
+    for d in 0..ix.devices.len {
+        if d == only || (only < 0 && !ix.devices[d].whole_type && has_n(ix.devices[lsp_common.registers_of(a, d)].regs[..], reg)) {
+            if !in_list_s(out[..], ix.devices[d].name[..]) {
+                out.push(ix.devices[d].name.clone());
+            }
         }
     }
-    []
+}
+
+/// Does `text` declare one of the devices `devs`?
+fn declares_one(text: str, devs: []const String) -> bool {
+    for d in devs.iter() {
+        if declares_device(text, d[..]) {
+            return true;
+        }
+    }
+    false
 }
 
 /// Does `text` declare a device `name`? (Read as text, a comment's too: a yes only refuses.)
@@ -758,14 +771,14 @@ fn declares_device(text: str, name: str) -> bool {
     }
 }
 
-/// A device is seen without a `use`, so a file edited for `dev` (or a register of it), declared in
-/// `decl`, may also be a module of a program or a test that doesn't load `decl`, where the name is
+/// A device is seen without a `use`, so a file edited for one of `devs` (or a register of theirs),
+/// declared in `decl`, may also be a module of a program or a test that doesn't load `decl`, where the name is
 /// another device's: refused, and so is a file that may be one but doesn't parse. (Whatever loads the
 /// file counts, with a `fn main`, `test fn`s or neither: klc can build each.)
-fn device_elsewhere(sv: *Server, decl: str, all: []const Edit, name: str, dev: str) -> Result<(), String> {
+fn device_elsewhere(sv: *Server, decl: str, all: []const Edit, name: str, devs: []const String) -> Result<(), String> {
     let open = sv.open_docs();
     let dk = file_key(decl);
-    let lib = declares_device(libtext.text("board").unwrap_or(""), dev);
+    let lib = declares_one(libtext.text("board").unwrap_or(""), devs);
     let pre = format("can't rename `", name, "`: ");
     var done: [dyn]String = [];
     for e in all.iter() {
@@ -790,13 +803,13 @@ fn device_elsewhere(sv: *Server, decl: str, all: []const Edit, name: str, dev: s
             }
             let of = u.g.reached(i);
             var loads_decl = false;
-            var own = lib || declares_device(n.text[..], dev);
+            var own = lib || declares_one(n.text[..], devs);
             var unsure = -1;
             for j in 0..u.g.nodes.len {
                 if of[j] || j == i {
                     let m = &u.g.nodes[j];
                     loads_decl = loads_decl || m.key == dk;
-                    own = own || declares_device(m.text[..], dev);
+                    own = own || declares_one(m.text[..], devs);
                     if m.read && (m.not_utf8 || !m.parses) {
                         unsure = j;
                     }

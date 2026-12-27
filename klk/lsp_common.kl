@@ -493,7 +493,7 @@ fn device_names(a: *const Analysis) -> [dyn]Use {
                         continue;
                     }
                     out.push(Use { span: k.dev.span, def: Def.Device(d) });
-                    for r in ix.devices[d].regs.iter() {
+                    for r in ix.devices[registers_of(a, d)].regs.iter() {
                         if ix.regs[*r].name[..] == a.sy.text(k.reg.name) {
                             out.push(Use { span: k.reg.span, def: Def.Reg(*r) });
                         }
@@ -504,6 +504,19 @@ fn device_names(a: *const Analysis) -> [dyn]Use {
         }
     }
     out
+}
+
+/// The device whose registers device `d` has: itself, or its `device type`'s.
+pub fn registers_of(a: *const Analysis, d: i64) -> i64 {
+    let ds = a.index.devices[..];
+    if ds[d].ty >= 0 && !ds[d].whole_type {
+        for t in 0..ds.len {
+            if ds[t].whole_type && ds[t].ty == ds[d].ty {
+                return t;
+            }
+        }
+    }
+    d
 }
 
 fn device_named(a: *const Analysis, name: str) -> i64 {
