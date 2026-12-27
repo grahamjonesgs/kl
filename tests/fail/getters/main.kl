@@ -98,9 +98,9 @@ fn main() {
 // error: geo.kl:88:5: note: `f` is declared here, of type fn(i64) -> i64
 // error: = note: `value.f(...)` must mean one thing: a call of the field or of the method
 // error: = help: rename the method
-// error: geo.kl:99:12: error: `geo.Calls` has a field `h` that can be called, so it can't have a method of that name
+// error: geo.kl:99:12: error: `geo.Calls` has a field `h` that points to a function, so it can't have a method of that name
 // error: geo.kl:89:5: note: `h` is declared here, of type box fn(i64) -> i64
-// error: = note: `value.h(...)` must mean one thing: a call of the field or of the method
+// error: = note: a method may have a private field's name only if the field is no function, closure or pointer to one
 // error: = help: rename the method
 // error: geo.kl:103:12: error: `geo.Calls` has a field `b` that can be called, so it can't have a method of that name
 // error: geo.kl:90:5: note: `b` is declared here, of type box dyn Fn(i64) -> i64
@@ -191,7 +191,7 @@ fn main() {
 // error: geo.kl:206:5: note: the field is declared here; its type here is fn() -> i64
 // error: geo.kl:210:8: note: the method is declared here
 // error: = help: to call the field, name it first: `let g = m.of`, then `g(...)`
-// error: = help: to call the type's function, name the type: `Makes.of(...)`
+// error: = help: to call the type's function, name the type: `Makes.<TYPE>.of(...)`
 // error: = help: or rename the field or the method
 // error: geo.kl:281:7: error: `f` is both a method of `geo.Later` and a field that can be called here, so `x.f(...)` would mean two things
 // error: geo.kl:120:5: note: the field is declared here; its type here is fn(i64) -> i64
