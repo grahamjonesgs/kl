@@ -919,6 +919,10 @@ impl Parser {
                 return [];
             }
             let attrs = self.attrs();
+            if attrs.len == 0 {
+                // (Broken, `#[allow(<x)]`: `attrs` has said so.)
+                return [];
+            }
             let at = self.tree.attrs[attrs[0]].span.to(self.tree.attrs[attrs[attrs.len - 1]].span);
             self.push(Diag.error(at, format("an attribute in an `impl` or a trait must come before a function")).note(None, format(ATTR_PLACES)));
             return [];
@@ -7284,6 +7288,7 @@ test fn parse_attributes() {
     assert_eq(Parser.ut_errors_of("#[] fn f() {}\n"), "2..3 expected an attribute's name, found `]`\n");
     assert_eq(Parser.ut_errors_of("#[a = 1] fn f() {}\n"), "6..7 expected a string after `=`, found integer literal\n");
     assert_eq(Parser.ut_errors_of("impl P { #[allow(x)] let K: i64 = 1; }\n"), "9..20 an attribute in an `impl` or a trait must come before a function\n");
+    assert_eq(Parser.ut_errors_of("impl P { #[allow(<x)] let K: i64 = 1; }\n"), "17..18 expected an attribute's argument, found `<`\n");
 }
 
 test fn parse_impl_trait_and_fn_errors() {
