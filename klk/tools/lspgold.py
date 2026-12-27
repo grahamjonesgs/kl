@@ -1005,6 +1005,13 @@ def stress(k, tmp, close_after):
     t.start()
     os.set_blocking(p.stdin.fileno(), False)
     sh6.write_all(p.stdin.fileno(), b''.join(sh6.frame(json.dumps(m).encode()) for m in msgs), deadline)
+    # (A client that reads everything ends the input once it has the outline and both documents'
+    # diagnostics: if it ended it at once, whether the second document is analysed before the end is
+    # seen depended on the machine's load, SELF_HOSTING_PLAN §171.)
+    while close_after == sh6.LIVE_MAX and t.is_alive() and time.time() < deadline and p.poll() is None:
+        if all(x in got for x in [b'"jsonrpc":"2.0","id":2,'] + [b'"method":"textDocument/publishDiagnostics","params":{"uri":"%s"' % u.encode() for u in (uri, uri + '2')]):
+            break
+        time.sleep(0.05)
     try:
         p.stdin.close()
     except OSError:
@@ -1425,6 +1432,10 @@ def jobs_stress(ctx):
         st, got = stress(c.k, jd, n)
         if gold.full():
             return Result([f'status {st}'] + text_lines('read| ', got))
+        if n == sh6.LIVE_MAX:
+            # (The messages, each once and sorted: how many of them the server takes in one batch
+            # decides their order, and whether the first document is published again.)
+            return Result([f'status {st}'] + sorted({f'msg {len(m)} {h(m)}' for m in re.split(rb'Content-Length: \d+\r\n\r\n', got) if m}))
         return Result([f'status {st}', f'read {len(got)} {h(got)}'])
     return ([Job('stress', f'stress close after {n} bytes', lambda c, jd, n=n: one(c, jd, n), 3) for n in (100, 300000, sh6.LIVE_MAX)]
             + [Job('stress', 'stress unread answers', unread_job, 3)]

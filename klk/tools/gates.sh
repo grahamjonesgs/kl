@@ -41,7 +41,8 @@
 #               tests/frozen/sh5-corpus.tar.xz, unpacked into ~/.cache/kl-sh5-corpus)
 #   selfcheck   stages.py selfcheck --klk K --guide DIR (--probes 10 where the corpus is): klc's
 #               debug checks, ported (§75)
-#   props       sh6.py sessions, then sh6.py props --klc K (§75.4)
+#   props       sh6.py sessions, then sh6.py props --klc K (§75.4); then sh6.py onoff on every 10th
+#               program: the server's recorder changes no diagnostic (invariant 15; §171)
 #   applyfix    sh6.py applyfix --klc K: every quick fix the server offers on the
 #               repository's files applied and the file checked again (KF16, §83.2; the known
 #               exceptions in applyfix-known.txt)
@@ -259,8 +260,11 @@ build_info() {
 props() {
     local s=$WORK/sessions
     python3 klk/tools/sh6.py sessions --sessions "$s" --probes "$PROBES" --tmp "$WORK/sh6" || return 2
+    local rc=0
     python3 klk/tools/sh6.py props --klc "$K" --sessions "$s" --tmp "$WORK/sh6" \
-        --every $([ $QUICK = 1 ] && echo 4 || echo 1)
+        --every $([ $QUICK = 1 ] && echo 4 || echo 1) || rc=1
+    python3 klk/tools/sh6.py onoff --klc "$K" --tmp "$WORK/sh6" --every $([ $QUICK = 1 ] && echo 100 || echo 10) || rc=1
+    return $rc
 }
 
 selfcheck() {

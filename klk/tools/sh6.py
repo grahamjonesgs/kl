@@ -2408,6 +2408,12 @@ POS_METHODS = ['textDocument/hover', 'textDocument/definition', 'textDocument/re
                'textDocument/implementation', 'textDocument/prepareRename', 'textDocument/documentHighlight']
 
 
+def leaves_repo(p, text, off):
+    """Does the line of `text` (the file `p`'s) go up past the repository by `super.` before `off`?"""
+    ups = text[text.rfind('\n', 0, off) + 1:off].count('super')
+    return ups > os.path.dirname(os.path.relpath(p, REPO)).count('/') + 1
+
+
 def gen_program(p, seed, per_file=60):
     """The session of one program: requests at every Nth token, renames to
     three kinds of name, broken text, and the state machine's cases."""
@@ -2430,6 +2436,10 @@ def gen_program(p, seed, per_file=60):
     for i in range(0, len(toks), step):
         off, t = toks[i]
         meth = POS_METHODS[(i // step) % len(POS_METHODS)]
+        # (No completion in a `use` path that goes up past the repository: it lists the folders
+        # above the checkout, which are the machine's. SELF_HOSTING_PLAN §171.)
+        if meth.endswith('completion') and leaves_repo(p, text, off + len(t)):
+            meth = 'textDocument/hover'
         extra = {'context': {'includeDeclaration': (i // step) % 2 == 0}} if meth.endswith('references') else None
         # Several requests in one batch, now and then.
         g.at(meth, uri, text, off + rng.randrange(len(t) + 1), extra, batch_end=rng.random() < .7)
