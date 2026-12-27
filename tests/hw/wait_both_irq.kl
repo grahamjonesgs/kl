@@ -1,0 +1,36 @@
+// `wait REG` (DT1) and `wait N ms` (TK1) with a handler, on bare metal: each takes its own time, and a handler sends too.
+use board;
+use cpu;
+
+device Port at 0xF0A0_0000 {
+    reg data   : R u8 @ 0x08 consuming when status.ready;
+    reg status : R u8 @ 0x10 { ready: bit 0 }
+}
+
+shared var ticks: u32 = 0;
+
+every 5 ms {
+    ticks += 1;
+    if ticks == 2 {
+        wait Uart.tx_data = '!';
+    }
+}
+
+fn main() {
+    let start = cpu.cycle();
+    wait Uart.tx_data = 'a';
+    wait 12 ms;
+    let r = wait Port.data within 12 ms else {
+        wait 6 ms;
+        7
+    };
+    let took = (cpu.cycle() - start) / 100_000;
+    wait Uart.tx_data = 'b';
+    wait Uart.tx_data = '\n';
+    print(r, " ", took, " ", ticks, "\n");
+}
+
+// targets: baremetal
+// max-instructions: 20000000
+// out: a!b
+// out: 7 30 6

@@ -1,0 +1,44 @@
+// `wait REG` (DT1) and `wait N ms` (TK1) in one program: each inside the other's block, a register's value as the time, and
+// `wait`, `ms` and `s` as names.
+use board;
+
+device Port at 0xF0A0_0000 {
+    reg tx     : W u8 @ 0x00 when !status.busy;
+    reg rx     : R u8 @ 0x08 consuming when !status.empty;
+    reg status : R u8 @ 0x10 { busy: bit 0, empty: bit 1 }
+    reg pause  : RW u8 @ 0x18;
+}
+
+fn wait(n: i64) -> i64 {
+    n + 1
+}
+
+fn main() {
+    let start = Timer.clock_ms;
+    wait Port.tx = {
+        wait 5 ms;
+        'a'
+    };
+    wait 5 ms;
+    let ms = 3;
+    let got = wait Port.rx within ms ms else {
+        wait ms ms;
+        9
+    };
+    print(got, "\n");
+    if !Port.status.busy {
+        wait Port.pause ms;
+        Port.tx = 'b';
+    }
+    let s = wait(ms) + wait(1);
+    print(s, "\n");
+    wait (wait(1)) ms;
+    let took = Timer.clock_ms - start;
+    print(took >= 20 && took <= 23, "\n");
+}
+
+// targets: x86
+// mock: 0xf0a00010@0=0x1,0xf0a00010@1=0x2,0xf0a00018=0x5
+// out: 9
+// out: 6
+// out: true

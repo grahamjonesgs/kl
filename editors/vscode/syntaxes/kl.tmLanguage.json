@@ -369,7 +369,6 @@
           }
         },
         {
-          "comment": "wait QUEUE, wait MODULE.QUEUE: a name follows (not an operator's word)",
           "comment": "reg NAME : MODE @ OFFSET ATTRS when COND [keeps]",
           "begin": "\\b(when)(?=\\s+(?!(?:as|in|else|within|ms|s)\\b)(?:!(?!=)|[(A-Za-z_]))",
           "end": "(?=[;{}])",
