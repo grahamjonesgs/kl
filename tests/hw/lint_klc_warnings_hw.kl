@@ -15,11 +15,11 @@ every 5 ms {
 
 #[allow(consuming_read_twice)]
 fn pair_quiet() -> u16 {
-    (Uart.rx_data as u16) << 8 | Uart.rx_data as u16
+    (Port.rx_data as u16) << 8 | Port.rx_data as u16
 }
 
 fn pair_loud() -> u16 {
-    (Uart.rx_data as u16) << 8 | Uart.rx_data as u16
+    (Port.rx_data as u16) << 8 | Port.rx_data as u16
 }
 
 #[allow(correctness)]
@@ -38,10 +38,15 @@ fn main() {
     print(v, " ", w, "\n");
 }
 
+// The UART's receive register without its `when` rule: here the reads are the point.
+device Port at 0xF001_0000 {
+    reg rx_data : R u8 @ 0x08 consuming;
+}
+
 // mock: 0xf0010008=0x41,0xf0040000@2=0x5
 // out: 16705 16705
 // out: 5 5
 // warning: lint_klc_warnings_hw.kl:11:5: warning: `critical` has no effect here
-// warning: lint_klc_warnings_hw.kl:22:34: warning: `Uart.rx_data` is read twice here
+// warning: lint_klc_warnings_hw.kl:22:34: warning: `Port.rx_data` is read twice here
 // warning: lint_klc_warnings_hw.kl:31:16: warning: this `wait change` has no timeout and runs with interrupts off (inside `critical`)
 // targets: x86

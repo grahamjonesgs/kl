@@ -26887,6 +26887,45 @@ first; DT3 adds device types. The design: `devtype/design.md` of the three strea
   `A`) gives errors in lib/prelude.kl and lib/iter.kl.
 - Not run: the board, macOS.
 
+### 167.4 DT2: a register that isn't ready is refused (2026-12-27)
+
+DT1's rules checked (Graham's choice: refuse, and show the `wait`; the blitter's and AES's `keeps` rules too).
+
+#### 167.4.1 The rule
+
+A plain write of a register with a `when` rule (a plain read, if it can't be written) is an error unless on every way to it in its
+function the rule was seen to hold, and nothing since may have ended that.
+
+- **Seen**: a condition from which the rule follows is true: of `if`, `while`, `wait until`, a `match` guard, one side of
+  `&&` or `||`, or its negation false. What follows from what is worked out on bits by address (ready.kl `Alts`), so
+  `status & 1 == 0` proves `!status.busy`, and so does another device's name for the same register.
+- **A copy** (`let s = Uart.status;`) counts as long as nothing may have used the device since it was read.
+- **Ended by**: a write whose rule reads the same bits and doesn't say `keeps`; such a `consuming` read; a call that may do either
+  (functions, closures, function values, trait objects, `impl`s run by an operator or a print, drops); a program's C function (not the
+  libraries': they use no device); `print`, `eprint`, for the rule of the register at 0xF001_0000.
+- **Handlers**: where a handler may end it, it counts only up to the end of the `critical` it was seen in. Code that only
+  handlers and `critical` reach isn't interrupted.
+- `wait REG` and `.unchecked` aren't asked, but end other checks as any access does.
+- After an error the register counts as ready, so seven settings in a row are one error.
+
+`Dev.reg.unchecked(v)` and `Dev.reg.unchecked()`: the plain access. The error's help shows `wait ...`, which the editor
+puts in. `wait_without_timeout` also warns of `wait REG` on a `consuming` register with interrupts off and no `within`.
+
+Not seen: a write that makes a device busy but has no rule (`Trng.ctrl.reseed`); one device making another busy; raw
+pointers; code that nothing calls, and files without a `main`.
+
+#### 167.4.2 What was done
+
+- ready.kl (new, a part of contexts), last in `handler_checks`: on the instances, and only if a function that is reached has such an
+  access. `RegAccess.unchecked` (hir.kl) marks what isn't asked. races.kl's collecting of facts is a function of its own now
+  (`reached`), used by both. check_ready.kl `unchecked`, `trust`.
+- Completion, signature help, hover, `klc doc`'s built-ins (`fn.unchecked`), the quick fix.
+- Guide 17, 19, 22, README.
+
+#### 167.4.3 Existing programs
+
+RESULTS2
+
 ## 168. TK: cooperative tasks
 
 The design: ~/.cache/kl-hw2/tasks/design.md. Steps: TK1 `wait N ms`, TK2 tasks on x86_64 and bare metal, TK3

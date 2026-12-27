@@ -42,17 +42,17 @@ fn main() {
 
     // The transmitter: a second byte right after the first is lost; one
     // written once it is free goes out.
-    Uart.tx_data = 65;
-    Uart.tx_data = 66;
+    Uart.tx_data.unchecked(65);
+    Uart.tx_data.unchecked(66);
     wait until !Uart.status.tx_busy;
     Uart.tx_data = 67;
     wait until !Uart.status.tx_busy;
     Uart.tx_data = 10;
     // `print` leaves it busy, and CLOCK_MS is an ordinary access now.
     print("printed\n");
-    Uart.tx_data = 68;
+    Uart.tx_data.unchecked(68);
     let _ = Timer.clock_ms;
-    Uart.tx_data = 69;
+    Uart.tx_data.unchecked(69);
     wait until !Uart.status.tx_busy;
     let tx = Raw.tx;
 

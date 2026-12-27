@@ -222,10 +222,10 @@ impl Ck {
     /// whose value has type `ty`.
     fn access(self, r: i64, f: i64, ty: i64) -> hir.RegAccess {
         if f < 0 {
-            return hir.RegAccess { reg: r, has_field: false, lo: 0, width: 0, ty: ty };
+            return hir.RegAccess { reg: r, has_field: false, lo: 0, width: 0, ty: ty, unchecked: false };
         }
         let fd = &self.g.regs[r].fields[f];
-        hir.RegAccess { reg: r, has_field: true, lo: fd.lo as u8, width: fd.width as u8, ty: ty }
+        hir.RegAccess { reg: r, has_field: true, lo: fd.lo as u8, width: fd.width as u8, ty: ty, unchecked: false }
     }
 
     /// `reg_name`: `Rgb.led1.r`.
@@ -647,6 +647,10 @@ impl Ck {
         let x = self.field_trigger(base, m, args, span);
         if x >= 0 {
             return x;
+        }
+        let y = self.unchecked(base, m, args, span);
+        if y >= 0 {
+            return y;
         }
         if self.names_device(base) {
             let f = self.expr(callee, None);

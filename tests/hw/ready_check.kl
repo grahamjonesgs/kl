@@ -1,0 +1,142 @@
+// The ready check (DT2): every way of looking first that klc sees, and what doesn't use a check up. (That
+// it builds is the test; tests/fail/ready_check.kl has the refusals.)
+device Port at 0xF0A0_0000 {
+    reg tx     : W u8 @ 0x00 when !status.busy;
+    reg rx     : R u8 @ 0x08 consuming when !status.empty;
+    reg status : R u8 @ 0x10 { busy: bit 0, empty: bit 1, level: bits 5..4, done: bit 6 }
+    reg size   : RW u16 @ 0x18 when status & 1 == 0 keeps { w: bits 7..0, h: bits 15..8 }
+    reg out0   : R u32 @ 0x20 when !status.busy || status.done;
+    reg out1   : R u32 @ 0x28 when !status.busy || status.done;
+    reg go     : RW u8 @ 0x30 when status.level == 0;
+}
+
+var sent: i64 = 0;
+
+fn waits() {
+    wait until !Port.status.busy;
+    Port.tx = 1;
+    wait until Port.status & 1 == 0;
+    Port.tx = 2;
+    while Port.status.busy {}
+    Port.tx = 3;
+    loop {
+        if !Port.status.busy { break; }
+    }
+    Port.tx = 4;
+    wait Port.size = 1;
+    Port.size.w = 2;
+    Port.size.h = 3;
+    Port.tx = 5;
+    sent += 5;
+}
+
+fn branches(x: i64) -> bool {
+    if Port.status.busy { return false; }
+    if x > 1 { Port.tx = 1; } else { Port.tx = 2; }
+    if Port.status.busy || x == 7 {
+        return false;
+    } else {
+        Port.tx = 3;
+    }
+    if x == 2 && !Port.status.busy { Port.tx = 4; }
+    if !(Port.status.busy || Port.status.empty) {
+        Port.tx = 5;
+        return Port.rx == 0;
+    }
+    let v = if !Port.status.empty { Port.rx } else { 9 };
+    v == 0
+}
+
+fn loops(s: str) {
+    for c in s {
+        while Port.status.busy { sent += 0; }
+        Port.tx = c;
+    }
+    wait until !Port.status.busy;
+    'next: for i in 0..3 {
+        if i == 1 { continue 'next; }
+        Port.tx = i as u8;
+        for _ in 0..2 {}
+        wait until !Port.status.busy;
+    }
+    Port.tx = 9;
+    var n = 0;
+    while n < 3 && !Port.status.empty {
+        n += Port.rx as i64 + 1;
+    }
+    sent += n;
+}
+
+fn numbers() {
+    let s = Port.status;
+    if s & 1 == 0 { Port.tx = 1; }
+    let busy = Port.status.busy;
+    if !busy { Port.tx = 2; }
+    if Port.status & 0x31 == 0 {
+        Port.go = 1;
+    }
+    wait until Port.status.level == 0;
+    Port.go += 1;
+    if Port.status.level as i64 != 0 { return; }
+    Port.go = 3;
+}
+
+fn results() -> u32 {
+    while Port.status.busy && !Port.status.done {}
+    Port.out0 + Port.out1
+}
+
+// Text made, functions that don't use the device, and other registers use nothing up.
+fn between() -> String {
+    wait until !Port.status.busy;
+    let t = format("n", sent, " ", results());
+    let f = |x: i64| x + sent;
+    sent = f(1);
+    let _ = Port.status;
+    let _ = Port.size;
+    Port.tx = 1;
+    t
+}
+
+fn at_the_end() {
+    wait until !Port.status.busy;
+    defer { Port.tx = 2; }
+    sent += 1;
+}
+
+fn some<T>(x: Option<T>) -> bool {
+    match x {
+        Some(_) if !Port.status.busy => { Port.tx = 1; true }
+        Some(_) => false,
+        None => {
+            wait until !Port.status.busy;
+            Port.tx = 2;
+            true
+        }
+    }
+}
+
+fn knows() {
+    Port.tx.unchecked(1);
+    Port.size.h.unchecked(4);
+    let a = Port.rx.unchecked();
+    sent += a as i64;
+}
+
+fn main() {
+    waits();
+    print(branches(2), " ", branches(7), "\n");
+    loops("ab");
+    numbers();
+    print(between(), "\n");
+    at_the_end();
+    print(some(Some(1)), some(Some("x")), some.<u8>(None), "\n");
+    knows();
+    print(sent, "\n");
+}
+
+// targets: x86
+// out: true false
+// out: n8 0
+// out: truetruetrue
+// out: 10

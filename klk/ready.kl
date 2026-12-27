@@ -1,0 +1,1302 @@
+part of contexts;
+
+// ready: a register with a `when` rule may be written (or read, if it can't be written) only where the
+// program has just seen the rule hold (DT2, SELF_HOSTING_PLAN §168). `wait REG` looks itself, and
+// `.unchecked` says not to ask: the checker marks both accesses (`RegAccess.unchecked`).
+//
+// A rule is a set of alternatives, each a set of bits with their values (`Alts`). What a condition says of the
+// registers' bits is put in the same form (`said`), and where the condition is known to be true, each rule
+// that follows from it (`follows`) counts as seen. It counts until something may use it up:
+//
+// - a write whose own rule reads some of the same bits and doesn't say `keeps`, or such a read of a
+//   `consuming` register;
+// - a call of a function that may do that (`Rules.used`, from the links of races.kl's walk: through
+//   closures, trait objects and drops too), a call into C, and `print`, which sends on the board's UART;
+// - where a handler may come in and may do it: a look in open code counts only up to the end of the
+//   `critical` it is in, and not at all outside one.
+//
+// Registers are told apart by address, so two devices over the same registers are one.
+//
+// The walk (`Flow`) goes through a function in the order it runs, with what has been seen at each
+// place (`State`): where two paths meet, what both have seen; a loop's top, what holds on entry and after each turn.
+// Only the functions with an access to check are walked, after monomorphization, as races.kl's.
+
+/// The bits `mask` of the register at `addr` are `value`.
+struct Bits {
+    addr: u64,
+    mask: u64,
+    value: u64,
+}
+
+/// Alternatives, each some bits that are so at once.
+struct Alts {
+    any: [dyn][dyn]Bits,
+}
+
+/// More alternatives than this and a condition says nothing.
+let MOST_ALTS: i64 = 32;
+
+/// Where `print` sends its text on the board: `Uart.tx_data`.
+let PRINT_REG: u64 = 0xF001_0000;
+
+/// The rules of the program's registers, equal ones once.
+struct Rules {
+    /// By register: its rule (an index of `rules`), or -1.
+    of_reg: [dyn]i64,
+    rules: [dyn]Alts,
+    /// `cuts[a][b]`: using up `a` uses up `b` (they read some of the same bits).
+    cuts: [dyn][dyn]bool,
+    /// By function: the rules it may use up, and those it reaches.
+    used: [dyn][dyn]bool,
+    /// The same for what may run through a function value, and in C.
+    by_value: [dyn]bool,
+    /// The rules a `print` uses up.
+    by_print: [dyn]bool,
+    /// The rules a handler may use up: the first such handler, or -1.
+    by_handler: [dyn]i64,
+}
+
+/// Why a rule doesn't count as seen.
+enum Why {
+    Never,
+    /// Seen on some of the paths here.
+    Some,
+    /// Used up by a write or a read of a register (its index).
+    Write(i64),
+    Read(i64),
+    Print,
+    /// A call of this function; a call through a function value or a trait object; a drop.
+    Call(i64),
+    Value,
+    Drop,
+    C,
+    /// Seen in a copy that may be old.
+    Old,
+    /// A handler may come between (its index).
+    Handler(i64),
+}
+
+struct Seen {
+    ok: bool,
+    /// Where it was seen, and where used up.
+    at: Span,
+    why: Why,
+    by: Span,
+}
+
+/// A local that holds what was read of a register: `mask` of the register's bits, from `lo` up.
+struct RegCopy {
+    local: i64,
+    addr: u64,
+    lo: i64,
+    mask: u64,
+    /// Something may have changed the register since.
+    old: bool,
+}
+
+struct State {
+    /// Does no path come here?
+    dead: bool,
+    /// In how many `critical`s.
+    held: i64,
+    seen: [dyn]Seen,
+    copies: [dyn]RegCopy,
+}
+
+/// What a block runs at its end and when it is left: a `defer`'s statement, or the rules its
+/// drops may use up.
+enum AtEnd {
+    Defer(i64),
+    Drops([dyn]bool),
+}
+
+struct LoopAt {
+    /// How many blocks were open around it.
+    frames: i64,
+    /// The states at its `break`s and `continue`s.
+    out: State,
+    again: State,
+}
+
+struct Flow {
+    s: State,
+    /// Can a handler come in here at all (outside `critical`)?
+    open: bool,
+    frames: [dyn][dyn]AtEnd,
+    loops: [dyn]LoopAt,
+    /// How many times something was used up.
+    cuts: i64,
+    /// The function's locals, for the drops.
+    x: Facts,
+    /// The places reported, and the errors.
+    told: [dyn]u32,
+    errs: [dyn]Diag,
+}
+
+struct Ways {
+    yes: State,
+    no: State,
+}
+
+// ---- rules and conditions as bits ----
+
+fn no_alts() -> Alts {
+    Alts { any: [] }
+}
+
+fn one(b: Bits) -> Alts {
+    var c: [dyn]Bits = [];
+    c.push(b);
+    var o = no_alts();
+    o.any.push(c);
+    o
+}
+
+/// Both at once; one that says nothing leaves the other.
+fn both(a: Option<Alts>, b: Option<Alts>) -> Option<Alts> {
+    let Some(x) = a else { return b };
+    let Some(y) = b else { return Some(x) };
+    if x.any.len * y.any.len > MOST_ALTS {
+        return Some(x);
+    }
+    var o = no_alts();
+    for c in x.any.iter() {
+        for d in y.any.iter() {
+            var e = c.clone();
+            for z in d.iter() {
+                e.push(*z);
+            }
+            o.any.push(e);
+        }
+    }
+    Some(o)
+}
+
+/// One or the other; nothing if one of them says nothing.
+fn either(a: Option<Alts>, b: Option<Alts>) -> Option<Alts> {
+    var x = a?;
+    let y = b?;
+    if x.any.len + y.any.len > MOST_ALTS {
+        return None;
+    }
+    for d in y.any.iter() {
+        x.any.push(d.clone());
+    }
+    Some(x)
+}
+
+/// The part `k` of register `r`'s rule.
+fn rule_alts(regs: []const RegDef, r: i64, k: i64) -> Alts {
+    let Some(u) = regs[r].rule else { return no_alts() };
+    match u.nodes[k] {
+        device.RuleNode.Test(t) => one(Bits { addr: regs[t.reg].addr, mask: t.mask, value: t.value }),
+        device.RuleNode.Both(a, b) => {
+            let x = rule_alts(regs, r, a);
+            let y = rule_alts(regs, r, b);
+            // (Too many: a rule that no condition is known to meet.)
+            if x.any.len * y.any.len > MOST_ALTS { no_alts() } else { both(Some(x), Some(y)).unwrap_or(no_alts()) }
+        }
+        device.RuleNode.Either(a, b) => either(Some(rule_alts(regs, r, a)), Some(rule_alts(regs, r, b))).unwrap_or(no_alts()),
+    }
+}
+
+/// Does `b` follow from `a`: does each alternative of `a` say all of one of `b`'s?
+fn follows(a: *const Alts, b: *const Alts) -> bool {
+    for c in a.any.iter() {
+        var ok = false;
+        for d in b.any.iter() {
+            ok = ok || says_all(c[..], d[..]);
+        }
+        if !ok {
+            return false;
+        }
+    }
+    a.any.len > 0
+}
+
+fn says_all(c: []const Bits, d: []const Bits) -> bool {
+    for w in d {
+        var got: u64 = 0;
+        for x in c {
+            if x.addr == w.addr {
+                if (x.value ^ w.value) & x.mask & w.mask != 0 {
+                    return false;
+                }
+                got |= x.mask;
+            }
+        }
+        if w.mask & !got != 0 {
+            return false;
+        }
+    }
+    true
+}
+
+fn share_bits(a: *const Alts, b: *const Alts) -> bool {
+    for c in a.any.iter() {
+        for x in c.iter() {
+            if reads_bits(b, x.addr, x.mask) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+fn reads_bits(a: *const Alts, addr: u64, mask: u64) -> bool {
+    for c in a.any.iter() {
+        for x in c.iter() {
+            if x.addr == addr && x.mask & mask != 0 {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+fn low_bits(n: i64) -> u64 {
+    if n >= 64 { !(0 as u64) } else { ((1 as u64) << n as u64) - 1 }
+}
+
+/// Through what doesn't change a value.
+fn plain(h: *const Hir, e0: i64) -> i64 {
+    var e = e0;
+    loop {
+        match h.exprs[e].kind {
+            ExprKind.Temp(x, _) => e = x,
+            ExprKind.MoveOut(x) => e = x,
+            ExprKind.Retype(x) => e = x,
+            ExprKind.Block(b) => {
+                let Some(x) = h.blocks[b].tail else { return e };
+                if h.blocks[b].stmts.len > 0 {
+                    return e;
+                }
+                e = x;
+            }
+            _ => return e,
+        }
+    }
+}
+
+/// The register bits that are the value of `e`, if it is a register's or a field's just read, or
+/// a local's that holds one (`RegCopy.local` -1 then for a register's).
+fn bits_of(p: *hir.Program, h: *const Hir, s: *const State, e0: i64) -> Option<RegCopy> {
+    let e = plain(h, e0);
+    match h.exprs[e].kind {
+        ExprKind.RegRead(acc) => {
+            let lo = if acc.has_field { acc.lo as i64 } else { 0 };
+            var width = acc.width as i64;
+            if !acc.has_field {
+                width = match p.regs[acc.reg].read {
+                    Some(side) => side.width,
+                    None => return None,
+                };
+            }
+            Some(RegCopy { local: -1, addr: p.regs[acc.reg].addr, lo: lo, mask: low_bits(width), old: false })
+        }
+        ExprKind.Local(id) => {
+            for c in s.copies.iter() {
+                if c.local == id {
+                    return Some(*c);
+                }
+            }
+            None
+        }
+        ExprKind.Cast(x) => {
+            var c = bits_of(p, h, s, x)?;
+            let Type.Int(k) = p.tys.ty(h.exprs[e].ty) else { return None };
+            c.mask = c.mask & low_bits(k.bits());
+            Some(c)
+        }
+        ExprKind.Binary(ast.BinOp.And, l, r) => {
+            let (x, m) = match int_of(h, r) {
+                Some(m) => (l, m),
+                None => (r, int_of(h, l)?),
+            };
+            var c = bits_of(p, h, s, x)?;
+            c.mask = c.mask & m;
+            Some(c)
+        }
+        _ => None,
+    }
+}
+
+/// Does condition `e` look at a copy that may be old?
+fn old_copy(h: *const Hir, s: *const State, e: i64) -> bool {
+    if s.copies.len == 0 {
+        return false;
+    }
+    var es: [dyn]i64 = [];
+    walk_expr(h, e, &es);
+    for x in es.iter() {
+        if let ExprKind.Local(id) = h.exprs[*x].kind {
+            for c in s.copies.iter() {
+                if c.local == id && c.old {
+                    return true;
+                }
+            }
+        }
+    }
+    false
+}
+
+fn int_of(h: *const Hir, e0: i64) -> Option<u64> {
+    var e = plain(h, e0);
+    while let ExprKind.Cast(x) = h.exprs[e].kind {
+        e = plain(h, x);
+    }
+    match h.exprs[e].kind {
+        ExprKind.Int(n) => Some(n),
+        _ => None,
+    }
+}
+
+/// What condition `e` says of the registers' bits when it is true (`not`: false), or None.
+fn said(p: *hir.Program, h: *const Hir, s: *const State, e0: i64, not: bool) -> Option<Alts> {
+    let e = plain(h, e0);
+    match h.exprs[e].kind {
+        ExprKind.Unary(ast.UnOp.Not, x) => said(p, h, s, x, !not),
+        ExprKind.Binary(ast.BinOp.LogAnd, l, r) => {
+            let a = said(p, h, s, l, not);
+            let b = said(p, h, s, r, not);
+            if not { either(a, b) } else { both(a, b) }
+        }
+        ExprKind.Binary(ast.BinOp.LogOr, l, r) => {
+            let a = said(p, h, s, l, not);
+            let b = said(p, h, s, r, not);
+            if not { both(a, b) } else { either(a, b) }
+        }
+        ExprKind.Binary(ast.BinOp.Eq, l, r) => compared(p, h, s, l, r, !not),
+        ExprKind.Binary(ast.BinOp.Ne, l, r) => compared(p, h, s, l, r, not),
+        ExprKind.Equal(ne, l, r) => compared(p, h, s, l, r, ne == not),
+        _ => {
+            if h.exprs[e].ty != types.BOOL {
+                return None;
+            }
+            let c = bits_of(p, h, s, e)?;
+            Some(one(Bits { addr: c.addr, mask: c.mask << c.lo as u64, value: if not { 0 } else { c.mask << c.lo as u64 } }))
+        }
+    }
+}
+
+/// `l == r` (`eq`) or `l != r`.
+fn compared(p: *hir.Program, h: *const Hir, s: *const State, l: i64, r: i64, eq: bool) -> Option<Alts> {
+    let (x, n) = match int_of(h, r) {
+        Some(n) => (l, n),
+        None => (r, int_of(h, l)?),
+    };
+    let c = bits_of(p, h, s, x)?;
+    if n & !c.mask != 0 || c.mask == 0 {
+        return None;
+    }
+    if eq {
+        return Some(one(Bits { addr: c.addr, mask: c.mask << c.lo as u64, value: n << c.lo as u64 }));
+    }
+    // (Not this value: said of one bit, it is the other.)
+    if c.mask & (c.mask - 1) != 0 {
+        return None;
+    }
+    Some(one(Bits { addr: c.addr, mask: c.mask << c.lo as u64, value: (n ^ c.mask) << c.lo as u64 }))
+}
+
+// ---- what the functions use up ----
+
+/// The rule that an access to check asks for: a write's, or a read's of a register that can't be
+/// written.
+fn asked(p: *const hir.Program, r: *const Rules, acc: *const hir.RegAccess, write: bool) -> i64 {
+    if acc.unchecked || p.regs[acc.reg].writable != write {
+        return -1;
+    }
+    r.of_reg[acc.reg]
+}
+
+/// The rule that an access uses up, or -1.
+fn uses_up(p: *const hir.Program, r: *const Rules, acc: *const hir.RegAccess, write: bool) -> i64 {
+    let k = r.of_reg[acc.reg];
+    if k < 0 || p.regs[acc.reg].writable != write {
+        return -1;
+    }
+    match p.regs[acc.reg].rule {
+        Some(u) if u.keeps || (!write && !p.regs[acc.reg].consuming) => -1,
+        _ => k,
+    }
+}
+
+fn none_used(n: i64) -> [dyn]bool {
+    var o: [dyn]bool = [];
+    for _ in 0..n {
+        o.push(false);
+    }
+    o
+}
+
+/// Adds `from` to `to`; did that change it?
+fn add_used(to: *[dyn]bool, from: []const bool) -> bool {
+    var changed = false;
+    for i in 0..from.len {
+        if from[i] && !to[i] {
+            to[i] = true;
+            changed = true;
+        }
+    }
+    changed
+}
+
+/// The program's rules, and what each function may use up.
+fn rules_of(p: *hir.Program, h: *const Hir, r: *const Reached) -> Rules {
+    var o = Rules { of_reg: [], rules: [], cuts: [], used: [], by_value: [], by_print: [], by_handler: [] };
+    for i in 0..p.regs.len {
+        let nodes = match p.regs[i].rule {
+            Some(u) => u.nodes.len,
+            None => 0,
+        };
+        if nodes == 0 {
+            o.of_reg.push(-1);
+            continue;
+        }
+        let a = rule_alts(p.regs[..], i, nodes - 1);
+        var k = 0;
+        while k < o.rules.len && !(follows(&a, &o.rules[k]) && follows(&o.rules[k], &a)) {
+            k += 1;
+        }
+        if k == o.rules.len {
+            o.rules.push(a);
+        }
+        o.of_reg.push(k);
+    }
+    let nr = o.rules.len;
+    for a in 0..nr {
+        var row: [dyn]bool = [];
+        for b in 0..nr {
+            row.push(share_bits(&o.rules[a], &o.rules[b]));
+        }
+        o.cuts.push(row);
+        o.by_handler.push(-1);
+    }
+    o.by_print = none_used(nr);
+    for i in 0..p.regs.len {
+        if o.of_reg[i] >= 0 && p.regs[i].addr == PRINT_REG && p.regs[i].writable {
+            o.by_print[o.of_reg[i]] = true;
+        }
+    }
+    // What each function does itself.
+    let n = p.funcs.len;
+    var indirect = none_used(n);
+    var values: [dyn]i64 = [];
+    var into_c = none_used(n);
+    for f in 0..n {
+        var u = none_used(nr);
+        if r.all.seen[f] {
+            if r.extern_[f] {
+                // (The libraries' C functions use no device.)
+                if !lib_span(p, p.funcs[f].span) {
+                    for i in 0..nr {
+                        u[i] = true;
+                    }
+                }
+                into_c[f] = true;
+            } else if !p.funcs[f].bodiless() {
+                var es: [dyn]i64 = [];
+                walk_block(h, p.funcs[f].body, &es);
+                for e in es.iter() {
+                    let k = match h.exprs[*e].kind {
+                        ExprKind.RegRead(acc) => uses_up(p, &o, &acc, false),
+                        ExprKind.RegWrite(acc, _) => uses_up(p, &o, &acc, true),
+                        ExprKind.RegCompound(_, acc, _) => uses_up(p, &o, &acc, true),
+                        ExprKind.Print(_, to) => {
+                            if to_console(to) {
+                                add_used(&u, o.by_print[..]);
+                            }
+                            -1
+                        }
+                        ExprKind.CallIndirect(_, _) => {
+                            indirect[f] = true;
+                            -1
+                        }
+                        _ => -1,
+                    };
+                    if k >= 0 {
+                        u[k] = true;
+                    }
+                }
+                for l in r.facts[f].links.iter() {
+                    if l.value {
+                        values.push(l.f);
+                    }
+                }
+            }
+        }
+        o.used.push(u);
+    }
+    o.by_value = none_used(nr);
+    // And what it calls.
+    var changed = true;
+    while changed {
+        changed = false;
+        for v in values.iter() {
+            let u = o.used[*v].clone();
+            changed = add_used(&o.by_value, u[..]) || changed;
+        }
+        for f in 0..n {
+            if indirect[f] {
+                let u = o.by_value.clone();
+                changed = add_used(&o.used[f], u[..]) || changed;
+            }
+            for l in r.facts[f].links.iter() {
+                if !l.value && l.f != f {
+                    let u = o.used[l.f].clone();
+                    changed = add_used(&o.used[f], u[..]) || changed;
+                }
+            }
+        }
+    }
+    for i in 0..p.handlers.len {
+        let u = o.used[p.handlers[i].func].clone();
+        for a in 0..nr {
+            for b in 0..nr {
+                if u[a] && o.cuts[a][b] && o.by_handler[b] < 0 {
+                    o.by_handler[b] = i;
+                }
+            }
+        }
+    }
+    o
+}
+
+/// Does this print send its text to the console (which is the UART on bare metal)?
+fn to_console(to: hir.PrintTo) -> bool {
+    match to {
+        hir.PrintTo.Out | hir.PrintTo.Err | hir.PrintTo.Panic(_) => true,
+        _ => false,
+    }
+}
+
+/// Is `s` in one of klc's libraries?
+fn lib_span(p: *const hir.Program, s: Span) -> bool {
+    var k = p.src.files.len - 1;
+    while k >= 0 {
+        if p.src.files[k].base <= s.lo as i64 {
+            return k < p.texts_lib.len && p.texts_lib[k];
+        }
+        k -= 1;
+    }
+    false
+}
+
+// ---- states ----
+
+fn dead_state() -> State {
+    State { dead: true, held: 0, seen: [], copies: [] }
+}
+
+fn clone_state(s: *const State) -> State {
+    State { dead: s.dead, held: s.held, seen: s.seen.clone(), copies: s.copies.clone() }
+}
+
+/// Where the paths of `a` and `b` meet.
+fn join(a: *const State, b: *const State) -> State {
+    if a.dead {
+        return clone_state(b);
+    }
+    var o = clone_state(a);
+    if b.dead {
+        return o;
+    }
+    o.held = if a.held < b.held { a.held } else { b.held };
+    for i in 0..o.seen.len {
+        let x = a.seen[i];
+        let y = b.seen[i];
+        if x.ok && !y.ok {
+            o.seen[i] = y;
+            if let Why.Never = y.why {
+                o.seen[i] = Seen { ok: false, at: x.at, why: Why.Some, by: x.at };
+            }
+        } else if !x.ok && y.ok {
+            if let Why.Never = x.why {
+                o.seen[i] = Seen { ok: false, at: y.at, why: Why.Some, by: y.at };
+            }
+        }
+    }
+    o.copies = [];
+    for c in a.copies.iter() {
+        for d in b.copies.iter() {
+            if c.local == d.local && c.addr == d.addr && c.lo == d.lo && c.mask == d.mask {
+                var e = *c;
+                e.old = c.old || d.old;
+                o.copies.push(e);
+                break;
+            }
+        }
+    }
+    o
+}
+
+/// Has `b` seen as much as `a` (one of `a`'s states later in a loop)?
+fn same_seen(a: *const State, b: *const State) -> bool {
+    if a.dead != b.dead || a.copies.len != b.copies.len {
+        return false;
+    }
+    for i in 0..a.copies.len {
+        if a.copies[i].old != b.copies[i].old {
+            return false;
+        }
+    }
+    for i in 0..a.seen.len {
+        if a.seen[i].ok != b.seen[i].ok {
+            return false;
+        }
+    }
+    true
+}
+
+impl Flow {
+    /// The rules `used` are used up at `span`.
+    fn cut(var self, p: *const hir.Program, r: *const Rules, used: []const bool, why: Why, span: Span) {
+        for a in 0..used.len {
+            if !used[a] {
+                continue;
+            }
+            self.cuts += 1;
+            for b in 0..self.s.seen.len {
+                if r.cuts[a][b] && self.s.seen[b].ok {
+                    self.s.seen[b] = Seen { ok: false, at: self.s.seen[b].at, why: why, by: span };
+                }
+            }
+            for i in 0..self.s.copies.len {
+                let c = self.s.copies[i];
+                if reads_bits(&r.rules[a], c.addr, c.mask << c.lo as u64) {
+                    self.s.copies[i].old = true;
+                }
+            }
+        }
+    }
+
+    fn cut_one(var self, p: *const hir.Program, r: *const Rules, k: i64, why: Why, span: Span) {
+        if k >= 0 {
+            var u = none_used(r.rules.len);
+            u[k] = true;
+            self.cut(p, r, u[..], why, span);
+        }
+    }
+
+    /// May a handler come in between two steps here?
+    fn exposed(self) -> bool {
+        self.open && self.s.held <= 0
+    }
+
+    /// A `critical` ends: what a handler may use up doesn't count any more.
+    fn release(var self, r: *const Rules, span: Span) {
+        self.s.held -= 1;
+        if !self.exposed() {
+            return;
+        }
+        for b in 0..self.s.seen.len {
+            if self.s.seen[b].ok && r.by_handler[b] >= 0 {
+                self.s.seen[b] = Seen { ok: false, at: self.s.seen[b].at, why: Why.Handler(r.by_handler[b]), by: span };
+            }
+        }
+        for i in 0..self.s.copies.len {
+            if handled_bits(r, &self.s.copies[i]) {
+                self.s.copies[i].old = true;
+            }
+        }
+    }
+
+    /// What `a` says is so, in the state `s`.
+    /// `old`: from a copy that may be old.
+    fn learn(self, r: *const Rules, s: *State, a: Option<Alts>, old: bool, span: Span) {
+        let Some(x) = a else { return };
+        if s.dead {
+            return;
+        }
+        for b in 0..r.rules.len {
+            if !follows(&x, &r.rules[b]) {
+                continue;
+            }
+            if old {
+                if !s.seen[b].ok {
+                    s.seen[b] = Seen { ok: false, at: span, why: Why.Old, by: span };
+                }
+            } else if self.open && s.held <= 0 && r.by_handler[b] >= 0 {
+                if !s.seen[b].ok {
+                    s.seen[b] = Seen { ok: false, at: span, why: Why.Handler(r.by_handler[b]), by: span };
+                }
+            } else {
+                s.seen[b] = Seen { ok: true, at: span, why: Why.Never, by: span };
+            }
+        }
+    }
+
+    fn remember(var self, r: *const Rules, local: i64, c0: RegCopy) {
+        var c = c0;
+        c.local = local;
+        c.old = c.old || (self.exposed() && handled_bits(r, &c));
+        self.s.copies.push(c);
+    }
+
+    fn forget_local(var self, id: i64) {
+        var i = self.s.copies.len - 1;
+        while i >= 0 {
+            if self.s.copies[i].local == id {
+                self.s.copies.remove(i);
+            }
+            i -= 1;
+        }
+    }
+
+    /// Records what the drops noted in `x` run: the rules they may use up.
+    fn dropped_now(var self, p: *hir.Program, h: *const Hir, r: *const Rules) -> [dyn]bool {
+        var u = none_used(r.rules.len);
+        if self.x.race[0].ops.len > 0 {
+            resolve(p, h, &self.x);
+        }
+        for l in self.x.race[0].links.iter() {
+            add_used(&u, r.used[l.f][..]);
+        }
+        self.x.race[0].links = [];
+        self.x.race[0].ops = [];
+        u
+    }
+
+    /// The access `acc` at `span`, checked.
+    fn check(var self, p: *const hir.Program, r: *const Rules, acc: *const hir.RegAccess, write: bool, whole: bool, span: Span, info: []const HInfo) {
+        let k = asked(p, r, acc, write);
+        if k < 0 || self.s.dead || self.s.seen[k].ok {
+            return;
+        }
+        if !has_u32(self.told[..], span.lo) {
+            self.told.push(span.lo);
+            self.errs.push(not_ready(p, acc.reg, &self.s.seen[k], write, whole, span, info));
+        }
+        // (Said once, not for each of the block's.)
+        self.s.seen[k] = Seen { ok: true, at: span, why: Why.Never, by: span };
+    }
+}
+
+fn handled_bits(r: *const Rules, c: *const RegCopy) -> bool {
+    for b in 0..r.rules.len {
+        if r.by_handler[b] >= 0 && reads_bits(&r.rules[b], c.addr, c.mask << c.lo as u64) {
+            return true;
+        }
+    }
+    false
+}
+
+// ---- the walk ----
+
+fn flow_block(p: *hir.Program, h: *const Hir, c: *const Cx, r: *const Rules, info: []const HInfo, w: *Flow, b: i64) {
+    let depth = w.frames.len;
+    w.frames.push([]);
+    let bl = &h.blocks[b];
+    for i in 0..bl.stmts.len {
+        flow_stmt(p, h, c, r, info, w, h.ids[bl.stmts.start + i]);
+        for sd in bl.drops.iter() {
+            if sd.at == i {
+                drops_local(h, &w.x, &sd.drop);
+                let u = w.dropped_now(p, h, r);
+                w.frames[depth].push(AtEnd.Drops(u));
+            }
+        }
+    }
+    if let Some(e) = bl.tail {
+        flow(p, h, c, r, info, w, e);
+    }
+    leave(p, h, c, r, info, w, depth, bl.end);
+    w.frames.truncate(depth);
+}
+
+/// The ends of the open blocks from `depth` up run, the innermost first.
+fn leave(p: *hir.Program, h: *const Hir, c: *const Cx, r: *const Rules, info: []const HInfo, w: *Flow, depth: i64, span: Span) {
+    var k = w.frames.len - 1;
+    while k >= depth {
+        var i = w.frames[k].len - 1;
+        while i >= 0 && !w.s.dead {
+            var st = -1;
+            var u = none_used(r.rules.len);
+            match w.frames[k][i] {
+                AtEnd.Defer(s) => st = s,
+                AtEnd.Drops(d) => {
+                    add_used(&u, d);
+                }
+            }
+            if st >= 0 {
+                flow_stmt(p, h, c, r, info, w, st);
+            } else {
+                w.cut(p, r, u[..], Why.Drop, span);
+            }
+            i -= 1;
+        }
+        k -= 1;
+    }
+}
+
+fn flow_stmt(p: *hir.Program, h: *const Hir, c: *const Cx, r: *const Rules, info: []const HInfo, w: *Flow, s: i64) {
+    match h.stmts[s] {
+        Stmt.Let(id, v) => {
+            flow(p, h, c, r, info, w, v);
+            w.forget_local(id);
+            if let Some(b) = bits_of(p, h, &w.s, v) {
+                w.remember(r, id, b);
+            }
+        }
+        Stmt.Expr(e) => flow(p, h, c, r, info, w, e),
+        Stmt.Assign(pl, v, plan) => {
+            flow(p, h, c, r, info, w, v);
+            flow(p, h, c, r, info, w, pl);
+            if plan != hir.PLAN_NONE {
+                dropped(&w.x, h.exprs[pl].ty, plan, h.exprs[pl].span, "");
+                let u = w.dropped_now(p, h, r);
+                w.cut(p, r, u[..], Why.Drop, h.exprs[pl].span);
+            }
+            if let ExprKind.Local(id) = h.exprs[pl].kind {
+                w.forget_local(id);
+            }
+        }
+        Stmt.CompoundAssign(_, pl, v) => {
+            flow(p, h, c, r, info, w, v);
+            flow(p, h, c, r, info, w, pl);
+            if let ExprKind.Local(id) = h.exprs[pl].kind {
+                w.forget_local(id);
+            }
+        }
+        Stmt.Defer(inner) => {
+            let k = w.frames.len - 1;
+            w.frames[k].push(AtEnd.Defer(inner));
+        }
+    }
+}
+
+/// Condition `e`: the states when it is true and when it is false.
+fn ways(p: *hir.Program, h: *const Hir, c: *const Cx, r: *const Rules, info: []const HInfo, w: *Flow, e0: i64) -> Ways {
+    let e = plain(h, e0);
+    let span = h.exprs[e].span;
+    let before = w.cuts;
+    var o = match h.exprs[e].kind {
+        ExprKind.Unary(ast.UnOp.Not, x) => {
+            let y = ways(p, h, c, r, info, w, x);
+            return Ways { yes: y.no, no: y.yes };
+        }
+        ExprKind.Binary(ast.BinOp.LogAnd, a, b) => {
+            let x = ways(p, h, c, r, info, w, a);
+            w.s = x.yes;
+            let y = ways(p, h, c, r, info, w, b);
+            Ways { yes: y.yes, no: join(&x.no, &y.no) }
+        }
+        ExprKind.Binary(ast.BinOp.LogOr, a, b) => {
+            let x = ways(p, h, c, r, info, w, a);
+            w.s = x.no;
+            let y = ways(p, h, c, r, info, w, b);
+            Ways { yes: join(&x.yes, &y.yes), no: y.no }
+        }
+        ExprKind.Bool(b) => {
+            if b { Ways { yes: clone_state(&w.s), no: dead_state() } } else { Ways { yes: dead_state(), no: clone_state(&w.s) } }
+        }
+        _ => {
+            flow(p, h, c, r, info, w, e);
+            Ways { yes: clone_state(&w.s), no: clone_state(&w.s) }
+        }
+    };
+    // (Not if the condition used up on the way what it looked at.)
+    if w.cuts == before {
+        let old = old_copy(h, &w.s, e);
+        let t = said(p, h, &w.s, e, false);
+        w.learn(r, &o.yes, t, old, span);
+        let f = said(p, h, &w.s, e, true);
+        w.learn(r, &o.no, f, old, span);
+    }
+    o
+}
+
+/// A loop: `cond`, then `body`, again and again. `some`: it may run no turn at all.
+fn flow_loop(p: *hir.Program, h: *const Hir, c: *const Cx, r: *const Rules, info: []const HInfo, w: *Flow, cond: Option<i64>, some: bool, body: Option<i64>) {
+    loop {
+        let top = clone_state(&w.s);
+        w.loops.push(LoopAt { frames: w.frames.len, out: dead_state(), again: dead_state() });
+        var end = dead_state();
+        if let Some(e) = cond {
+            let y = ways(p, h, c, r, info, w, e);
+            end = y.no;
+            w.s = y.yes;
+        } else if some {
+            end = clone_state(&top);
+        }
+        if let Some(b) = body {
+            flow_block(p, h, c, r, info, w, b);
+        }
+        let Some(l) = w.loops.pop() else { return };
+        let turn = join(&w.s, &l.again);
+        let next = join(&top, &turn);
+        if top.dead || same_seen(&top, &next) {
+            w.s = join(&end, &l.out);
+            return;
+        }
+        w.s = next;
+    }
+}
+
+fn flow_list(p: *hir.Program, h: *const Hir, c: *const Cx, r: *const Rules, info: []const HInfo, w: *Flow, l: ast.List) {
+    for i in 0..l.len {
+        flow(p, h, c, r, info, w, h.ids[l.start + i]);
+    }
+}
+
+/// A `break` or `continue` of loop `depth` (0: the innermost).
+fn jump(p: *hir.Program, h: *const Hir, c: *const Cx, r: *const Rules, info: []const HInfo, w: *Flow, depth: i64, again: bool, span: Span) {
+    let k = w.loops.len - 1 - depth;
+    if !w.s.dead && k >= 0 {
+        let at = w.loops[k].frames;
+        leave(p, h, c, r, info, w, at, span);
+        if again {
+            w.loops[k].again = join(&w.loops[k].again, &w.s);
+        } else {
+            w.loops[k].out = join(&w.loops[k].out, &w.s);
+        }
+    }
+    w.s.dead = true;
+}
+
+/// Expression `e`, in the order it runs.
+fn flow(p: *hir.Program, h: *const Hir, c: *const Cx, r: *const Rules, info: []const HInfo, w: *Flow, e: i64) {
+    if w.s.dead {
+        return;
+    }
+    let span = h.exprs[e].span;
+    match h.exprs[e].kind {
+        ExprKind.If(cond, b, els) => {
+            let y = ways(p, h, c, r, info, w, cond);
+            w.s = y.yes;
+            if !w.s.dead {
+                flow_block(p, h, c, r, info, w, b);
+            }
+            let a = clone_state(&w.s);
+            w.s = y.no;
+            if let Some(x) = els {
+                flow(p, h, c, r, info, w, x);
+            }
+            w.s = join(&a, &w.s);
+        }
+        ExprKind.Unary(ast.UnOp.Not, _) | ExprKind.Binary(ast.BinOp.LogAnd, _, _) | ExprKind.Binary(ast.BinOp.LogOr, _, _) => {
+            let y = ways(p, h, c, r, info, w, e);
+            w.s = join(&y.yes, &y.no);
+        }
+        ExprKind.Block(b) => flow_block(p, h, c, r, info, w, b),
+        ExprKind.While(cond, b) => flow_loop(p, h, c, r, info, w, Some(cond), false, Some(b)),
+        ExprKind.Loop(b) => flow_loop(p, h, c, r, info, w, None, false, Some(b)),
+        ExprKind.ForRange(_, lo, hi, _, b) => {
+            flow(p, h, c, r, info, w, lo);
+            flow(p, h, c, r, info, w, hi);
+            flow_loop(p, h, c, r, info, w, None, true, Some(b));
+        }
+        ExprKind.ForEach(_, seq, b) => {
+            flow(p, h, c, r, info, w, seq);
+            flow_loop(p, h, c, r, info, w, None, true, Some(b));
+        }
+        ExprKind.ForEachRef(_, seq, b, _) => {
+            flow(p, h, c, r, info, w, seq);
+            flow_loop(p, h, c, r, info, w, None, true, Some(b));
+        }
+        // (Both go on when the condition is true.)
+        ExprKind.WaitPoll(x) => flow_wait(p, h, c, r, info, w, x),
+        ExprKind.WaitShared(x) => flow_wait(p, h, c, r, info, w, x),
+        ExprKind.Match(v, arms) => {
+            flow(p, h, c, r, info, w, v);
+            var end = dead_state();
+            for i in 0..arms.len {
+                let a = h.ids[arms.start + i];
+                var next = clone_state(&w.s);
+                if let Some(g) = h.arms[a].guard {
+                    let y = ways(p, h, c, r, info, w, g);
+                    w.s = y.yes;
+                    next = join(&next, &y.no);
+                }
+                flow(p, h, c, r, info, w, h.arms[a].body);
+                for sd in h.arms[a].drops.iter() {
+                    drops_local(h, &w.x, sd);
+                }
+                if h.arms[a].rest != hir.PLAN_NONE {
+                    dropped(&w.x, h.exprs[v].ty, h.arms[a].rest, h.exprs[v].span, "");
+                }
+                let u = w.dropped_now(p, h, r);
+                w.cut(p, r, u[..], Why.Drop, h.exprs[h.arms[a].body].span);
+                end = join(&end, &w.s);
+                w.s = next;
+            }
+            w.s = end;
+        }
+        ExprKind.Return(v, _) => {
+            if let Some(x) = v {
+                flow(p, h, c, r, info, w, x);
+            }
+            leave(p, h, c, r, info, w, 0, span);
+            w.s.dead = true;
+        }
+        ExprKind.Break(d, v, _) => {
+            if let Some(x) = v {
+                flow(p, h, c, r, info, w, x);
+            }
+            jump(p, h, c, r, info, w, d, false, span);
+        }
+        ExprKind.Continue(d, _) => jump(p, h, c, r, info, w, d, true, span),
+        ExprKind.Panic(x) => {
+            flow(p, h, c, r, info, w, x);
+            w.s.dead = true;
+        }
+        ExprKind.IrqDisable => w.s.held += 1,
+        ExprKind.IrqRestore(_) => w.release(r, span),
+        ExprKind.RegRead(acc) => {
+            w.check(p, r, &acc, false, true, span, info);
+            w.cut_one(p, r, uses_up(p, r, &acc, false), Why.Read(acc.reg), span);
+        }
+        ExprKind.RegWrite(acc, v) => {
+            flow(p, h, c, r, info, w, v);
+            w.check(p, r, &acc, true, true, span, info);
+            w.cut_one(p, r, uses_up(p, r, &acc, true), Why.Write(acc.reg), span);
+        }
+        ExprKind.RegCompound(_, acc, v) => {
+            flow(p, h, c, r, info, w, v);
+            w.check(p, r, &acc, true, false, span, info);
+            w.cut_one(p, r, uses_up(p, r, &acc, true), Why.Write(acc.reg), span);
+        }
+        ExprKind.RegWait(k) => {
+            if let Some(x) = h.waits[k].old {
+                flow(p, h, c, r, info, w, x);
+            }
+            if let Some(x) = h.waits[k].within {
+                flow(p, h, c, r, info, w, x);
+                let a = clone_state(&w.s);
+                flow_block(p, h, c, r, info, w, h.waits[k].within_block);
+                w.s = join(&a, &w.s);
+            }
+        }
+        ExprKind.Call(f, _, args, _) => {
+            flow_list(p, h, c, r, info, w, args);
+            let why = if r.used[f].len > 0 && p.funcs[f].is_extern() { Why.C } else { Why.Call(f) };
+            w.cut(p, r, r.used[f][..], why, span);
+            if h.exprs[e].ty == types.NEVER {
+                w.s.dead = true;
+            }
+        }
+        ExprKind.CallIndirect(f, args) => {
+            flow(p, h, c, r, info, w, f);
+            flow_list(p, h, c, r, info, w, args);
+            w.cut(p, r, r.by_value[..], Why.Value, span);
+        }
+        ExprKind.DynCall(_, slot, args, _) => {
+            flow_list(p, h, c, r, info, w, args);
+            var fs: [dyn]i64 = [];
+            if args.len > 0 {
+                dyn_targets(c, &p.tys, h.exprs[h.ids[args.start]].ty, slot, &fs);
+            }
+            for f in fs.iter() {
+                if *f >= 0 {
+                    w.cut(p, r, r.used[*f][..], Why.Value, span);
+                }
+            }
+        }
+        ExprKind.AddrOf(x) => {
+            flow(p, h, c, r, info, w, x);
+            if let ExprKind.Local(id) = h.exprs[x].kind {
+                w.forget_local(id);
+            }
+        }
+        _ => {
+            var kids: [dyn]i64 = [];
+            var blk: [dyn]bool = [];
+            h.children(e, &kids, &blk);
+            for i in 0..kids.len {
+                if blk[i] {
+                    flow_block(p, h, c, r, info, w, kids[i]);
+                } else {
+                    flow(p, h, c, r, info, w, kids[i]);
+                }
+            }
+            flow_op(p, h, c, r, w, e);
+        }
+    }
+}
+
+/// What an operation that isn't a call runs: `impl`s, drops, a `print`.
+fn flow_op(p: *hir.Program, h: *const Hir, c: *const Cx, r: *const Rules, w: *Flow, e: i64) {
+    let span = h.exprs[e].span;
+    match h.exprs[e].kind {
+        ExprKind.Equal(_, a, _) => runs(&w.x, types.PARTIAL_EQ, h.exprs[a].ty, span),
+        ExprKind.Order(_, a, _) => runs(&w.x, types.PARTIAL_ORD, h.exprs[a].ty, span),
+        ExprKind.Cmp(total, a, _) => runs(&w.x, if total { types.ORD } else { types.PARTIAL_ORD }, h.exprs[a].ty, span),
+        ExprKind.Clone(v) => runs(&w.x, types.CLONE, h.exprs[v].ty, span),
+        ExprKind.Temp(v, plans) => drops_plans(h, &w.x, h.exprs[v].ty, plans, span, ""),
+        ExprKind.Drop(v) => dropped(&w.x, h.exprs[v].ty, hir.PLAN_WHOLE, span, ""),
+        ExprKind.Append(_, args) => shown_parts(p, h, c, w, args),
+        ExprKind.Print(xs, to) => {
+            shown_parts(p, h, c, w, xs);
+            if to_console(to) {
+                w.cut(p, r, r.by_print[..], Why.Print, span);
+            }
+            if let hir.PrintTo.Panic(_) = to {
+                w.s.dead = true;
+            }
+        }
+        _ => return,
+    }
+    let u = w.dropped_now(p, h, r);
+    let why = match h.exprs[e].kind {
+        ExprKind.Temp(_, _) | ExprKind.Drop(_) => Why.Drop,
+        _ => Why.Value,
+    };
+    w.cut(p, r, u[..], why, span);
+}
+
+/// The values `xs` are shown.
+fn shown_parts(p: *hir.Program, h: *const Hir, c: *const Cx, w: *Flow, xs: ast.List) {
+    for i in 0..xs.len {
+        let a = h.ids[xs.start + i];
+        let ty = h.exprs[a].ty;
+        runs(&w.x, types.DEBUG, ty, h.exprs[a].span);
+        runs(&w.x, types.DISPLAY, ty, h.exprs[a].span);
+        var fs: [dyn]i64 = [];
+        print_targets(c, &p.tys, ty, &fs);
+        link_any(&w.x, fs[..], h.exprs[a].span);
+    }
+}
+
+/// `wait until`: `cond` again and again until it is true.
+fn flow_wait(p: *hir.Program, h: *const Hir, c: *const Cx, r: *const Rules, info: []const HInfo, w: *Flow, cond: i64) {
+    loop {
+        let top = clone_state(&w.s);
+        let y = ways(p, h, c, r, info, w, cond);
+        let next = join(&top, &y.no);
+        if top.dead || same_seen(&top, &next) {
+            w.s = y.yes;
+            return;
+        }
+        w.s = next;
+    }
+}
+
+// ---- the judgement ----
+
+/// Does the program access a register with a rule without `wait` or `.unchecked`?
+fn plain_ruled(p: *const hir.Program, h: *const Hir, e: i64) -> bool {
+    let (reg, write, un) = match h.exprs[e].kind {
+        ExprKind.RegRead(acc) => (acc.reg, false, acc.unchecked),
+        ExprKind.RegWrite(acc, _) => (acc.reg, true, acc.unchecked),
+        ExprKind.RegCompound(_, acc, _) => (acc.reg, true, acc.unchecked),
+        _ => return false,
+    };
+    !un && p.regs[reg].rule.is_some() && p.regs[reg].writable == write
+}
+
+/// Refuses each access of a register with a `when` rule where the program hasn't just looked. The
+/// errors go to `out`.
+fn ready(p: *hir.Program, h: *const Hir, info: []const HInfo, out: *Diags) {
+    var some = false;
+    for g in p.regs.iter() {
+        some = some || g.rule.is_some();
+    }
+    if !some {
+        return;
+    }
+    some = false;
+    for e in 0..h.exprs.len {
+        if plain_ruled(p, h, e) {
+            some = true;
+            break;
+        }
+    }
+    if !some {
+        return;
+    }
+    let c = post_cx(p, h, []);
+    let got = reached(p, h, &c);
+    let r = rules_of(p, h, &got);
+    let open = reach_links(got.facts[..], got.roots[..], true, false, got.exports[..], got.extern_[..]);
+    var told: [dyn]u32 = [];
+    for f in 0..p.funcs.len {
+        if !got.all.seen[f] || p.funcs[f].bodiless() {
+            continue;
+        }
+        var es: [dyn]i64 = [];
+        walk_block(h, p.funcs[f].body, &es);
+        var any = false;
+        for e in es.iter() {
+            any = any || plain_ruled(p, h, *e);
+        }
+        if !any {
+            continue;
+        }
+        var x = new_facts();
+        x.race.push(new_race_facts());
+        for l in p.funcs[f].locals.iter() {
+            x.race[0].ltys.push(l.ty);
+            x.race[0].lspans.push(l.span);
+            x.race[0].lnames.push(l.name.clone());
+        }
+        let nowhere = Span { lo: 0, hi: 0 };
+        var s = State { dead: false, held: 0, seen: [], copies: [] };
+        for _ in 0..r.rules.len {
+            s.seen.push(Seen { ok: false, at: nowhere, why: Why.Never, by: nowhere });
+        }
+        var w = Flow { s: s, open: open.seen[f], frames: [], loops: [], cuts: 0, x: x, told: take(&told), errs: [] };
+        flow_block(p, h, &c, &r, info, &w, p.funcs[f].body);
+        told = take(&w.told);
+        for d in take(&w.errs).into_iter() {
+            out.push(d);
+        }
+    }
+}
+
+/// The error for an access of register `k` that isn't known to be ready. `whole`: a plain read or write, which
+/// `wait` can go before (not `op=`).
+fn not_ready(p: *const hir.Program, k: i64, s: *const Seen, write: bool, whole: bool, span: Span, info: []const HInfo) -> Diag {
+    let g = &p.regs[k];
+    let name = merge.as_code(g.full_name[..], span.lo);
+    let (cond, keeps) = match g.rule {
+        Some(u) => (u.text.clone(), u.keeps),
+        None => ([], false),
+    };
+    let verb = if write { "written" } else { "read" };
+    let what = if write { "write" } else { "read" };
+    var d = Diag.error(span, format("`", name, "` can be ", verb, " only when `", cond, "`, and ", match s.why {
+        Why.Never => "nothing here has checked that",
+        Why.Old => "what was checked may be old",
+        Why.Some => "that is checked on only some of the ways here",
+        Why.Handler(_) => "a handler may have changed that since the check",
+        _ => "that check is used up",
+    }));
+    let again = if s.by == span { ", in the turn of the loop before" } else { "" };
+    d = match s.why {
+        Why.Never => d,
+        Why.Some => d.note(Some(s.at), format("checked here")),
+        Why.Old => d.note(Some(s.at), format("this looks at a copy, and the device may have been used since that was read")),
+        Why.Handler(i) => {
+            let (hs, hw) = if i < info.len { (Some(info[i].span), info[i].what.clone()) } else { (None, format("a handler")) };
+            let e = d.note(Some(s.at), format("checked here"));
+            e.note(hs, format(hw, " may use the device too, and can come between the check and this ", what))
+        }
+        Why.Write(i) => d.note(Some(s.by), format("this write of `", p.regs[i].full_name, "` used it up", again)),
+        Why.Read(i) => d.note(Some(s.by), format("this read of `", p.regs[i].full_name, "` used it up", again)),
+        Why.Print => d.note(Some(s.by), format("this prints, and on the board text goes out through the same UART")),
+        Why.Call(f) => {
+            let closure = diag.contains(p.funcs[f].name[..], ".{closure");
+            d.note(Some(s.by), if closure { format("this call of a closure may use it up") } else { format("this call of `", fn_base(p, f), "` may use it up") })
+        }
+        Why.Value => d.note(Some(s.by), format("what is called here may use it up")),
+        Why.Drop => d.note(Some(s.by), format("a value is dropped here, and its `drop` may use it up")),
+        Why.C => d.note(Some(s.by), format("this calls C, which may use the device")),
+    };
+    d = d.note(None, if !write {
+        format("before that it gives an old value")
+    } else if keeps {
+        format("a write before that spoils what the device is doing")
+    } else {
+        format("a write before that is lost")
+    });
+    if !whole {
+        return d.help(format("wait before it: `wait until`, with the condition of the rule; or write the whole value: `wait ", name, " = ...;`"));
+    }
+    let text = match text_of(p, span) {
+        Some(t) if t.len <= 60 && !diag.contains(t, "\n") => format(t),
+        _ => format(name, if write { " = ...;" } else { "" }),
+    };
+    d.help(format("wait for it: `wait ", text, "`"))
+        .fix(format("wait until the register is ready"), diag.edit1(Span { lo: span.lo, hi: span.lo }, format("wait ")), "fix/contexts:not_ready#1")
+}

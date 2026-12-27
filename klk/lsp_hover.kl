@@ -660,7 +660,7 @@ fn describe_reg(a: *Analysis, r: i64) -> String {
     let when = lsp_common.reg_when(&rd);
     if when.len > 0 {
         let access = if rd.writable { "a write" } else { "a read" };
-        append(&out, "\n\nready `", when, "`: ", access, " at another time ", if rd.writable { "is lost or spoils what is running" } else { "gives an old value" }, "; `wait ", rd.full_name, if rd.writable { " = v;`" } else { "`" }, " waits");
+        append(&out, "\n\nready `", when, "`: ", access, " at another time ", if rd.writable { "is lost or spoils what is running" } else { "gives an old value" }, ", so klc refuses one that doesn't follow a check; `wait ", rd.full_name, if rd.writable { " = v;`" } else { "`" }, " waits");
     }
     if rd.fields.len > 0 {
         append(&out, "\n\n| field | bits | type |\n|---|---|---|\n");

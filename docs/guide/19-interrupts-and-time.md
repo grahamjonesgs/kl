@@ -485,6 +485,62 @@ does, and `wait until (critical { opt }).is_some();` asks again and again. The a
 operations aren't for a shared struct's fields in the main program: in
 `critical`, `last.at += 1` does.
 
+### Devices that must be ready
+
+Some registers may be used only when their device is ready (`when` in the
+register's declaration, chapter 17). If a handler uses the device too, it can come
+between your look and your write, and make it busy again. So where a handler may do
+that, a look counts only in the same `critical` as the access:
+
+```kl fail hw
+use board;
+use uart;
+
+every 1 s {
+    uart.putc('.');
+}
+
+fn main() {
+    wait until !Uart.status.tx_busy;
+    Uart.tx_data = 'a';
+}
+```
+```text error
+error: `Uart.tx_data` can be written only when `!status.tx_busy`, and a handler may have changed that since the check
+note: checked here
+note: the `every 1 s` handler may use the device too, and can come between the check and this write
+note: a write before that is lost
+help: wait for it: `wait Uart.tx_data = 'a'`
+```
+
+`wait Uart.tx_data = 'a';` is right here: its last look and the write are in one
+`critical`. `uart.putc` and the others of `lib/uart.kl` do the same.
+
+In a handler nothing comes between, so a look before the access is enough, and so
+is `wait REG`. But it holds the whole program up until the device is ready. For a byte
+someone must type that can be forever, so `wait Uart.rx_data;` in a handler or
+`critical` is a warning (`wait_without_timeout`). Add `within T ms`, or look first:
+
+```kl hw targets=x86
+use board;
+
+shared queue typed: [16]u8;
+
+every 1 ms {
+    while !Uart.status.rx_empty {
+        typed.push(Uart.rx_data);
+    }
+}
+
+fn main() {
+    let c = wait typed within 20 ms;
+    print(c, "\n");
+}
+```
+```text output
+None
+```
+
 ### Rules for handlers
 
 A handler body, and every function it calls, must obey these. They are compile

@@ -1,0 +1,13 @@
+// The ready check in the language server (DT2): the quick fix, `.unchecked`'s completion, help and hover.
+device Port at 0xF0A0_0000 {
+    reg tx     : W u8 @ 0x00 when !status.busy;
+    reg rx     : R u8 @ 0x08 consuming when !status.empty;
+    reg status : R u8 @ 0x10 { busy: bit 0, empty: bit 1 }
+}
+
+fn main() {
+    Port.tx = 1;
+    let c = Port.rx + 1;
+    Port.tx.unchecked(c);
+    print(Port.rx.unchecked());
+}

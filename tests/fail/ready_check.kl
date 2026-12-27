@@ -1,0 +1,229 @@
+// A register with a `when` rule is written, or read, only where the program has just seen the rule hold
+// (DT2). Each way the check isn't there or doesn't count any more.
+device Port at 0xF0A0_0000 {
+    reg tx     : W u8 @ 0x00 when !status.busy;
+    reg rx     : R u8 @ 0x08 consuming when !status.empty;
+    reg status : R u8 @ 0x10 { busy: bit 0, empty: bit 1, level: bits 5..4 }
+    reg size   : RW u16 @ 0x18 when status & 1 == 0 keeps;
+    reg out    : R u32 @ 0x20 when !status.busy || status & 4 != 0;
+    reg go     : RW u8 @ 0x28 when status.level == 2;
+}
+
+// The same registers under another name: told apart by address.
+device Again at 0xF0A0_0000 {
+    reg tx     : W u8 @ 0x00 when status & 1 == 0;
+    reg status : R u8 @ 0x10;
+}
+
+struct Bell { n: i64 }
+
+impl Drop for Bell {
+    fn drop(var self) { wait Port.tx = 7; }
+}
+
+trait Out { fn put(self, b: u8); }
+
+impl Out for Bell {
+    fn put(self, b: u8) { wait Port.tx = b; }
+}
+
+fn never() {
+    Port.tx = 1;
+    let _ = Port.rx;
+    Port.go += 1;
+}
+
+fn twice() {
+    wait until !Port.status.busy;
+    Port.tx = 1;
+    Port.tx = 2;
+}
+
+fn in_a_loop(s: str) {
+    wait until !Port.status.busy;
+    for c in s {
+        Port.tx = c;
+    }
+}
+
+fn one_way(x: bool) {
+    if x {
+        wait until !Port.status.busy;
+    }
+    Port.tx = 1;
+}
+
+fn wrong_way() {
+    if Port.status.busy {
+        Port.tx = 1;
+    }
+    while !Port.status.busy {}
+    Port.size = 1;
+    if Port.status.level != 2 || Port.status.busy { return; }
+    Port.go = 1;
+    if Port.status.level == 1 { Port.go = 2; }
+}
+
+fn other_rule() {
+    wait until Port.status & 4 != 0;
+    let _ = Port.out;
+    Port.tx = 1;
+}
+
+fn by_a_call() {
+    wait until !Port.status.busy;
+    twice();
+    Port.tx = 1;
+}
+
+fn by_a_closure() {
+    let f = || { wait Port.tx = 1; };
+    wait until !Port.status.busy;
+    f();
+    Port.tx = 1;
+}
+
+fn by_a_value(f: fn()) {
+    wait until !Port.status.busy;
+    f();
+    Port.tx = 1;
+}
+
+fn by_a_trait(o: *const dyn Out) {
+    wait until !Port.status.busy;
+    o.put(1);
+    Port.tx = 1;
+}
+
+fn by_a_drop() {
+    wait until !Port.status.busy;
+    {
+        let b = Bell { n: 1 };
+        print(b.n);
+    }
+    Port.tx = 1;
+}
+
+fn by_a_defer() {
+    wait until !Port.status.busy;
+    {
+        defer { wait Port.tx = 1; }
+    }
+    Port.tx = 1;
+}
+
+fn in_a_defer() {
+    wait until !Port.status.busy;
+    defer { Port.tx = 1; }
+    twice();
+}
+
+fn by_another_name() {
+    wait until !Port.status.busy;
+    Again.tx = 1;
+    Port.tx = 1;
+}
+
+fn old_copy() {
+    let s = Port.status;
+    wait Port.tx = 1;
+    if s & 1 == 0 {
+        Port.tx = 2;
+    }
+}
+
+fn changed_copy() {
+    var s = Port.status;
+    s = 0;
+    if s & 1 == 0 {
+        Port.tx = 2;
+    }
+}
+
+fn after_a_break() {
+    loop {
+        if !Port.status.busy {
+            Port.tx = 1;
+            break;
+        }
+    }
+    Port.tx = 2;
+}
+
+fn in_a_condition() {
+    if !Port.status.empty && Port.rx == 1 && Port.rx == 2 {
+        print("two\n");
+    }
+}
+
+fn generic<T>(x: T) -> T {
+    Port.tx = 1;
+    x
+}
+
+fn main() {
+    never();
+    twice();
+    in_a_loop("ab");
+    one_way(true);
+    wrong_way();
+    other_rule();
+    by_a_call();
+    by_a_closure();
+    by_a_value(twice);
+    let b = Bell { n: 2 };
+    by_a_trait(&b);
+    by_a_drop();
+    by_a_defer();
+    in_a_defer();
+    by_another_name();
+    old_copy();
+    changed_copy();
+    after_a_break();
+    in_a_condition();
+    print(generic(1), generic(true));
+}
+
+// error: ready_check.kl:31:5: error: `Port.tx` can be written only when `!status.busy`, and nothing here has checked that
+// error: = help: wait for it: `wait Port.tx = 1`
+// error: ready_check.kl:32:13: error: `Port.rx` can be read only when `!status.empty`, and nothing here has checked that
+// error: = help: wait for it: `wait Port.rx`
+// error: ready_check.kl:33:5: error: `Port.go` can be written only when `status.level == 2`, and nothing here has checked that
+// error: = help: wait before it: `wait until`, with the condition of the rule; or write the whole value: `wait Port.go = ...;`
+// error: ready_check.kl:39:5: error: `Port.tx` can be written only when `!status.busy`, and that check is used up
+// error: ready_check.kl:38:5: note: this write of `Port.tx` used it up
+// error: ready_check.kl:45:9: error: `Port.tx` can be written only when `!status.busy`, and that check is used up
+// error: ready_check.kl:45:9: note: this write of `Port.tx` used it up, in the turn of the loop before
+// error: ready_check.kl:53:5: error: `Port.tx` can be written only when `!status.busy`, and that is checked on only some of the ways here
+// error: ready_check.kl:51:21: note: checked here
+// error: ready_check.kl:58:9: error: `Port.tx` can be written only when `!status.busy`, and nothing here has checked that
+// error: ready_check.kl:61:5: error: `Port.size` can be written only when `status & 1 == 0`, and that check is used up
+// error: ready_check.kl:58:9: note: this write of `Port.tx` used it up
+// error: ready_check.kl:64:33: error: `Port.go` can be written only when `status.level == 2`, and that check is used up
+// error: ready_check.kl:63:5: note: this write of `Port.go` used it up
+// error: ready_check.kl:70:5: error: `Port.tx` can be written only when `!status.busy`, and nothing here has checked that
+// error: ready_check.kl:76:5: error: `Port.tx` can be written only when `!status.busy`, and that check is used up
+// error: ready_check.kl:75:5: note: this call of `twice` may use it up
+// error: ready_check.kl:83:5: error: `Port.tx` can be written only when `!status.busy`, and that check is used up
+// error: ready_check.kl:82:5: note: this call of a closure may use it up
+// error: ready_check.kl:89:5: error: `Port.tx` can be written only when `!status.busy`, and that check is used up
+// error: ready_check.kl:88:5: note: what is called here may use it up
+// error: ready_check.kl:95:5: error: `Port.tx` can be written only when `!status.busy`, and that check is used up
+// error: ready_check.kl:94:5: note: what is called here may use it up
+// error: ready_check.kl:104:5: error: `Port.tx` can be written only when `!status.busy`, and that check is used up
+// error: ready_check.kl:103:5: note: a value is dropped here, and its `drop` may use it up
+// error: ready_check.kl:112:5: error: `Port.tx` can be written only when `!status.busy`, and that check is used up
+// error: ready_check.kl:110:17: note: this write of `Port.tx` used it up
+// error: ready_check.kl:117:13: error: `Port.tx` can be written only when `!status.busy`, and that check is used up
+// error: ready_check.kl:118:5: note: this call of `twice` may use it up
+// error: ready_check.kl:124:5: error: `Port.tx` can be written only when `!status.busy`, and that check is used up
+// error: ready_check.kl:123:5: note: this write of `Again.tx` used it up
+// error: ready_check.kl:131:9: error: `Port.tx` can be written only when `!status.busy`, and what was checked may be old
+// error: ready_check.kl:130:8: note: this looks at a copy, and the device may have been used since that was read
+// error: ready_check.kl:139:9: error: `Port.tx` can be written only when `!status.busy`, and nothing here has checked that
+// error: ready_check.kl:150:5: error: `Port.tx` can be written only when `!status.busy`, and that check is used up
+// error: ready_check.kl:146:13: note: this write of `Port.tx` used it up
+// error: ready_check.kl:154:46: error: `Port.rx` can be read only when `!status.empty`, and that check is used up
+// error: ready_check.kl:154:30: note: this read of `Port.rx` used it up
+// error: ready_check.kl:160:5: error: `Port.tx` can be written only when `!status.busy`, and nothing here has checked that
+// error: 23 errors found

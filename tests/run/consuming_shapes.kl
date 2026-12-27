@@ -23,29 +23,34 @@ fn pair(x: u8, y: u8) -> u16 {
 }
 
 fn main() {
-    let a = pair(Uart.rx_data, Uart.rx_data);
-    let p = P { a: Uart.rx_data, b: Uart.rx_data };
-    let s = p.sum(Uart.rx_data, Uart.rx_data);
-    let arr = [Uart.rx_data, Uart.rx_data];
-    let t = (Uart.rx_data, Uart.rx_data);
-    Board.leds += Uart.rx_data as u16 + Uart.rx_data as u16;
-    let k = arr[(Uart.rx_data & 1) as i64] + Uart.rx_data;
-    let m = match Uart.rx_data {
-        x if Uart.rx_data == x => Uart.rx_data,
+    let a = pair(Port.rx_data, Port.rx_data);
+    let p = P { a: Port.rx_data, b: Port.rx_data };
+    let s = p.sum(Port.rx_data, Port.rx_data);
+    let arr = [Port.rx_data, Port.rx_data];
+    let t = (Port.rx_data, Port.rx_data);
+    Board.leds += Port.rx_data as u16 + Port.rx_data as u16;
+    let k = arr[(Port.rx_data & 1) as i64] + Port.rx_data;
+    let m = match Port.rx_data {
+        x if Port.rx_data == x => Port.rx_data,
         _ => 0,
     };
-    let one = Uart.rx_data;
-    let two = Uart.rx_data;
+    let one = Port.rx_data;
+    let two = Port.rx_data;
     print(a, s, t.0, k, m, one, two, "\n");
+}
+
+// The UART's receive register without its `when` rule: here the reads are the point.
+device Port at 0xF001_0000 {
+    reg rx_data : R u8 @ 0x08 consuming;
 }
 
 // targets: x86
 // out: 0000000
-// warning: consuming_shapes.kl:26:32: warning: `Uart.rx_data` is read twice here
-// warning: consuming_shapes.kl:27:37: warning: `Uart.rx_data` is read twice here
-// warning: consuming_shapes.kl:28:33: warning: `Uart.rx_data` is read twice here
-// warning: consuming_shapes.kl:29:30: warning: `Uart.rx_data` is read twice here
-// warning: consuming_shapes.kl:30:28: warning: `Uart.rx_data` is read twice here
-// warning: consuming_shapes.kl:31:41: warning: `Uart.rx_data` is read twice here
-// warning: consuming_shapes.kl:32:46: warning: `Uart.rx_data` is read twice here
-// warning: consuming_shapes.kl:34:14: warning: `Uart.rx_data` is read twice here
+// warning: consuming_shapes.kl:26:32: warning: `Port.rx_data` is read twice here
+// warning: consuming_shapes.kl:27:37: warning: `Port.rx_data` is read twice here
+// warning: consuming_shapes.kl:28:33: warning: `Port.rx_data` is read twice here
+// warning: consuming_shapes.kl:29:30: warning: `Port.rx_data` is read twice here
+// warning: consuming_shapes.kl:30:28: warning: `Port.rx_data` is read twice here
+// warning: consuming_shapes.kl:31:41: warning: `Port.rx_data` is read twice here
+// warning: consuming_shapes.kl:32:46: warning: `Port.rx_data` is read twice here
+// warning: consuming_shapes.kl:34:14: warning: `Port.rx_data` is read twice here

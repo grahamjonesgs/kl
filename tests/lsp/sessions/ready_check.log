@@ -1,0 +1,34 @@
+klc-lsp-log 1
+> 162
+{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"processId":null,"rootUri":null,"capabilities":{"workspace":{"workspaceEdit":{"documentChanges":false}}}}}
+p
+> 52
+{"jsonrpc":"2.0","method":"initialized","params":{}}
+p
+> 595
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/ready_check.kl","languageId":"kl","version":1,"text":"// The ready check in the language server (DT2): the quick fix, `.unchecked`'s completion, help and hover.\ndevice Port at 0xF0A0_0000 {\n    reg tx     : W u8 @ 0x00 when !status.busy;\n    reg rx     : R u8 @ 0x08 consuming when !status.empty;\n    reg status : R u8 @ 0x10 { busy: bit 0, empty: bit 1 }\n}\n\nfn main() {\n    Port.tx = 1;\n    let c = Port.rx + 1;\n    Port.tx.unchecked(c);\n    print(Port.rx.unchecked());\n}\n"}}}
+p
+> 237
+{"jsonrpc":"2.0","id":2,"method":"textDocument/codeAction","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/ready_check.kl"},"range":{"start":{"line":8,"character":4},"end":{"line":8,"character":11}},"context":{"diagnostics":[]}}}
+p
+> 238
+{"jsonrpc":"2.0","id":3,"method":"textDocument/codeAction","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/ready_check.kl"},"range":{"start":{"line":9,"character":12},"end":{"line":9,"character":19}},"context":{"diagnostics":[]}}}
+p
+> 166
+{"jsonrpc":"2.0","id":4,"method":"textDocument/hover","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/ready_check.kl"},"position":{"line":10,"character":14}}}
+p
+> 174
+{"jsonrpc":"2.0","id":5,"method":"textDocument/signatureHelp","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/ready_check.kl"},"position":{"line":10,"character":22}}}
+p
+> 171
+{"jsonrpc":"2.0","id":6,"method":"textDocument/completion","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/ready_check.kl"},"position":{"line":10,"character":12}}}
+p
+> 171
+{"jsonrpc":"2.0","id":7,"method":"textDocument/completion","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/ready_check.kl"},"position":{"line":11,"character":18}}}
+p
+> 58
+{"jsonrpc":"2.0","id":8,"method":"shutdown","params":null}
+p
+> 47
+{"jsonrpc":"2.0","method":"exit","params":null}
+p

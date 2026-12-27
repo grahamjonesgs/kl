@@ -139,7 +139,7 @@ let TABLE: [COUNT]Lint = [
     Lint { id: NOOP_DROP, name: "noop_drop", group: "clarity", level: WARN, own: true, fix: false, summary: "klc: `drop` or `forget` of a value that owns nothing" },
     Lint { id: OVERLAPPING_RANGE_ENDPOINTS, name: "overlapping_range_endpoints", group: "correctness", level: WARN, own: true, fix: false, summary: "klc: two range patterns that share an endpoint" },
     Lint { id: RECURSIVE_FMT, name: "recursive_fmt", group: "correctness", level: WARN, own: true, fix: false, summary: "klc: a `fmt` that prints `self` the same way, calling itself" },
-    Lint { id: WAIT_WITHOUT_TIMEOUT, name: "wait_without_timeout", group: "correctness", level: WARN, own: true, fix: false, summary: "klc: `wait change` with no timeout while interrupts are off" },
+    Lint { id: WAIT_WITHOUT_TIMEOUT, name: "wait_without_timeout", group: "correctness", level: WARN, own: true, fix: false, summary: "klc: `wait change`, or `wait` for something to arrive, with no timeout while interrupts are off" },
     Lint { id: CONSUMING_READ_TWICE, name: "consuming_read_twice", group: "correctness", level: WARN, own: true, fix: false, summary: "klc: a `consuming` register read twice in one statement" },
     Lint { id: USELESS_CRITICAL, name: "useless_critical", group: "clarity", level: WARN, own: true, fix: false, summary: "klc: `critical` in a handler, where interrupts are off already" },
     // L3's (§104): rules on the compiler's facts (which uses a `use`, which locals a write needs

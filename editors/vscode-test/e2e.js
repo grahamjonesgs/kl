@@ -314,7 +314,7 @@ for (const f of listeners.close || []) f(trDoc);
 
 // The target picker tells the server: Uart under Linux is an error.
 const uartPath = TMP + '/uart.kl';
-const uartText = 'use board;\nfn main() {\n    Uart.tx_data = 65;\n}\n';
+const uartText = 'use board;\nfn main() {\n    wait Uart.tx_data = 65;\n}\n';
 imports.gi.GLib.file_set_contents(uartPath, uartText);
 const du = doc(uartPath, uartText);
 for (const f of listeners.open) f(du);

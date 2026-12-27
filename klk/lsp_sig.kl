@@ -119,6 +119,7 @@ fn builtin_sigs(name: str) -> [dyn]SigInfo {
         "swap" => one_sig(one(d, "swap(", ["a: *T", "b: *T"][..], ")", None)),
         "clone" => one_sig(one(d, "clone(", ["x: T"][..], ") -> T", None)),
         "trigger" => one_sig(none_(d, "trigger(", ")")),
+        "unchecked" => two_sigs(one(d, "unchecked(", ["value: T"][..], ")", None), none_(d, "unchecked(", ") -> T")),
         "Some" => one_sig(one(d, "Some(", ["value: T"][..], ") -> Option<T>", None)),
         "Ok" => one_sig(one(d, "Ok(", ["value: T"][..], ") -> Result<T, E>", None)),
         "Err" => one_sig(one(d, "Err(", ["error: E"][..], ") -> Result<T, E>", None)),

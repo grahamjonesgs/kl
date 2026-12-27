@@ -301,7 +301,8 @@ fn main() {
 ```
 
 The rule is about writes, or about reads if the register can't be written.
-`wait` (below) uses it. A rule is made of tests of the same device's
+The compiler refuses an access where the program hasn't just looked, and `wait`
+waits until the register is ready (both below, "Until it is ready"). A rule is made of tests of the same device's
 registers, named without the device:
 
 | Test | True when |
@@ -494,22 +495,24 @@ done
 ### Until it is ready: `wait` and a register
 
 A device that is busy loses what you write to it, and one with nothing to give
-gives an old value. Nothing tells you. The UART takes one byte at a time, and
-sending one takes 3.3 µs, so the second byte of this program is lost:
+gives an old value. The device itself doesn't tell you. The UART takes one byte
+at a time, and sending one takes 3.3 µs, so the second byte of this program would
+be lost. The compiler refuses it:
 
-```kl hw targets=x86
+```kl fail hw
 use board;
 
 fn main() {
     wait until !Uart.status.tx_busy;
     Uart.tx_data = 'a';
-    Uart.tx_data = 'b';      // lost
-    wait until !Uart.status.tx_busy;
-    Uart.tx_data = '\n';
+    Uart.tx_data = 'b';
 }
 ```
-```text output
-a
+```text error
+error: `Uart.tx_data` can be written only when `!status.tx_busy`, and that check is used up
+note: this write of `Uart.tx_data` used it up
+note: a write before that is lost
+help: wait for it: `wait Uart.tx_data = 'b'`
 ```
 
 `lib/board.kl` says when the register is ready
@@ -538,12 +541,51 @@ ab
 
 The unit is `ms` or `s`. `within 0 ms` looks once. A write has no `within`.
 
-Use these forms rather than a `wait until` and a plain access when the program
-has handlers (chapter 19). A handler that sends a byte itself can run just
-after your `wait until`, and then your byte is lost after all. `wait
-Uart.tx_data = b;` looks and writes with interrupts off, and looks again if a
-handler came first. Interrupts are off only for that moment, not while it
-waits.
+A plain write or read is fine where the program has just looked, on every way
+to that line:
+
+```kl hw targets=x86
+use board;
+
+fn typed() -> Option<u8> {
+    if Uart.status.rx_empty {
+        return None;
+    }
+    Some(Uart.rx_data)
+}
+
+fn main() {
+    wait until !Uart.status.tx_busy;
+    Uart.tx_data = 'a';
+    print(typed(), "\n");
+}
+```
+```text output
+aNone
+```
+
+A look at a copy counts too (`let s = Uart.status;`, then `if s & 1 == 0`), as long as
+nothing in between may have used the device.
+
+What ends a check:
+
+- a write of the register (not with `keeps`), or a read that takes something
+  away (`consuming`);
+- a call of a function that may do that, or of any C function;
+- `print`, for the UART: on the board text goes out there too;
+- a handler that may use the device. The check then counts only if it is in one
+  `critical` with the access (chapter 19). `wait REG` does that itself: it
+  looks and writes with interrupts off, and looks again if a handler came
+  first. Interrupts are off only for that moment, not while it waits.
+
+The check must be in the same function. If your program knows better, say
+because the blitter's interrupt told it that the copy is done, write
+`Blit.ctrl.unchecked(1);`, or `Uart.rx_data.unchecked()` for a read. That is the
+plain access, and nobody looks.
+
+The compiler can't see everything. A write to another register can make a device
+busy too, such as `Trng.ctrl.reseed`, and a pointer to a device's address is out of
+its sight.
 
 A handler and `critical` may use `wait REG` too, but everything else stands
 still until the device is ready. That is 3.3 µs for a byte sent, but for a
@@ -578,7 +620,7 @@ consequences:
 use board;
 
 fn main() {
-    Uart.tx_data = 65;
+    wait Uart.tx_data = 65;
 }
 ```
 ```text error

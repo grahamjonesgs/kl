@@ -382,7 +382,7 @@ fn script(s: &mut Session) -> Result<(), String> {
     )?;
 
     // The target: a register Linux doesn't allow.
-    let hw = "use board;\nfn main() {\n    Uart.tx_data = 65;\n}\n";
+    let hw = "use board;\nfn main() {\n    wait Uart.tx_data = 65;\n}\n";
     let huri = "file:///tmp/kl-lsp-test/uart.kl";
     open(s, huri, hw);
     let d = s.diagnostics(huri)?;

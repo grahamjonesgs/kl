@@ -3043,7 +3043,7 @@ impl Lw {
                     None => Span { lo: 0, hi: 0 },
                 };
                 let u64t = self.p.tys.int(IntTy.U64);
-                let acc = hir.RegAccess { reg: h.ack_reg, has_field: false, lo: 0, width: 0, ty: u64t };
+                let acc = hir.RegAccess { reg: h.ack_reg, has_field: false, lo: 0, width: 0, ty: u64t, unchecked: true };
                 let v = const_int(64, h.ack_value);
                 self.reg_store(acc, v, None, span);
             }

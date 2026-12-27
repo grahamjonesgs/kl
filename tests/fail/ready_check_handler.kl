@@ -1,0 +1,99 @@
+// The ready check with handlers (DT2): where a handler may use the device, a check counts only in the
+// `critical` it is in, together with the access.
+device Port at 0xF0A0_0000 {
+    reg tx     : W u8 @ 0x00 when !status.busy;
+    reg rx     : R u8 @ 0x08 consuming when !status.empty;
+    reg status : R u8 @ 0x10 { busy: bit 0, empty: bit 1 }
+    reg size   : RW u16 @ 0x18 when status & 1 == 0 keeps;
+}
+
+shared var ticks: u32 = 0;
+
+fn beep(b: u8) {
+    wait Port.tx = b;
+}
+
+every 1 ms {
+    ticks += 1;
+    beep(7);
+}
+
+fn outside() {
+    wait until !Port.status.busy;
+    Port.tx = 1;
+}
+
+fn ended() {
+    critical {
+        if Port.status.busy { return; }
+    }
+    Port.tx = 1;
+}
+
+fn copied() {
+    let s = Port.status;
+    critical {
+        if s & 1 == 0 { Port.tx = 1; }
+    }
+}
+
+fn setting() {
+    critical { wait until !Port.status.busy; }
+    Port.size = 4;
+}
+
+// The handler doesn't read `rx`: no critical needed.
+fn not_the_handlers() -> u8 {
+    if Port.status.empty { return 0; }
+    Port.rx
+}
+
+fn right() {
+    critical {
+        let s = Port.status;
+        if s & 1 == 0 {
+            Port.size = 1;
+            Port.tx = 1;
+        }
+    }
+    critical {
+        wait until !Port.status.busy;
+        Port.tx = 1;
+    }
+}
+
+// In a handler, and in what only a handler calls, nothing comes between.
+fn from_the_handler() {
+    if !Port.status.busy { Port.tx = 2; }
+}
+
+every 2 ms {
+    from_the_handler();
+    Port.tx = 1;
+}
+
+fn main() {
+    outside();
+    ended();
+    copied();
+    setting();
+    print(not_the_handlers());
+    right();
+}
+
+// error: ready_check_handler.kl:23:5: error: `Port.tx` can be written only when `!status.busy`, and a handler may have changed that since the check
+// error: ready_check_handler.kl:22:17: note: checked here
+// error: ready_check_handler.kl:16:1: note: the `every 1 ms` handler may use the device too, and can come between the check and this write
+// error: = help: wait for it: `wait Port.tx = 1`
+// error: ready_check_handler.kl:30:5: error: `Port.tx` can be written only when `!status.busy`, and a handler may have changed that since the check
+// error: ready_check_handler.kl:28:12: note: checked here
+// error: ready_check_handler.kl:16:1: note: the `every 1 ms` handler may use the device too, and can come between the check and this write
+// error: = help: wait for it: `wait Port.tx = 1`
+// error: ready_check_handler.kl:36:25: error: `Port.tx` can be written only when `!status.busy`, and what was checked may be old
+// error: ready_check_handler.kl:36:12: note: this looks at a copy, and the device may have been used since that was read
+// error: = help: wait for it: `wait Port.tx = 1`
+// error: ready_check_handler.kl:42:5: error: `Port.size` can be written only when `status & 1 == 0`, and a handler may have changed that since the check
+// error: ready_check_handler.kl:41:28: note: checked here
+// error: ready_check_handler.kl:16:1: note: the `every 1 ms` handler may use the device too, and can come between the check and this write
+// error: ready_check_handler.kl:72:5: error: `Port.tx` can be written only when `!status.busy`, and nothing here has checked that
+// error: 5 errors found

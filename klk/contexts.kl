@@ -11,7 +11,8 @@
 //! `emitted`/`Emitted`, `linux_library_uses`, and `handler_checks`, after
 //! monomorphization: `handler_drops`, `handler_auto_drops`, then (if they found
 //! nothing) `handler_lang_calls` and `races`, on the instances. Its part races.kl holds the rules
-//! for updates and whole-array accesses of `shared` variables outside `critical` (`races`).
+//! for updates and whole-array accesses of `shared` variables outside `critical` (`races`), ready.kl
+//! those for registers with a `when` rule (`ready`), after all the others.
 //!
 //! Relies on: hir.kl, types.kl, names.kl (`Names`, `TraitFn`), check.kl,
 //! dynobj.kl (vtable slots), device, wide, ast, diag, merge.kl (`mark_name`, L3).
@@ -42,6 +43,7 @@ use symtab;
 use trimtext;
 
 part races;
+part ready;
 
 /// INT_MASK's address, the interrupt controller's mask register (machine.kl's start-up code
 /// writes it too): a write of it is a fact a handler's rules read.
@@ -1678,13 +1680,16 @@ fn handler_lang_calls(p: *hir.Program, h: *const Hir, c: *const Cx, info: []cons
 
 /// The handlers' rules after monomorphization (mono.kl `run_handled`): `handler_drops`,
 /// `handler_auto_drops`, then (if they found nothing) `handler_lang_calls`, then (the same) the
-/// rules for the main program's accesses of `shared` variables, `races` (races.kl). Their
-/// diagnostics go to `out`. (Without a handler only `races`: a `shared` struct is used, and a view
+/// rules for the main program's accesses of `shared` variables, `races` (races.kl), and last (the
+/// same) those of registers with a `when` rule, `ready` (ready.kl). Their diagnostics go to `out`. (Without a handler only `races`: a `shared` struct is used, and a view
 /// of a `shared` variable taken, only in `critical`, handler or not.)
 pub fn handler_checks(p: *hir.Program, info: []const HInfo, out: *Diags) {
     let h = take(&p.hir);
     if p.handlers.len == 0 {
         races(p, &h, info, out);
+        if !out.has_errors() {
+            ready(p, &h, info, out);
+        }
         p.hir = h;
         return;
     }
@@ -1696,6 +1701,9 @@ pub fn handler_checks(p: *hir.Program, info: []const HInfo, out: *Diags) {
     }
     if !out.has_errors() {
         races(p, &h, info, out);
+    }
+    if !out.has_errors() {
+        ready(p, &h, info, out);
     }
     p.hir = h;
 }

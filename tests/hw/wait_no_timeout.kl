@@ -1,0 +1,31 @@
+// `wait` for a register that gives what someone sends, with interrupts off and no timeout, is a
+// warning (`wait_without_timeout`, DT2); with `within`, for a result, or in open code it isn't.
+device Port at 0xF0A0_0000 {
+    reg rx     : R u8 @ 0x08 consuming when !status.empty;
+    reg sum    : R u8 @ 0x10 when !status.busy;
+    reg status : R u8 @ 0x18 { busy: bit 0, empty: bit 1 }
+}
+
+shared var last: u32 = 0;
+
+every 1 ms {
+    last = wait Port.rx as u32;
+    last = wait Port.rx within 1 ms else { 0 } as u32;
+    last = wait Port.sum as u32;
+}
+
+#[allow(wait_without_timeout)]
+fn meant() -> u8 {
+    critical { wait Port.rx }
+}
+
+fn main() {
+    let a = critical { wait Port.rx };
+    let b = wait Port.rx;
+    print(a, b, meant(), "\n");
+}
+
+// targets: x86
+// out: 000
+// warning: wait_no_timeout.kl:12:12: warning: this `wait` for `Port.rx` has no timeout and runs with interrupts off (in the `every` handler)
+// warning: wait_no_timeout.kl:23:24: warning: this `wait` for `Port.rx` has no timeout and runs with interrupts off (inside `critical`)

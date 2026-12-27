@@ -654,7 +654,11 @@ device Uart at 0xF001_0000 {
   made of tests of the same device's readable, not `consuming` registers: a
   one-bit field or its `!`, `REG == N`, `REG.FIELD == N`, `REG & MASK == N`,
   `REG & BIT != 0`, joined by `&&` and `||`. With `keeps` a write doesn't end
-  the condition. `reg tx_data : W u8 @ 0x00 when !status.tx_busy;`
+  the condition. An access is refused unless on every way to it in its function the
+  rule was seen to hold and nothing since may have ended that: a write or `consuming`
+  read of a register whose rule tests those bits, a call that may do one, C, `print`
+  for the UART, or a handler that may, unless look and access are in one `critical`.
+  `Dev.reg.unchecked(v)` and `Dev.reg.unchecked()` are the plain access without that. `reg tx_data : W u8 @ 0x00 when !status.tx_busy;`
 - **Fields**, in braces: `name: bit N` (a bool) or `name: bits HI..LO` (the
   smallest unsigned type that holds it), or either with `as E` for a C-like
   enum whose values fit the field (`speed: bits 3..2 as Speed`). Fields

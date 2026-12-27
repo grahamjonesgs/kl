@@ -300,7 +300,9 @@ decided per function from a control-flow graph. The stages, in order, after the 
    `parts_too_large`, `contexts.handler_checks` applies the handler rules (what a handler drops,
    which language calls it makes) to the instances, then, if they found nothing, its part races.kl's
    `races`: the updates and whole-array accesses of `shared` variables the main program may not make
-   outside `critical` (the last check of all, and only with a handler and a `shared` variable).
+   outside `critical` (only with a handler and a `shared` variable). Last of all, in its part ready.kl,
+   `ready`: each access of a register with a `when` rule must follow a look that still counts (a walk of the
+   function in the order it runs; only of functions with such an access).
 
 holders.kl is the ownership analysis of one function's values (what an owner holds, which
 parameters a result may view). loans.kl is the loan state over the graph and the checks that

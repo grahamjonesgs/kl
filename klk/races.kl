@@ -626,19 +626,17 @@ struct Race {
     u: i64,
 }
 
-/// The rules for updates and whole arrays of `shared` variables in open code. The errors go to
-/// `out`.
-fn races(p: *hir.Program, h: *const Hir, info: []const HInfo, out: *Diags) {
-    var shared: [dyn]bool = [];
-    var any = false;
-    for g in p.globals.iter() {
-        any = any || g.shared;
-        shared.push(g.shared);
-    }
-    if !any {
-        return;
-    }
-    let c = post_cx(p, h, shared);
+/// The functions the program reaches from its roots and handlers, with their facts.
+struct Reached {
+    facts: [dyn]RaceFacts,
+    extern_: [dyn]bool,
+    /// The `export fn`s, which C may call, and where the program starts.
+    exports: [dyn]i64,
+    roots: [dyn]i64,
+    all: Reach,
+}
+
+fn reached(p: *hir.Program, h: *const Hir, c: *const Cx) -> Reached {
     let n = p.funcs.len;
     var facts: [dyn]RaceFacts = [];
     var extern_: [dyn]bool = [];
@@ -693,7 +691,7 @@ fn races(p: *hir.Program, h: *const Hir, info: []const HInfo, out: *Diags) {
         for sd in p.funcs[f].param_drops.iter() {
             drops_local(h, &x, sd);
         }
-        block(h, &p.tys, &c, &x, p.funcs[f].body);
+        block(h, &p.tys, c, &x, p.funcs[f].body);
         resolve(p, h, &x);
         facts[f] = x.race.remove(0);
         facts[f].sleeps = take(&x.waits);
@@ -701,6 +699,29 @@ fn races(p: *hir.Program, h: *const Hir, info: []const HInfo, out: *Diags) {
             all.root(&todo, l.f);
         }
     }
+    Reached { facts: facts, extern_: extern_, exports: exports, roots: roots, all: all }
+}
+
+/// The rules for updates and whole arrays of `shared` variables in open code. The errors go to
+/// `out`.
+fn races(p: *hir.Program, h: *const Hir, info: []const HInfo, out: *Diags) {
+    var shared: [dyn]bool = [];
+    var any = false;
+    for g in p.globals.iter() {
+        any = any || g.shared;
+        shared.push(g.shared);
+    }
+    if !any {
+        return;
+    }
+    let c = post_cx(p, h, shared);
+    let got = reached(p, h, &c);
+    let n = p.funcs.len;
+    let facts = &got.facts;
+    let extern_ = &got.extern_;
+    let exports = &got.exports;
+    let roots = &got.roots;
+    let all = &got.all;
     let none = Span { lo: 0, hi: 0 };
     var by: [dyn]ByHandler = [];
     for i in 0..p.globals.len {
@@ -768,7 +789,7 @@ fn races(p: *hir.Program, h: *const Hir, info: []const HInfo, out: *Diags) {
             }
         }
     }
-    hung(p, info, fs, &all, hreach[..], roots[..], extern_[..], out);
+    hung(p, info, fs, all, hreach[..], roots[..], extern_[..], out);
     for r in found.iter() {
         let u = &fs[r.f].uses[r.u];
         let b = by[u.id];

@@ -10,9 +10,9 @@ use board;
 
 fn main() {
     print("start\n");
-    Uart.tx_data = 65;
+    Uart.tx_data.unchecked(65);
     let t = Timer.clock_ms;
-    Uart.tx_data = 66;
+    Uart.tx_data.unchecked(66);
     var n = 0;
     while !Uart.status.rx_empty {
         let _ = Uart.rx_data;

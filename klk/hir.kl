@@ -453,6 +453,8 @@ pub struct RegAccess {
     pub has_field: bool,
     pub lo: u8,
     pub width: u8,
+    /// Not asked whether the register is ready (ready.kl): `wait REG`'s own access, `.unchecked`.
+    pub unchecked: bool,
 }
 
 /// `RegWait`: `old` an expression id; the timeout is

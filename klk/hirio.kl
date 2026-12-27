@@ -432,6 +432,9 @@ impl Pw {
         }
         append(o, " ");
         self.ty(o, a.ty);
+        if a.unchecked {
+            append(o, " unchecked");
+        }
     }
 
     fn expr(self, o: *String, e: i64) {

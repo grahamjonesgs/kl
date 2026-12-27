@@ -2059,6 +2059,10 @@ fn complete_member(a: *Analysis, uri: str, pdot: i64, poff: i64, target: str) ->
                         let bd = builtin_doc("trigger");
                         out.push(item("trigger", CI_FUNCTION, format("trigger()"), bd[..]));
                     }
+                    if rd.rule.is_some() {
+                        let bd = builtin_doc("unchecked");
+                        out.push(item("unchecked", CI_FUNCTION, format(if rd.writable { "unchecked(v)" } else { "unchecked()" }), bd[..]));
+                    }
                     return out;
                 }
             }

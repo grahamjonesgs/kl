@@ -1017,7 +1017,7 @@ others (no `--fix`):
 | `noop_drop` | clarity | `drop` or `forget` of a value that owns nothing |
 | `overlapping_range_endpoints` | correctness | two range patterns that share an endpoint |
 | `recursive_fmt` | correctness | a `fmt` that prints `self` the same way, calling itself |
-| `wait_without_timeout` | correctness | `wait change` with no timeout while interrupts are off (chapter 19) |
+| `wait_without_timeout` | correctness | `wait change`, or `wait` for a byte to arrive, with no timeout while interrupts are off (chapter 19) |
 | `consuming_read_twice` | correctness | a `consuming` register read twice in one statement (chapter 17) |
 | `useless_critical` | clarity | `critical` in a handler, where interrupts are off already (chapter 19) |
 
