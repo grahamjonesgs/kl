@@ -2887,7 +2887,7 @@ fn fmt_repository() -> Result<(), String> {
         problems.push(format!("not formatted (run `klc fmt` on them):\n{out}"));
     }
     for l in String::from_utf8_lossy(&o.stderr).lines().filter(|l| l.starts_with("klc fmt: ") && !inputs(l)) {
-        if !(l.starts_with("klc fmt: tests/fail/") && (l.contains("has syntax errors") || l.contains("not UTF-8"))) {
+        if !(l.starts_with("klc fmt: tests/fail/") && (l.contains("has syntax errors") || l.contains(": invalid UTF-8 (byte 0x"))) {
             problems.push(format!("unexpected: {l}"));
         }
     }

@@ -1601,7 +1601,9 @@ fn did_you_mean_is_linear() {
     let t0 = std::time::Instant::now();
     let m = messages_of(&[("main.kl", &text)]);
     let took = t0.elapsed();
-    assert!(m.matches("unknown name").count() == n, "{}", &m[..m.len().min(500)]);
+    // (The first 100 are shown; every one is worked out.)
+    let all = m.contains(&format!("... and {} more errors, not shown\n", n - 100)) && m.contains(&format!("{n} errors found"));
+    assert!(m.matches("unknown name").count() == 100 && all, "{}", &m[..m.len().min(500)]);
     // 7 s in a release build before the fix; about 0.3 s after.
     assert!(took.as_secs_f64() < 20.0, "{n} unknown names took {took:?}");
 }

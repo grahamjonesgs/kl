@@ -499,7 +499,7 @@ fn repository_formats_idempotently(_: &Path) {
     let mut refused = 0;
     for l in err.lines().filter(|l| l.starts_with("klc fmt: ")) {
         let Some(name) = l.strip_prefix("klc fmt: ").and_then(|r| r.strip_suffix(" has syntax errors; it is left as it is")) else {
-            assert!(l.contains("tests/fail/") && l.contains("not UTF-8"), "{l}");
+            assert!(l.contains("tests/fail/") && l.contains(": invalid UTF-8 (byte 0x"), "{l}");
             continue;
         };
         assert!(["tests/fail/", "docs/guide/", "tests/fmt/", "tests/lsp/sites/", "tests/lsp/rnfix/broken/"].iter().any(|d| name.contains(d)), "{name} has syntax errors");

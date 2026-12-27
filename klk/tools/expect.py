@@ -2320,7 +2320,8 @@ def lintrun_jobs(ctx):
             if want is not None:
                 want = norm(want)
             err = '\n'.join(ln[5:] for ln in lines if ln.startswith('err| '))
-            own = [x for x in got.problems if not (x.startswith('stderr lacks `') and renamed
+            # (klc's own warnings name the old places and bindings, which a fix moves.)
+            own = [x for x in got.problems if not x.startswith("klc's warnings lack `") and not (x.startswith('stderr lacks `') and renamed
                                                     and x[len('stderr lacks `'):x.rindex('` (its')] in err)]
             if want is None:
                 res.problems.append(f'no stored record `{run_key}` to compare with')
