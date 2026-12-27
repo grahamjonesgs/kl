@@ -43,7 +43,7 @@ exit status; refactor_check.py refuses a summary that isn't a whole run of the t
 | lintrepo | lint-repo.sh | the repository is lint-clean: `klc lint -D warnings` over klk (klk/.kllint), examples, tests/libtests and the guide's programs (docs/guide/.kllint), and no lint attribute in klk/*.kl (SELF_HOSTING_PLAN §111) |
 | lintrun | expect.py --only lintrun | each run program with `klc lint --fix -W all` applied still gives its stored `run` record (tests/expect/lintrun-*.txt) |
 | unitgold | unitgold.py | the Rust checker unit tests' programs at hook D (tests/expect/unit-*.txt) |
-| unittests | `klc test klk/main.kl`, `klk/tools.kl` | klk's own `test fn`s |
+| unittests | `klc test klk/main.kl`, `klk/tools.kl`; expect_test.py | klk's own `test fn`s; that expect.py stores no record of a program that fails its own lines (§171) |
 | lspgold | lspgold.py | the language server: stored sessions, generated sessions, faults, several open documents sharing modules (`multidoc`) (tests/expect/lsp-*.txt) |
 | lspnocache | lspgold.py --nocache | the same records with the server's analysis cache off (KLK_LSP_NOCACHE=1, SELF_HOSTING_PLAN §89), but the fault and batch records whose spec counts analyses: the cache changes no answer |
 | frozen | frozen.py | the Rust klc's answers on the probes and on generated mutants (tests/expect/frozen-*.txt) |
@@ -83,6 +83,7 @@ says how to read the records.
 |---|---|
 | gates.sh | the merge gate, above |
 | refactor_check.py | the refactor gate: gates.sh run under the corpus lock (taken unless a caller holds it), its summary checked (this tree, a whole run, its exit status; any new commit, even a docs-only one, invalidates a log: run the gates on the commit to be merged), its differences classified (only fmt records of edited files may change, as a formatted file's would; each tool's count line reconciled, so nothing else hides behind them), `--comments-only` (the tokens of every changed .kl file the same; other files listed for review; lib/ doc comments flagged user-visible), `--speed` (klc check, U, the self-build against the base's build) (§87) |
+| expect_test.py | expect.py's tests, with a stand-in for klc: a program that fails its own lines is reported and its record refused, also with --force or named (§171) |
 | refactor_check_test.py | refactor_check.py's tests: the A1 review's repros (a stale or partial summary, an allowed difference hiding a property failure) and the summary, count and fmt rules (§87.6) |
 | irnorm.py | the normalising IR diff for a code move (P8c, §121): two `--emit-ll` outputs compared with the functions sorted by name, the numbered constants and helpers (`@.str.N`, `@.loc.N`, `@kl.drop.N`, ...) named by their contents, and the places in the files `--mask` names masked |
 | rename_p9b.py | P9b's module renames (SELF_HOSTING_PLAN §133) applied to any tree: the three files, every `use` line, qualified name and comment naming them, the library regions' unit tests and records, fmt-repo's keys; re-runnable (a renamed tree is left as it is), so an integration merging a branch written before P9b takes the branch's side and runs it again; `--check` lists what it would change |

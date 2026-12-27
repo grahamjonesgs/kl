@@ -289,6 +289,8 @@ unittests() {
         echo "-- $K test $f"
         "$K" test "$f" || rc=1
     done
+    echo "-- klk/tools/expect_test.py"
+    python3 klk/tools/expect_test.py || rc=1
     return $rc
 }
 

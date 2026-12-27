@@ -71,7 +71,8 @@ lines are set for its lint and lintfix records. The lint, lintrun and doc record
 programs are without them, and each has a second record with them, `KEY with klc-env` (PF2, §155).
 
 The caller's KLC_*, KLK_*, KL_* and KLAUSSCPU_* variables are cleared (the toolchain's
-locations kept, but not for `cli`). A program that fails its own lines is a failure; only
+locations kept, but not for `cli`). A program that fails its own lines (doesn't compile,
+or compiles where it must not, included) is a failure, and its record is never stored; only
 the known timing tests (TIMING) are run once more first.
 
 Exit 0 when everything matches, 1 on a difference (each printed with the stored and
@@ -423,6 +424,7 @@ def words(s):
 class Expect:
     def __init__(self, src):
         self.stdout, self.exit, self.stderr, self.errors, self.flags = '', 0, [], [], []
+        self.no_errors, self.warnings = [], []
         self.mmio, self.mock, self.switches, self.uart, self.uart_in = [], [], None, None, b''
         self.targets, self.c_files, self.c_main, self.args, self.env = None, [], None, [], []
         self.stdin, self.merged, self.klc_test = None, [], None
@@ -451,7 +453,7 @@ class Expect:
             elif (r := value(line, '// switches:')) is not None:
                 self.switches = r.strip()
             elif (r := value(line, '// warning:')) is not None:
-                pass
+                self.warnings.append(r.strip())
             elif (r := value(line, '// max-instructions:')) is not None:
                 pass
             elif (r := value(line, '// targets:')) is not None:
@@ -469,7 +471,7 @@ class Expect:
             elif line.startswith('// error:'):
                 self.errors.append(line[len('// error:'):].strip())
             elif line.startswith('// no-error:'):
-                pass
+                self.no_errors.append(line[len('// no-error:'):].strip())
             elif (r := value(line, '// klc-test:')) is not None:
                 self.klc_test = r.strip()
             elif line.startswith('// merged:'):
@@ -716,6 +718,23 @@ def ir_record(ctx, r, sums_key=None, extra=()):
     return res
 
 
+def refusal_problems(e, r):
+    """Where the build R of a program that must not compile isn't what its own lines say (suite.rs's
+    fail_test)."""
+    st, _, err = r
+    err = err.decode('utf-8', 'replace')
+    out = [] if e.errors else ['it has no `// error:` line']
+    if st != 1:
+        out.append(f'it must not compile (status 1), and klc gives status {st}')
+    out += [f'the diagnostics lack `{s}` (its `// error:` line)' for s in e.errors if s not in err]
+    return out + [f'the diagnostics have `{s}` (its `// no-error:` line)' for s in e.no_errors if s in err]
+
+
+def build_problems(r):
+    """Where the build R of a program that must compile fails."""
+    return [] if r[0] == 0 else [f'it must compile, and klc gives status {r[0]}']
+
+
 def both_envs(e):
     """[(the key's ending, klc's own environment)] of a program's records without its `// klc-env:`
     lines and, if it has some, with them."""
@@ -752,8 +771,12 @@ def build_jobs(ctx):
                 key = f'{t} {r}'
 
                 def fn(ctx, jd, r=r, t=t, flags=flags, key=key, checked=checked, e=e):
-                    res = kl(ctx, ['build', r, '--target', t, '--emit-ll', '-o', '-'] + flags, REPO, env=klc_env(ctx, e), read=OUT_MAX)
-                    return ir_record(ctx, res, None if checked else key)
+                    b = kl(ctx, ['build', r, '--target', t, '--emit-ll', '-o', '-'] + flags, REPO, env=klc_env(ctx, e), read=OUT_MAX)
+                    res = ir_record(ctx, b, None if checked else key)
+                    # (Built at every target; it need compile only at its own.)
+                    if any(TMAP[x] == t and e.on(x) for x in TMAP):
+                        res.problems += build_problems(b)
+                    return res
                 jobs.append(Job('build', shard, f'build {r} {t}', fn, [] if checked else [key]))
             if d != 'tests/hw' and not checked:
                 # The checked build's IR and -g's, at x86_64-linux (sh6.py's buildg); h2's
@@ -774,7 +797,10 @@ def build_jobs(ctx):
         args = ['build', r, '--emit-ll', '-o', '-'] + ([] if '--target' in e.flags else ['--target', 'x86_64-linux']) + e.flags
 
         def fn(ctx, jd, args=args, e=e):
-            return ir_record(ctx, kl(ctx, args, REPO, env=klc_env(ctx, e), read=OUT_MAX))
+            b = kl(ctx, args, REPO, env=klc_env(ctx, e), read=OUT_MAX)
+            res = ir_record(ctx, b)
+            res.problems += refusal_problems(e, b)
+            return res
         jobs.append(Job('build', 'build-fail', f'build {r}', fn))
         if e.klc_env:
             jobs.append(without_env_job('build-fail', r, args, e))
@@ -826,8 +852,11 @@ def build_jobs(ctx):
         if '--target' in flags:
             tgs = [None]
         for t in tgs:
-            def fn(ctx, jd, g=g, t=t, flags=flags):
-                return ir_record(ctx, kl(ctx, ['build', g] + (['--target', t] if t else []) + ['--emit-ll', '-o', '-'] + flags, os.path.join(ctx.tmp, 'guide'), read=OUT_MAX))
+            def fn(ctx, jd, g=g, t=t, flags=flags, e=e):
+                b = kl(ctx, ['build', g] + (['--target', t] if t else []) + ['--emit-ll', '-o', '-'] + flags, os.path.join(ctx.tmp, 'guide'), read=OUT_MAX)
+                res = ir_record(ctx, b)
+                res.problems += refusal_problems(e, b) if e.errors else build_problems(b)
+                return res
             jobs.append(Job('build', 'build-guide', f'build guide/{g}' + (f' {t}' if t else ''), fn))
         # (h2's preparation, SELF_HOSTING_PLAN §81: sh6.py buildg's -g at the program's
         # targets, --checked at the hosted ones.)
@@ -836,7 +865,10 @@ def build_jobs(ctx):
         more = [(t, ['-g']) for t in tgs] + [(t, ['--checked']) for t in tgs if t != 'klausscpu-none' and '--lib' not in flags]
         for t, extra in more:
             def fn(ctx, jd, g=g, t=t, flags=flags, extra=extra):
-                return ir_record(ctx, kl(ctx, ['build', g, '--target', t, '--emit-ll', '-o', '-'] + flags + extra, os.path.join(ctx.tmp, 'guide'), read=OUT_MAX))
+                b = kl(ctx, ['build', g, '--target', t, '--emit-ll', '-o', '-'] + flags + extra, os.path.join(ctx.tmp, 'guide'), read=OUT_MAX)
+                res = ir_record(ctx, b)
+                res.problems += build_problems(b)
+                return res
             jobs.append(Job('build', 'build-guide', f'build guide/{g} {t} {extra[0]}', fn))
     # `test`'s IR with -g and --checked at x86_64-linux (sh6.py buildg's `test_ir`; h2's
     # preparation): tests/klctest's programs and lib/'s tests, the IR `test` gives clang caught
@@ -917,12 +949,16 @@ def run_program(ctx, jd, p, cwd, name):
             clang = ctx.env.get('KLC_CLANG', 'clang')
             c = run([clang, '-Wall', '-Werror', '-I', libdir, os.path.join(pdir, e.c_main), lib, '-lm', '-o', exe], jd, env=ctx.env)
             if c[0] != 0:
-                return Result([f'link {c[0]}'] + text('err', c[2]))
+                res = Result([f'link {c[0]}'] + text('err', c[2]))
+                res.problems.append(f'its C main must compile and link, and clang gives status {c[0]}')
+                return res
     else:
         b = kl(ctx, args, cwd, env=klc_env(ctx, e))
     extra = [(jd, '{job}')]
     if b[0] != 0:
-        return Result(['build ' + str(b[0])] + text('err', subs_of(ctx, b[2], extra)))
+        res = Result(['build ' + str(b[0])] + text('err', subs_of(ctx, b[2], extra)))
+        res.problems += build_problems(b)
+        return res
     log = os.path.join(jd, 'mmio.log')
     mock = list(e.mock)
     if e.switches:
@@ -964,6 +1000,12 @@ def run_program(ctx, jd, p, cwd, name):
     want_exit = 133 if ON_MAC and e.exit == 132 else e.exit
     if code != want_exit:
         res.problems.append(f'exit status {code}, its `// exit:` says {e.exit}')
+    warned = b[2].decode('utf-8', 'replace')
+    for s in e.warnings:
+        if s not in warned:
+            res.problems.append(f'klc\'s warnings lack `{s}` (its `// warning:` line)')
+    if warned and not e.warnings:
+        res.problems.append('klc warns, and it has no `// warning:` line\n' + warned)
     serr = err.decode('utf-8', 'replace')
     for s in e.stderr:
         if s not in serr:
@@ -2504,6 +2546,7 @@ def main():
     sums = read_sums()
     sum_order = [k for j in all_jobs for k in j.sums]
     diffs, problems, unstable, harness = [], [], [], []
+    own_failed = set()  # the jobs with problems
     changes = {}  # key -> (shard, lines, sums): the records the compiler gives that differ
     msgs = {}     # key -> its difference as printed
     skipped = {}
@@ -2521,6 +2564,7 @@ def main():
             unstable.append(f'UNSTABLE {j.key}\n' + udiff('\n'.join(r.lines), '\n'.join(outs[1].lines), a.diff_lines or 10 ** 9))
         for p in r.problems:
             problems.append(f'OWN {j.key}: {p}')
+            own_failed.add(j.key)
         old = stored[j.shard].get(j.key)
         if ON_MAC:
             old = mac.get(j.key, old)
@@ -2554,6 +2598,12 @@ def main():
     unstable_keys = {u.split('\n', 1)[0][len('UNSTABLE '):] for u in unstable}
     changed = [k for k in changes if k not in unstable_keys] + list(stale)
     accepted, refused = gold.decide(a, 'expect.py', changed, existing={k for recs in stored.values() for k in recs})
+    # (A record of a program that fails its own lines is never stored, named or forced: SELF_HOSTING_PLAN §171.)
+    for k in accepted:
+        if k in own_failed:
+            print(f'expect.py: {k}: REFUSED, not stored: the program fails its own lines (OWN, below)')
+            refused = True
+    accepted = [k for k in accepted if k not in own_failed]
     stored[MAC_SHARD] = mac
     if ON_MAC:
         # (Its answers go in its own file; the IR's digests are the PC's to change.)
