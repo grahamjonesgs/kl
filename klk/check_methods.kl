@@ -2131,6 +2131,13 @@ impl Ck {
             return true;
         }
         let shown = hir.shown_msg(self.g.funcs[fid].key[..]);
+        if value {
+            // (An `unsafe fn` is no value, with or without them.)
+            if let Some(d) = self.only_called(fid, shown[..], span) {
+                self.diags.push(d);
+                return true;
+            }
+        }
         let k = self.g.funcs[fid].impl_generics;
         if self.g.funcs[fid].generics.len > k {
             let help = if value {
@@ -2142,7 +2149,11 @@ impl Ck {
             return true;
         }
         let d = Diag.error(span, format("`", shown, "` has no type parameters of its own, so it takes no type arguments"));
-        let help = if k > 0 { format("the type's go after its name: ", type_args_after(shown[..], k)) } else { format("leave out the `.<...>`") };
+        let given = match self.ast_kind(base) {
+            ast.ExprKind.TypeArgs(_, _) => true,
+            _ => false,
+        };
+        let help = if given { format("leave out the last `.<...>`") } else if k > 0 { format("the type's go after its name: ", type_args_after(shown[..], k)) } else { format("leave out the `.<...>`") };
         self.diags.push(d.help(help));
         true
     }

@@ -1,0 +1,83 @@
+// What can say the type parameters of a type's function, in the help of "can't infer": those that no
+// parameter and no result has, nothing; the type's and its own both missing, two places; a trait's
+// function, whose `Self` was asked for after its name. And an `unsafe fn` is no value, whatever its
+// type arguments (SELF_HOSTING_PLAN §171).
+struct S {
+    n: i64,
+}
+
+impl S {
+    unsafe fn un<T>(x: T) -> T {
+        x
+    }
+    fn nowhere<T>() -> i64 {
+        1
+    }
+}
+
+struct G<T> {
+    a: T,
+}
+
+impl<T> G<T> {
+    fn both<U>() -> Option<U> {
+        None
+    }
+    fn pair<U>() -> Option<(T, U)> {
+        None
+    }
+}
+
+trait Make {
+    fn mk<U>() -> Option<U>;
+    fn plain() -> i64;
+}
+
+impl Make for S {
+    fn mk<U>() -> Option<U> {
+        None
+    }
+    fn plain() -> i64 {
+        1
+    }
+}
+
+impl<T> Make for G<T> {
+    fn mk<U>() -> Option<U> {
+        None
+    }
+    fn plain() -> i64 {
+        2
+    }
+}
+
+fn main() {
+    let a = S.un.<i64>;
+    let b: i64 = S.nowhere();
+    let c = G.both();
+    let d = G.pair();
+    let e = S.mk();
+    let f = G.mk();
+    let g = G.plain();
+    // As the messages say.
+    let h: Option<i64> = G.<u8>.both();
+    let i: Option<(u8, i64)> = G.pair();
+    let j: Option<i64> = S.mk();
+    let k: Option<i64> = G.<u8>.mk();
+    let l = G.<u8>.plain();
+}
+
+// error: type_fn_args_says.kl:55:13: error: `S.un` is an `unsafe fn`: it can only be called, in `unsafe` code, not used as a function value
+// error: type_fn_args_says.kl:56:18: error: can't infer `T` for `S.nowhere`
+// error: = help: `T` is in no parameter of `S.nowhere` and not in its result, so nothing can say it: declare the function with a parameter or a result whose type has it
+// error: type_fn_args_says.kl:57:13: error: can't infer `T`, `U` for `G.both`
+// error: = help: give the type's after its name, `G.<TYPE>.both`, and give the result a type (`let x: ... = ...`)
+// error: type_fn_args_says.kl:58:13: error: can't infer `T`, `U` for `G.pair`
+// error: = help: give the result a type (`let x: ... = ...`)
+// error: type_fn_args_says.kl:59:13: error: can't infer `U` for `S.mk`
+// error: type_fn_args_says.kl:60:13: error: can't infer `Self`, `U` for `G.mk`
+// error: = help: give the type's after its name, `G.<...>.mk`, and give the result a type (`let x: ... = ...`)
+// error: type_fn_args_says.kl:61:13: error: can't infer `Self` for `G.plain`
+// error: = help: give them after the type's name, `G.<...>.plain`
+// error: 7 errors found
+// no-error: takes `<Self

@@ -73,8 +73,9 @@ fn main() {
 // error: type_fn_args.kl:50:13: error: `S.plain` has no type parameters of its own, so it takes no type arguments
 // error: = help: leave out the `.<...>`
 // error: type_fn_args.kl:51:13: error: `G.wrap` has no type parameters of its own, so it takes no type arguments
-// error: = help: the type's go after its name: `G.<TYPE>.wrap`
+// error: = help: leave out the last `.<...>`
 // error: type_fn_args.kl:52:13: error: `G.wrap` has no type parameters of its own
+// error: = help: the type's go after its name: `G.<TYPE>.wrap`
 // error: type_fn_args.kl:53:13: error: can't infer `T` for `S.make`
 // error: = help: give the value a function type (`let f: fn(...) -> ... = ...`)
 // error: type_fn_args.kl:54:13: error: can't infer `T` for `G.size`
