@@ -418,7 +418,7 @@ Some things to know:
   no time. A loop with nothing in it, such as `wait until ready()`, takes at least
   1 us each time round. Any other loop that uses no register and doesn't wait never lets time pass;
   the test stops it after 3 seconds.
-- Every wait follows this clock: `wait 20 ms`, `wait until`, `wait Uart.rx_data
+- Every wait follows this clock (`wait 0 ms` takes 1 us): `wait 20 ms`, `wait until`, `wait Uart.rx_data
   within 1 s`, `os.sleep_ms`.
 - At one moment the `mock.after` closures come first, then the `every` handlers
   in the order of the program. When `run_for(20 ms)` ends, a handler due at
@@ -435,7 +435,9 @@ Some things to know:
   then on. The access log is written only if `KL_MMIO_LOG` names a file.
 - A program with tasks (chapter 19) is started the same way, `mock.start(main)`, or some of its tasks alone:
   `mock.start(|| { run blink; });`. Each task runs at its time on this clock. `run` in the test itself, without
-  `mock.start`, returns only when the tasks have ended.
+  `mock.start`, returns only when the tasks have ended. If two tasks wait for the same register, one of
+  them may get every byte here, since their looks can keep the same order; on the board it's a matter of
+  chance. Let one task read it and `push` into a `shared queue`, whose waiters take turns.
 - A program that has its own `mock.kl` keeps it: it hides klc's.
 
 ## In VS Code

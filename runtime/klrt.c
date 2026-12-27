@@ -793,8 +793,9 @@ static int64_t mt_clock_now(void);
 static void mt_clock_sleep(int64_t until);
 static int mt_past(int64_t until);
 static void mt_every(int64_t n, const int64_t *ms, void (*const *bodies)(void));
-#ifdef KL_TASKS
 static int mt_watching(void);
+void kl_mock_poll(void);
+#ifdef KL_TASKS
 static void mt_live(const char *what);
 static int64_t mt_handler_n;
 #endif
@@ -1803,6 +1804,12 @@ void kl_wait_time(int64_t t, int64_t t_signed, int64_t scale)
 {
 	if (t_signed && t < 0)
 		t = 0;
+#ifdef KL_MOCK_TEST
+	/* (`wait 0 ms` takes 1 us, as a round of an empty loop does, or a loop
+	 * of it would stop the test's clock.) */
+	if (mt_on && !t && !mt_watching())
+		kl_mock_poll();
+#endif
 	int64_t now = kl_clock_now(), unit = scale * 1000000, until = INT64_MAX - 1;
 	if ((uint64_t)t <= (uint64_t)(until - now) / (uint64_t)unit)
 		until = now + t * unit;

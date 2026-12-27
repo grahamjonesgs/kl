@@ -2002,7 +2002,7 @@ FAIL  waits_for_the_clock (mock_stopped.kl:99:5: the test can't wait after `mock
     }
     expect("mock_devices.kl", run(".", &["mock_devices.kl"]), "ok    each_device_its_own\n1 passed, 0 failed\n", 0);
     // Programs with tasks (§168.5).
-    let tasks = "ok    each_at_its_time\nok    a_short_press_is_seen\nok    the_line_is_answered\nok    a_queue_with_a_time\nok    a_test_that_is_the_program\nok    a_closure_that_runs_them\nok    paused_on_a_tasks_stack\n7 passed, 0 failed\n";
+    let tasks = "ok    each_at_its_time\nok    a_short_press_is_seen\nok    the_line_is_answered\nok    a_queue_with_a_time\nok    a_test_that_is_the_program\nok    a_closure_that_runs_them\nok    paused_on_a_tasks_stack\nok    nothing_but_turns\n8 passed, 0 failed\n";
     for flags in [&["mock_tasks.kl"][..], &["mock_tasks.kl", "-O0", "-g"], &["mock_tasks.kl", "--checked"], &["mock_tasks.kl", "-O3"]] {
         expect(&flags.join(" "), run(".", flags), tasks, 0);
     }
