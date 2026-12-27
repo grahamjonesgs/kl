@@ -481,6 +481,11 @@ const RUN_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
 /// `.filter` of the chain; KF2 made that 0.2 s, `adapter_chains`.)
 const FAIL_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(if cfg!(debug_assertions) { 90 } else { 30 });
 
+/// How long the build of `big_module_links` may take: clang's code for 80,000 calls and lld's link of
+/// it, a few seconds on an idle machine but over 30 s on a loaded one. It only stops a hang: the
+/// test is that the program links.
+const BIG_LINK_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(240);
+
 /// Run a command to completion, as `Command::output`, but kill it after
 /// `limit`. Standard input is empty.
 fn output_within(cmd: &mut Command, limit: std::time::Duration) -> Result<Output, String> {
@@ -2705,16 +2710,6 @@ fn adapter_chains(out_dir: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// Generic instances holding views nested deep in signatures (KF3, OPEN_ITEMS_HISTORY
-/// §1h, found at SH2b1's follow-ups): `struct W<T> { a: T, b: T }` and
-/// `fn f(x: W<W<...<*const i64>...>>)` doubled klc's check per level
-/// (types.rs `view_writes`, and `view_targets` with LT2u's view-struct
-/// instances on its stack): 24 levels took 11 s, 30 levels hours. Two,
-/// three and tuple-held fields, an `Option` field, an enum, by value, by
-/// view and in an `Option`, 200 levels of a zero-sized leaf, W over a
-/// view struct that holds itself and a cycle of 30 view structs that each
-/// hold the next twice (KF3's review), compile in well under a second (debug a few seconds; the limit leaves headroom
-/// for a loaded machine) and run.
 /// KF4 (found by SH4's klk-for-the-board link): a program whose one module
 /// holds over 1 MiB of code, with a short call (R_KLAUSSCPU_CALL18,
 /// ±512 KiB) from its middle to a function out of reach, links for
@@ -2736,7 +2731,7 @@ fn big_module_links(out_dir: &Path) -> Result<(), String> {
     let f = out_dir.join("big_module.kl");
     std::fs::write(&f, src).map_err(|e| e.to_string())?;
     let exe = out_dir.join("big_module");
-    let o = output_within(Command::new(KLC).args(["build", f.to_str().unwrap(), "--target", "klausscpu-linux", "-O0", "-o", exe.to_str().unwrap()]), FAIL_TIMEOUT)?;
+    let o = output_within(Command::new(KLC).args(["build", f.to_str().unwrap(), "--target", "klausscpu-linux", "-O0", "-o", exe.to_str().unwrap()]), BIG_LINK_TIMEOUT)?;
     let elf = std::fs::read(&exe).unwrap_or_default();
     if !o.status.success() || !elf.starts_with(b"\x7fELF") || elf.get(18..20) != Some(&[0x43, 0x4b]) {
         return Err(format!("the klausscpu-linux build failed:\n{}", show(&o.stderr)));
@@ -2747,6 +2742,16 @@ fn big_module_links(out_dir: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// Generic instances holding views nested deep in signatures (KF3, OPEN_ITEMS_HISTORY
+/// §1h, found at SH2b1's follow-ups): `struct W<T> { a: T, b: T }` and
+/// `fn f(x: W<W<...<*const i64>...>>)` doubled klc's check per level
+/// (types.rs `view_writes`, and `view_targets` with LT2u's view-struct
+/// instances on its stack): 24 levels took 11 s, 30 levels hours. Two,
+/// three and tuple-held fields, an `Option` field, an enum, by value, by
+/// view and in an `Option`, 200 levels of a zero-sized leaf, W over a
+/// view struct that holds itself and a cycle of 30 view structs that each
+/// hold the next twice (KF3's review), compile in well under a second (debug a few seconds; the limit leaves headroom
+/// for a loaded machine) and run.
 fn nested_instances(out_dir: &Path) -> Result<(), String> {
     let nest = |w: &str, leaf: &str, n: usize| format!("{}{leaf}{}", format!("{w}<").repeat(n), ">".repeat(n));
     let src = format!(
