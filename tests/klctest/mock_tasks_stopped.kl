@@ -1,0 +1,71 @@
+// What stops a test whose program has tasks (SELF_HOSTING_PLAN §168.5).
+use board;
+use mock;
+
+var n = 0;
+
+fn deeper(v: *i64) -> i64 {
+    var k = *v + 1;
+    let r = deeper(&k);
+    r + k
+}
+
+task falls {
+    wait 1 ms;
+    var k = Board.switches as i64;
+    print(deeper(&k));
+}
+
+task beat {
+    loop {
+        wait 1 ms;
+    }
+}
+
+task never {
+    wait until n == 5;
+}
+
+#[allow(task_never_waits)]
+task spins {
+    wait 1 ms;
+    var k = 0;
+    loop {
+        k = (k + 1) % 7;
+    }
+}
+
+fn pause() {
+    wait 1 ms;
+}
+
+test fn overflows_in_a_task() {
+    mock.start(|| { run falls, beat; });
+    mock.run_for(5 ms);
+}
+
+test fn waits_for_each_other() {
+    mock.start(|| { run never; });
+    mock.run_for(5 ms);
+}
+
+test fn computes_for_ever() {
+    mock.start(|| { run spins; });
+    mock.run_for(5 ms);
+}
+
+test fn waits_itself() {
+    mock.start(|| { run beat; });
+    mock.run_for(5 ms);
+    pause();
+}
+
+test fn panics_in_a_task() {
+    mock.start(|| { run beat, fails; });
+    mock.run_for(5 ms);
+}
+
+task fails {
+    wait 2 ms;
+    assert_eq(n, 1);
+}

@@ -312,6 +312,11 @@ fn direct(l: *const Link) -> bool {
     !l.value && l.sure && l.how.len == 0
 }
 
+/// Does the code of `g` at `l` run its function: is it called, or is it a task that a `run` starts?
+fn runs_code(t: *const TestFacts, g: i64, l: *const Link) -> bool {
+    !l.value || has(t.facts[g].tasks[..], l.f)
+}
+
 /// Test `f` starts its program where klc can see it: by direct calls only. Else it is an error, for
 /// klc couldn't tell what runs after the start.
 fn hidden_start(p: *hir.Program, t: *const TestFacts, all: *const Reach, may: []const bool, f: i64, told: *[dyn]u32, out: *Diags) -> bool {
@@ -333,6 +338,8 @@ fn hidden_start(p: *hir.Program, t: *const TestFacts, all: *const Reach, may: []
                 format("C code")
             } else if l.how.len > 0 {
                 format("a `Drop`")
+            } else if has(t.facts[g].tasks[..], l.f) {
+                format("a task")
             } else if l.value {
                 format("a function value")
             } else {
@@ -547,7 +554,7 @@ fn late_writes(p: *hir.Program, h: *const Hir, t: *const TestFacts, f: i64, out:
     while g >= 0 && !has(split[..], g) && !of_mock(p, g) {
         let ar = around(p, h, t, may[..], g);
         for l in t.facts[g].links.iter() {
-            if l.value || given_to_mock(p, l) || (ar.before(l.span) && l.how.len == 0) || (l.f == ar.into && first_start(t, may[..], g, l)) {
+            if !runs_code(t, g, l) || given_to_mock(p, l) || (ar.before(l.span) && l.how.len == 0) || (l.f == ar.into && first_start(t, may[..], g, l)) {
                 continue;
             }
             late.met(&after, g, l);
@@ -568,7 +575,7 @@ fn late_writes(p: *hir.Program, h: *const Hir, t: *const TestFacts, f: i64, out:
             let g = after[qi];
             qi += 1;
             for l in t.facts[g].links.iter() {
-                if !l.value && !given_to_mock(p, l) {
+                if runs_code(t, g, l) && !given_to_mock(p, l) {
                     late.met(&after, g, l);
                 }
             }
@@ -623,7 +630,7 @@ fn late_writes(p: *hir.Program, h: *const Hir, t: *const TestFacts, f: i64, out:
             let v = shown_j(p.globals[u.id].name[..]);
             let d = Diag.error(u.span, format("this may change `", v, "`, a variable of the program, after `mock.start`"));
             let d = if g == f { d } else { path(p, d, if late.seen[g] { &late } else { &all }, g, format("the test `", shown_j(p.fn_shown(f)[..]), "`")[..], "") };
-            out.push(d.note(None, format("a started program may be stopped in the middle of anything, and nothing but its handlers may change its variables under it"))
+            out.push(d.note(None, format("a started program may be stopped in the middle of anything, and nothing but its ", if p.tasks { "tasks and " } else { "" }, "handlers may change its variables under it"))
                 .help(format("set `", v, "` before `mock.start`, in a statement of the test's own; a `defer`, a closure or a `Drop` counts as after it")));
         }
     }

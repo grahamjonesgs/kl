@@ -1254,9 +1254,14 @@ __asm__("	.text\n	.p2align 2\n	.globl " TASK_SYM "\n" TASK_SYM ":\n"
 static volatile int kl_in_handler;
 #endif
 
-/* The end of a panic's message: whose it is (not of one in a handler). */
+/* The end of a panic's message: whose it is (not of one in a handler, or of a
+ * test whose program is paused in a task). */
 static void task_note(void)
 {
+#ifdef KL_MOCK_TEST
+	if (mt_on && mt_watching())
+		return;
+#endif
 	if (!task_now || kl_in_handler)
 		return;
 	out_str(2, "in task `");

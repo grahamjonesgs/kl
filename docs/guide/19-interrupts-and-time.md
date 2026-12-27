@@ -1048,6 +1048,8 @@ of any kind, in its own code or in a function it calls. Then the next goes on. S
   tasks needs no `shared` and no `critical`.
 - Across a `wait` everything may change. Look at a top-level variable again
   after it, rather than at a copy from before.
+- So may a device: check that it is ready after the wait, not before, or let `wait Uart.tx_data = c;`
+  do both. klc refuses the write if another task may have used the device meanwhile.
 - **A task that never waits keeps the others from running.** In a long calculation
   put a `wait 0 ms;` into the loop: it gives the others a turn. klc warns of a `loop`
   without a wait, and of a `while` that only looks at a register or a variable until it

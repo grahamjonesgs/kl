@@ -3033,7 +3033,7 @@ impl Loans {
             }
             let g = b.paths.recs[p].rid;
             let gname = hir.shown(b.p.globals[g].name[..]);
-            let waits = name0 == graph.WAIT_CALL || name0 == graph.RUN_CALL || (b.p.tasks && name0 == "$queue.next");
+            let waits = name0 == graph.WAIT_CALL || name0 == graph.RUN_CALL || (b.p.tasks && (name0 == "$queue.next" || name0 == "$ready.end" || name0 == "$ready.over"));
             if waits {
                 let w = if name0 == graph.RUN_CALL { "`run`" } else { "`wait`" };
                 var d = Diag.error(span, format("a view of `", gname, "`, a top-level variable that owns memory, is in use across this ", w)).note(Some(self.site_span(b, l)), format("the view is taken here"));

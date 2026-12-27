@@ -27159,6 +27159,27 @@ klk/taskrules.kl, a part of contexts.kl, after races.kl's rules and with its fac
   surely comes to, and a `defer` before it in the same block. Not seen: code after `if c { run a; }`, and after a call of a function that starts such a task.
 - **`tasks_not_run`**, a warning: tasks, and no `run` in the program. Silent if the only `run` is in a function nobody calls (`dead_code` names that one).
 - **`wait_in_print`**, a warning: a later part of a `print` waits, in a task's code.
-- All five are klc's own (lintnames.kl 36 to 40), silenced by `#[allow]` on the task or function. tests/lint/tasks_waits,
+- All five are klc's own (lintnames.kl 37 to 41), silenced by `#[allow]` on the task or function. tests/lint/tasks_waits,
   tasks_not_run, tasks_test_run.
-- **Open**: with the mock clock (stream HT) the test's message should name `mock.start`.
+
+### 168.5 Tasks with device types and the mock (2026-12-27)
+
+What §166 and §167 needed of the tasks, and the reverse.
+
+- **`wait REG`, `wait REG = v`** are `WaitPoll` in a program with tasks (check_ready.kl `rule_poll`), so the others run. The access
+  still comes right after the look that found the rule to hold: nobody runs between. **`wait REG within`** gives way in the runtime
+  (`task_deadline`, then `task_poll_over` before each look); the checkers know lib/ready.kl's two functions as waits.
+- **A wait uses up a check** (ready.kl): `if !Uart.status.tx_busy { wait 5 ms; Uart.tx_data = c; }` is refused if another task
+  that the same `run` starts may use the device (`Rules.at_wait`), and so is a wait in a function called in between.
+  A task alone, or whose neighbours don't use the device, is judged as before. tests/fail/task_ready.
+- **uart.puts** gives the others a turn, then sends its text in one piece (`kl_task_hold`, `kl_task_release`; lower.kl
+  puts them in, only in a program with tasks, so no other program's IR changes).
+- **On the mock's clock** the scheduler looks again at once where a task polls, and otherwise sleeps on that clock; it never sleeps
+  in real time. `mt_run_handler` and `mt_run_event` add 1 to `task_events`. All of a program's waits use `kl_clock_now`, `within` too.
+  While the test looks at a paused program, `task_now` is the program's: a wait of the test's is the error it was
+  (`task_can`), a panic of the test's names no task, and `run` is refused.
+- **Stacks**: the program's thread keeps its own `kl_stack_lo` over a hand-over (`mt_switch` puts it back, whichever stack it was), so
+  `--checked` holds for both. A task's overflow is `task_fault`'s, which hands any other fault to the mock's own handler.
+- **The rule on variables** (mocktests.kl): what a `run` starts is the program's, and in a test after `mock.start` it is the
+  test's (`runs_code`). `mock.start` in a task is refused.
+- tests/klctest/mock_tasks (the same in 60 runs), mock_tasks_stopped; tests/fail/mock_start_task; tests/hw/tasks_devices.

@@ -30,7 +30,8 @@ fn waits_of(p: *const hir.Program, h: *const Hir, facts: []const RaceFacts, expo
     let n = facts.len;
     var w = Waits { called: [], any: [] };
     for f in 0..n {
-        var here = facts[f].sleeps.len > 0 || facts[f].polls.len > 0;
+        // (`wait QUEUE within T` calls lib/queue.kl, and `wait REG within T` is a loop that calls lib/ready.kl.)
+        var here = facts[f].sleeps.len > 0 || facts[f].polls.len > 0 || diag.starts_with(p.funcs[f].name[..], "$ready.") || diag.starts_with(p.funcs[f].name[..], "$queue.next");
         // (C code can only wait by calling back an `export fn`.)
         var unknown = extern_[f] && exports.len > 0;
         if !p.funcs[f].bodiless() && !here {
@@ -90,23 +91,10 @@ fn may_wait(h: *const Hir, facts: []const RaceFacts, w: *const Waits, f: i64, xs
     links_to(facts, f, span, false, w.any[..])
 }
 
-fn in_lib(p: *const hir.Program, sp: Span) -> bool {
-    var k = p.src.files.len - 1;
-    while k >= 0 {
-        if p.src.files[k].base <= sp.lo as i64 {
-            return k < p.texts_lib.len && p.texts_lib[k];
-        }
-        k -= 1;
-    }
-    false
-}
-
-/// The rules, on the functions `all` reached.
-fn task_rules(p: *hir.Program, h: *const Hir, facts: []const RaceFacts, all: *const Reach, exports: []const i64, extern_: []const bool, out: *Diags) {
-    let n = facts.len;
-    let w = waits_of(p, h, facts, exports, extern_);
+/// The tasks that the functions `all` reached start, in the program's order.
+fn tasks_of(facts: []const RaceFacts, all: *const Reach) -> [dyn]i64 {
     var tasks: [dyn]i64 = [];
-    for f in 0..n {
+    for f in 0..facts.len {
         if all.seen[f] {
             for t in facts[f].tasks.iter() {
                 if !has(tasks[..], *t) {
@@ -116,6 +104,14 @@ fn task_rules(p: *hir.Program, h: *const Hir, facts: []const RaceFacts, all: *co
         }
     }
     tasks.sort();
+    tasks
+}
+
+/// The rules, on the functions `all` reached.
+fn task_rules(p: *hir.Program, h: *const Hir, facts: []const RaceFacts, all: *const Reach, exports: []const i64, extern_: []const bool, out: *Diags) {
+    let n = facts.len;
+    let w = waits_of(p, h, facts, exports, extern_);
+    let tasks = tasks_of(facts, all);
     // Each task's code: all it may reach, and what it surely does.
     var may: [dyn]Reach = [];
     var sure: [dyn]Reach = [];
@@ -128,7 +124,7 @@ fn task_rules(p: *hir.Program, h: *const Hir, facts: []const RaceFacts, all: *co
     let pairs = started_together(p, h, all, tasks[..]);
     var told: [dyn]u32 = [];
     for f in 0..n {
-        if !all.seen[f] || p.funcs[f].bodiless() || in_lib(p, p.funcs[f].span) {
+        if !all.seen[f] || p.funcs[f].bodiless() || lib_span(p, p.funcs[f].span) {
             continue;
         }
         lost_updates(p, h, facts, &w, tasks[..], pairs[..], may[..], f, &told, out);
@@ -161,7 +157,8 @@ fn task_rules(p: *hir.Program, h: *const Hir, facts: []const RaceFacts, all: *co
                     if !has_u32(told[..], sp.lo) {
                         told.push(sp.lo);
                         let d = Diag.lint_warning(lintnames.RUN_NEVER_RETURNS, sp, format("this test never ends: the task `", p.funcs[e].name, "` doesn't"));
-                        out.push(path(p, d, &r, f, "the test", "").note(None, format("`run` returns when every task it started has ended")));
+                        out.push(path(p, d, &r, f, "the test", "").note(None, format("`run` returns when every task it started has ended"))
+                            .help(format("the library `mock` runs a program for a time: `mock.start(main); mock.run_for(100 ms);`")));
                     }
                 }
             }

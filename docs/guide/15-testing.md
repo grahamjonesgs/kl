@@ -433,6 +433,9 @@ Some things to know:
   mock: PC and Mac only)`.
 - `KL_MMIO_MOCK` (chapter 17) still gives the first values; `mock.set` wins from
   then on. The access log is written only if `KL_MMIO_LOG` names a file.
+- A program with tasks (chapter 19) is started the same way, `mock.start(main)`, or some of its tasks alone:
+  `mock.start(|| { run blink; });`. Each task runs at its time on this clock. `run` in the test itself, without
+  `mock.start`, returns only when the tasks have ended.
 - A program that has its own `mock.kl` keeps it: it hides klc's.
 
 ## In VS Code

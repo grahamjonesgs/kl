@@ -1,0 +1,58 @@
+// Tasks and device types (SELF_HOSTING_PLAN §168.5): each task has a device of its own, given to one
+// function; `uart.puts` sends its text in one piece; `wait REG within` lets the others run.
+use board;
+use uart;
+
+device type Led {
+    reg color : RW u12 @ 0x00 linux { r: bits 11..8, g: bits 7..4, b: bits 3..0 }
+}
+
+device Left: Led at 0xF002_0000;
+device Right: Led at 0xF002_0008;
+
+var steps = 0;
+var missed = 0;
+
+fn climbs(p: Led, by: i64) {
+    for k in 0..3 {
+        p.color.g = (k * by) as u8;
+        wait 1 ms;
+        steps += 1;
+    }
+}
+
+task left {
+    climbs(Left, 1);
+    uart.puts("left is done\n");
+}
+
+task right {
+    climbs(Right, 4);
+    uart.puts("right is done\n");
+}
+
+task says {
+    uart.puts("one long text ");
+    uart.puts("and another\n");
+}
+
+task listens {
+    // (Nobody types.)
+    for _ in 0..3 {
+        if (wait Uart.rx_data within 2 ms).is_none() {
+            missed += 1;
+        }
+    }
+}
+
+fn main() {
+    run listens, left, right;
+    run says;
+    print(Left.color.g, " ", Right.color.g, " ", steps, " ", missed, "\n");
+}
+
+// targets: baremetal
+// out: left is done
+// out: right is done
+// out: one long text and another
+// out: 2 8 6 3

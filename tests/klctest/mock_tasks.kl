@@ -1,0 +1,191 @@
+// Tasks in a program on the mock (SELF_HOSTING_PLAN §168.5): every way to wait lets the others run and
+// moves the test's clock, and nothing else does. The times are exact, and the same in every run.
+use board;
+use mock;
+use uart;
+
+shared var ticks = 0;
+shared queue keys: [8]u8;
+var seen = 0;
+var got: String = [];
+var late = 0;
+var turn = 0;
+var order: String = [];
+
+every 10 ms {
+    ticks += 1;
+    if ticks == 4 {
+        keys.push('k');
+    }
+}
+
+task blink {
+    loop {
+        Board.leds = 1;
+        wait 100 ms;
+        Board.leds = 0;
+        wait 100 ms;
+    }
+}
+
+task watch {
+    loop {
+        wait until Board.switches.sw0;
+        seen += 1;
+        wait until !Board.switches.sw0;
+    }
+}
+
+task echo {
+    loop {
+        let c = wait Uart.rx_data;
+        got.push(c);
+        uart.puts("got ");
+        uart.putc(c);
+        uart.puts("\n");
+    }
+}
+
+task patient {
+    loop {
+        if (wait keys within 30 ms).is_none() {
+            late += 1;
+        }
+    }
+}
+
+fn main() {
+    run blink, watch, echo, patient;
+}
+
+test fn each_at_its_time() {
+    mock.start(main);
+    mock.run_for(450 ms);
+    let w = mock.writes(Board.leds);
+    assert_eq(w.len, 5);
+    for i in 0..w.len {
+        // (A look at a register takes 1 us, so a task may run a few us late.)
+        assert(w[i].at_us >= i * 100_000 && w[i].at_us < i * 100_000 + 100);
+        assert_eq(w[i].value, if i % 2 == 0 { 1 } else { 0 });
+    }
+    assert_eq(critical { ticks }, 45);
+    assert_eq(seen, 0);
+}
+
+test fn a_short_press_is_seen() {
+    mock.start(main);
+    for _ in 0..3 {
+        mock.set(Board.switches.sw0, true);
+        mock.run_for(50 us);
+        mock.set(Board.switches.sw0, false);
+        mock.run_for(50 us);
+    }
+    assert_eq(seen, 3);
+}
+
+test fn the_line_is_answered() {
+    mock.start(main);
+    mock.type_text("hi");
+    mock.run_for(2 ms);
+    assert_eq(got, "hi");
+    assert_eq(mock.output(), "got h\r\ngot i\r\n");
+    assert_eq(mock.dropped(), 0);
+}
+
+test fn a_queue_with_a_time() {
+    mock.start(main);
+    // Nothing until 30 ms; the key at 40 ms; nothing until 70 and 100 ms.
+    mock.run_for(29 ms);
+    assert_eq(late, 0);
+    mock.run_for(10 ms);
+    assert_eq(late, 1);
+    mock.run_for(30 ms);
+    assert_eq(late, 1);
+    mock.run_for(35 ms);
+    assert_eq(late, 3);
+}
+
+task first {
+    for _ in 0..3 {
+        wait until turn == 0;
+        append(&order, "a");
+        turn = 1;
+    }
+}
+
+task second {
+    for _ in 0..3 {
+        wait until turn == 1;
+        append(&order, "b");
+        turn = 0;
+    }
+}
+
+task changed {
+    let v = wait change Board.switches;
+    append(&order, v, " ");
+    let r = wait change Board.switches from v within 5 ms;
+    append(&order, r.is_none(), " ");
+    append(&order, (wait Uart.rx_data within 5 ms).is_none());
+}
+
+// The test is the program, and `run` returns to it.
+test fn a_test_that_is_the_program() {
+    run first, second;
+    assert_eq(order, "ababab");
+    assert_eq(mock.now_us(), 0);
+    order = [];
+    mock.after(3 ms, || { mock.set(Board.switches, 6); });
+    run changed;
+    assert_eq(order, "6 true true");
+    order = [];
+    let t = mock.now_us();
+    assert(t >= 13_000 && t < 13_100);
+}
+
+test fn a_closure_that_runs_them() {
+    turn = 1;
+    mock.start(|| {
+        run second, first;
+        assert_eq(order, "bababa");
+        order = [];
+        late = 1;
+    });
+    mock.run_for(1 ms);
+    assert_eq(late, 1);
+}
+
+// A pause and a handler find the program on a task's stack.
+task deep {
+    let kept = [1, 2, 3];
+    let v = kept[..];
+    loop {
+        wait 7 ms;
+        assert_eq(v[0] + v[1] + v[2], 6);
+        late += 1;
+    }
+}
+
+task beside {
+    loop {
+        let s = format("text ", late);
+        wait until Board.switches != 0;
+        assert(s.len > 5);
+        wait 3 ms;
+    }
+}
+
+test fn paused_on_a_tasks_stack() {
+    mock.start(|| { run deep, beside; });
+    mock.set(Board.switches, 1);
+    for k in 0..20 {
+        let mine = [k, k + 1];
+        let v = mine[..];
+        mock.run_for(5 ms);
+        assert_eq(v[0] + v[1], 2 * k + 1);
+        critical {
+            assert_eq(ticks, (k + 1) / 2);
+        }
+    }
+    assert_eq(late, 14);
+}

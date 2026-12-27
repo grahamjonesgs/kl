@@ -242,7 +242,7 @@ lspfix	lsp_qfix:deref_twice#1	klk/lsp_qfix.kl:657
 lspfix	lsp_qfix:holder_param#1	klk/lsp_qfix.kl:747
 lspfix	lsp_qfix:holder_result#1	klk/lsp_qfix.kl:779
 fix	merge:check_ref#1	klk/merge.kl:1152
-fix	contexts:not_started#1	klk/mocktests.kl:678
+fix	contexts:not_started#1	klk/mocktests.kl:685
 fix	moves:check_use#1	klk/moves.kl:945
 fix	moves:escape_warnings#1	klk/moves.kl:1455
 fix	names:declare_params#1	klk/names.kl:965
@@ -315,7 +315,7 @@ fix	contexts:torn_array#1	klk/races.kl:1425
 fix	contexts:torn_array#2	klk/races.kl:1431
 fix	contexts:only_held#1	klk/races.kl:1474
 fix	contexts:only_held#2	klk/races.kl:1490
-fix	contexts:not_ready#1	klk/ready.kl:2038
+fix	contexts:not_ready#1	klk/ready.kl:2147
 fix	regions:decl#1	klk/regions.kl:865
 fix	regions:decl#2	klk/regions.kl:904
 fix	regions:pos#1	klk/regions.kl:1148

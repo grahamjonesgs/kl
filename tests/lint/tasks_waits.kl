@@ -108,6 +108,14 @@ task allowed {
     }
 }
 
+task looks {
+    loop {
+        if (wait q within 5 ms).is_none() {
+            work();
+        }
+    }
+}
+
 task prints {
     print(next(), " first\n");
     print("got ", next(), "\n"); // lint: wait_in_print

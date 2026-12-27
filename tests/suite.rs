@@ -2001,6 +2001,32 @@ FAIL  waits_for_the_clock (mock_stopped.kl:99:5: the test can't wait after `mock
         expect(&flags.join(" "), run(".", flags), ready, 1);
     }
     expect("mock_devices.kl", run(".", &["mock_devices.kl"]), "ok    each_device_its_own\n1 passed, 0 failed\n", 0);
+    // Programs with tasks (§168.5).
+    let tasks = "ok    each_at_its_time\nok    a_short_press_is_seen\nok    the_line_is_answered\nok    a_queue_with_a_time\nok    a_test_that_is_the_program\nok    a_closure_that_runs_them\nok    paused_on_a_tasks_stack\n7 passed, 0 failed\n";
+    for flags in [&["mock_tasks.kl"][..], &["mock_tasks.kl", "-O0", "-g"], &["mock_tasks.kl", "--checked"], &["mock_tasks.kl", "-O3"]] {
+        expect(&flags.join(" "), run(".", flags), tasks, 0);
+    }
+    expect(
+        "mock_tasks_stopped.kl",
+        run(".", &["mock_tasks_stopped.kl", "--timeout", "60"]),
+        "\
+FAIL  overflows_in_a_task (mock_tasks_stopped.kl:42:9: the test exited before finishing (status 101))
+      --- output
+      panic: the task `falls` overflowed its stack of 256 KB
+FAIL  waits_for_each_other (mock_tasks_stopped.kl:47:9: the test exited before finishing (status 101))
+      --- output
+      deadlock: every task is waiting, and nothing can wake one
+        task `never` at mock_tasks_stopped.kl:26:5
+FAIL  computes_for_ever (mock_tasks_stopped.kl:31:5: the program has computed for 3 s since it was here, without using a register or waiting, so the mock's clock stands still: wait with `wait until`)
+FAIL  waits_itself (mock_tasks_stopped.kl:39:5: the test can't wait after `mock.start`: the program is paused; let time pass with `mock.run_for` or `mock.run_until`)
+FAIL  panics_in_a_task (mock_tasks_stopped.kl:70:5: assertion failed: left == right)
+        left: 0
+       right: 1
+      in task `fails`
+0 passed, 5 failed
+",
+        1,
+    );
     // lib/mock.kl's own example (`klc test --doc` builds it, and would run its `main`).
     let lib = std::fs::read_to_string(crate::repo().join("lib/mock.kl")).unwrap();
     let example: String = lib.lines().skip_while(|l| !l.starts_with("//! ```")).skip(1).take_while(|l| !l.starts_with("//! ```")).map(|l| format!("{}\n", l.get(4..).unwrap_or(""))).collect();

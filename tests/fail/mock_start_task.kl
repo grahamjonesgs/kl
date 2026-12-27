@@ -1,0 +1,58 @@
+// The mock's rules follow `run` into the tasks (SELF_HOSTING_PLAN §166, §168.5): `mock.start` in a task, and a
+// variable that a test changes after the start, itself or in a task it runs.
+use board;
+use mock;
+
+var n = 0;
+
+task counts {
+    loop {
+        wait 10 ms;
+        n += 1;
+    }
+}
+
+task other {
+    loop {
+        wait 7 ms;
+    }
+}
+
+task starts {
+    mock.start(main);
+}
+
+fn main() {
+    run counts, other;
+}
+
+test fn through_a_task() {
+    run starts;
+    mock.run_for(20 ms);
+}
+
+test fn writes_late() {
+    mock.start(main);
+    n = 5;
+    mock.run_for(20 ms);
+}
+
+test fn late_task() {
+    mock.start(main);
+    run counts;
+}
+
+test fn endless() {
+    run counts;
+}
+
+test fn fine() {
+    n = 3;
+    mock.start(|| { run counts; });
+    mock.run_for(25 ms);
+    assert_eq(n, 5);
+}
+// error: this may change `n`, a variable of the program, after `mock.start`
+// error: `mock.start` can't be reached through a task
+// error: this may change `n`, a variable of the program, after `mock.start`
+// error: 3 errors found

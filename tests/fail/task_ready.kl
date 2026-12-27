@@ -1,0 +1,93 @@
+// In a program with tasks a wait uses up the check of a `when` rule, if another task that runs meanwhile
+// may use the device (SELF_HOSTING_PLAN §168.5). Main's own waits run nobody else.
+use board;
+
+task a {
+    if !Uart.status.tx_busy {
+        wait 5 ms;
+        Uart.tx_data = 'a';
+    }
+}
+
+fn pause() {
+    wait 1 ms;
+}
+
+// (Alone in its `run`: nobody comes between.)
+task alone {
+    if !Uart.status.tx_busy {
+        pause();
+        Uart.tx_data = 'z';
+    }
+}
+
+// Uses no device, so its waits are its own affair, and it takes nothing from `a`.
+task counts {
+    wait 1 ms;
+}
+
+device type Port {
+    reg data : W u8 @ 0x0 when !status.busy;
+    reg status : R u8 @ 0x8 { busy: bit 0 }
+}
+
+device PortA: Port at 0xF009_0000;
+device PortB: Port at 0xF009_0100;
+
+fn send(p: Port) {
+    if !p.status.busy {
+        wait 1 ms;
+        p.data = 1;
+    }
+}
+
+task to_p {
+    send(PortA);
+}
+
+task to_q {
+    send(PortB);
+    wait PortB.data = 2;
+}
+
+task b {
+    if !Uart.status.tx_busy {
+        pause();
+        Uart.tx_data = 'b';
+    }
+    if !Uart.status.tx_busy {
+        let _ = wait Uart.rx_data;
+        Uart.tx_data = 'c';
+    }
+    if !Uart.status.tx_busy {
+        let _ = wait Uart.rx_data within 3 ms;
+        Uart.tx_data = 'd';
+    }
+    wait until !Uart.status.tx_busy;
+    Uart.tx_data = 'e';
+    wait Uart.tx_data = 'f';
+}
+
+fn both() {
+    run a, b;
+}
+
+fn main() {
+    if !Uart.status.tx_busy {
+        wait 1 ms;
+        Uart.tx_data = 'm';
+    }
+    if !Uart.status.tx_busy {
+        both();
+        Uart.tx_data = 'n';
+    }
+    if !Uart.status.tx_busy {
+        run a;
+        Uart.tx_data = 'o';
+    }
+    run alone;
+    run counts, alone;
+    run to_p, to_q;
+}
+// error: `Uart.tx_data` can be written only when `!status.tx_busy`, and another task may have changed that since the check
+// error: `Port.data` can be written only when `!status.busy`, and another task may have changed that since the check

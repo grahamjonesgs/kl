@@ -12,6 +12,8 @@ part of contexts;
 //   `consuming` register;
 // - a call of a function that may do that (`Rules.used`, from the links of races.kl's walk: through
 //   closures, trait objects and drops too), a call into C, and `print`, which sends on the board's UART;
+// - a wait in a program with tasks, if another task that the same `run` starts may do that (`Rules.at_wait`), and
+//   a call of a function that may wait;
 // - where a handler may come in and may do it: a look in open code counts only up to the end of the
 //   `critical` it is in, and not at all outside one.
 //
@@ -66,6 +68,12 @@ struct Rules {
     dev_vars: bool,
     /// The rules a handler may use up: the first such handler, or -1.
     by_handler: [dyn]i64,
+    /// By function that a task runs, and rule: another task that may use it up at a wait, or -1. ([]: no other
+    /// task runs at the function's waits.)
+    at_wait: [dyn][dyn]i64,
+    /// Which functions may wait, for all klc knows (empty without tasks), and may a function value?
+    waits: [dyn]bool,
+    value_waits: bool,
 }
 
 /// Why a rule doesn't count as seen.
@@ -88,6 +96,8 @@ enum Why {
     Other,
     /// A handler may come between (its index).
     Handler(i64),
+    /// A wait let this task run.
+    Task(i64),
 }
 
 struct Seen {
@@ -173,6 +183,8 @@ struct Ran {
     any: bool,
     /// Does what one is given lead to a device?
     lent: bool,
+    /// May one wait?
+    waits: bool,
 }
 
 struct LoopAt {
@@ -184,6 +196,8 @@ struct LoopAt {
 }
 
 struct Flow {
+    /// The function.
+    f: i64,
     s: State,
     /// Can a handler come in here at all (outside `critical`)?
     open: bool,
@@ -732,7 +746,7 @@ fn add_used(to: *[dyn]bool, from: []const bool) -> bool {
 
 /// The program's rules, and what each function may use up.
 fn rules_of(p: *hir.Program, h: *const Hir, r: *const Reached) -> Rules {
-    var o = Rules { of_reg: [], as_: [], rules: [], cuts: [], used: [], by_value: [], by_print: [], dev_types: false, dev_vars: false, by_handler: [] };
+    var o = Rules { of_reg: [], as_: [], rules: [], cuts: [], used: [], by_value: [], by_print: [], dev_types: false, dev_vars: false, by_handler: [], at_wait: [], waits: [], value_waits: false };
     for i in 0..p.regs.len {
         let nodes = match p.regs[i].rule {
             Some(u) => u.nodes.len,
@@ -788,6 +802,7 @@ fn rules_of(p: *hir.Program, h: *const Hir, r: *const Reached) -> Rules {
     // What each function does itself.
     let n = p.funcs.len;
     var indirect = none_used(n);
+    var runs_: [dyn]i64 = [];
     var values: [dyn]i64 = [];
     for f in 0..n {
         var u = none_used(nr);
@@ -819,6 +834,7 @@ fn rules_of(p: *hir.Program, h: *const Hir, r: *const Reached) -> Rules {
                             }
                         }
                         ExprKind.CallIndirect(_, _) => indirect[f] = true,
+                        ExprKind.Run(_) => runs_.push(f),
                         _ => {}
                     }
                 }
@@ -839,6 +855,12 @@ fn rules_of(p: *hir.Program, h: *const Hir, r: *const Reached) -> Rules {
         for v in values.iter() {
             let u = o.used[*v].clone();
             changed = add_used(&o.by_value, u[..]) || changed;
+        }
+        for f in runs_.iter() {
+            for t in r.facts[*f].tasks.iter() {
+                let u = o.used[*t].clone();
+                changed = add_used(&o.used[*f], u[..]) || changed;
+            }
         }
         for f in 0..n {
             if indirect[f] {
@@ -863,7 +885,44 @@ fn rules_of(p: *hir.Program, h: *const Hir, r: *const Reached) -> Rules {
             }
         }
     }
+    if p.tasks {
+        task_waits(p, h, r, values[..], &o);
+    }
     o
+}
+
+/// What other tasks may use up where a function waits.
+fn task_waits(p: *hir.Program, h: *const Hir, r: *const Reached, values: []const i64, o: *Rules) {
+    o.waits = waits_of(p, h, r.facts[..], r.exports[..], r.extern_[..]).any;
+    for v in values {
+        o.value_waits = o.value_waits || o.waits[v];
+    }
+    for _ in 0..p.funcs.len {
+        o.at_wait.push([]);
+    }
+    let tasks = tasks_of(r.facts[..], &r.all);
+    let pairs = started_together(p, h, &r.all, tasks[..]);
+    for k in 0..tasks.len {
+        let mine = reach_links(r.facts[..], [tasks[k]][..], false, false, r.exports[..], r.extern_[..]);
+        for j in 0..tasks.len {
+            if !pairs[k * tasks.len + j] {
+                continue;
+            }
+            for f in 0..p.funcs.len {
+                if !mine.seen[f] {
+                    continue;
+                }
+                while o.at_wait[f].len < o.rules.len {
+                    o.at_wait[f].push(-1);
+                }
+                for a in 0..o.rules.len {
+                    if o.at_wait[f][a] < 0 && o.used[tasks[j]][a] {
+                        o.at_wait[f][a] = tasks[j];
+                    }
+                }
+            }
+        }
+    }
 }
 
 /// Does this print send its text to the console (which is the UART on bare metal)?
@@ -1258,6 +1317,34 @@ impl Flow {
         }
     }
 
+    /// A wait in this function: other tasks run.
+    fn others_turn(var self, p: *const hir.Program, h: *const Hir, r: *const Rules, span: Span) {
+        if !p.tasks || r.at_wait[self.f].len == 0 {
+            return;
+        }
+        let none: [0]i64 = [];
+        self.others_run(p, h, r, none[..]);
+        for a in 0..r.rules.len {
+            let t = r.at_wait[self.f][a];
+            if t >= 0 {
+                var u = none_used(r.rules.len);
+                u[a] = true;
+                self.cut(p, r, u[..], Why.Task(t), span);
+            }
+        }
+    }
+
+    /// `run` in this function: its tasks have run.
+    fn tasks_ran(var self, p: *const hir.Program, h: *const Hir, r: *const Rules, xs: ast.List, span: Span) {
+        let none: [0]i64 = [];
+        self.others_run(p, h, r, none[..]);
+        for x in h.items(xs) {
+            if let ExprKind.FuncRef(t, _) = h.exprs[x].kind {
+                self.cut(p, r, r.used[t][..], Why.Task(t), span);
+            }
+        }
+    }
+
     fn forget_local(var self, id: i64) {
         var k = self.s.conds.len - 1;
         while k >= 0 {
@@ -1277,13 +1364,14 @@ impl Flow {
 
     /// Records what the drops noted in `x` run: the rules they may use up.
     fn dropped_now(var self, p: *hir.Program, h: *const Hir, r: *const Rules) -> Ran {
-        var u = Ran { used: none_used(r.rules.len), any: false, lent: false };
+        var u = Ran { used: none_used(r.rules.len), any: false, lent: false, waits: false };
         if self.x.race[0].ops.len > 0 {
             resolve(p, h, &self.x);
         }
         for l in self.x.race[0].links.iter() {
             add_used(&u.used, r.used[l.f][..]);
             u.any = true;
+            u.waits = u.waits || (p.tasks && r.waits[l.f]);
             if r.dev_types && !u.lent {
                 for k in p.funcs[l.f].params.iter() {
                     u.lent = u.lent || leads_to_device(&p.tys, p.funcs[l.f].locals[*k].ty);
@@ -1296,7 +1384,10 @@ impl Flow {
     }
 
     /// What `dropped_now` found has run.
-    fn ran(var self, p: *const hir.Program, r: *const Rules, u: *const Ran, why: Why, span: Span) {
+    fn ran(var self, p: *const hir.Program, h: *const Hir, r: *const Rules, u: *const Ran, why: Why, span: Span) {
+        if u.waits {
+            self.others_turn(p, h, r, span);
+        }
         if u.any && self.paths.len > 0 && (r.dev_vars || u.lent) {
             self.forget_devices(-1, r.dev_vars, true);
             self.cuts += 1;
@@ -1398,7 +1489,7 @@ fn leave(p: *hir.Program, h: *const Hir, c: *const Cx, r: *const Rules, info: []
         var i = w.frames[k].len - 1;
         while i >= 0 && !w.s.dead {
             var st = -1;
-            var u = Ran { used: [], any: false, lent: false };
+            var u = Ran { used: [], any: false, lent: false, waits: false };
             match w.frames[k][i] {
                 AtEnd.Defer(s) => st = s,
                 AtEnd.Drops(d) => u = d.clone(),
@@ -1406,7 +1497,7 @@ fn leave(p: *hir.Program, h: *const Hir, c: *const Cx, r: *const Rules, info: []
             if st >= 0 {
                 flow_stmt(p, h, c, r, info, w, st);
             } else {
-                w.ran(p, r, &u, Why.Drop, span);
+                w.ran(p, h, r, &u, Why.Drop, span);
             }
             i -= 1;
         }
@@ -1432,7 +1523,7 @@ fn flow_stmt(p: *hir.Program, h: *const Hir, c: *const Cx, r: *const Rules, info
             if plan != hir.PLAN_NONE {
                 dropped(&w.x, h.exprs[pl].ty, plan, h.exprs[pl].span, "");
                 let u = w.dropped_now(p, h, r);
-                w.ran(p, r, &u, Why.Drop, h.exprs[pl].span);
+                w.ran(p, h, r, &u, Why.Drop, h.exprs[pl].span);
             }
             if let ExprKind.Local(id) = h.exprs[pl].kind {
                 w.forget_local(id);
@@ -1753,9 +1844,12 @@ fn flow(p: *hir.Program, h: *const Hir, c: *const Cx, r: *const Rules, info: []c
             }
             if let Some(x) = h.waits[k].within {
                 flow(p, h, c, r, info, w, x);
+                w.others_turn(p, h, r, span);
                 let a = clone_state(&w.s);
                 flow_block(p, h, c, r, info, w, h.waits[k].within_block);
                 w.s = join(&a, &w.s);
+            } else {
+                w.others_turn(p, h, r, span);
             }
         }
         ExprKind.Call(f, _, args, _) => {
@@ -1763,6 +1857,9 @@ fn flow(p: *hir.Program, h: *const Hir, c: *const Cx, r: *const Rules, info: []c
             w.others_run(p, h, r, h.ids[args.start..args.start + args.len]);
             let why = if r.used[f].len > 0 && p.funcs[f].is_extern() { Why.C } else { Why.Call(f) };
             w.cut(p, r, r.used[f][..], why, span);
+            if p.tasks && r.waits[f] {
+                w.others_turn(p, h, r, span);
+            }
             if h.exprs[e].ty == types.NEVER {
                 w.s.dead = true;
             }
@@ -1773,6 +1870,9 @@ fn flow(p: *hir.Program, h: *const Hir, c: *const Cx, r: *const Rules, info: []c
             w.others_run(p, h, r, h.ids[args.start..args.start + args.len]);
             w.others_run(p, h, r, [f][..]);
             w.cut(p, r, r.by_value[..], Why.Value, span);
+            if r.value_waits {
+                w.others_turn(p, h, r, span);
+            }
         }
         ExprKind.DynCall(_, slot, args, _) => {
             flow_list(p, h, c, r, info, w, args);
@@ -1784,6 +1884,9 @@ fn flow(p: *hir.Program, h: *const Hir, c: *const Cx, r: *const Rules, info: []c
             for f in fs.iter() {
                 if *f >= 0 {
                     w.cut(p, r, r.used[*f][..], Why.Value, span);
+                    if p.tasks && r.waits[*f] {
+                        w.others_turn(p, h, r, span);
+                    }
                 }
             }
         }
@@ -1809,6 +1912,8 @@ fn flow(p: *hir.Program, h: *const Hir, c: *const Cx, r: *const Rules, info: []c
                 ExprKind.Swap(a, b) => w.others_run(p, h, r, [a, b][..]),
                 ExprKind.Take(a) => w.others_run(p, h, r, [a][..]),
                 ExprKind.Equal(_, _, _) | ExprKind.Order(_, _, _) | ExprKind.Cmp(_, _, _) | ExprKind.Clone(_) | ExprKind.Temp(_, _) | ExprKind.Drop(_) | ExprKind.Append(_, _) | ExprKind.Print(_, _) => w.others_run(p, h, r, h.ids[0..0]),
+                ExprKind.WaitTime(_, _) => w.others_turn(p, h, r, span),
+                ExprKind.Run(ts) => w.tasks_ran(p, h, r, ts, span),
                 _ => {}
             }
             flow_op(p, h, c, r, w, e);
@@ -1843,7 +1948,7 @@ fn flow_op(p: *hir.Program, h: *const Hir, c: *const Cx, r: *const Rules, w: *Fl
         ExprKind.Temp(_, _) | ExprKind.Drop(_) => Why.Drop,
         _ => Why.Value,
     };
-    w.ran(p, r, &u, why, span);
+    w.ran(p, h, r, &u, why, span);
 }
 
 /// The values `xs` are shown.
@@ -1862,6 +1967,8 @@ fn shown_parts(p: *hir.Program, h: *const Hir, c: *const Cx, w: *Flow, xs: ast.L
 /// `wait until`: `cond` again and again until it is true.
 fn flow_wait(p: *hir.Program, h: *const Hir, c: *const Cx, r: *const Rules, info: []const HInfo, w: *Flow, cond: i64) {
     loop {
+        // (In a program with tasks the others have a turn before each look.)
+        w.others_turn(p, h, r, h.exprs[cond].span);
         let top = clone_state(&w.s);
         let y = ways(p, h, c, r, info, w, cond);
         let next = join(&top, &y.no);
@@ -1950,7 +2057,7 @@ fn ready(p: *hir.Program, h: *const Hir, info: []const HInfo, out: *Diags) {
         for _ in 0..r.rules.len {
             s.seen.push(Seen { ok: false, who: -1, at: nowhere, why: Why.Never, by: nowhere });
         }
-        var w = Flow { s: s, open: open.seen[f], frames: [], loops: [], lent: lent, paths: [], params: params, cuts: 0, x: x, told: take(&told), errs: [] };
+        var w = Flow { f: f, s: s, open: open.seen[f], frames: [], loops: [], lent: lent, paths: [], params: params, cuts: 0, x: x, told: take(&told), errs: [] };
         flow_block(p, h, &c, &r, info, &w, p.funcs[f].body);
         told = take(&w.told);
         for d in take(&w.errs).into_iter() {
@@ -1976,6 +2083,7 @@ fn not_ready(p: *const hir.Program, k: i64, s: *const Seen, write: bool, whole: 
         Why.Other => "what was checked may be another device",
         Why.Some => "that is checked on only some of the ways here",
         Why.Handler(_) => "a handler may have changed that since the check",
+        Why.Task(_) => "another task may have changed that since the check",
         _ => "that check is used up",
     }));
     let again = if s.by == span { ", in the turn of the loop before" } else { "" };
@@ -1999,6 +2107,7 @@ fn not_ready(p: *const hir.Program, k: i64, s: *const Seen, write: bool, whole: 
         Why.Value => d.note(Some(s.by), format("what is called here may use it up")),
         Why.Drop => d.note(Some(s.by), format("a value is dropped here, and its `drop` may use it up")),
         Why.C => d.note(Some(s.by), format("this calls C, which may use the device")),
+        Why.Task(t) => d.note(Some(s.at), format("checked here")).note(Some(s.by), format("the task `", hir.shown_msg(p.funcs[t].name[..]), "` may run here, and it uses the device too")),
     };
     d = d.note(None, if !write {
         format("before that it gives an old value")
