@@ -232,7 +232,7 @@ pub fn prelude_trait(prelude: str, name: str) -> Option<PreludeTrait> {
 /// `GROUPS`' length.
 pub let NGROUPS: i64 = 14;
 /// `BUILTINS`' length.
-pub let NBUILTINS: i64 = 214;
+pub let NBUILTINS: i64 = BUILTINS.len;
 
 /// The groups, in the built-ins page's order.
 pub let GROUPS: [14]Group = [
