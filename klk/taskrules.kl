@@ -255,7 +255,7 @@ fn same_index(h: *const Hir, a: i64, b: i64, one: bool) -> bool {
 
 /// The walk of an assignment's value, in the order it is worked out: was the place read (`read`) for the
 /// value or for what chooses it, and was there a wait after that (`wait`)? `aside`: in a statement of a block, whose value goes
-/// elsewhere.
+/// elsewhere (not into the block's value: `stale_block`).
 struct Stale {
     f: i64,
     global: i64,
@@ -331,13 +331,36 @@ fn stale(p: *hir.Program, h: *const Hir, facts: []const RaceFacts, w: *const Wai
     }
 }
 
+/// Does the expression `e` name the local `id`?
+fn names_local(h: *const Hir, e: Option<i64>, id: i64) -> bool {
+    let Some(x) = e else { return false };
+    var xs: [dyn]i64 = [];
+    walk_expr(h, x, &xs);
+    for y in xs.iter() {
+        if *y < 0 {
+            continue;
+        }
+        if let ExprKind.Local(l) = h.exprs[*y].kind {
+            if l == id {
+                return true;
+            }
+        }
+    }
+    false
+}
+
 fn stale_block(p: *hir.Program, h: *const Hir, facts: []const RaceFacts, w: *const Waits, s: *Stale, b: i64) {
     let l = h.blocks[b].stmts;
     let aside = s.aside;
     s.aside = true;
     for i in 0..l.len {
         match h.stmts[h.ids[l.start + i]] {
-            Stmt.Let(_, v) => stale(p, h, facts, w, s, v),
+            Stmt.Let(id, v) => {
+                // (`{ let old = x; wait 1 ms; old + 1 }`: a local that the block's value names carries it there.)
+                s.aside = aside || !names_local(h, h.blocks[b].tail, id);
+                stale(p, h, facts, w, s, v);
+                s.aside = true;
+            }
             Stmt.Expr(v) => stale(p, h, facts, w, s, v),
             Stmt.Assign(_, v, _) => stale(p, h, facts, w, s, v),
             Stmt.CompoundAssign(_, _, v) => stale(p, h, facts, w, s, v),

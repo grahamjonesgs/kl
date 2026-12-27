@@ -33,6 +33,11 @@ task one {
     p.x = p.x + slow(1); // lint: lost_update
     a[1] = a[1] + slow(1); // lint: lost_update
     sum = if sum > 3 { slow(1) } else { 0 }; // lint: lost_update
+    sum = { // lint: lost_update
+        let old = sum;
+        wait 1 ms;
+        old + 1
+    };
     // Not: the read comes after the wait, the place isn't the same, nobody else writes it, or there is no wait.
     sum += wait q;
     sum = slow(1) + sum;
@@ -49,7 +54,9 @@ task one {
     // (The read isn't for the value.)
     sum = {
         look(sum);
+        let seen = sum;
         wait 1 ms;
+        look(seen);
         0
     };
 }

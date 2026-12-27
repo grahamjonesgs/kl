@@ -27142,7 +27142,7 @@ the lints and lost updates, TK4 the board's Linux and the Mac.
 klk/taskrules.kl, a part of contexts.kl, after races.kl's rules and with its facts; only in a program with tasks.
 
 - **`lost_update`**, a warning: `x = e` where `e` reads `x` for its value or for what chooses it, and then a wait comes (in the order `e` is worked
-  out; the ways of an `if` or `match` apart; a read in a statement of a block in `e` doesn't count), and another task writes the
+  out; the ways of an `if` or `match` apart; a read in a statement of a block in `e` counts only if it is for a `let` that the block's value names), and another task writes the
   same place. The two must be in one `run` (`started_together`): a `run` returns when its tasks have ended, and a task can't start others.
   Fields must agree, and the other task's element be the same number: a local's number and value are a task's own. `x += f()` reads after the wait and
   is right. Not seen, and said in the guide: several statements, `a[i]`, a `[dyn]`'s elements, a pointer, a method's `self`, a read in a

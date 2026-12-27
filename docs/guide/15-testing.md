@@ -436,8 +436,7 @@ Some things to know:
 - A program with tasks (chapter 19) is started the same way, `mock.start(main)`, or some of its tasks alone:
   `mock.start(|| { run blink; });`. Each task runs at its time on this clock. `run` in the test itself, without
   `mock.start`, returns only when the tasks have ended. If two tasks wait for the same register, one of
-  them may get every byte here, since their looks can keep the same order; on the board it's a matter of
-  chance. Let one task read it and `push` into a `shared queue`, whose waiters take turns.
+  them may get every byte here, since their looks can keep the same order. Don't count on either way: let one task read it and `push` into a `shared queue`, whose waiters take turns.
 - A program that has its own `mock.kl` keeps it: it hides klc's.
 
 ## In VS Code
