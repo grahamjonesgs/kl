@@ -553,7 +553,6 @@ pub struct CkOutlined {
     eq_error: fn(*Ck, str, i64, bool, Span),
     /// (R3′ and R9 at an admitted call, kept out of `generic_args_own`'s frame.)
     admitted_after: fn(*Ck, i64, i64, i64, []const i64, []const i64, str, Span) -> bool,
-    unmet_value: fn(*Ck, i64, i64, ast.Ident, Option<i64>, Span) -> Option<i64>,
     formatter_value: fn(*Ck, i64) -> bool,
     r9_args: fn(*Ck, i64, []const i64, []const i64, []const i64, ast.List, []const i64) -> bool,
     /// (A closure, `closure_expr`. Whether LLVM inlines a direct call into
@@ -1161,7 +1160,7 @@ fn new_ck(g: Names, diags: Diags, src: diag.Source, regions: [dyn]FnRegions) -> 
         last_admit: false,
         trait_fn_as_value: false,
         j_temp: false,
-        o: CkOutlined { with_targs: Ck.call_with_type_args, targs_value: Ck.type_args_value, type_path: Ck.type_path_call, on_value: Ck.path_call_on, unary_trait: Ck.trait_unary, inh_const: Ck.inherent_const, unary_error: Ck.unary_error, expr_rest: Ck.expr_rest, hint_literal: Ck.hint_literal, bind_rounds: Ck.bind_rounds, register_args: Ck.register_args, register_beside: Ck.register_beside, hint_fill: Ck.hint_fill, qualified: Ck.qualified_expr, binary_error: Ck.binary_error, eq_error: Ck.eq_error, admitted_after: Ck.admitted_after, unmet_value: Ck.unmet_value, formatter_value: Ck.formatter_value, r9_args: Ck.r9_args, closure: Ck.closure_expr, closed_lit: Ck.closed_lit },
+        o: CkOutlined { with_targs: Ck.call_with_type_args, targs_value: Ck.type_args_value, type_path: Ck.type_path_call, on_value: Ck.path_call_on, unary_trait: Ck.trait_unary, inh_const: Ck.inherent_const, unary_error: Ck.unary_error, expr_rest: Ck.expr_rest, hint_literal: Ck.hint_literal, bind_rounds: Ck.bind_rounds, register_args: Ck.register_args, register_beside: Ck.register_beside, hint_fill: Ck.hint_fill, qualified: Ck.qualified_expr, binary_error: Ck.binary_error, eq_error: Ck.eq_error, admitted_after: Ck.admitted_after, formatter_value: Ck.formatter_value, r9_args: Ck.r9_args, closure: Ck.closure_expr, closed_lit: Ck.closed_lit },
         mo: mach_outlined(),
         linux_lib: [],
         index_calls: [],

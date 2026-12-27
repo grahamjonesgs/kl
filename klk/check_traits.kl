@@ -6,61 +6,6 @@ part of check;
 impl Ck {
     // ---- traits: a trait's function that only other instances of a generic type have ----
 
-    /// `trait_fn_unmet` for a trait function as a value: for the type arguments written on the
-    /// generic struct or enum `o` (`S.<Q>.clone`), or, `o` < 0, `Self.f` in a generic struct's
-    /// `impl` (its constants and trait functions first). None: not such a case. (Not called
-    /// at present: `CkOutlined.unmet_value` holds it, but nothing calls it through `o`;
-    /// `method_value_of` checks these values itself.)
-    fn unmet_value(var self, o: i64, base: i64, field: ast.Ident, expected: Option<i64>, span: Span) -> Option<i64> {
-        if o >= 0 {
-            let st = self.written_instance(o, base)?;
-            if self.trait_fn_unmet(o, st, field, false, span) {
-                return Some(self.err(span));
-            }
-            return None;
-        }
-        let st = self.f.self_ty?;
-        let Some(types.Head.Struct(sid)) = self.g.tys.head_of(st) else { return None };
-        let mk = hir.IdPair { a: sid * 2, b: field.name };
-        if self.g.tys.structs[sid].params.len == 0 || self.g.methods.get(&mk).is_some() {
-            return None;
-        }
-        if let Some(x) = self.assoc_const(st, field, span) {
-            return Some(x);
-        }
-        if let Some(x) = self.type_trait_value(st, field, expected, span) {
-            return Some(x);
-        }
-        if self.trait_fn_unmet(sid * 2, st, field, false, span) {
-            return Some(self.err(span));
-        }
-        None
-    }
-
-    /// The instance named by the type arguments written on the generic struct or enum `o`
-    /// (`S.<Q>`, `base`): None when there are none, they don't fit (the count) or one is an
-    /// error (reported by its resolution). (Only `unmet_value` uses it.)
-    fn written_instance(var self, o: i64, base: i64) -> Option<i64> {
-        let ast.ExprKind.TypeArgs(_, tys) = self.ast_kind(base) else { return None };
-        let is_struct = o % 2 == 0;
-        let id = o / 2;
-        let np = if is_struct { self.g.tys.structs[id].params.len } else { self.g.tys.enums[id].params.len };
-        if np == 0 || tys.len != np {
-            return None;
-        }
-        var ts: [dyn]i64 = [];
-        for i in 0..tys.len {
-            let x = self.resolve_type(self.ids_at(tys, i));
-            if self.g.tys.contains_error(x) {
-                return None;
-            }
-            ts.push(x);
-        }
-        let al = self.g.tys.list(ts[..]);
-        let inst = if is_struct { self.g.tys.struct_instance(id, al) } else { self.g.tys.enum_instance(id, al) };
-        Some(if is_struct { self.g.tys.struct_ty(inst) } else { self.g.tys.enum_ty(inst) })
-    }
-
     /// The traits the file sees giving the generic struct or enum `o` a method `name` for
     /// some type arguments: those with an `impl` for it; failing those, the prelude's
     /// automatic ones (up to `Display`) its instance at `i64` has.
