@@ -26987,7 +26987,7 @@ fn red(p: Led) { p.color = 0xF00; }
 
 #### 167.5.3 Existing programs
 
-DT2's compiler against DT3's: 4,149 files, 3 targets. Only the five new tests differ, in messages or IR.
+DT2's compiler against DT3's: 4,155 files, 3 targets. Only DT3's own tests differ, in messages or IR.
 
 ## 168. TK: cooperative tasks
 
