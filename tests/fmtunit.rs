@@ -479,9 +479,9 @@ fn guide_fences() -> Vec<(String, String)> {
 }
 
 /// The property over the repository: formatting is idempotent; only files with syntax errors
-/// (tests/fail, tests/fmt, tests/lsp/sites, tests/lsp/rnfix/broken, `fail` fences) are refused, fewer than 76 of
+/// (tests/fail, tests/fmt, tests/lsp/sites, tests/lsp/rnfix/broken, `fail` fences) are refused, fewer than 77 of
 /// tests/fail and the guide (two of them MF1's: folders_syntax, folders_private; three HQ1's and HQ2's: queue_init,
-/// queue_no_length, queue_within_syntax; two TK1's: wait_time_syntax, wait_time_us). (The suite's `klc fmt: every .kl file and guide fence is formatted`
+/// queue_no_length, queue_within_syntax; two TK1's: wait_time_syntax, wait_time_us; one DT1's: ready_rule_order). (The suite's `klc fmt: every .kl file and guide fence is formatted`
 /// checks that every other file and fence is formatted already, which is idempotence for them;
 /// here every file `klc fmt --check` lists, tests/fmt's and tests/lsp/sites', is formatted twice
 /// through `--stdin`. The tokens kept, which the original checked with fmt.rs's `elems`, are
@@ -523,7 +523,7 @@ fn repository_formats_idempotently(_: &Path) {
             Fmt::Other(m) => panic!("{name}: {m}"),
         }
     }
-    assert!(refused < 76, "{refused} refused");
+    assert!(refused < 77, "{refused} refused");
 }
 
 // ---- fuzzing ---------------------------------------------------------
