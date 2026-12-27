@@ -458,7 +458,7 @@ fn bits_of(p: *hir.Program, h: *const Hir, s: *const State, e0: i64) -> Option<R
                     None => return None,
                 };
             }
-            Some(RegCopy { local: -1, ty: p.regs[acc.reg].of_type, who: root_of(s, acc.base), addr: p.regs[acc.reg].addr, lo: lo, mask: low_bits(width), old: false })
+            Some(RegCopy { local: -1, ty: p.regs[acc.reg].of_type, who: root_of(s, acc.base as i64), addr: p.regs[acc.reg].addr, lo: lo, mask: low_bits(width), old: false })
         }
         ExprKind.Local(id) => {
             for c in s.copies.iter() {
@@ -1307,7 +1307,7 @@ impl Flow {
     /// The access `acc` at `span`, checked.
     fn check(var self, p: *const hir.Program, r: *const Rules, acc: *const hir.RegAccess, write: bool, whole: bool, span: Span, info: []const HInfo) {
         let k = asked(p, r, acc, write);
-        let who = root_of(&self.s, acc.base);
+        let who = root_of(&self.s, acc.base as i64);
         if k < 0 || self.s.dead || self.s.seen[k].ok && self.s.seen[k].who == who {
             return;
         }

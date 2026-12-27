@@ -457,7 +457,8 @@ pub struct RegAccess {
     pub unchecked: bool,
     /// A `device type`'s register: the local that holds the device (a hidden one,
     /// check_devtype.kl), `reg`'s address being the offset in it; -1 for a declared device's.
-    pub base: i64,
+    /// (An i32: it fits beside the four above, so `Expr` stays 64 bytes.)
+    pub base: i32,
 }
 
 /// `RegWait`: `old` an expression id; the timeout is

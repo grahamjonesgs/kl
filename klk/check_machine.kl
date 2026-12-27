@@ -263,10 +263,10 @@ impl Ck {
     /// whose value has type `ty`.
     fn access(self, r: i64, f: i64, ty: i64) -> hir.RegAccess {
         if f < 0 {
-            return hir.RegAccess { reg: r, has_field: false, lo: 0, width: 0, ty: ty, unchecked: false, base: self.dev.local };
+            return hir.RegAccess { reg: r, has_field: false, lo: 0, width: 0, ty: ty, unchecked: false, base: self.dev.local as i32 };
         }
         let fd = &self.g.regs[r].fields[f];
-        hir.RegAccess { reg: r, has_field: true, lo: fd.lo as u8, width: fd.width as u8, ty: ty, unchecked: false, base: self.dev.local }
+        hir.RegAccess { reg: r, has_field: true, lo: fd.lo as u8, width: fd.width as u8, ty: ty, unchecked: false, base: self.dev.local as i32 }
     }
 
     /// `reg_name`: `Rgb.led1.r`.

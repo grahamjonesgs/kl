@@ -4719,7 +4719,7 @@ impl Lw {
         let e = self.x(id);
         match e.kind {
             ExprKind.RegRead(acc) => {
-                let base = self.mmio_load(acc.reg, acc.base, e.span);
+                let base = self.mmio_load(acc.reg, acc.base as i64, e.span);
                 Val.S(self.reg_value(acc, base, false))
             }
             ExprKind.RegWrite(acc, _v) => {
@@ -4731,7 +4731,7 @@ impl Lw {
                 let tok = self.shadow_lock(acc.reg);
                 var base: Option<String> = None;
                 if acc.has_field {
-                    base = Some(self.reg_base(acc.reg, acc.base, e.span));
+                    base = Some(self.reg_base(acc.reg, acc.base as i64, e.span));
                 }
                 self.reg_store(acc, x64, base, e.span);
                 self.shadow_unlock(tok);
@@ -4743,7 +4743,7 @@ impl Lw {
                 }
                 let rs = x.s();
                 let tok = self.shadow_lock(acc.reg);
-                let base = self.reg_base(acc.reg, acc.base, e.span);
+                let base = self.reg_base(acc.reg, acc.base as i64, e.span);
                 let shadow = self.p.regs[acc.reg].shadowed;
                 let cur = self.reg_value(acc, base.clone(), shadow);
                 let vt = self.ety(v);
@@ -4823,7 +4823,7 @@ impl Lw {
     fn reg_wait(var self, wid: i64, ty: i64, span: Span) -> Val {
         let w = self.p.hir.waits[wid].clone();
         let acc = w.acc;
-        let addr = self.reg_addr(acc.reg, acc.base);
+        let addr = self.reg_addr(acc.reg, acc.base as i64);
         var lo = 0;
         var width = 64;
         if acc.has_field {
@@ -4848,7 +4848,7 @@ impl Lw {
                     old = m;
                 }
             }
-            None => old = self.mmio_load(acc.reg, acc.base, span),
+            None => old = self.mmio_load(acc.reg, acc.base as i64, span),
         }
         var t = format("0");
         var signed = 0;
@@ -5037,7 +5037,7 @@ impl Lw {
             self.line();
             append(&self.f.body, "store i64 ", v, ", ptr @kl.shadow.", self.p.regs[acc.reg].full_name, ", align 8\n");
         }
-        self.mmio_store(acc.reg, acc.base, v[..], span);
+        self.mmio_store(acc.reg, acc.base as i64, v[..], span);
     }
 
     /// A call of one of lib/cpu.kl's intrinsics (milestone H), or of
