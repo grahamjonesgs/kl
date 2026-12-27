@@ -1,0 +1,79 @@
+// The ready check (DT2): masks with a name, conditions and copies kept in a variable, `match`, shifts; and `wait REG` where the
+// rule reads a register that has a rule itself.
+device Port at 0xF0A0_0000 {
+    reg tx     : W u8 @ 0x00 when !status.busy;
+    reg rx     : R u8 @ 0x08 consuming when !status.empty;
+    reg status : R u8 @ 0x10 { busy: bit 0, empty: bit 1, level: bits 5..4 }
+    reg go     : RW u8 @ 0x28 when status.level == 2;
+}
+
+device Link at 0xF0B0_0000 {
+    reg on    : R u8 @ 0x00;
+    reg level : R u8 @ 0x08 when on == 0;
+    reg data  : W u8 @ 0x10 when level == 0;
+}
+
+let BUSY: u8 = 1 << 0;
+let EMPTY: u8 = 2;
+
+fn send() {
+    wait Port.tx = 1;
+}
+
+every 1 s {
+    send();
+}
+
+fn masks() {
+    critical {
+        while Port.status & BUSY != 0 {}
+        Port.tx = 1;
+        while Port.status & (BUSY | EMPTY) != 0 {}
+        Port.tx = 2;
+        while (Port.status >> 0) & 1 == 1 {}
+        Port.tx = 3;
+    }
+}
+
+fn kept() {
+    critical {
+        let free = !Port.status.busy;
+        if free {
+            Port.tx = 4;
+        }
+        var s = Port.status;
+        while s & BUSY != 0 {
+            s = Port.status;
+        }
+        Port.tx = 5;
+        if Port.status.busy == false {
+            Port.tx = 6;
+        }
+    }
+}
+
+fn matches() {
+    critical {
+        match Port.status.busy {
+            false => { Port.tx = 7; }
+            true => {}
+        }
+        match Port.status.busy {
+            true => { return; }
+            false => {}
+        }
+        Port.tx = 8;
+        match Port.status.level {
+            2 => { Port.go = 1; }
+            _ => {}
+        }
+    }
+}
+
+fn main() {
+    masks();
+    kept();
+    matches();
+    wait Link.data = 9;
+}
+// targets: x86

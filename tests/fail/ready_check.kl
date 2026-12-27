@@ -184,11 +184,11 @@ fn main() {
     print(generic(1), generic(true));
 }
 
-// error: ready_check.kl:31:5: error: `Port.tx` can be written only when `!status.busy`, and nothing here has checked that
+// error: ready_check.kl:31:5: error: `Port.tx` can be written only when `!status.busy`, and klc can't tell that this has been checked here
 // error: = help: wait for it: `wait Port.tx = 1`
-// error: ready_check.kl:32:13: error: `Port.rx` can be read only when `!status.empty`, and nothing here has checked that
+// error: ready_check.kl:32:13: error: `Port.rx` can be read only when `!status.empty`, and klc can't tell that this has been checked here
 // error: = help: wait for it: `wait Port.rx`
-// error: ready_check.kl:33:5: error: `Port.go` can be written only when `status.level == 2`, and nothing here has checked that
+// error: ready_check.kl:33:5: error: `Port.go` can be written only when `status.level == 2`, and klc can't tell that this has been checked here
 // error: = help: wait before it: `wait until`, with the condition of the rule; or write the whole value: `wait Port.go = ...;`
 // error: ready_check.kl:39:5: error: `Port.tx` can be written only when `!status.busy`, and that check is used up
 // error: ready_check.kl:38:5: note: this write of `Port.tx` used it up
@@ -196,12 +196,12 @@ fn main() {
 // error: ready_check.kl:45:9: note: this write of `Port.tx` used it up, in the turn of the loop before
 // error: ready_check.kl:53:5: error: `Port.tx` can be written only when `!status.busy`, and that is checked on only some of the ways here
 // error: ready_check.kl:51:21: note: checked here
-// error: ready_check.kl:58:9: error: `Port.tx` can be written only when `!status.busy`, and nothing here has checked that
+// error: ready_check.kl:58:9: error: `Port.tx` can be written only when `!status.busy`, and klc can't tell that this has been checked here
 // error: ready_check.kl:61:5: error: `Port.size` can be written only when `status & 1 == 0`, and that check is used up
 // error: ready_check.kl:58:9: note: this write of `Port.tx` used it up
 // error: ready_check.kl:64:33: error: `Port.go` can be written only when `status.level == 2`, and that check is used up
 // error: ready_check.kl:63:5: note: this write of `Port.go` used it up
-// error: ready_check.kl:70:5: error: `Port.tx` can be written only when `!status.busy`, and nothing here has checked that
+// error: ready_check.kl:70:5: error: `Port.tx` can be written only when `!status.busy`, and klc can't tell that this has been checked here
 // error: ready_check.kl:76:5: error: `Port.tx` can be written only when `!status.busy`, and that check is used up
 // error: ready_check.kl:75:5: note: this call of `twice` may use it up
 // error: ready_check.kl:83:5: error: `Port.tx` can be written only when `!status.busy`, and that check is used up
@@ -220,10 +220,10 @@ fn main() {
 // error: ready_check.kl:123:5: note: this write of `Again.tx` used it up
 // error: ready_check.kl:131:9: error: `Port.tx` can be written only when `!status.busy`, and what was checked may be old
 // error: ready_check.kl:130:8: note: this looks at a copy, and the device may have been used since that was read
-// error: ready_check.kl:139:9: error: `Port.tx` can be written only when `!status.busy`, and nothing here has checked that
+// error: ready_check.kl:139:9: error: `Port.tx` can be written only when `!status.busy`, and klc can't tell that this has been checked here
 // error: ready_check.kl:150:5: error: `Port.tx` can be written only when `!status.busy`, and that check is used up
 // error: ready_check.kl:146:13: note: this write of `Port.tx` used it up
 // error: ready_check.kl:154:46: error: `Port.rx` can be read only when `!status.empty`, and that check is used up
 // error: ready_check.kl:154:30: note: this read of `Port.rx` used it up
-// error: ready_check.kl:160:5: error: `Port.tx` can be written only when `!status.busy`, and nothing here has checked that
+// error: ready_check.kl:160:5: error: `Port.tx` can be written only when `!status.busy`, and klc can't tell that this has been checked here
 // error: 23 errors found

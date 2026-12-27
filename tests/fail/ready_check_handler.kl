@@ -95,5 +95,5 @@ fn main() {
 // error: ready_check_handler.kl:42:5: error: `Port.size` can be written only when `status & 1 == 0`, and a handler may have changed that since the check
 // error: ready_check_handler.kl:41:28: note: checked here
 // error: ready_check_handler.kl:16:1: note: the `every 1 ms` handler may use the device too, and can come between the check and this write
-// error: ready_check_handler.kl:72:5: error: `Port.tx` can be written only when `!status.busy`, and nothing here has checked that
+// error: ready_check_handler.kl:72:5: error: `Port.tx` can be written only when `!status.busy`, and klc can't tell that this has been checked here
 // error: 5 errors found

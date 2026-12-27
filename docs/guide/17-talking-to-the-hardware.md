@@ -564,8 +564,9 @@ fn main() {
 aNone
 ```
 
-A look at a copy counts too (`let s = Uart.status;`, then `if s & 1 == 0`), as long as
-nothing in between may have used the device.
+A look at a copy counts too (`let s = Uart.status;`, then `if s & 1 == 0`), and so does a
+condition kept in a variable (`let free = !Uart.status.tx_busy;`), as long as nothing in
+between may have used the device. A mask can be a constant with a name.
 
 What ends a check:
 
@@ -578,7 +579,8 @@ What ends a check:
   looks and writes with interrupts off, and looks again if a handler came
   first. Interrupts are off only for that moment, not while it waits.
 
-The check must be in the same function. If your program knows better, say
+The check must be in the same function, and in a form klc understands: a field, or
+bits compared with `==` or `!=`, in a condition or a `match`. If your program knows better, say
 because the blitter's interrupt told it that the copy is done, write
 `Blit.ctrl.unchecked(1);`, or `Uart.rx_data.unchecked()` for a read. That is the
 plain access, and nobody looks.

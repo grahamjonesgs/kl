@@ -377,6 +377,7 @@ impl Ck {
             if self.g.regs[t.reg].fields[t.field].ty == types.BOOL {
                 let acc = self.access(t.reg, t.field, types.BOOL);
                 let x = self.mk(hir.ExprKind.RegRead(acc), types.BOOL, span);
+                self.trust(x);
                 return if t.value != 0 { x } else { self.mk(hir.ExprKind.Unary(ast.UnOp.Not, x), types.BOOL, span) };
             }
         } else if let Some(s) = self.g.regs[t.reg].read {
@@ -385,6 +386,8 @@ impl Ck {
         let ty = self.g.tys.int(device.uint_for(width));
         let acc = self.access(t.reg, t.field, ty);
         var x = self.mk(hir.ExprKind.RegRead(acc), ty, span);
+        // (A rule may name a register that has a rule itself: the wait is for this one.)
+        self.trust(x);
         let mask = t.mask >> lo as u64;
         if width < 64 && mask != ((1 as u64) << width as u64) - 1 || width == 64 && mask != !(0 as u64) {
             let m = self.mk(hir.ExprKind.Int(mask), ty, span);

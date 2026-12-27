@@ -1,0 +1,231 @@
+// The ready check (DT2): what is dropped when a `match` arm is left on the way, functions held by a constant whose address
+// is taken, a second device over the same registers, and the forms of a look that say something else than the rule.
+device Port at 0xF0A0_0000 {
+    reg tx     : W u8 @ 0x00 when !status.busy;
+    reg rx     : R u8 @ 0x08 consuming when !status.empty;
+    reg status : R u8 @ 0x10 { busy: bit 0, empty: bit 1, level: bits 5..4 }
+    reg go     : RW u8 @ 0x28 when status.level == 2;
+}
+
+// The same register again, without a rule.
+device Raw at 0xF0A0_0000 {
+    reg tx : W u8 @ 0x00;
+}
+
+struct Bell {
+    n: i64,
+}
+
+impl Drop for Bell {
+    fn drop(var self) {
+        wait Port.tx = 7;
+    }
+}
+
+struct Two {
+    a: Bell,
+    b: i64,
+}
+
+fn bell() -> Option<Bell> {
+    Some(Bell { n: 1 })
+}
+
+fn two() -> Two {
+    Two { a: Bell { n: 1 }, b: 2 }
+}
+
+fn arm_break() {
+    wait until !Port.status.busy;
+    loop {
+        match bell() {
+            Some(_b) => { break; }
+            None => {}
+        }
+    }
+    Port.tx = 1;
+}
+
+fn if_let_break() {
+    wait until !Port.status.busy;
+    loop {
+        if let Some(_) = bell() {
+            break;
+        }
+    }
+    Port.tx = 1;
+}
+
+fn arm_continue() {
+    var n = 0;
+    wait until !Port.status.busy;
+    'o: while n < 3 {
+        n += 1;
+        loop {
+            match bell() {
+                Some(_b) => { continue 'o; }
+                None => {}
+            }
+        }
+    }
+    Port.tx = 1;
+}
+
+fn arm_return() {
+    wait until !Port.status.busy;
+    defer {
+        Port.tx = 1;
+    }
+    if let Some(_b) = bell() {
+        return;
+    }
+}
+
+fn rest_break() {
+    wait until !Port.status.busy;
+    loop {
+        match two() {
+            Two { a: _, b } if b > 1 => { break; }
+            _ => {}
+        }
+    }
+    Port.tx = 1;
+}
+
+fn nested_break() {
+    wait until !Port.status.busy;
+    'o: loop {
+        if let Some(_b) = bell() {
+            match Port.status.level {
+                1 => { break 'o; }
+                _ => {}
+            }
+        }
+        wait until !Port.status.busy;
+    }
+    Port.tx = 1;
+}
+
+struct Ops {
+    f: fn(),
+}
+
+impl Ops {
+    fn go(self) {
+        (self.f)();
+    }
+}
+
+fn send() {
+    wait Port.tx = 1;
+}
+
+fn unseen() {
+    Port.tx = 1;
+}
+
+let OPS: Ops = Ops { f: send };
+let TABLE: [1]Ops = [Ops { f: send }];
+let ONLY_HERE: Ops = Ops { f: unseen };
+
+fn call(o: *const Ops) {
+    (o.f)();
+}
+
+fn constant() {
+    wait until !Port.status.busy;
+    call(&OPS);
+    Port.tx = 1;
+    wait until !Port.status.busy;
+    OPS.go();
+    Port.tx = 1;
+    wait until !Port.status.busy;
+    for o in TABLE.iter() {
+        call(o);
+    }
+    Port.tx = 1;
+    call(&ONLY_HERE);
+}
+
+fn other_name() {
+    wait until !Port.status.busy;
+    Raw.tx = 1;
+    Port.tx = 1;
+}
+
+let EMPTY: u8 = 2;
+
+fn forms(n: u8) {
+    if Port.status & EMPTY == 0 {
+        Port.tx = 1;
+    }
+    let free = !Port.status.busy;
+    send();
+    if free {
+        Port.tx = 1;
+    }
+    match Port.status.busy {
+        true => { Port.tx = 1; }
+        false => {}
+    }
+    match Port.status.busy {
+        true if n == 1 => {}
+        _ => { Port.tx = 1; }
+    }
+    match Port.status.level {
+        1 | 2 => { Port.go = 1; }
+        _ => {}
+    }
+    if (Port.status >> 1) & 1 == 0 {
+        Port.tx = 1;
+    }
+    if Port.status & ((0x101 as u8) as u8) == 1 {
+        Port.tx = 1;
+    }
+}
+
+fn main() {
+    arm_break();
+    if_let_break();
+    arm_continue();
+    arm_return();
+    rest_break();
+    nested_break();
+    constant();
+    other_name();
+    forms(1);
+}
+// error: ready_check_ways.kl:46:5: error: `Port.tx` can be written only when `!status.busy`, and that check is used up
+// error: ready_check_ways.kl:42:27: note: a value is dropped here, and its `drop` may use it up
+// error: ready_check_ways.kl:56:5: error: `Port.tx` can be written only when `!status.busy`, and that check is used up
+// error: ready_check_ways.kl:53:13: note: a value is dropped here, and its `drop` may use it up
+// error: ready_check_ways.kl:71:5: error: `Port.tx` can be written only when `!status.busy`, and that check is used up
+// error: ready_check_ways.kl:66:31: note: a value is dropped here, and its `drop` may use it up
+// error: ready_check_ways.kl:77:9: error: `Port.tx` can be written only when `!status.busy`, and that check is used up
+// error: ready_check_ways.kl:80:9: note: a value is dropped here, and its `drop` may use it up
+// error: ready_check_ways.kl:92:5: error: `Port.tx` can be written only when `!status.busy`, and that check is used up
+// error: ready_check_ways.kl:89:18: note: a value is dropped here, and its `drop` may use it up
+// error: ready_check_ways.kl:106:5: error: `Port.tx` can be written only when `!status.busy`, and that check is used up
+// error: ready_check_ways.kl:100:24: note: a value is dropped here, and its `drop` may use it up
+// error: ready_check_ways.kl:124:5: error: `Port.tx` can be written only when `!status.busy`, and klc can't tell that this has been checked here
+// error: ready_check_ways.kl:138:5: error: `Port.tx` can be written only when `!status.busy`, and that check is used up
+// error: ready_check_ways.kl:137:5: note: this call of `call` may use it up
+// error: ready_check_ways.kl:141:5: error: `Port.tx` can be written only when `!status.busy`, and that check is used up
+// error: ready_check_ways.kl:140:5: note: this call of `Ops::go` may use it up
+// error: ready_check_ways.kl:146:5: error: `Port.tx` can be written only when `!status.busy`, and that check is used up
+// error: ready_check_ways.kl:144:9: note: this call of `call` may use it up
+// error: ready_check_ways.kl:153:5: error: `Port.tx` can be written only when `!status.busy`, and that check is used up
+// error: ready_check_ways.kl:152:5: note: this write of `Raw.tx` used it up
+// error: ready_check_ways.kl:160:9: error: `Port.tx` can be written only when `!status.busy`, and klc can't tell that this has been checked here
+// error: ready_check_ways.kl:165:9: error: `Port.tx` can be written only when `!status.busy`, and what was checked may be old
+// error: ready_check_ways.kl:164:8: note: this looks at a copy, and the device may have been used since that was read
+// error: ready_check_ways.kl:168:19: error: `Port.tx` can be written only when `!status.busy`, and that check is used up
+// error: ready_check_ways.kl:165:9: note: this write of `Port.tx` used it up
+// error: ready_check_ways.kl:173:16: error: `Port.tx` can be written only when `!status.busy`, and that check is used up
+// error: ready_check_ways.kl:168:19: note: this write of `Port.tx` used it up
+// error: ready_check_ways.kl:176:20: error: `Port.go` can be written only when `status.level == 2`, and klc can't tell that this has been checked here
+// error: ready_check_ways.kl:180:9: error: `Port.tx` can be written only when `!status.busy`, and that check is used up
+// error: ready_check_ways.kl:168:19: note: this write of `Port.tx` used it up
+// error: ready_check_ways.kl:183:9: error: `Port.tx` can be written only when `!status.busy`, and that check is used up
+// error: ready_check_ways.kl:180:9: note: this write of `Port.tx` used it up
+// error: 18 errors found

@@ -51,6 +51,9 @@ pub fn getc() -> u8 {
 /// The next byte received if one has arrived (`Some(b)`), else `None` at
 /// once.
 pub fn try_getc() -> Option<u8> {
+    if Uart.status.rx_empty {
+        return None;
+    }
     // (A handler may take the byte between the look and the read.)
     critical {
         if Uart.status.rx_empty { None } else { Some(Uart.rx_data) }

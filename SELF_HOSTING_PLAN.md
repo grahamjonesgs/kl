@@ -26899,12 +26899,17 @@ function the rule was seen to hold, and nothing since may have ended that.
 - **Seen**: a condition from which the rule follows is true: of `if`, `while`, `wait until`, a `match` guard, one side of
   `&&` or `||`, or its negation false. What follows from what is worked out on bits by address (ready.kl `Alts`), so
   `status & 1 == 0` proves `!status.busy`, and so does another device's name for the same register.
-- **A copy** (`let s = Uart.status;`) counts as long as nothing may have used the device since it was read.
+- **A copy** (`let s = Uart.status;`, or a condition, `let free = !Uart.status.tx_busy;`) counts as long as nothing may have used
+  the device since it was read.
+- Understood: fields, `&` with a mask (a number, a constant with a name, `|`, `&`, `^`, `<<` and `!` of these), `>>` by a constant,
+  `==` and `!=` with a constant, `match` with a number or a bool in an arm. Not `<`, not a pattern with `|` or a range.
 - **Ended by**: a write whose rule reads the same bits and doesn't say `keeps`; such a `consuming` read; a call that may do either
   (functions, closures, function values, trait objects, `impl`s run by an operator or a print, drops); a program's C function (not the
   libraries': they use no device); `print`, `eprint`, for the rule of the register at 0xF001_0000.
 - **Handlers**: where a handler may end it, it counts only up to the end of the `critical` it was seen in. Code that only
   handlers and `critical` reach isn't interrupted.
+- A register without a rule at the address of one with a rule uses up as that one does. It isn't asked itself.
+- `wait REG` doesn't ask about the registers its rule reads.
 - `wait REG` and `.unchecked` aren't asked, but end other checks as any access does.
 - After an error the register counts as ready, so seven settings in a row are one error.
 
@@ -26919,12 +26924,24 @@ pointers; code that nothing calls, and files without a `main`.
 - ready.kl (new, a part of contexts), last in `handler_checks`: on the instances, and only if a function that is reached has such an
   access. `RegAccess.unchecked` (hir.kl) marks what isn't asked. races.kl's collecting of facts is a function of its own now
   (`reached`), used by both. check_ready.kl `unchecked`, `trust`.
+- Before it, a commit of its own: a constant whose address is taken (`&OPS`, `OPS.go()`, `TABLE.iter()`) names the functions it
+  holds (contexts.kl `names_functions`). The rule for updates of `shared` variables had this hole on main. No program of the corpus is
+  refused for it.
+- `uart.try_getc` looks once before its `critical`: polling costs what it did before DT1.
 - Completion, signature help, hover, `klc doc`'s built-ins (`fn.unchecked`), the quick fix.
 - Guide 17, 19, 22, README.
 
 #### 167.4.3 Existing programs
 
-RESULTS2
+DT1's compiler against DT2's: 4,144 files (examples, tests, lib, the guide's programs), 3 targets.
+
+- **Refused now**: two programs of chapter 17, the "lost byte" one (it shows the refusal now) and the Linux one with `Uart.tx_data = 65;`
+  (`wait` there); tests/fail/hw_linux_whitelist.kl, away from Linux only, where it isn't run; klk/tools/fail-probes/
+  m12_consuming_shapes.kl, whose record is the refusal now. No example, no library.
+- **Changed so that they aren't**: tests/hw/mock_devices and mock_uart_timing write to a busy device on purpose (`.unchecked`, 6
+  places); consuming_warning, consuming_no_warning, lint_klc_warnings_hw and tests/run/consuming_shapes read a register over and
+  over (their own device over the UART's address, without a rule).
+- **IR**: no other program's changes, but for users of lib/uart.kl (`try_getc`). No message changes.
 
 ## 168. TK: cooperative tasks
 
