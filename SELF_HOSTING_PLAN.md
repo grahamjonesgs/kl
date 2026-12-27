@@ -27200,9 +27200,11 @@ or refused that wasn't before, and no program's IR changes.
 
 - **At most 100 errors are shown** (diag.kl `ERROR_CAP`), the first in source order, then `... and
   19900 more errors, not shown` and the count of them all. Warnings are always shown. The language
-  server still gets every error.
+  server still gets every error, and `klc lint` isn't capped.
 - **An echoed line shows a C1 control (U+0080 to U+009F) or a bidirectional one as `\u{202e}`**, with
-  the caret under its place (`hidden_char`); so does a message that quotes the character. Before, the
+  the caret under its place (`hidden_char`); so do every message, note, help and file name printed with
+  a diagnostic (`Diag.render`), and the file names in the messages of fmt, lint, doc and build. The names `fmt --check` and
+  `--diff` write on standard output stay as they are, for a program that reads them. Before, the
   line could show in another order than klc reads it.
 - **A module's file that isn't UTF-8** is reported with the line, the column and the byte (it was an
   offset); `klc fmt` says them too (it said only "not UTF-8 text"). Rename's refusal still doesn't.
@@ -27220,6 +27222,10 @@ or refused that wasn't before, and no program's IR changes.
   name: the message no longer says the field "can be called" (types.kl `call_takes`).
 - **The call that a private field's help gives** is `A.<TYPE>.f(...)` where the parameters of `f` don't
   say the type's arguments.
+- **After the review** (`type_fn_help`): the help says which parameters nothing can say (`fn nowhere<T>() ->
+  i64`), asks for both places at once where the type's and the function's own are missing, and helps for a
+  trait's function too (`G.<...>.plain`; it asked for `Self` after the name, which klc refuses). An
+  `unsafe fn` given its type arguments as a value is refused at once, as before this batch.
 
 ### 171.2 Tools
 
@@ -27240,13 +27246,16 @@ or refused that wasn't before, and no program's IR changes.
 - check's `unmet_value` and `written_instance`, which nothing called, are gone.
 
 - **expect.py stored wrong records.** A guide block that must compile and doesn't, or whose error text is
-  wrong, was an ordinary new record, which `--update-all` stored. Now every program that must compile
-  (tests/run, tests/hw, examples and the guide, at their targets) or must not (tests/fail, the guide's
-  `fail` blocks) is held to its own lines as the suite holds it, with its `// warning:` and
-  `// no-error:` lines. One that fails is listed (`OWN`) and its record refused, also with `--force` or
-  by name. expect_test.py checks it with a stand-in for klc, in the unittests gate. No record stored
-  so far is wrong in this way (all 26,873 jobs run). A `// klc-test:` file, which has no `main`, is judged by
-  its test record.
+  wrong, was an ordinary new record, which `--update-all` stored. Now every program that must compile is
+  held to it as the suite holds it, also with `-g` and `--checked` (tests/run, tests/hw, examples and the
+  guide, at their targets; README.md's; tests/debug, tests/shim), and every one that must not (tests/fail, the
+  guide's `fail` blocks) to its `// error:` and `// no-error:` lines. One that fails is listed (`OWN`) and its
+  record refused, also with `--force` or by name; so is a job the harness itself failed (a full /tmp:
+  `HARNESS`), in expect.py and lspgold.py (gold.py `decide`). expect_test.py checks it with a stand-in for klc, in the
+  unittests gate. No record stored so far is wrong in this way. A `// klc-test:` file, which has no
+  `main`, is judged by its test record.
+- The suite has a small test of the end of input while an analysis is pending (`lsp::input_ends`), which
+  the stress session no longer covers: both answers come, and the status is 1.
 
 ### 171.3 Looked at and left
 
@@ -27272,6 +27281,10 @@ Records, all for the messages above; tests/ir.sums is unchanged:
 | frozen probes | 0 | 59 | mostly the lifetime note; `take`, `Pair.mk.<..>`, bad bytes, the cap |
 | frozen fmtmut | 7 | 13 | new tests; changed test files; bad bytes, the cap, a hidden character |
 | unit | 0 | 3 | the lifetime note |
+
+The review's fixes come after these records: to be stored with the next run, on the hardware stack's main (build,
+fmt, doc, lsp and frozen records of tests/fail/type_fn_args_says, type_fn_args, hidden_controls, and those
+whose help changed).
 
 The suite's limit on files `klc fmt` refuses is 75 (73 before): hidden_controls and many_errors have
 syntax errors on purpose.

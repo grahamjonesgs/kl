@@ -46,7 +46,8 @@ round it, and Graham's decision.
   on a type parameter is allowed by a bound anywhere, not only the function's own (sound; Rust
   accepts it). PLAN §88; History: KF17 and KF18.
 - **open: type arguments after a type's function**, `S.make.<i64>` and `S.make.<i64>(1)`, which Rust
-  takes, are refused (with one message since PLAN §171). A language change. History: §1h, KF3.
+  takes, are refused (with one message since PLAN §171; a trait's function, `S.mk.<i64>()`, still gets the
+  general one, that they follow a generic function or a method). A language change. History: §1h, KF3.
 - **open: LD62 is enforced only for pointer, `box` and array-of-pointer elements**: by-value
   `[dyn]F`/`[dyn]S`, generic `[dyn]T` and slices holding view instances are not walked (no unsafe
   route found). A `Type.Slice` arm in `hvi_go` is the follow-up. PLAN §88.3; History: KF17 and
