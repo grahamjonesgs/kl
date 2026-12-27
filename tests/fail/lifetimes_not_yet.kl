@@ -15,6 +15,7 @@ struct S<'a> { s: str<'static> }
 fn main() {
 }
 
+// error: and one or two lifetimes per struct or enum (`struct Two<'a, 'b>`)
 // error: `'a` on a trait's method: Kl doesn't take a lifetime there yet
 // error: `'static` in a top-level variable's type: Kl doesn't take a lifetime there yet
 // error: `'static` in a field: Kl doesn't take a lifetime there yet

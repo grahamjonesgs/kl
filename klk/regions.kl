@@ -34,11 +34,6 @@ use names.{Names, owner_struct, owner_enum, owner_is_enum, owner_id};
 
 fn not_yet(span: Span, l: str, what: str) -> Diag {
     Diag.error(span, format("`'", l, "` ", what, ": Kl doesn't take a lifetime there yet"))
-        .note(None, format("Kl takes named lifetimes in the signatures of functions and inherent methods (`fn f<'a>(x: str<'a>) -> str<'a>`), and one lifetime per struct or enum (`struct Lexer<'a>`)"))
-}
-
-fn not_yet2(span: Span, l: str, what: str) -> Diag {
-    Diag.error(span, format("`'", l, "` ", what, ": Kl doesn't take a lifetime there yet"))
         .note(None, format("Kl takes named lifetimes in the signatures of functions and inherent methods (`fn f<'a>(x: str<'a>) -> str<'a>`), and one or two lifetimes per struct or enum (`struct Two<'a, 'b>`), written on the views its fields hold"))
 }
 
@@ -707,7 +702,7 @@ fn header(g: *Names, lts: List, args: List, decl: []const String, ty: str, at: S
                 }
             }
             if twice {
-                out.push(not_yet2(a.span, an, "twice in an `impl`'s type").note(None, format("an `impl` of a struct or enum with two lifetimes names each of them once (`impl<'a, 'b> Two<'a, 'b>`), or none (`impl Two`)")));
+                out.push(not_yet(a.span, an, "twice in an `impl`'s type").note(None, format("an `impl` of a struct or enum with two lifetimes names each of them once (`impl<'a, 'b> Two<'a, 'b>`), or none (`impl Two`)")));
                 continue;
             }
         }
@@ -780,11 +775,7 @@ fn decl(g: *Names, dl: *const DeclLts, key: Option<i64>, ty: str, lts: List, fie
         let l = g.tree.lifetimes[g.tree.ids[lts.start + i]];
         if l.bounds.len > 0 {
             let b = ident_at(&g.tree, l.bounds, 0);
-            if lts.len >= 2 {
-                out.push(not_yet2(b.span, g.sy.text(b.name), "as a declaration's bound"));
-            } else {
-                out.push(not_yet(b.span, g.sy.text(b.name), "as a declaration's bound"));
-            }
+            out.push(not_yet(b.span, g.sy.text(b.name), "as a declaration's bound"));
         }
     }
     let all = lt_names(&g.tree, &g.sy, lts);
@@ -811,7 +802,7 @@ fn decl(g: *Names, dl: *const DeclLts, key: Option<i64>, ty: str, lts: List, fie
             storage_written(g, fields[i].te, false, &fixed);
         }
         for w in fixed.iter() {
-            out.push(not_yet2(w.l.span, g.sy.text(w.l.name), if w.fnty { "in a function type" } else { "on a `str` kept in storage" }));
+            out.push(not_yet(w.l.span, g.sy.text(w.l.name), if w.fnty { "in a function type" } else { "on a `str` kept in storage" }));
         }
         var used: [dyn]String = [];
         var elided = false;
@@ -853,7 +844,7 @@ fn decl(g: *Names, dl: *const DeclLts, key: Option<i64>, ty: str, lts: List, fie
             let ln = g.sy.text(l.name);
             let is_one = has_one && one_s == ln && one_s != "_";
             if ln == "static" {
-                out.push(if two { not_yet2(l.span, "static", "in a field") } else { not_yet(l.span, "static", "in a field") });
+                out.push(not_yet(l.span, "static", "in a field"));
                 bad = true;
             } else if is_one && lts.len == 1 {
             } else if two && idx_of(lnames[..], ln) >= 0 {
@@ -1987,7 +1978,7 @@ fn trait_impl(g: *Names, dl: *const DeclLts, im: ast.ImplDecl, out: *[dyn]Diag) 
             var ls: [dyn]Ident = [];
             written(&g.tree, &g.sy, t, &ls);
             for l in ls.iter() {
-                out.push(not_yet2(l.span, g.sy.text(l.name), "in an associated type of a type with two lifetimes"));
+                out.push(not_yet(l.span, g.sy.text(l.name), "in an associated type of a type with two lifetimes"));
             }
             var ps: [dyn]Pos = [];
             dl.positions(g, t, &ps);

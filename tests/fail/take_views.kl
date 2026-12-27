@@ -1,0 +1,18 @@
+// `take` of a view, or of a tuple holding one, says that a view has no zero value; it said that
+// it held a closure that holds a view (SELF_HOSTING_PLAN §171).
+fn views(name: str) {
+    var s = name;
+    let a = take(&s);
+    var pair = (name, 1);
+    let b = take(&pair);
+    print(a, b.1, "\n");
+}
+
+fn main() {
+    views("x");
+}
+
+// error: take_views.kl:5:13: error: `take` can't empty this `str`: a view has no zero value
+// error: take_views.kl:7:13: error: `take` can't empty this `(str, i64)`: a view has no zero value
+// error: = help: `swap` it with another value of its type, or assign a new value
+// error: 2 errors found

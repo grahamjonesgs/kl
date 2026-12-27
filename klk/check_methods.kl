@@ -1363,7 +1363,9 @@ impl Ck {
             let l = self.g.tys.traits.lang;
             var w = types.Why.Bound(p, t);
             if self.g.tys.traits.defs[t].params.len > 0 && (l.into == Some(t) || l.try_into == Some(t)) {
-                if let Some(e) = expected {
+                // (`try_into` gives a `Result` of the type wanted.)
+                let wanted = if l.into == Some(t) { expected } else { self.ok_type(expected) };
+                if let Some(e) = wanted {
                     if !self.g.tys.is_flexible(e) && !self.g.tys.contains_error(e) {
                         let el = self.g.tys.list([e][..]);
                         w = types.Why.BoundInst(p, self.g.tys.inst(t, el, types.NIL));
@@ -1397,6 +1399,15 @@ impl Ck {
             }
         }
         None
+    }
+
+    /// `T` when `expected` is a `Result<T, E>`.
+    fn ok_type(self, expected: Option<i64>) -> Option<i64> {
+        let (b, id) = self.builtin_of(expected?)?;
+        if b != types.Builtin.Result {
+            return None;
+        }
+        self.g.tys.first(self.g.tys.enums[id].generic?.args)
     }
 
     /// `trait_method_call`'s message for a method only trait `t`, which the file doesn't see,

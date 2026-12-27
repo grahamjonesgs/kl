@@ -2662,10 +2662,8 @@ impl Ck {
             return None;
         }
         if self.g.tys.holds_view_struct(t) {
-            let shown = self.show(t);
-            self.diags.push(Diag.error(span, format("`take` can't empty this `", shown, "`: a view has no zero value"))
-                .note(None, format("`take` leaves the zero value behind, and a view (a `str`, a `*T`, a slice) or a struct holding one has none that views anything"))
-                .help(format("`swap` it with another value of its type, or assign a new value")));
+            let d = self.take_of_view(t, span);
+            self.diags.push(d);
             return Some(self.err(span));
         }
         let zero_ok = match self.g.tys.ty(t) {
@@ -2688,6 +2686,12 @@ impl Ck {
             return Some(self.err(span));
         }
         if !(of_local && (held || self.f8_pointee_on(t))) {
+            if !self.g.tys.closure_held(t) {
+                // (A `str`, or a tuple holding one.)
+                let d = self.take_of_view(t, span);
+                self.diags.push(d);
+                return Some(self.err(span));
+            }
             let shown = self.show(t);
             self.diags.push(Diag.error(span, format("`take` can't empty this `", shown, "`: it holds a closure that holds a view, which has no zero value"))
                 .note(None, format("`take` leaves the zero value behind, and a closure's zero value has null captures: calling it would read through a null pointer"))
@@ -2695,6 +2699,14 @@ impl Ck {
             return Some(self.err(span));
         }
         None
+    }
+
+    /// The error of `take` at `span` for a view, or for what holds one, of type `t`.
+    fn take_of_view(var self, t: i64, span: Span) -> Diag {
+        let shown = self.show(t);
+        Diag.error(span, format("`take` can't empty this `", shown, "`: a view has no zero value"))
+            .note(None, format("`take` leaves the zero value behind, and a view (a `str`, a `*T`, a slice) or a struct holding one has none that views anything"))
+            .help(format("`swap` it with another value of its type, or assign a new value"))
     }
 
     /// `Tys.f8_pointee` asked with F8 on (`Tys.f8` set for the question, then put back).
