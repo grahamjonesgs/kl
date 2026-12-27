@@ -2107,7 +2107,7 @@ fn not_ready(p: *const hir.Program, k: i64, s: *const Seen, write: bool, whole: 
         Why.Value => d.note(Some(s.by), format("what is called here may use it up")),
         Why.Drop => d.note(Some(s.by), format("a value is dropped here, and its `drop` may use it up")),
         Why.C => d.note(Some(s.by), format("this calls C, which may use the device")),
-        Why.Task(t) => d.note(Some(s.at), format("checked here")).note(Some(s.by), format("the task `", hir.shown_msg(p.funcs[t].name[..]), "` may run here, and it uses the device too")),
+        Why.Task(t) => d.note(Some(s.at), format("checked here")).note(Some(s.by), format("the task `", hir.shown_msg(p.funcs[t].name[..]), "` may run here, and it may use the device too")),
     };
     d = d.note(None, if !write {
         format("before that it gives an old value")
