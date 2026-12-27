@@ -96,7 +96,7 @@ fn main() {
     print(total, "\n");
 }
 
-// targets: x86 baremetal
+// targets: x86 linux baremetal
 // out: [2, 2, 7, 7]
 // out: 5 5
 // out: 3 42

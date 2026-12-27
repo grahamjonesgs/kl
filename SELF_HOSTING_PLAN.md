@@ -27090,7 +27090,7 @@ the lints and lost updates, TK4 the board's Linux and the Mac.
   raw pointer and changing nothing but their own locals. An unknown function value isn't quiet. `hung_held` looks at the code
   of `main` and of each task that surely runs in `critical`, drops included. In a program without tasks nothing
   changes. tests/fail/task_critical_polled.
-- **Targets**: klausscpu-linux and arm64-macos refuse tasks ("yet") until TK4, after all other errors (contexts.kl).
+- **Targets**: all, from TK4 on (§168.4).
 - **A wait is a call to anything** (graph.kl `lets_run`: `Ev.Call` of WAIT_CALL or RUN_CALL, after the operands), so the rule for views of what a global
   owns covers it, through calls too. Only in a program with tasks: `Program.tasks`, and every new line of the checkers and
   of lower.kl asks for it. The review's borrow programs with real waits are tests/fail/task_views (23 refusals)
@@ -27162,6 +27162,20 @@ klk/taskrules.kl, a part of contexts.kl, after races.kl's rules and with its fac
 - **`wait_in_print`**, a warning: a later part of a `print` waits, in a task's code.
 - All five are klc's own (lintnames.kl 37 to 41), silenced by `#[allow]` on the task or function. tests/lint/tasks_waits,
   tasks_not_run, tasks_test_run.
+
+### 168.4 TK4: klausscpu-linux and arm64-macos
+
+- The switch, the scheduler and the stacks (256 KB above a guard of 1 MB) are the ones of x86_64; the guard's handler reads SP from
+  each system's signal context.
+- **A frame that steps over the guard**: arm64 probes its pages as x86_64 does (`"probe-stack"="inline-asm"`; the C files
+  are built without). KlaussCPU's back end has no probes, and only one frame of more than 1 MB can
+  step over: a smaller one ends in the guard, and each call writes its return address there. So on klausscpu-linux a function with more than
+  16 KB of variables (lower.kl BIG_FRAME) has bare metal's check, with 64-bit addresses, and is `noinline`: its caller, which has no check, would get the frame. C code there has neither.
+- **Run on the board's Linux in the emulator** (klausscc with a kernel whose initramfs holds the programs, as
+  klausscpu-runtime's tools/validate/linux.sh makes one): 12 task programs of tests/run at -O0, -O2 and `--checked`, all as their
+  tests say, two of them overflows; tasks, tasks_every and tasks_owners 40 times each, no output different. The kernel notes
+  the caught `segfault` on the console all the same.
+- **Not tried**: the board itself; a Mac, where only the IR and its object file have been made.
 
 ### 168.5 Tasks with device types and the mock (2026-12-27)
 

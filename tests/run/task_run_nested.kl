@@ -40,7 +40,7 @@ fn main() {
     run a;
 }
 
-// targets: x86 baremetal
+// targets: x86 linux baremetal
 // exit: 101
 // out: b
 // stderr: only `main` can start tasks

@@ -12,7 +12,7 @@ fn main() {
     print("two ", two, "\n");
 }
 
-// targets: x86 baremetal
+// targets: x86 linux baremetal
 // exit: 101
 // out: one 1
 // stderr: this `wait` can never end: no task runs now, and no handler is on

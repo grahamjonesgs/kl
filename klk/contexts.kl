@@ -1049,18 +1049,6 @@ pub fn contexts(ck: *check.Ck) {
         fnames.push(fname_of(ck, f, fname0[f][..]));
     }
     var waits_reported: [dyn]u32 = [];
-    if ck.g.tasks && (ck.opts.user_mode || ck.opts.macos) && !ck.diags.has_errors() {
-        var at: Option<Span> = None;
-        for f in 0..ck.g.funcs.len {
-            if ck.g.funcs[f].task && at.is_none() {
-                at = Some(ck.g.funcs[f].span);
-            }
-        }
-        if let Some(sp) = at {
-            let where = if ck.opts.macos { "arm64-macos" } else { "klausscpu-linux" };
-            ck.diags.push(Diag.error(sp, format("a program for ", where, " can't have tasks yet")).note(None, format("they run on x86_64-linux and on klausscpu-none, the board without Linux")).help(format("`klc run` for this PC, or `--target klausscpu-none`")));
-        }
-    }
     if ck.g.tasks && !ck.opts.test && !ck.opts.c_library && roots.len > 0 {
         var at: Option<Span> = None;
         for f in 0..ck.g.funcs.len {

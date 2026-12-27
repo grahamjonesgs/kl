@@ -19,6 +19,6 @@ fn main() {
     run;
 }
 
-// targets: x86 baremetal
+// targets: x86 linux baremetal
 // exit: 101
 // stderr: the task `huge` overflowed its stack of

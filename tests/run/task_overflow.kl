@@ -19,7 +19,7 @@ fn main() {
     run;
 }
 
-// targets: x86 baremetal
+// targets: x86 linux baremetal
 // exit: 101
 // out: small true
 // stderr: the task `greedy` overflowed its stack of

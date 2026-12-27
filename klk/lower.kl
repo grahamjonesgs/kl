@@ -736,6 +736,13 @@ struct Tag {
 /// The current function's state.
 /// Does each function check the task's stack, in a program with tasks on bare metal? The one switch.
 let STACK_CHECK: bool = true;
+
+/// On the board's Linux a guard of 1 MB lies below a task's stack (klrt.c TASK_GUARD), and only a frame larger
+/// than that steps over it: a smaller one ends in it, and a call writes its return address there.
+/// KlaussCPU's back end can't touch a frame's pages on the way down, so there a function with more than
+/// this many bytes of variables has the check of bare metal, and isn't put into its callers. (Smaller ones
+/// are: more than 64 of them would have to end up in one function for a frame larger than the guard.)
+let BIG_FRAME: i64 = 16384;
 /// The most stack a function without the check may use, with what it calls.
 let SMALL_STACK: i64 = 512;
 /// A task's stack, in bytes: bare metal (`main` has as much), and elsewhere (memory is used as it is
@@ -1036,7 +1043,29 @@ impl Lw {
         self.stack_check(loc[..])
     }
 
+    /// The start of a function in a program with tasks for the board's Linux: with the check if it has more than
+    /// BIG_FRAME bytes of variables.
+    fn big_frame(var self, id: i64, funcs: *String) {
+        let need = stack_need(self.f.allocas[..]);
+        let at = text.find(self.f.allocas[..], ") #0");
+        if need >= 0 && need <= BIG_FRAME {
+            append(funcs, self.f.allocas);
+            return;
+        }
+        let loc = self.loc(self.p.funcs[id].span);
+        let c = self.stack_check(loc[..]);
+        if let Some(i) = at {
+            // (Put into its caller, it would make the caller's frame large, which has no check. `#2` says
+            // `noinline` itself.)
+            append(funcs, self.f.allocas[0..i + 1], " noinline", self.f.allocas[i + 1..], c);
+        } else {
+            append(funcs, self.f.allocas, c);
+        }
+    }
+
     fn stack_check(var self, loc: str) -> String {
+        // (Under Linux addresses have 64 bits, and `main`'s stack is far above.)
+        let hosted = !self.baremetal;
         self.need_decl("@kl_stack_limit = external global i64");
         self.need_decl("@kl_task_back = external global i64");
         self.need_decl("declare void @kl_stack_overflow(ptr) #1");
@@ -1046,14 +1075,14 @@ impl Lw {
             // stack are still copied into the new frame first, a word or two.)
             // (`leapc` of 0 would give its own address, for it adds to the PC.)
             let at = if loc == "null" { "setr r0, $1" } else { "leapc r0, $1" };
-            return format("  %kl.limit = load i64, ptr @kl_stack_limit\n  call void asm sideeffect \"getsp r12\\0Asubr r12, r12, $0\\0Acmprvw r12, -1\\0Ajmpgtrel .Lkl_room${:uid}\\0Aleapc r12, kl_task_back\\0Aldidx64 r12, r12, 0\\0Asetsp r12\\0A", at, "\\0Acallrel kl_stack_overflow\\0A.Lkl_room${:uid}:\", \"r,i,~{r12},~{flags}\"(i64 %kl.limit, ptr ", loc, ") nounwind\n");
+            return format("  %kl.limit = load i64, ptr @kl_stack_limit\n  call void asm sideeffect \"getsp r12\\0Asubr r12, r12, $0\\0A", if hosted { "cmprv" } else { "cmprvw" }, " r12, -1\\0Ajmpgtrel .Lkl_room${:uid}\\0Aleapc r12, kl_task_back\\0Aldidx64 r12, r12, 0\\0Asetsp r12\\0A", at, "\\0Acallrel kl_stack_overflow\\0A.Lkl_room${:uid}:\", \"r,i,~{r12},~{flags}\"(i64 %kl.limit, ptr ", loc, ") nounwind\n");
         }
         // (The limit is the same all through one call of a function, which stays on its stack: so LLVM
         // drops the checks of the functions it has put into this one.)
         // (The sign of the difference in SP's 32 bits: a large frame of a stack near address 0 wraps round.)
         // (The message is made on `main`'s stack: a frame larger than what is left has moved SP over other
         // memory, the program itself perhaps.)
-        format("  %kl.tsp = call i64 asm \"getsp $0\", \"=r\"() nounwind memory(none)\n  %kl.limit = load i64, ptr @kl_stack_limit, !invariant.load !{}\n  %kl.left = sub i64 %kl.tsp, %kl.limit\n  %kl.left32 = trunc i64 %kl.left to i32\n  %kl.over = icmp slt i32 %kl.left32, 0\n  br i1 %kl.over, label %kl.overflow, label %kl.start, !prof !{!\"branch_weights\", i32 1, i32 1000000}\nkl.overflow:\n  %kl.back = load i64, ptr @kl_task_back\n  call void asm sideeffect \"setsp $0\", \"r\"(i64 %kl.back)\n  call void @kl_stack_overflow(ptr ", loc, ")\n  unreachable\nkl.start:\n")
+        format("  %kl.tsp = call i64 asm \"getsp $0\", \"=r\"() nounwind memory(none)\n  %kl.limit = load i64, ptr @kl_stack_limit, !invariant.load !{}\n  %kl.left = sub i64 %kl.tsp, %kl.limit\n  ", if hosted { "%kl.over = icmp slt i64 %kl.left, 0" } else { "%kl.left32 = trunc i64 %kl.left to i32\n  %kl.over = icmp slt i32 %kl.left32, 0" }, "\n  br i1 %kl.over, label %kl.overflow, label %kl.start, !prof !{!\"branch_weights\", i32 1, i32 1000000}\nkl.overflow:\n  %kl.back = load i64, ptr @kl_task_back\n  call void asm sideeffect \"setsp $0\", \"r\"(i64 %kl.back)\n  call void @kl_stack_overflow(ptr ", loc, ")\n  unreachable\nkl.start:\n")
     }
 
     /// The same check in each of klc's own functions (`helpers`: drops, clones and comparisons, which
@@ -2150,10 +2179,13 @@ impl Lw {
             }
             self.function(id);
             let bt = self.body_text();
-            append(&funcs, self.f.allocas);
             if STACK_CHECK && self.p.tasks && self.baremetal {
                 let c = self.checked_fn(id, bt[..]);
-                append(&funcs, c);
+                append(&funcs, self.f.allocas, c);
+            } else if self.p.tasks && self.board_linux() {
+                self.big_frame(id, &funcs);
+            } else {
+                append(&funcs, self.f.allocas);
             }
             append(&funcs, bt, "}\n\n");
             self.f = fl_new(-1);
@@ -2412,13 +2444,18 @@ impl Lw {
         ir
     }
 
+    /// Is it a program for the board's Linux?
+    fn board_linux(self) -> bool {
+        !self.baremetal && text.starts_with(self.target[..], "klausscpu")
+    }
+
     /// The attribute groups of the module's functions: `#0`, `#1` for those that don't return and,
     /// in a checked build, `#2`. On macOS a function that calls another keeps the frame pointer, as
     /// Apple's ABI asks (LLVM doesn't take it from the triple): backtraces and profilers follow it.
     fn attr_groups(self) -> String {
         let fp0 = if self.macos { " \"frame-pointer\"=\"non-leaf\"" } else { "" };
         // With tasks, a frame touches each of its pages on the way down, so that it can't step over the
-        // guard below a task's stack. (KlaussCPU's back end can't; bare metal has `stack_check`.)
+        // guard below a task's stack. (KlaussCPU's back end can't: `stack_check` and BIG_FRAME.)
         let probe = self.p.tasks && (text.starts_with(self.target[..], "x86_64") || text.starts_with(self.target[..], "arm64"));
         let fp = format(fp0, if probe { " \"probe-stack\"=\"inline-asm\"" } else { "" });
         var out = format("attributes #0 = { nounwind", fp, " }\nattributes #1 = { noreturn nounwind", fp, " }\n");

@@ -36,7 +36,7 @@ fn main() {
     print("end\n");
 }
 
-// targets: x86 baremetal
+// targets: x86 linux baremetal
 // out: got 10
 // out: true
 // out: ticked

@@ -125,7 +125,7 @@ fn main() {
     print(log, "\n");
 }
 
-// targets: x86 baremetal
+// targets: x86 linux baremetal
 // out: a1 b1 a2 b2 c1 a3 
 // out: deep 6
 // out: drop loop

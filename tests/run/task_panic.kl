@@ -17,7 +17,7 @@ fn main() {
     run;
 }
 
-// targets: x86 baremetal
+// targets: x86 linux baremetal
 // exit: 101
 // stderr: index out of bounds: the len is 3 but the index is 3
 // stderr: in task `wrong`

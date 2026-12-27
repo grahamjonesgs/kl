@@ -11,7 +11,7 @@ fn main() {
     run;
 }
 
-// targets: x86 baremetal
+// targets: x86 linux baremetal
 // out: led 1
 // out: led 2
 // out: here

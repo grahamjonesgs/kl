@@ -998,7 +998,7 @@ Often a program has several jobs that mostly wait: blink a light, watch the
 switches, print now and then. A **task** is a job written as if it were the only
 one. Declare each at the top level, and start them with `run`:
 
-```kl targets=x86,baremetal
+```kl targets=x86,linux,baremetal
 shared queue readings: [8]i64;
 var finished = false;
 
@@ -1066,8 +1066,7 @@ task can change it. The first turn goes to the task named first.
 In `critical` and in a handler no other task runs, so a `wait until` there that only
 another task could end is an error, also if its condition calls a function.
 
-Tasks run on the PC and on the board without Linux. Programs for the board's Linux
-(`klausscpu-linux`) and for the Mac can't have them yet.
+Tasks run on every target: the PC, the board with and without Linux, and the Mac.
 
 What a `wait` may not cross is a view of something a top-level variable owns, as
 another task may free or grow it:
@@ -1100,7 +1099,7 @@ of those are fine.
 A change that begins before a `wait` and ends after it can undo another task's. klc
 warns (`lost_update`) where it sees that within one assignment:
 
-```kl targets=x86,baremetal
+```kl targets=x86,linux,baremetal
 var sum: i64 = 0;
 
 fn measure() -> i64 {

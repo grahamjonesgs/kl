@@ -23,7 +23,7 @@ fn main() {
 }
 
 // c: later.c
-// targets: x86
+// targets: x86 linux
 // out: ready
 // out: level 3
 // out: looked true

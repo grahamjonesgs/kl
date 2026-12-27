@@ -1386,6 +1386,21 @@ static void task_event(void)
 	task_events++;
 }
 
+#ifdef __klausscpu__
+/* For lower.kl's BIG_FRAME: the end of the running task's stack, 0 on
+ * `main`'s. (Called with SP moved to kl_task_back.) */
+volatile uint64_t kl_stack_limit;
+_Noreturn void kl_stack_overflow(const struct kl_loc *loc)
+{
+	kl_stack_limit = 0;
+	kl_in_handler = 1; /* (_exit) */
+	task_overflow(loc, "");
+}
+#define TASK_LIMIT(x) (kl_stack_limit = (x))
+#else
+#define TASK_LIMIT(x) ((void)0)
+#endif
+
 /* A stack that has run into its guard. On a stack of its own; the saved SP
  * is looked at too, for a signal whose own frame has no room comes with no
  * address. */
@@ -1398,6 +1413,8 @@ static void task_fault(int sig, siginfo_t *si, void *uc)
 	sp = (uintptr_t)((ucontext_t *)uc)->uc_mcontext.gregs[15]; /* REG_RSP */
 #elif defined(__aarch64__) && defined(__APPLE__)
 	sp = (uintptr_t)((ucontext_t *)uc)->uc_mcontext->__ss.__sp;
+#elif defined(__klausscpu__)
+	sp = (uintptr_t)((ucontext_t *)uc)->uc_mcontext.__sp;
 #else
 	(void)uc;
 #endif
@@ -1653,11 +1670,15 @@ static void task_resume(struct kl_task *t)
 #ifdef KL_BAREMETAL
 	/* (A handler in between puts back what it found.) */
 	kl_stack_limit = (uintptr_t)t->stack + TASK_BAND + TASK_RESERVE;
+#else
+	TASK_LIMIT((uintptr_t)t->stack);
 #endif
 	kl_task_switch(&kl_task_back, t->sp);
 #ifdef KL_BAREMETAL
 	kl_stack_limit = 0;
 	band_check(t, t->state == TASK_ENDED ? 1 : 128);
+#else
+	TASK_LIMIT(0);
 #endif
 	task_now = NULL;
 #ifdef KL_CHECKED

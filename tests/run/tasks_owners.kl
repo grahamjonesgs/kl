@@ -94,7 +94,7 @@ fn main() {
     print("end ", loud.n, "\n");
 }
 
-// targets: x86 baremetal
+// targets: x86 linux baremetal
 // out: 3 0
 // out: name 0, 1, name 1
 // out: 300 304
