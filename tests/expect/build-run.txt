@@ -4352,550 +4352,550 @@ ir e097d98bc256cdca
 
 == build tests/run/consuming_shapes.kl klausscpu-linux
 status 1
-err| tests/run/consuming_shapes.kl:26:18: error: `Uart.rx_data` (0xF0010008) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
-err| 26 |     let a = pair(Uart.rx_data, Uart.rx_data);
+err| tests/run/consuming_shapes.kl:26:18: error: `Port.rx_data` (0xF0010008) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 26 |     let a = pair(Port.rx_data, Port.rx_data);
 err|    |                  ^^^^^^^^^^^^
 err|   = note: the whitelisted registers are: Rgb.led1, Rgb.led2, Seg7.low, Seg7.high, Seg7.all, Seg7.blank, Seg7.raw, Seg7.mode, Board.leds, Board.switches, Timer.count, Timer.clock_ms, Timer.cpu_features
 err|   = note: a bare-metal program (`--target klausscpu-none`) can use every register
-err| tests/run/consuming_shapes.kl:26:32: error: `Uart.rx_data` (0xF0010008) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
-err| 26 |     let a = pair(Uart.rx_data, Uart.rx_data);
+err| tests/run/consuming_shapes.kl:26:32: error: `Port.rx_data` (0xF0010008) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 26 |     let a = pair(Port.rx_data, Port.rx_data);
 err|    |                                ^^^^^^^^^^^^
-err| tests/run/consuming_shapes.kl:27:20: error: `Uart.rx_data` (0xF0010008) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
-err| 27 |     let p = P { a: Uart.rx_data, b: Uart.rx_data };
+err| tests/run/consuming_shapes.kl:27:20: error: `Port.rx_data` (0xF0010008) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 27 |     let p = P { a: Port.rx_data, b: Port.rx_data };
 err|    |                    ^^^^^^^^^^^^
-err| tests/run/consuming_shapes.kl:27:37: error: `Uart.rx_data` (0xF0010008) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
-err| 27 |     let p = P { a: Uart.rx_data, b: Uart.rx_data };
+err| tests/run/consuming_shapes.kl:27:37: error: `Port.rx_data` (0xF0010008) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 27 |     let p = P { a: Port.rx_data, b: Port.rx_data };
 err|    |                                     ^^^^^^^^^^^^
-err| tests/run/consuming_shapes.kl:28:19: error: `Uart.rx_data` (0xF0010008) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
-err| 28 |     let s = p.sum(Uart.rx_data, Uart.rx_data);
+err| tests/run/consuming_shapes.kl:28:19: error: `Port.rx_data` (0xF0010008) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 28 |     let s = p.sum(Port.rx_data, Port.rx_data);
 err|    |                   ^^^^^^^^^^^^
-err| tests/run/consuming_shapes.kl:28:33: error: `Uart.rx_data` (0xF0010008) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
-err| 28 |     let s = p.sum(Uart.rx_data, Uart.rx_data);
+err| tests/run/consuming_shapes.kl:28:33: error: `Port.rx_data` (0xF0010008) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 28 |     let s = p.sum(Port.rx_data, Port.rx_data);
 err|    |                                 ^^^^^^^^^^^^
-err| tests/run/consuming_shapes.kl:29:16: error: `Uart.rx_data` (0xF0010008) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
-err| 29 |     let arr = [Uart.rx_data, Uart.rx_data];
+err| tests/run/consuming_shapes.kl:29:16: error: `Port.rx_data` (0xF0010008) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 29 |     let arr = [Port.rx_data, Port.rx_data];
 err|    |                ^^^^^^^^^^^^
-err| tests/run/consuming_shapes.kl:29:30: error: `Uart.rx_data` (0xF0010008) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
-err| 29 |     let arr = [Uart.rx_data, Uart.rx_data];
+err| tests/run/consuming_shapes.kl:29:30: error: `Port.rx_data` (0xF0010008) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 29 |     let arr = [Port.rx_data, Port.rx_data];
 err|    |                              ^^^^^^^^^^^^
-err| tests/run/consuming_shapes.kl:30:14: error: `Uart.rx_data` (0xF0010008) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
-err| 30 |     let t = (Uart.rx_data, Uart.rx_data);
+err| tests/run/consuming_shapes.kl:30:14: error: `Port.rx_data` (0xF0010008) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 30 |     let t = (Port.rx_data, Port.rx_data);
 err|    |              ^^^^^^^^^^^^
-err| tests/run/consuming_shapes.kl:30:28: error: `Uart.rx_data` (0xF0010008) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
-err| 30 |     let t = (Uart.rx_data, Uart.rx_data);
+err| tests/run/consuming_shapes.kl:30:28: error: `Port.rx_data` (0xF0010008) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 30 |     let t = (Port.rx_data, Port.rx_data);
 err|    |                            ^^^^^^^^^^^^
-err| tests/run/consuming_shapes.kl:31:19: error: `Uart.rx_data` (0xF0010008) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
-err| 31 |     Board.leds += Uart.rx_data as u16 + Uart.rx_data as u16;
+err| tests/run/consuming_shapes.kl:31:19: error: `Port.rx_data` (0xF0010008) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 31 |     Board.leds += Port.rx_data as u16 + Port.rx_data as u16;
 err|    |                   ^^^^^^^^^^^^
-err| tests/run/consuming_shapes.kl:31:41: error: `Uart.rx_data` (0xF0010008) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
-err| 31 |     Board.leds += Uart.rx_data as u16 + Uart.rx_data as u16;
+err| tests/run/consuming_shapes.kl:31:41: error: `Port.rx_data` (0xF0010008) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 31 |     Board.leds += Port.rx_data as u16 + Port.rx_data as u16;
 err|    |                                         ^^^^^^^^^^^^
-err| tests/run/consuming_shapes.kl:32:18: error: `Uart.rx_data` (0xF0010008) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
-err| 32 |     let k = arr[(Uart.rx_data & 1) as i64] + Uart.rx_data;
+err| tests/run/consuming_shapes.kl:32:18: error: `Port.rx_data` (0xF0010008) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 32 |     let k = arr[(Port.rx_data & 1) as i64] + Port.rx_data;
 err|    |                  ^^^^^^^^^^^^
-err| tests/run/consuming_shapes.kl:32:46: error: `Uart.rx_data` (0xF0010008) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
-err| 32 |     let k = arr[(Uart.rx_data & 1) as i64] + Uart.rx_data;
+err| tests/run/consuming_shapes.kl:32:46: error: `Port.rx_data` (0xF0010008) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 32 |     let k = arr[(Port.rx_data & 1) as i64] + Port.rx_data;
 err|    |                                              ^^^^^^^^^^^^
-err| tests/run/consuming_shapes.kl:33:19: error: `Uart.rx_data` (0xF0010008) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
-err| 33 |     let m = match Uart.rx_data {
+err| tests/run/consuming_shapes.kl:33:19: error: `Port.rx_data` (0xF0010008) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 33 |     let m = match Port.rx_data {
 err|    |                   ^^^^^^^^^^^^
-err| tests/run/consuming_shapes.kl:34:14: error: `Uart.rx_data` (0xF0010008) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
-err| 34 |         x if Uart.rx_data == x => Uart.rx_data,
+err| tests/run/consuming_shapes.kl:34:14: error: `Port.rx_data` (0xF0010008) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 34 |         x if Port.rx_data == x => Port.rx_data,
 err|    |              ^^^^^^^^^^^^
-err| tests/run/consuming_shapes.kl:34:35: error: `Uart.rx_data` (0xF0010008) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
-err| 34 |         x if Uart.rx_data == x => Uart.rx_data,
+err| tests/run/consuming_shapes.kl:34:35: error: `Port.rx_data` (0xF0010008) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 34 |         x if Port.rx_data == x => Port.rx_data,
 err|    |                                   ^^^^^^^^^^^^
-err| tests/run/consuming_shapes.kl:37:15: error: `Uart.rx_data` (0xF0010008) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
-err| 37 |     let one = Uart.rx_data;
+err| tests/run/consuming_shapes.kl:37:15: error: `Port.rx_data` (0xF0010008) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 37 |     let one = Port.rx_data;
 err|    |               ^^^^^^^^^^^^
-err| tests/run/consuming_shapes.kl:38:15: error: `Uart.rx_data` (0xF0010008) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
-err| 38 |     let two = Uart.rx_data;
+err| tests/run/consuming_shapes.kl:38:15: error: `Port.rx_data` (0xF0010008) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 38 |     let two = Port.rx_data;
 err|    |               ^^^^^^^^^^^^
 err| 19 errors found
 
 == build tests/run/consuming_shapes.kl klausscpu-linux --checked
 status 1
-err| tests/run/consuming_shapes.kl:26:18: error: `Uart.rx_data` (0xF0010008) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
-err| 26 |     let a = pair(Uart.rx_data, Uart.rx_data);
+err| tests/run/consuming_shapes.kl:26:18: error: `Port.rx_data` (0xF0010008) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 26 |     let a = pair(Port.rx_data, Port.rx_data);
 err|    |                  ^^^^^^^^^^^^
 err|   = note: the whitelisted registers are: Rgb.led1, Rgb.led2, Seg7.low, Seg7.high, Seg7.all, Seg7.blank, Seg7.raw, Seg7.mode, Board.leds, Board.switches, Timer.count, Timer.clock_ms, Timer.cpu_features
 err|   = note: a bare-metal program (`--target klausscpu-none`) can use every register
-err| tests/run/consuming_shapes.kl:26:32: error: `Uart.rx_data` (0xF0010008) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
-err| 26 |     let a = pair(Uart.rx_data, Uart.rx_data);
+err| tests/run/consuming_shapes.kl:26:32: error: `Port.rx_data` (0xF0010008) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 26 |     let a = pair(Port.rx_data, Port.rx_data);
 err|    |                                ^^^^^^^^^^^^
-err| tests/run/consuming_shapes.kl:27:20: error: `Uart.rx_data` (0xF0010008) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
-err| 27 |     let p = P { a: Uart.rx_data, b: Uart.rx_data };
+err| tests/run/consuming_shapes.kl:27:20: error: `Port.rx_data` (0xF0010008) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 27 |     let p = P { a: Port.rx_data, b: Port.rx_data };
 err|    |                    ^^^^^^^^^^^^
-err| tests/run/consuming_shapes.kl:27:37: error: `Uart.rx_data` (0xF0010008) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
-err| 27 |     let p = P { a: Uart.rx_data, b: Uart.rx_data };
+err| tests/run/consuming_shapes.kl:27:37: error: `Port.rx_data` (0xF0010008) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 27 |     let p = P { a: Port.rx_data, b: Port.rx_data };
 err|    |                                     ^^^^^^^^^^^^
-err| tests/run/consuming_shapes.kl:28:19: error: `Uart.rx_data` (0xF0010008) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
-err| 28 |     let s = p.sum(Uart.rx_data, Uart.rx_data);
+err| tests/run/consuming_shapes.kl:28:19: error: `Port.rx_data` (0xF0010008) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 28 |     let s = p.sum(Port.rx_data, Port.rx_data);
 err|    |                   ^^^^^^^^^^^^
-err| tests/run/consuming_shapes.kl:28:33: error: `Uart.rx_data` (0xF0010008) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
-err| 28 |     let s = p.sum(Uart.rx_data, Uart.rx_data);
+err| tests/run/consuming_shapes.kl:28:33: error: `Port.rx_data` (0xF0010008) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 28 |     let s = p.sum(Port.rx_data, Port.rx_data);
 err|    |                                 ^^^^^^^^^^^^
-err| tests/run/consuming_shapes.kl:29:16: error: `Uart.rx_data` (0xF0010008) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
-err| 29 |     let arr = [Uart.rx_data, Uart.rx_data];
+err| tests/run/consuming_shapes.kl:29:16: error: `Port.rx_data` (0xF0010008) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 29 |     let arr = [Port.rx_data, Port.rx_data];
 err|    |                ^^^^^^^^^^^^
-err| tests/run/consuming_shapes.kl:29:30: error: `Uart.rx_data` (0xF0010008) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
-err| 29 |     let arr = [Uart.rx_data, Uart.rx_data];
+err| tests/run/consuming_shapes.kl:29:30: error: `Port.rx_data` (0xF0010008) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 29 |     let arr = [Port.rx_data, Port.rx_data];
 err|    |                              ^^^^^^^^^^^^
-err| tests/run/consuming_shapes.kl:30:14: error: `Uart.rx_data` (0xF0010008) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
-err| 30 |     let t = (Uart.rx_data, Uart.rx_data);
+err| tests/run/consuming_shapes.kl:30:14: error: `Port.rx_data` (0xF0010008) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 30 |     let t = (Port.rx_data, Port.rx_data);
 err|    |              ^^^^^^^^^^^^
-err| tests/run/consuming_shapes.kl:30:28: error: `Uart.rx_data` (0xF0010008) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
-err| 30 |     let t = (Uart.rx_data, Uart.rx_data);
+err| tests/run/consuming_shapes.kl:30:28: error: `Port.rx_data` (0xF0010008) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 30 |     let t = (Port.rx_data, Port.rx_data);
 err|    |                            ^^^^^^^^^^^^
-err| tests/run/consuming_shapes.kl:31:19: error: `Uart.rx_data` (0xF0010008) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
-err| 31 |     Board.leds += Uart.rx_data as u16 + Uart.rx_data as u16;
+err| tests/run/consuming_shapes.kl:31:19: error: `Port.rx_data` (0xF0010008) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 31 |     Board.leds += Port.rx_data as u16 + Port.rx_data as u16;
 err|    |                   ^^^^^^^^^^^^
-err| tests/run/consuming_shapes.kl:31:41: error: `Uart.rx_data` (0xF0010008) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
-err| 31 |     Board.leds += Uart.rx_data as u16 + Uart.rx_data as u16;
+err| tests/run/consuming_shapes.kl:31:41: error: `Port.rx_data` (0xF0010008) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 31 |     Board.leds += Port.rx_data as u16 + Port.rx_data as u16;
 err|    |                                         ^^^^^^^^^^^^
-err| tests/run/consuming_shapes.kl:32:18: error: `Uart.rx_data` (0xF0010008) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
-err| 32 |     let k = arr[(Uart.rx_data & 1) as i64] + Uart.rx_data;
+err| tests/run/consuming_shapes.kl:32:18: error: `Port.rx_data` (0xF0010008) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 32 |     let k = arr[(Port.rx_data & 1) as i64] + Port.rx_data;
 err|    |                  ^^^^^^^^^^^^
-err| tests/run/consuming_shapes.kl:32:46: error: `Uart.rx_data` (0xF0010008) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
-err| 32 |     let k = arr[(Uart.rx_data & 1) as i64] + Uart.rx_data;
+err| tests/run/consuming_shapes.kl:32:46: error: `Port.rx_data` (0xF0010008) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 32 |     let k = arr[(Port.rx_data & 1) as i64] + Port.rx_data;
 err|    |                                              ^^^^^^^^^^^^
-err| tests/run/consuming_shapes.kl:33:19: error: `Uart.rx_data` (0xF0010008) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
-err| 33 |     let m = match Uart.rx_data {
+err| tests/run/consuming_shapes.kl:33:19: error: `Port.rx_data` (0xF0010008) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 33 |     let m = match Port.rx_data {
 err|    |                   ^^^^^^^^^^^^
-err| tests/run/consuming_shapes.kl:34:14: error: `Uart.rx_data` (0xF0010008) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
-err| 34 |         x if Uart.rx_data == x => Uart.rx_data,
+err| tests/run/consuming_shapes.kl:34:14: error: `Port.rx_data` (0xF0010008) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 34 |         x if Port.rx_data == x => Port.rx_data,
 err|    |              ^^^^^^^^^^^^
-err| tests/run/consuming_shapes.kl:34:35: error: `Uart.rx_data` (0xF0010008) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
-err| 34 |         x if Uart.rx_data == x => Uart.rx_data,
+err| tests/run/consuming_shapes.kl:34:35: error: `Port.rx_data` (0xF0010008) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 34 |         x if Port.rx_data == x => Port.rx_data,
 err|    |                                   ^^^^^^^^^^^^
-err| tests/run/consuming_shapes.kl:37:15: error: `Uart.rx_data` (0xF0010008) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
-err| 37 |     let one = Uart.rx_data;
+err| tests/run/consuming_shapes.kl:37:15: error: `Port.rx_data` (0xF0010008) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 37 |     let one = Port.rx_data;
 err|    |               ^^^^^^^^^^^^
-err| tests/run/consuming_shapes.kl:38:15: error: `Uart.rx_data` (0xF0010008) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
-err| 38 |     let two = Uart.rx_data;
+err| tests/run/consuming_shapes.kl:38:15: error: `Port.rx_data` (0xF0010008) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 38 |     let two = Port.rx_data;
 err|    |               ^^^^^^^^^^^^
 err| 19 errors found
 
 == build tests/run/consuming_shapes.kl klausscpu-linux -g
 status 1
-err| tests/run/consuming_shapes.kl:26:18: error: `Uart.rx_data` (0xF0010008) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
-err| 26 |     let a = pair(Uart.rx_data, Uart.rx_data);
+err| tests/run/consuming_shapes.kl:26:18: error: `Port.rx_data` (0xF0010008) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 26 |     let a = pair(Port.rx_data, Port.rx_data);
 err|    |                  ^^^^^^^^^^^^
 err|   = note: the whitelisted registers are: Rgb.led1, Rgb.led2, Seg7.low, Seg7.high, Seg7.all, Seg7.blank, Seg7.raw, Seg7.mode, Board.leds, Board.switches, Timer.count, Timer.clock_ms, Timer.cpu_features
 err|   = note: a bare-metal program (`--target klausscpu-none`) can use every register
-err| tests/run/consuming_shapes.kl:26:32: error: `Uart.rx_data` (0xF0010008) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
-err| 26 |     let a = pair(Uart.rx_data, Uart.rx_data);
+err| tests/run/consuming_shapes.kl:26:32: error: `Port.rx_data` (0xF0010008) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 26 |     let a = pair(Port.rx_data, Port.rx_data);
 err|    |                                ^^^^^^^^^^^^
-err| tests/run/consuming_shapes.kl:27:20: error: `Uart.rx_data` (0xF0010008) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
-err| 27 |     let p = P { a: Uart.rx_data, b: Uart.rx_data };
+err| tests/run/consuming_shapes.kl:27:20: error: `Port.rx_data` (0xF0010008) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 27 |     let p = P { a: Port.rx_data, b: Port.rx_data };
 err|    |                    ^^^^^^^^^^^^
-err| tests/run/consuming_shapes.kl:27:37: error: `Uart.rx_data` (0xF0010008) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
-err| 27 |     let p = P { a: Uart.rx_data, b: Uart.rx_data };
+err| tests/run/consuming_shapes.kl:27:37: error: `Port.rx_data` (0xF0010008) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 27 |     let p = P { a: Port.rx_data, b: Port.rx_data };
 err|    |                                     ^^^^^^^^^^^^
-err| tests/run/consuming_shapes.kl:28:19: error: `Uart.rx_data` (0xF0010008) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
-err| 28 |     let s = p.sum(Uart.rx_data, Uart.rx_data);
+err| tests/run/consuming_shapes.kl:28:19: error: `Port.rx_data` (0xF0010008) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 28 |     let s = p.sum(Port.rx_data, Port.rx_data);
 err|    |                   ^^^^^^^^^^^^
-err| tests/run/consuming_shapes.kl:28:33: error: `Uart.rx_data` (0xF0010008) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
-err| 28 |     let s = p.sum(Uart.rx_data, Uart.rx_data);
+err| tests/run/consuming_shapes.kl:28:33: error: `Port.rx_data` (0xF0010008) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 28 |     let s = p.sum(Port.rx_data, Port.rx_data);
 err|    |                                 ^^^^^^^^^^^^
-err| tests/run/consuming_shapes.kl:29:16: error: `Uart.rx_data` (0xF0010008) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
-err| 29 |     let arr = [Uart.rx_data, Uart.rx_data];
+err| tests/run/consuming_shapes.kl:29:16: error: `Port.rx_data` (0xF0010008) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 29 |     let arr = [Port.rx_data, Port.rx_data];
 err|    |                ^^^^^^^^^^^^
-err| tests/run/consuming_shapes.kl:29:30: error: `Uart.rx_data` (0xF0010008) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
-err| 29 |     let arr = [Uart.rx_data, Uart.rx_data];
+err| tests/run/consuming_shapes.kl:29:30: error: `Port.rx_data` (0xF0010008) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 29 |     let arr = [Port.rx_data, Port.rx_data];
 err|    |                              ^^^^^^^^^^^^
-err| tests/run/consuming_shapes.kl:30:14: error: `Uart.rx_data` (0xF0010008) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
-err| 30 |     let t = (Uart.rx_data, Uart.rx_data);
+err| tests/run/consuming_shapes.kl:30:14: error: `Port.rx_data` (0xF0010008) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 30 |     let t = (Port.rx_data, Port.rx_data);
 err|    |              ^^^^^^^^^^^^
-err| tests/run/consuming_shapes.kl:30:28: error: `Uart.rx_data` (0xF0010008) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
-err| 30 |     let t = (Uart.rx_data, Uart.rx_data);
+err| tests/run/consuming_shapes.kl:30:28: error: `Port.rx_data` (0xF0010008) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 30 |     let t = (Port.rx_data, Port.rx_data);
 err|    |                            ^^^^^^^^^^^^
-err| tests/run/consuming_shapes.kl:31:19: error: `Uart.rx_data` (0xF0010008) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
-err| 31 |     Board.leds += Uart.rx_data as u16 + Uart.rx_data as u16;
+err| tests/run/consuming_shapes.kl:31:19: error: `Port.rx_data` (0xF0010008) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 31 |     Board.leds += Port.rx_data as u16 + Port.rx_data as u16;
 err|    |                   ^^^^^^^^^^^^
-err| tests/run/consuming_shapes.kl:31:41: error: `Uart.rx_data` (0xF0010008) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
-err| 31 |     Board.leds += Uart.rx_data as u16 + Uart.rx_data as u16;
+err| tests/run/consuming_shapes.kl:31:41: error: `Port.rx_data` (0xF0010008) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 31 |     Board.leds += Port.rx_data as u16 + Port.rx_data as u16;
 err|    |                                         ^^^^^^^^^^^^
-err| tests/run/consuming_shapes.kl:32:18: error: `Uart.rx_data` (0xF0010008) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
-err| 32 |     let k = arr[(Uart.rx_data & 1) as i64] + Uart.rx_data;
+err| tests/run/consuming_shapes.kl:32:18: error: `Port.rx_data` (0xF0010008) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 32 |     let k = arr[(Port.rx_data & 1) as i64] + Port.rx_data;
 err|    |                  ^^^^^^^^^^^^
-err| tests/run/consuming_shapes.kl:32:46: error: `Uart.rx_data` (0xF0010008) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
-err| 32 |     let k = arr[(Uart.rx_data & 1) as i64] + Uart.rx_data;
+err| tests/run/consuming_shapes.kl:32:46: error: `Port.rx_data` (0xF0010008) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 32 |     let k = arr[(Port.rx_data & 1) as i64] + Port.rx_data;
 err|    |                                              ^^^^^^^^^^^^
-err| tests/run/consuming_shapes.kl:33:19: error: `Uart.rx_data` (0xF0010008) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
-err| 33 |     let m = match Uart.rx_data {
+err| tests/run/consuming_shapes.kl:33:19: error: `Port.rx_data` (0xF0010008) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 33 |     let m = match Port.rx_data {
 err|    |                   ^^^^^^^^^^^^
-err| tests/run/consuming_shapes.kl:34:14: error: `Uart.rx_data` (0xF0010008) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
-err| 34 |         x if Uart.rx_data == x => Uart.rx_data,
+err| tests/run/consuming_shapes.kl:34:14: error: `Port.rx_data` (0xF0010008) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 34 |         x if Port.rx_data == x => Port.rx_data,
 err|    |              ^^^^^^^^^^^^
-err| tests/run/consuming_shapes.kl:34:35: error: `Uart.rx_data` (0xF0010008) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
-err| 34 |         x if Uart.rx_data == x => Uart.rx_data,
+err| tests/run/consuming_shapes.kl:34:35: error: `Port.rx_data` (0xF0010008) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 34 |         x if Port.rx_data == x => Port.rx_data,
 err|    |                                   ^^^^^^^^^^^^
-err| tests/run/consuming_shapes.kl:37:15: error: `Uart.rx_data` (0xF0010008) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
-err| 37 |     let one = Uart.rx_data;
+err| tests/run/consuming_shapes.kl:37:15: error: `Port.rx_data` (0xF0010008) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 37 |     let one = Port.rx_data;
 err|    |               ^^^^^^^^^^^^
-err| tests/run/consuming_shapes.kl:38:15: error: `Uart.rx_data` (0xF0010008) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
-err| 38 |     let two = Uart.rx_data;
+err| tests/run/consuming_shapes.kl:38:15: error: `Port.rx_data` (0xF0010008) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 38 |     let two = Port.rx_data;
 err|    |               ^^^^^^^^^^^^
 err| 19 errors found
 
 == build tests/run/consuming_shapes.kl klausscpu-none
 status 0
-err| tests/run/consuming_shapes.kl:26:32: warning: `Uart.rx_data` is read twice here, and each read has a side effect (it is `consuming`)
-err| 26 |     let a = pair(Uart.rx_data, Uart.rx_data);
+err| tests/run/consuming_shapes.kl:26:32: warning: `Port.rx_data` is read twice here, and each read has a side effect (it is `consuming`)
+err| 26 |     let a = pair(Port.rx_data, Port.rx_data);
 err|    |                                ^^^^^^^^^^^^
 err| tests/run/consuming_shapes.kl:26:18: note: the first read
-err| 26 |     let a = pair(Uart.rx_data, Uart.rx_data);
+err| 26 |     let a = pair(Port.rx_data, Port.rx_data);
 err|    |                  ^^^^^^^^^^^^
-err|   = note: read it once into a variable: `let v = Uart.rx_data;`
-err| tests/run/consuming_shapes.kl:27:37: warning: `Uart.rx_data` is read twice here, and each read has a side effect (it is `consuming`)
-err| 27 |     let p = P { a: Uart.rx_data, b: Uart.rx_data };
+err|   = note: read it once into a variable: `let v = Port.rx_data;`
+err| tests/run/consuming_shapes.kl:27:37: warning: `Port.rx_data` is read twice here, and each read has a side effect (it is `consuming`)
+err| 27 |     let p = P { a: Port.rx_data, b: Port.rx_data };
 err|    |                                     ^^^^^^^^^^^^
 err| tests/run/consuming_shapes.kl:27:20: note: the first read
-err| 27 |     let p = P { a: Uart.rx_data, b: Uart.rx_data };
+err| 27 |     let p = P { a: Port.rx_data, b: Port.rx_data };
 err|    |                    ^^^^^^^^^^^^
-err|   = note: read it once into a variable: `let v = Uart.rx_data;`
-err| tests/run/consuming_shapes.kl:28:33: warning: `Uart.rx_data` is read twice here, and each read has a side effect (it is `consuming`)
-err| 28 |     let s = p.sum(Uart.rx_data, Uart.rx_data);
+err|   = note: read it once into a variable: `let v = Port.rx_data;`
+err| tests/run/consuming_shapes.kl:28:33: warning: `Port.rx_data` is read twice here, and each read has a side effect (it is `consuming`)
+err| 28 |     let s = p.sum(Port.rx_data, Port.rx_data);
 err|    |                                 ^^^^^^^^^^^^
 err| tests/run/consuming_shapes.kl:28:19: note: the first read
-err| 28 |     let s = p.sum(Uart.rx_data, Uart.rx_data);
+err| 28 |     let s = p.sum(Port.rx_data, Port.rx_data);
 err|    |                   ^^^^^^^^^^^^
-err|   = note: read it once into a variable: `let v = Uart.rx_data;`
-err| tests/run/consuming_shapes.kl:29:30: warning: `Uart.rx_data` is read twice here, and each read has a side effect (it is `consuming`)
-err| 29 |     let arr = [Uart.rx_data, Uart.rx_data];
+err|   = note: read it once into a variable: `let v = Port.rx_data;`
+err| tests/run/consuming_shapes.kl:29:30: warning: `Port.rx_data` is read twice here, and each read has a side effect (it is `consuming`)
+err| 29 |     let arr = [Port.rx_data, Port.rx_data];
 err|    |                              ^^^^^^^^^^^^
 err| tests/run/consuming_shapes.kl:29:16: note: the first read
-err| 29 |     let arr = [Uart.rx_data, Uart.rx_data];
+err| 29 |     let arr = [Port.rx_data, Port.rx_data];
 err|    |                ^^^^^^^^^^^^
-err|   = note: read it once into a variable: `let v = Uart.rx_data;`
-err| tests/run/consuming_shapes.kl:30:28: warning: `Uart.rx_data` is read twice here, and each read has a side effect (it is `consuming`)
-err| 30 |     let t = (Uart.rx_data, Uart.rx_data);
+err|   = note: read it once into a variable: `let v = Port.rx_data;`
+err| tests/run/consuming_shapes.kl:30:28: warning: `Port.rx_data` is read twice here, and each read has a side effect (it is `consuming`)
+err| 30 |     let t = (Port.rx_data, Port.rx_data);
 err|    |                            ^^^^^^^^^^^^
 err| tests/run/consuming_shapes.kl:30:14: note: the first read
-err| 30 |     let t = (Uart.rx_data, Uart.rx_data);
+err| 30 |     let t = (Port.rx_data, Port.rx_data);
 err|    |              ^^^^^^^^^^^^
-err|   = note: read it once into a variable: `let v = Uart.rx_data;`
-err| tests/run/consuming_shapes.kl:31:41: warning: `Uart.rx_data` is read twice here, and each read has a side effect (it is `consuming`)
-err| 31 |     Board.leds += Uart.rx_data as u16 + Uart.rx_data as u16;
+err|   = note: read it once into a variable: `let v = Port.rx_data;`
+err| tests/run/consuming_shapes.kl:31:41: warning: `Port.rx_data` is read twice here, and each read has a side effect (it is `consuming`)
+err| 31 |     Board.leds += Port.rx_data as u16 + Port.rx_data as u16;
 err|    |                                         ^^^^^^^^^^^^
 err| tests/run/consuming_shapes.kl:31:19: note: the first read
-err| 31 |     Board.leds += Uart.rx_data as u16 + Uart.rx_data as u16;
+err| 31 |     Board.leds += Port.rx_data as u16 + Port.rx_data as u16;
 err|    |                   ^^^^^^^^^^^^
-err|   = note: read it once into a variable: `let v = Uart.rx_data;`
-err| tests/run/consuming_shapes.kl:32:46: warning: `Uart.rx_data` is read twice here, and each read has a side effect (it is `consuming`)
-err| 32 |     let k = arr[(Uart.rx_data & 1) as i64] + Uart.rx_data;
+err|   = note: read it once into a variable: `let v = Port.rx_data;`
+err| tests/run/consuming_shapes.kl:32:46: warning: `Port.rx_data` is read twice here, and each read has a side effect (it is `consuming`)
+err| 32 |     let k = arr[(Port.rx_data & 1) as i64] + Port.rx_data;
 err|    |                                              ^^^^^^^^^^^^
 err| tests/run/consuming_shapes.kl:32:18: note: the first read
-err| 32 |     let k = arr[(Uart.rx_data & 1) as i64] + Uart.rx_data;
+err| 32 |     let k = arr[(Port.rx_data & 1) as i64] + Port.rx_data;
 err|    |                  ^^^^^^^^^^^^
-err|   = note: read it once into a variable: `let v = Uart.rx_data;`
-err| tests/run/consuming_shapes.kl:34:14: warning: `Uart.rx_data` is read twice here, and each read has a side effect (it is `consuming`)
-err| 34 |         x if Uart.rx_data == x => Uart.rx_data,
+err|   = note: read it once into a variable: `let v = Port.rx_data;`
+err| tests/run/consuming_shapes.kl:34:14: warning: `Port.rx_data` is read twice here, and each read has a side effect (it is `consuming`)
+err| 34 |         x if Port.rx_data == x => Port.rx_data,
 err|    |              ^^^^^^^^^^^^
 err| tests/run/consuming_shapes.kl:33:19: note: the first read
-err| 33 |     let m = match Uart.rx_data {
+err| 33 |     let m = match Port.rx_data {
 err|    |                   ^^^^^^^^^^^^
-err|   = note: read it once into a variable: `let v = Uart.rx_data;`
+err|   = note: read it once into a variable: `let v = Port.rx_data;`
 
 == build tests/run/consuming_shapes.kl klausscpu-none -g
 status 0
-err| tests/run/consuming_shapes.kl:26:32: warning: `Uart.rx_data` is read twice here, and each read has a side effect (it is `consuming`)
-err| 26 |     let a = pair(Uart.rx_data, Uart.rx_data);
+err| tests/run/consuming_shapes.kl:26:32: warning: `Port.rx_data` is read twice here, and each read has a side effect (it is `consuming`)
+err| 26 |     let a = pair(Port.rx_data, Port.rx_data);
 err|    |                                ^^^^^^^^^^^^
 err| tests/run/consuming_shapes.kl:26:18: note: the first read
-err| 26 |     let a = pair(Uart.rx_data, Uart.rx_data);
+err| 26 |     let a = pair(Port.rx_data, Port.rx_data);
 err|    |                  ^^^^^^^^^^^^
-err|   = note: read it once into a variable: `let v = Uart.rx_data;`
-err| tests/run/consuming_shapes.kl:27:37: warning: `Uart.rx_data` is read twice here, and each read has a side effect (it is `consuming`)
-err| 27 |     let p = P { a: Uart.rx_data, b: Uart.rx_data };
+err|   = note: read it once into a variable: `let v = Port.rx_data;`
+err| tests/run/consuming_shapes.kl:27:37: warning: `Port.rx_data` is read twice here, and each read has a side effect (it is `consuming`)
+err| 27 |     let p = P { a: Port.rx_data, b: Port.rx_data };
 err|    |                                     ^^^^^^^^^^^^
 err| tests/run/consuming_shapes.kl:27:20: note: the first read
-err| 27 |     let p = P { a: Uart.rx_data, b: Uart.rx_data };
+err| 27 |     let p = P { a: Port.rx_data, b: Port.rx_data };
 err|    |                    ^^^^^^^^^^^^
-err|   = note: read it once into a variable: `let v = Uart.rx_data;`
-err| tests/run/consuming_shapes.kl:28:33: warning: `Uart.rx_data` is read twice here, and each read has a side effect (it is `consuming`)
-err| 28 |     let s = p.sum(Uart.rx_data, Uart.rx_data);
+err|   = note: read it once into a variable: `let v = Port.rx_data;`
+err| tests/run/consuming_shapes.kl:28:33: warning: `Port.rx_data` is read twice here, and each read has a side effect (it is `consuming`)
+err| 28 |     let s = p.sum(Port.rx_data, Port.rx_data);
 err|    |                                 ^^^^^^^^^^^^
 err| tests/run/consuming_shapes.kl:28:19: note: the first read
-err| 28 |     let s = p.sum(Uart.rx_data, Uart.rx_data);
+err| 28 |     let s = p.sum(Port.rx_data, Port.rx_data);
 err|    |                   ^^^^^^^^^^^^
-err|   = note: read it once into a variable: `let v = Uart.rx_data;`
-err| tests/run/consuming_shapes.kl:29:30: warning: `Uart.rx_data` is read twice here, and each read has a side effect (it is `consuming`)
-err| 29 |     let arr = [Uart.rx_data, Uart.rx_data];
+err|   = note: read it once into a variable: `let v = Port.rx_data;`
+err| tests/run/consuming_shapes.kl:29:30: warning: `Port.rx_data` is read twice here, and each read has a side effect (it is `consuming`)
+err| 29 |     let arr = [Port.rx_data, Port.rx_data];
 err|    |                              ^^^^^^^^^^^^
 err| tests/run/consuming_shapes.kl:29:16: note: the first read
-err| 29 |     let arr = [Uart.rx_data, Uart.rx_data];
+err| 29 |     let arr = [Port.rx_data, Port.rx_data];
 err|    |                ^^^^^^^^^^^^
-err|   = note: read it once into a variable: `let v = Uart.rx_data;`
-err| tests/run/consuming_shapes.kl:30:28: warning: `Uart.rx_data` is read twice here, and each read has a side effect (it is `consuming`)
-err| 30 |     let t = (Uart.rx_data, Uart.rx_data);
+err|   = note: read it once into a variable: `let v = Port.rx_data;`
+err| tests/run/consuming_shapes.kl:30:28: warning: `Port.rx_data` is read twice here, and each read has a side effect (it is `consuming`)
+err| 30 |     let t = (Port.rx_data, Port.rx_data);
 err|    |                            ^^^^^^^^^^^^
 err| tests/run/consuming_shapes.kl:30:14: note: the first read
-err| 30 |     let t = (Uart.rx_data, Uart.rx_data);
+err| 30 |     let t = (Port.rx_data, Port.rx_data);
 err|    |              ^^^^^^^^^^^^
-err|   = note: read it once into a variable: `let v = Uart.rx_data;`
-err| tests/run/consuming_shapes.kl:31:41: warning: `Uart.rx_data` is read twice here, and each read has a side effect (it is `consuming`)
-err| 31 |     Board.leds += Uart.rx_data as u16 + Uart.rx_data as u16;
+err|   = note: read it once into a variable: `let v = Port.rx_data;`
+err| tests/run/consuming_shapes.kl:31:41: warning: `Port.rx_data` is read twice here, and each read has a side effect (it is `consuming`)
+err| 31 |     Board.leds += Port.rx_data as u16 + Port.rx_data as u16;
 err|    |                                         ^^^^^^^^^^^^
 err| tests/run/consuming_shapes.kl:31:19: note: the first read
-err| 31 |     Board.leds += Uart.rx_data as u16 + Uart.rx_data as u16;
+err| 31 |     Board.leds += Port.rx_data as u16 + Port.rx_data as u16;
 err|    |                   ^^^^^^^^^^^^
-err|   = note: read it once into a variable: `let v = Uart.rx_data;`
-err| tests/run/consuming_shapes.kl:32:46: warning: `Uart.rx_data` is read twice here, and each read has a side effect (it is `consuming`)
-err| 32 |     let k = arr[(Uart.rx_data & 1) as i64] + Uart.rx_data;
+err|   = note: read it once into a variable: `let v = Port.rx_data;`
+err| tests/run/consuming_shapes.kl:32:46: warning: `Port.rx_data` is read twice here, and each read has a side effect (it is `consuming`)
+err| 32 |     let k = arr[(Port.rx_data & 1) as i64] + Port.rx_data;
 err|    |                                              ^^^^^^^^^^^^
 err| tests/run/consuming_shapes.kl:32:18: note: the first read
-err| 32 |     let k = arr[(Uart.rx_data & 1) as i64] + Uart.rx_data;
+err| 32 |     let k = arr[(Port.rx_data & 1) as i64] + Port.rx_data;
 err|    |                  ^^^^^^^^^^^^
-err|   = note: read it once into a variable: `let v = Uart.rx_data;`
-err| tests/run/consuming_shapes.kl:34:14: warning: `Uart.rx_data` is read twice here, and each read has a side effect (it is `consuming`)
-err| 34 |         x if Uart.rx_data == x => Uart.rx_data,
+err|   = note: read it once into a variable: `let v = Port.rx_data;`
+err| tests/run/consuming_shapes.kl:34:14: warning: `Port.rx_data` is read twice here, and each read has a side effect (it is `consuming`)
+err| 34 |         x if Port.rx_data == x => Port.rx_data,
 err|    |              ^^^^^^^^^^^^
 err| tests/run/consuming_shapes.kl:33:19: note: the first read
-err| 33 |     let m = match Uart.rx_data {
+err| 33 |     let m = match Port.rx_data {
 err|    |                   ^^^^^^^^^^^^
-err|   = note: read it once into a variable: `let v = Uart.rx_data;`
+err|   = note: read it once into a variable: `let v = Port.rx_data;`
 ir 37dd8a13dcedf2f7
 
 == build tests/run/consuming_shapes.kl x86_64-linux
 status 0
-err| tests/run/consuming_shapes.kl:26:32: warning: `Uart.rx_data` is read twice here, and each read has a side effect (it is `consuming`)
-err| 26 |     let a = pair(Uart.rx_data, Uart.rx_data);
+err| tests/run/consuming_shapes.kl:26:32: warning: `Port.rx_data` is read twice here, and each read has a side effect (it is `consuming`)
+err| 26 |     let a = pair(Port.rx_data, Port.rx_data);
 err|    |                                ^^^^^^^^^^^^
 err| tests/run/consuming_shapes.kl:26:18: note: the first read
-err| 26 |     let a = pair(Uart.rx_data, Uart.rx_data);
+err| 26 |     let a = pair(Port.rx_data, Port.rx_data);
 err|    |                  ^^^^^^^^^^^^
-err|   = note: read it once into a variable: `let v = Uart.rx_data;`
-err| tests/run/consuming_shapes.kl:27:37: warning: `Uart.rx_data` is read twice here, and each read has a side effect (it is `consuming`)
-err| 27 |     let p = P { a: Uart.rx_data, b: Uart.rx_data };
+err|   = note: read it once into a variable: `let v = Port.rx_data;`
+err| tests/run/consuming_shapes.kl:27:37: warning: `Port.rx_data` is read twice here, and each read has a side effect (it is `consuming`)
+err| 27 |     let p = P { a: Port.rx_data, b: Port.rx_data };
 err|    |                                     ^^^^^^^^^^^^
 err| tests/run/consuming_shapes.kl:27:20: note: the first read
-err| 27 |     let p = P { a: Uart.rx_data, b: Uart.rx_data };
+err| 27 |     let p = P { a: Port.rx_data, b: Port.rx_data };
 err|    |                    ^^^^^^^^^^^^
-err|   = note: read it once into a variable: `let v = Uart.rx_data;`
-err| tests/run/consuming_shapes.kl:28:33: warning: `Uart.rx_data` is read twice here, and each read has a side effect (it is `consuming`)
-err| 28 |     let s = p.sum(Uart.rx_data, Uart.rx_data);
+err|   = note: read it once into a variable: `let v = Port.rx_data;`
+err| tests/run/consuming_shapes.kl:28:33: warning: `Port.rx_data` is read twice here, and each read has a side effect (it is `consuming`)
+err| 28 |     let s = p.sum(Port.rx_data, Port.rx_data);
 err|    |                                 ^^^^^^^^^^^^
 err| tests/run/consuming_shapes.kl:28:19: note: the first read
-err| 28 |     let s = p.sum(Uart.rx_data, Uart.rx_data);
+err| 28 |     let s = p.sum(Port.rx_data, Port.rx_data);
 err|    |                   ^^^^^^^^^^^^
-err|   = note: read it once into a variable: `let v = Uart.rx_data;`
-err| tests/run/consuming_shapes.kl:29:30: warning: `Uart.rx_data` is read twice here, and each read has a side effect (it is `consuming`)
-err| 29 |     let arr = [Uart.rx_data, Uart.rx_data];
+err|   = note: read it once into a variable: `let v = Port.rx_data;`
+err| tests/run/consuming_shapes.kl:29:30: warning: `Port.rx_data` is read twice here, and each read has a side effect (it is `consuming`)
+err| 29 |     let arr = [Port.rx_data, Port.rx_data];
 err|    |                              ^^^^^^^^^^^^
 err| tests/run/consuming_shapes.kl:29:16: note: the first read
-err| 29 |     let arr = [Uart.rx_data, Uart.rx_data];
+err| 29 |     let arr = [Port.rx_data, Port.rx_data];
 err|    |                ^^^^^^^^^^^^
-err|   = note: read it once into a variable: `let v = Uart.rx_data;`
-err| tests/run/consuming_shapes.kl:30:28: warning: `Uart.rx_data` is read twice here, and each read has a side effect (it is `consuming`)
-err| 30 |     let t = (Uart.rx_data, Uart.rx_data);
+err|   = note: read it once into a variable: `let v = Port.rx_data;`
+err| tests/run/consuming_shapes.kl:30:28: warning: `Port.rx_data` is read twice here, and each read has a side effect (it is `consuming`)
+err| 30 |     let t = (Port.rx_data, Port.rx_data);
 err|    |                            ^^^^^^^^^^^^
 err| tests/run/consuming_shapes.kl:30:14: note: the first read
-err| 30 |     let t = (Uart.rx_data, Uart.rx_data);
+err| 30 |     let t = (Port.rx_data, Port.rx_data);
 err|    |              ^^^^^^^^^^^^
-err|   = note: read it once into a variable: `let v = Uart.rx_data;`
-err| tests/run/consuming_shapes.kl:31:41: warning: `Uart.rx_data` is read twice here, and each read has a side effect (it is `consuming`)
-err| 31 |     Board.leds += Uart.rx_data as u16 + Uart.rx_data as u16;
+err|   = note: read it once into a variable: `let v = Port.rx_data;`
+err| tests/run/consuming_shapes.kl:31:41: warning: `Port.rx_data` is read twice here, and each read has a side effect (it is `consuming`)
+err| 31 |     Board.leds += Port.rx_data as u16 + Port.rx_data as u16;
 err|    |                                         ^^^^^^^^^^^^
 err| tests/run/consuming_shapes.kl:31:19: note: the first read
-err| 31 |     Board.leds += Uart.rx_data as u16 + Uart.rx_data as u16;
+err| 31 |     Board.leds += Port.rx_data as u16 + Port.rx_data as u16;
 err|    |                   ^^^^^^^^^^^^
-err|   = note: read it once into a variable: `let v = Uart.rx_data;`
-err| tests/run/consuming_shapes.kl:32:46: warning: `Uart.rx_data` is read twice here, and each read has a side effect (it is `consuming`)
-err| 32 |     let k = arr[(Uart.rx_data & 1) as i64] + Uart.rx_data;
+err|   = note: read it once into a variable: `let v = Port.rx_data;`
+err| tests/run/consuming_shapes.kl:32:46: warning: `Port.rx_data` is read twice here, and each read has a side effect (it is `consuming`)
+err| 32 |     let k = arr[(Port.rx_data & 1) as i64] + Port.rx_data;
 err|    |                                              ^^^^^^^^^^^^
 err| tests/run/consuming_shapes.kl:32:18: note: the first read
-err| 32 |     let k = arr[(Uart.rx_data & 1) as i64] + Uart.rx_data;
+err| 32 |     let k = arr[(Port.rx_data & 1) as i64] + Port.rx_data;
 err|    |                  ^^^^^^^^^^^^
-err|   = note: read it once into a variable: `let v = Uart.rx_data;`
-err| tests/run/consuming_shapes.kl:34:14: warning: `Uart.rx_data` is read twice here, and each read has a side effect (it is `consuming`)
-err| 34 |         x if Uart.rx_data == x => Uart.rx_data,
+err|   = note: read it once into a variable: `let v = Port.rx_data;`
+err| tests/run/consuming_shapes.kl:34:14: warning: `Port.rx_data` is read twice here, and each read has a side effect (it is `consuming`)
+err| 34 |         x if Port.rx_data == x => Port.rx_data,
 err|    |              ^^^^^^^^^^^^
 err| tests/run/consuming_shapes.kl:33:19: note: the first read
-err| 33 |     let m = match Uart.rx_data {
+err| 33 |     let m = match Port.rx_data {
 err|    |                   ^^^^^^^^^^^^
-err|   = note: read it once into a variable: `let v = Uart.rx_data;`
+err|   = note: read it once into a variable: `let v = Port.rx_data;`
 
 == build tests/run/consuming_shapes.kl x86_64-linux --checked
 status 0
-err| tests/run/consuming_shapes.kl:26:32: warning: `Uart.rx_data` is read twice here, and each read has a side effect (it is `consuming`)
-err| 26 |     let a = pair(Uart.rx_data, Uart.rx_data);
+err| tests/run/consuming_shapes.kl:26:32: warning: `Port.rx_data` is read twice here, and each read has a side effect (it is `consuming`)
+err| 26 |     let a = pair(Port.rx_data, Port.rx_data);
 err|    |                                ^^^^^^^^^^^^
 err| tests/run/consuming_shapes.kl:26:18: note: the first read
-err| 26 |     let a = pair(Uart.rx_data, Uart.rx_data);
+err| 26 |     let a = pair(Port.rx_data, Port.rx_data);
 err|    |                  ^^^^^^^^^^^^
-err|   = note: read it once into a variable: `let v = Uart.rx_data;`
-err| tests/run/consuming_shapes.kl:27:37: warning: `Uart.rx_data` is read twice here, and each read has a side effect (it is `consuming`)
-err| 27 |     let p = P { a: Uart.rx_data, b: Uart.rx_data };
+err|   = note: read it once into a variable: `let v = Port.rx_data;`
+err| tests/run/consuming_shapes.kl:27:37: warning: `Port.rx_data` is read twice here, and each read has a side effect (it is `consuming`)
+err| 27 |     let p = P { a: Port.rx_data, b: Port.rx_data };
 err|    |                                     ^^^^^^^^^^^^
 err| tests/run/consuming_shapes.kl:27:20: note: the first read
-err| 27 |     let p = P { a: Uart.rx_data, b: Uart.rx_data };
+err| 27 |     let p = P { a: Port.rx_data, b: Port.rx_data };
 err|    |                    ^^^^^^^^^^^^
-err|   = note: read it once into a variable: `let v = Uart.rx_data;`
-err| tests/run/consuming_shapes.kl:28:33: warning: `Uart.rx_data` is read twice here, and each read has a side effect (it is `consuming`)
-err| 28 |     let s = p.sum(Uart.rx_data, Uart.rx_data);
+err|   = note: read it once into a variable: `let v = Port.rx_data;`
+err| tests/run/consuming_shapes.kl:28:33: warning: `Port.rx_data` is read twice here, and each read has a side effect (it is `consuming`)
+err| 28 |     let s = p.sum(Port.rx_data, Port.rx_data);
 err|    |                                 ^^^^^^^^^^^^
 err| tests/run/consuming_shapes.kl:28:19: note: the first read
-err| 28 |     let s = p.sum(Uart.rx_data, Uart.rx_data);
+err| 28 |     let s = p.sum(Port.rx_data, Port.rx_data);
 err|    |                   ^^^^^^^^^^^^
-err|   = note: read it once into a variable: `let v = Uart.rx_data;`
-err| tests/run/consuming_shapes.kl:29:30: warning: `Uart.rx_data` is read twice here, and each read has a side effect (it is `consuming`)
-err| 29 |     let arr = [Uart.rx_data, Uart.rx_data];
+err|   = note: read it once into a variable: `let v = Port.rx_data;`
+err| tests/run/consuming_shapes.kl:29:30: warning: `Port.rx_data` is read twice here, and each read has a side effect (it is `consuming`)
+err| 29 |     let arr = [Port.rx_data, Port.rx_data];
 err|    |                              ^^^^^^^^^^^^
 err| tests/run/consuming_shapes.kl:29:16: note: the first read
-err| 29 |     let arr = [Uart.rx_data, Uart.rx_data];
+err| 29 |     let arr = [Port.rx_data, Port.rx_data];
 err|    |                ^^^^^^^^^^^^
-err|   = note: read it once into a variable: `let v = Uart.rx_data;`
-err| tests/run/consuming_shapes.kl:30:28: warning: `Uart.rx_data` is read twice here, and each read has a side effect (it is `consuming`)
-err| 30 |     let t = (Uart.rx_data, Uart.rx_data);
+err|   = note: read it once into a variable: `let v = Port.rx_data;`
+err| tests/run/consuming_shapes.kl:30:28: warning: `Port.rx_data` is read twice here, and each read has a side effect (it is `consuming`)
+err| 30 |     let t = (Port.rx_data, Port.rx_data);
 err|    |                            ^^^^^^^^^^^^
 err| tests/run/consuming_shapes.kl:30:14: note: the first read
-err| 30 |     let t = (Uart.rx_data, Uart.rx_data);
+err| 30 |     let t = (Port.rx_data, Port.rx_data);
 err|    |              ^^^^^^^^^^^^
-err|   = note: read it once into a variable: `let v = Uart.rx_data;`
-err| tests/run/consuming_shapes.kl:31:41: warning: `Uart.rx_data` is read twice here, and each read has a side effect (it is `consuming`)
-err| 31 |     Board.leds += Uart.rx_data as u16 + Uart.rx_data as u16;
+err|   = note: read it once into a variable: `let v = Port.rx_data;`
+err| tests/run/consuming_shapes.kl:31:41: warning: `Port.rx_data` is read twice here, and each read has a side effect (it is `consuming`)
+err| 31 |     Board.leds += Port.rx_data as u16 + Port.rx_data as u16;
 err|    |                                         ^^^^^^^^^^^^
 err| tests/run/consuming_shapes.kl:31:19: note: the first read
-err| 31 |     Board.leds += Uart.rx_data as u16 + Uart.rx_data as u16;
+err| 31 |     Board.leds += Port.rx_data as u16 + Port.rx_data as u16;
 err|    |                   ^^^^^^^^^^^^
-err|   = note: read it once into a variable: `let v = Uart.rx_data;`
-err| tests/run/consuming_shapes.kl:32:46: warning: `Uart.rx_data` is read twice here, and each read has a side effect (it is `consuming`)
-err| 32 |     let k = arr[(Uart.rx_data & 1) as i64] + Uart.rx_data;
+err|   = note: read it once into a variable: `let v = Port.rx_data;`
+err| tests/run/consuming_shapes.kl:32:46: warning: `Port.rx_data` is read twice here, and each read has a side effect (it is `consuming`)
+err| 32 |     let k = arr[(Port.rx_data & 1) as i64] + Port.rx_data;
 err|    |                                              ^^^^^^^^^^^^
 err| tests/run/consuming_shapes.kl:32:18: note: the first read
-err| 32 |     let k = arr[(Uart.rx_data & 1) as i64] + Uart.rx_data;
+err| 32 |     let k = arr[(Port.rx_data & 1) as i64] + Port.rx_data;
 err|    |                  ^^^^^^^^^^^^
-err|   = note: read it once into a variable: `let v = Uart.rx_data;`
-err| tests/run/consuming_shapes.kl:34:14: warning: `Uart.rx_data` is read twice here, and each read has a side effect (it is `consuming`)
-err| 34 |         x if Uart.rx_data == x => Uart.rx_data,
+err|   = note: read it once into a variable: `let v = Port.rx_data;`
+err| tests/run/consuming_shapes.kl:34:14: warning: `Port.rx_data` is read twice here, and each read has a side effect (it is `consuming`)
+err| 34 |         x if Port.rx_data == x => Port.rx_data,
 err|    |              ^^^^^^^^^^^^
 err| tests/run/consuming_shapes.kl:33:19: note: the first read
-err| 33 |     let m = match Uart.rx_data {
+err| 33 |     let m = match Port.rx_data {
 err|    |                   ^^^^^^^^^^^^
-err|   = note: read it once into a variable: `let v = Uart.rx_data;`
-ir 2ef7f875f57b2129
+err|   = note: read it once into a variable: `let v = Port.rx_data;`
+ir 4642f62c599673f4
 
 == build tests/run/consuming_shapes.kl x86_64-linux -g
 status 0
-err| tests/run/consuming_shapes.kl:26:32: warning: `Uart.rx_data` is read twice here, and each read has a side effect (it is `consuming`)
-err| 26 |     let a = pair(Uart.rx_data, Uart.rx_data);
+err| tests/run/consuming_shapes.kl:26:32: warning: `Port.rx_data` is read twice here, and each read has a side effect (it is `consuming`)
+err| 26 |     let a = pair(Port.rx_data, Port.rx_data);
 err|    |                                ^^^^^^^^^^^^
 err| tests/run/consuming_shapes.kl:26:18: note: the first read
-err| 26 |     let a = pair(Uart.rx_data, Uart.rx_data);
+err| 26 |     let a = pair(Port.rx_data, Port.rx_data);
 err|    |                  ^^^^^^^^^^^^
-err|   = note: read it once into a variable: `let v = Uart.rx_data;`
-err| tests/run/consuming_shapes.kl:27:37: warning: `Uart.rx_data` is read twice here, and each read has a side effect (it is `consuming`)
-err| 27 |     let p = P { a: Uart.rx_data, b: Uart.rx_data };
+err|   = note: read it once into a variable: `let v = Port.rx_data;`
+err| tests/run/consuming_shapes.kl:27:37: warning: `Port.rx_data` is read twice here, and each read has a side effect (it is `consuming`)
+err| 27 |     let p = P { a: Port.rx_data, b: Port.rx_data };
 err|    |                                     ^^^^^^^^^^^^
 err| tests/run/consuming_shapes.kl:27:20: note: the first read
-err| 27 |     let p = P { a: Uart.rx_data, b: Uart.rx_data };
+err| 27 |     let p = P { a: Port.rx_data, b: Port.rx_data };
 err|    |                    ^^^^^^^^^^^^
-err|   = note: read it once into a variable: `let v = Uart.rx_data;`
-err| tests/run/consuming_shapes.kl:28:33: warning: `Uart.rx_data` is read twice here, and each read has a side effect (it is `consuming`)
-err| 28 |     let s = p.sum(Uart.rx_data, Uart.rx_data);
+err|   = note: read it once into a variable: `let v = Port.rx_data;`
+err| tests/run/consuming_shapes.kl:28:33: warning: `Port.rx_data` is read twice here, and each read has a side effect (it is `consuming`)
+err| 28 |     let s = p.sum(Port.rx_data, Port.rx_data);
 err|    |                                 ^^^^^^^^^^^^
 err| tests/run/consuming_shapes.kl:28:19: note: the first read
-err| 28 |     let s = p.sum(Uart.rx_data, Uart.rx_data);
+err| 28 |     let s = p.sum(Port.rx_data, Port.rx_data);
 err|    |                   ^^^^^^^^^^^^
-err|   = note: read it once into a variable: `let v = Uart.rx_data;`
-err| tests/run/consuming_shapes.kl:29:30: warning: `Uart.rx_data` is read twice here, and each read has a side effect (it is `consuming`)
-err| 29 |     let arr = [Uart.rx_data, Uart.rx_data];
+err|   = note: read it once into a variable: `let v = Port.rx_data;`
+err| tests/run/consuming_shapes.kl:29:30: warning: `Port.rx_data` is read twice here, and each read has a side effect (it is `consuming`)
+err| 29 |     let arr = [Port.rx_data, Port.rx_data];
 err|    |                              ^^^^^^^^^^^^
 err| tests/run/consuming_shapes.kl:29:16: note: the first read
-err| 29 |     let arr = [Uart.rx_data, Uart.rx_data];
+err| 29 |     let arr = [Port.rx_data, Port.rx_data];
 err|    |                ^^^^^^^^^^^^
-err|   = note: read it once into a variable: `let v = Uart.rx_data;`
-err| tests/run/consuming_shapes.kl:30:28: warning: `Uart.rx_data` is read twice here, and each read has a side effect (it is `consuming`)
-err| 30 |     let t = (Uart.rx_data, Uart.rx_data);
+err|   = note: read it once into a variable: `let v = Port.rx_data;`
+err| tests/run/consuming_shapes.kl:30:28: warning: `Port.rx_data` is read twice here, and each read has a side effect (it is `consuming`)
+err| 30 |     let t = (Port.rx_data, Port.rx_data);
 err|    |                            ^^^^^^^^^^^^
 err| tests/run/consuming_shapes.kl:30:14: note: the first read
-err| 30 |     let t = (Uart.rx_data, Uart.rx_data);
+err| 30 |     let t = (Port.rx_data, Port.rx_data);
 err|    |              ^^^^^^^^^^^^
-err|   = note: read it once into a variable: `let v = Uart.rx_data;`
-err| tests/run/consuming_shapes.kl:31:41: warning: `Uart.rx_data` is read twice here, and each read has a side effect (it is `consuming`)
-err| 31 |     Board.leds += Uart.rx_data as u16 + Uart.rx_data as u16;
+err|   = note: read it once into a variable: `let v = Port.rx_data;`
+err| tests/run/consuming_shapes.kl:31:41: warning: `Port.rx_data` is read twice here, and each read has a side effect (it is `consuming`)
+err| 31 |     Board.leds += Port.rx_data as u16 + Port.rx_data as u16;
 err|    |                                         ^^^^^^^^^^^^
 err| tests/run/consuming_shapes.kl:31:19: note: the first read
-err| 31 |     Board.leds += Uart.rx_data as u16 + Uart.rx_data as u16;
+err| 31 |     Board.leds += Port.rx_data as u16 + Port.rx_data as u16;
 err|    |                   ^^^^^^^^^^^^
-err|   = note: read it once into a variable: `let v = Uart.rx_data;`
-err| tests/run/consuming_shapes.kl:32:46: warning: `Uart.rx_data` is read twice here, and each read has a side effect (it is `consuming`)
-err| 32 |     let k = arr[(Uart.rx_data & 1) as i64] + Uart.rx_data;
+err|   = note: read it once into a variable: `let v = Port.rx_data;`
+err| tests/run/consuming_shapes.kl:32:46: warning: `Port.rx_data` is read twice here, and each read has a side effect (it is `consuming`)
+err| 32 |     let k = arr[(Port.rx_data & 1) as i64] + Port.rx_data;
 err|    |                                              ^^^^^^^^^^^^
 err| tests/run/consuming_shapes.kl:32:18: note: the first read
-err| 32 |     let k = arr[(Uart.rx_data & 1) as i64] + Uart.rx_data;
+err| 32 |     let k = arr[(Port.rx_data & 1) as i64] + Port.rx_data;
 err|    |                  ^^^^^^^^^^^^
-err|   = note: read it once into a variable: `let v = Uart.rx_data;`
-err| tests/run/consuming_shapes.kl:34:14: warning: `Uart.rx_data` is read twice here, and each read has a side effect (it is `consuming`)
-err| 34 |         x if Uart.rx_data == x => Uart.rx_data,
+err|   = note: read it once into a variable: `let v = Port.rx_data;`
+err| tests/run/consuming_shapes.kl:34:14: warning: `Port.rx_data` is read twice here, and each read has a side effect (it is `consuming`)
+err| 34 |         x if Port.rx_data == x => Port.rx_data,
 err|    |              ^^^^^^^^^^^^
 err| tests/run/consuming_shapes.kl:33:19: note: the first read
-err| 33 |     let m = match Uart.rx_data {
+err| 33 |     let m = match Port.rx_data {
 err|    |                   ^^^^^^^^^^^^
-err|   = note: read it once into a variable: `let v = Uart.rx_data;`
-ir 9c61ff6cb47133c9
+err|   = note: read it once into a variable: `let v = Port.rx_data;`
+ir daaa9c70e7ec5b40
 
 == build tests/run/consuming_shapes.kl x86_64-linux -g --checked
 status 0
-err| tests/run/consuming_shapes.kl:26:32: warning: `Uart.rx_data` is read twice here, and each read has a side effect (it is `consuming`)
-err| 26 |     let a = pair(Uart.rx_data, Uart.rx_data);
+err| tests/run/consuming_shapes.kl:26:32: warning: `Port.rx_data` is read twice here, and each read has a side effect (it is `consuming`)
+err| 26 |     let a = pair(Port.rx_data, Port.rx_data);
 err|    |                                ^^^^^^^^^^^^
 err| tests/run/consuming_shapes.kl:26:18: note: the first read
-err| 26 |     let a = pair(Uart.rx_data, Uart.rx_data);
+err| 26 |     let a = pair(Port.rx_data, Port.rx_data);
 err|    |                  ^^^^^^^^^^^^
-err|   = note: read it once into a variable: `let v = Uart.rx_data;`
-err| tests/run/consuming_shapes.kl:27:37: warning: `Uart.rx_data` is read twice here, and each read has a side effect (it is `consuming`)
-err| 27 |     let p = P { a: Uart.rx_data, b: Uart.rx_data };
+err|   = note: read it once into a variable: `let v = Port.rx_data;`
+err| tests/run/consuming_shapes.kl:27:37: warning: `Port.rx_data` is read twice here, and each read has a side effect (it is `consuming`)
+err| 27 |     let p = P { a: Port.rx_data, b: Port.rx_data };
 err|    |                                     ^^^^^^^^^^^^
 err| tests/run/consuming_shapes.kl:27:20: note: the first read
-err| 27 |     let p = P { a: Uart.rx_data, b: Uart.rx_data };
+err| 27 |     let p = P { a: Port.rx_data, b: Port.rx_data };
 err|    |                    ^^^^^^^^^^^^
-err|   = note: read it once into a variable: `let v = Uart.rx_data;`
-err| tests/run/consuming_shapes.kl:28:33: warning: `Uart.rx_data` is read twice here, and each read has a side effect (it is `consuming`)
-err| 28 |     let s = p.sum(Uart.rx_data, Uart.rx_data);
+err|   = note: read it once into a variable: `let v = Port.rx_data;`
+err| tests/run/consuming_shapes.kl:28:33: warning: `Port.rx_data` is read twice here, and each read has a side effect (it is `consuming`)
+err| 28 |     let s = p.sum(Port.rx_data, Port.rx_data);
 err|    |                                 ^^^^^^^^^^^^
 err| tests/run/consuming_shapes.kl:28:19: note: the first read
-err| 28 |     let s = p.sum(Uart.rx_data, Uart.rx_data);
+err| 28 |     let s = p.sum(Port.rx_data, Port.rx_data);
 err|    |                   ^^^^^^^^^^^^
-err|   = note: read it once into a variable: `let v = Uart.rx_data;`
-err| tests/run/consuming_shapes.kl:29:30: warning: `Uart.rx_data` is read twice here, and each read has a side effect (it is `consuming`)
-err| 29 |     let arr = [Uart.rx_data, Uart.rx_data];
+err|   = note: read it once into a variable: `let v = Port.rx_data;`
+err| tests/run/consuming_shapes.kl:29:30: warning: `Port.rx_data` is read twice here, and each read has a side effect (it is `consuming`)
+err| 29 |     let arr = [Port.rx_data, Port.rx_data];
 err|    |                              ^^^^^^^^^^^^
 err| tests/run/consuming_shapes.kl:29:16: note: the first read
-err| 29 |     let arr = [Uart.rx_data, Uart.rx_data];
+err| 29 |     let arr = [Port.rx_data, Port.rx_data];
 err|    |                ^^^^^^^^^^^^
-err|   = note: read it once into a variable: `let v = Uart.rx_data;`
-err| tests/run/consuming_shapes.kl:30:28: warning: `Uart.rx_data` is read twice here, and each read has a side effect (it is `consuming`)
-err| 30 |     let t = (Uart.rx_data, Uart.rx_data);
+err|   = note: read it once into a variable: `let v = Port.rx_data;`
+err| tests/run/consuming_shapes.kl:30:28: warning: `Port.rx_data` is read twice here, and each read has a side effect (it is `consuming`)
+err| 30 |     let t = (Port.rx_data, Port.rx_data);
 err|    |                            ^^^^^^^^^^^^
 err| tests/run/consuming_shapes.kl:30:14: note: the first read
-err| 30 |     let t = (Uart.rx_data, Uart.rx_data);
+err| 30 |     let t = (Port.rx_data, Port.rx_data);
 err|    |              ^^^^^^^^^^^^
-err|   = note: read it once into a variable: `let v = Uart.rx_data;`
-err| tests/run/consuming_shapes.kl:31:41: warning: `Uart.rx_data` is read twice here, and each read has a side effect (it is `consuming`)
-err| 31 |     Board.leds += Uart.rx_data as u16 + Uart.rx_data as u16;
+err|   = note: read it once into a variable: `let v = Port.rx_data;`
+err| tests/run/consuming_shapes.kl:31:41: warning: `Port.rx_data` is read twice here, and each read has a side effect (it is `consuming`)
+err| 31 |     Board.leds += Port.rx_data as u16 + Port.rx_data as u16;
 err|    |                                         ^^^^^^^^^^^^
 err| tests/run/consuming_shapes.kl:31:19: note: the first read
-err| 31 |     Board.leds += Uart.rx_data as u16 + Uart.rx_data as u16;
+err| 31 |     Board.leds += Port.rx_data as u16 + Port.rx_data as u16;
 err|    |                   ^^^^^^^^^^^^
-err|   = note: read it once into a variable: `let v = Uart.rx_data;`
-err| tests/run/consuming_shapes.kl:32:46: warning: `Uart.rx_data` is read twice here, and each read has a side effect (it is `consuming`)
-err| 32 |     let k = arr[(Uart.rx_data & 1) as i64] + Uart.rx_data;
+err|   = note: read it once into a variable: `let v = Port.rx_data;`
+err| tests/run/consuming_shapes.kl:32:46: warning: `Port.rx_data` is read twice here, and each read has a side effect (it is `consuming`)
+err| 32 |     let k = arr[(Port.rx_data & 1) as i64] + Port.rx_data;
 err|    |                                              ^^^^^^^^^^^^
 err| tests/run/consuming_shapes.kl:32:18: note: the first read
-err| 32 |     let k = arr[(Uart.rx_data & 1) as i64] + Uart.rx_data;
+err| 32 |     let k = arr[(Port.rx_data & 1) as i64] + Port.rx_data;
 err|    |                  ^^^^^^^^^^^^
-err|   = note: read it once into a variable: `let v = Uart.rx_data;`
-err| tests/run/consuming_shapes.kl:34:14: warning: `Uart.rx_data` is read twice here, and each read has a side effect (it is `consuming`)
-err| 34 |         x if Uart.rx_data == x => Uart.rx_data,
+err|   = note: read it once into a variable: `let v = Port.rx_data;`
+err| tests/run/consuming_shapes.kl:34:14: warning: `Port.rx_data` is read twice here, and each read has a side effect (it is `consuming`)
+err| 34 |         x if Port.rx_data == x => Port.rx_data,
 err|    |              ^^^^^^^^^^^^
 err| tests/run/consuming_shapes.kl:33:19: note: the first read
-err| 33 |     let m = match Uart.rx_data {
+err| 33 |     let m = match Port.rx_data {
 err|    |                   ^^^^^^^^^^^^
-err|   = note: read it once into a variable: `let v = Uart.rx_data;`
-ir 25af7ef74d8130d3
+err|   = note: read it once into a variable: `let v = Port.rx_data;`
+ir d42f93dd8a2d2f58
 
 == build tests/run/contextual_words.kl klausscpu-linux
 status 0
@@ -11919,33 +11919,33 @@ status 0
 
 == build tests/run/library_methods.kl klausscpu-linux --checked
 status 0
-ir b72e7c6e08c323a8
+ir 866d30d243245c09
 
 == build tests/run/library_methods.kl klausscpu-linux -g
 status 0
-ir b9dc9e677cedba02
+ir 4cf03168bd4313b8
 
 == build tests/run/library_methods.kl klausscpu-none
 status 0
 
 == build tests/run/library_methods.kl klausscpu-none -g
 status 0
-ir 66e406865af16ff1
+ir 6434f08543fce628
 
 == build tests/run/library_methods.kl x86_64-linux
 status 0
 
 == build tests/run/library_methods.kl x86_64-linux --checked
 status 0
-ir 66be021399c7c866
+ir 684f1b285fd8ce83
 
 == build tests/run/library_methods.kl x86_64-linux -g
 status 0
-ir adf5dc7467419bf0
+ir 034b7093a994d372
 
 == build tests/run/library_methods.kl x86_64-linux -g --checked
 status 0
-ir 5222f83d25be3379
+ir 7b3e974c526e005e
 
 == build tests/run/lifetimes_impl.kl klausscpu-linux
 status 0
@@ -28856,55 +28856,55 @@ status 0
 
 == build tests/run/random_no_trng.kl klausscpu-none -g
 status 0
-ir 29771155a2f4b4c3
+ir ec38fe7152ca67fd
 
 == build tests/run/random_no_trng.kl x86_64-linux
 status 0
 
 == build tests/run/random_no_trng.kl x86_64-linux --checked
 status 0
-ir b1ffadea5f13685f
+ir 5bcd938e93f8c2e6
 
 == build tests/run/random_no_trng.kl x86_64-linux -g
 status 0
-ir 2c2560a72dbf9a8e
+ir aed53ff9e2009e81
 
 == build tests/run/random_no_trng.kl x86_64-linux -g --checked
 status 0
-ir 8c44d0fb06b14a96
+ir e4d5ba1ae3f34277
 
 == build tests/run/random_rng.kl klausscpu-linux
 status 0
 
 == build tests/run/random_rng.kl klausscpu-linux --checked
 status 0
-ir ad4b861fa8ed74f0
+ir ce7479106d7adc2b
 
 == build tests/run/random_rng.kl klausscpu-linux -g
 status 0
-ir d9d5778599fcba2b
+ir 2ddfe7238d163c30
 
 == build tests/run/random_rng.kl klausscpu-none
 status 0
 
 == build tests/run/random_rng.kl klausscpu-none -g
 status 0
-ir eef59d368732101a
+ir f054ed15b2769ffb
 
 == build tests/run/random_rng.kl x86_64-linux
 status 0
 
 == build tests/run/random_rng.kl x86_64-linux --checked
 status 0
-ir 3c72eb88400284d2
+ir bb48c5f8f645b611
 
 == build tests/run/random_rng.kl x86_64-linux -g
 status 0
-ir 3997727d25107a9d
+ir c188b50bef8fddba
 
 == build tests/run/random_rng.kl x86_64-linux -g --checked
 status 0
-ir 92278b8f05808882
+ir 03b63dd0d2b0160c
 
 == build tests/run/range_len_panic.kl klausscpu-linux
 status 0
@@ -32637,17 +32637,17 @@ status 1
 err| tests/run/uart_poll.kl:10:15: error: `uart.try_getc` is for bare metal only: it uses `Uart.status` (0xF0010010), which Linux doesn't allow a program
 err| 10 |         match uart.try_getc() {
 err|    |               ^^^^^^^^^^^^^
-err| lib/uart.kl:55:8: note: module `uart` uses `Uart.status` here
-err| 55 |     if Uart.status.rx_empty {
+err| lib/uart.kl:54:8: note: module `uart` uses `Uart.status` here
+err| 54 |     if Uart.status.rx_empty {
 err|    |        ^^^^^^^^^^^^^^^^^^^^
 err|   = note: a klausscpu-linux program may use only the registers /dev/klausscpu-mmio whitelists: Rgb.led1, Rgb.led2, Seg7.low, Seg7.high, Seg7.all, Seg7.blank, Seg7.raw, Seg7.mode, Board.leds, Board.switches, Timer.count, Timer.clock_ms, Timer.cpu_features
 err|   = help: build for bare metal (`--target klausscpu-none`)
-err| tests/run/uart_poll.kl:20:18: error: `uart.getc` is for bare metal only: it uses `Uart.status` (0xF0010010), which Linux doesn't allow a program
+err| tests/run/uart_poll.kl:20:18: error: `uart.getc` is for bare metal only: it uses `Uart.rx_data` (0xF0010008), which Linux doesn't allow a program
 err| 20 |     let second = uart.getc();
 err|    |                  ^^^^^^^^^
-err| lib/uart.kl:48:17: note: module `uart` uses `Uart.status` here
-err| 48 |     wait until !Uart.status.rx_empty;
-err|    |                 ^^^^^^^^^^^^^^^^^^^^
+err| lib/uart.kl:48:10: note: module `uart` uses `Uart.rx_data` here
+err| 48 |     wait Uart.rx_data
+err|    |          ^^^^^^^^^^^^
 err|   = help: build for bare metal (`--target klausscpu-none`)
 err| tests/run/uart_poll.kl:23:12: error: `uart.ready` is for bare metal only: it uses `Uart.status` (0xF0010010), which Linux doesn't allow a program
 err| 23 |     while !uart.ready() {
@@ -32663,17 +32663,17 @@ status 1
 err| tests/run/uart_poll.kl:10:15: error: `uart.try_getc` is for bare metal only: it uses `Uart.status` (0xF0010010), which Linux doesn't allow a program
 err| 10 |         match uart.try_getc() {
 err|    |               ^^^^^^^^^^^^^
-err| lib/uart.kl:55:8: note: module `uart` uses `Uart.status` here
-err| 55 |     if Uart.status.rx_empty {
+err| lib/uart.kl:54:8: note: module `uart` uses `Uart.status` here
+err| 54 |     if Uart.status.rx_empty {
 err|    |        ^^^^^^^^^^^^^^^^^^^^
 err|   = note: a klausscpu-linux program may use only the registers /dev/klausscpu-mmio whitelists: Rgb.led1, Rgb.led2, Seg7.low, Seg7.high, Seg7.all, Seg7.blank, Seg7.raw, Seg7.mode, Board.leds, Board.switches, Timer.count, Timer.clock_ms, Timer.cpu_features
 err|   = help: build for bare metal (`--target klausscpu-none`)
-err| tests/run/uart_poll.kl:20:18: error: `uart.getc` is for bare metal only: it uses `Uart.status` (0xF0010010), which Linux doesn't allow a program
+err| tests/run/uart_poll.kl:20:18: error: `uart.getc` is for bare metal only: it uses `Uart.rx_data` (0xF0010008), which Linux doesn't allow a program
 err| 20 |     let second = uart.getc();
 err|    |                  ^^^^^^^^^
-err| lib/uart.kl:48:17: note: module `uart` uses `Uart.status` here
-err| 48 |     wait until !Uart.status.rx_empty;
-err|    |                 ^^^^^^^^^^^^^^^^^^^^
+err| lib/uart.kl:48:10: note: module `uart` uses `Uart.rx_data` here
+err| 48 |     wait Uart.rx_data
+err|    |          ^^^^^^^^^^^^
 err|   = help: build for bare metal (`--target klausscpu-none`)
 err| tests/run/uart_poll.kl:23:12: error: `uart.ready` is for bare metal only: it uses `Uart.status` (0xF0010010), which Linux doesn't allow a program
 err| 23 |     while !uart.ready() {
@@ -32689,17 +32689,17 @@ status 1
 err| tests/run/uart_poll.kl:10:15: error: `uart.try_getc` is for bare metal only: it uses `Uart.status` (0xF0010010), which Linux doesn't allow a program
 err| 10 |         match uart.try_getc() {
 err|    |               ^^^^^^^^^^^^^
-err| lib/uart.kl:55:8: note: module `uart` uses `Uart.status` here
-err| 55 |     if Uart.status.rx_empty {
+err| lib/uart.kl:54:8: note: module `uart` uses `Uart.status` here
+err| 54 |     if Uart.status.rx_empty {
 err|    |        ^^^^^^^^^^^^^^^^^^^^
 err|   = note: a klausscpu-linux program may use only the registers /dev/klausscpu-mmio whitelists: Rgb.led1, Rgb.led2, Seg7.low, Seg7.high, Seg7.all, Seg7.blank, Seg7.raw, Seg7.mode, Board.leds, Board.switches, Timer.count, Timer.clock_ms, Timer.cpu_features
 err|   = help: build for bare metal (`--target klausscpu-none`)
-err| tests/run/uart_poll.kl:20:18: error: `uart.getc` is for bare metal only: it uses `Uart.status` (0xF0010010), which Linux doesn't allow a program
+err| tests/run/uart_poll.kl:20:18: error: `uart.getc` is for bare metal only: it uses `Uart.rx_data` (0xF0010008), which Linux doesn't allow a program
 err| 20 |     let second = uart.getc();
 err|    |                  ^^^^^^^^^
-err| lib/uart.kl:48:17: note: module `uart` uses `Uart.status` here
-err| 48 |     wait until !Uart.status.rx_empty;
-err|    |                 ^^^^^^^^^^^^^^^^^^^^
+err| lib/uart.kl:48:10: note: module `uart` uses `Uart.rx_data` here
+err| 48 |     wait Uart.rx_data
+err|    |          ^^^^^^^^^^^^
 err|   = help: build for bare metal (`--target klausscpu-none`)
 err| tests/run/uart_poll.kl:23:12: error: `uart.ready` is for bare metal only: it uses `Uart.status` (0xF0010010), which Linux doesn't allow a program
 err| 23 |     while !uart.ready() {
@@ -32715,119 +32715,119 @@ status 0
 
 == build tests/run/uart_poll.kl klausscpu-none -g
 status 0
-ir 634c2f0bb5028555
+ir f8c2a8d8071aca9b
 
 == build tests/run/uart_poll.kl x86_64-linux
 status 0
 
 == build tests/run/uart_poll.kl x86_64-linux --checked
 status 0
-ir c5fe37f109131451
+ir 627e32692bfcc249
 
 == build tests/run/uart_poll.kl x86_64-linux -g
 status 0
-ir 62767cb7926fe0e7
+ir faacb2180561af15
 
 == build tests/run/uart_poll.kl x86_64-linux -g --checked
 status 0
-ir 04a9db9a1787ddd4
+ir 5d99c8887cf746bc
 
 == build tests/run/uart_shell.kl klausscpu-linux
 status 1
-err| tests/run/uart_shell.kl:11:5: error: `uart.puts` is for bare metal only: it uses `Uart.status` (0xF0010010), which Linux doesn't allow a program
+err| tests/run/uart_shell.kl:11:5: error: `uart.puts` is for bare metal only: it uses `Uart.tx_data` (0xF0010000), which Linux doesn't allow a program
 err| 11 |     uart.puts("kl shell\n");
 err|    |     ^^^^^^^^^
-err| lib/uart.kl:22:17: note: module `uart` uses `Uart.status` here
-err| 22 |     wait until !Uart.status.tx_busy;
-err|    |                 ^^^^^^^^^^^^^^^^^^^
+err| lib/uart.kl:23:10: note: module `uart` uses `Uart.tx_data` here
+err| 23 |     wait Uart.tx_data = b;
+err|    |          ^^^^^^^^^^^^
 err|   = note: a klausscpu-linux program may use only the registers /dev/klausscpu-mmio whitelists: Rgb.led1, Rgb.led2, Seg7.low, Seg7.high, Seg7.all, Seg7.blank, Seg7.raw, Seg7.mode, Board.leds, Board.switches, Timer.count, Timer.clock_ms, Timer.cpu_features
 err|   = help: build for bare metal (`--target klausscpu-none`)
-err| tests/run/uart_shell.kl:17:9: error: `uart.read_line` is for bare metal only: it uses `Uart.status` (0xF0010010), which Linux doesn't allow a program
+err| tests/run/uart_shell.kl:17:9: error: `uart.read_line` is for bare metal only: it uses `Uart.rx_data` (0xF0010008), which Linux doesn't allow a program
 err| 17 |         uart.read_line(&line);
 err|    |         ^^^^^^^^^^^^^^
-err| lib/uart.kl:48:17: note: module `uart` uses `Uart.status` here
-err| 48 |     wait until !Uart.status.rx_empty;
-err|    |                 ^^^^^^^^^^^^^^^^^^^^
+err| lib/uart.kl:48:10: note: module `uart` uses `Uart.rx_data` here
+err| 48 |     wait Uart.rx_data
+err|    |          ^^^^^^^^^^^^
 err|   = help: build for bare metal (`--target klausscpu-none`)
-err| tests/run/uart_shell.kl:24:5: error: `uart.putc` is for bare metal only: it uses `Uart.status` (0xF0010010), which Linux doesn't allow a program
+err| tests/run/uart_shell.kl:24:5: error: `uart.putc` is for bare metal only: it uses `Uart.tx_data` (0xF0010000), which Linux doesn't allow a program
 err| 24 |     uart.putc('!');
 err|    |     ^^^^^^^^^
-err| lib/uart.kl:22:17: note: module `uart` uses `Uart.status` here
-err| 22 |     wait until !Uart.status.tx_busy;
-err|    |                 ^^^^^^^^^^^^^^^^^^^
+err| lib/uart.kl:23:10: note: module `uart` uses `Uart.tx_data` here
+err| 23 |     wait Uart.tx_data = b;
+err|    |          ^^^^^^^^^^^^
 err|   = help: build for bare metal (`--target klausscpu-none`)
-err| tests/run/uart_shell.kl:25:5: error: `uart.write_byte` is for bare metal only: it uses `Uart.status` (0xF0010010), which Linux doesn't allow a program
+err| tests/run/uart_shell.kl:25:5: error: `uart.write_byte` is for bare metal only: it uses `Uart.tx_data` (0xF0010000), which Linux doesn't allow a program
 err| 25 |     uart.write_byte('\n');
 err|    |     ^^^^^^^^^^^^^^^
-err| lib/uart.kl:22:17: note: module `uart` uses `Uart.status` here
-err| 22 |     wait until !Uart.status.tx_busy;
-err|    |                 ^^^^^^^^^^^^^^^^^^^
+err| lib/uart.kl:23:10: note: module `uart` uses `Uart.tx_data` here
+err| 23 |     wait Uart.tx_data = b;
+err|    |          ^^^^^^^^^^^^
 err|   = help: build for bare metal (`--target klausscpu-none`)
 err| 4 errors found
 
 == build tests/run/uart_shell.kl klausscpu-linux --checked
 status 1
-err| tests/run/uart_shell.kl:11:5: error: `uart.puts` is for bare metal only: it uses `Uart.status` (0xF0010010), which Linux doesn't allow a program
+err| tests/run/uart_shell.kl:11:5: error: `uart.puts` is for bare metal only: it uses `Uart.tx_data` (0xF0010000), which Linux doesn't allow a program
 err| 11 |     uart.puts("kl shell\n");
 err|    |     ^^^^^^^^^
-err| lib/uart.kl:22:17: note: module `uart` uses `Uart.status` here
-err| 22 |     wait until !Uart.status.tx_busy;
-err|    |                 ^^^^^^^^^^^^^^^^^^^
+err| lib/uart.kl:23:10: note: module `uart` uses `Uart.tx_data` here
+err| 23 |     wait Uart.tx_data = b;
+err|    |          ^^^^^^^^^^^^
 err|   = note: a klausscpu-linux program may use only the registers /dev/klausscpu-mmio whitelists: Rgb.led1, Rgb.led2, Seg7.low, Seg7.high, Seg7.all, Seg7.blank, Seg7.raw, Seg7.mode, Board.leds, Board.switches, Timer.count, Timer.clock_ms, Timer.cpu_features
 err|   = help: build for bare metal (`--target klausscpu-none`)
-err| tests/run/uart_shell.kl:17:9: error: `uart.read_line` is for bare metal only: it uses `Uart.status` (0xF0010010), which Linux doesn't allow a program
+err| tests/run/uart_shell.kl:17:9: error: `uart.read_line` is for bare metal only: it uses `Uart.rx_data` (0xF0010008), which Linux doesn't allow a program
 err| 17 |         uart.read_line(&line);
 err|    |         ^^^^^^^^^^^^^^
-err| lib/uart.kl:48:17: note: module `uart` uses `Uart.status` here
-err| 48 |     wait until !Uart.status.rx_empty;
-err|    |                 ^^^^^^^^^^^^^^^^^^^^
+err| lib/uart.kl:48:10: note: module `uart` uses `Uart.rx_data` here
+err| 48 |     wait Uart.rx_data
+err|    |          ^^^^^^^^^^^^
 err|   = help: build for bare metal (`--target klausscpu-none`)
-err| tests/run/uart_shell.kl:24:5: error: `uart.putc` is for bare metal only: it uses `Uart.status` (0xF0010010), which Linux doesn't allow a program
+err| tests/run/uart_shell.kl:24:5: error: `uart.putc` is for bare metal only: it uses `Uart.tx_data` (0xF0010000), which Linux doesn't allow a program
 err| 24 |     uart.putc('!');
 err|    |     ^^^^^^^^^
-err| lib/uart.kl:22:17: note: module `uart` uses `Uart.status` here
-err| 22 |     wait until !Uart.status.tx_busy;
-err|    |                 ^^^^^^^^^^^^^^^^^^^
+err| lib/uart.kl:23:10: note: module `uart` uses `Uart.tx_data` here
+err| 23 |     wait Uart.tx_data = b;
+err|    |          ^^^^^^^^^^^^
 err|   = help: build for bare metal (`--target klausscpu-none`)
-err| tests/run/uart_shell.kl:25:5: error: `uart.write_byte` is for bare metal only: it uses `Uart.status` (0xF0010010), which Linux doesn't allow a program
+err| tests/run/uart_shell.kl:25:5: error: `uart.write_byte` is for bare metal only: it uses `Uart.tx_data` (0xF0010000), which Linux doesn't allow a program
 err| 25 |     uart.write_byte('\n');
 err|    |     ^^^^^^^^^^^^^^^
-err| lib/uart.kl:22:17: note: module `uart` uses `Uart.status` here
-err| 22 |     wait until !Uart.status.tx_busy;
-err|    |                 ^^^^^^^^^^^^^^^^^^^
+err| lib/uart.kl:23:10: note: module `uart` uses `Uart.tx_data` here
+err| 23 |     wait Uart.tx_data = b;
+err|    |          ^^^^^^^^^^^^
 err|   = help: build for bare metal (`--target klausscpu-none`)
 err| 4 errors found
 
 == build tests/run/uart_shell.kl klausscpu-linux -g
 status 1
-err| tests/run/uart_shell.kl:11:5: error: `uart.puts` is for bare metal only: it uses `Uart.status` (0xF0010010), which Linux doesn't allow a program
+err| tests/run/uart_shell.kl:11:5: error: `uart.puts` is for bare metal only: it uses `Uart.tx_data` (0xF0010000), which Linux doesn't allow a program
 err| 11 |     uart.puts("kl shell\n");
 err|    |     ^^^^^^^^^
-err| lib/uart.kl:22:17: note: module `uart` uses `Uart.status` here
-err| 22 |     wait until !Uart.status.tx_busy;
-err|    |                 ^^^^^^^^^^^^^^^^^^^
+err| lib/uart.kl:23:10: note: module `uart` uses `Uart.tx_data` here
+err| 23 |     wait Uart.tx_data = b;
+err|    |          ^^^^^^^^^^^^
 err|   = note: a klausscpu-linux program may use only the registers /dev/klausscpu-mmio whitelists: Rgb.led1, Rgb.led2, Seg7.low, Seg7.high, Seg7.all, Seg7.blank, Seg7.raw, Seg7.mode, Board.leds, Board.switches, Timer.count, Timer.clock_ms, Timer.cpu_features
 err|   = help: build for bare metal (`--target klausscpu-none`)
-err| tests/run/uart_shell.kl:17:9: error: `uart.read_line` is for bare metal only: it uses `Uart.status` (0xF0010010), which Linux doesn't allow a program
+err| tests/run/uart_shell.kl:17:9: error: `uart.read_line` is for bare metal only: it uses `Uart.rx_data` (0xF0010008), which Linux doesn't allow a program
 err| 17 |         uart.read_line(&line);
 err|    |         ^^^^^^^^^^^^^^
-err| lib/uart.kl:48:17: note: module `uart` uses `Uart.status` here
-err| 48 |     wait until !Uart.status.rx_empty;
-err|    |                 ^^^^^^^^^^^^^^^^^^^^
+err| lib/uart.kl:48:10: note: module `uart` uses `Uart.rx_data` here
+err| 48 |     wait Uart.rx_data
+err|    |          ^^^^^^^^^^^^
 err|   = help: build for bare metal (`--target klausscpu-none`)
-err| tests/run/uart_shell.kl:24:5: error: `uart.putc` is for bare metal only: it uses `Uart.status` (0xF0010010), which Linux doesn't allow a program
+err| tests/run/uart_shell.kl:24:5: error: `uart.putc` is for bare metal only: it uses `Uart.tx_data` (0xF0010000), which Linux doesn't allow a program
 err| 24 |     uart.putc('!');
 err|    |     ^^^^^^^^^
-err| lib/uart.kl:22:17: note: module `uart` uses `Uart.status` here
-err| 22 |     wait until !Uart.status.tx_busy;
-err|    |                 ^^^^^^^^^^^^^^^^^^^
+err| lib/uart.kl:23:10: note: module `uart` uses `Uart.tx_data` here
+err| 23 |     wait Uart.tx_data = b;
+err|    |          ^^^^^^^^^^^^
 err|   = help: build for bare metal (`--target klausscpu-none`)
-err| tests/run/uart_shell.kl:25:5: error: `uart.write_byte` is for bare metal only: it uses `Uart.status` (0xF0010010), which Linux doesn't allow a program
+err| tests/run/uart_shell.kl:25:5: error: `uart.write_byte` is for bare metal only: it uses `Uart.tx_data` (0xF0010000), which Linux doesn't allow a program
 err| 25 |     uart.write_byte('\n');
 err|    |     ^^^^^^^^^^^^^^^
-err| lib/uart.kl:22:17: note: module `uart` uses `Uart.status` here
-err| 22 |     wait until !Uart.status.tx_busy;
-err|    |                 ^^^^^^^^^^^^^^^^^^^
+err| lib/uart.kl:23:10: note: module `uart` uses `Uart.tx_data` here
+err| 23 |     wait Uart.tx_data = b;
+err|    |          ^^^^^^^^^^^^
 err|   = help: build for bare metal (`--target klausscpu-none`)
 err| 4 errors found
 
@@ -32836,22 +32836,22 @@ status 0
 
 == build tests/run/uart_shell.kl klausscpu-none -g
 status 0
-ir 8bdc45807bd5da67
+ir 9eb74f9bf0f93311
 
 == build tests/run/uart_shell.kl x86_64-linux
 status 0
 
 == build tests/run/uart_shell.kl x86_64-linux --checked
 status 0
-ir 3d41c54743b704e4
+ir 40fc0926b2a060a5
 
 == build tests/run/uart_shell.kl x86_64-linux -g
 status 0
-ir 5b262c1b4cb7c69a
+ir ce373d76d67140f0
 
 == build tests/run/uart_shell.kl x86_64-linux -g --checked
 status 0
-ir 25fa83e7ec6ae816
+ir 5c23578053af907d
 
 == build tests/run/unions_bitfields.kl klausscpu-linux
 status 0

@@ -692,6 +692,9 @@ unchanged
 == lintrun guide/guide-16-calling-c-L899/main.kl
 unchanged
 
+== lintrun guide/guide-17-talking-to-the-hardware-L1000.kl
+unchanged
+
 == lintrun guide/guide-17-talking-to-the-hardware-L115.kl
 unchanged
 
@@ -707,43 +710,49 @@ unchanged
 == lintrun guide/guide-17-talking-to-the-hardware-L206.kl
 unchanged
 
-== lintrun guide/guide-17-talking-to-the-hardware-L363.kl
+== lintrun guide/guide-17-talking-to-the-hardware-L284.kl
 unchanged
 
-== lintrun guide/guide-17-talking-to-the-hardware-L386.kl
+== lintrun guide/guide-17-talking-to-the-hardware-L408.kl
 unchanged
 
-== lintrun guide/guide-17-talking-to-the-hardware-L433.kl
+== lintrun guide/guide-17-talking-to-the-hardware-L431.kl
 unchanged
 
-== lintrun guide/guide-17-talking-to-the-hardware-L494.kl
+== lintrun guide/guide-17-talking-to-the-hardware-L478.kl
 unchanged
 
-== lintrun guide/guide-17-talking-to-the-hardware-L558.kl
+== lintrun guide/guide-17-talking-to-the-hardware-L522.kl
 unchanged
 
-== lintrun guide/guide-17-talking-to-the-hardware-L590.kl
+== lintrun guide/guide-17-talking-to-the-hardware-L547.kl
 unchanged
 
-== lintrun guide/guide-17-talking-to-the-hardware-L646.kl
+== lintrun guide/guide-17-talking-to-the-hardware-L642.kl
 unchanged
 
-== lintrun guide/guide-17-talking-to-the-hardware-L688.kl
+== lintrun guide/guide-17-talking-to-the-hardware-L706.kl
 unchanged
 
-== lintrun guide/guide-17-talking-to-the-hardware-L765.kl
+== lintrun guide/guide-17-talking-to-the-hardware-L738.kl
 unchanged
 
-== lintrun guide/guide-17-talking-to-the-hardware-L786.kl
+== lintrun guide/guide-17-talking-to-the-hardware-L794.kl
 unchanged
 
-== lintrun guide/guide-17-talking-to-the-hardware-L822.kl
+== lintrun guide/guide-17-talking-to-the-hardware-L836.kl
 unchanged
 
-== lintrun guide/guide-17-talking-to-the-hardware-L852.kl
+== lintrun guide/guide-17-talking-to-the-hardware-L913.kl
 unchanged
 
-== lintrun guide/guide-18-bare-metal-L112.kl
+== lintrun guide/guide-17-talking-to-the-hardware-L934.kl
+unchanged
+
+== lintrun guide/guide-17-talking-to-the-hardware-L970.kl
+unchanged
+
+== lintrun guide/guide-18-bare-metal-L114.kl
 unchanged
 
 == lintrun guide/guide-18-bare-metal-L8.kl
@@ -752,10 +761,10 @@ unchanged
 == lintrun guide/guide-18-bare-metal-L85.kl
 unchanged
 
-== lintrun guide/guide-19-interrupts-and-time-L1017.kl
+== lintrun guide/guide-19-interrupts-and-time-L1073.kl
 unchanged
 
-== lintrun guide/guide-19-interrupts-and-time-L1079.kl
+== lintrun guide/guide-19-interrupts-and-time-L1135.kl
 unchanged
 
 == lintrun guide/guide-19-interrupts-and-time-L139.kl
@@ -773,22 +782,25 @@ unchanged
 == lintrun guide/guide-19-interrupts-and-time-L410.kl
 unchanged
 
-== lintrun guide/guide-19-interrupts-and-time-L653.kl
+== lintrun guide/guide-19-interrupts-and-time-L524.kl
 unchanged
 
-== lintrun guide/guide-19-interrupts-and-time-L698.kl
+== lintrun guide/guide-19-interrupts-and-time-L709.kl
 unchanged
 
-== lintrun guide/guide-19-interrupts-and-time-L737.kl
+== lintrun guide/guide-19-interrupts-and-time-L754.kl
 unchanged
 
-== lintrun guide/guide-19-interrupts-and-time-L775.kl
+== lintrun guide/guide-19-interrupts-and-time-L793.kl
 unchanged
 
-== lintrun guide/guide-19-interrupts-and-time-L806.kl
+== lintrun guide/guide-19-interrupts-and-time-L831.kl
 unchanged
 
-== lintrun guide/guide-19-interrupts-and-time-L871.kl
+== lintrun guide/guide-19-interrupts-and-time-L862.kl
+unchanged
+
+== lintrun guide/guide-19-interrupts-and-time-L927.kl
 unchanged
 
 == lintrun guide/guide-20-a-worked-project-L124.kl

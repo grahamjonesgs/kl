@@ -1354,69 +1354,69 @@ status 0
 
 == lint tests/run/consuming_shapes.kl
 status 0
-err| tests/run/consuming_shapes.kl:26:32: warning: `Uart.rx_data` is read twice here, and each read has a side effect (it is `consuming`)
-err| 26 |     let a = pair(Uart.rx_data, Uart.rx_data);
+err| tests/run/consuming_shapes.kl:26:32: warning: `Port.rx_data` is read twice here, and each read has a side effect (it is `consuming`)
+err| 26 |     let a = pair(Port.rx_data, Port.rx_data);
 err|    |                                ^^^^^^^^^^^^
 err| tests/run/consuming_shapes.kl:26:18: note: the first read
-err| 26 |     let a = pair(Uart.rx_data, Uart.rx_data);
+err| 26 |     let a = pair(Port.rx_data, Port.rx_data);
 err|    |                  ^^^^^^^^^^^^
-err|   = note: read it once into a variable: `let v = Uart.rx_data;`
+err|   = note: read it once into a variable: `let v = Port.rx_data;`
 err|   = note: lint `consuming_read_twice` (correctness)
-err| tests/run/consuming_shapes.kl:27:37: warning: `Uart.rx_data` is read twice here, and each read has a side effect (it is `consuming`)
-err| 27 |     let p = P { a: Uart.rx_data, b: Uart.rx_data };
+err| tests/run/consuming_shapes.kl:27:37: warning: `Port.rx_data` is read twice here, and each read has a side effect (it is `consuming`)
+err| 27 |     let p = P { a: Port.rx_data, b: Port.rx_data };
 err|    |                                     ^^^^^^^^^^^^
 err| tests/run/consuming_shapes.kl:27:20: note: the first read
-err| 27 |     let p = P { a: Uart.rx_data, b: Uart.rx_data };
+err| 27 |     let p = P { a: Port.rx_data, b: Port.rx_data };
 err|    |                    ^^^^^^^^^^^^
-err|   = note: read it once into a variable: `let v = Uart.rx_data;`
+err|   = note: read it once into a variable: `let v = Port.rx_data;`
 err|   = note: lint `consuming_read_twice` (correctness)
-err| tests/run/consuming_shapes.kl:28:33: warning: `Uart.rx_data` is read twice here, and each read has a side effect (it is `consuming`)
-err| 28 |     let s = p.sum(Uart.rx_data, Uart.rx_data);
+err| tests/run/consuming_shapes.kl:28:33: warning: `Port.rx_data` is read twice here, and each read has a side effect (it is `consuming`)
+err| 28 |     let s = p.sum(Port.rx_data, Port.rx_data);
 err|    |                                 ^^^^^^^^^^^^
 err| tests/run/consuming_shapes.kl:28:19: note: the first read
-err| 28 |     let s = p.sum(Uart.rx_data, Uart.rx_data);
+err| 28 |     let s = p.sum(Port.rx_data, Port.rx_data);
 err|    |                   ^^^^^^^^^^^^
-err|   = note: read it once into a variable: `let v = Uart.rx_data;`
+err|   = note: read it once into a variable: `let v = Port.rx_data;`
 err|   = note: lint `consuming_read_twice` (correctness)
-err| tests/run/consuming_shapes.kl:29:30: warning: `Uart.rx_data` is read twice here, and each read has a side effect (it is `consuming`)
-err| 29 |     let arr = [Uart.rx_data, Uart.rx_data];
+err| tests/run/consuming_shapes.kl:29:30: warning: `Port.rx_data` is read twice here, and each read has a side effect (it is `consuming`)
+err| 29 |     let arr = [Port.rx_data, Port.rx_data];
 err|    |                              ^^^^^^^^^^^^
 err| tests/run/consuming_shapes.kl:29:16: note: the first read
-err| 29 |     let arr = [Uart.rx_data, Uart.rx_data];
+err| 29 |     let arr = [Port.rx_data, Port.rx_data];
 err|    |                ^^^^^^^^^^^^
-err|   = note: read it once into a variable: `let v = Uart.rx_data;`
+err|   = note: read it once into a variable: `let v = Port.rx_data;`
 err|   = note: lint `consuming_read_twice` (correctness)
-err| tests/run/consuming_shapes.kl:30:28: warning: `Uart.rx_data` is read twice here, and each read has a side effect (it is `consuming`)
-err| 30 |     let t = (Uart.rx_data, Uart.rx_data);
+err| tests/run/consuming_shapes.kl:30:28: warning: `Port.rx_data` is read twice here, and each read has a side effect (it is `consuming`)
+err| 30 |     let t = (Port.rx_data, Port.rx_data);
 err|    |                            ^^^^^^^^^^^^
 err| tests/run/consuming_shapes.kl:30:14: note: the first read
-err| 30 |     let t = (Uart.rx_data, Uart.rx_data);
+err| 30 |     let t = (Port.rx_data, Port.rx_data);
 err|    |              ^^^^^^^^^^^^
-err|   = note: read it once into a variable: `let v = Uart.rx_data;`
+err|   = note: read it once into a variable: `let v = Port.rx_data;`
 err|   = note: lint `consuming_read_twice` (correctness)
-err| tests/run/consuming_shapes.kl:31:41: warning: `Uart.rx_data` is read twice here, and each read has a side effect (it is `consuming`)
-err| 31 |     Board.leds += Uart.rx_data as u16 + Uart.rx_data as u16;
+err| tests/run/consuming_shapes.kl:31:41: warning: `Port.rx_data` is read twice here, and each read has a side effect (it is `consuming`)
+err| 31 |     Board.leds += Port.rx_data as u16 + Port.rx_data as u16;
 err|    |                                         ^^^^^^^^^^^^
 err| tests/run/consuming_shapes.kl:31:19: note: the first read
-err| 31 |     Board.leds += Uart.rx_data as u16 + Uart.rx_data as u16;
+err| 31 |     Board.leds += Port.rx_data as u16 + Port.rx_data as u16;
 err|    |                   ^^^^^^^^^^^^
-err|   = note: read it once into a variable: `let v = Uart.rx_data;`
+err|   = note: read it once into a variable: `let v = Port.rx_data;`
 err|   = note: lint `consuming_read_twice` (correctness)
-err| tests/run/consuming_shapes.kl:32:46: warning: `Uart.rx_data` is read twice here, and each read has a side effect (it is `consuming`)
-err| 32 |     let k = arr[(Uart.rx_data & 1) as i64] + Uart.rx_data;
+err| tests/run/consuming_shapes.kl:32:46: warning: `Port.rx_data` is read twice here, and each read has a side effect (it is `consuming`)
+err| 32 |     let k = arr[(Port.rx_data & 1) as i64] + Port.rx_data;
 err|    |                                              ^^^^^^^^^^^^
 err| tests/run/consuming_shapes.kl:32:18: note: the first read
-err| 32 |     let k = arr[(Uart.rx_data & 1) as i64] + Uart.rx_data;
+err| 32 |     let k = arr[(Port.rx_data & 1) as i64] + Port.rx_data;
 err|    |                  ^^^^^^^^^^^^
-err|   = note: read it once into a variable: `let v = Uart.rx_data;`
+err|   = note: read it once into a variable: `let v = Port.rx_data;`
 err|   = note: lint `consuming_read_twice` (correctness)
-err| tests/run/consuming_shapes.kl:34:14: warning: `Uart.rx_data` is read twice here, and each read has a side effect (it is `consuming`)
-err| 34 |         x if Uart.rx_data == x => Uart.rx_data,
+err| tests/run/consuming_shapes.kl:34:14: warning: `Port.rx_data` is read twice here, and each read has a side effect (it is `consuming`)
+err| 34 |         x if Port.rx_data == x => Port.rx_data,
 err|    |              ^^^^^^^^^^^^
 err| tests/run/consuming_shapes.kl:33:19: note: the first read
-err| 33 |     let m = match Uart.rx_data {
+err| 33 |     let m = match Port.rx_data {
 err|    |                   ^^^^^^^^^^^^
-err|   = note: read it once into a variable: `let v = Uart.rx_data;`
+err|   = note: read it once into a variable: `let v = Port.rx_data;`
 err|   = note: lint `consuming_read_twice` (correctness)
 
 == lint tests/run/contextual_words.kl

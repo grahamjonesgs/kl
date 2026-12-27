@@ -734,6 +734,9 @@ status 0
 == lint guide/guide-16-calling-c-L899/main.kl
 status 0
 
+== lint guide/guide-17-talking-to-the-hardware-L1000.kl
+status 0
+
 == lint guide/guide-17-talking-to-the-hardware-L115.kl
 status 0
 
@@ -749,57 +752,63 @@ status 0
 == lint guide/guide-17-talking-to-the-hardware-L206.kl
 status 0
 
-== lint guide/guide-17-talking-to-the-hardware-L363.kl
+== lint guide/guide-17-talking-to-the-hardware-L284.kl
 status 0
-err| guide-17-talking-to-the-hardware-L363.kl:6:33: warning: `Fifo.data` is read twice here, and each read has a side effect (it is `consuming`)
+
+== lint guide/guide-17-talking-to-the-hardware-L408.kl
+status 0
+err| guide-17-talking-to-the-hardware-L408.kl:6:33: warning: `Fifo.data` is read twice here, and each read has a side effect (it is `consuming`)
 err| 6 |     let word = Fifo.data << 8 | Fifo.data;
 err|   |                                 ^^^^^^^^^
-err| guide-17-talking-to-the-hardware-L363.kl:6:16: note: the first read
+err| guide-17-talking-to-the-hardware-L408.kl:6:16: note: the first read
 err| 6 |     let word = Fifo.data << 8 | Fifo.data;
 err|   |                ^^^^^^^^^
 err|   = note: read it once into a variable: `let v = Fifo.data;`
 err|   = note: lint `consuming_read_twice` (correctness)
 
-== lint guide/guide-17-talking-to-the-hardware-L386.kl
+== lint guide/guide-17-talking-to-the-hardware-L431.kl
 status 0
 
-== lint guide/guide-17-talking-to-the-hardware-L416.kl
+== lint guide/guide-17-talking-to-the-hardware-L461.kl
 status 0
 
-== lint guide/guide-17-talking-to-the-hardware-L433.kl
+== lint guide/guide-17-talking-to-the-hardware-L478.kl
 status 0
 
-== lint guide/guide-17-talking-to-the-hardware-L494.kl
+== lint guide/guide-17-talking-to-the-hardware-L522.kl
 status 0
 
-== lint guide/guide-17-talking-to-the-hardware-L558.kl
+== lint guide/guide-17-talking-to-the-hardware-L547.kl
 status 0
 
-== lint guide/guide-17-talking-to-the-hardware-L590.kl
+== lint guide/guide-17-talking-to-the-hardware-L642.kl
 status 0
 
-== lint guide/guide-17-talking-to-the-hardware-L646.kl
+== lint guide/guide-17-talking-to-the-hardware-L706.kl
 status 0
 
-== lint guide/guide-17-talking-to-the-hardware-L688.kl
+== lint guide/guide-17-talking-to-the-hardware-L738.kl
 status 0
 
-== lint guide/guide-17-talking-to-the-hardware-L765.kl
+== lint guide/guide-17-talking-to-the-hardware-L794.kl
 status 0
 
-== lint guide/guide-17-talking-to-the-hardware-L786.kl
+== lint guide/guide-17-talking-to-the-hardware-L836.kl
 status 0
 
-== lint guide/guide-17-talking-to-the-hardware-L822.kl
+== lint guide/guide-17-talking-to-the-hardware-L913.kl
 status 0
 
-== lint guide/guide-17-talking-to-the-hardware-L852.kl
+== lint guide/guide-17-talking-to-the-hardware-L934.kl
 status 0
 
-== lint guide/guide-18-bare-metal-L112.kl
+== lint guide/guide-17-talking-to-the-hardware-L970.kl
 status 0
 
-== lint guide/guide-18-bare-metal-L146.kl
+== lint guide/guide-18-bare-metal-L114.kl
+status 0
+
+== lint guide/guide-18-bare-metal-L148.kl
 status 0
 
 == lint guide/guide-18-bare-metal-L8.kl
@@ -808,10 +817,13 @@ status 0
 == lint guide/guide-18-bare-metal-L85.kl
 status 0
 
-== lint guide/guide-19-interrupts-and-time-L1017.kl
+== lint guide/guide-19-interrupts-and-time-L1000.kl
 status 0
 
-== lint guide/guide-19-interrupts-and-time-L1079.kl
+== lint guide/guide-19-interrupts-and-time-L1073.kl
+status 0
+
+== lint guide/guide-19-interrupts-and-time-L1135.kl
 status 0
 
 == lint guide/guide-19-interrupts-and-time-L139.kl
@@ -829,28 +841,28 @@ status 0
 == lint guide/guide-19-interrupts-and-time-L410.kl
 status 0
 
-== lint guide/guide-19-interrupts-and-time-L653.kl
+== lint guide/guide-19-interrupts-and-time-L524.kl
 status 0
 
-== lint guide/guide-19-interrupts-and-time-L698.kl
+== lint guide/guide-19-interrupts-and-time-L709.kl
 status 0
 
-== lint guide/guide-19-interrupts-and-time-L737.kl
+== lint guide/guide-19-interrupts-and-time-L754.kl
 status 0
 
-== lint guide/guide-19-interrupts-and-time-L775.kl
+== lint guide/guide-19-interrupts-and-time-L793.kl
 status 0
 
 == lint guide/guide-19-interrupts-and-time-L80.kl
 status 0
 
-== lint guide/guide-19-interrupts-and-time-L806.kl
+== lint guide/guide-19-interrupts-and-time-L831.kl
 status 0
 
-== lint guide/guide-19-interrupts-and-time-L871.kl
+== lint guide/guide-19-interrupts-and-time-L862.kl
 status 0
 
-== lint guide/guide-19-interrupts-and-time-L944.kl
+== lint guide/guide-19-interrupts-and-time-L927.kl
 status 0
 
 == lint guide/guide-20-a-worked-project-L124.kl

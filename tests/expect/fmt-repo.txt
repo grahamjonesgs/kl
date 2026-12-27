@@ -1024,6 +1024,9 @@ same
 == fmt docs/guide/16-calling-c.md:899
 same
 
+== fmt docs/guide/17-talking-to-the-hardware.md:1000
+same
+
 == fmt docs/guide/17-talking-to-the-hardware.md:115
 same
 
@@ -1039,70 +1042,79 @@ same
 == fmt docs/guide/17-talking-to-the-hardware.md:206
 same
 
-== fmt docs/guide/17-talking-to-the-hardware.md:290
+== fmt docs/guide/17-talking-to-the-hardware.md:284
 same
 
-== fmt docs/guide/17-talking-to-the-hardware.md:305
+== fmt docs/guide/17-talking-to-the-hardware.md:335
 same
 
-== fmt docs/guide/17-talking-to-the-hardware.md:321
+== fmt docs/guide/17-talking-to-the-hardware.md:350
 same
 
-== fmt docs/guide/17-talking-to-the-hardware.md:338
+== fmt docs/guide/17-talking-to-the-hardware.md:366
 same
 
-== fmt docs/guide/17-talking-to-the-hardware.md:363
+== fmt docs/guide/17-talking-to-the-hardware.md:383
 same
 
-== fmt docs/guide/17-talking-to-the-hardware.md:386
+== fmt docs/guide/17-talking-to-the-hardware.md:408
 same
 
-== fmt docs/guide/17-talking-to-the-hardware.md:416
+== fmt docs/guide/17-talking-to-the-hardware.md:431
 same
 
-== fmt docs/guide/17-talking-to-the-hardware.md:433
+== fmt docs/guide/17-talking-to-the-hardware.md:461
 same
 
-== fmt docs/guide/17-talking-to-the-hardware.md:473
+== fmt docs/guide/17-talking-to-the-hardware.md:478
 same
 
-== fmt docs/guide/17-talking-to-the-hardware.md:494
+== fmt docs/guide/17-talking-to-the-hardware.md:502
 same
 
-== fmt docs/guide/17-talking-to-the-hardware.md:558
+== fmt docs/guide/17-talking-to-the-hardware.md:522
 same
 
-== fmt docs/guide/17-talking-to-the-hardware.md:590
+== fmt docs/guide/17-talking-to-the-hardware.md:547
 same
 
-== fmt docs/guide/17-talking-to-the-hardware.md:614
+== fmt docs/guide/17-talking-to-the-hardware.md:621
 same
 
-== fmt docs/guide/17-talking-to-the-hardware.md:646
+== fmt docs/guide/17-talking-to-the-hardware.md:642
 same
 
-== fmt docs/guide/17-talking-to-the-hardware.md:688
+== fmt docs/guide/17-talking-to-the-hardware.md:706
 same
 
-== fmt docs/guide/17-talking-to-the-hardware.md:750
+== fmt docs/guide/17-talking-to-the-hardware.md:738
 same
 
-== fmt docs/guide/17-talking-to-the-hardware.md:765
+== fmt docs/guide/17-talking-to-the-hardware.md:762
 same
 
-== fmt docs/guide/17-talking-to-the-hardware.md:786
+== fmt docs/guide/17-talking-to-the-hardware.md:794
 same
 
-== fmt docs/guide/17-talking-to-the-hardware.md:822
+== fmt docs/guide/17-talking-to-the-hardware.md:836
 same
 
-== fmt docs/guide/17-talking-to-the-hardware.md:852
+== fmt docs/guide/17-talking-to-the-hardware.md:898
 same
 
-== fmt docs/guide/18-bare-metal.md:112
+== fmt docs/guide/17-talking-to-the-hardware.md:913
 same
 
-== fmt docs/guide/18-bare-metal.md:146
+== fmt docs/guide/17-talking-to-the-hardware.md:934
+same
+
+== fmt docs/guide/17-talking-to-the-hardware.md:970
+same
+
+== fmt docs/guide/18-bare-metal.md:114
+same
+
+== fmt docs/guide/18-bare-metal.md:148
 same
 
 == fmt docs/guide/18-bare-metal.md:8
@@ -1111,13 +1123,19 @@ same
 == fmt docs/guide/18-bare-metal.md:85
 same
 
-== fmt docs/guide/19-interrupts-and-time.md:1017
+== fmt docs/guide/19-interrupts-and-time.md:1000
 same
 
-== fmt docs/guide/19-interrupts-and-time.md:1079
+== fmt docs/guide/19-interrupts-and-time.md:1041
 same
 
-== fmt docs/guide/19-interrupts-and-time.md:1120
+== fmt docs/guide/19-interrupts-and-time.md:1073
+same
+
+== fmt docs/guide/19-interrupts-and-time.md:1135
+same
+
+== fmt docs/guide/19-interrupts-and-time.md:1176
 same
 
 == fmt docs/guide/19-interrupts-and-time.md:139
@@ -1147,49 +1165,49 @@ same
 == fmt docs/guide/19-interrupts-and-time.md:462
 same
 
+== fmt docs/guide/19-interrupts-and-time.md:495
+same
+
 == fmt docs/guide/19-interrupts-and-time.md:524
 same
 
-== fmt docs/guide/19-interrupts-and-time.md:543
+== fmt docs/guide/19-interrupts-and-time.md:580
 same
 
-== fmt docs/guide/19-interrupts-and-time.md:567
+== fmt docs/guide/19-interrupts-and-time.md:599
 same
 
-== fmt docs/guide/19-interrupts-and-time.md:597
-same
-
-== fmt docs/guide/19-interrupts-and-time.md:622
+== fmt docs/guide/19-interrupts-and-time.md:623
 same
 
 == fmt docs/guide/19-interrupts-and-time.md:653
 same
 
-== fmt docs/guide/19-interrupts-and-time.md:698
+== fmt docs/guide/19-interrupts-and-time.md:678
 same
 
-== fmt docs/guide/19-interrupts-and-time.md:737
+== fmt docs/guide/19-interrupts-and-time.md:709
 same
 
-== fmt docs/guide/19-interrupts-and-time.md:775
+== fmt docs/guide/19-interrupts-and-time.md:754
+same
+
+== fmt docs/guide/19-interrupts-and-time.md:793
 same
 
 == fmt docs/guide/19-interrupts-and-time.md:80
 same
 
-== fmt docs/guide/19-interrupts-and-time.md:806
+== fmt docs/guide/19-interrupts-and-time.md:831
 same
 
-== fmt docs/guide/19-interrupts-and-time.md:833
+== fmt docs/guide/19-interrupts-and-time.md:862
 same
 
-== fmt docs/guide/19-interrupts-and-time.md:871
+== fmt docs/guide/19-interrupts-and-time.md:889
 same
 
-== fmt docs/guide/19-interrupts-and-time.md:944
-same
-
-== fmt docs/guide/19-interrupts-and-time.md:985
+== fmt docs/guide/19-interrupts-and-time.md:927
 same
 
 == fmt docs/guide/20-a-worked-project.md:124
@@ -1207,7 +1225,7 @@ same
 == fmt docs/guide/21-reference.md:1314
 same
 
-== fmt docs/guide/21-reference.md:1570
+== fmt docs/guide/21-reference.md:1572
 status 1
 err| klc fmt: <stdin> has syntax errors; it is left as it is
 err| <stdin>:22:21: error: comparison operators cannot be chained (`<` after `<`); use parentheses
@@ -1407,6 +1425,9 @@ same
 same
 
 == fmt klk/check_places.kl
+same
+
+== fmt klk/check_ready.kl
 same
 
 == fmt klk/check_traits.kl
@@ -1647,6 +1668,9 @@ same
 same
 
 == fmt klk/races.kl
+same
+
+== fmt klk/ready.kl
 same
 
 == fmt klk/recviews.kl
@@ -2313,6 +2337,9 @@ same
 same
 
 == fmt lib/random.kl
+same
+
+== fmt lib/ready.kl
 same
 
 == fmt lib/slice.kl
@@ -6957,6 +6984,33 @@ same
 == fmt tests/fail/readonly_errors.kl
 same
 
+== fmt tests/fail/ready_check.kl
+same
+
+== fmt tests/fail/ready_check_handler.kl
+same
+
+== fmt tests/fail/ready_check_ways.kl
+same
+
+== fmt tests/fail/ready_rule_order.kl
+status 1
+err| klc fmt: <stdin> has syntax errors; it is left as it is
+err| <stdin>:4:48: error: a register's attributes come before its `when` rule
+err| 4 |     reg data   : R u8 @ 0x08 when !status.busy consuming;
+err|   |                                                ^^^^^^^^^
+err|   = note: for example `reg data : R u8 @ 0x08 consuming when !status.empty;`
+err| 1 error found
+
+== fmt tests/fail/ready_rules.kl
+same
+
+== fmt tests/fail/ready_wait.kl
+same
+
+== fmt tests/fail/ready_wait_linux.kl
+same
+
 == fmt tests/fail/recovery_fn_types.kl
 status 1
 err| klc fmt: <stdin> has syntax errors; it is left as it is
@@ -7442,6 +7496,9 @@ same
 same
 
 == fmt tests/fail/shared_borrow.kl
+same
+
+== fmt tests/fail/shared_by_constant.kl
 same
 
 == fmt tests/fail/shared_errors.kl
@@ -8837,6 +8894,9 @@ same
 == fmt tests/hw/irq_queue_within.kl
 same
 
+== fmt tests/hw/irq_random.kl
+same
+
 == fmt tests/hw/irq_shadowed.kl
 same
 
@@ -8847,6 +8907,15 @@ same
 same
 
 == fmt tests/hw/irq_shared_structs.kl
+same
+
+== fmt tests/hw/irq_uart_getc.kl
+same
+
+== fmt tests/hw/irq_uart_receive.kl
+same
+
+== fmt tests/hw/irq_uart_send.kl
 same
 
 == fmt tests/hw/lint_klc_warnings_hw.kl
@@ -8879,6 +8948,18 @@ same
 == fmt tests/hw/readback.kl
 same
 
+== fmt tests/hw/ready_check.kl
+same
+
+== fmt tests/hw/ready_check_forms.kl
+same
+
+== fmt tests/hw/ready_wait.kl
+same
+
+== fmt tests/hw/ready_within_time.kl
+same
+
 == fmt tests/hw/shadowed.kl
 same
 
@@ -8889,6 +8970,12 @@ same
 same
 
 == fmt tests/hw/viewadapters_every.kl
+same
+
+== fmt tests/hw/wait_both.kl
+same
+
+== fmt tests/hw/wait_both_irq.kl
 same
 
 == fmt tests/hw/wait_change.kl
@@ -8922,6 +9009,9 @@ same
 same
 
 == fmt tests/hw/wait_names.kl
+same
+
+== fmt tests/hw/wait_no_timeout.kl
 same
 
 == fmt tests/hw/wait_option.kl
@@ -9438,6 +9528,12 @@ same
 same
 
 == fmt tests/lsp/private_fields_types/main.kl
+same
+
+== fmt tests/lsp/ready.kl
+same
+
+== fmt tests/lsp/ready_check.kl
 same
 
 == fmt tests/lsp/rename/main.kl

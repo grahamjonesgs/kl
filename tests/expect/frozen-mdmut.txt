@@ -50,8 +50,8 @@ lib/atomic.kl#doc7	s 0	o b68f3f25500e	e -
 lib/atomic.kl#doc7#mut	s 0	o 5e7ec202d4cf	e -
 lib/atomic.kl#doc8	s 0	o 6258d4704463	e -
 lib/atomic.kl#doc8#mut	s 0	o abfacc322e23	e -
-lib/board.kl#doc0	s 0	o 815b2186c268	e -
-lib/board.kl#doc0#mut	s 0	o 4251aa0f0b78	e -
+lib/board.kl#doc0	s 0	o bb32ff686e93	e -
+lib/board.kl#doc0#mut	s 0	o 6819d96f9290	e -
 lib/board.kl#doc1	s 0	o ebce93a2073b	e -
 lib/board.kl#doc1#mut	s 0	o d1557c14654f	e -
 lib/board.kl#doc10	s 0	o 14ebbaafd2bf	e -
@@ -1064,6 +1064,12 @@ lib/random.kl#doc8	s 0	o 9a612be97199	e -
 lib/random.kl#doc8#mut	s 0	o 9a612be97199	e -
 lib/random.kl#doc9	s 0	o de831a565a5b	e -
 lib/random.kl#doc9#mut	s 0	o 8f77927f3bb4	e -
+lib/ready.kl#doc0	s 0	o 9e7aa149cf0a	e -
+lib/ready.kl#doc0#mut	s 0	o 9e7aa149cf0a	e -
+lib/ready.kl#doc1	s 0	o fa8e0da7937a	e -
+lib/ready.kl#doc1#mut	s 0	o 9d262f1a7142	e -
+lib/ready.kl#doc2	s 0	o 23ce592df24f	e -
+lib/ready.kl#doc2#mut	s 0	o 83ad8ce7ee8e	e -
 lib/slice.kl#doc0	s 0	o 6bd3a8e36f6f	e -
 lib/slice.kl#doc0#mut	s 0	o 7f88eedc81c2	e -
 lib/slice.kl#doc1	s 0	o bda6dfe083c2	e -
@@ -1154,8 +1160,8 @@ lib/text.kl#doc8	s 0	o 39247cef96b7	e -
 lib/text.kl#doc8#mut	s 0	o ee0f80bb51f4	e -
 lib/text.kl#doc9	s 0	o 07ade987023d	e -
 lib/text.kl#doc9#mut	s 0	o c55527653524	e -
-lib/uart.kl#doc0	s 0	o 85625ac12bbd	e -
-lib/uart.kl#doc0#mut	s 0	o bb62cfbca2ec	e -
+lib/uart.kl#doc0	s 0	o 084e6fd723a4	e -
+lib/uart.kl#doc0#mut	s 0	o a18083ff7d6d	e -
 lib/uart.kl#doc1	s 0	o 5b45ea48a24a	e -
 lib/uart.kl#doc1#mut	s 0	o 5d9b86c7f464	e -
 lib/uart.kl#doc2	s 0	o 2bc3ceae2c97	e -

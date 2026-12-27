@@ -26,6 +26,9 @@ err| leak check: 0 allocations outstanding (7 allocated, 7 freed)
 == run tests/hw/fields.kl
 exit 0
 
+== run tests/hw/irq_random.kl
+exit 0
+
 == run tests/hw/lint_klc_warnings_hw.kl
 exit 0
 
@@ -58,10 +61,22 @@ exit 0
 == run tests/hw/readback.kl
 exit 0
 
+== run tests/hw/ready_check.kl
+exit 0
+
+== run tests/hw/ready_check_forms.kl
+exit 0
+
+== run tests/hw/ready_wait.kl
+exit 0
+
 == run tests/hw/shadowed.kl
 exit 0
 
 == run tests/hw/switch_watch.kl
+exit 0
+
+== run tests/hw/wait_both.kl
 exit 0
 
 == run tests/hw/wait_change.kl
@@ -93,6 +108,9 @@ exit 0
 exit 0
 
 == run tests/hw/wait_names.kl
+exit 0
+
+== run tests/hw/wait_no_timeout.kl
 exit 0
 
 == run tests/hw/wait_option.kl

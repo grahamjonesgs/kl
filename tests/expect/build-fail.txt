@@ -8850,8 +8850,8 @@ status 1
 err| tests/fail/library_clash.kl:12:8: error: `Seg7` is already defined by `use board;`
 err| 12 | struct Seg7 { digits: u64 }
 err|    |        ^^^^
-err| lib/board.kl:26:8: note: `use board;` defines `Seg7` here
-err| 26 | device Seg7 at 0xF003_0000 {
+err| lib/board.kl:31:8: note: `use board;` defines `Seg7` here
+err| 31 | device Seg7 at 0xF003_0000 {
 err|    |        ^^^^
 err|   = note: a device is visible in every module, so its name can't be used for anything else: rename yours
 err| 1 error found
@@ -22461,11 +22461,11 @@ err|    |     ^^^^^^^^^^^
 err| tests/fail/queue_uses.kl:35:14: error: cannot take the address of a temporary value; store it in a `var` first
 err| 35 |     let p = &events.lost;
 err|    |              ^^^^^^^^^^^
-err| tests/fail/queue_uses.kl:37:10: error: `wait` takes a `shared queue`, and this is i64
+err| tests/fail/queue_uses.kl:37:10: error: `wait` takes a `shared queue` or a register with a `when` rule, and this is i64
 err| 37 |     wait n;
 err|    |          ^
 err|   = note: `wait until COND;` waits for a condition, and `wait change REG` for a device's register
-err| tests/fail/queue_uses.kl:38:10: error: `wait` takes a `shared queue`, and this is i64
+err| tests/fail/queue_uses.kl:38:10: error: `wait` takes a `shared queue` or a register with a `when` rule, and this is i64
 err| 38 |     wait events.len;
 err|    |          ^^^^^^^^^^
 err|   = note: `wait until COND;` waits for a condition, and `wait change REG` for a device's register
@@ -23461,6 +23461,541 @@ err| 34 |     let b = alloc(P);
 err|    |         ^
 err|   = note: if `rb` is only read through, declare it `rb: *const P`; otherwise declare `b` with `var`
 err| 21 errors found
+
+== build tests/fail/ready_check.kl
+status 1
+err| tests/fail/ready_check.kl:31:5: error: `Port.tx` can be written only when `!status.busy`, and klc can't tell that this has been checked here
+err| 31 |     Port.tx = 1;
+err|    |     ^^^^^^^^^^^
+err|   = note: a write before that is lost
+err|   = help: wait for it: `wait Port.tx = 1`
+err| tests/fail/ready_check.kl:32:13: error: `Port.rx` can be read only when `!status.empty`, and klc can't tell that this has been checked here
+err| 32 |     let _ = Port.rx;
+err|    |             ^^^^^^^
+err|   = note: before that it gives an old value
+err|   = help: wait for it: `wait Port.rx`
+err| tests/fail/ready_check.kl:33:5: error: `Port.go` can be written only when `status.level == 2`, and klc can't tell that this has been checked here
+err| 33 |     Port.go += 1;
+err|    |     ^^^^^^^^^^^^
+err|   = note: a write before that is lost
+err|   = help: wait before it: `wait until`, with the condition of the rule; or write the whole value: `wait Port.go = ...;`
+err| tests/fail/ready_check.kl:39:5: error: `Port.tx` can be written only when `!status.busy`, and that check is used up
+err| 39 |     Port.tx = 2;
+err|    |     ^^^^^^^^^^^
+err| tests/fail/ready_check.kl:38:5: note: this write of `Port.tx` used it up
+err| 38 |     Port.tx = 1;
+err|    |     ^^^^^^^^^^^
+err|   = note: a write before that is lost
+err|   = help: wait for it: `wait Port.tx = 2`
+err| tests/fail/ready_check.kl:45:9: error: `Port.tx` can be written only when `!status.busy`, and that check is used up
+err| 45 |         Port.tx = c;
+err|    |         ^^^^^^^^^^^
+err| tests/fail/ready_check.kl:45:9: note: this write of `Port.tx` used it up, in the turn of the loop before
+err| 45 |         Port.tx = c;
+err|    |         ^^^^^^^^^^^
+err|   = note: a write before that is lost
+err|   = help: wait for it: `wait Port.tx = c`
+err| tests/fail/ready_check.kl:53:5: error: `Port.tx` can be written only when `!status.busy`, and that is checked on only some of the ways here
+err| 53 |     Port.tx = 1;
+err|    |     ^^^^^^^^^^^
+err| tests/fail/ready_check.kl:51:21: note: checked here
+err| 51 |         wait until !Port.status.busy;
+err|    |                     ^^^^^^^^^^^^^^^^
+err|   = note: a write before that is lost
+err|   = help: wait for it: `wait Port.tx = 1`
+err| tests/fail/ready_check.kl:58:9: error: `Port.tx` can be written only when `!status.busy`, and klc can't tell that this has been checked here
+err| 58 |         Port.tx = 1;
+err|    |         ^^^^^^^^^^^
+err|   = note: a write before that is lost
+err|   = help: wait for it: `wait Port.tx = 1`
+err| tests/fail/ready_check.kl:61:5: error: `Port.size` can be written only when `status & 1 == 0`, and that check is used up
+err| 61 |     Port.size = 1;
+err|    |     ^^^^^^^^^^^^^
+err| tests/fail/ready_check.kl:58:9: note: this write of `Port.tx` used it up
+err| 58 |         Port.tx = 1;
+err|    |         ^^^^^^^^^^^
+err|   = note: a write before that spoils what the device is doing
+err|   = help: wait for it: `wait Port.size = 1`
+err| tests/fail/ready_check.kl:64:33: error: `Port.go` can be written only when `status.level == 2`, and that check is used up
+err| 64 |     if Port.status.level == 1 { Port.go = 2; }
+err|    |                                 ^^^^^^^^^^^
+err| tests/fail/ready_check.kl:63:5: note: this write of `Port.go` used it up
+err| 63 |     Port.go = 1;
+err|    |     ^^^^^^^^^^^
+err|   = note: a write before that is lost
+err|   = help: wait for it: `wait Port.go = 2`
+err| tests/fail/ready_check.kl:70:5: error: `Port.tx` can be written only when `!status.busy`, and klc can't tell that this has been checked here
+err| 70 |     Port.tx = 1;
+err|    |     ^^^^^^^^^^^
+err|   = note: a write before that is lost
+err|   = help: wait for it: `wait Port.tx = 1`
+err| tests/fail/ready_check.kl:76:5: error: `Port.tx` can be written only when `!status.busy`, and that check is used up
+err| 76 |     Port.tx = 1;
+err|    |     ^^^^^^^^^^^
+err| tests/fail/ready_check.kl:75:5: note: this call of `twice` may use it up
+err| 75 |     twice();
+err|    |     ^^^^^^^
+err|   = note: a write before that is lost
+err|   = help: wait for it: `wait Port.tx = 1`
+err| tests/fail/ready_check.kl:83:5: error: `Port.tx` can be written only when `!status.busy`, and that check is used up
+err| 83 |     Port.tx = 1;
+err|    |     ^^^^^^^^^^^
+err| tests/fail/ready_check.kl:82:5: note: this call of a closure may use it up
+err| 82 |     f();
+err|    |     ^^^
+err|   = note: a write before that is lost
+err|   = help: wait for it: `wait Port.tx = 1`
+err| tests/fail/ready_check.kl:89:5: error: `Port.tx` can be written only when `!status.busy`, and that check is used up
+err| 89 |     Port.tx = 1;
+err|    |     ^^^^^^^^^^^
+err| tests/fail/ready_check.kl:88:5: note: what is called here may use it up
+err| 88 |     f();
+err|    |     ^^^
+err|   = note: a write before that is lost
+err|   = help: wait for it: `wait Port.tx = 1`
+err| tests/fail/ready_check.kl:95:5: error: `Port.tx` can be written only when `!status.busy`, and that check is used up
+err| 95 |     Port.tx = 1;
+err|    |     ^^^^^^^^^^^
+err| tests/fail/ready_check.kl:94:5: note: what is called here may use it up
+err| 94 |     o.put(1);
+err|    |     ^^^^^^^^
+err|   = note: a write before that is lost
+err|   = help: wait for it: `wait Port.tx = 1`
+err| tests/fail/ready_check.kl:104:5: error: `Port.tx` can be written only when `!status.busy`, and that check is used up
+err| 104 |     Port.tx = 1;
+err|     |     ^^^^^^^^^^^
+err| tests/fail/ready_check.kl:103:5: note: a value is dropped here, and its `drop` may use it up
+err| 103 |     }
+err|     |     ^
+err|   = note: a write before that is lost
+err|   = help: wait for it: `wait Port.tx = 1`
+err| tests/fail/ready_check.kl:112:5: error: `Port.tx` can be written only when `!status.busy`, and that check is used up
+err| 112 |     Port.tx = 1;
+err|     |     ^^^^^^^^^^^
+err| tests/fail/ready_check.kl:110:17: note: this write of `Port.tx` used it up
+err| 110 |         defer { wait Port.tx = 1; }
+err|     |                 ^^^^^^^^^^^^^^^^
+err|   = note: a write before that is lost
+err|   = help: wait for it: `wait Port.tx = 1`
+err| tests/fail/ready_check.kl:117:13: error: `Port.tx` can be written only when `!status.busy`, and that check is used up
+err| 117 |     defer { Port.tx = 1; }
+err|     |             ^^^^^^^^^^^
+err| tests/fail/ready_check.kl:118:5: note: this call of `twice` may use it up
+err| 118 |     twice();
+err|     |     ^^^^^^^
+err|   = note: a write before that is lost
+err|   = help: wait for it: `wait Port.tx = 1`
+err| tests/fail/ready_check.kl:124:5: error: `Port.tx` can be written only when `!status.busy`, and that check is used up
+err| 124 |     Port.tx = 1;
+err|     |     ^^^^^^^^^^^
+err| tests/fail/ready_check.kl:123:5: note: this write of `Again.tx` used it up
+err| 123 |     Again.tx = 1;
+err|     |     ^^^^^^^^^^^^
+err|   = note: a write before that is lost
+err|   = help: wait for it: `wait Port.tx = 1`
+err| tests/fail/ready_check.kl:131:9: error: `Port.tx` can be written only when `!status.busy`, and what was checked may be old
+err| 131 |         Port.tx = 2;
+err|     |         ^^^^^^^^^^^
+err| tests/fail/ready_check.kl:130:8: note: this looks at a copy, and the device may have been used since that was read
+err| 130 |     if s & 1 == 0 {
+err|     |        ^^^^^^^^^^
+err|   = note: a write before that is lost
+err|   = help: wait for it: `wait Port.tx = 2`
+err| tests/fail/ready_check.kl:139:9: error: `Port.tx` can be written only when `!status.busy`, and klc can't tell that this has been checked here
+err| 139 |         Port.tx = 2;
+err|     |         ^^^^^^^^^^^
+err|   = note: a write before that is lost
+err|   = help: wait for it: `wait Port.tx = 2`
+err| tests/fail/ready_check.kl:150:5: error: `Port.tx` can be written only when `!status.busy`, and that check is used up
+err| 150 |     Port.tx = 2;
+err|     |     ^^^^^^^^^^^
+err| tests/fail/ready_check.kl:146:13: note: this write of `Port.tx` used it up
+err| 146 |             Port.tx = 1;
+err|     |             ^^^^^^^^^^^
+err|   = note: a write before that is lost
+err|   = help: wait for it: `wait Port.tx = 2`
+err| tests/fail/ready_check.kl:154:46: warning: `Port.rx` is read twice here, and each read has a side effect (it is `consuming`)
+err| 154 |     if !Port.status.empty && Port.rx == 1 && Port.rx == 2 {
+err|     |                                              ^^^^^^^
+err| tests/fail/ready_check.kl:154:30: note: the first read
+err| 154 |     if !Port.status.empty && Port.rx == 1 && Port.rx == 2 {
+err|     |                              ^^^^^^^
+err|   = note: read it once into a variable: `let v = Port.rx;`
+err| tests/fail/ready_check.kl:154:46: error: `Port.rx` can be read only when `!status.empty`, and that check is used up
+err| 154 |     if !Port.status.empty && Port.rx == 1 && Port.rx == 2 {
+err|     |                                              ^^^^^^^
+err| tests/fail/ready_check.kl:154:30: note: this read of `Port.rx` used it up
+err| 154 |     if !Port.status.empty && Port.rx == 1 && Port.rx == 2 {
+err|     |                              ^^^^^^^
+err|   = note: before that it gives an old value
+err|   = help: wait for it: `wait Port.rx`
+err| tests/fail/ready_check.kl:160:5: error: `Port.tx` can be written only when `!status.busy`, and klc can't tell that this has been checked here
+err| 160 |     Port.tx = 1;
+err|     |     ^^^^^^^^^^^
+err|   = note: a write before that is lost
+err|   = help: wait for it: `wait Port.tx = 1`
+err| 23 errors found
+
+== build tests/fail/ready_check_handler.kl
+status 1
+err| tests/fail/ready_check_handler.kl:23:5: error: `Port.tx` can be written only when `!status.busy`, and a handler may have changed that since the check
+err| 23 |     Port.tx = 1;
+err|    |     ^^^^^^^^^^^
+err| tests/fail/ready_check_handler.kl:22:17: note: checked here
+err| 22 |     wait until !Port.status.busy;
+err|    |                 ^^^^^^^^^^^^^^^^
+err| tests/fail/ready_check_handler.kl:16:1: note: the `every 1 ms` handler may use the device too, and can come between the check and this write
+err| 16 | every 1 ms {
+err|    | ^^^^^^^^^^
+err|   = note: a write before that is lost
+err|   = help: wait for it: `wait Port.tx = 1`
+err| tests/fail/ready_check_handler.kl:30:5: error: `Port.tx` can be written only when `!status.busy`, and a handler may have changed that since the check
+err| 30 |     Port.tx = 1;
+err|    |     ^^^^^^^^^^^
+err| tests/fail/ready_check_handler.kl:28:12: note: checked here
+err| 28 |         if Port.status.busy { return; }
+err|    |            ^^^^^^^^^^^^^^^^
+err| tests/fail/ready_check_handler.kl:16:1: note: the `every 1 ms` handler may use the device too, and can come between the check and this write
+err| 16 | every 1 ms {
+err|    | ^^^^^^^^^^
+err|   = note: a write before that is lost
+err|   = help: wait for it: `wait Port.tx = 1`
+err| tests/fail/ready_check_handler.kl:36:25: error: `Port.tx` can be written only when `!status.busy`, and what was checked may be old
+err| 36 |         if s & 1 == 0 { Port.tx = 1; }
+err|    |                         ^^^^^^^^^^^
+err| tests/fail/ready_check_handler.kl:36:12: note: this looks at a copy, and the device may have been used since that was read
+err| 36 |         if s & 1 == 0 { Port.tx = 1; }
+err|    |            ^^^^^^^^^^
+err|   = note: a write before that is lost
+err|   = help: wait for it: `wait Port.tx = 1`
+err| tests/fail/ready_check_handler.kl:42:5: error: `Port.size` can be written only when `status & 1 == 0`, and a handler may have changed that since the check
+err| 42 |     Port.size = 4;
+err|    |     ^^^^^^^^^^^^^
+err| tests/fail/ready_check_handler.kl:41:28: note: checked here
+err| 41 |     critical { wait until !Port.status.busy; }
+err|    |                            ^^^^^^^^^^^^^^^^
+err| tests/fail/ready_check_handler.kl:16:1: note: the `every 1 ms` handler may use the device too, and can come between the check and this write
+err| 16 | every 1 ms {
+err|    | ^^^^^^^^^^
+err|   = note: a write before that spoils what the device is doing
+err|   = help: wait for it: `wait Port.size = 4`
+err| tests/fail/ready_check_handler.kl:72:5: error: `Port.tx` can be written only when `!status.busy`, and klc can't tell that this has been checked here
+err| 72 |     Port.tx = 1;
+err|    |     ^^^^^^^^^^^
+err|   = note: a write before that is lost
+err|   = help: wait for it: `wait Port.tx = 1`
+err| 5 errors found
+
+== build tests/fail/ready_check_ways.kl
+status 1
+err| tests/fail/ready_check_ways.kl:46:5: error: `Port.tx` can be written only when `!status.busy`, and that check is used up
+err| 46 |     Port.tx = 1;
+err|    |     ^^^^^^^^^^^
+err| tests/fail/ready_check_ways.kl:42:27: note: a value is dropped here, and its `drop` may use it up
+err| 42 |             Some(_b) => { break; }
+err|    |                           ^^^^^
+err|   = note: a write before that is lost
+err|   = help: wait for it: `wait Port.tx = 1`
+err| tests/fail/ready_check_ways.kl:56:5: error: `Port.tx` can be written only when `!status.busy`, and that check is used up
+err| 56 |     Port.tx = 1;
+err|    |     ^^^^^^^^^^^
+err| tests/fail/ready_check_ways.kl:53:13: note: a value is dropped here, and its `drop` may use it up
+err| 53 |             break;
+err|    |             ^^^^^
+err|   = note: a write before that is lost
+err|   = help: wait for it: `wait Port.tx = 1`
+err| tests/fail/ready_check_ways.kl:71:5: error: `Port.tx` can be written only when `!status.busy`, and that check is used up
+err| 71 |     Port.tx = 1;
+err|    |     ^^^^^^^^^^^
+err| tests/fail/ready_check_ways.kl:66:31: note: a value is dropped here, and its `drop` may use it up
+err| 66 |                 Some(_b) => { continue 'o; }
+err|    |                               ^^^^^^^^^^^
+err|   = note: a write before that is lost
+err|   = help: wait for it: `wait Port.tx = 1`
+err| tests/fail/ready_check_ways.kl:77:9: error: `Port.tx` can be written only when `!status.busy`, and that check is used up
+err| 77 |         Port.tx = 1;
+err|    |         ^^^^^^^^^^^
+err| tests/fail/ready_check_ways.kl:80:9: note: a value is dropped here, and its `drop` may use it up
+err| 80 |         return;
+err|    |         ^^^^^^
+err|   = note: a write before that is lost
+err|   = help: wait for it: `wait Port.tx = 1`
+err| tests/fail/ready_check_ways.kl:92:5: error: `Port.tx` can be written only when `!status.busy`, and that check is used up
+err| 92 |     Port.tx = 1;
+err|    |     ^^^^^^^^^^^
+err| tests/fail/ready_check_ways.kl:89:18: note: a value is dropped here, and its `drop` may use it up
+err| 89 |             _ => {}
+err|    |                  ^^
+err|   = note: a write before that is lost
+err|   = help: wait for it: `wait Port.tx = 1`
+err| tests/fail/ready_check_ways.kl:106:5: error: `Port.tx` can be written only when `!status.busy`, and that check is used up
+err| 106 |     Port.tx = 1;
+err|     |     ^^^^^^^^^^^
+err| tests/fail/ready_check_ways.kl:100:24: note: a value is dropped here, and its `drop` may use it up
+err| 100 |                 1 => { break 'o; }
+err|     |                        ^^^^^^^^
+err|   = note: a write before that is lost
+err|   = help: wait for it: `wait Port.tx = 1`
+err| tests/fail/ready_check_ways.kl:124:5: error: `Port.tx` can be written only when `!status.busy`, and klc can't tell that this has been checked here
+err| 124 |     Port.tx = 1;
+err|     |     ^^^^^^^^^^^
+err|   = note: a write before that is lost
+err|   = help: wait for it: `wait Port.tx = 1`
+err| tests/fail/ready_check_ways.kl:138:5: error: `Port.tx` can be written only when `!status.busy`, and that check is used up
+err| 138 |     Port.tx = 1;
+err|     |     ^^^^^^^^^^^
+err| tests/fail/ready_check_ways.kl:137:5: note: this call of `call` may use it up
+err| 137 |     call(&OPS);
+err|     |     ^^^^^^^^^^
+err|   = note: a write before that is lost
+err|   = help: wait for it: `wait Port.tx = 1`
+err| tests/fail/ready_check_ways.kl:141:5: error: `Port.tx` can be written only when `!status.busy`, and that check is used up
+err| 141 |     Port.tx = 1;
+err|     |     ^^^^^^^^^^^
+err| tests/fail/ready_check_ways.kl:140:5: note: this call of `Ops::go` may use it up
+err| 140 |     OPS.go();
+err|     |     ^^^^^^^^
+err|   = note: a write before that is lost
+err|   = help: wait for it: `wait Port.tx = 1`
+err| tests/fail/ready_check_ways.kl:146:5: error: `Port.tx` can be written only when `!status.busy`, and that check is used up
+err| 146 |     Port.tx = 1;
+err|     |     ^^^^^^^^^^^
+err| tests/fail/ready_check_ways.kl:144:9: note: this call of `call` may use it up
+err| 144 |         call(o);
+err|     |         ^^^^^^^
+err|   = note: a write before that is lost
+err|   = help: wait for it: `wait Port.tx = 1`
+err| tests/fail/ready_check_ways.kl:153:5: error: `Port.tx` can be written only when `!status.busy`, and that check is used up
+err| 153 |     Port.tx = 1;
+err|     |     ^^^^^^^^^^^
+err| tests/fail/ready_check_ways.kl:152:5: note: this write of `Raw.tx` used it up
+err| 152 |     Raw.tx = 1;
+err|     |     ^^^^^^^^^^
+err|   = note: a write before that is lost
+err|   = help: wait for it: `wait Port.tx = 1`
+err| tests/fail/ready_check_ways.kl:160:9: error: `Port.tx` can be written only when `!status.busy`, and klc can't tell that this has been checked here
+err| 160 |         Port.tx = 1;
+err|     |         ^^^^^^^^^^^
+err|   = note: a write before that is lost
+err|   = help: wait for it: `wait Port.tx = 1`
+err| tests/fail/ready_check_ways.kl:165:9: error: `Port.tx` can be written only when `!status.busy`, and what was checked may be old
+err| 165 |         Port.tx = 1;
+err|     |         ^^^^^^^^^^^
+err| tests/fail/ready_check_ways.kl:164:8: note: this looks at a copy, and the device may have been used since that was read
+err| 164 |     if free {
+err|     |        ^^^^
+err|   = note: a write before that is lost
+err|   = help: wait for it: `wait Port.tx = 1`
+err| tests/fail/ready_check_ways.kl:168:19: error: `Port.tx` can be written only when `!status.busy`, and that check is used up
+err| 168 |         true => { Port.tx = 1; }
+err|     |                   ^^^^^^^^^^^
+err| tests/fail/ready_check_ways.kl:165:9: note: this write of `Port.tx` used it up
+err| 165 |         Port.tx = 1;
+err|     |         ^^^^^^^^^^^
+err|   = note: a write before that is lost
+err|   = help: wait for it: `wait Port.tx = 1`
+err| tests/fail/ready_check_ways.kl:173:16: error: `Port.tx` can be written only when `!status.busy`, and that check is used up
+err| 173 |         _ => { Port.tx = 1; }
+err|     |                ^^^^^^^^^^^
+err| tests/fail/ready_check_ways.kl:168:19: note: this write of `Port.tx` used it up
+err| 168 |         true => { Port.tx = 1; }
+err|     |                   ^^^^^^^^^^^
+err|   = note: a write before that is lost
+err|   = help: wait for it: `wait Port.tx = 1`
+err| tests/fail/ready_check_ways.kl:176:20: error: `Port.go` can be written only when `status.level == 2`, and klc can't tell that this has been checked here
+err| 176 |         1 | 2 => { Port.go = 1; }
+err|     |                    ^^^^^^^^^^^
+err|   = note: a write before that is lost
+err|   = help: wait for it: `wait Port.go = 1`
+err| tests/fail/ready_check_ways.kl:180:9: error: `Port.tx` can be written only when `!status.busy`, and that check is used up
+err| 180 |         Port.tx = 1;
+err|     |         ^^^^^^^^^^^
+err| tests/fail/ready_check_ways.kl:168:19: note: this write of `Port.tx` used it up
+err| 168 |         true => { Port.tx = 1; }
+err|     |                   ^^^^^^^^^^^
+err|   = note: a write before that is lost
+err|   = help: wait for it: `wait Port.tx = 1`
+err| tests/fail/ready_check_ways.kl:183:9: error: `Port.tx` can be written only when `!status.busy`, and that check is used up
+err| 183 |         Port.tx = 1;
+err|     |         ^^^^^^^^^^^
+err| tests/fail/ready_check_ways.kl:180:9: note: this write of `Port.tx` used it up
+err| 180 |         Port.tx = 1;
+err|     |         ^^^^^^^^^^^
+err|   = note: a write before that is lost
+err|   = help: wait for it: `wait Port.tx = 1`
+err| tests/fail/ready_check_ways.kl:192:9: error: `Port.tx` can be written only when `!status.busy`, and what was checked may be old
+err| 192 |         Port.tx = 1;
+err|     |         ^^^^^^^^^^^
+err| tests/fail/ready_check_ways.kl:191:8: note: this looks at a copy, and the device may have been used since that was read
+err| 191 |     if s & 1 == 0 && { s = Port.status; true } {
+err|     |        ^^^^^^^^^^
+err|   = note: a write before that is lost
+err|   = help: wait for it: `wait Port.tx = 1`
+err| tests/fail/ready_check_ways.kl:198:9: error: `Port.tx` can be written only when `!status.busy`, and what was checked may be old
+err| 198 |         Port.tx = 1;
+err|     |         ^^^^^^^^^^^
+err| tests/fail/ready_check_ways.kl:196:13: note: this looks at a copy, and the device may have been used since that was read
+err| 196 |     let f = ok && { ok = !Port.status.busy; true };
+err|     |             ^^
+err|   = note: a write before that is lost
+err|   = help: wait for it: `wait Port.tx = 1`
+err| tests/fail/ready_check_ways.kl:201:9: error: `Port.tx` can be written only when `!status.busy`, and that check is used up
+err| 201 |         Port.tx = 1;
+err|     |         ^^^^^^^^^^^
+err| tests/fail/ready_check_ways.kl:198:9: note: this write of `Port.tx` used it up
+err| 198 |         Port.tx = 1;
+err|     |         ^^^^^^^^^^^
+err|   = note: a write before that is lost
+err|   = help: wait for it: `wait Port.tx = 1`
+err| 21 errors found
+
+== build tests/fail/ready_rule_order.kl
+status 1
+err| tests/fail/ready_rule_order.kl:4:48: error: a register's attributes come before its `when` rule
+err| 4 |     reg data   : R u8 @ 0x08 when !status.busy consuming;
+err|   |                                                ^^^^^^^^^
+err|   = note: for example `reg data : R u8 @ 0x08 consuming when !status.empty;`
+err| 1 error found
+
+== build tests/fail/ready_rules.kl
+status 1
+err| tests/fail/ready_rules.kl:7:30: error: device `Port` has no register `busy`
+err| 7 |     reg a : W u8 @ 0x20 when busy;
+err|   |                              ^^^^
+err|   = note: a `when` rule tests this device's registers: status, pop, cmd, bits, a, b, c, d, e, f, g, h, i, j, k, l, m, n, o, p, q, r
+err| tests/fail/ready_rules.kl:8:30: error: a `when` rule is made of tests of the device's own registers
+err| 8 |     reg b : W u8 @ 0x28 when Port.status.busy;
+err|   |                              ^^^^^^^^^^^^^^^^
+err|   = note: a test is a one-bit field (`status.ready`, `!status.busy`), `REG == NUMBER`, `REG.FIELD == NUMBER` or `REG & MASK == NUMBER`; `&&` and `||` join them
+err| tests/fail/ready_rules.kl:9:30: error: `status.level` isn't a one-bit field
+err| 9 |     reg c : W u8 @ 0x30 when status.level;
+err|   |                              ^^^^^^^^^^^^
+err|   = note: say what its value must be: `status.level == NUMBER`
+err| tests/fail/ready_rules.kl:10:31: error: `status` isn't a one-bit field
+err| 10 |     reg d : W u8 @ 0x38 when !status;
+err|    |                               ^^^^^^
+err|   = note: say what its value must be: `status == NUMBER`
+err| tests/fail/ready_rules.kl:11:46: error: this can never be true: 4 doesn't fit
+err| 11 |     reg e : W u8 @ 0x40 when status.level == 4;
+err|    |                                              ^
+err| tests/fail/ready_rules.kl:12:30: error: the mask must have bits of the 8-bit register set, and no others
+err| 12 |     reg f : W u8 @ 0x48 when status & 0x100 == 0;
+err|    |                              ^^^^^^^^^^^^^^
+err| tests/fail/ready_rules.kl:13:44: error: this can never be true: 2 has bits that aren't in the mask
+err| 13 |     reg g : W u8 @ 0x50 when status & 4 == 2;
+err|    |                                            ^
+err| tests/fail/ready_rules.kl:14:30: error: a `when` rule says what the bits are, so `!=` is only for one bit: `REG & BIT != 0`
+err| 14 |     reg h : W u8 @ 0x58 when status & 3 != 0;
+err|    |                              ^^^^^^^^^^^^^^^
+err|   = note: write `== NUMBER`, or join tests with `||`
+err| tests/fail/ready_rules.kl:15:30: error: a `when` rule says what the bits are, so `!=` is only for one bit: `REG & BIT != 0`
+err| 15 |     reg i : W u8 @ 0x60 when status != 1;
+err|    |                              ^^^^^^^^^^^
+err|   = note: write `== NUMBER`, or join tests with `||`
+err| tests/fail/ready_rules.kl:16:30: error: a `when` rule can't test `Port.pop`: reading it has a side effect (`consuming`)
+err| 16 |     reg j : W u8 @ 0x68 when pop == 0;
+err|    |                              ^^^
+err| tests/fail/ready_rules.kl:17:30: error: a `when` rule can't test `Port.cmd`: it can't be read
+err| 17 |     reg k : W u8 @ 0x70 when cmd == 0 && other.busy;
+err|    |                              ^^^
+err| tests/fail/ready_rules.kl:17:42: error: device `Port` has no register `other`
+err| 17 |     reg k : W u8 @ 0x70 when cmd == 0 && other.busy;
+err|    |                                          ^^^^^
+err|   = note: a `when` rule tests this device's registers: status, pop, cmd, bits, a, b, c, d, e, f, g, h, i, j, k, l, m, n, o, p, q, r
+err| tests/fail/ready_rules.kl:18:30: error: a `when` rule is made of tests of the device's own registers
+err| 18 |     reg l : W u8 @ 0x78 when status > 1;
+err|    |                              ^^^^^^^^^^
+err|   = note: a test is a one-bit field (`status.ready`, `!status.busy`), `REG == NUMBER`, `REG.FIELD == NUMBER` or `REG & MASK == NUMBER`; `&&` and `||` join them
+err| tests/fail/ready_rules.kl:19:30: error: a `trigger` register can't have a `when` rule
+err| 19 |     reg m : W @ 0x80 trigger when !status.busy;
+err|    |                              ^^^^^^^^^^^^^^^^^
+err|   = note: wait before the trigger: `wait until COND; Port.m.trigger();`
+err| tests/fail/ready_rules.kl:20:43: error: `keeps` is for writes, and `Port.n` is read-only
+err| 20 |     reg n : R u8 @ 0x88 when !status.busy keeps;
+err|    |                                           ^^^^^
+err|   = note: it says that a write needs the condition but doesn't end it
+err| tests/fail/ready_rules.kl:21:30: error: `Port.bits` has no value type, so it can't be compared as a whole
+err| 21 |     reg o : W u8 @ 0x90 when bits == 1;
+err|    |                              ^^^^
+err|   = note: test one of its fields
+err| tests/fail/ready_rules.kl:22:40: error: a `when` rule compares with a number
+err| 22 |     reg p : W u8 @ 0x98 when status == LIMIT;
+err|    |                                        ^^^^^
+err|   = note: write the integer itself: it is part of the register's declaration
+err| tests/fail/ready_rules.kl:23:37: error: register `Port.status` has no field `ready`
+err| 23 |     reg q : W u8 @ 0xA0 when status.ready;
+err|    |                                     ^^^^^
+err| tests/fail/ready_rules.kl:24:30: error: a `when` rule is made of tests of the device's own registers
+err| 24 |     reg r : W u8 @ 0xA8 when true;
+err|    |                              ^^^^
+err|   = note: a test is a one-bit field (`status.ready`, `!status.busy`), `REG == NUMBER`, `REG.FIELD == NUMBER` or `REG & MASK == NUMBER`; `&&` and `||` join them
+err| 19 errors found
+
+== build tests/fail/ready_wait.kl
+status 1
+err| tests/fail/ready_wait.kl:10:18: error: `Port.plain` has no `when` rule, so there is nothing to wait for
+err| 10 |     let a = wait Port.plain;
+err|    |                  ^^^^^^^^^^
+err|   = note: a rule in the register's declaration says when it is ready: `reg data : R u8 @ 0x08 when !status.empty;`
+err|   = note: `wait until COND;` waits for a condition, and `wait change Port.plain` for a new value
+err| tests/fail/ready_wait.kl:11:10: error: `Port.plain` has no `when` rule, so there is nothing to wait for
+err| 11 |     wait Port.plain = 1;
+err|    |          ^^^^^^^^^^
+err|   = note: a rule in the register's declaration says when it is ready: `reg data : R u8 @ 0x08 when !status.empty;`
+err|   = note: `wait until COND;` waits for a condition
+err| tests/fail/ready_wait.kl:12:18: error: the `when` rule of `Port.data` says when it may be written, not read
+err| 12 |     let b = wait Port.data;
+err|    |                  ^^^^^^^^^
+err|   = note: `wait Port.data = VALUE;` waits and writes
+err| tests/fail/ready_wait.kl:13:10: error: `Port.got` is read-only, so `Port.got` can't be written
+err| 13 |     wait Port.got = 1;
+err|    |          ^^^^^^^^
+err| tests/fail/ready_wait.kl:14:5: error: `wait` goes with a plain write, not with `+=`
+err| 14 |     wait Port.data += 1;
+err|    |     ^^^^^^^^^^^^^^^^^^^
+err|   = note: write the whole value: `wait Port.data = VALUE;`
+err| tests/fail/ready_wait.kl:15:27: error: a write can't be given up: `within` is for a wait that gives a value
+err| 15 |     wait Port.data within 5 ms = 1;
+err|    |                           ^
+err|   = note: `wait Port.data = VALUE;` waits as long as it takes
+err| tests/fail/ready_wait.kl:16:22: error: literal 70000 is out of range for u16 (0..=65535)
+err| 16 |     wait Port.data = 70000;
+err|    |                      ^^^^^
+err| tests/fail/ready_wait.kl:17:23: error: device `Port` has no register `none`
+err| 17 |     let c = wait Port.none;
+err|    |                       ^^^^
+err|   = note: its registers are: status, data, got, plain
+err| tests/fail/ready_wait.kl:18:28: error: register `Port.data` has no field `low`
+err| 18 |     let d = wait Port.data.low;
+err|    |                            ^^^
+err|   = note: `Port.data` has no fields
+err| tests/fail/ready_wait.kl:19:19: error: mismatched types: expected bool, found u8
+err| 19 |     let e: bool = wait Port.got;
+err|    |                   ^^^^^^^^^^^^^
+err| tests/fail/ready_wait.kl:20:34: error: the timeout must be an integer, found bool
+err| 20 |     let f = wait Port.got within true ms;
+err|    |                                  ^^^^
+err| tests/fail/ready_wait.kl:21:46: error: mismatched types: the `else` block gives str, but `Port.got` is u8 (give a u8 or nothing)
+err| 21 |     let g = wait Port.got within 5 ms else { "none" };
+err|    |                                              ^^^^^^
+err| tests/fail/ready_wait.kl:22:18: error: `Port` is a device, not a value; use one of its registers (`Port.status`)
+err| 22 |     let h = wait Port;
+err|    |                  ^^^^
+err| tests/fail/ready_wait.kl:23:5: error: `wait` goes with a plain write, not with `+=`
+err| 23 |     wait Port.got += 1;
+err|    |     ^^^^^^^^^^^^^^^^^^
+err|   = note: write the whole value: `wait Port.got = VALUE;`
+err| 14 errors found
+
+== build tests/fail/ready_wait_linux.kl
+status 1
+err| tests/fail/ready_wait_linux.kl:8:10: error: `Port.status` (0xF0A00000) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 8 |     wait Port.data = 1;
+err|   |          ^^^^^^^^^
+err|   = note: the whitelisted registers are: Port.data
+err|   = note: a bare-metal program (`--target klausscpu-none`) can use every register
+err|   = note: the `when` rule of `Port.data` reads `Port.status`
+err| 1 error found
 
 == build tests/fail/recovery_fn_types.kl
 status 1
@@ -26254,6 +26789,54 @@ err| 19 |     ring[count % 4] = 1;
 err|    |     ^^^^^^^^^^^^^^^
 err|   = help: do the work inside `critical { ... }`, or copy the value into a local
 err| 8 errors found
+
+== build tests/fail/shared_by_constant.kl
+status 1
+err| tests/fail/shared_by_constant.kl:19:5: error: `a += 1` can lose an update: the `every` handler writes `a` too
+err| 19 |     a += 1;
+err|    |     ^^^^^^
+err| tests/fail/shared_by_constant.kl:44:5: note: the handler writes it here
+err| 44 |     a += 1;
+err|    |     ^
+err|   = note: it is a read, a change and a write, and the handler can run in between
+err| tests/fail/shared_by_constant.kl:51:11: note: `add_a` is given as a value here, so klc can't tell where it is called: it may be outside `critical`
+err| 51 |     call(&BY_ADDRESS);
+err|    |           ^^^^^^^^^^
+err|   = help: use the atomic operation: `a.fetch_add(1);`
+err| tests/fail/shared_by_constant.kl:23:5: error: `b += 1` can lose an update: the `every` handler writes `b` too
+err| 23 |     b += 1;
+err|    |     ^^^^^^
+err| tests/fail/shared_by_constant.kl:45:5: note: the handler writes it here
+err| 45 |     b += 1;
+err|    |     ^
+err|   = note: it is a read, a change and a write, and the handler can run in between
+err| tests/fail/shared_by_constant.kl:52:5: note: `add_b` is given as a value here, so klc can't tell where it is called: it may be outside `critical`
+err| 52 |     BY_METHOD.go();
+err|    |     ^^^^^^^^^
+err|   = help: use the atomic operation: `b.fetch_add(1);`
+err| tests/fail/shared_by_constant.kl:27:5: error: `c += 1` can lose an update: the `every` handler writes `c` too
+err| 27 |     c += 1;
+err|    |     ^^^^^^
+err| tests/fail/shared_by_constant.kl:46:5: note: the handler writes it here
+err| 46 |     c += 1;
+err|    |     ^
+err|   = note: it is a read, a change and a write, and the handler can run in between
+err| tests/fail/shared_by_constant.kl:53:14: note: `add_c` is given as a value here, so klc can't tell where it is called: it may be outside `critical`
+err| 53 |     for o in TABLE.iter() {
+err|    |              ^^^^^
+err|   = help: use the atomic operation: `c.fetch_add(1);`
+err| tests/fail/shared_by_constant.kl:56:5: error: `d += 1` can lose an update: the `every` handler may write `d` too
+err| 56 |     d += 1;
+err|    |     ^^^^^^
+err| tests/fail/shared_by_constant.kl:31:5: note: the handler may write it here
+err| 31 |     d += 1;
+err|    |     ^
+err| tests/fail/shared_by_constant.kl:47:11: note: `add_d` may be called from the `every` handler here
+err| 47 |     call(&IN_HANDLER);
+err|    |           ^^^^^^^^^^
+err|   = note: it is a read, a change and a write, and the handler can run in between
+err|   = help: use the atomic operation: `d.fetch_add(1);`
+err| 4 errors found
 
 == build tests/fail/shared_errors.kl
 status 1
@@ -29774,20 +30357,20 @@ err| 1 error found
 
 == build tests/fail/uart_linux.kl
 status 1
-err| tests/fail/uart_linux.kl:10:5: error: `uart.puts` is for bare metal only: it uses `Uart.status` (0xF0010010), which Linux doesn't allow a program
+err| tests/fail/uart_linux.kl:10:5: error: `uart.puts` is for bare metal only: it uses `Uart.tx_data` (0xF0010000), which Linux doesn't allow a program
 err| 10 |     uart.puts("hello\n");
 err|    |     ^^^^^^^^^
-err| lib/uart.kl:22:17: note: module `uart` uses `Uart.status` here
-err| 22 |     wait until !Uart.status.tx_busy;
-err|    |                 ^^^^^^^^^^^^^^^^^^^
+err| lib/uart.kl:23:10: note: module `uart` uses `Uart.tx_data` here
+err| 23 |     wait Uart.tx_data = b;
+err|    |          ^^^^^^^^^^^^
 err|   = note: a klausscpu-linux program may use only the registers /dev/klausscpu-mmio whitelists: Rgb.led1, Rgb.led2, Seg7.low, Seg7.high, Seg7.all, Seg7.blank, Seg7.raw, Seg7.mode, Board.leds, Board.switches, Timer.count, Timer.clock_ms, Timer.cpu_features
 err|   = help: build for bare metal (`--target klausscpu-none`)
-err| tests/fail/uart_linux.kl:12:25: error: `uart.getc` is for bare metal only: it uses `Uart.status` (0xF0010010), which Linux doesn't allow a program
+err| tests/fail/uart_linux.kl:12:25: error: `uart.getc` is for bare metal only: it uses `Uart.rx_data` (0xF0010008), which Linux doesn't allow a program
 err| 12 |     let f: fn() -> u8 = uart.getc;
 err|    |                         ^^^^^^^^^
-err| lib/uart.kl:48:17: note: module `uart` uses `Uart.status` here
-err| 48 |     wait until !Uart.status.rx_empty;
-err|    |                 ^^^^^^^^^^^^^^^^^^^^
+err| lib/uart.kl:48:10: note: module `uart` uses `Uart.rx_data` here
+err| 48 |     wait Uart.rx_data
+err|    |          ^^^^^^^^^^^^
 err|   = help: build for bare metal (`--target klausscpu-none`)
 err| 2 errors found
 

@@ -356,7 +356,7 @@ sh5| t_outlives []
 
 == unit libregions.tests/libraries_need_no_region.5.kl
 status 0
-dump D 1242 1484a4999e86ebbc
+dump D 1243 a0ef9e049105bfea
 hir| marks lt2u structs [] enums [] j_lazy [] promoted []
 hir| fn 0 "main" params [] ret () span 13-17 end 21-22 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
 hir|   inst - sym - param_drops []

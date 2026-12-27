@@ -27,6 +27,10 @@ unchanged
 klc lint: tests/hw/fields.kl: fixed 1 (needless_var 1)
 run as stored
 
+== lintrun tests/hw/irq_random.kl
+klc lint: tests/hw/irq_random.kl: fixed 1 (unused_import 1)
+run as stored
+
 == lintrun tests/hw/lint_klc_warnings_hw.kl
 unchanged
 
@@ -58,10 +62,23 @@ run as stored
 == lintrun tests/hw/readback.kl
 unchanged
 
+== lintrun tests/hw/ready_check.kl
+unchanged
+
+== lintrun tests/hw/ready_check_forms.kl
+klc lint: tests/hw/ready_check_forms.kl: fixed 3 (bool_compare 1, match_bool 2)
+run as stored
+
+== lintrun tests/hw/ready_wait.kl
+unchanged
+
 == lintrun tests/hw/shadowed.kl
 unchanged
 
 == lintrun tests/hw/switch_watch.kl
+unchanged
+
+== lintrun tests/hw/wait_both.kl
 unchanged
 
 == lintrun tests/hw/wait_change.kl
@@ -93,6 +110,9 @@ klc lint: tests/hw/wait_change_precedence.kl: fixed 1 (bool_compare 1)
 run as stored
 
 == lintrun tests/hw/wait_names.kl
+unchanged
+
+== lintrun tests/hw/wait_no_timeout.kl
 unchanged
 
 == lintrun tests/hw/wait_option.kl

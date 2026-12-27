@@ -478,6 +478,10 @@ out| only the program changes it, no handler can run to do so and the wait never
 out| `within T ms else { ... }`, or wait outside.
 out|
 out|     let v = critical { wait change Board.leds from 0 };
+out|
+out| Also `wait` for a `consuming` register, one that gives what someone sends, such as
+out| `wait Uart.rx_data`: until it comes no handler runs. Add `within T ms`, or test that it is
+out| ready and read it only then.
 
 == lint-cli --explain while_true
 status 0
@@ -691,7 +695,7 @@ out| large_closure_copy          perf         warn       klc: a closure holding 
 out| noop_drop                   clarity      warn       klc: `drop` or `forget` of a value that owns nothing
 out| overlapping_range_endpoints correctness  warn       klc: two range patterns that share an endpoint
 out| recursive_fmt               correctness  warn       klc: a `fmt` that prints `self` the same way, calling itself
-out| wait_without_timeout        correctness  warn       klc: `wait change` with no timeout while interrupts are off
+out| wait_without_timeout        correctness  warn       klc: `wait change`, or `wait` for something to arrive, with no timeout while interrupts are off
 out| consuming_read_twice        correctness  warn       klc: a `consuming` register read twice in one statement
 out| useless_critical            clarity      warn       klc: `critical` in a handler, where interrupts are off already
 

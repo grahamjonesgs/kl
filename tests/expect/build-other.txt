@@ -1,69 +1,73 @@
 # Expected results (build-other): klk/tools/expect.py writes this file (--update) and checks
 # it; SELF_HOSTING_PLAN.md §70 and tests/expect/README say what each record holds.
 
-== build README.md/readme_1020.kl x86_64-linux
+== build README.md/readme_1007.kl klausscpu-none
 status 0
-ir eb60baef7a279390
+ir 3deea81ed0fde41d
 
-== build README.md/readme_1241.kl x86_64-linux
+== build README.md/readme_1035.kl x86_64-linux
 status 0
-ir 778590e3c2f83916
+ir 8ba145c1349df1ca
 
-== build README.md/readme_1862.kl x86_64-linux
+== build README.md/readme_1256.kl x86_64-linux
 status 0
-ir 57063652c4ad311b
+ir b79c7af8f8d30dca
 
-== build README.md/readme_1941.kl x86_64-linux
+== build README.md/readme_1877.kl x86_64-linux
 status 0
-ir 3b4ad2a56ee74a26
+ir 32ec56a17536ea95
 
-== build README.md/readme_2020.kl x86_64-linux
+== build README.md/readme_1956.kl x86_64-linux
 status 0
-ir 76b706811dfebcb8
+ir 169e97e94afbdac6
 
-== build README.md/readme_2099.kl x86_64-linux
+== build README.md/readme_2035.kl x86_64-linux
 status 0
-ir 6d26ad8bae0bb63b
+ir ebd29212537f14ca
 
-== build README.md/readme_2169.kl klausscpu-none
+== build README.md/readme_2114.kl x86_64-linux
 status 0
-ir 6e1707ab4834c72f
+ir 80e0f3b9e0f38ccb
 
-== build README.md/readme_2251.kl x86_64-linux
+== build README.md/readme_2184.kl klausscpu-none
 status 0
-ir 3733385f6d8ad074
+ir 7343a080019d70a7
 
-== build README.md/readme_2314.kl x86_64-linux
+== build README.md/readme_2266.kl x86_64-linux
 status 0
-ir 00b2b15bd0af15ca
+ir 2c58c52a23d05c02
 
-== build README.md/readme_2363.kl x86_64-linux
+== build README.md/readme_2329.kl x86_64-linux
 status 0
-ir 8f81f021fc5fa3ac
+ir 713761bf05b902da
 
-== build README.md/readme_2410.kl x86_64-linux
+== build README.md/readme_2378.kl x86_64-linux
 status 0
-ir 26bf8e332655d139
+ir 339e76c2d29b08a4
 
-== build README.md/readme_2467.kl x86_64-linux
+== build README.md/readme_2425.kl x86_64-linux
 status 0
-ir 378c553d8ed64d34
+ir 2ec92c9677025ec5
 
-== build README.md/readme_2655.kl x86_64-linux
+== build README.md/readme_2482.kl x86_64-linux
 status 0
-ir 2d41e0c0a08939ea
+ir 16df534c13cdc0d8
 
-== build README.md/readme_2735.kl x86_64-linux
+== build README.md/readme_2670.kl x86_64-linux
 status 0
-ir 6228bc80e1f1fe06
+ir 99529b2c9485df1b
 
-== build README.md/readme_2870.kl x86_64-linux
+== build README.md/readme_2750.kl x86_64-linux
 status 0
-ir 619b39f7ce178ff6
+ir 40fd7fc877169547
 
-== build README.md/readme_2971.kl x86_64-linux
+== build README.md/readme_2885.kl x86_64-linux
 status 0
-ir 246953817113b191
+ir 14bc8498f6dce49a
+
+== build README.md/readme_2986.kl x86_64-linux
+status 0
+ir b51a4ba857a3ab49
 
 == build README.md/readme_590.kl x86_64-linux
 status 0
@@ -72,10 +76,6 @@ ir 18f5ffc5467e1d78
 == build README.md/readme_74.kl x86_64-linux
 status 0
 ir b250d8ae752fd2b8
-
-== build README.md/readme_992.kl klausscpu-none
-status 0
-ir 1ef31e88f268f37f
 
 == build klk/tools/stage-edge/chain16384.kl x86_64-linux
 status 0
@@ -1888,12 +1888,18 @@ status 0
 == build lib/random.kl test x86_64-linux --checked
 status 1
 err| klc: {tmp}/catch-clang.sh failed (exit status: 1)
-ir 94667dd856cee54f
+ir de5e2551f74fd351
 
 == build lib/random.kl test x86_64-linux -g
 status 1
 err| klc: {tmp}/catch-clang.sh failed (exit status: 1)
-ir 1090c78026138b13
+ir 1a57ab4bfb6e0bee
+
+== build lib/ready.kl test x86_64-linux --checked
+status 0
+
+== build lib/ready.kl test x86_64-linux -g
+status 0
 
 == build lib/slice.kl test x86_64-linux --checked
 status 0
@@ -3737,6 +3743,78 @@ err|    |             ^^^^^^^^^
 err|   = note: a struct literal gives every field, so only module `geo` can write one
 err|   = help: if other modules should make one, add `pub` in tests/lsp/private_fields_types/geo.kl before `inst`, `nested`, `pair`, `choice`, `maybe`, `call`
 err| 13 errors found
+
+== build tests/lsp/ready.kl klausscpu-linux
+status 1
+err| tests/lsp/ready.kl:11:10: error: `Port.tx` (0xF0A00000) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 11 |     wait Port.tx = 65;
+err|    |          ^^^^^^^
+err|   = note: no register of this program's devices is marked `linux`
+err|   = note: a bare-metal program (`--target klausscpu-none`) can use every register
+err| tests/lsp/ready.kl:12:18: error: `Port.rx` (0xF0A00008) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 12 |     let c = wait Port.rx within 5 ms else { 0 };
+err|    |                  ^^^^^^^
+err| tests/lsp/ready.kl:13:10: error: `Port.size` (0xF0A00010) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 13 |     wait Port.size = c as u16;
+err|    |          ^^^^^^^^^
+err| tests/lsp/ready.kl:14:17: error: `Port.status` (0xF0A00020) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 14 |     wait until !Port.status.busy;
+err|    |                 ^^^^^^^^^^^^^^^^
+err| 4 errors found
+
+== build tests/lsp/ready.kl klausscpu-none
+status 0
+ir 9da3e4bcb2027ae1
+
+== build tests/lsp/ready.kl x86_64-linux
+status 0
+ir 941cc86b4c437d27
+
+== build tests/lsp/ready_check.kl klausscpu-linux
+status 1
+err| tests/lsp/ready_check.kl:9:5: error: `Port.tx` (0xF0A00000) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 9 |     Port.tx = 1;
+err|   |     ^^^^^^^
+err|   = note: no register of this program's devices is marked `linux`
+err|   = note: a bare-metal program (`--target klausscpu-none`) can use every register
+err| tests/lsp/ready_check.kl:10:13: error: `Port.rx` (0xF0A00008) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 10 |     let c = Port.rx + 1;
+err|    |             ^^^^^^^
+err| tests/lsp/ready_check.kl:11:5: error: `Port.tx` (0xF0A00000) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 11 |     Port.tx.unchecked(c);
+err|    |     ^^^^^^^
+err| tests/lsp/ready_check.kl:12:11: error: `Port.rx` (0xF0A00008) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 12 |     print(Port.rx.unchecked());
+err|    |           ^^^^^^^
+err| 4 errors found
+
+== build tests/lsp/ready_check.kl klausscpu-none
+status 1
+err| tests/lsp/ready_check.kl:9:5: error: `Port.tx` can be written only when `!status.busy`, and klc can't tell that this has been checked here
+err| 9 |     Port.tx = 1;
+err|   |     ^^^^^^^^^^^
+err|   = note: a write before that is lost
+err|   = help: wait for it: `wait Port.tx = 1`
+err| tests/lsp/ready_check.kl:10:13: error: `Port.rx` can be read only when `!status.empty`, and klc can't tell that this has been checked here
+err| 10 |     let c = Port.rx + 1;
+err|    |             ^^^^^^^
+err|   = note: before that it gives an old value
+err|   = help: wait for it: `wait Port.rx`
+err| 2 errors found
+
+== build tests/lsp/ready_check.kl x86_64-linux
+status 1
+err| tests/lsp/ready_check.kl:9:5: error: `Port.tx` can be written only when `!status.busy`, and klc can't tell that this has been checked here
+err| 9 |     Port.tx = 1;
+err|   |     ^^^^^^^^^^^
+err|   = note: a write before that is lost
+err|   = help: wait for it: `wait Port.tx = 1`
+err| tests/lsp/ready_check.kl:10:13: error: `Port.rx` can be read only when `!status.empty`, and klc can't tell that this has been checked here
+err| 10 |     let c = Port.rx + 1;
+err|    |             ^^^^^^^
+err|   = note: before that it gives an old value
+err|   = help: wait for it: `wait Port.rx`
+err| 2 errors found
 
 == build tests/lsp/rename/main.kl klausscpu-linux
 status 0

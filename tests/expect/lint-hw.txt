@@ -48,55 +48,55 @@ status 0
 == lint tests/hw/consuming_no_warning.kl
 status 0
 err| tests/hw/consuming_no_warning.kl:8:48: warning: this `else` block is the same as the `if` block: the condition decides nothing
-err| 8 |     let a = if x == 0x41 { Uart.rx_data } else { Uart.rx_data };
+err| 8 |     let a = if x == 0x41 { Port.rx_data } else { Port.rx_data };
 err|   |                                                ^^^^^^^^^^^^^^^^
 err| tests/hw/consuming_no_warning.kl:8:26: note: the `if` block
-err| 8 |     let a = if x == 0x41 { Uart.rx_data } else { Uart.rx_data };
+err| 8 |     let a = if x == 0x41 { Port.rx_data } else { Port.rx_data };
 err|   |                          ^^^^^^^^^^^^^^^^
 err|   = help: one of them was probably meant to differ; if not, keep one block and drop the `if`
 err|   = note: lint `if_same_then_else` (correctness)
 err| tests/hw/consuming_no_warning.kl:12:37: warning: `t` is returned right after it is bound
-err| 12 |     let c = { let t = Uart.rx_data; t } + 1;
+err| 12 |     let c = { let t = Port.rx_data; t } + 1;
 err|    |                                     ^
 err| tests/hw/consuming_no_warning.kl:12:19: note: bound here
-err| 12 |     let c = { let t = Uart.rx_data; t } + 1;
+err| 12 |     let c = { let t = Port.rx_data; t } + 1;
 err|    |                   ^
 err|   = help: write its value as the block's last expression
 err|   = note: lint `let_and_return` (style)
 
 == lint tests/hw/consuming_warning.kl
 status 0
-err| tests/hw/consuming_warning.kl:7:45: warning: `Uart.rx_data` is read twice here, and each read has a side effect (it is `consuming`)
-err| 7 |     let pair = (Uart.rx_data as u16) << 8 | Uart.rx_data as u16;
+err| tests/hw/consuming_warning.kl:7:45: warning: `Port.rx_data` is read twice here, and each read has a side effect (it is `consuming`)
+err| 7 |     let pair = (Port.rx_data as u16) << 8 | Port.rx_data as u16;
 err|   |                                             ^^^^^^^^^^^^
 err| tests/hw/consuming_warning.kl:7:17: note: the first read
-err| 7 |     let pair = (Uart.rx_data as u16) << 8 | Uart.rx_data as u16;
+err| 7 |     let pair = (Port.rx_data as u16) << 8 | Port.rx_data as u16;
 err|   |                 ^^^^^^^^^^^^
-err|   = note: read it once into a variable: `let v = Uart.rx_data;`
+err|   = note: read it once into a variable: `let v = Port.rx_data;`
 err|   = note: lint `consuming_read_twice` (correctness)
-err| tests/hw/consuming_warning.kl:10:52: warning: `Uart.rx_data` is read twice here, and each read has a side effect (it is `consuming`)
-err| 10 |     if Uart.rx_data == 1 { print("a\n"); } else if Uart.rx_data == 2 { print("b\n"); }
+err| tests/hw/consuming_warning.kl:10:52: warning: `Port.rx_data` is read twice here, and each read has a side effect (it is `consuming`)
+err| 10 |     if Port.rx_data == 1 { print("a\n"); } else if Port.rx_data == 2 { print("b\n"); }
 err|    |                                                    ^^^^^^^^^^^^
 err| tests/hw/consuming_warning.kl:10:8: note: the first read
-err| 10 |     if Uart.rx_data == 1 { print("a\n"); } else if Uart.rx_data == 2 { print("b\n"); }
+err| 10 |     if Port.rx_data == 1 { print("a\n"); } else if Port.rx_data == 2 { print("b\n"); }
 err|    |        ^^^^^^^^^^^^
-err|   = note: read it once into a variable: `let v = Uart.rx_data;`
+err|   = note: read it once into a variable: `let v = Port.rx_data;`
 err|   = note: lint `consuming_read_twice` (correctness)
-err| tests/hw/consuming_warning.kl:16:48: warning: `Uart.rx_data` is read twice here, and each read has a side effect (it is `consuming`)
-err| 16 |     let v = match one { 0x41 => Uart.rx_data + Uart.rx_data, _ => 0 };
+err| tests/hw/consuming_warning.kl:16:48: warning: `Port.rx_data` is read twice here, and each read has a side effect (it is `consuming`)
+err| 16 |     let v = match one { 0x41 => Port.rx_data + Port.rx_data, _ => 0 };
 err|    |                                                ^^^^^^^^^^^^
 err| tests/hw/consuming_warning.kl:16:33: note: the first read
-err| 16 |     let v = match one { 0x41 => Uart.rx_data + Uart.rx_data, _ => 0 };
+err| 16 |     let v = match one { 0x41 => Port.rx_data + Port.rx_data, _ => 0 };
 err|    |                                 ^^^^^^^^^^^^
-err|   = note: read it once into a variable: `let v = Uart.rx_data;`
+err|   = note: read it once into a variable: `let v = Port.rx_data;`
 err|   = note: lint `consuming_read_twice` (correctness)
-err| tests/hw/consuming_warning.kl:17:32: warning: `Uart.rx_data` is read twice here, and each read has a side effect (it is `consuming`)
-err| 17 |     let w = { Uart.rx_data } + Uart.rx_data;
+err| tests/hw/consuming_warning.kl:17:32: warning: `Port.rx_data` is read twice here, and each read has a side effect (it is `consuming`)
+err| 17 |     let w = { Port.rx_data } + Port.rx_data;
 err|    |                                ^^^^^^^^^^^^
 err| tests/hw/consuming_warning.kl:17:15: note: the first read
-err| 17 |     let w = { Uart.rx_data } + Uart.rx_data;
+err| 17 |     let w = { Port.rx_data } + Port.rx_data;
 err|    |               ^^^^^^^^^^^^
-err|   = note: read it once into a variable: `let v = Uart.rx_data;`
+err|   = note: read it once into a variable: `let v = Port.rx_data;`
 err|   = note: lint `consuming_read_twice` (correctness)
 
 == lint tests/hw/cpu_baremetal.kl
@@ -169,6 +169,14 @@ status 0
 == lint tests/hw/irq_queue_within.kl
 status 0
 
+== lint tests/hw/irq_random.kl
+status 0
+err| tests/hw/irq_random.kl:6:1: warning: module `board` is never used
+err| 6 | use board;
+err|   | ^^^^^^^^^^
+err|   = help: remove the `use`
+err|   = note: lint `unused_import` (unused)
+
 == lint tests/hw/irq_shadowed.kl
 status 0
 
@@ -181,6 +189,30 @@ status 0
 == lint tests/hw/irq_shared_structs.kl
 status 0
 
+== lint tests/hw/irq_uart_getc.kl
+status 0
+err| tests/hw/irq_uart_getc.kl:4:1: warning: module `board` is never used
+err| 4 | use board;
+err|   | ^^^^^^^^^^
+err|   = help: remove the `use`
+err|   = note: lint `unused_import` (unused)
+
+== lint tests/hw/irq_uart_receive.kl
+status 0
+err| tests/hw/irq_uart_receive.kl:6:1: warning: module `board` is never used
+err| 6 | use board;
+err|   | ^^^^^^^^^^
+err|   = help: remove the `use`
+err|   = note: lint `unused_import` (unused)
+
+== lint tests/hw/irq_uart_send.kl
+status 0
+err| tests/hw/irq_uart_send.kl:5:1: warning: module `board` is never used
+err| 5 | use board;
+err|   | ^^^^^^^^^^
+err|   = help: remove the `use`
+err|   = note: lint `unused_import` (unused)
+
 == lint tests/hw/lint_klc_warnings_hw.kl
 status 0
 err| tests/hw/lint_klc_warnings_hw.kl:11:5: warning: `critical` has no effect here
@@ -188,13 +220,13 @@ err| 11 |     critical {
 err|    |     ^
 err|   = note: the `every` handler already runs with interrupts off (under Linux, with the timer signal blocked)
 err|   = note: lint `useless_critical` (clarity)
-err| tests/hw/lint_klc_warnings_hw.kl:22:34: warning: `Uart.rx_data` is read twice here, and each read has a side effect (it is `consuming`)
-err| 22 |     (Uart.rx_data as u16) << 8 | Uart.rx_data as u16
+err| tests/hw/lint_klc_warnings_hw.kl:22:34: warning: `Port.rx_data` is read twice here, and each read has a side effect (it is `consuming`)
+err| 22 |     (Port.rx_data as u16) << 8 | Port.rx_data as u16
 err|    |                                  ^^^^^^^^^^^^
 err| tests/hw/lint_klc_warnings_hw.kl:22:6: note: the first read
-err| 22 |     (Uart.rx_data as u16) << 8 | Uart.rx_data as u16
+err| 22 |     (Port.rx_data as u16) << 8 | Port.rx_data as u16
 err|    |      ^^^^^^^^^^^^
-err|   = note: read it once into a variable: `let v = Uart.rx_data;`
+err|   = note: read it once into a variable: `let v = Port.rx_data;`
 err|   = note: lint `consuming_read_twice` (correctness)
 err| tests/hw/lint_klc_warnings_hw.kl:31:16: warning: this `wait change` has no timeout and runs with interrupts off (inside `critical`)
 err| 31 |     critical { wait change Board.leds from 0 }
@@ -235,6 +267,38 @@ err|   = note: lint `unused_import` (unused)
 == lint tests/hw/readback.kl
 status 0
 
+== lint tests/hw/ready_check.kl
+status 0
+
+== lint tests/hw/ready_check_forms.kl
+status 0
+err| tests/hw/ready_check_forms.kl:69:12: warning: comparing a `bool` with `false` is just its negation
+err| 69 |         if Port.status.busy == false {
+err|    |            ^^^^^^^^^^^^^^^^^^^^^^^^^
+err|   = help: write `!Port.status.busy`
+err|   = note: lint `bool_compare` (clarity)
+err| tests/hw/ready_check_forms.kl:77:9: warning: `match` on a `bool` is an `if`
+err| 77 |         match Port.status.busy {
+err|    |         ^^^^^^^^^^^^^^^^^^^^^^
+err|   = help: write `if ... { .. } else { .. }`
+err|   = note: lint `match_bool` (style)
+err| tests/hw/ready_check_forms.kl:81:9: warning: `match` on a `bool` is an `if`
+err| 81 |         match Port.status.busy {
+err|    |         ^^^^^^^^^^^^^^^^^^^^^^
+err|   = help: write `if ... { .. } else { .. }`
+err|   = note: lint `match_bool` (style)
+err| tests/hw/ready_check_forms.kl:86:9: warning: a `match` with one arm and `_ => {}` is an `if let`
+err| 86 |         match Port.status.level {
+err|    |         ^^^^^^^^^^^^^^^^^^^^^^^
+err|   = help: write `if let PATTERN = ... { .. }`
+err|   = note: lint `single_match` (style)
+
+== lint tests/hw/ready_wait.kl
+status 0
+
+== lint tests/hw/ready_within_time.kl
+status 0
+
 == lint tests/hw/shadowed.kl
 status 0
 
@@ -245,6 +309,12 @@ status 0
 status 0
 
 == lint tests/hw/viewadapters_every.kl
+status 0
+
+== lint tests/hw/wait_both.kl
+status 0
+
+== lint tests/hw/wait_both_irq.kl
 status 0
 
 == lint tests/hw/wait_change.kl
@@ -290,6 +360,21 @@ status 0
 
 == lint tests/hw/wait_names.kl
 status 0
+
+== lint tests/hw/wait_no_timeout.kl
+status 0
+err| tests/hw/wait_no_timeout.kl:12:12: warning: this `wait` for `Port.rx` has no timeout and runs with interrupts off (in the `every` handler)
+err| 12 |     last = wait Port.rx as u32;
+err|    |            ^^^^^^^^^^^^
+err|   = note: until something arrives, no handler runs and the program stands still
+err|   = note: add `within T ms`, or test that it is ready and read it only then
+err|   = note: lint `wait_without_timeout` (correctness)
+err| tests/hw/wait_no_timeout.kl:23:24: warning: this `wait` for `Port.rx` has no timeout and runs with interrupts off (inside `critical`)
+err| 23 |     let a = critical { wait Port.rx };
+err|    |                        ^^^^^^^^^^^^
+err|   = note: until something arrives, no handler runs and the program stands still
+err|   = note: add `within T ms`, or test that it is ready and read it only then
+err|   = note: lint `wait_without_timeout` (correctness)
 
 == lint tests/hw/wait_option.kl
 status 0

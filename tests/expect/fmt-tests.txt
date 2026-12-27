@@ -1680,3 +1680,21 @@ out|         // c
 out|         z: u8 bits 3, pub: i64 }
 out| union B { pub a: u8, b: i8 }
 out| struct C { pub pub: i64 }
+
+== fmt tests/fmt/ready_rules.kl
+status 0
+out| // Registers' `when` rules (DT1): in the columns the author aligned, or one space.
+out| device Port at 0xF0A0_0000 {
+out|     reg tx     : W u8  @ 0x00             when !status.busy;
+out|     reg rx     : R u8  @ 0x08   consuming   when !status.empty && status.level == 2;
+out|     reg size : RW u16 @ 0x10 when run & 1 == 0 keeps { w: bits 7..0, h: bits 15..8 }
+out|     reg run    : RW u32 @ 0x20 when run & 0x100 != 0 || (run == 0 && !status.busy);
+out|     reg status : R u8  @ 0x18 { busy: bit 0, empty: bit 1, level: bits 5..4 }
+out| }
+out|
+out| fn main() {
+out|     wait Port.tx = 65;
+out|     let c = wait Port.rx within 5 ms else { 0 };
+out|     wait
+out|         Port.size.w = c;
+out| }
