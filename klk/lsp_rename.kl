@@ -11,7 +11,7 @@
 //! finds them while the bodies are there), lifetimes from lsp_lifetimes.kl.
 //!
 //! Devices, registers and their fields declared in the program's own files are renamed as items are
-//! (`device_spans`, `device_clash`, `device_elsewhere`). A module, a module's part and an `as` name are
+//! (lsp_common.kl `device_spans`; `device_clash`, `device_elsewhere`). A module, a module's part and an `as` name are
 //! lsp_rename_mod.kl's, a part of this module.
 //!
 //! A module's item is renamed in every program that uses its file (`programs_using`), and so is a
@@ -494,7 +494,7 @@ fn occurrences(a: *const Analysis, def: *const Def, name: str) -> [dyn]Span {
             spans.push(sp);
         }
     }
-    let dh = device_spans(a, def);
+    let dh = lsp_common.device_spans(a, def);
     for sp in dh.iter() {
         spans.push(*sp);
     }

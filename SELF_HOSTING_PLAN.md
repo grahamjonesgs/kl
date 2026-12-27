@@ -27233,7 +27233,9 @@ renames the file beside itself and every name that says it.
 ### 170.2 Devices, registers, fields
 
 Those of the program's own files are renamed as items are. The checker records their uses in expressions;
-`device_spans` adds the two places it doesn't: a handler's `interrupt Dev.x` and an `ack Dev.reg = v`.
+`device_spans` (lsp_common.kl) adds the two places it doesn't: a handler's `interrupt Dev.x` and an
+`ack Dev.reg = v`. Find references gives those too now (the props gate found the difference). On a module's
+name references still answer for the item after the dot, so that gate doesn't compare an `as` name's rename.
 A device is seen without a `use`, so a file edited may also belong to a program that has another device of that
 name and not this one: refused (`device_elsewhere`).
 

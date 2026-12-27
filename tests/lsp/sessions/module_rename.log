@@ -112,3 +112,9 @@ p
 > 174
 {"jsonrpc":"2.0","id":35,"method":"textDocument/prepareRename","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/modren/lamp.kl"},"position":{"line":3,"character":14}}}
 p
+> 208
+{"jsonrpc":"2.0","id":36,"method":"textDocument/references","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/modren/lamp.kl"},"position":{"line":0,"character":7},"context":{"includeDeclaration":true}}}
+p
+> 208
+{"jsonrpc":"2.0","id":37,"method":"textDocument/references","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/modren/lamp.kl"},"position":{"line":2,"character":8},"context":{"includeDeclaration":true}}}
+p

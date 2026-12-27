@@ -585,57 +585,6 @@ fn is_device(d: *const Def) -> bool {
     }
 }
 
-/// Where a device's or register's name is written that the checker doesn't record: handlers'
-/// headers (`interrupt Dev.x`) and `ack Dev.reg = v`. (Syntax that names a device or register
-/// outside an expression must be added here: SELF_HOSTING_PLAN §170.)
-fn device_spans(a: *const Analysis, def: *const Def) -> [dyn]Span {
-    var out: [dyn]Span = [];
-    let ix = &a.index;
-    var dev = -1;
-    var reg = -1;
-    match *def {
-        Def.Device(d) => dev = d,
-        Def.Reg(r) => {
-            reg = r;
-            for d in 0..ix.devices.len {
-                if has_n(ix.devices[d].regs[..], r) {
-                    dev = d;
-                }
-            }
-        }
-        _ => return out,
-    }
-    if dev < 0 || dev >= ix.devices.len {
-        return out;
-    }
-    let dname = ix.devices[dev].name[..];
-    for it in a.m.items.iter() {
-        match *it {
-            Item.Interrupt(h) => {
-                if reg < 0 && a.sy.text(h.device.name) == dname {
-                    out.push(h.device.span);
-                }
-            }
-            Item.Device(d) => {
-                for i in 0..d.irqs.len {
-                    let q = a.tree.irqs[a.tree.at(d.irqs, i)];
-                    if let Some(k) = q.ack {
-                        if a.sy.text(k.dev.name) == dname {
-                            if reg < 0 {
-                                out.push(k.dev.span);
-                            } else if a.sy.text(k.reg.name) == ix.regs[reg].name {
-                                out.push(k.reg.span);
-                            }
-                        }
-                    }
-                }
-            }
-            _ => {}
-        }
-    }
-    out
-}
-
 /// `clash` for a device, a register or a register's field.
 fn device_clash(a: *const Analysis, def: *const Def, new: str, occ: []const Span, pre: str) -> Result<(), String> {
     let ix = &a.index;

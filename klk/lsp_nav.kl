@@ -325,6 +325,11 @@ pub fn references(a: *Analysis, uri: str, off: i64, target: str) -> Option<Json>
     for sp in hs.iter() {
         spans.push(*sp);
     }
+    // A device's or register's name in a handler's header and an `ack`.
+    let dh = lsp_common.device_spans(a, &def);
+    for sp in dh.iter() {
+        spans.push(*sp);
+    }
     // Not klc's internal modules' (the prelude's, lib/cmp.kl's) uses of what isn't declared there
     // (`panic`, a bound).
     var keep_internal = def_internal(a, &def);

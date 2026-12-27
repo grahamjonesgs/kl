@@ -3389,7 +3389,9 @@ def rename_prop(a, rep, k, p, tmp):
         # (A lifetime's or a label's rename: klc's references doesn't
         # serve them.)
         known = (os.path.relpath(p, REPO), old) in RENAME_REFS_KNOWN
-        bad = 'no references' if mark or known else rename_vs_references(changes, answers.get(rid - 1, {}).get('result'), old, new)
+        # (Nor a module's name, by `as` (§170): on `sh.area` it gives `area`'s.)
+        by_as = re.search(r'^use [^;]* as %s;' % re.escape(old), open(dp, encoding='utf-8', errors='replace').read(), re.M)
+        bad = 'no references' if mark or known or by_as else rename_vs_references(changes, answers.get(rid - 1, {}).get('result'), old, new)
         if bad == 'no references':
             rep.count('rename without references')
         elif bad:

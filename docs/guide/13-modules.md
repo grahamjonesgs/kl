@@ -400,10 +400,8 @@ error: no module `geo.shapes.Rect`: there is no file
 
 A file is one module with one name, so a link that would give it a second
 one is an error, and so is a cycle, through folders or not. Renaming an
-item in the editor (F2) changes the files that use it in every folder;
-renaming a module there renames its file too
-([chapter 22](22-editing-and-debugging.md#renaming-signature-help-and-quick-fixes)).
-`klc doc` lists a program's modules by folder.
+item in the editor (F2) changes the files that use it in every folder (a module, its file too:
+chapter 22), and `klc doc` lists a program's modules by folder.
 
 ## Where modules come from
 

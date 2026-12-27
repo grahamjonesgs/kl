@@ -1609,10 +1609,9 @@ pub fn folders_apart() -> Result<(), String> {
                         has(what, &apply_edits(&r, &m, main), &["util.zed()"])?;
                         has(what, &r.to_string(), &["tests/deep/t.kl"])?;
                     }
-                    // (It reads folders above the temporary one too, maybe past its limit: of folders, or
-                    // of .kl files while folders_search, run beside this, has its 10,001 there.)
-                    Err(msg) if what == "no folder" && msg.contains(" has more than 10000 .kl files") => return has(what, &msg, &["may use util.kl"]),
-                    Err(msg) if what == "no folder" => return has(what, &msg, &["there are too many to read"]),
+                    // (It reads folders above the temporary one too, maybe past a limit: of folders, or
+                    // of files while `folders_search` has its 10,000 there.)
+                    Err(msg) if what == "no folder" => return has(what, &msg, &["klc can't look through all the files that may use util.kl"]),
                     Err(msg) => return Err(format!("{what}: {msg}")),
                 }
             }

@@ -470,6 +470,59 @@ pub fn impl_headers(a: *const Analysis, def: *const Def) -> [dyn]Span {
     out
 }
 
+/// Where a device's or register's name is written that the checker doesn't record: handlers'
+/// headers (`interrupt Dev.x`) and `ack Dev.reg = v`; rename and references add them. (Syntax that names a device or register
+/// outside an expression must be added here: SELF_HOSTING_PLAN §170.)
+pub fn device_spans(a: *const Analysis, def: *const Def) -> [dyn]Span {
+    var out: [dyn]Span = [];
+    let ix = &a.index;
+    var dev = -1;
+    var reg = -1;
+    match *def {
+        Def.Device(d) => dev = d,
+        Def.Reg(r) => {
+            reg = r;
+            for d in 0..ix.devices.len {
+                for x in ix.devices[d].regs.iter() {
+                    if *x == r {
+                        dev = d;
+                    }
+                }
+            }
+        }
+        _ => return out,
+    }
+    if dev < 0 || dev >= ix.devices.len {
+        return out;
+    }
+    let dname = ix.devices[dev].name[..];
+    for it in a.m.items.iter() {
+        match *it {
+            ast.Item.Interrupt(h) => {
+                if reg < 0 && a.sy.text(h.device.name) == dname {
+                    out.push(h.device.span);
+                }
+            }
+            ast.Item.Device(d) => {
+                for i in 0..d.irqs.len {
+                    let q = a.tree.irqs[a.tree.at(d.irqs, i)];
+                    if let Some(k) = q.ack {
+                        if a.sy.text(k.dev.name) == dname {
+                            if reg < 0 {
+                                out.push(k.dev.span);
+                            } else if a.sy.text(k.reg.name) == ix.regs[reg].name {
+                                out.push(k.reg.span);
+                            }
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
 /// A name token of the text: its span and its name.
 pub struct IdentAt {
     pub span: Span,
