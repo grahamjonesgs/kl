@@ -82,7 +82,7 @@ fn run(i: usize, tag: &str, c: &Case) -> Result<(), String> {
         f.1[lo..].chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '_').collect()
     });
     let old = old.as_str();
-    let programs: Vec<&str> = c.files.iter().filter(|f| f.1.contains("fn main")).map(|f| f.0).collect();
+    let programs: Vec<&str> = c.files.iter().filter(|f| f.1.contains("fn main()")).map(|f| f.0).collect();
     // (A device's program: its IR; its tests, if it can be built alone, must pass.)
     let tests: Vec<&str> = c.files.iter().filter(|f| device && f.1.contains("test fn") && (f.1.contains("device ") || f.1.contains("use dev;") || f.1.contains("use leds;"))).map(|f| f.0).collect();
     let tested = || -> Result<(), String> {
@@ -304,6 +304,7 @@ pub fn explorer() -> Result<(), String> {
         Case { what: "a module with parts", files: PARTS, at: at("calc.kl"), new: "sums.kl", want: Done(TO_SUMS, Some(("calc.kl", "sums.kl"))) },
         Case { what: "a part", files: PARTS, at: at("calc_sub.kl"), new: "calc_minus.kl", want: Done(&[("calc.kl", &[("part calc_sub", "part calc_minus")])], Some(("calc_sub.kl", "calc_minus.kl"))) },
         Case { what: "a program", files: PARTS, at: at("main.kl"), new: "app-1.kl", want: Null("") },
+        Case { what: "a program, beside a file that doesn't parse", files: &[("main.kl", "fn main() {}\n"), ("broken.kl", "fn main( {}\n")], at: at("main.kl"), new: "app.kl", want: Null("") },
         Case { what: "a module nothing uses", files: QUIET, at: at("alone.kl"), new: "fmt.kl", want: Null("") },
         Case { what: "another file", files: QUIET, at: at("notes.txt"), new: "n.txt", want: Null("") },
         Case { what: "the only user's `use` broken", files: LOST, at: at("util.kl"), new: "tools.kl", want: Null("the `use`s of util.kl weren't changed: main.kl mentions `util` and has a syntax error") },
@@ -328,6 +329,8 @@ pub fn devices() -> Result<(), String> {
     const TESTED_BY_USE: Files = &[("dev.kl", DEV), LIB, USER, ("dev2.kl", "device Lamp at 0xF00B0000 {\n    reg level : RW u32 @ 0x0;\n}\n"), ("lib_test.kl", "use lib;\nuse dev2;\n\ntest fn t() {\n    assert_eq(lib.high(), false);\n}\n")];
     const OWN_BROKEN: Files = &[("dev.kl", DEV), LIB, USER, ("b.kl", "use lib;\n\ndevice Lamp at 0xF00B0000 {\n    reg level : RW u32 @ 0x0;\n}\n\nfn main( {\n    print(lib.high());\n}\n")];
     const USE_BROKEN: Files = &[("dev.kl", DEV), LIB, USER, ("b.kl", "use lib\n\ndevice Lamp at 0xF00B0000 {\n    reg level : RW u32 @ 0x0;\n}\n\nfn main() {\n    print(lib.high());\n}\n")];
+    const COMMENTED: Files = &[("dev.kl", DEV), LIB, USER, ("lib_test.kl", "use lib;\n\ndevice /* the */ Lamp at 0xF00B0000 {\n    reg level : RW u32 @ 0x0;\n}\n\ndevice // the\n    Light at 0xF00C0000 {\n    reg level : RW u32 @ 0x0;\n}\n\ntest fn t() {\n    assert(!lib.high());\n}\n")];
+    const UNRELATED: Files = &[("dev.kl", DEV), LIB, USER, ("broken.kl", "// main.kl's lib\nfn main( {}\n")];
     // Tests that have no other Lamp: one uses dev, one can't be built alone.
     const TESTED_SAME: Files = &[("dev.kl", DEV), LIB, ("mid.kl", "use lib;\n\npub fn low() -> bool {\n    !lib.high()\n}\n\ntest fn m() {\n    assert(low());\n}\n"), ("main.kl", "use dev;\nuse mid;\n\nfn main() {\n    print(mid.low());\n}\n"), ("lib_test.kl", "use lib;\nuse dev;\n\ntest fn t() {\n    assert(!lib.high());\n}\n")];
     const D: Files = &[
@@ -361,6 +364,10 @@ pub fn devices() -> Result<(), String> {
         Case { what: "a test's own device, by a `use`", files: TESTED_BY_USE, at: at("dev.kl", "Lamp", 0), new: "Light", want: Refused("lib.kl names it, and is used by lib_test.kl too, which doesn't use dev.kl") },
         Case { what: "another program that doesn't parse", files: OWN_BROKEN, at: at("dev.kl", "Lamp", 0), new: "Light", want: Refused("b.kl has a syntax error, fix it first") },
         Case { what: "another program, its `use` broken", files: USE_BROKEN, at: at("dev.kl", "Lamp", 0), new: "Light", want: Refused("b.kl has a syntax error, fix it first") },
+        Case { what: "a test's own device, a comment in its declaration", files: COMMENTED, at: at("dev.kl", "Lamp", 0), new: "Light", want: Refused("lib.kl names it, and is used by lib_test.kl too, which doesn't use dev.kl") },
+        Case { what: "a file that has nothing to do with it and doesn't parse", files: UNRELATED, at: at("dev.kl", "Lamp", 0), new: "Light", want: Done(&[("dev.kl", &[("Lamp", "Light")]), ("lib.kl", &[("Lamp", "Light")])], None) },
+        Case { what: "a program's own device, beside a file that doesn't parse", files: &[("main.kl", "device Lamp at 0xF00B0000 {\n    reg level : RW u32 @ 0x0;\n}\n\nfn main() {\n    Lamp.level = 1;\n}\n"), ("broken.kl", "fn main( {}\n")], at: at("main.kl", "Lamp", 0), new: "Light", want: Done(&[("main.kl", &[("Lamp", "Light")])], None) },
+        Case { what: "a function, beside a broken file that names the module", files: &[("lib.kl", "pub fn help() {}\n"), ("main.kl", "use lib;\n\nfn main() {\n    lib.help();\n}\n"), ("broken.kl", "use lib\nfn main( {}\n")], at: at("lib.kl", "help", 0), new: "aid", want: Refused("broken.kl mentions `lib` and has a syntax error") },
         Case { what: "a register's clash", files: D, at: at("dev.kl", "level", 0), new: "status", want: Refused("device `Lamp` already has a register `status`") },
         Case { what: "an interrupt's name", files: D, at: at("dev.kl", "level", 0), new: "done", want: Refused("device `Lamp` already has an interrupt `done`") },
         Case { what: "a field's clash", files: D, at: at("dev.kl", "ready", 0), new: "mode", want: Refused("register `Lamp.status` already has a field `mode`") },

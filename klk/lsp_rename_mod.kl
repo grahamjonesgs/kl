@@ -755,20 +755,37 @@ fn declares_one(text: str, devs: []const String) -> bool {
     false
 }
 
-/// Does `text` declare a device `name`? (Read as text, a comment's too: a yes only refuses.)
+/// Does `text` declare a device `name`? (By its tokens, so that a syntax error hides none.)
 fn declares_device(text: str, name: str) -> bool {
-    var i = 0;
-    loop {
-        let j = diag.find_from(text, "device", i);
-        if j < 0 {
-            return false;
-        }
-        i = j + 6;
-        let k = skip_ws(text, i);
-        if k > i && (j == 0 || !is_ident(text[j - 1])) && k + name.len <= text.len && text[k..k + name.len] == name && (k + name.len == text.len || !is_ident(text[k + name.len])) {
+    if !has_word(text, "device") || !has_word(text, name) {
+        return false;
+    }
+    var d = Diags.new();
+    var sy = Syms.new();
+    let (t, _) = textfmt.lossy(text);
+    let toks = lexer.lex(t[..], 0, &d, &sy);
+    for i in 1..toks.len {
+        if is_word(toks[i - 1].tok, &sy, "device") && is_word(toks[i].tok, &sy, name) {
             return true;
         }
     }
+    false
+}
+
+/// Is `t` the word `w`?
+fn is_word(t: Tok, sy: *const Syms, w: str) -> bool {
+    match t {
+        Tok.Ident(n) => sy.text(n) == w,
+        _ => false,
+    }
+}
+
+test fn devices_declared() {
+    assert(declares_device("device Lamp at 0 {}", "Lamp"));
+    assert(declares_device("device /* the */ Lamp: Led at 0;", "Lamp"));
+    assert(declares_device("device // the\n    Lamp at 0 {}", "Lamp"));
+    assert(!declares_device("// device Lamp\ndevice Fan at 0 {}", "Lamp"));
+    assert(!declares_device("device type Lamp {}", "Lamp"));
 }
 
 /// A device is seen without a `use`, so a file edited for one of `devs` (or a register of theirs),
@@ -832,19 +849,70 @@ fn device_elsewhere(sv: *Server, decl: str, all: []const Edit, name: str, devs: 
     Ok(())
 }
 
-/// Does the text of `n`, which may have lost a `use` to a syntax error or isn't UTF-8, have one of the
-/// modules `users` as a word?
+/// Does the text of `n`, which may have lost a `use` to a syntax error or isn't UTF-8, name one of the
+/// modules `users`?
 fn may_use(n: *const Node, users: []const String) -> bool {
-    if n.not_utf8 {
-        let (t, _) = textfmt.lossy(n.text[..]);
-        for u in users.iter() {
-            if has_word(t[..], u[..]) {
+    if n.parses && !n.not_utf8 {
+        return false;
+    }
+    let (t, _) = textfmt.lossy(n.text[..]);
+    for i in 0..users.len {
+        // (A part can't `use` a module: only its own module's name counts, as in `mentioned`.)
+        if (i == 0 || n.of.len == 0 || n.not_utf8) && names_module(t[..], users[i][..]) {
+            return true;
+        }
+    }
+    false
+}
+
+/// Does `text`, which may not parse, name the module `w`: `w.x`; after `use` or `of`; on a line that
+/// starts with `use` or `part`, or with only words and dots before it (`usee geo w;`)? Not `fn w(`, nor
+/// `w` in a comment, nor another use of the word.
+fn names_module(text: str, w: str) -> bool {
+    if !has_word(text, w) {
+        return false;
+    }
+    var d = Diags.new();
+    var sy = Syms.new();
+    let toks = lexer.lex(text, 0, &d, &sy);
+    // Of the line so far: does it have a word, only words and dots, `use` or `part` first?
+    var words = false;
+    var plain = true;
+    var told = false;
+    for i in 0..toks.len {
+        let t = toks[i].tok;
+        if i == 0 || diag.contains(text[toks[i - 1].span.hi as i64..cmp.max(toks[i - 1].span.hi as i64, toks[i].span.lo as i64)], "\n") {
+            // (A `use` goes on after `,`, `.` or `{`.)
+            let on = told && (toks[i - 1].tok == Tok.Comma || toks[i - 1].tok == Tok.Dot || toks[i - 1].tok == Tok.LBrace);
+            words = on;
+            plain = true;
+            told = on || is_word(t, &sy, "use") || is_word(t, &sy, "part");
+        }
+        if is_word(t, &sy, w) {
+            let before = i > 0 && (is_word(toks[i - 1].tok, &sy, "use") || is_word(toks[i - 1].tok, &sy, "of"));
+            let dot = i + 1 < toks.len && toks[i + 1].tok == Tok.Dot && !(i > 0 && toks[i - 1].tok == Tok.Dot);
+            if before || dot || (words && (told || plain)) {
                 return true;
             }
         }
-        return false;
+        words = words || is_ident_tok(t);
+        plain = plain && (is_ident_tok(t) || t == Tok.Dot);
     }
-    !n.parses && mentioned(n, users).is_some()
+    false
+}
+
+test fn modules_named_in_broken_text() {
+    assert(!names_module("fn main( {}\n", "main"));
+    assert(!names_module("// main\nfn x( {}\n", "main"));
+    assert(!names_module("fn x( {\n    let main = 1;\n}\n", "main"));
+    assert(names_module("use main\nfn x( {}\n", "main"));
+    assert(names_module("use super.geo.util\n", "util"));
+    assert(names_module("use geo, util;\n", "util"));
+    assert(names_module("use geo,\n    util\nfn x( {}\n", "util"));
+    assert(names_module("usee util;\n", "util"));
+    assert(names_module("part of util\n", "util"));
+    assert(names_module("fn x( {\n    print(util.one());\n}\n", "util"));
+    assert(!names_module("fn x( {\n    print(a.util.one());\n}\n", "util"));
 }
 
 /// Why klc can't tell that nothing uses the module `old` (`u`, `cut`: its users as found): a file that

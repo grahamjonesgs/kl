@@ -27429,3 +27429,6 @@ Branch `edrename-hw`: `edrename` rebased onto `hwtest` c3657092, without its sto
 - `device_elsewhere`: a register of a `device type` may stand by the name of any device of the type, so a file with a
   device of its own by one of those names counts (`devices_of`).
 - Tests: rename_mod.rs `device_types`, 21 cases; a renamed project's hardware tests must still pass.
+- **The second look**: `declares_device` reads tokens (`device /* the */ Lamp` was passed over); a file that doesn't
+  parse counts as a possible user only where it names the module (`names_module`), not for its `fn main(` or a comment.
+  (That is for devices and the explorer; an item's rename still refuses for any mention, a comment's too: `mentioned`.)
