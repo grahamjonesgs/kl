@@ -27388,3 +27388,18 @@ The records and the 16 gates wait for the rest of the side batch.
 - **The short guide**: the emulator skips waits; `mock.last` gives an `Option`; no tasks on a Mac. Two sentences say where tasks
   can't run yet: section 3 (Linux on the board, and a Mac) and section 7 (a Mac).
 - Tests: tests/fail/type_fn_bounds.kl; the suite's "hidden characters in arguments, file names and a panic's place".
+
+### 170.5 Records and tests
+
+Stored results (bb93c60f): 606 changed, 31 new, 10 gone.
+
+- **The 606 are the language server's** (gen 469, fault 65, live 47, batch 22, sessions 2, columns 1). Each differing
+  message was compared with main's klc and has one of these causes: F2 on a module, a part or a library is refused
+  in new words (most); a device, register, field or `as` name is renamed where it was refused; references gives a
+  handler's or `ack`'s name; a folder in a `use`'s path is no longer called a module; and in `folders_complete` (its
+  session and live record) completion offers the new folder tests/lsp/modren, with main's klc too.
+- **New**: 9 of the server's and 11 others for tests/lsp/modren and its session `module_rename.log`; 1 for
+  lsp_rename_mod.kl's formatting. **The other 10 new and the 10 gone** are one guide program, whose key has its line (550, now 565).
+
+Tests: tests/lsp/rename_mod.rs (55 cases, 26 of them refusals; the edits are made on the disk, and each program must print
+what it did, or for devices give the same IR), and the extension's end-to-end tests.
