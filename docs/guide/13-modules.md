@@ -441,6 +441,7 @@ klc's libraries:
 | `ops` | the operator traits: `ops.Add` ... `ops.Shr`, their `...Assign` forms, `ops.Neg`, `ops.Not`, `ops.Index`, `ops.IndexMut` (operators reach them without `use ops;`, naming them needs it) | chapter 12 |
 | `num` | `num.TryFromIntError`, the error of a failed `TryFrom` between integers | chapter 12 |
 | `fixed` | `fixed.Fixed`, a Q16.16 fixed-point number with operators, conversions and `Display` | chapter 12 |
+| `mock` | in tests: set registers, let time pass, see what the program wrote (PC and Mac) | chapter 15 |
 | `iter` | the adapters (`iter.Enumerate`, `iter.Take`, ...), `iter.IntoIter`/`iter.BoxIter`, `iter.Sum`, `iter.Product` (the prelude's `Iterator` reaches them without `use iter;`, naming them needs it) | chapter 12 |
 
 `text`, `fmt`, `random` and `display` end with tests of their own (`test

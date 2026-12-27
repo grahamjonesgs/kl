@@ -55,7 +55,7 @@ use libtext;
 /// NAME.kl beside the using file comes first), in the order doc.kl and the language server list
 /// them. lib/board.kl is generated from klaussCPU's MMIO_MAP.md (`klc gen-board`); the others are
 /// written by hand.
-pub let LIBRARY_NAMES: [21]str = ["board", "display", "uart", "fmt", "text", "random", "c", "os", "cpu", "atomic", "hash", "collections", "process", "ascii", "fs", "child", "iter", "fixed", "ops", "num", "cmp"];
+pub let LIBRARY_NAMES: [22]str = ["board", "display", "uart", "fmt", "text", "random", "c", "os", "cpu", "atomic", "hash", "collections", "process", "ascii", "fs", "child", "iter", "fixed", "ops", "num", "cmp", "mock"];
 
 /// Is `name` one of the libraries `use NAME;` can name (not the prelude, nor lib/slice.kl)?
 pub fn is_library(name: str) -> bool {
@@ -64,7 +64,7 @@ pub fn is_library(name: str) -> bool {
 
 /// The libraries that yield to a program's own module of their name: it is the module, not an
 /// ambiguous `use`. (Only while nothing in the program uses the library: `Loader.shared_name`.)
-let YIELDING: [12]str = ["cmp", "atomic", "ops", "num", "fixed", "iter", "hash", "collections", "process", "ascii", "fs", "child"];
+let YIELDING: [13]str = ["cmp", "atomic", "ops", "num", "fixed", "iter", "hash", "collections", "process", "ascii", "fs", "child", "mock"];
 
 let PRELUDE: str = "$prelude";
 let SLICE: str = "$slice";

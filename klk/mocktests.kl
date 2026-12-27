@@ -1,0 +1,713 @@
+part of contexts;
+
+// ---- tests on the mock (lib/mock.kl, SELF_HOSTING_PLAN §166), after mono ----
+//
+// Which tests use the library, so that the entry gives them its clock (`Test.mock`), and what
+// the program and the closures given to `mock.after` may do.
+
+/// Is `f` a function of the library `mock` (or an instance of one)?
+fn of_mock(p: *const hir.Program, f: i64) -> bool {
+    p.mock && diag.starts_with(p.funcs[f].name[..], "mock.")
+}
+
+/// The program's functions seen from a test: what each does and calls, and the lists `reach_links`
+/// reads.
+struct TestFacts {
+    facts: [dyn]RaceFacts,
+    /// (The runtime's own functions call back none of the program's.)
+    extern_: [dyn]bool,
+    exports: [dyn]i64,
+}
+
+impl TestFacts {
+    fn reach(self, roots: []const i64) -> Reach {
+        reach_links(self.facts[..], roots, false, false, self.exports[..], self.extern_[..])
+    }
+}
+
+/// The facts of every function that `roots` reach, their uses of every variable of the program
+/// recorded.
+fn test_facts(p: *hir.Program, h: *const Hir, roots: []const i64) -> TestFacts {
+    var vars: [dyn]bool = [];
+    for g in p.globals.iter() {
+        vars.push(!diag.starts_with(g.name[..], "mock."));
+    }
+    let c = post_cx(p, h, vars);
+    let n = p.funcs.len;
+    var t = TestFacts { facts: [], extern_: [], exports: [] };
+    for f in 0..n {
+        t.facts.push(new_race_facts());
+        t.extern_.push(p.funcs[f].is_extern() && !diag.starts_with(names.c_symbol(p.funcs[f].name[..]), "kl_"));
+        if let FnAbi.Export(_) = p.funcs[f].abi {
+            t.exports.push(f);
+        }
+    }
+    var all = new_reach(n);
+    var todo: [dyn]i64 = [];
+    for f in roots {
+        all.root(&todo, f);
+    }
+    var qi = 0;
+    while qi < todo.len {
+        let f = todo[qi];
+        qi += 1;
+        if p.funcs[f].bodiless() {
+            if t.extern_[f] {
+                for e in t.exports.iter() {
+                    all.root(&todo, *e);
+                }
+            }
+            continue;
+        }
+        t.facts[f] = facts_of(p, h, &c, f);
+        for l in t.facts[f].links.iter() {
+            all.root(&todo, l.f);
+        }
+    }
+    t
+}
+
+/// Finds the tests on the mock and reports what breaks its rules.
+fn mock_tests(p: *hir.Program, h: *const Hir, info: []const HInfo, out: *Diags) {
+    if !p.mock {
+        return;
+    }
+    var roots: [dyn]i64 = [];
+    if p.main >= 0 && p.main < p.funcs.len && (p.funcs[p.main].name == "main" || p.funcs[p.main].name == "main$") {
+        roots.push(p.main);
+    }
+    for hd in p.handlers.iter() {
+        roots.push(hd.func);
+    }
+    let nprog = roots.len;
+    for t in p.tests.iter() {
+        roots.push(t.func);
+    }
+    let t = test_facts(p, h, roots[..]);
+    let n = p.funcs.len;
+    for k in 0..p.tests.len {
+        let r = t.reach([p.tests[k].func][..]);
+        for f in 0..n {
+            if r.seen[f] && of_mock(p, f) {
+                p.tests[k].mock = true;
+            }
+        }
+    }
+    only_tests(p, &t, info, roots[..nprog], out);
+    outside_writes(p, h, &t, roots[nprog..], out);
+    for k in 0..p.tests.len {
+        if p.tests[k].mock {
+            late_writes(p, h, &t, p.tests[k].func, out);
+            not_started(p, h, &t, p.tests[k].func, out);
+        }
+    }
+}
+
+/// `main` and the handlers (`roots`) call nothing of `mock`: it exists only in a test.
+fn only_tests(p: *hir.Program, t: *const TestFacts, info: []const HInfo, roots: []const i64, out: *Diags) {
+    var told: [dyn]u32 = [];
+    for k in 0..roots.len {
+        let r = t.reach([roots[k]][..]);
+        let h = k - (roots.len - p.handlers.len);
+        let who = if h < 0 { format("the main program") } else { info[h].what.clone() };
+        for f in 0..p.funcs.len {
+            // (The library's own calls follow from the program's.)
+            if !r.seen[f] || !of_mock(p, f) || r.from[f] < 0 || of_mock(p, r.from[f]) || has_u32(told[..], r.at[f].lo) {
+                continue;
+            }
+            told.push(r.at[f].lo);
+            let from = r.from[f];
+            let d = Diag.error(r.at[f], format("`", mock_shown(p, f), "` is for tests, and ", who, " may call it here"));
+            out.push(path(p, d, &r, from, who[..], "")
+                .help(format("the library `mock` has no clock and no registers outside a `test fn`: move the call into one")));
+        }
+    }
+}
+
+/// The name of a function of `mock` as the program writes it, `mock.set`.
+fn mock_shown(p: *const hir.Program, f: i64) -> str {
+    let n = p.funcs[f].name[..];
+    for i in 0..n.len {
+        if n[i] == '<' {
+            return n[..i];
+        }
+    }
+    n
+}
+
+/// A function named as a value, and the function type it is given as.
+struct FnValue {
+    f: i64,
+    ty: i64,
+    /// Where it is named.
+    at: u32,
+}
+
+/// The function values that the functions in `r` name (all the program's variables' too), and the
+/// types of the function values they call.
+struct FnValues {
+    named: [dyn]FnValue,
+    called: [dyn]i64,
+}
+
+fn fn_values(p: *hir.Program, h: *const Hir, r: *const Reach) -> FnValues {
+    var v = FnValues { named: [], called: [] };
+    var es: [dyn]i64 = [];
+    for g in p.globals.iter() {
+        walk_expr(h, g.init, &es);
+    }
+    for f in 0..p.funcs.len {
+        if r.seen[f] && !of_mock(p, f) && !p.funcs[f].bodiless() {
+            walk_block(h, p.funcs[f].body, &es);
+        }
+    }
+    for e in es.iter() {
+        if *e < 0 {
+            continue;
+        }
+        match h.exprs[*e].kind {
+            ExprKind.FuncRef(f, _) => v.named.push(FnValue { f: f, ty: h.exprs[*e].ty, at: h.exprs[*e].span.lo }),
+            ExprKind.CallIndirect(c, _) => v.called.push(h.exprs[c].ty),
+            _ => {}
+        }
+    }
+    v
+}
+
+/// The code that the functions and closures given to `mock.after` or, with `start`, `mock.start` run,
+/// and what a function value they call may be. (`all`: what the test or tests reach.) `named`: where a
+/// function is named in such a call.
+fn given_code(p: *hir.Program, h: *const Hir, t: *const TestFacts, all: *const Reach, start: bool, named: *[dyn]u32) -> Reach {
+    var roots: [dyn]i64 = [];
+    for hd in p.handlers.iter() {
+        // (They are part of the program.)
+        if start {
+            roots.push(hd.func);
+        }
+    }
+    let given = fn_values(p, h, all);
+    var kinds: [dyn]i64 = [];
+    for k in 0..p.funcs.len {
+        if !all.seen[k] {
+            continue;
+        }
+        if mock_shown(p, k) == (if start { "mock.run_program" } else { "mock.run_outside" }) {
+            for l in t.facts[k].links.iter() {
+                if !of_mock(p, l.f) {
+                    roots.push(l.f);
+                }
+            }
+        }
+        if of_mock(p, k) || p.funcs[k].bodiless() {
+            continue;
+        }
+        // (A function's name given, not a closure.)
+        var es: [dyn]i64 = [];
+        walk_block(h, p.funcs[k].body, &es);
+        for e in es.iter() {
+            if *e < 0 {
+                continue;
+            }
+            let kind = h.exprs[*e].kind;
+            let ExprKind.Call(f, _, args, _) = kind else { continue };
+            if mock_shown(p, f) != (if start { "mock.start" } else { "mock.after" }) {
+                continue;
+            }
+            let a = h.ids[args.start + args.len - 1];
+            if let Type.Fn(_, _) = p.tys.ty(h.exprs[a].ty) {
+                if let ExprKind.FuncRef(g, _) = h.exprs[a].kind {
+                    roots.push(g);
+                    named.push(h.exprs[a].span.lo);
+                } else {
+                    kinds.push(h.exprs[a].ty);
+                }
+            }
+        }
+    }
+    // A function value called: any function that is named as one of its type.
+    loop {
+        let r = t.reach(roots[..]);
+        let more = fn_values(p, h, &r);
+        for c in more.called.iter() {
+            kinds.push(*c);
+        }
+        let before = roots.len;
+        for v in given.named.iter() {
+            if has(kinds[..], v.ty) && !r.seen[v.f] && !has(roots[..], v.f) {
+                roots.push(v.f);
+            }
+        }
+        if roots.len == before {
+            return r;
+        }
+    }
+}
+
+/// A closure given to `mock.after` plays the world outside the program, and may run between any two
+/// accesses of a register: it writes none of the program's variables.
+fn outside_writes(p: *hir.Program, h: *const Hir, t: *const TestFacts, tests: []const i64, out: *Diags) {
+    let all = t.reach(tests);
+    var named: [dyn]u32 = [];
+    let r = given_code(p, h, t, &all, false, &named);
+    var told: [dyn]u32 = [];
+    for f in 0..p.funcs.len {
+        if !r.seen[f] {
+            continue;
+        }
+        for u in t.facts[f].uses.iter() {
+            if u.kind == UseKind.Read || has_u32(told[..], u.span.lo) {
+                continue;
+            }
+            told.push(u.span.lo);
+            let g = shown_j(p.globals[u.id].name[..]);
+            let d = Diag.error(u.span, format("`mock.after` calls this, so it can't change `", g, "`, a variable of the program"));
+            out.push(path(p, d, &r, f, "the closure", "")
+                .note(None, format("it plays the world outside the program, and may run in the middle of anything the program does"))
+                .help(format("change what the program reads (`mock.set`, `mock.type_text`), or set `", g, "` in the test itself")));
+        }
+    }
+}
+
+/// Does `r` reach the function `name` of `mock`?
+fn reaches(p: *const hir.Program, r: *const Reach, name: str) -> bool {
+    for f in 0..p.funcs.len {
+        if r.seen[f] && of_mock(p, f) && mock_shown(p, f) == name {
+            return true;
+        }
+    }
+    false
+}
+
+/// Which functions may start a program: those that reach `mock.start`, by any link.
+fn may_start(p: *const hir.Program, t: *const TestFacts, all: *const Reach) -> [dyn]bool {
+    var may: [dyn]bool = [];
+    for f in 0..p.funcs.len {
+        may.push(all.seen[f] && of_mock(p, f) && mock_shown(p, f) == "mock.start");
+    }
+    loop {
+        var more = false;
+        for f in 0..p.funcs.len {
+            if may[f] || !all.seen[f] {
+                continue;
+            }
+            for l in t.facts[f].links.iter() {
+                may[f] = may[f] || may[l.f];
+            }
+            if t.extern_[f] {
+                for e in t.exports.iter() {
+                    may[f] = may[f] || may[*e];
+                }
+            }
+            more = more || may[f];
+        }
+        if !more {
+            return may;
+        }
+    }
+}
+
+/// Is `l` a call of its function where it stands (not a function named as a value, one of several
+/// behind a trait object, or a `Drop`)?
+fn direct(l: *const Link) -> bool {
+    !l.value && l.sure && l.how.len == 0
+}
+
+/// Test `f` starts its program where klc can see it: by direct calls only. Else it is an error, for
+/// klc couldn't tell what runs after the start.
+fn hidden_start(p: *hir.Program, t: *const TestFacts, all: *const Reach, may: []const bool, f: i64, told: *[dyn]u32, out: *Diags) -> bool {
+    var hidden = false;
+    for g in 0..p.funcs.len {
+        if !all.seen[g] || of_mock(p, g) {
+            continue;
+        }
+        for l in t.facts[g].links.iter() {
+            if !may[l.f] || (direct(l) && !t.extern_[l.f]) {
+                continue;
+            }
+            hidden = true;
+            if has_u32(told[..], l.span.lo) {
+                continue;
+            }
+            told.push(l.span.lo);
+            let what = if t.extern_[l.f] {
+                format("C code")
+            } else if l.how.len > 0 {
+                format("a `Drop`")
+            } else if l.value {
+                format("a function value")
+            } else {
+                format("a trait object")
+            };
+            let d = Diag.error(l.span, format("`mock.start` can't be reached through ", what));
+            out.push(path(p, d, all, g, format("the test `", shown_j(p.fn_shown(f)[..]), "`")[..], "")
+                .note(None, format("klc must see where the program starts, for after it the test may not change the program's variables"))
+                .help(format("call `mock.start` in the test itself, or in a function that it calls by name")));
+        }
+    }
+    hidden
+}
+
+/// Function `f`'s code around the call in it that starts the program.
+struct Around {
+    /// Where the first statement of its body begins that starts the program.
+    start: u32,
+    /// The function which that statement calls, if it is just this call: the start is in there. -1:
+    /// all of it counts as after the start.
+    into: i64,
+    /// Statements before it whose effect comes later too: a `defer`, a writable view kept.
+    late: [dyn]Span,
+    /// The numbers given to `into`, worked out before it is called: `boot(set())`.
+    early: [dyn]Span,
+}
+
+fn around(p: *hir.Program, h: *const Hir, t: *const TestFacts, may: []const bool, f: i64) -> Around {
+    var a = Around { start: 0, into: -1, late: [], early: [] };
+    let b = &h.blocks[p.funcs[f].body];
+    for i in 0..b.stmts.len + 1 {
+        var es: [dyn]i64 = [];
+        var s = -1;
+        // The expression that is the whole statement.
+        var x0 = -1;
+        if i < b.stmts.len {
+            s = h.ids[b.stmts.start + i];
+            walk_stmt(h, s, &es);
+            x0 = match h.stmts[s] {
+                Stmt.Expr(x) => x,
+                Stmt.Let(_, x) => x,
+                _ => -1,
+            };
+        } else if let Some(x) = b.tail {
+            walk_expr(h, x, &es);
+            x0 = x;
+        }
+        var span = Span { lo: 0xffff_ffff, hi: 0 };
+        var keeps = false;
+        for e in es.iter() {
+            if *e < 0 {
+                continue;
+            }
+            let x = h.exprs[*e].span;
+            span.lo = if x.lo < span.lo { x.lo } else { span.lo };
+            span.hi = if x.hi > span.hi { x.hi } else { span.hi };
+            if let ExprKind.Local(_) = h.exprs[*e].kind {
+                keeps = keeps || p.tys.view_writes(h.exprs[*e].ty);
+            }
+        }
+        var starts = 0;
+        var into = -1;
+        for l in t.facts[f].links.iter() {
+            if may[l.f] && l.span.lo >= span.lo && l.span.lo < span.hi {
+                starts += 1;
+                into = l.f;
+            }
+        }
+        if starts > 0 {
+            a.start = span.lo;
+            if starts == 1 && x0 >= 0 {
+                if let ExprKind.Call(g, _, args, _) = h.exprs[x0].kind {
+                    if g == into {
+                        a.into = into;
+                        for k in 0..args.len {
+                            let x = h.ids[args.start + k];
+                            if only_a_number(p, h, x) {
+                                a.early.push(h.exprs[x].span);
+                            }
+                        }
+                    }
+                }
+            }
+            return a;
+        }
+        if s < 0 {
+            break;
+        }
+        let late = match h.stmts[s] {
+            Stmt.Defer(_) => true,
+            Stmt.Let(_, x) => p.tys.view_writes(h.exprs[x].ty),
+            Stmt.Assign(_, x, _) => p.tys.view_writes(h.exprs[x].ty),
+            // (`v.push(&n)`: what `v` holds is used later.)
+            Stmt.Expr(_) => keeps,
+            _ => false,
+        };
+        if late {
+            a.late.push(span);
+        }
+    }
+    a
+}
+
+/// Is `x` a number (or `bool`) whose working out keeps no writable view?
+fn only_a_number(p: *hir.Program, h: *const Hir, x: i64) -> bool {
+    let ty = h.exprs[x].ty;
+    if ty != types.BOOL && !p.tys.is_int(ty) {
+        return false;
+    }
+    var es: [dyn]i64 = [];
+    walk_expr(h, x, &es);
+    for e in es.iter() {
+        if *e < 0 {
+            continue;
+        }
+        if let ExprKind.Local(_) = h.exprs[*e].kind {
+            if p.tys.view_writes(h.exprs[*e].ty) {
+                return false;
+            }
+        }
+    }
+    true
+}
+
+impl Around {
+    fn before(self, at: Span) -> bool {
+        for s in self.early.iter() {
+            if at.lo >= s.lo && at.lo < s.hi {
+                return true;
+            }
+        }
+        if at.lo >= self.start {
+            return false;
+        }
+        for s in self.late.iter() {
+            if at.lo >= s.lo && at.lo < s.hi {
+                return false;
+            }
+        }
+        true
+    }
+}
+
+/// The function types whose values the code after the start calls: that of the functions in `late`,
+/// and of those in `split` after their start. (Of `mock`'s own only `run_until` calls one for the test.)
+fn called_late(p: *hir.Program, h: *const Hir, late: *const Reach, split: []const i64, ars: []const Around) -> [dyn]i64 {
+    var kinds: [dyn]i64 = [];
+    for f in 0..p.funcs.len {
+        var k = -1;
+        for i in 0..split.len {
+            if split[i] == f {
+                k = i;
+            }
+        }
+        if (!late.seen[f] && k < 0) || p.funcs[f].bodiless() {
+            continue;
+        }
+        if of_mock(p, f) && mock_shown(p, f) != "mock.run_until" {
+            continue;
+        }
+        var es: [dyn]i64 = [];
+        walk_block(h, p.funcs[f].body, &es);
+        for e in es.iter() {
+            if *e < 0 {
+                continue;
+            }
+            if let ExprKind.CallIndirect(c, _) = h.exprs[*e].kind {
+                if late.seen[f] || !ars[k].before(h.exprs[*e].span) {
+                    kinds.push(h.exprs[c].ty);
+                }
+            }
+        }
+    }
+    kinds
+}
+
+/// Once a test has started its program (`mock.start`), the program may be stopped between any two
+/// of its accesses of a register, and is sure that nothing but its handlers changes its variables.
+/// So test `f` writes them only before that: in statements before the one that starts it, in the
+/// test and in the function it calls to start it, and in what those statements call. A
+/// closure, a `defer` or a `Drop` may run later.
+fn late_writes(p: *hir.Program, h: *const Hir, t: *const TestFacts, f: i64, out: *Diags) {
+    let all = t.reach([f][..]);
+    if !reaches(p, &all, "mock.start") {
+        return;
+    }
+    let may = may_start(p, t, &all);
+    var hid: [dyn]u32 = [];
+    if hidden_start(p, t, &all, may[..], f, &hid, out) {
+        return;
+    }
+    // (Where a function's name is what `mock.start` is given: the program, which only it calls.)
+    var given_start: [dyn]u32 = [];
+    let program = given_code(p, h, t, &all, true, &given_start);
+    var used: [dyn]bool = [];
+    for _ in 0..p.globals.len {
+        used.push(false);
+    }
+    for g in 0..p.funcs.len {
+        if program.seen[g] {
+            for u in t.facts[g].uses.iter() {
+                used[u.id] = true;
+            }
+        }
+    }
+    // The functions with the start in them (`split`), from the test in; what they call after it.
+    var split: [dyn]i64 = [];
+    var ars: [dyn]Around = [];
+    var late = new_reach(p.funcs.len);
+    var after: [dyn]i64 = [];
+    var g = f;
+    while g >= 0 && !has(split[..], g) && !of_mock(p, g) {
+        let ar = around(p, h, t, may[..], g);
+        for l in t.facts[g].links.iter() {
+            if l.value || given_to_mock(p, l) || (ar.before(l.span) && l.how.len == 0) || (l.f == ar.into && first_start(t, may[..], g, l)) {
+                continue;
+            }
+            late.met(&after, g, l);
+        }
+        split.push(g);
+        g = ar.into;
+        ars.push(ar);
+    }
+    // (One that calls itself.)
+    if g >= 0 && has(split[..], g) {
+        late.root(&after, g);
+    }
+    let given = fn_values(p, h, &all);
+    var any_value = false;
+    var qi = 0;
+    loop {
+        while qi < after.len {
+            let g = after[qi];
+            qi += 1;
+            for l in t.facts[g].links.iter() {
+                if !l.value && !given_to_mock(p, l) {
+                    late.met(&after, g, l);
+                }
+            }
+            if t.extern_[g] {
+                // (C may call any function it was given, and any `export fn`.)
+                any_value = true;
+                for e in t.exports.iter() {
+                    let l = Link { value: false, f: *e, held: false, sure: false, span: late.at[g], how: [] };
+                    late.met(&after, g, &l);
+                }
+            }
+        }
+        // The functions named as values that this code may call.
+        let kinds = called_late(p, h, &late, split[..], ars[..]);
+        for v in given.named.iter() {
+            if late.seen[v.f] || has_u32(given_start[..], v.at) || (!any_value && !has(kinds[..], v.ty)) {
+                continue;
+            }
+            for g in 0..p.funcs.len {
+                if !all.seen[g] || of_mock(p, g) || g == v.f {
+                    continue;
+                }
+                for l in t.facts[g].links.iter() {
+                    if l.value && l.f == v.f {
+                        late.met(&after, g, l);
+                    }
+                }
+            }
+            // (Named in a variable's first value only.)
+            late.root(&after, v.f);
+        }
+        if qi == after.len {
+            break;
+        }
+    }
+    var told: [dyn]u32 = [];
+    for g in 0..p.funcs.len {
+        var k = -1;
+        for i in 0..split.len {
+            if split[i] == g {
+                k = i;
+            }
+        }
+        if k < 0 && !late.seen[g] {
+            continue;
+        }
+        for u in t.facts[g].uses.iter() {
+            if u.kind == UseKind.Read || !used[u.id] || has_u32(told[..], u.span.lo) || (!late.seen[g] && ars[k].before(u.span)) {
+                continue;
+            }
+            told.push(u.span.lo);
+            let v = shown_j(p.globals[u.id].name[..]);
+            let d = Diag.error(u.span, format("this may change `", v, "`, a variable of the program, after `mock.start`"));
+            let d = if g == f { d } else { path(p, d, if late.seen[g] { &late } else { &all }, g, format("the test `", shown_j(p.fn_shown(f)[..]), "`")[..], "") };
+            out.push(d.note(None, format("a started program may be stopped in the middle of anything, and nothing but its handlers may change its variables under it"))
+                .help(format("set `", v, "` before `mock.start`, in a statement of the test's own; a `defer`, a closure or a `Drop` counts as after it")));
+        }
+    }
+}
+
+/// Is `l` the first link of `g` that may start the program?
+fn first_start(t: *const TestFacts, may: []const bool, g: i64, l: *const Link) -> bool {
+    var lo: u32 = 0xffff_ffff;
+    for m in t.facts[g].links.iter() {
+        if may[m.f] && m.span.lo < lo {
+            lo = m.span.lo;
+        }
+    }
+    l.span.lo == lo
+}
+
+/// Does `l` give code to `mock.start` or `mock.after`? (The program's, and what is checked already.)
+fn given_to_mock(p: *const hir.Program, l: *const Link) -> bool {
+    let n = if of_mock(p, l.f) { mock_shown(p, l.f) } else { "" };
+    n == "mock.start" || n == "mock.after"
+}
+
+/// A test that lets time pass with a `main` that it never starts: the handlers run, `main` doesn't,
+/// and "no light" holds for the wrong reason.
+fn not_started(p: *hir.Program, h: *const Hir, t: *const TestFacts, f: i64, out: *Diags) {
+    if p.main < 0 || p.main >= p.funcs.len || (p.funcs[p.main].name != "main" && p.funcs[p.main].name != "main$") || symtab.mod_end(p.funcs[f].name[..]) >= 0 {
+        return;
+    }
+    let r = t.reach([f][..]);
+    // (A test may also call `main` itself.)
+    if r.seen[p.main] || reaches(p, &r, "mock.start") || !reaches(p, &r, "mock.run_for") {
+        return;
+    }
+    let m = t.reach([p.main][..]);
+    if p.handlers.len == 0 && !uses_registers(p, h, &m) {
+        return;
+    }
+    // The test's first call that lets time pass, itself or in a function of the program's.
+    var at = p.funcs[f].span;
+    var found = false;
+    for l in t.facts[f].links.iter() {
+        let q = t.reach([l.f][..]);
+        if (!found || l.span.lo < at.lo) && reaches(p, &q, "mock.run_for") {
+            at = l.span;
+            found = true;
+        }
+    }
+    var d = Diag.lint_warning(lintnames.MAIN_NOT_STARTED, at, format("`main` isn't running in this test: ", if p.handlers.len == 0 { "nothing is" } else { "only the handlers are" }));
+    let first = body_start(p, f);
+    d = d.help(format("start it at the test's beginning, or when all is set up: `mock.start(main);`"));
+    if first > 0 {
+        d = d.fix(format("add `mock.start(main);`"), diag.edit1(Span { lo: first, hi: first }, format("\n    mock.start(main);")), "fix/contexts:not_started#1");
+    }
+    out.push(d.note(None, format("if that is meant, write `#[allow(main_not_started)]` before the test")));
+}
+
+/// Just after the `{` of test `f`'s body, or 0.
+fn body_start(p: *const hir.Program, f: i64) -> u32 {
+    let at = p.funcs[f].span;
+    let t = text_after(p, at.lo);
+    for i in 0..t.len {
+        if t[i] == '{' {
+            return at.lo + i as u32 + 1;
+        }
+    }
+    0
+}
+
+/// Does a function in `r` read, write or wait for a register?
+fn uses_registers(p: *const hir.Program, h: *const Hir, r: *const Reach) -> bool {
+    var es: [dyn]i64 = [];
+    for f in 0..p.funcs.len {
+        if r.seen[f] && !p.funcs[f].bodiless() {
+            walk_block(h, p.funcs[f].body, &es);
+        }
+    }
+    for e in es.iter() {
+        if *e < 0 {
+            continue;
+        }
+        match h.exprs[*e].kind {
+            ExprKind.RegRead(_) | ExprKind.RegWrite(_, _) | ExprKind.RegWait(_) => return true,
+            _ => {}
+        }
+    }
+    false
+}

@@ -1,0 +1,98 @@
+// After `mock.start` a test writes none of the variables its program uses: the program may be
+// stopped in the middle of anything (SELF_HOSTING_PLAN §166). (The design's review found the
+// closure's, the `defer`'s and the helper's cases reading freed memory.)
+use board;
+use mock;
+
+shared var ready = false;
+var text: String = [];
+var shape: Shape = Shape.Empty;
+var count = 0;
+var by_defer = 0;
+var by_drop = 0;
+var by_closure = 0;
+var by_helper = 0;
+var by_view = 0;
+var by_view2 = 0;
+var by_name = 0;
+var early = 0;
+var list: [dyn]i64 = [];
+var only_tests = 0;
+
+enum Shape { Empty, Line(i64) }
+
+struct Guard { n: i64 }
+
+impl Drop for Guard {
+    fn drop(var self) {
+        by_drop += self.n;
+    }
+}
+
+fn main() {
+    loop {
+        if let Shape.Line(n) = shape {
+            Board.leds = n as u16;
+        }
+        let v = text[..];
+        Board.leds = 1;
+        Board.leds = list.len as u16;
+        print(v, count, by_defer, by_drop, by_closure, by_helper, by_view, by_view2, by_name, early);
+        let r = critical { ready };
+    }
+}
+
+fn helper() {
+    by_helper = 1;
+}
+
+fn named() {
+    by_name = 1;
+}
+
+fn set_up() {
+    early += 1;
+}
+
+test fn a() {
+    // Before: anything, but what comes later.
+    text = format("before");
+    early = 1;
+    set_up();
+    for i in 0..3 {
+        early += i;
+    }
+    defer by_defer = 1;
+    let g = Guard { n: 1 };
+    let set = || { by_closure += 1; };
+    let view = &by_view;
+    var other = view;
+    other = &by_view2;
+    let f = named;
+    mock.start(main);
+    mock.run_for(5 ms);
+    *view = 2;
+    *other = 2;
+    f();
+    set();
+    helper();
+    critical { ready = true; }
+    text = format("after");
+    shape = Shape.Line(3);
+    list.push(1);
+    only_tests += 1;
+    mock.run_until(|| { count += 1; only_tests += 1; true }, 1 ms);
+}
+// error: this may change `text`, a variable of the program, after `mock.start`
+// error: this may change `shape`, a variable of the program, after `mock.start`
+// error: this may change `list`, a variable of the program, after `mock.start`
+// error: this may change `count`, a variable of the program, after `mock.start`
+// error: this may change `by_defer`, a variable of the program, after `mock.start`
+// error: this may change `by_drop`, a variable of the program, after `mock.start`
+// error: this may change `by_closure`, a variable of the program, after `mock.start`
+// error: this may change `by_helper`, a variable of the program, after `mock.start`
+// error: this may change `by_view`, a variable of the program, after `mock.start`
+// error: this may change `by_view2`, a variable of the program, after `mock.start`
+// error: this may change `by_name`, a variable of the program, after `mock.start`
+// error: this may change `ready`, a variable of the program, after `mock.start`
+// error: 12 errors found

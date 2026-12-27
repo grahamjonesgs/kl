@@ -458,6 +458,16 @@ impl Ck {
         for _ in 0..args.len {
             xs.push(None);
         }
+        // The registers named for a `mock.Reads<T>` or `mock.Writes<T>` first (§166).
+        let ra = self.o.register_args;
+        let reg = ra(self, params, args, gens, &map, &xs, what);
+        if reg.param >= 0 {
+            for i in 0..args.len {
+                if xs[i].is_some() {
+                    rank[i] = 4;
+                }
+            }
+        }
         for pass in 0..3 {
             if pass == 1 {
                 if let Some(e) = expected {
@@ -512,7 +522,10 @@ impl Ck {
                         lit_ambiguous = Some(at);
                     }
                 }
-                let x = if self.unknown_in(params[*i], gens, map[..]) {
+                let x = if reg.ty != 0 && params[*i] == reg.param {
+                    let rb = self.o.register_beside;
+                    rb(self, a, &reg)
+                } else if self.unknown_in(params[*i], gens, map[..]) {
                     self.expr(a, None)
                 } else {
                     let want = self.subst_known(params[*i], gens, map[..]);

@@ -1242,6 +1242,16 @@ fn runtime_host() -> Result<(), String> {
         if !o.status.success() || show(&o.stdout).lines().last() != Some("host ok") {
             return Err(format!("tests/rt/host.c ({name}): {}\n{}{}", o.status, show(&o.stdout), show(&o.stderr)));
         }
+        // The clock of tests that use the mock (§166).
+        let exe = d.join("mock");
+        let o = Command::new(&clang).args(["-O1", "-DKL_MMIO_MOCK", "-DKL_MOCK_TEST"]).args(flags).arg(crate::repo().join("tests/rt/mock.c")).arg("-o").arg(&exe).arg("-lpthread").output().map_err(|e| format!("can't run clang: {e}"))?;
+        if !o.status.success() {
+            return Err(format!("tests/rt/mock.c ({name}) didn't build:\n{}", show(&o.stderr)));
+        }
+        let o = Command::new(&exe).output().map_err(|e| format!("can't run {}: {e}", exe.display()))?;
+        if !o.status.success() || show(&o.stdout).lines().last() != Some("mock ok") {
+            return Err(format!("tests/rt/mock.c ({name}): {}\n{}{}", o.status, show(&o.stdout), show(&o.stderr)));
+        }
     }
     Ok(())
 }
@@ -1919,6 +1929,93 @@ ok    sees_arguments
         "FAIL  exits_with_0 (exits.kl:9:9: the test exited before finishing (status 0))\nFAIL  exits_with_3 (exits.kl:14:9: the test exited before finishing (status 3))\nok    finishes\nFAIL  opens (exits.kl:22:9: the test returned Err(No such file or directory))\n1 passed, 3 failed\n",
         1,
     );
+    // Tests on the mock (the library `mock`, §166): its clock, and what stops a test; the same each
+    // time; skipped where the registers are real.
+    let names = ["handlers_run_on_the_clock", "at_one_moment_in_order", "a_register_and_a_field", "changes_to_come", "a_closure_gives_the_next", "a_closure_owns_its_text", "every_wait_follows_it", "the_serial_line", "too_much_typed", "a_test_without_the_mock"];
+    let calls: String = names.iter().map(|n| format!("ok    {n}\n")).collect::<String>() + "10 passed, 0 failed\n";
+    for flags in [&["mock_calls.kl"][..], &["mock_calls.kl", "-O0", "-g", "--checked"], &["mock_calls.kl", "-O3"]] {
+        expect(&flags.join(" "), run(".", flags), &calls, 0);
+    }
+    expect(
+        "mock_failing.kl",
+        run(".", &["mock_failing.kl", "--timeout", "2"]),
+        "\
+FAIL  sets_the_clock (mock_failing.kl:6:5: `Timer.clock_ms` can't be set: it follows the mock's clock (`mock.run_for`))
+FAIL  negative (mock_failing.kl:11:18: a time can't be negative)
+FAIL  waits_in_the_closure (mock_failing.kl:16:17: a closure given to `mock.after` can't wait: it plays the world outside the program, and the clock stands still for it)
+FAIL  writes_in_the_closure (mock_failing.kl:22:25: a closure given to `mock.after` can't write `Board.leds`: it plays the world outside the program; `mock.set` changes what the program reads)
+FAIL  passes_in_critical (mock_failing.kl:28:9: `mock.run_for` can't be called in `critical` or a handler)
+FAIL  polls_for_ever (mock_failing.kl:32:9: timed out after 2 s; on the mock, time passes only as the code uses a register or waits)
+0 passed, 6 failed
+",
+        1,
+    );
+    // KL_MMIO_MOCK's values come first; the access log, only in a file, is the same each time.
+    let log = |n: i32| -> String {
+        let f = std::env::temp_dir().join(format!("kl-mock-env-{}-{n}.log", std::process::id()));
+        let o = Command::new(KLC).args(["test", "mock_env.kl"]).current_dir(&dir).env("KL_MMIO_MOCK", "0xf0040008=7,0xf0040008@2=9,uart=6869").env("KL_MMIO_LOG", &f).output().expect("klc runs");
+        expect("mock_env.kl", (show(&o.stdout), show(&o.stderr), o.status.code()), "ok    the_script_first\n1 passed, 0 failed\n", 0);
+        let s = std::fs::read_to_string(&f).unwrap_or_default();
+        let _ = std::fs::remove_file(&f);
+        s
+    };
+    let first = log(1);
+    if first.lines().count() < 10 || first != log(2) {
+        problems.borrow_mut().push(format!("mock_env.kl: two runs gave two logs, or none:\n{first}"));
+    }
+    // A program that never returns, started, paused and watched; and what stops such a test.
+    let starts = "ok    a_bounce_is_ignored\nok    a_press_lights_the_led\nok    waits_for_it\nok    reads_what_it_owns\nok    the_echo_ends\nok    waits_outside_critical\n6 passed, 0 failed\n";
+    for flags in [&["mock_start.kl"][..], &["mock_start.kl", "-O0", "-g", "--leak-check"], &["mock_start.kl", "--checked"], &["mock_start.kl", "-O3"]] {
+        expect(&flags.join(" "), run(".", flags), starts, 0);
+    }
+    expect(
+        "mock_stopped.kl",
+        run(".", &["mock_stopped.kl", "--timeout", "60"]),
+        "\
+ok    runs_on
+FAIL  panics_in_the_program (mock_stopped.kl:15:13: one)
+FAIL  exits_in_the_program (mock_stopped.kl:46:9: the test exited before finishing (status 0))
+FAIL  computes_for_ever (mock_stopped.kl:20:15: the program has computed for 3 s since it was here, without using a register or waiting, so the mock's clock stands still: wait with `wait until`)
+FAIL  starts_two (mock_stopped.kl:60:5: this test has started its program already: a test starts one)
+FAIL  starts_none (mock_stopped.kl:65:5: nothing is running: start the program with `mock.start(main)`)
+FAIL  writes_a_register (mock_stopped.kl:70:5: the test can't write `Board.leds` after `mock.start`: the registers are the program's; `mock.set` changes what it reads)
+FAIL  waits_itself (mock_stopped.kl:74:5: the test can't sleep after `mock.start`: the program is paused; let time pass with `mock.run_for` or `mock.run_until`)
+FAIL  looks_for_ever (mock_stopped.kl:80:11: the test has read registers 100,000 times since the program was paused, and the clock stands still: wait with `mock.run_until`)
+FAIL  calls_itself (mock_stopped.kl:91:17: the program has used up its stack (8 MiB in a test): a function that calls itself without end?)
+FAIL  waits_for_the_clock (mock_stopped.kl:99:5: the test can't wait after `mock.start`: the program is paused; let time pass with `mock.run_for` or `mock.run_until`)
+1 passed, 10 failed
+",
+        1,
+    );
+    for flags in [&["mock_paused.kl"][..], &["mock_paused.kl", "--checked"]] {
+        expect(&flags.join(" "), run(".", flags), "ok    stopped_in_drops\nok    a_handler_waits\n2 passed, 0 failed\n", 0);
+    }
+    let waits = "ok    a_function_with_critical\nok    a_function\nok    a_variable_and_a_register\nok    a_test_that_is_the_program\nok    functions_of_registers\nok    a_trigger\nok    a_device_of_the_tests\nok    a_very_long_time\nok    an_idle_loop\nok    a_while_let\n10 passed, 0 failed\n";
+    for flags in [&["mock_waits.kl"][..], &["mock_waits.kl", "--checked"], &["mock_waits.kl", "-O3"]] {
+        expect(&flags.join(" "), run(".", flags), waits, 0);
+    }
+    let checks = "ok    a_check_as_a_value\nok    a_generic_check\nok    a_table_of_checks\nok    a_number_before\nok    a_register_of_one_type\n5 passed, 0 failed\n";
+    expect("mock_checks.kl", run(".", &["mock_checks.kl"]), checks, 0);
+    let ready = "ok    waits_for_a_time\nok    a_program_waits_for_a_time\nok    waits_until_it_is_ready\nok    gives_up_in_mock_time\nFAIL  the_paused_program_s_time (mock_ready.kl:78:5: the test can't wait after `mock.start`: the program is paused; let time pass with `mock.run_for` or `mock.run_until`)\nFAIL  the_paused_program_s_device (mock_ready.kl:87:18: the test has read registers 100,000 times since the program was paused, and the clock stands still: wait with `mock.run_until`)\n4 passed, 2 failed\n";
+    for flags in [&["mock_ready.kl"][..], &["mock_ready.kl", "-O0"]] {
+        expect(&flags.join(" "), run(".", flags), ready, 1);
+    }
+    expect("mock_devices.kl", run(".", &["mock_devices.kl"]), "ok    each_device_its_own\n1 passed, 0 failed\n", 0);
+    // lib/mock.kl's own example (`klc test --doc` builds it, and would run its `main`).
+    let lib = std::fs::read_to_string(crate::repo().join("lib/mock.kl")).unwrap();
+    let example: String = lib.lines().skip_while(|l| !l.starts_with("//! ```")).skip(1).take_while(|l| !l.starts_with("//! ```")).map(|l| format!("{}\n", l.get(4..).unwrap_or(""))).collect();
+    let ed = std::env::temp_dir().join(format!("kl-mock-example-{}", std::process::id()));
+    std::fs::create_dir_all(&ed).unwrap();
+    std::fs::write(ed.join("example.kl"), example).unwrap();
+    let o = Command::new(KLC).args(["test", "example.kl"]).current_dir(&ed).output().expect("klc runs");
+    expect("lib/mock.kl's example", (show(&o.stdout), show(&o.stderr), o.status.code()), "ok    the_switch_lights_the_led\n1 passed, 0 failed\n", 0);
+    let _ = std::fs::remove_dir_all(&ed);
+    let o = run(".", &["mock_not_started.kl"]);
+    let warning = o.1.clone();
+    if warning.matches("isn't running in this test").count() != 2 || !warning.contains("mock_not_started.kl:14:5: warning: `main` isn't running in this test: nothing is") || !warning.contains("mock_not_started.kl:37:5: warning: ") {
+        problems.borrow_mut().push(format!("mock_not_started.kl: two warnings expected, got\n{warning}"));
+    }
+    expect("mock_not_started.kl", o, "FAIL  no_light (mock_not_started.kl:14:5: nothing is running: start the program with `mock.start(main)`)\nok    meant\nok    started\nok    in_a_helper\nok    calls_main\n4 passed, 1 failed\n", 1);
     // A background child is stopped with its test; output before a timeout
     // is kept; klc doesn't wait for the child (the review's m5).
     let started = std::time::Instant::now();
@@ -1967,6 +2064,8 @@ FAIL  spins (baremetal.kl:14:9: timed out after 1 s)
 ";
         expect("baremetal.kl", run(".", &["baremetal.kl", "--target", "klausscpu-none", "--timeout", "1"]), bm, 1);
         expect("baremetal.kl --checked", run(".", &["baremetal.kl", "--target", "klausscpu-none", "--checked", "--filter", "adds"]), "ok    adds\n1 passed, 0 failed\n", 0);
+        let skipped: String = names[..9].iter().map(|n| format!("skip  {n} (it uses the mock: PC and Mac only)\n")).collect();
+        expect("mock_calls.kl on bare metal", run(".", &["mock_calls.kl", "--target", "klausscpu-none"]), &format!("{skipped}ok    a_test_without_the_mock\n1 passed, 0 failed, 9 skipped\n"), 0);
         expect("select.kl on bare metal", run(".", &["select.kl", "--target", "klausscpu-none"]), select, 1);
         expect(
             "bmexit/exits.kl on bare metal",

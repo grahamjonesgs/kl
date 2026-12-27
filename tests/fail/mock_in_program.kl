@@ -1,0 +1,18 @@
+// The library `mock` is for tests: neither `main` nor a handler calls it (SELF_HOSTING_PLAN §166).
+use board;
+use mock;
+
+fn blink() {
+    mock.set(Board.switches, 1);
+}
+
+every 5 ms {
+    mock.run_for(1 ms);
+}
+
+fn main() {
+    blink();
+}
+// error: `mock.set` is for tests, and the main program may call it here
+// error: `mock.run_for` is for tests, and the `every` handler may call it here
+// error: 2 errors found

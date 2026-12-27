@@ -907,6 +907,7 @@ impl Ck {
             }
             ast.ExprKind.WaitTime(t, u) => self.wait_time(t, u, span),
             ast.ExprKind.Critical(b) => self.critical(b, expected, span),
+            ast.ExprKind.Time(n, unit) => self.time(n, unit, expected, span),
             _ => self.err(span),
         }
     }

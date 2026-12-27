@@ -584,6 +584,7 @@ impl Ck {
             ast.ExprKind.Deref(x) => self.returns_in(x),
             ast.ExprKind.BoxNew(x) => self.returns_in(x),
             ast.ExprKind.Unary(_, x) => self.returns_in(x),
+            ast.ExprKind.Time(x, _) => self.returns_in(x),
             ast.ExprKind.Cast(x, _) => self.returns_in(x),
             ast.ExprKind.Field(x, _) => self.returns_in(x),
             ast.ExprKind.TypeArgs(x, _) => self.returns_in(x),

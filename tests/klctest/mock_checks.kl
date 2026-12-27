@@ -1,0 +1,77 @@
+// Good tests that klc's rule on variables after `mock.start` once refused (the second review's h1 to
+// h3 and h14): calls of function values, though `main` is named in `mock.start(main)`; a number worked out
+// before the program starts.
+use board;
+use mock;
+
+var text: String = [];
+var n = 0;
+
+fn main() {
+    text = format("on the heap, and long enough");
+    loop {
+        let v = text[..];
+        Board.leds = 1;
+        print(v, n);
+        wait until Board.switches != 0;
+    }
+}
+
+fn look() {
+    assert(mock.last(Board.leds).is_some());
+}
+
+fn step(f: fn()) {
+    mock.run_for(5 us);
+    f();
+}
+
+fn step_any<F: Fn()>(f: F) {
+    mock.run_for(5 us);
+    f();
+}
+
+test fn a_check_as_a_value() {
+    mock.start(main);
+    step(look);
+    step(look);
+}
+
+test fn a_generic_check() {
+    mock.start(main);
+    step_any(look);
+    step_any(|| look());
+}
+
+test fn a_table_of_checks() {
+    let checks = [look, look];
+    mock.start(main);
+    mock.run_for(5 us);
+    for c in checks {
+        c();
+    }
+}
+
+fn set() -> i64 {
+    n = 5;
+    1
+}
+
+fn boot(x: i64) {
+    mock.start(main);
+}
+
+test fn a_number_before() {
+    boot(set());
+    mock.run_for(1 ms);
+    assert_eq(mock.output(), "on the heap, and long enough5");
+}
+
+fn switches_to(r: mock.Reads<u16>, v: u16) {
+    mock.set(r, v);
+}
+
+test fn a_register_of_one_type() {
+    switches_to(Board.switches, 9);
+    assert_eq(Board.switches, 9);
+}

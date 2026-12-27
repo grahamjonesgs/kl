@@ -371,6 +371,10 @@ fn c_names(g: *Names, klrt: str, diags: *Diags) {
             } else if starts_with(sym[..], "kl_irq_") {
                 // (lib/queue.kl's and lib/ready.kl's.)
                 os_runtime = g.mods.list[here].name == "$queue" || g.mods.list[here].name == "$ready" || g.mods.list[here].own_library;
+            } else if starts_with(sym[..], "kl_mock_") {
+                // (lib/mock.kl's: §166.)
+                let mm = g.module_named("mock", true);
+                os_runtime = mm.is_some() && mm.unwrap() == here;
             }
         }
         if cabi.reserved(sym[..], klrt) && !os_runtime {

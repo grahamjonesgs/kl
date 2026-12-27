@@ -1,0 +1,270 @@
+part of check;
+
+// ---- the `mock` library's calls (lib/mock.kl, SELF_HOSTING_PLAN §166): a register or a field of
+// one as an argument, and times ----
+
+/// The side of a register that a parameter of type `mock.Reads<T>` or `mock.Writes<T>` asks for.
+let NO_SIDE: i64 = 0;
+let READ_SIDE: i64 = 1;
+let WRITE_SIDE: i64 = 2;
+
+/// A register given to a generic function: the parameter `T` of its `mock.Reads<T>` (-1: none was),
+/// the register's type, width and name, and whether it is a field.
+pub struct RegArg {
+    param: i64,
+    ty: i64,
+    width: i64,
+    field: bool,
+    name: String,
+}
+
+fn no_reg_arg() -> RegArg {
+    RegArg { param: -1, ty: 0, width: 0, field: false, name: [] }
+}
+
+impl Ck {
+    /// The key of the library `mock`'s item `name`, if the program uses it (a program's own module
+    /// of that name isn't it).
+    fn mock_key(self, name: str) -> Option<i64> {
+        let m = self.g.module_named("mock", true)?;
+        if m == 0 { self.g.sy.find(name) } else { self.g.sy.find(format("mock.", name)[..]) }
+    }
+
+    /// Its function `name`.
+    fn mock_fn(self, name: str) -> Option<i64> {
+        let k = self.mock_key(name)?;
+        match self.g.func_ids.get(&k) {
+            Some(id) => Some(*id),
+            None => None,
+        }
+    }
+
+    /// What a parameter of type `t` asks for (`NO_SIDE`: it isn't a register), its struct, and its
+    /// `T`.
+    fn register_param(self, t: i64) -> (i64, i64, i64) {
+        let none = (NO_SIDE, 0, 0);
+        let Type.Struct(id) = self.g.tys.ty(t) else { return none };
+        let Some(inst) = self.g.tys.structs[id].inst else { return none };
+        for side in READ_SIDE..=WRITE_SIDE {
+            let Some(k) = self.mock_key(if side == READ_SIDE { "Reads" } else { "Writes" }) else { return none };
+            if let Some(s) = self.g.struct_ids.get(&k) {
+                if *s == inst.tm {
+                    return (side, inst.tm, self.g.tys.elems(inst.args)[0]);
+                }
+            }
+        }
+        none
+    }
+
+    /// The arguments of a generic call whose parameters are registers, before `infer`'s others:
+    /// each typed (`xs`), and its type learned (`map`). What is known of the last of them.
+    fn register_args(var self, params: []const i64, args: ast.List, gens: []const i64, map: *[dyn]Option<i64>, xs: *[dyn]Option<i64>, what: str) -> RegArg {
+        var r = no_reg_arg();
+        for i in 0..args.len {
+            let (side, tm, t) = self.register_param(params[i]);
+            if side == NO_SIDE {
+                continue;
+            }
+            let x = self.register_value(self.ids_at(args, i), side, tm, what, params.len > 1, &r);
+            r.param = t;
+            self.unify(params[i], self.ty_of(x), gens, map);
+            xs[i] = Some(x);
+        }
+        r
+    }
+
+    /// `a`, the register or field that `what` takes: a `mock.Reads<T>` or `mock.Writes<T>` (`tm`, by
+    /// its `side`) that names it, not a use of it. A trigger's `T` is u64: what a trigger writes.
+    fn register_value(var self, a: i64, side: i64, tm: i64, what: str, more: bool, out: *RegArg) -> i64 {
+        let outer = self.dev_enter();
+        let x = self.register_named(a, side, tm, what, more, out);
+        self.dev_leave(outer, x)
+    }
+
+    fn register_named(var self, a: i64, side: i64, tm: i64, what: str, more: bool, out: *RegArg) -> i64 {
+        let at = self.ast_span(a);
+        let (r, f) = match self.reg_path_of(a) {
+            RegPath.Reg(r, f) => (r, f),
+            RegPath.Bad => return self.err(at),
+            RegPath.No => {
+                // (A helper's own `r: mock.Reads<T>` passed on.)
+                let x = self.expr(a, None);
+                let (s, _, _) = self.register_param(self.ty_of(x));
+                if s == side || self.g.tys.contains_error(self.ty_of(x)) {
+                    return x;
+                }
+                self.diags.push(Diag.error(at, format(what, " takes a register, or a field of one"))
+                    .help(format("name it: ", what[..what.len - 1], "(Board.", if side == READ_SIDE { "switches" } else { "leds" }, if more { ", ..." } else { "" }, ")`")));
+                return self.err(at);
+            }
+        };
+        let name = self.reg_name(r, f);
+        if side == READ_SIDE && !self.g.regs[r].readable {
+            self.diags.push(Diag.error(at, format("`", name, "` is write-only: the program can't read it, so there is nothing to set"))
+                .help(format("`mock.last` gives what the program wrote to it")));
+            return self.err(at);
+        }
+        if side == WRITE_SIDE && !self.g.regs[r].writable {
+            self.diags.push(Diag.error(at, format("`", name, "` is read-only: the program can't write it")));
+            return self.err(at);
+        }
+        let whole = if side == READ_SIDE { self.g.regs[r].read } else { self.g.regs[r].write };
+        let u64_ = self.g.tys.int(types.IntTy.U64);
+        var ty = u64_;
+        var lo: i64 = 0;
+        var width: i64 = 64;
+        if f >= 0 {
+            lo = self.g.regs[r].fields[f].lo;
+            width = self.g.regs[r].fields[f].width;
+            if self.g.regs[r].fields[f].ty != types.UNIT {
+                ty = self.g.regs[r].fields[f].ty;
+            }
+        } else if let Some(s) = whole {
+            ty = self.g.tys.int(s.ty);
+            width = s.width;
+        } else if !self.g.regs[r].trigger {
+            self.diags.push(Diag.error(at, format("`", name, "` has no value type as a whole"))
+                .note(None, format("name one of its fields: ", self.reg_field_list(r))));
+            return self.err(at);
+        }
+        out.ty = ty;
+        out.width = width;
+        out.field = f >= 0;
+        var addr = self.mk(hir.ExprKind.Int(self.g.regs[r].addr), u64_, at);
+        if self.dev.local >= 0 {
+            // (A device value's: `mock.last(p.color)`, its address and the register's offset.)
+            let l = self.dev.local;
+            let p = self.mk(hir.ExprKind.Local(l), self.f.locals[l].ty, at);
+            let base = self.mk(hir.ExprKind.Field(p, 0), u64_, at);
+            addr = self.mk(hir.ExprKind.Binary(ast.BinOp.Add, base, addr), u64_, at);
+        }
+        let low = self.mk(hir.ExprKind.Int(lo as u64), u64_, at);
+        let bits = self.mk(hir.ExprKind.Int(width as u64), u64_, at);
+        let sid = self.hir.str(name[..]);
+        let text = self.mk(hir.ExprKind.Str(sid), types.STR, at);
+        out.name = name;
+        var parts: [dyn]i64 = [];
+        for x in [addr, low, bits, text] {
+            parts.push(x);
+        }
+        if side == WRITE_SIDE {
+            let vid = self.hir.str(self.field_values(ty)[..]);
+            parts.push(self.mk(hir.ExprKind.Str(vid), types.STR, at));
+        }
+        var order: [dyn]i64 = [];
+        for i in 0..parts.len {
+            order.push(i);
+        }
+        let ol = self.hir.list(order[..]);
+        let pl = self.hir.list(parts[..]);
+        let tl = self.g.tys.list([ty][..]);
+        let st = self.g.tys.struct_instance(tm, tl);
+        let rt = self.g.tys.struct_ty(st);
+        self.mk(hir.ExprKind.StructLit(ol, pl), rt, at)
+    }
+
+    /// `a`, given for a parameter of type `want`, a `mock.Reads<u16>` or `mock.Writes<u16>`.
+    fn register_into(var self, a: i64, want: i64, what: str, more: bool) -> i64 {
+        let (side, tm, t) = self.register_param(want);
+        var r = no_reg_arg();
+        let x = self.register_value(a, side, tm, what, more, &r);
+        let xt = self.ty_of(x);
+        if xt == want || self.g.tys.contains_error(xt) {
+            return x;
+        }
+        let at = self.ast_span(a);
+        let msg = format("mismatched types: ", what, " takes a register of type `", self.show(t), "`, and `", r.name, "` is `", self.show(r.ty), "`");
+        self.diags.push(Diag.error(at, msg));
+        self.err(at)
+    }
+
+    /// `a`, given for the parameter `T` of the register `r` beside it: checked as one written to it.
+    fn register_beside(var self, a: i64, r: *const RegArg) -> i64 {
+        let x = self.write_value(a, r.ty, r.width, r.name[..], r.field);
+        // (A mismatch is reported once.)
+        if self.ty_of(x) == r.ty { x } else { self.err(self.ast_span(a)) }
+    }
+
+    /// The numbers of an enum's variants, each with a space after it ("" for another type).
+    fn field_values(self, ty: i64) -> String {
+        var out: String = [];
+        if let Type.Enum(e) = self.g.tys.ty(ty) {
+            for v in self.g.tys.enums[e].variants.iter() {
+                v.value.udec(&out);
+                append(&out, " ");
+            }
+        }
+        out
+    }
+
+    /// `n unit`, a `mock.Time`: where the context wants an `expected` that is something else, the
+    /// error is the parser's from before there were times.
+    fn time(var self, n: i64, unit: ast.Ident, expected: Option<i64>, span: Span) -> i64 {
+        let u = format(self.text(unit.name));
+        let Some(f) = self.mock_fn(if u == "us" { "micros" } else if u == "ms" { "millis" } else { "seconds" }) else { return self.not_a_time(u[..], unit.span, span) };
+        let ty = self.g.funcs[f].ret;
+        if let Some(t) = expected {
+            if t != ty && !self.g.tys.is_flexible(t) {
+                return self.not_a_time(u[..], unit.span, span);
+            }
+        }
+        // (A literal's value now: no call between the call's own arguments.)
+        if let ast.ExprKind.Int(v) = self.ast_kind(n) {
+            let unit_us: u64 = if u == "us" { 1 } else if u == "ms" { 1000 } else { 1000000 };
+            if v.hi == 0 && v.lo < 1 << 40 {
+                let us = self.mk(hir.ExprKind.Int(v.lo * unit_us), types.I64, span);
+                let ol = self.hir.list([0][..]);
+                let pl = self.hir.list([us][..]);
+                return self.mk(hir.ExprKind.StructLit(ol, pl), ty, span);
+            }
+        }
+        var x = self.expr(n, Some(types.I64));
+        self.require_int(x, self.ast_span(n), "a time");
+        let t = self.ty_of(x);
+        if self.g.tys.is_int(t) && t != types.I64 {
+            x = self.mk(hir.ExprKind.Cast(x), types.I64, self.ast_span(n));
+        }
+        let l = self.hir.list([x][..]);
+        let cid = self.call_id();
+        self.mk(hir.ExprKind.Call(f, types.NIL, l, cid), ty, span)
+    }
+
+    /// Is one of `args` a time (`s s`) where its parameter isn't one: a comma forgotten, which is told?
+    fn missing_comma(self, params: []const i64, args: ast.List) -> bool {
+        for i in 0..args.len {
+            if let ast.ExprKind.Time(_, _) = self.ast_kind(self.ids_at(args, i)) {
+                let wants = match self.mock_fn("millis") {
+                    Some(f) => i < params.len && params[i] == self.g.funcs[f].ret,
+                    None => false,
+                };
+                if !wants {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
+    fn not_a_time(var self, unit: str, at: Span, span: Span) -> i64 {
+        self.error(at, format("expected `)` or `,`, found identifier `", unit, "`"));
+        self.err(span)
+    }
+
+    /// `d`, a mismatch at `span`, with its fix if a time is wanted and a number without a unit was
+    /// given. (None: `20ms`, which the lexer has reported.)
+    fn time_unit_help(self, d: Diag, span: Span, want: i64, found: i64) -> Option<Diag> {
+        if !self.g.tys.is_int(found) {
+            return Some(d);
+        }
+        let Some(f) = self.mock_fn("millis") else { return Some(d) };
+        if self.g.funcs[f].ret != want {
+            return Some(d);
+        }
+        let Some(t) = self.text_of(span) else { return Some(d) };
+        if t.len > 1 && t[0] >= '0' && t[0] <= '9' && t[t.len - 1] == 's' {
+            return None;
+        }
+        let with = format(t, " ms");
+        Some(d.help(format("give the time a unit, `us`, `ms` or `s`: `", with, "`")).fix(format("write `", with, "`"), diag.edit1(span, with), "fix/check:time_unit_help#1"))
+    }
+}

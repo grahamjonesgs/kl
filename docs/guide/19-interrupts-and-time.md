@@ -1207,6 +1207,11 @@ So under Linux the only asynchrony is `every`, built from a signal, and
 `wait change` is the way to react to a switch without burning CPU. On bare
 metal you have the interrupt controller to yourself.
 
+## Testing handlers
+
+A `test fn` with `use mock;` runs `every` handlers, waits and queues on a clock
+of its own: `mock.run_for(20 ms);` (chapter 15).
+
 ## Exercises
 
 1. Write an `every 500 ms` handler that toggles LED 0, with `main` printing

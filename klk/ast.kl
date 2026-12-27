@@ -632,6 +632,9 @@ pub enum ExprKind {
     IfLet(i64, i64, i64, Option<i64>),
     /// `['label:] while let PATTERN = e { ... }` (milestone O).
     WhileLet(Option<Ident>, i64, i64, i64),
+    /// `e us`, `e ms` or `e s` (§166): a time, only as a whole argument of a call: the number,
+    /// the unit.
+    Time(i64, Ident),
     /// `()`, the unit value (milestone S).
     Unit,
     /// `<T as Trait<A>>.name...` (milestone I): an associated function, constant or (before
@@ -1521,6 +1524,7 @@ impl Ast {
             }
             ExprKind.WaitTime(t, u) => ExprKind.WaitTime(self.clone_expr(t), u),
             ExprKind.Try(a) => ExprKind.Try(self.clone_expr(a)),
+            ExprKind.Time(a, u) => ExprKind.Time(self.clone_expr(a), u),
             ExprKind.IfLet(p, a, b, els) => {
                 let p2 = self.clone_pat(p);
                 let a2 = self.clone_expr(a);

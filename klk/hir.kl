@@ -1446,6 +1446,26 @@ pub struct Test {
     pub name: String,
     pub span: Span,
     pub library: bool,
+    /// Does it call the library `mock` (set after mono: mocktests.kl)?
+    pub mock: bool,
+}
+
+impl Program {
+    /// Is test `t` built when tests are? (Not the libraries' own, nor a test on the mock where
+    /// the registers are real.)
+    pub fn builds_test(self, t: *const Test) -> bool {
+        !t.library && (!t.mock || self.mock_tests)
+    }
+
+    /// Is a test on the mock built?
+    pub fn on_mock(self) -> bool {
+        for t in self.tests.iter() {
+            if t.mock && self.builds_test(t) {
+                return true;
+            }
+        }
+        false
+    }
 }
 
 pub struct Global {
@@ -1879,6 +1899,10 @@ pub struct Program {
     pub handlers: [dyn]Handler,
     pub os: bool,
     pub process: bool,
+    /// Does the program use the library `mock` (§166)? `mock_tests`: are its tests built (`klc
+    /// test` where the mock stands for the registers)?
+    pub mock: bool,
+    pub mock_tests: bool,
     pub tests: [dyn]Test,
     pub lazy: [dyn]bool,
     pub reached: [dyn]bool,
@@ -1948,6 +1972,8 @@ impl Program {
             handlers: [],
             os: false,
             process: false,
+            mock: false,
+            mock_tests: false,
             tests: [],
             lazy: [],
             reached: [],

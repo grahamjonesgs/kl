@@ -350,8 +350,12 @@ fn race_expr(h: *const Hir, t: *Tys, c: *const Cx, x: *Facts, e: i64) {
                 _ => {}
             }
         }
-        // (An array's length isn't read from it.)
-        ExprKind.Len(b) => x.race[0].part_of = b,
+        // (A fixed array's length isn't read from it.)
+        ExprKind.Len(b) => {
+            if is_array(t, h.exprs[b].ty) {
+                x.race[0].part_of = b;
+            }
+        }
         ExprKind.Atomic(op, p, _, _) => {
             if let ExprKind.AddrOf(q) = h.exprs[p].kind {
                 let g = shared_root(h, t, c, q);
@@ -626,6 +630,25 @@ struct Race {
     u: i64,
 }
 
+/// The facts of function `f`, which has a body.
+fn facts_of(p: *hir.Program, h: *const Hir, c: *const Cx, f: i64) -> RaceFacts {
+    var x = new_facts();
+    x.race.push(new_race_facts());
+    for l in p.funcs[f].locals.iter() {
+        x.race[0].ltys.push(l.ty);
+        x.race[0].lspans.push(l.span);
+        x.race[0].lnames.push(l.name.clone());
+    }
+    for sd in p.funcs[f].param_drops.iter() {
+        drops_local(h, &x, sd);
+    }
+    block(h, &p.tys, c, &x, p.funcs[f].body);
+    resolve(p, h, &x);
+    var r = x.race.remove(0);
+    r.sleeps = take(&x.waits);
+    r
+}
+
 /// The functions the program reaches from its roots and handlers, with their facts.
 struct Reached {
     facts: [dyn]RaceFacts,
@@ -681,20 +704,7 @@ fn reached(p: *hir.Program, h: *const Hir, c: *const Cx) -> Reached {
             }
             continue;
         }
-        var x = new_facts();
-        x.race.push(new_race_facts());
-        for l in p.funcs[f].locals.iter() {
-            x.race[0].ltys.push(l.ty);
-            x.race[0].lspans.push(l.span);
-            x.race[0].lnames.push(l.name.clone());
-        }
-        for sd in p.funcs[f].param_drops.iter() {
-            drops_local(h, &x, sd);
-        }
-        block(h, &p.tys, c, &x, p.funcs[f].body);
-        resolve(p, h, &x);
-        facts[f] = x.race.remove(0);
-        facts[f].sleeps = take(&x.waits);
+        facts[f] = facts_of(p, h, c, f);
         for l in facts[f].links.iter() {
             all.root(&todo, l.f);
         }

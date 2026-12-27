@@ -38,3 +38,4 @@ unused_import unused warn
 unused_param unused allow
 needless_var clarity warn
 needless_var_self clarity warn
+main_not_started correctness warn

@@ -863,7 +863,7 @@ impl Names {
         }
     }
 
-    fn module_named(self, name: str, own: bool) -> Option<i64> {
+    pub fn module_named(self, name: str, own: bool) -> Option<i64> {
         for i in 0..self.mods.list.len {
             let mi = &self.mods.list[i];
             if (mi.builtin || (own && mi.own_library)) && mi.name == name {

@@ -980,8 +980,9 @@ part of MODULE;      first in a part's file: the module whose file lists it
 - The built-in libraries: `board`, `display`, `cpu` (chapter 17), `uart`
   (chapter 18), `fmt`, `text` and `random` (chapter 13), `os` (chapter 14,
   Linux only), `c` (chapter 16), `atomic` (chapter 19), `cmp` (chapter 11),
-  `ops`, `num`, `fixed` and `iter` (chapter 12). A program's own `cmp.kl`,
-  `atomic.kl`, `ops.kl`, `num.kl`, `fixed.kl` or `iter.kl` hides klc's
+  `ops`, `num`, `fixed` and `iter` (chapter 12), `mock` (tests, chapter 15).
+  A program's own `cmp.kl`, `atomic.kl`, `ops.kl`, `num.kl`, `fixed.kl`,
+  `iter.kl` or `mock.kl` hides klc's
   library of that name (chapter 13).
   A trait is `NAME.Trait` from another module; its `impl`s are in its module
   or its type's.

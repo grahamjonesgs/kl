@@ -578,7 +578,13 @@ impl Lexer {
             self.pos += 1;
         }
         if bad >= 0 {
-            self.err(bad, bad + 1, format("invalid digit for a base ", radix, " literal"));
+            var d = Diag.error(Span.new(self.base + bad, self.base + bad + 1), format("invalid digit for a base ", radix, " literal"));
+            let unit = self.src[bad..self.pos];
+            if radix == 10 && (unit == "us" || unit == "ms" || unit == "s") {
+                let n = self.src[start..bad];
+                d = d.help(format("a time's unit is a word of its own: `", n, " ", unit, "`"));
+            }
+            self.diags.push(d);
         } else if digits == 0 {
             self.err(start, self.pos, format("integer literal has no digits"));
         } else if overflow || value.big() {

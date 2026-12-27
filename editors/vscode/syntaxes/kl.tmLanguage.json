@@ -363,6 +363,21 @@
           }
         },
         {
+          "comment": "a time given to a function: mock.run_for(20 ms)",
+          "match": "\\b([0-9][0-9_]*)\\s+(us|ms|s)\\b(?=\\s*[,)])",
+          "captures": {
+            "1": { "name": "constant.numeric.kl" },
+            "2": { "name": "storage.modifier.unit.kl" }
+          }
+        },
+        {
+          "comment": "one worked out: mock.after((i * 10) ms, ...)",
+          "match": "(?<=\\))\\s+(us|ms|s)\\b(?=\\s*[,)])",
+          "captures": {
+            "1": { "name": "storage.modifier.unit.kl" }
+          }
+        },
+        {
           "match": "\\b(wait)\\s+(until)\\b",
           "captures": {
             "1": { "name": "keyword.control.kl" },

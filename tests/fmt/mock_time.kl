@@ -1,0 +1,5 @@
+use mock;
+test fn a(){
+mock.run_for(20   ms ) ; mock.after( 1 s,||{}); mock.run_for((3+4)   us);
+mock.after(100000000000000000 ms, || { mock.type_text("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"); mock.type_text("x"); });
+}

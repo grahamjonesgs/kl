@@ -1,0 +1,35 @@
+// A helper that starts the program is after the start as a whole, and so is a loop
+// (SELF_HOSTING_PLAN §166).
+use board;
+use mock;
+
+var n = 0;
+var m = 0;
+var k = 0;
+
+fn main() {
+    loop {
+        Board.leds = (n + m + k) as u16;
+    }
+}
+
+fn boot() {
+    n = 1;
+    mock.start(main);
+}
+
+test fn a() {
+    m = 1;
+    boot();
+    mock.run_for(1 ms);
+}
+
+test fn b() {
+    m = 2;
+    for i in 0..1 {
+        k = i;
+        mock.start(main);
+    }
+}
+// error: this may change `k`, a variable of the program, after `mock.start`
+// error: 1 error found

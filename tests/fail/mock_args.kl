@@ -1,0 +1,30 @@
+// The library `mock` (SELF_HOSTING_PLAN §166): a register as an argument, and times.
+use board;
+use mock;
+fn main() {}
+test fn a() {
+    let s = 3;
+    mock.set(Board.switches, 70000);
+    mock.set(Uart.tx_data, 1);
+    mock.last(Board.switches);
+    mock.set(s, 1);
+    mock.run_for(20);
+    mock.after(s, || {});
+    mock.set(Board.switches.sw0, 3);
+    mock.set(Board.swtches, 3);
+    mock.set(Board.switches);
+    mock.run_for(true ms);
+    mock.set(Board.switches, true);
+}
+// error: literal 70000 is out of range for u16
+// error: `Uart.tx_data` is write-only: the program can't read it, so there is nothing to set
+// error: `Board.switches` is read-only: the program can't write it
+// error: `mock.set` takes a register, or a field of one
+// error: give the time a unit, `us`, `ms` or `s`: `20 ms`
+// error: give the time a unit, `us`, `ms` or `s`: `s ms`
+// error: 3 is too wide for the 1-bit field `Board.switches.sw0`
+// error: device `Board` has no register `swtches`
+// error: `mock.set` takes 2 arguments but 1 was given
+// error: a time must be an integer, found bool
+// error: mismatched types: expected u16, found bool
+// error: 11 errors found

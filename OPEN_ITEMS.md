@@ -210,8 +210,8 @@ round it, and Graham's decision.
 - **open: L1b review NITs**: R2, `unused_variable`'s `_name` check refuses fixes too broadly; R4, "remove
   it" offered for a struct pattern's field; R5, `has_effect` ignores a raw-pointer read. History:
   §4.
-- **open: a handler or a `test fn` takes no lint attributes** (for Graham: a small language
-  change). PLAN §97; History: §4.
+- **open: a handler takes no lint attributes** (for Graham: a small language
+  change; a `test fn` does since §166). PLAN §97; History: §4.
 - **open: `klc lint` on a program with errors shows klc's warnings unleveled** (kept so by L2), and
   a module's own analysis levels them by the module's `.kllint`. History: §4, L2 review fix-ups.
 - **open: the registry's guard and format**: removing a lint from lintnames.kl and registry.txt

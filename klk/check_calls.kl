@@ -1844,7 +1844,7 @@ impl Ck {
     /// `FnRegions`); 0, none.
     fn args_into(var self, params: []const i64, args: ast.List, what: str, decl: Option<Span>, span: Span, fname: str, pnames: []const String, callee: i64) -> Option<[dyn]i64> {
         let np = params.len;
-        if args.len != np {
+        if args.len != np && !self.missing_comma(params, args) {
             let msg = format(what, " takes ", np, " argument", if np == 1 { "" } else { "s" }, " but ", args.len, " ", was_were(args.len), " given");
             var d = Diag.error(span, msg);
             if let Some(at) = decl {
@@ -1852,10 +1852,17 @@ impl Ck {
             }
             self.diags.push(d);
         }
+        // (A register of the library `mock`'s, named: `mock.set(Board.switches)`.)
+        var regs = false;
+        for t in params.iter() {
+            regs = regs || self.register_param(*t).0 != NO_SIDE;
+        }
         var out: [dyn]i64 = [];
         for i in 0..args.len {
             let a = self.ids_at(args, i);
-            if i < np {
+            if i < np && self.register_param(params[i]).0 != NO_SIDE {
+                out.push(if args.len == np { self.register_into(a, params[i], what, np > 1) } else { self.err(self.ast_span(a)) });
+            } else if i < np && !(regs && args.len != np) {
                 let pn = if i < pnames.len { pnames[i].clone() } else { [] };
                 let d = Dest { kind: DestKind.Arg, a: format(fname), b: pn, ty: if callee > 0 { callee + i } else { 0 } };
                 out.push(self.expr_into(a, params[i], d));

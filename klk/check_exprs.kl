@@ -70,6 +70,8 @@ impl Ck {
             d = d.note(None, format("only the outermost `*` or `[]` converts to `const` (a `*T` is a `*const T`, but a `[]*T` isn't a `[]*const T`); the `const`s inside must match"));
         }
         d = self.two_closures(d, want, found);
+        let Some(d1) = self.time_unit_help(d, span, want, found) else { return };
+        d = d1;
         if let Type.DynPtr(_, _) = self.g.tys.ty(want) {
             let f = self.dy.dyn_mismatch;
             f(self, &d, span, want, found);
@@ -1553,7 +1555,7 @@ impl Ck {
             ast.ExprKind.LabeledBlock(label, b) => self.labeled_block(label, b, expected, span),
             ast.ExprKind.Range(lo, hi, inclusive) => self.range_lit(lo, hi, inclusive, expected, span),
             ast.ExprKind.Try(x) => self.try_expr(x, expected, span),
-            ast.ExprKind.WaitChange(_) | ast.ExprKind.WaitTime(_, _) | ast.ExprKind.Critical(_) => {
+            ast.ExprKind.WaitChange(_) | ast.ExprKind.WaitTime(_, _) | ast.ExprKind.Critical(_) | ast.ExprKind.Time(_, _) => {
                 let f = self.mo.machine_expr;
                 f(self, e, expected)
             }

@@ -728,6 +728,20 @@ int64_t kl_irq_poll_over(int64_t until)
 }
 #else
 static int64_t mono_ns(void);
+#ifdef KL_MOCK_TEST
+/* A test on mock time (`mt_on`): the mock's clock runs the handlers and the
+ * waits, and no signal does ("a test's clock" at the end of this file). */
+static int mt_on, mt_stuck;
+static int64_t mt_irq_disable(void);
+static void mt_irq_restore(int64_t on);
+static void mt_irq_wait(uint64_t until);
+static int64_t mt_deadline(int64_t t, int64_t scale);
+static int64_t mt_irq_wait_until(int64_t until);
+static int64_t mt_clock_now(void);
+static void mt_clock_sleep(int64_t until);
+static int mt_past(int64_t until);
+static void mt_every(int64_t n, const int64_t *ms, void (*const *bodies)(void));
+#endif
 static void alarm_set(sigset_t *s)
 {
 	sigemptyset(s);
@@ -736,6 +750,10 @@ static void alarm_set(sigset_t *s)
 
 int64_t kl_irq_disable(void)
 {
+#ifdef KL_MOCK_TEST
+	if (mt_on)
+		return mt_irq_disable();
+#endif
 	if (!kl_signals)
 		return 0;
 	sigset_t s, old;
@@ -746,6 +764,12 @@ int64_t kl_irq_disable(void)
 
 void kl_irq_restore(int64_t on)
 {
+#ifdef KL_MOCK_TEST
+	if (mt_on) {
+		mt_irq_restore(on);
+		return;
+	}
+#endif
 	if (!on)
 		return;
 	sigset_t s;
@@ -757,6 +781,12 @@ void kl_irq_wait(int64_t on)
 {
 	if (!on)
 		return;
+#ifdef KL_MOCK_TEST
+	if (mt_on) {
+		mt_irq_wait(UINT64_MAX);
+		return;
+	}
+#endif
 	sigset_t cur;
 	sigprocmask(SIG_SETMASK, NULL, &cur);
 	sigdelset(&cur, SIGALRM);
@@ -767,6 +797,10 @@ int64_t kl_irq_deadline(int64_t t, int64_t t_signed, int64_t scale)
 {
 	if (t_signed && t < 0)
 		t = 0;
+#ifdef KL_MOCK_TEST
+	if (mt_on)
+		return mt_deadline(t, scale);
+#endif
 	int64_t now = mono_ns(), unit = scale * 1000000;
 	if ((uint64_t)t > (uint64_t)(INT64_MAX - now) / (uint64_t)unit)
 		return INT64_MAX;
@@ -775,6 +809,10 @@ int64_t kl_irq_deadline(int64_t t, int64_t t_signed, int64_t scale)
 
 int64_t kl_irq_wait_until(int64_t until)
 {
+#ifdef KL_MOCK_TEST
+	if (mt_on)
+		return mt_irq_wait_until(until);
+#endif
 	int64_t left = until - mono_ns();
 	if (left <= 0)
 		return 0;
@@ -791,11 +829,21 @@ int64_t kl_irq_wait_until(int64_t until)
 /* The clock of a program's waits, and its sleep: see the bare-metal ones. */
 int64_t kl_clock_now(void)
 {
+#ifdef KL_MOCK_TEST
+	if (mt_on)
+		return mt_clock_now();
+#endif
 	return mono_ns();
 }
 
 void kl_clock_sleep(int64_t until)
 {
+#ifdef KL_MOCK_TEST
+	if (mt_on) {
+		mt_clock_sleep(until);
+		return;
+	}
+#endif
 	sigset_t cur;
 	sigprocmask(SIG_SETMASK, NULL, &cur);
 	sigdelset(&cur, SIGALRM);
@@ -820,6 +868,10 @@ int64_t kl_irq_poll_end(int64_t t, int64_t t_signed, int64_t scale)
 
 int64_t kl_irq_poll_over(int64_t until)
 {
+#ifdef KL_MOCK_TEST
+	if (mt_on)
+		return mt_past(until);
+#endif
 	return mono_ns() >= until;
 }
 
@@ -960,6 +1012,12 @@ static void every_stop(void)
  * for several handlers on macOS (every_arm); a POSIX timer ends at exec. */
 void kl_every_start(int64_t ms, void (*body)(void))
 {
+#ifdef KL_MOCK_TEST
+	if (mt_on) {
+		mt_every(1, &ms, &body);
+		return;
+	}
+#endif
 	every_fn = body;
 	every_thread = pthread_self();
 	fflush(stdout);
@@ -987,6 +1045,12 @@ void kl_every_start(int64_t ms, void (*body)(void))
  * `every` keeps kl_every_start's periodic setitimer, which is as exact.) */
 void kl_every_start_several(int64_t n, const int64_t *ms, void (*const *bodies)(void), int64_t *next)
 {
+#ifdef KL_MOCK_TEST
+	if (mt_on) {
+		mt_every(n, ms, bodies);
+		return;
+	}
+#endif
 	every_ms = ms;
 	every_bodies = bodies;
 	every_next = next;
@@ -1051,8 +1115,16 @@ static int64_t n_files;
 #endif
 
 #ifdef KL_LEAK_CHECK
+#ifdef KL_MOCK_TEST
+static int mt_unfinished(void);
+#endif
 static void leak_report(void)
 {
+#ifdef KL_MOCK_TEST
+	/* (A paused program never drops what it owns.) */
+	if (mt_unfinished())
+		return;
+#endif
 	flush_stdout();
 	out_str(2, "leak check: ");
 	out_i64(2, n_allocs - n_frees);
@@ -1091,6 +1163,10 @@ _Noreturn static void kl_exit(int code)
 	leak_report();
 #endif
 #else
+#ifdef KL_MOCK_TEST
+	if (mt_on && !mt_stuck)
+		kl_in_handler = 0; /* no signal's: exit is safe */
+#endif
 	if (kl_in_handler) {
 #ifdef KL_LEAK_CHECK
 		leak_report(); /* out() only: async-signal-safe */
@@ -1223,8 +1299,16 @@ const char *kl_os_strerror(int64_t code)
 }
 
 /* `os.now_ms`: milliseconds on HOST_CLOCK. */
+#ifdef KL_MOCK_TEST
+static uint64_t mt_now_ms(void);
+static void mt_sleep_ms(uint64_t ms);
+#endif
 uint64_t kl_os_now_ms(void)
 {
+#ifdef KL_MOCK_TEST
+	if (mt_on)
+		return mt_now_ms();
+#endif
 	struct timespec ts = { 0, 0 };
 	clock_gettime(HOST_CLOCK, &ts);
 	return (uint64_t)ts.tv_sec * 1000 + (uint64_t)ts.tv_nsec / 1000000;
@@ -1236,6 +1320,12 @@ uint64_t kl_os_now_ms(void)
  * remainder again would. */
 void kl_os_sleep_ms(uint64_t ms)
 {
+#ifdef KL_MOCK_TEST
+	if (mt_on) {
+		mt_sleep_ms(ms);
+		return;
+	}
+#endif
 	struct timespec end = { 0, 0 };
 	clock_gettime(HOST_CLOCK, &end);
 	end.tv_sec += (time_t)(ms / 1000);
@@ -3463,6 +3553,9 @@ _Noreturn static void wait_fail(int e, uint64_t addr, const char *name,
  * Not modelled (klausscc's differ): STATUS reads what was last written
  * (not DI), and ICACHE_INFO and L2_INFO are the current board's.
  *
+ * A test that uses the `mock` library has a clock that also runs the
+ * handlers and the waits ("a test's clock", KL_MOCK_TEST, at the end).
+ *
  * Once an `every` timer runs, an access blocks SIGALRM while it changes
  * the register file and writes the log line (with write(2)), so an access
  * from the `every` body can't come in the middle of one from the main
@@ -3519,10 +3612,33 @@ static int mock_uart_used;
 #define MOCK_ICACHE_INFO 0xf0050018u
 #define MOCK_L2_INFO 0xf0050020u
 
+#ifdef KL_MOCK_TEST
+static void mt_advance(uint64_t cycles);
+static void mt_at(const struct kl_loc *loc);
+static int mt_watching(void);
+static uint64_t mt_look(uint64_t addr);
+static void mt_wrote(uint64_t addr, uint64_t v, const char *name, int64_t name_len);
+static void mt_send(char c);
+static uint64_t mt_lost_sent;
+static void mt_receive(void);
+static void mt_stdout(const char *p, int64_t n);
+static int64_t mt_reg_wait(uint64_t addr, uint64_t mask, uint64_t old, uint64_t ms,
+			   uint64_t *value, const char *name, int64_t name_len,
+			   const struct kl_loc *loc);
+static void mt_live(const char *what);
+static int mt_cpu_wait(void);
+#endif
+
 /* Mock time passes: the timer counts, and sets its pending bit when it
  * passes its period (klausscc's Cpu::tick). */
 static void mock_advance(uint64_t cycles)
 {
+#ifdef KL_MOCK_TEST
+	if (mt_on) {
+		mt_advance(cycles);
+		return;
+	}
+#endif
 	mock_cycles += cycles;
 	uint64_t count = mock_timer_count + cycles;
 	if (count > mock_timer_period) {
@@ -3583,6 +3699,11 @@ static int mock_named(uint64_t addr)
  * counts its reads, mock_sample). */
 static void mock_pass(int64_t ms)
 {
+#ifdef KL_MOCK_TEST
+	/* (kl_wait_time's own loop moves this clock.) */
+	if (mt_on)
+		return;
+#endif
 	int64_t on = kl_irq_disable();
 	mock_advance((uint64_t)ms * MOCK_MS);
 	if (!mock_named(MOCK_CLOCK_MS))
@@ -3594,6 +3715,12 @@ static void mock_pass(int64_t ms)
  * MOCK_RX_GAP cycles while it has room (16 bytes). */
 static void mock_rx_pump(void)
 {
+#ifdef KL_MOCK_TEST
+	if (mt_on) {
+		mt_receive();
+		return;
+	}
+#endif
 	while (mock_rx_in < mock_rx_n && mock_rx_in - mock_rx_at < MOCK_UART_FIFO &&
 	       mock_cycles >= mock_rx_due) {
 		mock_rx_in++;
@@ -3704,6 +3831,12 @@ static void mock_stdout(const char *p, int64_t n)
 {
 	if (mock_named(MOCK_UART_TX))
 		return;
+#ifdef KL_MOCK_TEST
+	if (mt_on) {
+		mt_stdout(p, n);
+		return;
+	}
+#endif
 	int64_t on = kl_irq_disable();
 	for (int64_t k = 0; k < n; k++)
 		for (int b = p[k] == '\n' ? 2 : 1; b > 0; b--) {
@@ -3799,6 +3932,11 @@ static void mock_init(void)
 static void mock_log(const char *verb, const char *name, int64_t name_len,
 		     uint64_t addr, const char *sep, uint64_t v)
 {
+#ifdef KL_MOCK_TEST
+	/* (Only to KL_MMIO_LOG's file.) */
+	if (mt_on && mock_fd == 2)
+		return;
+#endif
 	char line[384];
 	int n = 0;
 	const char *parts[] = { mock_prefix, verb, " " };
@@ -3830,6 +3968,13 @@ uint64_t kl_mmio_read(uint64_t addr, const char *name, int64_t name_len,
 		      const struct kl_loc *loc)
 {
 	(void)loc;
+#ifdef KL_MOCK_TEST
+	if (mt_on) {
+		mt_at(loc);
+		if (mt_watching())
+			return mt_look(addr);
+	}
+#endif
 	int64_t on = kl_irq_disable();
 	int e = errno;
 	uint64_t v = mock_sample(addr);
@@ -3843,6 +3988,12 @@ void kl_mmio_write(uint64_t addr, uint64_t value, const char *name,
 		   int64_t name_len, const struct kl_loc *loc)
 {
 	(void)loc;
+#ifdef KL_MOCK_TEST
+	if (mt_on) {
+		mt_at(loc);
+		mt_wrote(addr, value, name, name_len);
+	}
+#endif
 	int64_t on = kl_irq_disable();
 	int e = errno;
 	int i = mock_index(addr);
@@ -3859,8 +4010,16 @@ void kl_mmio_write(uint64_t addr, uint64_t value, const char *name,
 		mock_regs[i].value = value;
 		if (mock_cycles < mock_tx_free) {
 			mock_log("drop ", name, name_len, addr, " = ", value);
+#ifdef KL_MOCK_TEST
+			mt_lost_sent += mt_on;
+#endif
 		} else {
 			char c = (char)value;
+#ifdef KL_MOCK_TEST
+			if (mt_on)
+				mt_send(c);
+			else
+#endif
 			out(1, &c, 1);
 			mock_tx_free = mock_cycles + MOCK_UART_BYTE_CYCLES;
 		}
@@ -4076,6 +4235,10 @@ int64_t kl_mmio_wait(uint64_t addr, uint64_t mask, uint64_t old, int64_t t,
 		     int64_t t_signed, int64_t scale, uint64_t *value,
 		     const char *name, int64_t name_len, const struct kl_loc *loc)
 {
+#ifdef KL_MOCK_TEST
+	if (mt_on)
+		return mt_reg_wait(addr, mask, old, wait_ms(t, t_signed, scale), value, name, name_len, loc);
+#endif
 	int e = errno;
 	int64_t changed = wait_change(addr, mask, old, wait_ms(t, t_signed, scale), value, name, name_len, loc);
 #ifdef KL_MMIO_MOCK
@@ -4241,6 +4404,10 @@ static uint64_t mock_sr_bits(int64_t sr, uint64_t v)
 
 void kl_cpu_mtsr(int64_t sr, uint64_t v, const char *name, int64_t name_len)
 {
+#ifdef KL_MOCK_TEST
+	if (mt_on)
+		mt_live("write a system register");
+#endif
 	int64_t on = kl_irq_disable();
 	int e = errno;
 	if (sr >= 0 && sr < 0x44 && sr != 8)
@@ -4270,6 +4437,10 @@ static uint64_t mock_peek(uint64_t addr)
  * the mock stops the program. */
 void kl_cpu_wait(void)
 {
+#ifdef KL_MOCK_TEST
+	if (mt_on && mt_cpu_wait())
+		return;
+#endif
 	int64_t on = kl_irq_disable();
 	int e = errno;
 	if (!kl_signals && (!(mock_peek(MOCK_INT_MASK) & 1u) || mock_peek(MOCK_INT_VEC0) == 0))
@@ -4283,6 +4454,14 @@ void kl_cpu_wait(void)
 
 void kl_cpu_delay(uint64_t units)
 {
+#ifdef KL_MOCK_TEST
+	if (mt_on) {
+		mt_live("wait");
+		mock_log("delay", "cpu", 3, 0, " units ", units);
+		mt_advance((uint64_t)(uint32_t)units * 8192u);
+		return;
+	}
+#endif
 	int64_t on = kl_irq_disable();
 	int e = errno;
 	mock_log("delay", "cpu", 3, 0, " units ", units);
@@ -4452,5 +4631,813 @@ int64_t kl_cpu_syscall(int64_t n, int64_t a0, int64_t a1, int64_t a2, int64_t a3
 	register long r5 __asm__("r5") = (long)a5;
 	__asm__ __volatile__("syscall" : "+r"(r12) : "r"(r0), "r"(r1), "r"(r2), "r"(r3), "r"(r4), "r"(r5) : "memory");
 	return r12;
+}
+#endif
+
+#ifdef KL_MOCK_TEST
+/*
+ * ---- a test's clock (lib/mock.kl) ----------------------------------------
+ *
+ * A test that uses the `mock` library runs on the mock's clock alone, and
+ * what happens in it depends on nothing else (SELF_HOSTING_PLAN §166). klc
+ * defines KL_MOCK_TEST for a test program with such a test, whose branch of
+ * the entry calls kl_mock_begin (mt_on) before the handlers are started;
+ * the program's other tests run as ever.
+ *
+ * The clock (mock_cycles) moves by a register access (100 cycles, 1 us),
+ * by a byte sent, and by a wait. mt_to moves it and does on the way what
+ * falls due, in the order of time; at one moment, first the `mock.after`
+ * closures (in the order given), then the `every` handlers (in declaration
+ * order), then the hand-over to the test.
+ *
+ * - An `after` closure is the world outside (`mt_outside`): it runs at its
+ *   time whatever the program does, also in `critical` and in a handler,
+ *   and the clock stands still for it.
+ * - Handlers and the hand-over wait for the end of `critical` (mt_irq) and
+ *   of a handler (kl_in_handler).
+ *
+ * Who runs (`mt_side`): the test, until it calls mock.start; then the
+ * program or the test, one at a time, each on a thread of its own, handing
+ * over (mt_hand_over) in mock.run_for and when its time is up. While the
+ * program is paused the test only watches: its reads change nothing and
+ * take no time, and it can't write a register or wait.
+ */
+
+enum { MT_TEST, MT_PROGRAM, MT_WATCHER };
+static int mt_side = MT_TEST;
+static int mt_done; /* the program mock.start started has returned */
+static int mt_outside;
+static int mt_irq = 1;
+/* run_for's end, and how long after it the program may be in `critical` or
+ * in a handler: a second. */
+static uint64_t mt_limit = UINT64_MAX;
+#define MT_OVERRUN (1000 * (uint64_t)MOCK_MS)
+
+/* Where: the test's declaration, the last mock.* call or register access. */
+static const struct kl_loc *mt_loc;
+
+static void mt_at(const struct kl_loc *loc)
+{
+	if (loc)
+		mt_loc = loc;
+}
+
+static void mt_advance(uint64_t cycles);
+static void mt_live(const char *what);
+static int mt_watching(void);
+static int64_t mt_looks, mt_polls; /* the test's, while the program is paused */
+
+/* klc's code in each round of a loop that only waits (`wait until`): the
+ * clock goes on, by 1 us if the condition's own accesses didn't move it. */
+void kl_mock_poll(void)
+{
+	static uint64_t last = UINT64_MAX;
+	if (!mt_on)
+		return;
+	if (mt_watching()) {
+		if (++mt_polls > 10000000)
+			mt_live("wait");
+		return;
+	}
+	if (mock_cycles == last)
+		mt_advance(MOCK_ACCESS);
+	last = mock_cycles;
+}
+
+/* klc's code before each call of a `mock` function. */
+void kl_mock_at(const struct kl_loc *loc)
+{
+	mt_at(loc);
+}
+
+_Noreturn static void mt_panic(const char *a, const char *b, int64_t n, const char *c)
+{
+	panic_head(mt_loc);
+	out_str(2, a);
+	out(2, b, n);
+	out_str(2, c);
+	out_str(2, "\n");
+	panic_exit();
+}
+
+_Noreturn static void mt_fail(const char *msg)
+{
+	mt_panic(msg, "", 0, "");
+}
+
+static int mt_watching(void)
+{
+	return mt_side == MT_WATCHER || mt_outside;
+}
+
+/* The clock must be free to move for the caller to `what`. */
+static void mt_live(const char *what)
+{
+	if (mt_outside)
+		mt_panic("a closure given to `mock.after` can't ", what, (int64_t)strlen(what),
+			 ": it plays the world outside the program, and the clock stands still for it");
+	if (mt_side == MT_WATCHER)
+		mt_panic("the test can't ", what, (int64_t)strlen(what),
+			 " after `mock.start`: the program is paused; let time pass with `mock.run_for` or `mock.run_until`");
+}
+
+static void *mt_grow(void *p, int64_t n, int64_t *cap, size_t size)
+{
+	if (n < *cap)
+		return p;
+	*cap = *cap ? 2 * *cap : 64;
+	p = realloc(p, (size_t)*cap * size);
+	if (!p)
+		mt_fail("out of memory");
+	return p;
+}
+
+/* The `after` closures to come, sorted by time, those of one time in the
+ * order they were given. */
+struct kl_event { /* lib/mock.kl's `Event` */
+	void (*run)(void *closure);
+	void *closure;
+};
+struct mt_event {
+	uint64_t at;
+	struct kl_event e;
+};
+static struct mt_event *mt_events;
+static int64_t mt_event_n, mt_event_cap;
+
+/* The `every` handlers, in declaration order. */
+struct mt_handler {
+	uint64_t next, period;
+	void (*body)(void);
+};
+static struct mt_handler *mt_handlers;
+static int64_t mt_handler_n;
+
+static void mt_every(int64_t n, const int64_t *ms, void (*const *bodies)(void))
+{
+	mt_handlers = calloc((size_t)n, sizeof *mt_handlers);
+	if (!mt_handlers)
+		mt_fail("out of memory");
+	mt_handler_n = n;
+	for (int64_t k = 0; k < n; k++) {
+		mt_handlers[k].period = (uint64_t)ms[k] * MOCK_MS;
+		mt_handlers[k].next = mock_cycles + mt_handlers[k].period;
+		mt_handlers[k].body = bodies[k];
+	}
+}
+
+/* The handler due first (NULL: none, or the program is over). */
+static struct mt_handler *mt_next_handler(void)
+{
+	struct mt_handler *h = NULL;
+	for (int64_t k = 0; k < mt_handler_n && !mt_done; k++)
+		if (!h || mt_handlers[k].next < h->next)
+			h = &mt_handlers[k];
+	return h;
+}
+
+static void mt_run_handler(struct mt_handler *h)
+{
+	/* The next run is the next multiple of the period: runs missed by a
+	 * whole period are lost, as with every_dispatch. */
+	uint64_t next = h->next + h->period;
+	if (next <= mock_cycles)
+		next += ((mock_cycles - next) / h->period + 1) * h->period;
+	h->next = next;
+	int e = errno;
+	mt_irq = 0;
+	kl_in_handler = 1;
+	h->body();
+	kl_in_handler = 0;
+	mt_irq = 1;
+	errno = e;
+}
+
+static void mt_run_event(void)
+{
+	struct kl_event ev = mt_events[0].e;
+	memmove(mt_events, mt_events + 1, (size_t)--mt_event_n * sizeof *mt_events);
+	int e = errno;
+	const struct kl_loc *loc = mt_loc;
+	mt_outside = 1;
+	mt_looks = mt_polls = 0;
+	ev.run(ev.closure);
+	mt_outside = 0;
+	mt_loc = loc;
+	errno = e;
+}
+
+/* The clock's hands, and what counts with them: the timer. */
+static void mt_set_clock(uint64_t t)
+{
+	if (t <= mock_cycles)
+		return;
+	uint64_t count = mock_timer_count + (t - mock_cycles), turn = mock_timer_period + 1;
+	if (count >= turn) {
+		mock_timer_pending = 1;
+		count %= turn;
+	}
+	mock_timer_count = count;
+	mock_cycles = t;
+}
+
+static void mt_hand_over(void);
+
+/* The clock goes to `t` (or stays, if it is past it already), and what is
+ * due by then is done. */
+static void mt_to(uint64_t t)
+{
+	for (;;) {
+		int open = mt_irq && !kl_in_handler;
+		uint64_t at = UINT64_MAX;
+		struct mt_handler *h = NULL;
+		if (open && (h = mt_next_handler()))
+			at = h->next;
+		if (mt_event_n && mt_events[0].at <= at) {
+			at = mt_events[0].at;
+			h = NULL;
+		}
+		int pause = open && mt_side == MT_PROGRAM && mt_limit < at;
+		if (pause)
+			at = mt_limit;
+		if (at == UINT64_MAX || (at > t && at > mock_cycles))
+			break;
+		mt_set_clock(at);
+		if (pause)
+			mt_hand_over();
+		else if (h)
+			mt_run_handler(h);
+		else
+			mt_run_event();
+	}
+	mt_set_clock(t);
+	if (mt_limit < UINT64_MAX - MT_OVERRUN && mock_cycles > mt_limit + MT_OVERRUN) {
+		if (kl_in_handler)
+			mt_fail("an `every` handler is still running 1 s after the time given to `mock.run_for` was up");
+		mt_fail("the program is still in `critical` 1 s after the time given to `mock.run_for` was up");
+	}
+}
+
+static uint64_t mt_plus(uint64_t cycles)
+{
+	return cycles > UINT64_MAX - 1 - mock_cycles ? UINT64_MAX - 1 : mock_cycles + cycles;
+}
+
+static int mt_used; /* the code tested has used a register or waited */
+
+static void mt_advance(uint64_t cycles)
+{
+	if (mt_watching())
+		return;
+	mt_used = 1;
+	mt_to(mt_plus(cycles));
+}
+
+static int64_t mt_irq_disable(void)
+{
+	int64_t on = mt_irq;
+	mt_irq = 0;
+	return on;
+}
+
+static void mt_irq_restore(int64_t on)
+{
+	if (!on)
+		return;
+	mt_irq = 1;
+	if (!mt_watching())
+		mt_to(mock_cycles);
+}
+
+/* A sleep with interrupts off, which the caller turns on next: until a
+ * handler or the hand-over is due, or until `until`. */
+static void mt_irq_wait(uint64_t until)
+{
+	mt_live("wait");
+	uint64_t t = until;
+	if (!kl_in_handler) {
+		struct mt_handler *h = mt_next_handler();
+		if (h && h->next < t)
+			t = h->next;
+		if (mt_side == MT_PROGRAM && mt_limit < t)
+			t = mt_limit;
+	}
+	if (t == UINT64_MAX)
+		mt_fail("this wait would never end: no handler is left to end it");
+	mt_to(t);
+}
+
+static int64_t mt_deadline(int64_t t, int64_t scale)
+{
+	uint64_t unit = (uint64_t)scale * MOCK_MS;
+	if ((uint64_t)t > (INT64_MAX - mock_cycles) / unit)
+		return INT64_MAX;
+	return (int64_t)(mock_cycles + (uint64_t)t * unit);
+}
+
+static int64_t mt_irq_wait_until(int64_t until)
+{
+	if (mock_cycles >= (uint64_t)until)
+		return 0;
+	mt_irq_wait(until == INT64_MAX ? UINT64_MAX : (uint64_t)until);
+	return 1;
+}
+
+/* Is a `within`'s end (mt_deadline) over? */
+static int mt_past(int64_t until)
+{
+	return mock_cycles >= (uint64_t)until;
+}
+
+/* The same clock in ns, for `wait N ms`: kl_clock_now and kl_clock_sleep. (It
+ * stops after 146 years.) */
+#define MT_CYCLE_NS 10
+static int64_t mt_clock_now(void)
+{
+	uint64_t most = INT64_MAX / (2 * MT_CYCLE_NS);
+	return (int64_t)((mock_cycles < most ? mock_cycles : most) * MT_CYCLE_NS);
+}
+
+static void mt_clock_sleep(int64_t until)
+{
+	uint64_t t = until == INT64_MAX ? UINT64_MAX : ((uint64_t)until + MT_CYCLE_NS - 1) / MT_CYCLE_NS;
+	mt_used = 1;
+	if (mock_cycles < t)
+		mt_irq_wait(t);
+}
+
+static uint64_t mt_now_ms(void)
+{
+	return mock_cycles / MOCK_MS;
+}
+
+static void mt_sleep_ms(uint64_t ms)
+{
+	mt_live("sleep");
+	mt_advance(ms > UINT64_MAX / MOCK_MS ? UINT64_MAX : ms * MOCK_MS);
+}
+
+/* cpu.wait(): until the next `every` handler. (0: the program has none, and
+ * the timer's own registers say, as outside tests.) */
+static int mt_cpu_wait(void)
+{
+	mt_live("wait");
+	if (!mt_handler_n || mt_done)
+		return 0;
+	mock_log("wait ", "cpu", 3, 0, " cycles ", mt_next_handler()->next - mock_cycles);
+	mt_irq_wait(UINT64_MAX);
+	if (mt_irq)
+		mt_to(mock_cycles);
+	return 1;
+}
+
+/* `wait change`: a look at every microsecond of the clock, as on bare
+ * metal (the driver looks about every 10 ms). */
+static int64_t mt_reg_wait(uint64_t addr, uint64_t mask, uint64_t old, uint64_t ms,
+			   uint64_t *value, const char *name, int64_t name_len,
+			   const struct kl_loc *loc)
+{
+	mt_at(loc);
+	mt_live("wait");
+	uint64_t end = ms > UINT64_MAX / MOCK_MS ? UINT64_MAX : mt_plus(ms * MOCK_MS);
+	int changed;
+	for (;;) {
+		uint64_t v = mock_sample(addr);
+		*value = v;
+		changed = ((v ^ old) & mask) != 0;
+		if (changed || (ms != UINT64_MAX && mock_cycles >= end))
+			break;
+	}
+	wait_log(name, name_len, addr, mask, old, *value, changed);
+	return changed;
+}
+
+/* ---- what the program did ---- */
+
+/* The writes so far; past the limit only their number is known. */
+#define MT_WRITES (1 << 21)
+struct mt_write {
+	uint64_t value, at;
+	uint32_t reg;
+};
+static struct mt_write *mt_write_log;
+static int64_t mt_write_n, mt_write_cap;
+static struct {
+	uint64_t value;
+	uint64_t n;
+} mt_last[MOCK_REGS];
+
+static void mt_wrote(uint64_t addr, uint64_t v, const char *name, int64_t name_len)
+{
+	if (mt_outside)
+		mt_panic("a closure given to `mock.after` can't write `", name, name_len,
+			 "`: it plays the world outside the program; `mock.set` changes what the program reads");
+	if (mt_side == MT_WATCHER)
+		mt_panic("the test can't write `", name, name_len,
+			 "` after `mock.start`: the registers are the program's; `mock.set` changes what it reads");
+	int i = mock_index(addr);
+	mt_last[i].value = v;
+	mt_last[i].n++;
+	if (mt_write_n == MT_WRITES)
+		return;
+	mt_write_log = mt_grow(mt_write_log, mt_write_n, &mt_write_cap, sizeof *mt_write_log);
+	mt_write_log[mt_write_n++] = (struct mt_write){ v, mock_cycles, (uint32_t)i };
+}
+
+/* The last value written to `addr` in *value; 0 if none was. */
+int64_t kl_mock_last(uint64_t addr, uint64_t *value)
+{
+	int i = mock_index(addr);
+	*value = mt_last[i].value;
+	return mt_last[i].n != 0;
+}
+
+/* The first write to `addr` from number `k` on: its value and time (us),
+ * and the number after it; -1 if there is none. */
+int64_t kl_mock_write(uint64_t addr, int64_t k, uint64_t *value, int64_t *at_us)
+{
+	int i = mock_index(addr);
+	for (; k < mt_write_n; k++)
+		if (mt_write_log[k].reg == (uint32_t)i) {
+			*value = mt_write_log[k].value;
+			*at_us = (int64_t)(mt_write_log[k].at / MOCK_ACCESS);
+			return k + 1;
+		}
+	if (mt_write_n == MT_WRITES)
+		mt_fail("the program wrote registers more than 2 million times, too many to keep: test a shorter time, or use `mock.last`");
+	return -1;
+}
+
+/* What went out on the UART since the last look. */
+static char *mt_out;
+static int64_t mt_out_n, mt_out_cap;
+
+static void mt_sent(char c)
+{
+	mt_out = mt_grow(mt_out, mt_out_n, &mt_out_cap, 1);
+	mt_out[mt_out_n++] = c;
+}
+
+int64_t kl_mock_output_len(void)
+{
+	return mt_out_n;
+}
+
+void kl_mock_output(char *p)
+{
+	if (mt_out_n)
+		memcpy(p, mt_out, (size_t)mt_out_n);
+	mt_out_n = 0;
+}
+
+/* A byte the program wrote to TX_DATA, sent at that moment. */
+static int mt_raw;
+static void mt_send(char c)
+{
+	mt_sent(c);
+	mt_raw = 1;
+	out(1, &c, 1);
+	mt_raw = 0;
+}
+
+/* `print` of the program: each byte waits for the transmitter. */
+static void mt_stdout(const char *p, int64_t n)
+{
+	if (mt_watching() || mt_raw)
+		return;
+	for (int64_t k = 0; k < n; k++) {
+		for (int b = p[k] == '\n' ? 2 : 1; b > 0; b--) {
+			while (mock_cycles < mock_tx_free)
+				mt_to(mock_tx_free);
+			mock_tx_free = mock_cycles + MOCK_UART_BYTE_CYCLES;
+		}
+		mt_sent(p[k]);
+	}
+}
+
+/* ---- what the test does to the program ---- */
+
+/* The bytes typed and still on the wire, one each MOCK_RX_GAP; one that
+ * finds the FIFO full is lost, as on the board. (KL_MMIO_MOCK's `uart=`
+ * waits for room, as ever.) */
+struct mt_typed {
+	uint64_t at;
+	uint8_t c;
+};
+static struct mt_typed *mt_typing;
+static int64_t mt_typing_n, mt_typing_cap, mt_typing_at;
+static uint64_t mt_lost_typed;
+
+static void mt_receive(void)
+{
+	for (;;) {
+		size_t held = mock_rx_in - mock_rx_at;
+		int script = mock_rx_in < mock_rx_n && held < MOCK_UART_FIFO && mock_cycles >= mock_rx_due;
+		int typed = mt_typing_at < mt_typing_n && mock_cycles >= mt_typing[mt_typing_at].at;
+		if (script && !(typed && mt_typing[mt_typing_at].at < mock_rx_due)) {
+			mock_rx_in++;
+			mock_rx_due += MOCK_RX_GAP;
+		} else if (typed) {
+			uint8_t c = mt_typing[mt_typing_at++].c;
+			if (held >= MOCK_UART_FIFO) {
+				mt_lost_typed++;
+				continue;
+			}
+			uint8_t *rx = realloc(mock_rx, mock_rx_n + 1);
+			if (!rx)
+				mt_fail("out of memory");
+			mock_rx = rx;
+			memmove(rx + mock_rx_in + 1, rx + mock_rx_in, mock_rx_n - mock_rx_in);
+			rx[mock_rx_in++] = c;
+			mock_rx_n++;
+		} else {
+			return;
+		}
+	}
+}
+
+void kl_mock_type(const uint8_t *p, int64_t n)
+{
+	uint64_t at = mock_cycles;
+	mt_receive();
+	if (mock_rx_in < mock_rx_n) {
+		/* After what `uart=` still types. */
+		uint64_t script = mock_rx_due + (mock_rx_n - mock_rx_in - 1) * (uint64_t)MOCK_RX_GAP;
+		if (script > at)
+			at = script;
+	}
+	if (mt_typing_n && mt_typing[mt_typing_n - 1].at > at)
+		at = mt_typing[mt_typing_n - 1].at;
+	for (int64_t k = 0; k < n; k++) {
+		mt_typing = mt_grow(mt_typing, mt_typing_n, &mt_typing_cap, sizeof *mt_typing);
+		at += MOCK_RX_GAP;
+		mt_typing[mt_typing_n++] = (struct mt_typed){ at, p[k] };
+	}
+}
+
+/* Bytes lost: 0 sent while the transmitter was busy, 1 typed with the
+ * FIFO full. */
+int64_t kl_mock_lost(int64_t typed)
+{
+	mt_receive();
+	return (int64_t)(typed ? mt_lost_typed : mt_lost_sent);
+}
+
+/* The bits `mask` of the register at `addr` read as `v`'s from now on. */
+void kl_mock_set(uint64_t addr, uint64_t mask, uint64_t v, const char *name, int64_t name_len)
+{
+	int i = mock_index(addr);
+	if (!mock_regs[i].set) {
+		switch (addr) {
+		case MOCK_UART_RX:
+		case MOCK_UART_STATUS:
+			mt_panic("`", name, name_len, "` can't be set: the mock works it out from what is sent and typed (`mock.type_text`)");
+		case MOCK_TIMER_PERIOD:
+		case MOCK_TIMER_COUNT:
+		case MOCK_INT_PENDING:
+		case MOCK_CLOCK_MS:
+			mt_panic("`", name, name_len, "` can't be set: it follows the mock's clock (`mock.run_for`)");
+		default: {
+			int plain;
+			uint64_t now = mock_model_read(i, addr, &plain);
+			if (!plain)
+				mock_regs[i].value = now;
+		}
+		}
+	}
+	for (int k = 0; k < mock_script_n; k++)
+		if (mock_script[k].addr == addr)
+			mock_script[k].done = 1;
+	mock_regs[i].set = 1;
+	mock_regs[i].value = (mock_regs[i].value & ~mask) | (v & mask);
+}
+
+/* The test's looks at registers while the program is paused: they change
+ * nothing. A loop of them would never end. */
+#define MT_LOOKS 100000
+static uint64_t mt_look(uint64_t addr)
+{
+	if (++mt_looks > MT_LOOKS) {
+		if (mt_outside)
+			mt_fail("a closure given to `mock.after` has read registers 100,000 times: the clock stands still for it, so it can't wait for one");
+		mt_fail("the test has read registers 100,000 times since the program was paused, and the clock stands still: wait with `mock.run_until`");
+	}
+	int i = mock_index(addr);
+	if (addr == MOCK_UART_RX && !mock_regs[i].set) {
+		mt_receive();
+		return mock_rx_at < mock_rx_in ? mock_rx[mock_rx_at] : 0;
+	}
+	if (addr == MOCK_CLOCK_MS && !mock_regs[i].set)
+		return mock_cycles / MOCK_MS;
+	int plain;
+	uint64_t v = mock_model_read(i, addr, &plain);
+	return plain ? mock_regs[i].value : v;
+}
+
+static uint64_t mt_cycles(int64_t us)
+{
+	if (us < 0)
+		mt_fail("a time can't be negative");
+	return (uint64_t)us > UINT64_MAX / MOCK_ACCESS ? UINT64_MAX : (uint64_t)us * MOCK_ACCESS;
+}
+
+int64_t kl_mock_now(void)
+{
+	return (int64_t)(mock_cycles / MOCK_ACCESS);
+}
+
+void kl_mock_after(int64_t us, const struct kl_event *e)
+{
+	uint64_t at = mt_plus(mt_cycles(us));
+	mt_events = mt_grow(mt_events, mt_event_n, &mt_event_cap, sizeof *mt_events);
+	int64_t k = mt_event_n++;
+	for (; k > 0 && mt_events[k - 1].at > at; k--)
+		mt_events[k] = mt_events[k - 1];
+	mt_events[k] = (struct mt_event){ at, *e };
+}
+
+/* ---- the program and the test take turns ---- */
+
+/* The program mock.start started runs on a thread of its own, and one of
+ * the two waits while the other runs: `mt_side` says which, `mt_lock` with
+ * `mt_turn` hands over. Each keeps its last register access's place and
+ * (checked builds) where its stack begins. */
+static pthread_mutex_t mt_lock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t mt_turn = PTHREAD_COND_INITIALIZER;
+static struct kl_event mt_main;
+#define MT_STACK (8u << 20)
+
+/* `side` runs from now on; back when it is this thread's turn again. */
+static void mt_switch(int side)
+{
+	int me = mt_side, e = errno;
+	const struct kl_loc *loc = mt_loc;
+#ifdef KL_CHECKED
+	uint64_t lo = kl_stack_lo;
+#endif
+	pthread_mutex_lock(&mt_lock);
+	mt_side = side;
+	pthread_cond_broadcast(&mt_turn);
+	while (mt_side != me)
+		pthread_cond_wait(&mt_turn, &mt_lock);
+	pthread_mutex_unlock(&mt_lock);
+#ifdef KL_CHECKED
+	kl_stack_lo = lo;
+#endif
+	mt_loc = loc;
+	errno = e;
+}
+
+/* The program's time is up: the test goes on, until it gives more. */
+static void mt_hand_over(void)
+{
+	mt_switch(MT_WATCHER);
+}
+
+/* A program that computes without end never moves the clock, and the test
+ * would never get its turn: after 3 s of the processor's time without a
+ * change of the clock it is stopped. (Each second of it, in the program's
+ * thread.) */
+#define MT_STUCK 3
+static void mt_tick(int sig)
+{
+	static uint64_t last;
+	static int n;
+	(void)sig;
+	if (mt_side != MT_PROGRAM || mt_outside || mock_cycles != last) {
+		last = mock_cycles;
+		n = 0;
+		return;
+	}
+	if (++n < MT_STUCK)
+		return;
+	mt_stuck = 1; /* in a signal: kl_exit takes care */
+	kl_in_handler = 1;
+	mt_fail("the program has computed for 3 s since it was here, without using a register or waiting, so the mock's clock stands still: wait with `wait until`");
+}
+
+/* The program ran out of its stack: its thread has a small one for this. */
+static uintptr_t mt_stack_lo;
+static void mt_fault(int sig, siginfo_t *si, void *ctx)
+{
+	uintptr_t at = (uintptr_t)si->si_addr;
+	(void)ctx;
+	if (mt_side == MT_PROGRAM && at >= mt_stack_lo - 65536 && at < mt_stack_lo + 65536) {
+		mt_stuck = 1; /* in a signal: kl_exit takes care */
+		kl_in_handler = 1;
+		mt_fail("the program has used up its stack (8 MiB in a test): a function that calls itself without end?");
+	}
+	signal(sig, SIG_DFL); /* (It faults again.) */
+}
+
+static void *mt_program(void *arg)
+{
+	static char small[65536];
+	stack_t st;
+	memset(&st, 0, sizeof st);
+	st.ss_sp = small;
+	st.ss_size = sizeof small;
+	sigaltstack(&st, NULL);
+	mt_stack_lo = (uintptr_t)&arg - MT_STACK;
+#ifdef KL_CHECKED
+	kl_stack_lo = (uintptr_t)&arg - (MT_STACK - 65536);
+#endif
+	sigset_t s;
+	sigemptyset(&s);
+	sigaddset(&s, SIGVTALRM);
+	pthread_mutex_lock(&mt_lock);
+	while (mt_side != MT_PROGRAM)
+		pthread_cond_wait(&mt_turn, &mt_lock);
+	pthread_mutex_unlock(&mt_lock);
+#ifdef KL_CHECKED
+	kl_stack_lo = (uintptr_t)&arg - (MT_STACK - 65536);
+#endif
+	pthread_sigmask(SIG_UNBLOCK, &s, NULL);
+	mt_main.run(mt_main.closure);
+	pthread_sigmask(SIG_BLOCK, &s, NULL);
+	pthread_mutex_lock(&mt_lock);
+	mt_done = 1;
+	mt_side = MT_WATCHER;
+	pthread_cond_broadcast(&mt_turn);
+	pthread_mutex_unlock(&mt_lock);
+	st.ss_flags = SS_DISABLE; /* (AddressSanitizer frees the one it finds.) */
+	sigaltstack(&st, NULL);
+	return NULL;
+}
+
+/* mock.start: the program is ready to run `e`, and does in the next
+ * mock.run_for. */
+void kl_mock_start(const struct kl_event *e)
+{
+	if (mt_outside)
+		mt_fail("a closure given to `mock.after` can't call `mock.start`: the test does");
+	if (mt_side != MT_TEST)
+		mt_fail("this test has started its program already: a test starts one");
+	if (kl_in_handler || !mt_irq)
+		mt_fail("`mock.start` can't be called in `critical` or a handler");
+	mt_main = *e;
+	mt_side = MT_WATCHER;
+	sigset_t s;
+	sigemptyset(&s);
+	sigaddset(&s, SIGVTALRM);
+	pthread_sigmask(SIG_BLOCK, &s, NULL);
+	struct sigaction act;
+	memset(&act, 0, sizeof act);
+	act.sa_handler = mt_tick;
+	act.sa_flags = SA_RESTART;
+	sigaction(SIGVTALRM, &act, NULL);
+	act.sa_handler = NULL;
+	act.sa_sigaction = mt_fault;
+	act.sa_flags = SA_SIGINFO | SA_ONSTACK;
+	sigaction(SIGSEGV, &act, NULL);
+	sigaction(SIGBUS, &act, NULL);
+	struct itimerval second = { { 1, 0 }, { 1, 0 } };
+	setitimer(ITIMER_VIRTUAL, &second, NULL);
+	pthread_attr_t a;
+	pthread_t t;
+	pthread_attr_init(&a);
+	pthread_attr_setstacksize(&a, MT_STACK);
+	pthread_attr_setdetachstate(&a, PTHREAD_CREATE_DETACHED);
+	if (pthread_create(&t, &a, mt_program, NULL) != 0)
+		mt_fail("can't make a thread for the program");
+	pthread_attr_destroy(&a);
+}
+
+#ifdef KL_LEAK_CHECK
+/* What a paused program and closures that never ran own isn't a leak. */
+static int mt_unfinished(void)
+{
+	return mt_on && (mt_event_n > 0 || (mt_side != MT_TEST && !mt_done));
+}
+#endif
+
+/* mock.run_for: `us` microseconds pass. (0, always: lib/mock.kl.) */
+int64_t kl_mock_run_for(int64_t us)
+{
+	if (mt_outside)
+		mt_fail("a closure given to `mock.after` can't call `mock.run_for`: it runs while time passes");
+	if (kl_in_handler || !mt_irq)
+		mt_fail("`mock.run_for` can't be called in `critical` or a handler");
+	if (mt_side == MT_PROGRAM)
+		mt_fail("the program can't call `mock.run_for`: the test gives it time");
+	uint64_t end = mt_plus(mt_cycles(us));
+	if (mt_side == MT_TEST && !mt_used && !mt_handler_n && !mt_event_n && !mt_typing_n)
+		mt_fail("nothing is running: start the program with `mock.start(main)`");
+	mt_looks = mt_polls = 0;
+	mt_limit = end;
+	if (mt_side == MT_WATCHER && !mt_done)
+		mt_switch(MT_PROGRAM);
+	/* (The test is the program, or its program has returned.) */
+	mt_to(end);
+	mt_limit = UINT64_MAX;
+	return 0;
+}
+
+/* A test on mock time begins; `loc` is its declaration. */
+void kl_mock_begin(const struct kl_loc *loc)
+{
+	mt_loc = loc;
+	mt_on = 1;
+	mock_uart_used = 1; /* CLOCK_MS is the clock from the start */
 }
 #endif

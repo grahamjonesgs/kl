@@ -1020,10 +1020,10 @@ others (no `--fix`):
 | `wait_without_timeout` | correctness | `wait change`, or `wait` for a byte to arrive, with no timeout while interrupts are off (chapter 19) |
 | `consuming_read_twice` | correctness | a `consuming` register read twice in one statement (chapter 17) |
 | `useless_critical` | clarity | `critical` in a handler, where interrupts are off already (chapter 19) |
+| `main_not_started` | correctness | a test lets the mock's time pass but never starts `main` (chapter 15) |
 
-A handler (`interrupt`, `every`) and a `test fn` take no attributes, so
-`klc build` can't silence the warnings inside them; `klc lint` can, with
-`-A` or a `.kllint`.
+A handler (`interrupt`, `every`) takes no attributes, so `klc build` can't
+silence the warnings inside it; `klc lint` can, with `-A` or a `.kllint`.
 
 **In the editor.** With `kl.lint` on (the default), the language server
 shows what `klc lint --target T FILE` would report for the program you edit,

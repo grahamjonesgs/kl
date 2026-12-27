@@ -1,0 +1,121 @@
+// The review's probes: conditions of `wait until` that use no register (wu1-wu3), a function of the
+// program's own that takes a register beside a type of its own (a3), a trigger's writes (s1), and
+// what a simulated device reads over a long time (d1).
+use board;
+use mock;
+
+shared var ticks = 0;
+shared var ready = false;
+shared queue events: [8]u16;
+
+every 1 ms {
+    ticks += 1;
+    if ticks == 3 {
+        ready = true;
+        events.push(5);
+    }
+}
+
+fn count() -> i64 {
+    critical { ticks }
+}
+
+fn is_ready() -> bool {
+    ready
+}
+
+test fn a_function_with_critical() {
+    mock.start(|| {
+        wait until count() > 3;
+        print("woke");
+    });
+    mock.run_for(9 ms);
+    assert_eq(mock.output(), "woke");
+}
+
+test fn a_function() {
+    mock.start(|| {
+        wait until is_ready();
+        Board.leds = 1;
+    });
+    mock.run_for(9 ms);
+    let w = mock.writes(Board.leds);
+    assert(w.len == 1 && w[0].at_us >= 3000 && w[0].at_us < 3010);
+}
+
+test fn a_variable_and_a_register() {
+    mock.start(|| {
+        wait until ready && !Board.switches.sw0;
+        print("woke");
+    });
+    mock.run_for(9 ms);
+    assert_eq(mock.output(), "woke");
+}
+
+test fn a_test_that_is_the_program() {
+    wait until is_ready();
+    while count() < 5 {}
+    assert(mock.now_us() >= 5000 && mock.now_us() < 5010);
+}
+
+fn shown<T: Copy, U: Copy>(r: mock.Reads<T>, u: U) -> i64 {
+    size_of(U)
+}
+
+fn put<T: Copy>(r: mock.Reads<T>, v: T) {
+    mock.set(r, v);
+}
+
+test fn functions_of_registers() {
+    assert_eq(shown(Board.switches, true), 1);
+    assert_eq(shown(Board.switches, 7), 8);
+    put(Board.switches, 6);
+    assert_eq(Board.switches, 6);
+}
+
+test fn a_trigger() {
+    mock.start(|| Seg7.blank.trigger());
+    mock.run_for(1 ms);
+    assert_eq(mock.writes(Seg7.blank).len, 1);
+    assert(mock.last(Seg7.blank).is_some());
+}
+
+fn world() {
+    mock.set(Board.switches, Board.leds ^ 1);
+    mock.after(10 us, world);
+}
+
+test fn a_device_of_the_tests() {
+    mock.after(1 us, world);
+    mock.start(|| {
+        loop {
+            Board.leds = Board.switches;
+        }
+    });
+    mock.run_for(1200 ms);
+}
+
+test fn a_very_long_time() {
+    var hit = false;
+    mock.after(9223372036854775807 s, || print("never"));
+    assert(mock.run_until(|| Board.leds == 0, (9223372036854775807 / 2) s));
+}
+
+test fn an_idle_loop() {
+    mock.start(|| {
+        Board.leds = 1;
+        loop {}
+    });
+    mock.run_for(5 ms);
+    assert_eq(count(), 5);
+}
+
+test fn a_while_let() {
+    mock.start(|| {
+        while let None = events.pop() {}
+        Board.leds = 1;
+    });
+    mock.run_for(5 ms);
+    let w = mock.writes(Board.leds);
+    assert(w.len == 1 && w[0].at_us >= 3000 && w[0].at_us < 3010);
+}

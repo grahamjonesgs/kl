@@ -1454,6 +1454,13 @@ fn expr(o: *String, c: Ctx, i: i64) {
             append(o, " })");
         }
         ExprKind.Try(a) => e1(o, c, "Try", a),
+        ExprKind.Time(a, u) => {
+            append(o, "Time(");
+            expr(o, c, a);
+            append(o, ", ");
+            ident(o, c, u);
+            append(o, ")");
+        }
         ExprKind.IfLet(p, a, b, els) => {
             append(o, "IfLet(");
             pat(o, c, p);

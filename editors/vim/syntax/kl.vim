@@ -118,6 +118,8 @@ syn match klContext "\<wait\ze\s\+([^;]*)\s*m\?s\>"
 syn match klContext "\(\<wait\s[^;{}]*[0-9A-Za-z_)\]]\s*\)\@<=\<m\?s\ze\s*[;})]"
 syn match klContext "\<every\ze\s\+[0-9]"
 syn match klContext "\<\(every\s\+[0-9][0-9_]*\s*\)\@<=m\?s\>"
+" A time given to a function: `mock.run_for(20 ms)`, `mock.after((i * 10) ms, ...)`
+syn match klContext "\(\(\<[0-9][0-9_]*\|)\)\s\+\)\@<=\(us\|ms\|s\)\ze\s*[,)]"
 syn match klContext "\<critical\ze\s*{"
 syn match klContext "\<use\ze\s\+\h"
 " Folders (MF1): `use super.util;`, `use super.super.geo.shapes;` (`super` a word only there)

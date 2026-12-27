@@ -1,0 +1,29 @@
+// A function of the program's own that takes a register is checked as any generic function (the review's
+// probes a4 and b20), and a forgotten comma is told as one (c4).
+use board;
+use mock;
+
+trait Tr { fn tr(self); }
+
+fn reads<T: Copy + Tr>(r: mock.Reads<T>) {}
+fn writes<T: Copy + Tr>(r: mock.Writes<T>, t: T) { t.tr(); }
+fn one_type(r: mock.Reads<bool>) {}
+fn two(a: i64, b: i64) {}
+
+fn main() {}
+
+test fn a() {
+    let s = 1;
+    reads(Board.switches);
+    writes(Board.leds, 3);
+    two(s s);
+    mock.set(Board.switches.sw0.x, 1);
+    one_type(Board.switches);
+    mock.set(Board.switches, 1, 2);
+}
+// error: `u16` isn't `Tr`, which `reads` needs of `T`
+// error: `u16` isn't `Tr`, which `writes` needs of `T`
+// error: expected `)` or `,`, found identifier `s`
+// error: `one_type` takes a register of type `bool`, and `Board.switches` is `u16`
+// error: `mock.set` takes 2 arguments but 3 were given
+// error: 6 errors found

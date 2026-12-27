@@ -1,0 +1,100 @@
+// What stops a test that has started its program (SELF_HOSTING_PLAN §166), and where it says so.
+use board;
+use mock;
+use os;
+
+var kept: String = [];
+
+fn main() {
+    kept = format("kept");
+    loop {
+        wait until Board.switches != 0;
+        let s = Board.switches;
+        Board.leds = s;
+        if s == 1 {
+            panic("one");
+        }
+        if s == 2 {
+            os.exit(0);
+        }
+        while Board.leds == s {
+            let t = format("work ", s);
+            if s == 3 && t.len > 0 {
+                var k = 0;
+                loop {
+                    k = (k + 1) % 7;
+                }
+            }
+            os.sleep_ms(1);
+        }
+    }
+}
+
+test fn runs_on() {
+    mock.start(main);
+    mock.set(Board.switches, 4);
+    mock.run_for(10 ms);
+    assert_eq(Board.leds, 4);
+}
+
+test fn panics_in_the_program() {
+    mock.start(main);
+    mock.set(Board.switches, 1);
+    mock.run_for(1 ms);
+}
+
+test fn exits_in_the_program() {
+    mock.start(main);
+    mock.set(Board.switches, 2);
+    mock.run_for(1 ms);
+}
+
+test fn computes_for_ever() {
+    mock.start(main);
+    mock.set(Board.switches, 3);
+    mock.run_for(10 ms);
+}
+
+test fn starts_two() {
+    mock.start(main);
+    mock.start(main);
+}
+
+#[allow(main_not_started)]
+test fn starts_none() {
+    mock.run_for(1 ms);
+}
+
+test fn writes_a_register() {
+    mock.start(main);
+    Board.leds = 2;
+}
+
+test fn waits_itself() {
+    mock.start(main);
+    os.sleep_ms(5);
+}
+
+test fn looks_for_ever() {
+    mock.start(main);
+    while Board.leds == 0 {}
+}
+
+fn deeper(v: *i64) -> i64 {
+    var n = *v + 1;
+    let r = deeper(&n);
+    r + n
+}
+
+test fn calls_itself() {
+    mock.start(|| {
+        var n = Board.switches as i64;
+        print(deeper(&n));
+    });
+    mock.run_for(1 ms);
+}
+
+test fn waits_for_the_clock() {
+    mock.start(main);
+    while mock.now_us() < 5 {}
+}

@@ -46,6 +46,8 @@ pub struct Opts {
     /// checkouts next to klk's repository are found from it, else from the executable
     /// (`checkout`).
     pub libdir: String,
+    /// Has the program a test on the mock (klrt.c's KL_MOCK_TEST part)?
+    pub mock: bool,
 }
 
 /// The temporary directory and the files written in it, removed at the
@@ -433,6 +435,9 @@ fn runtime_defines(o: *const Opts, process_: bool) -> [dyn]String {
     }
     if o.checked {
         v.push(format("-DKL_CHECKED"));
+    }
+    if o.mock {
+        v.push(format("-DKL_MOCK_TEST"));
     }
     v.push(if o.mmio == "linux" { format("-DKL_MMIO_LINUX") } else { format("-DKL_MMIO_MOCK") });
     v

@@ -1115,10 +1115,10 @@ fn item_clash(a: *const Analysis, def: *const Def, new: str, occ: []const Span, 
 
 // ---- names klc didn't check ------------------------------------------------------------------------
 
-/// The units of `wait T ms` and `wait change ... within T ms` in the bodies of the items of file `f` (the
-/// analysis keeps no bodies, so the file is parsed again, lexed at its base).
-fn within_units(f: *const diag.File, out: *[dyn]Span) {
-    if !diag.contains(f.text[..], "wait") {
+/// The units of `wait T ms`, of `wait change ... within T ms` and of a call's argument `20 ms` in the bodies of the
+/// items of file `f` (the analysis keeps no bodies, so the file is parsed again, lexed at its base).
+fn within_units(f: *const diag.File, times: bool, out: *[dyn]Span) {
+    if !diag.contains(f.text[..], "wait") && !times {
         return;
     }
     var d = Diags.new();
@@ -1188,6 +1188,10 @@ fn units_expr(tree: *const ast.Ast, id: i64, out: *[dyn]Span) {
         ast.ExprKind.Deref(x) => units_expr(tree, x, out),
         ast.ExprKind.BoxNew(x) => units_expr(tree, x, out),
         ast.ExprKind.Try(x) => units_expr(tree, x, out),
+        ast.ExprKind.Time(x, unit) => {
+            units_expr(tree, x, out);
+            out.push(unit.span);
+        }
         ast.ExprKind.Unary(_, x) => units_expr(tree, x, out),
         ast.ExprKind.Cast(x, _) => units_expr(tree, x, out),
         ast.ExprKind.Field(x, _) => units_expr(tree, x, out),
@@ -1369,9 +1373,14 @@ fn syntax_spans(a: *const Analysis, want: []const bool) -> [dyn]Span {
             _ => {}
         }
     }
+    // (Only a program with the library `mock` has times as arguments.)
+    var times = false;
+    for f in a.src.files.iter() {
+        times = times || diag.contains(f.path[..], "mock.kl");
+    }
     for k in 0..a.src.files.len {
         if k < want.len && want[k] {
-            within_units(&a.src.files[k], &out);
+            within_units(&a.src.files[k], times, &out);
         }
     }
     out

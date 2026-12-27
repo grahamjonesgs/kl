@@ -1,0 +1,88 @@
+// The waits for a time and for a device, on the mock's clock (SELF_HOSTING_PLAN §166, §167).
+use board;
+use mock;
+
+device Port at 0xF0A0_0000 {
+    reg tx     : W u8 @ 0x00 when !status.busy;
+    reg rx     : R u8 @ 0x08 consuming when !status.empty;
+    reg status : R u8 @ 0x10 { busy: bit 0, empty: bit 1 }
+}
+
+shared var ticks = 0;
+
+every 1 ms {
+    ticks += 1;
+}
+
+test fn waits_for_a_time() {
+    wait 5 ms;
+    assert_eq(mock.now_us(), 5000);
+    let ms = 2;
+    wait ms ms;
+    wait 1 s;
+    assert_eq(mock.now_us(), 1007000);
+    assert_eq(critical { ticks }, 1007);
+}
+
+test fn a_program_waits_for_a_time() {
+    mock.start(|| {
+        loop {
+            Board.leds ^= 1;
+            wait 250 ms;
+        }
+    });
+    mock.run_for(1 s);
+    let w = mock.writes(Board.leds);
+    assert_eq(w.len, 4);
+    assert(w[3].at_us >= 750000 && w[3].at_us < 750020);
+}
+
+test fn waits_until_it_is_ready() {
+    mock.set(Port.status, 3);
+    mock.start(|| {
+        wait Port.tx = 'a';
+        Board.leds = 1;
+        let got = wait Port.rx;
+        Board.leds = got as u16;
+    });
+    mock.after(3 ms, || mock.set(Port.status.busy, false));
+    mock.after(7 ms, || {
+        mock.set(Port.rx, 'k');
+        mock.set(Port.status.empty, false);
+    });
+    mock.run_for(10 ms);
+    let w = mock.writes(Board.leds);
+    assert_eq(w.len, 2);
+    assert(w[0].at_us >= 3000 && w[0].at_us < 3020);
+    assert(w[1].at_us >= 7000 && w[1].at_us < 7020 && w[1].value == 'k' as u16);
+    assert_eq(mock.last(Port.tx), Some('a'));
+}
+
+test fn gives_up_in_mock_time() {
+    mock.set(Port.status, 2);
+    let got = wait Port.rx within 2 s else {
+        0
+    };
+    assert_eq(got, 0);
+    assert(mock.now_us() >= 2000000 && mock.now_us() < 2000100);
+    mock.after(4 ms, || mock.set(Port.status, 0));
+    assert((wait Port.rx within 1 s).is_some());
+    assert(mock.now_us() < 2005000);
+}
+
+test fn the_paused_program_s_time() {
+    mock.start(|| {
+        wait 1 s;
+    });
+    mock.run_for(1 ms);
+    wait 1 ms;
+}
+
+test fn the_paused_program_s_device() {
+    mock.set(Port.status, 2);
+    mock.start(|| {
+        wait 1 s;
+    });
+    mock.run_for(1 ms);
+    let x = wait Port.rx within 5 ms;
+}

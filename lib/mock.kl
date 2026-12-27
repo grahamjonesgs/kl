@@ -1,0 +1,284 @@
+//! Tests of programs that use the board: `use mock;`.
+//!
+//! A `test fn` that calls these functions runs on the PC or the Mac with registers that only the
+//! test and the program change, and with a clock of its own: `every` handlers and waits follow it,
+//! a second of it takes a few milliseconds, and each run of the test gives the same result.
+//!
+//! ```kl no_run
+//! use board;
+//! use mock;
+//!
+//! shared var presses = 0;
+//!
+//! every 10 ms {
+//!     if Board.switches.sw0 {
+//!         presses += 1;
+//!         Board.leds = 1;
+//!     }
+//! }
+//!
+//! fn main() {
+//!     loop {
+//!         wait until Board.switches.sw1;
+//!         Board.leds = 2;
+//!     }
+//! }
+//!
+//! test fn the_switch_lights_the_led() {
+//!     mock.start(main);
+//!     mock.set(Board.switches.sw0, true);
+//!     mock.run_for(25 ms);
+//!     assert_eq(mock.last(Board.leds), Some(1));
+//!     assert_eq(mock.writes(Board.leds)[1].at_us, 20001);
+//!     assert_eq(critical { presses }, 2);
+//! }
+//! ```
+//!
+//! A `main` that never returns is started with `mock.start(main)`, and then runs while the test
+//! lets time pass. (Handlers run in any case; a test without `mock.start` is the program itself.)
+//!
+//! A time is a whole number with its unit: `500 us`, `20 ms`, `2 s`, `(i * 10) ms`. A register
+//! access takes 1 us, a byte sent about 3.3 us, and computing takes no time. At one moment come
+//! first the `mock.after` closures, in the order they were given, then the `every` handlers, in
+//! the order of the program, then the test goes on.
+//!
+//! Where the registers are real (the board, the emulator), `klc test` skips a test that uses
+//! `mock`. A program can't call these functions, only its tests.
+
+// runtime/klrt.c, "a test's clock".
+extern fn kl_mock_set(addr: u64, mask: u64, v: u64, name: *const u8, len: i64);
+extern fn kl_mock_last(addr: u64, v: *u64) -> i64;
+extern fn kl_mock_write(addr: u64, from: i64, v: *u64, at_us: *i64) -> i64;
+extern fn kl_mock_type(p: *const u8, n: i64);
+extern fn kl_mock_output_len() -> i64;
+extern fn kl_mock_output(p: *u8);
+extern fn kl_mock_lost(typed: i64) -> i64;
+extern fn kl_mock_after(us: i64, e: *raw Event);
+extern fn kl_mock_run_for(us: i64) -> i64;
+extern fn kl_mock_now() -> i64;
+extern fn kl_mock_start(e: *raw Event);
+
+/// A length of time, written as a call's argument: `20 ms`, `500 us`, `2 s`.
+pub struct Time {
+    us: i64,
+}
+
+// What klc makes of `n us`, `n ms` and `n s`.
+fn micros(n: i64) -> Time {
+    Time { us: n }
+}
+
+/// `n` units of `each` us, the longest time there is if that is more.
+fn many(n: i64, each: i64) -> Time {
+    if n > 9223372036854775807 / each {
+        return Time { us: 9223372036854775807 };
+    }
+    Time { us: if n < 0 { -1 } else { n * each } }
+}
+
+fn millis(n: i64) -> Time {
+    many(n, 1000)
+}
+
+fn seconds(n: i64) -> Time {
+    many(n, 1000000)
+}
+
+/// A register, or a field of one, that the program reads as a `T`. klc makes it from the
+/// register's name: `mock.set(Board.switches, 5)`.
+pub struct Reads<T> {
+    addr: u64,
+    lo: u64,
+    width: u64,
+    name: str,
+}
+
+/// A register, or a field of one, that the program writes as a `T`. klc makes it from the
+/// register's name: `mock.last(Board.leds)`.
+pub struct Writes<T> {
+    addr: u64,
+    lo: u64,
+    width: u64,
+    name: str,
+    /// The values that are a `T`, each with a space after it ("" if all are).
+    valid: str,
+}
+
+/// The bits of a field `width` wide.
+fn ones(width: u64) -> u64 {
+    if width >= 64 { 0xffff_ffff_ffff_ffff } else { ((1 as u64) << width) - 1 }
+}
+
+/// One write of the program: the value, and when, in microseconds since the test began.
+pub struct Write<T> {
+    pub value: T,
+    pub at_us: i64,
+}
+
+/// The register's bits `v` as what `r` names.
+fn value<T: Copy>(r: *const Writes<T>, v: u64) -> T {
+    var bits = (v >> r.lo) & ones(r.width);
+    if r.valid.len > 0 {
+        var n: u64 = 0;
+        var known = false;
+        for c in r.valid {
+            if c == ' ' {
+                known = known || n == bits;
+                n = 0;
+            } else {
+                n = n * 10 + (c - '0') as u64;
+            }
+        }
+        if !known {
+            panic(format("the program wrote ", bits, " to `", r.name, "`, which is none of its values"));
+        }
+    }
+    unsafe { *(&bits as *raw u64 as *raw T) }
+}
+
+/// The program's reads of the register or field `r` give `v` from now on. A field leaves the
+/// register's other bits as they are. `mock.set(Board.switches.sw0, true)`.
+pub fn set<T: Copy>(r: Reads<T>, v: T) {
+    var bits: u64 = 0;
+    unsafe {
+        *(&bits as *raw u64 as *raw T) = v;
+        let name = r.name;
+        kl_mock_set(r.addr, ones(r.width) << r.lo, (bits & ones(r.width)) << r.lo, &name[0], name.len);
+    }
+}
+
+/// The last value the program wrote to the register or field `r`, if it wrote any.
+pub fn last<T: Copy>(r: Writes<T>) -> Option<T> {
+    var v: u64 = 0;
+    if unsafe { kl_mock_last(r.addr, &v) } == 0 {
+        return None;
+    }
+    Some(value(&r, v))
+}
+
+/// Every write of the program to the register `r` so far, the oldest first; for a field, its value
+/// in each write of the register.
+pub fn writes<T: Copy>(r: Writes<T>) -> [dyn]Write<T> {
+    var out: [dyn]Write<T> = [];
+    var v: u64 = 0;
+    var at: i64 = 0;
+    var k: i64 = 0;
+    loop {
+        k = unsafe { kl_mock_write(r.addr, k, &v, &at) };
+        if k < 0 {
+            return out;
+        }
+        out.push(Write { value: value(&r, v), at_us: at });
+    }
+}
+
+/// Types `s` on the serial line: a byte each 20 us, from now or after those still coming. 16 bytes
+/// can wait for the program; one that comes then is lost, as on the board (`dropped`).
+pub fn type_text(s: str) {
+    if s.len > 0 {
+        unsafe { kl_mock_type(&s[0], s.len); }
+    }
+}
+
+/// What the program has sent on the serial line, `print` too, since the last call.
+pub fn output() -> String {
+    var out: String = [];
+    let n = unsafe { kl_mock_output_len() };
+    for _ in 0..n {
+        out.push(0);
+    }
+    if n > 0 {
+        unsafe { kl_mock_output(&out[0]); }
+    }
+    out
+}
+
+/// How many bytes of the serial line were lost: sent while the transmitter was busy, or typed
+/// while 16 waited to be read.
+pub fn dropped() -> i64 {
+    unsafe { kl_mock_lost(0) + kl_mock_lost(1) }
+}
+
+/// A closure for the runtime to call when its time comes, its type forgotten: klrt.c reads the two
+/// words and calls `run(closure)`. (A Kl function with one pointer and no result is called as C's
+/// is.)
+struct Event {
+    run: fn(*raw u8),
+    closure: *raw u8,
+}
+
+/// Calls the closure at `p`, which is the last use of it. (klc finds the closures given to `after`
+/// and `start` by the instances of these two functions.)
+fn run_outside<F: FnOnce()>(p: *raw u8) {
+    let f = unsafe { p as *raw F as box F };
+    let g = *f;
+    g();
+}
+
+fn run_program<F: FnOnce()>(p: *raw u8) {
+    let f = unsafe { p as *raw F as box F };
+    let g = *f;
+    g();
+}
+
+/// Starts the program: `mock.start(main)`, or a part of it, `mock.start(|| blink(3))`. It runs
+/// while the test lets time pass (`run_for`, `run_until`) and stands still in between, so `main`
+/// needn't end. From here on the test only watches: it can't write a register or change a variable
+/// of the program. A test starts one program.
+pub fn start<F: FnOnce()>(f: F) {
+    let e = Event { run: run_program.<F>, closure: (box f) as *raw F as *raw u8 };
+    unsafe { kl_mock_start(&e as *raw Event); }
+}
+
+/// Calls `f` when `t` has passed from now, whatever the program is doing then. `f` plays the world
+/// outside the program: it calls `mock.set`, `mock.type_text` or `mock.after`, takes no time, and
+/// can't change the program's variables.
+pub fn after<F: FnOnce()>(t: Time, f: F) {
+    let e = Event { run: run_outside.<F>, closure: (box f) as *raw F as *raw u8 };
+    unsafe { kl_mock_after(t.us, &e as *raw Event); }
+}
+
+fn nothing() {}
+
+/// What `run_for` would call, were it ever to: some function of the program, for all klc can tell.
+var SOME: fn() = nothing;
+
+/// `t` passes: what is due happens, up to and including its last moment.
+pub fn run_for(t: Time) {
+    if unsafe { kl_mock_run_for(t.us) } != 0 {
+        // (Never: it tells klc that the program's code runs in there, so that no view of its
+        // variables is kept over the call.)
+        SOME();
+    }
+}
+
+/// Lets time pass until `f()` is true, and says if it became true within `t`. It looks at once and
+/// then each millisecond. `mock.run_until(|| Board.leds == 0, 2 s)`.
+pub fn run_until<F: FnMut() -> bool>(f: F, t: Time) -> bool {
+    var is_so = f;
+    let end = now_us() + t.us;
+    loop {
+        if is_so() {
+            return true;
+        }
+        let left = end - now_us();
+        if left <= 0 {
+            return false;
+        }
+        run_for(Time { us: if left < 1000 { left } else { 1000 } });
+    }
+}
+
+/// How much time has passed since the test began, in microseconds.
+pub fn now_us() -> i64 {
+    unsafe { kl_mock_now() }
+}
+
+test fn times() {
+    assert_eq(micros(3).us, 3);
+    assert_eq(millis(2).us, 2000);
+    assert_eq(seconds(60).us, 60000000);
+    // The longest, not a small or a negative one.
+    assert_eq(seconds(9223372036854775807).us, 9223372036854775807);
+    assert_eq(millis(-5).us, -1);
+}

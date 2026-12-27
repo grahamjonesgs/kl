@@ -1,0 +1,43 @@
+// What comes after `mock.start` also when the start is in a method behind a trait object with one
+// implementation, or a view was kept by a call (the review's probes v4 and v5). The program's own changes, made by
+// a function that the test names as a value, are no error.
+use board;
+use mock;
+
+var text: String = [];
+var n = 0;
+
+trait Go { fn go(self); }
+struct One { x: i64 }
+impl Go for One { fn go(self) { mock.start(main); } }
+
+fn main() {
+    text = format("on the heap, and long enough");
+    let v = text[..];
+    Board.leds = 1;
+    print(v, n);
+}
+
+test fn a() {
+    let one = One { x: 1 };
+    let d: *const dyn Go = &one;
+    d.go();
+    mock.run_for(1 us);
+    text = [];
+}
+
+test fn b() {
+    var v: [dyn]*i64 = [];
+    v.push(&n);
+    mock.start(main);
+    *v[0] = 5;
+}
+
+test fn c() {
+    let f = main;
+    mock.start(f);
+    mock.run_for(1 us);
+}
+// error: this may change `text`, a variable of the program, after `mock.start`
+// error: this may change `n`, a variable of the program, after `mock.start`
+// error: 2 errors found

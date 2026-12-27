@@ -1,0 +1,126 @@
+// The library `mock` (SELF_HOSTING_PLAN §166): a `main` that never returns, started, paused and
+// watched. (Examples of the guide's chapter 15 and of the design's review.)
+use board;
+use mock;
+use text;
+use uart;
+
+shared queue events: [8]u16;
+shared var stable: u16 = 0;
+shared var same = 0;
+var S: String = [];
+var presses = 0;
+
+// The switches after 5 ms without a change.
+every 1 ms {
+    let now = Board.switches;
+    if now == stable {
+        same = 0;
+    } else {
+        same += 1;
+        if same == 5 {
+            stable = now;
+            same = 0;
+            events.push(now);
+        }
+    }
+}
+
+fn main() {
+    append(&S, "pressed:");
+    loop {
+        let e = wait events;
+        presses += 1;
+        append(&S, " ", e);
+        Board.leds = e;
+        if e == 0xffff {
+            print(S, "\n");
+        }
+    }
+}
+
+test fn a_bounce_is_ignored() {
+    mock.start(main);
+    mock.set(Board.switches, 1);
+    mock.after(3 ms, || mock.set(Board.switches, 0));
+    mock.run_for(20 ms);
+    assert_eq(mock.writes(Board.leds).len, 0);
+}
+
+test fn a_press_lights_the_led() {
+    mock.start(main);
+    mock.set(Board.switches.sw0, true);
+    mock.run_for(20 ms);
+    assert_eq(mock.last(Board.leds), Some(1));
+    let w = mock.writes(Board.leds);
+    assert(w[0].at_us >= 5000 && w[0].at_us < 5100);
+    mock.set(Board.switches, 0);
+    mock.run_for(4 ms);
+    assert_eq(mock.writes(Board.leds).len, 1);
+    mock.run_for(4 ms);
+    assert_eq(mock.last(Board.leds), Some(0));
+    assert_eq(presses, 2);
+}
+
+test fn waits_for_it() {
+    mock.start(main);
+    mock.after(100 ms, || mock.set(Board.switches, 0x10));
+    assert(!mock.run_until(|| Board.leds == 0x10, 50 ms));
+    var looks = 0;
+    assert(mock.run_until(|| { looks += 1; Board.leds == 0x10 }, 1 s));
+    assert(looks > 50 && looks < 60);
+    assert(mock.now_us() >= 105000 && mock.now_us() < 107000);
+}
+
+// (What the program owns, read each time it is paused.)
+test fn reads_what_it_owns() {
+    mock.start(main);
+    for i in 1..200 {
+        mock.set(Board.switches, i as u16);
+        mock.run_for(7 ms);
+        let s = clone(S);
+        assert(text.ends_with(s, format(" ", i)));
+    }
+    mock.set(Board.switches, 0xffff);
+    mock.run_for(10 ms);
+    assert(text.starts_with(mock.output(), "pressed: 1 2 3 4 "));
+}
+
+fn echo(end: u8) {
+    loop {
+        let c = uart.getc();
+        if c == end {
+            return;
+        }
+        uart.putc(c);
+    }
+}
+
+test fn the_echo_ends() {
+    mock.start(|| echo('.'));
+    mock.type_text("abc.def");
+    mock.run_for(1 ms);
+    assert_eq(mock.output(), "abc");
+    assert_eq(Uart.status.rx_empty, false);
+    assert_eq(wait Uart.rx_data, 'd');
+    assert_eq(Uart.rx_data.unchecked(), 'd');
+    mock.run_for(10 ms);
+    assert_eq(mock.now_us(), 11000);
+}
+
+test fn waits_outside_critical() {
+    mock.after(2 ms, || mock.set(Board.switches, 3));
+    mock.start(|| {
+        critical {
+            wait until Board.switches == 3;
+            Board.leds = 3;
+        }
+        Board.leds = 4;
+        wait until Board.switches == 5;
+    });
+    mock.run_for(1 ms);
+    assert(mock.now_us() >= 2000 && mock.now_us() < 2010);
+    assert_eq(mock.last(Board.leds), Some(3));
+    mock.run_for(1 ms);
+    assert_eq(mock.last(Board.leds), Some(4));
+}

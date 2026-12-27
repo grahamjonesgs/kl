@@ -2073,6 +2073,13 @@ impl Lw {
         }
         // (The globals go here: `Ir.globals`' runs, then `mid`: what wasn't
         // spilled, moved, not copied.)
+        var begins: [dyn]String = [];
+        if self.test && self.p.on_mock() {
+            for k in 0..self.p.tests.len {
+                let at = self.p.tests[k].span;
+                begins.push(self.loc(at));
+            }
+        }
         var mid = take(&self.globals);
         append(&mid, "\n");
         // Bare metal with handlers: the trampolines, their declarations and
@@ -2123,13 +2130,20 @@ impl Lw {
         }
         let params = if self.p.os { "i32 signext %argc, ptr %argv" } else { "" };
         let sh = machine.start_handlers(&self.p, self.baremetal);
-        append(&entry, sh);
+        // (With a test on the mock, each test starts them, for its clock.)
+        let on_mock = self.test && self.p.on_mock();
+        if !on_mock {
+            append(&entry, sh);
+        }
         if self.test {
             append(&out, "declare i64 @kl_test_index() #0\ndeclare void @kl_test_none(i64) #1\ndeclare void @kl_test_passed() #0\n\n");
+            if on_mock {
+                append(&out, "declare void @kl_mock_begin(ptr) #0\ndeclare void @kl_mock_at(ptr) #0\ndeclare void @kl_mock_poll() #0\n\n");
+            }
             append(&entry, "  %test = call i64 @kl_test_index()\n  switch i64 %test, label %test.none [ ");
             var first = true;
             for k in 0..self.p.tests.len {
-                if self.p.tests[k].library {
+                if !self.p.builds_test(&self.p.tests[k]) {
                     continue;
                 }
                 if !first {
@@ -2140,12 +2154,19 @@ impl Lw {
             }
             append(&entry, " ]\n");
             for k in 0..self.p.tests.len {
-                if self.p.tests[k].library {
+                if !self.p.builds_test(&self.p.tests[k]) {
                     continue;
                 }
                 let run = self.p.tests[k].run;
                 let sym = func_sym(&self.p.funcs[run]);
-                append(&entry, "test.", k, ":\n  call void @", sym, "()\n  br label %test.done\n");
+                append(&entry, "test.", k, ":\n");
+                if on_mock {
+                    if self.p.tests[k].mock {
+                        append(&entry, "  call void @kl_mock_begin(ptr ", begins[k], ")\n");
+                    }
+                    append(&entry, sh);
+                }
+                append(&entry, "  call void @", sym, "()\n  br label %test.done\n");
             }
             append(&entry, "test.none:\n  call void @kl_test_none(i64 %test)\n  unreachable\ntest.done:\n  call void @kl_test_passed()\n");
         } else if unit_main {
@@ -4630,6 +4651,9 @@ impl Lw {
 
     fn ex_wait(var self, id: i64) -> Val {
         let e = self.x(id);
+        if self.test && self.p.on_mock() {
+            self.mock_at(e.span);
+        }
         match e.kind {
             ExprKind.WaitShared(c) => self.wait_shared(c),
             ExprKind.WaitPoll(c) => self.wait_poll(c),
@@ -4697,7 +4721,15 @@ impl Lw {
         let cv = self.expr(c).s();
         self.pop_frame(Some(self.p.hir.exprs[c].span));
         self.f.c_volatile = false;
-        self.cond_br(cv[..], end[..], head[..]);
+        if self.test && self.p.on_mock() {
+            let more = self.new_label("wait.more");
+            self.cond_br(cv[..], end[..], more[..]);
+            self.start(more[..]);
+            self.mock_poll(self.p.hir.exprs[c].span);
+            let _ = self.br(head[..]);
+        } else {
+            self.cond_br(cv[..], end[..], head[..]);
+        }
         self.start(end[..]);
         Val.None
     }
@@ -5466,6 +5498,9 @@ impl Lw {
             return g(self, f, args);
         }
         let name = format("@", func_sym(&self.p.funcs[f]));
+        if self.p.mock && self.test && self.p.on_mock() && text.starts_with(self.p.funcs[f].name[..], "mock.") && !text.starts_with(self.p.funcs[self.f.fid].name[..], "mock.") {
+            self.mock_at(e.span);
+        }
         self.call(false, name[..], args, e.ty, e.span)
     }
 
@@ -5527,9 +5562,43 @@ impl Lw {
         self.f.loops.push(LoopLabels { continue_to: head.clone(), break_to: end.clone(), broke: false, defer_depth: depth, has_result: false, result: [], result_ty: 0 });
         let _ = self.block(body);
         let _ = self.f.loops.pop();
+        if self.idle(body) {
+            self.mock_poll(e.span);
+        }
         let _ = self.br(head[..]);
         self.start(end[..]);
         Val.None
+    }
+
+    /// Has a loop's body nothing in it: `{}`, or what `while let PATTERN = x {}` is made into?
+    fn idle(self, body: i64) -> bool {
+        let b = &self.p.hir.blocks[body];
+        if b.stmts.len > 0 {
+            return false;
+        }
+        let Some(t) = b.tail else { return true };
+        let ExprKind.Match(_, arms) = self.p.hir.exprs[t].kind else { return false };
+        if arms.len != 2 {
+            return false;
+        }
+        let ExprKind.Block(run) = self.p.hir.exprs[self.p.hir.arms[self.p.hir.ids[arms.start]].body].kind else { return false };
+        let ExprKind.Break(_, _, _) = self.p.hir.exprs[self.p.hir.arms[self.p.hir.ids[arms.start + 1]].body].kind else { return false };
+        self.p.hir.blocks[run].stmts.len == 0 && self.p.hir.blocks[run].tail.is_none()
+    }
+
+    /// The end of a round of a loop that only waits (`wait until`'s `while !cond {}`): in tests on the
+    /// mock its clock goes on, though the condition uses no register (§166).
+    fn mock_poll(var self, span: Span) {
+        if self.test && self.p.on_mock() {
+            self.mock_at(span);
+            append(&self.f.body, "  call void @kl_mock_poll()\n");
+        }
+    }
+
+    /// Where a panic of the mock's says it is, from here on.
+    fn mock_at(var self, span: Span) {
+        let l = self.loc(span);
+        append(&self.f.body, "  call void @kl_mock_at(ptr ", l, ")\n");
     }
 
     fn ex_loop(var self, id: i64) -> Val {
@@ -5544,6 +5613,9 @@ impl Lw {
         self.f.loops.push(LoopLabels { continue_to: head.clone(), break_to: end.clone(), broke: false, defer_depth: depth, has_result: has, result: slot.clone(), result_ty: e.ty });
         let _ = self.block(body);
         let broke = self.f.loops.pop().unwrap().broke;
+        if self.idle(body) {
+            self.mock_poll(e.span);
+        }
         let _ = self.br(head[..]);
         if !broke {
             return Val.None;

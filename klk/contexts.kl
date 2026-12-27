@@ -39,11 +39,13 @@ use device;
 use wide;
 use names;
 use merge;
+use lintnames;
 use symtab;
 use trimtext;
 
 part races;
 part ready;
+part mocktests;
 
 /// INT_MASK's address, the interrupt controller's mask register (machine.kl's start-up code
 /// writes it too): a write of it is a fact a handler's rules read.
@@ -1760,6 +1762,7 @@ fn handler_lang_calls(p: *hir.Program, h: *const Hir, c: *const Cx, info: []cons
 /// of a `shared` variable taken, only in `critical`, handler or not.)
 pub fn handler_checks(p: *hir.Program, info: []const HInfo, out: *Diags) {
     let h = take(&p.hir);
+    mock_tests(p, &h, info, out);
     if p.handlers.len == 0 {
         races(p, &h, info, out);
         if !out.has_errors() {

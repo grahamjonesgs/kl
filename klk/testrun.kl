@@ -52,6 +52,10 @@ pub struct TestInfo {
     pub loc: String,
     /// Its index in the test program (the runtime's `kl_test_index`).
     pub index: i64,
+    /// Does it use the library `mock` (§166)? `skip`: where the registers are real, so it isn't
+    /// in the program.
+    pub mock: bool,
+    pub skip: bool,
 }
 
 /// `klc test`'s options besides the build's.
@@ -139,8 +143,16 @@ pub fn run(o: *const TestOpts, tests: []const TestInfo, exe: str, dir: str) -> i
     }
     var passed = 0;
     var failed = 0;
+    var skipped = 0;
     for i in chosen.iter() {
         let t = &tests[*i];
+        if t.skip {
+            skipped += 1;
+            if !spill.put(format("skip  ", t.name, " (it uses the mock: PC and Mac only)\n")[..]) {
+                return 1;
+            }
+            continue;
+        }
         let r = if o.bare { run_emulated(o, exe, t, dir) } else { run_native(o, exe, t) };
         if r.pass {
             passed += 1;
@@ -171,7 +183,8 @@ pub fn run(o: *const TestOpts, tests: []const TestInfo, exe: str, dir: str) -> i
             }
         }
     }
-    if !spill.put(format(passed, " passed, ", failed, " failed\n")[..]) {
+    let more = if skipped > 0 { format(", ", skipped, " skipped") } else { [] };
+    if !spill.put(format(passed, " passed, ", failed, " failed", more, "\n")[..]) {
         return 1;
     }
     if failed == 0 { 0 } else { 1 }
@@ -520,7 +533,8 @@ fn run_native(o: *const TestOpts, exe: str, t: *const TestInfo) -> Outcome {
     let out = r.out;
     let err = r.err;
     let Some(status) = r.status else {
-        return fail(t, format("timed out after ", secs(o.timeout[..])), shown(format(out, err)[..]));
+        let hint = if t.mock { "; on the mock, time passes only as the code uses a register or waits" } else { "" };
+        return fail(t, format("timed out after ", secs(o.timeout[..]), hint), shown(format(out, err)[..]));
     };
     if let Some(pn) = find_panic(err[..]) {
         return Outcome { pass: false, loc: pn.loc, msg: pn.msg, output: shown(format(out, pn.output)[..]) };

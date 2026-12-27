@@ -194,6 +194,7 @@ parts, split by domain (P8c, SELF_HOSTING_PLAN §121; check.kl's header lists th
 | check_machine.kl | 1,348 | device registers, consuming reads, `wait until`, `critical`, atomics, `interrupt` and `every` handlers |
 | check_devtype.kl | 131 | values of a `device type`: their registers (the value is kept in a hidden local, `RegAccess.base`), a declared device as a value |
 | check_ready.kl | 340 | registers with a `when` rule: `wait REG`, its `within`, `wait REG = v;` |
+| check_mock.kl | 242 | the arguments of `mock`'s functions: a register or a field by its name, and times, `20 ms` (§166) |
 
 A part has no `use`s (check.kl's serve all), and its items come after check.kl's in the
 checker's order, in the `part` lines' order (so in klk's IR too).
@@ -304,6 +305,8 @@ decided per function from a control-flow graph. The stages, in order, after the 
    outside `critical` (only with a handler and a `shared` variable). Last of all, in its part ready.kl,
    `ready`: each access of a register with a `when` rule must follow a look that still counts (a walk of the
    function in the order it runs; only of functions with such an access).
+   mocktests.kl, another part of it, finds the tests that use the library `mock`
+   (`Program.mock_tests`), and what they and the closures given to `mock.after` may change (§166).
 
 holders.kl is the ownership analysis of one function's values (what an owner holds, which
 parameters a result may view). loans.kl is the loan state over the graph and the checks that

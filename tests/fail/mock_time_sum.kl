@@ -1,0 +1,10 @@
+// A time is one number with its unit (SELF_HOSTING_PLAN §166).
+use mock;
+
+fn main() {}
+
+test fn a() {
+    mock.run_for(20 ms + 5 ms);
+}
+// error: a time's unit ends the argument
+// error: calculate the number first: `(20 + 5) ms`

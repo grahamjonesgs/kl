@@ -26830,6 +26830,63 @@ No program that compiled changes its meaning: each pair allowed now, and each ca
 - The 16 gates passed on 56d05f87 but for frozen's 12 fmtmut records above, not stored then.
 - Not run: the board, macOS.
 
+## 166. Hardware tests: `use mock;`
+
+A `test fn` can work the mock's registers and its clock (Graham, 2026-12-27: hardware tests without
+`KL_MMIO_MOCK`'s text). The guide's chapter 15 says how it is used.
+
+### 166.1 The rules
+
+- **A test that reaches a function of `mock`** runs on the mock's clock. klc works it out per test after mono
+  (`hir.Program.mock_tests`), and each such test's branch of the entry begins with `kl_mock_begin`. A file's other
+  tests, and all programs, keep what they had: the same IR, and the same runtime once preprocessed, since
+  the new code is under `KL_MOCK_TEST`, which klc defines only for a test program with such a test.
+- **The clock** moves by register accesses, printed bytes and waits. A loop without a body (each `wait` that
+  looks at a condition is one) calls `kl_mock_poll` in each round, only in a test program on the mock: if the round
+  moved the clock by nothing, 1 us passes. At one moment come the `after` closures, then the
+  `every` handlers in the program's order, then the end of `run_for`. Handlers and that end wait for the end of
+  `critical`; `after` closures don't.
+- **`mock.start(f)`** runs `f` on a thread of its own, and exactly one of the two threads runs at a time. `run_for`
+  hands over to it, and it hands back when its time is up. A test starts one program. If it hasn't returned at the
+  test's end, `--leak-check` reports nothing.
+- **A register** is typed first among a generic call's arguments (`register_args` in `infer`), then the call goes
+  the ordinary way, bounds and all. A trigger's `T` is u64. It is named as in a program (`Board.leds`, `Board.switches.sw0`): a parameter of type `mock.Reads<T>` or
+  `mock.Writes<T>` takes one, and the value beside it is a `T`.
+- **Devices' waits** (§167, §168.1): `wait REG`, its `within` and `wait N ms` follow the test's clock (`kl_irq_poll_end`,
+  `kl_irq_poll_over`, `kl_clock_now`, `kl_clock_sleep`). `mock.set` asks no `when` rule. A register of a device value, `p.color`,
+  is an argument too: its address is worked out from `p`.
+- **A time**, `20 ms`, `(n * 2) s`, is an expression only as a call's argument, where a `mock.Time` is wanted. Elsewhere it is
+  the error it was.
+- **What may change the program's variables.** The program can be stopped at any register access, and the loan
+  checker doesn't know it. So the closures given to `mock.after` write none of its variables, and a test that
+  reaches `mock.start` writes those that the program uses only before it, in plain statements: closures,
+  `defer`s, `Drop`s and writable views kept count as after it (mocktests.kl `late_writes`). "Before" is judged
+  statement by statement in the test, and in the function whose call is all of the statement that
+  starts it. So `mock.start` is reached by direct calls only: through a function value, a `Drop`, one of several
+  implementations behind a trait object, or C it's an error (`hidden_start`). A function named as a value counts
+  as called after the start only if code there calls a value of its type, so the program's
+  own assignments are never blamed.
+- **`main_not_started`**, klc's own warning: a test lets time pass, never starts `main`, and the program has handlers or a
+  `main` that uses registers. A `test fn` takes `#[allow]`, `#[warn]` and `#[deny]` now, which was an error.
+- Where the registers are real, `klc test` skips these tests and counts them.
+
+### 166.2 Where it is
+
+- lib/mock.kl; runtime/klrt.c, "a test's clock" to the end; tests/rt/mock.c tests the runtime alone.
+- parser.kl `time_arg` (`ExprKind.Time`), check_mock.kl (registers and times), mocktests.kl (the rules
+  on variables and the warning), pipeline.kl, lower.kl, testrun.kl.
+- Tests: tests/klctest/mock_*.kl, tests/fail/mock_*.kl.
+- Known limits: a stack used up by one very large frame (over 64 kB) is told as the signal 11 it is, and under
+  AddressSanitizer, which klc doesn't use, the runtime's handler hides its report of a bad address.
+- The editor: a time's hover is `mock.Time`; its unit is skipped by a rename (lsp_rename.kl `units_expr`), and coloured by the
+  VS Code and Vim grammars where a call's argument ends. Units aren't completed: they are one or two letters.
+
+### 166.3 For later
+
+- `mock` functions of a device of the program's own that models its registers (a device type's models).
+- Tasks: the scheduler's sleeps go through `kl_irq_wait`, `kl_irq_wait_until` and `kl_irq_deadline`, which follow
+  this clock. Handlers and `after` closures must count as events for it: `mt_run_handler`, `mt_run_event`.
+
 ## 167. DT1: when a device is ready (2026-12-27)
 
 A write to a device that is busy is lost, and a read of one with nothing to give gives an old value. A
@@ -26961,7 +27018,7 @@ fn red(p: Led) { p.color = 0xF00; }
   functions, arrays, structs and globals as for a struct, which it is inside (`StructDecl.device`, one field that can't be named).
 - `Left.color` is an access as of any declared device: `Left` has its own copy of the type's registers at its address.
 - Not there: `shadowed` in a type, interrupts of a type (a device has its own: `device D: T at A { interrupt ..; }`), an instance's
-  name when it is printed, `mock` arguments through a value.
+  name when it is printed. (`mock`'s arguments through a value, `mock.last(p.color)`, are §166's.)
 
 #### 167.5.2 How
 

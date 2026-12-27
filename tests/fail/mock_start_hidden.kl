@@ -1,0 +1,67 @@
+// `mock.start` is reached by direct calls only (SELF_HOSTING_PLAN §166): klc must see what comes after
+// it. (The review's probes y1, y2 and v3 read freed memory.)
+use board;
+use mock;
+
+var text: String = [];
+
+struct Rig { on: bool }
+
+impl Drop for Rig {
+    fn drop(var self) {
+        if self.on {
+            mock.start(main);
+        }
+    }
+}
+
+trait Go { fn go(self); }
+struct One { x: i64 }
+struct Two { x: i64 }
+impl Go for One { fn go(self) { mock.start(main); } }
+impl Go for Two { fn go(self) { Board.leds = 3; } }
+
+fn main() {
+    text = format("on the heap, and long enough");
+    let v = text[..];
+    Board.leds = 1;
+    print(v);
+}
+
+fn go() {
+    mock.start(main);
+}
+
+fn call(f: fn()) {
+    f();
+}
+
+test fn by_drop() {
+    { let r = Rig { on: true }; }
+    mock.run_for(1 us);
+    text = [];
+}
+
+test fn by_value() {
+    let f = go;
+    f();
+    mock.run_for(1 us);
+    text = [];
+}
+
+test fn by_argument() {
+    call(go);
+    text = [];
+}
+
+test fn by_trait_object() {
+    let one = One { x: 1 };
+    let two = Two { x: 2 };
+    let d: *const dyn Go = if Board.switches == 1 { &one } else { &two };
+    d.go();
+    text = [];
+}
+// error: `mock.start` can't be reached through a `Drop`
+// error: `mock.start` can't be reached through a function value
+// error: `mock.start` can't be reached through a trait object
+// error: 4 errors found

@@ -372,7 +372,7 @@ fn bridge(ck: check.Ck) -> Bridged {
         }
         let m = g.mods.at(g.funcs[t].span.lo as i64);
         let library = m >= 0 && m < g.mods.list.len && g.mods.list[m].builtin;
-        p.tests.push(hir.Test { func: t, run: run, name: hir.shown_msg(g.funcs[t].key[..]), span: g.funcs[t].span, library: library });
+        p.tests.push(hir.Test { func: t, run: run, name: hir.shown_msg(g.funcs[t].key[..]), span: g.funcs[t].span, library: library, mock: false });
     }
     // The devices' registers (SH4b4) and the handlers (SH4b5).
     p.regs = take(&g.regs);
@@ -382,8 +382,10 @@ fn bridge(ck: check.Ck) -> Bridged {
     p.os = g.os_module().is_some();
     p.process = g.family_modules().len > 0;
     p.c_library = c.opts.c_library;
+    let mock = g.module_named("mock", true);
+    p.mock = mock.is_some();
     // `lazy`: a built-in library's function with an `f64` in its
-    // signature.
+    // signature, and each of the library `mock`, which only tests call.
     for id in 0..p.funcs.len {
         var on = false;
         if id < nf {
@@ -393,7 +395,7 @@ fn bridge(ck: check.Ck) -> Bridged {
                 for l in f.params.iter() {
                     on = on || p.tys.has_f64(f.locals[*l].ty);
                 }
-                on = on || p.tys.has_f64(f.ret);
+                on = on || p.tys.has_f64(f.ret) || mock == Some(m);
             }
         }
         p.lazy.push(on);
@@ -1346,6 +1348,7 @@ fn stages(pl: *Plan, d: *Driven) {
         d.flowing = cd.flowing.clone();
     }
     seed.flowing = take(&cd.flowing);
+    q.mock_tests = pl.test && pl.mmio == "mock";
     var r = mono.run_handled(q, pl.test, seed, true, hinfo[..]);
     step(pl, "mono", "lsp.mono");
     if pl.ide {
@@ -2214,16 +2217,18 @@ fn compile_link(path: str, text: Option<String>, target: str, m: str, lib: Optio
     let header = take(&d.header);
     // The lowering (SH3d).
     let process_ = prog.process;
+    let mock = prog.mock_tests && prog.on_mock();
     // The tests `klc test` runs: numbered among all, the built-in
     // libraries' left out.
     var tests: [dyn]testrun.TestInfo = [];
     for k in 0..prog.tests.len {
+        let skip = !prog.builds_test(&prog.tests[k]);
         let t = &prog.tests[k];
         if t.library {
             continue;
         }
         let lc = csrc.locate(t.span.lo);
-        tests.push(testrun.TestInfo { name: t.name.clone(), loc: format(csrc.files[lc.file].path, ":", lc.line, ":", lc.col), index: k });
+        tests.push(testrun.TestInfo { name: t.name.clone(), loc: format(csrc.files[lc.file].path, ":", lc.line, ":", lc.col), index: k, mock: t.mock, skip: skip });
     }
     let run_args = prog_args.clone();
     let topts = testrun.TestOpts { filter: filter, exact: exact, timeout: timeout, args: prog_args, leaks: leak_check || checked_build, bare: !is_hosted(target), input: text_arg(path), libdir: libdir.clone() };
@@ -2299,7 +2304,7 @@ fn compile_link(path: str, text: Option<String>, target: str, m: str, lib: Optio
             }
         };
         let exe = format(dir, if topts.bare { "/tests.elf" } else { "/tests" });
-        let bo = build.Opts { input: format(path), output: exe.clone(), target: format(target), mmio: format(m), opt: opt, leak_check: leak_check, checked: checked_build, debug: debug, c_files: c_files, libs: libs, lib: false, libdir: libdir.clone() };
+        let bo = build.Opts { input: format(path), output: exe.clone(), target: format(target), mmio: format(m), opt: opt, leak_check: leak_check, checked: checked_build, debug: debug, c_files: c_files, libs: libs, lib: false, libdir: libdir.clone(), mock: test && mock };
         let lr = build.link(&bo, &ir, klrt[..], process_, "");
         ir.remove();
         if let Err(e) = lr {
@@ -2323,7 +2328,7 @@ fn compile_link(path: str, text: Option<String>, target: str, m: str, lib: Optio
             }
         };
         let exe = format(dir, "/prog");
-        let bo = build.Opts { input: format(path), output: exe.clone(), target: format(target), mmio: format(m), opt: opt, leak_check: leak_check, checked: checked_build, debug: debug, c_files: c_files, libs: libs, lib: false, libdir: libdir.clone() };
+        let bo = build.Opts { input: format(path), output: exe.clone(), target: format(target), mmio: format(m), opt: opt, leak_check: leak_check, checked: checked_build, debug: debug, c_files: c_files, libs: libs, lib: false, libdir: libdir.clone(), mock: test && mock };
         let lr = build.link(&bo, &ir, klrt[..], process_, "");
         ir.remove();
         if let Err(e) = lr {
@@ -2354,7 +2359,7 @@ fn compile_link(path: str, text: Option<String>, target: str, m: str, lib: Optio
         }
     }
     // The build's last steps: assemble and link (build.kl `link`).
-    let bo = build.Opts { input: format(path), output: out_file.clone(), target: format(target), mmio: format(m), opt: opt, leak_check: leak_check, checked: checked_build, debug: debug, c_files: c_files, libs: libs, lib: c_lib, libdir: libdir.clone() };
+    let bo = build.Opts { input: format(path), output: out_file.clone(), target: format(target), mmio: format(m), opt: opt, leak_check: leak_check, checked: checked_build, debug: debug, c_files: c_files, libs: libs, lib: c_lib, libdir: libdir.clone(), mock: false };
     let lr = build.link(&bo, &ir, klrt[..], process_, header[..]);
     ir.remove();
     if let Err(e) = lr {

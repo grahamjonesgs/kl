@@ -3139,8 +3139,8 @@ impl Mono {
             keep.push(!has(f.name[..], "::") && !has(f.name[..], "{closure#") && !lazy && f.tparams.len == 0 && f.inst.is_none());
         }
         for t in self.p.tests.iter() {
-            keep[t.func] = test && !t.library;
-            keep[t.run] = test && !t.library;
+            keep[t.func] = test && self.p.builds_test(t);
+            keep[t.run] = test && self.p.builds_test(t);
         }
         let ivs = self.p.impl_fns.values();
         for k in 0..ivs.len {

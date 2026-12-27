@@ -1,0 +1,22 @@
+// The library `mock` in the language server (SELF_HOSTING_PLAN §166): registers and times as arguments.
+use board;
+use mock;
+
+fn blink(ms: i32) {
+    Board.leds = ms as u16;
+}
+
+fn main() {
+    loop {
+        blink(3);
+    }
+}
+
+test fn works_the_board() {
+    let n = 3;
+    mock.start(main);
+    mock.set(Board.switches.sw0, true);
+    mock.run_for(20 ms);
+    mock.after((n * 2) s, || mock.set(Board.switches, 0));
+    assert_eq(mock.last(Board.leds), Some(3));
+}

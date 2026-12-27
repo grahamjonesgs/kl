@@ -951,6 +951,22 @@ reference; bounds and coverage), tests/hw/random_hardware.kl (the TRNG
 protocol on the mock), tests/run/random_no_trng.kl, tests/fail/
 random_linux.kl.
 
+### Hardware tests (`use mock;`)
+
+lib/mock.kl: a `test fn` on the PC or the Mac sets registers, lets time pass on a clock of the mock's
+own, and looks at what the program wrote. The guide's chapter 15 has an example and the whole table;
+SELF_HOSTING_PLAN.md §166 the rules.
+
+| Item | Does |
+|---|---|
+| `mock.start(main)` | starts the program under test; it runs only while the test lets time pass |
+| `mock.run_for(20 ms)`, `mock.run_until(\|\| ..., 1 s)` | time passes |
+| `mock.set(Board.switches, 5)`, `mock.after(5 ms, \|\| ...)`, `mock.type_text("on\n")` | the world outside: what the program reads |
+| `mock.last(Board.leds)`, `mock.writes(Board.leds)`, `mock.output()`, `mock.dropped()`, `mock.now_us()` | what the program did, and when |
+
+`klc test` for bare metal, and with real registers, skips these tests and counts them. Tests:
+tests/klctest/mock_*.kl, tests/fail/mock_*.kl, tests/rt/mock.c (the runtime alone).
+
 ### Hash tables, processes and ASCII (SH0: `use collections;`, `hash`, `process`, `ascii`)
 
 Four libraries for a compiler written in Kl (SELF_HOSTING_PLAN.md, SH0). Each is a module of its

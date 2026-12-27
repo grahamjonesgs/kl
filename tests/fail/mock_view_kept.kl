@@ -1,0 +1,14 @@
+// The program's code runs in `mock.run_for`, so no view of a variable that owns memory is kept over
+// it (SELF_HOSTING_PLAN §166).
+use mock;
+
+var text: String = [];
+
+fn main() {}
+
+test fn a() {
+    let v = text[..];
+    mock.run_for(1 ms);
+    print(v);
+}
+// error: a view of `text`, a top-level variable that owns memory, is in use across this call to `mock.run_for`

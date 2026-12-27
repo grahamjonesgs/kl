@@ -322,6 +322,119 @@ board's Linux and runs each test there. klc on the PC runs tests on the
 PC or the emulator only; to test on the board's Linux, copy the files
 there and run its klc.
 
+## Testing a program that uses the board: `use mock;`
+
+On the PC and the Mac a program's registers are a mock (chapter 17). The
+library `mock` lets a test work it: flip a switch, let time pass, and look at
+what the program did. The time is the mock's own: a second of it takes a few
+milliseconds, and a test gives the same result each time it runs.
+
+```kl test=blinker.kl
+use board;
+use mock;
+
+shared var on = false;
+
+every 250 ms {
+    if Board.switches.sw0 {
+        on = !on;
+        Board.leds = if on { 1 } else { 0 };
+    }
+}
+
+fn main() {
+    loop {
+        wait until Board.switches.sw1;
+        print("hello\n");
+        wait until !Board.switches.sw1;
+    }
+}
+
+test fn blinks_while_sw0_is_up() {
+    mock.start(main);
+    mock.run_for(1 s);
+    assert_eq(mock.writes(Board.leds).len, 0);
+    mock.set(Board.switches.sw0, true);
+    mock.run_for(1 s);
+    assert_eq(mock.writes(Board.leds).len, 4);
+    assert_eq(mock.last(Board.leds), Some(0));
+}
+
+test fn sw1_says_hello() {
+    mock.start(main);
+    mock.after(30 ms, || mock.set(Board.switches.sw1, true));
+    assert(mock.run_until(|| mock.output() == "hello\n", 1 s));
+    assert(mock.now_us() >= 30000 && mock.now_us() < 32000);
+}
+```
+```text output
+ok    blinks_while_sw0_is_up
+ok    sw1_says_hello
+2 passed, 0 failed
+```
+
+| Call | What it does |
+|---|---|
+| `mock.start(main)` | starts the program; a closure will do too: `mock.start(\|\| blink(3))` |
+| `mock.run_for(20 ms)` | lets time pass: the program and its handlers run, then stand still again |
+| `mock.run_until(\|\| Board.leds == 1, 2 s)` | lets time pass until this is true, looking once a millisecond; `false` if it isn't within the time |
+| `mock.set(Board.switches, 5)` | what the program reads from now on; a field too: `Board.switches.sw0` |
+| `mock.after(5 ms, \|\| ...)` | calls the closure when that much time has passed |
+| `mock.type_text("on\n")` | bytes typed into the UART, one every 20 us |
+| `mock.last(Board.leds)` | the last value the program wrote, or `None` |
+| `mock.writes(Board.leds)` | everything it wrote there, each with its `value` and its time, `at_us` |
+| `mock.output()` | what the program printed or sent by the UART |
+| `mock.dropped()` | how many bytes were lost: sent while the transmitter was busy, or typed with 16 waiting |
+| `mock.now_us()` | how much time has passed, in microseconds |
+
+A time is a whole number and `us`, `ms` or `s`, and is written only as a
+call's argument. For one that is worked out, use parentheses: `(i * 10) ms`.
+
+The registers' types are checked as in a program: `mock.set(Board.switches,
+70000)` is an error, and so is setting a register that only the program
+writes.
+
+**`main` runs only if the test starts it.** Handlers run in any case, so a test
+that forgets `mock.start(main)` could find "no light" for the wrong reason;
+klc warns about it. A test needn't start anything: it can call the program's
+functions itself, and is the program then.
+
+After `mock.start` the program runs only inside `run_for` and `run_until`. In
+between it stands still, perhaps in the middle of a function, so the test only
+looks: it can read registers and variables, but can't write a register, wait,
+or change a variable of the program. (Set variables before `mock.start`, in
+statements of the test's own, or of a function that the test calls to start the
+program. klc must see the start, so `mock.start` can't be called by way of a
+function value or a `Drop`.) To look at a register that must be ready first,
+ask before: `if !Uart.status.rx_empty { ... Uart.rx_data ... }`, or look all
+the same with `Uart.rx_data.unchecked()`; `wait Uart.rx_data`, which klc
+suggests, ends the test if there is nothing to read, for the program that waits
+is paused. The closure given to `mock.after` plays the world outside: it can
+use `mock`, print and assert, and change no variable of the program.
+
+Some things to know:
+
+- A register access takes 1 us and a printed byte about 3 us; computing takes
+  no time. A loop with nothing in it, such as `wait until ready()`, takes at least
+  1 us each time round. Any other loop that uses no register and doesn't wait never lets time pass;
+  the test stops it after 3 seconds.
+- Every wait follows this clock: `wait 20 ms`, `wait until`, `wait Uart.rx_data
+  within 1 s`, `os.sleep_ms`.
+- At one moment the `mock.after` closures come first, then the `every` handlers
+  in the order of the program. When `run_for(20 ms)` ends, a handler due at
+  20 ms has run, but `main` hasn't had time to answer it: give it 1 ms more.
+- While the program is in `critical`, neither handlers nor the end of
+  `run_for` stop it; they wait until it is out.
+- The UART holds 16 typed bytes. More are lost if the program doesn't read
+  them, as on the board.
+- `random.hardware()` isn't fixed by the mock: seed the generator.
+- Where the registers are real (`--target klausscpu-none`, or `--mmio` with
+  another value than `mock`), such a test is skipped: `skip  NAME (it uses the
+  mock: PC and Mac only)`.
+- `KL_MMIO_MOCK` (chapter 17) still gives the first values; `mock.set` wins from
+  then on. The access log is written only if `KL_MMIO_LOG` names a file.
+- A program that has its own `mock.kl` keeps it: it hides klc's.
+
 ## In VS Code
 
 "Kl: Run tests" runs `klc test` on the active file, in the terminal panel,

@@ -1,0 +1,42 @@
+// Registers of a device type's values as arguments of `mock`'s functions (SELF_HOSTING_PLAN §166, §167.5).
+use board;
+use mock;
+
+device type Port {
+    reg data   : W u8 @ 0x00 when !status.busy;
+    reg status : R u8 @ 0x10 { busy: bit 0 }
+}
+
+device P0: Port at 0xF0A0_0000;
+device P1: Port at 0xF0A1_0000;
+
+fn main() {}
+
+fn send(p: Port, b: u8) {
+    wait p.data = b;
+}
+
+fn busy_for(p: Port, us: i64) {
+    mock.set(p.status.busy, true);
+    mock.after(us us, || mock.set(p.status.busy, false));
+}
+
+fn sent(p: Port) -> Option<u8> {
+    mock.last(p.data)
+}
+
+test fn each_device_its_own() {
+    mock.set(P1.status.busy, true);
+    busy_for(P0, 300);
+    send(P0, 'a');
+    assert(mock.now_us() >= 300 && mock.now_us() < 310);
+    assert_eq(sent(P0), Some('a'));
+    assert_eq(sent(P1), None);
+    assert_eq(mock.last(P0.data), Some('a'));
+    mock.set(P1.status.busy, false);
+    let ps = [P0, P1];
+    send(ps[1], 'b');
+    assert_eq(mock.writes(ps[1].data).len, 1);
+    assert_eq(mock.writes(P0.data).len, 1);
+    assert_eq(mock.last(P1.data), Some('b'));
+}

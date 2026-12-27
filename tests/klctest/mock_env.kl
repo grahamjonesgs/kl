@@ -1,0 +1,27 @@
+// A test on the mock with KL_MMIO_MOCK=0xf0040008=7,0xf0040008@2=9,uart=6869 (SELF_HOSTING_PLAN
+// §166): its values come first, and `mock.set` wins from then on.
+use board;
+use mock;
+
+shared var seen: [4]u8 = [0, 0, 0, 0];
+shared var n = 0;
+
+every 1 ms {
+    while !Uart.status.rx_empty && n < 4 {
+        seen[n] = Uart.rx_data as u8;
+        n += 1;
+    }
+}
+
+test fn the_script_first() {
+    mock.type_text("!");
+    assert_eq(Board.switches, 7);
+    mock.set(Board.switches, 5);
+    for _ in 0..4 {
+        assert_eq(Board.switches, 5);
+    }
+    mock.run_for(5 ms);
+    assert_eq(critical { n }, 3);
+    assert_eq(critical { seen[0] }, 'h');
+    assert_eq(critical { seen[2] }, '!');
+}

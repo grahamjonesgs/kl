@@ -1,0 +1,12 @@
+// `20ms`: the unit is a word of its own (SELF_HOSTING_PLAN §166).
+use mock;
+
+every 20ms {}
+
+fn main() {}
+
+test fn a() {
+    mock.run_for(20ms);
+}
+// error: a time's unit is a word of its own: `20 ms`
+// error: invalid digit for a base 10 literal

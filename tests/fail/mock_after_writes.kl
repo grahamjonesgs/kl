@@ -1,0 +1,73 @@
+// What `mock.after` calls plays the world outside the program and writes none of its variables,
+// `shared` or not, however it is reached (SELF_HOSTING_PLAN §166).
+use board;
+use mock;
+
+shared var count = 0;
+var text: String = [];
+var direct = 0;
+var by_name = 0;
+var by_value = 0;
+var by_drop = 0;
+var by_dyn = 0;
+var untouched = 0;
+
+struct Guard { n: i64 }
+
+impl Drop for Guard {
+    fn drop(var self) {
+        by_drop += self.n;
+    }
+}
+
+trait Act {
+    fn act(self);
+}
+
+struct Other { n: i64 }
+
+impl Act for Other {
+    fn act(self) {
+        by_dyn = self.n;
+    }
+}
+
+fn named() {
+    by_name += 1;
+}
+
+fn value() {
+    by_value += 1;
+}
+
+// (Not a closure's: the test itself may.)
+fn fine() {
+    untouched += 1;
+}
+
+fn main() {}
+
+test fn a() {
+    fine();
+    mock.after(1 ms, || { critical { count = 1; } });
+    mock.after(1 ms, || append(&text, "x"));
+    mock.after(1 ms, || {
+        direct = Board.switches as i64;
+        print(untouched);
+    });
+    mock.after(1 ms, named);
+    let f = value;
+    mock.after(1 ms, move || f());
+    let g = Guard { n: 1 };
+    mock.after(1 ms, move || print(g.n));
+    let o: box dyn Act = box Other { n: 2 };
+    mock.after(1 ms, move || o.act());
+}
+// error: `mock.after` calls this, so it can't change `count`, a variable of the program
+// error: `mock.after` calls this, so it can't change `text`, a variable of the program
+// error: `mock.after` calls this, so it can't change `direct`, a variable of the program
+// error: `mock.after` calls this, so it can't change `by_name`, a variable of the program
+// error: `mock.after` calls this, so it can't change `by_value`, a variable of the program
+// error: `mock.after` calls this, so it can't change `by_drop`, a variable of the program
+// error: `mock.after` calls this, so it can't change `by_dyn`, a variable of the program
+// error: 7 errors found

@@ -1,0 +1,10 @@
+// A unit is a word only after a whole argument, and only for a `mock.Time` (SELF_HOSTING_PLAN §166).
+fn f(a: i32) {}
+
+fn main() {
+    let ms: i32 = 3;
+    f(ms);
+    f(ms ms);
+}
+// error: expected `)` or `,`, found identifier `ms`
+// error: 1 error found

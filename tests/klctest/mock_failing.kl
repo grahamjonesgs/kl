@@ -1,0 +1,35 @@
+// The library `mock` (SELF_HOSTING_PLAN §166): what stops a test, and where.
+use board;
+use mock;
+
+test fn sets_the_clock() {
+    mock.set(Timer.clock_ms, 5);
+}
+
+test fn negative() {
+    let n = -3;
+    mock.run_for(n ms);
+}
+
+test fn waits_in_the_closure() {
+    mock.after(1 ms, || {
+        let v = wait change Board.switches;
+    });
+    mock.run_for(2 ms);
+}
+
+test fn writes_in_the_closure() {
+    mock.after(1 ms, || Board.leds = 1);
+    mock.run_for(2 ms);
+}
+
+test fn passes_in_critical() {
+    critical {
+        mock.run_for(2 ms);
+    }
+}
+
+test fn polls_for_ever() {
+    mock.set(Board.switches, 2);
+    while !Board.switches.sw0 {}
+}

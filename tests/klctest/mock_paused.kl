@@ -1,0 +1,74 @@
+// A program stopped at every register access in turn, also in a `Drop`, and a
+// handler that waits (SELF_HOSTING_PLAN §166; from the design's review): what a test then reads
+// of its variables is whole. (Run with --checked too.)
+use board;
+use mock;
+
+#[allow(all_zero_drop)]
+struct Lamp { n: u16 }
+
+impl Drop for Lamp {
+    fn drop(var self) {
+        Board.leds = 0;
+        Board.leds = self.n;
+    }
+}
+
+struct Both { name: String, lamp: Lamp }
+
+struct Slot { name: String, lamps: [dyn]Lamp }
+
+var V: [dyn]Both = [];
+var W: Slot = Slot { name: [], lamps: [] };
+
+shared var handled = 0;
+
+every 50 ms {
+    wait until Board.switches != 0;
+    handled += 1;
+}
+
+fn both(n: u16) -> Both {
+    Both { name: format("name of the lamp, long enough for the heap ", n), lamp: Lamp { n: n } }
+}
+
+fn drops() {
+    V.push(both(7));
+    V.push(both(8));
+    V.push(both(9));
+    V[0] = both(5);
+    V = [];
+    V.push(both(3));
+    free(take(&V));
+    var ls: [dyn]Lamp = [];
+    ls.push(Lamp { n: 1 });
+    ls.push(Lamp { n: 2 });
+    W = Slot { name: format("a slot with lamps, on the heap"), lamps: ls };
+    Board.leds = 77;
+    W = Slot { name: format("another slot, without any lamps"), lamps: [] };
+    Board.leds = 78;
+}
+
+test fn stopped_in_drops() {
+    mock.start(drops);
+    var seen = 0;
+    while mock.last(Board.leds) != Some(78) {
+        mock.run_for(1 us);
+        // (What was freed is used again.)
+        let t = format("something else of that size ... ", seen);
+        for i in 0..V.len {
+            assert_eq(V[i].name, format("name of the lamp, long enough for the heap ", V[i].lamp.n));
+        }
+        assert(W.name.len == 0 || W.name[..] == (if W.lamps.len > 0 { "a slot with lamps, on the heap" } else { "another slot, without any lamps" }));
+        seen += t.len;
+        assert(mock.now_us() < 100);
+    }
+}
+
+#[allow(main_not_started)]
+test fn a_handler_waits() {
+    mock.after(60 ms, || mock.set(Board.switches, 1));
+    mock.run_for(120 ms);
+    assert_eq(critical { handled }, 2);
+    assert_eq(mock.now_us(), 120000);
+}

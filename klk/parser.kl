@@ -732,10 +732,12 @@ impl Parser {
                 }
                 attrs = kept;
             }
-            // (A refused place, such as a handler or a `test fn`: its attributes are not
+            // (A refused place, such as a handler, or a `test fn` for other attributes than the
+            // lints' (§166): its attributes are not
             // recorded in `Module.attributed`, so a refused lint attribute silences nothing:
             // L7, the L7 review's NIT 1.)
-            let refused = attrs.len > 0 && !self.at_attr_target();
+            let on_test = self.at_test_fn() && !self.any_attr_not_lint(attrs[..]);
+            let refused = attrs.len > 0 && !self.at_attr_target() && !on_test;
             if refused {
                 let at = self.tree.attrs[attrs[0]].span.to(self.tree.attrs[attrs[attrs.len - 1]].span);
                 // (A lint attribute's own message, L1b; the others' as before, which the stored
@@ -850,6 +852,16 @@ impl Parser {
     fn any_attr_not(self, attrs: []const i64) -> bool {
         for a in attrs {
             if !self.enum_attr(a) {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// Is any of the attributes `attrs` no lint attribute?
+    fn any_attr_not_lint(self, attrs: []const i64) -> bool {
+        for a in attrs {
+            if !self.any_lint_attr([a][..]) {
                 return true;
             }
         }
@@ -4258,7 +4270,7 @@ impl Parser {
                     let waits = self.in_wait;
                     self.no_struct = false;
                     self.in_wait = false;
-                    let r = self.comma_list(Tok.RParen);
+                    let r = self.call_args();
                     self.no_struct = saved;
                     self.in_wait = waits;
                     let args = r?;
@@ -4390,12 +4402,38 @@ impl Parser {
         Ok(self.new_expr(ExprKind.Index(base, lo.unwrap()), at))
     }
 
-    /// Comma-separated expressions up to (not including) `close`; a
-    /// trailing comma is allowed.
-    fn comma_list(var self, close: Tok) -> Result<List, ()> {
+    /// A call's arguments, each an expression or a time, `20 ms` (§166).
+    fn call_args(var self) -> Result<List, ()> {
         var v: [dyn]i64 = [];
-        self.comma_items(close, &v)?;
+        while !self.at(Tok.RParen) {
+            let e = self.expr()?;
+            v.push(if self.at_time_unit() { self.time_arg(e)? } else { e });
+            if !self.eat(Tok.Comma) {
+                break;
+            }
+        }
         Ok(self.list(v[..]))
+    }
+
+    /// Is a time's unit next?
+    fn at_time_unit(self) -> bool {
+        self.at_word(symtab.W_US) || self.at_word(symtab.W_MS) || self.at_word(symtab.W_S)
+    }
+
+    /// The time whose number is `e`; its unit is next. (The checker refuses one that is given for
+    /// anything but a `mock.Time`.)
+    fn time_arg(var self, e: i64) -> Result<i64, ()> {
+        let next = self.peek_at(1);
+        if next != Tok.Comma && next != Tok.RParen {
+            if next == Tok.Plus || next == Tok.Minus || next == Tok.Star {
+                let at = self.span();
+                self.push(Diag.error(at, format("a time's unit ends the argument")).help(format("calculate the number first: `(20 + 5) ms`")));
+                return Err(());
+            }
+            return Ok(e);
+        }
+        let unit = self.ident("a unit")?;
+        Ok(self.new_expr(ExprKind.Time(e, unit), self.expr_span(e).to(unit.span)))
     }
 
     fn comma_items(var self, close: Tok, v: *[dyn]i64) -> Result<(), ()> {
@@ -6628,6 +6666,11 @@ impl Parser {
                     }
                 }
                 append(o, ")");
+            }
+            ExprKind.Time(e, u) => {
+                append(o, "(time ");
+                self.ut_ex(o, e);
+                append(o, " ", self.ut_name(u), ")");
             }
             ExprKind.Try(e) => {
                 append(o, "(? ");

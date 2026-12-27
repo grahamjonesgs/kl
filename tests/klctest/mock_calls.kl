@@ -1,0 +1,135 @@
+// The library `mock` (SELF_HOSTING_PLAN §166): each call, and the clock's order.
+use board;
+use mock;
+use text;
+use uart;
+
+shared var ticks = 0;
+shared var log: [16]u8 = [0; 16];
+shared var n = 0;
+
+fn note(c: u8) {
+    if n < log.len {
+        log[n] = c;
+        n += 1;
+    }
+}
+
+every 10 ms {
+    ticks += 1;
+    if ticks <= 6 {
+        note('A');
+    }
+}
+
+every 15 ms {
+    note('B');
+}
+
+fn logged() -> String {
+    critical {
+        var s: String = [];
+        for i in 0..n {
+            s.push(log[i]);
+        }
+        s
+    }
+}
+
+test fn handlers_run_on_the_clock() {
+    mock.run_for(1 s);
+    assert_eq(critical { ticks }, 100);
+    assert_eq(mock.now_us(), 1000000);
+}
+
+test fn at_one_moment_in_order() {
+    mock.run_for(29999 us);
+    assert_eq(logged(), "ABA");
+    mock.run_for(1 us);
+    assert_eq(logged(), "ABAAB");
+}
+
+test fn a_register_and_a_field() {
+    assert_eq(mock.last(Board.leds), None);
+    mock.set(Board.switches, 0x8001);
+    assert(Board.switches.sw0);
+    mock.set(Board.switches.sw0, false);
+    assert_eq(Board.switches, 0x8000);
+    Board.leds = 5;
+    Rgb.led1.r = 7;
+    Board.leds = 6;
+    assert_eq(mock.last(Board.leds), Some(6));
+    assert_eq(mock.last(Rgb.led1.r), Some(7));
+    let w = mock.writes(Board.leds);
+    assert_eq(w.len, 2);
+    assert_eq(w[0].value, 5);
+    assert(w[0].at_us < w[1].at_us);
+}
+
+fn settle(t: mock.Time) {
+    mock.run_for(t);
+}
+
+test fn changes_to_come() {
+    for i in 0..4 {
+        mock.after((i * 10 + 5) ms, move || mock.set(Board.switches, 1 << i as u16));
+    }
+    for i in 0..4 {
+        settle(10 ms);
+        assert_eq(Board.switches, 1 << i as u16);
+    }
+}
+
+test fn a_closure_gives_the_next() {
+    mock.after(1 ms, || {
+        mock.set(Board.switches, 1);
+        mock.after(1 ms, || mock.set(Board.switches, 2));
+    });
+    wait until Board.switches == 2;
+    assert(mock.now_us() >= 2000 && mock.now_us() < 2010);
+}
+
+test fn a_closure_owns_its_text() {
+    let s = format("hello");
+    mock.after(1 ms, move || mock.type_text(s));
+    var line: [16]u8 = [0; 16];
+    var k = 0;
+    while k < 5 {
+        line[k] = uart.getc();
+        k += 1;
+    }
+    assert_eq(line[0..5] as str, "hello");
+}
+
+test fn every_wait_follows_it() {
+    mock.after(1500 us, || mock.set(Board.switches, 9));
+    let v = wait change Board.switches within 5 ms else { 0 };
+    assert_eq(v, 9);
+    assert(mock.now_us() >= 1500 && mock.now_us() < 1510);
+    let w = wait change Board.switches within 5 ms;
+    assert(w.is_none());
+    assert(mock.now_us() >= 6500 && mock.now_us() < 6520);
+    wait until ticks == 3;
+    assert_eq(mock.now_us(), 30000);
+}
+
+test fn the_serial_line() {
+    print("ab\n");
+    uart.puts("c\n");
+    assert_eq(mock.output(), "ab\nc\r\n");
+    assert_eq(mock.output(), "");
+    Uart.tx_data.unchecked('x');
+    Uart.tx_data.unchecked('y');
+    assert(mock.dropped() >= 1);
+}
+
+test fn too_much_typed() {
+    mock.type_text("0123456789abcdefXY");
+    mock.run_for(1 ms);
+    assert_eq(mock.dropped(), 2);
+    assert_eq(uart.getc(), '0');
+}
+
+test fn a_test_without_the_mock() {
+    assert_eq(Board.switches, 0);
+}

@@ -1,0 +1,46 @@
+// A test that lets time pass with a `main` it never starts (SELF_HOSTING_PLAN §166): "no light"
+// holds for the wrong reason.
+use board;
+use mock;
+
+fn main() {
+    loop {
+        Board.leds = Board.switches;
+    }
+}
+
+test fn no_light() {
+    mock.set(Board.switches, 0);
+    mock.run_for(20 ms);
+    assert_eq(mock.writes(Board.leds).len, 0);
+}
+
+#[allow(main_not_started)]
+test fn meant() {
+    mock.set(Board.switches, 0);
+    mock.type_text("x");
+    mock.run_for(20 ms);
+}
+
+test fn started() {
+    mock.start(main);
+    mock.run_for(20 ms);
+    assert(mock.writes(Board.leds).len > 0);
+}
+
+fn pass() {
+    mock.run_for(1 ms);
+}
+
+test fn in_a_helper() {
+    mock.type_text("x");
+    pass();
+}
+
+test fn calls_main() {
+    mock.after(1 ms, || mock.set(Board.switches, 1));
+    if Board.switches == 5 {
+        main();
+    }
+    mock.run_for(20 ms);
+}
