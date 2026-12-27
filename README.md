@@ -1,6 +1,6 @@
 # Kl
 
-**New to Kl? Start with the [user guide](docs/guide/README.md).** This README is the
+**New to Kl? Start with [Kl in an afternoon](docs/guide/short.md), then the [user guide](docs/guide/README.md).** This README is the
 reference for what is implemented, milestone by milestone.
 
 Kl (a working name) is a small compiled language with Rust-like syntax for

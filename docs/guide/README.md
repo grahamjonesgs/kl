@@ -5,6 +5,9 @@ board, for readers who already program in C, Python or Rust. Every complete
 code block in it is compiled (and run, where that means something) by `cargo
 test`.
 
+In a hurry, new to Rust, or without a board? Read
+[Kl in an afternoon](short.md) first: hardware programs on a PC in one page.
+
 0. [Introduction](00-introduction.md): what Kl is for, a taste of hardware code, how the guide works.
 1. [Getting started](01-getting-started.md): building klc, hello world, `klc build` and `klc run`, targets, the board, klc on the board, editors (chapter 22).
 2. [Values and types](02-values-and-types.md): integers, literals, `bool`, `as`, wrapping arithmetic, `let` and `var`, globals, constants built from constants.

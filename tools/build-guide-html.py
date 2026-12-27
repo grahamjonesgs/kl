@@ -37,6 +37,7 @@ def chapter_files():
 # Appendices after the chapters: (letter, file, title in the sidebar).
 # (Those under docs/guide are part of the guide, their examples tested as a chapter's.)
 EXTRAS = [
+    ("Q", "docs/guide/short.md", "Kl in an afternoon"),
     ("A", "docs/guide/appendix-lifetimes.md", "Lifetimes, rarely needed"),
     ("B", "OPEN_ITEMS.md", "Open items"),
     ("C", "KL_LANGUAGE_PLAN.md", "The design plan"),

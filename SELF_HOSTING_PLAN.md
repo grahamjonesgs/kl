@@ -27191,6 +27191,16 @@ What §166 and §167 needed of the tasks, and the reverse.
   (testrun.kl `find_end`); it said "the test exited before finishing". tests/klctest/tasks_stopped.
 - tests/klctest/mock_tasks (the same in 60 runs), mock_tasks_stopped; tests/fail/mock_start_task; tests/hw/tasks_devices.
 
+## 169. A short guide: "Kl in an afternoon" (2026-12-27)
+
+docs/guide/short.md: hardware first, for someone who can program a little, has never seen Rust, and has a board or
+only a PC. A first program; LEDs and switches; `every`; `shared`, `critical` and the lost-update error; the event
+queue; a debounced press counter on the seven-segment display (switches stand in for buttons, which lib/board.kl
+doesn't name); the four places to run it; then only as much of the language as those need; `klc test`; the editor.
+Lifetimes, trait objects, writing generics and C are left to the full guide. HTML comments mark where hardware
+tests, "ready" rules and tasks go when they exist. Linked from README.md and docs/guide/README.md, and appendix Q
+of tools/build-guide-html.py's page. Its programs are guide programs like any chapter's (tests/guide/mod.rs).
+
 ## 171. Upkeep: messages and test tools (2026-12-27)
 
 A batch of small open items: wording, and tests that depended on the machine. No program is accepted
