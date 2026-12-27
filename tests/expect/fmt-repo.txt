@@ -1418,6 +1418,9 @@ same
 == fmt klk/check_methods.kl
 same
 
+== fmt klk/check_mock.kl
+same
+
 == fmt klk/check_ops.kl
 same
 
@@ -1635,6 +1638,9 @@ same
 same
 
 == fmt klk/merge.kl
+same
+
+== fmt klk/mocktests.kl
 same
 
 == fmt klk/modules.kl
@@ -2316,6 +2322,9 @@ same
 same
 
 == fmt lib/iter.kl
+same
+
+== fmt lib/mock.kl
 same
 
 == fmt lib/num.kl
@@ -6188,6 +6197,49 @@ err| 8 errors found
 == fmt tests/fail/methods_temporaries.kl
 same
 
+== fmt tests/fail/mock_after_writes.kl
+same
+
+== fmt tests/fail/mock_args.kl
+same
+
+== fmt tests/fail/mock_in_program.kl
+same
+
+== fmt tests/fail/mock_start_helper.kl
+same
+
+== fmt tests/fail/mock_start_writes.kl
+same
+
+== fmt tests/fail/mock_time_joined.kl
+status 1
+err| klc fmt: <stdin> has syntax errors; it is left as it is
+err| <stdin>:4:9: error: invalid digit for a base 10 literal
+err| 4 | every 20ms {}
+err|   |         ^
+err|   = help: a time's unit is a word of its own: `20 ms`
+err| <stdin>:9:20: error: invalid digit for a base 10 literal
+err| 9 |     mock.run_for(20ms);
+err|   |                    ^
+err|   = help: a time's unit is a word of its own: `20 ms`
+err| 2 errors found
+
+== fmt tests/fail/mock_time_sum.kl
+status 1
+err| klc fmt: <stdin> has syntax errors; it is left as it is
+err| <stdin>:7:21: error: a time's unit ends the argument
+err| 7 |     mock.run_for(20 ms + 5 ms);
+err|   |                     ^^
+err|   = help: calculate the number first: `(20 + 5) ms`
+err| 1 error found
+
+== fmt tests/fail/mock_time_word.kl
+same
+
+== fmt tests/fail/mock_view_kept.kl
+same
+
 == fmt tests/fail/modules_ambiguous/display.kl
 same
 
@@ -9068,6 +9120,27 @@ same
 == fmt tests/klctest/folders/util.kl
 same
 
+== fmt tests/klctest/mock_calls.kl
+same
+
+== fmt tests/klctest/mock_env.kl
+same
+
+== fmt tests/klctest/mock_failing.kl
+same
+
+== fmt tests/klctest/mock_not_started.kl
+same
+
+== fmt tests/klctest/mock_paused.kl
+same
+
+== fmt tests/klctest/mock_start.kl
+same
+
+== fmt tests/klctest/mock_stopped.kl
+same
+
 == fmt tests/klctest/modules/main.kl
 same
 
@@ -9495,6 +9568,9 @@ same
 same
 
 == fmt tests/lsp/methods/main.kl
+same
+
+== fmt tests/lsp/mock/main.kl
 same
 
 == fmt tests/lsp/mods/faulty.kl

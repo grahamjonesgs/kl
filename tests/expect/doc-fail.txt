@@ -6883,6 +6883,75 @@ tree| frag.html file 644 n1 1ff22ded3960e9bf
 tree| prog dir 755
 tree| prog/methods_temporaries.kl file 644 n1 c780892b2d4e8730
 
+== doc tests/fail/mock_after_writes.kl --fragment
+status 0
+tree| frag.html file 644 n1 f5acd9f8fe0f609d
+tree| prog dir 755
+tree| prog/mock_after_writes.kl file 644 n1 cb080c7f2de30ba1
+
+== doc tests/fail/mock_args.kl --fragment
+status 0
+tree| frag.html file 644 n1 9b96d258a8a5746a
+tree| prog dir 755
+tree| prog/mock_args.kl file 644 n1 d0183f032780fa60
+
+== doc tests/fail/mock_in_program.kl --fragment
+status 0
+tree| frag.html file 644 n1 0eab78de9ee4295e
+tree| prog dir 755
+tree| prog/mock_in_program.kl file 644 n1 01c89c3781125c20
+
+== doc tests/fail/mock_start_helper.kl --fragment
+status 0
+tree| frag.html file 644 n1 1d60b04dc90efdf0
+tree| prog dir 755
+tree| prog/mock_start_helper.kl file 644 n1 71ec2f49d27ab5b9
+
+== doc tests/fail/mock_start_writes.kl --fragment
+status 0
+tree| frag.html file 644 n1 a04a50c561ecb43e
+tree| prog dir 755
+tree| prog/mock_start_writes.kl file 644 n1 30de72b1df561fdd
+
+== doc tests/fail/mock_time_joined.kl --fragment
+status 1
+err| prog/mock_time_joined.kl:4:9: error: invalid digit for a base 10 literal
+err| 4 | every 20ms {}
+err|   |         ^
+err|   = help: a time's unit is a word of its own: `20 ms`
+err| prog/mock_time_joined.kl:4:12: error: expected a unit, `ms` or `s` (`every 100 ms { ... }`), found `{`
+err| 4 | every 20ms {}
+err|   |            ^
+err| prog/mock_time_joined.kl:9:20: error: invalid digit for a base 10 literal
+err| 9 |     mock.run_for(20ms);
+err|   |                    ^
+err|   = help: a time's unit is a word of its own: `20 ms`
+err| 3 errors found
+tree| prog dir 755
+tree| prog/mock_time_joined.kl file 644 n1 97e48d04d0014283
+
+== doc tests/fail/mock_time_sum.kl --fragment
+status 1
+err| prog/mock_time_sum.kl:7:21: error: a time's unit ends the argument
+err| 7 |     mock.run_for(20 ms + 5 ms);
+err|   |                     ^^
+err|   = help: calculate the number first: `(20 + 5) ms`
+err| 1 error found
+tree| prog dir 755
+tree| prog/mock_time_sum.kl file 644 n1 f5042539396b1000
+
+== doc tests/fail/mock_time_word.kl --fragment
+status 0
+tree| frag.html file 644 n1 ea76cbeada8e4a46
+tree| prog dir 755
+tree| prog/mock_time_word.kl file 644 n1 e6df58b9d4705af0
+
+== doc tests/fail/mock_view_kept.kl --fragment
+status 0
+tree| frag.html file 644 n1 ccaab09cd8da0ed5
+tree| prog dir 755
+tree| prog/mock_view_kept.kl file 644 n1 959e7e0031c10d39
+
 == doc tests/fail/modules_ambiguous/main.kl --fragment
 status 1
 err| prog/main.kl:3:5: error: `use display;` is ambiguous: there is a file `prog/display.kl`, and klc has a built-in library `display`

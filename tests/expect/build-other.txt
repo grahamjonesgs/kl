@@ -1729,6 +1729,12 @@ err| 778 |         p = p * *x;
 err|     |                 ^^
 err| 14 errors found
 
+== build lib/mock.kl test x86_64-linux --checked
+status 0
+
+== build lib/mock.kl test x86_64-linux -g
+status 0
+
 == build lib/num.kl test x86_64-linux --checked
 status 0
 
@@ -2665,6 +2671,86 @@ status 1
 err| klc: {tmp}/catch-clang.sh failed (exit status: 1)
 ir 7599461b2d7bd2eb
 
+== build tests/klctest/mock_calls.kl test x86_64-linux --checked
+status 1
+err| klc: {tmp}/catch-clang.sh failed (exit status: 1)
+ir 9581fc3fd6436ed7
+
+== build tests/klctest/mock_calls.kl test x86_64-linux -g
+status 1
+err| klc: {tmp}/catch-clang.sh failed (exit status: 1)
+ir b8f733799b65ea81
+
+== build tests/klctest/mock_env.kl test x86_64-linux --checked
+status 1
+err| klc: {tmp}/catch-clang.sh failed (exit status: 1)
+ir dbb179bc6c81f2fb
+
+== build tests/klctest/mock_env.kl test x86_64-linux -g
+status 1
+err| klc: {tmp}/catch-clang.sh failed (exit status: 1)
+ir 2d75942f3690974e
+
+== build tests/klctest/mock_failing.kl test x86_64-linux --checked
+status 1
+err| klc: {tmp}/catch-clang.sh failed (exit status: 1)
+ir 21138b0df1bfb30d
+
+== build tests/klctest/mock_failing.kl test x86_64-linux -g
+status 1
+err| klc: {tmp}/catch-clang.sh failed (exit status: 1)
+ir 394d04ea3daaf982
+
+== build tests/klctest/mock_not_started.kl test x86_64-linux --checked
+status 1
+err| mock_not_started.kl:14:5: warning: `main` isn't running in this test: nothing is
+err| 14 |     mock.run_for(20 ms);
+err|    |     ^^^^^^^^^^^^^^^^^^^
+err|   = note: if that is meant, write `#[allow(main_not_started)]` before the test
+err|   = help: start it at the test's beginning, or when all is set up: `mock.start(main);`
+err| klc: {tmp}/catch-clang.sh failed (exit status: 1)
+ir 2f23f406671ad5f8
+
+== build tests/klctest/mock_not_started.kl test x86_64-linux -g
+status 1
+err| mock_not_started.kl:14:5: warning: `main` isn't running in this test: nothing is
+err| 14 |     mock.run_for(20 ms);
+err|    |     ^^^^^^^^^^^^^^^^^^^
+err|   = note: if that is meant, write `#[allow(main_not_started)]` before the test
+err|   = help: start it at the test's beginning, or when all is set up: `mock.start(main);`
+err| klc: {tmp}/catch-clang.sh failed (exit status: 1)
+ir a4cfa3bcffcca4ce
+
+== build tests/klctest/mock_paused.kl test x86_64-linux --checked
+status 1
+err| klc: {tmp}/catch-clang.sh failed (exit status: 1)
+ir 4b1b298689d857a5
+
+== build tests/klctest/mock_paused.kl test x86_64-linux -g
+status 1
+err| klc: {tmp}/catch-clang.sh failed (exit status: 1)
+ir 5af9018344aca203
+
+== build tests/klctest/mock_start.kl test x86_64-linux --checked
+status 1
+err| klc: {tmp}/catch-clang.sh failed (exit status: 1)
+ir ed84d92aef57e68c
+
+== build tests/klctest/mock_start.kl test x86_64-linux -g
+status 1
+err| klc: {tmp}/catch-clang.sh failed (exit status: 1)
+ir b14430c2c2a326b8
+
+== build tests/klctest/mock_stopped.kl test x86_64-linux --checked
+status 1
+err| klc: {tmp}/catch-clang.sh failed (exit status: 1)
+ir 3fff7a600b945afb
+
+== build tests/klctest/mock_stopped.kl test x86_64-linux -g
+status 1
+err| klc: {tmp}/catch-clang.sh failed (exit status: 1)
+ir 21e7ed07e33e1c70
+
 == build tests/klctest/modules/main.kl test x86_64-linux --checked
 status 1
 err| klc: {tmp}/catch-clang.sh failed (exit status: 1)
@@ -3237,6 +3323,18 @@ ir 066e9b46565bbc35
 == build tests/lsp/methods/main.kl x86_64-linux
 status 0
 ir f934559d8da9e959
+
+== build tests/lsp/mock/main.kl klausscpu-linux
+status 0
+ir aa169ad1dba58501
+
+== build tests/lsp/mock/main.kl klausscpu-none
+status 0
+ir 5be53d39b920fdef
+
+== build tests/lsp/mock/main.kl x86_64-linux
+status 0
+ir 205e7856a19bb893
 
 == build tests/lsp/mods/main.kl klausscpu-linux
 status 0

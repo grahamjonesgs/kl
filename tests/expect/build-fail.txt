@@ -19951,6 +19951,255 @@ err|   = note: the explicit call would take `&` of a temporary value, which is r
 err|   = help: store it in a variable first, or call the method in each branch
 err| 3 errors found
 
+== build tests/fail/mock_after_writes.kl
+status 1
+err| tests/fail/mock_after_writes.kl:19:9: error: `mock.after` calls this, so it can't change `by_drop`, a variable of the program
+err| 19 |         by_drop += self.n;
+err|    |         ^^^^^^^
+err|   = note: it plays the world outside the program, and may run in the middle of anything the program does
+err|   = help: change what the program reads (`mock.set`, `mock.type_text`), or set `by_drop` in the test itself
+err| tests/fail/mock_after_writes.kl:31:9: error: `mock.after` calls this, so it can't change `by_dyn`, a variable of the program
+err| 31 |         by_dyn = self.n;
+err|    |         ^^^^^^
+err| tests/fail/mock_after_writes.kl:64:30: note: `Other.act` is called from the closure here
+err| 64 |     mock.after(1 ms, move || o.act());
+err|    |                              ^^^^^^^
+err|   = note: it plays the world outside the program, and may run in the middle of anything the program does
+err|   = help: change what the program reads (`mock.set`, `mock.type_text`), or set `by_dyn` in the test itself
+err| tests/fail/mock_after_writes.kl:36:5: error: `mock.after` calls this, so it can't change `by_name`, a variable of the program
+err| 36 |     by_name += 1;
+err|    |     ^^^^^^^
+err|   = note: it plays the world outside the program, and may run in the middle of anything the program does
+err|   = help: change what the program reads (`mock.set`, `mock.type_text`), or set `by_name` in the test itself
+err| tests/fail/mock_after_writes.kl:40:5: error: `mock.after` calls this, so it can't change `by_value`, a variable of the program
+err| 40 |     by_value += 1;
+err|    |     ^^^^^^^^
+err|   = note: it plays the world outside the program, and may run in the middle of anything the program does
+err|   = help: change what the program reads (`mock.set`, `mock.type_text`), or set `by_value` in the test itself
+err| tests/fail/mock_after_writes.kl:52:38: error: `mock.after` calls this, so it can't change `count`, a variable of the program
+err| 52 |     mock.after(1 ms, || { critical { count = 1; } });
+err|    |                                      ^^^^^
+err|   = note: it plays the world outside the program, and may run in the middle of anything the program does
+err|   = help: change what the program reads (`mock.set`, `mock.type_text`), or set `count` in the test itself
+err| tests/fail/mock_after_writes.kl:53:33: error: `mock.after` calls this, so it can't change `text`, a variable of the program
+err| 53 |     mock.after(1 ms, || append(&text, "x"));
+err|    |                                 ^^^^
+err|   = note: it plays the world outside the program, and may run in the middle of anything the program does
+err|   = help: change what the program reads (`mock.set`, `mock.type_text`), or set `text` in the test itself
+err| tests/fail/mock_after_writes.kl:55:9: error: `mock.after` calls this, so it can't change `direct`, a variable of the program
+err| 55 |         direct = Board.switches as i64;
+err|    |         ^^^^^^
+err|   = note: it plays the world outside the program, and may run in the middle of anything the program does
+err|   = help: change what the program reads (`mock.set`, `mock.type_text`), or set `direct` in the test itself
+err| 7 errors found
+
+== build tests/fail/mock_args.kl
+status 1
+err| tests/fail/mock_args.kl:7:30: error: literal 70000 is out of range for u16 (0..=65535)
+err| 7 |     mock.set(Board.switches, 70000);
+err|   |                              ^^^^^
+err| tests/fail/mock_args.kl:8:14: error: `Uart.tx_data` is write-only: the program can't read it, so there is nothing to set
+err| 8 |     mock.set(Uart.tx_data, 1);
+err|   |              ^^^^^^^^^^^^
+err|   = help: `mock.last` gives what the program wrote to it
+err| tests/fail/mock_args.kl:9:15: error: `Board.switches` is read-only: the program can't write it
+err| 9 |     mock.last(Board.switches);
+err|   |               ^^^^^^^^^^^^^^
+err| tests/fail/mock_args.kl:10:14: error: `mock.set` takes a register, or a field of one
+err| 10 |     mock.set(s, 1);
+err|    |              ^
+err|   = help: name it: `mock.set(Board.switches, ...)`
+err| tests/fail/mock_args.kl:11:18: error: mismatched types: expected mock.Time, found i64
+err| 11 |     mock.run_for(20);
+err|    |                  ^^
+err|   = help: give the time a unit, `us`, `ms` or `s`: `20 ms`
+err| tests/fail/mock_args.kl:12:16: error: mismatched types: expected mock.Time, found i64
+err| 12 |     mock.after(s, || {});
+err|    |                ^
+err|   = help: give the time a unit, `us`, `ms` or `s`: `s ms`
+err| tests/fail/mock_args.kl:13:34: error: 3 is too wide for the 1-bit field `Board.switches.sw0` (it takes 0, 1, false or true)
+err| 13 |     mock.set(Board.switches.sw0, 3);
+err|    |                                  ^
+err| tests/fail/mock_args.kl:14:20: error: device `Board` has no register `swtches`
+err| 14 |     mock.set(Board.swtches, 3);
+err|    |                    ^^^^^^^
+err|   = note: its registers are: leds, switches
+err|   = help: did you mean `switches`?
+err| tests/fail/mock_args.kl:15:5: error: `mock.set` takes 2 arguments but 1 was given
+err| 15 |     mock.set(Board.switches);
+err|    |     ^^^^^^^^^^^^^^^^^^^^^^^^
+err| lib/mock.kl:125:8: note: the function is declared here
+err| 125 | pub fn set<T: Copy>(r: Reads<T>, v: T) {
+err|     |        ^^^
+err| tests/fail/mock_args.kl:16:18: error: a time must be an integer, found bool
+err| 16 |     mock.run_for(true ms);
+err|    |                  ^^^^
+err| tests/fail/mock_args.kl:17:30: error: mismatched types: expected u16, found bool
+err| 17 |     mock.set(Board.switches, true);
+err|    |                              ^^^^
+err| 11 errors found
+
+== build tests/fail/mock_in_program.kl
+status 1
+err| tests/fail/mock_in_program.kl:6:5: error: `mock.set` is for tests, and the main program may call it here
+err| 6 |     mock.set(Board.switches, 1);
+err|   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+err| tests/fail/mock_in_program.kl:14:5: note: `blink` is called from the main program here
+err| 14 |     blink();
+err|    |     ^^^^^^^
+err|   = help: the library `mock` has no clock and no registers outside a `test fn`: move the call into one
+err| tests/fail/mock_in_program.kl:10:5: error: `mock.run_for` is for tests, and the `every` handler may call it here
+err| 10 |     mock.run_for(1 ms);
+err|    |     ^^^^^^^^^^^^^^^^^^
+err|   = help: the library `mock` has no clock and no registers outside a `test fn`: move the call into one
+err| 2 errors found
+
+== build tests/fail/mock_start_helper.kl
+status 1
+err| tests/fail/mock_start_helper.kl:17:5: error: this may change `n`, a variable of the program, after `mock.start`
+err| 17 |     n = 1;
+err|    |     ^
+err| tests/fail/mock_start_helper.kl:23:5: note: `boot` is called from `a` here
+err| 23 |     boot();
+err|    |     ^^^^^^
+err|   = note: a started program may be stopped in the middle of anything, and nothing but its handlers may change its variables under it
+err|   = help: set `n` before `mock.start`, in a statement of the test's own; a `defer`, a closure or a `Drop` counts as after it
+err| tests/fail/mock_start_helper.kl:30:9: error: this may change `k`, a variable of the program, after `mock.start`
+err| 30 |         k = i;
+err|    |         ^
+err|   = note: a started program may be stopped in the middle of anything, and nothing but its handlers may change its variables under it
+err|   = help: set `k` before `mock.start`, in a statement of the test's own; a `defer`, a closure or a `Drop` counts as after it
+err| 2 errors found
+
+== build tests/fail/mock_start_writes.kl
+status 1
+err| tests/fail/mock_start_writes.kl:28:9: error: this may change `by_drop`, a variable of the program, after `mock.start`
+err| 28 |         by_drop += self.n;
+err|    |         ^^^^^^^
+err| tests/fail/mock_start_writes.kl:66:9: note: `Guard.drop` runs when `g` is dropped, in `a`
+err| 66 |     let g = Guard { n: 1 };
+err|    |         ^
+err|   = note: a started program may be stopped in the middle of anything, and nothing but its handlers may change its variables under it
+err|   = help: set `by_drop` before `mock.start`, in a statement of the test's own; a `defer`, a closure or a `Drop` counts as after it
+err| tests/fail/mock_start_writes.kl:46:5: error: this may change `by_helper`, a variable of the program, after `mock.start`
+err| 46 |     by_helper = 1;
+err|    |     ^^^^^^^^^
+err| tests/fail/mock_start_writes.kl:78:5: note: `helper` is called from `a` here
+err| 78 |     helper();
+err|    |     ^^^^^^^^
+err|   = note: a started program may be stopped in the middle of anything, and nothing but its handlers may change its variables under it
+err|   = help: set `by_helper` before `mock.start`, in a statement of the test's own; a `defer`, a closure or a `Drop` counts as after it
+err| tests/fail/mock_start_writes.kl:50:5: error: this may change `by_name`, a variable of the program, after `mock.start`
+err| 50 |     by_name = 1;
+err|    |     ^^^^^^^
+err| tests/fail/mock_start_writes.kl:71:13: note: `named` may be called from `a` here
+err| 71 |     let f = named;
+err|    |             ^^^^^
+err|   = note: a started program may be stopped in the middle of anything, and nothing but its handlers may change its variables under it
+err|   = help: set `by_name` before `mock.start`, in a statement of the test's own; a `defer`, a closure or a `Drop` counts as after it
+err| tests/fail/mock_start_writes.kl:65:11: error: this may change `by_defer`, a variable of the program, after `mock.start`
+err| 65 |     defer by_defer = 1;
+err|    |           ^^^^^^^^
+err|   = note: a started program may be stopped in the middle of anything, and nothing but its handlers may change its variables under it
+err|   = help: set `by_defer` before `mock.start`, in a statement of the test's own; a `defer`, a closure or a `Drop` counts as after it
+err| tests/fail/mock_start_writes.kl:67:20: error: this may change `by_closure`, a variable of the program, after `mock.start`
+err| 67 |     let set = || { by_closure += 1; };
+err|    |                    ^^^^^^^^^^
+err| tests/fail/mock_start_writes.kl:77:5: note: `{closure@mock_start_writes.kl:67:15}` is called from `a` here
+err| 77 |     set();
+err|    |     ^^^^^
+err|   = note: a started program may be stopped in the middle of anything, and nothing but its handlers may change its variables under it
+err|   = help: set `by_closure` before `mock.start`, in a statement of the test's own; a `defer`, a closure or a `Drop` counts as after it
+err| tests/fail/mock_start_writes.kl:68:17: error: this may change `by_view`, a variable of the program, after `mock.start`
+err| 68 |     let view = &by_view;
+err|    |                 ^^^^^^^
+err|   = note: a started program may be stopped in the middle of anything, and nothing but its handlers may change its variables under it
+err|   = help: set `by_view` before `mock.start`, in a statement of the test's own; a `defer`, a closure or a `Drop` counts as after it
+err| tests/fail/mock_start_writes.kl:70:14: error: this may change `by_view2`, a variable of the program, after `mock.start`
+err| 70 |     other = &by_view2;
+err|    |              ^^^^^^^^
+err|   = note: a started program may be stopped in the middle of anything, and nothing but its handlers may change its variables under it
+err|   = help: set `by_view2` before `mock.start`, in a statement of the test's own; a `defer`, a closure or a `Drop` counts as after it
+err| tests/fail/mock_start_writes.kl:79:16: error: this may change `ready`, a variable of the program, after `mock.start`
+err| 79 |     critical { ready = true; }
+err|    |                ^^^^^
+err|   = note: a started program may be stopped in the middle of anything, and nothing but its handlers may change its variables under it
+err|   = help: set `ready` before `mock.start`, in a statement of the test's own; a `defer`, a closure or a `Drop` counts as after it
+err| tests/fail/mock_start_writes.kl:80:5: error: this may change `text`, a variable of the program, after `mock.start`
+err| 80 |     text = format("after");
+err|    |     ^^^^
+err|   = note: a started program may be stopped in the middle of anything, and nothing but its handlers may change its variables under it
+err|   = help: set `text` before `mock.start`, in a statement of the test's own; a `defer`, a closure or a `Drop` counts as after it
+err| tests/fail/mock_start_writes.kl:81:5: error: this may change `shape`, a variable of the program, after `mock.start`
+err| 81 |     shape = Shape.Line(3);
+err|    |     ^^^^^
+err|   = note: a started program may be stopped in the middle of anything, and nothing but its handlers may change its variables under it
+err|   = help: set `shape` before `mock.start`, in a statement of the test's own; a `defer`, a closure or a `Drop` counts as after it
+err| tests/fail/mock_start_writes.kl:82:5: error: this may change `list`, a variable of the program, after `mock.start`
+err| 82 |     list.push(1);
+err|    |     ^^^^
+err|   = note: a started program may be stopped in the middle of anything, and nothing but its handlers may change its variables under it
+err|   = help: set `list` before `mock.start`, in a statement of the test's own; a `defer`, a closure or a `Drop` counts as after it
+err| tests/fail/mock_start_writes.kl:84:25: error: this may change `count`, a variable of the program, after `mock.start`
+err| 84 |     mock.run_until(|| { count += 1; only_tests += 1; true }, 1 ms);
+err|    |                         ^^^^^
+err| lib/mock.kl:245:12: note: `{closure@mock_start_writes.kl:84:20}` is called from `mock.run_until<{closure@mock_start_writes.kl:84:20}>` here
+err| 245 |         if is_so() {
+err|     |            ^^^^^^^
+err| tests/fail/mock_start_writes.kl:84:5: note: `mock.run_until<{closure@mock_start_writes.kl:84:20}>` is called from `a` here
+err| 84 |     mock.run_until(|| { count += 1; only_tests += 1; true }, 1 ms);
+err|    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+err|   = note: a started program may be stopped in the middle of anything, and nothing but its handlers may change its variables under it
+err|   = help: set `count` before `mock.start`, in a statement of the test's own; a `defer`, a closure or a `Drop` counts as after it
+err| 12 errors found
+
+== build tests/fail/mock_time_joined.kl
+status 1
+err| tests/fail/mock_time_joined.kl:4:9: error: invalid digit for a base 10 literal
+err| 4 | every 20ms {}
+err|   |         ^
+err|   = help: a time's unit is a word of its own: `20 ms`
+err| tests/fail/mock_time_joined.kl:4:12: error: expected a unit, `ms` or `s` (`every 100 ms { ... }`), found `{`
+err| 4 | every 20ms {}
+err|   |            ^
+err| tests/fail/mock_time_joined.kl:9:18: error: mismatched types: expected mock.Time, found i64
+err| 9 |     mock.run_for(20ms);
+err|   |                  ^^^^
+err| tests/fail/mock_time_joined.kl:9:20: error: invalid digit for a base 10 literal
+err| 9 |     mock.run_for(20ms);
+err|   |                    ^
+err|   = help: a time's unit is a word of its own: `20 ms`
+err| 4 errors found
+
+== build tests/fail/mock_time_sum.kl
+status 1
+err| tests/fail/mock_time_sum.kl:7:21: error: a time's unit ends the argument
+err| 7 |     mock.run_for(20 ms + 5 ms);
+err|   |                     ^^
+err|   = help: calculate the number first: `(20 + 5) ms`
+err| 1 error found
+
+== build tests/fail/mock_time_word.kl
+status 1
+err| tests/fail/mock_time_word.kl:7:10: error: expected `)` or `,`, found identifier `ms`
+err| 7 |     f(ms ms);
+err|   |          ^^
+err| 1 error found
+
+== build tests/fail/mock_view_kept.kl
+status 1
+err| tests/fail/mock_view_kept.kl:11:5: error: a view of `text`, a top-level variable that owns memory, is in use across this call to `mock.run_for`
+err| 11 |     mock.run_for(1 ms);
+err|    |     ^^^^^^^^^^^^^^^^^^
+err| tests/fail/mock_view_kept.kl:10:13: note: the view is taken here
+err| 10 |     let v = text[..];
+err|    |             ^^^^^^^^
+err| tests/fail/mock_view_kept.kl:12:11: note: and used here, after the call
+err| 12 |     print(v);
+err|    |           ^
+err|   = note: a function can free or grow what a top-level variable owns (it can use `text` too), which would leave the view pointing at freed memory; pass the function its own owner or a copy, use an index, or take the view after the call
+err| 1 error found
+
 == build tests/fail/modules_ambiguous/main.kl
 status 1
 err| tests/fail/modules_ambiguous/main.kl:3:5: error: `use display;` is ambiguous: there is a file `tests/fail/modules_ambiguous/display.kl`, and klc has a built-in library `display`

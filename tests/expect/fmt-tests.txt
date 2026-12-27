@@ -1673,6 +1673,14 @@ out| fn main() {
 out|     let v = 'a: { break 'a 1; };
 out| }
 
+== fmt tests/fmt/mock_time.kl
+status 0
+out| use mock;
+out| test fn a() {
+out|     mock.run_for(20 ms); mock.after(1 s, || {}); mock.run_for((3 + 4) us);
+out|     mock.after(100000000000000000 ms, || { mock.type_text("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"); mock.type_text("x"); });
+out| }
+
 == fmt tests/fmt/private_fields.kl
 status 0
 out| pub struct A { pub x: i64, y: i64, pub
