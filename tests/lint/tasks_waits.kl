@@ -1,0 +1,137 @@
+// lint-args: --target x86_64-linux
+// klc's own warnings on tasks (TK3): `task_never_waits`, `run_never_returns` and `wait_in_print`, and what
+// they leave alone.
+use board;
+use os;
+
+shared var ticks: i64 = 0;
+shared queue q: [4]i64;
+var stop = false;
+var n: i64 = 0;
+
+every 10 ms {
+    ticks += 1;
+    q.push(ticks);
+}
+
+fn work() {
+    n += 1;
+}
+
+fn pause() {
+    wait 1 ms;
+}
+
+fn next() -> i64 {
+    wait q
+}
+
+fn spin() {
+    loop { // lint: task_never_waits
+        work();
+    }
+}
+
+task forever {
+    loop {
+        pause();
+        work();
+    }
+}
+
+task spins {
+    if stop {
+        spin();
+    }
+}
+
+task quits {
+    // (Only the program's end ends it.)
+    loop { // lint: task_never_waits
+        work();
+        if n > 1000 {
+            os.exit(0);
+        }
+    }
+}
+
+task ends {
+    // Each of these ends by itself, or is over soon, for all klc knows.
+    var i = 0;
+    while i < 10 {
+        i += 1;
+    }
+    loop {
+        i += 1;
+        if i > 20 {
+            break;
+        }
+    }
+    'out: loop {
+        loop {
+            i += 1;
+            if i > 30 {
+                break 'out;
+            }
+        }
+    }
+    let f = pause;
+    loop {
+        // (What a function value runs isn't known.)
+        f();
+        if stop {
+            return;
+        }
+    }
+}
+
+task polls {
+    while Board.switches == 0 {} // lint: task_never_waits
+    while (critical { ticks }) < 100 { // lint: task_never_waits
+        work();
+    }
+    while !stop {} // lint: task_never_waits
+    while Board.switches == 0 {
+        wait 1 ms;
+    }
+    // Bounded by its own count.
+    var tries = 0;
+    while Board.switches == 0 && tries < 100 {
+        tries += 1;
+    }
+}
+
+#[allow(task_never_waits)]
+task allowed {
+    loop {
+        work();
+    }
+}
+
+task prints {
+    print(next(), " first\n");
+    print("got ", next(), "\n"); // lint: wait_in_print
+    let v = next();
+    print("got ", v, "\n");
+}
+
+fn main() {
+    if stop {
+        defer work(); // lint: run_never_returns
+        run forever;
+        loop {}
+    }
+    if ticks_now() > 1000 {
+        run ends, polls;
+        work();
+    }
+    run;
+    loop { // lint: run_never_returns
+        work();
+        wait 1 ms;
+    }
+}
+
+fn ticks_now() -> i64 {
+    critical { ticks }
+}

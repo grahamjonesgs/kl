@@ -27135,4 +27135,30 @@ the lints and lost updates, TK4 the board's Linux and the Mac.
 - `--checked`: `kl_stack_lo` is each task's own while it runs, so a view of a dead frame is told in a task too.
 - **A turn** (give way, a round's share, come back) is 174 instructions on KlaussCPU, and about 40 ns on this x86_64.
 - `dead_code` says of a task no `run` names that it is never started. klc doc, the language server and both grammars know both words.
-- **Not here**: lost updates across a wait, a loop that never waits (TK3). **Not tested**: the board, macOS.
+- **Not tested**: the board, macOS.
+
+### 168.3 TK3: what people get wrong
+
+klk/taskrules.kl, a part of contexts.kl, after races.kl's rules and with its facts; only in a program with tasks.
+
+- **`lost_update`**, a warning: `x = e` where `e` reads `x` for its value or for what chooses it, and then a wait comes (in the order `e` is worked
+  out; the ways of an `if` or `match` apart; a read in a statement of a block in `e` doesn't count), and another task writes the
+  same place. The two must be in one `run` (`started_together`): a `run` returns when its tasks have ended, and a task can't start others.
+  Fields must agree, and the other task's element be the same number: a local's number and value are a task's own. `x += f()` reads after the wait and
+  is right. Not seen, and said in the guide: several statements, `a[i]`, a `[dyn]`'s elements, a pointer, a method's `self`, a read in a
+  called function. `self.x = self.x + f()` was left out: klc can't tell that two `self`s are one variable.
+  tests/lint/lost_updates, tests/run/tasks_no_lost_update and tasks_tests_alone.
+  *Not an error*, as it was at first: a program that keeps the other task out itself (`wait until !busy; busy = true; x = x + f(); busy = false;`), or
+  in which one waits for a flag that the other sets last, is right and looks the same.
+- **`task_never_waits`**, a warning, with two tasks or more, in what a task surely runs, not in klc's libraries: an endless loop
+  (no `return`, no way out by a label) with no wait in it or in what it may call; a `while` whose condition reads a register or a `shared` variable,
+  or with an empty body any variable. Left alone: other loops, a loop with a function value called in it, a condition with a
+  local of the function's where the loop does something (it counts, mostly). False alarms that remain: a loop left by `os.exit`, a poll that is known to be
+  short. Only tasks that one `run` starts together with another are judged.
+- **`run_never_returns`**, a warning: the code after a `run` of a task that never ends (an empty `loop {}` aside), and such a `run` that a test
+  surely comes to, and a `defer` before it in the same block. Not seen: code after `if c { run a; }`, and after a call of a function that starts such a task.
+- **`tasks_not_run`**, a warning: tasks, and no `run` in the program. Silent if the only `run` is in a function nobody calls (`dead_code` names that one).
+- **`wait_in_print`**, a warning: a later part of a `print` waits, in a task's code.
+- All five are klc's own (lintnames.kl 36 to 40), silenced by `#[allow]` on the task or function. tests/lint/tasks_waits,
+  tasks_not_run, tasks_test_run.
+- **Open**: with the mock clock (stream HT) the test's message should name `mock.start`.

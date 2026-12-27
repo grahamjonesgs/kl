@@ -930,6 +930,9 @@ fn races(p: *hir.Program, h: *const Hir, info: []const HInfo, out: *Diags) {
         }
     }
     hung(p, info, fs, all, hreach[..], roots[..], extern_[..], out);
+    if p.tasks {
+        task_rules(p, h, fs, all, exports[..], extern_[..], out);
+    }
     for r in found.iter() {
         let u = &fs[r.f].uses[r.u];
         let b = by[u.id];

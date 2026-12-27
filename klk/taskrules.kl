@@ -1,0 +1,699 @@
+part of contexts;
+
+// taskrules: what people get wrong in a program with tasks (TK3, SELF_HOSTING_PLAN §168.3), judged on
+// the instances after races.kl's rules, with its facts of each function:
+//
+// - `lost_update`: `x = x + f()` where `f` waits and another task that the same `run` starts writes `x`. (A
+//   warning: a program may keep the other task out in its own way, `wait until !busy;`, and be right.);
+// - `task_never_waits`: a loop in a task's code that never ends and never waits, or one that polls a
+//   register or variable without a wait: no other task runs;
+// - `run_never_returns`: code after a `run` of a task that never ends, and such a `run` in a test;
+// - `wait_in_print`: a wait in a later part of a `print`, whose first parts are out already.
+//
+// A function *surely may wait* (`Waits.called`) if a wait is in it or in what it calls; it *may*
+// (`Waits.any`) also if it names such a function as a value, or calls something klc doesn't know. `lost_update` and
+// `wait_in_print` ask the first, `task_never_waits` the second: neither says what isn't so.
+
+struct Waits {
+    called: [dyn]bool,
+    any: [dyn]bool,
+}
+
+fn is_wait(k: ExprKind) -> bool {
+    match k {
+        ExprKind.WaitShared(_) | ExprKind.WaitPoll(_) | ExprKind.WaitTime(_, _) | ExprKind.RegWait(_) | ExprKind.Run(_) => true,
+        _ => false,
+    }
+}
+
+fn waits_of(p: *const hir.Program, h: *const Hir, facts: []const RaceFacts, exports: []const i64, extern_: []const bool) -> Waits {
+    let n = facts.len;
+    var w = Waits { called: [], any: [] };
+    for f in 0..n {
+        var here = facts[f].sleeps.len > 0 || facts[f].polls.len > 0;
+        // (C code can only wait by calling back an `export fn`.)
+        var unknown = extern_[f] && exports.len > 0;
+        if !p.funcs[f].bodiless() && !here {
+            var xs: [dyn]i64 = [];
+            walk_block(h, p.funcs[f].body, &xs);
+            for x in xs.iter() {
+                here = here || is_wait(h.exprs[*x].kind);
+                if let ExprKind.CallIndirect(_, _) = h.exprs[*x].kind {
+                    unknown = true;
+                }
+            }
+        }
+        w.called.push(here);
+        w.any.push(here || unknown);
+    }
+    loop {
+        var more = false;
+        for f in 0..n {
+            for l in facts[f].links.iter() {
+                if !w.called[f] && !l.value && w.called[l.f] {
+                    w.called[f] = true;
+                    more = true;
+                }
+                if !w.any[f] && w.any[l.f] {
+                    w.any[f] = true;
+                    more = true;
+                }
+            }
+        }
+        if !more {
+            return w;
+        }
+    }
+}
+
+/// Does function `f`'s code at `span` (all of it, or just the call there: `exact`) run or name one of
+/// `set`?
+fn links_to(facts: []const RaceFacts, f: i64, span: Span, exact: bool, set: []const bool) -> bool {
+    for l in facts[f].links.iter() {
+        if set[l.f] && (if exact { l.span == span && !l.value } else { span.lo <= l.span.lo && l.span.hi <= span.hi }) {
+            return true;
+        }
+    }
+    false
+}
+
+/// May the code of `xs`, at `span` in `f`, let another task run, for all klc knows?
+fn may_wait(h: *const Hir, facts: []const RaceFacts, w: *const Waits, f: i64, xs: []const i64, span: Span) -> bool {
+    for x in xs {
+        if is_wait(h.exprs[x].kind) {
+            return true;
+        }
+        if let ExprKind.CallIndirect(_, _) = h.exprs[x].kind {
+            return true;
+        }
+    }
+    links_to(facts, f, span, false, w.any[..])
+}
+
+fn in_lib(p: *const hir.Program, sp: Span) -> bool {
+    var k = p.src.files.len - 1;
+    while k >= 0 {
+        if p.src.files[k].base <= sp.lo as i64 {
+            return k < p.texts_lib.len && p.texts_lib[k];
+        }
+        k -= 1;
+    }
+    false
+}
+
+/// The rules, on the functions `all` reached.
+fn task_rules(p: *hir.Program, h: *const Hir, facts: []const RaceFacts, all: *const Reach, exports: []const i64, extern_: []const bool, out: *Diags) {
+    let n = facts.len;
+    let w = waits_of(p, h, facts, exports, extern_);
+    var tasks: [dyn]i64 = [];
+    for f in 0..n {
+        if all.seen[f] {
+            for t in facts[f].tasks.iter() {
+                if !has(tasks[..], *t) {
+                    tasks.push(*t);
+                }
+            }
+        }
+    }
+    tasks.sort();
+    // Each task's code: all it may reach, and what it surely does.
+    var may: [dyn]Reach = [];
+    var sure: [dyn]Reach = [];
+    for t in tasks.iter() {
+        may.push(reach_links(facts, [*t][..], false, false, exports, extern_));
+        sure.push(reach_links(facts, [*t][..], false, true, exports, extern_));
+    }
+    // Which may run at the same time: one `run` starts both. (A `run` returns when its tasks have ended, and a
+    // task can't start others.)
+    let pairs = started_together(p, h, all, tasks[..]);
+    var told: [dyn]u32 = [];
+    for f in 0..n {
+        if !all.seen[f] || p.funcs[f].bodiless() || in_lib(p, p.funcs[f].span) {
+            continue;
+        }
+        lost_updates(p, h, facts, &w, tasks[..], pairs[..], may[..], f, &told, out);
+        after_run(p, h, f, &told, out);
+        for k in 0..tasks.len {
+            // (With one task alone nobody is kept waiting, and no text comes between.)
+            var alone = true;
+            for j in 0..tasks.len {
+                alone = alone && !pairs[k * tasks.len + j];
+            }
+            if !alone && sure[k].seen[f] {
+                printed_waits(p, h, facts, &w, f, &told, out);
+                never_waits(p, h, facts, &w, &sure[k], tasks[k], f, &told, out);
+                break;
+            }
+        }
+    }
+    // A test that starts a task that never ends.
+    for ti in 0..p.tests.len {
+        let r = reach_links(facts, [p.tests[ti].func][..], false, true, exports, extern_);
+        for f in 0..n {
+            if !r.seen[f] || p.funcs[f].bodiless() {
+                continue;
+            }
+            var xs: [dyn]i64 = [];
+            walk_block(h, p.funcs[f].body, &xs);
+            for x in xs.iter() {
+                let sp = h.exprs[*x].span;
+                if let Some(e) = endless_of(p, h, *x) {
+                    if !has_u32(told[..], sp.lo) {
+                        told.push(sp.lo);
+                        let d = Diag.lint_warning(lintnames.RUN_NEVER_RETURNS, sp, format("this test never ends: the task `", p.funcs[e].name, "` doesn't"));
+                        out.push(path(p, d, &r, f, "the test", "").note(None, format("`run` returns when every task it started has ended")));
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// For tasks `k` and `j` of `tasks`, at `k * tasks.len + j`: is there a `run` that starts both?
+fn started_together(p: *const hir.Program, h: *const Hir, all: *const Reach, tasks: []const i64) -> [dyn]bool {
+    var out: [dyn]bool = [];
+    for _ in 0..tasks.len * tasks.len {
+        out.push(false);
+    }
+    for f in 0..p.funcs.len {
+        if !all.seen[f] || p.funcs[f].bodiless() {
+            continue;
+        }
+        var xs: [dyn]i64 = [];
+        walk_block(h, p.funcs[f].body, &xs);
+        for x in xs.iter() {
+            let ExprKind.Run(ts) = h.exprs[*x].kind else { continue };
+            var here: [dyn]i64 = [];
+            for t in h.items(ts) {
+                if let ExprKind.FuncRef(g, _) = h.exprs[t].kind {
+                    here.push(g);
+                }
+            }
+            for k in 0..tasks.len {
+                for j in 0..tasks.len {
+                    if j != k && has(here[..], tasks[k]) && has(here[..], tasks[j]) {
+                        out[k * tasks.len + j] = true;
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
+// ---- lost_update ----
+
+/// Do places `a` and `b` of one variable surely overlap? The fields must agree as far as both go, and
+/// the elements be the same number or, with `one` (both in one assignment), the same local variable.
+fn same_place(h: *const Hir, a: i64, b: i64, one: bool) -> bool {
+    var pa: [dyn]i64 = [];
+    var pb: [dyn]i64 = [];
+    place_path(h, a, &pa);
+    place_path(h, b, &pb);
+    let n = if pa.len < pb.len { pa.len } else { pb.len };
+    for i in 0..n {
+        let x = h.exprs[pa[i]].kind;
+        let y = h.exprs[pb[i]].kind;
+        let same = match x {
+            ExprKind.Field(_, j) => match y {
+                ExprKind.Field(_, k) => j == k,
+                _ => false,
+            },
+            ExprKind.Index(_, j) => match y {
+                ExprKind.Index(_, k) => same_index(h, j, k, one),
+                _ => false,
+            },
+            _ => true,
+        };
+        if !same {
+            return false;
+        }
+    }
+    true
+}
+
+/// The place's steps from the variable on, itself first.
+fn place_path(h: *const Hir, p: i64, out: *[dyn]i64) {
+    match h.exprs[p].kind {
+        ExprKind.Field(b, _) => place_path(h, b, out),
+        ExprKind.Index(b, _) => place_path(h, b, out),
+        _ => {}
+    }
+    out.push(p);
+}
+
+fn same_index(h: *const Hir, a: i64, b: i64, one: bool) -> bool {
+    match h.exprs[a].kind {
+        ExprKind.Int(x) => match h.exprs[b].kind {
+            ExprKind.Int(y) => x == y,
+            _ => false,
+        },
+        ExprKind.Local(x) => match h.exprs[b].kind {
+            ExprKind.Local(y) => one && x == y,
+            _ => false,
+        },
+        _ => false,
+    }
+}
+
+/// The walk of an assignment's value, in the order it is worked out: was the place read (`read`) for the
+/// value or for what chooses it, and was there a wait after that (`wait`)? `aside`: in a statement of a block, whose value goes
+/// elsewhere.
+struct Stale {
+    f: i64,
+    global: i64,
+    place: i64,
+    aside: bool,
+    read: Option<Span>,
+    wait: Option<Span>,
+}
+
+fn stale(p: *hir.Program, h: *const Hir, facts: []const RaceFacts, w: *const Waits, s: *Stale, e: i64) {
+    if s.wait.is_some() {
+        return;
+    }
+    let span = h.exprs[e].span;
+    match h.exprs[e].kind {
+        ExprKind.Global(_) | ExprKind.Field(_, _) | ExprKind.Index(_, _) => {
+            if global_root(h, &p.tys, e) == s.global {
+                if s.read.is_none() && !s.aside && same_place(h, s.place, e, true) {
+                    s.read = Some(span);
+                }
+                return;
+            }
+        }
+        ExprKind.If(c, a, b) => {
+            stale(p, h, facts, w, s, c);
+            let before = s.read;
+            stale_block(p, h, facts, w, s, a);
+            if let Some(x) = b {
+                let one = s.read;
+                s.read = before;
+                stale(p, h, facts, w, s, x);
+                if s.wait.is_none() && s.read.is_none() {
+                    s.read = one;
+                }
+            }
+            return;
+        }
+        ExprKind.Match(x, arms) => {
+            stale(p, h, facts, w, s, x);
+            let before = s.read;
+            var one = s.read;
+            for a in h.items(arms) {
+                s.read = before;
+                if let Some(g) = h.arms[a].guard {
+                    stale(p, h, facts, w, s, g);
+                }
+                stale(p, h, facts, w, s, h.arms[a].body);
+                if s.wait.is_some() {
+                    return;
+                }
+                if one.is_none() {
+                    one = s.read;
+                }
+            }
+            s.read = one;
+            return;
+        }
+        _ => {}
+    }
+    var kids: [dyn]i64 = [];
+    var blk: [dyn]bool = [];
+    h.children(e, &kids, &blk);
+    for i in 0..kids.len {
+        if blk[i] {
+            stale_block(p, h, facts, w, s, kids[i]);
+        } else {
+            stale(p, h, facts, w, s, kids[i]);
+        }
+    }
+    // (After what it is given is worked out.)
+    if s.read.is_some() && s.wait.is_none() && (is_wait(h.exprs[e].kind) || links_to(facts, s.f, span, true, w.called[..])) {
+        s.wait = Some(span);
+    }
+}
+
+fn stale_block(p: *hir.Program, h: *const Hir, facts: []const RaceFacts, w: *const Waits, s: *Stale, b: i64) {
+    let l = h.blocks[b].stmts;
+    let aside = s.aside;
+    s.aside = true;
+    for i in 0..l.len {
+        match h.stmts[h.ids[l.start + i]] {
+            Stmt.Let(_, v) => stale(p, h, facts, w, s, v),
+            Stmt.Expr(v) => stale(p, h, facts, w, s, v),
+            Stmt.Assign(_, v, _) => stale(p, h, facts, w, s, v),
+            Stmt.CompoundAssign(_, _, v) => stale(p, h, facts, w, s, v),
+            Stmt.Defer(_) => {}
+        }
+    }
+    s.aside = aside;
+    if let Some(e) = h.blocks[b].tail {
+        stale(p, h, facts, w, s, e);
+    }
+}
+
+/// `x = e` in function `f`, which a task runs, where `e` reads `x` and then waits, and another task that runs
+/// at the same time writes `x`: what that one wrote is lost, if nothing keeps the two apart.
+fn lost_updates(p: *hir.Program, h: *const Hir, facts: []const RaceFacts, w: *const Waits, tasks: []const i64, pairs: []const bool, may: []const Reach, f: i64, told: *[dyn]u32, out: *Diags) {
+    var ss: [dyn]i64 = [];
+    stmts_in(h, p.funcs[f].body, &ss);
+    for s in ss.iter() {
+        let st0 = h.stmts[*s];
+        let Stmt.Assign(q, v, _) = st0 else { continue };
+        let g = global_root(h, &p.tys, q);
+        if g < 0 || has_u32(told[..], h.exprs[q].span.lo) {
+            continue;
+        }
+        var st = Stale { f: f, global: g, place: q, aside: false, read: None, wait: None };
+        stale(p, h, facts, w, &st, v);
+        let Some(rs) = st.read else { continue };
+        let Some(ws) = st.wait else { continue };
+        for k in 0..tasks.len {
+            // Another task comes here while `k` runs.
+            var other = false;
+            for j in 0..tasks.len {
+                other = other || (pairs[k * tasks.len + j] && may[j].seen[f] && !may[j].value[f]);
+            }
+            if !other {
+                continue;
+            }
+            if let Some(at) = writes_in(p, h, &may[k], g, q) {
+                told.push(h.exprs[q].span.lo);
+                let shown = p.globals[g].name.clone();
+                out.push(Diag.lint_warning(lintnames.LOST_UPDATE, h.exprs[q].span, format("this can undo what another task writes to `", shown, "`: it is read, then there is a wait, then it is written"))
+                    .note(Some(rs), format("read here"))
+                    .note(Some(ws), format("other tasks run during this wait"))
+                    .note(Some(at), format("the task `", p.funcs[tasks[k]].name, "` writes it here"))
+                    .help(format("wait first, then read and write: `let v = ...;` with the wait, and after it the assignment; if the program keeps the other task out itself, `#[allow(lost_update)]` says so")));
+                break;
+            }
+        }
+    }
+}
+
+/// Where the functions of `r` write place `q` of variable `g`, or a part or the whole of it.
+fn writes_in(p: *hir.Program, h: *const Hir, r: *const Reach, g: i64, q: i64) -> Option<Span> {
+    for f in 0..p.funcs.len {
+        if !r.seen[f] || r.value[f] || p.funcs[f].bodiless() {
+            continue;
+        }
+        var ss: [dyn]i64 = [];
+        stmts_in(h, p.funcs[f].body, &ss);
+        for s in ss.iter() {
+            let at = match h.stmts[*s] {
+                Stmt.Assign(x, _, _) => x,
+                Stmt.CompoundAssign(_, x, _) => x,
+                _ => -1,
+            };
+            if at >= 0 && global_root(h, &p.tys, at) == g && same_place(h, q, at, false) {
+                return Some(h.exprs[at].span);
+            }
+        }
+    }
+    None
+}
+
+/// Every statement in block `b`, the nested ones too.
+fn stmts_in(h: *const Hir, b: i64, out: *[dyn]i64) {
+    var order: [dyn]i64 = [];
+    h.pre_block(b, &order);
+    for x in order.iter() {
+        if *x < 0 {
+            out.push(-1 - *x);
+        }
+    }
+}
+
+// ---- wait_in_print ----
+
+fn printed_waits(p: *const hir.Program, h: *const Hir, facts: []const RaceFacts, w: *const Waits, f: i64, told: *[dyn]u32, out: *Diags) {
+    var xs: [dyn]i64 = [];
+    walk_block(h, p.funcs[f].body, &xs);
+    for x in xs.iter() {
+        let k = h.exprs[*x].kind;
+        let ExprKind.Print(parts, to) = k else { continue };
+        match to {
+            hir.PrintTo.Out | hir.PrintTo.Err => {}
+            _ => continue,
+        }
+        var first = true;
+        for a in h.items(parts) {
+            if first {
+                first = false;
+                continue;
+            }
+            var ys: [dyn]i64 = [];
+            walk_expr(h, a, &ys);
+            var waits = false;
+            for y in ys.iter() {
+                waits = waits || is_wait(h.exprs[*y].kind) || links_to(facts, f, h.exprs[*y].span, true, w.called[..]);
+            }
+            let sp = h.exprs[a].span;
+            if waits && !has_u32(told[..], sp.lo) {
+                told.push(sp.lo);
+                out.push(Diag.lint_warning(lintnames.WAIT_IN_PRINT, sp, format("this waits when the parts before it are printed already, so another task's text can come between"))
+                    .help(format("take the value first: `let v = ...;`, then print it")));
+                break;
+            }
+        }
+    }
+}
+
+// ---- run_never_returns ----
+
+/// A loop that nothing in it ends: no `break` of it (its type), no `return` and no `break` or `continue` of a
+/// loop around it. `xs`: what is in it.
+fn endless(h: *const Hir, e: i64, xs: *[dyn]i64) -> bool {
+    let body = match h.exprs[e].kind {
+        ExprKind.Loop(b) => {
+            if h.exprs[e].ty != types.NEVER {
+                return false;
+            }
+            b
+        }
+        ExprKind.While(c, b) => match h.exprs[c].kind {
+            ExprKind.Bool(true) => b,
+            _ => return false,
+        },
+        _ => return false,
+    };
+    walk_block(h, body, xs);
+    !leaves_block(h, body, 0)
+}
+
+/// Does the block, `depth` loops inside the one asked about, leave that loop?
+fn leaves_block(h: *const Hir, b: i64, depth: i64) -> bool {
+    let l = h.blocks[b].stmts;
+    for i in 0..l.len {
+        if leaves_stmt(h, h.ids[l.start + i], depth) {
+            return true;
+        }
+    }
+    match h.blocks[b].tail {
+        Some(e) => leaves(h, e, depth),
+        None => false,
+    }
+}
+
+fn leaves_stmt(h: *const Hir, s: i64, depth: i64) -> bool {
+    match h.stmts[s] {
+        Stmt.Let(_, v) => leaves(h, v, depth),
+        Stmt.Expr(v) => leaves(h, v, depth),
+        Stmt.Assign(q, v, _) => leaves(h, q, depth) || leaves(h, v, depth),
+        Stmt.CompoundAssign(_, q, v) => leaves(h, q, depth) || leaves(h, v, depth),
+        Stmt.Defer(inner) => leaves_stmt(h, inner, depth),
+    }
+}
+
+fn leaves(h: *const Hir, e: i64, depth: i64) -> bool {
+    var inner = depth;
+    match h.exprs[e].kind {
+        ExprKind.Return(_, _) => return true,
+        ExprKind.Break(d, _, _) => {
+            if d >= depth {
+                return true;
+            }
+        }
+        ExprKind.Continue(d, _) => return d > depth,
+        ExprKind.Loop(_) | ExprKind.While(_, _) | ExprKind.ForRange(_, _, _, _, _) | ExprKind.ForEach(_, _, _) | ExprKind.ForEachRef(_, _, _, _) => inner += 1,
+        _ => {}
+    }
+    var kids: [dyn]i64 = [];
+    var blk: [dyn]bool = [];
+    h.children(e, &kids, &blk);
+    for i in 0..kids.len {
+        if if blk[i] { leaves_block(h, kids[i], inner) } else { leaves(h, kids[i], depth) } {
+            return true;
+        }
+    }
+    false
+}
+
+/// Does task `t` surely never end: is one of its body's own statements an endless loop, with no
+/// `return` before it?
+fn never_ends(p: *const hir.Program, h: *const Hir, t: i64) -> bool {
+    let bl = &h.blocks[p.funcs[t].body];
+    for i in 0..bl.stmts.len + 1 {
+        var e = -1;
+        if i < bl.stmts.len {
+            let s = h.ids[bl.stmts.start + i];
+            if let Stmt.Expr(x) = h.stmts[s] {
+                e = x;
+            } else if leaves_stmt(h, s, 0) {
+                return false;
+            }
+        } else if let Some(x) = bl.tail {
+            e = x;
+        }
+        if e < 0 {
+            continue;
+        }
+        var xs: [dyn]i64 = [];
+        if endless(h, e, &xs) {
+            return true;
+        }
+        if leaves(h, e, 0) {
+            return false;
+        }
+    }
+    false
+}
+
+/// If `e` is a `run`: a task it starts that never ends.
+fn endless_of(p: *const hir.Program, h: *const Hir, e: i64) -> Option<i64> {
+    if let ExprKind.Run(ts) = h.exprs[e].kind {
+        for t in h.items(ts) {
+            if let ExprKind.FuncRef(f, _) = h.exprs[t].kind {
+                if never_ends(p, h, f) {
+                    return Some(f);
+                }
+            }
+        }
+    }
+    None
+}
+
+/// Code after a `run` that never returns.
+fn after_run(p: *const hir.Program, h: *const Hir, f: i64, told: *[dyn]u32, out: *Diags) {
+    var xs: [dyn]i64 = [];
+    walk_block(h, p.funcs[f].body, &xs);
+    var runs_ = false;
+    for x in xs.iter() {
+        if let ExprKind.Run(_) = h.exprs[*x].kind {
+            runs_ = true;
+        }
+    }
+    if !runs_ {
+        return;
+    }
+    var bs: [dyn]i64 = [];
+    bs.push(p.funcs[f].body);
+    for x in xs.iter() {
+        var kids: [dyn]i64 = [];
+        var blk: [dyn]bool = [];
+        h.children(*x, &kids, &blk);
+        for i in 0..kids.len {
+            if blk[i] {
+                bs.push(kids[i]);
+            }
+        }
+    }
+    for b in bs.iter() {
+        let l = h.blocks[*b].stmts;
+        for i in 0..l.len {
+            let Stmt.Expr(e) = h.stmts[h.ids[l.start + i]] else { continue };
+            let Some(t) = endless_of(p, h, e) else { continue };
+            // What the block's `defer`s hold runs no more than what comes next.
+            for j in 0..i {
+                let Stmt.Defer(d) = h.stmts[h.ids[l.start + j]] else { continue };
+                let Stmt.Expr(v) = h.stmts[d] else { continue };
+                if !has_u32(told[..], h.exprs[v].span.lo) {
+                    told.push(h.exprs[v].span.lo);
+                    out.push(Diag.lint_warning(lintnames.RUN_NEVER_RETURNS, h.exprs[v].span, format("this never runs: `run` returns when every task it started has ended, and `", p.funcs[t].name, "` never does"))
+                        .note(Some(h.exprs[e].span), format("the `run`")));
+                }
+            }
+            // What comes next. (An empty `loop {}` does no harm.)
+            var next = -1;
+            if i + 1 < l.len {
+                next = match h.stmts[h.ids[l.start + i + 1]] {
+                    Stmt.Let(_, v) => v,
+                    Stmt.Expr(v) => v,
+                    Stmt.Assign(q, _, _) => q,
+                    Stmt.CompoundAssign(_, q, _) => q,
+                    Stmt.Defer(_) => -1,
+                };
+            } else if let Some(v) = h.blocks[*b].tail {
+                next = v;
+            }
+            if next < 0 || has_u32(told[..], h.exprs[next].span.lo) {
+                break;
+            }
+            var ys: [dyn]i64 = [];
+            let round = endless(h, next, &ys);
+            if round && ys.len == 0 {
+                break;
+            }
+            told.push(h.exprs[next].span.lo);
+            let d = Diag.lint_warning(lintnames.RUN_NEVER_RETURNS, h.exprs[next].span, format("this never runs: `run` returns when every task it started has ended, and `", p.funcs[t].name, "` never does"))
+                .note(Some(h.exprs[e].span), format("the `run`"));
+            out.push(if round { d.help(format("make this loop a task too: `task NAME { loop { ... } }`")) } else { d.help(format("put it before the `run`, or into a task")) });
+            break;
+        }
+    }
+}
+
+// ---- task_never_waits ----
+
+fn never_waits(p: *hir.Program, h: *const Hir, facts: []const RaceFacts, w: *const Waits, r: *const Reach, task: i64, f: i64, told: *[dyn]u32, out: *Diags) {
+    let what = format("the task `", p.funcs[task].name, "`");
+    var xs: [dyn]i64 = [];
+    walk_block(h, p.funcs[f].body, &xs);
+    // (Backwards: an inner loop before the one around it, which is told of only if that isn't.)
+    var inner: [dyn]Span = [];
+    var i = xs.len - 1;
+    while i >= 0 {
+        let e = xs[i];
+        i -= 1;
+        let sp = h.exprs[e].span;
+        var ys: [dyn]i64 = [];
+        if endless(h, e, &ys) {
+            var done = has_u32(told[..], sp.lo) || may_wait(h, facts, w, f, ys[..], sp);
+            for s in inner.iter() {
+                done = done || (sp.lo <= s.lo && s.hi <= sp.hi);
+            }
+            if done {
+                continue;
+            }
+            inner.push(sp);
+            told.push(sp.lo);
+            let d = Diag.lint_warning(lintnames.TASK_NEVER_WAITS, Span { lo: sp.lo, hi: sp.lo + 4 }, format("this loop never waits, so no other task runs once it has begun"));
+            out.push(path(p, d, r, f, what[..], "").help(format("put a wait into it: `wait 1 ms;`, or `wait 0 ms;` to give the others a turn at once")));
+            continue;
+        }
+        let ExprKind.While(c, b) = h.exprs[e].kind else { continue };
+        var cs: [dyn]i64 = [];
+        walk_expr(h, c, &cs);
+        walk_block(h, b, &ys);
+        let empty = h.blocks[b].stmts.len == 0 && h.blocks[b].tail.is_none();
+        var polls = false;
+        var counts = false;
+        for x in cs.iter() {
+            match h.exprs[*x].kind {
+                ExprKind.RegRead(_) => polls = true,
+                ExprKind.Global(id) => polls = polls || p.globals[id].shared || (empty && p.globals[id].mutable),
+                // (`critical` has a local of its own, `critical.on`.)
+                ExprKind.Local(l) => counts = counts || !diag.contains(p.funcs[f].locals[l].name[..], "."),
+                _ => {}
+            }
+        }
+        // (With a local variable in the condition a loop that does something counts, mostly.)
+        if !polls || (counts && !empty) || has_u32(told[..], sp.lo) || may_wait(h, facts, w, f, cs[..], sp) || may_wait(h, facts, w, f, ys[..], sp) {
+            continue;
+        }
+        told.push(sp.lo);
+        let d = Diag.lint_warning(lintnames.TASK_NEVER_WAITS, h.exprs[c].span, format("no other task runs while this loop looks at its condition again and again"));
+        out.push(path(p, d, r, f, what[..], "").help(if empty { format("`wait until` with the condition turned round lets them run") } else { format("put a `wait` into the loop, or use `wait until` with the condition turned round") }));
+    }
+}

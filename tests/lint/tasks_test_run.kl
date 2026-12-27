@@ -1,0 +1,27 @@
+// lint-args: --target x86_64-linux
+// `run` in a test, of a task that never ends (TK3): the test doesn't either.
+var n: i64 = 0;
+
+task beat {
+    loop {
+        n += 1;
+        wait 1 ms;
+    }
+}
+
+task once {
+    n += 1;
+}
+
+test fn one_turn() {
+    run once;
+    assert(n == 1);
+}
+
+test fn endless() {
+    run once, beat; // lint: run_never_returns
+}
+
+fn main() {
+    run;
+}

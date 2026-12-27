@@ -1,0 +1,69 @@
+// lint-args: --target x86_64-linux
+// `x = e` where `e` reads `x` and then waits, and another task writes `x` meanwhile (TK3).
+struct P {
+    x: i64,
+    y: i64,
+}
+
+shared queue q: [4]i64;
+var sum: i64 = 0;
+var own: i64 = 0;
+var p = P { x: 0, y: 0 };
+var a: [4]i64 = [0; 4];
+
+fn slow(v: i64) -> i64 {
+    wait 1 ms;
+    v + 1
+}
+
+fn deeper(v: i64) -> i64 {
+    slow(v)
+}
+
+fn look(_v: i64) {}
+
+fn quick(v: i64) -> i64 {
+    v + 1
+}
+
+task one {
+    // Lost.
+    sum = sum + wait q; // lint: lost_update
+    sum = deeper(sum); // lint: lost_update
+    p.x = p.x + slow(1); // lint: lost_update
+    a[1] = a[1] + slow(1); // lint: lost_update
+    sum = if sum > 3 { slow(1) } else { 0 }; // lint: lost_update
+    // Not: the read comes after the wait, the place isn't the same, nobody else writes it, or there is no wait.
+    sum += wait q;
+    sum = slow(1) + sum;
+    sum = quick(sum);
+    p.x = p.y + slow(1);
+    a[1] = a[0] + slow(1);
+    own = own + slow(1);
+    // (Perhaps the same element: klc can't tell.)
+    let i = 2;
+    a[i] = slow(a[i]);
+    sum = if own > 3 { sum } else { slow(1) };
+    let v = sum + slow(1);
+    sum = v;
+    // (The read isn't for the value.)
+    sum = {
+        look(sum);
+        wait 1 ms;
+        0
+    };
+}
+
+task two {
+    q.push(1);
+    sum += 1;
+    p = P { x: 1, y: 2 };
+    a[1] = 5;
+    a[2] += 1;
+    q.push(2);
+}
+
+fn main() {
+    run;
+    sum = sum + slow(1);
+}

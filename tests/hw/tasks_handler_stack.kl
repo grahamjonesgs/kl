@@ -34,6 +34,7 @@ task one {
     print("words changed: ", bad, "\n");
 }
 
+#[allow(task_never_waits)]
 task two {
     let t = critical { ticks };
     while (critical { ticks }) - t < 10 {}

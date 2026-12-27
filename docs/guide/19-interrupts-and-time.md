@@ -1037,7 +1037,8 @@ all have ended
 
 `run a, b;` starts the tasks named; `run;` starts every task in the program.
 The line after it runs when all of them have ended. A task ends at its last line, or
-with `return`. (Most end never: `loop { ... }`.) A later `run` starts a task again
+with `return`. Most never end: `loop { ... }`. Then nothing after the `run` ever runs, and klc
+warns if there is something (`run_never_returns`): make it a task too. A later `run` starts a task again
 from its first line. A task in another module that is `pub` is `run lights.blink;`.
 
 **Tasks take turns, and only at a `wait`.** One runs until it comes to a `wait`
@@ -1048,7 +1049,9 @@ of any kind, in its own code or in a function it calls. Then the next goes on. S
 - Across a `wait` everything may change. Look at a top-level variable again
   after it, rather than at a copy from before.
 - **A task that never waits keeps the others from running.** In a long calculation
-  put a `wait 0 ms;` into the loop: it gives the others a turn.
+  put a `wait 0 ms;` into the loop: it gives the others a turn. klc warns of a `loop`
+  without a wait, and of a `while` that only looks at a register or a variable until it
+  changes (`task_never_waits`): `wait until` does that and lets the others run.
 
 Handlers are another matter. An `every` still comes at any moment, so what it uses
 with a task is `shared`, as before. When every task waits, the program sleeps
@@ -1092,10 +1095,52 @@ note: because this program has tasks: others run at a `wait`, and one can free o
 Take the view after the `wait`, or keep an index. A task's own locals are its own: views
 of those are fine.
 
+A change that begins before a `wait` and ends after it can undo another task's. klc
+warns (`lost_update`) where it sees that within one assignment:
+
+```kl targets=x86,baremetal
+var sum: i64 = 0;
+
+fn measure() -> i64 {
+    wait 5 ms;
+    10
+}
+
+task adds {
+    sum = sum + measure();
+}
+
+task also_adds {
+    sum += 1;
+}
+
+fn main() {
+    run;
+}
+```
+```text warning
+warning: this can undo what another task writes to `sum`: it is read, then there is a wait, then it is written
+```
+
+`sum += measure();` is right: it reads `sum` after the wait. So is a program that keeps the
+others out in its own way (`wait until !busy;`, `busy = true;`, and `busy = false;` after it); klc doesn't
+see that, and `#[allow(lost_update)]` on the function or task says that it is so.
+
+klc warns only if both are certain to mean the same place: the variable itself, the same field of it, or an element with the
+same number (`led[2]`), written by a task that the same `run` starts. It doesn't see:
+
+- the same over several lines: `let old = sum;`, a wait, `sum = old + 1;`, or a check
+  before a wait of what is used after it;
+- elements chosen by a variable (`led[i]`), and those of a `[dyn]`;
+- a read or a write inside a function that is called, through a pointer, or through a
+  method's `self`.
+
+So whatever a task uses after a `wait`, let it read again after the `wait`.
+
 `print("a ", wait q, " b\n")` prints its parts one by one, so another task's text may
-come between. Take the value first: `let x = wait q;`. The serial port's `uart.puts` sends its
-whole text before another task runs; two calls, or `uart.putc` for each letter, can have another
-task's text between them.
+come between (klc warns: `wait_in_print`). Take the value first: `let x = wait q;`. The serial
+port's `uart.puts` sends its whole text before another task runs; two calls, or `uart.putc` for
+each letter, can have another task's text between them.
 
 ### Their stacks, and what can go wrong
 

@@ -1,0 +1,31 @@
+// Tests that each run one task: the two never run at the same time, so `lost_update` leaves them alone (TK3's review, T2).
+var sum: i64 = 0;
+
+fn slow(v: i64) -> i64 {
+    wait 1 ms;
+    v + 1
+}
+
+task a {
+    sum = sum + slow(1);
+}
+
+task b {
+    sum += 1;
+}
+
+test fn first() {
+    run a;
+    assert(sum == 2);
+}
+
+test fn second() {
+    run b;
+    assert(sum == 1);
+}
+
+// klc-test: alone.kl
+// targets: x86
+// out: ok    first
+// out: ok    second
+// out: 2 passed, 0 failed

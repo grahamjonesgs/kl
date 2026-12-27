@@ -1021,6 +1021,11 @@ others (no `--fix`):
 | `consuming_read_twice` | correctness | a `consuming` register read twice in one statement (chapter 17) |
 | `useless_critical` | clarity | `critical` in a handler, where interrupts are off already (chapter 19) |
 | `main_not_started` | correctness | a test lets the mock's time pass but never starts `main` (chapter 15) |
+| `task_never_waits` | correctness | a loop in a task that never waits, so no other task runs (chapter 19) |
+| `run_never_returns` | correctness | code after a `run` of a task that never ends, or such a `run` in a test (chapter 19) |
+| `tasks_not_run` | correctness | a program with tasks and no `run`: they never start (chapter 19) |
+| `wait_in_print` | clarity | a wait in a later part of a `print`, whose first parts are out already (chapter 19) |
+| `lost_update` | correctness | a variable read, a wait, and the variable written, while another task writes it (chapter 19) |
 
 A handler (`interrupt`, `every`) takes no attributes, so `klc build` can't
 silence the warnings inside it; `klc lint` can, with `-A` or a `.kllint`.

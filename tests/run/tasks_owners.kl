@@ -54,6 +54,7 @@ fn next() -> i64 {
     wait q
 }
 
+#[allow(wait_in_print)]
 task user {
     g.push(next());
     print(g.len, " ", g[2], "\n");

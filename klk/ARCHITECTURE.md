@@ -302,9 +302,10 @@ decided per function from a control-flow graph. The stages, in order, after the 
    `parts_too_large`, `contexts.handler_checks` applies the handler rules (what a handler drops,
    which language calls it makes) to the instances, then, if they found nothing, its part races.kl's
    `races`: the updates and whole-array accesses of `shared` variables the main program may not make
-   outside `critical` (only with a handler and a `shared` variable). Last of all, in its part ready.kl,
-   `ready`: each access of a register with a `when` rule must follow a look that still counts (a walk of the
-   function in the order it runs; only of functions with such an access).
+   outside `critical` (only with a `shared` variable, or in a program with tasks). In a program with tasks its
+   part taskrules.kl's `task_rules` come next: updates lost across a wait, and klc's own warnings on tasks.
+   Last of all, in its part ready.kl, `ready`: each access of a register with a `when` rule must follow a look
+   that still counts (a walk of the function in the order it runs; only of functions with such an access).
    mocktests.kl, another part of it, finds the tests that use the library `mock`
    (`Program.mock_tests`), and what they and the closures given to `mock.after` may change (§166).
 

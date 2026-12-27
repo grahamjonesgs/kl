@@ -1,0 +1,9 @@
+// lint-args: --target x86_64-linux
+// A program with tasks that never says `run` (TK3).
+task blink { // lint: tasks_not_run, dead_code
+    print("blink\n");
+}
+
+fn main() {
+    print("main\n");
+}

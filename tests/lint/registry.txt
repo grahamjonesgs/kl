@@ -39,3 +39,8 @@ unused_param unused allow
 needless_var clarity warn
 needless_var_self clarity warn
 main_not_started correctness warn
+task_never_waits correctness warn
+run_never_returns correctness warn
+tasks_not_run correctness warn
+wait_in_print clarity warn
+lost_update correctness warn

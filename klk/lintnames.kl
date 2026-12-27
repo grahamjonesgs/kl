@@ -75,9 +75,15 @@ pub let NEEDLESS_VAR: i64 = 34;
 pub let NEEDLESS_VAR_SELF: i64 = 35;
 // klc's own warning (§166).
 pub let MAIN_NOT_STARTED: i64 = 36;
+// TK3: klc's own, on tasks.
+pub let TASK_NEVER_WAITS: i64 = 37;
+pub let RUN_NEVER_RETURNS: i64 = 38;
+pub let TASKS_NOT_RUN: i64 = 39;
+pub let WAIT_IN_PRINT: i64 = 40;
+pub let LOST_UPDATE: i64 = 41;
 
 /// How many lints the table holds.
-pub let COUNT: i64 = 37;
+pub let COUNT: i64 = 42;
 
 /// The groups, `all` aside.
 let GROUPS: [5]str = ["correctness", "unused", "clarity", "perf", "style"];
@@ -152,6 +158,12 @@ let TABLE: [COUNT]Lint = [
     Lint { id: NEEDLESS_VAR, name: "needless_var", group: "clarity", level: WARN, own: false, fix: true, summary: "a `var` that is never changed: make it `let`" },
     Lint { id: NEEDLESS_VAR_SELF, name: "needless_var_self", group: "clarity", level: WARN, own: false, fix: true, summary: "a method takes `var self` but never changes `self`" },
     Lint { id: MAIN_NOT_STARTED, name: "main_not_started", group: "correctness", level: WARN, own: true, fix: false, summary: "klc: a test lets the mock's time pass but never starts `main`" },
+    // TK3 (SELF_HOSTING_PLAN §168.3): klc's own warnings on tasks (contexts.kl, taskrules.kl).
+    Lint { id: TASK_NEVER_WAITS, name: "task_never_waits", group: "correctness", level: WARN, own: true, fix: false, summary: "klc: a loop in a task that never waits, so no other task runs" },
+    Lint { id: RUN_NEVER_RETURNS, name: "run_never_returns", group: "correctness", level: WARN, own: true, fix: false, summary: "klc: code after a `run` of a task that never ends, or such a `run` in a test" },
+    Lint { id: TASKS_NOT_RUN, name: "tasks_not_run", group: "correctness", level: WARN, own: true, fix: false, summary: "klc: a program with tasks and no `run`: they never start" },
+    Lint { id: WAIT_IN_PRINT, name: "wait_in_print", group: "clarity", level: WARN, own: true, fix: false, summary: "klc: a wait in a later part of a `print`, whose first parts are out already" },
+    Lint { id: LOST_UPDATE, name: "lost_update", group: "correctness", level: WARN, own: true, fix: false, summary: "klc: a variable read, a wait, and the variable written, while another task writes it" },
 ];
 
 /// The `k`th lint's name. This accessor and the five after it take 0 <= k < COUNT (a lint's

@@ -1,0 +1,103 @@
+// Right programs that `lost_update` leaves alone (TK3's review, T1 to T3): klc says nothing here.
+var a: [4]i64 = [0; 4];
+var led: [4]i64 = [0; 4];
+var sum: i64 = 0;
+var n: i64 = 0;
+var busy = false;
+var total: i64 = 0;
+
+fn slow(v: i64) -> i64 {
+    wait 1 ms;
+    v + 1
+}
+
+// Elements 0 and 1, and 2 and 3: never the same.
+task low {
+    for i in 0..2 {
+        a[i] = a[i] + slow(1);
+    }
+}
+
+task high {
+    for k in 2..4 {
+        a[k] = 7;
+    }
+}
+
+// One function, an element for each task.
+fn sample(ch: i64) -> i64 {
+    wait 1 ms;
+    ch + 10
+}
+
+fn channel(ch: i64) {
+    for _ in 0..3 {
+        led[ch] = (led[ch] * 3 + sample(ch)) / 4;
+    }
+}
+
+task first {
+    channel(0);
+}
+
+task second {
+    channel(1);
+}
+
+// Never at the same time: a `run` each.
+task adds {
+    sum = sum + slow(1);
+}
+
+task also_adds {
+    sum += 1;
+}
+
+task sets_up {
+    n = 40;
+}
+
+task goes_on {
+    n = n + slow(1);
+}
+
+// They keep each other out.
+#[allow(lost_update)]
+fn locked() {
+    wait until !busy;
+    busy = true;
+    total = total + slow(0);
+    busy = false;
+}
+
+task one {
+    for _ in 0..20 {
+        locked();
+    }
+}
+
+task two {
+    for _ in 0..20 {
+        locked();
+    }
+}
+
+fn main() {
+    run low, high;
+    print(a, "\n");
+    run first, second;
+    print(led[0], " ", led[1], "\n");
+    run adds;
+    run also_adds;
+    run sets_up;
+    run goes_on;
+    print(sum, " ", n, "\n");
+    run one, two;
+    print(total, "\n");
+}
+
+// targets: x86 baremetal
+// out: [2, 2, 7, 7]
+// out: 5 5
+// out: 3 42
+// out: 40
