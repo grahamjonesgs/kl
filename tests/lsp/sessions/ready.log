@@ -1,0 +1,58 @@
+klc-lsp-log 1
+> 162
+{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"processId":null,"rootUri":null,"capabilities":{"workspace":{"workspaceEdit":{"documentChanges":false}}}}}
+p
+> 52
+{"jsonrpc":"2.0","method":"initialized","params":{}}
+p
+> 700
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/ready.kl","languageId":"kl","version":1,"text":"// Registers with `when` rules in the language server (DT1).\ndevice Port at 0xF0A0_0000 {\n    reg tx     : W u8 @ 0x00 when !status.busy;\n    reg rx     : R u8 @ 0x08 consuming when !status.empty;\n    reg size   : RW u16 @ 0x10 when run & 1 == 0 keeps;\n    reg run    : RW u32 @ 0x18 when !status.busy || run == 0;\n    reg status : R u8 @ 0x20 { busy: bit 0, empty: bit 1 }\n}\n\nfn main() {\n    wait Port.tx = 65;\n    let c = wait Port.rx within 5 ms else { 0 };\n    wait Port.size = c as u16;\n    wait until !Port.status.busy;\n}\n"}}}
+p
+> 160
+{"jsonrpc":"2.0","id":2,"method":"textDocument/hover","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/ready.kl"},"position":{"line":10,"character":14}}}
+p
+> 160
+{"jsonrpc":"2.0","id":3,"method":"textDocument/hover","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/ready.kl"},"position":{"line":11,"character":22}}}
+p
+> 159
+{"jsonrpc":"2.0","id":4,"method":"textDocument/hover","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/ready.kl"},"position":{"line":10,"character":4}}}
+p
+> 159
+{"jsonrpc":"2.0","id":5,"method":"textDocument/hover","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/ready.kl"},"position":{"line":2,"character":35}}}
+p
+> 159
+{"jsonrpc":"2.0","id":6,"method":"textDocument/hover","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/ready.kl"},"position":{"line":2,"character":42}}}
+p
+> 158
+{"jsonrpc":"2.0","id":7,"method":"textDocument/hover","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/ready.kl"},"position":{"line":4,"character":8}}}
+p
+> 164
+{"jsonrpc":"2.0","id":8,"method":"textDocument/definition","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/ready.kl"},"position":{"line":5,"character":52}}}
+p
+> 202
+{"jsonrpc":"2.0","id":9,"method":"textDocument/references","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/ready.kl"},"context":{"includeDeclaration":true},"position":{"line":6,"character":31}}}
+p
+> 181
+{"jsonrpc":"2.0","id":10,"method":"textDocument/rename","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/ready.kl"},"newName":"sending","position":{"line":6,"character":31}}}
+p
+> 176
+{"jsonrpc":"2.0","id":11,"method":"textDocument/rename","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/ready.kl"},"newName":"go","position":{"line":5,"character":52}}}
+p
+> 132
+{"jsonrpc":"2.0","id":12,"method":"textDocument/documentSymbol","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/ready.kl"}}}
+p
+> 172
+{"jsonrpc":"2.0","id":13,"method":"textDocument/formatting","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/ready.kl"},"options":{"tabSize":4,"insertSpaces":true}}}
+p
+> 721
+{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/ready.kl","version":2},"contentChanges":[{"text":"// Registers with `when` rules in the language server (DT1).\ndevice Port at 0xF0A0_0000 {\n    reg tx     : W u8 @ 0x00 when !status.busy;\n    reg rx     : R u8 @ 0x08 consuming when !status.empty;\n    reg size   : RW u16 @ 0x10 when run & 1 == 0 keeps;\n    reg run    : RW u32 @ 0x18 when !status.busy || run == 0;\n    reg status : R u8 @ 0x20 { busy: bit 0, empty: bit 1 }\n}\n\nfn main() {\n    wait Port.tx = 65;\n    let c = wait Port.rx within 5 ms else { 0 };\n    wait Port.size = c as u16;\n    wait until !Port.status.busy;\n    wait Port.\n}\n"}]}}
+p
+> 166
+{"jsonrpc":"2.0","id":14,"method":"textDocument/completion","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/ready.kl"},"position":{"line":14,"character":14}}}
+p
+> 59
+{"jsonrpc":"2.0","id":15,"method":"shutdown","params":null}
+p
+> 33
+{"jsonrpc":"2.0","method":"exit"}
+p

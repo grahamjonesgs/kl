@@ -1,0 +1,34 @@
+// lib/uart.kl sends from the main program and from a handler (DT1): the tick must not come between
+// the main program's look at `tx_busy` and its write, or the byte is lost. The main program sends
+// just before a tick, each time a little nearer. Until DT1 one of the 780 was lost.
+use uart;
+use board;
+
+shared var left: u32 = 60;
+shared var ticks: u32 = 0;
+
+every 1 ms {
+    ticks += 1;
+    if left > 0 {
+        left -= 1;
+        uart.write_byte('x');
+    }
+}
+
+fn main() {
+    for k in 0..60 {
+        // Just before a tick, each time a little nearer.
+        let n = ticks;
+        wait until ticks != n;
+        wait until Timer.count > 98_000;
+        for _ in 0..k * 3 {
+            let _ = Board.leds;
+        }
+        for _ in 0..12 { uart.write_byte('x'); }
+    }
+    print("\n", left, "\n");
+}
+
+// targets: baremetal
+// out: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+// out: 0

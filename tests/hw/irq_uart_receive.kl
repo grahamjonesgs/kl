@@ -1,0 +1,42 @@
+// lib/uart.kl's `try_getc` in the main program and in a handler (DT1): when the tick comes between
+// the main program's look at `rx_empty` and its read, and takes the last byte, the main program must
+// not get an old one as well. 300 bytes are typed, so 300 must be received; until DT1 it was 302 at
+// -O0. The main program reads just before a tick, each time a little nearer.
+use uart;
+use board;
+
+shared var got: u32 = 0;
+shared var ticks: u32 = 0;
+
+every 1 ms {
+    ticks += 1;
+    while let Some(_) = uart.try_getc() {
+        got += 1;
+    }
+}
+
+fn main() {
+    // (A tick every 20,000 cycles: the 16-byte FIFO never fills.)
+    Timer.period = 20_000;
+    var mine: u32 = 0;
+    for k in 0..24 {
+        let n = ticks;
+        wait until ticks != n;
+        wait until Timer.count > 18_500;
+        for _ in 0..k * 3 {
+            let _ = Board.leds;
+        }
+        for _ in 0..60 {
+            if let Some(_) = uart.try_getc() { mine += 1; }
+        }
+    }
+    // The rest arrives.
+    for _ in 0..400_000 {
+        let _ = Board.leds;
+    }
+    print(mine + critical { got }, "\n");
+}
+
+// targets: baremetal
+// uart-in: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+// out: 300

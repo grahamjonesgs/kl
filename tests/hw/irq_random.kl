@@ -1,0 +1,42 @@
+// `random.hardware` in the main program while a handler takes the TRNG's word (DT1): the handler
+// must not come between the look at READY and the read, or the main program gets an old number.
+// The mock's TRNG is four plain registers: every other tick the handler takes the word (READY is
+// 0, and the number an old one), and at the next tick there is a new one. Until DT1 most runs
+// gave old numbers.
+use board;
+use random;
+
+device Raw at 0xF00C_0000 {
+    reg status : RW u8 @ 0x08;
+    reg data   : RW u64 @ 0x10;
+}
+
+let OLD: u64 = 1;
+let NEW: u64 = 2;
+
+shared var ticks: u32 = 0;
+
+every 1 ms {
+    ticks += 1;
+    if ticks % 2 == 0 {
+        Raw.data = NEW;
+        Raw.status = 3;
+    } else {
+        Raw.status = 2;
+        Raw.data = OLD;
+    }
+}
+
+fn main() {
+    var old = 0;
+    while ticks < 120 {
+        if random.hardware() == OLD {
+            old += 1;
+        }
+    }
+    print("old numbers: ", old, "\n");
+}
+
+// targets: x86
+// mock: 0xf00f0048=0x100000,0xf00c0000=0x1,0xf00c0008=0x3,0xf00c0010=0x2
+// out: old numbers: 0

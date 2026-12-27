@@ -1,0 +1,14 @@
+// `wait REG` under Linux: the rule's registers must be allowed too (DT1).
+device Port at 0xF0A0_0000 {
+    reg status : R u8 @ 0x00 { busy: bit 0 }
+    reg data   : RW u16 @ 0x08 linux when !status.busy;
+}
+
+fn main() {
+    wait Port.data = 1;
+}
+
+// flags: --target klausscpu-linux
+// error: ready_wait_linux.kl:8:10: error: `Port.status` (0xF0A00000) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+// error: = note: the `when` rule of `Port.data` reads `Port.status`
+// error: 1 error found

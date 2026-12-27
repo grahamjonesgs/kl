@@ -1,0 +1,11 @@
+// A register's attributes come before its rule (DT1).
+device Port at 0xF0A0_0000 {
+    reg status : R u8 @ 0x00 { busy: bit 0 }
+    reg data   : R u8 @ 0x08 when !status.busy consuming;
+}
+
+fn main() {}
+
+// error: ready_rule_order.kl:4:48: error: a register's attributes come before its `when` rule
+// error: = note: for example `reg data : R u8 @ 0x08 consuming when !status.empty;`
+// error: 1 error found

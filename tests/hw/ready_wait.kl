@@ -1,0 +1,52 @@
+// `when` rules and `wait REG` (DT1): each form of rule, a device that gets ready late, `within` with
+// and without `else`, a value worked out before the wait, field writes, and names like the new words.
+device Port at 0xF0A0_0000 {
+    reg tx     : W u8 @ 0x00 when !status.busy;
+    reg rx     : R u8 @ 0x08 consuming when !status.empty && status.level == 2;
+    reg status : R u8 @ 0x10 { busy: bit 0, empty: bit 1, level: bits 5..4 }
+    reg size   : RW u16 @ 0x18 when run & 1 == 0 keeps { w: bits 7..0, h: bits 15..8 }
+    reg run    : RW u32 @ 0x20 when run & 0x100 != 0 || (run == 0 && !status.busy);
+    reg sum    : R i32 @ 0x28 when status.busy || run & 0x30 == 0x10;
+}
+
+struct When { when: i64, keeps: i64 }
+
+fn letter(n: u8) -> u8 {
+    print("letter ", n, "\n");
+    'a' + n
+}
+
+fn main() {
+    // status is busy at its 1st and 2nd read.
+    wait Port.tx = letter(1);
+    let got = wait Port.rx;
+    print(got, "\n");
+    wait Port.size = 0x0203;
+    wait Port.size.h = 7;
+    wait Port.run = 0x11;
+    print(wait Port.sum, "\n");
+    let late = wait Port.rx within 0 s;
+    print(late, "\n");
+    let other = wait Port.rx within 0 ms else { 9 };
+    print(other, "\n");
+    let now = (wait Port.sum within 1 s) == Some(-2);
+    print(now, "\n");
+    wait Port.rx within 0 ms else { print("nothing\n"); };
+    let when = 1;
+    let keeps = When { when: when, keeps: 2 };
+    if when == 1 && keeps.when != keeps.keeps {
+        print(when, keeps.keeps, "\n");
+    }
+}
+
+// targets: x86
+// mock: 0xf0a00010@0=0x1,0xf0a00010@2=0x2,0xf0a00010@4=0x20,0xf0a00010@7=0x2,0xf0a00008=0x41,0xf0a00020@0=0x1,0xf0a00020@2=0x0,0xf0a00028=0xfffffffe
+
+// out: letter 1
+// out: 65
+// out: -2
+// out: None
+// out: 9
+// out: true
+// out: nothing
+// out: 12

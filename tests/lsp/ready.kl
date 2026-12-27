@@ -1,0 +1,15 @@
+// Registers with `when` rules in the language server (DT1).
+device Port at 0xF0A0_0000 {
+    reg tx     : W u8 @ 0x00 when !status.busy;
+    reg rx     : R u8 @ 0x08 consuming when !status.empty;
+    reg size   : RW u16 @ 0x10 when run & 1 == 0 keeps;
+    reg run    : RW u32 @ 0x18 when !status.busy || run == 0;
+    reg status : R u8 @ 0x20 { busy: bit 0, empty: bit 1 }
+}
+
+fn main() {
+    wait Port.tx = 65;
+    let c = wait Port.rx within 5 ms else { 0 };
+    wait Port.size = c as u16;
+    wait until !Port.status.busy;
+}

@@ -1,0 +1,15 @@
+// Registers' `when` rules (DT1): in the columns the author aligned, or one space.
+device Port at 0xF0A0_0000 {
+    reg tx     : W u8  @ 0x00             when  !status.busy ;
+    reg rx     : R u8  @ 0x08   consuming   when !status . empty&&status.level==2;
+    reg size:RW u16@0x10 when run&1==0   keeps{w:bits 7..0,h:bits 15..8}
+    reg run    : RW u32 @ 0x20 when run & 0x100 != 0||( run==0 && ! status.busy );
+    reg status : R u8  @ 0x18 { busy: bit 0, empty: bit 1, level: bits 5..4 }
+}
+
+fn main() {
+    wait   Port.tx=65;
+    let c=wait Port . rx   within 5 ms else{0};
+    wait
+        Port.size . w = c;
+}

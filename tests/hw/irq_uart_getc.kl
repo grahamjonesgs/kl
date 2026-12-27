@@ -1,0 +1,41 @@
+// lib/uart.kl's `getc` in the main program, `try_getc` in a handler (DT1): as irq_uart_receive.kl.
+// 300 bytes are typed, so 300 must be received; until DT1 it was 301 at -O0.
+use uart;
+use board;
+
+shared var got: u32 = 0;
+shared var ticks: u32 = 0;
+
+every 1 ms {
+    ticks += 1;
+    while let Some(_) = uart.try_getc() {
+        got += 1;
+    }
+}
+
+fn main() {
+    // (A tick every 20,000 cycles: the 16-byte FIFO never fills.)
+    Timer.period = 20_000;
+    var mine: u32 = 0;
+    for k in 0..40 {
+        let n = ticks;
+        wait until ticks != n;
+        wait until Timer.count > 19_500;
+        for _ in 0..k {
+            let _ = Board.leds;
+        }
+        for _ in 0..2 {
+            let _ = uart.getc();
+            mine += 1;
+        }
+    }
+    // The rest arrives.
+    for _ in 0..400_000 {
+        let _ = Board.leds;
+    }
+    print(mine + critical { got }, "\n");
+}
+
+// targets: baremetal
+// uart-in: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+// out: 300

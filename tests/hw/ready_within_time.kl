@@ -1,0 +1,37 @@
+// How long `wait REG within T` waits when the device never gets ready (DT1): at least T, and hardly
+// more, with a handler and `critical`, from a variable and in both units.
+device Port at 0xF0A0_0000 {
+    reg data   : R u8 @ 0x08 consuming when status.ready;
+    reg status : R u8 @ 0x10 { ready: bit 0 }
+}
+use board;
+use cpu;
+
+shared var ticks: u32 = 0;
+
+every 1 ms {
+    ticks += 1;
+}
+
+// Is the wait's length `ms`, at most 50 us over?
+fn right(ms: i32) -> bool {
+    let start = cpu.cycle();
+    let r = wait Port.data within ms ms;
+    let took = cpu.cycle() - start;
+    let least = if ms < 0 { 0 as u64 } else { ms as u64 * 100_000 };
+    r.is_none() && took >= least && took < least + 5_000
+}
+
+fn main() {
+    print(right(0), right(-3), right(1), right(3), right(20), "\n");
+    let start = cpu.cycle();
+    let r = critical { wait Port.data within 1 s else { 7 } };
+    print(r, " ", (cpu.cycle() - start) / 100_000, "\n");
+    print(ticks >= 20, "\n");
+}
+
+// targets: baremetal
+// max-instructions: 200000000
+// out: truetruetruetruetrue
+// out: 7 1000
+// out: true

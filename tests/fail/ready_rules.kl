@@ -1,0 +1,61 @@
+// What a register's `when` rule may say (DT1).
+device Port at 0xF0A0_0000 {
+    reg status : R u8 @ 0x00 { busy: bit 0, level: bits 5..4 }
+    reg pop    : R u8 @ 0x08 consuming;
+    reg cmd    : W u8 @ 0x10;
+    reg bits   : R @ 0x18 { on: bit 0 }
+    reg a : W u8 @ 0x20 when busy;
+    reg b : W u8 @ 0x28 when Port.status.busy;
+    reg c : W u8 @ 0x30 when status.level;
+    reg d : W u8 @ 0x38 when !status;
+    reg e : W u8 @ 0x40 when status.level == 4;
+    reg f : W u8 @ 0x48 when status & 0x100 == 0;
+    reg g : W u8 @ 0x50 when status & 4 == 2;
+    reg h : W u8 @ 0x58 when status & 3 != 0;
+    reg i : W u8 @ 0x60 when status != 1;
+    reg j : W u8 @ 0x68 when pop == 0;
+    reg k : W u8 @ 0x70 when cmd == 0 && other.busy;
+    reg l : W u8 @ 0x78 when status > 1;
+    reg m : W @ 0x80 trigger when !status.busy;
+    reg n : R u8 @ 0x88 when !status.busy keeps;
+    reg o : W u8 @ 0x90 when bits == 1;
+    reg p : W u8 @ 0x98 when status == LIMIT;
+    reg q : W u8 @ 0xA0 when status.ready;
+    reg r : W u8 @ 0xA8 when true;
+}
+
+fn main() {}
+
+// error: ready_rules.kl:7:30: error: device `Port` has no register `busy`
+// error: = note: a `when` rule tests this device's registers: status, pop, cmd, bits, a, b, c, d, e, f, g, h, i, j, k, l, m, n, o, p, q, r
+// error: ready_rules.kl:8:30: error: a `when` rule is made of tests of the device's own registers
+// error: = note: a test is a one-bit field (`status.ready`, `!status.busy`), `REG == NUMBER`, `REG.FIELD == NUMBER` or `REG & MASK == NUMBER`; `&&` and `||` join them
+// error: ready_rules.kl:9:30: error: `status.level` isn't a one-bit field
+// error: = note: say what its value must be: `status.level == NUMBER`
+// error: ready_rules.kl:10:31: error: `status` isn't a one-bit field
+// error: = note: say what its value must be: `status == NUMBER`
+// error: ready_rules.kl:11:46: error: this can never be true: 4 doesn't fit
+// error: ready_rules.kl:12:30: error: the mask must have bits of the 8-bit register set, and no others
+// error: ready_rules.kl:13:44: error: this can never be true: 2 has bits that aren't in the mask
+// error: ready_rules.kl:14:30: error: a `when` rule says what the bits are, so `!=` is only for one bit: `REG & BIT != 0`
+// error: = note: write `== NUMBER`, or join tests with `||`
+// error: ready_rules.kl:15:30: error: a `when` rule says what the bits are, so `!=` is only for one bit: `REG & BIT != 0`
+// error: = note: write `== NUMBER`, or join tests with `||`
+// error: ready_rules.kl:16:30: error: a `when` rule can't test `Port.pop`: reading it has a side effect (`consuming`)
+// error: ready_rules.kl:17:30: error: a `when` rule can't test `Port.cmd`: it can't be read
+// error: ready_rules.kl:17:42: error: device `Port` has no register `other`
+// error: = note: a `when` rule tests this device's registers: status, pop, cmd, bits, a, b, c, d, e, f, g, h, i, j, k, l, m, n, o, p, q, r
+// error: ready_rules.kl:18:30: error: a `when` rule is made of tests of the device's own registers
+// error: = note: a test is a one-bit field (`status.ready`, `!status.busy`), `REG == NUMBER`, `REG.FIELD == NUMBER` or `REG & MASK == NUMBER`; `&&` and `||` join them
+// error: ready_rules.kl:19:30: error: a `trigger` register can't have a `when` rule
+// error: = note: wait before the trigger: `wait until COND; Port.m.trigger();`
+// error: ready_rules.kl:20:43: error: `keeps` is for writes, and `Port.n` is read-only
+// error: = note: it says that a write needs the condition but doesn't end it
+// error: ready_rules.kl:21:30: error: `Port.bits` has no value type, so it can't be compared as a whole
+// error: = note: test one of its fields
+// error: ready_rules.kl:22:40: error: a `when` rule compares with a number
+// error: = note: write the integer itself: it is part of the register's declaration
+// error: ready_rules.kl:23:37: error: register `Port.status` has no field `ready`
+// error: ready_rules.kl:24:30: error: a `when` rule is made of tests of the device's own registers
+// error: = note: a test is a one-bit field (`status.ready`, `!status.busy`), `REG == NUMBER`, `REG.FIELD == NUMBER` or `REG & MASK == NUMBER`; `&&` and `||` join them
+// error: 19 errors found

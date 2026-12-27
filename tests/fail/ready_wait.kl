@@ -1,0 +1,50 @@
+// `wait REG` where it can't be (DT1).
+device Port at 0xF0A0_0000 {
+    reg status : R u8 @ 0x00 { busy: bit 0 }
+    reg data   : RW u16 @ 0x08 when !status.busy;
+    reg got    : R u8 @ 0x10 consuming when !status.busy;
+    reg plain  : RW u8 @ 0x18;
+}
+
+fn main() {
+    let a = wait Port.plain;
+    wait Port.plain = 1;
+    let b = wait Port.data;
+    wait Port.got = 1;
+    wait Port.data += 1;
+    wait Port.data within 5 ms = 1;
+    wait Port.data = 70000;
+    let c = wait Port.none;
+    let d = wait Port.data.low;
+    let e: bool = wait Port.got;
+    let f = wait Port.got within true ms;
+    let g = wait Port.got within 5 ms else { "none" };
+    let h = wait Port;
+    wait Port.got += 1;
+}
+
+// error: ready_wait.kl:10:18: error: `Port.plain` has no `when` rule, so there is nothing to wait for
+// error: = note: a rule in the register's declaration says when it is ready: `reg data : R u8 @ 0x08 when !status.empty;`
+// error: = note: `wait until COND;` waits for a condition, and `wait change Port.plain` for a new value
+// error: ready_wait.kl:11:10: error: `Port.plain` has no `when` rule, so there is nothing to wait for
+// error: = note: a rule in the register's declaration says when it is ready: `reg data : R u8 @ 0x08 when !status.empty;`
+// error: = note: `wait until COND;` waits for a condition
+// error: ready_wait.kl:12:18: error: the `when` rule of `Port.data` says when it may be written, not read
+// error: = note: `wait Port.data = VALUE;` waits and writes
+// error: ready_wait.kl:13:10: error: `Port.got` is read-only, so `Port.got` can't be written
+// error: ready_wait.kl:14:5: error: `wait` goes with a plain write, not with `+=`
+// error: = note: write the whole value: `wait Port.data = VALUE;`
+// error: ready_wait.kl:15:27: error: a write can't be given up: `within` is for a wait that gives a value
+// error: = note: `wait Port.data = VALUE;` waits as long as it takes
+// error: ready_wait.kl:16:22: error: literal 70000 is out of range for u16 (0..=65535)
+// error: ready_wait.kl:17:23: error: device `Port` has no register `none`
+// error: = note: its registers are: status, data, got, plain
+// error: ready_wait.kl:18:28: error: register `Port.data` has no field `low`
+// error: = note: `Port.data` has no fields
+// error: ready_wait.kl:19:19: error: mismatched types: expected bool, found u8
+// error: ready_wait.kl:20:34: error: the timeout must be an integer, found bool
+// error: ready_wait.kl:21:46: error: mismatched types: the `else` block gives str, but `Port.got` is u8 (give a u8 or nothing)
+// error: ready_wait.kl:22:18: error: `Port` is a device, not a value; use one of its registers (`Port.status`)
+// error: ready_wait.kl:23:5: error: `wait` goes with a plain write, not with `+=`
+// error: = note: write the whole value: `wait Port.got = VALUE;`
+// error: 14 errors found
