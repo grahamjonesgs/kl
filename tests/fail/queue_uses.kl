@@ -80,8 +80,8 @@ fn main() {
 // error: queue_uses.kl:33:5: error: invalid left-hand side of assignment
 // error: queue_uses.kl:34:5: error: invalid left-hand side of assignment
 // error: queue_uses.kl:35:14: error: cannot take the address of a temporary value; store it in a `var` first
-// error: queue_uses.kl:37:10: error: `wait` takes a `shared queue`, and this is i64
+// error: queue_uses.kl:37:10: error: `wait` takes a `shared queue` or a register with a `when` rule, and this is i64
 // error: = note: `wait until COND;` waits for a condition, and `wait change REG` for a device's register
-// error: queue_uses.kl:38:10: error: `wait` takes a `shared queue`, and this is i64
+// error: queue_uses.kl:38:10: error: `wait` takes a `shared queue` or a register with a `when` rule, and this is i64
 // error: = note: `wait until COND;` waits for a condition, and `wait change REG` for a device's register
 // error: queue_uses.kl:39:17: error: mismatched types: expected u8, found Event

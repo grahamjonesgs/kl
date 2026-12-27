@@ -508,7 +508,7 @@ fn main() {
 ```text error
 error: `Uart.tx_data` can be written only when `!status.tx_busy`, and a handler may have changed that since the check
 note: checked here
-note: the `every 1 s` handler may use the device too, and can come between the check and this write
+note: the `every` handler may use the device too, and can come between the check and this write
 note: a write before that is lost
 help: wait for it: `wait Uart.tx_data = 'a'`
 ```

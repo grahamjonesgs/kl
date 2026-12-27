@@ -15,9 +15,9 @@ fn main() {
 }
 
 // flags: --target klausscpu-linux
-// error: uart_linux.kl:10:5: error: `uart.puts` is for bare metal only: it uses `Uart.status` (0xF0010010), which Linux doesn't allow a program
+// error: uart_linux.kl:10:5: error: `uart.puts` is for bare metal only: it uses `Uart.tx_data` (0xF0010000), which Linux doesn't allow a program
 // error: lib/uart.kl:
-// error: note: module `uart` uses `Uart.status` here
+// error: note: module `uart` uses `Uart.tx_data` here
 // error: = note: a klausscpu-linux program may use only the registers /dev/klausscpu-mmio whitelists
 // error: = help: build for bare metal (`--target klausscpu-none`)
 // error: uart_linux.kl:12:25: error: `uart.getc` is for bare metal only
