@@ -26830,6 +26830,63 @@ No program that compiled changes its meaning: each pair allowed now, and each ca
 - The 16 gates passed on 56d05f87 but for frozen's 12 fmtmut records above, not stored then.
 - Not run: the board, macOS.
 
+## 167. DT1: when a device is ready (2026-12-27)
+
+A write to a device that is busy is lost, and a read of one with nothing to give gives an old value. A
+register can now say when it is ready, and `wait REG` waits for that. (DT2 will refuse an access that doesn't look
+first; DT3 adds device types. The design: `devtype/design.md` of the three streams, reviewed 2026-12-26.)
+
+### 167.1 The language
+
+- **`reg R : ... ATTRS when COND [keeps] { fields }`.** COND is made of tests of the same device's registers
+  (readable, not `consuming`, with a value type or a field named): `F`, `!F` (one bit), `R == N`, `R.F == N`,
+  `R & MASK == N`, `R & BIT != 0`, `&&`, `||`, parentheses. The rule is about writes, or about reads if the register can't
+  be written. `keeps`: a write needs COND and doesn't end it. Not on a `trigger`.
+- **`wait REG = v;`** works out `v`, waits until COND holds, writes. Fields too.
+- **`wait REG`** and **`wait REG within T ms|s [else {...}]`** read: a value, an `Option`, or the block's value.
+- **With handlers in the program** each look is made with interrupts off, and the access in the same `critical` as the
+  look that found COND true. Interrupts are on between two looks. In a handler, in `critical`, and in a program
+  without handlers there is nothing to turn off.
+- `when`, `keeps` are words only there. Nothing that parsed before means something else.
+- No `within` on a write: what the program does when the byte was not sent is a question for `wait until ... within`,
+  should it come.
+
+### 167.2 What was done
+
+- parser.kl `when_part`; device.kl `Rule`, `reg_rule` (the checks of a rule); check_ready.kl (new, a part of
+  check): the waits, made of HIR that exists (`WaitPoll`, `critical`'s block, `RegRead`, `RegWrite`), so nothing after the checker
+  knows of them. check_machine.kl's `poll_loop` is the one loop of all polling waits now.
+- lib/ready.kl (new, loaded for `wait REG within`) and runtime/klrt.c `kl_irq_poll_end`, `kl_irq_poll_over`: the
+  time limit. On bare metal it is CYCLE's, which runs with interrupts off too (the timer's count doesn't). A look follows the
+  test of the time, so a device that got ready is never missed.
+- `gen-board`: `when COND [keeps]` in lib/board.overrides; 21 rules in lib/board.kl: `Uart.tx_data`, `Uart.rx_data`,
+  `Trng.data`, and the registers of the blitter, AES, GCM and the L2 cache's control (`keeps` for those that only
+  set something up).
+- Hover, definition, references, completion, `klc doc`, both grammars, `klc fmt`.
+- **Three errors of the libraries**, found by the design, with a test each that fails before (on the emulator, and the
+  mock for the last):
+  - `uart.write_byte` (so `putc`, `puts`): a byte of the main program was lost when a handler sent one between its
+    look and its write (irq_uart_send: 779 of 780 bytes arrived).
+  - `uart.getc`, `try_getc`: the same for a received byte, which came twice (irq_uart_receive, irq_uart_getc: 302
+    and 301 for 300).
+  - `random.hardware`: the same, an old number again (irq_random: 8 to 16 of them in a run).
+
+### 167.3 Results
+
+- **No program changed its meaning**; none is refused by DT1. A rule alone changes no IR.
+- **IR changed**: the programs that use lib/uart.kl or lib/random.kl, for the repairs: examples/uart_hello; tests/run
+  uart_poll, uart_shell, random_no_trng, random_rng, library_methods; tests/hw mock_old_rx, mock_uart_two, random_hardware; chapter 13's
+  program with `use random`; lib/random.kl's own tests. Without a handler `write_byte` and `getc` are the same code as before (their
+  lines moved); `try_getc` and `random.hardware` have one more block.
+- **Messages changed**: tests/fail/library_clash (a line number of lib/board.kl); uart_linux, and uart_poll for Linux (line numbers, and the
+  register named first is `Uart.tx_data`); queue_uses ("takes a `shared queue` or a register with a `when` rule").
+- **`klc doc`**: all 5,138 records, for each has the built-ins' page and that has one entry more. (A build without the
+  entry changes only programs that use board, whose page shows the rules: tried on 203.)
+- A program for the PC is 80 to 250 bytes larger: the runtime has two functions more.
+- Found on the way, not of this change: a device or type of the program with the name of a type parameter of the libraries (`U`,
+  `A`) gives errors in lib/prelude.kl and lib/iter.kl.
+- Not run: the board, macOS.
+
 ## 168. TK: cooperative tasks
 
 The design: ~/.cache/kl-hw2/tasks/design.md. Steps: TK1 `wait N ms`, TK2 tasks on x86_64 and bare metal, TK3
