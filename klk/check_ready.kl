@@ -1,0 +1,343 @@
+part of check;
+
+// ready rules (plan §167): `wait REG`, `wait REG within T ms` and `wait REG = VALUE;` on a register
+// declared with `when COND`.
+
+impl Ck {
+    /// Does the program have a handler (`interrupt`, `every`)? Asked of the items: the handlers'
+    /// bodies are checked last.
+    fn any_handler(self) -> bool {
+        for it in self.g.m.items.iter() {
+            match *it {
+                Item.Every(_) | Item.Interrupt(_) => return true,
+                _ => {}
+            }
+        }
+        false
+    }
+
+    /// May a handler run between two steps of the code here?
+    fn interruptible(self) -> bool {
+        // (A closure's body runs where it is called, wherever it is written.)
+        if self.f.closures.len == 0 && (self.f.handler.is_some() || self.f.critical > 0) {
+            return false;
+        }
+        self.any_handler()
+    }
+
+    /// `wait REG [within ..]`, the `waits` entry `w`; -1 when it doesn't name a register.
+    fn wait_reg(var self, w: i64, span: Span) -> i64 {
+        let wc = self.g.tree.waits[w];
+        if !self.device_path(wc.reg) {
+            return -1;
+        }
+        let rspan = self.ast_span(wc.reg);
+        let (r, f) = match self.reg_path_of(wc.reg) {
+            RegPath.No => return -1,
+            RegPath.Bad => return self.wait_rest(wc, None, span),
+            RegPath.Reg(r, f) => (r, f),
+        };
+        if !self.wait_rule(r, false, rspan, span) {
+            return self.wait_rest(wc, None, span);
+        }
+        let read = self.reg_read(r, f, rspan);
+        let hir.ExprKind.RegRead(acc) = self.kind_of(read) else { return self.wait_rest(wc, None, span) };
+        if !self.rule_linux(r, rspan) {
+            return self.wait_rest(wc, Some(acc.ty), span);
+        }
+        if let Some(wi) = wc.within {
+            return self.wait_reg_within(r, read, wi, span);
+        }
+        let ty = acc.ty;
+        let c = self.rule_cond(r, rspan);
+        let poll = self.poll_loop(c, rspan, span);
+        let first = self.hir.stmt(hir.Stmt.Expr(poll));
+        if !self.interruptible() {
+            let sl = self.hir.list([first][..]);
+            let blk = self.hir.block(sl, Some(read), ty);
+            return self.mk(hir.ExprKind.Block(blk), ty, span);
+        }
+        let look = self.rule_look(r, read, rspan, span);
+        let second = self.hir.stmt(hir.Stmt.Expr(look));
+        let sl = self.hir.list([first, second][..]);
+        let body = self.hir.block(sl, None, types.UNIT);
+        self.mk(hir.ExprKind.Loop(body), ty, span)
+    }
+
+    /// `if COND { break value; }`, in `critical` where a handler could come between the two.
+    fn rule_look(var self, r: i64, value: i64, rspan: Span, span: Span) -> i64 {
+        let c = self.rule_cond(r, rspan);
+        let brk = self.mk(hir.ExprKind.Break(0, Some(value), 0), types.NEVER, span);
+        self.rule_if(c, [brk][..], span)
+    }
+
+    /// `if c { does }` (it ends with a `break`), in `critical` where a handler could come between.
+    fn rule_if(var self, c: i64, does: []const i64, span: Span) -> i64 {
+        var ss: [dyn]i64 = [];
+        for x in does {
+            ss.push(self.hir.stmt(hir.Stmt.Expr(x)));
+        }
+        let dl = self.hir.list(ss[..]);
+        let then = self.hir.block(dl, None, types.NEVER);
+        let x = self.mk(hir.ExprKind.If(c, then, None), types.UNIT, span);
+        if !self.interruptible() {
+            return x;
+        }
+        let s = self.hir.stmt(hir.Stmt.Expr(x));
+        let sl = self.hir.list([s][..]);
+        let inner = self.hir.block(sl, None, types.UNIT);
+        self.in_critical(inner, span)
+    }
+
+    /// `wait REG within T ms|s [else B]`: `{ let until = ..; loop { let over = ..; if COND { break
+    /// Some(REG); } if over { break None; } } }`. The clock is asked before the look, so the last
+    /// look comes after the time is up, and `within 0 ms` looks once.
+    fn wait_reg_within(var self, r: i64, read: i64, wi: ast.Within, span: Span) -> i64 {
+        let ty = self.ty_of(read);
+        let rspan = self.hir.exprs[read].span;
+        let t = self.expr(wi.time, None);
+        self.require_int(t, self.ast_span(wi.time), "the timeout");
+        let tt = self.ty_of(t);
+        if self.g.tys.contains_error(tt) {
+            if let Some(b) = wi.els {
+                self.block(b, Some(ty));
+            }
+            return self.err(span);
+        }
+        let signed = match self.g.tys.ty(tt) {
+            Type.Int(k) => k.signed(),
+            _ => true,
+        };
+        let al = self.g.tys.list([ty][..]);
+        let opt = self.g.generic(types.Builtin.Option, al, span, &self.diags);
+        let Type.Tagged(oid) = self.g.tys.ty(opt) else { return self.err(span) };
+        let t64 = if tt == types.I64 { t } else { self.mk(hir.ExprKind.Cast(t), types.I64, span) };
+        var vals: [dyn]i64 = [];
+        vals.push(t64);
+        vals.push(self.mk(hir.ExprKind.Int(if signed { 1 } else { 0 }), types.I64, span));
+        vals.push(self.mk(hir.ExprKind.Int(if self.text(wi.unit.name) == "s" { 1000 } else { 1 }), types.I64, span));
+        let start = self.ready_helper("$ready.end", vals[..], span);
+        let until = self.declare_hidden("wait.until", types.I64, false, span);
+        let s1 = self.hir.stmt(hir.Stmt.Let(until, start));
+        // The loop's body.
+        let ul = self.mk(hir.ExprKind.Local(until), types.I64, span);
+        let ask = self.ready_helper("$ready.over", [ul][..], span);
+        let over = self.declare_hidden("wait.over", types.BOOL, false, span);
+        let b1 = self.hir.stmt(hir.Stmt.Let(over, ask));
+        let rl = self.hir.list([read][..]);
+        let some = self.mk(hir.ExprKind.Variant(oid, 1, rl), opt, span);
+        let look = self.rule_look(r, some, rspan, span);
+        let b2 = self.hir.stmt(hir.Stmt.Expr(look));
+        let none = self.mk(hir.ExprKind.Variant(oid, 0, ast.List { start: 0, len: 0 }), opt, span);
+        let brk = self.mk(hir.ExprKind.Break(0, Some(none), 0), types.NEVER, span);
+        let bs = self.hir.stmt(hir.Stmt.Expr(brk));
+        let tl = self.hir.list([bs][..]);
+        let then = self.hir.block(tl, None, types.NEVER);
+        let ol = self.mk(hir.ExprKind.Local(over), types.BOOL, span);
+        let end = self.mk(hir.ExprKind.If(ol, then, None), types.UNIT, span);
+        let b3 = self.hir.stmt(hir.Stmt.Expr(end));
+        let bl = self.hir.list([b1, b2, b3][..]);
+        let body = self.hir.block(bl, None, types.UNIT);
+        let l = self.mk(hir.ExprKind.Loop(body), opt, span);
+        let sl = self.hir.list([s1][..]);
+        let blk = self.hir.block(sl, Some(l), opt);
+        let got = self.mk(hir.ExprKind.Block(blk), opt, span);
+        let Some(b) = wi.els else { return got };
+        let name = match self.hir.exprs[read].kind {
+            hir.ExprKind.RegRead(acc) => self.g.regs[acc.reg].full_name.clone(),
+            _ => format("the register"),
+        };
+        self.or_else(got, ty, b, format("`", name, "` is "), span)
+    }
+
+    /// A call of one of lib/ready.kl's functions.
+    fn ready_helper(var self, name: str, vals: []const i64, span: Span) -> i64 {
+        let k = self.g.intern(name);
+        let fid = match self.g.func_ids.get(&k) {
+            Some(f) => *f,
+            None => return self.err(span),
+        };
+        let none: [0]i64 = [];
+        self.helper_call(span, fid, none[..], none[..], vals, span)
+    }
+
+    /// `wait REG = VALUE;`, `w` the `waits` entry of the place; -1 when it doesn't name a register.
+    fn wait_write(var self, w: i64, op: Option<ast.BinOp>, value: i64, pspan: Span, span: Span) -> i64 {
+        let wc = self.g.tree.waits[w];
+        if !wc.queue || !self.device_path(wc.reg) {
+            return -1;
+        }
+        let rspan = self.ast_span(wc.reg);
+        let (r, f) = match self.reg_path_of(wc.reg) {
+            RegPath.No => return -1,
+            RegPath.Bad => {
+                self.discarded_value(value, None);
+                return self.wait_rest(wc, None, span);
+            }
+            RegPath.Reg(r, f) => (r, f),
+        };
+        let name = self.reg_name(r, f);
+        var bad = false;
+        if let Some(wi) = wc.within {
+            self.diags.push(Diag.error(self.ast_span(wi.time), format("a write can't be given up: `within` is for a wait that gives a value"))
+                .note(None, format("`wait ", name, " = VALUE;` waits as long as it takes")));
+            bad = true;
+        } else if let Some(o) = op {
+            self.diags.push(Diag.error(span, format("`wait` goes with a plain write, not with `", ast.binop_symbol(o), "=`"))
+                .note(None, format("write the whole value: `wait ", name, " = VALUE;`")));
+            bad = true;
+        } else if !self.wait_rule(r, true, rspan, pspan) {
+            bad = true;
+        }
+        if bad {
+            self.discarded_value(value, None);
+            return self.wait_rest(wc, None, span);
+        }
+        let x = self.reg_write(r, f, value, None, rspan, span);
+        let hir.ExprKind.RegWrite(acc, v) = self.kind_of(x) else { return x };
+        if self.ty_of(x) == types.NEVER {
+            return x;
+        }
+        if !self.rule_linux(r, rspan) {
+            return self.err(span);
+        }
+        // The value is worked out before the wait.
+        var stmts: [dyn]i64 = [];
+        let plain = match self.kind_of(v) {
+            hir.ExprKind.Int(_) | hir.ExprKind.Bool(_) | hir.ExprKind.Local(_) => true,
+            _ => false,
+        };
+        var write = x;
+        if !plain {
+            let vt = acc.ty;
+            let vs = self.hir.exprs[v].span;
+            let h = self.declare_hidden("wait.v", vt, false, vs);
+            stmts.push(self.hir.stmt(hir.Stmt.Let(h, v)));
+            let l = self.mk(hir.ExprKind.Local(h), vt, vs);
+            write = self.mk(hir.ExprKind.RegWrite(acc, l), types.UNIT, span);
+        }
+        let c = self.rule_cond(r, rspan);
+        let poll = self.poll_loop(c, rspan, span);
+        if !self.interruptible() {
+            stmts.push(self.hir.stmt(hir.Stmt.Expr(poll)));
+            stmts.push(self.hir.stmt(hir.Stmt.Expr(write)));
+        } else {
+            let c2 = self.rule_cond(r, rspan);
+            let brk = self.mk(hir.ExprKind.Break(0, None, 0), types.NEVER, span);
+            let look = self.rule_if(c2, [write, brk][..], span);
+            let s1 = self.hir.stmt(hir.Stmt.Expr(poll));
+            let s2 = self.hir.stmt(hir.Stmt.Expr(look));
+            let sl = self.hir.list([s1, s2][..]);
+            let body = self.hir.block(sl, None, types.UNIT);
+            let l = self.mk(hir.ExprKind.Loop(body), types.UNIT, span);
+            stmts.push(self.hir.stmt(hir.Stmt.Expr(l)));
+        }
+        let sl = self.hir.list(stmts[..]);
+        let blk = self.hir.block(sl, None, types.UNIT);
+        self.mk(hir.ExprKind.Block(blk), types.UNIT, span)
+    }
+
+    /// Has the register `r` a rule for this kind of access? (Else reported.) `at`: the wait.
+    fn wait_rule(var self, r: i64, write: bool, rspan: Span, at: Span) -> bool {
+        if self.g.rec.on {
+            ide.use_(&self.g.rec, Span { lo: at.lo, hi: at.lo + 4 }, Def.Builtin(format("wait.reg")), "ide.use_/check:wait_rule#1");
+        }
+        let full = self.g.regs[r].full_name.clone();
+        if self.g.regs[r].rule.is_none() {
+            var d = Diag.error(rspan, format("`", full, "` has no `when` rule, so there is nothing to wait for"))
+                .note(None, format("a rule in the register's declaration says when it is ready: `reg data : R u8 @ 0x08 when !status.empty;`"));
+            d = if write {
+                d.note(None, format("`wait until COND;` waits for a condition"))
+            } else {
+                d.note(None, format("`wait until COND;` waits for a condition, and `wait change ", full, "` for a new value"))
+            };
+            self.diags.push(d);
+            return false;
+        }
+        if !write && self.g.regs[r].writable {
+            self.diags.push(Diag.error(rspan, format("the `when` rule of `", full, "` says when it may be written, not read"))
+                .note(None, format("`wait ", full, " = VALUE;` waits and writes")));
+            return false;
+        }
+        true
+    }
+
+    /// `check_linux` of the registers the rule of `r` reads.
+    fn rule_linux(var self, r: i64, span: Span) -> bool {
+        var regs: [dyn]i64 = [];
+        if let Some(u) = self.g.regs[r].rule {
+            for n in u.nodes.iter() {
+                if let device.RuleNode.Test(t) = *n {
+                    regs.push(t.reg);
+                }
+            }
+        }
+        for x in regs.iter() {
+            if !self.check_linux(*x, span) {
+                if *x != r {
+                    let note = format("the `when` rule of `", self.g.regs[r].full_name, "` reads `", self.g.regs[*x].full_name, "`");
+                    if let Some(d) = self.diags.list.pop() {
+                        self.diags.push(d.note(None, note));
+                    }
+                }
+                return false;
+            }
+        }
+        true
+    }
+
+    /// The condition of the rule of `r`, made anew: reads of the registers it names.
+    fn rule_cond(var self, r: i64, span: Span) -> i64 {
+        let n = match self.g.regs[r].rule {
+            Some(u) => u.nodes.len,
+            None => return self.err(span),
+        };
+        self.rule_part(r, n - 1, span)
+    }
+
+    fn rule_node(self, r: i64, k: i64) -> device.RuleNode {
+        match self.g.regs[r].rule {
+            Some(u) => u.nodes[k],
+            None => panic("rule_node: no rule"),
+        }
+    }
+
+    fn rule_part(var self, r: i64, k: i64, span: Span) -> i64 {
+        let t = match self.rule_node(r, k) {
+            device.RuleNode.Both(a, b) => {
+                let x = self.rule_part(r, a, span);
+                let y = self.rule_part(r, b, span);
+                return self.mk(hir.ExprKind.Binary(ast.BinOp.LogAnd, x, y), types.BOOL, span);
+            }
+            device.RuleNode.Either(a, b) => {
+                let x = self.rule_part(r, a, span);
+                let y = self.rule_part(r, b, span);
+                return self.mk(hir.ExprKind.Binary(ast.BinOp.LogOr, x, y), types.BOOL, span);
+            }
+            device.RuleNode.Test(t) => t,
+        };
+        var lo: i64 = 0;
+        var width: i64 = 64;
+        if t.field >= 0 {
+            lo = self.g.regs[t.reg].fields[t.field].lo;
+            width = self.g.regs[t.reg].fields[t.field].width;
+            if self.g.regs[t.reg].fields[t.field].ty == types.BOOL {
+                let acc = self.access(t.reg, t.field, types.BOOL);
+                let x = self.mk(hir.ExprKind.RegRead(acc), types.BOOL, span);
+                return if t.value != 0 { x } else { self.mk(hir.ExprKind.Unary(ast.UnOp.Not, x), types.BOOL, span) };
+            }
+        } else if let Some(s) = self.g.regs[t.reg].read {
+            width = s.width;
+        }
+        let ty = self.g.tys.int(device.uint_for(width));
+        let acc = self.access(t.reg, t.field, ty);
+        var x = self.mk(hir.ExprKind.RegRead(acc), ty, span);
+        let mask = t.mask >> lo as u64;
+        if width < 64 && mask != ((1 as u64) << width as u64) - 1 || width == 64 && mask != !(0 as u64) {
+            let m = self.mk(hir.ExprKind.Int(mask), ty, span);
+            x = self.mk(hir.ExprKind.Binary(ast.BinOp.And, x, m), ty, span);
+        }
+        let v = self.mk(hir.ExprKind.Int(t.value >> lo as u64), ty, span);
+        self.mk(hir.ExprKind.Binary(ast.BinOp.Eq, x, v), types.BOOL, span)
+    }
+}

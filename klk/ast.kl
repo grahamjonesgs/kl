@@ -277,11 +277,21 @@ pub struct RegMode {
     pub span: Span,
 }
 
+/// A register's ready rule (plan §167): `when COND [keeps]`, the condition an expression.
+pub struct When {
+    pub cond: i64,
+    /// The word `keeps`, when it is there.
+    pub keeps: Option<Span>,
+    /// From `when` to the rule's end.
+    pub span: Span,
+}
+
 pub struct RegDecl {
     pub name: Ident,
     pub modes: List,
     pub offset: NumSpan,
     pub attrs: List,
+    pub when: Option<When>,
     pub fields: List,
 }
 

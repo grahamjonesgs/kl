@@ -174,7 +174,7 @@ moves its type table into the `hir.Program`, and the rest is dropped.
 
 ### 2.3 Check
 
-The checker, module `check`, is the large one (about 30,100 lines): check.kl and eleven module
+The checker, module `check`, is the large one (about 30,100 lines): check.kl and twelve module
 parts, split by domain (P8c, SELF_HOSTING_PLAN §121; check.kl's header lists them, and each
 `// ---- ... ----` section header starts with its domain's word):
 
@@ -192,6 +192,7 @@ parts, split by domain (P8c, SELF_HOSTING_PLAN §121; check.kl's header lists th
 | check_traits.kl | 2,463 | bounds and their messages and fixes, a function's own `where`, `Into` by `From`, trait functions as values, qualified paths, `ambiguous` |
 | check_infer.kl | 2,454 | generic calls, type arguments, admissions (LT2w, R3′, R9), instances, generic traits' candidates, the expansive-cycle edges |
 | check_machine.kl | 1,348 | device registers, consuming reads, `wait until`, `critical`, atomics, `interrupt` and `every` handlers |
+| check_ready.kl | 340 | registers with a `when` rule: `wait REG`, its `within`, `wait REG = v;` |
 
 A part has no `use`s (check.kl's serve all), and its items come after check.kl's in the
 checker's order, in the `part` lines' order (so in klk's IR too).

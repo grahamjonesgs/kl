@@ -279,13 +279,13 @@
         },
         {
           "comment": "@ offset followed by register attributes",
-          "match": "(@)\\s*(0[xX][0-9A-Fa-f_]+|[0-9][0-9_]*)((?:\\s+(?:consuming|trigger|shadowed|linux)\\b)*)",
+          "match": "(@)\\s*(0[xX][0-9A-Fa-f_]+|[0-9][0-9_]*)((?:\\s+(?:consuming|trigger|shadowed|linux|waitable)\\b)*)",
           "captures": {
             "1": { "name": "keyword.operator.at.kl" },
             "2": { "name": "constant.numeric.kl" },
             "3": {
               "patterns": [
-                { "name": "storage.modifier.attribute.kl", "match": "\\b(?:consuming|trigger|shadowed|linux)\\b" }
+                { "name": "storage.modifier.attribute.kl", "match": "\\b(?:consuming|trigger|shadowed|linux|waitable)\\b" }
               ]
             }
           }
@@ -370,6 +370,19 @@
         },
         {
           "comment": "wait QUEUE, wait MODULE.QUEUE: a name follows (not an operator's word)",
+          "comment": "reg NAME : MODE @ OFFSET ATTRS when COND [keeps]",
+          "begin": "\\b(when)(?=\\s+(?!(?:as|in|else|within|ms|s)\\b)(?:!(?!=)|[(A-Za-z_]))",
+          "end": "(?=[;{}])",
+          "beginCaptures": {
+            "1": { "name": "keyword.control.kl" }
+          },
+          "patterns": [
+            { "name": "storage.modifier.attribute.kl", "match": "\\bkeeps\\b(?=\\s*(?:[;{]|$))" },
+            { "include": "$self" }
+          ]
+        },
+        {
+          "comment": "wait QUEUE, wait MODULE.QUEUE, wait DEV.REG: a name follows (not an operator's word)",
           "match": "\\b(wait)(?=\\s+(?!(?:until|change|as|in|else|within|ms|s)\\b)[A-Za-z_])",
           "captures": {
             "1": { "name": "keyword.control.kl" }

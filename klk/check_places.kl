@@ -679,6 +679,13 @@ impl Ck {
                 return (hir.Stmt.Expr(x), self.ty_of(x) == types.NEVER);
             }
         }
+        if let ast.ExprKind.WaitChange(w) = self.ast_kind(place) {
+            let ww = self.mo.wait_write;
+            let x = ww(self, w, op, value, self.ast_span(place), span);
+            if x >= 0 {
+                return (hir.Stmt.Expr(x), self.ty_of(x) == types.NEVER);
+            }
+        }
         self.union_store = op.is_none() && match self.ast_kind(place) {
             ast.ExprKind.Field(_, _) => true,
             _ => false,

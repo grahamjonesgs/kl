@@ -1424,6 +1424,12 @@ fn declarations(a: *const Analysis) -> [dyn]ide.Use {
                             continue;
                         }
                         out.push(ide.Use { span: r.name.span, def: ide.Def.Reg(rid) });
+                        // (The registers and fields its `when` rule names.)
+                        if let Some(u) = ix.regs[rid].rule {
+                            for w in u.uses.iter() {
+                                out.push(ide.Use { span: w.span, def: if w.field >= 0 { ide.Def.RegField(w.reg, w.field) } else { ide.Def.Reg(w.reg) } });
+                            }
+                        }
                         for j in 0..r.fields.len {
                             let f = a.tree.reg_fields[a.tree.at(r.fields, j)];
                             let fname = a.sy.text(f.name.name);

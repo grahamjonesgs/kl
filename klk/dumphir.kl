@@ -488,7 +488,11 @@ pub fn reg_debug(t: *const Tys, o: *String, r: *const RegDef) {
         type_debug(t, o, f.ty);
         append(o, " }");
     }
-    append(o, "] }");
+    append(o, "]");
+    if let Some(u) = r.rule {
+        append(o, ", when: ", u.text, if u.keeps { " keeps" } else { "" });
+    }
+    append(o, " }");
 }
 
 fn sorted_lines(o: *String, xs: *[dyn]String) {

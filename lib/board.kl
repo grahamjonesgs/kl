@@ -8,6 +8,11 @@
 //! klausscpu-linux programs may use them; bare-metal programs may use all.
 //! `waitable` ones the driver can wait on in the kernel (`wait change`).
 //!
+//! `when COND` says when a register is ready: a write (a read, if it can't be
+//! written) at any other time is lost, or gives an old value. `wait Uart.tx_data = b;`
+//! and `wait Uart.rx_data` wait for it. After a write that `keeps` it, the
+//! condition still holds.
+//!
 //! Sections of the map not generated (not in the overrides):
 //! - AMP core 2 mailbox
 //! - SD card
@@ -40,8 +45,8 @@ device Board at 0xF004_0000 {
 
 /// Uart: MMIO_MAP.md's section "UART", base 0xF0010000.
 device Uart at 0xF001_0000 {
-    reg tx_data : W u8 @ 0x00;                               // TX_DATA
-    reg rx_data : R u8 @ 0x08 consuming;                     // RX_DATA
+    reg tx_data : W u8 @ 0x00 when !status.tx_busy;          // TX_DATA
+    reg rx_data : R u8 @ 0x08 consuming when !status.rx_empty; // RX_DATA
     reg status : R u3 @ 0x10 { tx_busy: bit 0, rx_empty: bit 1, rx_full: bit 2 } // STATUS
 }
 
@@ -72,7 +77,7 @@ device Cache at 0xF005_0000 {
     reg status : R u1 @ 0x10 { mnt_busy: bit 0 }             // CACHE_STATUS
     reg icache_info : R u64 @ 0x18 { ways: bits 7..0, sets: bits 23..8, line_bytes: bits 31..24, total_bytes: bits 63..32 } // ICACHE_INFO
     reg l2_info : R u64 @ 0x20 { ways: bits 7..0, sets: bits 23..8, line_bytes: bits 31..24, total_bytes: bits 63..32 } // L2_INFO
-    reg l2_ctrl : RW u9 @ 0x28;                              // L2_CTRL
+    reg l2_ctrl : RW u9 @ 0x28 when l2_ctrl & 0x100 == 0;    // L2_CTRL
     reg op_addr : RW u32 @ 0x30;                             // CACHE_OP_ADDR
     reg op_len : RW u32 @ 0x38;                              // CACHE_OP_LEN
     reg read_hits : R u64 @ 0x40;                            // CNT_READ_HITS
@@ -138,53 +143,53 @@ device Perf at 0xF00D_0000 {
 device Trng at 0xF00C_0000 {
     reg ctrl : RW u8 @ 0x00 { enable: bit 0, reseed: bit 1 } // TRNG_CTRL
     reg status : R u8 @ 0x08 { ready: bit 0, health_ok: bit 1 } // TRNG_STATUS
-    reg data : R u64 @ 0x10 consuming;                       // TRNG_DATA
+    reg data : R u64 @ 0x10 consuming when status.ready;     // TRNG_DATA
 }
 
 /// Blit: MMIO_MAP.md's section "2D DMA blitter", base 0xF00E0000.
 device Blit at 0xF00E_0000 {
-    reg ctrl : W u5 @ 0x00;                                  // BLIT_CTRL
+    reg ctrl : W u5 @ 0x00 when status & 1 == 0;             // BLIT_CTRL
     reg status : RW u2 @ 0x08;                               // BLIT_STATUS
     reg dst_addr : RW u32 @ 0x10;                            // BLIT_DST_ADDR
-    reg dst_stride : RW u32 @ 0x18;                          // BLIT_DST_STRIDE
+    reg dst_stride : RW u32 @ 0x18 when status & 1 == 0 keeps; // BLIT_DST_STRIDE
     reg src_addr : RW u32 @ 0x20;                            // BLIT_SRC_ADDR
-    reg src_stride : RW u32 @ 0x28;                          // BLIT_SRC_STRIDE
-    reg width : RW u16 @ 0x30;                               // BLIT_WIDTH
-    reg height : RW u16 @ 0x38;                              // BLIT_HEIGHT
-    reg color : RW u16 @ 0x40;                               // BLIT_COLOR
-    reg alpha : RW u8 @ 0x48;                                // BLIT_ALPHA
+    reg src_stride : RW u32 @ 0x28 when status & 1 == 0 keeps; // BLIT_SRC_STRIDE
+    reg width : RW u16 @ 0x30 when status & 1 == 0 keeps;    // BLIT_WIDTH
+    reg height : RW u16 @ 0x38 when status & 1 == 0 keeps;   // BLIT_HEIGHT
+    reg color : RW u16 @ 0x40 when status & 1 == 0 keeps;    // BLIT_COLOR
+    reg alpha : RW u8 @ 0x48 when status & 1 == 0 keeps;     // BLIT_ALPHA
     reg mask_addr : RW u32 @ 0x50;                           // BLIT_MASK_ADDR
-    reg mask_stride : RW u32 @ 0x58;                         // BLIT_MASK_STRIDE
+    reg mask_stride : RW u32 @ 0x58 when status & 1 == 0 keeps; // BLIT_MASK_STRIDE
     reg cycles : R u32 @ 0x60;                               // BLIT_CYCLES
     reg chunk : RW u4 @ 0x68;                                // BLIT_CHUNK
 }
 
 /// Aes: MMIO_MAP.md's section "Crypto: AES-128", base 0xF00A0000.
 device Aes at 0xF00A_0000 {
-    reg ctrl : W u8 @ 0x00;                                  // AES_CTRL
+    reg ctrl : W u8 @ 0x00 when !status.busy || status.done; // AES_CTRL
     reg status : R u8 @ 0x08 { busy: bit 0, done: bit 1 }    // AES_STATUS
     reg key0 : W u64 @ 0x10;                                 // AES_KEY0
     reg key1 : W u64 @ 0x18;                                 // AES_KEY1
-    reg in0 : RW u64 @ 0x40;                                 // AES_IN0
-    reg in1 : RW u64 @ 0x48;                                 // AES_IN1
-    reg out0 : R u64 @ 0x50;                                 // AES_OUT0
-    reg out1 : R u64 @ 0x58;                                 // AES_OUT1
-    reg ctr0 : RW u64 @ 0xC0;                                // AES_CTR0
-    reg ctr1 : RW u64 @ 0xC8;                                // AES_CTR1
+    reg in0 : RW u64 @ 0x40 when !status.busy || status.done keeps; // AES_IN0
+    reg in1 : RW u64 @ 0x48 when !status.busy || status.done; // AES_IN1
+    reg out0 : R u64 @ 0x50 when !status.busy || status.done; // AES_OUT0
+    reg out1 : R u64 @ 0x58 when !status.busy || status.done; // AES_OUT1
+    reg ctr0 : RW u64 @ 0xC0 when !status.busy || status.done keeps; // AES_CTR0
+    reg ctr1 : RW u64 @ 0xC8 when !status.busy || status.done keeps; // AES_CTR1
     reg mode : RW u13 @ 0xD0;                                // AES_MODE
     reg cap : R u64 @ 0xF8;                                  // AES_CAP
 }
 
 /// Gcm: MMIO_MAP.md's section "AES-GCM / GHASH", base 0xF00A0080.
 device Gcm at 0xF00A_0000 {
-    reg ctrl : W u8 @ 0x80;                                  // GCM_CTRL
+    reg ctrl : W u8 @ 0x80 when !status.busy || status.done; // GCM_CTRL
     reg status : R u8 @ 0x88 { busy: bit 0, done: bit 1 }    // GCM_STATUS
     reg h0 : RW u64 @ 0x90;                                  // GCM_H0
     reg h1 : RW u64 @ 0x98;                                  // GCM_H1
     reg x0 : RW u64 @ 0xA0;                                  // GCM_X0
     reg x1 : RW u64 @ 0xA8;                                  // GCM_X1
-    reg tag0 : R u64 @ 0xB0;                                 // GCM_TAG0
-    reg tag1 : R u64 @ 0xB8;                                 // GCM_TAG1
+    reg tag0 : R u64 @ 0xB0 when !status.busy || status.done; // GCM_TAG0
+    reg tag1 : R u64 @ 0xB8 when !status.busy || status.done; // GCM_TAG1
 }
 
 /// Vga: MMIO_MAP.md's section "VGA output", base 0xF0110000.

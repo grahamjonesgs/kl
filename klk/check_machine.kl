@@ -32,6 +32,7 @@ pub struct WarnedAt {
 pub struct MachOutlined {
     machine_expr: fn(*Ck, i64, Option<i64>) -> i64,
     wait_until: fn(*Ck, i64, Span) -> i64,
+    wait_write: fn(*Ck, i64, Option<ast.BinOp>, i64, Span, Span) -> i64,
     reg_assign: fn(*Ck, Option<ast.BinOp>, i64, i64, Span) -> i64,
     reg_value: fn(*Ck, i64, ast.Ident, Span) -> i64,
     device_call: fn(*Ck, i64, ast.List, Option<i64>, Span) -> i64,
@@ -52,6 +53,7 @@ fn mach_outlined() -> MachOutlined {
     MachOutlined {
         machine_expr: Ck.machine_expr,
         wait_until: Ck.wait_until,
+        wait_write: Ck.wait_write,
         reg_assign: Ck.reg_assign,
         reg_value: Ck.reg_value,
         device_call: Ck.device_call,
@@ -868,11 +870,16 @@ impl Ck {
         if !d && regcheck.reads_c_global(&self.hir, &self.g, c) {
             return self.mk(hir.ExprKind.WaitPoll(c), types.UNIT, span);
         }
-        let not = self.mk(hir.ExprKind.Unary(ast.UnOp.Not, c), types.BOOL, self.ast_span(cond));
+        let x = self.poll_loop(c, self.ast_span(cond), span);
+        if d { -1 - x } else { x }
+    }
+
+    /// `while !c {}`: the wait for a condition that needs no handler to change.
+    fn poll_loop(var self, c: i64, cspan: Span, span: Span) -> i64 {
+        let not = self.mk(hir.ExprKind.Unary(ast.UnOp.Not, c), types.BOOL, cspan);
         let none = ast.List { start: 0, len: 0 };
         let body = self.hir.block(none, None, types.UNIT);
-        let x = self.mk(hir.ExprKind.While(not, body), types.UNIT, span);
-        if d { -1 - x } else { x }
+        self.mk(hir.ExprKind.While(not, body), types.UNIT, span)
     }
 
     /// `wait T ms|s`. In `critical` and in a handler it is an error: nothing else could run meanwhile.
@@ -1080,10 +1087,14 @@ impl Ck {
         let within = self.g.tree.waits[w].within;
         let q = self.g.tree.waits[w].reg;
         let Some(id) = self.queue_named(q) else {
+            let r = self.wait_reg(w, span);
+            if r >= 0 {
+                return r;
+            }
             let x = self.expr(q, None);
             if !self.g.tys.contains_error(self.ty_of(x)) {
                 let shown = self.show(self.ty_of(x));
-                self.diags.push(Diag.error(self.ast_span(q), format("`wait` takes a `shared queue`, and this is ", shown))
+                self.diags.push(Diag.error(self.ast_span(q), format("`wait` takes a `shared queue` or a register with a `when` rule, and this is ", shown))
                     .note(None, format("`wait until COND;` waits for a condition, and `wait change REG` for a device's register")));
             }
             return self.wait_rest(self.g.tree.waits[w], None, span);
@@ -1167,6 +1178,13 @@ impl Ck {
         let blk = self.hir.block(l1, Some(call), ot);
         let got = self.mk(hir.ExprKind.Block(blk), ot, span);
         let Some(b) = wi.els else { return got };
+        let qn = self.g.globals[id].name.clone();
+        self.or_else(got, elem, b, format("`", qn, "` holds "), span)
+    }
+
+    /// `match got { None => B, Some(e) => e }`, the `else` of a wait's `within`: `got` an
+    /// `Option` of `elem`; `holds` for the message.
+    fn or_else(var self, got: i64, elem: i64, b: i64, holds: String, span: Span) -> i64 {
         let els = self.block(b, Some(elem));
         let found = self.hir.blocks[els].ty;
         // (As `wait change`'s: a block without a value makes the wait a statement.)
@@ -1177,8 +1195,7 @@ impl Ck {
                 Some(x) => self.ast_span(x),
                 None => ab.span,
             };
-            let qn = self.g.globals[id].name.clone();
-            let msg = format("mismatched types: the `else` block gives ", self.show(found), ", but `", qn, "` holds ", self.show(elem), " (give a ", self.show(elem), " or nothing)");
+            let msg = format("mismatched types: the `else` block gives ", self.show(found), ", but ", holds, self.show(elem), " (give a ", self.show(elem), " or nothing)");
             self.error(at, msg);
         }
         let result = if unit { types.UNIT } else { elem };

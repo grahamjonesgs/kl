@@ -505,17 +505,19 @@ struct Legend {
 }
 
 /// The legend's attributes, in order; a page shows those its registers have.
-let LEGEND: [5]Legend = [
+let LEGEND: [6]Legend = [
     Legend { attr: "linux", what: "the klausscpu-mmio driver allows it, so programs on the board's Linux (klausscpu-linux) may use it; bare-metal programs may use every register" },
     Legend { attr: "waitable", what: "the driver can wait for it to change in the kernel (`wait change` under Linux)" },
     Legend { attr: "consuming", what: "a read has a side effect (it pops a FIFO), so klc reads it once per use" },
     Legend { attr: "trigger", what: "any write acts and the value is ignored: write it with `.trigger()`" },
     Legend { attr: "shadowed", what: "klc keeps a copy of the value written, so writing a field doesn't read the register" },
+    Legend { attr: "when", what: "the register is ready only then: a write (a read, if it can't be written) at another time is lost, or gives an old value. `wait Dev.reg = v;` and `wait Dev.reg` wait for it; after a write that `keeps` it, the condition still holds" },
 ];
 
 fn reg_has(r: *const doc.Reg, a: str) -> bool {
     for i in 0..r.attrs.len {
-        if r.attrs[i] == a {
+        let x = r.attrs[i][..];
+        if x == a || (a == "when" && x.len > 5 && x[..5] == "when ") {
             return true;
         }
     }

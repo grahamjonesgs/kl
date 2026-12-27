@@ -170,6 +170,7 @@ pub struct Reg {
     pub offset: Wide,
     /// As declared: `RW u12`, `W u16, R u32`, `W`.
     pub modes: String,
+    /// Its attributes, then its rule, `when COND`.
     pub attrs: [dyn]String,
     pub fields: [dyn]RegField,
     /// The comment ending its line (lib/board.kl: the map's name).
@@ -1682,6 +1683,9 @@ fn device_doc(b: *const B, d: ast.DeviceDecl, t: str, ls: *const Lines) -> Devic
         for ai in 0..r.attrs.len {
             let a = b.tree.idents[b.tree.at(r.attrs, ai)];
             attrs_v.push(format(b.set.sy.text(a.name)));
+        }
+        if let Some(w) = r.when {
+            attrs_v.push(format(span_text(&b.src, w.span)));
         }
         regs.push(Reg { name: format(rname), id: format("reg.", dname, ".", rname), offset: r.offset.v, modes: modes, attrs: attrs_v, fields: fields, note: note, doc: doc_above(t, ls, rl) });
     }

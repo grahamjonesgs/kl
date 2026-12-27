@@ -103,7 +103,10 @@ syn match klContext "\<\(shared\s\+\)\@<=queue\ze\s\+\h"
 " is coloured so too: no pattern tells them apart)
 syn match klContext "\<move\ze\s*|"
 syn match klContext "\<wait\ze\s\+until\>"
-" `wait QUEUE` (a name follows, not an operator's word)
+" A register's rule: `when COND [keeps]`
+syn match klContext "\<when\ze\s\+\(\(as\|in\|else\|within\|ms\|s\)\>\)\@!\(!=\@!\|[(A-Za-z_]\)"
+syn match klAttr    "\(\<when\>[^;{]*\s\)\@<=keeps\ze\s*[;{]"
+" `wait QUEUE`, `wait DEV.REG` (a name follows, not an operator's word)
 syn match klContext "\<wait\ze\s\+\(\(until\|change\|as\|in\|else\|within\|ms\|s\)\>\)\@!\h"
 syn match klContext "\<\(wait\s\+\)\@<=until\>"
 " `wait 500 ms`, `wait (n * 2) ms`
@@ -165,9 +168,9 @@ syn match klContext "\<ack\ze\s\+\h\w*\s*\."
 syn match klRegDecl "\<reg\>" nextgroup=klRegName skipwhite
 syn match klRegName contained "\h\w*"
 syn match klAccess  "\(:\s*\|,\s*\)\@<=\(RW\|R\|W\)\>"
-syn match klAttr    "\(@\s*\(0[xX][0-9A-Fa-f_]\+\|[0-9][0-9_]*\)\(\s\+\(consuming\|trigger\|shadowed\|linux\)\)*\s\+\)\@<=\(consuming\|trigger\|shadowed\|linux\)\>"
-syn match klAttr    "\(@\s*\(0[xX][0-9A-Fa-f_]\+\|[0-9][0-9_]*\)\s\+\)\@<=\(consuming\|trigger\|shadowed\|linux\)\>"
-syn match klAttr    "\(\<\(consuming\|trigger\|shadowed\|linux\)\s\+\)\@<=\(consuming\|trigger\|shadowed\|linux\)\>"
+syn match klAttr    "\(@\s*\(0[xX][0-9A-Fa-f_]\+\|[0-9][0-9_]*\)\(\s\+\(consuming\|trigger\|shadowed\|linux\|waitable\)\)*\s\+\)\@<=\(consuming\|trigger\|shadowed\|linux\|waitable\)\>"
+syn match klAttr    "\(@\s*\(0[xX][0-9A-Fa-f_]\+\|[0-9][0-9_]*\)\s\+\)\@<=\(consuming\|trigger\|shadowed\|linux\|waitable\)\>"
+syn match klAttr    "\(\<\(consuming\|trigger\|shadowed\|linux\|waitable\)\s\+\)\@<=\(consuming\|trigger\|shadowed\|linux\|waitable\)\>"
 syn match klFieldKw "\(:\s*\)\@<=bits\?\ze\s\+[0-9]"
 syn match klField   "\<\h\w*\ze\s*:\s*bits\?\s\+[0-9]"
 " a C bitfield in a struct or union: `name: T bits N`

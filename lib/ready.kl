@@ -1,0 +1,19 @@
+//! The clock of `wait REG within T ms` (a register with a `when` rule).
+//!
+//! klc loads this file, under a name no program can write, for a program that has such a wait, and
+//! calls it: the wait's loop asks `over`, looks at the device, and gives up if the time was over
+//! before it looked.
+
+// runtime/klrt.c: the moment `t` times `scale` ms from now, and has it come?
+extern fn kl_irq_poll_end(t: i64, signed: i64, scale: i64) -> i64;
+extern fn kl_irq_poll_over(until: i64) -> i64;
+
+/// The end of a wait of `t` times `scale` ms that starts now.
+fn end(t: i64, signed: i64, scale: i64) -> i64 {
+    unsafe { kl_irq_poll_end(t, signed, scale) }
+}
+
+/// Has that moment come?
+fn over(until: i64) -> bool {
+    unsafe { kl_irq_poll_over(until) != 0 }
+}

@@ -472,7 +472,10 @@ impl<'a> Ctx<'a> {
                 for i in 0..dd.regs.len {
                     let r = self.tree.regs[self.tree.at(dd.regs, i)];
                     var fs: [dyn]Json = [];
-                    var last = r.offset.span;
+                    var last = match r.when {
+                        Some(w) => w.span,
+                        None => r.offset.span,
+                    };
                     for j in 0..r.fields.len {
                         let f = self.tree.reg_fields[self.tree.at(r.fields, j)];
                         fs.push(self.symbol(self.name(f.name), [], SYM_FIELD, f.span, f.name.span, []));

@@ -3,7 +3,7 @@
 //! Stage: names. `collect` turns the `device` declarations of the Ast into
 //! `Devices` (`DeviceDef`, `RegDef`, `FieldDef`, `IrqDef`): register widths and
 //! modes, field bit ranges, `as E` field enums (resolved by a callback from
-//! names.kl), interrupt sources and acks. `uint_for` maps a register width to its
+//! names.kl), ready rules (`when`, `Rule`), interrupt sources and acks. `uint_for` maps a register width to its
 //! integer type; `hex_upper` prints a `Wide` as hex.
 //!
 //! Relies on: ast.kl (`DeviceDecl`, `RegDecl`), types.kl, wide.kl and ovf.kl
@@ -13,7 +13,8 @@
 //! hir.kl, hirio.kl (the dump), lower.kl (via the Hir) and the IDE modules.
 
 use diag.{Diag, Diags, Span, push_byte};
-use ast.{Ast, DeviceDecl, RegDecl, Mode, Ident, TypeKind};
+use ast;
+use ast.{Ast, BinOp, DeviceDecl, ExprKind, RegDecl, Mode, Ident, TypeKind, UnOp};
 use symtab.{Syms};
 use types.{IntTy};
 use types;
@@ -74,7 +75,44 @@ pub struct RegDef {
     pub shadowed: bool,
     pub linux: bool,
     pub waitable: bool,
+    /// `when COND [keeps]`: when the register may be used (written, if it can be).
+    pub rule: Option<Rule>,
     pub fields: [dyn]FieldDef,
+}
+
+/// A register's ready rule (plan §167): tests of bits of the same device's registers, joined by
+/// `&&` and `||`.
+pub struct Rule {
+    /// The last is the whole rule; `Both` and `Either` name earlier ones.
+    pub nodes: [dyn]RuleNode,
+    /// The access needs the condition but doesn't use it up.
+    pub keeps: bool,
+    /// The condition, for messages: the registers without the device's name.
+    pub text: String,
+    /// Where it names registers and fields (for the editor).
+    pub uses: [dyn]RuleUse,
+}
+
+/// A register (`field` -1) or a field named in a rule.
+pub struct RuleUse {
+    pub span: Span,
+    pub reg: i64,
+    pub field: i64,
+}
+
+pub enum RuleNode {
+    Test(RuleTest),
+    Both(i64, i64),
+    Either(i64, i64),
+}
+
+/// The bits `mask` of the register `reg` are `value`; `field` the field they were named by (-1:
+/// none).
+pub struct RuleTest {
+    pub reg: i64,
+    pub field: i64,
+    pub mask: u64,
+    pub value: u64,
 }
 
 impl RegDef {
@@ -88,7 +126,7 @@ impl RegDef {
     }
 }
 
-fn uint_for(bits: i64) -> IntTy {
+pub fn uint_for(bits: i64) -> IntTy {
     if bits <= 8 {
         return IntTy.U8;
     }
@@ -183,6 +221,7 @@ pub fn collect<F: FnMut(i64, *Diags) -> Option<FieldEnum>>(tree: *const Ast, sym
         var offs: [dyn]Wide = [];
         var off_names: [dyn]i64 = [];
         var off_spans: [dyn]Span = [];
+        var ruled: [dyn]Ruled = [];
         for ri in 0..d.regs.len {
             let r = tree.regs[tree.ids[d.regs.start + ri]];
             let n = syms.text(r.name.name);
@@ -228,8 +267,17 @@ pub fn collect<F: FnMut(i64, *Diags) -> Option<FieldEnum>>(tree: *const Ast, sym
                 diags.error(ospan, format("the register's address is beyond 64 bits"));
             }
             let reg = reg_def(tree, syms, &d, &r, addr, &enum_type, diags);
+            if r.when.is_some() {
+                ruled.push(Ruled { decl: ri, reg: regs.len });
+            }
             ids.push(regs.len);
             regs.push(reg);
+        }
+        // (A rule may name a register declared after its own.)
+        for u in ruled.iter() {
+            let r = tree.regs[tree.ids[d.regs.start + u.decl]];
+            let rule = reg_rule(tree, syms, dname, ids[..], regs[..], u.reg, &r, diags);
+            regs[u.reg].rule = rule;
         }
         devices.push(DeviceDef { name: format(dname), regs: ids, irqs: [] });
     }
@@ -337,6 +385,278 @@ fn resolve_ack(syms: *const Syms, devices: []const DeviceDef, regs: []const RegD
     Some(r)
 }
 
+/// A register with a `when`: its place in the declaration, its id.
+struct Ruled {
+    decl: i64,
+    reg: i64,
+}
+
+// ---- ready rules (`when`) ----
+
+/// What a rule is read with.
+struct RuleCx<'a> {
+    tree: *const Ast,
+    syms: *const Syms,
+    dev: str,
+    /// The device's registers.
+    ids: []const i64,
+    regs: []const RegDef,
+}
+
+/// The rule of the register `me`, declared as `r`; None after an error (reported).
+fn reg_rule(tree: *const Ast, syms: *const Syms, dev: str, ids: []const i64, regs: []const RegDef, me: i64, r: *const RegDecl, diags: *Diags) -> Option<Rule> {
+    let w = r.when?;
+    let c = RuleCx { tree: tree, syms: syms, dev: dev, ids: ids, regs: regs };
+    let full = regs[me].full_name[..];
+    if regs[me].trigger {
+        diags.push(Diag.error(w.span, format("a `trigger` register can't have a `when` rule")).note(None, format("wait before the trigger: `wait until COND; ", full, ".trigger();`")));
+        return None;
+    }
+    if let Some(k) = w.keeps {
+        if !regs[me].writable {
+            diags.push(Diag.error(k, format("`keeps` is for writes, and `", full, "` is read-only")).note(None, format("it says that a write needs the condition but doesn't end it")));
+            return None;
+        }
+    }
+    var nodes: [dyn]RuleNode = [];
+    if rule_node(&c, w.cond, &nodes, diags) < 0 {
+        return None;
+    }
+    var uses: [dyn]RuleUse = [];
+    rule_uses(&c, w.cond, &uses);
+    var text: String = [];
+    rule_text(&c, w.cond, 0, &text);
+    Some(Rule { nodes: nodes, keeps: w.keeps.is_some(), text: text, uses: uses })
+}
+
+/// The registers and fields a rule without errors names.
+fn rule_uses(c: *const RuleCx, e: i64, uses: *[dyn]RuleUse) {
+    let x = c.tree.exprs.at(e);
+    match x.kind {
+        ExprKind.Binary(_, a, b) => {
+            rule_uses(c, a, uses);
+            rule_uses(c, b, uses);
+        }
+        ExprKind.Unary(_, a) => rule_uses(c, a, uses),
+        ExprKind.Name(_) | ExprKind.Field(_, _) => {
+            var none = Diags.new();
+            let Some((reg, field)) = rule_path(c, e, &none) else { return };
+            if let ExprKind.Field(b, f) = x.kind {
+                uses.push(RuleUse { span: c.tree.exprs.at(b).span, reg: reg, field: -1 });
+                uses.push(RuleUse { span: f.span, reg: reg, field: field });
+            } else {
+                uses.push(RuleUse { span: x.span, reg: reg, field: -1 });
+            }
+        }
+        _ => {}
+    }
+}
+
+/// The condition `e` added to `nodes`: its place there, or -1 after an error (reported).
+fn rule_node(c: *const RuleCx, e: i64, nodes: *[dyn]RuleNode, diags: *Diags) -> i64 {
+    let x = c.tree.exprs.at(e);
+    let node = match x.kind {
+        ExprKind.Binary(op, a, b) if op == BinOp.LogAnd || op == BinOp.LogOr => {
+            let l = rule_node(c, a, nodes, diags);
+            let r = rule_node(c, b, nodes, diags);
+            if l < 0 || r < 0 {
+                return -1;
+            }
+            if op == BinOp.LogAnd { RuleNode.Both(l, r) } else { RuleNode.Either(l, r) }
+        }
+        _ => {
+            let Some(t) = rule_test(c, e, diags) else { return -1 };
+            RuleNode.Test(t)
+        }
+    };
+    nodes.push(node);
+    nodes.len - 1
+}
+
+/// One test of a rule; None after an error (reported).
+fn rule_test(c: *const RuleCx, e: i64, diags: *Diags) -> Option<RuleTest> {
+    let x = c.tree.exprs.at(e);
+    match x.kind {
+        ExprKind.Name(_) | ExprKind.Field(_, _) => return rule_flag(c, e, 1, diags),
+        ExprKind.Unary(UnOp.Not, a) => return rule_flag(c, a, 0, diags),
+        ExprKind.Binary(op, l, r) if op == BinOp.Eq || op == BinOp.Ne => {
+            let ExprKind.Int(n) = c.tree.exprs.at(r).kind else {
+                diags.push(Diag.error(c.tree.exprs.at(r).span, format("a `when` rule compares with a number")).note(None, format("write the integer itself: it is part of the register's declaration")));
+                return None;
+            };
+            var at = l;
+            var masked: Option<Wide> = None;
+            if let ExprKind.Binary(BinOp.And, a, b) = c.tree.exprs.at(l).kind {
+                let ExprKind.Int(m) = c.tree.exprs.at(b).kind else {
+                    rule_form(c, l, diags);
+                    return None;
+                };
+                at = a;
+                masked = Some(m);
+            }
+            let (reg, field) = rule_path(c, at, diags)?;
+            let rd = &c.regs[reg];
+            var lo: i64 = 0;
+            var width: i64 = 64;
+            if field >= 0 {
+                lo = rd.fields[field].lo;
+                width = rd.fields[field].width;
+            } else {
+                match rd.read {
+                    Some(s) => width = s.width,
+                    None => {
+                        diags.push(Diag.error(c.tree.exprs.at(at).span, format("`", rd.full_name, "` has no value type, so it can't be compared as a whole")).note(None, format("test one of its fields")));
+                        return None;
+                    }
+                }
+            }
+            let all = if width >= 64 { !(0 as u64) } else { ((1 as u64) << width as u64) - 1 };
+            var m = all;
+            if let Some(v) = masked {
+                if v.hi != 0 || (v.lo & !all) != 0 || v.lo == 0 {
+                    diags.error(c.tree.exprs.at(l).span, format("the mask must have bits of the ", width, "-bit ", if field >= 0 { "field" } else { "register" }, " set, and no others"));
+                    return None;
+                }
+                m = v.lo;
+            }
+            if op == BinOp.Ne {
+                // `reg & BIT != 0` says what the bit is; no other `!=` does.
+                if n.hi != 0 || n.lo != 0 || masked.is_none() || (m & (m - 1)) != 0 {
+                    diags.push(Diag.error(x.span, format("a `when` rule says what the bits are, so `!=` is only for one bit: `REG & BIT != 0`")).note(None, format("write `== NUMBER`, or join tests with `||`")));
+                    return None;
+                }
+                return Some(RuleTest { reg: reg, field: field, mask: m << lo as u64, value: m << lo as u64 });
+            }
+            if n.hi != 0 || (n.lo & !m) != 0 {
+                diags.error(c.tree.exprs.at(r).span, format("this can never be true: ", dec(n), if masked.is_some() { " has bits that aren't in the mask" } else { " doesn't fit" }));
+                return None;
+            }
+            return Some(RuleTest { reg: reg, field: field, mask: m << lo as u64, value: n.lo << lo as u64 });
+        }
+        _ => {}
+    }
+    rule_form(c, e, diags);
+    None
+}
+
+/// Something else than a rule's tests.
+fn rule_form(c: *const RuleCx, e: i64, diags: *Diags) {
+    diags.push(Diag.error(c.tree.exprs.at(e).span, format("a `when` rule is made of tests of the device's own registers"))
+        .note(None, format("a test is a one-bit field (`status.ready`, `!status.busy`), `REG == NUMBER`, `REG.FIELD == NUMBER` or `REG & MASK == NUMBER`; `&&` and `||` join them")));
+}
+
+/// `REG.FIELD`, a one-bit field, which must be `want`.
+fn rule_flag(c: *const RuleCx, e: i64, want: u64, diags: *Diags) -> Option<RuleTest> {
+    match c.tree.exprs.at(e).kind {
+        ExprKind.Name(_) | ExprKind.Field(_, _) => {}
+        _ => {
+            rule_form(c, e, diags);
+            return None;
+        }
+    }
+    let (reg, field) = rule_path(c, e, diags)?;
+    let rd = &c.regs[reg];
+    if field < 0 || rd.fields[field].ty != types.BOOL {
+        let what = if field < 0 { rd.name.clone() } else { format(rd.name, ".", rd.fields[field].name) };
+        diags.push(Diag.error(c.tree.exprs.at(e).span, format("`", what, "` isn't a one-bit field")).note(None, format("say what its value must be: `", what, " == NUMBER`")));
+        return None;
+    }
+    let bit = (1 as u64) << rd.fields[field].lo as u64;
+    Some(RuleTest { reg: reg, field: field, mask: bit, value: if want == 1 { bit } else { 0 } })
+}
+
+/// `REG` or `REG.FIELD` in a rule: the register and the field (-1: none); None after an error
+/// (reported).
+fn rule_path(c: *const RuleCx, e: i64, diags: *Diags) -> Option<(i64, i64)> {
+    let x = c.tree.exprs.at(e);
+    var name = Ident { name: 0, span: x.span };
+    var fname: Option<Ident> = None;
+    match x.kind {
+        ExprKind.Name(n) => name.name = n,
+        ExprKind.Field(b, f) => {
+            let y = c.tree.exprs.at(b);
+            let ExprKind.Name(n) = y.kind else {
+                rule_form(c, e, diags);
+                return None;
+            };
+            name = Ident { name: n, span: y.span };
+            fname = Some(f);
+        }
+        _ => {
+            rule_form(c, e, diags);
+            return None;
+        }
+    }
+    let n = c.syms.text(name.name);
+    var reg = -1;
+    for r in c.ids {
+        if c.regs[r].name == n {
+            reg = r;
+        }
+    }
+    if reg < 0 {
+        var d = Diag.error(name.span, format("device `", c.dev, "` has no register `", n, "`"));
+        if n == c.dev {
+            d = d.help(format("a `when` rule names the device's registers without the device: `status.ready`"));
+        } else {
+            var list: String = [];
+            for k in 0..c.ids.len {
+                append(&list, if k > 0 { ", " } else { "" }, c.regs[c.ids[k]].name);
+            }
+            d = d.note(None, format("a `when` rule tests this device's registers: ", list));
+        }
+        diags.push(d);
+        return None;
+    }
+    let rd = &c.regs[reg];
+    if !rd.readable || rd.consuming {
+        let why = if rd.readable { "reading it has a side effect (`consuming`)" } else { "it can't be read" };
+        diags.error(name.span, format("a `when` rule can't test `", rd.full_name, "`: ", why));
+        return None;
+    }
+    let Some(f) = fname else { return Some((reg, -1)) };
+    let ft = c.syms.text(f.name);
+    match rd.field(ft) {
+        Some(k) => Some((reg, k)),
+        None => {
+            diags.error(f.span, format("register `", rd.full_name, "` has no field `", ft, "`"));
+            None
+        }
+    }
+}
+
+/// The rule's condition as text. `outer`: 1 in an `&&`, else 0.
+fn rule_text(c: *const RuleCx, e: i64, outer: i64, out: *String) {
+    match c.tree.exprs.at(e).kind {
+        ExprKind.Name(n) => append(out, c.syms.text(n)),
+        ExprKind.Field(b, f) => {
+            rule_text(c, b, 1, out);
+            append(out, ".", c.syms.text(f.name));
+        }
+        ExprKind.Int(v) => {
+            if v.hi == 0 && v.lo < 10 {
+                append(out, v.lo);
+            } else {
+                append(out, "0x", hex_upper(v));
+            }
+        }
+        ExprKind.Unary(_, a) => {
+            append(out, "!");
+            rule_text(c, a, 1, out);
+        }
+        ExprKind.Binary(op, a, b) => {
+            let wrap = op == BinOp.LogOr && outer == 1;
+            let inner = if op == BinOp.LogAnd { 1 } else { 0 };
+            append(out, if wrap { "(" } else { "" });
+            rule_text(c, a, inner, out);
+            append(out, " ", ast.binop_symbol(op), " ");
+            rule_text(c, b, inner, out);
+            append(out, if wrap { ")" } else { "" });
+        }
+        _ => {}
+    }
+}
+
 fn same_side(a: Option<Side>, b: Option<Side>) -> bool {
     match a {
         Some(x) => match b {
@@ -393,6 +713,7 @@ fn reg_def<F: FnMut(i64, *Diags) -> Option<FieldEnum>>(tree: *const Ast, syms: *
         shadowed: false,
         linux: false,
         waitable: false,
+        rule: None,
         fields: [],
     };
     for ai in 0..r.attrs.len {

@@ -9,8 +9,9 @@
 //! zeros at once.)
 //!
 //! The transmitter takes one byte at a time and drops a byte written while
-//! it is busy, so every write waits for it first. Output may be mixed with
-//! `print`'s: both wait for the transmitter.
+//! it is busy, so every write waits for it first (lib/board.kl's `when` rules
+//! say so). Output may be mixed with `print`'s: both wait for the transmitter.
+//! A handler may send and receive too.
 use board;
 
 /// The last line `read_line` read ended with a CR: a LF right after it is
@@ -19,8 +20,7 @@ var after_cr = false;
 
 /// Sends byte `b` as it is (no newline translation).
 pub fn write_byte(b: u8) {
-    wait until !Uart.status.tx_busy;
-    Uart.tx_data = b;
+    wait Uart.tx_data = b;
 }
 
 /// Sends character `c`; a '\n' goes as "\r\n", as terminals want.
@@ -45,17 +45,16 @@ pub fn ready() -> bool {
 
 /// The next byte received, waiting for one.
 pub fn getc() -> u8 {
-    wait until !Uart.status.rx_empty;
-    Uart.rx_data
+    wait Uart.rx_data
 }
 
 /// The next byte received if one has arrived (`Some(b)`), else `None` at
 /// once.
 pub fn try_getc() -> Option<u8> {
-    if Uart.status.rx_empty {
-        return None;
+    // (A handler may take the byte between the look and the read.)
+    critical {
+        if Uart.status.rx_empty { None } else { Some(Uart.rx_data) }
     }
-    Some(Uart.rx_data)
 }
 
 /// Reads a line typed at a terminal into `line`, which it empties first,

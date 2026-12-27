@@ -701,6 +701,31 @@ void kl_clock_sleep(int64_t until)
 	}
 	__asm__ volatile("wait" ::: "memory");
 }
+
+/* `wait REG within T` (lib/ready.kl) looks again and again: the end T, and is
+ * it over? Bare metal: CYCLE, 100 a microsecond (CLOCK_MS may be nearly at
+ * its next millisecond, so that a wait by it ends early). */
+static uint64_t cycle_now(void)
+{
+	uint64_t c;
+	__asm__ volatile("mfsr %0, 8" : "=r"(c));
+	return c;
+}
+
+int64_t kl_irq_poll_end(int64_t t, int64_t t_signed, int64_t scale)
+{
+	if (t_signed && t < 0)
+		t = 0;
+	uint64_t now = cycle_now(), unit = (uint64_t)scale * 100000;
+	if ((uint64_t)t > (INT64_MAX - now) / unit)
+		return INT64_MAX;
+	return (int64_t)(now + (uint64_t)t * unit);
+}
+
+int64_t kl_irq_poll_over(int64_t until)
+{
+	return (int64_t)cycle_now() >= until;
+}
 #else
 static int64_t mono_ns(void);
 static void alarm_set(sigset_t *s)
@@ -785,6 +810,17 @@ void kl_clock_sleep(int64_t until)
 	int64_t s = left / 1000000000;
 	struct timespec ts = { s < 1000000 ? (time_t)s : 1000000, (long)(left % 1000000000) };
 	pselect(0, NULL, NULL, NULL, &ts, &cur);
+}
+
+/* (`wait REG within T`: HOST_CLOCK too.) */
+int64_t kl_irq_poll_end(int64_t t, int64_t t_signed, int64_t scale)
+{
+	return kl_irq_deadline(t, t_signed, scale);
+}
+
+int64_t kl_irq_poll_over(int64_t until)
+{
+	return mono_ns() >= until;
 }
 
 static void (*every_fn)(void);

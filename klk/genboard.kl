@@ -268,6 +268,15 @@ fn hex_str(v: u64, min: i64) -> String {
     out
 }
 
+/// The words with `sep` between them.
+fn join(words: []const String, sep: str) -> String {
+    var out: String = [];
+    for i in 0..words.len {
+        append(&out, if i > 0 { sep } else { "" }, words[i]);
+    }
+    out
+}
+
 /// `{:<60}`: `s` padded with spaces to 60 characters.
 fn pad60(s: str) -> String {
     var out = format(s);
@@ -282,7 +291,7 @@ fn pad60(s: str) -> String {
 // ---- the overrides file ------------------------------------------------------------------
 
 /// A register line of the overrides: the register's name in the table, then `name`, `type`, the
-/// attributes, `skip` and `fields { ... }` (to the end of the line); `line` for messages.
+/// attributes, `skip`, `when COND [keeps]` and `fields { ... }` (to the end of the line); `line` for messages.
 struct OvReg {
     table: String,
     has_name: bool,
@@ -290,6 +299,8 @@ struct OvReg {
     has_ty: bool,
     ty: String,
     attrs: [dyn]String,
+    /// `when COND [keeps]`, as written (empty: none).
+    when: String,
     has_fields: bool,
     fields: String,
     skip: bool,
@@ -427,7 +438,7 @@ fn parse_overrides(src: str) -> Result<[dyn]OvDevice, String> {
         if words.len == 0 {
             return Err(ov_err(line_no, "a register line starts with the register's name in the table"));
         }
-        var reg = OvReg { table: format(words[0]), has_name: false, name: [], has_ty: false, ty: [], attrs: [], has_fields: has_fields, fields: fields, skip: false, line: line_no };
+        var reg = OvReg { table: format(words[0]), has_name: false, name: [], has_ty: false, ty: [], attrs: [], when: [], has_fields: has_fields, fields: fields, skip: false, line: line_no };
         var w = 1;
         while w < words.len {
             let word = words[w][..];
@@ -448,6 +459,13 @@ fn parse_overrides(src: str) -> Result<[dyn]OvDevice, String> {
                 reg.attrs.push(format(word));
             } else if word == "skip" {
                 reg.skip = true;
+            } else if word == "when" {
+                // The rest, up to `fields`.
+                if w >= words.len || words[w][..] == "keeps" {
+                    return Err(ov_err(line_no, "`when` needs a condition (`when !status.busy`)"));
+                }
+                reg.when = join(words[w - 1..], " ");
+                w = words.len;
             } else {
                 return Err(ov_err(line_no, format("unknown word `", word, "`")[..]));
             }
@@ -827,7 +845,7 @@ fn is_ident(s: str) -> bool {
 
 fn emit(devices: *const [dyn]OvDevice, sections: *const [dyn]Section) -> Result<String, String> {
     var out: String = [];
-    append(&out, "//! KlaussCPU's devices for Kl programs (`use board;`): lib/board.kl.\n//!\n//! GENERATED from klaussCPU's MMIO_MAP.md and lib/board.overrides by\n//! `klc gen-board ../klaussCPU/MMIO_MAP.md lib/board.overrides > lib/board.kl`.\n//! Don't edit it; change the overrides (or the map) and regenerate.\n//!\n//! Registers marked `linux` are the ones /dev/klausscpu-mmio allows, so\n//! klausscpu-linux programs may use them; bare-metal programs may use all.\n//! `waitable` ones the driver can wait on in the kernel (`wait change`).\n");
+    append(&out, "//! KlaussCPU's devices for Kl programs (`use board;`): lib/board.kl.\n//!\n//! GENERATED from klaussCPU's MMIO_MAP.md and lib/board.overrides by\n//! `klc gen-board ../klaussCPU/MMIO_MAP.md lib/board.overrides > lib/board.kl`.\n//! Don't edit it; change the overrides (or the map) and regenerate.\n//!\n//! Registers marked `linux` are the ones /dev/klausscpu-mmio allows, so\n//! klausscpu-linux programs may use them; bare-metal programs may use all.\n//! `waitable` ones the driver can wait on in the kernel (`wait change`).\n//!\n//! `when COND` says when a register is ready: a write (a read, if it can't be\n//! written) at any other time is lost, or gives an old value. `wait Uart.tx_data = b;`\n//! and `wait Uart.rx_data` wait for it. After a write that `keeps` it, the\n//! condition still holds.\n");
     var errors: [dyn]String = [];
     var used: [dyn]String = [];
     var body: String = [];
@@ -984,6 +1002,9 @@ fn emit(devices: *const [dyn]OvDevice, sections: *const [dyn]Section) -> Result<
             var line = format("    reg ", name, " : ", modes, " @ 0x", hex_str(r.offset, 2));
             for ai in 0..attrs.len {
                 append(&line, " ", attrs[ai]);
+            }
+            if ov >= 0 && dev.regs[ov].when.len > 0 {
+                append(&line, " ", dev.regs[ov].when);
             }
             if has_f {
                 append(&line, " ", fields);

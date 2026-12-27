@@ -69,6 +69,8 @@ let YIELDING: [12]str = ["cmp", "atomic", "ops", "num", "fixed", "iter", "hash",
 let PRELUDE: str = "$prelude";
 let SLICE: str = "$slice";
 let QUEUE: str = "$queue";
+/// The clock of `wait REG within T ms`, loaded when a file of the program has one.
+let READY: str = "$ready";
 
 /// One `use` of a module: the name the file knows it by (`Use.bound`), the module (None if not
 /// found) and the declaration's span.
@@ -668,7 +670,7 @@ impl Loader {
         let rstem = stem(root_path[..]);
         var own_library = false;
         if given.is_none() {
-            let lib = if rstem == "queue" { self.env.lib_file("queue") } else { self.env.library(rstem[..]) };
+            let lib = if rstem == "queue" || rstem == "ready" { self.env.lib_file(rstem[..]) } else { self.env.library(rstem[..]) };
             if let Some(lt) = lib {
                 own_library = lt == self.src.files[0].text;
             }
@@ -720,6 +722,9 @@ impl Loader {
         if self.any_queue() {
             self.find_internal(QUEUE);
         }
+        if self.any_register_within() {
+            self.find_internal(READY);
+        }
         // Milestone J's and E's library regions: each set whole when a file
         // of the program names one of its names, else blanked.
         let want = self.wanted();
@@ -747,6 +752,30 @@ impl Loader {
                 if let ast.Item.Global(g) = *it {
                     if g.queue {
                         return true;
+                    }
+                }
+            }
+        }
+        false
+    }
+
+    /// Has a file of the program a `wait DEV.REG within`?
+    fn any_register_within(self) -> bool {
+        for w in self.tree.waits.iter() {
+            if !w.queue || w.within.is_none() {
+                continue;
+            }
+            var e = w.reg;
+            while let ast.ExprKind.Field(b, _) = self.tree.exprs.at(e).kind {
+                e = b;
+            }
+            let ast.ExprKind.Name(n) = self.tree.exprs.at(e).kind else { continue };
+            for m in self.parsed.iter() {
+                for it in m.items.iter() {
+                    if let ast.Item.Device(d) = *it {
+                        if d.name.name == n {
+                            return true;
+                        }
                     }
                 }
             }
@@ -1072,6 +1101,9 @@ impl Loader {
         } else if name == QUEUE {
             internal = Some(format(QUEUE));
             itext = self.env.lib_file("queue").unwrap_or(format(""));
+        } else if name == READY {
+            internal = Some(format(READY));
+            itext = self.env.lib_file("ready").unwrap_or(format(""));
         } else if name.len > 1 && name[0] == '$' && internal_lib(name[1..]) {
             // Loaded with every program (`$ops`, `$num`).
             internal = Some(format(name));

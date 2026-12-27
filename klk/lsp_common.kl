@@ -1712,6 +1712,14 @@ pub fn reg_modes(r: *const device.RegDef) -> String {
     []
 }
 
+/// The register's rule as declared: `when !status.busy keeps` (empty: none).
+pub fn reg_when(r: *const device.RegDef) -> String {
+    match r.rule {
+        Some(u) => format("when ", u.text, if u.keeps { " keeps" } else { "" }),
+        None => [],
+    }
+}
+
 /// The register's attributes.
 pub fn reg_attrs(r: *const device.RegDef) -> [dyn]String {
     var v: [dyn]String = [];

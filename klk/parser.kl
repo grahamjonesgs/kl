@@ -29,7 +29,7 @@
 //!
 //! Relies on: lexer.kl, ast.kl, symtab.kl, diag.kl, wide.kl.
 //! Called from modules.kl (`load_files`); also the tools and regions.kl.
-use ast.{Ack, Arm, Ast, AttrArg, Attr, Attributed, AssocTypeDecl, Binding, BinOp, BoundRef, Closure, ClosureParam, ConstDecl, DeviceDecl, EnumDecl, EveryDecl, ExprKind, FieldDecl, FieldInit, FieldPat, FnAbi, FnDecl, ForExpr, ForIter, GenericParam, GlobalDecl, Ident, ImplDecl, ImplHeader, InterruptDecl, IrqDecl, Item, LayoutOp, LifetimeParam, List, MethodDecl, Mode, Module, NumSpan, Param, PatKind, RangeOp, Recv, RecvAt, RegDecl, RegFieldDecl, RegMode, SpanPair, Stmt, StructDecl, SymSpan, TOutlives, TraitDecl, TraitParam, TraitPart, TypeKind, UnOp, VariantDecl, ViewKw, WaitChange, WherePred, Within, put};
+use ast.{Ack, Arm, Ast, AttrArg, Attr, Attributed, AssocTypeDecl, Binding, BinOp, BoundRef, Closure, ClosureParam, ConstDecl, DeviceDecl, EnumDecl, EveryDecl, ExprKind, FieldDecl, FieldInit, FieldPat, FnAbi, FnDecl, ForExpr, ForIter, GenericParam, GlobalDecl, Ident, ImplDecl, ImplHeader, InterruptDecl, IrqDecl, Item, LayoutOp, LifetimeParam, List, MethodDecl, Mode, Module, NumSpan, Param, PatKind, RangeOp, Recv, RecvAt, RegDecl, RegFieldDecl, RegMode, SpanPair, Stmt, StructDecl, SymSpan, TOutlives, TraitDecl, TraitParam, TraitPart, TypeKind, UnOp, VariantDecl, ViewKw, WaitChange, When, WherePred, Within, put};
 use diag.{Diag, Diags, Span, edit1, edit2};
 use lexer.{Tok, Token};
 use symtab;
@@ -3278,12 +3278,13 @@ impl Parser {
         // Attributes up to `;` or `{`; `reg` means the `;` is missing.
         loop {
             match self.peek() {
-                Tok.Ident(a) if a != symtab.W_REG => {}
+                Tok.Ident(a) if a != symtab.W_REG && a != symtab.W_WHEN => {}
                 _ => break,
             }
             let a = self.ident("an attribute")?;
             attrs.push(self.new_ident(a));
         }
+        let when = self.when_part()?;
         var fields: [dyn]i64 = [];
         if self.eat(Tok.LBrace) {
             while !self.at(Tok.RBrace) {
@@ -3329,7 +3330,32 @@ impl Parser {
         let ml = self.list(modes[..]);
         let al = self.list(attrs[..]);
         let fl = self.list(fields[..]);
-        Ok(RegDecl { name: name, modes: ml, offset: offset, attrs: al, fields: fl })
+        Ok(RegDecl { name: name, modes: ml, offset: offset, attrs: al, when: when, fields: fl })
+    }
+
+    /// A register's ready rule, `when COND [keeps]`, if there is one (plan §167): after the
+    /// attributes, before the fields.
+    fn when_part(var self) -> Result<Option<When>, ()> {
+        if !self.at_word(symtab.W_WHEN) {
+            return Ok(None);
+        }
+        let start = self.bump().span;
+        // (Without struct literals: the `{` after it starts the fields.)
+        let cond = self.expr_ns(true)?;
+        var keeps: Option<Span> = None;
+        var end = self.prev_span();
+        if self.at_word(symtab.W_KEEPS) {
+            end = self.bump().span;
+            keeps = Some(end);
+        }
+        if let Tok.Ident(a) = self.peek() {
+            if a != symtab.W_REG {
+                let here = self.span();
+                self.push(Diag.error(here, format("a register's attributes come before its `when` rule")).note(None, format("for example `reg data : R u8 @ 0x08 consuming when !status.empty;`")));
+                return Err(());
+            }
+        }
+        Ok(Some(When { cond: cond, keeps: keeps, span: start.to(end) }))
     }
 
     // ---- types ---------------------------------------------------------
@@ -4784,10 +4810,10 @@ impl Parser {
     /// `wait QUEUE [within T ms|s [else BLOCK]]` or `wait MODULE.QUEUE` (`wait` is next).
     fn wait_queue(var self) -> Result<i64, ()> {
         let start = self.bump().span;
-        let n = self.ident("a queue")?;
+        let n = self.ident("a queue or a register")?;
         var q = self.new_expr(ExprKind.Name(n.name), n.span);
         while self.eat(Tok.Dot) {
-            let f = self.ident("a queue")?;
+            let f = self.ident("a queue or a register")?;
             q = self.new_expr(ExprKind.Field(q, f), n.span.to(f.span));
         }
         var end = self.prev_span();

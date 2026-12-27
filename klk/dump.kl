@@ -618,6 +618,13 @@ fn reg_decl(o: *String, c: Ctx, i: i64) {
     num(o, r.offset);
     append(o, ", attrs: ");
     idents(o, c, r.attrs);
+    if let Some(w) = r.when {
+        append(o, ", when: ");
+        expr(o, c, w.cond);
+        if w.keeps.is_some() {
+            append(o, " keeps");
+        }
+    }
     append(o, ", fields: ");
     each(o, c, r.fields, reg_field);
     append(o, " }");

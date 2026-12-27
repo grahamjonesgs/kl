@@ -96,13 +96,18 @@ pub fn hardware() -> u64 {
         Trng.ctrl.reseed = true;
     }
     var polls: i64 = 0;
-    while !Trng.status.ready {
+    loop {
+        // (A handler may take the word between the look and the read.)
+        critical {
+            if Trng.status.ready {
+                return Trng.data;
+            }
+        }
         polls += 1;
         if polls > MAX_POLLS {
             panic("random.hardware: the TRNG gives no numbers (its health test has failed)");
         }
     }
-    Trng.data
 }
 
 /// A generator seeded from the TRNG (bare metal only): different numbers
