@@ -23,6 +23,7 @@
 //! Relies on: pipeline.kl (the commands, `check_file`, the hooks), the front end, collect and
 //! check (`dump-hir`), dump.kl, dumphir.kl, dumpide.kl, hirio.kl, textfmt.kl. Called from tools.kl
 //! only.
+use diag;
 use os;
 use spill;
 use paths;
@@ -128,7 +129,7 @@ fn dump_ast(args: []const str) {
             }
             lib = Some(args[i]);
         } else if a.len > 0 && a[0] == '-' {
-            os.eprint(format("klc dump-ast: unknown option `", a, "`\n", USAGE));
+            os.eprint(format("klc dump-ast: unknown option `", diag.controls_escaped(a), "`\n", USAGE));
             os.exit(2);
         } else {
             file = Some(a);
@@ -242,7 +243,7 @@ fn dump_hir(args: []const str) {
                 lib = Some(args[i]);
             }
         } else if a.len > 0 && a[0] == '-' {
-            os.eprint(format("klc dump-hir: unknown option `", a, "`\n", USAGE));
+            os.eprint(format("klc dump-hir: unknown option `", diag.controls_escaped(a), "`\n", USAGE));
             os.exit(2);
         } else {
             file = Some(a);
@@ -354,7 +355,7 @@ fn ide_cmd(args: []const str) {
         } else if a == "--off" {
             off = true;
         } else if a.len > 0 && a[0] == '-' {
-            os.eprint(format("klc dump-ide: unknown option `", a, "`\n", IDE_USAGE));
+            os.eprint(format("klc dump-ide: unknown option `", diag.controls_escaped(a), "`\n", IDE_USAGE));
             os.exit(2);
         } else {
             if file.is_some() {

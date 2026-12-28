@@ -1570,7 +1570,7 @@ let USAGE: str = "usage: klc fmt [--check | --diff] [--] PATH...
 ";
 
 fn usage_error(msg: str) -> i64 {
-    os.eprint("klc fmt: ", msg, "\n", USAGE, "\n");
+    os.eprint("klc fmt: ", diag.printable(msg), "\n", USAGE, "\n");
     2
 }
 

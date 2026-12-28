@@ -1394,7 +1394,8 @@ impl Lw {
         if let Some(n) = self.locs.get(key[..]) {
             return n.clone();
         }
-        let path = self.src.files[l.file].path.clone();
+        // (As messages show it: the program prints it when it panics.)
+        let path = diag.controls_escaped(self.src.files[l.file].path);
         let file = self.bytes(path[..]);
         let name = format("@.loc.", self.locs.len());
         append(&self.globals, name, " = private unnamed_addr constant { ptr, i64, i64, i64 } { ptr ", file, ", i64 ", path.len, ", i64 ", l.line, ", i64 ", l.col, " }\n");
@@ -12448,5 +12449,5 @@ fn gen_load_direct(g: *Gen, parts: []const CPart, tmp: str) -> String {
 /// as U+FFFD, and the OS error's text; the KF10 review).
 fn write_err(path: str, e: os.Error) -> String {
     let (shown, _) = textfmt.lossy(path);
-    format("can't write ", shown, ": ", e.message(), " (os error ", e.code(), ")")
+    format("can't write ", diag.controls_escaped(shown), ": ", e.message(), " (os error ", e.code(), ")")
 }

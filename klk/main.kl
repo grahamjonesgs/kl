@@ -32,6 +32,7 @@ use fs;
 use spill;
 use paths;
 use textfmt;
+use diag;
 use parser;
 use modules;
 use pipeline;
@@ -195,7 +196,7 @@ fn klk_main(stack0: u64) {
         if !is_host_name(h) {
             // (A byte that isn't UTF-8 shown as U+FFFD: textfmt.kl `lossy`.)
             let (hs, _) = textfmt.lossy(h);
-            os.eprint(format("klc: KLC_HOST is `", hs, "`; it can be ", HOST_LIST, "\n", USAGE, "\n"));
+            os.eprint(format("klc: KLC_HOST is `", diag.controls_escaped(hs), "`; it can be ", HOST_LIST, "\n", USAGE, "\n"));
             os.exit(2);
         }
     }
@@ -240,6 +241,6 @@ fn klk_main(stack0: u64) {
     }
     // (A byte that isn't UTF-8 shown as U+FFFD, textfmt.kl `lossy`, KF12.)
     let (shown, _) = textfmt.lossy(args[1]);
-    os.eprint(format("klc: unknown command `", shown, "`\n", USAGE, "\n"));
+    os.eprint(format("klc: unknown command `", diag.controls_escaped(shown), "`\n", USAGE, "\n"));
     os.exit(2);
 }

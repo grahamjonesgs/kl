@@ -2425,6 +2425,52 @@ fn fmt_cli(out_dir: &Path) -> Result<(), String> {
     if problems.is_empty() { Ok(()) } else { Err(problems.join("\n")) }
 }
 
+/// A bidirectional and a C1 control character in what the command line names, or in a file's name,
+/// reach the terminal escaped, whichever command prints them (SELF_HOSTING_PLAN §171.6): its own errors,
+/// `klc test`'s report, and a program's panic, whose place klc puts into it.
+fn hidden_arguments(out_dir: &Path) -> Result<(), String> {
+    let odd = "x\u{202e}\u{9b}";
+    let dir = out_dir.join("hidden-arguments");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = format!("{odd}.kl");
+    let text = "test fn t() {\n    panic(\"no\");\n}\n\nfn main() {\n    panic(\"no\");\n}\n\n/// ```kl\n/// assert(false);\n/// ```\npub fn p() {}\n";
+    std::fs::write(dir.join(&file), text).unwrap();
+    std::fs::write(dir.join(format!("{odd}2.kl")), "fn f() {}\n").unwrap();
+    let (opt, gone, two) = (format!("--{odd}"), format!("{odd}/no.kl"), format!("{odd}2.kl"));
+    let cases: Vec<Vec<&str>> = vec![
+        vec![odd],
+        vec!["build", &opt],
+        vec!["build", &gone],
+        vec!["build", &file, "--target", odd],
+        vec!["build", &file, "--target", "x86_64-linux", "--emit-ll", "-o", &gone],
+        vec!["run", &file],
+        vec!["test", &file],
+        vec!["test", &file, "--filter", odd],
+        vec!["test", &two],
+        vec!["test", "--doc", &file],
+        vec!["test", "--doc", &opt],
+        vec!["check", &opt],
+        vec!["doc", &opt],
+        vec!["doc", &gone],
+        vec!["fmt", &opt],
+        vec!["fmt", &gone],
+        vec!["lint", &opt],
+        vec!["lint", "-W", odd, &file],
+        vec!["lint", &gone],
+        vec!["gen-board", &gone, &gone],
+    ];
+    let mut problems = Vec::new();
+    for args in &cases {
+        let o = Command::new(KLC).args(args).current_dir(&dir).output().expect("klc runs");
+        let said = format!("{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr));
+        if !said.contains("x\\u{202e}\\u{9b}") || said.contains(['\u{202e}', '\u{9b}']) {
+            problems.push(format!("klc {args:?}: {}", said.escape_debug()));
+        }
+    }
+    if problems.is_empty() { Ok(()) } else { Err(problems.join("\n")) }
+}
+
 /// Nesting deeper than the parser's limit (parser::MAX_NESTING, 512) is a
 /// compile error, never a stack overflow, for klc build and klc fmt (and
 /// the language server: tests/lsp); 500 levels still compile and run. So
@@ -3190,6 +3236,10 @@ fn main() {
     if filter.as_ref().is_none_or(|f| "globals: a large [v; n] global is built in little memory".contains(f.as_str())) {
         let d = out_dir.clone();
         jobs.push(("globals: a large [v; n] global is built in little memory".into(), Box::new(move || global_repeat_memory(&d))));
+    }
+    if filter.as_ref().is_none_or(|f| "hidden characters".contains(f.as_str())) {
+        let d = out_dir.clone();
+        jobs.push(("klc: hidden characters in arguments, file names and a panic's place".into(), Box::new(move || hidden_arguments(&d))));
     }
     if filter.as_ref().is_none_or(|f| "klc fmt".contains(f.as_str())) {
         let d = out_dir.clone();

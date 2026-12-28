@@ -364,7 +364,7 @@ impl Diag {
 
 /// A message, a note or a help as it is printed: `controls_escaped`, but for its own line breaks
 /// (a control character of the source, in a name or a string it quotes, would reach the terminal).
-fn printable(s: str) -> String {
+pub fn printable(s: str) -> String {
     var o: String = [];
     var from = 0;
     for i in 0..s.len {

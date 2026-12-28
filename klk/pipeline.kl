@@ -1560,7 +1560,7 @@ pub fn check_cmd(args: []const str) {
                 target = args[i];
             } else if a == "--mmio" {
                 if args[i] != "linux" && args[i] != "mock" {
-                    os.eprint(format("klc: unknown --mmio `", args[i], "` (linux or mock)\n", CHECK_USAGE));
+                    os.eprint(format("klc: unknown --mmio `", diag.controls_escaped(text_arg(args[i])), "` (linux or mock)\n", CHECK_USAGE));
                     os.exit(2);
                 }
                 mmio = Some(args[i]);
@@ -1568,7 +1568,7 @@ pub fn check_cmd(args: []const str) {
                 lib = Some(args[i]);
             }
         } else if a.len > 0 && a[0] == '-' {
-            os.eprint(format("klc check: unknown option `", a, "`\n", CHECK_USAGE));
+            os.eprint(format("klc check: unknown option `", diag.controls_escaped(text_arg(a)), "`\n", CHECK_USAGE));
             os.exit(2);
         } else {
             if file.is_some() {
@@ -1876,7 +1876,7 @@ pub fn run_prog_cmd(args: []const str, stack0: u64) {
 
 /// A usage error, `klc: MSG` and the usage (the retired Rust klc's words): exit 2.
 fn usage_error(msg: str) -> ! {
-    os.eprint(format("klc: ", msg, "\n", USAGE, "\n"));
+    os.eprint(format("klc: ", diag.printable(msg), "\n", USAGE, "\n"));
     os.exit(2)
 }
 
@@ -2229,7 +2229,7 @@ fn compile_link(path: str, text: Option<String>, target: str, m: str, lib: Optio
             continue;
         }
         let lc = csrc.locate(t.span.lo);
-        tests.push(testrun.TestInfo { name: t.name.clone(), loc: format(csrc.files[lc.file].path, ":", lc.line, ":", lc.col), index: k, mock: t.mock, skip: skip });
+        tests.push(testrun.TestInfo { name: t.name.clone(), loc: format(diag.controls_escaped(csrc.files[lc.file].path), ":", lc.line, ":", lc.col), index: k, mock: t.mock, skip: skip });
     }
     let run_args = prog_args.clone();
     let topts = testrun.TestOpts { filter: filter, exact: exact, timeout: timeout, args: prog_args, leaks: leak_check || checked_build, bare: !is_hosted(target), input: text_arg(path), libdir: libdir.clone() };

@@ -29,6 +29,7 @@ use os;
 use c;
 use child;
 use textfmt;
+use diag;
 use klfmt;
 use docmain;
 use genboard;
@@ -109,7 +110,7 @@ fn tools_main() {
     if let Some(h) = os.getenv("KLC_HOST") {
         if !is_host_name(h) {
             let (shown, _) = textfmt.lossy(h);
-            os.eprint("klc: KLC_HOST is `", shown, "`; it can be ", HOST_LIST, "\n", doctest.USAGE, "\n");
+            os.eprint("klc: KLC_HOST is `", diag.controls_escaped(shown), "`; it can be ", HOST_LIST, "\n", doctest.USAGE, "\n");
             os.exit(2);
         }
     }
@@ -196,12 +197,12 @@ fn same_version() {
     let _ = unsafe { unsetenv(c.ptr(name)) };
     free(name);
     if !same {
-        os.eprint("klc: klc-tools (beside klc) was built with another library than klc (", shown, ", klc-tools' ", mine, "): build both again, with bootstrap/build.sh or klk/tools/build-tools.sh\n");
+        os.eprint("klc: klc-tools (beside klc) was built with another library than klc (", diag.controls_escaped(shown), ", klc-tools' ", mine, "): build both again, with bootstrap/build.sh or klk/tools/build-tools.sh\n");
         os.exit(2);
     }
     if !same_build {
         let theirs = if buildid.ID == "" { "none" } else { buildid.ID };
-        os.eprint("klc: klc-tools (beside klc) was built from other sources than klc, or without a build ID (klc's build ", shown_id, ", klc-tools' ", theirs, "): build both again, with bootstrap/build.sh or klk/tools/build-tools.sh\n");
+        os.eprint("klc: klc-tools (beside klc) was built from other sources than klc, or without a build ID (klc's build ", diag.controls_escaped(shown_id), ", klc-tools' ", theirs, "): build both again, with bootstrap/build.sh or klk/tools/build-tools.sh\n");
         os.exit(2);
     }
 }

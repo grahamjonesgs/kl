@@ -43,6 +43,7 @@ use child;
 use fs;
 use text;
 use build;
+use diag;
 
 /// A `test fn` of the program (made by pipeline.kl `compile_link`).
 pub struct TestInfo {
@@ -129,7 +130,7 @@ pub fn run(o: *const TestOpts, tests: []const TestInfo, exe: str, dir: str) -> i
         }
     }
     if tests.len == 0 {
-        if !spill.put(format("no tests: ", o.input, " has no `test fn`\n")[..]) {
+        if !spill.put(format("no tests: ", diag.controls_escaped(o.input), " has no `test fn`\n")[..]) {
             return 1;
         }
     } else if chosen.len == 0 {
@@ -138,7 +139,7 @@ pub fn run(o: *const TestOpts, tests: []const TestInfo, exe: str, dir: str) -> i
         if let Some(x) = o.filter {
             f = format(x);
         }
-        if !spill.put(format("no test matches: no test's name ", how, " `", f, "` (of ", tests.len, ")\n")[..]) {
+        if !spill.put(format("no test matches: no test's name ", how, " `", diag.controls_escaped(f[..]), "` (of ", tests.len, ")\n")[..]) {
             return 1;
         }
         if !spill.put(format("0 passed, 0 failed\n")[..]) {

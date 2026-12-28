@@ -41,12 +41,12 @@ let DOC_USAGE: str = "usage: klc doc FILE.kl [-o DIR] [--private]
 ";
 
 fn usage_err(m: str) -> i64 {
-    os.eprint(format("klc doc: ", m, "\n", DOC_USAGE, "\n"));
+    os.eprint(format("klc doc: ", diag.printable(m), "\n", DOC_USAGE, "\n"));
     2
 }
 
 fn print_err(msg: String) {
-    os.eprint(msg);
+    os.eprint(diag.printable(msg));
     if msg.len == 0 || msg[msg.len - 1] != '\n' {
         os.eprint("\n");
     }

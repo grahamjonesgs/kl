@@ -30,6 +30,7 @@
 //!    `lib_file`), so nothing else may load modules inside it.
 use os;
 use paths;
+use diag;
 use diag.{Diags, Source};
 use symtab.{Syms};
 use ast;
@@ -1108,7 +1109,7 @@ fn read_arg(p: str) -> Result<String, String> {
         Err(e) => {
             // (The path shown lossily, a byte that isn't UTF-8 as U+FFFD, KF12.)
             let (shown, _) = textfmt.lossy(p);
-            Err(format("klc gen-board: can't read ", shown, ": ", e))
+            Err(format("klc gen-board: can't read ", diag.controls_escaped(shown), ": ", e))
         }
     }
 }

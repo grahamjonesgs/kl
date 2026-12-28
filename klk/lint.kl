@@ -238,7 +238,7 @@ struct Opts {
 }
 
 fn usage_error(msg: str) -> i64 {
-    os.eprint("klc lint: ", msg, "\n", USAGE);
+    os.eprint("klc lint: ", diag.printable(msg), "\n", USAGE);
     2
 }
 
@@ -650,7 +650,7 @@ fn warn_once(m: String) {
             return;
         }
     }
-    os.eprint(m, "\n");
+    os.eprint(diag.printable(m), "\n");
     WARNED.push(m);
 }
 
