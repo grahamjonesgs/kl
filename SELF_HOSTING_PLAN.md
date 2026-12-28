@@ -27255,6 +27255,25 @@ A file moved to another folder and several files at once (a notice says so), a f
 said: the client asks for files only); a device's interrupt (it has no definition in the index);
 cancelling `willRenameFiles`.
 
+### 170.9 The side batch's records (2026-12-28)
+
+The small fixes (§171), the short guide (§169) and this rename, against main 68792833: 289 new, 885 changed, 10 gone.
+tests/ir.sums doesn't change, nor any program's IR. Every changed record was compared with main's klc; none is unexplained.
+
+| Cause | Changed |
+|---|---|
+| Rename in the editor (new words of a refusal: most; renamed where it was refused; `ack` and handler names) | lsp 747 |
+| "one or two lifetimes per struct" | build 15, probes 49, unit 3, doc 1, lsp 25 |
+| `take` of a view | probes 6 |
+| Type arguments of a type's function; `TryInto`; a field that points to a function | build 2, doc 2, fmtmut 2, probes 4, lsp 7 |
+| The place of a byte that isn't UTF-8 | build 1, fmt 3, doc 1, fmtmut 10, probes 2 |
+| At most 100 errors | fmtmut 1, probes 1 |
+| Tools: the stress session's order (and one of the 747: a completion that listed the folders above the checkout) | lsp 1 |
+| The new folder tests/lsp/modren in a completion | lsp 2 |
+
+New: 202 the short guide's programs, 51 tests of the messages, 26 the rename's (tests/lsp/modren, its session, a source file), 10
+a program of chapter 22 whose key has its line (550, now 567: the 10 gone).
+
 ## 171. Upkeep: messages and test tools (2026-12-27)
 
 A batch of small open items: wording, and tests that depended on the machine. No program is accepted
