@@ -1363,6 +1363,10 @@ fn syntax_spans(a: *const Analysis, want: []const bool) -> [dyn]Span {
             }
             Item.Interrupt(d) => out.push(d.span),
             Item.Every(e) => out.push(e.span),
+            // (`task NAME`'s first word.)
+            Item.Fn(fd) => if let Some(at) = fd.task {
+                out.push(at);
+            },
             Item.Struct(sd) => {
                 if let Some(u) = sd.union {
                     out.push(u);
@@ -1412,6 +1416,10 @@ fn unchecked_names(a: *const Analysis, edits: []const Edit, old: str, new: str, 
     for s in syn.iter() {
         covered.push(*s);
     }
+    var failed = false;
+    for x in a.diags.iter() {
+        failed = failed || !x.warning;
+    }
     for k in 0..a.src.files.len {
         if !want[k] {
             continue;
@@ -1433,7 +1441,7 @@ fn unchecked_names(a: *const Analysis, edits: []const Edit, old: str, new: str, 
                 continue;
             }
             // A word that is a keyword only where it stands (`trait NAME`, `impl NAME`/`impl<`,
-            // `#[derive(`, `shared queue NAME`).
+            // `#[derive(`, `shared queue NAME`, `run a;`, `run;`).
             var contextual = false;
             if name[..] == "trait" {
                 contextual = i + 1 < toks.len && is_ident_tok(toks[i + 1].tok);
@@ -1447,6 +1455,10 @@ fn unchecked_names(a: *const Analysis, edits: []const Edit, old: str, new: str, 
                 }
             } else if name[..] == "derive" {
                 contextual = i >= 2 && is_lbracket(toks[i - 1].tok) && is_hash(toks[i - 2].tok);
+            } else if name[..] == "run" {
+                // (`run;` that names something is recorded, or an error where there are tasks.)
+                let starts_stmt = i > 0 && (toks[i - 1].tok == Tok.Semi || toks[i - 1].tok == Tok.LBrace || toks[i - 1].tok == Tok.RBrace);
+                contextual = starts_stmt && i + 1 < toks.len && (is_ident_tok(toks[i + 1].tok) || (toks[i + 1].tok == Tok.Semi && !failed));
             }
             if contextual {
                 continue;

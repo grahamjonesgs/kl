@@ -165,7 +165,15 @@ fn run(i: usize, tag: &str, c: &Case) -> Result<(), String> {
                 _ => p,
             };
             // (A type's, a method's or a module's name is in the IR: the new one is as long.)
-            let now = if tag == "device-types" { look(p).replace(c.new, old) } else { look(p) };
+            let (now, was) = match tag {
+                "device-types" => (look(p).replace(c.new, old), was),
+                // (A word the IR has elsewhere too, and of another length: both read as the old, without numbers.)
+                "device-tasks" => {
+                    let plain = |t: &str| unit::without_numbers(&unit::replace_word(t, c.new, old));
+                    (plain(&look(p)), plain(&was))
+                }
+                _ => (look(p), was),
+            };
             if if mended { !now.starts_with("Some(0)") } else { now != was } {
                 return Err(format!("{p} gives\n{now}\nnot\n{was}"));
             }
@@ -377,6 +385,53 @@ pub fn devices() -> Result<(), String> {
         Case { what: "a local that would hide it", files: D, at: at("dev.kl", "Lamp", 0), new: "light", want: Refused("the local variable `light` (declared at main.kl:17:9) would hide it") },
         Case { what: "a module's name", files: D, at: at("dev.kl", "Lamp", 0), new: "lib", want: Refused("`lib` already names the module `lib`") },
         Case { what: "another program's device of the name", files: TWO, at: at("dev.kl", "Lamp", 0), new: "Light", want: Refused("lib.kl names it, and is used by other.kl too, which doesn't use dev.kl") },
+    ])
+}
+
+/// Tasks, and what their waits name: `run`, `wait until`, `wait change`, `wait REG = v` and `wait REG within`;
+/// and new names that are words of this syntax. (`run;` starts every task, so no function or task may be `run` there.)
+pub fn tasks() -> Result<(), String> {
+    const T: Files = &[
+        ("dev.kl", "pub device type Led {\n    reg color : RW u8 @ 0x00;\n    reg mode  : RW u8 @ 0x08;\n}\n\ndevice Left: Led at 0xF009_0000;\ndevice Right: Led at 0xF009_0010;\n\ndevice Port at 0xF0A0_0000 {\n    reg tx     : W u8 @ 0x00 when !status.busy;\n    reg rx     : R u8 @ 0x08 consuming when !status.empty;\n    reg status : R u8 @ 0x10 { busy: bit 0, empty: bit 1 }\n    reg count  : RW u32 @ 0x18;\n}\n"),
+        ("m.kl", "pub task beat {\n    wait 1 ms;\n}\n\npub fn tock() {}\n"),
+        ("main.kl", "use dev;\nuse dev.{Led};\nuse m;\n\nfn help() {}\n\nfn glow(lamp: Led, by: u8) {\n    lamp.color = by;\n    wait 1 ms;\n    lamp.mode = lamp.color;\n}\n\ntask blink {\n    glow(Left, 1);\n    wait until Port.count == 3;\n    let c = wait change Port.status.busy within 5 ms;\n    let d = wait change Port.count from 2;\n    wait Port.tx = 65;\n    let r = wait Port.rx within 2 ms;\n    if c.is_some() && d > 2 && r.is_some() {\n        wait Port.tx = 66;\n    }\n}\n\ntask other {\n    glow(Right, 2);\n    let level = Port.count;\n    wait Port.tx = 67;\n    help();\n    m.tock();\n    wait level ms;\n}\n\nfn both() {\n    run blink, other;\n}\n\nfn main() {\n    both();\n    run other, m.beat;\n    run blink;\n    run;\n}\n"),
+    ];
+    all("device-tasks", &[
+        Case { what: "a device tasks wait for", files: T, at: ("dev.kl", "Port", 0, 0), new: "Gate", want: Done(&[("dev.kl", &[("Port", "Gate")]), ("main.kl", &[("Port", "Gate")])], None) },
+        Case { what: "a device, from `wait until`", files: T, at: ("main.kl", "until Port", 0, 6), new: "Gate", want: Done(&[("dev.kl", &[("Port", "Gate")]), ("main.kl", &[("Port", "Gate")])], None) },
+        Case { what: "a device, from `wait change`", files: T, at: ("main.kl", "change Port", 0, 7), new: "Gate", want: Done(&[("dev.kl", &[("Port", "Gate")]), ("main.kl", &[("Port", "Gate")])], None) },
+        Case { what: "a device, from `wait REG = v`", files: T, at: ("main.kl", "wait Port.tx", 0, 5), new: "Gate", want: Done(&[("dev.kl", &[("Port", "Gate")]), ("main.kl", &[("Port", "Gate")])], None) },
+        Case { what: "a device, from `wait REG within`", files: T, at: ("main.kl", "wait Port.rx", 0, 5), new: "Gate", want: Done(&[("dev.kl", &[("Port", "Gate")]), ("main.kl", &[("Port", "Gate")])], None) },
+        Case { what: "a register `wait until` reads", files: T, at: ("dev.kl", "count", 0, 0), new: "total", want: Done(&[("dev.kl", &[("count", "total")]), ("main.kl", &[("count", "total")])], None) },
+        Case { what: "a register, from `wait change`", files: T, at: ("main.kl", "Port.count from", 0, 5), new: "total", want: Done(&[("dev.kl", &[("count", "total")]), ("main.kl", &[("count", "total")])], None) },
+        Case { what: "a register, from `wait REG = v`", files: T, at: ("main.kl", "Port.tx", 1, 5), new: "outb", want: Done(&[("dev.kl", &[("tx", "outb")]), ("main.kl", &[("tx", "outb")])], None) },
+        Case { what: "a register, from `wait REG within`", files: T, at: ("main.kl", "Port.rx", 0, 5), new: "inb", want: Done(&[("dev.kl", &[("rx", "inb")]), ("main.kl", &[("rx", "inb")])], None) },
+        Case { what: "a register `when` and `wait change` name", files: T, at: ("dev.kl", "status", 0, 0), new: "states", want: Done(&[("dev.kl", &[("status", "states")]), ("main.kl", &[("status", "states")])], None) },
+        Case { what: "a field `when` and `wait change` name", files: T, at: ("main.kl", "busy", 0, 0), new: "full", want: Done(&[("dev.kl", &[("busy", "full")]), ("main.kl", &[("busy", "full")])], None) },
+        Case { what: "a device a task gives to a function", files: T, at: ("main.kl", "glow(Right", 0, 5), new: "Eastx", want: Done(&[("dev.kl", &[("Right", "Eastx")]), ("main.kl", &[("Right", "Eastx")])], None) },
+        Case { what: "a device type of a parameter", files: T, at: ("main.kl", "lamp: Led", 0, 6), new: "Lam", want: Done(&[("dev.kl", &[("Led", "Lam")]), ("main.kl", &[("Led", "Lam")])], None) },
+        Case { what: "a parameter of a device type", files: T, at: ("main.kl", "lamp: Led", 0, 0), new: "bulb", want: Done(&[("main.kl", &[("lamp", "bulb")])], None) },
+        Case { what: "a type's register, from a parameter", files: T, at: ("main.kl", "lamp.mode", 0, 5), new: "kind", want: Done(&[("dev.kl", &[("mode", "kind")]), ("main.kl", &[("mode", "kind")])], None) },
+        Case { what: "a task, and each `run` of it", files: T, at: ("main.kl", "task blink", 0, 5), new: "flash", want: Done(&[("main.kl", &[("blink", "flash")])], None) },
+        Case { what: "a task, from a `run`", files: T, at: ("main.kl", "blink, other", 0, 0), new: "flash", want: Done(&[("main.kl", &[("blink", "flash")])], None) },
+        Case { what: "a module's task", files: T, at: ("m.kl", "beat", 0, 0), new: "tick", want: Done(&[("m.kl", &[("beat", "tick")]), ("main.kl", &[("beat", "tick")])], None) },
+        Case { what: "a module's task, from a `run`", files: T, at: ("main.kl", "m.beat", 0, 2), new: "tick", want: Done(&[("m.kl", &[("beat", "tick")]), ("main.kl", &[("beat", "tick")])], None) },
+        Case { what: "a module whose task is run", files: T, at: ("main.kl", "use m;", 0, 4), new: "n", want: Done(&[("main.kl", &[("use m;", "use n;"), ("m.beat", "n.beat"), ("m.tock", "n.tock")])], Some(("m.kl", "n.kl"))) },
+        Case { what: "a module, from `run m.beat`", files: T, at: ("main.kl", "m.beat", 0, 0), new: "n", want: Done(&[("main.kl", &[("use m;", "use n;"), ("m.beat", "n.beat"), ("m.tock", "n.tock")])], Some(("m.kl", "n.kl"))) },
+        Case { what: "a task named as a function", files: T, at: ("main.kl", "blink", 0, 0), new: "help", want: Refused("`help`") },
+        Case { what: "a function named as a task", files: T, at: ("main.kl", "help", 0, 0), new: "blink", want: Refused("`blink`") },
+        Case { what: "a device named as a task", files: T, at: ("dev.kl", "Left", 0, 0), new: "blink", want: Refused("`blink`") },
+        Case { what: "a task named as a device", files: T, at: ("main.kl", "blink", 0, 0), new: "Port", want: Refused("`Port`") },
+        Case { what: "a function named `run`, beside `run;`", files: T, at: ("main.kl", "help", 0, 0), new: "run", want: Refused("`run`") },
+        Case { what: "a task named `run`, beside `run;`", files: T, at: ("main.kl", "blink", 0, 0), new: "run", want: Refused("`run`") },
+        Case { what: "a local named `ms`", files: T, at: ("main.kl", "level", 0, 0), new: "ms", want: Done(&[("main.kl", &[("level", "ms")])], None) },
+        Case { what: "a register named `run`", files: T, at: ("dev.kl", "mode", 0, 0), new: "run", want: Done(&[("dev.kl", &[("mode", "run")]), ("main.kl", &[("mode", "run")])], None) },
+        Case { what: "a device named `run`", files: T, at: ("dev.kl", "Left", 0, 0), new: "run", want: Done(&[("dev.kl", &[("Left", "run")]), ("main.kl", &[("Left", "run")])], None) },
+        Case { what: "a device named `task`", files: T, at: ("dev.kl", "Left", 0, 0), new: "task", want: Done(&[("dev.kl", &[("Left", "task")]), ("main.kl", &[("Left", "task")])], None) },
+        Case { what: "a module named `run`", files: T, at: ("main.kl", "use m;", 0, 4), new: "run", want: Done(&[("main.kl", &[("use m;", "use run;"), ("m.beat", "run.beat"), ("m.tock", "run.tock")])], Some(("m.kl", "run.kl"))) },
+        Case { what: "a function named `task`", files: T, at: ("main.kl", "help", 0, 0), new: "task", want: Done(&[("main.kl", &[("help", "task")])], None) },
+        Case { what: "a register named `when`", files: T, at: ("dev.kl", "count", 0, 0), new: "when", want: Done(&[("dev.kl", &[("count", "when")]), ("main.kl", &[("count", "when")])], None) },
+        Case { what: "a device named `wait`", files: T, at: ("dev.kl", "Port", 0, 0), new: "wait", want: Refused("is a keyword or a built-in name") },
     ])
 }
 

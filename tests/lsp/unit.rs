@@ -317,6 +317,7 @@ pub fn jobs(out: &Path) -> Vec<crate::Job> {
     let tests: &[(&str, fn())] = &[
         ("rename_keeps_the_program", rename_keeps_the_program),
         ("rename_to_other_names", rename_to_other_names),
+        ("rename_to_syntax_words", rename_to_syntax_words),
         ("fuzz_every_position", fuzz_every_position),
         ("fuzz_broken_text", fuzz_broken_text),
         ("quick_fix_let_to_var", quick_fix_let_to_var),
@@ -481,7 +482,7 @@ fn scratch_dir(what: &str) -> PathBuf {
 }
 
 /// Replace whole words `from` by `to`.
-fn replace_word(text: &str, from: &str, to: &str) -> String {
+pub(super) fn replace_word(text: &str, from: &str, to: &str) -> String {
     let b = text.as_bytes();
     let mut out = String::with_capacity(text.len());
     let mut i = 0;
@@ -564,9 +565,15 @@ enum Mode {
     /// renaming it back must give the original text.
     Longer,
     /// The name of another definition of the program: refused, or it
-    /// compiles and renaming it back gives the original text.
+    /// compiles to the same IR (both names read as one) and renaming it back gives the original text.
     Existing,
+    /// A word that Kl reads as syntax in some places but that is a name elsewhere (`run`): refused,
+    /// or it compiles to the same IR.
+    Word(&'static str),
 }
+
+/// The words of `Mode::Word` (those that rename always refuses, as `wait`, aren't here).
+const SYNTAX_WORDS: [&str; 9] = ["run", "task", "when", "ms", "type", "keeps", "consuming", "at", "ack"];
 
 /// A fresh name of `len` characters found nowhere in `texts` as a word.
 fn fresh_of_len(len: usize, texts: &[&str]) -> Option<String> {
@@ -575,7 +582,7 @@ fn fresh_of_len(len: usize, texts: &[&str]) -> Option<String> {
 
 /// Every run of digits as `0`: the numbers that a name's length moves
 /// (columns of panic locations, string lengths) don't count.
-fn without_numbers(t: &str) -> String {
+pub(super) fn without_numbers(t: &str) -> String {
     let mut out = String::with_capacity(t.len());
     let mut digit = false;
     for c in t.chars() {
@@ -660,13 +667,14 @@ fn rename_all(path: &Path, mode: Mode, fails: &mut Vec<String>) -> (usize, usize
                 Mode::Same => fresh_name(&old, &words),
                 Mode::Longer => fresh_of_len(old.len() + 3, &words),
                 Mode::Existing => names.iter().find(|n| **n != old && n.len() > 1).cloned(),
+                Mode::Word(w) => (w != old).then(|| w.to_string()),
             };
             let Some(new) = new else { continue };
             let p = lc(&doc_text, off);
             let what = format!("{:?} {}:{}:{} `{old}` -> `{new}`", mode, doc_uri.rsplit('/').next().unwrap(), p.0 + 1, p.1 + 1);
             let edit = match h.request("textDocument/rename", rename_params(&doc_uri, p, &new)) {
                 Ok(e) => e,
-                Err(e) if mode == Mode::Existing => {
+                Err(e) if matches!(mode, Mode::Existing | Mode::Word(_)) => {
                     refused += 1;
                     let _ = e;
                     continue;
@@ -691,16 +699,23 @@ fn rename_all(path: &Path, mode: Mode, fails: &mut Vec<String>) -> (usize, usize
                 }
                 Ok(ll) => ll,
             };
-            if mode != Mode::Existing {
+            // (A task's name is a string in the IR, one with an equal string of the program: the
+            // renamed one's stands apart, so only that it compiles is checked.)
+            if !(has_word(&doc_text, &format!("task {old}")) && doc_text.contains(&format!("\"{old}\""))) {
                 let back = replace_word(&ll, &new, &old);
-                let (x, y) = if mode == Mode::Same { (back, base.clone()) } else { (without_numbers(&back), without_numbers(&base)) };
+                let (x, y) = match mode {
+                    Mode::Same => (back, base.clone()),
+                    Mode::Longer => (without_numbers(&back), without_numbers(&base)),
+                    // (The IR has other uses of the new name.)
+                    Mode::Existing | Mode::Word(_) => (without_numbers(&back), without_numbers(&replace_word(&base, &new, &old))),
+                };
                 if x != y {
                     let line = x.lines().zip(y.lines()).find(|(x, y)| x != y).map_or(String::new(), |(x, y)| format!("\n  renamed: {x}\n  was:     {y}"));
                     fails.push(format!("{what}: the IR differs{line}"));
                     continue;
                 }
             }
-            if mode != Mode::Same {
+            if matches!(mode, Mode::Longer | Mode::Existing) {
                 // Back again: the original text.
                 for (path, t) in &texts {
                     h.open(&path_to_uri(&path.to_string_lossy()), t);
@@ -822,8 +837,27 @@ fn rename_sample() -> Vec<PathBuf> {
                 out.push(p);
             }
         }
+        out.extend(rename_hardware());
     }
     out
+}
+
+/// The property test's programs with device types, `when` rules, waits for registers and tasks.
+fn rename_hardware() -> Vec<PathBuf> {
+    let names = [
+        "tests/hw/device_type.kl",
+        "tests/hw/device_type_ready.kl",
+        "tests/hw/ready_check_forms.kl",
+        "tests/hw/ready_wait.kl",
+        "tests/hw/tasks_devices.kl",
+        "tests/hw/tasks_interrupt.kl",
+        "tests/hw/tasks_registers.kl",
+        "tests/hw/wait_change.kl",
+        "tests/run/task_names.kl",
+        "tests/run/tasks.kl",
+        "tests/run/tasks_modules/main.kl",
+    ];
+    names.iter().map(|s| crate::repo().join(s)).inspect(|p| assert!(p.is_file(), "{}", p.display())).collect()
 }
 
 fn rename_keeps_the_program() {
@@ -868,7 +902,9 @@ fn rename_to_other_names() {
 
 fn rename_to_other_names_body() {
     let progs = rename_sample();
-    let take = if std::env::var_os("KL_RENAME_ALL").is_some() { progs.len() } else { 8 };
+    let all = std::env::var_os("KL_RENAME_ALL").is_some();
+    let progs: Vec<PathBuf> = if all { progs } else { progs[..8].iter().cloned().chain(rename_hardware()).collect() };
+    let take = progs.len();
     // (Each program in each mode on FUZZ_SERVERS threads, a server of its
     // own each, as in the original.)
     let done = std::sync::Mutex::new(Vec::new());
@@ -894,6 +930,25 @@ fn rename_to_other_names_body() {
     assert!(fails.is_empty(), "{} renames failed:\n{}", fails.len(), fails.join("\n"));
     assert!(longer > 50 && existing + refused > 50, "{longer} {existing} {refused}");
     eprintln!("rename: {longer} to longer names; to existing names {existing} renamed and {refused} refused");
+}
+
+/// The property test with the words that are syntax in some places, on the programs with devices and
+/// tasks.
+fn rename_to_syntax_words() {
+    let progs = rename_hardware();
+    let done = std::sync::Mutex::new(Vec::new());
+    on_threads(progs.len() * SYNTAX_WORDS.len(), |i| {
+        let mut f = Vec::new();
+        let (k, r) = rename_all(&progs[i / SYNTAX_WORDS.len()], Mode::Word(SYNTAX_WORDS[i % SYNTAX_WORDS.len()]), &mut f);
+        done.lock().unwrap().push((i, k, r, f));
+    });
+    let mut done = done.into_inner().unwrap();
+    done.sort_by_key(|d| d.0);
+    let (made, refused) = done.iter().fold((0, 0), |a, d| (a.0 + d.1, a.1 + d.2));
+    let fails: Vec<String> = done.into_iter().flat_map(|d| d.3).collect();
+    assert!(fails.is_empty(), "{} renames failed:\n{}", fails.len(), fails.join("\n"));
+    assert!(made > 50, "{made} {refused}");
+    eprintln!("rename: to words that are syntax elsewhere {made} renamed and {refused} refused");
 }
 
 /// Every .kl file under `dir`, sorted.
@@ -1844,6 +1899,10 @@ fn same_def_maps_each_definition() {
             let st = d.get("range").get("start");
             let dp = (st.get("line").num().unwrap() as usize, st.get("character").num().unwrap() as usize);
             let doff = lines.offset(&text, dp.0, dp.1);
+            // (A called closure's definition is the closure, at its `|`: no name.)
+            if b[doff] == b'|' {
+                continue;
+            }
             // (At `Self` rename refuses by design: "rename the type where it
             // is declared".)
             if doff == off || text[off..].starts_with("Self") && !text[off + 4..].starts_with(|c: char| c.is_ascii_alphanumeric() || c == '_') {

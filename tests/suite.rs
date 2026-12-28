@@ -3186,6 +3186,7 @@ fn main() {
         jobs.push(("klc lsp: rename: users klc can't read, a link, an example".into(), Box::new(lsp::rename_mod::doubts)));
         jobs.push(("klc lsp: rename devices, registers and fields".into(), Box::new(lsp::rename_mod::devices)));
         jobs.push(("klc lsp: rename device types, `when` rules and a hardware test's registers".into(), Box::new(lsp::rename_mod::device_types)));
+        jobs.push(("klc lsp: rename tasks and what they wait for".into(), Box::new(lsp::rename_mod::tasks)));
         jobs.push(("klc lsp: rename a module: what the client can do, links, unsaved files".into(), Box::new(lsp::rename_mod::clients)));
     }
     // The Rust klc's lsp_tests.rs, ported (h2).

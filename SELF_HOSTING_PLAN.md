@@ -27432,3 +27432,14 @@ Branch `edrename-hw`: `edrename` rebased onto `hwtest` c3657092, without its sto
 - **The second look**: `declares_device` reads tokens (`device /* the */ Lamp` was passed over); a file that doesn't
   parse counts as a possible user only where it names the module (`names_module`), not for its `fn main(` or a comment.
   (That is for devices and the explorer; an item's rename still refuses for any mention, a comment's too: `mentioned`.)
+
+### 170.8 On the hardware steps with tasks (main 68792833)
+
+- A task is a function to rename; its `run`s, and the registers and devices its waits name, are recorded by the
+  checker. New for rename are only two words: `task` before a name (`syntax_spans`) and `run` where it starts a
+  statement (`unchecked_names`) aren't uses, so a device or register may be named `run` or `task`, or lose such a name,
+  beside a `run;`. A function or a task named `run` beside `run;` is refused: the program would have an error.
+- Tests: rename_mod.rs `tasks`, 35 cases. The generated renames (`rename_sample`) have 11 programs more, with device
+  types, `when` rules, waits and tasks; a rename to an existing name must now give the same IR too; and
+  `rename_to_syntax_words` renames every name of the 11 to `run`, `task`, `when`, `ms`, `type`, `keeps`, `consuming`,
+  `at` and `ack`.
