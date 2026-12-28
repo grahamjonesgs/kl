@@ -557,25 +557,28 @@ fn hosted(o: *const Opts, t: *Tmp, clang: str, ll: str, rt: str, process_: bool,
         run_clang(cmd, clang, o.target[..])?;
         objects.push(ob);
     }
-    let cmd = || program_cmd(o, clang, ll, rt, objects[..], process_, double, tasks);
-    if !tasks || !is_board_linux(o.target[..]) {
-        return run_clang(cmd(), clang, o.target[..]);
+    var again = false;
+    loop {
+        let cmd = program_cmd(o, clang, ll, rt, objects[..], process_, double, tasks);
+        if !tasks || !is_board_linux(o.target[..]) {
+            return run_clang(cmd, clang, o.target[..]);
+        }
+        if run_measured(cmd, clang, o.target[..])? {
+            return Ok(());
+        }
+        if again {
+            return Err(format("klc: a function's frame is larger than ", lower.FRAME_LIMIT / 1024, " KB and has no stack check, so a task could write over other memory: please report this program; -O0 may build it"));
+        }
+        // LLVM has put so many functions into one that its frame could step over the guard below a task's stack.
+        let ir = match os.read_file(ll) {
+            Ok(t) => t,
+            Err(e) => return Err(format("klc: ", io_text(e))),
+        };
+        if let Err(e) = os.write_file(ll, lower.check_all(ir[..])) {
+            return Err(format("klc: ", io_text(e)));
+        }
+        again = true;
     }
-    if run_measured(cmd(), clang, o.target[..])? {
-        return Ok(());
-    }
-    // LLVM has put so many functions into one that its frame could step over the guard below a task's stack.
-    let ir = match os.read_file(ll) {
-        Ok(t) => t,
-        Err(e) => return Err(format("klc: ", io_text(e))),
-    };
-    if let Err(e) = os.write_file(ll, lower.check_all(ir[..])) {
-        return Err(format("klc: ", io_text(e)));
-    }
-    if run_measured(cmd(), clang, o.target[..])? {
-        return Ok(());
-    }
-    Err(format("klc: a function's frame is larger than ", lower.FRAME_LIMIT / 1024, " KB and has no stack check, so a task could write over other memory: please report this program; -O0 may build it"))
 }
 
 /// clang's command for `hosted`: the program's IR and its runtime compiled, and linked with the C files' `objects`.
