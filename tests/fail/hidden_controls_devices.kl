@@ -1,0 +1,17 @@
+// hidden_controls.kl's characters where a device must be ready: `wait`'s help quotes the source
+// (SELF_HOSTING_PLAN §171).
+device Port at 0xF0A0_0000 {
+    reg tx     : W u8 @ 0x00 when !status.busy;
+    reg status : R u8 @ 0x10 { busy: bit 0, }
+}
+
+fn main() {
+    Port.tx = "‮2J".len as u8;
+}
+
+// error: hidden_controls_devices.kl:9:5: error: `Port.tx` can be written only when `!status.busy`
+// error: 9 |     Port.tx = "\u{202e}\u{9b}2J".len as u8;
+// error: = help: wait for it: `wait Port.tx = "\u{202e}\u{9b}2J".len as u8`
+// error: 1 error found
+// no-error: ‮
+// no-error: 
