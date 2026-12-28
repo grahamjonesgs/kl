@@ -451,6 +451,12 @@ pub fn device_types() -> Result<(), String> {
         ("main.kl", "use leds;\nuse lib;\n\nfn main() {\n    print(lib.dark());\n}\n"),
         ("lib_test.kl", "use lib;\n\ndevice type Bulb {\n    reg color : RW u8 @ 0x00;\n    reg shade : RW u8 @ 0x08;\n}\n\ndevice Left: Bulb at 0xF009_0100;\n\ntest fn t() {\n    Left.color = 1;\n    assert(!lib.dark());\n}\n"),
     ];
+    // (The words of a device type's declaration, as names: the editor review's T1.)
+    const TYPE: &str = "device type Led {\n    reg color : RW u8 @ 0x00 when !stat.busy keeps { lo: bits 3..0 }\n    reg stat  : R u8 @ 0x08 { busy: bit 0 }\n}\n\ndevice Left: Led at 0xF0A0_0000;\n";
+    const W: Files = &[("leds.kl", TYPE), ("main.kl", "use leds;\n\nfn mask(n: i64) -> i64 {\n    1 << n\n}\n\nfn main() {\n    wait Left.color = mask(1) as u8;\n    print(mask(2));\n}\n")];
+    const WBIT: Files = &[("leds.kl", TYPE), ("main.kl", "use leds;\n\nfn bit(n: i64) -> i64 {\n    1 << n\n}\n\nfn main() {\n    wait Left.color = bit(1) as u8;\n    print(bit(2));\n}\n")];
+    const WWHEN: Files = &[("leds.kl", TYPE), ("main.kl", "use leds;\n\nfn when(n: i64) -> i64 {\n    1 << n\n}\n\nfn main() {\n    wait Left.color = when(1) as u8;\n    print(when(2));\n}\n")];
+    const WTYPE: Files = &[("leds.kl", TYPE), ("main.kl", "use leds;\n\nfn type(n: i64) -> i64 {\n    1 << n\n}\n\nfn main() {\n    wait Left.color = type(1) as u8;\n    print(type(2));\n}\n")];
     let at = |f, p, d| (f, p, 0, d);
     const LED: Changes = &[("leds.kl", &[("Led", "Lam")]), ("main.kl", &[("Led", "Lam")]), ("lamp_test.kl", &[("Led", "Lam")])];
     const LEFT: Changes = &[("leds.kl", &[("Left", "West")]), ("main.kl", &[("Left", "West")]), ("lamp_test.kl", &[("Left", "West")])];
@@ -477,6 +483,18 @@ pub fn device_types() -> Result<(), String> {
         Case { what: "a type named as a device", files: D, at: at("leds.kl", "Led", 0), new: "Right", want: Refused("`Right` is a device, and devices are seen in every module") },
         Case { what: "a type's register, a test's own device", files: OWN, at: at("leds.kl", "color", 0), new: "shade", want: Refused("lib.kl names it, and is used by lib_test.kl too, which doesn't use leds.kl") },
         Case { what: "a device of a type, a test's own device", files: OWN, at: at("leds.kl", "Left", 0), new: "West", want: Refused("lib.kl names it, and is used by lib_test.kl too, which doesn't use leds.kl") },
+    ])?;
+    // (Words the IR has elsewhere too, `type`: compared as the tasks' are.)
+    all("device-tasks", &[
+        Case { what: "a type's register named `when`", files: W, at: ("leds.kl", "color", 0, 0), new: "when", want: Done(&[("leds.kl", &[("color", "when")]), ("main.kl", &[("color", "when")])], None) },
+        Case { what: "a function named `bit`, beside a device type", files: W, at: ("main.kl", "mask", 0, 0), new: "bit", want: Done(&[("main.kl", &[("mask", "bit")])], None) },
+        Case { what: "a function named `bits`, beside a device type", files: W, at: ("main.kl", "mask", 0, 0), new: "bits", want: Done(&[("main.kl", &[("mask", "bits")])], None) },
+        Case { what: "a function named `when`, beside a device type", files: W, at: ("main.kl", "mask", 0, 0), new: "when", want: Done(&[("main.kl", &[("mask", "when")])], None) },
+        Case { what: "a function named `type`, beside a device type", files: W, at: ("main.kl", "mask", 0, 0), new: "type", want: Done(&[("main.kl", &[("mask", "type")])], None) },
+        Case { what: "a function named `keeps`, beside a device type", files: W, at: ("main.kl", "mask", 0, 0), new: "keeps", want: Done(&[("main.kl", &[("mask", "keeps")])], None) },
+        Case { what: "a function `bit` renamed, beside a device type", files: WBIT, at: ("main.kl", "fn bit", 0, 3), new: "mask", want: Done(&[("main.kl", &[("bit", "mask")])], None) },
+        Case { what: "a function `when` renamed, beside a device type", files: WWHEN, at: ("main.kl", "fn when", 0, 3), new: "mask", want: Done(&[("main.kl", &[("when", "mask")])], None) },
+        Case { what: "a function `type` renamed, beside a device type", files: WTYPE, at: ("main.kl", "fn type", 0, 3), new: "mask", want: Done(&[("main.kl", &[("type", "mask")])], None) },
     ])
 }
 

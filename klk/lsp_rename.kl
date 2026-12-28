@@ -1309,9 +1309,31 @@ fn units_expr(tree: *const ast.Ast, id: i64, out: *[dyn]Span) {
     }
 }
 
+/// A device's or a device type's declaration, from its name to the end of its last register.
+fn device_span(a: *const Analysis, d: *const ast.DeviceDecl) -> Span {
+    var sp = d.name.span.to(d.base.span);
+    for i in 0..d.regs.len {
+        let r = a.tree.regs[a.tree.at(d.regs, i)];
+        sp = sp.to(r.name.span).to(r.offset.span);
+        for j in 0..r.modes.len {
+            sp = sp.to(a.tree.reg_modes[a.tree.at(r.modes, j)].span);
+        }
+        for j in 0..r.attrs.len {
+            sp = sp.to(a.tree.idents[a.tree.at(r.attrs, j)].span);
+        }
+        if let Some(w) = r.when {
+            sp = sp.to(w.span);
+        }
+        for j in 0..r.fields.len {
+            sp = sp.to(a.tree.reg_fields[a.tree.at(r.fields, j)].span);
+        }
+    }
+    sp
+}
+
 /// The spans of names that are syntax, not uses klc records: the `use` declarations, `impl T`
-/// headers, devices, handlers' headers, the words `union` and `bits N` and an unnamed bitfield's
-/// `_`, and the units of `wait T ms` and `wait change ... within T ms` (the units of the files `want`
+/// headers, devices and device types, handlers' headers, the words `union` and `bits N` and an unnamed
+/// bitfield's `_`, and the units of `wait T ms` and `wait change ... within T ms` (the units of the files `want`
 /// holds, the only ones asked about).
 fn syntax_spans(a: *const Analysis, want: []const bool) -> [dyn]Span {
     var out: [dyn]Span = [];
@@ -1335,23 +1357,7 @@ fn syntax_spans(a: *const Analysis, want: []const bool) -> [dyn]Span {
     for it in a.m.items.iter() {
         match *it {
             Item.Device(d) => {
-                var sp = d.name.span.to(d.base.span);
-                for i in 0..d.regs.len {
-                    let r = a.tree.regs[a.tree.at(d.regs, i)];
-                    sp = sp.to(r.name.span).to(r.offset.span);
-                    for j in 0..r.modes.len {
-                        sp = sp.to(a.tree.reg_modes[a.tree.at(r.modes, j)].span);
-                    }
-                    for j in 0..r.attrs.len {
-                        sp = sp.to(a.tree.idents[a.tree.at(r.attrs, j)].span);
-                    }
-                    if let Some(w) = r.when {
-                        sp = sp.to(w.span);
-                    }
-                    for j in 0..r.fields.len {
-                        sp = sp.to(a.tree.reg_fields[a.tree.at(r.fields, j)].span);
-                    }
-                }
+                var sp = device_span(a, &d);
                 for i in 0..d.irqs.len {
                     let q = a.tree.irqs[a.tree.at(d.irqs, i)];
                     sp = sp.to(q.name.span).to(q.source.span);
@@ -1370,6 +1376,10 @@ fn syntax_spans(a: *const Analysis, want: []const bool) -> [dyn]Span {
             Item.Struct(sd) => {
                 if let Some(u) = sd.union {
                     out.push(u);
+                }
+                // (A `device type`: a struct with its registers beside it.)
+                if sd.device >= 0 {
+                    out.push(device_span(a, &a.tree.dev_types[sd.device]));
                 }
                 for i in 0..sd.fields.len {
                     let f = a.tree.fields[a.tree.at(sd.fields, i)];
@@ -1441,7 +1451,7 @@ fn unchecked_names(a: *const Analysis, edits: []const Edit, old: str, new: str, 
                 continue;
             }
             // A word that is a keyword only where it stands (`trait NAME`, `impl NAME`/`impl<`,
-            // `#[derive(`, `shared queue NAME`, `run a;`, `run;`).
+            // `#[derive(`, `shared queue NAME`, `device type NAME`, `run a;`, `run;`).
             var contextual = false;
             if name[..] == "trait" {
                 contextual = i + 1 < toks.len && is_ident_tok(toks[i + 1].tok);
@@ -1451,6 +1461,12 @@ fn unchecked_names(a: *const Analysis, edits: []const Edit, old: str, new: str, 
                 if i > 0 && i + 1 < toks.len && is_ident_tok(toks[i + 1].tok) {
                     if let Tok.Ident(w) = toks[i - 1].tok {
                         contextual = sy.text(w) == "shared";
+                    }
+                }
+            } else if name[..] == "type" {
+                if i > 0 && i + 1 < toks.len && is_ident_tok(toks[i + 1].tok) {
+                    if let Tok.Ident(w) = toks[i - 1].tok {
+                        contextual = sy.text(w) == "device";
                     }
                 }
             } else if name[..] == "derive" {
