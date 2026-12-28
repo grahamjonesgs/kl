@@ -2983,7 +2983,7 @@ tests/run/ffi_packed_n/main.kl	s 1	o -	e b5c4da429c07
 tests/run/ffi_repr/main.kl	s 1	o -	e 2cfa89abd79c
 tests/run/ffi_same_c/main.kl	s 0	o 4c247a4a0eda	e -
 tests/run/ffi_same_c/more.kl	s 1	o -	e 8cff7b02db28
-tests/run/ffi_task_thread/main.kl	s 0	o 1a2f99e0d5ad	e -
+tests/run/ffi_task_thread/main.kl	s 1	o -	e 3b46f09817d1
 tests/run/ffi_tasks/main.kl	s 1	o -	e ea83da056f1c
 tests/run/ffi_unions/main.kl	s 1	o -	e b90bf68da870
 tests/run/ffi_unnamed_bits/main.kl	s 0	o 311c25fdca35	e -

@@ -7800,16 +7800,16 @@ tree| prog dir 755
 tree| out/builtins.html file 644 n1 1848c21cb83602dd
 tree| out/index.html file 644 n1 140067bb0e91e2d8
 tree| out/main.html file 644 n1 551de79844ff05d6
-tree| out/main.kl.html file 644 n1 a55dfa1290e9c29b
+tree| out/main.kl.html file 644 n1 87f660bda2c83189
 tree| prog/crash.c file 644 n1 3d5b31ff1a11aba7
-tree| prog/main.kl file 644 n1 24ccf598b0ff5dc9
+tree| prog/main.kl file 644 n1 7b255aef15ce40a5
 
 == doc tests/run/ffi_task_thread/main.kl --fragment
 status 0
 tree| frag.html file 644 n1 e869470e898ba75f
 tree| prog dir 755
 tree| prog/crash.c file 644 n1 3d5b31ff1a11aba7
-tree| prog/main.kl file 644 n1 24ccf598b0ff5dc9
+tree| prog/main.kl file 644 n1 7b255aef15ce40a5
 
 == doc tests/run/ffi_task_thread/main.kl --private
 status 0
@@ -7818,10 +7818,10 @@ tree| out dir 755
 tree| prog dir 755
 tree| out/builtins.html file 644 n1 259b2519df374bbd
 tree| out/index.html file 644 n1 f02a217b99e7397c
-tree| out/main.html file 644 n1 2bf1a37ed3d9dd66
-tree| out/main.kl.html file 644 n1 5a59b52af50f60f9
+tree| out/main.html file 644 n1 c0c63f2002cf515a
+tree| out/main.kl.html file 644 n1 89525d8d35666435
 tree| prog/crash.c file 644 n1 3d5b31ff1a11aba7
-tree| prog/main.kl file 644 n1 24ccf598b0ff5dc9
+tree| prog/main.kl file 644 n1 7b255aef15ce40a5
 
 == doc tests/run/ffi_tasks/main.kl
 status 0

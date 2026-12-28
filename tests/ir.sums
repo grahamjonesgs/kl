@@ -552,9 +552,9 @@ d95a5f87c43ce0f9 klausscpu-none tests/run/ffi_repr/main.kl
 26e3a3ca3a61cffe x86_64-linux tests/run/ffi_same_c/main.kl
 db12f456c6a63580 klausscpu-linux tests/run/ffi_same_c/main.kl
 720f6ea6ddea15c4 klausscpu-none tests/run/ffi_same_c/main.kl
-9d32a1a4aaf69fc0 x86_64-linux tests/run/ffi_task_thread/main.kl
-b2c20424185562f5 klausscpu-linux tests/run/ffi_task_thread/main.kl
-7df54d1cf80aa7ce klausscpu-none tests/run/ffi_task_thread/main.kl
+337c3c23260d8165 x86_64-linux tests/run/ffi_task_thread/main.kl
+de936152ab9c2c76 klausscpu-linux tests/run/ffi_task_thread/main.kl
+d7b9ddff9b504abc klausscpu-none tests/run/ffi_task_thread/main.kl
 623d43ce1624a6ab x86_64-linux tests/run/ffi_tasks/main.kl
 0420923b37bff194 klausscpu-linux tests/run/ffi_tasks/main.kl
 8d8a90a4225e7b91 klausscpu-none tests/run/ffi_tasks/main.kl

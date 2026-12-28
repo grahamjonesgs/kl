@@ -7464,33 +7464,33 @@ status 0
 
 == build tests/run/ffi_task_thread/main.kl klausscpu-linux --checked
 status 0
-ir 7e69c97264bcadde
+ir 22c2b210e734d7ea
 
 == build tests/run/ffi_task_thread/main.kl klausscpu-linux -g
 status 0
-ir 94bfcf8b3a5ef403
+ir d8dbfb7dff40140d
 
 == build tests/run/ffi_task_thread/main.kl klausscpu-none
 status 0
 
 == build tests/run/ffi_task_thread/main.kl klausscpu-none -g
 status 0
-ir 0f8f4a013bd52d3c
+ir 72b284ef40f3fdc0
 
 == build tests/run/ffi_task_thread/main.kl x86_64-linux
 status 0
 
 == build tests/run/ffi_task_thread/main.kl x86_64-linux --checked
 status 0
-ir bd592a72fece2663
+ir 160de7298d6be9f9
 
 == build tests/run/ffi_task_thread/main.kl x86_64-linux -g
 status 0
-ir bda574ffb252c540
+ir 17613e9f6ffd259c
 
 == build tests/run/ffi_task_thread/main.kl x86_64-linux -g --checked
 status 0
-ir 749b90e3eaeb6ea5
+ir 93c61f689a96a570
 
 == build tests/run/ffi_tasks/main.kl klausscpu-linux
 status 0

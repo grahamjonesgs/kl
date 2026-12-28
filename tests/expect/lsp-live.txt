@@ -1982,9 +1982,9 @@ tree 0 e3b0c44298fc1c14
 == live gen tests/run/ffi_task_thread/main.kl
 status 0
 ran-to-end 1
-msgs 213 f05483ed1e080bf9
-blk 0 334181dc7971 19ab8f220dad 9a83b300f85b 971c00e3eacd da8ff6bb1aad 500061ac2edb 54f042ae1d7d 720ebc26718d
-blk 8 3312b3a341ed e8da5e5f14dc 1237722e3306 9afbb14eb3ea 532e51443bf6 8f0f333f89a5
+msgs 195 e10ccba3a09b8dc3
+blk 0 a6d94309c4ad 19ab8f220dad c96ef59372dc 7f52d8c0e38e 253c4d77f41a 60ba1084c6a8 4ac6d73b6b17 fd61c9750e51
+blk 8 4c9e1d445e71 6f5343c224bd 9d160ea4525f e519d83b37d5 3a9af31473f7
 tree 0 e3b0c44298fc1c14
 
 == live gen tests/run/fibonacci.kl
