@@ -660,6 +660,9 @@ unchanged
 == lintrun tests/run/ffi_same_c/main.kl
 unchanged
 
+== lintrun tests/run/ffi_task_thread/main.kl
+unchanged
+
 == lintrun tests/run/ffi_tasks/main.kl
 unchanged
 
@@ -2783,7 +2786,13 @@ unchanged
 == lintrun tests/run/task_overflow.kl
 unchanged
 
+== lintrun tests/run/task_overflow_closure.kl
+unchanged
+
 == lintrun tests/run/task_overflow_frame.kl
+unchanged
+
+== lintrun tests/run/task_overflow_merged.kl
 unchanged
 
 == lintrun tests/run/task_panic.kl

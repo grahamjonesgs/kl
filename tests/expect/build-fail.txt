@@ -29577,13 +29577,12 @@ err|   | ^^^^
 err|   = note: a task runs while `main` is in `run`, and a library has no `main`
 err| 1 error found
 
-== build tests/fail/task_linux.kl
+== build tests/fail/task_macos.kl
 status 1
-err| tests/fail/task_linux.kl:2:6: error: a program for klausscpu-linux can't have tasks yet
+err| tests/fail/task_macos.kl:2:6: error: a program for arm64-macos can't have tasks yet
 err| 2 | task a {
 err|   |      ^
-err|   = note: they run on x86_64-linux and on klausscpu-none, the board without Linux
-err|   = help: `klc run` for this PC, or `--target klausscpu-none`
+err|   = note: they run on x86_64-linux, and on the board with and without Linux
 err| 1 error found
 
 == build tests/fail/task_nested.kl

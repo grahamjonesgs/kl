@@ -741,6 +741,9 @@ exit 0
 == run tests/run/ffi_same_c/main.kl
 exit 0
 
+== run tests/run/ffi_task_thread/main.kl
+exit 139
+
 == run tests/run/ffi_tasks/main.kl
 exit 0
 
@@ -2877,9 +2880,17 @@ exit 0
 exit 101
 err| panic: the task `greedy` overflowed its stack of 256 KB
 
+== run tests/run/task_overflow_closure.kl
+exit 101
+err| panic: the task `calls` overflowed its stack of 256 KB
+
 == run tests/run/task_overflow_frame.kl
 exit 101
 err| panic: the task `huge` overflowed its stack of 256 KB
+
+== run tests/run/task_overflow_merged.kl
+exit 101
+err| panic: the task `deep` overflowed its stack of 256 KB
 
 == run tests/run/task_panic.kl
 exit 101

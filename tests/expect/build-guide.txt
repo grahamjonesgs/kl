@@ -7331,6 +7331,18 @@ ir 85248882a828e3f3
 status 0
 ir f725f63eef752375
 
+== build guide/guide-19-interrupts-and-time-L1001.kl klausscpu-linux
+status 0
+ir 0eb2f1a0a906d453
+
+== build guide/guide-19-interrupts-and-time-L1001.kl klausscpu-linux --checked
+status 0
+ir b6b64761dc3f4f58
+
+== build guide/guide-19-interrupts-and-time-L1001.kl klausscpu-linux -g
+status 0
+ir 4a93ca11b8683326
+
 == build guide/guide-19-interrupts-and-time-L1001.kl klausscpu-none
 status 0
 ir 83b7171f42b1a127
@@ -7364,6 +7376,57 @@ err| 6 |     print(v[0], "\n");
 err|   |           ^^^^
 err|   = note: because this program has tasks: others run at a `wait`, and one can free or grow what `names` owns, which would leave the view pointing at freed memory; use an index or a copy, or take the view after the `wait`
 err| 1 error found
+
+== build guide/guide-19-interrupts-and-time-L1103.kl klausscpu-linux
+status 0
+err| guide-19-interrupts-and-time-L1103.kl:9:5: warning: this can undo what another task writes to `sum`: it is read, then there is a wait, then it is written
+err| 9 |     sum = sum + measure();
+err|   |     ^^^
+err| guide-19-interrupts-and-time-L1103.kl:9:11: note: read here
+err| 9 |     sum = sum + measure();
+err|   |           ^^^
+err| guide-19-interrupts-and-time-L1103.kl:9:17: note: other tasks run during this wait
+err| 9 |     sum = sum + measure();
+err|   |                 ^^^^^^^^^
+err| guide-19-interrupts-and-time-L1103.kl:13:5: note: the task `also_adds` writes it here
+err| 13 |     sum += 1;
+err|    |     ^^^
+err|   = help: wait first, then read and write: `let v = ...;` with the wait, and after it the assignment; if the program keeps the other task out itself, `#[allow(lost_update)]` says so
+ir 43ea2dfb8eace467
+
+== build guide/guide-19-interrupts-and-time-L1103.kl klausscpu-linux --checked
+status 0
+err| guide-19-interrupts-and-time-L1103.kl:9:5: warning: this can undo what another task writes to `sum`: it is read, then there is a wait, then it is written
+err| 9 |     sum = sum + measure();
+err|   |     ^^^
+err| guide-19-interrupts-and-time-L1103.kl:9:11: note: read here
+err| 9 |     sum = sum + measure();
+err|   |           ^^^
+err| guide-19-interrupts-and-time-L1103.kl:9:17: note: other tasks run during this wait
+err| 9 |     sum = sum + measure();
+err|   |                 ^^^^^^^^^
+err| guide-19-interrupts-and-time-L1103.kl:13:5: note: the task `also_adds` writes it here
+err| 13 |     sum += 1;
+err|    |     ^^^
+err|   = help: wait first, then read and write: `let v = ...;` with the wait, and after it the assignment; if the program keeps the other task out itself, `#[allow(lost_update)]` says so
+ir d0d56c47b649ee15
+
+== build guide/guide-19-interrupts-and-time-L1103.kl klausscpu-linux -g
+status 0
+err| guide-19-interrupts-and-time-L1103.kl:9:5: warning: this can undo what another task writes to `sum`: it is read, then there is a wait, then it is written
+err| 9 |     sum = sum + measure();
+err|   |     ^^^
+err| guide-19-interrupts-and-time-L1103.kl:9:11: note: read here
+err| 9 |     sum = sum + measure();
+err|   |           ^^^
+err| guide-19-interrupts-and-time-L1103.kl:9:17: note: other tasks run during this wait
+err| 9 |     sum = sum + measure();
+err|   |                 ^^^^^^^^^
+err| guide-19-interrupts-and-time-L1103.kl:13:5: note: the task `also_adds` writes it here
+err| 13 |     sum += 1;
+err|    |     ^^^
+err|   = help: wait first, then read and write: `let v = ...;` with the wait, and after it the assignment; if the program keeps the other task out itself, `#[allow(lost_update)]` says so
+ir ec190afba794bdff
 
 == build guide/guide-19-interrupts-and-time-L1103.kl klausscpu-none
 status 0
@@ -8817,6 +8880,18 @@ ir 5fd90239ff41f88e
 == build guide/guide-short-L245.kl x86_64-linux -g
 status 0
 ir 3ccc06dda169c1ba
+
+== build guide/guide-short-L281.kl klausscpu-linux
+status 0
+ir 0f1bd108d75170f8
+
+== build guide/guide-short-L281.kl klausscpu-linux --checked
+status 0
+ir 9959c66d5b826b70
+
+== build guide/guide-short-L281.kl klausscpu-linux -g
+status 0
+ir ab5f303a92cdbaf4
 
 == build guide/guide-short-L281.kl klausscpu-none
 status 0

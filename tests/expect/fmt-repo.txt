@@ -8169,7 +8169,7 @@ err| 1 error found
 == fmt tests/fail/task_library.kl
 same
 
-== fmt tests/fail/task_linux.kl
+== fmt tests/fail/task_macos.kl
 same
 
 == fmt tests/fail/task_nested.kl
@@ -11132,6 +11132,9 @@ same
 == fmt tests/run/ffi_same_c/more.kl
 same
 
+== fmt tests/run/ffi_task_thread/main.kl
+same
+
 == fmt tests/run/ffi_tasks/main.kl
 same
 
@@ -13349,10 +13352,16 @@ same
 == fmt tests/run/task_overflow.kl
 same
 
+== fmt tests/run/task_overflow_closure.kl
+same
+
 == fmt tests/run/task_overflow_drop.kl
 same
 
 == fmt tests/run/task_overflow_frame.kl
+same
+
+== fmt tests/run/task_overflow_merged.kl
 same
 
 == fmt tests/run/task_panic.kl

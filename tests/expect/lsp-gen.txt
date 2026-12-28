@@ -8141,9 +8141,9 @@ tree 6 de2735b24eec2504
 
 == gen tests/fail/mock_start_task.kl
 status 0
-msgs 154 0ce0c4e0e57666af
+msgs 154 718ae607fc52d2db
 blk 0 06102c24a03b 81788150f700 552d55139a97 4b58c6259b75 ab40e8e70a22 a59e8098f4ba 11fda3dd7d24 fc6c5fae3d26
-blk 8 a7c1cf1535ad e3ba2e064910
+blk 8 a7c1cf1535ad 96c6e7f5575f
 tree 4 e0e9ed204d3f871d
 
 == gen tests/fail/mock_start_writes.kl
@@ -10575,15 +10575,15 @@ tree 0 e3b0c44298fc1c14
 
 == gen tests/fail/task_critical_handler.kl
 status 0
-msgs 125 8aabeeec4be28d06
-blk 0 654e9c847378 202db3805756 7954c0009b9a 5a409f718458 ad4b47dcefc6 2b2b840b4713 af9c0d09f2a7 bbf16ec749aa
+msgs 125 dc4c787be606b2fa
+blk 0 654e9c847378 202db3805756 7954c0009b9a 5a409f718458 ad4b47dcefc6 2b2b840b4713 af9c0d09f2a7 4dbbeb7fe47f
 tree 0 e3b0c44298fc1c14
 
 == gen tests/fail/task_critical_polled.kl
 status 0
-msgs 136 e97fbaf1f0e1f07a
-blk 0 0511bbebdec5 bcc758c2d585 62c42f9dd08a 6f6de4e8901a 19ab8287f1f1 08917afc473c 852d3ee281ae fb41f94e594e
-blk 8 9d6dfb784a9e
+msgs 136 e0e0fe5ba36552cb
+blk 0 730676f32378 bcc758c2d585 62c42f9dd08a 6f6de4e8901a 19ab8287f1f1 08917afc473c 852d3ee281ae d12b961aa58e
+blk 8 65ff0f65663d
 tree 4 fe602fdeabece7ac
 
 == gen tests/fail/task_errors.kl
@@ -10599,16 +10599,16 @@ msgs 91 172feb51a356a151
 blk 0 1e9c9205876c 437a9b712be5 88b90d908fb7 f7d22b6d8d1a 34c2b09ff77f 2cc0be79f0f1
 tree 0 e3b0c44298fc1c14
 
-== gen tests/fail/task_linux.kl
+== gen tests/fail/task_macos.kl
 status 0
-msgs 83 b362c5d4fa11688d
-blk 0 544678721397 eb036749256f 9aa52a41acfc 9ad2e0796172 7001faf9ca8d dfdb7d68f6bd
+msgs 86 3191313d668c3999
+blk 0 56ba28083f29 c2fde0f06a5b dc0edfd5ed62 f549b8581de6 e727e815b453 ce6b544a45da
 tree 0 e3b0c44298fc1c14
 
 == gen tests/fail/task_nested.kl
 status 1
-msgs 104 3cd75b3699a1340a
-blk 0 25410fec2190 0d433655c532 229a4a1bb0db 6adff1f6e273 f883ede8f9fc 1128e5616436 95f6b4bcdc78
+msgs 104 b88faea88a7dc09c
+blk 0 25410fec2190 0d433655c532 229a4a1bb0db 6adff1f6e273 f883ede8f9fc 1128e5616436 ded029fdf49d
 tree 0 e3b0c44298fc1c14
 
 == gen tests/fail/task_no_tasks.kl
@@ -13464,9 +13464,9 @@ tree 0 e3b0c44298fc1c14
 
 == gen tests/hw/tasks_handler_stack.kl
 status 0
-msgs 144 907c6b544f26f78d
-blk 0 efe0bbe5d760 fb92aee0dcba a44fba09f0bc a64e7b6079e7 1992e966bef7 94cce1aa1c88 49d7370e34bb 213fc737167a
-blk 8 de3d51411e53
+msgs 144 de131f98828629e7
+blk 0 aa25b6cb7129 fb92aee0dcba a44fba09f0bc a64e7b6079e7 efba91bf3194 041c8c6bf505 d8e0fed566df 71475bf6f5b1
+blk 8 c2b18e846b83
 tree 0 e3b0c44298fc1c14
 
 == gen tests/hw/tasks_interrupt.kl
@@ -13795,9 +13795,9 @@ tree 0 e3b0c44298fc1c14
 
 == gen tests/klctest/tasks_stopped.kl
 status 0
-msgs 171 23579932f52964f4
+msgs 171 0de5d2dbd0d71589
 blk 0 781f39766692 12a0b95b14e7 42992cb4ea5a 7e2f52b50ec4 476489458954 baa77731fb2b 3d65c00a3619 718ad77e2abc
-blk 8 e11a34ae03d4 ce96d3155355 b82e62c5728b
+blk 8 e11a34ae03d4 ce96d3155355 b76e99368011
 tree 0 e3b0c44298fc1c14
 
 == gen tests/lsp/bom/main.kl
@@ -15552,11 +15552,17 @@ blk 0 8486673cccaa d14c3c5416e4 e04469bf17f9 17c4fc8325b1 8024e1e92db6 ca3734fbd
 blk 8 ad1b48c2278d fd116f45f92e 401ed39b01d9 13fb8d7ce4ce e76721312d2f ed6afacba75a
 tree 4 39e927f98ad13e16
 
+== gen tests/run/ffi_task_thread/main.kl
+status 0
+msgs 103 6772a73c01468622
+blk 0 0918b4677e73 aa848be16ca2 dd2320a041e1 bb0a0010633e e6513c241e02 ff8373dde483 7215025f8a17
+tree 0 e3b0c44298fc1c14
+
 == gen tests/run/ffi_tasks/main.kl
 status 0
-msgs 180 dfbd8c9e15cef162
+msgs 180 aa1d815b6371f295
 blk 0 55d202705946 52b3dd7419d1 2e70d5bd9829 e433be73f3b8 18db380b3393 ee22ef8103c7 6b671acaea1c f06a26a82205
-blk 8 40e4cd530442 89274dc03634 0381d4bc2c81 13e2ff22fc0a
+blk 8 debc3a63ece3 455f0080be25 1a099e062fe9 13e2ff22fc0a
 tree 0 e3b0c44298fc1c14
 
 == gen tests/run/ffi_unions/main.kl
@@ -20226,15 +20232,15 @@ tree 0 e3b0c44298fc1c14
 
 == gen tests/run/task_deadlock.kl
 status 0
-msgs 137 2d1dc595d00fefde
-blk 0 0cb2b2aa44e4 3b5f3b156774 923877ff14fd deeffa69b808 30c0e66c3843 0fb0912cc105 8fbd569794af 48f147b5c369
-blk 8 e32fa2567461
+msgs 137 c0e160aa2fc1b4f3
+blk 0 0cb2b2aa44e4 3b5f3b156774 923877ff14fd deeffa69b808 30c0e66c3843 0fb0912cc105 7d7d5dcb7d29 48f147b5c369
+blk 8 cb1bcfc599f0
 tree 0 e3b0c44298fc1c14
 
 == gen tests/run/task_main_waits.kl
 status 0
-msgs 118 41da4f52d1d68ef6
-blk 0 20007a366982 0f26c1f3a2ae 985c17e7d1ad 65e756ccc92a d7e9012f6cda 87453867fbf4 4ed8e4fce101 bbdc0321890d
+msgs 118 9680aca150d470b1
+blk 0 4f28ca0ebb08 0f26c1f3a2ae 985c17e7d1ad 65e756ccc92a 7d2526e5927e b3a50e0904d9 f185a6b83c17 cdbdf3989d66
 tree 0 e3b0c44298fc1c14
 
 == gen tests/run/task_names.kl
@@ -20251,11 +20257,18 @@ blk 0 7c436ac97d9a 09656b41b5ab ac9647ba68bb b7185b3ec377 1e734bce2b97 625fdb9b0
 blk 8 ba8482379dfc da5a8e6af03e d2c5ad12f4de
 tree 0 e3b0c44298fc1c14
 
+== gen tests/run/task_overflow_closure.kl
+status 0
+msgs 140 a3d4b6121eceda51
+blk 0 4ae73ea74e39 a622f5b7f3ee 4d7d290c3f5f f6bbc8cb9260 ef4609f6fc10 9bd2fc52dd85 846635b1082c 1fedd5ad528e
+blk 8 ac0ff7a97ede
+tree 0 e3b0c44298fc1c14
+
 == gen tests/run/task_overflow_drop.kl
 status 0
-msgs 178 c42602311473e8d2
-blk 0 bb29abb5736b bce3445a3292 b3e9a6c88cb0 c448d806488c 114cc146a099 06572a57f3ab 8fb7e3ab65f4 ad10ffd7e076
-blk 8 ad8ee368b2a6 e1ad70a453a8 e18096f34648 a680aad5e342
+msgs 178 325469d6c05a2524
+blk 0 03168bc5313e bce3445a3292 3bfd69820d61 c448d806488c 1c22afa2ecd2 06572a57f3ab 8fb7e3ab65f4 ad10ffd7e076
+blk 8 ad8ee368b2a6 c29e7f90178d 2f530115f8e1 a680aad5e342
 tree 0 e3b0c44298fc1c14
 
 == gen tests/run/task_overflow_frame.kl
@@ -20274,9 +20287,9 @@ tree 0 e3b0c44298fc1c14
 
 == gen tests/run/task_run_nested.kl
 status 0
-msgs 137 2ae1f970726858b3
+msgs 137 72ee2038577d11cd
 blk 0 7679d232aa01 587c131e3aa9 60c2fef0567e d3867b3a1330 16e5d18522f6 c31174f10b6e f06859d607ad 09b390827652
-blk 8 4f8e52b4e5da
+blk 8 22133c09453f
 tree 0 e3b0c44298fc1c14
 
 == gen tests/run/tasks.kl
@@ -20295,8 +20308,8 @@ tree 0 e3b0c44298fc1c14
 
 == gen tests/run/tasks_modules/main.kl
 status 0
-msgs 119 2748678050ca4142
-blk 0 abfaff952096 4a4f42b9bec5 33599ac696f5 33f591435bfe 96c40a483808 11481aa8090a af0f939ff87a f1ac905076dc
+msgs 119 5fc2e123054d4482
+blk 0 abfaff952096 4a4f42b9bec5 33599ac696f5 3d43a241411e 8811e2a0a016 44c048e5195e 228a6140f8bb f1ac905076dc
 tree 0 e3b0c44298fc1c14
 
 == gen tests/run/tasks_no_lost_update.kl
@@ -20308,16 +20321,16 @@ tree 0 e3b0c44298fc1c14
 
 == gen tests/run/tasks_owners.kl
 status 0
-msgs 137 fe81dc5f78eb5125
+msgs 137 e9468fe039b688f7
 blk 0 81ee274c1251 63dc989e48b6 71d4b2e7eaf8 a066925ac8a5 60506782100a 88ba983c0c34 271092e66b28 0fdd901d55b5
-blk 8 c3bf8418dbe2
+blk 8 e2ccc95ddb20
 tree 0 e3b0c44298fc1c14
 
 == gen tests/run/tasks_tests_alone.kl
 status 0
-msgs 154 123fc06854a9f070
-blk 0 90a80b438fc0 f2f8baff8676 583ec2cb0208 9dc349c89f27 35841e656956 e98b2e7c380e 959542379ec2 5f84e861a410
-blk 8 01f723f50227 e1ddee932bd9
+msgs 154 c3e832de3c879062
+blk 0 e81119df2d55 f2f8baff8676 583ec2cb0208 9dc349c89f27 35841e656956 e98b2e7c380e 959542379ec2 291a7ed7ea64
+blk 8 30ef99596bcf c67f2576e7ab
 tree 0 e3b0c44298fc1c14
 
 == gen tests/run/text_helpers.kl

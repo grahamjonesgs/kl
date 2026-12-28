@@ -1052,6 +1052,12 @@ msgs 48 75f491883c53f8d7
 blk 0 a73af8519079 47691816c74d 732f9720bd1c
 tree 0 e3b0c44298fc1c14
 
+== compl uniastral_tests_fail_task_macos.kl
+status 0
+msgs 16 bc72b61a6def4e5c
+blk 0 bc72b61a6def
+tree 0 e3b0c44298fc1c14
+
 == compl uniastral_tests_fail_tuplehole_literal.kl
 status 0
 msgs 71 8257420ce833ac8b
@@ -1904,6 +1910,12 @@ msgs 20 7028781631087d6b
 blk 0 f7036e0a045b cdf8c023a30c
 tree 0 e3b0c44298fc1c14
 
+== compl uninoeol-big_tests_run_task_overflow_merged.kl
+status 0
+msgs 24 af31fd5aab2024c5
+blk 0 29b8eb2655d9 6a04bbcf9530
+tree 0 e3b0c44298fc1c14
+
 == compl uninoeol_klk_tools_stage-edge_sh4b_d5_dyn_names.kl
 status 0
 msgs 17 8c8b917b115c944b
@@ -2412,6 +2424,12 @@ tree 0 e3b0c44298fc1c14
 status 0
 msgs 85 d6856560e08a00f9
 blk 0 0eacfd184939 4aaf05fbff47 de2e34328af2 5870cf36911a 385693b16985 1b3304dc8681
+tree 0 e3b0c44298fc1c14
+
+== compl uninoeol_tests_run_task_overflow_closure.kl
+status 0
+msgs 18 1220f0f3cff85a0b
+blk 0 47ccb8e15a06 14a116d64ca1
 tree 0 e3b0c44298fc1c14
 
 == compl uninoeol_tests_run_traits_panic.kl

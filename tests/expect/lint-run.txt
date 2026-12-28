@@ -1817,6 +1817,9 @@ status 0
 == lint tests/run/ffi_same_c/main.kl
 status 0
 
+== lint tests/run/ffi_task_thread/main.kl
+status 0
+
 == lint tests/run/ffi_tasks/main.kl
 status 0
 
@@ -4963,10 +4966,16 @@ status 0
 == lint tests/run/task_overflow.kl
 status 0
 
+== lint tests/run/task_overflow_closure.kl
+status 0
+
 == lint tests/run/task_overflow_drop.kl
 status 0
 
 == lint tests/run/task_overflow_frame.kl
+status 0
+
+== lint tests/run/task_overflow_merged.kl
 status 0
 
 == lint tests/run/task_panic.kl

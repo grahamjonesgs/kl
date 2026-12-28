@@ -860,13 +860,7 @@ status 0
 status 0
 
 == build tests/hw/every_first_tick.kl klausscpu-linux
-status 1
-err| tests/hw/every_first_tick.kl:12:6: error: a program for klausscpu-linux can't have tasks yet
-err| 12 | task a {
-err|    |      ^
-err|   = note: they run on x86_64-linux and on klausscpu-none, the board without Linux
-err|   = help: `klc run` for this PC, or `--target klausscpu-none`
-err| 1 error found
+status 0
 
 == build tests/hw/every_first_tick.kl klausscpu-none
 status 0
@@ -2232,13 +2226,7 @@ status 0
 status 0
 
 == build tests/hw/tasks_board.kl klausscpu-linux
-status 1
-err| tests/hw/tasks_board.kl:20:6: error: a program for klausscpu-linux can't have tasks yet
-err| 20 | task slow {
-err|    |      ^^^^
-err|   = note: they run on x86_64-linux and on klausscpu-none, the board without Linux
-err|   = help: `klc run` for this PC, or `--target klausscpu-none`
-err| 1 error found
+status 0
 
 == build tests/hw/tasks_board.kl klausscpu-none
 status 0
@@ -2270,13 +2258,7 @@ status 0
 status 0
 
 == build tests/hw/tasks_handler_stack.kl klausscpu-linux
-status 1
-err| tests/hw/tasks_handler_stack.kl:24:6: error: a program for klausscpu-linux can't have tasks yet
-err| 24 | task one {
-err|    |      ^^^
-err|   = note: they run on x86_64-linux and on klausscpu-none, the board without Linux
-err|   = help: `klc run` for this PC, or `--target klausscpu-none`
-err| 1 error found
+status 0
 
 == build tests/hw/tasks_handler_stack.kl klausscpu-none
 status 0
@@ -2317,13 +2299,7 @@ err|   = note: for periodic work use `every N ms { ... }`: it runs from a timer 
 err| 1 error found
 
 == build tests/hw/tasks_registers.kl klausscpu-linux
-status 1
-err| tests/hw/tasks_registers.kl:8:6: error: a program for klausscpu-linux can't have tasks yet
-err| 8 | task change {
-err|   |      ^^^^^^
-err|   = note: they run on x86_64-linux and on klausscpu-none, the board without Linux
-err|   = help: `klc run` for this PC, or `--target klausscpu-none`
-err| 1 error found
+status 0
 
 == build tests/hw/tasks_registers.kl klausscpu-none
 status 0

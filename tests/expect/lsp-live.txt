@@ -1329,10 +1329,10 @@ tree 0 e3b0c44298fc1c14
 == live gen tests/fail/task_critical_polled.kl
 status 0
 ran-to-end 1
-msgs 280 d19fa415a0e1e1ed
-blk 0 f3aa4220e1eb c9944fe19ac7 1f414bc217e1 9f71482530ad 7cd21f598134 f48982f2bba2 241e3c5fadbd d986f8da7bb5
-blk 8 43b35d4baf26 236240cf8c82 3b0eb34770b5 62775eb80a4b 4c5f3205449a d861271723d9 817f9ef57e30 1435102d802c
-blk 16 7b86c13ee86b fcde1f6f9e35
+msgs 280 f7444759500eb490
+blk 0 2fdb4e8d40ed c9944fe19ac7 1f414bc217e1 9f71482530ad 7cd21f598134 f48982f2bba2 241e3c5fadbd d986f8da7bb5
+blk 8 43b35d4baf26 236240cf8c82 3b0eb34770b5 62775eb80a4b 4c5f3205449a d861271723d9 2f59153c4dde 1435102d802c
+blk 16 81301c76bda9 fcde1f6f9e35
 tree 4 fe602fdeabece7ac
 
 == live gen tests/fail/task_views.kl
@@ -1767,10 +1767,10 @@ tree 0 e3b0c44298fc1c14
 == live gen tests/klctest/tasks_stopped.kl
 status 0
 ran-to-end 1
-msgs 349 a14e9c65404cd4e9
+msgs 349 b21f99ee802b082b
 blk 0 412bc2adb117 3ace03e97aeb ef3fe4c3488d f6aec5ea04f7 7582316b8849 2f48b1acee44 19a18fb2ab73 28c1d9b79d0d
 blk 8 1a8bd338acf4 02981f676992 0d76c8787602 c3b69b3e395d df9daf60bd28 5f59a902d6dc 33fae7d6fab7 305c640d62d5
-blk 16 a37effa52ae6 b779ef79cbf7 9f1ab49ccbf1 1e384a73984e e4fbba14430c 505649ec6685
+blk 16 a37effa52ae6 b779ef79cbf7 9f1ab49ccbf1 1e384a73984e e4fbba14430c 51179c776972
 tree 0 e3b0c44298fc1c14
 
 == live gen tests/lsp/modren/main.kl
@@ -1977,6 +1977,14 @@ msgs 263 00ba40a15a06160e
 blk 0 a062f33e9fd2 c69aa9dee590 64e883427517 a26b7581ac0e 8626e7633844 42c00c40f414 a124b01cd132 c4749a26102d
 blk 8 589b4b39e887 359701413725 c08a07153166 d7149c815c28 eee70a990e70 a9d181a3c408 d032ec8b2052 0c5e37caf9b1
 blk 16 15873fe87d15
+tree 0 e3b0c44298fc1c14
+
+== live gen tests/run/ffi_task_thread/main.kl
+status 0
+ran-to-end 1
+msgs 213 f05483ed1e080bf9
+blk 0 334181dc7971 19ab8f220dad 9a83b300f85b 971c00e3eacd da8ff6bb1aad 500061ac2edb 54f042ae1d7d 720ebc26718d
+blk 8 3312b3a341ed e8da5e5f14dc 1237722e3306 9afbb14eb3ea 532e51443bf6 8f0f333f89a5
 tree 0 e3b0c44298fc1c14
 
 == live gen tests/run/fibonacci.kl

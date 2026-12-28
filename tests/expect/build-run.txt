@@ -7459,32 +7459,49 @@ ir f1d1a2f1768f511a
 status 0
 ir 85b95730ecce859d
 
+== build tests/run/ffi_task_thread/main.kl klausscpu-linux
+status 0
+
+== build tests/run/ffi_task_thread/main.kl klausscpu-linux --checked
+status 0
+ir 7e69c97264bcadde
+
+== build tests/run/ffi_task_thread/main.kl klausscpu-linux -g
+status 0
+ir 94bfcf8b3a5ef403
+
+== build tests/run/ffi_task_thread/main.kl klausscpu-none
+status 0
+
+== build tests/run/ffi_task_thread/main.kl klausscpu-none -g
+status 0
+ir 0f8f4a013bd52d3c
+
+== build tests/run/ffi_task_thread/main.kl x86_64-linux
+status 0
+
+== build tests/run/ffi_task_thread/main.kl x86_64-linux --checked
+status 0
+ir bd592a72fece2663
+
+== build tests/run/ffi_task_thread/main.kl x86_64-linux -g
+status 0
+ir bda574ffb252c540
+
+== build tests/run/ffi_task_thread/main.kl x86_64-linux -g --checked
+status 0
+ir 749b90e3eaeb6ea5
+
 == build tests/run/ffi_tasks/main.kl klausscpu-linux
-status 1
-err| tests/run/ffi_tasks/main.kl:8:6: error: a program for klausscpu-linux can't have tasks yet
-err| 8 | task globals {
-err|   |      ^^^^^^^
-err|   = note: they run on x86_64-linux and on klausscpu-none, the board without Linux
-err|   = help: `klc run` for this PC, or `--target klausscpu-none`
-err| 1 error found
+status 0
 
 == build tests/run/ffi_tasks/main.kl klausscpu-linux --checked
-status 1
-err| tests/run/ffi_tasks/main.kl:8:6: error: a program for klausscpu-linux can't have tasks yet
-err| 8 | task globals {
-err|   |      ^^^^^^^
-err|   = note: they run on x86_64-linux and on klausscpu-none, the board without Linux
-err|   = help: `klc run` for this PC, or `--target klausscpu-none`
-err| 1 error found
+status 0
+ir 30b1be666a6de840
 
 == build tests/run/ffi_tasks/main.kl klausscpu-linux -g
-status 1
-err| tests/run/ffi_tasks/main.kl:8:6: error: a program for klausscpu-linux can't have tasks yet
-err| 8 | task globals {
-err|   |      ^^^^^^^
-err|   = note: they run on x86_64-linux and on klausscpu-none, the board without Linux
-err|   = help: `klc run` for this PC, or `--target klausscpu-none`
-err| 1 error found
+status 0
+ir d88e0b5e47517e98
 
 == build tests/run/ffi_tasks/main.kl klausscpu-none
 status 0
@@ -30990,31 +31007,15 @@ status 0
 ir 9e1523248d0b136b
 
 == build tests/run/task_deadlock.kl klausscpu-linux
-status 1
-err| tests/run/task_deadlock.kl:5:6: error: a program for klausscpu-linux can't have tasks yet
-err| 5 | task one {
-err|   |      ^^^
-err|   = note: they run on x86_64-linux and on klausscpu-none, the board without Linux
-err|   = help: `klc run` for this PC, or `--target klausscpu-none`
-err| 1 error found
+status 0
 
 == build tests/run/task_deadlock.kl klausscpu-linux --checked
-status 1
-err| tests/run/task_deadlock.kl:5:6: error: a program for klausscpu-linux can't have tasks yet
-err| 5 | task one {
-err|   |      ^^^
-err|   = note: they run on x86_64-linux and on klausscpu-none, the board without Linux
-err|   = help: `klc run` for this PC, or `--target klausscpu-none`
-err| 1 error found
+status 0
+ir f0af131560f647b1
 
 == build tests/run/task_deadlock.kl klausscpu-linux -g
-status 1
-err| tests/run/task_deadlock.kl:5:6: error: a program for klausscpu-linux can't have tasks yet
-err| 5 | task one {
-err|   |      ^^^
-err|   = note: they run on x86_64-linux and on klausscpu-none, the board without Linux
-err|   = help: `klc run` for this PC, or `--target klausscpu-none`
-err| 1 error found
+status 0
+ir 5b6ad9934357aad8
 
 == build tests/run/task_deadlock.kl klausscpu-none
 status 0
@@ -31039,31 +31040,15 @@ status 0
 ir f1766b02576fc588
 
 == build tests/run/task_main_waits.kl klausscpu-linux
-status 1
-err| tests/run/task_main_waits.kl:4:6: error: a program for klausscpu-linux can't have tasks yet
-err| 4 | task a {
-err|   |      ^
-err|   = note: they run on x86_64-linux and on klausscpu-none, the board without Linux
-err|   = help: `klc run` for this PC, or `--target klausscpu-none`
-err| 1 error found
+status 0
 
 == build tests/run/task_main_waits.kl klausscpu-linux --checked
-status 1
-err| tests/run/task_main_waits.kl:4:6: error: a program for klausscpu-linux can't have tasks yet
-err| 4 | task a {
-err|   |      ^
-err|   = note: they run on x86_64-linux and on klausscpu-none, the board without Linux
-err|   = help: `klc run` for this PC, or `--target klausscpu-none`
-err| 1 error found
+status 0
+ir c9fae0fc6fc2b31d
 
 == build tests/run/task_main_waits.kl klausscpu-linux -g
-status 1
-err| tests/run/task_main_waits.kl:4:6: error: a program for klausscpu-linux can't have tasks yet
-err| 4 | task a {
-err|   |      ^
-err|   = note: they run on x86_64-linux and on klausscpu-none, the board without Linux
-err|   = help: `klc run` for this PC, or `--target klausscpu-none`
-err| 1 error found
+status 0
+ir 1facdfbc883a96d7
 
 == build tests/run/task_main_waits.kl klausscpu-none
 status 0
@@ -31121,31 +31106,15 @@ status 0
 ir 81a5d9cb241ae26b
 
 == build tests/run/task_overflow.kl klausscpu-linux
-status 1
-err| tests/run/task_overflow.kl:9:6: error: a program for klausscpu-linux can't have tasks yet
-err| 9 | task small {
-err|   |      ^^^^^
-err|   = note: they run on x86_64-linux and on klausscpu-none, the board without Linux
-err|   = help: `klc run` for this PC, or `--target klausscpu-none`
-err| 1 error found
+status 0
 
 == build tests/run/task_overflow.kl klausscpu-linux --checked
-status 1
-err| tests/run/task_overflow.kl:9:6: error: a program for klausscpu-linux can't have tasks yet
-err| 9 | task small {
-err|   |      ^^^^^
-err|   = note: they run on x86_64-linux and on klausscpu-none, the board without Linux
-err|   = help: `klc run` for this PC, or `--target klausscpu-none`
-err| 1 error found
+status 0
+ir 2cd448a6f83332d8
 
 == build tests/run/task_overflow.kl klausscpu-linux -g
-status 1
-err| tests/run/task_overflow.kl:9:6: error: a program for klausscpu-linux can't have tasks yet
-err| 9 | task small {
-err|   |      ^^^^^
-err|   = note: they run on x86_64-linux and on klausscpu-none, the board without Linux
-err|   = help: `klc run` for this PC, or `--target klausscpu-none`
-err| 1 error found
+status 0
+ir dcdbdf5a4223f84d
 
 == build tests/run/task_overflow.kl klausscpu-none
 status 0
@@ -31169,32 +31138,49 @@ ir 5f71e9829674c3b4
 status 0
 ir b16e727c14466395
 
+== build tests/run/task_overflow_closure.kl klausscpu-linux
+status 0
+
+== build tests/run/task_overflow_closure.kl klausscpu-linux --checked
+status 0
+ir c140e4e1b98bb7e6
+
+== build tests/run/task_overflow_closure.kl klausscpu-linux -g
+status 0
+ir 4c96a3b861e06c82
+
+== build tests/run/task_overflow_closure.kl klausscpu-none
+status 0
+
+== build tests/run/task_overflow_closure.kl klausscpu-none -g
+status 0
+ir ad3347348ac35d23
+
+== build tests/run/task_overflow_closure.kl x86_64-linux
+status 0
+
+== build tests/run/task_overflow_closure.kl x86_64-linux --checked
+status 0
+ir d3bedfae4b8d9517
+
+== build tests/run/task_overflow_closure.kl x86_64-linux -g
+status 0
+ir 75d79a65de3ab58f
+
+== build tests/run/task_overflow_closure.kl x86_64-linux -g --checked
+status 0
+ir 3016ba9604e1c66c
+
 == build tests/run/task_overflow_drop.kl klausscpu-linux
-status 1
-err| tests/run/task_overflow_drop.kl:17:6: error: a program for klausscpu-linux can't have tasks yet
-err| 17 | task drops {
-err|    |      ^^^^^
-err|   = note: they run on x86_64-linux and on klausscpu-none, the board without Linux
-err|   = help: `klc run` for this PC, or `--target klausscpu-none`
-err| 1 error found
+status 0
 
 == build tests/run/task_overflow_drop.kl klausscpu-linux --checked
-status 1
-err| tests/run/task_overflow_drop.kl:17:6: error: a program for klausscpu-linux can't have tasks yet
-err| 17 | task drops {
-err|    |      ^^^^^
-err|   = note: they run on x86_64-linux and on klausscpu-none, the board without Linux
-err|   = help: `klc run` for this PC, or `--target klausscpu-none`
-err| 1 error found
+status 0
+ir ddad415bb3c58544
 
 == build tests/run/task_overflow_drop.kl klausscpu-linux -g
-status 1
-err| tests/run/task_overflow_drop.kl:17:6: error: a program for klausscpu-linux can't have tasks yet
-err| 17 | task drops {
-err|    |      ^^^^^
-err|   = note: they run on x86_64-linux and on klausscpu-none, the board without Linux
-err|   = help: `klc run` for this PC, or `--target klausscpu-none`
-err| 1 error found
+status 0
+ir e4e5b927cde13b3b
 
 == build tests/run/task_overflow_drop.kl klausscpu-none
 status 0
@@ -31219,31 +31205,15 @@ status 0
 ir ff2178dc4a785013
 
 == build tests/run/task_overflow_frame.kl klausscpu-linux
-status 1
-err| tests/run/task_overflow_frame.kl:9:6: error: a program for klausscpu-linux can't have tasks yet
-err| 9 | task huge {
-err|   |      ^^^^
-err|   = note: they run on x86_64-linux and on klausscpu-none, the board without Linux
-err|   = help: `klc run` for this PC, or `--target klausscpu-none`
-err| 1 error found
+status 0
 
 == build tests/run/task_overflow_frame.kl klausscpu-linux --checked
-status 1
-err| tests/run/task_overflow_frame.kl:9:6: error: a program for klausscpu-linux can't have tasks yet
-err| 9 | task huge {
-err|   |      ^^^^
-err|   = note: they run on x86_64-linux and on klausscpu-none, the board without Linux
-err|   = help: `klc run` for this PC, or `--target klausscpu-none`
-err| 1 error found
+status 0
+ir 26c9706656583f80
 
 == build tests/run/task_overflow_frame.kl klausscpu-linux -g
-status 1
-err| tests/run/task_overflow_frame.kl:9:6: error: a program for klausscpu-linux can't have tasks yet
-err| 9 | task huge {
-err|   |      ^^^^
-err|   = note: they run on x86_64-linux and on klausscpu-none, the board without Linux
-err|   = help: `klc run` for this PC, or `--target klausscpu-none`
-err| 1 error found
+status 0
+ir 885ab6352aa4a74d
 
 == build tests/run/task_overflow_frame.kl klausscpu-none
 status 0
@@ -31267,32 +31237,49 @@ ir cea05d59cbdc0e26
 status 0
 ir 68d3a0a23af57034
 
+== build tests/run/task_overflow_merged.kl klausscpu-linux
+status 0
+
+== build tests/run/task_overflow_merged.kl klausscpu-linux --checked
+status 0
+ir aa8bcdccd2b7fb1c
+
+== build tests/run/task_overflow_merged.kl klausscpu-linux -g
+status 0
+ir c93dd39d2b3a6623
+
+== build tests/run/task_overflow_merged.kl klausscpu-none
+status 0
+
+== build tests/run/task_overflow_merged.kl klausscpu-none -g
+status 0
+ir ccb690fe96ec8523
+
+== build tests/run/task_overflow_merged.kl x86_64-linux
+status 0
+
+== build tests/run/task_overflow_merged.kl x86_64-linux --checked
+status 0
+ir dfc9abe3461f0fbb
+
+== build tests/run/task_overflow_merged.kl x86_64-linux -g
+status 0
+ir 167def8a90c9716e
+
+== build tests/run/task_overflow_merged.kl x86_64-linux -g --checked
+status 0
+ir 5fdbe5442dbe1fc8
+
 == build tests/run/task_panic.kl klausscpu-linux
-status 1
-err| tests/run/task_panic.kl:5:6: error: a program for klausscpu-linux can't have tasks yet
-err| 5 | task fine {
-err|   |      ^^^^
-err|   = note: they run on x86_64-linux and on klausscpu-none, the board without Linux
-err|   = help: `klc run` for this PC, or `--target klausscpu-none`
-err| 1 error found
+status 0
 
 == build tests/run/task_panic.kl klausscpu-linux --checked
-status 1
-err| tests/run/task_panic.kl:5:6: error: a program for klausscpu-linux can't have tasks yet
-err| 5 | task fine {
-err|   |      ^^^^
-err|   = note: they run on x86_64-linux and on klausscpu-none, the board without Linux
-err|   = help: `klc run` for this PC, or `--target klausscpu-none`
-err| 1 error found
+status 0
+ir 1790d27943f1d5ab
 
 == build tests/run/task_panic.kl klausscpu-linux -g
-status 1
-err| tests/run/task_panic.kl:5:6: error: a program for klausscpu-linux can't have tasks yet
-err| 5 | task fine {
-err|   |      ^^^^
-err|   = note: they run on x86_64-linux and on klausscpu-none, the board without Linux
-err|   = help: `klc run` for this PC, or `--target klausscpu-none`
-err| 1 error found
+status 0
+ir ed2251c7f9136cb5
 
 == build tests/run/task_panic.kl klausscpu-none
 status 0
@@ -31317,31 +31304,15 @@ status 0
 ir 4c2d193c30e2b7f2
 
 == build tests/run/task_run_nested.kl klausscpu-linux
-status 1
-err| tests/run/task_run_nested.kl:29:6: error: a program for klausscpu-linux can't have tasks yet
-err| 29 | task a {
-err|    |      ^
-err|   = note: they run on x86_64-linux and on klausscpu-none, the board without Linux
-err|   = help: `klc run` for this PC, or `--target klausscpu-none`
-err| 1 error found
+status 0
 
 == build tests/run/task_run_nested.kl klausscpu-linux --checked
-status 1
-err| tests/run/task_run_nested.kl:29:6: error: a program for klausscpu-linux can't have tasks yet
-err| 29 | task a {
-err|    |      ^
-err|   = note: they run on x86_64-linux and on klausscpu-none, the board without Linux
-err|   = help: `klc run` for this PC, or `--target klausscpu-none`
-err| 1 error found
+status 0
+ir 87dae7d078f1a397
 
 == build tests/run/task_run_nested.kl klausscpu-linux -g
-status 1
-err| tests/run/task_run_nested.kl:29:6: error: a program for klausscpu-linux can't have tasks yet
-err| 29 | task a {
-err|    |      ^
-err|   = note: they run on x86_64-linux and on klausscpu-none, the board without Linux
-err|   = help: `klc run` for this PC, or `--target klausscpu-none`
-err| 1 error found
+status 0
+ir 19a2236d0c091f6a
 
 == build tests/run/task_run_nested.kl klausscpu-none
 status 0
@@ -31366,31 +31337,15 @@ status 0
 ir 05f0977b601d8f23
 
 == build tests/run/tasks.kl klausscpu-linux
-status 1
-err| tests/run/tasks.kl:39:6: error: a program for klausscpu-linux can't have tasks yet
-err| 39 | task first {
-err|    |      ^^^^^
-err|   = note: they run on x86_64-linux and on klausscpu-none, the board without Linux
-err|   = help: `klc run` for this PC, or `--target klausscpu-none`
-err| 1 error found
+status 0
 
 == build tests/run/tasks.kl klausscpu-linux --checked
-status 1
-err| tests/run/tasks.kl:39:6: error: a program for klausscpu-linux can't have tasks yet
-err| 39 | task first {
-err|    |      ^^^^^
-err|   = note: they run on x86_64-linux and on klausscpu-none, the board without Linux
-err|   = help: `klc run` for this PC, or `--target klausscpu-none`
-err| 1 error found
+status 0
+ir c4fe1bd7df39e02a
 
 == build tests/run/tasks.kl klausscpu-linux -g
-status 1
-err| tests/run/tasks.kl:39:6: error: a program for klausscpu-linux can't have tasks yet
-err| 39 | task first {
-err|    |      ^^^^^
-err|   = note: they run on x86_64-linux and on klausscpu-none, the board without Linux
-err|   = help: `klc run` for this PC, or `--target klausscpu-none`
-err| 1 error found
+status 0
+ir 3347ed12305121f6
 
 == build tests/run/tasks.kl klausscpu-none
 status 0
@@ -31415,31 +31370,15 @@ status 0
 ir a4c2cc043cf93443
 
 == build tests/run/tasks_every.kl klausscpu-linux
-status 1
-err| tests/run/tasks_every.kl:12:6: error: a program for klausscpu-linux can't have tasks yet
-err| 12 | task events {
-err|    |      ^^^^^^
-err|   = note: they run on x86_64-linux and on klausscpu-none, the board without Linux
-err|   = help: `klc run` for this PC, or `--target klausscpu-none`
-err| 1 error found
+status 0
 
 == build tests/run/tasks_every.kl klausscpu-linux --checked
-status 1
-err| tests/run/tasks_every.kl:12:6: error: a program for klausscpu-linux can't have tasks yet
-err| 12 | task events {
-err|    |      ^^^^^^
-err|   = note: they run on x86_64-linux and on klausscpu-none, the board without Linux
-err|   = help: `klc run` for this PC, or `--target klausscpu-none`
-err| 1 error found
+status 0
+ir c90496494b73f8f4
 
 == build tests/run/tasks_every.kl klausscpu-linux -g
-status 1
-err| tests/run/tasks_every.kl:12:6: error: a program for klausscpu-linux can't have tasks yet
-err| 12 | task events {
-err|    |      ^^^^^^
-err|   = note: they run on x86_64-linux and on klausscpu-none, the board without Linux
-err|   = help: `klc run` for this PC, or `--target klausscpu-none`
-err| 1 error found
+status 0
+ir 6a45a080f134a47d
 
 == build tests/run/tasks_every.kl klausscpu-none
 status 0
@@ -31464,31 +31403,15 @@ status 0
 ir 2c2043c99dac7c1f
 
 == build tests/run/tasks_modules/main.kl klausscpu-linux
-status 1
-err| tests/run/tasks_modules/main.kl:4:6: error: a program for klausscpu-linux can't have tasks yet
-err| 4 | task here {
-err|   |      ^^^^
-err|   = note: they run on x86_64-linux and on klausscpu-none, the board without Linux
-err|   = help: `klc run` for this PC, or `--target klausscpu-none`
-err| 1 error found
+status 0
 
 == build tests/run/tasks_modules/main.kl klausscpu-linux --checked
-status 1
-err| tests/run/tasks_modules/main.kl:4:6: error: a program for klausscpu-linux can't have tasks yet
-err| 4 | task here {
-err|   |      ^^^^
-err|   = note: they run on x86_64-linux and on klausscpu-none, the board without Linux
-err|   = help: `klc run` for this PC, or `--target klausscpu-none`
-err| 1 error found
+status 0
+ir f3758df5ffd64d0f
 
 == build tests/run/tasks_modules/main.kl klausscpu-linux -g
-status 1
-err| tests/run/tasks_modules/main.kl:4:6: error: a program for klausscpu-linux can't have tasks yet
-err| 4 | task here {
-err|   |      ^^^^
-err|   = note: they run on x86_64-linux and on klausscpu-none, the board without Linux
-err|   = help: `klc run` for this PC, or `--target klausscpu-none`
-err| 1 error found
+status 0
+ir bf28ae14f6a92bfa
 
 == build tests/run/tasks_modules/main.kl klausscpu-none
 status 0
@@ -31513,31 +31436,15 @@ status 0
 ir b8f823f8886d0d61
 
 == build tests/run/tasks_no_lost_update.kl klausscpu-linux
-status 1
-err| tests/run/tasks_no_lost_update.kl:15:6: error: a program for klausscpu-linux can't have tasks yet
-err| 15 | task low {
-err|    |      ^^^
-err|   = note: they run on x86_64-linux and on klausscpu-none, the board without Linux
-err|   = help: `klc run` for this PC, or `--target klausscpu-none`
-err| 1 error found
+status 0
 
 == build tests/run/tasks_no_lost_update.kl klausscpu-linux --checked
-status 1
-err| tests/run/tasks_no_lost_update.kl:15:6: error: a program for klausscpu-linux can't have tasks yet
-err| 15 | task low {
-err|    |      ^^^
-err|   = note: they run on x86_64-linux and on klausscpu-none, the board without Linux
-err|   = help: `klc run` for this PC, or `--target klausscpu-none`
-err| 1 error found
+status 0
+ir e519cd32e785a35b
 
 == build tests/run/tasks_no_lost_update.kl klausscpu-linux -g
-status 1
-err| tests/run/tasks_no_lost_update.kl:15:6: error: a program for klausscpu-linux can't have tasks yet
-err| 15 | task low {
-err|    |      ^^^
-err|   = note: they run on x86_64-linux and on klausscpu-none, the board without Linux
-err|   = help: `klc run` for this PC, or `--target klausscpu-none`
-err| 1 error found
+status 0
+ir a16f5b828e684f52
 
 == build tests/run/tasks_no_lost_update.kl klausscpu-none
 status 0
@@ -31562,31 +31469,15 @@ status 0
 ir 5c13a3a855395747
 
 == build tests/run/tasks_owners.kl klausscpu-linux
-status 1
-err| tests/run/tasks_owners.kl:36:6: error: a program for klausscpu-linux can't have tasks yet
-err| 36 | task changer {
-err|    |      ^^^^^^^
-err|   = note: they run on x86_64-linux and on klausscpu-none, the board without Linux
-err|   = help: `klc run` for this PC, or `--target klausscpu-none`
-err| 1 error found
+status 0
 
 == build tests/run/tasks_owners.kl klausscpu-linux --checked
-status 1
-err| tests/run/tasks_owners.kl:36:6: error: a program for klausscpu-linux can't have tasks yet
-err| 36 | task changer {
-err|    |      ^^^^^^^
-err|   = note: they run on x86_64-linux and on klausscpu-none, the board without Linux
-err|   = help: `klc run` for this PC, or `--target klausscpu-none`
-err| 1 error found
+status 0
+ir ed430a9b3c27628b
 
 == build tests/run/tasks_owners.kl klausscpu-linux -g
-status 1
-err| tests/run/tasks_owners.kl:36:6: error: a program for klausscpu-linux can't have tasks yet
-err| 36 | task changer {
-err|    |      ^^^^^^^
-err|   = note: they run on x86_64-linux and on klausscpu-none, the board without Linux
-err|   = help: `klc run` for this PC, or `--target klausscpu-none`
-err| 1 error found
+status 0
+ir 009b9c022665b011
 
 == build tests/run/tasks_owners.kl klausscpu-none
 status 0

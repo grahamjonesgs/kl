@@ -7792,6 +7792,37 @@ tree| out/more.kl.html file 644 n1 89e46fece44f62e7
 tree| prog/main.kl file 644 n1 b602c485a072b299
 tree| prog/more.kl file 644 n1 ada03178a8cbd05e
 
+== doc tests/run/ffi_task_thread/main.kl
+status 0
+out| klc doc: wrote out (1 modules, 0 items, 4 files); open out/index.html
+tree| out dir 755
+tree| prog dir 755
+tree| out/builtins.html file 644 n1 1848c21cb83602dd
+tree| out/index.html file 644 n1 140067bb0e91e2d8
+tree| out/main.html file 644 n1 551de79844ff05d6
+tree| out/main.kl.html file 644 n1 a55dfa1290e9c29b
+tree| prog/crash.c file 644 n1 3d5b31ff1a11aba7
+tree| prog/main.kl file 644 n1 24ccf598b0ff5dc9
+
+== doc tests/run/ffi_task_thread/main.kl --fragment
+status 0
+tree| frag.html file 644 n1 e869470e898ba75f
+tree| prog dir 755
+tree| prog/crash.c file 644 n1 3d5b31ff1a11aba7
+tree| prog/main.kl file 644 n1 24ccf598b0ff5dc9
+
+== doc tests/run/ffi_task_thread/main.kl --private
+status 0
+out| klc doc: wrote out (1 modules, 3 items, 4 files); open out/index.html
+tree| out dir 755
+tree| prog dir 755
+tree| out/builtins.html file 644 n1 259b2519df374bbd
+tree| out/index.html file 644 n1 f02a217b99e7397c
+tree| out/main.html file 644 n1 2bf1a37ed3d9dd66
+tree| out/main.kl.html file 644 n1 5a59b52af50f60f9
+tree| prog/crash.c file 644 n1 3d5b31ff1a11aba7
+tree| prog/main.kl file 644 n1 24ccf598b0ff5dc9
+
 == doc tests/run/ffi_tasks/main.kl
 status 0
 out| klc doc: wrote out (1 modules, 0 items, 4 files); open out/index.html
@@ -7800,16 +7831,16 @@ tree| prog dir 755
 tree| out/builtins.html file 644 n1 1848c21cb83602dd
 tree| out/index.html file 644 n1 140067bb0e91e2d8
 tree| out/main.html file 644 n1 6899269de8178f35
-tree| out/main.kl.html file 644 n1 b27e0559bdc91d40
+tree| out/main.kl.html file 644 n1 e1cb4f0acde4b57d
 tree| prog/later.c file 644 n1 af4fa0b71189df3c
-tree| prog/main.kl file 644 n1 61ddb4a5c54928f7
+tree| prog/main.kl file 644 n1 1615dbcee020c544
 
 == doc tests/run/ffi_tasks/main.kl --fragment
 status 0
 tree| frag.html file 644 n1 ad2b995532f72188
 tree| prog dir 755
 tree| prog/later.c file 644 n1 af4fa0b71189df3c
-tree| prog/main.kl file 644 n1 61ddb4a5c54928f7
+tree| prog/main.kl file 644 n1 1615dbcee020c544
 
 == doc tests/run/ffi_tasks/main.kl --private
 status 0
@@ -7819,9 +7850,9 @@ tree| prog dir 755
 tree| out/builtins.html file 644 n1 707a36f48f6a0149
 tree| out/index.html file 644 n1 77412e137e42ca20
 tree| out/main.html file 644 n1 fd22fcf1a344e807
-tree| out/main.kl.html file 644 n1 d573861042f499d2
+tree| out/main.kl.html file 644 n1 c877116e01cda944
 tree| prog/later.c file 644 n1 af4fa0b71189df3c
-tree| prog/main.kl file 644 n1 61ddb4a5c54928f7
+tree| prog/main.kl file 644 n1 1615dbcee020c544
 
 == doc tests/run/ffi_unions/main.kl
 status 0
@@ -27768,14 +27799,14 @@ tree| prog dir 755
 tree| out/builtins.html file 644 n1 68db566efdcf99b3
 tree| out/index.html file 644 n1 c79920718817f52f
 tree| out/task_deadlock.html file 644 n1 cad75f6cac9f4e64
-tree| out/task_deadlock.kl.html file 644 n1 a532af4068a817b3
-tree| prog/task_deadlock.kl file 644 n1 a325c6dd556b360d
+tree| out/task_deadlock.kl.html file 644 n1 8c43e1fb41dc6c52
+tree| prog/task_deadlock.kl file 644 n1 4387b013a0db0038
 
 == doc tests/run/task_deadlock.kl --fragment
 status 0
 tree| frag.html file 644 n1 f584db219f97d4fe
 tree| prog dir 755
-tree| prog/task_deadlock.kl file 644 n1 a325c6dd556b360d
+tree| prog/task_deadlock.kl file 644 n1 4387b013a0db0038
 
 == doc tests/run/task_deadlock.kl --private
 status 0
@@ -27785,8 +27816,8 @@ tree| prog dir 755
 tree| out/builtins.html file 644 n1 b24c370214f5a6d5
 tree| out/index.html file 644 n1 e667f789627cff13
 tree| out/task_deadlock.html file 644 n1 55390f05b0680d05
-tree| out/task_deadlock.kl.html file 644 n1 2becc07158c734c0
-tree| prog/task_deadlock.kl file 644 n1 a325c6dd556b360d
+tree| out/task_deadlock.kl.html file 644 n1 dd0d2497c027cb71
+tree| prog/task_deadlock.kl file 644 n1 4387b013a0db0038
 
 == doc tests/run/task_main_waits.kl
 status 0
@@ -27796,14 +27827,14 @@ tree| prog dir 755
 tree| out/builtins.html file 644 n1 3acdbb1d744f7e14
 tree| out/index.html file 644 n1 afa34c6af799b3cd
 tree| out/task_main_waits.html file 644 n1 a8f40e4e266b8b0d
-tree| out/task_main_waits.kl.html file 644 n1 b32be1104c0740ae
-tree| prog/task_main_waits.kl file 644 n1 851d29daef09b2c0
+tree| out/task_main_waits.kl.html file 644 n1 7a18471b562841d1
+tree| prog/task_main_waits.kl file 644 n1 413630e7fbfe60b3
 
 == doc tests/run/task_main_waits.kl --fragment
 status 0
 tree| frag.html file 644 n1 51fc1c29058e083c
 tree| prog dir 755
-tree| prog/task_main_waits.kl file 644 n1 851d29daef09b2c0
+tree| prog/task_main_waits.kl file 644 n1 413630e7fbfe60b3
 
 == doc tests/run/task_main_waits.kl --private
 status 0
@@ -27813,8 +27844,8 @@ tree| prog dir 755
 tree| out/builtins.html file 644 n1 0289511314118021
 tree| out/index.html file 644 n1 e34488d596b3a08f
 tree| out/task_main_waits.html file 644 n1 ef2592136ee09afd
-tree| out/task_main_waits.kl.html file 644 n1 59555b1c119f12a6
-tree| prog/task_main_waits.kl file 644 n1 851d29daef09b2c0
+tree| out/task_main_waits.kl.html file 644 n1 7c4ca01c3dc60838
+tree| prog/task_main_waits.kl file 644 n1 413630e7fbfe60b3
 
 == doc tests/run/task_names.kl
 status 0
@@ -27852,14 +27883,14 @@ tree| prog dir 755
 tree| out/builtins.html file 644 n1 799617d5b4683d86
 tree| out/index.html file 644 n1 4c99f9380daa4ea8
 tree| out/task_overflow.html file 644 n1 241a54d2ee638dbf
-tree| out/task_overflow.kl.html file 644 n1 3c5ad5a07e805c77
-tree| prog/task_overflow.kl file 644 n1 34ffa7cbb232bf98
+tree| out/task_overflow.kl.html file 644 n1 38c4d9b745ee756f
+tree| prog/task_overflow.kl file 644 n1 2a1e81f12b3a8361
 
 == doc tests/run/task_overflow.kl --fragment
 status 0
 tree| frag.html file 644 n1 2d9d42c30724b5b9
 tree| prog dir 755
-tree| prog/task_overflow.kl file 644 n1 34ffa7cbb232bf98
+tree| prog/task_overflow.kl file 644 n1 2a1e81f12b3a8361
 
 == doc tests/run/task_overflow.kl --private
 status 0
@@ -27869,8 +27900,36 @@ tree| prog dir 755
 tree| out/builtins.html file 644 n1 a9bfbc1f4d3cd259
 tree| out/index.html file 644 n1 a9369023e075bb44
 tree| out/task_overflow.html file 644 n1 737ddbc1679126e5
-tree| out/task_overflow.kl.html file 644 n1 1aea632ea0874d37
-tree| prog/task_overflow.kl file 644 n1 34ffa7cbb232bf98
+tree| out/task_overflow.kl.html file 644 n1 c4ea6d11ebdc59ef
+tree| prog/task_overflow.kl file 644 n1 2a1e81f12b3a8361
+
+== doc tests/run/task_overflow_closure.kl
+status 0
+out| klc doc: wrote out (1 modules, 0 items, 4 files); open out/index.html
+tree| out dir 755
+tree| prog dir 755
+tree| out/builtins.html file 644 n1 adbc89a036388c4e
+tree| out/index.html file 644 n1 77c83cbcf806374a
+tree| out/task_overflow_closure.html file 644 n1 2c7cdb24fe8f5abb
+tree| out/task_overflow_closure.kl.html file 644 n1 89e5d21b6c67ca58
+tree| prog/task_overflow_closure.kl file 644 n1 4b7b3d8e88e4016e
+
+== doc tests/run/task_overflow_closure.kl --fragment
+status 0
+tree| frag.html file 644 n1 8127bfc06f6fbfc0
+tree| prog dir 755
+tree| prog/task_overflow_closure.kl file 644 n1 4b7b3d8e88e4016e
+
+== doc tests/run/task_overflow_closure.kl --private
+status 0
+out| klc doc: wrote out (1 modules, 6 items, 4 files); open out/index.html
+tree| out dir 755
+tree| prog dir 755
+tree| out/builtins.html file 644 n1 4273d10a90035d78
+tree| out/index.html file 644 n1 d0380c7435498c32
+tree| out/task_overflow_closure.html file 644 n1 ad5917f8a40363e0
+tree| out/task_overflow_closure.kl.html file 644 n1 25f903f727952b7c
+tree| prog/task_overflow_closure.kl file 644 n1 4b7b3d8e88e4016e
 
 == doc tests/run/task_overflow_drop.kl
 status 0
@@ -27908,14 +27967,14 @@ tree| prog dir 755
 tree| out/builtins.html file 644 n1 536bcf389a296b70
 tree| out/index.html file 644 n1 678c975d294ab6c3
 tree| out/task_overflow_frame.html file 644 n1 ac272528b5b82876
-tree| out/task_overflow_frame.kl.html file 644 n1 cfa7ccec7816d4d7
-tree| prog/task_overflow_frame.kl file 644 n1 83321e5c91cdec9d
+tree| out/task_overflow_frame.kl.html file 644 n1 b92d31db1427429b
+tree| prog/task_overflow_frame.kl file 644 n1 df6820d77ebf8780
 
 == doc tests/run/task_overflow_frame.kl --fragment
 status 0
 tree| frag.html file 644 n1 508c95cc480457e9
 tree| prog dir 755
-tree| prog/task_overflow_frame.kl file 644 n1 83321e5c91cdec9d
+tree| prog/task_overflow_frame.kl file 644 n1 df6820d77ebf8780
 
 == doc tests/run/task_overflow_frame.kl --private
 status 0
@@ -27925,8 +27984,36 @@ tree| prog dir 755
 tree| out/builtins.html file 644 n1 fad0daff6c2636e9
 tree| out/index.html file 644 n1 863f78a1166241f1
 tree| out/task_overflow_frame.html file 644 n1 524bd0584e4b7d1d
-tree| out/task_overflow_frame.kl.html file 644 n1 7b9b2aecd01c3675
-tree| prog/task_overflow_frame.kl file 644 n1 83321e5c91cdec9d
+tree| out/task_overflow_frame.kl.html file 644 n1 dd346eee2531e160
+tree| prog/task_overflow_frame.kl file 644 n1 df6820d77ebf8780
+
+== doc tests/run/task_overflow_merged.kl
+status 0
+out| klc doc: wrote out (1 modules, 0 items, 4 files); open out/index.html
+tree| out dir 755
+tree| prog dir 755
+tree| out/builtins.html file 644 n1 e4c78039b8547130
+tree| out/index.html file 644 n1 0b8e1a1365b48d55
+tree| out/task_overflow_merged.html file 644 n1 7175a1808500c00d
+tree| out/task_overflow_merged.kl.html file 644 n1 e0edc55dc0afb82e
+tree| prog/task_overflow_merged.kl file 644 n1 5182fb6c9a967024
+
+== doc tests/run/task_overflow_merged.kl --fragment
+status 0
+tree| frag.html file 644 n1 14bf81e784fbb907
+tree| prog dir 755
+tree| prog/task_overflow_merged.kl file 644 n1 5182fb6c9a967024
+
+== doc tests/run/task_overflow_merged.kl --private
+status 0
+out| klc doc: wrote out (1 modules, 349 items, 4 files); open out/index.html
+tree| out dir 755
+tree| prog dir 755
+tree| out/builtins.html file 644 n1 ce7bc512fca62bb7
+tree| out/index.html file 644 n1 90a0ff79a3afcdeb
+tree| out/task_overflow_merged.html file 644 n1 53178ab9f069e3cc
+tree| out/task_overflow_merged.kl.html file 644 n1 33a60949ff4bdfbc
+tree| prog/task_overflow_merged.kl file 644 n1 5182fb6c9a967024
 
 == doc tests/run/task_panic.kl
 status 0
@@ -27936,14 +28023,14 @@ tree| prog dir 755
 tree| out/builtins.html file 644 n1 813b22902ea15f5d
 tree| out/index.html file 644 n1 ae452a03322e6257
 tree| out/task_panic.html file 644 n1 c6103e4b3da14a6c
-tree| out/task_panic.kl.html file 644 n1 37f88b5e0f8a700e
-tree| prog/task_panic.kl file 644 n1 a5fcff4fa769b3eb
+tree| out/task_panic.kl.html file 644 n1 49f8c1a3abed2bac
+tree| prog/task_panic.kl file 644 n1 837cba72bcf7abf2
 
 == doc tests/run/task_panic.kl --fragment
 status 0
 tree| frag.html file 644 n1 f0bd56507d3691c2
 tree| prog dir 755
-tree| prog/task_panic.kl file 644 n1 a5fcff4fa769b3eb
+tree| prog/task_panic.kl file 644 n1 837cba72bcf7abf2
 
 == doc tests/run/task_panic.kl --private
 status 0
@@ -27953,8 +28040,8 @@ tree| prog dir 755
 tree| out/builtins.html file 644 n1 6bfeddcca70418a5
 tree| out/index.html file 644 n1 87b09924df3fa7de
 tree| out/task_panic.html file 644 n1 5ba4e799697391db
-tree| out/task_panic.kl.html file 644 n1 1b8e3647468b946c
-tree| prog/task_panic.kl file 644 n1 a5fcff4fa769b3eb
+tree| out/task_panic.kl.html file 644 n1 0c754d0047baf7c7
+tree| prog/task_panic.kl file 644 n1 837cba72bcf7abf2
 
 == doc tests/run/task_run_nested.kl
 status 0
@@ -27964,14 +28051,14 @@ tree| prog dir 755
 tree| out/builtins.html file 644 n1 7218b3a96bf90ad1
 tree| out/index.html file 644 n1 7332efe3b37ed721
 tree| out/task_run_nested.html file 644 n1 7e00d452c263f1e3
-tree| out/task_run_nested.kl.html file 644 n1 8137fb32de621615
-tree| prog/task_run_nested.kl file 644 n1 fd6346cf38dcdc1d
+tree| out/task_run_nested.kl.html file 644 n1 127b35cd8c00143c
+tree| prog/task_run_nested.kl file 644 n1 13a9bca831e2e1a9
 
 == doc tests/run/task_run_nested.kl --fragment
 status 0
 tree| frag.html file 644 n1 64ad75e3386d4aa2
 tree| prog dir 755
-tree| prog/task_run_nested.kl file 644 n1 fd6346cf38dcdc1d
+tree| prog/task_run_nested.kl file 644 n1 13a9bca831e2e1a9
 
 == doc tests/run/task_run_nested.kl --private
 status 0
@@ -27981,8 +28068,8 @@ tree| prog dir 755
 tree| out/builtins.html file 644 n1 02ecfc675ee7810e
 tree| out/index.html file 644 n1 ade45a3f131c9499
 tree| out/task_run_nested.html file 644 n1 9766267d7b91a4ca
-tree| out/task_run_nested.kl.html file 644 n1 fc4d450e785c370c
-tree| prog/task_run_nested.kl file 644 n1 fd6346cf38dcdc1d
+tree| out/task_run_nested.kl.html file 644 n1 722aeffab3d81a28
+tree| prog/task_run_nested.kl file 644 n1 13a9bca831e2e1a9
 
 == doc tests/run/tasks.kl
 status 0
@@ -27992,14 +28079,14 @@ tree| prog dir 755
 tree| out/builtins.html file 644 n1 ff13763fa3de02cd
 tree| out/index.html file 644 n1 920f602adb5a7f7f
 tree| out/tasks.html file 644 n1 73d433be735a19be
-tree| out/tasks.kl.html file 644 n1 c382d5d678ea81a4
-tree| prog/tasks.kl file 644 n1 f2119031761be8f3
+tree| out/tasks.kl.html file 644 n1 33a54352424bb721
+tree| prog/tasks.kl file 644 n1 926f5311bb39b895
 
 == doc tests/run/tasks.kl --fragment
 status 0
 tree| frag.html file 644 n1 c5eea9667e0443ec
 tree| prog dir 755
-tree| prog/tasks.kl file 644 n1 f2119031761be8f3
+tree| prog/tasks.kl file 644 n1 926f5311bb39b895
 
 == doc tests/run/tasks.kl --private
 status 0
@@ -28009,8 +28096,8 @@ tree| prog dir 755
 tree| out/builtins.html file 644 n1 5e7c63769152e17d
 tree| out/index.html file 644 n1 c4ca221ce5915839
 tree| out/tasks.html file 644 n1 c1a65c02ff01cebf
-tree| out/tasks.kl.html file 644 n1 81aa1d6a4361cd69
-tree| prog/tasks.kl file 644 n1 f2119031761be8f3
+tree| out/tasks.kl.html file 644 n1 724399eb6f129377
+tree| prog/tasks.kl file 644 n1 926f5311bb39b895
 
 == doc tests/run/tasks_every.kl
 status 0
@@ -28020,14 +28107,14 @@ tree| prog dir 755
 tree| out/builtins.html file 644 n1 424be8b1a55bd960
 tree| out/index.html file 644 n1 4bb8c7394a16e807
 tree| out/tasks_every.html file 644 n1 045ca17b15183481
-tree| out/tasks_every.kl.html file 644 n1 40b1b6a80ba6137e
-tree| prog/tasks_every.kl file 644 n1 1ed18b0969387e14
+tree| out/tasks_every.kl.html file 644 n1 6c68809c61887199
+tree| prog/tasks_every.kl file 644 n1 3f53e0999c71fd9a
 
 == doc tests/run/tasks_every.kl --fragment
 status 0
 tree| frag.html file 644 n1 d6ee16e8d4a26a73
 tree| prog dir 755
-tree| prog/tasks_every.kl file 644 n1 1ed18b0969387e14
+tree| prog/tasks_every.kl file 644 n1 3f53e0999c71fd9a
 
 == doc tests/run/tasks_every.kl --private
 status 0
@@ -28037,8 +28124,8 @@ tree| prog dir 755
 tree| out/builtins.html file 644 n1 8dedbb69c9c3de41
 tree| out/index.html file 644 n1 7748538f3fc77874
 tree| out/tasks_every.html file 644 n1 e18fcbdf263dcd95
-tree| out/tasks_every.kl.html file 644 n1 2759f7980ad7ac67
-tree| prog/tasks_every.kl file 644 n1 1ed18b0969387e14
+tree| out/tasks_every.kl.html file 644 n1 7de31a1c3fbdb6c4
+tree| prog/tasks_every.kl file 644 n1 3f53e0999c71fd9a
 
 == doc tests/run/tasks_modules/main.kl
 status 0
@@ -28050,16 +28137,16 @@ tree| out/blink.kl.html file 644 n1 746f2780509ad81b
 tree| out/builtins.html file 644 n1 af052e722dce5883
 tree| out/index.html file 644 n1 fc1e82112a56ccad
 tree| out/main.html file 644 n1 94abd7bf249790d2
-tree| out/main.kl.html file 644 n1 6a5f6d04c6fcd709
+tree| out/main.kl.html file 644 n1 4a7f94b01b81529b
 tree| prog/blink.kl file 644 n1 aa025673fab190ac
-tree| prog/main.kl file 644 n1 c07023c782fdb1a2
+tree| prog/main.kl file 644 n1 19c7073dac301e33
 
 == doc tests/run/tasks_modules/main.kl --fragment
 status 0
 tree| frag.html file 644 n1 101ef2a3fc0bb7d0
 tree| prog dir 755
 tree| prog/blink.kl file 644 n1 aa025673fab190ac
-tree| prog/main.kl file 644 n1 c07023c782fdb1a2
+tree| prog/main.kl file 644 n1 19c7073dac301e33
 
 == doc tests/run/tasks_modules/main.kl --private
 status 0
@@ -28071,9 +28158,9 @@ tree| out/blink.kl.html file 644 n1 4bc66c6e72f1ccc8
 tree| out/builtins.html file 644 n1 05a33ca5ae43516b
 tree| out/index.html file 644 n1 73401394e5372a7d
 tree| out/main.html file 644 n1 9f00e8ed7499b987
-tree| out/main.kl.html file 644 n1 8b0a35cfdf89871b
+tree| out/main.kl.html file 644 n1 f8fb38c2e4032249
 tree| prog/blink.kl file 644 n1 aa025673fab190ac
-tree| prog/main.kl file 644 n1 c07023c782fdb1a2
+tree| prog/main.kl file 644 n1 19c7073dac301e33
 
 == doc tests/run/tasks_no_lost_update.kl
 status 0
@@ -28083,14 +28170,14 @@ tree| prog dir 755
 tree| out/builtins.html file 644 n1 5d5a1a7b0ab5234f
 tree| out/index.html file 644 n1 e2a50902bc841f48
 tree| out/tasks_no_lost_update.html file 644 n1 d68b465627b2cd95
-tree| out/tasks_no_lost_update.kl.html file 644 n1 9ef89af423ad6e91
-tree| prog/tasks_no_lost_update.kl file 644 n1 a788a41d39ec49db
+tree| out/tasks_no_lost_update.kl.html file 644 n1 b3e4b2ea2b1c5cbb
+tree| prog/tasks_no_lost_update.kl file 644 n1 cfbcc7bd74761165
 
 == doc tests/run/tasks_no_lost_update.kl --fragment
 status 0
 tree| frag.html file 644 n1 451280ba106c9997
 tree| prog dir 755
-tree| prog/tasks_no_lost_update.kl file 644 n1 a788a41d39ec49db
+tree| prog/tasks_no_lost_update.kl file 644 n1 cfbcc7bd74761165
 
 == doc tests/run/tasks_no_lost_update.kl --private
 status 0
@@ -28100,8 +28187,8 @@ tree| prog dir 755
 tree| out/builtins.html file 644 n1 1e998d3683a0dd26
 tree| out/index.html file 644 n1 83a895451c583cac
 tree| out/tasks_no_lost_update.html file 644 n1 7f8a468fa3055476
-tree| out/tasks_no_lost_update.kl.html file 644 n1 24075a719cdb1f14
-tree| prog/tasks_no_lost_update.kl file 644 n1 a788a41d39ec49db
+tree| out/tasks_no_lost_update.kl.html file 644 n1 1ecb315b946c9865
+tree| prog/tasks_no_lost_update.kl file 644 n1 cfbcc7bd74761165
 
 == doc tests/run/tasks_owners.kl
 status 0
@@ -28111,14 +28198,14 @@ tree| prog dir 755
 tree| out/builtins.html file 644 n1 3e72babd8f9f96f7
 tree| out/index.html file 644 n1 f7779fa0d10d5c81
 tree| out/tasks_owners.html file 644 n1 a70bc2d2cd725c45
-tree| out/tasks_owners.kl.html file 644 n1 65cfe1760cb1088a
-tree| prog/tasks_owners.kl file 644 n1 68ee2171984e3ce2
+tree| out/tasks_owners.kl.html file 644 n1 607d8433251ee4cf
+tree| prog/tasks_owners.kl file 644 n1 8a7887fcedc80ca4
 
 == doc tests/run/tasks_owners.kl --fragment
 status 0
 tree| frag.html file 644 n1 c1dd4eeaecb7ca80
 tree| prog dir 755
-tree| prog/tasks_owners.kl file 644 n1 68ee2171984e3ce2
+tree| prog/tasks_owners.kl file 644 n1 8a7887fcedc80ca4
 
 == doc tests/run/tasks_owners.kl --private
 status 0
@@ -28128,8 +28215,8 @@ tree| prog dir 755
 tree| out/builtins.html file 644 n1 f326b1623f794d43
 tree| out/index.html file 644 n1 a1f86cecd3ef6330
 tree| out/tasks_owners.html file 644 n1 b39bbb16d877aaa2
-tree| out/tasks_owners.kl.html file 644 n1 0190b8ec7935c082
-tree| prog/tasks_owners.kl file 644 n1 68ee2171984e3ce2
+tree| out/tasks_owners.kl.html file 644 n1 dd6ce6236e952c28
+tree| prog/tasks_owners.kl file 644 n1 8a7887fcedc80ca4
 
 == doc tests/run/tasks_tests_alone.kl
 status 0

@@ -9996,11 +9996,11 @@ tree| frag.html file 644 n1 6c7e4cdbb6c67c30
 tree| prog dir 755
 tree| prog/task_library.kl file 644 n1 71082a556ff752f4
 
-== doc tests/fail/task_linux.kl --fragment
+== doc tests/fail/task_macos.kl --fragment
 status 0
-tree| frag.html file 644 n1 9327bed1cfeca47f
+tree| frag.html file 644 n1 720d4a34299a3ac3
 tree| prog dir 755
-tree| prog/task_linux.kl file 644 n1 d2dfbbcaaea9efe6
+tree| prog/task_macos.kl file 644 n1 3370081d8c1393e5
 
 == doc tests/fail/task_nested.kl --fragment
 status 0
