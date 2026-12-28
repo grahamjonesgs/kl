@@ -13168,8 +13168,8 @@ tree 0 e3b0c44298fc1c14
 
 == gen tests/hw/device_type_ready.kl
 status 1
-msgs 137 deffbdb19b7b7442
-blk 0 89883d3cf868 40e7dfed8a99 55adb2b2b81c f4fa5fdbe6a9 d71a9c044ea6 5bc115f1d7ad 38858c18c3f6 e72cb53b8427
+msgs 137 76cfbd234472f3c4
+blk 0 89883d3cf868 40e7dfed8a99 55adb2b2b81c f4fa5fdbe6a9 d699861ae641 5bc115f1d7ad 38858c18c3f6 e72cb53b8427
 blk 8 3eeb016dfc4c
 tree 0 e3b0c44298fc1c14
 
