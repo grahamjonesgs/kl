@@ -1,0 +1,19 @@
+// A crash on a thread of C's while a task runs is a plain crash (128 + SIGSEGV), not the task's overflow,
+// though that thread's stack may lie below the task's.
+extern fn crash_in_a_thread();
+
+task calls {
+    print("start\n");
+    unsafe {
+        crash_in_a_thread();
+    }
+    print("not reached\n");
+}
+
+fn main() {
+    run;
+}
+
+// c: crash.c
+// targets: x86 linux
+// exit: 139

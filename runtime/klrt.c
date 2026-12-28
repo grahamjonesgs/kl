@@ -1403,10 +1403,12 @@ _Noreturn void kl_stack_overflow(const struct kl_loc *loc)
 
 /* A stack that has run into its guard. On a stack of its own; the saved SP
  * is looked at too: a signal whose own frame has no room comes with no
- * address, and a frame larger than the guard (C code's, or at -O0 where a
- * parameter is kept in the frame before klc's check) misses the guard, but SP
- * is below the stack then. */
+ * address, and the first write near the end of a frame larger than the guard
+ * (C code's, or at -O0 a parameter kept in the frame before klc's check) hits
+ * below it. Only on the thread that runs the tasks: another's fault, or one
+ * at any other address, isn't theirs. */
 static struct sigaction task_old_segv, task_old_bus;
+static pthread_t task_thread;
 static void task_fault(int sig, siginfo_t *si, void *uc)
 {
 	struct kl_task *t = task_now;
@@ -1426,9 +1428,9 @@ static void task_fault(int sig, siginfo_t *si, void *uc)
 #else
 	int no_frame = !a;
 #endif
-	if (t) {
+	if (t && pthread_equal(pthread_self(), task_thread)) {
 		uintptr_t lo = (uintptr_t)t->stack;
-		if ((a >= lo - TASK_GUARD && a < lo) || (sp && sp < lo) || (no_frame && sp >= lo - TASK_GUARD && sp < lo + 16384)) {
+		if ((a >= lo - TASK_GUARD && a < lo) || (sp < lo && a < lo && a + 4096 > sp && a < sp + 4096) || (no_frame && sp >= lo - TASK_GUARD && sp < lo + 16384)) {
 			kl_in_handler = 1; /* (_exit) */
 			task_overflow(NULL, "");
 		}
@@ -1445,6 +1447,7 @@ static void task_guard(int on)
 		sigaction(SIGBUS, &task_old_bus, NULL);
 		return;
 	}
+	task_thread = pthread_self();
 	size_t n = 65536 + (size_t)SIGSTKSZ;
 	if (!alt)
 		alt = malloc(n);

@@ -19,3 +19,6 @@ run/tasks_no_lost_update.kl	tasks: not on arm64-macos before step TK4
 run/tasks_tests_alone.kl	tasks: not on arm64-macos before step TK4
 hw/tasks_board.kl	tasks: not on arm64-macos before step TK4
 hw/tasks_registers.kl	tasks: not on arm64-macos before step TK4
+run/task_overflow_closure.kl	tasks: not on arm64-macos before step TK4
+run/task_overflow_merged.kl	tasks: not on arm64-macos before step TK4
+run/ffi_task_thread/main.kl	tasks: not on arm64-macos before step TK4

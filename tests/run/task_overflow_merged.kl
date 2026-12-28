@@ -1,0 +1,2163 @@
+// Many small functions that LLVM puts into the task, one in the other: each is cheap once `slow` is known to
+// be 0. Their variables make one frame larger than the guard below the task's stack, though each function's
+// are few, so klc has to measure it (TK4, lower.kl FRAME_LIMIT). `other`'s memory must stay as it is.
+trait Level {
+    fn next(self, slow: i64, i: i64) -> i64;
+}
+
+var kept: [500]i64 = [5; 500];
+var sink: i64 = 0;
+var zero: i64 = 0;
+
+fn back(a: *const [500]i64, k: i64) {
+    if sink == k {
+        kept = *a;
+    }
+}
+
+fn level<T: Level>(t: T, slow: i64, i: i64) -> i64 {
+    if slow != 0 {
+        sink = sink * 3 ^ (slow + 0);
+        if sink % 7 == 1 {
+            sink += i;
+        }
+        sink = sink * 4 ^ (slow + 1);
+        if sink % 8 == 1 {
+            sink += i;
+        }
+        sink = sink * 5 ^ (slow + 2);
+        if sink % 9 == 1 {
+            sink += i;
+        }
+        sink = sink * 6 ^ (slow + 3);
+        if sink % 10 == 1 {
+            sink += i;
+        }
+        sink = sink * 7 ^ (slow + 4);
+        if sink % 11 == 1 {
+            sink += i;
+        }
+        sink = sink * 8 ^ (slow + 5);
+        if sink % 12 == 1 {
+            sink += i;
+        }
+        sink = sink * 9 ^ (slow + 6);
+        if sink % 13 == 1 {
+            sink += i;
+        }
+        sink = sink * 10 ^ (slow + 7);
+        if sink % 14 == 1 {
+            sink += i;
+        }
+        sink = sink * 11 ^ (slow + 8);
+        if sink % 15 == 1 {
+            sink += i;
+        }
+        sink = sink * 12 ^ (slow + 9);
+        if sink % 16 == 1 {
+            sink += i;
+        }
+        sink = sink * 13 ^ (slow + 10);
+        if sink % 17 == 1 {
+            sink += i;
+        }
+        sink = sink * 14 ^ (slow + 11);
+        if sink % 18 == 1 {
+            sink += i;
+        }
+        sink = sink * 15 ^ (slow + 12);
+        if sink % 19 == 1 {
+            sink += i;
+        }
+        sink = sink * 16 ^ (slow + 13);
+        if sink % 20 == 1 {
+            sink += i;
+        }
+        // (A function called once only goes into its caller at any price.)
+        if sink == 1 {
+            return t.next(slow, i);
+        }
+    }
+    var a = kept;
+    a[(i + sink) & 255] = i;
+    let r = t.next(slow, i + 1);
+    back(&a, r + 1000000);
+    r + 1
+}
+
+task deep {
+    wait 1 ms;
+    print(level(L1 {}, 0, 1), "\n");
+}
+
+task other {
+    var m: [8000]i64 = [7; 8000];
+    m[zero & 3] = 7;
+    wait 10 ms;
+    var bad = 0;
+    for x in m {
+        if x != 7 {
+            bad += 1;
+        }
+    }
+    print("other: ", bad, " of 8000 numbers changed\n");
+}
+
+fn main() {
+    // (LLVM can't tell that these are 0.)
+    for i in 0..500 {
+        kept[i] = i * 6;
+    }
+    sink = kept[10] & 1;
+    zero = sink;
+    if zero != 0 {
+        sink += level(L1 {}, sink | 1, 2);
+    }
+    run;
+    print("end\n");
+}
+
+struct L1 {}
+impl Level for L1 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L2 {}, slow, i)
+    }
+}
+struct L2 {}
+impl Level for L2 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L3 {}, slow, i)
+    }
+}
+struct L3 {}
+impl Level for L3 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L4 {}, slow, i)
+    }
+}
+struct L4 {}
+impl Level for L4 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L5 {}, slow, i)
+    }
+}
+struct L5 {}
+impl Level for L5 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L6 {}, slow, i)
+    }
+}
+struct L6 {}
+impl Level for L6 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L7 {}, slow, i)
+    }
+}
+struct L7 {}
+impl Level for L7 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L8 {}, slow, i)
+    }
+}
+struct L8 {}
+impl Level for L8 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L9 {}, slow, i)
+    }
+}
+struct L9 {}
+impl Level for L9 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L10 {}, slow, i)
+    }
+}
+struct L10 {}
+impl Level for L10 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L11 {}, slow, i)
+    }
+}
+struct L11 {}
+impl Level for L11 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L12 {}, slow, i)
+    }
+}
+struct L12 {}
+impl Level for L12 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L13 {}, slow, i)
+    }
+}
+struct L13 {}
+impl Level for L13 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L14 {}, slow, i)
+    }
+}
+struct L14 {}
+impl Level for L14 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L15 {}, slow, i)
+    }
+}
+struct L15 {}
+impl Level for L15 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L16 {}, slow, i)
+    }
+}
+struct L16 {}
+impl Level for L16 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L17 {}, slow, i)
+    }
+}
+struct L17 {}
+impl Level for L17 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L18 {}, slow, i)
+    }
+}
+struct L18 {}
+impl Level for L18 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L19 {}, slow, i)
+    }
+}
+struct L19 {}
+impl Level for L19 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L20 {}, slow, i)
+    }
+}
+struct L20 {}
+impl Level for L20 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L21 {}, slow, i)
+    }
+}
+struct L21 {}
+impl Level for L21 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L22 {}, slow, i)
+    }
+}
+struct L22 {}
+impl Level for L22 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L23 {}, slow, i)
+    }
+}
+struct L23 {}
+impl Level for L23 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L24 {}, slow, i)
+    }
+}
+struct L24 {}
+impl Level for L24 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L25 {}, slow, i)
+    }
+}
+struct L25 {}
+impl Level for L25 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L26 {}, slow, i)
+    }
+}
+struct L26 {}
+impl Level for L26 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L27 {}, slow, i)
+    }
+}
+struct L27 {}
+impl Level for L27 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L28 {}, slow, i)
+    }
+}
+struct L28 {}
+impl Level for L28 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L29 {}, slow, i)
+    }
+}
+struct L29 {}
+impl Level for L29 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L30 {}, slow, i)
+    }
+}
+struct L30 {}
+impl Level for L30 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L31 {}, slow, i)
+    }
+}
+struct L31 {}
+impl Level for L31 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L32 {}, slow, i)
+    }
+}
+struct L32 {}
+impl Level for L32 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L33 {}, slow, i)
+    }
+}
+struct L33 {}
+impl Level for L33 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L34 {}, slow, i)
+    }
+}
+struct L34 {}
+impl Level for L34 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L35 {}, slow, i)
+    }
+}
+struct L35 {}
+impl Level for L35 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L36 {}, slow, i)
+    }
+}
+struct L36 {}
+impl Level for L36 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L37 {}, slow, i)
+    }
+}
+struct L37 {}
+impl Level for L37 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L38 {}, slow, i)
+    }
+}
+struct L38 {}
+impl Level for L38 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L39 {}, slow, i)
+    }
+}
+struct L39 {}
+impl Level for L39 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L40 {}, slow, i)
+    }
+}
+struct L40 {}
+impl Level for L40 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L41 {}, slow, i)
+    }
+}
+struct L41 {}
+impl Level for L41 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L42 {}, slow, i)
+    }
+}
+struct L42 {}
+impl Level for L42 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L43 {}, slow, i)
+    }
+}
+struct L43 {}
+impl Level for L43 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L44 {}, slow, i)
+    }
+}
+struct L44 {}
+impl Level for L44 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L45 {}, slow, i)
+    }
+}
+struct L45 {}
+impl Level for L45 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L46 {}, slow, i)
+    }
+}
+struct L46 {}
+impl Level for L46 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L47 {}, slow, i)
+    }
+}
+struct L47 {}
+impl Level for L47 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L48 {}, slow, i)
+    }
+}
+struct L48 {}
+impl Level for L48 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L49 {}, slow, i)
+    }
+}
+struct L49 {}
+impl Level for L49 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L50 {}, slow, i)
+    }
+}
+struct L50 {}
+impl Level for L50 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L51 {}, slow, i)
+    }
+}
+struct L51 {}
+impl Level for L51 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L52 {}, slow, i)
+    }
+}
+struct L52 {}
+impl Level for L52 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L53 {}, slow, i)
+    }
+}
+struct L53 {}
+impl Level for L53 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L54 {}, slow, i)
+    }
+}
+struct L54 {}
+impl Level for L54 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L55 {}, slow, i)
+    }
+}
+struct L55 {}
+impl Level for L55 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L56 {}, slow, i)
+    }
+}
+struct L56 {}
+impl Level for L56 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L57 {}, slow, i)
+    }
+}
+struct L57 {}
+impl Level for L57 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L58 {}, slow, i)
+    }
+}
+struct L58 {}
+impl Level for L58 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L59 {}, slow, i)
+    }
+}
+struct L59 {}
+impl Level for L59 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L60 {}, slow, i)
+    }
+}
+struct L60 {}
+impl Level for L60 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L61 {}, slow, i)
+    }
+}
+struct L61 {}
+impl Level for L61 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L62 {}, slow, i)
+    }
+}
+struct L62 {}
+impl Level for L62 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L63 {}, slow, i)
+    }
+}
+struct L63 {}
+impl Level for L63 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L64 {}, slow, i)
+    }
+}
+struct L64 {}
+impl Level for L64 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L65 {}, slow, i)
+    }
+}
+struct L65 {}
+impl Level for L65 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L66 {}, slow, i)
+    }
+}
+struct L66 {}
+impl Level for L66 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L67 {}, slow, i)
+    }
+}
+struct L67 {}
+impl Level for L67 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L68 {}, slow, i)
+    }
+}
+struct L68 {}
+impl Level for L68 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L69 {}, slow, i)
+    }
+}
+struct L69 {}
+impl Level for L69 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L70 {}, slow, i)
+    }
+}
+struct L70 {}
+impl Level for L70 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L71 {}, slow, i)
+    }
+}
+struct L71 {}
+impl Level for L71 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L72 {}, slow, i)
+    }
+}
+struct L72 {}
+impl Level for L72 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L73 {}, slow, i)
+    }
+}
+struct L73 {}
+impl Level for L73 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L74 {}, slow, i)
+    }
+}
+struct L74 {}
+impl Level for L74 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L75 {}, slow, i)
+    }
+}
+struct L75 {}
+impl Level for L75 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L76 {}, slow, i)
+    }
+}
+struct L76 {}
+impl Level for L76 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L77 {}, slow, i)
+    }
+}
+struct L77 {}
+impl Level for L77 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L78 {}, slow, i)
+    }
+}
+struct L78 {}
+impl Level for L78 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L79 {}, slow, i)
+    }
+}
+struct L79 {}
+impl Level for L79 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L80 {}, slow, i)
+    }
+}
+struct L80 {}
+impl Level for L80 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L81 {}, slow, i)
+    }
+}
+struct L81 {}
+impl Level for L81 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L82 {}, slow, i)
+    }
+}
+struct L82 {}
+impl Level for L82 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L83 {}, slow, i)
+    }
+}
+struct L83 {}
+impl Level for L83 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L84 {}, slow, i)
+    }
+}
+struct L84 {}
+impl Level for L84 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L85 {}, slow, i)
+    }
+}
+struct L85 {}
+impl Level for L85 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L86 {}, slow, i)
+    }
+}
+struct L86 {}
+impl Level for L86 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L87 {}, slow, i)
+    }
+}
+struct L87 {}
+impl Level for L87 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L88 {}, slow, i)
+    }
+}
+struct L88 {}
+impl Level for L88 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L89 {}, slow, i)
+    }
+}
+struct L89 {}
+impl Level for L89 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L90 {}, slow, i)
+    }
+}
+struct L90 {}
+impl Level for L90 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L91 {}, slow, i)
+    }
+}
+struct L91 {}
+impl Level for L91 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L92 {}, slow, i)
+    }
+}
+struct L92 {}
+impl Level for L92 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L93 {}, slow, i)
+    }
+}
+struct L93 {}
+impl Level for L93 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L94 {}, slow, i)
+    }
+}
+struct L94 {}
+impl Level for L94 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L95 {}, slow, i)
+    }
+}
+struct L95 {}
+impl Level for L95 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L96 {}, slow, i)
+    }
+}
+struct L96 {}
+impl Level for L96 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L97 {}, slow, i)
+    }
+}
+struct L97 {}
+impl Level for L97 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L98 {}, slow, i)
+    }
+}
+struct L98 {}
+impl Level for L98 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L99 {}, slow, i)
+    }
+}
+struct L99 {}
+impl Level for L99 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L100 {}, slow, i)
+    }
+}
+struct L100 {}
+impl Level for L100 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L101 {}, slow, i)
+    }
+}
+struct L101 {}
+impl Level for L101 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L102 {}, slow, i)
+    }
+}
+struct L102 {}
+impl Level for L102 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L103 {}, slow, i)
+    }
+}
+struct L103 {}
+impl Level for L103 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L104 {}, slow, i)
+    }
+}
+struct L104 {}
+impl Level for L104 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L105 {}, slow, i)
+    }
+}
+struct L105 {}
+impl Level for L105 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L106 {}, slow, i)
+    }
+}
+struct L106 {}
+impl Level for L106 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L107 {}, slow, i)
+    }
+}
+struct L107 {}
+impl Level for L107 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L108 {}, slow, i)
+    }
+}
+struct L108 {}
+impl Level for L108 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L109 {}, slow, i)
+    }
+}
+struct L109 {}
+impl Level for L109 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L110 {}, slow, i)
+    }
+}
+struct L110 {}
+impl Level for L110 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L111 {}, slow, i)
+    }
+}
+struct L111 {}
+impl Level for L111 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L112 {}, slow, i)
+    }
+}
+struct L112 {}
+impl Level for L112 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L113 {}, slow, i)
+    }
+}
+struct L113 {}
+impl Level for L113 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L114 {}, slow, i)
+    }
+}
+struct L114 {}
+impl Level for L114 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L115 {}, slow, i)
+    }
+}
+struct L115 {}
+impl Level for L115 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L116 {}, slow, i)
+    }
+}
+struct L116 {}
+impl Level for L116 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L117 {}, slow, i)
+    }
+}
+struct L117 {}
+impl Level for L117 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L118 {}, slow, i)
+    }
+}
+struct L118 {}
+impl Level for L118 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L119 {}, slow, i)
+    }
+}
+struct L119 {}
+impl Level for L119 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L120 {}, slow, i)
+    }
+}
+struct L120 {}
+impl Level for L120 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L121 {}, slow, i)
+    }
+}
+struct L121 {}
+impl Level for L121 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L122 {}, slow, i)
+    }
+}
+struct L122 {}
+impl Level for L122 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L123 {}, slow, i)
+    }
+}
+struct L123 {}
+impl Level for L123 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L124 {}, slow, i)
+    }
+}
+struct L124 {}
+impl Level for L124 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L125 {}, slow, i)
+    }
+}
+struct L125 {}
+impl Level for L125 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L126 {}, slow, i)
+    }
+}
+struct L126 {}
+impl Level for L126 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L127 {}, slow, i)
+    }
+}
+struct L127 {}
+impl Level for L127 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L128 {}, slow, i)
+    }
+}
+struct L128 {}
+impl Level for L128 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L129 {}, slow, i)
+    }
+}
+struct L129 {}
+impl Level for L129 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L130 {}, slow, i)
+    }
+}
+struct L130 {}
+impl Level for L130 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L131 {}, slow, i)
+    }
+}
+struct L131 {}
+impl Level for L131 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L132 {}, slow, i)
+    }
+}
+struct L132 {}
+impl Level for L132 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L133 {}, slow, i)
+    }
+}
+struct L133 {}
+impl Level for L133 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L134 {}, slow, i)
+    }
+}
+struct L134 {}
+impl Level for L134 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L135 {}, slow, i)
+    }
+}
+struct L135 {}
+impl Level for L135 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L136 {}, slow, i)
+    }
+}
+struct L136 {}
+impl Level for L136 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L137 {}, slow, i)
+    }
+}
+struct L137 {}
+impl Level for L137 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L138 {}, slow, i)
+    }
+}
+struct L138 {}
+impl Level for L138 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L139 {}, slow, i)
+    }
+}
+struct L139 {}
+impl Level for L139 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L140 {}, slow, i)
+    }
+}
+struct L140 {}
+impl Level for L140 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L141 {}, slow, i)
+    }
+}
+struct L141 {}
+impl Level for L141 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L142 {}, slow, i)
+    }
+}
+struct L142 {}
+impl Level for L142 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L143 {}, slow, i)
+    }
+}
+struct L143 {}
+impl Level for L143 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L144 {}, slow, i)
+    }
+}
+struct L144 {}
+impl Level for L144 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L145 {}, slow, i)
+    }
+}
+struct L145 {}
+impl Level for L145 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L146 {}, slow, i)
+    }
+}
+struct L146 {}
+impl Level for L146 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L147 {}, slow, i)
+    }
+}
+struct L147 {}
+impl Level for L147 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L148 {}, slow, i)
+    }
+}
+struct L148 {}
+impl Level for L148 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L149 {}, slow, i)
+    }
+}
+struct L149 {}
+impl Level for L149 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L150 {}, slow, i)
+    }
+}
+struct L150 {}
+impl Level for L150 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L151 {}, slow, i)
+    }
+}
+struct L151 {}
+impl Level for L151 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L152 {}, slow, i)
+    }
+}
+struct L152 {}
+impl Level for L152 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L153 {}, slow, i)
+    }
+}
+struct L153 {}
+impl Level for L153 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L154 {}, slow, i)
+    }
+}
+struct L154 {}
+impl Level for L154 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L155 {}, slow, i)
+    }
+}
+struct L155 {}
+impl Level for L155 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L156 {}, slow, i)
+    }
+}
+struct L156 {}
+impl Level for L156 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L157 {}, slow, i)
+    }
+}
+struct L157 {}
+impl Level for L157 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L158 {}, slow, i)
+    }
+}
+struct L158 {}
+impl Level for L158 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L159 {}, slow, i)
+    }
+}
+struct L159 {}
+impl Level for L159 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L160 {}, slow, i)
+    }
+}
+struct L160 {}
+impl Level for L160 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L161 {}, slow, i)
+    }
+}
+struct L161 {}
+impl Level for L161 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L162 {}, slow, i)
+    }
+}
+struct L162 {}
+impl Level for L162 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L163 {}, slow, i)
+    }
+}
+struct L163 {}
+impl Level for L163 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L164 {}, slow, i)
+    }
+}
+struct L164 {}
+impl Level for L164 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L165 {}, slow, i)
+    }
+}
+struct L165 {}
+impl Level for L165 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L166 {}, slow, i)
+    }
+}
+struct L166 {}
+impl Level for L166 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L167 {}, slow, i)
+    }
+}
+struct L167 {}
+impl Level for L167 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L168 {}, slow, i)
+    }
+}
+struct L168 {}
+impl Level for L168 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L169 {}, slow, i)
+    }
+}
+struct L169 {}
+impl Level for L169 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L170 {}, slow, i)
+    }
+}
+struct L170 {}
+impl Level for L170 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L171 {}, slow, i)
+    }
+}
+struct L171 {}
+impl Level for L171 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L172 {}, slow, i)
+    }
+}
+struct L172 {}
+impl Level for L172 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L173 {}, slow, i)
+    }
+}
+struct L173 {}
+impl Level for L173 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L174 {}, slow, i)
+    }
+}
+struct L174 {}
+impl Level for L174 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L175 {}, slow, i)
+    }
+}
+struct L175 {}
+impl Level for L175 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L176 {}, slow, i)
+    }
+}
+struct L176 {}
+impl Level for L176 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L177 {}, slow, i)
+    }
+}
+struct L177 {}
+impl Level for L177 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L178 {}, slow, i)
+    }
+}
+struct L178 {}
+impl Level for L178 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L179 {}, slow, i)
+    }
+}
+struct L179 {}
+impl Level for L179 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L180 {}, slow, i)
+    }
+}
+struct L180 {}
+impl Level for L180 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L181 {}, slow, i)
+    }
+}
+struct L181 {}
+impl Level for L181 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L182 {}, slow, i)
+    }
+}
+struct L182 {}
+impl Level for L182 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L183 {}, slow, i)
+    }
+}
+struct L183 {}
+impl Level for L183 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L184 {}, slow, i)
+    }
+}
+struct L184 {}
+impl Level for L184 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L185 {}, slow, i)
+    }
+}
+struct L185 {}
+impl Level for L185 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L186 {}, slow, i)
+    }
+}
+struct L186 {}
+impl Level for L186 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L187 {}, slow, i)
+    }
+}
+struct L187 {}
+impl Level for L187 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L188 {}, slow, i)
+    }
+}
+struct L188 {}
+impl Level for L188 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L189 {}, slow, i)
+    }
+}
+struct L189 {}
+impl Level for L189 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L190 {}, slow, i)
+    }
+}
+struct L190 {}
+impl Level for L190 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L191 {}, slow, i)
+    }
+}
+struct L191 {}
+impl Level for L191 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L192 {}, slow, i)
+    }
+}
+struct L192 {}
+impl Level for L192 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L193 {}, slow, i)
+    }
+}
+struct L193 {}
+impl Level for L193 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L194 {}, slow, i)
+    }
+}
+struct L194 {}
+impl Level for L194 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L195 {}, slow, i)
+    }
+}
+struct L195 {}
+impl Level for L195 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L196 {}, slow, i)
+    }
+}
+struct L196 {}
+impl Level for L196 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L197 {}, slow, i)
+    }
+}
+struct L197 {}
+impl Level for L197 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L198 {}, slow, i)
+    }
+}
+struct L198 {}
+impl Level for L198 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L199 {}, slow, i)
+    }
+}
+struct L199 {}
+impl Level for L199 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L200 {}, slow, i)
+    }
+}
+struct L200 {}
+impl Level for L200 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L201 {}, slow, i)
+    }
+}
+struct L201 {}
+impl Level for L201 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L202 {}, slow, i)
+    }
+}
+struct L202 {}
+impl Level for L202 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L203 {}, slow, i)
+    }
+}
+struct L203 {}
+impl Level for L203 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L204 {}, slow, i)
+    }
+}
+struct L204 {}
+impl Level for L204 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L205 {}, slow, i)
+    }
+}
+struct L205 {}
+impl Level for L205 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L206 {}, slow, i)
+    }
+}
+struct L206 {}
+impl Level for L206 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L207 {}, slow, i)
+    }
+}
+struct L207 {}
+impl Level for L207 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L208 {}, slow, i)
+    }
+}
+struct L208 {}
+impl Level for L208 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L209 {}, slow, i)
+    }
+}
+struct L209 {}
+impl Level for L209 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L210 {}, slow, i)
+    }
+}
+struct L210 {}
+impl Level for L210 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L211 {}, slow, i)
+    }
+}
+struct L211 {}
+impl Level for L211 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L212 {}, slow, i)
+    }
+}
+struct L212 {}
+impl Level for L212 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L213 {}, slow, i)
+    }
+}
+struct L213 {}
+impl Level for L213 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L214 {}, slow, i)
+    }
+}
+struct L214 {}
+impl Level for L214 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L215 {}, slow, i)
+    }
+}
+struct L215 {}
+impl Level for L215 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L216 {}, slow, i)
+    }
+}
+struct L216 {}
+impl Level for L216 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L217 {}, slow, i)
+    }
+}
+struct L217 {}
+impl Level for L217 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L218 {}, slow, i)
+    }
+}
+struct L218 {}
+impl Level for L218 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L219 {}, slow, i)
+    }
+}
+struct L219 {}
+impl Level for L219 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L220 {}, slow, i)
+    }
+}
+struct L220 {}
+impl Level for L220 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L221 {}, slow, i)
+    }
+}
+struct L221 {}
+impl Level for L221 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L222 {}, slow, i)
+    }
+}
+struct L222 {}
+impl Level for L222 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L223 {}, slow, i)
+    }
+}
+struct L223 {}
+impl Level for L223 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L224 {}, slow, i)
+    }
+}
+struct L224 {}
+impl Level for L224 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L225 {}, slow, i)
+    }
+}
+struct L225 {}
+impl Level for L225 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L226 {}, slow, i)
+    }
+}
+struct L226 {}
+impl Level for L226 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L227 {}, slow, i)
+    }
+}
+struct L227 {}
+impl Level for L227 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L228 {}, slow, i)
+    }
+}
+struct L228 {}
+impl Level for L228 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L229 {}, slow, i)
+    }
+}
+struct L229 {}
+impl Level for L229 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L230 {}, slow, i)
+    }
+}
+struct L230 {}
+impl Level for L230 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L231 {}, slow, i)
+    }
+}
+struct L231 {}
+impl Level for L231 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L232 {}, slow, i)
+    }
+}
+struct L232 {}
+impl Level for L232 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L233 {}, slow, i)
+    }
+}
+struct L233 {}
+impl Level for L233 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L234 {}, slow, i)
+    }
+}
+struct L234 {}
+impl Level for L234 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L235 {}, slow, i)
+    }
+}
+struct L235 {}
+impl Level for L235 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L236 {}, slow, i)
+    }
+}
+struct L236 {}
+impl Level for L236 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L237 {}, slow, i)
+    }
+}
+struct L237 {}
+impl Level for L237 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L238 {}, slow, i)
+    }
+}
+struct L238 {}
+impl Level for L238 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L239 {}, slow, i)
+    }
+}
+struct L239 {}
+impl Level for L239 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L240 {}, slow, i)
+    }
+}
+struct L240 {}
+impl Level for L240 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L241 {}, slow, i)
+    }
+}
+struct L241 {}
+impl Level for L241 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L242 {}, slow, i)
+    }
+}
+struct L242 {}
+impl Level for L242 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L243 {}, slow, i)
+    }
+}
+struct L243 {}
+impl Level for L243 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L244 {}, slow, i)
+    }
+}
+struct L244 {}
+impl Level for L244 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L245 {}, slow, i)
+    }
+}
+struct L245 {}
+impl Level for L245 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L246 {}, slow, i)
+    }
+}
+struct L246 {}
+impl Level for L246 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L247 {}, slow, i)
+    }
+}
+struct L247 {}
+impl Level for L247 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L248 {}, slow, i)
+    }
+}
+struct L248 {}
+impl Level for L248 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L249 {}, slow, i)
+    }
+}
+struct L249 {}
+impl Level for L249 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L250 {}, slow, i)
+    }
+}
+struct L250 {}
+impl Level for L250 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L251 {}, slow, i)
+    }
+}
+struct L251 {}
+impl Level for L251 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L252 {}, slow, i)
+    }
+}
+struct L252 {}
+impl Level for L252 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L253 {}, slow, i)
+    }
+}
+struct L253 {}
+impl Level for L253 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L254 {}, slow, i)
+    }
+}
+struct L254 {}
+impl Level for L254 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L255 {}, slow, i)
+    }
+}
+struct L255 {}
+impl Level for L255 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L256 {}, slow, i)
+    }
+}
+struct L256 {}
+impl Level for L256 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L257 {}, slow, i)
+    }
+}
+struct L257 {}
+impl Level for L257 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L258 {}, slow, i)
+    }
+}
+struct L258 {}
+impl Level for L258 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L259 {}, slow, i)
+    }
+}
+struct L259 {}
+impl Level for L259 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L260 {}, slow, i)
+    }
+}
+struct L260 {}
+impl Level for L260 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L261 {}, slow, i)
+    }
+}
+struct L261 {}
+impl Level for L261 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L262 {}, slow, i)
+    }
+}
+struct L262 {}
+impl Level for L262 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L263 {}, slow, i)
+    }
+}
+struct L263 {}
+impl Level for L263 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L264 {}, slow, i)
+    }
+}
+struct L264 {}
+impl Level for L264 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L265 {}, slow, i)
+    }
+}
+struct L265 {}
+impl Level for L265 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L266 {}, slow, i)
+    }
+}
+struct L266 {}
+impl Level for L266 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L267 {}, slow, i)
+    }
+}
+struct L267 {}
+impl Level for L267 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L268 {}, slow, i)
+    }
+}
+struct L268 {}
+impl Level for L268 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L269 {}, slow, i)
+    }
+}
+struct L269 {}
+impl Level for L269 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L270 {}, slow, i)
+    }
+}
+struct L270 {}
+impl Level for L270 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L271 {}, slow, i)
+    }
+}
+struct L271 {}
+impl Level for L271 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L272 {}, slow, i)
+    }
+}
+struct L272 {}
+impl Level for L272 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L273 {}, slow, i)
+    }
+}
+struct L273 {}
+impl Level for L273 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L274 {}, slow, i)
+    }
+}
+struct L274 {}
+impl Level for L274 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L275 {}, slow, i)
+    }
+}
+struct L275 {}
+impl Level for L275 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L276 {}, slow, i)
+    }
+}
+struct L276 {}
+impl Level for L276 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L277 {}, slow, i)
+    }
+}
+struct L277 {}
+impl Level for L277 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L278 {}, slow, i)
+    }
+}
+struct L278 {}
+impl Level for L278 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L279 {}, slow, i)
+    }
+}
+struct L279 {}
+impl Level for L279 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L280 {}, slow, i)
+    }
+}
+struct L280 {}
+impl Level for L280 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L281 {}, slow, i)
+    }
+}
+struct L281 {}
+impl Level for L281 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L282 {}, slow, i)
+    }
+}
+struct L282 {}
+impl Level for L282 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L283 {}, slow, i)
+    }
+}
+struct L283 {}
+impl Level for L283 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L284 {}, slow, i)
+    }
+}
+struct L284 {}
+impl Level for L284 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L285 {}, slow, i)
+    }
+}
+struct L285 {}
+impl Level for L285 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L286 {}, slow, i)
+    }
+}
+struct L286 {}
+impl Level for L286 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L287 {}, slow, i)
+    }
+}
+struct L287 {}
+impl Level for L287 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L288 {}, slow, i)
+    }
+}
+struct L288 {}
+impl Level for L288 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L289 {}, slow, i)
+    }
+}
+struct L289 {}
+impl Level for L289 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L290 {}, slow, i)
+    }
+}
+struct L290 {}
+impl Level for L290 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L291 {}, slow, i)
+    }
+}
+struct L291 {}
+impl Level for L291 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L292 {}, slow, i)
+    }
+}
+struct L292 {}
+impl Level for L292 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L293 {}, slow, i)
+    }
+}
+struct L293 {}
+impl Level for L293 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L294 {}, slow, i)
+    }
+}
+struct L294 {}
+impl Level for L294 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L295 {}, slow, i)
+    }
+}
+struct L295 {}
+impl Level for L295 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L296 {}, slow, i)
+    }
+}
+struct L296 {}
+impl Level for L296 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L297 {}, slow, i)
+    }
+}
+struct L297 {}
+impl Level for L297 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L298 {}, slow, i)
+    }
+}
+struct L298 {}
+impl Level for L298 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L299 {}, slow, i)
+    }
+}
+struct L299 {}
+impl Level for L299 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L300 {}, slow, i)
+    }
+}
+struct L300 {}
+impl Level for L300 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L301 {}, slow, i)
+    }
+}
+struct L301 {}
+impl Level for L301 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L302 {}, slow, i)
+    }
+}
+struct L302 {}
+impl Level for L302 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L303 {}, slow, i)
+    }
+}
+struct L303 {}
+impl Level for L303 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L304 {}, slow, i)
+    }
+}
+struct L304 {}
+impl Level for L304 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L305 {}, slow, i)
+    }
+}
+struct L305 {}
+impl Level for L305 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L306 {}, slow, i)
+    }
+}
+struct L306 {}
+impl Level for L306 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L307 {}, slow, i)
+    }
+}
+struct L307 {}
+impl Level for L307 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L308 {}, slow, i)
+    }
+}
+struct L308 {}
+impl Level for L308 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L309 {}, slow, i)
+    }
+}
+struct L309 {}
+impl Level for L309 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L310 {}, slow, i)
+    }
+}
+struct L310 {}
+impl Level for L310 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L311 {}, slow, i)
+    }
+}
+struct L311 {}
+impl Level for L311 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L312 {}, slow, i)
+    }
+}
+struct L312 {}
+impl Level for L312 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L313 {}, slow, i)
+    }
+}
+struct L313 {}
+impl Level for L313 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L314 {}, slow, i)
+    }
+}
+struct L314 {}
+impl Level for L314 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L315 {}, slow, i)
+    }
+}
+struct L315 {}
+impl Level for L315 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L316 {}, slow, i)
+    }
+}
+struct L316 {}
+impl Level for L316 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L317 {}, slow, i)
+    }
+}
+struct L317 {}
+impl Level for L317 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L318 {}, slow, i)
+    }
+}
+struct L318 {}
+impl Level for L318 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L319 {}, slow, i)
+    }
+}
+struct L319 {}
+impl Level for L319 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L320 {}, slow, i)
+    }
+}
+struct L320 {}
+impl Level for L320 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L321 {}, slow, i)
+    }
+}
+struct L321 {}
+impl Level for L321 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L322 {}, slow, i)
+    }
+}
+struct L322 {}
+impl Level for L322 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L323 {}, slow, i)
+    }
+}
+struct L323 {}
+impl Level for L323 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L324 {}, slow, i)
+    }
+}
+struct L324 {}
+impl Level for L324 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L325 {}, slow, i)
+    }
+}
+struct L325 {}
+impl Level for L325 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L326 {}, slow, i)
+    }
+}
+struct L326 {}
+impl Level for L326 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L327 {}, slow, i)
+    }
+}
+struct L327 {}
+impl Level for L327 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L328 {}, slow, i)
+    }
+}
+struct L328 {}
+impl Level for L328 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L329 {}, slow, i)
+    }
+}
+struct L329 {}
+impl Level for L329 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L330 {}, slow, i)
+    }
+}
+struct L330 {}
+impl Level for L330 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L331 {}, slow, i)
+    }
+}
+struct L331 {}
+impl Level for L331 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L332 {}, slow, i)
+    }
+}
+struct L332 {}
+impl Level for L332 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L333 {}, slow, i)
+    }
+}
+struct L333 {}
+impl Level for L333 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L334 {}, slow, i)
+    }
+}
+struct L334 {}
+impl Level for L334 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L335 {}, slow, i)
+    }
+}
+struct L335 {}
+impl Level for L335 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L336 {}, slow, i)
+    }
+}
+struct L336 {}
+impl Level for L336 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L337 {}, slow, i)
+    }
+}
+struct L337 {}
+impl Level for L337 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L338 {}, slow, i)
+    }
+}
+struct L338 {}
+impl Level for L338 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L339 {}, slow, i)
+    }
+}
+struct L339 {}
+impl Level for L339 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        level(L340 {}, slow, i)
+    }
+}
+struct L340 {}
+impl Level for L340 {
+    fn next(self, slow: i64, i: i64) -> i64 {
+        sink
+    }
+}
+
+// targets: x86 linux
+// exit: 101
+// stderr: the task `deep` overflowed its stack of

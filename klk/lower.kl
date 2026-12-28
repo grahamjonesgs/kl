@@ -740,11 +740,15 @@ let STACK_CHECK: bool = true;
 /// On the board's Linux a guard of 1 MB lies below a task's stack (klrt.c TASK_GUARD), and only a frame larger
 /// than that steps over it: a smaller one ends in it, and a call writes its return address there.
 /// KlaussCPU's back end can't touch a frame's pages on the way down, so there a function whose variables
-/// take more than BIG_FRAME bytes has the check of bare metal. LLVM puts no function with more than that
-/// into another (`attr_groups`), what was put into it before included, so the others' frames stay small
-/// too; but one with so many calls that this much for each comes near the guard (CALLS_FRAME) is checked as well.
+/// take more than BIG_FRAME bytes has the check of bare metal, and LLVM puts no function with more than that
+/// into another (`attr_groups`). It may still put very many small ones into one, so the back end measures:
+/// a frame over FRAME_LIMIT in a function without the check stops the build, and build.kl `link` makes the
+/// program again with the check in every function (`check_all`).
 let BIG_FRAME: i64 = 4096;
-let CALLS_FRAME: i64 = (1 << 20) - (128 << 10);
+pub let FRAME_LIMIT: i64 = 512 << 10;
+let DECL_LIMIT: str = "@kl_stack_limit = external global i64";
+let DECL_BACK: str = "@kl_task_back = external global i64";
+let DECL_OVERFLOW: str = "declare void @kl_stack_overflow(ptr) #1";
 /// The most stack a function without the check may use, with what it calls.
 let SMALL_STACK: i64 = 512;
 /// A task's stack, in bytes: bare metal (`main` has as much), and elsewhere (memory is used as it is
@@ -1125,7 +1129,7 @@ impl Lw {
             }
             *at = at_most(*at + 1, ty.len);
         } else {
-            while *at < ty.len && ty[*at] != ',' && ty[*at] != ' ' && ty[*at] != ']' {
+            while *at < ty.len && ty[*at] != ',' && ty[*at] != ' ' && ty[*at] != ']' && ty[*at] != '\n' {
                 *at += 1;
             }
         }
@@ -1164,30 +1168,16 @@ impl Lw {
         n
     }
 
-    /// The start of a function in a program with tasks for the board's Linux: with the check if its frame may
-    /// be large (BIG_FRAME, CALLS_FRAME). `bt` is the rest of it.
-    fn big_frame(var self, id: i64, bt: str) -> String {
+    /// The start of a function in a program with tasks for the board's Linux: with the check if its variables
+    /// are large (BIG_FRAME).
+    fn big_frame(var self, id: i64) -> String {
         let t = take(&self.f.allocas);
         let need = self.stack_bytes(t[..]);
         self.f.allocas = t;
-        var most = need;
-        var at = 0;
-        while need >= 0 && need <= BIG_FRAME && most <= CALLS_FRAME && at < bt.len {
-            var e = at;
-            while e < bt.len && bt[e] != '\n' {
-                e += 1;
-            }
-            match called(bt[at..e]) {
-                Called.Nothing => {}
-                _ => {
-                    most += BIG_FRAME;
-                }
-            }
-            at = e + 1;
-        }
-        if need >= 0 && need <= BIG_FRAME && most <= CALLS_FRAME {
+        if need >= 0 && need <= BIG_FRAME {
             return [];
         }
+        checked_group(&self.f.allocas, 0);
         let loc = self.loc(self.p.funcs[id].span);
         self.stack_check(loc[..])
     }
@@ -1195,17 +1185,15 @@ impl Lw {
     fn stack_check(var self, loc: str) -> String {
         // (Under Linux addresses have 64 bits, and `main`'s stack is far above.)
         let hosted = !self.baremetal;
-        self.need_decl("@kl_stack_limit = external global i64");
-        self.need_decl("@kl_task_back = external global i64");
-        self.need_decl("declare void @kl_stack_overflow(ptr) #1");
+        self.need_decl(DECL_LIMIT);
+        self.need_decl(DECL_BACK);
+        self.need_decl(DECL_OVERFLOW);
         if self.whole {
             // At -O0 LLVM would keep the arguments at the frame's end before a check in several steps, and so
             // write before it; it also needs 6 instructions this way, not 9. (A parameter may still be kept in
             // the new frame first, a few words in all: the check comes next and ends the program. Where
             // they hit no memory on the board's Linux, klrt.c's task_fault names the task.)
-            // (`leapc` of 0 would give its own address, for it adds to the PC.)
-            let at = if loc == "null" { "setr r0, $1" } else { "leapc r0, $1" };
-            return format("  %kl.limit = load i64, ptr @kl_stack_limit\n  call void asm sideeffect \"getsp r12\\0Asubr r12, r12, $0\\0A", if hosted { "cmprv" } else { "cmprvw" }, " r12, -1\\0Ajmpgtrel .Lkl_room${:uid}\\0Aleapc r12, kl_task_back\\0Aldidx64 r12, r12, 0\\0Asetsp r12\\0A", at, "\\0Acallrel kl_stack_overflow\\0A.Lkl_room${:uid}:\", \"r,i,~{r12},~{flags}\"(i64 %kl.limit, ptr ", loc, ") nounwind\n");
+            return check_text(loc, hosted, false);
         }
         // (The limit is the same all through one call of a function, which stays on its stack: so LLVM
         // drops the checks of the functions it has put into this one.)
@@ -1220,6 +1208,7 @@ impl Lw {
     fn checked_helpers(var self, h: str) -> String {
         let c = self.stack_check("null");
         var on = true;
+        var def = 0;
         var out: String = [];
         var at = 0;
         while at < h.len {
@@ -1228,6 +1217,9 @@ impl Lw {
                 e += 1;
             }
             let line = h[at..e];
+            if text.starts_with(line, "define ") {
+                def = out.len;
+            }
             if line == "entry:" && !self.baremetal {
                 let end = match text.find(h[at..], "\n}") {
                     Some(k) => at + k,
@@ -1235,6 +1227,9 @@ impl Lw {
                 };
                 let need = self.stack_bytes(h[at..end]);
                 on = need < 0 || need > BIG_FRAME;
+                if on {
+                    checked_group(&out, def);
+                }
             }
             if line == "entry:" && on {
                 append(&out, line, "\n");
@@ -1808,6 +1803,66 @@ pub struct Codegen {
     pub whole: bool,
 }
 
+/// The stack check in one step, whatever the block it stands in. `first`: LLVM may move no access to memory
+/// before it.
+fn check_text(loc: str, hosted: bool, first: bool) -> String {
+    // (`leapc` of 0 would give its own address, for it adds to the PC.)
+    let at = if loc == "null" { "setr r0, $1" } else { "leapc r0, $1" };
+    format("  %kl.limit = load i64, ptr @kl_stack_limit\n  call void asm sideeffect \"getsp r12\\0Asubr r12, r12, $0\\0A", if hosted { "cmprv" } else { "cmprvw" }, " r12, -1\\0Ajmpgtrel .Lkl_room${:uid}\\0Aleapc r12, kl_task_back\\0Aldidx64 r12, r12, 0\\0Asetsp r12\\0A", at, "\\0Acallrel kl_stack_overflow\\0A.Lkl_room${:uid}:\", \"r,i,~{r12},~{flags}", if first { ",~{memory}" } else { "" }, "\"(i64 %kl.limit, ptr ", loc, ") nounwind\n")
+}
+
+/// The function whose `define` starts at `from` in `t` has the check: its attribute group becomes the one
+/// without a limit on the frame (`attr_groups`). False if it has none of the groups with the limit.
+fn checked_group(t: *String, from: i64) -> bool {
+    var e = from;
+    while e < t.len && t[e] != '\n' {
+        e += 1;
+    }
+    while e > from && t[e - 1] != '#' {
+        e -= 1;
+    }
+    if e == from || t[e] < '0' || t[e] > '2' {
+        return false;
+    }
+    t[e] += 3;
+    true
+}
+
+/// The module `ll` with the stack check at the start of every function that has none (FRAME_LIMIT), so of
+/// those too that LLVM puts others into.
+pub fn check_all(ll: str) -> String {
+    let c = check_text("null", true, true);
+    var out: String = [];
+    for d in [DECL_LIMIT, DECL_BACK, DECL_OVERFLOW] {
+        if !text.contains(ll, d) {
+            append(&out, d, "\n");
+        }
+    }
+    // 1: before the function's `entry:`; 2: in its variables, which stay first.
+    var state = 0;
+    var at = 0;
+    while at < ll.len {
+        var e = at;
+        while e < ll.len && ll[e] != '\n' {
+            e += 1;
+        }
+        let line = ll[at..e];
+        if state == 2 && !text.contains(line, " = alloca ") {
+            append(&out, c);
+            state = 0;
+        }
+        let from = out.len;
+        append(&out, line, "\n");
+        if text.starts_with(line, "define ") {
+            state = if checked_group(&out, from) { 1 } else { 0 };
+        } else if state == 1 && line == "entry:" {
+            state = 2;
+        }
+        at = e + 1;
+    }
+    out
+}
+
 /// Neither (what every build without `--checked` or `-g` gets).
 pub fn plain() -> Codegen {
     Codegen { checked: false, debug: false, dir: [], whole: false }
@@ -2323,7 +2378,7 @@ impl Lw {
                 let c = self.checked_fn(id, bt[..]);
                 append(&funcs, self.f.allocas, c);
             } else if STACK_CHECK && self.p.tasks && self.board_linux() {
-                let c = self.big_frame(id, bt[..]);
+                let c = self.big_frame(id);
                 append(&funcs, self.f.allocas, c);
             } else {
                 append(&funcs, self.f.allocas);
@@ -2596,16 +2651,22 @@ impl Lw {
     fn attr_groups(self) -> String {
         let fp0 = if self.macos { " \"frame-pointer\"=\"non-leaf\"" } else { "" };
         // With tasks, a frame touches each of its pages on the way down, so that it can't step over the
-        // guard below a task's stack. (KlaussCPU's back end can't: `stack_check` and BIG_FRAME.)
+        // guard below a task's stack. (KlaussCPU's back end can't: BIG_FRAME.)
         let probe = self.p.tasks && (text.starts_with(self.target[..], "x86_64") || text.starts_with(self.target[..], "arm64"));
-        let fp = if self.p.tasks && self.board_linux() {
+        let board = self.p.tasks && self.board_linux();
+        let fp = if board {
             format(" \"inline-max-stacksize\"=\"", BIG_FRAME, "\"")
         } else {
             format(fp0, if probe { " \"probe-stack\"=\"inline-asm\"" } else { "" })
         };
-        var out = format("attributes #0 = { nounwind", fp, " }\nattributes #1 = { noreturn nounwind", fp, " }\n");
+        let limit = if board && STACK_CHECK { format(" \"warn-stack-size\"=\"", FRAME_LIMIT, "\"") } else { [] };
+        var out = format("attributes #0 = { nounwind", fp, limit, " }\nattributes #1 = { noreturn nounwind", fp, limit, " }\n");
         if self.checked {
-            append(&out, "attributes #2 = { noinline nounwind", fp, " }\n");
+            append(&out, "attributes #2 = { noinline nounwind", fp, limit, " }\n");
+        }
+        if board && STACK_CHECK {
+            // (Those with the stack check: `checked_group`.)
+            append(&out, "attributes #3 = { nounwind", fp, " }\nattributes #4 = { noreturn nounwind", fp, " }\nattributes #5 = { noinline nounwind", fp, " }\n");
         }
         out
     }
@@ -9922,6 +9983,14 @@ fn byte_array_to(o: *String, b: []const u8) {
     append(o, "[", b.len, " x i8] c\"");
     escape_to(o, b);
     append(o, "\"");
+}
+
+test fn checks_every_function() {
+    let ll = "define internal i64 @\"f.{closure#0}\"(i64 %n) #0 !dbg !7 {\nentry:\n  %a = alloca i64\n  ret i64 %n\n}\ndefine void @g() #3 {\nentry:\n  ret void\n}\n";
+    let t = check_all(ll);
+    let c = check_text("null", true, true);
+    assert(text.starts_with(t[..], DECL_LIMIT));
+    assert(text.contains(t[..], format("\"(i64 %n) #3 !dbg !7 {\nentry:\n  %a = alloca i64\n", c, "  ret i64 %n\n}\ndefine void @g() #3 {\nentry:\n  ret void\n}\n")[..]));
 }
 
 test fn lower_names_and_constants() {

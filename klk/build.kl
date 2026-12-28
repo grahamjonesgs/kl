@@ -379,7 +379,27 @@ let NO_KLAUSSCPU_ON_MAC: str = "\n  `klc build` makes a program for the board's 
 
 /// Run a hosted build's clang (for `target`); an error names it.
 fn run_clang(cmd: process.Command, clang: str, target: str) -> Result<(), String> {
-    match cmd.status() {
+    clang_ended(cmd.status(), clang, target)
+}
+
+/// The same for the IR of a program with tasks for the board's Linux: Ok(false) if a function without the
+/// stack check has too large a frame (lower.kl FRAME_LIMIT). What clang says otherwise goes to stderr.
+fn run_measured(cmd: process.Command, clang: str, target: str) -> Result<bool, String> {
+    match cmd.arg("-Werror=frame-larger-than").output() {
+        Ok(r) => {
+            if !r.status.success() && contains(r.stderr[..], "stack frame size (") && contains(r.stderr[..], format("exceeds limit (", lower.FRAME_LIMIT, ")")[..]) {
+                return Ok(false);
+            }
+            os.eprint(r.stderr);
+            clang_ended(Ok(r.status), clang, target)?;
+        }
+        Err(e) => clang_ended(Err(e), clang, target)?,
+    }
+    Ok(true)
+}
+
+fn clang_ended(ended: Result<process.ExitStatus, os.Error>, clang: str, target: str) -> Result<(), String> {
+    match ended {
         Ok(s) => {
             if !s.success() {
                 return Err(format("klc: ", clang, " failed (", status_text(s), ")", if is_macos(target) { no_apple_tools() } else { "" }));
@@ -537,11 +557,34 @@ fn hosted(o: *const Opts, t: *Tmp, clang: str, ll: str, rt: str, process_: bool,
         run_clang(cmd, clang, o.target[..])?;
         objects.push(ob);
     }
+    let cmd = || program_cmd(o, clang, ll, rt, objects[..], process_, double, tasks);
+    if !tasks || !is_board_linux(o.target[..]) {
+        return run_clang(cmd(), clang, o.target[..]);
+    }
+    if run_measured(cmd(), clang, o.target[..])? {
+        return Ok(());
+    }
+    // LLVM has put so many functions into one that its frame could step over the guard below a task's stack.
+    let ir = match os.read_file(ll) {
+        Ok(t) => t,
+        Err(e) => return Err(format("klc: ", io_text(e))),
+    };
+    if let Err(e) = os.write_file(ll, lower.check_all(ir[..])) {
+        return Err(format("klc: ", io_text(e)));
+    }
+    if run_measured(cmd(), clang, o.target[..])? {
+        return Ok(());
+    }
+    Err(format("klc: a function's frame is larger than ", lower.FRAME_LIMIT / 1024, " KB and has no stack check, so a task could write over other memory: please report this program; -O0 may build it"))
+}
+
+/// clang's command for `hosted`: the program's IR and its runtime compiled, and linked with the C files' `objects`.
+fn program_cmd(o: *const Opts, clang: str, ll: str, rt: str, objects: []const String, process_: bool, double: bool, tasks: bool) -> process.Command {
     var cmd = clang_cmd(o, clang).arg(format("-O", o.opt)[..]).arg("-Wno-unknown-warning-option").arg("-Wno-gcc-install-dir-libstdcxx").arg(ll).arg(rt);
     if tasks {
         cmd = probed(o, cmd);
     }
-    cmd = args_of(cmd, objects[..]);
+    cmd = args_of(cmd, objects);
     cmd = cmd.arg("-o").arg(o.output[..]);
     cmd = args_of(cmd, runtime_defines(o, process_, tasks)[..]);
     if is_macos(o.target[..]) {
@@ -567,7 +610,7 @@ fn hosted(o: *const Opts, t: *Tmp, clang: str, ll: str, rt: str, process_: bool,
     if double && !has_m {
         cmd = cmd.arg("-lm");
     }
-    run_clang(cmd, clang, o.target[..])
+    cmd
 }
 
 /// Removes the program `exe` that `link` made in a temporary directory, and on a Mac its debug

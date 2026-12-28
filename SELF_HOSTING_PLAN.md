@@ -27173,17 +27173,24 @@ klk/taskrules.kl, a part of contexts.kl, after races.kl's rules and with its fac
   step over: a smaller one ends in the guard, and each call writes its return address there. So in a program with tasks for klausscpu-linux:
   - a function whose variables take more than 4 KB (lower.kl BIG_FRAME; `stack_bytes` counts them) has bare metal's check, with 64-bit
     addresses, and so has one of klc's own (the call of a boxed closure copies what it owns);
-  - LLVM puts no function with more than 4 KB into another (`"inline-max-stacksize"`, which counts what was put into it before), so the frames of
-    the others can't add up. 400 nested functions of 4,000 bytes: 8 KB is the largest frame without a check, and 883 KB without the attribute;
-  - a function with more than 224 calls (CALLS_FRAME) has the check too. That many merged calls nested in one function is the one
-    way left for a large frame, and none was found: LLVM gives one place to variables that aren't alive together.
-  - It costs nothing measurable where frames are small: 20,000 calls with a struct result take 175,854 cycles, 170,030 without a task.
-- **SP below the task's stack** at a fault is an overflow, wherever the address (klrt.c `task_fault`): C code's large frames, and
-  -O0, where LLVM may keep a parameter in the new frame before the check. On bare metal those few words are written before the
-  program ends with the message.
+  - LLVM puts no function with more than 4 KB into another (`"inline-max-stacksize"`, which counts what was put into it before). That
+    keeps frames small where functions are merged from the innermost out: 400 nested functions of 4,000 bytes have frames of 8 KB, not 883 KB.
+  - **It has no limit on the sum**: where a caller knows an argument that makes each cheap, LLVM puts hundreds into it one after the
+    other, and no estimate on the IR can tell. So the frames are measured: every function without the check has
+    `"warn-stack-size"` (lower.kl FRAME_LIMIT, 512 KB, half the guard), and klc runs clang with `-Werror=frame-larger-than`
+    (build.kl `run_measured`). If that stops it, `check_all` puts the check at the start of every function of the
+    module that has none, in the text, and clang runs again; a second stop is an error of klc's. The attribute is
+    the caller's own, so merging doesn't change it. tests/run/task_overflow_merged: a frame of 1.35 MB from 340 functions.
+  - The limit isn't on a function with the check, which may have any frame. Whoever compiles an `--emit-ll` file of such a program by
+    hand sees clang's warning, and must take it seriously.
+  - It costs nothing measurable where frames are small: 2,000 calls of a function with three structs, each 11 deep, take 3,041,552 cycles, 3,037,120 without a task.
+- **A fault below the task's stack and its guard** is an overflow only on the thread that runs the tasks, with SP below the
+  stack and the address within 4 KB of SP (klrt.c `task_fault`): C code's large frames, and -O0, where LLVM may keep a
+  parameter in the new frame before the check. Any other fault stays a plain crash (tests/run/ffi_task_thread). On bare metal those
+  few words are written before the program ends with the message.
 - **Run on the board's Linux in the emulator** (klausscc with a kernel whose initramfs holds the programs, as
-  klausscpu-runtime's tools/validate/linux.sh makes one): 14 task programs of tests/run at -O0, -O2 and `--checked`, all as their
-  tests say, three of them overflows; tasks, tasks_every and tasks_owners 40 times each, no output different. The kernel notes
+  klausscpu-runtime's tools/validate/linux.sh makes one): 16 task programs of tests/run at -O0, -O2 and `--checked`, all as their
+  tests say, four of them overflows; tasks, tasks_every and tasks_owners 40 times each, no output different. The kernel notes
   the caught `segfault` on the console all the same.
 - **Not tried**: the board itself; a Mac, where only the IR and its object file have been made.
 
