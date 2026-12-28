@@ -27197,8 +27197,8 @@ docs/guide/short.md: hardware first, for someone who can program a little, has n
 only a PC. A first program; LEDs and switches; `every`; `shared`, `critical` and the lost-update error; the event
 queue; a debounced press counter on the seven-segment display (switches stand in for buttons, which lib/board.kl
 doesn't name); the four places to run it; then only as much of the language as those need; `klc test`; the editor.
-Lifetimes, trait objects, writing generics and C are left to the full guide. HTML comments mark where hardware
-tests, "ready" rules and tasks go when they exist. Linked from README.md and docs/guide/README.md, and appendix Q
+Lifetimes, trait objects, writing generics and C are left to the full guide. Since §166 to §168 it also has a
+short part each on a register that must be ready (section 2), tasks (section 3) and `use mock;` (section 9). Linked from README.md and docs/guide/README.md, and appendix Q
 of tools/build-guide-html.py's page. Its programs are guide programs like any chapter's (tests/guide/mod.rs).
 
 ## 171. Upkeep: messages and test tools (2026-12-27)

@@ -198,7 +198,45 @@ fn main() {
 16 is too wide for the 4-bit field `Rgb.led1.r`
 ```
 
-<!-- FUTURE, "ready" rules (hardware stream DT): a register that can only be written when the device is ready. Not built yet; don't describe it until it is. -->
+### A device that is busy
+
+Some devices need time. The serial port, `Uart`, sends one byte at a time. A
+byte written while it is still busy is lost, and the device doesn't say so.
+klc knows which registers are like that, and refuses:
+
+```kl fail hw
+use board;
+
+fn main() {
+    Uart.tx_data = 'h';
+    Uart.tx_data = 'i';
+}
+```
+```text error
+`Uart.tx_data` can be written only when `!status.tx_busy`
+help: wait for it: `wait Uart.tx_data = 'h'`
+```
+
+Put `wait` in front, and the program waits until the device is ready, then
+writes:
+
+```kl hw targets=x86,baremetal
+use board;
+
+fn main() {
+    wait Uart.tx_data = 'h';
+    wait Uart.tx_data = 'i';
+    wait Uart.tx_data = '\n';
+}
+```
+```text uart
+hi
+```
+
+Reading works the same way: `let b = wait Uart.rx_data;` waits for a byte to
+arrive. The LEDs, switches and displays are always ready, so they need no
+`wait`. (This program is for the PC and for bare metal. Under Linux the serial
+port belongs to Linux.)
 
 ## 3. Doing something every so often
 
@@ -234,7 +272,50 @@ Handlers should be quick, and should not wait: nothing else gets on while one
 runs. klc also stops them using memory that has to be asked for and given
 back (growing strings and lists). `print` is fine.
 
-<!-- FUTURE, tasks (hardware stream TK): several jobs that each wait in their own loops. Not built yet; don't describe it until it is. -->
+### Several jobs: tasks
+
+A handler is good for something short. For a job with several steps and waits
+in between, write a **task**. Each task is written as if it were the only one,
+and `run` starts them together:
+
+```kl targets=x86,baremetal
+use board;
+
+var flips = 0;
+
+task blink {
+    for _ in 0..6 {          // six times
+        Board.leds ^= 1;
+        flips += 1;
+        wait 10 ms;
+    }
+}
+
+task report {
+    print("watching\n");
+    wait until flips == 6;
+    print("six flips\n");
+}
+
+fn main() {
+    run blink, report;
+    print("both have ended\n");
+}
+```
+```text output
+watching
+six flips
+both have ended
+```
+
+`wait 10 ms;` lets that much time pass. Tasks take turns, and only at a `wait`:
+one runs until it has to wait, then another goes on. So nothing changes
+`flips` while `blink` is in the middle of `flips += 1`. But a task that never
+waits keeps all the others from running.
+
+Tasks work on the PC and on bare metal, but not yet under Linux on the board
+or on a Mac. [Chapter 19](19-interrupts-and-time.md#tasks-several-things-in-turn)
+has the rest.
 
 ## 4. Sharing data with a handler
 
@@ -951,7 +1032,52 @@ ok    a_short_glitch_counts_nothing
 A failing test says which line failed and what both values were. Each test
 runs by itself, so one crash doesn't stop the rest.
 
-<!-- FUTURE, hardware tests (hardware stream HT): a test that drives the pretend board itself. Not built yet; don't describe it until it is. -->
+### Testing with the pretend board
+
+A test can also work the mock itself: flip a switch, let time pass, and look at
+what the program wrote. That is what `use mock;` is for. Here the light blinks
+only while switch 0 is up:
+
+```kl test=blinker.kl
+use board;
+use mock;
+
+every 100 ms {
+    if Board.switches.sw0 {
+        Board.leds ^= 1;
+    }
+}
+
+fn main() {
+    loop {
+        wait 1 s;
+    }
+}
+
+test fn blinks_only_while_the_switch_is_up() {
+    mock.start(main);
+    mock.run_for(1 s);
+    assert_eq(mock.writes(Board.leds).len, 0);
+    mock.set(Board.switches.sw0, true);
+    mock.run_for(1 s);
+    assert_eq(mock.writes(Board.leds).len, 10);
+}
+```
+```text output
+ok    blinks_only_while_the_switch_is_up
+1 passed, 0 failed
+```
+
+- `mock.start(main)` starts the program. It moves only while the test lets
+  time pass.
+- `mock.run_for(1 s)` lets one second pass. It is the mock's own time, so
+  the test doesn't take a second, and it gives the same result every time.
+- `mock.set` sets what the program reads. `mock.writes` lists everything it
+  wrote to a register, and `mock.last` gives the latest value.
+
+These tests run on a PC or a Mac.
+[Chapter 15](15-testing.md#testing-a-program-that-uses-the-board-use-mock)
+has the rest, such as `mock.after`, which can play a bouncing switch.
 
 ## 10. Your editor, and what to read next
 
@@ -972,7 +1098,7 @@ The [full guide](README.md), when you want more:
 - [Talking to the hardware](17-talking-to-the-hardware.md): every device,
   and how to describe your own.
 - [Interrupts and time](19-interrupts-and-time.md): queues, `critical`,
-  atomic operations, and `wait change` to sleep until a switch moves.
+  atomic operations, tasks, and `wait change` to sleep until a switch moves.
 - [Bare metal](18-bare-metal.md): the serial port and the emulator.
 - [A worked project](20-a-worked-project.md): a reaction-time game.
 - [Structs, arrays and strings](05-structs-arrays-slices-strings.md) and
