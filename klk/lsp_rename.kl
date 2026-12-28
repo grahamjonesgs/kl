@@ -1309,6 +1309,39 @@ fn units_expr(tree: *const ast.Ast, id: i64, out: *[dyn]Span) {
     }
 }
 
+/// The whole declaration `sp` of the device or device type `d`, but the conditions of its `when` rules and
+/// the types in it (`as Mode`): the checker records each name in those, unless it gave up on the
+/// register (an error), when the name is one it didn't check.
+fn device_spans(a: *const Analysis, d: *const ast.DeviceDecl, sp: Span, out: *[dyn]Span) {
+    var lo = sp.lo;
+    for i in 0..d.regs.len {
+        let r = a.tree.regs[a.tree.at(d.regs, i)];
+        // (In the order they are written.)
+        for j in 0..r.modes.len {
+            if let Some(t) = a.tree.reg_modes[a.tree.at(r.modes, j)].ty {
+                lo = leave_out(a.tree.types[t].span, lo, out);
+            }
+        }
+        if let Some(w) = r.when {
+            // (From after the word `when`, to `keeps`.)
+            let hi = if let Some(k) = w.keeps { k.lo } else { w.span.hi };
+            lo = leave_out(Span { lo: w.span.lo + 4, hi: hi }, lo, out);
+        }
+        for j in 0..r.fields.len {
+            if let Some(t) = a.tree.reg_fields[a.tree.at(r.fields, j)].ty {
+                lo = leave_out(a.tree.types[t].span, lo, out);
+            }
+        }
+    }
+    out.push(Span { lo: lo, hi: sp.hi });
+}
+
+/// Adds what is from `lo` to `gap`; where it goes on after it.
+fn leave_out(gap: Span, lo: u32, out: *[dyn]Span) -> u32 {
+    out.push(Span { lo: lo, hi: gap.lo });
+    gap.hi
+}
+
 /// A device's or a device type's declaration, from its name to the end of its last register.
 fn device_span(a: *const Analysis, d: *const ast.DeviceDecl) -> Span {
     var sp = d.name.span.to(d.base.span);
@@ -1365,7 +1398,7 @@ fn syntax_spans(a: *const Analysis, want: []const bool) -> [dyn]Span {
                         sp = sp.to(ack.dev.span).to(ack.reg.span).to(ack.v.span);
                     }
                 }
-                out.push(sp);
+                device_spans(a, &d, sp, &out);
             }
             Item.Interrupt(d) => out.push(d.span),
             Item.Every(e) => out.push(e.span),
@@ -1379,7 +1412,8 @@ fn syntax_spans(a: *const Analysis, want: []const bool) -> [dyn]Span {
                 }
                 // (A `device type`: a struct with its registers beside it.)
                 if sd.device >= 0 {
-                    out.push(device_span(a, &a.tree.dev_types[sd.device]));
+                    let d = &a.tree.dev_types[sd.device];
+                    device_spans(a, d, device_span(a, d), &out);
                 }
                 for i in 0..sd.fields.len {
                     let f = a.tree.fields[a.tree.at(sd.fields, i)];
