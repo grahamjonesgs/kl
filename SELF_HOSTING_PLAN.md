@@ -27517,4 +27517,8 @@ Branch `edrename-hw`: `edrename` rebased onto `hwtest` c3657092, without its sto
 - **Rename** to or from `bit`, `bits`, `when`, `type`, `keeps` was refused beside a `device type`: it is an `Item.Struct`, whose arm of
   `syntax_spans` knew only bitfields. `device_span` serves both kinds of declaration now, and `unchecked_names` passes over
   the `type` of `device type NAME`. Tests: rename_mod.rs `device_types`, 9 cases more.
+- **Beside an error in a declaration** (the fourth look's U1, for a plain `device` too, which had it before): a `when` rule's condition,
+  or a type (`as Mode`), that klc gave up on isn't exempt any more (`device_spans`). A rename of a register, a constant or an enum that is
+  named there went through and left that name; now it's refused, naming the error. In a correct declaration the
+  checker records those names. Tests: 10 refusals, and 5 renames beside a correct device.
 - Stored records that change, at the next store: the driver family's bare-metal link commands (the two words `-m elf32klausscpu`).
