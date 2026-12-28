@@ -27521,4 +27521,4 @@ Branch `edrename-hw`: `edrename` rebased onto `hwtest` c3657092, without its sto
   or a type (`as Mode`), that klc gave up on isn't exempt any more (`device_spans`). A rename of a register, a constant or an enum that is
   named there went through and left that name; now it's refused, naming the error. In a correct declaration the
   checker records those names. Tests: 10 refusals, and 5 renames beside a correct device.
-- Stored records: 15 changed, all in the driver family, the bare-metal link commands (the two words `-m elf32klausscpu`); 27,797 jobs compared.
+- Stored records: 15 changed, all in the driver family, the bare-metal link commands (the two words `-m elf32klausscpu`); 27,797 jobs compared. One of the language server's: `gen tests/hw/device_type_ready.kl`, whose rename of a field to `bit` is made now.
