@@ -27319,3 +27319,18 @@ The batch moved onto 68792833 (§166 to §168), and the short guide (§169) onto
 - No IR differs from main's records. The same 18 build records change as in 171.4's table.
 
 The records and the 16 gates wait for the rest of the side batch.
+
+### 171.6 The second look's findings
+
+- **What can say a type's function's type** (check_infer.kl `type_fn_says`). In a call: its parameters and its result, and
+  the bounds of those known that name it as an `Fn`'s argument or result or as an associated type (`F: Fn() -> T`,
+  `H: Has<Item = T>`). Not its own bound (`T: Size`), one that doesn't name it, or a generic trait's argument
+  (`H: Conv<T>`). Used as a value, no bound counts. Where nothing can say it, the help says that, also after `S.f.<i64>`; where
+  only a call can, it says to call it in a function of one's own.
+- **`G.<i64>.id.<i64>(1)`** is told to leave out only the last `.<...>`; `G.id.<i64>(1)` that `G` needs its own.
+- **Escaped everywhere**: arguments in usage errors, `klc doc`'s and `gen-board`'s missing files, `klc test`'s report, and the
+  place in a program's panic, which klc writes into the program (its IR changes only if its path has such a character).
+  Left raw: `fmt --check` and `--diff` on standard output, the debug information, and what clang and the linker print.
+- **The short guide**: the emulator skips waits; `mock.last` gives an `Option`; no tasks on a Mac. Two sentences say where tasks
+  can't run yet: section 3 (Linux on the board, and a Mac) and section 7 (a Mac).
+- Tests: tests/fail/type_fn_bounds.kl; the suite's "hidden characters in arguments, file names and a panic's place".
