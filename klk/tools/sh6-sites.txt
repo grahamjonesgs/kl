@@ -229,7 +229,7 @@ ide.use_	check:method_value_of#1	klk/check_traits.kl:2064
 did_you_mean	check:no_function#1	klk/check_traits.kl:2328
 fix	collect:c_names#1	klk/collect.kl:302
 fix	collect:c_names#2	klk/collect.kl:341
-fix	contexts:contexts#1	klk/contexts.kl:1218
+fix	contexts:contexts#1	klk/contexts.kl:1229
 fix	graph:drop_warning#1	klk/graph.kl:5990
 fix	graph:drop_warning#2	klk/graph.kl:5998
 lspfix	lsp_fix:offers#1	klk/lsp_fix.kl:277

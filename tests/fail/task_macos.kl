@@ -1,0 +1,12 @@
+// Tasks haven't run on a Mac yet (TK4).
+task a {
+    wait 1 ms;
+}
+
+fn main() {
+    run;
+}
+
+// flags: --target arm64-macos
+// error: task_macos.kl:2:6: error: a program for arm64-macos can't have tasks yet
+// error: = note: they run on x86_64-linux, and on the board with and without Linux

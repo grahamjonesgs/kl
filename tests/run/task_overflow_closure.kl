@@ -1,0 +1,33 @@
+// A boxed closure's call through `dyn` copies what it owns to the stack: a frame of klc's own function,
+// larger than the task's stack and the guard below it (TK4).
+struct Big {
+    a: [200000]i64,
+}
+
+var kept: [dyn]Option<box dyn FnOnce() -> i64> = [];
+
+fn owns(n: i64) -> box dyn FnOnce() -> i64 {
+    let b = box Big { a: [n; 200000] };
+    let s = *b;
+    box move || s.a[n] + s.a[199999]
+}
+
+task calls {
+    if let Some(f) = take(&kept[0]) {
+        let v = f();
+        print(v, "\n");
+    }
+}
+
+task other {
+    wait 5 ms;
+}
+
+fn main() {
+    kept.push(Some(owns(7)));
+    run;
+}
+
+// targets: x86 linux baremetal
+// exit: 101
+// stderr: the task `calls` overflowed its stack of

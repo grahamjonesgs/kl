@@ -733,16 +733,18 @@ struct Tag {
     loc: i64,
 }
 
-/// The current function's state.
-/// Does each function check the task's stack, in a program with tasks on bare metal? The one switch.
+/// Do functions check the task's stack, in a program with tasks on bare metal (each that may need much)
+/// and on the board's Linux (those with a large frame, BIG_FRAME)? The one switch.
 let STACK_CHECK: bool = true;
 
 /// On the board's Linux a guard of 1 MB lies below a task's stack (klrt.c TASK_GUARD), and only a frame larger
 /// than that steps over it: a smaller one ends in it, and a call writes its return address there.
-/// KlaussCPU's back end can't touch a frame's pages on the way down, so there a function with more than
-/// this many bytes of variables has the check of bare metal, and isn't put into its callers. (Smaller ones
-/// are: more than 64 of them would have to end up in one function for a frame larger than the guard.)
-let BIG_FRAME: i64 = 16384;
+/// KlaussCPU's back end can't touch a frame's pages on the way down, so there a function whose variables
+/// take more than BIG_FRAME bytes has the check of bare metal. LLVM puts no function with more than that
+/// into another (`attr_groups`), what was put into it before included, so the others' frames stay small
+/// too; but one with so many calls that this much for each comes near the guard (CALLS_FRAME) is checked as well.
+let BIG_FRAME: i64 = 4096;
+let CALLS_FRAME: i64 = (1 << 20) - (128 << 10);
 /// The most stack a function without the check may use, with what it calls.
 let SMALL_STACK: i64 = 512;
 /// A task's stack, in bytes: bare metal (`main` has as much), and elsewhere (memory is used as it is
@@ -780,6 +782,10 @@ fn called(line: str) -> Called {
     Called.Unknown
 }
 
+fn at_most(n: i64, most: i64) -> i64 {
+    if n < most { n } else { most }
+}
+
 /// The bytes a function's `alloca`s take, or -1 for a type whose size isn't in its name.
 fn stack_need(allocas: str) -> i64 {
     var n = 0;
@@ -804,6 +810,7 @@ fn stack_need(allocas: str) -> i64 {
     n
 }
 
+/// The current function's state.
 struct Fl {
     fid: i64,
     allocas: String,
@@ -993,6 +1000,8 @@ struct Lw {
     /// A program with tasks on bare metal: each function lowered that needs no stack check, by its
     /// symbol, with the stack it may use (`checked_fn`).
     small: collections.StrMap<i64>,
+    /// The size of each struct and tagged union by its name in the IR (`ll_bytes`), once asked for.
+    named_bytes: collections.StrMap<i64>,
     /// A checked build (`--checked`).
     checked: bool,
     /// `Codegen.whole`.
@@ -1043,24 +1052,144 @@ impl Lw {
         self.stack_check(loc[..])
     }
 
-    /// The start of a function in a program with tasks for the board's Linux: with the check if it has more than
-    /// BIG_FRAME bytes of variables.
-    fn big_frame(var self, id: i64, funcs: *String) {
-        let need = stack_need(self.f.allocas[..]);
-        let at = text.find(self.f.allocas[..], ") #0");
-        if need >= 0 && need <= BIG_FRAME {
-            append(funcs, self.f.allocas);
-            return;
+    /// The size of the type `ty` starts with at `*at`, as the IR writes it, moving `*at` behind it; -1 if it
+    /// can't be told. (At most 2^40: more than any stack.)
+    fn ll_bytes(var self, ty: str, at: *i64) -> i64 {
+        let most = 1 << 40;
+        if *at >= ty.len {
+            return -1;
+        }
+        if text.starts_with(ty[*at..], "ptr") {
+            *at += 3;
+            return 8;
+        }
+        if text.starts_with(ty[*at..], "double") {
+            *at += 6;
+            return 8;
+        }
+        if text.starts_with(ty[*at..], "{ ") {
+            var n = 0;
+            *at += 2;
+            loop {
+                let k = self.ll_bytes(ty, at);
+                if k < 0 {
+                    return -1;
+                }
+                // (Each on 16 bytes: never too few.)
+                n = at_most(n + (k + 15) / 16 * 16, most);
+                if text.starts_with(ty[*at..], ", ") {
+                    *at += 2;
+                } else if text.starts_with(ty[*at..], " }") {
+                    *at += 2;
+                    return n;
+                } else {
+                    return -1;
+                }
+            }
+        }
+        let c = ty[*at];
+        if c == 'i' || c == '[' {
+            *at += 1;
+            var n = 0;
+            let from = *at;
+            while *at < ty.len && ty[*at] >= '0' && ty[*at] <= '9' {
+                n = at_most(n * 10 + (ty[*at] - '0') as i64, most);
+                *at += 1;
+            }
+            if *at == from {
+                return -1;
+            }
+            if c == 'i' {
+                return (n + 7) / 8;
+            }
+            if !text.starts_with(ty[*at..], " x ") {
+                return -1;
+            }
+            *at += 3;
+            let k = self.ll_bytes(ty, at);
+            if k < 0 || *at >= ty.len || ty[*at] != ']' {
+                return -1;
+            }
+            *at += 1;
+            return if k > 0 && n > most / k { most } else { n * k };
+        }
+        if c != '%' {
+            return -1;
+        }
+        let from = *at;
+        *at += 1;
+        if *at < ty.len && ty[*at] == '"' {
+            *at += 1;
+            while *at < ty.len && ty[*at] != '"' {
+                *at += 1;
+            }
+            *at = at_most(*at + 1, ty.len);
+        } else {
+            while *at < ty.len && ty[*at] != ',' && ty[*at] != ' ' && ty[*at] != ']' {
+                *at += 1;
+            }
+        }
+        if self.named_bytes.len() == 0 {
+            for id in 0..self.struct_names.len {
+                let t = self.p.tys.struct_ty(id);
+                if !self.p.tys.has_param(t) {
+                    self.named_bytes.insert(self.struct_names[id][..], at_most(lo(self.p.tys.size_align(t).size), most));
+                }
+            }
+            for id in 0..self.enum_names.len {
+                let t = self.p.tys.tagged(id);
+                if self.p.tys.enums[id].tagged && !self.p.tys.has_param(t) {
+                    self.named_bytes.insert(self.enum_names[id][..], at_most(lo(self.p.tys.size_align(t).size), most));
+                }
+            }
+        }
+        match self.named_bytes.get(ty[from..*at]) {
+            Some(n) => *n,
+            None => -1,
+        }
+    }
+
+    /// The bytes the variables in the function text `t` take, or -1 if it can't be told.
+    fn stack_bytes(var self, t: str) -> i64 {
+        var n = 0;
+        var i = 0;
+        while let Some(a) = text.find(t[i..], " = alloca ") {
+            i += a + 10;
+            let k = self.ll_bytes(t, &i);
+            if k < 0 {
+                return -1;
+            }
+            n = at_most(n + (k + 15) / 16 * 16, 1 << 40);
+        }
+        n
+    }
+
+    /// The start of a function in a program with tasks for the board's Linux: with the check if its frame may
+    /// be large (BIG_FRAME, CALLS_FRAME). `bt` is the rest of it.
+    fn big_frame(var self, id: i64, bt: str) -> String {
+        let t = take(&self.f.allocas);
+        let need = self.stack_bytes(t[..]);
+        self.f.allocas = t;
+        var most = need;
+        var at = 0;
+        while need >= 0 && need <= BIG_FRAME && most <= CALLS_FRAME && at < bt.len {
+            var e = at;
+            while e < bt.len && bt[e] != '\n' {
+                e += 1;
+            }
+            match called(bt[at..e]) {
+                Called.Nothing => {}
+                _ => {
+                    most += BIG_FRAME;
+                }
+            }
+            at = e + 1;
+        }
+        if need >= 0 && need <= BIG_FRAME && most <= CALLS_FRAME {
+            return [];
         }
         let loc = self.loc(self.p.funcs[id].span);
-        let c = self.stack_check(loc[..]);
-        if let Some(i) = at {
-            // (Put into its caller, it would make the caller's frame large, which has no check. `#2` says
-            // `noinline` itself.)
-            append(funcs, self.f.allocas[0..i + 1], " noinline", self.f.allocas[i + 1..], c);
-        } else {
-            append(funcs, self.f.allocas, c);
-        }
+        self.stack_check(loc[..])
     }
 
     fn stack_check(var self, loc: str) -> String {
@@ -1071,8 +1200,9 @@ impl Lw {
         self.need_decl("declare void @kl_stack_overflow(ptr) #1");
         if self.whole {
             // At -O0 LLVM would keep the arguments at the frame's end before a check in several steps, and so
-            // write before it; it also needs 6 instructions this way, not 9. (Arguments that come on the
-            // stack are still copied into the new frame first, a word or two.)
+            // write before it; it also needs 6 instructions this way, not 9. (A parameter may still be kept in
+            // the new frame first, a few words in all: the check comes next and ends the program. Where
+            // they hit no memory on the board's Linux, klrt.c's task_fault names the task.)
             // (`leapc` of 0 would give its own address, for it adds to the PC.)
             let at = if loc == "null" { "setr r0, $1" } else { "leapc r0, $1" };
             return format("  %kl.limit = load i64, ptr @kl_stack_limit\n  call void asm sideeffect \"getsp r12\\0Asubr r12, r12, $0\\0A", if hosted { "cmprv" } else { "cmprvw" }, " r12, -1\\0Ajmpgtrel .Lkl_room${:uid}\\0Aleapc r12, kl_task_back\\0Aldidx64 r12, r12, 0\\0Asetsp r12\\0A", at, "\\0Acallrel kl_stack_overflow\\0A.Lkl_room${:uid}:\", \"r,i,~{r12},~{flags}\"(i64 %kl.limit, ptr ", loc, ") nounwind\n");
@@ -1086,9 +1216,10 @@ impl Lw {
     }
 
     /// The same check in each of klc's own functions (`helpers`: drops, clones and comparisons, which
-    /// call themselves for a nested value).
+    /// call themselves for a nested value); on the board's Linux, in those with a large frame.
     fn checked_helpers(var self, h: str) -> String {
         let c = self.stack_check("null");
+        var on = true;
         var out: String = [];
         var at = 0;
         while at < h.len {
@@ -1097,7 +1228,15 @@ impl Lw {
                 e += 1;
             }
             let line = h[at..e];
-            if line == "entry:" {
+            if line == "entry:" && !self.baremetal {
+                let end = match text.find(h[at..], "\n}") {
+                    Some(k) => at + k,
+                    None => h.len,
+                };
+                let need = self.stack_bytes(h[at..end]);
+                on = need < 0 || need > BIG_FRAME;
+            }
+            if line == "entry:" && on {
                 append(&out, line, "\n");
                 // (The allocations stay first.)
                 at = e + 1;
@@ -1116,7 +1255,7 @@ impl Lw {
                 continue;
             }
             // (`entry` ends at the check: a `phi` comes from `kl.start`.)
-            if !self.whole && text.contains(line, "%entry") {
+            if on && !self.whole && text.contains(line, "%entry") {
                 var i = 0;
                 while i < line.len {
                     if text.starts_with(line[i..], "%entry") {
@@ -1734,6 +1873,7 @@ pub fn lower_ir(p: Program, src: Source, target: str, mmio: str, test: bool, fil
         task_recs: collections.StrSet.new(),
         task_runs: 0,
         small: collections.StrMap.new(),
+        named_bytes: collections.StrMap.new(),
         checked: cg.checked,
         whole: cg.whole,
         debug: cg.debug,
@@ -2182,8 +2322,9 @@ impl Lw {
             if STACK_CHECK && self.p.tasks && self.baremetal {
                 let c = self.checked_fn(id, bt[..]);
                 append(&funcs, self.f.allocas, c);
-            } else if self.p.tasks && self.board_linux() {
-                self.big_frame(id, &funcs);
+            } else if STACK_CHECK && self.p.tasks && self.board_linux() {
+                let c = self.big_frame(id, bt[..]);
+                append(&funcs, self.f.allocas, c);
             } else {
                 append(&funcs, self.f.allocas);
             }
@@ -2198,7 +2339,7 @@ impl Lw {
         }
         self.ir.spill_piece(&funcs);
         self.helper_bodies();
-        if STACK_CHECK && self.p.tasks && self.baremetal {
+        if STACK_CHECK && self.p.tasks && (self.baremetal || self.board_linux()) {
             let h = take(&self.helpers);
             self.helpers = self.checked_helpers(h[..]);
         }
@@ -2457,7 +2598,11 @@ impl Lw {
         // With tasks, a frame touches each of its pages on the way down, so that it can't step over the
         // guard below a task's stack. (KlaussCPU's back end can't: `stack_check` and BIG_FRAME.)
         let probe = self.p.tasks && (text.starts_with(self.target[..], "x86_64") || text.starts_with(self.target[..], "arm64"));
-        let fp = format(fp0, if probe { " \"probe-stack\"=\"inline-asm\"" } else { "" });
+        let fp = if self.p.tasks && self.board_linux() {
+            format(" \"inline-max-stacksize\"=\"", BIG_FRAME, "\"")
+        } else {
+            format(fp0, if probe { " \"probe-stack\"=\"inline-asm\"" } else { "" })
+        };
         var out = format("attributes #0 = { nounwind", fp, " }\nattributes #1 = { noreturn nounwind", fp, " }\n");
         if self.checked {
             append(&out, "attributes #2 = { noinline nounwind", fp, " }\n");

@@ -1066,7 +1066,8 @@ task can change it. The first turn goes to the task named first.
 In `critical` and in a handler no other task runs, so a `wait until` there that only
 another task could end is an error, also if its condition calls a function.
 
-Tasks run on every target: the PC, the board with and without Linux, and the Mac.
+Tasks run on the PC, and on the board with and without Linux. Programs for the Mac
+can't have them yet.
 
 What a `wait` may not cross is a view of something a top-level variable owns, as
 another task may free or grow it:

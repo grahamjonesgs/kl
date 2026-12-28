@@ -1049,6 +1049,17 @@ pub fn contexts(ck: *check.Ck) {
         fnames.push(fname_of(ck, f, fname0[f][..]));
     }
     var waits_reported: [dyn]u32 = [];
+    if ck.g.tasks && ck.opts.macos && !ck.diags.has_errors() {
+        var at: Option<Span> = None;
+        for f in 0..ck.g.funcs.len {
+            if ck.g.funcs[f].task && at.is_none() {
+                at = Some(ck.g.funcs[f].span);
+            }
+        }
+        if let Some(sp) = at {
+            ck.diags.push(Diag.error(sp, format("a program for arm64-macos can't have tasks yet")).note(None, format("they run on x86_64-linux, and on the board with and without Linux")));
+        }
+    }
     if ck.g.tasks && !ck.opts.test && !ck.opts.c_library && roots.len > 0 {
         var at: Option<Span> = None;
         for f in 0..ck.g.funcs.len {

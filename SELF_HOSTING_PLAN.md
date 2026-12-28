@@ -27090,7 +27090,7 @@ the lints and lost updates, TK4 the board's Linux and the Mac.
   raw pointer and changing nothing but their own locals. An unknown function value isn't quiet. `hung_held` looks at the code
   of `main` and of each task that surely runs in `critical`, drops included. In a program without tasks nothing
   changes. tests/fail/task_critical_polled.
-- **Targets**: all, from TK4 on (§168.4).
+- **Targets**: klausscpu-linux from TK4 on; arm64-macos refuses tasks until they have run on a Mac (§168.4).
 - **A wait is a call to anything** (graph.kl `lets_run`: `Ev.Call` of WAIT_CALL or RUN_CALL, after the operands), so the rule for views of what a global
   owns covers it, through calls too. Only in a program with tasks: `Program.tasks`, and every new line of the checkers and
   of lower.kl asks for it. The review's borrow programs with real waits are tests/fail/task_views (23 refusals)
@@ -27167,13 +27167,23 @@ klk/taskrules.kl, a part of contexts.kl, after races.kl's rules and with its fac
 
 - The switch, the scheduler and the stacks (256 KB above a guard of 1 MB) are the ones of x86_64; the guard's handler reads SP from
   each system's signal context.
+- **On klausscpu-linux only so far**: arm64-macos refuses tasks until they have run on a Mac (branch tk4-mac).
 - **A frame that steps over the guard**: arm64 probes its pages as x86_64 does (`"probe-stack"="inline-asm"`; the C files
   are built without). KlaussCPU's back end has no probes, and only one frame of more than 1 MB can
-  step over: a smaller one ends in the guard, and each call writes its return address there. So on klausscpu-linux a function with more than
-  16 KB of variables (lower.kl BIG_FRAME) has bare metal's check, with 64-bit addresses, and is `noinline`: its caller, which has no check, would get the frame. C code there has neither.
+  step over: a smaller one ends in the guard, and each call writes its return address there. So in a program with tasks for klausscpu-linux:
+  - a function whose variables take more than 4 KB (lower.kl BIG_FRAME; `stack_bytes` counts them) has bare metal's check, with 64-bit
+    addresses, and so has one of klc's own (the call of a boxed closure copies what it owns);
+  - LLVM puts no function with more than 4 KB into another (`"inline-max-stacksize"`, which counts what was put into it before), so the frames of
+    the others can't add up. 400 nested functions of 4,000 bytes: 8 KB is the largest frame without a check, and 883 KB without the attribute;
+  - a function with more than 224 calls (CALLS_FRAME) has the check too. That many merged calls nested in one function is the one
+    way left for a large frame, and none was found: LLVM gives one place to variables that aren't alive together.
+  - It costs nothing measurable where frames are small: 20,000 calls with a struct result take 175,854 cycles, 170,030 without a task.
+- **SP below the task's stack** at a fault is an overflow, wherever the address (klrt.c `task_fault`): C code's large frames, and
+  -O0, where LLVM may keep a parameter in the new frame before the check. On bare metal those few words are written before the
+  program ends with the message.
 - **Run on the board's Linux in the emulator** (klausscc with a kernel whose initramfs holds the programs, as
-  klausscpu-runtime's tools/validate/linux.sh makes one): 12 task programs of tests/run at -O0, -O2 and `--checked`, all as their
-  tests say, two of them overflows; tasks, tasks_every and tasks_owners 40 times each, no output different. The kernel notes
+  klausscpu-runtime's tools/validate/linux.sh makes one): 14 task programs of tests/run at -O0, -O2 and `--checked`, all as their
+  tests say, three of them overflows; tasks, tasks_every and tasks_owners 40 times each, no output different. The kernel notes
   the caught `segfault` on the console all the same.
 - **Not tried**: the board itself; a Mac, where only the IR and its object file have been made.
 
