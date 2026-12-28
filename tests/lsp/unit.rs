@@ -843,7 +843,11 @@ fn rename_sample() -> Vec<PathBuf> {
 }
 
 /// The property test's programs with device types, `when` rules, waits for registers and tasks.
+/// (KL_RENAME_DIR=DIR: the .kl files of DIR instead, each a program.)
 fn rename_hardware() -> Vec<PathBuf> {
+    if let Some(dir) = std::env::var_os("KL_RENAME_DIR") {
+        return kl_files(Path::new(&dir));
+    }
     let names = [
         "tests/hw/device_type.kl",
         "tests/hw/device_type_ready.kl",
