@@ -8,5 +8,6 @@
 allow needless_return match_bool
 
 # klc's own warnings, shown with their text: raw_outlives_owner (chapter 6's raw pointers),
-# all_zero_drop (chapter 11's "The all-zero warning"), consuming_read_twice (chapter 17).
-allow raw_outlives_owner all_zero_drop consuming_read_twice
+# all_zero_drop (chapter 11's "The all-zero warning"), consuming_read_twice (chapter 17),
+# lost_update (chapter 19's tasks).
+allow raw_outlives_owner all_zero_drop consuming_read_twice lost_update
