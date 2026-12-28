@@ -69,7 +69,7 @@ fn main() {
 
 // error: type_fn_args_says.kl:55:13: error: `S.un` is an `unsafe fn`: it can only be called, in `unsafe` code, not used as a function value
 // error: type_fn_args_says.kl:56:18: error: can't infer `T` for `S.nowhere`
-// error: = help: `T` is in no parameter of `S.nowhere` and not in its result, so nothing can say it: declare the function with a parameter or a result whose type has it
+// error: = help: no parameter of `S.nowhere` says `T`, nor does its result, so nothing can: declare the function with a parameter or a result whose type has it
 // error: type_fn_args_says.kl:57:13: error: can't infer `T`, `U` for `G.both`
 // error: = help: give the type's after its name, `G.<TYPE>.both`, and give the result a type (`let x: ... = ...`)
 // error: type_fn_args_says.kl:58:13: error: can't infer `T`, `U` for `G.pair`

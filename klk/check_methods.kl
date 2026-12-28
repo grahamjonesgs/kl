@@ -2140,10 +2140,31 @@ impl Ck {
         }
         let k = self.g.funcs[fid].impl_generics;
         if self.g.funcs[fid].generics.len > k {
-            let help = if value {
-                format("give the value a function type, which says them: `let f: fn(...) -> ... = ", shown, ";`")
+            // (The type's own, if given, stay: `G.<i64>.id.<i64>(1)`.)
+            let given = match self.ast_kind(base) {
+                ast.ExprKind.TypeArgs(_, _) => match self.text_of(self.ast_span(base)) {
+                    Some(t) => Some(format(t, ".", self.text(name.name))),
+                    None => None,
+                },
+                _ => None,
+            };
+            let whole = if let Some(t) = given {
+                t.clone()
+            } else if self.type_said(fid, k, value) {
+                shown.clone()
             } else {
-                format("leave them out: they are inferred from the arguments, then from the type the context expects (`let x: ... = ", shown, "(...);`)")
+                let after = type_args_after(shown[..], k);
+                format(after[1..after.len - 1])
+            };
+            let none: [dyn]Option<i64> = [];
+            let help = if let Some(h) = self.type_fn_unsaid(fid, k, none[..], shown[..], value) {
+                h
+            } else if value {
+                format("give the value a function type, which says them: `let f: fn(...) -> ... = ", whole, ";`")
+            } else if given.is_some() {
+                format("leave out the last `.<...>`: its types are inferred from the arguments, then from the type the context expects (`let x: ... = ", whole, "(...);`)")
+            } else {
+                format("leave them out: they are inferred from the arguments, then from the type the context expects (`let x: ... = ", whole, "(...);`)")
             };
             self.diags.push(Diag.error(span, format("`", shown, "` can't be given its type arguments: Kl doesn't take them after a type's function yet")).help(help));
             return true;

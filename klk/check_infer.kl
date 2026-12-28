@@ -762,54 +762,116 @@ impl Ck {
         Some(targs)
     }
 
+    /// The type parameters that can be known at a use of the type's function `f`, called or, `value`,
+    /// not: those the type of its result (or of the value) says, and those a call's arguments say too.
+    /// A bound says one only through a parameter that is known, and only as the result or an argument
+    /// of its `Fn`, or as an associated type (`F: Fn() -> T`, `H: Has<Item = T>`: `bind_rounds`); a value
+    /// takes nothing from a bound.
+    fn type_fn_says(var self, f: i64, value: bool) -> TypeFnSays {
+        let ret = self.g.funcs[f].ret;
+        let ps = copy_i64s(self.g.funcs[f].params[..]);
+        var by_type: [dyn]i64 = [];
+        var by_call: [dyn]i64 = [];
+        self.g.tys.params_in(ret, &by_type);
+        self.g.tys.params_in(ret, &by_call);
+        for p in ps.iter() {
+            self.g.tys.params_in(*p, &by_call);
+            if value {
+                self.g.tys.params_in(*p, &by_type);
+            }
+        }
+        if !value {
+            self.said_by_bounds(&by_type);
+        }
+        self.said_by_bounds(&by_call);
+        TypeFnSays { by_type: by_type, by_call: by_call }
+    }
+
+    /// Adds to `known` the parameters that the bounds of those in it say.
+    fn said_by_bounds(var self, known: *[dyn]i64) {
+        var i = 0;
+        while i < known.len {
+            let q = known[i];
+            i += 1;
+            if let Some((_, args)) = self.param_fn(q) {
+                self.g.tys.params_in(args, known);
+            }
+            let insts = copy_i64s(self.g.tys.params[q].insts[..]);
+            for inst in insts.iter() {
+                let bl = self.g.tys.elems(self.g.tys.inst_bindings(*inst));
+                for nd in bl.iter() {
+                    let t = self.g.tys.nodes[*nd].b;
+                    self.g.tys.params_in(t, known);
+                }
+            }
+        }
+    }
+
+    /// Can a use of the type's function `f` say all of its type's `k` parameters?
+    fn type_said(var self, f: i64, k: i64, value: bool) -> bool {
+        let says = self.type_fn_says(f, value);
+        for i in 0..k {
+            let g = self.g.funcs[f].generics[i];
+            if !i64_in(if value { says.by_type[..] } else { says.by_call[..] }, g) {
+                return false;
+            }
+        }
+        true
+    }
+
+    /// The help for the type parameters of the type's function `f` (`shown`) from its `k`th on, those
+    /// `map` doesn't have, that no use of it can say, or that a value of it can't; None if each can be
+    /// said.
+    fn type_fn_unsaid(var self, f: i64, k: i64, map: []const Option<i64>, shown: str, value: bool) -> Option<String> {
+        let says = self.type_fn_says(f, value);
+        let gens = copy_i64s(self.g.funcs[f].generics[..]);
+        var never: [dyn]String = [];
+        var call_only = false;
+        for i in k..gens.len {
+            if i < map.len && map[i].is_some() || i64_in(says.by_type[..], gens[i]) {
+                continue;
+            }
+            if i64_in(says.by_call[..], gens[i]) {
+                call_only = true;
+            } else {
+                never.push(format("`", self.g.tys.params[gens[i]].name, "`"));
+            }
+        }
+        if never.len > 0 {
+            let it = if never.len == 1 { "it" } else { "them" };
+            return Some(format("no parameter of `", shown, "` says ", names.join(never[..], " or "), ", nor does its result, so nothing can: declare the function with a parameter or a result whose type has ", it));
+        }
+        if value && call_only {
+            return Some(format("only a call can say it: call `", shown, "` in a function of your own, and use that as the value"));
+        }
+        None
+    }
+
     /// The help of "can't infer" for `shown` (`Type.f`), function `f` with its type's `k` parameters
     /// first: what can say the missing ones. The type's go after its name; the function's own can't
     /// be written (`type_fn_args`), only said by the result, an argument or the value's type.
     fn type_fn_help(var self, f: i64, k: i64, gens: []const i64, map: []const Option<i64>, shown: str) -> String {
         let value = self.fn_value_of.is_some();
-        let ps = copy_i64s(self.g.funcs[f].params[..]);
-        let ret = self.g.funcs[f].ret;
-        var in_params: [dyn]i64 = [];
-        for p in ps.iter() {
-            self.g.tys.params_in(*p, &in_params);
+        if let Some(h) = self.type_fn_unsaid(f, k, map, shown, value) {
+            return h;
         }
-        // Those the type of the result (or of the value) says.
-        var typed: [dyn]i64 = [];
-        self.g.tys.params_in(ret, &typed);
-        if value {
-            for p in in_params.iter() {
-                typed.push(*p);
-            }
-        }
-        // (A bound can say one too: a closure's result, `F: Fn() -> T`.)
-        var bounds = self.g.funcs[f].wheres.len > 0;
-        for g in gens {
-            bounds = bounds || self.g.tys.params[g].bounds.len > 0;
-        }
+        let says = self.type_fn_says(f, value);
         var type_missing = false;
         var own_missing = false;
         var type_typed = true;
         var own_typed = true;
-        var never: [dyn]String = [];
         for i in 0..gens.len {
             if map[i].is_some() {
                 continue;
             }
-            let by_type = i64_in(typed[..], gens[i]);
+            let by_type = i64_in(says.by_type[..], gens[i]);
             if i < k {
                 type_missing = true;
                 type_typed = type_typed && by_type;
             } else {
                 own_missing = true;
                 own_typed = own_typed && by_type;
-                if !by_type && !i64_in(in_params[..], gens[i]) && !bounds {
-                    never.push(format("`", self.g.tys.params[gens[i]].name, "`"));
-                }
             }
-        }
-        if never.len > 0 {
-            let one = never.len == 1;
-            return format(names.join(never[..], ", "), if one { " is" } else { " are" }, " in no parameter of `", shown, "` and not in its result, so nothing can say ", if one { "it" } else { "them" }, ": declare the function with a parameter or a result whose type has ", if one { "it" } else { "them" });
         }
         let say = if value { "give the value a function type (`let f: fn(...) -> ... = ...`)" } else { "give the result a type (`let x: ... = ...`)" };
         let own = if own_typed { say } else { "give the argument that says it a type (`let x: ... = ...`, then pass `x`)" };
@@ -2139,6 +2201,13 @@ impl Ck {
         let pt = self.g.tys.mk(Type.Param(p));
         self.g.tys.project(pt, inst, 0)
     }
+}
+
+/// `type_fn_says`'s result: parameters, as `generics` has them (its two cases: `by_type`, and `by_call`
+/// with a call's arguments too).
+struct TypeFnSays {
+    by_type: [dyn]i64,
+    by_call: [dyn]i64,
 }
 
 /// How many of `map`'s entries are unknown.

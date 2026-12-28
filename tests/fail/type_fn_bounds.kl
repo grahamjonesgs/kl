@@ -1,0 +1,112 @@
+// What can say a type parameter of a type's function that has bounds: another parameter's bound that
+// names it, in a call (`F: Fn() -> T`, `H: Has<Item = T>`); its own bound, another's that doesn't name it
+// and a generic trait's argument say nothing. And what to write for `.<...>` after such a function, whose
+// type's own arguments stay (SELF_HOSTING_PLAN §171.6).
+struct S {
+    n: i64,
+}
+
+trait Size {
+    fn size() -> i64;
+}
+
+trait Has {
+    type Item;
+}
+
+trait Conv<T> {
+    fn conv(self) -> i64;
+}
+
+trait Make {
+    fn mk<U>() -> i64;
+}
+
+impl Has for S {
+    type Item = u8;
+}
+
+impl Conv<u8> for S {
+    fn conv(self) -> i64 {
+        1
+    }
+}
+
+impl Make for S {
+    fn mk<U>() -> i64 {
+        1
+    }
+}
+
+impl S {
+    fn own<T: Size>() -> i64 {
+        T.size()
+    }
+    fn other<T, U: Copy>(x: U) -> i64 {
+        1
+    }
+    fn conv_of<T, H: Conv<T>>(h: H) -> i64 {
+        h.conv()
+    }
+    fn closure<T: Copy, F: Fn() -> T>(f: F) -> i64 {
+        1
+    }
+    fn item<T, H: Has<Item = T>>(h: H) -> i64 {
+        1
+    }
+}
+
+struct G<T> {
+    a: T,
+}
+
+impl<T> G<T> {
+    fn id<U>(x: U) -> U {
+        x
+    }
+}
+
+fn main() {
+    let a = S.own();
+    let b = S.other(1);
+    let c = S.conv_of(S { n: 1 });
+    let d = S.mk();
+    let e = S.closure;
+    let f: fn(S) -> i64 = S.item;
+    let g = S.own.<S>();
+    let h = S.own.<S>;
+    let i = S.closure.<u8>;
+    let j = G.<i64>.id.<i64>(1);
+    let k = G.id.<i64>(1);
+    let l = G.<i64>.id.<i64>;
+    // As the messages say.
+    let m = S.closure(|| 1 as u8) + S.item(S { n: 1 });
+    let n: fn(S) -> i64 = |h: S| S.item(h);
+    let o: i64 = G.<i64>.id(1);
+    let p: fn(i64) -> i64 = G.<i64>.id;
+}
+
+// error: type_fn_bounds.kl:70:13: error: can't infer `T` for `S.own`
+// error: = help: no parameter of `S.own` says `T`, nor does its result, so nothing can: declare the function with a parameter or a result whose type has it
+// error: type_fn_bounds.kl:71:13: error: can't infer `T` for `S.other`
+// error: = help: no parameter of `S.other` says `T`, nor does its result
+// error: type_fn_bounds.kl:72:13: error: can't infer `T` for `S.conv_of`
+// error: = help: no parameter of `S.conv_of` says `T`, nor does its result
+// error: type_fn_bounds.kl:73:13: error: can't infer `U` for `S.mk`
+// error: = help: no parameter of `S.mk` says `U`, nor does its result
+// error: type_fn_bounds.kl:74:13: error: can't infer `T`, `F` for `S.closure`
+// error: = help: only a call can say it: call `S.closure` in a function of your own, and use that as the value
+// error: type_fn_bounds.kl:75:27: error: can't infer `T` for `S.item`
+// error: = help: only a call can say it: call `S.item` in a function of your own, and use that as the value
+// error: type_fn_bounds.kl:76:13: error: `S.own` can't be given its type arguments
+// error: type_fn_bounds.kl:77:13: error: `S.own` can't be given its type arguments
+// error: type_fn_bounds.kl:78:13: error: `S.closure` can't be given its type arguments
+// error: type_fn_bounds.kl:79:13: error: `G.id` can't be given its type arguments
+// error: = help: leave out the last `.<...>`: its types are inferred from the arguments, then from the type the context expects (`let x: ... = G.<i64>.id(...);`)
+// error: type_fn_bounds.kl:80:13: error: `G.id` can't be given its type arguments
+// error: = help: leave them out: they are inferred from the arguments, then from the type the context expects (`let x: ... = G.<TYPE>.id(...);`)
+// error: type_fn_bounds.kl:81:13: error: `G.id` can't be given its type arguments
+// error: = help: give the value a function type, which says them: `let f: fn(...) -> ... = G.<i64>.id;`
+// error: 12 errors found
+// no-error: give the argument
+// no-error: = G.id
