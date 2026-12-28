@@ -27504,3 +27504,17 @@ Branch `edrename-hw`: `edrename` rebased onto `hwtest` c3657092, without its sto
   types, `when` rules, waits and tasks; a rename to an existing name must now give the same IR too; and
   `rename_to_syntax_words` renames every name of the 11 to `run`, `task`, `when`, `ms`, `type`, `keeps`, `consuming`,
   `at` and `ack`.
+
+### 171.7 Breakpoints in bare-metal programs with handlers, and a rename beside a device type (2026-12-28)
+
+- **No breakpoint stopped** in a bare-metal program with an `interrupt` or `every`, in the emulator or on the board. klc keeps a
+  handler with `@llvm.used`; LLVM marks its section SHF_GNU_RETAIN and the object's OS/ABI GNU (3), and lld gives the ELF
+  its first object's emulation, OS/ABI included. lldb takes such an ELF for a Linux program, and drops it when it connects to a
+  gdbserver that names no system. klc now gives lld `-m elf32klausscpu`, whose OS/ABI is 0; the section is still kept. It is
+  the one place where klc links bare metal (`klc build` and `klc test`, with a kit's or the board's own lld), so C files
+  with `retain` are covered too. Such an ELF changes in that one byte, others not at all; Linux programs are linked by clang, as before.
+  Test: "lldb on a handler, on the emulator's gdbserver" (tests/debug/every).
+- **Rename** to or from `bit`, `bits`, `when`, `type`, `keeps` was refused beside a `device type`: it is an `Item.Struct`, whose arm of
+  `syntax_spans` knew only bitfields. `device_span` serves both kinds of declaration now, and `unchecked_names` passes over
+  the `type` of `device type NAME`. Tests: rename_mod.rs `device_types`, 9 cases more.
+- Stored records that change, at the next store: the driver family's bare-metal link commands (the two words `-m elf32klausscpu`).
