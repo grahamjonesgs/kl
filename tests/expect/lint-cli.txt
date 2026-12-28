@@ -149,6 +149,20 @@ out|     let n = self.items.len + 1;     // before
 out|     n
 out|     self.items.len + 1              // after (--fix)
 
+== lint-cli --explain lost_update
+status 0
+out| lint `lost_update` (correctness, warn by default)
+out|
+out| klc's own warning (every command reports it). In `x = e`, `e` reads `x` and then waits, and
+out| another task that the same `run` starts writes `x`: if it does so during the wait, what it wrote is
+out| undone. Elements of an array count as the same only by equal numbers. Not reported: the same over several
+out| statements, through a pointer or a method's `self`, or with a read inside a called function. If the program
+out| keeps the other task out itself, `#[allow(lost_update)]` on the function or task says so.
+out|
+out|     sum = sum + measure();          // `measure` waits
+out|     let m = measure();
+out|     sum = sum + m;                  // right, as `sum += measure();` is
+
 == lint-cli --explain main_not_started
 status 0
 out| lint `main_not_started` (correctness, warn by default)
@@ -331,6 +345,19 @@ out|
 out|     print(format("{", lo, "..", hi, "}"), "\n");      // before
 out|     print("{", lo, "..", hi, "}", "\n");              // after (--fix)
 
+== lint-cli --explain run_never_returns
+status 0
+out| lint `run_never_returns` (correctness, warn by default)
+out|
+out| klc's own warning (every command reports it). `run` returns when every task it started has
+out| ended. If one of them is an endless loop, the code after the `run` never runs, and a test with such a
+out| `run` never ends. Put the code before the `run`, or make it a task. (An empty `loop {}` after the `run` isn't
+out| reported.)
+out|
+out|     fn main() { run; loop { work(); wait 1 ms; } }              // `work` never runs
+out|     task worker { loop { work(); wait 1 ms; } }                 // a task like the others
+out|     fn main() { run; }
+
 == lint-cli --explain same_operands
 status 0
 out| lint `same_operands` (correctness, warn by default)
@@ -371,6 +398,32 @@ out|     }
 out|     if let Tok.Comma = self.peek() {          // after
 out|         self.bump();
 out|     }
+
+== lint-cli --explain task_never_waits
+status 0
+out| lint `task_never_waits` (correctness, warn by default)
+out|
+out| klc's own warning (every command reports it). In a program with two tasks or more, a loop in a
+out| task's code that never ends and has no wait in it or in what it calls: tasks change places only at a wait, so
+out| no other runs once it has begun. Or a `while` that looks at a register or a variable again and again until
+out| it changes: no other task runs meanwhile. Not reported: other loops, which mostly end; a loop that
+out| calls a function value, which klc doesn't know. `#[allow(task_never_waits)]` on the task or function silences it.
+out|
+out|     task blink { loop { Board.leds ^= 1; } }                    // nobody else runs
+out|     task blink { loop { Board.leds ^= 1; wait 500 ms; } }
+out|
+out|     while Board.switches == 0 {}                                // before
+out|     wait until Board.switches != 0;                             // after
+
+== lint-cli --explain tasks_not_run
+status 0
+out| lint `tasks_not_run` (correctness, warn by default)
+out|
+out| klc's own warning (every command reports it). The program declares tasks, and nothing in it
+out| says `run`: declaring a task doesn't start it.
+out|
+out|     task blink { ... }
+out|     fn main() { run; }              // starts every task
 
 == lint-cli --explain unreachable_code
 status 0
@@ -482,6 +535,18 @@ out| it has no effect. A handler takes no attributes, so only `klc lint` (`-A us
 out| a `.kllint`) can allow it.
 out|
 out|     interrupt Ctl.beat { critical { Board.leds = 1; } }
+
+== lint-cli --explain wait_in_print
+status 0
+out| lint `wait_in_print` (clarity, warn by default)
+out|
+out| klc's own warning (every command reports it). In a program with tasks, a part of a `print`
+out| after the first waits: `print` writes each part as soon as it has it, so what another task prints
+out| during the wait comes between. Take the value first.
+out|
+out|     print("got ", wait q, "\n");                // another task's text may follow `got `
+out|     let v = wait q;
+out|     print("got ", v, "\n");
 
 == lint-cli --explain wait_without_timeout
 status 0
@@ -714,6 +779,11 @@ out| wait_without_timeout        correctness  warn       klc: `wait change`, or 
 out| consuming_read_twice        correctness  warn       klc: a `consuming` register read twice in one statement
 out| useless_critical            clarity      warn       klc: `critical` in a handler, where interrupts are off already
 out| main_not_started            correctness  warn       klc: a test lets the mock's time pass but never starts `main`
+out| task_never_waits            correctness  warn       klc: a loop in a task that never waits, so no other task runs
+out| run_never_returns           correctness  warn       klc: code after a `run` of a task that never ends, or such a `run` in a test
+out| tasks_not_run               correctness  warn       klc: a program with tasks and no `run`: they never start
+out| wait_in_print               clarity      warn       klc: a wait in a later part of a `print`, whose first parts are out already
+out| lost_update                 correctness  warn       klc: a variable read, a wait, and the variable written, while another task writes it
 
 == lint-cli --mmio none x.kl
 status 2
@@ -762,6 +832,11 @@ out| unused_param unused allow
 out| needless_var clarity warn
 out| needless_var_self clarity warn
 out| main_not_started correctness warn
+out| task_never_waits correctness warn
+out| run_never_returns correctness warn
+out| tasks_not_run correctness warn
+out| wait_in_print clarity warn
+out| lost_update correctness warn
 
 == lint-cli --target z80 x.kl
 status 2

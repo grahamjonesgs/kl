@@ -237,6 +237,19 @@ err|    |    ^^^^^^^^^^^^^
 err|   = help: remove it, or call it
 err|   = note: lint `dead_code` (unused)
 
+== lint tests/lint/dead_code_task.kl
+status 0
+err| tests/lint/dead_code_task.kl:7:6: warning: task `never` is never started
+err| 7 | task never { // lint: dead_code
+err|   |      ^^^^^
+err|   = help: name it in a `run`, or remove it (`run;` starts them all)
+err|   = note: lint `dead_code` (unused)
+err| tests/lint/dead_code_task.kl:20:4: warning: function `other` is never used
+err| 20 | fn other() { // lint: dead_code
+err|    |    ^^^^^
+err|   = help: remove it, or call it
+err|   = note: lint `dead_code` (unused)
+
 == lint tests/lint/fix_fallback.kl
 status 0
 err| tests/lint/fix_fallback.kl:7:9: warning: `a` is never read
@@ -778,6 +791,93 @@ err| klc lint: tests/lint/levels/skip_missing/.kllint:2: warning: `skip no_such_
 
 == lint tests/lint/levels/skipped.kl
 status 0
+
+== lint tests/lint/lost_updates.kl
+status 0
+err| tests/lint/lost_updates.kl:31:5: warning: this can undo what another task writes to `sum`: it is read, then there is a wait, then it is written
+err| 31 |     sum = sum + wait q; // lint: lost_update
+err|    |     ^^^
+err| tests/lint/lost_updates.kl:31:11: note: read here
+err| 31 |     sum = sum + wait q; // lint: lost_update
+err|    |           ^^^
+err| tests/lint/lost_updates.kl:31:17: note: other tasks run during this wait
+err| 31 |     sum = sum + wait q; // lint: lost_update
+err|    |                 ^^^^^^
+err| tests/lint/lost_updates.kl:66:5: note: the task `two` writes it here
+err| 66 |     sum += 1;
+err|    |     ^^^
+err|   = help: wait first, then read and write: `let v = ...;` with the wait, and after it the assignment; if the program keeps the other task out itself, `#[allow(lost_update)]` says so
+err|   = note: lint `lost_update` (correctness)
+err| tests/lint/lost_updates.kl:32:5: warning: this can undo what another task writes to `sum`: it is read, then there is a wait, then it is written
+err| 32 |     sum = deeper(sum); // lint: lost_update
+err|    |     ^^^
+err| tests/lint/lost_updates.kl:32:18: note: read here
+err| 32 |     sum = deeper(sum); // lint: lost_update
+err|    |                  ^^^
+err| tests/lint/lost_updates.kl:32:11: note: other tasks run during this wait
+err| 32 |     sum = deeper(sum); // lint: lost_update
+err|    |           ^^^^^^^^^^^
+err| tests/lint/lost_updates.kl:66:5: note: the task `two` writes it here
+err| 66 |     sum += 1;
+err|    |     ^^^
+err|   = help: wait first, then read and write: `let v = ...;` with the wait, and after it the assignment; if the program keeps the other task out itself, `#[allow(lost_update)]` says so
+err|   = note: lint `lost_update` (correctness)
+err| tests/lint/lost_updates.kl:33:5: warning: this can undo what another task writes to `p`: it is read, then there is a wait, then it is written
+err| 33 |     p.x = p.x + slow(1); // lint: lost_update
+err|    |     ^^^
+err| tests/lint/lost_updates.kl:33:11: note: read here
+err| 33 |     p.x = p.x + slow(1); // lint: lost_update
+err|    |           ^^^
+err| tests/lint/lost_updates.kl:33:17: note: other tasks run during this wait
+err| 33 |     p.x = p.x + slow(1); // lint: lost_update
+err|    |                 ^^^^^^^
+err| tests/lint/lost_updates.kl:67:5: note: the task `two` writes it here
+err| 67 |     p = P { x: 1, y: 2 };
+err|    |     ^
+err|   = help: wait first, then read and write: `let v = ...;` with the wait, and after it the assignment; if the program keeps the other task out itself, `#[allow(lost_update)]` says so
+err|   = note: lint `lost_update` (correctness)
+err| tests/lint/lost_updates.kl:34:5: warning: this can undo what another task writes to `a`: it is read, then there is a wait, then it is written
+err| 34 |     a[1] = a[1] + slow(1); // lint: lost_update
+err|    |     ^^^^
+err| tests/lint/lost_updates.kl:34:12: note: read here
+err| 34 |     a[1] = a[1] + slow(1); // lint: lost_update
+err|    |            ^^^^
+err| tests/lint/lost_updates.kl:34:19: note: other tasks run during this wait
+err| 34 |     a[1] = a[1] + slow(1); // lint: lost_update
+err|    |                   ^^^^^^^
+err| tests/lint/lost_updates.kl:68:5: note: the task `two` writes it here
+err| 68 |     a[1] = 5;
+err|    |     ^^^^
+err|   = help: wait first, then read and write: `let v = ...;` with the wait, and after it the assignment; if the program keeps the other task out itself, `#[allow(lost_update)]` says so
+err|   = note: lint `lost_update` (correctness)
+err| tests/lint/lost_updates.kl:35:5: warning: this can undo what another task writes to `sum`: it is read, then there is a wait, then it is written
+err| 35 |     sum = if sum > 3 { slow(1) } else { 0 }; // lint: lost_update
+err|    |     ^^^
+err| tests/lint/lost_updates.kl:35:14: note: read here
+err| 35 |     sum = if sum > 3 { slow(1) } else { 0 }; // lint: lost_update
+err|    |              ^^^
+err| tests/lint/lost_updates.kl:35:24: note: other tasks run during this wait
+err| 35 |     sum = if sum > 3 { slow(1) } else { 0 }; // lint: lost_update
+err|    |                        ^^^^^^^
+err| tests/lint/lost_updates.kl:66:5: note: the task `two` writes it here
+err| 66 |     sum += 1;
+err|    |     ^^^
+err|   = help: wait first, then read and write: `let v = ...;` with the wait, and after it the assignment; if the program keeps the other task out itself, `#[allow(lost_update)]` says so
+err|   = note: lint `lost_update` (correctness)
+err| tests/lint/lost_updates.kl:36:5: warning: this can undo what another task writes to `sum`: it is read, then there is a wait, then it is written
+err| 36 |     sum = { // lint: lost_update
+err|    |     ^^^
+err| tests/lint/lost_updates.kl:37:19: note: read here
+err| 37 |         let old = sum;
+err|    |                   ^^^
+err| tests/lint/lost_updates.kl:38:9: note: other tasks run during this wait
+err| 38 |         wait 1 ms;
+err|    |         ^^^^^^^^^
+err| tests/lint/lost_updates.kl:66:5: note: the task `two` writes it here
+err| 66 |     sum += 1;
+err|    |     ^^^
+err|   = help: wait first, then read and write: `let v = ...;` with the wait, and after it the assignment; if the program keeps the other task out itself, `#[allow(lost_update)]` says so
+err|   = note: lint `lost_update` (correctness)
 
 == lint tests/lint/match_bool.kl
 status 0
@@ -1490,6 +1590,79 @@ err| 54 |     match mk(k) { // lint: single_match
 err|    |     ^^^^^^^^^^^
 err|   = help: write `if let PATTERN = ... { .. }`
 err|   = note: lint `single_match` (style)
+
+== lint tests/lint/tasks_not_run.kl
+status 0
+err| tests/lint/tasks_not_run.kl:3:6: warning: nothing starts this program's tasks
+err| 3 | task blink { // lint: tasks_not_run, dead_code
+err|   |      ^^^^^
+err|   = help: say `run;` in `main`: it starts every task
+err|   = note: lint `tasks_not_run` (correctness)
+err| tests/lint/tasks_not_run.kl:3:6: warning: task `blink` is never started
+err| 3 | task blink { // lint: tasks_not_run, dead_code
+err|   |      ^^^^^
+err|   = help: name it in a `run`, or remove it (`run;` starts them all)
+err|   = note: lint `dead_code` (unused)
+
+== lint tests/lint/tasks_test_run.kl
+status 0
+err| tests/lint/tasks_test_run.kl:22:5: warning: this test never ends: the task `beat` doesn't
+err| 22 |     run once, beat; // lint: run_never_returns
+err|    |     ^^^^^^^^^^^^^^
+err|   = note: `run` returns when every task it started has ended
+err|   = help: the library `mock` runs a program for a time: `mock.start(main); mock.run_for(100 ms);`
+err|   = note: lint `run_never_returns` (correctness)
+
+== lint tests/lint/tasks_waits.kl
+status 0
+err| tests/lint/tasks_waits.kl:30:5: warning: this loop never waits, so no other task runs once it has begun
+err| 30 |     loop { // lint: task_never_waits
+err|    |     ^^^^
+err| tests/lint/tasks_waits.kl:44:9: note: `spin` is called from the task `spins` here
+err| 44 |         spin();
+err|    |         ^^^^^^
+err|   = help: put a wait into it: `wait 1 ms;`, or `wait 0 ms;` to give the others a turn at once
+err|   = note: lint `task_never_waits` (correctness)
+err| tests/lint/tasks_waits.kl:50:5: warning: this loop never waits, so no other task runs once it has begun
+err| 50 |     loop { // lint: task_never_waits
+err|    |     ^^^^
+err|   = help: put a wait into it: `wait 1 ms;`, or `wait 0 ms;` to give the others a turn at once
+err|   = note: lint `task_never_waits` (correctness)
+err| tests/lint/tasks_waits.kl:89:11: warning: no other task runs while this loop looks at its condition again and again
+err| 89 |     while Board.switches == 0 {} // lint: task_never_waits
+err|    |           ^^^^^^^^^^^^^^^^^^^
+err|   = help: `wait until` with the condition turned round lets them run
+err|   = note: lint `task_never_waits` (correctness)
+err| tests/lint/tasks_waits.kl:90:11: warning: no other task runs while this loop looks at its condition again and again
+err| 90 |     while (critical { ticks }) < 100 { // lint: task_never_waits
+err|    |           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+err|   = help: put a `wait` into the loop, or use `wait until` with the condition turned round
+err|   = note: lint `task_never_waits` (correctness)
+err| tests/lint/tasks_waits.kl:93:11: warning: no other task runs while this loop looks at its condition again and again
+err| 93 |     while !stop {} // lint: task_never_waits
+err|    |           ^^^^^
+err|   = help: `wait until` with the condition turned round lets them run
+err|   = note: lint `task_never_waits` (correctness)
+err| tests/lint/tasks_waits.kl:121:19: warning: this waits when the parts before it are printed already, so another task's text can come between
+err| 121 |     print("got ", next(), "\n"); // lint: wait_in_print
+err|     |                   ^^^^^^
+err|   = help: take the value first: `let v = ...;`, then print it
+err|   = note: lint `wait_in_print` (clarity)
+err| tests/lint/tasks_waits.kl:128:15: warning: this never runs: `run` returns when every task it started has ended, and `forever` never does
+err| 128 |         defer work(); // lint: run_never_returns
+err|     |               ^^^^^^
+err| tests/lint/tasks_waits.kl:129:9: note: the `run`
+err| 129 |         run forever;
+err|     |         ^^^^^^^^^^^
+err|   = note: lint `run_never_returns` (correctness)
+err| tests/lint/tasks_waits.kl:137:5: warning: this never runs: `run` returns when every task it started has ended, and `forever` never does
+err| 137 |     loop { // lint: run_never_returns
+err|     |     ^
+err| tests/lint/tasks_waits.kl:136:5: note: the `run`
+err| 136 |     run;
+err|     |     ^^^
+err|   = help: make this loop a task too: `task NAME { loop { ... } }`
+err|   = note: lint `run_never_returns` (correctness)
 
 == lint tests/lint/trait_seen/m.kl
 status 0

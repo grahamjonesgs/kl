@@ -88,6 +88,12 @@ exit 0
 == run tests/hw/switch_watch.kl
 exit 0
 
+== run tests/hw/tasks_board.kl
+exit 0
+
+== run tests/hw/tasks_registers.kl
+exit 0
+
 == run tests/hw/wait_both.kl
 exit 0
 

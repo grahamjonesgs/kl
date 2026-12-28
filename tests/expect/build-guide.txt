@@ -7331,79 +7331,201 @@ ir 85248882a828e3f3
 status 0
 ir f725f63eef752375
 
-== build guide/guide-19-interrupts-and-time-L1000.kl klausscpu-none
+== build guide/guide-19-interrupts-and-time-L1001.kl klausscpu-none
 status 0
-ir 792e949b1543c5e0
+ir 83b7171f42b1a127
 
-== build guide/guide-19-interrupts-and-time-L1000.kl klausscpu-none -g
+== build guide/guide-19-interrupts-and-time-L1001.kl klausscpu-none -g
 status 0
-ir 559d163d31d275c5
+ir 9b3a6aa9de2d127c
 
-== build guide/guide-19-interrupts-and-time-L1041.kl x86_64-linux
+== build guide/guide-19-interrupts-and-time-L1001.kl x86_64-linux
+status 0
+ir dd2e8b668c1eebfa
+
+== build guide/guide-19-interrupts-and-time-L1001.kl x86_64-linux --checked
+status 0
+ir 7afab21838ccef37
+
+== build guide/guide-19-interrupts-and-time-L1001.kl x86_64-linux -g
+status 0
+ir 3475f5871ef43a31
+
+== build guide/guide-19-interrupts-and-time-L1075.kl x86_64-linux
 status 1
-err| guide-19-interrupts-and-time-L1041.kl:3:1: error: `interrupt` handlers are for bare metal only (`--target klausscpu-none`)
+err| guide-19-interrupts-and-time-L1075.kl:5:5: error: a view of `names`, a top-level variable that owns memory, is in use across this `wait`
+err| 5 |     wait 1 ms;
+err|   |     ^^^^^^^^^
+err| guide-19-interrupts-and-time-L1075.kl:4:13: note: the view is taken here
+err| 4 |     let v = names[..];
+err|   |             ^^^^^^^^^
+err| guide-19-interrupts-and-time-L1075.kl:6:11: note: and used here, after the `wait`
+err| 6 |     print(v[0], "\n");
+err|   |           ^^^^
+err|   = note: because this program has tasks: others run at a `wait`, and one can free or grow what `names` owns, which would leave the view pointing at freed memory; use an index or a copy, or take the view after the `wait`
+err| 1 error found
+
+== build guide/guide-19-interrupts-and-time-L1103.kl klausscpu-none
+status 0
+err| guide-19-interrupts-and-time-L1103.kl:9:5: warning: this can undo what another task writes to `sum`: it is read, then there is a wait, then it is written
+err| 9 |     sum = sum + measure();
+err|   |     ^^^
+err| guide-19-interrupts-and-time-L1103.kl:9:11: note: read here
+err| 9 |     sum = sum + measure();
+err|   |           ^^^
+err| guide-19-interrupts-and-time-L1103.kl:9:17: note: other tasks run during this wait
+err| 9 |     sum = sum + measure();
+err|   |                 ^^^^^^^^^
+err| guide-19-interrupts-and-time-L1103.kl:13:5: note: the task `also_adds` writes it here
+err| 13 |     sum += 1;
+err|    |     ^^^
+err|   = help: wait first, then read and write: `let v = ...;` with the wait, and after it the assignment; if the program keeps the other task out itself, `#[allow(lost_update)]` says so
+ir e75828a637d7ada7
+
+== build guide/guide-19-interrupts-and-time-L1103.kl klausscpu-none -g
+status 0
+err| guide-19-interrupts-and-time-L1103.kl:9:5: warning: this can undo what another task writes to `sum`: it is read, then there is a wait, then it is written
+err| 9 |     sum = sum + measure();
+err|   |     ^^^
+err| guide-19-interrupts-and-time-L1103.kl:9:11: note: read here
+err| 9 |     sum = sum + measure();
+err|   |           ^^^
+err| guide-19-interrupts-and-time-L1103.kl:9:17: note: other tasks run during this wait
+err| 9 |     sum = sum + measure();
+err|   |                 ^^^^^^^^^
+err| guide-19-interrupts-and-time-L1103.kl:13:5: note: the task `also_adds` writes it here
+err| 13 |     sum += 1;
+err|    |     ^^^
+err|   = help: wait first, then read and write: `let v = ...;` with the wait, and after it the assignment; if the program keeps the other task out itself, `#[allow(lost_update)]` says so
+ir b9d97ff4f1edc5af
+
+== build guide/guide-19-interrupts-and-time-L1103.kl x86_64-linux
+status 0
+err| guide-19-interrupts-and-time-L1103.kl:9:5: warning: this can undo what another task writes to `sum`: it is read, then there is a wait, then it is written
+err| 9 |     sum = sum + measure();
+err|   |     ^^^
+err| guide-19-interrupts-and-time-L1103.kl:9:11: note: read here
+err| 9 |     sum = sum + measure();
+err|   |           ^^^
+err| guide-19-interrupts-and-time-L1103.kl:9:17: note: other tasks run during this wait
+err| 9 |     sum = sum + measure();
+err|   |                 ^^^^^^^^^
+err| guide-19-interrupts-and-time-L1103.kl:13:5: note: the task `also_adds` writes it here
+err| 13 |     sum += 1;
+err|    |     ^^^
+err|   = help: wait first, then read and write: `let v = ...;` with the wait, and after it the assignment; if the program keeps the other task out itself, `#[allow(lost_update)]` says so
+ir ac0601ad2549a030
+
+== build guide/guide-19-interrupts-and-time-L1103.kl x86_64-linux --checked
+status 0
+err| guide-19-interrupts-and-time-L1103.kl:9:5: warning: this can undo what another task writes to `sum`: it is read, then there is a wait, then it is written
+err| 9 |     sum = sum + measure();
+err|   |     ^^^
+err| guide-19-interrupts-and-time-L1103.kl:9:11: note: read here
+err| 9 |     sum = sum + measure();
+err|   |           ^^^
+err| guide-19-interrupts-and-time-L1103.kl:9:17: note: other tasks run during this wait
+err| 9 |     sum = sum + measure();
+err|   |                 ^^^^^^^^^
+err| guide-19-interrupts-and-time-L1103.kl:13:5: note: the task `also_adds` writes it here
+err| 13 |     sum += 1;
+err|    |     ^^^
+err|   = help: wait first, then read and write: `let v = ...;` with the wait, and after it the assignment; if the program keeps the other task out itself, `#[allow(lost_update)]` says so
+ir 73f817f9afeef722
+
+== build guide/guide-19-interrupts-and-time-L1103.kl x86_64-linux -g
+status 0
+err| guide-19-interrupts-and-time-L1103.kl:9:5: warning: this can undo what another task writes to `sum`: it is read, then there is a wait, then it is written
+err| 9 |     sum = sum + measure();
+err|   |     ^^^
+err| guide-19-interrupts-and-time-L1103.kl:9:11: note: read here
+err| 9 |     sum = sum + measure();
+err|   |           ^^^
+err| guide-19-interrupts-and-time-L1103.kl:9:17: note: other tasks run during this wait
+err| 9 |     sum = sum + measure();
+err|   |                 ^^^^^^^^^
+err| guide-19-interrupts-and-time-L1103.kl:13:5: note: the task `also_adds` writes it here
+err| 13 |     sum += 1;
+err|    |     ^^^
+err|   = help: wait first, then read and write: `let v = ...;` with the wait, and after it the assignment; if the program keeps the other task out itself, `#[allow(lost_update)]` says so
+ir 63a767a783ae18ee
+
+== build guide/guide-19-interrupts-and-time-L1171.kl x86_64-linux
+status 0
+ir d41b11b92f8f252c
+
+== build guide/guide-19-interrupts-and-time-L1171.kl x86_64-linux --checked
+status 0
+ir b721aebc94e2d50a
+
+== build guide/guide-19-interrupts-and-time-L1171.kl x86_64-linux -g
+status 0
+ir c33727b51d33a63b
+
+== build guide/guide-19-interrupts-and-time-L1212.kl klausscpu-none
+status 0
+ir 8a496ac10e5e6346
+
+== build guide/guide-19-interrupts-and-time-L1212.kl klausscpu-none -g
+status 0
+ir 7d52ed5942cc1fb8
+
+== build guide/guide-19-interrupts-and-time-L1257.kl x86_64-linux
+status 1
+err| guide-19-interrupts-and-time-L1257.kl:3:1: error: `interrupt` handlers are for bare metal only (`--target klausscpu-none`)
 err| 3 | interrupt Timer.tick {
 err|   | ^^^^^^^^^^^^^^^^^^^^
 err|   = note: under Linux the kernel owns every interrupt source a program could use: the timer, Ethernet/SD and VGA vsync (and the blitter's can't be given to user space)
 err|   = note: for periodic work use `every N ms { ... }`: it runs from a timer signal under Linux and from the timer interrupt on bare metal
 err| 1 error found
 
-== build guide/guide-19-interrupts-and-time-L1073.kl klausscpu-linux
+== build guide/guide-19-interrupts-and-time-L1289.kl klausscpu-linux
 status 0
-ir 10805d90fd247c84
+ir 9c484939ab5cadd7
 
-== build guide/guide-19-interrupts-and-time-L1073.kl klausscpu-linux --checked
+== build guide/guide-19-interrupts-and-time-L1289.kl klausscpu-linux --checked
 status 0
-ir 7837a0f584a5df97
+ir 48b639fbc58544aa
 
-== build guide/guide-19-interrupts-and-time-L1073.kl klausscpu-linux -g
+== build guide/guide-19-interrupts-and-time-L1289.kl klausscpu-linux -g
 status 0
-ir 07715f6c4e65406e
+ir 4cdc9a560a5ded30
 
-== build guide/guide-19-interrupts-and-time-L1073.kl x86_64-linux
+== build guide/guide-19-interrupts-and-time-L1289.kl x86_64-linux
 status 0
-ir f4fb4f1dac35fc0e
+ir 9fbe5400bd693fad
 
-== build guide/guide-19-interrupts-and-time-L1073.kl x86_64-linux --checked
+== build guide/guide-19-interrupts-and-time-L1289.kl x86_64-linux --checked
 status 0
-ir b38fd4f797bf4cf1
+ir a2fdec6293ce5700
 
-== build guide/guide-19-interrupts-and-time-L1073.kl x86_64-linux -g
+== build guide/guide-19-interrupts-and-time-L1289.kl x86_64-linux -g
 status 0
-ir 2cd65c634b81bc14
+ir 4147b9360e4f3c96
 
-== build guide/guide-19-interrupts-and-time-L1135.kl klausscpu-linux
+== build guide/guide-19-interrupts-and-time-L1351.kl klausscpu-linux
 status 0
-ir 7418c81e7305cc58
+ir 1f0a61747f8537bc
 
-== build guide/guide-19-interrupts-and-time-L1135.kl klausscpu-linux --checked
+== build guide/guide-19-interrupts-and-time-L1351.kl klausscpu-linux --checked
 status 0
-ir 2d609220448b69a8
+ir 0738536fe8b982c0
 
-== build guide/guide-19-interrupts-and-time-L1135.kl klausscpu-linux -g
+== build guide/guide-19-interrupts-and-time-L1351.kl klausscpu-linux -g
 status 0
-ir 6732533248db43db
+ir 1ab8dff63638eaeb
 
-== build guide/guide-19-interrupts-and-time-L1135.kl x86_64-linux
+== build guide/guide-19-interrupts-and-time-L1351.kl x86_64-linux
 status 0
-ir cb6a4a60322cb13a
+ir 17efc56897d99866
 
-== build guide/guide-19-interrupts-and-time-L1135.kl x86_64-linux --checked
+== build guide/guide-19-interrupts-and-time-L1351.kl x86_64-linux --checked
 status 0
-ir 82068d6490475352
+ir ce8f74dca88779c2
 
-== build guide/guide-19-interrupts-and-time-L1135.kl x86_64-linux -g
+== build guide/guide-19-interrupts-and-time-L1351.kl x86_64-linux -g
 status 0
-ir 96c0f6eb0d74b3c1
-
-== build guide/guide-19-interrupts-and-time-L1176.kl
-status 1
-err| guide-19-interrupts-and-time-L1176.kl:4:25: error: can't wait for `Board.leds` to change in a klausscpu-linux program: `Board.leds` isn't `waitable`
-err| 4 |     let v = wait change Board.leds;
-err|   |                         ^^^^^^^^^^
-err|   = note: /dev/klausscpu-mmio waits in the kernel only for registers that change by themselves: Board.switches
-err|   = note: poll it with `wait until`, or build for bare metal (`--target klausscpu-none`), where any register can be waited for
-err| 1 error found
+ir 81ee6c4ae97da021
 
 == build guide/guide-19-interrupts-and-time-L139.kl klausscpu-linux
 status 0
@@ -7419,11 +7541,11 @@ ir 4e840a622cdf9cc2
 
 == build guide/guide-19-interrupts-and-time-L139.kl klausscpu-none
 status 0
-ir 029147e70d4302f7
+ir 97689777bf0cbf64
 
 == build guide/guide-19-interrupts-and-time-L139.kl klausscpu-none -g
 status 0
-ir 9b2f5652e5017879
+ir e29a9b3f07768690
 
 == build guide/guide-19-interrupts-and-time-L139.kl x86_64-linux
 status 0
@@ -7436,6 +7558,15 @@ ir fa5b1e46518be003
 == build guide/guide-19-interrupts-and-time-L139.kl x86_64-linux -g
 status 0
 ir 93d3cd291a891610
+
+== build guide/guide-19-interrupts-and-time-L1392.kl
+status 1
+err| guide-19-interrupts-and-time-L1392.kl:4:25: error: can't wait for `Board.leds` to change in a klausscpu-linux program: `Board.leds` isn't `waitable`
+err| 4 |     let v = wait change Board.leds;
+err|   |                         ^^^^^^^^^^
+err|   = note: /dev/klausscpu-mmio waits in the kernel only for registers that change by themselves: Board.switches
+err|   = note: poll it with `wait until`, or build for bare metal (`--target klausscpu-none`), where any register can be waited for
+err| 1 error found
 
 == build guide/guide-19-interrupts-and-time-L18.kl klausscpu-linux
 status 0
@@ -7451,11 +7582,11 @@ ir 32f837b3e821adcb
 
 == build guide/guide-19-interrupts-and-time-L18.kl klausscpu-none
 status 0
-ir f536fcdfc412d6e9
+ir 5bb4f648f4bfd00e
 
 == build guide/guide-19-interrupts-and-time-L18.kl klausscpu-none -g
 status 0
-ir 9fa46ae8879387d8
+ir 924fec4852be8449
 
 == build guide/guide-19-interrupts-and-time-L18.kl x86_64-linux
 status 0
@@ -7483,11 +7614,11 @@ ir 79634af8d4d4065f
 
 == build guide/guide-19-interrupts-and-time-L206.kl klausscpu-none
 status 0
-ir 0555b46eadd5d89c
+ir df89ce9103f46467
 
 == build guide/guide-19-interrupts-and-time-L206.kl klausscpu-none -g
 status 0
-ir d63d095b5061ad1a
+ir 4e13f3684ac85c20
 
 == build guide/guide-19-interrupts-and-time-L206.kl x86_64-linux
 status 0
@@ -7528,11 +7659,11 @@ ir ed60b2e5925c1586
 
 == build guide/guide-19-interrupts-and-time-L278.kl klausscpu-none
 status 0
-ir e3ec8c72572831bf
+ir eade5f312a2ee47c
 
 == build guide/guide-19-interrupts-and-time-L278.kl klausscpu-none -g
 status 0
-ir 6ee3bccbc0072113
+ir befaec93773c2a9e
 
 == build guide/guide-19-interrupts-and-time-L278.kl x86_64-linux
 status 0
@@ -7587,11 +7718,11 @@ ir 63b7617624e137ea
 
 == build guide/guide-19-interrupts-and-time-L410.kl klausscpu-none
 status 0
-ir 826296c6e826ef3a
+ir cababe4ceda385b5
 
 == build guide/guide-19-interrupts-and-time-L410.kl klausscpu-none -g
 status 0
-ir 593820d85fab67ed
+ir 203988c3bcce1969
 
 == build guide/guide-19-interrupts-and-time-L410.kl x86_64-linux
 status 0
@@ -7783,11 +7914,11 @@ ir 41f54604c365abd5
 
 == build guide/guide-19-interrupts-and-time-L793.kl klausscpu-none
 status 0
-ir afb109595faa4370
+ir d4d055de72a7f72b
 
 == build guide/guide-19-interrupts-and-time-L793.kl klausscpu-none -g
 status 0
-ir 0549c128ae3acb58
+ir 53f1fb2f13434744
 
 == build guide/guide-19-interrupts-and-time-L793.kl x86_64-linux
 status 0
@@ -7815,11 +7946,11 @@ ir 2a784f250835c78c
 
 == build guide/guide-19-interrupts-and-time-L80.kl klausscpu-none
 status 0
-ir ab820c76a3d828f5
+ir 062511177e756a72
 
 == build guide/guide-19-interrupts-and-time-L80.kl klausscpu-none -g
 status 0
-ir d877339ec831fa01
+ir 9fc645a030b1f03e
 
 == build guide/guide-19-interrupts-and-time-L831.kl klausscpu-linux
 status 0
@@ -7908,11 +8039,11 @@ ir ad065fae2787fe56
 
 == build guide/guide-19-interrupts-and-time-L927.kl klausscpu-none
 status 0
-ir c343638e3d878dd1
+ir 950dfb69d2911d2a
 
 == build guide/guide-19-interrupts-and-time-L927.kl klausscpu-none -g
 status 0
-ir f927d5542a2b03c1
+ir c440e2b933d05736
 
 == build guide/guide-19-interrupts-and-time-L927.kl x86_64-linux
 status 0
@@ -8038,83 +8169,83 @@ ir 9a1518789aaac01d
 status 0
 ir e22efdbc1c72f949
 
-== build guide/guide-21-reference-L1316.kl klausscpu-linux
+== build guide/guide-21-reference-L1317.kl klausscpu-linux
 status 0
-ir 8de2bc5ec10e3c79
+ir ba3dccafd0ac977a
 
-== build guide/guide-21-reference-L1316.kl klausscpu-linux --checked
+== build guide/guide-21-reference-L1317.kl klausscpu-linux --checked
 status 0
-ir 81cae73592b72708
+ir 3b0b0718fae4dd7b
 
-== build guide/guide-21-reference-L1316.kl klausscpu-linux -g
+== build guide/guide-21-reference-L1317.kl klausscpu-linux -g
 status 0
-ir 97491f1112de1a5a
+ir 4760e0e3184d0242
 
-== build guide/guide-21-reference-L1316.kl x86_64-linux
+== build guide/guide-21-reference-L1317.kl x86_64-linux
 status 0
-ir a284bb513f2fe91b
+ir 9c5bd826f6489a24
 
-== build guide/guide-21-reference-L1316.kl x86_64-linux --checked
+== build guide/guide-21-reference-L1317.kl x86_64-linux --checked
 status 0
-ir 50074de71b9a649a
+ir 5fc62c045d3df5f5
 
-== build guide/guide-21-reference-L1316.kl x86_64-linux -g
+== build guide/guide-21-reference-L1317.kl x86_64-linux -g
 status 0
-ir cb4d7c13f8e3f234
+ir b396259caf5d97cc
 
-== build guide/guide-21-reference-L1579.kl x86_64-linux
+== build guide/guide-21-reference-L1581.kl x86_64-linux
 status 1
-err| guide-21-reference-L1579.kl:8:13: error: mismatched types for `+`: i32 and i64 (convert one with `as`)
+err| guide-21-reference-L1581.kl:8:13: error: mismatched types for `+`: i32 and i64 (convert one with `as`)
 err| 8 |     let c = a + b;
 err|   |             ^^^^^
-err| guide-21-reference-L1579.kl:10:5: error: cannot assign to `n`, which is not declared with `var`
+err| guide-21-reference-L1581.kl:10:5: error: cannot assign to `n`, which is not declared with `var`
 err| 10 |     n = 2;
 err|    |     ^
-err| guide-21-reference-L1579.kl:9:9: note: `n` is declared here; use `var` to make it mutable
+err| guide-21-reference-L1581.kl:9:9: note: `n` is declared here; use `var` to make it mutable
 err| 9 |     let n = 1;
 err|   |         ^
-err| guide-21-reference-L1579.kl:11:21: error: literal 256 is out of range for u8 (0..=255)
+err| guide-21-reference-L1581.kl:11:21: error: literal 256 is out of range for u8 (0..=255)
 err| 11 |     let small: u8 = 256;
 err|    |                     ^^^
-err| guide-21-reference-L1579.kl:12:5: error: non-exhaustive match: `i64.MIN..=0`, `2..=i64.MAX` not covered
+err| guide-21-reference-L1581.kl:12:5: error: non-exhaustive match: `i64.MIN..=0`, `2..=i64.MAX` not covered
 err| 12 |     match n {
 err|    |     ^
 err|   = note: add arms for them, or a `_` arm
-err| guide-21-reference-L1579.kl:15:5: error: `add` takes 2 arguments but 1 was given
+err| guide-21-reference-L1581.kl:15:5: error: `add` takes 2 arguments but 1 was given
 err| 15 |     add(1);
 err|    |     ^^^^^^
-err| guide-21-reference-L1579.kl:3:4: note: the function is declared here
+err| guide-21-reference-L1581.kl:3:4: note: the function is declared here
 err| 3 | fn add(a: i32, b: i32) -> i32 { a + b }
 err|   |    ^^^
-err| guide-21-reference-L1579.kl:16:11: error: unknown name `undefined_name`
+err| guide-21-reference-L1581.kl:16:11: error: unknown name `undefined_name`
 err| 16 |     print(undefined_name);
 err|    |           ^^^^^^^^^^^^^^
-err| guide-21-reference-L1579.kl:17:14: error: cannot take the address of a temporary value; store it in a `var` first
+err| guide-21-reference-L1581.kl:17:14: error: cannot take the address of a temporary value; store it in a `var` first
 err| 17 |     let r = &5;
 err|    |              ^
-err| guide-21-reference-L1579.kl:18:18: error: mismatched types: expected i32, found str
+err| guide-21-reference-L1581.kl:18:18: error: mismatched types: expected i32, found str
 err| 18 |     let s: i32 = "text";
 err|    |                  ^^^^^^
-err| guide-21-reference-L1579.kl:19:13: error: missing field `y` in `P` literal
+err| guide-21-reference-L1581.kl:19:13: error: missing field `y` in `P` literal
 err| 19 |     let q = P { x: 1 };
 err|    |             ^^^^^^^^^^
-err| guide-21-reference-L1579.kl:20:24: error: `if` without `else` can't produce a value (found i64)
+err| guide-21-reference-L1581.kl:20:24: error: `if` without `else` can't produce a value (found i64)
 err| 20 |     let v = if n > 0 { 1 };
 err|    |                        ^
-err| guide-21-reference-L1579.kl:21:5: error: unknown function `nope`
+err| guide-21-reference-L1581.kl:21:5: error: unknown function `nope`
 err| 21 |     nope();
 err|    |     ^^^^
-err| guide-21-reference-L1579.kl:22:21: error: comparison operators cannot be chained (`<` after `<`); use parentheses
+err| guide-21-reference-L1581.kl:22:21: error: comparison operators cannot be chained (`<` after `<`); use parentheses
 err| 22 |     let bad = 3 < 4 < 5;
 err|    |                     ^
-err| guide-21-reference-L1579.kl:23:13: error: unknown name `Dir`
+err| guide-21-reference-L1581.kl:23:13: error: unknown name `Dir`
 err| 23 |     let t = Dir.North;
 err|    |             ^^^
-err| guide-21-reference-L1579.kl:24:13: error: cannot cast str to bool (`as` converts between integers and f64, bools and C-like enums to integers, and integers to bools and C-like enums)
+err| guide-21-reference-L1581.kl:24:13: error: cannot cast str to bool (`as` converts between integers and f64, bools and C-like enums to integers, and integers to bools and C-like enums)
 err| 24 |     let u = "1" as bool;
 err|    |             ^^^^^^^^^^^
 err|   = note: `as` also makes a raw pointer of the same type from a view or an owner (`p as *raw T`, `xs as []raw T`), and, in `unsafe`, a view or owner back from one; and a raw pointer of any type from another (`p as *raw u8`)
-err| guide-21-reference-L1579.kl:25:21: error: mismatched types: expected [3]i64, found [2]i64
+err| guide-21-reference-L1581.kl:25:21: error: mismatched types: expected [3]i64, found [2]i64
 err| 25 |     let w: [3]i64 = [1, 2];
 err|    |                     ^^^^^^
 err| 15 errors found

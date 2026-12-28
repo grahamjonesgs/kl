@@ -803,10 +803,22 @@ exit 0
 exit 101
 err| panic at guide-18-bare-metal-L85.kl:5:11: index out of bounds: the len is 3 but the index is 3
 
-== run guide/guide-19-interrupts-and-time-L1073.kl
+== run guide/guide-19-interrupts-and-time-L1001.kl
 exit 0
 
-== run guide/guide-19-interrupts-and-time-L1135.kl
+== run guide/guide-19-interrupts-and-time-L1103.kl
+exit 0
+
+== run guide/guide-19-interrupts-and-time-L1171.kl
+exit 101
+err| deadlock: every task is waiting, and nothing can wake one
+err|   task `one` at guide-19-interrupts-and-time-L1171.kl:5:5
+err|   task `two` at guide-19-interrupts-and-time-L1171.kl:10:5
+
+== run guide/guide-19-interrupts-and-time-L1289.kl
+exit 0
+
+== run guide/guide-19-interrupts-and-time-L1351.kl
 exit 0
 
 == run guide/guide-19-interrupts-and-time-L139.kl
@@ -857,7 +869,7 @@ exit 0
 == run guide/guide-21-reference-L10.kl
 exit 0
 
-== run guide/guide-21-reference-L1316.kl
+== run guide/guide-21-reference-L1317.kl
 exit 0
 
 == run guide/guide-22-editing-and-debugging-L550.kl

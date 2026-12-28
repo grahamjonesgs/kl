@@ -92,6 +92,12 @@ unchanged
 == lintrun tests/hw/switch_watch.kl
 unchanged
 
+== lintrun tests/hw/tasks_board.kl
+unchanged
+
+== lintrun tests/hw/tasks_registers.kl
+unchanged
+
 == lintrun tests/hw/wait_both.kl
 unchanged
 

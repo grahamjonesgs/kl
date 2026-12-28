@@ -180,6 +180,9 @@ status 0
 == lint tests/hw/dyn_switches.kl
 status 0
 
+== lint tests/hw/every_first_tick.kl
+status 0
+
 == lint tests/hw/fields.kl
 status 0
 err| tests/hw/fields.kl:18:9: warning: `lv` is never changed, so it needn't be a `var`
@@ -360,6 +363,36 @@ status 0
 status 0
 
 == lint tests/hw/switch_watch.kl
+status 0
+
+== lint tests/hw/tasks_board.kl
+status 0
+
+== lint tests/hw/tasks_devices.kl
+status 0
+err| tests/hw/tasks_devices.kl:3:1: warning: module `board` is never used
+err| 3 | use board;
+err|   | ^^^^^^^^^^
+err|   = help: remove the `use`
+err|   = note: lint `unused_import` (unused)
+
+== lint tests/hw/tasks_handler_stack.kl
+status 0
+err| tests/hw/tasks_handler_stack.kl:10:9: warning: `a` is never changed, so it needn't be a `var`
+err| 10 |     var a: [20]i64 = [n; 20];
+err|    |         ^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
+err| tests/hw/tasks_handler_stack.kl:25:9: warning: `mine` is never changed, so it needn't be a `var`
+err| 25 |     var mine: [1000]i64 = [11; 1000];
+err|    |         ^^^^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
+
+== lint tests/hw/tasks_interrupt.kl
+status 0
+
+== lint tests/hw/tasks_registers.kl
 status 0
 
 == lint tests/hw/traits_irq.kl

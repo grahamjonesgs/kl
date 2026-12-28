@@ -162,6 +162,9 @@ status 0
 == lintfix tests/lint/dead_code_main_result.kl
 status 0
 
+== lintfix tests/lint/dead_code_task.kl
+status 0
+
 == lintfix tests/lint/fix_fallback.kl
 status 0
 klc lint: tests/lint/fix_fallback.kl: fixed 3 (unused_variable 2, while_true 1)
@@ -493,6 +496,9 @@ diff| +        print("b\n");
 status 0
 
 == lintfix tests/lint/levels/skipped.kl
+status 0
+
+== lintfix tests/lint/lost_updates.kl
 status 0
 
 == lintfix tests/lint/match_bool.kl
@@ -1031,6 +1037,15 @@ diff| -        Some(d) => print("got ", d.k, "\n"),
 diff| -        _ => {}
 diff| -    }
 diff| +    if let Some(d) = mk(k) { print("got ", d.k, "\n"); } // lint: single_match
+
+== lintfix tests/lint/tasks_not_run.kl
+status 0
+
+== lintfix tests/lint/tasks_test_run.kl
+status 0
+
+== lintfix tests/lint/tasks_waits.kl
+status 0
 
 == lintfix tests/lint/trait_seen/m.kl
 status 0

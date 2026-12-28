@@ -120,7 +120,7 @@ status 0
 
 == build examples/debounce.kl klausscpu-none -g
 status 0
-ir 80914866e2d26e7e
+ir adfc08ed51fa273b
 
 == build examples/debounce.kl x86_64-linux
 status 0
@@ -252,7 +252,7 @@ status 0
 
 == build examples/every_counter.kl klausscpu-none -g
 status 0
-ir 05ce840feaa65bcc
+ir 963d3d95fdb06aa7
 
 == build examples/every_counter.kl x86_64-linux
 status 0
@@ -557,7 +557,7 @@ status 0
 
 == build examples/reaction.kl klausscpu-none -g
 status 0
-ir 4e00ac24e44c4c34
+ir 5a7dec790bfdd291
 
 == build examples/reaction.kl x86_64-linux
 status 0

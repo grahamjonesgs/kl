@@ -859,6 +859,21 @@ status 0
 == build tests/hw/dyn_switches.kl x86_64-linux
 status 0
 
+== build tests/hw/every_first_tick.kl klausscpu-linux
+status 1
+err| tests/hw/every_first_tick.kl:12:6: error: a program for klausscpu-linux can't have tasks yet
+err| 12 | task a {
+err|    |      ^
+err|   = note: they run on x86_64-linux and on klausscpu-none, the board without Linux
+err|   = help: `klc run` for this PC, or `--target klausscpu-none`
+err| 1 error found
+
+== build tests/hw/every_first_tick.kl klausscpu-none
+status 0
+
+== build tests/hw/every_first_tick.kl x86_64-linux
+status 0
+
 == build tests/hw/fields.kl klausscpu-linux
 status 1
 err| tests/hw/fields.kl:12:5: error: `Dev.ctl` (0xF0090000) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
@@ -2214,6 +2229,106 @@ status 0
 status 0
 
 == build tests/hw/switch_watch.kl x86_64-linux
+status 0
+
+== build tests/hw/tasks_board.kl klausscpu-linux
+status 1
+err| tests/hw/tasks_board.kl:20:6: error: a program for klausscpu-linux can't have tasks yet
+err| 20 | task slow {
+err|    |      ^^^^
+err|   = note: they run on x86_64-linux and on klausscpu-none, the board without Linux
+err|   = help: `klc run` for this PC, or `--target klausscpu-none`
+err| 1 error found
+
+== build tests/hw/tasks_board.kl klausscpu-none
+status 0
+
+== build tests/hw/tasks_board.kl x86_64-linux
+status 0
+
+== build tests/hw/tasks_devices.kl klausscpu-linux
+status 1
+err| tests/hw/tasks_devices.kl:26:5: error: `uart.puts` is for bare metal only: it uses `Uart.tx_data` (0xF0010000), which Linux doesn't allow a program
+err| 26 |     uart.puts("left is done\n");
+err|    |     ^^^^^^^^^
+err| lib/uart.kl:23:10: note: module `uart` uses `Uart.tx_data` here
+err| 23 |     wait Uart.tx_data = b;
+err|    |          ^^^^^^^^^^^^
+err|   = note: a klausscpu-linux program may use only the registers /dev/klausscpu-mmio whitelists: Left.color, Right.color, Rgb.led1, Rgb.led2, Seg7.low, Seg7.high, Seg7.all, Seg7.blank, Seg7.raw, Seg7.mode, Board.leds, Board.switches, Timer.count, Timer.clock_ms, Timer.cpu_features, Led.color
+err|   = help: build for bare metal (`--target klausscpu-none`)
+err| tests/hw/tasks_devices.kl:42:18: error: `Uart.rx_data` (0xF0010008) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 42 |         if (wait Uart.rx_data within 2 ms).is_none() {
+err|    |                  ^^^^^^^^^^^^
+err|   = note: the whitelisted registers are: Left.color, Right.color, Rgb.led1, Rgb.led2, Seg7.low, Seg7.high, Seg7.all, Seg7.blank, Seg7.raw, Seg7.mode, Board.leds, Board.switches, Timer.count, Timer.clock_ms, Timer.cpu_features, Led.color
+err|   = note: a bare-metal program (`--target klausscpu-none`) can use every register
+err| 2 errors found
+
+== build tests/hw/tasks_devices.kl klausscpu-none
+status 0
+
+== build tests/hw/tasks_devices.kl x86_64-linux
+status 0
+
+== build tests/hw/tasks_handler_stack.kl klausscpu-linux
+status 1
+err| tests/hw/tasks_handler_stack.kl:24:6: error: a program for klausscpu-linux can't have tasks yet
+err| 24 | task one {
+err|    |      ^^^
+err|   = note: they run on x86_64-linux and on klausscpu-none, the board without Linux
+err|   = help: `klc run` for this PC, or `--target klausscpu-none`
+err| 1 error found
+
+== build tests/hw/tasks_handler_stack.kl klausscpu-none
+status 0
+
+== build tests/hw/tasks_handler_stack.kl x86_64-linux
+status 0
+
+== build tests/hw/tasks_interrupt.kl klausscpu-linux
+status 1
+err| tests/hw/tasks_interrupt.kl:8:1: error: `interrupt` handlers are for bare metal only (`--target klausscpu-none`)
+err| 8 | interrupt Timer.tick {
+err|   | ^^^^^^^^^^^^^^^^^^^^
+err|   = note: under Linux the kernel owns every interrupt source a program could use: the timer, Ethernet/SD and VGA vsync (and the blitter's can't be given to user space)
+err|   = note: for periodic work use `every N ms { ... }`: it runs from a timer signal under Linux and from the timer interrupt on bare metal
+err| tests/hw/tasks_interrupt.kl:33:5: error: `Timer.mask` (0xF00F0000) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 33 |     Timer.mask.timer = 0;
+err|    |     ^^^^^^^^^^^^^^^^
+err|   = note: the whitelisted registers are: Rgb.led1, Rgb.led2, Seg7.low, Seg7.high, Seg7.all, Seg7.blank, Seg7.raw, Seg7.mode, Board.leds, Board.switches, Timer.count, Timer.clock_ms, Timer.cpu_features
+err|   = note: a bare-metal program (`--target klausscpu-none`) can use every register
+err| tests/hw/tasks_interrupt.kl:37:5: error: `Timer.period` (0xF00F0030) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 37 |     Timer.period = 20_000;
+err|    |     ^^^^^^^^^^^^
+err| tests/hw/tasks_interrupt.kl:38:5: error: `Timer.mask` (0xF00F0000) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 38 |     Timer.mask.timer = 1;
+err|    |     ^^^^^^^^^^^^^^^^
+err| 4 errors found
+
+== build tests/hw/tasks_interrupt.kl klausscpu-none
+status 0
+
+== build tests/hw/tasks_interrupt.kl x86_64-linux
+status 1
+err| tests/hw/tasks_interrupt.kl:8:1: error: `interrupt` handlers are for bare metal only (`--target klausscpu-none`)
+err| 8 | interrupt Timer.tick {
+err|   | ^^^^^^^^^^^^^^^^^^^^
+err|   = note: under Linux the kernel owns every interrupt source a program could use: the timer, Ethernet/SD and VGA vsync (and the blitter's can't be given to user space)
+err|   = note: for periodic work use `every N ms { ... }`: it runs from a timer signal under Linux and from the timer interrupt on bare metal
+err| 1 error found
+
+== build tests/hw/tasks_registers.kl klausscpu-linux
+status 1
+err| tests/hw/tasks_registers.kl:8:6: error: a program for klausscpu-linux can't have tasks yet
+err| 8 | task change {
+err|   |      ^^^^^^
+err|   = note: they run on x86_64-linux and on klausscpu-none, the board without Linux
+err|   = help: `klc run` for this PC, or `--target klausscpu-none`
+err| 1 error found
+
+== build tests/hw/tasks_registers.kl klausscpu-none
+status 0
+
+== build tests/hw/tasks_registers.kl x86_64-linux
 status 0
 
 == build tests/hw/traits_irq.kl klausscpu-linux

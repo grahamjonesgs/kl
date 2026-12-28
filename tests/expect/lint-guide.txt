@@ -823,13 +823,36 @@ status 0
 == lint guide/guide-18-bare-metal-L85.kl
 status 0
 
-== lint guide/guide-19-interrupts-and-time-L1000.kl
+== lint guide/guide-19-interrupts-and-time-L1001.kl
 status 0
 
-== lint guide/guide-19-interrupts-and-time-L1073.kl
+== lint guide/guide-19-interrupts-and-time-L1103.kl
+status 0
+err| guide-19-interrupts-and-time-L1103.kl:9:5: warning: this can undo what another task writes to `sum`: it is read, then there is a wait, then it is written
+err| 9 |     sum = sum + measure();
+err|   |     ^^^
+err| guide-19-interrupts-and-time-L1103.kl:9:11: note: read here
+err| 9 |     sum = sum + measure();
+err|   |           ^^^
+err| guide-19-interrupts-and-time-L1103.kl:9:17: note: other tasks run during this wait
+err| 9 |     sum = sum + measure();
+err|   |                 ^^^^^^^^^
+err| guide-19-interrupts-and-time-L1103.kl:13:5: note: the task `also_adds` writes it here
+err| 13 |     sum += 1;
+err|    |     ^^^
+err|   = help: wait first, then read and write: `let v = ...;` with the wait, and after it the assignment; if the program keeps the other task out itself, `#[allow(lost_update)]` says so
+err|   = note: lint `lost_update` (correctness)
+
+== lint guide/guide-19-interrupts-and-time-L1171.kl
 status 0
 
-== lint guide/guide-19-interrupts-and-time-L1135.kl
+== lint guide/guide-19-interrupts-and-time-L1212.kl
+status 0
+
+== lint guide/guide-19-interrupts-and-time-L1289.kl
+status 0
+
+== lint guide/guide-19-interrupts-and-time-L1351.kl
 status 0
 
 == lint guide/guide-19-interrupts-and-time-L139.kl
@@ -883,7 +906,7 @@ status 0
 == lint guide/guide-21-reference-L10.kl
 status 0
 
-== lint guide/guide-21-reference-L1316.kl
+== lint guide/guide-21-reference-L1317.kl
 status 0
 
 == lint guide/guide-22-editing-and-debugging-L550.kl

@@ -1817,6 +1817,9 @@ status 0
 == lint tests/run/ffi_same_c/main.kl
 status 0
 
+== lint tests/run/ffi_tasks/main.kl
+status 0
+
 == lint tests/run/ffi_unions/main.kl
 status 0
 
@@ -4947,6 +4950,48 @@ err| 118 |     match m { Wrapper.Plain(v) => print("now ", v, "\n"), _ => {} }
 err|     |     ^^^^^^^
 err|   = help: write `if let PATTERN = ... { .. }`
 err|   = note: lint `single_match` (style)
+
+== lint tests/run/task_deadlock.kl
+status 0
+
+== lint tests/run/task_main_waits.kl
+status 0
+
+== lint tests/run/task_names.kl
+status 0
+
+== lint tests/run/task_overflow.kl
+status 0
+
+== lint tests/run/task_overflow_drop.kl
+status 0
+
+== lint tests/run/task_overflow_frame.kl
+status 0
+
+== lint tests/run/task_panic.kl
+status 0
+
+== lint tests/run/task_run_nested.kl
+status 0
+
+== lint tests/run/tasks.kl
+status 0
+
+== lint tests/run/tasks_every.kl
+status 0
+
+== lint tests/run/tasks_modules/main.kl
+status 0
+
+== lint tests/run/tasks_no_lost_update.kl
+status 0
+
+== lint tests/run/tasks_owners.kl
+status 0
+
+== lint tests/run/tasks_tests_alone.kl
+status 0
 
 == lint tests/run/text_helpers.kl
 status 0

@@ -660,6 +660,9 @@ unchanged
 == lintrun tests/run/ffi_same_c/main.kl
 unchanged
 
+== lintrun tests/run/ffi_tasks/main.kl
+unchanged
+
 == lintrun tests/run/ffi_unions/main.kl
 unchanged
 
@@ -2766,6 +2769,42 @@ klc lint: tests/run/structs.kl: fixed 1 (needless_return 1)
 run as stored
 
 == lintrun tests/run/tagged_unions.kl
+unchanged
+
+== lintrun tests/run/task_deadlock.kl
+unchanged
+
+== lintrun tests/run/task_main_waits.kl
+unchanged
+
+== lintrun tests/run/task_names.kl
+unchanged
+
+== lintrun tests/run/task_overflow.kl
+unchanged
+
+== lintrun tests/run/task_overflow_frame.kl
+unchanged
+
+== lintrun tests/run/task_panic.kl
+unchanged
+
+== lintrun tests/run/task_run_nested.kl
+unchanged
+
+== lintrun tests/run/tasks.kl
+unchanged
+
+== lintrun tests/run/tasks_every.kl
+unchanged
+
+== lintrun tests/run/tasks_modules/main.kl
+unchanged
+
+== lintrun tests/run/tasks_no_lost_update.kl
+unchanged
+
+== lintrun tests/run/tasks_owners.kl
 unchanged
 
 == lintrun tests/run/text_helpers.kl

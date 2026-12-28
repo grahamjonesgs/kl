@@ -741,6 +741,9 @@ exit 0
 == run tests/run/ffi_same_c/main.kl
 exit 0
 
+== run tests/run/ffi_tasks/main.kl
+exit 0
+
 == run tests/run/ffi_unions/main.kl
 exit 0
 
@@ -2856,6 +2859,52 @@ exit 0
 == run tests/run/tagged_unions.kl
 exit 0
 err| leak check: 0 allocations outstanding (18 allocated, 18 freed)
+
+== run tests/run/task_deadlock.kl
+exit 101
+err| deadlock: every task is waiting, and nothing can wake one
+err|   task `one` at tests/run/task_deadlock.kl:6:5
+err|   task `two` at tests/run/task_deadlock.kl:11:13
+
+== run tests/run/task_main_waits.kl
+exit 101
+err| panic at tests/run/task_main_waits.kl:11:15: this `wait` can never end: no task runs now, and no handler is on
+
+== run tests/run/task_names.kl
+exit 0
+
+== run tests/run/task_overflow.kl
+exit 101
+err| panic: the task `greedy` overflowed its stack of 256 KB
+
+== run tests/run/task_overflow_frame.kl
+exit 101
+err| panic: the task `huge` overflowed its stack of 256 KB
+
+== run tests/run/task_panic.kl
+exit 101
+err| panic at tests/run/task_panic.kl:13:11: index out of bounds: the len is 3 but the index is 3
+err| in task `wrong`
+
+== run tests/run/task_run_nested.kl
+exit 101
+err| panic at tests/run/task_run_nested.kl:12:9: `run` in a task, a handler or `critical`: only `main` can start tasks
+err| in task `a`
+
+== run tests/run/tasks.kl
+exit 0
+
+== run tests/run/tasks_every.kl
+exit 0
+
+== run tests/run/tasks_modules/main.kl
+exit 0
+
+== run tests/run/tasks_no_lost_update.kl
+exit 0
+
+== run tests/run/tasks_owners.kl
+exit 0
 
 == run tests/run/text_helpers.kl
 exit 0

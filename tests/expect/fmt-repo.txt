@@ -1132,22 +1132,34 @@ same
 == fmt docs/guide/18-bare-metal.md:85
 same
 
-== fmt docs/guide/19-interrupts-and-time.md:1000
+== fmt docs/guide/19-interrupts-and-time.md:1001
 same
 
-== fmt docs/guide/19-interrupts-and-time.md:1041
+== fmt docs/guide/19-interrupts-and-time.md:1075
 same
 
-== fmt docs/guide/19-interrupts-and-time.md:1073
+== fmt docs/guide/19-interrupts-and-time.md:1103
 same
 
-== fmt docs/guide/19-interrupts-and-time.md:1135
+== fmt docs/guide/19-interrupts-and-time.md:1171
 same
 
-== fmt docs/guide/19-interrupts-and-time.md:1176
+== fmt docs/guide/19-interrupts-and-time.md:1212
+same
+
+== fmt docs/guide/19-interrupts-and-time.md:1257
+same
+
+== fmt docs/guide/19-interrupts-and-time.md:1289
+same
+
+== fmt docs/guide/19-interrupts-and-time.md:1351
 same
 
 == fmt docs/guide/19-interrupts-and-time.md:139
+same
+
+== fmt docs/guide/19-interrupts-and-time.md:1392
 same
 
 == fmt docs/guide/19-interrupts-and-time.md:18
@@ -1231,10 +1243,10 @@ same
 == fmt docs/guide/21-reference.md:10
 same
 
-== fmt docs/guide/21-reference.md:1316
+== fmt docs/guide/21-reference.md:1317
 same
 
-== fmt docs/guide/21-reference.md:1579
+== fmt docs/guide/21-reference.md:1581
 status 1
 err| klc fmt: <stdin> has syntax errors; it is left as it is
 err| <stdin>:22:21: error: comparison operators cannot be chained (`<` after `<`); use parentheses
@@ -1718,6 +1730,9 @@ same
 == fmt klk/targets.kl
 same
 
+== fmt klk/taskrules.kl
+same
+
 == fmt klk/testrun.kl
 same
 
@@ -2025,43 +2040,43 @@ err| klc fmt: <stdin> has syntax errors; it is left as it is
 err| <stdin>:66:87: error: expected `]` or `,`, found `}`
 err| 66 |     var table: [3]box dyn FnMut(i64) -> i64 = [box |x| x + 1, box dbl, box move |x| x } k];
 err|    |                                                                                       ^
-err| <stdin>:66:89: error: expected `fn`, `struct`, `enum`, `device`, `use`, a variable, `interrupt`, `every` or `test fn`, found identifier `k`
+err| <stdin>:66:89: error: expected `fn`, `struct`, `enum`, `device`, `use`, a variable, `interrupt`, `every`, `task` or `test fn`, found identifier `k`
 err| 66 |     var table: [3]box dyn FnMut(i64) -> i64 = [box |x| x + 1, box dbl, box move |x| x } k];
 err|    |                                                                                         ^
-err| <stdin>:73:5: error: expected `fn`, `struct`, `enum`, `device`, `use`, a variable, `interrupt`, `every` or `test fn`, found identifier `run`
+err| <stdin>:73:5: error: expected `fn`, `struct`, `enum`, `device`, `use`, a variable, `interrupt`, `every`, `task` or `test fn`, found identifier `run`
 err| 73 |     run(c);
 err|    |     ^^^
-err| <stdin>:77:5: error: expected `fn`, `struct`, `enum`, `device`, `use`, a variable, `interrupt`, `every` or `test fn`, found identifier `print`
+err| <stdin>:77:5: error: expected `fn`, `struct`, `enum`, `device`, `use`, a variable, `interrupt`, `every`, `task` or `test fn`, found identifier `print`
 err| 77 |     print(b.fire(1), "\n");
 err|    |     ^^^^^
-err| <stdin>:79:5: error: expected `fn`, `struct`, `enum`, `device`, `use`, a variable, `interrupt`, `every` or `test fn`, found identifier `b`
+err| <stdin>:79:5: error: expected `fn`, `struct`, `enum`, `device`, `use`, a variable, `interrupt`, `every`, `task` or `test fn`, found identifier `b`
 err| 79 |     b.on_fire = Some(box move |n| {
 err|    |     ^
-err| <stdin>:86:5: error: expected `fn`, `struct`, `enum`, `device`, `use`, a variable, `interrupt`, `every` or `test fn`, found identifier `print`
+err| <stdin>:86:5: error: expected `fn`, `struct`, `enum`, `device`, `use`, a variable, `interrupt`, `every`, `task` or `test fn`, found identifier `print`
 err| 86 |     print(taken.is_some(), " ", b.fire(3), " ", b.name, "\n");
 err|    |     ^^^^^
-err| <stdin>:89:5: error: expected `fn`, `struct`, `enum`, `device`, `use`, a variable, `interrupt`, `every` or `test fn`, found identifier `print`
+err| <stdin>:89:5: error: expected `fn`, `struct`, `enum`, `device`, `use`, a variable, `interrupt`, `every`, `task` or `test fn`, found identifier `print`
 err| 89 |     print(h(4), "\n");
 err|    |     ^^^^^
-err| <stdin>:91:5: error: expected `fn`, `struct`, `enum`, `device`, `use`, a variable, `interrupt`, `every` or `test fn`, found identifier `print`
+err| <stdin>:91:5: error: expected `fn`, `struct`, `enum`, `device`, `use`, a variable, `interrupt`, `every`, `task` or `test fn`, found identifier `print`
 err| 91 |     print(hh(5), "\n");
 err|    |     ^^^^^
-err| <stdin>:93:5: error: expected `fn`, `struct`, `enum`, `device`, `use`, a variable, `interrupt`, `every` or `test fn`, found identifier `print`
+err| <stdin>:93:5: error: expected `fn`, `struct`, `enum`, `device`, `use`, a variable, `interrupt`, `every`, `task` or `test fn`, found identifier `print`
 err| 93 |     print(again(6), " ", once(move || again(7)), "\n");
 err|    |     ^^^^^
-err| <stdin>:96:5: error: expected `fn`, `struct`, `enum`, `device`, `use`, a variable, `interrupt`, `every` or `test fn`, found identifier `twice`
+err| <stdin>:96:5: error: expected `fn`, `struct`, `enum`, `device`, `use`, a variable, `interrupt`, `every`, `task` or `test fn`, found identifier `twice`
 err| 96 |     twice(&acc);
 err|    |     ^^^^^
-err| <stdin>:98:5: error: expected `fn`, `struct`, `enum`, `device`, `use`, a variable, `interrupt`, `every` or `test fn`, found identifier `print`
+err| <stdin>:98:5: error: expected `fn`, `struct`, `enum`, `device`, `use`, a variable, `interrupt`, `every`, `task` or `test fn`, found identifier `print`
 err| 98 |     print(apply(&fv, 21), "\n");
 err|    |     ^^^^^
-err| <stdin>:101:5: error: expected `fn`, `struct`, `enum`, `device`, `use`, a variable, `interrupt`, `every` or `test fn`, found identifier `twice`
+err| <stdin>:101:5: error: expected `fn`, `struct`, `enum`, `device`, `use`, a variable, `interrupt`, `every`, `task` or `test fn`, found identifier `twice`
 err| 101 |     twice(&add);
 err|     |     ^^^^^
-err| <stdin>:109:5: error: expected `fn`, `struct`, `enum`, `device`, `use`, a variable, `interrupt`, `every` or `test fn`, found identifier `v`
+err| <stdin>:109:5: error: expected `fn`, `struct`, `enum`, `device`, `use`, a variable, `interrupt`, `every`, `task` or `test fn`, found identifier `v`
 err| 109 |     v();
 err|     |     ^
-err| <stdin>:115:5: error: expected `fn`, `struct`, `enum`, `device`, `use`, a variable, `interrupt`, `every` or `test fn`, found identifier `print`
+err| <stdin>:115:5: error: expected `fn`, `struct`, `enum`, `device`, `use`, a variable, `interrupt`, `every`, `task` or `test fn`, found identifier `print`
 err| 115 |     print(n, " ", r, "\n");
 err|     |     ^^^^^
 err| 14 errors found
@@ -6262,6 +6277,9 @@ same
 == fmt tests/fail/mock_start_seen.kl
 same
 
+== fmt tests/fail/mock_start_task.kl
+same
+
 == fmt tests/fail/mock_start_writes.kl
 same
 
@@ -7707,6 +7725,56 @@ err| 8 | fn other( {
 err|   |           ^
 err| 3 errors found
 
+== fmt tests/fail/task_critical.kl
+same
+
+== fmt tests/fail/task_critical_calls.kl
+same
+
+== fmt tests/fail/task_critical_handler.kl
+same
+
+== fmt tests/fail/task_critical_polled.kl
+same
+
+== fmt tests/fail/task_errors.kl
+status 1
+err| klc fmt: <stdin> has syntax errors; it is left as it is
+err| <stdin>:23:7: error: a task takes no arguments
+err| 23 | task d(n: i64) {
+err|    |       ^
+err|   = help: write `task d { ... }`; two alike can each call one function, with arguments of its own
+err| 1 error found
+
+== fmt tests/fail/task_library.kl
+same
+
+== fmt tests/fail/task_linux.kl
+same
+
+== fmt tests/fail/task_nested.kl
+same
+
+== fmt tests/fail/task_no_tasks.kl
+same
+
+== fmt tests/fail/task_ready.kl
+same
+
+== fmt tests/fail/task_result.kl
+status 1
+err| klc fmt: <stdin> has syntax errors; it is left as it is
+err| <stdin>:2:8: error: expected `{`, found `->`
+err| 2 | task a -> i64 {
+err|   |        ^^
+err| 1 error found
+
+== fmt tests/fail/task_run_name.kl
+same
+
+== fmt tests/fail/task_views.kl
+same
+
 == fmt tests/fail/test_fn_errors.kl
 status 1
 err| klc fmt: <stdin> has syntax errors; it is left as it is
@@ -8037,7 +8105,7 @@ err|    |                                                                       
 err| <stdin>:10:79: error: expected an expression, found `=>`
 err| 10 |     let r = match W { it: xs.into_iter().map(|x| x + k), n: 3 } { W { it, n } => total(it) + n };
 err|    |                                                                               ^^
-err| <stdin>:10:97: error: expected `fn`, `struct`, `enum`, `device`, `use`, a variable, `interrupt`, `every` or `test fn`, found `;`
+err| <stdin>:10:97: error: expected `fn`, `struct`, `enum`, `device`, `use`, a variable, `interrupt`, `every`, `task` or `test fn`, found `;`
 err| 10 |     let r = match W { it: xs.into_iter().map(|x| x + k), n: 3 } { W { it, n } => total(it) + n };
 err|    |                                                                                                 ^
 err| 6 errors found
@@ -8975,6 +9043,9 @@ same
 == fmt tests/hw/dyn_switches.kl
 same
 
+== fmt tests/hw/every_first_tick.kl
+same
+
 == fmt tests/hw/fields.kl
 same
 
@@ -9081,6 +9152,21 @@ same
 same
 
 == fmt tests/hw/switch_watch.kl
+same
+
+== fmt tests/hw/tasks_board.kl
+same
+
+== fmt tests/hw/tasks_devices.kl
+same
+
+== fmt tests/hw/tasks_handler_stack.kl
+same
+
+== fmt tests/hw/tasks_interrupt.kl
+same
+
+== fmt tests/hw/tasks_registers.kl
 same
 
 == fmt tests/hw/traits_irq.kl
@@ -9215,6 +9301,12 @@ same
 == fmt tests/klctest/mock_stopped.kl
 same
 
+== fmt tests/klctest/mock_tasks.kl
+same
+
+== fmt tests/klctest/mock_tasks_stopped.kl
+same
+
 == fmt tests/klctest/mock_waits.kl
 same
 
@@ -9237,6 +9329,9 @@ same
 same
 
 == fmt tests/klctest/select.kl
+same
+
+== fmt tests/klctest/tasks_stopped.kl
 same
 
 == fmt tests/libtests/child_tests.kl
@@ -9273,6 +9368,9 @@ same
 same
 
 == fmt tests/lint/dead_code_main_result.kl
+same
+
+== fmt tests/lint/dead_code_task.kl
 same
 
 == fmt tests/lint/fix_fallback.kl
@@ -9362,6 +9460,9 @@ same
 == fmt tests/lint/levels/skipped.kl
 same
 
+== fmt tests/lint/lost_updates.kl
+same
+
 == fmt tests/lint/match_bool.kl
 same
 
@@ -9426,6 +9527,15 @@ same
 same
 
 == fmt tests/lint/single_match.kl
+same
+
+== fmt tests/lint/tasks_not_run.kl
+same
+
+== fmt tests/lint/tasks_test_run.kl
+same
+
+== fmt tests/lint/tasks_waits.kl
 same
 
 == fmt tests/lint/trait_seen/m.kl
@@ -10576,6 +10686,9 @@ same
 same
 
 == fmt tests/run/ffi_same_c/more.kl
+same
+
+== fmt tests/run/ffi_tasks/main.kl
 same
 
 == fmt tests/run/ffi_unions/main.kl
@@ -12780,6 +12893,51 @@ same
 == fmt tests/run/tagged_unions.kl
 same
 
+== fmt tests/run/task_deadlock.kl
+same
+
+== fmt tests/run/task_main_waits.kl
+same
+
+== fmt tests/run/task_names.kl
+same
+
+== fmt tests/run/task_overflow.kl
+same
+
+== fmt tests/run/task_overflow_drop.kl
+same
+
+== fmt tests/run/task_overflow_frame.kl
+same
+
+== fmt tests/run/task_panic.kl
+same
+
+== fmt tests/run/task_run_nested.kl
+same
+
+== fmt tests/run/tasks.kl
+same
+
+== fmt tests/run/tasks_every.kl
+same
+
+== fmt tests/run/tasks_modules/blink.kl
+same
+
+== fmt tests/run/tasks_modules/main.kl
+same
+
+== fmt tests/run/tasks_no_lost_update.kl
+same
+
+== fmt tests/run/tasks_owners.kl
+same
+
+== fmt tests/run/tasks_tests_alone.kl
+same
+
 == fmt tests/run/text_helpers.kl
 same
 
@@ -13537,6 +13695,9 @@ same
 same
 
 == fmt tests/shim/linux_wait.kl
+same
+
+== fmt tests/tail/task_tail_calls.kl
 same
 
 == fmt tools/float_cost.kl

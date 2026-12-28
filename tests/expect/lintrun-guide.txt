@@ -764,10 +764,19 @@ unchanged
 == lintrun guide/guide-18-bare-metal-L85.kl
 unchanged
 
-== lintrun guide/guide-19-interrupts-and-time-L1073.kl
+== lintrun guide/guide-19-interrupts-and-time-L1001.kl
 unchanged
 
-== lintrun guide/guide-19-interrupts-and-time-L1135.kl
+== lintrun guide/guide-19-interrupts-and-time-L1103.kl
+unchanged
+
+== lintrun guide/guide-19-interrupts-and-time-L1171.kl
+unchanged
+
+== lintrun guide/guide-19-interrupts-and-time-L1289.kl
+unchanged
+
+== lintrun guide/guide-19-interrupts-and-time-L1351.kl
 unchanged
 
 == lintrun guide/guide-19-interrupts-and-time-L139.kl
@@ -818,7 +827,7 @@ unchanged
 == lintrun guide/guide-21-reference-L10.kl
 unchanged
 
-== lintrun guide/guide-21-reference-L1316.kl
+== lintrun guide/guide-21-reference-L1317.kl
 unchanged
 
 == lintrun guide/guide-22-editing-and-debugging-L550.kl

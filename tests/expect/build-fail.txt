@@ -20458,6 +20458,38 @@ err|   = note: a started program may be stopped in the middle of anything, and n
 err|   = help: set `n` before `mock.start`, in a statement of the test's own; a `defer`, a closure or a `Drop` counts as after it
 err| 2 errors found
 
+== build tests/fail/mock_start_task.kl
+status 1
+err| tests/fail/mock_start_task.kl:11:9: error: this may change `n`, a variable of the program, after `mock.start`
+err| 11 |         n += 1;
+err|    |         ^
+err| tests/fail/mock_start_task.kl:42:9: note: `counts` may be called from `late_task` here
+err| 42 |     run counts;
+err|    |         ^^^^^^
+err|   = note: a started program may be stopped in the middle of anything, and nothing but its tasks and handlers may change its variables under it
+err|   = help: set `n` before `mock.start`, in a statement of the test's own; a `defer`, a closure or a `Drop` counts as after it
+err| tests/fail/mock_start_task.kl:30:9: error: `mock.start` can't be reached through a task
+err| 30 |     run starts;
+err|    |         ^^^^^^
+err|   = note: klc must see where the program starts, for after it the test may not change the program's variables
+err|   = help: call `mock.start` in the test itself, or in a function that it calls by name
+err| tests/fail/mock_start_task.kl:36:5: error: this may change `n`, a variable of the program, after `mock.start`
+err| 36 |     n = 5;
+err|    |     ^
+err|   = note: a started program may be stopped in the middle of anything, and nothing but its tasks and handlers may change its variables under it
+err|   = help: set `n` before `mock.start`, in a statement of the test's own; a `defer`, a closure or a `Drop` counts as after it
+err| tests/fail/mock_start_task.kl:42:5: warning: this test never ends: the task `counts` doesn't
+err| 42 |     run counts;
+err|    |     ^^^^^^^^^^
+err|   = note: `run` returns when every task it started has ended
+err|   = help: the library `mock` runs a program for a time: `mock.start(main); mock.run_for(100 ms);`
+err| tests/fail/mock_start_task.kl:46:5: warning: this test never ends: the task `counts` doesn't
+err| 46 |     run counts;
+err|    |     ^^^^^^^^^^
+err|   = note: `run` returns when every task it started has ended
+err|   = help: the library `mock` runs a program for a time: `mock.start(main); mock.run_for(100 ms);`
+err| 3 errors found
+
 == build tests/fail/mock_start_writes.kl
 status 1
 err| tests/fail/mock_start_writes.kl:28:9: error: this may change `by_drop`, a variable of the program, after `mock.start`
@@ -29027,6 +29059,490 @@ err| 8 | fn other( {
 err|   |           ^
 err| 3 errors found
 
+== build tests/fail/task_critical.kl
+status 1
+err| tests/fail/task_critical.kl:10:16: error: this `wait until` can never end: no other task runs inside `critical`
+err| 10 |     critical { wait until y == 2; }
+err|    |                ^^^^^^^^^^^^^^^^^^
+err|   = note: only another task can change what it waits for, and tasks change places only outside `critical` and handlers
+err| 1 error found
+
+== build tests/fail/task_critical_calls.kl
+status 1
+err| tests/fail/task_critical_calls.kl:5:5: error: this `wait until` can never end: it waits for another task or a handler, but it is called inside `critical`, where interrupts are off
+err| 5 |     wait until y == 3;
+err|   |     ^^^^^^^^^^^^^^^^^^
+err|   = note: only they can change the variable, and none can run there
+err| 1 error found
+
+== build tests/fail/task_critical_handler.kl
+status 1
+err| tests/fail/task_critical_handler.kl:10:5: error: this `wait until` can never end: it waits for another task or a handler, but it is called from the `every` handler, which runs with interrupts off
+err| 10 |     wait until x == 1;
+err|    |     ^^^^^^^^^^^^^^^^^^
+err|   = note: only they can change the variable, and none can run there
+err| tests/fail/task_critical_handler.kl:5:1: note: `hold` is called here
+err| 5 | every 5 ms {
+err|   | ^^^^^^^^^^
+err| 1 error found
+
+== build tests/fail/task_critical_polled.kl
+status 1
+err| tests/fail/task_critical_polled.kl:28:5: error: this `wait until` can never end: it runs inside `critical`, where interrupts are off
+err| 28 |     wait until deeper();
+err|    |     ^^^^^^^^^^^^^^^^^^^^
+err| tests/fail/task_critical_polled.kl:58:16: note: `waits` is called from the task `a` here
+err| 58 |     critical { waits(); }
+err|    |                ^^^^^^^
+err|   = note: only another task or a handler can end the wait: its condition reads nothing else that can change, such as a register
+err| tests/fail/task_critical_polled.kl:37:9: error: this `wait until` can never end: it runs inside `critical`, where interrupts are off
+err| 37 |         wait until n > self.x;
+err|    |         ^^^^^^^^^^^^^^^^^^^^^^
+err| tests/fail/task_critical_polled.kl:60:13: note: `D.drop` runs when `d` is dropped, in the task `a`
+err| 60 |         let d = D { x: 1 };
+err|    |             ^
+err|   = note: only another task or a handler can end the wait: its condition reads nothing else that can change, such as a register
+err| tests/fail/task_critical_polled.kl:46:5: error: this `wait until` can never end: it runs in the `every` handler, with interrupts off
+err| 46 |     wait until shared_one();
+err|    |     ^^^^^^^^^^^^^^^^^^^^^^^^
+err|   = note: only another task or a handler can end the wait: its condition reads nothing else that can change, such as a register
+err| tests/fail/task_critical_polled.kl:57:16: error: this `wait until` can never end: it runs inside `critical`, where interrupts are off
+err| 57 |     critical { wait until plain(); }
+err|    |                ^^^^^^^^^^^^^^^^^^^
+err|   = note: only another task or a handler can end the wait: its condition reads nothing else that can change, such as a register
+err| tests/fail/task_critical_polled.kl:74:16: error: this `wait until` can never end: it runs inside `critical`, where interrupts are off
+err| 74 |     critical { wait until plain(); }
+err|    |                ^^^^^^^^^^^^^^^^^^^
+err|   = note: only another task or a handler can end the wait: its condition reads nothing else that can change, such as a register
+err| 5 errors found
+
+== build tests/fail/task_errors.kl
+status 1
+err| tests/fail/task_errors.kl:6:5: error: this `wait until` can never end: no other task runs in the `every` handler
+err| 6 |     wait until x == 1;
+err|   |     ^^^^^^^^^^^^^^^^^^
+err|   = note: only another task can change what it waits for, and tasks change places only outside `critical` and handlers
+err| tests/fail/task_errors.kl:14:16: error: this `wait until` can never end: no other task runs inside `critical`
+err| 14 |     critical { wait until x == 1; }
+err|    |                ^^^^^^^^^^^^^^^^^^
+err|   = note: only another task can change what it waits for, and tasks change places only outside `critical` and handlers
+err| tests/fail/task_errors.kl:15:16: error: `wait` for a time can't be used here: interrupts are off inside `critical`
+err| 15 |     critical { wait 1 ms; }
+err|    |                ^^^^^^^^^
+err|   = note: the whole program, its handlers too, would stand still for that time
+err|   = help: wait outside; a handler can count its runs, or set a `shared` variable for the main program
+err| tests/fail/task_errors.kl:16:16: error: `run` can't be used here: interrupts are off inside `critical`
+err| 16 |     critical { run a; }
+err|    |                ^^^^^
+err|   = help: `run` belongs in `main`, or in a function that only `main` calls
+err| tests/fail/task_errors.kl:23:7: error: a task takes no arguments
+err| 23 | task d(n: i64) {
+err|    |       ^
+err|   = help: write `task d { ... }`; two alike can each call one function, with arguments of its own
+err| tests/fail/task_errors.kl:28:12: error: `a` is here twice: a task runs once at a time
+err| 28 |     run a, a;
+err|    |            ^
+err|   = help: write a second task that calls the same function
+err| tests/fail/task_errors.kl:29:9: error: `f` is a function, not a task
+err| 29 |     run f;
+err|    |         ^
+err| tests/fail/task_errors.kl:19:4: note: it is declared here
+err| 19 | fn f() {
+err|    |    ^
+err|   = help: call it, `f()`, or declare a task that does: `task f_task { f(); }`
+err| tests/fail/task_errors.kl:30:9: error: unknown name `nosuch`
+err| 30 |     run nosuch;
+err|    |         ^^^^^^
+err| tests/fail/task_errors.kl:31:5: error: `a` is a task: only `run` starts it
+err| 31 |     a();
+err|    |     ^
+err| tests/fail/task_errors.kl:9:6: note: it is declared here
+err| 9 | task a {
+err|   |      ^
+err|   = help: `run a;` in `main` starts it and waits until it ends; what a function may call too goes in a function
+err| tests/fail/task_errors.kl:32:13: error: `a` is a task: only `run` starts it
+err| 32 |     let k = a;
+err|    |             ^
+err| tests/fail/task_errors.kl:9:6: note: it is declared here
+err| 9 | task a {
+err|   |      ^
+err|   = help: `run a;` in `main` starts it and waits until it ends; what a function may call too goes in a function
+err| 10 errors found
+
+== build tests/fail/task_library.kl
+status 1
+err| tests/fail/task_library.kl:2:1: error: a library for C can't have tasks
+err| 2 | task adds {
+err|   | ^^^^
+err|   = note: a task runs while `main` is in `run`, and a library has no `main`
+err| 1 error found
+
+== build tests/fail/task_linux.kl
+status 1
+err| tests/fail/task_linux.kl:2:6: error: a program for klausscpu-linux can't have tasks yet
+err| 2 | task a {
+err|   |      ^
+err|   = note: they run on x86_64-linux and on klausscpu-none, the board without Linux
+err|   = help: `klc run` for this PC, or `--target klausscpu-none`
+err| 1 error found
+
+== build tests/fail/task_nested.kl
+status 1
+err| tests/fail/task_nested.kl:3:5: error: `run` can't be used here: it runs in the task `a`
+err| 3 |     run b;
+err|   |     ^^^^^
+err| tests/fail/task_nested.kl:7:5: note: `start` is called from the task `a` here
+err| 7 |     start();
+err|   |     ^^^^^^^
+err|   = help: `run` belongs in `main`, or in a function that only `main` calls
+err| 1 error found
+
+== build tests/fail/task_no_tasks.kl
+status 1
+err| tests/fail/task_no_tasks.kl:3:5: error: `run` starts the program's tasks, and it has none
+err| 3 |     run;
+err|   |     ^^^
+err|   = help: declare one at the top level: `task blink { ... }`
+err| 1 error found
+
+== build tests/fail/task_ready.kl
+status 1
+err| tests/fail/task_ready.kl:8:9: error: `Uart.tx_data` can be written only when `!status.tx_busy`, and another task may have changed that since the check
+err| 8 |         Uart.tx_data = 'a';
+err|   |         ^^^^^^^^^^^^^^^^^^
+err| tests/fail/task_ready.kl:6:9: note: checked here
+err| 6 |     if !Uart.status.tx_busy {
+err|   |         ^^^^^^^^^^^^^^^^^^^
+err| tests/fail/task_ready.kl:7:9: note: the task `b` may run here, and it may use the device too
+err| 7 |         wait 5 ms;
+err|   |         ^^^^^^^^^
+err|   = note: a write before that is lost
+err|   = help: wait for it: `wait Uart.tx_data = 'a'`
+err| tests/fail/task_ready.kl:40:9: error: `Port.data` can be written only when `!status.busy`, and another task may have changed that since the check
+err| 40 |         p.data = 1;
+err|    |         ^^^^^^^^^^
+err| tests/fail/task_ready.kl:38:9: note: checked here
+err| 38 |     if !p.status.busy {
+err|    |         ^^^^^^^^^^^^^
+err| tests/fail/task_ready.kl:39:9: note: the task `to_q` may run here, and it may use the device too
+err| 39 |         wait 1 ms;
+err|    |         ^^^^^^^^^
+err|   = note: a write before that is lost
+err|   = help: wait for it: `wait p.data = 1`
+err| tests/fail/task_ready.kl:56:9: error: `Uart.tx_data` can be written only when `!status.tx_busy`, and another task may have changed that since the check
+err| 56 |         Uart.tx_data = 'b';
+err|    |         ^^^^^^^^^^^^^^^^^^
+err| tests/fail/task_ready.kl:54:9: note: checked here
+err| 54 |     if !Uart.status.tx_busy {
+err|    |         ^^^^^^^^^^^^^^^^^^^
+err| tests/fail/task_ready.kl:55:9: note: the task `a` may run here, and it may use the device too
+err| 55 |         pause();
+err|    |         ^^^^^^^
+err|   = note: a write before that is lost
+err|   = help: wait for it: `wait Uart.tx_data = 'b'`
+err| tests/fail/task_ready.kl:60:9: error: `Uart.tx_data` can be written only when `!status.tx_busy`, and another task may have changed that since the check
+err| 60 |         Uart.tx_data = 'c';
+err|    |         ^^^^^^^^^^^^^^^^^^
+err| tests/fail/task_ready.kl:58:9: note: checked here
+err| 58 |     if !Uart.status.tx_busy {
+err|    |         ^^^^^^^^^^^^^^^^^^^
+err| tests/fail/task_ready.kl:59:22: note: the task `a` may run here, and it may use the device too
+err| 59 |         let _ = wait Uart.rx_data;
+err|    |                      ^^^^^^^^^^^^
+err|   = note: a write before that is lost
+err|   = help: wait for it: `wait Uart.tx_data = 'c'`
+err| tests/fail/task_ready.kl:64:9: error: `Uart.tx_data` can be written only when `!status.tx_busy`, and another task may have changed that since the check
+err| 64 |         Uart.tx_data = 'd';
+err|    |         ^^^^^^^^^^^^^^^^^^
+err| tests/fail/task_ready.kl:62:9: note: checked here
+err| 62 |     if !Uart.status.tx_busy {
+err|    |         ^^^^^^^^^^^^^^^^^^^
+err| tests/fail/task_ready.kl:63:17: note: the task `a` may run here, and it may use the device too
+err| 63 |         let _ = wait Uart.rx_data within 3 ms;
+err|    |                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+err|   = note: a write before that is lost
+err|   = help: wait for it: `wait Uart.tx_data = 'd'`
+err| tests/fail/task_ready.kl:82:9: error: `Uart.tx_data` can be written only when `!status.tx_busy`, and that check is used up
+err| 82 |         Uart.tx_data = 'n';
+err|    |         ^^^^^^^^^^^^^^^^^^
+err| tests/fail/task_ready.kl:81:9: note: this call of `both` may use it up
+err| 81 |         both();
+err|    |         ^^^^^^
+err|   = note: a write before that is lost
+err|   = help: wait for it: `wait Uart.tx_data = 'n'`
+err| tests/fail/task_ready.kl:86:9: error: `Uart.tx_data` can be written only when `!status.tx_busy`, and another task may have changed that since the check
+err| 86 |         Uart.tx_data = 'o';
+err|    |         ^^^^^^^^^^^^^^^^^^
+err| tests/fail/task_ready.kl:84:9: note: checked here
+err| 84 |     if !Uart.status.tx_busy {
+err|    |         ^^^^^^^^^^^^^^^^^^^
+err| tests/fail/task_ready.kl:85:9: note: the task `a` may run here, and it may use the device too
+err| 85 |         run a;
+err|    |         ^^^^^
+err|   = note: a write before that is lost
+err|   = help: wait for it: `wait Uart.tx_data = 'o'`
+err| 7 errors found
+
+== build tests/fail/task_result.kl
+status 1
+err| tests/fail/task_result.kl:2:8: error: expected `{`, found `->`
+err| 2 | task a -> i64 {
+err|   |        ^^
+err| 1 error found
+
+== build tests/fail/task_run_name.kl
+status 1
+err| tests/fail/task_run_name.kl:6:5: error: `run` is your variable here, so this doesn't start the tasks
+err| 6 |     run;
+err|   |     ^^^
+err|   = help: rename the variable
+err| 1 error found
+
+== build tests/fail/task_views.kl
+status 1
+err| tests/fail/task_views.kl:45:5: error: a view of `name`, a top-level variable that owns memory, is in use across this call to `show`
+err| 45 |     show(name[..]);
+err|    |     ^^^^^^^^^^^^^^
+err| tests/fail/task_views.kl:45:10: note: the view is taken here
+err| 45 |     show(name[..]);
+err|    |          ^^^^^^^^
+err| tests/fail/task_views.kl:45:5: note: and used here, after the call
+err| 45 |     show(name[..]);
+err|    |     ^^^^^^^^^^^^^^
+err|   = note: a function can free or grow what a top-level variable owns (it can use `name` too), which would leave the view pointing at freed memory; pass the function its own owner or a copy, use an index, or take the view after the call
+err| tests/fail/task_views.kl:50:5: error: a view of `g`, a top-level variable that owns memory, is in use across this `wait`
+err| 50 |     wait 1 ms;
+err|    |     ^^^^^^^^^
+err| tests/fail/task_views.kl:49:13: note: the view is taken here
+err| 49 |     let v = g[..];
+err|    |             ^^^^^
+err| tests/fail/task_views.kl:51:11: note: and used here, after the `wait`
+err| 51 |     print(v[0]);
+err|    |           ^^^^
+err|   = note: because this program has tasks: others run at a `wait`, and one can free or grow what `g` owns, which would leave the view pointing at freed memory; use an index or a copy, or take the view after the `wait`
+err| tests/fail/task_views.kl:56:5: error: a view of `g`, a top-level variable that owns memory, is in use across this `wait`
+err| 56 |     wait until flag;
+err|    |     ^^^^^^^^^^^^^^^^
+err| tests/fail/task_views.kl:55:13: note: the view is taken here
+err| 55 |     let v = g[..];
+err|    |             ^^^^^
+err| tests/fail/task_views.kl:57:11: note: and used here, after the `wait`
+err| 57 |     print(v[0]);
+err|    |           ^^^^
+err|   = note: because this program has tasks: others run at a `wait`, and one can free or grow what `g` owns, which would leave the view pointing at freed memory; use an index or a copy, or take the view after the `wait`
+err| tests/fail/task_views.kl:62:5: error: a view of `g`, a top-level variable that owns memory, is in use across this `wait`
+err| 62 |     wait until g.len > 3;
+err|    |     ^^^^^^^^^^^^^^^^^^^^^
+err| tests/fail/task_views.kl:61:13: note: the view is taken here
+err| 61 |     let v = g[..];
+err|    |             ^^^^^
+err| tests/fail/task_views.kl:63:11: note: and used here, after the `wait`
+err| 63 |     print(v[0]);
+err|    |           ^^^^
+err|   = note: because this program has tasks: others run at a `wait`, and one can free or grow what `g` owns, which would leave the view pointing at freed memory; use an index or a copy, or take the view after the `wait`
+err| tests/fail/task_views.kl:68:13: error: a view of `g`, a top-level variable that owns memory, is in use across this `wait`
+err| 68 |     let x = wait q;
+err|    |             ^^^^^^
+err| tests/fail/task_views.kl:67:13: note: the view is taken here
+err| 67 |     let v = g[..];
+err|    |             ^^^^^
+err| tests/fail/task_views.kl:69:11: note: and used here, after the `wait`
+err| 69 |     print(v[0], x);
+err|    |           ^^^^
+err|   = note: because this program has tasks: others run at a `wait`, and one can free or grow what `g` owns, which would leave the view pointing at freed memory; use an index or a copy, or take the view after the `wait`
+err| tests/fail/task_views.kl:74:13: error: a view of `g`, a top-level variable that owns memory, is in use across this `wait`
+err| 74 |     let x = wait q within 5 ms;
+err|    |             ^^^^^^^^^^^^^^^^^^
+err| tests/fail/task_views.kl:73:13: note: the view is taken here
+err| 73 |     let p = &g[0];
+err|    |             ^^^^^
+err| tests/fail/task_views.kl:75:11: note: and used here, after the `wait`
+err| 75 |     print(*p, x.is_some());
+err|    |           ^^
+err|   = note: because this program has tasks: others run at a `wait`, and one can free or grow what `g` owns, which would leave the view pointing at freed memory; use an index or a copy, or take the view after the `wait`
+err| tests/fail/task_views.kl:80:5: error: a view of `name`, a top-level variable that owns memory, is in use across this call to `nap`
+err| 80 |     nap();
+err|    |     ^^^^^
+err| tests/fail/task_views.kl:79:13: note: the view is taken here
+err| 79 |     let s = name[..];
+err|    |             ^^^^^^^^
+err| tests/fail/task_views.kl:81:11: note: and used here, after the call
+err| 81 |     print(s);
+err|    |           ^
+err|   = note: a function can free or grow what a top-level variable owns (it can use `name` too), which would leave the view pointing at freed memory; pass the function its own owner or a copy, use an index, or take the view after the call
+err| tests/fail/task_views.kl:86:9: error: a view of `g`, a top-level variable that owns memory, is in use across this `wait`
+err| 86 |         wait 1 ms;
+err|    |         ^^^^^^^^^
+err| tests/fail/task_views.kl:85:14: note: the view is taken here
+err| 85 |     for x in g {
+err|    |              ^
+err| tests/fail/task_views.kl:85:14: note: and used here, after the `wait`
+err| 85 |     for x in g {
+err|    |              ^
+err|   = note: because this program has tasks: others run at a `wait`, and one can free or grow what `g` owns, which would leave the view pointing at freed memory; use an index or a copy, or take the view after the `wait`
+err| tests/fail/task_views.kl:94:9: error: a view of `names`, a top-level variable that owns memory, is in use across this call to `nap`
+err| 94 |         nap();
+err|    |         ^^^^^
+err| tests/fail/task_views.kl:92:13: note: the view is taken here
+err| 92 |     let s = &names[0];
+err|    |             ^^^^^^^^^
+err| tests/fail/task_views.kl:95:15: note: and used here, after the call
+err| 95 |         print(*s);
+err|    |               ^^
+err|   = note: a function can free or grow what a top-level variable owns (it can use `names` too), which would leave the view pointing at freed memory; pass the function its own owner or a copy, use an index, or take the view after the call
+err| tests/fail/task_views.kl:102:13: error: a view of `opt`, a top-level variable that owns memory, is in use across this `wait`
+err| 102 |             wait 1 ms;
+err|     |             ^^^^^^^^^
+err| tests/fail/task_views.kl:101:14: note: the view is taken here
+err| 101 |         Some(s) => {
+err|     |              ^
+err| tests/fail/task_views.kl:103:19: note: and used here, after the `wait`
+err| 103 |             print(s);
+err|     |                   ^
+err|   = note: because this program has tasks: others run at a `wait`, and one can free or grow what `opt` owns, which would leave the view pointing at freed memory; use an index or a copy, or take the view after the `wait`
+err| tests/fail/task_views.kl:111:5: error: a view of `b`, a top-level variable that owns memory, is in use across this `wait`
+err| 111 |     wait 1 ms;
+err|     |     ^^^^^^^^^
+err| tests/fail/task_views.kl:110:13: note: the view is taken here
+err| 110 |     let p = &*b;
+err|     |             ^^^
+err| tests/fail/task_views.kl:112:11: note: and used here, after the `wait`
+err| 112 |     print(*p);
+err|     |           ^^
+err|   = note: because this program has tasks: others run at a `wait`, and one can free or grow what `b` owns, which would leave the view pointing at freed memory; use an index or a copy, or take the view after the `wait`
+err| tests/fail/task_views.kl:117:5: error: a view of `name`, a top-level variable that owns memory, is in use across this `wait`
+err| 117 |     wait 1 ms;
+err|     |     ^^^^^^^^^
+err| tests/fail/task_views.kl:116:25: note: the view is taken here
+err| 116 |     let h = Holder { s: name[..] };
+err|     |                         ^^^^^^^^
+err| tests/fail/task_views.kl:118:11: note: and used here, after the `wait`
+err| 118 |     print(h.s);
+err|     |           ^^^
+err|   = note: because this program has tasks: others run at a `wait`, and one can free or grow what `name` owns, which would leave the view pointing at freed memory; use an index or a copy, or take the view after the `wait`
+err| tests/fail/task_views.kl:123:5: error: a view of `name`, a top-level variable that owns memory, is in use across this `wait`
+err| 123 |     wait 1 ms;
+err|     |     ^^^^^^^^^
+err| tests/fail/task_views.kl:122:14: note: the view is taken here
+err| 122 |     let t = (name[..], 1);
+err|     |              ^^^^^^^^
+err| tests/fail/task_views.kl:124:11: note: and used here, after the `wait`
+err| 124 |     print(t.0);
+err|     |           ^^^
+err|   = note: because this program has tasks: others run at a `wait`, and one can free or grow what `name` owns, which would leave the view pointing at freed memory; use an index or a copy, or take the view after the `wait`
+err| tests/fail/task_views.kl:130:5: error: a view of `name`, a top-level variable that owns memory, is in use across this `wait`
+err| 130 |     wait 1 ms;
+err|     |     ^^^^^^^^^
+err| tests/fail/task_views.kl:128:13: note: the view is taken here
+err| 128 |     let s = name[..];
+err|     |             ^^^^^^^^
+err| tests/fail/task_views.kl:131:5: note: and used here, after the `wait`
+err| 131 |     f();
+err|     |     ^^^
+err|   = note: because this program has tasks: others run at a `wait`, and one can free or grow what `name` owns, which would leave the view pointing at freed memory; use an index or a copy, or take the view after the `wait`
+err| tests/fail/task_views.kl:137:5: error: a view of `g`, a top-level variable that owns memory, is in use across this call to `{closure@task_views.kl:136:13}`
+err| 137 |     f();
+err|     |     ^^^
+err| tests/fail/task_views.kl:135:13: note: the view is taken here
+err| 135 |     let v = g[..];
+err|     |             ^^^^^
+err| tests/fail/task_views.kl:138:11: note: and used here, after the call
+err| 138 |     print(v[0]);
+err|     |           ^^^^
+err|   = note: a function can free or grow what a top-level variable owns (it can use `g` too), which would leave the view pointing at freed memory; pass the function its own owner or a copy, use an index, or take the view after the call
+err| tests/fail/task_views.kl:143:5: error: a view of `deep`, a top-level variable that owns memory, is in use across this `wait`
+err| 143 |     wait 1 ms;
+err|     |     ^^^^^^^^^
+err| tests/fail/task_views.kl:142:13: note: the view is taken here
+err| 142 |     let v = deep.xs[..];
+err|     |             ^^^^^^^^^^^
+err| tests/fail/task_views.kl:144:11: note: and used here, after the `wait`
+err| 144 |     print(v[0]);
+err|     |           ^^^^
+err|   = note: because this program has tasks: others run at a `wait`, and one can free or grow what `deep` owns, which would leave the view pointing at freed memory; use an index or a copy, or take the view after the `wait`
+err| tests/fail/task_views.kl:148:26: error: a view of `name`, a top-level variable that owns memory, is in use across this `wait`
+err| 148 |     let s = format(name, wait q);
+err|     |                          ^^^^^^
+err| tests/fail/task_views.kl:148:20: note: the view is taken here
+err| 148 |     let s = format(name, wait q);
+err|     |                    ^^^^
+err| tests/fail/task_views.kl:148:13: note: and used here, after the `wait`
+err| 148 |     let s = format(name, wait q);
+err|     |             ^^^^^^^^^^^^^^^^^^^^
+err|   = note: because this program has tasks: others run at a `wait`, and one can free or grow what `name` owns, which would leave the view pointing at freed memory; use an index or a copy, or take the view after the `wait`
+err| tests/fail/task_views.kl:153:5: error: a view of `act`, a top-level variable that owns memory, is in use across this call to `FnMut.call_mut`
+err| 153 |     act();
+err|     |     ^^^^^
+err| tests/fail/task_views.kl:153:5: note: the view is taken here
+err| 153 |     act();
+err|     |     ^^^
+err| tests/fail/task_views.kl:153:5: note: and used here, after the call
+err| 153 |     act();
+err|     |     ^^^^^
+err|   = note: a function can free or grow what a top-level variable owns (it can use `act` too), which would leave the view pointing at freed memory; pass the function its own owner or a copy, use an index, or take the view after the call
+err| tests/fail/task_views.kl:157:5: error: a view of `shape`, a top-level variable that owns memory, is in use across this call to `Shape.draw`
+err| 157 |     shape.draw();
+err|     |     ^^^^^^^^^^^^
+err| tests/fail/task_views.kl:157:5: note: the view is taken here
+err| 157 |     shape.draw();
+err|     |     ^^^^^
+err| tests/fail/task_views.kl:157:5: note: and used here, after the call
+err| 157 |     shape.draw();
+err|     |     ^^^^^^^^^^^^
+err|   = note: a function can free or grow what a top-level variable owns (it can use `shape` too), which would leave the view pointing at freed memory; pass the function its own owner or a copy, use an index, or take the view after the call
+err| tests/fail/task_views.kl:161:5: error: a view of `g`, a top-level variable that owns memory, is in use across this call to `slice.sort_by`
+err| 161 |     g.sort_by(|x: *const i64, y: *const i64| {
+err|     |     ^
+err| tests/fail/task_views.kl:161:5: note: the view is taken here
+err| 161 |     g.sort_by(|x: *const i64, y: *const i64| {
+err|     |     ^
+err| tests/fail/task_views.kl:161:5: note: and used here, after the call
+err| 161 |     g.sort_by(|x: *const i64, y: *const i64| {
+err|     |     ^
+err|   = note: a function can free or grow what a top-level variable owns (it can use `g` too), which would leave the view pointing at freed memory; pass the function its own owner or a copy, use an index, or take the view after the call
+err|   = help: call it on a local instead: `swap` `g` with a local `var`, call it there, and `swap` them back
+err| tests/fail/task_views.kl:169:14: error: a view of `g`, a top-level variable that owns memory, is in use across this call to `iter`
+err| 169 |     for x in v.iter().filter(|x| { nap(); **x > 1 }) {
+err|     |              ^^^^^^^^
+err| tests/fail/task_views.kl:168:13: note: the view is taken here
+err| 168 |     let v = g[..];
+err|     |             ^^^^^
+err| tests/fail/task_views.kl:169:14: note: and used here, after the call
+err| 169 |     for x in v.iter().filter(|x| { nap(); **x > 1 }) {
+err|     |              ^^^^^^^^
+err|   = note: a function can free or grow what a top-level variable owns (it can use `g` too), which would leave the view pointing at freed memory; pass the function its own owner or a copy, use an index, or take the view after the call
+err| tests/fail/task_views.kl:169:14: error: a view of `g`, a top-level variable that owns memory, is in use across this call to `Iterator.filter`
+err| 169 |     for x in v.iter().filter(|x| { nap(); **x > 1 }) {
+err|     |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+err| tests/fail/task_views.kl:169:14: note: the view is taken here
+err| 169 |     for x in v.iter().filter(|x| { nap(); **x > 1 }) {
+err|     |              ^^^^^^^^
+err| tests/fail/task_views.kl:169:14: note: and used here, after the call
+err| 169 |     for x in v.iter().filter(|x| { nap(); **x > 1 }) {
+err|     |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+err|   = note: a function can free or grow what a top-level variable owns (it can use `g` too), which would leave the view pointing at freed memory; pass the function its own owner or a copy, use an index, or take the view after the call
+err| tests/fail/task_views.kl:179:9: error: a view of `g`, a top-level variable that owns memory, is in use across this `wait`
+err| 179 |         wait 1 ms;
+err|     |         ^^^^^^^^^
+err| tests/fail/task_views.kl:175:13: note: the view is taken here
+err| 175 |     var v = g[..];
+err|     |             ^^^^^
+err| tests/fail/task_views.kl:177:12: note: and used here, after the `wait`
+err| 177 |         if v.len == 0 { break; }
+err|     |            ^
+err|   = note: because this program has tasks: others run at a `wait`, and one can free or grow what `g` owns, which would leave the view pointing at freed memory; use an index or a copy, or take the view after the `wait`
+err| tests/fail/task_views.kl:186:5: error: a view of `g`, a top-level variable that owns memory, is in use across this `run`
+err| 186 |     run;
+err|     |     ^^^
+err| tests/fail/task_views.kl:185:13: note: the view is taken here
+err| 185 |     let v = g[..];
+err|     |             ^^^^^
+err| tests/fail/task_views.kl:187:11: note: and used here, after the `run`
+err| 187 |     print(v[0]);
+err|     |           ^^^^
+err|   = note: because this program has tasks: others run at a `run`, and one can free or grow what `g` owns, which would leave the view pointing at freed memory; use an index or a copy, or take the view after the `run`
+err| 24 errors found
+
 == build tests/fail/test_fn_errors.kl
 status 1
 err| tests/fail/test_fn_errors.kl:2:15: error: the test `takes` takes parameters, but `klc test` passes none
@@ -31569,7 +32085,7 @@ err|    |                                                                       
 err| tests/fail/vareview_core_df2.kl:10:79: error: expected an expression, found `=>`
 err| 10 |     let r = match W { it: xs.into_iter().map(|x| x + k), n: 3 } { W { it, n } => total(it) + n };
 err|    |                                                                               ^^
-err| tests/fail/vareview_core_df2.kl:10:97: error: expected `fn`, `struct`, `enum`, `device`, `use`, a variable, `interrupt`, `every` or `test fn`, found `;`
+err| tests/fail/vareview_core_df2.kl:10:97: error: expected `fn`, `struct`, `enum`, `device`, `use`, a variable, `interrupt`, `every`, `task` or `test fn`, found `;`
 err| 10 |     let r = match W { it: xs.into_iter().map(|x| x + k), n: 3 } { W { it, n } => total(it) + n };
 err|    |                                                                                                 ^
 err| 7 errors found

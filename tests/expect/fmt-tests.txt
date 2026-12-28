@@ -598,7 +598,7 @@ err| klc fmt: <stdin> has syntax errors; it is left as it is
 err| <stdin>:1:3: error: expected `[` (an attribute is written `#[name]`), found `fn`
 err| 1 | # fn main() {}
 err|   |   ^^
-err| <stdin>:1:13: error: expected `fn`, `struct`, `enum`, `device`, `use`, a variable, `interrupt`, `every` or `test fn`, found `{`
+err| <stdin>:1:13: error: expected `fn`, `struct`, `enum`, `device`, `use`, a variable, `interrupt`, `every`, `task` or `test fn`, found `{`
 err| 1 | # fn main() {}
 err|   |             ^
 err| 2 errors found

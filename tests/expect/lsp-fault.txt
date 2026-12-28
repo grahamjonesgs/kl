@@ -2297,9 +2297,9 @@ tree 0 e3b0c44298fc1c14
 == fault gen tests/fail/gtraits_inherent_const_move.kl | analysis:1
 status 0
 ran-to-end 1
-msgs 301 ace8bd8934b77f27
+msgs 301 87934b7157485c8b
 blk 0 9319aa5e3493 056d8296bbb6 0972133678d7 2a21e98eb1af 23eb37b0f9c6 33a59ecd5917 7d7f8adec6fb 092e726bf6c3
-blk 8 ba87459da327 1c404df70dcf 8920b94ebb03 3ccd6c3939ad 88f1f90384fb 6abf368d3def cc0070b37ea1 67ed8fb8c0e1
+blk 8 ba87459da327 1c404df70dcf 8920b94ebb03 3ccd6c3939ad bc029c52adee 6abf368d3def cc0070b37ea1 67ed8fb8c0e1
 blk 16 0df243393155 958a47da2c46 77697cc8eb21
 err| <panic>
 tree 0 e3b0c44298fc1c14
@@ -2307,9 +2307,9 @@ tree 0 e3b0c44298fc1c14
 == fault gen tests/fail/gtraits_inherent_const_move.kl | analysis:1,analysis:16
 status 0
 ran-to-end 1
-msgs 301 efff41f1cdbccb20
+msgs 301 72e3294f3b3c8383
 blk 0 9319aa5e3493 056d8296bbb6 0972133678d7 2a21e98eb1af 23eb37b0f9c6 33a59ecd5917 7d7f8adec6fb 092e726bf6c3
-blk 8 ba87459da327 1c404df70dcf 8920b94ebb03 3ccd6c3939ad 88f1f90384fb 6abf368d3def cc0070b37ea1 67ed8fb8c0e1
+blk 8 ba87459da327 1c404df70dcf 8920b94ebb03 3ccd6c3939ad bc029c52adee 6abf368d3def cc0070b37ea1 67ed8fb8c0e1
 blk 16 0df243393155 958a47da2c46 59009f7940b2
 err| <panic>
 err| <panic>
@@ -2329,9 +2329,9 @@ tree 0 e3b0c44298fc1c14
 == fault gen tests/fail/gtraits_inherent_const_move.kl | analysis:12
 status 0
 ran-to-end 1
-msgs 301 6d580caf2debbfe7
+msgs 301 ae8b9dbb1d965210
 blk 0 8ab71c0e3299 2cd905fe9655 f1e8517a5906 9a38fbb47831 d09ba7bc9659 17d34e863061 f34114968c89 6ef9dc9dec48
-blk 8 81aeb0b4dc85 2daec1a76296 8920b94ebb03 b3201d2ccd3f 00c4f18f5821 6abf368d3def cc0070b37ea1 67ed8fb8c0e1
+blk 8 81aeb0b4dc85 2daec1a76296 8920b94ebb03 b3201d2ccd3f 77c0c30278fa 6abf368d3def cc0070b37ea1 67ed8fb8c0e1
 blk 16 0df243393155 e5d0c4b51eaf 77697cc8eb21
 err| <panic>
 tree 4 f7d1cea41fd56ff6
@@ -2339,9 +2339,9 @@ tree 4 f7d1cea41fd56ff6
 == fault gen tests/fail/gtraits_inherent_const_move.kl | analysis:16
 status 0
 ran-to-end 1
-msgs 301 e4e7c1d08f4509e2
+msgs 301 802d60b5f8586915
 blk 0 8ab71c0e3299 2cd905fe9655 f1e8517a5906 9a38fbb47831 d09ba7bc9659 17d34e863061 f34114968c89 6ef9dc9dec48
-blk 8 81aeb0b4dc85 2daec1a76296 8920b94ebb03 b3201d2ccd3f 00c4f18f5821 6abf368d3def cc0070b37ea1 67ed8fb8c0e1
+blk 8 81aeb0b4dc85 2daec1a76296 8920b94ebb03 b3201d2ccd3f 77c0c30278fa 6abf368d3def cc0070b37ea1 67ed8fb8c0e1
 blk 16 0df243393155 958a47da2c46 59009f7940b2
 err| <panic>
 tree 4 f7d1cea41fd56ff6
@@ -2359,9 +2359,9 @@ tree 4 f7d1cea41fd56ff6
 == fault gen tests/fail/gtraits_inherent_const_move.kl | analysis:3,request:textDocument/hover:2
 status 0
 ran-to-end 1
-msgs 301 466c8192e9d28fb8
+msgs 301 38fafe86443aca3c
 blk 0 8ab71c0e3299 8989b5d2cfe6 f1e8517a5906 9a38fbb47831 d09ba7bc9659 17d34e863061 f34114968c89 6ef9dc9dec48
-blk 8 81aeb0b4dc85 2daec1a76296 8920b94ebb03 b3201d2ccd3f 00c4f18f5821 daba57451909 000f0965cb66 67ed8fb8c0e1
+blk 8 81aeb0b4dc85 2daec1a76296 8920b94ebb03 b3201d2ccd3f 77c0c30278fa daba57451909 000f0965cb66 67ed8fb8c0e1
 blk 16 0df243393155 958a47da2c46 77697cc8eb21
 err| <panic>
 err| <panic>
@@ -2370,9 +2370,9 @@ tree 4 f7d1cea41fd56ff6
 == fault gen tests/fail/gtraits_inherent_const_move.kl | analysis:4
 status 0
 ran-to-end 1
-msgs 301 056d0dc9131c8e4c
+msgs 301 cdcd2bfacae13e84
 blk 0 8ab71c0e3299 2cd905fe9655 f1e8517a5906 9a38fbb47831 d09ba7bc9659 17d34e863061 f34114968c89 6ef9dc9dec48
-blk 8 81aeb0b4dc85 2daec1a76296 8920b94ebb03 b3201d2ccd3f 00c4f18f5821 6abf368d3def 7061834eec16 3f1b26bd27f8
+blk 8 81aeb0b4dc85 2daec1a76296 8920b94ebb03 b3201d2ccd3f 77c0c30278fa 6abf368d3def 7061834eec16 3f1b26bd27f8
 blk 16 0df243393155 958a47da2c46 77697cc8eb21
 err| <panic>
 tree 4 f7d1cea41fd56ff6
@@ -2380,9 +2380,9 @@ tree 4 f7d1cea41fd56ff6
 == fault gen tests/fail/gtraits_inherent_const_move.kl | analysis:8
 status 0
 ran-to-end 1
-msgs 301 5abb6687f8b49707
+msgs 301 7153da165612de54
 blk 0 8ab71c0e3299 2cd905fe9655 f1e8517a5906 9a38fbb47831 d09ba7bc9659 17d34e863061 f34114968c89 6ef9dc9dec48
-blk 8 81aeb0b4dc85 2daec1a76296 8920b94ebb03 b3201d2ccd3f 00c4f18f5821 6abf368d3def cc0070b37ea1 1a48e12755d5
+blk 8 81aeb0b4dc85 2daec1a76296 8920b94ebb03 b3201d2ccd3f 77c0c30278fa 6abf368d3def cc0070b37ea1 1a48e12755d5
 blk 16 0df243393155 958a47da2c46 77697cc8eb21
 err| <panic>
 tree 4 f7d1cea41fd56ff6
@@ -2390,9 +2390,9 @@ tree 4 f7d1cea41fd56ff6
 == fault gen tests/fail/gtraits_inherent_const_move.kl | analysis:8,analysis:9
 status 0
 ran-to-end 1
-msgs 301 3fbb0e9440d16445
+msgs 301 8ffbf2eb1256b83b
 blk 0 8ab71c0e3299 2cd905fe9655 f1e8517a5906 9a38fbb47831 d09ba7bc9659 17d34e863061 f34114968c89 6ef9dc9dec48
-blk 8 81aeb0b4dc85 2daec1a76296 8920b94ebb03 b3201d2ccd3f 00c4f18f5821 6abf368d3def cc0070b37ea1 1a48e12755d5
+blk 8 81aeb0b4dc85 2daec1a76296 8920b94ebb03 b3201d2ccd3f 77c0c30278fa 6abf368d3def cc0070b37ea1 1a48e12755d5
 blk 16 47723f77ee63 958a47da2c46 77697cc8eb21
 err| <panic>
 err| <panic>
@@ -2401,9 +2401,9 @@ tree 4 f7d1cea41fd56ff6
 == fault gen tests/fail/gtraits_inherent_const_move.kl | analysis:8,probe:12
 status 0
 ran-to-end 1
-msgs 301 5d92c6b57f98f5c4
+msgs 301 62dcd2b85060f1cc
 blk 0 8ab71c0e3299 2cd905fe9655 f1e8517a5906 9a38fbb47831 d09ba7bc9659 17d34e863061 f34114968c89 6ef9dc9dec48
-blk 8 81aeb0b4dc85 2daec1a76296 8920b94ebb03 b3201d2ccd3f 00c4f18f5821 6abf368d3def cc0070b37ea1 1a48e12755d5
+blk 8 81aeb0b4dc85 2daec1a76296 8920b94ebb03 b3201d2ccd3f 77c0c30278fa 6abf368d3def cc0070b37ea1 1a48e12755d5
 blk 16 0df243393155 9c52db1ac174 77697cc8eb21
 err| <panic>
 err| <panic>
@@ -2412,9 +2412,9 @@ tree 4 f7d1cea41fd56ff6
 == fault gen tests/fail/gtraits_inherent_const_move.kl | analysis:8,request:textDocument/completion:19
 status 0
 ran-to-end 1
-msgs 301 e6ad34f18039a9b0
+msgs 301 670646758a84e08a
 blk 0 8ab71c0e3299 2cd905fe9655 f1e8517a5906 9a38fbb47831 d09ba7bc9659 17d34e863061 f34114968c89 6ef9dc9dec48
-blk 8 81aeb0b4dc85 2daec1a76296 8920b94ebb03 b3201d2ccd3f 00c4f18f5821 6abf368d3def cc0070b37ea1 1a48e12755d5
+blk 8 81aeb0b4dc85 2daec1a76296 8920b94ebb03 b3201d2ccd3f 77c0c30278fa 6abf368d3def cc0070b37ea1 1a48e12755d5
 blk 16 0df243393155 e4c81aeb471a 77697cc8eb21
 err| <panic>
 err| <panic>
@@ -2423,9 +2423,9 @@ tree 4 f7d1cea41fd56ff6
 == fault gen tests/fail/gtraits_inherent_const_move.kl | analysis:8,request:textDocument/signatureHelp:18
 status 0
 ran-to-end 1
-msgs 301 c28341d754ba4cca
+msgs 301 91e053810bbfe288
 blk 0 8ab71c0e3299 2cd905fe9655 f1e8517a5906 9a38fbb47831 d09ba7bc9659 17d34e863061 f34114968c89 6ef9dc9dec48
-blk 8 81aeb0b4dc85 2daec1a76296 8920b94ebb03 b3201d2ccd3f 00c4f18f5821 6abf368d3def cc0070b37ea1 bf5a2dfb2fcb
+blk 8 81aeb0b4dc85 2daec1a76296 8920b94ebb03 b3201d2ccd3f 77c0c30278fa 6abf368d3def cc0070b37ea1 bf5a2dfb2fcb
 blk 16 0df243393155 958a47da2c46 77697cc8eb21
 err| <panic>
 err| <panic>
@@ -2449,18 +2449,18 @@ same-as base
 == fault gen tests/fail/gtraits_inherent_const_move.kl | base
 status 0
 ran-to-end 1
-msgs 301 0dede437b2edaab6
+msgs 301 c0a5830be4b31131
 blk 0 8ab71c0e3299 2cd905fe9655 f1e8517a5906 9a38fbb47831 d09ba7bc9659 17d34e863061 f34114968c89 6ef9dc9dec48
-blk 8 81aeb0b4dc85 2daec1a76296 8920b94ebb03 b3201d2ccd3f 00c4f18f5821 6abf368d3def cc0070b37ea1 67ed8fb8c0e1
+blk 8 81aeb0b4dc85 2daec1a76296 8920b94ebb03 b3201d2ccd3f 77c0c30278fa 6abf368d3def cc0070b37ea1 67ed8fb8c0e1
 blk 16 0df243393155 958a47da2c46 77697cc8eb21
 tree 4 f7d1cea41fd56ff6
 
 == fault gen tests/fail/gtraits_inherent_const_move.kl | probe:1
 status 0
 ran-to-end 1
-msgs 301 9b0de611f610176d
+msgs 301 8cd8170420e06d2b
 blk 0 8ab71c0e3299 2cd905fe9655 f1e8517a5906 9a38fbb47831 d09ba7bc9659 17d34e863061 f34114968c89 c70932b667c3
-blk 8 81aeb0b4dc85 2daec1a76296 8920b94ebb03 b3201d2ccd3f 00c4f18f5821 6abf368d3def cc0070b37ea1 67ed8fb8c0e1
+blk 8 81aeb0b4dc85 2daec1a76296 8920b94ebb03 b3201d2ccd3f 77c0c30278fa 6abf368d3def cc0070b37ea1 67ed8fb8c0e1
 blk 16 0df243393155 958a47da2c46 77697cc8eb21
 err| <panic>
 tree 4 f7d1cea41fd56ff6
@@ -2468,9 +2468,9 @@ tree 4 f7d1cea41fd56ff6
 == fault gen tests/fail/gtraits_inherent_const_move.kl | probe:12
 status 0
 ran-to-end 1
-msgs 301 d50d6151a63aee9c
+msgs 301 d0e185a66c0a01d5
 blk 0 8ab71c0e3299 2cd905fe9655 f1e8517a5906 9a38fbb47831 d09ba7bc9659 17d34e863061 f34114968c89 6ef9dc9dec48
-blk 8 81aeb0b4dc85 2daec1a76296 8920b94ebb03 b3201d2ccd3f 00c4f18f5821 6abf368d3def cc0070b37ea1 67ed8fb8c0e1
+blk 8 81aeb0b4dc85 2daec1a76296 8920b94ebb03 b3201d2ccd3f 77c0c30278fa 6abf368d3def cc0070b37ea1 67ed8fb8c0e1
 blk 16 0df243393155 9c52db1ac174 77697cc8eb21
 err| <panic>
 tree 4 f7d1cea41fd56ff6
@@ -2478,9 +2478,9 @@ tree 4 f7d1cea41fd56ff6
 == fault gen tests/fail/gtraits_inherent_const_move.kl | probe:6
 status 0
 ran-to-end 1
-msgs 301 4ace422b663eb37e
+msgs 301 54c0f6b2563c020f
 blk 0 8ab71c0e3299 2cd905fe9655 f1e8517a5906 9a38fbb47831 d09ba7bc9659 17d34e863061 f34114968c89 6ef9dc9dec48
-blk 8 81aeb0b4dc85 2daec1a76296 b43e80a4ef9e b3201d2ccd3f 00c4f18f5821 6abf368d3def cc0070b37ea1 67ed8fb8c0e1
+blk 8 81aeb0b4dc85 2daec1a76296 b43e80a4ef9e b3201d2ccd3f 77c0c30278fa 6abf368d3def cc0070b37ea1 67ed8fb8c0e1
 blk 16 0df243393155 958a47da2c46 77697cc8eb21
 err| <panic>
 tree 4 f7d1cea41fd56ff6
@@ -2488,9 +2488,9 @@ tree 4 f7d1cea41fd56ff6
 == fault gen tests/fail/gtraits_inherent_const_move.kl | probe:6,probe:7
 status 0
 ran-to-end 1
-msgs 301 42e01bbea9fd3239
+msgs 301 c43561364e3b7f8b
 blk 0 8ab71c0e3299 2cd905fe9655 f1e8517a5906 9a38fbb47831 d09ba7bc9659 17d34e863061 f34114968c89 6ef9dc9dec48
-blk 8 81aeb0b4dc85 2daec1a76296 f2726f11df0a b3201d2ccd3f 00c4f18f5821 6abf368d3def cc0070b37ea1 67ed8fb8c0e1
+blk 8 81aeb0b4dc85 2daec1a76296 f2726f11df0a b3201d2ccd3f 77c0c30278fa 6abf368d3def cc0070b37ea1 67ed8fb8c0e1
 blk 16 0df243393155 958a47da2c46 77697cc8eb21
 err| <panic>
 err| <panic>
@@ -2505,9 +2505,9 @@ same-as base
 == fault gen tests/fail/gtraits_inherent_const_move.kl | request:textDocument/completion
 status 0
 ran-to-end 1
-msgs 301 99b20d202ec46f16
+msgs 301 28aa359bb5acf5c4
 blk 0 48a472775bae 2cd905fe9655 f1e8517a5906 9a38fbb47831 d09ba7bc9659 17d34e863061 f34114968c89 6ef9dc9dec48
-blk 8 81aeb0b4dc85 2daec1a76296 8920b94ebb03 b3201d2ccd3f 00c4f18f5821 6abf368d3def cc0070b37ea1 67ed8fb8c0e1
+blk 8 81aeb0b4dc85 2daec1a76296 8920b94ebb03 b3201d2ccd3f 77c0c30278fa 6abf368d3def cc0070b37ea1 67ed8fb8c0e1
 blk 16 0df243393155 958a47da2c46 77697cc8eb21
 err| <panic>
 tree 4 f7d1cea41fd56ff6
@@ -2515,9 +2515,9 @@ tree 4 f7d1cea41fd56ff6
 == fault gen tests/fail/gtraits_inherent_const_move.kl | request:textDocument/completion:10
 status 0
 ran-to-end 1
-msgs 301 10d8d3a86f72f761
+msgs 301 509b936932b423dc
 blk 0 8ab71c0e3299 2cd905fe9655 f1e8517a5906 9a38fbb47831 d09ba7bc9659 17d34e863061 f34114968c89 6ef9dc9dec48
-blk 8 81aeb0b4dc85 2298b76e9c54 8920b94ebb03 b3201d2ccd3f 00c4f18f5821 6abf368d3def cc0070b37ea1 67ed8fb8c0e1
+blk 8 81aeb0b4dc85 2298b76e9c54 8920b94ebb03 b3201d2ccd3f 77c0c30278fa 6abf368d3def cc0070b37ea1 67ed8fb8c0e1
 blk 16 0df243393155 958a47da2c46 77697cc8eb21
 err| <panic>
 tree 4 f7d1cea41fd56ff6
@@ -2525,9 +2525,9 @@ tree 4 f7d1cea41fd56ff6
 == fault gen tests/fail/gtraits_inherent_const_move.kl | request:textDocument/completion:19
 status 0
 ran-to-end 1
-msgs 301 d9ddf924648f6ac5
+msgs 301 d98a99e9ac9aa98e
 blk 0 8ab71c0e3299 2cd905fe9655 f1e8517a5906 9a38fbb47831 d09ba7bc9659 17d34e863061 f34114968c89 6ef9dc9dec48
-blk 8 81aeb0b4dc85 2daec1a76296 8920b94ebb03 b3201d2ccd3f 00c4f18f5821 6abf368d3def cc0070b37ea1 67ed8fb8c0e1
+blk 8 81aeb0b4dc85 2daec1a76296 8920b94ebb03 b3201d2ccd3f 77c0c30278fa 6abf368d3def cc0070b37ea1 67ed8fb8c0e1
 blk 16 0df243393155 e4c81aeb471a 77697cc8eb21
 err| <panic>
 tree 4 f7d1cea41fd56ff6
@@ -2535,9 +2535,9 @@ tree 4 f7d1cea41fd56ff6
 == fault gen tests/fail/gtraits_inherent_const_move.kl | request:textDocument/documentSymbol
 status 0
 ran-to-end 1
-msgs 301 144edfdba59f833c
+msgs 301 fa4aac33c2d09d98
 blk 0 8ab71c0e3299 2cd905fe9655 f1e8517a5906 9a38fbb47831 d09ba7bc9659 17d34e863061 f34114968c89 6ef9dc9dec48
-blk 8 81aeb0b4dc85 2daec1a76296 8920b94ebb03 d995c8f24edf 00c4f18f5821 6abf368d3def cc0070b37ea1 67ed8fb8c0e1
+blk 8 81aeb0b4dc85 2daec1a76296 8920b94ebb03 d995c8f24edf 77c0c30278fa 6abf368d3def cc0070b37ea1 67ed8fb8c0e1
 blk 16 0df243393155 958a47da2c46 77697cc8eb21
 err| <panic>
 tree 4 f7d1cea41fd56ff6
@@ -2545,9 +2545,9 @@ tree 4 f7d1cea41fd56ff6
 == fault gen tests/fail/gtraits_inherent_const_move.kl | request:textDocument/hover
 status 0
 ran-to-end 1
-msgs 301 d1455fe1c870de48
+msgs 301 4c2a338fb0ff5fa4
 blk 0 e899c02a49ee 2cd905fe9655 f1e8517a5906 9a38fbb47831 d09ba7bc9659 17d34e863061 f34114968c89 6ef9dc9dec48
-blk 8 81aeb0b4dc85 2daec1a76296 8920b94ebb03 b3201d2ccd3f 00c4f18f5821 6abf368d3def cc0070b37ea1 67ed8fb8c0e1
+blk 8 81aeb0b4dc85 2daec1a76296 8920b94ebb03 b3201d2ccd3f 77c0c30278fa 6abf368d3def cc0070b37ea1 67ed8fb8c0e1
 blk 16 0df243393155 958a47da2c46 77697cc8eb21
 err| <panic>
 tree 4 f7d1cea41fd56ff6
@@ -2555,9 +2555,9 @@ tree 4 f7d1cea41fd56ff6
 == fault gen tests/fail/gtraits_inherent_const_move.kl | request:textDocument/references:2
 status 0
 ran-to-end 1
-msgs 301 5066358a4a642b5d
+msgs 301 d75cf276a524f675
 blk 0 8ab71c0e3299 e070a32adcf0 f1e8517a5906 9a38fbb47831 d09ba7bc9659 17d34e863061 f34114968c89 6ef9dc9dec48
-blk 8 81aeb0b4dc85 2daec1a76296 8920b94ebb03 b3201d2ccd3f 00c4f18f5821 6abf368d3def cc0070b37ea1 67ed8fb8c0e1
+blk 8 81aeb0b4dc85 2daec1a76296 8920b94ebb03 b3201d2ccd3f 77c0c30278fa 6abf368d3def cc0070b37ea1 67ed8fb8c0e1
 blk 16 0df243393155 958a47da2c46 77697cc8eb21
 err| <panic>
 tree 4 f7d1cea41fd56ff6
@@ -2565,9 +2565,9 @@ tree 4 f7d1cea41fd56ff6
 == fault gen tests/fail/gtraits_inherent_const_move.kl | request:textDocument/rename
 status 0
 ran-to-end 1
-msgs 301 7b8471b66b519a47
+msgs 301 06e54c2faf8afe2c
 blk 0 8ab71c0e3299 2cd905fe9655 f1e8517a5906 9a38fbb47831 d09ba7bc9659 17d34e863061 f34114968c89 6ef9dc9dec48
-blk 8 81aeb0b4dc85 2daec1a76296 4d11ba08ff8e b3201d2ccd3f 00c4f18f5821 6abf368d3def cc0070b37ea1 67ed8fb8c0e1
+blk 8 81aeb0b4dc85 2daec1a76296 4d11ba08ff8e b3201d2ccd3f 77c0c30278fa 6abf368d3def cc0070b37ea1 67ed8fb8c0e1
 blk 16 0df243393155 958a47da2c46 77697cc8eb21
 err| <panic>
 tree 4 f7d1cea41fd56ff6
@@ -2575,9 +2575,9 @@ tree 4 f7d1cea41fd56ff6
 == fault gen tests/fail/gtraits_inherent_const_move.kl | request:textDocument/signatureHelp:18
 status 0
 ran-to-end 1
-msgs 301 04837363217d3a95
+msgs 301 88c4d4a09899d2fa
 blk 0 8ab71c0e3299 2cd905fe9655 f1e8517a5906 9a38fbb47831 d09ba7bc9659 17d34e863061 f34114968c89 6ef9dc9dec48
-blk 8 81aeb0b4dc85 2daec1a76296 8920b94ebb03 b3201d2ccd3f 00c4f18f5821 6abf368d3def cc0070b37ea1 c33d8a97dbec
+blk 8 81aeb0b4dc85 2daec1a76296 8920b94ebb03 b3201d2ccd3f 77c0c30278fa 6abf368d3def cc0070b37ea1 c33d8a97dbec
 blk 16 0df243393155 958a47da2c46 77697cc8eb21
 err| <panic>
 tree 4 f7d1cea41fd56ff6
@@ -2585,9 +2585,9 @@ tree 4 f7d1cea41fd56ff6
 == fault gen tests/fail/gtraits_inherent_const_move.kl | request:textDocument/signatureHelp:9
 status 0
 ran-to-end 1
-msgs 301 897d6dd7d09a211b
+msgs 301 3be19bbbe2b3baad
 blk 0 8ab71c0e3299 2cd905fe9655 f1e8517a5906 9a38fbb47831 d09ba7bc9659 17d34e863061 f34114968c89 6ef9dc9dec48
-blk 8 81aeb0b4dc85 7081bdfafac3 8920b94ebb03 b3201d2ccd3f 00c4f18f5821 6abf368d3def cc0070b37ea1 67ed8fb8c0e1
+blk 8 81aeb0b4dc85 7081bdfafac3 8920b94ebb03 b3201d2ccd3f 77c0c30278fa 6abf368d3def cc0070b37ea1 67ed8fb8c0e1
 blk 16 0df243393155 958a47da2c46 77697cc8eb21
 err| <panic>
 tree 4 f7d1cea41fd56ff6
@@ -2595,9 +2595,9 @@ tree 4 f7d1cea41fd56ff6
 == fault gen tests/fail/gtraits_inherent_const_move.kl | write:textDocument/completion:10
 status 0
 ran-to-end 1
-msgs 301 10d8d3a86f72f761
+msgs 301 509b936932b423dc
 blk 0 8ab71c0e3299 2cd905fe9655 f1e8517a5906 9a38fbb47831 d09ba7bc9659 17d34e863061 f34114968c89 6ef9dc9dec48
-blk 8 81aeb0b4dc85 2298b76e9c54 8920b94ebb03 b3201d2ccd3f 00c4f18f5821 6abf368d3def cc0070b37ea1 67ed8fb8c0e1
+blk 8 81aeb0b4dc85 2298b76e9c54 8920b94ebb03 b3201d2ccd3f 77c0c30278fa 6abf368d3def cc0070b37ea1 67ed8fb8c0e1
 blk 16 0df243393155 958a47da2c46 77697cc8eb21
 err| <panic>
 tree 4 f7d1cea41fd56ff6
@@ -2605,9 +2605,9 @@ tree 4 f7d1cea41fd56ff6
 == fault gen tests/fail/gtraits_inherent_const_move.kl | write:textDocument/completion:19
 status 0
 ran-to-end 1
-msgs 301 d9ddf924648f6ac5
+msgs 301 d98a99e9ac9aa98e
 blk 0 8ab71c0e3299 2cd905fe9655 f1e8517a5906 9a38fbb47831 d09ba7bc9659 17d34e863061 f34114968c89 6ef9dc9dec48
-blk 8 81aeb0b4dc85 2daec1a76296 8920b94ebb03 b3201d2ccd3f 00c4f18f5821 6abf368d3def cc0070b37ea1 67ed8fb8c0e1
+blk 8 81aeb0b4dc85 2daec1a76296 8920b94ebb03 b3201d2ccd3f 77c0c30278fa 6abf368d3def cc0070b37ea1 67ed8fb8c0e1
 blk 16 0df243393155 e4c81aeb471a 77697cc8eb21
 err| <panic>
 tree 4 f7d1cea41fd56ff6
@@ -2615,9 +2615,9 @@ tree 4 f7d1cea41fd56ff6
 == fault gen tests/fail/gtraits_inherent_const_move.kl | write:textDocument/completion:2
 status 0
 ran-to-end 1
-msgs 301 2edf97687ed47878
+msgs 301 0defcfc19c5c44d1
 blk 0 8ab71c0e3299 454de22166a3 f1e8517a5906 9a38fbb47831 d09ba7bc9659 17d34e863061 f34114968c89 6ef9dc9dec48
-blk 8 81aeb0b4dc85 2daec1a76296 8920b94ebb03 b3201d2ccd3f 00c4f18f5821 6abf368d3def cc0070b37ea1 67ed8fb8c0e1
+blk 8 81aeb0b4dc85 2daec1a76296 8920b94ebb03 b3201d2ccd3f 77c0c30278fa 6abf368d3def cc0070b37ea1 67ed8fb8c0e1
 blk 16 0df243393155 958a47da2c46 77697cc8eb21
 err| <panic>
 tree 4 f7d1cea41fd56ff6
@@ -2625,9 +2625,9 @@ tree 4 f7d1cea41fd56ff6
 == fault gen tests/fail/gtraits_inherent_const_move.kl | write:textDocument/semanticTokens/full
 status 0
 ran-to-end 1
-msgs 301 af698036a1ca0679
+msgs 301 fcf2a1d83a0d0650
 blk 0 8ab71c0e3299 2cd905fe9655 f1e8517a5906 9a38fbb47831 d09ba7bc9659 17d34e863061 f34114968c89 6ef9dc9dec48
-blk 8 81aeb0b4dc85 2daec1a76296 8920b94ebb03 a63c45717fba 00c4f18f5821 6abf368d3def cc0070b37ea1 67ed8fb8c0e1
+blk 8 81aeb0b4dc85 2daec1a76296 8920b94ebb03 a63c45717fba 77c0c30278fa 6abf368d3def cc0070b37ea1 67ed8fb8c0e1
 blk 16 0df243393155 958a47da2c46 77697cc8eb21
 err| <panic>
 tree 4 f7d1cea41fd56ff6
@@ -2635,9 +2635,9 @@ tree 4 f7d1cea41fd56ff6
 == fault gen tests/fail/gtraits_inherent_const_move.kl | write:textDocument/signatureHelp:18
 status 0
 ran-to-end 1
-msgs 301 04837363217d3a95
+msgs 301 88c4d4a09899d2fa
 blk 0 8ab71c0e3299 2cd905fe9655 f1e8517a5906 9a38fbb47831 d09ba7bc9659 17d34e863061 f34114968c89 6ef9dc9dec48
-blk 8 81aeb0b4dc85 2daec1a76296 8920b94ebb03 b3201d2ccd3f 00c4f18f5821 6abf368d3def cc0070b37ea1 c33d8a97dbec
+blk 8 81aeb0b4dc85 2daec1a76296 8920b94ebb03 b3201d2ccd3f 77c0c30278fa 6abf368d3def cc0070b37ea1 c33d8a97dbec
 blk 16 0df243393155 958a47da2c46 77697cc8eb21
 err| <panic>
 tree 4 f7d1cea41fd56ff6
@@ -2645,9 +2645,9 @@ tree 4 f7d1cea41fd56ff6
 == fault gen tests/fail/gtraits_inherent_const_move.kl | write:textDocument/signatureHelp:9
 status 0
 ran-to-end 1
-msgs 301 897d6dd7d09a211b
+msgs 301 3be19bbbe2b3baad
 blk 0 8ab71c0e3299 2cd905fe9655 f1e8517a5906 9a38fbb47831 d09ba7bc9659 17d34e863061 f34114968c89 6ef9dc9dec48
-blk 8 81aeb0b4dc85 7081bdfafac3 8920b94ebb03 b3201d2ccd3f 00c4f18f5821 6abf368d3def cc0070b37ea1 67ed8fb8c0e1
+blk 8 81aeb0b4dc85 7081bdfafac3 8920b94ebb03 b3201d2ccd3f 77c0c30278fa 6abf368d3def cc0070b37ea1 67ed8fb8c0e1
 blk 16 0df243393155 958a47da2c46 77697cc8eb21
 err| <panic>
 tree 4 f7d1cea41fd56ff6
@@ -3690,10 +3690,10 @@ tree 0 e3b0c44298fc1c14
 == fault gen tests/fail/vareview_core_pf2.kl | analysis:1
 status 0
 ran-to-end 1
-msgs 387 046a9a3da7f1bdc9
+msgs 387 aa52b6e3d6bbe780
 blk 0 56c5bcdfb2c7 2b432bbfa275 70a110048cae e0df9b4c5e5d 23eb37b0f9c6 f01e764a7075 7d7f8adec6fb ee8ea6aa2fff
 blk 8 f224be6b08e0 d5631583624b 0827a644a7ee 9daa95174252 f676c1e834e6 0217124fe641 bb30c03d915b 71fe15dff92a
-blk 16 2f09f2a761cc 575c57fb63ee cb9e083910a7 0583e3463f93 5f054af6e021 227146b94720 eeb6549cbd1e 8089a5fee5e9
+blk 16 2f09f2a761cc 575c57fb63ee cb9e083910a7 72b76c8352e7 5f054af6e021 227146b94720 eeb6549cbd1e 8089a5fee5e9
 blk 24 9393352a8256
 err| <panic>
 tree 0 e3b0c44298fc1c14
@@ -3701,10 +3701,10 @@ tree 0 e3b0c44298fc1c14
 == fault gen tests/fail/vareview_core_pf2.kl | analysis:1,analysis:16
 status 0
 ran-to-end 1
-msgs 387 4a86a60fe8023f8d
+msgs 387 0ee0299bbe296ccc
 blk 0 56c5bcdfb2c7 2b432bbfa275 70a110048cae e0df9b4c5e5d 23eb37b0f9c6 f01e764a7075 7d7f8adec6fb ee8ea6aa2fff
 blk 8 f224be6b08e0 d5631583624b 0827a644a7ee 9daa95174252 f676c1e834e6 0217124fe641 bb30c03d915b 71fe15dff92a
-blk 16 2f09f2a761cc 575c57fb63ee cb9e083910a7 0583e3463f93 5f054af6e021 227146b94720 eeb6549cbd1e 81504c03bd2d
+blk 16 2f09f2a761cc 575c57fb63ee cb9e083910a7 72b76c8352e7 5f054af6e021 227146b94720 eeb6549cbd1e 81504c03bd2d
 blk 24 9393352a8256
 err| <panic>
 err| <panic>
@@ -3713,10 +3713,10 @@ tree 0 e3b0c44298fc1c14
 == fault gen tests/fail/vareview_core_pf2.kl | analysis:1,analysis:2
 status 0
 ran-to-end 1
-msgs 387 1be21cbd4e35336a
+msgs 387 b0538dba608a8752
 blk 0 56c5bcdfb2c7 2b432bbfa275 70a110048cae e0df9b4c5e5d 23eb37b0f9c6 f01e764a7075 7d7f8adec6fb ee8ea6aa2fff
 blk 8 f224be6b08e0 d5631583624b 0827a644a7ee 9daa95174252 f676c1e834e6 0217124fe641 bb30c03d915b 71fe15dff92a
-blk 16 2f09f2a761cc 4b24e34112a5 eec4ba30ff6a 0583e3463f93 5f054af6e021 227146b94720 eeb6549cbd1e 8089a5fee5e9
+blk 16 2f09f2a761cc 4b24e34112a5 eec4ba30ff6a 72b76c8352e7 5f054af6e021 227146b94720 eeb6549cbd1e 8089a5fee5e9
 blk 24 9393352a8256
 err| <panic>
 err| <panic>
@@ -3725,10 +3725,10 @@ tree 0 e3b0c44298fc1c14
 == fault gen tests/fail/vareview_core_pf2.kl | analysis:12
 status 0
 ran-to-end 1
-msgs 387 90454e1dc20d26f1
+msgs 387 6f90b3106390e027
 blk 0 4722bda397a5 3bef0138000d beeac20f3cb1 caf101f9bc85 1c0e532ae073 4b734e345b4e 219e0cbf3088 df013a27cd24
 blk 8 0b874c98bc24 396672f64075 8d67730f71b3 cc117f11aba9 bf5041dea68a 3a6533d53c97 27f15268c16e 71fe15dff92a
-blk 16 cf7bf7b09ef1 033983c3d103 cb9e083910a7 0583e3463f93 5f054af6e021 227146b94720 e88adf3a848a 8089a5fee5e9
+blk 16 cf7bf7b09ef1 033983c3d103 cb9e083910a7 72b76c8352e7 5f054af6e021 227146b94720 e88adf3a848a 8089a5fee5e9
 blk 24 9393352a8256
 err| <panic>
 tree 4 f7d1cea41fd56ff6
@@ -3736,10 +3736,10 @@ tree 4 f7d1cea41fd56ff6
 == fault gen tests/fail/vareview_core_pf2.kl | analysis:16
 status 0
 ran-to-end 1
-msgs 387 f19c34b9de8fb8e8
+msgs 387 98ca060b2c32e8b8
 blk 0 4722bda397a5 3bef0138000d beeac20f3cb1 caf101f9bc85 1c0e532ae073 4b734e345b4e 219e0cbf3088 df013a27cd24
 blk 8 0b874c98bc24 396672f64075 8d67730f71b3 cc117f11aba9 bf5041dea68a 3a6533d53c97 27f15268c16e 71fe15dff92a
-blk 16 cf7bf7b09ef1 033983c3d103 cb9e083910a7 0583e3463f93 5f054af6e021 227146b94720 eeb6549cbd1e 81504c03bd2d
+blk 16 cf7bf7b09ef1 033983c3d103 cb9e083910a7 72b76c8352e7 5f054af6e021 227146b94720 eeb6549cbd1e 81504c03bd2d
 blk 24 9393352a8256
 err| <panic>
 tree 4 f7d1cea41fd56ff6
@@ -3747,10 +3747,10 @@ tree 4 f7d1cea41fd56ff6
 == fault gen tests/fail/vareview_core_pf2.kl | analysis:2
 status 0
 ran-to-end 1
-msgs 387 41f28e718c01faae
+msgs 387 e5ffd2e53ad069fe
 blk 0 4722bda397a5 3bef0138000d beeac20f3cb1 caf101f9bc85 1c0e532ae073 4b734e345b4e 219e0cbf3088 df013a27cd24
 blk 8 0b874c98bc24 396672f64075 8d67730f71b3 cc117f11aba9 bf5041dea68a 3a6533d53c97 27f15268c16e 71fe15dff92a
-blk 16 cf7bf7b09ef1 b697000200d6 eec4ba30ff6a 0583e3463f93 5f054af6e021 227146b94720 eeb6549cbd1e 8089a5fee5e9
+blk 16 cf7bf7b09ef1 b697000200d6 eec4ba30ff6a 72b76c8352e7 5f054af6e021 227146b94720 eeb6549cbd1e 8089a5fee5e9
 blk 24 9393352a8256
 err| <panic>
 tree 4 f7d1cea41fd56ff6
@@ -3758,10 +3758,10 @@ tree 4 f7d1cea41fd56ff6
 == fault gen tests/fail/vareview_core_pf2.kl | analysis:3,request:textDocument/hover:2
 status 0
 ran-to-end 1
-msgs 387 3327bee919ad2480
+msgs 387 4233ffe9e64825b2
 blk 0 4722bda397a5 41600f7a590e beeac20f3cb1 caf101f9bc85 1c0e532ae073 4b734e345b4e 219e0cbf3088 df013a27cd24
 blk 8 0b874c98bc24 396672f64075 8d67730f71b3 cc117f11aba9 bf5041dea68a 3a6533d53c97 27f15268c16e 71fe15dff92a
-blk 16 cf7bf7b09ef1 033983c3d103 b5a04055a9e3 0583e3463f93 5f054af6e021 227146b94720 eeb6549cbd1e 8089a5fee5e9
+blk 16 cf7bf7b09ef1 033983c3d103 b5a04055a9e3 72b76c8352e7 5f054af6e021 227146b94720 eeb6549cbd1e 8089a5fee5e9
 blk 24 9393352a8256
 err| <panic>
 err| <panic>
@@ -3781,10 +3781,10 @@ tree 4 f7d1cea41fd56ff6
 == fault gen tests/fail/vareview_core_pf2.kl | analysis:8
 status 0
 ran-to-end 1
-msgs 387 59845c2e8d2bb6fa
+msgs 387 898993fbbe0347b6
 blk 0 4722bda397a5 3bef0138000d beeac20f3cb1 caf101f9bc85 1c0e532ae073 4b734e345b4e 219e0cbf3088 df013a27cd24
 blk 8 0b874c98bc24 396672f64075 8d67730f71b3 cc117f11aba9 bf5041dea68a 3a6533d53c97 27f15268c16e 71fe15dff92a
-blk 16 cf7bf7b09ef1 033983c3d103 cb9e083910a7 0583e3463f93 5f054af6e021 80f597d87b89 eeb6549cbd1e 8089a5fee5e9
+blk 16 cf7bf7b09ef1 033983c3d103 cb9e083910a7 72b76c8352e7 5f054af6e021 80f597d87b89 eeb6549cbd1e 8089a5fee5e9
 blk 24 9393352a8256
 err| <panic>
 tree 4 f7d1cea41fd56ff6
@@ -3792,10 +3792,10 @@ tree 4 f7d1cea41fd56ff6
 == fault gen tests/fail/vareview_core_pf2.kl | analysis:8,analysis:9
 status 0
 ran-to-end 1
-msgs 387 70d92142fcaae344
+msgs 387 64fe8ee7d6e50121
 blk 0 4722bda397a5 3bef0138000d beeac20f3cb1 caf101f9bc85 1c0e532ae073 4b734e345b4e 219e0cbf3088 df013a27cd24
 blk 8 0b874c98bc24 396672f64075 8d67730f71b3 cc117f11aba9 bf5041dea68a 3a6533d53c97 27f15268c16e 71fe15dff92a
-blk 16 cf7bf7b09ef1 033983c3d103 cb9e083910a7 0583e3463f93 5f054af6e021 aabe346b8d92 eeb6549cbd1e 8089a5fee5e9
+blk 16 cf7bf7b09ef1 033983c3d103 cb9e083910a7 72b76c8352e7 5f054af6e021 aabe346b8d92 eeb6549cbd1e 8089a5fee5e9
 blk 24 9393352a8256
 err| <panic>
 err| <panic>
@@ -3804,10 +3804,10 @@ tree 4 f7d1cea41fd56ff6
 == fault gen tests/fail/vareview_core_pf2.kl | analysis:8,probe:16
 status 0
 ran-to-end 1
-msgs 387 5e18d55b8b340a27
+msgs 387 b31c60d9a61f7f88
 blk 0 4722bda397a5 3bef0138000d beeac20f3cb1 caf101f9bc85 1c0e532ae073 4b734e345b4e 219e0cbf3088 df013a27cd24
 blk 8 0b874c98bc24 396672f64075 8d67730f71b3 cc117f11aba9 bf5041dea68a 3a6533d53c97 27f15268c16e 71fe15dff92a
-blk 16 cf7bf7b09ef1 033983c3d103 cb9e083910a7 0583e3463f93 5f054af6e021 80f597d87b89 593850f26828 8089a5fee5e9
+blk 16 cf7bf7b09ef1 033983c3d103 cb9e083910a7 72b76c8352e7 5f054af6e021 80f597d87b89 593850f26828 8089a5fee5e9
 blk 24 9393352a8256
 err| <panic>
 err| <panic>
@@ -3816,10 +3816,10 @@ tree 4 f7d1cea41fd56ff6
 == fault gen tests/fail/vareview_core_pf2.kl | analysis:8,request:textDocument/completion:23
 status 0
 ran-to-end 1
-msgs 387 325f3ea0ad3c7691
+msgs 387 dc14916ff075f1f0
 blk 0 4722bda397a5 3bef0138000d beeac20f3cb1 caf101f9bc85 1c0e532ae073 4b734e345b4e 219e0cbf3088 df013a27cd24
 blk 8 0b874c98bc24 396672f64075 8d67730f71b3 cc117f11aba9 bf5041dea68a 3a6533d53c97 27f15268c16e 71fe15dff92a
-blk 16 cf7bf7b09ef1 033983c3d103 cb9e083910a7 0583e3463f93 5f054af6e021 80f597d87b89 b312fd63fa27 8089a5fee5e9
+blk 16 cf7bf7b09ef1 033983c3d103 cb9e083910a7 72b76c8352e7 5f054af6e021 80f597d87b89 b312fd63fa27 8089a5fee5e9
 blk 24 9393352a8256
 err| <panic>
 err| <panic>
@@ -3828,10 +3828,10 @@ tree 4 f7d1cea41fd56ff6
 == fault gen tests/fail/vareview_core_pf2.kl | analysis:8,request:textDocument/hover:24
 status 0
 ran-to-end 1
-msgs 387 df44edd06c4ab831
+msgs 387 e34a7962984d7cef
 blk 0 4722bda397a5 3bef0138000d beeac20f3cb1 caf101f9bc85 1c0e532ae073 4b734e345b4e 219e0cbf3088 df013a27cd24
 blk 8 0b874c98bc24 396672f64075 8d67730f71b3 cc117f11aba9 bf5041dea68a 3a6533d53c97 27f15268c16e 71fe15dff92a
-blk 16 cf7bf7b09ef1 033983c3d103 cb9e083910a7 0583e3463f93 5f054af6e021 80f597d87b89 eeb6549cbd1e b845b27cc0a7
+blk 16 cf7bf7b09ef1 033983c3d103 cb9e083910a7 72b76c8352e7 5f054af6e021 80f597d87b89 eeb6549cbd1e b845b27cc0a7
 blk 24 9393352a8256
 err| <panic>
 err| <panic>
@@ -3855,20 +3855,20 @@ same-as base
 == fault gen tests/fail/vareview_core_pf2.kl | base
 status 0
 ran-to-end 1
-msgs 387 cea8db20e00c16b5
+msgs 387 34231fb03fb25c11
 blk 0 4722bda397a5 3bef0138000d beeac20f3cb1 caf101f9bc85 1c0e532ae073 4b734e345b4e 219e0cbf3088 df013a27cd24
 blk 8 0b874c98bc24 396672f64075 8d67730f71b3 cc117f11aba9 bf5041dea68a 3a6533d53c97 27f15268c16e 71fe15dff92a
-blk 16 cf7bf7b09ef1 033983c3d103 cb9e083910a7 0583e3463f93 5f054af6e021 227146b94720 eeb6549cbd1e 8089a5fee5e9
+blk 16 cf7bf7b09ef1 033983c3d103 cb9e083910a7 72b76c8352e7 5f054af6e021 227146b94720 eeb6549cbd1e 8089a5fee5e9
 blk 24 9393352a8256
 tree 4 f7d1cea41fd56ff6
 
 == fault gen tests/fail/vareview_core_pf2.kl | probe:1
 status 0
 ran-to-end 1
-msgs 387 cea8db20e00c16b5
+msgs 387 34231fb03fb25c11
 blk 0 4722bda397a5 3bef0138000d beeac20f3cb1 caf101f9bc85 1c0e532ae073 4b734e345b4e 219e0cbf3088 df013a27cd24
 blk 8 0b874c98bc24 396672f64075 8d67730f71b3 cc117f11aba9 bf5041dea68a 3a6533d53c97 27f15268c16e 71fe15dff92a
-blk 16 cf7bf7b09ef1 033983c3d103 cb9e083910a7 0583e3463f93 5f054af6e021 227146b94720 eeb6549cbd1e 8089a5fee5e9
+blk 16 cf7bf7b09ef1 033983c3d103 cb9e083910a7 72b76c8352e7 5f054af6e021 227146b94720 eeb6549cbd1e 8089a5fee5e9
 blk 24 9393352a8256
 err| <panic>
 tree 4 f7d1cea41fd56ff6
@@ -3876,10 +3876,10 @@ tree 4 f7d1cea41fd56ff6
 == fault gen tests/fail/vareview_core_pf2.kl | probe:16
 status 0
 ran-to-end 1
-msgs 387 fbb07cffbad09ead
+msgs 387 340e33eb6ad92581
 blk 0 4722bda397a5 3bef0138000d beeac20f3cb1 caf101f9bc85 1c0e532ae073 4b734e345b4e 219e0cbf3088 df013a27cd24
 blk 8 0b874c98bc24 396672f64075 8d67730f71b3 cc117f11aba9 bf5041dea68a 3a6533d53c97 27f15268c16e 71fe15dff92a
-blk 16 cf7bf7b09ef1 033983c3d103 cb9e083910a7 0583e3463f93 5f054af6e021 227146b94720 593850f26828 8089a5fee5e9
+blk 16 cf7bf7b09ef1 033983c3d103 cb9e083910a7 72b76c8352e7 5f054af6e021 227146b94720 593850f26828 8089a5fee5e9
 blk 24 9393352a8256
 err| <panic>
 tree 4 f7d1cea41fd56ff6
@@ -3887,10 +3887,10 @@ tree 4 f7d1cea41fd56ff6
 == fault gen tests/fail/vareview_core_pf2.kl | probe:8
 status 0
 ran-to-end 1
-msgs 387 cea8db20e00c16b5
+msgs 387 34231fb03fb25c11
 blk 0 4722bda397a5 3bef0138000d beeac20f3cb1 caf101f9bc85 1c0e532ae073 4b734e345b4e 219e0cbf3088 df013a27cd24
 blk 8 0b874c98bc24 396672f64075 8d67730f71b3 cc117f11aba9 bf5041dea68a 3a6533d53c97 27f15268c16e 71fe15dff92a
-blk 16 cf7bf7b09ef1 033983c3d103 cb9e083910a7 0583e3463f93 5f054af6e021 227146b94720 eeb6549cbd1e 8089a5fee5e9
+blk 16 cf7bf7b09ef1 033983c3d103 cb9e083910a7 72b76c8352e7 5f054af6e021 227146b94720 eeb6549cbd1e 8089a5fee5e9
 blk 24 9393352a8256
 err| <panic>
 tree 4 f7d1cea41fd56ff6
@@ -3898,10 +3898,10 @@ tree 4 f7d1cea41fd56ff6
 == fault gen tests/fail/vareview_core_pf2.kl | probe:8,probe:9
 status 0
 ran-to-end 1
-msgs 387 c159783e0954ddc2
+msgs 387 400fbf1d865d9f25
 blk 0 4722bda397a5 3bef0138000d beeac20f3cb1 caf101f9bc85 1c0e532ae073 4b734e345b4e 219e0cbf3088 df013a27cd24
 blk 8 0b874c98bc24 396672f64075 8d67730f71b3 cc117f11aba9 bf5041dea68a 3a6533d53c97 27f15268c16e 9ca24fbcff91
-blk 16 cf7bf7b09ef1 033983c3d103 cb9e083910a7 0583e3463f93 5f054af6e021 227146b94720 eeb6549cbd1e 8089a5fee5e9
+blk 16 cf7bf7b09ef1 033983c3d103 cb9e083910a7 72b76c8352e7 5f054af6e021 227146b94720 eeb6549cbd1e 8089a5fee5e9
 blk 24 9393352a8256
 err| <panic>
 err| <panic>
@@ -3916,10 +3916,10 @@ same-as base
 == fault gen tests/fail/vareview_core_pf2.kl | request:textDocument/completion
 status 0
 ran-to-end 1
-msgs 387 39a6dc41826d081c
+msgs 387 4cb87721d4d42f93
 blk 0 d7c411f45cdd 3bef0138000d beeac20f3cb1 caf101f9bc85 1c0e532ae073 4b734e345b4e 219e0cbf3088 df013a27cd24
 blk 8 0b874c98bc24 396672f64075 8d67730f71b3 cc117f11aba9 bf5041dea68a 3a6533d53c97 27f15268c16e 71fe15dff92a
-blk 16 cf7bf7b09ef1 033983c3d103 cb9e083910a7 0583e3463f93 5f054af6e021 227146b94720 eeb6549cbd1e 8089a5fee5e9
+blk 16 cf7bf7b09ef1 033983c3d103 cb9e083910a7 72b76c8352e7 5f054af6e021 227146b94720 eeb6549cbd1e 8089a5fee5e9
 blk 24 9393352a8256
 err| <panic>
 tree 4 f7d1cea41fd56ff6
@@ -3927,10 +3927,10 @@ tree 4 f7d1cea41fd56ff6
 == fault gen tests/fail/vareview_core_pf2.kl | request:textDocument/completion:12
 status 0
 ran-to-end 1
-msgs 387 82b3a00ea19ccf9f
+msgs 387 70cd1ed1676f0583
 blk 0 4722bda397a5 3bef0138000d beeac20f3cb1 caf101f9bc85 1c0e532ae073 4b734e345b4e 219e0cbf3088 df013a27cd24
 blk 8 0b874c98bc24 396672f64075 8d67730f71b3 237727900c5e bf5041dea68a 3a6533d53c97 27f15268c16e 71fe15dff92a
-blk 16 cf7bf7b09ef1 033983c3d103 cb9e083910a7 0583e3463f93 5f054af6e021 227146b94720 eeb6549cbd1e 8089a5fee5e9
+blk 16 cf7bf7b09ef1 033983c3d103 cb9e083910a7 72b76c8352e7 5f054af6e021 227146b94720 eeb6549cbd1e 8089a5fee5e9
 blk 24 9393352a8256
 err| <panic>
 tree 4 f7d1cea41fd56ff6
@@ -3938,10 +3938,10 @@ tree 4 f7d1cea41fd56ff6
 == fault gen tests/fail/vareview_core_pf2.kl | request:textDocument/completion:23
 status 0
 ran-to-end 1
-msgs 387 9a52fe6f835ddd57
+msgs 387 cd4af5dd75737a76
 blk 0 4722bda397a5 3bef0138000d beeac20f3cb1 caf101f9bc85 1c0e532ae073 4b734e345b4e 219e0cbf3088 df013a27cd24
 blk 8 0b874c98bc24 396672f64075 8d67730f71b3 cc117f11aba9 bf5041dea68a 3a6533d53c97 27f15268c16e 71fe15dff92a
-blk 16 cf7bf7b09ef1 033983c3d103 cb9e083910a7 0583e3463f93 5f054af6e021 227146b94720 b312fd63fa27 8089a5fee5e9
+blk 16 cf7bf7b09ef1 033983c3d103 cb9e083910a7 72b76c8352e7 5f054af6e021 227146b94720 b312fd63fa27 8089a5fee5e9
 blk 24 9393352a8256
 err| <panic>
 tree 4 f7d1cea41fd56ff6
@@ -3949,10 +3949,10 @@ tree 4 f7d1cea41fd56ff6
 == fault gen tests/fail/vareview_core_pf2.kl | request:textDocument/documentSymbol
 status 0
 ran-to-end 1
-msgs 387 19215f53738e22c5
+msgs 387 7c8c2d0e75111d2a
 blk 0 4722bda397a5 3bef0138000d beeac20f3cb1 caf101f9bc85 1c0e532ae073 4b734e345b4e 219e0cbf3088 df013a27cd24
 blk 8 0b874c98bc24 396672f64075 8d67730f71b3 cc117f11aba9 bf5041dea68a 3a6533d53c97 27f15268c16e 71fe15dff92a
-blk 16 73e0d467d22d 033983c3d103 cb9e083910a7 0583e3463f93 5f054af6e021 227146b94720 eeb6549cbd1e 8089a5fee5e9
+blk 16 73e0d467d22d 033983c3d103 cb9e083910a7 72b76c8352e7 5f054af6e021 227146b94720 eeb6549cbd1e 8089a5fee5e9
 blk 24 9393352a8256
 err| <panic>
 tree 4 f7d1cea41fd56ff6
@@ -3960,10 +3960,10 @@ tree 4 f7d1cea41fd56ff6
 == fault gen tests/fail/vareview_core_pf2.kl | request:textDocument/hover
 status 0
 ran-to-end 1
-msgs 387 917bfc8842a74e2c
+msgs 387 fb522fcb9e7dfefb
 blk 0 cbbd650584fa 3bef0138000d beeac20f3cb1 caf101f9bc85 1c0e532ae073 4b734e345b4e 219e0cbf3088 df013a27cd24
 blk 8 0b874c98bc24 396672f64075 8d67730f71b3 cc117f11aba9 bf5041dea68a 3a6533d53c97 27f15268c16e 71fe15dff92a
-blk 16 cf7bf7b09ef1 033983c3d103 cb9e083910a7 0583e3463f93 5f054af6e021 227146b94720 eeb6549cbd1e 8089a5fee5e9
+blk 16 cf7bf7b09ef1 033983c3d103 cb9e083910a7 72b76c8352e7 5f054af6e021 227146b94720 eeb6549cbd1e 8089a5fee5e9
 blk 24 9393352a8256
 err| <panic>
 tree 4 f7d1cea41fd56ff6
@@ -3971,10 +3971,10 @@ tree 4 f7d1cea41fd56ff6
 == fault gen tests/fail/vareview_core_pf2.kl | request:textDocument/hover:12
 status 0
 ran-to-end 1
-msgs 387 1868065642258141
+msgs 387 edac185697b5a531
 blk 0 4722bda397a5 3bef0138000d beeac20f3cb1 caf101f9bc85 1c0e532ae073 4b734e345b4e 219e0cbf3088 df013a27cd24
 blk 8 0b874c98bc24 396672f64075 8d67730f71b3 38c575858722 bf5041dea68a 3a6533d53c97 27f15268c16e 71fe15dff92a
-blk 16 cf7bf7b09ef1 033983c3d103 cb9e083910a7 0583e3463f93 5f054af6e021 227146b94720 eeb6549cbd1e 8089a5fee5e9
+blk 16 cf7bf7b09ef1 033983c3d103 cb9e083910a7 72b76c8352e7 5f054af6e021 227146b94720 eeb6549cbd1e 8089a5fee5e9
 blk 24 9393352a8256
 err| <panic>
 tree 4 f7d1cea41fd56ff6
@@ -3982,10 +3982,10 @@ tree 4 f7d1cea41fd56ff6
 == fault gen tests/fail/vareview_core_pf2.kl | request:textDocument/hover:24
 status 0
 ran-to-end 1
-msgs 387 197d0f07bdc0cf75
+msgs 387 04f3fd6fe31d97c8
 blk 0 4722bda397a5 3bef0138000d beeac20f3cb1 caf101f9bc85 1c0e532ae073 4b734e345b4e 219e0cbf3088 df013a27cd24
 blk 8 0b874c98bc24 396672f64075 8d67730f71b3 cc117f11aba9 bf5041dea68a 3a6533d53c97 27f15268c16e 71fe15dff92a
-blk 16 cf7bf7b09ef1 033983c3d103 cb9e083910a7 0583e3463f93 5f054af6e021 227146b94720 eeb6549cbd1e b845b27cc0a7
+blk 16 cf7bf7b09ef1 033983c3d103 cb9e083910a7 72b76c8352e7 5f054af6e021 227146b94720 eeb6549cbd1e b845b27cc0a7
 blk 24 9393352a8256
 err| <panic>
 tree 4 f7d1cea41fd56ff6
@@ -3993,10 +3993,10 @@ tree 4 f7d1cea41fd56ff6
 == fault gen tests/fail/vareview_core_pf2.kl | request:textDocument/references:2
 status 0
 ran-to-end 1
-msgs 387 6ae169a721dfd2d0
+msgs 387 2cca30e6e5a68bc6
 blk 0 4722bda397a5 7654830cb4b1 beeac20f3cb1 caf101f9bc85 1c0e532ae073 4b734e345b4e 219e0cbf3088 df013a27cd24
 blk 8 0b874c98bc24 396672f64075 8d67730f71b3 cc117f11aba9 bf5041dea68a 3a6533d53c97 27f15268c16e 71fe15dff92a
-blk 16 cf7bf7b09ef1 033983c3d103 cb9e083910a7 0583e3463f93 5f054af6e021 227146b94720 eeb6549cbd1e 8089a5fee5e9
+blk 16 cf7bf7b09ef1 033983c3d103 cb9e083910a7 72b76c8352e7 5f054af6e021 227146b94720 eeb6549cbd1e 8089a5fee5e9
 blk 24 9393352a8256
 err| <panic>
 tree 4 f7d1cea41fd56ff6
@@ -4004,10 +4004,10 @@ tree 4 f7d1cea41fd56ff6
 == fault gen tests/fail/vareview_core_pf2.kl | request:textDocument/rename
 status 0
 ran-to-end 1
-msgs 387 0393afb0ea3e348b
+msgs 387 4d9df60ee96bb61e
 blk 0 4722bda397a5 3bef0138000d beeac20f3cb1 caf101f9bc85 1c0e532ae073 4b734e345b4e 219e0cbf3088 df013a27cd24
 blk 8 0b874c98bc24 396672f64075 8d67730f71b3 cc117f11aba9 bf5041dea68a 3a6533d53c97 27f15268c16e 78659f5cacc5
-blk 16 cf7bf7b09ef1 033983c3d103 cb9e083910a7 0583e3463f93 5f054af6e021 227146b94720 eeb6549cbd1e 8089a5fee5e9
+blk 16 cf7bf7b09ef1 033983c3d103 cb9e083910a7 72b76c8352e7 5f054af6e021 227146b94720 eeb6549cbd1e 8089a5fee5e9
 blk 24 9393352a8256
 err| <panic>
 tree 4 f7d1cea41fd56ff6
@@ -4015,10 +4015,10 @@ tree 4 f7d1cea41fd56ff6
 == fault gen tests/fail/vareview_core_pf2.kl | write:textDocument/completion:12
 status 0
 ran-to-end 1
-msgs 387 82b3a00ea19ccf9f
+msgs 387 70cd1ed1676f0583
 blk 0 4722bda397a5 3bef0138000d beeac20f3cb1 caf101f9bc85 1c0e532ae073 4b734e345b4e 219e0cbf3088 df013a27cd24
 blk 8 0b874c98bc24 396672f64075 8d67730f71b3 237727900c5e bf5041dea68a 3a6533d53c97 27f15268c16e 71fe15dff92a
-blk 16 cf7bf7b09ef1 033983c3d103 cb9e083910a7 0583e3463f93 5f054af6e021 227146b94720 eeb6549cbd1e 8089a5fee5e9
+blk 16 cf7bf7b09ef1 033983c3d103 cb9e083910a7 72b76c8352e7 5f054af6e021 227146b94720 eeb6549cbd1e 8089a5fee5e9
 blk 24 9393352a8256
 err| <panic>
 tree 4 f7d1cea41fd56ff6
@@ -4026,10 +4026,10 @@ tree 4 f7d1cea41fd56ff6
 == fault gen tests/fail/vareview_core_pf2.kl | write:textDocument/completion:2
 status 0
 ran-to-end 1
-msgs 387 1806278fa700d035
+msgs 387 4fac191fe1820280
 blk 0 4722bda397a5 b51919e2f7b3 beeac20f3cb1 caf101f9bc85 1c0e532ae073 4b734e345b4e 219e0cbf3088 df013a27cd24
 blk 8 0b874c98bc24 396672f64075 8d67730f71b3 cc117f11aba9 bf5041dea68a 3a6533d53c97 27f15268c16e 71fe15dff92a
-blk 16 cf7bf7b09ef1 033983c3d103 cb9e083910a7 0583e3463f93 5f054af6e021 227146b94720 eeb6549cbd1e 8089a5fee5e9
+blk 16 cf7bf7b09ef1 033983c3d103 cb9e083910a7 72b76c8352e7 5f054af6e021 227146b94720 eeb6549cbd1e 8089a5fee5e9
 blk 24 9393352a8256
 err| <panic>
 tree 4 f7d1cea41fd56ff6
@@ -4037,10 +4037,10 @@ tree 4 f7d1cea41fd56ff6
 == fault gen tests/fail/vareview_core_pf2.kl | write:textDocument/completion:23
 status 0
 ran-to-end 1
-msgs 387 9a52fe6f835ddd57
+msgs 387 cd4af5dd75737a76
 blk 0 4722bda397a5 3bef0138000d beeac20f3cb1 caf101f9bc85 1c0e532ae073 4b734e345b4e 219e0cbf3088 df013a27cd24
 blk 8 0b874c98bc24 396672f64075 8d67730f71b3 cc117f11aba9 bf5041dea68a 3a6533d53c97 27f15268c16e 71fe15dff92a
-blk 16 cf7bf7b09ef1 033983c3d103 cb9e083910a7 0583e3463f93 5f054af6e021 227146b94720 b312fd63fa27 8089a5fee5e9
+blk 16 cf7bf7b09ef1 033983c3d103 cb9e083910a7 72b76c8352e7 5f054af6e021 227146b94720 b312fd63fa27 8089a5fee5e9
 blk 24 9393352a8256
 err| <panic>
 tree 4 f7d1cea41fd56ff6
@@ -4048,10 +4048,10 @@ tree 4 f7d1cea41fd56ff6
 == fault gen tests/fail/vareview_core_pf2.kl | write:textDocument/hover:12
 status 0
 ran-to-end 1
-msgs 387 1868065642258141
+msgs 387 edac185697b5a531
 blk 0 4722bda397a5 3bef0138000d beeac20f3cb1 caf101f9bc85 1c0e532ae073 4b734e345b4e 219e0cbf3088 df013a27cd24
 blk 8 0b874c98bc24 396672f64075 8d67730f71b3 38c575858722 bf5041dea68a 3a6533d53c97 27f15268c16e 71fe15dff92a
-blk 16 cf7bf7b09ef1 033983c3d103 cb9e083910a7 0583e3463f93 5f054af6e021 227146b94720 eeb6549cbd1e 8089a5fee5e9
+blk 16 cf7bf7b09ef1 033983c3d103 cb9e083910a7 72b76c8352e7 5f054af6e021 227146b94720 eeb6549cbd1e 8089a5fee5e9
 blk 24 9393352a8256
 err| <panic>
 tree 4 f7d1cea41fd56ff6
@@ -4059,10 +4059,10 @@ tree 4 f7d1cea41fd56ff6
 == fault gen tests/fail/vareview_core_pf2.kl | write:textDocument/hover:24
 status 0
 ran-to-end 1
-msgs 387 197d0f07bdc0cf75
+msgs 387 04f3fd6fe31d97c8
 blk 0 4722bda397a5 3bef0138000d beeac20f3cb1 caf101f9bc85 1c0e532ae073 4b734e345b4e 219e0cbf3088 df013a27cd24
 blk 8 0b874c98bc24 396672f64075 8d67730f71b3 cc117f11aba9 bf5041dea68a 3a6533d53c97 27f15268c16e 71fe15dff92a
-blk 16 cf7bf7b09ef1 033983c3d103 cb9e083910a7 0583e3463f93 5f054af6e021 227146b94720 eeb6549cbd1e b845b27cc0a7
+blk 16 cf7bf7b09ef1 033983c3d103 cb9e083910a7 72b76c8352e7 5f054af6e021 227146b94720 eeb6549cbd1e b845b27cc0a7
 blk 24 9393352a8256
 err| <panic>
 tree 4 f7d1cea41fd56ff6
@@ -4070,10 +4070,10 @@ tree 4 f7d1cea41fd56ff6
 == fault gen tests/fail/vareview_core_pf2.kl | write:textDocument/semanticTokens/full
 status 0
 ran-to-end 1
-msgs 387 0ed669a1fc245447
+msgs 387 76c258e350817c42
 blk 0 4722bda397a5 3bef0138000d beeac20f3cb1 caf101f9bc85 1c0e532ae073 4b734e345b4e 219e0cbf3088 df013a27cd24
 blk 8 0b874c98bc24 396672f64075 8d67730f71b3 cc117f11aba9 bf5041dea68a 3a6533d53c97 27f15268c16e 71fe15dff92a
-blk 16 f5d0f0013449 033983c3d103 cb9e083910a7 0583e3463f93 5f054af6e021 227146b94720 eeb6549cbd1e 8089a5fee5e9
+blk 16 f5d0f0013449 033983c3d103 cb9e083910a7 72b76c8352e7 5f054af6e021 227146b94720 eeb6549cbd1e 8089a5fee5e9
 blk 24 9393352a8256
 err| <panic>
 tree 4 f7d1cea41fd56ff6
@@ -4439,20 +4439,20 @@ tree 8 a4765d800668420d
 == fault gen tests/lsp/traits/main.kl | analysis:1
 status 0
 ran-to-end 1
-msgs 308 408fa8f1d914403b
+msgs 308 0ddc78060f07417a
 blk 0 31b4957caed9 056d8296bbb6 26d876ba078d 5e393f089a74 23eb37b0f9c6 7db504914fb3 b142d3cbda1a ee8ea6aa2fff
-blk 8 f224be6b08e0 1c404df70dcf 28c27f72c225 2b35ec92ff34 0dfc4b6f5a57 7799625bf4d7 ee883e7e3ee1 6e24cd1acf47
-blk 16 488907f5dfa6 279c7befb1e3 81aef2c88020 f840e04d4d1c
+blk 8 f224be6b08e0 1c404df70dcf 28c27f72c225 2b35ec92ff34 0dfc4b6f5a57 7799625bf4d7 ee883e7e3ee1 e4703b52771d
+blk 16 7a035b3efd25 7d4c09c49c9d 81aef2c88020 f840e04d4d1c
 err| <panic>
 tree 0 e3b0c44298fc1c14
 
 == fault gen tests/lsp/traits/main.kl | analysis:1,analysis:15
 status 0
 ran-to-end 1
-msgs 308 62c9e5eeb25ea8a5
+msgs 308 de303e52527d4577
 blk 0 31b4957caed9 056d8296bbb6 26d876ba078d 5e393f089a74 23eb37b0f9c6 7db504914fb3 b142d3cbda1a ee8ea6aa2fff
-blk 8 f224be6b08e0 1c404df70dcf 28c27f72c225 2b35ec92ff34 0dfc4b6f5a57 7799625bf4d7 ee883e7e3ee1 6e24cd1acf47
-blk 16 488907f5dfa6 279c7befb1e3 efd339cea58a f840e04d4d1c
+blk 8 f224be6b08e0 1c404df70dcf 28c27f72c225 2b35ec92ff34 0dfc4b6f5a57 7799625bf4d7 ee883e7e3ee1 e4703b52771d
+blk 16 7a035b3efd25 7d4c09c49c9d efd339cea58a f840e04d4d1c
 err| <panic>
 err| <panic>
 tree 0 e3b0c44298fc1c14
@@ -4460,10 +4460,10 @@ tree 0 e3b0c44298fc1c14
 == fault gen tests/lsp/traits/main.kl | analysis:1,analysis:2
 status 0
 ran-to-end 1
-msgs 308 a50faa1d0d93532a
+msgs 308 6c9adb3c980437b6
 blk 0 31b4957caed9 056d8296bbb6 26d876ba078d 5e393f089a74 23eb37b0f9c6 7db504914fb3 b142d3cbda1a ee8ea6aa2fff
-blk 8 f224be6b08e0 1c404df70dcf 28c27f72c225 2b35ec92ff34 0dfc4b6f5a57 474f94f238fc ee883e7e3ee1 6e24cd1acf47
-blk 16 488907f5dfa6 279c7befb1e3 81aef2c88020 f840e04d4d1c
+blk 8 f224be6b08e0 1c404df70dcf 28c27f72c225 2b35ec92ff34 0dfc4b6f5a57 474f94f238fc ee883e7e3ee1 e4703b52771d
+blk 16 7a035b3efd25 7d4c09c49c9d 81aef2c88020 f840e04d4d1c
 err| <panic>
 err| <panic>
 tree 0 e3b0c44298fc1c14
@@ -4471,50 +4471,50 @@ tree 0 e3b0c44298fc1c14
 == fault gen tests/lsp/traits/main.kl | analysis:11
 status 0
 ran-to-end 1
-msgs 308 0501a9327a580e56
+msgs 308 5cad2914ccfe08d1
 blk 0 d82e2d00dac0 f8b512c321e7 26d876ba078d 8b2b1b8a7697 4c7a866b2514 7db504914fb3 2dd38045f2b9 c6f525562252
-blk 8 140f90b341cc 3f99f878fd99 069aa43b2bb6 f2f078be703a 2a143bd78f72 7799625bf4d7 ee883e7e3ee1 6e24cd1acf47
-blk 16 488907f5dfa6 ff91f277d781 81aef2c88020 f840e04d4d1c
+blk 8 140f90b341cc 3f99f878fd99 069aa43b2bb6 f2f078be703a 2a143bd78f72 7799625bf4d7 ee883e7e3ee1 e4703b52771d
+blk 16 7a035b3efd25 36b246a384d0 81aef2c88020 f840e04d4d1c
 err| <panic>
 tree 0 e3b0c44298fc1c14
 
 == fault gen tests/lsp/traits/main.kl | analysis:15
 status 0
 ran-to-end 1
-msgs 308 7c3a58f6c8902413
+msgs 308 fb71600258c26528
 blk 0 d82e2d00dac0 f8b512c321e7 26d876ba078d 8b2b1b8a7697 4c7a866b2514 7db504914fb3 2dd38045f2b9 c6f525562252
-blk 8 140f90b341cc 3f99f878fd99 069aa43b2bb6 f2f078be703a 2a143bd78f72 7799625bf4d7 ee883e7e3ee1 6e24cd1acf47
-blk 16 488907f5dfa6 279c7befb1e3 efd339cea58a f840e04d4d1c
+blk 8 140f90b341cc 3f99f878fd99 069aa43b2bb6 f2f078be703a 2a143bd78f72 7799625bf4d7 ee883e7e3ee1 e4703b52771d
+blk 16 7a035b3efd25 7d4c09c49c9d efd339cea58a f840e04d4d1c
 err| <panic>
 tree 0 e3b0c44298fc1c14
 
 == fault gen tests/lsp/traits/main.kl | analysis:2
 status 0
 ran-to-end 1
-msgs 308 038f5af2eaf77ff7
+msgs 308 ef9bb9b59fcd6589
 blk 0 d82e2d00dac0 f8b512c321e7 26d876ba078d 8b2b1b8a7697 4c7a866b2514 7db504914fb3 2dd38045f2b9 c6f525562252
-blk 8 140f90b341cc 3f99f878fd99 069aa43b2bb6 f2f078be703a 2a143bd78f72 474f94f238fc ee883e7e3ee1 6e24cd1acf47
-blk 16 488907f5dfa6 279c7befb1e3 81aef2c88020 f840e04d4d1c
+blk 8 140f90b341cc 3f99f878fd99 069aa43b2bb6 f2f078be703a 2a143bd78f72 474f94f238fc ee883e7e3ee1 e4703b52771d
+blk 16 7a035b3efd25 7d4c09c49c9d 81aef2c88020 f840e04d4d1c
 err| <panic>
 tree 0 e3b0c44298fc1c14
 
 == fault gen tests/lsp/traits/main.kl | analysis:3
 status 0
 ran-to-end 1
-msgs 308 8ac434ddecebf987
+msgs 308 f17cf08c0ad13f87
 blk 0 d82e2d00dac0 f8b512c321e7 26d876ba078d 8b2b1b8a7697 4c7a866b2514 7db504914fb3 2dd38045f2b9 c6f525562252
-blk 8 140f90b341cc 3f99f878fd99 069aa43b2bb6 f2f078be703a 2a143bd78f72 7799625bf4d7 557dcf325920 6e24cd1acf47
-blk 16 488907f5dfa6 279c7befb1e3 81aef2c88020 f840e04d4d1c
+blk 8 140f90b341cc 3f99f878fd99 069aa43b2bb6 f2f078be703a 2a143bd78f72 7799625bf4d7 557dcf325920 e4703b52771d
+blk 16 7a035b3efd25 7d4c09c49c9d 81aef2c88020 f840e04d4d1c
 err| <panic>
 tree 0 e3b0c44298fc1c14
 
 == fault gen tests/lsp/traits/main.kl | analysis:3,request:textDocument/hover:2
 status 0
 ran-to-end 1
-msgs 308 1f5bf9f55497ee88
+msgs 308 5987888c90d3f74c
 blk 0 d82e2d00dac0 e6a6921bcffe 26d876ba078d 8b2b1b8a7697 4c7a866b2514 7db504914fb3 2dd38045f2b9 c6f525562252
-blk 8 140f90b341cc 3f99f878fd99 069aa43b2bb6 f2f078be703a 2a143bd78f72 7799625bf4d7 557dcf325920 6e24cd1acf47
-blk 16 488907f5dfa6 279c7befb1e3 81aef2c88020 f840e04d4d1c
+blk 8 140f90b341cc 3f99f878fd99 069aa43b2bb6 f2f078be703a 2a143bd78f72 7799625bf4d7 557dcf325920 e4703b52771d
+blk 16 7a035b3efd25 7d4c09c49c9d 81aef2c88020 f840e04d4d1c
 err| <panic>
 err| <panic>
 tree 0 e3b0c44298fc1c14
@@ -4522,20 +4522,20 @@ tree 0 e3b0c44298fc1c14
 == fault gen tests/lsp/traits/main.kl | analysis:7
 status 0
 ran-to-end 1
-msgs 308 11ab7ef86c3e6b00
+msgs 308 1e0968fd11668782
 blk 0 d82e2d00dac0 f8b512c321e7 26d876ba078d 8b2b1b8a7697 4c7a866b2514 7db504914fb3 2dd38045f2b9 c6f525562252
-blk 8 140f90b341cc 3f99f878fd99 069aa43b2bb6 f2f078be703a 2a143bd78f72 7799625bf4d7 ee883e7e3ee1 6e24cd1acf47
-blk 16 ec734dc8da76 279c7befb1e3 81aef2c88020 f840e04d4d1c
+blk 8 140f90b341cc 3f99f878fd99 069aa43b2bb6 f2f078be703a 2a143bd78f72 7799625bf4d7 ee883e7e3ee1 e4703b52771d
+blk 16 a7394625d223 7d4c09c49c9d 81aef2c88020 f840e04d4d1c
 err| <panic>
 tree 0 e3b0c44298fc1c14
 
 == fault gen tests/lsp/traits/main.kl | analysis:7,analysis:8
 status 0
 ran-to-end 1
-msgs 308 4de37c94f64646ff
+msgs 308 9dfd5a5f2605d23f
 blk 0 d82e2d00dac0 f8b512c321e7 26d876ba078d 8b2b1b8a7697 4c7a866b2514 7db504914fb3 2dd38045f2b9 c6f525562252
-blk 8 140f90b341cc 3f99f878fd99 069aa43b2bb6 f2f078be703a 2a143bd78f72 7799625bf4d7 ee883e7e3ee1 6e24cd1acf47
-blk 16 bab495bfba55 279c7befb1e3 81aef2c88020 f840e04d4d1c
+blk 8 140f90b341cc 3f99f878fd99 069aa43b2bb6 f2f078be703a 2a143bd78f72 7799625bf4d7 ee883e7e3ee1 e4703b52771d
+blk 16 de17eafa2d33 7d4c09c49c9d 81aef2c88020 f840e04d4d1c
 err| <panic>
 err| <panic>
 tree 0 e3b0c44298fc1c14
@@ -4543,10 +4543,10 @@ tree 0 e3b0c44298fc1c14
 == fault gen tests/lsp/traits/main.kl | analysis:7,probe:15
 status 0
 ran-to-end 1
-msgs 308 81ebbf03204ba558
+msgs 308 4ac9536daa8628a6
 blk 0 d82e2d00dac0 f8b512c321e7 26d876ba078d 8b2b1b8a7697 4c7a866b2514 7db504914fb3 2dd38045f2b9 c6f525562252
-blk 8 140f90b341cc 3f99f878fd99 069aa43b2bb6 f2f078be703a 2a143bd78f72 7799625bf4d7 ee883e7e3ee1 6e24cd1acf47
-blk 16 ec734dc8da76 a4762ac076ef 81aef2c88020 f840e04d4d1c
+blk 8 140f90b341cc 3f99f878fd99 069aa43b2bb6 f2f078be703a 2a143bd78f72 7799625bf4d7 ee883e7e3ee1 e4703b52771d
+blk 16 a7394625d223 6c95f1f7d344 81aef2c88020 f840e04d4d1c
 err| <panic>
 err| <panic>
 tree 0 e3b0c44298fc1c14
@@ -4554,10 +4554,10 @@ tree 0 e3b0c44298fc1c14
 == fault gen tests/lsp/traits/main.kl | analysis:7,request:textDocument/completion:17
 status 0
 ran-to-end 1
-msgs 308 4a17df35b97a8220
+msgs 308 6e94cebc81d229c5
 blk 0 d82e2d00dac0 f8b512c321e7 26d876ba078d 8b2b1b8a7697 4c7a866b2514 7db504914fb3 2dd38045f2b9 c6f525562252
-blk 8 140f90b341cc 3f99f878fd99 069aa43b2bb6 f2f078be703a 2a143bd78f72 7799625bf4d7 ee883e7e3ee1 6e24cd1acf47
-blk 16 ec734dc8da76 f3660d306e1a 81aef2c88020 f840e04d4d1c
+blk 8 140f90b341cc 3f99f878fd99 069aa43b2bb6 f2f078be703a 2a143bd78f72 7799625bf4d7 ee883e7e3ee1 e4703b52771d
+blk 16 a7394625d223 b881990ff348 81aef2c88020 f840e04d4d1c
 err| <panic>
 err| <panic>
 tree 0 e3b0c44298fc1c14
@@ -4565,10 +4565,10 @@ tree 0 e3b0c44298fc1c14
 == fault gen tests/lsp/traits/main.kl | analysis:7,request:textDocument/hover:23
 status 0
 ran-to-end 1
-msgs 308 ff220eb900354514
+msgs 308 c89d2a4db810ac8f
 blk 0 d82e2d00dac0 f8b512c321e7 26d876ba078d 8b2b1b8a7697 4c7a866b2514 7db504914fb3 2dd38045f2b9 c6f525562252
-blk 8 140f90b341cc 3f99f878fd99 069aa43b2bb6 f2f078be703a 2a143bd78f72 7799625bf4d7 ee883e7e3ee1 6e24cd1acf47
-blk 16 ec734dc8da76 279c7befb1e3 82321b0b046b f840e04d4d1c
+blk 8 140f90b341cc 3f99f878fd99 069aa43b2bb6 f2f078be703a 2a143bd78f72 7799625bf4d7 ee883e7e3ee1 e4703b52771d
+blk 16 a7394625d223 7d4c09c49c9d 82321b0b046b f840e04d4d1c
 err| <panic>
 err| <panic>
 tree 0 e3b0c44298fc1c14
@@ -4591,49 +4591,49 @@ same-as base
 == fault gen tests/lsp/traits/main.kl | base
 status 0
 ran-to-end 1
-msgs 308 5307f85cba5750a4
+msgs 308 18566c5bc53be4cc
 blk 0 d82e2d00dac0 f8b512c321e7 26d876ba078d 8b2b1b8a7697 4c7a866b2514 7db504914fb3 2dd38045f2b9 c6f525562252
-blk 8 140f90b341cc 3f99f878fd99 069aa43b2bb6 f2f078be703a 2a143bd78f72 7799625bf4d7 ee883e7e3ee1 6e24cd1acf47
-blk 16 488907f5dfa6 279c7befb1e3 81aef2c88020 f840e04d4d1c
+blk 8 140f90b341cc 3f99f878fd99 069aa43b2bb6 f2f078be703a 2a143bd78f72 7799625bf4d7 ee883e7e3ee1 e4703b52771d
+blk 16 7a035b3efd25 7d4c09c49c9d 81aef2c88020 f840e04d4d1c
 tree 0 e3b0c44298fc1c14
 
 == fault gen tests/lsp/traits/main.kl | probe:1
 status 0
 ran-to-end 1
-msgs 308 31476f3fe4b95db8
+msgs 308 72a6f67d75a08413
 blk 0 d82e2d00dac0 f8b512c321e7 4d34c94aae13 8b2b1b8a7697 4c7a866b2514 7db504914fb3 2dd38045f2b9 c6f525562252
-blk 8 140f90b341cc 3f99f878fd99 069aa43b2bb6 f2f078be703a 2a143bd78f72 7799625bf4d7 ee883e7e3ee1 6e24cd1acf47
-blk 16 488907f5dfa6 279c7befb1e3 81aef2c88020 f840e04d4d1c
+blk 8 140f90b341cc 3f99f878fd99 069aa43b2bb6 f2f078be703a 2a143bd78f72 7799625bf4d7 ee883e7e3ee1 e4703b52771d
+blk 16 7a035b3efd25 7d4c09c49c9d 81aef2c88020 f840e04d4d1c
 err| <panic>
 tree 0 e3b0c44298fc1c14
 
 == fault gen tests/lsp/traits/main.kl | probe:15
 status 0
 ran-to-end 1
-msgs 308 623987910e77ad66
+msgs 308 35de5985499bbb26
 blk 0 d82e2d00dac0 f8b512c321e7 26d876ba078d 8b2b1b8a7697 4c7a866b2514 7db504914fb3 2dd38045f2b9 c6f525562252
-blk 8 140f90b341cc 3f99f878fd99 069aa43b2bb6 f2f078be703a 2a143bd78f72 7799625bf4d7 ee883e7e3ee1 6e24cd1acf47
-blk 16 488907f5dfa6 a4762ac076ef 81aef2c88020 f840e04d4d1c
+blk 8 140f90b341cc 3f99f878fd99 069aa43b2bb6 f2f078be703a 2a143bd78f72 7799625bf4d7 ee883e7e3ee1 e4703b52771d
+blk 16 7a035b3efd25 6c95f1f7d344 81aef2c88020 f840e04d4d1c
 err| <panic>
 tree 0 e3b0c44298fc1c14
 
 == fault gen tests/lsp/traits/main.kl | probe:8
 status 0
 ran-to-end 1
-msgs 308 88f95009905e5d2f
+msgs 308 cd02e8b6398387e1
 blk 0 d82e2d00dac0 f8b512c321e7 26d876ba078d 8b2b1b8a7697 4c7a866b2514 7db504914fb3 2dd38045f2b9 c6f525562252
-blk 8 140f90b341cc 3f99f878fd99 069aa43b2bb6 4cc85a9a2159 2a143bd78f72 7799625bf4d7 ee883e7e3ee1 6e24cd1acf47
-blk 16 488907f5dfa6 279c7befb1e3 81aef2c88020 f840e04d4d1c
+blk 8 140f90b341cc 3f99f878fd99 069aa43b2bb6 4cc85a9a2159 2a143bd78f72 7799625bf4d7 ee883e7e3ee1 e4703b52771d
+blk 16 7a035b3efd25 7d4c09c49c9d 81aef2c88020 f840e04d4d1c
 err| <panic>
 tree 0 e3b0c44298fc1c14
 
 == fault gen tests/lsp/traits/main.kl | probe:8,probe:9
 status 0
 ran-to-end 1
-msgs 308 ee6efd33e9ea8cea
+msgs 308 7f3867e9d780c1e4
 blk 0 d82e2d00dac0 f8b512c321e7 26d876ba078d 8b2b1b8a7697 4c7a866b2514 7db504914fb3 2dd38045f2b9 c6f525562252
-blk 8 140f90b341cc 3f99f878fd99 069aa43b2bb6 ccfdc26f3f39 2a143bd78f72 7799625bf4d7 ee883e7e3ee1 6e24cd1acf47
-blk 16 488907f5dfa6 279c7befb1e3 81aef2c88020 f840e04d4d1c
+blk 8 140f90b341cc 3f99f878fd99 069aa43b2bb6 ccfdc26f3f39 2a143bd78f72 7799625bf4d7 ee883e7e3ee1 e4703b52771d
+blk 16 7a035b3efd25 7d4c09c49c9d 81aef2c88020 f840e04d4d1c
 err| <panic>
 err| <panic>
 tree 0 e3b0c44298fc1c14
@@ -4647,150 +4647,150 @@ same-as base
 == fault gen tests/lsp/traits/main.kl | request:textDocument/completion
 status 0
 ran-to-end 1
-msgs 308 c6a03ec759d3a841
+msgs 308 0ab3e3902eb9894d
 blk 0 0c7dd21d329f f8b512c321e7 26d876ba078d 8b2b1b8a7697 4c7a866b2514 7db504914fb3 2dd38045f2b9 c6f525562252
-blk 8 140f90b341cc 3f99f878fd99 069aa43b2bb6 f2f078be703a 2a143bd78f72 7799625bf4d7 ee883e7e3ee1 6e24cd1acf47
-blk 16 488907f5dfa6 279c7befb1e3 81aef2c88020 f840e04d4d1c
+blk 8 140f90b341cc 3f99f878fd99 069aa43b2bb6 f2f078be703a 2a143bd78f72 7799625bf4d7 ee883e7e3ee1 e4703b52771d
+blk 16 7a035b3efd25 7d4c09c49c9d 81aef2c88020 f840e04d4d1c
 err| <panic>
 tree 0 e3b0c44298fc1c14
 
 == fault gen tests/lsp/traits/main.kl | request:textDocument/completion:17
 status 0
 ran-to-end 1
-msgs 308 1dfe28c2245a31dd
+msgs 308 f8068467e4138ba3
 blk 0 d82e2d00dac0 f8b512c321e7 26d876ba078d 8b2b1b8a7697 4c7a866b2514 7db504914fb3 2dd38045f2b9 c6f525562252
-blk 8 140f90b341cc 3f99f878fd99 069aa43b2bb6 f2f078be703a 2a143bd78f72 7799625bf4d7 ee883e7e3ee1 6e24cd1acf47
-blk 16 488907f5dfa6 f3660d306e1a 81aef2c88020 f840e04d4d1c
+blk 8 140f90b341cc 3f99f878fd99 069aa43b2bb6 f2f078be703a 2a143bd78f72 7799625bf4d7 ee883e7e3ee1 e4703b52771d
+blk 16 7a035b3efd25 b881990ff348 81aef2c88020 f840e04d4d1c
 err| <panic>
 tree 0 e3b0c44298fc1c14
 
 == fault gen tests/lsp/traits/main.kl | request:textDocument/completion:9
 status 0
 ran-to-end 1
-msgs 308 06b017818048b8b4
+msgs 308 bee2ebd426c1871d
 blk 0 d82e2d00dac0 f8b512c321e7 26d876ba078d 8b2b1b8a7697 4c7a866b2514 7db504914fb3 2dd38045f2b9 c6f525562252
-blk 8 21f36a858777 3f99f878fd99 069aa43b2bb6 f2f078be703a 2a143bd78f72 7799625bf4d7 ee883e7e3ee1 6e24cd1acf47
-blk 16 488907f5dfa6 279c7befb1e3 81aef2c88020 f840e04d4d1c
+blk 8 21f36a858777 3f99f878fd99 069aa43b2bb6 f2f078be703a 2a143bd78f72 7799625bf4d7 ee883e7e3ee1 e4703b52771d
+blk 16 7a035b3efd25 7d4c09c49c9d 81aef2c88020 f840e04d4d1c
 err| <panic>
 tree 0 e3b0c44298fc1c14
 
 == fault gen tests/lsp/traits/main.kl | request:textDocument/documentSymbol
 status 0
 ran-to-end 1
-msgs 308 fcb7e454e15814f6
+msgs 308 a897084c8ae46ddb
 blk 0 d82e2d00dac0 f8b512c321e7 26d876ba078d 8b2b1b8a7697 4c7a866b2514 7db504914fb3 2dd38045f2b9 c6f525562252
-blk 8 140f90b341cc 3f99f878fd99 069aa43b2bb6 85c6c0618707 2a143bd78f72 7799625bf4d7 ee883e7e3ee1 6e24cd1acf47
-blk 16 488907f5dfa6 279c7befb1e3 81aef2c88020 f840e04d4d1c
+blk 8 140f90b341cc 3f99f878fd99 069aa43b2bb6 85c6c0618707 2a143bd78f72 7799625bf4d7 ee883e7e3ee1 e4703b52771d
+blk 16 7a035b3efd25 7d4c09c49c9d 81aef2c88020 f840e04d4d1c
 err| <panic>
 tree 0 e3b0c44298fc1c14
 
 == fault gen tests/lsp/traits/main.kl | request:textDocument/hover
 status 0
 ran-to-end 1
-msgs 308 729695d7071e662b
+msgs 308 0e9c5105591bb9b1
 blk 0 cd5de00b0208 f8b512c321e7 26d876ba078d 8b2b1b8a7697 4c7a866b2514 7db504914fb3 2dd38045f2b9 c6f525562252
-blk 8 140f90b341cc 3f99f878fd99 069aa43b2bb6 f2f078be703a 2a143bd78f72 7799625bf4d7 ee883e7e3ee1 6e24cd1acf47
-blk 16 488907f5dfa6 279c7befb1e3 81aef2c88020 f840e04d4d1c
+blk 8 140f90b341cc 3f99f878fd99 069aa43b2bb6 f2f078be703a 2a143bd78f72 7799625bf4d7 ee883e7e3ee1 e4703b52771d
+blk 16 7a035b3efd25 7d4c09c49c9d 81aef2c88020 f840e04d4d1c
 err| <panic>
 tree 0 e3b0c44298fc1c14
 
 == fault gen tests/lsp/traits/main.kl | request:textDocument/hover:12
 status 0
 ran-to-end 1
-msgs 308 f93bab1b4ede9926
+msgs 308 e4f6ebfe3b2d2050
 blk 0 d82e2d00dac0 f8b512c321e7 26d876ba078d 8b2b1b8a7697 4c7a866b2514 7db504914fb3 2dd38045f2b9 c6f525562252
-blk 8 140f90b341cc 3f99f878fd99 069aa43b2bb6 f2f078be703a 2a143bd78f72 060d49d29d03 ee883e7e3ee1 6e24cd1acf47
-blk 16 488907f5dfa6 279c7befb1e3 81aef2c88020 f840e04d4d1c
+blk 8 140f90b341cc 3f99f878fd99 069aa43b2bb6 f2f078be703a 2a143bd78f72 060d49d29d03 ee883e7e3ee1 e4703b52771d
+blk 16 7a035b3efd25 7d4c09c49c9d 81aef2c88020 f840e04d4d1c
 err| <panic>
 tree 0 e3b0c44298fc1c14
 
 == fault gen tests/lsp/traits/main.kl | request:textDocument/hover:23
 status 0
 ran-to-end 1
-msgs 308 e39653716b65f5ec
+msgs 308 770dbc76ef5068dd
 blk 0 d82e2d00dac0 f8b512c321e7 26d876ba078d 8b2b1b8a7697 4c7a866b2514 7db504914fb3 2dd38045f2b9 c6f525562252
-blk 8 140f90b341cc 3f99f878fd99 069aa43b2bb6 f2f078be703a 2a143bd78f72 7799625bf4d7 ee883e7e3ee1 6e24cd1acf47
-blk 16 488907f5dfa6 279c7befb1e3 82321b0b046b f840e04d4d1c
+blk 8 140f90b341cc 3f99f878fd99 069aa43b2bb6 f2f078be703a 2a143bd78f72 7799625bf4d7 ee883e7e3ee1 e4703b52771d
+blk 16 7a035b3efd25 7d4c09c49c9d 82321b0b046b f840e04d4d1c
 err| <panic>
 tree 0 e3b0c44298fc1c14
 
 == fault gen tests/lsp/traits/main.kl | request:textDocument/references:2
 status 0
 ran-to-end 1
-msgs 308 26b66d6fd8a0b3c3
+msgs 308 91b1cb9f29d49a85
 blk 0 d82e2d00dac0 6fc10c8cbb6d 26d876ba078d 8b2b1b8a7697 4c7a866b2514 7db504914fb3 2dd38045f2b9 c6f525562252
-blk 8 140f90b341cc 3f99f878fd99 069aa43b2bb6 f2f078be703a 2a143bd78f72 7799625bf4d7 ee883e7e3ee1 6e24cd1acf47
-blk 16 488907f5dfa6 279c7befb1e3 81aef2c88020 f840e04d4d1c
+blk 8 140f90b341cc 3f99f878fd99 069aa43b2bb6 f2f078be703a 2a143bd78f72 7799625bf4d7 ee883e7e3ee1 e4703b52771d
+blk 16 7a035b3efd25 7d4c09c49c9d 81aef2c88020 f840e04d4d1c
 err| <panic>
 tree 0 e3b0c44298fc1c14
 
 == fault gen tests/lsp/traits/main.kl | request:textDocument/rename
 status 0
 ran-to-end 1
-msgs 308 8141d8a31456bdca
+msgs 308 dbaf055e342b873f
 blk 0 d82e2d00dac0 f8b512c321e7 26d876ba078d 8b2b1b8a7697 4c7a866b2514 7db504914fb3 2dd38045f2b9 c6f525562252
-blk 8 140f90b341cc 3f99f878fd99 c102a1f6fec0 f2f078be703a 2a143bd78f72 7799625bf4d7 ee883e7e3ee1 6e24cd1acf47
-blk 16 488907f5dfa6 279c7befb1e3 81aef2c88020 f840e04d4d1c
+blk 8 140f90b341cc 3f99f878fd99 c102a1f6fec0 f2f078be703a 2a143bd78f72 7799625bf4d7 ee883e7e3ee1 e4703b52771d
+blk 16 7a035b3efd25 7d4c09c49c9d 81aef2c88020 f840e04d4d1c
 err| <panic>
 tree 0 e3b0c44298fc1c14
 
 == fault gen tests/lsp/traits/main.kl | write:textDocument/completion:17
 status 0
 ran-to-end 1
-msgs 308 1dfe28c2245a31dd
+msgs 308 f8068467e4138ba3
 blk 0 d82e2d00dac0 f8b512c321e7 26d876ba078d 8b2b1b8a7697 4c7a866b2514 7db504914fb3 2dd38045f2b9 c6f525562252
-blk 8 140f90b341cc 3f99f878fd99 069aa43b2bb6 f2f078be703a 2a143bd78f72 7799625bf4d7 ee883e7e3ee1 6e24cd1acf47
-blk 16 488907f5dfa6 f3660d306e1a 81aef2c88020 f840e04d4d1c
+blk 8 140f90b341cc 3f99f878fd99 069aa43b2bb6 f2f078be703a 2a143bd78f72 7799625bf4d7 ee883e7e3ee1 e4703b52771d
+blk 16 7a035b3efd25 b881990ff348 81aef2c88020 f840e04d4d1c
 err| <panic>
 tree 0 e3b0c44298fc1c14
 
 == fault gen tests/lsp/traits/main.kl | write:textDocument/completion:2
 status 0
 ran-to-end 1
-msgs 308 739ceb1b6e6631fe
+msgs 308 fcd3170073b7b458
 blk 0 d82e2d00dac0 1a57f702812d 26d876ba078d 8b2b1b8a7697 4c7a866b2514 7db504914fb3 2dd38045f2b9 c6f525562252
-blk 8 140f90b341cc 3f99f878fd99 069aa43b2bb6 f2f078be703a 2a143bd78f72 7799625bf4d7 ee883e7e3ee1 6e24cd1acf47
-blk 16 488907f5dfa6 279c7befb1e3 81aef2c88020 f840e04d4d1c
+blk 8 140f90b341cc 3f99f878fd99 069aa43b2bb6 f2f078be703a 2a143bd78f72 7799625bf4d7 ee883e7e3ee1 e4703b52771d
+blk 16 7a035b3efd25 7d4c09c49c9d 81aef2c88020 f840e04d4d1c
 err| <panic>
 tree 0 e3b0c44298fc1c14
 
 == fault gen tests/lsp/traits/main.kl | write:textDocument/completion:9
 status 0
 ran-to-end 1
-msgs 308 06b017818048b8b4
+msgs 308 bee2ebd426c1871d
 blk 0 d82e2d00dac0 f8b512c321e7 26d876ba078d 8b2b1b8a7697 4c7a866b2514 7db504914fb3 2dd38045f2b9 c6f525562252
-blk 8 21f36a858777 3f99f878fd99 069aa43b2bb6 f2f078be703a 2a143bd78f72 7799625bf4d7 ee883e7e3ee1 6e24cd1acf47
-blk 16 488907f5dfa6 279c7befb1e3 81aef2c88020 f840e04d4d1c
+blk 8 21f36a858777 3f99f878fd99 069aa43b2bb6 f2f078be703a 2a143bd78f72 7799625bf4d7 ee883e7e3ee1 e4703b52771d
+blk 16 7a035b3efd25 7d4c09c49c9d 81aef2c88020 f840e04d4d1c
 err| <panic>
 tree 0 e3b0c44298fc1c14
 
 == fault gen tests/lsp/traits/main.kl | write:textDocument/hover:12
 status 0
 ran-to-end 1
-msgs 308 f93bab1b4ede9926
+msgs 308 e4f6ebfe3b2d2050
 blk 0 d82e2d00dac0 f8b512c321e7 26d876ba078d 8b2b1b8a7697 4c7a866b2514 7db504914fb3 2dd38045f2b9 c6f525562252
-blk 8 140f90b341cc 3f99f878fd99 069aa43b2bb6 f2f078be703a 2a143bd78f72 060d49d29d03 ee883e7e3ee1 6e24cd1acf47
-blk 16 488907f5dfa6 279c7befb1e3 81aef2c88020 f840e04d4d1c
+blk 8 140f90b341cc 3f99f878fd99 069aa43b2bb6 f2f078be703a 2a143bd78f72 060d49d29d03 ee883e7e3ee1 e4703b52771d
+blk 16 7a035b3efd25 7d4c09c49c9d 81aef2c88020 f840e04d4d1c
 err| <panic>
 tree 0 e3b0c44298fc1c14
 
 == fault gen tests/lsp/traits/main.kl | write:textDocument/hover:23
 status 0
 ran-to-end 1
-msgs 308 e39653716b65f5ec
+msgs 308 770dbc76ef5068dd
 blk 0 d82e2d00dac0 f8b512c321e7 26d876ba078d 8b2b1b8a7697 4c7a866b2514 7db504914fb3 2dd38045f2b9 c6f525562252
-blk 8 140f90b341cc 3f99f878fd99 069aa43b2bb6 f2f078be703a 2a143bd78f72 7799625bf4d7 ee883e7e3ee1 6e24cd1acf47
-blk 16 488907f5dfa6 279c7befb1e3 82321b0b046b f840e04d4d1c
+blk 8 140f90b341cc 3f99f878fd99 069aa43b2bb6 f2f078be703a 2a143bd78f72 7799625bf4d7 ee883e7e3ee1 e4703b52771d
+blk 16 7a035b3efd25 7d4c09c49c9d 82321b0b046b f840e04d4d1c
 err| <panic>
 tree 0 e3b0c44298fc1c14
 
 == fault gen tests/lsp/traits/main.kl | write:textDocument/semanticTokens/full
 status 0
 ran-to-end 1
-msgs 308 40cc4e5df435f9ad
+msgs 308 38934bd4d13ffbe3
 blk 0 d82e2d00dac0 f8b512c321e7 26d876ba078d 8b2b1b8a7697 4c7a866b2514 7db504914fb3 2dd38045f2b9 c6f525562252
-blk 8 140f90b341cc 3f99f878fd99 069aa43b2bb6 4a711d7b5286 2a143bd78f72 7799625bf4d7 ee883e7e3ee1 6e24cd1acf47
-blk 16 488907f5dfa6 279c7befb1e3 81aef2c88020 f840e04d4d1c
+blk 8 140f90b341cc 3f99f878fd99 069aa43b2bb6 4a711d7b5286 2a143bd78f72 7799625bf4d7 ee883e7e3ee1 e4703b52771d
+blk 16 7a035b3efd25 7d4c09c49c9d 81aef2c88020 f840e04d4d1c
 err| <panic>
 tree 0 e3b0c44298fc1c14
 
@@ -5513,9 +5513,9 @@ tree 4 f7d1cea41fd56ff6
 == fault gen tests/run/vaverify_u3c.kl | analysis:1
 status 0
 ran-to-end 1
-msgs 299 5fc3381cc0b794f6
+msgs 299 5bc1342e4ba69184
 blk 0 03d4acaab972 056d8296bbb6 1b775a4c19bf e0df9b4c5e5d 23eb37b0f9c6 33a59ecd5917 7d7f8adec6fb ee8ea6aa2fff
-blk 8 f224be6b08e0 1c404df70dcf b54f40823c32 6ad8231c187b 9089390c11dc 656c44ce03ca b8175329bb81 3c1776ab3beb
+blk 8 f224be6b08e0 1c404df70dcf b54f40823c32 6ad8231c187b 8d604f3a3f46 656c44ce03ca b8175329bb81 3c1776ab3beb
 blk 16 1ac15216251e 1c134361133a 5adac08eeb4a
 err| <panic>
 tree 0 e3b0c44298fc1c14
@@ -5523,9 +5523,9 @@ tree 0 e3b0c44298fc1c14
 == fault gen tests/run/vaverify_u3c.kl | analysis:1,analysis:14
 status 0
 ran-to-end 1
-msgs 299 bb545b035547e5d2
+msgs 299 3f6314f641df1036
 blk 0 03d4acaab972 056d8296bbb6 1b775a4c19bf e0df9b4c5e5d 23eb37b0f9c6 33a59ecd5917 7d7f8adec6fb ee8ea6aa2fff
-blk 8 f224be6b08e0 1c404df70dcf b54f40823c32 6ad8231c187b 9089390c11dc 656c44ce03ca b8175329bb81 3c1776ab3beb
+blk 8 f224be6b08e0 1c404df70dcf b54f40823c32 6ad8231c187b 8d604f3a3f46 656c44ce03ca b8175329bb81 3c1776ab3beb
 blk 16 1ac15216251e 1f2503033ba4 332f61deb895
 err| <panic>
 err| <panic>
@@ -5545,9 +5545,9 @@ tree 0 e3b0c44298fc1c14
 == fault gen tests/run/vaverify_u3c.kl | analysis:10
 status 0
 ran-to-end 1
-msgs 299 319ad2a82e1e4314
+msgs 299 f0bbadb93b8f6f4e
 blk 0 b60520e2729a 3826c9d3619e add87b578766 2596a0e8ebc5 2a650e6e7055 a4885b64b010 ea8e78b4d119 f3b93f9dccaa
-blk 8 941a4f6c9382 aec52f16fd85 fa716bd20ad1 6ad8231c187b 8263332e3462 656c44ce03ca b8175329bb81 3c1776ab3beb
+blk 8 941a4f6c9382 aec52f16fd85 fa716bd20ad1 6ad8231c187b a0a366752cd9 656c44ce03ca b8175329bb81 3c1776ab3beb
 blk 16 33520d3ee9c1 1c134361133a 5adac08eeb4a
 err| <panic>
 tree 0 e3b0c44298fc1c14
@@ -5555,9 +5555,9 @@ tree 0 e3b0c44298fc1c14
 == fault gen tests/run/vaverify_u3c.kl | analysis:14
 status 0
 ran-to-end 1
-msgs 299 dbb826c53cbb136e
+msgs 299 09423370289d35ad
 blk 0 b60520e2729a 3826c9d3619e add87b578766 2596a0e8ebc5 2a650e6e7055 a4885b64b010 ea8e78b4d119 f3b93f9dccaa
-blk 8 941a4f6c9382 aec52f16fd85 fa716bd20ad1 6ad8231c187b 8263332e3462 656c44ce03ca b8175329bb81 3c1776ab3beb
+blk 8 941a4f6c9382 aec52f16fd85 fa716bd20ad1 6ad8231c187b a0a366752cd9 656c44ce03ca b8175329bb81 3c1776ab3beb
 blk 16 1ac15216251e 1f2503033ba4 332f61deb895
 err| <panic>
 tree 0 e3b0c44298fc1c14
@@ -5575,9 +5575,9 @@ tree 0 e3b0c44298fc1c14
 == fault gen tests/run/vaverify_u3c.kl | analysis:3
 status 0
 ran-to-end 1
-msgs 299 71cd04b4efc2449d
+msgs 299 b2bb8dfd3541623e
 blk 0 b60520e2729a 3826c9d3619e add87b578766 2596a0e8ebc5 2a650e6e7055 a4885b64b010 ea8e78b4d119 f3b93f9dccaa
-blk 8 941a4f6c9382 aec52f16fd85 fa716bd20ad1 6ad8231c187b 8263332e3462 95213187806d ac1a5e4f7469 3c1776ab3beb
+blk 8 941a4f6c9382 aec52f16fd85 fa716bd20ad1 6ad8231c187b a0a366752cd9 95213187806d ac1a5e4f7469 3c1776ab3beb
 blk 16 1ac15216251e 1c134361133a 5adac08eeb4a
 err| <panic>
 tree 0 e3b0c44298fc1c14
@@ -5585,9 +5585,9 @@ tree 0 e3b0c44298fc1c14
 == fault gen tests/run/vaverify_u3c.kl | analysis:3,request:textDocument/hover:2
 status 0
 ran-to-end 1
-msgs 299 f0a618aecdbd0b17
+msgs 299 956f50002abba457
 blk 0 b60520e2729a 6414cad05dfa add87b578766 2596a0e8ebc5 2a650e6e7055 a4885b64b010 ea8e78b4d119 f3b93f9dccaa
-blk 8 941a4f6c9382 aec52f16fd85 fa716bd20ad1 6ad8231c187b 8263332e3462 95213187806d ac1a5e4f7469 3c1776ab3beb
+blk 8 941a4f6c9382 aec52f16fd85 fa716bd20ad1 6ad8231c187b a0a366752cd9 95213187806d ac1a5e4f7469 3c1776ab3beb
 blk 16 1ac15216251e 1c134361133a 5adac08eeb4a
 err| <panic>
 err| <panic>
@@ -5596,9 +5596,9 @@ tree 0 e3b0c44298fc1c14
 == fault gen tests/run/vaverify_u3c.kl | analysis:7
 status 0
 ran-to-end 1
-msgs 299 c71dffcb286678ac
+msgs 299 39b652095102e006
 blk 0 b60520e2729a 3826c9d3619e add87b578766 2596a0e8ebc5 2a650e6e7055 a4885b64b010 ea8e78b4d119 f3b93f9dccaa
-blk 8 941a4f6c9382 aec52f16fd85 fa716bd20ad1 6ad8231c187b 8263332e3462 656c44ce03ca b8175329bb81 c50e7d0a9816
+blk 8 941a4f6c9382 aec52f16fd85 fa716bd20ad1 6ad8231c187b a0a366752cd9 656c44ce03ca b8175329bb81 c50e7d0a9816
 blk 16 1ac15216251e 1c134361133a 5adac08eeb4a
 err| <panic>
 tree 0 e3b0c44298fc1c14
@@ -5606,9 +5606,9 @@ tree 0 e3b0c44298fc1c14
 == fault gen tests/run/vaverify_u3c.kl | analysis:7,analysis:8
 status 0
 ran-to-end 1
-msgs 299 bbf7a7b28eac8182
+msgs 299 55fd1f976250f3c1
 blk 0 b60520e2729a 3826c9d3619e add87b578766 2596a0e8ebc5 2a650e6e7055 a4885b64b010 ea8e78b4d119 f3b93f9dccaa
-blk 8 941a4f6c9382 aec52f16fd85 fa716bd20ad1 6ad8231c187b 8263332e3462 656c44ce03ca b8175329bb81 c065270ba430
+blk 8 941a4f6c9382 aec52f16fd85 fa716bd20ad1 6ad8231c187b a0a366752cd9 656c44ce03ca b8175329bb81 c065270ba430
 blk 16 1ac15216251e 1c134361133a 5adac08eeb4a
 err| <panic>
 err| <panic>
@@ -5617,9 +5617,9 @@ tree 0 e3b0c44298fc1c14
 == fault gen tests/run/vaverify_u3c.kl | analysis:7,probe:11
 status 0
 ran-to-end 1
-msgs 299 c71dffcb286678ac
+msgs 299 39b652095102e006
 blk 0 b60520e2729a 3826c9d3619e add87b578766 2596a0e8ebc5 2a650e6e7055 a4885b64b010 ea8e78b4d119 f3b93f9dccaa
-blk 8 941a4f6c9382 aec52f16fd85 fa716bd20ad1 6ad8231c187b 8263332e3462 656c44ce03ca b8175329bb81 c50e7d0a9816
+blk 8 941a4f6c9382 aec52f16fd85 fa716bd20ad1 6ad8231c187b a0a366752cd9 656c44ce03ca b8175329bb81 c50e7d0a9816
 blk 16 1ac15216251e 1c134361133a 5adac08eeb4a
 err| <panic>
 err| <panic>
@@ -5628,9 +5628,9 @@ tree 0 e3b0c44298fc1c14
 == fault gen tests/run/vaverify_u3c.kl | analysis:7,request:textDocument/completion:22
 status 0
 ran-to-end 1
-msgs 299 7895e75e545dc68a
+msgs 299 ac80695d3afd31c8
 blk 0 b60520e2729a 3826c9d3619e add87b578766 2596a0e8ebc5 2a650e6e7055 a4885b64b010 ea8e78b4d119 f3b93f9dccaa
-blk 8 941a4f6c9382 aec52f16fd85 fa716bd20ad1 6ad8231c187b 8263332e3462 656c44ce03ca b8175329bb81 c50e7d0a9816
+blk 8 941a4f6c9382 aec52f16fd85 fa716bd20ad1 6ad8231c187b a0a366752cd9 656c44ce03ca b8175329bb81 c50e7d0a9816
 blk 16 1ac15216251e 8d7ef5af358f 5adac08eeb4a
 err| <panic>
 err| <panic>
@@ -5639,9 +5639,9 @@ tree 0 e3b0c44298fc1c14
 == fault gen tests/run/vaverify_u3c.kl | analysis:7,request:textDocument/hover:16
 status 0
 ran-to-end 1
-msgs 299 59b3163f0b259330
+msgs 299 9e79bbb3b97ce2e2
 blk 0 b60520e2729a 3826c9d3619e add87b578766 2596a0e8ebc5 2a650e6e7055 a4885b64b010 ea8e78b4d119 f3b93f9dccaa
-blk 8 941a4f6c9382 aec52f16fd85 fa716bd20ad1 6ad8231c187b 8263332e3462 656c44ce03ca b8175329bb81 c50e7d0a9816
+blk 8 941a4f6c9382 aec52f16fd85 fa716bd20ad1 6ad8231c187b a0a366752cd9 656c44ce03ca b8175329bb81 c50e7d0a9816
 blk 16 1ac15216251e 1c134361133a 21bf20f4df2d
 err| <panic>
 err| <panic>
@@ -5665,18 +5665,18 @@ same-as base
 == fault gen tests/run/vaverify_u3c.kl | base
 status 0
 ran-to-end 1
-msgs 299 fe166dc79fe96566
+msgs 299 f140ae2509367993
 blk 0 b60520e2729a 3826c9d3619e add87b578766 2596a0e8ebc5 2a650e6e7055 a4885b64b010 ea8e78b4d119 f3b93f9dccaa
-blk 8 941a4f6c9382 aec52f16fd85 fa716bd20ad1 6ad8231c187b 8263332e3462 656c44ce03ca b8175329bb81 3c1776ab3beb
+blk 8 941a4f6c9382 aec52f16fd85 fa716bd20ad1 6ad8231c187b a0a366752cd9 656c44ce03ca b8175329bb81 3c1776ab3beb
 blk 16 1ac15216251e 1c134361133a 5adac08eeb4a
 tree 0 e3b0c44298fc1c14
 
 == fault gen tests/run/vaverify_u3c.kl | probe:1
 status 0
 ran-to-end 1
-msgs 299 fe166dc79fe96566
+msgs 299 f140ae2509367993
 blk 0 b60520e2729a 3826c9d3619e add87b578766 2596a0e8ebc5 2a650e6e7055 a4885b64b010 ea8e78b4d119 f3b93f9dccaa
-blk 8 941a4f6c9382 aec52f16fd85 fa716bd20ad1 6ad8231c187b 8263332e3462 656c44ce03ca b8175329bb81 3c1776ab3beb
+blk 8 941a4f6c9382 aec52f16fd85 fa716bd20ad1 6ad8231c187b a0a366752cd9 656c44ce03ca b8175329bb81 3c1776ab3beb
 blk 16 1ac15216251e 1c134361133a 5adac08eeb4a
 err| <panic>
 tree 0 e3b0c44298fc1c14
@@ -5684,9 +5684,9 @@ tree 0 e3b0c44298fc1c14
 == fault gen tests/run/vaverify_u3c.kl | probe:11
 status 0
 ran-to-end 1
-msgs 299 fe166dc79fe96566
+msgs 299 f140ae2509367993
 blk 0 b60520e2729a 3826c9d3619e add87b578766 2596a0e8ebc5 2a650e6e7055 a4885b64b010 ea8e78b4d119 f3b93f9dccaa
-blk 8 941a4f6c9382 aec52f16fd85 fa716bd20ad1 6ad8231c187b 8263332e3462 656c44ce03ca b8175329bb81 3c1776ab3beb
+blk 8 941a4f6c9382 aec52f16fd85 fa716bd20ad1 6ad8231c187b a0a366752cd9 656c44ce03ca b8175329bb81 3c1776ab3beb
 blk 16 1ac15216251e 1c134361133a 5adac08eeb4a
 err| <panic>
 tree 0 e3b0c44298fc1c14
@@ -5694,9 +5694,9 @@ tree 0 e3b0c44298fc1c14
 == fault gen tests/run/vaverify_u3c.kl | probe:6
 status 0
 ran-to-end 1
-msgs 299 07faa02aac983796
+msgs 299 a66add38d421471c
 blk 0 b60520e2729a 3826c9d3619e add87b578766 2596a0e8ebc5 2a650e6e7055 a4885b64b010 ea8e78b4d119 f3b93f9dccaa
-blk 8 941a4f6c9382 aec52f16fd85 a568fb6d6d0b 6ad8231c187b 8263332e3462 656c44ce03ca b8175329bb81 3c1776ab3beb
+blk 8 941a4f6c9382 aec52f16fd85 a568fb6d6d0b 6ad8231c187b a0a366752cd9 656c44ce03ca b8175329bb81 3c1776ab3beb
 blk 16 1ac15216251e 1c134361133a 5adac08eeb4a
 err| <panic>
 tree 0 e3b0c44298fc1c14
@@ -5704,9 +5704,9 @@ tree 0 e3b0c44298fc1c14
 == fault gen tests/run/vaverify_u3c.kl | probe:6,probe:7
 status 0
 ran-to-end 1
-msgs 299 ce912474276b735b
+msgs 299 1144ba60d5c4aba4
 blk 0 b60520e2729a 3826c9d3619e add87b578766 2596a0e8ebc5 2a650e6e7055 a4885b64b010 ea8e78b4d119 f3b93f9dccaa
-blk 8 941a4f6c9382 aec52f16fd85 43b741ae2f87 6ad8231c187b 8263332e3462 656c44ce03ca b8175329bb81 3c1776ab3beb
+blk 8 941a4f6c9382 aec52f16fd85 43b741ae2f87 6ad8231c187b a0a366752cd9 656c44ce03ca b8175329bb81 3c1776ab3beb
 blk 16 1ac15216251e 1c134361133a 5adac08eeb4a
 err| <panic>
 err| <panic>
@@ -5721,9 +5721,9 @@ same-as base
 == fault gen tests/run/vaverify_u3c.kl | request:textDocument/completion
 status 0
 ran-to-end 1
-msgs 299 233ea6026cc75a18
+msgs 299 b39dc225f116faf6
 blk 0 3a5f9bbb2200 3826c9d3619e add87b578766 2596a0e8ebc5 2a650e6e7055 a4885b64b010 ea8e78b4d119 f3b93f9dccaa
-blk 8 941a4f6c9382 aec52f16fd85 fa716bd20ad1 6ad8231c187b 8263332e3462 656c44ce03ca b8175329bb81 3c1776ab3beb
+blk 8 941a4f6c9382 aec52f16fd85 fa716bd20ad1 6ad8231c187b a0a366752cd9 656c44ce03ca b8175329bb81 3c1776ab3beb
 blk 16 1ac15216251e 1c134361133a 5adac08eeb4a
 err| <panic>
 tree 0 e3b0c44298fc1c14
@@ -5731,9 +5731,9 @@ tree 0 e3b0c44298fc1c14
 == fault gen tests/run/vaverify_u3c.kl | request:textDocument/completion:11
 status 0
 ran-to-end 1
-msgs 299 b59f776eb479ef0c
+msgs 299 cbb39249de1975d9
 blk 0 b60520e2729a 3826c9d3619e add87b578766 2596a0e8ebc5 2a650e6e7055 a4885b64b010 ea8e78b4d119 f3b93f9dccaa
-blk 8 941a4f6c9382 aec52f16fd85 fa716bd20ad1 6ad8231c187b b749250d3ac8 656c44ce03ca b8175329bb81 3c1776ab3beb
+blk 8 941a4f6c9382 aec52f16fd85 fa716bd20ad1 6ad8231c187b 650a1ec71796 656c44ce03ca b8175329bb81 3c1776ab3beb
 blk 16 1ac15216251e 1c134361133a 5adac08eeb4a
 err| <panic>
 tree 0 e3b0c44298fc1c14
@@ -5741,9 +5741,9 @@ tree 0 e3b0c44298fc1c14
 == fault gen tests/run/vaverify_u3c.kl | request:textDocument/completion:22
 status 0
 ran-to-end 1
-msgs 299 bc59bcc56e71c212
+msgs 299 e9ff22495877dc58
 blk 0 b60520e2729a 3826c9d3619e add87b578766 2596a0e8ebc5 2a650e6e7055 a4885b64b010 ea8e78b4d119 f3b93f9dccaa
-blk 8 941a4f6c9382 aec52f16fd85 fa716bd20ad1 6ad8231c187b 8263332e3462 656c44ce03ca b8175329bb81 3c1776ab3beb
+blk 8 941a4f6c9382 aec52f16fd85 fa716bd20ad1 6ad8231c187b a0a366752cd9 656c44ce03ca b8175329bb81 3c1776ab3beb
 blk 16 1ac15216251e 8d7ef5af358f 5adac08eeb4a
 err| <panic>
 tree 0 e3b0c44298fc1c14
@@ -5751,9 +5751,9 @@ tree 0 e3b0c44298fc1c14
 == fault gen tests/run/vaverify_u3c.kl | request:textDocument/documentSymbol
 status 0
 ran-to-end 1
-msgs 299 0c4f3b2949242558
+msgs 299 e7d0f74cb7d37f3f
 blk 0 b60520e2729a 3826c9d3619e add87b578766 2596a0e8ebc5 2a650e6e7055 a4885b64b010 ea8e78b4d119 f3b93f9dccaa
-blk 8 941a4f6c9382 aec52f16fd85 203341936017 6ad8231c187b 8263332e3462 656c44ce03ca b8175329bb81 3c1776ab3beb
+blk 8 941a4f6c9382 aec52f16fd85 203341936017 6ad8231c187b a0a366752cd9 656c44ce03ca b8175329bb81 3c1776ab3beb
 blk 16 1ac15216251e 1c134361133a 5adac08eeb4a
 err| <panic>
 tree 0 e3b0c44298fc1c14
@@ -5761,9 +5761,9 @@ tree 0 e3b0c44298fc1c14
 == fault gen tests/run/vaverify_u3c.kl | request:textDocument/hover
 status 0
 ran-to-end 1
-msgs 299 742c0794e3a222b2
+msgs 299 488451dce8e4ee13
 blk 0 9d18a7fe611f 3826c9d3619e add87b578766 2596a0e8ebc5 2a650e6e7055 a4885b64b010 ea8e78b4d119 f3b93f9dccaa
-blk 8 941a4f6c9382 aec52f16fd85 fa716bd20ad1 6ad8231c187b 8263332e3462 656c44ce03ca b8175329bb81 3c1776ab3beb
+blk 8 941a4f6c9382 aec52f16fd85 fa716bd20ad1 6ad8231c187b a0a366752cd9 656c44ce03ca b8175329bb81 3c1776ab3beb
 blk 16 1ac15216251e 1c134361133a 5adac08eeb4a
 err| <panic>
 tree 0 e3b0c44298fc1c14
@@ -5771,9 +5771,9 @@ tree 0 e3b0c44298fc1c14
 == fault gen tests/run/vaverify_u3c.kl | request:textDocument/hover:16
 status 0
 ran-to-end 1
-msgs 299 545f6096b467cb66
+msgs 299 3bc61f15e2a54616
 blk 0 b60520e2729a 3826c9d3619e add87b578766 2596a0e8ebc5 2a650e6e7055 a4885b64b010 ea8e78b4d119 f3b93f9dccaa
-blk 8 941a4f6c9382 aec52f16fd85 fa716bd20ad1 6ad8231c187b 8263332e3462 656c44ce03ca b8175329bb81 3c1776ab3beb
+blk 8 941a4f6c9382 aec52f16fd85 fa716bd20ad1 6ad8231c187b a0a366752cd9 656c44ce03ca b8175329bb81 3c1776ab3beb
 blk 16 1ac15216251e 1c134361133a 21bf20f4df2d
 err| <panic>
 tree 0 e3b0c44298fc1c14
@@ -5781,9 +5781,9 @@ tree 0 e3b0c44298fc1c14
 == fault gen tests/run/vaverify_u3c.kl | request:textDocument/hover:8
 status 0
 ran-to-end 1
-msgs 299 379bcbdfa30d0733
+msgs 299 98295580b7961df8
 blk 0 b60520e2729a 3826c9d3619e add87b578766 2596a0e8ebc5 2a650e6e7055 a4885b64b010 ea8e78b4d119 8b0491614e4e
-blk 8 941a4f6c9382 aec52f16fd85 fa716bd20ad1 6ad8231c187b 8263332e3462 656c44ce03ca b8175329bb81 3c1776ab3beb
+blk 8 941a4f6c9382 aec52f16fd85 fa716bd20ad1 6ad8231c187b a0a366752cd9 656c44ce03ca b8175329bb81 3c1776ab3beb
 blk 16 1ac15216251e 1c134361133a 5adac08eeb4a
 err| <panic>
 tree 0 e3b0c44298fc1c14
@@ -5791,9 +5791,9 @@ tree 0 e3b0c44298fc1c14
 == fault gen tests/run/vaverify_u3c.kl | request:textDocument/references:2
 status 0
 ran-to-end 1
-msgs 299 4dfb6dcaca248b98
+msgs 299 16a7136da38b82f0
 blk 0 b60520e2729a 70c8a7043277 add87b578766 2596a0e8ebc5 2a650e6e7055 a4885b64b010 ea8e78b4d119 f3b93f9dccaa
-blk 8 941a4f6c9382 aec52f16fd85 fa716bd20ad1 6ad8231c187b 8263332e3462 656c44ce03ca b8175329bb81 3c1776ab3beb
+blk 8 941a4f6c9382 aec52f16fd85 fa716bd20ad1 6ad8231c187b a0a366752cd9 656c44ce03ca b8175329bb81 3c1776ab3beb
 blk 16 1ac15216251e 1c134361133a 5adac08eeb4a
 err| <panic>
 tree 0 e3b0c44298fc1c14
@@ -5801,9 +5801,9 @@ tree 0 e3b0c44298fc1c14
 == fault gen tests/run/vaverify_u3c.kl | request:textDocument/rename
 status 0
 ran-to-end 1
-msgs 299 acaec0e20219fc62
+msgs 299 dc5b1950d62ee8f3
 blk 0 b60520e2729a 3826c9d3619e add87b578766 2596a0e8ebc5 2a650e6e7055 a4885b64b010 ea8e78b4d119 f3b93f9dccaa
-blk 8 941a4f6c9382 aec52f16fd85 0e0766064bab 6ad8231c187b 8263332e3462 656c44ce03ca b8175329bb81 3c1776ab3beb
+blk 8 941a4f6c9382 aec52f16fd85 0e0766064bab 6ad8231c187b a0a366752cd9 656c44ce03ca b8175329bb81 3c1776ab3beb
 blk 16 1ac15216251e 1c134361133a 5adac08eeb4a
 err| <panic>
 tree 0 e3b0c44298fc1c14
@@ -5811,9 +5811,9 @@ tree 0 e3b0c44298fc1c14
 == fault gen tests/run/vaverify_u3c.kl | write:textDocument/completion:11
 status 0
 ran-to-end 1
-msgs 299 b59f776eb479ef0c
+msgs 299 cbb39249de1975d9
 blk 0 b60520e2729a 3826c9d3619e add87b578766 2596a0e8ebc5 2a650e6e7055 a4885b64b010 ea8e78b4d119 f3b93f9dccaa
-blk 8 941a4f6c9382 aec52f16fd85 fa716bd20ad1 6ad8231c187b b749250d3ac8 656c44ce03ca b8175329bb81 3c1776ab3beb
+blk 8 941a4f6c9382 aec52f16fd85 fa716bd20ad1 6ad8231c187b 650a1ec71796 656c44ce03ca b8175329bb81 3c1776ab3beb
 blk 16 1ac15216251e 1c134361133a 5adac08eeb4a
 err| <panic>
 tree 0 e3b0c44298fc1c14
@@ -5821,9 +5821,9 @@ tree 0 e3b0c44298fc1c14
 == fault gen tests/run/vaverify_u3c.kl | write:textDocument/completion:2
 status 0
 ran-to-end 1
-msgs 299 4fceddeff92700e2
+msgs 299 f97d14fce5664e62
 blk 0 b60520e2729a 5f65df79bc60 add87b578766 2596a0e8ebc5 2a650e6e7055 a4885b64b010 ea8e78b4d119 f3b93f9dccaa
-blk 8 941a4f6c9382 aec52f16fd85 fa716bd20ad1 6ad8231c187b 8263332e3462 656c44ce03ca b8175329bb81 3c1776ab3beb
+blk 8 941a4f6c9382 aec52f16fd85 fa716bd20ad1 6ad8231c187b a0a366752cd9 656c44ce03ca b8175329bb81 3c1776ab3beb
 blk 16 1ac15216251e 1c134361133a 5adac08eeb4a
 err| <panic>
 tree 0 e3b0c44298fc1c14
@@ -5831,9 +5831,9 @@ tree 0 e3b0c44298fc1c14
 == fault gen tests/run/vaverify_u3c.kl | write:textDocument/completion:22
 status 0
 ran-to-end 1
-msgs 299 bc59bcc56e71c212
+msgs 299 e9ff22495877dc58
 blk 0 b60520e2729a 3826c9d3619e add87b578766 2596a0e8ebc5 2a650e6e7055 a4885b64b010 ea8e78b4d119 f3b93f9dccaa
-blk 8 941a4f6c9382 aec52f16fd85 fa716bd20ad1 6ad8231c187b 8263332e3462 656c44ce03ca b8175329bb81 3c1776ab3beb
+blk 8 941a4f6c9382 aec52f16fd85 fa716bd20ad1 6ad8231c187b a0a366752cd9 656c44ce03ca b8175329bb81 3c1776ab3beb
 blk 16 1ac15216251e 8d7ef5af358f 5adac08eeb4a
 err| <panic>
 tree 0 e3b0c44298fc1c14
@@ -5841,9 +5841,9 @@ tree 0 e3b0c44298fc1c14
 == fault gen tests/run/vaverify_u3c.kl | write:textDocument/hover:16
 status 0
 ran-to-end 1
-msgs 299 545f6096b467cb66
+msgs 299 3bc61f15e2a54616
 blk 0 b60520e2729a 3826c9d3619e add87b578766 2596a0e8ebc5 2a650e6e7055 a4885b64b010 ea8e78b4d119 f3b93f9dccaa
-blk 8 941a4f6c9382 aec52f16fd85 fa716bd20ad1 6ad8231c187b 8263332e3462 656c44ce03ca b8175329bb81 3c1776ab3beb
+blk 8 941a4f6c9382 aec52f16fd85 fa716bd20ad1 6ad8231c187b a0a366752cd9 656c44ce03ca b8175329bb81 3c1776ab3beb
 blk 16 1ac15216251e 1c134361133a 21bf20f4df2d
 err| <panic>
 tree 0 e3b0c44298fc1c14
@@ -5851,9 +5851,9 @@ tree 0 e3b0c44298fc1c14
 == fault gen tests/run/vaverify_u3c.kl | write:textDocument/hover:8
 status 0
 ran-to-end 1
-msgs 299 379bcbdfa30d0733
+msgs 299 98295580b7961df8
 blk 0 b60520e2729a 3826c9d3619e add87b578766 2596a0e8ebc5 2a650e6e7055 a4885b64b010 ea8e78b4d119 8b0491614e4e
-blk 8 941a4f6c9382 aec52f16fd85 fa716bd20ad1 6ad8231c187b 8263332e3462 656c44ce03ca b8175329bb81 3c1776ab3beb
+blk 8 941a4f6c9382 aec52f16fd85 fa716bd20ad1 6ad8231c187b a0a366752cd9 656c44ce03ca b8175329bb81 3c1776ab3beb
 blk 16 1ac15216251e 1c134361133a 5adac08eeb4a
 err| <panic>
 tree 0 e3b0c44298fc1c14
@@ -5861,9 +5861,9 @@ tree 0 e3b0c44298fc1c14
 == fault gen tests/run/vaverify_u3c.kl | write:textDocument/semanticTokens/full
 status 0
 ran-to-end 1
-msgs 299 76577d51485b4fe3
+msgs 299 8e582a27c5cf06ab
 blk 0 b60520e2729a 3826c9d3619e add87b578766 2596a0e8ebc5 2a650e6e7055 a4885b64b010 ea8e78b4d119 f3b93f9dccaa
-blk 8 941a4f6c9382 aec52f16fd85 fa716bd20ad1 7474e4f7e812 8263332e3462 656c44ce03ca b8175329bb81 3c1776ab3beb
+blk 8 941a4f6c9382 aec52f16fd85 fa716bd20ad1 7474e4f7e812 a0a366752cd9 656c44ce03ca b8175329bb81 3c1776ab3beb
 blk 16 1ac15216251e 1c134361133a 5adac08eeb4a
 err| <panic>
 tree 0 e3b0c44298fc1c14

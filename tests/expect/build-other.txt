@@ -9,65 +9,65 @@ ir aae3b322e5b07d61
 status 0
 ir ec0c0353c07266d6
 
-== build README.md/readme_1278.kl x86_64-linux
+== build README.md/readme_1287.kl x86_64-linux
 status 0
-ir d7f6140238919286
+ir 8c7b6ad22f6594f4
 
-== build README.md/readme_1899.kl x86_64-linux
+== build README.md/readme_1908.kl x86_64-linux
 status 0
-ir 76ffb69f9adcc059
+ir 6a5dfd3e9e030dac
 
-== build README.md/readme_1978.kl x86_64-linux
+== build README.md/readme_1987.kl x86_64-linux
 status 0
-ir 7beaed593ead150a
+ir 984013dd75643ccc
 
-== build README.md/readme_2057.kl x86_64-linux
+== build README.md/readme_2066.kl x86_64-linux
 status 0
-ir c640af804ed9c526
+ir 542f03b05fde7812
 
-== build README.md/readme_2136.kl x86_64-linux
+== build README.md/readme_2145.kl x86_64-linux
 status 0
-ir d02c0a943f04f513
+ir 9cdb245a9a14d179
 
-== build README.md/readme_2206.kl klausscpu-none
+== build README.md/readme_2215.kl klausscpu-none
 status 0
-ir 6c2a92e0a991bfd3
+ir 1f13e67968e1288f
 
-== build README.md/readme_2288.kl x86_64-linux
+== build README.md/readme_2297.kl x86_64-linux
 status 0
-ir a0b8556c7e334b86
+ir 490f80211602db6a
 
-== build README.md/readme_2351.kl x86_64-linux
+== build README.md/readme_2360.kl x86_64-linux
 status 0
-ir d7c2061514e2fb39
+ir 058b45a1cf6563f5
 
-== build README.md/readme_2400.kl x86_64-linux
+== build README.md/readme_2409.kl x86_64-linux
 status 0
-ir 282573bd162f4e12
+ir 855ea60e07beeb4f
 
-== build README.md/readme_2447.kl x86_64-linux
+== build README.md/readme_2456.kl x86_64-linux
 status 0
-ir 8d002979af182c7d
+ir c707521cfd498187
 
-== build README.md/readme_2504.kl x86_64-linux
+== build README.md/readme_2513.kl x86_64-linux
 status 0
-ir 1b337107f0004610
+ir 6b6105695a463dc8
 
-== build README.md/readme_2692.kl x86_64-linux
+== build README.md/readme_2701.kl x86_64-linux
 status 0
-ir 106e55d03b346327
+ir a3e7389f1d4fe3b8
 
-== build README.md/readme_2772.kl x86_64-linux
+== build README.md/readme_2781.kl x86_64-linux
 status 0
-ir 00ce8d3300186603
+ir 841d45eff3795dd5
 
-== build README.md/readme_2907.kl x86_64-linux
+== build README.md/readme_2916.kl x86_64-linux
 status 0
-ir e5db14bbf4642a4f
+ir fe72a10bba16c621
 
-== build README.md/readme_3008.kl x86_64-linux
+== build README.md/readme_3017.kl x86_64-linux
 status 0
-ir 0c51d2b43d2e0bc5
+ir fde88fb1d57cc209
 
 == build README.md/readme_590.kl x86_64-linux
 status 0
@@ -1273,7 +1273,7 @@ ir 8a4a4808d1d83284
 
 == build klk/tools/stage-edge/sh4b_m1_irq_many.kl klausscpu-none
 status 0
-ir df9a51172a4037a1
+ir 2a52249df2a05bfe
 
 == build klk/tools/stage-edge/sh4b_m2_wait_atomic.kl klausscpu-linux
 status 0
@@ -1281,7 +1281,7 @@ ir 79269c3fbf72190e
 
 == build klk/tools/stage-edge/sh4b_m2_wait_atomic.kl klausscpu-none
 status 0
-ir 7695718d26d44f2b
+ir ec17d246fdd97c80
 
 == build klk/tools/stage-edge/sh4b_m2_wait_atomic.kl x86_64-linux
 status 0
@@ -2111,11 +2111,11 @@ ir ec0c3a793e2233d4
 
 == build tests/debug/every/main.kl klausscpu-none
 status 0
-ir 0be94d756655435d
+ir 43e79bbb04b50862
 
 == build tests/debug/every/main.kl klausscpu-none -g
 status 0
-ir 379f31b7ae1094ad
+ir 1356e47de14f3f91
 
 == build tests/debug/every/main.kl x86_64-linux
 status 0
@@ -2795,6 +2795,26 @@ status 1
 err| klc: {tmp}/catch-clang.sh failed (exit status: 1)
 ir 94229adc90aec6ea
 
+== build tests/klctest/mock_tasks.kl test x86_64-linux --checked
+status 1
+err| klc: {tmp}/catch-clang.sh failed (exit status: 1)
+ir ede9ce17276f53f2
+
+== build tests/klctest/mock_tasks.kl test x86_64-linux -g
+status 1
+err| klc: {tmp}/catch-clang.sh failed (exit status: 1)
+ir 05e892673cb0f8c1
+
+== build tests/klctest/mock_tasks_stopped.kl test x86_64-linux --checked
+status 1
+err| klc: {tmp}/catch-clang.sh failed (exit status: 1)
+ir 92180161951409f2
+
+== build tests/klctest/mock_tasks_stopped.kl test x86_64-linux -g
+status 1
+err| klc: {tmp}/catch-clang.sh failed (exit status: 1)
+ir 292326979d503f64
+
 == build tests/klctest/mock_waits.kl test x86_64-linux --checked
 status 1
 err| klc: {tmp}/catch-clang.sh failed (exit status: 1)
@@ -2840,6 +2860,16 @@ ir 78ddd971967ccc9d
 status 1
 err| klc: {tmp}/catch-clang.sh failed (exit status: 1)
 ir e8a2f90bbadd9422
+
+== build tests/klctest/tasks_stopped.kl test x86_64-linux --checked
+status 1
+err| klc: {tmp}/catch-clang.sh failed (exit status: 1)
+ir 9600c11782b77414
+
+== build tests/klctest/tasks_stopped.kl test x86_64-linux -g
+status 1
+err| klc: {tmp}/catch-clang.sh failed (exit status: 1)
+ir 86fe0535cca6751f
 
 == build tests/lsp/bom/main.kl klausscpu-linux
 status 0

@@ -1011,6 +1011,16 @@ status 0
 msgs 28 8d650805c459cfcb
 blk 0 a0d67d148cea 178c68b1436d
 
+== multidoc corpus tests/run/tasks_modules/main.kl modules-first
+status 0
+msgs 33 6f3c6de6d601e2a8
+blk 0 875f3bd6a837 6779f953dab4 ed7242a021a4
+
+== multidoc corpus tests/run/tasks_modules/main.kl program-first
+status 0
+msgs 28 8aff71363dc2864f
+blk 0 e096787ebb64 22ff8e81c15d
+
 == multidoc corpus tests/run/traits_modules/main.kl modules-first
 status 0
 msgs 51 a30153d26c307af6
