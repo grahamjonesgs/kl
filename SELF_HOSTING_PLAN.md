@@ -27186,7 +27186,9 @@ klk/taskrules.kl, a part of contexts.kl, after races.kl's rules and with its fac
   - It costs nothing measurable where frames are small: 2,000 calls of a function with three structs, each 11 deep, take 3,041,552 cycles, 3,037,120 without a task.
 - **A fault below the task's stack and its guard** is an overflow only on the thread that runs the tasks, with SP below the
   stack and the address within 4 KB of SP (klrt.c `task_fault`): C code's large frames, and -O0, where LLVM may keep a
-  parameter in the new frame before the check. Any other fault stays a plain crash (tests/run/ffi_task_thread). On bare metal those
+  parameter in the new frame before the check. Any other fault stays a plain crash (tests/run/ffi_task_thread),
+  but C code that overflows a stack of its own (coroutines), on that thread and below the task's stack, is called the task's
+  overflow too (by reading, not tried). On bare metal those
   few words are written before the program ends with the message.
 - **Run on the board's Linux in the emulator** (klausscc with a kernel whose initramfs holds the programs, as
   klausscpu-runtime's tools/validate/linux.sh makes one): 16 task programs of tests/run at -O0, -O2 and `--checked`, all as their

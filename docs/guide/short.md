@@ -278,7 +278,7 @@ A handler is good for something short. For a job with several steps and waits
 in between, write a **task**. Each task is written as if it were the only one,
 and `run` starts them together:
 
-```kl targets=x86,baremetal
+```kl targets=x86,linux,baremetal
 use board;
 
 var flips = 0;
@@ -313,8 +313,8 @@ one runs until it has to wait, then another goes on. So nothing changes
 `flips` while `blink` is in the middle of `flips += 1`. But a task that never
 waits keeps all the others from running.
 
-Tasks work on the PC and on bare metal, but not yet under Linux on the board
-or on a Mac. [Chapter 19](19-interrupts-and-time.md#tasks-several-things-in-turn)
+Tasks work on the PC and on the board, with and without Linux, but not yet on
+a Mac. [Chapter 19](19-interrupts-and-time.md#tasks-several-things-in-turn)
 has the rest.
 
 ## 4. Sharing data with a handler
